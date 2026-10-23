@@ -12,6 +12,10 @@
 //
 // SFXT_FORCE_PICKS="RYU/1/1,KEN,KAZ,JIN": slots 0..3 = side 1 point, partner, side 2
 // point, partner; "/costume/colour" optional. Test hook until the room supplies picks.
+// SFXT_FORCE_STAGE="ELV/0": stage code and floor (const.lua fields), replaced when
+// the stage select finishes, so a random pick on one PC cannot differ from the other.
+// SFXT_ALL_HUMAN=1: every player in the Request is human (netplay: GGPO feeds both
+// sides' pads, so a CPU player there would run its AI on one PC only).
 // SFXT_PAD_LOG=1 logs menu pad changes; SFXT_CONFIRM=<hex mask> overrides the confirm bit.
 #include <windows.h>
 
@@ -36,15 +40,22 @@ struct Pick {
 };
 Pick g_force[4];
 bool g_forcing;
+char g_stage[8];
+int g_floor;
+bool g_inStageFinished;
+constexpr size_t kStageFloor = 28;
 
 using SlotInfoFn = BYTE*(__thiscall*)(void* event, int slot);
 using GetLastCharaFn = void(__thiscall*)(void* setting, unsigned slot, BYTE* code);
 using PadUpdateFn = void(__stdcall*)(BYTE* manager);
+using StageLookupFn = void*(__stdcall*)(void* entry, BYTE* info);
+using FinishedFn = void(__thiscall*)(void* mode, void* message);
+StageLookupFn g_stageLookup;
+FinishedFn g_stageFinished;
 GetLastCharaFn g_getLastChara;
 PadUpdateFn g_padUpdate;
 bool g_driving, g_padLog;
 DWORD g_confirm, g_padFrame;
-using FinishedFn = void(__thiscall*)(void* mode, void* message);
 SlotInfoFn g_slotInfo;
 FinishedFn g_finished;
 bool g_inFinished;
@@ -79,6 +90,45 @@ void __fastcall FinishedHook(void* mode, void* /*edx*/, void* message) {
 	g_inFinished = g_forcing;
 	g_finished(mode, message);
 	g_inFinished = false;
+}
+
+void* __stdcall StageLookupHook(void* entry, BYTE* info) {
+	if (g_inStageFinished && *g_stage && info) {
+		Log("match: stage %s/%d -> %s/%d", Code(info), *reinterpret_cast<int*>(info + kStageFloor), g_stage, g_floor);
+		SetCode(info, g_stage);
+		*reinterpret_cast<int*>(info + kStageFloor) = g_floor;
+	}
+	return g_stageLookup(entry, info);
+}
+
+void __fastcall StageFinishedHook(void* mode, void* /*edx*/, void* message) {
+	g_inStageFinished = true;
+	g_stageFinished(mode, message);
+	g_inStageFinished = false;
+}
+
+// RequestData (Request+4): +0x84 vector<Player> begin/end, 96 B each: +0x1C type
+// (0 human, 2 CPU), +0x20 device (-1 none). Started re-sets every human player.
+constexpr size_t kRequest = 0xD0, kPlayers = 0x84, kPlayerSize = 96, kPlayerType = 0x1C, kPlayerDevice = 0x20;
+bool g_allHuman;
+FinishedFn g_started;
+
+void __fastcall StartedHook(void* mode, void* /*edx*/, void* message) {
+	if (g_allHuman) {
+		BYTE* data = *reinterpret_cast<BYTE**>(*reinterpret_cast<BYTE**>(static_cast<BYTE*>(mode) + kRequest) + 4);
+		BYTE* begin = *reinterpret_cast<BYTE**>(data + kPlayers);
+		BYTE* end = *reinterpret_cast<BYTE**>(data + kPlayers + 4);
+		// A player without a device gets its own index (HUD "PLAYER2"); GGPO feeds its pad.
+		for (BYTE* p = begin; p < end; p += kPlayerSize) {
+			int index = static_cast<int>((p - begin) / kPlayerSize);
+			int& type = *reinterpret_cast<int*>(p + kPlayerType);
+			int& device = *reinterpret_cast<int*>(p + kPlayerDevice);
+			if (type || device == -1) Log("match: player %d type %d -> human, device %d -> %d", index, type, device, device == -1 ? index : device);
+			type = 0;
+			if (device == -1) device = index;
+		}
+	}
+	g_started(mode, message);
 }
 
 // The select cursors start on the forced characters.
@@ -136,6 +186,17 @@ void AttachMatchHooks() {
 		sscanf_s(item, "%7[^/]/%d/%d", p.code, static_cast<unsigned>(sizeof(p.code)), &p.costume, &p.colour);
 	}
 	g_forcing = true;
+	if (const char* stage = getenv("SFXT_FORCE_STAGE")) {
+		sscanf_s(stage, "%7[^/]/%d", g_stage, static_cast<unsigned>(sizeof(g_stage)), &g_floor);
+		g_stageLookup = reinterpret_cast<StageLookupFn>(Rebase(g_build->stageLookup));
+		g_stageFinished = reinterpret_cast<FinishedFn>(Rebase(g_build->versusStageFinished));
+		DetourAttach(reinterpret_cast<PVOID*>(&g_stageLookup), reinterpret_cast<PVOID>(StageLookupHook));
+		DetourAttach(reinterpret_cast<PVOID*>(&g_stageFinished), reinterpret_cast<PVOID>(StageFinishedHook));
+		Log("match: forcing stage %s/%d", g_stage, g_floor);
+	}
+	g_allHuman = getenv("SFXT_ALL_HUMAN") != nullptr;
+	g_started = reinterpret_cast<FinishedFn>(Rebase(g_build->versusStarted));
+	DetourAttach(reinterpret_cast<PVOID*>(&g_started), reinterpret_cast<PVOID>(StartedHook));
 	g_padLog = getenv("SFXT_PAD_LOG") != nullptr;
 	const char* confirm = getenv("SFXT_CONFIRM");
 	g_confirm = confirm ? strtoul(confirm, nullptr, 16) : kConfirm;

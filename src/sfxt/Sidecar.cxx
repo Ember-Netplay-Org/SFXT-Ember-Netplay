@@ -860,6 +860,46 @@ IDirect3D9* WINAPI Create9Hook(UINT version) {
 	return d3d;
 }
 
+// "module+offset" for a code address, for the crash log.
+void Where(uintptr_t address, char* out, size_t size) {
+	HMODULE module = nullptr;
+	char path[MAX_PATH] = "?";
+	if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+	                       reinterpret_cast<LPCSTR>(address), &module))
+		GetModuleFileNameA(module, path, MAX_PATH);
+	const char* name = strrchr(path, '\\');
+	sprintf_s(out, size, "%s+%lx", name ? name + 1 : path, static_cast<unsigned long>(address - reinterpret_cast<uintptr_t>(module)));
+}
+
+// Access violations (first chance, so also ones the game handles) with the module
+// addresses found on the stack: the crash log WER does not keep for us.
+// ponytail: raw stack scan, not a real unwind; enough to see which code called in.
+LONG CALLBACK CrashLogger(EXCEPTION_POINTERS* info) {
+	static int logged;
+	if (info->ExceptionRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION || logged >= 4) return EXCEPTION_CONTINUE_SEARCH;
+	++logged;
+	char at[160];
+	Where(reinterpret_cast<uintptr_t>(info->ExceptionRecord->ExceptionAddress), at, sizeof at);
+	const CONTEXT& c = *info->ContextRecord;
+	Log("crash: access violation at %s (%s %08lx), thread %lu, eax %08lx ebx %08lx ecx %08lx edx %08lx esi %08lx edi %08lx ebp %08lx esp %08lx",
+	    at, info->ExceptionRecord->ExceptionInformation[0] ? "write" : "read",
+	    static_cast<unsigned long>(info->ExceptionRecord->ExceptionInformation[1]), GetCurrentThreadId(), c.Eax, c.Ebx, c.Ecx, c.Edx, c.Esi,
+	    c.Edi, c.Ebp, c.Esp);
+	auto* stack = reinterpret_cast<const DWORD*>(c.Esp);
+	MEMORY_BASIC_INFORMATION region{};
+	VirtualQuery(stack, &region, sizeof region);
+	auto* end = reinterpret_cast<const DWORD*>(static_cast<const BYTE*>(region.BaseAddress) + region.RegionSize);
+	for (int i = 0, shown = 0; stack + i < end && i < 2048 && shown < 24; ++i) {
+		MEMORY_BASIC_INFORMATION code{};
+		if (!VirtualQuery(reinterpret_cast<void*>(stack[i]), &code, sizeof code) || !(code.Protect & (PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE)))
+			continue;
+		Where(stack[i], at, sizeof at);
+		Log("crash:   [esp+%x] %s", i * 4, at);
+		++shown;
+	}
+	return EXCEPTION_CONTINUE_SEARCH;
+}
+
 } // namespace
 } // namespace sfxt
 
@@ -872,6 +912,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
 	g_selfModule = self;
 	DetourRestoreAfterWith();
 	OpenLog();
+	AddVectoredExceptionHandler(1, CrashLogger);
 	if (const char* stress = getenv("SFXT_ROLLBACK_STRESS")) g_stress = atoi(stress);
 	g_watch = getenv("SFXT_WATCH") != nullptr;
 	g_checkAll = getenv("SFXT_CHECK_ALL") != nullptr;
