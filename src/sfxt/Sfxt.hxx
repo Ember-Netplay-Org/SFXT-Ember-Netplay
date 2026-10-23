@@ -41,6 +41,14 @@ struct Build {
 	// CharaSelectSetting::GetLastChara (thiscall slot, std::string* out): the saved
 	// character each select cursor starts on.
 	uintptr_t getLastChara;
+	// VersusMode::ModeEvent's StageSelectEvent::Finished handler (thiscall message):
+	// writes the stage select's info (std::string code +0, floor +28) to the Request.
+	uintptr_t versusStageFinished;
+	// Stage record lookup (stdcall entry*, info*): the handler's first read of the info.
+	uintptr_t stageLookup;
+	// VersusMode::ModeEvent's VersusEvent::Started handler (thiscall message): builds
+	// the battle from the Request at ModeEvent+0xD0.
+	uintptr_t versusStarted;
 	// Pad manager update (stdcall manager): per frame, refreshes the 4 menu pad
 	// entries (56 B: +0 device, +4 held, +8 pressed this frame, +12 released, ...).
 	uintptr_t padUpdate;
