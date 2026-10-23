@@ -1011,25 +1011,28 @@ void DrawOverlay(IDirect3DDevice9* device) {
 	ImGui_ImplWin32_NewFrame();
 	ImGui::NewFrame();
 	if (g_menuOpen) DrawNetplayMenu();
-	ImGui::SetNextWindowPos({8, 8});
-	ImGui::SetNextWindowBgAlpha(0.6f);
-	ImGui::Begin("sfxt", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
-	                                  ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing);
-	ImGui::TextUnformatted("SFxT sidecar");
-	if (g_stress) ImGui::Text("rollback stress: %d frames", g_stress);
-	else ImGui::TextUnformatted("rollback stress: off (SFXT_ROLLBACK_STRESS=N)");
-	if (g_watch) ImGui::Text("watch: on, %zu writers logged", g_writers.size());
-	ImGui::Text("battle frame %lu, %zu inputs", g_frame, g_inputs.size());
-	if (g_stress) {
-		ImGui::Text("checks %d, desynced %d, skipped %d", g_stats.checks, g_stats.failed, g_stats.skipped);
-		if (g_stats.checks) {
-			ImVec4 color = g_stats.mismatches ? ImVec4(1, 0.35f, 0.35f, 1) : ImVec4(0.4f, 1, 0.4f, 1);
-			ImGui::TextColored(color, "last: frame %lu, %zu objects, %d mismatched, %.2f ms", g_stats.lastFrame, g_stats.objects,
-			                   g_stats.mismatches, g_stats.ms);
+	// The stats: bottom centre, clear of the health bars, the F9 menu and the timer; hidden while the room is open.
+	if (!g_roomOpen) {
+		ImGui::SetNextWindowPos({io.DisplaySize.x * 0.5f, io.DisplaySize.y - 8}, ImGuiCond_Always, {0.5f, 1});
+		ImGui::SetNextWindowBgAlpha(0.6f);
+		ImGui::Begin("sfxt", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
+		                                  ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing);
+		ImGui::TextUnformatted("SFxT sidecar");
+		if (g_stress) ImGui::Text("rollback stress: %d frames", g_stress);
+		else ImGui::TextUnformatted("rollback stress: off (SFXT_ROLLBACK_STRESS=N)");
+		if (g_watch) ImGui::Text("watch: on, %zu writers logged", g_writers.size());
+		ImGui::Text("battle frame %lu, %zu inputs", g_frame, g_inputs.size());
+		if (g_stress) {
+			ImGui::Text("checks %d, desynced %d, skipped %d", g_stats.checks, g_stats.failed, g_stats.skipped);
+			if (g_stats.checks) {
+				ImVec4 color = g_stats.mismatches ? ImVec4(1, 0.35f, 0.35f, 1) : ImVec4(0.4f, 1, 0.4f, 1);
+				ImGui::TextColored(color, "last: frame %lu, %zu objects, %d mismatched, %.2f ms", g_stats.lastFrame, g_stats.objects,
+				                   g_stats.mismatches, g_stats.ms);
+			}
+			if (g_stats.failed) ImGui::TextColored({1, 0.35f, 0.35f, 1}, "first desync: frame %lu (see sfxt.log)", g_stats.firstDesync);
 		}
-		if (g_stats.failed) ImGui::TextColored({1, 0.35f, 0.35f, 1}, "first desync: frame %lu (see sfxt.log)", g_stats.firstDesync);
+		ImGui::End();
 	}
-	ImGui::End();
 	if (g_roomOpen) RoomHandle(overlay::Draw(RoomViewNow(), RoomStages()));
 	ImGui::Render();
 	if (SUCCEEDED(device->BeginScene())) {
