@@ -38,6 +38,12 @@ struct Build {
 	uintptr_t versusCharaFinished;
 	// CharaSelectEvent vf37: the decided pick of select slot i (Info*, see Match.cxx).
 	uintptr_t charaSlotInfo;
+	// CharaSelectSetting::GetLastChara (thiscall slot, std::string* out): the saved
+	// character each select cursor starts on.
+	uintptr_t getLastChara;
+	// Pad manager update (stdcall manager): per frame, refreshes the 4 menu pad
+	// entries (56 B: +0 device, +4 held, +8 pressed this frame, +12 released, ...).
+	uintptr_t padUpdate;
 	// Primary vftables: Battle::Time::Director (memento key at +0x58),
 	// Battle::Chara::Detail::Actor (one per fighter, two per team), Eva::EmRandom.
 	uintptr_t timeDirectorVftable, charaActorVftable, emRandomVftable;
@@ -52,6 +58,8 @@ void Log(const char* fmt, ...);
 
 // Match setup hooks (Match.cxx); call inside the sidecar's Detours transaction.
 void AttachMatchHooks();
+// Battle input ran (a fight is on): stop driving the select screens.
+void MatchBattleStarted();
 
 // The running SFTK.exe's build, or null for one not listed or still SteamStub-packed
 // (its code is encrypted until it runs); then the sidecar hooks nothing.

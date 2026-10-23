@@ -130,6 +130,7 @@ Pads g_livePads; // last real pads, fed to ggpo_add_local_input
 
 int __fastcall ReadPadsHook(BYTE* input, void* /*edx*/) {
 	int result = g_readPads(input);
+	MatchBattleStarted();
 	auto* pads = reinterpret_cast<DWORD*>(input + kPadButtons);
 	std::copy_n(pads, kPadSlots, g_livePads.begin());
 	if (g_ggpoInject) {
