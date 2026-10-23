@@ -7,27 +7,48 @@
 #include <unordered_map>
 #include <vector>
 
-// SFTK.exe (Steam build 16848100, linked 2013-04-05). Addresses are VAs at the
-// preferred base 0x400000; Rebase() moves them to the loaded image.
+// Addresses are VAs at the preferred base 0x400000; Rebase() moves them to the
+// loaded image.
 namespace sfxt {
 
 inline uintptr_t Rebase(uintptr_t va) {
 	return reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr)) + va - 0x400000;
 }
 
-// Battle::Detail::System::Update: one battle step, called by the mode's BattleEvent.
-constexpr uintptr_t kSystemUpdate = 0x831140;
-// Battle input: reads every slot's pad buttons for one frame into this+0x2c
-// (4 slots x 32-bit button mask), from the global pad manager.
-constexpr uintptr_t kReadPads = 0x828520;
+struct MementoEntry {
+	uintptr_t vftable; // primary vftable of a class deriving IMementoable<GameMementoKey>
+	size_t offset;     // of that subobject
+};
+
+// Addresses that differ between builds of SFTK.exe 2013-04-05. The builds share code
+// and struct layouts and were linked separately, so only addresses move (ported with
+// sfxt-re tools/port_addresses.py, each checked instruction by instruction).
+struct Build {
+	const char* name;
+	DWORD linkTime; // PE header TimeDateStamp
+	// Battle::Detail::System::Update: one battle step, called by the mode's BattleEvent.
+	uintptr_t systemUpdate;
+	// Battle input: reads every slot's pad buttons for one frame into this+0x2c
+	// (4 slots x 32-bit button mask), from the global pad manager.
+	uintptr_t readPads;
+	// Battle::Sound::ControlComponent::Play: every battle voice and sound effect.
+	uintptr_t soundPlay;
+	// Primary vftables: Battle::Time::Director (memento key at +0x58),
+	// Battle::Chara::Detail::Actor (one per fighter, two per team), Eva::EmRandom.
+	uintptr_t timeDirectorVftable, charaActorVftable, emRandomVftable;
+	// The battle-global EmRandom seeds (see System.cxx).
+	uintptr_t globalRngSeeds[2];
+	const MementoEntry* mementos;
+	size_t mementoCount;
+};
+
+// The running SFTK.exe's build, or null for one not listed or still SteamStub-packed
+// (its code is encrypted until it runs); then the sidecar hooks nothing.
+const Build* DetectBuild();
+extern const Build* g_build;
+
 constexpr size_t kPadSlots = 4, kPadButtons = 0x2c;
-// Battle::Sound::ControlComponent::Play: every battle voice and sound effect.
-constexpr uintptr_t kSoundPlay = 0xBAA720;
-// Battle::Time::Director's primary vftable; its memento key sits at +0x58.
-constexpr uintptr_t kTimeDirectorVftable = 0xE3F2C0;
 constexpr size_t kTimeDirectorKey = 0x58;
-// Battle::Chara::Detail::Actor's primary vftable (one per fighter, two per team).
-constexpr uintptr_t kCharaActorVftable = 0xE3512C;
 
 // The System's actor and director managers each keep a std::map of their objects.
 constexpr size_t kSystemActors = 0x14, kSystemDirectors = 0x1C;
