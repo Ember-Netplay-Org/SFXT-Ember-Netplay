@@ -30,6 +30,7 @@
 
 #include "Room.hxx"
 #include "Sfxt.hxx"
+#include "RoomOverlay.hxx"
 
 // imgui_impl_win32.h declares this only under #if 0; forward-declare at global scope.
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -704,12 +705,17 @@ IDirect3DDevice9* g_overlayDevice;
 HWND g_gameWindow;
 WNDPROC g_origWndProc;
 bool g_menuOpen;
+// The room screen (F10): RoomOverlay over the game.
+bool g_roomOpen;
 
 LRESULT CALLBACK WndProcHook(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
 	if (msg == WM_KEYDOWN && w == VK_F9) g_menuOpen = !g_menuOpen;
-	// Feed ImGui only while the menu is open, so normal play keeps every input.
-	if (g_menuOpen && ::ImGui_ImplWin32_WndProcHandler(hwnd, msg, w, l)) return 1;
-	if (g_menuOpen && (msg == WM_KEYDOWN || msg == WM_KEYUP || msg == WM_CHAR || (msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST))) return 0;
+	// The game's menus see no buttons while the room is open.
+	if (msg == WM_KEYDOWN && w == VK_F10) HoldMenuPads(g_roomOpen = !g_roomOpen);
+	// Feed ImGui only while the menu or the room is open, so normal play keeps every input.
+	const bool open = g_menuOpen || g_roomOpen;
+	if (open && ::ImGui_ImplWin32_WndProcHandler(hwnd, msg, w, l)) return 1;
+	if (open && (msg == WM_KEYDOWN || msg == WM_KEYUP || msg == WM_CHAR || (msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST))) return 0;
 	return CallWindowProcW(g_origWndProc, hwnd, msg, w, l);
 }
 
@@ -873,6 +879,7 @@ void DrawOverlay(IDirect3DDevice9* device) {
 	RoomPump();
 	if (device != g_overlayDevice) {
 		if (g_overlayDevice) {
+			sfxt::overlay::Release();
 			ImGui_ImplDX9_Shutdown();
 		} else {
 			ImGui::CreateContext();
@@ -895,6 +902,8 @@ void DrawOverlay(IDirect3DDevice9* device) {
 	io.DisplaySize = {static_cast<float>(desc.Width), static_cast<float>(desc.Height)};
 	io.DeltaTime = 1.0f / 60;
 	io.FontGlobalScale = desc.Height > 720 ? desc.Height / 720.0f : 1.0f;
+	// The room's theme sizes its own fonts.
+	if (g_roomOpen) { sfxt::overlay::Prepare(device, static_cast<float>(desc.Height)); io.FontGlobalScale = 1; }
 
 	ImGui_ImplDX9_NewFrame();
 	ImGui_ImplWin32_NewFrame();
@@ -919,6 +928,7 @@ void DrawOverlay(IDirect3DDevice9* device) {
 		if (g_stats.failed) ImGui::TextColored({1, 0.35f, 0.35f, 1}, "first desync: frame %lu (see sfxt.log)", g_stats.firstDesync);
 	}
 	ImGui::End();
+	if (g_roomOpen) RoomHandle(overlay::Draw(RoomViewNow(), RoomStages()));
 	ImGui::Render();
 	if (SUCCEEDED(device->BeginScene())) {
 		ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());
