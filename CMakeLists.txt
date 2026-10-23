@@ -353,6 +353,10 @@ if(BUILD_TESTING)
     add_executable(UiLab WIN32 "src/ui/lab/UiLab.cxx")
     target_compile_definitions(UiLab PRIVATE SF4E_LAB_ASSET_ROOT="${CMAKE_SOURCE_DIR}/assets/selection")
     target_link_libraries(UiLab PRIVATE sf4e_ui "d3d9" "xinput" "shell32")
+    # The SFxT room's lab (src/sfxt/lab/SfxtUiLab.cxx): RoomScreen on fake rooms.
+    add_executable(SfxtUiLab WIN32 "src/sfxt/lab/SfxtUiLab.cxx" "src/sfxt/ui/RoomScreen.cxx")
+    target_compile_definitions(SfxtUiLab PRIVATE SF4E_LAB_ASSET_ROOT="${CMAKE_SOURCE_DIR}/assets/selection")
+    target_link_libraries(SfxtUiLab PRIVATE sf4e_ui "d3d9" "xinput" "shell32")
     add_test(NAME UiRender COMMAND UiRenderTest)
     # Each sweep takes under a minute with the GPU transforming vertices. The
     # budgets cover an adapter without hardware transform, where the CPU does
