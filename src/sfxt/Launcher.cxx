@@ -36,6 +36,11 @@ int wmain(int argc, wchar_t** argv) {
 	strcat_s(dll, "SfxtSidecar.run.dll");
 	CopyFileA(built, dll, FALSE);
 	LPCSTR dlls[] = {dll};
+	// The game resolves the sidecar's own imports (fmt, spdlog, zlib1) from its folder
+	// and PATH, not from the sidecar's: put this folder first on the PATH it inherits.
+	std::string path = std::string(dll, strrchr(dll, '\\') - dll) + ";";
+	if (const char* old = getenv("PATH")) path += old;
+	SetEnvironmentVariableA("PATH", path.c_str());
 
 	std::wstring cmd = L"\"" + exe + L"\"";
 	STARTUPINFOW si{sizeof(si)};
