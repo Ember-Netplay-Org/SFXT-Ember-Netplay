@@ -1,0 +1,124 @@
+#pragma once
+
+#include <windows.h>
+
+#include <cstdint>
+#include <array>
+#include <unordered_map>
+#include <vector>
+
+// SFTK.exe (Steam build 16848100, linked 2013-04-05). Addresses are VAs at the
+// preferred base 0x400000; Rebase() moves them to the loaded image.
+namespace sfxt {
+
+inline uintptr_t Rebase(uintptr_t va) {
+	return reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr)) + va - 0x400000;
+}
+
+// Battle::Detail::System::Update: one battle step, called by the mode's BattleEvent.
+constexpr uintptr_t kSystemUpdate = 0x831140;
+// Battle input: reads every slot's pad buttons for one frame into this+0x2c
+// (4 slots x 32-bit button mask), from the global pad manager.
+constexpr uintptr_t kReadPads = 0x828520;
+constexpr size_t kPadSlots = 4, kPadButtons = 0x2c;
+// Battle::Sound::ControlComponent::Play: every battle voice and sound effect.
+constexpr uintptr_t kSoundPlay = 0xBAA720;
+// Battle::Time::Director's primary vftable; its memento key sits at +0x58.
+constexpr uintptr_t kTimeDirectorVftable = 0xE3F2C0;
+constexpr size_t kTimeDirectorKey = 0x58;
+// Battle::Chara::Detail::Actor's primary vftable (one per fighter, two per team).
+constexpr uintptr_t kCharaActorVftable = 0xE3512C;
+
+// The System's actor and director managers each keep a std::map of their objects.
+constexpr size_t kSystemActors = 0x14, kSystemDirectors = 0x1C;
+
+// Frame id handed to the engine's per-object memento rings ({lo, hi}).
+struct MementoId {
+	DWORD lo, hi;
+};
+
+// Battle actors and directors: vf6 records the object into its own memento ring
+// under an id, vf7 restores the newest memento with that id.
+enum MementoSlot { RecordSlot = 6, RestoreSlot = 7 };
+
+class System {
+public:
+	explicit System(void* system) : system_(static_cast<BYTE*>(system)) {}
+
+	void RecordAll(DWORD id);
+	void RestoreAll(DWORD id);
+	// True when Time::Director's ring still holds id. Round transitions
+	// re-initialize every ring; restoring a missing id hides the fighters.
+	bool HasId(DWORD id) const;
+	// Number of live ids in Time::Director's ring. Drops sharply when a round
+	// transition wipes every ring, which is how the intro phase is detected.
+	DWORD RingValidCount() const;
+
+	struct ObjectState {
+		void* object;
+		std::vector<BYTE> bytes;
+	};
+	// State of every mementoable object, taken by recording it into a scratch
+	// memento (so it covers exactly what a restore brings back). Words that
+	// differ between two mementos recorded side by side are zeroed: they are
+	// pointers to buffers each memento allocates.
+	// ponytail: those buffers are not compared; follow them if a desync hides there.
+	std::vector<ObjectState> SaveStates() const;
+
+	// Save / restore every Eva::EmRandom seed embedded in the mementoable objects,
+	// keyed by frame id. The game's mementos miss some of these (Vfx, the tag
+	// coordinator), so without this their state diverges on rollback. Found by
+	// scanning each object for the EmRandom vftable; offsets per type are cached.
+	void SnapshotRng(DWORD id);
+	void RestoreRng(DWORD id) const;
+	// The process-wide battle RNG seeds: a check restores the rolled-back value for
+	// the resim, then pokes the live value back so input/dash/HUD are not rewound.
+	void RestoreGlobalRng(DWORD id) const;
+	std::array<DWORD, 2> PeekGlobalRng() const;
+	void PokeGlobalRng(const std::array<DWORD, 2>& seeds) const;
+
+	// FNV-1a over every mementoable object's gameplay state, for GGPO's checksum.
+	// Skips the render state that the game's own netplay does not sync either:
+	// the fighters' bone matrices, AI actors and the Training director.
+	uint32_t GameplayChecksum() const;
+
+	template <class F> void ForEachObject(F&& f) const {
+		Walk(*reinterpret_cast<BYTE**>(system_ + kSystemActors), f);
+		Walk(*reinterpret_cast<BYTE**>(system_ + kSystemDirectors), f);
+	}
+
+private:
+	// MSVC std::map: head node at manager+36; nodes {left, parent, right, key,
+	// value*, ..., color @24, isnil @25}.
+	template <class F> static void Walk(BYTE* manager, F& f) {
+		if (!manager) return;
+		BYTE* head = *reinterpret_cast<BYTE**>(manager + 36);
+		auto next = [](BYTE* node) {
+			auto at = [](BYTE* n, size_t o) { return *reinterpret_cast<BYTE**>(n + o); };
+			auto nil = [](BYTE* n) { return n[25] != 0; };
+			if (!nil(at(node, 8))) {
+				node = at(node, 8);
+				while (!nil(at(node, 0))) node = at(node, 0);
+				return node;
+			}
+			BYTE* parent = at(node, 4);
+			while (!nil(parent) && node == at(parent, 8)) {
+				node = parent;
+				parent = at(parent, 4);
+			}
+			return parent;
+		};
+		for (BYTE* node = *reinterpret_cast<BYTE**>(head); node != head; node = next(node)) {
+			if (void* object = *reinterpret_cast<void**>(node + 16)) f(object);
+		}
+	}
+
+	void CallAll(MementoSlot slot, DWORD id);
+
+	BYTE* system_;
+};
+
+// RTTI class name of a polymorphic object (".?AV...").
+const char* ClassName(const void* object);
+
+} // namespace sfxt
