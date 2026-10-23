@@ -987,3 +987,15 @@ set(CPACK_PACKAGE_VENDOR "The ${PROJECT_NAME} Dev Team")
 set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
 set(CPACK_PACKAGE_VERSION_PATCH ${PROJECT_VERSION_PATCH})
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "${PROJECT_NAME} ${PROJECT_DESCRIPTION}")
+
+# SFxT prototype (branch sfxt/main): launcher + sidecar for Street Fighter X Tekken.
+# Shares no code with the SF4 targets yet.
+add_library(SfxtSidecar SHARED src/sfxt/Sidecar.cxx src/sfxt/System.cxx)
+add_executable(SfxtLauncher src/sfxt/Launcher.cxx)
+find_path(DETOURS_INCLUDE_DIR "detours/detours.h")
+foreach(target SfxtSidecar SfxtLauncher)
+    target_link_libraries(${target} PRIVATE ${LIB_DETOURS})
+    target_include_directories(${target} PRIVATE "${DETOURS_INCLUDE_DIR}")
+    set_target_properties(${target} PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+endforeach()
+target_link_libraries(SfxtSidecar PRIVATE imgui::imgui ggpo::GGPO "d3d9" "ws2_32")
