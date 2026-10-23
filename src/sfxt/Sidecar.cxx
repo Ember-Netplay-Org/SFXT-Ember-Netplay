@@ -98,7 +98,7 @@ std::unordered_map<void*, std::unordered_map<DWORD, std::vector<BYTE>>> g_extraS
 void RecordExtra(System& system, DWORD id) {
 	if (!g_extra) return;
 	system.ForEachObject([&](void* object) {
-		if (reinterpret_cast<uintptr_t>(*static_cast<void**>(object)) != Rebase(kCharaActorVftable)) return;
+		if (reinterpret_cast<uintptr_t>(*static_cast<void**>(object)) != Rebase(g_build->charaActorVftable)) return;
 		auto* p = static_cast<BYTE*>(object);
 		auto& ring = g_extraState[object];
 		ring[id].assign(p + kExtraBegin, p + kExtraEnd);
@@ -184,7 +184,7 @@ int Compare(const std::vector<System::ObjectState>& expected, const std::vector<
 		if (!g_checkAll && NonGameplay(actual[i].object)) continue;
 		const auto& a = expected[i].bytes;
 		const auto& b = actual[i].bytes;
-		bool fighter = reinterpret_cast<uintptr_t>(*static_cast<void**>(actual[i].object)) == Rebase(kCharaActorVftable);
+		bool fighter = reinterpret_cast<uintptr_t>(*static_cast<void**>(actual[i].object)) == Rebase(g_build->charaActorVftable);
 		char diff[256] = "";
 		int bytes = 0;
 		for (size_t o = 0; o < a.size() && o < b.size(); ++o) {
@@ -575,7 +575,7 @@ int __fastcall UpdateHook(void* systemPtr, void* /*edx*/) {
 		if (g_watch) {
 			BYTE* fighter = nullptr;
 			system.ForEachObject([&](void* object) {
-				if (!fighter && reinterpret_cast<uintptr_t>(*static_cast<void**>(object)) == Rebase(kCharaActorVftable)) {
+				if (!fighter && reinterpret_cast<uintptr_t>(*static_cast<void**>(object)) == Rebase(g_build->charaActorVftable)) {
 					fighter = static_cast<BYTE*>(object);
 				}
 			});
@@ -874,13 +874,19 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
 	g_extra = getenv("SFXT_EXTRA") != nullptr;
 	if (const char* g = getenv("SFXT_GGPO")) g_ggpoWindow = atoi(g);
 	g_double = getenv("SFXT_DOUBLE") != nullptr;
-	g_update = reinterpret_cast<UpdateFn>(Rebase(kSystemUpdate));
+	g_build = DetectBuild();
+	if (!g_build) {
+		Log("sidecar: unsupported SFTK.exe build (or still SteamStub-packed), nothing hooked");
+		return TRUE;
+	}
+	Log("sidecar: %s build", g_build->name);
+	g_update = reinterpret_cast<UpdateFn>(Rebase(g_build->systemUpdate));
 	DetourTransactionBegin();
 	DetourUpdateThread(GetCurrentThread());
 	DetourAttach(reinterpret_cast<PVOID*>(&g_update), reinterpret_cast<PVOID>(UpdateHook));
-	g_readPads = reinterpret_cast<ReadPadsFn>(Rebase(kReadPads));
+	g_readPads = reinterpret_cast<ReadPadsFn>(Rebase(g_build->readPads));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_readPads), reinterpret_cast<PVOID>(ReadPadsHook));
-	g_play = reinterpret_cast<PlayFn>(Rebase(kSoundPlay));
+	g_play = reinterpret_cast<PlayFn>(Rebase(g_build->soundPlay));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_play), reinterpret_cast<PVOID>(PlayHook));
 	const char* overlay = getenv("SFXT_OVERLAY");
 	if (!overlay || atoi(overlay)) {

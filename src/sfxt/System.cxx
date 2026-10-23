@@ -20,17 +20,44 @@ void** Vftable(const void* object) {
 
 const std::unordered_map<uintptr_t, size_t>& MementoableOffsets() {
 	static const std::unordered_map<uintptr_t, size_t> offsets = [] {
-		static const struct { uintptr_t vftable; size_t offset; } table[] = {
-#include "MementoTable.inc"
-		};
 		std::unordered_map<uintptr_t, size_t> m;
-		for (const auto& e : table) m[Rebase(e.vftable)] = e.offset;
+		for (size_t i = 0; i < g_build->mementoCount; ++i) m[Rebase(g_build->mementos[i].vftable)] = g_build->mementos[i].offset;
 		return m;
 	}();
 	return offsets;
 }
 
+const MementoEntry kSteamMementos[] = {
+#include "MementoTable.inc"
+};
+const MementoEntry kCommunityMementos[] = {
+#include "MementoTable.Community.inc"
+};
+
+const Build kBuilds[] = {
+	// Steam SFTK.exe (SteamStub 3.1) and the same file with SteamStub removed
+	// (SFTK.dbg.exe a192450d..., unpacked 662b50cd...): one link, same addresses.
+	{"Steam", 0x515E967B, 0x831140, 0x828520, 0xBAA720, 0xE3F2C0, 0xE3512C, 0xE34F84, {0x1331994, 0x11D01F8},
+	 kSteamMementos, std::size(kSteamMementos)},
+	// GFWL retail SFTK.exe as patched by the Fix v1.1 Community edition (fc1d9604...).
+	{"Community Fix v1.1", 0x515E88D7, 0x82BF50, 0x823330, 0xBA5B00, 0xE3A290, 0xE300FC, 0xE2FF54, {0x132B76C, 0x11C9FF8},
+	 kCommunityMementos, std::size(kCommunityMementos)},
+};
+
 } // namespace
+
+const Build* g_build;
+
+const Build* DetectBuild() {
+	auto* image = reinterpret_cast<const BYTE*>(GetModuleHandleW(nullptr));
+	auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(image + reinterpret_cast<const IMAGE_DOS_HEADER*>(image)->e_lfanew);
+	// System::Update's prologue, the same in every build; a packed exe's code is encrypted.
+	static const BYTE kPrologue[] = {0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF8, 0x83, 0xEC, 0x1C};
+	for (const Build& b : kBuilds) {
+		if (b.linkTime == nt->FileHeader.TimeDateStamp && !memcmp(reinterpret_cast<void*>(Rebase(b.systemUpdate)), kPrologue, sizeof(kPrologue))) return &b;
+	}
+	return nullptr;
+}
 
 const char* ClassName(const void* object) {
 	const BYTE* col = reinterpret_cast<const BYTE*>(Vftable(object)[-1]);
@@ -56,7 +83,7 @@ void System::RestoreAll(DWORD id) {
 bool System::HasId(DWORD id) const {
 	bool found = false;
 	ForEachObject([&](void* object) {
-		if (reinterpret_cast<uintptr_t>(Vftable(object)) != Rebase(kTimeDirectorVftable)) return;
+		if (reinterpret_cast<uintptr_t>(Vftable(object)) != Rebase(g_build->timeDirectorVftable)) return;
 		// GameMementoKey: {mementoable, metadata(12-byte {lo, hi, memento}), count, ...}
 		const DWORD* key = reinterpret_cast<const DWORD*>(static_cast<BYTE*>(object) + kTimeDirectorKey);
 		const DWORD* metadata = reinterpret_cast<const DWORD*>(key[1]);
@@ -69,16 +96,15 @@ bool System::HasId(DWORD id) const {
 
 namespace {
 
-// Eva::EmRandom: vftable 0xE34F84, 32-bit seed at +4 (next() does
-// seed = seed*0x19660D + 0x3C6EF35F, rol 16). The seed is the whole state.
-constexpr uintptr_t kEmRandomVftable = 0xE34F84;
+// Eva::EmRandom: 32-bit seed at +4 (next() does seed = seed*0x19660D + 0x3C6EF35F,
+// rol 16). The seed is the whole state.
 
 // Battle-global EmRandom seeds (at these +4 addresses). Read in ~20 places incl.
 // the damage path, but also by process-wide code (input/dash timing, the HUD). The
 // resim needs them at the rolled-back value, yet the live game must keep its own
 // progression, so a check sets them for the resim and puts the live values back
 // after (PeekGlobalRng/PokeGlobalRng), never rewinding them for good.
-constexpr uintptr_t kGlobalRngSeeds[] = {0x1331994, 0x11D01F8};
+constexpr size_t kGlobalRngCount = sizeof(Build::globalRngSeeds) / sizeof(uintptr_t);
 
 size_t MementoSize(void* object) {
 	auto it = MementoableOffsets().find(reinterpret_cast<uintptr_t>(Vftable(object)));
@@ -97,7 +123,7 @@ const std::vector<size_t>& RngOffsets(void* object) {
 	std::vector<size_t> offsets;
 	size_t size = MementoSize(object);
 	for (size_t o = 0; o + 8 <= size; o += 4) {
-		if (*reinterpret_cast<uintptr_t*>(static_cast<BYTE*>(object) + o) == Rebase(kEmRandomVftable)) offsets.push_back(o + 4);
+		if (*reinterpret_cast<uintptr_t*>(static_cast<BYTE*>(object) + o) == Rebase(g_build->emRandomVftable)) offsets.push_back(o + 4);
 	}
 	return byVftable.emplace(vftable, std::move(offsets)).first->second;
 }
@@ -106,7 +132,7 @@ const std::vector<size_t>& RngOffsets(void* object) {
 // Addresses are stable for a battle; pruned to a short window.
 std::unordered_map<DWORD, std::vector<std::pair<DWORD*, DWORD>>> g_rngRing;
 // The battle-global seeds by frame id (parallel to g_rngRing).
-std::unordered_map<DWORD, std::array<DWORD, std::size(kGlobalRngSeeds)>> g_globalRngRing;
+std::unordered_map<DWORD, std::array<DWORD, kGlobalRngCount>> g_globalRngRing;
 
 } // namespace
 
@@ -120,7 +146,7 @@ void System::SnapshotRng(DWORD id) {
 		}
 	});
 	auto& globals = g_globalRngRing[id];
-	for (size_t i = 0; i < std::size(kGlobalRngSeeds); ++i) globals[i] = *reinterpret_cast<DWORD*>(Rebase(kGlobalRngSeeds[i]));
+	for (size_t i = 0; i < kGlobalRngCount; ++i) globals[i] = *reinterpret_cast<DWORD*>(Rebase(g_build->globalRngSeeds[i]));
 	for (auto it = g_rngRing.begin(); it != g_rngRing.end();) {
 		if (id - it->first > 120 && id >= it->first) { g_globalRngRing.erase(it->first); it = g_rngRing.erase(it); }
 		else it = std::next(it);
@@ -135,12 +161,12 @@ void System::RestoreRng(DWORD id) const {
 
 std::array<DWORD, 2> System::PeekGlobalRng() const {
 	std::array<DWORD, 2> seeds{};
-	for (size_t i = 0; i < std::size(kGlobalRngSeeds); ++i) seeds[i] = *reinterpret_cast<DWORD*>(Rebase(kGlobalRngSeeds[i]));
+	for (size_t i = 0; i < kGlobalRngCount; ++i) seeds[i] = *reinterpret_cast<DWORD*>(Rebase(g_build->globalRngSeeds[i]));
 	return seeds;
 }
 
 void System::PokeGlobalRng(const std::array<DWORD, 2>& seeds) const {
-	for (size_t i = 0; i < std::size(kGlobalRngSeeds); ++i) *reinterpret_cast<DWORD*>(Rebase(kGlobalRngSeeds[i])) = seeds[i];
+	for (size_t i = 0; i < kGlobalRngCount; ++i) *reinterpret_cast<DWORD*>(Rebase(g_build->globalRngSeeds[i])) = seeds[i];
 }
 
 void System::RestoreGlobalRng(DWORD id) const {
@@ -151,7 +177,7 @@ void System::RestoreGlobalRng(DWORD id) const {
 DWORD System::RingValidCount() const {
 	DWORD count = 0;
 	ForEachObject([&](void* object) {
-		if (reinterpret_cast<uintptr_t>(Vftable(object)) != Rebase(kTimeDirectorVftable)) return;
+		if (reinterpret_cast<uintptr_t>(Vftable(object)) != Rebase(g_build->timeDirectorVftable)) return;
 		const DWORD* key = reinterpret_cast<const DWORD*>(static_cast<BYTE*>(object) + kTimeDirectorKey);
 		const DWORD* metadata = reinterpret_cast<const DWORD*>(key[1]);
 		for (DWORD i = 0; metadata && i < key[2]; ++i) {
@@ -203,7 +229,7 @@ uint32_t System::GameplayChecksum() const {
 	for (const auto& s : SaveStates()) {
 		const char* name = ClassName(s.object);
 		if (strstr(name, "AI@Battle") || strstr(name, "Training@Battle")) continue;
-		bool fighter = reinterpret_cast<uintptr_t>(Vftable(s.object)) == Rebase(0xE3512C);
+		bool fighter = reinterpret_cast<uintptr_t>(Vftable(s.object)) == Rebase(g_build->charaActorVftable);
 		for (size_t o = 0; o < s.bytes.size(); ++o) {
 			if (fighter && ((o >= kBonesBegin && o < kBonesEnd) || (o >= kBoxesBegin && o < kBoxesEnd))) continue;
 			fold(s.bytes[o]);
