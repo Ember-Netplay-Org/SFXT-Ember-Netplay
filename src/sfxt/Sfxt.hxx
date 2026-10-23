@@ -84,6 +84,9 @@ void ForceMatch(const char* picks, const char* stage, bool allHuman);
 void HoldMenuPads(bool hold);
 // Battle input ran (a fight is on): stop driving the select screens.
 void MatchBattleStarted();
+// True once per Versus battle the room forced (VersusEvent::Started ran with forced
+// picks): only that battle is a netplay match, never the title screen's demo.
+bool TakeForcedBattle();
 
 // The running SFTK.exe's build, or null for one not listed or still SteamStub-packed
 // (its code is encrypted until it runs); then the sidecar hooks nothing.
@@ -135,9 +138,8 @@ public:
 	// scanning each object for the EmRandom vftable; offsets per type are cached.
 	void SnapshotRng(DWORD id);
 	void RestoreRng(DWORD id) const;
-	// The process-wide battle RNG seeds: a check restores the rolled-back value for
-	// the resim, then pokes the live value back so input/dash/HUD are not rewound.
-	void RestoreGlobalRng(DWORD id) const;
+	// The process-wide battle RNG seeds: netplay swaps its own sim stream in around
+	// each sim update so per-render draws (HUD, effects) never touch it.
 	std::array<DWORD, 2> PeekGlobalRng() const;
 	void PokeGlobalRng(const std::array<DWORD, 2>& seeds) const;
 

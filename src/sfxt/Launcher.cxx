@@ -4,6 +4,8 @@
 // Steam must be running and own the game, the same as launching it normally.
 #include <windows.h>
 
+#include <cstdio>
+#include <cstring>
 #include <string>
 
 #include <detours/detours.h>
@@ -41,6 +43,20 @@ int wmain(int argc, wchar_t** argv) {
 	std::string path = std::string(dll, strrchr(dll, '\\') - dll) + ";";
 	if (const char* old = getenv("PATH")) path += old;
 	SetEnvironmentVariableA("PATH", path.c_str());
+	// sfxt.env beside the launcher: KEY=VALUE lines set before the game starts, for
+	// machines where a launch line can't carry them (a Steam shortcut on the Deck).
+	std::string env = std::string(dll, strrchr(dll, '\\') + 1 - dll) + "sfxt.env";
+	if (FILE* f = fopen(env.c_str(), "r")) {
+		char line[512];
+		while (fgets(line, sizeof line, f)) {
+			line[strcspn(line, "\r\n")] = 0;
+			if (char* eq = strchr(line, '=')) {
+				*eq = 0;
+				if (*line && *line != '#') SetEnvironmentVariableA(line, eq + 1);
+			}
+		}
+		fclose(f);
+	}
 
 	std::wstring cmd = L"\"" + exe + L"\"";
 	STARTUPINFOW si{sizeof(si)};
