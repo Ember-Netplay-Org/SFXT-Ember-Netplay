@@ -3,7 +3,7 @@
 // and the host's rules, drawn with Ember's V2 kit and its controller navigation.
 // Plain data in, actions out: the sidecar fills a RoomView from its room and
 // does what the actions ask. Nothing here reads the network or the game.
-#include "../../ui/MenuNavigation.hxx"
+#include <ui/MenuNavigation.hxx>
 #include <cstdint>
 #include <string>
 #include <vector>

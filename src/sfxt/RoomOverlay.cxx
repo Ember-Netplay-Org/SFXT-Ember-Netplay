@@ -1,8 +1,8 @@
 #include "RoomOverlay.hxx"
-#include "../ui/GameMenu.hxx"
-#include "../ui/SelectionArt.hxx"
-#include "../ui/Theme.hxx"
-#include "../ui/V2.hxx"
+#include <ui/GameMenu.hxx>
+#include <ui/SelectionArt.hxx>
+#include <ui/Theme.hxx>
+#include <ui/V2.hxx>
 #include <imgui.h>
 #include <imgui_impl_dx9.h>
 #include <windows.h>

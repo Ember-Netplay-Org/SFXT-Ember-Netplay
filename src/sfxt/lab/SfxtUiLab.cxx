@@ -6,11 +6,11 @@
 // SfxtUiLab.exe [--size WxH] [--state N] [--shot <dir>]
 //   --shot writes <dir>\<n>-<state>-<W>x<H>.bmp for every state and exits.
 #include "../ui/RoomScreen.hxx"
-#include "../../ui/ControllerNavigation.hxx"
-#include "../../ui/GameMenu.hxx"
-#include "../../ui/SelectionArt.hxx"
-#include "../../ui/Theme.hxx"
-#include "../../ui/V2.hxx"
+#include <ui/ControllerNavigation.hxx>
+#include <ui/GameMenu.hxx>
+#include <ui/SelectionArt.hxx>
+#include <ui/Theme.hxx>
+#include <ui/V2.hxx>
 #include <imgui.h>
 #include <imgui_impl_dx9.h>
 #include <imgui_impl_win32.h>
