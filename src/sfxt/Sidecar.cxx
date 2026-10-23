@@ -3,8 +3,12 @@
 // state hash of every mementoable object with the one the first run produced.
 // Log: %APPDATA%\sfxt\sfxt.log. An overlay in the top left shows the same
 // results on screen (SFXT_OVERLAY=0 turns it off).
+#include <winsock2.h>
+#include <ws2tcpip.h>
 #include <windows.h>
 #include <d3d9.h>
+
+#include <atomic>
 
 #include <cstdarg>
 #include <cstdio>
@@ -343,29 +347,121 @@ std::mutex g_peerMutex;
 std::deque<std::string> g_peerLines; // "PEER " lines from the bridge, prefix stripped
 bool g_bridgeConnected;
 
-// Reads the bridge's output until it exits: the peer's room lines and its status.
-void ReadBridge(HANDLE out) {
+// Splits what read(buffer, size) returns into lines until it returns 0 or less.
+template <class Read> void ReadLines(Read read, void (*onLine)(std::string&)) {
 	std::string pending;
 	char buffer[512];
-	DWORD got = 0;
-	while (ReadFile(out, buffer, sizeof buffer, &got, nullptr) && got) {
+	for (int got; (got = read(buffer, static_cast<int>(sizeof buffer))) > 0;) {
 		pending.append(buffer, got);
 		for (size_t end; (end = pending.find('\n')) != std::string::npos; pending.erase(0, end + 1)) {
 			std::string line = pending.substr(0, end);
 			if (!line.empty() && line.back() == '\r') line.pop_back();
-			if (line.rfind("PEER ", 0) == 0) {
-				std::lock_guard<std::mutex> lock(g_peerMutex);
-				g_peerLines.push_back(line.substr(5));
-			} else if (line.find("connected") != std::string::npos) {
-				g_bridgeConnected = true;
-				Log("bridge: %s", line.c_str());
-			} else if (!line.empty()) {
-				Log("bridge: %s", line.c_str());
-			}
+			onLine(line);
 		}
 	}
+}
+
+void QueuePeerLine(std::string& line) {
+	std::lock_guard<std::mutex> lock(g_peerMutex);
+	g_peerLines.push_back(std::move(line));
+}
+
+// Reads the bridge's output until it exits: the peer's room lines and its status.
+void ReadBridge(HANDLE out) {
+	ReadLines(
+	    [out](char* buffer, int size) {
+		    DWORD got = 0;
+		    return ReadFile(out, buffer, size, &got, nullptr) ? static_cast<int>(got) : 0;
+	    },
+	    [](std::string& line) {
+		    if (line.rfind("PEER ", 0) == 0) {
+			    line.erase(0, 5);
+			    QueuePeerLine(line);
+		    } else if (!line.empty()) {
+			    if (line.find("connected") != std::string::npos) g_bridgeConnected = true;
+			    Log("bridge: %s", line.c_str());
+		    }
+	    });
 	CloseHandle(out);
 	g_bridgeConnected = false;
+}
+
+// Direct IP (no bridge: SFXT_TRANSPORT=direct or the F9 checkbox off): room lines
+// over TCP and GGPO over UDP, both on port 7000. The host's ticket is its LAN
+// address; pasting an IPv4 address as the ticket joins directly. The host starts
+// GGPO only once the joiner has connected, because GGPO needs the peer's address.
+constexpr int kDirectPort = 7000;
+SOCKET g_peerSocket = INVALID_SOCKET;
+std::string g_unsent; // room lines written before the TCP link is up
+std::atomic<bool> g_directAccepted;
+
+// Not in DllMain: WSAStartup may load DLLs, which the loader lock forbids there.
+void Winsock() {
+	static WSADATA wsa;
+	static int once = WSAStartup(MAKEWORD(2, 2), &wsa);
+	(void)once;
+}
+
+void ReadSocket(SOCKET s) {
+	{
+		std::lock_guard<std::mutex> lock(g_peerMutex);
+		g_peerSocket = s;
+		send(s, g_unsent.data(), static_cast<int>(g_unsent.size()), 0);
+		g_unsent.clear();
+	}
+	g_bridgeConnected = true;
+	Log("direct: room link up with %s", g_remoteIp);
+	ReadLines([s](char* buffer, int size) { return recv(s, buffer, size, 0); }, QueuePeerLine);
+	g_bridgeConnected = false;
+	Log("direct: room link closed");
+}
+
+void ListenDirect() {
+	SOCKET listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+	sockaddr_in addr{};
+	addr.sin_family = AF_INET;
+	addr.sin_port = htons(kDirectPort);
+	if (bind(listener, reinterpret_cast<sockaddr*>(&addr), sizeof addr) || listen(listener, 1)) {
+		Log("direct: cannot listen on TCP %d (error %d)", kDirectPort, WSAGetLastError());
+		closesocket(listener);
+		return;
+	}
+	sockaddr_in peer{};
+	int size = sizeof peer;
+	SOCKET s = accept(listener, reinterpret_cast<sockaddr*>(&peer), &size);
+	closesocket(listener);
+	if (s == INVALID_SOCKET) return;
+	inet_ntop(AF_INET, &peer.sin_addr, g_remoteIp, sizeof g_remoteIp);
+	g_directAccepted = true; // the overlay thread starts GGPO with this address
+	ReadSocket(s);
+}
+
+// The host may open its room after the joiner pasted the address: retry for a minute.
+void ConnectDirect() {
+	sockaddr_in addr{};
+	addr.sin_family = AF_INET;
+	addr.sin_port = htons(kDirectPort);
+	inet_pton(AF_INET, g_remoteIp, &addr.sin_addr);
+	for (int attempt = 0; attempt < 60; ++attempt, Sleep(1000)) {
+		SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+		if (!connect(s, reinterpret_cast<sockaddr*>(&addr), sizeof addr)) return ReadSocket(s);
+		closesocket(s);
+	}
+	Log("direct: no room at %s:%d", g_remoteIp, kDirectPort);
+}
+
+// This PC's LAN address: the one a UDP socket "connected" outward would use (sends nothing).
+void LocalAddress(char* out, size_t size) {
+	SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+	sockaddr_in addr{};
+	addr.sin_family = AF_INET;
+	addr.sin_port = htons(53);
+	inet_pton(AF_INET, "8.8.8.8", &addr.sin_addr);
+	int len = sizeof addr;
+	if (connect(s, reinterpret_cast<sockaddr*>(&addr), sizeof addr) || getsockname(s, reinterpret_cast<sockaddr*>(&addr), &len))
+		strcpy_s(out, size, "127.0.0.1");
+	else inet_ntop(AF_INET, &addr.sin_addr, out, size);
+	closesocket(s);
 }
 
 // Launch the bridge; for a host, read back the "TICKET <id>" line it prints.
@@ -870,6 +966,7 @@ void DrawOverlay(IDirect3DDevice9* device) {
 	lastSaves = g_ggpoCounts.saves;
 	lastStalls = g_netStalls;
 	if (g_netMode && g_ggpo && quiet > 30) ggpo_idle(g_ggpo, 0);
+	if (g_directAccepted.exchange(false)) StartNetplay(true);
 	RoomPump();
 	if (device != g_overlayDevice) {
 		if (g_overlayDevice) {
@@ -1003,9 +1100,26 @@ LONG CALLBACK CrashLogger(EXCEPTION_POINTERS* info) {
 
 } // namespace
 
-void NetHost() { StartNetplay(true); }
+void NetHost() {
+	if (g_useBridge) return StartNetplay(true);
+	Winsock();
+	LocalAddress(g_ticket, sizeof g_ticket);
+	g_localPort = g_remotePort = kDirectPort;
+	g_netStatus = "waiting for P2 (direct)";
+	Log("direct: hosting on %s, TCP+UDP %d", g_ticket, kDirectPort);
+	std::thread(ListenDirect).detach();
+}
 void NetJoin(const char* ticket) {
 	strncpy_s(g_ticket, ticket, _TRUNCATE);
+	Winsock();
+	in_addr ip{};
+	g_useBridge = inet_pton(AF_INET, g_ticket, &ip) != 1; // an IPv4 address joins directly
+	if (!g_useBridge) {
+		strcpy_s(g_remoteIp, g_ticket);
+		g_localPort = g_remotePort = kDirectPort;
+		Log("direct: joining %s, TCP+UDP %d", g_remoteIp, kDirectPort);
+		std::thread(ConnectDirect).detach();
+	}
 	StartNetplay(false);
 }
 const char* NetTicket() { return g_ticket; }
@@ -1013,8 +1127,14 @@ const char* NetStatus() { return g_bridgeConnected ? "connected" : g_netStatus; 
 bool NetConnected() { return g_bridgeConnected; }
 
 void PeerSend(const std::string& line) {
-	if (!g_bridgeIn) return;
 	std::string out = line + "\n";
+	if (!g_useBridge) {
+		std::lock_guard<std::mutex> lock(g_peerMutex);
+		if (g_peerSocket == INVALID_SOCKET) g_unsent += out;
+		else send(g_peerSocket, out.data(), static_cast<int>(out.size()), 0);
+		return;
+	}
+	if (!g_bridgeIn) return;
 	DWORD wrote = 0;
 	WriteFile(g_bridgeIn, out.data(), static_cast<DWORD>(out.size()), &wrote, nullptr);
 }
@@ -1045,6 +1165,8 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
 	g_extra = getenv("SFXT_EXTRA") != nullptr;
 	if (const char* g = getenv("SFXT_GGPO")) g_ggpoWindow = atoi(g);
 	g_double = getenv("SFXT_DOUBLE") != nullptr;
+	const char* transport = getenv("SFXT_TRANSPORT");
+	g_useBridge = !transport || _stricmp(transport, "direct");
 	g_build = DetectBuild();
 	if (!g_build) {
 		Log("sidecar: unsupported SFTK.exe build (or still SteamStub-packed), nothing hooked");
