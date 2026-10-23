@@ -994,7 +994,7 @@ set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "${PROJECT_NAME} ${PROJECT_DESCRIPTION}")
 
 # SFxT prototype (branch sfxt/main): launcher + sidecar for Street Fighter X Tekken.
 # Shares no code with the SF4 targets yet.
-add_library(SfxtSidecar SHARED src/sfxt/Sidecar.cxx src/sfxt/System.cxx src/sfxt/Room.cxx src/sfxt/Match.cxx)
+add_library(SfxtSidecar SHARED src/sfxt/Sidecar.cxx src/sfxt/System.cxx src/sfxt/Room.cxx src/sfxt/Match.cxx src/sfxt/RoomOverlay.cxx src/sfxt/ui/RoomScreen.cxx)
 add_executable(SfxtLauncher src/sfxt/Launcher.cxx)
 find_path(DETOURS_INCLUDE_DIR "detours/detours.h")
 foreach(target SfxtSidecar SfxtLauncher)
@@ -1002,4 +1002,4 @@ foreach(target SfxtSidecar SfxtLauncher)
     target_include_directories(${target} PRIVATE "${DETOURS_INCLUDE_DIR}")
     set_target_properties(${target} PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 endforeach()
-target_link_libraries(SfxtSidecar PRIVATE imgui::imgui ggpo::GGPO "d3d9" "ws2_32")
+target_link_libraries(SfxtSidecar PRIVATE imgui::imgui sf4e_ui ggpo::GGPO "d3d9" "ws2_32" "xinput")

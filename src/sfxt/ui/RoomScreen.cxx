@@ -89,15 +89,16 @@ const MenuEntry& Find(const std::vector<MenuEntry>& rows, const std::string& id)
 }
 
 const std::vector<RosterEntry>& DefaultRoster() {
+    // The 50 playable codes of the PC game's character table (its strings in the exe), Street Fighter first.
     static const std::vector<RosterEntry> roster = {
-        {"ABL", "Abel"}, {"ALS", "Alisa"}, {"ASK", "Asuka"}, {"BLC", "BLC"}, {"BLK", "Blanka"}, {"BLR", "BLR"}, {"BOB", "Bob"}, {"BRY", "Bryan"},
-        {"BSN", "BSN"}, {"CDY", "Cody"}, {"CHR", "CHR"}, {"CMG", "CMG"}, {"CMY", "Cammy"}, {"CNL", "Chun-Li"}, {"DAN", "Dan"}, {"DDL", "Dudley"},
-        {"DSM", "Dhalsim"}, {"ELN", "Elena"}, {"GKI", "Akuma"}, {"GUL", "Guile"}, {"GUY", "Guy"}, {"HEI", "Heihachi"}, {"HUG", "Hugo"}, {"HWO", "Hwoarang"},
-        {"IBK", "Ibuki"}, {"JAC", "Jack-X"}, {"JIN", "Jin"}, {"JRI", "Juri"}, {"JUL", "Julia"}, {"KAZ", "Kazuya"}, {"KEN", "Ken"}, {"KIN", "King"},
-        {"KUM", "Kuma"}, {"LAW", "Law"}, {"LEI", "Lei"}, {"LIL", "Lili"}, {"LRS", "Lars"}, {"MAR", "Marduk"}, {"MGM", "MGM"}, {"NIN", "Nina"},
-        {"OGR", "Ogre"}, {"PAU", "Paul"}, {"PCM", "Pac-Man"}, {"PSN", "Poison"}, {"RAV", "Raven"}, {"RFS", "Rufus"}, {"RLN", "Rolento"}, {"RND", "RND"},
-        {"RYU", "Ryu"}, {"SGT", "Sagat"}, {"SKR", "Sakura"}, {"STE", "Steve"}, {"VEG", "VEG"}, {"WHC", "WHC"}, {"XIA", "Xiaoyu"}, {"YOS", "Yoshimitsu"},
-        {"ZGF", "Zangief"}};
+        {"RYU", "Ryu"}, {"KEN", "Ken"}, {"CNL", "Chun-Li"}, {"GUL", "Guile"}, {"ABL", "Abel"}, {"CMY", "Cammy"}, {"DSM", "Dhalsim"},
+        {"RFS", "Rufus"}, {"SGT", "Sagat"}, {"VEG", "M. Bison"}, {"BLR", "Vega"}, {"BSN", "Balrog"}, {"GKI", "Akuma"}, {"JRI", "Juri"},
+        {"HUG", "Hugo"}, {"PSN", "Poison"}, {"RLN", "Rolento"}, {"ZGF", "Zangief"}, {"IBK", "Ibuki"}, {"DDL", "Dudley"}, {"ELN", "Elena"},
+        {"CDY", "Cody"}, {"GUY", "Guy"}, {"BLK", "Blanka"}, {"SKR", "Sakura"},
+        {"KAZ", "Kazuya"}, {"NIN", "Nina"}, {"KIN", "King"}, {"MAR", "Marduk"}, {"HWO", "Hwoarang"}, {"STE", "Steve"}, {"JUL", "Julia"},
+        {"BOB", "Bob"}, {"YOS", "Yoshimitsu"}, {"RAV", "Raven"}, {"KUM", "Kuma"}, {"HEI", "Heihachi"}, {"ASK", "Asuka"}, {"LIL", "Lili"},
+        {"LAW", "Law"}, {"PAU", "Paul"}, {"OGR", "Ogre"}, {"JIN", "Jin"}, {"XIA", "Xiaoyu"}, {"BRY", "Bryan"}, {"JAC", "Jack-X"},
+        {"CHR", "Christie"}, {"LEI", "Lei"}, {"LRS", "Lars"}, {"ALS", "Alisa"}};
     return roster;
 }
 
@@ -151,6 +152,8 @@ void RoomScreen::DrawRoom(const RoomView& view, const std::vector<RosterEntry>& 
     // The rows: the seats, the rules, this player's buttons and the ticket.
     std::vector<std::string> buttons;
     if (mine >= 0) buttons = {"ready", "team", "stand"};
+    // Before a room: host one (Ready and the rest come with a seat), or join by the ticket row.
+    else if (!joined) buttons = {"host"};
     if (view.isHost) buttons.push_back("start");
     const std::string lower = buttons.empty() ? "ticket" : buttons[0];
     std::vector<MenuEntry> rows;
@@ -172,7 +175,7 @@ void RoomScreen::DrawRoom(const RoomView& view, const std::vector<RosterEntry>& 
     Link(rows.back(), {}, {}, "timer", "ticket");
     for (std::size_t k = 0; k < buttons.size(); ++k) {
         const auto& id = buttons[k];
-        auto e = Row(id, id == "ready" ? (view.seats[mine].ready ? "Not ready" : "Ready") : id == "team" ? "Team" : id == "stand" ? "Stand up" : "Start match", {},
+        auto e = Row(id, id == "ready" ? (view.seats[mine].ready ? "Not ready" : "Ready") : id == "team" ? "Team" : id == "stand" ? "Stand up" : id == "host" ? "Host a room" : "Start match", {},
             lobby && (id != "start" || canStart));
         Link(e, k ? buttons[k - 1] : "rounds", k + 1 < buttons.size() ? buttons[k + 1] : "", "seat-3", "ticket");
         rows.push_back(std::move(e));
@@ -180,8 +183,8 @@ void RoomScreen::DrawRoom(const RoomView& view, const std::vector<RosterEntry>& 
     rows.push_back(Row("ticket", joined ? "Copy ticket" : "Paste ticket and join", {}, !joined || !view.ticket.empty()));
     Link(rows.back(), "stage", {}, lower == "ticket" ? "seat-3" : lower, {});
 
-    // Before joining, pasting a ticket is all there is to do.
-    if (!joined) nav_.Focus("ticket", rows);
+    // Before joining, hosting and pasting a ticket are all there is to do.
+    if (!joined && nav_.Focus() != "host" && nav_.Focus() != "ticket") nav_.Focus("host", rows);
     MenuAction action = nav_.Update(ReadMenuInput(), rows);
     const auto& focus = nav_.Focus();
 
@@ -237,7 +240,7 @@ void RoomScreen::DrawRoom(const RoomView& view, const std::vector<RosterEntry>& 
     const float buttonWidth = buttons.empty() ? 0 : (buttonLine.W() - 8 * s * (buttons.size() - 1)) / buttons.size();
     for (std::size_t k = 0; k < buttons.size(); ++k) {
         const float x = buttonLine.min.x + k * (buttonWidth + 8 * s);
-        const bool primary = buttons[k] == (view.isHost && canStart ? "start" : "ready");
+        const bool primary = buttons[k] == "host" || buttons[k] == (view.isHost && canStart ? "start" : "ready");
         ButtonRow(d, nav_, rows, Find(rows, buttons[k]), {ImVec2(x, buttonLine.min.y), ImVec2(x + buttonWidth, buttonLine.max.y)}, action,
             primary ? v2::ButtonKind::Primary : v2::ButtonKind::Secondary);
     }
@@ -246,7 +249,7 @@ void RoomScreen::DrawRoom(const RoomView& view, const std::vector<RosterEntry>& 
     v2::Box ticketLine = v2::CutTop(own, 48 * s);
     const v2::Box ticketButton = v2::CutRight(ticketLine, (std::min)(240 * s, ticketLine.W() * .5f), 12 * s);
     v2::Text(d, ImVec2(ticketLine.min.x, ticketLine.min.y + 15 * s), ticketLine.W(), joined ? view.ticket : "No room joined", 15 * s, joined ? c.text : c.muted);
-    ButtonRow(d, nav_, rows, rows.back(), ticketButton, action, joined ? v2::ButtonKind::Secondary : v2::ButtonKind::Primary);
+    ButtonRow(d, nav_, rows, rows.back(), ticketButton, action, v2::ButtonKind::Secondary);
 
     Hints(bar, nav_, rows, action, nullptr, view.status, view.phase == Phase::Lobby ? c.muted : c.ready);
 
@@ -276,6 +279,8 @@ void RoomScreen::DrawRoom(const RoomView& view, const std::vector<RosterEntry>& 
     else if (action.id == "ready") { Action a{Action::Kind::Ready, mine}; a.ready = !view.seats[mine].ready; out.push_back(a); }
     else if (action.id == "stand") out.push_back({Action::Kind::Stand, mine});
     else if (action.id == "start") out.push_back({Action::Kind::Start});
+    // The room starts hosting on CopyTicket with no ticket yet, and copies the ticket once it has one.
+    else if (action.id == "host") out.push_back({Action::Kind::CopyTicket});
     else if (action.id == "ticket" && joined) out.push_back({Action::Kind::CopyTicket});
     else if (action.id == "ticket") { const char* text = ImGui::GetClipboardText(); out.push_back({Action::Kind::PasteTicket, -1, {}, {}, false, text ? text : ""}); }
 }

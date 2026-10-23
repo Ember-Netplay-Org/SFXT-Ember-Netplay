@@ -1,0 +1,19 @@
+#pragma once
+// The room screen (ui/RoomScreen) over the game: Ember's V2 theme and prompt
+// art on the sidecar's D3D9 device, and the first XInput pad as ImGui's
+// gamepad keys. The sidecar owns the ImGui context and frame; this draws one
+// RoomView per frame and hands back what the player asked for.
+#include "ui/RoomScreen.hxx"
+#include <d3d9.h>
+#include <string>
+#include <vector>
+
+namespace sfxt { namespace overlay {
+// Between frames, before ImGui::NewFrame, on every frame the room is open:
+// (re)loads the art for `device` and sizes the theme to `height`.
+void Prepare(IDirect3DDevice9* device, float height);
+// Between NewFrame and Render.
+std::vector<ui::Action> Draw(const ui::RoomView& view, const std::vector<std::string>& stages);
+// The device is going away (the sidecar shuts the DX9 backend down).
+void Release();
+} }

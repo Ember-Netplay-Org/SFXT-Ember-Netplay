@@ -40,8 +40,8 @@ struct RoomView {
     Phase phase = Phase::Lobby;
 };
 struct RosterEntry { std::string code, name; };
-// SFxT's fighters by their folder codes, with the names known for sure (the rest
-// show their code). The game's own table replaces it at runtime later.
+// SFxT's 50 PC fighters by the game's table codes (the strings next to its
+// character table 0x1346F70). The game's own table replaces it at runtime later.
 const std::vector<RosterEntry>& DefaultRoster();
 
 struct Action {
