@@ -990,7 +990,7 @@ set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "${PROJECT_NAME} ${PROJECT_DESCRIPTION}")
 
 # SFxT prototype (branch sfxt/main): launcher + sidecar for Street Fighter X Tekken.
 # Shares no code with the SF4 targets yet.
-add_library(SfxtSidecar SHARED src/sfxt/Sidecar.cxx src/sfxt/System.cxx)
+add_library(SfxtSidecar SHARED src/sfxt/Sidecar.cxx src/sfxt/System.cxx src/sfxt/Match.cxx)
 add_executable(SfxtLauncher src/sfxt/Launcher.cxx)
 find_path(DETOURS_INCLUDE_DIR "detours/detours.h")
 foreach(target SfxtSidecar SfxtLauncher)
