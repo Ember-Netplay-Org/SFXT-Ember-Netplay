@@ -174,10 +174,32 @@ void Open(bool host, const std::string& ticket) {
 	Log("room: %s, fingerprint %s", host ? "hosting" : "joining", Fingerprint().c_str());
 }
 
+// Unattended runs (two-peer self-test): SFXT_ROOM=host or join:<ticket> opens the
+// room once the game is up, and readies as soon as the other player is there.
+void AutoRoom() {
+	static const char* mode = getenv("SFXT_ROOM");
+	static int frames;
+	if (!mode) return;
+	if (!g_room.open) {
+		if (++frames < 2400) return; // past boot loading (the asset integrity check has failed when the room started during it)
+		if (!strcmp(mode, "host")) Open(true, "");
+		else if (!strncmp(mode, "join:", 5)) Open(false, mode + 5);
+		else mode = nullptr;
+		return;
+	}
+	Member& me = g_room.seats[g_room.Local()];
+	if (!me.ready && !g_room.started && g_room.seats[g_room.Remote()].present) {
+		me.ready = true;
+		Send("ready 1");
+		TryStart();
+	}
+}
+
 } // namespace
 
 void RoomPump() {
 	for (std::string line; PeerReceive(line);) OnPeer(line);
+	AutoRoom();
 }
 
 const std::vector<std::string>& RoomStages() {

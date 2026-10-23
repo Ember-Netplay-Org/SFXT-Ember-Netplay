@@ -1,5 +1,7 @@
+#include <algorithm>
 #include <array>
 #include <cstring>
+#include <vector>
 
 #include "Sfxt.hxx"
 
@@ -132,7 +134,6 @@ const std::vector<size_t>& RngOffsets(void* object) {
 // Addresses are stable for a battle; pruned to a short window.
 std::unordered_map<DWORD, std::vector<std::pair<DWORD*, DWORD>>> g_rngRing;
 // The battle-global seeds by frame id (parallel to g_rngRing).
-std::unordered_map<DWORD, std::array<DWORD, kGlobalRngCount>> g_globalRngRing;
 
 } // namespace
 
@@ -145,10 +146,8 @@ void System::SnapshotRng(DWORD id) {
 			saved.push_back({seed, *seed});
 		}
 	});
-	auto& globals = g_globalRngRing[id];
-	for (size_t i = 0; i < kGlobalRngCount; ++i) globals[i] = *reinterpret_cast<DWORD*>(Rebase(g_build->globalRngSeeds[i]));
 	for (auto it = g_rngRing.begin(); it != g_rngRing.end();) {
-		if (id - it->first > 120 && id >= it->first) { g_globalRngRing.erase(it->first); it = g_rngRing.erase(it); }
+		if (id - it->first > 120 && id >= it->first) it = g_rngRing.erase(it);
 		else it = std::next(it);
 	}
 }
@@ -167,11 +166,6 @@ std::array<DWORD, 2> System::PeekGlobalRng() const {
 
 void System::PokeGlobalRng(const std::array<DWORD, 2>& seeds) const {
 	for (size_t i = 0; i < kGlobalRngCount; ++i) *reinterpret_cast<DWORD*>(Rebase(g_build->globalRngSeeds[i])) = seeds[i];
-}
-
-void System::RestoreGlobalRng(DWORD id) const {
-	auto it = g_globalRngRing.find(id);
-	if (it != g_globalRngRing.end()) PokeGlobalRng(it->second);
 }
 
 DWORD System::RingValidCount() const {
@@ -217,21 +211,40 @@ std::vector<System::ObjectState> System::SaveStates() const {
 }
 
 uint32_t System::GameplayChecksum() const {
-	// State that a rollback does not reproduce byte-for-byte but that both peers
-	// converge on (proven: identical across two resims, only the one-shot forward
-	// value differs), so it is netplay-safe and the game's own online mode skips it
-	// too: the fighters' bone matrices and the VisualComponent-derived box transforms,
-	// plus AI actors and the training director.
-	constexpr size_t kBonesBegin = 0x102C, kBonesEnd = 0x1A2C;
-	constexpr size_t kBoxesBegin = 0x2100, kBoxesEnd = 0x2700;
+	// Render state that a resim does not reproduce and gameplay does not read: the
+	// fighters' animation pose and bone matrices (memento +0x12C..+0x1A2C; it also
+	// differs by 1 ULP between Windows and Proton), the camera and the Vfx containers.
+	// Proven on a PC/Deck delay-0 match: with these skipped, every other byte of every
+	// object stayed identical for 12000 frames across 21+ rollbacks. The rest of the
+	// fighter, including its input history (+0x22xx..+0x25xx), is hashed.
+	// ponytail: proven on one match of scripted inputs; if a desync shows only after hits,
+	// suspect boxes derived from the pose.
+	constexpr size_t kPoseBegin = 0x12C, kPoseEnd = 0x1A2C;
+	// Words that differ between two PCs from the first battle frame on and never
+	// converge: heap pointers, pointers into the (ASLR-based) exe image and fields the
+	// game leaves uninitialised. Hashing them would make the checksums of two peers
+	// differ always (PC vs Deck state diff, identical apart from these from frame 0).
+	// ponytail: taken from one PC/Deck match; add offsets if a frame-0 diff shows more.
+	static const struct { const char* cls; std::vector<size_t> offsets; } kPerMachine[] = {
+		{"Team@Battle", {0xC}},
+		{"Chara@Battle@SFTK@XG@@", {0x128, 0x1B00, 0x1B20, 0x1BD4, 0x1BD8, 0x1BDC, 0x1BE0, 0x1C0C, 0x1C84, 0x1C88, 0x1C8C, 0x1E98, 0x1FF0,
+		                            0x203C, 0x2040, 0x2044, 0x207C, 0x2080, 0x20CC, 0x20D0, 0x211C, 0x2120, 0x216C, 0x2170,
+		                            0x21BC, 0x21CC, 0x257C, 0x2580, 0x25AC, 0x260C, 0x263C, 0x28CC}},
+		{"Actor@Detail@Projectile", {0xBC, 0xC0, 0xEC, 0x164, 0x168, 0x16C, 0x204, 0x378, 0x4D0, 0x51C, 0x520, 0x56C}},
+		{"PostEffectActor@Vfx", {0xC}},
+	};
 	uint32_t h = 2166136261u;
 	auto fold = [&](BYTE b) { h = (h ^ b) * 16777619u; };
 	for (const auto& s : SaveStates()) {
 		const char* name = ClassName(s.object);
-		if (strstr(name, "AI@Battle") || strstr(name, "Training@Battle")) continue;
+		if (strstr(name, "AI@Battle") || strstr(name, "Training@Battle") || strstr(name, "Manager@Detail@Projectile") ||
+		    strstr(name, "Director@View") || strstr(name, "Container@Impl@Vfx")) continue;
 		bool fighter = reinterpret_cast<uintptr_t>(Vftable(s.object)) == Rebase(g_build->charaActorVftable);
+		const std::vector<size_t>* skip = nullptr;
+		for (const auto& p : kPerMachine) if (strstr(name, p.cls) && !strstr(name, "Coordinator")) skip = &p.offsets;
 		for (size_t o = 0; o < s.bytes.size(); ++o) {
-			if (fighter && ((o >= kBonesBegin && o < kBonesEnd) || (o >= kBoxesBegin && o < kBoxesEnd))) continue;
+			if (fighter && o >= kPoseBegin && o < kPoseEnd) continue;
+			if (skip && std::find(skip->begin(), skip->end(), o & ~size_t{3}) != skip->end()) continue;
 			fold(s.bytes[o]);
 		}
 	}

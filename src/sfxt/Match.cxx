@@ -113,7 +113,10 @@ constexpr size_t kRequest = 0xD0, kPlayers = 0x84, kPlayerSize = 96, kPlayerType
 bool g_allHuman;
 FinishedFn g_started;
 
+bool g_forcedStarted;
+
 void __fastcall StartedHook(void* mode, void* /*edx*/, void* message) {
+	g_forcedStarted = g_forcing;
 	if (g_allHuman) {
 		BYTE* data = *reinterpret_cast<BYTE**>(*reinterpret_cast<BYTE**>(static_cast<BYTE*>(mode) + kRequest) + 4);
 		BYTE* begin = *reinterpret_cast<BYTE**>(data + kPlayers);
@@ -162,6 +165,27 @@ void __stdcall PadUpdateHook(BYTE* manager) {
 	// An overlay has the controls: the game's menus see no buttons (device kept).
 	if (g_holdPads)
 		for (int i = 0; i < 4; ++i) memset(entry + i * kPadEntry / 4 + 1, 0, kPadEntry - 4);
+	// SFXT_PRESS=1 (unattended tests): %APPDATA%\sfxt\press.txt holds a hex button mask;
+	// it is pressed on pad 0 for 6 frames and the file removed. No window focus needed.
+	static const bool pressFile = getenv("SFXT_PRESS") != nullptr;
+	static DWORD pressMask, pressFrames, pollFrame;
+	if (pressFile && !pressFrames && ++pollFrame % 15 == 0) {
+		char path[MAX_PATH];
+		if (GetEnvironmentVariableA("APPDATA", path, MAX_PATH)) {
+			strcat_s(path, "\\sfxt\\press.txt");
+			if (FILE* f = fopen(path, "r")) {
+				if (fscanf_s(f, "%lx", &pressMask) == 1) pressFrames = 6;
+				fclose(f);
+				DeleteFileA(path);
+				Log("match: test press %08lx", pressMask);
+			}
+		}
+	}
+	if (pressFrames) {
+		entry[1] |= pressMask;
+		if (pressFrames == 6) entry[2] |= pressMask, entry[4] |= pressMask;
+		--pressFrames;
+	}
 	// One press every 20 frames: enough for each panel to open before the next.
 	if (g_driving && g_confirm && ++g_padFrame % 20 == 0) {
 		entry[1] |= g_confirm;
@@ -173,6 +197,12 @@ void __stdcall PadUpdateHook(BYTE* manager) {
 } // namespace
 
 void HoldMenuPads(bool hold) { g_holdPads = hold; }
+
+bool TakeForcedBattle() {
+	const bool forced = g_forcedStarted;
+	g_forcedStarted = false;
+	return forced;
+}
 
 void MatchBattleStarted() {
 	if (g_driving) Log("match: battle started, select screens done");

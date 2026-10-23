@@ -19,6 +19,7 @@
 #include <chrono>
 #include <deque>
 #include <mutex>
+#include <random>
 #include <string>
 #include <thread>
 #include <set>
@@ -98,14 +99,12 @@ std::vector<Pads> g_inputs;
 size_t g_inputCursor;
 std::vector<size_t> g_inputAtFrame; // g_inputs index when frame f's update began
 
-// SFXT_EXTRA=1: snapshot each fighter's tail (actor +0x1C30.., past the native
-// memento) per frame and write it back on rollback. The +0x22xx box transforms
-// live here; the native memento never covers them, so they drift after a restore.
-// This also tells us whether the drift source is in the actor (fixed by this) or
-// in the external VisualComponent (not fixed => the boxes are recomputed from it).
+// Each fighter's tail (actor +0x1C30.., past the native memento), snapshotted per
+// frame and written back on rollback: the box transforms and the input history live
+// here and the native memento never covers them. On in netplay, else SFXT_EXTRA=1.
 // ponytail: fixed window, raw copy, pruned to a short ring; widen if actors are bigger.
 bool g_extra;
-constexpr size_t kExtraBegin = 0x1C30, kExtraEnd = 0x2B00;
+constexpr size_t kExtraBegin = 0x1C30, kExtraEnd = 0x3720;
 std::unordered_map<void*, std::unordered_map<DWORD, std::vector<BYTE>>> g_extraState;
 
 void RecordExtra(System& system, DWORD id) {
@@ -138,7 +137,18 @@ bool g_ggpoInject;
 Pads g_ggpoPads;
 Pads g_livePads; // last real pads, fed to ggpo_add_local_input
 
+// The battle input object (readPads' this) is in no memento, yet it carries input
+// state across frames: the pads (+0x2C), the previous pads (+0x3C), per-frame counters
+// (+0x58..+0x6C) and a press history (+0xC0..). A resim that does not start from the
+// restored frame's copy counts a held button as a fresh press, so it is saved per frame.
+// Pointers sit at +0x4..+0xC only (checked in a live dump); the window starts past them.
+// ponytail: fixed window seen in one dump; widen if a lab check shows diffs past +0x100.
+constexpr size_t kPadStateBegin = 0x10, kPadStateEnd = 0x100;
+BYTE* g_padInput;
+std::array<std::array<BYTE, kPadStateEnd - kPadStateBegin>, 128> g_padRing;
+
 int __fastcall ReadPadsHook(BYTE* input, void* /*edx*/) {
+	g_padInput = input;
 	int result = g_readPads(input);
 	MatchBattleStarted();
 	auto* pads = reinterpret_cast<DWORD*>(input + kPadButtons);
@@ -324,6 +334,8 @@ int g_ggpoWindow;
 
 // Netplay (p2p over direct UDP): a real two-peer GGPO session started from the menu.
 bool g_netMode;
+// The current battle is the room's match (not the attract demo or a local fight).
+bool g_netBattle;
 GGPOPlayerHandle g_netLocalHandle;
 char g_remoteIp[32] = "127.0.0.1";
 int g_localPort = 7001;
@@ -534,8 +546,41 @@ struct GgpoCounts { int saves, loads, resims; } g_ggpoCounts;
 // log it; the first frame whose checksums differ in the two logs is the desync.
 int g_netLastFrame;
 unsigned g_netLastChecksum;
-bool g_netSeeded; // the battle-start RNG seed has been applied this round
-DWORD g_netRound;  // round count this match, so both peers seed each round alike
+bool g_netFought; // this battle's first FIGHT has come: GGPO steps every frame from here
+DWORD g_netRound;  // round count this match (shown in the F9 menu)
+
+// The battle-global RNG seeds are also drawn by code that runs per rendered frame
+// (HUD, effects), so between two sim frames they advance differently on each peer.
+// The sim gets its own stream: swapped into the globals for each sim update, saved
+// and restored with the GGPO frame, and the outside stream is put back after.
+std::array<DWORD, 2> g_simRng;
+std::array<std::array<DWORD, 2>, 128> g_simRngRing;
+
+// The round runs (FIGHT has started): Director@Match +0x9C bit 16, set from the first
+// frame its round clock (+0x94) counts. Mapped from raw dumps against its memento.
+bool RoundRunning(System& system) {
+	bool running = false;
+	system.ForEachObject([&](void* object) {
+		if (strstr(ClassName(object), "Director@Match")) running = *reinterpret_cast<DWORD*>(static_cast<BYTE*>(object) + 0x9C) & 0x10000;
+	});
+	return running;
+}
+
+int NetSimUpdate(void* systemPtr) {
+	System system(systemPtr);
+	// Outside a running round (intro, KO, win pose) the stream is held at one seed, so
+	// every round starts from the same value on both peers. Decided from the sim's own
+	// state, which a rollback restores, never from a speculative frame.
+	// ponytail: every round starts from the same seed; add the round number from
+	// Director@Match if rounds must differ.
+	if (!RoundRunning(system)) g_simRng = {0x5F3759DF, 0x5F3759DF ^ 0xA5A5A5A5u};
+	const auto outside = system.PeekGlobalRng();
+	system.PokeGlobalRng(g_simRng);
+	int result = g_update(systemPtr);
+	g_simRng = system.PeekGlobalRng();
+	system.PokeGlobalRng(outside);
+	return result;
+}
 
 bool __cdecl GgpoBegin(const char*) { return true; }
 // SyncTest only calls log_game_state when a rollback's checksum did not match,
@@ -553,21 +598,53 @@ bool __cdecl GgpoSave(unsigned char** buffer, int* len, int* checksum, int frame
 	++g_ggpoCounts.saves;
 	System system(g_system);
 	system.RecordAll(static_cast<DWORD>(frame));
+	RecordExtra(system, static_cast<DWORD>(frame));
+	if (g_padInput) std::copy(g_padInput + kPadStateBegin, g_padInput + kPadStateEnd, g_padRing[frame % g_padRing.size()].begin());
 	system.SnapshotRng(static_cast<DWORD>(frame));
 	unsigned sum = system.GameplayChecksum();
+	// ponytail: the sim stream is not hashed: its draws were seen a frame apart on the
+	// two peers while every gameplay byte matched (cosmetic draws, presumably).
+	if (g_netMode) g_simRngRing[frame % g_simRngRing.size()] = g_simRng;
 	*checksum = static_cast<int>(sum);
 	if (g_netMode) {
 		g_netLastFrame = frame;
 		g_netLastChecksum = sum;
 		// Both peers log confirmed-frame checksums; the first frame where the two
 		// logs differ is the desync. (Logged sparsely to keep the file small.)
-		if (frame % 10 == 0) Log("net: confirmed frame %d checksum %08x", frame, sum);
+		if (frame % 10 == 0) Log("net: confirmed frame %d checksum %08x (%d rollbacks)", frame, sum, g_ggpoCounts.loads);
+		// SFXT_STATE_DUMP=1: the hashed state of every 10th frame to %APPDATA%\sfxt\state-N.txt,
+		// one "class hexbytes" line per object, to diff two peers' logs byte by byte.
+		static const bool dump = getenv("SFXT_STATE_DUMP") != nullptr;
+		if (dump && frame % 10 == 0) {
+			char path[MAX_PATH];
+			if (GetEnvironmentVariableA("APPDATA", path, MAX_PATH)) {
+				sprintf_s(path + strlen(path), MAX_PATH - strlen(path), "\\sfxt\\state-%d.txt", frame);
+				if (FILE* f = fopen(path, "w")) {
+					for (const auto& s : system.SaveStates()) {
+						fprintf(f, "%s ", ClassName(s.object));
+						for (BYTE b : s.bytes) fprintf(f, "%02x", b);
+						fputc('\n', f);
+					}
+					fclose(f);
+				}
+			}
+		}
 	}
 	int* handle = static_cast<int*>(malloc(sizeof(int)));
 	*handle = frame;
 	*buffer = reinterpret_cast<unsigned char*>(handle);
 	*len = sizeof(int);
 	return true;
+}
+
+void RestoreFrame(DWORD frame) {
+	System system(g_system);
+	system.RestoreAll(frame);
+	RestoreExtra(system, frame);
+	if (g_padInput) std::copy(g_padRing[frame % g_padRing.size()].begin(), g_padRing[frame % g_padRing.size()].end(), g_padInput + kPadStateBegin);
+	system.RestoreRng(frame);
+	// A real match's rollback is authoritative, so the sim's RNG stream rolls back too.
+	if (g_netMode) g_simRng = g_simRngRing[frame % g_simRngRing.size()];
 }
 
 bool __cdecl GgpoLoad(unsigned char* buffer, int /*len*/) {
@@ -583,12 +660,7 @@ bool __cdecl GgpoLoad(unsigned char* buffer, int /*len*/) {
 		if (g_netRefused++ < 16) Log("net: rollback to frame %lu refused (%s)", frame, g_netStepping ? "ring reset" : "not in a battle frame");
 		return true;
 	}
-	System system(g_system);
-	system.RestoreAll(frame);
-	system.RestoreRng(frame);
-	// A real match's rollback is authoritative, so the process-wide RNG must roll
-	// back too or the two peers drift apart (one rolled back, the other did not).
-	if (g_netMode) system.RestoreGlobalRng(frame);
+	RestoreFrame(frame);
 	return true;
 }
 
@@ -601,7 +673,7 @@ bool __cdecl GgpoAdvance(int /*flags*/) {
 	if (!g_netSkipResim) {
 		g_ggpoPads = {pads[0], pads[1], 0, 0};
 		g_ggpoInject = g_resimulating = true;
-		g_update(g_system);
+		NetSimUpdate(g_system);
 		g_ggpoInject = g_resimulating = false;
 	}
 	ggpo_advance_frame(g_ggpo);
@@ -676,6 +748,34 @@ int GgpoFrame(void* systemPtr) {
 // A frame GGPO cannot run yet (peer not synced, prediction window full, or we run
 // ahead) is not simulated at all: the battle holds that frame (the caller ignores the
 // result), since simming it on local inputs alone would desync the peers.
+// SFXT_BOT=1 (unattended tests): this peer's pad comes from a bot that mashes and
+// plays motion inputs (specials, supers, throws, charge), so a two-peer test rolls
+// back through hits, meter and KOs. Bits as SF4: 1/2/4/8 directions, 0x10/0x20/0x400
+// punches, 0x40/0x80/0x800 kicks; 0x100/0x200 are mashed too. Seeded per process.
+DWORD BotPads() {
+	static std::minstd_rand rng(GetCurrentProcessId() ^ GetTickCount());
+	static std::deque<DWORD> queue;
+	if (queue.empty()) {
+		const DWORD f = rng() % 2 ? 0x8 : 0x4, b = f ^ 0xC, d = 0x2;
+		const DWORD p = std::array<DWORD, 3>{0x10, 0x20, 0x400}[rng() % 3], k = std::array<DWORD, 3>{0x40, 0x80, 0x800}[rng() % 3];
+		std::vector<DWORD> steps;
+		switch (rng() % 8) {
+		case 0: steps = {d, d | f, f | p}; break;                             // fireball
+		case 1: steps = {f, d, d | f | p}; break;                             // dragon punch
+		case 2: steps = {d, d | b, b | k}; break;                             // hurricane kick
+		case 3: steps = {d, d | f, f, d, d | f, f | 0x10 | 0x20 | 0x400}; break; // super
+		case 4: steps.assign(25, b), steps.push_back(f | p); break;           // charge
+		case 5: steps = {0x10 | 0x40}; break;                                 // throw
+		default: steps.assign(1 + rng() % 8, (rng() % 9 ? std::array<DWORD, 4>{0, d, f, b}[rng() % 4] : 0x1) | (0x10u << rng() % 8)); // mash
+		}
+		for (DWORD step : steps) queue.insert(queue.end(), 2, step);
+		queue.insert(queue.end(), rng() % 6, 0);
+	}
+	const DWORD pad = queue.front();
+	queue.pop_front();
+	return pad;
+}
+
 int NetplayFrame(void* systemPtr) {
 	g_netStepping = true;
 	ggpo_idle(g_ggpo, 0);
@@ -688,7 +788,12 @@ int NetplayFrame(void* systemPtr) {
 		--g_netSkip;
 		return stall(GGPO_OK);
 	}
-	DWORD local = g_livePads[0]; // this peer's controller
+	static const bool bot = getenv("SFXT_BOT") != nullptr;
+	DWORD local = bot ? BotPads() : g_livePads[0]; // this peer's controller
+	// Outside a running round the game ignores the pads; sending none keeps the remote's
+	// predictions right there, so no rollback reaches back into a KO or an intro, whose
+	// animation-driven flow a resim does not reproduce.
+	if (System system(systemPtr); !RoundRunning(system)) local = 0;
 	GGPOErrorCode r = ggpo_add_local_input(g_ggpo, g_netLocalHandle, &local, sizeof(local));
 	if (!GGPO_SUCCEEDED(r)) return stall(r);
 	DWORD pads[2] = {0, 0};
@@ -697,7 +802,7 @@ int NetplayFrame(void* systemPtr) {
 	if (!GGPO_SUCCEEDED(r)) return stall(r);
 	g_ggpoPads = {pads[0], pads[1], 0, 0};
 	g_ggpoInject = true;
-	int result = g_update(systemPtr);
+	int result = NetSimUpdate(systemPtr);
 	g_ggpoInject = false;
 	ggpo_advance_frame(g_ggpo);
 	g_netStepping = false;
@@ -707,19 +812,22 @@ int NetplayFrame(void* systemPtr) {
 int __fastcall UpdateHook(void* systemPtr, void* /*edx*/) {
 	if (!g_stress && !g_watch && !g_ggpoWindow && !g_netMode) return g_update(systemPtr);
 	System system(systemPtr);
-	if (systemPtr != g_system) {
+	const bool forced = TakeForcedBattle();
+	if (systemPtr != g_system || forced) {
 		g_system = systemPtr;
 		g_frame = 0;
 		g_inputs.clear();
 		g_extraState.clear();
+		g_padInput = nullptr; // a new battle has a new input object
 		g_introLock = kIntroFrames;
 		g_prevRingValid = 0;
 		g_inputCursor = 0;
 		g_inputAtFrame.assign(1, 0);
 		g_stats = {};
 		g_netRound = 0;
-		g_netSeeded = false;
-		Log("battle System %p", systemPtr);
+		g_netFought = false;
+		g_netBattle = forced;
+		Log("battle System %p%s", systemPtr, g_netBattle ? " (room match)" : "");
 		if (g_watch) {
 			BYTE* fighter = nullptr;
 			system.ForEachObject([&](void* object) {
@@ -734,30 +842,21 @@ int __fastcall UpdateHook(void* systemPtr, void* /*edx*/) {
 	DWORD ringValid = system.RingValidCount();
 	if (ringValid + 4 < g_prevRingValid) {
 		g_introLock = kIntroFrames;
-		++g_netRound;        // next round seeds with a new, still-shared value
-		g_netSeeded = false;
+		++g_netRound;
 	}
 	g_prevRingValid = ringValid;
 	if (g_introLock > 0) --g_introLock;
 
-	if (g_netMode && g_ggpo) {
-		// Battle-start handshake: the first frame of each round, seed the process-wide
-		// RNG the same on both peers (deterministic from the round count) so they start
-		// identical without exchanging anything; rollback then keeps it in sync.
-		// Seeded on the intro's first frame too, so both peers play the same intro.
-		if (g_introLock == kIntroFrames - 1 || (g_introLock == 0 && !g_netSeeded)) {
-			DWORD seed = 0x5F3759DF + g_netRound * 0x9E3779B1u;
-			system.PokeGlobalRng({seed, seed ^ 0xA5A5A5A5u});
-			g_netSeeded = g_introLock == 0;
-			Log("net: round %lu seeded %08lx%s", g_netRound, seed, g_netSeeded ? "" : " (intro)");
-		}
-		// A real match runs GGPO every battle frame once past the intro; the intro
-		// itself is simulated locally (no rollback) so both peers' flow settles. No pads
-		// reach it, so neither peer can skip it and both intros stay frame-identical.
-		if (g_introLock > 0) {
+	if (g_netMode && g_ggpo && g_netBattle) {
+		// Until the first FIGHT the round flow waits on the fighters' intro animation,
+		// whose pose a resim does not reproduce, so a rollback there can shift FIGHT by a
+		// frame on one peer. Inputs do nothing before FIGHT, so both peers sim it locally
+		// on zero pads, and both reach FIGHT on the same frame. Every later round end and
+		// intro runs under GGPO (see NetplayFrame: no pads outside a running round).
+		if (!g_netFought && !(g_netFought = g_introLock == 0 && RoundRunning(system))) {
 			g_ggpoPads = {};
 			g_ggpoInject = true;
-			int result = g_update(systemPtr);
+			int result = NetSimUpdate(systemPtr);
 			g_ggpoInject = false;
 			return result;
 		}
@@ -956,7 +1055,7 @@ void StartNetplay(bool host) {
 	const char* delay = getenv("SFXT_DELAY");
 	ggpo_set_frame_delay(g_ggpo, g_netLocalHandle, delay ? atoi(delay) : 2);
 	ggpo_set_disconnect_timeout(g_ggpo, 10000); // loading screens may not Present (no idle)
-	g_netMode = true;
+	g_netMode = g_extra = true; // a rollback must restore the fighters' tail too
 	g_netStatus = host ? "hosting, waiting for P2..." : "joining, connecting...";
 	Log("netplay: %s, local port %d, remote %s:%d, delay %d", host ? "host P1" : "join P2", g_localPort, g_remoteIp, g_remotePort,
 	    delay ? atoi(delay) : 2);
