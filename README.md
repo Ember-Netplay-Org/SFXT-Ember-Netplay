@@ -23,3 +23,7 @@ cmake --build build --target SfxtSidecar SfxtLauncher
 ## Credits
 
 Builds on SF4 Ember Netplay and its UI (MIT, see `ember/LICENSE`).
+
+## License
+
+MIT, see `LICENSE`.
