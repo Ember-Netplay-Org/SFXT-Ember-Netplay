@@ -30,9 +30,10 @@
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
 namespace sfxt {
-namespace {
 
+namespace {
 FILE* g_log;
+} // namespace
 
 void Log(const char* fmt, ...) {
 	if (!g_log) return;
@@ -43,6 +44,8 @@ void Log(const char* fmt, ...) {
 	fputc('\n', g_log);
 	fflush(g_log);
 }
+
+namespace {
 
 void OpenLog() {
 	wchar_t path[MAX_PATH];
@@ -888,6 +891,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
 	DetourAttach(reinterpret_cast<PVOID*>(&g_readPads), reinterpret_cast<PVOID>(ReadPadsHook));
 	g_play = reinterpret_cast<PlayFn>(Rebase(g_build->soundPlay));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_play), reinterpret_cast<PVOID>(PlayHook));
+	AttachMatchHooks();
 	const char* overlay = getenv("SFXT_OVERLAY");
 	if (!overlay || atoi(overlay)) {
 		g_create9 = reinterpret_cast<Create9Fn>(DetourFindFunction("d3d9.dll", "Direct3DCreate9"));

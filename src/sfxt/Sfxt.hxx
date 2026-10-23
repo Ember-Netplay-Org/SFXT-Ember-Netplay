@@ -33,6 +33,11 @@ struct Build {
 	uintptr_t readPads;
 	// Battle::Sound::ControlComponent::Play: every battle voice and sound effect.
 	uintptr_t soundPlay;
+	// VersusMode::ModeEvent's CharaSelectEvent::Finished handler: copies the four
+	// select slots into the Battle::Request (characters, costume, colour, gems).
+	uintptr_t versusCharaFinished;
+	// CharaSelectEvent vf37: the decided pick of select slot i (Info*, see Match.cxx).
+	uintptr_t charaSlotInfo;
 	// Primary vftables: Battle::Time::Director (memento key at +0x58),
 	// Battle::Chara::Detail::Actor (one per fighter, two per team), Eva::EmRandom.
 	uintptr_t timeDirectorVftable, charaActorVftable, emRandomVftable;
@@ -41,6 +46,12 @@ struct Build {
 	const MementoEntry* mementos;
 	size_t mementoCount;
 };
+
+// %APPDATA%\\sfxt\\sfxt.log, one line per call (Sidecar.cxx).
+void Log(const char* fmt, ...);
+
+// Match setup hooks (Match.cxx); call inside the sidecar's Detours transaction.
+void AttachMatchHooks();
 
 // The running SFTK.exe's build, or null for one not listed or still SteamStub-packed
 // (its code is encrypted until it runs); then the sidecar hooks nothing.
