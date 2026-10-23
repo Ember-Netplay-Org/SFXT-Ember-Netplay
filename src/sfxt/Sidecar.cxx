@@ -807,7 +807,12 @@ bool g_roomOpen;
 LRESULT CALLBACK WndProcHook(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
 	if (msg == WM_KEYDOWN && w == VK_F9) g_menuOpen = !g_menuOpen;
 	// The game's menus see no buttons while the room is open.
-	if (msg == WM_KEYDOWN && w == VK_F10) HoldMenuPads(g_roomOpen = !g_roomOpen);
+	// F10 is a system key (WM_SYSKEYDOWN, the menu-bar key): swallow it so Windows
+	// does not enter menu mode.
+	if ((msg == WM_SYSKEYDOWN || msg == WM_SYSKEYUP) && w == VK_F10) {
+		if (msg == WM_SYSKEYDOWN && !(l & 0x40000000)) HoldMenuPads(g_roomOpen = !g_roomOpen);
+		return 0;
+	}
 	// Feed ImGui only while the menu or the room is open, so normal play keeps every input.
 	const bool open = g_menuOpen || g_roomOpen;
 	if (open && ::ImGui_ImplWin32_WndProcHandler(hwnd, msg, w, l)) return 1;
