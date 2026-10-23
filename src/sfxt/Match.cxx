@@ -54,7 +54,7 @@ StageLookupFn g_stageLookup;
 FinishedFn g_stageFinished;
 GetLastCharaFn g_getLastChara;
 PadUpdateFn g_padUpdate;
-bool g_driving, g_padLog;
+bool g_driving, g_padLog, g_holdPads;
 DWORD g_confirm, g_padFrame;
 SlotInfoFn g_slotInfo;
 FinishedFn g_finished;
@@ -159,6 +159,9 @@ void __stdcall PadUpdateHook(BYTE* manager) {
 			    e[6], e[7]);
 		}
 	}
+	// An overlay has the controls: the game's menus see no buttons (device kept).
+	if (g_holdPads)
+		for (int i = 0; i < 4; ++i) memset(entry + i * kPadEntry / 4 + 1, 0, kPadEntry - 4);
 	// One press every 20 frames: enough for each panel to open before the next.
 	if (g_driving && g_confirm && ++g_padFrame % 20 == 0) {
 		entry[1] |= g_confirm;
@@ -169,46 +172,51 @@ void __stdcall PadUpdateHook(BYTE* manager) {
 
 } // namespace
 
+void HoldMenuPads(bool hold) { g_holdPads = hold; }
+
 void MatchBattleStarted() {
 	if (g_driving) Log("match: battle started, select screens done");
 	g_driving = false;
 }
 
-void AttachMatchHooks() {
-	const char* force = getenv("SFXT_FORCE_PICKS");
-	if (!force) return;
+void ForceMatch(const char* picks, const char* stage, bool allHuman) {
 	char list[128];
-	strncpy_s(list, force, _TRUNCATE);
+	strncpy_s(list, picks ? picks : "", _TRUNCATE);
 	char* next = nullptr;
 	int slot = 0;
+	for (Pick& p : g_force) p = {};
 	for (char* item = strtok_s(list, ",", &next); item && slot < 4; item = strtok_s(nullptr, ",", &next), ++slot) {
 		Pick& p = g_force[slot];
 		sscanf_s(item, "%7[^/]/%d/%d", p.code, static_cast<unsigned>(sizeof(p.code)), &p.costume, &p.colour);
 	}
-	g_forcing = true;
-	if (const char* stage = getenv("SFXT_FORCE_STAGE")) {
-		sscanf_s(stage, "%7[^/]/%d", g_stage, static_cast<unsigned>(sizeof(g_stage)), &g_floor);
-		g_stageLookup = reinterpret_cast<StageLookupFn>(Rebase(g_build->stageLookup));
-		g_stageFinished = reinterpret_cast<FinishedFn>(Rebase(g_build->versusStageFinished));
-		DetourAttach(reinterpret_cast<PVOID*>(&g_stageLookup), reinterpret_cast<PVOID>(StageLookupHook));
-		DetourAttach(reinterpret_cast<PVOID*>(&g_stageFinished), reinterpret_cast<PVOID>(StageFinishedHook));
-		Log("match: forcing stage %s/%d", g_stage, g_floor);
-	}
-	g_allHuman = getenv("SFXT_ALL_HUMAN") != nullptr;
-	g_started = reinterpret_cast<FinishedFn>(Rebase(g_build->versusStarted));
-	DetourAttach(reinterpret_cast<PVOID*>(&g_started), reinterpret_cast<PVOID>(StartedHook));
+	g_forcing = slot > 0;
+	*g_stage = 0;
+	g_floor = 0;
+	if (stage) sscanf_s(stage, "%7[^/]/%d", g_stage, static_cast<unsigned>(sizeof(g_stage)), &g_floor);
+	g_allHuman = allHuman;
+	Log("match: forcing picks %s, stage %s/%d%s", picks ? picks : "-", *g_stage ? g_stage : "-", g_floor, allHuman ? ", all human" : "");
+}
+
+void AttachMatchHooks() {
 	g_padLog = getenv("SFXT_PAD_LOG") != nullptr;
 	const char* confirm = getenv("SFXT_CONFIRM");
 	g_confirm = confirm ? strtoul(confirm, nullptr, 16) : kConfirm;
+	if (const char* picks = getenv("SFXT_FORCE_PICKS")) ForceMatch(picks, getenv("SFXT_FORCE_STAGE"), getenv("SFXT_ALL_HUMAN") != nullptr);
+	// Always hooked: each one does nothing until ForceMatch (env or the room) sets a match.
+	g_stageLookup = reinterpret_cast<StageLookupFn>(Rebase(g_build->stageLookup));
+	g_stageFinished = reinterpret_cast<FinishedFn>(Rebase(g_build->versusStageFinished));
+	g_started = reinterpret_cast<FinishedFn>(Rebase(g_build->versusStarted));
 	g_getLastChara = reinterpret_cast<GetLastCharaFn>(Rebase(g_build->getLastChara));
 	g_padUpdate = reinterpret_cast<PadUpdateFn>(Rebase(g_build->padUpdate));
-	DetourAttach(reinterpret_cast<PVOID*>(&g_getLastChara), reinterpret_cast<PVOID>(GetLastCharaHook));
-	DetourAttach(reinterpret_cast<PVOID*>(&g_padUpdate), reinterpret_cast<PVOID>(PadUpdateHook));
 	g_slotInfo = reinterpret_cast<SlotInfoFn>(Rebase(g_build->charaSlotInfo));
 	g_finished = reinterpret_cast<FinishedFn>(Rebase(g_build->versusCharaFinished));
+	DetourAttach(reinterpret_cast<PVOID*>(&g_stageLookup), reinterpret_cast<PVOID>(StageLookupHook));
+	DetourAttach(reinterpret_cast<PVOID*>(&g_stageFinished), reinterpret_cast<PVOID>(StageFinishedHook));
+	DetourAttach(reinterpret_cast<PVOID*>(&g_started), reinterpret_cast<PVOID>(StartedHook));
+	DetourAttach(reinterpret_cast<PVOID*>(&g_getLastChara), reinterpret_cast<PVOID>(GetLastCharaHook));
+	DetourAttach(reinterpret_cast<PVOID*>(&g_padUpdate), reinterpret_cast<PVOID>(PadUpdateHook));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_slotInfo), reinterpret_cast<PVOID>(SlotInfoHook));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_finished), reinterpret_cast<PVOID>(FinishedHook));
-	Log("match: forcing picks %s", force);
 }
 
 } // namespace sfxt

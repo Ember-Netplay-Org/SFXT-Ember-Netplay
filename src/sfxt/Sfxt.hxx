@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <array>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -66,6 +67,21 @@ void Log(const char* fmt, ...);
 
 // Match setup hooks (Match.cxx); call inside the sidecar's Detours transaction.
 void AttachMatchHooks();
+// Netplay over the Iroh bridge (Sidecar.cxx). Host prints a ticket, Join takes one.
+void NetHost();
+void NetJoin(const char* ticket);
+const char* NetTicket();
+const char* NetStatus();
+bool NetConnected();
+// Room lines to and from the peer over the bridge's reliable stream.
+void PeerSend(const std::string& line);
+bool PeerReceive(std::string& line);
+
+// The next Versus match: picks "RYU/1/1,KEN,KAZ,JIN" (slots 0..3), stage "ELV/0",
+// and whether every player is human (netplay). Null picks clears it.
+void ForceMatch(const char* picks, const char* stage, bool allHuman);
+// While an overlay (the room) has the controls, the game's menus read no buttons.
+void HoldMenuPads(bool hold);
 // Battle input ran (a fight is on): stop driving the select screens.
 void MatchBattleStarted();
 

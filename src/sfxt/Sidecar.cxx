@@ -13,6 +13,10 @@
 #include <share.h>
 #include <array>
 #include <chrono>
+#include <deque>
+#include <mutex>
+#include <string>
+#include <thread>
 #include <set>
 #include <vector>
 
@@ -24,6 +28,7 @@
 #include <imgui_impl_win32.h>
 #include <ggponet.h>
 
+#include "Room.hxx"
 #include "Sfxt.hxx"
 
 // imgui_impl_win32.h declares this only under #if 0; forward-declare at global scope.
@@ -333,6 +338,35 @@ HANDLE g_bridgeJob; // kill-on-close job: the bridge exits with the game
 bool g_useBridge = true;
 constexpr int kBridgePort = 7000; // the loopback port GGPO and the bridge share
 char g_ticket[128]; // host: the ticket to share; join: the pasted ticket
+HANDLE g_bridgeIn;  // the bridge's stdin: room lines to the peer
+std::mutex g_peerMutex;
+std::deque<std::string> g_peerLines; // "PEER " lines from the bridge, prefix stripped
+bool g_bridgeConnected;
+
+// Reads the bridge's output until it exits: the peer's room lines and its status.
+void ReadBridge(HANDLE out) {
+	std::string pending;
+	char buffer[512];
+	DWORD got = 0;
+	while (ReadFile(out, buffer, sizeof buffer, &got, nullptr) && got) {
+		pending.append(buffer, got);
+		for (size_t end; (end = pending.find('\n')) != std::string::npos; pending.erase(0, end + 1)) {
+			std::string line = pending.substr(0, end);
+			if (!line.empty() && line.back() == '\r') line.pop_back();
+			if (line.rfind("PEER ", 0) == 0) {
+				std::lock_guard<std::mutex> lock(g_peerMutex);
+				g_peerLines.push_back(line.substr(5));
+			} else if (line.find("connected") != std::string::npos) {
+				g_bridgeConnected = true;
+				Log("bridge: %s", line.c_str());
+			} else if (!line.empty()) {
+				Log("bridge: %s", line.c_str());
+			}
+		}
+	}
+	CloseHandle(out);
+	g_bridgeConnected = false;
+}
 
 // Launch the bridge; for a host, read back the "TICKET <id>" line it prints.
 bool SpawnBridge(bool host) {
@@ -345,23 +379,36 @@ bool SpawnBridge(bool host) {
 	else swprintf_s(cmd, L"\"%s\" join %S %d", exe, g_ticket, kBridgePort);
 
 	SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
-	HANDLE readPipe = nullptr, writePipe = nullptr;
+	HANDLE readPipe = nullptr, writePipe = nullptr, inRead = nullptr, inWrite = nullptr;
 	CreatePipe(&readPipe, &writePipe, &sa, 0);
 	SetHandleInformation(readPipe, HANDLE_FLAG_INHERIT, 0);
+	CreatePipe(&inRead, &inWrite, &sa, 0);
+	SetHandleInformation(inWrite, HANDLE_FLAG_INHERIT, 0);
 	STARTUPINFOW si{sizeof(si)};
 	si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
 	si.wShowWindow = SW_HIDE;
+	si.hStdInput = inRead;
 	si.hStdOutput = writePipe;
 	si.hStdError = writePipe;
 	PROCESS_INFORMATION pi{};
 	if (!CreateProcessW(nullptr, cmd, nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
 		CloseHandle(readPipe);
 		CloseHandle(writePipe);
+		CloseHandle(inRead);
+		CloseHandle(inWrite);
 		g_netStatus = "bridge.exe not found";
 		return false;
 	}
 	CloseHandle(writePipe);
+	CloseHandle(inRead);
 	CloseHandle(pi.hThread);
+	if (g_bridgeIn) CloseHandle(g_bridgeIn);
+	g_bridgeIn = inWrite;
+	g_bridgeConnected = false;
+	{
+		std::lock_guard<std::mutex> lock(g_peerMutex);
+		g_peerLines.clear();
+	}
 	if (!g_bridgeJob) {
 		g_bridgeJob = CreateJobObjectW(nullptr, nullptr);
 		JOBOBJECT_EXTENDED_LIMIT_INFORMATION limit{};
@@ -380,7 +427,7 @@ bool SpawnBridge(bool host) {
 			}
 		}
 	}
-	CloseHandle(readPipe);
+	std::thread(ReadBridge, readPipe).detach();
 	return true;
 }
 
@@ -668,6 +715,58 @@ LRESULT CALLBACK WndProcHook(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
 
 void StartNetplay(bool host); // defined with the GGPO session below
 
+// Room test controls until the room screen (RoomOverlay) lands: the same actions.
+void DrawRoomDebug() {
+	ImGui::Separator();
+	ImGui::TextUnformatted("Room (phase 1)");
+	ui::RoomView view = RoomViewNow();
+	std::vector<ui::Action> actions;
+	static char ticket[128], point[8] = "RYU", partner[8] = "KEN", stage[8] = "UWZ";
+	if (view.ticket.empty() && !view.isHost) {
+		if (ImGui::Button("Host room")) actions.push_back({ui::Action::Kind::CopyTicket});
+		ImGui::InputText("join ticket", ticket, sizeof ticket);
+		if (ImGui::Button("Join room")) {
+			ui::Action join{ui::Action::Kind::PasteTicket};
+			join.text = ticket;
+			actions.push_back(join);
+		}
+	} else {
+		if (view.isHost) {
+			ImGui::Text("ticket %s", view.ticket.c_str());
+			if (ImGui::Button("Copy ticket")) ImGui::SetClipboardText(view.ticket.c_str());
+		}
+		ImGui::InputText("point", point, sizeof point);
+		ImGui::InputText("partner", partner, sizeof partner);
+		if (ImGui::Button("Set team")) {
+			ui::Action pick{ui::Action::Kind::SetPick};
+			pick.pick.team[0].chara = point;
+			pick.pick.team[1].chara = partner;
+			actions.push_back(pick);
+		}
+		if (view.isHost) {
+			ImGui::InputText("stage", stage, sizeof stage);
+			if (ImGui::Button("Set stage")) {
+				ui::Action set{ui::Action::Kind::SetStage};
+				set.text = stage;
+				actions.push_back(set);
+			}
+		}
+		for (int i = 0; i < 2; ++i) {
+			const ui::Seat& seat = view.seats[i];
+			ImGui::Text("P%d %s%s: %s+%s %s %s", i + 1, seat.occupied ? seat.name.c_str() : "(empty)", seat.local ? " (you)" : "",
+			            seat.pick.team[0].chara.c_str(), seat.pick.team[1].chara.c_str(), seat.ready ? "READY" : "", seat.mismatch.c_str());
+			if (seat.local) {
+				ui::Action ready{ui::Action::Kind::Ready};
+				ready.ready = !seat.ready;
+				if (ImGui::Button(seat.ready ? "Not ready" : "Ready")) actions.push_back(ready);
+			}
+		}
+		ImGui::Text("stage %s", view.stage.c_str());
+	}
+	ImGui::TextWrapped("%s", view.status.c_str());
+	RoomHandle(actions);
+}
+
 void DrawNetplayMenu() {
 	ImGui::SetNextWindowPos({40, 40}, ImGuiCond_FirstUseEver);
 	ImGui::SetNextWindowSize({320, 0}, ImGuiCond_FirstUseEver);
@@ -698,6 +797,7 @@ void DrawNetplayMenu() {
 		ImGui::Text("held frames %d, refused rollbacks %d", g_netStalls, g_netRefused);
 	}
 	ImGui::TextDisabled("Both pick the same VS match, then play.");
+	DrawRoomDebug();
 	ImGui::End();
 }
 
@@ -770,6 +870,7 @@ void DrawOverlay(IDirect3DDevice9* device) {
 	lastSaves = g_ggpoCounts.saves;
 	lastStalls = g_netStalls;
 	if (g_netMode && g_ggpo && quiet > 30) ggpo_idle(g_ggpo, 0);
+	RoomPump();
 	if (device != g_overlayDevice) {
 		if (g_overlayDevice) {
 			ImGui_ImplDX9_Shutdown();
@@ -901,6 +1002,31 @@ LONG CALLBACK CrashLogger(EXCEPTION_POINTERS* info) {
 }
 
 } // namespace
+
+void NetHost() { StartNetplay(true); }
+void NetJoin(const char* ticket) {
+	strncpy_s(g_ticket, ticket, _TRUNCATE);
+	StartNetplay(false);
+}
+const char* NetTicket() { return g_ticket; }
+const char* NetStatus() { return g_bridgeConnected ? "connected" : g_netStatus; }
+bool NetConnected() { return g_bridgeConnected; }
+
+void PeerSend(const std::string& line) {
+	if (!g_bridgeIn) return;
+	std::string out = line + "\n";
+	DWORD wrote = 0;
+	WriteFile(g_bridgeIn, out.data(), static_cast<DWORD>(out.size()), &wrote, nullptr);
+}
+
+bool PeerReceive(std::string& line) {
+	std::lock_guard<std::mutex> lock(g_peerMutex);
+	if (g_peerLines.empty()) return false;
+	line = std::move(g_peerLines.front());
+	g_peerLines.pop_front();
+	return true;
+}
+
 } // namespace sfxt
 
 // Detours needs an export to accept the DLL for injection.
