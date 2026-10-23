@@ -37,10 +37,10 @@ const MementoEntry kCommunityMementos[] = {
 const Build kBuilds[] = {
 	// Steam SFTK.exe (SteamStub 3.1) and the same file with SteamStub removed
 	// (SFTK.dbg.exe a192450d..., unpacked 662b50cd...): one link, same addresses.
-	{"Steam", 0x515E967B, 0x831140, 0x828520, 0xBAA720, 0xE3F2C0, 0xE3512C, 0xE34F84, {0x1331994, 0x11D01F8},
+	{"Steam", 0x515E967B, 0x831140, 0x828520, 0xBAA720, 0x9A8D00, 0x9CB900, 0xE3F2C0, 0xE3512C, 0xE34F84, {0x1331994, 0x11D01F8},
 	 kSteamMementos, std::size(kSteamMementos)},
 	// GFWL retail SFTK.exe as patched by the Fix v1.1 Community edition (fc1d9604...).
-	{"Community Fix v1.1", 0x515E88D7, 0x82BF50, 0x823330, 0xBA5B00, 0xE3A290, 0xE300FC, 0xE2FF54, {0x132B76C, 0x11C9FF8},
+	{"Community Fix v1.1", 0x515E88D7, 0x82BF50, 0x823330, 0xBA5B00, 0x9A4450, 0x9C7040, 0xE3A290, 0xE300FC, 0xE2FF54, {0x132B76C, 0x11C9FF8},
 	 kCommunityMementos, std::size(kCommunityMementos)},
 };
 
