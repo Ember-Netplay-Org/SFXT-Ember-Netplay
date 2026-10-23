@@ -55,7 +55,7 @@ jobs:
         run: cargo test --locked
       # The SDK asks for Node 22.18 or later, newer than some runner images.
       - name: Install Node for the SDK tests
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '22'
       # The same gate as the BridgeSdk ctest (cmake/RunSdkTests.cmake): the
