@@ -10,6 +10,10 @@
 //! GGPO points its remote player at 127.0.0.1:<udp_port>; the bridge binds that port,
 //! learns the game's own address from the first packet, and forwards each way as an
 //! unreliable datagram (preserving UDP semantics, so rollback is not stalled by loss).
+//!
+//! Room messages ride one reliable QUIC stream on the same connection: each line the
+//! sidecar writes to stdin reaches the peer, each line from the peer is printed as
+//! "PEER <line>". The joiner opens the stream with an empty line.
 
 use std::error::Error;
 use std::net::SocketAddr;
@@ -18,6 +22,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use iroh::endpoint::presets;
 use iroh::{Endpoint, EndpointId};
+use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::net::UdpSocket;
 use tokio::sync::Mutex;
 
@@ -51,6 +56,34 @@ async fn main() -> Result<(), Box<dyn Error>> {
     };
     eprintln!("sfxt-bridge: connected");
 
+    let (mut send, recv) = if args[0] == "host" {
+        connection.accept_bi().await?
+    } else {
+        let (mut send, recv) = connection.open_bi().await?;
+        send.write_all(b"\n").await?;
+        (send, recv)
+    };
+    // stdin -> peer
+    let lines_up = tokio::spawn(async move {
+        let mut stdin = BufReader::new(tokio::io::stdin()).lines();
+        while let Ok(Some(line)) = stdin.next_line().await {
+            if send.write_all(format!("{line}\n").as_bytes()).await.is_err() {
+                break;
+            }
+        }
+    });
+    // peer -> stdout
+    let lines_down = tokio::spawn(async move {
+        let mut peer = BufReader::new(recv).lines();
+        while let Ok(Some(line)) = peer.next_line().await {
+            if !line.is_empty() {
+                println!("PEER {line}");
+                use std::io::Write;
+                std::io::stdout().flush().ok();
+            }
+        }
+    });
+
     let udp = Arc::new(UdpSocket::bind(("127.0.0.1", udp_port)).await?);
     // The game's own loopback address, learned from the first packet it sends.
     let game_addr: Arc<Mutex<Option<SocketAddr>>> = Arc::new(Mutex::new(None));
@@ -80,6 +113,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
         }
     });
 
-    let _ = tokio::try_join!(up, down);
+    let _ = tokio::try_join!(up, down, lines_up, lines_down);
     Ok(())
 }
