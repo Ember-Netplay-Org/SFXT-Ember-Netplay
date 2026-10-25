@@ -30,14 +30,22 @@ struct Seat {
 // Timer 0 is no time limit.
 struct Rules { int rounds = 3, timer = 99; };
 enum class Phase { Lobby, Starting, InMatch };
+// A room on the public list.
+struct ListedRoom { std::string code, name, version; int players = 0, capacity = 2; };
 struct RoomView {
     Seat seats[4];
     bool isHost = false;
     Rules rules;
     std::string stage;
-    // The room's ticket. Empty on a joiner that has not joined yet: it pastes one.
+    // The room's code (or ticket). Empty on a joiner that has not joined yet: it pastes one.
     std::string ticket, status;
     Phase phase = Phase::Lobby;
+    // The host lists its room publicly.
+    bool isPublic = false;
+    // The public rooms, while a fetch runs, and this game's version to compare theirs with.
+    std::vector<ListedRoom> rooms;
+    bool listing = false;
+    std::string version;
 };
 struct RosterEntry { std::string code, name; };
 // SFxT's 50 PC fighters by the game's table codes (the strings next to its
@@ -45,13 +53,14 @@ struct RosterEntry { std::string code, name; };
 const std::vector<RosterEntry>& DefaultRoster();
 
 struct Action {
-    enum class Kind { Sit, Stand, SetPick, Ready, SetRules, SetStage, Start, CopyTicket, PasteTicket };
+    enum class Kind { Sit, Stand, SetPick, Ready, SetRules, SetStage, Start, CopyTicket, PasteTicket, Close, Browse, SetPublic };
     Kind kind;
     int seat = -1;
     Pick pick;
     Rules rules;
+    // Ready's flag, and SetPublic's.
     bool ready = false;
-    // SetStage's stage, PasteTicket's clipboard text.
+    // SetStage's stage, PasteTicket's clipboard text or a listed room's code.
     std::string text;
 };
 
@@ -61,9 +70,12 @@ public:
     std::vector<Action> Draw(const RoomView& view, const std::vector<RosterEntry>& roster, const std::vector<std::string>& stages);
     // Opens the team picker on `seat`'s pick, as Select on your own seat does.
     void OpenPicker(int seat, const Pick& pick);
+    // Opens the public room list, as Browse rooms does.
+    void OpenBrowse() { nav_.Push("browse"); }
 private:
     void DrawRoom(const RoomView& view, const std::vector<RosterEntry>& roster, const std::vector<std::string>& stages, std::vector<Action>& out);
     void DrawPicker(const RoomView& view, const std::vector<RosterEntry>& roster, std::vector<Action>& out);
+    void DrawBrowse(const RoomView& view, std::vector<Action>& out);
     sf4e::ui::MenuNavigation nav_{"room"};
     int seat_ = -1, slot_ = 0;
     Pick pick_;

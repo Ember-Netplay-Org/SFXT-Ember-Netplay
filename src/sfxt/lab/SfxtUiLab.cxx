@@ -2,7 +2,7 @@
 // made-up rooms and no game or network, the way Ember's UiLab shows the shell.
 // The lab plays the host's side: what the screen asks for happens at once.
 //
-// F1..F7 room states · F9 next size · F12 screenshot (sfxt-uilab-<frame>.bmp)
+// F1..F8 room states · F9 next size · F12 screenshot (sfxt-uilab-<frame>.bmp)
 // SfxtUiLab.exe [--size WxH] [--state N] [--shot <dir>]
 //   --shot writes <dir>\<n>-<state>-<W>x<H>.bmp for every state and exits.
 #include "../ui/RoomScreen.hxx"
@@ -98,15 +98,19 @@ Fighter Team(const char* code, int costume, int colour) {
     Fighter f; f.chara = code; f.costume = costume; f.colour = colour;
     return f;
 }
-// The states F1..F7 show.
-const char* const States[] = {"host-alone", "lobby", "one-ready", "mismatch", "starting", "picker", "joiner"};
+// The states F1..F8 show.
+const char* const States[] = {"host-alone", "lobby", "one-ready", "mismatch", "starting", "picker", "joiner", "browse"};
 RoomView Room(int state) {
     RoomView v;
-    v.isHost = state != 6;
+    v.isHost = state < 6;
     v.stage = "Random";
     v.ticket = "sfxt1:nodeaxdq7v2c5m3kfj8ygt6wzr4hpe9n0bsl2u4x6c8v0a3d5f7g9j1k3m5n7p";
     v.seats[2].locked = v.seats[3].locked = true;
-    if (state == 6) { v.ticket.clear(); v.status = "Not in a room"; return v; }
+    if (state >= 6) {
+        v.ticket.clear(); v.status = "Not in a room"; v.version = "1-0badf00d";
+        v.rooms = {{"7K3M0X1RT9PZ", "Akira", "1-0badf00d", 1, 2}, {"QW3R7Y9P0ZXC", "Ryu main, Kansai", "1-0badf00d", 1, 2}, {"ABCD1234EFGH", "Old build", "1-12345678", 1, 2}};
+        return v;
+    }
     auto& host = v.seats[0];
     host.occupied = host.local = true; host.name = "FRaccie";
     host.connection = "Host \xC2\xB7 this PC";
@@ -167,6 +171,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     const auto show = [&](int next) {
         state = next; view = Room(state); screen = RoomScreen{};
         if (state == 5) screen.OpenPicker(0, view.seats[0].pick);
+        if (state == 7) screen.OpenBrowse();
     };
     show(state);
     std::size_t size = 0;
@@ -202,6 +207,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             case Action::Kind::SetStage: view.stage = a.text; break;
             case Action::Kind::Start: view.phase = Phase::Starting; view.status = "Starting the match\xE2\x80\xA6"; break;
             case Action::Kind::CopyTicket: ImGui::SetClipboardText(view.ticket.c_str()); view.status = "Ticket copied"; break;
+            case Action::Kind::SetPublic: view.isPublic = a.ready; break;
+            case Action::Kind::Browse: case Action::Kind::Close: break;
             case Action::Kind::PasteTicket: view = Room(1); view.isHost = false; view.seats[0].local = false; view.seats[0].name = "Akira";
                 view.seats[1].local = true; view.seats[1].name = "FRaccie"; view.status = "Joined"; break;
             }
@@ -210,7 +217,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             ImGui::SetNextWindowPos(ImVec2(8, height - 30.f));
             ImGui::SetNextWindowBgAlpha(.85f);
             ImGui::Begin("Lab", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing);
-            ImGui::TextDisabled("%dx%d  %s  F1-F7 state  F9 size  F12 shot", width, height, States[state]);
+            ImGui::TextDisabled("%dx%d  %s  F1-F8 state  F9 size  F12 shot", width, height, States[state]);
             ImGui::End();
         }
         ImGui::EndFrame();

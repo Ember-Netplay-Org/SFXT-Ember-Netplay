@@ -14,7 +14,7 @@ foreach(target SfxtSidecar SfxtLauncher)
 endforeach()
 # Ember's headers are included as <ui/...>.
 target_include_directories(SfxtSidecar PRIVATE "${CMAKE_SOURCE_DIR}/src")
-target_link_libraries(SfxtSidecar PRIVATE imgui::imgui sf4e_ui ggpo::GGPO "d3d9" "ws2_32" "xinput")
+target_link_libraries(SfxtSidecar PRIVATE imgui::imgui sf4e_ui ggpo::GGPO "d3d9" "ws2_32")
 
 if(BUILD_TESTING)
     # The room's lab (src/sfxt/lab/SfxtUiLab.cxx): RoomScreen on fake rooms.

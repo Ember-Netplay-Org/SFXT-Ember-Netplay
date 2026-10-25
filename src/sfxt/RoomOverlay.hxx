@@ -1,7 +1,7 @@
 #pragma once
 // The room screen (ui/RoomScreen) over the game: Ember's V2 theme and prompt
-// art on the sidecar's D3D9 device, and the first XInput pad as ImGui's
-// gamepad keys. The sidecar owns the ImGui context and frame; this draws one
+// art on the sidecar's D3D9 device, and the game's menu pads as the menus'
+// pad input. The sidecar owns the ImGui context and frame; this draws one
 // RoomView per frame and hands back what the player asked for.
 #include "ui/RoomScreen.hxx"
 #include <d3d9.h>

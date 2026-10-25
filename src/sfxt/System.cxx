@@ -39,10 +39,10 @@ const MementoEntry kCommunityMementos[] = {
 const Build kBuilds[] = {
 	// Steam SFTK.exe (SteamStub 3.1) and the same file with SteamStub removed
 	// (SFTK.dbg.exe a192450d..., unpacked 662b50cd...): one link, same addresses.
-	{"Steam", 0x515E967B, 0x831140, 0x828520, 0xBAA720, 0x9A8D00, 0x9CB900, 0x7F6440, 0x9A8A70, 0x4258B0, 0x9A9D00, 0x7A67F0, 0xE3F2C0, 0xE3512C, 0xE34F84, {0x1331994, 0x11D01F8},
+	{"Steam", 0x515E967B, 0x831140, 0x828520, 0xBAA720, 0x9A8D00, 0x9CB900, 0x7F6440, 0x9A8A70, 0x4258B0, 0x9A9D00, 0x7A67F0, 0x8C2D90, 0x47E910, 0x832570, 0x832390, 0xBB9440, 0xBB7230, 0xBB9940, 0xBB8110, 0x9F6DC0, 0x446560, 0xB38758, 0xB38731, 0x1F0, 0x9ABDA0, 0xBD7500, 0x9A9330, 0x4252F0, 0x425380, 0x817A10, 0x817440, 0x8174D0, 0x450320, 0x9A7EE0, 0x624EFB, 0x425CA0, 0x426BD0, 0x9B9C50, 0x53D7A0, 0x537730, 0x8B8270, 0x533AD0, 0xAFC100, 0xAFC1E0, 0x423D70, 0x423C40, 0xFC5810, 0x9FC6A0, 0x9FC2E0, 0xE3F2C0, 0xE3512C, 0xE34F84, {0x1331994, 0x11D01F8},
 	 kSteamMementos, std::size(kSteamMementos)},
 	// GFWL retail SFTK.exe as patched by the Fix v1.1 Community edition (fc1d9604...).
-	{"Community Fix v1.1", 0x515E88D7, 0x82BF50, 0x823330, 0xBA5B00, 0x9A4450, 0x9C7040, 0x7F1240, 0x9A41C0, 0x425540, 0x9A5450, 0x7A5F80, 0xE3A290, 0xE300FC, 0xE2FF54, {0x132B76C, 0x11C9FF8},
+	{"Community Fix v1.1", 0x515E88D7, 0x82BF50, 0x823330, 0xBA5B00, 0x9A4450, 0x9C7040, 0x7F1240, 0x9A41C0, 0x425540, 0x9A5450, 0x7A5F80, 0x8BDBA0, 0x481290, 0x82D380, 0x82D1A0, 0xBB4820, 0xBB2610, 0xBB4D20, 0xBB34F0, 0x9F2660, 0x4464B0, 0xB33C0C, 0xB33BEC, 0x1DC, 0x9A74F0, 0xBD2900, 0x9A4A80, 0x424F30, 0x424FD0, 0x812810, 0x812240, 0x8122D0, 0x450710, 0x9A3630, 0x6249FB, 0x425950, 0x426BE0, 0x9B5390, 0x456080, 0x53D5E0, 0x8B3090, 0x533CF0, 0xAF7A30, 0xAF7B10, 0x423990, 0x423860, 0xFBF610, 0x9F7F40, 0x9F7B80, 0xE3A290, 0xE300FC, 0xE2FF54, {0x132B76C, 0x11C9FF8},
 	 kCommunityMementos, std::size(kCommunityMementos)},
 };
 
@@ -210,7 +210,7 @@ std::vector<System::ObjectState> System::SaveStates() const {
 	return states;
 }
 
-uint32_t System::GameplayChecksum() const {
+std::vector<System::ObjectState> System::GameplayStates() const {
 	// Render state that a resim does not reproduce and gameplay does not read: the
 	// fighters' animation pose and bone matrices (memento +0x12C..+0x1A2C; it also
 	// differs by 1 ULP between Windows and Proton), the camera and the Vfx containers.
@@ -227,27 +227,36 @@ uint32_t System::GameplayChecksum() const {
 	// ponytail: taken from one PC/Deck match; add offsets if a frame-0 diff shows more.
 	static const struct { const char* cls; std::vector<size_t> offsets; } kPerMachine[] = {
 		{"Team@Battle", {0xC}},
-		{"Chara@Battle@SFTK@XG@@", {0x128, 0x1B00, 0x1B20, 0x1BD4, 0x1BD8, 0x1BDC, 0x1BE0, 0x1C0C, 0x1C84, 0x1C88, 0x1C8C, 0x1E98, 0x1FF0,
+		{"Chara@Battle@SFTK@XG@@", {0x128, 0x1B00, 0x1B20, 0x1B40, 0x1BD4, 0x1BDC, 0x1BE0, 0x1C0C, 0x1C84, 0x1C88, 0x1C8C, 0x1E98, 0x1FF0,
 		                            0x203C, 0x2040, 0x2044, 0x207C, 0x2080, 0x20CC, 0x20D0, 0x211C, 0x2120, 0x216C, 0x2170,
 		                            0x21BC, 0x21CC, 0x257C, 0x2580, 0x25AC, 0x260C, 0x263C, 0x28CC}},
 		{"Actor@Detail@Projectile", {0xBC, 0xC0, 0xEC, 0x164, 0x168, 0x16C, 0x204, 0x378, 0x4D0, 0x51C, 0x520, 0x56C}},
 		{"PostEffectActor@Vfx", {0xC}},
 	};
-	uint32_t h = 2166136261u;
-	auto fold = [&](BYTE b) { h = (h ^ b) * 16777619u; };
-	for (const auto& s : SaveStates()) {
+	auto states = SaveStates();
+	for (auto& s : states) {
 		const char* name = ClassName(s.object);
 		if (strstr(name, "AI@Battle") || strstr(name, "Training@Battle") || strstr(name, "Manager@Detail@Projectile") ||
-		    strstr(name, "Director@View") || strstr(name, "Container@Impl@Vfx")) continue;
+		    strstr(name, "Director@View") || strstr(name, "Container@Impl@Vfx")) {
+			s.bytes.clear();
+			continue;
+		}
 		bool fighter = reinterpret_cast<uintptr_t>(Vftable(s.object)) == Rebase(g_build->charaActorVftable);
 		const std::vector<size_t>* skip = nullptr;
 		for (const auto& p : kPerMachine) if (strstr(name, p.cls) && !strstr(name, "Coordinator")) skip = &p.offsets;
 		for (size_t o = 0; o < s.bytes.size(); ++o) {
-			if (fighter && o >= kPoseBegin && o < kPoseEnd) continue;
-			if (skip && std::find(skip->begin(), skip->end(), o & ~size_t{3}) != skip->end()) continue;
-			fold(s.bytes[o]);
+			if ((fighter && o >= kPoseBegin && o < kPoseEnd) || (skip && std::find(skip->begin(), skip->end(), o & ~size_t{3}) != skip->end())) {
+				s.bytes[o] = 0;
+			}
 		}
 	}
+	return states;
+}
+
+uint32_t System::GameplayChecksum() const {
+	uint32_t h = 2166136261u;
+	for (const auto& s : GameplayStates())
+		for (BYTE b : s.bytes) h = (h ^ b) * 16777619u;
 	return h;
 }
 
