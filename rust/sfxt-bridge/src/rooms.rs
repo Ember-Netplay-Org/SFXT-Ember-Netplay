@@ -1,0 +1,81 @@
+//! The public room list: a host that chose Public lists its short code there while it
+//! waits for a player, and refreshes it every REFRESH (an entry expires 90 s after its
+//! last refresh).
+//!
+//!   POST   {service}rooms          {"code","name","players","capacity","version","token"}
+//!   DELETE {service}rooms/{code}   X-Room-Token: <token>
+//!   GET    {service}rooms          {"rooms":[{"code","name","players","capacity","version","age"}]}
+use std::time::Duration;
+
+use crate::short::client;
+
+const DEFAULT_SERVICE: &str = "https://ember.fraccie.be/sfxt/v1/";
+const SERVICE_OVERRIDE: &str = "SFXT_ROOMS_SERVICE";
+pub const REFRESH: Duration = Duration::from_secs(30);
+
+fn service() -> String {
+    std::env::var(SERVICE_OVERRIDE).unwrap_or_else(|_| DEFAULT_SERVICE.to_owned())
+}
+
+/// Lists or refreshes the room. `about` is the sidecar's "<version> <name>".
+// ponytail: one seat to fill, so always 1/2; the bridge takes the room off once its peer is in.
+pub async fn post(code: &str, token: &str, about: &str) -> bool {
+    let (version, name) = about.split_once(' ').unwrap_or((about, ""));
+    // The service takes 1..=32 bytes with no control characters.
+    let mut name: String = name.chars().filter(|c| !c.is_control()).collect();
+    while name.len() > 32 {
+        name.pop();
+    }
+    if name.trim().is_empty() {
+        name = "SFxT room".into();
+    }
+    let body = serde_json::json!({"code": code, "name": name, "players": 1, "capacity": 2, "version": version, "token": token});
+    let Some(client) = client() else { return false };
+    let sent = client
+        .post(format!("{}rooms", service()))
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .body(body.to_string())
+        .send()
+        .await;
+    sent.is_ok_and(|response| response.status().is_success())
+}
+
+pub async fn delete(code: &str, token: &str) {
+    if let Some(client) = client() {
+        let _ = client.delete(format!("{}rooms/{code}", service())).header("X-Room-Token", token).send().await;
+    }
+}
+
+/// The list as "ROOM <code> <players>/<capacity> <age> <version> <name>" lines.
+pub async fn list() -> Option<Vec<String>> {
+    let response = client()?.get(format!("{}rooms", service())).send().await.ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    let list: serde_json::Value = serde_json::from_slice(&response.bytes().await.ok()?).ok()?;
+    Some(list["rooms"].as_array()?.iter().filter_map(line).collect())
+}
+
+fn line(room: &serde_json::Value) -> Option<String> {
+    let code = crate::short::parse(room["code"].as_str()?)?;
+    let number = |key: &str| room[key].as_u64().unwrap_or(0);
+    let version: String = room["version"].as_str().unwrap_or("").chars().filter(|c| c.is_ascii_graphic()).take(32).collect();
+    let name: String = room["name"].as_str().unwrap_or("").chars().filter(|c| !c.is_control()).take(40).collect();
+    Some(format!(
+        "ROOM {code} {}/{} {} {} {name}",
+        number("players"),
+        number("capacity"),
+        number("age"),
+        if version.is_empty() { "?" } else { &version }
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_listed_room_is_one_safe_line() {
+        let room = serde_json::json!({"code": "7K3M0X1RT9PZ", "name": "Ryu\nmain", "players": 1, "capacity": 2, "version": "1 abc", "age": 12});
+        assert_eq!(super::line(&room).unwrap(), "ROOM 7K3M0X1RT9PZ 1/2 12 1abc Ryumain");
+        assert!(super::line(&serde_json::json!({"code": "nope"})).is_none());
+    }
+}

@@ -6,9 +6,11 @@
 // replaced by the forced pick, so the game's own code builds the Request (gems,
 // costume customisation and all) from it.
 //
-// The select screens run as usual but drive themselves: every cursor starts on its
-// forced character (CharaSelectSetting::GetLastChara) and confirm is pressed on the
-// first pad until the battle starts, so the game loads the picks (VS screen too).
+// A forced match skips the select screens: the mode flow goes from Versus (or the result
+// screen's Change Character) straight to the VS screen, and VersusEvent::Started first
+// fills the Request itself, as the title demo does. Should a select screen still run, its
+// cursors start on the forced characters (CharaSelectSetting::GetLastChara) and confirm
+// is pressed on the first pad until the battle starts.
 //
 // SFXT_FORCE_PICKS="RYU/1/1,KEN,KAZ,JIN": slots 0..3 = side 1 point, partner, side 2
 // point, partner; "/costume/colour" optional. Test hook until the room supplies picks.
@@ -22,9 +24,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
+#include <vector>
 
 #include <detours/detours.h>
 
+#include "Room.hxx"
 #include "Sfxt.hxx"
 
 namespace sfxt {
@@ -54,7 +59,8 @@ StageLookupFn g_stageLookup;
 FinishedFn g_stageFinished;
 GetLastCharaFn g_getLastChara;
 PadUpdateFn g_padUpdate;
-bool g_driving, g_padLog, g_holdPads;
+bool g_driving, g_padLog, g_holdPads, g_releasePads;
+unsigned g_menuPadHeld;
 DWORD g_confirm, g_padFrame;
 SlotInfoFn g_slotInfo;
 FinishedFn g_finished;
@@ -115,8 +121,274 @@ FinishedFn g_started;
 
 bool g_forcedStarted;
 
+// MSVC std::string as the game passes it by value (28 bytes on the stack): chars inline
+// below 16, else a pointer (only read: never passed by value then, the callee frees it).
+struct GameString {
+	char chars[16];
+	size_t size, capacity, pad;
+	explicit GameString(const char* s) : chars(), size(strlen(s)), capacity(size < 16 ? 15 : size), pad() {
+		if (size < 16) memcpy(chars, s, size + 1);
+		else *reinterpret_cast<const char**>(chars) = s;
+	}
+};
+
+using FlowRowFn = const void*(__fastcall*)(const BYTE* message, void* map, const BYTE* state, const BYTE* kind);
+FlowRowFn g_flowRow;
+
+bool Is(const BYTE* s, const char* text) { return !strcmp(Code(s), text); }
+
+// Versus Launch (main menu) and Change Character (result screen) take the stage select's
+// Next row instead: on to the VS screen.
+const void* __fastcall FlowRowHook(const BYTE* message, void* map, const BYTE* state, const BYTE* kind) {
+	if (g_forcing && ((Is(state, "VersusMode") && Is(message, "Init")) || (Is(state, "VersusBattle") && Is(message, "CharaSelect")))) {
+		static const GameString next("Next"), stageSelect("VersusStageSelect"), transit("Transit");
+		Log("match: %s %s skips the select screens", Code(state), Code(message));
+		return g_flowRow(reinterpret_cast<const BYTE*>(&next), map, reinterpret_cast<const BYTE*>(&stageSelect), reinterpret_cast<const BYTE*>(&transit));
+	}
+	return g_flowRow(message, map, state, kind);
+}
+
+using RequestCreateFn = void(__stdcall*)(void* mode);
+using CharaInitFn = void(__thiscall*)(BYTE* info);
+using CodeFn = void(__stdcall*)(void* out, GameString code);
+RequestCreateFn g_requestCreate;
+CharaInitFn g_charaInit;
+CodeFn g_charaCode, g_stageBgm;
+uintptr_t g_setChara, g_begin, g_commit;
+
+void SetChara(int slot, void* request, BYTE* info) {
+	uintptr_t fn = g_setChara;
+	__asm {
+		push info
+		push request
+		mov eax, slot
+		call dword ptr [fn]
+	}
+}
+
+// Request data groups are written between a begin and a commit (0 rules, 3 players,
+// 4 characters, 5 stage, 6 BGM).
+void Begin(int group, void* request) {
+	uintptr_t fn = g_begin;
+	__asm {
+		push request
+		mov eax, group
+		call dword ptr [fn]
+	}
+}
+
+void Commit(int group, void* request) {
+	uintptr_t fn = g_commit;
+	__asm {
+		push request
+		mov ecx, group
+		call dword ptr [fn]
+	}
+}
+
+// The VS screen shows the characters the select screen preloaded (ModeEvent+0xD8). A
+// replay builds that list without a select (empty preload), so does this.
+constexpr size_t kCharaInfo = 0x100, kCharaList = 0xD8;
+using MallocFn = void*(__cdecl*)(size_t size);
+using ListInitFn = void(__stdcall*)(BYTE* list);
+MallocFn g_gameMalloc;
+ListInitFn g_charaListInit;
+uintptr_t g_sharedReset, g_charaListAdd, g_slotNode, g_slotInsert;
+
+void SetVersusCharas(BYTE* mode, BYTE (*info)[kCharaInfo]) {
+	auto* list = static_cast<BYTE*>(g_gameMalloc(0x40));
+	BYTE pad = static_cast<BYTE>(16 - (reinterpret_cast<uintptr_t>(list) & 15)); // the game's aligned new
+	list += pad;
+	list[-1] = pad;
+	g_charaListInit(list);
+	void* shared = mode + kCharaList;
+	uintptr_t resetFn = g_sharedReset, addFn = g_charaListAdd, nodeFn = g_slotNode, insertFn = g_slotInsert;
+	__asm {
+		push shared
+		mov eax, list
+		call dword ptr [resetFn]
+	}
+	for (int slot = 0; slot < 4; ++slot) {
+		GameString code(g_force[slot].code);
+		auto* field = reinterpret_cast<int*>(info[slot]);
+		int costume = field[1], colour = field[2];
+		BYTE* custom = info[slot] + 0x28;
+		DWORD value[2] = {static_cast<DWORD>(slot), static_cast<DWORD>(slot)}, inserted[2];
+		__asm {
+			push colour
+			push costume
+			lea eax, code
+			push eax
+			push slot
+			push list
+			mov ecx, custom
+			call dword ptr [addFn]
+			mov esi, list
+			add esi, 0x20
+			lea edi, value
+			call dword ptr [nodeFn]
+			push eax
+			push esi
+			lea esi, inserted
+			call dword ptr [insertFn]
+		}
+	}
+}
+
+// What the select screens' Finished handlers would have written: a new Request (rules and
+// players from the options and pads), the forced characters, stage and its BGM.
+// ponytail: no gems, voice 0 (the game's own fallback); fill them if a room sets them.
+void FillRequest(BYTE* mode) {
+	g_requestCreate(mode);
+	void* request = *reinterpret_cast<void**>(mode + kRequest);
+	BYTE info[4][kCharaInfo] = {}; // the ctor leaves +0x5A.. and +0x68..: stack bytes differ per peer
+	for (int slot = 0; slot < 4; ++slot) {
+		const Pick& p = g_force[slot];
+		g_charaInit(info[slot]);
+		auto* field = reinterpret_cast<int*>(info[slot]);
+		field[1] = p.costume ? p.costume : 1;
+		field[2] = p.colour ? p.colour : 1;
+		field[3] = 1;
+		g_charaCode(info[slot], GameString(p.code));
+		field[7] = slot & 1; // partner
+		SetChara(slot, request, info[slot]);
+	}
+	Commit(4, request);
+	GameString stageCode(*g_stage ? g_stage : "UWZ");
+	DWORD stage[4] = {};
+	g_stageLookup(stage, reinterpret_cast<BYTE*>(&stageCode));
+	stage[1] = g_floor;
+	BYTE* data = *reinterpret_cast<BYTE**>(static_cast<BYTE*>(request) + 4);
+	Begin(5, request);
+	memcpy(data + 0xA4, stage, sizeof stage);
+	Commit(5, request);
+	DWORD bgm = 0;
+	g_stageBgm(&bgm, stageCode);
+	Begin(6, request);
+	*reinterpret_cast<DWORD*>(data + 0xB4) = bgm;
+	Commit(6, request);
+	Commit(7, request);
+	SetVersusCharas(mode, info);
+	Log("match: request filled without the select screens");
+}
+
+FinishedFn g_versusCreated;
+
+void __fastcall VersusCreatedHook(void* mode, void* /*edx*/, void* message) {
+	if (g_forcing) FillRequest(static_cast<BYTE*>(mode));
+	g_versusCreated(mode, message);
+}
+
+// Lab: the Request's Battle::Setting as hex, to diff the peers' logs. Plain ranges, then
+// the raw elements of its three vectors (+0x74, +0x84, +0x94: begin, end).
+void LogSetting(const BYTE* data) {
+	auto hex = [](const char* what, const BYTE* p, size_t n) {
+		std::string line;
+		char b[3];
+		for (size_t i = 0; i < n; ++i) line += (sprintf_s(b, "%02x", p[i]), b);
+		Log("setting: %s %s", what, line.c_str());
+	};
+	hex("+0x00", data, 0x74);
+	hex("+0xa4", data + 0xA4, 0x14);
+	hex("+0xb8", data + 0xB8, 0x1C);
+	hex("+0x104", data + 0x104, 0x80);
+	for (size_t v : {0x74, 0x84, 0x94}) {
+		const BYTE* begin = *reinterpret_cast<BYTE* const*>(data + v);
+		const BYTE* end = *reinterpret_cast<BYTE* const*>(data + v + 4);
+		char what[16];
+		sprintf_s(what, "v%zx", v);
+		if (begin && end > begin && end - begin < 0x2000) hex(what, begin, end - begin);
+	}
+}
+
+// As the native online StartLoad (host 0x7C0AD0, guest 0x7B3B60): the host's Battle::Setting
+// is the match's, so both peers build the same battle whatever their saves and options
+// hold. The host assigns its Setting into a StartLoad message and serializes that; the guest
+// deserializes into a fresh StartLoad and assigns its Setting (message +0xC) over its own.
+// Stream: +0xC 0 write / 1 read, +0x10 cursor, +0x14 bytes written, +0x18 the buffer (the
+// string reader 0xB44230 bounds the cursor against it, so it must be inline).
+constexpr DWORD kStreamMax = 0x7D0;
+struct SettingStream {
+	DWORD unused[3];
+	DWORD reading;
+	BYTE* cursor;
+	DWORD size;
+	BYTE data[kStreamMax];
+};
+constexpr size_t kStartLoadSetting = 0xC;
+
+struct StartLoad {
+	alignas(8) BYTE bytes[0x400]; // the game's message is 0x1B8 bytes
+	StartLoad() { reinterpret_cast<void(__stdcall*)(BYTE*)>(Rebase(g_build->startLoadCtor))(bytes); }
+	~StartLoad() { reinterpret_cast<void(__stdcall*)(BYTE*)>(Rebase(g_build->settingDtor))(Setting()); }
+	BYTE* Setting() { return bytes + kStartLoadSetting; }
+};
+
+void AssignSetting(BYTE* to, const BYTE* from) {
+	reinterpret_cast<void(__stdcall*)(BYTE*, const BYTE*)>(Rebase(g_build->settingAssign))(to, from);
+}
+
+void SyncSetting(BYTE* data) {
+	using SerializeFn = void(__thiscall*)(BYTE* message, SettingStream* stream);
+	if (RoomHost()) {
+		StartLoad message;
+		AssignSetting(message.Setting(), data);
+		SettingStream stream{};
+		stream.cursor = stream.data;
+		reinterpret_cast<SerializeFn>(Rebase(g_build->startLoadWrite))(message.bytes, &stream);
+		std::string hex;
+		char b[3];
+		for (DWORD i = 0; i < stream.size; ++i) hex += (sprintf_s(b, "%02x", stream.data[i]), b);
+		RoomSendSetting(hex);
+		Log("match: sent the Battle::Setting (%lu bytes)", stream.size);
+		return;
+	}
+	std::string hex;
+	const DWORD start = GetTickCount();
+	while (!RoomTakeSetting(hex)) {
+		if (GetTickCount() - start > 20000) {
+			Log("match: no Battle::Setting from the host in 20 s, keeping the local one");
+			return;
+		}
+		Sleep(5);
+	}
+	SettingStream stream{}; // the reader has no bounds: a short message reads zeros
+	stream.reading = 1;
+	stream.cursor = stream.data;
+	for (size_t i = 0; i < hex.size() / 2 && i < kStreamMax; ++i) stream.data[i] = static_cast<BYTE>(strtoul(hex.substr(i * 2, 2).c_str(), nullptr, 16));
+	StartLoad message;
+	reinterpret_cast<SerializeFn>(Rebase(g_build->startLoadRead))(message.bytes, &stream);
+	const long read = static_cast<long>(stream.cursor - stream.data);
+	if (read != static_cast<long>(hex.size() / 2)) {
+		Log("match: the host's Battle::Setting read back %ld of %zu bytes: keeping the local one", read, hex.size() / 2);
+		return;
+	}
+	AssignSetting(data, message.Setting());
+	Log("match: took the host's Battle::Setting (%ld bytes)", read);
+}
+
 void __fastcall StartedHook(void* mode, void* /*edx*/, void* message) {
 	g_forcedStarted = g_forcing;
+	if (g_forcing) {
+		// Fields the select screens would write that a forced Request leaves as heap bytes
+		// (zero on the Deck, junk on Windows): each character's +0x5A and +0x68, each
+		// player's +0x18 and +0x300. Zero on both peers, as a fresh Deck heap has them.
+		BYTE* data = *reinterpret_cast<BYTE**>(*reinterpret_cast<BYTE**>(static_cast<BYTE*>(mode) + kRequest) + 4);
+		auto each = [&](size_t vector, size_t size, auto&& f) {
+			BYTE* end = *reinterpret_cast<BYTE**>(data + vector + 4);
+			for (BYTE* e = *reinterpret_cast<BYTE**>(data + vector); e && e < end; e += size) f(e);
+		};
+		each(0x94, 0xB0, [](BYTE* chara) {
+			*reinterpret_cast<WORD*>(chara + 0x5A) = 0;
+			*reinterpret_cast<DWORD*>(chara + 0x68) = 0;
+		});
+		each(0x74, 0x304, [](BYTE* player) {
+			*reinterpret_cast<DWORD*>(player + 0x18) = 0;
+			*reinterpret_cast<DWORD*>(player + 0x300) = 0;
+		});
+		SyncSetting(data);
+		LogSetting(data);
+	}
 	if (g_allHuman) {
 		BYTE* data = *reinterpret_cast<BYTE**>(*reinterpret_cast<BYTE**>(static_cast<BYTE*>(mode) + kRequest) + 4);
 		BYTE* begin = *reinterpret_cast<BYTE**>(data + kPlayers);
@@ -149,6 +421,8 @@ void __fastcall GetLastCharaHook(void* setting, void* /*edx*/, unsigned slot, BY
 constexpr size_t kPadEntry = 56, kPadWords = 14;
 constexpr DWORD kConfirm = 0x40;
 
+void EnterVersusNow(DWORD* entry);
+
 void __stdcall PadUpdateHook(BYTE* manager) {
 	g_padUpdate(manager);
 	auto* entry = reinterpret_cast<DWORD*>(manager);
@@ -162,7 +436,16 @@ void __stdcall PadUpdateHook(BYTE* manager) {
 			    e[6], e[7]);
 		}
 	}
-	// An overlay has the controls: the game's menus see no buttons (device kept).
+	// An overlay has the controls: the game's menus see no buttons (device kept). After it
+	// closes they stay held until every button is up, so the Back that closed it is not
+	// also the menu's Back.
+	g_menuPadHeld = 0;
+	for (int i = 0; i < 4; ++i) g_menuPadHeld |= entry[i * kPadEntry / 4 + 1];
+	if (g_releasePads) {
+		bool up = true;
+		for (int i = 0; i < 4; ++i) up = up && !entry[i * kPadEntry / 4 + 1];
+		if (up) g_holdPads = g_releasePads = false;
+	}
 	if (g_holdPads)
 		for (int i = 0; i < 4; ++i) memset(entry + i * kPadEntry / 4 + 1, 0, kPadEntry - 4);
 	// SFXT_PRESS=1 (unattended tests): %APPDATA%\sfxt\press.txt holds a hex button mask;
@@ -181,6 +464,7 @@ void __stdcall PadUpdateHook(BYTE* manager) {
 			}
 		}
 	}
+	EnterVersusNow(entry);
 	if (pressFrames) {
 		entry[1] |= pressMask;
 		if (pressFrames == 6) entry[2] |= pressMask, entry[4] |= pressMask;
@@ -194,9 +478,118 @@ void __stdcall PadUpdateHook(BYTE* manager) {
 	}
 }
 
+// Main menu: its SceneMgr exists while it runs (all 8 MainMenuEvent variants construct it).
+// The room's start walks it like a player: cursor to Versus, then confirm through the
+// Versus screens until the select screens drive themselves. (Sending "Versus" through
+// SceneMgr::OnMenu as the Versus window does left a black screen.)
+using SceneMgrCtorFn = void*(__stdcall*)(void* self, void* a2);
+using SceneMgrDtorFn = void*(__thiscall*)(void* self, unsigned flags);
+SceneMgrCtorFn g_sceneMgrCtor;
+SceneMgrDtorFn g_sceneMgrDtor;
+void* g_sceneMgr;
+int g_sceneMgrFrames; // menu frames since it was built
+bool g_enterVersus;
+bool g_cursorOnOnline; // the online item opened the room: the cursor is two below Arcade
+void* g_resultMenu;    // the result screen's menu while it runs
+
+void* __stdcall SceneMgrCtorHook(void* self, void* a2) {
+	void* result = g_sceneMgrCtor(self, a2);
+	g_sceneMgr = self;
+	g_sceneMgrFrames = 0;
+	g_resultMenu = nullptr;
+	return result;
+}
+
+void* __fastcall SceneMgrDtorHook(void* self, void* /*edx*/, unsigned flags) {
+	if (self == g_sceneMgr) g_sceneMgr = nullptr;
+	return g_sceneMgrDtor(self, flags);
+}
+
+// The main menu's online item (Games for Windows LIVE sign-in, which the stub xlive fails)
+// opens the room instead: its jump table case runs this, then the handler's normal exit.
+DWORD g_topMenuBusy;
+uintptr_t g_topMenuExit;
+void __cdecl OnlineItem() {
+	Log("room: online item opens the room");
+	g_cursorOnOnline = true;
+	OpenRoomOverlay();
+}
+__declspec(naked) void OnlineItemCase() {
+	__asm {
+		mov eax, g_topMenuBusy
+		mov dword ptr [ebx + eax], 0 ; the window takes input again
+		call OnlineItem
+		jmp dword ptr [g_topMenuExit]
+	}
+}
+
+// Result screen after a Versus match: Result::Menu at +0xA0 (windows +0x4/+0xC, choices
+// +0x14/+0x18: -1 undecided, 0 Rematch, 1 Change Character, 2 Main Menu). A room match
+// returns to the room there; the room's next start takes Change Character, whose select
+// screens the forced picks then drive.
+using BattleEventFn = void(__thiscall*)(void* self, void* a2);
+BattleEventFn g_battleEvent;
+
+bool g_matchOver; // the result screen was handed to the room (once per match)
+
+void __fastcall BattleEventHook(void* self, void* /*edx*/, void* a2) {
+	auto* menu = *reinterpret_cast<BYTE**>(static_cast<BYTE*>(self) + 0xA0);
+	if (menu && !g_matchOver && g_forcing) {
+		g_matchOver = true;
+		Log("match: result screen, back to the room");
+		RoomMatchOver();
+	}
+	g_resultMenu = menu;
+	if (menu && g_enterVersus) {
+		for (size_t window : {0x4, 0xC})
+			if (*reinterpret_cast<void**>(menu + window)) *reinterpret_cast<int*>(menu + 0x14 + (window == 0xC ? 4 : 0)) = 1;
+		g_enterVersus = false;
+		Log("match: result screen, Change Character for the room's match");
+	}
+	g_battleEvent(self, a2);
+}
+
+constexpr DWORD kUp = 0x1, kDown = 0x2;
+
+// Pad 0's menu entry gets one press of `mask` this frame.
+void Press(DWORD* entry, DWORD mask) {
+	entry[1] |= mask;
+	entry[2] |= mask;
+	entry[4] |= mask;
+}
+
+void EnterVersusNow(DWORD* entry) {
+	// The main menu takes input once it has loaded and slid in: the Deck dropped a press
+	// two seconds in. The cursor move is held 6 frames, like a test press.
+	static DWORD move, moveFrames;
+	if (moveFrames) {
+		entry[1] |= move;
+		if (--moveFrames == 0) {
+			g_padFrame = 0;
+			g_driving = true; // confirm every 20 frames until the battle starts
+		}
+		return;
+	}
+	if (!g_sceneMgr || ++g_sceneMgrFrames < 300) return;
+	if (!g_enterVersus || g_resultMenu) return;
+	g_enterVersus = false;
+	Log("match: main menu, walking to Versus for the room's match");
+	move = g_cursorOnOnline ? kUp : kDown;
+	Press(entry, move);
+	moveFrames = 6;
+	g_cursorOnOnline = false;
+}
+
 } // namespace
 
-void HoldMenuPads(bool hold) { g_holdPads = hold; }
+void HoldMenuPads(bool hold) {
+	if (hold) g_holdPads = true;
+	g_releasePads = !hold && g_holdPads;
+}
+
+unsigned MenuPadHeld() { return g_menuPadHeld; }
+
+void EnterVersus() { g_enterVersus = true; }
 
 bool TakeForcedBattle() {
 	const bool forced = g_forcedStarted;
@@ -206,6 +599,8 @@ bool TakeForcedBattle() {
 
 void MatchBattleStarted() {
 	if (g_driving) Log("match: battle started, select screens done");
+	g_resultMenu = nullptr;
+	g_matchOver = false;
 	g_driving = false;
 }
 
@@ -247,6 +642,37 @@ void AttachMatchHooks() {
 	DetourAttach(reinterpret_cast<PVOID*>(&g_padUpdate), reinterpret_cast<PVOID>(PadUpdateHook));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_slotInfo), reinterpret_cast<PVOID>(SlotInfoHook));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_finished), reinterpret_cast<PVOID>(FinishedHook));
+	g_flowRow = reinterpret_cast<FlowRowFn>(Rebase(g_build->flowRow));
+	DetourAttach(reinterpret_cast<PVOID*>(&g_flowRow), reinterpret_cast<PVOID>(FlowRowHook));
+	g_requestCreate = reinterpret_cast<RequestCreateFn>(Rebase(g_build->versusRequestCreate));
+	g_charaInit = reinterpret_cast<CharaInitFn>(Rebase(g_build->charaInit));
+	g_charaCode = reinterpret_cast<CodeFn>(Rebase(g_build->charaCode));
+	g_stageBgm = reinterpret_cast<CodeFn>(Rebase(g_build->stageBgm));
+	g_setChara = Rebase(g_build->requestSetChara);
+	g_begin = Rebase(g_build->requestBegin);
+	g_commit = Rebase(g_build->requestCommit);
+	g_gameMalloc = reinterpret_cast<MallocFn>(Rebase(g_build->gameMalloc));
+	g_charaListInit = reinterpret_cast<ListInitFn>(Rebase(g_build->charaListInit));
+	g_sharedReset = Rebase(g_build->sharedReset);
+	g_charaListAdd = Rebase(g_build->charaListAdd);
+	g_slotNode = Rebase(g_build->slotNode);
+	g_slotInsert = Rebase(g_build->slotInsert);
+	g_versusCreated = reinterpret_cast<FinishedFn>(Rebase(g_build->versusCreated));
+	DetourAttach(reinterpret_cast<PVOID*>(&g_versusCreated), reinterpret_cast<PVOID>(VersusCreatedHook));
+	g_sceneMgrCtor = reinterpret_cast<SceneMgrCtorFn>(Rebase(g_build->sceneMgrCtor));
+	g_sceneMgrDtor = reinterpret_cast<SceneMgrDtorFn>(Rebase(g_build->sceneMgrDtor));
+	g_battleEvent = reinterpret_cast<BattleEventFn>(Rebase(g_build->versusBattleEvent));
+	DetourAttach(reinterpret_cast<PVOID*>(&g_sceneMgrCtor), reinterpret_cast<PVOID>(SceneMgrCtorHook));
+	DetourAttach(reinterpret_cast<PVOID*>(&g_sceneMgrDtor), reinterpret_cast<PVOID>(SceneMgrDtorHook));
+	DetourAttach(reinterpret_cast<PVOID*>(&g_battleEvent), reinterpret_cast<PVOID>(BattleEventHook));
+	g_topMenuBusy = static_cast<DWORD>(g_build->topMenuBusy);
+	g_topMenuExit = Rebase(g_build->topMenuExit);
+	auto* onlineCase = reinterpret_cast<uintptr_t*>(Rebase(g_build->topMenuCases)) + 2;
+	DWORD protect;
+	if (VirtualProtect(onlineCase, sizeof *onlineCase, PAGE_EXECUTE_READWRITE, &protect)) {
+		*onlineCase = reinterpret_cast<uintptr_t>(OnlineItemCase);
+		VirtualProtect(onlineCase, sizeof *onlineCase, protect, &protect);
+	}
 }
 
 } // namespace sfxt

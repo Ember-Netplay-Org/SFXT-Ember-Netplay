@@ -1,4 +1,5 @@
 #include "RoomOverlay.hxx"
+#include "Sfxt.hxx"
 #include <ui/GameMenu.hxx>
 #include <ui/SelectionArt.hxx>
 #include <ui/Theme.hxx>
@@ -6,7 +7,6 @@
 #include <imgui.h>
 #include <imgui_impl_dx9.h>
 #include <windows.h>
-#include <xinput.h>
 #include <algorithm>
 #include <filesystem>
 #include <memory>
@@ -26,24 +26,21 @@ std::wstring AssetRoot() {
     GetModuleFileNameW(self, path, MAX_PATH);
     return (std::filesystem::path(path).parent_path() / L"assets" / L"selection").wstring();
 }
-// The first connected pad's menu buttons as ImGui's gamepad keys (the screen's navigation reads those).
-// ponytail: the game still sees the pad too; hold its menu input while the room is open once the pad manager hook exists.
+// The game's menu pads as the menus' pad input: whatever the game reads as a pad (XInput,
+// DirectInput, the Deck's under Proton) moves the room. The game's directions use the
+// menus' bits; its confirm and back are 0x40 and 0x80.
+// A button already held when the room opens (the confirm that chose LIVE) counts once released.
 void FeedPad() {
-    static WORD last;
-    WORD held = 0;
-    for (DWORD i = 0; i < XUSER_MAX_COUNT; ++i) {
-        XINPUT_STATE state{};
-        if (XInputGetState(i, &state) == ERROR_SUCCESS) { held = state.Gamepad.wButtons; break; }
-    }
-    static const struct { WORD mask; ImGuiKey key; } map[] = {
-        {XINPUT_GAMEPAD_DPAD_UP, ImGuiKey_GamepadDpadUp}, {XINPUT_GAMEPAD_DPAD_DOWN, ImGuiKey_GamepadDpadDown},
-        {XINPUT_GAMEPAD_DPAD_LEFT, ImGuiKey_GamepadDpadLeft}, {XINPUT_GAMEPAD_DPAD_RIGHT, ImGuiKey_GamepadDpadRight},
-        {XINPUT_GAMEPAD_A, ImGuiKey_GamepadFaceDown}, {XINPUT_GAMEPAD_B, ImGuiKey_GamepadFaceRight},
-        {XINPUT_GAMEPAD_X, ImGuiKey_GamepadFaceLeft}, {XINPUT_GAMEPAD_Y, ImGuiKey_GamepadFaceUp},
-        {XINPUT_GAMEPAD_LEFT_SHOULDER, ImGuiKey_GamepadL1}, {XINPUT_GAMEPAD_RIGHT_SHOULDER, ImGuiKey_GamepadR1},
-        {XINPUT_GAMEPAD_BACK, ImGuiKey_GamepadBack}, {XINPUT_GAMEPAD_START, ImGuiKey_GamepadStart}};
-    for (const auto& m : map) if ((held ^ last) & m.mask) ImGui::GetIO().AddKeyEvent(m.key, (held & m.mask) != 0);
-    last = held;
+    static int lastFrame;
+    static unsigned blocked;
+    unsigned game = MenuPadHeld();
+    if (ImGui::GetFrameCount() != lastFrame + 1) blocked = game;
+    lastFrame = ImGui::GetFrameCount();
+    blocked &= game;
+    game &= ~blocked;
+    sf4e::ui::MenuInput input;
+    input.held = (game & 0xF) | (game & 0x40 ? sf4e::ui::MenuInput::Select : 0) | (game & 0x80 ? sf4e::ui::MenuInput::Back : 0);
+    sf4e::ui::SetMenuInput(input);
 }
 }
 

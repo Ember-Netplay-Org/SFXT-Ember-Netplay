@@ -5,6 +5,8 @@
 //   ready 0|1                      your ready flag (a new pick clears it)
 //   stage <CODE/floor>             host: the stage
 //   start <p0,p1,p2,p3> <stage>    host: the final match; both force it into Versus
+//   setting <hex>                  host: its serialized Battle::Setting for that match, as
+//                                  the native online StartLoad sends it (Match.cxx)
 #include "Room.hxx"
 
 #include <windows.h>
@@ -28,9 +30,10 @@ struct Member {
 };
 
 struct Room {
-	bool open = false, host = false, started = false;
+	bool open = false, host = false, started = false, listed = false;
 	Member seats[2];
 	std::string stage = "UWZ/0";
+	std::string setting; // the host's Battle::Setting (hex), until the guest's Versus takes it
 	int Local() const { return host ? 0 : 1; }
 	int Remote() const { return host ? 1 : 0; }
 } g_room;
@@ -66,6 +69,19 @@ const std::string& Fingerprint() {
 		return out;
 	}();
 	return fingerprint;
+}
+
+// The version on the public room list: the room protocol and the game data, so the
+// browser marks a room this game could not play with.
+const std::string& Version() {
+	static const std::string version = [] {
+		unsigned long long h = 1469598103934665603ull;
+		for (unsigned char c : Fingerprint()) h = (h ^ c) * 1099511628211ull;
+		char text[32];
+		sprintf_s(text, "%d-%08llx", kProtocol, h & 0xFFFFFFFF);
+		return std::string(text);
+	}();
+	return version;
 }
 
 // The files whose hashes differ, for the seat's warning; empty when compatible.
@@ -108,8 +124,10 @@ void SendSelf() {
 
 // Both peers force the same match into their next Versus.
 void Apply(const std::string& picks, const std::string& stage) {
+	g_room.setting.clear();
 	ForceMatch(picks.c_str(), stage.c_str(), true);
 	g_room.started = true;
+	EnterVersus();
 }
 
 void TryStart() {
@@ -123,7 +141,7 @@ void TryStart() {
 }
 
 void OnPeer(const std::string& line) {
-	Log("room: <- %s", line.c_str());
+	Log("room: <- %.80s", line.c_str());
 	std::istringstream in(line);
 	std::string verb;
 	in >> verb;
@@ -147,6 +165,9 @@ void OnPeer(const std::string& line) {
 		peer.ready = ready != 0;
 	} else if (verb == "stage" && !g_room.host) {
 		in >> g_room.stage;
+	} else if (verb == "setting" && !g_room.host) {
+		in >> g_room.setting;
+		return; // no TryStart, and too long a line to log
 	} else if (verb == "start" && !g_room.host) {
 		std::string picks, stage;
 		in >> picks >> stage;
@@ -197,6 +218,28 @@ void AutoRoom() {
 
 } // namespace
 
+void RoomMatchOver() {
+	if (!g_room.open || !g_room.started) return;
+	// ponytail: a peer still on its result screen when the host restarts gets the start
+	// there too (Change Character); both reach the screen on the same synced frame.
+	g_room.started = false;
+	g_room.seats[g_room.Local()].ready = false;
+	Send("ready 0");
+	OpenRoomOverlay();
+}
+
+bool RoomHost() { return g_room.host; }
+
+void RoomSendSetting(const std::string& hex) { PeerSend("setting " + hex); }
+
+bool RoomTakeSetting(std::string& hex) {
+	RoomPump();
+	if (g_room.setting.empty()) return false;
+	hex = std::move(g_room.setting);
+	g_room.setting.clear();
+	return true;
+}
+
 void RoomPump() {
 	for (std::string line; PeerReceive(line);) OnPeer(line);
 	AutoRoom();
@@ -213,8 +256,8 @@ ui::RoomView RoomViewNow() {
 	view.ticket = g_room.open ? NetTicket() : "";
 	view.stage = g_room.stage;
 	view.phase = g_room.started ? ui::Phase::Starting : ui::Phase::Lobby;
-	view.status = !g_room.open                      ? "Host a room, or paste a ticket to join."
-	              : g_room.started                  ? "Match set: open Versus on both PCs."
+	view.status = !g_room.open                      ? "Host a room, browse the public ones, or paste a code to join."
+	              : g_room.started                  ? "Match set: starting Versus."
 	              : !g_room.seats[g_room.Remote()].present ? std::string("Waiting for the other player (") + NetStatus() + ")"
 	                                                : "Pick your team, then Ready.";
 	for (int i = 0; i < 2; ++i) {
@@ -229,6 +272,22 @@ ui::RoomView RoomViewNow() {
 		seat.pick = m.pick;
 	}
 	view.seats[2].locked = view.seats[3].locked = true;
+	view.isPublic = g_room.listed;
+	view.version = Version();
+	std::vector<std::string> lines;
+	view.listing = !NetRoomList(lines);
+	for (const std::string& line : lines) {
+		ui::ListedRoom room;
+		char code[16] = {}, version[40] = {};
+		int name = static_cast<int>(line.size());
+		if (sscanf_s(line.c_str(), "%15s %d/%d %*d %39s %n", code, static_cast<unsigned>(sizeof code), &room.players, &room.capacity, version,
+		             static_cast<unsigned>(sizeof version), &name) < 4)
+			continue;
+		room.code = code;
+		room.version = version;
+		room.name = line.substr(name);
+		view.rooms.push_back(room);
+	}
 	return view;
 }
 
@@ -259,9 +318,25 @@ void RoomHandle(const std::vector<ui::Action>& actions) {
 			g_room.stage = a.text.find('/') == std::string::npos ? a.text + "/0" : a.text;
 			Send("stage " + g_room.stage);
 			break;
+		case ui::Action::Kind::Close:
+			CloseRoomOverlay();
+			break;
+		case ui::Action::Kind::Browse:
+			NetListRooms();
+			break;
+		case ui::Action::Kind::SetPublic:
+			if (!g_room.host) break;
+			g_room.listed = a.ready;
+			NetPublic(g_room.listed ? Version() + " " + me.name : "");
+			Log("room: %s", g_room.listed ? "public" : "private");
+			break;
+		case ui::Action::Kind::Stand: // phase 1: standing up leaves the room, back to Host / Paste ticket
+			if (g_room.started) break;
+			NetLeave();
+			g_room = {};
+			break;
 		case ui::Action::Kind::Start:
 		case ui::Action::Kind::Sit:
-		case ui::Action::Kind::Stand:
 		case ui::Action::Kind::SetRules:
 			break; // phase 1: fixed seats, game rules, start when both are ready
 		}

@@ -9,6 +9,9 @@
 #include <d3d9.h>
 
 #include <atomic>
+#include <algorithm>
+#include <bitset>
+#include <intrin.h>
 
 #include <cstdarg>
 #include <cstdio>
@@ -18,6 +21,7 @@
 #include <array>
 #include <chrono>
 #include <deque>
+#include <map>
 #include <mutex>
 #include <random>
 #include <string>
@@ -63,7 +67,11 @@ void OpenLog() {
 	if (!GetEnvironmentVariableW(L"APPDATA", path, MAX_PATH)) return;
 	wcscat_s(path, L"\\sfxt");
 	CreateDirectoryW(path, nullptr);
+	wchar_t previous[MAX_PATH];
+	wcscpy_s(previous, path);
 	wcscat_s(path, L"\\sfxt.log");
+	wcscat_s(previous, L"\\sfxt.prev.log");
+	MoveFileExW(path, previous, MOVEFILE_REPLACE_EXISTING); // the last run's log survives a relaunch after a crash
 	g_log = _wfsopen(path, L"w", _SH_DENYNO);
 }
 
@@ -72,6 +80,8 @@ UpdateFn g_update;
 int g_stress; // rollback distance in frames, 0 = off
 DWORD g_frame;
 void* g_system;
+volatile LONG g_updates;   // System::Update calls, for the hang watchdog
+HANDLE g_gameThread;       // the thread that runs them
 bool g_resimulating;
 // Rollback must not run during a round's intro/round-start: restoring there rewinds
 // the flow so control never transfers. Recording is harmless; only the check (which
@@ -99,32 +109,103 @@ std::vector<Pads> g_inputs;
 size_t g_inputCursor;
 std::vector<size_t> g_inputAtFrame; // g_inputs index when frame f's update began
 
-// Each fighter's tail (actor +0x1C30.., past the native memento), snapshotted per
-// frame and written back on rollback: the box transforms and the input history live
-// here and the native memento never covers them. On in netplay, else SFXT_EXTRA=1.
-// ponytail: fixed window, raw copy, pruned to a short ring; widen if actors are bigger.
+// State the native mementos miss, snapshotted per frame and written back on
+// rollback. On in netplay, else SFXT_EXTRA=1.
+// - Each fighter's tail (actor +0x1C30..): the box transforms and the input history.
+// - Each fighter's ActionComponent motion controller (+0x5C0, 0x8F0 bytes): the
+//   animation tracks and blend ring the pose is evaluated from. The game's memento
+//   skips it and only marks every track dirty on restore, so the first resimulated
+//   frame re-samples instead of blending: bones, world transforms and hitboxes come
+//   out different, which is what desyncs supers and tags. Its 80 track shared_ptrs are
+//   set once in the ctor, so a raw copy keeps them; +0x8B4 is a shared_ptr to the current
+//   Action that a restore leaves live (kMotionAction): a raw copy of it freed an Action
+//   still in use (the Deck's R6025 pure virtual call). The game's memento restores the
+//   current Action itself (ActionComponent +0x580).
+// ponytail: fixed windows, raw copy, pruned to a short ring; widen if a desync shows more.
 bool g_extra;
 constexpr size_t kExtraBegin = 0x1C30, kExtraEnd = 0x3720;
-std::unordered_map<void*, std::unordered_map<DWORD, std::vector<BYTE>>> g_extraState;
+constexpr size_t kMotionBegin = 0x5C0, kMotionEnd = 0xEB0, kMotionAction = 0x8B4;
+// Keyed by the address copied from: the fighter tail or its motion controller.
+std::unordered_map<BYTE*, std::unordered_map<DWORD, std::vector<BYTE>>> g_extraState;
+std::unordered_map<void*, BYTE*> g_actionComponents; // fighter -> its ActionComponent, Time director -> its time state, per battle
+constexpr size_t kFinishReason = 0x4D8; // time state: why the round ended (KO, time out), 0 while it runs; past its memento
+// Time state past its memento (+0x184..+0x1F4): the KO frame records the round there
+// (rounds played, the round history, the match result, the current round with its finish
+// reason) and in each team (+0x40..+0x80: streak, matches, rounds, wins, finish types).
+constexpr size_t kRoundsPlayed = 0x200, kHistoryBegin = 0x208, kHistoryEnd = 0x3CC, kCurrentRound = 0x4C8, kCurrentRoundEnd = 0x504;
+constexpr size_t kTeamSize = 0x304, kTeamBegin = 0x40, kTeamEnd = 0x80;
+
+// The KO freeze pauses the battle clocks with a pause mask (pause object at System+0x54:
+// +0x14 mask, +0x18 release), which no memento holds and the Match director's own restore
+// clears; it ends when the input frame latched at Match director +0x1E4 is passed.
+constexpr size_t kPauseObject = 0x54, kPauseMasks = 0x14, kFreezeLatch = 0x1E4, kTimeFlags = 0x1F4;
+
+template <class F> void ForEachExtra(System& system, F&& f) {
+	if (BYTE* pause = *reinterpret_cast<BYTE**>(static_cast<BYTE*>(g_system) + kPauseObject)) f(pause + kPauseMasks, 8);
+	static uintptr_t matchDirector;
+	system.ForEachObject([&](void* object) {
+		const auto vftable = reinterpret_cast<uintptr_t>(*static_cast<void**>(object));
+		if (!matchDirector && strstr(ClassName(object), "?AVDirector@Match@Battle")) matchDirector = vftable;
+		if (vftable == matchDirector) {
+			f(static_cast<BYTE*>(object) + kFreezeLatch, 4);
+			return;
+		}
+		if (vftable == Rebase(g_build->timeDirectorVftable)) {
+			// A rollback across a KO must take the recorded round back, or the replay
+			// counts the KO twice (and the Fight scene asks for Finish while it is set).
+			BYTE*& time = g_actionComponents[object];
+			if (!time) {
+				void* owner = *reinterpret_cast<void**>(static_cast<BYTE*>(object) + 0x4C);
+				void* out[2] = {};
+				// ponytail: (director+0x4C)->vf13 hands back a shared_ptr; one reference kept per battle.
+				reinterpret_cast<void(__thiscall*)(void*, void**)>((*static_cast<void***>(owner))[13])(owner, out);
+				time = static_cast<BYTE*>(out[0]);
+			}
+			if (time) {
+				f(time + kTimeFlags, 4); // Fight active (bit 2), freeze release (bit 4)
+				f(time + kRoundsPlayed, 4);
+				f(time + kHistoryBegin, kHistoryEnd - kHistoryBegin); // history, then the match result
+				f(time + kCurrentRound, kCurrentRoundEnd - kCurrentRound);
+				auto* const* teams = reinterpret_cast<BYTE* const*>(time + 0x74); // vector begin, end
+				for (BYTE* team = teams[0]; team && team < teams[1]; team += kTeamSize) f(team + kTeamBegin, kTeamEnd - kTeamBegin);
+			}
+			return;
+		}
+		if (vftable != Rebase(g_build->charaActorVftable)) return;
+		auto* p = static_cast<BYTE*>(object);
+		f(p + kExtraBegin, kExtraEnd - kExtraBegin);
+		BYTE*& action = g_actionComponents[object];
+		if (!action) {
+			void* component[2] = {};
+			// ponytail: keeps one reference per fighter until the battle ends.
+			reinterpret_cast<void*(__stdcall*)(void**, void*)>(Rebase(g_build->actionComponent))(component, object);
+			action = static_cast<BYTE*>(component[0]);
+		}
+		if (action) f(action + kMotionBegin, kMotionEnd - kMotionBegin);
+	});
+}
 
 void RecordExtra(System& system, DWORD id) {
 	if (!g_extra) return;
-	system.ForEachObject([&](void* object) {
-		if (reinterpret_cast<uintptr_t>(*static_cast<void**>(object)) != Rebase(g_build->charaActorVftable)) return;
-		auto* p = static_cast<BYTE*>(object);
-		auto& ring = g_extraState[object];
-		ring[id].assign(p + kExtraBegin, p + kExtraEnd);
+	ForEachExtra(system, [&](BYTE* p, size_t n) {
+		auto& ring = g_extraState[p];
+		ring[id].assign(p, p + n);
 		if (id > 120) ring.erase(id - 120);
 	});
 }
 
 void RestoreExtra(System& system, DWORD id) {
 	if (!g_extra) return;
-	system.ForEachObject([&](void* object) {
-		auto it = g_extraState.find(object);
+	ForEachExtra(system, [&](BYTE* p, size_t n) {
+		auto it = g_extraState.find(p);
 		if (it == g_extraState.end()) return;
 		auto jt = it->second.find(id);
-		if (jt != it->second.end()) std::copy(jt->second.begin(), jt->second.end(), static_cast<BYTE*>(object) + kExtraBegin);
+		if (jt == it->second.end() || jt->second.size() != n) return;
+		const bool motion = n == kMotionEnd - kMotionBegin;
+		BYTE action[8];
+		if (motion) std::copy_n(p + kMotionAction, 8, action);
+		std::copy(jt->second.begin(), jt->second.end(), p);
+		if (motion) std::copy_n(action, 8, p + kMotionAction);
 	});
 }
 
@@ -168,6 +249,80 @@ int __fastcall ReadPadsHook(BYTE* input, void* /*edx*/) {
 	return result;
 }
 
+// On MatchStart (stdcall director) the game seeds each fighter's EmRandom (Chara actor
+// +0x1C28) with X+0x70 + its index, X from the director's [+0x4C]->vf0 (out shared_ptr).
+// That base differs per machine, so in netplay both peers set the same one first.
+using MatchSeedFn = void(__stdcall*)(BYTE* director);
+MatchSeedFn g_matchSeed;
+extern GGPOSession* g_ggpo;
+void __stdcall MatchSeedHook(BYTE* director) {
+	if (BYTE* holder = g_ggpo ? *reinterpret_cast<BYTE**>(director + 0x4C) : nullptr) {
+		BYTE* x[2] = {};
+		// ponytail: keeps the one reference vf0 hands out, per match.
+		reinterpret_cast<void(__thiscall*)(BYTE*, BYTE**)>((*reinterpret_cast<void***>(holder))[0])(holder, x);
+		if (x[0]) {
+			Log("match: fighter seed base %08lx -> 5eed0000", *reinterpret_cast<DWORD*>(x[0] + 0x70)); // X has no vftable
+			*reinterpret_cast<DWORD*>(x[0] + 0x70) = 0x5EED0000;
+		}
+	}
+	g_matchSeed(director);
+}
+
+// The room blanks the game's menu pads, so the title would count down to the attract demo
+// behind it: its waiting states pause while the room is open.
+using TitleStateFn = void(__fastcall*)(void* title, void* edx, void* slot);
+TitleStateFn g_titleWait, g_titleDemoWait;
+extern bool g_roomOpen;
+bool TitlePaused() {
+	static bool logged;
+	if (g_roomOpen && !logged) Log("room: title countdown paused while the room is open");
+	logged = logged || g_roomOpen;
+	return g_roomOpen;
+}
+void __fastcall TitleWaitHook(void* title, void* edx, void* slot) {
+	if (!TitlePaused()) g_titleWait(title, edx, slot);
+}
+void __fastcall TitleDemoWaitHook(void* title, void* edx, void* slot) {
+	if (!TitlePaused()) g_titleDemoWait(title, edx, slot);
+}
+
+// The game checks each character's regulation files (path in eax, character code std::string
+// in esi, extension in edi) by hashing a fresh read against a table that has no entries for
+// the PS3/Vita characters whose files ship anyway: BLC (Kuro), CMG (Cole), WHC (Toro). Any
+// load of them (the attract demo picks at random) failed the check and the game quit
+// ("Error when loading assets"). The real load reads the file separately afterwards.
+uintptr_t g_integrity;
+
+bool __stdcall Unlisted(const BYTE* code) {
+	const size_t size = *reinterpret_cast<const size_t*>(code + 0x10), capacity = *reinterpret_cast<const size_t*>(code + 0x14);
+	const char* chars = capacity < 16 ? reinterpret_cast<const char*>(code) : *reinterpret_cast<const char* const*>(code);
+	for (const char* unlisted : {"BLC", "CMG", "WHC"})
+		if (size == 3 && !memcmp(chars, unlisted, 3)) {
+			if (static int logged; logged++ < 8) Log("assets: %s has no integrity entry (PS3/Vita character), allowed", unlisted);
+			return true;
+		}
+	return false;
+}
+
+__declspec(naked) void IntegrityHook() {
+	__asm {
+		push ecx
+		push edx
+		push eax
+		push esi
+		call Unlisted
+		test al, al
+		pop eax
+		pop edx
+		pop ecx
+		jz check
+		mov eax, 1
+		ret
+	check:
+		jmp dword ptr [g_integrity]
+	}
+}
+
 // Battle sounds are played once, when first simulated; a resimulated frame
 // plays nothing (the failure path's -1 handle, which callers already accept).
 using PlayFn = int(__thiscall*)(void* component, int, int, int, int, int);
@@ -175,6 +330,71 @@ PlayFn g_play;
 
 int __fastcall PlayHook(void* component, void* /*edx*/, int a, int b, int c, int d, int e) {
 	return g_resimulating ? -1 : g_play(component, a, b, c, d, e);
+}
+
+// The HUD swaps a team's life bars on the sim's tag message, but only while its cached
+// point index still names the character tagging out, and that cache is in no memento:
+// one swap a rollback took back left the bars stuck for the rest of the battle. So the
+// cache goes back with each restored frame, a replayed frame updates only the cache,
+// and after a live frame that followed a rollback the bars are swapped to match it.
+using HudChangeFn = void(__fastcall*)(DWORD index, BYTE* data, int side);
+HudChangeFn g_hudChange;
+BYTE* g_hud;                     // cockpit data +0x44, per battle (seen at its first tag)
+std::array<DWORD, 4> g_hudBase;  // the cache before that first tag
+std::array<std::array<DWORD, 4>, 128> g_hudRing;
+std::bitset<128> g_hudSaved;
+std::array<DWORD, 2> g_hudShown; // the point index the bars show, per side
+bool g_hudDirty;                 // a rollback touched the cache
+DWORD* HudCache() { return reinterpret_cast<DWORD*>(g_hud + 8); } // cur, prev of side 0, then side 1
+
+void __fastcall HudChangeHook(DWORD index, BYTE* data, int side) {
+	if (!g_hud) {
+		g_hud = data;
+		std::copy_n(HudCache(), 4, g_hudBase.begin());
+		g_hudShown = {HudCache()[0], HudCache()[2]};
+	}
+	if (static int logged; logged++ < 64) // lab: which swaps reach the bars
+		Log("hud: change side %d to %lu (cur %lu %lu, shown %lu %lu)%s", side, index, HudCache()[0], HudCache()[2], g_hudShown[0], g_hudShown[1], g_resimulating ? " in a resim" : "");
+	if (data != g_hud || side < 0 || side > 1) return g_hudChange(index, data, side);
+	if (g_resimulating) {
+		HudCache()[2 * side + 1] = HudCache()[2 * side];
+		HudCache()[2 * side] = index;
+		return;
+	}
+	g_hudChange(index, data, side);
+	g_hudShown[side] = index;
+}
+
+// The cockpit also rewinds its newest n events itself, n from an input counter and a frame
+// count that the sidecar's frame stepping leaves far apart: it undid each swap a frame
+// later. Rollback restores the bars itself (HudResync), so the cockpit never rewinds.
+using HudCancelSwapsFn = void(__stdcall*)(BYTE* data, int n);
+using HudCancelEventsFn = void(__fastcall*)(BYTE* data, void* edx, int n);
+HudCancelSwapsFn g_hudCancelSwaps;
+HudCancelEventsFn g_hudCancelEvents;
+void __stdcall HudCancelSwapsHook(BYTE* data, int) { g_hudCancelSwaps(data, 0); }
+void __fastcall HudCancelEventsHook(BYTE* data, void* edx, int) { g_hudCancelEvents(data, edx, 0); }
+
+void HudResync() {
+	if (!g_hud) return;
+	if (!g_hudDirty) { // the game's own swaps keep the bars and the cache together
+		g_hudShown = {HudCache()[0], HudCache()[2]};
+		return;
+	}
+	g_hudDirty = false;
+	auto* lock = reinterpret_cast<CRITICAL_SECTION*>(g_hud - 0x44); // the cockpit data starts with it
+	for (int side = 0; side < 2; ++side) {
+		const DWORD index = HudCache()[2 * side];
+		if (index == g_hudShown[side]) continue;
+		EnterCriticalSection(lock);
+		HudCache()[2 * side] = g_hudShown[side]; // the swap then records it as prev
+		g_hudChange(index, g_hud, side);
+		reinterpret_cast<void(__thiscall*)(BYTE*, int)>(Rebase(g_build->hudRefresh))(g_hud - 0x44 + 0x100, side);
+		LeaveCriticalSection(lock);
+		g_hudShown[side] = index;
+		static int logged;
+		if (logged++ < 32) Log("hud: side %d life bars swapped to %lu after a rollback", side, index);
+	}
 }
 
 // The check is a gameplay-determinism gate, so by default it ignores state that
@@ -281,6 +501,11 @@ void StressCheck(System& system, DWORD frame) {
 constexpr size_t kWatched[] = {0x1140, 0x1148, 0x1150, 0x1160};
 bool g_watch;
 std::set<DWORD> g_writers;
+// Lab tracing: every write to the watched addresses as {slot, next instruction, new value}.
+bool g_tracing;
+DWORD g_watchAddr[4];
+struct TraceWrite { DWORD slot, eip, value, origin, world, originPtr; DWORD d14[4], en[4]; }; // origin/world: the y operands when the writer is actor+0x60 = world - origin
+std::vector<TraceWrite> g_trace;
 
 LONG CALLBACK WatchHandler(EXCEPTION_POINTERS* e) {
 	CONTEXT& c = *e->ContextRecord;
@@ -288,19 +513,33 @@ LONG CALLBACK WatchHandler(EXCEPTION_POINTERS* e) {
 	DWORD hit = c.Dr6 & 0xF;
 	c.Dr6 = 0;
 	// Data breakpoints trap after the write: Eip is the next instruction.
-	DWORD next = c.Eip - static_cast<DWORD>(Rebase(0)) + 0x400000;
+	DWORD next = c.Eip - static_cast<DWORD>(Rebase(0x400000)) + 0x400000;
+	if (g_tracing) {
+		for (DWORD i = 0; i < 4; ++i)
+			if (hit & (1 << i) && g_trace.size() < 4096 && !(i && g_watchAddr[i] == g_watchAddr[0]))
+				g_trace.push_back({i, next, *reinterpret_cast<DWORD*>(g_watchAddr[i]), *reinterpret_cast<DWORD*>(c.Ebp - 0x4C),
+				                   c.FloatSave.ControlWord & 0xFFFF, c.FloatSave.StatusWord & 0xFFFF});
+				for (int k = 0; k < 4 && false; ++k) {
+					BYTE** list = *reinterpret_cast<BYTE***>(g_watchAddr[0] - 0x94 + 0x78);
+					BYTE** end = *reinterpret_cast<BYTE***>(g_watchAddr[0] - 0x94 + 0x7C);
+					auto* actor = list && list + 2 * k < end ? list[2 * k] : nullptr;
+					g_trace.back().d14[k] = actor ? *reinterpret_cast<DWORD*>(actor + 0xD14) : 0xDEAD;
+					g_trace.back().en[k] = *reinterpret_cast<DWORD*>(c.Ebp - 0x24 + 4 * k);
+				}
+		return EXCEPTION_CONTINUE_EXECUTION;
+	}
 	if (g_writers.size() < 64 && g_writers.insert(next).second) {
 		Log("watch: write to slot %lu, next instruction %08lx, thread %lu", hit, next, GetCurrentThreadId());
 	}
 	return EXCEPTION_CONTINUE_EXECUTION;
 }
 
-void Watch(BYTE* actor) {
+void WatchAddresses(const DWORD (&addresses)[4]) {
 	CONTEXT c{};
 	c.ContextFlags = CONTEXT_DEBUG_REGISTERS;
 	DWORD* dr[] = {&c.Dr0, &c.Dr1, &c.Dr2, &c.Dr3};
 	for (int i = 0; i < 4; ++i) {
-		*dr[i] = reinterpret_cast<DWORD>(actor + kWatched[i]);
+		*dr[i] = g_watchAddr[i] = addresses[i];
 		c.Dr7 |= (1 << (i * 2)) | (0xD << (16 + i * 4)); // local enable, write, 4 bytes
 	}
 	AddVectoredExceptionHandler(1, WatchHandler);
@@ -308,18 +547,23 @@ void Watch(BYTE* actor) {
 	THREADENTRY32 te{sizeof(te)};
 	for (BOOL ok = Thread32First(snapshot, &te); ok; ok = Thread32Next(snapshot, &te)) {
 		if (te.th32OwnerProcessID != GetCurrentProcessId()) continue;
-		if (te.th32ThreadID == GetCurrentThreadId()) {
-			SetThreadContext(GetCurrentThread(), &c);
-			continue;
-		}
-		HANDLE thread = OpenThread(THREAD_SUSPEND_RESUME | THREAD_SET_CONTEXT, FALSE, te.th32ThreadID);
-		if (!thread) continue;
-		SuspendThread(thread);
-		SetThreadContext(thread, &c);
-		ResumeThread(thread);
-		CloseHandle(thread);
+		// A thread cannot reliably set its own debug registers: do it from a helper.
+		std::thread([&c, id = te.th32ThreadID] {
+			HANDLE thread = OpenThread(THREAD_SUSPEND_RESUME | THREAD_SET_CONTEXT, FALSE, id);
+			if (!thread) return;
+			SuspendThread(thread);
+			SetThreadContext(thread, &c);
+			ResumeThread(thread);
+			CloseHandle(thread);
+		}).join();
 	}
 	CloseHandle(snapshot);
+}
+
+void Watch(BYTE* actor) {
+	DWORD addresses[4];
+	for (int i = 0; i < 4; ++i) addresses[i] = reinterpret_cast<DWORD>(actor + kWatched[i]);
+	WatchAddresses(addresses);
 	Log("watching fighter %p +%zx..+%zx", actor, kWatched[0], kWatched[3]);
 }
 
@@ -336,15 +580,33 @@ int g_ggpoWindow;
 bool g_netMode;
 // The current battle is the room's match (not the attract demo or a local fight).
 bool g_netBattle;
-GGPOPlayerHandle g_netLocalHandle;
+GGPOPlayerHandle g_netLocalHandle, g_netRemoteHandle;
+int g_netDelay; // the local input delay set on the session
 char g_remoteIp[32] = "127.0.0.1";
 int g_localPort = 7001;
 int g_remotePort = 7000;
 const char* g_netStatus = "idle";
 int g_netSkip;          // frames to hold back after GGPO's timesync says we run ahead
+bool g_netStepped; // this session has stepped a battle frame
+int g_netSession;  // sessions opened so far (state dumps are per session)
 bool g_netStepping;     // inside NetplayFrame: the only place a rollback may resimulate
 bool g_netSkipResim;    // the current rollback was refused (see GgpoLoad)
+int g_netSkipFrames;    // replay frames GgpoLoad jumped over
+bool g_netSkipSave;     // the frame being saved was jumped over: keep its old state
 int g_netStalls, g_netRefused;
+DWORD g_netHeldAt; // GetTickCount of the last held frame
+// The HUD's rollback figure, as Ember's: the deepest rollback (replayed frames) of the last second.
+// ponytail: one peak, not Ember's burst list: a shallower rollback inside that second shows only once the peak expires.
+struct RollbackPeak {
+	int burst, peak;
+	DWORD peakAt;
+	void Begin() { burst = 0; }
+	void Replayed() {
+		const DWORD now = GetTickCount();
+		if (++burst >= peak || now - peakAt >= 1000) peak = burst, peakAt = now;
+	}
+	int Recent() const { return GetTickCount() - peakAt < 1000 ? peak : 0; }
+} g_rollbackPeak;
 
 // Portable Iroh bridge (sfxt-bridge.exe next to the sidecar): GGPO talks to the
 // bridge on loopback, the bridge tunnels it over QUIC to the peer. Host copies the
@@ -354,7 +616,9 @@ HANDLE g_bridgeProc;
 HANDLE g_bridgeJob; // kill-on-close job: the bridge exits with the game
 bool g_useBridge = true;
 constexpr int kBridgePort = 7000; // the loopback port GGPO and the bridge share
-char g_ticket[128]; // host: the ticket to share; join: the pasted ticket
+char g_ticket[128]; // host: the ticket to share; join: the pasted ticket or room code
+char g_code[16];    // host: the room's short code ("CODE XXXX-XXXX-XXXX"), once the bridge has stored it
+std::atomic<bool> g_hasCode;
 HANDLE g_bridgeIn;  // the bridge's stdin: room lines to the peer
 std::mutex g_peerMutex;
 std::deque<std::string> g_peerLines; // "PEER " lines from the bridge, prefix stripped
@@ -379,24 +643,52 @@ void QueuePeerLine(std::string& line) {
 	g_peerLines.push_back(std::move(line));
 }
 
-// Reads the bridge's output until it exits: the peer's room lines and its status.
-void ReadBridge(HANDLE out) {
+void ReadPipeLines(HANDLE out, void (*onLine)(std::string&)) {
 	ReadLines(
 	    [out](char* buffer, int size) {
 		    DWORD got = 0;
 		    return ReadFile(out, buffer, size, &got, nullptr) ? static_cast<int>(got) : 0;
 	    },
-	    [](std::string& line) {
-		    if (line.rfind("PEER ", 0) == 0) {
-			    line.erase(0, 5);
-			    QueuePeerLine(line);
-		    } else if (!line.empty()) {
-			    if (line.find("connected") != std::string::npos) g_bridgeConnected = true;
-			    Log("bridge: %s", line.c_str());
-		    }
-	    });
+	    onLine);
 	CloseHandle(out);
+}
+
+// Reads the bridge's output until it exits: the peer's room lines and its status.
+void ReadBridge(HANDLE out) {
+	ReadPipeLines(out, [](std::string& line) {
+		if (line.rfind("PEER ", 0) == 0) {
+			line.erase(0, 5);
+			QueuePeerLine(line);
+		} else if (line.rfind("CODE ", 0) == 0) {
+			strncpy_s(g_code, line.c_str() + 5, _TRUNCATE);
+			g_hasCode = true;
+			Log("netplay: code %s", g_code);
+		} else if (!line.empty()) {
+			if (line.find("connected") != std::string::npos) g_bridgeConnected = true;
+			// Host: share the ticket instead. Join: the bridge gives up.
+			if (line.rfind("CODE-ERROR", 0) == 0)
+				g_netStatus = line.find("unavailable") != std::string::npos ? "room code service unavailable" : "no room with that code";
+			Log("bridge: %s", line.c_str());
+		}
+	});
 	g_bridgeConnected = false;
+}
+
+// The public rooms from the last `sfxt-bridge list`, "ROOM " stripped.
+std::mutex g_roomListMutex;
+std::vector<std::string> g_roomList;
+std::atomic<bool> g_listing;
+
+void ReadRoomList(HANDLE out) {
+	static std::vector<std::string> found;
+	found.clear();
+	ReadPipeLines(out, [](std::string& line) {
+		if (line.rfind("ROOM ", 0) == 0) found.push_back(line.substr(5));
+		else if (line != "END") Log("rooms: %s", line.c_str());
+	});
+	std::lock_guard<std::mutex> lock(g_roomListMutex);
+	g_roomList = found;
+	g_listing = false;
 }
 
 // Direct IP (no bridge: SFXT_TRANSPORT=direct or the F9 checkbox off): room lines
@@ -477,15 +769,15 @@ void LocalAddress(char* out, size_t size) {
 	closesocket(s);
 }
 
-// Launch the bridge; for a host, read back the "TICKET <id>" line it prints.
-bool SpawnBridge(bool host) {
+// Starts sfxt-bridge.exe with `args`, hidden, in the kill-on-close job; its output
+// (stdout and stderr) on `out`, its stdin on `in`. Returns the process, or null.
+HANDLE RunBridge(const wchar_t* args, HANDLE& out, HANDLE& in) {
 	wchar_t exe[MAX_PATH];
 	GetModuleFileNameW(g_selfModule, exe, MAX_PATH);
 	if (wchar_t* slash = wcsrchr(exe, L'\\')) slash[1] = 0;
 	wcscat_s(exe, L"sfxt-bridge.exe");
 	wchar_t cmd[512];
-	if (host) swprintf_s(cmd, L"\"%s\" host %d", exe, kBridgePort);
-	else swprintf_s(cmd, L"\"%s\" join %S %d", exe, g_ticket, kBridgePort);
+	swprintf_s(cmd, L"\"%s\" %s", exe, args);
 
 	SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
 	HANDLE readPipe = nullptr, writePipe = nullptr, inRead = nullptr, inWrite = nullptr;
@@ -500,24 +792,15 @@ bool SpawnBridge(bool host) {
 	si.hStdOutput = writePipe;
 	si.hStdError = writePipe;
 	PROCESS_INFORMATION pi{};
-	if (!CreateProcessW(nullptr, cmd, nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
-		CloseHandle(readPipe);
-		CloseHandle(writePipe);
-		CloseHandle(inRead);
-		CloseHandle(inWrite);
-		g_netStatus = "bridge.exe not found";
-		return false;
-	}
+	const bool started = CreateProcessW(nullptr, cmd, nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
 	CloseHandle(writePipe);
 	CloseHandle(inRead);
-	CloseHandle(pi.hThread);
-	if (g_bridgeIn) CloseHandle(g_bridgeIn);
-	g_bridgeIn = inWrite;
-	g_bridgeConnected = false;
-	{
-		std::lock_guard<std::mutex> lock(g_peerMutex);
-		g_peerLines.clear();
+	if (!started) {
+		CloseHandle(readPipe);
+		CloseHandle(inWrite);
+		return nullptr;
 	}
+	CloseHandle(pi.hThread);
 	if (!g_bridgeJob) {
 		g_bridgeJob = CreateJobObjectW(nullptr, nullptr);
 		JOBOBJECT_EXTENDED_LIMIT_INFORMATION limit{};
@@ -525,7 +808,29 @@ bool SpawnBridge(bool host) {
 		SetInformationJobObject(g_bridgeJob, JobObjectExtendedLimitInformation, &limit, sizeof(limit));
 	}
 	AssignProcessToJobObject(g_bridgeJob, pi.hProcess);
-	g_bridgeProc = pi.hProcess;
+	out = readPipe;
+	in = inWrite;
+	return pi.hProcess;
+}
+
+// Launch the bridge; for a host, read back the "TICKET <id>" line it prints.
+bool SpawnBridge(bool host) {
+	wchar_t args[256];
+	if (host) swprintf_s(args, L"host %d", kBridgePort);
+	else swprintf_s(args, L"join \"%S\" %d", g_ticket, kBridgePort);
+	HANDLE readPipe = nullptr, inWrite = nullptr;
+	g_bridgeProc = RunBridge(args, readPipe, inWrite);
+	if (!g_bridgeProc) {
+		g_netStatus = "bridge.exe not found";
+		return false;
+	}
+	if (g_bridgeIn) CloseHandle(g_bridgeIn);
+	g_bridgeIn = inWrite;
+	g_bridgeConnected = g_hasCode = false;
+	{
+		std::lock_guard<std::mutex> lock(g_peerMutex);
+		g_peerLines.clear();
+	}
 	if (host) {
 		char line[256];
 		DWORD got = 0;
@@ -538,6 +843,20 @@ bool SpawnBridge(bool host) {
 	}
 	std::thread(ReadBridge, readPipe).detach();
 	return true;
+}
+
+// Closing its stdin ends the bridge, which first takes a public room off the list; it
+// gets two seconds for that.
+void StopBridge() {
+	if (!g_bridgeProc) return;
+	if (g_bridgeIn) CloseHandle(g_bridgeIn);
+	g_bridgeIn = nullptr;
+	std::thread([proc = g_bridgeProc] {
+		if (WaitForSingleObject(proc, 2000) != WAIT_OBJECT_0) TerminateProcess(proc, 0);
+		CloseHandle(proc);
+	}).detach();
+	g_bridgeProc = nullptr;
+	g_hasCode = false;
 }
 
 struct GgpoCounts { int saves, loads, resims; } g_ggpoCounts;
@@ -566,6 +885,47 @@ bool RoundRunning(System& system) {
 	return running;
 }
 
+// The battle flow is in its Fight scene (Flow::Main::Fight, the state of the scene
+// machine at System+0x24, +0x20). After a KO it moves on to Finish, RoundResultDemo,
+// OutroDemo, ...: their timers (KO freeze, slow motion) are in no memento, so a
+// rollback there cannot reproduce them. Inputs are ignored outside Fight, which makes
+// the frames there exact without a rollback.
+bool InFight(void* systemPtr) {
+	auto* machine = *reinterpret_cast<BYTE**>(static_cast<BYTE*>(systemPtr) + 0x24);
+	void* state = machine ? *reinterpret_cast<void**>(machine + 0x20) : nullptr;
+	return state && strstr(ClassName(state), "?AVFight@Main@Flow@Battle");
+}
+std::array<bool, 128> g_inFightRing; // InFight at the start of each GGPO frame
+
+// A KO switches the scene machine from Fight to Finish within the frame, and Finish
+// times the KO freeze from then on. A rollback to before the KO switches it back the
+// way the machine does (exit the current scene, request "Fight", enter it), so the
+// replay reaches the KO in Fight again. The scenes live for the whole battle.
+std::array<BYTE, 0x1C> g_fightRequest; // machine +0x74 (requested scene name) while in Fight
+// The machine's switch request (+0x38 pending, +0x74 name) at the start of each frame: a
+// KO requests Finish a frame before the switch, and a rollback must take that back too.
+std::array<std::array<BYTE, 0x1C + 4>, 128> g_requestRing;
+void ReturnToFight(void* systemPtr) {
+	BYTE* machine = *reinterpret_cast<BYTE**>(static_cast<BYTE*>(systemPtr) + 0x24);
+	static const char kFight[] = "Fight";
+	if (!machine || InFight(systemPtr) || std::search(g_fightRequest.begin(), g_fightRequest.end(), kFight, kFight + sizeof kFight) == g_fightRequest.end()) return;
+	const uintptr_t exitScene = Rebase(g_build->sceneExit);
+	__asm {
+		push esi
+		mov esi, machine
+		call exitScene
+		pop esi
+	}
+	std::copy(g_fightRequest.begin(), g_fightRequest.end(), machine + 0x74);
+	*reinterpret_cast<DWORD*>(machine + 0x38) = 0; // no switch pending
+	reinterpret_cast<void(__thiscall*)(BYTE*)>(Rebase(g_build->sceneEnter))(machine);
+	static int logged;
+	if (logged++ < 16) Log("rollback across a KO: scene back to Fight (%s)", InFight(systemPtr) ? "ok" : "failed");
+}
+
+constexpr unsigned short kSimFpuControl = 0x027F; // x87: 53-bit precision, round to nearest, all masked
+constexpr unsigned kSimMxcsr = 0x1F80;            // SSE: round to nearest, all masked, no FTZ/DAZ
+
 int NetSimUpdate(void* systemPtr) {
 	System system(systemPtr);
 	// Outside a running round (intro, KO, win pose) the stream is held at one seed, so
@@ -574,9 +934,22 @@ int NetSimUpdate(void* systemPtr) {
 	// ponytail: every round starts from the same seed; add the round number from
 	// Director@Match if rounds must differ.
 	if (!RoundRunning(system)) g_simRng = {0x5F3759DF, 0x5F3759DF ^ 0xA5A5A5A5u};
+	if (!InFight(systemPtr)) g_ggpoPads = {};
 	const auto outside = system.PeekGlobalRng();
 	system.PokeGlobalRng(g_simRng);
+	// The sim does part of its math on x87 (e.g. the fighters' origin, a sum times 1/n),
+	// so its precision must be the same on every run and every machine. D3D9 leaves
+	// 24-bit, and the sound code switches to 53-bit mid-frame, but only on live frames
+	// (a resim plays no sound): same inputs, 1 ULP apart, then a desync. So the sim
+	// always runs at the sound code's 53-bit.
+	unsigned short outsideCw, simCw = kSimFpuControl;
+	__asm fnstcw outsideCw;
+	__asm fldcw simCw;
+	const unsigned outsideCsr = _mm_getcsr();
+	_mm_setcsr(kSimMxcsr);
 	int result = g_update(systemPtr);
+	_mm_setcsr(outsideCsr);
+	__asm fldcw outsideCw;
 	g_simRng = system.PeekGlobalRng();
 	system.PokeGlobalRng(outside);
 	return result;
@@ -597,14 +970,37 @@ void __cdecl GgpoFree(void* buffer) { free(buffer); }
 bool __cdecl GgpoSave(unsigned char** buffer, int* len, int* checksum, int frame) {
 	++g_ggpoCounts.saves;
 	System system(g_system);
-	system.RecordAll(static_cast<DWORD>(frame));
-	RecordExtra(system, static_cast<DWORD>(frame));
-	if (g_padInput) std::copy(g_padInput + kPadStateBegin, g_padInput + kPadStateEnd, g_padRing[frame % g_padRing.size()].begin());
-	system.SnapshotRng(static_cast<DWORD>(frame));
-	unsigned sum = system.GameplayChecksum();
-	// ponytail: the sim stream is not hashed: its draws were seen a frame apart on the
-	// two peers while every gameplay byte matched (cosmetic draws, presumably).
-	if (g_netMode) g_simRngRing[frame % g_simRngRing.size()] = g_simRng;
+	if (!g_netSkipSave) {
+		system.RecordAll(static_cast<DWORD>(frame));
+		RecordExtra(system, static_cast<DWORD>(frame));
+		if (g_padInput) std::copy(g_padInput + kPadStateBegin, g_padInput + kPadStateEnd, g_padRing[frame % g_padRing.size()].begin());
+		system.SnapshotRng(static_cast<DWORD>(frame));
+		g_inFightRing[frame % g_inFightRing.size()] = InFight(g_system);
+		{ // lab diagnostic: scene transitions
+			const BYTE* m = *reinterpret_cast<BYTE**>(static_cast<BYTE*>(g_system) + 0x24);
+			void* cur = m ? *reinterpret_cast<void* const*>(m + 0x20) : nullptr;
+			static void* last;
+			if (cur != last) Log("scene: frame %d -> %s (%p, pending %lu, request %.16s)%s", frame, cur ? ClassName(cur) : "-", cur, m ? *reinterpret_cast<const DWORD*>(m + 0x38) : 0, m ? reinterpret_cast<const char*>(m + 0x74 + 4) : "", g_resimulating ? " resim" : "");
+			last = cur;
+		}
+		if (const BYTE* machine = *reinterpret_cast<BYTE**>(static_cast<BYTE*>(g_system) + 0x24)) {
+			auto& request = g_requestRing[frame % g_requestRing.size()];
+			std::copy_n(machine + 0x38, 4, request.begin());
+			std::copy_n(machine + 0x74, g_fightRequest.size(), request.begin() + 4);
+			if (g_inFightRing[frame % g_inFightRing.size()] && !*reinterpret_cast<const DWORD*>(machine + 0x38))
+				std::copy_n(machine + 0x74, g_fightRequest.size(), g_fightRequest.begin());
+		}
+		// ponytail: the sim stream is not hashed: its draws were seen a frame apart on the
+		// two peers while every gameplay byte matched (cosmetic draws, presumably).
+		g_simRngRing[frame % g_simRngRing.size()] = g_simRng;
+		if (g_hud) {
+			std::copy_n(HudCache(), 4, g_hudRing[frame % g_hudRing.size()].begin());
+			g_hudSaved.set(frame % g_hudRing.size());
+		}
+	}
+	// Outside Fight a rollback is skipped or jumped over (see GgpoLoad), so a frame saved
+	// during a skipped replay holds a later state: no checksum to compare there.
+	unsigned sum = !g_netSkipSave && g_inFightRing[frame % g_inFightRing.size()] ? system.GameplayChecksum() : 0;
 	*checksum = static_cast<int>(sum);
 	if (g_netMode) {
 		g_netLastFrame = frame;
@@ -612,13 +1008,13 @@ bool __cdecl GgpoSave(unsigned char** buffer, int* len, int* checksum, int frame
 		// Both peers log confirmed-frame checksums; the first frame where the two
 		// logs differ is the desync. (Logged sparsely to keep the file small.)
 		if (frame % 10 == 0) Log("net: confirmed frame %d checksum %08x (%d rollbacks)", frame, sum, g_ggpoCounts.loads);
-		// SFXT_STATE_DUMP=1: the hashed state of every 10th frame to %APPDATA%\sfxt\state-N.txt,
+		// SFXT_STATE_DUMP=1: the hashed state of every 10th frame to %APPDATA%\sfxt\state-<session>-N.txt,
 		// one "class hexbytes" line per object, to diff two peers' logs byte by byte.
 		static const bool dump = getenv("SFXT_STATE_DUMP") != nullptr;
 		if (dump && frame % 10 == 0) {
 			char path[MAX_PATH];
 			if (GetEnvironmentVariableA("APPDATA", path, MAX_PATH)) {
-				sprintf_s(path + strlen(path), MAX_PATH - strlen(path), "\\sfxt\\state-%d.txt", frame);
+				sprintf_s(path + strlen(path), MAX_PATH - strlen(path), "\\sfxt\\state-%d-%d.txt", g_netSession, frame);
 				if (FILE* f = fopen(path, "w")) {
 					for (const auto& s : system.SaveStates()) {
 						fprintf(f, "%s ", ClassName(s.object));
@@ -638,45 +1034,73 @@ bool __cdecl GgpoSave(unsigned char** buffer, int* len, int* checksum, int frame
 }
 
 void RestoreFrame(DWORD frame) {
+	if (g_inFightRing[frame % g_inFightRing.size()]) {
+		ReturnToFight(g_system);
+		const auto& request = g_requestRing[frame % g_requestRing.size()];
+		BYTE* machine = *reinterpret_cast<BYTE**>(static_cast<BYTE*>(g_system) + 0x24);
+		std::copy_n(request.begin(), 4, machine + 0x38);
+		std::copy(request.begin() + 4, request.end(), machine + 0x74);
+	}
 	System system(g_system);
 	system.RestoreAll(frame);
 	RestoreExtra(system, frame);
 	if (g_padInput) std::copy(g_padRing[frame % g_padRing.size()].begin(), g_padRing[frame % g_padRing.size()].end(), g_padInput + kPadStateBegin);
 	system.RestoreRng(frame);
-	// A real match's rollback is authoritative, so the sim's RNG stream rolls back too.
-	if (g_netMode) g_simRng = g_simRngRing[frame % g_simRngRing.size()];
+	g_simRng = g_simRngRing[frame % g_simRngRing.size()];
+	if (g_hud) {
+		std::copy_n(g_hudSaved[frame % g_hudRing.size()] ? g_hudRing[frame % g_hudRing.size()].begin() : g_hudBase.begin(), 4, HudCache());
+		g_hudDirty = true;
+	}
+}
+
+// Frames outside Fight run on zero pads (NetSimUpdate), so a rollback into one can
+// start at the first Fight frame after it, as the live run reached it. Replaying the
+// scene itself would not match: its timers are in no memento.
+DWORD FirstFightFrame(DWORD frame, DWORD last) {
+	while (frame < last && !g_inFightRing[frame % g_inFightRing.size()]) ++frame;
+	return frame;
 }
 
 bool __cdecl GgpoLoad(unsigned char* buffer, int /*len*/) {
 	++g_ggpoCounts.loads;
+	g_rollbackPeak.Begin();
 	DWORD frame = static_cast<DWORD>(*reinterpret_cast<int*>(buffer));
 	// Netplay rollback only while a battle frame steps. From the menu/intro idle (Present)
 	// g_system may be freed, and a round reset wipes the rings, so frames from before it
 	// cannot be restored: keep the current state and let GGPO's replay pass without simming.
 	// ponytail: assumes inputs mispredicted across a round end did not change it; the
 	// checksum log shows if they did.
-	g_netSkipResim = g_netMode && (!g_netStepping || !System(g_system).HasId(frame));
+	// Outside Fight (from the target frame to now) inputs are ignored, so the frames
+	// already simulated are exact: nothing to redo.
+	const bool settled = g_netStepping && !g_inFightRing[frame % g_inFightRing.size()] && !InFight(g_system);
+	g_netSkipResim = g_netMode && (!g_netStepping || !System(g_system).HasId(frame) || settled);
 	if (g_netSkipResim) {
-		if (g_netRefused++ < 16) Log("net: rollback to frame %lu refused (%s)", frame, g_netStepping ? "ring reset" : "not in a battle frame");
+		if (!settled && g_netRefused++ < 16) Log("net: rollback to frame %lu refused (%s)", frame, g_netStepping ? "ring reset" : "not in a battle frame");
 		return true;
 	}
-	RestoreFrame(frame);
+	const DWORD start = FirstFightFrame(frame, static_cast<DWORD>(g_netLastFrame));
+	g_netSkipFrames = static_cast<int>(start - frame);
+	RestoreFrame(start);
 	return true;
 }
 
 // Sim one frame with the inputs GGPO hands back (a replayed frame during rollback).
 bool __cdecl GgpoAdvance(int /*flags*/) {
 	++g_ggpoCounts.resims;
+	g_rollbackPeak.Replayed();
 	DWORD pads[2] = {0, 0};
 	int disconnect = 0;
 	ggpo_synchronize_input(g_ggpo, pads, sizeof(pads), &disconnect);
-	if (!g_netSkipResim) {
+	g_netSkipSave = g_netSkipFrames > 0;
+	if (g_netSkipSave) --g_netSkipFrames;
+	else if (!g_netSkipResim) {
 		g_ggpoPads = {pads[0], pads[1], 0, 0};
 		g_ggpoInject = g_resimulating = true;
 		NetSimUpdate(g_system);
 		g_ggpoInject = g_resimulating = false;
 	}
 	ggpo_advance_frame(g_ggpo);
+	g_netSkipSave = false;
 	return true;
 }
 
@@ -752,14 +1176,21 @@ int GgpoFrame(void* systemPtr) {
 // plays motion inputs (specials, supers, throws, charge), so a two-peer test rolls
 // back through hits, meter and KOs. Bits as SF4: 1/2/4/8 directions, 0x10/0x20/0x400
 // punches, 0x40/0x80/0x800 kicks; 0x100/0x200 are mashed too. Seeded per process.
-DWORD BotPads() {
-	static std::minstd_rand rng(GetCurrentProcessId() ^ GetTickCount());
-	static std::deque<DWORD> queue;
+// Lab: the macro each bot slot started last, and when (BotPads call count).
+int g_botMacro[2], g_botMacroAt[2], g_botCalls[2];
+
+DWORD BotPads(int slot = 0) {
+	static std::minstd_rand rngs[2] = {std::minstd_rand(GetCurrentProcessId() ^ GetTickCount()), std::minstd_rand(GetTickCount() * 31)};
+	static std::deque<DWORD> queues[2];
+	std::minstd_rand& rng = rngs[slot];
+	std::deque<DWORD>& queue = queues[slot];
 	if (queue.empty()) {
 		const DWORD f = rng() % 2 ? 0x8 : 0x4, b = f ^ 0xC, d = 0x2;
 		const DWORD p = std::array<DWORD, 3>{0x10, 0x20, 0x400}[rng() % 3], k = std::array<DWORD, 3>{0x40, 0x80, 0x800}[rng() % 3];
 		std::vector<DWORD> steps;
-		switch (rng() % 8) {
+		g_botMacro[slot] = rng() % 8;
+		g_botMacroAt[slot] = g_botCalls[slot];
+		switch (g_botMacro[slot]) {
 		case 0: steps = {d, d | f, f | p}; break;                             // fireball
 		case 1: steps = {f, d, d | f | p}; break;                             // dragon punch
 		case 2: steps = {d, d | b, b | k}; break;                             // hurricane kick
@@ -773,6 +1204,7 @@ DWORD BotPads() {
 	}
 	const DWORD pad = queue.front();
 	queue.pop_front();
+	++g_botCalls[slot];
 	return pad;
 }
 
@@ -780,6 +1212,7 @@ int NetplayFrame(void* systemPtr) {
 	g_netStepping = true;
 	ggpo_idle(g_ggpo, 0);
 	auto stall = [](GGPOErrorCode r) {
+		g_netHeldAt = GetTickCount();
 		if (g_netStalls++ % 300 == 0) Log("net: holding frame, ggpo code %d (%d holds)", static_cast<int>(r), g_netStalls);
 		g_netStepping = false;
 		return 0;
@@ -793,7 +1226,7 @@ int NetplayFrame(void* systemPtr) {
 	// Outside a running round the game ignores the pads; sending none keeps the remote's
 	// predictions right there, so no rollback reaches back into a KO or an intro, whose
 	// animation-driven flow a resim does not reproduce.
-	if (System system(systemPtr); !RoundRunning(system)) local = 0;
+	if (System system(systemPtr); !RoundRunning(system) || !InFight(systemPtr)) local = 0;
 	GGPOErrorCode r = ggpo_add_local_input(g_ggpo, g_netLocalHandle, &local, sizeof(local));
 	if (!GGPO_SUCCEEDED(r)) return stall(r);
 	DWORD pads[2] = {0, 0};
@@ -805,12 +1238,312 @@ int NetplayFrame(void* systemPtr) {
 	int result = NetSimUpdate(systemPtr);
 	g_ggpoInject = false;
 	ggpo_advance_frame(g_ggpo);
+	HudResync();
 	g_netStepping = false;
+	g_netStepped = true;
 	return result;
 }
 
+extern bool g_roomOpen;
+
+// The exe's .data section, to find globals that a restore leaves as the later frame had them.
+std::pair<BYTE*, size_t> ExeData() {
+	auto* base = reinterpret_cast<BYTE*>(GetModuleHandleA(nullptr));
+	auto* nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew);
+	auto* sec = IMAGE_FIRST_SECTION(nt);
+	for (int i = 0; i < nt->FileHeader.NumberOfSections; ++i)
+		if (!memcmp(sec[i].Name, ".data", 6)) return {base + sec[i].VirtualAddress, sec[i].Misc.VirtualSize};
+	return {};
+}
+
+// Lab: the fighter components that have no memento, by their getters (stdcall
+// getter(shared_ptr* out, actor)): Location, Visual, GroundTouch, Sight, Gadget,
+// Secondary, SecondaryForce.
+std::vector<std::pair<const char*, BYTE*>> LabComponents(const System& system) {
+	static const uintptr_t kSteam[] = {0x5074C0, 0x4A0560, 0x47ECD0, 0x47ED90, 0x47E790, 0x47EC10, 0x47EE50};
+	static const uintptr_t kCommunity[] = {0x481350, 0x4D50C0, 0x47F090, 0x47F150, 0x47ECD0, 0x47EFD0, 0x47F210};
+	static const char* kNames[] = {"Location", "Visual", "GroundTouch", "Sight", "Gadget", "Secondary", "SecondaryForce"};
+	const uintptr_t* getters = strcmp(g_build->name, "Steam") ? kCommunity : kSteam;
+	std::vector<std::pair<const char*, BYTE*>> out;
+	for (const auto& st : system.SaveStates()) {
+		if (*static_cast<uintptr_t*>(st.object) != Rebase(g_build->charaActorVftable)) continue;
+		for (int i = 0; i < 7; ++i) {
+			void* ptr[2] = {};
+			reinterpret_cast<void*(__stdcall*)(void**, void*)>(Rebase(getters[i]))(ptr, st.object); // ponytail: leaks one ref, lab only
+			if (ptr[0]) out.push_back({kNames[i], static_cast<BYTE*>(ptr[0])});
+		}
+	}
+	return out;
+}
+
+int LabFrame(void* systemPtr, int depth) {
+	System system(systemPtr);
+	if (static int calls; ++calls % 300 == 0) { // where a stalled lab is
+		auto* machine = *reinterpret_cast<BYTE**>(static_cast<BYTE*>(systemPtr) + 0x24);
+		void* state = machine ? *reinterpret_cast<void**>(machine + 0x20) : nullptr;
+		DWORD finish = ~0u;
+		for (const auto& [object, time] : g_actionComponents)
+			if (*static_cast<uintptr_t*>(object) == Rebase(g_build->timeDirectorVftable) && time) finish = *reinterpret_cast<DWORD*>(time + kFinishReason);
+		Log("lab: status call %d, scene %s, pending %lu, running %d, fought %d, finish reason %lx, g_frame %d", calls, state ? ClassName(state) : "-",
+		    machine ? *reinterpret_cast<DWORD*>(machine + 0x38) : 0, RoundRunning(system), g_netFought, finish, g_frame);
+	}
+	if (!g_netFought && !(g_netFought = g_introLock == 0 && RoundRunning(system))) {
+		g_ggpoPads = {};
+		g_ggpoInject = true;
+		int result = NetSimUpdate(systemPtr);
+		g_ggpoInject = false;
+		return result;
+	}
+	static int frame, checks, failed;
+	static std::array<std::array<DWORD, 2>, 128> inputs;
+	static std::array<std::vector<System::ObjectState>, 64> live; // state after each frame's update
+	static std::array<unsigned, 64> liveSums;
+	if (g_frame == 0) frame = 0; // a new battle
+	g_frame = 1;
+	auto save = [](int f) {
+		unsigned char* buffer;
+		int len, sum;
+		GgpoSave(&buffer, &len, &sum, f);
+		GgpoFree(buffer);
+	};
+	save(frame);
+	static BYTE* clock; // what Time::Director's vf9 advances its timers in: (director+0x4C)->vf[13]
+	if (!clock) {
+		for (const auto& st : system.SaveStates()) {
+			if (*static_cast<uintptr_t*>(st.object) != Rebase(g_build->timeDirectorVftable)) continue;
+			void* owner = *reinterpret_cast<void**>(static_cast<BYTE*>(st.object) + 0x4C);
+			Log("lab: time director %p, +4c %p +50 %p, owner class %s", st.object, owner, *reinterpret_cast<void**>(static_cast<BYTE*>(st.object) + 0x50), ClassName(owner));
+			void* out[2] = {};
+			reinterpret_cast<void(__thiscall*)(void*, void**)>((*static_cast<void***>(owner))[13])(owner, out); // ponytail: leaks one ref, lab only
+			clock = static_cast<BYTE*>(out[0]);
+			Log("lab: clock %p %p (system %p)", out[0], out[1], systemPtr);
+		}
+	}
+	// .data and the clock, at the start of the next check's restored frame
+	static std::vector<BYTE> data;
+	const auto [dataPtr, dataSize] = ExeData();
+	constexpr size_t kSystemSize = 0x200;
+	auto memory = [&, dataPtr = dataPtr, dataSize = dataSize] {
+		std::vector<BYTE> m(dataPtr, dataPtr + dataSize);
+		m.insert(m.end(), clock, clock + kSystemSize);
+		return m;
+	};
+	constexpr size_t kComponentSize = 0x200;
+	static std::vector<std::pair<const char*, BYTE*>> components;
+	static std::vector<std::vector<BYTE>> componentData;
+	if (frame == 0 || components.empty()) {
+		components = LabComponents(system);
+		DWORD addresses[4] = {};
+		int n = 0;
+		system.ForEachObject([&](void* o) {
+			if (!n && strstr(ClassName(o), "Director@Time@Battle")) {
+				void* owner = *reinterpret_cast<void**>(static_cast<BYTE*>(o) + 0x4C);
+				void* out[2] = {};
+				reinterpret_cast<void(__thiscall*)(void*, void**)>((*static_cast<void***>(owner))[13])(owner, out);
+				addresses[n++] = reinterpret_cast<DWORD>(out[0]) + 0x198; // state +0x14..+0x17
+			}
+		});
+		addresses[1] = addresses[2] = addresses[3] = addresses[0];
+		AddVectoredExceptionHandler(1, WatchHandler);
+		WatchAddresses(addresses);
+		Log("lab: tracing writes to fighters +watch: %08lx %08lx %08lx %08lx", addresses[0], addresses[1], addresses[2], addresses[3]);
+	}
+	static std::array<std::vector<TraceWrite>, 64> liveTrace;
+	// The stage origin the fighters' positions are relative to: Field actor vf[19].
+	static void* field;
+	if (frame == 0) {
+		field = nullptr;
+		system.ForEachObject([&](void* o) { if (!field && strstr(ClassName(o), "Actor@Detail@Field@Battle")) field = o; });
+	}
+	auto origin = [&] {
+		std::array<float, 4> v{};
+		if (field) memcpy(v.data(), reinterpret_cast<float*(__thiscall*)(void*)>((*static_cast<void***>(field))[19])(field), 16);
+		return v;
+	};
+	static std::array<std::array<float, 4>, 64> liveOrigin;
+	// The origin's inputs (Coordinator writer, Community 0x8B3D50): list order, and per actor +0xD10 +0xD14 +0x1BCC +0x1BF4.
+	auto originInputs = [&] {
+		std::string out;
+		system.ForEachObject([&](void* o) {
+			if (!strstr(ClassName(o), "Coordinator@Detail@Chara@Battle")) return;
+			auto* c = static_cast<BYTE*>(o);
+			char buf[96];
+			sprintf_s(buf, " coord94=%08lx a4=%08lx f6c=%08lx f70=%08lx list:", *reinterpret_cast<DWORD*>(c + 0x94), *reinterpret_cast<DWORD*>(c + 0xA4),
+			          *reinterpret_cast<DWORD*>(c + 0x6C), *reinterpret_cast<DWORD*>(c + 0x70));
+			out += buf;
+			for (auto** a = *reinterpret_cast<BYTE***>(c + 0x78); a && a < *reinterpret_cast<BYTE***>(c + 0x7C); a += 2) {
+				sprintf_s(buf, " [%p %08lx %08lx %lx %lx]", *a, *reinterpret_cast<DWORD*>(*a + 0xD10), *reinterpret_cast<DWORD*>(*a + 0xD14),
+				          *reinterpret_cast<DWORD*>(*a + 0x1BCC), *reinterpret_cast<DWORD*>(*a + 0x1BF4));
+				out += buf;
+			}
+		});
+		return out;
+	};
+	static std::array<std::string, 64> liveInputs;
+	static std::array<std::vector<System::ObjectState>, 64> liveRaw; // unfiltered, to see the pose block
+	if ((frame + depth - 1) % 10 == 0) {
+		data = memory();
+		componentData.clear();
+		for (const auto& c : components) componentData.emplace_back(c.second, c.second + kComponentSize);
+	}
+	const bool running = RoundRunning(system);
+	inputs[frame % inputs.size()] = {running ? BotPads(0) : 0, running ? BotPads(1) : 0};
+	g_ggpoPads = {inputs[frame % inputs.size()][0], inputs[frame % inputs.size()][1], 0, 0};
+	g_ggpoInject = true;
+	g_trace.clear();
+	g_tracing = true;
+	int result = NetSimUpdate(systemPtr);
+	g_tracing = false;
+	liveTrace[frame % live.size()] = g_trace;
+	liveOrigin[frame % live.size()] = origin();
+	liveInputs[frame % live.size()] = originInputs();
+	liveRaw[frame % live.size()] = system.SaveStates();
+	g_ggpoInject = false;
+	live[frame % live.size()] = system.GameplayStates();
+	liveSums[frame % live.size()] = system.GameplayChecksum();
+	auto scene = [&] {
+		auto* machine = *reinterpret_cast<BYTE**>(static_cast<BYTE*>(systemPtr) + 0x24);
+		void* state = machine ? *reinterpret_cast<void**>(machine + 0x20) : nullptr;
+		return state ? ClassName(state) : "-";
+	};
+	static std::array<const char*, 64> liveScene;
+	liveScene[frame % live.size()] = scene();
+	const char* then = liveScene[(frame - depth + 1 + live.size()) % live.size()];
+	const bool settled = then && !strstr(then, "?AVFight@Main@Flow") && !InFight(systemPtr); // as GgpoLoad skips
+	// as GgpoLoad starts; a Fight that began within this very frame has no saved start to check
+	const int start = static_cast<int>(FirstFightFrame(static_cast<DWORD>(frame - depth + 1), static_cast<DWORD>(frame)));
+	static const int every = getenv("SFXT_LAB_EVERY") ? atoi(getenv("SFXT_LAB_EVERY")) : 10; // frames between checks
+	if (frame > depth && frame % every == 0 && !settled && g_inFightRing[start % g_inFightRing.size()]) {
+		const unsigned liveSum = system.GameplayChecksum();
+		auto expected = system.SaveStates();
+		RestoreFrame(static_cast<DWORD>(start));
+		if (getenv("SFXT_LAB_CLOCK") && data.size() == dataSize + kSystemSize) // experiment: the clock's tail past its memento window
+			memcpy(clock + 0x1F4, &data[dataSize + 0x1F4], kSystemSize - 0x1F4);
+		if (const char* only = getenv("SFXT_LAB_RESTORE")) // experiment: put these components back as the restored frame had them
+			for (size_t i = 0; i < components.size() && i < componentData.size(); ++i)
+				if (strstr(only, components[i].first)) memcpy(components[i].second, componentData[i].data(), kComponentSize);
+		std::string componentDiff; // dwords of each component the restore left different
+		for (size_t i = 0; i < components.size() && i < componentData.size(); ++i) {
+			std::string offs;
+			for (size_t o = 0; o < kComponentSize; o += 4)
+				if (memcmp(components[i].second + o, &componentData[i][o], 4)) offs += " +" + std::to_string(o);
+			if (!offs.empty()) componentDiff += std::string("\n    ") + components[i].first + "#" + std::to_string(i / 7) + offs;
+		}
+		static std::set<size_t> benign; // .data bytes a restore also left different in checks that passed
+		std::vector<size_t> dataDiff; // .data bytes the restore left different
+		if (const auto now = memory(); now.size() == data.size())
+			for (size_t o = 0; o < now.size(); ++o)
+				if (now[o] != data[o]) dataDiff.push_back(o);
+		int first = -1; // the first resim frame whose state differs from the live one
+		for (int f = start; f <= frame; ++f) {
+			if (f != start) save(f);
+			g_ggpoPads = {inputs[f % inputs.size()][0], inputs[f % inputs.size()][1], 0, 0};
+			g_ggpoInject = g_resimulating = true;
+			g_trace.clear();
+			g_tracing = true;
+			NetSimUpdate(systemPtr);
+			g_tracing = false;
+			g_ggpoInject = g_resimulating = false;
+			if (first < 0) {
+				const bool same = system.GameplayChecksum() == liveSums[f % live.size()];
+				if (!same) {
+					first = f;
+					Log("lab: scene at restore %s, at %d %s, running %d", liveScene[(frame - depth + 1) % live.size()], f, liveScene[f % live.size()], RoundRunning(system));
+					Log("lab: first differing resim frame %d (restored %d), inputs %08lx %08lx, bot macros %d@-%d %d@-%d", f, start,
+					    inputs[f % inputs.size()][0], inputs[f % inputs.size()][1], g_botMacro[0], g_botCalls[0] - g_botMacroAt[0], g_botMacro[1],
+					    g_botCalls[1] - g_botMacroAt[1]);
+					const bool all = g_checkAll;
+					g_checkAll = true; // the states are already filtered to what the checksum hashes
+					Compare(live[f % live.size()], system.GameplayStates());
+					g_checkAll = all;
+					const auto rva = static_cast<size_t>(dataPtr - reinterpret_cast<BYTE*>(GetModuleHandleA(nullptr)));
+					std::string runs;
+					for (size_t i = 0, n = 0; i < dataDiff.size() && n < 32; ++i) {
+						if (benign.count(dataDiff[i])) continue;
+						size_t e = i;
+						while (e + 1 < dataDiff.size() && dataDiff[e + 1] < dataDiff[e] + 8) ++e;
+						char run[96];
+						const size_t o = dataDiff[i];
+						sprintf_s(run, " %s+%zx:%zu(%02x)", o < dataSize ? "" : "clock", o < dataSize ? rva + o : o - dataSize, dataDiff[e] - o + 1, data[o]);
+						runs += run;
+						++n;
+						i = e;
+					}
+					{
+						const auto now = system.GameplayStates();
+						const auto& was = live[f % live.size()];
+						for (size_t i = 0; i < now.size() && i < was.size(); ++i) {
+							if (now[i].bytes.size() < 0x20 || !strstr(ClassName(now[i].object), "Actor@Detail@Chara")) continue;
+							auto fl = [](const std::vector<BYTE>& b, size_t o) { float v; memcpy(&v, &b[o], 4); return v; };
+							Log("  chara %p pos live %.9g %.9g %.9g resim %.9g %.9g %.9g", now[i].object, fl(was[i].bytes, 0xC), fl(was[i].bytes, 0x10),
+							    fl(was[i].bytes, 0x14), fl(now[i].bytes, 0xC), fl(now[i].bytes, 0x10), fl(now[i].bytes, 0x14));
+						}
+					}
+					{
+						const auto& lt = liveTrace[f % live.size()];
+						std::string a, b;
+						char w[160];
+						for (size_t k = 0; k < lt.size() && k < 40; ++k) sprintf_s(w, " %06lx=%08lx", lt[k].eip, lt[k].value), a += w;
+						for (size_t k = 0; k < g_trace.size() && k < 40; ++k) sprintf_s(w, " %06lx=%08lx", g_trace[k].eip, g_trace[k].value), b += w;
+						const auto lo = liveOrigin[f % live.size()], ro = origin();
+						Log("  origin live %.9g %.9g %.9g resim %.9g %.9g %.9g", lo[0], lo[1], lo[2], ro[0], ro[1], ro[2]);
+						if (!lt.empty()) {
+							const uintptr_t at = lt[0].originPtr;
+							void* best = nullptr;
+							system.ForEachObject([&](void* o) {
+								if (reinterpret_cast<uintptr_t>(o) <= at && (!best || o > best)) best = o;
+							});
+							Log("  origin at %08lx = %s +%zx", at, best ? ClassName(best) : "?", best ? at - reinterpret_cast<uintptr_t>(best) : 0);
+						}
+						{
+							const auto now = system.SaveStates();
+							const auto& was = liveRaw[f % live.size()];
+							for (size_t i = 0; i < now.size() && i < was.size(); ++i) {
+								if (now[i].bytes.size() != was[i].bytes.size() || now[i].bytes.size() < 0x1A2C) continue;
+								int n = 0, firstAt = -1;
+								for (size_t o = 0x12C; o < 0x1A2C; ++o)
+									if (now[i].bytes[o] != was[i].bytes[o]) firstAt = firstAt < 0 ? static_cast<int>(o) : firstAt, ++n;
+								Log("  pose %s %p: %d bytes differ (first +%x)", ClassName(now[i].object), now[i].object, n, firstAt);
+							}
+						}
+						Log("  origin inputs live :%s", liveInputs[f % live.size()].c_str());
+						Log("  origin inputs resim:%s", originInputs().c_str());
+						Log("  +0x10 writes live (%zu):%s", lt.size(), a.c_str());
+						Log("  +0x10 writes resim (%zu):%s", g_trace.size(), b.c_str());
+					}
+					Log("lab: .data left by the restore, not seen in passing checks (%zu known):%s", benign.size(), runs.empty() ? " none" : runs.c_str());
+				}
+			}
+		}
+		++checks;
+		if (first >= 0 || checks % 50 == 0) Log("lab: components a restore left different (%s):%s", first >= 0 ? "failing" : "passing", componentDiff.empty() ? " none" : componentDiff.c_str());
+		if (first < 0) benign.insert(dataDiff.begin(), dataDiff.end());
+		if (checks == 300) {
+			std::string sys;
+			for (size_t b : benign)
+				if (b >= dataSize) sys += " +" + std::to_string(b - dataSize);
+			Log("lab: clock bytes a restore always leaves different:%s", sys.c_str());
+		}
+		if (system.GameplayChecksum() != liveSum) {
+			Log("lab: frame %d resim of %d frames differs (%d of %d checks)", frame, depth, ++failed, checks);
+		} else if (checks % 100 == 0) {
+			Log("lab: frame %d, %d checks, %d differ", frame, checks, failed);
+		}
+	}
+	++frame;
+	return result;
+}
+
+void OpenSession(bool host); // with StartNetplay below
+void __cdecl PurecallLogger();
+bool g_netHost;
+
 int __fastcall UpdateHook(void* systemPtr, void* /*edx*/) {
-	if (!g_stress && !g_watch && !g_ggpoWindow && !g_netMode) return g_update(systemPtr);
+	if (!g_gameThread)
+		DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &g_gameThread, 0, FALSE, DUPLICATE_SAME_ACCESS);
+	InterlockedIncrement(&g_updates);
+	static const bool lab = getenv("SFXT_LAB") != nullptr;
+	if (!g_stress && !g_watch && !g_ggpoWindow && !g_netMode && !g_ggpo && !lab) return g_update(systemPtr);
 	System system(systemPtr);
 	const bool forced = TakeForcedBattle();
 	if (systemPtr != g_system || forced) {
@@ -818,6 +1551,9 @@ int __fastcall UpdateHook(void* systemPtr, void* /*edx*/) {
 		g_frame = 0;
 		g_inputs.clear();
 		g_extraState.clear();
+		g_actionComponents.clear();
+		g_hud = nullptr;
+		g_hudSaved.reset();
 		g_padInput = nullptr; // a new battle has a new input object
 		g_introLock = kIntroFrames;
 		g_prevRingValid = 0;
@@ -827,6 +1563,16 @@ int __fastcall UpdateHook(void* systemPtr, void* /*edx*/) {
 		g_netRound = 0;
 		g_netFought = false;
 		g_netBattle = forced;
+		// Both peers enter the room's match with the overlay closed and the menu pads live,
+		// whatever F10 state each player left it in.
+		// Also after the old session timed out: a peer that loads first has already left it.
+		if (forced && g_ggpo) OpenSession(g_netHost);
+		if (forced && g_roomOpen) {
+			HoldMenuPads(g_roomOpen = false);
+			Log("room: overlay closed for the match");
+		}
+		// Set here, after the CRT's own startup has written it.
+		*reinterpret_cast<void**>(Rebase(g_build->purecallHandler)) = EncodePointer(reinterpret_cast<void*>(PurecallLogger));
 		Log("battle System %p%s", systemPtr, g_netBattle ? " (room match)" : "");
 		if (g_watch) {
 			BYTE* fighter = nullptr;
@@ -862,6 +1608,10 @@ int __fastcall UpdateHook(void* systemPtr, void* /*edx*/) {
 		}
 		return NetplayFrame(systemPtr);
 	}
+	// SFXT_LAB=N (one machine, a forced all-human Versus with SFXT_BOT): the netplay sim
+	// path with the bot on both pads; every 10th frame, roll back N frames and resim them,
+	// and log when the gameplay checksum differs from the live result.
+	if (lab && g_netBattle) return LabFrame(systemPtr, atoi(getenv("SFXT_LAB")));
 	if (g_ggpoWindow) {
 		// SyncTest asserts on any non-reproducing frame, and the intro/round-start
 		// transients legitimately are, so only run it once past the intro.
@@ -903,13 +1653,22 @@ bool g_menuOpen;
 // The room screen (F10): RoomOverlay over the game.
 bool g_roomOpen;
 
+void OpenRoom() {
+	if (g_roomOpen) return;
+	HoldMenuPads(g_roomOpen = true);
+	Log("room: overlay open");
+}
+
 LRESULT CALLBACK WndProcHook(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
 	if (msg == WM_KEYDOWN && w == VK_F9) g_menuOpen = !g_menuOpen;
 	// The game's menus see no buttons while the room is open.
 	// F10 is a system key (WM_SYSKEYDOWN, the menu-bar key): swallow it so Windows
 	// does not enter menu mode.
 	if ((msg == WM_SYSKEYDOWN || msg == WM_SYSKEYUP) && w == VK_F10) {
-		if (msg == WM_SYSKEYDOWN && !(l & 0x40000000)) HoldMenuPads(g_roomOpen = !g_roomOpen);
+		if (msg == WM_SYSKEYDOWN && !(l & 0x40000000)) {
+			HoldMenuPads(g_roomOpen = !g_roomOpen);
+			Log("room: overlay %s (F10)", g_roomOpen ? "open" : "closed");
+		}
 		return 0;
 	}
 	// Feed ImGui only while the menu or the room is open, so normal play keeps every input.
@@ -1012,7 +1771,7 @@ void DrawNetplayMenu() {
 // peer's IP:port now; the Iroh bridge will later make it 127.0.0.1:<bridge>.
 void StartNetplay(bool host) {
 	if (g_ggpo) { ggpo_close_session(g_ggpo); g_ggpo = nullptr; }
-	if (g_bridgeProc) { TerminateProcess(g_bridgeProc, 0); CloseHandle(g_bridgeProc); g_bridgeProc = nullptr; }
+	StopBridge();
 	if (g_useBridge) {
 		if (host) strcpy_s(g_ticket, ""); // cleared, filled from the bridge's output
 		if (!SpawnBridge(host)) return;
@@ -1024,6 +1783,18 @@ void StartNetplay(bool host) {
 		g_localPort = 7001;
 		g_remotePort = kBridgePort;
 	}
+	OpenSession(host);
+}
+
+// A fresh GGPO session, so both peers count a new battle's frames from 0 (one kept
+// across matches starts the next battle a frame apart on each peer). The bridge and the
+// room lines stay up.
+void OpenSession(bool host) {
+	if (g_ggpo) { ggpo_close_session(g_ggpo); g_ggpo = nullptr; }
+	g_netHost = host;
+	g_netStepped = false;
+	g_netSkip = 0;
+	++g_netSession;
 	GGPOSessionCallbacks cb{};
 	cb.begin_game = GgpoBegin;
 	cb.save_game_state = GgpoSave;
@@ -1047,13 +1818,13 @@ void StartNetplay(bool host) {
 	players[remoteIdx].type = GGPO_PLAYERTYPE_REMOTE;
 	strcpy_s(players[remoteIdx].u.remote.ip_address, g_remoteIp);
 	players[remoteIdx].u.remote.port = static_cast<unsigned short>(g_remotePort);
-	GGPOPlayerHandle remoteHandle;
 	bool ok = GGPO_SUCCEEDED(ggpo_add_player(g_ggpo, &players[localIdx], &g_netLocalHandle)) &&
-	          GGPO_SUCCEEDED(ggpo_add_player(g_ggpo, &players[remoteIdx], &remoteHandle));
+	          GGPO_SUCCEEDED(ggpo_add_player(g_ggpo, &players[remoteIdx], &g_netRemoteHandle));
 	if (!ok) { g_netStatus = "add_player failed"; ggpo_close_session(g_ggpo); g_ggpo = nullptr; return; }
 	// SFXT_DELAY=N frames of input delay (default 2): fewer, shorter rollbacks online.
 	const char* delay = getenv("SFXT_DELAY");
-	ggpo_set_frame_delay(g_ggpo, g_netLocalHandle, delay ? atoi(delay) : 2);
+	g_netDelay = delay ? atoi(delay) : 2;
+	ggpo_set_frame_delay(g_ggpo, g_netLocalHandle, g_netDelay);
 	ggpo_set_disconnect_timeout(g_ggpo, 10000); // loading screens may not Present (no idle)
 	g_netMode = g_extra = true; // a rollback must restore the fighters' tail too
 	g_netStatus = host ? "hosting, waiting for P2..." : "joining, connecting...";
@@ -1070,12 +1841,13 @@ template <class F> void Attach(F& real, F hook, const char* name) {
 
 void DrawOverlay(IDirect3DDevice9* device) {
 	// Pump the network every frame so the connect/sync handshake runs even before a battle.
-	// (Only while no netplay frame steps: that one idles itself, and keeps rollbacks there.)
+	// (Only while no netplay frame steps: that one idles itself, and keeps rollbacks there.
+	// Not after the session's battle either: a late rollback would save a freed System.)
 	static int lastStalls = -1, lastSaves = -1, quiet;
 	quiet = g_ggpoCounts.saves != lastSaves || g_netStalls != lastStalls ? 0 : quiet + 1;
 	lastSaves = g_ggpoCounts.saves;
 	lastStalls = g_netStalls;
-	if (g_netMode && g_ggpo && quiet > 30) ggpo_idle(g_ggpo, 0);
+	if (g_netMode && g_ggpo && !g_netStepped && quiet > 30) ggpo_idle(g_ggpo, 0);
 	if (g_directAccepted.exchange(false)) StartNetplay(true);
 	RoomPump();
 	if (device != g_overlayDevice) {
@@ -1111,7 +1883,24 @@ void DrawOverlay(IDirect3DDevice9* device) {
 	ImGui::NewFrame();
 	if (g_menuOpen) DrawNetplayMenu();
 	// The stats: bottom centre, clear of the health bars, the F9 menu and the timer; hidden while the room is open.
-	if (!g_roomOpen) {
+	// In a netplay battle, Ember's three cells (ping, deepest rollback of the last second, input delay) and why
+	// the game is frozen; the lab readout only for the stress and watch labs.
+	if (!g_roomOpen && g_netMode && g_ggpo) {
+		ImGui::SetNextWindowPos({io.DisplaySize.x * 0.5f, io.DisplaySize.y - 8}, ImGuiCond_Always, {0.5f, 1});
+		ImGui::SetNextWindowBgAlpha(0.6f);
+		ImGui::Begin("sfxt", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
+		                                  ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing);
+		GGPONetworkStats stats{};
+		const bool known = GGPO_SUCCEEDED(ggpo_get_network_stats(g_ggpo, g_netRemoteHandle, &stats)) && stats.network.ping > 0;
+		if (known) ImGui::Text("PING %d ms", stats.network.ping);
+		else ImGui::TextUnformatted("PING -");
+		ImGui::SameLine(0, 24);
+		ImGui::Text("ROLLBACK %df", g_rollbackPeak.Recent());
+		ImGui::SameLine(0, 24);
+		ImGui::Text("DELAY %df", g_netDelay);
+		if (GetTickCount() - g_netHeldAt < 250) ImGui::TextColored({1, 0.77f, 0.38f, 1}, "Waiting for opponent");
+		ImGui::End();
+	} else if (!g_roomOpen && (g_stress || g_watch)) {
 		ImGui::SetNextWindowPos({io.DisplaySize.x * 0.5f, io.DisplaySize.y - 8}, ImGuiCond_Always, {0.5f, 1});
 		ImGui::SetNextWindowBgAlpha(0.6f);
 		ImGui::Begin("sfxt", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
@@ -1189,6 +1978,19 @@ void Where(uintptr_t address, char* out, size_t size) {
 // Access violations (first chance, so also ones the game handles) with the module
 // addresses found on the stack: the crash log WER does not keep for us.
 // ponytail: raw stack scan, not a real unwind; enough to see which code called in.
+void LogStack(const CONTEXT& c);
+
+// R6025: the CRT calls this from _purecall (no frame of its own), so the return address
+// past ours is the code that called a pure virtual, mostly on an object already destroyed.
+void __cdecl PurecallLogger() {
+	CONTEXT c{};
+	RtlCaptureContext(&c);
+	char at[160];
+	Where(static_cast<uintptr_t*>(_AddressOfReturnAddress())[1], at, sizeof at);
+	Log("crash: pure virtual call from %s, thread %lu, frame %d%s", at, GetCurrentThreadId(), g_netLastFrame, g_resimulating ? " (resim)" : "");
+	LogStack(c);
+}
+
 LONG CALLBACK CrashLogger(EXCEPTION_POINTERS* info) {
 	static int logged;
 	if (info->ExceptionRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION || logged >= 4) return EXCEPTION_CONTINUE_SEARCH;
@@ -1200,6 +2002,33 @@ LONG CALLBACK CrashLogger(EXCEPTION_POINTERS* info) {
 	    at, info->ExceptionRecord->ExceptionInformation[0] ? "write" : "read",
 	    static_cast<unsigned long>(info->ExceptionRecord->ExceptionInformation[1]), GetCurrentThreadId(), c.Eax, c.Ebx, c.Ecx, c.Edx, c.Esi,
 	    c.Edi, c.Ebp, c.Esp);
+	LogStack(c);
+	return EXCEPTION_CONTINUE_SEARCH;
+}
+
+// A game thread stuck inside one System::Update (no new call for 5 s while it ran
+// before) is logged once per stall with its registers and stack, as a crash is.
+DWORD WINAPI HangWatchdog(void*) {
+	for (LONG last = -1, still = 0;; Sleep(1000)) {
+		const LONG now = g_updates;
+		if (now != last || !g_gameThread || now == 0) { last = now; still = 0; continue; }
+		if (++still != 5) continue;
+		CONTEXT c{};
+		c.ContextFlags = CONTEXT_FULL;
+		if (SuspendThread(g_gameThread) == static_cast<DWORD>(-1)) continue;
+		if (GetThreadContext(g_gameThread, &c)) {
+			char at[160];
+			Where(c.Eip, at, sizeof at);
+			Log("hang: game thread stuck at %s for 5 s, eax %08lx ebx %08lx ecx %08lx edx %08lx esi %08lx edi %08lx ebp %08lx esp %08lx",
+			    at, c.Eax, c.Ebx, c.Ecx, c.Edx, c.Esi, c.Edi, c.Ebp, c.Esp);
+			LogStack(c);
+		}
+		ResumeThread(g_gameThread);
+	}
+}
+
+void LogStack(const CONTEXT& c) {
+	char at[160];
 	auto* stack = reinterpret_cast<const DWORD*>(c.Esp);
 	MEMORY_BASIC_INFORMATION region{};
 	VirtualQuery(stack, &region, sizeof region);
@@ -1209,13 +2038,18 @@ LONG CALLBACK CrashLogger(EXCEPTION_POINTERS* info) {
 		if (!VirtualQuery(reinterpret_cast<void*>(stack[i]), &code, sizeof code) || !(code.Protect & (PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE)))
 			continue;
 		Where(stack[i], at, sizeof at);
-		Log("crash:   [esp+%x] %s", i * 4, at);
+		Log("  [esp+%x] %s", i * 4, at);
 		++shown;
 	}
-	return EXCEPTION_CONTINUE_SEARCH;
 }
 
 } // namespace
+
+void OpenRoomOverlay() { OpenRoom(); }
+void CloseRoomOverlay() {
+	HoldMenuPads(g_roomOpen = false);
+	Log("room: overlay closed (Back)");
+}
 
 void NetHost() {
 	if (g_useBridge) return StartNetplay(true);
@@ -1225,6 +2059,13 @@ void NetHost() {
 	g_netStatus = "waiting for P2 (direct)";
 	Log("direct: hosting on %s, TCP+UDP %d", g_ticket, kDirectPort);
 	std::thread(ListenDirect).detach();
+}
+void NetLeave() {
+	if (g_ggpo) { ggpo_close_session(g_ggpo); g_ggpo = nullptr; }
+	StopBridge();
+	g_netMode = false;
+	g_netStatus = "idle";
+	Log("netplay: left the room");
 }
 void NetJoin(const char* ticket) {
 	strncpy_s(g_ticket, ticket, _TRUNCATE);
@@ -1239,7 +2080,27 @@ void NetJoin(const char* ticket) {
 	}
 	StartNetplay(false);
 }
-const char* NetTicket() { return g_ticket; }
+const char* NetTicket() { return g_hasCode ? g_code : g_ticket; }
+void NetPublic(const std::string& about) {
+	if (g_useBridge) PeerSend(about.empty() ? "!private" : "!public " + about);
+}
+void NetListRooms() {
+	if (g_listing.exchange(true)) return;
+	HANDLE out = nullptr, in = nullptr;
+	HANDLE proc = RunBridge(L"list", out, in);
+	if (!proc) {
+		g_listing = false;
+		return;
+	}
+	CloseHandle(in);
+	CloseHandle(proc);
+	std::thread(ReadRoomList, out).detach();
+}
+bool NetRoomList(std::vector<std::string>& rooms) {
+	std::lock_guard<std::mutex> lock(g_roomListMutex);
+	rooms = g_roomList;
+	return !g_listing;
+}
 const char* NetStatus() { return g_bridgeConnected ? "connected" : g_netStatus; }
 bool NetConnected() { return g_bridgeConnected; }
 
@@ -1276,6 +2137,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
 	DetourRestoreAfterWith();
 	OpenLog();
 	AddVectoredExceptionHandler(1, CrashLogger);
+	CloseHandle(CreateThread(nullptr, 0, HangWatchdog, nullptr, 0, nullptr));
 	if (const char* stress = getenv("SFXT_ROLLBACK_STRESS")) g_stress = atoi(stress);
 	g_watch = getenv("SFXT_WATCH") != nullptr;
 	g_checkAll = getenv("SFXT_CHECK_ALL") != nullptr;
@@ -1298,6 +2160,20 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
 	DetourAttach(reinterpret_cast<PVOID*>(&g_readPads), reinterpret_cast<PVOID>(ReadPadsHook));
 	g_play = reinterpret_cast<PlayFn>(Rebase(g_build->soundPlay));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_play), reinterpret_cast<PVOID>(PlayHook));
+	g_hudChange = reinterpret_cast<HudChangeFn>(Rebase(g_build->hudChange));
+	DetourAttach(reinterpret_cast<PVOID*>(&g_hudChange), reinterpret_cast<PVOID>(HudChangeHook));
+	g_hudCancelSwaps = reinterpret_cast<HudCancelSwapsFn>(Rebase(g_build->hudCancelSwaps));
+	DetourAttach(reinterpret_cast<PVOID*>(&g_hudCancelSwaps), reinterpret_cast<PVOID>(HudCancelSwapsHook));
+	g_hudCancelEvents = reinterpret_cast<HudCancelEventsFn>(Rebase(g_build->hudCancelEvents));
+	DetourAttach(reinterpret_cast<PVOID*>(&g_hudCancelEvents), reinterpret_cast<PVOID>(HudCancelEventsHook));
+	g_matchSeed = reinterpret_cast<MatchSeedFn>(Rebase(g_build->matchSeed));
+	DetourAttach(reinterpret_cast<PVOID*>(&g_matchSeed), reinterpret_cast<PVOID>(MatchSeedHook));
+	g_titleWait = reinterpret_cast<TitleStateFn>(Rebase(g_build->titleWait));
+	DetourAttach(reinterpret_cast<PVOID*>(&g_titleWait), reinterpret_cast<PVOID>(TitleWaitHook));
+	g_titleDemoWait = reinterpret_cast<TitleStateFn>(Rebase(g_build->titleDemoWait));
+	DetourAttach(reinterpret_cast<PVOID*>(&g_titleDemoWait), reinterpret_cast<PVOID>(TitleDemoWaitHook));
+	g_integrity = Rebase(g_build->integrityCheck);
+	DetourAttach(reinterpret_cast<PVOID*>(&g_integrity), reinterpret_cast<PVOID>(IntegrityHook));
 	AttachMatchHooks();
 	const char* overlay = getenv("SFXT_OVERLAY");
 	if (!overlay || atoi(overlay)) {

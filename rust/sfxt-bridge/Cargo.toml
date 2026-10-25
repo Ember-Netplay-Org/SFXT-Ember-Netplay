@@ -10,8 +10,17 @@ path = "src/main.rs"
 
 [dependencies]
 iroh = "=1.1.0"
-tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "io-util", "io-std"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "io-util", "io-std", "time"] }
 bytes = "1"
+# Short codes and the room list (short.rs, rooms.rs), as Ember's sf4-net does them.
+aes-gcm = { version = "=0.10.3", default-features = false, features = ["aes", "alloc"] }
+argon2 = { version = "=0.5.3", default-features = false, features = ["alloc", "zeroize"] }
+base64 = "0.22"
+rand = "0.10"
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde_json = "1"
+webpki-roots = "1"
 
 [profile.release]
 opt-level = 2

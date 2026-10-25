@@ -12,6 +12,11 @@ namespace sfxt {
 
 // Read the peer's room lines and act on them; call once a frame.
 void RoomPump();
+// The match's Battle::Setting (Match.cxx): the host sends its own serialized, the guest
+// takes the host's (pumps the room lines; false until it has come).
+bool RoomHost();
+void RoomSendSetting(const std::string& hex);
+bool RoomTakeSetting(std::string& hex);
 // What the room screen draws this frame.
 ui::RoomView RoomViewNow();
 // What the room screen asked for (RoomScreen::Draw's result).

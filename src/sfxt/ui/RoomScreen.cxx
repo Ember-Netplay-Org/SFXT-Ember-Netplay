@@ -1,4 +1,5 @@
 #include "RoomScreen.hxx"
+#include <common/Localization.hxx>
 #include <ui/GameMenu.hxx>
 #include <ui/MenuRows.hxx>
 #include <ui/Theme.hxx>
@@ -122,6 +123,7 @@ std::vector<Action> RoomScreen::Draw(const RoomView& view, const std::vector<Ros
     if (nav_.Screen() == "team" && (seat_ < 0 || !view.seats[seat_].local || view.phase != Phase::Lobby)) nav_.Return();
     nav_.selectSteps = true;
     if (nav_.Screen() == "team") DrawPicker(view, roster, out);
+    else if (nav_.Screen() == "browse") DrawBrowse(view, out);
     else DrawRoom(view, roster, stages, out);
     ImGui::End();
     return out;
@@ -152,8 +154,8 @@ void RoomScreen::DrawRoom(const RoomView& view, const std::vector<RosterEntry>& 
     // The rows: the seats, the rules, this player's buttons and the ticket.
     std::vector<std::string> buttons;
     if (mine >= 0) buttons = {"ready", "team", "stand"};
-    // Before a room: host one (Ready and the rest come with a seat), or join by the ticket row.
-    else if (!joined) buttons = {"host"};
+    // Before a room: host one (Ready and the rest come with a seat), browse the public ones, or join by the ticket row.
+    else if (!joined) buttons = {"host", "browse"};
     if (view.isHost) buttons.push_back("start");
     const std::string lower = buttons.empty() ? "ticket" : buttons[0];
     std::vector<MenuEntry> rows;
@@ -172,20 +174,28 @@ void RoomScreen::DrawRoom(const RoomView& view, const std::vector<RosterEntry>& 
     rows.push_back(Value("timer", "Timer", view.rules.timer ? std::to_string(view.rules.timer) : "Infinite", {}, rules));
     Link(rows.back(), {}, {}, "rounds", "stage");
     rows.push_back(Value("stage", "Stage", view.stage.empty() ? "Random" : view.stage, {}, rules));
-    Link(rows.back(), {}, {}, "timer", "ticket");
+    Link(rows.back(), {}, {}, "timer", view.isHost ? "public" : "ticket");
+    if (view.isHost) {
+        rows.push_back(Value("public", "Public", sf4e::loc::T(view.isPublic ? "common.on" : "common.off"), {}, lobby));
+        Link(rows.back(), {}, {}, "stage", "ticket");
+    }
     for (std::size_t k = 0; k < buttons.size(); ++k) {
         const auto& id = buttons[k];
-        auto e = Row(id, id == "ready" ? (view.seats[mine].ready ? "Not ready" : "Ready") : id == "team" ? "Team" : id == "stand" ? "Stand up" : id == "host" ? "Host a room" : "Start match", {},
+        auto e = Row(id, id == "ready" ? (view.seats[mine].ready ? "Not ready" : "Ready") : id == "team" ? "Team" : id == "stand" ? "Stand up" : id == "host" ? "Host a room" : id == "browse" ? "Browse rooms" : "Start match", {},
             lobby && (id != "start" || canStart));
         Link(e, k ? buttons[k - 1] : "rounds", k + 1 < buttons.size() ? buttons[k + 1] : "", "seat-3", "ticket");
         rows.push_back(std::move(e));
     }
-    rows.push_back(Row("ticket", joined ? "Copy ticket" : "Paste ticket and join", {}, !joined || !view.ticket.empty()));
+    // A host whose code could not be stored shares its long ticket instead.
+    const bool code = view.ticket.size() <= 14;
+    rows.push_back(Row("ticket", !joined ? "Paste code and join" : code ? "Copy code" : "Copy ticket", {}, !joined || !view.ticket.empty()));
     Link(rows.back(), "stage", {}, lower == "ticket" ? "seat-3" : lower, {});
 
     // Before joining, hosting and pasting a ticket are all there is to do.
     if (!joined && nav_.Focus() != "host" && nav_.Focus() != "ticket") nav_.Focus("host", rows);
     MenuAction action = nav_.Update(ReadMenuInput(), rows);
+    // Back on the room itself hides it; the room stays joined.
+    if (action.kind == MenuAction::Close || action.kind == MenuAction::Back) out.push_back({Action::Kind::Close});
     const auto& focus = nav_.Focus();
 
     // Seats: four across (two under 900 px), the rules and this player's panel under them.
@@ -233,10 +243,12 @@ void RoomScreen::DrawRoom(const RoomView& view, const std::vector<RosterEntry>& 
     body.max.y = body.min.y + lowerHeight;
     const v2::Box rulesPanel = v2::Panel(d, v2::CutLeft(body, (body.W() - 16 * s) * .5f, 16 * s), "Rules", view.isHost ? "You set these" : "The host sets these");
     v2::Box rulesBody = v2::Inset(rulesPanel, 8 * s, 8 * s);
-    for (const char* id : {"rounds", "timer", "stage"}) ValueRow(d, nav_, rows, Find(rows, id), v2::CutTop(rulesBody, 48 * s, 4 * s), action);
+    const float ruleHeight = (std::min)(48 * s, rulesBody.H() / (view.isHost ? 4 : 3) - 4 * s);
+    for (const char* id : {"rounds", "timer", "stage", "public"})
+        if (id != std::string("public") || view.isHost) ValueRow(d, nav_, rows, Find(rows, id), v2::CutTop(rulesBody, ruleHeight, 4 * s), action);
     v2::Box own = v2::Inset(v2::Panel(d, body, mine >= 0 ? "Your seat" : "Room", mine >= 0 ? view.seats[mine].name.c_str() : nullptr), 16 * s, 12 * s);
     const v2::Box buttonLine = v2::CutTop(own, 48 * s, 14 * s);
-    if (buttons.empty()) v2::Text(d, ImVec2(buttonLine.min.x, buttonLine.min.y + 14 * s), buttonLine.W(), joined ? "Pick a free seat to play." : "Paste a host's ticket to join their room.", 16 * s, c.muted);
+    if (buttons.empty()) v2::Text(d, ImVec2(buttonLine.min.x, buttonLine.min.y + 14 * s), buttonLine.W(), joined ? "Pick a free seat to play." : "Browse the public rooms, or paste a host's code.", 16 * s, c.muted);
     const float buttonWidth = buttons.empty() ? 0 : (buttonLine.W() - 8 * s * (buttons.size() - 1)) / buttons.size();
     for (std::size_t k = 0; k < buttons.size(); ++k) {
         const float x = buttonLine.min.x + k * (buttonWidth + 8 * s);
@@ -244,14 +256,14 @@ void RoomScreen::DrawRoom(const RoomView& view, const std::vector<RosterEntry>& 
         ButtonRow(d, nav_, rows, Find(rows, buttons[k]), {ImVec2(x, buttonLine.min.y), ImVec2(x + buttonWidth, buttonLine.max.y)}, action,
             primary ? v2::ButtonKind::Primary : v2::ButtonKind::Secondary);
     }
-    v2::SectionHeading(d, own.min, "Ticket");
+    v2::SectionHeading(d, own.min, code ? "Room code" : "Ticket");
     own.min.y += 22 * s;
     v2::Box ticketLine = v2::CutTop(own, 48 * s);
     const v2::Box ticketButton = v2::CutRight(ticketLine, (std::min)(240 * s, ticketLine.W() * .5f), 12 * s);
     v2::Text(d, ImVec2(ticketLine.min.x, ticketLine.min.y + 15 * s), ticketLine.W(), joined ? view.ticket : "No room joined", 15 * s, joined ? c.text : c.muted);
     ButtonRow(d, nav_, rows, rows.back(), ticketButton, action, v2::ButtonKind::Secondary);
 
-    Hints(bar, nav_, rows, action, nullptr, view.status, view.phase == Phase::Lobby ? c.muted : c.ready);
+    Hints(bar, nav_, rows, action, "Back", view.status, view.phase == Phase::Lobby ? c.muted : c.ready);
 
     // What the rows did.
     const auto step = [](const std::vector<int>& values, int now, int delta) {
@@ -259,6 +271,7 @@ void RoomScreen::DrawRoom(const RoomView& view, const std::vector<RosterEntry>& 
         const int i = at == values.end() ? 0 : static_cast<int>(at - values.begin());
         return values[(std::max)(0, (std::min)(static_cast<int>(values.size()) - 1, i + delta))];
     };
+    if (action.kind == MenuAction::Adjust && action.id == "public") { Action a{Action::Kind::SetPublic}; a.ready = !view.isPublic; out.push_back(a); }
     if (action.kind == MenuAction::Adjust && rules) {
         auto r = view.rules;
         if (action.id == "rounds") r.rounds = step({1, 3, 5}, r.rounds, action.delta);
@@ -281,8 +294,48 @@ void RoomScreen::DrawRoom(const RoomView& view, const std::vector<RosterEntry>& 
     else if (action.id == "start") out.push_back({Action::Kind::Start});
     // The room starts hosting on CopyTicket with no ticket yet, and copies the ticket once it has one.
     else if (action.id == "host") out.push_back({Action::Kind::CopyTicket});
-    else if (action.id == "ticket" && joined) out.push_back({Action::Kind::CopyTicket});
+    else if (action.id == "browse") { out.push_back({Action::Kind::Browse}); OpenBrowse(); }
+    else if (action.id == "ticket" && joined) ImGui::SetClipboardText(view.ticket.c_str());
     else if (action.id == "ticket") { const char* text = ImGui::GetClipboardText(); out.push_back({Action::Kind::PasteTicket, -1, {}, {}, false, text ? text : ""}); }
+}
+
+void RoomScreen::DrawBrowse(const RoomView& view, std::vector<Action>& out) {
+    const float s = Scale();
+    const auto& c = v2::Colors();
+    auto* d = ImGui::GetWindowDrawList();
+    v2::Box bar;
+    v2::Box body = Frame("Public rooms", "Room \xC2\xB7 Browse", {}, bar);
+    const int count = static_cast<int>(view.rooms.size());
+    const auto room = [](int i) { return "room-" + std::to_string(i); };
+    std::vector<MenuEntry> rows;
+    rows.push_back(Row("refresh", view.listing ? "Refreshing..." : "Refresh", {}, !view.listing));
+    Link(rows.back(), {}, {}, {}, count ? room(0) : "");
+    for (int i = 0; i < count; ++i) {
+        const auto& r = view.rooms[i];
+        auto e = Row(room(i), (r.name.empty() ? "Unnamed room" : r.name) + (r.version == view.version ? "" : Dot + std::string("other version")), {}, r.players < r.capacity);
+        e.value = std::to_string(r.players) + "/" + std::to_string(r.capacity);
+        e.userText = true;
+        e.hint = "Join";
+        Link(e, {}, {}, i ? room(i - 1) : "refresh", i + 1 < count ? room(i + 1) : "");
+        rows.push_back(std::move(e));
+    }
+    MenuAction action = nav_.Update(ReadMenuInput(), rows);
+
+    ButtonRow(d, nav_, rows, rows[0], v2::CutLeft(v2::CutTop(body, 48 * s, 14 * s), 240 * s), action, v2::ButtonKind::Secondary);
+    if (!count) v2::Text(d, body.min, body.W(), view.listing ? "Looking for rooms..." : "No public rooms right now.", 16 * s, c.muted);
+    // ponytail: no scrolling; rooms past the screen's bottom are not drawn (still reachable with the pad).
+    for (int i = 0; i < count && body.H() >= 48 * s; ++i) {
+        NoteUserText(view.rooms[i].name);
+        ValueRow(d, nav_, rows, rows[1 + i], v2::CutTop(body, 48 * s, 4 * s), action);
+    }
+    Hints(bar, nav_, rows, action, "Back", count ? std::to_string(count) + " open" : "", c.muted);
+
+    if (action.kind != MenuAction::Activate) return;
+    if (action.id == "refresh") out.push_back({Action::Kind::Browse});
+    else if (action.id.compare(0, 5, "room-") == 0) {
+        out.push_back({Action::Kind::PasteTicket, -1, {}, {}, false, view.rooms[std::stoi(action.id.substr(5))].code});
+        nav_.Return();
+    }
 }
 
 void RoomScreen::DrawPicker(const RoomView& view, const std::vector<RosterEntry>& roster, std::vector<Action>& out) {

@@ -53,6 +53,51 @@ struct Build {
 	// Pad manager update (stdcall manager): per frame, refreshes the 4 menu pad
 	// entries (56 B: +0 device, +4 held, +8 pressed this frame, +12 released, ...).
 	uintptr_t padUpdate;
+	// Asset integrity check (usercall: eax path, edi extension, esi character; 0 =
+	// failed): reads the file in one call and fails when the read comes back short.
+	uintptr_t integrityCheck;
+	// Fighter ActionComponent getter (stdcall getter(shared_ptr* out, actor)).
+	uintptr_t actionComponent;
+	// Battle Flow scene machine: exit the current scene (esi = machine), enter the
+	// requested one (thiscall).
+	uintptr_t sceneExit, sceneEnter;
+	// HUD cockpit: swap a team's life bars to a new point character (fastcall: index,
+	// cockpit data +0x44, side), then refresh that side (thiscall on cockpit data +0x100, side).
+	uintptr_t hudChange, hudRefresh;
+	// The cockpit's own rewind of its newest n swap / other events (stdcall: cockpit data
+	// +0x44, n; thiscall on cockpit data +0x100, n).
+	uintptr_t hudCancelSwaps, hudCancelEvents;
+	// Main menu: SceneMgr constructor (stdcall this, a2) and deleting destructor (thiscall),
+	// the top window's item jump table (11 cases, case 2 = the online item), the selection
+	// handler's exit, and its busy flag offset.
+	uintptr_t sceneMgrCtor, sceneMgrDtor, topMenuCases, topMenuExit, topMenuBusy;
+	// VersusMode::BattleEvent (thiscall, a2): runs the result screen menu after a match.
+	uintptr_t versusBattleEvent;
+	// Mode flow row lookup (fastcall msg, map; stdcall state, kind; all std::string*): the
+	// boot flow.emz row a Launch/Transit message takes (Match.cxx skips the select screens).
+	uintptr_t flowRow;
+	// Filling a Battle::Request without menus, as the title demo does: create the Versus
+	// Request (stdcall ModeEvent), chara info ctor (thiscall) and code setter (stdcall info,
+	// std::string by value), Request set chara (eax slot; info, request), begin / commit a
+	// data group (eax / ecx group; request), and the stage BGM lookup (stdcall out, std::string).
+	uintptr_t versusRequestCreate, charaInit, charaCode, requestSetChara, requestBegin, requestCommit, stageBgm;
+	// VersusMode::ModeEvent's VersusEvent::Created handler (thiscall message): hands the VS
+	// screen the select's preloaded character list (ModeEvent+0xD8). The replay channel
+	// builds that list without a select: game malloc (cdecl), list ctor (stdcall), shared_ptr
+	// reset (eax raw; shared_ptr*), add a slot (ecx custom data; list, slot, code*, costume,
+	// colour), and the list's slot set: new node (esi set, edi value), insert (esi out; set, node).
+	uintptr_t versusCreated, gameMalloc, charaListInit, sharedReset, charaListAdd, slotNode, slotInsert;
+	// MatchStart fighter seeding (stdcall director, see Sidecar.cxx).
+	uintptr_t matchSeed;
+	// The native online StartLoad message (Battle::Setting at +0xC): ctor (stdcall msg),
+	// serialize / deserialize (thiscall msg; stream), and Battle::Setting assign (stdcall to,
+	// from) and dtor (stdcall setting).
+	uintptr_t startLoadCtor, startLoadWrite, startLoadRead, settingAssign, settingDtor;
+	// The CRT's encoded _purecall handler (R6025): set to log the caller before the game quits.
+	uintptr_t purecallHandler;
+	// Advertise::Title's two waiting states (thiscall title, slot): each counts down to the
+	// attract demo (180 + 420 frames) unless Start or confirm is pressed.
+	uintptr_t titleWait, titleDemoWait;
 	// Primary vftables: Battle::Time::Director (memento key at +0x58),
 	// Battle::Chara::Detail::Actor (one per fighter, two per team), Eva::EmRandom.
 	uintptr_t timeDirectorVftable, charaActorVftable, emRandomVftable;
@@ -70,7 +115,16 @@ void AttachMatchHooks();
 // Netplay over the Iroh bridge (Sidecar.cxx). Host prints a ticket, Join takes one.
 void NetHost();
 void NetJoin(const char* ticket);
+// Ends the session and the bridge (the room is left).
+void NetLeave();
+// The host's short room code once the code service has it, else its ticket.
 const char* NetTicket();
+// Host: "<version> <name>" lists the room publicly until its player is in; empty unlists it.
+void NetPublic(const std::string& about);
+// The public room list: List starts a fetch, RoomList copies the last one's
+// "<code> <players>/<capacity> <age> <version> <name>" lines (false while one runs).
+void NetListRooms();
+bool NetRoomList(std::vector<std::string>& rooms);
 const char* NetStatus();
 bool NetConnected();
 // Room lines to and from the peer over the bridge's reliable stream.
@@ -82,6 +136,16 @@ bool PeerReceive(std::string& line);
 void ForceMatch(const char* picks, const char* stage, bool allHuman);
 // While an overlay (the room) has the controls, the game's menus read no buttons.
 void HoldMenuPads(bool hold);
+// The game's four menu pads' held buttons this frame, read before HoldMenuPads blanks them
+// (up 1, down 2, left 4, right 8, confirm 0x40, back 0x80): the room's menus read these.
+unsigned MenuPadHeld();
+// Enter Versus from the main menu, or take Change Character on the result screen (room start).
+void EnterVersus();
+// The sidecar's room overlay opens (the main menu's online item, the result screen).
+void OpenRoomOverlay();
+void CloseRoomOverlay();
+// A room match reached its result screen: the room takes over again (Room.cxx).
+void RoomMatchOver();
 // Battle input ran (a fight is on): stop driving the select screens.
 void MatchBattleStarted();
 // True once per Versus battle the room forced (VersusEvent::Started ran with forced
@@ -147,6 +211,8 @@ public:
 	// Skips the render state that the game's own netplay does not sync either:
 	// the fighters' bone matrices, AI actors and the Training director.
 	uint32_t GameplayChecksum() const;
+	// SaveStates with everything the checksum skips cleared (zeroed bytes, empty objects).
+	std::vector<ObjectState> GameplayStates() const;
 
 	template <class F> void ForEachObject(F&& f) const {
 		Walk(*reinterpret_cast<BYTE**>(system_ + kSystemActors), f);
