@@ -587,6 +587,10 @@ int g_localPort = 7001;
 int g_remotePort = 7000;
 const char* g_netStatus = "idle";
 int g_netSkip;          // frames to hold back after GGPO's timesync says we run ahead
+// Held one at a time, every kSkipSpacing calls: holding all of them in a row froze this
+// side for up to 9 frames, every few seconds once the peers' clocks drifted apart.
+// ponytail: whole-frame holds; stretch frames by a few ms instead (Ember's PacingController) if a held frame shows.
+constexpr int kSkipSpacing = 10;
 bool g_netStepped; // this session has stepped a battle frame
 int g_netSession;  // sessions opened so far (state dumps are per session)
 bool g_netStepping;     // inside NetplayFrame: the only place a rollback may resimulate
@@ -1112,7 +1116,10 @@ bool __cdecl GgpoEvent(GGPOEvent* e) {
 		case GGPO_EVENTCODE_SYNCHRONIZED_WITH_PEER: g_netStatus = "synchronized"; break;
 		case GGPO_EVENTCODE_RUNNING: g_netStatus = "connected - play!"; break;
 		case GGPO_EVENTCODE_DISCONNECTED_FROM_PEER: g_netStatus = "peer disconnected"; g_netMode = false; break;
-		case GGPO_EVENTCODE_TIMESYNC: g_netSkip = e->u.timesync.frames_ahead; break;
+		case GGPO_EVENTCODE_TIMESYNC:
+			Log("net: timesync, %d frames ahead at frame %d", e->u.timesync.frames_ahead, g_netLastFrame);
+			g_netSkip = e->u.timesync.frames_ahead;
+			break;
 		case GGPO_EVENTCODE_CONNECTION_INTERRUPTED: g_netStatus = "connection interrupted"; break;
 		case GGPO_EVENTCODE_CONNECTION_RESUMED: g_netStatus = "connection resumed"; break;
 		default: break;
@@ -1188,7 +1195,8 @@ DWORD BotPads(int slot = 0) {
 		const DWORD f = rng() % 2 ? 0x8 : 0x4, b = f ^ 0xC, d = 0x2;
 		const DWORD p = std::array<DWORD, 3>{0x10, 0x20, 0x400}[rng() % 3], k = std::array<DWORD, 3>{0x40, 0x80, 0x800}[rng() % 3];
 		std::vector<DWORD> steps;
-		g_botMacro[slot] = rng() % 8;
+		static const bool supers = getenv("SFXT_BOT_SUPERS") != nullptr; // lab: half the macros are supers
+		g_botMacro[slot] = supers && rng() % 2 ? 3 : rng() % 8;
 		g_botMacroAt[slot] = g_botCalls[slot];
 		switch (g_botMacro[slot]) {
 		case 0: steps = {d, d | f, f | p}; break;                             // fireball
@@ -1217,7 +1225,8 @@ int NetplayFrame(void* systemPtr) {
 		g_netStepping = false;
 		return 0;
 	};
-	if (g_netSkip > 0) {
+	static int calls;
+	if (g_netSkip > 0 && ++calls % kSkipSpacing == 0) {
 		--g_netSkip;
 		return stall(GGPO_OK);
 	}
