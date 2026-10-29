@@ -1246,6 +1246,12 @@ int NetplayFrame(void* systemPtr) {
 	g_ggpoInject = true;
 	int result = NetSimUpdate(systemPtr);
 	g_ggpoInject = false;
+	if (BYTE* pause = *reinterpret_cast<BYTE**>(static_cast<BYTE*>(systemPtr) + kPauseObject)) { // lab: super flash (pause mask 0x80)
+		static bool flash;
+		const bool now = *reinterpret_cast<DWORD*>(pause + kPauseMasks) & 0x80;
+		if (now && !flash) Log("net: super flash at frame %d", g_netLastFrame);
+		flash = now;
+	}
 	ggpo_advance_frame(g_ggpo);
 	HudResync();
 	g_netStepping = false;
@@ -1417,6 +1423,48 @@ int LabFrame(void* systemPtr, int depth) {
 	};
 	static std::array<const char*, 64> liveScene;
 	liveScene[frame % live.size()] = scene();
+	// Super/tag cinematics freeze or slow one side: log the per-side time scales (Time +0x1B4..+0x1F4) when they change.
+	for (const auto& [object, time] : g_actionComponents) {
+		if (*static_cast<uintptr_t*>(object) != Rebase(g_build->timeDirectorVftable) || !time) continue;
+		static std::array<DWORD, 16> lastScales;
+		std::array<DWORD, 16> scales;
+		std::copy_n(reinterpret_cast<DWORD*>(time + 0x1B4), 16, scales.begin());
+		for (size_t i = 0; i < scales.size(); i += 4) scales[i] = 0; // each group starts with a running clock
+		if (static int logged; scales != lastScales && logged++ < 400) {
+			std::string s;
+			for (DWORD v : scales) s += " " + std::to_string(v >> 12); // 16 = normal speed
+			Log("lab: frame %d time scales%s, bot macros %d %d", frame, s.c_str(), g_botMacro[0], g_botMacro[1]);
+		}
+		lastScales = scales;
+	}
+	if (BYTE* pause = *reinterpret_cast<BYTE**>(static_cast<BYTE*>(systemPtr) + kPauseObject)) { // super freeze?
+		static DWORD lastMask[2];
+		const auto* mask = reinterpret_cast<const DWORD*>(pause + kPauseMasks);
+		if (static int logged; (mask[0] != lastMask[0] || mask[1] != lastMask[1]) && logged++ < 400)
+			Log("lab: frame %d pause mask %08lx release %08lx, bot macros %d %d", frame, mask[0], mask[1], g_botMacro[0], g_botMacro[1]);
+		if (!(mask[0] & 0x80) && (lastMask[0] & 0x80) && frame >= 40) { // flash end, vs 40 frames ago (before it began) // which fighter words dropped since 30 frames ago (the gauge a super spends?)
+			const auto& now = live[frame % live.size()];
+			const auto& was = live[(frame - 40) % live.size()];
+			for (size_t i = 0; i < now.size() && i < was.size(); ++i) {
+				if (now[i].object != was[i].object || now[i].bytes.size() != was[i].bytes.size()) continue;
+				std::string drops;
+				for (size_t o = 0; o + 4 <= now[i].bytes.size(); o += 4) {
+					int a, b;
+					float fa, fb;
+					memcpy(&a, &was[i].bytes[o], 4), memcpy(&b, &now[i].bytes[o], 4), memcpy(&fa, &a, 4), memcpy(&fb, &b, 4);
+					if (a - b >= 100 && a <= 100000 && b >= 0) drops += " +" + std::to_string(o) + ":" + std::to_string(a) + ">" + std::to_string(b);
+					else if (fa > 0.f && fa < 1e6f && fb >= 0.f && fa - fb >= 0.2f * fa && fa >= 0.5f) drops += " +" + std::to_string(o) + ":" + std::to_string(fa) + ">f" + std::to_string(fb);
+					else for (size_t h = 0; h < 4; h += 2) {
+						short sa, sb;
+						memcpy(&sa, &was[i].bytes[o + h], 2), memcpy(&sb, &now[i].bytes[o + h], 2);
+						if (sa - sb >= 50 && sb >= 0) drops += " +" + std::to_string(o + h) + ":" + std::to_string(sa) + ">s" + std::to_string(sb);
+					}
+				}
+				if (!drops.empty()) Log("lab:   %s %p drops:%s", ClassName(now[i].object), now[i].object, drops.substr(0, 600).c_str());
+			}
+		}
+		std::copy_n(mask, 2, lastMask);
+	}
 	const char* then = liveScene[(frame - depth + 1 + live.size()) % live.size()];
 	const bool settled = then && !strstr(then, "?AVFight@Main@Flow") && !InFight(systemPtr); // as GgpoLoad skips
 	// as GgpoLoad starts; a Fight that began within this very frame has no saved start to check
@@ -1525,6 +1573,30 @@ int LabFrame(void* systemPtr, int depth) {
 			}
 		}
 		++checks;
+		{ // pose (render-only, outside the checksum): does a resim end with the live run's bones?
+			static int poseDiffers;
+			const auto now = system.SaveStates();
+			const auto& was = liveRaw[frame % live.size()];
+			int n = 0;
+			float worst = 0;
+			std::string bones;
+			for (size_t i = 0; i < now.size() && i < was.size(); ++i) {
+				if (now[i].bytes.size() != was[i].bytes.size() || now[i].bytes.size() < 0x1A2C || !memcmp(&now[i].bytes[0x12C], &was[i].bytes[0x12C], 0x1A2C - 0x12C)) continue;
+				++n;
+				for (size_t o = 0x12C; o + 4 <= 0x1A2C; o += 4) {
+					float a, b;
+					memcpy(&a, &was[i].bytes[o], 4), memcpy(&b, &now[i].bytes[o], 4);
+					const float d = fabsf(a - b);
+					if (d > worst) worst = d;
+					if (d > 1e-3f && bones.size() < 200) bones += " " + std::to_string(i) + ":" + std::to_string((o - 0x12C) / 64) + "/" + std::to_string((o - 0x12C) % 64 / 4);
+				}
+			}
+			static float worstEver;
+			if (n) ++poseDiffers;
+			if (worst > worstEver || (worst > 1e-3f && poseDiffers < 400)) Log("lab: frame %d pose differs on %d fighters, max %g, >1e-3 at fighter:bone/float%s", frame, n, worst, bones.c_str());
+			worstEver = (std::max)(worstEver, worst);
+			if (checks % 100 == 0) Log("lab: pose differed after %d of %d resims", poseDiffers, checks);
+		}
 		if (first >= 0 || checks % 50 == 0) Log("lab: components a restore left different (%s):%s", first >= 0 ? "failing" : "passing", componentDiff.empty() ? " none" : componentDiff.c_str());
 		if (first < 0) benign.insert(dataDiff.begin(), dataDiff.end());
 		if (checks == 300) {
