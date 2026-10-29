@@ -58,4 +58,4 @@ if ($Installer) {
     }
     Write-Host "packed $dist\$name-setup.exe"
 }
-Get-ChildItem $dist -File -Filter "$name*" | Where-Object { $_.Name -notmatch 'SHA256SUMS' } | Get-FileHash -Algorithm SHA256 | ForEach-Object { "{0}  {1}" -f $_.Hash, (Split-Path $_.Path -Leaf) } | Set-Content "$dist\$name-SHA256SUMS.txt"
+Get-ChildItem $dist -File -Filter "$name*" | Where-Object { $_.Name -notmatch 'SHA256SUMS|-symbols' } | Get-FileHash -Algorithm SHA256 | ForEach-Object { "{0}  {1}" -f $_.Hash, (Split-Path $_.Path -Leaf) } | Set-Content "$dist\$name-SHA256SUMS.txt"
