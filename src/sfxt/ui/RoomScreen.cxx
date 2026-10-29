@@ -103,6 +103,15 @@ const std::vector<RosterEntry>& DefaultRoster() {
     return roster;
 }
 
+void UseLook() {
+    // Ember's palette with red for its orange: the accent, its light, and the grounds it tints (hue turned, lightness kept).
+    auto red = v2::Colors();
+    red.button = IM_COL32(56, 37, 36, 255); red.header = IM_COL32(58, 32, 31, 255); red.hover = IM_COL32(89, 45, 43, 255);
+    red.border = IM_COL32(68, 50, 49, 255); red.accent = IM_COL32(255, 85, 85, 255); red.accentLight = IM_COL32(255, 120, 104, 255);
+    v2::SetPalette(red);
+    v2::SetOn(true);
+}
+
 void RoomScreen::OpenPicker(int seat, const Pick& pick) {
     seat_ = seat; slot_ = 0; pick_ = pick;
     nav_.Push("team");

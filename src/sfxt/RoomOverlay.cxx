@@ -49,7 +49,7 @@ void Prepare(IDirect3DDevice9* device, float height) {
         Release();
         g_art = std::make_unique<sf4e::ui::SelectionArt>(device, L"", AssetRoot());
         sf4e::ui::SetMenuArt(g_art.get());
-        sf4e::ui::v2::SetOn(true);
+        ui::UseLook();
         g_device = device;
     }
     // The V2 scale rule: the picture's height over 1080 lines, never below 1.
