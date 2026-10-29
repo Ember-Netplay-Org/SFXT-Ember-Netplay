@@ -1,0 +1,87 @@
+name: Nightly
+# The nightly build: the nightly branch's head as version <x.y.z>-nightly.<date>.<commit>, packed as the zip and the
+# setup, published as the prerelease "nightly" here and in the public downloads repository FRaccie/SFXT-Ember (replaced
+# each time; here its tag moves to the commit). On every push to nightly, and each night at 03:00 UTC when nightly has
+# moved since the last one (a schedule runs this file from main, so main carries it too). The symbols zip is kept as an
+# artifact for 90 days, for crash reports.
+on:
+  push:
+    branches: [nightly]
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+jobs:
+  nightly:
+    runs-on: [self-hosted, Windows, sfxt]
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PUBLIC_REPO: FRaccie/SFXT-Ember
+      PUBLIC_TOKEN: ${{ secrets.PUBLIC_RELEASES_TOKEN }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: nightly
+          clean: false
+      - name: Ember submodule
+        env:
+          EMBER_DEPLOY_KEY: ${{ secrets.EMBER_DEPLOY_KEY }}
+        run: ./scripts/ci/submodule.ps1
+      - name: Tools on PATH
+        run: Add-Content $env:GITHUB_PATH "$env:LOCALAPPDATA\sfxt-ci\gh\bin"
+      - name: Anything new?
+        id: check
+        run: |
+          $sha = git rev-parse HEAD
+          $published = gh release view nightly --json targetCommitish --jq .targetCommitish 2>$null
+          $global:LASTEXITCODE = 0   # no nightly yet: gh's 1 would fail the step (the runner exits with it)
+          $skip = '${{ github.event_name }}' -eq 'schedule' -and $published -eq $sha
+          "skip=$($skip.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+          "suffix=-nightly.$(Get-Date -AsUTC -Format yyyyMMdd).$($sha.Substring(0, 7))" >> $env:GITHUB_OUTPUT
+          if ($skip) { "nightly already has $sha" }
+      - name: Build
+        if: steps.check.outputs.skip != 'true'
+        run: ./scripts/build.ps1 -VersionSuffix '${{ steps.check.outputs.suffix }}'
+      - name: Package
+        if: steps.check.outputs.skip != 'true'
+        run: ./scripts/package.ps1 -Installer
+      - name: Publish
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          $version = (Get-Content out/sfxt/generated/version.txt -Raw).Trim()
+          $name = "sfxt-ember-$version"
+          $files = "dist/$name.zip", "dist/$name-setup.exe", "dist/$name-SHA256SUMS.txt"
+          $notes = @"
+          Nightly build $version. Untested: it can crash or desync. It plays online for 7 days after it was built.
+          Crash reports are sent automatically (an empty sfxt-ember-no-reports.txt in %APPDATA%\sfxt turns them off).
+
+          Install: run the setup, or extract the zip into a folder of your own (not the game's) and start
+          sfxt-ember-launcher.exe. See https://github.com/$env:PUBLIC_REPO for how to install and play.
+          "@
+          gh release delete nightly --cleanup-tag --yes 2>$null
+          gh release create nightly @files --prerelease --target (git rev-parse HEAD) --title "Nightly $version" --notes $notes
+          if ($LASTEXITCODE) { throw 'publishing the nightly failed' }
+          # The players' copy: the public downloads repository (no code there). Its token can write only to it.
+          if (-not $env:PUBLIC_TOKEN) {
+            "::warning::secret PUBLIC_RELEASES_TOKEN is not set: the nightly is not published to $env:PUBLIC_REPO"
+          } else {
+            $env:GH_TOKEN = $env:PUBLIC_TOKEN
+            gh release delete nightly --repo $env:PUBLIC_REPO --cleanup-tag --yes 2>$null
+            $global:LASTEXITCODE = 0
+            gh release create nightly @files --repo $env:PUBLIC_REPO --prerelease --title "Nightly $version" --notes $notes
+            if ($LASTEXITCODE) { throw "publishing the nightly to $env:PUBLIC_REPO failed" }
+          }
+      - uses: actions/upload-artifact@v4
+        if: steps.check.outputs.skip != 'true'
+        with:
+          name: symbols-nightly-${{ github.sha }}
+          path: dist/sfxt-ember-*-symbols.zip
+          retention-days: 90

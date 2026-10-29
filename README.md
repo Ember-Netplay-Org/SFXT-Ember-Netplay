@@ -1,29 +1,58 @@
-# SFXT Ember Netplay
+# SFxT Ember Netplay
 
-Rollback netplay for Street Fighter X Tekken (PC): an injected sidecar (GGPO rollback,
-in-game room screen), its launcher, and `sfxt-bridge`, which carries the match over
-Iroh (no port forwarding) or direct IP.
+Rollback netplay and rooms for **Street Fighter X Tekken** (PC, 32-bit): an injected sidecar (GGPO rollback over the
+game's own mementos, in-game room screen), its launcher, and `sfxt-bridge`, which carries the match over Iroh (no port
+forwarding) or direct IP. Test builds only for now; 1v1.
+
+- **Builds**: the Steam `SFTK.exe` and the community Fix v1.1 build, each with its own address table (`Sfxt.hxx`). Both
+  peers must run the same one.
+- **Rooms**: host, join by code, or the public room list at `ember.fraccie.be/sfxt/` (`server/sfxt-rooms`).
+- **Crash reports**: Sentry's native SDK (crashpad) to Bugsink.
+- **Nightlies** expire 7 days after their build, by our server's clock; `ember.fraccie.be/sfxt/compatibility.json` lists
+  the room builds the server still serves (`Expiry.cxx`).
+
+Downloads for players: [FRaccie/SFXT-Ember](https://github.com/FRaccie/SFXT-Ember) (releases only, no code).
+Player instructions: [docs/PLAYER_README.txt](docs/PLAYER_README.txt).
 
 ## Layout
 
-- `src/sfxt/`: launcher, sidecar, room protocol and room screen
-- `rust/sfxt-bridge/`: the Iroh bridge (`cargo build --release`)
-- `docs/design/SFXT_ROOM.md`: the room design
-- `ember/`: [SF4 Ember Netplay](https://github.com/FRaccie/SF4-Ember-Netplay) (submodule,
-  branch `sfxt-host`), whose UI library, build and dependencies this builds on
+| Path | What |
+|---|---|
+| `src/sfxt/` | Launcher, sidecar, room protocol and room screen, expiry and reports |
+| `rust/sfxt-bridge/` | The Iroh bridge |
+| `server/sfxt-rooms/` | The public room list service |
+| `docs/design/SFXT_ROOM.md` | The room design |
+| `ember/` | [SF4 Ember Netplay](https://github.com/FRaccie/SF4-Ember-Netplay) (submodule, branch `sfxt-host`): its UI library, build and dependencies |
+| `installer/` | Inno Setup script |
+| `scripts/` | Build, package, release; `ci/` for the runner |
 
-## Build (Windows, x86)
+## Build (Windows)
 
-```
+Needs Visual Studio 2022+ (C++ workload), vcpkg, and Rust.
+
+```powershell
 git submodule update --init
-cmake -S ember -B build -DSFXT_SOURCE_DIR=%CD% <Ember's usual vcpkg/toolchain options>
-cmake --build build --target SfxtSidecar SfxtLauncher
+scripts\build.ps1 -Vcpkg C:\path\to\vcpkg   # out\sfxt\SfxtSidecar.dll, SfxtLauncher.exe; out\bridge\release\sfxt-bridge.exe
+scripts\package.ps1 -Installer               # dist\sfxt-ember-<version>.zip, -setup.exe, -symbols.zip, SHA256SUMS
 ```
+
+The version is `SFXT_VERSION` in `CMakeLists.txt`.
+
+## CI
+
+On the self-hosted Windows runner labelled `sfxt` (`scripts/ci/setup-runner.ps1`):
+
+- `ci.yml`: every push to `main` and `nightly` builds and packs.
+- `nightly.yml`: the `nightly` branch as `<version>-nightly.<date>.<commit>`, published as the prerelease `nightly` here
+  and in FRaccie/SFXT-Ember (secret `PUBLIC_RELEASES_TOKEN`, a token that can write only there).
+- `release.yml`: a tag `v<version>` drafts a release in FRaccie/SFXT-Ember.
+
+The `ember` submodule is private: CI fetches it with a read-only deploy key (secret `EMBER_DEPLOY_KEY`).
 
 ## Credits
 
-Builds on SF4 Ember Netplay and its UI (MIT, see `ember/LICENSE`).
+Builds on SF4 Ember Netplay and its UI (MIT, see `ember/LICENSE`). Third-party components in `THIRD_PARTY_NOTICES.md`.
 
 ## License
 
-MIT, see `LICENSE`.
+MIT, see `LICENSE`. Not affiliated with CAPCOM or Bandai Namco.

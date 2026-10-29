@@ -1,0 +1,48 @@
+name: Release
+# A tag v<x.y.z> on the commit to release (SFXT_VERSION in CMakeLists.txt must be x.y.z): built, packed with the setup
+# and published as a draft prerelease in the public downloads repository FRaccie/SFXT-Ember by
+# scripts/github-release.ps1, to look over and publish by hand.
+on:
+  push:
+    tags: ['v*.*.*']
+permissions:
+  contents: write
+concurrency:
+  group: release
+jobs:
+  release:
+    runs-on: [self-hosted, Windows, sfxt]
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          clean: false
+      - name: Ember submodule
+        env:
+          EMBER_DEPLOY_KEY: ${{ secrets.EMBER_DEPLOY_KEY }}
+        run: ./scripts/ci/submodule.ps1
+      - name: Tools on PATH
+        run: Add-Content $env:GITHUB_PATH "$env:LOCALAPPDATA\sfxt-ci\gh\bin"
+      - name: Tag and version agree
+        run: |
+          $version = (Select-String CMakeLists.txt -Pattern 'set\(SFXT_VERSION "([0-9.]+)"\)').Matches[0].Groups[1].Value
+          if ('${{ github.ref_name }}' -ne "v$version") { throw "tag ${{ github.ref_name }} but CMakeLists.txt says $version" }
+      - name: Build
+        run: ./scripts/build.ps1
+      - name: Package
+        run: ./scripts/package.ps1 -Installer
+      - name: Draft release
+        # In the public downloads repository, where players get it; its token can write only there.
+        env:
+          GH_TOKEN: ${{ secrets.PUBLIC_RELEASES_TOKEN }}
+        run: |
+          if (-not $env:GH_TOKEN) { throw 'secret PUBLIC_RELEASES_TOKEN is not set: the release has nowhere to go' }
+          ./scripts/github-release.ps1 -Draft -Repo FRaccie/SFXT-Ember
+      - uses: actions/upload-artifact@v4
+        with:
+          name: symbols-${{ github.ref_name }}
+          path: dist/sfxt-ember-*-symbols.zip
+          retention-days: 365

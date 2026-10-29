@@ -1,48 +1,150 @@
-// SFxT netplay launcher: starts SFTK.exe with SfxtSidecar.dll injected. Drop this
-// and SfxtSidecar.dll, GGPO.dll and sfxt-bridge.exe into the game folder (next to
-// SFTK.exe) and run it; with no argument it launches the SFTK.exe beside itself.
-// Steam must be running and own the game, the same as launching it normally.
+// SFxT netplay launcher: starts SFTK.exe with SfxtSidecar.dll injected from this folder, so nothing
+// is put in the game's folder. The game is, in order: the path given (an SFTK.exe or its folder,
+// as `--game <folder>` or a bare argument), the SFTK.exe beside this launcher (drop-in use, the
+// Community build), or the Steam library that has app 209120. SfxtSidecar.dll, GGPO.dll and
+// sfxt-bridge.exe sit beside this launcher. Steam must be running and own the game, the same as
+// launching it normally.
+//
+// SfxtLauncher.exe [--game <folder>|<SFTK.exe>]
 #include <windows.h>
+#include <shellapi.h>
+
+#include <share.h>
 
 #include <cstdio>
 #include <cstring>
+#include <fstream>
+#include <sstream>
 #include <string>
+#include <vector>
 
 #include <detours/detours.h>
 
-int wmain(int argc, wchar_t** argv) {
+namespace {
+
+constexpr const wchar_t* kAppId = L"209120";
+constexpr const wchar_t* kGameExe = L"SFTK.exe";
+constexpr const wchar_t* kGameFolder = L"Street Fighter X Tekken";
+
+FILE* g_log;
+
+void Log(const wchar_t* format, ...) {
+	if (!g_log) return;
+	va_list args;
+	va_start(args, format);
+	vfwprintf(g_log, format, args);
+	va_end(args);
+	fputwc(L'\n', g_log);
+	fflush(g_log);
+}
+
+void Fail(const std::wstring& text) {
+	Log(L"%s", text.c_str());
+	MessageBoxW(nullptr, text.c_str(), L"SFxT Ember", MB_ICONERROR | MB_OK);
+}
+
+bool Exists(const std::wstring& path) { return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES; }
+
+std::wstring Widen(const std::string& text) {
+	std::wstring wide(MultiByteToWideChar(CP_UTF8, 0, text.data(), int(text.size()), nullptr, 0), L'\0');
+	MultiByteToWideChar(CP_UTF8, 0, text.data(), int(text.size()), &wide[0], int(wide.size()));
+	return wide;
+}
+
+std::string ReadText(const std::wstring& path) {
+	std::ifstream file(path, std::ios::binary);
+	std::stringstream text;
+	text << file.rdbuf();
+	return text.str();
+}
+
+// The quoted strings of a Valve key-value file, in order ("path" "D:\\SteamLibrary" -> path, D:\SteamLibrary).
+std::vector<std::string> VdfStrings(const std::string& text) {
+	std::vector<std::string> out;
+	for (size_t i = 0; i < text.size(); i++) {
+		if (text[i] != '"') continue;
+		std::string s;
+		for (i++; i < text.size() && text[i] != '"'; i++) {
+			if (text[i] == '\\' && i + 1 < text.size()) i++;
+			s += text[i];
+		}
+		out.push_back(s);
+	}
+	return out;
+}
+
+// The game's SFTK.exe: in the Steam library whose manifest lists app 209120.
+std::wstring FindSteamGame() {
+	wchar_t path[MAX_PATH];
+	DWORD size = sizeof path;
+	if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath", RRF_RT_REG_SZ, nullptr, path, &size) != ERROR_SUCCESS) return {};
+	std::wstring steam(path);
+	for (auto& c : steam) if (c == L'/') c = L'\\';
+	std::vector<std::wstring> libraries{steam};
+	const std::vector<std::string> vdf = VdfStrings(ReadText(steam + L"\\steamapps\\libraryfolders.vdf"));
+	for (size_t i = 0; i + 1 < vdf.size(); i++)
+		if (vdf[i] == "path") libraries.push_back(Widen(vdf[i + 1]));
+	for (const std::wstring& library : libraries) {
+		const std::wstring apps = library + L"\\steamapps\\";
+		std::wstring folder = kGameFolder;
+		const std::vector<std::string> keys = VdfStrings(ReadText(apps + L"appmanifest_" + kAppId + L".acf"));
+		for (size_t i = 0; i + 1 < keys.size(); i++)
+			if (keys[i] == "installdir") folder = Widen(keys[i + 1]);
+		const std::wstring exe = apps + L"common\\" + folder + L"\\" + kGameExe;
+		if (Exists(exe)) return exe;
+	}
+	return {};
+}
+
+} // namespace
+
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 	char dll[MAX_PATH];
 	GetModuleFileNameA(nullptr, dll, MAX_PATH);
 	strrchr(dll, '\\')[1] = '\0';
-
-	// Default to SFTK.exe next to this launcher (drop-in use); an argument overrides.
-	std::wstring exe;
-	if (argc >= 2) {
-		exe = argv[1];
-	} else {
-		wchar_t self[MAX_PATH];
-		GetModuleFileNameW(nullptr, self, MAX_PATH);
-		*(wcsrchr(self, L'\\') + 1) = L'\0';
-		exe = std::wstring(self) + L"SFTK.exe";
+	wchar_t self[MAX_PATH];
+	GetModuleFileNameW(nullptr, self, MAX_PATH);
+	*(wcsrchr(self, L'\\') + 1) = L'\0';
+	wchar_t appData[MAX_PATH];
+	if (const DWORD n = GetEnvironmentVariableW(L"APPDATA", appData, MAX_PATH); n && n < MAX_PATH) { // the sidecar's log folder too
+		const std::wstring data = std::wstring(appData) + L"\\sfxt\\";
+		CreateDirectoryW(data.c_str(), nullptr);
+		g_log = _wfsopen((data + L"sfxt-launcher.log").c_str(), L"w", _SH_DENYWR); // readable while it runs
 	}
-	if (GetFileAttributesW(exe.c_str()) == INVALID_FILE_ATTRIBUTES) {
-		MessageBoxW(nullptr, L"SFTK.exe not found. Put this launcher in the game folder, or pass the path.",
-		            L"SfxtLauncher", MB_OK | MB_ICONERROR);
+
+	std::wstring exe;
+	int argc = 0;
+	wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+	for (int i = 1; i < argc; i++) exe = wcscmp(argv[i], L"--game") ? argv[i] : i + 1 < argc ? argv[++i] : L"";
+	if (!exe.empty() && GetFileAttributesW(exe.c_str()) & FILE_ATTRIBUTE_DIRECTORY && Exists(exe)) // a folder: its SFTK.exe
+		exe += std::wstring(exe.back() == L'\\' ? L"" : L"\\") + kGameExe;
+	if (exe.empty() && Exists(std::wstring(self) + kGameExe)) exe = std::wstring(self) + kGameExe;
+	if (exe.empty()) exe = FindSteamGame();
+	if (exe.empty() || !Exists(exe)) {
+		Fail(L"Street Fighter X Tekken was not found in your Steam libraries. Start this with --game \"<the game's folder>\".");
 		return 2;
 	}
 	std::wstring dir = exe.substr(0, exe.find_last_of(L"\\/"));
 	char built[MAX_PATH];
 	strcpy_s(built, dll);
 	strcat_s(built, "SfxtSidecar.dll");
+	if (GetFileAttributesA(built) == INVALID_FILE_ATTRIBUTES) {
+		Fail(L"SfxtSidecar.dll is missing beside the launcher (" + std::wstring(self) + L"). Reinstall SFxT Ember.");
+		return 1;
+	}
 	// Inject a copy so a running game never locks the DLL the build writes.
 	strcat_s(dll, "SfxtSidecar.run.dll");
 	CopyFileA(built, dll, FALSE);
 	LPCSTR dlls[] = {dll};
+	Log(L"game %s", exe.c_str());
 	// The game resolves the sidecar's own imports (fmt, spdlog, zlib1) from its folder
 	// and PATH, not from the sidecar's: put this folder first on the PATH it inherits.
 	std::string path = std::string(dll, strrchr(dll, '\\') - dll) + ";";
 	if (const char* old = getenv("PATH")) path += old;
 	SetEnvironmentVariableA("PATH", path.c_str());
+	// Started by us, not by Steam: SteamAPI_Init finds the app this way.
+	SetEnvironmentVariableW(L"SteamAppId", kAppId);
+	SetEnvironmentVariableW(L"SteamGameId", kAppId);
 	// sfxt.env beside the launcher: KEY=VALUE lines set before the game starts, for
 	// machines where a launch line can't carry them (a Steam shortcut on the Deck).
 	std::string env = std::string(dll, strrchr(dll, '\\') + 1 - dll) + "sfxt.env";
@@ -61,14 +163,18 @@ int wmain(int argc, wchar_t** argv) {
 	std::wstring cmd = L"\"" + exe + L"\"";
 	STARTUPINFOW si{sizeof(si)};
 	PROCESS_INFORMATION pi{};
-	if (!DetourCreateProcessWithDllsW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, CREATE_DEFAULT_ERROR_MODE,
+	if (!DetourCreateProcessWithDllsW(exe.c_str(), &cmd[0], nullptr, nullptr, FALSE, CREATE_DEFAULT_ERROR_MODE,
 	                                   nullptr, dir.c_str(), &si, &pi, 1, dlls, nullptr)) {
-		wchar_t msg[128];
-		swprintf_s(msg, L"Could not start the game (error %lu).", GetLastError());
-		MessageBoxW(nullptr, msg, L"SfxtLauncher", MB_OK);
+		Fail(L"Could not start the game (error " + std::to_wstring(GetLastError()) + L").");
 		return 1;
 	}
+	Log(L"started %lu", pi.dwProcessId);
 	CloseHandle(pi.hThread);
+	// The launcher stays until the game ends, so a Steam shortcut to it shows the game as running.
+	WaitForSingleObject(pi.hProcess, INFINITE);
+	DWORD code = 0;
+	GetExitCodeProcess(pi.hProcess, &code);
+	Log(L"game ended (%lu)", code);
 	CloseHandle(pi.hProcess);
-	return 0;
+	return static_cast<int>(code);
 }

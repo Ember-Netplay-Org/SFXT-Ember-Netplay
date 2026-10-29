@@ -16,12 +16,13 @@
 #include <cstring>
 #include <sstream>
 
+#include "Expiry.hxx"
 #include "Sfxt.hxx"
 
 namespace sfxt {
 namespace {
 
-constexpr int kProtocol = 1;
+constexpr int kProtocol = 1; // with expiry::kBuild, the build our server's compatibility.json lists
 
 struct Member {
 	bool present = false, ready = false;
@@ -178,6 +179,10 @@ void OnPeer(const std::string& line) {
 }
 
 void Open(bool host, const std::string& ticket) {
+	if (!expiry::OnlineAllowed()) { // the room screen says why (RoomViewNow)
+		Log("room: not opened: %s", expiry::Reason().c_str());
+		return;
+	}
 	g_room = {};
 	g_room.open = true;
 	g_room.host = host;
@@ -256,7 +261,9 @@ ui::RoomView RoomViewNow() {
 	view.ticket = g_room.open ? NetTicket() : "";
 	view.stage = g_room.stage;
 	view.phase = g_room.started ? ui::Phase::Starting : ui::Phase::Lobby;
-	view.status = !g_room.open                      ? "Host a room, browse the public ones, or paste a code to join."
+	const std::string notice = !expiry::Reason().empty() ? expiry::Reason() : expiry::Incompatible();
+	view.status = !g_room.open && !notice.empty()  ? notice
+	              : !g_room.open                    ? "Host a room, browse the public ones, or paste a code to join."
 	              : g_room.started                  ? "Match set: starting Versus."
 	              : !g_room.seats[g_room.Remote()].present ? std::string("Waiting for the other player (") + NetStatus() + ")"
 	                                                : "Pick your team, then Ready.";

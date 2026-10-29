@@ -1,0 +1,39 @@
+name: Build
+# Every push to main and nightly: the sidecar, the launcher and the bridge build, and the zip packs (kept 14 days as an
+# artifact). On the self-hosted Windows runner labelled "sfxt" (scripts/ci/setup-runner.ps1); never on pull_request,
+# which would run a stranger's code on that machine. The work folder is kept, so builds after the first are incremental.
+on:
+  push:
+    branches: [main, nightly]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: [self-hosted, Windows, sfxt]
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          clean: false   # keeps out\ (git-ignored): incremental builds
+      - name: Ember submodule
+        env:
+          EMBER_DEPLOY_KEY: ${{ secrets.EMBER_DEPLOY_KEY }}
+        run: ./scripts/ci/submodule.ps1
+      - name: Build
+        run: ./scripts/build.ps1
+      - name: Package
+        run: ./scripts/package.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sfxt-ember-${{ github.sha }}
+          path: |
+            dist/sfxt-ember-*.zip
+            dist/sfxt-ember-*-SHA256SUMS.txt
+          retention-days: 14
