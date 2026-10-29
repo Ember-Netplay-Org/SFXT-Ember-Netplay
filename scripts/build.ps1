@@ -27,12 +27,11 @@ if (-not $Vcpkg -or -not (Test-Path "$Vcpkg\scripts\buildsystems\vcpkg.cmake")) 
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
 $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
 if (-not $vs) { throw 'Visual Studio with the C++ tools not found' }
-# CMake and Ninja: on PATH, else the ones Visual Studio's CMake component ships (any installed version will do).
+# CMake and Ninja: the newest of the one on PATH and the ones Visual Studio's CMake component ships (an older Visual
+# Studio's CMake is too old for Ember).
 function Find-Tool([string]$name, [string]$inVs) {
-    $found = (Get-Command $name -ErrorAction SilentlyContinue).Source
-    foreach ($install in & $vswhere -all -products * -property installationPath) {
-        if (-not $found -and (Test-Path "$install\$inVs")) { $found = "$install\$inVs" }
-    }
+    $found = @((Get-Command $name -ErrorAction SilentlyContinue).Source) + @(& $vswhere -all -products * -property installationPath | ForEach-Object { "$_\$inVs" }) |
+        Where-Object { $_ -and (Test-Path $_) } | Sort-Object { [version](@(& $_ --version)[0] -replace '^\D*(\d+\.\d+\.\d+).*', '$1') } -Descending | Select-Object -First 1
     if (-not $found) { throw "$name not found (install the CMake component of Visual Studio, or put $name on PATH)" }
     $found
 }
