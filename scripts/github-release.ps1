@@ -1,0 +1,32 @@
+param(
+    [string]$Notes = '',       # extra release notes (markdown)
+    [switch]$Draft,
+    [string]$Repo = ''         # owner/name: publish there (the public downloads repository) instead of this one
+)
+# Publishes dist\ (scripts\package.ps1 -Installer) as a GitHub prerelease v<version>: the zip, the installer and
+# SHA256SUMS. The symbols zip stays local (for crash reports), it is not attached. With -Repo the release goes to that
+# repository, which has none of this one's commits: its tag is made on its own default branch.
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot -Parent
+# The built version (with a nightly's suffix), else the project's.
+$versionFile = "$root\out\sfxt\generated\version.txt"
+$version = if (Test-Path $versionFile) { (Get-Content $versionFile -Raw).Trim() } else { (Select-String -Path "$root\CMakeLists.txt" -Pattern 'set\(SFXT_VERSION "([0-9.]+)"').Matches[0].Groups[1].Value }
+$name = "sfxt-ember-$version"
+$files = "$root\dist\$name.zip", "$root\dist\$name-setup.exe", "$root\dist\$name-SHA256SUMS.txt"
+foreach ($f in $files) { if (-not (Test-Path $f)) { throw "missing ${f}: run scripts\package.ps1 -Installer" } }
+if (git -C $root status --porcelain) { throw 'uncommitted changes: commit before releasing' }
+
+$body = @"
+Test build $version of SFxT Ember Netplay. It can crash or desync; crash reports are sent automatically
+(an empty sfxt-ember-no-reports.txt in %APPDATA%\sfxt turns them off).
+
+Install: run the setup, or extract the zip into a folder of your own (not the game's) and start
+sfxt-ember-launcher.exe. See README.txt.
+
+$Notes
+"@
+$ghArgs = @("v$version") + $files + @('--title', "Test build $version", '--notes', $body, '--prerelease')
+if ($Repo) { $ghArgs += @('--repo', $Repo) } else { $ghArgs += @('--target', (git -C $root rev-parse HEAD)) }
+if ($Draft) { $ghArgs += '--draft' }
+gh release create @ghArgs
+if ($LASTEXITCODE) { throw 'gh release create failed' }

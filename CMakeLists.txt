@@ -1,20 +1,50 @@
 # Street Fighter X Tekken netplay: launcher, sidecar and the room's UI lab.
 # Not a project of its own: SF4 Ember Netplay (ember/, its sfxt-host branch) adds this
 # directory when configured with -DSFXT_SOURCE_DIR=<this checkout>, and supplies its UI
-# library (sf4e_ui), Detours, Dear ImGui and GGPO.
+# library (sf4e_ui), Detours, Dear ImGui and GGPO. Configure with -DVCPKG_MANIFEST_DIR=<this
+# checkout> so vcpkg installs this vcpkg.json (Ember's packages and Sentry's); scripts/build.ps1 does.
+set(SFXT_VERSION "0.1.0")
+
+# The version, for the log, the crash reports' release and the package names. A nightly build appends a suffix
+# (scripts/build.ps1 -VersionSuffix -nightly.<date>.<commit>); version.txt holds the whole of it for the scripts.
+set(SFXT_VERSION_SUFFIX "" CACHE STRING "appended to the version: -nightly.<date>.<commit> for a nightly build")
+set(SFXT_EMBER_VERSION "${SFXT_VERSION}${SFXT_VERSION_SUFFIX}")
+# A nightly is a test build: it stops playing online 7 days after it was built, by our server's clock (Expiry.cxx).
+string(TIMESTAMP SFXT_EMBER_BUILT_AT "%s" UTC)
+if(SFXT_BUILT_AT)   # tests only: a build time to test the expiry with (-DSFXT_BUILT_AT=<seconds since 1970>)
+    set(SFXT_EMBER_BUILT_AT ${SFXT_BUILT_AT})
+endif()
+if(SFXT_VERSION_SUFFIX MATCHES "nightly")
+    set(SFXT_EMBER_EXPIRES 1)
+else()
+    set(SFXT_EMBER_EXPIRES 0)
+endif()
+set(SFXT_GENERATED "${CMAKE_CURRENT_BINARY_DIR}/generated")
+file(WRITE "${SFXT_GENERATED}/Version.hxx.in"
+     "#pragma once\n#define SFXT_EMBER_VERSION \"@SFXT_EMBER_VERSION@\"\n#define SFXT_EMBER_BUILT_AT @SFXT_EMBER_BUILT_AT@ull\n#define SFXT_EMBER_EXPIRES @SFXT_EMBER_EXPIRES@\n")
+configure_file("${SFXT_GENERATED}/Version.hxx.in" "${SFXT_GENERATED}/Version.hxx" @ONLY)
+file(WRITE "${SFXT_GENERATED}/version.txt" "${SFXT_EMBER_VERSION}")
+
 set(SFXT_SRC "${CMAKE_CURRENT_SOURCE_DIR}/src/sfxt")
 add_library(SfxtSidecar SHARED "${SFXT_SRC}/Sidecar.cxx" "${SFXT_SRC}/System.cxx" "${SFXT_SRC}/Room.cxx" "${SFXT_SRC}/Match.cxx"
-    "${SFXT_SRC}/RoomOverlay.cxx" "${SFXT_SRC}/ui/RoomScreen.cxx")
-add_executable(SfxtLauncher "${SFXT_SRC}/Launcher.cxx")
+    "${SFXT_SRC}/RoomOverlay.cxx" "${SFXT_SRC}/ui/RoomScreen.cxx" "${SFXT_SRC}/Expiry.cxx" "${SFXT_SRC}/Reports.cxx")
+add_executable(SfxtLauncher WIN32 "${SFXT_SRC}/Launcher.cxx")   # packed as sfxt-ember-launcher.exe
 find_path(DETOURS_INCLUDE_DIR "detours/detours.h")
 foreach(target SfxtSidecar SfxtLauncher)
     target_link_libraries(${target} PRIVATE ${LIB_DETOURS})
     target_include_directories(${target} PRIVATE "${DETOURS_INCLUDE_DIR}")
     set_target_properties(${target} PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+    # The binaries name their debug file by name, not by the build PC's path; __FILE__ starts at the checkout.
+    target_link_options(${target} PRIVATE "/PDBALTPATH:%_PDB%")
+    file(TO_NATIVE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/" SFXT_SOURCE_ROOT)
+    target_compile_options(${target} PRIVATE "/d1trimfile:${SFXT_SOURCE_ROOT}")
 endforeach()
+target_link_libraries(SfxtLauncher PRIVATE shell32 advapi32)
 # Ember's headers are included as <ui/...>.
-target_include_directories(SfxtSidecar PRIVATE "${CMAKE_SOURCE_DIR}/src")
-target_link_libraries(SfxtSidecar PRIVATE imgui::imgui sf4e_ui ggpo::GGPO "d3d9" "ws2_32")
+target_include_directories(SfxtSidecar PRIVATE "${CMAKE_SOURCE_DIR}/src" "${SFXT_GENERATED}")
+find_package(sentry CONFIG REQUIRED)
+target_link_libraries(SfxtSidecar PRIVATE imgui::imgui sf4e_ui ggpo::GGPO nlohmann_json::nlohmann_json sentry::sentry
+    "d3d9" "ws2_32" "winhttp")
 
 if(BUILD_TESTING)
     # The room's lab (src/sfxt/lab/SfxtUiLab.cxx): RoomScreen on fake rooms.

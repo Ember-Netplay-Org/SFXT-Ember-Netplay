@@ -37,7 +37,10 @@
 #include <imgui_impl_win32.h>
 #include <ggponet.h>
 
+#include "Expiry.hxx"
+#include "Reports.hxx"
 #include "Room.hxx"
+#include "Version.hxx"
 #include "Sfxt.hxx"
 #include "RoomOverlay.hxx"
 
@@ -964,6 +967,7 @@ bool __cdecl GgpoBegin(const char*) { return true; }
 // just before it asserts, so reaching here means a real desync.
 bool __cdecl GgpoLogState(char*, unsigned char*, int) {
 	Log("ggpo: CHECKSUM MISMATCH (rollback did not reproduce the frame)");
+	reports::Problem("desync", "a rollback did not reproduce the frame");
 	return true;
 }
 void __cdecl GgpoFree(void* buffer) { free(buffer); }
@@ -2147,6 +2151,14 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
 	OpenLog();
 	AddVectoredExceptionHandler(1, CrashLogger);
 	CloseHandle(CreateThread(nullptr, 0, HangWatchdog, nullptr, 0, nullptr));
+	// Reports and the expiry check start a process and threads: not under the loader lock, so from a thread of their
+	// own (it runs once DllMain has returned). Not from the battle step: menus never run it.
+	CloseHandle(CreateThread(nullptr, 0, [](void*) -> DWORD {
+		reports::Install("sfxt-ember@" SFXT_EMBER_VERSION);
+		expiry::Start();
+		if (const char* crash = getenv("SFXT_CRASH_TEST"); crash && crash[0] == '1') *static_cast<volatile int*>(nullptr) = 0; // a test crash report
+		return 0;
+	}, nullptr, 0, nullptr));
 	if (const char* stress = getenv("SFXT_ROLLBACK_STRESS")) g_stress = atoi(stress);
 	g_watch = getenv("SFXT_WATCH") != nullptr;
 	g_checkAll = getenv("SFXT_CHECK_ALL") != nullptr;
@@ -2160,7 +2172,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
 		Log("sidecar: unsupported SFTK.exe build (or still SteamStub-packed), nothing hooked");
 		return TRUE;
 	}
-	Log("sidecar: %s build", g_build->name);
+	Log("sidecar: SFxT Ember %s, %s build", SFXT_EMBER_VERSION, g_build->name);
 	g_update = reinterpret_cast<UpdateFn>(Rebase(g_build->systemUpdate));
 	DetourTransactionBegin();
 	DetourUpdateThread(GetCurrentThread());

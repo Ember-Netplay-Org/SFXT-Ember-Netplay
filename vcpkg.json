@@ -1,0 +1,47 @@
+{
+  "name": "sfxt-ember-netplay",
+  "version-string": "0.1.0",
+  "dependencies": [
+    {
+      "name": "cli11",
+      "version>=": "2.4.2"
+    },
+    {
+      "name": "detours",
+      "version>=": "4.0.1#7"
+    },
+    {
+      "name": "ggpo",
+      "version>=": "1.0.0#5"
+    },
+    "fmt",
+    {
+      "name": "sdl3",
+      "version>=": "3.4.16",
+      "default-features": false
+    },
+    {
+      "name": "imgui",
+      "version>=": "1.91.5",
+      "features": [
+        "dx9-binding",
+        "win32-binding"
+      ]
+    },
+    {
+      "name": "nlohmann-json",
+      "version>=": "3.11.2"
+    },
+    {
+      "name": "spdlog",
+      "version>=": "1.11.0",
+      "features": [
+        "wchar"
+      ]
+    },
+    "wil",
+    "zlib",
+    "sentry-native"
+  ],
+  "builtin-baseline": "fafcc0e93bfba303e5e48790def745d27e6d449b"
+}
