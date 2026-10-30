@@ -16,6 +16,8 @@ void RoomPump();
 // takes the host's (pumps the room lines; false until it has come).
 bool RoomHost();
 void RoomSendSetting(const std::string& hex);
+// This player's input delay choice in frames, 0 = Auto.
+int RoomInputDelay();
 bool RoomTakeSetting(std::string& hex);
 // What the room screen draws this frame.
 ui::RoomView RoomViewNow();

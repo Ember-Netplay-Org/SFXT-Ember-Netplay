@@ -174,11 +174,14 @@ void RoomScreen::DrawRoom(const RoomView& view, const std::vector<RosterEntry>& 
     rows.push_back(Value("timer", "Timer", view.rules.timer ? std::to_string(view.rules.timer) : "Infinite", {}, rules));
     Link(rows.back(), {}, {}, "rounds", "stage");
     rows.push_back(Value("stage", "Stage", view.stage.empty() ? "Random" : view.stage, {}, rules));
-    Link(rows.back(), {}, {}, "timer", view.isHost ? "public" : "ticket");
+    Link(rows.back(), {}, {}, "timer", view.isHost ? "public" : "delay");
     if (view.isHost) {
         rows.push_back(Value("public", "Public", sf4e::loc::T(view.isPublic ? "common.on" : "common.off"), {}, lobby));
-        Link(rows.back(), {}, {}, "stage", "ticket");
+        Link(rows.back(), {}, {}, "stage", "delay");
     }
+    // Each player's own, as in Ember: it delays only their inputs.
+    rows.push_back(Value("delay", "Your delay", view.delay ? std::to_string(view.delay) + (view.delay > 1 ? " frames" : " frame") : "Auto", {}, lobby && joined));
+    Link(rows.back(), {}, {}, view.isHost ? "public" : "stage", "ticket");
     for (std::size_t k = 0; k < buttons.size(); ++k) {
         const auto& id = buttons[k];
         auto e = Row(id, id == "ready" ? (view.seats[mine].ready ? "Not ready" : "Ready") : id == "team" ? "Team" : id == "stand" ? "Stand up" : id == "host" ? "Host a room" : id == "browse" ? "Browse rooms" : "Start match", {},
@@ -243,8 +246,8 @@ void RoomScreen::DrawRoom(const RoomView& view, const std::vector<RosterEntry>& 
     body.max.y = body.min.y + lowerHeight;
     const v2::Box rulesPanel = v2::Panel(d, v2::CutLeft(body, (body.W() - 16 * s) * .5f, 16 * s), "Rules", view.isHost ? "You set these" : "The host sets these");
     v2::Box rulesBody = v2::Inset(rulesPanel, 8 * s, 8 * s);
-    const float ruleHeight = (std::min)(48 * s, rulesBody.H() / (view.isHost ? 4 : 3) - 4 * s);
-    for (const char* id : {"rounds", "timer", "stage", "public"})
+    const float ruleHeight = (std::min)(48 * s, rulesBody.H() / (view.isHost ? 5 : 4) - 4 * s);
+    for (const char* id : {"rounds", "timer", "stage", "public", "delay"})
         if (id != std::string("public") || view.isHost) ValueRow(d, nav_, rows, Find(rows, id), v2::CutTop(rulesBody, ruleHeight, 4 * s), action);
     v2::Box own = v2::Inset(v2::Panel(d, body, mine >= 0 ? "Your seat" : "Room", mine >= 0 ? view.seats[mine].name.c_str() : nullptr), 16 * s, 12 * s);
     const v2::Box buttonLine = v2::CutTop(own, 48 * s, 14 * s);
@@ -271,6 +274,7 @@ void RoomScreen::DrawRoom(const RoomView& view, const std::vector<RosterEntry>& 
         const int i = at == values.end() ? 0 : static_cast<int>(at - values.begin());
         return values[(std::max)(0, (std::min)(static_cast<int>(values.size()) - 1, i + delta))];
     };
+    if (action.kind == MenuAction::Adjust && action.id == "delay") { Action a{Action::Kind::SetDelay}; a.delay = step({0, 1, 2, 3, 4, 5}, view.delay, action.delta); out.push_back(a); }
     if (action.kind == MenuAction::Adjust && action.id == "public") { Action a{Action::Kind::SetPublic}; a.ready = !view.isPublic; out.push_back(a); }
     if (action.kind == MenuAction::Adjust && rules) {
         auto r = view.rules;

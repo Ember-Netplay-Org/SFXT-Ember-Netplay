@@ -77,4 +77,8 @@ void Problem(const char* kind, const std::string& text) {
 	sentry_capture_event(event);
 }
 
+void Flush() {
+	if (g_on) sentry_flush(2000);
+}
+
 } // namespace sfxt::reports
