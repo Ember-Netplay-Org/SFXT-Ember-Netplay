@@ -1028,10 +1028,79 @@ void StopBridge() {
 
 struct GgpoCounts { int saves, loads, resims; } g_ggpoCounts;
 
-// Desync detector: the local checksum of the newest confirmed frame. Both peers
-// log it; the first frame whose checksums differ in the two logs is the desync.
+// The checksum of the newest saved frame (the F9 menu).
 int g_netLastFrame;
 unsigned g_netLastChecksum;
+
+// Desync check, live. Every kSumEvery-th frame's gameplay state is kept as last saved (a resim
+// saves it again). Once no rollback can reach it (kFinalLag frames on; GGPO predicts at most 8)
+// its checksum is final: logged and sent to the peer as "sum <battle> <frame> <checksum>", and
+// each side compares the other's with its own. At a battle's first mismatch both sides log that
+// frame's state and the inputs before it, and send a desync report with the log, so the two
+// reports diff byte by byte: same inputs and different state is the sim, different inputs GGPO.
+constexpr int kSumEvery = 10, kFinalLag = 12;
+struct Checkpoint {
+	int frame = -1;
+	unsigned sum = 0;
+	bool final = false;
+	std::vector<System::ObjectState> states;
+};
+std::array<Checkpoint, 8> g_checkpoints;
+// The inputs each frame simulated with, as last simulated (a resim overwrites a predicted one).
+std::array<std::pair<int, std::array<DWORD, 2>>, 64> g_framePads;
+int g_netBattleNo;  // room battles since the bridge started: both peers count the same ones
+std::map<std::pair<int, int>, unsigned> g_peerSums; // {battle, frame}: theirs, until ours is final
+int g_desyncFrame = -1; // this battle's first frame whose checksums differ, -1: none
+DWORD g_desyncAt;
+
+void RecordFramePads(int frame, const DWORD* pads) {
+	g_framePads[frame % g_framePads.size()] = {frame, {pads[0], pads[1]}};
+}
+
+void Desync(const Checkpoint& mine, unsigned theirs) {
+	if (g_desyncFrame >= 0) return;
+	g_desyncFrame = mine.frame;
+	g_desyncAt = GetTickCount();
+	Log("DESYNC: battle %d frame %d: mine %08x, theirs %08x (%d rollbacks, %d refused, delay %d)", g_netBattleNo, mine.frame, mine.sum,
+	    theirs, g_ggpoCounts.loads, g_netRefused, g_netDelay);
+	for (int f = mine.frame - 30; f < mine.frame; ++f)
+		if (const auto& [at, pads] = g_framePads[(f < 0 ? 0 : f) % g_framePads.size()]; f >= 0 && at == f)
+			Log("desync: inputs frame %d: %08lx %08lx", f, pads[0], pads[1]);
+	// One line per object, in the order the System walks them: "desync: state <class> <hex>".
+	size_t logged = 0;
+	std::string hex;
+	for (const auto& s : mine.states) {
+		hex.clear();
+		static const char digits[] = "0123456789abcdef";
+		for (BYTE b : s.bytes) hex += digits[b >> 4], hex += digits[b & 15];
+		if ((logged += hex.size()) > (6u << 20)) { Log("desync: state cut at 6 MB"); break; }
+		Log("desync: state %s %s", ClassName(s.object), hex.c_str());
+	}
+	reports::Problem("desync", "the peers' checksums differ at battle frame " + std::to_string(mine.frame));
+}
+
+// Each final checksum, once: log it, send it, compare it with the peer's if that has come.
+void FinalizeChecksums(int now) {
+	for (Checkpoint& c : g_checkpoints) {
+		if (c.frame < 0 || c.final || c.frame > now - kFinalLag) continue;
+		c.final = true;
+		Log("net: final frame %d checksum %08x (%d rollbacks)", c.frame, c.sum, g_ggpoCounts.loads);
+		char line[64];
+		sprintf_s(line, "sum %d %d %08x", g_netBattleNo, c.frame, c.sum);
+		PeerSend(line);
+		if (auto it = g_peerSums.find({g_netBattleNo, c.frame}); it != g_peerSums.end()) {
+			if (it->second != c.sum) Desync(c, it->second);
+			g_peerSums.erase(it);
+		}
+	}
+}
+
+void ResetChecksums() {
+	for (Checkpoint& c : g_checkpoints) c = {};
+	g_framePads = {};
+	g_desyncFrame = -1;
+	for (auto it = g_peerSums.begin(); it != g_peerSums.end();) it = it->first.first < g_netBattleNo ? g_peerSums.erase(it) : std::next(it);
+}
 
 // Netplay stats, one log line per 15 s window as Ember's, so a "teleporty" report can be tied to
 // rollback depth, held frames or slow frames (a battle frame whose rollback runs past 16.7 ms
@@ -1203,15 +1272,20 @@ bool __cdecl GgpoSave(unsigned char** buffer, int* len, int* checksum, int frame
 	// during a skipped replay holds a later state: no checksum to compare there.
 	// Two peers only log it, every 10th frame: building it on every save (rollbacks included)
 	// could push a deep rollback past the frame. A sync test compares every frame.
-	const bool sumIt = !g_netMode || frame % 10 == 0;
-	unsigned sum = sumIt && !g_netSkipSave && g_inFightRing[frame % g_inFightRing.size()] ? system.GameplayChecksum() : 0;
+	const bool sumIt = !g_netMode || frame % kSumEvery == 0;
+	const bool hashed = sumIt && !g_netSkipSave && g_inFightRing[frame % g_inFightRing.size()];
+	unsigned sum = 0;
+	if (hashed && g_netMode) { // kept until final (FinalizeChecksums)
+		Checkpoint& c = g_checkpoints[frame / kSumEvery % g_checkpoints.size()];
+		c = {frame, 0, false, system.GameplayStates()};
+		sum = c.sum = System::Checksum(c.states);
+	} else if (hashed) {
+		sum = system.GameplayChecksum();
+	}
 	*checksum = static_cast<int>(sum);
 	if (g_netMode) {
 		g_netLastFrame = frame;
 		if (sumIt) g_netLastChecksum = sum;
-		// Both peers log confirmed-frame checksums; the first frame where the two
-		// logs differ is the desync. (Logged sparsely to keep the file small.)
-		if (sumIt) Log("net: confirmed frame %d checksum %08x (%d rollbacks)", frame, sum, g_ggpoCounts.loads);
 		// SFXT_STATE_DUMP=1: the hashed state of every 10th frame to %APPDATA%\sfxt\state-<session>-N.txt,
 		// one "class hexbytes" line per object, to diff two peers' logs byte by byte.
 		static const bool dump = getenv("SFXT_STATE_DUMP") != nullptr;
@@ -1301,6 +1375,7 @@ bool __cdecl GgpoAdvance(int /*flags*/) {
 	g_netSkipSave = g_netSkipFrames > 0;
 	if (g_netSkipSave) --g_netSkipFrames;
 	else if (!g_netSkipResim) {
+		RecordFramePads(g_simFrame, pads); // a skipped or refused replay keeps what the frame ran with
 		g_ggpoPads = {pads[0], pads[1], 0, 0};
 		g_ggpoInject = g_resimulating = true;
 		NetSimUpdate(g_system);
@@ -1466,6 +1541,8 @@ int NetplayFrame(void* systemPtr) {
 	int disconnect = 0;
 	r = ggpo_synchronize_input(g_ggpo, pads, sizeof(pads), &disconnect);
 	if (!GGPO_SUCCEEDED(r)) return stall(r);
+	FinalizeChecksums(g_simFrame);
+	RecordFramePads(g_simFrame, pads);
 	g_ggpoPads = {pads[0], pads[1], 0, 0};
 	g_ggpoInject = true;
 	int result = NetSimUpdate(systemPtr);
@@ -1801,7 +1878,10 @@ int __fastcall UpdateHook(void* systemPtr, void* /*edx*/) {
 		// Both peers enter the room's match with the overlay closed and the menu pads live,
 		// whatever F10 state each player left it in.
 		// Also after the old session timed out: a peer that loads first has already left it.
-		if (forced && g_ggpo) OpenSession(g_netHost);
+		if (forced && g_ggpo) {
+			++g_netBattleNo;
+			OpenSession(g_netHost);
+		}
 		if (forced && g_roomOpen) {
 			HoldMenuPads(g_roomOpen = false);
 			Log("room: overlay closed for the match");
@@ -1997,6 +2077,7 @@ void DrawNetplayMenu() {
 	if (g_netMode) {
 		ImGui::Text("round %lu, confirmed frame %d", g_netRound, g_netLastFrame);
 		ImGui::Text("checksum %08x  (must match your peer's)", g_netLastChecksum);
+		if (g_desyncFrame >= 0) ImGui::TextColored({1, 0.35f, 0.35f, 1}, "desync at frame %d (see sfxt.log)", g_desyncFrame);
 		ImGui::Text("rollbacks %d, resim frames %d", g_ggpoCounts.loads, g_ggpoCounts.resims);
 		ImGui::Text("held frames %d, refused rollbacks %d", g_netStalls, g_netRefused);
 	}
@@ -2011,6 +2092,8 @@ void DrawNetplayMenu() {
 void StartNetplay(bool host) {
 	if (g_ggpo) { ggpo_close_session(g_ggpo); g_ggpo = nullptr; }
 	g_lastPing = g_pingCount = 0; // a new peer
+	g_netBattleNo = 0;
+	g_peerSums.clear();
 	StopBridge();
 	if (g_useBridge) {
 		if (host) strcpy_s(g_ticket, ""); // cleared, filled from the bridge's output
@@ -2040,6 +2123,7 @@ void OpenSession(bool host) {
 	g_netStalled = false;
 	g_syncWaitSince = 0;
 	++g_netSession;
+	ResetChecksums();
 	ggpo_set_assert_handler(GgpoAssert);
 	GGPOSessionCallbacks cb{};
 	cb.begin_game = GgpoBegin;
@@ -2170,6 +2254,8 @@ void DrawOverlay(IDirect3DDevice9* device) {
 		ImGui::SameLine(0, 24);
 		ImGui::Text("DELAY %df", g_netDelay);
 		if (GetTickCount() - g_netHeldAt < 250) ImGui::TextColored({1, 0.77f, 0.38f, 1}, "Waiting for opponent");
+		if (g_desyncFrame >= 0 && GetTickCount() - g_desyncAt < 15000)
+			ImGui::TextColored({1, 0.35f, 0.35f, 1}, "DESYNC at frame %d: reported. Leave the match from Pause.", g_desyncFrame);
 		ImGui::End();
 	} else if (!g_roomOpen && g_peerLostShown && GetTickCount() - g_peerLostAt < 10000) {
 		ImGui::SetNextWindowPos({io.DisplaySize.x * 0.5f, io.DisplaySize.y - 8}, ImGuiCond_Always, {0.5f, 1});
@@ -2437,6 +2523,18 @@ void PeerSend(const std::string& line) {
 	if (!g_bridgeIn) return;
 	DWORD wrote = 0;
 	WriteFile(g_bridgeIn, out.data(), static_cast<DWORD>(out.size()), &wrote, nullptr);
+}
+
+void NetPeerChecksum(int battle, int frame, unsigned sum) {
+	if (battle < g_netBattleNo) return; // a battle this side has left
+	if (battle == g_netBattleNo)
+		for (const Checkpoint& c : g_checkpoints)
+			if (c.final && c.frame == frame) {
+				if (c.sum != sum) Desync(c, sum);
+				return;
+			}
+	// Ours is not final yet (or this side has not reached that battle): kept until it is.
+	if (g_peerSums.size() < 256) g_peerSums[{battle, frame}] = sum;
 }
 
 bool PeerReceive(std::string& line) {
