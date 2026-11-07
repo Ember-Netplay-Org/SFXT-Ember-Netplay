@@ -9,5 +9,6 @@ namespace sfxt::reports {
 
 void Install(const char* release);   // first frame
 void Problem(const char* kind, const std::string& text);
+void Flush(); // waits up to 2 s for reports in flight, before the process exits
 
 } // namespace sfxt::reports
