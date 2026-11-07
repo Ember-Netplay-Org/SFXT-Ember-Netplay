@@ -41,8 +41,10 @@ jobs:
         run: |
           if (-not $env:GH_TOKEN) { throw 'secret PUBLIC_RELEASES_TOKEN is not set: the release has nowhere to go' }
           ./scripts/github-release.ps1 -Draft -Repo FRaccie/SFXT-Ember
-      - uses: actions/upload-artifact@v4
-        with:
-          name: symbols-${{ github.ref_name }}
-          path: dist/sfxt-ember-*-symbols.zip
-          retention-days: 365
+      - name: Symbols to Bugsink
+        # Crash reports get function names; the .pdb files live in Bugsink, not in GitHub's artifact storage.
+        env:
+          SFXT_BUGSINK_TOKEN: ${{ secrets.SFXT_BUGSINK_TOKEN }}
+        run: |
+          if (-not $env:SFXT_BUGSINK_TOKEN) { "::warning::secret SFXT_BUGSINK_TOKEN is not set: symbols are not uploaded"; exit 0 }
+          ./scripts/upload-symbols.ps1
