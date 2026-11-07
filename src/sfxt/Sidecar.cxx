@@ -2331,14 +2331,16 @@ DWORD WINAPI HangWatchdog(void*) {
 		CONTEXT c{};
 		c.ContextFlags = CONTEXT_FULL;
 		if (SuspendThread(g_gameThread) == static_cast<DWORD>(-1)) continue;
+		char at[160] = "";
 		if (GetThreadContext(g_gameThread, &c)) {
-			char at[160];
 			Where(c.Eip, at, sizeof at);
 			Log("hang: game thread stuck at %s for 5 s, eax %08lx ebx %08lx ecx %08lx edx %08lx esi %08lx edi %08lx ebp %08lx esp %08lx",
 			    at, c.Eax, c.Ebx, c.Ecx, c.Edx, c.Esi, c.Edi, c.Ebp, c.Esp);
 			LogStack(c);
 		}
 		ResumeThread(g_gameThread);
+		// Not while the game thread is suspended: the report allocates, and it may hold the heap's lock.
+		if (*at) reports::Problem("hang", std::string("the game thread is stuck at ") + at);
 	}
 }
 
