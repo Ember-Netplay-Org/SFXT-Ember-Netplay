@@ -144,10 +144,17 @@ void TryStart() {
 }
 
 void OnPeer(const std::string& line) {
-	Log("room: <- %.80s", line.c_str());
 	std::istringstream in(line);
 	std::string verb;
 	in >> verb;
+	if (verb == "sum") { // the peer's final checksum of a battle frame (Sidecar.cxx), six a second: not logged
+		int battle = -1, frame = -1;
+		unsigned sum = 0;
+		in >> battle >> frame >> std::hex >> sum;
+		if (in) NetPeerChecksum(battle, frame, sum);
+		return;
+	}
+	Log("room: <- %.80s", line.c_str());
 	Member& peer = g_room.seats[g_room.Remote()];
 	if (verb == "hello") {
 		int version = 0;

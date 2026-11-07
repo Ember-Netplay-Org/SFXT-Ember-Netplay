@@ -133,6 +133,8 @@ void NetListRooms();
 bool NetRoomList(std::vector<std::string>& rooms);
 const char* NetStatus();
 bool NetConnected();
+// The peer's final checksum of a battle frame ("sum" room line): compared with this side's.
+void NetPeerChecksum(int battle, int frame, unsigned sum);
 // Room lines to and from the peer over the bridge's reliable stream.
 void PeerSend(const std::string& line);
 bool PeerReceive(std::string& line);
@@ -227,6 +229,8 @@ public:
 	uint32_t GameplayChecksum() const;
 	// SaveStates with everything the checksum skips cleared (zeroed bytes, empty objects).
 	std::vector<ObjectState> GameplayStates() const;
+	// GameplayChecksum of states GameplayStates took.
+	static uint32_t Checksum(const std::vector<ObjectState>& states);
 
 	template <class F> void ForEachObject(F&& f) const {
 		Walk(*reinterpret_cast<BYTE**>(system_ + kSystemActors), f);
