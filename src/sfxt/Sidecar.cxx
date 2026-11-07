@@ -36,6 +36,7 @@
 #include <imgui_impl_dx9.h>
 #include <imgui_impl_win32.h>
 #include <ggponet.h>
+#include <common/sf4e__PacingController.hxx>
 
 #include "Expiry.hxx"
 #include "Reports.hxx"
@@ -252,6 +253,15 @@ int __fastcall ReadPadsHook(BYTE* input, void* /*edx*/) {
 	return result;
 }
 
+// This peer's pad as of now. The game's own read was in the last update, a frame before the
+// input is sent, as Ember reads it at the start of the battle frame. readPads only fills the
+// pad words (+0x2C..+0x3B) from the pad manager, so the update's own read overwrites this one.
+DWORD LivePad() {
+	if (!g_padInput) return g_livePads[0];
+	g_readPads(g_padInput);
+	return reinterpret_cast<DWORD*>(g_padInput + kPadButtons)[0];
+}
+
 // On MatchStart (stdcall director) the game seeds each fighter's EmRandom (Chara actor
 // +0x1C28) with X+0x70 + its index, X from the director's [+0x4C]->vf0 (out shared_ptr).
 // That base differs per machine, so in netplay both peers set the same one first.
@@ -326,13 +336,147 @@ __declspec(naked) void IntegrityHook() {
 	}
 }
 
-// Battle sounds are played once, when first simulated; a resimulated frame
-// plays nothing (the failure path's -1 handle, which callers already accept).
-using PlayFn = int(__thiscall*)(void* component, int, int, int, int, int);
-PlayFn g_play;
+// Battle sounds in netplay, as Ember's "pure sounds". While the netplay sim runs, the
+// sound Actor plays nothing: each Play becomes a stub (its arguments and frame), and the
+// stubs are saved and restored with the GGPO frame, so a replay gets the same handles and
+// IsPlaying answers as the first pass, on both peers. After each frame SyncSounds makes the
+// real sounds follow the stubs: one a rollback took back is stopped, one it added starts,
+// one it kept plays on. As in Ember, a stub plays until stopped or pushed out of its
+// category, never ends by itself. Outside netplay a resimulated frame plays nothing.
+// ponytail: volume/fade calls on a stub handle are dropped (Ember copies them over); add
+// if a sound the sim fades keeps playing at full volume.
+struct SoundArgs {
+	void* actor;
+	int category, a, b, cue, e;
+	bool operator==(const SoundArgs& o) const {
+		return actor == o.actor && category == o.category && a == o.a && b == o.b && cue == o.cue && e == o.e;
+	}
+};
+struct Sound {
+	SoundArgs args;
+	int frame;    // the frame that played it
+	DWORD handle; // a stub's: what the sim got; a real one's: the Actor's
+};
+struct SoundStubs {
+	std::vector<Sound> playing;
+	WORD serial = 0;
+};
+using SoundPlayFn = DWORD(__thiscall*)(void* actor, int category, int a, int b, int cue, int e);
+using SoundHandleFn = int(__thiscall*)(void* actor, DWORD handle);
+using SoundActorDtorFn = void(__thiscall*)(void* actor);
+SoundPlayFn g_soundPlay;
+SoundHandleFn g_soundStop, g_soundPlaying, g_soundCue;
+SoundActorDtorFn g_soundActorDtor;
+int g_simFrame;   // the GGPO frame being simulated (the last saved or loaded)
+bool g_stubSounds; // the netplay sim is running
+SoundStubs g_stubs;
+std::array<SoundStubs, 128> g_stubRing;
+std::vector<Sound> g_realSounds;   // started by SyncSounds
+std::vector<Sound> g_stoppedStubs; // stopped by the sim since the last SyncSounds
 
-int __fastcall PlayHook(void* component, void* /*edx*/, int a, int b, int c, int d, int e) {
-	return g_resimulating ? -1 : g_play(component, a, b, c, d, e);
+// Player 0xFF: a stub handle, which no Actor call accepts as a real one.
+bool StubHandle(DWORD handle) { return (handle & 0xFF00) == 0xFF00; }
+
+std::vector<Sound>::iterator FindStub(void* actor, DWORD handle) {
+	return std::find_if(g_stubs.playing.begin(), g_stubs.playing.end(), [&](const Sound& s) { return s.args.actor == actor && s.handle == handle; });
+}
+
+void StopStub(std::vector<Sound>::iterator stub) {
+	g_stoppedStubs.push_back(*stub);
+	g_stubs.playing.erase(stub);
+}
+
+DWORD __fastcall SoundPlayHook(void* actor, void* /*edx*/, int category, int a, int b, int cue, int e) {
+	if (!g_stubSounds) return g_resimulating ? 0 : g_soundPlay(actor, category, a, b, cue, e);
+	BYTE* self = static_cast<BYTE*>(actor);
+	if (*reinterpret_cast<int*>(self + 0x1F8) || category < 0 || category > 12) return 0; // as Play
+	// A category has a fixed number of players; when they are all taken the oldest stub
+	// makes room. ponytail: the Actor picks its own player (0x49b880), which may cut a
+	// different sound; only matters when a category is full.
+	BYTE* const* players = reinterpret_cast<BYTE* const*>(self + 0x54 + category * 0x10);
+	const size_t capacity = (players[1] - players[0]) / 8;
+	auto same = [&](const Sound& s) { return s.args.actor == actor && s.args.category == category; };
+	if (!capacity) return 0;
+	if (static_cast<size_t>(std::count_if(g_stubs.playing.begin(), g_stubs.playing.end(), same)) >= capacity)
+		StopStub(std::find_if(g_stubs.playing.begin(), g_stubs.playing.end(), same));
+	if (++g_stubs.serial == 0) g_stubs.serial = 1;
+	const DWORD handle = category | 0xFF00 | g_stubs.serial << 16;
+	g_stubs.playing.push_back({{actor, category, a, b, cue, e}, g_simFrame, handle});
+	return handle;
+}
+
+int __fastcall SoundStopHook(void* actor, void* /*edx*/, DWORD handle) {
+	if (!g_stubSounds || !StubHandle(handle)) return g_soundStop(actor, handle);
+	if (auto stub = FindStub(actor, handle); stub != g_stubs.playing.end()) StopStub(stub);
+	return 0;
+}
+
+int __fastcall SoundPlayingHook(void* actor, void* /*edx*/, DWORD handle) {
+	if (!g_stubSounds || !StubHandle(handle)) return g_soundPlaying(actor, handle);
+	return FindStub(actor, handle) != g_stubs.playing.end();
+}
+
+int __fastcall SoundCueHook(void* actor, void* /*edx*/, DWORD handle) {
+	if (!g_stubSounds || !StubHandle(handle)) return g_soundCue(actor, handle);
+	auto stub = FindStub(actor, handle);
+	return stub != g_stubs.playing.end() ? stub->args.cue : -1;
+}
+
+void __fastcall SoundActorDtorHook(void* actor, void* /*edx*/) {
+	auto gone = [actor](std::vector<Sound>& sounds) {
+		sounds.erase(std::remove_if(sounds.begin(), sounds.end(), [actor](const Sound& s) { return s.args.actor == actor; }), sounds.end());
+	};
+	gone(g_stubs.playing);
+	for (SoundStubs& saved : g_stubRing) gone(saved.playing);
+	gone(g_realSounds);
+	gone(g_stoppedStubs);
+	g_soundActorDtor(actor);
+}
+
+void ResetSounds() {
+	g_stubs = {};
+	g_stubRing.fill({});
+	g_realSounds.clear();
+	g_stoppedStubs.clear();
+}
+
+// After a netplay frame and any rollback before it: make the real sounds follow the stubs.
+void SyncSounds() {
+	// A stop the sim made is for one instance: the real sound started for that stub (same
+	// arguments and frame). One already stopped (before a rollback replayed the same stop)
+	// matches nothing, rather than cutting a newer copy of the same sound.
+	for (const Sound& stopped : g_stoppedStubs) {
+		auto real = std::find_if(g_realSounds.begin(), g_realSounds.end(), [&](const Sound& r) { return r.args == stopped.args && r.frame == stopped.frame; });
+		if (real == g_realSounds.end()) continue;
+		g_soundStop(real->args.actor, real->handle);
+		g_realSounds.erase(real);
+	}
+	g_stoppedStubs.clear();
+	// Each stub keeps its own real sound of the same arguments (a replay may have moved its
+	// frame). Real sounds left over are stopped, then stubs left over start.
+	std::vector<bool> kept(g_realSounds.size());
+	std::vector<const Sound*> start;
+	for (const Sound& stub : g_stubs.playing) {
+		size_t i = 0;
+		while (i < g_realSounds.size() && (kept[i] || !(g_realSounds[i].args == stub.args))) ++i;
+		if (i == g_realSounds.size()) {
+			start.push_back(&stub);
+			continue;
+		}
+		kept[i] = true;
+		g_realSounds[i].frame = stub.frame;
+	}
+	size_t n = 0;
+	for (size_t i = 0; i < g_realSounds.size(); ++i) {
+		if (kept[i]) g_realSounds[n++] = g_realSounds[i];
+		else g_soundStop(g_realSounds[i].args.actor, g_realSounds[i].handle);
+	}
+	g_realSounds.resize(n);
+	// Kept even when Play fails (handle 0, which Stop ignores), so it is not retried late.
+	for (const Sound* stub : start) {
+		const SoundArgs& s = stub->args;
+		g_realSounds.push_back({s, stub->frame, g_soundPlay(s.actor, s.category, s.a, s.b, s.cue, s.e)});
+	}
 }
 
 // The HUD swaps a team's life bars on the sim's tag message, but only while its cached
@@ -589,11 +733,27 @@ char g_remoteIp[32] = "127.0.0.1";
 int g_localPort = 7001;
 int g_remotePort = 7000;
 const char* g_netStatus = "idle";
-int g_netSkip;          // frames to hold back after GGPO's timesync says we run ahead
-// Held one at a time, every kSkipSpacing calls: holding all of them in a row froze this
-// side for up to 9 frames, every few seconds once the peers' clocks drifted apart.
-// ponytail: whole-frame holds; stretch frames by a few ms instead (Ember's PacingController) if a held frame shows.
-constexpr int kSkipSpacing = 10;
+int g_lastPing;         // the last round trip GGPO measured to this room's peer, in ms (0: none yet)
+int g_pings[16], g_pingCount; // round trips to this peer, one a second (Auto's median)
+// Time sync, as Ember's (sf4e__PacingController.hxx, continuous mode): the rift, how many
+// frames this side runs ahead of the peer, is smoothed every battle frame, and past a
+// 0.75-frame dead zone the side ahead lengthens frames by up to 3 ms (FrameLimitHook) until
+// it has given the excess back. GGPO's own timesync only speaks up 3 frames out of step,
+// so one peer stayed ~2.5 frames ahead for a whole match: at 150 ms it took every rollback
+// and the other peer none. Whole held frames (the first fix) showed as hitches.
+// Only the side ahead slows (shortening a frame risks the limiter's own lag catch-up), so
+// it repays the whole excess: twice Ember's per-side gain.
+sf4e::pacing::PacingController g_pacer;
+double g_paceShiftMs;   // lengthen the next frame by this much (FrameLimitHook)
+double g_paceAppliedMs; // what the hook really lengthened since the last battle frame
+bool g_netStalled;      // the last battle frame was held for the peer
+// The opponent is gone: why, for DrawOverlay to close the room (outside GGPO's callbacks).
+const char* g_peerLost;
+const char* g_peerLostShown; // the same, on the HUD for a while after (g_peerLostAt)
+DWORD g_peerLostAt;
+// GGPO syncs without a timeout, so a battle whose opponent never loads held forever.
+DWORD g_syncWaitSince; // GetTickCount of the first hold for an unsynced peer (0: none)
+constexpr DWORD kSyncTimeoutMs = 45000;
 bool g_netStepped; // this session has stepped a battle frame
 int g_netSession;  // sessions opened so far (state dumps are per session)
 bool g_netStepping;     // inside NetplayFrame: the only place a rollback may resimulate
@@ -872,6 +1032,28 @@ struct GgpoCounts { int saves, loads, resims; } g_ggpoCounts;
 // log it; the first frame whose checksums differ in the two logs is the desync.
 int g_netLastFrame;
 unsigned g_netLastChecksum;
+
+// Netplay stats, one log line per 15 s window as Ember's, so a "teleporty" report can be tied to
+// rollback depth, held frames or slow frames (a battle frame whose rollback runs past 16.7 ms
+// is a hitch).
+struct NetWindow {
+	DWORD start;
+	int loads, resims, stalls, maxDepth, pingMin, pingMax;
+	double maxFrameMs;
+	void Ping(int ms) {
+		pingMin = pingMin ? (std::min)(pingMin, ms) : ms;
+		pingMax = (std::max)(pingMax, ms);
+	}
+	void Frame(double ms) {
+		maxFrameMs = (std::max)(maxFrameMs, ms);
+		if (GetTickCount() - start < 15000) return;
+		if (start)
+			Log("net: 15 s: ping %d..%d ms, delay %d, %d rollbacks (deepest %d), %d frames replayed, %d held, slowest frame %.1f ms, rift %.2f",
+			    pingMin, pingMax, g_netDelay, g_ggpoCounts.loads - loads, maxDepth, g_ggpoCounts.resims - resims, g_netStalls - stalls,
+			    maxFrameMs, g_pacer.riftFramesEma);
+		*this = {GetTickCount(), g_ggpoCounts.loads, g_ggpoCounts.resims, g_netStalls};
+	}
+} g_netWindow;
 bool g_netFought; // this battle's first FIGHT has come: GGPO steps every frame from here
 DWORD g_netRound;  // round count this match (shown in the F9 menu)
 
@@ -954,7 +1136,9 @@ int NetSimUpdate(void* systemPtr) {
 	__asm fldcw simCw;
 	const unsigned outsideCsr = _mm_getcsr();
 	_mm_setcsr(kSimMxcsr);
+	g_stubSounds = NetplayBattle();
 	int result = g_update(systemPtr);
+	g_stubSounds = false;
 	_mm_setcsr(outsideCsr);
 	__asm fldcw outsideCw;
 	g_simRng = system.PeekGlobalRng();
@@ -971,12 +1155,20 @@ bool __cdecl GgpoLogState(char*, unsigned char*, int) {
 	return true;
 }
 void __cdecl GgpoFree(void* buffer) { free(buffer); }
+// GGPO exits the process on a failed assertion (its ASSERT calls exit(1)), which no crash
+// report sees; as Ember does, record it first.
+void __cdecl GgpoAssert(const char* message) {
+	Log("ggpo: %s", message);
+	reports::Problem("ggpo assertion", message);
+	reports::Flush();
+}
 
 // ponytail: each object's memento ring is 50 slots and appends on every record, so a
 // resim's re-saves use slots too. Rollbacks deeper than ~6 frames every frame can evict
 // the target frame (logged as "rollback ... refused (ring reset)"); grow the rings if so.
 bool __cdecl GgpoSave(unsigned char** buffer, int* len, int* checksum, int frame) {
 	++g_ggpoCounts.saves;
+	g_simFrame = frame;
 	System system(g_system);
 	if (!g_netSkipSave) {
 		system.RecordAll(static_cast<DWORD>(frame));
@@ -984,6 +1176,7 @@ bool __cdecl GgpoSave(unsigned char** buffer, int* len, int* checksum, int frame
 		if (g_padInput) std::copy(g_padInput + kPadStateBegin, g_padInput + kPadStateEnd, g_padRing[frame % g_padRing.size()].begin());
 		system.SnapshotRng(static_cast<DWORD>(frame));
 		g_inFightRing[frame % g_inFightRing.size()] = InFight(g_system);
+		g_stubRing[frame % g_stubRing.size()] = g_stubs;
 		{ // lab diagnostic: scene transitions
 			const BYTE* m = *reinterpret_cast<BYTE**>(static_cast<BYTE*>(g_system) + 0x24);
 			void* cur = m ? *reinterpret_cast<void* const*>(m + 0x20) : nullptr;
@@ -1008,14 +1201,17 @@ bool __cdecl GgpoSave(unsigned char** buffer, int* len, int* checksum, int frame
 	}
 	// Outside Fight a rollback is skipped or jumped over (see GgpoLoad), so a frame saved
 	// during a skipped replay holds a later state: no checksum to compare there.
-	unsigned sum = !g_netSkipSave && g_inFightRing[frame % g_inFightRing.size()] ? system.GameplayChecksum() : 0;
+	// Two peers only log it, every 10th frame: building it on every save (rollbacks included)
+	// could push a deep rollback past the frame. A sync test compares every frame.
+	const bool sumIt = !g_netMode || frame % 10 == 0;
+	unsigned sum = sumIt && !g_netSkipSave && g_inFightRing[frame % g_inFightRing.size()] ? system.GameplayChecksum() : 0;
 	*checksum = static_cast<int>(sum);
 	if (g_netMode) {
 		g_netLastFrame = frame;
-		g_netLastChecksum = sum;
+		if (sumIt) g_netLastChecksum = sum;
 		// Both peers log confirmed-frame checksums; the first frame where the two
 		// logs differ is the desync. (Logged sparsely to keep the file small.)
-		if (frame % 10 == 0) Log("net: confirmed frame %d checksum %08x (%d rollbacks)", frame, sum, g_ggpoCounts.loads);
+		if (sumIt) Log("net: confirmed frame %d checksum %08x (%d rollbacks)", frame, sum, g_ggpoCounts.loads);
 		// SFXT_STATE_DUMP=1: the hashed state of every 10th frame to %APPDATA%\sfxt\state-<session>-N.txt,
 		// one "class hexbytes" line per object, to diff two peers' logs byte by byte.
 		static const bool dump = getenv("SFXT_STATE_DUMP") != nullptr;
@@ -1055,6 +1251,7 @@ void RestoreFrame(DWORD frame) {
 	if (g_padInput) std::copy(g_padRing[frame % g_padRing.size()].begin(), g_padRing[frame % g_padRing.size()].end(), g_padInput + kPadStateBegin);
 	system.RestoreRng(frame);
 	g_simRng = g_simRngRing[frame % g_simRngRing.size()];
+	g_stubs = g_stubRing[frame % g_stubRing.size()];
 	if (g_hud) {
 		std::copy_n(g_hudSaved[frame % g_hudRing.size()] ? g_hudRing[frame % g_hudRing.size()].begin() : g_hudBase.begin(), 4, HudCache());
 		g_hudDirty = true;
@@ -1073,6 +1270,7 @@ bool __cdecl GgpoLoad(unsigned char* buffer, int /*len*/) {
 	++g_ggpoCounts.loads;
 	g_rollbackPeak.Begin();
 	DWORD frame = static_cast<DWORD>(*reinterpret_cast<int*>(buffer));
+	g_simFrame = static_cast<int>(frame);
 	// Netplay rollback only while a battle frame steps. From the menu/intro idle (Present)
 	// g_system may be freed, and a round reset wipes the rings, so frames from before it
 	// cannot be restored: keep the current state and let GGPO's replay pass without simming.
@@ -1096,6 +1294,7 @@ bool __cdecl GgpoLoad(unsigned char* buffer, int /*len*/) {
 bool __cdecl GgpoAdvance(int /*flags*/) {
 	++g_ggpoCounts.resims;
 	g_rollbackPeak.Replayed();
+	g_netWindow.maxDepth = (std::max)(g_netWindow.maxDepth, g_rollbackPeak.burst);
 	DWORD pads[2] = {0, 0};
 	int disconnect = 0;
 	ggpo_synchronize_input(g_ggpo, pads, sizeof(pads), &disconnect);
@@ -1119,10 +1318,15 @@ bool __cdecl GgpoEvent(GGPOEvent* e) {
 		case GGPO_EVENTCODE_SYNCHRONIZING_WITH_PEER: g_netStatus = "synchronizing..."; break;
 		case GGPO_EVENTCODE_SYNCHRONIZED_WITH_PEER: g_netStatus = "synchronized"; break;
 		case GGPO_EVENTCODE_RUNNING: g_netStatus = "connected - play!"; break;
-		case GGPO_EVENTCODE_DISCONNECTED_FROM_PEER: g_netStatus = "peer disconnected"; g_netMode = false; break;
+		case GGPO_EVENTCODE_DISCONNECTED_FROM_PEER:
+			g_netStatus = "peer disconnected";
+			g_netMode = false;
+			// Only a battle's session: a lobby one is not idled through loading screens, and is replaced anyway.
+			if (g_netStepped) g_peerLost = "your opponent disconnected";
+			break;
 		case GGPO_EVENTCODE_TIMESYNC:
+			// Only logged: NetplayFrame paces on the rift, which sees a gap this event ignores.
 			Log("net: timesync, %d frames ahead at frame %d", e->u.timesync.frames_ahead, g_netLastFrame);
-			g_netSkip = e->u.timesync.frames_ahead;
 			break;
 		case GGPO_EVENTCODE_CONNECTION_INTERRUPTED: g_netStatus = "connection interrupted"; break;
 		case GGPO_EVENTCODE_CONNECTION_RESUMED: g_netStatus = "connection resumed"; break;
@@ -1220,22 +1424,38 @@ DWORD BotPads(int slot = 0) {
 	return pad;
 }
 
+// Once per battle frame, as Ember's StepPacing: books what the limiter applied, samples the
+// rift (a held frame's pair is stale: the controller drops it and the next 45), and asks for
+// the next frame's shift.
+void Pace() {
+	g_pacer.OnShiftApplied(g_paceAppliedMs);
+	g_paceAppliedMs = 0;
+	if (g_netStalled) g_pacer.OnPredictionStall();
+	else if (GGPONetworkStats stats{}; GGPO_SUCCEEDED(ggpo_get_network_stats(g_ggpo, g_netRemoteHandle, &stats)))
+		g_pacer.OnRiftSample(stats.timesync.local_frames_behind, stats.timesync.remote_frames_behind);
+	if (g_pacer.outstandingMs < 0) g_pacer.outstandingMs = 0; // the side behind waits for the other
+	g_paceShiftMs = g_pacer.NextShiftMs();
+}
+
 int NetplayFrame(void* systemPtr) {
 	g_netStepping = true;
 	ggpo_idle(g_ggpo, 0);
+	Pace();
 	auto stall = [](GGPOErrorCode r) {
 		g_netHeldAt = GetTickCount();
+		g_netStalled = true;
+		if (r == GGPO_ERRORCODE_NOT_SYNCHRONIZED && !g_netStepped) {
+			if (!g_syncWaitSince) g_syncWaitSince = GetTickCount();
+			else if (GetTickCount() - g_syncWaitSince > kSyncTimeoutMs) g_peerLost = "your opponent did not load the match";
+		}
 		if (g_netStalls++ % 300 == 0) Log("net: holding frame, ggpo code %d (%d holds)", static_cast<int>(r), g_netStalls);
+		SyncSounds(); // a rollback may have run
 		g_netStepping = false;
 		return 0;
 	};
-	static int calls;
-	if (g_netSkip > 0 && ++calls % kSkipSpacing == 0) {
-		--g_netSkip;
-		return stall(GGPO_OK);
-	}
+	g_netStalled = false;
 	static const bool bot = getenv("SFXT_BOT") != nullptr;
-	DWORD local = bot ? BotPads() : g_livePads[0]; // this peer's controller
+	DWORD local = bot ? BotPads() : LivePad(); // this peer's controller
 	// Outside a running round the game ignores the pads; sending none keeps the remote's
 	// predictions right there, so no rollback reaches back into a KO or an intro, whose
 	// animation-driven flow a resim does not reproduce.
@@ -1252,6 +1472,7 @@ int NetplayFrame(void* systemPtr) {
 	g_ggpoInject = false;
 	ggpo_advance_frame(g_ggpo);
 	HudResync();
+	SyncSounds();
 	g_netStepping = false;
 	g_netStepped = true;
 	return result;
@@ -1567,6 +1788,7 @@ int __fastcall UpdateHook(void* systemPtr, void* /*edx*/) {
 		g_actionComponents.clear();
 		g_hud = nullptr;
 		g_hudSaved.reset();
+		ResetSounds();
 		g_padInput = nullptr; // a new battle has a new input object
 		g_introLock = kIntroFrames;
 		g_prevRingValid = 0;
@@ -1619,7 +1841,10 @@ int __fastcall UpdateHook(void* systemPtr, void* /*edx*/) {
 			g_ggpoInject = false;
 			return result;
 		}
-		return NetplayFrame(systemPtr);
+		const auto start = std::chrono::steady_clock::now();
+		int result = NetplayFrame(systemPtr);
+		g_netWindow.Frame(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+		return result;
 	}
 	// SFXT_LAB=N (one machine, a forced all-human Versus with SFXT_BOT): the netplay sim
 	// path with the bot on both pads; every 10th frame, roll back N frames and resim them,
@@ -1784,6 +2009,7 @@ void DrawNetplayMenu() {
 // peer's IP:port now; the Iroh bridge will later make it 127.0.0.1:<bridge>.
 void StartNetplay(bool host) {
 	if (g_ggpo) { ggpo_close_session(g_ggpo); g_ggpo = nullptr; }
+	g_lastPing = g_pingCount = 0; // a new peer
 	StopBridge();
 	if (g_useBridge) {
 		if (host) strcpy_s(g_ticket, ""); // cleared, filled from the bridge's output
@@ -1806,8 +2032,14 @@ void OpenSession(bool host) {
 	if (g_ggpo) { ggpo_close_session(g_ggpo); g_ggpo = nullptr; }
 	g_netHost = host;
 	g_netStepped = false;
-	g_netSkip = 0;
+	g_pacer.InitDefaults();
+	g_pacer.continuous = true;
+	g_pacer.riftGain = 2.0 / 120.0;
+	g_paceShiftMs = g_paceAppliedMs = 0;
+	g_netStalled = false;
+	g_syncWaitSince = 0;
 	++g_netSession;
+	ggpo_set_assert_handler(GgpoAssert);
 	GGPOSessionCallbacks cb{};
 	cb.begin_game = GgpoBegin;
 	cb.save_game_state = GgpoSave;
@@ -1834,15 +2066,23 @@ void OpenSession(bool host) {
 	bool ok = GGPO_SUCCEEDED(ggpo_add_player(g_ggpo, &players[localIdx], &g_netLocalHandle)) &&
 	          GGPO_SUCCEEDED(ggpo_add_player(g_ggpo, &players[remoteIdx], &g_netRemoteHandle));
 	if (!ok) { g_netStatus = "add_player failed"; ggpo_close_session(g_ggpo); g_ggpo = nullptr; return; }
-	// SFXT_DELAY=N frames of input delay (default 2): fewer, shorter rollbacks online.
+	// Input delay: the player's room choice, as in Ember only for their own inputs. Auto takes
+	// it from the median round trip the room's session measured to this peer, as UMvC3 Ember
+	// does: the one-way latency plus a frame, 2 to 4 frames, rollback covers the rest (Ember's
+	// bands gave 2-3 at 150-180 ms, rollbacks long enough to look teleporty). 2 before any
+	// ping. SFXT_DELAY=N overrides.
 	const char* delay = getenv("SFXT_DELAY");
-	g_netDelay = delay ? atoi(delay) : 2;
+	std::vector<int> pings(g_pings, g_pings + (std::min)(g_pingCount, 16));
+	std::sort(pings.begin(), pings.end());
+	g_netDelay = delay ? atoi(delay) : RoomInputDelay() ? RoomInputDelay()
+	             : pings.empty() ? 2 : std::clamp(1 + (pings[pings.size() / 2] + 16) / 34, 2, 4);
+	g_netWindow = {};
 	ggpo_set_frame_delay(g_ggpo, g_netLocalHandle, g_netDelay);
 	ggpo_set_disconnect_timeout(g_ggpo, 10000); // loading screens may not Present (no idle)
 	g_netMode = g_extra = true; // a rollback must restore the fighters' tail too
 	g_netStatus = host ? "hosting, waiting for P2..." : "joining, connecting...";
-	Log("netplay: %s, local port %d, remote %s:%d, delay %d", host ? "host P1" : "join P2", g_localPort, g_remoteIp, g_remotePort,
-	    delay ? atoi(delay) : 2);
+	Log("netplay: %s, local port %d, remote %s:%d, delay %d (ping %d ms)", host ? "host P1" : "join P2", g_localPort, g_remoteIp,
+	    g_remotePort, g_netDelay, g_lastPing);
 }
 
 template <class F> void Attach(F& real, F hook, const char* name) {
@@ -1860,7 +2100,23 @@ void DrawOverlay(IDirect3DDevice9* device) {
 	quiet = g_ggpoCounts.saves != lastSaves || g_netStalls != lastStalls ? 0 : quiet + 1;
 	lastSaves = g_ggpoCounts.saves;
 	lastStalls = g_netStalls;
+	if (g_peerLost) {
+		Log("netplay: %s", g_peerLost);
+		NetLeave();
+		RoomPeerLost(g_peerLost);
+		g_netBattle = false; // the rest of this battle is local, even if a new room opens meanwhile
+		g_peerLostShown = g_peerLost;
+		g_peerLostAt = GetTickCount();
+		g_peerLost = nullptr;
+	}
 	if (g_netMode && g_ggpo && !g_netStepped && quiet > 30) ggpo_idle(g_ggpo, 0);
+	if (GGPONetworkStats stats{}; g_netMode && g_ggpo && GGPO_SUCCEEDED(ggpo_get_network_stats(g_ggpo, g_netRemoteHandle, &stats)) &&
+	                              stats.network.ping > 0 && stats.network.ping < 1000) // longer is a stall (a loading screen), not a route
+	{
+		g_lastPing = stats.network.ping; // the next battle's input delay
+		g_netWindow.Ping(g_lastPing);
+		if (static DWORD sampledAt; GetTickCount() - sampledAt >= 1000) sampledAt = GetTickCount(), g_pings[g_pingCount++ % 16] = g_lastPing;
+	}
 	if (g_directAccepted.exchange(false)) StartNetplay(true);
 	RoomPump();
 	if (device != g_overlayDevice) {
@@ -1913,6 +2169,13 @@ void DrawOverlay(IDirect3DDevice9* device) {
 		ImGui::Text("DELAY %df", g_netDelay);
 		if (GetTickCount() - g_netHeldAt < 250) ImGui::TextColored({1, 0.77f, 0.38f, 1}, "Waiting for opponent");
 		ImGui::End();
+	} else if (!g_roomOpen && g_peerLostShown && GetTickCount() - g_peerLostAt < 10000) {
+		ImGui::SetNextWindowPos({io.DisplaySize.x * 0.5f, io.DisplaySize.y - 8}, ImGuiCond_Always, {0.5f, 1});
+		ImGui::SetNextWindowBgAlpha(0.6f);
+		ImGui::Begin("sfxt", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
+		                                  ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing);
+		ImGui::TextColored({1, 0.77f, 0.38f, 1}, "The room closed: %s. Pause to leave the match.", g_peerLostShown);
+		ImGui::End();
 	} else if (!g_roomOpen && (g_stress || g_watch)) {
 		ImGui::SetNextWindowPos({io.DisplaySize.x * 0.5f, io.DisplaySize.y - 8}, ImGuiCond_Always, {0.5f, 1});
 		ImGui::SetNextWindowBgAlpha(0.6f);
@@ -1942,6 +2205,35 @@ void DrawOverlay(IDirect3DDevice9* device) {
 	}
 }
 
+// Netplay pacing (Pace) lengthens frames here. The limiter waits until one period after its
+// own last exit, so a wait anywhere else in the frame only eats into its spin: the period
+// itself is lengthened for one frame (Ember's fD3D::LimitPacedFrame).
+using FrameEndFn = int(__thiscall*)(void* self, float a);
+FrameEndFn g_frameEnd;
+
+int __fastcall FrameEndHook(void* self, void* /*edx*/, float a) {
+	const double shiftMs = g_paceShiftMs;
+	g_paceShiftMs = 0;
+	BYTE* limiter = static_cast<BYTE*>(self) - 0x5D8;
+	float* period = reinterpret_cast<float*>(limiter + 0x5F8);
+	const LONGLONG lastExit = *reinterpret_cast<LONGLONG*>(limiter + 0x5F0);
+	const float saved = *period;
+	if (shiftMs <= 0 || saved <= 0 || !lastExit) return g_frameEnd(self, a);
+	const float shifted = static_cast<float>(saved + shiftMs / 1000);
+	*period = shifted;
+	const int result = g_frameEnd(self, a);
+	if (*period == shifted) *period = saved; // a display-settings change made meanwhile wins
+	static const double tickMs = [] {
+		LARGE_INTEGER f;
+		QueryPerformanceFrequency(&f);
+		return 1000.0 / f.QuadPart;
+	}();
+	// A lost device skips the limiter (no new exit): nothing applied.
+	const LONGLONG exit = *reinterpret_cast<LONGLONG*>(limiter + 0x5F0);
+	if (exit != lastExit) g_paceAppliedMs += sf4e::pacing::AppliedShiftMs(saved * 1000.0, (exit - lastExit) * tickMs, shiftMs);
+	return result;
+}
+
 HRESULT STDMETHODCALLTYPE PresentHook(IDirect3DDevice9* device, const RECT* src, const RECT* dst, HWND window, const RGNDATA* dirty) {
 	DrawOverlay(device);
 	return g_present(device, src, dst, window, dirty);
@@ -1949,13 +2241,23 @@ HRESULT STDMETHODCALLTYPE PresentHook(IDirect3DDevice9* device, const RECT* src,
 
 // The backend's buffers live in the default pool: free them before a Reset;
 // the next NewFrame makes them again.
+// VSync off, as Ember's fD3D::BuildPresentParameters: with it on, Present waits for a vblank,
+// so a pacing shift of a few milliseconds costs a whole refresh. The limiter keeps 60 fps.
+void NoVSync(D3DPRESENT_PARAMETERS* params) {
+	if (!params || params->PresentationInterval == D3DPRESENT_INTERVAL_IMMEDIATE) return;
+	Log("overlay: vsync off (present interval was %lx)", params->PresentationInterval);
+	params->PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
+}
+
 HRESULT STDMETHODCALLTYPE ResetHook(IDirect3DDevice9* device, D3DPRESENT_PARAMETERS* params) {
 	if (device == g_overlayDevice) ImGui_ImplDX9_InvalidateDeviceObjects();
+	NoVSync(params);
 	return g_reset(device, params);
 }
 
 HRESULT STDMETHODCALLTYPE CreateDeviceHook(IDirect3D9* d3d, UINT adapter, D3DDEVTYPE type, HWND window, DWORD flags,
                                            D3DPRESENT_PARAMETERS* params, IDirect3DDevice9** device) {
+	NoVSync(params);
 	HRESULT hr = g_createDevice(d3d, adapter, type, window, flags, params, device);
 	if (SUCCEEDED(hr) && !g_present) {
 		// Every device shares d3d9.dll's code, so hooking the first one's vftable covers all.
@@ -2029,14 +2331,16 @@ DWORD WINAPI HangWatchdog(void*) {
 		CONTEXT c{};
 		c.ContextFlags = CONTEXT_FULL;
 		if (SuspendThread(g_gameThread) == static_cast<DWORD>(-1)) continue;
+		char at[160] = "";
 		if (GetThreadContext(g_gameThread, &c)) {
-			char at[160];
 			Where(c.Eip, at, sizeof at);
 			Log("hang: game thread stuck at %s for 5 s, eax %08lx ebx %08lx ecx %08lx edx %08lx esi %08lx edi %08lx ebp %08lx esp %08lx",
 			    at, c.Eax, c.Ebx, c.Ecx, c.Edx, c.Esi, c.Edi, c.Ebp, c.Esp);
 			LogStack(c);
 		}
 		ResumeThread(g_gameThread);
+		// Not while the game thread is suspended: the report allocates, and it may hold the heap's lock.
+		if (*at) reports::Problem("hang", std::string("the game thread is stuck at ") + at);
 	}
 }
 
@@ -2059,6 +2363,7 @@ void LogStack(const CONTEXT& c) {
 } // namespace
 
 void OpenRoomOverlay() { OpenRoom(); }
+bool NetplayBattle() { return g_netMode && g_ggpo && g_netBattle; }
 void CloseRoomOverlay() {
 	HoldMenuPads(g_roomOpen = false);
 	Log("room: overlay closed (Back)");
@@ -2179,8 +2484,16 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
 	DetourAttach(reinterpret_cast<PVOID*>(&g_update), reinterpret_cast<PVOID>(UpdateHook));
 	g_readPads = reinterpret_cast<ReadPadsFn>(Rebase(g_build->readPads));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_readPads), reinterpret_cast<PVOID>(ReadPadsHook));
-	g_play = reinterpret_cast<PlayFn>(Rebase(g_build->soundPlay));
-	DetourAttach(reinterpret_cast<PVOID*>(&g_play), reinterpret_cast<PVOID>(PlayHook));
+	g_soundPlay = reinterpret_cast<SoundPlayFn>(Rebase(g_build->soundPlay));
+	DetourAttach(reinterpret_cast<PVOID*>(&g_soundPlay), reinterpret_cast<PVOID>(SoundPlayHook));
+	g_soundStop = reinterpret_cast<SoundHandleFn>(Rebase(g_build->soundStop));
+	DetourAttach(reinterpret_cast<PVOID*>(&g_soundStop), reinterpret_cast<PVOID>(SoundStopHook));
+	g_soundPlaying = reinterpret_cast<SoundHandleFn>(Rebase(g_build->soundPlaying));
+	DetourAttach(reinterpret_cast<PVOID*>(&g_soundPlaying), reinterpret_cast<PVOID>(SoundPlayingHook));
+	g_soundCue = reinterpret_cast<SoundHandleFn>(Rebase(g_build->soundCue));
+	DetourAttach(reinterpret_cast<PVOID*>(&g_soundCue), reinterpret_cast<PVOID>(SoundCueHook));
+	g_soundActorDtor = reinterpret_cast<SoundActorDtorFn>(Rebase(g_build->soundActorDtor));
+	DetourAttach(reinterpret_cast<PVOID*>(&g_soundActorDtor), reinterpret_cast<PVOID>(SoundActorDtorHook));
 	g_hudChange = reinterpret_cast<HudChangeFn>(Rebase(g_build->hudChange));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_hudChange), reinterpret_cast<PVOID>(HudChangeHook));
 	g_hudCancelSwaps = reinterpret_cast<HudCancelSwapsFn>(Rebase(g_build->hudCancelSwaps));
@@ -2195,6 +2508,8 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
 	DetourAttach(reinterpret_cast<PVOID*>(&g_titleDemoWait), reinterpret_cast<PVOID>(TitleDemoWaitHook));
 	g_integrity = Rebase(g_build->integrityCheck);
 	DetourAttach(reinterpret_cast<PVOID*>(&g_integrity), reinterpret_cast<PVOID>(IntegrityHook));
+	g_frameEnd = reinterpret_cast<FrameEndFn>(Rebase(g_build->frameEnd));
+	DetourAttach(reinterpret_cast<PVOID*>(&g_frameEnd), reinterpret_cast<PVOID>(FrameEndHook));
 	AttachMatchHooks();
 	const char* overlay = getenv("SFXT_OVERLAY");
 	if (!overlay || atoi(overlay)) {

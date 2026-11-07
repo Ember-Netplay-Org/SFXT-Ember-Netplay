@@ -161,7 +161,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     // The repository's art, for the hint bar's prompts.
     ui::SelectionArt art(device, L"", L"" SF4E_LAB_ASSET_ROOT);
     ui::SetMenuArt(&art);
-    ui::v2::SetOn(true);
+    UseLook();
 
     RoomScreen screen;
     RoomView view = Room(state);
