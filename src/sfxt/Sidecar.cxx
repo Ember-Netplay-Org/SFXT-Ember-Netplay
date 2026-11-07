@@ -1904,7 +1904,8 @@ LRESULT CALLBACK WndProcHook(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
 	// does not enter menu mode.
 	if ((msg == WM_SYSKEYDOWN || msg == WM_SYSKEYUP) && w == VK_F10) {
 		if (msg == WM_SYSKEYDOWN && !(l & 0x40000000)) {
-			HoldMenuPads(g_roomOpen = !g_roomOpen);
+			g_roomOpen = !g_roomOpen;
+			HoldMenuPads(g_roomOpen || MatchResultPending());
 			Log("room: overlay %s (F10)", g_roomOpen ? "open" : "closed");
 		}
 		return 0;
@@ -2108,6 +2109,7 @@ void DrawOverlay(IDirect3DDevice9* device) {
 		g_peerLostShown = g_peerLost;
 		g_peerLostAt = GetTickCount();
 		g_peerLost = nullptr;
+		HoldMenuPads(g_roomOpen); // no room match now: a result menu is this player's again
 	}
 	if (g_netMode && g_ggpo && !g_netStepped && quiet > 30) ggpo_idle(g_ggpo, 0);
 	if (GGPONetworkStats stats{}; g_netMode && g_ggpo && GGPO_SUCCEEDED(ggpo_get_network_stats(g_ggpo, g_netRemoteHandle, &stats)) &&
@@ -2365,7 +2367,9 @@ void LogStack(const CONTEXT& c) {
 void OpenRoomOverlay() { OpenRoom(); }
 bool NetplayBattle() { return g_netMode && g_ggpo && g_netBattle; }
 void CloseRoomOverlay() {
-	HoldMenuPads(g_roomOpen = false);
+	g_roomOpen = false;
+	HoldMenuPads(MatchResultPending()); // a room match's result menu stays the room's
+	if (MatchResultPending()) Log("room: result menu held for the room's next match");
 	Log("room: overlay closed (Back)");
 }
 
