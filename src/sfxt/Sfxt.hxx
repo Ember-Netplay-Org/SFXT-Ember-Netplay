@@ -133,6 +133,8 @@ void NetListRooms();
 bool NetRoomList(std::vector<std::string>& rooms);
 const char* NetStatus();
 bool NetConnected();
+// The peer's final checksum of a battle frame ("sum" room line): compared with this side's.
+void NetPeerChecksum(int battle, int frame, unsigned sum);
 // Room lines to and from the peer over the bridge's reliable stream.
 void PeerSend(const std::string& line);
 bool PeerReceive(std::string& line);
@@ -145,6 +147,9 @@ void HoldMenuPads(bool hold);
 // The game's four menu pads' held buttons this frame, read before HoldMenuPads blanks them
 // (up 1, down 2, left 4, right 8, confirm 0x40, back 0x80): the room's menus read these.
 unsigned MenuPadHeld();
+// A room match is on its result screen, whose menu must not take this player's input (a
+// Rematch there restarts the battle on one side only): the menu pads stay held for it.
+bool MatchResultPending();
 // Enter Versus from the main menu, or take Change Character on the result screen (room start).
 void EnterVersus();
 // The sidecar's room overlay opens (the main menu's online item, the result screen).
@@ -224,6 +229,8 @@ public:
 	uint32_t GameplayChecksum() const;
 	// SaveStates with everything the checksum skips cleared (zeroed bytes, empty objects).
 	std::vector<ObjectState> GameplayStates() const;
+	// GameplayChecksum of states GameplayStates took.
+	static uint32_t Checksum(const std::vector<ObjectState>& states);
 
 	template <class F> void ForEachObject(F&& f) const {
 		Walk(*reinterpret_cast<BYTE**>(system_ + kSystemActors), f);

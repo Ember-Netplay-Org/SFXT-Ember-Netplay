@@ -253,11 +253,13 @@ std::vector<System::ObjectState> System::GameplayStates() const {
 	return states;
 }
 
-uint32_t System::GameplayChecksum() const {
+uint32_t System::Checksum(const std::vector<ObjectState>& states) {
 	uint32_t h = 2166136261u;
-	for (const auto& s : GameplayStates())
+	for (const auto& s : states)
 		for (BYTE b : s.bytes) h = (h ^ b) * 16777619u;
 	return h;
 }
+
+uint32_t System::GameplayChecksum() const { return Checksum(GameplayStates()); }
 
 } // namespace sfxt
