@@ -47,6 +47,28 @@ Phase 2 swaps this for Ember's `RoomModel`/`IrohRoom` (public rooms,
 spectators, queue) once SFxT has a pick struct; the snapshot is shaped like
 `room::Snapshot` so the move is mechanical.
 
+## Winner stays (room protocol 2, as built)
+
+The table above was the plan; what runs is text lines (`Room.cxx` lists them).
+A room holds four members: the host and up to three guests. The bridge is a
+star: each guest connects to the host only (ALPN `sfxt/ggpo/1`), the host's
+bridge numbers its guests 1..3 and passes room lines by id (`@<id> <line>`).
+
+- **The line.** Members wait in order of arrival. The first two play: the
+  front one on P1, the next on P2, each with the team picked in the room. Their
+  match starts when both are ready. The others wait, and may change their team.
+- **Winner stays.** At the result screen the winner goes back to the front of
+  the line (and P1), the loser to the back. The winner is taken from the time
+  state's team result counters (their sum grows for the winner only; the log
+  shows both). An unknown result keeps P1 in front.
+- **GGPO.** `!pair a b` tells the host's bridge which two members' datagrams to
+  carry: the host's own game and a guest, or two guests, relayed through the
+  host. Every member's game always talks to its bridge on loopback, so a match
+  between two guests needs nothing more than the pairing.
+- **Leaving.** A member who leaves mid-match ends it (abandoned) and the other
+  player stays in front. The host leaving closes the room for everyone.
+- **Public list.** The room stays listed while a seat is open (`players/4`).
+
 ## Compatibility fingerprint
 
 A peer may only sit in a playing seat when its fingerprint equals the host's:

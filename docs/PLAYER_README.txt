@@ -3,7 +3,7 @@ SFxT Ember Netplay - TEST BUILD
 
 Rollback netplay and private rooms for Street Fighter X Tekken (Steam, PC).
 This is a test build: it can crash or desync. Crash reports are sent automatically (see "Reports" below).
-1v1 only for now.
+Rooms hold up to four players, winner stays: two play, the others wait their turn.
 
 
 INSTALL
@@ -28,11 +28,12 @@ Start "SFxT Ember Netplay" (the launcher), with Steam running; it starts the gam
 it without Ember. F10 opens and closes the room screen.
 
   Host a room          - your room's code goes on screen; "Copy code" puts it on your clipboard. Send it to the
-                         player you want to play. A host can list the room publicly.
+                         players you want to play. A host can list the room publicly.
   Browse rooms         - the public rooms; pick one to join.
   Paste code and join  - copy a host's code, then press this.
-  Ready                - pick your team (point and partner, costume, colour), then Ready. When both players are
-                         ready, the match starts by itself.
+  Ready                - pick your team (point and partner, costume, colour), then Ready. The first two in line
+                         play: when both are ready, the match starts by itself. The winner stays and plays the
+                         next in line; the loser goes to the back. While you wait, you can change your team.
 
 A test build plays online for 7 days after it was built; then get the latest one from
     https://github.com/FRaccie/SFXT-Ember/releases

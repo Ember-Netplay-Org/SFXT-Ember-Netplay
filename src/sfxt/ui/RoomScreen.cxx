@@ -173,7 +173,7 @@ void RoomScreen::DrawRoom(const RoomView& view, const std::vector<RosterEntry>& 
     // Seats as Ember's tables: P1 faces P2, and P3 faces P4 on the line under them.
     for (int i = 0; i < 4; ++i) {
         const auto& seat = view.seats[i];
-        auto e = Row("seat-" + std::to_string(i), "P" + std::to_string(i + 1), {}, lobby && joined && !seat.locked && (seat.local || !seat.occupied));
+        auto e = Row("seat-" + std::to_string(i), "P" + std::to_string(i + 1), {}, lobby && joined && !seat.locked && seat.local); // seats follow the room's line
         e.hint = seat.local ? "Team" : "Sit here";
         const bool top = i < 2;
         const std::string below = top && !view.seats[i + 2].locked ? "seat-" + std::to_string(i + 2) : buttons[0];
@@ -254,7 +254,7 @@ void RoomScreen::DrawRoom(const RoomView& view, const std::vector<RosterEntry>& 
             if (!seat.occupied) {
                 v2::Text(d, in.min, in.W(), e.label, 13 * s, c.muted, HeadingFont());
                 v2::Text(d, ImVec2(in.min.x, in.min.y + 20 * s), in.W(), seat.locked ? "Locked" : "Open seat", 18 * s, c.muted, HeadingFont());
-                const char* words = seat.locked ? "Opens with 2v2" : e.enabled ? "Select to sit here" : joined ? "" : "Join a room to sit";
+                const char* words = seat.locked ? "Opens with 2v2" : joined ? "Waiting for a player" : "Join a room to sit";
                 v2::Text(d, ImVec2(in.min.x, in.max.y - 15 * s), in.W(), words, 13 * s, c.muted);
             } else {
                 d->AddRect(h.min, h.max, c.accent, 4 * s, 0, s);

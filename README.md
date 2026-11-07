@@ -2,7 +2,7 @@
 
 Rollback netplay and rooms for **Street Fighter X Tekken** (PC, 32-bit): an injected sidecar (GGPO rollback over the
 game's own mementos, in-game room screen), its launcher, and `sfxt-bridge`, which carries the match over Iroh (no port
-forwarding) or direct IP. Test builds only for now; 1v1.
+forwarding) or direct IP. Test builds only for now; rooms of up to four, winner stays (1v1 matches).
 
 - **Builds**: the Steam `SFTK.exe` and the community Fix v1.1 build, each with its own address table (`Sfxt.hxx`). Both
   peers must run the same one.
