@@ -2,8 +2,8 @@ name: Nightly
 # The nightly build: the nightly branch's head as version <x.y.z>-nightly.<date>.<commit>, packed as the zip and the
 # setup, published as the prerelease "nightly" here and in the public downloads repository FRaccie/SFXT-Ember (replaced
 # each time; here its tag moves to the commit). On every push to nightly, and each night at 03:00 UTC when nightly has
-# moved since the last one (a schedule runs this file from main, so main carries it too). The symbols zip is kept as an
-# artifact for 90 days, for crash reports.
+# moved since the last one (a schedule runs this file from main, so main carries it too). The .pdb files go to Bugsink,
+# for crash reports.
 on:
   push:
     branches: [nightly]
@@ -49,7 +49,7 @@ jobs:
           if ($skip) { "nightly already has $sha" }
       - name: Build
         if: steps.check.outputs.skip != 'true'
-        run: ./scripts/build.ps1 -VersionSuffix '${{ steps.check.outputs.suffix }}'
+        run: ./scripts/build.ps1 -Release -VersionSuffix '${{ steps.check.outputs.suffix }}'
       - name: Package
         if: steps.check.outputs.skip != 'true'
         run: ./scripts/package.ps1 -Installer
@@ -79,9 +79,11 @@ jobs:
             gh release create nightly @files --repo $env:PUBLIC_REPO --prerelease --title "Nightly $version" --notes $notes
             if ($LASTEXITCODE) { throw "publishing the nightly to $env:PUBLIC_REPO failed" }
           }
-      - uses: actions/upload-artifact@v4
+      - name: Symbols to Bugsink
         if: steps.check.outputs.skip != 'true'
-        with:
-          name: symbols-nightly-${{ github.sha }}
-          path: dist/sfxt-ember-*-symbols.zip
-          retention-days: 90
+        # Crash reports get function names; the .pdb files live in Bugsink, not in GitHub's artifact storage.
+        env:
+          SFXT_BUGSINK_TOKEN: ${{ secrets.SFXT_BUGSINK_TOKEN }}
+        run: |
+          if (-not $env:SFXT_BUGSINK_TOKEN) { "::warning::secret SFXT_BUGSINK_TOKEN is not set: symbols are not uploaded"; exit 0 }
+          ./scripts/upload-symbols.ps1
