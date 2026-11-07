@@ -36,7 +36,6 @@
 #include <imgui_impl_dx9.h>
 #include <imgui_impl_win32.h>
 #include <ggponet.h>
-#include <common/InputDelay.hxx>
 #include <common/sf4e__PacingController.hxx>
 
 #include "Expiry.hxx"
@@ -252,6 +251,15 @@ int __fastcall ReadPadsHook(BYTE* input, void* /*edx*/) {
 		++g_inputCursor;
 	}
 	return result;
+}
+
+// This peer's pad as of now. The game's own read was in the last update, a frame before the
+// input is sent, as Ember reads it at the start of the battle frame. readPads only fills the
+// pad words (+0x2C..+0x3B) from the pad manager, so the update's own read overwrites this one.
+DWORD LivePad() {
+	if (!g_padInput) return g_livePads[0];
+	g_readPads(g_padInput);
+	return reinterpret_cast<DWORD*>(g_padInput + kPadButtons)[0];
 }
 
 // On MatchStart (stdcall director) the game seeds each fighter's EmRandom (Chara actor
@@ -726,6 +734,7 @@ int g_localPort = 7001;
 int g_remotePort = 7000;
 const char* g_netStatus = "idle";
 int g_lastPing;         // the last round trip GGPO measured to this room's peer, in ms (0: none yet)
+int g_pings[16], g_pingCount; // round trips to this peer, one a second (Auto's median)
 // Time sync, as Ember's (sf4e__PacingController.hxx, continuous mode): the rift, how many
 // frames this side runs ahead of the peer, is smoothed every battle frame, and past a
 // 0.75-frame dead zone the side ahead lengthens frames by up to 3 ms (FrameLimitHook) until
@@ -1023,6 +1032,28 @@ struct GgpoCounts { int saves, loads, resims; } g_ggpoCounts;
 // log it; the first frame whose checksums differ in the two logs is the desync.
 int g_netLastFrame;
 unsigned g_netLastChecksum;
+
+// Netplay stats, one log line per 15 s window as Ember's, so a "teleporty" report can be tied to
+// rollback depth, held frames or slow frames (a battle frame whose rollback runs past 16.7 ms
+// is a hitch).
+struct NetWindow {
+	DWORD start;
+	int loads, resims, stalls, maxDepth, pingMin, pingMax;
+	double maxFrameMs;
+	void Ping(int ms) {
+		pingMin = pingMin ? (std::min)(pingMin, ms) : ms;
+		pingMax = (std::max)(pingMax, ms);
+	}
+	void Frame(double ms) {
+		maxFrameMs = (std::max)(maxFrameMs, ms);
+		if (GetTickCount() - start < 15000) return;
+		if (start)
+			Log("net: 15 s: ping %d..%d ms, delay %d, %d rollbacks (deepest %d), %d frames replayed, %d held, slowest frame %.1f ms, rift %.2f",
+			    pingMin, pingMax, g_netDelay, g_ggpoCounts.loads - loads, maxDepth, g_ggpoCounts.resims - resims, g_netStalls - stalls,
+			    maxFrameMs, g_pacer.riftFramesEma);
+		*this = {GetTickCount(), g_ggpoCounts.loads, g_ggpoCounts.resims, g_netStalls};
+	}
+} g_netWindow;
 bool g_netFought; // this battle's first FIGHT has come: GGPO steps every frame from here
 DWORD g_netRound;  // round count this match (shown in the F9 menu)
 
@@ -1170,14 +1201,17 @@ bool __cdecl GgpoSave(unsigned char** buffer, int* len, int* checksum, int frame
 	}
 	// Outside Fight a rollback is skipped or jumped over (see GgpoLoad), so a frame saved
 	// during a skipped replay holds a later state: no checksum to compare there.
-	unsigned sum = !g_netSkipSave && g_inFightRing[frame % g_inFightRing.size()] ? system.GameplayChecksum() : 0;
+	// Two peers only log it, every 10th frame: building it on every save (rollbacks included)
+	// could push a deep rollback past the frame. A sync test compares every frame.
+	const bool sumIt = !g_netMode || frame % 10 == 0;
+	unsigned sum = sumIt && !g_netSkipSave && g_inFightRing[frame % g_inFightRing.size()] ? system.GameplayChecksum() : 0;
 	*checksum = static_cast<int>(sum);
 	if (g_netMode) {
 		g_netLastFrame = frame;
-		g_netLastChecksum = sum;
+		if (sumIt) g_netLastChecksum = sum;
 		// Both peers log confirmed-frame checksums; the first frame where the two
 		// logs differ is the desync. (Logged sparsely to keep the file small.)
-		if (frame % 10 == 0) Log("net: confirmed frame %d checksum %08x (%d rollbacks)", frame, sum, g_ggpoCounts.loads);
+		if (sumIt) Log("net: confirmed frame %d checksum %08x (%d rollbacks)", frame, sum, g_ggpoCounts.loads);
 		// SFXT_STATE_DUMP=1: the hashed state of every 10th frame to %APPDATA%\sfxt\state-<session>-N.txt,
 		// one "class hexbytes" line per object, to diff two peers' logs byte by byte.
 		static const bool dump = getenv("SFXT_STATE_DUMP") != nullptr;
@@ -1260,6 +1294,7 @@ bool __cdecl GgpoLoad(unsigned char* buffer, int /*len*/) {
 bool __cdecl GgpoAdvance(int /*flags*/) {
 	++g_ggpoCounts.resims;
 	g_rollbackPeak.Replayed();
+	g_netWindow.maxDepth = (std::max)(g_netWindow.maxDepth, g_rollbackPeak.burst);
 	DWORD pads[2] = {0, 0};
 	int disconnect = 0;
 	ggpo_synchronize_input(g_ggpo, pads, sizeof(pads), &disconnect);
@@ -1400,8 +1435,6 @@ void Pace() {
 		g_pacer.OnRiftSample(stats.timesync.local_frames_behind, stats.timesync.remote_frames_behind);
 	if (g_pacer.outstandingMs < 0) g_pacer.outstandingMs = 0; // the side behind waits for the other
 	g_paceShiftMs = g_pacer.NextShiftMs();
-	if (static int n; ++n % 600 == 0)
-		Log("net: rift %.2f frames, slowed %.0f ms in all, frame %d", g_pacer.riftFramesEma, g_pacer.msSlowedTotal, g_netLastFrame);
 }
 
 int NetplayFrame(void* systemPtr) {
@@ -1422,7 +1455,7 @@ int NetplayFrame(void* systemPtr) {
 	};
 	g_netStalled = false;
 	static const bool bot = getenv("SFXT_BOT") != nullptr;
-	DWORD local = bot ? BotPads() : g_livePads[0]; // this peer's controller
+	DWORD local = bot ? BotPads() : LivePad(); // this peer's controller
 	// Outside a running round the game ignores the pads; sending none keeps the remote's
 	// predictions right there, so no rollback reaches back into a KO or an intro, whose
 	// animation-driven flow a resim does not reproduce.
@@ -1808,7 +1841,10 @@ int __fastcall UpdateHook(void* systemPtr, void* /*edx*/) {
 			g_ggpoInject = false;
 			return result;
 		}
-		return NetplayFrame(systemPtr);
+		const auto start = std::chrono::steady_clock::now();
+		int result = NetplayFrame(systemPtr);
+		g_netWindow.Frame(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+		return result;
 	}
 	// SFXT_LAB=N (one machine, a forced all-human Versus with SFXT_BOT): the netplay sim
 	// path with the bot on both pads; every 10th frame, roll back N frames and resim them,
@@ -1973,7 +2009,7 @@ void DrawNetplayMenu() {
 // peer's IP:port now; the Iroh bridge will later make it 127.0.0.1:<bridge>.
 void StartNetplay(bool host) {
 	if (g_ggpo) { ggpo_close_session(g_ggpo); g_ggpo = nullptr; }
-	g_lastPing = 0; // a new peer
+	g_lastPing = g_pingCount = 0; // a new peer
 	StopBridge();
 	if (g_useBridge) {
 		if (host) strcpy_s(g_ticket, ""); // cleared, filled from the bridge's output
@@ -2031,11 +2067,16 @@ void OpenSession(bool host) {
 	          GGPO_SUCCEEDED(ggpo_add_player(g_ggpo, &players[remoteIdx], &g_netRemoteHandle));
 	if (!ok) { g_netStatus = "add_player failed"; ggpo_close_session(g_ggpo); g_ggpo = nullptr; return; }
 	// Input delay: the player's room choice, as in Ember only for their own inputs. Auto takes
-	// it from the ping the room's session measured to this peer, as Ember's Auto picks it
-	// (never under the old fixed 2); 2 before any ping. SFXT_DELAY=N overrides.
+	// it from the median round trip the room's session measured to this peer, as UMvC3 Ember
+	// does: the one-way latency plus a frame, 2 to 4 frames, rollback covers the rest (Ember's
+	// bands gave 2-3 at 150-180 ms, rollbacks long enough to look teleporty). 2 before any
+	// ping. SFXT_DELAY=N overrides.
 	const char* delay = getenv("SFXT_DELAY");
+	std::vector<int> pings(g_pings, g_pings + (std::min)(g_pingCount, 16));
+	std::sort(pings.begin(), pings.end());
 	g_netDelay = delay ? atoi(delay) : RoomInputDelay() ? RoomInputDelay()
-	             : g_lastPing ? (std::max)(2, sf4e::AutoInputDelay(sf4e::InputDelayBand(g_lastPing))) : 2;
+	             : pings.empty() ? 2 : std::clamp(1 + (pings[pings.size() / 2] + 16) / 34, 2, 4);
+	g_netWindow = {};
 	ggpo_set_frame_delay(g_ggpo, g_netLocalHandle, g_netDelay);
 	ggpo_set_disconnect_timeout(g_ggpo, 10000); // loading screens may not Present (no idle)
 	g_netMode = g_extra = true; // a rollback must restore the fighters' tail too
@@ -2071,7 +2112,11 @@ void DrawOverlay(IDirect3DDevice9* device) {
 	if (g_netMode && g_ggpo && !g_netStepped && quiet > 30) ggpo_idle(g_ggpo, 0);
 	if (GGPONetworkStats stats{}; g_netMode && g_ggpo && GGPO_SUCCEEDED(ggpo_get_network_stats(g_ggpo, g_netRemoteHandle, &stats)) &&
 	                              stats.network.ping > 0 && stats.network.ping < 1000) // longer is a stall (a loading screen), not a route
+	{
 		g_lastPing = stats.network.ping; // the next battle's input delay
+		g_netWindow.Ping(g_lastPing);
+		if (static DWORD sampledAt; GetTickCount() - sampledAt >= 1000) sampledAt = GetTickCount(), g_pings[g_pingCount++ % 16] = g_lastPing;
+	}
 	if (g_directAccepted.exchange(false)) StartNetplay(true);
 	RoomPump();
 	if (device != g_overlayDevice) {
