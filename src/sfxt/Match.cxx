@@ -537,12 +537,17 @@ using BattleEventFn = void(__thiscall*)(void* self, void* a2);
 BattleEventFn g_battleEvent;
 
 bool g_matchOver; // the result screen was handed to the room (once per match)
+// A room match's result menu is the game's own, outside GGPO: a Rematch picked there restarts
+// the battle on that side only, a desync. Its pads stay held (MatchResultPending) until the room
+// starts the next match (Change Character, below) or closes.
+bool g_resultHeld;
 
 void __fastcall BattleEventHook(void* self, void* /*edx*/, void* a2) {
 	auto* menu = *reinterpret_cast<BYTE**>(static_cast<BYTE*>(self) + 0xA0);
 	if (menu && !g_matchOver && g_forcing) {
 		g_matchOver = true;
-		Log("match: result screen, back to the room");
+		if (!g_resultHeld) Log("match: result screen, back to the room");
+		g_resultHeld = true;
 		RoomMatchOver();
 	}
 	g_resultMenu = menu;
@@ -595,11 +600,14 @@ void HoldMenuPads(bool hold) {
 
 unsigned MenuPadHeld() { return g_menuPadHeld; }
 
+bool MatchResultPending() { return g_resultHeld; }
+
 void EnterVersus() { g_enterVersus = true; }
 
 bool TakeForcedBattle() {
 	const bool forced = g_forcedStarted;
 	g_forcedStarted = false;
+	if (forced) g_resultHeld = false;
 	return forced;
 }
 
@@ -621,6 +629,7 @@ void ForceMatch(const char* picks, const char* stage, bool allHuman) {
 		sscanf_s(item, "%7[^/]/%d/%d", p.code, static_cast<unsigned>(sizeof(p.code)), &p.costume, &p.colour);
 	}
 	g_forcing = slot > 0;
+	if (!g_forcing) g_resultHeld = false;
 	*g_stage = 0;
 	g_floor = 0;
 	if (stage) sscanf_s(stage, "%7[^/]/%d", g_stage, static_cast<unsigned>(sizeof(g_stage)), &g_floor);
