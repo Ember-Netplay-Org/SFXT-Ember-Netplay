@@ -138,6 +138,24 @@ constexpr size_t kFinishReason = 0x4D8; // time state: why the round ended (KO, 
 // reason) and in each team (+0x40..+0x80: streak, matches, rounds, wins, finish types).
 constexpr size_t kRoundsPlayed = 0x200, kHistoryBegin = 0x208, kHistoryEnd = 0x3CC, kCurrentRound = 0x4C8, kCurrentRoundEnd = 0x504;
 constexpr size_t kTeamSize = 0x304, kTeamBegin = 0x40, kTeamEnd = 0x80;
+BYTE* g_timeState; // this battle's (one reference to it is kept, below), for the match's winner
+
+// Each team's result counters (+0x40..+0x80: streak, matches, rounds, wins, finish types),
+// summed. The winner's grow over a match (rounds and wins), the loser's do not.
+// ponytail: which word is which is not mapped; the sum is, and the log shows both blocks.
+bool TeamTotals(long long (&totals)[2]) {
+	if (!g_timeState) return false;
+	auto* const* teams = reinterpret_cast<BYTE* const*>(g_timeState + 0x74);
+	if (!teams[0] || teams[1] - teams[0] < static_cast<ptrdiff_t>(2 * kTeamSize)) return false;
+	for (int side = 0; side < 2; ++side) {
+		totals[side] = 0;
+		const auto* word = reinterpret_cast<const int*>(teams[0] + side * kTeamSize + kTeamBegin);
+		for (size_t i = 0; i < (kTeamEnd - kTeamBegin) / 4; ++i) totals[side] += word[i];
+	}
+	return true;
+}
+long long g_teamStart[2];
+bool g_teamStartTaken;
 
 // The KO freeze pauses the battle clocks with a pause mask (pause object at System+0x54:
 // +0x14 mask, +0x18 release), which no memento holds and the Match director's own restore
@@ -166,6 +184,7 @@ template <class F> void ForEachExtra(System& system, F&& f) {
 				time = static_cast<BYTE*>(out[0]);
 			}
 			if (time) {
+				g_timeState = time;
 				f(time + kTimeFlags, 4); // Fight active (bit 2), freeze release (bit 4)
 				f(time + kRoundsPlayed, 4);
 				f(time + kHistoryBegin, kHistoryEnd - kHistoryBegin); // history, then the match result
@@ -788,8 +807,13 @@ char g_code[16];    // host: the room's short code ("CODE XXXX-XXXX-XXXX"), once
 std::atomic<bool> g_hasCode;
 HANDLE g_bridgeIn;  // the bridge's stdin: room lines to the peer
 std::mutex g_peerMutex;
-std::deque<std::string> g_peerLines; // "PEER " lines from the bridge, prefix stripped
+// Room lines from the bridge, "PEER [<id>] " stripped, with who sent them: on a host the guest's id
+// (1..3), on a guest 0 (the host). "!joined"/"!left" are the bridge's own: a guest came or went, or
+// (from 0) the bridge itself ended. A peer's own lines never start with "!".
+std::deque<std::pair<int, std::string>> g_peerLines;
+std::atomic<int> g_bridgeGen; // the running bridge's: an ended one's reader queues nothing more
 bool g_bridgeConnected;
+bool g_bridgeHost; // the running bridge hosts
 
 // Splits what read(buffer, size) returns into lines until it returns 0 or less.
 template <class Read> void ReadLines(Read read, void (*onLine)(std::string&)) {
@@ -805,9 +829,14 @@ template <class Read> void ReadLines(Read read, void (*onLine)(std::string&)) {
 	}
 }
 
-void QueuePeerLine(std::string& line) {
+void QueuePeerLine(int from, std::string line) {
 	std::lock_guard<std::mutex> lock(g_peerMutex);
-	g_peerLines.push_back(std::move(line));
+	g_peerLines.emplace_back(from, std::move(line));
+}
+
+// The direct link: the host's one guest is 1.
+void QueueDirectLine(std::string& line) {
+	if (line.empty() || line[0] != '!') QueuePeerLine(g_bridgeHost ? 1 : 0, std::move(line));
 }
 
 void ReadPipeLines(HANDLE out, void (*onLine)(std::string&)) {
@@ -820,12 +849,28 @@ void ReadPipeLines(HANDLE out, void (*onLine)(std::string&)) {
 	CloseHandle(out);
 }
 
-// Reads the bridge's output until it exits: the peer's room lines and its status.
-void ReadBridge(HANDLE out) {
+// Reads the bridge's output until it exits: the peers' room lines and its status.
+void ReadBridge(HANDLE out, int gen) {
+	static thread_local int mine;
+	mine = gen;
 	ReadPipeLines(out, [](std::string& line) {
+		if (g_bridgeGen != mine) return;
+		const auto id = [&](size_t at) { return atoi(line.c_str() + at); };
 		if (line.rfind("PEER ", 0) == 0) {
 			line.erase(0, 5);
-			QueuePeerLine(line);
+			int from = 0;
+			if (g_bridgeHost) { // "<id> <line>"
+				from = atoi(line.c_str());
+				const size_t space = line.find(' ');
+				line.erase(0, space == std::string::npos ? line.size() : space + 1);
+			}
+			if (!line.empty() && line[0] != '!') QueuePeerLine(from, std::move(line));
+		} else if (line.rfind("JOINED ", 0) == 0 || line.rfind("LEFT ", 0) == 0) {
+			Log("bridge: %s", line.c_str());
+			QueuePeerLine(id(line.find(' ') + 1), line[0] == 'J' ? "!joined" : "!left");
+		} else if (line == "FULL") {
+			g_netStatus = "the room is full";
+			Log("bridge: the room is full");
 		} else if (line.rfind("CODE ", 0) == 0) {
 			strncpy_s(g_code, line.c_str() + 5, _TRUNCATE);
 			g_hasCode = true;
@@ -838,7 +883,9 @@ void ReadBridge(HANDLE out) {
 			Log("bridge: %s", line.c_str());
 		}
 	});
+	if (g_bridgeGen != gen) return;
 	g_bridgeConnected = false;
+	QueuePeerLine(0, "!left"); // the bridge ended: a guest's host is gone, a host's room with it
 }
 
 // The public rooms from the last `sfxt-bridge list`, "ROOM " stripped.
@@ -883,8 +930,10 @@ void ReadSocket(SOCKET s) {
 	}
 	g_bridgeConnected = true;
 	Log("direct: room link up with %s", g_remoteIp);
-	ReadLines([s](char* buffer, int size) { return recv(s, buffer, size, 0); }, QueuePeerLine);
+	if (g_bridgeHost) QueuePeerLine(1, "!joined");
+	ReadLines([s](char* buffer, int size) { return recv(s, buffer, size, 0); }, QueueDirectLine);
 	g_bridgeConnected = false;
+	QueuePeerLine(g_bridgeHost ? 1 : 0, "!left");
 	Log("direct: room link closed");
 }
 
@@ -994,6 +1043,8 @@ bool SpawnBridge(bool host) {
 	if (g_bridgeIn) CloseHandle(g_bridgeIn);
 	g_bridgeIn = inWrite;
 	g_bridgeConnected = g_hasCode = false;
+	g_bridgeHost = host;
+	const int gen = ++g_bridgeGen;
 	{
 		std::lock_guard<std::mutex> lock(g_peerMutex);
 		g_peerLines.clear();
@@ -1008,7 +1059,7 @@ bool SpawnBridge(bool host) {
 			}
 		}
 	}
-	std::thread(ReadBridge, readPipe).detach();
+	std::thread(ReadBridge, readPipe, gen).detach();
 	return true;
 }
 
@@ -1024,6 +1075,7 @@ void StopBridge() {
 	}).detach();
 	g_bridgeProc = nullptr;
 	g_hasCode = false;
+	++g_bridgeGen; // its reader's last lines are for no room
 }
 
 struct GgpoCounts { int saves, loads, resims; } g_ggpoCounts;
@@ -1087,7 +1139,7 @@ void FinalizeChecksums(int now) {
 		Log("net: final frame %d checksum %08x (%d rollbacks)", c.frame, c.sum, g_ggpoCounts.loads);
 		char line[64];
 		sprintf_s(line, "sum %d %d %08x", g_netBattleNo, c.frame, c.sum);
-		PeerSend(line);
+		RoomSendOpponent(line);
 		if (auto it = g_peerSums.find({g_netBattleNo, c.frame}); it != g_peerSums.end()) {
 			if (it->second != c.sum) Desync(c, it->second);
 			g_peerSums.erase(it);
@@ -1397,7 +1449,7 @@ bool __cdecl GgpoEvent(GGPOEvent* e) {
 			g_netStatus = "peer disconnected";
 			g_netMode = false;
 			// Only a battle's session: a lobby one is not idled through loading screens, and is replaced anyway.
-			if (g_netStepped) g_peerLost = "your opponent disconnected";
+			if (g_netStepped && g_netBattle) g_peerLost = "your opponent disconnected";
 			break;
 		case GGPO_EVENTCODE_TIMESYNC:
 			// Only logged: NetplayFrame paces on the rift, which sees a gap this event ignores.
@@ -1548,6 +1600,8 @@ int NetplayFrame(void* systemPtr) {
 	int result = NetSimUpdate(systemPtr);
 	g_ggpoInject = false;
 	ggpo_advance_frame(g_ggpo);
+	if (!g_teamStartTaken && (g_teamStartTaken = TeamTotals(g_teamStart))) // the match's start, for its winner
+		Log("match: team counters at the start P1 %lld, P2 %lld", g_teamStart[0], g_teamStart[1]);
 	HudResync();
 	SyncSounds();
 	g_netStepping = false;
@@ -1863,6 +1917,8 @@ int __fastcall UpdateHook(void* systemPtr, void* /*edx*/) {
 		g_inputs.clear();
 		g_extraState.clear();
 		g_actionComponents.clear();
+		g_timeState = nullptr;
+		g_teamStartTaken = false;
 		g_hud = nullptr;
 		g_hudSaved.reset();
 		ResetSounds();
@@ -1878,10 +1934,7 @@ int __fastcall UpdateHook(void* systemPtr, void* /*edx*/) {
 		// Both peers enter the room's match with the overlay closed and the menu pads live,
 		// whatever F10 state each player left it in.
 		// Also after the old session timed out: a peer that loads first has already left it.
-		if (forced && g_ggpo) {
-			++g_netBattleNo;
-			OpenSession(g_netHost);
-		}
+		if (forced && g_ggpo) OpenSession(g_netHost); // g_netBattleNo: the room's match (NetSetBattle)
 		if (forced && g_roomOpen) {
 			HoldMenuPads(g_roomOpen = false);
 			Log("room: overlay closed for the match");
@@ -2187,9 +2240,9 @@ void DrawOverlay(IDirect3DDevice9* device) {
 	lastStalls = g_netStalls;
 	if (g_peerLost) {
 		Log("netplay: %s", g_peerLost);
-		NetLeave();
-		RoomPeerLost(g_peerLost);
 		g_netBattle = false; // the rest of this battle is local, even if a new room opens meanwhile
+		if (RoomPeerLost(g_peerLost)) OpenSession(g_netHost); // the room goes on: a fresh session for its next match
+		else NetLeave();
 		g_peerLostShown = g_peerLost;
 		g_peerLostAt = GetTickCount();
 		g_peerLost = nullptr;
@@ -2262,7 +2315,7 @@ void DrawOverlay(IDirect3DDevice9* device) {
 		ImGui::SetNextWindowBgAlpha(0.6f);
 		ImGui::Begin("sfxt", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
 		                                  ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing);
-		ImGui::TextColored({1, 0.77f, 0.38f, 1}, "The room closed: %s. Pause to leave the match.", g_peerLostShown);
+		ImGui::TextColored({1, 0.77f, 0.38f, 1}, "Match over: %s. Pause to leave the match.", g_peerLostShown);
 		ImGui::End();
 	} else if (!g_roomOpen && (g_stress || g_watch)) {
 		ImGui::SetNextWindowPos({io.DisplaySize.x * 0.5f, io.DisplaySize.y - 8}, ImGuiCond_Always, {0.5f, 1});
@@ -2462,6 +2515,7 @@ void CloseRoomOverlay() {
 void NetHost() {
 	if (g_useBridge) return StartNetplay(true);
 	Winsock();
+	g_bridgeHost = true;
 	LocalAddress(g_ticket, sizeof g_ticket);
 	g_localPort = g_remotePort = kDirectPort;
 	g_netStatus = "waiting for P2 (direct)";
@@ -2481,6 +2535,7 @@ void NetJoin(const char* ticket) {
 	in_addr ip{};
 	g_useBridge = inet_pton(AF_INET, g_ticket, &ip) != 1; // an IPv4 address joins directly
 	if (!g_useBridge) {
+		g_bridgeHost = false;
 		strcpy_s(g_remoteIp, g_ticket);
 		g_localPort = g_remotePort = kDirectPort;
 		Log("direct: joining %s, TCP+UDP %d", g_remoteIp, kDirectPort);
@@ -2514,7 +2569,9 @@ bool NetConnected() { return g_bridgeConnected; }
 
 void PeerSend(const std::string& line) {
 	std::string out = line + "\n";
-	if (!g_useBridge) {
+	if (!g_useBridge) { // one peer: "@<id> " is for it, "!" lines are the bridge's
+		if (line.rfind('!', 0) == 0) return;
+		if (line.rfind('@', 0) == 0) out.erase(0, (std::min)(out.find(' ') + 1, out.size() - 1));
 		std::lock_guard<std::mutex> lock(g_peerMutex);
 		if (g_peerSocket == INVALID_SOCKET) g_unsent += out;
 		else send(g_peerSocket, out.data(), static_cast<int>(out.size()), 0);
@@ -2537,12 +2594,50 @@ void NetPeerChecksum(int battle, int frame, unsigned sum) {
 	if (g_peerSums.size() < 256) g_peerSums[{battle, frame}] = sum;
 }
 
-bool PeerReceive(std::string& line) {
+bool PeerReceive(int& from, std::string& line) {
 	std::lock_guard<std::mutex> lock(g_peerMutex);
 	if (g_peerLines.empty()) return false;
-	line = std::move(g_peerLines.front());
+	from = g_peerLines.front().first;
+	line = std::move(g_peerLines.front().second);
 	g_peerLines.pop_front();
 	return true;
+}
+
+void NetPair(int a, int b) {
+	char line[32];
+	if (a < 0 || b < 0) strcpy_s(line, "!pair");
+	else sprintf_s(line, "!pair %d %d", a, b);
+	if (g_useBridge && g_bridgeHost) PeerSend(line);
+}
+
+void NetSetSide(bool p1) {
+	g_lastPing = g_pingCount = 0; // pings to the last opponent
+	OpenSession(p1);
+}
+
+void NetSetBattle(int match) { g_netBattleNo = match; }
+
+// The room's match reached its result screen: the rest of the battle is local (nothing in it needs
+// the opponent), so its session can go to the next opponent.
+void NetEndBattle() { g_netBattle = false; }
+
+int NetMatchWinner() {
+	long long end[2];
+	if (!g_teamStartTaken || !TeamTotals(end)) {
+		Log("match: winner unknown (no team counters)");
+		return -1;
+	}
+	const long long p1 = end[0] - g_teamStart[0], p2 = end[1] - g_teamStart[1];
+	Log("match: team counters grew P1 %lld, P2 %lld", p1, p2);
+	// The blocks themselves, word by word, to map which word is the wins from test matches.
+	auto* const* teams = reinterpret_cast<BYTE* const*>(g_timeState + 0x74);
+	for (int side = 0; side < 2; ++side) {
+		std::string words;
+		const auto* word = reinterpret_cast<const int*>(teams[0] + side * kTeamSize + kTeamBegin);
+		for (size_t i = 0; i < (kTeamEnd - kTeamBegin) / 4; ++i) words += " " + std::to_string(word[i]);
+		Log("match: P%d team +0x%x..:%s", side + 1, static_cast<unsigned>(kTeamBegin), words.c_str());
+	}
+	return p1 == p2 ? -1 : p1 > p2 ? 0 : 1;
 }
 
 } // namespace sfxt

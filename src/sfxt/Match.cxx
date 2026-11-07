@@ -305,6 +305,7 @@ void LogSetting(const BYTE* data) {
 // is the match's, so both peers build the same battle whatever their saves and options
 // hold. The host assigns its Setting into a StartLoad message and serializes that; the guest
 // deserializes into a fresh StartLoad and assigns its Setting (message +0xC) over its own.
+// The match's P1 player has the host's part here (the room's host may not be playing).
 // Stream: +0xC 0 write / 1 read, +0x10 cursor, +0x14 bytes written, +0x18 the buffer (the
 // string reader 0xB44230 bounds the cursor against it, so it must be inline).
 constexpr DWORD kStreamMax = 0x7D0;
@@ -330,7 +331,7 @@ void AssignSetting(BYTE* to, const BYTE* from) {
 
 void SyncSetting(BYTE* data) {
 	using SerializeFn = void(__thiscall*)(BYTE* message, SettingStream* stream);
-	if (RoomHost()) {
+	if (RoomLeads()) {
 		StartLoad message;
 		AssignSetting(message.Setting(), data);
 		SettingStream stream{};
@@ -347,7 +348,7 @@ void SyncSetting(BYTE* data) {
 	const DWORD start = GetTickCount();
 	while (!RoomTakeSetting(hex)) {
 		if (GetTickCount() - start > 20000) {
-			Log("match: no Battle::Setting from the host in 20 s, keeping the local one");
+			Log("match: no Battle::Setting from P1 in 20 s, keeping the local one");
 			return;
 		}
 		Sleep(5);
@@ -360,11 +361,11 @@ void SyncSetting(BYTE* data) {
 	reinterpret_cast<SerializeFn>(Rebase(g_build->startLoadRead))(message.bytes, &stream);
 	const long read = static_cast<long>(stream.cursor - stream.data);
 	if (read != static_cast<long>(hex.size() / 2)) {
-		Log("match: the host's Battle::Setting read back %ld of %zu bytes: keeping the local one", read, hex.size() / 2);
+		Log("match: P1's Battle::Setting read back %ld of %zu bytes: keeping the local one", read, hex.size() / 2);
 		return;
 	}
 	AssignSetting(data, message.Setting());
-	Log("match: took the host's Battle::Setting (%ld bytes)", read);
+	Log("match: took P1's Battle::Setting (%ld bytes)", read);
 }
 
 void __fastcall StartedHook(void* mode, void* /*edx*/, void* message) {
