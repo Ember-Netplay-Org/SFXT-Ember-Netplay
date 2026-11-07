@@ -49,7 +49,7 @@ jobs:
           if ($skip) { "nightly already has $sha" }
       - name: Build
         if: steps.check.outputs.skip != 'true'
-        run: ./scripts/build.ps1 -VersionSuffix '${{ steps.check.outputs.suffix }}'
+        run: ./scripts/build.ps1 -Release -VersionSuffix '${{ steps.check.outputs.suffix }}'
       - name: Package
         if: steps.check.outputs.skip != 'true'
         run: ./scripts/package.ps1 -Installer

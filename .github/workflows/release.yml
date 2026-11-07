@@ -31,7 +31,7 @@ jobs:
           $version = (Select-String CMakeLists.txt -Pattern 'set\(SFXT_VERSION "([0-9.]+)"\)').Matches[0].Groups[1].Value
           if ('${{ github.ref_name }}' -ne "v$version") { throw "tag ${{ github.ref_name }} but CMakeLists.txt says $version" }
       - name: Build
-        run: ./scripts/build.ps1
+        run: ./scripts/build.ps1 -Release
       - name: Package
         run: ./scripts/package.ps1 -Installer
       - name: Draft release
