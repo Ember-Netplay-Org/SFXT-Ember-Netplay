@@ -125,7 +125,7 @@ void NetJoin(const char* ticket);
 void NetLeave();
 // The host's short room code once the code service has it, else its ticket.
 const char* NetTicket();
-// Host: "<version> <name>" lists the room publicly until its player is in; empty unlists it.
+// Host: "<version> <name>" lists the room publicly while it has an open seat; empty unlists it.
 void NetPublic(const std::string& about);
 // The public room list: List starts a fetch, RoomList copies the last one's
 // "<code> <players>/<capacity> <age> <version> <name>" lines (false while one runs).
@@ -135,9 +135,22 @@ const char* NetStatus();
 bool NetConnected();
 // The peer's final checksum of a battle frame ("sum" room line): compared with this side's.
 void NetPeerChecksum(int battle, int frame, unsigned sum);
-// Room lines to and from the peer over the bridge's reliable stream.
+// Room lines over the bridge's reliable streams. A host's line goes to every guest, or with
+// "@<id> " to that one; a guest's to the host. Received lines carry who sent them: a guest's id
+// (1..3) on the host, 0 (the host) on a guest. "!joined"/"!left" are the bridge's: a guest came
+// or went, or (from 0) the bridge itself ended.
 void PeerSend(const std::string& line);
-bool PeerReceive(std::string& line);
+bool PeerReceive(int& from, std::string& line);
+// Host: GGPO goes between members a and b of the room (0 is the host), or no one (-1).
+void NetPair(int a, int b);
+// This player's side in the room's next match (P1 or P2): a fresh session for it if it changed.
+void NetSetSide(bool p1);
+// The room's match number, which tags the desync check's sums (both players of a match share it).
+void NetSetBattle(int match);
+// At a room match's result screen: the side that won it (0 P1, 1 P2), -1 when unknown.
+int NetMatchWinner();
+// A room match reached its result screen: the rest of that battle runs without the opponent.
+void NetEndBattle();
 
 // The next Versus match: picks "RYU/1/1,KEN,KAZ,JIN" (slots 0..3), stage "ELV/0",
 // and whether every player is human (netplay). Null picks clears it.
@@ -157,9 +170,12 @@ void OpenRoomOverlay();
 void CloseRoomOverlay();
 // A room match reached its result screen: the room takes over again (Room.cxx).
 void RoomMatchOver();
-// The opponent is gone (a battle's session disconnected, or the peer never loaded it):
-// the room closes and stops forcing matches. The caller has ended the session (NetLeave).
-void RoomPeerLost(const char* why);
+// The opponent is gone (a battle's session disconnected, or the peer never loaded it): the room
+// stops forcing matches. True when the room goes on (its other members are still there), false
+// when it closed and the caller ends the session (NetLeave).
+bool RoomPeerLost(const char* why);
+// A line for this match's opponent (the host passes a guest's on to the other guest).
+void RoomSendOpponent(const std::string& line);
 // This battle is a netplay match in progress (Sidecar.cxx): Start does not pause it.
 bool NetplayBattle();
 // Battle input ran (a fight is on): stop driving the select screens.
