@@ -27,6 +27,20 @@ if (-not (Test-Path $cli)) {
 $files = "$build\sfxt\SfxtSidecar.pdb", "$build\sfxt\SfxtLauncher.pdb"
 foreach ($f in $files) { if (-not (Test-Path $f)) { throw 'build first: scripts\build.ps1' } }
 
+# Each .pdb must belong to the image that ships: the same GUID and age. A crash report finds its .pdb by that ID, so a
+# .pdb from another build (a stale one left in out\) would give wrong function names. The log keeps the IDs.
+function Get-DebugId([string]$file) {
+    $text = & $cli debug-files check $file 2>&1 | Out-String
+    if ($text -notmatch 'Debug ID:\s+(\S+)') { throw "no debug ID in $file`n$text" }
+    $Matches[1]
+}
+foreach ($name in 'SfxtSidecar', 'SfxtLauncher') {
+    $image = Get-DebugId (Get-ChildItem "$build\sfxt\$name.*" -Include *.dll, *.exe | Select-Object -First 1).FullName
+    $symbols = Get-DebugId "$build\sfxt\$name.pdb"
+    Write-Host "$name image $image, pdb $symbols"
+    if ($image -ne $symbols) { throw "$name.pdb ($symbols) is not the debug file of the built image ($image): build again" }
+}
+
 $env:SENTRY_AUTH_TOKEN = $token
 try {
     & $cli --url $Url debug-files upload --org sfxt --project $Project --wait @files

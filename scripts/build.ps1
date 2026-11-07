@@ -2,11 +2,12 @@ param(
     [string]$Vcpkg = $env:VCPKG_ROOT,
     [string]$Config = 'RelWithDebInfo',
     [switch]$Clean,
+    [switch]$Release,                          # a build that is shipped (CI nightlies and releases): linked from scratch, see below
     [string]$VersionSuffix = '',               # a nightly's -nightly.<date>.<commit>; empty for a release
     [string]$Configure = $env:SFXT_CONFIGURE   # a configure wrapper called as <wrapper> <cmake.exe> <args> (a lab's caches)
 )
 # Builds the sidecar (SfxtSidecar.dll), the launcher (SfxtLauncher.exe) and the bridge (sfxt-bridge.exe) into out\.
-#   scripts\build.ps1 [-Vcpkg <vcpkg root>] [-Config RelWithDebInfo|Debug] [-Clean] [-VersionSuffix -nightly.<date>.<commit>]
+#   scripts\build.ps1 [-Vcpkg <vcpkg root>] [-Config RelWithDebInfo|Debug] [-Clean] [-Release] [-VersionSuffix -nightly.<date>.<commit>]
 # Needs Visual Studio 2022 or newer with the C++ workload, CMake and Ninja (both come with it), vcpkg, and Rust (cargo).
 # The CMake project is SF4 Ember Netplay's (the ember submodule), with this checkout added and its vcpkg.json installed.
 $ErrorActionPreference = 'Stop'
@@ -53,6 +54,12 @@ $configureArgs = @('-S', "$root\ember", '-B', $build, '-G', 'Ninja', "-DCMAKE_MA
     "-DCMAKE_TOOLCHAIN_FILE=$Vcpkg\scripts\buildsystems\vcpkg.cmake", '-DVCPKG_TARGET_TRIPLET=x86-windows-wchar-filenames',
     "-DVCPKG_MANIFEST_DIR=$root", "-DSFXT_SOURCE_DIR=$root", "-DSFXT_VERSION_SUFFIX=$VersionSuffix",
     '-DBUILD_TESTING=OFF', '-DSF4E_BUILD_IROH_HELPER=OFF', '-DSF4E_BUILD_DISCORD=OFF')
+# A shipped build is linked from scratch and reproducibly. CMake's default for RelWithDebInfo is an incremental link, which
+# keeps the .pdb's GUID from build to build and only counts its age up: two builds that differ in their code then share
+# one GUID, and a crash server that keys debug files by GUID (Bugsink does) symbolicates a later build with an older
+# build's .pdb. /INCREMENTAL:NO makes a new .pdb each link; /Brepro derives its GUID from the image, so a build
+# has the GUID of its own code, and the same code the same GUID. Developer builds stay incremental (much faster).
+if ($Release) { foreach ($kind in 'EXE', 'SHARED', 'MODULE') { $configureArgs += "-DCMAKE_${kind}_LINKER_FLAGS_RELWITHDEBINFO=/debug /INCREMENTAL:NO /Brepro" } }
 if ($Configure) { & $Configure $cmake @configureArgs } else { & $cmake @configureArgs }
 if ($LASTEXITCODE) { throw 'configure failed' }
 Write-Host '== SfxtSidecar.dll and SfxtLauncher.exe'
