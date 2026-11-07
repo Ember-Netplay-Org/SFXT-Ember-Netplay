@@ -420,6 +420,7 @@ void __fastcall GetLastCharaHook(void* setting, void* /*edx*/, unsigned slot, BY
 // START/decide) is bit 0x40 (pad log, Community v1.1).
 constexpr size_t kPadEntry = 56, kPadWords = 14;
 constexpr DWORD kConfirm = 0x40;
+constexpr DWORD kStart = 0x4000; // pause (pad log: pressed, then the battle froze)
 
 void EnterVersusNow(DWORD* entry);
 
@@ -476,6 +477,11 @@ void __stdcall PadUpdateHook(BYTE* manager) {
 		entry[2] |= g_confirm;
 		entry[4] |= g_confirm;
 	}
+	// Start pauses Versus on this machine alone: in a netplay battle the other kept playing
+	// and the two never matched again (a frozen checksum in a player's log).
+	if (NetplayBattle())
+		for (int i = 0; i < 4; ++i)
+			for (int word : {1, 2, 4}) entry[i * kPadEntry / 4 + word] &= ~kStart;
 }
 
 // Main menu: its SceneMgr exists while it runs (all 8 MainMenuEvent variants construct it).

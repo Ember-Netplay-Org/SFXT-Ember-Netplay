@@ -42,6 +42,8 @@ struct RoomView {
     Phase phase = Phase::Lobby;
     // The host lists its room publicly.
     bool isPublic = false;
+    // This player's input delay in frames, 0 = Auto (from the ping).
+    int delay = 0;
     // The public rooms, while a fetch runs, and this game's version to compare theirs with.
     std::vector<ListedRoom> rooms;
     bool listing = false;
@@ -51,9 +53,11 @@ struct RosterEntry { std::string code, name; };
 // SFxT's 50 PC fighters by the game's table codes (the strings next to its
 // character table 0x1346F70). The game's own table replaces it at runtime later.
 const std::vector<RosterEntry>& DefaultRoster();
+// Ember's V2 look in SFxT's red; once, before the first frame.
+void UseLook();
 
 struct Action {
-    enum class Kind { Sit, Stand, SetPick, Ready, SetRules, SetStage, Start, CopyTicket, PasteTicket, Close, Browse, SetPublic };
+    enum class Kind { Sit, Stand, SetPick, Ready, SetRules, SetStage, Start, CopyTicket, PasteTicket, Close, Browse, SetPublic, SetDelay };
     Kind kind;
     int seat = -1;
     Pick pick;
@@ -62,6 +66,8 @@ struct Action {
     bool ready = false;
     // SetStage's stage, PasteTicket's clipboard text or a listed room's code.
     std::string text;
+    // SetDelay's frames, 0 = Auto.
+    int delay = 0;
 };
 
 class RoomScreen {

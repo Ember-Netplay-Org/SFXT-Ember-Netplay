@@ -32,8 +32,11 @@ struct Build {
 	// Battle input: reads every slot's pad buttons for one frame into this+0x2c
 	// (4 slots x 32-bit button mask), from the global pad manager.
 	uintptr_t readPads;
-	// Battle::Sound::ControlComponent::Play: every battle voice and sound effect.
-	uintptr_t soundPlay;
+	// Sound::Detail::Actor (thiscall), which every battle voice and sound effect goes
+	// through: Play(category, a, b, cue, e) -> handle (category | player << 8 | serial << 16,
+	// 0 on failure), Stop(handle), IsPlaying(handle), Cue(handle) (the cue, or -1 once stopped),
+	// and its destructor.
+	uintptr_t soundPlay, soundStop, soundPlaying, soundCue, soundActorDtor;
 	// VersusMode::ModeEvent's CharaSelectEvent::Finished handler: copies the four
 	// select slots into the Battle::Request (characters, costume, colour, gems).
 	uintptr_t versusCharaFinished;
@@ -105,6 +108,9 @@ struct Build {
 	uintptr_t globalRngSeeds[2];
 	const MementoEntry* mementos;
 	size_t mementoCount;
+	// The frame's end (thiscall, a float): Present, then MT Framework's limiter on this - 0x5D8,
+	// which spins until its period (+0x5F8, float seconds) after its last exit (+0x5F0, QPC).
+	uintptr_t frameEnd;
 };
 
 // %APPDATA%\\sfxt\\sfxt.log, one line per call (Sidecar.cxx).
@@ -146,6 +152,11 @@ void OpenRoomOverlay();
 void CloseRoomOverlay();
 // A room match reached its result screen: the room takes over again (Room.cxx).
 void RoomMatchOver();
+// The opponent is gone (a battle's session disconnected, or the peer never loaded it):
+// the room closes and stops forcing matches. The caller has ended the session (NetLeave).
+void RoomPeerLost(const char* why);
+// This battle is a netplay match in progress (Sidecar.cxx): Start does not pause it.
+bool NetplayBattle();
 // Battle input ran (a fight is on): stop driving the select screens.
 void MatchBattleStarted();
 // True once per Versus battle the room forced (VersusEvent::Started ran with forced
