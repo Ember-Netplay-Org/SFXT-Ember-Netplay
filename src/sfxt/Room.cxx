@@ -38,6 +38,8 @@ struct Room {
 	int Local() const { return host ? 0 : 1; }
 	int Remote() const { return host ? 1 : 0; }
 } g_room;
+std::string g_closed; // why the last room closed by itself, until another opens
+int g_roomDelay;      // this player's input delay choice, 0 = Auto (OpenSession)
 
 // FNV-1a over a file: enough to tell two copies of the game data apart.
 // ponytail: not a cryptographic hash; it only has to catch honest mismatches.
@@ -184,6 +186,7 @@ void Open(bool host, const std::string& ticket) {
 		return;
 	}
 	g_room = {};
+	g_closed.clear();
 	g_room.open = true;
 	g_room.host = host;
 	Member& me = g_room.seats[g_room.Local()];
@@ -205,12 +208,14 @@ void Open(bool host, const std::string& ticket) {
 void AutoRoom() {
 	static const char* mode = getenv("SFXT_ROOM");
 	static int frames;
+	static bool opened; // once: a room that closes stays closed
 	if (!mode) return;
 	if (!g_room.open) {
-		if (++frames < 2400) return; // past boot loading (the asset integrity check has failed when the room started during it)
+		if (opened || ++frames < 2400) return; // past boot loading (the asset integrity check has failed when the room started during it)
 		if (!strcmp(mode, "host")) Open(true, "");
 		else if (!strncmp(mode, "join:", 5)) Open(false, mode + 5);
 		else mode = nullptr;
+		opened = true;
 		return;
 	}
 	Member& me = g_room.seats[g_room.Local()];
@@ -233,7 +238,16 @@ void RoomMatchOver() {
 	OpenRoomOverlay();
 }
 
+void RoomPeerLost(const char* why) {
+	if (!g_room.open) return;
+	Log("room: closed, %s", why);
+	ForceMatch(nullptr, nullptr, false); // the rest of this battle, and the next Versus, are the game's own
+	g_room = {};
+	g_closed = why;
+}
+
 bool RoomHost() { return g_room.host; }
+int RoomInputDelay() { return g_roomDelay; }
 
 void RoomSendSetting(const std::string& hex) { PeerSend("setting " + hex); }
 
@@ -263,6 +277,7 @@ ui::RoomView RoomViewNow() {
 	view.phase = g_room.started ? ui::Phase::Starting : ui::Phase::Lobby;
 	const std::string notice = !expiry::Reason().empty() ? expiry::Reason() : expiry::Incompatible();
 	view.status = !g_room.open && !notice.empty()  ? notice
+	              : !g_room.open && !g_closed.empty() ? "The room closed: " + g_closed + "."
 	              : !g_room.open                    ? "Host a room, browse the public ones, or paste a code to join."
 	              : g_room.started                  ? "Match set: starting Versus."
 	              : !g_room.seats[g_room.Remote()].present ? std::string("Waiting for the other player (") + NetStatus() + ")"
@@ -280,6 +295,7 @@ ui::RoomView RoomViewNow() {
 	}
 	view.seats[2].locked = view.seats[3].locked = true;
 	view.isPublic = g_room.listed;
+	view.delay = g_roomDelay;
 	view.version = Version();
 	std::vector<std::string> lines;
 	view.listing = !NetRoomList(lines);
@@ -336,6 +352,10 @@ void RoomHandle(const std::vector<ui::Action>& actions) {
 			g_room.listed = a.ready;
 			NetPublic(g_room.listed ? Version() + " " + me.name : "");
 			Log("room: %s", g_room.listed ? "public" : "private");
+			break;
+		case ui::Action::Kind::SetDelay:
+			g_roomDelay = a.delay;
+			Log("room: input delay %s", a.delay ? std::to_string(a.delay).c_str() : "auto");
 			break;
 		case ui::Action::Kind::Stand: // phase 1: standing up leaves the room, back to Host / Paste ticket
 			if (g_room.started) break;
