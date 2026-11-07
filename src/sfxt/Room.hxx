@@ -1,8 +1,9 @@
 #pragma once
-// The SFxT room, phase 1 (docs/design/SFXT_ROOM.md): two seats over the netplay
-// bridge, host-authoritative. The host sits in seat 0 (P1 side), the joiner in seat 1.
-// Each player picks a team in the room; when both are ready the host starts and both
-// sidecars force that match (picks, stage, both players human) into the next Versus.
+// The SFxT room (docs/design/SFXT_ROOM.md): up to four members over the netplay bridge's
+// star (the host and three guests), host-authoritative, winner stays. The members wait in a
+// line; its first two play (P1, P2), each with the team they picked in the room. When both
+// are ready the host starts, and their sidecars force that match (picks, stage, both players
+// human) into the next Versus. The winner stays at the front, the loser goes to the back.
 #include <string>
 #include <vector>
 
@@ -12,9 +13,9 @@ namespace sfxt {
 
 // Read the peer's room lines and act on them; call once a frame.
 void RoomPump();
-// The match's Battle::Setting (Match.cxx): the host sends its own serialized, the guest
-// takes the host's (pumps the room lines; false until it has come).
-bool RoomHost();
+// The match's Battle::Setting (Match.cxx): its P1 player sends its own serialized, P2 takes
+// P1's (pumps the room lines; false until it has come).
+bool RoomLeads();
 void RoomSendSetting(const std::string& hex);
 // This player's input delay choice in frames, 0 = Auto.
 int RoomInputDelay();
