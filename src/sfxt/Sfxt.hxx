@@ -145,6 +145,9 @@ void HoldMenuPads(bool hold);
 // The game's four menu pads' held buttons this frame, read before HoldMenuPads blanks them
 // (up 1, down 2, left 4, right 8, confirm 0x40, back 0x80): the room's menus read these.
 unsigned MenuPadHeld();
+// A room match is on its result screen, whose menu must not take this player's input (a
+// Rematch there restarts the battle on one side only): the menu pads stay held for it.
+bool MatchResultPending();
 // Enter Versus from the main menu, or take Change Character on the result screen (room start).
 void EnterVersus();
 // The sidecar's room overlay opens (the main menu's online item, the result screen).

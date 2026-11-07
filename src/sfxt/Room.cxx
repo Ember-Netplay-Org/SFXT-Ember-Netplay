@@ -360,6 +360,7 @@ void RoomHandle(const std::vector<ui::Action>& actions) {
 		case ui::Action::Kind::Stand: // phase 1: standing up leaves the room, back to Host / Paste ticket
 			if (g_room.started) break;
 			NetLeave();
+			ForceMatch(nullptr, nullptr, false); // a result screen's menu is this player's again
 			g_room = {};
 			break;
 		case ui::Action::Kind::Start:
