@@ -28,6 +28,7 @@
 #include <sstream>
 
 #include "Expiry.hxx"
+#include "Reports.hxx"
 #include "Sfxt.hxx"
 
 namespace sfxt {
@@ -272,6 +273,7 @@ void Finish(int won) {
 void Close(const std::string& why) {
 	if (!g_room.open) return;
 	Log("room: closed, %s", why.c_str());
+	reports::Problem("room closed", why);
 	ForceMatch(nullptr, nullptr, false); // the rest of this battle, and the next Versus, are the game's own
 	NetLeave();
 	g_room = {};
@@ -493,6 +495,10 @@ void RoomMatchOver() {
 	// there too (Change Character); both players reach the screen on the same synced frame.
 	const int won = NetMatchWinner();
 	NetEndBattle();
+	// Each match a player played, with the log: its winner, counters, rollbacks and the room's line.
+	reports::Problem(won < 0 ? "room match, winner unknown" : "room match",
+	                 "match " + std::to_string(g_room.match) + ": " + NameOf(g_room.players[0]) + " vs " + NameOf(g_room.players[1]) + ", " +
+	                     (won < 0 ? std::string("winner unknown") : "P" + std::to_string(won + 1) + " won") + " (" + (g_room.host ? "host" : "guest") + ")");
 	g_room.Self().ready = false;
 	if (g_room.host) {
 		Finish(won);
@@ -508,6 +514,7 @@ void RoomMatchOver() {
 bool RoomPeerLost(const char* why) {
 	if (!g_room.open) return false;
 	Log("room: match %d ended, %s", g_room.match, why);
+	if (g_room.Playing()) reports::Problem("room match abandoned", "match " + std::to_string(g_room.match) + ": " + why);
 	ForceMatch(nullptr, nullptr, false); // the rest of this battle, and the next Versus, are the game's own
 	if (g_room.Playing()) {
 		g_room.Self().ready = false;

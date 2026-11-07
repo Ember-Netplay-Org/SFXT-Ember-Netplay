@@ -1600,7 +1600,8 @@ int NetplayFrame(void* systemPtr) {
 	int result = NetSimUpdate(systemPtr);
 	g_ggpoInject = false;
 	ggpo_advance_frame(g_ggpo);
-	if (!g_teamStartTaken) g_teamStartTaken = TeamTotals(g_teamStart); // the match's start, for its winner
+	if (!g_teamStartTaken && (g_teamStartTaken = TeamTotals(g_teamStart))) // the match's start, for its winner
+		Log("match: team counters at the start P1 %lld, P2 %lld", g_teamStart[0], g_teamStart[1]);
 	HudResync();
 	SyncSounds();
 	g_netStepping = false;
@@ -2628,6 +2629,14 @@ int NetMatchWinner() {
 	}
 	const long long p1 = end[0] - g_teamStart[0], p2 = end[1] - g_teamStart[1];
 	Log("match: team counters grew P1 %lld, P2 %lld", p1, p2);
+	// The blocks themselves, word by word, to map which word is the wins from test matches.
+	auto* const* teams = reinterpret_cast<BYTE* const*>(g_timeState + 0x74);
+	for (int side = 0; side < 2; ++side) {
+		std::string words;
+		const auto* word = reinterpret_cast<const int*>(teams[0] + side * kTeamSize + kTeamBegin);
+		for (size_t i = 0; i < (kTeamEnd - kTeamBegin) / 4; ++i) words += " " + std::to_string(word[i]);
+		Log("match: P%d team +0x%x..:%s", side + 1, static_cast<unsigned>(kTeamBegin), words.c_str());
+	}
 	return p1 == p2 ? -1 : p1 > p2 ? 0 : 1;
 }
 
