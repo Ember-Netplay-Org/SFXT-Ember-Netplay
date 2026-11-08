@@ -5,28 +5,32 @@ using module .\E2e.psm1
 #   - DEV holds D:\sfxt-re\tmp\testpc.lock (and desktop.lock for the DEV game) for the whole run;
 #   - its package goes by scp through WSL to <binRoot>\e2e\<run>\i<n>\bin, beside its data folder;
 #   - a scheduled task with an Interactive principal starts the launcher there (ssh has no desktop);
-#   - one ssh call a second mirrors its logs into the local i<n>\data, so the flows and the verdict read local files;
+#   - one ssh call a second mirrors its logs into the local i<n>\data, so the flows and the verdict read local files
+#     (a failed call keeps the last state; only several in a row fail the run);
 #   - at the end the game is closed, the logs come back whole, the task is removed and the remote run folder deleted.
 # Remote commands are PowerShell 7 scripts piped over ssh's stdin (no quoting through three shells).
 Set-StrictMode -Version 3.0
 
-$script:Ssh = @('-e', 'ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10')
+# ssh and scp share one master connection per machine (ControlMaster), so a call skips the ssh handshake; the wsl.exe
+# start and the remote pwsh start remain, about half a second a call. The socket lives on WSL's own file system
+# (~ is the WSL home: a socket cannot live on /mnt/c), and Complete-E2eRemote closes the master (ssh -O exit).
+$script:SshOptions = @('-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10',
+    '-o', 'ControlMaster=auto', '-o', 'ControlPath=~/.ssh/cm-%C', '-o', 'ControlPersist=10m')
+$script:Ssh = @('-e', 'ssh') + $script:SshOptions
+$script:Scp = @('-e', 'scp') + $script:SshOptions
 $script:RemoteShell = 'pwsh -NoProfile -NonInteractive -Command "& ([scriptblock]::Create([Console]::In.ReadToEnd()))"'
-# The mirror: one ssh round trip (about half a second) at most this often, whatever the flow loop asks.
+# The mirror: one ssh round trip at most this often, whatever the flow loop asks.
 $script:SyncMs = 1000
+# A failed mirror round trip keeps the last state it had; the run fails only after this many failures in a row, or
+# this long without one that worked (a dropped packet or a slow ssh start is not a failed run).
+$script:SyncFailuresMax = 5
+$script:SyncStaleMs = 15000
 # The data folder's logs the flows read (E2eLiveIo.LogPath), by file name.
 $script:LogFiles = 'sfxt.log', 'xlive.log', 'sfxt-launcher.log', 'bridge.log'
 # The scheduled task's launcher must appear within this long, as Start-E2eViaTask allows on DEV.
 $script:TaskStartSeconds = 15
 
 # --- plan side (pure) --------------------------------------------------------------------------------------------
-
-function Get-E2eMachine {
-    <# A machine from matrix.json "machines" by name. 'dev' is this PC and has no entry. #>
-    param([Parameter(Mandatory)][hashtable]$Matrix, [Parameter(Mandatory)][string]$Name)
-    if (-not $Matrix['machines'] -or -not $Matrix.machines.ContainsKey($Name)) { throw "matrix.json has no machine '$Name'" }
-    $Matrix.machines[$Name]
-}
 
 # C:\a\b -> /mnt/c/a/b, the path WSL's scp reads this PC's files by.
 function ConvertTo-E2eWslPath([string]$Path) {
@@ -54,7 +58,7 @@ function Copy-E2eToRemote {
     [void](Invoke-E2eRemote $Ssh "New-Item -ItemType Directory -Force $(ConvertTo-E2eLiteral $Remote) | Out-Null")
     $files = @(Get-ChildItem -LiteralPath $Local -Force | ForEach-Object { ConvertTo-E2eWslPath $_.FullName })
     if (-not $files) { return }
-    $out = & wsl -e scp -o BatchMode=yes -r @files "${Ssh}:$($Remote -replace '\\', '/')/" 2>&1
+    $out = & wsl @script:Scp -r @files "${Ssh}:$($Remote -replace '\\', '/')/" 2>&1
     if ($LASTEXITCODE) { throw "scp to $Ssh`:$Remote failed: $($out -join "`n")" }
 }
 
@@ -65,7 +69,7 @@ function Copy-E2eFromRemote {
     $names = Invoke-E2eRemote $Ssh "if (Test-Path -LiteralPath $(ConvertTo-E2eLiteral $Remote)) { Get-ChildItem -LiteralPath $(ConvertTo-E2eLiteral $Remote) -Force | ForEach-Object Name }"
     if (-not $names) { return }
     $sources = @($names | ForEach-Object { "${Ssh}:$($Remote -replace '\\', '/')/$_" })
-    $out = & wsl -e scp -o BatchMode=yes -r @sources "$(ConvertTo-E2eWslPath $Local)/" 2>&1
+    $out = & wsl @script:Scp -r @sources "$(ConvertTo-E2eWslPath $Local)/" 2>&1
     if ($LASTEXITCODE) { throw "scp from $Ssh`:$Remote failed: $($out -join "`n")" }
 }
 
@@ -145,6 +149,8 @@ class E2eRemoteInstance {
     [bool]$Alive
     [bool]$PressPending
     [long]$LastSyncMs = -1
+    [long]$LastSyncOkMs = -1     # the last round trip that worked (or the launch)
+    [int]$SyncFailures           # failed round trips in a row
     [bool]$Killed
 }
 
@@ -159,14 +165,29 @@ class E2eTwoPcIo : E2eLiveIo {
 
     [string] RunRemote([E2eRemoteInstance]$r, [string]$script) { return (Invoke-E2eRemote $r.Remote.ssh $script) -join "`n" }
 
-    # One round trip: what each log gained, whether press.txt is still there, and whether the game is up.
+    # One round trip: what each log gained, whether press.txt is still there, and whether the game is up. A failed one
+    # keeps the last state; it throws only after SyncFailuresMax in a row or SyncStaleMs without one that worked.
     [void] Sync([E2eRemoteInstance]$r, [bool]$force) {
         if (-not $r.Launched) { return }
         $now = $this.NowMs()
         if (-not $force -and $r.LastSyncMs -ge 0 -and $now - $r.LastSyncMs -lt $script:SyncMs) { return }
         $r.LastSyncMs = $now
+        try {
+            $this.ApplyState($r, $this.RunRemote($r, $this.StateScript($r)))
+        } catch {
+            $r.SyncFailures++
+            $since = if ($r.LastSyncOkMs -ge 0) { $now - $r.LastSyncOkMs } else { 0 }
+            if ($r.SyncFailures -ge $script:SyncFailuresMax -or $since -ge $script:SyncStaleMs) {
+                throw "instance $($r.Index) on $($r.Remote.machine): no mirror for $($r.SyncFailures) tries ($since ms): $($_.Exception.Message)"
+            }
+            $this.Report("instance $($r.Index) on $($r.Remote.machine): mirror try failed ($($r.SyncFailures) in a row), keeping the last state")
+        }
+    }
+
+    # The remote half of a sync, as script text: prints one line of state JSON (ApplyState reads it).
+    [string] StateScript([E2eRemoteInstance]$r) {
         $offsets = ($script:LogFiles | ForEach-Object { "'$_' = $([long]$r.Offsets[$_])" }) -join '; '
-        $json = $this.RunRemote($r, @"
+        return @"
 `$data = $(ConvertTo-E2eLiteral $r.Remote.data)
 `$offsets = @{ $offsets }
 `$logs = @{}
@@ -185,8 +206,16 @@ foreach (`$name in `$offsets.Keys) {
 `$alive = [bool](Get-Process -Id $(@($r.GamePid, $r.LauncherPid | Where-Object { $_ }) -join ',') -ErrorAction SilentlyContinue)
 `$game = if ($($r.GamePid)) { $($r.GamePid) } else { [int](Get-CimInstance Win32_Process -Filter "ParentProcessId=$($r.LauncherPid) AND Name='SFTK.exe'" | Select-Object -First 1 -ExpandProperty ProcessId) }
 @{ logs = `$logs; press = (Test-Path -LiteralPath (Join-Path `$data 'press.txt')); alive = `$alive; game = `$game } | ConvertTo-Json -Depth 4 -Compress
-"@)
-        $state = $json | ConvertFrom-Json -AsHashtable
+"@
+    }
+
+    # Mirrors what the state JSON says the logs gained, and takes its press, alive and game pid.
+    [void] ApplyState([E2eRemoteInstance]$r, [string]$json) {
+        $line = @($json -split "`n" | Where-Object { $_.TrimStart().StartsWith('{') }) | Select-Object -Last 1
+        if (-not $line) { throw "instance $($r.Index) on $($r.Remote.machine): no state in the reply: $json" }
+        $state = $line | ConvertFrom-Json -AsHashtable
+        $r.SyncFailures = 0
+        $r.LastSyncOkMs = $this.NowMs()
         foreach ($name in $state.logs.Keys) {
             $chunk = $state.logs[$name]
             $bytes = [Convert]::FromBase64String($chunk.b64)
@@ -216,13 +245,17 @@ foreach (`$name in `$offsets.Keys) {
     [void] WritePress([int]$i, [string]$mask) {
         if (-not $this.Remote.ContainsKey($i)) { ([E2eLiveIo]$this).WritePress($i, $mask); return }
         $r = $this.Remote[$i]
-        # Written whole, then renamed, as on DEV: the sidecar never reads half a file.
-        [void]$this.RunRemote($r, @"
+        # Written whole, then renamed, as on DEV: the sidecar never reads half a file. The same round trip syncs, so a
+        # press costs one call, not a write and then a sync.
+        $reply = $this.RunRemote($r, @"
 `$press = Join-Path $(ConvertTo-E2eLiteral $r.Remote.data) 'press.txt'
 [IO.File]::WriteAllText("`$press.tmp", $(ConvertTo-E2eLiteral $mask)); [IO.File]::Move("`$press.tmp", `$press, `$true)
+$($this.StateScript($r))
 "@)
+        $r.LastSyncMs = $this.NowMs()
         $r.PressPending = $true
-        $r.LastSyncMs = $this.NowMs()   # the next look at press.txt is a fresh one
+        try { $this.ApplyState($r, $reply) }
+        catch { $r.SyncFailures++; $this.Report("instance $i on $($r.Remote.machine): the press went, its state did not: $($_.Exception.Message)") }
     }
 
     [bool] Launch([int]$i, [hashtable]$vars) {
@@ -255,6 +288,7 @@ while ((Get-Date) -lt `$deadline) {
         $r.LauncherPid = [int]$Matches[1]
         $r.Launched = $true
         $r.Alive = $true
+        $r.LastSyncOkMs = $this.NowMs()
         return $true
     }
 
@@ -268,9 +302,16 @@ while ((Get-Date) -lt `$deadline) {
     [void] Kill([int]$i) {
         if (-not $this.Remote.ContainsKey($i)) { ([E2eLiveIo]$this).Kill($i); return }
         $r = $this.Remote[$i]
+        $this.MarkDrop($i)
         $this.Instances[$i].Dropped = $true
         $r.Killed = $true
         $this.StopRemote($r)
+    }
+
+    # The others' marks from fresh mirrors: one up to SyncMs old would count XSessionModify lines from before the drop.
+    [void] MarkDrop([int]$i) {
+        foreach ($r in $this.Remote.Values) { if ($r.Index -ne $i) { $this.Sync($r, $true) } }
+        ([E2eLiveIo]$this).MarkDrop($i)
     }
 
     [void] StopRemote([E2eRemoteInstance]$r) {
@@ -303,7 +344,7 @@ Unregister-ScheduledTask -TaskName 'SfxtE2eShot$i' -Confirm:`$false
 "@)
             $local = Join-Path $inst.Data 'shots'
             New-Item -ItemType Directory -Force $local | Out-Null
-            $out = & wsl -e scp -o BatchMode=yes "$($r.Remote.ssh):$($remoteFile -replace '\\', '/')" "$(ConvertTo-E2eWslPath $local)/" 2>&1
+            $out = & wsl @script:Scp "$($r.Remote.ssh):$($remoteFile -replace '\\', '/')" "$(ConvertTo-E2eWslPath $local)/" 2>&1
             if ($LASTEXITCODE) { return $null }
             return Join-Path $local $file
         } catch {
@@ -323,7 +364,8 @@ function Complete-E2eRemote {
         $entry = $Results.instances | Where-Object { $_.index -eq $r.Index }
         $problem = $null
         try {
-            $Io.Sync($r, $true)
+            # A mirror that no longer answers still leaves the game to close and the task to remove.
+            try { $Io.Sync($r, $true) } catch { $problem = $_.Exception.Message }
             $entry.exitedEarly = $r.Launched -and -not $r.Alive -and -not $r.Killed
             $entry.exitDetail = if ($entry.exitedEarly) { "(on $($r.Remote.machine))" } else { '' }
             $entry.launcherPid = $r.LauncherPid
@@ -337,7 +379,7 @@ Get-ChildItem -LiteralPath (Join-Path `$env:LOCALAPPDATA 'CrashDumps') -Filter '
 "@
             $entry.dumps = @(@(Get-ChildItem -LiteralPath $Io.Instances[$r.Index].Data -Recurse -Filter *.dmp -ErrorAction SilentlyContinue | ForEach-Object Name) + @($dumps | Where-Object { $_ }))
         } catch {
-            $problem = $_.Exception.Message
+            if (-not $problem) { $problem = $_.Exception.Message }
         } finally {
             if (-not $KeepRunning) {
                 try {
@@ -354,8 +396,12 @@ Remove-Item -LiteralPath $(ConvertTo-E2eLiteral $r.Remote.run) -Recurse -Force -
             Write-Host "instance $($r.Index) on $($r.Remote.machine): $problem"
         }
     }
+    # The ssh master connections (ControlPersist would close them after 10 idle minutes anyway).
+    foreach ($ssh in @($Io.Remote.Values | ForEach-Object { $_.Remote.ssh } | Sort-Object -Unique)) {
+        & wsl @script:Ssh -O exit $ssh 2>&1 | Out-Null
+    }
     $Results | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $Io.Run 'results.json') -Encoding utf8
 }
 
-Export-ModuleMember -Function Get-E2eMachine, ConvertTo-E2eWslPath, Invoke-E2eRemote, Copy-E2eToRemote, Copy-E2eFromRemote,
+Export-ModuleMember -Function ConvertTo-E2eWslPath, Invoke-E2eRemote, Copy-E2eToRemote, Copy-E2eFromRemote,
     Enter-E2eLock, Exit-E2eLock, Test-E2eRemotePreflight, Publish-E2eRemote, Complete-E2eRemote

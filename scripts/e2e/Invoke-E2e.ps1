@@ -23,6 +23,7 @@ scripts\e2e\Invoke-E2e.ps1 -Scenario two-hub -DryRun
 #>
 using module .\Flow.psm1
 using module .\E2e.psm1
+using module .\TestPc.psm1
 param(
     [Parameter(Mandatory)][string]$Scenario,
     [string]$Cell,                          # default: the scenario's first cell

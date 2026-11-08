@@ -557,15 +557,19 @@ class E2eLiveIo : E2eFlowIo {
     [void] Kill([int]$i) {
         $inst = $this.Instances[$i]
         $this.FindGame($inst)
-        # The others' xlive.log length now: the verdict looks for their return to the lobby after it.
+        $this.MarkDrop($i)
+        $inst.Dropped = $true
+        if ($inst.Game) { $inst.Game.Stop() }
+        if ($inst.Launcher) { $inst.Launcher.Stop() }
+    }
+
+    # The others' xlive.log length when instance i is dropped: the verdict looks for their return to the lobby after it.
+    [void] MarkDrop([int]$i) {
         foreach ($other in $this.Instances) {
             if ($other.Index -eq $i) { continue }
             $path = $this.LogPath($other.Index, 'xlive')
             $other.DropXliveMark = if (Test-Path -LiteralPath $path) { @(Get-Content -LiteralPath $path).Count } else { 0 }
         }
-        $inst.Dropped = $true
-        if ($inst.Game) { $inst.Game.Stop() }
-        if ($inst.Launcher) { $inst.Launcher.Stop() }
     }
 
     [string] Shot([int]$i, [string]$name) {
@@ -629,7 +633,9 @@ function Complete-E2eRun {
         [switch]$KeepRunning
     )
     $instances = foreach ($inst in $Io.Instances) {
-        $alive = $Io.Alive($inst.Index)
+        # A remote instance's Alive is an ssh round trip that can fail; results.json must still be written, so the
+        # remote cleanup (Complete-E2eRemote, which re-checks it) runs. A local Alive does not throw.
+        $alive = try { $Io.Alive($inst.Index) } catch { Write-Host "instance $($inst.Index): $($_.Exception.Message)"; $false }
         $exitedEarly = $inst.Launcher -and -not $alive -and -not $inst.Dropped
         $exit = if ($inst.Game) { $inst.Game.ExitCode() } else { '' }
         if (-not $exit -and $inst.Launcher) { $exit = $inst.Launcher.ExitCode() }
