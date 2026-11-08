@@ -1,0 +1,929 @@
+# SFxT native online: build plan for phase 2 (build) and phase 3 (test)
+
+Status: plan (2026-11-08). This plan merges the six specs in this folder: `XLIVE_API.md`, `TRANSPORT.md`,
+`BATTLE_INPUT.md`, `ONLINE_FLOW.md`, `TEST_PLAN.md` and `EMBER_PORT.md`. It also draws on `TRACE_SPEC.md` and
+`../SFXT_ONLINE.md`. Addresses are **Community Fix v1.1 (fc1d9604)** unless marked S: (Steam unpacked
+662b50cd). All paths are relative to the `sfxt` checkout.
+
+How to read it: §1 lists the decisions where the specs disagree. §2 holds the frozen interfaces that every
+package must honour. §3 lists the packages, in waves. §4 lists the unknowns and the experiment that settles
+each one. §5 covers the file ownership rules that keep the worktrees conflict-free.
+
+---
+
+## 1. Contradictions between the specs, resolved
+
+| # | Topic | Specs disagree | Decision (binding) |
+|---|---|---|---|
+| D1 | Input ring layout | FINDINGS/TRACE §5/ONLINE_FLOW Q9: "2 players x 0x800 x 0x20". BATTLE_INPUT: 4 rings x 0x800 x 16 B. | **BATTLE_INPUT** (the ctor loops 4 rings of 0x8008 B; the memento is 0x20020 B). ONLINE_FLOW Q9 is void. |
+| D2 | What 0x822710 is | SFXT_ONLINE/TRACE: the "lockstep gate". BATTLE_INPUT: the spectator/replay stream writer. | **Stream writer.** The GGPO swap point is the round reset **0x823040** (slot masks) plus the message handler **0x823600** (force mode 1). |
+| D3 | What a GGPO player is | BATTLE_INPUT: one per machine, 8-B input. EMBER_PORT B4: one per fighter slot, 4-B input. | **One GGPO player per playing machine, 4-B input = 2 x u16 pads** (the machine's lowest owned slot in the low half, its second slot in the high half). GGPO matches endpoints by address, so a local pair cannot be two remote players. A GGPO spectator stream carries at most 18 B (`GAMEINPUT_MAX_BYTES 9 x 2`), and 4 machines x 8 B would overflow it, while 4 x 4 B = 16 fits. A machine owns at most 2 slots; with more, it refuses netplay. The wire already truncates masks to 16 bits. This also closes BATTLE_INPUT Q8: the input size stays `sizeof(DWORD)`, as today. |
+| D4 | Spectator input path | EMBER_PORT: the game's `OnlineSpectateState` keeps running. BATTLE_INPUT: clear D+0x14 and run offline-style. | **BATTLE_INPUT**: the pre-reset hook clears D+0x14, the spectator machine is a GGPO spectator of the GGPO host, and Input::Stream is not used. |
+| D5 | Multi-instance patch | SFXT_ONLINE: "byte patch applied by the sidecar". TEST_PLAN: fc1d already has it. | **TEST_PLAN**: the sidecar verifies 0x56C659. `eb` → built in. `75` → patch (13d7). Anything else → log and fail preflight. |
+| D6 | Member addresses | XLIVE_API: `10.231.R.M`, xlive-made. TRANSPORT: `0.0.g.(s+1)`, bridge-assigned. | **TRANSPORT** (I1): the bridge or hub is the authority, and a generation per rejoin keeps a stale RemotePeer from matching. XLLN's `0x00e51b00` shows a 0 top byte works. |
+| D7 | One-PC transport | TEST_PLAN: an in-xlive "loopback transport" with rendezvous files (`SFXT_E2E_RUN`). TRANSPORT: `sfxt-bridge hub`. | **Hub** (a new subcommand of the bridge binary). xlive has exactly one real transport (LinkTransport); FakeTransport is for unit tests only. `SFXT_E2E_RUN` rendezvous is dropped. |
+| D8 | Impairment env/syntax | `SFXT_BRIDGE_IMPAIR` "delay=..,loss=0.02" vs `SFXT_IMPAIR` "<seat\|*>:..., loss=<pct>". | **`SFXT_IMPAIR`** + `SFXT_IMPAIR_SEED`, syntax I7 (loss in percent on the CLI, probability inside). |
+| D9 | Member cap | TRANSPORT: 4. EMBER_PORT: 6 (5+1 session slots). | **6 members** (`MAX_MEMBERS = 6`, bridge says `FULL` to the 7th). Tests cover 2-4 plus the 7th refused. |
+| D10 | Joining a session | XLIVE_API/ONLINE_FLOW recommend the GFWL invite path. TRANSPORT: Ember room first. | **Room first, room-scoped search.** A member joins the Ember room (bridge/hub) before LIVE online. `XSessionSearchEx` returns only sessions hosted in that room, so the game's own Search finds the room host. The invite path is a later package (INV). |
+| D11 | Overlapped style | TEST_PLAN: "IO_PENDING, completion on next pump". XLIVE_API: either works, the game polls. | **Every op completes before it returns.** With an XOVERLAPPED: fill `InternalHigh`/`dwExtendedError`, write `InternalLow` last, set `hEvent` if given, then return 997. Without one: return the result. xlive has no pump thread for ops. Search and QoS answer from the cached room state. |
+| D12 | Slot overflow | TEST_PLAN: "7th member → full error" in XSessionJoinRemote. XLIVE_API: never fail (XLLN evidence). | **Never fail JoinRemote.** Fullness is enforced only by the bridge (D9). |
+| D13 | VDP protocol number | TEST_PLAN §3.4: "VDP = type 2 / proto 17". | **VDP = (2, 2, 254)**, UDP = (2, 2, 17) (code in TRANSPORT §1.2). |
+| D14 | Startup notifications | XLIVE_API: 0x0A only. TEST_PLAN: 0x0A and 0x02000001. | **Both, once**, after the first `XNotifyGetNext` (as XLLN did). |
+| D15 | Online menu item | XLIVE_API: retire the redirect. ONLINE_FLOW: put it behind a switch. | `SFXT_NATIVE_ONLINE` (default 1 when Ember xlive is loaded, i.e. `EmberNet_Version` resolves). Case 2 runs the native 0xB339AB **when this instance has a seat**, and otherwise opens the room overlay. This also enforces D10. |
+| D16 | Labels | TEST_PLAN: `unit/impair/network/e2e`. Ember's `sf4e_check_test_labels` allows `unit ui room ggpo replay training discord helper rust sdk publisher script network`. | Use **unit, ggpo** (impairment), **network**, **script** (verdict/PowerShell). Game e2e is not a ctest: it is `scripts/e2e/Invoke-E2e.ps1`. |
+| D17 | `mode:` line source | TEST_PLAN Q2: where the mode object lives. | Log from the existing flowRow hook (C 0xBD2900): `flow: <state> <kind> <message>`. No new RE needed. |
+| D18 | GGPO patches | SFXT_ONLINE: 14. | 17 on the V2 line (EMBER_PORT B1); `event-queue-size` (port-version 18) comes with EP. |
+| D19 | Ember base | SFXT_ONLINE: `nightly-next`. | **`arcade-full-room~1` = 23760a0c7** plus 2 re-applied commits, on a new `sfxt-v2` branch (EMBER_PORT A4). |
+| D20 | Delay / timeout | EMBER_PORT: Ember's Auto range is 1..3 with an 8 s timeout. SFxT uses 2..4 and 10 s. | **Keep SFxT's 2..4 and 10 s** for phases 2-3 (proven in the field). Adopt the Ember headers later as a separate change. |
+| D21 | Defensive VDP drop | BATTLE_INPUT §7.1: optionally drop ch3 kind-1 records in xlive. | **Off.** M3 checks that none are sent (xlive counts ch3 kind-1 TLVs per battle and logs them). |
+| D22 | Ordinal 8 | XLIVE_API: not imported. TRANSPORT/TEST_PLAN: export it. | Export **114** (113 + 8); 8 answers SO_TYPE/SO_ERROR only. |
+| D23 | Compat stub | Who answers the 44 offline ordinals. | Forward to `sfxt_xlive_compat.dll` by `.def` forwarders, found by the loader in the game folder (present in the target install). It is not shipped yet (U14). Ember xlive replaces the 6 broken-cleanup exports (62, 34, 5309, 5377, 5346, 5266). |
+| D24 | Who starts the sidecar | `xlive_bridge.c` calls `SfxtSidecar()` from 5297. | The launcher injects the sidecar (Detours, as now). **Ember xlive.dll has no import on the sidecar**, so it stays unit-testable. 5297 returns S_OK and starts the link client. |
+
+---
+
+## 2. Frozen interfaces (packages must implement these exactly; changing one needs a plan update)
+
+### I1. Seats, member addresses, identity
+
+- Seat `s` is 0..5. The generation `g` is 1..255 and increments each time the seat is handed out in this room.
+  The bridge host or the hub assigns both (lowest free seat, or `HELLO.requestedSeat` in hub mode).
+- IN_ADDR (network order bytes): `00 00 g (s+1)`, never 0 or 0xFFFFFFFF.
+- XNADDR (36 B, identical on every peer): `ina = inaOnline = IN_ADDR`, `wPortOnline = htons(1000)`,
+  `abEnet = 'E' 'M' 00 00 g s`, `abOnline = roomNonce[8] ‖ s ‖ g ‖ 'S' 'F' 'X' 'T' ‖ 00 x6`.
+  `roomNonce` = 8 random bytes chosen by the bridge host or hub at start.
+- XNKID: chosen by the host xlive in `XSessionCreate`: 8 random bytes with `ab[0] = 0x80 | (rand & 0x0F)`.
+  XNKEY: 16 random bytes.
+- XUID: `SFXT_XUID` (hex) if set; else `0x0009_0000_E2E0_0000 | SFXT_INSTANCE` if `SFXT_INSTANCE` is set; else
+  `0x0009 << 48 | (FNV1a64(MachineGuid ‖ name) & 0xFFFF_FFFF_FFFF)`. The name is `SFXT_NAME`, else the Windows
+  user name; ASCII, at most 15 characters; else "Player". The offline XUID stays `0x1000100010001000` (flag 2).
+- A duplicate XUID in one room is refused (hub/bridge answer `0x13`-style close, see I2 `0x04 DENY`).
+
+### I2. Local link protocol (xlive.dll ⇄ bridge or hub), version 1
+
+- TCP `127.0.0.1:L`, where `L = SFXT_LINK_PORT`, default `B = SFXT_BRIDGE_PORT` (default 17000).
+- Frame: `[u32 LE n][u8 type][n-1 bytes body]`, n ≤ 65536. Integers are LE. IN_ADDR is 4 raw bytes; XNADDR is 36
+  raw bytes; strings are u8 length + UTF-8.
+
+| Type | Dir | Body |
+|---|---|---|
+| 0x01 HELLO | x→b | u16 ver=1, u32 pid, u8 requestedSeat (0xFF any), u16 portBase B, u64 xuid, str name |
+| 0x02 SEAT | b→x | u8 seat, u8 gen, 4 ina, 36 xnaddr, 8 roomNonce |
+| 0x03 MEMBER | b→x | u8 seat, u8 gen, u8 up (1/0), 4 ina, 36 xnaddr, u64 xuid, u16 rttMs (0xFFFF unknown), str name. Sent for every member on SEAT, on every change, and when rtt changes by ≥2 ms (at most 1/s per member) |
+| 0x04 DENY | b→x | u8 reason (1 FULL, 2 DUPLICATE_XUID, 3 VERSION); then the bridge closes |
+| 0x10 TCP_OPEN | x→b | u32 conn (high bit 0, xlive-allocated), u16 srcPort, u8 dstSeat, u16 dstPort |
+| 0x11 TCP_INCOMING | b→x | u32 conn (high bit 1, bridge-allocated), u8 srcSeat, u8 srcGen, u16 srcPort, u16 dstPort |
+| 0x12 TCP_ACCEPTED / 0x13 TCP_REFUSED | both | u32 conn (b→x answers OPEN; x→b answers INCOMING) |
+| 0x14 TCP_DATA | both | u32 conn, bytes (≤16 KiB per frame) |
+| 0x15 TCP_FIN / 0x16 TCP_RESET | both | u32 conn |
+| 0x20 SESSION_PUT | x→b | the SessionRecord below. The bridge stores it per (seat, xnkid) and broadcasts it to every member, the sender included, as 0x21 |
+| 0x21 SESSION | b→x | u8 hostSeat + SessionRecord |
+| 0x22 SESSION_DEL | x→b: 8 xnkid · b→x: u8 hostSeat, 8 xnkid (also sent when the host member goes down) |
+| 0x30 LINE | x→b: u8 dstSeat (0xFF all others), bytes UTF-8 · b→x: u8 srcSeat, bytes |
+| 0x3F BYE | x→b | (empty) |
+
+SessionRecord: `8 xnkid, 16 xnkey, u32 flags, u32 maxPublic, u32 maxPrivate, u32 filledPublic,
+u32 filledPrivate, u32 startCount, u8 qosEnabled, u16 qosLen, qos bytes, u16 nCtx, nCtx x {u32 id, u32 value},
+u16 nProp, nProp x {u32 id, u8 type, u16 len, bytes}`. The property bytes are the XUSER_DATA value in LE (int32,
+int64, double, float, FILETIME), a UTF-16LE string with its NUL, or binary.
+
+- Datagrams use UDP `127.0.0.1:L`. xlive sends from its own socket (bound to `127.0.0.1:0`):
+  `[u8 kind][u8 seat][u16 LE srcPort][u16 LE dstPort][payload]`, with kind 1 VDP, 2 UDP, and 0 REGISTER (empty,
+  sent every 1 s after SEAT until the first `kind 0` echo). Going out, `seat` = destination (0xFF = all others);
+  coming in, it is the source. Payloads pass through byte for byte.
+- Ordering: frames from one member arrive in send order at every receiver (hub and host relay in order).
+
+### I3. Bridge ⇄ bridge (QUIC), ALPN `sfxt/net/2`
+
+- Control: one bi-stream per guest, framed as I2, carrying 0x01 (guest → host: the xlive's HELLO fields), 0x02,
+  0x03, 0x04, 0x20/0x21/0x22 and 0x30, relayed by the host to the destination seat(s).
+- Datagram header (8 B): `[u8 0x20|kind][u8 src][u8 dst][u8 srcGen][u16 BE srcPort][u16 BE dstPort]`, kind 1 VDP,
+  2 UDP, 3 GGPO. When the size is above `max_datagram_size()`, the datagram goes on one uni stream with the same
+  header.
+- Virtual TCP: one bi-stream per connection per hop. Open header (14 B):
+  `'T' 0x02 src dst srcG dstG srcPort(BE16) dstPort(BE16) conn(BE32)`. The far end answers 1 byte (1 accept, 0
+  refuse); then raw bytes flow. FIN = stream finish, error = RESET_STREAM.
+- Topology: a star. A guest sends everything to the host; the host delivers or forwards by `dst`. The legacy
+  forced-room protocol (`sfxt/ggpo/1`, `host <port>`/`join <t> <port>`, `!pair`) is kept unchanged in
+  `legacy.rs` until package R5.
+
+### I4. Real loopback ports per instance (base B)
+
+| Port | Bound by | Use |
+|---|---|---|
+| L (= B unless `SFXT_LINK_PORT`) | bridge or hub (TCP + UDP) | I2 local link |
+| B+9 | sidecar (GGPO `ggpo_start_session` / `start_spectating` local port) | GGPO |
+| B+10+s, s = 0..5, s ≠ own seat | own bridge, or the hub for each instance (from HELLO.portBase) | GGPO remote endpoint for seat s; delivers seat s's GGPO to `127.0.0.1:B+9` from this socket |
+| 7000/7001 | legacy forced room only | unchanged |
+
+E2e: instance n uses B = 17000 + 100n. The hub uses `--link 16900`, and every instance sets
+`SFXT_LINK_PORT=16900`.
+
+### I5. Bridge CLI and stdout
+
+```
+sfxt-bridge hub  --link <L> [--impair <cfg>] [--seed <n>]
+sfxt-bridge host --base <B> [--local] [--impair <cfg>] [--seed <n>]
+sfxt-bridge join <ticket|code> --base <B> [--local] [--impair <cfg>] [--seed <n>]
+sfxt-bridge host <udp_port> | join <t> <udp_port> | list          (legacy, unchanged)
+stdout: LINK <L> · TICKET <node-id>[@<ip:port>,...] (with --local) · CODE <c> · CODE-ERROR <r> · FULL ·
+        SEAT <s> <g> · MEMBER <s> up <name> · MEMBER <s> down · STATS sent <n> dropped <n> delayed_ms_mean <x> (at exit)
+stdin:  !public <version> <name> · !private · !impair <cfg> · close = leave
+```
+
+### I6. EmberNet C API, exported by Ember's xlive.dll (header `src/xlive/include/EmberNet.h`)
+
+The sidecar resolves these with `GetProcAddress(GetModuleHandleW(L"xlive.dll"), ...)`. When they are missing,
+it keeps the legacy behaviour.
+
+```c
+typedef struct { int seat, gen, up, rttMs; unsigned ina; unsigned long long xuid; char name[16]; } EmberNetMember;
+int  __cdecl EmberNet_Version(void);                                  // 1
+int  __cdecl EmberNet_Self(EmberNetMember* out);                      // 1 = seated, 0 = no seat yet
+int  __cdecl EmberNet_Members(EmberNetMember* out, int max);          // count, self included
+int  __cdecl EmberNet_SendLine(int seat /* -1 = all others */, const char* utf8);   // 0 ok
+int  __cdecl EmberNet_PollLine(int* fromSeat, char* buf, int cap);    // 1 = got one, 0 = none
+int  __cdecl EmberNet_PortBase(void);                                 // B
+int  __cdecl EmberNet_SessionStarts(void);                            // XSessionStart count on the current session
+```
+
+### I7. Impairment model (shared by the C++ proxy and the Rust bridge; golden `tests/data/impair-golden.json`)
+
+```
+cfg := rule (';' rule)* ; rule := target ':' kv (',' kv)* ; target := seat | '*'
+kv  := class=vdp|udp|ggpo|tcp|all | delay=<ms> | jitter=<ms> | loss=<pct> | drop_every=<n> | outage=<at_ms>+<len_ms>
+per packet n on link L (L = src*8 + dst):
+  r = splitmix64(seed ^ (L << 32) ^ n);  u = (r >> 11) * 2^-53
+  drop if armed && ((drop_every && (n + 7*L) % drop_every == 0) || u < loss || in outage)
+  due = now + delay + floor(u01(splitmix64(r)) * (jitter + 1))     // reordering allowed for datagrams
+streams: never dropped; chunk released at max(prev_due, now + delay + jitter draw)
+armed: from the first GGPO datagram on that link (bridge), from synchronisation (GGPO test)
+```
+
+The impairment is applied at the **origin** bridge per destination seat, so a relayed guest-to-guest path is
+impaired once.
+
+### I8. Sidecar line protocol v2 (over EmberNet lines, ordered per sender)
+
+| Line | When | Meaning |
+|---|---|---|
+| `bslots <n> <mask>` | at the first System::Update of a GGPO online battle | n = this machine's online-battle counter; mask (hex) = local human slots = `D+0x4C & D+0x50` as the original reset computed them (0 = spectator) |
+| `bend <n>` | battle System gone / Finish of the match | clears this sender's bslots |
+| `sum <key> <frame> <checksum>` | as today (final after `kFinalLag`) | `key = <ggpoHostSeat>.<host's n>`; compared with every other playing/spectating member |
+
+The battle plan (`PL` SlotMap):
+- It is ready when every up member other than self has sent a `bslots` newer than its last `bend`, or 5 s
+  after local detection. Members missing then are excluded and logged as `net: member <s> missing from
+  battle plan`.
+- Fighting machines are the members with a nonzero mask. The masks must be disjoint, their union must equal
+  `D+0x4C`, and each mask may have at most 2 bits. Otherwise the line is `net: battle plan invalid <why>` (a test
+  failure).
+- GGPO `player_num` order: the machines sorted by their lowest slot. GGPO host = player 1. Spectators = members
+  with mask 0. The host adds them as `GGPO_PLAYERTYPE_SPECTATOR` at `127.0.0.1:B+10+seat` before synchronising;
+  a spectator calls `ggpo_start_spectating(N, 4, B+9, "127.0.0.1", B+10+hostSeat)`.
+- Pads: the machine input is `lo16 = pad(lowest owned slot)`, `hi16 = pad(second slot)`. After
+  `synchronize_input`, the slot pads are rebuilt from the plan into `g_ggpoPads[0..3]`.
+
+### I9. Director override (BATTLE_INPUT §7.1, Community addresses)
+
+- `inputRoundReset` **0x823040** (stdcall D, key; ret 8). It is active when `SFXT_ONLINE_ROLLBACK != 0`, D+0x10
+  is set, and EmberNet is present.
+  - Pre: `wasSpectator = D+0x14; D+0x14 = 0`.
+  - Post: `localHumans = D+0x4C & D+0x50; D+0x50 = (1 << D+0x28) - 1; D+0x54 = 0; *(u32*)(D+0x94 + 4*key) = D+0x4C`.
+- `inputMessage` **0x823600** (stdcall D, msg; ret 8). Post: if active and `D+0x88 == 2`, set it to 1.
+- `inputStreamWrite` 0x822710: not hooked in M3 unless open question BATTLE_INPUT Q5 shows duplicates.
+- The director is found by vftable **0xE39FBC** in the System's director map; `D = *(dir + 0x54)`.
+
+### I10. Log contract (the e2e verdict parses these; formats are exact)
+
+- **sidecar**
+  - DllMain:
+    - `sidecar: multi-instance: built in|patched (13d7)|unknown bytes, not patched`
+    - `sidecar: save xuid: offline (patched)|online (SFXT_SAVE_XUID)|unknown bytes`
+    - `sidecar: data dir <path>`
+  - online item and room:
+    - `online: native item (xlive Ember v<k>)|room overlay item`
+    - `online: seat <s> gen <g> ina <a.b.c.d>`
+    - `online: room ticket <t>`
+  - flow: `flow: <state> <kind> <message>` (consecutive duplicates dropped)
+  - battles:
+    - `e2e: director slots <n> types <t0,t1,t2,t3> local 0x<m> online <0|1> spectator <0|1>`
+    - `e2e: battle <n> start: members <k> machines <seats> spectators <seats> delay <d> netcode native|ggpo`
+    - `e2e: battle <n> over: frames <F> rounds <a>-<b> winner <0|1|-1>`
+    - `e2e: battle <n> summary {"rollbacks":R,"deepest":D,"replayed":P,"held":H,"refused":X,"finals":C,"desync":-1|F,"slowest_ms":S,"ch3_inputs":I}`
+  - native netcode: `net: native round <k> frame <f> checksum <c>` (last value per (k, f) wins)
+  - kept unchanged: the existing `net:`, `DESYNC:` and `ggpo:` lines (TEST_PLAN §1.5)
+- **xlive** (`<data>\xlive.log`), one line per online-ordinal call: `[<ms>] xlive: <Name> <args> -> <ret>`. The
+  args are fixed for the lines tests wait on:
+  - `XSessionCreate flags 0x%08x public %u private %u host %d`
+  - `XSessionModify flags 0x%08x public %u private %u`
+  - `XSessionJoinRemote count %u`
+  - `XSessionStart`
+  - `XSessionEnd`
+  - `XSessionSearchEx proc %u results %u`
+  - `XNetGetTitleXnAddr -> 0x%x`
+  - `XLiveInitializeEx`
+
+  Socket and select calls are summarised every 10 s as `xlive: traffic tcp_tx %u tcp_rx %u vdp_tx %u vdp_rx %u
+  ch3_inputs %u`. Link events are logged as `xlive: link up|down|seat <s> <g>`.
+
+### I11. Environment variables (all instances; the launcher reads `sfxt.env` beside it, as now)
+
+| Var | Default | Read by |
+|---|---|---|
+| `SFXT_DATA_DIR` | `%APPDATA%\sfxt` | sidecar, launcher, xlive (logs, press.txt, state dumps) |
+| `SFXT_INSTANCE`, `SFXT_NAME`, `SFXT_XUID` | unset | xlive identity (I1) |
+| `SFXT_BRIDGE_PORT` (B), `SFXT_LINK_PORT` (L) | 17000, B | xlive, sidecar, bridge args |
+| `SFXT_ROOM` | unset | sidecar at boot: `host`, `join:<ticket\|code>`, `hub` (spawn nothing; hub is external) |
+| `SFXT_BRIDGE_ARGS` | unset | extra args for the spawned bridge (`--local`) |
+| `SFXT_SEAT` | unset | xlive HELLO.requestedSeat (hub only) |
+| `SFXT_IMPAIR`, `SFXT_IMPAIR_SEED` | unset | passed to the bridge as `--impair`/`--seed` |
+| `SFXT_NATIVE_ONLINE` | 1 with Ember xlive | Match.cxx online item |
+| `SFXT_ONLINE_ROLLBACK` | 0 until M3 passes, then 1 | sidecar director override + GGPO |
+| `SFXT_SAVE_XUID` | `offline` | `online` leaves 0x7F92F9 unpatched (separate save per XUID; e2e instances) |
+| `SFXT_XLIVE` | `ember` | launcher: `game` = do not redirect the import (load the game folder's xlive.dll) |
+| `SFXT_PRESS`, `SFXT_BOT`, `SFXT_DELAY`, `SFXT_PAD_LOG` | as now | press.txt moves to `SFXT_DATA_DIR`; the bot feeds local slots |
+
+---
+
+## 3. Work packages
+
+Legend: **Game** = needs the game running (an interactive desktop, the install at `D:\GAMES\Street Fighter X Tekken
+PC Fix v1.1\Street Fighter X Tekken`, never modified). Every package runs `scripts/build.ps1` green before it
+merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/<name>.cmake` with
+`sf4e_add_unit_test` and labels from D16.
+
+### Wave 1 (no dependencies; run in parallel)
+
+#### S0: Scaffold and frozen headers
+- **Files.** Change: `CMakeLists.txt` (the only package that ever edits it), `.github/workflows/ci.yml` (Test
+  step).
+- Create:
+  - `cmake/sfxt_00_xlive_core.cmake`
+  - `tests/CMakeLists.txt`
+  - `tests/support/test_support.hxx`
+  - `tests/xlive/{fake_transport.hxx, core.cmake, link_protocol_test.cxx, members_test.cxx}`
+  - `tests/data/link-golden.json`
+  - `src/xlive/include/{XliveTypes.hxx, EmberNet.h}`
+  - `src/xlive/core/{ITransport.hxx, LinkProtocol.hxx, LinkProtocol.cxx, Context.hxx, Context.cxx, Members.hxx,
+    Members.cxx, Api.hxx, Log.hxx, Log.cxx}`
+  - `scripts/test.ps1`
+- **What.**
+  - `CMakeLists.txt` end: `file(GLOB SFXT_MODULES CONFIGURE_DEPENDS cmake/sfxt_*.cmake)` and include each,
+    sorted; `option(SFXT_BUILD_TESTS "SFxT tests" OFF)`; `if(SFXT_BUILD_TESTS) enable_testing()
+    add_subdirectory(tests)`.
+  - `tests/CMakeLists.txt` globs `tests/*/*.cmake`. `sfxt_xlive_core` is STATIC.
+  - `XliveTypes.hxx` = the XLIVE_API §2 structs with `static_assert` sizes (XNADDR 36, XSESSION_INFO 60,
+    XSESSION_SEARCHRESULT 92, XUSER_PROPERTY 24, XNQOSINFO 24, XOVERLAPPED 28, XUSER_SIGNIN_INFO 40), plus the
+    error codes and flags used in §6-§8.
+  - `ITransport.hxx` = ITransport + ITransportListener (the I2 operations one to one; callbacks may come on any
+    thread).
+  - `Context.hxx`: `struct Context { ITransport* transport; Identity id; Members members; SessionModule*
+    sessions; SocketModule* sockets; ... }`, a thread-local `Current()` with a `Scope` RAII (so tests run N
+    members in one process), and module create/destroy hooks declared, implemented by XC1/XC2.
+  - `Api.hxx` declares every I/S ordinal from XLIVE_API §10 as a C++ function with the exact Win32 parameter
+    list (namespace `xlive::api`, default calling convention). XC1/XC2 implement them; XD wraps them in
+    `__stdcall`.
+  - `FakeTransport`/`FakeHub`: N members in memory, manual clock, scripted loss and delay, I1 addressing.
+  - `scripts/test.ps1 [-Label unit,ggpo,network,script] [-Full]`: configures `out` with `-DSFXT_BUILD_TESTS=ON`,
+    builds, runs `ctest --test-dir out\sfxt -L <label> -j 4`, and runs `cargo test` for the bridge.
+- **Interfaces.** I1, I2 (C++ codec), I6 (header only), I11 names.
+- **Tests.**
+  - `SfxtLinkProtocol`: every I2 frame round-trips; decoding a truncated or oversized frame fails cleanly; the
+    golden json is produced and checked (byte hex per frame).
+  - `SfxtXliveMembers`: seat/gen → IN_ADDR/XNADDR exactly per I1; IN_ADDR ↔ XNADDR lookups; a rejoin gives a new
+    IN_ADDR.
+- **Pass.**
+  - Configures and builds on the current Ember pin with tests ON and OFF.
+  - `scripts/build.ps1` output is unchanged (same files in `out\sfxt`).
+  - `scripts/test.ps1 -Label unit` is green.
+- **Game:** no.
+
+#### EP: Ember submodule to V2 red (EMBER_PORT A4)
+- **Files:** `.gitmodules`, `ember` (gitlink), `src/sfxt/ui/RoomScreen.cxx`, `src/sfxt/RoomOverlay.cxx`,
+  `src/sfxt/lab/SfxtUiLab.cxx`.
+- **What.**
+  - Create the `sfxt-v2` branch in the Ember fork from `23760a0c7`, with "V2 kit: v2::SetPalette" and the
+    `SFXT_SOURCE_DIR` CMake block placed before `include(cmake/sf4e_test_targets.cmake)`.
+  - Push it (**needs the user's approval: a remote write**).
+  - Set `.gitmodules` to `branch = sfxt-v2` and pin it.
+  - Apply the three SFxT compile fixes:
+    - `ValueRow` → `LayOutBoardRow`/`MenuRowLayout`;
+    - delete `v2::SetOn` and `selectSteps`, and step the Rules rows on **Left/Right only** (decision: no popup
+      now);
+    - `ApplyTheme(scale, 1.f)`.
+  - No third palette commit (the HUD and cards stay orange; decision deferred to UI work).
+- **Interfaces:** none new.
+- **Tests:**
+  - `scripts/build.ps1` green;
+  - `SfxtUiLab --size 1280x720 --shot out\ui-shots` writes 8 PNGs, exit 0;
+  - registered as `SfxtUiLabShots` (label `ui`) via `tests/ui/ui.cmake` *only if S0 has merged*, otherwise in
+    UI1.
+- **Pass:** builds; 8 shots; the lobby is red; Left/Right step Stage and Your delay in the lab (`--walk`).
+- **Game:** no.
+
+#### BR1: Bridge library split, local link server, hub mode
+- **Files.**
+  - Change: `rust/sfxt-bridge/Cargo.toml` (add `[lib]`), `rust/sfxt-bridge/src/main.rs` (dispatch `hub`, move the
+    current host/join/list into `legacy.rs` byte-identical).
+  - Create: `rust/sfxt-bridge/src/{lib.rs, legacy.rs, link.rs, seat.rs, route.rs, hub.rs}`,
+    `rust/sfxt-bridge/tests/hub.rs`.
+- **What.**
+  - `link.rs`: the I2 codec plus a server (TCP listener and UDP socket on L).
+  - `seat.rs`: the I1 seat table, generation counters, XNADDR builder and roomNonce.
+  - `route.rs`: member table and session store (per (seat, xnkid)), datagram routing (unicast, 0xFF fan-out),
+    virtual TCP connection table, LINE fan-out, duplicate-XUID and 7th-member deny.
+  - `hub.rs`: `sfxt-bridge hub --link L`. Every connected xlive is a member. For each member i it binds
+    `127.0.0.1:B_i+10+s` for every other seat s and relays GGPO directly (I4).
+  - Print `LINK`, `SEAT`, `MEMBER` and `STATS`.
+- **Interfaces:** I1, I2, I4, I5 (hub line), `!pair` untouched in legacy.
+- **Tests** (`cargo test`, `tests/hub.rs` spawns the binary with fake xlive clients in Rust):
+  - SEAT 0..3 by order and by `requestedSeat`; the 7th member gets DENY FULL; a duplicate XUID gets DENY 2.
+  - MEMBER fan-out on join and leave; SESSION_PUT is broadcast and removed on host disconnect.
+  - TCP OPEN → INCOMING → ACCEPTED → DATA both ways (1 MiB, order kept) → FIN gives recv 0; OPEN to a port no
+    one answers → REFUSED within 1 s; member drop → RESET.
+  - Datagrams at 60/s x 4 members x 10 s: 100 % delivered on loopback, byte-identical, source seat right.
+  - GGPO: a UDP packet sent by "instance 1" to `B1+10+2` arrives at `B2+9` from `B2+10+1`.
+  - Legacy `host`/`join` still build, and `--help` text is unchanged.
+- **Pass:** `cargo test --release` green, `cargo clippy -D warnings`, `cargo fmt --check`.
+- **Game:** no.
+
+#### RX1: Guest-side trace with XLLN (experiment)
+- **Files:** create `docs/design/online/GUEST_TRACE.md` (repo). Raw logs go in `D:\sfxt-re\tmp\rx1\`.
+- **What.**
+  - Copy (not junction) the game folder to `D:\sfxt-re\tmp\rx1\game\`, then put the Community 1.2 XLLN
+    (`D:\sfxt-re\extract\community-patch-1.2\app\XLive.dll`) there as `xlive.dll` with XLLN debug logging on.
+  - Run 2, then 3, then 4 instances on this PC (the multi-instance patch is built in).
+  - Record:
+    - the guest's full call order (SearchEx proc index, contexts and properties, QoS, the Create flags,
+      JoinLocal/Remote timing);
+    - the `XUserSetContext` values for every Endless and Scramble create/search option (settles the
+      `u16[8]`/criteria layout);
+    - the menu cursor paths and pad masks (`SFXT_PAD_LOG=1` with the current sidecar);
+    - whether Scramble starts a 4-human 2v2, and what "Form Team" (kind 8) does;
+    - the Endless queue rule;
+    - whether a member that leaves mid-lobby can rejoin.
+- **Interfaces:** none.
+- **Tests:** n/a. The deliverable is the document with log excerpts and the exact call sequence as a replayable
+  `tests/xlive/data/guest-sequence.txt` (format: one `Name args -> ret` per line, as I10).
+- **Pass:** the document answers U1, U2, U3, U7 (Scramble/2v2), U8 and U9 with evidence lines.
+- **Game:** yes (interactive, about 2 h).
+
+#### RX2: Community address verification in fix11.i64 (experiment)
+- **Files:** create `docs/design/online/ADDRESSES.md`.
+- **What.** On a private copy `D:\sfxt-re\tmp\ida-online\rx2-fix11.i64`, check by reading Hex-Rays output:
+  - every C address in I9, I10 and §3 of this plan;
+  - the BATTLE_INPUT "delta guess" vftables (StateMachine, Memento, OfflinePost/Main, Stream, System 0xE39CEC);
+  - XLIVE_API §12 (all rows) and the port of S:0xB49790;
+  - the ONLINE_FLOW menu addresses (MenuEvent ctor ≈ C 0xA84450, App_InviteAccepted around 0xB36547);
+  - the computer-rank global C 0x11C1614 with its writer C 0x7ED450 and the save offset that stores it (U4).
+
+  Write a checker `D:\sfxt-re\tools\verify_online_addresses.py` (outside the repo) that prints OK/MISMATCH per
+  row.
+- **Tests:** the checker run is recorded in the document.
+- **Pass:** every row is OK or corrected; corrections are listed at the top (they feed SC1/SC2's OnlineBuild
+  table).
+- **Game:** no (IDA headless).
+
+#### RX3: Save location, instance isolation, benchmark prompt (experiment)
+- **Files:** create `docs/design/online/SAVES.md`.
+- **What.**
+  - Find where `SXT_SaveData%016I64x` is rooted (follow `XLiveContentGetPath`/5355 into the compat stub, then
+    run one instance and use Procmon).
+  - Check whether two instances with the same save XUID corrupt each other.
+  - Find the encoding of the computer rank (1..5 = A..E?) and a safe pre-seed: a sidecar write of 0x11C1614
+    before the Online Battle item, or a seeded save copied into the per-instance save folder.
+- **Pass:** a written recipe that the e2e harness (E2H) applies to give N instances isolated saves and no
+  benchmark prompt, verified by hand once.
+- **Game:** yes (one instance).
+
+### Wave 2 (needs S0; run in parallel)
+
+#### XC1: xlive core: user, notify, overlapped, handles, sessions, search, QoS
+- **Files.** Create:
+  - `src/xlive/core/{Identity.hxx, Identity.cxx, Overlapped.hxx, Overlapped.cxx, Notify.hxx, Notify.cxx,
+    Handles.hxx, Handles.cxx, Session.hxx, Session.cxx, Search.cxx, Qos.cxx, ApiUser.cxx, ApiSession.cxx}`
+  - `cmake/sfxt_10_xlive_session.cmake` (`target_sources(sfxt_xlive_core ...)`)
+  - `tests/xlive/{session.cmake, identity_test.cxx, overlapped_test.cxx, notify_test.cxx, session_test.cxx,
+    search_test.cxx, qos_test.cxx}`
+- **What.** XLIVE_API §3-§7 for these ordinals: 5262, 5267, 5261, 5263, 5265, 5277, 5276, 5377(S), 5270, 651,
+  5251(routed), 5256(routed), 1082, 1083, 5254, 5300, 5327, 5326, 5336, 5325, 5322, 5318, 5332, 5330, 5317(S),
+  5319, 5320, 5323, 5333(S), 69, 70, 72, 71(S), 5315(S: returns 1), 5309(S), 5345(S), 5305(S), 5346(S), 5266(S),
+  5310, 5311.
+  - Sign-in is online from the first call.
+  - Handles are tagged `0xE3000000 | n`; anything else routes to compat (via a function pointer set by XD,
+    null in tests).
+  - Every Create/Modify/Join/Leave/Start/QoS-listen/Delete on a host session sends SESSION_PUT/DEL (I2).
+  - Search answers from the cached 0x21 records: filter 0x800A/0x800B/0x10000001 equal, skip hidden
+    (`flags & 0x300`), up to `min(2n, 25)`. Each result gets the host's contexts and properties plus 0x20008007
+    (host XUID) and 0x40008109 (host name, UTF-16), laid out inside the caller's buffer. The two-call protocol
+    returns 122 with a worst-case size.
+  - QoS lookup is complete at return: flags 1|2|8 (or |4 if the listen is disabled), RTT = MEMBER rttMs,
+    0xFFFF when the member is down.
+  - D11 completion rules.
+- **Interfaces:** Api.hxx (S0), I1, I2 SessionRecord, I10 xlive lines for these calls.
+- **Tests.**
+  - `SfxtXliveIdentity` (I1 XUID rules; offline XUID; name ≤15).
+  - `SfxtXliveOverlapped` (InternalLow written last, verified by a watcher thread; 997 + done; `XGetOverlappedResult`
+    996 never seen; Cancel on a done op; `ExtendedError` 0 on success).
+  - `SfxtXliveNotify` (0x0A and 0x02000001 once; area filter; queue).
+  - `SfxtXliveSession`:
+    - host Create(0x2F, 5, 1) → JoinLocal → Modify → JoinRemote x3 (over-full private passes) → Start x6
+      without End → LeaveRemote → End → Delete;
+    - the record matches at every step on a 3-member FakeHub;
+    - Migrate local and remote;
+    - Delete with ov = NULL is synchronous.
+  - `SfxtXliveSearch`:
+    - the guest finds the host's session on FakeHub with a 92-B stride, contexts and properties plus
+      0x20008007/0x40008109 inside the buffer;
+    - a 0x300-closed session is hidden;
+    - the first call returns 122 and a size of at least the second call's need;
+    - SearchByID works.
+  - `SfxtXliveQos` (pending is 0 at return; data round-trip; disabled sets flag 4; ServiceLookup writes the
+    pointer).
+- **Pass:** all green at `-L unit`; no test depends on wall-clock sleeps above 50 ms.
+- **Game:** no.
+
+#### XC2: xlive core: XNet addresses and XSockets
+- **Files.** Create:
+  - `src/xlive/core/{Net.hxx, Net.cxx, Sockets.hxx, Sockets.cxx, ApiNet.cxx, ApiSockets.cxx}`
+  - `cmake/sfxt_11_xlive_sockets.cmake`
+  - `tests/xlive/{sockets.cmake, address_test.cxx, sockets_test.cxx}`
+- **What.**
+  - XLIVE_API §7-§8 and TRANSPORT §7.5 for 51, 52, 73, 57, 60, 62 (allocation-free), 63, 65, 66, 75(S), 1, 2,
+    3, 4, 6, 7, 8, 10-15, 18, 20, 22, 24, 27, 34.
+  - The virtual socket table works per protocol namespace.
+  - TCP:
+    - the TCP side never sends partial data and never answers WOULDBLOCK (1 MiB cap, then RESET);
+    - connect gives WOULDBLOCK, then the socket is writable after ACCEPTED, with data queued before that;
+    - recv gives WOULDBLOCK until data comes; FIN → 0; RESET/REFUSED → -1 WSAECONNRESET/WSAECONNREFUSED;
+    - the listener is readable while an INCOMING is pending; accepted sockets inherit FIONBIO.
+  - Datagrams:
+    - VDP/UDP sendto `(ina, port)` → I2 datagram to that seat, broadcast 255.255.255.255:1001 → seat 0xFF;
+    - recvfrom gives `{AF_INET, htons(srcPort), IN_ADDR(srcSeat)}`.
+  - A blocking `recvfrom` (port 1002) waits on an event; `XSocketClose` from another thread wakes it with
+    WSAEINTR.
+  - Select over the read/write/except sets; per-thread last error; the table is locked.
+  - `XNetGetTitleXnAddr` returns 0 (PENDING) until SEAT, then 0x66 with the I1 XNADDR.
+  - `XNetGetConnectStatus`: 2 while up, 1 for an unknown IN_ADDR of the room, 3 once the member left.
+  - The ch3 kind-1 counter for I10.
+- **Interfaces:** Api.hxx, I1, I2 TCP/datagram ops.
+- **Tests.**
+  - `SfxtXliveAddress`:
+    - XNADDR.ina equals XnAddrToInAddr equals the recvfrom source equals getpeername on every one of 4 members;
+    - InAddrToXnAddr returns the exact 36 B;
+    - a rejoin gives a new IN_ADDR and the old one is LOST;
+    - PENDING before SEAT.
+  - `SfxtXliveSockets`:
+    - the trace bring-up order (1002 blocking, 1000 VDP, 1000 TCP listen 16, 1001 broadcast);
+    - guest connect → host accept → GetPeerName x2 → the 281-B JoinRequest arrives whole under 5 % fake loss
+      and a fake split;
+    - 1 MiB each way in order;
+    - FIN → recv 0; member drop → WSAECONNRESET;
+    - REFUSED → except set;
+    - select readiness for every case;
+    - the blocking 1002 recv is woken by close;
+    - 10 000 VDP datagrams x 4 members with the source address right;
+    - `XWSAFDIsSet`;
+    - `XNetInAddrToString` dotted quad.
+- **Pass:** green at `-L unit`, also under `-j 8` repeated 20 times (no flakes).
+- **Game:** no.
+
+#### XT: LinkTransport (the real ITransport)
+- **Files.** Create:
+  - `src/xlive/core/{LinkTransport.hxx, LinkTransport.cxx}`
+  - `cmake/sfxt_12_xlive_link.cmake`
+  - `tests/xlive/{link.cmake, link_transport_test.cxx, mock_bridge.hxx}`
+- **What.**
+  - An I2 client:
+    - connects TCP `127.0.0.1:L` with a retry every 500 ms forever;
+    - sends HELLO;
+    - runs one reader thread, plus one UDP socket with REGISTER;
+    - writes go through a single writer queue with no blocking on the game thread;
+    - link down → `OnLinkDown`, then reconnect; a new SEAT then means a new identity (the core treats it as
+      member left/joined).
+  - Clock = `timeGetTime`.
+- **Interfaces:** ITransport (S0), I2, I4 (L), I11.
+- **Tests.**
+  - `SfxtXliveLink` against `mock_bridge.hxx` (an in-test I2 server written from the spec): HELLO fields, SEAT
+    delivery, TCP frame flow, datagram REGISTER/echo, reconnect after the server restarts, no game-thread call
+    blocks for more than 1 ms while the server stalls.
+  - `SfxtXliveLinkHub` (label `network`, skipped with exit 77 when `SFXT_BRIDGE_EXE` is unset): two
+    LinkTransports through the real `sfxt-bridge hub` exchange TCP and datagrams. This is the C++ ↔ Rust check
+    of I2.
+- **Pass:** `SfxtXliveLink` green; `SfxtXliveLinkHub` green once BR1 has merged.
+- **Game:** no.
+
+#### IMP: Impairment model (C++ and Rust, one golden vector)
+- **Files.** Create:
+  - `tests/ggpo/impair.hxx` (header-only C++)
+  - `rust/sfxt-bridge/src/impair.rs` (std only, self-contained, with `#[cfg(test)]`)
+  - `tests/data/impair-golden.json`
+  - `tests/ggpo/{impair.cmake, impair_golden_test.cxx}`
+  - `scripts/tests/impair-rust-golden.ps1` (runs `rustc --edition 2021 --test src/impair.rs` standalone)
+- **What.** I7 exactly: the parser, per-link decisions, the stream delay rule, and the golden file of 1000
+  decisions x 3 configs (plain, jitter + loss, outage + drop_every).
+- **Interfaces:** I7.
+- **Tests.**
+  - `SfxtImpairGolden` (C++, label `ggpo`): the decisions match the json bit for bit.
+  - Rust: the same json, plus loss within ±0.5 % over 100k packets; zero config = pass-through; the parser
+    rejects bad rules.
+- **Pass:** both green on the same json.
+- **Game:** no.
+
+#### PL: Pure sidecar netplay logic
+- **Files.** Create:
+  - `src/sfxt/net/{SlotMap.hxx, PadPack.hxx, NetLines.hxx, DesyncSums.hxx, DelayChoice.hxx, WorstRift.hxx}`
+    (header-only, no Windows or game includes)
+  - `tests/sidecar/{logic.cmake, slot_map_test.cxx, pad_pack_test.cxx, net_lines_test.cxx,
+    desync_sums_test.cxx, delay_choice_test.cxx, worst_rift_test.cxx}`
+- **What.**
+  - The I8 battle-plan builder: inputs are members, `bslots`/`bend` lines, the local mask, `D+0x4C` and the
+    clock. Outputs: ready/invalid, machines in `player_num` order, the GGPO host seat, spectators.
+  - Pad pack/unpack (D3).
+  - Line format/parse.
+  - N-way sums: final after 12; compared with each peer; the first mismatch is reported once per key; old keys
+    ignored; a leaver does not block the others.
+  - Delay = today's formula over the worst fighter median (2..4, `SFXT_DELAY` override).
+  - Worst rift over N handles.
+- **Interfaces:** I8, D3, D20.
+- **Tests:**
+  - `SfxtSlotMap`:
+    - 1v1;
+    - 3 members with a spectator;
+    - 4 machines 2v2;
+    - 3 machines with a local pair;
+    - an overlapping mask → invalid;
+    - a 3-bit mask → invalid;
+    - a member missing by the 5 s timeout;
+    - a stale `bslots` from before `bend` ignored.
+  - `SfxtPadPack`, `SfxtNetLines`, `SfxtDesyncSums`, `SfxtDelayChoice`, `SfxtPacingWorstRift`.
+- **Pass:** green at `-L unit`.
+- **Game:** no.
+
+#### E2H: E2e harness and verdict (no game in its own tests)
+- **Files.** Create:
+  - `scripts/e2e/{E2e.psm1, Invoke-E2e.ps1, GameWindow.psm1, Test-E2eVerdict.ps1, matrix.json}`
+  - `scripts/e2e/flows/README.md` (flow syntax only; the real flows come with M1)
+  - `tests/e2e/fixtures/*.log`
+  - `tests/e2e/{verdict.cmake, verdict_test.ps1}`
+- **What.**
+  - TEST_PLAN §5.2-§5.8, adapted to D7 and I11:
+    - the run folder `out\e2e\<stamp>-<scenario>\i<n>\{bin,data}`, a per-instance `sfxt.env`, B = 17000 + 100n;
+    - an optional hub process (`sfxt-bridge hub --link 16900`);
+    - start through the launcher; tile the windows;
+    - the flow interpreter (`wait <log> <regex> <timeout>`, `press <mask>`, `emit`, `shot`), with the
+      press.txt-deletion handshake;
+    - preflight: the exe sha, `multi-instance: built in`, `XLiveInitializeEx`;
+    - kill only the pids it started;
+    - `provenance.json`/`artifacts.json`/`results.json`;
+    - the RX3 save/rank recipe as a hook (`-SaveRecipe` script block, filled by M1).
+  - The verdict is a pure function of the I10 logs with the TEST_PLAN §4.3 criteria.
+- **Interfaces:** I10, I11, TEST_PLAN §4.3.
+- **Tests:** `SfxtE2eVerdict` (label `script`), run over the fixtures:
+  - a clean 2-player run;
+  - a desync;
+  - a missing `over`;
+  - held frames in an expect-held cell;
+  - an impaired run with 0 rollbacks (invalid);
+  - mismatching finals;
+  - a battle-plan-invalid line;
+  - `ch3_inputs > 0` under ggpo.
+
+  `Invoke-E2e.ps1 -DryRun` builds the run folder and envs for `two-hub` without starting anything.
+- **Pass:** verdict tests green; the dry-run tree matches a checked-in expected listing.
+- **Game:** no.
+
+#### SC1: Sidecar instance, patches, native online item, bridge spawn
+- **Files.**
+  - Change: `src/sfxt/Sidecar.cxx` (OpenLog → `SFXT_DATA_DIR`; DllMain calls `instance::Apply()`; SpawnBridge
+    gains the native form), `src/sfxt/Match.cxx` (press.txt path; the online item switch D15; the `flow:` line in
+    FlowRowHook), `src/sfxt/Sfxt.hxx` (declarations).
+  - Create: `src/sfxt/{Instance.hxx, Instance.cxx, OnlineBuild.hxx, OnlineBuild.cxx, EmberNetClient.hxx,
+    EmberNetClient.cxx}`, `cmake/sfxt_20_sidecar_instance.cmake` (`target_sources(SfxtSidecar ...)`),
+    `tests/sidecar/{instance.cmake, multi_instance_test.cxx}`.
+- **What.**
+  - `OnlineBuild` is a table keyed by `Build::name`, with these fields:
+
+    | Field | Community | Steam |
+    |---|---|---|
+    | multiInstanceCmp | 0x56C654 | 0x56CB04 |
+    | multiInstanceJump | 0x56C659 | 0x56CB09 |
+    | saveXuidPush | 0x7F92F9 | 0x7FE4F9 |
+    | inputDirectorVftable | 0xE39FBC | 0xE3EFEC |
+    | inputRoundReset | 0x823040 | 0x828230 |
+    | inputMessage | 0x823600 | 0x8287F0 |
+    | inputStreamWrite | 0x822710 | 0x827900 |
+    | computerRank | 0x11C1614 | 0x11C7814 |
+
+    `System.cxx`'s positional `Build` table is not touched.
+  - `MultiInstanceState(bytes)` and the patch (D5).
+  - The save XUID patch (`6A 01` → `6A 02` unless `SFXT_SAVE_XUID=online`).
+  - `EmberNetClient` resolves I6 (null-safe).
+  - Online item: with EmberNet and a seat, jump to the original case target (read from the table before it is
+    overwritten); otherwise open the room overlay (as today).
+  - `SFXT_ROOM` at boot spawns `sfxt-bridge host|join … --base B` (+ `SFXT_BRIDGE_ARGS`, `--impair`), or nothing
+    for `hub`. The UI's Host/Join use the same native form when EmberNet is present.
+  - The `online: seat` line when EmberNet_Self first reports one.
+  - The I10 sidecar DllMain, flow and online lines.
+  - The rank pre-seed per RX3 if RX3 is done; otherwise behind `SFXT_BENCH_RANK=<n>` (writes 0x11C1614 once at
+    the main menu).
+- **Interfaces:** I6 (consumer), I10, I11, D5, D15, D17.
+- **Tests:**
+  - `SfxtMultiInstancePatch` (fc1d bytes → built in; 13d7 → patch; garbage → unknown).
+  - A manual game smoke test, recorded in the PR: one instance with the game folder's xlive (`SFXT_XLIVE=game`)
+    still plays offline, and the log has the new lines.
+- **Pass:** unit green; `build.ps1` green; the smoke log has `multi-instance: built in`, `save xuid: offline
+  (patched)`, `flow:` lines and `online: room overlay item` (no Ember xlive yet).
+- **Game:** yes (a 5-minute smoke test).
+
+### Wave 3
+
+#### XD: xlive.dll, launcher import redirect, packaging (deps: XC1, XC2, XT)
+- **Files.**
+  - Create: `src/xlive/dll/{xlive.def, Ordinals.inc, Exports.cxx, EmberNet.cxx, DllMain.cxx}`,
+    `cmake/sfxt_30_xlive_dll.cmake` (SHARED target `xlive`, output `xlive.dll`, links `sfxt_xlive_core`
+    ws2_32 winmm), `tests/xlive/{dll.cmake, exports_test.cxx}`.
+  - Change: `src/sfxt/Launcher.cxx`, `scripts/package.ps1`, `installer/sfxt-ember.iss` (file list if it does not
+    glob).
+- **What.**
+  - `Ordinals.inc` is one X-macro row per ordinal: `(ord, Name, argBytes, F|I|S)`. It generates:
+    - `.def` rows: F → `"sfxt_xlive_compat.#N"` forwarders; I/S → Ember thunks; 114 in all;
+    - `__stdcall` thunks over `xlive::api`;
+    - a `static_assert` that the thunk's parameter bytes equal `argBytes` for every I/S row.
+  - 5297 opens `<SFXT_DATA_DIR>\xlive.log`, builds the Context from I11, starts LinkTransport, returns S_OK.
+  - EmberNet exports per I6.
+  - XCloseHandle/XEnumerate route F handles to compat via `GetProcAddress(LoadLibrary("sfxt_xlive_compat.dll"),
+    MAKEINTRESOURCE(n))`.
+  - Launcher:
+    - unless `SFXT_XLIVE=game`, create the game process suspended (`DetourCreateProcessWithDllsW` with
+      `CREATE_SUSPENDED`);
+    - rewrite the `xlive.dll` import descriptor name to the full path of `xlive.dll` beside the launcher (the
+      method proven in SFXT_ONLINE "Loading Ember's xlive.dll");
+    - resume;
+    - the launcher log moves to `SFXT_DATA_DIR`.
+  - package.ps1 adds `xlive.dll` (and its .pdb to the symbols zip).
+- **Interfaces:** Api.hxx, I6, I10 (xlive lines), I11, D22, D23, D24.
+- **Tests:**
+  - `SfxtXliveExports`:
+    - `LoadLibrary(out\sfxt\xlive.dll)` exports exactly the 114 ordinals;
+    - the F rows are forwarders to `sfxt_xlive_compat.#N` (read the export directory);
+    - the I/S rows are not;
+    - calling 62 and 34 through a raw `__stdcall` pointer leaves ESP unchanged (inline asm check) for the 6
+      replaced exports.
+  - Compile-time asserts for all rows.
+- **Pass:**
+  - Unit tests green.
+  - A manual game check, recorded: the launcher starts the game with Ember xlive (the `xlive.log` has
+    `XLiveInitializeEx`, `XUserGetSigninState -> 2`), the main menu and offline Versus work, the save loads
+    (the profile is the same as before), and `online: native item` appears.
+- **Game:** yes (a 10-minute check).
+
+#### BR2: Bridge QUIC mesh over the Iroh star (deps: BR1, IMP)
+- **Files.**
+  - Change: `rust/sfxt-bridge/src/{main.rs, lib.rs, route.rs}`, `Cargo.toml`.
+  - Create: `rust/sfxt-bridge/src/{net.rs, quic_link.rs, local.rs}`,
+    `rust/sfxt-bridge/tests/{mesh.rs, ggpo_mesh.rs, impair_e2e.rs}`, `scripts/tests/bridge-star-public.ps1`.
+- **What.**
+  - `host --base B` / `join <t> --base B`: the I2 server for its own xlive on L; the I3 control stream; seats
+    assigned by the host (I1).
+  - Datagrams use the I3 header with a uni-stream fallback above `max_datagram_size()` (logged once with the
+    size).
+  - Virtual TCP: one QUIC bi-stream per connection per hop; the host relays guest↔guest by opening the onward
+    stream and copying both ways after the accept byte.
+  - GGPO: bind `B+10+s` per remote seat and send to `B+9`.
+  - Member down → RESET its streams, MEMBER down, drop its sessions. Host gone → every guest says `MEMBER 0
+    down` and exits after 2 s.
+  - RTT = QUIC `rtt()` (summed over both hops for a relayed pair), reported in MEMBER.
+  - `--local`: no relays or discovery; the ticket is `node-id@127.0.0.1:port`.
+  - `--impair`/`!impair` per I7 at the origin bridge; `STATS` at exit.
+  - Short codes and the public list (`!public`) carry over with `players/6`.
+- **Interfaces:** I1-I5, I7.
+- **Tests** (`cargo test`, all `--local`, spawning 1 host + 3 guests):
+  - `mesh.rs`: seats 0..3; FULL at the 7th; every ordered pair exchanges TCP (1 MiB, order kept) and VDP (60/s x
+    10 s, ≥99.9 %, p99 added latency ≤5 ms); a guest leaves and rejoins with a new gen; host exit ends the
+    guests in 15 s.
+  - `ggpo_mesh.rs`: 4 members, GGPO ports per I4 deliver both ways with the right source port.
+  - `impair_e2e.rs`: `delay=50,jitter=10,loss=3,seed=7` is measured within ±5 ms mean and ±1 % loss, and the
+    `STATS` line is present.
+  - The public route is manual (`bridge-star-public.ps1`, label `network`).
+- **Pass:** cargo green; the legacy forced room still works (an `!pair` test from BR1 kept).
+- **Game:** no.
+
+#### GG1: GGPO mesh impairment test, 2-4 machines plus spectators (deps: IMP)
+- **Files.** Create:
+  - `tests/ggpo/{ggpo_mesh_impairment_test.cxx, mesh.cmake}`
+  - `scripts/tests/ggpo-matrix.ps1`
+  - `tests/ggpo/delay_rollback.cmake` (registers Ember's `ggpo_delay_rollback_test.cxx` as
+    `SfxtGgpoDelayRollback*` and Ember's GGPO regression tests as `SfxtGgpo*`)
+- **What.**
+  - TEST_PLAN §3.3 with D3: `--players N` machines, input 4 B = 2 x u16, the plan's pad packing (PL's
+    `PadPack.hxx`, included header-only).
+  - One proxy socket per ordered pair, impairment per I7, spectators added by player 1 before sync, the oracle
+    digest, and `--corrupt-restore`.
+- **Interfaces:** I7, D3, PL `PadPack.hxx` (wave 2, header only).
+- **Tests** (label `ggpo`, each ≤ 90 s):
+  - Ember's 4 rows;
+  - Mesh2 (50,10,1), Mesh3 (40,10,1), Mesh4 (50,10,2), Mesh4Asym (0-3:120,20,2 both ways);
+  - Mesh2Spect1, Mesh2Spect2, Mesh4Spect2 (fails today if 16-B spectator input breaks: this is the D3 proof);
+  - Mesh4Outage (1-2: outage 5000+1500, held allowed, no disconnect);
+  - Mesh4CorruptRestore;
+  - `-Full` runs the 60-cell matrix x N ∈ {2,3,4} into `matrix-results.json`.
+- **Pass:** the CI cells are green; depth ≤ min(8, L+J−d+2+lossBump); rollbacks > 0 in impaired cells;
+  spectator digests equal the oracle.
+- **Game:** no.
+
+#### SC3: Online battle detection, native bot, battle log lines (deps: SC1)
+- **Files.**
+  - Change: `src/sfxt/Sidecar.cxx` (Update: online director detection; ReadPadsHook: native bot into local
+    slots; `e2e:` lines), `src/sfxt/Sfxt.hxx`.
+  - Create: `src/sfxt/{OnlineBattle.hxx, OnlineBattle.cxx}`, `cmake/sfxt_21_sidecar_online.cmake`.
+- **What.**
+  - On a new System, find the Input::Director by vftable (OnlineBuild), with `D = [dir+0x54]`.
+  - Log `e2e: director slots …` and the battle start/over/summary lines (I10).
+  - On native netcode (`SFXT_ONLINE_ROLLBACK=0`) with `SFXT_BOT`, the bot pad goes into every local-human slot
+    (`D+0x4C & D+0x50`) in ReadPadsHook, only between Fight and Finish (from D+0x128).
+  - `net: native round <D+0x24> frame <D+0x58> checksum <GameplayChecksum>` every 10th frame.
+  - Log D+0x88 and D+0x20110 transitions once per round (settles BATTLE_INPUT Q2).
+  - No director writes yet.
+- **Interfaces:** I9 (read-only parts), I10.
+- **Tests:** unit: none new (logic is in PL). A game check comes with M1.
+- **Pass:** `build.ps1` green; the offline lab regression (`SFXT_LAB=8` forced Versus with `SFXT_BOT`) logs no
+  new mismatches over 3 matches.
+- **Game:** yes (the offline lab regression, about 15 minutes).
+
+#### UI1: Native room screens in V2 red (deps: EP, SC1)
+- **Files.**
+  - Change: `src/sfxt/ui/RoomScreen.{hxx,cxx}`, `src/sfxt/lab/SfxtUiLab.cxx`, `src/sfxt/RoomOverlay.cxx`.
+  - Create: `src/sfxt/NativeRoom.{hxx,cxx}`, `cmake/sfxt_22_native_room.cmake`, `tests/ui/ui.cmake`.
+- **What.**
+  - An "Online home" view when EmberNet is present: Host room, Join by code, Public rooms; then a member list of
+    up to 6 (name, seat, ping band via `DrawMemberRow` + `LatencyMark`, host mark); the room code; the hint "Now
+    open LIVE Battle → Online Battle → Endless".
+  - Actions call SC1's native spawn.
+  - Room.cxx (the forced room) is untouched and is still used when EmberNet is absent.
+  - Lab states for 2, 3 and 4 members.
+- **Interfaces:** I6, I5 (spawn args via SC1).
+- **Tests:** `SfxtUiLabShots` (label `ui`): `--shot` writes the expected file count, including the new states;
+  `--walk` reaches every action.
+- **Pass:** shots green; manual review of the red screens.
+- **Game:** no.
+
+### Wave 4
+
+#### M1: Milestone 1: two instances, one PC, native netcode via the hub (deps: XD, BR1, SC3, E2H; uses RX1, RX3)
+- **Files.**
+  - Create: `scripts/e2e/flows/{host-two.flow, guest-two.flow, host-rematch.flow, guest-rematch.flow}`,
+    `tests/xlive/data/host-sequence.txt`, `tests/xlive/trace.cmake`, `tests/xlive/trace_replay_test.cxx`.
+  - Fixes go only in XC1/XC2/XD/SC1/SC3 files, as needed.
+- **What.**
+  - Scenario `two-hub` (TEST_PLAN `two-loopback`, D7):
+    - host: Create Endless;
+    - guest: Search, and the game joins;
+    - 1 match with bots;
+    - back to `EB_Lobby`;
+    - a rematch (Start x2 on one handle).
+  - Cursor paths from RX1, else record them with `SFXT_PAD_LOG` plus shots.
+  - `SfxtXliveTraceReplay` replays the TRACE host order and RX1's guest order on FakeHub.
+- **Tests:** `Invoke-E2e.ps1 -Scenario two-hub` 3 runs in a row, plus `SfxtXliveTraceReplay`.
+- **Pass:**
+  - Both logs reach `e2e: battle 1 over` with the same winner and rounds.
+  - `XSessionStart` ≥ 2 on the host.
+  - No crash.
+  - The `net: native` checksums agree on every (k, f) logged by both (informational if not: file U13).
+  - The verdict is green 3/3.
+- **Game:** yes.
+
+#### SC2: GGPO on the online battle, 2-4 machines plus spectators (deps: SC3, PL)
+- **Files.**
+  - Change: `src/sfxt/Sidecar.cxx` (OpenSession → N-machine form; NetplayFrame/Pace/LivePad/GgpoEvent/sums via
+    EmberNet lines; `g_ggpoPads` from the plan), `src/sfxt/OnlineBattle.{hxx,cxx}` (I9 hooks),
+    `src/sfxt/Sfxt.hxx`.
+  - Create: `src/sfxt/NetSession.{hxx,cxx}`, `cmake/sfxt_23_sidecar_ggpo.cmake`.
+- **What.**
+  - The I9 hooks, attached in DllMain when OnlineBuild has them.
+  - On an online battle with rollback on:
+    - send `bslots`;
+    - build the plan (PL);
+    - open GGPO: `ggpo_start_session(N, 4, B+9)`, one LOCAL player, a REMOTE at `127.0.0.1:B+10+seat` per other
+      machine, spectators on the host, `start_spectating` on a spectator;
+    - delay = PL DelayChoice;
+    - disconnect timeout 10 s.
+  - `LivePad`/bot fill this machine's ≤2 slots (packed).
+  - The pacer runs on the worst rift over the remote handles.
+  - Sums go to every member (I8 key).
+  - `bend` at the end.
+  - Peer loss: any fighter lost → end the battle as today (`g_peerLost`). The 2v2 drop policy is U12.
+  - The legacy forced-room path is unchanged when EmberNet is absent.
+- **Interfaces:** I4, I6, I8, I9, I10, D3, D4, D20.
+- **Tests:**
+  - PL units (already present);
+  - `build.ps1`;
+  - the offline lab regression as in SC3;
+  - `SFXT_GGPO=8` SyncTest still runs on a forced Versus.
+- **Pass:** builds; no offline regression. Online validation is M3.
+- **Game:** yes (the regression only).
+
+### Wave 5
+
+#### M2: Over the bridge, 2-4 members, native netcode (deps: M1, BR2)
+- **Files:** create `scripts/e2e/flows/{host,guest}-{three,four}.flow`, `…-drop.flow`, `…-hostquit.flow`.
+  Fixes in BR2/XC*/SC* files.
+- **What.** The scenarios `two-bridge`, `three-spectate`, `four-endless`, `drop-mid-battle` (native), and
+  `host-quit` (TEST_PLAN §5.1), through `--local` bridges.
+  - Log D+0x28 and the player types per instance (U6).
+  - Check that 4 instances hold their frame rate (U15).
+  - Check Scramble with 4 humans if RX1 says it exists (U7).
+- **Pass:**
+  - Every scenario's verdict is green 2/2.
+  - The bridge `STATS` show no drops unimpaired.
+  - `three-spectate`: the spectator logs `e2e: director … spectator 1`.
+  - `drop`: the remaining members return to the lobby (`XSessionModify` after the drop).
+- **Game:** yes.
+
+#### M3: Rollback, 2-4 machines plus spectators, impaired (deps: SC2, M2, GG1)
+- **Files:** create `scripts/e2e/flows/*-rollback.flow`. Fixes in SC2/XC*/BR2 files.
+- **What.**
+  - `two-rollback` over the L2 matrix rows of TEST_PLAN §4.2 (bridge `SFXT_IMPAIR`), then
+    `three-rollback-spect`, `four-rollback` (2v2 if U7, else 2 fighters + 2 spectators), `drop-mid-battle`
+    (ggpo), and `synctest-online` (`SFXT_GGPO=8` on the online battle).
+  - Then flip the default `SFXT_ONLINE_ROLLBACK=1` in SC2's file.
+- **Pass:**
+  - TEST_PLAN §4.3 for every cell.
+  - `ch3_inputs = 0` during every ggpo battle (D21).
+  - No `battle plan invalid`.
+  - Spectator finals equal the players'.
+  - 5 rematches in the 0 ms row with no desync across round/frame restarts.
+- **Game:** yes.
+
+### Wave 6 (after M3; not needed for the phase 2-3 goal, but listed so nothing is lost)
+
+| Id | Package | Deps | Game |
+|---|---|---|---|
+| T3 | Two PCs and the Steam Deck: `scripts/e2e/{Invoke-TestPc.ps1, testpc-agent.ps1}` (TEST_PLAN §7) to `fraccie@192.168.0.189` and `deck@192.168.0.178` (Proton). LAN, then `--relay-only`, then impaired. Replaces `lab/sfxt-testpc.sh` | M3 | yes |
+| INV | Invite join: queue `XN_LIVE_INVITE_ACCEPTED` + answer 5315 with the host's XSESSION_INFO (XLIVE_API §9, ONLINE_FLOW §6); a UI "Join" that skips the menus | M1 | yes |
+| R5 | Retire the forced Versus: Match.cxx forcing hooks, Room.cxx, the `!pair` legacy path in the bridge, SpawnBridge legacy args | M3 | yes (regression) |
+| UI2 | HUD in red, toasts, settings (EMBER_PORT C; the third Ember commit decision) | UI1 | no |
+
+---
+
+## 4. Remaining unknowns and the experiment that settles each
+
+| # | Unknown | Blocks | Experiment (package) |
+|---|---|---|---|
+| U1 | Guest call order, the SearchEx procedure index and filters, the join-form Create flags | XC1 search filter, M1 | XLLN guest trace (RX1); then compare with Ember's own `xlive.log` in M1 |
+| U2 | The `u16 settings[8]` and criteria layout; the lobby Size range | direct menu hooks (not used in M1-M3), flows | RX1 logs `XUserSetContext` per option |
+| U3 | Menu cursor paths, the Search/Create tab key, back mask, default rows | M1 flows | RX1 with `SFXT_PAD_LOG=1` plus shots; recorded in the flows |
+| U4 | Computer-rank encoding and pre-seed; the benchmark prompt on fresh profiles | M1 (instances ≥1) | RX2 (writer and save offset) + RX3 (a hand-verified recipe) |
+| U5 | Save root and two instances on one save | M1-M3 | RX3 (Procmon); e2e instances use `SFXT_SAVE_XUID=online` until shown safe |
+| U6 | The player vector in 3-member and pair sessions (the trace showed slots 01/02) | SC2 plan correctness | SC3's `e2e: director slots` line in M1/M2. The I8 plan does not depend on the slot numbering |
+| U7 | Scramble 4-human 2v2; what Form Team (kind 8) is | `four-rollback` shape | RX1 (4 XLLN instances); M2 |
+| U8 | The Endless queue rule (who fights next) | e2e expectations only | RX1; M2 `four-endless` logs |
+| U9 | Rejoin of a dropped member within 45 s (stale RemotePeer) | M2 `drop` | RX1 and M2 (the new gen per I1 is the design answer) |
+| U10 | Does the native flow tolerate a battle with no VDP input records (KeepAlive 45 s, the 6/21 s battle sync check `sub_7C0C80`, Wait→Main in the same update) | M3 | M3 two-rollback 0 ms row with a 3-minute match; xlive `traffic` lines show keepalives; on failure, fall back to letting kind-1 records flow (do not zero the D+0x54 send path) and note it |
+| U11 | `XHVCreateEngine` failing for a whole session; `XShowMessageBoxUI` online | M1 | M1 (look for dialogs/hangs); if needed, an S stub engine |
+| U12 | 2v2 policy when one of 4 drops | SC2 | Decision for now: end the battle for all (as 1v1). Revisit after M3 |
+| U13 | Do the native-netcode checksums at (round key, frame) agree across peers | M1/M2 desync oracle | M1: compare the `net: native` lines; if they differ, the M1/M2 gate is completion and winner only |
+| U14 | The compat stub's origin and licence (is it redistributable for users without it) | packaging for others (not the tests) | Check the provenance of `sfxt_xlive_compat.dll` (sha b332a5bd…) before T3; else implement the 44 F ordinals natively (a new package, with save-format compatibility tests) |
+| U15 | 4 instances at 60 fps on one PC; `PrintWindow` on D3D9 | M2/M3 | M2: the slowest-frame warning and a shot check; else 4-member bounds are judged on T3 |
+| U16 | Iroh relayed `max_datagram_size`; `--local` builder API on iroh 1.1 | BR2 | BR2 logs the size per path; `--local` falls back to a plain-UDP `--link udp` test transport if needed |
+| U17 | `XSessionStart` wait on `ctl+0x90` in non-ranked play | M1 | M1: if no `XSessionStart` appears after StartLoad, trace `0x7B1B50` |
+| U18 | Long PENDING from `XNetGetTitleXnAddr` (a seat arriving late) | M1 | M1: start the hub after the game; D15 makes this rare in practice |
+| U19 | The replay recorder cursor (+0x6C) and rollbacks (duplicate frames in saved replays) | after M3 | Save a replay after an impaired M3 match and play it back; if it is broken, hook 0x822710/recorder (BATTLE_INPUT Q5) |
+| U20 | Does the Community build need Steam running from the launcher | M1/T3 | M1 preflight records it |
+| U21 | Host migration over a star whose hub is leaving | out of scope | Decision: the room ends with the host (`host-quit` checks a clean return) |
+
+---
+
+## 5. Ownership rules (parallel worktrees)
+
+- `CMakeLists.txt`: S0 only. Every other package adds `cmake/sfxt_<NN>_<name>.cmake` (NN orders them) and
+  `tests/<area>/<name>.cmake`.
+- `src/sfxt/Sidecar.cxx`, `Match.cxx`, `Sfxt.hxx`: a serial chain **SC1 → SC3 → SC2**. No other package touches
+  them; fixes in M1/M2/M3 land after that chain.
+- `src/sfxt/System.cxx` (the positional Build table): untouched. New addresses go in `OnlineBuild.cxx` (SC1
+  creates it, SC2 only reads it, and RX2's corrections are applied by whichever SC package is open).
+- `src/sfxt/ui/*`, `RoomOverlay.cxx`, `lab/*`: EP, then UI1.
+- `src/xlive/core/*`: S0 files are frozen. XC1, XC2 and XT each own disjoint new files. `Api.hxx` changes need a
+  plan update.
+- `rust/sfxt-bridge/*`: BR1, then BR2. IMP owns only `src/impair.rs`, and BR2 adds `mod impair;`.
+- `scripts/e2e/*`: E2H owns the harness; M1/M2/M3 add flows only (and harness fixes after E2H has merged).
+- Launcher, package.ps1 and the installer: XD only.
+- Merge order inside a wave is free. After each merge, the next merger runs `scripts/test.ps1 -Label unit` and
+  `build.ps1` again.
+
+---
+
+## Open questions
+
+1. Who approves the push of `sfxt-v2` to the Ember fork (EP), and whether that tip can wait for the
+   `otherOpponent` fix on `arcade-full-room`.
+2. Whether `SFXT_ONLINE_ROLLBACK=1` should become the default at M3, or only after T3 (Deck and two PCs).
+3. U14: can `sfxt_xlive_compat.dll` ship in the package, or must Ember's xlive implement the 44 offline
+   ordinals before any public build?
+4. D9: six members are allowed, but tests stop at four. Is a 5- or 6-member lobby acceptable untested?
+5. D20: the Auto delay cap (4) holds frames above about 200 ms one way (TEST_PLAN §1.4). Raising it is a product
+   decision for after the M3 matrix.
+6. U12: what 2v2 should do when one of the four drops (abort for all, or idle input for that slot).
+7. EMBER_PORT open questions 2-5 (palette reach, brand mark, localisation, Rules row) stay for UI2. EP takes the
+   minimal choices listed above.
