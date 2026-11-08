@@ -961,6 +961,21 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
   a gamepad on pad 2 still drives the menus after the injected Start.
 - **Game:** yes.
 
+#### FLOW: Room to lobby in one go, benchmark rank, the NET_0303 dialog (from the owner's first try, 2026-11-08)
+Evidence: `D:\sfxt-re\tmp\e2e-runs\20261108-2112-fastboot\2-seeded\data\sfxt.log` (Ember xlive reached the
+game's own Online Battle for the first time: `NetworkMode -> OnlineBattle`).
+- **Room then lobby.** Creating (or joining) an Ember room ends at the main menu (`room: native public`,
+  overlay closed); the player must then find the online item. Go straight into the game's Online Battle
+  lobby after create/join (host: create the player match; guest: search/join the host's session), so one
+  action takes the player into the lobby.
+- **Benchmark rank.** The online item first shows `ID_DLG_WARNBENCH` ("benchmark your PC") because the
+  computer rank is 0 (RX3: u32 at C `0x11C1614`, 0 = not benchmarked, 1..5 = A..E; lobby filters treat 0 as
+  5). The sidecar sets it once to a rank (and saves it the game's way, RX3's save offset) when it is 0, so no
+  player hits the dialog; a player can still run the game's benchmark.
+- **ID_DLG_NET_0303** shows right after entering Online Battle: find its text and cause (dialog table, the
+  xlive call or state before it) and answer it so the lobby opens.
+- **Tests.** Real game: room create -> lobby with no extra input, no benchmark dialog, no NET_0303.
+
 ### After the stable alpha (todos)
 - **WIKI**: the install/play guide and wiki (Windows, Steam Deck, the patch/version lining up, rooms,
   troubleshooting), generated from `docs/guides/` and published automatically (CI to the GitHub wiki of

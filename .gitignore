@@ -7,3 +7,4 @@ build/
 
 # Claude Code agent worktrees
 .claude/worktrees/
+rust/sfxt-bridge/target/
