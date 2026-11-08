@@ -70,9 +70,8 @@ constexpr int kSpectatorFrameBytes = 18;
 static_assert(kMaxPlayers * kInputBytes <= kSpectatorFrameBytes, "D3: 4 machines x 4 B must fit a spectator frame");
 constexpr int kPredictionFrames = GGPO_MAX_PREDICTION_FRAMES;
 constexpr double kFrameMs = 1000.0 / 60.0;
-// As the sidecar sets them: SFxT's 10 s timeout (D20), Ember's countdown start (GgpoDisconnectTolerance).
+// As the sidecar sets it: SFxT's 10 s timeout (D20).
 constexpr int kDisconnectTimeoutMs = 10000;
-constexpr int kDisconnectNotifyMs = 1500;
 // TEST_PLAN §4.3: held frames are judged after the first 120 frames, at most 0.5 % of the rest, when the confirmation
 // path is within the prediction window less a 2-frame margin.
 constexpr int kHeldGraceFrames = 120;
@@ -615,7 +614,6 @@ void StartSessions(const Mesh& mesh, std::vector<Node>& peers) {
 		g_active = &node;
 		CHECK(ggpo_start_session(&node.session, &callbacks, "sfxt-mesh", players, kInputBytes, node.port) == GGPO_OK);
 		CHECK(ggpo_set_disconnect_timeout(node.session, kDisconnectTimeoutMs) == GGPO_OK);
-		CHECK(ggpo_set_disconnect_notify_start(node.session, kDisconnectNotifyMs) == GGPO_OK);
 		for (int j = 0; j < players; ++j) {
 			GGPOPlayer player{};
 			player.size = sizeof(player);
@@ -815,6 +813,17 @@ nlohmann::json Judge(const Mesh& mesh, const std::vector<Node>& peers, const Pla
 			{"max_local_frames_behind", node.net.maxLocalBehind}, {"max_remote_frames_behind", node.net.maxRemoteBehind}});
 	}
 	if (!confirmedAll) fail("not every player confirmed frame " + std::to_string(frames - 1));
+	// TEST_PLAN §4.3's completion bound: the run takes at most 1.5x (2.5x where held frames are expected) the nominal
+	// unimpaired time of frames x 1/60 s. Deviation (BUILD_PLAN GG1 (4)): where a confirmation path outlasts GGPO's
+	// window, a peer advances at most the window's frames per path, so the run takes path / window of the nominal time;
+	// the bound is 1.5x that when it exceeds 2.5x.
+	int maxPathFrames = 0;
+	for (const Bounds& b : bounds) maxPathFrames = std::max(maxPathFrames, b.heldPathFrames);
+	const double windowFactor = 1.5 * maxPathFrames / kPredictionFrames;
+	const double elapsedFactor = expectHeld ? std::max(2.5, windowFactor) : 1.5;
+	const long long boundElapsedMs = static_cast<long long>(std::ceil(frames * kFrameMs * elapsedFactor));
+	if (played.elapsedMs > boundElapsedMs)
+		fail("the run took " + std::to_string(played.elapsedMs) + " ms, bound " + std::to_string(boundElapsedMs));
 	bool passed;
 	if (o.corruptRestore) {
 		// The control passes only when the corruption was seen for the right reason: everything confirmed, a restore
@@ -833,6 +842,7 @@ nlohmann::json Judge(const Mesh& mesh, const std::vector<Node>& peers, const Pla
 		{"frames", frames}, {"hold", o.hold}, {"seed", o.seed}, {"corrupt_restore", o.corruptRestore},
 		{"expect_held", expectHeld}, {"ticks", played.ticks}, {"overruns", played.overruns},
 		{"confirmed_all", confirmedAll}, {"digests_match", digestsMatch}, {"elapsed_ms", played.elapsedMs},
+		{"bound_elapsed_ms", boundElapsedMs},
 		{"received", received}, {"dropped", dropped}, {"oracle", U64(oracle.digest)}, {"bound_depth", boundDepth},
 		{"bound_stalls", expectHeld ? -1 : heldBound}, {"failures", failures}, {"links", links},
 		{"spectators", spectatorJson}, {"peers", peerJson}};
