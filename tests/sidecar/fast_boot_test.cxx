@@ -5,6 +5,7 @@
 
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include "FastBoot.hxx"
 #include "test_support.hxx"
@@ -95,6 +96,28 @@ void Pads() {
 	CHECK_EQ(kStartButton & 0x4040u, 0x4000u); // StartOrConfirmAnyPad's mask takes it
 }
 
+// The device list as the Community build logs it on this PC: four XInput slots, a DirectInput device, the keyboards.
+void Devices() {
+	const std::string list[8] = {".?AVPadDevice@QLOC@SFTK@XG@@",           ".?AVPadDevice@QLOC@SFTK@XG@@",
+	                             ".?AVPadDevice@QLOC@SFTK@XG@@",           ".?AVPadDevice@QLOC@SFTK@XG@@",
+	                             ".?AVDirectInputDevice@QLOC@SFTK@XG@@",   ".?AVDefaultKeyboardDevice@QLOC@SFTK@XG@@",
+	                             ".?AVVirtualKeyboardDeviceB@QLOC@SFTK@XG@@", ".?AVVirtualKeyboardDeviceA@QLOC@SFTK@XG@@"};
+	auto devices = [&](const bool (&connected)[8]) {
+		std::vector<Device> out;
+		for (int i = 0; i < 8; ++i) out.push_back({list[i], connected[i]});
+		return out;
+	};
+	const bool keyboardsOnly[8] = {false, false, false, false, false, true, true, true};
+	CHECK_EQ(PickDevice(devices(keyboardsOnly)), 5); // empty XInput slots are not picked (empty slot 0 got the Start)
+	const bool padTwo[8] = {false, false, true, false, false, true, true, true};
+	CHECK_EQ(PickDevice(devices(padTwo)), 2); // a connected gamepad wins over the keyboards
+	const bool stick[8] = {false, false, false, false, true, true, true, true};
+	CHECK_EQ(PickDevice(devices(stick)), 4);
+	const bool none[8] = {};
+	CHECK_EQ(PickDevice(devices(none)), -1);
+	CHECK_EQ(PickDevice({}), -1);
+}
+
 // titleWait's countdown as Community 0x9F80DB.. has it, with the jmp to the epilogue after it.
 constexpr uint8_t kStock[] = {0x8B, 0x08, 0x85, 0xC9, 0x7E, 0x08, 0x49, 0x89, 0x08, 0xE9, 0x99, 0x00, 0x00, 0x00};
 constexpr uint8_t kFrozen[] = {0x8B, 0x08, 0x85, 0xC9, 0xEB, 0x03, 0x49, 0x89, 0x08, 0xE9, 0x99, 0x00, 0x00, 0x00};
@@ -165,6 +188,7 @@ int main() {
 	Rearms();
 	DoneDisarms();
 	Pads();
+	Devices();
 	Countdowns();
 	EnvFile();
 	std::puts("fast boot: ok");
