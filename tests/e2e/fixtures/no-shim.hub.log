@@ -1,0 +1,6 @@
+LINK 16900
+SEAT 0 1
+MEMBER 0 up E2E-0
+SEAT 1 1
+MEMBER 1 up E2E-1
+STATS sent 10800 dropped 0 delayed_ms_mean 0.0

@@ -1,0 +1,79 @@
+# E2e harness (one PC)
+
+The harness starts N real game instances on this PC, drives their menus and judges each run from the logs. It
+implements TEST_PLAN §5.2-§5.8 and BUILD_PLAN package E2H, adapted to D7 (the hub) and I11 (the environment). A
+run needs the game install and a logged-on desktop. The harness's own tests need neither:
+`scripts\test.ps1 -Label script` runs `SfxtE2eVerdict` and `SfxtE2eHarness`.
+
+```
+scripts\e2e\Invoke-E2e.ps1 -Scenario two-hub                       # newest dist\sfxt-ember-*.zip
+scripts\e2e\Invoke-E2e.ps1 -Scenario two-rollback -Cell 100-10-3 -Package dist\sfxt-ember-1.0.0.zip
+scripts\e2e\Invoke-E2e.ps1 -Scenario two-hub -DryRun               # folders and sfxt.env only, nothing starts
+scripts\e2e\Test-E2eVerdict.ps1 -Run out\e2e\<run>                 # judge a run folder again
+```
+
+Exit codes: 0 pass, 1 fail, 2 invalid (the run did not exercise what its cell measures), 77 skipped (no
+interactive desktop).
+
+| File | What it holds |
+|---|---|
+| `Invoke-E2e.ps1` | The run: plan, preflight, run folder, hub, launch, flows, receipts, verdict. |
+| `E2e.psm1` | The plan from `matrix.json`, `sfxt.env` per instance, the run folder, the live IO, starting and stopping processes, and the receipts. |
+| `Flow.psm1` | The flow language (`flows/README.md`) and its interpreter, behind an IO interface. |
+| `Verdict.psm1`, `Test-E2eVerdict.ps1` | The TEST_PLAN §4.3 verdict, a pure function of the I10 logs. |
+| `GameWindow.psm1` | The game windows by pid: find, tile 2x2, take pictures (PrintWindow, else the screen), type keys. |
+| `matrix.json` | The scenarios (§5.1 with D7), the cells (§4.2), the common env and the preflight steps. |
+
+## A run
+
+- Folder: `out\e2e\<stamp>-<scenario>[-<cell>]\` holds `plan.json`, `provenance.json`, `artifacts.json`,
+  `results.json`, `verdict.json` and `hub.log`. Instance n has its own folders:
+  - `i<n>\bin`: the package, unzipped, plus `sfxt.env`;
+  - `i<n>\data` (`SFXT_DATA_DIR`): the logs, `press.txt` and `shots\`;
+  - `i<n>\dumps`: the crash dumps found for it.
+- Ports: instance n uses `B = 17000 + 100n`. Hub scenarios run `sfxt-bridge hub --link 16900`, and each instance
+  sets `SFXT_LINK_PORT=16900` and `SFXT_SEAT=n`. Bridge scenarios set `SFXT_ROOM=host`, or `join:${ticket}` for a
+  guest, which starts once the host's flow has emitted the ticket.
+- Preflight checks:
+  - the `SFTK.exe` sha256 matches `matrix.json`;
+  - no SFTK is already running;
+  - the room's ports are free;
+  - no stale `press.txt` is left over;
+  - the package has the files the scenario needs.
+  
+  Each instance's flow then first checks for `Community build`, `multi-instance: built in` and
+  `XLiveInitializeEx`.
+- Processes: only the pids the harness started are stopped, and each is matched by pid and start time. The hub
+  is stopped by closing its stdin, so it prints `STATS`.
+- Session 0 (a CI runner service): instances start through a scheduled task in the logged-on user's session.
+
+## Deviations from the plan, and open points
+
+- **Files.** The harness has two extra modules, `Flow.psm1` and `Verdict.psm1`. They are the seams that let tests
+  run without a game, and they keep each file well under the size limit. There is also an extra test
+  (`tests/e2e/harness_test.ps1`, ctest `SfxtE2eHarness`) and the expected dry-run listing in `tests/e2e/expected/`.
+  Everything stays inside E2H's folders (§5).
+- **Flow steps.** Two steps were added to wait/press/emit/shot:
+  - `expect`, an order-free wait. The DllMain lines' order is not fixed.
+  - `kill`, for the drop and host-quit scenarios. Without it, M2 would have to change the harness.
+- **Label.** TEST_PLAN §5.7 says `unit`; D16 says `script`. The tests use `script`.
+- **Reports stay on.** TEST_PLAN §5.2 set `SFXT_REPORTS=0`. The owner wants every dump, so e2e instances report
+  like a player's build, and the verdict also fails on any `*.dmp` left in the data folder or in
+  `%LOCALAPPDATA%\CrashDumps` for our pids. `artifacts.json` records the symbols zip beside the package, so a
+  run's dumps can be matched to their PDBs (package CR).
+- **Bridge STATS in bridge scenarios.** The sidecar spawns the bridge, and nothing writes its stdout to
+  `<data>\bridge.log` yet, which is where the verdict looks. An impaired bridge cell fails `bridge stats` until
+  SC1/BR2 tee it there. Hub scenarios capture `hub.log` themselves.
+- **Seats.** The hub seats instance n at n (`SFXT_SEAT`). In bridge mode the verdict uses the `online: seat`
+  line and otherwise assumes join order equals instance order.
+- **I10 seat lists** (`machines <seats> spectators <seats>`) have no fixed format in the plan. The verdict reads
+  every number in the token, so `0,1` and `-` (none) both work. SC3 should print them that way.
+- **Wall time.** The completion bound (≤ 1.5x the unimpaired run) needs a baseline. The harness records each
+  battle's seconds in `results.json`, and the check runs once a cell has `baselineSeconds`. None has one yet.
+- **Dependencies.** Live runs need SC1 (`SFXT_DATA_DIR`, the I10 sidecar lines, press.txt in the data folder)
+  and XD (`xlive.log`, `xlive.dll` in the package). Until they merge, the sidecar writes to `%APPDATA%\sfxt` and
+  every preflight `expect` times out. That is expected before M1.
+- **First start.** FIRST-START in BUILD_PLAN is not solved here. `-SaveRecipe` is the hook: M1 fills it with
+  RX3's seeded-save recipe, or the flows answer the notices with `SFXT_PRESS`.
+- **Guide shots.** The `shot` step and `GameWindow.psm1` are the in-game picture side that the SHOTS todo reuses
+  for the guides.

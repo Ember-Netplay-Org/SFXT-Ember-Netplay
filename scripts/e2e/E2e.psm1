@@ -1,0 +1,675 @@
+using module .\Flow.psm1
+# The e2e harness on one PC (TEST_PLAN §5.2-§5.8, adapted to BUILD_PLAN D7 and I11): the run plan from matrix.json,
+# the run folder and per-instance sfxt.env, the optional hub, starting the launcher per instance, the live IO the
+# flows run on, the receipts (provenance.json, artifacts.json, results.json) and stopping only what it started.
+#
+# Run folder: out\e2e\<stamp>-<scenario>[-<cell>]\
+#   plan.json provenance.json artifacts.json results.json verdict.json hub.log
+#   i<n>\bin\    the package, unzipped, plus sfxt.env (the launcher reads it beside itself)
+#   i<n>\data\   SFXT_DATA_DIR: sfxt.log, xlive.log, press.txt, shots\
+#   i<n>\dumps\  crash dumps found for the instance at the end
+Set-StrictMode -Version 3.0
+Import-Module (Join-Path $PSScriptRoot 'GameWindow.psm1')
+Import-Module (Join-Path $PSScriptRoot 'Verdict.psm1')   # ConvertFrom-E2eImpair checks matrix.json's impairments
+
+$script:LauncherExe = 'sfxt-ember-launcher.exe'
+$script:BridgeExe = 'sfxt-bridge.exe'
+# What a package must hold for a run; xlive.dll only when the instances load Ember's (SFXT_XLIVE=ember, D24).
+$script:PackageFiles = $script:LauncherExe, 'SfxtSidecar.dll'
+# I4: the room's real loopback ports run from B to B+15 (link, GGPO B+9, B+10+s for six seats).
+$script:PortSpan = 16
+$script:GameExe = 'SFTK.exe'
+# How long a hub gets to print STATS after its stdin closes (I5: "close = leave").
+$script:HubExitMs = 5000
+
+# --- the plan ----------------------------------------------------------------------------------------------------
+
+function Read-E2eMatrix {
+    param([string]$Path = (Join-Path $PSScriptRoot 'matrix.json'))
+    Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json -AsHashtable
+}
+
+function Get-E2ePortBase([hashtable]$Matrix, [int]$Instance) { $Matrix.ports.base + $Matrix.ports.stride * $Instance }
+
+
+function Get-E2eInstanceEnv {
+    <#
+    The sfxt.env of one instance (I11), in a fixed order. ${name} values (a guest's ticket) are filled in at launch,
+    from the variables the flows emit.
+    #>
+    param([hashtable]$Matrix, [hashtable]$Scenario, [hashtable]$Cell, [int]$Instance, [string]$Run, [hashtable]$Extra = @{})
+    $values = [ordered]@{
+        SFXT_DATA_DIR = Join-Path $Run "i$Instance\data"
+        SFXT_INSTANCE = "$Instance"
+        SFXT_NAME = "E2E-$Instance"
+        SFXT_BRIDGE_PORT = "$(Get-E2ePortBase $Matrix $Instance)"
+    }
+    if ($Scenario.transport -eq 'hub') {
+        # D7: one hub for every instance on this PC; it seats each one where asked, so seat = instance.
+        $values.SFXT_LINK_PORT = "$($Matrix.ports.hubLink)"
+        $values.SFXT_ROOM = 'hub'
+        $values.SFXT_SEAT = "$Instance"
+    } else {
+        # Bridge mode: the host's bridge hands out a ticket the guests start with (the host flow emits it).
+        $values.SFXT_ROOM = if ($Instance -eq 0) { 'host' } else { 'join:${ticket}' }
+        $values.SFXT_BRIDGE_ARGS = '--local'
+        $impair = Get-E2eMemberImpair $Cell $Instance
+        if ($impair) {
+            $values.SFXT_IMPAIR = $impair
+            $values.SFXT_IMPAIR_SEED = "$($Cell['seed'])"
+        }
+    }
+    $values.SFXT_ONLINE_ROLLBACK = if ($Scenario.netcode -eq 'ggpo') { '1' } else { '0' }
+    foreach ($source in $Matrix['env'], $Scenario['env'], $Cell['env'], $Extra) {
+        if (-not $source) { continue }
+        foreach ($k in $source.Keys | Sort-Object) { $values[$k] = [string]$source[$k] }
+    }
+    return $values
+}
+
+# The I7 config one member's bridge applies (bridge mode): the cell's per-seat rule, else its rule for everyone.
+function Get-E2eMemberImpair([hashtable]$Cell, [int]$Seat) {
+    if ($Cell['impairBySeat'] -and $Cell['impairBySeat'].Contains("$Seat")) { return [string]$Cell['impairBySeat']["$Seat"] }
+    return [string]$Cell['impair']
+}
+
+function Resolve-E2ePlan {
+    <#
+    Everything a run needs, from matrix.json: instances (role, seat, ports, flows, env), the hub, and what the verdict
+    judges against (battles, expect-held, drop, the impairment per origin). Written as plan.json. The run folder is
+    <OutDir>\<Stamp>-<scenario>, with -<cell> when the cell is not the scenario's first.
+    #>
+    param(
+        [Parameter(Mandatory)][hashtable]$Matrix,
+        [Parameter(Mandatory)][string]$Scenario,
+        [string]$Cell,
+        [Parameter(Mandatory)][string]$OutDir,
+        [Parameter(Mandatory)][string]$Stamp,
+        [hashtable]$ExtraEnv = @{}
+    )
+    if (-not $Matrix.scenarios.ContainsKey($Scenario)) { throw "unknown scenario '$Scenario' (one of: $(($Matrix.scenarios.Keys | Sort-Object) -join ', '))" }
+    $sc = $Matrix.scenarios[$Scenario]
+    $defaultCell = @($sc.cells)[0]
+    if (-not $Cell) { $Cell = $defaultCell }
+    if ($Cell -notin $sc.cells) { throw "scenario '$Scenario' does not run cell '$Cell' (it runs: $($sc.cells -join ', '))" }
+    if (-not $Matrix.cells.ContainsKey($Cell)) { throw "matrix.json has no cell '$Cell'" }
+    $Run = Join-Path $OutDir $(if ($Cell -eq $defaultCell) { "$Stamp-$Scenario" } else { "$Stamp-$Scenario-$Cell" })
+    $c = $Matrix.cells[$Cell]
+    if ($sc.transport -notin 'hub', 'bridge') { throw "scenario '$Scenario': transport '$($sc.transport)' (hub or bridge)" }
+    if ($sc.netcode -notin 'native', 'ggpo') { throw "scenario '$Scenario': netcode '$($sc.netcode)' (native or ggpo)" }
+    if ($sc.transport -eq 'hub' -and $c['impairBySeat']) {
+        throw "cell '$Cell' impairs per seat, which needs a bridge per member; scenario '$Scenario' runs on the hub"
+    }
+    $roles = @($sc.roles)
+    if ($roles.Count -lt 1 -or $roles.Count -gt $Matrix.maxInstances) { throw "scenario '$Scenario': 1..$($Matrix.maxInstances) instances" }
+
+    # The verdict needs each impairment with the seat whose bridge applies it (I7: at the origin).
+    $impair = @()
+    if ($sc.transport -eq 'hub') {
+        if ($c['impair']) { $impair += @{ origin = '*'; config = [string]$c['impair'] } }
+    } else {
+        for ($i = 0; $i -lt $roles.Count; $i++) {
+            $cfg = Get-E2eMemberImpair $c $i
+            if ($cfg) { $impair += @{ origin = "$i"; config = $cfg } }
+        }
+    }
+    # Checked when the plan is made, not when a bridge meets them minutes later.
+    foreach ($r in $impair) { [void](ConvertFrom-E2eImpair -Config $r.config) }
+
+    $instances = for ($i = 0; $i -lt $roles.Count; $i++) {
+        [ordered]@{
+            index = $i
+            role = $roles[$i]
+            seat = $i
+            portBase = Get-E2ePortBase $Matrix $i
+            flows = @($sc.flows | ForEach-Object { "$($roles[$i])-$_.flow" })
+            env = Get-E2eInstanceEnv $Matrix $sc $c $i $Run $ExtraEnv
+        }
+    }
+    $hub = $null
+    if ($sc.transport -eq 'hub') {
+        $hubArgs = @('hub', '--link', "$($Matrix.ports.hubLink)")
+        if ($c['impair']) { $hubArgs += '--impair', [string]$c['impair'], '--seed', "$($c['seed'])" }
+        $hub = [ordered]@{ link = $Matrix.ports.hubLink; args = $hubArgs }
+    }
+    [ordered]@{
+        schema = 1
+        run = $Run
+        scenario = $Scenario
+        cell = $Cell
+        milestone = $sc.milestone
+        transport = $sc.transport
+        netcode = $sc.netcode
+        battles = $sc.battles
+        expectHeld = [bool]$c['expectHeld']
+        drop = $sc['drop']
+        nativeSumsRequired = [bool]$sc['nativeSumsRequired']
+        baselineSeconds = $c['baselineSeconds']
+        impair = $impair
+        hub = $hub
+        instances = @($instances)
+    }
+}
+
+
+# The ${name} variables an instance's env waits for.
+function Get-E2eEnvVars([System.Collections.IDictionary]$Values) {
+    @($Values.Values | ForEach-Object { [regex]::Matches([string]$_, '\$\{(\w+)\}') } | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+}
+
+# KEY=VALUE lines (Launcher.cxx: '#' lines are skipped). $null while a ${name} is not known.
+function Format-E2eEnvFile([System.Collections.IDictionary]$Values, [hashtable]$Vars, [string]$Header) {
+    $lines = [System.Collections.Generic.List[string]]::new()
+    $lines.Add("# $Header")
+    foreach ($k in $Values.Keys) {
+        $v = [string]$Values[$k]
+        if ($null -ne $Vars) {
+            foreach ($m in [regex]::Matches($v, '\$\{(\w+)\}')) { if (-not $Vars.ContainsKey($m.Groups[1].Value)) { return $null } }
+            $v = [regex]::Replace($v, '\$\{(\w+)\}', { param($m) [string]$Vars[$m.Groups[1].Value] }.GetNewClosure())
+        }
+        $lines.Add("$k=$v")
+    }
+    ($lines -join "`r`n") + "`r`n"
+}
+
+# --- the run folder ----------------------------------------------------------------------------------------------
+
+function Resolve-E2ePackage([string]$Package, [string]$Root) {
+    if ($Package) {
+        if (-not (Test-Path -LiteralPath $Package)) { throw "package '$Package' not found" }
+        return (Resolve-Path -LiteralPath $Package).Path
+    }
+    $zip = Get-ChildItem (Join-Path $Root 'dist') -Filter 'sfxt-ember-*.zip' -ErrorAction SilentlyContinue |
+        Where-Object Name -NotMatch '-symbols' | Sort-Object LastWriteTime | Select-Object -Last 1
+    if (-not $zip) { throw 'no package: run scripts\build.ps1 and scripts\package.ps1, or pass -Package <zip or folder>' }
+    return $zip.FullName
+}
+
+function Expand-E2ePackage([string]$Package, [string]$Destination) {
+    New-Item -ItemType Directory -Force $Destination | Out-Null
+    if (Test-Path -LiteralPath $Package -PathType Container) { Copy-Item (Join-Path $Package '*') $Destination -Recurse -Force }
+    else { Expand-Archive -LiteralPath $Package -DestinationPath $Destination -Force }
+}
+
+function Test-E2ePackage([string]$Bin, [System.Collections.IDictionary]$Plan) {
+    $need = @($script:PackageFiles)
+    if ($Plan.transport -eq 'hub') { $need += $script:BridgeExe }
+    if (@($Plan.instances | Where-Object { $_.env['SFXT_XLIVE'] -ne 'game' })) { $need += 'xlive.dll' }
+    $missing = @($need | Where-Object { -not (Test-Path -LiteralPath (Join-Path $Bin $_)) })
+    if ($missing) { throw "the package lacks $($missing -join ', ') (testing the package catches packaging mistakes: TEST_PLAN §5.2)" }
+}
+
+function New-E2eRunFolder {
+    <#
+    Creates the run folder: every instance's bin (the package) and data folders, sfxt.env and plan.json. A ${name}
+    in an env stays as written until launch. -SaveRecipe runs once per instance after its folders exist (RX3/M1:
+    seed a save so the instance needs no first start).
+    #>
+    param(
+        [Parameter(Mandatory)][System.Collections.IDictionary]$Plan,
+        [Parameter(Mandatory)][string]$Run,
+        [Parameter(Mandatory)][string]$Package,
+        [scriptblock]$SaveRecipe
+    )
+    if (Test-Path -LiteralPath $Run) { throw "the run folder $Run already exists" }
+    New-Item -ItemType Directory -Force $Run | Out-Null
+    foreach ($inst in $Plan.instances) {
+        $bin = Join-Path $Run "i$($inst.index)\bin"
+        $data = Join-Path $Run "i$($inst.index)\data"
+        Expand-E2ePackage $Package $bin
+        Test-E2ePackage $bin $Plan
+        New-Item -ItemType Directory -Force $data | Out-Null
+        $text = Format-E2eEnvFile $inst.env $null "written by scripts/e2e/Invoke-E2e.ps1: $($Plan.scenario)/$($Plan.cell) instance $($inst.index)"
+        Set-Content -LiteralPath (Join-Path $bin 'sfxt.env') -Value $text -NoNewline -Encoding ascii
+        if ($SaveRecipe) { & $SaveRecipe $inst $Plan $Run }
+    }
+    $Plan | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $Run 'plan.json') -Encoding utf8
+}
+
+function Get-E2eRunListing {
+    <# The run folder as text (relative paths, sfxt.env contents, the hub command), with the run path as <run>. #>
+    param([Parameter(Mandatory)][string]$Run)
+    $root = (Resolve-Path -LiteralPath $Run).Path.TrimEnd('\')
+    # Ordinal order: the listing is compared with a checked-in file, so it must not depend on the culture.
+    $items = [System.Collections.Generic.List[object]]::new()
+    $items.AddRange(@(Get-ChildItem -LiteralPath $root -Recurse -Force))
+    $items.Sort({ param($a, $b) [string]::CompareOrdinal($a.FullName.ToLowerInvariant(), $b.FullName.ToLowerInvariant()) })
+    foreach ($item in $items) {
+        $rel = $item.FullName.Substring($root.Length + 1)
+        if ($item.PSIsContainer) { "$rel\"; continue }
+        $rel
+        if ($item.Name -eq 'sfxt.env') {
+            foreach ($line in Get-Content -LiteralPath $item.FullName) { '    ' + $line.Replace($root, '<run>') }
+        }
+    }
+    $plan = Get-Content -LiteralPath (Join-Path $root 'plan.json') -Raw | ConvertFrom-Json -AsHashtable
+    if ($plan['hub']) { 'hub: ' + (@($script:BridgeExe) + $plan.hub.args -join ' ') }
+}
+
+function Get-E2eFileHashes([string]$Run, [System.Collections.IDictionary]$Plan) {
+    foreach ($inst in $Plan.instances) {
+        $bin = Join-Path $Run "i$($inst.index)\bin"
+        foreach ($f in Get-ChildItem -LiteralPath $bin -Recurse -File | Where-Object Name -NE 'sfxt.env' | Sort-Object FullName) {
+            [ordered]@{ instance = $inst.index; path = $f.FullName.Substring($bin.Length + 1); sha256 = (Get-FileHash -LiteralPath $f.FullName).Hash.ToLowerInvariant() }
+        }
+    }
+}
+
+function Write-E2eArtifacts([string]$Run, [System.Collections.IDictionary]$Plan, [string]$Package) {
+    $pkgHash = if (Test-Path -LiteralPath $Package -PathType Leaf) { (Get-FileHash -LiteralPath $Package).Hash.ToLowerInvariant() } else { $null }
+    # The symbols zip beside a package zip: the PDBs that make this run's crash dumps readable (package CR).
+    $symbols = $Package -replace '\.zip$', '-symbols.zip'
+    $symHash = if ($symbols -ne $Package -and (Test-Path -LiteralPath $symbols)) { (Get-FileHash -LiteralPath $symbols).Hash.ToLowerInvariant() } else { $null }
+    [ordered]@{
+        package = $Package; packageSha256 = $pkgHash
+        symbols = if ($symHash) { $symbols } else { $null }; symbolsSha256 = $symHash
+        files = @(Get-E2eFileHashes $Run $Plan)
+    } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $Run 'artifacts.json') -Encoding utf8
+}
+
+# True when no bin file changed since artifacts.json (a build writing into the run, an antivirus quarantine).
+function Test-E2eArtifacts([string]$Run, [System.Collections.IDictionary]$Plan) {
+    $before = (Get-Content -LiteralPath (Join-Path $Run 'artifacts.json') -Raw | ConvertFrom-Json).files | ForEach-Object { "$($_.instance)|$($_.path)|$($_.sha256)" }
+    $now = Get-E2eFileHashes $Run $Plan | ForEach-Object { "$($_.instance)|$($_.path)|$($_.sha256)" }
+    -not (Compare-Object @($before) @($now))
+}
+
+function Write-E2eProvenance([string]$Run, [System.Collections.IDictionary]$Plan, [string]$Root, [string]$GameDir, [string]$Package) {
+    $git = { param([string[]]$a) $o = & git -C $Root @a 2>$null; if ($LASTEXITCODE) { $null } else { $o } }
+    $diff = (& $git @('diff', 'HEAD', '--binary')) -join "`n"
+    $status = (& $git @('status', '--porcelain')) -join "`n"
+    $commit = & $git @('rev-parse', 'HEAD')
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    $fingerprint = -join ($sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes("$commit`n$status`n$diff")) | ForEach-Object { $_.ToString('x2') })
+    $exe = Join-Path $GameDir $script:GameExe
+    [ordered]@{
+        scenario = $Plan.scenario; cell = $Plan.cell
+        branch = & $git @('rev-parse', '--abbrev-ref', 'HEAD'); commit = $commit; dirty = [bool]$status
+        sourceFingerprint = $fingerprint
+        package = $Package
+        gameDir = $GameDir
+        gameSha256 = if (Test-Path -LiteralPath $exe) { (Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant() } else { $null }
+        # U20: whether the Community build needs Steam running is still open; every run records it.
+        steamRunning = [bool](Get-Process steam -ErrorAction SilentlyContinue)
+        machine = $env:COMPUTERNAME; user = $env:USERNAME
+        started = (Get-Date).ToString('o')
+    } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Run 'provenance.json') -Encoding utf8
+}
+
+# --- preflight ---------------------------------------------------------------------------------------------------
+
+function Test-E2ePreflight {
+    <# Fails fast before anything starts: the game build, a game already running, busy ports, a stale press file. #>
+    param([Parameter(Mandatory)][hashtable]$Matrix, [Parameter(Mandatory)][System.Collections.IDictionary]$Plan, [Parameter(Mandatory)][string]$GameDir)
+    $problems = [System.Collections.Generic.List[string]]::new()
+    $exe = Join-Path $GameDir $script:GameExe
+    if (-not (Test-Path -LiteralPath $exe)) { $problems.Add("$exe not found") }
+    else {
+        $sha = (Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant()
+        if ($sha -ne $Matrix.game.sha256) { $problems.Add("$exe is sha256 $sha, not $($Matrix.game.build) ($($Matrix.game.sha256))") }
+    }
+    # Another SFTK would share the press file and the room's ports, and is not the harness's to stop.
+    $running = @(Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($script:GameExe)) -ErrorAction SilentlyContinue)
+    if ($running) { $problems.Add("SFTK is already running (pid $($running.Id -join ', ')): close it first") }
+    $ports = @($Plan.instances | ForEach-Object { $b = $_.portBase; $b..($b + $script:PortSpan - 1) })
+    if ($Plan.hub) { $ports += $Plan.hub.link }
+    $busy = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.LocalPort -in $ports } | ForEach-Object LocalPort | Sort-Object -Unique)
+    $busy += @(Get-NetUDPEndpoint -ErrorAction SilentlyContinue | Where-Object { $_.LocalPort -in $ports } | ForEach-Object LocalPort | Sort-Object -Unique)
+    if ($busy) { $problems.Add("ports in use: $(($busy | Sort-Object -Unique) -join ', ')") }
+    # Until SC1 moves it to SFXT_DATA_DIR, the sidecar reads press.txt from %APPDATA%\sfxt (Match.cxx).
+    $legacyPress = Join-Path $env:APPDATA 'sfxt\press.txt'
+    if (Test-Path -LiteralPath $legacyPress) { $problems.Add("a stale $legacyPress would be pressed at the first menu: delete it") }
+    if ($problems.Count) { throw "preflight failed:`n  " + ($problems -join "`n  ") }
+}
+
+# The game needs a D3D9 device in an interactive desktop. A runner service (session 0) starts the instances through a
+# scheduled task in the logged-on user's session instead; $null when nobody is logged on (the run is skipped).
+function Get-E2eStartMode {
+    if ([System.Diagnostics.Process]::GetCurrentProcess().SessionId -ne 0) { return 'direct' }
+    $user = (Get-CimInstance Win32_ComputerSystem).UserName
+    if ($user) { return 'task' }
+    return $null
+}
+
+# --- processes ---------------------------------------------------------------------------------------------------
+
+# A process the harness started. Stop only matches the same pid AND start time, so a reused pid is never killed.
+class E2eProcess {
+    [int]$Id
+    [datetime]$StartTime
+    [System.Diagnostics.Process]$Handle
+
+    static [E2eProcess] FromId([int]$id) {
+        $p = Get-Process -Id $id -ErrorAction SilentlyContinue
+        if (-not $p) { return $null }
+        # Opening the handle now keeps the exit code readable after the process is gone.
+        try { [void]$p.Handle } catch { }
+        return [E2eProcess]@{ Id = $id; StartTime = $p.StartTime; Handle = $p }
+    }
+    [bool] Running() {
+        $p = Get-Process -Id $this.Id -ErrorAction SilentlyContinue
+        return $p -and $p.StartTime -eq $this.StartTime
+    }
+    [void] Stop() { if ($this.Running()) { Stop-Process -Id $this.Id -Force -ErrorAction SilentlyContinue } }
+    [string] ExitCode() {
+        try {
+            if (-not $this.Handle -or -not $this.Handle.HasExited) { return '' }
+            return '0x{0:x8}' -f $this.Handle.ExitCode
+        } catch { return '' }   # no access to the handle: the exit code is unknown, not a failure
+    }
+}
+
+class E2eHub {
+    [System.Diagnostics.Process]$Shell     # cmd.exe holding the redirections; its stdin is the hub's
+    [E2eProcess]$Bridge
+}
+
+function Start-E2eHub {
+    <#
+    Starts `sfxt-bridge hub` with stdout to <run>\hub.log. It runs under cmd.exe so the log is a plain file the flows
+    can read while the harness keeps the hub's stdin open: closing it is how the hub is told to leave (I5) and print
+    STATS.
+    #>
+    param([Parameter(Mandatory)][string]$Run, [Parameter(Mandatory)][System.Collections.IDictionary]$Plan)
+    $exe = Join-Path $Run "i0\bin\$script:BridgeExe"
+    $quoted = @($Plan.hub.args | ForEach-Object { if ($_ -match '[\s;&|<>^"]') { '"' + $_ + '"' } else { $_ } }) -join ' '
+    $psi = [System.Diagnostics.ProcessStartInfo]::new($env:ComSpec, "/d /s /c `"`"$exe`" $quoted 1>`"$Run\hub.log`" 2>&1`"")
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardInput = $true
+    $psi.CreateNoWindow = $true
+    $psi.WorkingDirectory = $Run
+    $shell = [System.Diagnostics.Process]::Start($psi)
+    $bridge = $null
+    $deadline = [DateTime]::UtcNow.AddSeconds(10)
+    while (-not $bridge -and [DateTime]::UtcNow -lt $deadline) {
+        $child = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($shell.Id) AND Name='$script:BridgeExe'" | Select-Object -First 1
+        if ($child) { $bridge = [E2eProcess]::FromId($child.ProcessId) } else { Start-Sleep -Milliseconds 100 }
+    }
+    if (-not $bridge) { throw "the hub did not start (see $Run\hub.log)" }
+    [E2eHub]@{ Shell = $shell; Bridge = $bridge }
+}
+
+function Stop-E2eHub([E2eHub]$Hub) {
+    if (-not $Hub) { return }
+    try { $Hub.Shell.StandardInput.Close() } catch { }
+    if (-not $Hub.Shell.WaitForExit($script:HubExitMs)) { $Hub.Bridge.Stop(); $Hub.Shell.Kill() }
+}
+
+# One instance's processes.
+class E2eInstanceRun {
+    [int]$Index
+    [string]$Bin
+    [string]$Data
+    [E2eProcess]$Launcher
+    [E2eProcess]$Game
+    [bool]$Dropped
+    [int]$DropXliveMark = -1                # xlive.log lines when another instance was dropped
+    [bool]$Tiled
+    [int]$Shots
+    [hashtable]$BattleStartMs = @{}
+    [hashtable]$BattleSeconds = @{}
+}
+
+# Reads what a log gained since the last call: complete lines only, decoding UTF-8 across reads.
+class E2eLogReader {
+    [string]$Path
+    [long]$Position
+    [string]$Tail = ''
+    [System.Text.Decoder]$Decoder = [System.Text.Encoding]::UTF8.GetDecoder()
+
+    E2eLogReader([string]$path) { $this.Path = $path }
+
+    [string[]] ReadNew() {
+        if (-not [System.IO.File]::Exists($this.Path)) { return @() }
+        $share = [System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete
+        $fs = [System.IO.FileStream]::new($this.Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, $share)
+        try {
+            if ($fs.Length -lt $this.Position) { $this.Position = 0; $this.Tail = ''; $this.Decoder.Reset() }   # rewritten
+            if ($fs.Length -eq $this.Position) { return @() }
+            [void]$fs.Seek($this.Position, [System.IO.SeekOrigin]::Begin)
+            $bytes = [byte[]]::new($fs.Length - $this.Position)
+            $n = $fs.Read($bytes, 0, $bytes.Length)
+            $this.Position += $n
+            $chars = [char[]]::new($this.Decoder.GetCharCount($bytes, 0, $n))
+            [void]$this.Decoder.GetChars($bytes, 0, $n, $chars, 0)
+            $parts = ($this.Tail + [string]::new($chars)) -split "`n"
+            $this.Tail = $parts[-1]
+            if ($parts.Count -eq 1) { return @() }
+            return @($parts[0..($parts.Count - 2)] | ForEach-Object { $_.TrimEnd("`r") })
+        } finally { $fs.Dispose() }
+    }
+}
+
+# The flows' window on the real instances (Flow.psm1's E2eFlowIo).
+class E2eLiveIo : E2eFlowIo {
+    [string]$Run
+    [System.Collections.IDictionary]$Plan
+    [string]$GameDir
+    [string]$StartMode                      # direct or task (Get-E2eStartMode)
+    [E2eInstanceRun[]]$Instances
+    [hashtable]$Readers = @{}
+    [System.Diagnostics.Stopwatch]$Clock = [System.Diagnostics.Stopwatch]::StartNew()
+
+    E2eLiveIo([string]$run, [System.Collections.IDictionary]$plan, [string]$gameDir, [string]$startMode) {
+        $this.Run = $run; $this.Plan = $plan; $this.GameDir = $gameDir; $this.StartMode = $startMode
+        $this.Instances = @(foreach ($p in $plan.instances) {
+                [E2eInstanceRun]@{ Index = $p.index; Bin = Join-Path $run "i$($p.index)\bin"; Data = Join-Path $run "i$($p.index)\data" }
+            })
+    }
+
+    [string] LogPath([int]$i, [string]$log) {
+        $data = $this.Instances[$i].Data
+        switch ($log) {
+            'sidecar' { return Join-Path $data 'sfxt.log' }
+            'xlive' { return Join-Path $data 'xlive.log' }
+            'launcher' { return Join-Path $data 'sfxt-launcher.log' }
+            'bridge' { return Join-Path $data 'bridge.log' }
+            'hub' { return Join-Path $this.Run 'hub.log' }
+        }
+        throw "unknown log $log"
+    }
+
+    [string[]] ReadNewLines([int]$i, [string]$log) {
+        $key = "$i/$log"
+        if (-not $this.Readers.ContainsKey($key)) { $this.Readers[$key] = [E2eLogReader]::new($this.LogPath($i, $log)) }
+        $lines = $this.Readers[$key].ReadNew()
+        if ($log -eq 'sidecar') { $this.StampBattles($this.Instances[$i], $lines) }
+        return $lines
+    }
+
+    # Wall time per battle for the verdict's completion bound, from when the harness saw its start and over lines.
+    [void] StampBattles([E2eInstanceRun]$inst, [string[]]$lines) {
+        foreach ($l in $lines) {
+            if ($l -match '^e2e: battle (\d+) start:') { $inst.BattleStartMs[$Matches[1]] = $this.Clock.ElapsedMilliseconds }
+            elseif ($l -match '^e2e: battle (\d+) over:' -and $inst.BattleStartMs.ContainsKey($Matches[1])) {
+                $inst.BattleSeconds[$Matches[1]] = ($this.Clock.ElapsedMilliseconds - $inst.BattleStartMs[$Matches[1]]) / 1000.0
+            }
+        }
+    }
+
+    [string] PressPath([int]$i) { return Join-Path $this.Instances[$i].Data 'press.txt' }
+    [bool] PressPending([int]$i) { return [System.IO.File]::Exists($this.PressPath($i)) }
+    [void] WritePress([int]$i, [string]$mask) {
+        # Written whole, then renamed: the sidecar never reads half a file.
+        $tmp = $this.PressPath($i) + '.tmp'
+        [System.IO.File]::WriteAllText($tmp, $mask)
+        [System.IO.File]::Move($tmp, $this.PressPath($i), $true)
+    }
+
+    [bool] Launch([int]$i, [hashtable]$vars) {
+        $inst = $this.Instances[$i]
+        $p = $this.Plan.instances[$i]
+        $text = Format-E2eEnvFile $p.env $vars "written by scripts/e2e/Invoke-E2e.ps1: $($this.Plan.scenario)/$($this.Plan.cell) instance $i"
+        if ($null -eq $text) { return $false }
+        [System.IO.File]::WriteAllText((Join-Path $inst.Bin 'sfxt.env'), $text)
+        $launcher = Join-Path $inst.Bin $script:LauncherExe
+        if ($this.StartMode -eq 'task') { $inst.Launcher = Start-E2eViaTask $i $inst.Bin $launcher $this.GameDir }
+        else {
+            $proc = Start-Process -FilePath $launcher -ArgumentList '--game', "`"$($this.GameDir)`"" -WorkingDirectory $inst.Bin -PassThru
+            $inst.Launcher = [E2eProcess]@{ Id = $proc.Id; StartTime = $proc.StartTime; Handle = $proc }
+        }
+        return $true
+    }
+
+    # The launcher starts SFTK as its child and waits for it (Launcher.cxx), so the child is this instance's game.
+    [void] FindGame([E2eInstanceRun]$inst) {
+        if ($inst.Game -or -not $inst.Launcher) { return }
+        $child = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($inst.Launcher.Id) AND Name='$script:GameExe'" | Select-Object -First 1
+        if ($child) { $inst.Game = [E2eProcess]::FromId($child.ProcessId) }
+    }
+
+    [bool] Alive([int]$i) {
+        $inst = $this.Instances[$i]
+        $this.FindGame($inst)
+        if ($inst.Game -and -not $inst.Tiled -and (Get-GameWindow -ProcessId $inst.Game.Id) -ne [IntPtr]::Zero) {
+            $this.TileWindows()
+            $inst.Tiled = $true
+        }
+        if ($inst.Game) { return $inst.Game.Running() }
+        return $inst.Launcher -and $inst.Launcher.Running()
+    }
+
+    [void] TileWindows() {
+        $ids = @($this.Instances | ForEach-Object { if ($_.Game) { $_.Game.Id } else { 0 } })
+        Set-GameWindowTiles -ProcessIds $ids
+    }
+
+    [void] Kill([int]$i) {
+        $inst = $this.Instances[$i]
+        $this.FindGame($inst)
+        # The others' xlive.log length now: the verdict looks for their return to the lobby after it.
+        foreach ($other in $this.Instances) {
+            if ($other.Index -eq $i) { continue }
+            $path = $this.LogPath($other.Index, 'xlive')
+            $other.DropXliveMark = if (Test-Path -LiteralPath $path) { @(Get-Content -LiteralPath $path).Count } else { 0 }
+        }
+        $inst.Dropped = $true
+        if ($inst.Game) { $inst.Game.Stop() }
+        if ($inst.Launcher) { $inst.Launcher.Stop() }
+    }
+
+    [string] Shot([int]$i, [string]$name) {
+        $inst = $this.Instances[$i]
+        $this.FindGame($inst)
+        if (-not $inst.Game) { return $null }
+        $inst.Shots++
+        $path = Join-Path $inst.Data ('shots\{0:d2}-{1}.png' -f $inst.Shots, $name)
+        $how = Save-GameShot -ProcessId $inst.Game.Id -Path $path
+        if (-not $how) { return $null }
+        return $path
+    }
+
+    [long] NowMs() { return $this.Clock.ElapsedMilliseconds }
+    [void] Sleep([int]$ms) { Start-Sleep -Milliseconds $ms }
+    [void] Report([string]$line) { Write-Host $line }
+}
+
+function Start-E2eViaTask([int]$Index, [string]$Bin, [string]$Launcher, [string]$GameDir) {
+    $cmd = Join-Path $Bin 'run.cmd'
+    Set-Content -LiteralPath $cmd -Encoding ascii -Value "@cd /d `"$Bin`"`r`n@start `"`" `"$Launcher`" --game `"$GameDir`""
+    $name = "SfxtE2e$Index"
+    $user = (Get-CimInstance Win32_ComputerSystem).UserName
+    $action = New-ScheduledTaskAction -Execute $cmd
+    $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive
+    Register-ScheduledTask -TaskName $name -Action $action -Principal $principal -Force | Out-Null
+    Start-ScheduledTask -TaskName $name
+    $deadline = [DateTime]::UtcNow.AddSeconds(15)
+    while ([DateTime]::UtcNow -lt $deadline) {
+        $p = Get-CimInstance Win32_Process -Filter "Name='$script:LauncherExe'" | Where-Object ExecutablePath -EQ $Launcher | Select-Object -First 1
+        if ($p) { return [E2eProcess]::FromId($p.ProcessId) }
+        Start-Sleep -Milliseconds 200
+    }
+    throw "instance $Index did not start through the scheduled task $name"
+}
+
+function Unregister-E2eTasks([System.Collections.IDictionary]$Plan) {
+    foreach ($inst in $Plan.instances) { Unregister-ScheduledTask -TaskName "SfxtE2e$($inst.index)" -Confirm:$false -ErrorAction SilentlyContinue }
+}
+
+# Crash dumps of one instance: under its data folder (the reports' database once SFXT_DATA_DIR holds it) and the ones
+# Windows Error Reporting keeps per process when LocalDumps is set up.
+function Get-E2eDumps([E2eInstanceRun]$Inst) {
+    $found = @(Get-ChildItem -LiteralPath $Inst.Data -Recurse -Filter *.dmp -ErrorAction SilentlyContinue)
+    $wer = Join-Path $env:LOCALAPPDATA 'CrashDumps'
+    foreach ($p in $Inst.Game, $Inst.Launcher) {
+        if ($p) { $found += @(Get-ChildItem -LiteralPath $wer -Filter "*.$($p.Id).dmp" -ErrorAction SilentlyContinue | Where-Object LastWriteTime -GE $p.StartTime) }
+    }
+    $found
+}
+
+function Complete-E2eRun {
+    <#
+    Ends a run: notes which instances died on their own, stops what the harness started (unless -KeepRunning), copies
+    dumps into i<n>\dumps, re-checks the artifacts and writes results.json.
+    #>
+    param(
+        [Parameter(Mandatory)][E2eLiveIo]$Io,
+        [E2eHub]$Hub,
+        [Parameter(Mandatory)][hashtable]$FlowResult,
+        [switch]$KeepRunning
+    )
+    $instances = foreach ($inst in $Io.Instances) {
+        $alive = $Io.Alive($inst.Index)
+        $exitedEarly = $inst.Launcher -and -not $alive -and -not $inst.Dropped
+        $exit = if ($inst.Game) { $inst.Game.ExitCode() } else { '' }
+        if (-not $exit -and $inst.Launcher) { $exit = $inst.Launcher.ExitCode() }
+        [ordered]@{
+            index = $inst.Index
+            launcherPid = if ($inst.Launcher) { $inst.Launcher.Id } else { $null }
+            gamePid = if ($inst.Game) { $inst.Game.Id } else { $null }
+            exitedEarly = [bool]$exitedEarly
+            exitDetail = if ($exitedEarly -and $exit) { "(exit $exit)" } else { '' }
+            dropped = $inst.Dropped
+            dropXliveMark = $inst.DropXliveMark
+            battleSeconds = $inst.BattleSeconds
+        }
+    }
+    if (-not $KeepRunning) {
+        foreach ($inst in $Io.Instances) {
+            if ($inst.Game) { $inst.Game.Stop() }
+            if ($inst.Launcher) { $inst.Launcher.Stop() }
+        }
+        Stop-E2eHub $Hub
+        if ($Io.StartMode -eq 'task') { Unregister-E2eTasks $Io.Plan }
+    }
+    foreach ($r in $instances) {
+        $inst = $Io.Instances[$r.index]
+        $dumps = @(Get-E2eDumps $inst)
+        if ($dumps) {
+            $dest = Join-Path $Io.Run "i$($inst.Index)\dumps"
+            New-Item -ItemType Directory -Force $dest | Out-Null
+            foreach ($d in $dumps) { if (-not $d.FullName.StartsWith($inst.Data)) { Copy-Item -LiteralPath $d.FullName $dest } }
+        }
+        $r.dumps = @($dumps | ForEach-Object Name)
+    }
+    $results = [ordered]@{
+        scenario = $Io.Plan.scenario; cell = $Io.Plan.cell
+        flowsPassed = $FlowResult.passed; failure = $FlowResult.failure
+        artifactsUnchanged = Test-E2eArtifacts $Io.Run $Io.Plan
+        vars = $FlowResult.vars
+        instances = @($instances)
+        steps = @($FlowResult.results | ForEach-Object { [ordered]@{ instance = $_.Instance; step = $_.Step; status = $_.Status; ms = $_.Ms; detail = $_.Detail } })
+        ended = (Get-Date).ToString('o')
+    }
+    $results | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $Io.Run 'results.json') -Encoding utf8
+    $results
+}
+
+# The steps each instance runs: the matrix's preflight waits, then its flow files in order.
+function Get-E2eFlows([hashtable]$Matrix, [System.Collections.IDictionary]$Plan, [string]$FlowDir) {
+    $preflight = ConvertFrom-E2eFlow -Text ($Matrix.preflight -join "`n") -Source 'matrix.json preflight'
+    , @(foreach ($inst in $Plan.instances) {
+            $steps = [System.Collections.Generic.List[E2eStep]]::new()
+            $steps.AddRange([E2eStep[]]$preflight)
+            foreach ($f in $inst.flows) {
+                $path = Join-Path $FlowDir $f
+                if (-not (Test-Path -LiteralPath $path)) { throw "flow $path not found (flows come with M1/M2/M3)" }
+                $steps.AddRange([E2eStep[]](Read-E2eFlowFile $path))
+            }
+            , $steps.ToArray()
+        })
+}
+
+Export-ModuleMember -Function Read-E2eMatrix, Get-E2ePortBase, Get-E2eInstanceEnv, Resolve-E2ePlan, Get-E2eEnvVars,
+    Format-E2eEnvFile, Resolve-E2ePackage, New-E2eRunFolder, Get-E2eRunListing, Write-E2eArtifacts, Write-E2eProvenance,
+    Test-E2ePreflight, Get-E2eStartMode, Start-E2eHub, Stop-E2eHub, Complete-E2eRun, Get-E2eFlows
