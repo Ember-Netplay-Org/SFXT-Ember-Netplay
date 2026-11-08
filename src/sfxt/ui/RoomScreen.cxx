@@ -62,7 +62,8 @@ void Hints(v2::Box bar, MenuNavigation& nav, const std::vector<MenuEntry>& rows,
     const auto focused = std::find_if(rows.begin(), rows.end(), [&](const MenuEntry& e) { return e.id == nav.Focus(); });
     std::vector<v2::Hint> hints;
     std::vector<int> does;  // 1 Select, 2 Back
-    if (focused != rows.end() && focused->enabled && !(focused->adjustable && MenuValueIsNumber(*focused))) {
+    // A value row steps on Left/Right only (it has no choices to open), so Select is not offered on it.
+    if (focused != rows.end() && MenuSelectOpens(*focused) != SelectOpens::Nothing) {
         hints.push_back({MenuSelectGlyph(), focused->hint.empty() ? "Select" : focused->hint}); does.push_back(1);
     }
     if (back) { hints.push_back({MenuBackGlyph(), back}); does.push_back(2); }
@@ -73,12 +74,13 @@ void Hints(v2::Box bar, MenuNavigation& nav, const std::vector<MenuEntry>& rows,
         else if (does[hit] == 2) action = nav.Return();
     }
 }
-// A value row on a panel: its ground, words and focus marks.
+// A value row on a panel: its ground, words and focus marks. One layout (the board's) feeds the press and the
+// drawing, so a click on the value's arrows steps what is drawn there.
 void ValueRow(ImDrawList* d, MenuNavigation& nav, const std::vector<MenuEntry>& rows, const MenuEntry& e, v2::Box b, MenuAction& action) {
-    const float s = Scale(), valueWidth = 170 * s;
-    const bool hovered = PressEntry(nav, rows, e, b, action, false, valueWidth).hovered, focused = e.id == nav.Focus();
+    const MenuRowLayout layout = LayOutBoardRow(e, b.min, b.W());
+    const bool hovered = PressEntry(nav, rows, e, b, action, false, layout).hovered, focused = e.id == nav.Focus();
     v2::RowGround(d, b, focused, hovered);
-    DrawMenuRow(d, e, b, e.enabled, valueWidth, 14 * s);
+    DrawMenuRow(d, e, layout, e.enabled);
     if (focused) v2::Focus(d, b.min, b.max);
 }
 void ButtonRow(ImDrawList* d, MenuNavigation& nav, const std::vector<MenuEntry>& rows, const MenuEntry& e, v2::Box b, MenuAction& action, v2::ButtonKind kind) {
@@ -110,7 +112,6 @@ void UseLook() {
     red.button = IM_COL32(56, 37, 36, 255); red.header = IM_COL32(58, 32, 31, 255); red.hover = IM_COL32(89, 45, 43, 255);
     red.border = IM_COL32(68, 50, 49, 255); red.accent = IM_COL32(255, 85, 85, 255); red.accentLight = IM_COL32(255, 120, 104, 255);
     v2::SetPalette(red);
-    v2::SetOn(true);
 }
 
 void RoomScreen::OpenPicker(int seat, const Pick& pick) {
@@ -131,7 +132,6 @@ std::vector<Action> RoomScreen::Draw(const RoomView& view, const std::vector<Ros
     ImGui::PopStyleColor();
     // The picker closes when its seat is no longer this player's (stood up, room gone).
     if (nav_.Screen() == "team" && (seat_ < 0 || !view.seats[seat_].local || view.phase != Phase::Lobby)) nav_.Return();
-    nav_.selectSteps = true;
     if (nav_.Screen() == "team") DrawPicker(view, roster, out);
     else if (nav_.Screen() == "browse") DrawBrowse(view, out);
     else DrawRoom(view, roster, stages, out);
@@ -303,7 +303,8 @@ void RoomScreen::DrawRoom(const RoomView& view, const std::vector<RosterEntry>& 
 
     Hints(bar, nav_, rows, action, "Back", view.status, view.phase == Phase::Lobby ? c.muted : c.ready);
 
-    // What the rows did.
+    // What the rows did. Every rule steps on Left/Right only, word values (Stage, Your delay) too: the V2 line
+    // dropped Select stepping (MenuNavigation::selectSteps), and these rows carry no choices for its popup.
     const auto step = [](const std::vector<int>& values, int now, int delta) {
         const auto at = std::find(values.begin(), values.end(), now);
         const int i = at == values.end() ? 0 : static_cast<int>(at - values.begin());
