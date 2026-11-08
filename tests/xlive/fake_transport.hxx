@@ -8,7 +8,7 @@
 // Listener callbacks run on the pumping thread with the hub unlocked, so a listener may call back into its transport.
 #pragma once
 
-#include "ITransport.hxx"
+#include "FrameTransport.hxx"
 #include "Members.hxx"
 
 #include <algorithm>
@@ -35,7 +35,7 @@ struct LinkScript {
 	uint32_t lossPercent = 0;   // and/or drop this share of datagrams, from the hub's seeded generator
 };
 
-class FakeTransport : public ITransport {
+class FakeTransport : public FrameTransport {
 public:
 	explicit FakeTransport(FakeHub& hub) : hub_(hub) {}
 	~FakeTransport() override;
@@ -43,20 +43,6 @@ public:
 	void Start(const link::Hello& hello, ITransportListener* listener) override;
 	void Stop() override;
 
-	void TcpOpen(const link::TcpOpen& f) override { Send(link::Frame{f}); }
-	void TcpAccept(uint32_t conn) override { Send(link::Frame{link::TcpControl{link::TcpSignal::Accepted, conn}}); }
-	void TcpRefuse(uint32_t conn) override { Send(link::Frame{link::TcpControl{link::TcpSignal::Refused, conn}}); }
-	void TcpData(uint32_t conn, const uint8_t* bytes, size_t size) override {
-		for (size_t at = 0; at < size; at += link::kMaxTcpChunk) {
-			size_t n = (std::min)(size - at, link::kMaxTcpChunk);
-			Send(link::Frame{link::TcpData{conn, std::vector<uint8_t>(bytes + at, bytes + at + n)}});
-		}
-	}
-	void TcpFin(uint32_t conn) override { Send(link::Frame{link::TcpControl{link::TcpSignal::Fin, conn}}); }
-	void TcpReset(uint32_t conn) override { Send(link::Frame{link::TcpControl{link::TcpSignal::Reset, conn}}); }
-	void SessionPut(const link::SessionRecord& record) override { Send(link::Frame{link::SessionPut{record}}); }
-	void SessionDel(const XNKID& xnkid) override { Send(link::Frame{link::SessionDel{0, xnkid}}); }
-	void SendLine(uint8_t dstSeat, const std::string& utf8) override { Send(link::Frame{link::Line{dstSeat, utf8}}); }
 	void SendDatagram(link::DatagramKind kind, uint8_t dstSeat, uint16_t srcPort, uint16_t dstPort, const uint8_t* payload,
 		size_t size) override;
 	uint32_t NowMs() const override;
@@ -70,7 +56,7 @@ public:
 
 private:
 	friend class FakeHub;
-	void Send(const link::Frame& frame);
+	void SendFrame(const link::Frame& frame) override;
 	void DeliverFrame(const std::vector<uint8_t>& bytes);
 	void DeliverDatagram(const std::vector<uint8_t>& bytes);
 
@@ -462,7 +448,7 @@ inline void FakeTransport::Start(const link::Hello& hello, ITransportListener* l
 }
 
 inline void FakeTransport::Stop() {
-	Send(link::Frame{link::Bye{}});
+	SendFrame(link::Frame{link::Bye{}});
 	connected_ = false;
 	hub_.Forget(this);
 	listener_ = nullptr;
@@ -474,7 +460,7 @@ inline void FakeTransport::Reconnect() { hub_.Connect(this, hello_); }
 
 inline uint32_t FakeTransport::NowMs() const { return hub_.now(); }
 
-inline void FakeTransport::Send(const link::Frame& frame) {
+inline void FakeTransport::SendFrame(const link::Frame& frame) {
 	std::vector<uint8_t> bytes;
 	if (!link::Encode(frame, link::Direction::ToBridge, bytes)) return;   // a real link could not send it either
 	hub_.FromXlive(this, bytes);

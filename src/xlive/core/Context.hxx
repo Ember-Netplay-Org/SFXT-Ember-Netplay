@@ -9,6 +9,7 @@
 #include "ITransport.hxx"
 #include "Log.hxx"
 #include "Members.hxx"
+#include "Ports.hxx"
 
 #include <cstdint>
 #include <string>
@@ -29,7 +30,8 @@ struct Identity {
 
 // Ports and the requested seat this instance tells the bridge in HELLO (I4, I11).
 struct LinkSettings {
-	uint16_t portBase = 17000;            // B = SFXT_BRIDGE_PORT
+	// B: XD fills it with PortBaseFromEnvironment (SFXT_BRIDGE_PORT in the I4 window, Ports.hxx).
+	uint16_t portBase = kDefaultBridgePort;
 	uint8_t requestedSeat = link::kAnySeat;   // SFXT_SEAT, honoured by the hub only
 };
 
