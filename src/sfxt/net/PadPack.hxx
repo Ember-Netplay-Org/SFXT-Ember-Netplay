@@ -2,6 +2,8 @@
 // in the low half and its second slot in the high half. GGPO matches endpoints by address, so a machine's local pair
 // cannot be two remote players; and a GGPO spectator stream carries at most 18 B, so 4 machines x 4 B = 16 fits where
 // 8-B inputs would not. The game's pad words fit in 16 bits (the native wire already truncates them).
+// Packing drops the bits above 16, so the simulation must feed every slot, local ones included, from
+// UnpackSlotPads(ggpo_synchronize_input output), never from the raw pad, or a local bit above 16 desyncs.
 // Header-only and free of Windows and game includes: the sidecar, the GGPO mesh test (GG1) and the unit tests share it.
 #pragma once
 
