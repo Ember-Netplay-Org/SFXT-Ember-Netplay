@@ -1,12 +1,10 @@
 //! `sfxt-bridge hub` end to end (BUILD_PLAN §3 BR1): the real binary, and fake xlives written
 //! from I2 with the crate's codec (tests/common). Every hub listens on a free port
-//! (`--link 0`); the GGPO tests probe for free port bases.
+//! (`--link 0`); the GGPO tests probe for free port bases. The legacy command line and its
+//! `!pair` room are in tests/legacy.rs.
 mod common;
 
-use std::io::{BufRead, BufReader};
 use std::net::{Ipv4Addr, SocketAddr};
-use std::process::{Command, Stdio};
-use std::sync::mpsc as std_mpsc;
 use std::time::{Duration, Instant};
 
 use common::*;
@@ -15,7 +13,7 @@ use sfxt_bridge::link::{
 };
 use sfxt_bridge::seat;
 use tokio::io::AsyncWriteExt;
-use tokio::net::UdpSocket;
+
 #[tokio::test(flavor = "multi_thread")]
 async fn seats_by_order_and_by_request_then_deny() {
     let mut hub = Bridge::hub(&[]);
@@ -436,6 +434,25 @@ async fn ggpo_relays_between_sidecars_by_port() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_ggpo_port_still_held_at_join_is_bound_once_it_frees() {
+    let hub = Bridge::hub(&[]);
+    let base = [free_base(), free_base()];
+    // Seat 1's port for seat 0 is held (as by a delayed send of a member that just left).
+    let held = std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, base[1] + 10)).unwrap();
+    let _x0 = Xlive::join(hub.link, hello(95, 0, base[0])).await;
+    let _x1 = Xlive::join(hub.link, hello(96, 1, base[1])).await;
+    let s0 = sidecar(base[0] + 9).await;
+    let s1 = sidecar(base[1] + 9).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    drop(held);
+    let src = ggpo_hop(&s1, base[1] + 10, &s0, b"ggpo 1->0 after the retry").await;
+    assert_eq!(
+        src,
+        SocketAddr::from((Ipv4Addr::LOCALHOST, base[0] + 10 + 1))
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn impaired_hub_drops_delays_and_reports_stats() {
     let mut hub = Bridge::hub(&["--impair", "*:delay=40,jitter=10,loss=20", "--seed", "7"]);
     let base = [free_base(), free_base()];
@@ -565,108 +582,4 @@ async fn impaired_streams_keep_order_and_impair_changes_live() {
     b.recv_datagram(WAIT).await.unwrap();
     assert!(t.elapsed() >= Duration::from_millis(99));
     hub.leave();
-}
-
-#[test]
-fn legacy_usage_is_unchanged() {
-    for args in [&["--help"][..], &[][..], &["nonsense"][..]] {
-        let out = Command::new(BIN).args(args).output().unwrap();
-        assert_eq!(out.status.code(), Some(1), "{args:?}");
-        assert_eq!(
-            String::from_utf8_lossy(&out.stderr),
-            "Error: \"usage: sfxt-bridge host <udp_port> | join <node-id|code> <udp_port> | list\"\n",
-            "{args:?}"
-        );
-    }
-    let out = Command::new(BIN).arg("hub").output().unwrap();
-    assert_eq!(out.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&out.stderr).contains("usage: sfxt-bridge hub --link <port>"));
-    let out = Command::new(BIN)
-        .args(["hub", "--link", "1", "--impair", "*:loss=x"])
-        .output()
-        .unwrap();
-    assert_eq!(
-        out.status.code(),
-        Some(1),
-        "a bad config is refused at start"
-    );
-}
-
-/// The legacy forced room still pairs GGPO with `!pair`. It needs the internet (Iroh relays
-/// and discovery): `cargo test --release -- --ignored legacy_pair`.
-#[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the internet (Iroh relays and discovery)"]
-async fn legacy_pair_carries_ggpo() {
-    let free = || {
-        std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port()
-    };
-    let (host_port, guest_port) = (free(), free());
-    let spawn = |args: &[String]| {
-        let mut child = Command::new(BIN)
-            .args(args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
-            .spawn()
-            .unwrap();
-        let stdout = child.stdout.take().unwrap();
-        let (tx, rx) = std_mpsc::channel::<String>();
-        std::thread::spawn(move || {
-            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                let _ = tx.send(line);
-            }
-        });
-        (child, rx)
-    };
-    let wait = |rx: &std_mpsc::Receiver<String>, prefix: &str| loop {
-        let line = rx.recv_timeout(Duration::from_secs(60)).expect(prefix);
-        if let Some(rest) = line.strip_prefix(prefix) {
-            return rest.to_owned();
-        }
-    };
-    let (mut host, host_out) = spawn(&["host".into(), host_port.to_string()]);
-    let ticket = wait(&host_out, "TICKET ");
-    let (mut guest, _guest_out) = spawn(&["join".into(), ticket, guest_port.to_string()]);
-    wait(&host_out, "JOINED 1");
-    {
-        use std::io::Write;
-        let stdin = host.stdin.as_mut().unwrap();
-        writeln!(stdin, "!pair 0 1").unwrap();
-        stdin.flush().unwrap();
-    }
-    let game0 = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
-    let game1 = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
-    // Each bridge learns its game from the game's first packet, so both keep sending.
-    let mut buf = [0u8; 64];
-    let mut got = [false; 2];
-    for _ in 0..300 {
-        game0
-            .send_to(b"from 0", (Ipv4Addr::LOCALHOST, host_port))
-            .await
-            .unwrap();
-        game1
-            .send_to(b"from 1", (Ipv4Addr::LOCALHOST, guest_port))
-            .await
-            .unwrap();
-        if let Ok(Ok((n, _))) =
-            tokio::time::timeout(Duration::from_millis(50), game1.recv_from(&mut buf)).await
-        {
-            got[1] |= &buf[..n] == b"from 0";
-        }
-        if let Ok(Ok((n, _))) =
-            tokio::time::timeout(Duration::from_millis(50), game0.recv_from(&mut buf)).await
-        {
-            got[0] |= &buf[..n] == b"from 1";
-        }
-        if got == [true; 2] {
-            break;
-        }
-    }
-    let _ = host.kill();
-    let _ = guest.kill();
-    assert_eq!(got, [true; 2], "GGPO both ways through the paired room");
 }

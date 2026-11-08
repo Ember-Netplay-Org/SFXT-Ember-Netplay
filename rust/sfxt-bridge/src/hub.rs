@@ -20,7 +20,8 @@ use std::collections::HashMap;
 use std::error::Error;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::mpsc as std_mpsc;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -34,14 +35,17 @@ use crate::link::{
     DatagramHeader, DatagramKind, Direction, Frame, FrameReader, LinkError, LinkServer,
 };
 use crate::local::{
-    bind_udp, emit, fine_timers, impair_command, transient, write_loop, GgpoPort, Ordered, Shaper,
-    Write, DATAGRAM_BUFFER,
+    bind_udp, fine_timers, impair_command, transient, write_loop, GgpoPort, Ordered, Shaper, Write,
+    DATAGRAM_BUFFER,
 };
 pub use crate::local::{GGPO_LOCAL_OFFSET, GGPO_REMOTE_OFFSET};
 use crate::route::{ClientId, Origin, Out, Router};
 use crate::seat::SeatTable;
 
 pub const USAGE: &str = "usage: sfxt-bridge hub --link <port> [--impair <cfg>] [--seed <n>]";
+/// A GGPO port that will not bind is tried again this often, this many times (about 1 s).
+const GGPO_BIND_RETRY: Duration = Duration::from_millis(50);
+const GGPO_BIND_ATTEMPTS: u32 = 20;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HubArgs {
@@ -88,8 +92,60 @@ pub fn parse_args(args: &[String]) -> Result<HubArgs, String> {
     Ok(HubArgs { link, impair, seed })
 }
 
+enum Line {
+    Out(String),
+    Err(String),
+    /// The last stdout line (STATS): written after everything queued before it, then
+    /// acknowledged; nothing after it is written.
+    Last(String, std_mpsc::Sender<()>),
+}
+
+/// stdout and stderr lines go through one thread, in the order they were queued, so a parent
+/// that is slow to read the pipes never stalls a task holding the state lock (lines queued
+/// under the lock keep the router's order).
+fn output() -> &'static std_mpsc::Sender<Line> {
+    static OUTPUT: OnceLock<std_mpsc::Sender<Line>> = OnceLock::new();
+    OUTPUT.get_or_init(|| {
+        let (tx, rx) = std_mpsc::channel::<Line>();
+        std::thread::spawn(move || {
+            use std::io::Write;
+            for line in rx {
+                match line {
+                    Line::Out(line) => {
+                        let mut out = std::io::stdout().lock();
+                        let _ = writeln!(out, "{line}");
+                        let _ = out.flush();
+                    }
+                    Line::Err(line) => eprintln!("sfxt-bridge: hub: {line}"),
+                    Line::Last(line, done) => {
+                        let mut out = std::io::stdout().lock();
+                        let _ = writeln!(out, "{line}");
+                        let _ = out.flush();
+                        let _ = done.send(());
+                        return;
+                    }
+                }
+            }
+        });
+        tx
+    })
+}
+
+/// One line to whoever reads the hub, flushed as soon as the output thread gets to it.
+fn emit(line: &str) {
+    let _ = output().send(Line::Out(line.to_owned()));
+}
+
 fn log(line: &str) {
-    eprintln!("sfxt-bridge: hub: {line}");
+    let _ = output().send(Line::Err(line.to_owned()));
+}
+
+/// The final stdout line, once every line before it is out.
+fn emit_last(line: String) {
+    let (done, wait) = std_mpsc::channel();
+    if output().send(Line::Last(line, done)).is_ok() {
+        let _ = wait.recv();
+    }
 }
 
 struct State {
@@ -173,18 +229,23 @@ impl Hub {
         class: DatagramClass,
         socket: &Arc<UdpSocket>,
         to: SocketAddr,
-        bytes: Vec<u8>,
+        bytes: &[u8],
     ) {
         let Some(at) = st.shaper.datagram(src, dst, class) else {
             return;
         };
         if at <= Instant::now() {
-            let _ = socket.try_send_to(&bytes, to);
+            let _ = socket.try_send_to(bytes, to);
         } else {
-            let socket = socket.clone();
+            // Weak: a GGPO port must come free when its member leaves, not after the delay
+            // (a fast rejoin binds it again); a datagram to a member who left is dropped.
+            let socket = Arc::downgrade(socket);
+            let bytes = bytes.to_vec();
             tokio::spawn(async move {
                 tokio::time::sleep_until(at).await;
-                let _ = socket.send_to(&bytes, to).await;
+                if let Some(socket) = socket.upgrade() {
+                    let _ = socket.send_to(&bytes, to).await;
+                }
             });
         }
     }
@@ -193,14 +254,16 @@ impl Hub {
     fn ggpo_join(self: &Arc<Self>, st: &mut State, seat: u8, base: u16) {
         for (other, _, other_base) in st.router.members() {
             if other != seat {
-                self.ggpo_bind(st, seat, base, other);
-                self.ggpo_bind(st, other, other_base, seat);
+                self.ggpo_bind(st, seat, base, other, 0);
+                self.ggpo_bind(st, other, other_base, seat, 0);
             }
         }
     }
 
-    /// Binds `127.0.0.1:base+10+remote` for the member at `owner`.
-    fn ggpo_bind(self: &Arc<Self>, st: &mut State, owner: u8, base: u16, remote: u8) {
+    /// Binds `127.0.0.1:base+10+remote` for the member at `owner`. A port still held (a
+    /// fast rejoin, before the old socket's last holder lets go) is tried again every
+    /// GGPO_BIND_RETRY, off the lock, for as long as the same member pair stands.
+    fn ggpo_bind(self: &Arc<Self>, st: &mut State, owner: u8, base: u16, remote: u8, attempt: u32) {
         if base == 0 || st.ggpo.contains_key(&(owner, remote)) {
             return;
         }
@@ -211,6 +274,19 @@ impl Hub {
         };
         let socket = match bind_udp(port) {
             Ok(socket) => Arc::new(socket),
+            Err(_) if attempt < GGPO_BIND_ATTEMPTS => {
+                let hub = self.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(GGPO_BIND_RETRY).await;
+                    let mut st = hub.lock();
+                    let same_pair = st.router.port_base(owner) == Some(base)
+                        && st.router.port_base(remote).is_some();
+                    if same_pair {
+                        hub.ggpo_bind(&mut st, owner, base, remote, attempt + 1);
+                    }
+                });
+                return;
+            }
             Err(e) => {
                 return log(&format!(
                     "seat {owner}: GGPO port {port} for seat {remote}: {e}"
@@ -243,15 +319,7 @@ impl Hub {
             return;
         };
         let dest = SocketAddr::from((Ipv4Addr::LOCALHOST, base.saturating_add(GGPO_LOCAL_OFFSET)));
-        self.datagram(
-            &mut st,
-            from,
-            to,
-            DatagramClass::Ggpo,
-            &socket,
-            dest,
-            data.to_vec(),
-        );
+        self.datagram(&mut st, from, to, DatagramClass::Ggpo, &socket, dest, data);
     }
 
     /// One datagram on the link's UDP port.
@@ -283,9 +351,9 @@ impl Hub {
             seat: src,
             ..header
         };
+        let bytes = incoming.encode(payload);
         for (dst, addr) in targets {
-            let bytes = incoming.encode(payload);
-            self.datagram(&mut st, src, dst, class, &self.udp, addr, bytes);
+            self.datagram(&mut st, src, dst, class, &self.udp, addr, &bytes);
         }
     }
 }
@@ -388,7 +456,8 @@ pub async fn main(args: &[String]) -> Result<(), Box<dyn Error>> {
     });
 
     control(&hub).await;
-    emit(&hub.lock().shaper.stats.line());
+    let stats = hub.lock().shaper.stats.line();
+    emit_last(stats);
     // Not a return: the runtime would wait for the stdin reader's blocking read.
     std::process::exit(0);
 }

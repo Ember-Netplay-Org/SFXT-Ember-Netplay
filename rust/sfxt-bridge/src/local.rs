@@ -3,8 +3,8 @@
 //! `127.0.0.1:B+10+s`, one per remote seat s, that deliver seat s's GGPO to `B+9`.
 //!
 //! Also the pieces the hub shares with the bridges: the link writer, the impairment at the
-//! origin (`Shaper`) with its ordered release of stream items and its STATS counters, and the
-//! stdout line writer.
+//! origin (`Shaper`) with its ordered release of stream items and its STATS counters. The
+//! bridges' stdout line writer is here too; the hub has its own output thread (hub.rs).
 //!
 //! A bridge serves one xlive. A second link while one is open is told DENY FULL and closed;
 //! after the first one ends, the next is served.
