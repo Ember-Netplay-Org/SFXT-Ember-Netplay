@@ -888,7 +888,42 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
   - `SFXT_GGPO=8` SyncTest still runs on a forced Versus.
 - **Pass:** builds; no offline regression. Online validation is M3.
 - **Game:** yes (the regression only).
-
+- **As built (2026-11-08; no frozen interface changed).**
+  - Files: the pure parts are header-only in `src/sfxt/net/`: `SessionLayout.hxx` (the session a plan gives a machine:
+    player_num order, LOCAL/REMOTE, I4 ports, the host's spectators, a spectator's host endpoint, or why there is none),
+    `DirectorOverride.hxx` (I9 on D's bytes) and `BattleNet.hxx` (one machine's I8 lines: bslots/bend out, lines into
+    SlotMap and DesyncSums, members that leave or rejoin with a new generation forgotten, the bridge's MEMBER rtt
+    sampled 1/s per member for DelayChoice). Units `SfxtSessionLayout`, `SfxtDirectorOverride`, `SfxtBattleNet`
+    (`tests/sidecar/net_session.cmake`). `NetSession.{hxx,cxx}` drives GGPO from a layout and has no game code, so
+    `SfxtNetSession*` (`tests/ggpo/net_session.cmake`, label ggpo) runs the sidecar's own chain in one process: bslots
+    over a line bus, the plan, the layout, NetSession, behind a stand-in for the bridges on I4's ports with GG1's I7
+    model (2, 3, 4 machines, spectators, asymmetric links, the high-bit case, a fighter, a spectator and the GGPO host
+    lost). The I9 hooks are `online::AttachDirectorHooks` in `OnlineBattle.cxx`; `GgpoSummaryLine` is in
+    `OnlineBattleLog`.
+  - I9: the spectator role is kept across a battle's rounds (a later reset reads D+0x14 as the override left it, 0); a
+    new D or key 7 (Init) starts the record over. A key of 8 or more writes no ready word (it would land in the rings).
+    `SFXT_ONLINE_ROLLBACK` is read as a number (`!= 0`). Under the override the `e2e: director` line reports the roles
+    as the game set them up (the record), not the rewritten masks.
+  - The `e2e: battle <n> start` line of a GGPO battle waits for its plan (`netcode ggpo`, machines and spectators from
+    the plan, the delay set); a battle that never opens a session logs it at its end with the room's roles and delay 0.
+    Its summary takes GGPO's rollbacks, deepest, replayed, held and refused frames, the finals exchanged and the first
+    desync frame; `ch3_inputs` stays -1 (xlive counts them, D21). No `net: native` sums on a GGPO battle.
+  - GGPO's spectator backend has no disconnect timeout (`ggpo_set_disconnect_timeout` is unsupported there):
+    `NetSession::HostSilence` takes the host as lost after twice the timeout with no frame. GGPO saves no state on a
+    spectator, so the sidecar takes its sums after each played frame, under the frame count the players save the same
+    state with. A spectator 30 or more frames behind plays two frames an update until it has caught up.
+  - The session lives from the plan to the battle's System gone (through the outro after the match is counted), then
+    `bend`; a rematch on the same System is a new battle (new n). A plan still pending at FIGHT holds frames (at most
+    SlotMap's 5 s). No seat, an invalid plan, no layout or a session that fails to open: logged, and the battle runs on
+    this machine alone (`battle plan invalid` fails the verdict). A fighter lost (or a spectator's host): `g_peerLost`
+    as today, the session is dropped and the rest of the battle is local; a spectator lost is only logged.
+  - The MatchStart seed hook also seeds when the newest director reset ran under the override (the session opens only
+    after MatchStart). Members are re-read every 250 ms; lines every update and every Present. The netplay assumes
+    Present and the battle update share the main thread, as the legacy pair does; a lock covers it otherwise, and the
+    threads are logged once (`net: present on thread`).
+  - A peer whose System ends first closes its session; the others are at most a few frames behind in an outro whose
+    inputs are ignored, inside GGPO's 8-frame prediction, so they do not hold. M3 checks this across rematches.
+  - Game check: only the offline regression (no online battle is reachable before M1); see the PR.
 ### Wave 5
 
 #### M2: Over the bridge, 2-4 members, native netcode (deps: M1, BR2)
