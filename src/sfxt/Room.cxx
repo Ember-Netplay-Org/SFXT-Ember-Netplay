@@ -116,11 +116,12 @@ const std::string& Fingerprint() {
 		wchar_t sidecar[MAX_PATH];
 		GetModuleFileNameW(self, sidecar, MAX_PATH);
 		if (wchar_t* slash = wcsrchr(sidecar, L'\\')) slash[1] = 0;
-		std::string out = patch::DataFingerprint(std::wstring(sidecar) + L"patch\\manifest.json");
+		const std::wstring game = patch::GameFolder();
+		std::string out = patch::DataFingerprint(std::wstring(sidecar) + L"patch\\manifest.json", game);
 		if (!out.empty()) return out;
-		for (const char* file : {"const.lua", "const00.lua", "arcade_const.lua"}) {
+		for (const char* file : {"const.lua", "const00.lua", "arcade_const.lua"}) { // fopen is hooked too: the overlay's when served
 			char part[64];
-			const std::string path = patch::Narrow(patch::Effective(std::string("patch\\CMN\\boot\\game\\") + file));
+			const std::string path = patch::Narrow(game + L"\\patch\\CMN\\boot\\game\\" + patch::Widen(file));
 			sprintf_s(part, "%s%s=%016llx", out.empty() ? "" : ";", file, HashFile(path.c_str()));
 			out += part;
 		}
@@ -518,6 +519,8 @@ void AutoRoom() {
 }
 
 } // namespace
+
+void WarmRoomVersion() { Version(); }
 
 void RoomMatchOver() {
 	if (!g_room.open || !g_room.Playing()) return;

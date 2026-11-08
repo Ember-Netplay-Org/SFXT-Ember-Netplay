@@ -11,8 +11,7 @@ param(
 # file the manifest names (plus the player-side files its copy/delta recipes read). Checks:
 #   detection of each version; the overlay built from the player's own files and the committed deltas alone;
 #   then with the Fix v1.1 copy as the reference; every target file lined up by hash (SfxtPatch verify and
-#   sfxt_patch.py verify); one netplay fingerprint for all three; the opt-in exe delta and its restore
-#   (C++ and Python); and no copy's files changed by any of it.
+#   sfxt_patch.py verify); one netplay fingerprint for all three; and no copy's files changed by any of it.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) -Parent
 $package = Join-Path $Work 'package'   # a copy: build --reference remembers the reference in <package>\reference.txt
@@ -113,24 +112,10 @@ Check 'fix11 needs no overlay' ($r.text -match 'copied 0, patched 0, from refere
 $r = Tool build --game $games.steam --overlay "$($games.steam)\ember-overlay" --package $package
 Check 'an overlay inside the game folder is refused' ($r.text -match 'refused' -and -not (Test-Path "$($games.steam)\ember-overlay\overlay.txt"))
 
-Write-Host '== exe delta (opt-in)'
-$exe = "$($games.cp12)\SFTK.exe"
-$orig = Get-SfxtFileHash $exe
-foreach ($impl in 'C++', 'python') {
-    $r = if ($impl -eq 'C++') { Tool exe-patch --game $games.cp12 --package $package } else { Py exe-patch --game $games.cp12 --package $package }
-    $after = Get-SfxtFileHash $exe
-    Check "exe-patch ($impl)" ($after -eq $m.exePatches[0].to -and (Get-SfxtFileHash "$($games.cp12)\SFTK.exe.ember-backup") -eq $orig) "$($orig.Substring(0,8)) -> $($after.Substring(0,8))"
-    $r = if ($impl -eq 'C++') { Tool exe-restore --game $games.cp12 --package $package } else { Py exe-restore --game $games.cp12 --package $package }
-    Check "exe-restore ($impl)" ((Get-SfxtFileHash $exe) -eq $orig -and -not (Test-Path "$($games.cp12)\SFTK.exe.ember-backup")) $r.text
-}
-$r = Tool exe-patch --game $games.steam --package $package
-Check 'exe-patch refuses the Steam exe' ($r.code -ne 0 -and (Get-SfxtFileHash "$($games.steam)\SFTK.exe") -eq $sources.steam.exe) $r.text
-
 Write-Host '== nothing written to the games'
 foreach ($k in $games.Keys) {
     $now = Snapshot $games[$k]
-    if ($k -eq 'cp12') { $now.Remove('\SFTK.exe'); $b = $before[$k].Clone(); $b.Remove('\SFTK.exe') } else { $b = $before[$k] }   # restored above, by hash
-    Check "copy of $k unchanged" (Same $b $now) "$($now.Count) files"
+    Check "copy of $k unchanged" (Same $before[$k] $now) "$($now.Count) files"
 }
 Check 'the installs themselves unchanged' ((Get-SfxtFileHash "$Steam\SFTK.exe") -eq $sources.steam.exe -and (Get-SfxtFileHash "$Fix\SFTK.exe") -eq $sources.fix11.exe)
 

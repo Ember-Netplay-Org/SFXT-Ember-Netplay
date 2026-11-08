@@ -82,19 +82,27 @@ How it runs:
 
 1. **Launcher** (`src/sfxt/Launcher.cxx`): before each start it runs a quick check (gameplay files hashed, the
    rest by size, about a second).
-   - If anything differs, it builds the overlay in `<Ember folder>\patch\overlay` (below).
+   - If anything differs, it builds the overlay in `<Ember folder>\patch\overlay` (below). Overlay files it keeps
+     are checked the same quick way (gameplay files hashed, the rest by size), so a start does not rehash the
+     whole overlay; `verify` hashes everything.
    - It passes the overlay to the sidecar as `SFXT_PATCH_OVERLAY`.
    - It logs the result. A game that still differs starts all the same, and the room says "Different game data".
 2. **Sidecar** (`src/sfxt/patch/Redirect.cxx`, attached in `DllMain` before the build check): the overlay's
    `overlay.txt` index becomes a lookup table.
-   - Hooks: `CreateFileW/A` (read-only opens of existing files only), `GetFileAttributes[Ex]W/A`, and
-     `FindFirstFile[Ex]W/A` (exact names only).
+   - Hooks: `CreateFileW/A` (read-only opens of existing files only), `GetFileAttributes[Ex]W/A`,
+     `FindFirstFileW/A` and `FindFirstFileExW` (exact names only). `FindFirstFileExA` is not hooked.
+   - If the Detours commit fails, the table is emptied: the game then reads its own files, and so does the
+     fingerprint.
    - A hooked call gets the overlay copy when the path is inside the game folder and listed. Every other call
      is unchanged.
    - Writes are never redirected.
    - Switches: `SFXT_PATCH=0` turns it off; `SFXT_PATCH_LOG=1` logs the first 200 served opens.
-3. **Fingerprint** (`Room.cxx` → `patch::DataFingerprint`): computed over the effective files, so the room
-   compares what each game actually reads.
+3. **Fingerprint** (`Room.cxx` → `patch::DataFingerprint`): every file is opened at its path in the game
+   folder (the folder of the running exe) through the hooked file API, so it hashes exactly what the game reads:
+   the overlay's copy when the hooks serve it, the game's own when they failed or `SFXT_PATCH=0`. The room
+   compares what each game actually reads. It is computed once, on a thread the sidecar starts after the hooks
+   attach, so the room screen's first frame does not wait for it (a caller that comes first waits for the same
+   result).
 
 Runtime evidence (this PC, 2026-11-08): the Steam exe (`e1b987b6`), started by the new launcher with an E1
 overlay built for the real Steam install, logged:
@@ -138,8 +146,9 @@ What a player reaches from where:
 
 The 2,374 new-content files (849 MB) are the five PS3/Vita characters, costume 03 and their UI. They are
 Capcom's data, ported by the community, and no player-side file contains them. **Ember never ships them.** A
-Steam-only player who has no Complete Edition copy cannot reach E1. Such a player can still play the 50 shared
-characters with an identical moveset; the proposal for that is under "Open items".
+Steam-only player who has no Complete Edition copy cannot reach E1, and so cannot join rooms until their data
+lines up: every character is allowed in every room, and rooms refuse a member whose gameplay-data fingerprint
+differs (the owner's "Roster and unlocks" decisions, `docs/design/SFXT_ONLINE.md` on the online line).
 
 ## The shareable package: no game files
 
@@ -148,10 +157,9 @@ same files into the Ember zip from `scripts/package.ps1`. Contents:
 
 | File | What it is | Why it is not game data |
 |---|---|---|
-| `SfxtPatch.exe` | the command-line patcher (detect, build, verify, fingerprint, exe-patch, exe-restore); Windows and Proton | Ember code (MIT) |
+| `SfxtPatch.exe` | the command-line patcher (detect, build, verify, fingerprint); Windows and Proton | Ember code (MIT) |
 | `sfxt_patch.py` | the same for SteamOS/Linux (Python 3 standard library) | Ember code |
 | `patch/manifest.json` | paths, sizes, SHA-256 hashes, classes, recipes | facts about files, not their bytes |
-| `patch/deltas/SFTK.exe.13d70093-fc1d9604.edl` (136 B) | the opt-in exe delta | 3 COPY ops of the player's own exe plus **2 added bytes** (`EB EB`, the XLLN quick patch's community edit) |
 | `patch/deltas/resource.CMN.boot.game.const.lua.edl` (735 B), `patch.CMN.boot.game.const00.lua.edl` (709 B) | the 12 DLC unlock flags | **0 added bytes**: COPY ops only; the "default" text is copied from elsewhere in the player's own file |
 | `PATCH_README.txt` | player instructions | – |
 
@@ -159,7 +167,7 @@ The package script enforces this. Before packing, it:
 
 - hashes every packaged file against the census of every known install (Steam, 1.2, Fix v1.1, retail), and
   refuses if any matches;
-- decodes every delta and refuses if one adds more bytes than allowed (2 for the exe delta, 0 for the others).
+- decodes every delta and refuses if one adds any bytes.
 
 `New-EmberDeltas.ps1` prints each delta's added bytes for review when it makes them. Deltas carrying game
 content are not made: for example, Fix v1.1's `patch\...\const.lua` against Steam's would carry the PS3
@@ -169,21 +177,16 @@ The manifest also lists files the package does not contain, by hash only. The le
 copy/delta recipes of the player's own files are not distribution of game data is ours, not a lawyer's (see
 open questions).
 
-## Exe: untouched, with one opt-in delta
+## Exe: never written
 
-The exe stays whatever the player has; every listed exe works with the sidecar. One opt-in exists:
-`SfxtPatch exe-patch` turns the GFWL 1.4 exe `13d70093` into Fix v1.1's `fc1d9604` (the two XLLN quick-patch
-bytes: multi-instance, spectator frames). Safeguards:
+The exe stays whatever the player has; every listed exe works with the sidecar. Nothing Ember ships writes into
+the game folder. The GFWL 1.4 exe `13d70093` and Fix v1.1's `fc1d9604` differ only in the two XLLN quick-patch
+bytes (multi-instance, spectator frames; VERSIONS.md), and the sidecar detects both as the same build
+(`DetectBuild`: link time and the `System::Update` prologue, neither of which the bytes touch). Ember does not
+need these bytes: its own netplay does not use GFWL spectating, and multiple instances are an in-memory patch
+(VERSIONS.md, "In-memory patches").
 
-- It keeps `SFTK.exe.ember-backup`, checked to be the original.
-- It writes through a temp file and checks the result. On failure it puts the original back.
-- It refuses any exe not listed as a source, and refuses when a different backup is already there.
-- `exe-restore` checks the backup and the current exe before putting the original back, then removes the backup.
-
-The Steam exe is never patched. Ember does not need these bytes: its own netplay does not use GFWL spectating,
-and multiple instances can be an in-memory patch.
-
-## DLC licences (code, not data: open)
+## DLC licences: everything unlocked for everyone (decided)
 
 The unlock flags in `const.lua` make the 12 DLC characters selectable. Costumes, colours and gems go through
 licence checks in the exe, which differ by build:
@@ -200,8 +203,12 @@ licence checks in the exe, which differ by build:
     game content, but they are not ours either. Ember can generate equivalent ones itself (index 0..N, licence
     {1, n}) in its own data folder.
   - The work item belongs to Ember's xlive, not the patch.
-- **Unlocking paid DLC** for players who never bought it is a policy question (below). Ember can follow the
-  owner's state on Steam, and the community's all-unlocked state for the GFWL exe.
+- **Decided** (the owner's "Roster and unlocks", `docs/design/SFXT_ONLINE.md` on the online line): every DLC
+  character, costume and colour is unlocked for everyone. Ember's xlive answers it on the GFWL exe.
+- **Steam exe: not met yet.** It uses `DLC::LoaderSteam`, which Ember's xlive does not reach. Either the sidecar
+  adds an in-memory, per-build licence answer for `LoaderSteam`, or a run (open item 1) proves that the select
+  screen on the Steam exe with the overlay already offers the PS3/Vita characters and costume 03. Until then the
+  owner's "everything unlocked" holds on the GFWL exe only.
 
 Netplay does not need local licences to stay in sync: both sides build the match from the room's picks
 (`ForceMatch`), and every picked asset is present after E1. Licences only decide what the select screen offers.
@@ -215,7 +222,7 @@ Netplay does not need local licences to stay in sync: both sides build the match
   - Nothing needs admin rights. All writes go under the Ember folder.
 - **`SfxtPatch.exe`** runs under Proton, e.g. `protontricks-launch --appid 209120 SfxtPatch.exe ...`. Players
   rarely need it, because the launcher builds the overlay at start.
-- **`sfxt_patch.py`** is the native SteamOS tool for detect, build, verify and exe-patch/restore.
+- **`sfxt_patch.py`** is the native SteamOS tool for detect, build and verify.
   - It finds the game through `~/.local/share/Steam`, `~/.steam` and `libraryfolders.vdf` (SD cards).
   - It resolves every game path case-insensitively, since Linux file names are case-sensitive and the game's
     paths are Windows paths.
@@ -229,9 +236,9 @@ Netplay does not need local licences to stay in sync: both sides build the match
 
 | Test | What | Result (2026-11-08) |
 |---|---|---|
-| `scripts/patch/Test-EmberPatchNative.ps1` (CI; CMake `SfxtPatchTest`) | C++ core on made-up files: keys, SHA-256 vectors, delta round trips and refusals, manifest parsing, detection, overlay build (copy/delta/reference, refusal inside the game, damaged overlay file rebuilt), redirect lookup (case, slashes, relative paths, wildcards), fingerprint follows the overlay, exe patch/restore/refusal | 67 passed, 0 failed |
-| `scripts/patch/tests/EmberPatch.Tests.ps1` (Pester, CI) | inventory compare, file classes, manifest build (states, copy recipes, the 1.2-on-Steam overlay source), detection on made-up installs, the committed manifest's integrity | 14 passed, 0 failed |
-| `scripts/patch/tests/Test-EmberPatchIntegration.ps1` (by hand, needs the installs) | copies of Steam, Steam + 1.2 and Fix v1.1 (each copy: the exe and every manifest-named file) | 29 passed, 0 failed |
+| `scripts/patch/Test-EmberPatchNative.ps1` (CI; CMake `SfxtPatchTest`) | C++ core on made-up files: keys, SHA-256 vectors, delta round trips and refusals, manifest parsing, detection, overlay build (copy/delta/reference, refusal inside the game, damaged overlay file rebuilt), redirect lookup (case, slashes, relative paths, wildcards), fingerprint follows the overlay, the sidecar's fingerprint reads the game's paths (index set, no hooks: the game folder's data), quick rebuild (kept by size, gameplay always hashed) | 62 passed, 0 failed |
+| `scripts/patch/tests/EmberPatch.Tests.ps1` (Pester, CI) | inventory compare, file classes, manifest build (states, copy recipes, the 1.2-on-Steam overlay source), detection on made-up installs, the committed manifest's integrity | 13 passed, 0 failed |
+| `scripts/patch/tests/Test-EmberPatchIntegration.ps1` (by hand, needs the installs) | copies of Steam, Steam + 1.2 and Fix v1.1 (each copy: the exe and every manifest-named file) | 24 passed, 0 failed |
 
 The integration checks in detail:
 
@@ -245,7 +252,6 @@ The integration checks in detail:
 - **Python-built overlay**: accepted by the C++ `verify`.
 - **Fix v1.1**: needs no overlay.
 - **Overlay inside the game folder**: refused.
-- **Exe delta**: patch and restore in C++ and in Python; the Steam exe is refused.
 - **No writes**: no copy's files changed, and the installs are untouched.
 
 Also checked: the full Ember build (sidecar, launcher, SfxtPatch) compiles against the pinned ember submodule.
@@ -268,15 +274,19 @@ scripts\patch\New-EmberPatchPackage.ps1        # dist\ember-sfxt-patch-E1.zip
 1. **The select screen on the Steam exe with E1**: are the PS3 characters and costume 03 offered (licences),
    and do they load and fight? A runtime check is still needed (the redirect itself is proven). The same check
    is needed on the GFWL exe without XLLN.
-2. **DLC licences in Ember's xlive** for the GFWL exe (XContent enumeration of generated licence packs).
+2. **DLC licences in Ember's xlive** for the GFWL exe (XContent enumeration of generated licence packs), and on
+   the Steam exe a per-build in-memory answer for `DLC::LoaderSteam` unless item 1 shows it is not needed ("DLC
+   licences").
 3. **Wildcard enumeration** (`FindFirstFile("dir\*.x")`) is not merged with the overlay: the hook serves exact
    names only. The game's known wildcards are on the DLC content drive (`dlc_dat_*.cfg`, `dlc_*.emz`,
    `\Content\*.*`), not in the game folder. Watch the redirect log for misses.
 4. **Steam Deck**: census, `sfxt_patch.py` on SteamOS, a Proton start with the overlay.
-5. **A shared-roster mode** (proposal) for Steam-only players without a Complete Edition copy. The fingerprint
-   would cover only the 50 shared characters' gameplay files and the room would offer only them; their
-   movesets are identical in both data sets. Small change: a second fingerprint over the gameplay class minus
-   the five characters' files and the const.lua entries.
+5. **Skeleton and motion data in the sim?** The five new characters' `battle\chara\*\*.ema`, `.emo` and `.bvs`
+   files are class `content` (`Get-SfxtFileClass` in `EmberPatch.psm1`: size-checked, size-fingerprinted). If
+   bone positions from them drive hit detection, two players with different bytes at the same size would
+   desync. The test that settles it: frame-step one move with a modified `.ema` and compare the hitbox
+   positions with the unmodified run (or the SF4 Ember BAC evidence for the same engine). Only if it affects the
+   sim, reclass them as gameplay (a new fingerprint, fine before release; about 60 MB more hashing).
 6. **Game fixes to prototype next** (COMMUNITY.md): a "default gems" room rule, a borderless window, pad
    remapping for Select/Start. Spectating in Ember instead of GFWL's.
 
@@ -285,15 +295,14 @@ scripts\patch\New-EmberPatchPackage.ps1        # dist\ember-sfxt-patch-E1.zip
 - **Hashes and recipes**: is shipping a manifest of hashes, and copy/delta recipes that rearrange the player's
   own files, fine with Capcom? We believe so (no Capcom bytes are distributed), but it has not been checked by
   counsel.
-- **The two exe bytes**: the community's edit, applied to the player's own exe. The patch is opt-in and
-  restorable.
 - **Unlocking paid DLC** (characters, costumes) for players who never bought it, in a game that has not been
-  for sale since 2021. The Complete Edition does this. Ember's xlive should decide this deliberately: follow
-  ownership on Steam, or align with the community.
+  for sale since 2021. Decided by the owner: everything unlocked for everyone, as the Complete Edition does,
+  until Capcom acts on the game. Not checked by counsel.
 - **The Complete Edition as the reference**: Ember tells players to point at a copy they have. Ember does not
   link or host it; it is a password-protected full game folder of unclear status.
 - **Redirect coverage**: a future data file read through another API (memory-mapped files, `NtCreateFile`)
-  would bypass the overlay. The fingerprint would then still read the overlay's copy and so hide the mismatch;
+  would bypass the overlay. The fingerprint reads through the hooked `CreateFileW`, so it would still read the
+  overlay's copy and hide the mismatch;
   the redirect log is the check.
 - **XLLN side by side**: players who also play on XLLN keep their folder unchanged. An Ember overlay does not
   affect XLLN runs.

@@ -56,14 +56,10 @@ struct Exe {
 	int64_t size = 0;
 	bool supported = false;
 };
-struct ExePatch {
-	std::string from, to, delta, purpose;
-};
 struct Manifest {
 	std::string id, version, title, target;
 	std::vector<std::string> sources;
 	std::vector<Exe> executables;
-	std::vector<ExePatch> exePatches;
 	std::vector<File> files;
 	std::map<std::string, size_t> index; // Key(path) -> files[i]
 	const File* Find(const std::string& path) const;
@@ -98,14 +94,11 @@ struct BuildResult {
 // a matching overlay file is kept, else a copy recipe from the player's own install, else a package delta
 // against the player's file, else the reference folder (any folder holding target files, e.g. the player's
 // own Complete Edition copy). Every file is hash-checked before it goes in. Refuses an overlay inside the game
-// folder. Never writes to the game folder or the reference.
+// folder. Never writes to the game folder or the reference. quick: a kept overlay file is checked as Detect's
+// quick mode checks it (gameplay files by hash, the rest by size when that settles it); the launcher runs this
+// on every start while a file fails, so it does not rehash the whole overlay; build and verify pass false.
 BuildResult BuildOverlay(const std::wstring& game, const std::wstring& overlay, const std::wstring& reference,
-                         const std::wstring& package, const Manifest& m, bool skipMedia, const Logger& log);
-
-// Opt-in exe delta (manifest exePatches): SFTK.exe from a listed source hash to its target, with
-// SFTK.exe.ember-backup kept beside it (the original, hash-checked) and restore putting it back.
-bool PatchExe(const std::wstring& game, const std::wstring& package, const Manifest& m, const Logger& log);
-bool RestoreExe(const std::wstring& game, const Manifest& m, const Logger& log);
+                         const std::wstring& package, const Manifest& m, bool skipMedia, bool quick, const Logger& log);
 
 // The netplay fingerprint of the game data: "patch=<id>-<version>;gameplay=<FNV of every gameplay file's
 // path and bytes>;content=<FNV of every content file's path and size>", each file read where effective()

@@ -96,7 +96,7 @@ void TestDelta() {
 struct Fixture {
 	std::wstring game, overlay, reference, package;
 	std::vector<uint8_t> constTarget = Bytes("charas = { RYU = { unlock = 'default' } }\n"), constSteam = Bytes("charas = { RYU = { unlock = 'dlc_b' } }\n");
-	std::vector<uint8_t> model = Random(100000, 3), face = Random(5000, 4), bac = Random(20000, 5), exe = Random(400000, 6), exePatched;
+	std::vector<uint8_t> model = Random(100000, 3), face = Random(5000, 4), bac = Random(20000, 5), exe = Random(400000, 6);
 	Manifest m;
 
 	Fixture() {
@@ -107,16 +107,12 @@ struct Fixture {
 		Put(game, "patch\\CMN\\boot\\game\\const.lua", constSteam);
 		Put(game, "resource\\CMN\\ui\\face_old.tex", face);
 		Put(game, "patch\\CMN\\battle\\RYU.bac", bac);
-		exePatched = exe;
-		exePatched[1000] = 0xEB;
 		Put(game, "SFTK.exe", exe);
 		Put(reference, "resource\\CMN\\battle\\chara\\MGM\\MGM.obj.emo", model);
 		Put(package, "deltas\\const.edl", MakeDelta(constSteam, constTarget));
-		Put(package, "deltas\\exe.edl", MakeDelta(exe, exePatched));
 		const std::string json = R"({"format":1,"id":"test","version":"E1","target":"fix11",
   "sources":[{"id":"steam"},{"id":"fix11"}],
   "executables":[{"sha256":")" + Sha(exe) + R"(","size":400000,"name":"test exe","build":"Steam","supported":true}],
-  "exePatches":[{"from":")" + Sha(exe) + R"(","to":")" + Sha(exePatched) + R"(","delta":"deltas/exe.edl","purpose":"test"}],
   "files":[
     {"path":"patch\\CMN\\boot\\game\\const.lua","size":)" + std::to_string(constTarget.size()) + R"(,"sha256":")" + Sha(constTarget) + R"(","class":"gameplay",
      "states":{"steam":{"size":)" + std::to_string(constSteam.size()) + R"(,"sha256":")" + Sha(constSteam) + R"("}},
@@ -126,6 +122,7 @@ struct Fixture {
      "copy":[{"source":"steam","path":"resource\\CMN\\ui\\face_old.tex"}]},
     {"path":"resource\\CMN\\battle\\chara\\MGM\\MGM.obj.emo","size":100000,"sha256":")" + Sha(model) + R"(","class":"content","states":{"steam":"absent"}}
   ]})";
+		Put(package, "manifest.json", Bytes(json));
 		std::string error;
 		CHECK(ParseManifest(json, m, error));
 		if (!error.empty()) printf("manifest: %s\n", error.c_str());
@@ -154,15 +151,15 @@ void TestBuild(Fixture& f) {
 	std::vector<std::string> log;
 	const Logger keep = [&](const std::string& s) { log.push_back(s); };
 	// Refused: an overlay inside the game folder, or the game inside the overlay.
-	BuildResult r = BuildOverlay(f.game, f.game + L"\\ember", L"", f.package, f.m, true, keep);
+	BuildResult r = BuildOverlay(f.game, f.game + L"\\ember", L"", f.package, f.m, true, false, keep);
 	CHECK(r.missing == f.m.files.size() && FileSize(f.game + L"\\ember\\overlay.txt") < 0);
 	// Without a reference: the copy and the delta work, the new model is missing.
-	r = BuildOverlay(f.game, f.overlay, L"", f.package, f.m, true, keep);
+	r = BuildOverlay(f.game, f.overlay, L"", f.package, f.m, true, false, keep);
 	CHECK(r.have == 1 && r.copied == 1 && r.patched == 1 && r.missing == 1 && r.fromReference == 0);
 	Detection d = Detect(f.game, f.overlay, f.m, false);
 	CHECK(d.linedUp == 3 && d.failing.size() == 1 && d.gameplayLinedUp == 2);
 	// With the reference: everything lines up; a second build keeps what is there.
-	r = BuildOverlay(f.game, f.overlay, f.reference, f.package, f.m, true, keep);
+	r = BuildOverlay(f.game, f.overlay, f.reference, f.package, f.m, true, false, keep);
 	CHECK(r.fromReference == 1 && r.missing == 0 && r.kept == 2);
 	d = Detect(f.game, f.overlay, f.m, false);
 	CHECK(d.linedUp == 4 && d.failing.empty());
@@ -178,8 +175,14 @@ void TestBuild(Fixture& f) {
 	// A damaged overlay file is noticed and rebuilt.
 	Put(f.overlay, "patch\\CMN\\boot\\game\\const.lua", Bytes("charas = { RYU = { unlock = 'evil!!!' } }\n"));
 	CHECK(!Detect(f.game, f.overlay, f.m, false).failing.empty());
-	r = BuildOverlay(f.game, f.overlay, f.reference, f.package, f.m, true, keep);
+	r = BuildOverlay(f.game, f.overlay, f.reference, f.package, f.m, true, false, keep);
 	CHECK(r.patched == 1 && Detect(f.game, f.overlay, f.m, false).failing.empty());
+	// The launcher's quick rebuild keeps the overlay by size, but a gameplay file is always hashed.
+	r = BuildOverlay(f.game, f.overlay, f.reference, f.package, f.m, true, true, keep);
+	CHECK(r.kept == 3 && r.missing == 0);
+	Put(f.overlay, "patch\\CMN\\boot\\game\\const.lua", Bytes("charas = { RYU = { unlock = 'evil!!!' } }\n"));
+	r = BuildOverlay(f.game, f.overlay, f.reference, f.package, f.m, true, true, keep);
+	CHECK(r.patched == 1 && r.kept == 2 && Detect(f.game, f.overlay, f.m, false).failing.empty());
 	// The game folder was never written: its files are as the fixture made them.
 	CHECK(Sha256File(f.game + L"\\patch\\CMN\\boot\\game\\const.lua") == Sha(f.constSteam));
 	CHECK(FileSize(f.game + L"\\resource\\CMN\\ui\\face.tex") < 0);
@@ -199,23 +202,13 @@ void TestRedirect(Fixture& f) {
 	SetCurrentDirectoryW(f.game.c_str()); // the game opens relative paths from its folder
 	CHECK(Redirected(L"patch\\CMN\\boot\\game\\const.lua") == f.overlay + L"\\patch\\CMN\\boot\\game\\const.lua");
 	SetCurrentDirectoryW(cwd);
-	CHECK(Effective("patch/CMN/boot/game/const.lua") == f.overlay + L"\\patch\\CMN\\boot\\game\\const.lua");
-	CHECK(Effective("patch\\CMN\\battle\\RYU.bac") == f.game + L"\\patch\\CMN\\battle\\RYU.bac");
-}
-
-void TestExe(Fixture& f) {
-	std::vector<std::string> log;
-	const Logger keep = [&](const std::string& s) { log.push_back(s); };
-	CHECK(PatchExe(f.game, f.package, f.m, keep));
-	CHECK(Sha256File(f.game + L"\\SFTK.exe") == Sha(f.exePatched));
-	CHECK(Sha256File(f.game + L"\\SFTK.exe.ember-backup") == Sha(f.exe));
-	CHECK(PatchExe(f.game, f.package, f.m, keep)); // already patched: nothing to do
-	CHECK(RestoreExe(f.game, f.m, keep));
-	CHECK(Sha256File(f.game + L"\\SFTK.exe") == Sha(f.exe) && FileSize(f.game + L"\\SFTK.exe.ember-backup") < 0);
-	CHECK(!RestoreExe(f.game, f.m, keep)); // no backup now
-	// An unknown exe is refused and left alone.
-	Put(f.game, "SFTK.exe", Bytes("something else"));
-	CHECK(!PatchExe(f.game, f.package, f.m, keep) && Sha256File(f.game + L"\\SFTK.exe") == Sha(Bytes("something else")));
+	// The sidecar's fingerprint reads the game's paths: with the index set but no hooks live (a failed commit),
+	// it is the game folder's own data, not the overlay's the game could not see.
+	const std::string fingerprint = DataFingerprint(f.package + L"\\manifest.json", f.game);
+	CHECK(!fingerprint.empty() && fingerprint == Fingerprint(f.m, OverlayResolver(f.game, L"")));
+	CHECK(fingerprint != Fingerprint(f.m, OverlayResolver(f.game, f.overlay)));
+	ClearRedirect();
+	CHECK(Redirected(f.game + L"\\patch\\CMN\\boot\\game\\const.lua").empty());
 }
 
 } // namespace
@@ -233,8 +226,6 @@ int main() {
 	TestBuild(f);
 	puts("redirect");
 	TestRedirect(f);
-	puts("exe");
-	TestExe(f);
 	printf("%d passed, %d failed\n", g_passed, g_failed);
 	return g_failed ? 1 : 0;
 }

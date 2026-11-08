@@ -135,14 +135,6 @@ Describe 'the committed manifest' {
         $keys | Should -Contain 'patch\cmn\battle\regulation\latest\mgm\mgm.bac'
         $keys.Count | Should -BeGreaterThan 400
     }
-    It 'knows the exes of every source and patches only from a listed one' {
-        $shas = @($Real.executables | ForEach-Object sha256)
-        foreach ($p in $Real.exePatches) {
-            $shas | Should -Contain $p.from
-            $shas | Should -Contain $p.to
-            Test-Path (Join-Path $Root ('patch\' + $p.delta)) | Should -BeTrue
-        }
-    }
     It 'points every delta at a file in patch\deltas' {
         foreach ($f in $Real.files | Where-Object { $_.Contains('delta') }) {
             Test-Path (Join-Path $Root ('patch\' + $f.delta.file)) | Should -BeTrue
