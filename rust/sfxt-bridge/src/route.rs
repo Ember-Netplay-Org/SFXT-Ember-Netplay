@@ -1,8 +1,9 @@
 //! The room's switch, as pure state (no sockets, no clock): the member table, the session
 //! store per (seat, xnkid), datagram routing (unicast and 0xFF fan-out), the virtual TCP
 //! connection table, LINE fan-out, and the DENY rules (version, duplicate XUID, a seventh
-//! member). The hub (and later the bridge host) feeds it the frames each link reads and
-//! carries out the `Out`s it returns, in order.
+//! member). The hub and the bridge host feed it the frames each link reads (a guest bridge's
+//! control stream and virtual TCP streams are links to the host) and carry out the `Out`s it
+//! returns, in order.
 //!
 //! Choices the spec leaves open, fixed here:
 //! - HELLO checks run in the order version, duplicate XUID, full.
@@ -16,6 +17,14 @@
 //! - A LINE or datagram to the sender's own seat, or to a seat no one holds, is dropped.
 //! - A protocol error (a frame before HELLO, a second HELLO, an OPEN with a bridge-side id or
 //!   an id in use) ends that link like a BYE, except that an OPEN is only refused.
+//! - Seats (I1): the hub honours HELLO.requestedSeat. A bridge host ignores it: its own xlive
+//!   (`own_link`) always gets the host seat, which no guest is given, and guests get the
+//!   lowest free other seat.
+//! - RTT: each link has a hop rtt to the switch (0 on this PC). The rtt a receiver is told for
+//!   a member is the sum of both hops (a relayed pair crosses the host), 0 for itself. A
+//!   change of 2 ms or more since the receiver was last told is sent again (`update_rtts`,
+//!   which the caller runs at most once a second with every hop it measured, so a pair is
+//!   told at most once a sweep).
 use std::collections::{BTreeMap, HashMap};
 use std::net::SocketAddr;
 
@@ -30,8 +39,10 @@ pub type ClientId = u64;
 
 /// Dialler data held before the far end accepts.
 pub const MAX_PENDING: usize = 1 << 20;
-/// The rtt the hub reports: every member is on this PC's loopback.
+/// A link's hop rtt until it is measured: every hub member is on this PC's loopback.
 pub const HUB_RTT_MS: u16 = 0;
+/// A told rtt that moved by this much is told again (I2 MEMBER).
+pub const RTT_RESEND_MS: u16 = 2;
 
 /// A seated member as the far side of a stream.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -112,8 +123,18 @@ impl Conn {
     }
 }
 
+/// Who decides a member's seat (I1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Seating {
+    /// HELLO.requestedSeat, else the lowest free.
+    Requested,
+    /// The bridge host: this seat for its own link, the lowest free other seat for a guest.
+    Host { seat: u8, own: Option<ClientId> },
+}
+
 pub struct Router {
     seats: SeatTable,
+    seating: Seating,
     members: BTreeMap<u8, Entry>,
     seat_of: HashMap<ClientId, u8>,
     sessions: BTreeMap<(u8, Xnkid), SessionRecord>,
@@ -121,10 +142,14 @@ pub struct Router {
     conn_ids: HashMap<(ClientId, u32), (u64, Side)>,
     next_key: u64,
     next_bridge_conn: u32,
+    /// Measured hop rtt per link; absent = `HUB_RTT_MS`.
+    hops: HashMap<ClientId, u16>,
+    /// The rtt last told to (receiver, member seat).
+    told: HashMap<(ClientId, u8), u16>,
 }
 
 /// What a stdout line may show of a name: one line, printable.
-fn printable(name: &str) -> String {
+pub(crate) fn printable(name: &str) -> String {
     name.chars()
         .map(|c| if c.is_control() { '?' } else { c })
         .collect()
@@ -143,9 +168,26 @@ fn fit(mut name: String) -> String {
 }
 
 impl Router {
+    /// The hub's switch: HELLO.requestedSeat is honoured.
     pub fn new(seats: SeatTable) -> Self {
+        Self::with_seating(seats, Seating::Requested)
+    }
+
+    /// A bridge host's switch: `host_seat` is kept for the link named by `own_link`.
+    pub fn for_host(seats: SeatTable, host_seat: u8) -> Self {
+        Self::with_seating(
+            seats,
+            Seating::Host {
+                seat: host_seat,
+                own: None,
+            },
+        )
+    }
+
+    fn with_seating(seats: SeatTable, seating: Seating) -> Self {
         Self {
             seats,
+            seating,
             members: BTreeMap::new(),
             seat_of: HashMap::new(),
             sessions: BTreeMap::new(),
@@ -153,7 +195,90 @@ impl Router {
             conn_ids: HashMap::new(),
             next_key: 0,
             next_bridge_conn: 0,
+            hops: HashMap::new(),
+            told: HashMap::new(),
         }
+    }
+
+    /// The bridge host's own xlive is on this link (before its HELLO; again after a reconnect).
+    pub fn own_link(&mut self, client: ClientId) {
+        if let Seating::Host { own, .. } = &mut self.seating {
+            *own = Some(client);
+        }
+    }
+
+    /// The generation of the member at a seat.
+    pub fn gen(&self, seat: u8) -> Option<u8> {
+        self.members.get(&seat).map(|m| m.gen)
+    }
+
+    /// The link of the member at a seat.
+    pub fn client_at(&self, seat: u8) -> Option<ClientId> {
+        self.members.get(&seat).map(|m| m.client)
+    }
+
+    /// Every seat a datagram from src to dst (`ALL_OTHERS` = every other member) goes to.
+    pub fn datagram_targets(&self, src: u8, dst: u8) -> Vec<u8> {
+        self.members
+            .keys()
+            .copied()
+            .filter(|&s| s != src && (dst == ALL_OTHERS || dst == s))
+            .collect()
+    }
+
+    fn hop(&self, client: ClientId) -> u16 {
+        self.hops.get(&client).copied().unwrap_or(HUB_RTT_MS)
+    }
+
+    /// The rtt a receiver is told for a member: 0 for itself, else both hops.
+    fn rtt_view(&self, receiver: ClientId, m: &Entry) -> u16 {
+        if m.client == receiver {
+            return 0;
+        }
+        let sum = u32::from(self.hop(receiver)) + u32::from(self.hop(m.client));
+        u16::try_from(sum).map_or(RTT_UNKNOWN - 1, |v| v.min(RTT_UNKNOWN - 1))
+    }
+
+    /// One link's measured hop rtt (`update_rtts` with one hop).
+    pub fn update_rtt(&mut self, client: ClientId, ms: u16) -> Vec<Out> {
+        self.update_rtts(&[(client, ms)])
+    }
+
+    /// The links' measured hop rtts, all taken first. Then the MEMBER frames whose told rtt
+    /// moved by `RTT_RESEND_MS` or more, to whoever was told it, once per (receiver, member)
+    /// for pairs touching a seated link among them.
+    pub fn update_rtts(&mut self, hops: &[(ClientId, u16)]) -> Vec<Out> {
+        for &(client, ms) in hops {
+            self.hops.insert(client, ms);
+        }
+        let updated: Vec<ClientId> = hops
+            .iter()
+            .map(|&(client, _)| client)
+            .filter(|&client| self.seat_of(client).is_some())
+            .collect();
+        if updated.is_empty() {
+            return Vec::new();
+        }
+        let mut moved = Vec::new();
+        for receiver in self.members.values() {
+            for (&s, m) in &self.members {
+                if !updated.contains(&receiver.client) && !updated.contains(&m.client) {
+                    continue;
+                }
+                let rtt = self.rtt_view(receiver.client, m);
+                let told = self.told.get(&(receiver.client, s));
+                if told.is_some_and(|t| t.abs_diff(rtt) >= RTT_RESEND_MS) {
+                    moved.push((receiver.client, s));
+                }
+            }
+        }
+        moved
+            .into_iter()
+            .map(|(to, s)| Out::Send {
+                to,
+                frame: self.member_up(to, s),
+            })
+            .collect()
     }
 
     pub fn seat_of(&self, client: ClientId) -> Option<u8> {
@@ -186,7 +311,7 @@ impl Router {
         self.sessions.len()
     }
 
-    fn member_frame(&self, seat: u8, m: &Entry, up: bool) -> Frame {
+    fn member(&self, seat: u8, m: &Entry, up: bool, rtt_ms: u16) -> Frame {
         Frame::Member(Member {
             seat,
             gen: m.gen,
@@ -194,9 +319,32 @@ impl Router {
             ina: in_addr(seat, m.gen),
             xnaddr: self.seats.xnaddr(seat, m.gen),
             xuid: m.xuid,
-            rtt_ms: if up { HUB_RTT_MS } else { RTT_UNKNOWN },
+            rtt_ms,
             name: m.name.clone(),
         })
+    }
+
+    /// MEMBER up for the member at a seat as `to` is told it; the rtt told is kept for
+    /// `update_rtt`.
+    fn member_up(&mut self, to: ClientId, seat: u8) -> Frame {
+        let m = &self.members[&seat];
+        let rtt = self.rtt_view(to, m);
+        let frame = self.member(seat, m, true, rtt);
+        self.told.insert((to, seat), rtt);
+        frame
+    }
+
+    /// The seat a HELLO gets (I1), with its generation; None: full.
+    fn choose_seat(&mut self, client: ClientId, requested: Option<u8>) -> Option<(u8, u8)> {
+        match self.seating {
+            Seating::Requested => self.seats.assign(requested),
+            Seating::Host { seat, own } if own == Some(client) => self.seats.assign(Some(seat)),
+            Seating::Host { seat: kept, .. } => {
+                let free = (0..crate::seat::MAX_MEMBERS as u8)
+                    .find(|&s| s != kept && !self.seats.taken(s))?;
+                self.seats.assign(Some(free))
+            }
+        }
     }
 
     fn origin(&self, seat: u8) -> Option<Origin> {
@@ -268,7 +416,7 @@ impl Router {
             return Self::deny(client, DenyReason::DuplicateXuid, why);
         }
         let requested = (hello.requested_seat != ANY_SEAT).then_some(hello.requested_seat);
-        let Some((seat, gen)) = self.seats.assign(requested) else {
+        let Some((seat, gen)) = self.choose_seat(client, requested) else {
             return Self::deny(client, DenyReason::Full, format!("refused {shown}: full"));
         };
         let entry = Entry {
@@ -280,7 +428,7 @@ impl Router {
             udp: None,
         };
         self.seat_of.insert(client, seat);
-        self.members.insert(seat, entry.clone());
+        self.members.insert(seat, entry);
 
         let mut outs = vec![Out::Send {
             to: client,
@@ -292,11 +440,10 @@ impl Router {
                 room_nonce: *self.seats.nonce(),
             }),
         }];
-        for (&s, m) in &self.members {
-            outs.push(Out::Send {
-                to: client,
-                frame: self.member_frame(s, m, true),
-            });
+        let seats: Vec<u8> = self.members.keys().copied().collect();
+        for &s in &seats {
+            let frame = self.member_up(client, s);
+            outs.push(Out::Send { to: client, frame });
         }
         for (&(host_seat, _), record) in &self.sessions {
             outs.push(Out::Send {
@@ -307,14 +454,12 @@ impl Router {
                 },
             });
         }
-        let up = self.member_frame(seat, &entry, true);
-        for m in self.members.values().filter(|m| m.client != client) {
-            outs.push(Out::Send {
-                to: m.client,
-                frame: up.clone(),
-            });
+        for s in seats.into_iter().filter(|&s| s != seat) {
+            let to = self.members[&s].client;
+            let frame = self.member_up(to, seat);
+            outs.push(Out::Send { to, frame });
         }
-        if requested.is_some_and(|r| r != seat) {
+        if requested.is_some_and(|r| r != seat) && self.seating == Seating::Requested {
             outs.push(Out::Log(format!(
                 "{shown} asked for seat {}, which is taken or not a seat",
                 hello.requested_seat
@@ -332,6 +477,8 @@ impl Router {
     /// The link of a member ended (closed, broken, BYE): everything it held goes. Nothing for
     /// a link that was never seated.
     pub fn leave(&mut self, client: ClientId) -> Vec<Out> {
+        // Measured before its HELLO, kept even if it was never seated (denied).
+        self.hops.remove(&client);
         let Some(seat) = self.seat_of.remove(&client) else {
             return Vec::new();
         };
@@ -388,7 +535,8 @@ impl Router {
             }
         }
 
-        let down = self.member_frame(seat, &entry, false);
+        self.told.retain(|&(to, s), _| to != client && s != seat);
+        let down = self.member(seat, &entry, false, RTT_UNKNOWN);
         for m in self.members.values() {
             outs.push(Out::Send {
                 to: m.client,

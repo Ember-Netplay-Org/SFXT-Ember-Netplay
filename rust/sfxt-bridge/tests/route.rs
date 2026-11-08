@@ -354,3 +354,94 @@ fn lines_and_datagrams_route_by_seat() {
     assert!(r.register_udp(1, addr(5000)));
     assert_eq!(r.datagram_route(addr(5000), ALL_OTHERS).unwrap().0, 1);
 }
+
+#[test]
+fn a_bridge_host_keeps_its_seat_and_ignores_requests() {
+    let mut r = Router::for_host(SeatTable::new(NONCE), 0);
+    // A guest before the host's own xlive: not seat 0, whatever it asks.
+    let outs = r.frame(10, hello(10, 0));
+    assert!(matches!(&sends_to(&outs, 10)[0], Frame::Seat(s) if s.seat == 1));
+    assert!(
+        !outs.iter().any(|o| matches!(o, Out::Log(_))),
+        "a request is not a mistake here"
+    );
+    r.own_link(1);
+    let outs = r.frame(1, hello(1, 4));
+    assert!(matches!(&sends_to(&outs, 1)[0], Frame::Seat(s) if s.seat == 0 && s.gen == 1));
+    for c in 11..=14 {
+        r.frame(c, hello(c, ANY_SEAT));
+    }
+    assert_eq!(r.member_count(), 6);
+    let outs = r.frame(15, hello(15, ANY_SEAT));
+    assert_eq!(sends_to(&outs, 15), [Frame::Deny(DenyReason::Full)]);
+    // The host's xlive comes back on a new link: seat 0 again, a new generation; a guest that
+    // leaves frees its seat for the next guest only.
+    r.leave(1);
+    r.leave(10);
+    let outs = r.frame(16, hello(16, ANY_SEAT));
+    assert!(matches!(&sends_to(&outs, 16)[0], Frame::Seat(s) if s.seat == 1 && s.gen == 2));
+    assert_eq!(
+        sends_to(&r.frame(17, hello(17, ANY_SEAT)), 17),
+        [Frame::Deny(DenyReason::Full)]
+    );
+    r.own_link(2);
+    let outs = r.frame(2, hello(2, ANY_SEAT));
+    assert!(matches!(&sends_to(&outs, 2)[0], Frame::Seat(s) if s.seat == 0 && s.gen == 2));
+    assert_eq!(r.datagram_targets(0, ALL_OTHERS), [1, 2, 3, 4, 5]);
+    assert_eq!(r.datagram_targets(3, 1), [1]);
+    assert_eq!(r.datagram_targets(3, 3), Vec::<u8>::new());
+    assert_eq!((r.client_at(0), r.gen(0)), (Some(2), Some(2)));
+}
+
+fn rtts(outs: &[Out], to: ClientId) -> Vec<(u8, u16)> {
+    sends_to(outs, to)
+        .into_iter()
+        .filter_map(|f| match f {
+            Frame::Member(m) => Some((m.seat, m.rtt_ms)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn rtt_is_both_hops_and_resent_when_it_moves() {
+    let mut r = Router::for_host(SeatTable::new(NONCE), 0);
+    r.own_link(1);
+    r.frame(1, hello(1, ANY_SEAT));
+    // Measured before HELLO: the join already carries it.
+    assert!(r.update_rtt(2, 40).is_empty(), "not seated yet");
+    let outs = r.frame(2, hello(2, ANY_SEAT));
+    assert_eq!(rtts(&outs, 2), [(0, 40), (1, 0)]);
+    assert_eq!(rtts(&outs, 1), [(1, 40)]);
+    r.update_rtt(3, 10);
+    let outs = r.frame(3, hello(3, ANY_SEAT));
+    assert_eq!(
+        rtts(&outs, 3),
+        [(0, 10), (1, 50), (2, 0)],
+        "a relayed pair: both hops"
+    );
+    assert_eq!(rtts(&outs, 2), [(2, 50)]);
+    // A move under 2 ms is not told; 2 ms or more is, to everyone who sees that hop.
+    assert!(r.update_rtt(3, 11).is_empty());
+    let outs = r.update_rtt(3, 12);
+    assert_eq!(rtts(&outs, 1), [(2, 12)]);
+    assert_eq!(rtts(&outs, 2), [(2, 52)]);
+    assert_eq!(rtts(&outs, 3), [(0, 12), (1, 52)]);
+    // Nothing moved since: nothing again.
+    assert!(r.update_rtt(3, 12).is_empty());
+    // Two hops move in one sweep: one MEMBER per pair, with the end-of-sweep sum.
+    let outs = r.update_rtts(&[(2, 50), (3, 20)]);
+    assert_eq!(rtts(&outs, 1), [(1, 50), (2, 20)]);
+    assert_eq!(
+        rtts(&outs, 2),
+        [(0, 50), (2, 70)],
+        "seat 2 told once, not 60 then 70"
+    );
+    assert_eq!(rtts(&outs, 3), [(0, 20), (1, 70)]);
+    assert!(r.update_rtts(&[(2, 50), (3, 20)]).is_empty());
+    // The hub never measures: 0 for everyone, as before.
+    let mut hub = router();
+    hub.frame(1, hello(1, ANY_SEAT));
+    let outs = hub.frame(2, hello(2, ANY_SEAT));
+    assert_eq!(rtts(&outs, 2), [(0, 0), (1, 0)]);
+}
