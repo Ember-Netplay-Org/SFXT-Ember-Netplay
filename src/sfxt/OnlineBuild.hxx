@@ -22,6 +22,14 @@ struct OnlineBuild {
 	uintptr_t inputRoundReset, inputMessage, inputStreamWrite;
 	// The computer rank global (u32: 0 not benchmarked, 1 "A" .. 5 "E"), read by the Online Battle item.
 	uintptr_t computerRank;
+	// Fast boot (FB, FAST_BOOT.md §6): Advertise::Title vf38, the wait for Start once a user is signed in (thiscall
+	// title, slot; ret 4); the jle of titleWait's attract countdown (fastboot::FreezeCountdown); the dialog manager's
+	// open (thiscall, 12 stack args, ret 30h, the second a std::string* dialog id).
+	uintptr_t titlePressWait, fastBootCountdown, dialogOpen;
+	// The menu pads' input devices (FB, as built): the device list's getter (no arguments, returns the static
+	// std::vector<Device*>), and the pad manager's assign (usercall eax manager, ecx menu pad, stack device; ret 4),
+	// which PadPressed calls when an unassigned device presses. At the first title no pad has a device yet.
+	uintptr_t padDevices, padAssign;
 };
 
 // The row for a Build::name, or null for a build without one (then the sidecar patches nothing for online play).
