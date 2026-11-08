@@ -1,0 +1,127 @@
+// The boot patches (BUILD_PLAN D5 and the save user), on the bytes RX2 read at the sites (docs/design/online/
+// ADDRESSES.md): Community fc1d9604 has the multi-instance jump built in, retail 1.4 13d7 and Steam need it, anything
+// else is left alone. The patch runs on a read-only executable page, as the game's .text is.
+#include <windows.h>
+
+#include <cstring>
+
+#include "Instance.hxx"
+#include "OnlineBuild.hxx"
+#include "test_support.hxx"
+
+using namespace sfxt;
+using namespace sfxt::instance;
+
+namespace {
+
+// 0x56C654 (C) / 0x56CB04 (S): cmp eax, 0B7h; then C `jmp short loc_56C6A1`, S `jnz short loc_56CB51` (+0x46 both).
+constexpr uint8_t kCommunitySite[kMultiInstanceSiteSize] = {0x3D, 0xB7, 0x00, 0x00, 0x00, 0xEB, 0x46};
+constexpr uint8_t kRetailSite[kMultiInstanceSiteSize] = {0x3D, 0xB7, 0x00, 0x00, 0x00, 0x75, 0x46};
+
+// A page like the game's .text: the bytes, then PAGE_EXECUTE_READ, so the patch must open it itself.
+class CodePage {
+public:
+	CodePage(const uint8_t* bytes, size_t size) : size_(size) {
+		page_ = static_cast<uint8_t*>(VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+		CHECK(page_ != nullptr);
+		memcpy(page_, bytes, size);
+		DWORD old;
+		CHECK(VirtualProtect(page_, 4096, PAGE_EXECUTE_READ, &old));
+	}
+	~CodePage() { VirtualFree(page_, 0, MEM_RELEASE); }
+	uint8_t* data() { return page_; }
+	bool Equals(const uint8_t* bytes) const { return !memcmp(page_, bytes, size_); }
+	DWORD Protection() const {
+		MEMORY_BASIC_INFORMATION info{};
+		VirtualQuery(page_, &info, sizeof info);
+		return info.Protect;
+	}
+
+private:
+	uint8_t* page_;
+	size_t size_;
+};
+
+void CommunityIsBuiltIn() {
+	CodePage site(kCommunitySite, sizeof kCommunitySite);
+	CHECK(PatchMultiInstance(site.data()) == MultiInstance::BuiltIn);
+	CHECK(site.Equals(kCommunitySite));
+}
+
+void RetailIsPatched() {
+	CodePage site(kRetailSite, sizeof kRetailSite);
+	CHECK(PatchMultiInstance(site.data()) == MultiInstance::Patched);
+	CHECK(site.Equals(kCommunitySite)); // only the opcode changed: the same target as the Fix's jump
+	CHECK_EQ(site.Protection(), static_cast<DWORD>(PAGE_EXECUTE_READ));
+	CHECK(PatchMultiInstance(site.data()) == MultiInstance::BuiltIn); // a second run finds it done
+}
+
+void GarbageIsUnknown() {
+	const uint8_t garbage[][kMultiInstanceSiteSize] = {
+		{0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90},
+		{0x3D, 0xB7, 0x00, 0x00, 0x00, 0x74, 0x46}, // je: some other build's logic
+		{0x3D, 0xB8, 0x00, 0x00, 0x00, 0x75, 0x46}, // another error code: not the single-instance check
+		{0x83, 0xF8, 0xB7, 0x75, 0x46, 0x90, 0x90}, // cmp eax, imm8: the jump is elsewhere
+	};
+	for (const auto& bytes : garbage) {
+		CodePage site(bytes, sizeof bytes);
+		CHECK(PatchMultiInstance(site.data()) == MultiInstance::Unknown);
+		CHECK(site.Equals(bytes));
+	}
+}
+
+// 0x7F92F8 (C) / 0x7FE4F8 (S): push 1, the signed-in user's save.
+void SaveUserGoesOffline() {
+	const uint8_t stock[] = {0x6A, 0x01}, offline[] = {0x6A, 0x02};
+	{
+		CodePage push(stock, sizeof stock);
+		CHECK(PatchSaveXuid(push.data(), false) == SaveXuid::Offline);
+		CHECK(push.Equals(offline));
+		CHECK_EQ(push.Protection(), static_cast<DWORD>(PAGE_EXECUTE_READ));
+	}
+	{
+		CodePage push(stock, sizeof stock);
+		CHECK(PatchSaveXuid(push.data(), true) == SaveXuid::Online); // SFXT_SAVE_XUID=online: a save per XUID
+		CHECK(push.Equals(stock));
+	}
+	{
+		CodePage push(offline, sizeof offline);
+		CHECK(PatchSaveXuid(push.data(), false) == SaveXuid::Offline);
+		CHECK(push.Equals(offline));
+	}
+	const uint8_t other[][2] = {{0x6A, 0x03}, {0x68, 0x01}, {0x90, 0x90}};
+	for (const auto& bytes : other) {
+		CodePage push(bytes, sizeof bytes);
+		CHECK(PatchSaveXuid(push.data(), false) == SaveXuid::Unknown);
+		CHECK(push.Equals(bytes));
+	}
+}
+
+// The table rows the patches read: the jump right after the 5-byte cmp, the push's imm8 one byte after its opcode
+// (RX2: saveXuidPush is the imm8), and the names System.cxx's Build table uses.
+void TableRows() {
+	const OnlineBuild* community = FindOnlineBuild("Community Fix v1.1");
+	const OnlineBuild* steam = FindOnlineBuild("Steam");
+	CHECK(community && steam);
+	CHECK_EQ(community->multiInstanceCmp, static_cast<uintptr_t>(0x56C654));
+	CHECK_EQ(community->multiInstanceJump, community->multiInstanceCmp + kMultiInstanceCmpSize);
+	CHECK_EQ(steam->multiInstanceJump, steam->multiInstanceCmp + kMultiInstanceCmpSize);
+	CHECK_EQ(community->saveXuidPush, static_cast<uintptr_t>(0x7F92F9));
+	CHECK_EQ(steam->saveXuidPush, static_cast<uintptr_t>(0x7FE4F9));
+	CHECK_EQ(community->inputRoundReset, static_cast<uintptr_t>(0x823040));
+	CHECK_EQ(community->computerRank, static_cast<uintptr_t>(0x11C1614));
+	CHECK(FindOnlineBuild("Retail 1.0") == nullptr);
+	CHECK(FindOnlineBuild(nullptr) == nullptr);
+}
+
+} // namespace
+
+int main() {
+	CommunityIsBuiltIn();
+	RetailIsPatched();
+	GarbageIsUnknown();
+	SaveUserGoesOffline();
+	TableRows();
+	std::puts("Multi-instance patch passed");
+	return 0;
+}
