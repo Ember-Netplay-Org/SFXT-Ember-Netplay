@@ -736,6 +736,20 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
 - **Pass:** the CI cells are green; depth ≤ min(8, L+J−d+2+lossBump); rollbacks > 0 in impaired cells;
   spectator digests equal the oracle.
 - **Game:** no.
+- **As built (deviations, 2026-11-08).** The TEST_PLAN §4.2 CI cells are registered too (`SfxtGgpoMesh2Clean`,
+  `…Lag100/150/250Delay8/250Delay4`, `Mesh3Lag150`, `Mesh4Lag150`); the default delay is 2 (D20's floor), `--delay auto`
+  is PL's DelayChoice and is what `-Full` (`SfxtGgpoMatrix`, skipped without `SFXT_TEST_FULL=1`) uses. Default slots use
+  both pad halves (2 machines: 0x3/0xC; 3: 0x3/0x4/0x8). §4.3 read for N machines: (1) depth per incoming link uses
+  the *sender's* delay (`ceil(oneway)+ceil(jitter)−d_q`); (2) for N > 2, GGPO confirms a frame only after every peer
+  reported it (PollNPlayers), so the held rule uses the slowest two-hop path q→i→p plus lossBump, not the one-way
+  link. Measured: 4 machines at (50,10,2) with delay 2 hold ~2-3 % of frames, which is expected under (2), so Mesh4
+  allows held frames (Auto picks 4 there and holds none); (3) where a path outlasts the 8-frame window or has an outage,
+  the unpaced test's held frames open a rift that adds to every rollback, so the depth bound there is 8; (4) §4.3's completion bound is checked in-process against the nominal
+  unimpaired time (frames x 1/60 s): 1.5x, or 2.5x when held frames are expected, except that where the slowest
+  confirmation path P outlasts GGPO's 8-frame window a peer advances at most 8 frames per P, so the bound is
+  max(2.5, 1.5 x P/8). Calibrated on this PC (3 runs per row, 2026-11-08): the unheld rows run at 1.0-1.03x (one
+  Mesh2Lag100 run took 1.91x; 8 reruns took 1.0x), the held rows reach 2.29x (Mesh4Asym), and Mesh3Lag150 and
+  Mesh4Lag150 (P = 21) take 2.65-3.16x, over 2.5x, against a bound of 3.94x.
 
 #### SC3: Online battle detection, native bot, battle log lines (deps: SC1)
 - **Files.**
