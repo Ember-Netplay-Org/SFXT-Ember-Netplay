@@ -39,6 +39,7 @@ DirectorSample Read(const BYTE* d) {
 	s.local = at(kLocal);
 	s.remote = at(kRemote);
 	s.frame = at(kFrame);
+	s.confirmed = at(kConfirmed);
 	s.mode = at(kMode);
 	s.rollbackRequest = at(kRollbackRequest);
 	s.rollbackFrom = at(kRollbackFrom);
@@ -147,15 +148,20 @@ void Close(Battle& b, const char* why) {
 
 // The native checksum: the gameplay state without the Input::Director's rings. On the native netcode each machine's
 // rings hold its own confirmed slots and predictions for the others, so they differ between peers whose battles
-// agree.
+// agree. The rings are D's own memento (Detail::Director, the MementoTable key); the Input::Director facade has no
+// memento, so the walk never yields it.
 uint32_t NativeChecksum(void* system, const BYTE* d) {
-	const uintptr_t inputVftable = Rebase(Addresses()->inputDirectorVftable);
 	auto states = System(system).GameplayStates();
 	for (auto& s : states)
-		if (*static_cast<uintptr_t*>(s.object) == inputVftable &&
-		    *reinterpret_cast<BYTE* const*>(static_cast<BYTE*>(s.object) + director::kDirectorData) == d)
-			s.bytes.clear();
+		if (s.object == d) s.bytes.clear();
 	return System::Checksum(states);
+}
+
+// The native checksum walks the game's mementos on the retail netcode path: only in harness runs (SFXT_BOT, as
+// BotSlots).
+bool NativeChecksums() {
+	static const bool on = getenv("SFXT_BOT") != nullptr;
+	return on;
 }
 
 } // namespace
@@ -207,7 +213,7 @@ void AfterUpdate(void* system) {
 	const DirectorSample after = Read(b.d);
 	std::vector<std::string> lines;
 	b.tracker.Step(b.before, after, NowMs() - b.updateStartMs, lines);
-	if (b.online && b.tracker.ChecksumDue(after)) lines.push_back(b.tracker.Checksum(after, NativeChecksum(system, b.d)));
+	if (b.online && NativeChecksums() && b.tracker.ChecksumDue(after)) lines.push_back(b.tracker.Checksum(after, NativeChecksum(system, b.d)));
 	LogLines(lines);
 	if (!b.haveResults) return;
 	ReadTeamResults(b.time, b.latest);

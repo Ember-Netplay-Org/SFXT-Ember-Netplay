@@ -211,7 +211,7 @@ The battle plan (`PL` SlotMap):
     - `e2e: battle <n> start: members <k> machines <seats> spectators <seats> delay <d> netcode native|ggpo`
     - `e2e: battle <n> over: frames <F> rounds <a>-<b> winner <0|1|-1>`
     - `e2e: battle <n> summary {"rollbacks":R,"deepest":D,"replayed":P,"held":H,"refused":X,"finals":C,"desync":-1|F,"slowest_ms":S,"ch3_inputs":I}`
-  - native netcode: `net: native round <k> frame <f> checksum <c>` (last value per (k, f) wins)
+  - native netcode: `net: native round <k> frame <f> checksum <c>` (mode-2 sums are taken only on confirmed frames, below D+0x60; last value per (k, f) wins as the fallback for a frame visited again)
   - kept unchanged: the existing `net:`, `DESYNC:` and `ggpo:` lines (TEST_PLAN §1.5)
 - **xlive** (`<data>\xlive.log`), one line per online-ordinal call: `[<ms>] xlive: <Name> <args> -> <ret>`. The
   args are fixed for the lines tests wait on:
@@ -763,7 +763,11 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
   - The battle ends when team 0's matches-played counter (+0x44) rises, or when its System has had no Update for
     2 s. A Versus rematch reuses the System: a director key change or a frame going back reopens it as a new battle.
   - `net: native` checksums leave out the Input::Director's rings: each machine's rings hold its own confirmed
-    slots and predictions for the others, so they differ between peers whose battles agree.
+    slots and predictions for the others, so they differ between peers whose battles agree. The exclusion matches D's
+    object (the Detail::Director memento, the MementoTable key), not the Input::Director facade, which has no memento.
+  - The native checksum runs only with `SFXT_BOT` set (harness runs): it calls the game's memento code on the
+    retail native-netcode path. Without it the summary has `finals 0`. In mode 2 a sum is taken only on a frame below
+    D+0x60 (confirmed), so high-ping cells, where D+0x58 runs ahead of D+0x60, may log few native sums.
   - On native netcode the start line knows only this machine's role (D+0x14); every other up member is listed as a
     machine until SC2's `bslots`. The summary has `refused 0`, `desync -1` and `ch3_inputs -1` (xlive counts them);
     a native rollback is an update where D+0x20110 rose or D+0x58 went back. Every online battle is `netcode

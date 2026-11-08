@@ -26,6 +26,7 @@ DirectorSample Fighting(uint32_t key, uint32_t frame) {
 	d.remote = 2;
 	d.key = key;
 	d.frame = frame;
+	d.confirmed = frame + 1; // every input of the frame is in
 	d.mode = 2;
 	d.fighting = 1;
 	return d;
@@ -122,11 +123,29 @@ void Tracker() {
 	CHECK(t.ChecksumDue(Fighting(1, 20))); // a frame visited again after a later one was summed
 }
 
+// Mode 2 predicts past D+0x60: a frame at or past the confirmed frame gets no sum; mode 1 waits for its inputs, so
+// D+0x60 does not gate it.
+void PredictedFrames() {
+	BattleTracker t;
+	DirectorSample predicted = Fighting(0, 40);
+	predicted.confirmed = 38;
+	CHECK(!t.ChecksumDue(predicted));
+	predicted.confirmed = 40;
+	CHECK(!t.ChecksumDue(predicted));
+	predicted.confirmed = 41;
+	CHECK(t.ChecksumDue(predicted));
+	DirectorSample lockstep = Fighting(0, 40);
+	lockstep.mode = 1;
+	lockstep.confirmed = 0;
+	CHECK(t.ChecksumDue(lockstep));
+}
+
 } // namespace
 
 int main() {
 	Lines();
 	Tracker();
+	PredictedFrames();
 	std::puts("Online battle log passed");
 	return 0;
 }
