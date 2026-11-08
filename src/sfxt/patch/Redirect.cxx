@@ -4,6 +4,7 @@
 
 #include <detours/detours.h>
 
+#include <cstdio>
 #include <unordered_map>
 #include <vector>
 
@@ -152,6 +153,12 @@ std::wstring Effective(const std::string& relative) {
 	return g_game + (g_game.empty() || g_game.back() == L'\\' ? L"" : L"\\") + rel;
 }
 
+std::string DataFingerprint(const std::wstring& manifest) {
+	Manifest m;
+	std::string error;
+	if (!LoadManifest(manifest, m, error)) return {};
+	return Fingerprint(m, [](const std::string& relative) { return Effective(relative); });
+}
 size_t AttachRedirect(const std::wstring& game, const std::wstring& overlay) {
 	std::vector<std::wstring> paths;
 	for (const std::string& p : ReadOverlayIndex(overlay)) paths.push_back(Widen(p));

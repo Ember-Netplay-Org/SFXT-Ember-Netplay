@@ -43,6 +43,7 @@
 #include "Room.hxx"
 #include "Version.hxx"
 #include "Sfxt.hxx"
+#include "patch/Redirect.hxx"
 #include "RoomOverlay.hxx"
 
 // imgui_impl_win32.h declares this only under #if 0; forward-declare at global scope.
@@ -2679,6 +2680,24 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
 	g_double = getenv("SFXT_DOUBLE") != nullptr;
 	const char* transport = getenv("SFXT_TRANSPORT");
 	g_useBridge = !transport || _stricmp(transport, "direct");
+	// The Ember SFxT Patch (docs/design/patch/EMBER_PATCH.md): the overlay's files are served in place of the
+	// game's from the first file the game opens. The launcher names the overlay (SFXT_PATCH_OVERLAY); else
+	// patch\overlay beside the sidecar. SFXT_PATCH=0 serves nothing.
+	if (const char* off = getenv("SFXT_PATCH"); !off || atoi(off)) {
+		wchar_t game[MAX_PATH], overlay[MAX_PATH];
+		GetModuleFileNameW(nullptr, game, MAX_PATH);
+		if (wchar_t* slash = wcsrchr(game, L'\\')) *slash = 0;
+		const DWORD n = GetEnvironmentVariableW(L"SFXT_PATCH_OVERLAY", overlay, MAX_PATH);
+		if (!n || n >= MAX_PATH) {
+			GetModuleFileNameW(self, overlay, MAX_PATH);
+			if (wchar_t* slash = wcsrchr(overlay, L'\\')) wcscpy_s(slash + 1, MAX_PATH - (slash + 1 - overlay), L"patch\\overlay");
+		}
+		DetourTransactionBegin();
+		DetourUpdateThread(GetCurrentThread());
+		const size_t served = patch::AttachRedirect(game, overlay);
+		const LONG error = DetourTransactionCommit();
+		Log("patch: %zu files served from %ls%s", served, overlay, served && error ? " (hooks FAILED)" : "");
+	}
 	g_build = DetectBuild();
 	if (!g_build) {
 		Log("sidecar: unsupported SFTK.exe build (or still SteamStub-packed), nothing hooked");

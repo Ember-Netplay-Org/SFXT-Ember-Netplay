@@ -43,6 +43,21 @@ $header = [ordered]@{
     )
 }
 $m = New-EmberManifest -Inventories $inv -Target 'fix11' -Header $header
+# Data deltas (patch\deltas, made by New-EmberDeltas.ps1) against the player's own Steam file: only copy ops
+# of the player's bytes, or the community's own edits, never game content.
+$deltas = @{
+    'resource\CMN\boot\game\const.lua' = @{ file = 'deltas/resource.CMN.boot.game.const.lua.edl'; basePath = $null }
+    'patch\CMN\boot\game\const00.lua'  = @{ file = 'deltas/patch.CMN.boot.game.const00.lua.edl'; basePath = 'patch\CMN\boot\game\const.lua' }
+}
+$steamRows = @{}
+foreach ($row in $inv.steam) { $steamRows[(ConvertTo-SfxtKey $row.path)] = $row }
+foreach ($f in $m.files) {
+    $d = $deltas[$f.path]
+    if (-not $d) { continue }
+    $base = $steamRows[(ConvertTo-SfxtKey $(if ($d.basePath) { $d.basePath } else { $f.path }))]
+    $f.delta = [ordered]@{ base = $base.sha256; file = $d.file }
+    if ($d.basePath) { $f.delta.basePath = $d.basePath }
+}
 Write-EmberManifest -Manifest $m -Path $Out
 $files = @($m.files)
 $byClass = $files | Group-Object { $_['class'] } | ForEach-Object { "$($_.Name) $($_.Count)" }

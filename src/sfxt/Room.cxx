@@ -30,6 +30,8 @@
 #include "Expiry.hxx"
 #include "Reports.hxx"
 #include "Sfxt.hxx"
+#include "patch/Patch.hxx"
+#include "patch/Redirect.hxx"
 
 namespace sfxt {
 namespace {
@@ -101,19 +103,25 @@ unsigned long long HashFile(const char* path) {
 	return h;
 }
 
-// The gameplay data both peers must share (Fix v1.1 costume-fix is canonical), as
-// "const.lua=<hash>;const00.lua=<hash>;arcade_const.lua=<hash>". The game build is
-// not part of it: every listed build runs the same 2013 code.
+// The gameplay data both peers must share, as the game reads it (the Ember SFxT Patch overlay applied):
+// "patch=<id>-<version>;gameplay=<hash>;content=<hash>" from patch\manifest.json beside the sidecar
+// (docs/design/patch/EMBER_PATCH.md). Without a manifest, the three lua tables as before:
+// "const.lua=<hash>;const00.lua=<hash>;arcade_const.lua=<hash>". The game build is not part of it: every
+// listed build runs the same 2013 gameplay code (docs/design/patch/VERSIONS.md).
 const std::string& Fingerprint() {
 	static std::string fingerprint = [] {
-		char dir[MAX_PATH];
-		GetModuleFileNameA(nullptr, dir, MAX_PATH);
-		if (char* slash = strrchr(dir, '\\')) slash[1] = 0;
-		std::string out;
+		HMODULE self = nullptr;
+		GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+		                   reinterpret_cast<LPCWSTR>(&Fingerprint), &self);
+		wchar_t sidecar[MAX_PATH];
+		GetModuleFileNameW(self, sidecar, MAX_PATH);
+		if (wchar_t* slash = wcsrchr(sidecar, L'\\')) slash[1] = 0;
+		std::string out = patch::DataFingerprint(std::wstring(sidecar) + L"patch\\manifest.json");
+		if (!out.empty()) return out;
 		for (const char* file : {"const.lua", "const00.lua", "arcade_const.lua"}) {
-			char path[MAX_PATH], part[64];
-			sprintf_s(path, "%spatch\\CMN\\boot\\game\\%s", dir, file);
-			sprintf_s(part, "%s%s=%016llx", out.empty() ? "" : ";", file, HashFile(path));
+			char part[64];
+			const std::string path = patch::Narrow(patch::Effective(std::string("patch\\CMN\\boot\\game\\") + file));
+			sprintf_s(part, "%s%s=%016llx", out.empty() ? "" : ";", file, HashFile(path.c_str()));
 			out += part;
 		}
 		return out;

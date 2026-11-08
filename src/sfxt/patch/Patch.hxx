@@ -48,7 +48,8 @@ struct File {
 	int64_t size = 0;
 	std::map<std::string, State> states;
 	std::vector<CopyFrom> copy;
-	std::string deltaBase, deltaFile; // optional: the base's sha256 at the same path, the delta in the package
+	std::string deltaBase, deltaFile, deltaBasePath; // optional: the base's sha256, the delta in the package, the
+	                                                // base's path in the game when it is not this file's
 };
 struct Exe {
 	std::string sha256, name, build;
@@ -105,6 +106,13 @@ BuildResult BuildOverlay(const std::wstring& game, const std::wstring& overlay, 
 // SFTK.exe.ember-backup kept beside it (the original, hash-checked) and restore putting it back.
 bool PatchExe(const std::wstring& game, const std::wstring& package, const Manifest& m, const Logger& log);
 bool RestoreExe(const std::wstring& game, const Manifest& m, const Logger& log);
+
+// The netplay fingerprint of the game data: "patch=<id>-<version>;gameplay=<FNV of every gameplay file's
+// path and bytes>;content=<FNV of every content file's path and size>", each file read where effective()
+// says the game reads it (the overlay's copy or the game's). Media files are left out.
+std::string Fingerprint(const Manifest& m, const std::function<std::wstring(const std::string&)>& effective);
+// effective() for a game folder and an overlay folder (its overlay.txt).
+std::function<std::wstring(const std::string&)> OverlayResolver(const std::wstring& game, const std::wstring& overlay);
 
 // The game folder's path, the overlay's, and whether a full path lies inside a folder (case-insensitive).
 bool Inside(const std::wstring& folder, const std::wstring& path);
