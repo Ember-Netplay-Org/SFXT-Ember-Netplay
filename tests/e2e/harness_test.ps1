@@ -1,0 +1,266 @@
+#Requires -Version 7.2
+# SfxtE2eHarness: the e2e harness without a game. The flow language (scripts/e2e/Flow.psm1) parsed and run on a fake
+# world with a manual clock, and Invoke-E2e.ps1 -DryRun for two-hub compared with tests/e2e/expected/two-hub-dryrun.txt
+# (BUILD_PLAN E2H "Pass"). -Update rewrites that file from the current harness.
+using module ..\..\scripts\e2e\Flow.psm1
+using module ..\..\scripts\e2e\E2e.psm1
+param([switch]$Update)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+$failed = [System.Collections.Generic.List[string]]::new()
+
+function Case([string]$Name, [scriptblock]$Body) {
+    try { & $Body; Write-Host "ok   $Name" }
+    catch { Write-Host "FAIL $Name`n     $($_.Exception.Message)`n     $($_.ScriptStackTrace -split "`n" | Select-Object -First 2)"; $failed.Add($Name) }
+}
+function Assert([bool]$Condition, [string]$Message) { if (-not $Condition) { throw $Message } }
+function Assert-Throws([scriptblock]$Body, [string]$Like) {
+    try { & $Body } catch { Assert ($_.Exception.Message -like $Like) "error '$($_.Exception.Message)', want like '$Like'"; return }
+    throw "no error, want like '$Like'"
+}
+
+# A world for the flows: each instance's log lines appear at set times after its launch; the sidecar takes a press
+# 250 ms after it is written, as Match.cxx's 15-frame poll would.
+class FakeIo : E2eFlowIo {
+    [long]$Now
+    [hashtable]$Script = @{}          # instance -> @( @{ at; log; line } )
+    [hashtable]$Delivered = @{}       # "i/n" -> $true
+    [hashtable]$LaunchedAt = @{}
+    [hashtable]$PressAt = @{}         # instance -> when the pending press was written
+    [hashtable]$NeedVar = @{}         # instance -> a variable its env needs
+    [hashtable]$DiesAt = @{}          # instance -> ms after launch
+    [System.Collections.Generic.List[string]]$Events = [System.Collections.Generic.List[string]]::new()
+
+    [string[]] ReadNewLines([int]$i, [string]$log) {
+        $out = [System.Collections.Generic.List[string]]::new()
+        $lines = @($this.Script[$i])
+        for ($n = 0; $n -lt $lines.Count; $n++) {
+            $l = $lines[$n]
+            if ($l.log -ne $log -or $this.Delivered.ContainsKey("$i/$n") -or $this.Now - $this.LaunchedAt[$i] -lt $l.at) { continue }
+            $this.Delivered["$i/$n"] = $true
+            $out.Add($l.line)
+        }
+        return $out.ToArray()
+    }
+    [bool] PressPending([int]$i) {
+        if ($this.PressAt.ContainsKey($i) -and $this.Now - $this.PressAt[$i] -ge 250) { $this.PressAt.Remove($i) }
+        return $this.PressAt.ContainsKey($i)
+    }
+    [void] WritePress([int]$i, [string]$mask) {
+        if ($this.PressAt.ContainsKey($i)) { throw "i$i press $mask written over a pending one" }
+        $this.PressAt[$i] = $this.Now
+        $this.Events.Add("i$i press $mask @$($this.Now)")
+    }
+    [bool] Launch([int]$i, [hashtable]$vars) {
+        if ($this.NeedVar.ContainsKey($i) -and -not $vars.ContainsKey($this.NeedVar[$i])) { return $false }
+        $this.LaunchedAt[$i] = $this.Now
+        $this.Events.Add("i$i launch @$($this.Now)")
+        return $true
+    }
+    [bool] Alive([int]$i) { return -not ($this.DiesAt.ContainsKey($i) -and $this.Now - $this.LaunchedAt[$i] -ge $this.DiesAt[$i]) }
+    [void] Kill([int]$i) { $this.Events.Add("i$i kill @$($this.Now)") }
+    [string] Shot([int]$i, [string]$name) { $this.Events.Add("i$i shot $name"); return "i$i\shots\$name.png" }
+    [long] NowMs() { return $this.Now }
+    [void] Sleep([int]$ms) { $this.Now += $ms }
+}
+
+function Line([int]$At, [string]$Log, [string]$Text) { @{ at = $At; log = $Log; line = $Text } }
+
+# --- the language ------------------------------------------------------------------------------------------------
+
+Case 'flow syntax: steps, quotes, comments, ";" and counts' {
+    $steps = ConvertFrom-E2eFlow -Source 'host-two.flow' -Text @'
+# host-two.flow
+wait  sidecar  'sidecar: SFxT Ember'            60s
+press 0x2 ; press 0x2 ; press 0x40              # main menu -> online
+wait  xlive    'XSessionModify flags 0x0000002f' 30s
+emit  ticket   sidecar 'online: room ticket (\S+)'
+wait  xlive    'XSessionJoinRemote' x2          2m
+expect sidecar 'it''s; # not a comment' 500ms
+press 0x40 x3
+shot  lobby-start
+kill
+'@
+    Assert ($steps.Count -eq 11) "11 steps, got $($steps.Count)"
+    Assert ($steps[0].Kind -eq 'Wait' -and $steps[0].Log -eq 'sidecar' -and $steps[0].TimeoutMs -eq 60000) 'wait'
+    Assert ($steps[1].Mask -eq '0x2' -and $steps[3].Mask -eq '0x40' -and $steps[3].Source -eq 'host-two.flow:3') 'presses split on ;'
+    Assert ($steps[5].Name -eq 'ticket' -and $steps[5].TimeoutMs -eq 60000) 'emit with the default timeout'
+    Assert ($steps[6].Count -eq 2 -and $steps[6].TimeoutMs -eq 120000) 'x2 and 2m'
+    Assert ($steps[7].Kind -eq 'Expect' -and $steps[7].Pattern -eq "it's; # not a comment" -and $steps[7].TimeoutMs -eq 500) 'quoted text keeps ; # and '''
+    Assert ($steps[8].Count -eq 3 -and $steps[9].Kind -eq 'Shot' -and $steps[9].Name -and $steps[10].Kind -eq 'Kill' -eq 'lobby-start') 'press x3, shot'
+}
+
+Case 'flow syntax errors name the file and line' {
+    Assert-Throws { ConvertFrom-E2eFlow -Source 'f.flow' -Text "press 0x40`nwait xlive 'XSessionStart'" } "f.flow:2: wait needs*"
+    Assert-Throws { ConvertFrom-E2eFlow -Source 'f.flow' -Text "wait xlive 'XSessionStart' 30" } "f.flow:1: every wait needs a timeout*"
+    Assert-Throws { ConvertFrom-E2eFlow -Text "wait game 'x' 30s" } "*unknown log 'game'*"
+    Assert-Throws { ConvertFrom-E2eFlow -Text 'press 40' } "*not a hex mask*"
+    Assert-Throws { ConvertFrom-E2eFlow -Text "wait xlive 'open 30s" } "*unterminated quote*"
+    Assert-Throws { ConvertFrom-E2eFlow -Text "emit t sidecar 'no group' 5s" } "*needs a (group)*"
+    Assert-Throws { ConvertFrom-E2eFlow -Text "wait xlive '(' 5s" } "*bad regex*"
+    Assert-Throws { ConvertFrom-E2eFlow -Text 'jump 3' } "*unknown step 'jump'*"
+}
+
+# --- the interpreter ---------------------------------------------------------------------------------------------
+
+Case 'two instances: the host emits a ticket, the guest launches with it, presses wait for the acknowledgement' {
+    $io = [FakeIo]::new()
+    $io.Script[0] = @((Line 1000 sidecar 'sidecar: SFxT Ember 1.0, Community build'), (Line 3000 sidecar 'online: room ticket abc123'),
+        (Line 9000 xlive '[9000] xlive: XSessionStart -> 997'))
+    $io.Script[1] = @((Line 500 sidecar 'sidecar: SFxT Ember 1.0, Community build'), (Line 2000 sidecar 'online: joined room abc123 as member 1'))
+    $io.NeedVar[1] = 'ticket'
+    $host_ = ConvertFrom-E2eFlow -Source host -Text @'
+wait sidecar 'SFxT Ember' 10s
+emit ticket sidecar 'online: room ticket (\S+)' 10s
+press 0x40 x2
+wait xlive 'XSessionStart' 20s
+shot lobby
+'@
+    $guest = ConvertFrom-E2eFlow -Source guest -Text @'
+expect sidecar 'Community build' 5s
+wait sidecar 'joined room ${ticket} ' 10s
+press 0x2
+'@
+    $r = Invoke-E2eFlows -Flows @($host_, $guest) -Io $io -WantedVars 'ticket'
+    Assert $r.passed "failed: $($r.failure)"
+    Assert ($r.vars.ticket -eq 'abc123') 'the ticket was emitted'
+    $launch1 = [long](($io.Events | Where-Object { $_ -like 'i1 launch*' }) -replace '.*@', '')
+    Assert ($launch1 -ge 3000) "the guest launched at $launch1, before the ticket"
+    $presses = @($io.Events | Where-Object { $_ -like 'i0 press*' })
+    Assert ($presses.Count -eq 2) "two host presses: $($presses -join ', ')"
+    $t = @($presses | ForEach-Object { [long]($_ -replace '.*@', '') })
+    Assert ($t[1] - $t[0] -ge 250) 'the second press waits for the first one to be taken'
+    Assert ($io.Events -contains 'i0 shot lobby') 'the shot was taken'
+    Assert (@($r.results | Where-Object Status -EQ 'ok').Count -eq 10) "10 steps (2 launches), got $(@($r.results).Count)"
+}
+
+Case 'a wait that never matches fails the run with a picture, and stops the other instance' {
+    $io = [FakeIo]::new()
+    $io.Script[0] = @((Line 100 xlive 'xlive: XSessionCreate flags 0x0000002f'))
+    $io.Script[1] = @()
+    $a = ConvertFrom-E2eFlow -Source a -Text "wait xlive 'XSessionStart' 5s"
+    $b = ConvertFrom-E2eFlow -Source b -Text "wait sidecar 'never' 60s"
+    $r = Invoke-E2eFlows -Flows @($a, $b) -Io $io
+    Assert (-not $r.passed) 'failed'
+    Assert ($r.failure -like "a:1: wait xlive XSessionStart 5s -> timed out after 5 s: matched 0 of 1") "failure: $($r.failure)"
+    Assert ($io.Events -contains 'i0 shot fail-a_1') 'a picture of the failed instance'
+    Assert ($io.Now -lt 10000) 'the run stopped at the first failure'
+}
+
+Case 'waits on one log match in order; xN needs N new lines; expect looks anywhere' {
+    $io = [FakeIo]::new()
+    $io.Script[0] = @((Line 100 xlive 'XSessionStart'), (Line 200 xlive 'XSessionEnd'), (Line 300 xlive 'XSessionStart'), (Line 900 xlive 'XSessionStart'))
+    $steps = ConvertFrom-E2eFlow -Text @'
+wait xlive 'XSessionEnd' 5s
+expect xlive 'XSessionStart' 1s
+wait xlive 'XSessionStart' x2 5s
+'@
+    $r = Invoke-E2eFlows -Flows @(, $steps) -Io $io
+    Assert $r.passed "failed: $($r.failure)"
+    # The x2 counts only the starts after the End: the one at 300 and the one at 900.
+    Assert ($io.Now -ge 900) "the x2 wait ended at $($io.Now), before the 900 ms line"
+    $io = [FakeIo]::new()
+    $io.Script[0] = @((Line 100 xlive 'XSessionStart'), (Line 200 xlive 'XSessionEnd'))
+    $r = Invoke-E2eFlows -Flows @(, (ConvertFrom-E2eFlow -Text "wait xlive 'XSessionEnd' 5s`nwait xlive 'XSessionStart' 2s")) -Io $io
+    Assert (-not $r.passed) 'a line before the cursor does not satisfy a later wait'
+}
+
+Case 'a game that exits fails the step it was on; kill is not an exit' {
+    $io = [FakeIo]::new()
+    $io.Script[0] = @()
+    $io.DiesAt[0] = 1500
+    $r = Invoke-E2eFlows -Flows @(, (ConvertFrom-E2eFlow -Source f -Text "wait sidecar 'x' 30s")) -Io $io
+    Assert ($r.failure -like '*-> the game exited') "failure: $($r.failure)"
+    $io = [FakeIo]::new()
+    $io.Script[0] = @((Line 100 sidecar 'e2e: battle 1 start: x'))
+    $r = Invoke-E2eFlows -Flows @(, (ConvertFrom-E2eFlow -Text "wait sidecar 'battle 1 start' 5s`nkill")) -Io $io
+    Assert ($r.passed -and ($io.Events -match 'i0 kill').Count -eq 1) 'killed on purpose'
+}
+
+Case 'a launch that waits for a variable nobody emits times out naming it' {
+    $io = [FakeIo]::new()
+    $io.Script[0] = @(); $io.Script[1] = @()
+    $io.NeedVar[1] = 'ticket'
+    $r = Invoke-E2eFlows -Flows @((ConvertFrom-E2eFlow -Text "wait sidecar 'never' 10m"), (ConvertFrom-E2eFlow -Text 'press 0x40')) -Io $io -WantedVars 'ticket' -PollMs 5000
+    Assert ($r.failure -like 'i1: launch -> timed out after 180 s: its env still needs ${ticket}') "failure: $($r.failure)"
+}
+
+# --- the live side, without a game -------------------------------------------------------------------------------
+
+Case 'the log reader returns complete lines only, across UTF-8 splits and a rewritten log' {
+    $file = Join-Path ([IO.Path]::GetTempPath()) "sfxt-reader-$PID.log"
+    try {
+        $reader = [E2eLogReader]::new($file)
+        Assert ($reader.ReadNew().Count -eq 0) 'no file yet'
+        $append = { param([byte[]]$b) $fs = [IO.File]::Open($file, 'Append', 'Write', 'ReadWrite'); $fs.Write($b, 0, $b.Length); $fs.Dispose() }
+        & $append ([Text.Encoding]::UTF8.GetBytes("first`r`nsec"))
+        $got = $reader.ReadNew()
+        Assert ($got.Count -eq 1 -and $got[0] -eq 'first') "got: $($got -join '|')"
+        $e = [Text.Encoding]::UTF8.GetBytes([string][char]0xE9)   # two bytes, written one at a time
+        & $append ([byte[]]@($e[0]))
+        Assert ($reader.ReadNew().Count -eq 0) 'half a line is not a line'
+        & $append ([byte[]](@($e[1]) + [Text.Encoding]::UTF8.GetBytes("ond`n")))
+        $got = $reader.ReadNew()
+        Assert ($got.Count -eq 1 -and $got[0] -eq "sec$([char]0xE9)ond") "got: $($got -join '|')"
+        [IO.File]::WriteAllText($file, "new`n")   # the sidecar starts a new log
+        $got = $reader.ReadNew()
+        Assert ($got.Count -eq 1 -and $got[0] -eq 'new') "after a rewrite: $($got -join '|')"
+    } finally {
+        [IO.File]::Delete($file)
+    }
+}
+
+Case 'sfxt.env: a ${name} stays until launch, and the launch waits for it' {
+    $env = [ordered]@{ SFXT_ROOM = 'join:${ticket}'; SFXT_BOT = '1' }
+    Assert ((Format-E2eEnvFile $env $null 'h') -eq "# h`r`nSFXT_ROOM=join:`${ticket}`r`nSFXT_BOT=1`r`n") 'the template as written'
+    Assert ($null -eq (Format-E2eEnvFile $env @{} 'h')) 'unknown ticket: not yet'
+    Assert ((Format-E2eEnvFile $env @{ ticket = 'node@127.0.0.1:5' } 'h') -like '*SFXT_ROOM=join:node@127.0.0.1:5*') 'filled in'
+    Assert ((Get-E2eEnvVars $env) -eq 'ticket') 'the variable it waits for'
+}
+
+Case 'plans: hub seats per instance, bridge guests join by ticket, per-seat impairment needs bridges' {
+    $m = Read-E2eMatrix
+    $out = 'X:\e2e'   # never created: planning touches no files
+    $p = Resolve-E2ePlan -Matrix $m -Scenario 'four-rollback' -Cell '50-10-1' -OutDir $out -Stamp 's'
+    Assert ($p.run -eq 'X:\e2e\s-four-rollback-50-10-1') "run $($p.run)"
+    Assert (@($p.instances).Count -eq 4 -and $p.instances[3].portBase -eq 17300) 'B = 17000 + 100n'
+    Assert ($p.instances[0].env.SFXT_ROOM -eq 'host' -and $p.instances[2].env.SFXT_ROOM -eq 'join:${ticket}') 'host and guests'
+    Assert ($p.instances[1].env.SFXT_IMPAIR -eq '*:delay=50,jitter=10,loss=1' -and $p.instances[1].env.SFXT_ONLINE_ROLLBACK -eq '1') 'impair and rollback'
+    Assert (@($p.impair).Count -eq 4 -and $p.impair[3].origin -eq '3') 'every bridge impairs at its origin'
+    Assert ($p.instances[0].flows -contains 'host-four-rollback.flow' -and $p.instances[1].flows -contains 'guest-four-rollback.flow') 'flow files per role'
+    $h = Resolve-E2ePlan -Matrix $m -Scenario 'two-hub' -OutDir $out -Stamp 's'
+    Assert ($h.run -eq 'X:\e2e\s-two-hub' -and $h.instances[1].env.SFXT_SEAT -eq '1' -and $h.instances[1].env.SFXT_LINK_PORT -eq '16900') 'hub env'
+    Assert (($h.hub.args -join ' ') -eq 'hub --link 16900') 'hub args'
+    $m.scenarios['two-hub'].cells = @('clean', 'asym-150')
+    Assert-Throws { Resolve-E2ePlan -Matrix $m -Scenario 'two-hub' -Cell 'asym-150' -OutDir $out -Stamp 's' } '*needs a bridge per member*'
+    Assert-Throws { Resolve-E2ePlan -Matrix $m -Scenario 'two-hub' -Cell '50-10-1' -OutDir $out -Stamp 's' } "*does not run cell*"
+    Assert-Throws { Resolve-E2ePlan -Matrix $m -Scenario 'nope' -OutDir $out -Stamp 's' } "*unknown scenario 'nope'*"
+}
+
+# --- the dry run -------------------------------------------------------------------------------------------------
+
+Case 'Invoke-E2e.ps1 -DryRun two-hub matches tests/e2e/expected/two-hub-dryrun.txt' {
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) "sfxt-dryrun-$PID"
+    try {
+        # A package with the files a hub run needs; their content does not matter to the folder layout.
+        $pkg = Join-Path $tmp 'package'
+        New-Item -ItemType Directory -Force $pkg | Out-Null
+        foreach ($f in 'sfxt-ember-launcher.exe', 'SfxtSidecar.dll', 'sfxt-bridge.exe', 'xlive.dll') { Set-Content (Join-Path $pkg $f) $f }
+        $out = & pwsh -NoProfile -File (Join-Path $root 'scripts\e2e\Invoke-E2e.ps1') -Scenario two-hub -DryRun -Package $pkg `
+            -OutDir (Join-Path $tmp 'e2e') -Stamp 20260101-000000
+        Assert ($LASTEXITCODE -eq 0) "exit $LASTEXITCODE`n$($out -join "`n")"
+        $listing = @($out | Where-Object { $_ -notlike 'dry run:*' })
+        $expected = Join-Path $PSScriptRoot 'expected\two-hub-dryrun.txt'
+        if ($Update) { Set-Content $expected $listing; Write-Host "     wrote $expected" }
+        $want = @(Get-Content $expected)
+        $diff = Compare-Object $want $listing -SyncWindow 0 | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" }
+        Assert (-not $diff) "the dry run differs (<= expected, => now; -Update to accept):`n$($diff -join "`n")"
+        Assert (-not (Get-Process -Name SFTK, sfxt-bridge -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -gt (Get-Date).AddMinutes(-1) })) 'nothing was started'
+    } finally {
+        Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+    }
+}
+
+if ($failed.Count) { Write-Host "harness tests: $($failed.Count) failed: $($failed -join '; ')"; exit 1 }
+Write-Host 'harness tests: all passed'
+exit 0
