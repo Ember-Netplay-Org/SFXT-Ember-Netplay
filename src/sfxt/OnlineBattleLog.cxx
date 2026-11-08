@@ -151,6 +151,8 @@ void BattleTracker::Step(const DirectorSample& before, const DirectorSample& aft
 
 bool BattleTracker::ChecksumDue(const DirectorSample& after) const {
 	if (!after.frame || after.frame % kChecksumEvery) return false;
+	// Mode 2 runs ahead of the inputs it has: a frame at or past D+0x60 was simulated on predictions.
+	if (after.mode == 2 && after.frame >= after.confirmed) return false;
 	return !checksummed_ || after.key != checksumKey_ || after.frame != checksumFrame_;
 }
 

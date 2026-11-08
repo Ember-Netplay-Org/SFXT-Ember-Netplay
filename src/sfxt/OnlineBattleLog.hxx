@@ -24,6 +24,7 @@ constexpr size_t kHumans = 0x4C;     // player types 0 (local) and 1 (remote)
 constexpr size_t kLocal = 0x50;      // locally fed: types 0, 2, 3
 constexpr size_t kRemote = 0x54;     // type 1
 constexpr size_t kFrame = 0x58;      // 0 at each reset, ++ per stepped frame
+constexpr size_t kConfirmed = 0x60;  // every human slot has a valid entry below this frame (BATTLE_INPUT §3)
 constexpr size_t kMode = 0x88;       // 1 lockstep/delay, 2 predict + rollback (set at Fight when online, not spectating)
 constexpr size_t kRollbackRequest = 0x20110, kRollbackFrom = 0x20114, kRollbackCount = 0x20118; // native rollback
 constexpr size_t kFighting = 0x20128; // between Fight and Finish/RoundStart
@@ -33,7 +34,8 @@ constexpr int kMaxSlots = 4;
 
 // The director fields at one instant.
 struct DirectorSample {
-	uint32_t online = 0, spectator = 0, delay = 0, key = 0, slots = 0, humans = 0, local = 0, remote = 0, frame = 0, mode = 0;
+	uint32_t online = 0, spectator = 0, delay = 0, key = 0, slots = 0, humans = 0, local = 0, remote = 0, frame = 0;
+	uint32_t confirmed = 0, mode = 0;
 	uint32_t rollbackRequest = 0, rollbackFrom = 0, rollbackCount = 0, fighting = 0;
 
 	// This machine's human slots, as the original round reset computed them (I8 bslots).
@@ -99,7 +101,8 @@ public:
 	// One System::Update: D just before and just after it, and the update's wall time.
 	void Step(const DirectorSample& before, const DirectorSample& after, double ms, Lines& out);
 	// After Step: a native checksum is due for after's (key, frame): every kChecksumEvery-th frame past 0, once per
-	// visit (a frame reached again after a native rollback is due again; the verdict keeps the last value).
+	// visit (a frame reached again after a native rollback is due again; the verdict keeps the last value). In mode 2
+	// only below D+0x60: a frame at or past it was simulated on predicted inputs.
 	bool ChecksumDue(const DirectorSample& after) const;
 	std::string Checksum(const DirectorSample& after, uint32_t checksum);
 	// The battle ends: the current round's line.
