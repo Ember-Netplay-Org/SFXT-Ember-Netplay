@@ -24,6 +24,9 @@ bool RoomTakeSetting(std::string& hex);
 ui::RoomView RoomViewNow();
 // What the room screen asked for (RoomScreen::Draw's result).
 void RoomHandle(const std::vector<ui::Action>& actions);
+// Computes the room version (the data fingerprint: the manifest, every gameplay file's bytes) so the room
+// screen's first frame does not; from a thread of the sidecar's own at start. A caller that comes first waits.
+void WarmRoomVersion();
 // Stage codes the host can pick (const.lua "fields", type NORMAL and the bosses).
 const std::vector<std::string>& RoomStages();
 

@@ -47,6 +47,7 @@
 #include "Version.hxx"
 #include "net/DelayChoice.hxx"
 #include "Sfxt.hxx"
+#include "patch/Redirect.hxx"
 #include "RoomOverlay.hxx"
 
 // imgui_impl_win32.h declares this only under #if 0; forward-declare at global scope.
@@ -2738,6 +2739,27 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
 	g_double = getenv("SFXT_DOUBLE") != nullptr;
 	const char* transport = getenv("SFXT_TRANSPORT");
 	g_useBridge = !transport || _stricmp(transport, "direct");
+	// The Ember SFxT Patch (docs/design/patch/EMBER_PATCH.md): the overlay's files are served in place of the
+	// game's from the first file the game opens. The launcher names the overlay (SFXT_PATCH_OVERLAY); else
+	// patch\overlay beside the sidecar. SFXT_PATCH=0 serves nothing.
+	if (const char* off = getenv("SFXT_PATCH"); !off || atoi(off)) {
+		wchar_t game[MAX_PATH], overlay[MAX_PATH];
+		GetModuleFileNameW(nullptr, game, MAX_PATH);
+		if (wchar_t* slash = wcsrchr(game, L'\\')) *slash = 0;
+		const DWORD n = GetEnvironmentVariableW(L"SFXT_PATCH_OVERLAY", overlay, MAX_PATH);
+		if (!n || n >= MAX_PATH) {
+			GetModuleFileNameW(self, overlay, MAX_PATH);
+			if (wchar_t* slash = wcsrchr(overlay, L'\\')) wcscpy_s(slash + 1, MAX_PATH - (slash + 1 - overlay), L"patch\\overlay");
+		}
+		if (const char* log = getenv("SFXT_PATCH_LOG"); log && atoi(log)) // the first 200 served opens
+			patch::SetRedirectLog([](const wchar_t* from, const wchar_t* to) { Log("patch: served %ls <- %ls", from, to); });
+		DetourTransactionBegin();
+		DetourUpdateThread(GetCurrentThread());
+		const size_t served = patch::AttachRedirect(game, overlay);
+		const LONG error = DetourTransactionCommit();
+		if (error) patch::ClearRedirect(); // the game reads its own files then, and so does the fingerprint
+		Log("patch: %zu files served from %ls%s", served, overlay, served && error ? " (hooks FAILED)" : "");
+	}
 	g_build = DetectBuild();
 	if (!g_build) {
 		Log("sidecar: unsupported SFTK.exe build (or still SteamStub-packed), nothing hooked");
@@ -2746,6 +2768,9 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
 	Log("sidecar: SFxT Ember %s, %s build", SFXT_EMBER_VERSION, g_build->name);
 	if (const OnlineBuild* online = FindOnlineBuild(g_build->name)) instance::Apply(*online);
 	else Log("sidecar: no online addresses for the %s build; multi-instance and save xuid left as they are", g_build->name);
+	// The data fingerprint reads every gameplay file once: off the render thread (the room screen asks for it),
+	// through the file hooks now attached. It runs once DllMain has returned.
+	CloseHandle(CreateThread(nullptr, 0, [](void*) -> DWORD { return WarmRoomVersion(), 0; }, nullptr, 0, nullptr));
 	g_update = reinterpret_cast<UpdateFn>(Rebase(g_build->systemUpdate));
 	DetourTransactionBegin();
 	DetourUpdateThread(GetCurrentThread());
