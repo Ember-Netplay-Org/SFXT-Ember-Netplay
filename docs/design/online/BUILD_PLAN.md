@@ -923,7 +923,13 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
     threads are logged once (`net: present on thread`).
   - A peer whose System ends first closes its session; the others are at most a few frames behind in an outro whose
     inputs are ignored, inside GGPO's 8-frame prediction, so they do not hold. M3 checks this across rematches.
-  - Game check: only the offline regression (no online battle is reachable before M1); see the PR.
+  - Game check (2026-11-08, Community fc1d9604, one instance, `SFXT_ONLINE_ROLLBACK=1`, Ember xlive, forced all-human
+    Versus with `SFXT_BOT`; no online battle is reachable before M1): the I9 hooks attach and stay inactive offline (no
+    override line, `online 0`); Present and the battle update share one thread (logged). `SFXT_LAB=8` over two full
+    matches and a rematch restart: 5 of 1367 resim checks differ, all fighter pose bytes, the same class and rate as
+    SC3's run (6 of 1700). `SFXT_GGPO=8` still starts and steps; it hits `CHECKSUM MISMATCH` on the first Fight frame
+    (542), exactly as the online/native sidecar built from the same tree does in the same run (a known round-start
+    transient, not SC2). Logs in `D:\sfxt-re\tmp\sc2\`.
 ### Wave 5
 
 #### M2: Over the bridge, 2-4 members, native netcode (deps: M1, BR2)
