@@ -12,9 +12,11 @@ namespace sfxt { namespace overlay {
 // Between frames, before ImGui::NewFrame, on every frame the room is open:
 // (re)loads the art for `device` and sizes the theme to `height`.
 void Prepare(IDirect3DDevice9* device, float height);
-// Between NewFrame and Render. With Ember's xlive.dll (EmberNet) it draws the native room instead, carries out its
-// actions itself (NativeRoom.hxx) and hands back none: `view` then only lends its public room list.
+// Between NewFrame and Render: the forced room, when the room is not the native one (NativeRoom, Sfxt.hxx).
 std::vector<ui::Action> Draw(const ui::RoomView& view, const std::vector<std::string>& stages);
+// Between NewFrame and Render, in Draw's place while NativeRoom(): the native room (NativeRoom.hxx) from EmberNet, the
+// bridge and the public room list (ListedRoomsNow). It carries out its actions itself, so there is nothing to hand back.
+void DrawNative();
 // The device is going away (the sidecar shuts the DX9 backend down).
 void Release();
 } }

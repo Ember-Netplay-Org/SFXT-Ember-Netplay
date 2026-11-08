@@ -10,8 +10,8 @@
 
 namespace sfxt::native {
 
-// D9: the bridge refuses a seventh member.
-constexpr int kMaxMembers = 6;
+// D9: the bridge refuses a seventh member (the screen's Members panel counts against the same).
+constexpr int kMaxMembers = ui::kMaxMembers;
 // EmberNetMember::rttMs while the bridge has no measure (I2 MEMBER rttMs 0xFFFF).
 constexpr int kRttUnknown = 0xFFFF;
 
@@ -28,7 +28,7 @@ struct Inputs {
 	std::string netStatus;            // NetStatus
 	std::string blocked;              // why rooms may not be made or joined now (expiry), "" when they may
 	std::string warning;              // our server no longer serves this build (it still tries)
-	std::vector<ui::ListedRoom> rooms; // the public list (RoomViewNow parses it)
+	std::vector<ui::ListedRoom> rooms; // the public list (ListedRoomsNow)
 	bool listing = false;
 	std::string version;
 };

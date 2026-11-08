@@ -3,6 +3,7 @@
 #include "Expiry.hxx"
 #include "Instance.hxx"
 #include "NativeRoom.hxx"
+#include "Room.hxx"
 #include "Sfxt.hxx"
 #include <ui/GameMenu.hxx>
 #include <ui/SelectionArt.hxx>
@@ -12,9 +13,9 @@
 #include <imgui_impl_dx9.h>
 #include <windows.h>
 #include <algorithm>
-#include <cstdlib>
 #include <filesystem>
 #include <memory>
+#include <utility>
 
 namespace sfxt { namespace overlay {
 namespace {
@@ -48,11 +49,6 @@ void FeedPad() {
     sf4e::ui::SetMenuInput(input);
 }
 
-// With Ember's xlive.dll the room is the native one (D15), by the same test as SC1's native bridge spawn (Sidecar.cxx
-// NativeRoom), so this screen's Host and Join start the native bridge. Without it the forced room keeps its screen.
-// ponytail: the F9 menu's "Portable" checkbox off sends NetHost to the direct-IP room even here; it is a debug switch.
-bool NativeActive() { return NativeOnlineEnabled(getenv("SFXT_NATIVE_ONLINE"), EmberNetClient::Get().Version()); }
-
 native::Origin BootOrigin(std::string& code) {
     const instance::RoomSpec room = instance::BootRoom();
     code = room.ticket;
@@ -66,8 +62,8 @@ native::Origin BootOrigin(std::string& code) {
     return native::Origin::None;
 }
 
-// EmberNet and the bridge this frame; the public list comes parsed in the forced room's view (RoomViewNow).
-native::Inputs NativeInputs(const ui::RoomView& view) {
+// EmberNet and the bridge this frame. The public room list goes straight to the view (DrawNative).
+native::Inputs NativeInputs() {
     native::Inputs in;
     EmberNetClient& net = EmberNetClient::Get();
     in.seated = net.Self(in.self);
@@ -78,9 +74,7 @@ native::Inputs NativeInputs(const ui::RoomView& view) {
     in.netStatus = NetStatus();
     if (!expiry::OnlineAllowed()) in.blocked = expiry::Reason();
     in.warning = expiry::Incompatible();
-    in.rooms = view.rooms;
-    in.listing = view.listing;
-    in.version = view.version;
+    in.version = RoomVersion();
     return in;
 }
 
@@ -95,16 +89,6 @@ void NativeDo(const native::Effect& effect) {
     case native::Effect::Kind::SetPublic: Log("room: native %s", effect.text.empty() ? "private" : "public"); NetPublic(effect.text); return;
     case native::Effect::Kind::Close: CloseRoomOverlay(); return;
     }
-}
-
-void DrawNativeRoom(const ui::RoomView& view) {
-    static native::Room room = [] {
-        std::string code;
-        const native::Origin boot = BootOrigin(code);
-        return native::Room(boot, code);
-    }();
-    const native::Inputs in = NativeInputs(view);
-    for (const ui::NativeAction& action : g_screen.DrawNative(room.View(in))) NativeDo(room.Apply(action, in));
 }
 }
 
@@ -123,10 +107,21 @@ void Prepare(IDirect3DDevice9* device, float height) {
 }
 
 std::vector<ui::Action> Draw(const ui::RoomView& view, const std::vector<std::string>& stages) {
-    // The native room does its own actions; the forced room's handler (RoomHandle) gets none from it.
-    if (!NativeActive()) return g_screen.Draw(view, ui::DefaultRoster(), stages);
-    DrawNativeRoom(view);
-    return {};
+    return g_screen.Draw(view, ui::DefaultRoster(), stages);
+}
+
+void DrawNative() {
+    static native::Room room = [] {
+        std::string code;
+        const native::Origin boot = BootOrigin(code);
+        return native::Room(boot, code);
+    }();
+    native::Inputs in = NativeInputs();
+    // The list passes through the model untouched (View copies it, Apply never reads it): moved in, not copied.
+    std::vector<ui::ListedRoom> rooms = ListedRoomsNow(in.listing);
+    ui::NativeRoomView view = room.View(in);
+    view.rooms = std::move(rooms);
+    for (const ui::NativeAction& action : g_screen.DrawNative(view)) NativeDo(room.Apply(action, in));
 }
 
 void Release() {

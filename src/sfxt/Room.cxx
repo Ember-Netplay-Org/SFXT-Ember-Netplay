@@ -651,8 +651,14 @@ ui::RoomView RoomViewNow() {
 	view.isPublic = r.listed;
 	view.delay = g_roomDelay;
 	view.version = Version();
+	view.rooms = ListedRoomsNow(view.listing);
+	return view;
+}
+
+std::vector<ui::ListedRoom> ListedRoomsNow(bool& listing) {
 	std::vector<std::string> lines;
-	view.listing = !NetRoomList(lines);
+	listing = !NetRoomList(lines);
+	std::vector<ui::ListedRoom> rooms;
 	for (const std::string& line : lines) {
 		ui::ListedRoom room;
 		char code[16] = {}, version[40] = {};
@@ -663,10 +669,12 @@ ui::RoomView RoomViewNow() {
 		room.code = code;
 		room.version = version;
 		room.name = line.substr(name);
-		view.rooms.push_back(room);
+		rooms.push_back(room);
 	}
-	return view;
+	return rooms;
 }
+
+const std::string& RoomVersion() { return Version(); }
 
 void RoomHandle(const std::vector<ui::Action>& actions) {
 	for (const ui::Action& a : actions) {

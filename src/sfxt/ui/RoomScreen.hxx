@@ -6,6 +6,7 @@
 // With Ember's xlive.dll the native room (DrawNative) replaces it: the Online
 // home, then the room's members, its code and what to open in the game next.
 #include <ui/MenuNavigation.hxx>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -54,6 +55,10 @@ struct RoomView {
 // The native room (BUILD_PLAN UI1): with Ember's xlive.dll the game's own online flow plays the lobby and the match,
 // so this screen only puts the player in an Ember room first (D10, D15) and shows who else is in it.
 enum class NativePhase { Home, Joining, InRoom };
+// D9: the bridge refuses a seventh member (native::kMaxMembers is this).
+constexpr int kMaxMembers = 6;
+// The longest room code (or ticket) the screens show as a short code; a longer one is the host's long ticket.
+constexpr std::size_t kShortCodeMax = 14;
 // Ember's ping bands (LatencyMark.hxx): under 80 ms, under 150 ms, above. None for yourself and for a member gone.
 enum class PingBand { None, Measuring, Good, Fair, Poor };
 struct NativeMember {
