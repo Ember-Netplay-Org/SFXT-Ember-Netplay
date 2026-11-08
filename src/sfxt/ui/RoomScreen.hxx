@@ -78,6 +78,8 @@ public:
     void OpenPicker(int seat, const Pick& pick);
     // Opens the public room list, as Browse rooms does.
     void OpenBrowse() { nav_.Push("browse"); }
+    // Where the focus is, for the lab's scripted walk (SfxtUiLab --walk), as Ember's shell shows its own.
+    const sf4e::ui::MenuNavigation& Navigation() const { return nav_; }
 private:
     void DrawRoom(const RoomView& view, const std::vector<RosterEntry>& roster, const std::vector<std::string>& stages, std::vector<Action>& out);
     void DrawPicker(const RoomView& view, const std::vector<RosterEntry>& roster, std::vector<Action>& out);
