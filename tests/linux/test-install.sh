@@ -103,7 +103,7 @@ check "community refuses --entry game" bash -c "! HOME=$R/home STEAM_ROOT=$R/ste
 
 # 5. Refusals.
 R=$(tree); cp "$PKG/sfxt-ember-1.0.0-SHA256SUMS.txt" "$TMP/sums.bak"
-sed -i 's/^\(.\)/0/' "$PKG/sfxt-ember-1.0.0-SHA256SUMS.txt"
+sed -i -e 's/^0/1/;t' -e 's/^./0/' "$PKG/sfxt-ember-1.0.0-SHA256SUMS.txt"
 check "bad checksum refused" bash -c "! HOME=$R/home STEAM_ROOT=$R/steam PATH=$TMP/bin-idle:\$PATH bash '$INSTALL' --zip '$PKG/sfxt-ember-1.0.0.zip' >'$R/out.txt' 2>&1"
 check "bad checksum explained" grep -q "does not match its SHA-256" "$R/out.txt"
 check "bad checksum installs nothing" test ! -e "$R/library/steamapps/compatdata/209120/pfx/drive_c/SFxT-Ember"
