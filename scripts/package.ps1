@@ -3,11 +3,13 @@ param(
     [string]$SignThumbprint = $env:SFXT_SIGN_THUMBPRINT   # a code-signing certificate in the store, if there is one
 )
 # Packs a build (scripts\build.ps1) into dist\:
-#   sfxt-ember-<version>.zip          sfxt-ember-launcher.exe, SfxtSidecar.dll and the DLLs it loads (GGPO, fmt, spdlog,
+#   sfxt-ember-<version>.zip          sfxt-ember-launcher.exe, Ember's xlive.dll (the launcher gives it to the game),
+#                                     SfxtSidecar.dll and the DLLs it loads (GGPO, fmt, spdlog,
 #                                     zlib1, sentry), sfxt-bridge.exe, crashpad_handler.exe, README.txt, LICENSE,
-#                                     notices, assets\brand\ (the Steam pictures install-linux.sh gives its shortcut):
+#                                     notices, assets\brand\ (the Steam pictures install-linux.sh gives its shortcut, and the
+#                                     icon the installer wears):
 #                                     a folder of its own, nothing in the game's
-#   sfxt-ember-<version>-symbols.zip  the sidecar's and the launcher's .pdb, for crash reports
+#   sfxt-ember-<version>-symbols.zip  the sidecar's, xlive.dll's and the launcher's .pdb, for crash reports
 #   sfxt-ember-<version>-setup.exe    with -Installer
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
@@ -22,10 +24,11 @@ $stage = Join-Path $dist $name
 $out = "$build\sfxt"
 $sidecar = Get-Item "$out\SfxtSidecar.dll" -ErrorAction SilentlyContinue
 $launcher = Get-Item "$out\SfxtLauncher.exe" -ErrorAction SilentlyContinue
+$xlive = Get-Item "$out\xlive.dll" -ErrorAction SilentlyContinue
 $bridge = Get-Item "$build\bridge\release\sfxt-bridge.exe" -ErrorAction SilentlyContinue
 $crashpad = Get-ChildItem "$build\vcpkg_installed" -Recurse -Filter crashpad_handler.exe -ErrorAction SilentlyContinue | Select-Object -First 1
-foreach ($f in $sidecar, $launcher, $bridge, $crashpad) { if (-not $f) { throw 'build first: scripts\build.ps1' } }
-# The DLLs vcpkg copied beside the sidecar (its imports); not the launcher's injected copy.
+foreach ($f in $sidecar, $launcher, $xlive, $bridge, $crashpad) { if (-not $f) { throw 'build first: scripts\build.ps1' } }
+# The DLLs vcpkg copied beside the sidecar (its imports) and xlive.dll; not the launcher's injected copy.
 $dlls = Get-ChildItem $out -Filter *.dll | Where-Object { $_.Name -ne 'SfxtSidecar.run.dll' }
 
 if (Test-Path $stage) { Move-Item $stage "$stage-old-$(Get-Date -Format yyyyMMddHHmmss)" }
@@ -38,6 +41,7 @@ Copy-Item "$root\docs\PLAYER_README.txt" "$stage\README.txt"
 # The Steam entry's pictures for install-linux.sh, which looks for them in the package's assets\brand.
 New-Item -ItemType Directory -Force "$stage\assets\brand" | Out-Null
 Copy-Item ('icon', 'wide', 'portrait', 'hero', 'logo' | ForEach-Object { "$root\assets\brand\sfxt-ember-$_.png" }) "$stage\assets\brand"
+Copy-Item "$root\assets\brand\sfxt-ember.ico" "$stage\assets\brand"
 # The Ember SFxT Patch (SfxtPatch.exe, sfxt_patch.py, patch\manifest.json and deltas): no game files, checked there.
 & "$root\scripts\patch\New-EmberPatchPackage.ps1" -Stage $stage -Tool "$out\SfxtPatch.exe"
 
@@ -51,7 +55,7 @@ if ($SignThumbprint) {
 
 $zip = Join-Path $dist "$name.zip"
 Compress-Archive -Path "$stage\*" -DestinationPath $zip -Force
-Compress-Archive -Path "$out\SfxtSidecar.pdb", "$out\SfxtLauncher.pdb" -DestinationPath (Join-Path $dist "$name-symbols.zip") -Force
+Compress-Archive -Path "$out\SfxtSidecar.pdb", "$out\xlive.pdb", "$out\SfxtLauncher.pdb" -DestinationPath (Join-Path $dist "$name-symbols.zip") -Force
 Write-Host "packed $zip"
 
 if ($Installer) {
