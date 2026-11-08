@@ -2,7 +2,11 @@
 name: sfxt-e2e
 description: Run SFxT Ember end to end on this PC with one or more real game instances (Community Fix v1.1), drive the menus, put bots on the pads, impair the links, and judge the run from the logs. Use to test netplay, xlive, the bridge or the launcher with the actual game.
 ---
-# One-PC end-to-end runs
+# End-to-end runs
+
+Owner's rule: single-game runs go to the test PC (skill sfxt-testpc); DEV (this PC) runs a game only for two-player tests with the test PC, under the desktop lock. The one-PC multi-instance recipe below is for when the owner allows it.
+
+## One-PC runs
 
 ## Game and test installs
 - Reference install (never modify): `D:\GAMES\Street Fighter X Tekken PC Fix v1.1\Street Fighter X Tekken` (`SFTK.exe` fc1d9604; multi-instance is built in).

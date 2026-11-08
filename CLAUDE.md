@@ -28,7 +28,8 @@ battle's lockstep input exchange, for 2 to 4 players and spectators. Plan:
 - Skill `sfxt-release`: the nightly flow (PR, merge, nightly branch, CI publish).
 
 ## Rules
-- Never modify a game install; test copies are junctions under `D:\sfxt-re\tmp\`.
+- Where the game runs (owner, 2026-11-08): single-game tests on the TEST PC (fraccie@192.168.0.189, skill `sfxt-testpc`), not on DEV (this PC, which the owner uses); two-player tests use DEV + the test PC, one game each. DEV game runs only under the desktop lock `D:\sfxt-re\tmp\desktop.lock` and only for 2P tests.
+- Never modify a game install; test copies are junctions under `D:\sfxt-re\tmp\` (`E:\GAMES\sfxt-bin\` on the test PC).
 - Packages ship Ember's files only, never game files.
 - Rollback determinism first: anything inside a simulated frame needs proof (lab, desync check).
 - Work packages run in their own worktrees and respect BUILD_PLAN §5 file ownership.

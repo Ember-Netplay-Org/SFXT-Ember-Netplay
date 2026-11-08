@@ -22,3 +22,9 @@ description: Deploy an SFxT Ember build to the second Windows test PC (FRACBAKRT
   `run.cmd` sets the env (`set SFXT_...=...`) and starts the launcher with the game path.
 - Logs: `%APPDATA%\sfxt\sfxt.log` there (`C:\Users\fraccie\AppData\Roaming\sfxt\`). Stop: `Stop-Process -Name SFTK -Force`.
 - The machine is used by a person: close the game when done and leave no scheduled task running.
+
+## Lock and use
+- The test PC is where single-game tests run (owner's rule); DEV (this PC) only joins it for two-player tests.
+- Before starting a game there, take `D:\sfxt-re\tmp\testpc.lock` on DEV (`New-Item -ItemType File ... -ErrorAction Stop`; retry every 30 s if it exists) and delete it when the game is closed. A 2P test takes both `testpc.lock` and `desktop.lock`.
+- Deploy a build: copy `out\sfxt\*` (launcher, sidecar, Ember xlive.dll, compat stub if needed), `out\bridge\release\sfxt-bridge.exe` and the package files to `E:\GAMES\sfxt-bin\<build>\` with scp; the game copy there is a junction copy of `F:\Street Fighter X Tekken Rollback ALPHA\Street Fighter X Tekken` made once under `E:\GAMES\sfxt-bin\game\`.
+- Bring logs back with scp into `D:\sfxt-re\tmp\e2e-runs\<stamp>-<name>\testpc\`.
