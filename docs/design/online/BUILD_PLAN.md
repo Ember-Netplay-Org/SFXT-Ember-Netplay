@@ -889,6 +889,15 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
 - **WIKI**: the install/play guide and wiki (Windows, Steam Deck, the patch/version lining up, rooms,
   troubleshooting), generated from `docs/guides/` and published automatically (CI to the GitHub wiki of
   FRaccie/SFXT-Ember or Pages) on each release.
+  The guide must include the **first start**: on a fresh profile the game creates a save and shows
+  notices that must be confirmed (OK) before menus work; until that is done, starting a game ends in
+  "Failed to load game. The game cannot continue. Returning to the Title Screen." List each screen of
+  that first start, with shots, for Windows and the Deck.
+- **FIRST-START (e2e and launcher, before the alpha)**: the e2e harness (E2H/M1) must get every test
+  instance past the first start: drive the save creation and the notices with `SFXT_PRESS`, or seed
+  each instance from a save made once that way (RX3's recipe), never from a player's real save. The
+  launcher/room screen should detect "no save yet" and tell the player to finish the first start
+  before going online.
 - **SHOTS**: automated screenshots for the guides (the UI lab `SfxtUiLab --shot` for Ember screens, the
   game driven by `SFXT_PRESS` + `game-drive.ps1 shot` for in-game steps), reusing SF4 Ember's guide-shot
   pipeline (`src-guide-shots`, `ui_render_test`), regenerated in CI so the guide never goes stale.
