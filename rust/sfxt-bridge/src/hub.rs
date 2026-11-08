@@ -27,15 +27,15 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::net::tcp::OwnedWriteHalf;
 use tokio::net::{TcpStream, UdpSocket};
 use tokio::sync::mpsc;
-use tokio::task::AbortHandle;
 use tokio::time::Instant;
 
-use crate::impair::{Arming, Config, DatagramClass, Impairer};
+use crate::impair::{Config, DatagramClass};
 use crate::link::{
     DatagramHeader, DatagramKind, Direction, Frame, FrameReader, LinkError, LinkServer,
 };
 use crate::local::{
-    bind_udp, emit, fine_timers, transient, write_loop, Ordered, Stats, Write, DATAGRAM_BUFFER,
+    bind_udp, emit, fine_timers, impair_command, transient, write_loop, GgpoPort, Ordered, Shaper,
+    Write, DATAGRAM_BUFFER,
 };
 pub use crate::local::{GGPO_LOCAL_OFFSET, GGPO_REMOTE_OFFSET};
 use crate::route::{ClientId, Origin, Out, Router};
@@ -92,20 +92,13 @@ fn log(line: &str) {
     eprintln!("sfxt-bridge: hub: {line}");
 }
 
-struct GgpoPort {
-    socket: Arc<UdpSocket>,
-    task: AbortHandle,
-}
-
 struct State {
     router: Router,
     /// Writers of the links that are open (seated or still saying HELLO).
     links: HashMap<ClientId, mpsc::UnboundedSender<Write>>,
     /// Virtual TCP frames from one member to another, released in order at their due times.
     streams: HashMap<(ClientId, ClientId), Ordered<Vec<u8>>>,
-    impair: Impairer,
-    seed: u64,
-    stats: Stats,
+    shaper: Shaper,
     /// (owner seat i, remote seat s) → the socket on B_i+10+s.
     ggpo: HashMap<(u8, u8), GgpoPort>,
 }
@@ -113,7 +106,6 @@ struct State {
 struct Hub {
     state: Mutex<State>,
     udp: Arc<UdpSocket>,
-    start: Instant,
     next_client: AtomicU64,
 }
 
@@ -121,14 +113,6 @@ impl Hub {
     fn lock(&self) -> MutexGuard<'_, State> {
         // A panic in one task must not take the whole room with it.
         self.state.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
-    fn now_ms(&self) -> u64 {
-        self.start.elapsed().as_millis() as u64
-    }
-
-    fn at(&self, ms: u64) -> Instant {
-        self.start + Duration::from_millis(ms)
     }
 
     /// Carries out the router's outputs, in order, under the state lock (so two links'
@@ -169,22 +153,14 @@ impl Hub {
         let Some(writer) = st.links.get(&to.client) else {
             return;
         };
-        let now_ms = self.now_ms();
-        let queue = st
-            .streams
-            .entry((from.client, to.client))
-            .or_insert_with(|| {
+        let key = (from.client, to.client);
+        st.shaper
+            .stream_item(&mut st.streams, key, (from.seat, to.seat), bytes, || {
                 let writer = writer.clone();
-                Ordered::new(move |bytes| {
+                move |bytes| {
                     let _ = writer.send(Write::Bytes(bytes));
-                })
+                }
             });
-        let due_ms = st
-            .impair
-            .stream_chunk(from.seat, to.seat, now_ms, &mut queue.clock);
-        if let Some(bytes) = queue.push(self.at(due_ms), self.at(now_ms), bytes) {
-            let _ = writer.send(Write::Bytes(bytes));
-        }
     }
 
     /// One datagram from seat src to seat dst through the impairment, sent from `socket`.
@@ -199,17 +175,13 @@ impl Hub {
         to: SocketAddr,
         bytes: Vec<u8>,
     ) {
-        let now_ms = self.now_ms();
-        let decision = st.impair.datagram(src, dst, class, now_ms);
-        let armed = st.impair.armed(src, dst);
-        st.stats.count(armed, decision, now_ms);
-        if decision.drop {
+        let Some(at) = st.shaper.datagram(src, dst, class) else {
             return;
-        }
-        if decision.due_ms <= now_ms {
+        };
+        if at <= Instant::now() {
             let _ = socket.try_send_to(&bytes, to);
         } else {
-            let (socket, at) = (socket.clone(), self.at(decision.due_ms));
+            let socket = socket.clone();
             tokio::spawn(async move {
                 tokio::time::sleep_until(at).await;
                 let _ = socket.send_to(&bytes, to).await;
@@ -379,18 +351,12 @@ pub async fn main(args: &[String]) -> Result<(), Box<dyn Error>> {
             router: Router::new(SeatTable::random()),
             links: HashMap::new(),
             streams: HashMap::new(),
-            impair: Impairer::new(args.impair.clone(), args.seed, Arming::FirstGgpo),
-            seed: args.seed,
-            stats: Stats::default(),
+            shaper: Shaper::new(args.impair, args.seed, log),
             ggpo: HashMap::new(),
         }),
         udp: udp.clone(),
-        start: Instant::now(),
         next_client: AtomicU64::new(1),
     });
-    if !args.impair.rules.is_empty() {
-        log(&format!("impair {} seed {}", args.impair, args.seed));
-    }
     emit(&format!("LINK {}", server.port));
 
     let tcp = server.tcp;
@@ -422,7 +388,7 @@ pub async fn main(args: &[String]) -> Result<(), Box<dyn Error>> {
     });
 
     control(&hub).await;
-    emit(&hub.lock().stats.line());
+    emit(&hub.lock().shaper.stats.line());
     // Not a return: the runtime would wait for the stdin reader's blocking read.
     std::process::exit(0);
 }
@@ -434,7 +400,8 @@ async fn control(hub: &Arc<Hub>) {
     loop {
         tokio::select! {
             line = stdin.next_line(), if readable => match line {
-                Ok(Some(line)) => command(hub, line.trim()),
+                // The bridges' other commands (!public, !private) mean nothing here.
+                Ok(Some(line)) => impair_command(&mut hub.lock().shaper, line.trim()),
                 Ok(None) => return,
                 Err(e) => {
                     log(&format!("stdin: {e}; running until Ctrl+C"));
@@ -443,20 +410,6 @@ async fn control(hub: &Arc<Hub>) {
             },
             _ = tokio::signal::ctrl_c() => return,
         }
-    }
-}
-
-fn command(hub: &Arc<Hub>, line: &str) {
-    let Some(cfg) = line.strip_prefix("!impair") else {
-        return; // the bridges' other commands (!public, !private) mean nothing here
-    };
-    match Config::parse(cfg) {
-        Ok(config) => {
-            let mut st = hub.lock();
-            log(&format!("impair {config} seed {}", st.seed));
-            st.impair = Impairer::new(config, st.seed, Arming::FirstGgpo);
-        }
-        Err(e) => log(&format!("!impair{cfg}: {e}")),
     }
 }
 

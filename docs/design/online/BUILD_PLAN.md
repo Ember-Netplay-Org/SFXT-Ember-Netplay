@@ -130,6 +130,7 @@ stdout: LINK <L> · TICKET <node-id>[@<ip:port>,...] (with --local) · CODE <c> 
         SEAT <s> <g> · MEMBER <s> up <name> · MEMBER <s> down · STATS sent <n> dropped <n> delayed_ms_mean <x> (at exit)
 stdin:  !public <version> <name> · !private · !impair <cfg> · close = leave
 ```
+`SEAT` names the bridge's own xlive (the host's is always seat 0); the hub, which serves every member, prints one per member.
 
 ### I6. EmberNet C API, exported by Ember's xlive.dll (header `src/xlive/include/EmberNet.h`)
 

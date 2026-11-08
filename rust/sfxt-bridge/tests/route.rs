@@ -429,6 +429,16 @@ fn rtt_is_both_hops_and_resent_when_it_moves() {
     assert_eq!(rtts(&outs, 3), [(0, 12), (1, 52)]);
     // Nothing moved since: nothing again.
     assert!(r.update_rtt(3, 12).is_empty());
+    // Two hops move in one sweep: one MEMBER per pair, with the end-of-sweep sum.
+    let outs = r.update_rtts(&[(2, 50), (3, 20)]);
+    assert_eq!(rtts(&outs, 1), [(1, 50), (2, 20)]);
+    assert_eq!(
+        rtts(&outs, 2),
+        [(0, 50), (2, 70)],
+        "seat 2 told once, not 60 then 70"
+    );
+    assert_eq!(rtts(&outs, 3), [(0, 20), (1, 70)]);
+    assert!(r.update_rtts(&[(2, 50), (3, 20)]).is_empty());
     // The hub never measures: 0 for everyone, as before.
     let mut hub = router();
     hub.frame(1, hello(1, ANY_SEAT));

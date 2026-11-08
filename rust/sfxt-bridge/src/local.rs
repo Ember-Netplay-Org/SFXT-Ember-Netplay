@@ -2,12 +2,14 @@
 //! on 127.0.0.1:L (TCP frames and UDP datagrams), and the sidecar's GGPO ports
 //! `127.0.0.1:B+10+s`, one per remote seat s, that deliver seat s's GGPO to `B+9`.
 //!
-//! Also the pieces the hub shares with the bridges: the link writer, the ordered release of
-//! impaired stream frames, the STATS counters and the stdout line writer.
+//! Also the pieces the hub shares with the bridges: the link writer, the impairment at the
+//! origin (`Shaper`) with its ordered release of stream items and its STATS counters, and the
+//! stdout line writer.
 //!
 //! A bridge serves one xlive. A second link while one is open is told DENY FULL and closed;
 //! after the first one ends, the next is served.
 use std::collections::HashMap;
+use std::hash::Hash;
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -21,7 +23,7 @@ use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
 use tokio::time::Instant;
 
-use crate::impair::{Decision, StreamClock};
+use crate::impair::{Arming, Config, DatagramClass, Decision, Impairer, StreamClock};
 use crate::link::{
     DatagramHeader, DenyReason, Direction, Frame, FrameReader, LinkError, LinkServer,
 };
@@ -121,37 +123,122 @@ pub struct Ordered<T> {
     tx: mpsc::UnboundedSender<(Instant, T)>,
     /// Items queued and not yet delivered; while any are, new ones queue too.
     in_flight: Arc<AtomicUsize>,
+    /// Shared with the queue task.
+    deliver: Arc<dyn Fn(T) + Send + Sync>,
     pub clock: StreamClock,
 }
 
 impl<T: Send + 'static> Ordered<T> {
-    pub fn new(deliver: impl Fn(T) + Send + 'static) -> Self {
+    pub fn new(deliver: impl Fn(T) + Send + Sync + 'static) -> Self {
+        let deliver: Arc<dyn Fn(T) + Send + Sync> = Arc::new(deliver);
         let (tx, mut rx) = mpsc::unbounded_channel::<(Instant, T)>();
         let in_flight = Arc::new(AtomicUsize::new(0));
-        let count = in_flight.clone();
+        let (count, queued) = (in_flight.clone(), deliver.clone());
         tokio::spawn(async move {
             while let Some((due, item)) = rx.recv().await {
                 tokio::time::sleep_until(due).await;
-                deliver(item);
+                queued(item);
                 count.fetch_sub(1, Ordering::SeqCst);
             }
         });
         Self {
             tx,
             in_flight,
+            deliver,
             clock: StreamClock::default(),
         }
     }
 
-    /// The item back when it is due now and nothing is queued before it (the caller delivers
-    /// it at once), else None: it is queued.
-    pub fn push(&self, due: Instant, now: Instant, item: T) -> Option<T> {
+    /// Delivers the item now (on the caller's thread) when it is due and nothing is queued
+    /// before it, else queues it.
+    pub fn push(&self, due: Instant, now: Instant, item: T) {
         if due <= now && self.in_flight.load(Ordering::SeqCst) == 0 {
-            return Some(item);
+            return (self.deliver)(item);
         }
         self.in_flight.fetch_add(1, Ordering::SeqCst);
         let _ = self.tx.send((due, item));
-        None
+    }
+}
+
+/// The impairment at one origin (the hub, a bridge) and its STATS. `log` is the caller's
+/// stderr line writer, so its lines keep the mode's prefix.
+pub struct Shaper {
+    impair: Impairer,
+    pub stats: Stats,
+    seed: u64,
+    start: Instant,
+    log: fn(&str),
+}
+
+impl Shaper {
+    pub fn new(config: Config, seed: u64, log: fn(&str)) -> Self {
+        if !config.rules.is_empty() {
+            log(&format!("impair {config} seed {seed}"));
+        }
+        Self {
+            impair: Impairer::new(config, seed, Arming::FirstGgpo),
+            stats: Stats::default(),
+            seed,
+            start: Instant::now(),
+            log,
+        }
+    }
+
+    fn set(&mut self, config: Config) {
+        (self.log)(&format!("impair {config} seed {}", self.seed));
+        self.impair = Impairer::new(config, self.seed, Arming::FirstGgpo);
+    }
+
+    fn now_ms(&self) -> u64 {
+        self.start.elapsed().as_millis() as u64
+    }
+
+    fn at(&self, ms: u64) -> Instant {
+        self.start + Duration::from_millis(ms)
+    }
+
+    /// One datagram this origin sends: when it is due (at or before `Instant::now()`: send it
+    /// at once), or None: dropped.
+    pub fn datagram(&mut self, src: u8, dst: u8, class: DatagramClass) -> Option<Instant> {
+        let now_ms = self.now_ms();
+        let decision = self.impair.datagram(src, dst, class, now_ms);
+        let armed = self.impair.armed(src, dst);
+        self.stats.count(armed, decision, now_ms);
+        (!decision.drop).then(|| self.at(decision.due_ms))
+    }
+
+    /// One stream item this origin sends from src to dst, in order behind the earlier ones on
+    /// the queue at `key` (made with `make_deliver`'s delivery the first time).
+    pub fn stream_item<K, T, D>(
+        &mut self,
+        queues: &mut HashMap<K, Ordered<T>>,
+        key: K,
+        (src, dst): (u8, u8),
+        item: T,
+        make_deliver: impl FnOnce() -> D,
+    ) where
+        K: Hash + Eq,
+        T: Send + 'static,
+        D: Fn(T) + Send + Sync + 'static,
+    {
+        let queue = queues
+            .entry(key)
+            .or_insert_with(|| Ordered::new(make_deliver()));
+        let now_ms = self.now_ms();
+        let due_ms = self.impair.stream_chunk(src, dst, now_ms, &mut queue.clock);
+        queue.push(self.at(due_ms), self.at(now_ms), item);
+    }
+}
+
+/// `!impair <cfg>` (I5): the origin's new config; the model's counters start again. Any other
+/// line is not this command.
+pub fn impair_command(shaper: &mut Shaper, line: &str) {
+    let Some(cfg) = line.strip_prefix("!impair") else {
+        return;
+    };
+    match Config::parse(cfg) {
+        Ok(config) => shaper.set(config),
+        Err(e) => (shaper.log)(&format!("!impair{cfg}: {e}")),
     }
 }
 
@@ -209,9 +296,10 @@ pub trait LocalSink: Send + Sync + 'static {
     fn ggpo(self: Arc<Self>, to: u8, payload: &[u8]);
 }
 
-struct GgpoPort {
-    socket: Arc<UdpSocket>,
-    task: AbortHandle,
+/// A GGPO port this side bound and the task reading it.
+pub struct GgpoPort {
+    pub socket: Arc<UdpSocket>,
+    pub task: AbortHandle,
 }
 
 #[derive(Default)]
@@ -491,16 +579,18 @@ mod tests {
             let _ = tx.send(i);
         });
         let now = Instant::now();
-        assert_eq!(q.push(now + Duration::from_millis(30), now, 1), None);
+        q.push(now + Duration::from_millis(30), now, 1);
         // Due now, but behind 1: queued too.
-        assert_eq!(q.push(now, now, 2), None);
+        q.push(now, now, 2);
+        assert!(rx.try_recv().is_err(), "both queued");
         assert_eq!(rx.recv().await, Some(1));
         assert_eq!(rx.recv().await, Some(2));
         tokio::time::sleep(Duration::from_millis(5)).await;
+        q.push(now, Instant::now(), 3);
         assert_eq!(
-            q.push(now, Instant::now(), 3),
+            rx.try_recv().ok(),
             Some(3),
-            "nothing queued: now"
+            "nothing queued: delivered in push"
         );
     }
 }

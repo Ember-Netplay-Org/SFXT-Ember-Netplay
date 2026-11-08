@@ -53,7 +53,7 @@ async fn six_seats_then_full_at_the_seventh() {
     let nonce = xlives[0].nonce;
     assert!(xlives.iter().all(|x| x.nonce == nonce), "one room nonce");
 
-    room.host.wait_line(|l| l == "SEAT 5 1");
+    room.host.wait_line(|l| l == "MEMBER 5 up x1005");
     room.guests[4].wait_line(|l| l == "SEAT 5 1");
     room.guests[0].wait_line(|l| l == "MEMBER 5 up x1005");
 

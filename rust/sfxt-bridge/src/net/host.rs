@@ -49,7 +49,10 @@ impl Host {
                 Out::Send { to, frame } => self.deliver(st, None, to, frame),
                 Out::Stream { from, to, frame } => self.deliver(st, Some(from), to.client, frame),
                 Out::Close(client) => self.close_link(st, client),
-                Out::Print(line) => emit(&line),
+                // SEAT names this bridge's own xlive (I5), which always has the host seat; a
+                // guest's SEAT is its own bridge's to print.
+                Out::Print(line) if !is_other_seat(&line) => emit(&line),
+                Out::Print(_) => {}
                 Out::Log(line) => log(&line),
                 Out::Joined { seat, .. } => {
                     if seat != HOST_SEAT {
@@ -81,35 +84,35 @@ impl Host {
         if let Frame::TcpIncoming(incoming) = frame {
             return self.open_to_guest(st, to, incoming);
         }
-        if let Some((conn, op, ends)) = frame_op(frame.clone()) {
-            let Some(entry) = st.streams.get(&(to, conn)) else {
-                return;
-            };
-            let ops = entry.ops.clone();
-            if ends {
-                st.streams.remove(&(to, conn));
-            }
-            let own = from.filter(|f| Some(f.client) == st.own);
-            match (own, st.router.seat_of(to)) {
-                (Some(f), Some(dst)) => {
-                    let HostState { shaper, queues, .. } = st;
-                    shaper.stream_op(queues, (f.client, to), (f.seat, dst), ops, op);
+        match frame_op(frame) {
+            Ok((conn, op, ends)) => {
+                let Some(entry) = st.streams.get(&(to, conn)) else {
+                    return;
+                };
+                let ops = entry.ops.clone();
+                if ends {
+                    st.streams.remove(&(to, conn));
                 }
-                _ => {
-                    let _ = ops.send(op);
+                let own = from.filter(|f| Some(f.client) == st.own);
+                match (own, st.router.seat_of(to)) {
+                    (Some(f), Some(dst)) => {
+                        let HostState { shaper, queues, .. } = st;
+                        let key = (f.client, to);
+                        shaper.stream_item(queues, key, (f.seat, dst), (ops, op), || send_op);
+                    }
+                    _ => send_op((ops, op)),
                 }
             }
-            return;
-        }
-        match (frame.encode(Direction::ToXlive), st.controls.get(&to)) {
-            (Ok(bytes), Some((_, writer))) => {
-                let _ = writer.send(Write::Bytes(bytes));
-            }
-            (Err(e), _) => log(&format!(
-                "link {to}: frame 0x{:02x}: {e}",
-                frame.type_byte()
-            )),
-            _ => {}
+            Err(frame) => match (frame.encode(Direction::ToXlive), st.controls.get(&to)) {
+                (Ok(bytes), Some((_, writer))) => {
+                    let _ = writer.send(Write::Bytes(bytes));
+                }
+                (Err(e), _) => log(&format!(
+                    "link {to}: frame 0x{:02x}: {e}",
+                    frame.type_byte()
+                )),
+                _ => {}
+            },
         }
     }
 
@@ -383,7 +386,10 @@ impl Host {
 
     /// A datagram the host's xlive or sidecar sends to a guest, impaired here (the origin).
     fn send_own(&self, st: &mut HostState, header: NetDatagram, payload: &[u8]) {
-        let Some(due) = st.shaper.datagram(header.src, header.dst, header.kind) else {
+        let Some(due) = st
+            .shaper
+            .datagram(header.src, header.dst, class(header.kind))
+        else {
             return;
         };
         let to = st
@@ -403,11 +409,16 @@ impl Host {
             .values()
             .filter_map(|g| Some((g.client?, quic_link::rtt_ms(&g.conn)?)))
             .collect();
-        for (client, ms) in hops {
-            let outs = st.router.update_rtt(client, ms);
-            self.apply(&mut st, outs);
-        }
+        let outs = st.router.update_rtts(&hops);
+        self.apply(&mut st, outs);
     }
+}
+
+/// Whether a stdout line is a SEAT for another seat than the host's.
+fn is_other_seat(line: &str) -> bool {
+    line.strip_prefix("SEAT ")
+        .and_then(|rest| rest.split(' ').next())
+        .is_some_and(|seat| seat.parse() != Ok(HOST_SEAT))
 }
 
 impl LocalSink for Host {
@@ -486,7 +497,7 @@ pub(super) async fn host(args: NetArgs) -> Result<(), Box<dyn Error>> {
     let host = Arc::new(Host {
         st: Mutex::new(HostState {
             router: Router::for_host(SeatTable::random(), HOST_SEAT),
-            shaper: Shaper::new(args.impair.clone(), args.seed),
+            shaper: Shaper::new(args.impair.clone(), args.seed, log),
             own: None,
             conns: HashMap::new(),
             controls: HashMap::new(),
