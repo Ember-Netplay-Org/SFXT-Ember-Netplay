@@ -1,0 +1,67 @@
+#pragma once
+// The native room's model (BUILD_PLAN UI1): what the Online home and the room screen (ui::RoomScreen::DrawNative) show
+// with Ember's xlive.dll loaded, and what the player's actions ask the sidecar to do. Plain data in and out, no
+// Windows, network or game: RoomOverlay.cxx feeds it EmberNet's members (I6) and the bridge's status, and carries out
+// its Effects with SC1's native spawn (NetHost, NetJoin, NetLeave). The lab and the unit tests run the same code.
+#include "EmberNet.h"
+#include "ui/RoomScreen.hxx"
+#include <string>
+#include <vector>
+
+namespace sfxt::native {
+
+// D9: the bridge refuses a seventh member (the screen's Members panel counts against the same).
+constexpr int kMaxMembers = ui::kMaxMembers;
+// EmberNetMember::rttMs while the bridge has no measure (I2 MEMBER rttMs 0xFFFF).
+constexpr int kRttUnknown = 0xFFFF;
+
+// How this instance came to its room: it hosted or joined one (its own bridge), or SFXT_ROOM=hub put it in the
+// e2e hub, which runs outside the game.
+enum class Origin { None, Host, Join, Hub };
+
+// What the sidecar knows this frame.
+struct Inputs {
+	bool seated = false;              // EmberNet_Self
+	EmberNetMember self{};
+	std::vector<EmberNetMember> members; // EmberNet_Members, self included
+	std::string ticket;               // NetTicket: the host's room code once stored, else its ticket
+	std::string netStatus;            // NetStatus
+	std::string blocked;              // why rooms may not be made or joined now (expiry), "" when they may
+	std::string warning;              // our server no longer serves this build (it still tries)
+	std::vector<ui::ListedRoom> rooms; // the public list (ListedRoomsNow)
+	bool listing = false;
+	std::string version;
+};
+
+// What an action asks of the sidecar.
+struct Effect {
+	enum class Kind { None, Host, Join, Leave, List, SetPublic, Close };
+	Kind kind = Kind::None;
+	// Join: the code or ticket. SetPublic: the bridge's `!public` words ("<version> <name>"), empty to unlist.
+	std::string text;
+};
+
+// Ember's bands (LatencyMark.hxx: under 80 ms, under 150 ms, above); none for yourself or a member gone.
+ui::PingBand PingOf(const EmberNetMember& member, bool self);
+
+class Room {
+public:
+	// `boot` and `bootCode` are SFXT_ROOM's (instance::BootRoom): a room opened at boot shows as this player's.
+	explicit Room(Origin boot = Origin::None, std::string bootCode = {});
+	ui::NativeRoomView View(const Inputs& in) const;
+	Effect Apply(const ui::NativeAction& action, const Inputs& in);
+
+private:
+	bool Seated(const Inputs& in) const;
+
+	Origin origin_;
+	std::string code_; // Join: what the player joined with
+	bool public_ = false;
+	// Said once in the status, until the next action: why the last one did nothing.
+	std::string notice_;
+	// The seat xlive held when the player left: its link drops a moment after the bridge stops, and until then
+	// EmberNet may still report it.
+	int leftSeat_ = -1, leftGen_ = -1;
+};
+
+} // namespace sfxt::native
