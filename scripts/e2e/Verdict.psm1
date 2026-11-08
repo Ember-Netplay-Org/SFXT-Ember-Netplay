@@ -1,0 +1,461 @@
+# The e2e verdict: a pure function of an e2e run's logs (BUILD_PLAN I10) and of the cell it ran (TEST_PLAN §4.3),
+# like SF4 Ember's soak_verdict. Reading files is kept apart (Read-E2eRun) so the tests feed it fixture logs.
+#
+# Status: "fail" when a gate check fails; else "invalid" when the run did not measure what the cell is for (an
+# impaired GGPO cell with no rollback); else "pass". Info checks are printed and never decide.
+Set-StrictMode -Version 3.0
+
+# 60 Hz battle frames.
+$script:FrameMs = 1000.0 / 60
+# TEST_PLAN §4.3 bounds.
+$script:MaxRollbackDepth = 8
+$script:FinalsCoverage = 0.95           # share of frames/10 with a final checksum in a fighting peer's log
+$script:HeldShare = 0.005               # held frames allowed outside an expect-held cell
+$script:HeldGraceFrames = 120           # the first battle frames, where GGPO still settles, are not counted
+$script:HeldSlackFrames = 6             # L + J above d + this means the cell expects held frames
+$script:SlowFrameMs = 50                # above this outside loading: a warning (four instances share one GPU)
+$script:WallFactor = 1.5                # wall time against the unimpaired run, 2.5 when held frames are expected
+$script:WallFactorHeld = 2.5
+$script:StatsTolerance = 0.10           # the bridge's measured delay and loss against the model
+$script:StatsDelayFloorMs = 1.0         # below this a 10 % band is under the bridge's timer resolution
+# GGPO_EVENTCODE_DISCONNECTED_FROM_PEER (ggponet.h); Sidecar.cxx logs events as "ggpo: event <code>".
+$script:GgpoDisconnected = 1004
+
+class E2eSummary {
+    [int]$Rollbacks; [int]$Deepest; [int]$Replayed; [int]$Held; [int]$Refused; [int]$Finals
+    [int]$Desync = -1                   # the first desynced frame, -1 = none
+    [double]$SlowestMs; [int]$Ch3Inputs
+}
+
+# One battle as one instance logged it: the lines from its start line up to the next battle's.
+class E2eBattle {
+    [int]$Number
+    [bool]$Started; [int]$Members; [int[]]$Machines = @(); [int[]]$Spectators = @(); [int]$Delay = -1; [string]$Netcode = ''
+    [bool]$Over; [int]$Frames; [int]$RoundsA; [int]$RoundsB; [int]$Winner
+    [E2eSummary]$Summary
+    [System.Collections.Generic.SortedDictionary[int, string]]$Finals = [System.Collections.Generic.SortedDictionary[int, string]]::new()
+    [hashtable]$NativeSums = @{}        # "round/frame" -> checksum, the last value logged wins (I10)
+    [System.Collections.Generic.List[string]]$Desyncs = [System.Collections.Generic.List[string]]::new()
+    [int]$Disconnects
+    [System.Collections.Generic.List[string]]$PlanInvalid = [System.Collections.Generic.List[string]]::new()
+    [int]$PlanMissing
+
+    [string] Result() { return "rounds $($this.RoundsA)-$($this.RoundsB) winner $($this.Winner)" }
+}
+
+class E2eBridgeStats { [long]$Sent; [long]$Dropped; [double]$DelayedMsMean; [string]$Source }
+
+class E2eInstance {
+    [int]$Index
+    [int]$Seat = -1                     # from "online: seat", else the plan's
+    [System.Collections.Generic.SortedDictionary[int, E2eBattle]]$Battles = [System.Collections.Generic.SortedDictionary[int, E2eBattle]]::new()
+    [E2eBattle]$Outside = [E2eBattle]@{ Number = 0 }   # lines before the first battle
+    [int]$SessionStarts
+    [int[]]$ModifyLines = @()           # xlive.log line numbers of XSessionModify
+    [E2eBridgeStats]$Bridge
+    # From the harness (results.json).
+    [bool]$Dropped                      # killed on purpose by the flow
+    [int]$DropXliveMark = -1            # xlive.log line count when another instance was dropped
+    [bool]$ExitedEarly
+    [string]$ExitDetail = ''
+    [string[]]$Dumps = @()
+    [hashtable]$BattleSeconds = @{}     # battle number -> wall seconds from start to over
+
+    [E2eBattle] Battle([int]$n) {
+        if (-not $this.Battles.ContainsKey($n)) { $this.Battles[$n] = [E2eBattle]@{ Number = $n } }
+        return $this.Battles[$n]
+    }
+    [bool] Spectates([E2eBattle]$b) { return $this.Seat -ge 0 -and $b.Spectators -contains $this.Seat }
+}
+
+# One I7 rule as the origin bridge applies it.
+class E2eLinkRule {
+    [string]$Origin = '*'               # the seat whose bridge applies it ('*' = the hub, for every member)
+    [string]$Target = '*'
+    [string]$Class = 'all'
+    [double]$DelayMs; [double]$JitterMs; [double]$LossPct; [int]$DropEvery; [bool]$Outage
+
+    [bool] Covers([int]$from, [int]$to, [string[]]$classes) {
+        return ($this.Origin -eq '*' -or [int]$this.Origin -eq $from) -and ($this.Target -eq '*' -or [int]$this.Target -eq $to) -and
+            $this.Class -in $classes
+    }
+    [bool] Impairs() { return $this.DelayMs -gt 0 -or $this.JitterMs -gt 0 -or $this.LossPct -gt 0 -or $this.DropEvery -gt 0 -or $this.Outage }
+}
+
+class E2eCell {
+    [string]$Scenario; [string]$Name
+    [int]$Battles                       # matches every instance must finish
+    [bool]$ExpectHeld                   # held frames allowed (the matrix's --expect-held rows)
+    [int]$DropInstance = -1             # the instance a drop scenario kills
+    [int]$DropBattle                    # the battle it dies in: that one and later need no "over"
+    [bool]$DropLobby                    # the others must get back to the lobby (their session is modified again)
+    [E2eLinkRule[]]$Rules = @()
+    [bool]$NativeSumsRequired           # U13: native checksums are informational until shown to agree
+    [double]$BaselineSeconds            # the unimpaired run's battle wall time, 0 = unknown
+}
+
+class E2eCheck {
+    [string]$Name; [string]$Measured; [string]$Limit; [bool]$Ok
+    [string]$Kind = 'gate'              # gate, validity, info
+}
+
+# --- parsing -----------------------------------------------------------------------------------------------------
+
+function Get-SeatList([string]$token) { , [int[]]@([regex]::Matches($token, '\d+') | ForEach-Object { [int]$_.Value }) }
+
+function ConvertFrom-E2eImpair {
+    <# Parses an I7 config into rules. -Origin is the seat whose bridge runs it ('*' for the hub). #>
+    param([AllowEmptyString()][string]$Config, [string]$Origin = '*')
+    $rules = [System.Collections.Generic.List[E2eLinkRule]]::new()
+    if (-not $Config) { return , $rules.ToArray() }
+    foreach ($text in $Config -split ';' | ForEach-Object Trim | Where-Object { $_ }) {
+        if ($text -notmatch '^(\*|\d+)\s*:\s*(.+)$') { throw "impair rule '$text': needs <seat|*>:<key=value,...>" }
+        $rule = [E2eLinkRule]@{ Origin = $Origin; Target = $Matches[1] }
+        foreach ($kv in $Matches[2] -split ',' | ForEach-Object Trim) {
+            $k, $v = $kv -split '=', 2
+            switch ($k) {
+                'class' { if ($v -notin 'vdp', 'udp', 'ggpo', 'tcp', 'all') { throw "impair rule '$text': class '$v'" }; $rule.Class = $v }
+                'delay' { $rule.DelayMs = [double]$v }
+                'jitter' { $rule.JitterMs = [double]$v }
+                'loss' { $rule.LossPct = [double]$v }
+                'drop_every' { $rule.DropEvery = [int]$v }
+                'outage' { if ($v -notmatch '^\d+\+\d+$') { throw "impair rule '$text': outage=<at_ms>+<len_ms>" }; $rule.Outage = $true }
+                default { throw "impair rule '$text': unknown key '$k'" }
+            }
+        }
+        $rules.Add($rule)
+    }
+    return , $rules.ToArray()
+}
+
+function ConvertFrom-E2eSidecarLog {
+    <# Groups a sidecar log (sfxt.log) into battles. #>
+    param([Parameter(Mandatory)][int]$Index, [AllowEmptyCollection()][string[]]$Lines = @(), [int]$Seat = -1)
+    $inst = [E2eInstance]@{ Index = $Index; Seat = $Seat }
+    $current = $inst.Outside
+    foreach ($line in $Lines) {
+        if ($line -match '^e2e: battle (\d+) start: members (\d+) machines (\S*) spectators (\S*) delay (-?\d+) netcode (native|ggpo)') {
+            $current = $inst.Battle([int]$Matches[1])
+            $current.Started = $true; $current.Members = [int]$Matches[2]
+            $current.Machines = Get-SeatList $Matches[3]; $current.Spectators = Get-SeatList $Matches[4]
+            $current.Delay = [int]$Matches[5]; $current.Netcode = $Matches[6]
+        } elseif ($line -match '^e2e: battle (\d+) over: frames (\d+) rounds (\d+)-(\d+) winner (-?\d+)') {
+            $b = $inst.Battle([int]$Matches[1])
+            $b.Over = $true; $b.Frames = [int]$Matches[2]; $b.RoundsA = [int]$Matches[3]; $b.RoundsB = [int]$Matches[4]
+            $b.Winner = [int]$Matches[5]
+        } elseif ($line -match '^e2e: battle (\d+) summary (\{.*\})\s*$') {
+            $j = $Matches[2] | ConvertFrom-Json -AsHashtable
+            $inst.Battle([int]$Matches[1]).Summary = [E2eSummary]@{
+                Rollbacks = $j['rollbacks']; Deepest = $j['deepest']; Replayed = $j['replayed']; Held = $j['held']; Refused = $j['refused']
+                Finals = $j['finals']; Desync = if ($null -ne $j['desync']) { $j['desync'] } else { -1 }
+                SlowestMs = $j['slowest_ms']; Ch3Inputs = $j['ch3_inputs']
+            }
+        } elseif ($line -match '^net: final frame (\d+) checksum ([0-9a-fA-F]+)') {
+            $frame = [int]$Matches[1]
+            $sum = $Matches[2].ToLowerInvariant()
+            if ($current.Finals.ContainsKey($frame) -and $current.Finals[$frame] -ne $sum) {
+                $current.Desyncs.Add("final frame $frame logged twice: $($current.Finals[$frame]) then $sum")
+            }
+            $current.Finals[$frame] = $sum
+        } elseif ($line -match '^net: native round (\d+) frame (\d+) checksum (\S+)') {
+            $current.NativeSums["$($Matches[1])/$($Matches[2])"] = $Matches[3].ToLowerInvariant()
+        } elseif ($line -match '^DESYNC:' -or $line -match '^ggpo: CHECKSUM MISMATCH') {
+            $current.Desyncs.Add($line)
+        } elseif ($line -match '^ggpo: event (\d+)') {
+            if ([int]$Matches[1] -eq $script:GgpoDisconnected) { $current.Disconnects++ }
+        } elseif ($line -match '^net: battle plan invalid\s*(.*)') {
+            $current.PlanInvalid.Add($Matches[1])
+        } elseif ($line -match '^net: member \d+ missing from battle plan') {
+            $current.PlanMissing++
+        } elseif ($line -match '^online: seat (\d+) gen \d+') {
+            $inst.Seat = [int]$Matches[1]
+        }
+    }
+    return $inst
+}
+
+function Add-E2eXliveLog {
+    <# Adds what the verdict needs from xlive.log: session starts and the XSessionModify line numbers. #>
+    param([Parameter(Mandatory)][E2eInstance]$Instance, [AllowEmptyCollection()][string[]]$Lines = @())
+    $modify = [System.Collections.Generic.List[int]]::new()
+    for ($i = 0; $i -lt $Lines.Count; $i++) {
+        if ($Lines[$i] -match 'xlive: XSessionStart\b') { $Instance.SessionStarts++ }
+        elseif ($Lines[$i] -match 'xlive: XSessionModify\b') { $modify.Add($i) }
+    }
+    $Instance.ModifyLines = $modify.ToArray()
+}
+
+function ConvertFrom-E2eBridgeLog {
+    <# The bridge's STATS line (I5, printed at exit), or $null. #>
+    param([AllowEmptyCollection()][string[]]$Lines = @(), [string]$Source = 'bridge')
+    $line = @($Lines | Where-Object { $_ -match '^STATS sent \d+ dropped \d+ delayed_ms_mean' }) | Select-Object -Last 1
+    if (-not $line -or $line -notmatch '^STATS sent (\d+) dropped (\d+) delayed_ms_mean ([0-9.]+)') { return $null }
+    [E2eBridgeStats]@{ Sent = [long]$Matches[1]; Dropped = [long]$Matches[2]; DelayedMsMean = [double]$Matches[3]; Source = $Source }
+}
+
+# --- the criteria ------------------------------------------------------------------------------------------------
+
+# L and J of TEST_PLAN §4.3 for one instance: the worst one-way delay and jitter, in frames, over its links to the
+# other members, counting only the rules that touch the battle's traffic.
+function Get-E2eLinkFrames([E2eCell]$cell, [E2eInstance]$inst, [int[]]$otherSeats, [string]$netcode) {
+    $classes = if ($netcode -eq 'ggpo') { 'all', 'ggpo' } else { 'all', 'vdp', 'udp', 'tcp' }
+    $delay = 0.0; $jitter = 0.0; $loss = 0.0
+    foreach ($r in $cell.Rules) {
+        foreach ($o in $otherSeats) {
+            if ($r.Covers($inst.Seat, $o, $classes) -or $r.Covers($o, $inst.Seat, $classes)) {
+                $delay = [math]::Max($delay, $r.DelayMs); $jitter = [math]::Max($jitter, $r.JitterMs); $loss = [math]::Max($loss, $r.LossPct)
+            }
+        }
+    }
+    @{ L = [int][math]::Ceiling($delay / $script:FrameMs); J = [int][math]::Ceiling($jitter / $script:FrameMs); LossBump = [int]($loss -gt 0) }
+}
+
+# verdict.json is read by machines: numbers with a '.' whatever the PC's culture.
+function Format-Inv([string]$format) { [string]::Format([cultureinfo]::InvariantCulture, $format, [object[]]$args) }
+
+function New-E2eCheck([string]$name, $measured, $limit, [bool]$ok, [string]$kind = 'gate') {
+    [E2eCheck]@{ Name = $name; Measured = [string]$measured; Limit = [string]$limit; Ok = $ok; Kind = $kind }
+}
+
+# The battles an instance must finish: all of the cell's, or the ones before the drop.
+function Get-E2eExpectedBattles([E2eCell]$cell) {
+    $last = if ($cell.DropInstance -ge 0) { $cell.DropBattle - 1 } else { $cell.Battles }
+    if ($last -lt 1) { return , [int[]]@() }
+    , [int[]](1..$last)
+}
+
+function Get-E2eDesyncChecks([E2eCell]$cell, [E2eInstance[]]$instances) {
+    foreach ($inst in $instances) {
+        $lines = @($inst.Outside.Desyncs) + @($inst.Battles.Values | ForEach-Object { $_.Desyncs })
+        $summaries = @($inst.Battles.Values | Where-Object { $_.Summary -and $_.Summary.Desync -ge 0 })
+        $n = $lines.Count + $summaries.Count
+        $first = if ($lines) { $lines[0] } elseif ($summaries) { "battle $($summaries[0].Number) summary desync $($summaries[0].Summary.Desync)" } else { '' }
+        New-E2eCheck "i$($inst.Index) desync" ($(if ($n) { "$n ($first)" } else { 0 })) 0 ($n -eq 0)
+    }
+    $numbers = @($instances | ForEach-Object { $_.Battles.Keys }) | Sort-Object -Unique
+    foreach ($b in $numbers) {
+        $logged = @($instances | Where-Object { $_.Battles.ContainsKey($b) } | ForEach-Object { $_.Battles[$b] })
+        if ($logged.Count -lt 2) { continue }
+        foreach ($kind in 'final', 'native') {
+            $values = @{}
+            foreach ($battle in $logged) {
+                $pairs = if ($kind -eq 'final') { $battle.Finals.GetEnumerator() } else { $battle.NativeSums.GetEnumerator() }
+                foreach ($p in $pairs) {
+                    if (-not $values.ContainsKey($p.Key)) { $values[$p.Key] = [System.Collections.Generic.HashSet[string]]::new() }
+                    [void]$values[$p.Key].Add($p.Value)
+                }
+            }
+            if (-not $values.Count) { continue }
+            $conflicts = @($values.GetEnumerator() | Where-Object { $_.Value.Count -gt 1 } | ForEach-Object Key | Sort-Object { if ($_ -is [int]) { $_ } else { [int]($_ -split '/')[0] * 1000000 + [int]($_ -split '/')[1] } })
+            $what = if ($conflicts) { "$($conflicts.Count) of $($values.Count) (first $($conflicts[0]))" } else { "0 of $($values.Count)" }
+            if ($kind -eq 'final') {
+                New-E2eCheck "battle $b finals agree" $what '0 differing frames' ($conflicts.Count -eq 0)
+            } else {
+                $gate = if ($cell.NativeSumsRequired) { 'gate' } else { 'info' }
+                New-E2eCheck "battle $b native checksums agree" $what '0 differing (round, frame)' ($conflicts.Count -eq 0) $gate
+            }
+        }
+    }
+}
+
+function Get-E2eCompletionChecks([E2eCell]$cell, [E2eInstance[]]$instances) {
+    $expected = Get-E2eExpectedBattles $cell
+    foreach ($inst in $instances) {
+        $missing = @($expected | Where-Object { -not ($inst.Battles.ContainsKey($_) -and $inst.Battles[$_].Over) })
+        $measured = "over for $($expected.Count - $missing.Count) of $($expected.Count)" + $(if ($missing) { " (missing $($missing -join ','))" } else { '' })
+        New-E2eCheck "i$($inst.Index) completion" $measured "$($expected.Count) battles over" ($missing.Count -eq 0)
+    }
+    foreach ($b in $expected) {
+        $results = @($instances | Where-Object { $_.Battles.ContainsKey($b) -and $_.Battles[$b].Over } | ForEach-Object { $_.Battles[$b].Result() } | Sort-Object -Unique)
+        if ($results.Count -gt 1) { New-E2eCheck "battle $b same result" ($results -join ' / ') 'one result' $false }
+        elseif ($results.Count -eq 1) { New-E2eCheck "battle $b same result" $results[0] 'one result' $true }
+    }
+    if ($cell.BaselineSeconds -gt 0) {
+        $factor = if ($cell.ExpectHeld) { $script:WallFactorHeld } else { $script:WallFactor }
+        foreach ($inst in $instances) {
+            foreach ($p in $inst.BattleSeconds.GetEnumerator()) {
+                $limit = $factor * $cell.BaselineSeconds
+                New-E2eCheck "i$($inst.Index) battle $($p.Key) wall time" (Format-Inv '{0:0.0} s' $p.Value) (Format-Inv '<= {0:0.0} s' $limit) ([double]$p.Value -le $limit)
+            }
+        }
+    }
+}
+
+function Get-E2eRollbackChecks([E2eCell]$cell, [E2eInstance[]]$instances) {
+    $seats = @($instances | ForEach-Object Seat)
+    foreach ($inst in $instances) {
+        $needRollbacks = $false
+        $rollbacks = 0
+        foreach ($battle in $inst.Battles.Values) {
+            $tag = "i$($inst.Index) battle $($battle.Number)"
+            if ($battle.Over -and -not $battle.Started) { New-E2eCheck "$tag start line" 'missing' 'present' $false }
+            foreach ($why in $battle.PlanInvalid) { New-E2eCheck "$tag battle plan" "invalid: $why" 'valid' $false }
+            if ($battle.PlanMissing) { New-E2eCheck "$tag battle plan members" "$($battle.PlanMissing) missing" 'all' $false 'info' }
+            if ($battle.Over -and -not $battle.Summary) { New-E2eCheck "$tag summary" 'missing' 'present' $false; continue }
+            if (-not $battle.Summary) { continue }
+            $s = $battle.Summary
+            New-E2eCheck "$tag refused rollbacks" $s.Refused 0 ($s.Refused -eq 0)
+            if ($s.SlowestMs -gt $script:SlowFrameMs) { New-E2eCheck "$tag slowest frame" (Format-Inv '{0:0.0} ms' $s.SlowestMs) "<= $($script:SlowFrameMs) ms" $false 'info' }
+            if ($battle.Netcode -ne 'ggpo') { continue }
+
+            New-E2eCheck "$tag ch3 inputs" $s.Ch3Inputs 0 ($s.Ch3Inputs -eq 0)
+            $others = @($seats | Where-Object { $_ -ne $inst.Seat })
+            $f = Get-E2eLinkFrames $cell $inst $others 'ggpo'
+            $d = [math]::Max(0, $battle.Delay)
+            $bound = [math]::Min($script:MaxRollbackDepth, [math]::Max(0, $f.L + $f.J - $d) + 2 + $f.LossBump)
+            New-E2eCheck "$tag rollback depth" $s.Deepest "<= $bound (L $($f.L) J $($f.J) d $d)" ($s.Deepest -le $bound)
+            if ($f.L + $f.J -gt $d) { $needRollbacks = $true }
+            $rollbacks += $s.Rollbacks
+
+            $heldExpected = $cell.ExpectHeld -or ($f.L + $f.J -gt $d + $script:HeldSlackFrames)
+            $counted = [math]::Max(0, $battle.Frames - $script:HeldGraceFrames)
+            $heldLimit = [math]::Floor($script:HeldShare * $counted)
+            if ($heldExpected) { New-E2eCheck "$tag held frames" $s.Held 'any (expect held)' $true 'info' }
+            else { New-E2eCheck "$tag held frames" $s.Held "<= $heldLimit" ($s.Held -le $heldLimit) }
+
+            if ($battle.Over -and -not $inst.Spectates($battle)) {
+                $want = [math]::Floor($battle.Frames / 10)
+                if ($want -gt 0) {
+                    $have = @($battle.Finals.Keys | Where-Object { $_ -le $battle.Frames }).Count
+                    $share = $have / $want
+                    New-E2eCheck "$tag finals coverage" (Format-Inv '{0:0.0} % ({1} of {2})' (100 * $share) $have $want) (Format-Inv '>= {0:0} %' (100 * $script:FinalsCoverage)) ($share -ge $script:FinalsCoverage)
+                }
+            }
+        }
+        if ($needRollbacks) {
+            New-E2eCheck "i$($inst.Index) rollbacks exercised" $rollbacks '> 0 (L + J > d)' ($rollbacks -gt 0) 'validity'
+        }
+    }
+}
+
+function Get-E2eHealthChecks([E2eCell]$cell, [E2eInstance[]]$instances) {
+    foreach ($inst in $instances) {
+        $tag = "i$($inst.Index)"
+        $problems = @()
+        if ($inst.Dumps) { $problems += "$($inst.Dumps.Count) dump(s): $($inst.Dumps -join ', ')" }
+        if ($inst.ExitedEarly -and -not $inst.Dropped) { $problems += "exited early $($inst.ExitDetail)".Trim() }
+        New-E2eCheck "$tag process health" ($(if ($problems) { $problems -join '; ' } else { 'ok' })) 'no crash, no early exit' (-not $problems)
+
+        $disconnects = $inst.Outside.Disconnects + (@($inst.Battles.Values | ForEach-Object Disconnects) | Measure-Object -Sum).Sum
+        if ($cell.DropInstance -lt 0) {
+            New-E2eCheck "$tag disconnects" $disconnects 0 ($disconnects -eq 0)
+        } elseif ($cell.DropLobby -and -not $inst.Dropped) {
+            # The members left behind must get back to the lobby: their host modifies the session again.
+            $after = @($inst.ModifyLines | Where-Object { $_ -ge $inst.DropXliveMark }).Count
+            New-E2eCheck "$tag back to the lobby after the drop" "$after XSessionModify after line $($inst.DropXliveMark)" '>= 1' ($inst.DropXliveMark -ge 0 -and $after -ge 1)
+        }
+    }
+}
+
+function Get-E2eBridgeChecks([E2eCell]$cell, [E2eBridgeStats[]]$stats) {
+    $impairing = @($cell.Rules | Where-Object { $_.Impairs() })
+    if (-not $impairing) { return }
+    if (-not $stats) { New-E2eCheck 'bridge stats' 'no STATS line' 'present (impaired run)' $false; return }
+    # A tolerance needs one model: every impairing rule the same, no outage or drop_every on top of the loss.
+    $models = @($impairing | ForEach-Object { "$($_.DelayMs)/$($_.JitterMs)/$($_.LossPct)/$($_.DropEvery)/$($_.Outage)/$($_.Class)" } | Sort-Object -Unique)
+    $r = $impairing[0]
+    foreach ($s in $stats) {
+        if ($models.Count -ne 1 -or $r.DropEvery -or $r.Outage -or $r.Class -ne 'all') {
+            New-E2eCheck "$($s.Source) stats" "sent $($s.Sent) dropped $($s.Dropped)" 'present (mixed rules: no band)' ($s.Sent -gt 0) 'info'
+            continue
+        }
+        # The jitter draw is uniform over 0..jitter ms, so the delivered mean is delay + jitter/2.
+        $wantDelay = $r.DelayMs + $r.JitterMs / 2
+        $band = [math]::Max($script:StatsTolerance * $wantDelay, $script:StatsDelayFloorMs)
+        New-E2eCheck "$($s.Source) delay" (Format-Inv '{0:0.0} ms' $s.DelayedMsMean) (Format-Inv '{0:0.0} +- {1:0.0} ms' $wantDelay $band) ([math]::Abs($s.DelayedMsMean - $wantDelay) -le $band)
+        if ($r.LossPct -gt 0 -and $s.Sent -gt 0) {
+            $p = $r.LossPct / 100
+            # 10 % of the loss, or 3 standard deviations of a binomial over the packets sent when that is wider.
+            $tol = [math]::Max($script:StatsTolerance * $p, 3 * [math]::Sqrt($p * (1 - $p) / $s.Sent))
+            $got = $s.Dropped / $s.Sent
+            New-E2eCheck "$($s.Source) loss" (Format-Inv '{0:0.00} %' (100 * $got)) (Format-Inv '{0:0.00} +- {1:0.00} %' (100 * $p) (100 * $tol)) ([math]::Abs($got - $p) -le $tol)
+        }
+    }
+}
+
+function Get-E2eVerdict {
+    <#
+    Applies TEST_PLAN §4.3 to the parsed instances of one cell. Returns
+    @{ status = pass|fail|invalid; passed; checks = E2eCheck[] }.
+    #>
+    param(
+        [Parameter(Mandatory)][E2eCell]$Cell,
+        [Parameter(Mandatory)][E2eInstance[]]$Instances,
+        [E2eBridgeStats[]]$BridgeStats = @()
+    )
+    $checks = @(
+        Get-E2eDesyncChecks $Cell $Instances
+        Get-E2eCompletionChecks $Cell $Instances
+        Get-E2eRollbackChecks $Cell $Instances
+        Get-E2eHealthChecks $Cell $Instances
+        Get-E2eBridgeChecks $Cell $BridgeStats
+    )
+    $status = if (@($checks | Where-Object { $_.Kind -eq 'gate' -and -not $_.Ok })) { 'fail' }
+    elseif (@($checks | Where-Object { $_.Kind -eq 'validity' -and -not $_.Ok })) { 'invalid' }
+    else { 'pass' }
+    @{ status = $status; passed = $status -eq 'pass'; checks = [E2eCheck[]]$checks }
+}
+
+# --- a run folder ------------------------------------------------------------------------------------------------
+
+function Read-E2eLines([string]$path) {
+    if (Test-Path -LiteralPath $path) { , [string[]]@(Get-Content -LiteralPath $path) } else { , [string[]]@() }
+}
+
+function ConvertTo-E2eCell([hashtable]$plan) {
+    $rules = [System.Collections.Generic.List[E2eLinkRule]]::new()
+    foreach ($r in @($plan['impair'])) { if ($r) { $rules.AddRange([E2eLinkRule[]](ConvertFrom-E2eImpair $r.config $r.origin)) } }
+    [E2eCell]@{
+        Scenario = $plan.scenario; Name = $plan.cell; Battles = $plan.battles; ExpectHeld = [bool]$plan['expectHeld']
+        DropInstance = if ($null -ne $plan['drop']) { $plan.drop.instance } else { -1 }
+        DropBattle = if ($null -ne $plan['drop']) { $plan.drop.battle } else { 0 }
+        DropLobby = $null -ne $plan['drop'] -and [bool]$plan.drop['lobby']
+        Rules = $rules.ToArray(); NativeSumsRequired = [bool]$plan['nativeSumsRequired']
+        BaselineSeconds = if ($plan['baselineSeconds']) { $plan.baselineSeconds } else { 0 }
+    }
+}
+
+function Read-E2eRun {
+    <#
+    Reads a run folder (Invoke-E2e.ps1): plan.json, results.json when the run got that far, and each instance's
+    data\sfxt.log, data\xlive.log and data\bridge.log, plus hub.log. Returns @{ cell; instances; bridgeStats }.
+    #>
+    param([Parameter(Mandatory)][string]$Run)
+    $plan = Get-Content -LiteralPath (Join-Path $Run 'plan.json') -Raw | ConvertFrom-Json -AsHashtable
+    $resultsPath = Join-Path $Run 'results.json'
+    $results = if (Test-Path -LiteralPath $resultsPath) { Get-Content -LiteralPath $resultsPath -Raw | ConvertFrom-Json -AsHashtable } else { $null }
+    $stats = [System.Collections.Generic.List[E2eBridgeStats]]::new()
+    $hub = ConvertFrom-E2eBridgeLog (Read-E2eLines (Join-Path $Run 'hub.log')) 'hub'
+    if ($hub) { $stats.Add($hub) }
+    $instances = foreach ($p in $plan.instances) {
+        $data = Join-Path $Run "i$($p.index)\data"
+        $inst = ConvertFrom-E2eSidecarLog -Index $p.index -Lines (Read-E2eLines "$data\sfxt.log") -Seat $(if ($null -ne $p['seat']) { $p.seat } else { -1 })
+        Add-E2eXliveLog $inst (Read-E2eLines "$data\xlive.log")
+        $bridge = ConvertFrom-E2eBridgeLog (Read-E2eLines "$data\bridge.log") "i$($p.index) bridge"
+        if ($bridge) { $stats.Add($bridge) }
+        $r = if ($results) { @($results.instances | Where-Object { $_.index -eq $p.index })[0] } else { $null }
+        if ($r) {
+            $inst.Dropped = [bool]$r['dropped']
+            $inst.DropXliveMark = if ($null -ne $r['dropXliveMark']) { $r.dropXliveMark } else { -1 }
+            $inst.ExitedEarly = [bool]$r['exitedEarly']
+            $inst.ExitDetail = [string]$r['exitDetail']
+            $inst.Dumps = @($r['dumps'] | Where-Object { $_ })
+            if ($r['battleSeconds']) { foreach ($k in $r.battleSeconds.Keys) { $inst.BattleSeconds[[int]$k] = [double]$r.battleSeconds[$k] } }
+        }
+        $inst
+    }
+    @{ cell = ConvertTo-E2eCell $plan; instances = [E2eInstance[]]@($instances); bridgeStats = $stats.ToArray() }
+}
+
+function Format-E2eVerdict {
+    <# One line per check, for the console. #>
+    param([Parameter(Mandatory)][hashtable]$Verdict)
+    foreach ($c in $Verdict.checks) {
+        $mark = if ($c.Ok) { 'ok  ' } elseif ($c.Kind -eq 'info') { 'note' } elseif ($c.Kind -eq 'validity') { 'INV ' } else { 'FAIL' }
+        '{0} {1}: {2} (limit {3})' -f $mark, $c.Name, $c.Measured, $c.Limit
+    }
+    "verdict: $($Verdict.status)"
+}
+
+Export-ModuleMember -Function ConvertFrom-E2eImpair, ConvertFrom-E2eSidecarLog, Add-E2eXliveLog, ConvertFrom-E2eBridgeLog,
+    Get-E2eVerdict, Read-E2eRun, ConvertTo-E2eCell, Format-E2eVerdict
