@@ -8,7 +8,6 @@
 #include "Session.hxx"
 
 #include <algorithm>
-#include <atomic>
 #include <cstring>
 #include <deque>
 #include <mutex>
@@ -60,7 +59,6 @@ private:
 };
 
 Inbox g_inbox;
-std::atomic<HANDLE> g_session{nullptr};
 
 void Fill(EmberNetMember& out, const MemberRecord& member) {
 	out = EmberNetMember{};
@@ -77,8 +75,6 @@ void Fill(EmberNetMember& out, const MemberRecord& member) {
 } // namespace
 
 ITransportListener& LineInbox() { return g_inbox; }
-
-void SessionCreated(HANDLE session) { g_session.store(session, std::memory_order_release); }
 
 } // namespace xlive::dll
 
@@ -140,8 +136,9 @@ extern "C" int __cdecl EmberNet_PortBase(void) {
 
 extern "C" int __cdecl EmberNet_SessionStarts(void) {
 	Context* context = Context::Current();
-	const HANDLE session = xlive::dll::g_session.load(std::memory_order_acquire);
-	if (!context || !context->sessions || !session) return 0;
+	if (!context || !context->sessions) return 0;
+	const HANDLE session = context->sessions->LastCreated();
+	if (!session) return 0;
 	const std::optional<xlive::LocalSession> s = context->sessions->SessionOf(session);
 	return s && !s->deleted ? static_cast<int>(s->startCount) : 0;
 }

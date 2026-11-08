@@ -17,7 +17,4 @@ void LoadCompatRoutes();
 // the process Context from XLiveInitializeEx on.
 ITransportListener& LineInbox();
 
-// The session EmberNet_SessionStarts counts: the last one XSessionCreate handed out.
-void SessionCreated(HANDLE session);
-
 } // namespace xlive::dll

@@ -9,5 +9,6 @@ sfxt_add_unit_test(NAME SfxtSidecarInstance LABELS unit
         "${SFXT_SIDECAR_SRC}/EmberNetClient.cxx"
     STD 17 TIMEOUT 15)
 foreach(test SfxtMultiInstancePatch SfxtSidecarInstance)
-    target_include_directories(${test}Test PRIVATE "${SFXT_SIDECAR_SRC}" "${SFXT_ROOT}/src/xlive/include")
+    target_include_directories(${test}Test PRIVATE "${SFXT_SIDECAR_SRC}" "${SFXT_ROOT}/src/xlive/include"
+        "${SFXT_ROOT}/src/xlive/core")
 endforeach()

@@ -7,18 +7,15 @@
 // the named Ember_<Name> is a naked one-instruction jump to the thunk, which leaves the stack as the caller built it.
 #include "Api.hxx"
 #include "Dll.hxx"
-#include "Session.hxx"
 
 #include <cstddef>
-#include <tuple>
+#include <iterator>
 
 namespace xlive::dll {
 namespace {
 
 constexpr int kOrdinalXCloseHandle = 5251;
 constexpr int kOrdinalXEnumerate = 5256;
-constexpr int kOrdinalXSessionCreate = 5300;
-constexpr size_t kXSessionCreateHandleArg = 7;   // HANDLE* ph, the last of its 8 parameters
 
 // What one argument takes on an x86 stack: a whole number of 4-byte slots (WORD and BYTE widen, XNKID and ULONGLONG
 // take two).
@@ -34,16 +31,7 @@ struct Thunk<Ordinal, Api> {
 
 	static R __stdcall Call(A... args) {
 		if constexpr (Ordinal == kOrdinalXCloseHandle || Ordinal == kOrdinalXEnumerate) LoadCompatRoutes();
-		if constexpr (Ordinal == kOrdinalXSessionCreate) {
-			R result = Api(args...);
-			HANDLE* handle = std::get<kXSessionCreateHandleArg>(std::tie(args...));
-			if (result == ERROR_SUCCESS || result == ERROR_IO_PENDING) {
-				if (handle) SessionCreated(*handle);
-			}
-			return result;
-		} else {
-			return Api(args...);
-		}
+		return Api(args...);
 	}
 };
 
