@@ -820,6 +820,8 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
   - PL units (already present);
   - `build.ps1`;
   - the offline lab regression as in SC3;
+  - a high-bit case: a local pad with a bit above 16 set gives the same checksums on every machine (each slot,
+    local ones included, is fed from `UnpackSlotPads` of `ggpo_synchronize_input`, PadPack.hxx);
   - `SFXT_GGPO=8` SyncTest still runs on a forced Versus.
 - **Pass:** builds; no offline regression. Online validation is M3.
 - **Game:** yes (the regression only).

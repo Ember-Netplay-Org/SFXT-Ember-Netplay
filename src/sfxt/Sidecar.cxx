@@ -23,6 +23,7 @@
 #include <deque>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <random>
 #include <string>
 #include <thread>
@@ -44,6 +45,7 @@
 #include "Reports.hxx"
 #include "Room.hxx"
 #include "Version.hxx"
+#include "net/DelayChoice.hxx"
 #include "Sfxt.hxx"
 #include "RoomOverlay.hxx"
 
@@ -142,9 +144,10 @@ BYTE* g_timeState; // this battle's (one reference to it is kept, below), for th
 // won, matches played, wins, rounds played, rounds won (+0x50), rounds lost, then finish types
 // (mapped from the first winner-stays test's matches).
 constexpr size_t kRoundsWon = 0x50;
+constexpr size_t kTeams = 0x74; // vector<Team> begin/end in the time state
 bool TeamTotals(long long (&totals)[2]) {
 	if (!g_timeState) return false;
-	auto* const* teams = reinterpret_cast<BYTE* const*>(g_timeState + 0x74);
+	auto* const* teams = reinterpret_cast<BYTE* const*>(g_timeState + kTeams);
 	if (!teams[0] || teams[1] - teams[0] < static_cast<ptrdiff_t>(2 * kTeamSize)) return false;
 	for (int side = 0; side < 2; ++side) {
 		totals[side] = *reinterpret_cast<const int*>(teams[0] + side * kTeamSize + kRoundsWon);
@@ -186,7 +189,7 @@ template <class F> void ForEachExtra(System& system, F&& f) {
 				f(time + kRoundsPlayed, 4);
 				f(time + kHistoryBegin, kHistoryEnd - kHistoryBegin); // history, then the match result
 				f(time + kCurrentRound, kCurrentRoundEnd - kCurrentRound);
-				auto* const* teams = reinterpret_cast<BYTE* const*>(time + 0x74); // vector begin, end
+				auto* const* teams = reinterpret_cast<BYTE* const*>(time + kTeams);
 				for (BYTE* team = teams[0]; team && team < teams[1]; team += kTeamSize) f(team + kTeamBegin, kTeamEnd - kTeamBegin);
 			}
 			return;
@@ -895,7 +898,7 @@ void ReadBridge(HANDLE out, int gen) {
 			g_bridgeConnected = true; // in the room: the host (or this host's own bridge) gave xlive its seat
 			Log("bridge: %s", line.c_str());
 		} else if (!line.empty()) {
-			if (line.find("connected") != std::string::npos) g_bridgeConnected = true;
+			if (!g_bridgeNative && line.find("connected") != std::string::npos) g_bridgeConnected = true; // native: SEAT only
 			// Host: share the ticket instead. Join: the bridge gives up.
 			if (line.rfind("CODE-ERROR", 0) == 0)
 				g_netStatus = line.find("unavailable") != std::string::npos ? "room code service unavailable" : "no room with that code";
@@ -2274,19 +2277,22 @@ void OpenSession(bool host) {
 	// it from the median round trip the room's session measured to this peer, as UMvC3 Ember
 	// does: the one-way latency plus a frame, 2 to 4 frames, rollback covers the rest (Ember's
 	// bands gave 2-3 at 150-180 ms, rollbacks long enough to look teleporty). 2 before any
-	// ping. SFXT_DELAY=N overrides.
-	const char* delay = getenv("SFXT_DELAY");
-	std::vector<int> pings(g_pings, g_pings + (std::min)(g_pingCount, 16));
-	std::sort(pings.begin(), pings.end());
-	g_netDelay = delay ? atoi(delay) : RoomInputDelay() ? RoomInputDelay()
-	             : pings.empty() ? 2 : std::clamp(1 + (pings[pings.size() / 2] + 16) / 34, 2, 4);
+	// ping. SFXT_DELAY=N (0..8) overrides; anything else is ignored. The rules are PL's DelayChoice.
+	const char* delayEnv = getenv("SFXT_DELAY");
+	const std::optional<int> delayOverride = net::ParseDelayOverride(delayEnv);
+	if (delayEnv && !delayOverride)
+		Log("netplay: SFXT_DELAY=\"%s\" ignored (a whole number of frames, 0 to %d)", delayEnv, net::kMaxDelayOverride);
+	const net::DelayChoice d =
+	    net::ChooseDelay({delayOverride, RoomInputDelay(), {std::vector<int>(g_pings, g_pings + (std::min)(g_pingCount, 16))}});
+	g_netDelay = d.frames;
 	g_netWindow = {};
 	ggpo_set_frame_delay(g_ggpo, g_netLocalHandle, g_netDelay);
 	ggpo_set_disconnect_timeout(g_ggpo, 10000); // loading screens may not Present (no idle)
 	g_netMode = g_extra = true; // a rollback must restore the fighters' tail too
 	g_netStatus = host ? "hosting, waiting for P2..." : "joining, connecting...";
-	Log("netplay: %s, local port %d, remote %s:%d, delay %d (ping %d ms)", host ? "host P1" : "join P2", g_localPort, g_remoteIp,
-	    g_remotePort, g_netDelay, g_lastPing);
+	static constexpr const char* kDelaySources[] = {"SFXT_DELAY", "room", "auto", "no ping"};
+	Log("netplay: %s, local port %d, remote %s:%d, delay %d (%s, ping %d ms)", host ? "host P1" : "join P2", g_localPort, g_remoteIp,
+	    g_remotePort, g_netDelay, kDelaySources[static_cast<int>(d.source)], g_lastPing);
 }
 
 template <class F> void Attach(F& real, F hook, const char* name) {
@@ -2644,6 +2650,8 @@ void PeerSend(const std::string& line) {
 		return;
 	}
 	if (!g_bridgeIn) return;
+	// The native bridge takes only its control lines on stdin (I5); room lines and !pair are the legacy form's.
+	if (g_bridgeNative && line.rfind("!public", 0) != 0 && line.rfind("!private", 0) != 0 && line.rfind("!impair", 0) != 0) return;
 	DWORD wrote = 0;
 	WriteFile(g_bridgeIn, out.data(), static_cast<DWORD>(out.size()), &wrote, nullptr);
 }
@@ -2696,14 +2704,6 @@ int NetMatchWinner() {
 	}
 	const long long p1 = end[0] - g_teamStart[0], p2 = end[1] - g_teamStart[1];
 	Log("match: rounds won P1 %lld, P2 %lld", p1, p2);
-	// The blocks themselves, word by word, to map which word is the wins from test matches.
-	auto* const* teams = reinterpret_cast<BYTE* const*>(g_timeState + 0x74);
-	for (int side = 0; side < 2; ++side) {
-		std::string words;
-		const auto* word = reinterpret_cast<const int*>(teams[0] + side * kTeamSize + kTeamBegin);
-		for (size_t i = 0; i < (kTeamEnd - kTeamBegin) / 4; ++i) words += " " + std::to_string(word[i]);
-		Log("match: P%d team +0x%x..:%s", side + 1, static_cast<unsigned>(kTeamBegin), words.c_str());
-	}
 	return p1 == p2 ? -1 : p1 > p2 ? 0 : 1;
 }
 
