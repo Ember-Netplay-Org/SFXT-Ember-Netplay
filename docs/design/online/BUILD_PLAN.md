@@ -976,6 +976,19 @@ game's own Online Battle for the first time: `NetworkMode -> OnlineBattle`).
   xlive call or state before it) and answer it so the lobby opens.
 - **Tests.** Real game: room create -> lobby with no extra input, no benchmark dialog, no NET_0303.
 
+#### AUDIO: missing voices and audio problems (owner report, DEV, 2026-11-08 22:20)
+- **Seen.** Audio issues and missing voices in the SC2 smoke instance on DEV
+  (`D:\sfxt-re\tmp\sc2\inst1`, log `...\data\sfxt.log`; forced Versus, Ember xlive, fast boot, director override on).
+- **Leads.** (1) With Ember xlive the game shows `ID_DLG_DLC_0000/0001` (also in the FB run): content/DLC queries
+  are not answered, so DLC packs may not load; the owner's "unlock everything" decision needs Ember xlive to
+  serve the content packages (XLLN served them from `XLiveLessNess\dlc\43430FA5`). (2) The sidecar's sound
+  stubs (`g_stubSounds`, NetSimUpdate) after SC2/SC3's battle detection: they must be on only inside a netplay
+  battle's simulated frames. (3) Several test instances on one desktop.
+- **Experiment (test PC, one instance each):** stock game (game's own xlive, no sidecar) / Ember sidecar + the
+  game's xlive (`SFXT_XLIVE=game`) / Ember sidecar + Ember xlive; in each: menu sounds, character select voice,
+  a Versus round (voices, hit sounds, music). Log the sound Play calls and content queries per run. Fix the
+  cause; add a test (content enumeration lists the DLC packs; stubs off outside netplay frames).
+
 ### After the stable alpha (todos)
 - **WIKI**: the install/play guide and wiki (Windows, Steam Deck, the patch/version lining up, rooms,
   troubleshooting), generated from `docs/guides/` and published automatically (CI to the GitHub wiki of
