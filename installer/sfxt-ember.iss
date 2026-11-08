@@ -17,6 +17,9 @@ DisableDirPage=auto
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 UninstallDisplayName={#AppName}
+; The SFxT Ember mark (assets/brand, package DECK): the setup exe's own icon; the launcher carries it as a resource,
+; so the shortcuts and the uninstall entry show it too.
+SetupIconFile={#PackageDir}\assets\brand\sfxt-ember.ico
 UninstallDisplayIcon={app}\{#LauncherExe}
 LicenseFile={#PackageDir}\LICENSE.txt
 InfoBeforeFile={#PackageDir}\README.txt
@@ -34,12 +37,18 @@ CloseApplications=yes
 Name: "desktopicon"; Description: "A desktop shortcut"; GroupDescription: "Shortcuts:"
 
 [Files]
-; Everything scripts\package.ps1 staged: the launcher, the sidecar and its DLLs, the bridge, crashpad_handler.exe.
+; Everything scripts\package.ps1 staged: the launcher, Ember's xlive.dll, the sidecar and its DLLs, the bridge,
+; crashpad_handler.exe, SfxtPatch.exe.
 Source: "{#PackageDir}\*.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PackageDir}\*.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PackageDir}\README.txt"; DestDir: "{app}"; Flags: ignoreversion isreadme
 Source: "{#PackageDir}\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PackageDir}\THIRD_PARTY_NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
+; The Ember SFxT Patch: the launcher lines the game data up from patch\manifest.json beside it (EMBER_PATCH.md).
+Source: "{#PackageDir}\patch\*"; DestDir: "{app}\patch"; Flags: ignoreversion recursesubdirs
+Source: "{#PackageDir}\sfxt_patch.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#PackageDir}\PATCH_README.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#PackageDir}\assets\brand\*"; DestDir: "{app}\assets\brand"; Flags: ignoreversion
 
 [InstallDelete]
 ; The launcher's copy of the sidecar (it injects that one), so an update never runs the old one.
@@ -47,6 +56,8 @@ Type: files; Name: "{app}\SfxtSidecar.run.dll"
 
 [UninstallDelete]
 Type: files; Name: "{app}\SfxtSidecar.run.dll"
+; The overlay and reference.txt the launcher builds there.
+Type: filesandordirs; Name: "{app}\patch"
 
 [Icons]
 Name: "{userprograms}\{#AppName}"; Filename: "{app}\{#LauncherExe}"; WorkingDir: "{app}"

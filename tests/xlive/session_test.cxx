@@ -238,11 +238,13 @@ void DeleteWithoutOverlappedIsSynchronous() {
 		HANDLE h = nullptr;
 		// The shutdown path (byte_11C781C): no overlapped anywhere, every answer is the result.
 		CHECK_EQ(api::XSessionCreate(0x2F, 0, 5, 1, nullptr, &info, nullptr, &h), DWORD{ERROR_SUCCESS});
+		CHECK(xlive::CurrentSessions()->LastCreated() == h);
 		CHECK_EQ(api::XSessionStart(h, 0, nullptr), DWORD{ERROR_SUCCESS});
 		CHECK_EQ(api::XSessionDelete(h, nullptr), DWORD{ERROR_SUCCESS});
 		CHECK(api::XCloseHandle(h));
-		// Bad arguments are refused before anything happens.
+		// Bad arguments are refused before anything happens, and a refused Create is not the last one created.
 		CHECK_EQ(api::XSessionCreate(0x2F, 0, 5, 1, nullptr, nullptr, nullptr, &h), DWORD{ERROR_INVALID_PARAMETER});
+		CHECK(xlive::CurrentSessions()->LastCreated() == h);
 		CHECK_EQ(api::XSessionJoinRemote(reinterpret_cast<HANDLE>(0x1234), 0, nullptr, nullptr, nullptr),
 			DWORD{ERROR_INVALID_HANDLE});
 		// Stats are not kept, but the op completes.

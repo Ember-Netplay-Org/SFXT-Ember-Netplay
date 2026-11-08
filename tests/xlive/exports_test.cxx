@@ -1,0 +1,185 @@
+// SfxtXliveExports: Ember's built xlive.dll exports what the game imports, as Ordinals.inc says (BUILD_PLAN §3 XD).
+//   - exactly the 114 ordinals of the table, plus the 7 EmberNet exports by name (I6);
+//   - every F row is a forwarder to sfxt_xlive_compat.#<ordinal>, read from the export directory;
+//   - every I and S row is code in xlive.dll;
+//   - the six exports whose compat cleanup is wrong pop exactly their arguments: called through a raw __stdcall
+//     pointer, ESP is where it was (checked in inline asm, so the compiler cannot repair it).
+#include "XliveTypes.hxx"
+#include "test_support.hxx"
+
+#include <windows.h>
+
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <set>
+#include <string>
+
+namespace {
+
+enum class Kind { Forward, Ember };
+
+struct Row {
+	const char* name;
+	unsigned argBytes;
+	Kind kind;
+};
+
+const std::map<unsigned, Row>& Table() {
+	static const std::map<unsigned, Row> table = [] {
+		std::map<unsigned, Row> rows;
+#define XLIVE_ORDINAL(ord, Name, argBytes, cls) \
+	rows[ord] = Row{#Name, argBytes, #cls[0] == 'F' ? Kind::Forward : Kind::Ember};
+#include "Ordinals.inc"
+#undef XLIVE_ORDINAL
+		return rows;
+	}();
+	return table;
+}
+
+const char* const kEmberNet[] = {"EmberNet_Version", "EmberNet_Self", "EmberNet_Members", "EmberNet_SendLine",
+	"EmberNet_PollLine", "EmberNet_PortBase", "EmberNet_SessionStarts"};
+
+template <typename T>
+const T* At(HMODULE module, DWORD rva) {
+	return reinterpret_cast<const T*>(reinterpret_cast<const BYTE*>(module) + rva);
+}
+
+struct Export {
+	DWORD rva = 0;
+	std::string name;        // empty when exported by ordinal only
+	std::string forwardTo;   // the forwarder string, empty for code
+};
+
+std::map<unsigned, Export> ReadExports(HMODULE module) {
+	const auto* dos = At<IMAGE_DOS_HEADER>(module, 0);
+	const auto* nt = At<IMAGE_NT_HEADERS32>(module, dos->e_lfanew);
+	const IMAGE_DATA_DIRECTORY dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT];
+	CHECK(dir.VirtualAddress != 0);
+	const auto* exports = At<IMAGE_EXPORT_DIRECTORY>(module, dir.VirtualAddress);
+	const DWORD* functions = At<DWORD>(module, exports->AddressOfFunctions);
+	const DWORD* names = At<DWORD>(module, exports->AddressOfNames);
+	const WORD* nameOrdinals = At<WORD>(module, exports->AddressOfNameOrdinals);
+	std::map<unsigned, Export> out;
+	for (DWORD i = 0; i < exports->NumberOfFunctions; ++i) {
+		if (!functions[i]) continue;   // a hole in the ordinal range
+		Export e;
+		e.rva = functions[i];
+		// A forwarder's "address" is its string, inside the export directory (PE format).
+		if (e.rva >= dir.VirtualAddress && e.rva < dir.VirtualAddress + dir.Size) e.forwardTo = At<char>(module, e.rva);
+		out[exports->Base + i] = e;
+	}
+	for (DWORD i = 0; i < exports->NumberOfNames; ++i) out[exports->Base + nameOrdinals[i]].name = At<char>(module, names[i]);
+	return out;
+}
+
+// Calls fn as __stdcall with count DWORD arguments and returns how far ESP moved over the call: 0 when the callee
+// popped exactly what was pushed.
+int EspDrift(const void* fn, const DWORD* args, int count) {
+	int drift = 0;
+	__asm {
+		mov esi, args
+		mov ecx, count
+		mov edi, esp
+		lea eax, [esi + ecx * 4]
+	push_next:
+		test ecx, ecx
+		jz call_it
+		sub eax, 4
+		push dword ptr [eax]
+		dec ecx
+		jmp push_next
+	call_it:
+		call fn
+		mov eax, esp
+		sub eax, edi
+		mov drift, eax
+		mov esp, edi
+	}
+	return drift;
+}
+
+void CheckTable(HMODULE module) {
+	const std::map<unsigned, Export> exports = ReadExports(module);
+	std::set<std::string> emberNet(std::begin(kEmberNet), std::end(kEmberNet));
+	size_t named = 0;
+	for (const auto& [ordinal, e] : exports) {
+		if (emberNet.count(e.name)) {
+			CHECK(e.forwardTo.empty());
+			CHECK(!Table().count(ordinal));   // EmberNet never takes a GFWL ordinal
+			++named;
+			continue;
+		}
+		auto row = Table().find(ordinal);
+		if (row == Table().end()) {
+			std::fprintf(stderr, "unexpected export ordinal %u (%s)\n", ordinal, e.name.c_str());
+			CHECK(false);
+		}
+		CHECK_EQ(e.name, std::string(row->second.name));
+		if (row->second.kind == Kind::Forward) {
+			CHECK_EQ(e.forwardTo, "sfxt_xlive_compat.#" + std::to_string(ordinal));
+		} else {
+			CHECK(e.forwardTo.empty());
+			CHECK(GetProcAddress(module, MAKEINTRESOURCEA(ordinal)) != nullptr);
+		}
+	}
+	CHECK_EQ(named, std::size(kEmberNet));
+	CHECK_EQ(exports.size(), Table().size() + std::size(kEmberNet));
+	CHECK_EQ(Table().size(), size_t{114});
+	for (const auto& [ordinal, row] : Table()) CHECK(exports.count(ordinal));
+}
+
+void CheckStack(HMODULE module) {
+	auto fn = [module](unsigned ordinal) {
+		const void* f = reinterpret_cast<const void*>(GetProcAddress(module, MAKEINTRESOURCEA(ordinal)));
+		CHECK(f != nullptr);
+		return f;
+	};
+	auto argDwords = [](unsigned ordinal) { return static_cast<int>(Table().at(ordinal).argBytes / 4); };
+
+	char text[32] = {};
+	const DWORD inAddrToString[] = {0x0100007F, reinterpret_cast<DWORD>(text), sizeof text};   // 62
+	CHECK_EQ(argDwords(62), 3);
+	CHECK_EQ(EspDrift(fn(62), inAddrToString, 3), 0);
+	CHECK_EQ(std::string(text), "127.0.0.1");
+
+	fd_set set{};
+	set.fd_count = 1;
+	set.fd_array[0] = 42;
+	const DWORD fdIsSet[] = {42, reinterpret_cast<DWORD>(&set)};   // 34
+	CHECK_EQ(argDwords(34), 2);
+	CHECK_EQ(EspDrift(fn(34), fdIsSet, 2), 0);
+
+	WCHAR path[64] = {};
+	DWORD pathLength = 64;
+	const wchar_t* item = L"sftk.xoc";
+	// 5309: XUID (two DWORDs), facility, info, info size, item, path, length.
+	const DWORD buildPath[] = {0x1000, 0x0009, 2, 0, 0, reinterpret_cast<DWORD>(item), reinterpret_cast<DWORD>(path),
+		reinterpret_cast<DWORD>(&pathLength)};
+	CHECK_EQ(argDwords(5309), 8);
+	CHECK_EQ(EspDrift(fn(5309), buildPath, 8), 0);
+	CHECK(std::wcsstr(path, L"sftk.xoc") != nullptr);
+
+	const DWORD findUsers[7] = {};   // 5377: XUID (two DWORDs) and five more, all empty
+	CHECK_EQ(argDwords(5377), 7);
+	CHECK_EQ(EspDrift(fn(5377), findUsers, 7), 0);
+	const DWORD estimateRank[5] = {};   // 5346
+	CHECK_EQ(argDwords(5346), 5);
+	CHECK_EQ(EspDrift(fn(5346), estimateRank, 5), 0);
+	const DWORD messageBox[9] = {};   // 5266
+	CHECK_EQ(argDwords(5266), 9);
+	CHECK_EQ(EspDrift(fn(5266), messageBox, 9), 0);
+}
+
+} // namespace
+
+int main() {
+	// Loading it runs only DllMain, which does nothing: nothing starts before XLiveInitializeEx, and the forwarders are
+	// resolved by whoever imports them, so no compat stub is needed here.
+	HMODULE module = LoadLibraryW(L"" SFXT_XLIVE_DLL);
+	CHECK(module != nullptr);
+	CheckTable(module);
+	CheckStack(module);
+	std::puts("SfxtXliveExports: ok");
+	return 0;
+}

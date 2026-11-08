@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <string>
 
+#include "DataDir.hxx"
 #include "OnlineBuild.hxx"
 
 // This game instance: where it keeps its files, the boot patches that let several instances run side by side, and
@@ -38,8 +39,9 @@ enum class SaveXuid {
 // `push` points at the 6A (OnlineBuild::saveXuidPush - 1).
 SaveXuid PatchSaveXuid(uint8_t* push, bool keepOnline);
 
-// SFXT_DATA_DIR when set (no trailing slash), else %APPDATA%\sfxt; empty when neither is known.
-std::wstring ResolveDataDir(const wchar_t* dataDirEnv, const wchar_t* appData);
+// SFXT_DATA_DIR when set (no trailing slash), else %APPDATA%\sfxt; empty when neither is known. The one I11 rule, which
+// the launcher and xlive.dll use too (src/xlive/core/DataDir.hxx).
+using xlive::ResolveDataDir;
 
 // SFXT_ROOM: `host`, `join:<ticket|code>`, `hub` (the hub is external: spawn nothing), unset = no room at boot.
 enum class RoomKind { None, Host, Join, Hub, Invalid };

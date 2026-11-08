@@ -165,6 +165,9 @@ public:
 
 	// --- for tests and the log ---
 	std::optional<LocalSession> SessionOf(HANDLE h) const;
+	// The handle the last successful Create handed out (it may since be closed), null before one: the session
+	// EmberNet_SessionStarts counts.
+	HANDLE LastCreated() const;
 	// What the room sees of a host session (the last SESSION_PUT), nothing for a joined or deleted one.
 	std::optional<link::SessionRecord> AdvertOf(HANDLE h) const;
 	std::vector<RemoteSession> RoomSessions() const;
@@ -203,6 +206,7 @@ private:
 	mutable std::mutex lock_;
 	std::array<UserData, kMaxLocalUsers> users_;
 	std::map<HANDLE, LocalSession> sessions_;
+	HANDLE lastCreated_ = nullptr;
 	std::vector<RemoteSession> room_;
 	std::mt19937_64 random_;
 	std::map<std::pair<PollKey, DWORD>, uint64_t> polled_;
