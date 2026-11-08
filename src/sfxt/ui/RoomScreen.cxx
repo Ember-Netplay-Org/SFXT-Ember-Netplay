@@ -214,7 +214,7 @@ void RoomScreen::DrawRoom(const RoomView& view, const std::vector<RosterEntry>& 
     rows.push_back(Value("delay", "Your delay", view.delay ? std::to_string(view.delay) + (view.delay > 1 ? " frames" : " frame") : "Auto", {}, lobby && joined));
     Link(rows.back(), {}, {}, view.isHost ? "public" : "stage", buttons.back());
     // A host whose code could not be stored shares its long ticket instead.
-    const bool code = view.ticket.size() <= 14;
+    const bool code = view.ticket.size() <= kShortCodeMax;
     for (std::size_t k = 0; k < buttons.size(); ++k) {
         const auto& id = buttons[k];
         const std::string label = id == "ready" ? (view.seats[mine].ready ? "Not ready" : "Ready") : id == "team" ? "Team" : id == "stand" ? "Leave seat" :
@@ -396,9 +396,11 @@ std::vector<NativeAction> RoomScreen::DrawNative(const NativeRoomView& view) {
     if (online_.Screen() == "browse") {
         std::vector<Action> picked;
         DrawBrowse(online_, view.rooms, view.listing, view.version, picked);
-        // The list's own words: Refresh lists again, a room joins by its code.
-        for (const auto& a : picked)
-            out.push_back(a.kind == Action::Kind::Browse ? NativeAction{NativeAction::Kind::Browse} : NativeAction{NativeAction::Kind::Join, a.text});
+        // The list's own words: Refresh lists again, a room joins by its code. DrawBrowse asks nothing else.
+        for (const auto& a : picked) {
+            if (a.kind == Action::Kind::Browse) out.push_back({NativeAction::Kind::Browse});
+            else if (a.kind == Action::Kind::PasteTicket) out.push_back({NativeAction::Kind::Join, a.text});
+        }
     } else DrawOnline(view, out);
     ImGui::End();
     return out;
@@ -433,7 +435,7 @@ void RoomScreen::DrawOnline(const NativeRoomView& view, std::vector<NativeAction
         if (view.canLeave) buttons.push_back("leave");
     }
     // A host whose code could not be stored shares its long ticket instead (as the forced room).
-    const bool shortCode = view.code.size() <= 14;
+    const bool shortCode = view.code.size() <= kShortCodeMax;
     std::vector<MenuEntry> rows;
     for (std::size_t k = 0; k < buttons.size(); ++k) {
         const auto& id = buttons[k];
@@ -491,7 +493,7 @@ void RoomScreen::DrawOnline(const NativeRoomView& view, std::vector<NativeAction
 
     if (!narrow || inRoom) {
         if (inRoom) {
-            const v2::Box list = v2::Inset(v2::Panel(d, side, "Members", (std::to_string(view.members.size()) + "/6").c_str()), 8 * s, 8 * s);
+            const v2::Box list = v2::Inset(v2::Panel(d, side, "Members", (std::to_string(view.members.size()) + "/" + std::to_string(kMaxMembers)).c_str()), 8 * s, 8 * s);
             // Narrow, two columns of shorter rows, so all six fit under the room panel.
             const int columns = narrow ? 2 : 1;
             const float gap = 4 * s, height = (narrow ? 48 : 56) * s, width = (list.W() - gap * (columns - 1)) / columns;

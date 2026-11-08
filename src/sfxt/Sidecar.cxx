@@ -823,9 +823,12 @@ std::atomic<bool> g_bridgeLinked;
 
 // The native form (BUILD_PLAN I5): with Ember's xlive.dll the bridge serves xlive's local link on the port base and
 // carries the game's own online flow; GGPO on it comes with SC2. The legacy form tunnels one GGPO pair on 7000.
+// Outside the file's own namespace: the room overlay draws the native room by the same test (Sfxt.hxx).
+} // namespace
 bool NativeRoom() {
 	return g_useBridge && NativeOnlineEnabled(getenv("SFXT_NATIVE_ONLINE"), EmberNetClient::Get().Version());
 }
+namespace {
 
 // Splits what read(buffer, size) returns into lines until it returns 0 or less.
 template <class Read> void ReadLines(Read read, void (*onLine)(std::string&)) {
@@ -2411,7 +2414,8 @@ void DrawOverlay(IDirect3DDevice9* device) {
 		}
 		ImGui::End();
 	}
-	if (g_roomOpen) RoomHandle(overlay::Draw(RoomViewNow(), RoomStages()));
+	// The native room carries out its own actions; only the forced room's go to RoomHandle.
+	if (g_roomOpen) NativeRoom() ? overlay::DrawNative() : RoomHandle(overlay::Draw(RoomViewNow(), RoomStages()));
 	ImGui::Render();
 	if (SUCCEEDED(device->BeginScene())) {
 		ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());

@@ -22,6 +22,11 @@ int RoomInputDelay();
 bool RoomTakeSetting(std::string& hex);
 // What the room screen draws this frame.
 ui::RoomView RoomViewNow();
+// The public room list as RoomViewNow shows it (NetRoomList's lines parsed); `listing` while a fetch runs. The
+// native room (RoomOverlay's DrawNative) takes only this, not the whole forced room's view.
+std::vector<ui::ListedRoom> ListedRoomsNow(bool& listing);
+// The version on the public room list (the room protocol and the game data), as RoomViewNow's.
+const std::string& RoomVersion();
 // What the room screen asked for (RoomScreen::Draw's result).
 void RoomHandle(const std::vector<ui::Action>& actions);
 // Computes the room version (the data fingerprint: the manifest, every gameplay file's bytes) so the room
