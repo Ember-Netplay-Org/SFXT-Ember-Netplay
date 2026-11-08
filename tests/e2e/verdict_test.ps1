@@ -152,6 +152,18 @@ Case 'impairment rules: I7 parsed, bad rules refused' {
     }
 }
 
+Case 'impairment rules: the I7 golden file''s parse and reject lists, as the bridge takes them' {
+    $golden = Get-Content -Raw (Join-Path $PSScriptRoot '..\data\impair-golden.json') | ConvertFrom-Json
+    foreach ($p in $golden.parse) {
+        try { [void](ConvertFrom-E2eImpair $p.cfg) } catch { throw "'$($p.cfg)' must parse: $($_.Exception.Message)" }
+    }
+    foreach ($bad in $golden.reject) {
+        $threw = $false
+        try { [void](ConvertFrom-E2eImpair $bad) } catch { $threw = $true }
+        Assert $threw "'$bad' must be refused"
+    }
+}
+
 # The whole path a run takes: plan.json + results.json + the instances' logs in a run folder, judged by the script.
 function New-DropRun([string]$Dir, [int]$Mark) {
     New-Item -ItemType Directory -Force $Dir | Out-Null
