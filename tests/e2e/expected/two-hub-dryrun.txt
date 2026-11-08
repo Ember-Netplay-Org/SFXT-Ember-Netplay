@@ -6,6 +6,7 @@ i0\bin\sfxt-ember-launcher.exe
 i0\bin\sfxt.env
     # written by scripts/e2e/Invoke-E2e.ps1: two-hub/clean instance 0
     SFXT_DATA_DIR=<run>\i0\data
+    SFXT_BRIDGE_LOG=1
     SFXT_INSTANCE=0
     SFXT_NAME=E2E-0
     SFXT_BRIDGE_PORT=17000
@@ -29,6 +30,7 @@ i1\bin\sfxt-ember-launcher.exe
 i1\bin\sfxt.env
     # written by scripts/e2e/Invoke-E2e.ps1: two-hub/clean instance 1
     SFXT_DATA_DIR=<run>\i1\data
+    SFXT_BRIDGE_LOG=1
     SFXT_INSTANCE=1
     SFXT_NAME=E2E-1
     SFXT_BRIDGE_PORT=17100
