@@ -324,7 +324,9 @@ void __stdcall MatchSeedHook(BYTE* director) {
 }
 
 // The room blanks the game's menu pads, so the title would count down to the attract demo
-// behind it: its waiting states pause while the room is open.
+// behind it: its waiting states pause while the room is open. Fast boot's Start still reaches
+// titleWait then (its countdown is frozen, FastBootAtTitle), so a room at boot does not hold the
+// boot at the title.
 using TitleStateFn = void(__fastcall*)(void* title, void* edx, void* slot);
 TitleStateFn g_titleWait, g_titleDemoWait;
 extern bool g_roomOpen;
@@ -335,7 +337,8 @@ bool TitlePaused() {
 	return g_roomOpen;
 }
 void __fastcall TitleWaitHook(void* title, void* edx, void* slot) {
-	if (!TitlePaused()) g_titleWait(title, edx, slot);
+	const bool fastBoot = FastBootAtTitle();
+	if (!TitlePaused() || fastBoot) g_titleWait(title, edx, slot);
 }
 void __fastcall TitleDemoWaitHook(void* title, void* edx, void* slot) {
 	if (!TitlePaused()) g_titleDemoWait(title, edx, slot);

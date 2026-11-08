@@ -110,6 +110,13 @@ void TableRows() {
 	CHECK_EQ(steam->saveXuidPush, static_cast<uintptr_t>(0x7FE4F9));
 	CHECK_EQ(community->inputRoundReset, static_cast<uintptr_t>(0x823040));
 	CHECK_EQ(community->computerRank, static_cast<uintptr_t>(0x11C1614));
+	// Fast boot (FAST_BOOT.md §6): the last three fields, so a missed initializer shows as 0 here.
+	CHECK_EQ(community->titlePressWait, static_cast<uintptr_t>(0x9F7870));
+	CHECK_EQ(community->fastBootCountdown, static_cast<uintptr_t>(0x9F80DF));
+	CHECK_EQ(community->dialogOpen, static_cast<uintptr_t>(0x9E03A0));
+	CHECK_EQ(steam->titlePressWait, static_cast<uintptr_t>(0x9FBFD0));
+	CHECK_EQ(steam->fastBootCountdown, static_cast<uintptr_t>(0x9FC83F));
+	CHECK_EQ(steam->dialogOpen, static_cast<uintptr_t>(0x9E4C60));
 	CHECK(FindOnlineBuild("Retail 1.0") == nullptr);
 	CHECK(FindOnlineBuild(nullptr) == nullptr);
 }
