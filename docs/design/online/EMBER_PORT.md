@@ -372,6 +372,10 @@ The lab must cover every screen (`SfxtUiLab --shot`, plus `--check/--walk` as Em
    extra-catalog hook to `sf4e_locales.cmake`, or ship English only first?
 5. Rules row after `selectSteps` went away: move it to `GameMenu::DrawBoardRow` (choice
    popup), or keep stepping with Left/Right only?
+   Interim answer (until UI2): Left/Right only, and only for the rows the game honours. Stage and
+   Your delay step; Rounds and Timer are information rows (focusable, no Select, no step), because the room
+   does not send rules and the match plays the game's own. `Action::Kind::SetRules` stays until UI2
+   settles whether rules travel over the room protocol; the lab no longer applies it.
 6. Three players: in SFxT's native online, is the third member always a queued or
    spectating member (Endless, winner stays), or can 3 humans play 2v2 with a CPU or with
    one human on two pads? (Guess: queue/spectate only.) This decides whether

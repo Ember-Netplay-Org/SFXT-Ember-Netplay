@@ -306,6 +306,8 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
   - Create the `sfxt-v2` branch in the Ember fork from `23760a0c7`, with "V2 kit: v2::SetPalette" and the
     `SFXT_SOURCE_DIR` CMake block placed before `include(cmake/sf4e_test_targets.cmake)`.
   - Push it (**needs the user's approval: a remote write**).
+    Merge check: before `online/native` merges, `git -C ember fetch origin <gitlink sha>` must resolve the
+    pin (`git ls-tree HEAD ember`); otherwise a clean clone's `git submodule update --init` fails with "not our ref".
   - Set `.gitmodules` to `branch = sfxt-v2` and pin it.
   - Apply the three SFxT compile fixes:
     - `ValueRow` → `LayOutBoardRow`/`MenuRowLayout`;

@@ -1,6 +1,7 @@
 #include "RoomScreen.hxx"
 #include <common/Localization.hxx>
 #include <ui/GameMenu.hxx>
+#include <ui/MenuPresentation.hxx>
 #include <ui/MenuRows.hxx>
 #include <ui/Theme.hxx>
 #include <ui/V2.hxx>
@@ -62,10 +63,8 @@ void Hints(v2::Box bar, MenuNavigation& nav, const std::vector<MenuEntry>& rows,
     const auto focused = std::find_if(rows.begin(), rows.end(), [&](const MenuEntry& e) { return e.id == nav.Focus(); });
     std::vector<v2::Hint> hints;
     std::vector<int> does;  // 1 Select, 2 Back
-    // A value row steps on Left/Right only (it has no choices to open), so Select is not offered on it.
-    if (focused != rows.end() && MenuSelectOpens(*focused) != SelectOpens::Nothing) {
-        hints.push_back({MenuSelectGlyph(), focused->hint.empty() ? "Select" : focused->hint}); does.push_back(1);
-    }
+    // Value rows step on Left/Right only.
+    if (const char* label = focused != rows.end() ? MenuPrimaryHint(&*focused) : nullptr) { hints.push_back({MenuSelectGlyph(), label}); does.push_back(1); }
     if (back) { hints.push_back({MenuBackGlyph(), back}); does.push_back(2); }
     if (focused != rows.end() && focused->enabled && focused->adjustable) { hints.push_back({KeyboardPrompts() ? "keys-horizontal" : "horizontal", "Change"}); does.push_back(0); }
     const int hit = v2::HintBar(bar, hints, status, tone);
@@ -170,20 +169,23 @@ void RoomScreen::DrawRoom(const RoomView& view, const std::vector<RosterEntry>& 
     buttons.push_back("ticket");
     const bool rules = view.isHost && lobby;
     std::vector<MenuEntry> rows;
-    // Seats as Ember's tables: P1 faces P2, and P3 faces P4 on the line under them.
+    // Seats as Ember's tables: P1 faces P2, and P3 faces P4 on the line under them. Seats follow the room's line,
+    // so only this player's own seat is enabled (it opens the team picker).
     for (int i = 0; i < 4; ++i) {
         const auto& seat = view.seats[i];
-        auto e = Row("seat-" + std::to_string(i), "P" + std::to_string(i + 1), {}, lobby && joined && !seat.locked && seat.local); // seats follow the room's line
-        e.hint = seat.local ? "Team" : "Sit here";
+        auto e = Row("seat-" + std::to_string(i), "P" + std::to_string(i + 1), {}, lobby && joined && !seat.locked && seat.local);
+        e.hint = "Team";
         const bool top = i < 2;
         const std::string below = top && !view.seats[i + 2].locked ? "seat-" + std::to_string(i + 2) : buttons[0];
         Link(e, i % 2 ? "seat-" + std::to_string(i - 1) : "", i % 2 ? (narrow ? "" : "rounds") : "seat-" + std::to_string(i + 1),
             top ? "" : "seat-" + std::to_string(i - 2), below);
         rows.push_back(std::move(e));
     }
-    rows.push_back(Value("rounds", "Rounds", std::to_string(view.rules.rounds), {}, rules));
+    // Rounds and Timer are information only: the room does not send rules yet, so the match plays the game's own
+    // (EMBER_PORT open question 5). They stay focusable, as the way from the tables down to Stage.
+    rows.push_back(InfoRow("rounds", "Rounds", std::to_string(view.rules.rounds), {}));
     Link(rows.back(), {}, {}, {}, "timer");
-    rows.push_back(Value("timer", "Timer", view.rules.timer ? std::to_string(view.rules.timer) : "Infinite", {}, rules));
+    rows.push_back(InfoRow("timer", "Timer", view.rules.timer ? std::to_string(view.rules.timer) : "Infinite", {}));
     Link(rows.back(), {}, {}, "rounds", "stage");
     rows.push_back(Value("stage", "Stage", view.stage.empty() ? "Random" : view.stage, {}, rules));
     Link(rows.back(), {}, {}, "timer", view.isHost ? "public" : "delay");
@@ -303,8 +305,7 @@ void RoomScreen::DrawRoom(const RoomView& view, const std::vector<RosterEntry>& 
 
     Hints(bar, nav_, rows, action, "Back", view.status, view.phase == Phase::Lobby ? c.muted : c.ready);
 
-    // What the rows did. Every rule steps on Left/Right only, word values (Stage, Your delay) too: the V2 line
-    // dropped Select stepping (MenuNavigation::selectSteps), and these rows carry no choices for its popup.
+    // What the rows did. Value rows step on Left/Right only.
     const auto step = [](const std::vector<int>& values, int now, int delta) {
         const auto at = std::find(values.begin(), values.end(), now);
         const int i = at == values.end() ? 0 : static_cast<int>(at - values.begin());
@@ -312,22 +313,16 @@ void RoomScreen::DrawRoom(const RoomView& view, const std::vector<RosterEntry>& 
     };
     if (action.kind == MenuAction::Adjust && action.id == "delay") { Action a{Action::Kind::SetDelay}; a.delay = step({0, 1, 2, 3, 4, 5}, view.delay, action.delta); out.push_back(a); }
     if (action.kind == MenuAction::Adjust && action.id == "public") { Action a{Action::Kind::SetPublic}; a.ready = !view.isPublic; out.push_back(a); }
-    if (action.kind == MenuAction::Adjust && rules) {
-        auto r = view.rules;
-        if (action.id == "rounds") r.rounds = step({1, 3, 5}, r.rounds, action.delta);
-        if (action.id == "timer") r.timer = step({60, 99, 0}, r.timer, action.delta);
-        if (action.id == "stage" && !stages.empty()) {
-            const auto at = std::find(stages.begin(), stages.end(), view.stage);
-            const int i = at == stages.end() ? 0 : static_cast<int>(at - stages.begin());
-            const int n = static_cast<int>(stages.size());
-            out.push_back({Action::Kind::SetStage, -1, {}, {}, false, stages[((i + action.delta) % n + n) % n]});
-        } else if (r.rounds != view.rules.rounds || r.timer != view.rules.timer) out.push_back({Action::Kind::SetRules, -1, {}, r});
+    if (action.kind == MenuAction::Adjust && action.id == "stage" && rules && !stages.empty()) {
+        const auto at = std::find(stages.begin(), stages.end(), view.stage);
+        const int i = at == stages.end() ? 0 : static_cast<int>(at - stages.begin());
+        const int n = static_cast<int>(stages.size());
+        out.push_back({Action::Kind::SetStage, -1, {}, {}, false, stages[((i + action.delta) % n + n) % n]});
     }
     if (action.kind != MenuAction::Activate) return;
     if (action.id.compare(0, 5, "seat-") == 0) {
         const int i = action.id[5] - '0';
-        if (view.seats[i].local) OpenPicker(i, view.seats[i].pick);
-        else out.push_back({Action::Kind::Sit, i});
+        OpenPicker(i, view.seats[i].pick);
     } else if (action.id == "team") OpenPicker(mine, view.seats[mine].pick);
     else if (action.id == "ready") { Action a{Action::Kind::Ready, mine}; a.ready = !view.seats[mine].ready; out.push_back(a); }
     else if (action.id == "stand") out.push_back({Action::Kind::Stand, mine});
