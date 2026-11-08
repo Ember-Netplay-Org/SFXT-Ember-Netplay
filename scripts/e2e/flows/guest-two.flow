@@ -1,0 +1,58 @@
+# M1 guest, battle 1 (BUILD_PLAN M1): the game's own online menus to Endless Battle, Search once the host has created
+# its session, the game joins the result by itself (ONLINE_FLOW §2.3: a session makes the menu go to its lobby), one
+# match with bots, and back to EB_Lobby. Masks, `press 0x0` and the path status are as in host-two.flow.
+
+wait   sidecar 'fastboot: main menu after'                       90s
+expect sidecar 'online: seat \d+ gen \d+ ina'                     60s
+press  0x0 x8
+shot   main-menu
+press  0x2 x2                                                     # Arcade -> Versus -> LIVE Battle (row 2)
+press  0x40
+wait   sidecar 'online: native item \(xlive Ember'                15s
+wait   sidecar 'flow: \w+ Transit Network$'                       30s
+wait   sidecar 'flow: NetworkMode Launch Init'                    30s
+press  0x0 x16
+press  0x40                                                       # Online Battle (item 0)
+wait   sidecar 'flow: NetworkMenu Transit OnlineBattle'           30s
+wait   sidecar 'flow: OnlineBattle Launch Init'                   30s
+press  0x0 x16
+shot   online-battle-menu
+
+# Endless Battle (item 1) on its Search tab (GUESS: the default tab), the settings as they are.
+press  0x2                                                        # GUESS: the cursor starts on Ranked Match
+press  0x40
+press  0x0 x12
+shot   endless-window
+# Search only once the host's session exists: this matches the instance's own DllMain line as soon as the host has
+# emitted ${hosted}, and waits until then.
+expect sidecar '(?:${hosted})?sidecar: data dir'                  10m
+press  0x40 x5                                                    # GUESS: confirm through rounds .. rank, then Search
+wait   xlive  'XSessionSearchEx proc \d+ results [1-9]'           60s
+wait   xlive  'XSessionCreate flags 0x[0-9a-f]{8} public 2 private 0 host 0'   60s
+wait   sidecar 'flow: \w+ Transit EndlessBattle'                  60s
+wait   sidecar 'flow: EndlessBattle Launch Init'                  60s
+press  0x0 x16
+shot   lobby
+
+# EB_Lobby: Ready, then the select screens.
+press  0x40                                                       # Ready
+wait   sidecar 'flow: EB_Lobby '                                  3m
+press  0x0 x16
+shot   chara-select
+press  0x40 x4                                                    # GUESS: two characters, then their gems
+wait   sidecar 'flow: EB_CharaSelect '                            3m
+press  0x0 x8
+press  0x40
+wait   sidecar 'flow: EB_StageSelect '                            2m
+
+# The battle, then the result back to the lobby.
+wait   sidecar 'e2e: director slots'                              2m
+wait   sidecar 'e2e: battle 1 start:'                             2m
+shot   battle-1
+wait   sidecar 'e2e: battle 1 over:'                              6m
+wait   sidecar 'e2e: battle 1 summary'                            30s
+press  0x0 x16
+press  0x40                                                       # GUESS: past the result screen
+wait   sidecar 'flow: EB_Battle '                                 2m
+press  0x0 x16
+shot   lobby-after-1

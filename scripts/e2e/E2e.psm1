@@ -38,9 +38,10 @@ function Get-E2eInstanceEnv {
     The sfxt.env of one instance (I11), in a fixed order. ${name} values (a guest's ticket) are filled in at launch,
     from the variables the flows emit.
     #>
-    param([hashtable]$Matrix, [hashtable]$Scenario, [hashtable]$Cell, [int]$Instance, [string]$Run, [hashtable]$Extra = @{})
+    param([hashtable]$Matrix, [hashtable]$Scenario, [hashtable]$Cell, [int]$Instance, [string]$Run, [hashtable]$Extra = @{},
+        [string]$DataDir = (Join-Path $Run "i$Instance\data"))   # another machine's instance: its folder there
     $values = [ordered]@{
-        SFXT_DATA_DIR = Join-Path $Run "i$Instance\data"
+        SFXT_DATA_DIR = $DataDir
         SFXT_BRIDGE_LOG = '1' # the sidecar tees the bridge's stdout to <data>\bridge.log (the verdict's bridge stats)
         SFXT_INSTANCE = "$Instance"
         SFXT_NAME = "E2E-$Instance"
@@ -54,7 +55,8 @@ function Get-E2eInstanceEnv {
     } else {
         # Bridge mode: the host's bridge hands out a ticket the guests start with (the host flow emits it).
         $values.SFXT_ROOM = if ($Instance -eq 0) { 'host' } else { 'join:${ticket}' }
-        $values.SFXT_BRIDGE_ARGS = '--local'
+        # On one PC the bridges meet on loopback only; across machines Iroh finds the way (LAN, else a relay).
+        if (-not $Scenario['machines']) { $values.SFXT_BRIDGE_ARGS = '--local' }
         $impair = Get-E2eMemberImpair $Cell $Instance
         if ($impair) {
             $values.SFXT_IMPAIR = $impair
@@ -118,14 +120,31 @@ function Resolve-E2ePlan {
     # Checked when the plan is made, not when a bridge meets them minutes later.
     foreach ($r in $impair) { [void](ConvertFrom-E2eImpair -Config $r.config) }
 
+    # Two-machine scenarios name each instance's machine: 'dev' (this PC) or a matrix.json machine (TestPc.psm1).
+    $machines = if ($sc['machines']) { @($sc.machines) } else { @($roles | ForEach-Object { 'dev' }) }
+    if ($machines.Count -ne $roles.Count) { throw "scenario '$Scenario': one machine per role" }
+    if ($sc['machines'] -and $sc.transport -ne 'bridge') { throw "scenario '$Scenario': instances on several machines need bridges" }
     $instances = for ($i = 0; $i -lt $roles.Count; $i++) {
+        $remote = $null
+        if ($machines[$i] -ne 'dev') {
+            if (-not $Matrix['machines'] -or -not $Matrix.machines.ContainsKey($machines[$i])) { throw "scenario '$Scenario': matrix.json has no machine '$($machines[$i])'" }
+            $mc = $Matrix.machines[$machines[$i]]
+            $remoteRun = Join-Path $mc.binRoot "e2e\$(Split-Path $Run -Leaf)"
+            $remote = [ordered]@{
+                machine = $machines[$i]; ssh = $mc.ssh; user = $mc.user; gameDir = $mc.gameDir; lock = $mc.lock
+                run = $remoteRun; bin = Join-Path $remoteRun "i$i\bin"; data = Join-Path $remoteRun "i$i\data"; tools = Join-Path $remoteRun "i$i\tools"
+            }
+        }
+        $dataDir = if ($remote) { $remote.data } else { Join-Path $Run "i$i\data" }
         [ordered]@{
             index = $i
             role = $roles[$i]
             seat = $i
+            machine = $machines[$i]
+            remote = $remote
             portBase = Get-E2ePortBase $Matrix $i
             flows = @($sc.flows | ForEach-Object { "$($roles[$i])-$_.flow" })
-            env = Get-E2eInstanceEnv $Matrix $sc $c $i $Run $ExtraEnv
+            env = Get-E2eInstanceEnv $Matrix $sc $c $i $Run $ExtraEnv $dataDir
         }
     }
     $hub = $null
@@ -245,6 +264,9 @@ function Get-E2eRunListing {
     }
     $plan = Get-Content -LiteralPath (Join-Path $root 'plan.json') -Raw | ConvertFrom-Json -AsHashtable
     if ($plan['hub']) { 'hub: ' + (@($script:BridgeExe) + $plan.hub.args -join ' ') }
+    foreach ($inst in @($plan.instances | Where-Object { $_['remote'] })) {
+        "i$($inst.index): on $($inst.remote.machine) ($($inst.remote.ssh)) in $($inst.remote.run)\i$($inst.index), game $($inst.remote.gameDir), lock $($inst.remote.lock)"
+    }
 }
 
 function Get-E2eFileHashes([string]$Run, [System.Collections.IDictionary]$Plan) {
@@ -312,7 +334,7 @@ function Test-E2ePreflight {
     # Another SFTK would hold the room's ports and the single-instance check, and is not the harness's to stop.
     $running = @(Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($script:GameExe)) -ErrorAction SilentlyContinue)
     if ($running) { $problems.Add("SFTK is already running (pid $($running.Id -join ', ')): close it first") }
-    $ports = @($Plan.instances | ForEach-Object { $b = $_.portBase; $b..($b + $script:PortSpan - 1) })
+    $ports = @($Plan.instances | Where-Object { -not $_['remote'] } | ForEach-Object { $b = $_.portBase; $b..($b + $script:PortSpan - 1) })
     if ($Plan.hub) { $ports += $Plan.hub.link }
     $busy = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.LocalPort -in $ports } | ForEach-Object LocalPort | Sort-Object -Unique)
     $busy += @(Get-NetUDPEndpoint -ErrorAction SilentlyContinue | Where-Object { $_.LocalPort -in $ports } | ForEach-Object LocalPort | Sort-Object -Unique)

@@ -4,7 +4,9 @@
 Runs one e2e scenario/cell with N real game instances on this PC and judges it (TEST_PLAN §5, BUILD_PLAN E2H).
 
 .DESCRIPTION
-1. Plans the run from matrix.json and checks the PC (game sha, nothing of ours already running, free ports).
+1. Plans the run from matrix.json and checks the PC (game sha, nothing of ours already running, free ports). It takes
+   DEV's desktop lock for a game on this PC and, in two-machine scenarios (two-pc), the other machine's lock, checks
+   that machine too and copies its instances' packages there (TestPc.psm1).
 2. Builds out\e2e\<stamp>-<scenario>[-<cell>]\ : the package per instance, sfxt.env, plan.json, provenance.json,
    artifacts.json; -SaveRecipe runs per instance (RX3/M1: a seeded save, so no first start is needed).
 3. Starts the hub (hub scenarios), then each instance through the launcher, and runs every instance's flow
@@ -46,6 +48,7 @@ $plan = Resolve-E2ePlan -Matrix $m -Scenario $Scenario -Cell $Cell -OutDir $OutD
 $run = $plan.run
 $pkg = Resolve-E2ePackage -Package $Package -Root $root
 
+$remote = @($plan.instances | Where-Object { $_['remote'] })
 if (-not $DryRun) {
     $startMode = Get-E2eStartMode
     if (-not $startMode) { Write-Host 'skipped: no user is logged on, and the game needs an interactive desktop'; exit 77 }
@@ -62,10 +65,24 @@ if ($DryRun) {
 Write-E2eProvenance -Run $run -Plan $plan -Root $root -GameDir $GameDir -Package $pkg
 Write-Host "e2e $($plan.scenario)/$($plan.cell): $run"
 
-$io = [E2eLiveIo]::new($run, $plan, $GameDir, $startMode)
+# The owner's rule: a game on DEV only under DEV's desktop lock, one on the test PC only under its lock (held on DEV).
+$locks = @()
+if (@($plan.instances | Where-Object { -not $_['remote'] })) { $locks += $m.desktopLock }
+$locks += @($remote | ForEach-Object { $_.remote.lock } | Sort-Object -Unique)
+$held = @()
+$io = $null
 $hub = $null
+$results = $null
 $flowResult = @{ passed = $false; failure = 'the run did not start'; results = @(); vars = @{} }
 try {
+    foreach ($lock in $locks) { Enter-E2eLock -Path $lock -Owner "Invoke-E2e $($plan.scenario) $run"; $held += $lock }
+    if ($remote) {
+        Test-E2eRemotePreflight -Matrix $m -Plan $plan
+        Publish-E2eRemote -Plan $plan -Run $run
+        $io = [E2eTwoPcIo]::new($run, $plan, $GameDir, $startMode)
+    } else {
+        $io = [E2eLiveIo]::new($run, $plan, $GameDir, $startMode)
+    }
     if ($plan.hub) { $hub = Start-E2eHub -Run $run -Plan $plan }
     $wanted = @($plan.instances | ForEach-Object { Get-E2eEnvVars $_.env }) | Sort-Object -Unique
     $flowResult = Invoke-E2eFlows -Flows $flows -Io $io -WantedVars $wanted
@@ -73,9 +90,18 @@ try {
     $flowResult.failure = "harness: $($_.Exception.Message)"
     Write-Host "harness error: $($_.Exception.Message)`n$($_.ScriptStackTrace)"
 } finally {
-    $results = Complete-E2eRun -Io $io -Hub $hub -FlowResult $flowResult -KeepRunning:$KeepRunning
+    try {
+        if ($io) {
+            $results = Complete-E2eRun -Io $io -Hub $hub -FlowResult $flowResult -KeepRunning:$KeepRunning
+            if ($io -is [E2eTwoPcIo]) { Complete-E2eRemote -Io $io -Results $results -KeepRunning:$KeepRunning }
+        }
+    } finally {
+        # Games left running keep their locks: whoever closes them removes the files.
+        if ($KeepRunning -and $held) { Write-Host "the games keep running; remove $($held -join ', ') once they are closed" }
+        else { foreach ($lock in $held) { Exit-E2eLock $lock } }
+    }
 }
-
+if (-not $results) { Write-Host "the run did not start: $($flowResult.failure)"; exit 1 }
 & (Join-Path $PSScriptRoot 'Test-E2eVerdict.ps1') -Run $run
 $verdictCode = $LASTEXITCODE
 if (-not $results.flowsPassed) { Write-Host "flows failed: $($results.failure)"; exit 1 }

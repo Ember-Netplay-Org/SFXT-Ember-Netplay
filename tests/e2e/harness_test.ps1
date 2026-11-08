@@ -1,9 +1,11 @@
 #Requires -Version 7.2
 # SfxtE2eHarness: the e2e harness without a game. The flow language (scripts/e2e/Flow.psm1) parsed and run on a fake
-# world with a manual clock, and Invoke-E2e.ps1 -DryRun for two-hub compared with tests/e2e/expected/two-hub-dryrun.txt
-# (BUILD_PLAN E2H "Pass"). -Update rewrites that file from the current harness.
+# world with a manual clock, and Invoke-E2e.ps1 -DryRun for two-hub and two-pc compared with
+# tests/e2e/expected/<scenario>-dryrun.txt (BUILD_PLAN E2H "Pass", M1). -Update rewrites those files from the current
+# harness. The flows M1 adds must parse.
 using module ..\..\scripts\e2e\Flow.psm1
 using module ..\..\scripts\e2e\E2e.psm1
+using module ..\..\scripts\e2e\TestPc.psm1
 param([switch]$Update)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
@@ -237,27 +239,68 @@ Case 'plans: hub seats per instance, bridge guests join by ticket, per-seat impa
     Assert-Throws { Resolve-E2ePlan -Matrix $m -Scenario 'nope' -OutDir $out -Stamp 's' } "*unknown scenario 'nope'*"
 }
 
+Case 'plans: two-pc puts the guest on the test PC, with its data there and no loopback-only bridge' {
+    $m = Read-E2eMatrix
+    $p = Resolve-E2ePlan -Matrix $m -Scenario 'two-pc' -OutDir 'X:\e2e' -Stamp 's'
+    Assert ($p.instances[0].machine -eq 'dev' -and -not $p.instances[0].remote) 'the host is on DEV'
+    $g = $p.instances[1]
+    Assert ($g.machine -eq 'testpc' -and $g.remote.ssh -eq 'fraccie@192.168.0.189') "guest machine $($g.machine)"
+    Assert ($g.remote.data -eq 'E:\GAMES\sfxt-bin\e2e\s-two-pc\i1\data' -and $g.env.SFXT_DATA_DIR -eq $g.remote.data) "data $($g.env.SFXT_DATA_DIR)"
+    Assert ($g.env.SFXT_ROOM -eq 'join:${ticket}' -and -not $g.env.Contains('SFXT_BRIDGE_ARGS')) 'joins by ticket, not --local'
+    Assert ($p.instances[0].env.SFXT_DATA_DIR -eq 'X:\e2e\s-two-pc\i0\data') 'the host data stays local'
+    $m.scenarios['two-pc'].transport = 'hub'
+    Assert-Throws { Resolve-E2ePlan -Matrix $m -Scenario 'two-pc' -OutDir 'X:\e2e' -Stamp 's' } '*need bridges*'
+    $m.scenarios['two-pc'].transport = 'bridge'
+    $m.scenarios['two-pc'].machines = @('dev', 'nowhere')
+    Assert-Throws { Resolve-E2ePlan -Matrix $m -Scenario 'two-pc' -OutDir 'X:\e2e' -Stamp 's' } "*no machine 'nowhere'*"
+}
+
+Case 'test PC helpers: WSL paths and the lock file' {
+    Assert ((ConvertTo-E2eWslPath 'C:\Users\a b\x.txt') -eq '/mnt/c/Users/a b/x.txt') 'WSL path'
+    $lock = Join-Path ([IO.Path]::GetTempPath()) "sfxt-lock-$PID"
+    try {
+        Enter-E2eLock -Path $lock -Owner 'test'
+        Assert ((Get-Content $lock -Raw) -like 'test *') 'the lock names its owner'
+        Assert-Throws { Enter-E2eLock -Path $lock -RetrySeconds 0 -MaxMinutes 0 } '*still held*'
+        Exit-E2eLock $lock
+        Assert (-not (Test-Path $lock)) 'released'
+    } finally {
+        Exit-E2eLock $lock
+    }
+}
+
+Case 'the M1 flows parse for the scenarios that run them' {
+    $m = Read-E2eMatrix
+    foreach ($name in 'two-hub', 'two-pc') {
+        $p = Resolve-E2ePlan -Matrix $m -Scenario $name -OutDir 'X:\e2e' -Stamp 's'
+        $flows = Get-E2eFlows -Matrix $m -Plan $p -FlowDir (Join-Path $root 'scripts\e2e\flows')
+        Assert (@($flows).Count -eq 2 -and @($flows[0]).Count -gt 10 -and @($flows[1]).Count -gt 10) "$name flows"
+    }
+}
+
 # --- the dry run -------------------------------------------------------------------------------------------------
 
-Case 'Invoke-E2e.ps1 -DryRun two-hub matches tests/e2e/expected/two-hub-dryrun.txt' {
-    $tmp = Join-Path ([IO.Path]::GetTempPath()) "sfxt-dryrun-$PID"
-    try {
-        # A package with the files a hub run needs; their content does not matter to the folder layout.
-        $pkg = Join-Path $tmp 'package'
-        New-Item -ItemType Directory -Force $pkg | Out-Null
-        foreach ($f in 'sfxt-ember-launcher.exe', 'SfxtSidecar.dll', 'sfxt-bridge.exe', 'xlive.dll') { Set-Content (Join-Path $pkg $f) $f }
-        $out = & pwsh -NoProfile -File (Join-Path $root 'scripts\e2e\Invoke-E2e.ps1') -Scenario two-hub -DryRun -Package $pkg `
-            -OutDir (Join-Path $tmp 'e2e') -Stamp 20260101-000000
-        Assert ($LASTEXITCODE -eq 0) "exit $LASTEXITCODE`n$($out -join "`n")"
-        $listing = @($out | Where-Object { $_ -notlike 'dry run:*' })
-        $expected = Join-Path $PSScriptRoot 'expected\two-hub-dryrun.txt'
-        if ($Update) { Set-Content $expected $listing; Write-Host "     wrote $expected" }
-        $want = @(Get-Content $expected)
-        $diff = Compare-Object $want $listing -SyncWindow 0 | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" }
-        Assert (-not $diff) "the dry run differs (<= expected, => now; -Update to accept):`n$($diff -join "`n")"
-        Assert (-not (Get-Process -Name SFTK, sfxt-bridge -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -gt (Get-Date).AddMinutes(-1) })) 'nothing was started'
-    } finally {
-        Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+foreach ($scenario in 'two-hub', 'two-pc') {
+    Case "Invoke-E2e.ps1 -DryRun $scenario matches tests/e2e/expected/$scenario-dryrun.txt" {
+        $tmp = Join-Path ([IO.Path]::GetTempPath()) "sfxt-dryrun-$PID"
+        try {
+            # A package with the files a run needs; their content does not matter to the folder layout.
+            $pkg = Join-Path $tmp 'package'
+            New-Item -ItemType Directory -Force $pkg | Out-Null
+            foreach ($f in 'sfxt-ember-launcher.exe', 'SfxtSidecar.dll', 'sfxt-bridge.exe', 'xlive.dll') { Set-Content (Join-Path $pkg $f) $f }
+            $out = & pwsh -NoProfile -File (Join-Path $root 'scripts\e2e\Invoke-E2e.ps1') -Scenario $scenario -DryRun -Package $pkg `
+                -OutDir (Join-Path $tmp 'e2e') -Stamp 20260101-000000
+            Assert ($LASTEXITCODE -eq 0) "exit $LASTEXITCODE`n$($out -join "`n")"
+            $listing = @($out | Where-Object { $_ -notlike 'dry run:*' })
+            $expected = Join-Path $PSScriptRoot "expected\$scenario-dryrun.txt"
+            if ($Update) { Set-Content $expected $listing; Write-Host "     wrote $expected" }
+            $want = @(Get-Content $expected)
+            $diff = Compare-Object $want $listing -SyncWindow 0 | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" }
+            Assert (-not $diff) "the dry run differs (<= expected, => now; -Update to accept):`n$($diff -join "`n")"
+            Assert (-not (Get-Process -Name SFTK, sfxt-bridge -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -gt (Get-Date).AddMinutes(-1) })) 'nothing was started'
+        } finally {
+            Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+        }
     }
 }
 
