@@ -1,0 +1,232 @@
+// Unit tests of the Ember SFxT Patch core (Patch.cxx, Redirect.cxx) on made-up files in %TEMP%: no game
+// data. Built and run by scripts\patch\Test-EmberPatchNative.ps1 (or the SfxtPatchTest CMake target).
+#include <windows.h>
+
+#include <cstdio>
+#include <random>
+#include <string>
+#include <vector>
+
+#include "../Patch.hxx"
+#include "../Redirect.hxx"
+
+using namespace sfxt::patch;
+
+namespace {
+
+int g_failed = 0, g_passed = 0;
+
+#define CHECK(cond)                                                              \
+	do {                                                                         \
+		if (cond) ++g_passed;                                                    \
+		else {                                                                   \
+			++g_failed;                                                          \
+			printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);               \
+		}                                                                        \
+	} while (0)
+
+std::vector<uint8_t> Bytes(const std::string& s) { return {s.begin(), s.end()}; }
+
+std::vector<uint8_t> Random(size_t n, unsigned seed) {
+	std::mt19937 rng(seed);
+	std::vector<uint8_t> v(n);
+	for (auto& b : v) b = static_cast<uint8_t>(rng());
+	return v;
+}
+
+std::wstring TempDir(const wchar_t* name) {
+	wchar_t tmp[MAX_PATH];
+	GetTempPathW(MAX_PATH, tmp);
+	std::wstring dir = std::wstring(tmp) + L"sfxt-patch-test-" + std::to_wstring(GetCurrentProcessId()) + L"\\" + name;
+	MakeDirectories(dir);
+	return dir;
+}
+
+void Put(const std::wstring& dir, const std::string& rel, const std::vector<uint8_t>& data) {
+	std::wstring p = dir + L"\\" + Widen(rel);
+	CHECK(WriteFileAtomic(p, data));
+}
+
+std::string Sha(const std::vector<uint8_t>& v) { return Sha256(v.data(), v.size()); }
+
+void TestKeyAndHash() {
+	CHECK(Key("patch/CMN/Boot\\Game/const.lua") == "patch\\cmn\\boot\\game\\const.lua");
+	CHECK(Key(".\\Resource\\x") == "resource\\x");
+	CHECK(Key("\\stream\\A") == "stream\\a");
+	CHECK(Sha256("abc", 3) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+	CHECK(Sha256("", 0) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+}
+
+void TestDelta() {
+	// A 2-byte change in a large file (the exe patch's shape): the delta is tiny and reproduces the target.
+	std::vector<uint8_t> base = Random(3 << 20, 1), target = base;
+	target[0x16ba59] = 0xEB;
+	target[0x42249d % target.size()] = 0xEB;
+	std::vector<uint8_t> d = MakeDelta(base, target), out;
+	std::string error;
+	CHECK(d.size() < 200);
+	CHECK(ApplyDelta(base, d, out, error) && out == target);
+	if (!error.empty()) printf("delta: %s (delta %u bytes, out %u)\n", error.c_str(), unsigned(d.size()), unsigned(out.size()));
+	// Inserts, deletes, moved blocks and new bytes.
+	std::vector<uint8_t> t2(base.begin() + 1000, base.begin() + 500000);
+	std::vector<uint8_t> extra = Random(4000, 2);
+	t2.insert(t2.begin() + 1234, extra.begin(), extra.end());
+	t2.insert(t2.end(), base.begin(), base.begin() + 70000);
+	d = MakeDelta(base, t2);
+	CHECK(d.size() < 4000 + 2000);
+	CHECK(ApplyDelta(base, d, out, error) && out == t2);
+	// Edge cases: empty base, empty target, tiny files.
+	for (auto [a, b] : {std::pair{std::string(), std::string("hello")}, {std::string("hello"), std::string()}, {std::string("ab"), std::string("ba")}}) {
+		d = MakeDelta(Bytes(a), Bytes(b));
+		CHECK(ApplyDelta(Bytes(a), d, out, error) && out == Bytes(b));
+	}
+	// The wrong base is refused, and so is a damaged delta.
+	d = MakeDelta(base, target);
+	std::vector<uint8_t> other = base;
+	other[5] ^= 1;
+	CHECK(!ApplyDelta(other, d, out, error));
+	std::vector<uint8_t> bad = d;
+	bad[bad.size() - 3] ^= 0xFF;
+	CHECK(!ApplyDelta(base, bad, out, error));
+	CHECK(!ApplyDelta(base, Bytes("nope"), out, error));
+}
+
+// A made-up game with three files and its manifest: source "steam" (const.lua different, model absent,
+// face.tex elsewhere), target "fix11".
+struct Fixture {
+	std::wstring game, overlay, reference, package;
+	std::vector<uint8_t> constTarget = Bytes("charas = { RYU = { unlock = 'default' } }\n"), constSteam = Bytes("charas = { RYU = { unlock = 'dlc_b' } }\n");
+	std::vector<uint8_t> model = Random(100000, 3), face = Random(5000, 4), bac = Random(20000, 5), exe = Random(400000, 6), exePatched;
+	Manifest m;
+
+	Fixture() {
+		game = TempDir(L"game");
+		overlay = TempDir(L"overlay");
+		reference = TempDir(L"reference");
+		package = TempDir(L"package");
+		Put(game, "patch\\CMN\\boot\\game\\const.lua", constSteam);
+		Put(game, "resource\\CMN\\ui\\face_old.tex", face);
+		Put(game, "patch\\CMN\\battle\\RYU.bac", bac);
+		exePatched = exe;
+		exePatched[1000] = 0xEB;
+		Put(game, "SFTK.exe", exe);
+		Put(reference, "resource\\CMN\\battle\\chara\\MGM\\MGM.obj.emo", model);
+		Put(package, "deltas\\const.edl", MakeDelta(constSteam, constTarget));
+		Put(package, "deltas\\exe.edl", MakeDelta(exe, exePatched));
+		const std::string json = R"({"format":1,"id":"test","version":"E1","target":"fix11",
+  "sources":[{"id":"steam"},{"id":"fix11"}],
+  "executables":[{"sha256":")" + Sha(exe) + R"(","size":400000,"name":"test exe","build":"Steam","supported":true}],
+  "exePatches":[{"from":")" + Sha(exe) + R"(","to":")" + Sha(exePatched) + R"(","delta":"deltas/exe.edl","purpose":"test"}],
+  "files":[
+    {"path":"patch\\CMN\\boot\\game\\const.lua","size":)" + std::to_string(constTarget.size()) + R"(,"sha256":")" + Sha(constTarget) + R"(","class":"gameplay",
+     "states":{"steam":{"size":)" + std::to_string(constSteam.size()) + R"(,"sha256":")" + Sha(constSteam) + R"("}},
+     "delta":{"base":")" + Sha(constSteam) + R"(","file":"deltas/const.edl"}},
+    {"path":"patch\\CMN\\battle\\RYU.bac","size":20000,"sha256":")" + Sha(bac) + R"(","class":"gameplay","states":{"steam":"target"}},
+    {"path":"resource\\CMN\\ui\\face.tex","size":5000,"sha256":")" + Sha(face) + R"(","class":"content","states":{"steam":"absent"},
+     "copy":[{"source":"steam","path":"resource\\CMN\\ui\\face_old.tex"}]},
+    {"path":"resource\\CMN\\battle\\chara\\MGM\\MGM.obj.emo","size":100000,"sha256":")" + Sha(model) + R"(","class":"content","states":{"steam":"absent"}}
+  ]})";
+		std::string error;
+		CHECK(ParseManifest(json, m, error));
+		if (!error.empty()) printf("manifest: %s\n", error.c_str());
+	}
+};
+
+void TestManifestAndDetect(Fixture& f) {
+	CHECK(f.m.files.size() == 4);
+	CHECK(f.m.Find("PATCH/cmn/boot/game/CONST.LUA") != nullptr);
+	CHECK(f.m.files[2].copy.size() == 1 && f.m.files[0].deltaFile == "deltas/const.edl");
+	std::string error;
+	Manifest bad;
+	CHECK(!ParseManifest("{\"format\":2,\"files\":[]}", bad, error));
+	CHECK(!ParseManifest("not json", bad, error));
+
+	Detection d = Detect(f.game, L"", f.m, false);
+	CHECK(d.exeName == "test exe" && d.exeBuild == "Steam" && d.exeSupported);
+	CHECK(d.data == "steam");
+	CHECK(d.linedUp == 1 && d.files == 4 && d.gameplayFiles == 2 && d.gameplayLinedUp == 1);
+	CHECK(d.failing.size() == 3);
+	Detection q = Detect(f.game, L"", f.m, true);
+	CHECK(q.data == "steam" && q.linedUp == 1);
+}
+
+void TestBuild(Fixture& f) {
+	std::vector<std::string> log;
+	const Logger keep = [&](const std::string& s) { log.push_back(s); };
+	// Refused: an overlay inside the game folder, or the game inside the overlay.
+	BuildResult r = BuildOverlay(f.game, f.game + L"\\ember", L"", f.package, f.m, true, keep);
+	CHECK(r.missing == f.m.files.size() && FileSize(f.game + L"\\ember\\overlay.txt") < 0);
+	// Without a reference: the copy and the delta work, the new model is missing.
+	r = BuildOverlay(f.game, f.overlay, L"", f.package, f.m, true, keep);
+	CHECK(r.have == 1 && r.copied == 1 && r.patched == 1 && r.missing == 1 && r.fromReference == 0);
+	Detection d = Detect(f.game, f.overlay, f.m, false);
+	CHECK(d.linedUp == 3 && d.failing.size() == 1 && d.gameplayLinedUp == 2);
+	// With the reference: everything lines up; a second build keeps what is there.
+	r = BuildOverlay(f.game, f.overlay, f.reference, f.package, f.m, true, keep);
+	CHECK(r.fromReference == 1 && r.missing == 0 && r.kept == 2);
+	d = Detect(f.game, f.overlay, f.m, false);
+	CHECK(d.linedUp == 4 && d.failing.empty());
+	CHECK(ReadOverlayIndex(f.overlay).size() == 3);
+	// A damaged overlay file is noticed and rebuilt.
+	Put(f.overlay, "patch\\CMN\\boot\\game\\const.lua", Bytes("charas = { RYU = { unlock = 'evil!!!' } }\n"));
+	CHECK(!Detect(f.game, f.overlay, f.m, false).failing.empty());
+	r = BuildOverlay(f.game, f.overlay, f.reference, f.package, f.m, true, keep);
+	CHECK(r.patched == 1 && Detect(f.game, f.overlay, f.m, false).failing.empty());
+	// The game folder was never written: its files are as the fixture made them.
+	CHECK(Sha256File(f.game + L"\\patch\\CMN\\boot\\game\\const.lua") == Sha(f.constSteam));
+	CHECK(FileSize(f.game + L"\\resource\\CMN\\ui\\face.tex") < 0);
+}
+
+void TestRedirect(Fixture& f) {
+	const std::wstring served[] = {L"patch\\CMN\\boot\\game\\const.lua", L"resource/CMN/ui/face.tex"};
+	SetRedirect(f.game, f.overlay, served, 2);
+	CHECK(Redirected(f.game + L"\\PATCH\\cmn\\BOOT\\game\\const.lua") == f.overlay + L"\\patch\\CMN\\boot\\game\\const.lua");
+	CHECK(Redirected(f.game + L"\\patch/CMN/boot/game/./const.lua") == f.overlay + L"\\patch\\CMN\\boot\\game\\const.lua");
+	CHECK(Redirected(f.game + L"\\resource\\CMN\\ui\\face.tex") == f.overlay + L"\\resource\\CMN\\ui\\face.tex");
+	CHECK(Redirected(f.game + L"\\patch\\CMN\\battle\\RYU.bac").empty());
+	CHECK(Redirected(f.game + L"\\patch\\CMN\\boot\\game\\*.lua").empty());
+	CHECK(Redirected(L"C:\\elsewhere\\patch\\CMN\\boot\\game\\const.lua").empty());
+	wchar_t cwd[MAX_PATH];
+	GetCurrentDirectoryW(MAX_PATH, cwd);
+	SetCurrentDirectoryW(f.game.c_str()); // the game opens relative paths from its folder
+	CHECK(Redirected(L"patch\\CMN\\boot\\game\\const.lua") == f.overlay + L"\\patch\\CMN\\boot\\game\\const.lua");
+	SetCurrentDirectoryW(cwd);
+	CHECK(Effective("patch/CMN/boot/game/const.lua") == f.overlay + L"\\patch\\CMN\\boot\\game\\const.lua");
+	CHECK(Effective("patch\\CMN\\battle\\RYU.bac") == f.game + L"\\patch\\CMN\\battle\\RYU.bac");
+}
+
+void TestExe(Fixture& f) {
+	std::vector<std::string> log;
+	const Logger keep = [&](const std::string& s) { log.push_back(s); };
+	CHECK(PatchExe(f.game, f.package, f.m, keep));
+	CHECK(Sha256File(f.game + L"\\SFTK.exe") == Sha(f.exePatched));
+	CHECK(Sha256File(f.game + L"\\SFTK.exe.ember-backup") == Sha(f.exe));
+	CHECK(PatchExe(f.game, f.package, f.m, keep)); // already patched: nothing to do
+	CHECK(RestoreExe(f.game, f.m, keep));
+	CHECK(Sha256File(f.game + L"\\SFTK.exe") == Sha(f.exe) && FileSize(f.game + L"\\SFTK.exe.ember-backup") < 0);
+	CHECK(!RestoreExe(f.game, f.m, keep)); // no backup now
+	// An unknown exe is refused and left alone.
+	Put(f.game, "SFTK.exe", Bytes("something else"));
+	CHECK(!PatchExe(f.game, f.package, f.m, keep) && Sha256File(f.game + L"\\SFTK.exe") == Sha(Bytes("something else")));
+}
+
+} // namespace
+
+int main() {
+	setvbuf(stdout, nullptr, _IONBF, 0);
+	puts("key and hash");
+	TestKeyAndHash();
+	puts("delta");
+	TestDelta();
+	puts("manifest and detect");
+	Fixture f;
+	TestManifestAndDetect(f);
+	puts("build");
+	TestBuild(f);
+	puts("redirect");
+	TestRedirect(f);
+	puts("exe");
+	TestExe(f);
+	printf("%d passed, %d failed\n", g_passed, g_failed);
+	return g_failed ? 1 : 0;
+}
