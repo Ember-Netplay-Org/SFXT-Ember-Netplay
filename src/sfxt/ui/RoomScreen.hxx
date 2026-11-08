@@ -57,7 +57,9 @@ const std::vector<RosterEntry>& DefaultRoster();
 void UseLook();
 
 struct Action {
-    enum class Kind { Sit, Stand, SetPick, Ready, SetRules, SetStage, Start, CopyTicket, PasteTicket, Close, Browse, SetPublic, SetDelay };
+    // SetRules is kept for when rules travel over the room (UI2, EMBER_PORT open question 5); nothing asks for it
+    // yet, since Rounds and Timer are information rows.
+    enum class Kind { Stand, SetPick, Ready, SetRules, SetStage, Start, CopyTicket, PasteTicket, Close, Browse, SetPublic, SetDelay };
     Kind kind;
     int seat = -1;
     Pick pick;

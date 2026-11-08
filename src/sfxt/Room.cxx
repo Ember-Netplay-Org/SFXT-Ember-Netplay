@@ -708,9 +708,8 @@ void RoomHandle(const std::vector<ui::Action>& actions) {
 			g_room = {};
 			break;
 		case ui::Action::Kind::Start:
-		case ui::Action::Kind::Sit:
 		case ui::Action::Kind::SetRules:
-			break; // seats follow the line; game rules; a match starts when its two players are ready
+			break; // game rules; a match starts when its two players are ready
 		}
 	}
 	TryStart();
