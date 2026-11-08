@@ -55,8 +55,8 @@ $configureArgs = @('-S', "$root\ember", '-B', $build, '-G', 'Ninja', "-DCMAKE_MA
     '-DBUILD_TESTING=OFF', '-DSF4E_BUILD_IROH_HELPER=OFF', '-DSF4E_BUILD_DISCORD=OFF')
 if ($Configure) { & $Configure $cmake @configureArgs } else { & $cmake @configureArgs }
 if ($LASTEXITCODE) { throw 'configure failed' }
-Write-Host '== SfxtSidecar.dll and SfxtLauncher.exe'
-& $cmake --build $build --target SfxtSidecar SfxtLauncher
+Write-Host '== SfxtSidecar.dll, SfxtLauncher.exe and SfxtPatch.exe'
+& $cmake --build $build --target SfxtSidecar SfxtLauncher SfxtPatch
 if ($LASTEXITCODE) { throw 'build failed' }
 Write-Host '== sfxt-bridge.exe'
 # The paths Rust puts in the exe (each crate's source, for its panic messages) start at ~ and the checkout, not at
