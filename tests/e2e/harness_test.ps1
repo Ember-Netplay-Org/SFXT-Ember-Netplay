@@ -239,15 +239,41 @@ Case 'plans: hub seats per instance, bridge guests join by ticket, per-seat impa
 
 # --- the dry run -------------------------------------------------------------------------------------------------
 
+# The processes whose executable or command line names $Marker. Everything a run starts carries its own folders: the
+# hub's cmd.exe and bridge, each launcher (from <run>\iN\bin, with --game), and the launcher's SFTK (from the game
+# dir). Matching on them, not on names and start times, keeps out the bridges other tests in the same ctest run start.
+function Get-ProcessesNaming([string]$Marker) {
+    @(Get-CimInstance Win32_Process | Where-Object {
+        ($_.ExecutablePath -and $_.ExecutablePath.Contains($Marker, 'OrdinalIgnoreCase')) -or
+        ($_.CommandLine -and $_.CommandLine.Contains($Marker, 'OrdinalIgnoreCase')) })
+}
+
 Case 'Invoke-E2e.ps1 -DryRun two-hub matches tests/e2e/expected/two-hub-dryrun.txt' {
-    $tmp = Join-Path ([IO.Path]::GetTempPath()) "sfxt-dryrun-$PID"
+    # A folder name no other process can carry, so finding it in a process means this dry run started that process.
+    $marker = "sfxt-dryrun-$PID-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) $marker
     try {
+        # The check sees a process that names the marker (a control, so a broken check cannot pass by finding nothing).
+        $probe = Start-Process -FilePath $env:ComSpec -ArgumentList '/d', '/c', "ping -n 30 127.0.0.1 >nul & rem $marker" -WindowStyle Hidden -PassThru
+        try {
+            $seen = $false
+            for ($n = 0; $n -lt 50 -and -not $seen; $n++) {
+                $seen = @(Get-ProcessesNaming $marker | Where-Object ProcessId -EQ $probe.Id).Count -gt 0
+                if (-not $seen) { Start-Sleep -Milliseconds 100 }
+            }
+            Assert $seen "the process check does not see pid $($probe.Id), which names $marker"
+        } finally {
+            Get-CimInstance Win32_Process -Filter "ParentProcessId=$($probe.Id)" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+            Stop-Process -Id $probe.Id -Force -ErrorAction SilentlyContinue
+            $probe.WaitForExit(5000) | Out-Null
+        }
+        Assert (-not (Get-ProcessesNaming $marker)) 'the control process is still running'
         # A package with the files a hub run needs; their content does not matter to the folder layout.
         $pkg = Join-Path $tmp 'package'
         New-Item -ItemType Directory -Force $pkg | Out-Null
         foreach ($f in 'sfxt-ember-launcher.exe', 'SfxtSidecar.dll', 'sfxt-bridge.exe', 'xlive.dll') { Set-Content (Join-Path $pkg $f) $f }
         $out = & pwsh -NoProfile -File (Join-Path $root 'scripts\e2e\Invoke-E2e.ps1') -Scenario two-hub -DryRun -Package $pkg `
-            -OutDir (Join-Path $tmp 'e2e') -Stamp 20260101-000000
+            -OutDir (Join-Path $tmp 'e2e') -GameDir (Join-Path $tmp 'game') -Stamp 20260101-000000
         Assert ($LASTEXITCODE -eq 0) "exit $LASTEXITCODE`n$($out -join "`n")"
         $listing = @($out | Where-Object { $_ -notlike 'dry run:*' })
         $expected = Join-Path $PSScriptRoot 'expected\two-hub-dryrun.txt'
@@ -255,7 +281,9 @@ Case 'Invoke-E2e.ps1 -DryRun two-hub matches tests/e2e/expected/two-hub-dryrun.t
         $want = @(Get-Content $expected)
         $diff = Compare-Object $want $listing -SyncWindow 0 | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" }
         Assert (-not $diff) "the dry run differs (<= expected, => now; -Update to accept):`n$($diff -join "`n")"
-        Assert (-not (Get-Process -Name SFTK, sfxt-bridge -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -gt (Get-Date).AddMinutes(-1) })) 'nothing was started'
+        # The game dir is under the marker too, so even an SFTK the dry run started would be found by its path.
+        $started = Get-ProcessesNaming $marker
+        Assert (-not $started) "nothing was started, but: $(($started | ForEach-Object { "$($_.ProcessId) $($_.Name)" }) -join ', ')"
     } finally {
         Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
     }
