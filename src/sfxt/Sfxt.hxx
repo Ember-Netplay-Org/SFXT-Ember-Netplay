@@ -149,8 +149,8 @@ void NetSetSide(bool p1);
 void NetSetBattle(int match);
 // At a room match's result screen: the side that won it (0 P1, 1 P2), -1 when unknown.
 int NetMatchWinner();
-// A room match reached its result screen: the rest of that battle runs without the opponent.
-void NetEndBattle();
+// The room match whose battle runs now (its session's), -1 when none.
+int NetBattleMatch();
 
 // The next Versus match: picks "RYU/1/1,KEN,KAZ,JIN" (slots 0..3), stage "ELV/0",
 // and whether every player is human (netplay). Null picks clears it.
@@ -170,10 +170,10 @@ void OpenRoomOverlay();
 void CloseRoomOverlay();
 // A room match reached its result screen: the room takes over again (Room.cxx).
 void RoomMatchOver();
-// The opponent is gone (a battle's session disconnected, or the peer never loaded it): the room
-// stops forcing matches. True when the room goes on (its other members are still there), false
-// when it closed and the caller ends the session (NetLeave).
-bool RoomPeerLost(const char* why);
+// The opponent of room match match is gone (its session disconnected, or the peer never loaded it):
+// that match ends, if it is this player's current one. True when the room goes on (its other members
+// are still there), false when it closed and the caller ends the session (NetLeave).
+bool RoomPeerLost(const char* why, int match);
 // A line for this match's opponent (the host passes a guest's on to the other guest).
 void RoomSendOpponent(const std::string& line);
 // This battle is a netplay match in progress (Sidecar.cxx): Start does not pause it.
