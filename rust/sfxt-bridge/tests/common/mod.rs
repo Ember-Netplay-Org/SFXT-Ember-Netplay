@@ -359,7 +359,8 @@ pub fn free_base() -> u16 {
     loop {
         let k = NEXT.fetch_add(1, Ordering::Relaxed);
         assert!(k < 2000, "no free port block");
-        let base = 20000 + (start + k * 32) % 40000;
+        // In u32: start + k * 32 passes u16::MAX long before k reaches its bound.
+        let base = 20000 + ((u32::from(start) + u32::from(k) * 32) % 40000) as u16;
         let free = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, base)).is_ok()
             && [0]
                 .into_iter()
@@ -412,6 +413,7 @@ pub async fn ggpo_hop_within(
     }
     panic!("GGPO to {to_port} never arrived");
 }
+
 /// A room of bridges on this PC (`--local`): a host and its guests, each with its xlive.
 pub struct Room {
     pub host: Bridge,
