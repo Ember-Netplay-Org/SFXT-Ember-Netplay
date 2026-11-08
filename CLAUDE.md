@@ -32,5 +32,5 @@ battle's lockstep input exchange, for 2 to 4 players and spectators. Plan:
 - Packages ship Ember's files only, never game files.
 - Rollback determinism first: anything inside a simulated frame needs proof (lab, desync check).
 - Work packages run in their own worktrees and respect BUILD_PLAN §5 file ownership.
-- Crash/problem reports (Bugsink) are out of scope during the rebuild.
+- Crash/problem reports go to Bugsink with PDB symbols for every binary we ship (package CR).
 - Commits end with the Co-Authored-By line from the session; no AI attribution in code.
