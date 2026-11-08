@@ -27,7 +27,9 @@ The logs are `sidecar` (`<data>\sfxt.log`), `xlive` (`<data>\xlive.log`), `launc
 `${name}` can appear in a regex (the value is escaped there), in a press mask, and in `matrix.json` env values. A
 bridge-mode guest has `SFXT_ROOM=join:${ticket}`, so it starts only after the host's flow has run
 `emit ticket sidecar 'online: room ticket (\S+)'`. A step whose variable is not known yet keeps waiting until its
-own timeout runs out. Launching waits up to 180 s.
+own timeout runs out. Launching waits up to 180 s. To wait only for a variable, use
+`expect <log> '(?:${name})?<a line already logged>' <timeout>`: the line is there already, so the step passes as soon
+as the variable is known (guest-two.flow waits this way for `${hosted}` before it searches).
 
 Every instance starts with an implicit launch step. The first step that fails (a timeout, or the game exiting)
 takes a `fail-<file>_<line>` picture and stops the whole run. The other instances are stopped too, and their logs

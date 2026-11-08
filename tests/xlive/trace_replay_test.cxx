@@ -12,20 +12,25 @@
 // until that trace exists.
 //
 // Handles in the file are names: the value an `-> h` gives is bound to the handle the core returned, and every later
-// line has it substituted, so the replay does not depend on how the core numbers its handles.
+// line has it substituted. The names in host-sequence.txt are still the values the core returns today (0x1000,
+// E3000001, ...), so that substitution is the identity and a renumbering is not yet exercised: sigil names, with only
+// sigil words substituted, would make it so.
 //
 // SFXT_TRACE_PRINT=1 prints every line the host logs, for writing a new sequence.
 #include "session_peer.hxx"
 #include "Sockets.hxx"
 #include "test_support.hxx"
 
+#include <algorithm>
 #include <cinttypes>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <deque>
 #include <fstream>
 #include <map>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -271,7 +276,8 @@ private:
 		char token[64] = {};
 
 		if (name == "XLiveInitializeEx") {
-			// XD's DllMain brings the process's xlive up here; the core's part is the link (D24).
+			// XD's DllMain brings the process's xlive up here; the core's part is the link (D24). The line itself is
+			// DllMain's (src/xlive/dll/DllMain.cxx:120, covered by tests/xlive/dll_test.cxx), so the test prints it.
 			host_.context.log.Printf("XLiveInitializeEx -> 0");
 			host_.context.Start(host_.bridge);
 			guest_.context.Start(guest_.bridge);
