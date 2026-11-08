@@ -4,3 +4,4 @@ build/
 
 # Local secrets (Bugsink tokens)
 .env
+
