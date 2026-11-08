@@ -744,8 +744,12 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
   reported it (PollNPlayers), so the held rule uses the slowest two-hop path q→i→p plus lossBump, not the one-way
   link. Measured: 4 machines at (50,10,2) with delay 2 hold ~2-3 % of frames, which is expected under (2), so Mesh4
   allows held frames (Auto picks 4 there and holds none); (3) where a path outlasts the 8-frame window or has an outage,
-  the unpaced test's held frames open a rift that adds to every rollback, so the depth bound there is 8. The wall-time
-  bound of §4.3 is not checked in-process.
+  the unpaced test's held frames open a rift that adds to every rollback, so the depth bound there is 8; (4) §4.3's completion bound is checked in-process against the nominal
+  unimpaired time (frames x 1/60 s): 1.5x, or 2.5x when held frames are expected, except that where the slowest
+  confirmation path P outlasts GGPO's 8-frame window a peer advances at most 8 frames per P, so the bound is
+  max(2.5, 1.5 x P/8). Calibrated on this PC (3 runs per row, 2026-11-08): the unheld rows run at 1.0-1.03x (one
+  Mesh2Lag100 run took 1.91x; 8 reruns took 1.0x), the held rows reach 2.29x (Mesh4Asym), and Mesh3Lag150 and
+  Mesh4Lag150 (P = 21) take 2.65-3.16x, over 2.5x, against a bound of 3.94x.
 
 #### SC3: Online battle detection, native bot, battle log lines (deps: SC1)
 - **Files.**

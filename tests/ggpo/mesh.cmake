@@ -23,7 +23,7 @@ sfxt_ggpo_mesh(Mesh2Clean --players 2 --default-link 0,0,0)
 sfxt_ggpo_mesh(Mesh2Lag100 --players 2 --default-link 100,10,3)
 sfxt_ggpo_mesh(Mesh2Lag150 --players 2 --default-link 150,30,5)
 sfxt_ggpo_mesh(Mesh2Lag250Delay8 --players 2 --default-link 250,10,1 --delay 8)
-sfxt_ggpo_mesh(Mesh2Lag250Delay4 --players 2 --default-link 250,10,1 --delay 4 --expect-held)
+sfxt_ggpo_mesh(Mesh2Lag250Delay4 --players 2 --default-link 250,10,1 --delay 4)
 sfxt_ggpo_mesh(Mesh3Lag150 --players 3 --default-link 150,30,3)
 sfxt_ggpo_mesh(Mesh4Lag150 --players 4 --default-link 150,30,3)
 # Spectators are served by player 1 with the players' combined input: 2 x 4 B, and for Mesh4Spect2 4 x 4 B = 16 B,
