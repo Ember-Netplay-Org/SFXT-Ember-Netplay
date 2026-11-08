@@ -63,6 +63,19 @@ void Lines() {
 	c.slowestMs = 18.25;
 	CHECK_EQ(BattleSummaryLine(2, c), std::string("e2e: battle 2 summary {\"rollbacks\":4,\"deepest\":3,\"replayed\":7,\"held\":2,"
 	                                              "\"refused\":0,\"finals\":30,\"desync\":-1,\"slowest_ms\":18.2,\"ch3_inputs\":-1}"));
+	GgpoTotals g;
+	g.rollbacks = 12;
+	g.deepest = 5;
+	g.replayed = 40;
+	g.held = 3;
+	g.refused = 1;
+	g.finals = 64;
+	CHECK_EQ(GgpoSummaryLine(4, g, 9.0), std::string("e2e: battle 4 summary {\"rollbacks\":12,\"deepest\":5,\"replayed\":40,\"held\":3,"
+	                                                 "\"refused\":1,\"finals\":64,\"desync\":-1,\"slowest_ms\":9.0,\"ch3_inputs\":-1}"));
+	g.desync = 310;
+	CHECK(GgpoSummaryLine(4, g, 9.0).find("\"desync\":310,") != std::string::npos);
+	CHECK_EQ(BattleStartLine(4, roles, 3, "ggpo"),
+	         std::string("e2e: battle 4 start: members 2 machines 0,1 spectators - delay 3 netcode ggpo"));
 	CHECK_EQ(NativeChecksumLine(1, 120, 0xBEEF), std::string("net: native round 1 frame 120 checksum 0000beef"));
 }
 
