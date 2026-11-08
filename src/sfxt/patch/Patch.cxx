@@ -3,6 +3,7 @@
 #include <bcrypt.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <set>
@@ -262,10 +263,20 @@ std::vector<uint8_t> MakeDelta(const std::vector<uint8_t>& base, const std::vect
 	PutSha(out, Sha256(base.data(), base.size()));
 	Put64(out, target.size());
 	PutSha(out, Sha256(target.data(), target.size()));
-	// Base blocks at block-aligned offsets; the target is scanned at every offset with a rolling hash.
+	// Base blocks (every offset of a small base, so only the edits are added; block-aligned ones of a large
+	// one); the target is scanned at every offset with a rolling hash.
+	const size_t step = base.size() < (8u << 20) ? 1 : kBlock;
 	std::unordered_map<uint64_t, size_t> blocks;
-	blocks.reserve(base.size() / kBlock + 1);
-	for (size_t i = 0; i + kBlock <= base.size(); i += kBlock) blocks.emplace(BlockHash(&base[i]), i);
+	blocks.reserve(base.size() / step + 1);
+	if (base.size() >= kBlock) {
+		uint64_t top0 = 1;
+		for (size_t i = 1; i < kBlock; ++i) top0 *= kRoll;
+		uint64_t bh = BlockHash(&base[0]);
+		for (size_t i = 0; i + kBlock <= base.size(); ++i) {
+			if (i % step == 0) blocks.emplace(bh, i);
+			if (i + kBlock < base.size()) bh = (bh - base[i] * top0) * kRoll + base[i + kBlock];
+		}
+	}
 	uint64_t top = 1; // kRoll^(kBlock-1)
 	for (size_t i = 1; i < kBlock; ++i) top *= kRoll;
 	std::vector<uint8_t> pending;
@@ -404,6 +415,7 @@ bool ParseManifest(const std::string& text, Manifest& m, std::string& error) {
 			if (e.contains("delta")) {
 				f.deltaBase = e["delta"].value("base", "");
 				f.deltaFile = e["delta"].value("file", "");
+				f.deltaBasePath = e["delta"].value("basePath", "");
 			}
 			m.index[Key(f.path)] = m.files.size();
 			m.files.push_back(std::move(f));
@@ -526,10 +538,11 @@ BuildResult BuildOverlay(const std::wstring& game, const std::wstring& overlay, 
 				break;
 			}
 		}
-		if (!done && !f.deltaFile.empty()) { // an Ember delta against the player's own file at this path
+		if (!done && !f.deltaFile.empty()) { // an Ember delta against the player's own file (this path or basePath)
 			std::vector<uint8_t> base, delta, out;
 			std::string error;
-			if (ReadFile(Join(game, f.path), base) && ReadFile(Join(package, f.deltaFile), delta)) {
+			const std::wstring basePath = Join(game, f.deltaBasePath.empty() ? f.path : f.deltaBasePath);
+			if (FileSize(basePath) >= 0 && Sha256File(basePath) == f.deltaBase && ReadFile(basePath, base) && ReadFile(Join(package, f.deltaFile), delta)) {
 				if (ApplyDelta(base, delta, out, error) && WriteFileAtomic(dest, out)) {
 					++r.patched;
 					done = true;
@@ -555,6 +568,44 @@ BuildResult BuildOverlay(const std::wstring& game, const std::wstring& overlay, 
 	}
 	if (!WriteOverlayIndex(overlay, m, served)) log("could not write overlay.txt");
 	return r;
+}
+
+std::string Fingerprint(const Manifest& m, const std::function<std::wstring(const std::string&)>& effective) {
+	// FNV-1a: it only has to tell honest copies apart; the manifest's SHA-256 is the real check.
+	unsigned long long gameplay = 1469598103934665603ull, content = gameplay;
+	auto mix = [](unsigned long long& h, const void* data, size_t n) {
+		for (size_t i = 0; i < n; ++i) h = (h ^ static_cast<const unsigned char*>(data)[i]) * 1099511628211ull;
+	};
+	std::vector<char> buffer(1 << 16);
+	for (const File& f : m.files) {
+		if (f.cls == "media") continue;
+		const std::string key = Key(f.path);
+		const std::wstring path = effective(f.path);
+		if (f.cls == "gameplay") {
+			mix(gameplay, key.data(), key.size() + 1);
+			HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+			if (h == INVALID_HANDLE_VALUE) {
+				mix(gameplay, "\xFF", 1); // missing
+				continue;
+			}
+			DWORD n = 0;
+			while (::ReadFile(h, buffer.data(), static_cast<DWORD>(buffer.size()), &n, nullptr) && n) mix(gameplay, buffer.data(), n);
+			CloseHandle(h);
+		} else {
+			const int64_t size = FileSize(path);
+			mix(content, key.data(), key.size() + 1);
+			mix(content, &size, sizeof size);
+		}
+	}
+	char text[200];
+	snprintf(text, sizeof text, "patch=%s-%s;gameplay=%016llx;content=%016llx", m.id.c_str(), m.version.c_str(), gameplay, content);
+	return text;
+}
+
+std::function<std::wstring(const std::string&)> OverlayResolver(const std::wstring& game, const std::wstring& overlay) {
+	std::set<std::string> served;
+	for (const std::string& p : ReadOverlayIndex(overlay)) served.insert(Key(p));
+	return [game, overlay, served](const std::string& relative) { return Join(served.count(Key(relative)) ? overlay : game, relative); };
 }
 
 bool PatchExe(const std::wstring& game, const std::wstring& package, const Manifest& m, const Logger& log) {

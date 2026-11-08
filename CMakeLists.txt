@@ -27,8 +27,15 @@ file(WRITE "${SFXT_GENERATED}/version.txt" "${SFXT_EMBER_VERSION}")
 
 set(SFXT_SRC "${CMAKE_CURRENT_SOURCE_DIR}/src/sfxt")
 add_library(SfxtSidecar SHARED "${SFXT_SRC}/Sidecar.cxx" "${SFXT_SRC}/System.cxx" "${SFXT_SRC}/Room.cxx" "${SFXT_SRC}/Match.cxx"
-    "${SFXT_SRC}/RoomOverlay.cxx" "${SFXT_SRC}/ui/RoomScreen.cxx" "${SFXT_SRC}/Expiry.cxx" "${SFXT_SRC}/Reports.cxx")
-add_executable(SfxtLauncher WIN32 "${SFXT_SRC}/Launcher.cxx")   # packed as sfxt-ember-launcher.exe
+    "${SFXT_SRC}/RoomOverlay.cxx" "${SFXT_SRC}/ui/RoomScreen.cxx" "${SFXT_SRC}/Expiry.cxx" "${SFXT_SRC}/Reports.cxx"
+    "${SFXT_SRC}/patch/Patch.cxx" "${SFXT_SRC}/patch/Redirect.cxx")
+add_executable(SfxtLauncher WIN32 "${SFXT_SRC}/Launcher.cxx" "${SFXT_SRC}/patch/Patch.cxx")   # packed as sfxt-ember-launcher.exe
+# The Ember SFxT Patch from a command line (docs/design/patch/EMBER_PATCH.md). asInvoker: an exe named "Patch"
+# is otherwise elevated by Windows installer detection.
+add_executable(SfxtPatch "${SFXT_SRC}/patch/PatchTool.cxx" "${SFXT_SRC}/patch/Patch.cxx")
+target_link_libraries(SfxtPatch PRIVATE nlohmann_json::nlohmann_json bcrypt)
+target_link_options(SfxtPatch PRIVATE "/MANIFESTUAC:level='asInvoker' uiAccess='false'")
+set_target_properties(SfxtPatch PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 find_path(DETOURS_INCLUDE_DIR "detours/detours.h")
 foreach(target SfxtSidecar SfxtLauncher)
     target_link_libraries(${target} PRIVATE ${LIB_DETOURS})
@@ -39,14 +46,21 @@ foreach(target SfxtSidecar SfxtLauncher)
     file(TO_NATIVE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/" SFXT_SOURCE_ROOT)
     target_compile_options(${target} PRIVATE "/d1trimfile:${SFXT_SOURCE_ROOT}")
 endforeach()
-target_link_libraries(SfxtLauncher PRIVATE shell32 advapi32)
+target_link_libraries(SfxtLauncher PRIVATE shell32 advapi32 bcrypt nlohmann_json::nlohmann_json)
 # Ember's headers are included as <ui/...>.
 target_include_directories(SfxtSidecar PRIVATE "${CMAKE_SOURCE_DIR}/src" "${SFXT_GENERATED}")
 find_package(sentry CONFIG REQUIRED)
 target_link_libraries(SfxtSidecar PRIVATE imgui::imgui sf4e_ui ggpo::GGPO nlohmann_json::nlohmann_json sentry::sentry
-    "d3d9" "ws2_32" "winhttp")
+    "d3d9" "ws2_32" "winhttp" "bcrypt")
 
 if(BUILD_TESTING)
+    # The Ember SFxT Patch core's unit tests (made-up files only).
+    add_executable(SfxtPatchTest "${SFXT_SRC}/patch/test/PatchTest.cxx" "${SFXT_SRC}/patch/Patch.cxx" "${SFXT_SRC}/patch/Redirect.cxx")
+    target_link_libraries(SfxtPatchTest PRIVATE nlohmann_json::nlohmann_json bcrypt ${LIB_DETOURS})
+    target_include_directories(SfxtPatchTest PRIVATE "${DETOURS_INCLUDE_DIR}")
+    target_link_options(SfxtPatchTest PRIVATE "/MANIFESTUAC:level='asInvoker' uiAccess='false'")
+    set_target_properties(SfxtPatchTest PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+    add_test(NAME SfxtPatchTest COMMAND SfxtPatchTest)
     # The room's lab (src/sfxt/lab/SfxtUiLab.cxx): RoomScreen on fake rooms.
     add_executable(SfxtUiLab WIN32 "${SFXT_SRC}/lab/SfxtUiLab.cxx" "${SFXT_SRC}/ui/RoomScreen.cxx")
     target_include_directories(SfxtUiLab PRIVATE "${CMAKE_SOURCE_DIR}/src")

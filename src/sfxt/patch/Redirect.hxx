@@ -12,6 +12,10 @@ namespace sfxt::patch {
 size_t AttachRedirect(const std::wstring& game, const std::wstring& overlay);
 // The path the game reads for a game-relative file: the overlay's copy when it serves it, else the game's.
 std::wstring Effective(const std::string& relative);
+// The netplay fingerprint of the game data as the game reads it (overlay applied), from the manifest:
+// "patch=<id>-<version>;gameplay=<hash of every gameplay file's bytes>;content=<hash of every content file's
+// size>". Two players with the same string run the same gameplay data. Empty when the manifest cannot be read.
+std::string DataFingerprint(const std::wstring& manifest);
 // For tests: the overlay path that would be served for a full or relative path, or empty.
 std::wstring Redirected(const std::wstring& path);
 // For tests: sets up the lookup (game folder, overlay, overlay-relative paths) without hooking anything.

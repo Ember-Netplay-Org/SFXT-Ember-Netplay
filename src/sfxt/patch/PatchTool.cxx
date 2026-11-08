@@ -5,6 +5,7 @@
 //   SfxtPatch detect  [--game <dir>] [--overlay <dir>] [--full] [--json]   which version, what differs
 //   SfxtPatch build   [--game <dir>] [--overlay <dir>] [--reference <dir>] [--with-media]
 //   SfxtPatch verify  [--game <dir>] [--overlay <dir>]                     every file by hash; exit 0 = lined up
+//   SfxtPatch fingerprint [--game <dir>] [--overlay <dir>]                  the netplay fingerprint the sidecar sends
 //   SfxtPatch exe-patch | exe-restore [--game <dir>]                        opt-in, with a verified backup
 //   SfxtPatch make-delta <base> <target> <out> | apply-delta <base> <delta> <out>
 //
@@ -46,7 +47,7 @@ std::string JsonString(const std::string& s) {
 }
 
 int Usage() {
-	Out("usage: SfxtPatch detect|build|verify|exe-patch|exe-restore [--game <dir>] [--overlay <dir>] [--package <dir>]");
+	Out("usage: SfxtPatch detect|build|verify|fingerprint|exe-patch|exe-restore [--game <dir>] [--overlay <dir>] [--package <dir>]");
 	Out("                 [--reference <dir>] [--with-media] [--full] [--json]");
 	Out("       SfxtPatch make-delta <base> <target> <out> | apply-delta <base> <delta> <out>");
 	return 2;
@@ -95,6 +96,7 @@ int wmain(int argc, wchar_t** argv) {
 	if (!LoadManifest(package + L"\\manifest.json", m, error)) return Out("manifest: " + error), 2;
 	const Logger log = [](const std::string& s) { Out(s); };
 
+	if (command == L"fingerprint") return Out(Fingerprint(m, OverlayResolver(game, overlay))), 0;
 	if (command == L"exe-patch") return PatchExe(game, package, m, log) ? 0 : 1;
 	if (command == L"exe-restore") return RestoreExe(game, m, log) ? 0 : 1;
 	if (command == L"build") {

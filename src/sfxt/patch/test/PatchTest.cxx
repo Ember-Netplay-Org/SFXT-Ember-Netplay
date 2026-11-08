@@ -167,6 +167,14 @@ void TestBuild(Fixture& f) {
 	d = Detect(f.game, f.overlay, f.m, false);
 	CHECK(d.linedUp == 4 && d.failing.empty());
 	CHECK(ReadOverlayIndex(f.overlay).size() == 3);
+	// The fingerprint follows the overlay: the patched game's equals the reference's own.
+	const std::string patched = Fingerprint(f.m, OverlayResolver(f.game, f.overlay));
+	const std::string bare = Fingerprint(f.m, OverlayResolver(f.game, L""));
+	CHECK(patched.rfind("patch=test-E1;gameplay=", 0) == 0 && patched != bare);
+	Put(f.reference, "patch\\CMN\\boot\\game\\const.lua", f.constTarget);
+	Put(f.reference, "patch\\CMN\\battle\\RYU.bac", f.bac);
+	Put(f.reference, "resource\\CMN\\ui\\face.tex", f.face);
+	CHECK(Fingerprint(f.m, OverlayResolver(f.reference, L"")) == patched);
 	// A damaged overlay file is noticed and rebuilt.
 	Put(f.overlay, "patch\\CMN\\boot\\game\\const.lua", Bytes("charas = { RYU = { unlock = 'evil!!!' } }\n"));
 	CHECK(!Detect(f.game, f.overlay, f.m, false).failing.empty());
