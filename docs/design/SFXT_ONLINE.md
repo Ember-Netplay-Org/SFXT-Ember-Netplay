@@ -80,6 +80,18 @@ SFTK.exe ── xlive.dll (Ember) ── sessions, XNADDRs, sockets ──┐
 5. **Retire forced Versus.** Remove the match forcing, Setting copy, Rematch/Start
    blocking and the room line; keep the lab and desync tooling.
 
+## Roster and unlocks (owner's decisions, 2026-11-08)
+
+- Every character is allowed in every room, so all players are on equal terms: the target data is
+  the Ember patch version E1 (Fix v1.1 data, see `docs/design/patch/EMBER_PATCH.md` on
+  `ember-patch/versions`), including the five PS3/Vita characters and costume 03.
+- Everything is unlocked (DLC characters, costumes, colours) for everyone until Capcom acts on the
+  game; development builds allow everything until the game is sold again. Ember's xlive.dll answers
+  the game's content/licence queries so (no XLLN licence packs needed at runtime).
+- Ember ships no Capcom files. A player whose install lacks the E1 content lines up from a copy
+  they own (their Complete Edition folder, through the patch tool); rooms keep refusing a member whose
+  gameplay-data fingerprint differs, so a match never starts on unequal data.
+
 ## Steam Deck
 
 Every milestone must work on the Steam Deck (SteamOS, the game through Proton). That
