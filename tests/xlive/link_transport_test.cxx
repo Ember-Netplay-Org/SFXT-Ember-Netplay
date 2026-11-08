@@ -204,6 +204,22 @@ void TestPortFromEnvironment() {
 	CHECK_EQ(LinkPortFromEnvironment(), 17100);
 	SetEnvironmentVariableA("SFXT_BRIDGE_PORT", "0");
 	CHECK_EQ(LinkPortFromEnvironment(), kDefaultBridgePort);
+	// B outside the sidecar's I4 window (1024..65520) is unusable for L and B alike, as the sidecar treats it.
+	SetEnvironmentVariableA("SFXT_BRIDGE_PORT", "500");
+	CHECK_EQ(LinkPortFromEnvironment(), kDefaultBridgePort);
+	CHECK_EQ(PortBaseFromEnvironment(), kDefaultBridgePort);
+	SetEnvironmentVariableA("SFXT_BRIDGE_PORT", "65521");
+	CHECK_EQ(PortBaseFromEnvironment(), kDefaultBridgePort);
+	SetEnvironmentVariableA("SFXT_BRIDGE_PORT", "65520");
+	CHECK_EQ(PortBaseFromEnvironment(), 65520);
+	SetEnvironmentVariableA("SFXT_BRIDGE_PORT", "1024");
+	CHECK_EQ(PortBaseFromEnvironment(), 1024);
+	CHECK_EQ(LinkPortFromEnvironment(), 1024);
+	// SFXT_LINK_PORT keeps the plain 1..65535 rule: L is one port, not a base of 16.
+	SetEnvironmentVariableA("SFXT_LINK_PORT", "500");
+	CHECK_EQ(LinkPortFromEnvironment(), 500);
+	SetEnvironmentVariableA("SFXT_BRIDGE_PORT", nullptr);
+	CHECK_EQ(PortBaseFromEnvironment(), kDefaultBridgePort);
 	SetEnvironmentVariableA("SFXT_LINK_PORT", nullptr);
 	SetEnvironmentVariableA("SFXT_BRIDGE_PORT", nullptr);
 }

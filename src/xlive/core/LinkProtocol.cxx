@@ -62,6 +62,11 @@ public:
 		return std::vector<uint8_t>(p_ + at_ - n, p_ + at_);
 	}
 	std::vector<uint8_t> Rest() { return Bytes(n_ - at_); }
+	std::string RestString() {
+		size_t n = n_ - at_;
+		if (!Take(n)) return {};
+		return std::string(reinterpret_cast<const char*>(p_ + at_ - n), n);
+	}
 	bool ok() const { return ok_; }
 	bool Done() const { return ok_ && at_ == n_; }
 
@@ -307,8 +312,7 @@ bool DecodeBody(FrameType type, Direction direction, Reader& r, Frame& out) {
 	case FrameType::Line: {
 		Line f;
 		f.seat = r.U8();
-		std::vector<uint8_t> text = r.Rest();
-		f.text.assign(text.begin(), text.end());
+		f.text = r.RestString();
 		out = std::move(f);
 		break;
 	}
@@ -317,18 +321,6 @@ bool DecodeBody(FrameType type, Direction direction, Reader& r, Frame& out) {
 		break;
 	}
 	return r.Done();
-}
-
-bool Known(uint8_t type) {
-	switch (static_cast<FrameType>(type)) {
-	case FrameType::Hello: case FrameType::Seat: case FrameType::Member: case FrameType::Deny:
-	case FrameType::TcpOpen: case FrameType::TcpIncoming: case FrameType::TcpAccepted: case FrameType::TcpRefused:
-	case FrameType::TcpData: case FrameType::TcpFin: case FrameType::TcpReset:
-	case FrameType::SessionPut: case FrameType::Session: case FrameType::SessionDel:
-	case FrameType::Line: case FrameType::Bye:
-		return true;
-	}
-	return false;
 }
 
 uint32_t ReadU32(const uint8_t* p) {
@@ -406,7 +398,8 @@ DecodeStatus Decode(const uint8_t* data, size_t size, Direction direction, Frame
 	if (n == 0 || n > kMaxFrame) return DecodeStatus::Oversized;
 	if (size - kFrameHeader < n) return DecodeStatus::NeedMore;
 	uint8_t type = data[kFrameHeader];
-	if (!Known(type) || !Allowed(static_cast<FrameType>(type), direction)) return DecodeStatus::Malformed;
+	// FrameType is a uint8_t enum, so any byte converts; Allowed is false for a value it does not list.
+	if (!Allowed(static_cast<FrameType>(type), direction)) return DecodeStatus::Malformed;
 	Reader r(data + kFrameHeader + 1, n - 1);
 	if (!DecodeBody(static_cast<FrameType>(type), direction, r, out)) return DecodeStatus::Malformed;
 	consumed = kFrameHeader + n;

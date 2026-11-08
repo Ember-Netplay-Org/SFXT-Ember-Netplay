@@ -15,7 +15,8 @@
 // connection gets a new SEAT, which the core treats as a new identity.
 #pragma once
 
-#include "ITransport.hxx"
+#include "FrameTransport.hxx"
+#include "Ports.hxx"
 
 #include <atomic>
 #include <cstddef>
@@ -29,11 +30,13 @@ namespace xlive {
 
 class Log;
 
-constexpr uint16_t kDefaultBridgePort = 17000;   // B when SFXT_BRIDGE_PORT is unset (I11)
+// B per I4/I11: SFXT_BRIDGE_PORT when UsablePortBase (Ports.hxx, the sidecar's window), else kDefaultBridgePort. A
+// rejected value is logged once per process, to log when one is given. XD fills LinkSettings::portBase with this.
+uint16_t PortBaseFromEnvironment(Log* log = nullptr);
 
-// L per I11: SFXT_LINK_PORT, else SFXT_BRIDGE_PORT (B), else 17000. A value that is not a port 1..65535 counts as
-// unset, so a typo falls back to the default rather than to port 0.
-uint16_t LinkPortFromEnvironment();
+// L per I11: SFXT_LINK_PORT, else B (PortBaseFromEnvironment). SFXT_LINK_PORT only has to be a port 1..65535 (the e2e
+// hub's L=16900 is no instance's base); one that is not counts as unset, so a typo falls back rather than to port 0.
+uint16_t LinkPortFromEnvironment(Log* log = nullptr);
 
 struct LinkOptions {
 	uint16_t linkPort = kDefaultBridgePort;   // L
@@ -67,7 +70,7 @@ private:
 	size_t bytes_ = 0;
 };
 
-class LinkTransport final : public ITransport {
+class LinkTransport final : public FrameTransport {
 public:
 	explicit LinkTransport(LinkOptions options = {});
 	~LinkTransport() override;   // stops
@@ -75,19 +78,12 @@ public:
 	LinkTransport& operator=(const LinkTransport&) = delete;
 
 	// Start and Stop come from the thread that owns the transport, never from a listener callback (Stop joins the
-	// thread those run on).
+	// thread those run on). SendDatagram reads the datagram socket without a lock (it is the per-frame VDP path), and
+	// Stop closes that socket: the caller must call Stop only once no game or QoS thread can call SendDatagram any more
+	// (the XD teardown order). The transport does not enforce this.
 	void Start(const link::Hello& hello, ITransportListener* listener) override;
 	void Stop() override;
 
-	void TcpOpen(const link::TcpOpen&) override;
-	void TcpAccept(uint32_t conn) override;
-	void TcpRefuse(uint32_t conn) override;
-	void TcpData(uint32_t conn, const uint8_t* bytes, size_t size) override;
-	void TcpFin(uint32_t conn) override;
-	void TcpReset(uint32_t conn) override;
-	void SessionPut(const link::SessionRecord&) override;
-	void SessionDel(const XNKID&) override;
-	void SendLine(uint8_t dstSeat, const std::string& utf8) override;
 	void SendDatagram(link::DatagramKind kind, uint8_t dstSeat, uint16_t srcPort, uint16_t dstPort,
 		const uint8_t* payload, size_t size) override;
 	uint32_t NowMs() const override;
@@ -105,7 +101,8 @@ private:
 		Up,           // connected, HELLO queued first
 	};
 
-	void Enqueue(const link::Frame& frame);
+	// Queues the frame for the I/O thread (FrameTransport's calls all end here).
+	void SendFrame(const link::Frame& frame) override;
 	void Run();
 
 	// I/O thread only.
@@ -146,7 +143,7 @@ private:
 	uint16_t udpPort_ = 0;
 	WSAEVENT udpEvent_ = WSA_INVALID_EVENT;
 	WSAEVENT tcpEvent_ = WSA_INVALID_EVENT;
-	HANDLE wake_ = nullptr;   // set by Enqueue (when the queue was empty) and by Stop
+	HANDLE wake_ = nullptr;   // set by SendFrame (when the queue was empty) and by Stop
 
 	// I/O thread only.
 	SOCKET tcp_ = INVALID_SOCKET;
