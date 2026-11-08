@@ -21,6 +21,7 @@
 // SFXT_PAD_LOG=1 logs menu pad changes; SFXT_CONFIRM=<hex mask> overrides the confirm bit.
 #include <windows.h>
 
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -478,14 +479,22 @@ void __fastcall GetLastCharaHook(void* setting, void* /*edx*/, unsigned slot, BY
 // START/decide) is bit 0x40 (pad log, Community v1.1).
 constexpr size_t kPadEntry = 56, kPadWords = 14;
 constexpr DWORD kConfirm = 0x40;
-constexpr DWORD kStart = 0x4000; // pause (pad log: pressed, then the battle froze)
+constexpr DWORD kStart = fastboot::kStartButton; // pause (pad log: pressed, then the battle froze)
 
 void EnterVersusNow(DWORD* entry);
 void Press(DWORD* entry, DWORD mask);
 
-// The pad manager's input devices (OnlineBuild::padDevices / padAssign): a getter of the static std::vector<Device*>,
-// and the assign PadPressed uses when an unassigned device presses (eax manager, ecx menu pad, stack device; ret 4).
-using PadDevicesFn = void*(__cdecl*)();
+// The pad manager's input devices (OnlineBuild::padDevices / padAssign): a getter of the static device list, and the
+// assign PadPressed uses when an unassigned device presses (eax manager, ecx menu pad, stack device; ret 4).
+// The getter returns a fixed address (C 0x7C9A40 `mov eax,11CB7FCh`, S 0x7CE650 `mov eax,11D1A24h`). The layout below
+// is as mapped at that returned address: first, last, end of the Device* array. It is not asserted to be a stock VC9
+// std::vector (that one can carry an allocator word ahead of _Myfirst); the fields start at the returned pointer.
+struct GameDeviceList {
+	void** first;
+	void** last;
+	void** end;
+};
+using PadDevicesFn = const GameDeviceList*(__cdecl*)();
 PadDevicesFn g_padDevices;
 uintptr_t g_padAssign;
 
@@ -499,13 +508,19 @@ void AssignPad(BYTE* manager, int pad, int device) {
 	}
 }
 
-// Menu pad 0 gets the device the player most likely holds (fastboot::PickDevice); -1 when there is none.
+// Menu pad 0 gets the device the player most likely holds (fastboot::PickDevice); -1 when there is none. Called on
+// every armed title frame, so only the device count is read each frame: the names, the log line and the assign happen
+// once per new count (DirectInput can enumerate after the first title frame; an assign that left pad 0 without a
+// device waits for the count to change rather than retrying every frame).
 int GiveFirstPadADevice(BYTE* manager) {
 	if (!g_padDevices || !g_padAssign) return -1;
-	auto* list = static_cast<void* const*>(g_padDevices()); // MSVC vector: begin, end
-	auto* begin = static_cast<void* const*>(list[0]);
-	auto* end = static_cast<void* const*>(list[1]);
+	const GameDeviceList* list = g_padDevices();
+	void* const* begin = list->first;
+	void* const* end = list->last;
 	const size_t count = begin && end > begin ? static_cast<size_t>(end - begin) : 0;
+	static size_t triedCount = SIZE_MAX;
+	if (count == triedCount) return -1;
+	triedCount = count;
 	std::vector<std::string> names;
 	for (size_t i = 0; i < count; ++i) names.emplace_back(begin[i] ? ClassName(begin[i]) : "");
 	const int device = fastboot::PickDevice(names.data(), names.size());
@@ -745,9 +760,10 @@ void AttachFastBoot() {
 		if (g_fastBoot) Log("fastboot: no %s addresses: no signed-in title press, the attract demo stays", g_build->name);
 		return;
 	}
+	if (!g_fastBoot) return;
+	// The dialog log is a fast boot test aid (FAST_BOOT.md H4: the launcher's no-save check reads it too).
 	g_dialogOpen = reinterpret_cast<DialogOpenFn>(Rebase(online->dialogOpen));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_dialogOpen), reinterpret_cast<PVOID>(DialogOpenHook));
-	if (!g_fastBoot) return;
 	g_padDevices = reinterpret_cast<PadDevicesFn>(Rebase(online->padDevices));
 	g_padAssign = Rebase(online->padAssign);
 	g_titlePressWait = reinterpret_cast<TitleStateFn>(Rebase(online->titlePressWait));
