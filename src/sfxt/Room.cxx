@@ -55,6 +55,12 @@ struct Room {
 	int match = 0;         // the last match started
 	int players[2] = {-1, -1}; // that match's P1 and P2, while it runs
 	int paired[2] = {-1, -1};  // host: the two the bridge carries GGPO between
+	// Host: the last match's players, until both have reached its result screen (or kSettleMs): the
+	// bridge still carries their GGPO, so the one a few frames behind gets there too.
+	int finished[2] = {-1, -1};
+	unsigned finishedSeen = 0; // bit 0 its P1 is there, bit 1 its P2
+	DWORD finishedAt = 0;
+	DWORD appliedAt = 0;  // this player's match was forced (Apply), until its battle is on
 	int side = -1, opponent = -1; // this player's next match, as its session was opened for
 	std::string stage = "UWZ/0";
 	std::string setting; // P1's Battle::Setting (hex), until P2's Versus takes it
@@ -66,6 +72,13 @@ struct Room {
 	std::pair<int, int> Front() const {
 		if (started) return {players[0], players[1]};
 		return {line.size() > 0 ? line[0] : -1, line.size() > 1 ? line[1] : -1};
+	}
+	bool Settling() const {
+		return finished[0] >= 0 && finishedSeen != 3 && GetTickCount() - finishedAt < 15000;
+	}
+	void Seen(int id) {
+		if (id == finished[0]) finishedSeen |= 1;
+		if (id == finished[1]) finishedSeen |= 2;
 	}
 	int Place(int id) const { // in line, from 0; -1 not in it
 		auto it = std::find(line.begin(), line.end(), id);
@@ -183,9 +196,9 @@ void UpdateSide() {
 	if (opponent >= 0 || side < 0) g_room.side = side, g_room.opponent = opponent;
 }
 
-// Host: the bridge carries GGPO between the two who play next.
+// Host: the bridge carries GGPO between the two who play next (the last two while they settle).
 void Pair() {
-	auto [a, b] = g_room.Front();
+	auto [a, b] = g_room.Settling() ? std::pair<int, int>{g_room.finished[0], g_room.finished[1]} : g_room.Front();
 	if (a < 0 || b < 0) a = b = -1;
 	if (a == g_room.paired[0] && b == g_room.paired[1]) return;
 	g_room.paired[0] = a;
@@ -215,6 +228,7 @@ void Broadcast() {
 // The match's two players force the same match into their next Versus.
 void Apply(const std::string& picks, const std::string& stage) {
 	g_room.setting.clear();
+	g_room.appliedAt = GetTickCount();
 	UpdateSide();
 	NetSetBattle(g_room.match);
 	ForceMatch(picks.c_str(), stage.c_str(), true);
@@ -223,7 +237,7 @@ void Apply(const std::string& picks, const std::string& stage) {
 
 // Host: when the first two in line are both ready, their match starts.
 void TryStart() {
-	if (!g_room.host || g_room.started || g_room.line.size() < 2) return;
+	if (!g_room.host || g_room.started || g_room.Settling() || g_room.line.size() < 2) return;
 	const int a = g_room.line[0], b = g_room.line[1];
 	const Member &p = g_room.members[a], &q = g_room.members[b];
 	if (!p.ready || !q.ready || !Mismatch(p.fingerprint).empty() || !Mismatch(q.fingerprint).empty()) return;
@@ -242,9 +256,16 @@ void TryStart() {
 // Host: the match is over, `won` by its P1 (0) or P2 (1); -1 unknown, -2 abandoned. Winner stays:
 // at the front of the line (and the P1 side), the loser behind everyone else. An unknown result
 // keeps P1 in front; an abandoned match keeps whoever is still there in front.
-void Finish(int won) {
-	if (!g_room.started) return;
+void Finish(int won, int from) {
+	if (!g_room.started) return g_room.Seen(from);
 	const int p1 = g_room.players[0], p2 = g_room.players[1];
+	g_room.finished[0] = p1;
+	g_room.finished[1] = p2;
+	g_room.finishedSeen = 0;
+	g_room.finishedAt = GetTickCount();
+	g_room.Seen(from);
+	for (int id : {p1, p2})
+		if (!g_room.members[id].present) g_room.Seen(id);
 	Member *a = &g_room.members[p1], *b = &g_room.members[p2];
 	std::vector<int> next;
 	if (won == -2) {
@@ -285,7 +306,8 @@ void Leave(int id) {
 	if (id <= 0 || id >= kMembers || !g_room.members[id].present) return;
 	Log("room: %s left", g_room.members[id].name.c_str());
 	g_room.members[id] = {};
-	if (g_room.started && (g_room.players[0] == id || g_room.players[1] == id)) Finish(-2);
+	if (g_room.started && (g_room.players[0] == id || g_room.players[1] == id)) Finish(-2, id);
+	g_room.Seen(id);
 	g_room.line.erase(std::remove(g_room.line.begin(), g_room.line.end(), id), g_room.line.end());
 	Send("gone " + std::to_string(id));
 	g_room.dirty = true;
@@ -349,7 +371,7 @@ void OnHostLine(int from, const std::string& line) {
 	} else if (verb == "over") {
 		int match = 0, won = -1;
 		in >> match >> won;
-		if (match == g_room.match && (g_room.players[0] == from || g_room.players[1] == from)) Finish(won);
+		if (match == g_room.match) Finish(won, from); // or, the second of its players, now there too
 	}
 	TryStart();
 }
@@ -494,14 +516,14 @@ void RoomMatchOver() {
 	// ponytail: a player still on its result screen when its next match starts gets the start
 	// there too (Change Character); both players reach the screen on the same synced frame.
 	const int won = NetMatchWinner();
-	NetEndBattle();
+	g_room.appliedAt = 0;
 	// Each match a player played, with the log: its winner, counters, rollbacks and the room's line.
 	reports::Problem(won < 0 ? "room match, winner unknown" : "room match",
 	                 "match " + std::to_string(g_room.match) + ": " + NameOf(g_room.players[0]) + " vs " + NameOf(g_room.players[1]) + ", " +
 	                     (won < 0 ? std::string("winner unknown") : "P" + std::to_string(won + 1) + " won") + " (" + (g_room.host ? "host" : "guest") + ")");
 	g_room.Self().ready = false;
 	if (g_room.host) {
-		Finish(won);
+		Finish(won, g_room.me);
 	} else {
 		Send("ready 0");
 		Send("over " + std::to_string(g_room.match) + " " + std::to_string(won));
@@ -511,15 +533,20 @@ void RoomMatchOver() {
 	OpenRoomOverlay();
 }
 
-bool RoomPeerLost(const char* why) {
+bool RoomPeerLost(const char* why, int match) {
 	if (!g_room.open) return false;
+	if (!g_room.Playing() || match != g_room.match) { // a finished match's session: nothing to end
+		Log("room: match %d's session ended, %s", match, why);
+		return true;
+	}
+	g_room.appliedAt = 0;
 	Log("room: match %d ended, %s", g_room.match, why);
 	if (g_room.Playing()) reports::Problem("room match abandoned", "match " + std::to_string(g_room.match) + ": " + why);
 	ForceMatch(nullptr, nullptr, false); // the rest of this battle, and the next Versus, are the game's own
 	if (g_room.Playing()) {
 		g_room.Self().ready = false;
 		if (g_room.host) {
-			Finish(-2);
+			Finish(-2, g_room.me);
 		} else {
 			Send("ready 0");
 			Send("over " + std::to_string(g_room.match) + " -2");
@@ -553,6 +580,18 @@ bool RoomTakeSetting(std::string& hex) {
 void RoomPump() {
 	int from = 0;
 	for (std::string line; PeerReceive(from, line);) OnPeer(from, line);
+	if (g_room.host && g_room.finished[0] >= 0 && !g_room.Settling()) { // both there, or long enough
+		Log("room: match %d settled (%u)", g_room.match, g_room.finishedSeen);
+		g_room.finished[0] = g_room.finished[1] = -1;
+		g_room.dirty = true; // pairs the next two
+		TryStart();
+	}
+	if (g_room.appliedAt && NetBattleMatch() == g_room.match) g_room.appliedAt = 0;
+	if (g_room.appliedAt && g_room.Playing() && GetTickCount() - g_room.appliedAt > 40000) {
+		reports::Problem("room match did not start", "match " + std::to_string(g_room.match) + ": not in its battle 40 s after the start (" +
+		                                                     (g_room.host ? "host" : "guest") + ")");
+		g_room.appliedAt = 0;
+	}
 	Broadcast();
 	AutoRoom();
 }
