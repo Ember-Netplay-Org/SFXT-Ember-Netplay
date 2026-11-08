@@ -4,13 +4,17 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 
+[lib]
+name = "sfxt_bridge"
+path = "src/lib.rs"
+
 [[bin]]
 name = "sfxt-bridge"
 path = "src/main.rs"
 
 [dependencies]
 iroh = "=1.1.0"
-tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "io-util", "io-std", "time"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "io-util", "io-std", "time", "signal"] }
 bytes = "1"
 # Short codes and the room list (short.rs, rooms.rs), as Ember's sf4-net does them.
 aes-gcm = { version = "=0.10.3", default-features = false, features = ["aes", "alloc"] }
