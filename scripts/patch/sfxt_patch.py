@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 """Ember SFxT Patch for SteamOS / Linux (and any OS with Python 3.8+): the same manifest, delta format and
 overlay as SfxtPatch.exe (src/sfxt/patch), for players who would rather not run a Windows tool under Proton.
-Standard library only. Never writes into the game folder except for the opt-in exe-patch / exe-restore.
+Standard library only. Never writes into the game folder.
 
   python3 sfxt_patch.py detect  [--game DIR] [--overlay DIR] [--full] [--json]
   python3 sfxt_patch.py build   [--game DIR] [--overlay DIR] [--reference DIR] [--with-media]
   python3 sfxt_patch.py verify  [--game DIR] [--overlay DIR]
-  python3 sfxt_patch.py exe-patch | exe-restore [--game DIR]
   python3 sfxt_patch.py apply-delta BASE DELTA OUT
 
 --game defaults to the Steam library's "Street Fighter X Tekken" (~/.local/share/Steam, ~/.steam/steam,
@@ -283,66 +282,6 @@ def build(game, overlay, reference, package, m, skip_media, log):
     return r
 
 
-def exe_patch(game, package, m, log):
-    g = Folder(game)
-    exe = g.find('SFTK.exe')
-    if not exe:
-        log('no SFTK.exe')
-        return False
-    sha = sha256_file(exe)
-    p = None
-    for e in m.get('exePatches', []):
-        if e['to'] == sha:
-            log('SFTK.exe is already %s: nothing to do' % sha[:8])
-            return True
-        if e['from'] == sha:
-            p = e
-    if not p:
-        log('SFTK.exe %s has no exe patch in this manifest' % sha[:8])
-        return False
-    with open(exe, 'rb') as b, open(os.path.join(package, p['delta']), 'rb') as d:
-        out = apply_delta(b.read(), d.read())
-    backup = os.path.join(os.path.dirname(exe), 'SFTK.exe.ember-backup')
-    if os.path.exists(backup):
-        if sha256_file(backup) != p['from']:
-            log('SFTK.exe.ember-backup exists and is not the original: not touching it')
-            return False
-    elif not copy_verified(exe, backup, p['from']):
-        log('could not write SFTK.exe.ember-backup: SFTK.exe left as it was')
-        return False
-    with open(exe + '.tmp', 'wb') as o:
-        o.write(out)
-    os.replace(exe + '.tmp', exe)
-    if sha256_file(exe) != p['to']:
-        copy_verified(backup, exe, p['from'])
-        log('could not write SFTK.exe: put the original back')
-        return False
-    log('SFTK.exe %s -> %s (%s); the original is SFTK.exe.ember-backup' % (p['from'][:8], p['to'][:8], p['purpose']))
-    return True
-
-
-def exe_restore(game, m, log):
-    g = Folder(game)
-    exe, backup = g.find('SFTK.exe'), g.find('SFTK.exe.ember-backup')
-    if not backup:
-        log('no SFTK.exe.ember-backup: nothing to restore')
-        return False
-    original, current = sha256_file(backup), sha256_file(exe) if exe else ''
-    p = next((e for e in m.get('exePatches', []) if e['from'] == original), None)
-    if not p:
-        log('SFTK.exe.ember-backup is not an exe this manifest patches: not restoring')
-        return False
-    if current not in (p['to'], p['from']):
-        log('SFTK.exe changed since it was patched (%s): not overwriting it' % current[:8])
-        return False
-    if not copy_verified(backup, exe or os.path.join(game, 'SFTK.exe'), p['from']):
-        log('could not restore SFTK.exe')
-        return False
-    os.remove(backup)
-    log('SFTK.exe restored to %s' % p['from'][:8])
-    return True
-
-
 def steam_game():
     """The Steam library folder holding the game (app 209120) on Linux, or None."""
     homes = [os.path.expanduser(p) for p in ('~/.local/share/Steam', '~/.steam/steam', '~/.steam/root')]
@@ -365,7 +304,7 @@ def steam_game():
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description='Ember SFxT Patch (SteamOS / Linux)')
-    ap.add_argument('command', choices=['detect', 'build', 'verify', 'exe-patch', 'exe-restore', 'apply-delta'])
+    ap.add_argument('command', choices=['detect', 'build', 'verify', 'apply-delta'])
     ap.add_argument('args', nargs='*')
     ap.add_argument('--game')
     ap.add_argument('--overlay')
@@ -389,10 +328,6 @@ def main(argv=None):
         return 2
     overlay = a.overlay or os.path.join(a.package, 'overlay')
     m = load_manifest(a.package)
-    if a.command == 'exe-patch':
-        return 0 if exe_patch(game, a.package, m, print) else 1
-    if a.command == 'exe-restore':
-        return 0 if exe_restore(game, m, print) else 1
     if a.command == 'build':
         ref_file = os.path.join(a.package, 'reference.txt')
         reference = a.reference

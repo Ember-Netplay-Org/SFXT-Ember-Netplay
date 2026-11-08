@@ -6,7 +6,7 @@ param(
 # The shareable Ember SFxT Patch: SfxtPatch.exe, sfxt_patch.py, patch\manifest.json, patch\deltas\*.edl and
 # PATCH_README.txt. No game file is in it: the check below hashes every file of the package (and the bytes each
 # delta adds) against the census of every known install and refuses to pack if one matches or a delta adds
-# more than the allowed community bytes.
+# any bytes of its own.
 #   scripts\patch\New-EmberPatchPackage.ps1                  -> dist\ember-sfxt-patch-E1.zip
 #   scripts\patch\New-EmberPatchPackage.ps1 -Stage <folder>  (scripts\package.ps1: into the Ember zip)
 $ErrorActionPreference = 'Stop'
@@ -23,7 +23,7 @@ if (-not (Test-Path $Tool)) { throw "build SfxtPatch.exe first (scripts\patch\Te
 Copy-Item $Tool "$Stage\SfxtPatch.exe"
 Copy-Item "$PSScriptRoot\sfxt_patch.py" "$Stage\sfxt_patch.py"
 Copy-Item "$root\patch\manifest.json" "$Stage\patch\manifest.json"
-$referenced = @($m.exePatches | ForEach-Object delta) + @($m.files | Where-Object { $_.Contains('delta') } | ForEach-Object { $_.delta.file })
+$referenced = @($m.files | Where-Object { $_.Contains('delta') } | ForEach-Object { $_.delta.file })
 foreach ($d in $referenced | Select-Object -Unique) { Copy-Item "$root\patch\$d" "$Stage\patch\$d" }
 Copy-Item "$root\docs\design\patch\PATCH_README.txt" "$Stage\PATCH_README.txt"
 
@@ -36,14 +36,12 @@ $files = Get-ChildItem $Stage -Recurse -File
 foreach ($f in $files) {
     if ($known.Contains((Get-SfxtFileHash $f.FullName))) { throw "refusing to pack: $($f.FullName) is a game file" }
 }
-# ...and each delta adds only the bytes allowed for it (the exe delta: the XLLN quick patch's 2 bytes).
-$allowed = @{ 'SFTK.exe.13d70093-fc1d9604.edl' = 2 }
+# ...and no delta adds a byte: each is made only of the player's own file.
 foreach ($f in Get-ChildItem "$Stage\patch\deltas" -Filter *.edl) {
     $bytes = [IO.File]::ReadAllBytes($f.FullName)
     $at = 84; $added = 0
     while ($bytes[$at] -ne 0) { if ($bytes[$at] -eq 1) { $at += 13 } else { $n = [BitConverter]::ToUInt32($bytes, $at + 1); $added += $n; $at += 5 + $n } }
-    $limit = if ($allowed.ContainsKey($f.Name)) { $allowed[$f.Name] } else { 0 }
-    if ($added -gt $limit) { throw "refusing to pack: $($f.Name) adds $added bytes (allowed $limit)" }
+    if ($added) { throw "refusing to pack: $($f.Name) adds $added bytes" }
 }
 Write-Host "patch staged in $Stage ($($files.Count) files, none of them a game file)"
 if ($own) {

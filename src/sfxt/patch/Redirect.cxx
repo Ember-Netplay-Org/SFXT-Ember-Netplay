@@ -14,7 +14,6 @@ namespace sfxt::patch {
 namespace {
 
 std::wstring g_prefix;  // the game folder's full path + '\', lower case
-std::wstring g_game;    // as given
 std::wstring g_overlay; // the overlay folder's full path
 std::unordered_map<std::wstring, std::wstring> g_served; // lower-case game-relative path -> overlay file
 
@@ -126,7 +125,6 @@ HANDLE WINAPI FindFirstFileExWHook(LPCWSTR name, FINDEX_INFO_LEVELS level, LPVOI
 }
 
 void Index(const std::wstring& game, const std::wstring& overlay, const std::vector<std::wstring>& paths) {
-	g_game = game;
 	g_overlay = Full(overlay.c_str());
 	g_prefix = Lower(Full(game.c_str()));
 	if (!g_prefix.empty() && g_prefix.back() != L'\\') g_prefix += L'\\';
@@ -151,21 +149,30 @@ void SetRedirect(const std::wstring& game, const std::wstring& overlay, const st
 
 std::wstring Redirected(const std::wstring& path) { return Lookup(path.c_str()); }
 
-std::wstring Effective(const std::string& relative) {
-	std::wstring rel = Widen(relative);
-	for (auto& c : rel)
-		if (c == L'/') c = L'\\';
-	auto it = g_served.find(Lower(rel));
-	if (it != g_served.end()) return it->second;
-	return g_game + (g_game.empty() || g_game.back() == L'\\' ? L"" : L"\\") + rel;
+std::wstring GameFolder() {
+	wchar_t exe[MAX_PATH];
+	const DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH);
+	if (!n || n >= MAX_PATH) return {};
+	if (wchar_t* slash = wcsrchr(exe, L'\\')) *slash = 0;
+	return exe;
 }
 
-std::string DataFingerprint(const std::wstring& manifest) {
+std::string DataFingerprint(const std::wstring& manifest, const std::wstring& game) {
 	Manifest m;
 	std::string error;
 	if (!LoadManifest(manifest, m, error)) return {};
-	return Fingerprint(m, [](const std::string& relative) { return Effective(relative); });
+	// The game's own paths: the hooks serve the overlay's copy when they are live, so these are the bytes the
+	// game reads whether the hooks attached, failed or were never asked for (SFXT_PATCH=0).
+	return Fingerprint(m, [&game](const std::string& relative) {
+		std::wstring rel = Widen(relative);
+		for (auto& c : rel)
+			if (c == L'/') c = L'\\';
+		return game + L"\\" + rel;
+	});
 }
+
+void ClearRedirect() { g_served.clear(); }
+
 size_t AttachRedirect(const std::wstring& game, const std::wstring& overlay) {
 	std::vector<std::wstring> paths;
 	for (const std::string& p : ReadOverlayIndex(overlay)) paths.push_back(Widen(p));

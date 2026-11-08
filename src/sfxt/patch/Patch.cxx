@@ -392,8 +392,6 @@ bool ParseManifest(const std::string& text, Manifest& m, std::string& error) {
 			x.supported = e.value("supported", false);
 			m.executables.push_back(x);
 		}
-		for (const json& e : j.value("exePatches", json::array()))
-			m.exePatches.push_back({e.value("from", ""), e.value("to", ""), e.value("delta", ""), e.value("purpose", "")});
 		for (const json& e : j.at("files")) {
 			File f;
 			f.path = e.at("path").get<std::string>();
@@ -502,7 +500,7 @@ Detection Detect(const std::wstring& game, const std::wstring& overlay, const Ma
 }
 
 BuildResult BuildOverlay(const std::wstring& game, const std::wstring& overlay, const std::wstring& reference,
-                         const std::wstring& package, const Manifest& m, bool skipMedia, const Logger& log) {
+                         const std::wstring& package, const Manifest& m, bool skipMedia, bool quick, const Logger& log) {
 	BuildResult r;
 	if (overlay.empty() || Inside(game, overlay) || Inside(overlay, game)) {
 		log("refused: the overlay must be a folder of its own, outside the game folder");
@@ -524,7 +522,7 @@ BuildResult BuildOverlay(const std::wstring& game, const std::wstring& overlay, 
 			if (FileSize(dest) >= 0) DeleteFileW(dest.c_str()); // the game has it now: serve the game's
 			continue;
 		}
-		if (Matches(dest, f, false)) {
+		if (Matches(dest, f, quick)) {
 			++r.kept;
 			served.push_back(f.path);
 			continue;
@@ -606,47 +604,6 @@ std::function<std::wstring(const std::string&)> OverlayResolver(const std::wstri
 	std::set<std::string> served;
 	for (const std::string& p : ReadOverlayIndex(overlay)) served.insert(Key(p));
 	return [game, overlay, served](const std::string& relative) { return Join(served.count(Key(relative)) ? overlay : game, relative); };
-}
-
-bool PatchExe(const std::wstring& game, const std::wstring& package, const Manifest& m, const Logger& log) {
-	const std::wstring exe = Join(game, "SFTK.exe"), backup = Join(game, "SFTK.exe.ember-backup");
-	const std::string sha = Sha256File(exe);
-	const ExePatch* p = nullptr;
-	for (const ExePatch& e : m.exePatches) {
-		if (e.to == sha) return log("SFTK.exe is already " + sha.substr(0, 8) + ": nothing to do"), true;
-		if (e.from == sha) p = &e;
-	}
-	if (!p) return log("SFTK.exe " + (sha.empty() ? std::string("missing") : sha.substr(0, 8)) + " has no exe patch in this manifest"), false;
-	std::vector<uint8_t> base, delta, out;
-	std::string error;
-	if (!ReadFile(exe, base) || !ReadFile(Join(package, p->delta), delta)) return log("cannot read SFTK.exe or " + p->delta), false;
-	if (!ApplyDelta(base, delta, out, error)) return log("exe delta: " + error), false;
-	if (FileSize(backup) >= 0) {
-		if (Sha256File(backup) != p->from) return log("SFTK.exe.ember-backup exists and is not the original: not touching it"), false;
-	} else if (!CopyVerified(exe, backup, p->from)) {
-		return log("could not write SFTK.exe.ember-backup: SFTK.exe left as it was"), false;
-	}
-	if (!WriteFileAtomic(exe, out) || Sha256File(exe) != p->to) {
-		CopyVerified(backup, exe, p->from);
-		return log("could not write SFTK.exe: put the original back"), false;
-	}
-	log("SFTK.exe " + p->from.substr(0, 8) + " -> " + p->to.substr(0, 8) + " (" + p->purpose + "); the original is SFTK.exe.ember-backup");
-	return true;
-}
-
-bool RestoreExe(const std::wstring& game, const Manifest& m, const Logger& log) {
-	const std::wstring exe = Join(game, "SFTK.exe"), backup = Join(game, "SFTK.exe.ember-backup");
-	if (FileSize(backup) < 0) return log("no SFTK.exe.ember-backup: nothing to restore"), false;
-	const std::string original = Sha256File(backup), current = Sha256File(exe);
-	const ExePatch* p = nullptr;
-	for (const ExePatch& e : m.exePatches)
-		if (e.from == original) p = &e;
-	if (!p) return log("SFTK.exe.ember-backup is not an exe this manifest patches: not restoring"), false;
-	if (current != p->to && current != p->from) return log("SFTK.exe changed since it was patched (" + current.substr(0, 8) + "): not overwriting it"), false;
-	if (!CopyVerified(backup, exe, p->from)) return log("could not restore SFTK.exe"), false;
-	DeleteFileW(backup.c_str());
-	log("SFTK.exe restored to " + p->from.substr(0, 8));
-	return true;
 }
 
 } // namespace sfxt::patch

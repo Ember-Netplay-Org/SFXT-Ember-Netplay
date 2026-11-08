@@ -1,12 +1,10 @@
 // SfxtPatch.exe: the Ember SFxT Patch from a command line (Windows, or Proton/Wine on the Steam Deck).
-// Reads the manifest beside it (patch\manifest.json), never writes into the game folder except for the opt-in
-// exe-patch / exe-restore commands.
+// Reads the manifest beside it (patch\manifest.json) and never writes into the game folder.
 //
 //   SfxtPatch detect  [--game <dir>] [--overlay <dir>] [--full] [--json]   which version, what differs
 //   SfxtPatch build   [--game <dir>] [--overlay <dir>] [--reference <dir>] [--with-media]
 //   SfxtPatch verify  [--game <dir>] [--overlay <dir>]                     every file by hash; exit 0 = lined up
 //   SfxtPatch fingerprint [--game <dir>] [--overlay <dir>]                  the netplay fingerprint the sidecar sends
-//   SfxtPatch exe-patch | exe-restore [--game <dir>]                        opt-in, with a verified backup
 //   SfxtPatch make-delta <base> <target> <out> | apply-delta <base> <delta> <out>
 //
 // --game defaults to the folder of an SFTK.exe beside this tool or in the current folder; --overlay to
@@ -47,7 +45,7 @@ std::string JsonString(const std::string& s) {
 }
 
 int Usage() {
-	Out("usage: SfxtPatch detect|build|verify|fingerprint|exe-patch|exe-restore [--game <dir>] [--overlay <dir>] [--package <dir>]");
+	Out("usage: SfxtPatch detect|build|verify|fingerprint [--game <dir>] [--overlay <dir>] [--package <dir>]");
 	Out("                 [--reference <dir>] [--with-media] [--full] [--json]");
 	Out("       SfxtPatch make-delta <base> <target> <out> | apply-delta <base> <delta> <out>");
 	return 2;
@@ -97,8 +95,6 @@ int wmain(int argc, wchar_t** argv) {
 	const Logger log = [](const std::string& s) { Out(s); };
 
 	if (command == L"fingerprint") return Out(Fingerprint(m, OverlayResolver(game, overlay))), 0;
-	if (command == L"exe-patch") return PatchExe(game, package, m, log) ? 0 : 1;
-	if (command == L"exe-restore") return RestoreExe(game, m, log) ? 0 : 1;
 	if (command == L"build") {
 		if (reference.empty()) { // the one a previous build was given, if any
 			std::vector<uint8_t> saved;
@@ -108,7 +104,7 @@ int wmain(int argc, wchar_t** argv) {
 			const std::string r = Narrow(reference) + "\n";
 			WriteFileAtomic(package + L"\\reference.txt", std::vector<uint8_t>(r.begin(), r.end()));
 		}
-		const BuildResult r = BuildOverlay(game, overlay, reference, package, m, !media, log);
+		const BuildResult r = BuildOverlay(game, overlay, reference, package, m, !media, false, log);
 		Out("overlay " + Narrow(overlay) + ": game has " + std::to_string(r.have) + ", kept " + std::to_string(r.kept) + ", copied " +
 		    std::to_string(r.copied) + ", patched " + std::to_string(r.patched) + ", from reference " + std::to_string(r.fromReference) +
 		    ", missing " + std::to_string(r.missing));

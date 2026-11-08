@@ -2698,6 +2698,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
 		DetourUpdateThread(GetCurrentThread());
 		const size_t served = patch::AttachRedirect(game, overlay);
 		const LONG error = DetourTransactionCommit();
+		if (error) patch::ClearRedirect(); // the game reads its own files then, and so does the fingerprint
 		Log("patch: %zu files served from %ls%s", served, overlay, served && error ? " (hooks FAILED)" : "");
 	}
 	g_build = DetectBuild();
@@ -2706,6 +2707,9 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
 		return TRUE;
 	}
 	Log("sidecar: SFxT Ember %s, %s build", SFXT_EMBER_VERSION, g_build->name);
+	// The data fingerprint reads every gameplay file once: off the render thread (the room screen asks for it),
+	// through the file hooks now attached. It runs once DllMain has returned.
+	CloseHandle(CreateThread(nullptr, 0, [](void*) -> DWORD { return WarmRoomVersion(), 0; }, nullptr, 0, nullptr));
 	g_update = reinterpret_cast<UpdateFn>(Rebase(g_build->systemUpdate));
 	DetourTransactionBegin();
 	DetourUpdateThread(GetCurrentThread());

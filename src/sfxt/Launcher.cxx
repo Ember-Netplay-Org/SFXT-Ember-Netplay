@@ -124,7 +124,7 @@ void LinePatch(const std::wstring& game, const std::wstring& self, std::wstring 
 	Log(L"patch: SFTK.exe %hs (%hs), data %hs, %zu/%zu files lined up with %hs %hs", d.exeSha.substr(0, 8).c_str(), d.exeName.c_str(),
 	    d.data.c_str(), d.linedUp, d.files, m.id.c_str(), m.version.c_str());
 	if (d.failing.empty()) return;
-	const patch::BuildResult r = patch::BuildOverlay(game, overlay, reference, package, m, true, [](const std::string& s) { Log(L"patch: %hs", s.c_str()); });
+	const patch::BuildResult r = patch::BuildOverlay(game, overlay, reference, package, m, true, true, [](const std::string& s) { Log(L"patch: %hs", s.c_str()); });
 	Log(L"patch: overlay built: game has %zu, kept %zu, copied %zu, patched %zu, from reference %zu, missing %zu", r.have, r.kept, r.copied,
 	    r.patched, r.fromReference, r.missing);
 	if (r.missing) Log(L"patch: %zu files missing (first %hs): start with --patch-reference <a Complete Edition v1.1 folder>", r.missing,

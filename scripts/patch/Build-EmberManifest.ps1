@@ -35,12 +35,6 @@ $header = [ordered]@{
         [ordered]@{ sha256 = 'fc1d96046498aa8673ce2f9a5b88ed1a279a88288adcaa6ffac8278479a37fba'; size = 14295096; name = 'Community Fix v1.1 SFTK.exe (1.4 + XLLN quick patch: multi-instance, spectator round 2)'; build = 'Community Fix v1.1'; supported = $true }
         [ordered]@{ sha256 = 'cfd1fe8805e323456cd4914a84ecde7a76e54bfa07a095bba109b5ba2744ee96'; size = 13892968; name = 'GFWL retail 1.0.0.0 SFTK.exe (2012, before v2013)'; build = $null; supported = $false }
     )
-    # Opt-in exe deltas (SfxtPatch.exe exe-patch): from a known exe to another, with a backup and a verified
-    # restore. The delta holds only the community's changed bytes (2 bytes here), never the exe.
-    exePatches  = @(
-        [ordered]@{ from = '13d700930fc09cea337be979dcbf43d65653cb6750eb393d00c05a855b53e560'; to = 'fc1d96046498aa8673ce2f9a5b88ed1a279a88288adcaa6ffac8278479a37fba'
-            delta = 'deltas/SFTK.exe.13d70093-fc1d9604.edl'; purpose = 'XLLN quick patch bytes: allow multiple instances (0x16BA59 75->EB), spectator input frames from round 2 (0x42249D 74->EB)' }
-    )
 }
 $m = New-EmberManifest -Inventories $inv -Target 'fix11' -Header $header
 # Data deltas (patch\deltas, made by New-EmberDeltas.ps1) against the player's own Steam file: only copy ops

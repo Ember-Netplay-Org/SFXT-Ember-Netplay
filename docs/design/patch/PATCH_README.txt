@@ -6,13 +6,13 @@ What it does
 Gives every Ember player the same game data: the Community Fix v1.1 (PC
 Complete Edition v1.1) data the SFxT community plays, with the 12 DLC
 characters unlocked, Cole, Mega Man, Pac-Man, Kuro and Toro, and the console
-costumes. Your SFTK.exe is not touched. Your game folder is not touched: the
+costumes. Nothing in your game folder is ever written, SFTK.exe included: the
 files your copy lacks go into a folder of Ember's own (patch\overlay), and
 Ember's sidecar hands them to the game while it runs.
 
 This package holds no game files. It holds Ember's tools, a list of the
-target files (names, sizes, SHA-256 hashes) and three small deltas that are
-built from the files you already have. The new content (the five PS3/Vita
+target files (names, sizes, SHA-256 hashes) and two small deltas that are
+built only from the files you already have. The new content (the five PS3/Vita
 characters, the console costumes, their menus and voices) comes only from a
 copy of the Complete Edition v1.1 that you already have. Point the patcher at
 it once.
@@ -41,16 +41,6 @@ check. To build the overlay from desktop mode:
       python3 sfxt_patch.py detect
 tells you what is lined up. Names on Linux are case-sensitive; the tool
 finds the game's files whatever their case.
-
-Optional: the Fix v1.1 exe bytes
---------------------------------
-Only for the GFWL retail 1.4 exe (SHA-256 13d70093...). The Fix v1.1 exe is
-that file with two bytes changed by the XLLN quick patch (allow several
-copies of the game at once; spectator input from round 2). Ember does not
-need them. If you want them:
-      SfxtPatch exe-patch --game "<folder>"     (keeps SFTK.exe.ember-backup)
-      SfxtPatch exe-restore --game "<folder>"   (puts the original back, checked)
-The Steam exe is never patched.
 
 Check your data
 ---------------
