@@ -38,6 +38,8 @@ Copy-Item "$root\docs\PLAYER_README.txt" "$stage\README.txt"
 # The Steam entry's pictures for install-linux.sh, which looks for them in the package's assets\brand.
 New-Item -ItemType Directory -Force "$stage\assets\brand" | Out-Null
 Copy-Item ('icon', 'wide', 'portrait', 'hero', 'logo' | ForEach-Object { "$root\assets\brand\sfxt-ember-$_.png" }) "$stage\assets\brand"
+# The Ember SFxT Patch (SfxtPatch.exe, sfxt_patch.py, patch\manifest.json and deltas): no game files, checked there.
+& "$root\scripts\patch\New-EmberPatchPackage.ps1" -Stage $stage -Tool "$out\SfxtPatch.exe"
 
 if ($SignThumbprint) {
     $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter signtool.exe | Where-Object { $_.FullName -match '\\x64\\' } | Select-Object -Last 1

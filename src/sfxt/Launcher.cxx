@@ -5,7 +5,12 @@
 // sfxt-bridge.exe sit beside this launcher. Steam must be running and own the game, the same as
 // launching it normally.
 //
-// SfxtLauncher.exe [--game <folder>|<SFTK.exe>]
+// Before the start it lines the game data up with the Ember SFxT Patch (patch\manifest.json beside it,
+// docs/design/patch/EMBER_PATCH.md): a quick check, and when files differ, the overlay (patch\overlay)
+// is built from the player's own files and the reference folder named once with --patch-reference. The
+// sidecar serves it; the game folder is never written.
+//
+// SfxtLauncher.exe [--game <folder>|<SFTK.exe>] [--patch-reference <folder>] [--no-patch]
 #include <windows.h>
 #include <shellapi.h>
 
@@ -19,6 +24,8 @@
 #include <vector>
 
 #include <detours/detours.h>
+
+#include "patch/Patch.hxx"
 
 namespace {
 
@@ -96,6 +103,34 @@ std::wstring FindSteamGame() {
 	return {};
 }
 
+// The Ember SFxT Patch: check the game data (as the game will read it, overlay applied) and build what is
+// missing into the overlay. Logged; a game that still differs starts all the same (the room tells).
+void LinePatch(const std::wstring& game, const std::wstring& self, std::wstring reference) {
+	namespace patch = sfxt::patch;
+	const std::wstring package = self + L"patch", overlay = package + L"\\overlay";
+	patch::Manifest m;
+	std::string error;
+	if (!patch::LoadManifest(package + L"\\manifest.json", m, error)) return Log(L"patch: no manifest (%hs)", error.c_str());
+	SetEnvironmentVariableW(L"SFXT_PATCH_OVERLAY", overlay.c_str());
+	if (!reference.empty()) { // remembered for the next starts
+		const std::string r = patch::Narrow(reference) + "\n";
+		patch::WriteFileAtomic(package + L"\\reference.txt", std::vector<uint8_t>(r.begin(), r.end()));
+	} else {
+		std::vector<uint8_t> saved;
+		if (patch::ReadFile(package + L"\\reference.txt", saved)) reference = patch::Widen(std::string(saved.begin(), saved.end()));
+		while (!reference.empty() && (reference.back() == L'\n' || reference.back() == L'\r')) reference.pop_back();
+	}
+	patch::Detection d = patch::Detect(game, overlay, m, true);
+	Log(L"patch: SFTK.exe %hs (%hs), data %hs, %zu/%zu files lined up with %hs %hs", d.exeSha.substr(0, 8).c_str(), d.exeName.c_str(),
+	    d.data.c_str(), d.linedUp, d.files, m.id.c_str(), m.version.c_str());
+	if (d.failing.empty()) return;
+	const patch::BuildResult r = patch::BuildOverlay(game, overlay, reference, package, m, true, true, [](const std::string& s) { Log(L"patch: %hs", s.c_str()); });
+	Log(L"patch: overlay built: game has %zu, kept %zu, copied %zu, patched %zu, from reference %zu, missing %zu", r.have, r.kept, r.copied,
+	    r.patched, r.fromReference, r.missing);
+	if (r.missing) Log(L"patch: %zu files missing (first %hs): start with --patch-reference <a Complete Edition v1.1 folder>", r.missing,
+	                   r.missingPaths.empty() ? "" : r.missingPaths[0].c_str());
+}
+
 } // namespace
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
@@ -115,7 +150,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 	std::wstring exe;
 	int argc = 0;
 	wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-	for (int i = 1; i < argc; i++) exe = wcscmp(argv[i], L"--game") ? argv[i] : i + 1 < argc ? argv[++i] : L"";
+	std::wstring reference;
+	bool usePatch = true;
+	for (int i = 1; i < argc; i++) {
+		if (!wcscmp(argv[i], L"--patch-reference")) reference = i + 1 < argc ? argv[++i] : L"";
+		else if (!wcscmp(argv[i], L"--no-patch")) usePatch = false;
+		else exe = wcscmp(argv[i], L"--game") ? argv[i] : i + 1 < argc ? argv[++i] : L"";
+	}
 	if (!exe.empty() && GetFileAttributesW(exe.c_str()) & FILE_ATTRIBUTE_DIRECTORY && Exists(exe)) // a folder: its SFTK.exe
 		exe += std::wstring(exe.back() == L'\\' ? L"" : L"\\") + kGameExe;
 	if (exe.empty() && Exists(std::wstring(self) + kGameExe)) exe = std::wstring(self) + kGameExe;
@@ -142,6 +183,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 	std::string path = std::string(dll, strrchr(dll, '\\') - dll) + ";";
 	if (const char* old = getenv("PATH")) path += old;
 	SetEnvironmentVariableA("PATH", path.c_str());
+	if (usePatch) LinePatch(dir, self, reference);
 	// Started by us, not by Steam: SteamAPI_Init finds the app this way.
 	SetEnvironmentVariableW(L"SteamAppId", kAppId);
 	SetEnvironmentVariableW(L"SteamGameId", kAppId);
