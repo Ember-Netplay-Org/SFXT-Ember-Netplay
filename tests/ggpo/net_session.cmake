@@ -1,0 +1,35 @@
+# SC2: the online battle's GGPO session in one process (tests/ggpo/net_session_mesh_test.cxx): 2-4 machines plus
+# spectators, each with its own seat and port base, planned over bslots lines (BattleNet), laid out per I4
+# (SessionLayout) and opened by the sidecar's own NetSession.cxx, behind a stand-in for the bridges that binds each
+# instance's B+10+seat and impairs per I7 (GG1's impair.hxx). Label ggpo (D16); loopback ports, hence the lock.
+sfxt_add_unit_test(NAME SfxtNetSessionMesh LABELS ggpo
+    SOURCES net_session_mesh_test.cxx "${SFXT_ROOT}/src/sfxt/NetSession.cxx"
+    LIBS ggpo::GGPO ws2_32 winmm nlohmann_json::nlohmann_json STD 17 TIMEOUT 90 LOCKS loopback_udp_ports)
+target_include_directories(SfxtNetSessionMeshTest PRIVATE "${SFXT_ROOT}/src/sfxt")
+# The run without arguments (SfxtNetSessionMesh) is 2 machines on clean links.
+
+#   sfxt_net_session_mesh(<row> <args...>): registers SfxtNetSession<row>.
+function(sfxt_net_session_mesh row)
+    add_test(NAME SfxtNetSession${row} COMMAND SfxtNetSessionMeshTest ${ARGN})
+    set_tests_properties(SfxtNetSession${row} PROPERTIES TIMEOUT 90)
+    sf4e_test_locks(SfxtNetSession${row} loopback_udp_ports)
+    sfxt_test_labels(SfxtNetSession${row} ggpo)
+endfunction()
+
+sfxt_net_session_mesh(Mesh2 --machines 2 --default-link 50,10,1 --expect-rollbacks)
+sfxt_net_session_mesh(Mesh3 --machines 3 --default-link 40,10,1 --expect-rollbacks)
+sfxt_net_session_mesh(Mesh4 --machines 4 --default-link 50,10,2 --expect-rollbacks)
+sfxt_net_session_mesh(Mesh4Asym --machines 4 --link 1-2:120,20,2 --link 2-1:120,20,2 --expect-rollbacks)
+sfxt_net_session_mesh(Mesh2Spect2 --machines 2 --spectators 2 --default-link 30,5,1)
+sfxt_net_session_mesh(Mesh3Spect1 --machines 3 --spectators 1 --default-link 40,10,1 --expect-rollbacks)
+sfxt_net_session_mesh(Mesh4Spect2 --machines 4 --spectators 2 --default-link 30,5,1)
+# Local pad bits above 16 never reach the simulation: every slot, local ones included, is fed from the synchronised
+# input (BUILD_PLAN SC2's high-bit case).
+sfxt_net_session_mesh(HighBits --machines 3 --spectators 1 --high-bits --default-link 40,10,0 --expect-rollbacks)
+# Peer loss: a fighter (node 2, GGPO player 2) leaves at frame 200 and every other fighter is told that seat's fighter
+# is lost; a spectator (node 3) leaves and only the host hears of it, as a spectator, while the battle goes on.
+sfxt_net_session_mesh(FighterLost --machines 3 --spectators 1 --drop 2@200 --default-link 20,0,0)
+sfxt_net_session_mesh(SpectatorLost --machines 2 --spectators 2 --drop 3@200 --default-link 20,0,0)
+# The GGPO host itself (node 1, seat 0, player 1) leaves: the other fighter hears it from GGPO, the spectator, whose
+# backend has no disconnect timeout, from the host's silence (NetSession::HostSilence).
+sfxt_net_session_mesh(HostLost --machines 2 --spectators 1 --drop 1@200 --default-link 20,0,0)

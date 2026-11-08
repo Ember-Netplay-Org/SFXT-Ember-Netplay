@@ -87,6 +87,15 @@ std::string BattleOverLine(int battle, int frames, int roundsA, int roundsB);
 // verdict compares the native checksum lines); ch3_inputs is -1 here because xlive, not the sidecar, sees the VDP
 // records.
 std::string BattleSummaryLine(int battle, const BattleCounters& c);
+// What the sidecar's GGPO netplay counted in one online battle (SC2), for its summary line.
+struct GgpoTotals {
+	int rollbacks = 0, deepest = 0, replayed = 0, held = 0, refused = 0, finals = 0;
+	int desync = -1; // the first frame whose sums differ, -1 for none
+};
+// The same line for a battle on GGPO: its rollbacks, held and refused frames, the final sums exchanged and the first
+// desync frame come from the netplay; slowest_ms from the director's update times; ch3_inputs stays -1 (xlive counts
+// the native input records, D21).
+std::string GgpoSummaryLine(int battle, const GgpoTotals& g, double slowestMs);
 // "net: native round <k> frame <f> checksum <c>"
 std::string NativeChecksumLine(uint32_t key, uint32_t frame, uint32_t checksum);
 

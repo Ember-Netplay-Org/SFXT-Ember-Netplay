@@ -66,7 +66,8 @@ interactive desktop).
   exit 1) until both producers land, and that is on purpose: STATS is the proof that the shim ran (TEST_PLAN
   §4.3, Bridge). The owners, as items in BUILD_PLAN: **BR2** prints the I5 `STATS` line at exit (the bridge has
   none yet), and **SC2** (the open package after SC1 in the Sidecar chain) appends every bridge stdout line to
-  `instance::DataPath(L"bridge.log")`. The tee is harness-only and does not change I5's format. Hub scenarios
+  `instance::DataPath(L"bridge.log")` when `SFXT_BRIDGE_LOG` is not 0, which every e2e instance's `sfxt.env` sets.
+  The tee is harness-only (a player's build writes nothing) and does not change I5's format. Hub scenarios
   capture `hub.log` themselves. Turning a missing STATS line into a `validity` check (exit 2) instead would be the
   owner's call and needs this note changed first; it is not done.
 - **Bridge STATS per origin.** I7 applies a rule at its origin bridge, so each bridge's STATS are judged by the

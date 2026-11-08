@@ -237,6 +237,7 @@ The battle plan (`PL` SlotMap):
 | `SFXT_BRIDGE_PORT` (B), `SFXT_LINK_PORT` (L) | 17000, B | xlive, sidecar, bridge args |
 | `SFXT_ROOM` | unset | sidecar at boot: `host`, `join:<ticket\|code>`, `hub` (spawn nothing; hub is external) |
 | `SFXT_BRIDGE_ARGS` | unset | extra args for the spawned bridge (`--local`) |
+| `SFXT_BRIDGE_LOG` | 0 | sidecar: a number other than 0 tees the spawned bridge's stdout to `<data>\bridge.log` (e2e harness; SC2) |
 | `SFXT_SEAT` | unset | xlive HELLO.requestedSeat (hub only) |
 | `SFXT_IMPAIR`, `SFXT_IMPAIR_SEED` | unset | passed to the bridge as `--impair`/`--seed` |
 | `SFXT_NATIVE_ONLINE` | 1 with Ember xlive | Match.cxx online item |
@@ -875,7 +876,8 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
   - Sums go to every member (I8 key).
   - `bend` at the end.
   - Peer loss: any fighter lost → end the battle as today (`g_peerLost`). The 2v2 drop policy is U12.
-  - The bridge's stdout (SC1's spawn pipe) is also appended, line by line, to `instance::DataPath(L"bridge.log")`,
+  - The bridge's stdout (SC1's spawn pipe) is also appended, line by line, to `instance::DataPath(L"bridge.log")`
+    when `SFXT_BRIDGE_LOG` is not 0 (I11; the e2e harness sets it),
     where the e2e verdict reads the I5 `STATS` line in bridge scenarios. Harness-only; I5's format is unchanged.
   - The legacy forced-room path is unchanged when EmberNet is absent.
 - **Interfaces:** I4, I6, I8, I9, I10, D3, D4, D20.
@@ -888,7 +890,53 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
   - `SFXT_GGPO=8` SyncTest still runs on a forced Versus.
 - **Pass:** builds; no offline regression. Online validation is M3.
 - **Game:** yes (the regression only).
-
+- **As built (2026-11-08; the review fixes added I11's `SFXT_BRIDGE_LOG`, no other frozen interface changed).**
+  - Files: the pure parts are header-only in `src/sfxt/net/`: `SessionLayout.hxx` (the session a plan gives a machine:
+    player_num order, LOCAL/REMOTE, I4 ports, the host's spectators, a spectator's host endpoint, or why there is none),
+    `DirectorOverride.hxx` (I9 on D's bytes) and `BattleNet.hxx` (one machine's I8 lines: bslots/bend out, lines into
+    SlotMap and DesyncSums, members that leave or rejoin with a new generation forgotten, the bridge's MEMBER rtt
+    sampled 1/s per member for DelayChoice). Units `SfxtSessionLayout`, `SfxtDirectorOverride`, `SfxtBattleNet`
+    (`tests/sidecar/net_session.cmake`). `NetSession.{hxx,cxx}` drives GGPO from a layout and has no game code, so
+    `SfxtNetSession*` (`tests/ggpo/net_session.cmake`, label ggpo) runs the sidecar's own chain in one process: bslots
+    over a line bus, the plan, the layout, NetSession, behind a stand-in for the bridges on I4's ports with GG1's I7
+    model (2, 3, 4 machines, spectators, asymmetric links, the high-bit case, a fighter, a spectator and the GGPO host
+    lost). The I9 hooks are `online::AttachDirectorHooks` in `OnlineBattle.cxx`; `GgpoSummaryLine` is in
+    `OnlineBattleLog`.
+  - I9: the spectator role is kept across a battle's rounds (a later reset reads D+0x14 as the override left it, 0); a
+    new D or key 7 (Init) starts the record over. A key of 8 or more writes no ready word (it would land in the rings).
+    `SFXT_ONLINE_ROLLBACK` is read as a number (`!= 0`). Under the override the `e2e: director` line reports the roles
+    as the game set them up (the record), not the rewritten masks.
+  - The `e2e: battle <n> start` line of a GGPO battle waits for its plan (`netcode ggpo`, machines and spectators from
+    the plan, the delay set); a battle that never opens a session logs it at its end with the room's roles and delay 0.
+    Its summary takes GGPO's rollbacks, deepest, replayed, held and refused frames, the finals exchanged and the first
+    desync frame; `ch3_inputs` stays -1 (xlive counts them, D21). No `net: native` sums on a GGPO battle.
+  - GGPO's spectator backend has no disconnect timeout (`ggpo_set_disconnect_timeout` is unsupported there):
+    `NetSession::HostSilence` takes the host as lost after twice the timeout with no frame. GGPO saves no state on a
+    spectator, so the sidecar takes its sums after each played frame, under the frame count the players save the same
+    state with. A spectator 30 or more frames behind plays two frames an update until it has caught up.
+  - The session lives from the plan to the battle's System gone (through the outro after the match is counted), then
+    `bend`; a rematch on the same System is a new battle (new n). A plan still pending at FIGHT holds frames (at most
+    SlotMap's 5 s). No seat, an invalid plan, no layout or a session that fails to open: logged, and the battle runs on
+    this machine alone (`battle plan invalid` fails the verdict). It is not quiet when the members cannot all be on GGPO:
+    an invalid plan with a member missing (one without the switch or SC2 sent no bslots) or a ready plan whose session
+    does not open (or has no layout) sets `g_peerLost`, so the HUD shows the `Match over` notice. A notice, not a
+    refusal: the battle still runs on this machine's overridden D (no session to drop), and the native peer is not
+    changed. No seat, an invalid plan with every member's bslots, and a spectator missing from a ready plan stay quiet.
+    A fighter lost (or a spectator's host), in the intro too: `g_peerLost` as today, the session is dropped and the
+    rest of the battle is local; a spectator lost is only logged.
+  - The MatchStart seed hook also seeds when the newest director reset ran under the override (the session opens only
+    after MatchStart). Members are re-read every 250 ms; lines every update and every Present. The netplay assumes
+    Present and the battle update share the main thread, as the legacy pair does; a lock covers it otherwise, and the
+    threads are logged once (`net: present on thread`).
+  - A peer whose System ends first closes its session; the others are at most a few frames behind in an outro whose
+    inputs are ignored, inside GGPO's 8-frame prediction, so they do not hold. M3 checks this across rematches.
+  - Game check (2026-11-08, Community fc1d9604, one instance, `SFXT_ONLINE_ROLLBACK=1`, Ember xlive, forced all-human
+    Versus with `SFXT_BOT`; no online battle is reachable before M1): the I9 hooks attach and stay inactive offline (no
+    override line, `online 0`); Present and the battle update share one thread (logged). `SFXT_LAB=8` over two full
+    matches and a rematch restart: 5 of 1367 resim checks differ, all fighter pose bytes, the same class and rate as
+    SC3's run (6 of 1700). `SFXT_GGPO=8` still starts and steps; it hits `CHECKSUM MISMATCH` on the first Fight frame
+    (542), exactly as the online/native sidecar built from the same tree does in the same run (a known round-start
+    transient, not SC2). Logs in `D:\sfxt-re\tmp\sc2\`.
 ### Wave 5
 
 #### M2: Over the bridge, 2-4 members, native netcode (deps: M1, BR2)

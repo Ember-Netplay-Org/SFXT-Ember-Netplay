@@ -72,6 +72,15 @@ std::string BattleSummaryLine(int battle, const BattleCounters& c) {
 	return line;
 }
 
+std::string GgpoSummaryLine(int battle, const GgpoTotals& g, double slowestMs) {
+	char line[256];
+	snprintf(line, sizeof line,
+	         "e2e: battle %d summary {\"rollbacks\":%d,\"deepest\":%d,\"replayed\":%d,\"held\":%d,\"refused\":%d,\"finals\":%d,"
+	         "\"desync\":%d,\"slowest_ms\":%.1f,\"ch3_inputs\":-1}",
+	         battle, g.rollbacks, g.deepest, g.replayed, g.held, g.refused, g.finals, g.desync, slowestMs);
+	return line;
+}
+
 std::string NativeChecksumLine(uint32_t key, uint32_t frame, uint32_t checksum) {
 	char line[80];
 	snprintf(line, sizeof line, "net: native round %u frame %u checksum %08x", key, frame, checksum);

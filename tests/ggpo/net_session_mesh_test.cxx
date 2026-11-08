@@ -1,0 +1,681 @@
+// The sidecar's online-battle GGPO session (BUILD_PLAN SC2), end to end in one process and without the game: 2 to 4
+// machines plus up to 2 spectators, each a member of a room with its own seat and port base B, run the chain the
+// sidecar runs for an online battle:
+//   BattleNet (bslots over an in-memory line bus) -> the I8 plan -> LayoutSession (I4 ports) -> NetSession (GGPO)
+// and play frames on synthetic state. Between the instances sits a stand-in for the bridges with I4's loopback ports:
+// instance n's bridge binds B_n+10+s for every seat s it talks to; what instance n's GGPO (B_n+9) sends there goes,
+// through the I7 impairment of link (seat n -> s) (GG1's impair.hxx), to instance s's B_s+9 from B_s+10+n, so GGPO
+// sees every peer at the address its layout named. A wrong port in a layout shows as a session that never runs.
+//
+//   SfxtNetSessionMeshTest --machines N(2..4) [--spectators S(0..2)] [--delay d] [--default-link oneway,jitter,loss%]
+//                          [--link i-j:oneway,jitter,loss%[,at+len]]... [--frames F=600] [--seed X=1] [--high-bits]
+//                          [--drop node@frame] [--expect-rollbacks]
+//
+// Nodes: 0..N-1 are the fighting machines, then the spectators; --link and --drop name nodes. The seats and masks are
+// chosen so that seat order, node order and GGPO player order all differ (the plan sorts machines by their lowest slot).
+// The state digest mixes every slot's pad as NetSession::SynchronizeInput hands it back (UnpackSlotPads), so a packing
+// or wiring bug shows as a digest that differs from the oracle; --high-bits sets local pad bits above 16, which must
+// not reach the simulation (each slot, local ones included, comes from the synchronised input). --drop closes a node's
+// session at a frame: a fighter's loss must reach every other fighter as that seat's fighter loss (the sidecar then
+// ends the battle), a spectator's must reach the host as a spectator loss while the battle goes on.
+// Exit 0 when the run passed. One JSON line goes to stdout.
+#define NOMINMAX
+#include <winsock2.h>
+#include <windows.h>
+#include <mmsystem.h>
+
+#include <ggponet.h>
+
+#include "NetSession.hxx"
+#include "impair.hxx"
+#include "net/BattleNet.hxx"
+#include "net/SessionLayout.hxx"
+#include "net/WorstRift.hxx"
+#include "test_support.hxx"
+
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <deque>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace imp = sfxt::impair;
+namespace net = sfxt::net;
+using Clock = std::chrono::steady_clock;
+
+namespace {
+
+constexpr int kMaxMachines = net::kMaxMachines;
+constexpr int kMaxSpectators = 2;
+constexpr int kMaxNodes = kMaxMachines + kMaxSpectators;
+static_assert(kMaxNodes <= net::kMaxSeats, "one seat per node");
+constexpr uint64_t kFnvOffset = 1469598103934665603ull;
+constexpr uint64_t kFnvPrime = 1099511628211ull;
+// A dropped peer is noticed within this (the sidecar uses 10 s; the test does not wait that long).
+constexpr int kDropTimeoutMs = 2000;
+constexpr int kHold = 4;
+
+// Seats and masks per machine count: seat order != node order != player order. Spectators take the lowest free seats.
+struct Shape {
+	std::array<int, kMaxMachines> seats;
+	std::array<uint32_t, kMaxMachines> masks;
+};
+constexpr Shape kShapes[] = {
+	{{5, 0}, {0xC, 0x3}},                 // 2 machines, two local pairs: player 1 is seat 0
+	{{3, 0, 5}, {0x8, 0x3, 0x4}},         // 3 machines, one pair
+	{{5, 0, 3, 1}, {0x8, 0x1, 0x4, 0x2}}, // 4 machines, one slot each
+};
+
+struct LinkArg {
+	int from = 0, to = 0;
+	std::string spec;
+};
+
+struct Options {
+	int machines = 2, spectators = 0, delay = net::kAutoDelayMin, frames = 600;
+	uint64_t seed = 1;
+	bool highBits = false, expectRollbacks = false;
+	std::string defaultLink;
+	std::vector<LinkArg> links;
+	int dropNode = -1, dropFrame = 0;
+};
+
+[[noreturn]] void Usage(const std::string& why) {
+	std::fprintf(stderr,
+		"SfxtNetSessionMeshTest: %s\n"
+		"usage: SfxtNetSessionMeshTest --machines N [--spectators S] [--delay d] [--default-link oneway,jitter,loss%%]\n"
+		"       [--link i-j:oneway,jitter,loss%%[,at+len]]... [--frames F] [--seed X] [--high-bits] [--drop node@frame]\n"
+		"       [--expect-rollbacks]\n",
+		why.c_str());
+	std::exit(2);
+}
+
+int IntArg(std::string_view flag, std::string_view value, int lo, int hi) {
+	int v = 0;
+	if (value.empty() || value.size() > 9) Usage(std::string(flag) + ": '" + std::string(value) + "' is not a number");
+	for (char c : value) {
+		if (c < '0' || c > '9') Usage(std::string(flag) + ": '" + std::string(value) + "' is not a number");
+		v = v * 10 + (c - '0');
+	}
+	if (v < lo || v > hi) Usage(std::string(flag) + ": " + std::to_string(v) + " not in " + std::to_string(lo) + ".." + std::to_string(hi));
+	return v;
+}
+
+Options ParseOptions(int argc, char** argv) {
+	Options o;
+	for (int i = 1; i < argc; ++i) {
+		const std::string_view flag = argv[i];
+		const auto value = [&]() -> std::string_view {
+			if (i + 1 >= argc) Usage(std::string(flag) + " needs a value");
+			return argv[++i];
+		};
+		if (flag == "--machines") o.machines = IntArg(flag, value(), 2, kMaxMachines);
+		else if (flag == "--spectators") o.spectators = IntArg(flag, value(), 0, kMaxSpectators);
+		else if (flag == "--delay") o.delay = IntArg(flag, value(), 0, net::kMaxDelayOverride);
+		else if (flag == "--frames") o.frames = IntArg(flag, value(), 1, 36000);
+		else if (flag == "--seed") o.seed = static_cast<uint64_t>(IntArg(flag, value(), 0, 0x7FFFFFFF));
+		else if (flag == "--high-bits") o.highBits = true;
+		else if (flag == "--expect-rollbacks") o.expectRollbacks = true;
+		else if (flag == "--default-link") o.defaultLink = value();
+		else if (flag == "--link") {
+			const std::string_view v = value();
+			const size_t dash = v.find('-'), colon = v.find(':');
+			if (dash == std::string_view::npos || colon == std::string_view::npos || dash > colon) Usage("--link: '" + std::string(v) + "'");
+			o.links.push_back({IntArg(flag, v.substr(0, dash), 0, kMaxNodes - 1), IntArg(flag, v.substr(dash + 1, colon - dash - 1), 0, kMaxNodes - 1),
+			                   std::string(v.substr(colon + 1))});
+		} else if (flag == "--drop") {
+			const std::string_view v = value();
+			const size_t at = v.find('@');
+			if (at == std::string_view::npos) Usage("--drop: '" + std::string(v) + "' is not node@frame");
+			o.dropNode = IntArg(flag, v.substr(0, at), 0, kMaxNodes - 1);
+			o.dropFrame = IntArg(flag, v.substr(at + 1), 1, 36000);
+		} else Usage("unknown option '" + std::string(flag) + "'");
+	}
+	const int nodes = o.machines + o.spectators;
+	for (const LinkArg& l : o.links)
+		if (l.from >= nodes || l.to >= nodes || l.from == l.to) Usage("--link: not a link of this mesh");
+	if (o.dropNode >= nodes) Usage("--drop: no such node");
+	if (o.dropNode >= 0 && o.dropFrame >= o.frames) Usage("--drop: the frame must come before the last");
+	return o;
+}
+
+std::vector<std::string_view> SplitOn(std::string_view s, char sep) {
+	std::vector<std::string_view> parts;
+	for (size_t start = 0;;) {
+		const size_t at = s.find(sep, start);
+		parts.push_back(s.substr(start, at == std::string_view::npos ? std::string_view::npos : at - start));
+		if (at == std::string_view::npos) return parts;
+		start = at + 1;
+	}
+}
+
+std::string RuleBody(std::string_view spec) {
+	const std::vector<std::string_view> parts = SplitOn(spec, ',');
+	if (parts.size() != 3 && parts.size() != 4) Usage("link '" + std::string(spec) + "' is not oneway,jitter,loss[,at+len]");
+	std::string body = "delay=" + std::string(parts[0]) + ",jitter=" + std::string(parts[1]) + ",loss=" + std::string(parts[2]);
+	if (parts.size() == 4) body += ",outage=" + std::string(parts[3]);
+	return body;
+}
+
+struct State {
+	int frame = 0;
+	uint64_t digest = kFnvOffset;
+};
+
+struct Node {
+	int index = 0, seat = -1, base = 0;
+	bool spectator = false, dropped = false;
+	uint32_t mask = 0;
+	net::BattleNet lines;
+	net::SessionLayout layout;
+	sfxt::NetSession session;
+	net::WorstRiftTracker rift;
+	State state;
+	bool running = false;
+	int loads = 0, replayed = 0, depth = 0, stalls = 0, riftSamples = 0, worstPing = -1;
+	std::vector<sfxt::NetSession::Lost> lost;
+};
+
+Node* g_active;
+Options g_options;
+
+uint32_t SlotPad(int frame, int slot, bool highBits) {
+	const uint32_t r = static_cast<uint32_t>(imp::SplitMix64((static_cast<uint64_t>(frame / kHold) << 3) | static_cast<uint64_t>(slot)));
+	// The game's pad words fit in 16 bits; a stray bit above them must not reach the simulation (PadPack.hxx).
+	return highBits ? r | 0x80000000u | (1u << (16 + slot)) : r & net::kPadBits;
+}
+
+void Mix(State& state, const net::SlotPads& pads) {
+	state.digest = (state.digest ^ static_cast<uint32_t>(state.frame)) * kFnvPrime;
+	for (uint32_t pad : pads) state.digest = (state.digest ^ pad) * kFnvPrime;
+	++state.frame;
+}
+
+// What every slot must read at every frame: its machine's pad from `delay` frames before, 16 bits.
+State Oracle(const std::vector<Node>& nodes, int frames) {
+	State oracle;
+	for (int frame = 0; frame < frames; ++frame) {
+		net::SlotPads pads{};
+		for (const Node& n : nodes) {
+			if (n.spectator) continue;
+			for (int slot = 0; slot < net::kMaxSlots; ++slot)
+				if (n.mask & (1u << slot)) pads[slot] = frame < g_options.delay ? 0 : SlotPad(frame - g_options.delay, slot, false);
+		}
+		Mix(oracle, pads);
+	}
+	return oracle;
+}
+
+bool __cdecl OnBegin(const char*) { return true; }
+bool __cdecl OnSave(unsigned char** buffer, int* length, int* checksum, int frame) {
+	CHECK(g_active->state.frame == frame);
+	*buffer = static_cast<unsigned char*>(std::malloc(sizeof(State)));
+	CHECK(*buffer);
+	std::memcpy(*buffer, &g_active->state, sizeof(State));
+	*length = sizeof(State);
+	*checksum = static_cast<int>(g_active->state.digest);
+	return true;
+}
+bool __cdecl OnLoad(unsigned char* buffer, int length) {
+	CHECK(length == sizeof(State));
+	State saved;
+	std::memcpy(&saved, buffer, sizeof saved);
+	++g_active->loads;
+	g_active->depth = std::max(g_active->depth, g_active->state.frame - saved.frame);
+	g_active->state = saved;
+	return true;
+}
+bool __cdecl OnLog(char*, unsigned char*, int) { return true; }
+void __cdecl OnFree(void* buffer) { std::free(buffer); }
+
+void Advance(Node& node) {
+	net::SlotPads pads{};
+	CHECK(node.session.SynchronizeInput(pads) == GGPO_OK);
+	Mix(node.state, pads);
+	CHECK(ggpo_advance_frame(node.session.Session()) == GGPO_OK);
+}
+
+bool __cdecl OnAdvance(int) {
+	++g_active->replayed;
+	Advance(*g_active);
+	return true;
+}
+
+bool __cdecl OnEvent(GGPOEvent* e) {
+	if (e->code == GGPO_EVENTCODE_RUNNING) g_active->running = true;
+	if (e->code == GGPO_EVENTCODE_DISCONNECTED_FROM_PEER) g_active->lost.push_back(g_active->session.OnDisconnected(e->u.disconnected.player));
+	return true;
+}
+
+SOCKET Bind(int port) {
+	SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+	CHECK(s != INVALID_SOCKET);
+	sockaddr_in a{};
+	a.sin_family = AF_INET;
+	a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	a.sin_port = htons(static_cast<u_short>(port));
+	if (bind(s, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0) {
+		closesocket(s);
+		return INVALID_SOCKET;
+	}
+	return s;
+}
+
+// The I4 ports of every instance: B+9 and B+10..B+15. A base where all of them are free for every node.
+int FindPortBase(int nodes) {
+	const int start = 20000 + static_cast<int>(GetCurrentProcessId() % 200) * 100;
+	for (int attempt = 0; attempt < 60; ++attempt) {
+		const int base = 20000 + (start - 20000 + attempt * 1700) % 38000;
+		bool free = true;
+		std::vector<SOCKET> held;
+		for (int n = 0; n < nodes && free; ++n)
+			for (int p = net::GgpoLocalPort(base + 100 * n); p <= net::RemoteEndpointPort(base + 100 * n, net::kMaxSeats - 1) && free; ++p) {
+				const SOCKET s = Bind(p);
+				free = s != INVALID_SOCKET;
+				if (free) held.push_back(s);
+			}
+		for (SOCKET s : held) closesocket(s);
+		if (free) return base;
+	}
+	Usage("no free port base for the I4 layout");
+}
+
+// The bridges' stand-in: one socket per (instance, seat it talks to) at B+10+seat, impairing at the origin (I7).
+class Bridges {
+public:
+	explicit Bridges(std::vector<Node>& nodes) : nodes_(nodes) {
+		for (auto& row : sockets_) row.fill(INVALID_SOCKET);
+		for (Node& n : nodes) {
+			std::string cfg;
+			if (!g_options.defaultLink.empty()) cfg = "*:" + RuleBody(g_options.defaultLink);
+			for (const LinkArg& l : g_options.links) {
+				if (l.from != n.index) continue;
+				if (!cfg.empty()) cfg += ';';
+				cfg += std::to_string(nodes[l.to].seat) + ":" + RuleBody(l.spec);
+			}
+			std::string why;
+			std::optional<imp::Config> config = imp::Parse(cfg, &why);
+			if (!config) Usage("impairment '" + cfg + "': " + why);
+			impairers_.emplace_back(std::move(*config), g_options.seed, imp::Arming::Manual);
+		}
+	}
+	~Bridges() {
+		for (auto& row : sockets_)
+			for (SOCKET s : row)
+				if (s != INVALID_SOCKET) closesocket(s);
+	}
+	Bridges(const Bridges&) = delete;
+	Bridges& operator=(const Bridges&) = delete;
+
+	// Binds the endpoints node n's layout reaches: its remote players, its spectators (host), its host (spectator).
+	void BindFor(const Node& n) {
+		std::vector<int> ports;
+		for (const net::LayoutPlayer& p : n.layout.players)
+			if (!p.local) ports.push_back(p.port);
+		for (const net::LayoutSpectator& s : n.layout.spectators) ports.push_back(s.port);
+		if (n.layout.role == net::SessionRole::Spectator) ports.push_back(n.layout.hostPort);
+		for (int port : ports) {
+			const int seat = port - n.base - net::kRemotePortOffset;
+			CHECK(seat >= 0 && seat < net::kMaxSeats && seat != n.seat);
+			CHECK(NodeOfSeat(seat) >= 0);
+			SOCKET s = Bind(port);
+			CHECK(s != INVALID_SOCKET);
+			u_long nonblocking = 1;
+			CHECK(ioctlsocket(s, FIONBIO, &nonblocking) == 0);
+			sockets_[n.index][seat] = s;
+		}
+	}
+
+	void Arm() {
+		const uint64_t now = NowMs();
+		for (const Node& a : nodes_)
+			for (const Node& b : nodes_)
+				if (sockets_[a.index][b.seat] != INVALID_SOCKET) impairers_[a.index].Arm(a.seat, b.seat, now);
+	}
+
+	void Pump() {
+		const uint64_t now = NowMs();
+		for (const Node& a : nodes_)
+			for (int seat = 0; seat < net::kMaxSeats; ++seat)
+				if (sockets_[a.index][seat] != INVALID_SOCKET) Receive(a, seat, now);
+		for (size_t i = 0; i < pending_.size();) {
+			Packet& p = pending_[i];
+			if (p.dueMs > now) {
+				++i;
+				continue;
+			}
+			const Node& to = nodes_[p.toNode];
+			const SOCKET from = sockets_[to.index][nodes_[p.fromNode].seat];
+			// The far end has this socket too (its layout names the sender): GGPO then sees the address it was given.
+			CHECK(from != INVALID_SOCKET);
+			sockaddr_in target{};
+			target.sin_family = AF_INET;
+			target.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+			target.sin_port = htons(static_cast<u_short>(net::GgpoLocalPort(to.base)));
+			sendto(from, p.bytes.data(), static_cast<int>(p.bytes.size()), 0, reinterpret_cast<sockaddr*>(&target), sizeof target);
+			p = std::move(pending_.back());
+			pending_.pop_back();
+		}
+	}
+
+	uint64_t Dropped() const { return dropped_; }
+	uint64_t Offered() const { return offered_; }
+
+private:
+	struct Packet {
+		uint64_t dueMs;
+		int fromNode, toNode;
+		std::vector<char> bytes;
+	};
+
+	static uint64_t NowMs() {
+		static const Clock::time_point start = Clock::now();
+		return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count());
+	}
+
+	int NodeOfSeat(int seat) const {
+		for (const Node& n : nodes_)
+			if (n.seat == seat) return n.index;
+		return -1;
+	}
+
+	void Receive(const Node& a, int seat, uint64_t now) {
+		for (;;) {
+			char bytes[4096];
+			sockaddr_in source{};
+			int size = sizeof source;
+			const int length = recvfrom(sockets_[a.index][seat], bytes, sizeof bytes, 0, reinterpret_cast<sockaddr*>(&source), &size);
+			if (length == SOCKET_ERROR) {
+				const int error = WSAGetLastError();
+				CHECK(error == WSAEWOULDBLOCK || error == WSAECONNRESET); // a reset: an ICMP from a session that closed
+				if (error == WSAEWOULDBLOCK) return;
+				continue;
+			}
+			// Only the instance's own GGPO socket sends to its bridge (I4): anything else is a layout bug.
+			CHECK(ntohs(source.sin_port) == net::GgpoLocalPort(a.base));
+			++offered_;
+			const imp::Decision d = impairers_[a.index].Datagram(a.seat, seat, imp::DatagramClass::Ggpo, now);
+			if (d.drop) {
+				++dropped_;
+				continue;
+			}
+			pending_.push_back({d.dueMs, a.index, NodeOfSeat(seat), std::vector<char>(bytes, bytes + length)});
+		}
+	}
+
+	std::vector<Node>& nodes_;
+	std::array<std::array<SOCKET, net::kMaxSeats>, kMaxNodes> sockets_{};
+	std::vector<imp::Impairer> impairers_;
+	std::vector<Packet> pending_;
+	uint64_t offered_ = 0, dropped_ = 0;
+};
+
+// Every node's plan from the bslots lines, as the sidecars exchange them over EmberNet (in send order per sender).
+void PlanTheBattle(std::vector<Node>& nodes) {
+	std::vector<net::NetMember> members;
+	uint32_t humans = 0;
+	for (const Node& n : nodes) {
+		members.push_back({n.seat, 1, true, 60});
+		humans |= n.mask;
+	}
+	std::vector<std::deque<std::pair<int, std::string>>> inbox(nodes.size());
+	auto send = [&](const Node& from, const std::string& line) {
+		for (const Node& to : nodes)
+			if (to.index != from.index) inbox[to.index].emplace_back(from.seat, line);
+	};
+	// Different battle counters per member: the sum key must still agree (the host's counter).
+	for (Node& n : nodes) {
+		n.lines.OnMembers(0, members);
+		send(n, n.lines.Begin(0, n.seat, static_cast<uint32_t>(10 * n.index + 3), n.mask, humans));
+	}
+	for (Node& n : nodes)
+		for (auto& [seat, line] : inbox[n.index]) CHECK(n.lines.OnLine(seat, line));
+	std::optional<net::SumKey> key;
+	for (Node& n : nodes) {
+		const net::BattlePlan& plan = n.lines.Poll(1);
+		CHECK(plan.state == net::PlanState::Ready);
+		CHECK(n.lines.Key().has_value());
+		if (key) CHECK(*n.lines.Key() == *key);
+		key = n.lines.Key();
+		n.layout = net::LayoutSession(plan, n.seat, n.base);
+		CHECK(n.layout.role == (n.spectator ? net::SessionRole::Spectator : net::SessionRole::Player));
+		CHECK_EQ(n.layout.numPlayers, g_options.machines);
+	}
+}
+
+void OpenSessions(std::vector<Node>& nodes) {
+	static GGPOSessionCallbacks callbacks{};
+	callbacks.begin_game = OnBegin;
+	callbacks.save_game_state = OnSave;
+	callbacks.load_game_state = OnLoad;
+	callbacks.log_game_state = OnLog;
+	callbacks.free_buffer = OnFree;
+	callbacks.advance_frame = OnAdvance;
+	callbacks.on_event = OnEvent;
+	sfxt::NetSession::Options options;
+	options.delay = g_options.delay;
+	options.disconnectTimeoutMs = g_options.dropNode >= 0 ? kDropTimeoutMs : net::kDisconnectTimeoutMs;
+	// The GGPO host first (it must add its spectators before anyone synchronises), then the rest.
+	std::vector<Node*> order;
+	for (Node& n : nodes) order.push_back(&n);
+	std::stable_sort(order.begin(), order.end(), [](const Node* a, const Node* b) { return a->layout.IsHost() > b->layout.IsHost(); });
+	for (Node* n : order) {
+		g_active = n;
+		std::string why;
+		if (n->session.Open(n->layout, callbacks, options, &why) != GGPO_OK) {
+			std::fprintf(stderr, "node %d: %s\n", n->index, why.c_str());
+			CHECK(false);
+		}
+		CHECK_EQ(n->session.Spectating(), n->spectator);
+		if (!n->spectator) CHECK_EQ(static_cast<int>(n->session.LiveRemoteHandles().size()), g_options.machines - 1);
+	}
+}
+
+struct Played {
+	bool synchronised = false;
+	long long elapsedMs = 0;
+	int ticks = 0;
+};
+
+// The sidecar's spectator plays one frame an update, two while it is far behind (net::SpectatorFramesThisUpdate).
+Played Play(Bridges& bridges, std::vector<Node>& nodes) {
+	const int frames = g_options.frames;
+	auto poll = [&]() {
+		bridges.Pump();
+		for (Node& n : nodes) {
+			if (n.dropped) continue;
+			g_active = &n;
+			CHECK(ggpo_idle(n.session.Session(), 0) == GGPO_OK);
+		}
+	};
+	auto live = [](const Node& n) { return !n.dropped; };
+	Played played;
+	auto deadline = Clock::now() + std::chrono::seconds(20);
+	while (Clock::now() < deadline && !std::all_of(nodes.begin(), nodes.end(), [](const Node& n) { return n.running; })) {
+		poll();
+		Sleep(1);
+	}
+	played.synchronised = std::all_of(nodes.begin(), nodes.end(), [](const Node& n) { return n.running; });
+	if (!played.synchronised) return played;
+	bridges.Arm();
+
+	const auto done = [&]() {
+		if (g_options.dropNode >= 0 && !nodes[g_options.dropNode].spectator && nodes[g_options.dropNode].dropped) {
+			// A fighter dropped: the run is over once every other fighter has been told (and, when it was the GGPO host,
+			// every spectator too).
+			const bool host = nodes[g_options.dropNode].layout.IsHost();
+			for (const Node& n : nodes)
+				if ((!n.spectator || host) && !n.dropped && n.lost.empty()) return false;
+			return true;
+		}
+		for (const Node& n : nodes)
+			if (live(n) && n.state.frame < frames) return false;
+		return true;
+	};
+	const Clock::time_point started = Clock::now();
+	Clock::time_point next = started;
+	deadline = started + std::chrono::milliseconds(static_cast<long long>(frames * 1000 / 60) + 30000);
+	while (!done() && Clock::now() < deadline) {
+		bridges.Pump();
+		if (Clock::now() < next) {
+			Sleep(1);
+			continue;
+		}
+		const int tick = ++played.ticks;
+		poll();
+		for (Node& n : nodes) {
+			if (n.dropped || n.state.frame >= frames) continue;
+			if (n.index == g_options.dropNode && n.state.frame >= g_options.dropFrame) {
+				g_active = &n;
+				n.session.Close();
+				n.dropped = true;
+				continue;
+			}
+			g_active = &n;
+			if (n.spectator) {
+				if (const auto lost = n.session.HostSilence(GetTickCount())) n.lost.push_back(*lost);
+				for (int k = net::SpectatorFramesThisUpdate(n.session.SpectatorBacklog()); k > 0 && n.state.frame < frames; --k) {
+					net::SlotPads pads{};
+					const GGPOErrorCode r = n.session.SynchronizeInput(pads);
+					if (r == GGPO_ERRORCODE_PREDICTION_THRESHOLD || r == GGPO_ERRORCODE_NOT_SYNCHRONIZED) break;
+					CHECK(r == GGPO_OK);
+					Mix(n.state, pads);
+					CHECK(ggpo_advance_frame(n.session.Session()) == GGPO_OK);
+				}
+				continue;
+			}
+			net::SlotPads local{};
+			for (int slot = 0; slot < net::kMaxSlots; ++slot) local[slot] = SlotPad(n.state.frame, slot, g_options.highBits);
+			uint32_t packed = 0;
+			const GGPOErrorCode r = n.session.AddLocalInput(local, &packed);
+			CHECK(packed == net::PackMachineInput(n.mask, local));
+			if (r == GGPO_ERRORCODE_PREDICTION_THRESHOLD) {
+				++n.stalls;
+				continue;
+			}
+			CHECK(r == GGPO_OK);
+			Advance(n);
+			// The sidecar's pacer input: the worst rift over the live remote fighters.
+			const net::WorstRiftTracker::Step step = n.rift.Update(n.session.LiveRemoteHandles(), n.session.RiftSamples());
+			if (step.worst) ++n.riftSamples;
+		}
+		if (tick % 60 == 0)
+			for (Node& n : nodes)
+				if (!n.spectator && !n.dropped) n.worstPing = std::max(n.worstPing, n.session.WorstPingMs());
+		poll();
+		next += std::chrono::nanoseconds(16666667);
+		if (next < Clock::now()) next = Clock::now();
+	}
+	played.elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - started).count();
+	// Let the last frames confirm (and a spectator drain its backlog).
+	for (auto until = Clock::now() + std::chrono::seconds(3); Clock::now() < until;) {
+		poll();
+		Sleep(1);
+	}
+	return played;
+}
+
+nlohmann::json Judge(const std::vector<Node>& nodes, const Played& played, const Bridges& bridges) {
+	std::vector<std::string> failures;
+	const auto fail = [&](std::string why) { failures.push_back(std::move(why)); };
+	if (!played.synchronised) fail("the sessions did not synchronise in 20 s (an I4 port is wrong?)");
+	const State oracle = Oracle(nodes, g_options.frames);
+	const bool fighterDropped = g_options.dropNode >= 0 && !nodes[g_options.dropNode].spectator;
+	int loads = 0;
+	nlohmann::json report = nlohmann::json::array();
+	for (const Node& n : nodes) {
+		const std::string who = (n.spectator ? "spectator node " : "node ") + std::to_string(n.index) + " (seat " + std::to_string(n.seat) + ")";
+		loads += n.loads;
+		report.push_back({{"node", n.index}, {"seat", n.seat}, {"base", n.base}, {"mask", n.mask}, {"spectator", n.spectator},
+		                  {"frames", n.state.frame}, {"digest", std::to_string(n.state.digest)}, {"loads", n.loads},
+		                  {"replayed", n.replayed}, {"depth", n.depth}, {"stalls", n.stalls}, {"rift_samples", n.riftSamples},
+		                  {"worst_ping_ms", n.worstPing}, {"lost", n.lost.size()}, {"dropped", n.dropped}});
+		if (n.depth > GGPO_MAX_PREDICTION_FRAMES) fail(who + " rolled back " + std::to_string(n.depth) + " frames");
+		if (n.dropped) continue;
+		if (fighterDropped) {
+			const Node& gone = nodes[g_options.dropNode];
+			// A spectator of another host may be served on (the sidecar ends the battle for all on a fighter loss); the
+			// host's own spectators must notice it is gone, by GGPO's event or by its silence (HostSilence).
+			if (n.spectator && !gone.layout.IsHost()) continue;
+			bool told = false;
+			for (const auto& l : n.lost) told = told || (l.seat == gone.seat && l.fighter && !l.spectator);
+			if (!told) fail(who + " was not told seat " + std::to_string(gone.seat) + " (a fighter) was lost");
+			continue;
+		}
+		if (n.state.frame != g_options.frames) fail(who + " reached frame " + std::to_string(n.state.frame));
+		else if (n.state.digest != oracle.digest) fail(who + " digest differs from the oracle");
+		if (!n.spectator && played.synchronised && n.riftSamples == 0) fail(who + " had no rift sample to pace on");
+		if (g_options.dropNode >= 0) {
+			// A spectator dropped: only the host serves it, and it is told that a spectator went.
+			const Node& gone = nodes[g_options.dropNode];
+			bool told = false;
+			for (const auto& l : n.lost) told = told || (l.seat == gone.seat && l.spectator && !l.fighter);
+			if (n.layout.IsHost() && !told) fail(who + " (the host) was not told spectator seat " + std::to_string(gone.seat) + " was lost");
+			for (const auto& l : n.lost)
+				if (l.fighter) fail(who + " lost a fighter (seat " + std::to_string(l.seat) + ") when only a spectator dropped");
+		} else if (!n.lost.empty()) {
+			fail(who + " saw a disconnect");
+		}
+	}
+	if (g_options.expectRollbacks && loads == 0) fail("impaired beyond the delay but no rollback ran");
+	return {{"passed", failures.empty()}, {"machines", g_options.machines}, {"spectators", g_options.spectators},
+	        {"delay", g_options.delay}, {"frames", g_options.frames}, {"high_bits", g_options.highBits}, {"ticks", played.ticks},
+	        {"elapsed_ms", played.elapsedMs}, {"oracle", std::to_string(oracle.digest)}, {"datagrams", bridges.Offered()},
+	        {"dropped", bridges.Dropped()}, {"failures", failures}, {"nodes", report}};
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+	g_options = ParseOptions(argc, argv);
+	WSADATA winsock{};
+	CHECK(WSAStartup(MAKEWORD(2, 2), &winsock) == 0);
+	timeBeginPeriod(1);
+	bool passed = false;
+	{
+		const int count = g_options.machines + g_options.spectators;
+		std::vector<Node> nodes(static_cast<size_t>(count));
+		const Shape& shape = kShapes[g_options.machines - 2];
+		const int base = FindPortBase(count);
+		std::vector<int> used(shape.seats.begin(), shape.seats.begin() + g_options.machines);
+		for (int i = 0; i < count; ++i) {
+			Node& n = nodes[i];
+			n.index = i;
+			n.base = base + 100 * i; // the e2e layout: B = base + 100n
+			n.spectator = i >= g_options.machines;
+			if (!n.spectator) {
+				n.seat = shape.seats[i];
+				n.mask = shape.masks[i];
+			} else {
+				for (int seat = 0; n.seat < 0; ++seat)
+					if (std::find(used.begin(), used.end(), seat) == used.end()) n.seat = seat;
+				used.push_back(n.seat);
+			}
+		}
+		PlanTheBattle(nodes);
+		Bridges bridges(nodes);
+		for (const Node& n : nodes) bridges.BindFor(n);
+		OpenSessions(nodes);
+		const Played played = Play(bridges, nodes);
+		const nlohmann::json report = Judge(nodes, played, bridges);
+		passed = report["passed"].get<bool>();
+		std::puts(report.dump().c_str());
+		for (const auto& why : report["failures"]) std::fprintf(stderr, "mesh: %s\n", why.get<std::string>().c_str());
+		for (Node& n : nodes) {
+			g_active = &n;
+			n.session.Close();
+		}
+	}
+	timeEndPeriod(1);
+	WSACleanup();
+	return passed ? 0 : 1;
+}
