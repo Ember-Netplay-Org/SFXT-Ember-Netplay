@@ -227,10 +227,9 @@ class Changes:
         self.removals.append(path)
 
     def apply(self, dry_run):
-        for path in self.removals:
-            print("%s %s" % ("would remove" if dry_run else "remove", path))
-            if not dry_run:
-                os.remove(path)
+        # Each file is written beside itself and then renamed over the old one, so a crash or a full disk leaves
+        # Steam's file whole (old or new). Stale pictures go only after every write succeeded; a removal never names
+        # a file written here (plan_shortcut leaves the target out).
         for w in self.writes:
             print("%s %s (%s, %d bytes)" % ("would write" if dry_run else "write", w.path, w.why, len(w.data)))
             if dry_run:
@@ -238,8 +237,16 @@ class Changes:
             os.makedirs(os.path.dirname(w.path), exist_ok=True)
             if w.backup and os.path.exists(w.path):
                 shutil.copy2(w.path, w.path + ".bak")
-            with open(w.path, "wb") as f:
+            tmp = w.path + ".tmp"
+            with open(tmp, "wb") as f:
                 f.write(w.data)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, w.path)
+        for path in self.removals:
+            print("%s %s" % ("would remove" if dry_run else "remove", path))
+            if not dry_run:
+                os.remove(path)
 
 
 # ---- Steam tree ----

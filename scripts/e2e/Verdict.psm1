@@ -43,7 +43,7 @@ class E2eBattle {
     [string] Result() { return "rounds $($this.RoundsA)-$($this.RoundsB) winner $($this.Winner)" }
 }
 
-class E2eBridgeStats { [long]$Sent; [long]$Dropped; [double]$DelayedMsMean; [string]$Source }
+class E2eBridgeStats { [long]$Sent; [long]$Dropped; [double]$DelayedMsMean; [string]$Source; [string]$Origin = '*' }   # Origin: the seat of the bridge, '*' = the hub
 
 class E2eInstance {
     [int]$Index
@@ -215,10 +215,10 @@ function Add-E2eXliveLog {
 
 function ConvertFrom-E2eBridgeLog {
     <# The bridge's STATS line (I5, printed at exit), or $null. #>
-    param([AllowEmptyCollection()][string[]]$Lines = @(), [string]$Source = 'bridge')
+    param([AllowEmptyCollection()][string[]]$Lines = @(), [string]$Source = 'bridge', [string]$Origin = '*')
     $line = @($Lines | Where-Object { $_ -match '^STATS sent \d+ dropped \d+ delayed_ms_mean' }) | Select-Object -Last 1
     if (-not $line -or $line -notmatch '^STATS sent (\d+) dropped (\d+) delayed_ms_mean ([0-9.]+)') { return $null }
-    [E2eBridgeStats]@{ Sent = [long]$Matches[1]; Dropped = [long]$Matches[2]; DelayedMsMean = [double]$Matches[3]; Source = $Source }
+    [E2eBridgeStats]@{ Sent = [long]$Matches[1]; Dropped = [long]$Matches[2]; DelayedMsMean = [double]$Matches[3]; Source = $Source; Origin = $Origin }
 }
 
 # --- the criteria ------------------------------------------------------------------------------------------------
@@ -375,28 +375,45 @@ function Get-E2eHealthChecks([E2eCell]$cell, [E2eInstance[]]$instances) {
     }
 }
 
-function Get-E2eBridgeChecks([E2eCell]$cell, [E2eBridgeStats[]]$stats) {
+function Get-E2eBridgeChecks([E2eCell]$cell, [E2eBridgeStats[]]$stats, [int]$members) {
     $impairing = @($cell.Rules | Where-Object { $_.Impairs() })
     if (-not $impairing) { return }
     if (-not $stats) { New-E2eCheck 'bridge stats' 'no STATS line' 'present (impaired run)' $false; return }
-    # A tolerance needs one model: every impairing rule the same, no outage or drop_every on top of the loss.
-    $models = @($impairing | ForEach-Object { "$($_.DelayMs)/$($_.JitterMs)/$($_.LossPct)/$($_.DropEvery)/$($_.Outage)/$($_.Class)" } | Sort-Object -Unique)
-    $r = $impairing[0]
-    foreach ($s in $stats) {
-        if ($models.Count -ne 1 -or $r.DropEvery -or $r.Outage -or $r.Class -ne 'all') {
-            New-E2eCheck "$($s.Source) stats" "sent $($s.Sent) dropped $($s.Dropped)" 'present (mixed rules: no band)' ($s.Sent -gt 0) 'info'
+    # I7 applies a rule at its origin bridge, so each bridge's STATS answer only for the rules of its own origin (the
+    # hub for '*'): in asym-150 seat 0 delays everything, the others only their traffic to seat 0.
+    foreach ($origin in @($impairing | ForEach-Object Origin | Sort-Object -Unique)) {
+        $rules = @($impairing | Where-Object Origin -EQ $origin)
+        $mine = @($stats | Where-Object Origin -EQ $origin)
+        if (-not $mine) {
+            $name = if ($origin -eq '*') { 'bridge stats' } else { "seat $origin bridge stats" }
+            New-E2eCheck $name 'no STATS line' 'present (impaired run)' $false
             continue
         }
-        # The jitter draw is uniform over 0..jitter ms, so the delivered mean is delay + jitter/2.
-        $wantDelay = $r.DelayMs + $r.JitterMs / 2
-        $band = [math]::Max($script:StatsTolerance * $wantDelay, $script:StatsDelayFloorMs)
-        New-E2eCheck "$($s.Source) delay" (Format-Inv '{0:0.0} ms' $s.DelayedMsMean) (Format-Inv '{0:0.0} +- {1:0.0} ms' $wantDelay $band) ([math]::Abs($s.DelayedMsMean - $wantDelay) -le $band)
-        if ($r.LossPct -gt 0 -and $s.Sent -gt 0) {
-            $p = $r.LossPct / 100
-            # 10 % of the loss, or 3 standard deviations of a binomial over the packets sent when that is wider.
-            $tol = [math]::Max($script:StatsTolerance * $p, 3 * [math]::Sqrt($p * (1 - $p) / $s.Sent))
-            $got = $s.Dropped / $s.Sent
-            New-E2eCheck "$($s.Source) loss" (Format-Inv '{0:0.00} %' (100 * $got)) (Format-Inv '{0:0.00} +- {1:0.00} %' (100 * $p) (100 * $tol)) ([math]::Abs($got - $p) -le $tol)
+        # A tolerance needs one model: every rule of this origin the same, no outage or drop_every on top of the loss,
+        # and over every link of the bridge (one STATS line counts them all; a rule for one seat covers them all only
+        # with two members).
+        $models = @($rules | ForEach-Object { "$($_.Target)/$($_.DelayMs)/$($_.JitterMs)/$($_.LossPct)/$($_.DropEvery)/$($_.Outage)/$($_.Class)" } | Sort-Object -Unique)
+        $r = $rules[0]
+        foreach ($s in $mine) {
+            if ($models.Count -ne 1 -or $r.DropEvery -or $r.Outage -or $r.Class -ne 'all') {
+                New-E2eCheck "$($s.Source) stats" "sent $($s.Sent) dropped $($s.Dropped)" 'present (mixed rules: no band)' ($s.Sent -gt 0) 'info'
+                continue
+            }
+            if ($r.Target -ne '*' -and $members -gt 2) {
+                New-E2eCheck "$($s.Source) stats" "sent $($s.Sent) dropped $($s.Dropped)" "present (a rule to seat $($r.Target) of $members members: no band)" ($s.Sent -gt 0) 'info'
+                continue
+            }
+            # The jitter draw is uniform over 0..jitter ms, so the delivered mean is delay + jitter/2.
+            $wantDelay = $r.DelayMs + $r.JitterMs / 2
+            $band = [math]::Max($script:StatsTolerance * $wantDelay, $script:StatsDelayFloorMs)
+            New-E2eCheck "$($s.Source) delay" (Format-Inv '{0:0.0} ms' $s.DelayedMsMean) (Format-Inv '{0:0.0} +- {1:0.0} ms' $wantDelay $band) ([math]::Abs($s.DelayedMsMean - $wantDelay) -le $band)
+            if ($r.LossPct -gt 0 -and $s.Sent -gt 0) {
+                $p = $r.LossPct / 100
+                # 10 % of the loss, or 3 standard deviations of a binomial over the packets sent when that is wider.
+                $tol = [math]::Max($script:StatsTolerance * $p, 3 * [math]::Sqrt($p * (1 - $p) / $s.Sent))
+                $got = $s.Dropped / $s.Sent
+                New-E2eCheck "$($s.Source) loss" (Format-Inv '{0:0.00} %' (100 * $got)) (Format-Inv '{0:0.00} +- {1:0.00} %' (100 * $p) (100 * $tol)) ([math]::Abs($got - $p) -le $tol)
+            }
         }
     }
 }
@@ -416,7 +433,7 @@ function Get-E2eVerdict {
         Get-E2eCompletionChecks $Cell $Instances
         Get-E2eRollbackChecks $Cell $Instances
         Get-E2eHealthChecks $Cell $Instances
-        Get-E2eBridgeChecks $Cell $BridgeStats
+        Get-E2eBridgeChecks $Cell $BridgeStats $Instances.Count
     )
     $status = if (@($checks | Where-Object { $_.Kind -eq 'gate' -and -not $_.Ok })) { 'fail' }
     elseif (@($checks | Where-Object { $_.Kind -eq 'validity' -and -not $_.Ok })) { 'invalid' }
@@ -459,7 +476,7 @@ function Read-E2eRun {
         $data = Join-Path $Run "i$($p.index)\data"
         $inst = ConvertFrom-E2eSidecarLog -Index $p.index -Lines (Read-E2eLines "$data\sfxt.log") -Seat $(if ($null -ne $p['seat']) { $p.seat } else { -1 })
         Add-E2eXliveLog $inst (Read-E2eLines "$data\xlive.log")
-        $bridge = ConvertFrom-E2eBridgeLog (Read-E2eLines "$data\bridge.log") "i$($p.index) bridge"
+        $bridge = ConvertFrom-E2eBridgeLog (Read-E2eLines "$data\bridge.log") "i$($p.index) bridge" "$($p.index)"
         if ($bridge) { $stats.Add($bridge) }
         $r = if ($results) { @($results.instances | Where-Object { $_.index -eq $p.index })[0] } else { $null }
         if ($r) {

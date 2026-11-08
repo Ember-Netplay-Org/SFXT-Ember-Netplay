@@ -72,11 +72,11 @@
     },
     "three-rollback-spect": {
       "milestone": 3, "transport": "bridge", "netcode": "ggpo", "battles": 1,
-      "roles": ["host", "guest", "spectator"], "flows": ["three-rollback"], "cells": ["clean", "50-10-1"]
+      "roles": ["host", "guest", "spectator"], "flows": ["three-rollback"], "cells": ["clean", "50-10-1", "asym-150"]
     },
     "four-rollback": {
       "milestone": 3, "transport": "bridge", "netcode": "ggpo", "battles": 1,
-      "roles": ["host", "guest", "guest", "guest"], "flows": ["four-rollback"], "cells": ["clean", "50-10-1"]
+      "roles": ["host", "guest", "guest", "guest"], "flows": ["four-rollback"], "cells": ["clean", "50-10-1", "asym-150"]
     },
     "drop-mid-battle-ggpo": {
       "milestone": 3, "transport": "bridge", "netcode": "ggpo", "battles": 1,

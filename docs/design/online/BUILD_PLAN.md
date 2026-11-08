@@ -696,7 +696,9 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
     down` and exits after 2 s.
   - RTT = QUIC `rtt()` (summed over both hops for a relayed pair), reported in MEMBER.
   - `--local`: no relays or discovery; the ticket is `node-id@127.0.0.1:port`.
-  - `--impair`/`!impair` per I7 at the origin bridge; `STATS` at exit.
+  - `--impair`/`!impair` per I7 at the origin bridge.
+  - `STATS sent <n> dropped <n> delayed_ms_mean <x>` (I5) on stdout at exit, in every mode (hub, host, join): the
+    e2e verdict reads it as the proof that the shim ran (`scripts/e2e/README.md`).
   - Short codes and the public list (`!public`) carry over with `players/6`.
 - **Interfaces:** I1-I5, I7.
 - **Tests** (`cargo test`, all `--local`, spawning 1 host + 3 guests):
@@ -814,6 +816,8 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
   - Sums go to every member (I8 key).
   - `bend` at the end.
   - Peer loss: any fighter lost → end the battle as today (`g_peerLost`). The 2v2 drop policy is U12.
+  - The bridge's stdout (SC1's spawn pipe) is also appended, line by line, to `instance::DataPath(L"bridge.log")`,
+    where the e2e verdict reads the I5 `STATS` line in bridge scenarios. Harness-only; I5's format is unchanged.
   - The legacy forced-room path is unchanged when EmberNet is absent.
 - **Interfaces:** I4, I6, I8, I9, I10, D3, D4, D20.
 - **Tests:**

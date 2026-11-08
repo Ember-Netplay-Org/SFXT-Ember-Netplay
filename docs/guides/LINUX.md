@@ -28,7 +28,8 @@ The script works through these steps:
 
 1. It finds Steam: a native install, Flatpak or Snap. You can also set `STEAM_ROOT=/path/to/Steam`.
 2. It finds the library that holds the game and the game's Proton prefix.
-3. It downloads the newest build and checks it against the published SHA-256.
+3. It downloads the newest numbered build (the nightly only when there is none yet) and checks it against the
+   published SHA-256. A nightly stops playing online 7 days after it was built; a numbered build does not.
 4. It extracts the build:
    - Steam version: to `compatdata/209120/pfx/drive_c/SFxT-Ember`, the game's own prefix.
    - Community copy: to `~/Games/SFxT-Ember`.
@@ -43,7 +44,7 @@ It needs `python3` and `curl`. A Steam Deck has both.
 
 | Option | What it does |
 |---|---|
-| `nightly`, `1.0.0` | installs that build instead of the newest one |
+| `nightly`, `1.0.0` | installs that build instead of the default: the newest numbered build, else the nightly |
 | `--zip FILE` | installs a zip you already downloaded (it checks the `-SHA256SUMS.txt` next to the zip) |
 | `--entry game` | no new entry: the game's own Steam entry starts SFxT Ember (see the variant below) |
 | `--entry none` | no Steam entry, only the files |
