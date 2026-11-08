@@ -3,6 +3,7 @@
 #include <ui/GameMenu.hxx>
 #include <ui/MenuPresentation.hxx>
 #include <ui/MenuRows.hxx>
+#include <ui/RoomCards.hxx>
 #include <ui/Theme.hxx>
 #include <ui/V2.hxx>
 #include <imgui.h>
@@ -89,6 +90,30 @@ void ButtonRow(ImDrawList* d, MenuNavigation& nav, const std::vector<MenuEntry>&
 const MenuEntry& Find(const std::vector<MenuEntry>& rows, const std::string& id) {
     return *std::find_if(rows.begin(), rows.end(), [&](const MenuEntry& e) { return e.id == id; });
 }
+// A window over the whole viewport on the board's ground; the caller ends it.
+void BeginScreen(const char* name) {
+    const auto* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(vp->Pos);
+    ImGui::SetNextWindowSize(vp->Size);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, v2::BoardGround(false));
+    // The side margins as padding, so the header's chips end where the content does.
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(v2::SideMargin(vp->Size.x, Scale()), 0));
+    ImGui::Begin(name, nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNav);
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
+}
+// A member's ping as Ember's room cards show it (LatencyMarkFor): the estimate in its band's tone, "..." while
+// measured. The band is the model's (native::PingOf), so the colour and the tests agree on one set of limits.
+LatencyMark Latency(const NativeMember& m) {
+    LatencyMark mark;
+    if (m.ping == PingBand::Measuring) { mark.text = "..."; mark.tip = "Measuring the ping"; }
+    if (m.ping == PingBand::Good || m.ping == PingBand::Fair || m.ping == PingBand::Poor) {
+        mark.text = mark.routed = std::to_string(m.rttMs) + " ms";
+        mark.tip = "Round trip to this member, as the bridge measures it";
+        mark.color = ImGui::ColorConvertFloat4ToU32(ToneColor(m.ping == PingBand::Good ? Tone::Success : m.ping == PingBand::Fair ? Tone::Pending : Tone::Error));
+    }
+    return mark;
+}
 }
 
 const std::vector<RosterEntry>& DefaultRoster() {
@@ -120,19 +145,11 @@ void RoomScreen::OpenPicker(int seat, const Pick& pick) {
 
 std::vector<Action> RoomScreen::Draw(const RoomView& view, const std::vector<RosterEntry>& roster, const std::vector<std::string>& stages) {
     std::vector<Action> out;
-    const auto* vp = ImGui::GetMainViewport();
-    ImGui::SetNextWindowPos(vp->Pos);
-    ImGui::SetNextWindowSize(vp->Size);
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, v2::BoardGround(false));
-    // The side margins as padding, so the header's chips end where the content does.
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(v2::SideMargin(vp->Size.x, Scale()), 0));
-    ImGui::Begin("SFxT room", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNav);
-    ImGui::PopStyleVar();
-    ImGui::PopStyleColor();
+    BeginScreen("SFxT room");
     // The picker closes when its seat is no longer this player's (stood up, room gone).
     if (nav_.Screen() == "team" && (seat_ < 0 || !view.seats[seat_].local || view.phase != Phase::Lobby)) nav_.Return();
     if (nav_.Screen() == "team") DrawPicker(view, roster, out);
-    else if (nav_.Screen() == "browse") DrawBrowse(view, out);
+    else if (nav_.Screen() == "browse") DrawBrowse(nav_, view.rooms, view.listing, view.version, out);
     else DrawRoom(view, roster, stages, out);
     ImGui::End();
     return out;
@@ -334,43 +351,185 @@ void RoomScreen::DrawRoom(const RoomView& view, const std::vector<RosterEntry>& 
     else if (action.id == "ticket") { const char* text = ImGui::GetClipboardText(); out.push_back({Action::Kind::PasteTicket, -1, {}, {}, false, text ? text : ""}); }
 }
 
-void RoomScreen::DrawBrowse(const RoomView& view, std::vector<Action>& out) {
+void RoomScreen::DrawBrowse(MenuNavigation& nav, const std::vector<ListedRoom>& rooms, bool listing, const std::string& version, std::vector<Action>& out) {
     const float s = Scale();
     const auto& c = v2::Colors();
     auto* d = ImGui::GetWindowDrawList();
     v2::Box bar;
     v2::Box body = Frame("Public rooms", "Room \xC2\xB7 Browse", {}, bar);
-    const int count = static_cast<int>(view.rooms.size());
+    const int count = static_cast<int>(rooms.size());
     const auto room = [](int i) { return "room-" + std::to_string(i); };
     std::vector<MenuEntry> rows;
-    rows.push_back(Row("refresh", view.listing ? "Refreshing..." : "Refresh", {}, !view.listing));
+    rows.push_back(Row("refresh", listing ? "Refreshing..." : "Refresh", {}, !listing));
     Link(rows.back(), {}, {}, {}, count ? room(0) : "");
     for (int i = 0; i < count; ++i) {
-        const auto& r = view.rooms[i];
-        auto e = Row(room(i), (r.name.empty() ? "Unnamed room" : r.name) + (r.version == view.version ? "" : Dot + std::string("other version")), {}, r.players < r.capacity);
+        const auto& r = rooms[i];
+        auto e = Row(room(i), (r.name.empty() ? "Unnamed room" : r.name) + (r.version == version ? "" : Dot + std::string("other version")), {}, r.players < r.capacity);
         e.value = std::to_string(r.players) + "/" + std::to_string(r.capacity);
         e.userText = true;
         e.hint = "Join";
         Link(e, {}, {}, i ? room(i - 1) : "refresh", i + 1 < count ? room(i + 1) : "");
         rows.push_back(std::move(e));
     }
-    MenuAction action = nav_.Update(ReadMenuInput(), rows);
+    MenuAction action = nav.Update(ReadMenuInput(), rows);
 
-    ButtonRow(d, nav_, rows, rows[0], v2::CutLeft(v2::CutTop(body, 48 * s, 14 * s), 240 * s), action, v2::ButtonKind::Secondary);
-    if (!count) v2::Text(d, body.min, body.W(), view.listing ? "Looking for rooms..." : "No public rooms right now.", 16 * s, c.muted);
+    ButtonRow(d, nav, rows, rows[0], v2::CutLeft(v2::CutTop(body, 48 * s, 14 * s), 240 * s), action, v2::ButtonKind::Secondary);
+    if (!count) v2::Text(d, body.min, body.W(), listing ? "Looking for rooms..." : "No public rooms right now.", 16 * s, c.muted);
     // ponytail: no scrolling; rooms past the screen's bottom are not drawn (still reachable with the pad).
     for (int i = 0; i < count && body.H() >= 48 * s; ++i) {
-        NoteUserText(view.rooms[i].name);
-        ValueRow(d, nav_, rows, rows[1 + i], v2::CutTop(body, 48 * s, 4 * s), action);
+        NoteUserText(rooms[i].name);
+        ValueRow(d, nav, rows, rows[1 + i], v2::CutTop(body, 48 * s, 4 * s), action);
     }
-    Hints(bar, nav_, rows, action, "Back", count ? std::to_string(count) + " open" : "", c.muted);
+    Hints(bar, nav, rows, action, "Back", count ? std::to_string(count) + " open" : "", c.muted);
 
     if (action.kind != MenuAction::Activate) return;
     if (action.id == "refresh") out.push_back({Action::Kind::Browse});
     else if (action.id.compare(0, 5, "room-") == 0) {
-        out.push_back({Action::Kind::PasteTicket, -1, {}, {}, false, view.rooms[std::stoi(action.id.substr(5))].code});
-        nav_.Return();
+        out.push_back({Action::Kind::PasteTicket, -1, {}, {}, false, rooms[std::stoi(action.id.substr(5))].code});
+        nav.Return();
     }
+}
+
+std::vector<NativeAction> RoomScreen::DrawNative(const NativeRoomView& view) {
+    std::vector<NativeAction> out;
+    BeginScreen("SFxT online");
+    if (online_.Screen() == "browse") {
+        std::vector<Action> picked;
+        DrawBrowse(online_, view.rooms, view.listing, view.version, picked);
+        // The list's own words: Refresh lists again, a room joins by its code.
+        for (const auto& a : picked)
+            out.push_back(a.kind == Action::Kind::Browse ? NativeAction{NativeAction::Kind::Browse} : NativeAction{NativeAction::Kind::Join, a.text});
+    } else DrawOnline(view, out);
+    ImGui::End();
+    return out;
+}
+
+void RoomScreen::DrawOnline(const NativeRoomView& view, std::vector<NativeAction>& out) {
+    const float s = Scale();
+    const auto& c = v2::Colors();
+    auto* d = ImGui::GetWindowDrawList();
+    const bool narrow = v2::Narrow(ImGui::GetWindowWidth(), s);
+    const bool inRoom = view.phase == NativePhase::InRoom;
+
+    std::vector<v2::HeaderChip> chips;
+    if (view.isHost) chips.push_back({"Host", c.accent});
+    if (view.isPublic) chips.push_back({"Public", c.ready});
+    if (view.phase == NativePhase::Joining) chips.push_back({"Connecting", c.live});
+    const char* eyebrow = view.hub ? "SFxT \xC2\xB7 Online \xC2\xB7 Hub" : !inRoom ? "SFxT \xC2\xB7 Online"
+        : view.isPublic ? "SFxT \xC2\xB7 Online \xC2\xB7 Public room" : "SFxT \xC2\xB7 Online \xC2\xB7 Private room";
+    v2::Box bar;
+    v2::Box body = Frame(inRoom ? "Room" : "Online", eyebrow, chips, bar);
+
+    // The buttons of this phase, top to bottom: a line each, so Up and Down walk them. A narrow room lays them across
+    // one line under its code, to leave the members room; Left and Right then walk them too.
+    const bool across = narrow && inRoom;
+    std::vector<std::string> buttons;
+    if (view.phase == NativePhase::Home) buttons = {"host", "join", "browse"};
+    else if (!inRoom) { if (view.canLeave) buttons = {"leave"}; }
+    else {
+        buttons = {"continue"};
+        if (!view.code.empty()) buttons.push_back("copy");
+        if (view.isHost && !view.hub) buttons.push_back("public");
+        if (view.canLeave) buttons.push_back("leave");
+    }
+    // A host whose code could not be stored shares its long ticket instead (as the forced room).
+    const bool shortCode = view.code.size() <= 14;
+    std::vector<MenuEntry> rows;
+    for (std::size_t k = 0; k < buttons.size(); ++k) {
+        const auto& id = buttons[k];
+        MenuEntry e = id == "public" ? Value(id, "Public", sf4e::loc::T(view.isPublic ? "common.on" : "common.off"), {})
+            : Row(id, id == "host" ? "Host a room" : id == "join" ? "Join by code" : id == "browse" ? "Public rooms" : id == "continue" ? "Continue"
+                : id == "copy" ? (shortCode ? "Copy code" : "Copy ticket") : inRoom ? "Leave room" : "Cancel", {},
+                  (id != "host" && id != "join") || view.canOpen);
+        if (id == "join") e.hint = "Paste and join";
+        const std::string before = k ? buttons[k - 1] : "", after = k + 1 < buttons.size() ? buttons[k + 1] : "";
+        Link(e, across ? before : "", across ? after : "", before, after);
+        rows.push_back(std::move(e));
+    }
+    if (view.phase != phase_ && !rows.empty()) online_.Focus(rows.front().id, rows);
+    phase_ = view.phase;
+    MenuAction action = online_.Update(ReadMenuInput(), rows);
+    // Back hides the overlay; the room (and the bridge) stay.
+    if (action.kind == MenuAction::Close || action.kind == MenuAction::Back) out.push_back({NativeAction::Kind::Close});
+
+    // The buttons and the room's words in one column; the members (in a room) or how it works (before) beside it.
+    v2::Box column = body;
+    // Narrow, the members go under the room panel (they are what the room is for) and how it works is left out. The
+    // panel's height: its title, the code, the hint and the line of buttons.
+    const float roomHeight = (52 + (view.code.empty() ? 0 : 66) + 38 + 52) * s;
+    const v2::Box side = !narrow ? v2::CutRight(column, (std::max)(360 * s, body.W() * .5f), 24 * s)
+        : inRoom ? v2::CutBottom(column, (std::max)(0.f, column.H() - roomHeight - 16 * s), 16 * s) : v2::Box{};
+    const auto drawButtons = [&](v2::Box& in) {
+        const float gap = 10 * s, width = across ? (in.W() - gap * (rows.size() - 1)) / rows.size() : in.W();
+        const v2::Box line = across ? v2::CutTop(in, 48 * s) : v2::Box{};
+        for (std::size_t k = 0; k < rows.size(); ++k) {
+            const auto& row = rows[k];
+            const ImVec2 at(line.min.x + k * (width + gap), line.min.y);
+            const v2::Box b = across ? v2::Box{at, ImVec2(at.x + width, line.max.y)} : v2::CutTop(in, 52 * s, gap);
+            if (row.adjustable) ValueRow(d, online_, rows, row, b, action);
+            else ButtonRow(d, online_, rows, row, b, action, row.id == "host" || row.id == "continue" ? v2::ButtonKind::Primary : v2::ButtonKind::Secondary);
+        }
+    };
+    if (inRoom) {
+        v2::Box panel = v2::Inset(v2::Panel(d, column, "Room", view.hub ? "Hub" : view.isHost ? "You host" : nullptr), 12 * s, 10 * s);
+        if (!view.code.empty()) {
+            v2::Text(d, panel.min, panel.W(), shortCode ? "Room code" : "Ticket", 13 * s, c.muted, HeadingFont());
+            v2::CutTop(panel, 18 * s, 2 * s);
+            v2::Text(d, panel.min, panel.W(), view.code, (shortCode ? 30 : 14) * s, c.text, HeadingFont());
+            v2::CutTop(panel, (shortCode ? 36 : 20) * s, 10 * s);
+        }
+        // What comes next is the game's: say it where the eye lands after the code.
+        v2::Text(d, panel.min, panel.W(), view.hint, 17 * s, c.accent, HeadingFont());
+        v2::CutTop(panel, 24 * s, 14 * s);
+        drawButtons(panel);
+    } else {
+        v2::Box in = v2::CutLeft(column, (std::min)(column.W(), 420 * s));
+        drawButtons(in);
+        // Wrapped: an expiry reason or the bridge's error can run past the column.
+        d->AddText(ImGui::GetFont(), 15 * s, in.min, view.canOpen ? c.muted : c.danger, view.status.c_str(), nullptr, in.W());
+    }
+
+    if (!narrow || inRoom) {
+        if (inRoom) {
+            const v2::Box list = v2::Inset(v2::Panel(d, side, "Members", (std::to_string(view.members.size()) + "/6").c_str()), 8 * s, 8 * s);
+            // Narrow, two columns of shorter rows, so all six fit under the room panel.
+            const int columns = narrow ? 2 : 1;
+            const float gap = 4 * s, height = (narrow ? 48 : 56) * s, width = (list.W() - gap * (columns - 1)) / columns;
+            const int lines = (std::max)(1, static_cast<int>((list.H() + gap) / (height + gap)));
+            for (std::size_t k = 0; k < view.members.size() && static_cast<int>(k) < lines * columns; ++k) {
+                const auto& m = view.members[k];
+                const ImVec2 at(list.min.x + (k % columns) * (width + gap), list.min.y + (k / columns) * (height + gap));
+                const v2::Box r{at, ImVec2(at.x + width, at.y + height)};
+                if (r.max.y > list.max.y) break;
+                v2::RowGround(d, r, false, false);
+                MemberCardView card;
+                card.name = m.name;
+                card.label = m.name + (m.self ? " (you)" : "");
+                card.status = "Seat " + std::to_string(m.seat + 1) + (m.up ? "" : Dot + std::string("left"));
+                card.latency = Latency(m);
+                DrawMemberRow(card, r.min, r.max);
+                if (m.host) v2::Chip(d, ImVec2(r.max.x - v2::ChipWidth("Host") - 14 * s, r.max.y - 26 * s), "Host", c.accent);
+            }
+        } else {
+            v2::Box how = v2::Inset(v2::Panel(d, side, "How it works"), 12 * s, 10 * s);
+            for (const char* line : {"1. Host a room, or join one by its code or from the public list.",
+                                     "2. Everyone in the room shows here, up to six.",
+                                     "3. Then open LIVE Battle > Online Battle > Endless: the game finds the room's host."}) {
+                v2::Text(d, how.min, how.W(), line, 15 * s, c.text);
+                v2::CutTop(how, 40 * s, 4 * s);
+            }
+        }
+    }
+    Hints(bar, online_, rows, action, "Back", inRoom ? view.status : "", view.phase == NativePhase::Joining ? c.live : c.muted);
+
+    if (action.kind == MenuAction::Adjust && action.id == "public") out.push_back({NativeAction::Kind::SetPublic, {}, !view.isPublic});
+    if (action.kind != MenuAction::Activate) return;
+    if (action.id == "host") out.push_back({NativeAction::Kind::Host});
+    else if (action.id == "join") { const char* text = ImGui::GetClipboardText(); out.push_back({NativeAction::Kind::Join, text ? text : ""}); }
+    else if (action.id == "browse") { out.push_back({NativeAction::Kind::Browse}); online_.Push("browse"); }
+    else if (action.id == "continue") out.push_back({NativeAction::Kind::Close});
+    else if (action.id == "copy") ImGui::SetClipboardText(view.code.c_str());
+    else if (action.id == "leave") out.push_back({NativeAction::Kind::Leave});
 }
 
 void RoomScreen::DrawPicker(const RoomView& view, const std::vector<RosterEntry>& roster, std::vector<Action>& out) {

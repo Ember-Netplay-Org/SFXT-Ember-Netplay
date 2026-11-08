@@ -1,13 +1,17 @@
 // The SFxT room's UI lab: RoomScreen (src/sfxt/ui) in a window of its own with
 // made-up rooms and no game or network, the way Ember's UiLab shows the shell.
-// The lab plays the host's side: what the screen asks for happens at once.
+// The lab plays the host's side: what the screen asks for happens at once. The
+// native room's states (Ember's xlive loaded) run the sidecar's own model
+// (NativeRoom.cxx) on made-up EmberNet members.
 //
-// F1..F8 room states · F9 next size · F12 screenshot (sfxt-uilab-<frame>.png)
+// F1..F8 the forced room's states, 1..5 the native room's · F9 next size · F12 screenshot (sfxt-uilab-<frame>.png)
 // SfxtUiLab.exe [--size WxH] [--state N] [--shot <dir>] [--walk <walk.txt>]
 //   --shot writes <dir>\<n>-<state>-<W>x<H>.png for every state and exits (the guides' pictures come from here).
-//   --walk plays the lobby's Rules rows by the keys a player presses (RoomWalk) and writes a PASS or FAIL line per
-//   step to <walk.txt>, as Ember's UiLab --walk does. With --shot the walk runs first.
+//   --walk plays the forced lobby's Rules rows and every native room action by the keys a player presses (RoomWalk)
+//   and writes a PASS or FAIL line per step to <walk.txt>, as Ember's UiLab --walk does. With --shot the walk runs
+//   first. Scripted runs use a clipboard of their own, never the desktop's.
 // Exit: 0 done, 1 no COM or Direct3D device, 2 a picture not written, 3 a walk step failed.
+#include "../NativeRoom.hxx"
 #include "../ui/RoomScreen.hxx"
 #include <ui/ControllerNavigation.hxx>
 #include <ui/GameMenu.hxx>
@@ -26,14 +30,15 @@
 #include <cfloat>
 #include <cstdlib>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <functional>
 #include <iterator>
 #include <string>
 #include <vector>
 
-// PNG through WIC. The lab's target is defined in CMakeLists.txt, which only the scaffold package edits
-// (BUILD_PLAN §5), so the two system libraries come in here.
+// PNG through WIC. The lab's target is defined in CMakeLists.txt (with Ember's tests) or tests/ui/ui.cmake (with SFxT's),
+// so the two system libraries come in here rather than in either.
 #pragma comment(lib, "windowscodecs.lib")
 #pragma comment(lib, "ole32.lib")
 
@@ -42,11 +47,14 @@ IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM
 namespace {
 using namespace sf4e;
 using namespace sfxt::ui;
+namespace native = sfxt::native;
 struct Size { int w, h; };
 const Size Sizes[] = {{1280, 720}, {1920, 1080}, {1280, 800}, {1366, 768}, {2560, 1440}, {1024, 768}, {800, 600}};
 IDirect3DDevice9* device = nullptr;
 D3DPRESENT_PARAMETERS present{};
 int resizeW = 0, resizeH = 0;
+// A scripted run's clipboard (ImGui's platform hooks point here), so a walk's Copy and Join never touch the desktop's.
+std::string clipboard;
 
 LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
     if (ImGui_ImplWin32_WndProcHandler(hwnd, msg, w, l)) return 1;
@@ -126,9 +134,14 @@ Fighter Team(const char* code, int costume, int colour) {
     Fighter f; f.chara = code; f.costume = costume; f.colour = colour;
     return f;
 }
-// The states F1..F8 show.
-const char* const States[] = {"host-alone", "lobby", "one-ready", "mismatch", "starting", "picker", "joiner", "browse"};
-constexpr int LobbyState = 1;
+// The states the number keys show: the forced room's (EP), then the native room's (UI1).
+const char* const States[] = {"host-alone", "lobby", "one-ready", "mismatch", "starting", "picker", "joiner", "browse",
+                              "online-home", "online-joining", "online-host-2", "online-guest-3", "online-host-4"};
+constexpr int LobbyState = 1, FirstOnline = 8, OnlineHome = FirstOnline;
+bool IsOnline(int state) { return state >= FirstOnline; }
+const char* const Version = "1-0badf00d";
+const std::vector<ListedRoom> Listed = {{"7K3M0X1RT9PZ", "Akira", Version, 1, 2}, {"QW3R7Y9P0ZXC", "Ryu main, Kansai", Version, 1, 2},
+                                        {"ABCD1234EFGH", "Old build", "1-12345678", 1, 2}};
 RoomView Room(int state) {
     RoomView v;
     v.isHost = state < 6;
@@ -136,8 +149,8 @@ RoomView Room(int state) {
     v.ticket = "sfxt1:nodeaxdq7v2c5m3kfj8ygt6wzr4hpe9n0bsl2u4x6c8v0a3d5f7g9j1k3m5n7p";
     v.seats[2].locked = v.seats[3].locked = true;
     if (state >= 6) {
-        v.ticket.clear(); v.status = "Not in a room"; v.version = "1-0badf00d";
-        v.rooms = {{"7K3M0X1RT9PZ", "Akira", "1-0badf00d", 1, 2}, {"QW3R7Y9P0ZXC", "Ryu main, Kansai", "1-0badf00d", 1, 2}, {"ABCD1234EFGH", "Old build", "1-12345678", 1, 2}};
+        v.ticket.clear(); v.status = "Not in a room"; v.version = Version;
+        v.rooms = Listed;
         return v;
     }
     auto& host = v.seats[0];
@@ -157,54 +170,150 @@ RoomView Room(int state) {
     return v;
 }
 
-// The lobby's Rules rows walked by the keys a player presses, on the host's side at 1280 wide (the Rules panel
-// beside the tables). It checks that Left/Right step the word-valued rows (Stage, Your delay) and that Select no
-// longer does (the V2 line dropped Select stepping). Each step is one press, then a check of where the focus went
-// or what the room now holds; its outcome is one PASS or FAIL line.
+// A made-up EmberNet member (I6): seat, generation, name and the bridge's round trip (kRttUnknown while measured).
+EmberNetMember Member(int seat, const char* name, int rttMs) {
+    EmberNetMember m{};
+    m.seat = seat; m.gen = 1; m.up = 1; m.rttMs = rttMs;
+    m.ina = static_cast<unsigned>(seat + 1) << 24 | 1u << 16; // 00 00 g s+1 in memory
+    m.xuid = 0x0009000000000000ull | static_cast<unsigned>(seat);
+    strncpy_s(m.name, name, _TRUNCATE);
+    return m;
+}
+// The native room as the sidecar sees it: this PC seated at `self` among `others`, or not seated with none.
+native::Inputs Online(int self, std::vector<EmberNetMember> others) {
+    native::Inputs in;
+    in.version = Version;
+    in.rooms = Listed;
+    in.ticket = "7K3M0X1RT9PZ";
+    in.netStatus = "connected";
+    if (self < 0) { in.netStatus = "joining the room"; return in; }
+    in.seated = true;
+    in.self = Member(self, "FRaccie", native::kRttUnknown);
+    others.push_back(in.self);
+    in.members = others;
+    return in;
+}
+// A native state's model and inputs, and what the lab does with the model's effects (each happens at once).
+struct OnlineLab {
+    native::Room model;
+    native::Inputs in;
+    // The effects since the walk's last press: "host", "join:<code>", "leave", "list", "public:on|off", "close".
+    std::vector<std::string> effects;
+    void Show(int state) {
+        effects.clear();
+        switch (state) {
+        case OnlineHome: model = native::Room(); in = Online(-1, {}); in.netStatus = "idle"; break;
+        case OnlineHome + 1: model = native::Room(native::Origin::Join, "7K3M0X1RT9PZ"); in = Online(-1, {}); break;
+        case OnlineHome + 2: model = native::Room(native::Origin::Host); in = Online(0, {Member(1, "Akira", 38)}); break;
+        case OnlineHome + 3:
+            model = native::Room(native::Origin::Join, "QW3R7Y9P0ZXC");
+            in = Online(2, {Member(0, "Akira", 38), Member(1, "Kansai Ryu", 112)});
+            break;
+        default:
+            model = native::Room(native::Origin::Host);
+            in = Online(0, {Member(1, "Akira", 38), Member(2, "Kansai Ryu", 112), Member(3, "Far Away", native::kRttUnknown)});
+            model.Apply({NativeAction::Kind::SetPublic, {}, true}, in);
+            break;
+        }
+    }
+    void Do(const NativeAction& action) {
+        const native::Effect e = model.Apply(action, in);
+        switch (e.kind) {
+        case native::Effect::Kind::None: return;
+        case native::Effect::Kind::Host: effects.push_back("host"); in = Online(0, {Member(1, "Akira", 38)}); return;
+        case native::Effect::Kind::Join: effects.push_back("join:" + e.text); in = Online(1, {Member(0, "Akira", 38)}); return;
+        case native::Effect::Kind::Leave: effects.push_back("leave"); in = Online(-1, {}); in.netStatus = "idle"; return;
+        case native::Effect::Kind::List: effects.push_back("list"); return;
+        case native::Effect::Kind::SetPublic: effects.push_back(e.text.empty() ? "public:off" : "public:on"); return;
+        case native::Effect::Kind::Close: effects.push_back("close"); return;
+        }
+    }
+};
+
+// What a walk step checks, the frame after its press.
+struct Probe {
+    const RoomView& room;
+    const NativeRoomView& online;
+    const std::string& focus;
+    const std::string& screen;
+    const std::vector<std::string>& effects;
+};
+
+// The forced lobby's Rules rows, then every native room action, walked by the keys a player presses at 1280 wide (the
+// side panels beside the tables and the buttons). The forced part checks that Left/Right step the word-valued rows
+// (Stage, Your delay) and that Select no longer does (the V2 line dropped Select stepping). Each step is one press
+// (on the state it names, if any), then a check of where the focus went or what the room or the lab now holds; its
+// outcome is one PASS or FAIL line.
 class RoomWalk {
 public:
     using Say = std::function<void(bool pass, const std::string& step, const std::string& detail)>;
-    // The buttons to hold this frame; `view` and the focus are as the last frame left them.
-    unsigned Frame(const RoomView& view, const ui::MenuNavigation& nav, const Say& say) {
-        if (done_) return 0;
+    // This frame's buttons, and the lab state to show first (-1: stay).
+    struct Press { unsigned held = 0; int show = -1; };
+    Press Frame(const std::function<Probe()>& probe, const Say& say) {
+        if (done_) return {};
         // A press is held for one frame and released for RestFrames, so each one is a fresh press, never a repeat.
-        if (rest_ > 0) { --rest_; return 0; }
+        if (rest_ > 0) { --rest_; return {}; }
         if (pressed_) {
             pressed_ = false;
             const Step& step = steps_[at_];
-            const std::string why = step.check(view, nav.Focus());
+            const std::string why = step.check(probe());
             say(why.empty(), step.name, why);
             failed_ |= !why.empty();
             // A missed focus leaves every later press on the wrong row: the rest would only repeat the failure.
             if (!why.empty() || ++at_ == steps_.size()) done_ = true;
             rest_ = RestFrames;
-            return 0;
+            return {};
         }
+        const Step& step = steps_[at_];
+        // A state shown first settles before its press.
+        if (step.state >= 0 && shown_ != static_cast<int>(at_)) { shown_ = static_cast<int>(at_); rest_ = SettleFrames; return {0, step.state}; }
         pressed_ = true;
-        return steps_[at_].press;
+        return {step.press};
     }
     bool Done() const { return done_; }
     bool Failed() const { return failed_; }
 private:
-    static constexpr int RestFrames = 3;
-    using Check = std::function<std::string(const RoomView&, const std::string& focus)>;
-    struct Step { std::string name; unsigned press; Check check; };
+    static constexpr int RestFrames = 3, SettleFrames = 10;
+    using Check = std::function<std::string(const Probe&)>;
+    struct Step { std::string name; unsigned press; Check check; int state = -1; };
     static Check FocusIs(const std::string& id) {
-        return [id](const RoomView&, const std::string& focus) { return focus == id ? std::string() : "focus on " + focus + ", not " + id; };
+        return [id](const Probe& p) { return p.focus == id ? std::string() : "focus on " + p.focus + ", not " + id; };
     }
     static Check StageIs(const std::string& stage) {
-        return [stage](const RoomView& v, const std::string&) { return v.stage == stage ? std::string() : "stage " + v.stage + ", not " + stage; };
+        return [stage](const Probe& p) { return p.room.stage == stage ? std::string() : "stage " + p.room.stage + ", not " + stage; };
     }
     static Check DelayIs(int delay) {
-        return [delay](const RoomView& v, const std::string&) {
-            return v.delay == delay ? std::string() : "delay " + std::to_string(v.delay) + ", not " + std::to_string(delay);
+        return [delay](const Probe& p) {
+            return p.room.delay == delay ? std::string() : "delay " + std::to_string(p.room.delay) + ", not " + std::to_string(delay);
         };
     }
+    // The press made the model ask for `effect`, and the room is now in `phase` on `screen`.
+    static Check Did(const std::string& effect, NativePhase phase, const std::string& screen = "online") {
+        return [=](const Probe& p) {
+            if (std::find(p.effects.begin(), p.effects.end(), effect) == p.effects.end())
+                return "no " + effect + (p.effects.empty() ? std::string() : ", got " + p.effects.back());
+            if (p.online.phase != phase) return "phase " + std::to_string(static_cast<int>(p.online.phase)) + ", not " + std::to_string(static_cast<int>(phase));
+            return p.screen == screen ? std::string() : "screen " + p.screen + ", not " + screen;
+        };
+    }
+    static Check PublicIs(bool on) {
+        return [on](const Probe& p) {
+            if (p.online.isPublic != on) return std::string("the room is not ") + (on ? "public" : "private");
+            const std::string want = on ? "public:on" : "public:off";
+            return std::find(p.effects.begin(), p.effects.end(), want) != p.effects.end() ? std::string() : "no " + want;
+        };
+    }
+    static Check ClipboardIs(const std::string& text) {
+        return [text](const Probe&) { return clipboard == text ? std::string() : "clipboard \"" + clipboard + "\", not " + text; };
+    }
     using B = ui::MenuInput;
-    // The route from the host's own seat: across the table to the Rules panel, down to Stage, then Your delay.
+    using P = NativePhase;
+    // The forced route from the host's own seat: across the table to the Rules panel, down to Stage, then Your delay.
     // The stages are the lab's six, Random first; Your delay runs Auto (0) to 5 and stops at both ends.
+    // The native route: Public rooms and a listed room's join, Copy code and Leave, Join by code from the clipboard the
+    // copy filled, Host with Public on and off, Back, then Continue.
     std::vector<Step> steps_ = {
-        {"to-seat-1", B::Right, FocusIs("seat-1")},
+        {"to-seat-1", B::Right, FocusIs("seat-1"), LobbyState},
         {"to-rounds", B::Right, FocusIs("rounds")},
         {"to-timer", B::Down, FocusIs("timer")},
         {"to-stage", B::Down, FocusIs("stage")},
@@ -222,9 +331,35 @@ private:
         {"delay-left-auto", B::Left, DelayIs(0)},
         {"delay-left-stops", B::Left, DelayIs(0)},
         {"delay-select-keeps", B::Select, DelayIs(0)},
+        {"online-home", 0, FocusIs("host"), OnlineHome},
+        {"online-to-join", B::Down, FocusIs("join")},
+        {"online-to-browse", B::Down, FocusIs("browse")},
+        {"online-browse-lists", B::Select, Did("list", P::Home, "browse")},
+        {"online-to-room-0", B::Down, FocusIs("room-0")},
+        {"online-room-joins", B::Select, Did("join:7K3M0X1RT9PZ", P::InRoom)},
+        {"online-room-focus", 0, FocusIs("continue")},
+        {"online-to-copy", B::Down, FocusIs("copy")},
+        {"online-copy-copies", B::Select, ClipboardIs("7K3M0X1RT9PZ")},
+        {"online-to-leave", B::Down, FocusIs("leave")},
+        {"online-leave-leaves", B::Select, Did("leave", P::Home)},
+        {"online-home-focus", 0, FocusIs("host")},
+        {"online-to-join-again", B::Down, FocusIs("join")},
+        {"online-join-pastes", B::Select, Did("join:7K3M0X1RT9PZ", P::InRoom)},
+        {"online-to-copy-again", B::Down, FocusIs("copy")},
+        {"online-to-leave-again", B::Down, FocusIs("leave")},
+        {"online-leave-again", B::Select, Did("leave", P::Home)},
+        {"online-host-hosts", B::Select, Did("host", P::InRoom)},
+        {"online-host-to-copy", B::Down, FocusIs("copy")},
+        {"online-host-to-public", B::Down, FocusIs("public")},
+        {"online-public-on", B::Right, PublicIs(true)},
+        {"online-public-off", B::Left, PublicIs(false)},
+        {"online-back-closes", B::Back, Did("close", P::InRoom)},
+        {"online-up-to-copy", B::Up, FocusIs("copy")},
+        {"online-up-to-continue", B::Up, FocusIs("continue")},
+        {"online-continue-closes", B::Select, Did("close", P::InRoom)},
     };
     std::size_t at_ = 0;
-    int rest_ = 0;
+    int rest_ = 0, shown_ = -1;
     bool pressed_ = false, done_ = false, failed_ = false;
 };
 }
@@ -242,11 +377,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         else if (args[i] == "--shot") shotDir = args[++i];
         else if (args[i] == "--walk") walkFile = args[++i];
     }
+    const int stateCount = static_cast<int>(std::size(States));
+    state = (std::max)(0, (std::min)(state, stateCount - 1));
     const bool shots = !shotDir.empty();
     std::ofstream walkLog;
     if (!walkFile.empty()) walkLog.open(walkFile, std::ios::trunc);
     bool walking = walkLog.is_open();
-    // Scripted runs: the walk on the lobby first, then the pictures from the first state.
+    // Scripted runs: the walk first, then the pictures from the first state.
     const bool scripted = shots || walking;
     if (walking) state = LobbyState;
     else if (shots) state = 0;
@@ -266,6 +403,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     ImGui::GetIO().IniFilename = nullptr;
     ImGui_ImplWin32_Init(hwnd);
     ImGui_ImplDX9_Init(device);
+    if (scripted) {
+        auto& platform = ImGui::GetPlatformIO();
+        platform.Platform_GetClipboardTextFn = [](ImGuiContext*) { return clipboard.c_str(); };
+        platform.Platform_SetClipboardTextFn = [](ImGuiContext*, const char* text) { clipboard = text ? text : ""; };
+    }
     // The repository's art, for the hint bar's prompts.
     ui::SelectionArt art(device, L"", L"" SF4E_LAB_ASSET_ROOT);
     ui::SetMenuArt(&art);
@@ -273,11 +415,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 
     RoomScreen screen;
     RoomView view = Room(state);
+    OnlineLab online;
     const auto& roster = DefaultRoster();
     // ponytail: stand-in stage names until the game's stage table is read.
     const std::vector<std::string> stages = {"Random", "Stage 01", "Stage 02", "Stage 03", "Stage 04", "Stage 05"};
     const auto show = [&](int next) {
         state = next; view = Room(state); screen = RoomScreen{};
+        if (IsOnline(state)) online.Show(state);
         if (state == 5) screen.OpenPicker(0, view.seats[0].pick);
         if (state == 7) screen.OpenBrowse();
     };
@@ -299,17 +443,32 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         // Scripted runs ignore the real pads: a pad on this PC (a test bot's virtual one) once opened the picker in
         // the middle of the pictures.
         unsigned held = scripted ? 0 : PadButtons();
-        if (walking && frame > SettleFrames) held = walk.Frame(view, screen.Navigation(), [&](bool pass, const std::string& step, const std::string& detail) {
-            walkLog << (pass ? "PASS " : "FAIL ") << step << (detail.empty() ? "" : ": " + detail) << std::endl;
-        });
+        if (walking && frame > SettleFrames) {
+            const NativeRoomView nativeView = online.model.View(online.in);
+            const auto probe = [&] {
+                const auto& nav = IsOnline(state) ? screen.NativeNavigation() : screen.Navigation();
+                return Probe{view, nativeView, nav.Focus(), nav.Screen(), online.effects};
+            };
+            const RoomWalk::Press press = walk.Frame(probe, [&](bool pass, const std::string& step, const std::string& detail) {
+                walkLog << (pass ? "PASS " : "FAIL ") << step << (detail.empty() ? "" : ": " + detail) << std::endl;
+            });
+            if (press.show >= 0) show(press.show);
+            if (press.held) online.effects.clear();
+            held = press.held;
+        }
         ui::SetMenuInput({held, ImGui::GetTime()});
         ui::SetMenuGlyphs(held ? input::PadXInput : input::PadKeyboard, input::MenuButtons{});
-        if (!scripted) for (int k = 0; k < static_cast<int>(std::size(States)); ++k) if (ImGui::IsKeyPressed(static_cast<ImGuiKey>(ImGuiKey_F1 + k))) show(k);
+        if (!scripted) for (int k = 0; k < stateCount; ++k) {
+            const ImGuiKey key = static_cast<ImGuiKey>(IsOnline(k) ? ImGuiKey_1 + k - FirstOnline : ImGuiKey_F1 + k);
+            if (ImGui::IsKeyPressed(key)) show(k);
+        }
         if (ImGui::IsKeyPressed(ImGuiKey_F9)) { size = (size + 1) % std::size(Sizes); ResizeWindow(hwnd, Sizes[size].w, Sizes[size].h); }
         const bool snap = ImGui::IsKeyPressed(ImGuiKey_F12);
 
-        // The host's side: each action happens at once.
-        for (const auto& a : screen.Draw(view, roster, stages)) {
+        if (IsOnline(state)) {
+            for (const auto& a : screen.DrawNative(online.model.View(online.in))) online.Do(a);
+        } else for (const auto& a : screen.Draw(view, roster, stages)) {
+            // The host's side: each action happens at once.
             auto* seat = a.seat >= 0 ? &view.seats[a.seat] : nullptr;
             switch (a.kind) {
             case Action::Kind::Stand: *seat = Seat{}; break;
@@ -331,7 +490,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             ImGui::SetNextWindowPos(ImVec2(8, height - 30.f));
             ImGui::SetNextWindowBgAlpha(.85f);
             ImGui::Begin("Lab", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing);
-            ImGui::TextDisabled("%dx%d  %s  F1-F8 state  F9 size  F12 shot", width, height, States[state]);
+            ImGui::TextDisabled("%dx%d  %s  F1-F8, 1-5 state  F9 size  F12 shot", width, height, States[state]);
             ImGui::End();
         }
         ImGui::EndFrame();
@@ -349,7 +508,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         if (shots && !walking && ++shown == SettleFrames) {
             char name[96]; std::snprintf(name, sizeof(name), "\\%d-%s-%dx%d.png", state + 1, States[state], width, height);
             if (!SaveShot(shotDir + name) && !exitCode) exitCode = 2;
-            if (state + 1 == static_cast<int>(std::size(States))) break;
+            if (state + 1 == stateCount) break;
             show(state + 1); shown = 0;
         }
         device->Present(nullptr, nullptr, nullptr, nullptr);
