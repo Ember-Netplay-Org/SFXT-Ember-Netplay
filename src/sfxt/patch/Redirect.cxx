@@ -48,13 +48,18 @@ std::wstring FromAnsi(const char* s) {
 	return out;
 }
 
+void (*g_log)(const wchar_t*, const wchar_t*);
+volatile LONG g_logged;
+
 // A read of one file (not a wildcard search, not a device): the overlay's copy, or empty.
 std::wstring Lookup(const wchar_t* path) {
 	if (g_served.empty() || !path || !*path || wcspbrk(path, L"*?") || !wcsncmp(path, L"\\\\.\\", 4)) return {};
 	const std::wstring full = Lower(Full(path));
 	if (full.size() <= g_prefix.size() || full.compare(0, g_prefix.size(), g_prefix)) return {};
 	auto it = g_served.find(full.substr(g_prefix.size()));
-	return it == g_served.end() ? std::wstring() : it->second;
+	if (it == g_served.end()) return {};
+	if (g_log && InterlockedIncrement(&g_logged) <= 200) g_log(path, it->second.c_str());
+	return it->second;
 }
 
 constexpr DWORD kWriteAccess = GENERIC_WRITE | GENERIC_ALL | FILE_WRITE_DATA | FILE_APPEND_DATA | DELETE | WRITE_DAC | WRITE_OWNER;
@@ -137,6 +142,8 @@ void Index(const std::wstring& game, const std::wstring& overlay, const std::vec
 template <class F> void Hook(F& real, F hook) { DetourAttach(reinterpret_cast<PVOID*>(&real), reinterpret_cast<PVOID>(hook)); }
 
 } // namespace
+
+void SetRedirectLog(void (*log)(const wchar_t*, const wchar_t*)) { g_log = log; }
 
 void SetRedirect(const std::wstring& game, const std::wstring& overlay, const std::wstring* paths, size_t count) {
 	Index(game, overlay, std::vector<std::wstring>(paths, paths + count));
