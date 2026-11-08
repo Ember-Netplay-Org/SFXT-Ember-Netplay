@@ -885,6 +885,17 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
 - **Tests.** A crash self-test switch (`SFXT_CRASH_TEST=<kind>`) per kind; the report reaches a local
   Bugsink-compatible sink in the test (no network), with a symbolised stack in a manual Bugsink check.
 
+#### FB: Fast boot (wave 3, after SC1 in the Sidecar/Match chain; spec `FAST_BOOT.md`)
+- **What.** `SFXT_FAST_BOOT` (default on; the launcher writes the player's setting to `sfxt.env`; the
+  e2e harness always sets 1): FlowRowHook (C 0xBD2900) swaps "AutoSave -> Next" for "Opening -> Next ->
+  Title" (no logos, no opening; the AutoSave notice stays); one injected Start on the first pad with a
+  device at the title (TitleWaitHook + C 0x9F7870), never skipping the save load; a checked 2-byte patch
+  at C 0x9F80DF freezes the attract countdown. Optional: log each dialog id (C 0x9E03A0) for the harness.
+- **Tests.** Main menu within 25 s (`fastboot:` lines + a shot); idle on menu and title starts no demo;
+  `SFXT_FAST_BOOT=0` restores the stock boot; fresh profile still reaches "create new save data";
+  a gamepad on pad 2 still drives the menus after the injected Start.
+- **Game:** yes.
+
 ### After the stable alpha (todos)
 - **WIKI**: the install/play guide and wiki (Windows, Steam Deck, the patch/version lining up, rooms,
   troubleshooting), generated from `docs/guides/` and published automatically (CI to the GitHub wiki of
