@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+# Runs scripts/linux/install-linux.sh against copies of the fake Steam tree (tests/linux/fake-steam) with a fake
+# package zip: a dry run, a Steam install with the shortcut, an update, the game entry, a Community install, and the
+# refusals (bad checksum, Steam running, destination inside the game). Linux or WSL; needs python3 and sha256sum.
+# Nothing outside a temporary folder is touched: HOME and STEAM_ROOT point into it.
+set -euo pipefail
+
+HERE=$(dirname "$(realpath "$0")")
+REPO=$(realpath "$HERE/../..")
+INSTALL=$REPO/scripts/linux/install-linux.sh
+STEAM_PY=$REPO/scripts/linux/steam-shortcut.py
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+PASS=0 FAIL=0
+
+ok() { PASS=$((PASS + 1)); echo "ok   $*"; }
+bad() { FAIL=$((FAIL + 1)); echo "FAIL $*"; }
+check() { local what=$1; shift; if "$@"; then ok "$what"; else bad "$what"; fi; }
+
+# A fresh tree per case; prints its root.
+tree() {
+	local root
+	root=$(mktemp -d "$TMP/case.XXXX")
+	cp -a "$HERE/fake-steam/." "$root/"
+	sed -e "s#@STEAM@#$root/steam#" -e "s#@LIBRARY@#$root/library#" \
+		"$root/steam/steamapps/libraryfolders.vdf.in" >"$root/steam/steamapps/libraryfolders.vdf"
+	# One shortcut of the user's own, which every run must keep.
+	python3 -I -B - "$STEAM_PY" "$root/steam/userdata/12345678/config/shortcuts.vdf" <<-'EOF'
+		import importlib.util, sys
+		spec = importlib.util.spec_from_file_location("ss", sys.argv[1]); ss = importlib.util.module_from_spec(spec); spec.loader.exec_module(ss)
+		open(sys.argv[2], "wb").write(ss.write_binary_vdf({"shortcuts": {"0": {"appid": -1, "AppName": "Other game", "Exe": '"/x"'}}}))
+	EOF
+	mkdir -p "$root/home"
+	echo "$root"
+}
+
+# The package as scripts/package.ps1 makes it: files at the top, SHA256SUMS in upper case with CRLF.
+PKG=$TMP/pkg
+mkdir -p "$PKG/files"
+for f in sfxt-ember-launcher.exe SfxtSidecar.dll sfxt-bridge.exe README.txt; do echo "fake $f" >"$PKG/files/$f"; done
+(cd "$PKG/files" && python3 -I -m zipfile -c ../sfxt-ember-1.0.0.zip ./*)
+printf '%s  sfxt-ember-1.0.0.zip\r\n%s  sfxt-ember-1.0.0-setup.exe\r\n' \
+	"$(sha256sum "$PKG/sfxt-ember-1.0.0.zip" | cut -d' ' -f1 | tr a-f A-F)" "$(printf '0%.0s' {1..64})" >"$PKG/sfxt-ember-1.0.0-SHA256SUMS.txt"
+
+# No pgrep match for "steam" unless a case asks for it.
+mkdir -p "$TMP/bin-idle" "$TMP/bin-steam"
+printf '#!/bin/sh\nexit 1\n' >"$TMP/bin-idle/pgrep"
+printf '#!/bin/sh\nexit 0\n' >"$TMP/bin-steam/pgrep"
+chmod +x "$TMP"/bin-*/pgrep
+run() { # root, bin dir, install args...
+	local root=$1 bin=$2; shift 2
+	HOME=$root/home STEAM_ROOT=$root/steam PATH=$bin:$PATH bash "$INSTALL" "$@" >"$root/out.txt" 2>&1
+}
+fingerprint() { (cd "$1" && find . -path ./out.txt -prune -o -type f -print0 | sort -z | xargs -0 sha256sum); }
+shortcuts() { python3 -I "$STEAM_PY" list --steam "$1/steam"; }
+
+# 1. Dry run: finds everything, writes nothing.
+R=$(tree); before=$(fingerprint "$R")
+check "dry run exits 0" run "$R" "$TMP/bin-idle" --zip "$PKG/sfxt-ember-1.0.0.zip" --dry-run
+check "dry run writes nothing" test "$before" = "$(fingerprint "$R")"
+check "dry run names the prefix" grep -q "would install 4 files to $R/library/steamapps/compatdata/209120/pfx/drive_c/SFxT-Ember" "$R/out.txt"
+check "dry run shows the shortcut write" grep -q "would write .*shortcuts.vdf" "$R/out.txt"
+check "dry run checks the SHA-256" grep -q "SHA-256 checked" "$R/out.txt"
+
+# 2. Steam install with the shortcut, then the same again (an update).
+R=$(tree)
+check "install exits 0" run "$R" "$TMP/bin-idle" --zip "$PKG/sfxt-ember-1.0.0.zip"
+DEST=$R/library/steamapps/compatdata/209120/pfx/drive_c/SFxT-Ember
+check "package in the game's prefix" test -f "$DEST/sfxt-ember-launcher.exe"
+check "nothing in the game's folder" test "$(ls "$R/library/steamapps/common/Street Fighter X Tekken")" = SFTK.exe
+LIST=$(shortcuts "$R")
+check "user's shortcut kept" grep -q "name 'Other game'" <<<"$LIST"
+check "shortcut written" grep -q "name 'SFxT Ember Netplay' exe \"$DEST/sfxt-ember-launcher.exe\"" <<<"$LIST"
+check "shortcut uses the game's prefix and folder" grep -qF "STEAM_COMPAT_DATA_PATH=\"$R/library/steamapps/compatdata/209120\" %command% --game \"Z:$R/library/steamapps/common/Street Fighter X Tekken\"" <<<"$LIST"
+APPID=$(sed -n "s/.*appid \([0-9]*\) name 'SFxT Ember Netplay'.*/\1/p" <<<"$LIST")
+GRID=$R/steam/userdata/12345678/config/grid
+for f in "$APPID.png" "${APPID}p.png" "${APPID}_hero.png" "${APPID}_logo.png" "${APPID}_icon.png" "$APPID.json"; do
+	check "picture $f" test -f "$GRID/$f"
+done
+check "Proton mapped" grep -q "\"$APPID\"" "$R/steam/config/config.vdf"
+check "other Proton mapping kept" grep -q '"45760"' "$R/steam/config/config.vdf"
+echo "user setting" >"$DEST/sfxt.env"
+check "update exits 0" run "$R" "$TMP/bin-idle" --zip "$PKG/sfxt-ember-1.0.0.zip"
+check "update keeps one entry" test "$(shortcuts "$R" | grep -c "SFxT Ember Netplay")" = 1
+check "update keeps sfxt.env" grep -q "user setting" "$DEST/sfxt.env"
+check "update says updating" grep -q "Updating $DEST" "$R/out.txt"
+
+# 3. The game's own entry starts the launcher.
+R=$(tree)
+check "game entry exits 0" run "$R" "$TMP/bin-idle" --zip "$PKG/sfxt-ember-1.0.0.zip" --entry game
+check "game entry swaps SFTK.exe" grep -qF "SFxT-Ember/sfxt-ember-launcher.exe}" "$R/steam/userdata/12345678/config/localconfig.vdf"
+check "game entry passes the folder" grep -qF -- "--game \\\"Z:$R/library/steamapps/common/Street Fighter X Tekken\\\"" "$R/steam/userdata/12345678/config/localconfig.vdf"
+check "other game's options kept" grep -qF '"PROTON_LOG=1 %command%"' "$R/steam/userdata/12345678/config/localconfig.vdf"
+check "no shortcut for the game entry" test "$(shortcuts "$R" | grep -c "SFxT Ember Netplay" || true)" = 0
+
+# 4. Community install: own folder, the shortcut's own prefix.
+R=$(tree)
+check "community exits 0" run "$R" "$TMP/bin-idle" --zip "$PKG/sfxt-ember-1.0.0.zip" --game-dir "$R/community/Street Fighter X Tekken"
+check "community in ~/Games" test -f "$R/home/Games/SFxT-Ember/sfxt-ember-launcher.exe"
+LIST=$(shortcuts "$R")
+check "community shortcut has no game prefix" grep -qF "options '%command% --game \"Z:$R/community/Street Fighter X Tekken\"'" <<<"$LIST"
+check "community refuses --entry game" bash -c "! HOME=$R/home STEAM_ROOT=$R/steam PATH=$TMP/bin-idle:\$PATH bash '$INSTALL' --zip '$PKG/sfxt-ember-1.0.0.zip' --game-dir '$R/community/Street Fighter X Tekken' --entry game >/dev/null 2>&1"
+
+# 5. Refusals.
+R=$(tree); cp "$PKG/sfxt-ember-1.0.0-SHA256SUMS.txt" "$TMP/sums.bak"
+sed -i 's/^\(.\)/0/' "$PKG/sfxt-ember-1.0.0-SHA256SUMS.txt"
+check "bad checksum refused" bash -c "! HOME=$R/home STEAM_ROOT=$R/steam PATH=$TMP/bin-idle:\$PATH bash '$INSTALL' --zip '$PKG/sfxt-ember-1.0.0.zip' >'$R/out.txt' 2>&1"
+check "bad checksum explained" grep -q "does not match its SHA-256" "$R/out.txt"
+check "bad checksum installs nothing" test ! -e "$R/library/steamapps/compatdata/209120/pfx/drive_c/SFxT-Ember"
+cp "$TMP/sums.bak" "$PKG/sfxt-ember-1.0.0-SHA256SUMS.txt"
+
+R=$(tree); before=$(fingerprint "$R/steam")
+check "Steam running: exits 0" run "$R" "$TMP/bin-steam" --zip "$PKG/sfxt-ember-1.0.0.zip"
+check "Steam running: Steam files untouched" test "$before" = "$(fingerprint "$R/steam")"
+check "Steam running: manual steps" grep -q "Add a Non-Steam Game" "$R/out.txt"
+
+R=$(tree)
+check "dest in the game folder refused" bash -c "HOME=$R/home STEAM_ROOT=$R/steam PATH=$TMP/bin-idle:\$PATH bash '$INSTALL' --zip '$PKG/sfxt-ember-1.0.0.zip' --dest '$R/library/steamapps/common/Street Fighter X Tekken/Ember' 2>&1 | grep -q 'inside the game'"
+check "no Steam game and no --game-dir refused" bash -c "rm '$R/library/steamapps/appmanifest_209120.acf'; HOME=$R/home STEAM_ROOT=$R/steam PATH=$TMP/bin-idle:\$PATH bash '$INSTALL' --zip '$PKG/sfxt-ember-1.0.0.zip' 2>&1 | grep -q 'pass --game-dir'"
+
+echo "test-install: $PASS passed, $FAIL failed"
+[ "$FAIL" = 0 ]
