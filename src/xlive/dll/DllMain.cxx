@@ -7,6 +7,7 @@
 // never unloads xlive.dll, and joining the link's thread from DLL_PROCESS_DETACH would deadlock on the loader lock.
 #include "Api.hxx"
 #include "Context.hxx"
+#include "DataDir.hxx"
 #include "Dll.hxx"
 #include "Handles.hxx"
 #include "Identity.hxx"
@@ -41,23 +42,6 @@ std::wstring Environment(const wchar_t* name) {
 	return n && n < MAX_PATH ? std::wstring(value, n) : std::wstring();
 }
 
-// SFXT_DATA_DIR, else %APPDATA%\sfxt (I11, the sidecar's rule), with every missing folder made; empty if neither is
-// known.
-std::wstring DataDir() {
-	std::wstring dir = Environment(L"SFXT_DATA_DIR");
-	if (dir.empty()) {
-		const std::wstring appData = Environment(L"APPDATA");
-		if (appData.empty()) return {};
-		dir = appData + L"\\sfxt";
-	}
-	while (dir.size() > 1 && (dir.back() == L'\\' || dir.back() == L'/')) dir.pop_back();
-	for (size_t i = 1; i < dir.size(); ++i) {
-		if (dir[i] == L'\\' || dir[i] == L'/') CreateDirectoryW(dir.substr(0, i).c_str(), nullptr);
-	}
-	CreateDirectoryW(dir.c_str(), nullptr);
-	return dir;
-}
-
 // SFXT_SEAT (hub only, I11): a seat 0..5, else any.
 uint8_t RequestedSeat() {
 	const std::wstring text = Environment(L"SFXT_SEAT");
@@ -66,9 +50,9 @@ uint8_t RequestedSeat() {
 }
 
 void OpenLog(Log& log) {
-	const std::wstring dir = DataDir();
+	const std::wstring dir = DataDirFromEnvironment();   // I11, the sidecar's and the launcher's rule
 	if (dir.empty()) return;
-	const std::wstring path = dir + L"\\" + kLogFile;
+	const std::wstring path = DataFile(dir, kLogFile);
 	// One run per file, as sfxt.log: the log appends, so start it empty. Another instance that has it open keeps it.
 	const HANDLE fresh = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS,
 		FILE_ATTRIBUTE_NORMAL, nullptr);

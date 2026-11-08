@@ -51,8 +51,9 @@ set_target_properties(xlive PROPERTIES OUTPUT_NAME xlive CXX_STANDARD 17 CXX_STA
 target_link_options(xlive PRIVATE "/PDBALTPATH:%_PDB%")
 target_compile_options(xlive PRIVATE "/d1trimfile:${SFXT_XLIVE_TRIM}")
 
-# The launcher: the import redirect, the icon, and xlive.dll built whenever it is (it is what the launcher loads).
+# The launcher: the import redirect, the icon, the data-dir rule (header-only, src/xlive/core/DataDir.hxx), and xlive.dll
+# built whenever it is (it is what the launcher loads).
 target_sources(SfxtLauncher PRIVATE "${SFXT_SRC}/XliveRedirect.cxx" "${SFXT_SRC}/Launcher.rc")
-target_include_directories(SfxtLauncher PRIVATE "${SFXT_ROOT}/assets/brand")
+target_include_directories(SfxtLauncher PRIVATE "${SFXT_ROOT}/assets/brand" "${SFXT_ROOT}/src/xlive/core")
 set_property(SOURCE "${SFXT_SRC}/Launcher.rc" APPEND PROPERTY OBJECT_DEPENDS "${SFXT_ROOT}/assets/brand/sfxt-ember.ico")
 add_dependencies(SfxtLauncher xlive)

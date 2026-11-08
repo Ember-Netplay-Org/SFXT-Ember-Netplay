@@ -30,6 +30,7 @@
 
 #include <detours/detours.h>
 
+#include "DataDir.hxx"
 #include "XliveRedirect.hxx"
 #include "patch/Patch.hxx"
 
@@ -144,7 +145,9 @@ std::wstring Environment(const wchar_t* name) {
 }
 
 // sfxt.env beside the launcher: KEY=VALUE lines set before the game starts, for machines where a launch line can't
-// carry them (a Steam shortcut on the Deck, the e2e harness's instances).
+// carry them (a Steam shortcut on the Deck, the e2e harness's instances). It is applied first, so it can name the data
+// dir, and so the launcher's own SteamAppId, SteamGameId and SFXT_PATCH_OVERLAY take precedence over it; PATH is
+// prepended to, not replaced.
 void ReadEnvFile(const std::wstring& self) {
 	FILE* f = _wfopen((self + L"sfxt.env").c_str(), L"r");
 	if (!f) return;
@@ -159,20 +162,11 @@ void ReadEnvFile(const std::wstring& self) {
 	fclose(f);
 }
 
-// The launcher's log, in the data dir the sidecar and xlive use (BUILD_PLAN I11): SFXT_DATA_DIR, else %APPDATA%\sfxt.
-// Every missing folder is made, since SFXT_DATA_DIR may be a fresh e2e run folder.
+// The launcher's log, in the data dir the sidecar and xlive use (BUILD_PLAN I11, DataDir.hxx).
 void OpenLog() {
-	std::wstring dir = Environment(L"SFXT_DATA_DIR");
-	if (dir.empty()) {
-		const std::wstring appData = Environment(L"APPDATA");
-		if (appData.empty()) return;
-		dir = appData + L"\\sfxt";
-	}
-	while (dir.size() > 1 && (dir.back() == L'\\' || dir.back() == L'/')) dir.pop_back();
-	for (size_t i = 1; i < dir.size(); i++)
-		if (dir[i] == L'\\' || dir[i] == L'/') CreateDirectoryW(dir.substr(0, i).c_str(), nullptr);
-	CreateDirectoryW(dir.c_str(), nullptr);
-	g_log = _wfsopen((dir + L"\\sfxt-launcher.log").c_str(), L"w", _SH_DENYWR); // readable while it runs
+	const std::wstring dir = xlive::DataDirFromEnvironment();
+	if (dir.empty()) return;
+	g_log = _wfsopen(xlive::DataFile(dir, L"sfxt-launcher.log").c_str(), L"w", _SH_DENYWR); // readable while it runs
 }
 
 // Which xlive.dll the game gets: Ember's beside this launcher, or empty for the game folder's own. Ember's forwards

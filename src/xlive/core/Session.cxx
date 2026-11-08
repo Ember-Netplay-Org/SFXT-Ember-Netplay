@@ -161,6 +161,7 @@ DWORD SessionModule::Create(DWORD flags, DWORD user, DWORD maxPublic, DWORD maxP
 		session.info = *info;
 		if (session.host) advert.put = RecordOf(session);
 		sessions_[h] = session;
+		lastCreated_ = h;
 	}
 	*handle = h;
 	if (nonce) *nonce = session.nonce;
@@ -277,6 +278,11 @@ std::optional<LocalSession> SessionModule::SessionOf(HANDLE h) const {
 	auto it = sessions_.find(h);
 	if (it == sessions_.end()) return std::nullopt;
 	return it->second;
+}
+
+HANDLE SessionModule::LastCreated() const {
+	std::lock_guard<std::mutex> hold(lock_);
+	return lastCreated_;
 }
 
 std::optional<link::SessionRecord> SessionModule::AdvertOf(HANDLE h) const {
