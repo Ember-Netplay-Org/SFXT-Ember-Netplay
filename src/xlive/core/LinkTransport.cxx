@@ -7,6 +7,7 @@
 #include <timeapi.h>
 
 #include <algorithm>
+#include <atomic>
 #include <climits>
 #include <cstdlib>
 #include <iterator>
@@ -73,10 +74,27 @@ std::optional<uint16_t> PortFromVariable(const char* name) {
 
 } // namespace
 
-uint16_t LinkPortFromEnvironment() {
-	if (auto link = PortFromVariable("SFXT_LINK_PORT")) return *link;
-	if (auto base = PortFromVariable("SFXT_BRIDGE_PORT")) return *base;
+uint16_t PortBaseFromEnvironment(Log* log) {
+	char value[16];
+	DWORD n = GetEnvironmentVariableA("SFXT_BRIDGE_PORT", value, sizeof value);
+	if (n == 0) return kDefaultBridgePort;
+	if (n < sizeof value) {
+		char* end = nullptr;
+		unsigned long base = std::strtoul(value, &end, 10);
+		if (end != value && *end == '\0' && UsablePortBase(base)) return static_cast<uint16_t>(base);
+	}
+	static std::atomic<bool> logged{false};
+	if (log && !logged.exchange(true, std::memory_order_acq_rel)) {
+		log->Printf("link error: SFXT_BRIDGE_PORT %s is not a usable port base (%u..%u), using %u",
+			n < sizeof value ? value : "(too long)", kMinPortBase, kMaxPortBase,
+			static_cast<unsigned>(kDefaultBridgePort));
+	}
 	return kDefaultBridgePort;
+}
+
+uint16_t LinkPortFromEnvironment(Log* log) {
+	if (auto link = PortFromVariable("SFXT_LINK_PORT")) return *link;
+	return PortBaseFromEnvironment(log);
 }
 
 // FrameQueue
@@ -172,6 +190,8 @@ void LinkTransport::Stop() {
 	SetEvent(wake_);
 	thread_.join();
 
+	// SendDatagram checks datagramsUp_ and then uses udp_ unlocked, so clearing the flag does not stop a send already
+	// past the check: the caller guarantees no game or QoS thread can call SendDatagram once Stop runs (see the header).
 	datagramsUp_.store(false, std::memory_order_release);
 	registered_.store(false, std::memory_order_release);
 	if (udp_ != INVALID_SOCKET) closesocket(udp_);
@@ -184,38 +204,6 @@ void LinkTransport::Stop() {
 	wake_ = nullptr;
 	listener_ = nullptr;
 	WSACleanup();
-}
-
-void LinkTransport::TcpOpen(const link::TcpOpen& f) { Enqueue(link::Frame{f}); }
-
-void LinkTransport::TcpAccept(uint32_t conn) {
-	Enqueue(link::Frame{link::TcpControl{link::TcpSignal::Accepted, conn}});
-}
-
-void LinkTransport::TcpRefuse(uint32_t conn) {
-	Enqueue(link::Frame{link::TcpControl{link::TcpSignal::Refused, conn}});
-}
-
-void LinkTransport::TcpData(uint32_t conn, const uint8_t* bytes, size_t size) {
-	// The frame owns a copy of each chunk; TCP is the lobby's traffic (a few KiB per match), not per-frame input.
-	for (size_t at = 0; at < size; at += link::kMaxTcpChunk) {
-		size_t n = (std::min)(size - at, link::kMaxTcpChunk);
-		Enqueue(link::Frame{link::TcpData{conn, std::vector<uint8_t>(bytes + at, bytes + at + n)}});
-	}
-}
-
-void LinkTransport::TcpFin(uint32_t conn) { Enqueue(link::Frame{link::TcpControl{link::TcpSignal::Fin, conn}}); }
-
-void LinkTransport::TcpReset(uint32_t conn) {
-	Enqueue(link::Frame{link::TcpControl{link::TcpSignal::Reset, conn}});
-}
-
-void LinkTransport::SessionPut(const link::SessionRecord& record) { Enqueue(link::Frame{link::SessionPut{record}}); }
-
-void LinkTransport::SessionDel(const XNKID& xnkid) { Enqueue(link::Frame{link::SessionDel{0, xnkid}}); }
-
-void LinkTransport::SendLine(uint8_t dstSeat, const std::string& utf8) {
-	Enqueue(link::Frame{link::Line{dstSeat, utf8}});
 }
 
 void LinkTransport::SendDatagram(link::DatagramKind kind, uint8_t dstSeat, uint16_t srcPort, uint16_t dstPort,
@@ -240,7 +228,7 @@ void LinkTransport::SendDatagram(link::DatagramKind kind, uint8_t dstSeat, uint1
 
 uint32_t LinkTransport::NowMs() const { return timeGetTime(); }
 
-void LinkTransport::Enqueue(const link::Frame& frame) {
+void LinkTransport::SendFrame(const link::Frame& frame) {
 	bool wake = false;
 	bool unfit = false;
 	{
@@ -566,7 +554,7 @@ uint32_t LinkTransport::WaitMs(uint32_t now) const {
 	case State::Connecting: return Until(now, connectStartMs_ + kConnectTimeoutMs);
 	case State::Up:
 		if (seated_ && !registered()) return Until(now, nextRegisterMs_);
-		return WSA_INFINITE;   // Enqueue, Stop and the sockets wake it
+		return WSA_INFINITE;   // SendFrame, Stop and the sockets wake it
 	}
 	return WSA_INFINITE;
 }

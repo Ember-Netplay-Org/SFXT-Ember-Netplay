@@ -96,13 +96,7 @@ SocketModule::SocketPtr SocketModule::BoundDatagram(SocketKind kind, uint16_t po
 	return nullptr;
 }
 
-bool SocketModule::PortInUse(SocketKind kind, uint16_t port) const {
-	for (const auto& entry : sockets_) {
-		const VirtualSocket& s = *entry.second;
-		if (s.kind == kind && s.bound && s.port == port) return true;
-	}
-	return false;
-}
+bool SocketModule::PortInUse(SocketKind kind, uint16_t port) const { return BoundDatagram(kind, port) != nullptr; }
 
 uint16_t SocketModule::EphemeralPort(SocketKind kind) {
 	for (;;) {
