@@ -49,15 +49,15 @@ int PickPad(const int (&devices)[4]) {
 	return -1;
 }
 
-int PickDevice(const std::string* classNames, const bool* connected, size_t count) {
+int PickDevice(const std::vector<Device>& devices) {
 	auto has = [](std::string name, const char* part) {
 		for (char& c : name) c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
 		return name.find(part) != std::string::npos;
 	};
 	int first = -1;
-	for (size_t i = 0; i < count; ++i) {
-		if (!connected[i]) continue;
-		if (!has(classNames[i], "keyboard") && !has(classNames[i], "mouse")) return static_cast<int>(i);
+	for (size_t i = 0; i < devices.size(); ++i) {
+		if (!devices[i].connected) continue;
+		if (!has(devices[i].className, "keyboard") && !has(devices[i].className, "mouse")) return static_cast<int>(i);
 		if (first < 0) first = static_cast<int>(i);
 	}
 	return first;

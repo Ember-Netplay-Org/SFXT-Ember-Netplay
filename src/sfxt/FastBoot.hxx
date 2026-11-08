@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 // Fast boot (docs/design/online/FAST_BOOT.md, BUILD_PLAN §3 FB): straight from the AutoSave notice to the title, one
 // Start pressed there for the player, and the title's attract countdown frozen. The rules here are plain code on
@@ -53,10 +54,14 @@ int PickPad(const int (&devices)[4]);
 
 // At the first title no menu pad has a device: the game gives one to the pad that a device's Start reaches first.
 // Fast boot gives menu pad 0 a device itself, the one the player most likely holds: the first connected one that is
-// not a keyboard or a mouse (by RTTI class name), else the first connected one. connected[i] is the device's own
-// status (vf7 == 0; FAST_BOOT_CHECK.md): the four XInput slots are always listed, and an empty slot made the
-// controller the save and the DLC check run for, so every boot showed ID_DLG_DLC_0001. -1 when none is connected.
-int PickDevice(const std::string* classNames, const bool* connected, size_t count);
+// not a keyboard or a mouse (by RTTI class name), else the first connected one. connected is the device's own
+// status (vf7 == 0; FAST_BOOT_CHECK.md): the four XInput slots are always listed, and an empty slot 0 got the
+// title's Start and with it the active controller (FAST_BOOT.md §7 risk 1). -1 when none is connected.
+struct Device {
+	std::string className;
+	bool connected;
+};
+int PickDevice(const std::vector<Device>& devices);
 
 // Start in the menu pad words (held, pressed, repeat); the title's StartOrConfirmAnyPad tests 0x4040.
 constexpr uint32_t kStartButton = 0x4000;
