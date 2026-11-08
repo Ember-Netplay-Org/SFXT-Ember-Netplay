@@ -1,6 +1,7 @@
 // QoS (XLIVE_API §7, D11): the host's listen data reaches a guest's lookup through the room record; the lookup is
 // complete at return (pending 0) with the bridge's rtt; a disabled listen sets TARGET_DISABLED; a member that is
-// gone answers complete but not contacted with rtt 0xFFFF; release frees; the service lookup writes its pointer.
+// gone answers complete but not contacted with rtt 0xFFFF; release frees; the service lookup fails (there is no LIVE
+// service) and clears its pointer.
 #include "session_peer.hxx"
 #include "test_support.hxx"
 
@@ -121,18 +122,27 @@ void LookupLimits() {
 }
 
 void ServiceLookup() {
-	// It works without a Context too: OnlineStateNotifier only needs bFlags & 2.
-	XNQOS* service = nullptr;
-	CHECK_EQ(api::XNetQosServiceLookup(0, nullptr, &service), 0);
-	CHECK(service != nullptr);
-	CHECK_EQ(service->cxnqos, 1u);
-	CHECK_EQ(service->cxnqosPending, 0u);
-	CHECK(service->axnqosinfo[0].bFlags & kQosTargetContacted);
-	CHECK_EQ(api::XNetQosRelease(service), 0);   // static: release is a no-op
-	XNQOS* again = nullptr;
-	api::XNetQosServiceLookup(0, nullptr, &again);
-	CHECK_EQ(again, service);
+	// No LIVE service: the lookup fails and clears the answer, so OnlineStateNotifier_XLive arms no check (a zero
+	// timeout check there raised ID_DLG_NET_0303 on entering Online Battle). With or without a Context.
+	auto* stale = reinterpret_cast<XNQOS*>(static_cast<uintptr_t>(0x1234));
+	XNQOS* service = stale;
+	CHECK(api::XNetQosServiceLookup(0, nullptr, &service) != 0);
+	CHECK(service == nullptr);
+	FakeHub hub;
+	Peer member(hub, 0x00090000E2E00002ull, "member");
+	member.Start();
+	hub.Pump();
+	HANDLE event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+	const INT seated = member.On([&] {
+		service = stale;
+		return api::XNetQosServiceLookup(0, event, &service);
+	});
+	CHECK(seated != 0);
+	CHECK(service == nullptr);
+	CHECK_EQ(WaitForSingleObject(event, 0), DWORD{WAIT_TIMEOUT});   // nothing completed, nothing signalled
+	CloseHandle(event);
 	CHECK_EQ(api::XNetQosServiceLookup(0, nullptr, nullptr), WSAEINVAL);
+	CHECK_EQ(api::XNetQosRelease(nullptr), 0);
 }
 
 } // namespace

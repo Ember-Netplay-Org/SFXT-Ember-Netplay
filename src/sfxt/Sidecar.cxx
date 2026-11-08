@@ -50,6 +50,7 @@
 #include "net/DelayChoice.hxx"
 #include "net/DirectorOverride.hxx"
 #include "OnlineBattle.hxx"
+#include "OnlineLobby.hxx"
 #include "Sfxt.hxx"
 #include "patch/Redirect.hxx"
 #include "RoomOverlay.hxx"
@@ -1878,7 +1879,10 @@ void PumpEmberNet() {
 	int from = -1;
 	std::string line;
 	// A bounded batch per call: the lines wait in xlive's inbox otherwise.
-	for (int i = 0; i < 64 && ember.PollLine(from, line); ++i) g_battleNet.OnLine(from, line);
+	for (int i = 0; i < 64 && ember.PollLine(from, line); ++i) {
+		lobby::OnLine(from, line); // FLOW's "lobby open" shares the channel
+		g_battleNet.OnLine(from, line);
+	}
 }
 
 // The battle's figures for its summary line (OnlineBattle.cxx logs it when the match is counted).
@@ -2637,6 +2641,7 @@ void StartBootRoom() {
 	if (!host) strncpy_s(g_ticket, room.ticket.c_str(), _TRUNCATE);
 	Log("online: SFXT_ROOM %s at boot", host ? "host" : "join");
 	StartNativeRoom(host);
+	lobby::RoomStarted(host);
 }
 
 void StartNetplay(bool host) {
@@ -2735,6 +2740,9 @@ void DrawOverlay(IDirect3DDevice9* device) {
 		// A battle whose System stopped updating (gone, or left on a disconnect) ends its netplay here.
 		if (g_online.active && !online::RollbackBattleAlive(g_online.number)) EndOnlineNet("its System is gone");
 	}
+	// Room to lobby (FLOW): its budgets, the overlay's close and the host's lobby line. PumpEmberNet reads the lines
+	// while the director override is on; otherwise the lobby reads them itself.
+	lobby::Pump(!online::RollbackSwitch());
 	if (g_peerLost) {
 		Log("netplay: %s", g_peerLost);
 		g_netBattle = false; // the rest of this battle is local, even if a new room opens meanwhile
@@ -3009,6 +3017,7 @@ void LogStack(const CONTEXT& c) {
 } // namespace
 
 void OpenRoomOverlay() { OpenRoom(); }
+bool RoomOverlayOpen() { return g_roomOpen; }
 bool NetplayBattle() { return g_netMode && g_ggpo && g_netBattle; }
 void CloseRoomOverlay() {
 	g_roomOpen = false;

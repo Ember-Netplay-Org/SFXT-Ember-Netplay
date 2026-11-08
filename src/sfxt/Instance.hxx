@@ -68,10 +68,15 @@ struct BridgeExtras {
 };
 std::string NativeBridgeArgs(bool host, const std::string& ticket, int portBase, const BridgeExtras& extras);
 
-// SFXT_BENCH_RANK: the computer rank to pre-seed (RX2 U4: 1 "A" .. 5 "E"), 0 for unset or anything else. It stands
-// in for RX3's save recipe until that exists.
+// SFXT_BENCH_RANK: the computer rank to pre-seed (RX2 U4: 1 "A" .. 5 "E"), 0 for unset or anything else.
 constexpr int kBestRank = 1, kWorstRank = 5;
 int ParseBenchRank(const char* text);
+// The rank PreseedComputerRank writes, 0 to leave it: SFXT_BENCH_RANK's when that is a rank; else kDefaultRank when the
+// game's rank is 0 (never benchmarked, which makes LIVE Battle ask for the benchmark first: ID_DLG_WARNBENCH). A
+// player's own benchmark result (1..5) is kept. kDefaultRank is "A": a lobby filter lets rank n meet ranks up to
+// 5 - n, so A is the rank every filter accepts (SAVES.md §1).
+constexpr int kDefaultRank = kBestRank;
+int RankToSeed(const char* benchRankEnv, uint32_t current);
 
 // --- The running process (Instance.cxx, Win32) ---
 
@@ -88,7 +93,8 @@ void Apply(const OnlineBuild& build);
 // the boot room.
 int PortBase();
 RoomSpec BootRoom();
-// Once the save has loaded (the main menu is up): SFXT_BENCH_RANK into the build's computer rank global, once.
+// Once the save has loaded (the main menu is up): RankToSeed into the build's computer rank global, once. The game's
+// next save stores it with the current screen-settings hash (SAVES.md, the safe pre-seed); save.dat is never written.
 void PreseedComputerRank(const OnlineBuild& build);
 // NativeBridgeArgs with this instance's port base and environment.
 std::string BridgeArgs(bool host, const std::string& ticket);

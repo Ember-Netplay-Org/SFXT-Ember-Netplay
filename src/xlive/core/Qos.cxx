@@ -85,21 +85,8 @@ INT SessionModule::QosLookup(UINT count, const XNADDR* const* addresses, const X
 }
 
 INT SessionModule::QosRelease(XNQOS* qos) {
-	if (qos != ServiceQos()) std::free(qos);   // the service answer is static
+	std::free(qos);
 	return 0;
-}
-
-XNQOS* SessionModule::ServiceQos() {
-	// OnlineStateNotifier_XLive treats bFlags & 2 as "LIVE reachable" (0x7A8B30 / C 0x7A82C0); the compat stub never
-	// wrote the pointer at all.
-	static XNQOS service = [] {
-		XNQOS q{};
-		q.cxnqos = 1;
-		q.cxnqosPending = 0;
-		q.axnqosinfo[0].bFlags = kQosComplete | kQosTargetContacted;
-		return q;
-	}();
-	return &service;
 }
 
 const RemoteSession* SessionModule::FindRemote(uint8_t hostSeat, const XNKID* xnkid) const {
@@ -143,13 +130,19 @@ INT XNetQosLookup(UINT cxna, const XNADDR* apxna[], const XNKID* apxnkid[], cons
 
 INT XNetQosRelease(XNQOS* pxnqos) { return SessionModule::QosRelease(pxnqos); }
 
+// There is no LIVE service to probe, so there is no service QoS: the lookup fails at once and writes no answer. The
+// game's one caller, OnlineStateNotifier_XLive's start (C 0x7A82C0, S 0x7A8B30), then arms no check. Answering
+// "contacted" is not enough: the Online Battle menu starts that check with a timeout of 0 (C 0xA86F5B: (0.0, 0.0, 0)),
+// and the notifier's tick (C 0x7A8210) tests the timeout before the answer, so any tick after the start's own frame
+// reported "Disconnected from Games for Windows - LIVE." (ID_DLG_NET_0303) and left the menu (FLOW, XLIVE_API §7).
+// A lost room shows as the sessions' own TCP disconnects instead.
 INT XNetQosServiceLookup(DWORD dwFlags, WSAEVENT hEvent, XNQOS** ppxnqos) {
 	(void)dwFlags;
+	(void)hEvent;
 	if (!ppxnqos) return WSAEINVAL;
-	*ppxnqos = SessionModule::ServiceQos();
-	if (hEvent) SetEvent(hEvent);
-	if (SessionModule* m = CurrentSessions()) m->log().Printf("XNetQosServiceLookup -> 0");
-	return 0;
+	*ppxnqos = nullptr;
+	if (SessionModule* m = CurrentSessions()) m->log().Printf("XNetQosServiceLookup -> %d (no LIVE service)", WSAEOPNOTSUPP);
+	return WSAEOPNOTSUPP;
 }
 
 } // namespace xlive::api
