@@ -279,6 +279,11 @@ int __fastcall ReadPadsHook(BYTE* input, void* /*edx*/) {
 		std::copy_n(g_ggpoPads.begin(), kPadSlots, pads);
 		return result;
 	}
+	// SFXT_BOT on an online battle: the bot plays this machine's slots (at most two, D3); the game sends them on.
+	if (uint32_t slots = online::BotSlots(input)) {
+		for (int slot = 0, bot = 0; slot < static_cast<int>(kPadSlots) && bot < 2; ++slot)
+			if (slots & (1u << slot)) pads[slot] = BotPads(bot++);
+	}
 	if (!g_stress) return result;
 	if (g_resimulating && g_inputCursor < g_inputs.size()) {
 		std::copy_n(g_inputs[g_inputCursor++].begin(), kPadSlots, pads);
@@ -2052,7 +2057,9 @@ int Update(void* systemPtr) {
 
 int __fastcall UpdateHook(void* systemPtr, void* /*edx*/) {
 	InterlockedExchange(&g_inUpdate, 1);
+	online::BeforeUpdate(systemPtr);
 	const int result = Update(systemPtr);
+	online::AfterUpdate(systemPtr);
 	InterlockedExchange(&g_inUpdate, 0);
 	return result;
 }
@@ -2443,6 +2450,7 @@ using FrameEndFn = int(__thiscall*)(void* self, float a);
 FrameEndFn g_frameEnd;
 
 int __fastcall FrameEndHook(void* self, void* /*edx*/, float a) {
+	online::Tick();
 	const double shiftMs = g_paceShiftMs;
 	g_paceShiftMs = 0;
 	BYTE* limiter = static_cast<BYTE*>(self) - 0x5D8;
