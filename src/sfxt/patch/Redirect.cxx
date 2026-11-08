@@ -1,0 +1,177 @@
+#include "Redirect.hxx"
+
+#include <windows.h>
+
+#include <detours/detours.h>
+
+#include <unordered_map>
+#include <vector>
+
+#include "Patch.hxx"
+
+namespace sfxt::patch {
+namespace {
+
+std::wstring g_prefix;  // the game folder's full path + '\', lower case
+std::wstring g_game;    // as given
+std::wstring g_overlay; // the overlay folder's full path
+std::unordered_map<std::wstring, std::wstring> g_served; // lower-case game-relative path -> overlay file
+
+decltype(&CreateFileW) g_createFileW = CreateFileW;
+decltype(&CreateFileA) g_createFileA = CreateFileA;
+decltype(&GetFileAttributesW) g_attributesW = GetFileAttributesW;
+decltype(&GetFileAttributesA) g_attributesA = GetFileAttributesA;
+decltype(&GetFileAttributesExW) g_attributesExW = GetFileAttributesExW;
+decltype(&GetFileAttributesExA) g_attributesExA = GetFileAttributesExA;
+decltype(&FindFirstFileW) g_findW = FindFirstFileW;
+decltype(&FindFirstFileA) g_findA = FindFirstFileA;
+decltype(&FindFirstFileExW) g_findExW = FindFirstFileExW;
+
+std::wstring Lower(std::wstring s) {
+	if (!s.empty()) LCMapStringEx(LOCALE_NAME_INVARIANT, LCMAP_LOWERCASE, s.data(), static_cast<int>(s.size()), s.data(), static_cast<int>(s.size()), nullptr, nullptr, 0);
+	return s;
+}
+
+std::wstring Full(const wchar_t* path) {
+	wchar_t buffer[MAX_PATH * 2];
+	const DWORD n = GetFullPathNameW(path, static_cast<DWORD>(std::size(buffer)), buffer, nullptr);
+	return n && n < std::size(buffer) ? std::wstring(buffer, n) : std::wstring();
+}
+
+std::wstring FromAnsi(const char* s) {
+	if (!s) return {};
+	const int n = MultiByteToWideChar(CP_ACP, 0, s, -1, nullptr, 0);
+	if (n <= 0) return {};
+	std::wstring out(n - 1, L'\0');
+	MultiByteToWideChar(CP_ACP, 0, s, -1, out.data(), n);
+	return out;
+}
+
+// A read of one file (not a wildcard search, not a device): the overlay's copy, or empty.
+std::wstring Lookup(const wchar_t* path) {
+	if (g_served.empty() || !path || !*path || wcspbrk(path, L"*?") || !wcsncmp(path, L"\\\\.\\", 4)) return {};
+	const std::wstring full = Lower(Full(path));
+	if (full.size() <= g_prefix.size() || full.compare(0, g_prefix.size(), g_prefix)) return {};
+	auto it = g_served.find(full.substr(g_prefix.size()));
+	return it == g_served.end() ? std::wstring() : it->second;
+}
+
+constexpr DWORD kWriteAccess = GENERIC_WRITE | GENERIC_ALL | FILE_WRITE_DATA | FILE_APPEND_DATA | DELETE | WRITE_DAC | WRITE_OWNER;
+
+bool ReadOnly(DWORD access, DWORD disposition) { return disposition == OPEN_EXISTING && !(access & kWriteAccess); }
+
+HANDLE WINAPI CreateFileWHook(LPCWSTR name, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa, DWORD disposition, DWORD flags, HANDLE templ) {
+	if (ReadOnly(access, disposition))
+		if (const std::wstring to = Lookup(name); !to.empty()) return g_createFileW(to.c_str(), access, share, sa, disposition, flags, templ);
+	return g_createFileW(name, access, share, sa, disposition, flags, templ);
+}
+
+HANDLE WINAPI CreateFileAHook(LPCSTR name, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa, DWORD disposition, DWORD flags, HANDLE templ) {
+	if (ReadOnly(access, disposition) && !g_served.empty())
+		if (const std::wstring to = Lookup(FromAnsi(name).c_str()); !to.empty()) return g_createFileW(to.c_str(), access, share, sa, disposition, flags, templ);
+	return g_createFileA(name, access, share, sa, disposition, flags, templ);
+}
+
+DWORD WINAPI GetFileAttributesWHook(LPCWSTR name) {
+	const std::wstring to = Lookup(name);
+	return g_attributesW(to.empty() ? name : to.c_str());
+}
+
+DWORD WINAPI GetFileAttributesAHook(LPCSTR name) {
+	if (!g_served.empty())
+		if (const std::wstring to = Lookup(FromAnsi(name).c_str()); !to.empty()) return g_attributesW(to.c_str());
+	return g_attributesA(name);
+}
+
+BOOL WINAPI GetFileAttributesExWHook(LPCWSTR name, GET_FILEEX_INFO_LEVELS level, LPVOID info) {
+	const std::wstring to = Lookup(name);
+	return g_attributesExW(to.empty() ? name : to.c_str(), level, info);
+}
+
+BOOL WINAPI GetFileAttributesExAHook(LPCSTR name, GET_FILEEX_INFO_LEVELS level, LPVOID info) {
+	if (!g_served.empty())
+		if (const std::wstring to = Lookup(FromAnsi(name).c_str()); !to.empty()) return g_attributesExW(to.c_str(), level, info);
+	return g_attributesExA(name, level, info);
+}
+
+HANDLE WINAPI FindFirstFileWHook(LPCWSTR name, LPWIN32_FIND_DATAW data) {
+	const std::wstring to = Lookup(name);
+	return g_findW(to.empty() ? name : to.c_str(), data);
+}
+
+HANDLE WINAPI FindFirstFileAHook(LPCSTR name, LPWIN32_FIND_DATAA data) {
+	if (!g_served.empty())
+		if (const std::wstring to = Lookup(FromAnsi(name).c_str()); !to.empty()) {
+			WIN32_FIND_DATAW w;
+			HANDLE h = g_findW(to.c_str(), &w);
+			if (h != INVALID_HANDLE_VALUE) { // the A caller gets the A form of the same entry
+				memcpy(data, &w, offsetof(WIN32_FIND_DATAW, cFileName));
+				WideCharToMultiByte(CP_ACP, 0, w.cFileName, -1, data->cFileName, MAX_PATH, nullptr, nullptr);
+				WideCharToMultiByte(CP_ACP, 0, w.cAlternateFileName, -1, data->cAlternateFileName, 14, nullptr, nullptr);
+			}
+			return h;
+		}
+	return g_findA(name, data);
+}
+
+HANDLE WINAPI FindFirstFileExWHook(LPCWSTR name, FINDEX_INFO_LEVELS level, LPVOID data, FINDEX_SEARCH_OPS op, LPVOID filter, DWORD flags) {
+	const std::wstring to = Lookup(name);
+	return g_findExW(to.empty() ? name : to.c_str(), level, data, op, filter, flags);
+}
+
+void Index(const std::wstring& game, const std::wstring& overlay, const std::vector<std::wstring>& paths) {
+	g_game = game;
+	g_overlay = Full(overlay.c_str());
+	g_prefix = Lower(Full(game.c_str()));
+	if (!g_prefix.empty() && g_prefix.back() != L'\\') g_prefix += L'\\';
+	g_served.clear();
+	for (std::wstring p : paths) {
+		for (auto& c : p)
+			if (c == L'/') c = L'\\';
+		while (!p.empty() && p[0] == L'\\') p.erase(0, 1);
+		if (!p.empty()) g_served[Lower(p)] = g_overlay + L"\\" + p;
+	}
+}
+
+template <class F> void Hook(F& real, F hook) { DetourAttach(reinterpret_cast<PVOID*>(&real), reinterpret_cast<PVOID>(hook)); }
+
+} // namespace
+
+void SetRedirect(const std::wstring& game, const std::wstring& overlay, const std::wstring* paths, size_t count) {
+	Index(game, overlay, std::vector<std::wstring>(paths, paths + count));
+}
+
+std::wstring Redirected(const std::wstring& path) { return Lookup(path.c_str()); }
+
+std::wstring Effective(const std::string& relative) {
+	std::wstring rel = Widen(relative);
+	for (auto& c : rel)
+		if (c == L'/') c = L'\\';
+	auto it = g_served.find(Lower(rel));
+	if (it != g_served.end()) return it->second;
+	return g_game + (g_game.empty() || g_game.back() == L'\\' ? L"" : L"\\") + rel;
+}
+
+size_t AttachRedirect(const std::wstring& game, const std::wstring& overlay) {
+	std::vector<std::wstring> paths;
+	for (const std::string& p : ReadOverlayIndex(overlay)) paths.push_back(Widen(p));
+	Index(game, overlay, paths);
+	if (g_served.empty() || Inside(game, g_overlay)) {
+		g_served.clear();
+		return 0;
+	}
+	// The kernel32 exports: Detours follows them to kernelbase, so the game, d3dx9 and the CRI middleware
+	// are all covered.
+	Hook(g_createFileW, CreateFileWHook);
+	Hook(g_createFileA, CreateFileAHook);
+	Hook(g_attributesW, GetFileAttributesWHook);
+	Hook(g_attributesA, GetFileAttributesAHook);
+	Hook(g_attributesExW, GetFileAttributesExWHook);
+	Hook(g_attributesExA, GetFileAttributesExAHook);
+	Hook(g_findW, FindFirstFileWHook);
+	Hook(g_findA, FindFirstFileAHook);
+	Hook(g_findExW, FindFirstFileExWHook);
+	return g_served.size();
+}
+
+} // namespace sfxt::patch
