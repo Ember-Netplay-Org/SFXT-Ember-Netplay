@@ -22,8 +22,9 @@
 //!   lowest free other seat.
 //! - RTT: each link has a hop rtt to the switch (0 on this PC). The rtt a receiver is told for
 //!   a member is the sum of both hops (a relayed pair crosses the host), 0 for itself. A
-//!   change of 2 ms or more since the receiver was last told is sent again (`update_rtt`, which
-//!   the caller runs at most once a second).
+//!   change of 2 ms or more since the receiver was last told is sent again (`update_rtts`,
+//!   which the caller runs at most once a second with every hop it measured, so a pair is
+//!   told at most once a sweep).
 use std::collections::{BTreeMap, HashMap};
 use std::net::SocketAddr;
 
@@ -238,17 +239,30 @@ impl Router {
         u16::try_from(sum).map_or(RTT_UNKNOWN - 1, |v| v.min(RTT_UNKNOWN - 1))
     }
 
-    /// The link's measured hop rtt. Seated: the MEMBER frames whose told rtt moved by
-    /// `RTT_RESEND_MS` or more, to whoever was told it.
+    /// One link's measured hop rtt (`update_rtts` with one hop).
     pub fn update_rtt(&mut self, client: ClientId, ms: u16) -> Vec<Out> {
-        self.hops.insert(client, ms);
-        if self.seat_of(client).is_none() {
+        self.update_rtts(&[(client, ms)])
+    }
+
+    /// The links' measured hop rtts, all taken first. Then the MEMBER frames whose told rtt
+    /// moved by `RTT_RESEND_MS` or more, to whoever was told it, once per (receiver, member)
+    /// for pairs touching a seated link among them.
+    pub fn update_rtts(&mut self, hops: &[(ClientId, u16)]) -> Vec<Out> {
+        for &(client, ms) in hops {
+            self.hops.insert(client, ms);
+        }
+        let updated: Vec<ClientId> = hops
+            .iter()
+            .map(|&(client, _)| client)
+            .filter(|&client| self.seat_of(client).is_some())
+            .collect();
+        if updated.is_empty() {
             return Vec::new();
         }
         let mut moved = Vec::new();
         for receiver in self.members.values() {
             for (&s, m) in &self.members {
-                if receiver.client != client && m.client != client {
+                if !updated.contains(&receiver.client) && !updated.contains(&m.client) {
                     continue;
                 }
                 let rtt = self.rtt_view(receiver.client, m);

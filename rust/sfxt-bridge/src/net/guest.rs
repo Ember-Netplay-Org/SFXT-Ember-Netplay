@@ -335,7 +335,7 @@ impl Guest {
 
     /// A TCP frame from the xlive for one of its streams, impaired here (the origin).
     fn stream_frame(&self, st: &mut GuestState, frame: Frame) {
-        let Some((conn, op, ends)) = frame_op(frame) else {
+        let Some((conn, op, ends)) = frame_op(frame).ok() else {
             return;
         };
         let (Some(stream), Some((seat, _))) = (st.streams.get(&conn), st.me) else {
@@ -349,7 +349,7 @@ impl Guest {
             st.streams.remove(&conn);
         }
         let GuestState { shaper, queues, .. } = st;
-        shaper.stream_op(queues, peer, (seat, peer), ops, op);
+        shaper.stream_item(queues, peer, (seat, peer), (ops, op), || send_op);
     }
 
     /// A datagram from the host for this guest's xlive or sidecar.
@@ -378,7 +378,10 @@ impl Guest {
 
     /// A datagram from this guest's xlive or sidecar to one seat, impaired here.
     fn send(&self, st: &mut GuestState, header: NetDatagram, payload: &[u8]) {
-        if let Some(due) = st.shaper.datagram(header.src, header.dst, header.kind) {
+        if let Some(due) = st
+            .shaper
+            .datagram(header.src, header.dst, class(header.kind))
+        {
             send_at(&self.conn, header.encode(payload), due, &self.oversize);
         }
     }
@@ -504,7 +507,7 @@ pub(super) async fn join(args: NetArgs) -> Result<(), Box<dyn Error>> {
     let (local, tcp) = Local::bind(args.link, args.base).await?;
     let guest = Arc::new(Guest {
         st: Mutex::new(GuestState {
-            shaper: Shaper::new(args.impair.clone(), args.seed),
+            shaper: Shaper::new(args.impair.clone(), args.seed, log),
             link: None,
             control: None,
             me: None,

@@ -26,7 +26,6 @@
 //!   short code or public list (both need the internet).
 use std::collections::{BTreeMap, HashMap};
 use std::error::Error;
-use std::hash::Hash;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -39,13 +38,13 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
-use crate::impair::{Arming, Config, DatagramClass, Impairer};
+use crate::impair::{Config, DatagramClass};
 use crate::link::{
     DatagramHeader, DatagramKind, DenyReason, Direction, Frame, FrameReader, LinkError, Member,
     TcpIncoming, TcpOpen, TcpSignal, ALL_OTHERS, BRIDGE_CONN_BIT, RTT_UNKNOWN,
 };
 use crate::local::{
-    emit, fine_timers, write_loop, LinkId, Local, LocalSink, Ordered, Stats, Write,
+    emit, fine_timers, impair_command, write_loop, LinkId, Local, LocalSink, Ordered, Shaper, Write,
 };
 use crate::quic_link::{
     self, NetDatagram, NetKind, Role, StreamEvent, StreamOp, StreamOpen, CLOSE_LEFT, OPEN_HEADER,
@@ -178,70 +177,9 @@ fn net_kind(kind: DatagramKind) -> Option<NetKind> {
 
 type Ops = mpsc::UnboundedSender<StreamOp>;
 
-/// The impairment at this origin and its STATS.
-struct Shaper {
-    impair: Impairer,
-    stats: Stats,
-    seed: u64,
-    start: Instant,
-}
-
-impl Shaper {
-    fn new(config: Config, seed: u64) -> Self {
-        if !config.rules.is_empty() {
-            log(&format!("impair {config} seed {seed}"));
-        }
-        Self {
-            impair: Impairer::new(config, seed, Arming::FirstGgpo),
-            stats: Stats::default(),
-            seed,
-            start: Instant::now(),
-        }
-    }
-
-    fn set(&mut self, config: Config) {
-        log(&format!("impair {config} seed {}", self.seed));
-        self.impair = Impairer::new(config, self.seed, Arming::FirstGgpo);
-    }
-
-    fn now_ms(&self) -> u64 {
-        self.start.elapsed().as_millis() as u64
-    }
-
-    fn at(&self, ms: u64) -> Instant {
-        self.start + Duration::from_millis(ms)
-    }
-
-    /// One datagram this origin sends: when it is due, or None: dropped.
-    fn datagram(&mut self, src: u8, dst: u8, kind: NetKind) -> Option<Instant> {
-        let now_ms = self.now_ms();
-        let decision = self.impair.datagram(src, dst, class(kind), now_ms);
-        let armed = self.impair.armed(src, dst);
-        self.stats.count(armed, decision, now_ms);
-        (!decision.drop).then(|| self.at(decision.due_ms))
-    }
-
-    /// One stream operation this origin sends to dst, in order behind the earlier ones on the
-    /// same queue.
-    fn stream_op<K: Hash + Eq>(
-        &mut self,
-        queues: &mut HashMap<K, Ordered<(Ops, StreamOp)>>,
-        key: K,
-        (src, dst): (u8, u8),
-        ops: Ops,
-        op: StreamOp,
-    ) {
-        let queue = queues.entry(key).or_insert_with(|| {
-            Ordered::new(|(ops, op): (Ops, StreamOp)| {
-                let _ = ops.send(op);
-            })
-        });
-        let now_ms = self.now_ms();
-        let due_ms = self.impair.stream_chunk(src, dst, now_ms, &mut queue.clock);
-        if let Some((ops, op)) = queue.push(self.at(due_ms), self.at(now_ms), (ops, op)) {
-            let _ = ops.send(op);
-        }
-    }
+/// Delivers a stream operation queued by `Shaper::stream_item`.
+fn send_op((ops, op): (Ops, StreamOp)) {
+    let _ = ops.send(op);
 }
 
 /// A datagram to the peer when it is due.
@@ -267,16 +205,19 @@ fn event_frame(conn: u32, event: StreamEvent) -> (Frame, bool) {
     }
 }
 
-/// What a TCP frame asks of the connection's stream, and whether it ends it. None: not a
-/// stream operation (OPEN, INCOMING).
-fn frame_op(frame: Frame) -> Option<(u32, StreamOp, bool)> {
-    Some(match frame {
+/// What a TCP frame asks of the connection's stream, and whether it ends it. Err: not a
+/// stream operation (OPEN, INCOMING), the frame back.
+// The Err is the input moved back to the caller, not an error built here: its size is the
+// frame's either way.
+#[allow(clippy::result_large_err)]
+fn frame_op(frame: Frame) -> Result<(u32, StreamOp, bool), Frame> {
+    Ok(match frame {
         Frame::Tcp(TcpSignal::Accepted, conn) => (conn, StreamOp::Answer(true), false),
         Frame::Tcp(TcpSignal::Refused, conn) => (conn, StreamOp::Answer(false), true),
         Frame::TcpData { conn, bytes } => (conn, StreamOp::Data(bytes), false),
         Frame::Tcp(TcpSignal::Fin, conn) => (conn, StreamOp::Fin, false),
         Frame::Tcp(TcpSignal::Reset, conn) => (conn, StreamOp::Reset, true),
-        _ => return None,
+        other => return Err(other),
     })
 }
 
@@ -335,17 +276,6 @@ async fn open_header(first: [u8; 2], recv: &mut RecvStream) -> Option<StreamOpen
 
 fn refuse_stream(mut send: SendStream) {
     let _ = send.reset(VarInt::from_u32(0));
-}
-
-/// `!impair <cfg>` (I5): the origin's new config; its counters start again.
-fn impair_command(shaper: &mut Shaper, line: &str) {
-    let Some(cfg) = line.strip_prefix("!impair") else {
-        return;
-    };
-    match Config::parse(cfg) {
-        Ok(config) => shaper.set(config),
-        Err(e) => log(&format!("!impair{cfg}: {e}")),
-    }
 }
 
 // ----------------------------------------------------------------------------------------
@@ -456,16 +386,16 @@ mod tests {
     fn stream_frames_and_events_pair_up() {
         assert_eq!(
             frame_op(Frame::Tcp(TcpSignal::Refused, 3)),
-            Some((3, StreamOp::Answer(false), true))
+            Ok((3, StreamOp::Answer(false), true))
         );
         assert_eq!(
             frame_op(Frame::TcpData {
                 conn: 4,
                 bytes: vec![1]
             }),
-            Some((4, StreamOp::Data(vec![1]), false))
+            Ok((4, StreamOp::Data(vec![1]), false))
         );
-        assert_eq!(frame_op(Frame::Bye), None);
+        assert_eq!(frame_op(Frame::Bye), Err(Frame::Bye));
         assert_eq!(
             event_frame(5, StreamEvent::Reset),
             (Frame::Tcp(TcpSignal::Reset, 5), true)
