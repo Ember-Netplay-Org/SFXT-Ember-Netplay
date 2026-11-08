@@ -1258,7 +1258,8 @@ int NetSimUpdate(void* systemPtr) {
 	__asm fldcw simCw;
 	const unsigned outsideCsr = _mm_getcsr();
 	_mm_setcsr(kSimMxcsr);
-	g_stubSounds = NetplayBattle();
+	static const bool labStubs = getenv("SFXT_LAB_STUBS") != nullptr; // the lab with netplay's sound stubs
+	g_stubSounds = NetplayBattle() || (labStubs && g_netBattle);
 	int result = g_update(systemPtr);
 	g_stubSounds = false;
 	_mm_setcsr(outsideCsr);
@@ -1788,6 +1789,24 @@ int LabFrame(void* systemPtr, int depth) {
 		if (const char* only = getenv("SFXT_LAB_RESTORE")) // experiment: put these components back as the restored frame had them
 			for (size_t i = 0; i < components.size() && i < componentData.size(); ++i)
 				if (strstr(only, components[i].first)) memcpy(components[i].second, componentData[i].data(), kComponentSize);
+		// SFXT_LAB_MISPREDICT=1: as GGPO, the frames first ran on a prediction (P2's last input held),
+		// then are rolled back and run on what came; the result must still be the live run's.
+		static const bool mispredict = getenv("SFXT_LAB_MISPREDICT") != nullptr;
+		if (mispredict) {
+			const DWORD held = inputs[(start - 1 + inputs.size()) % inputs.size()][1];
+			int differ = 0;
+			for (int f = start; f <= frame; ++f) {
+				if (f != start) save(f);
+				differ += inputs[f % inputs.size()][1] != held;
+				g_ggpoPads = {inputs[f % inputs.size()][0], held, 0, 0};
+				g_ggpoInject = g_resimulating = true;
+				NetSimUpdate(systemPtr);
+				g_ggpoInject = g_resimulating = false;
+			}
+			static int mispredicted;
+			if (differ && ++mispredicted % 100 == 0) Log("lab: %d checks ran on a misprediction first", mispredicted);
+			RestoreFrame(static_cast<DWORD>(start));
+		}
 		std::string componentDiff; // dwords of each component the restore left different
 		for (size_t i = 0; i < components.size() && i < componentData.size(); ++i) {
 			std::string offs;
