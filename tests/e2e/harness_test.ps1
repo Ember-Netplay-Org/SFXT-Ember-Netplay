@@ -243,9 +243,8 @@ Case 'plans: hub seats per instance, bridge guests join by ticket, per-seat impa
 # hub's cmd.exe and bridge, each launcher (from <run>\iN\bin, with --game), and the launcher's SFTK (from the game
 # dir). Matching on them, not on names and start times, keeps out the bridges other tests in the same ctest run start.
 function Get-ProcessesNaming([string]$Marker) {
-    @(Get-CimInstance Win32_Process | Where-Object {
-        ($_.ExecutablePath -and $_.ExecutablePath.Contains($Marker, 'OrdinalIgnoreCase')) -or
-        ($_.CommandLine -and $_.CommandLine.Contains($Marker, 'OrdinalIgnoreCase')) })
+    # The marker is sfxt-dryrun-<pid>-<8 hex>: no _, %, [, quote or backslash, so it needs no WQL escaping.
+    @(Get-CimInstance Win32_Process -Filter "CommandLine LIKE '%$Marker%' OR ExecutablePath LIKE '%$Marker%'")
 }
 
 Case 'Invoke-E2e.ps1 -DryRun two-hub matches tests/e2e/expected/two-hub-dryrun.txt' {
@@ -254,7 +253,7 @@ Case 'Invoke-E2e.ps1 -DryRun two-hub matches tests/e2e/expected/two-hub-dryrun.t
     $tmp = Join-Path ([IO.Path]::GetTempPath()) $marker
     try {
         # The check sees a process that names the marker (a control, so a broken check cannot pass by finding nothing).
-        $probe = Start-Process -FilePath $env:ComSpec -ArgumentList '/d', '/c', "ping -n 30 127.0.0.1 >nul & rem $marker" -WindowStyle Hidden -PassThru
+        $probe = Start-Process -FilePath $env:ComSpec -ArgumentList '/d', '/k', "rem $marker" -WindowStyle Hidden -PassThru
         try {
             $seen = $false
             for ($n = 0; $n -lt 50 -and -not $seen; $n++) {
@@ -263,7 +262,6 @@ Case 'Invoke-E2e.ps1 -DryRun two-hub matches tests/e2e/expected/two-hub-dryrun.t
             }
             Assert $seen "the process check does not see pid $($probe.Id), which names $marker"
         } finally {
-            Get-CimInstance Win32_Process -Filter "ParentProcessId=$($probe.Id)" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
             Stop-Process -Id $probe.Id -Force -ErrorAction SilentlyContinue
             $probe.WaitForExit(5000) | Out-Null
         }
