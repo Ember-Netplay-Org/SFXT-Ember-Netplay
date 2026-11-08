@@ -53,3 +53,20 @@ if(BUILD_TESTING)
     target_compile_definitions(SfxtUiLab PRIVATE SF4E_LAB_ASSET_ROOT="${CMAKE_SOURCE_DIR}/assets/selection")
     target_link_libraries(SfxtUiLab PRIVATE sf4e_ui "d3d9" "xinput" "shell32")
 endif()
+
+# Each work package adds its targets and sources in its own cmake/sfxt_<NN>_<name>.cmake, included here in NN order,
+# so packages built in parallel never edit this file (docs/design/online/BUILD_PLAN.md §5).
+set(SFXT_ROOT "${CMAKE_CURRENT_SOURCE_DIR}")
+file(GLOB SFXT_MODULES CONFIGURE_DEPENDS "${SFXT_ROOT}/cmake/sfxt_*.cmake")
+list(SORT SFXT_MODULES)
+foreach(module IN LISTS SFXT_MODULES)
+    include("${module}")
+endforeach()
+
+# SFxT's own tests (tests/), without Ember's ~200: scripts/test.ps1 turns them on and runs them with
+# ctest --test-dir out\sfxt.
+option(SFXT_BUILD_TESTS "SFxT tests" OFF)
+if(SFXT_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()
