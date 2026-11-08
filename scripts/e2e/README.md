@@ -62,8 +62,20 @@ interactive desktop).
   `%LOCALAPPDATA%\CrashDumps` for our pids. `artifacts.json` records the symbols zip beside the package, so a
   run's dumps can be matched to their PDBs (package CR).
 - **Bridge STATS in bridge scenarios.** The sidecar spawns the bridge, and nothing writes its stdout to
-  `<data>\bridge.log` yet, which is where the verdict looks. An impaired bridge cell fails `bridge stats` until
-  SC1/BR2 tee it there. Hub scenarios capture `hub.log` themselves.
+  `<data>\bridge.log` yet, which is where the verdict looks. An impaired bridge cell fails `bridge stats` (a gate,
+  exit 1) until both producers land, and that is on purpose: STATS is the proof that the shim ran (TEST_PLAN
+  §4.3, Bridge). The owners, as items in BUILD_PLAN: **BR2** prints the I5 `STATS` line at exit (the bridge has
+  none yet), and **SC2** (the open package after SC1 in the Sidecar chain) appends every bridge stdout line to
+  `instance::DataPath(L"bridge.log")`. The tee is harness-only and does not change I5's format. Hub scenarios
+  capture `hub.log` themselves. Turning a missing STATS line into a `validity` check (exit 2) instead would be the
+  owner's call and needs this note changed first; it is not done.
+- **Bridge STATS per origin.** I7 applies a rule at its origin bridge, so each bridge's STATS are judged by the
+  rules whose origin is that bridge's seat (`i<n> bridge` = seat n; the hub answers for `*`). A seat with an
+  impairing rule and no STATS fails `seat <n> bridge stats`. One STATS line counts every link of its bridge, so a
+  rule for one target seat (`0:delay=150`) gets a delay/loss band only with two members; with more it is info.
+- **asym-150.** "One member 150 ms, the others 0", both directions through `to=` rules on the others (TEST_PLAN
+  §4.2 and §5.5), per player count: it runs in `two-rollback`, `three-rollback-spect` and `four-rollback`. At two
+  members it is the same as 150 ms everywhere by construction; it stays there knowingly as that duplicate.
 - **Seats.** The hub seats instance n at n (`SFXT_SEAT`). In bridge mode the verdict uses the `online: seat`
   line and otherwise assumes join order equals instance order.
 - **I10 seat lists** (`machines <seats> spectators <seats>`) have no fixed format in the plan. The verdict reads
