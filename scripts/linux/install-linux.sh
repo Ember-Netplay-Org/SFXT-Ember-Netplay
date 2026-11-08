@@ -2,7 +2,8 @@
 # Installs or updates SFxT Ember Netplay for Street Fighter X Tekken under Proton (Linux, Steam Deck). Run it again to
 # update. Ported from SF4 Ember's scripts/install-linux.sh; see docs/guides/LINUX.md.
 #
-#   install-linux.sh [options] [version]     version: 1.0.0, nightly, or latest (default: the newest build)
+#   install-linux.sh [options] [version]     version: 1.0.0, nightly, or latest (default: the newest numbered build,
+#                                            else the nightly)
 #
 #   --zip FILE        install this package instead of downloading one (its SHA256SUMS beside it is checked if present)
 #   --game-dir DIR    a Community (non-Steam) install: the folder with SFTK.exe. Without it, the Steam game (209120)
@@ -89,7 +90,8 @@ WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 release_assets() {
 	# Prints "<zip url> <sums url>" for the release asked for. Every build is a prerelease, so "latest" is the newest
-	# one GitHub lists (its /releases/latest skips prereleases).
+	# one GitHub lists (its /releases/latest skips prereleases) other than the nightly, which CI recreates every night
+	# (so it is nearly always first) and stops playing online 7 days after it was built. Only a repo with nothing else gets the nightly.
 	local api=https://api.github.com/repos/$REPO/releases
 	case $VERSION in
 		latest) curl -fsSL "$api?per_page=10" ;;
@@ -98,7 +100,11 @@ release_assets() {
 	esac | python3 -I -c '
 import json, re, sys
 data = json.load(sys.stdin)
-release = next((r for r in data if not r.get("draft")), None) if isinstance(data, list) else data
+if isinstance(data, list):
+    built = [r for r in data if not r.get("draft")]
+    release = next((r for r in built if r.get("tag_name") != "nightly"), built[0] if built else None)
+else:
+    release = data
 assets = {a["name"]: a["browser_download_url"] for a in (release or {}).get("assets", [])}
 zips = [n for n in assets if re.fullmatch(r"sfxt-ember-.+\.zip", n) and not n.endswith("-symbols.zip")]
 sums = [n for n in assets if n.endswith("-SHA256SUMS.txt")]
@@ -151,7 +157,7 @@ EXE=$DEST/$LAUNCHER
 
 # 5. The Steam entry. The launcher gets the game's folder: inside Proton it cannot read the Linux Steam libraries.
 GAME_ARG="--game \"$(wine_path "$GAME_DIR")\""
-# The pictures: from the package once it carries them, else from this checkout (assets/brand).
+# The pictures: from the package (assets/brand, see package.ps1), else from this checkout.
 BRAND=
 for d in "$DEST/assets/brand" "$HERE/../../assets/brand"; do [ -f "$d/sfxt-ember-icon.png" ] && BRAND=$(realpath "$d") && break; done
 if [ -z "$BRAND" ] && [ -n "$ZIP" ] && [ -f "$SRC/assets/brand/sfxt-ember-icon.png" ]; then BRAND=$SRC/assets/brand; fi
