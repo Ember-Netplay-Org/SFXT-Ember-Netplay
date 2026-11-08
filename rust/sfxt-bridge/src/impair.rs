@@ -401,12 +401,16 @@ impl Impairer {
 
     /// Seats are 0..5 (I1). Anything else is a caller bug that would share another
     /// link's counters, so it stops here rather than make a plausible wrong network.
-    fn link(&mut self, src: u8, dst: u8) -> &mut LinkState {
+    fn index(src: u8, dst: u8) -> usize {
         assert!(
             src < MAX_SEATS && dst < MAX_SEATS,
             "impair: seat {src}->{dst} out of range"
         );
-        &mut self.links[Self::link_id(src, dst) as usize]
+        Self::link_id(src, dst) as usize
+    }
+
+    fn link(&mut self, src: u8, dst: u8) -> &mut LinkState {
+        &mut self.links[Self::index(src, dst)]
     }
 
     pub fn arm(&mut self, src: u8, dst: u8, now_ms: u64) {
@@ -414,8 +418,8 @@ impl Impairer {
         link.armed_at_ms.get_or_insert(now_ms);
     }
 
-    pub fn armed(&mut self, src: u8, dst: u8) -> bool {
-        self.link(src, dst).armed_at_ms.is_some()
+    pub fn armed(&self, src: u8, dst: u8) -> bool {
+        self.links[Self::index(src, dst)].armed_at_ms.is_some()
     }
 
     /// One datagram from src to dst at now_ms: dropped, or due at due_ms (datagrams
