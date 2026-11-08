@@ -116,8 +116,12 @@ struct Build {
 // <data dir>\\sfxt.log (SFXT_DATA_DIR, else %APPDATA%\\sfxt: instance::DataDir), one line per call (Sidecar.cxx).
 void Log(const char* fmt, ...);
 
-// Match setup hooks (Match.cxx); call inside the sidecar's Detours transaction.
+// Match setup hooks (Match.cxx); call inside the sidecar's Detours transaction. The fast boot ones too (SFXT_FAST_BOOT,
+// docs/design/online/FAST_BOOT.md).
 void AttachMatchHooks();
+// The title waits for Start this frame (its titleWait or vf38 state runs): fast boot arms its press. True while that
+// press is still to come and the attract countdown is frozen; the title then runs although an early room pauses it.
+bool FastBootAtTitle();
 // Netplay over the Iroh bridge (Sidecar.cxx). Host prints a ticket, Join takes one.
 void NetHost();
 void NetJoin(const char* ticket);

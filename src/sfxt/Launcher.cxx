@@ -10,7 +10,10 @@
 // is built from the player's own files and the reference folder named once with --patch-reference. The
 // sidecar serves it; the game folder is never written.
 //
-// SfxtLauncher.exe [--game <folder>|<SFTK.exe>] [--patch-reference <folder>] [--no-patch]
+// Fast boot (FAST_BOOT.md, default on): the game goes straight to the main menu. --fast-boot on|off saves the player's
+// choice as SFXT_FAST_BOOT=1|0 in sfxt.env beside the launcher, for this start and the next ones.
+//
+// SfxtLauncher.exe [--game <folder>|<SFTK.exe>] [--patch-reference <folder>] [--no-patch] [--fast-boot on|off]
 #include <windows.h>
 #include <shellapi.h>
 
@@ -25,6 +28,7 @@
 
 #include <detours/detours.h>
 
+#include "FastBoot.hxx"
 #include "patch/Patch.hxx"
 
 namespace {
@@ -152,8 +156,15 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 	wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
 	std::wstring reference;
 	bool usePatch = true;
+	const char* fastBoot = nullptr; // --fast-boot: "1" or "0" for sfxt.env
 	for (int i = 1; i < argc; i++) {
 		if (!wcscmp(argv[i], L"--patch-reference")) reference = i + 1 < argc ? argv[++i] : L"";
+		else if (!wcscmp(argv[i], L"--fast-boot")) {
+			const wchar_t* value = i + 1 < argc ? argv[++i] : L"";
+			if (!wcscmp(value, L"on")) fastBoot = "1";
+			else if (!wcscmp(value, L"off")) fastBoot = "0";
+			else Log(L"--fast-boot %s: expected on or off, setting left as it is", value);
+		}
 		else if (!wcscmp(argv[i], L"--no-patch")) usePatch = false;
 		else exe = wcscmp(argv[i], L"--game") ? argv[i] : i + 1 < argc ? argv[++i] : L"";
 	}
@@ -190,6 +201,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 	// sfxt.env beside the launcher: KEY=VALUE lines set before the game starts, for
 	// machines where a launch line can't carry them (a Steam shortcut on the Deck).
 	std::string env = std::string(dll, strrchr(dll, '\\') + 1 - dll) + "sfxt.env";
+	if (fastBoot) {
+		const std::wstring path = std::wstring(self) + L"sfxt.env"; // the same file, by its wide name
+		const std::string text = sfxt::fastboot::SetEnvValue(ReadText(path), "SFXT_FAST_BOOT", fastBoot);
+		if (sfxt::patch::WriteFileAtomic(path, std::vector<uint8_t>(text.begin(), text.end()))) Log(L"fast boot %hs saved in sfxt.env", *fastBoot == '1' ? "on" : "off");
+		else Log(L"fast boot: could not write %s", path.c_str());
+	}
 	if (FILE* f = fopen(env.c_str(), "r")) {
 		char line[512];
 		while (fgets(line, sizeof line, f)) {

@@ -30,6 +30,7 @@
 #include <detours/detours.h>
 
 #include "EmberNetClient.hxx"
+#include "FastBoot.hxx"
 #include "Instance.hxx"
 #include "Room.hxx"
 #include "Sfxt.hxx"
@@ -149,10 +150,53 @@ void LogFlow(const BYTE* message, const BYTE* state, const BYTE* kind) {
 	last = std::move(line);
 }
 
+// Fast boot (FastBoot.hxx, FAST_BOOT.md §6). g_fastBootPress is done from the start when fast boot is off.
+bool g_fastBoot, g_countdownFrozen;
+fastboot::Press g_fastBootPress;
+
+// Seconds since this process was created (the player's wait from the launcher's start).
+double SecondsSinceStart() {
+	FILETIME created, exited, kernel, user, now;
+	if (!GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user)) return 0;
+	GetSystemTimeAsFileTime(&now);
+	auto ticks = [](const FILETIME& t) { return (static_cast<unsigned long long>(t.dwHighDateTime) << 32) | t.dwLowDateTime; };
+	return static_cast<double>(ticks(now) - ticks(created)) / 1e7;
+}
+
+// H1: AutoSave's Next takes Opening's Next row (to Title, with its fades): no logos, no opening movie. Advertise
+// leaving ends the boot's press.
+const void* FastBootRow(const BYTE* message, void* map, const BYTE* state, const BYTE* kind) {
+	if (fastboot::SkipsIntro(Code(state), Code(kind), Code(message))) {
+		static const GameString next(fastboot::kIntroSkip.message), opening(fastboot::kIntroSkip.state), transit(fastboot::kIntroSkip.kind);
+		const void* row = g_flowRow(reinterpret_cast<const BYTE*>(&next), map, reinterpret_cast<const BYTE*>(&opening),
+		                            reinterpret_cast<const BYTE*>(&transit));
+		if (static bool logged; !logged) {
+			logged = true;
+			Log(row ? "fastboot: AutoSave Next -> Title (logos, opening skipped)" : "fastboot: no Opening Next row, the logos run");
+		}
+		return row; // null: the stock row
+	}
+	if (g_fastBootPress.Pending()) switch (fastboot::LeavesAdvertise(Code(state), Code(kind), Code(message))) {
+		case fastboot::Leave::MainMenu:
+			Log("fastboot: main menu after %.1f s (%d Start press%s)", SecondsSinceStart(), g_fastBootPress.Presses(),
+			    g_fastBootPress.Presses() == 1 ? "" : "es");
+			g_fastBootPress.Done();
+			break;
+		case fastboot::Leave::Invitation:
+			Log("fastboot: invitation after %.1f s", SecondsSinceStart());
+			g_fastBootPress.Done();
+			break;
+		case fastboot::Leave::No: break;
+		}
+	return nullptr;
+}
+
 // Versus Launch (main menu) and Change Character (result screen) take the stage select's
 // Next row instead: on to the VS screen.
 const void* __fastcall FlowRowHook(const BYTE* message, void* map, const BYTE* state, const BYTE* kind) {
 	LogFlow(message, state, kind);
+	if (g_fastBoot)
+		if (const void* row = FastBootRow(message, map, state, kind)) return row;
 	if (g_forcing && ((Is(state, "VersusMode") && Is(message, "Init")) || (Is(state, "VersusBattle") && Is(message, "CharaSelect")))) {
 		static const GameString next("Next"), stageSelect("VersusStageSelect"), transit("Transit");
 		Log("match: %s %s skips the select screens", Code(state), Code(message));
@@ -437,6 +481,56 @@ constexpr DWORD kConfirm = 0x40;
 constexpr DWORD kStart = 0x4000; // pause (pad log: pressed, then the battle froze)
 
 void EnterVersusNow(DWORD* entry);
+void Press(DWORD* entry, DWORD mask);
+
+// The pad manager's input devices (OnlineBuild::padDevices / padAssign): a getter of the static std::vector<Device*>,
+// and the assign PadPressed uses when an unassigned device presses (eax manager, ecx menu pad, stack device; ret 4).
+using PadDevicesFn = void*(__cdecl*)();
+PadDevicesFn g_padDevices;
+uintptr_t g_padAssign;
+
+void AssignPad(BYTE* manager, int pad, int device) {
+	uintptr_t fn = g_padAssign;
+	__asm {
+		push device
+		mov eax, manager
+		mov ecx, pad
+		call dword ptr [fn]
+	}
+}
+
+// Menu pad 0 gets the device the player most likely holds (fastboot::PickDevice); -1 when there is none.
+int GiveFirstPadADevice(BYTE* manager) {
+	if (!g_padDevices || !g_padAssign) return -1;
+	auto* list = static_cast<void* const*>(g_padDevices()); // MSVC vector: begin, end
+	auto* begin = static_cast<void* const*>(list[0]);
+	auto* end = static_cast<void* const*>(list[1]);
+	const size_t count = begin && end > begin ? static_cast<size_t>(end - begin) : 0;
+	std::vector<std::string> names;
+	for (size_t i = 0; i < count; ++i) names.emplace_back(begin[i] ? ClassName(begin[i]) : "");
+	const int device = fastboot::PickDevice(names.data(), names.size());
+	std::string all;
+	for (size_t i = 0; i < names.size(); ++i) all += (i ? ", " : "") + std::to_string(i) + " " + names[i];
+	Log("fastboot: no menu pad has a device; pad 0 gets device %d of [%s]", device, all.c_str());
+	if (device >= 0) AssignPad(manager, 0, device);
+	return device;
+}
+
+// H2: the boot's Start, on the first pad with a device, for one frame (held, pressed, repeat), the way a player's
+// press reaches the title. The title's own code then makes that pad the controller and starts the save load. At the
+// first title no pad has a device (the game gives one to the pad a device's Start reaches), so pad 0 gets one first.
+void FastBootPress(BYTE* manager) {
+	if (!g_fastBootPress.Armed()) return;
+	auto* entry = reinterpret_cast<DWORD*>(manager);
+	int devices[4];
+	for (int i = 0; i < 4; ++i) devices[i] = static_cast<int>(entry[i * kPadEntry / 4]);
+	int pad = fastboot::PickPad(devices);
+	if (pad < 0 && GiveFirstPadADevice(manager) >= 0 && static_cast<int>(entry[0]) >= 0) pad = 0;
+	if (pad < 0) return; // no device yet: armed until one shows
+	Press(entry + pad * kPadEntry / 4, fastboot::kStartButton);
+	g_fastBootPress.Taken();
+	Log("fastboot: Start at the title (pad %d, device %d, press %d)", pad, static_cast<int>(entry[pad * kPadEntry / 4]), g_fastBootPress.Presses());
+}
 
 void __stdcall PadUpdateHook(BYTE* manager) {
 	g_padUpdate(manager);
@@ -463,6 +557,7 @@ void __stdcall PadUpdateHook(BYTE* manager) {
 	}
 	if (g_holdPads)
 		for (int i = 0; i < 4; ++i) memset(entry + i * kPadEntry / 4 + 1, 0, kPadEntry - 4);
+	FastBootPress(manager); // after the hold: the boot's press goes ahead while an early room (SFXT_ROOM) is open
 	// SFXT_PRESS=1 (unattended tests): <data dir>\press.txt holds a hex button mask (each e2e instance has its own
 	// SFXT_DATA_DIR); it is pressed on pad 0 for 6 frames and the file removed. No window focus needed.
 	static const bool pressFile = getenv("SFXT_PRESS") != nullptr;
@@ -622,7 +717,59 @@ void EnterVersusNow(DWORD* entry) {
 	g_cursorOnOnline = false;
 }
 
+// Advertise::Title vf38 (a user is signed in): it waits for Start as titleWait does, without a countdown.
+using TitleStateFn = void(__fastcall*)(void* title, void* edx, void* slot);
+TitleStateFn g_titlePressWait;
+void __fastcall TitlePressWaitHook(void* title, void* edx, void* slot) {
+	FastBootAtTitle();
+	g_titlePressWait(title, edx, slot);
+}
+
+// H4: every dialog the game opens, by id (ID_DLG_SRG_0102 "create new save data?", ID_DLG_DLC_0000, ...), for the
+// e2e harness and the first-start checks. Thiscall on the dialog manager with 12 stack arguments (ret 30h).
+using DialogOpenFn = void*(__fastcall*)(void* self, void* edx, uintptr_t a1, const BYTE* id, uintptr_t a3, uintptr_t a4, uintptr_t a5,
+                                        uintptr_t a6, uintptr_t a7, uintptr_t a8, uintptr_t a9, uintptr_t a10, uintptr_t a11, uintptr_t a12);
+DialogOpenFn g_dialogOpen;
+void* __fastcall DialogOpenHook(void* self, void* edx, uintptr_t a1, const BYTE* id, uintptr_t a3, uintptr_t a4, uintptr_t a5, uintptr_t a6,
+                                uintptr_t a7, uintptr_t a8, uintptr_t a9, uintptr_t a10, uintptr_t a11, uintptr_t a12) {
+	if (id) Log("dialog: %s", Code(id));
+	return g_dialogOpen(self, edx, a1, id, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12);
+}
+
+void AttachFastBoot() {
+	g_fastBoot = fastboot::Enabled(getenv("SFXT_FAST_BOOT"));
+	Log("fastboot: %s", g_fastBoot ? "on" : "off");
+	if (!g_fastBoot) g_fastBootPress.Done();
+	const OnlineBuild* online = FindOnlineBuild(g_build->name);
+	if (!online) {
+		if (g_fastBoot) Log("fastboot: no %s addresses: no signed-in title press, the attract demo stays", g_build->name);
+		return;
+	}
+	g_dialogOpen = reinterpret_cast<DialogOpenFn>(Rebase(online->dialogOpen));
+	DetourAttach(reinterpret_cast<PVOID*>(&g_dialogOpen), reinterpret_cast<PVOID>(DialogOpenHook));
+	if (!g_fastBoot) return;
+	g_padDevices = reinterpret_cast<PadDevicesFn>(Rebase(online->padDevices));
+	g_padAssign = Rebase(online->padAssign);
+	g_titlePressWait = reinterpret_cast<TitleStateFn>(Rebase(online->titlePressWait));
+	DetourAttach(reinterpret_cast<PVOID*>(&g_titlePressWait), reinterpret_cast<PVOID>(TitlePressWaitHook));
+	switch (fastboot::FreezeCountdown(reinterpret_cast<uint8_t*>(Rebase(online->fastBootCountdown)))) {
+	case fastboot::Countdown::Frozen:
+	case fastboot::Countdown::AlreadyFrozen:
+		g_countdownFrozen = true;
+		Log("fastboot: title countdown frozen (no attract demo)");
+		break;
+	case fastboot::Countdown::Unknown: Log("fastboot: countdown bytes differ, demo not disabled"); break;
+	case fastboot::Countdown::PatchFailed: Log("fastboot: countdown patch failed (error %lu), demo not disabled", GetLastError()); break;
+	}
+}
+
 } // namespace
+
+bool FastBootAtTitle() {
+	if (!g_fastBoot) return false;
+	g_fastBootPress.AtTitle();
+	return g_fastBootPress.Pending() && g_countdownFrozen;
+}
 
 void HoldMenuPads(bool hold) {
 	if (hold) g_holdPads = true;
@@ -690,6 +837,7 @@ void AttachMatchHooks() {
 	DetourAttach(reinterpret_cast<PVOID*>(&g_finished), reinterpret_cast<PVOID>(FinishedHook));
 	g_flowRow = reinterpret_cast<FlowRowFn>(Rebase(g_build->flowRow));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_flowRow), reinterpret_cast<PVOID>(FlowRowHook));
+	AttachFastBoot();
 	g_requestCreate = reinterpret_cast<RequestCreateFn>(Rebase(g_build->versusRequestCreate));
 	g_charaInit = reinterpret_cast<CharaInitFn>(Rebase(g_build->charaInit));
 	g_charaCode = reinterpret_cast<CodeFn>(Rebase(g_build->charaCode));
