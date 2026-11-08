@@ -2692,6 +2692,8 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
 			GetModuleFileNameW(self, overlay, MAX_PATH);
 			if (wchar_t* slash = wcsrchr(overlay, L'\\')) wcscpy_s(slash + 1, MAX_PATH - (slash + 1 - overlay), L"patch\\overlay");
 		}
+		if (const char* log = getenv("SFXT_PATCH_LOG"); log && atoi(log)) // the first 200 served opens
+			patch::SetRedirectLog([](const wchar_t* from, const wchar_t* to) { Log("patch: served %ls <- %ls", from, to); });
 		DetourTransactionBegin();
 		DetourUpdateThread(GetCurrentThread());
 		const size_t served = patch::AttachRedirect(game, overlay);
