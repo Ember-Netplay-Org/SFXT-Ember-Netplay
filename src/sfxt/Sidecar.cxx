@@ -840,7 +840,7 @@ std::mutex g_peerMutex;
 // (from 0) the bridge itself ended. A peer's own lines never start with "!".
 std::deque<std::pair<int, std::string>> g_peerLines;
 std::atomic<int> g_bridgeGen; // the running bridge's: an ended one's reader queues nothing more
-bool g_bridgeConnected;
+std::atomic<bool> g_bridgeConnected; // the reader thread and the game thread write it, the UI reads it
 bool g_bridgeHost; // the running bridge hosts
 bool g_bridgeNative; // the running bridge is the native form (it prints its ticket on its own, later)
 // The running native bridge printed "LINK ": it took its command line. One that exits before that is too old for it.
