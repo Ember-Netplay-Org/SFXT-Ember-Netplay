@@ -53,7 +53,7 @@ void Prepare(IDirect3DDevice9* device, float height) {
         g_device = device;
     }
     // The V2 scale rule: the picture's height over 1080 lines, never below 1.
-    if (sf4e::ui::ApplyTheme((std::max)(1.f, height / 1080), 1.f, true)) ImGui_ImplDX9_InvalidateDeviceObjects();
+    if (sf4e::ui::ApplyTheme((std::max)(1.f, height / 1080), 1.f)) ImGui_ImplDX9_InvalidateDeviceObjects();
     g_art->Pump();
     FeedPad();
 }
