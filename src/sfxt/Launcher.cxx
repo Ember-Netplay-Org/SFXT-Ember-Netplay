@@ -10,6 +10,11 @@
 // is built from the player's own files and the reference folder named once with --patch-reference. The
 // sidecar serves it; the game folder is never written.
 //
+// The game gets Ember's xlive.dll (beside this launcher) in place of the one in its folder: it is started suspended,
+// its xlive.dll import is pointed at ours (XliveRedirect.hxx), then it runs. SFXT_XLIVE=game keeps the game's own.
+//
+// The log is <data dir>\sfxt-launcher.log (SFXT_DATA_DIR, else %APPDATA%\sfxt, as the sidecar's and xlive's).
+//
 // SfxtLauncher.exe [--game <folder>|<SFTK.exe>] [--patch-reference <folder>] [--no-patch]
 #include <windows.h>
 #include <shellapi.h>
@@ -25,6 +30,7 @@
 
 #include <detours/detours.h>
 
+#include "XliveRedirect.hxx"
 #include "patch/Patch.hxx"
 
 namespace {
@@ -131,6 +137,64 @@ void LinePatch(const std::wstring& game, const std::wstring& self, std::wstring 
 	                   r.missingPaths.empty() ? "" : r.missingPaths[0].c_str());
 }
 
+std::wstring Environment(const wchar_t* name) {
+	wchar_t value[MAX_PATH];
+	const DWORD n = GetEnvironmentVariableW(name, value, MAX_PATH);
+	return n && n < MAX_PATH ? std::wstring(value, n) : std::wstring();
+}
+
+// sfxt.env beside the launcher: KEY=VALUE lines set before the game starts, for machines where a launch line can't
+// carry them (a Steam shortcut on the Deck, the e2e harness's instances).
+void ReadEnvFile(const std::wstring& self) {
+	FILE* f = _wfopen((self + L"sfxt.env").c_str(), L"r");
+	if (!f) return;
+	char line[512];
+	while (fgets(line, sizeof line, f)) {
+		line[strcspn(line, "\r\n")] = 0;
+		if (char* eq = strchr(line, '=')) {
+			*eq = 0;
+			if (*line && *line != '#') SetEnvironmentVariableA(line, eq + 1);
+		}
+	}
+	fclose(f);
+}
+
+// The launcher's log, in the data dir the sidecar and xlive use (BUILD_PLAN I11): SFXT_DATA_DIR, else %APPDATA%\sfxt.
+// Every missing folder is made, since SFXT_DATA_DIR may be a fresh e2e run folder.
+void OpenLog() {
+	std::wstring dir = Environment(L"SFXT_DATA_DIR");
+	if (dir.empty()) {
+		const std::wstring appData = Environment(L"APPDATA");
+		if (appData.empty()) return;
+		dir = appData + L"\\sfxt";
+	}
+	while (dir.size() > 1 && (dir.back() == L'\\' || dir.back() == L'/')) dir.pop_back();
+	for (size_t i = 1; i < dir.size(); i++)
+		if (dir[i] == L'\\' || dir[i] == L'/') CreateDirectoryW(dir.substr(0, i).c_str(), nullptr);
+	CreateDirectoryW(dir.c_str(), nullptr);
+	g_log = _wfsopen((dir + L"\\sfxt-launcher.log").c_str(), L"w", _SH_DENYWR); // readable while it runs
+}
+
+// Which xlive.dll the game gets: Ember's beside this launcher, or empty for the game folder's own. Ember's forwards
+// the offline ordinals to sfxt_xlive_compat.dll (BUILD_PLAN D23), which the loader looks for in the game's folder and
+// then on PATH (this folder is first on it); without it the game could not start, so it keeps its own.
+std::wstring ChooseXlive(const std::wstring& game, const std::wstring& self) {
+	if (!_wcsicmp(Environment(L"SFXT_XLIVE").c_str(), L"game")) {
+		Log(L"xlive: the game's own (SFXT_XLIVE=game)");
+		return {};
+	}
+	const std::wstring ember = self + L"xlive.dll";
+	if (!Exists(ember)) {
+		Log(L"xlive: no xlive.dll beside the launcher; the game's own");
+		return {};
+	}
+	if (!Exists(game + L"\\sfxt_xlive_compat.dll") && !Exists(self + L"sfxt_xlive_compat.dll")) {
+		Log(L"xlive: sfxt_xlive_compat.dll is in neither the game's folder nor the launcher's; the game's own xlive.dll");
+		return {};
+	}
+	return ember;
+}
+
 } // namespace
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
@@ -140,12 +204,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 	wchar_t self[MAX_PATH];
 	GetModuleFileNameW(nullptr, self, MAX_PATH);
 	*(wcsrchr(self, L'\\') + 1) = L'\0';
-	wchar_t appData[MAX_PATH];
-	if (const DWORD n = GetEnvironmentVariableW(L"APPDATA", appData, MAX_PATH); n && n < MAX_PATH) { // the sidecar's log folder too
-		const std::wstring data = std::wstring(appData) + L"\\sfxt\\";
-		CreateDirectoryW(data.c_str(), nullptr);
-		g_log = _wfsopen((data + L"sfxt-launcher.log").c_str(), L"w", _SH_DENYWR); // readable while it runs
-	}
+	ReadEnvFile(self); // first: it may name the data dir
+	OpenLog();
 
 	std::wstring exe;
 	int argc = 0;
@@ -187,28 +247,28 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 	// Started by us, not by Steam: SteamAPI_Init finds the app this way.
 	SetEnvironmentVariableW(L"SteamAppId", kAppId);
 	SetEnvironmentVariableW(L"SteamGameId", kAppId);
-	// sfxt.env beside the launcher: KEY=VALUE lines set before the game starts, for
-	// machines where a launch line can't carry them (a Steam shortcut on the Deck).
-	std::string env = std::string(dll, strrchr(dll, '\\') + 1 - dll) + "sfxt.env";
-	if (FILE* f = fopen(env.c_str(), "r")) {
-		char line[512];
-		while (fgets(line, sizeof line, f)) {
-			line[strcspn(line, "\r\n")] = 0;
-			if (char* eq = strchr(line, '=')) {
-				*eq = 0;
-				if (*line && *line != '#') SetEnvironmentVariableA(line, eq + 1);
-			}
-		}
-		fclose(f);
-	}
 
+	const std::wstring xlive = ChooseXlive(dir, self);
 	std::wstring cmd = L"\"" + exe + L"\"";
 	STARTUPINFOW si{sizeof(si)};
 	PROCESS_INFORMATION pi{};
-	if (!DetourCreateProcessWithDllsW(exe.c_str(), &cmd[0], nullptr, nullptr, FALSE, CREATE_DEFAULT_ERROR_MODE,
-	                                   nullptr, dir.c_str(), &si, &pi, 1, dlls, nullptr)) {
+	const DWORD flags = CREATE_DEFAULT_ERROR_MODE | (xlive.empty() ? 0 : CREATE_SUSPENDED);
+	if (!DetourCreateProcessWithDllsW(exe.c_str(), &cmd[0], nullptr, nullptr, FALSE, flags, nullptr, dir.c_str(), &si, &pi, 1,
+	                                   dlls, nullptr)) {
 		Fail(L"Could not start the game (error " + std::to_wstring(GetLastError()) + L").");
 		return 1;
+	}
+	if (!xlive.empty()) {
+		std::wstring why;
+		if (!sfxt::launcher::RedirectImport(pi.hProcess, "xlive.dll", xlive, why)) {
+			TerminateProcess(pi.hProcess, 1);
+			CloseHandle(pi.hThread);
+			CloseHandle(pi.hProcess);
+			Fail(L"Could not give the game Ember's xlive.dll: " + why + L". SFXT_XLIVE=game in sfxt.env starts it with its own.");
+			return 1;
+		}
+		Log(L"xlive: Ember's %s", xlive.c_str());
+		ResumeThread(pi.hThread);
 	}
 	Log(L"started %lu", pi.dwProcessId);
 	CloseHandle(pi.hThread);
