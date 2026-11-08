@@ -5,7 +5,8 @@ param(
     [string]$VersionSuffix = '',               # a nightly's -nightly.<date>.<commit>; empty for a release
     [string]$Configure = $env:SFXT_CONFIGURE   # a configure wrapper called as <wrapper> <cmake.exe> <args> (a lab's caches)
 )
-# Builds the sidecar (SfxtSidecar.dll), the launcher (SfxtLauncher.exe) and the bridge (sfxt-bridge.exe) into out\.
+# Builds the sidecar (SfxtSidecar.dll), the launcher (SfxtLauncher.exe), Ember's xlive.dll and the bridge (sfxt-bridge.exe)
+# into out\.
 #   scripts\build.ps1 [-Vcpkg <vcpkg root>] [-Config RelWithDebInfo|Debug] [-Clean] [-VersionSuffix -nightly.<date>.<commit>]
 # Needs Visual Studio 2022 or newer with the C++ workload, CMake and Ninja (both come with it), vcpkg, and Rust (cargo).
 # The CMake project is SF4 Ember Netplay's (the ember submodule), with this checkout added and its vcpkg.json installed.
@@ -55,8 +56,8 @@ $configureArgs = @('-S', "$root\ember", '-B', $build, '-G', 'Ninja', "-DCMAKE_MA
     '-DBUILD_TESTING=OFF', '-DSF4E_BUILD_IROH_HELPER=OFF', '-DSF4E_BUILD_DISCORD=OFF')
 if ($Configure) { & $Configure $cmake @configureArgs } else { & $cmake @configureArgs }
 if ($LASTEXITCODE) { throw 'configure failed' }
-Write-Host '== SfxtSidecar.dll, SfxtLauncher.exe and SfxtPatch.exe'
-& $cmake --build $build --target SfxtSidecar SfxtLauncher SfxtPatch
+Write-Host '== SfxtSidecar.dll, SfxtLauncher.exe, xlive.dll and SfxtPatch.exe'
+& $cmake --build $build --target SfxtSidecar SfxtLauncher xlive SfxtPatch
 if ($LASTEXITCODE) { throw 'build failed' }
 Write-Host '== sfxt-bridge.exe'
 # The paths Rust puts in the exe (each crate's source, for its panic messages) start at ~ and the checkout, not at
@@ -71,4 +72,5 @@ try {
 }
 Write-Host "built $build\sfxt\SfxtSidecar.dll"
 Write-Host "built $build\sfxt\SfxtLauncher.exe"
+Write-Host "built $build\sfxt\xlive.dll"
 Write-Host "built $build\bridge\release\sfxt-bridge.exe"

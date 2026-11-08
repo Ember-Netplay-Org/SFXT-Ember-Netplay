@@ -23,14 +23,6 @@ bool WriteCodeByte(uint8_t* at, uint8_t value) {
 	return true;
 }
 
-// Every missing folder of an absolute path, outermost first (SFXT_DATA_DIR may be a fresh e2e run folder).
-void CreateDirectories(const std::wstring& path) {
-	for (size_t i = 1; i < path.size(); ++i)
-		if (path[i] == L'\\' || path[i] == L'/') CreateDirectoryW(path.substr(0, i).c_str(), nullptr);
-	CreateDirectoryW(path.c_str(), nullptr);
-}
-
-bool IsSeparator(wchar_t c) { return c == L'\\' || c == L'/'; }
 
 } // namespace
 
@@ -51,16 +43,6 @@ SaveXuid PatchSaveXuid(uint8_t* push, bool keepOnline) {
 	return WriteCodeByte(&push[1], kSaveOfflineUser) ? SaveXuid::Offline : SaveXuid::PatchFailed;
 }
 
-std::wstring ResolveDataDir(const wchar_t* dataDirEnv, const wchar_t* appData) {
-	if (dataDirEnv && *dataDirEnv) {
-		std::wstring dir = dataDirEnv;
-		// "D:\run\" and "D:\run" are one folder; "D:\" keeps its slash (a drive root needs it).
-		while (dir.size() > 1 && IsSeparator(dir.back()) && dir[dir.size() - 2] != L':') dir.pop_back();
-		return dir;
-	}
-	if (appData && *appData) return std::wstring(appData) + L"\\sfxt";
-	return {};
-}
 
 RoomSpec ParseRoomSpec(const char* text) {
 	if (!text || !*text) return {};
@@ -101,22 +83,14 @@ std::string NativeBridgeArgs(bool host, const std::string& ticket, int portBase,
 }
 
 const std::wstring& DataDir() {
-	static const std::wstring dir = [] {
-		wchar_t env[MAX_PATH], appData[MAX_PATH];
-		const DWORD envLength = GetEnvironmentVariableW(L"SFXT_DATA_DIR", env, MAX_PATH);
-		const DWORD appDataLength = GetEnvironmentVariableW(L"APPDATA", appData, MAX_PATH);
-		std::wstring resolved = ResolveDataDir(envLength && envLength < MAX_PATH ? env : nullptr,
-		                                       appDataLength && appDataLength < MAX_PATH ? appData : nullptr);
-		if (!resolved.empty()) CreateDirectories(resolved);
-		return resolved;
-	}();
+	static const std::wstring dir = xlive::DataDirFromEnvironment();
 	return dir;
 }
 
 std::wstring DataPath(const wchar_t* file) {
 	const std::wstring& dir = DataDir();
 	if (dir.empty()) return {};
-	return IsSeparator(dir.back()) ? dir + file : dir + L"\\" + file;
+	return xlive::DataFile(dir, file);
 }
 
 std::string Utf8(const std::wstring& text) {
