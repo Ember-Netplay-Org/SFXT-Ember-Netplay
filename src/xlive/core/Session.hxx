@@ -2,9 +2,11 @@
 // sessions this xlive opened, the room's advertised sessions as the bridge relays them, and QoS (XLIVE_API §4-§7).
 //
 // A host session is advertised to the room: every change to it (create, join, leave, modify, start, end, QoS listen,
-// migrate) sends the whole SessionRecord again as SESSION_PUT, and Delete sends SESSION_DEL (I2). The record is built
-// from the session and from its user's current contexts and properties, so a search always sees the host's latest
-// values (XLIVE_API open question 5). Search and QoS answer from the cached SESSION records and MEMBER rtts (D11).
+// migrate) sends the whole SessionRecord again as SESSION_PUT, and Delete sends SESSION_DEL (I2). The record takes the
+// user's contexts and properties as they are at each of those calls (XLIVE_API open question 5): XUserSetContext and
+// XUserSetProperty alone do not republish it, so a search sees the values of the host's last session call, as real
+// LIVE captures them at session calls. Republishing on a set waits on the RX1 host trace (GUEST_TRACE U2). Search and
+// QoS answer from the cached SESSION records and MEMBER rtts (D11).
 //
 // Locking: the game's threads call in, the transport's thread delivers events. One lock guards the module's state; it
 // is never held while calling the transport or the log, and Members has its own.

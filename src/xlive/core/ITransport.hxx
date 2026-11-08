@@ -1,6 +1,7 @@
 // What xlive's core needs from the link to its bridge or hub: the I2 operations, one to one (BUILD_PLAN §2 I2,
 // frozen). LinkTransport (package XT) is the one real implementation; tests/xlive/fake_transport.hxx is the
-// in-memory one for unit tests. The core never sees sockets, threads or frames: only these calls.
+// in-memory one for unit tests; both map the frame calls through FrameTransport.hxx. The core never sees sockets,
+// threads or frames: only these calls.
 #pragma once
 
 #include "LinkProtocol.hxx"

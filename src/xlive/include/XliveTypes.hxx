@@ -4,6 +4,8 @@
 // like the real export list. Sizes are asserted: a wrong one corrupts the game's memory, not ours.
 // Every value below comes from the game's own reads (Hex-Rays on Steam 662b50cd, cited in XLIVE_API.md),
 // the XLLN host log, or the GFWL SDK where the game only passes it through.
+// Addresses name their build: Steam is SFTK.exe 662b50cd; C is the Community Fix v1.1 port, given only where
+// TRANSPORT.md §6 lists one (masked byte-window matches, §1.2).
 #pragma once
 
 #include <winsock2.h>
@@ -87,7 +89,7 @@ struct XUSER_PROPERTY {
 	XUSER_DATA value;
 };
 static_assert(sizeof(XUSER_PROPERTY) == 24 && offsetof(XUSER_PROPERTY, value) == 8,
-	"XUSER_PROPERTY: 24 B stride, type at +8, value at +16 (0x7BE6D0)");
+	"XUSER_PROPERTY: 24 B stride, type at +8, value at +16 (Steam 0x7BE6D0 / C 0x7BDE70)");
 
 struct XSESSION_SEARCHRESULT {
 	XSESSION_INFO info;            // +0x00
@@ -100,7 +102,7 @@ struct XSESSION_SEARCHRESULT {
 	XUSER_PROPERTY* pProperties;   // +0x54
 	XUSER_CONTEXT* pContexts;      // +0x58
 };
-static_assert(sizeof(XSESSION_SEARCHRESULT) == 92, "the session finder steps results by 92 B (0x7BE3A0)");
+static_assert(sizeof(XSESSION_SEARCHRESULT) == 92, "the session finder steps results by 92 B (Steam 0x7BE3A0)");
 
 struct XSESSION_SEARCHRESULT_HEADER {
 	DWORD dwSearchResults;
@@ -128,7 +130,8 @@ struct XNQOS {
 	XNQOSINFO axnqosinfo[1];   // cxnqos entries: allocate 8 + 24n bytes
 };
 static_assert(offsetof(XNQOS, axnqosinfo) == 8 && offsetof(XNQOS, axnqosinfo[0].pbData) == 16 &&
-	offsetof(XNQOS, axnqosinfo[0].wRttMedInMsecs) == 22, "the QoS read (0x7BDF50): bFlags +8, pbData +16, wRttMed +22");
+	offsetof(XNQOS, axnqosinfo[0].wRttMedInMsecs) == 22,
+	"the QoS read (Steam 0x7BDF50 / C 0x7BD6F0): bFlags +8, pbData +16, wRttMed +22");
 
 struct XOVERLAPPED {
 	ULONG_PTR InternalLow;       // the Win32 result; 997 while pending; written last (XLIVE_API §3)
@@ -220,7 +223,7 @@ inline bool operator!=(const XNKID& a, const XNKID& b) { return !(a == b); }
 
 namespace xlive {
 
-// SFxT's title, as XINVITE_INFO.dwTitleID must carry it (0x5D0CA0 checks it).
+// SFxT's title, as XINVITE_INFO.dwTitleID must carry it (Steam 0x5D0CA0 checks it).
 constexpr DWORD kTitleId = 0x43430FA5;
 // The compat stub's offline XUID for user 0, ((user + 1) * 0x10001000) in both dwords. Saves live under it.
 constexpr XUID kOfflineXuid = 0x1000100010001000ull;
@@ -235,7 +238,7 @@ constexpr DWORD kErrorIoIncomplete = ERROR_IO_INCOMPLETE;        // 996
 constexpr DWORD kErrorInsufficientBuffer = ERROR_INSUFFICIENT_BUFFER;   // 122
 constexpr DWORD kErrorCancelled = ERROR_CANCELLED;               // 1223
 constexpr DWORD kErrorFunctionFailed = ERROR_FUNCTION_FAILED;    // 1627
-// The storage reader expects exactly this when a file is missing (0x7ACA70); XLLN failed the same way.
+// The storage reader expects exactly this when a file is missing (Steam 0x7ACA70); XLLN failed the same way.
 constexpr HRESULT kXOnlineStorageFileNotFound = static_cast<HRESULT>(0x80154004);
 
 // Sign-in (XLIVE_API §4).

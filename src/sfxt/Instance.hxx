@@ -52,6 +52,8 @@ RoomSpec ParseRoomSpec(const char* text);
 // B (SFXT_BRIDGE_PORT): the instance uses B..B+15 (I4: link, GGPO at B+9, seats at B+10..B+15).
 constexpr int kDefaultPortBase = 17000, kPortsPerInstance = 16;
 // The port base for the text, kDefaultPortBase when unset, 0 when it is not a usable port.
+// This window (1024..65520) is the single I4/I11 rule for SFXT_BRIDGE_PORT; xlive applies the same one in
+// src/xlive/core/Ports.hxx (UsablePortBase). D24 keeps xlive.dll free of sidecar imports, so change both together.
 int ParsePortBase(const char* text);
 
 // The native bridge's command line (I5): `host --base B` or `join "<ticket>" --base B`, then SFXT_BRIDGE_ARGS

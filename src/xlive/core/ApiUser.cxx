@@ -1,6 +1,9 @@
 // Sign-in and the user (XLIVE_API §4), notifications and handle routing (§5), the overlapped ordinals (§3), and the
 // fixed answers for storage, UI and online start/stop (§10). User 0 is signed in to LIVE from the first call with a
 // stable XUID (§1.1); users 1..3 are not signed in.
+//
+// Game addresses are Steam SFTK.exe 662b50cd (Hex-Rays, cited in XLIVE_API.md); TRANSPORT.md lists no Community port
+// for the ones below.
 #include "Api.hxx"
 #include "Overlapped.hxx"
 #include "Session.hxx"
@@ -128,7 +131,8 @@ DWORD XUserFindUsers(XUID xuidIssuer, DWORD dwNumFindUsers, const FIND_USER_INFO
 	(void)cbResults;
 	(void)pResults;
 	(void)pXOverlapped;
-	// Ranking names (0x7A8320): no LIVE directory to ask. Ember's export pops all 7 arguments, unlike the compat one.
+	// Ranking names (Steam 0x7A8320): no LIVE directory to ask. Ember's export pops all 7 arguments, unlike the compat
+	// one.
 	if (SessionModule* m = CurrentSessions()) m->log().Printf("XUserFindUsers count %u -> %u", dwNumFindUsers, kErrorFunctionFailed);
 	return kErrorFunctionFailed;
 }
@@ -242,8 +246,8 @@ DWORD XStorageDownloadToMemory(DWORD dwUserIndex, LPCWSTR wszServerPath, DWORD d
 	(void)pbBuffer;
 	(void)cbResults;
 	(void)pResults;
-	// Title storage (sftk.xoc, validation.dat) is missing, exactly as under XLLN: the reader (0x7ACA70) checks for this
-	// HRESULT and carries on.
+	// Title storage (sftk.xoc, validation.dat) is missing, exactly as under XLLN: the reader (Steam 0x7ACA70) checks for
+	// this HRESULT and carries on.
 	DWORD ret = CompleteOverlapped(pXOverlapped, kErrorFunctionFailed, 0, kXOnlineStorageFileNotFound);
 	if (SessionModule* m = CurrentSessions()) m->log().Printf("XStorageDownloadToMemory -> %u", ret);
 	return ret;
