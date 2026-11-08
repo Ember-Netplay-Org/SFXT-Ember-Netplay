@@ -142,6 +142,29 @@ Case 'an impaired run whose bridge shows no impairment, or no STATS, fails' {
     Assert-Failing $v 'bridge stats'
 }
 
+Case 'per-member bridges: each STATS is judged by the rules of its own seat (asym-150)' {
+    function Stats([int]$Seat, [double]$Mean) { [E2eBridgeStats]@{ Sent = 10800; Dropped = 0; DelayedMsMean = $Mean; Source = "i$Seat bridge"; Origin = "$Seat" } }
+    function Asym([int]$Members) {
+        $rules = [System.Collections.Generic.List[E2eLinkRule]]::new()
+        $rules.AddRange([E2eLinkRule[]](ConvertFrom-E2eImpair '*:delay=150' '0'))
+        for ($s = 1; $s -lt $Members; $s++) { $rules.AddRange([E2eLinkRule[]](ConvertFrom-E2eImpair '0:delay=150' "$s")) }
+        [E2eCell]@{ Scenario = 'fixture'; Name = 'asym-150'; Battles = 1; Rules = $rules.ToArray() }
+    }
+    # Two members: seat 1's rule to seat 0 covers its whole bridge, so both bridges get the 150 ms band.
+    $v = Get-E2eVerdict -Cell (Asym 2) -Instances (Read-Case 'clean') -BridgeStats @((Stats 0 150.4), (Stats 1 149.8))
+    Assert ((Get-Check $v 'i0 bridge delay').Ok -and (Get-Check $v 'i1 bridge delay').Ok) 'both bridges in the band'
+    $v = Get-E2eVerdict -Cell (Asym 2) -Instances (Read-Case 'clean') -BridgeStats @((Stats 0 150.4), (Stats 1 0.0))
+    Assert (-not (Get-Check $v 'i1 bridge delay').Ok) 'an unimpaired seat 1 bridge fails its own band'
+    # A missing STATS is named by the seat whose rules it should prove.
+    $v = Get-E2eVerdict -Cell (Asym 2) -Instances (Read-Case 'clean') -BridgeStats @(Stats 0 150.4)
+    Assert (-not (Get-Check $v 'seat 1 bridge stats').Ok) 'seat 1 without STATS fails'
+    # Three members: seat 1's STATS also count its unimpaired link to seat 2, so it has no band; seat 0 still has one.
+    $v = Get-E2eVerdict -Cell (Asym 3) -Instances (Read-Case 'drop' 3) -BridgeStats @((Stats 0 150.4), (Stats 1 75.0), (Stats 2 75.0))
+    Assert ((Get-Check $v 'i0 bridge delay').Ok) 'seat 0 in the band'
+    $c = Get-Check $v 'i1 bridge stats'
+    Assert ($c.Kind -eq 'info' -and $c.Ok) "seat 1 is info only: $($c.Kind) $($c.Limit)"
+}
+
 Case 'impairment rules: I7 parsed, bad rules refused' {
     $r = ConvertFrom-E2eImpair '0:delay=150,class=ggpo; *:loss=2,outage=5000+1500' '1'
     Assert ($r.Count -eq 2 -and $r[0].Target -eq '0' -and $r[0].Class -eq 'ggpo' -and $r[1].Outage -and $r[1].Origin -eq '1') 'two rules'

@@ -14,8 +14,9 @@ Import-Module (Join-Path $PSScriptRoot 'Verdict.psm1')   # ConvertFrom-E2eImpair
 
 $script:LauncherExe = 'sfxt-ember-launcher.exe'
 $script:BridgeExe = 'sfxt-bridge.exe'
-# What a package must hold for a run; xlive.dll only when the instances load Ember's (SFXT_XLIVE=ember, D24).
-$script:PackageFiles = $script:LauncherExe, 'SfxtSidecar.dll'
+# What a package must hold for a run; xlive.dll only when the instances load Ember's (SFXT_XLIVE=ember, D24). The bridge
+# always: the harness runs it as the hub, and in bridge transport each sidecar spawns it from its own folder.
+$script:PackageFiles = $script:LauncherExe, 'SfxtSidecar.dll', $script:BridgeExe
 # I4: the room's real loopback ports run from B to B+15 (link, GGPO B+9, B+10+s for six seats).
 $script:PortSpan = 16
 $script:GameExe = 'SFTK.exe'
@@ -193,7 +194,6 @@ function Expand-E2ePackage([string]$Package, [string]$Destination) {
 
 function Test-E2ePackage([string]$Bin, [System.Collections.IDictionary]$Plan) {
     $need = @($script:PackageFiles)
-    if ($Plan.transport -eq 'hub') { $need += $script:BridgeExe }
     if (@($Plan.instances | Where-Object { $_.env['SFXT_XLIVE'] -ne 'game' })) { $need += 'xlive.dll' }
     $missing = @($need | Where-Object { -not (Test-Path -LiteralPath (Join-Path $Bin $_)) })
     if ($missing) { throw "the package lacks $($missing -join ', ') (testing the package catches packaging mistakes: TEST_PLAN §5.2)" }
@@ -299,7 +299,7 @@ function Write-E2eProvenance([string]$Run, [System.Collections.IDictionary]$Plan
 # --- preflight ---------------------------------------------------------------------------------------------------
 
 function Test-E2ePreflight {
-    <# Fails fast before anything starts: the game build, a game already running, busy ports, a stale press file. #>
+    <# Fails fast before anything starts: the game build, a game already running, busy ports. #>
     param([Parameter(Mandatory)][hashtable]$Matrix, [Parameter(Mandatory)][System.Collections.IDictionary]$Plan, [Parameter(Mandatory)][string]$GameDir)
     $problems = [System.Collections.Generic.List[string]]::new()
     $exe = Join-Path $GameDir $script:GameExe
@@ -308,7 +308,7 @@ function Test-E2ePreflight {
         $sha = (Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant()
         if ($sha -ne $Matrix.game.sha256) { $problems.Add("$exe is sha256 $sha, not $($Matrix.game.build) ($($Matrix.game.sha256))") }
     }
-    # Another SFTK would share the press file and the room's ports, and is not the harness's to stop.
+    # Another SFTK would hold the room's ports and the single-instance check, and is not the harness's to stop.
     $running = @(Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($script:GameExe)) -ErrorAction SilentlyContinue)
     if ($running) { $problems.Add("SFTK is already running (pid $($running.Id -join ', ')): close it first") }
     $ports = @($Plan.instances | ForEach-Object { $b = $_.portBase; $b..($b + $script:PortSpan - 1) })
@@ -316,9 +316,6 @@ function Test-E2ePreflight {
     $busy = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.LocalPort -in $ports } | ForEach-Object LocalPort | Sort-Object -Unique)
     $busy += @(Get-NetUDPEndpoint -ErrorAction SilentlyContinue | Where-Object { $_.LocalPort -in $ports } | ForEach-Object LocalPort | Sort-Object -Unique)
     if ($busy) { $problems.Add("ports in use: $(($busy | Sort-Object -Unique) -join ', ')") }
-    # Until SC1 moves it to SFXT_DATA_DIR, the sidecar reads press.txt from %APPDATA%\sfxt (Match.cxx).
-    $legacyPress = Join-Path $env:APPDATA 'sfxt\press.txt'
-    if (Test-Path -LiteralPath $legacyPress) { $problems.Add("a stale $legacyPress would be pressed at the first menu: delete it") }
     if ($problems.Count) { throw "preflight failed:`n  " + ($problems -join "`n  ") }
 }
 

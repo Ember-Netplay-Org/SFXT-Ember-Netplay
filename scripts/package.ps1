@@ -5,7 +5,8 @@ param(
 # Packs a build (scripts\build.ps1) into dist\:
 #   sfxt-ember-<version>.zip          sfxt-ember-launcher.exe, SfxtSidecar.dll and the DLLs it loads (GGPO, fmt, spdlog,
 #                                     zlib1, sentry), sfxt-bridge.exe, crashpad_handler.exe, README.txt, LICENSE,
-#                                     notices: a folder of its own, nothing in the game's
+#                                     notices, assets\brand\ (the Steam pictures install-linux.sh gives its shortcut):
+#                                     a folder of its own, nothing in the game's
 #   sfxt-ember-<version>-symbols.zip  the sidecar's and the launcher's .pdb, for crash reports
 #   sfxt-ember-<version>-setup.exe    with -Installer
 $ErrorActionPreference = 'Stop'
@@ -34,6 +35,9 @@ Copy-Item ($dlls.FullName + $bridge.FullName + $crashpad.FullName) $stage
 Copy-Item "$root\LICENSE" "$stage\LICENSE.txt"
 Copy-Item "$root\THIRD_PARTY_NOTICES.md" "$stage\THIRD_PARTY_NOTICES.txt"
 Copy-Item "$root\docs\PLAYER_README.txt" "$stage\README.txt"
+# The Steam entry's pictures for install-linux.sh, which looks for them in the package's assets\brand.
+New-Item -ItemType Directory -Force "$stage\assets\brand" | Out-Null
+Copy-Item ('icon', 'wide', 'portrait', 'hero', 'logo' | ForEach-Object { "$root\assets\brand\sfxt-ember-$_.png" }) "$stage\assets\brand"
 
 if ($SignThumbprint) {
     $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter signtool.exe | Where-Object { $_.FullName -match '\\x64\\' } | Select-Object -Last 1

@@ -155,6 +155,30 @@ class Edits(unittest.TestCase):
         self.assertEqual(config.path("InstallConfigStore", "Software", "Valve", "Steam", "CompatToolMapping",
                                      str(appid), "name"), "proton_experimental")
 
+    def test_apply_replaces_whole_files_and_removes_stale_pictures_last(self):
+        vdf, stale = self.root / "shortcuts.vdf", self.root / "grid/1.jpg"
+        vdf.write_bytes(b"old")
+        stale.parent.mkdir()
+        stale.write_bytes(b"stale")
+        changes = ss.Changes()
+        changes.remove(str(stale))
+        changes.write(str(vdf), b"new", "test")
+        changes.apply(dry_run=False)
+        self.assertEqual((vdf.read_bytes(), (self.root / "shortcuts.vdf.bak").read_bytes()), (b"new", b"old"))
+        self.assertFalse(stale.exists())
+        self.assertEqual(list(self.root.rglob("*.tmp")), [])
+        # A write that fails leaves the stale picture in place: nothing is removed before every write is done.
+        stale.write_bytes(b"stale")
+        (self.root / "not-a-folder").write_bytes(b"")
+        changes = ss.Changes()
+        changes.remove(str(stale))
+        changes.write(str(vdf), b"newer", "test")
+        changes.write(str(self.root / "not-a-folder/x.vdf"), b"x", "test")
+        with self.assertRaises(OSError):
+            changes.apply(dry_run=False)
+        self.assertTrue(stale.exists())
+        self.assertEqual(list(self.root.rglob("*.tmp")), [])
+
     def test_dry_run_writes_nothing(self):
         before = sorted(str(p) for p in self.root.rglob("*"))
         exe = self.root / "Ember/sfxt-ember-launcher.exe"

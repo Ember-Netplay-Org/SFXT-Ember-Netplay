@@ -3,16 +3,18 @@ param(
     [switch]$Draft,
     [string]$Repo = ''         # owner/name: publish there (the public downloads repository) instead of this one
 )
-# Publishes dist\ (scripts\package.ps1 -Installer) as a GitHub prerelease v<version>: the zip, the installer and
-# SHA256SUMS. The symbols zip stays local (for crash reports), it is not attached. With -Repo the release goes to that
-# repository, which has none of this one's commits: its tag is made on its own default branch.
+# Publishes dist\ (scripts\package.ps1 -Installer) as a GitHub prerelease v<version>: the zip, the installer,
+# SHA256SUMS, and the Linux installer's two scripts (docs\guides\LINUX.md has players download them). The symbols
+# zip stays local (for crash reports), it is not attached. With -Repo the release goes to that repository, which has
+# none of this one's commits: its tag is made on its own default branch.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 # The built version (with a nightly's suffix), else the project's.
 $versionFile = "$root\out\sfxt\generated\version.txt"
 $version = if (Test-Path $versionFile) { (Get-Content $versionFile -Raw).Trim() } else { (Select-String -Path "$root\CMakeLists.txt" -Pattern 'set\(SFXT_VERSION "([0-9.]+)"').Matches[0].Groups[1].Value }
 $name = "sfxt-ember-$version"
-$files = "$root\dist\$name.zip", "$root\dist\$name-setup.exe", "$root\dist\$name-SHA256SUMS.txt"
+$files = "$root\dist\$name.zip", "$root\dist\$name-setup.exe", "$root\dist\$name-SHA256SUMS.txt",
+    "$root\scripts\linux\install-linux.sh", "$root\scripts\linux\steam-shortcut.py"
 foreach ($f in $files) { if (-not (Test-Path $f)) { throw "missing ${f}: run scripts\package.ps1 -Installer" } }
 if (git -C $root status --porcelain) { throw 'uncommitted changes: commit before releasing' }
 
