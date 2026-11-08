@@ -95,6 +95,23 @@ void Pads() {
 	CHECK_EQ(kStartButton & 0x4040u, 0x4000u); // StartOrConfirmAnyPad's mask takes it
 }
 
+// The device list as the Community build logs it on this PC: four XInput slots, a DirectInput device, the keyboards.
+void Devices() {
+	const std::string list[8] = {".?AVPadDevice@QLOC@SFTK@XG@@",           ".?AVPadDevice@QLOC@SFTK@XG@@",
+	                             ".?AVPadDevice@QLOC@SFTK@XG@@",           ".?AVPadDevice@QLOC@SFTK@XG@@",
+	                             ".?AVDirectInputDevice@QLOC@SFTK@XG@@",   ".?AVDefaultKeyboardDevice@QLOC@SFTK@XG@@",
+	                             ".?AVVirtualKeyboardDeviceB@QLOC@SFTK@XG@@", ".?AVVirtualKeyboardDeviceA@QLOC@SFTK@XG@@"};
+	const bool keyboardsOnly[8] = {false, false, false, false, false, true, true, true};
+	CHECK_EQ(PickDevice(list, keyboardsOnly, 8), 5); // empty XInput slots are not picked (the DLC_0001 boot)
+	const bool padTwo[8] = {false, false, true, false, false, true, true, true};
+	CHECK_EQ(PickDevice(list, padTwo, 8), 2); // a connected gamepad wins over the keyboards
+	const bool stick[8] = {false, false, false, false, true, true, true, true};
+	CHECK_EQ(PickDevice(list, stick, 8), 4);
+	const bool none[8] = {};
+	CHECK_EQ(PickDevice(list, none, 8), -1);
+	CHECK_EQ(PickDevice(list, none, 0), -1);
+}
+
 // titleWait's countdown as Community 0x9F80DB.. has it, with the jmp to the epilogue after it.
 constexpr uint8_t kStock[] = {0x8B, 0x08, 0x85, 0xC9, 0x7E, 0x08, 0x49, 0x89, 0x08, 0xE9, 0x99, 0x00, 0x00, 0x00};
 constexpr uint8_t kFrozen[] = {0x8B, 0x08, 0x85, 0xC9, 0xEB, 0x03, 0x49, 0x89, 0x08, 0xE9, 0x99, 0x00, 0x00, 0x00};
@@ -165,6 +182,7 @@ int main() {
 	Rearms();
 	DoneDisarms();
 	Pads();
+	Devices();
 	Countdowns();
 	EnvFile();
 	std::puts("fast boot: ok");

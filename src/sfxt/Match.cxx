@@ -25,6 +25,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -508,6 +509,15 @@ void AssignPad(BYTE* manager, int pad, int device) {
 	}
 }
 
+// A device's own status, its vtable slot 7 (thiscall, no arguments): 0 when it can be read, -1 when not. PadDevice
+// (an XInput slot) and DirectInputDevice ask the input manager for their slot (C 0x52E070 / 0x52EA10:
+// `-(mgr->vf9(index) != 1)`, 1 = the last XInputGetState succeeded, C 0x580A00); the keyboards answer 0 (C 0x4BF1F0).
+// Hex-Rays on the RTTI-named vtables of both builds (FAST_BOOT_CHECK.md): Steam S 0x52D7E0 / 0x52E130, keyboards 0.
+bool DeviceConnected(void* device) {
+	using StatusFn = int(__thiscall*)(void*);
+	return reinterpret_cast<StatusFn>((*reinterpret_cast<void***>(device))[7])(device) == 0;
+}
+
 // Menu pad 0 gets the device the player most likely holds (fastboot::PickDevice); -1 when there is none. Called on
 // every armed title frame, so only the device count is read each frame: the names, the log line and the assign happen
 // once per new count (DirectInput can enumerate after the first title frame; an assign that left pad 0 without a
@@ -522,10 +532,15 @@ int GiveFirstPadADevice(BYTE* manager) {
 	if (count == triedCount) return -1;
 	triedCount = count;
 	std::vector<std::string> names;
-	for (size_t i = 0; i < count; ++i) names.emplace_back(begin[i] ? ClassName(begin[i]) : "");
-	const int device = fastboot::PickDevice(names.data(), names.size());
+	std::unique_ptr<bool[]> connected(new bool[count ? count : 1]);
+	for (size_t i = 0; i < count; ++i) {
+		names.emplace_back(begin[i] ? ClassName(begin[i]) : "");
+		connected[i] = begin[i] && DeviceConnected(begin[i]);
+	}
+	const int device = fastboot::PickDevice(names.data(), connected.get(), names.size());
 	std::string all;
-	for (size_t i = 0; i < names.size(); ++i) all += (i ? ", " : "") + std::to_string(i) + " " + names[i];
+	for (size_t i = 0; i < names.size(); ++i)
+		all += (i ? ", " : "") + std::to_string(i) + " " + names[i] + (connected[i] ? "" : " (not connected)");
 	Log("fastboot: no menu pad has a device; pad 0 gets device %d of [%s]", device, all.c_str());
 	if (device >= 0) AssignPad(manager, 0, device);
 	return device;

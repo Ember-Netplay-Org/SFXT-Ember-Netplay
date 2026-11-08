@@ -184,7 +184,8 @@ New build-table fields (C / S): `titlePressWait` 0x9F7870 / 0x9FBFD0, `fastBootC
 - **Controller assignment.** The injected Start makes the injected pad the active controller.
   Pad 0 is the one `SFXT_PRESS` used successfully, and is probably the keyboard. If the menus
   then accept only that device, a gamepad player is locked out until they go Back to the title.
-  Mitigation: inject on the first pad whose device is a controller when one is connected
+  Mitigation (done, `FAST_BOOT_CHECK.md`: "connected" is the device's vtable slot 7, and an empty XInput slot is never
+  picked): inject on the first pad whose device is a controller when one is connected
   (**guess**), and test with a pad (§8 step 3).
 - **Substitute row.** H1 relies on the machine taking `to` and the fades from the returned row
   (the `from` is Opening). The Versus substitution works the same way. If it did not, the log
