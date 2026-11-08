@@ -1,0 +1,92 @@
+{
+  "schema": 1,
+  "comment": "The e2e scenarios and cells (TEST_PLAN §4.2, §5.1; BUILD_PLAN D7, I4, I7, I11). Read by scripts/e2e/E2e.psm1 (Resolve-E2ePlan). Flow files are flows/<role>-<flow>.flow; M1/M2/M3 add them.",
+  "game": {
+    "build": "Community Fix v1.1",
+    "dir": "D:\\GAMES\\Street Fighter X Tekken PC Fix v1.1\\Street Fighter X Tekken",
+    "sha256": "fc1d96046498aa8673ce2f9a5b88ed1a279a88288adcaa6ffac8278479a37fba"
+  },
+  "ports": { "base": 17000, "stride": 100, "hubLink": 16900 },
+  "maxInstances": 6,
+  "env": {
+    "SFXT_PRESS": "1",
+    "SFXT_BOT": "1",
+    "SFXT_FAST_BOOT": "1",
+    "SFXT_NATIVE_ONLINE": "1",
+    "SFXT_XLIVE": "ember",
+    "SFXT_SAVE_XUID": "online"
+  },
+  "preflight": [
+    "expect sidecar 'sidecar: SFxT Ember .*, Community build' 30s",
+    "expect sidecar 'sidecar: multi-instance: built in' 30s",
+    "expect xlive 'xlive: XLiveInitializeEx' 60s"
+  ],
+  "cells": {
+    "clean": { "impair": "", "seed": 0 },
+    "50-10-1": { "impair": "*:delay=50,jitter=10,loss=1", "seed": 7 },
+    "100-10-3": { "impair": "*:delay=100,jitter=10,loss=3", "seed": 7 },
+    "150-30-3": { "impair": "*:delay=150,jitter=30,loss=3", "seed": 7 },
+    "250-10-1": { "impair": "*:delay=250,jitter=10,loss=1", "seed": 7, "expectHeld": true },
+    "250-10-1-d8": { "impair": "*:delay=250,jitter=10,loss=1", "seed": 7, "env": { "SFXT_DELAY": "8" } },
+    "asym-150": {
+      "impair": "",
+      "impairBySeat": { "0": "*:delay=150", "1": "0:delay=150", "2": "0:delay=150", "3": "0:delay=150" },
+      "seed": 7
+    }
+  },
+  "scenarios": {
+    "two-hub": {
+      "milestone": 1, "transport": "hub", "netcode": "native", "battles": 2,
+      "roles": ["host", "guest"], "flows": ["two", "rematch"], "cells": ["clean"]
+    },
+    "two-bridge": {
+      "milestone": 2, "transport": "bridge", "netcode": "native", "battles": 1,
+      "roles": ["host", "guest"], "flows": ["two"], "cells": ["clean"]
+    },
+    "three-spectate": {
+      "milestone": 2, "transport": "bridge", "netcode": "native", "battles": 2,
+      "roles": ["host", "guest", "guest"], "flows": ["three"], "cells": ["clean"]
+    },
+    "four-endless": {
+      "milestone": 2, "transport": "bridge", "netcode": "native", "battles": 3,
+      "roles": ["host", "guest", "guest", "guest"], "flows": ["four"], "cells": ["clean"]
+    },
+    "drop-mid-battle": {
+      "milestone": 2, "transport": "bridge", "netcode": "native", "battles": 1,
+      "roles": ["host", "guest", "leaver"], "flows": ["drop"], "cells": ["clean"],
+      "drop": { "instance": 2, "battle": 1, "lobby": true }
+    },
+    "host-quit": {
+      "milestone": 2, "transport": "bridge", "netcode": "native", "battles": 1,
+      "roles": ["host", "guest", "guest"], "flows": ["hostquit"], "cells": ["clean"],
+      "drop": { "instance": 0, "battle": 2, "lobby": false }
+    },
+    "two-rollback": {
+      "milestone": 3, "transport": "bridge", "netcode": "ggpo", "battles": 1,
+      "roles": ["host", "guest"], "flows": ["two-rollback"],
+      "cells": ["clean", "50-10-1", "100-10-3", "150-30-3", "250-10-1", "250-10-1-d8", "asym-150"]
+    },
+    "two-rollback-rematch": {
+      "milestone": 3, "transport": "bridge", "netcode": "ggpo", "battles": 5,
+      "roles": ["host", "guest"], "flows": ["two-rollback", "rematch", "rematch", "rematch", "rematch"], "cells": ["clean"]
+    },
+    "three-rollback-spect": {
+      "milestone": 3, "transport": "bridge", "netcode": "ggpo", "battles": 1,
+      "roles": ["host", "guest", "spectator"], "flows": ["three-rollback"], "cells": ["clean", "50-10-1"]
+    },
+    "four-rollback": {
+      "milestone": 3, "transport": "bridge", "netcode": "ggpo", "battles": 1,
+      "roles": ["host", "guest", "guest", "guest"], "flows": ["four-rollback"], "cells": ["clean", "50-10-1"]
+    },
+    "drop-mid-battle-ggpo": {
+      "milestone": 3, "transport": "bridge", "netcode": "ggpo", "battles": 1,
+      "roles": ["host", "guest", "leaver"], "flows": ["drop"], "cells": ["clean"],
+      "drop": { "instance": 2, "battle": 1, "lobby": true }
+    },
+    "synctest-online": {
+      "milestone": 3, "transport": "bridge", "netcode": "ggpo", "battles": 1,
+      "roles": ["host", "guest"], "flows": ["two-rollback"], "cells": ["clean"],
+      "env": { "SFXT_GGPO": "8" }
+    }
+  }
+}

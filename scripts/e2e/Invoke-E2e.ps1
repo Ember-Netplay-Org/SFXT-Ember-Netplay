@@ -1,0 +1,83 @@
+#Requires -Version 7.2
+<#
+.SYNOPSIS
+Runs one e2e scenario/cell with N real game instances on this PC and judges it (TEST_PLAN §5, BUILD_PLAN E2H).
+
+.DESCRIPTION
+1. Plans the run from matrix.json and checks the PC (game sha, nothing of ours already running, free ports).
+2. Builds out\e2e\<stamp>-<scenario>[-<cell>]\ : the package per instance, sfxt.env, plan.json, provenance.json,
+   artifacts.json; -SaveRecipe runs per instance (RX3/M1: a seeded save, so no first start is needed).
+3. Starts the hub (hub scenarios), then each instance through the launcher, and runs every instance's flow
+   (matrix.json preflight + flows\<role>-<flow>.flow) until the end or the first failure.
+4. Stops only the processes it started, collects dumps, writes results.json, and runs Test-E2eVerdict.ps1.
+
+-DryRun stops after step 2 and prints the run folder (no preflight, nothing started).
+Exit code: 0 pass, 1 fail, 2 invalid, 77 skipped (no interactive desktop for the game).
+
+.EXAMPLE
+scripts\e2e\Invoke-E2e.ps1 -Scenario two-hub
+scripts\e2e\Invoke-E2e.ps1 -Scenario two-rollback -Cell 100-10-3 -Package dist\sfxt-ember-1.0.0.zip
+scripts\e2e\Invoke-E2e.ps1 -Scenario two-hub -DryRun
+#>
+using module .\Flow.psm1
+using module .\E2e.psm1
+param(
+    [Parameter(Mandatory)][string]$Scenario,
+    [string]$Cell,                          # default: the scenario's first cell
+    [string]$Package,                       # a package zip or folder; default the newest dist\sfxt-ember-*.zip
+    [string]$GameDir,                       # default matrix.json game.dir (never modified)
+    [string]$OutDir,                        # default out\e2e
+    [string]$Stamp = (Get-Date -Format 'yyyyMMdd-HHmmss'),
+    [hashtable]$ExtraEnv = @{},             # extra sfxt.env values for every instance
+    [scriptblock]$SaveRecipe,               # param($Instance, $Plan, $Run): runs once per instance before any launch
+    [string]$Matrix = (Join-Path $PSScriptRoot 'matrix.json'),
+    [switch]$DryRun,
+    [switch]$KeepRunning                    # leave the games running at the end (debugging a flow)
+)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+$m = Read-E2eMatrix -Path $Matrix
+if (-not $GameDir) { $GameDir = $m.game.dir }
+if (-not $OutDir) { $OutDir = Join-Path $root 'out\e2e' }
+New-Item -ItemType Directory -Force $OutDir | Out-Null
+$OutDir = (Resolve-Path -LiteralPath $OutDir).Path
+
+$plan = Resolve-E2ePlan -Matrix $m -Scenario $Scenario -Cell $Cell -OutDir $OutDir -Stamp $Stamp -ExtraEnv $ExtraEnv
+$run = $plan.run
+$pkg = Resolve-E2ePackage -Package $Package -Root $root
+
+if (-not $DryRun) {
+    $startMode = Get-E2eStartMode
+    if (-not $startMode) { Write-Host 'skipped: no user is logged on, and the game needs an interactive desktop'; exit 77 }
+    Test-E2ePreflight -Matrix $m -Plan $plan -GameDir $GameDir
+    $flows = Get-E2eFlows -Matrix $m -Plan $plan -FlowDir (Join-Path $PSScriptRoot 'flows')
+}
+New-E2eRunFolder -Plan $plan -Run $run -Package $pkg -SaveRecipe $SaveRecipe
+Write-E2eArtifacts -Run $run -Plan $plan -Package $pkg
+if ($DryRun) {
+    Get-E2eRunListing -Run $run | Write-Host
+    Write-Host "dry run: $run"
+    exit 0
+}
+Write-E2eProvenance -Run $run -Plan $plan -Root $root -GameDir $GameDir -Package $pkg
+Write-Host "e2e $($plan.scenario)/$($plan.cell): $run"
+
+$io = [E2eLiveIo]::new($run, $plan, $GameDir, $startMode)
+$hub = $null
+$flowResult = @{ passed = $false; failure = 'the run did not start'; results = @(); vars = @{} }
+try {
+    if ($plan.hub) { $hub = Start-E2eHub -Run $run -Plan $plan }
+    $wanted = @($plan.instances | ForEach-Object { Get-E2eEnvVars $_.env }) | Sort-Object -Unique
+    $flowResult = Invoke-E2eFlows -Flows $flows -Io $io -WantedVars $wanted
+} catch {
+    $flowResult.failure = "harness: $($_.Exception.Message)"
+    Write-Host "harness error: $($_.Exception.Message)`n$($_.ScriptStackTrace)"
+} finally {
+    $results = Complete-E2eRun -Io $io -Hub $hub -FlowResult $flowResult -KeepRunning:$KeepRunning
+}
+
+& (Join-Path $PSScriptRoot 'Test-E2eVerdict.ps1') -Run $run
+$verdictCode = $LASTEXITCODE
+if (-not $results.flowsPassed) { Write-Host "flows failed: $($results.failure)"; exit 1 }
+if (-not $results.artifactsUnchanged) { Write-Host 'the package files changed during the run (see artifacts.json)'; exit 1 }
+exit $verdictCode
