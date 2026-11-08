@@ -29,6 +29,8 @@
 
 #include <detours/detours.h>
 
+#include "EmberNetClient.hxx"
+#include "Instance.hxx"
 #include "Room.hxx"
 #include "Sfxt.hxx"
 
@@ -137,9 +139,20 @@ FlowRowFn g_flowRow;
 
 bool Is(const BYTE* s, const char* text) { return !strcmp(Code(s), text); }
 
+// I10 "flow: <state> <kind> <message>" (D17): every mode-flow step the game takes, so the e2e verdict sees where the
+// native online flow is without new RE. A screen that asks again for the same row logs once.
+void LogFlow(const BYTE* message, const BYTE* state, const BYTE* kind) {
+	static std::string last;
+	std::string line = std::string(Code(state)) + " " + Code(kind) + " " + Code(message);
+	if (line == last) return;
+	Log("flow: %s", line.c_str());
+	last = std::move(line);
+}
+
 // Versus Launch (main menu) and Change Character (result screen) take the stage select's
 // Next row instead: on to the VS screen.
 const void* __fastcall FlowRowHook(const BYTE* message, void* map, const BYTE* state, const BYTE* kind) {
+	LogFlow(message, state, kind);
 	if (g_forcing && ((Is(state, "VersusMode") && Is(message, "Init")) || (Is(state, "VersusBattle") && Is(message, "CharaSelect")))) {
 		static const GameString next("Next"), stageSelect("VersusStageSelect"), transit("Transit");
 		Log("match: %s %s skips the select screens", Code(state), Code(message));
@@ -450,22 +463,20 @@ void __stdcall PadUpdateHook(BYTE* manager) {
 	}
 	if (g_holdPads)
 		for (int i = 0; i < 4; ++i) memset(entry + i * kPadEntry / 4 + 1, 0, kPadEntry - 4);
-	// SFXT_PRESS=1 (unattended tests): %APPDATA%\sfxt\press.txt holds a hex button mask;
-	// it is pressed on pad 0 for 6 frames and the file removed. No window focus needed.
+	// SFXT_PRESS=1 (unattended tests): <data dir>\press.txt holds a hex button mask (each e2e instance has its own
+	// SFXT_DATA_DIR); it is pressed on pad 0 for 6 frames and the file removed. No window focus needed.
 	static const bool pressFile = getenv("SFXT_PRESS") != nullptr;
+	static const std::wstring pressPath = instance::DataPath(L"press.txt");
 	static DWORD pressMask, pressFrames, pollFrame;
-	if (pressFile && !pressFrames && ++pollFrame % 15 == 0) {
-		char path[MAX_PATH];
-		if (GetEnvironmentVariableA("APPDATA", path, MAX_PATH)) {
-			strcat_s(path, "\\sfxt\\press.txt");
-			if (FILE* f = fopen(path, "r")) {
-				if (fscanf_s(f, "%lx", &pressMask) == 1) pressFrames = 6;
-				fclose(f);
-				DeleteFileA(path);
-				Log("match: test press %08lx", pressMask);
-			}
+	if (pressFile && !pressFrames && ++pollFrame % 15 == 0 && !pressPath.empty()) {
+		if (FILE* f = _wfopen(pressPath.c_str(), L"r")) {
+			if (fscanf_s(f, "%lx", &pressMask) == 1) pressFrames = 6;
+			fclose(f);
+			DeleteFileW(pressPath.c_str());
+			Log("match: test press %08lx", pressMask);
 		}
 	}
+	PollOnlineSeat();
 	EnterVersusNow(entry);
 	if (pressFrames) {
 		entry[1] |= pressMask;
@@ -504,6 +515,8 @@ void* __stdcall SceneMgrCtorHook(void* self, void* a2) {
 	g_sceneMgr = self;
 	g_sceneMgrFrames = 0;
 	g_resultMenu = nullptr;
+	// The main menu comes after the save has loaded (its rank included), and before the Online Battle item checks it.
+	if (const OnlineBuild* online = FindOnlineBuild(g_build->name)) instance::PreseedComputerRank(*online);
 	return result;
 }
 
@@ -512,21 +525,38 @@ void* __fastcall SceneMgrDtorHook(void* self, void* /*edx*/, unsigned flags) {
 	return g_sceneMgrDtor(self, flags);
 }
 
-// The main menu's online item (Games for Windows LIVE sign-in, which the stub xlive fails)
-// opens the room instead: its jump table case runs this, then the handler's normal exit.
+// The main menu's online item (Games for Windows LIVE sign-in): its jump table case runs OnlineItemCase. With Ember's
+// xlive and a seat in an Ember room it goes on to the game's own case (the native online menus, D15); otherwise the
+// room opens instead (the stub xlive fails the sign-in) and the handler takes its normal exit.
 DWORD g_topMenuBusy;
 uintptr_t g_topMenuExit;
-void __cdecl OnlineItem() {
-	Log("room: online item opens the room");
+uintptr_t g_onlineItemNative; // the table's own case 2, read before it is replaced (C 0xB339AB)
+bool __cdecl OnlineItemGoesNative() {
+	EmberNetClient& net = EmberNetClient::Get();
+	const int version = net.Version();
+	EmberNetMember self{};
+	const bool seated = version > 0 && net.Self(self);
+	if (ChooseOnlineItem(getenv("SFXT_NATIVE_ONLINE"), version, seated) == OnlineItem::Native) {
+		Log("online: native item (xlive Ember v%d)", version);
+		return true;
+	}
+	Log("online: room overlay item");
 	g_cursorOnOnline = true;
 	OpenRoomOverlay();
+	return false;
 }
 __declspec(naked) void OnlineItemCase() {
 	__asm {
+		pushad                       ; the game's case runs with the registers the switch left
+		call OnlineItemGoesNative
+		test al, al
+		popad                        ; keeps the flags
+		jnz native
 		mov eax, g_topMenuBusy
 		mov dword ptr [ebx + eax], 0 ; the window takes input again
-		call OnlineItem
 		jmp dword ptr [g_topMenuExit]
+	native:
+		jmp dword ptr [g_onlineItemNative]
 	}
 }
 
@@ -686,6 +716,7 @@ void AttachMatchHooks() {
 	auto* onlineCase = reinterpret_cast<uintptr_t*>(Rebase(g_build->topMenuCases)) + 2;
 	DWORD protect;
 	if (VirtualProtect(onlineCase, sizeof *onlineCase, PAGE_EXECUTE_READWRITE, &protect)) {
+		g_onlineItemNative = *onlineCase; // already relocated by the loader: an absolute address in this image
 		*onlineCase = reinterpret_cast<uintptr_t>(OnlineItemCase);
 		VirtualProtect(onlineCase, sizeof *onlineCase, protect, &protect);
 	}

@@ -113,7 +113,7 @@ struct Build {
 	uintptr_t frameEnd;
 };
 
-// %APPDATA%\\sfxt\\sfxt.log, one line per call (Sidecar.cxx).
+// <data dir>\\sfxt.log (SFXT_DATA_DIR, else %APPDATA%\\sfxt: instance::DataDir), one line per call (Sidecar.cxx).
 void Log(const char* fmt, ...);
 
 // Match setup hooks (Match.cxx); call inside the sidecar's Detours transaction.
