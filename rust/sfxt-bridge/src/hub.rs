@@ -18,34 +18,30 @@
 //! that cannot be read at all (no handle) is ignored, so the hub then runs until killed.
 use std::collections::HashMap;
 use std::error::Error;
-use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::net::tcp::OwnedWriteHalf;
 use tokio::net::{TcpStream, UdpSocket};
 use tokio::sync::mpsc;
-use tokio::task::AbortHandle;
 use tokio::time::Instant;
 
-use crate::impair::{Arming, Config, DatagramClass, Impairer, StreamClock};
+use crate::impair::{Config, DatagramClass};
 use crate::link::{
     DatagramHeader, DatagramKind, Direction, Frame, FrameReader, LinkError, LinkServer,
 };
+use crate::local::{
+    bind_udp, emit, fine_timers, impair_command, transient, write_loop, GgpoPort, Ordered, Shaper,
+    Write, DATAGRAM_BUFFER,
+};
+pub use crate::local::{GGPO_LOCAL_OFFSET, GGPO_REMOTE_OFFSET};
 use crate::route::{ClientId, Origin, Out, Router};
 use crate::seat::SeatTable;
 
 pub const USAGE: &str = "usage: sfxt-bridge hub --link <port> [--impair <cfg>] [--seed <n>]";
-/// GGPO's own port is B+9; the hub's port for remote seat s is B+10+s (I4).
-pub const GGPO_LOCAL_OFFSET: u16 = 9;
-pub const GGPO_REMOTE_OFFSET: u16 = 10;
-/// Bytes a link writer gathers into one write.
-const WRITE_BATCH: usize = 256 * 1024;
-/// Above the game's 1200-byte datagrams and GGPO's; a larger one is cut by the OS.
-const DATAGRAM_BUFFER: usize = 64 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HubArgs {
@@ -92,85 +88,17 @@ pub fn parse_args(args: &[String]) -> Result<HubArgs, String> {
     Ok(HubArgs { link, impair, seed })
 }
 
-/// One line to whoever reads the hub, flushed at once.
-fn emit(line: &str) {
-    use std::io::Write;
-    let mut out = io::stdout().lock();
-    let _ = writeln!(out, "{line}");
-    let _ = out.flush();
-}
-
 fn log(line: &str) {
     eprintln!("sfxt-bridge: hub: {line}");
-}
-
-/// Windows wakes timers every 15.6 ms unless a process asks for better; the impairment's
-/// delays are milliseconds.
-#[cfg(windows)]
-fn fine_timers() {
-    #[link(name = "winmm")]
-    extern "system" {
-        fn timeBeginPeriod(period: u32) -> u32;
-    }
-    // SAFETY: timeBeginPeriod takes a plain integer and has no memory effects; the period is
-    // released when the process ends.
-    unsafe {
-        timeBeginPeriod(1);
-    }
-}
-
-#[cfg(not(windows))]
-fn fine_timers() {}
-
-enum Write {
-    Bytes(Vec<u8>),
-    /// Shut the link down once everything before this is out.
-    Close,
-}
-
-/// Virtual TCP frames from one member to another, released in order at their due times.
-struct StreamQueue {
-    tx: mpsc::UnboundedSender<(Instant, Vec<u8>)>,
-    /// Frames queued and not yet handed to the writer; while any are, new ones queue too.
-    in_flight: Arc<AtomicUsize>,
-    clock: StreamClock,
-}
-
-struct GgpoPort {
-    socket: Arc<UdpSocket>,
-    task: AbortHandle,
-}
-
-#[derive(Default)]
-struct Stats {
-    sent: u64,
-    dropped: u64,
-    delivered: u64,
-    delay_sum_ms: u64,
-}
-
-impl Stats {
-    fn line(&self) -> String {
-        let mean = if self.delivered == 0 {
-            0.0
-        } else {
-            self.delay_sum_ms as f64 / self.delivered as f64
-        };
-        format!(
-            "STATS sent {} dropped {} delayed_ms_mean {mean:.1}",
-            self.sent, self.dropped
-        )
-    }
 }
 
 struct State {
     router: Router,
     /// Writers of the links that are open (seated or still saying HELLO).
     links: HashMap<ClientId, mpsc::UnboundedSender<Write>>,
-    streams: HashMap<(ClientId, ClientId), StreamQueue>,
-    impair: Impairer,
-    seed: u64,
-    stats: Stats,
+    /// Virtual TCP frames from one member to another, released in order at their due times.
+    streams: HashMap<(ClientId, ClientId), Ordered<Vec<u8>>>,
+    shaper: Shaper,
     /// (owner seat i, remote seat s) → the socket on B_i+10+s.
     ggpo: HashMap<(u8, u8), GgpoPort>,
 }
@@ -178,7 +106,6 @@ struct State {
 struct Hub {
     state: Mutex<State>,
     udp: Arc<UdpSocket>,
-    start: Instant,
     next_client: AtomicU64,
 }
 
@@ -186,14 +113,6 @@ impl Hub {
     fn lock(&self) -> MutexGuard<'_, State> {
         // A panic in one task must not take the whole room with it.
         self.state.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
-    fn now_ms(&self) -> u64 {
-        self.start.elapsed().as_millis() as u64
-    }
-
-    fn at(&self, ms: u64) -> Instant {
-        self.start + Duration::from_millis(ms)
     }
 
     /// Carries out the router's outputs, in order, under the state lock (so two links'
@@ -234,37 +153,14 @@ impl Hub {
         let Some(writer) = st.links.get(&to.client) else {
             return;
         };
-        let now_ms = self.now_ms();
-        let queue = st
-            .streams
-            .entry((from.client, to.client))
-            .or_insert_with(|| {
+        let key = (from.client, to.client);
+        st.shaper
+            .stream_item(&mut st.streams, key, (from.seat, to.seat), bytes, || {
                 let writer = writer.clone();
-                let (tx, mut rx) = mpsc::unbounded_channel::<(Instant, Vec<u8>)>();
-                let in_flight = Arc::new(AtomicUsize::new(0));
-                let count = in_flight.clone();
-                tokio::spawn(async move {
-                    while let Some((due, bytes)) = rx.recv().await {
-                        tokio::time::sleep_until(due).await;
-                        let _ = writer.send(Write::Bytes(bytes));
-                        count.fetch_sub(1, Ordering::SeqCst);
-                    }
-                });
-                StreamQueue {
-                    tx,
-                    in_flight,
-                    clock: StreamClock::default(),
+                move |bytes| {
+                    let _ = writer.send(Write::Bytes(bytes));
                 }
             });
-        let due_ms = st
-            .impair
-            .stream_chunk(from.seat, to.seat, now_ms, &mut queue.clock);
-        if due_ms <= now_ms && queue.in_flight.load(Ordering::SeqCst) == 0 {
-            let _ = writer.send(Write::Bytes(bytes));
-        } else {
-            queue.in_flight.fetch_add(1, Ordering::SeqCst);
-            let _ = queue.tx.send((self.at(due_ms), bytes));
-        }
     }
 
     /// One datagram from seat src to seat dst through the impairment, sent from `socket`.
@@ -279,21 +175,13 @@ impl Hub {
         to: SocketAddr,
         bytes: Vec<u8>,
     ) {
-        let now_ms = self.now_ms();
-        let decision = st.impair.datagram(src, dst, class, now_ms);
-        if st.impair.armed(src, dst) {
-            st.stats.sent += 1;
-            st.stats.dropped += u64::from(decision.drop);
-        }
-        if decision.drop {
+        let Some(at) = st.shaper.datagram(src, dst, class) else {
             return;
-        }
-        st.stats.delivered += 1;
-        st.stats.delay_sum_ms += decision.due_ms - now_ms;
-        if decision.due_ms <= now_ms {
+        };
+        if at <= Instant::now() {
             let _ = socket.try_send_to(&bytes, to);
         } else {
-            let (socket, at) = (socket.clone(), self.at(decision.due_ms));
+            let socket = socket.clone();
             tokio::spawn(async move {
                 tokio::time::sleep_until(at).await;
                 let _ = socket.send_to(&bytes, to).await;
@@ -418,57 +306,12 @@ fn send(st: &State, to: ClientId, frame: &Frame) {
     }
 }
 
-fn bind_udp(port: u16) -> io::Result<UdpSocket> {
-    let socket = std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, port))?;
-    socket.set_nonblocking(true)?;
-    UdpSocket::from_std(socket)
-}
-
-/// A receive error on a UDP socket. On Windows a send to a closed port makes the next receive
-/// fail with WSAECONNRESET; that and its kin pass, anything else waits a moment first.
-async fn transient(e: io::Error) {
-    if !matches!(
-        e.kind(),
-        io::ErrorKind::ConnectionReset | io::ErrorKind::ConnectionRefused
-    ) {
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-}
-
-async fn write_loop(mut writer: OwnedWriteHalf, mut rx: mpsc::UnboundedReceiver<Write>) {
-    let mut buf = Vec::new();
-    while let Some(first) = rx.recv().await {
-        let mut close = false;
-        let mut next = Some(first);
-        while let Some(msg) = next.take() {
-            match msg {
-                Write::Bytes(bytes) => buf.extend_from_slice(&bytes),
-                Write::Close => {
-                    close = true;
-                    break;
-                }
-            }
-            if buf.len() < WRITE_BATCH {
-                next = rx.try_recv().ok();
-            }
-        }
-        if !buf.is_empty() && writer.write_all(&buf).await.is_err() {
-            return;
-        }
-        buf.clear();
-        if close {
-            let _ = writer.shutdown().await;
-            return;
-        }
-    }
-}
-
 /// One xlive's link, from its connection until it ends.
 async fn serve(hub: Arc<Hub>, client: ClientId, stream: TcpStream) {
     let _ = stream.set_nodelay(true);
     let (read, write) = stream.into_split();
     let (tx, rx) = mpsc::unbounded_channel();
-    tokio::spawn(write_loop(write, rx));
+    tokio::spawn(write_loop::<OwnedWriteHalf>(write, rx));
     hub.lock().links.insert(client, tx);
     let mut reader = FrameReader::new(read, Direction::ToBridge);
     loop {
@@ -508,18 +351,12 @@ pub async fn main(args: &[String]) -> Result<(), Box<dyn Error>> {
             router: Router::new(SeatTable::random()),
             links: HashMap::new(),
             streams: HashMap::new(),
-            impair: Impairer::new(args.impair.clone(), args.seed, Arming::FirstGgpo),
-            seed: args.seed,
-            stats: Stats::default(),
+            shaper: Shaper::new(args.impair, args.seed, log),
             ggpo: HashMap::new(),
         }),
         udp: udp.clone(),
-        start: Instant::now(),
         next_client: AtomicU64::new(1),
     });
-    if !args.impair.rules.is_empty() {
-        log(&format!("impair {} seed {}", args.impair, args.seed));
-    }
     emit(&format!("LINK {}", server.port));
 
     let tcp = server.tcp;
@@ -551,7 +388,7 @@ pub async fn main(args: &[String]) -> Result<(), Box<dyn Error>> {
     });
 
     control(&hub).await;
-    emit(&hub.lock().stats.line());
+    emit(&hub.lock().shaper.stats.line());
     // Not a return: the runtime would wait for the stdin reader's blocking read.
     std::process::exit(0);
 }
@@ -563,7 +400,8 @@ async fn control(hub: &Arc<Hub>) {
     loop {
         tokio::select! {
             line = stdin.next_line(), if readable => match line {
-                Ok(Some(line)) => command(hub, line.trim()),
+                // The bridges' other commands (!public, !private) mean nothing here.
+                Ok(Some(line)) => impair_command(&mut hub.lock().shaper, line.trim()),
                 Ok(None) => return,
                 Err(e) => {
                     log(&format!("stdin: {e}; running until Ctrl+C"));
@@ -572,20 +410,6 @@ async fn control(hub: &Arc<Hub>) {
             },
             _ = tokio::signal::ctrl_c() => return,
         }
-    }
-}
-
-fn command(hub: &Arc<Hub>, line: &str) {
-    let Some(cfg) = line.strip_prefix("!impair") else {
-        return; // the bridges' other commands (!public, !private) mean nothing here
-    };
-    match Config::parse(cfg) {
-        Ok(config) => {
-            let mut st = hub.lock();
-            log(&format!("impair {config} seed {}", st.seed));
-            st.impair = Impairer::new(config, st.seed, Arming::FirstGgpo);
-        }
-        Err(e) => log(&format!("!impair{cfg}: {e}")),
     }
 }
 
@@ -618,16 +442,5 @@ mod tests {
         ] {
             assert!(parse_args(&words(bad)).is_err(), "{bad}");
         }
-    }
-
-    #[test]
-    fn stats_line() {
-        let mut s = Stats::default();
-        assert_eq!(s.line(), "STATS sent 0 dropped 0 delayed_ms_mean 0.0");
-        s.sent = 10;
-        s.dropped = 1;
-        s.delivered = 3;
-        s.delay_sum_ms = 100;
-        assert_eq!(s.line(), "STATS sent 10 dropped 1 delayed_ms_mean 33.3");
     }
 }

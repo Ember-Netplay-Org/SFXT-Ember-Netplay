@@ -1,0 +1,640 @@
+//! The host bridge (see `net.rs`): the room's switch, a `Router` whose links are its own
+//! xlive (seat 0) and one control stream per guest xlive, with each guest's streams and
+//! datagrams translated to and from that link at the edge.
+use super::*;
+
+struct GuestConn {
+    conn: Connection,
+    /// The link of its control stream now; None between its xlive's links.
+    client: Option<ClientId>,
+    oversize: Arc<AtomicBool>,
+}
+
+struct HostState {
+    router: Router,
+    shaper: Shaper,
+    /// The host's own xlive link (its router link too).
+    own: Option<LinkId>,
+    conns: HashMap<usize, GuestConn>,
+    /// Guest control links: the connection and the control stream's writer.
+    controls: HashMap<ClientId, (usize, mpsc::UnboundedSender<Write>)>,
+    /// Virtual TCP on a guest hop, by (that guest's link, the connection id the router uses).
+    streams: HashMap<(ClientId, u32), StreamEntry>,
+    /// Stream operations from the host's xlive to a guest, by (from, to) link.
+    queues: HashMap<(ClientId, ClientId), Ordered<(Ops, StreamOp)>>,
+    next_key: u64,
+    /// The public list: the sidecar's "<version> <name>" while it asks for it.
+    public: Option<String>,
+}
+
+struct Host {
+    st: Mutex<HostState>,
+    local: Arc<Local>,
+    next_client: AtomicU64,
+}
+
+impl Host {
+    fn lock(&self) -> MutexGuard<'_, HostState> {
+        lock(&self.st)
+    }
+
+    fn conn_of(st: &HostState, client: ClientId) -> Option<&GuestConn> {
+        st.controls.get(&client).and_then(|(c, _)| st.conns.get(c))
+    }
+
+    /// Carries out the router's outputs, in order, under the state lock.
+    fn apply(self: &Arc<Self>, st: &mut HostState, outs: Vec<Out>) {
+        for out in outs {
+            match out {
+                Out::Send { to, frame } => self.deliver(st, None, to, frame),
+                Out::Stream { from, to, frame } => self.deliver(st, Some(from), to.client, frame),
+                Out::Close(client) => self.close_link(st, client),
+                // SEAT names this bridge's own xlive (I5), which always has the host seat; a
+                // guest's SEAT is its own bridge's to print.
+                Out::Print(line) if !is_other_seat(&line) => emit(&line),
+                Out::Print(_) => {}
+                Out::Log(line) => log(&line),
+                Out::Joined { seat, .. } => {
+                    if seat != HOST_SEAT {
+                        self.local.bind_ggpo(seat);
+                    }
+                }
+                Out::Left { client, seat } => {
+                    if seat != HOST_SEAT {
+                        self.local.unbind_ggpo(seat);
+                    }
+                    // Dropping a stream's sender resets what it had not finished.
+                    st.streams.retain(|&(c, _), _| c != client);
+                    st.queues.retain(|&(a, b), _| a != client && b != client);
+                }
+            }
+        }
+    }
+
+    fn deliver(
+        self: &Arc<Self>,
+        st: &mut HostState,
+        from: Option<Origin>,
+        to: ClientId,
+        frame: Frame,
+    ) {
+        if st.own == Some(to) {
+            return self.local.send(to, &frame);
+        }
+        if let Frame::TcpIncoming(incoming) = frame {
+            return self.open_to_guest(st, to, incoming);
+        }
+        match frame_op(frame) {
+            Ok((conn, op, ends)) => {
+                let Some(entry) = st.streams.get(&(to, conn)) else {
+                    return;
+                };
+                let ops = entry.ops.clone();
+                if ends {
+                    st.streams.remove(&(to, conn));
+                }
+                let own = from.filter(|f| Some(f.client) == st.own);
+                match (own, st.router.seat_of(to)) {
+                    (Some(f), Some(dst)) => {
+                        let HostState { shaper, queues, .. } = st;
+                        let key = (f.client, to);
+                        shaper.stream_item(queues, key, (f.seat, dst), (ops, op), || send_op);
+                    }
+                    _ => send_op((ops, op)),
+                }
+            }
+            Err(frame) => match (frame.encode(Direction::ToXlive), st.controls.get(&to)) {
+                (Ok(bytes), Some((_, writer))) => {
+                    let _ = writer.send(Write::Bytes(bytes));
+                }
+                (Err(e), _) => log(&format!(
+                    "link {to}: frame 0x{:02x}: {e}",
+                    frame.type_byte()
+                )),
+                _ => {}
+            },
+        }
+    }
+
+    fn close_link(&self, st: &mut HostState, client: ClientId) {
+        if st.own == Some(client) {
+            self.local.close(client);
+            return;
+        }
+        if let Some((conn, writer)) = st.controls.remove(&client) {
+            let _ = writer.send(Write::Close);
+            if let Some(g) = st.conns.get_mut(&conn) {
+                if g.client == Some(client) {
+                    g.client = None;
+                }
+            }
+        }
+    }
+
+    /// The router's TCP_INCOMING for a guest: a stream to it with the open header.
+    fn open_to_guest(self: &Arc<Self>, st: &mut HostState, to: ClientId, i: TcpIncoming) {
+        let (Some(conn), Some(seat)) = (Self::conn_of(st, to), st.router.seat_of(to)) else {
+            return;
+        };
+        let conn = conn.conn.clone();
+        let header = StreamOpen {
+            src: i.src_seat,
+            dst: seat,
+            src_gen: i.src_gen,
+            dst_gen: st.router.gen(seat).unwrap_or(0),
+            src_port: i.src_port,
+            dst_port: i.dst_port,
+            conn: i.conn,
+        };
+        let (ops, rx) = mpsc::unbounded_channel();
+        let key = st.next_key;
+        st.next_key += 1;
+        st.streams.insert((to, i.conn), StreamEntry { key, ops });
+        let host = self.clone();
+        let on: Arc<dyn Fn(StreamEvent) + Send + Sync> =
+            Arc::new(move |e| host.stream_event(to, i.conn, key, e));
+        let host = self.clone();
+        open_stream(conn, header, rx, on, move || {
+            host.stream_done(to, i.conn, key)
+        });
+    }
+
+    /// The far end of a guest hop's stream did something: the guest's link says it.
+    fn stream_event(self: &Arc<Self>, client: ClientId, conn: u32, key: u64, event: StreamEvent) {
+        let mut st = self.lock();
+        if st.streams.get(&(client, conn)).is_none_or(|e| e.key != key) {
+            return;
+        }
+        let (frame, ends) = event_frame(conn, event);
+        if ends {
+            st.streams.remove(&(client, conn));
+        }
+        let outs = st.router.frame(client, frame);
+        self.apply(&mut st, outs);
+    }
+
+    fn stream_done(&self, client: ClientId, conn: u32, key: u64) {
+        let mut st = self.lock();
+        if st
+            .streams
+            .get(&(client, conn))
+            .is_some_and(|e| e.key == key)
+        {
+            st.streams.remove(&(client, conn));
+        }
+    }
+
+    /// A stream a guest opened: its TCP_OPEN, once the header names that guest.
+    async fn guest_stream(
+        self: Arc<Self>,
+        conn_id: usize,
+        send: SendStream,
+        mut recv: RecvStream,
+        first: [u8; 2],
+    ) {
+        let Some(h) = open_header(first, &mut recv).await else {
+            return refuse_stream(send);
+        };
+        let (ops, rx) = mpsc::unbounded_channel();
+        let (client, key) = {
+            let mut st = self.lock();
+            let Some(client) = st.conns.get(&conn_id).and_then(|g| g.client) else {
+                return refuse_stream(send);
+            };
+            let seat = st.router.seat_of(client);
+            if seat != Some(h.src)
+                || st.router.gen(h.src) != Some(h.src_gen)
+                || st.streams.contains_key(&(client, h.conn))
+            {
+                drop(st);
+                log(&format!(
+                    "seat {:?}: a stream open that is not its own: refused",
+                    seat
+                ));
+                return refuse_stream(send);
+            }
+            let key = st.next_key;
+            st.next_key += 1;
+            st.streams
+                .insert((client, h.conn), StreamEntry { key, ops });
+            let open = TcpOpen {
+                conn: h.conn,
+                src_port: h.src_port,
+                dst_seat: h.dst,
+                dst_port: h.dst_port,
+            };
+            let outs = st.router.frame(client, Frame::TcpOpen(open));
+            self.apply(&mut st, outs);
+            (client, key)
+        };
+        let host = self.clone();
+        let on: Arc<dyn Fn(StreamEvent) + Send + Sync> =
+            Arc::new(move |e| host.stream_event(client, h.conn, key, e));
+        let host = self.clone();
+        spawn_stream(send, recv, Role::Acceptor, rx, on, move || {
+            host.stream_done(client, h.conn, key)
+        });
+    }
+
+    /// A guest's control stream: a new link of the router, until it ends.
+    async fn control(
+        self: Arc<Self>,
+        conn_id: usize,
+        send: SendStream,
+        recv: RecvStream,
+        first: [u8; 2],
+    ) {
+        let client = self.next_client.fetch_add(1, Ordering::Relaxed);
+        let (writer, rx) = mpsc::unbounded_channel();
+        tokio::spawn(write_loop(send, rx));
+        {
+            let mut st = self.lock();
+            let Some(g) = st.conns.get_mut(&conn_id) else {
+                return;
+            };
+            let rtt = quic_link::rtt_ms(&g.conn);
+            // One xlive per guest: a new control stream replaces the last one.
+            if let Some(old) = g.client.replace(client) {
+                let outs = st.router.leave(old);
+                self.apply(&mut st, outs);
+                self.close_link(&mut st, old);
+            }
+            st.controls.insert(client, (conn_id, writer));
+            if let Some(ms) = rtt {
+                st.router.update_rtt(client, ms);
+            }
+        }
+        let mut reader = FrameReader::new((&first[..]).chain(recv), Direction::ToBridge);
+        loop {
+            let next = reader.next().await;
+            let mut st = self.lock();
+            if st.controls.contains_key(&client) {
+                let outs = match next {
+                    // Streams and datagrams carry the rest; a TCP frame here is a protocol error.
+                    Ok(Some(
+                        frame @ (Frame::Hello(_)
+                        | Frame::SessionPut(_)
+                        | Frame::SessionDel { .. }
+                        | Frame::Line { .. }
+                        | Frame::Bye),
+                    )) => st.router.frame(client, frame),
+                    Ok(Some(other)) => {
+                        log(&format!(
+                            "guest link {client}: frame 0x{:02x} on its control stream",
+                            other.type_byte()
+                        ));
+                        vec![Out::Close(client)]
+                    }
+                    end => {
+                        // A lost connection is how a guest's leave often ends it (its BYE
+                        // and its close race); only a bad frame is worth a line.
+                        if let Err(e @ LinkError::Decode(_) | e @ LinkError::Truncated) = end {
+                            log(&format!("guest link {client}: {e}"));
+                        }
+                        vec![Out::Close(client)]
+                    }
+                };
+                self.apply(&mut st, outs);
+            }
+            if !st.controls.contains_key(&client) {
+                // Closed (BYE, DENY, an error, the stream's end) or replaced: whatever it still
+                // held goes, its measured hop included.
+                let outs = st.router.leave(client);
+                return self.apply(&mut st, outs);
+            }
+        }
+    }
+    /// One guest connection, from its handshake until it closes.
+    async fn guest(self: Arc<Self>, conn: Connection) {
+        let conn_id = conn.stable_id();
+        log(&format!("guest connected: {}", quic_link::describe(&conn)));
+        let oversize = Arc::new(AtomicBool::new(false));
+        self.lock().conns.insert(
+            conn_id,
+            GuestConn {
+                conn: conn.clone(),
+                client: None,
+                oversize,
+            },
+        );
+        let host = self.clone();
+        quic_link::receive_datagrams(
+            conn.clone(),
+            Arc::new(move |b| host.guest_datagram(conn_id, &b)),
+        );
+        while let Ok((send, mut recv)) = conn.accept_bi().await {
+            let host = self.clone();
+            tokio::spawn(async move {
+                let mut first = [0u8; 2];
+                if recv.read_exact(&mut first).await.is_err() {
+                    return;
+                }
+                if StreamOpen::starts(&first) {
+                    host.guest_stream(conn_id, send, recv, first).await;
+                } else {
+                    host.control(conn_id, send, recv, first).await;
+                }
+            });
+        }
+        let mut st = self.lock();
+        if let Some(GuestConn {
+            client: Some(client),
+            ..
+        }) = st.conns.remove(&conn_id)
+        {
+            let outs = st.router.leave(client);
+            self.apply(&mut st, outs);
+            self.close_link(&mut st, client);
+        }
+    }
+
+    /// A datagram from a guest: for the host's xlive or sidecar, or on to another guest.
+    fn guest_datagram(&self, conn_id: usize, bytes: &Bytes) {
+        let Some((h, payload)) = NetDatagram::parse(bytes) else {
+            return;
+        };
+        let st = self.lock();
+        let Some(client) = st.conns.get(&conn_id).and_then(|g| g.client) else {
+            return;
+        };
+        if st.router.seat_of(client) != Some(h.src) || st.router.gen(h.src) != Some(h.src_gen) {
+            return;
+        }
+        if h.dst == HOST_SEAT {
+            match link_kind(h.kind) {
+                Some(kind) => self.local.to_xlive(
+                    DatagramHeader {
+                        kind,
+                        seat: h.src,
+                        src_port: h.src_port,
+                        dst_port: h.dst_port,
+                    },
+                    payload,
+                ),
+                None => self.local.deliver_ggpo(h.src, payload),
+            }
+            return;
+        }
+        let to = st
+            .router
+            .client_at(h.dst)
+            .and_then(|c| Self::conn_of(&st, c));
+        if let Some(g) = to {
+            quic_link::send_datagram(&g.conn, bytes.clone(), &g.oversize);
+        }
+    }
+
+    /// A datagram the host's xlive or sidecar sends to a guest, impaired here (the origin).
+    fn send_own(&self, st: &mut HostState, header: NetDatagram, payload: &[u8]) {
+        let Some(due) = st
+            .shaper
+            .datagram(header.src, header.dst, class(header.kind))
+        else {
+            return;
+        };
+        let to = st
+            .router
+            .client_at(header.dst)
+            .and_then(|c| Self::conn_of(st, c));
+        if let Some(g) = to {
+            send_at(&g.conn, header.encode(payload), due, &g.oversize);
+        }
+    }
+
+    /// Every second: each guest's hop rtt, and the MEMBER frames it moves.
+    fn measure(self: &Arc<Self>) {
+        let mut st = self.lock();
+        let hops: Vec<(ClientId, u16)> = st
+            .conns
+            .values()
+            .filter_map(|g| Some((g.client?, quic_link::rtt_ms(&g.conn)?)))
+            .collect();
+        let outs = st.router.update_rtts(&hops);
+        self.apply(&mut st, outs);
+    }
+}
+
+/// Whether a stdout line is a SEAT for another seat than the host's.
+fn is_other_seat(line: &str) -> bool {
+    line.strip_prefix("SEAT ")
+        .and_then(|rest| rest.split(' ').next())
+        .is_some_and(|seat| seat.parse() != Ok(HOST_SEAT))
+}
+
+impl LocalSink for Host {
+    fn linked(self: Arc<Self>, link: LinkId) {
+        let mut st = self.lock();
+        st.own = Some(link);
+        st.router.own_link(link);
+    }
+
+    fn frame(self: Arc<Self>, link: LinkId, frame: Frame) {
+        let mut st = self.lock();
+        if st.own != Some(link) {
+            return;
+        }
+        let outs = st.router.frame(link, frame);
+        self.apply(&mut st, outs);
+    }
+
+    fn unlinked(self: Arc<Self>, link: LinkId) {
+        let mut st = self.lock();
+        let outs = st.router.leave(link);
+        self.apply(&mut st, outs);
+        if st.own == Some(link) {
+            st.own = None;
+        }
+    }
+
+    fn datagram(self: Arc<Self>, from: SocketAddr, header: DatagramHeader, payload: &[u8]) {
+        let mut st = self.lock();
+        let Some(seat) = st.own.and_then(|l| st.router.seat_of(l)) else {
+            return;
+        };
+        let Some(kind) = net_kind(header.kind) else {
+            if header.seat == seat {
+                self.local.register(from, seat);
+            }
+            return;
+        };
+        if !self.local.is_xlive(from) {
+            return;
+        }
+        let gen = st.router.gen(seat).unwrap_or(0);
+        for dst in st.router.datagram_targets(seat, header.seat) {
+            let h = NetDatagram {
+                kind,
+                src: seat,
+                dst,
+                src_gen: gen,
+                src_port: header.src_port,
+                dst_port: header.dst_port,
+            };
+            self.send_own(&mut st, h, payload);
+        }
+    }
+
+    fn ggpo(self: Arc<Self>, to: u8, payload: &[u8]) {
+        let mut st = self.lock();
+        let Some(gen) = st.router.gen(HOST_SEAT) else {
+            return;
+        };
+        let h = NetDatagram {
+            kind: NetKind::Ggpo,
+            src: HOST_SEAT,
+            dst: to,
+            src_gen: gen,
+            src_port: 0,
+            dst_port: 0,
+        };
+        self.send_own(&mut st, h, payload);
+    }
+}
+
+pub(super) async fn host(args: NetArgs) -> Result<(), Box<dyn Error>> {
+    let (local, tcp) = Local::bind(args.link, args.base).await?;
+    let endpoint = quic_link::endpoint(args.local).await?;
+    let host = Arc::new(Host {
+        st: Mutex::new(HostState {
+            router: Router::for_host(SeatTable::random(), HOST_SEAT),
+            shaper: Shaper::new(args.impair.clone(), args.seed, log),
+            own: None,
+            conns: HashMap::new(),
+            controls: HashMap::new(),
+            streams: HashMap::new(),
+            queues: HashMap::new(),
+            next_key: 0,
+            public: None,
+        }),
+        local: local.clone(),
+        next_client: AtomicU64::new(GUEST_CLIENTS),
+    });
+
+    local.start(tcp, host.clone());
+    emit(&format!("LINK {}", local.port));
+    emit(&format!(
+        "TICKET {}",
+        quic_link::ticket(&endpoint, args.local)
+    ));
+    let code = Arc::new(OnceLock::new());
+    if !args.local {
+        tokio::spawn(short_code(endpoint.id().to_string(), code.clone()));
+    }
+
+    let accept = endpoint.clone();
+    let h = host.clone();
+    tokio::spawn(async move {
+        while let Some(incoming) = accept.accept().await {
+            let h = h.clone();
+            tokio::spawn(async move {
+                match incoming.await {
+                    Ok(conn) => h.guest(conn).await,
+                    Err(e) => log(&format!("guest connection: {e}")),
+                }
+            });
+        }
+    });
+    let h = host.clone();
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_secs(1));
+        loop {
+            tick.tick().await;
+            h.measure();
+        }
+    });
+
+    let lister = Lister::new(host.clone(), code);
+    control_loop(|line| host_command(&host, line), lister).await;
+
+    let conns: Vec<Connection> = host.lock().conns.values().map(|g| g.conn.clone()).collect();
+    for conn in conns {
+        conn.close(VarInt::from_u32(CLOSE_LEFT), b"host left");
+    }
+    let stats = host.lock().shaper.stats.line();
+    finish(&endpoint, &stats).await
+}
+
+fn host_command(host: &Arc<Host>, line: &str) {
+    let mut st = host.lock();
+    if let Some(about) = line.strip_prefix("!public ") {
+        st.public = Some(about.to_owned());
+    } else if line == "!private" {
+        st.public = None;
+    } else {
+        impair_command(&mut st.shaper, line);
+    }
+}
+
+/// Host: a random short code for the ticket, stored again every RENEW while it hosts.
+async fn short_code(ticket: String, slot: Arc<OnceLock<String>>) {
+    let code = short::random_code();
+    let keys = match short::derive(code.clone()).await {
+        Ok(keys) => keys,
+        Err(e) => return emit(&format!("CODE-ERROR {}", e.reason())),
+    };
+    loop {
+        match short::publish(&keys, &ticket).await {
+            Ok(()) if slot.set(code.clone()).is_ok() => {
+                emit(&format!("CODE {}", short::display_code(&code)))
+            }
+            Err(e) if slot.get().is_none() => return emit(&format!("CODE-ERROR {}", e.reason())),
+            _ => {}
+        }
+        tokio::time::sleep(short::RENEW).await;
+    }
+}
+
+/// The host's short code and its public listing.
+struct Lister {
+    host: Arc<Host>,
+    code: Arc<OnceLock<String>>,
+    token: String,
+    listed: Option<usize>,
+    posted: Instant,
+}
+
+impl Lister {
+    fn new(host: Arc<Host>, code: Arc<OnceLock<String>>) -> Self {
+        Self {
+            host,
+            code,
+            token: format!("{:032x}", rand::random::<u128>()),
+            listed: None,
+            posted: Instant::now(),
+        }
+    }
+}
+
+impl Ticker for Lister {
+    /// Lists the room while it is public and has an open seat, refreshed every REFRESH and on
+    /// a change of player count; takes it off otherwise.
+    async fn tick(&mut self) {
+        let Some(code) = self.code.get() else {
+            return;
+        };
+        let (public, players) = {
+            let st = self.host.lock();
+            (st.public.clone(), st.router.member_count())
+        };
+        match public.filter(|_| players < MAX_MEMBERS) {
+            Some(about)
+                if self.listed != Some(players) || self.posted.elapsed() >= rooms::REFRESH =>
+            {
+                let ok = rooms::post_room(code, &self.token, &about, players, MAX_MEMBERS).await;
+                self.listed = ok.then_some(players);
+                self.posted = Instant::now();
+            }
+            None if self.listed.is_some() => {
+                rooms::delete(code, &self.token).await;
+                self.listed = None;
+            }
+            _ => {}
+        }
+    }
+
+    async fn end(&mut self) {
+        if let (Some(code), Some(_)) = (self.code.get(), self.listed) {
+            rooms::delete(code, &self.token).await;
+        }
+    }
+}
