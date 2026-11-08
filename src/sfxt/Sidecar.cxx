@@ -814,6 +814,8 @@ std::atomic<int> g_bridgeGen; // the running bridge's: an ended one's reader que
 bool g_bridgeConnected;
 bool g_bridgeHost; // the running bridge hosts
 bool g_bridgeNative; // the running bridge is the native form (it prints its ticket on its own, later)
+// The running native bridge printed "LINK ": it took its command line. One that exits before that is too old for it.
+std::atomic<bool> g_bridgeLinked;
 
 // The native form (BUILD_PLAN I5): with Ember's xlive.dll the bridge serves xlive's local link on the port base and
 // carries the game's own online flow; GGPO on it comes with SC2. The legacy form tunnels one GGPO pair on 7000.
@@ -886,6 +888,9 @@ void ReadBridge(HANDLE out, int gen) {
 			// misdraws one frame.
 			sscanf_s(line.c_str() + 7, "%511s", g_ticket, static_cast<unsigned>(sizeof(g_ticket)));
 			Log("online: room ticket %s", g_ticket);
+		} else if (g_bridgeNative && line.rfind("LINK ", 0) == 0) {
+			g_bridgeLinked = true;
+			Log("bridge: %s", line.c_str());
 		} else if (g_bridgeNative && line.rfind("SEAT ", 0) == 0) {
 			g_bridgeConnected = true; // in the room: the host (or this host's own bridge) gave xlive its seat
 			Log("bridge: %s", line.c_str());
@@ -898,6 +903,10 @@ void ReadBridge(HANDLE out, int gen) {
 		}
 	});
 	if (g_bridgeGen != gen) return;
+	if (g_bridgeNative && !g_bridgeLinked) {
+		g_netStatus = "bridge too old for the native room";
+		Log("online: the bridge ended before its LINK line: too old for the native room");
+	}
 	g_bridgeConnected = false;
 	QueuePeerLine(0, "!left"); // the bridge ended: a guest's host is gone, a host's room with it
 }
@@ -1059,7 +1068,7 @@ bool SpawnBridge(bool host) {
 	}
 	if (g_bridgeIn) CloseHandle(g_bridgeIn);
 	g_bridgeIn = inWrite;
-	g_bridgeConnected = g_hasCode = false;
+	g_bridgeConnected = g_hasCode = g_bridgeLinked = false;
 	g_bridgeHost = host;
 	g_bridgeNative = native;
 	const int gen = ++g_bridgeGen;

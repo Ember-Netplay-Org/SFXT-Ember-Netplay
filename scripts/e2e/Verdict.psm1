@@ -103,24 +103,52 @@ class E2eCheck {
 
 function Get-SeatList([string]$token) { , [int[]]@([regex]::Matches($token, '\d+') | ForEach-Object { [int]$_.Value }) }
 
+# I7's grammar exactly as the bridge's parser (impair.rs) takes it: only spaces are trimmed, never tabs.
+function Get-ImpairUnsigned([string]$Text, [long]$Max) {
+    if ($Text -cnotmatch '^[0-9]{1,10}$') { return $null }
+    $v = [long]$Text
+    if ($v -gt $Max) { return $null }
+    return $v
+}
+
 function ConvertFrom-E2eImpair {
     <# Parses an I7 config into rules. -Origin is the seat whose bridge runs it ('*' for the hub). #>
     param([AllowEmptyString()][string]$Config, [string]$Origin = '*')
     $rules = [System.Collections.Generic.List[E2eLinkRule]]::new()
-    if (-not $Config) { return , $rules.ToArray() }
-    foreach ($text in $Config -split ';' | ForEach-Object Trim | Where-Object { $_ }) {
-        if ($text -notmatch '^(\*|\d+)\s*:\s*(.+)$') { throw "impair rule '$text': needs <seat|*>:<key=value,...>" }
-        $rule = [E2eLinkRule]@{ Origin = $Origin; Target = $Matches[1] }
-        foreach ($kv in $Matches[2] -split ',' | ForEach-Object Trim) {
-            $k, $v = $kv -split '=', 2
-            switch ($k) {
-                'class' { if ($v -notin 'vdp', 'udp', 'ggpo', 'tcp', 'all') { throw "impair rule '$text': class '$v'" }; $rule.Class = $v }
-                'delay' { $rule.DelayMs = [double]$v }
-                'jitter' { $rule.JitterMs = [double]$v }
-                'loss' { $rule.LossPct = [double]$v }
-                'drop_every' { $rule.DropEvery = [int]$v }
-                'outage' { if ($v -notmatch '^\d+\+\d+$') { throw "impair rule '$text': outage=<at_ms>+<len_ms>" }; $rule.Outage = $true }
-                default { throw "impair rule '$text': unknown key '$k'" }
+    if (-not $Config.Trim(' ')) { return , $rules.ToArray() }
+    foreach ($text in $Config.Split(';')) {
+        $text = $text.Trim(' ')
+        $colon = $text.IndexOf(':')
+        if ($colon -lt 0) { throw "impair rule '$text': needs <seat|*>:<key=value,...>" }
+        $target = $text.Substring(0, $colon).Trim(' ')
+        if ($target -cnotmatch '^(\*|[0-5])$') { throw "impair rule '$text': bad target '$target'" }
+        $rule = [E2eLinkRule]@{ Origin = $Origin; Target = $target }
+        $seen = @()
+        foreach ($kv in $text.Substring($colon + 1).Split(',')) {
+            $kv = $kv.Trim(' ')
+            $eq = $kv.IndexOf('=')
+            if ($eq -lt 0) { throw "impair rule '$text': '$kv' is not key=value" }
+            $k = $kv.Substring(0, $eq).Trim(' '); $v = $kv.Substring($eq + 1).Trim(' ')
+            if ($k -cnotin 'class', 'delay', 'jitter', 'loss', 'drop_every', 'outage') { throw "impair rule '$text': unknown key '$k'" }
+            if ($k -ne 'outage' -and $k -cin $seen) { throw "impair rule '$text': '$k' given twice" }
+            $seen += $k
+            $bad = "impair rule '$text': bad value for '$k': '$v'"
+            switch -CaseSensitive ($k) {
+                'class' { if ($v -cnotin 'vdp', 'udp', 'ggpo', 'tcp', 'all') { throw $bad }; $rule.Class = $v }
+                'delay' { $n = Get-ImpairUnsigned $v 60000; if ($null -eq $n) { throw $bad }; $rule.DelayMs = $n }
+                'jitter' { $n = Get-ImpairUnsigned $v 60000; if ($null -eq $n) { throw $bad }; $rule.JitterMs = $n }
+                'loss' {
+                    if ($v -cnotmatch '^[0-9]{1,10}(\.[0-9]{1,4})?$' -or [double]$v -gt 100) { throw $bad }
+                    $rule.LossPct = [double]$v
+                }
+                'drop_every' { $n = Get-ImpairUnsigned $v 1000000; if ($null -eq $n) { throw $bad }; $rule.DropEvery = [int]$n }
+                'outage' {
+                    $at, $len = $v.Split('+', 2)
+                    $day = 24 * 60 * 60 * 1000
+                    $atMs = Get-ImpairUnsigned $at $day; $lenMs = Get-ImpairUnsigned $len $day
+                    if ($null -eq $atMs -or $null -eq $lenMs -or $lenMs -eq 0) { throw "impair rule '$text': outage=<at_ms>+<len_ms>, len_ms > 0" }
+                    $rule.Outage = $true
+                }
             }
         }
         $rules.Add($rule)
