@@ -41,6 +41,7 @@ function Get-E2eInstanceEnv {
     param([hashtable]$Matrix, [hashtable]$Scenario, [hashtable]$Cell, [int]$Instance, [string]$Run, [hashtable]$Extra = @{})
     $values = [ordered]@{
         SFXT_DATA_DIR = Join-Path $Run "i$Instance\data"
+        SFXT_BRIDGE_LOG = '1' # the sidecar tees the bridge's stdout to <data>\bridge.log (the verdict's bridge stats)
         SFXT_INSTANCE = "$Instance"
         SFXT_NAME = "E2E-$Instance"
         SFXT_BRIDGE_PORT = "$(Get-E2ePortBase $Matrix $Instance)"

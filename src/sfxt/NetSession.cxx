@@ -81,8 +81,8 @@ GGPOErrorCode NetSession::Open(const net::SessionLayout& layout, GGPOSessionCall
 			remotes_[handle] = {s.seat, true, false};
 		}
 		if (local_ == GGPO_INVALID_HANDLE) return fail("the layout has no local player", GGPO_ERRORCODE_INVALID_REQUEST);
-		delay_ = (std::max)(options.delay, 0);
-		if (!GGPO_SUCCEEDED(r = ggpo_set_frame_delay(session_, local_, delay_))) return fail(Failed("ggpo_set_frame_delay", r), r);
+		const int delay = (std::max)(options.delay, 0);
+		if (!GGPO_SUCCEEDED(r = ggpo_set_frame_delay(session_, local_, delay))) return fail(Failed("ggpo_set_frame_delay", r), r);
 	}
 	disconnectTimeoutMs_ = options.disconnectTimeoutMs;
 	// The spectator backend keeps no timeout of its own (HostSilence stands in for it).
@@ -99,7 +99,6 @@ void NetSession::Close() {
 	layout_ = {};
 	local_ = GGPO_INVALID_HANDLE;
 	remotes_.clear();
-	delay_ = 0;
 	disconnectTimeoutMs_ = 0;
 	played_ = silenceReported_ = false;
 	playedAtMs_ = 0;
@@ -176,15 +175,6 @@ NetSession::Lost NetSession::OnDisconnected(GGPOPlayerHandle handle) {
 	lost.spectator = it->second.spectator;
 	lost.fighter = !it->second.spectator;
 	return lost;
-}
-
-int NetSession::SeatOfHandle(GGPOPlayerHandle handle) const {
-	if (handle == local_ && local_ != GGPO_INVALID_HANDLE) {
-		for (const net::LayoutPlayer& p : layout_.players)
-			if (p.local) return p.seat;
-	}
-	const auto it = remotes_.find(handle);
-	return it == remotes_.end() ? -1 : it->second.seat;
 }
 
 } // namespace sfxt

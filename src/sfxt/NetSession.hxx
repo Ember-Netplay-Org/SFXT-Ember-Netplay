@@ -47,7 +47,6 @@ public:
 	GGPOSession* Session() const { return session_; }
 	const net::SessionLayout& Layout() const { return layout_; }
 	bool Spectating() const { return layout_.role == net::SessionRole::Spectator; }
-	int Delay() const { return delay_; }
 
 	// Player: this machine's input for its next frame, from every slot's pad (only its own slots are sent, 16 bits each).
 	GGPOErrorCode AddLocalInput(const net::SlotPads& pads, uint32_t* packed = nullptr);
@@ -72,8 +71,6 @@ public:
 	// Reported once, as the host's Lost; nothing on a player session. nowMs: GetTickCount.
 	std::optional<Lost> HostSilence(uint32_t nowMs);
 	uint32_t HostSilenceMs() const { return 2u * static_cast<uint32_t>(disconnectTimeoutMs_ > 0 ? disconnectTimeoutMs_ : 0); }
-	// The seat of a player or spectator handle, -1 for none.
-	int SeatOfHandle(GGPOPlayerHandle handle) const;
 
 private:
 	struct Remote {
@@ -86,7 +83,6 @@ private:
 	net::SessionLayout layout_;
 	GGPOPlayerHandle local_ = GGPO_INVALID_HANDLE;
 	std::map<GGPOPlayerHandle, Remote> remotes_;
-	int delay_ = 0;
 	int disconnectTimeoutMs_ = 0;
 	bool played_ = false;       // a spectator has played a frame
 	uint32_t playedAtMs_ = 0;   // GetTickCount of its newest one

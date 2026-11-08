@@ -28,15 +28,11 @@ constexpr int kSearchUpdates = 120;
 
 // The I9 director override (SC2): what the round reset hook learned about the newest director it rewrote. One battle
 // runs at a time, so one record. The hooks run on the game thread, inside a System::Update or the battle's Init, and
-// never with g_lock held; this lock is taken alone.
+// take this lock without g_lock; RollbackBattleOf, Read and Open take it (through OverrideOf) while holding g_lock.
+// The order is g_lock -> g_overrideLock, never the reverse.
 std::mutex g_overrideLock;
 net::OverrideRecord g_override;
 bool g_newestOverridden; // the newest reset hook call applied the override
-
-bool RollbackSwitch() {
-	static const bool on = net::OnlineRollbackEnabled(getenv("SFXT_ONLINE_ROLLBACK"));
-	return on;
-}
 
 // The override's record for D, if the hooks rewrote it.
 std::optional<net::OverrideRecord> OverrideOf(const BYTE* d) {
@@ -259,6 +255,11 @@ int __stdcall MessageHook(BYTE* d, void* message) {
 }
 
 } // namespace
+
+bool RollbackSwitch() {
+	static const bool on = net::OnlineRollbackEnabled(getenv("SFXT_ONLINE_ROLLBACK"));
+	return on;
+}
 
 void AttachDirectorHooks() {
 	const OnlineBuild* online = Addresses();
