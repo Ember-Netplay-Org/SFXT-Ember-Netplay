@@ -68,8 +68,11 @@ struct Battle {
 		Idle,      // no battle System seen yet
 		Searching, // a new System: its Input::Director not found yet
 		Open,      // logging it
-		Done,      // its match was counted (or it has no director): nothing more until its System is gone
+		Done,      // its match was counted (or it has no director): nothing more until it is gone or restarts
 	} state = State::Idle;
+	// Done: the director's key and frame at the last update. A rematch runs on the same System (Versus "Rematch"):
+	// its MatchRestart resets the director (round reset C 0x823040), so the key changes or the frame goes back.
+	uint32_t doneKey = 0, doneFrame = 0;
 	void* system = nullptr;
 	DWORD lastUpdate = 0; // GetTickCount of its System's last Update
 	int searched = 0;
@@ -180,6 +183,16 @@ void BeforeUpdate(void* system) {
 			Log("input: no Input::Director in battle System %p after %d updates", system, kSearchUpdates);
 			b.state = Battle::State::Done;
 		}
+	} else if (b.state == Battle::State::Done && b.d) {
+		const DirectorSample s = Read(b.d);
+		if (s.key == b.doneKey && s.frame >= b.doneFrame) {
+			b.doneFrame = s.frame;
+			return;
+		}
+		Log("input: battle System %p restarts its match", system);
+		b.tracker = BattleTracker{};
+		Open(b);
+		b.state = Battle::State::Open;
 	}
 	if (b.state != Battle::State::Open) return;
 	b.before = Read(b.d);
@@ -202,6 +215,8 @@ void AfterUpdate(void* system) {
 	if (b.latest.matchesPlayed[0] > b.start.matchesPlayed[0]) {
 		Close(b, "match counted");
 		b.state = Battle::State::Done;
+		b.doneKey = after.key;
+		b.doneFrame = after.frame;
 	}
 }
 
