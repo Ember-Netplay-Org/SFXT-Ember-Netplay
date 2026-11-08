@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Runs scripts/linux/install-linux.sh against copies of the fake Steam tree (tests/linux/fake-steam) with a fake
-# package zip: a dry run, a Steam install with the shortcut, an update, the game entry, a Community install, and the
-# refusals (bad checksum, Steam running, destination inside the game). Linux or WSL; needs python3 and sha256sum.
+# package zip: a dry run, a Steam install with the shortcut, an update, the game entry, a Community install, the
+# refusals (bad checksum, Steam running, destination inside the game), the two scripts run from a download folder
+# with the package's pictures, and the default release picked from a fake list. Linux or WSL; needs python3 and
+# sha256sum.
 # Nothing outside a temporary folder is touched: HOME and STEAM_ROOT point into it.
 set -euo pipefail
 
@@ -117,6 +119,48 @@ check "Steam running: manual steps" grep -q "Add a Non-Steam Game" "$R/out.txt"
 R=$(tree)
 check "dest in the game folder refused" bash -c "HOME=$R/home STEAM_ROOT=$R/steam PATH=$TMP/bin-idle:\$PATH bash '$INSTALL' --zip '$PKG/sfxt-ember-1.0.0.zip' --dest '$R/library/steamapps/common/Street Fighter X Tekken/Ember' 2>&1 | grep -q 'inside the game'"
 check "no Steam game and no --game-dir refused" bash -c "rm '$R/library/steamapps/appmanifest_209120.acf'; HOME=$R/home STEAM_ROOT=$R/steam PATH=$TMP/bin-idle:\$PATH bash '$INSTALL' --zip '$PKG/sfxt-ember-1.0.0.zip' 2>&1 | grep -q 'pass --game-dir'"
+
+# 6. The two scripts as a player downloads them (a folder of their own, no checkout around them): the pictures come
+# from the package's assets/brand (scripts/package.ps1), not from the repository.
+DL=$TMP/download
+mkdir -p "$DL" "$TMP/pkg-brand/files/assets/brand"
+cp "$INSTALL" "$STEAM_PY" "$DL/"
+for f in sfxt-ember-launcher.exe SfxtSidecar.dll sfxt-bridge.exe README.txt; do echo "fake $f" >"$TMP/pkg-brand/files/$f"; done
+for s in icon wide portrait hero logo; do echo "package $s" >"$TMP/pkg-brand/files/assets/brand/sfxt-ember-$s.png"; done
+(cd "$TMP/pkg-brand/files" && python3 -I -m zipfile -c ../sfxt-ember-1.0.0.zip ./*)
+R=$(tree)
+check "downloaded installer exits 0" bash -c "HOME=$R/home STEAM_ROOT=$R/steam PATH=$TMP/bin-idle:\$PATH bash '$DL/install-linux.sh' --zip '$TMP/pkg-brand/sfxt-ember-1.0.0.zip' >'$R/out.txt' 2>&1"
+check "downloaded installer finds the package's pictures" bash -c "! grep -q 'No SFxT Ember pictures' '$R/out.txt'"
+check "package pictures installed" test -f "$R/library/steamapps/compatdata/209120/pfx/drive_c/SFxT-Ember/assets/brand/sfxt-ember-icon.png"
+APPID=$(shortcuts "$R" | sed -n "s/.*appid \([0-9]*\) name 'SFxT Ember Netplay'.*/\1/p")
+GRID=$R/steam/userdata/12345678/config/grid
+for f in "$APPID.png:wide" "${APPID}p.png:portrait" "${APPID}_hero.png:hero" "${APPID}_logo.png:logo" "${APPID}_icon.png:icon"; do
+	check "picture ${f%%:*} from the package" grep -qx "package ${f##*:}" "$GRID/${f%%:*}"
+done
+
+# 7. The default build: the newest numbered release, not the nightly that CI recreates (first in the list) every night;
+# the nightly only when the repository has nothing else. A fake curl answers with the release list.
+mkdir -p "$TMP/bin-gh"
+cp "$TMP/bin-idle/pgrep" "$TMP/bin-gh/pgrep"
+cat >"$TMP/bin-gh/curl" <<-'EOF'
+	#!/bin/sh
+	cat "$FAKE_RELEASES"
+EOF
+chmod +x "$TMP/bin-gh/curl"
+release() { # tag, draft, zip url
+	printf '{"tag_name": "%s", "draft": %s, "assets": [{"name": "sfxt-ember-%s.zip", "browser_download_url": "%s"},
+		{"name": "sfxt-ember-%s-SHA256SUMS.txt", "browser_download_url": "%s.sums"}]}' "$1" "$2" "$1" "$3" "$1" "$3"
+}
+export FAKE_RELEASES=$TMP/releases.json
+printf '[%s, %s, %s]' "$(release nightly false https://x/nightly.zip)" "$(release v1.0.1 true https://x/draft.zip)" \
+	"$(release v1.0.0 false https://x/v1.0.0.zip)" >"$FAKE_RELEASES"
+R=$(tree)
+check "latest: dry run exits 0" run "$R" "$TMP/bin-gh" --dry-run
+check "latest skips the nightly and the draft" grep -q "would download https://x/v1.0.0.zip$" "$R/out.txt"
+printf '[%s]' "$(release nightly false https://x/nightly.zip)" >"$FAKE_RELEASES"
+R=$(tree)
+check "latest with only a nightly: dry run exits 0" run "$R" "$TMP/bin-gh" --dry-run
+check "latest falls back to the nightly" grep -q "would download https://x/nightly.zip$" "$R/out.txt"
 
 echo "test-install: $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]
