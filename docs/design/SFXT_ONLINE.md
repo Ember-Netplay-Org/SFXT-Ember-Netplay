@@ -100,7 +100,9 @@ taskbar), grid (wide and portrait), hero and logo. SFxT Ember has no icon set ye
 make one in the red V2 look (from Ember's brand pipeline, `ember/scripts/build-ember-
 brand.py`), used by the launcher exe (.ico), the installer and the Steam shortcut.
 
-Crash and problem reports (Bugsink) are out of scope during the rebuild.
+Crash and problem reports: in scope for 1.0 (package CR in BUILD_PLAN): every dump symbolised
+in Bugsink (sidecar, Ember xlive.dll, launcher and bridge PDBs), everything catchable caught.
+After the stable alpha: the wiki/install guide and its screenshots, both generated automatically.
 
 ## Testing strategy
 

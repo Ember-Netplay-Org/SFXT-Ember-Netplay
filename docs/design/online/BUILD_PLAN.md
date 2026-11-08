@@ -856,6 +856,43 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
   - 5 rematches in the 0 ms row with no desync across round/frame restarts.
 - **Game:** yes.
 
+### Added packages (2026-11-08, from the owner)
+
+#### DECK: Steam Deck/Linux install, icon and art (wave 1, no game)
+- **Files.** Create `assets/brand/` (SFxT Ember icon set in the V2 red look: `sfxt-ember.ico` 16-256,
+  Steam square icon 256, grid wide 920x430, portrait 600x900, hero 1920x620, logo PNG), its generator
+  `scripts/brand/build-sfxt-brand.py` (from Ember's `scripts/build-ember-brand.py`), `scripts/linux/
+  install-linux.sh`, `scripts/linux/steam-shortcut.py` (from SF4 Ember's `src-linux` worktree:
+  `scripts/install-linux.sh`, `scripts/steam-shortcut.py`), `docs/guides/LINUX.md`.
+- **What.** Find Steam (native/Flatpak/Snap), the SFxT library and Proton prefix (app 209120) or a
+  Community install, unpack the Ember package into `drive_c`, and either point the game's entry at the
+  launcher or add a non-Steam shortcut with Proton and all pictures. XD wires the .ico into the launcher
+  and installer later (XD owns those files).
+- **Tests.** `python -m py_compile`, shellcheck if available, a dry run against a fake Steam tree
+  (`tests/linux/fake-steam/`), a read-only check on the Deck (no writes to its shortcuts).
+- **Game:** no.
+
+#### CR: Crash and problem capture with symbols (wave 4, after SC2; Bugsink back in scope)
+- **Files.** `src/sfxt/Reports.*`, `src/xlive/core/Crash*` (new), `scripts/upload-symbols.ps1`,
+  `scripts/package.ps1` (symbols zip), the bridge (`rust/sfxt-bridge` panic hook), CI symbol upload.
+- **What.** Every dump debuggable: crashpad minidumps for the game process with the sidecar, Ember
+  xlive.dll and launcher PDBs uploaded per build (debug-id checked, as `fraccie/pdb-identity`), the bridge's
+  PDB and panic reports. Catch everything possible in this version: unhandled exceptions, the hang
+  watchdog (inside a stuck update only), GGPO asserts, desyncs (both peers' state dumps), pure virtual
+  calls, CRT invalid-parameter, `abort`/`std::terminate`, out-of-memory, xlive API misuse the game
+  triggers (an unexpected ordinal or argument), bridge panics and exits. Each report carries the logs
+  (sidecar, xlive, bridge) and the build/version/game hash.
+- **Tests.** A crash self-test switch (`SFXT_CRASH_TEST=<kind>`) per kind; the report reaches a local
+  Bugsink-compatible sink in the test (no network), with a symbolised stack in a manual Bugsink check.
+
+### After the stable alpha (todos)
+- **WIKI**: the install/play guide and wiki (Windows, Steam Deck, the patch/version lining up, rooms,
+  troubleshooting), generated from `docs/guides/` and published automatically (CI to the GitHub wiki of
+  FRaccie/SFXT-Ember or Pages) on each release.
+- **SHOTS**: automated screenshots for the guides (the UI lab `SfxtUiLab --shot` for Ember screens, the
+  game driven by `SFXT_PRESS` + `game-drive.ps1 shot` for in-game steps), reusing SF4 Ember's guide-shot
+  pipeline (`src-guide-shots`, `ui_render_test`), regenerated in CI so the guide never goes stale.
+
 ### Wave 6 (after M3; not needed for the phase 2-3 goal, but listed so nothing is lost)
 
 | Id | Package | Deps | Game |
