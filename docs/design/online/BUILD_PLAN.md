@@ -1053,8 +1053,13 @@ game's own Online Battle for the first time: `NetworkMode -> OnlineBattle`).
     guest, after the host's `lobby open` line (I8), vf3 Search Endless and then vf10 with result 0, each with the
     save's own Endless settings (save data +0x7C create, +0x6C search: what the windows pass when nothing is
     changed; defaults C 0xB058F0). The menu's poll (0xA84170) Transits to `EndlessBattle` by itself once the session
-    exists. Community only (OnlineBuild's FLOW columns); `SFXT_AUTO_LOBBY=0` turns it off. Not yet verified with two
-    games (a guest's search and join): see the package report.
+    exists. Community only (OnlineBuild's FLOW columns); `SFXT_AUTO_LOBBY=0` turns it off.
+  - **Verified (test PC, 2026-11-09, `D:\sfxt-re\tmp\e2e-runs\20261109-flow\testpc\run1`).** Fast boot, `SFXT_ROOM=host`,
+    no press after the boot's DLC notice: seated, Down, Down, Confirm, `NetworkMode Init takes NM_OnlineBattle's row`,
+    Create, `EndlessBattle Launch Init`; `lobby: in the Endless lobby as host, 22.6 s after the room` (shot `lobby.png`:
+    ENDLESS BATTLE, HOST, rank A). No `ID_DLG_WARNBENCH*`, no `ID_DLG_NET_0303` (`XNetQosServiceLookup -> 10045`).
+    That save already had rank A, so the 0 -> 1 default ran only in `SfxtSidecarInstance`. Not yet run: the overlay
+    path (Confirm on LIVE Battle) and a guest's search and join (needs two games: M1).
 
 #### AUDIO: missing voices and audio problems (owner report, DEV, 2026-11-08 22:20)
 - **Seen.** Audio issues and missing voices in the SC2 smoke instance on DEV
