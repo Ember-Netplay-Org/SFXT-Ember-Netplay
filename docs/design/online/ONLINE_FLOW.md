@@ -353,6 +353,10 @@ How members become fighters or spectators:
   1. Main menu LIVE item: `ID_DLG_NET_0203` unless LIVE-enabled and online.
   2. Online Battle: `ID_DLG_NET_0201` unless multiplayer privilege; then the benchmark
      prompt `ID_DLG_WARNBENCH2` (§2.2).
+  2b. Entering ONLINE BATTLE: `ID_DLG_NET_0303` ("Disconnected from Games for Windows - LIVE.", then
+     `NetworkMode Transit Prev`) when `OnlineStateNotifier_XLive`'s zero-timeout check (started by the menu's enter,
+     C 0xA86F5B) is armed; it is armed only when `XNetQosServiceLookup` returns 0, so Ember's xlive fails that call
+     (FLOW, BUILD_PLAN §3).
   3. `XN_SYS_SIGNINCHANGED` (0x0A) → re-poll. A change mid-mode gives "A sign-in change
      has occurred… Returning to Title Screen".
   4. Losing LIVE: "Disconnected from Games for Windows - LIVE. Returning to the Main

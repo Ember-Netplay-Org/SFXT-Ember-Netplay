@@ -73,6 +73,11 @@ int ParseBenchRank(const char* text) {
 	return !*end && rank >= kBestRank && rank <= kWorstRank ? static_cast<int>(rank) : 0;
 }
 
+int RankToSeed(const char* benchRankEnv, uint32_t current) {
+	if (const int rank = ParseBenchRank(benchRankEnv)) return rank;
+	return current == 0 ? kDefaultRank : 0;
+}
+
 std::string NativeBridgeArgs(bool host, const std::string& ticket, int portBase, const BridgeExtras& extras) {
 	std::string args = host ? "host" : "join \"" + ticket + "\"";
 	args += " --base " + std::to_string(portBase);
@@ -155,16 +160,16 @@ void PreseedComputerRank(const OnlineBuild& build) {
 	if (done) return;
 	done = true;
 	const char* text = getenv("SFXT_BENCH_RANK");
-	if (!text) return;
-	const int rank = ParseBenchRank(text);
-	if (!rank) {
-		Log("online: SFXT_BENCH_RANK \"%s\" is not a rank %d..%d; left as it is", text, kBestRank, kWorstRank);
-		return;
-	}
-	// The Online Battle item asks for a benchmark while this is 0. The next save stores it with the current settings
-	// hash, so a later load keeps it (RX2 U4: SaveDataControllerImplWin32::vf6 copies it, C 0x7FD7E0).
+	if (text && !ParseBenchRank(text))
+		Log("online: SFXT_BENCH_RANK \"%s\" is not a rank %d..%d; ignored", text, kBestRank, kWorstRank);
+	// LIVE Battle asks for a benchmark while this is 0 (C 0xB32A20 ID_DLG_WARNBENCH; C 0xAD2010 and 0xA859D0
+	// ID_DLG_WARNBENCH2). The next save stores it with the current settings hash, so a later load keeps it (RX2 U4:
+	// SaveDataControllerImplWin32::vf6 copies it, C 0x7FD7E0). A display change zeroes it again at a load (the hash
+	// rule), and the next boot sets it again.
 	auto* global = reinterpret_cast<uint32_t*>(Rebase(build.computerRank));
-	Log("online: computer rank %u -> %d (SFXT_BENCH_RANK)", *global, rank);
+	const int rank = RankToSeed(text, *global);
+	if (!rank) return; // the player's own benchmark result stays
+	Log("online: computer rank %u -> %d (%s)", *global, rank, ParseBenchRank(text) ? "SFXT_BENCH_RANK" : "not benchmarked");
 	*global = static_cast<uint32_t>(rank);
 }
 

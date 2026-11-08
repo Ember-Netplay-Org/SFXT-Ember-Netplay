@@ -1,0 +1,127 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+// Room to lobby (BUILD_PLAN §3 FLOW): once a player has hosted or joined an Ember room, the sidecar takes them on
+// into the game's own Endless lobby, the way they would walk there themselves. At the main menu it picks the LIVE
+// Battle item; the mode flow's `NetworkMode Launch Init` takes the `NM_OnlineBattle Launch Init` row the game's
+// invitations use, so the LIVE BATTLE menu is skipped and ONLINE BATTLE opens; in that menu the room host creates
+// an Endless lobby and a guest searches for it and joins the first result, both with the settings the player last
+// used (the save's own, as the menu's Create and Search windows would pass them). The rules here are plain code on
+// flow names and a view of the menu; OnlineLobby.cxx and Match.cxx wire them to the game. Every name is the game's
+// flow.emz state, kind or message.
+namespace sfxt::lobby {
+
+// SFXT_AUTO_LOBBY: unset, empty or anything but "0" is on. 0 leaves the player (or an e2e flow) to walk there.
+bool Enabled(const char* env);
+
+enum class Role { None, Host, Guest };
+// Where the main menu's cursor is when the room is up: on LIVE Battle (the room was opened from that item), on
+// Arcade (the first main menu since boot, not moved), or not known (the player moved it, or the menu was built again
+// and put it back on the last item).
+enum class Cursor { OnlineItem, Arcade, Unknown };
+
+enum class Stage {
+	Off,      // no room, or SFXT_AUTO_LOBBY=0
+	WaitSeat, // hosting or joining: until the bridge seats this instance
+	MainMenu, // seated: closing the room, then LIVE Battle on the main menu
+	Network,  // MainMenu Transit Network: until NetworkMode asks for its Init row
+	Menu,     // ONLINE BATTLE is opening or open: until it has settled (and, for a guest, the host's lobby is up)
+	Issued,   // host: Create sent, until the lobby; guest: Search sent, until its results are listed
+	Joining,  // guest: the first result is being joined
+	InLobby,  // EndlessBattle Launch Init: done
+	GaveUp,   // a stage timed out or the player went elsewhere: the rest is the player's
+};
+const char* StageName(Stage stage);
+
+// The menu pad bits the main menu takes (Match.cxx): down 0x2, confirm 0x40.
+constexpr uint32_t kDown = 0x2, kConfirm = 0x40;
+
+// Sidecar line protocol v2 addition (BUILD_PLAN §2 I8, FLOW): the room host's sidecar sends this to every other
+// member once its Endless lobby is open, and again to each member that comes up later. A guest searches only after
+// it, so the game never answers "Could not find a lobby to join" (ID_DLG_NOB_0003, which waits for a press).
+constexpr std::string_view kLobbyOpenLine = "lobby open";
+bool IsLobbyOpenLine(std::string_view text);
+// The room host's seat: its bridge seats its own xlive first (I1), so a guest's host is seat 0.
+constexpr int kRoomHostSeat = 0;
+
+// A mode-flow row by its key, in fastboot::Row's order.
+struct Row {
+	const char* message;
+	const char* state;
+	const char* kind;
+};
+// What NetworkMode's Init takes instead of `NetworkMode Launch Init` (to NetworkMenu): the invitation entry's row, on
+// to OnlineBattle (flow.emz `NM_OnlineBattle,Launch,Init,OnlineBattle`).
+inline constexpr Row kOnlineBattleEntry{"Init", "NM_OnlineBattle", "Launch"};
+
+// The ONLINE BATTLE menu (OnlineBattle::MenuEvent) as its poll sees it this frame.
+struct MenuView {
+	bool popupIdle = false;     // no "Transmitting data", "Searching" or "Joining lobby" popup runs (MenuEvent+0xBC)
+	bool windowReady = false;   // the menu manager's Endless window exists (Create and Search close it)
+	bool resultsListed = false; // the search results are listed (MenuEvent+0xAC == 1)
+	int results = 0;            // the session finder's result count
+};
+enum class MenuAction { None, Create, Search, JoinFirst };
+
+// Frame and time budgets. Frames are calls (one per pad update or menu poll); times are milliseconds.
+constexpr int kPressGapFrames = 20;     // between two presses, as the select-screen driving does
+constexpr int kConfirmWaitFrames = 120; // a Confirm that brought no `MainMenu Transit Network` is pressed again once
+constexpr int kConfirmTries = 2;
+constexpr int kSettlePolls = 60;        // ONLINE BATTLE slides in before it takes Create or Search
+constexpr int kResultSettlePolls = 10;  // the results list is drawn before the join
+constexpr uint32_t kSeatMs = 60000, kMainMenuMs = 30000, kNetworkMs = 15000, kHostMenuMs = 20000, kGuestMenuMs = 180000,
+                   kIssuedMs = 30000, kJoiningMs = 30000;
+
+class Flow {
+public:
+	// A native room was hosted (Host) or joined (Guest); Role::None or a second call while one runs does nothing.
+	void Arm(Role role, uint32_t now);
+	// The room was left: off, and the host's lobby is forgotten.
+	void Leave();
+
+	// One main menu pad frame (the main menu's SceneMgr exists). menuReady: it has been up long enough to take
+	// input. Returns the button to press this frame, 0 for none.
+	uint32_t MainMenuFrame(bool seated, bool menuReady, bool overlayOpen, Cursor cursor);
+	// The room overlay should close now (seated, on the way to the lobby).
+	bool ClosesOverlay() const { return stage_ == Stage::MainMenu; }
+	// Every mode-flow row lookup: the row to take instead, or null for the game's own.
+	const Row* OnFlowRow(std::string_view state, std::string_view kind, std::string_view message, uint32_t now);
+	// Every ONLINE BATTLE menu poll, after the game's own: what to do on that menu now.
+	MenuAction OnMenuPoll(const MenuView& view, uint32_t now);
+	// A sidecar line from seat; a member that is gone.
+	void OnLine(int seat, std::string_view text);
+	void OnMemberGone(int seat);
+	// The stage budgets (any frequent caller).
+	void Tick(uint32_t now);
+
+	Role role() const { return role_; }
+	Stage stage() const { return stage_; }
+	bool HostLobbyOpen() const { return hostLobbyOpen_; }
+	// This instance hosts the room's lobby: kLobbyOpenLine goes to the other members.
+	bool Announcing() const { return role_ == Role::Host && stage_ == Stage::InLobby; }
+	// Something outside the rules failed (the game's objects are not as expected): the rest is the player's.
+	void GiveUp(uint32_t now, std::string why);
+	// The log lines of what changed since the last call ("lobby: ..."), oldest first.
+	std::vector<std::string> TakeNotes();
+
+private:
+	void Go(Stage stage, uint32_t now, std::string note);
+	bool Underway() const;
+
+	Role role_ = Role::None;
+	Stage stage_ = Stage::Off;
+	uint32_t stageAt_ = 0, armedAt_ = 0, now_ = 0;
+	bool hostLobbyOpen_ = false, waitNoted_ = false;
+	// MainMenu: the presses still to make (front first), frames since the last one, Confirms left.
+	std::vector<uint32_t> presses_;
+	bool planned_ = false, unknownNoted_ = false;
+	int gap_ = 0, confirmWait_ = -1, confirmsLeft_ = 0;
+	int settle_ = 0;
+	std::vector<std::string> notes_;
+};
+
+} // namespace sfxt::lobby

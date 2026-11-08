@@ -1,0 +1,211 @@
+#include "LobbyFlow.hxx"
+
+#include <cstdio>
+#include <utility>
+
+namespace sfxt::lobby {
+namespace {
+
+bool Row3(std::string_view state, std::string_view kind, std::string_view message, const char* s, const char* k, const char* m) {
+	return state == s && kind == k && message == m;
+}
+
+// The ways back out of ONLINE BATTLE (flow.emz): its Prev, NetworkMode's (the LIVE BATTLE menu's Back, and where the
+// game goes after "Disconnected from Games for Windows - LIVE"), and the invitation entry's.
+bool LeavesOnlineBattle(std::string_view state, std::string_view kind, std::string_view message) {
+	return kind == "Transit" && message == "Prev" && (state == "OnlineBattle" || state == "NetworkMode" || state == "NM_OnlineBattle");
+}
+
+const char* RoleName(Role role) { return role == Role::Host ? "host" : "guest"; }
+
+std::string Seconds(uint32_t ms) {
+	char text[24];
+	std::snprintf(text, sizeof text, "%.1f s", ms / 1000.0);
+	return text;
+}
+
+} // namespace
+
+bool Enabled(const char* env) { return !env || std::string_view(env) != "0"; }
+
+bool IsLobbyOpenLine(std::string_view text) { return text == kLobbyOpenLine; }
+
+const char* StageName(Stage stage) {
+	switch (stage) {
+	case Stage::Off: return "off";
+	case Stage::WaitSeat: return "waiting for a seat";
+	case Stage::MainMenu: return "main menu";
+	case Stage::Network: return "LIVE Battle";
+	case Stage::Menu: return "Online Battle menu";
+	case Stage::Issued: return "create/search";
+	case Stage::Joining: return "joining";
+	case Stage::InLobby: return "lobby";
+	case Stage::GaveUp: return "gave up";
+	}
+	return "?";
+}
+
+void Flow::Arm(Role role, uint32_t now) {
+	now_ = now;
+	if (role == Role::None || Underway()) return;
+	role_ = role;
+	armedAt_ = now;
+	presses_.clear();
+	planned_ = unknownNoted_ = waitNoted_ = false;
+	gap_ = kPressGapFrames - 1;
+	confirmWait_ = -1;
+	confirmsLeft_ = kConfirmTries;
+	settle_ = 0;
+	Go(Stage::WaitSeat, now, std::string("lobby: armed as ") + RoleName(role) + ": on to the Endless lobby once seated");
+}
+
+void Flow::Leave() {
+	if (stage_ != Stage::Off) notes_.push_back(std::string("lobby: the room was left (") + StageName(stage_) + ")");
+	role_ = Role::None;
+	stage_ = Stage::Off;
+	hostLobbyOpen_ = false;
+	presses_.clear();
+}
+
+bool Flow::Underway() const { return stage_ != Stage::Off && stage_ != Stage::InLobby && stage_ != Stage::GaveUp; }
+
+void Flow::Go(Stage stage, uint32_t now, std::string note) {
+	stage_ = stage;
+	stageAt_ = now;
+	settle_ = 0;
+	if (!note.empty()) notes_.push_back(std::move(note));
+}
+
+void Flow::GiveUp(uint32_t now, std::string why) {
+	Go(Stage::GaveUp, now, std::string("lobby: gave up at ") + StageName(stage_) + ": " + why);
+	presses_.clear();
+}
+
+uint32_t Flow::MainMenuFrame(bool seated, bool menuReady, bool overlayOpen, Cursor cursor) {
+	if (stage_ == Stage::WaitSeat && seated) Go(Stage::MainMenu, now_, "lobby: seated; closing the room for the lobby");
+	if (stage_ != Stage::MainMenu || overlayOpen || !menuReady) return 0;
+	if (!planned_) {
+		planned_ = true;
+		switch (cursor) {
+		case Cursor::OnlineItem:
+			presses_ = {kConfirm};
+			notes_.push_back("lobby: main menu: LIVE Battle (Confirm)");
+			break;
+		case Cursor::Arcade:
+			presses_ = {kDown, kDown, kConfirm};
+			notes_.push_back("lobby: main menu: LIVE Battle (Down, Down, Confirm from Arcade)");
+			break;
+		case Cursor::Unknown:
+			unknownNoted_ = true;
+			notes_.push_back("lobby: main menu: the cursor's item is not known, so LIVE Battle is the player's pick; "
+			                 "the rest goes on by itself");
+			return 0;
+		}
+	}
+	if (confirmWait_ >= 0) {
+		if (++confirmWait_ < kConfirmWaitFrames) return 0;
+		confirmWait_ = -1;
+		if (confirmsLeft_ <= 0) {
+			GiveUp(now_, "LIVE Battle did not open");
+			return 0;
+		}
+		presses_ = {kConfirm};
+		notes_.push_back("lobby: main menu: LIVE Battle did not open, Confirm again");
+	}
+	if (presses_.empty() || ++gap_ < kPressGapFrames) return 0;
+	gap_ = 0;
+	const uint32_t press = presses_.front();
+	presses_.erase(presses_.begin());
+	if (press == kConfirm) {
+		--confirmsLeft_;
+		confirmWait_ = 0;
+	}
+	return press;
+}
+
+const Row* Flow::OnFlowRow(std::string_view state, std::string_view kind, std::string_view message, uint32_t now) {
+	now_ = now;
+	if (stage_ == Stage::MainMenu && Row3(state, kind, message, "MainMenu", "Transit", "Network")) {
+		presses_.clear();
+		confirmWait_ = -1;
+		Go(Stage::Network, now, "lobby: LIVE Battle chosen");
+		return nullptr;
+	}
+	// The player went through the LIVE BATTLE menu themselves (the cursor was not known, or a press raced theirs).
+	if ((stage_ == Stage::MainMenu || stage_ == Stage::Network) && Row3(state, kind, message, "NetworkMenu", "Transit", "OnlineBattle")) {
+		Go(Stage::Menu, now, "lobby: Online Battle chosen");
+		return nullptr;
+	}
+	// Every lookup of this row while ONLINE BATTLE opens takes the same answer (a screen may ask again).
+	if ((stage_ == Stage::Network || stage_ == Stage::Menu) && Row3(state, kind, message, "NetworkMode", "Launch", "Init")) {
+		if (stage_ == Stage::Network) Go(Stage::Menu, now, "lobby: NetworkMode Init takes NM_OnlineBattle's row: the LIVE BATTLE menu is skipped");
+		return &kOnlineBattleEntry;
+	}
+	const bool lobbyBound = stage_ == Stage::Menu || stage_ == Stage::Issued || stage_ == Stage::Joining;
+	if (lobbyBound && Row3(state, kind, message, "EndlessBattle", "Launch", "Init")) {
+		Go(Stage::InLobby, now, std::string("lobby: in the Endless lobby as ") + RoleName(role_) + ", " + Seconds(now - armedAt_) + " after the room");
+		return nullptr;
+	}
+	if ((stage_ == Stage::Network || lobbyBound) && LeavesOnlineBattle(state, kind, message))
+		GiveUp(now, std::string("the flow went back (") + std::string(state) + " Transit Prev)");
+	return nullptr;
+}
+
+MenuAction Flow::OnMenuPoll(const MenuView& view, uint32_t now) {
+	now_ = now;
+	// ONLINE BATTLE reached without our row (the player picked it while the cursor was not known).
+	if (stage_ == Stage::MainMenu || stage_ == Stage::Network) Go(Stage::Menu, now, "lobby: in the Online Battle menu");
+	switch (stage_) {
+	case Stage::Menu: {
+		settle_ = view.popupIdle ? settle_ + 1 : 0;
+		if (settle_ < kSettlePolls || !view.windowReady) return MenuAction::None;
+		if (role_ == Role::Host) {
+			Go(Stage::Issued, now, "lobby: Online Battle menu: Create Endless lobby (the saved settings)");
+			return MenuAction::Create;
+		}
+		if (!hostLobbyOpen_) {
+			if (!waitNoted_) notes_.push_back("lobby: Online Battle menu: waiting for the room host's lobby");
+			waitNoted_ = true;
+			return MenuAction::None;
+		}
+		Go(Stage::Issued, now, "lobby: Online Battle menu: Search Endless (the saved settings)");
+		return MenuAction::Search;
+	}
+	case Stage::Issued:
+		if (role_ != Role::Guest) return MenuAction::None;
+		settle_ = view.popupIdle && view.resultsListed && view.results > 0 ? settle_ + 1 : 0;
+		if (settle_ < kResultSettlePolls) return MenuAction::None;
+		Go(Stage::Joining, now, "lobby: Online Battle menu: joining result 1 of " + std::to_string(view.results));
+		return MenuAction::JoinFirst;
+	default: return MenuAction::None;
+	}
+}
+
+void Flow::OnLine(int seat, std::string_view text) {
+	if (seat != kRoomHostSeat || !IsLobbyOpenLine(text)) return;
+	if (!hostLobbyOpen_ && role_ == Role::Guest) notes_.push_back("lobby: the room host's lobby is open");
+	hostLobbyOpen_ = true;
+}
+
+void Flow::OnMemberGone(int seat) {
+	if (seat == kRoomHostSeat) hostLobbyOpen_ = false;
+}
+
+void Flow::Tick(uint32_t now) {
+	now_ = now;
+	uint32_t budget = 0;
+	switch (stage_) {
+	case Stage::WaitSeat: budget = kSeatMs; break;
+	case Stage::MainMenu: budget = unknownNoted_ ? 0 : kMainMenuMs; break; // a player's own pick has no deadline
+	case Stage::Network: budget = kNetworkMs; break;
+	case Stage::Menu: budget = role_ == Role::Host ? kHostMenuMs : kGuestMenuMs; break;
+	case Stage::Issued: budget = kIssuedMs; break;
+	case Stage::Joining: budget = kJoiningMs; break;
+	default: break;
+	}
+	if (budget && now - stageAt_ > budget) GiveUp(now, "no progress in " + Seconds(budget));
+}
+
+std::vector<std::string> Flow::TakeNotes() { return std::exchange(notes_, {}); }
+
+} // namespace sfxt::lobby

@@ -30,6 +30,13 @@ struct OnlineBuild {
 	// std::vector<Device*>), and the pad manager's assign (usercall eax manager, ecx menu pad, stack device; ret 4),
 	// which PadPressed calls when an unassigned device presses. At the first title no pad has a device yet.
 	uintptr_t padDevices, padAssign;
+	// Room to lobby (FLOW, LobbyFlow.hxx): OnlineBattle::MenuEvent's poll task (thiscall MenuEvent, a2; ret 4; runs
+	// every frame the ONLINE BATTLE menu exists), the vftable of its IListener at MenuEvent+0x84 (vf3 Search Endless,
+	// vf4 Create Endless, vf10 join search result i; thiscall listener, arg; ret 4), the save data manager's getter
+	// (cdecl, no arguments; the save data at manager+0x10, its Endless search settings at +0x6C and create settings
+	// at +0x7C) and the SessionSystem_XLive getter (cdecl; its SessionFinder at +0x16D0, whose vf7 returns the results
+	// vector). 0 = not ported: the sidecar does not take the player to the lobby on that build.
+	uintptr_t menuEventPoll, menuListenerVftable, saveDataManager, sessionSystem;
 };
 
 // The row for a Build::name, or null for a build without one (then the sidecar patches nothing for online play).

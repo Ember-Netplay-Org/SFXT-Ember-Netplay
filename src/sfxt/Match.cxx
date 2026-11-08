@@ -33,6 +33,7 @@
 #include "EmberNetClient.hxx"
 #include "FastBoot.hxx"
 #include "Instance.hxx"
+#include "OnlineLobby.hxx"
 #include "Room.hxx"
 #include "Sfxt.hxx"
 
@@ -198,6 +199,15 @@ const void* __fastcall FlowRowHook(const BYTE* message, void* map, const BYTE* s
 	LogFlow(message, state, kind);
 	if (g_fastBoot)
 		if (const void* row = FastBootRow(message, map, state, kind)) return row;
+	// FLOW: on the way to the lobby, NetworkMode's Init takes the invitation entry's row (LobbyFlow.hxx).
+	if (const lobby::Row* swap = lobby::SwapRow(Code(state), Code(kind), Code(message))) {
+		// The one row SwapRow hands out (lobby::kOnlineBattleEntry), as the game's strings.
+		static const GameString entryMessage(swap->message), entryState(swap->state), entryKind(swap->kind);
+		if (const void* row = g_flowRow(reinterpret_cast<const BYTE*>(&entryMessage), map, reinterpret_cast<const BYTE*>(&entryState),
+		                                reinterpret_cast<const BYTE*>(&entryKind)))
+			return row;
+		Log("lobby: no %s %s %s row: the game's own", swap->state, swap->kind, swap->message);
+	}
 	if (g_forcing && ((Is(state, "VersusMode") && Is(message, "Init")) || (Is(state, "VersusBattle") && Is(message, "CharaSelect")))) {
 		static const GameString next("Next"), stageSelect("VersusStageSelect"), transit("Transit");
 		Log("match: %s %s skips the select screens", Code(state), Code(message));
@@ -482,6 +492,7 @@ constexpr DWORD kConfirm = 0x40;
 constexpr DWORD kStart = fastboot::kStartButton; // pause (pad log: pressed, then the battle froze)
 
 void EnterVersusNow(DWORD* entry);
+void LobbyPressNow(DWORD* entry);
 void Press(DWORD* entry, DWORD mask);
 
 // The pad manager's input devices (OnlineBuild::padDevices / padAssign): a getter of the static device list, and the
@@ -598,6 +609,7 @@ void __stdcall PadUpdateHook(BYTE* manager) {
 		}
 	}
 	PollOnlineSeat();
+	LobbyPressNow(entry); // before the room's and the test's presses: it reads the player's own moves first
 	EnterVersusNow(entry);
 	if (pressFrames) {
 		entry[1] |= pressMask;
@@ -630,12 +642,19 @@ int g_sceneMgrFrames; // menu frames since it was built
 bool g_enterVersus;
 bool g_cursorOnOnline; // the online item opened the room: the cursor is two below Arcade
 void* g_resultMenu;    // the result screen's menu while it runs
+// Where the main menu's cursor is, for FLOW's press (lobby::Cursor): main menus built so far (the first one starts on
+// Arcade; a later one is put back on the last item), the build the online item opened the room from, and whether
+// the player moved the cursor since the menu was built and since that item was chosen.
+int g_menuBuilds, g_onlineItemBuild;
+bool g_movedSinceBuild, g_movedSinceOnlineItem;
 
 void* __stdcall SceneMgrCtorHook(void* self, void* a2) {
 	void* result = g_sceneMgrCtor(self, a2);
 	g_sceneMgr = self;
 	g_sceneMgrFrames = 0;
 	g_resultMenu = nullptr;
+	++g_menuBuilds;
+	g_movedSinceBuild = false;
 	// The main menu comes after the save has loaded (its rank included), and before the Online Battle item checks it.
 	if (const OnlineBuild* online = FindOnlineBuild(g_build->name)) instance::PreseedComputerRank(*online);
 	return result;
@@ -663,6 +682,8 @@ bool __cdecl OnlineItemGoesNative() {
 	}
 	Log("online: room overlay item");
 	g_cursorOnOnline = true;
+	g_onlineItemBuild = g_menuBuilds;
+	g_movedSinceOnlineItem = false;
 	OpenRoomOverlay();
 	return false;
 }
@@ -741,6 +762,27 @@ void EnterVersusNow(DWORD* entry) {
 	Press(entry, move);
 	moveFrames = 6;
 	g_cursorOnOnline = false;
+}
+
+// FLOW (LobbyFlow.hxx): the main menu's press that takes a player in a room on to LIVE Battle. The cursor is on that
+// item when the room was opened from it and nothing moved it since in the same menu; on Arcade in the first main menu
+// since boot (SFXT_ROOM) when nothing moved it; else not known, and the player picks the item.
+void LobbyPressNow(DWORD* entry) {
+	if (!g_sceneMgr) return;
+	if (!g_holdPads) {
+		DWORD pressed = 0;
+		for (int i = 0; i < 4; ++i) pressed |= entry[i * kPadEntry / 4 + 2];
+		if (pressed & 0xF) g_movedSinceBuild = g_movedSinceOnlineItem = true; // up, down, left, right
+	}
+	lobby::Cursor cursor = lobby::Cursor::Unknown;
+	if (g_cursorOnOnline && g_onlineItemBuild == g_menuBuilds && !g_movedSinceOnlineItem) cursor = lobby::Cursor::OnlineItem;
+	else if (g_menuBuilds == 1 && !g_movedSinceBuild) cursor = lobby::Cursor::Arcade;
+	// The menu slides in for 300 frames (as EnterVersusNow waits) and takes no input while the room still holds it.
+	const bool ready = g_sceneMgrFrames >= 300 && !g_holdPads && !g_enterVersus && !g_resultMenu;
+	if (const uint32_t press = lobby::MainMenuPress(ready, cursor)) {
+		Press(entry, press);
+		Log("lobby: main menu press %02x", static_cast<unsigned>(press));
+	}
 }
 
 // Advertise::Title vf38 (a user is signed in): it waits for Start as titleWait does, without a countdown.
@@ -865,6 +907,7 @@ void AttachMatchHooks() {
 	g_flowRow = reinterpret_cast<FlowRowFn>(Rebase(g_build->flowRow));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_flowRow), reinterpret_cast<PVOID>(FlowRowHook));
 	AttachFastBoot();
+	lobby::AttachHooks();
 	g_requestCreate = reinterpret_cast<RequestCreateFn>(Rebase(g_build->versusRequestCreate));
 	g_charaInit = reinterpret_cast<CharaInitFn>(Rebase(g_build->charaInit));
 	g_charaCode = reinterpret_cast<CodeFn>(Rebase(g_build->charaCode));
