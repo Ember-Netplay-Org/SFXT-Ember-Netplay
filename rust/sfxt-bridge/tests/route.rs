@@ -1,0 +1,356 @@
+//! The room's switch (src/route.rs) as pure state: seats and DENY, what a join and a leave send
+//! and in which order, virtual TCP, sessions, LINE and datagram routing.
+use std::net::SocketAddr;
+
+use sfxt_bridge::link::*;
+use sfxt_bridge::route::*;
+use sfxt_bridge::seat::{in_addr, xnaddr, SeatTable};
+
+const NONCE: RoomNonce = [1, 2, 3, 4, 5, 6, 7, 8];
+
+fn hello(xuid: u64, seat: u8) -> Frame {
+    Frame::Hello(Hello {
+        version: VERSION,
+        pid: 1,
+        requested_seat: seat,
+        port_base: 17000,
+        xuid,
+        name: format!("p{xuid}"),
+    })
+}
+
+fn router() -> Router {
+    Router::new(SeatTable::new(NONCE))
+}
+
+fn sends_to(outs: &[Out], client: ClientId) -> Vec<Frame> {
+    outs.iter()
+        .filter_map(|o| match o {
+            Out::Send { to, frame } if *to == client => Some(frame.clone()),
+            Out::Stream { to, frame, .. } if to.client == client => Some(frame.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn seat_then_members_then_sessions() {
+    let mut r = router();
+    r.frame(1, hello(10, ANY_SEAT));
+    let record = SessionRecord {
+        xnkid: [0x81; 8],
+        ..SessionRecord::default()
+    };
+    r.frame(1, Frame::SessionPut(record.clone()));
+    let outs = r.frame(2, hello(20, ANY_SEAT));
+    let to2 = sends_to(&outs, 2);
+    assert!(
+        matches!(&to2[0], Frame::Seat(s) if s.seat == 1 && s.gen == 1 && s.room_nonce == NONCE)
+    );
+    assert!(matches!(&to2[1], Frame::Member(m) if m.seat == 0 && m.up));
+    assert!(matches!(&to2[2], Frame::Member(m) if m.seat == 1 && m.up && m.xuid == 20));
+    assert_eq!(
+        to2[3],
+        Frame::Session {
+            host_seat: 0,
+            record
+        }
+    );
+    let to1 = sends_to(&outs, 1);
+    assert!(matches!(&to1[..], [Frame::Member(m)] if m.seat == 1 && m.name == "p20"));
+    assert!(outs.contains(&Out::Print("SEAT 1 1".into())));
+    assert!(outs.contains(&Out::Print("MEMBER 1 up p20".into())));
+}
+
+#[test]
+fn deny_rules() {
+    let mut r = router();
+    let mut old = hello(1, ANY_SEAT);
+    if let Frame::Hello(h) = &mut old {
+        h.version = 2;
+    }
+    let outs = r.frame(1, old);
+    assert_eq!(sends_to(&outs, 1), [Frame::Deny(DenyReason::Version)]);
+    assert!(outs.contains(&Out::Close(1)));
+    for c in 0..6 {
+        r.frame(10 + c, hello(100 + c, ANY_SEAT));
+    }
+    assert_eq!(
+        sends_to(&r.frame(20, hello(100, ANY_SEAT)), 20),
+        [Frame::Deny(DenyReason::DuplicateXuid)]
+    );
+    assert_eq!(
+        sends_to(&r.frame(21, hello(999, ANY_SEAT)), 21),
+        [Frame::Deny(DenyReason::Full)]
+    );
+    assert_eq!(r.member_count(), 6);
+    // A denied link is not a member: its close changes nothing.
+    assert!(r.leave(21).is_empty());
+}
+
+#[test]
+fn frames_before_hello_close_the_link() {
+    let mut r = router();
+    let outs = r.frame(1, Frame::Bye);
+    assert!(outs.contains(&Out::Close(1)));
+    r.frame(1, hello(1, ANY_SEAT));
+    let outs = r.frame(1, hello(1, ANY_SEAT));
+    assert!(outs.contains(&Out::Close(1)));
+    assert_eq!(r.member_count(), 0, "a second HELLO ends the member");
+}
+
+fn open(r: &mut Router, from: ClientId, conn: u32, dst_seat: u8) -> u32 {
+    let outs = r.frame(
+        from,
+        Frame::TcpOpen(TcpOpen {
+            conn,
+            src_port: 1000,
+            dst_seat,
+            dst_port: 1000,
+        }),
+    );
+    match &outs[..] {
+        [Out::Stream {
+            frame: Frame::TcpIncoming(i),
+            ..
+        }] => i.conn,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn data_before_accept_waits_for_it() {
+    let mut r = router();
+    r.frame(1, hello(1, 0));
+    r.frame(2, hello(2, 1));
+    let bid = open(&mut r, 1, 7, 1);
+    assert!(bid & BRIDGE_CONN_BIT != 0);
+    let early = Frame::TcpData {
+        conn: 7,
+        bytes: vec![1, 2, 3],
+    };
+    assert!(r.frame(1, early).is_empty());
+    assert!(r.frame(1, Frame::Tcp(TcpSignal::Fin, 7)).is_empty());
+    let outs = r.frame(2, Frame::Tcp(TcpSignal::Accepted, bid));
+    assert_eq!(sends_to(&outs, 1), [Frame::Tcp(TcpSignal::Accepted, 7)]);
+    assert_eq!(
+        sends_to(&outs, 2),
+        [
+            Frame::TcpData {
+                conn: bid,
+                bytes: vec![1, 2, 3]
+            },
+            Frame::Tcp(TcpSignal::Fin, bid)
+        ]
+    );
+    let outs = r.frame(2, Frame::Tcp(TcpSignal::Fin, bid));
+    assert_eq!(sends_to(&outs, 1), [Frame::Tcp(TcpSignal::Fin, 7)]);
+    assert_eq!(r.conn_count(), 0, "both FINs end it");
+}
+
+#[test]
+fn refusals_and_resets() {
+    let mut r = router();
+    r.frame(1, hello(1, 0));
+    r.frame(2, hello(2, 1));
+    // No member at seat 4.
+    let outs = r.frame(
+        1,
+        Frame::TcpOpen(TcpOpen {
+            conn: 1,
+            src_port: 1000,
+            dst_seat: 4,
+            dst_port: 1000,
+        }),
+    );
+    assert_eq!(sends_to(&outs, 1), [Frame::Tcp(TcpSignal::Refused, 1)]);
+    let bid = open(&mut r, 1, 2, 1);
+    let outs = r.frame(2, Frame::Tcp(TcpSignal::Refused, bid));
+    assert_eq!(sends_to(&outs, 1), [Frame::Tcp(TcpSignal::Refused, 2)]);
+    assert_eq!(r.conn_count(), 0);
+    // Unknown data is answered with RESET.
+    let outs = r.frame(
+        1,
+        Frame::TcpData {
+            conn: 2,
+            bytes: vec![0],
+        },
+    );
+    assert_eq!(sends_to(&outs, 1), [Frame::Tcp(TcpSignal::Reset, 2)]);
+    // A reused id is refused, the first connection stays.
+    let bid = open(&mut r, 1, 3, 1);
+    let outs = r.frame(
+        1,
+        Frame::TcpOpen(TcpOpen {
+            conn: 3,
+            src_port: 1000,
+            dst_seat: 1,
+            dst_port: 1000,
+        }),
+    );
+    assert_eq!(sends_to(&outs, 1), [Frame::Tcp(TcpSignal::Refused, 3)]);
+    r.frame(2, Frame::Tcp(TcpSignal::Accepted, bid));
+    let outs = r.frame(2, Frame::Tcp(TcpSignal::Reset, bid));
+    assert_eq!(sends_to(&outs, 1), [Frame::Tcp(TcpSignal::Reset, 3)]);
+    assert_eq!(r.conn_count(), 0);
+}
+
+#[test]
+fn pending_overflow_resets_both() {
+    let mut r = router();
+    r.frame(1, hello(1, 0));
+    r.frame(2, hello(2, 1));
+    let bid = open(&mut r, 1, 9, 1);
+    let chunk = vec![0u8; 16 * 1024];
+    for _ in 0..MAX_PENDING / chunk.len() {
+        assert!(r
+            .frame(
+                1,
+                Frame::TcpData {
+                    conn: 9,
+                    bytes: chunk.clone()
+                }
+            )
+            .is_empty());
+    }
+    let outs = r.frame(
+        1,
+        Frame::TcpData {
+            conn: 9,
+            bytes: vec![1],
+        },
+    );
+    assert_eq!(sends_to(&outs, 1), [Frame::Tcp(TcpSignal::Reset, 9)]);
+    assert_eq!(sends_to(&outs, 2), [Frame::Tcp(TcpSignal::Reset, bid)]);
+    assert_eq!(r.conn_count(), 0);
+}
+
+#[test]
+fn leave_cleans_up_in_order() {
+    let mut r = router();
+    r.frame(1, hello(1, 0));
+    r.frame(2, hello(2, 1));
+    r.frame(3, hello(3, 2));
+    let open_bid = open(&mut r, 2, 1, 0);
+    r.frame(1, Frame::Tcp(TcpSignal::Accepted, open_bid));
+    open(&mut r, 3, 1, 1); // seat 2 dials seat 1, not accepted yet
+    open(&mut r, 2, 2, 2); // seat 1 dials seat 2, seat 2 not accepted
+    let record = SessionRecord {
+        xnkid: [0x82; 8],
+        ..SessionRecord::default()
+    };
+    r.frame(2, Frame::SessionPut(record));
+    let outs = r.leave(2);
+    // The open one is reset, the dialler waiting on seat 1 is refused, seat 2's INCOMING
+    // from seat 1 is reset.
+    let down = Frame::Member(Member {
+        seat: 1,
+        gen: 1,
+        up: false,
+        ina: in_addr(1, 1),
+        xnaddr: xnaddr(1, 1, &NONCE),
+        xuid: 2,
+        rtt_ms: RTT_UNKNOWN,
+        name: "p2".into(),
+    });
+    assert_eq!(
+        sends_to(&outs, 1),
+        [
+            Frame::Tcp(TcpSignal::Reset, open_bid),
+            Frame::SessionDel {
+                host_seat: 1,
+                xnkid: [0x82; 8]
+            },
+            down,
+        ]
+    );
+    let to3 = sends_to(&outs, 3);
+    assert_eq!(to3[0], Frame::Tcp(TcpSignal::Refused, 1));
+    assert!(matches!(to3[1], Frame::Tcp(TcpSignal::Reset, id) if id & BRIDGE_CONN_BIT != 0));
+    assert!(matches!(&to3[3], Frame::Member(m) if m.seat == 1 && !m.up && m.rtt_ms == RTT_UNKNOWN));
+    assert_eq!(r.conn_count(), 0);
+    assert_eq!(r.session_count(), 0);
+    assert!(outs.contains(&Out::Print("MEMBER 1 down".into())));
+    assert_eq!(outs.last(), Some(&Out::Left { client: 2, seat: 1 }));
+    // The seat comes back with a new generation.
+    let outs = r.frame(4, hello(4, 1));
+    assert!(matches!(&sends_to(&outs, 4)[0], Frame::Seat(s) if s.seat == 1 && s.gen == 2));
+}
+
+#[test]
+fn lines_and_datagrams_route_by_seat() {
+    let mut r = router();
+    for c in 1..=3 {
+        r.frame(c, hello(c, ANY_SEAT));
+    }
+    let outs = r.frame(
+        1,
+        Frame::Line {
+            seat: ALL_OTHERS,
+            text: b"bslots 1 3".to_vec(),
+        },
+    );
+    assert_eq!(outs.len(), 2);
+    assert!(outs.iter().all(|o| matches!(
+        o,
+        Out::Send {
+            frame: Frame::Line { seat: 0, .. },
+            ..
+        }
+    )));
+    assert_eq!(
+        r.frame(
+            1,
+            Frame::Line {
+                seat: 2,
+                text: vec![]
+            }
+        )
+        .len(),
+        1
+    );
+    assert!(
+        r.frame(
+            1,
+            Frame::Line {
+                seat: 0,
+                text: vec![]
+            }
+        )
+        .is_empty(),
+        "not to itself"
+    );
+    assert!(
+        r.frame(
+            1,
+            Frame::Line {
+                seat: 5,
+                text: vec![]
+            }
+        )
+        .is_empty(),
+        "no one there"
+    );
+
+    let addr = |p: u16| SocketAddr::from(([127, 0, 0, 1], p));
+    assert!(
+        r.datagram_route(addr(5000), ALL_OTHERS).is_none(),
+        "not registered"
+    );
+    assert!(r.register_udp(0, addr(5000)));
+    assert!(r.register_udp(1, addr(5001)));
+    assert!(!r.register_udp(4, addr(5004)));
+    assert_eq!(
+        r.datagram_route(addr(5000), ALL_OTHERS),
+        Some((0, vec![(1, addr(5001))]))
+    );
+    assert!(r.register_udp(2, addr(5002)));
+    assert_eq!(
+        r.datagram_route(addr(5002), 0),
+        Some((2, vec![(0, addr(5000))]))
+    );
+    assert_eq!(r.datagram_route(addr(5002), 2), Some((2, vec![])));
+    // Re-registering an address moves it.
+    assert!(r.register_udp(1, addr(5000)));
+    assert_eq!(r.datagram_route(addr(5000), ALL_OTHERS).unwrap().0, 1);
+}
