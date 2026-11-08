@@ -23,6 +23,10 @@ void Tick();
 // 0 on a GGPO battle: the netplay feeds the bot through GGPO.
 uint32_t BotSlots(const void* director);
 
+// SFXT_ONLINE_ROLLBACK (read once, as a number: != 0): GGPO on the online battle. The hooks and the sidecar's netplay
+// both go by it.
+bool RollbackSwitch();
+
 // SC2, I9: the round reset (C 0x823040) and message (C 0x823600) hooks, inside the sidecar's Detours transaction
 // (DllMain). Nothing is attached for a build without OnlineBuild addresses. Each call checks I9's condition itself.
 void AttachDirectorHooks();

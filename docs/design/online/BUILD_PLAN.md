@@ -237,6 +237,7 @@ The battle plan (`PL` SlotMap):
 | `SFXT_BRIDGE_PORT` (B), `SFXT_LINK_PORT` (L) | 17000, B | xlive, sidecar, bridge args |
 | `SFXT_ROOM` | unset | sidecar at boot: `host`, `join:<ticket\|code>`, `hub` (spawn nothing; hub is external) |
 | `SFXT_BRIDGE_ARGS` | unset | extra args for the spawned bridge (`--local`) |
+| `SFXT_BRIDGE_LOG` | 0 | sidecar: a number other than 0 tees the spawned bridge's stdout to `<data>\bridge.log` (e2e harness; SC2) |
 | `SFXT_SEAT` | unset | xlive HELLO.requestedSeat (hub only) |
 | `SFXT_IMPAIR`, `SFXT_IMPAIR_SEED` | unset | passed to the bridge as `--impair`/`--seed` |
 | `SFXT_NATIVE_ONLINE` | 1 with Ember xlive | Match.cxx online item |
@@ -875,7 +876,8 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
   - Sums go to every member (I8 key).
   - `bend` at the end.
   - Peer loss: any fighter lost → end the battle as today (`g_peerLost`). The 2v2 drop policy is U12.
-  - The bridge's stdout (SC1's spawn pipe) is also appended, line by line, to `instance::DataPath(L"bridge.log")`,
+  - The bridge's stdout (SC1's spawn pipe) is also appended, line by line, to `instance::DataPath(L"bridge.log")`
+    when `SFXT_BRIDGE_LOG` is not 0 (I11; the e2e harness sets it),
     where the e2e verdict reads the I5 `STATS` line in bridge scenarios. Harness-only; I5's format is unchanged.
   - The legacy forced-room path is unchanged when EmberNet is absent.
 - **Interfaces:** I4, I6, I8, I9, I10, D3, D4, D20.
@@ -888,7 +890,7 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
   - `SFXT_GGPO=8` SyncTest still runs on a forced Versus.
 - **Pass:** builds; no offline regression. Online validation is M3.
 - **Game:** yes (the regression only).
-- **As built (2026-11-08; no frozen interface changed).**
+- **As built (2026-11-08; the review fixes added I11's `SFXT_BRIDGE_LOG`, no other frozen interface changed).**
   - Files: the pure parts are header-only in `src/sfxt/net/`: `SessionLayout.hxx` (the session a plan gives a machine:
     player_num order, LOCAL/REMOTE, I4 ports, the host's spectators, a spectator's host endpoint, or why there is none),
     `DirectorOverride.hxx` (I9 on D's bytes) and `BattleNet.hxx` (one machine's I8 lines: bslots/bend out, lines into
@@ -915,8 +917,13 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
   - The session lives from the plan to the battle's System gone (through the outro after the match is counted), then
     `bend`; a rematch on the same System is a new battle (new n). A plan still pending at FIGHT holds frames (at most
     SlotMap's 5 s). No seat, an invalid plan, no layout or a session that fails to open: logged, and the battle runs on
-    this machine alone (`battle plan invalid` fails the verdict). A fighter lost (or a spectator's host): `g_peerLost`
-    as today, the session is dropped and the rest of the battle is local; a spectator lost is only logged.
+    this machine alone (`battle plan invalid` fails the verdict). It is not quiet when the members cannot all be on GGPO:
+    an invalid plan with a member missing (one without the switch or SC2 sent no bslots) or a ready plan whose session
+    does not open (or has no layout) sets `g_peerLost`, so the HUD shows the `Match over` notice. A notice, not a
+    refusal: the battle still runs on this machine's overridden D (no session to drop), and the native peer is not
+    changed. No seat, an invalid plan with every member's bslots, and a spectator missing from a ready plan stay quiet.
+    A fighter lost (or a spectator's host), in the intro too: `g_peerLost` as today, the session is dropped and the
+    rest of the battle is local; a spectator lost is only logged.
   - The MatchStart seed hook also seeds when the newest director reset ran under the override (the session opens only
     after MatchStart). Members are re-read every 250 ms; lines every update and every Present. The netplay assumes
     Present and the battle update share the main thread, as the legacy pair does; a lock covers it otherwise, and the
