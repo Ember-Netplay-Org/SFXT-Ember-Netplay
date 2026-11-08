@@ -46,6 +46,7 @@
 #include "Room.hxx"
 #include "Version.hxx"
 #include "net/DelayChoice.hxx"
+#include "OnlineBattle.hxx"
 #include "Sfxt.hxx"
 #include "patch/Redirect.hxx"
 #include "RoomOverlay.hxx"
@@ -144,19 +145,39 @@ BYTE* g_timeState; // this battle's (one reference to it is kept, below), for th
 // Each team's rounds won this match: its result counters (+0x40..+0x80) hold, as words, the match
 // won, matches played, wins, rounds played, rounds won (+0x50), rounds lost, then finish types
 // (mapped from the first winner-stays test's matches).
-constexpr size_t kRoundsWon = 0x50;
+constexpr size_t kMatchesPlayed = 0x44, kRoundsWon = 0x50;
 constexpr size_t kTeams = 0x74; // vector<Team> begin/end in the time state
 bool TeamTotals(long long (&totals)[2]) {
-	if (!g_timeState) return false;
-	auto* const* teams = reinterpret_cast<BYTE* const*>(g_timeState + kTeams);
-	if (!teams[0] || teams[1] - teams[0] < static_cast<ptrdiff_t>(2 * kTeamSize)) return false;
-	for (int side = 0; side < 2; ++side) {
-		totals[side] = *reinterpret_cast<const int*>(teams[0] + side * kTeamSize + kRoundsWon);
-	}
+	TeamResults results;
+	if (!g_timeState || !ReadTeamResults(g_timeState, results)) return false;
+	for (int side = 0; side < 2; ++side) totals[side] = results.roundsWon[side];
 	return true;
 }
 long long g_teamStart[2];
 bool g_teamStartTaken;
+
+} // namespace
+
+BYTE* TimeStateOf(void* timeDirector) {
+	void* owner = *reinterpret_cast<void**>(static_cast<BYTE*>(timeDirector) + 0x4C);
+	void* out[2] = {};
+	// ponytail: (director+0x4C)->vf13 hands back a shared_ptr; its one reference is kept (one per battle).
+	reinterpret_cast<void(__thiscall*)(void*, void**)>((*static_cast<void***>(owner))[13])(owner, out);
+	return static_cast<BYTE*>(out[0]);
+}
+
+bool ReadTeamResults(const BYTE* timeState, TeamResults& out) {
+	auto* const* teams = reinterpret_cast<const BYTE* const*>(timeState + kTeams);
+	if (!teams[0] || teams[1] - teams[0] < static_cast<ptrdiff_t>(2 * kTeamSize)) return false;
+	for (int side = 0; side < 2; ++side) {
+		const BYTE* counters = teams[0] + side * kTeamSize;
+		out.matchesPlayed[side] = *reinterpret_cast<const int*>(counters + kMatchesPlayed);
+		out.roundsWon[side] = *reinterpret_cast<const int*>(counters + kRoundsWon);
+	}
+	return true;
+}
+
+namespace {
 
 // The KO freeze pauses the battle clocks with a pause mask (pause object at System+0x54:
 // +0x14 mask, +0x18 release), which no memento holds and the Match director's own restore
@@ -177,13 +198,7 @@ template <class F> void ForEachExtra(System& system, F&& f) {
 			// A rollback across a KO must take the recorded round back, or the replay
 			// counts the KO twice (and the Fight scene asks for Finish while it is set).
 			BYTE*& time = g_actionComponents[object];
-			if (!time) {
-				void* owner = *reinterpret_cast<void**>(static_cast<BYTE*>(object) + 0x4C);
-				void* out[2] = {};
-				// ponytail: (director+0x4C)->vf13 hands back a shared_ptr; one reference kept per battle.
-				reinterpret_cast<void(__thiscall*)(void*, void**)>((*static_cast<void***>(owner))[13])(owner, out);
-				time = static_cast<BYTE*>(out[0]);
-			}
+			if (!time) time = TimeStateOf(object);
 			if (time) {
 				g_timeState = time;
 				f(time + kTimeFlags, 4); // Fight active (bit 2), freeze release (bit 4)
@@ -252,6 +267,8 @@ constexpr size_t kPadStateBegin = 0x10, kPadStateEnd = 0x100;
 BYTE* g_padInput;
 std::array<std::array<BYTE, kPadStateEnd - kPadStateBegin>, 128> g_padRing;
 
+DWORD BotPads(int slot); // SFXT_BOT, below
+
 int __fastcall ReadPadsHook(BYTE* input, void* /*edx*/) {
 	g_padInput = input;
 	int result = g_readPads(input);
@@ -261,6 +278,11 @@ int __fastcall ReadPadsHook(BYTE* input, void* /*edx*/) {
 	if (g_ggpoInject) {
 		std::copy_n(g_ggpoPads.begin(), kPadSlots, pads);
 		return result;
+	}
+	// SFXT_BOT on an online battle: the bot plays this machine's slots (at most two, D3); the game sends them on.
+	if (uint32_t slots = online::BotSlots(input)) {
+		for (int slot = 0, bot = 0; slot < static_cast<int>(kPadSlots) && bot < 2; ++slot)
+			if (slots & (1u << slot)) pads[slot] = BotPads(bot++);
 	}
 	if (!g_stress) return result;
 	if (g_resimulating && g_inputCursor < g_inputs.size()) {
@@ -302,7 +324,9 @@ void __stdcall MatchSeedHook(BYTE* director) {
 }
 
 // The room blanks the game's menu pads, so the title would count down to the attract demo
-// behind it: its waiting states pause while the room is open.
+// behind it: its waiting states pause while the room is open. Fast boot's Start still reaches
+// titleWait then (its countdown is frozen, FastBootAtTitle), so a room at boot does not hold the
+// boot at the title.
 using TitleStateFn = void(__fastcall*)(void* title, void* edx, void* slot);
 TitleStateFn g_titleWait, g_titleDemoWait;
 extern bool g_roomOpen;
@@ -313,7 +337,8 @@ bool TitlePaused() {
 	return g_roomOpen;
 }
 void __fastcall TitleWaitHook(void* title, void* edx, void* slot) {
-	if (!TitlePaused()) g_titleWait(title, edx, slot);
+	const bool fastBoot = FastBootAtTitle();
+	if (!TitlePaused() || fastBoot) g_titleWait(title, edx, slot);
 }
 void __fastcall TitleDemoWaitHook(void* title, void* edx, void* slot) {
 	if (!TitlePaused()) g_titleDemoWait(title, edx, slot);
@@ -2038,7 +2063,9 @@ int Update(void* systemPtr) {
 
 int __fastcall UpdateHook(void* systemPtr, void* /*edx*/) {
 	InterlockedExchange(&g_inUpdate, 1);
+	online::BeforeUpdate(systemPtr);
 	const int result = Update(systemPtr);
+	online::AfterUpdate(systemPtr);
 	InterlockedExchange(&g_inUpdate, 0);
 	return result;
 }
@@ -2430,6 +2457,7 @@ using FrameEndFn = int(__thiscall*)(void* self, float a);
 FrameEndFn g_frameEnd;
 
 int __fastcall FrameEndHook(void* self, void* /*edx*/, float a) {
+	online::Tick();
 	const double shiftMs = g_paceShiftMs;
 	g_paceShiftMs = 0;
 	BYTE* limiter = static_cast<BYTE*>(self) - 0x5D8;

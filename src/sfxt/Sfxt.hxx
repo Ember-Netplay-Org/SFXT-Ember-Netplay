@@ -116,8 +116,12 @@ struct Build {
 // <data dir>\\sfxt.log (SFXT_DATA_DIR, else %APPDATA%\\sfxt: instance::DataDir), one line per call (Sidecar.cxx).
 void Log(const char* fmt, ...);
 
-// Match setup hooks (Match.cxx); call inside the sidecar's Detours transaction.
+// Match setup hooks (Match.cxx); call inside the sidecar's Detours transaction. The fast boot ones too (SFXT_FAST_BOOT,
+// docs/design/online/FAST_BOOT.md).
 void AttachMatchHooks();
+// The title waits for Start this frame (its titleWait or vf38 state runs): fast boot arms its press. True while that
+// press is still to come and the attract countdown is frozen; the title then runs although an early room pauses it.
+bool FastBootAtTitle();
 // Netplay over the Iroh bridge (Sidecar.cxx). Host prints a ticket, Join takes one.
 void NetHost();
 void NetJoin(const char* ticket);
@@ -187,6 +191,17 @@ void MatchBattleStarted();
 // True once per Versus battle the room forced (VersusEvent::Started ran with forced
 // picks): only that battle is a netplay match, never the title screen's demo.
 bool TakeForcedBattle();
+
+// A battle's time state (Battle::Time::Director +0x4C -> vf13), which holds the round history and each team's result
+// counters. The sidecar keeps the one reference vf13 hands out, so the state outlives its System (Sidecar.cxx).
+BYTE* TimeStateOf(void* timeDirector);
+// Each team's counters in a time state: matches played (+0x44 of its counters) and rounds won (+0x50). False when
+// the state has fewer than two teams.
+struct TeamResults {
+	int matchesPlayed[2];
+	int roundsWon[2];
+};
+bool ReadTeamResults(const BYTE* timeState, TeamResults& out);
 
 // The running SFTK.exe's build, or null for one not listed or still SteamStub-packed
 // (its code is encrypted until it runs); then the sidecar hooks nothing.
