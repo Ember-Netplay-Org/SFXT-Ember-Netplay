@@ -1,0 +1,33 @@
+"UserLocalConfigStore"
+{
+	"Software"
+	{
+		"Valve"
+		{
+			"Steam"
+			{
+				"apps"
+				{
+					"45760"
+					{
+						"LaunchOptions"		"PROTON_LOG=1 %command%"
+						"cloud"
+						{
+							"last_sync_state"		"synchronized"
+						}
+					}
+					"209120"
+					{
+						"LastPlayed"		"1730000000"
+					}
+				}
+			}
+		}
+	}
+	// Steam repeats some keys; a rewrite must keep both.
+	"friends"
+	{
+		"PersonaName"		"deck"
+		"PersonaName"		"deck2"
+	}
+}
