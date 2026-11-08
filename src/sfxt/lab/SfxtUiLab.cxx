@@ -7,7 +7,7 @@
 //   --shot writes <dir>\<n>-<state>-<W>x<H>.png for every state and exits (the guides' pictures come from here).
 //   --walk plays the lobby's Rules rows by the keys a player presses (RoomWalk) and writes a PASS or FAIL line per
 //   step to <walk.txt>, as Ember's UiLab --walk does. With --shot the walk runs first.
-// Exit: 0 done, 1 no Direct3D device, 2 a picture not written, 3 a walk step failed.
+// Exit: 0 done, 1 no COM or Direct3D device, 2 a picture not written, 3 a walk step failed.
 #include "../ui/RoomScreen.hxx"
 #include <ui/ControllerNavigation.hxx>
 #include <ui/GameMenu.hxx>
@@ -93,19 +93,16 @@ bool WritePng(const std::string& path, const void* bgrx, UINT width, UINT height
 }
 // The back buffer as a PNG.
 bool SaveShot(const std::string& path) {
-    IDirect3DSurface9 *target = nullptr, *copy = nullptr;
+    Com<IDirect3DSurface9> target, copy;
     if (FAILED(device->GetRenderTarget(0, &target))) return false;
     D3DSURFACE_DESC desc{}; target->GetDesc(&desc);
-    bool ok = SUCCEEDED(device->CreateOffscreenPlainSurface(desc.Width, desc.Height, D3DFMT_A8R8G8B8, D3DPOOL_SYSTEMMEM, &copy, nullptr)) &&
-        SUCCEEDED(device->GetRenderTargetData(target, copy));
-    target->Release();
+    if (FAILED(device->CreateOffscreenPlainSurface(desc.Width, desc.Height, D3DFMT_A8R8G8B8, D3DPOOL_SYSTEMMEM, &copy, nullptr)) ||
+        FAILED(device->GetRenderTargetData(target.p, copy.p)))
+        return false;
     D3DLOCKED_RECT pixels{};
-    if (ok) ok = SUCCEEDED(copy->LockRect(&pixels, nullptr, D3DLOCK_READONLY));
-    if (ok) {
-        ok = WritePng(path, pixels.pBits, desc.Width, desc.Height, static_cast<UINT>(pixels.Pitch));
-        copy->UnlockRect();
-    }
-    if (copy) copy->Release();
+    if (FAILED(copy->LockRect(&pixels, nullptr, D3DLOCK_READONLY))) return false;
+    const bool ok = WritePng(path, pixels.pBits, desc.Width, desc.Height, static_cast<UINT>(pixels.Pitch));
+    copy->UnlockRect();
     return ok;
 }
 // The first connected XInput pad's menu buttons (UiLab's).
@@ -315,15 +312,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         for (const auto& a : screen.Draw(view, roster, stages)) {
             auto* seat = a.seat >= 0 ? &view.seats[a.seat] : nullptr;
             switch (a.kind) {
-            case Action::Kind::Sit:
-                for (auto& s : view.seats) if (s.local) { seat->pick = s.pick; seat->name = s.name; s = Seat{}; }
-                seat->occupied = seat->local = true; seat->ready = false;
-                if (seat->name.empty()) seat->name = "FRaccie";
-                break;
             case Action::Kind::Stand: *seat = Seat{}; break;
             case Action::Kind::SetPick: seat->pick = a.pick; seat->ready = false; break;
             case Action::Kind::Ready: seat->ready = a.ready; break;
-            case Action::Kind::SetRules: view.rules = a.rules; break;
+            // As in the game, which plays its own rules (the guides' pictures show what the game does).
+            case Action::Kind::SetRules: break;
             case Action::Kind::SetStage: view.stage = a.text; break;
             case Action::Kind::SetDelay: view.delay = a.delay; break;
             case Action::Kind::Start: view.phase = Phase::Starting; view.status = "Starting the match\xE2\x80\xA6"; break;
