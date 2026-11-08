@@ -1,327 +1,24 @@
 //! `sfxt-bridge hub` end to end (BUILD_PLAN §3 BR1): the real binary, and fake xlives written
-//! from I2 with the crate's codec. Every hub listens on a free port (`--link 0`); the GGPO
-//! tests probe for free port bases.
+//! from I2 with the crate's codec (tests/common). Every hub listens on a free port
+//! (`--link 0`); the GGPO tests probe for free port bases.
+mod common;
+
 use std::io::{BufRead, BufReader};
 use std::net::{Ipv4Addr, SocketAddr};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::mpsc as std_mpsc;
 use std::time::{Duration, Instant};
 
+use common::*;
 use sfxt_bridge::link::{
-    DatagramHeader, DatagramKind, DenyReason, Direction, Frame, FrameReader, Hello, Member,
-    SessionRecord, TcpOpen, TcpSignal, ALL_OTHERS, ANY_SEAT, BRIDGE_CONN_BIT, MAX_TCP_CHUNK,
+    DatagramKind, DenyReason, Frame, SessionRecord, TcpSignal, ALL_OTHERS, ANY_SEAT, MAX_TCP_CHUNK,
 };
 use sfxt_bridge::seat;
 use tokio::io::AsyncWriteExt;
-use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
-use tokio::net::{TcpStream, UdpSocket};
-
-const WAIT: Duration = Duration::from_secs(5);
-const BIN: &str = env!("CARGO_BIN_EXE_sfxt-bridge");
-
-struct Hub {
-    child: Child,
-    stdin: Option<ChildStdin>,
-    lines: std_mpsc::Receiver<String>,
-    seen: Vec<String>,
-    link: u16,
-}
-
-impl Hub {
-    fn start(extra: &[&str]) -> Hub {
-        let mut child = Command::new(BIN)
-            .args(["hub", "--link", "0"])
-            .args(extra)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
-            .spawn()
-            .expect("spawn the hub");
-        let stdout = child.stdout.take().unwrap();
-        let (tx, lines) = std_mpsc::channel();
-        std::thread::spawn(move || {
-            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                if tx.send(line).is_err() {
-                    break;
-                }
-            }
-        });
-        let mut hub = Hub {
-            stdin: child.stdin.take(),
-            child,
-            lines,
-            seen: Vec::new(),
-            link: 0,
-        };
-        let line = hub.wait_line(|l| l.starts_with("LINK "));
-        hub.link = line[5..].parse().unwrap();
-        hub
-    }
-
-    /// The first stdout line (seen before or new) that matches.
-    fn wait_line(&mut self, matches: impl Fn(&str) -> bool) -> String {
-        if let Some(line) = self.seen.iter().find(|l| matches(l)) {
-            return line.clone();
-        }
-        let deadline = Instant::now() + WAIT;
-        loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            let line = self
-                .lines
-                .recv_timeout(left)
-                .unwrap_or_else(|_| panic!("no such hub line; saw {:?}", self.seen));
-            self.seen.push(line.clone());
-            if matches(&line) {
-                return line;
-            }
-        }
-    }
-
-    fn command(&mut self, line: &str) {
-        use std::io::Write;
-        let stdin = self.stdin.as_mut().unwrap();
-        writeln!(stdin, "{line}").unwrap();
-        stdin.flush().unwrap();
-    }
-
-    /// Closes stdin (I5: leave) and returns the STATS line; the hub must exit by itself.
-    fn leave(&mut self) -> String {
-        drop(self.stdin.take());
-        let stats = self.wait_line(|l| l.starts_with("STATS "));
-        let deadline = Instant::now() + WAIT;
-        loop {
-            if let Some(status) = self.child.try_wait().unwrap() {
-                assert!(status.success(), "hub exit {status}");
-                return stats;
-            }
-            assert!(Instant::now() < deadline, "the hub did not exit");
-            std::thread::sleep(Duration::from_millis(20));
-        }
-    }
-}
-
-impl Drop for Hub {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
-fn hello(xuid: u64, seat: u8, base: u16) -> Hello {
-    Hello {
-        version: 1,
-        pid: std::process::id(),
-        requested_seat: seat,
-        port_base: base,
-        xuid,
-        name: format!("x{xuid}"),
-    }
-}
-
-/// A fake xlive: the link's two halves and its datagram socket.
-struct Xlive {
-    reader: FrameReader<OwnedReadHalf>,
-    writer: OwnedWriteHalf,
-    udp: UdpSocket,
-    link: u16,
-    seat: u8,
-    gen: u8,
-    nonce: [u8; 8],
-}
-
-async fn connect(link: u16, hello: Hello) -> (FrameReader<OwnedReadHalf>, OwnedWriteHalf) {
-    let stream = TcpStream::connect((Ipv4Addr::LOCALHOST, link))
-        .await
-        .unwrap();
-    stream.set_nodelay(true).unwrap();
-    let (read, mut write) = stream.into_split();
-    let bytes = Frame::Hello(hello).encode(Direction::ToBridge).unwrap();
-    write.write_all(&bytes).await.unwrap();
-    (FrameReader::new(read, Direction::ToXlive), write)
-}
-
-async fn next(reader: &mut FrameReader<OwnedReadHalf>) -> Frame {
-    tokio::time::timeout(WAIT, reader.next())
-        .await
-        .expect("a frame in time")
-        .expect("a well-formed frame")
-        .expect("the link is open")
-}
-
-/// The link ends (EOF or an error) in time.
-async fn closed(reader: &mut FrameReader<OwnedReadHalf>) {
-    let end = tokio::time::timeout(WAIT, async {
-        loop {
-            match reader.next().await {
-                Ok(Some(_)) => continue,
-                _ => return,
-            }
-        }
-    })
-    .await;
-    assert!(end.is_ok(), "the hub did not close the link");
-}
-
-/// HELLO and the DENY it gets, then the close.
-async fn denied(link: u16, hello: Hello) -> DenyReason {
-    let (mut reader, _writer) = connect(link, hello).await;
-    let Frame::Deny(reason) = next(&mut reader).await else {
-        panic!("not a DENY")
-    };
-    closed(&mut reader).await;
-    reason
-}
-
-impl Xlive {
-    async fn join(link: u16, h: Hello) -> Xlive {
-        let (mut reader, writer) = connect(link, h).await;
-        let Frame::Seat(s) = next(&mut reader).await else {
-            panic!("not a SEAT")
-        };
-        assert_eq!(s.ina, seat::in_addr(s.seat, s.gen));
-        assert_eq!(s.xnaddr, seat::xnaddr(s.seat, s.gen, &s.room_nonce));
-        Xlive {
-            reader,
-            writer,
-            udp: UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap(),
-            link,
-            seat: s.seat,
-            gen: s.gen,
-            nonce: s.room_nonce,
-        }
-    }
-
-    async fn send(&mut self, frame: Frame) {
-        let bytes = frame.encode(Direction::ToBridge).unwrap();
-        self.writer.write_all(&bytes).await.unwrap();
-    }
-
-    async fn recv(&mut self) -> Frame {
-        next(&mut self.reader).await
-    }
-
-    /// The next frame that matches, skipping others (MEMBER noise from joins).
-    async fn recv_until(&mut self, matches: impl Fn(&Frame) -> bool) -> Frame {
-        loop {
-            let frame = self.recv().await;
-            if matches(&frame) {
-                return frame;
-            }
-        }
-    }
-
-    async fn member(&mut self, seat: u8, up: bool) -> Member {
-        let Frame::Member(m) = self
-            .recv_until(|f| matches!(f, Frame::Member(m) if m.seat == seat && m.up == up))
-            .await
-        else {
-            unreachable!()
-        };
-        m
-    }
-
-    /// REGISTER every 100 ms until the hub echoes it.
-    async fn register(&self) {
-        let reg = DatagramHeader {
-            kind: DatagramKind::Register,
-            seat: self.seat,
-            src_port: 0,
-            dst_port: 0,
-        }
-        .encode(&[]);
-        let mut buf = [0u8; 64];
-        for _ in 0..50 {
-            self.udp
-                .send_to(&reg, (Ipv4Addr::LOCALHOST, self.link))
-                .await
-                .unwrap();
-            let got =
-                tokio::time::timeout(Duration::from_millis(100), self.udp.recv_from(&mut buf));
-            if let Ok(Ok((n, _))) = got.await {
-                let (h, _) = DatagramHeader::parse(&buf[..n]).unwrap();
-                assert_eq!((h.kind, h.seat), (DatagramKind::Register, self.seat));
-                return;
-            }
-        }
-        panic!("REGISTER was never echoed");
-    }
-
-    async fn send_datagram(&self, kind: DatagramKind, dst: u8, port: u16, payload: &[u8]) {
-        let bytes = DatagramHeader {
-            kind,
-            seat: dst,
-            src_port: port,
-            dst_port: port,
-        }
-        .encode(payload);
-        self.udp
-            .send_to(&bytes, (Ipv4Addr::LOCALHOST, self.link))
-            .await
-            .unwrap();
-    }
-
-    async fn recv_datagram(&self, within: Duration) -> Option<(DatagramHeader, Vec<u8>)> {
-        let mut buf = vec![0u8; 2048];
-        let (n, _) = tokio::time::timeout(within, self.udp.recv_from(&mut buf))
-            .await
-            .ok()?
-            .ok()?;
-        let (h, payload) = DatagramHeader::parse(&buf[..n]).unwrap();
-        Some((h, payload.to_vec()))
-    }
-
-    /// TCP_OPEN to a seat; returns the INCOMING's id at the far end after it accepts.
-    async fn dial(&mut self, peer: &mut Xlive, conn: u32) -> u32 {
-        self.send(open(conn, peer.seat)).await;
-        let Frame::TcpIncoming(i) = peer
-            .recv_until(|f| matches!(f, Frame::TcpIncoming(_)))
-            .await
-        else {
-            unreachable!()
-        };
-        assert!(i.conn & BRIDGE_CONN_BIT != 0);
-        assert_eq!(
-            (i.src_seat, i.src_gen, i.src_port, i.dst_port),
-            (self.seat, self.gen, 1000, 1000)
-        );
-        peer.send(Frame::Tcp(TcpSignal::Accepted, i.conn)).await;
-        let got = self.recv_until(|f| matches!(f, Frame::Tcp(..))).await;
-        assert_eq!(got, Frame::Tcp(TcpSignal::Accepted, conn));
-        i.conn
-    }
-}
-
-fn open(conn: u32, dst_seat: u8) -> Frame {
-    Frame::TcpOpen(TcpOpen {
-        conn,
-        src_port: 1000,
-        dst_seat,
-        dst_port: 1000,
-    })
-}
-
-/// A port base B for a GGPO test whose B+9..B+15 can be bound now: distinct per call in this
-/// process, starting from the process id so parallel runs rarely meet. Windows can hold
-/// whole ranges without a listener to show for it, so each candidate is tried.
-fn free_base() -> u16 {
-    use std::sync::atomic::{AtomicU16, Ordering};
-    static NEXT: AtomicU16 = AtomicU16::new(0);
-    let start = (std::process::id() % 100) as u16 * 200;
-    loop {
-        let k = NEXT.fetch_add(1, Ordering::Relaxed);
-        assert!(k < 2000, "no free GGPO port block");
-        let base = 20000 + (start + k * 32) % 40000;
-        let free =
-            (9..16).all(|o| std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, base + o)).is_ok());
-        if free {
-            return base;
-        }
-    }
-}
-
+use tokio::net::UdpSocket;
 #[tokio::test(flavor = "multi_thread")]
 async fn seats_by_order_and_by_request_then_deny() {
-    let mut hub = Hub::start(&[]);
+    let mut hub = Bridge::hub(&[]);
     let a = Xlive::join(hub.link, hello(1, ANY_SEAT, 0)).await;
     let b = Xlive::join(hub.link, hello(2, ANY_SEAT, 0)).await;
     let c = Xlive::join(hub.link, hello(3, 5, 0)).await;
@@ -356,7 +53,7 @@ async fn seats_by_order_and_by_request_then_deny() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn members_fan_out_on_join_and_leave() {
-    let mut hub = Hub::start(&[]);
+    let mut hub = Bridge::hub(&[]);
     let mut a = Xlive::join(hub.link, hello(10, ANY_SEAT, 0)).await;
     assert_eq!(a.member(0, true).await.xuid, 10);
     let mut b = Xlive::join(hub.link, hello(11, ANY_SEAT, 0)).await;
@@ -399,7 +96,7 @@ fn record(tag: u8) -> SessionRecord {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn sessions_are_broadcast_and_leave_with_their_host() {
-    let hub = Hub::start(&[]);
+    let hub = Bridge::hub(&[]);
     let mut a = Xlive::join(hub.link, hello(20, ANY_SEAT, 0)).await;
     let mut b = Xlive::join(hub.link, hello(21, ANY_SEAT, 0)).await;
     let is_session = |f: &Frame| matches!(f, Frame::Session { .. } | Frame::SessionDel { .. });
@@ -447,7 +144,7 @@ async fn sessions_are_broadcast_and_leave_with_their_host() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn tcp_open_accept_a_mebibyte_both_ways_then_fin() {
-    let hub = Hub::start(&[]);
+    let hub = Bridge::hub(&[]);
     let mut a = Xlive::join(hub.link, hello(30, ANY_SEAT, 0)).await;
     let mut b = Xlive::join(hub.link, hello(31, ANY_SEAT, 0)).await;
     let bid = a.dial(&mut b, 1).await;
@@ -504,7 +201,7 @@ async fn tcp_open_accept_a_mebibyte_both_ways_then_fin() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn tcp_refused_within_a_second() {
-    let hub = Hub::start(&[]);
+    let hub = Bridge::hub(&[]);
     let mut a = Xlive::join(hub.link, hello(40, ANY_SEAT, 0)).await;
     let mut b = Xlive::join(hub.link, hello(41, ANY_SEAT, 0)).await;
     let tcp = |f: &Frame| matches!(f, Frame::Tcp(..));
@@ -542,7 +239,7 @@ async fn tcp_refused_within_a_second() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn member_drop_resets_its_streams() {
-    let hub = Hub::start(&[]);
+    let hub = Bridge::hub(&[]);
     let mut a = Xlive::join(hub.link, hello(50, ANY_SEAT, 0)).await;
     let mut b = Xlive::join(hub.link, hello(51, ANY_SEAT, 0)).await;
     let mut c = Xlive::join(hub.link, hello(52, ANY_SEAT, 0)).await;
@@ -564,7 +261,7 @@ async fn member_drop_resets_its_streams() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn lines_fan_out_by_seat() {
-    let hub = Hub::start(&[]);
+    let hub = Bridge::hub(&[]);
     let mut a = Xlive::join(hub.link, hello(60, ANY_SEAT, 0)).await;
     let mut b = Xlive::join(hub.link, hello(61, ANY_SEAT, 0)).await;
     let mut c = Xlive::join(hub.link, hello(62, ANY_SEAT, 0)).await;
@@ -612,7 +309,7 @@ async fn lines_fan_out_by_seat() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_malformed_frame_ends_the_link() {
-    let hub = Hub::start(&[]);
+    let hub = Bridge::hub(&[]);
     let mut a = Xlive::join(hub.link, hello(70, ANY_SEAT, 0)).await;
     let mut b = Xlive::join(hub.link, hello(71, ANY_SEAT, 0)).await;
     b.writer.write_all(&[1, 0, 0, 0, 0x7E]).await.unwrap();
@@ -624,7 +321,7 @@ async fn a_malformed_frame_ends_the_link() {
 async fn datagrams_at_60_hz_from_four_members() {
     const SECONDS: u32 = 10;
     const RATE: u32 = 60;
-    let hub = Hub::start(&[]);
+    let hub = Bridge::hub(&[]);
     let mut members = Vec::new();
     for i in 0..4 {
         let x = Xlive::join(hub.link, hello(80 + i, ANY_SEAT, 0)).await;
@@ -707,32 +404,9 @@ async fn datagrams_at_60_hz_from_four_members() {
     }
 }
 
-async fn sidecar(port: u16) -> UdpSocket {
-    UdpSocket::bind((Ipv4Addr::LOCALHOST, port))
-        .await
-        .unwrap_or_else(|e| panic!("bind {port}: {e}"))
-}
-
-/// Sends until one arrives (the hub binds the ports as the member is seated).
-async fn ggpo_hop(from: &UdpSocket, to_port: u16, at: &UdpSocket, payload: &[u8]) -> SocketAddr {
-    let mut buf = [0u8; 2048];
-    for _ in 0..50 {
-        from.send_to(payload, (Ipv4Addr::LOCALHOST, to_port))
-            .await
-            .unwrap();
-        if let Ok(Ok((n, src))) =
-            tokio::time::timeout(Duration::from_millis(100), at.recv_from(&mut buf)).await
-        {
-            assert_eq!(&buf[..n], payload);
-            return src;
-        }
-    }
-    panic!("GGPO to {to_port} never arrived");
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn ggpo_relays_between_sidecars_by_port() {
-    let hub = Hub::start(&[]);
+    let hub = Bridge::hub(&[]);
     let base: Vec<u16> = (0..3).map(|_| free_base()).collect();
     let _x0 = Xlive::join(hub.link, hello(90, 0, base[0])).await;
     let x1 = Xlive::join(hub.link, hello(91, 1, base[1])).await;
@@ -763,7 +437,7 @@ async fn ggpo_relays_between_sidecars_by_port() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn impaired_hub_drops_delays_and_reports_stats() {
-    let mut hub = Hub::start(&["--impair", "*:delay=40,jitter=10,loss=20", "--seed", "7"]);
+    let mut hub = Bridge::hub(&["--impair", "*:delay=40,jitter=10,loss=20", "--seed", "7"]);
     let base = [free_base(), free_base()];
     let a = Xlive::join(hub.link, hello(100, 0, base[0])).await;
     let b = Xlive::join(hub.link, hello(101, 1, base[1])).await;
@@ -849,7 +523,7 @@ async fn impaired_hub_drops_delays_and_reports_stats() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn impaired_streams_keep_order_and_impair_changes_live() {
-    let mut hub = Hub::start(&["--impair", "*:class=tcp,delay=30,jitter=20"]);
+    let mut hub = Bridge::hub(&["--impair", "*:class=tcp,delay=30,jitter=20"]);
     let mut a = Xlive::join(hub.link, hello(110, ANY_SEAT, 0)).await;
     let mut b = Xlive::join(hub.link, hello(111, ANY_SEAT, 0)).await;
     let bid = a.dial(&mut b, 1).await;

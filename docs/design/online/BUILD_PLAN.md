@@ -713,6 +713,28 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
   - The public route is manual (`bridge-star-public.ps1`, label `network`).
 - **Pass:** cargo green; the legacy forced room still works (an `!pair` test from BR1 kept).
 - **Game:** no.
+- **As built** (where the package fills a gap or goes past the list above; no frozen interface changed):
+  - Files: `net.rs` is split into `net.rs` (CLI, shaping, stdin, exit), `net/host.rs` and `net/guest.rs` (size).
+    `local.rs` also holds what the hub shares (link writer, ordered stream release, `Stats`, `emit`); `hub.rs`
+    uses it. `rooms.rs` gets `post_room` (capacity 6). The tests share `tests/common/mod.rs` (`hub.rs` moved onto
+    it). `tests/bridge/bridge.cmake` registers the script as `SfxtBridgeStarPublic` (label `network`), which runs
+    the ignored `mesh.rs::public_star` over Iroh (public route, then relays only) and BR1's legacy `!pair` test.
+  - L for `host`/`join` is `SFXT_LINK_PORT` (I11), else B: I5 has no `--link` for them.
+  - The host is a `Router` (as the hub) whose links are its own xlive and one control stream per guest xlive; a
+    guest's virtual TCP streams and datagrams are that link's, so guest⇄guest relay is the router's. Seat 0 is
+    kept for the host's xlive and a guest's `requestedSeat` is ignored (I1), so a sixth guest is FULL even while
+    the host's xlive is not connected.
+  - The host tells a control stream from a TCP stream by its first two bytes (`'T' 0x02` never starts a HELLO).
+    A guest's xlive that reconnects opens a new control stream on the same connection: a new seat generation.
+  - A second xlive on one bridge is told DENY FULL. A guest that gets DENY passes it on, prints `FULL` for a
+    full room, and exits (with `STATS`).
+  - RTT in MEMBER: the host measures each guest's hop once a second; a receiver is told the sum of both hops
+    (0 for itself), again when it moves by 2 ms or more. QUIC keep-alive 1 s, idle timeout 8 s: a killed host is
+    noticed in about 8 s, and its guests exit 2 s later.
+  - Impairment at the origin: datagrams per destination seat (a guest fans out `0xFF` itself); stream answer,
+    data and FIN in order per destination. Opening a stream is not delayed. GGPO datagrams carry ports 0.
+  - `--local`: no short code and no public list (both need the internet). `SFXT_BRIDGE_RELAY_ONLY=1` (a test
+    switch, not in I11) drops direct paths so every packet goes by a relay.
 
 #### GG1: GGPO mesh impairment test, 2-4 machines plus spectators (deps: IMP)
 - **Files.** Create:
@@ -951,7 +973,7 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
 | U13 | Do the native-netcode checksums at (round key, frame) agree across peers | M1/M2 desync oracle | M1: compare the `net: native` lines; if they differ, the M1/M2 gate is completion and winner only |
 | U14 | The compat stub's origin and licence (is it redistributable for users without it) | packaging for others (not the tests) | Check the provenance of `sfxt_xlive_compat.dll` (sha b332a5bd…) before T3; else implement the 44 F ordinals natively (a new package, with save-format compatibility tests) |
 | U15 | 4 instances at 60 fps on one PC; `PrintWindow` on D3D9 | M2/M3 | M2: the slowest-frame warning and a shot check; else 4-member bounds are judged on T3 |
-| U16 | Iroh relayed `max_datagram_size`; `--local` builder API on iroh 1.1 | BR2 | BR2 logs the size per path; `--local` falls back to a plain-UDP `--link udp` test transport if needed |
+| U16 | Iroh relayed `max_datagram_size`; `--local` builder API on iroh 1.1 | BR2 | **Settled by BR2.** Relayed: 1162 B (Iroh's relays, 2026-11-08). Direct on loopback: 1162-1414 B. The game's datagrams of up to 1208 B can be above it, so they go on a uni stream (logged once per connection). `--local` works on iroh 1.1 (`presets::Minimal`, `RelayMode::Disabled`, `clear_ip_transports`, `bind_addr("127.0.0.1:0")`); no `--link udp` transport was needed |
 | U17 | `XSessionStart` wait on `ctl+0x90` in non-ranked play | M1 | M1: if no `XSessionStart` appears after StartLoad, trace `0x7B1B50` |
 | U18 | Long PENDING from `XNetGetTitleXnAddr` (a seat arriving late) | M1 | M1: start the hub after the game; D15 makes this rare in practice |
 | U19 | The replay recorder cursor (+0x6C) and rollbacks (duplicate frames in saved replays) | after M3 | Save a replay after an impaired M3 match and play it back; if it is broken, hook 0x822710/recorder (BATTLE_INPUT Q5) |
