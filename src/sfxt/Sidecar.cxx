@@ -85,6 +85,7 @@ int g_stress; // rollback distance in frames, 0 = off
 DWORD g_frame;
 void* g_system;
 volatile LONG g_updates;   // System::Update calls, for the hang watchdog
+volatile LONG g_inUpdate;  // the game thread is inside one (the watchdog only looks then)
 HANDLE g_gameThread;       // the thread that runs them
 bool g_resimulating;
 // Rollback must not run during a round's intro/round-start: restoring there rewinds
@@ -140,17 +141,16 @@ constexpr size_t kRoundsPlayed = 0x200, kHistoryBegin = 0x208, kHistoryEnd = 0x3
 constexpr size_t kTeamSize = 0x304, kTeamBegin = 0x40, kTeamEnd = 0x80;
 BYTE* g_timeState; // this battle's (one reference to it is kept, below), for the match's winner
 
-// Each team's result counters (+0x40..+0x80: streak, matches, rounds, wins, finish types),
-// summed. The winner's grow over a match (rounds and wins), the loser's do not.
-// ponytail: which word is which is not mapped; the sum is, and the log shows both blocks.
+// Each team's rounds won this match: its result counters (+0x40..+0x80) hold, as words, the match
+// won, matches played, wins, rounds played, rounds won (+0x50), rounds lost, then finish types
+// (mapped from the first winner-stays test's matches).
+constexpr size_t kRoundsWon = 0x50;
 bool TeamTotals(long long (&totals)[2]) {
 	if (!g_timeState) return false;
 	auto* const* teams = reinterpret_cast<BYTE* const*>(g_timeState + 0x74);
 	if (!teams[0] || teams[1] - teams[0] < static_cast<ptrdiff_t>(2 * kTeamSize)) return false;
 	for (int side = 0; side < 2; ++side) {
-		totals[side] = 0;
-		const auto* word = reinterpret_cast<const int*>(teams[0] + side * kTeamSize + kTeamBegin);
-		for (size_t i = 0; i < (kTeamEnd - kTeamBegin) / 4; ++i) totals[side] += word[i];
+		totals[side] = *reinterpret_cast<const int*>(teams[0] + side * kTeamSize + kRoundsWon);
 	}
 	return true;
 }
@@ -1100,7 +1100,8 @@ struct Checkpoint {
 std::array<Checkpoint, 8> g_checkpoints;
 // The inputs each frame simulated with, as last simulated (a resim overwrites a predicted one).
 std::array<std::pair<int, std::array<DWORD, 2>>, 64> g_framePads;
-int g_netBattleNo;  // room battles since the bridge started: both peers count the same ones
+int g_netBattleNo;  // the room's next match (NetSetBattle): the session opened for it takes it
+int g_sessionMatch; // the running session's match: its sums, and the match a lost opponent ends
 std::map<std::pair<int, int>, unsigned> g_peerSums; // {battle, frame}: theirs, until ours is final
 int g_desyncFrame = -1; // this battle's first frame whose checksums differ, -1: none
 DWORD g_desyncAt;
@@ -1113,7 +1114,7 @@ void Desync(const Checkpoint& mine, unsigned theirs) {
 	if (g_desyncFrame >= 0) return;
 	g_desyncFrame = mine.frame;
 	g_desyncAt = GetTickCount();
-	Log("DESYNC: battle %d frame %d: mine %08x, theirs %08x (%d rollbacks, %d refused, delay %d)", g_netBattleNo, mine.frame, mine.sum,
+	Log("DESYNC: battle %d frame %d: mine %08x, theirs %08x (%d rollbacks, %d refused, delay %d)", g_sessionMatch, mine.frame, mine.sum,
 	    theirs, g_ggpoCounts.loads, g_netRefused, g_netDelay);
 	for (int f = mine.frame - 30; f < mine.frame; ++f)
 		if (const auto& [at, pads] = g_framePads[(f < 0 ? 0 : f) % g_framePads.size()]; f >= 0 && at == f)
@@ -1138,9 +1139,9 @@ void FinalizeChecksums(int now) {
 		c.final = true;
 		Log("net: final frame %d checksum %08x (%d rollbacks)", c.frame, c.sum, g_ggpoCounts.loads);
 		char line[64];
-		sprintf_s(line, "sum %d %d %08x", g_netBattleNo, c.frame, c.sum);
+		sprintf_s(line, "sum %d %d %08x", g_sessionMatch, c.frame, c.sum);
 		RoomSendOpponent(line);
-		if (auto it = g_peerSums.find({g_netBattleNo, c.frame}); it != g_peerSums.end()) {
+		if (auto it = g_peerSums.find({g_sessionMatch, c.frame}); it != g_peerSums.end()) {
 			if (it->second != c.sum) Desync(c, it->second);
 			g_peerSums.erase(it);
 		}
@@ -1151,7 +1152,7 @@ void ResetChecksums() {
 	for (Checkpoint& c : g_checkpoints) c = {};
 	g_framePads = {};
 	g_desyncFrame = -1;
-	for (auto it = g_peerSums.begin(); it != g_peerSums.end();) it = it->first.first < g_netBattleNo ? g_peerSums.erase(it) : std::next(it);
+	for (auto it = g_peerSums.begin(); it != g_peerSums.end();) it = it->first.first < g_sessionMatch ? g_peerSums.erase(it) : std::next(it);
 }
 
 // Netplay stats, one log line per 15 s window as Ember's, so a "teleporty" report can be tied to
@@ -1601,7 +1602,7 @@ int NetplayFrame(void* systemPtr) {
 	g_ggpoInject = false;
 	ggpo_advance_frame(g_ggpo);
 	if (!g_teamStartTaken && (g_teamStartTaken = TeamTotals(g_teamStart))) // the match's start, for its winner
-		Log("match: team counters at the start P1 %lld, P2 %lld", g_teamStart[0], g_teamStart[1]);
+		Log("match: rounds won at the start P1 %lld, P2 %lld", g_teamStart[0], g_teamStart[1]);
 	HudResync();
 	SyncSounds();
 	g_netStepping = false;
@@ -1903,7 +1904,7 @@ void OpenSession(bool host); // with StartNetplay below
 void __cdecl PurecallLogger();
 bool g_netHost;
 
-int __fastcall UpdateHook(void* systemPtr, void* /*edx*/) {
+int Update(void* systemPtr) {
 	if (!g_gameThread)
 		DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &g_gameThread, 0, FALSE, DUPLICATE_SAME_ACCESS);
 	InterlockedIncrement(&g_updates);
@@ -1998,6 +1999,13 @@ int __fastcall UpdateHook(void* systemPtr, void* /*edx*/) {
 	g_inputAtFrame[g_frame] = g_inputCursor;
 	int result = g_update(systemPtr);
 	if (!g_introLock && g_frame > static_cast<DWORD>(g_stress) && g_frame % g_stress == 0) StressCheck(system, g_frame);
+	return result;
+}
+
+int __fastcall UpdateHook(void* systemPtr, void* /*edx*/) {
+	InterlockedExchange(&g_inUpdate, 1);
+	const int result = Update(systemPtr);
+	InterlockedExchange(&g_inUpdate, 0);
 	return result;
 }
 
@@ -2176,6 +2184,7 @@ void OpenSession(bool host) {
 	g_netStalled = false;
 	g_syncWaitSince = 0;
 	++g_netSession;
+	g_sessionMatch = g_netBattleNo;
 	ResetChecksums();
 	ggpo_set_assert_handler(GgpoAssert);
 	GGPOSessionCallbacks cb{};
@@ -2241,7 +2250,7 @@ void DrawOverlay(IDirect3DDevice9* device) {
 	if (g_peerLost) {
 		Log("netplay: %s", g_peerLost);
 		g_netBattle = false; // the rest of this battle is local, even if a new room opens meanwhile
-		if (RoomPeerLost(g_peerLost)) OpenSession(g_netHost); // the room goes on: a fresh session for its next match
+		if (RoomPeerLost(g_peerLost, g_sessionMatch)) OpenSession(g_netHost); // the room goes on: a fresh session for its next match
 		else NetLeave();
 		g_peerLostShown = g_peerLost;
 		g_peerLostAt = GetTickCount();
@@ -2462,12 +2471,12 @@ LONG CALLBACK CrashLogger(EXCEPTION_POINTERS* info) {
 	return EXCEPTION_CONTINUE_SEARCH;
 }
 
-// A game thread stuck inside one System::Update (no new call for 5 s while it ran
-// before) is logged once per stall with its registers and stack, as a crash is.
+// A game thread stuck inside one System::Update for 5 s is logged once per stall with its registers
+// and stack, as a crash is. Not between updates: the result screen, menus and loading run none.
 DWORD WINAPI HangWatchdog(void*) {
 	for (LONG last = -1, still = 0;; Sleep(1000)) {
 		const LONG now = g_updates;
-		if (now != last || !g_gameThread || now == 0) { last = now; still = 0; continue; }
+		if (now != last || !g_gameThread || now == 0 || !g_inUpdate) { last = now; still = 0; continue; }
 		if (++still != 5) continue;
 		CONTEXT c{};
 		c.ContextFlags = CONTEXT_FULL;
@@ -2583,8 +2592,8 @@ void PeerSend(const std::string& line) {
 }
 
 void NetPeerChecksum(int battle, int frame, unsigned sum) {
-	if (battle < g_netBattleNo) return; // a battle this side has left
-	if (battle == g_netBattleNo)
+	if (battle < g_sessionMatch) return; // a battle this side has left
+	if (battle == g_sessionMatch)
 		for (const Checkpoint& c : g_checkpoints)
 			if (c.final && c.frame == frame) {
 				if (c.sum != sum) Desync(c, sum);
@@ -2612,14 +2621,15 @@ void NetPair(int a, int b) {
 
 void NetSetSide(bool p1) {
 	g_lastPing = g_pingCount = 0; // pings to the last opponent
-	OpenSession(p1);
+	// A room battle still on (its result screen) keeps its session, so the slower player still reaches
+	// that screen; the next battle opens a fresh one on this side (UpdateHook).
+	if (g_netBattle) g_netHost = p1;
+	else OpenSession(p1);
 }
 
 void NetSetBattle(int match) { g_netBattleNo = match; }
+int NetBattleMatch() { return g_netBattle && g_ggpo ? g_sessionMatch : -1; }
 
-// The room's match reached its result screen: the rest of the battle is local (nothing in it needs
-// the opponent), so its session can go to the next opponent.
-void NetEndBattle() { g_netBattle = false; }
 
 int NetMatchWinner() {
 	long long end[2];
@@ -2628,7 +2638,7 @@ int NetMatchWinner() {
 		return -1;
 	}
 	const long long p1 = end[0] - g_teamStart[0], p2 = end[1] - g_teamStart[1];
-	Log("match: team counters grew P1 %lld, P2 %lld", p1, p2);
+	Log("match: rounds won P1 %lld, P2 %lld", p1, p2);
 	// The blocks themselves, word by word, to map which word is the wins from test matches.
 	auto* const* teams = reinterpret_cast<BYTE* const*>(g_timeState + 0x74);
 	for (int side = 0; side < 2; ++side) {

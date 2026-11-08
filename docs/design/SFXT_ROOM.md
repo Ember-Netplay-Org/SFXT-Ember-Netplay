@@ -58,9 +58,11 @@ bridge numbers its guests 1..3 and passes room lines by id (`@<id> <line>`).
   front one on P1, the next on P2, each with the team picked in the room. Their
   match starts when both are ready. The others wait, and may change their team.
 - **Winner stays.** At the result screen the winner goes back to the front of
-  the line (and P1), the loser to the back. The winner is taken from the time
-  state's team result counters (their sum grows for the winner only; the log
-  shows both). An unknown result keeps P1 in front.
+  the line (and P1), the loser to the back. The winner is the team with more
+  rounds won (the time state's team result counters, +0x50). An unknown result
+  keeps P1 in front. The host keeps carrying the finished pair's GGPO until both
+  have reached the result screen (15 s at most), so the slower one gets there;
+  the next match waits for that.
 - **GGPO.** `!pair a b` tells the host's bridge which two members' datagrams to
   carry: the host's own game and a guest, or two guests, relayed through the
   host. Every member's game always talks to its bridge on loopback, so a match
