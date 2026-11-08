@@ -1,7 +1,7 @@
 // SFxT prototype sidecar: hooks the battle step and, with SFXT_ROLLBACK_STRESS=N,
 // rolls the battle back N frames every N frames, resimulates and compares the
 // state hash of every mementoable object with the one the first run produced.
-// Log: %APPDATA%\sfxt\sfxt.log. An overlay in the top left shows the same
+// Log: <data dir>\sfxt.log (SFXT_DATA_DIR, else %APPDATA%\sfxt; Instance.cxx). An overlay in the top left shows the same
 // results on screen (SFXT_OVERLAY=0 turns it off).
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -38,7 +38,9 @@
 #include <ggponet.h>
 #include <common/sf4e__PacingController.hxx>
 
+#include "EmberNetClient.hxx"
 #include "Expiry.hxx"
+#include "Instance.hxx"
 #include "Reports.hxx"
 #include "Room.hxx"
 #include "Version.hxx"
@@ -67,16 +69,11 @@ void Log(const char* fmt, ...) {
 namespace {
 
 void OpenLog() {
-	wchar_t path[MAX_PATH];
-	if (!GetEnvironmentVariableW(L"APPDATA", path, MAX_PATH)) return;
-	wcscat_s(path, L"\\sfxt");
-	CreateDirectoryW(path, nullptr);
-	wchar_t previous[MAX_PATH];
-	wcscpy_s(previous, path);
-	wcscat_s(path, L"\\sfxt.log");
-	wcscat_s(previous, L"\\sfxt.prev.log");
-	MoveFileExW(path, previous, MOVEFILE_REPLACE_EXISTING); // the last run's log survives a relaunch after a crash
-	g_log = _wfsopen(path, L"w", _SH_DENYNO);
+	if (instance::DataDir().empty()) return;
+	const std::wstring path = instance::DataPath(L"sfxt.log");
+	// The last run's log survives a relaunch after a crash.
+	MoveFileExW(path.c_str(), instance::DataPath(L"sfxt.prev.log").c_str(), MOVEFILE_REPLACE_EXISTING);
+	g_log = _wfsopen(path.c_str(), L"w", _SH_DENYNO);
 }
 
 using UpdateFn = int(__thiscall*)(void* system);
@@ -802,7 +799,9 @@ HANDLE g_bridgeProc;
 HANDLE g_bridgeJob; // kill-on-close job: the bridge exits with the game
 bool g_useBridge = true;
 constexpr int kBridgePort = 7000; // the loopback port GGPO and the bridge share
-char g_ticket[128]; // host: the ticket to share; join: the pasted ticket or room code
+// host: the ticket to share; join: the pasted ticket or room code. A native `--local` ticket also lists the host's
+// addresses (I5), so it is longer than a node id alone.
+char g_ticket[512];
 char g_code[16];    // host: the room's short code ("CODE XXXX-XXXX-XXXX"), once the bridge has stored it
 std::atomic<bool> g_hasCode;
 HANDLE g_bridgeIn;  // the bridge's stdin: room lines to the peer
@@ -814,6 +813,13 @@ std::deque<std::pair<int, std::string>> g_peerLines;
 std::atomic<int> g_bridgeGen; // the running bridge's: an ended one's reader queues nothing more
 bool g_bridgeConnected;
 bool g_bridgeHost; // the running bridge hosts
+bool g_bridgeNative; // the running bridge is the native form (it prints its ticket on its own, later)
+
+// The native form (BUILD_PLAN I5): with Ember's xlive.dll the bridge serves xlive's local link on the port base and
+// carries the game's own online flow; GGPO on it comes with SC2. The legacy form tunnels one GGPO pair on 7000.
+bool NativeRoom() {
+	return g_useBridge && NativeOnlineEnabled(getenv("SFXT_NATIVE_ONLINE"), EmberNetClient::Get().Version());
+}
 
 // Splits what read(buffer, size) returns into lines until it returns 0 or less.
 template <class Read> void ReadLines(Read read, void (*onLine)(std::string&)) {
@@ -875,6 +881,14 @@ void ReadBridge(HANDLE out, int gen) {
 			strncpy_s(g_code, line.c_str() + 5, _TRUNCATE);
 			g_hasCode = true;
 			Log("netplay: code %s", g_code);
+		} else if (g_bridgeNative && g_bridgeHost && line.rfind("TICKET ", 0) == 0) {
+			// ponytail: the room screen may read g_ticket while this writes it, once per room; a torn read
+			// misdraws one frame.
+			sscanf_s(line.c_str() + 7, "%511s", g_ticket, static_cast<unsigned>(sizeof(g_ticket)));
+			Log("online: room ticket %s", g_ticket);
+		} else if (g_bridgeNative && line.rfind("SEAT ", 0) == 0) {
+			g_bridgeConnected = true; // in the room: the host (or this host's own bridge) gave xlive its seat
+			Log("bridge: %s", line.c_str());
 		} else if (!line.empty()) {
 			if (line.find("connected") != std::string::npos) g_bridgeConnected = true;
 			// Host: share the ticket instead. Join: the bridge gives up.
@@ -992,8 +1006,8 @@ HANDLE RunBridge(const wchar_t* args, HANDLE& out, HANDLE& in) {
 	GetModuleFileNameW(g_selfModule, exe, MAX_PATH);
 	if (wchar_t* slash = wcsrchr(exe, L'\\')) slash[1] = 0;
 	wcscat_s(exe, L"sfxt-bridge.exe");
-	wchar_t cmd[512];
-	swprintf_s(cmd, L"\"%s\" %s", exe, args);
+	// The native form carries SFXT_BRIDGE_ARGS and an impairment config: no fixed-size buffer.
+	std::wstring cmd = L"\"" + std::wstring(exe) + L"\" " + args;
 
 	SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
 	HANDLE readPipe = nullptr, writePipe = nullptr, inRead = nullptr, inWrite = nullptr;
@@ -1008,7 +1022,7 @@ HANDLE RunBridge(const wchar_t* args, HANDLE& out, HANDLE& in) {
 	si.hStdOutput = writePipe;
 	si.hStdError = writePipe;
 	PROCESS_INFORMATION pi{};
-	const bool started = CreateProcessW(nullptr, cmd, nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
+	const bool started = CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
 	CloseHandle(writePipe);
 	CloseHandle(inRead);
 	if (!started) {
@@ -1029,13 +1043,16 @@ HANDLE RunBridge(const wchar_t* args, HANDLE& out, HANDLE& in) {
 	return pi.hProcess;
 }
 
-// Launch the bridge; for a host, read back the "TICKET <id>" line it prints.
+// Launch the bridge. The legacy form's host prints "TICKET <id>" first, read back here; the native form prints
+// "LINK <L>" first and its ticket once the endpoint is up, which ReadBridge takes.
 bool SpawnBridge(bool host) {
-	wchar_t args[256];
-	if (host) swprintf_s(args, L"host %d", kBridgePort);
-	else swprintf_s(args, L"join \"%S\" %d", g_ticket, kBridgePort);
+	const bool native = NativeRoom();
+	const std::wstring args = native ? instance::Wide(instance::BridgeArgs(host, g_ticket))
+	                          : host ? L"host " + std::to_wstring(kBridgePort)
+	                                 : L"join \"" + instance::Wide(g_ticket) + L"\" " + std::to_wstring(kBridgePort);
+	if (native) Log("online: bridge %s", instance::Utf8(args).c_str());
 	HANDLE readPipe = nullptr, inWrite = nullptr;
-	g_bridgeProc = RunBridge(args, readPipe, inWrite);
+	g_bridgeProc = RunBridge(args.c_str(), readPipe, inWrite);
 	if (!g_bridgeProc) {
 		g_netStatus = "bridge.exe not found";
 		return false;
@@ -1044,12 +1061,13 @@ bool SpawnBridge(bool host) {
 	g_bridgeIn = inWrite;
 	g_bridgeConnected = g_hasCode = false;
 	g_bridgeHost = host;
+	g_bridgeNative = native;
 	const int gen = ++g_bridgeGen;
 	{
 		std::lock_guard<std::mutex> lock(g_peerMutex);
 		g_peerLines.clear();
 	}
-	if (host) {
+	if (host && !native) {
 		char line[256];
 		DWORD got = 0;
 		if (ReadFile(readPipe, line, sizeof(line) - 1, &got, nullptr) && got) {
@@ -1339,14 +1357,14 @@ bool __cdecl GgpoSave(unsigned char** buffer, int* len, int* checksum, int frame
 	if (g_netMode) {
 		g_netLastFrame = frame;
 		if (sumIt) g_netLastChecksum = sum;
-		// SFXT_STATE_DUMP=1: the hashed state of every 10th frame to %APPDATA%\sfxt\state-<session>-N.txt,
+		// SFXT_STATE_DUMP=1: the hashed state of every 10th frame to <data dir>\state-<session>-N.txt,
 		// one "class hexbytes" line per object, to diff two peers' logs byte by byte.
 		static const bool dump = getenv("SFXT_STATE_DUMP") != nullptr;
 		if (dump && frame % 10 == 0) {
-			char path[MAX_PATH];
-			if (GetEnvironmentVariableA("APPDATA", path, MAX_PATH)) {
-				sprintf_s(path + strlen(path), MAX_PATH - strlen(path), "\\sfxt\\state-%d-%d.txt", g_netSession, frame);
-				if (FILE* f = fopen(path, "w")) {
+			wchar_t name[64];
+			swprintf_s(name, L"state-%d-%d.txt", g_netSession, frame);
+			if (const std::wstring path = instance::DataPath(name); !path.empty()) {
+				if (FILE* f = _wfopen(path.c_str(), L"w")) {
 					for (const auto& s : system.SaveStates()) {
 						fprintf(f, "%s ", ClassName(s.object));
 						for (BYTE b : s.bytes) fprintf(f, "%02x", b);
@@ -2150,11 +2168,41 @@ void DrawNetplayMenu() {
 // Start a direct-UDP GGPO match. Host is P1, join is P2 (both peers must agree),
 // so the local pad always drives the right side. The remote endpoint is the other
 // peer's IP:port now; the Iroh bridge will later make it 127.0.0.1:<bridge>.
+// The native room: only the bridge. xlive links to it on its own, the game's online flow runs the lobby and the match,
+// and no legacy GGPO pair is opened on 7000 (SC2 puts GGPO on the native battle). A joiner's ticket is in g_ticket.
+void StartNativeRoom(bool host) {
+	StopBridge();
+	if (host) strcpy_s(g_ticket, ""); // the bridge prints it once its endpoint is up (ReadBridge)
+	if (SpawnBridge(host)) g_netStatus = host ? "room open" : "joining the room";
+}
+
+// SFXT_ROOM (I11): the room this instance opens or joins at boot, so an e2e instance is in the room before the game's
+// online item is picked (D10). From a thread, not DllMain: it starts a process.
+void StartBootRoom() {
+	const instance::RoomSpec room = instance::BootRoom();
+	switch (room.kind) {
+	case instance::RoomKind::None:
+	case instance::RoomKind::Invalid: return; // BootRoom logged an invalid one
+	case instance::RoomKind::Hub: Log("online: SFXT_ROOM=hub: the hub runs outside the game, no bridge spawned"); return;
+	case instance::RoomKind::Host:
+	case instance::RoomKind::Join: break;
+	}
+	if (!NativeRoom()) {
+		Log("online: SFXT_ROOM needs Ember's xlive.dll (EmberNet) and the portable transport; no room at boot");
+		return;
+	}
+	const bool host = room.kind == instance::RoomKind::Host;
+	if (!host) strncpy_s(g_ticket, room.ticket.c_str(), _TRUNCATE);
+	Log("online: SFXT_ROOM %s at boot", host ? "host" : "join");
+	StartNativeRoom(host);
+}
+
 void StartNetplay(bool host) {
 	if (g_ggpo) { ggpo_close_session(g_ggpo); g_ggpo = nullptr; }
 	g_lastPing = g_pingCount = 0; // a new peer
 	g_netBattleNo = 0;
 	g_peerSums.clear();
+	if (NativeRoom()) return StartNativeRoom(host);
 	StopBridge();
 	if (g_useBridge) {
 		if (host) strcpy_s(g_ticket, ""); // cleared, filled from the bridge's output
@@ -2661,6 +2709,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
 	g_selfModule = self;
 	DetourRestoreAfterWith();
 	OpenLog();
+	Log("sidecar: data dir %s", instance::Utf8(instance::DataDir()).c_str());
 	AddVectoredExceptionHandler(1, CrashLogger);
 	CloseHandle(CreateThread(nullptr, 0, HangWatchdog, nullptr, 0, nullptr));
 	// Reports and the expiry check start a process and threads: not under the loader lock, so from a thread of their
@@ -2669,6 +2718,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
 		reports::Install("sfxt-ember@" SFXT_EMBER_VERSION);
 		expiry::Start();
 		if (const char* crash = getenv("SFXT_CRASH_TEST"); crash && crash[0] == '1') *static_cast<volatile int*>(nullptr) = 0; // a test crash report
+		if (g_build) StartBootRoom();
 		return 0;
 	}, nullptr, 0, nullptr));
 	if (const char* stress = getenv("SFXT_ROLLBACK_STRESS")) g_stress = atoi(stress);
@@ -2685,6 +2735,8 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
 		return TRUE;
 	}
 	Log("sidecar: SFxT Ember %s, %s build", SFXT_EMBER_VERSION, g_build->name);
+	if (const OnlineBuild* online = FindOnlineBuild(g_build->name)) instance::Apply(*online);
+	else Log("sidecar: no online addresses for the %s build; multi-instance and save xuid left as they are", g_build->name);
 	g_update = reinterpret_cast<UpdateFn>(Rebase(g_build->systemUpdate));
 	DetourTransactionBegin();
 	DetourUpdateThread(GetCurrentThread());
