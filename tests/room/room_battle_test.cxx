@@ -65,7 +65,12 @@ struct Room {
 		for (auto& [seat, m] : machines) {
 			for (const Event& e : m.client.TakeEvents())
 				if (e.kind == Event::Kind::Start) m.glue.OnMatch(e.match, now);
-			if (const State* s = m.client.Room()) m.glue.OnRoomMatch(s->phase == Phase::Playing && s->match ? &*s->match : nullptr);
+			if (const State* s = m.client.Room()) {
+				std::vector<int> members;
+				for (const Member& member : s->members)
+					if (member.compatible) members.push_back(member.id);
+				m.glue.OnRoom(s->phase == Phase::Playing && s->match ? &*s->match : nullptr, members);
+			}
 			m.glue.TakeNotes();
 		}
 	}
@@ -266,6 +271,25 @@ void WatcherLeavesBeforeTheReady() {
 	CHECK(r.Glue(0).WantsReady());
 }
 
+// A member who joins the room after its match began is not in the match, but it goes to the game's lobby too and the
+// battle's plan waits for it: the fighters wait for it as well.
+void LateMemberIsWaitedFor() {
+	Room r(2);
+	r.ReadyAndStart();
+	r.machines.emplace(2, Machine2{Client::Guest("Late", kData), {}});
+	r.up[2] = true;
+	r.Glue(2).SetSelf(2);
+	r.Run();
+	CHECK(r.Now().Find(2));
+	CHECK(!r.Glue(0).Current()->Watches(2));
+	r.Glue(0).OnMemberLobby(1, true);
+	r.Glue(0).OnLobby(true);
+	CHECK(!r.Glue(0).WantsReady()); // the late member is not in the lobby yet
+	r.Glue(0).OnMemberLobby(2, true);
+	r.Glue(0).OnLobby(true);
+	CHECK(r.Glue(0).WantsReady());
+}
+
 void NoBattleFails() {
 	Room r(2);
 	r.ReadyAndStart();
@@ -337,6 +361,7 @@ int main() {
 	MemberLeavesMidMatch();
 	WatcherLeavesBeforeTheReady();
 	NoBattleFails();
+	LateMemberIsWaitedFor();
 	ReadyHeldUntilTheBattle();
 	DrawAndUnknownSide();
 	SlotSides();
