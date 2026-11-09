@@ -20,6 +20,7 @@
 
 #include "EmberNetClient.hxx"
 #include "OnlineBuild.hxx"
+#include "RoomLink.hxx"
 #include "Sfxt.hxx"
 
 namespace sfxt::lobby {
@@ -190,6 +191,12 @@ void RoomStarted(bool host) {
 	LogNotes();
 }
 
+bool Walking() {
+	std::lock_guard<std::mutex> hold(g_lock);
+	const Stage stage = g_flow.stage();
+	return stage == Stage::MainMenu || stage == Stage::Network || stage == Stage::Menu || stage == Stage::Issued || stage == Stage::Joining;
+}
+
 void RoomLeft() {
 	std::lock_guard<std::mutex> hold(g_lock);
 	g_flow.Leave();
@@ -245,6 +252,8 @@ void Pump() {
 }
 
 void OnLine(int seat, const std::string& line) {
+	// Both of the sidecar's line pumps hand every line here first: the Ember room's are its alone (RoomLink.hxx).
+	if (roomlink::OnLine(seat, line)) return;
 	if (!IsLobbyOpenLine(line)) return;
 	std::lock_guard<std::mutex> hold(g_lock);
 	g_flow.OnLine(seat, line);

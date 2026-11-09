@@ -308,6 +308,46 @@ The battle plan (`PL` SlotMap):
 
 ---
 
+### I12. Room lines v1 (ROOM, PIVOT_SF4_STYLE, 2026-11-09; `src/sfxt/room/RoomProtocol.hxx`, golden `tests/data/room-golden.txt`)
+
+The Ember room (`room::Authority`, host-authoritative, the host is seat 0) over EmberNet lines (I6, I2 `0x30 LINE`),
+ordered per sender, on the same channel as I8. Every line starts `room <version> `; a reader hands any other line to
+the channel's other readers (`room::Client::OnLine` returns false).
+
+| Line | Dir | Meaning |
+|---|---|---|
+| `room 1 hello <fp> <name>` | guest → seat 0 | once seated with seat 0 up, and again until the host's state lists it (on a host state without it, or when its own seat comes back as another generation under the same host; never on a timer): game data fingerprint and name, percent-encoded. The host ignores a hello from a seat it has joined |
+| `room 1 pick <f> <f>` | guest → seat 0 | its picks, point then partner, `<CODE>/<costume>/<colour>` (2v2 plays the point) |
+| `room 1 ready 0\|1 <delay>` | guest → seat 0 | ready flag (seated members only) and delay choice, 0 Auto, 1..8 |
+| `room 1 role play\|watch` | guest → seat 0 | in the line, or only watching |
+| `room 1 over <match> side1\|side2\|draw\|abandoned` | fighter → seat 0 | how its battle ended; the first fighter's report counts |
+| `room 1 over <match> failed <why>` | fighter → seat 0 | its session could not open (no fallback): why, printable ASCII of at most 64 bytes (`room::kMaxWhyBytes`), percent-encoded. The match counts for no one: score, records, seats and line stay, the ready flags clear, the id stays used |
+| `room 1 state rev=.. mode=.. rounds=.. timer=.. stage=.. delay=.. rotation=.. firstto=.. listed=.. phase=.. matches=.. score=.. seats=.. line=.. last=.. match=.. m=..` | seat 0 → all | the whole room after every change (at most one per sidecar frame); keys in this order, one `m=` per member |
+| `room <v> refuse version` | seat 0 → one | that guest's lines are another version: it is not let in |
+
+- Frozen for every later version: the `room <n> ` prefix and `room <n> refuse version`. A host answers a guest line of
+  another version with its refuse (once per member generation); a guest that hears a host line of another version,
+  or the refuse, closes its room ("the host runs room version N, this game M: update both"). Older sidecars without
+  the room (I8 only) ignore the lines (`ParseLine` gives monostate): a newer guest of such a host has no state; after
+  `room::kHelloWaitMs` (10 s) from its hello its screen says "No answer from the host's room: its Ember may be older;
+  update both." and it keeps waiting (not closed: a host sidecar that is loading or in a battle reads lines late).
+- `match=<id>,<stage>,<slot0>..<slot3>,<spectators>`: slot `<member>:<fighter>` (slots as Match.cxx: side 1 point,
+  partner, side 2 point, partner; 1v1 P1 owns 0-1 and P2 2-3, 2v2 P1 0, P3 1, P2 2, P4 3); the machines and their I8
+  masks follow from the slots (`room::MachinesOf`, by lowest slot = GGPO player order); spectators are every member
+  on the host's game data that does not fight, frozen at the start. A member on other game data neither plays nor
+  watches. A fighter's delay cannot change while it plays (the Authority refuses its `ready`), since guests rebuild the
+  machines from the members' delays.
+- `last=<match>:<outcome>:<winners>`, winners `<id>.<id>` or `-`; a `failed` result alone has a fourth part, its
+  percent-encoded reason (`last=3:failed:-:no%20route`), and no winners.
+- Every machine sees `room::Event::Start` with the match description when a state first names the match; the START
+  package forces it (picks, stage, rules, slots per machine, spectators). A fighter leaving mid-match abandons it.
+---
+
+I12 on SF4 Ember's UI (EMBER-UI, 2026-11-09): the picks are the game's own select's (the online battle's), so until
+the netcode side hands them to the room each machine sends a team of its own seat (`ember::Online` SeatPick) and a
+2v2 side never has one fighter twice. The room lines are routed by `lobby::OnLine` (both of the sidecar's line pumps
+call it for every line): `roomlink::OnLine` takes the room's first.
+
 ## 3. Work packages
 
 Legend: **Game** = needs the game running (an interactive desktop, the install at `D:\GAMES\Street Fighter X Tekken
@@ -1438,6 +1478,42 @@ game's own Online Battle for the first time: `NetworkMode -> OnlineBattle`).
   on an older sidecar that sends no `bslots`) must show the HUD notice, `XSessionEnd`
   and both members back in `EB_Lobby`. Unknown: how a no-winner end moves the lobby's winner-stays queue; the
   MatchOver notifications (Progress+0x59C) are not sent.
+#### EMBER-UI: SF4 Ember's Online Play UI on SFxT's room (PIVOT_SF4_STYLE, clarified 2026-11-09)
+
+SF4 Ember's own shell (`ApplicationShell` in the submodule's `sf4e_ui`: Online play, Create, Join, Public rooms, the
+room board with its full-width table cards, Settings, MenuNavigation and ControllerNavigation for pad and keyboard)
+in SFxT's red (`ui::UseLook`, `v2::SetPalette`), over SFxT's room model (`src/sfxt/room`, from fix/ROOM, I12). The
+model is SFxT's, not SF4 Ember's `session::RoomModel`: SFxT's is one table with 2-4 seats (1v1 with a line, 2v2 with
+four humans), host-authoritative over the bridge's room lines; SF4's is eight 1v1 tables over its own Iroh room,
+tournament bindings and terminal receipts, with no 2v2. The glue maps one onto the other (`ember::SnapshotOf`).
+
+- Reused (submodule, pinned `sfxt-v2-ui` = sfxt-v2 + one commit, local, not pushed): the whole shell. The commit adds
+  only what a port needs: `ShellView::hiddenRows` (rows a port has no use for: Home keeps Online play and Settings),
+  `ShellView::tableTeams` and `room::Rules::teams` (a Teams row, 1v1 or 2v2, in Create and Table options),
+  `room::Table::partners` (P3 and P4 drawn as "& name" beside P1 and P2 on the table card), a port without Ember's
+  fighter select shows its own seat as the room has it, `palette::Ember` follows `v2::SetPalette`, and Create's
+  rules panel starts at the first rule row.
+- New (SFxT): `src/sfxt/ui/EmberOnline` (the glue: ShellView from the room and the bridge, ShellActions back as room
+  asks and `native::Effect`s; the host starts a full, ready table as Ember's tables do), `src/sfxt/RoomLink` (the
+  room on EmberNet in the sidecar), `RoomOverlay::DrawNative` (the shell in place of the native room screen),
+  `DrawCurtain`, `lobby::Walking`, the lab (`SfxtUiLab`, every screen at 1280x720 and 1920x1080, the controller
+  walk) and `SfxtEmberOnline` (unit).
+- What the netcode side must provide (not in this package: Sidecar.cxx, OnlineBattle*, the GGPO and net code):
+  1. `roomlink::Pump()` once a frame whether the overlay is open or not (the room's lines flow during a battle; today
+     only `RoomOverlay::DrawNative` pumps it).
+  2. A match from `roomlink::TakeMatch()` is the next online battle: its machines and slots are the battle plan (PL
+     SlotMap), FLOW takes its fighters through the game's menus to it and everyone else spectates; its end goes back
+     with `roomlink::Report(match, outcome, why)` (a side, draw, abandoned, or `Failed` with why the rollback session
+     did not open). Until then the room's matches start and wait, and FLOW pairs whoever the game's lobby pairs.
+  3. While `roomlink::Curtain()` (FLOW walking the game's menus for the room), the sidecar draws
+     `overlay::DrawCurtain()` with the overlay closed, so the game's menu pads stay FLOW's and the player sees Ember's
+     screens only. Today FLOW closes the overlay and the game's menus show.
+  4. The picks from the game's own select into the room (`room::Client::SetPick`), when the room should show them.
+- Files: `src/sfxt/ui/EmberOnline.*`, `src/sfxt/RoomLink.*`, `src/sfxt/RoomOverlay.*`, `src/sfxt/lab/SfxtUiLab.cxx`,
+  `src/sfxt/room/*` (ROOM's), `cmake/sfxt_27_room.cmake`, `tests/ui/*`, `tests/room/*`, two lines in
+  `src/sfxt/OnlineLobby.*` (the room lines first, `Walking`).
+- Not yet: settings are kept for the session only (not written to disk); spectating in the UI (SFxT's room makes
+  every non-fighter a spectator, which the board shows as watching, but Ember's watch picture is not wired); chat.
 ### After the stable alpha (todos)
 - **WIKI**: the install/play guide and wiki (Windows, Steam Deck, the patch/version lining up, rooms,
   troubleshooting), generated from `docs/guides/` and published automatically (CI to the GitHub wiki of

@@ -14,9 +14,13 @@ namespace sfxt { namespace overlay {
 void Prepare(IDirect3DDevice9* device, float height);
 // Between NewFrame and Render: the forced room, when the room is not the native one (NativeRoom, Sfxt.hxx).
 std::vector<ui::Action> Draw(const ui::RoomView& view, const std::vector<std::string>& stages);
-// Between NewFrame and Render, in Draw's place while NativeRoom(): the native room (NativeRoom.hxx) from EmberNet, the
-// bridge and the public room list (ListedRoomsNow). It carries out its actions itself, so there is nothing to hand back.
+// Between NewFrame and Render, in Draw's place while NativeRoom(): SF4 Ember's Online Play UI (its shell: Online play,
+// Create, Join, Public rooms, the room board, Settings) over this machine's Ember room (RoomLink.hxx), the bridge and
+// the public room list. It carries out its presses itself, so there is nothing to hand back.
 void DrawNative();
+// The same screens with no input, over the game's menus while FLOW walks them for the room (roomlink::Curtain): the
+// netcode side draws it (overlay closed, the game's menu pads FLOW's) so the player sees Ember's UI only.
+void DrawCurtain();
 // The device is going away (the sidecar shuts the DX9 backend down).
 void Release();
 } }
