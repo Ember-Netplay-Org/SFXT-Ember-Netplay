@@ -334,7 +334,7 @@ peer's frame delay, `lossBump = 1 if loss > 0 else 0`.
 
 | Criterion | Bound |
 |---|---|
-| Desync | **zero**: no `DESYNC:`, no `ggpo: CHECKSUM MISMATCH`; offline, every frame whose `net: final sum` (or `net: final frame`) checksum appears in ≥ 2 logs has one value; ≥ 95 % of the battle's Fight-scene frames/10 (from its `scene:` lines; all frames/10 without them) have a final checksum in every fighting peer's log; spectators' checksums equal the players' |
+| Desync | **zero**: no `DESYNC:`, no `ggpo: CHECKSUM MISMATCH`; offline, every frame whose `net: final sum` (or `net: final frame`) checksum appears in ≥ 2 logs has one value; ≥ 95 % of the battle's Fight-scene frames/10 (from its `scene:` lines; all frames/10 without them) have a final checksum in every fighting peer's log (a battle with no such frame fails, unless a drop cut it: drop scenario or GGPO disconnect, then info); spectators' checksums equal the players' |
 | Completion | every instance logs the match over (§5.6) for every match; same winner and round score in every log; wall time ≤ 1.5x the unimpaired run's (≤ 2.5x when `held` is expected) |
 | Rollback depth | max `deepest` ≤ min(8, max(0, L + J − d) + 2 + lossBump) |
 | Rollback exercised | if L + J > d: total rollbacks > 0 (else the run is invalid, not passed) |

@@ -229,7 +229,9 @@ function ConvertFrom-E2eSidecarLog {
             $current.AddScene([int]$Matches[1], $Matches[2].Contains('?AVFight@Main@Flow@Battle@'))
         } elseif ($line -match '^net: native round (\d+) frame (\d+) checksum (\S+)') {
             $current.NativeSums["$($Matches[1])/$($Matches[2])"] = $Matches[3].ToLowerInvariant()
-        } elseif ($line -match '^DESYNC:' -or $line -match '^ggpo: CHECKSUM MISMATCH' -or $line -match '^net: desync with seat') {
+        } elseif ($line -match '^DESYNC:' -or $line -match '^ggpo: CHECKSUM MISMATCH') {
+            # "net: desync with seat" is not counted: the same mismatch always logs a DESYNC: line too (Sidecar.cxx
+            # FinalizeOnlineChecksums calls Desync()), or one was logged earlier in the battle.
             $current.Desyncs.Add($line)
         } elseif ($line -match '^ggpo: event (\d+)') {
             if ([int]$Matches[1] -eq $script:GgpoDisconnected) { $current.Disconnects++ }
@@ -363,7 +365,6 @@ function Get-E2eRollbackChecks([E2eCell]$cell, [E2eInstance[]]$instances) {
     $seats = @($instances | ForEach-Object Seat)
     foreach ($inst in $instances) {
         $needRollbacks = $false
-        $ch3FromXlive = $false
         $rollbacks = 0
         foreach ($battle in $inst.Battles.Values) {
             $tag = "i$($inst.Index) battle $($battle.Number)"
@@ -376,11 +377,6 @@ function Get-E2eRollbackChecks([E2eCell]$cell, [E2eInstance[]]$instances) {
             New-E2eCheck "$tag refused rollbacks" $s.Refused 0 ($s.Refused -eq 0)
             if ($s.SlowestMs -gt $script:SlowFrameMs) { New-E2eCheck "$tag slowest frame" (Format-Inv '{0:0.0} ms' $s.SlowestMs) "<= $($script:SlowFrameMs) ms" $false 'info' }
             if ($battle.Netcode -ne 'ggpo') { continue }
-
-            # The sidecar does not see the VDP records and logs -1 (BUILD_PLAN SC2): xlive's count is judged per
-            # instance below.
-            if ($s.Ch3Inputs -ge 0) { New-E2eCheck "$tag ch3 inputs" $s.Ch3Inputs 0 ($s.Ch3Inputs -eq 0) }
-            else { $ch3FromXlive = $true }
             $others = @($seats | Where-Object { $_ -ne $inst.Seat })
             $f = Get-E2eLinkFrames $cell $inst $others 'ggpo'
             $d = [math]::Max(0, $battle.Delay)
@@ -406,6 +402,10 @@ function Get-E2eRollbackChecks([E2eCell]$cell, [E2eInstance[]]$instances) {
                 if ($want -gt 0) {
                     $share = $have / $want
                     New-E2eCheck "$tag finals coverage" (Format-Inv '{0:0.0} % ({1} of {2} {3})' (100 * $share) $have $want $basis) $limit ($share -ge $script:FinalsCoverage)
+                } elseif ($cell.DropInstance -ge 0 -or $battle.Disconnects -gt 0) {
+                    # A drop ends a battle early (OnlineBattle Close logs "over" even when the GGPO session never
+                    # opened or Fight never came): nothing to cover is the drop's doing, which the drop checks judge.
+                    New-E2eCheck "$tag finals coverage" "no $basis ($have finals), battle cut by a drop" $limit $false 'info'
                 } else {
                     # No frame to cover is a battle the desync check never saw, not one it passed.
                     New-E2eCheck "$tag finals coverage" "no $basis ($have finals)" $limit $false
@@ -415,7 +415,9 @@ function Get-E2eRollbackChecks([E2eCell]$cell, [E2eInstance[]]$instances) {
         if ($needRollbacks) {
             New-E2eCheck "i$($inst.Index) rollbacks exercised" $rollbacks '> 0 (L + J > d)' ($rollbacks -gt 0) 'validity'
         }
-        if ($ch3FromXlive) { Get-E2eXliveCh3Check $inst }
+        # D21: the sidecar does not see the VDP records and its summary's ch3_inputs stays -1 (BUILD_PLAN SC2, I10),
+        # so xlive's count is the only one judged.
+        if (@($inst.Battles.Values | Where-Object { $_.Started -and $_.Netcode -eq 'ggpo' })) { Get-E2eXliveCh3Check $inst }
     }
 }
 
