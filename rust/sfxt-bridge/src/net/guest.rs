@@ -399,12 +399,8 @@ impl Guest {
             return;
         }
         if h.kind == NetKind::Probe {
-            match Probe::parse(payload) {
-                Some(Probe::Ping(stamp)) => self.send_probe(&mut st, h.src, Probe::Pong(stamp)),
-                Some(Probe::Pong(stamp)) => {
-                    st.rtts.pong(h.src, stamp, Instant::now());
-                }
-                None => {}
+            if let Some(stamp) = st.rtts.on_probe(h.src, payload, Instant::now()) {
+                self.send_probe(&mut st, h.src, Probe::Pong(stamp));
             }
             return;
         }
