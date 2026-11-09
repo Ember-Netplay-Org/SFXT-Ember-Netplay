@@ -1228,7 +1228,7 @@ game's own Online Battle for the first time: `NetworkMode -> OnlineBattle`).
 | U16 | Iroh relayed `max_datagram_size`; `--local` builder API on iroh 1.1 | BR2 | **Settled by BR2.** Relayed: 1162 B (Iroh's relays, 2026-11-08). Direct on loopback: 1162-1414 B. The game's datagrams of up to 1208 B can be above it, so they go on a uni stream (logged once per connection). `--local` works on iroh 1.1 (`presets::Minimal`, `RelayMode::Disabled`, `clear_ip_transports`, `bind_addr("127.0.0.1:0")`); no `--link udp` transport was needed |
 | U17 | `XSessionStart` wait on `ctl+0x90` in non-ranked play | M1 | M1: if no `XSessionStart` appears after StartLoad, trace `0x7B1B50` |
 | U18 | Long PENDING from `XNetGetTitleXnAddr` (a seat arriving late) | M1 | M1: start the hub after the game; D15 makes this rare in practice |
-| U19 | The replay recorder cursor (+0x6C) and rollbacks (duplicate frames in saved replays) | after M3 | Save a replay after an impaired M3 match and play it back; if it is broken, hook 0x822710/recorder (BATTLE_INPUT Q5) |
+| U19 | The replay recorder cursor (+0x6C) and rollbacks (duplicate frames in saved replays) | after M3 | **Settled by REPLAY (2026-11-09):** it duplicated frames; the recorder (ReplayIO slots, the recorded codec) and the Replay director's counters are now saved with each GGPO frame (BATTLE_INPUT Q5). Still to do: save a replay after an impaired M3 match and play it back in the game |
 | U20 | Does the Community build need Steam running from the launcher | M1/T3 | M1 preflight records it |
 | U21 | Host migration over a star whose hub is leaving | out of scope | Decision: the room ends with the host (`host-quit` checks a clean return) |
 

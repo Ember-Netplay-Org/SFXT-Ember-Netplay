@@ -189,14 +189,72 @@ namespace {
 // clears; it ends when the input frame latched at Match director +0x1E4 is passed.
 constexpr size_t kPauseObject = 0x54, kPauseMasks = 0x14, kFreezeLatch = 0x1E4, kTimeFlags = 0x1F4;
 
+// The replay recorder (Battle::ReplayIO, a process singleton outside every memento). The input director's step
+// (C 0x8250A0) appends each frame's pads from its record cursor (D+0x6C, in the pad window, so a rollback rewinds it)
+// to one run-length stream per slot and round through ReplayIO vf8, and its Finish frame stops the recording (C 0x81DF10,
+// vf7: flush, slot state 0). Replay::Director's step (C 0x81E6E0) counts each slot's frames while it records or plays
+// (+0x58..+0x64, its memento): the playback index, read only when a slot plays (C 0x81DD00, state 2, a replay being
+// watched). A rollback that left the recorder as it was appended the replayed frames a second time (BATTLE_INPUT Q5,
+// U19), and one across a KO replayed the last Fight frames with recording already stopped, so those counters came out
+// short on the peer that rolled back more (M3 150/30/3: 0x1f vs 0x21). Saved with the frame: each slot (5 round streams
+// {+4 codec, +8 buffer, +0xC capacity, +0x10 bytes, +0x14 frames}, +0x8C state 0 idle / 1 record / 2 play, +0x90 round)
+// and the recorded round's codec state past its vftable (+4 frames, +8 bytes, +0xC buffer, +0x10 write pointer, +0x14
+// capacity, +0x18 last pad, +0x1C repeat count). The codec only writes at its write pointer, and the saved replay is
+// cut at the stream's byte count, so a rewound stream overwrites what the abandoned frames wrote. The buffers and
+// codecs are made once with the singleton; vf2 (loading a replay to watch) is the only other writer and runs outside
+// a battle. The counters are also saved here: the director's memento ring is made with 20 or 50 slots (its record,
+// Steam 0x8229E0, C 0x81D7E0), and HasId only checks the Time director's 50, so a deep rollback's re-saves could evict
+// the frame from the shorter ring and its restore would silently keep the live counters.
+constexpr size_t kReplaySlots = 0x10, kReplaySlotCount = 4, kReplaySlotSize = 0x94, kReplayRounds = 5, kReplayStreamSize = 0x1C, kReplayCodec = 4;
+constexpr size_t kReplayState = 0x8C, kReplayRound = 0x90, kReplayStreamFrames = 0x14;
+constexpr size_t kReplayCodecState = 4, kReplayCodecStateEnd = 0x20, kReplayCounters = 0x58, kReplayCountersSize = 0x10;
+
+const OnlineBuild* ReplayBuild() {
+	static const OnlineBuild* online = [] {
+		const OnlineBuild* b = FindOnlineBuild(g_build->name);
+		return b && b->replayIoGlobal ? b : nullptr;
+	}();
+	return online;
+}
+
+bool IsReplayDirector(const void* object) {
+	return ReplayBuild() && *static_cast<const uintptr_t*>(object) == Rebase(ReplayBuild()->replayDirectorVftable);
+}
+
+BYTE* ReplayIo() {
+	if (!ReplayBuild()) return nullptr;
+	auto* io = *reinterpret_cast<BYTE**>(Rebase(ReplayBuild()->replayIoGlobal));
+	return io && *reinterpret_cast<uintptr_t*>(io) == Rebase(ReplayBuild()->replayIoVftable) ? io : nullptr;
+}
+
+template <class F> void ForEachReplayExtra(F&& f) {
+	BYTE* io = ReplayIo();
+	if (!io) return;
+	for (size_t slot = 0; slot < kReplaySlotCount; ++slot) {
+		BYTE* s = io + kReplaySlots + slot * kReplaySlotSize;
+		f(s, kReplaySlotSize);
+		// Only the round being recorded writes (the round changes on "Ready", never inside a rollback's window). Read
+		// after f: a restore picks the codec of the restored round.
+		const DWORD round = *reinterpret_cast<const DWORD*>(s + kReplayRound);
+		BYTE* codec = round < kReplayRounds ? *reinterpret_cast<BYTE**>(s + round * kReplayStreamSize + kReplayCodec) : nullptr;
+		if (codec && *reinterpret_cast<uintptr_t*>(codec) == Rebase(ReplayBuild()->replayCodecVftable))
+			f(codec + kReplayCodecState, kReplayCodecStateEnd - kReplayCodecState);
+	}
+}
+
 template <class F> void ForEachExtra(System& system, F&& f) {
 	if (BYTE* pause = *reinterpret_cast<BYTE**>(static_cast<BYTE*>(g_system) + kPauseObject)) f(pause + kPauseMasks, 8);
+	ForEachReplayExtra(f);
 	static uintptr_t matchDirector;
 	system.ForEachObject([&](void* object) {
 		const auto vftable = reinterpret_cast<uintptr_t>(*static_cast<void**>(object));
 		if (!matchDirector && strstr(ClassName(object), "?AVDirector@Match@Battle")) matchDirector = vftable;
 		if (vftable == matchDirector) {
 			f(static_cast<BYTE*>(object) + kFreezeLatch, 4);
+			return;
+		}
+		if (IsReplayDirector(object)) {
+			f(static_cast<BYTE*>(object) + kReplayCounters, kReplayCountersSize);
 			return;
 		}
 		if (vftable == Rebase(g_build->timeDirectorVftable)) {
@@ -227,6 +285,30 @@ template <class F> void ForEachExtra(System& system, F&& f) {
 		}
 		if (action) f(action + kMotionBegin, kMotionEnd - kMotionBegin);
 	});
+}
+
+// Lab line: each slot's recorder state, round and recorded frames, and the Replay director's counters.
+std::string ReplayRecorderState(System& system) {
+	std::string out;
+	char buf[64];
+	if (BYTE* io = ReplayIo()) {
+		for (size_t slot = 0; slot < kReplaySlotCount; ++slot) {
+			const BYTE* s = io + kReplaySlots + slot * kReplaySlotSize;
+			const DWORD state = *reinterpret_cast<const DWORD*>(s + kReplayState), round = *reinterpret_cast<const DWORD*>(s + kReplayRound);
+			const DWORD frames = round < kReplayRounds ? *reinterpret_cast<const DWORD*>(s + round * kReplayStreamSize + kReplayStreamFrames) : 0;
+			sprintf_s(buf, " %zu:%lu/r%lu/%lu", slot, state, round, frames);
+			out += buf;
+		}
+	} else {
+		out += " no recorder";
+	}
+	system.ForEachObject([&](void* object) {
+		if (!IsReplayDirector(object)) return;
+		const auto* c = reinterpret_cast<const DWORD*>(static_cast<BYTE*>(object) + kReplayCounters);
+		sprintf_s(buf, ", counters %lu %lu %lu %lu", c[0], c[1], c[2], c[3]);
+		out += buf;
+	});
+	return out;
 }
 
 void RecordExtra(System& system, DWORD id) {
@@ -2101,6 +2183,22 @@ int LabFrameStep(void* systemPtr, int depth) {
 		GgpoSave(&buffer, &len, &sum, f);
 		GgpoFree(buffer);
 	};
+	// SFXT_LAB_RECORD=1: an offline battle records no replay, so each running round's recording is started here as the
+	// Replay director does on "Ready" in an online one (C 0x81E150: zero its counters, ReplayIO vf6 {0 record, slot
+	// mask, round}), before the frame is saved. The Finish frame stops it as online. The rollbacks then exercise the
+	// recorder (its state, streams and the counters) as a two-machine battle does.
+	static const bool labRecord = getenv("SFXT_LAB_RECORD") != nullptr;
+	if (BYTE* io = labRecord && InFight(systemPtr) && RoundRunning(system) ? ReplayIo() : nullptr) {
+		if (!*reinterpret_cast<DWORD*>(io + kReplaySlots + kReplayState)) {
+			static DWORD round;
+			const DWORD command[3] = {0, 0xF, round++ % kReplayRounds};
+			reinterpret_cast<void(__thiscall*)(BYTE*, const DWORD*)>((*reinterpret_cast<void***>(io))[6])(io, command);
+			system.ForEachObject([&](void* object) {
+				if (IsReplayDirector(object)) memset(static_cast<BYTE*>(object) + kReplayCounters, 0, kReplayCountersSize);
+			});
+			Log("lab: recording round %lu from frame %d:%s", command[2], frame, ReplayRecorderState(system).c_str());
+		}
+	}
 	save(frame);
 	static BYTE* clock; // what Time::Director's vf9 advances its timers in: (director+0x4C)->vf[13]
 	if (!clock) {
@@ -2211,6 +2309,7 @@ int LabFrameStep(void* systemPtr, int depth) {
 	if (frame > depth && frame % every == 0 && !settled && g_inFightRing[start % g_inFightRing.size()]) {
 		const unsigned liveSum = system.GameplayChecksum();
 		auto expected = system.SaveStates();
+		const std::string liveRecorder = ReplayRecorderState(system);
 		RestoreFrame(static_cast<DWORD>(start));
 		if (getenv("SFXT_LAB_CLOCK") && data.size() == dataSize + kSystemSize) // experiment: the clock's tail past its memento window
 			memcpy(clock + 0x1F4, &data[dataSize + 0x1F4], kSystemSize - 0x1F4);
@@ -2311,7 +2410,13 @@ int LabFrameStep(void* systemPtr, int depth) {
 			}
 		}
 		++checks;
+		// The recorder after the replay must be where the live run left it (each slot's state, round and frames).
+		static int recorderDiffs;
+		if (const std::string resimRecorder = ReplayRecorderState(system); resimRecorder != liveRecorder)
+			Log("lab: frame %d: the recorder after the replay differs (%d): live%s, replayed%s", frame, ++recorderDiffs, liveRecorder.c_str(),
+			    resimRecorder.c_str());
 		if (first >= 0 || checks % 50 == 0) Log("lab: components a restore left different (%s):%s", first >= 0 ? "failing" : "passing", componentDiff.empty() ? " none" : componentDiff.c_str());
+		if (first >= 0 || checks % 50 == 0 || !InFight(systemPtr)) Log("lab: replay recorder at frame %d:%s", frame, ReplayRecorderState(system).c_str());
 		if (first < 0) benign.insert(dataDiff.begin(), dataDiff.end());
 		if (checks == 300) {
 			std::string sys;
