@@ -234,6 +234,15 @@ The battle plan (`PL` SlotMap):
     `notice: <id> is still up after 3 presses: left to the player`
   - documents (UNLOCK): DllMain `sidecar: documents <path>|player` (`player ...(why)` when SFXT_DOCUMENTS=instance
     could not be applied)
+  - slow battle frames (HITCH, `net/FrameProfile.hxx`): a battle frame (from one battle System::Update's start to the
+    next's) or its update that took `SFXT_HITCH_MS` or longer:
+    `hitch: battle <b> frame <f> update <k> scene <s>: update <u> ms, frame <t> ms, mostly <part> <ms> ms; update: sim <ms>
+    resim <ms> (<n> frames) save <ms> load <ms> ggpo-idle <ms> ggpo-input <ms> sound <ms> link <ms> log <ms> report <ms>
+    dump <ms> rest <ms>; between: overlay <ms> present <ms> limiter <ms> rest <ms>[; <n> more slow frames not logged]`
+    (b = the online battle, 0 none; f = the GGPO frame, -1 none; k = the System's updates; s = the flow scene's class).
+    Each part counts its own time only (a resim inside ggpo_idle is the resim's); a part's figure is its whole frame's,
+    the two rests are what no part covered in the update and between updates. The first 20 per battle System, then one
+    every 2 s. `log: <n> lines dropped (the log's disk did not keep up)` when the log's queue (32 MiB) was full.
 - **xlive** (`<data>\xlive.log`), one line per online-ordinal call: `[<ms>] xlive: <Name> <args> -> <ret>`. The
   args are fixed for the lines tests wait on:
   - `XSessionCreate flags 0x%08x public %u private %u host %d`
@@ -270,6 +279,7 @@ The battle plan (`PL` SlotMap):
 | `SFXT_XLIVE` | `ember` | launcher: `game` = do not redirect the import (load the game folder's xlive.dll) |
 | `SFXT_PRESS`, `SFXT_BOT`, `SFXT_DELAY`, `SFXT_PAD_LOG` | as now | press.txt moves to `SFXT_DATA_DIR`; the bot feeds local slots |
 | `SFXT_SOUND_LOG` | unset | sidecar: any value logs every battle-sound Play and Stop (`sound: play real\|stub\|stub-resim\|synced\|dropped ...`; AUDIO) |
+| `SFXT_HITCH_MS` | 50 | sidecar (HITCH): a battle frame or update this long or longer gets a `hitch:` line (I10); `0` turns the timers off |
 
 ---
 
