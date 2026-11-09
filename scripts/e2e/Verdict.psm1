@@ -273,12 +273,14 @@ function ConvertFrom-E2eBridgeLog {
 
 # L and J of TEST_PLAN §4.3 for one instance: the worst one-way delay and jitter, in frames, over its links to the
 # other members, counting only the rules that touch the battle's traffic.
-function Get-E2eLinkFrames([E2eCell]$cell, [E2eInstance]$inst, [int[]]$otherSeats, [string]$netcode) {
+# -Inbound: only what reaches this instance late (the others' inputs to it): what makes it roll back. A one-way rule
+# (hub-1way-100: seat 0 -> seat 1) delays nothing seat 0 receives, so seat 0 has no rollback to do.
+function Get-E2eLinkFrames([E2eCell]$cell, [E2eInstance]$inst, [int[]]$otherSeats, [string]$netcode, [switch]$Inbound) {
     $classes = if ($netcode -eq 'ggpo') { 'all', 'ggpo' } else { 'all', 'vdp', 'udp', 'tcp' }
     $delay = 0.0; $jitter = 0.0; $loss = 0.0
     foreach ($r in $cell.Rules) {
         foreach ($o in $otherSeats) {
-            if ($r.Covers($inst.Seat, $o, $classes) -or $r.Covers($o, $inst.Seat, $classes)) {
+            if ((-not $Inbound -and $r.Covers($inst.Seat, $o, $classes)) -or $r.Covers($o, $inst.Seat, $classes)) {
                 $delay = [math]::Max($delay, $r.DelayMs); $jitter = [math]::Max($jitter, $r.JitterMs); $loss = [math]::Max($loss, $r.LossPct)
             }
         }
@@ -382,7 +384,9 @@ function Get-E2eRollbackChecks([E2eCell]$cell, [E2eInstance[]]$instances) {
             $d = [math]::Max(0, $battle.Delay)
             $bound = [math]::Min($script:MaxRollbackDepth, [math]::Max(0, $f.L + $f.J - $d) + 2 + $f.LossBump)
             New-E2eCheck "$tag rollback depth" $s.Deepest "<= $bound (L $($f.L) J $($f.J) d $d)" ($s.Deepest -le $bound)
-            if ($f.L + $f.J -gt $d) { $needRollbacks = $true }
+            $in = Get-E2eLinkFrames $cell $inst $others 'ggpo' -Inbound
+            # A spectator plays the host's confirmed frames only (GGPO spectator backend): it never rolls back.
+            if ($in.L + $in.J -gt $d -and -not $inst.Spectates($battle)) { $needRollbacks = $true }
             $rollbacks += $s.Rollbacks
 
             $heldExpected = $cell.ExpectHeld -or ($f.L + $f.J -gt $d + $script:HeldSlackFrames)
@@ -413,7 +417,7 @@ function Get-E2eRollbackChecks([E2eCell]$cell, [E2eInstance[]]$instances) {
             }
         }
         if ($needRollbacks) {
-            New-E2eCheck "i$($inst.Index) rollbacks exercised" $rollbacks '> 0 (L + J > d)' ($rollbacks -gt 0) 'validity'
+            New-E2eCheck "i$($inst.Index) rollbacks exercised" $rollbacks '> 0 (inbound L + J > d)' ($rollbacks -gt 0) 'validity'
         }
         # D21: the sidecar does not see the VDP records and its summary's ch3_inputs stays -1 (BUILD_PLAN SC2, I10),
         # so xlive's count is the only one judged.
@@ -480,7 +484,9 @@ function Get-E2eBridgeChecks([E2eCell]$cell, [E2eBridgeStats[]]$stats, [int]$mem
                 New-E2eCheck "$($s.Source) stats" "sent $($s.Sent) dropped $($s.Dropped)" 'present (mixed rules: no band)' ($s.Sent -gt 0) 'info'
                 continue
             }
-            if ($r.Target -ne '*' -and $members -gt 2) {
+            # A rule for one seat covers a bridge's every link only with two members; the hub's STATS ('*') always count
+            # the traffic to the other seats too (hub-1way-100: what goes to seat 0 is not delayed).
+            if ($r.Target -ne '*' -and ($members -gt 2 -or $origin -eq '*')) {
                 New-E2eCheck "$($s.Source) stats" "sent $($s.Sent) dropped $($s.Dropped)" "present (a rule to seat $($r.Target) of $members members: no band)" ($s.Sent -gt 0) 'info'
                 continue
             }
