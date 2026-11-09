@@ -1,9 +1,11 @@
 #Requires -Version 7.2
 # SfxtE2eHarness: the e2e harness without a game. The flow language (scripts/e2e/Flow.psm1) parsed and run on a fake
-# world with a manual clock, and Invoke-E2e.ps1 -DryRun for two-hub compared with tests/e2e/expected/two-hub-dryrun.txt
-# (BUILD_PLAN E2H "Pass"). -Update rewrites that file from the current harness.
+# world with a manual clock, and Invoke-E2e.ps1 -DryRun for two-hub and two-pc compared with
+# tests/e2e/expected/<scenario>-dryrun.txt (BUILD_PLAN E2H "Pass", M1). -Update rewrites those files from the current
+# harness. The flows M1 adds must parse.
 using module ..\..\scripts\e2e\Flow.psm1
 using module ..\..\scripts\e2e\E2e.psm1
+using module ..\..\scripts\e2e\TestPc.psm1
 param([switch]$Update)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
@@ -65,6 +67,32 @@ class FakeIo : E2eFlowIo {
 }
 
 function Line([int]$At, [string]$Log, [string]$Text) { @{ at = $At; log = $Log; line = $Text } }
+
+# The two-PC IO with the ssh replaced: each RunRemote takes the next scripted reply ($null: the call fails).
+class FakeTwoPcIo : E2eTwoPcIo {
+    [long]$Now
+    [System.Collections.Generic.Queue[object]]$Replies = [System.Collections.Generic.Queue[object]]::new()
+    [System.Collections.Generic.List[string]]$Scripts = [System.Collections.Generic.List[string]]::new()
+
+    FakeTwoPcIo([string]$run, [System.Collections.IDictionary]$plan) : base($run, $plan, 'X:\game', 'direct') {}
+
+    [string] RunRemote([E2eRemoteInstance]$r, [string]$script) {
+        $this.Scripts.Add($script)
+        if ($this.Replies.Count -eq 0) { throw 'no reply scripted' }
+        $reply = $this.Replies.Dequeue()
+        if ($null -eq $reply) { throw 'ssh: Connection reset by peer' }
+        return $reply
+    }
+    [long] NowMs() { return $this.Now }
+    [void] Report([string]$line) {}
+}
+
+# A state reply as the remote StateScript prints it: what xlive.log gained from byte From, press and alive.
+function StateReply([long]$From, [string]$Xlive, [bool]$Press = $false, [bool]$Alive = $true) {
+    $logs = @{}
+    if ($Xlive) { $logs['xlive.log'] = @{ from = $From; b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Xlive)) } }
+    @{ logs = $logs; press = $Press; alive = $Alive; game = 42 } | ConvertTo-Json -Depth 4 -Compress
+}
 
 # --- the language ------------------------------------------------------------------------------------------------
 
@@ -237,27 +265,136 @@ Case 'plans: hub seats per instance, bridge guests join by ticket, per-seat impa
     Assert-Throws { Resolve-E2ePlan -Matrix $m -Scenario 'nope' -OutDir $out -Stamp 's' } "*unknown scenario 'nope'*"
 }
 
-# --- the dry run -------------------------------------------------------------------------------------------------
+Case 'plans: two-pc puts the guest on the test PC, with its data there and no loopback-only bridge' {
+    $m = Read-E2eMatrix
+    $p = Resolve-E2ePlan -Matrix $m -Scenario 'two-pc' -OutDir 'X:\e2e' -Stamp 's'
+    Assert ($p.instances[0].machine -eq 'dev' -and -not $p.instances[0].remote) 'the host is on DEV'
+    $g = $p.instances[1]
+    Assert ($g.machine -eq 'testpc' -and $g.remote.ssh -eq 'fraccie@192.168.0.189') "guest machine $($g.machine)"
+    Assert ($g.remote.data -eq 'E:\GAMES\sfxt-bin\e2e\s-two-pc\i1\data' -and $g.env.SFXT_DATA_DIR -eq $g.remote.data) "data $($g.env.SFXT_DATA_DIR)"
+    Assert ($g.env.SFXT_ROOM -eq 'join:${ticket}' -and -not $g.env.Contains('SFXT_BRIDGE_ARGS')) 'joins by ticket, not --local'
+    Assert ($p.instances[0].env.SFXT_DATA_DIR -eq 'X:\e2e\s-two-pc\i0\data') 'the host data stays local'
+    $m.scenarios['two-pc'].transport = 'hub'
+    Assert-Throws { Resolve-E2ePlan -Matrix $m -Scenario 'two-pc' -OutDir 'X:\e2e' -Stamp 's' } '*need bridges*'
+    $m.scenarios['two-pc'].transport = 'bridge'
+    $m.scenarios['two-pc'].machines = @('dev', 'nowhere')
+    Assert-Throws { Resolve-E2ePlan -Matrix $m -Scenario 'two-pc' -OutDir 'X:\e2e' -Stamp 's' } "*no machine 'nowhere'*"
+}
 
-Case 'Invoke-E2e.ps1 -DryRun two-hub matches tests/e2e/expected/two-hub-dryrun.txt' {
-    $tmp = Join-Path ([IO.Path]::GetTempPath()) "sfxt-dryrun-$PID"
+Case 'test PC helpers: WSL paths and the lock file' {
+    Assert ((ConvertTo-E2eWslPath 'C:\Users\a b\x.txt') -eq '/mnt/c/Users/a b/x.txt') 'WSL path'
+    $lock = Join-Path ([IO.Path]::GetTempPath()) "sfxt-lock-$PID"
     try {
-        # A package with the files a hub run needs; their content does not matter to the folder layout.
-        $pkg = Join-Path $tmp 'package'
-        New-Item -ItemType Directory -Force $pkg | Out-Null
-        foreach ($f in 'sfxt-ember-launcher.exe', 'SfxtSidecar.dll', 'sfxt-bridge.exe', 'xlive.dll') { Set-Content (Join-Path $pkg $f) $f }
-        $out = & pwsh -NoProfile -File (Join-Path $root 'scripts\e2e\Invoke-E2e.ps1') -Scenario two-hub -DryRun -Package $pkg `
-            -OutDir (Join-Path $tmp 'e2e') -Stamp 20260101-000000
-        Assert ($LASTEXITCODE -eq 0) "exit $LASTEXITCODE`n$($out -join "`n")"
-        $listing = @($out | Where-Object { $_ -notlike 'dry run:*' })
-        $expected = Join-Path $PSScriptRoot 'expected\two-hub-dryrun.txt'
-        if ($Update) { Set-Content $expected $listing; Write-Host "     wrote $expected" }
-        $want = @(Get-Content $expected)
-        $diff = Compare-Object $want $listing -SyncWindow 0 | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" }
-        Assert (-not $diff) "the dry run differs (<= expected, => now; -Update to accept):`n$($diff -join "`n")"
-        Assert (-not (Get-Process -Name SFTK, sfxt-bridge -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -gt (Get-Date).AddMinutes(-1) })) 'nothing was started'
+        Enter-E2eLock -Path $lock -Owner 'test'
+        Assert ((Get-Content $lock -Raw) -like 'test *') 'the lock names its owner'
+        Assert-Throws { Enter-E2eLock -Path $lock -RetrySeconds 0 -MaxMinutes 0 } '*still held*'
+        Exit-E2eLock $lock
+        Assert (-not (Test-Path $lock)) 'released'
+    } finally {
+        Exit-E2eLock $lock
+    }
+}
+
+Case 'two-pc mirror: a failed ssh keeps the last state, five in a row or 15 s without one fail the run' {
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) "sfxt-twopc-$PID"
+    try {
+        $p = Resolve-E2ePlan -Matrix (Read-E2eMatrix) -Scenario 'two-pc' -OutDir $tmp -Stamp 's'
+        foreach ($i in 0, 1) { New-Item -ItemType Directory -Force (Join-Path $p.run "i$i\data") | Out-Null }
+        $io = [FakeTwoPcIo]::new($p.run, $p)
+        $r = $io.Remote[1]
+        $r.Launched = $true; $r.Alive = $true; $r.LastSyncOkMs = 0
+        $mirror = Join-Path $p.run 'i1\data\xlive.log'
+        $io.Replies.Enqueue((StateReply 0 "a`n"))
+        $io.Sync($r, $true)
+        Assert ([IO.File]::ReadAllText($mirror) -eq "a`n" -and $r.GamePid -eq 42 -and $r.Offsets['xlive.log'] -eq 2) 'mirrored'
+        for ($n = 1; $n -le 4; $n++) { $io.Now += 1000; $io.Replies.Enqueue($null); $io.Sync($r, $true) }
+        Assert ($r.SyncFailures -eq 4 -and $r.Alive -and [IO.File]::ReadAllText($mirror) -eq "a`n") 'four failures keep the state'
+        $io.Now += 1000; $io.Replies.Enqueue($null)
+        Assert-Throws { $io.Sync($r, $true) } '*no mirror for 5 tries*'
+        $io.Now += 1000; $io.Replies.Enqueue((StateReply 2 "b`n"))
+        $io.Sync($r, $true)
+        Assert ($r.SyncFailures -eq 0 -and [IO.File]::ReadAllText($mirror) -eq "a`nb`n") 'a good one resets the count'
+        $io.Now += 16000; $io.Replies.Enqueue($null)
+        Assert-Throws { $io.Sync($r, $true) } '*no mirror for 1 tries (16000 ms)*'
+        $io.Now += 100
+        $io.Sync($r, $false)   # throttled: no call
+        Assert ($io.Replies.Count -eq 0 -and $io.Scripts.Count -eq 8) "throttle: $($io.Scripts.Count) calls"
     } finally {
         Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+    }
+}
+
+Case 'two-pc: a press is one round trip with the state, and a drop marks from a fresh mirror' {
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) "sfxt-twopc-$PID"
+    try {
+        $p = Resolve-E2ePlan -Matrix (Read-E2eMatrix) -Scenario 'two-pc' -OutDir $tmp -Stamp 's'
+        foreach ($i in 0, 1) { New-Item -ItemType Directory -Force (Join-Path $p.run "i$i\data") | Out-Null }
+        $io = [FakeTwoPcIo]::new($p.run, $p)
+        $r = $io.Remote[1]
+        $r.Launched = $true; $r.Alive = $true; $r.LastSyncOkMs = 0
+        $io.Replies.Enqueue((StateReply 0 "x1`n" $true))
+        $io.WritePress(1, '0x40')
+        Assert ($io.Scripts.Count -eq 1 -and $io.Scripts[0] -like "*press.txt*0x40*ConvertTo-Json*") 'one call writes and syncs'
+        Assert ($r.PressPending -and $r.Offsets['xlive.log'] -eq 3) 'its state is taken'
+        Assert ($io.PressPending(1) -and $io.Scripts.Count -eq 1) 'the next look within SyncMs is that state'
+        # The host (local i0) is dropped 100 ms later: i1's mark counts the line its mirror gains in that forced sync.
+        $io.Now += 100
+        $io.Replies.Enqueue((StateReply 3 "x2`n"))
+        $io.Kill(0)
+        Assert ($io.Scripts.Count -eq 2 -and $io.Instances[1].DropXliveMark -eq 2) "i1 mark $($io.Instances[1].DropXliveMark)"
+        # The remote guest is dropped: the local host's mark is taken (no xlive.log yet: 0), then its game is stopped.
+        $io.Replies.Enqueue('')
+        $io.Kill(1)
+        Assert ($io.Instances[0].DropXliveMark -eq 0 -and $io.Instances[1].Dropped -and $r.Killed) 'remote drop marks the others'
+        Assert ($io.Scripts[-1] -like 'Stop-Process -Id 42*') "stop: $($io.Scripts[-1])"
+    } finally {
+        Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+    }
+}
+
+Case 'Invoke-E2e.ps1 and Test-E2eVerdict.ps1: every command and type they name resolves from their using modules' {
+    foreach ($s in 'Invoke-E2e.ps1', 'Test-E2eVerdict.ps1') {
+        $out = & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'script_names.ps1') -Script (Join-Path $root "scripts\e2e\$s")
+        Assert ($LASTEXITCODE -eq 0) "$s`n$($out -join "`n")"
+    }
+}
+
+Case 'the M1 flows parse for the scenarios that run them' {
+    $m = Read-E2eMatrix
+    foreach ($name in 'two-hub', 'two-pc') {
+        $p = Resolve-E2ePlan -Matrix $m -Scenario $name -OutDir 'X:\e2e' -Stamp 's'
+        $flows = Get-E2eFlows -Matrix $m -Plan $p -FlowDir (Join-Path $root 'scripts\e2e\flows')
+        Assert (@($flows).Count -eq 2 -and @($flows[0]).Count -gt 10 -and @($flows[1]).Count -gt 10) "$name flows"
+    }
+}
+
+# --- the dry run -------------------------------------------------------------------------------------------------
+
+foreach ($scenario in 'two-hub', 'two-pc') {
+    Case "Invoke-E2e.ps1 -DryRun $scenario matches tests/e2e/expected/$scenario-dryrun.txt" {
+        $tmp = Join-Path ([IO.Path]::GetTempPath()) "sfxt-dryrun-$PID"
+        try {
+            # A package with the files a run needs; their content does not matter to the folder layout.
+            $pkg = Join-Path $tmp 'package'
+            New-Item -ItemType Directory -Force $pkg | Out-Null
+            foreach ($f in 'sfxt-ember-launcher.exe', 'SfxtSidecar.dll', 'sfxt-bridge.exe', 'xlive.dll') { Set-Content (Join-Path $pkg $f) $f }
+            $out = & pwsh -NoProfile -File (Join-Path $root 'scripts\e2e\Invoke-E2e.ps1') -Scenario $scenario -DryRun -Package $pkg `
+                -OutDir (Join-Path $tmp 'e2e') -Stamp 20260101-000000
+            Assert ($LASTEXITCODE -eq 0) "exit $LASTEXITCODE`n$($out -join "`n")"
+            $listing = @($out | Where-Object { $_ -notlike 'dry run:*' })
+            $expected = Join-Path $PSScriptRoot "expected\$scenario-dryrun.txt"
+            if ($Update) { Set-Content $expected $listing; Write-Host "     wrote $expected" }
+            $want = @(Get-Content $expected)
+            $diff = Compare-Object $want $listing -SyncWindow 0 | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" }
+            Assert (-not $diff) "the dry run differs (<= expected, => now; -Update to accept):`n$($diff -join "`n")"
+            # A game, or anything run from this dry run's folders (the network tests start their own bridges meanwhile).
+            $started = @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
+                    ($_.Name -eq 'SFTK' -and $_.StartTime -gt (Get-Date).AddMinutes(-1)) -or ($_.Path -and $_.Path.StartsWith($tmp, 'OrdinalIgnoreCase'))
+                })
+            Assert (-not $started) "nothing was started: $($started.Name -join ', ')"
+        } finally {
+            Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+        }
     }
 }
 

@@ -1,0 +1,77 @@
+# M1 host, battle 1 (BUILD_PLAN M1, TEST_PLAN two-loopback): from the main menu through the game's own online menus
+# to an Endless Battle lobby it creates, one match against the guest with bots on the pads (SFXT_BOT), and back to
+# EB_Lobby. Sources: ONLINE_FLOW §2 (menus, items, flow states), §7.A (the pad script), GUEST_TRACE §3-§4 (U3),
+# FAST_BOOT (the main menu with no input), TRACE_SPEC §2.3 (the Create calls).
+#
+# Pad masks (ONLINE_FLOW §2, Match.cxx): up 0x1, down 0x2, confirm 0x40, back 0x80, Start 0x4000. Left/right
+# (0x4/0x8) are not measured. `press 0x0` presses nothing for one press.txt round (15-21 frames): a run of them lets
+# a screen slide in before the next button, since menus take input only after their intro (ONLINE_FLOW §2, ~300
+# frames for a new scene).
+#
+# Path status, recorded on the test PC with SFXT_PAD_LOG=1 and shots (docs/design/online/M1_FLOWS.md):
+#   RECORDED  main menu -> LIVE Battle (Down x2, Confirm) -> LIVE BATTLE submenu, Online Battle (Confirm)
+#   BLOCKED   past `OnlineBattle Launch Init` the game shows ID_DLG_NET_0303 and returns to NetworkMode (package
+#             FLOW answers it); the computer-rank prompt ID_DLG_WARNBENCH on a profile never benchmarked (FLOW sets
+#             the rank). Every step below them is a GUESS from ONLINE_FLOW until FLOW lands and they are recorded.
+
+# The main menu, and a seat in the room: with a seat the LIVE item is the native one (D15).
+wait   sidecar 'fastboot: main menu after'                       90s
+expect sidecar 'online: seat \d+ gen \d+ ina'                     60s
+press  0x0 x8
+shot   main-menu
+press  0x2 x2                                                     # Arcade -> Versus -> LIVE Battle (row 2)
+press  0x40
+wait   sidecar 'online: native item \(xlive Ember'                15s
+wait   sidecar 'flow: \w+ Transit Network$'                       30s
+wait   sidecar 'flow: NetworkMode Launch Init'                    30s
+press  0x0 x16
+shot   live-battle-menu
+press  0x40                                                       # Online Battle (item 0)
+wait   sidecar 'flow: NetworkMenu Transit OnlineBattle'           30s
+wait   sidecar 'flow: OnlineBattle Launch Init'                   30s
+press  0x0 x16
+shot   online-battle-menu
+
+# ONLINE BATTLE menu: Endless Battle (item 1), its Create tab, the settings as they are, Create (GUESS).
+press  0x2                                                        # GUESS: the cursor starts on Ranked Match
+press  0x40
+press  0x0 x12
+shot   endless-window
+press  0x8                                                        # GUESS: Right switches Search -> Create (U3)
+press  0x0 x4
+shot   endless-create
+press  0x40 x6                                                    # GUESS: confirm through Size .. rank, then Create
+emit   hosted xlive 'XSessionCreate flags 0x(0000002f) public \d+ private \d+ host 1'   60s
+wait   xlive  'XSessionModify flags 0x0000002f'                   30s
+wait   sidecar 'flow: \w+ Transit EndlessBattle'                  60s
+wait   sidecar 'flow: EndlessBattle Launch Init'                  60s
+press  0x0 x16
+shot   lobby
+
+# EB_Lobby: the guest joins, then Ready (the lobby's first item).
+wait   xlive  'XSessionJoinRemote count 1'                        5m
+press  0x0 x8
+press  0x40                                                       # Ready
+wait   sidecar 'flow: EB_Lobby '                                  3m
+
+# Character and stage select: confirm the cursor's picks; the screens' own timers pick if a press is lost.
+press  0x0 x16
+shot   chara-select
+press  0x40 x4                                                    # GUESS: two characters, then their gems
+wait   sidecar 'flow: EB_CharaSelect '                            3m
+press  0x0 x8
+press  0x40                                                       # the stage under the cursor
+wait   sidecar 'flow: EB_StageSelect '                            2m
+wait   xlive  'XSessionStart'                                     2m
+
+# The battle, with the bots on the pads, then the result back to the lobby.
+wait   sidecar 'e2e: director slots'                              2m
+wait   sidecar 'e2e: battle 1 start:'                             2m
+shot   battle-1
+wait   sidecar 'e2e: battle 1 over:'                              6m
+wait   sidecar 'e2e: battle 1 summary'                            30s
+press  0x0 x16
+press  0x40                                                       # GUESS: past the result screen
+wait   sidecar 'flow: EB_Battle '                                 2m
+press  0x0 x16
+shot   lobby-after-1

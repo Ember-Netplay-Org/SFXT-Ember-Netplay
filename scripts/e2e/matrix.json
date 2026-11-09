@@ -7,6 +7,17 @@
     "sha256": "fc1d96046498aa8673ce2f9a5b88ed1a279a88288adcaa6ffac8278479a37fba"
   },
   "ports": { "base": 17000, "stride": 100, "hubLink": 16900 },
+  "machines": {
+    "testpc": {
+      "comment": "The second Windows PC (skill sfxt-testpc). Its game is the junction copy of the fc1d9604 install; a run takes lock (on DEV) first and deploys under binRoot.",
+      "ssh": "fraccie@192.168.0.189",
+      "user": "fraccie",
+      "binRoot": "E:\\GAMES\\sfxt-bin",
+      "gameDir": "E:\\GAMES\\sfxt-bin\\game",
+      "lock": "D:\\sfxt-re\\tmp\\testpc.lock"
+    }
+  },
+  "desktopLock": "D:\\sfxt-re\\tmp\\desktop.lock",
   "maxInstances": 6,
   "env": {
     "SFXT_PRESS": "1",
@@ -38,6 +49,10 @@
     "two-hub": {
       "milestone": 1, "transport": "hub", "netcode": "native", "battles": 2,
       "roles": ["host", "guest"], "flows": ["two", "rematch"], "cells": ["clean"]
+    },
+    "two-pc": {
+      "milestone": 2, "transport": "bridge", "netcode": "native", "battles": 2,
+      "roles": ["host", "guest"], "machines": ["dev", "testpc"], "flows": ["two", "rematch"], "cells": ["clean"]
     },
     "two-bridge": {
       "milestone": 2, "transport": "bridge", "netcode": "native", "battles": 1,
