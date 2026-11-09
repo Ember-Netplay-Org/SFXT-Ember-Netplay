@@ -1301,6 +1301,12 @@ struct OnlineNet {
 	int spectatorFrame = 0;     // a spectator's frames played (GGPO saves no state there)
 	GgpoCounts countsAtStart{}; // the battle's share of the counters, for its summary
 	int stallsAtStart = 0, refusedAtStart = 0, deepest = 0;
+	// The battle-update gap log (OnlineNetUpdate): the last update's tick and the lines logged, per battle (Reset).
+	struct UpdateGap {
+		static constexpr int kMaxLogged = 16;
+		DWORD updatedAt = 0; // 0: no update yet
+		int logged = 0;
+	} updateGap;
 
 	bool Open() const { return active && session.IsOpen(); }
 	// Stopped at the battle's result (net::BattleTeardown, Finished or Closed): the battle is simulated no more, the outro
@@ -1315,6 +1321,7 @@ struct OnlineNet {
 		portBase = 0;
 		rift.Reset();
 		countsAtStart = {};
+		updateGap = {};
 	}
 } g_online;
 int g_onlineEnded; // the newest online battle whose netplay ended: it does not begin again (a room left mid-battle)
@@ -1751,6 +1758,13 @@ bool __cdecl GgpoAdvance(int /*flags*/) {
 
 bool __cdecl GgpoEvent(GGPOEvent* e) {
 	if (!e) return true;
+	// Whether GGPO still hears each member: the teardown waits for a lagging member it hears (BattleTeardown::PollClose).
+	if (g_online.Open()) {
+		if (e->code == GGPO_EVENTCODE_CONNECTION_INTERRUPTED)
+			g_battleNet.Teardown().OnPeerQuiet(g_online.session.SeatOf(e->u.connection_interrupted.player), GetTickCount());
+		else if (e->code == GGPO_EVENTCODE_CONNECTION_RESUMED)
+			g_battleNet.Teardown().OnPeerHeard(g_online.session.SeatOf(e->u.connection_resumed.player));
+	}
 	// Past the online battle's result the session only serves the members still on it (zero input, no simulation): a member it loses then
 	// (one that closed, or went silent, after the result) is not a peer lost mid-battle.
 	if (g_online.Finished()) {
@@ -1773,6 +1787,7 @@ bool __cdecl GgpoEvent(GGPOEvent* e) {
 				// spectator watched) ends it for this machine, as the legacy pair's opponent did (U12: also in 2v2).
 				const NetSession::Lost lost = g_online.session.OnDisconnected(e->u.disconnected.player);
 				Log("net: seat %d lost (%s)", lost.seat, lost.spectator ? "a spectator" : lost.fighter ? "a fighter" : "unknown handle");
+				g_battleNet.Teardown().OnPeerGone(lost.seat); // a spectator let go is not waited for at the result
 				if (!lost.fighter) break;
 				g_netStatus = "peer disconnected";
 				g_netMode = false;
@@ -2120,10 +2135,19 @@ void StopAtResult(const net::BattleTeardown::Stop& stop) {
 	    stop.frame, line.c_str());
 }
 
+// Why the session closed after the result, for its log line.
+const char* CloseAfterResultText(net::BattleTeardown::CloseWhy why) {
+	switch (why) { // no default: a new CloseWhy needs its own text (-Wswitch)
+	case net::BattleTeardown::CloseWhy::AllDone: return "every member passed it";
+	case net::BattleTeardown::CloseWhy::Grace: return "the members waited for were silent for the grace";
+	case net::BattleTeardown::CloseWhy::Limit: return "the longest wait is over";
+	}
+	return "?";
+}
+
 // After the stop, every other member has passed the result too (or the grace is over): the session closes, quietly.
 void CloseAfterResult(net::BattleTeardown::CloseWhy why) {
-	Log("net: online battle %d: GGPO session closed after the result (%s; members %s)", g_online.number,
-	    why == net::BattleTeardown::CloseWhy::AllDone ? "every member passed it" : "the grace is over",
+	Log("net: online battle %d: GGPO session closed after the result (%s; members %s)", g_online.number, CloseAfterResultText(why),
 	    g_battleNet.Teardown().MembersText().c_str());
 	if (g_ggpo == g_online.session.Session()) g_ggpo = nullptr;
 	g_online.session.Close();
@@ -2163,6 +2187,9 @@ void EndOnlineNet(const char* why) {
 	if (g_online.Finished() && g_online.session.IsOpen())
 		Log("net: online battle %d: GGPO session closed with the battle, before every member passed the result (members %s)", g_online.number,
 		    g_battleNet.Teardown().MembersText().c_str());
+	else if (g_battleNet.Teardown().State() == net::BattleTeardown::Phase::Stepping && g_battleNet.Teardown().AnyPeerDone())
+		Log("net: online battle %d: the battle ended before this member reached the result another had passed (frame %d, members %s)",
+		    g_online.number, g_simFrame, g_battleNet.Teardown().MembersText().c_str());
 	if (const std::string line = g_battleNet.End(); !line.empty()) {
 		EmberNetClient::Get().SendLine(-1, line.c_str());
 		Log("net: online battle %d: %s (%s)", g_online.number, line.c_str(), why);
@@ -2196,6 +2223,12 @@ bool OpenOnlineSession(const net::BattlePlan& plan) {
 		return false;
 	}
 	g_ggpo = g_online.session.Session();
+	// The members GGPO talks to directly: the teardown waits for each while GGPO hears it. Not on a spectator: GGPO's
+	// spectator backend never says its host went quiet (no disconnect timeout or notify start there), so a linked host
+	// would hold the wait to kMaxWaitMs; unlinked, it has the grace from the stop. Nothing is lost: a spectator plays the
+	// host's confirmed frames, so the host's bdone always comes before the spectator's own stop.
+	if (!g_online.session.Spectating())
+		for (int seat : g_online.session.LinkedSeats()) g_battleNet.Teardown().Link(seat);
 	g_netMode = g_extra = true; // a rollback must restore the fighters' tail too
 	g_netDelay = layout.role == net::SessionRole::Player ? d.frames : 0;
 	g_online.countsAtStart = g_ggpoCounts;
@@ -2241,6 +2274,18 @@ bool OnlineBattleStep(void* systemPtr) {
 // legacy pair runs them.
 int OnlineNetUpdate(void* systemPtr, System& system) {
 	std::lock_guard<std::recursive_mutex> lock(g_onlineLock);
+	// A battle update that comes long after the last one (the game thread was held elsewhere): GGPO was not idled meanwhile,
+	// so the other members heard nothing from this one. Logged with the teardown's state, for the e2e logs.
+	{
+		OnlineNet::UpdateGap& gap = g_online.updateGap;
+		const DWORD now = GetTickCount();
+		if (gap.updatedAt && now - gap.updatedAt > 1000 && gap.logged < OnlineNet::UpdateGap::kMaxLogged) {
+			++gap.logged;
+			Log("net: online battle %d: no battle update for %lu ms (frame %d, %s; members %s)", g_online.number, now - gap.updatedAt, g_simFrame,
+			    g_online.Finished() ? "past the result" : "before the result", g_battleNet.Teardown().MembersText().c_str());
+		}
+		gap.updatedAt = now ? now : 1;
+	}
 	PumpEmberNet();
 	if (!g_online.failed && !g_online.Finished() && !g_online.session.IsOpen() && g_online.selfSeat >= 0) {
 		const net::BattlePlan& plan = g_battleNet.Poll(GetTickCount());

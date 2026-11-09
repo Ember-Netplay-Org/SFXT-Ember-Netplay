@@ -41,6 +41,17 @@ sfxt_net_session_mesh(ResultEnd2 --machines 2 --default-link 50,10,1 --result-at
 sfxt_net_session_mesh(ResultEnd2Impaired --machines 2 --default-link 150,30,3 --result-at 300 --expect-rollbacks)
 sfxt_net_session_mesh(ResultEnd3Spect1 --machines 3 --spectators 1 --default-link 40,10,1 --result-at 300)
 sfxt_net_session_mesh(ResultEnd4Spect2 --machines 4 --spectators 2 --default-link 30,5,1 --result-at 300)
+# TEARDOWN2 (M3 two-PC cell 150-30-3: the host closed on a 10 s grace from its stop while the guest, behind it, never
+# reached its result). The links of that cell and a longer one, 2 and 3 machines plus a spectator; then a member held
+# 4 frames before its stop while the others stop: 12 s with its GGPO still idling (past the old grace: every node must
+# still close on AllDone, no disconnect), and 6 s silent (no idle: GGPO's interrupted, under its disconnect timeout).
+sfxt_net_session_mesh(ResultEnd3Spect1Lag150 --machines 3 --spectators 1 --default-link 150,30,3 --result-at 300 --expect-rollbacks)
+sfxt_net_session_mesh(ResultEnd2Lag250 --machines 2 --default-link 250,10,1 --result-at 300 --expect-rollbacks)
+sfxt_net_session_mesh(ResultEnd3Spect1Lag250 --machines 3 --spectators 1 --default-link 250,10,1 --result-at 300 --expect-rollbacks)
+sfxt_net_session_mesh(ResultEnd2Lag150Held --machines 2 --default-link 150,30,3 --result-at 300 --stall 1@12000 --expect-rollbacks)
+sfxt_net_session_mesh(ResultEnd2Lag250Held --machines 2 --default-link 250,10,1 --result-at 300 --stall 0@12000 --expect-rollbacks)
+sfxt_net_session_mesh(ResultEnd2Lag150Silent --machines 2 --default-link 150,30,3 --result-at 300 --stall 1@6000s --expect-rollbacks)
+sfxt_net_session_mesh(ResultEnd2Lag250Silent --machines 2 --default-link 250,10,1 --result-at 300 --stall 0@6000s --expect-rollbacks)
 # A fighter lost before the result is still a fighter lost (the teardown changes nothing before its stop).
 sfxt_net_session_mesh(ResultFighterLost --machines 2 --spectators 1 --drop 1@150 --result-at 400 --default-link 20,0,0)
 # Mixed builds: one fighter on the old end (--legacy-node, an older sidecar that ignores bdone and steps its outro on
