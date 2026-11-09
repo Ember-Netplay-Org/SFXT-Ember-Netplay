@@ -117,7 +117,7 @@ DWORD XUserSetProperty(DWORD dwUserIndex, DWORD dwPropertyId, DWORD cbValue, con
 	UserModule* m = CurrentUsers();
 	if (!m) return kErrorNotInitialised;
 	if (dwUserIndex >= kMaxLocalUsers || (cbValue && !pvValue)) return ERROR_INVALID_PARAMETER;
-	if (m->SetProperty(dwUserIndex, PropertyFromBytes(dwPropertyId, cbValue, pvValue))) {
+	if (m->SetProperty(dwUserIndex, dwPropertyId, pvValue, cbValue)) {
 		DWORD first = 0;
 		if (pvValue) std::memcpy(&first, pvValue, (std::min)(cbValue, static_cast<DWORD>(sizeof first)));
 		m->log().Printf("XUserSetProperty %u 0x%08x size %u value %u -> 0", dwUserIndex, dwPropertyId, cbValue, first);

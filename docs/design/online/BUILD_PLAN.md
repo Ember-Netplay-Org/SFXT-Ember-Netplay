@@ -170,7 +170,7 @@ int  __cdecl EmberNet_Members(EmberNetMember* out, int max);          // count, 
 int  __cdecl EmberNet_SendLine(int seat /* -1 = all others */, const char* utf8);   // 0 ok
 int  __cdecl EmberNet_PollLine(int* fromSeat, char* buf, int cap);    // 1 = got one, 0 = none
 int  __cdecl EmberNet_PortBase(void);                                 // B
-int  __cdecl EmberNet_SessionStarts(void);                            // XSessionStart count on the current session
+int  __cdecl EmberNet_SessionStarts(void);                            // 0 since CLEAN (no game session)
 ```
 
 ### I7. Impairment model (shared by the C++ proxy and the Rust bridge; golden `tests/data/impair-golden.json`)

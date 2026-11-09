@@ -24,7 +24,7 @@ int __cdecl EmberNet_Members(EmberNetMember* out, int max);               /* cou
 int __cdecl EmberNet_SendLine(int seat /* -1 = all others */, const char* utf8);   /* 0 ok */
 int __cdecl EmberNet_PollLine(int* fromSeat, char* buf, int cap);         /* 1 = got one, 0 = none */
 int __cdecl EmberNet_PortBase(void);                                      /* B (BUILD_PLAN I4) */
-int __cdecl EmberNet_SessionStarts(void);                                 /* XSessionStart count on the current session */
+int __cdecl EmberNet_SessionStarts(void);                                 /* 0 since CLEAN (no game session) */
 
 /* The same functions as the sidecar holds them after GetProcAddress. */
 typedef int(__cdecl* EmberNet_VersionFn)(void);

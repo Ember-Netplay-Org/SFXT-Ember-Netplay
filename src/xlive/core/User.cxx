@@ -1,17 +1,8 @@
 #include "User.hxx"
 
-namespace xlive {
+#include <utility>
 
-link::SessionProperty PropertyFromBytes(DWORD propertyId, DWORD cbValue, const void* pvValue) {
-	link::SessionProperty p;
-	p.id = propertyId;
-	p.type = PropertyTypeOf(propertyId);
-	if (pvValue && cbValue) {
-		const uint8_t* bytes = static_cast<const uint8_t*>(pvValue);
-		p.value.assign(bytes, bytes + cbValue);
-	}
-	return p;
-}
+namespace xlive {
 
 bool UserModule::PollChanged(PollKey key, DWORD user, uint64_t value) {
 	std::lock_guard<std::mutex> hold(lock_);
@@ -25,34 +16,24 @@ bool UserModule::PollChanged(PollKey key, DWORD user, uint64_t value) {
 bool UserModule::SetContext(DWORD user, DWORD id, DWORD value) {
 	if (user >= kMaxLocalUsers) return false;
 	std::lock_guard<std::mutex> hold(lock_);
-	auto& contexts = users_[user].contexts;
-	for (link::SessionContext& c : contexts) {
-		if (c.id != id) continue;
-		if (c.value == value) return false;
-		c.value = value;
-		return true;
-	}
-	contexts.push_back(link::SessionContext{id, value});
+	auto [slot, added] = contexts_.try_emplace({user, id}, value);
+	if (added) return true;
+	if (slot->second == value) return false;
+	slot->second = value;
 	return true;
 }
 
-bool UserModule::SetProperty(DWORD user, const link::SessionProperty& property) {
+bool UserModule::SetProperty(DWORD user, DWORD id, const void* bytes, DWORD size) {
 	if (user >= kMaxLocalUsers) return false;
+	const uint8_t* begin = static_cast<const uint8_t*>(bytes);
+	std::vector<uint8_t> value;
+	if (begin && size) value.assign(begin, begin + size);
 	std::lock_guard<std::mutex> hold(lock_);
-	auto& properties = users_[user].properties;
-	for (link::SessionProperty& p : properties) {
-		if (p.id != property.id) continue;
-		if (p.type == property.type && p.value == property.value) return false;
-		p = property;
-		return true;
-	}
-	properties.push_back(property);
+	auto [slot, added] = properties_.try_emplace({user, id}, value);
+	if (added) return true;
+	if (slot->second == value) return false;
+	slot->second = std::move(value);
 	return true;
-}
-
-UserData UserModule::UserDataOf(DWORD user) const {
-	std::lock_guard<std::mutex> hold(lock_);
-	return user < kMaxLocalUsers ? users_[user] : UserData{};
 }
 
 HANDLE UserModule::CreateListener(ULONGLONG areas) {

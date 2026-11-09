@@ -25,7 +25,6 @@ constexpr size_t kLocal = 0x50;      // locally fed: types 0, 2, 3
 constexpr size_t kRemote = 0x54;     // type 1
 constexpr size_t kFrame = 0x58;      // 0 at each reset, ++ per stepped frame
 constexpr size_t kMode = 0x88;       // 1 lockstep/delay, 2 predict + rollback (set at Fight when online, not spectating)
-constexpr size_t kRollbackRequest = 0x20110, kRollbackFrom = 0x20114, kRollbackCount = 0x20118; // the director's own rollback
 constexpr size_t kFighting = 0x20128; // between Fight and Finish/RoundStart
 constexpr uint32_t kInitKey = 7;
 constexpr int kMaxSlots = 4;
@@ -34,8 +33,7 @@ constexpr int kMaxSlots = 4;
 // The director fields at one instant.
 struct DirectorSample {
 	uint32_t online = 0, spectator = 0, delay = 0, key = 0, slots = 0, humans = 0, local = 0, remote = 0, frame = 0;
-	uint32_t mode = 0;
-	uint32_t rollbackRequest = 0, rollbackFrom = 0, rollbackCount = 0, fighting = 0;
+	uint32_t mode = 0, fighting = 0;
 
 	// This machine's human slots, as the original round reset computed them (I8 bslots).
 	uint32_t LocalHumans() const { return humans & local; }
@@ -68,12 +66,10 @@ std::string SeatList(const std::vector<int>& seats);
 // The rounds-won difference: 0 when side 0 won more, 1 when side 1 did, -1 for a draw.
 int Winner(int roundsA, int roundsB);
 
-// The counters of the I10 summary line.
+// The director's counts for the I10 over line (frames) and summary line (slowest_ms).
 struct BattleCounters {
-	int frames = 0;    // updates that stepped the director's frame
-	int held = 0;      // updates in Fight whose frame did not move (a stall)
-	int rollbacks = 0; // updates where the director's own rollback request rose or the frame went back
-	int deepest = 0, replayed = 0;
+	int frames = 0; // updates that stepped the director's frame
+	int held = 0;   // updates in Fight whose frame did not move (a stall)
 	double slowestMs = 0;
 };
 
@@ -96,7 +92,7 @@ std::string GgpoSummaryLine(int battle, const GgpoTotals& g, double slowestMs);
 // last runs to the memento's end. [begin, end) is in memento bytes; false when entry k is 0 or out of order.
 bool ComponentSpan(const uint32_t* table, int n, int k, uint32_t base, uint32_t size, uint32_t& begin, uint32_t& end);
 
-// One battle's director, update by update: frames, stalls, the director's own rollbacks and the per-round transition
+// One battle's director, update by update: frames, stalls, updates whose frame went back and the per-round transition
 // lines (once per round each).
 class BattleTracker {
 public:
@@ -111,7 +107,7 @@ public:
 private:
 	struct Round {
 		uint32_t key = 0;
-		int frames = 0, held = 0, rollbacks = 0, deepest = 0, jumpsBack = 0;
+		int frames = 0, held = 0, jumpsBack = 0;
 		std::vector<std::array<uint32_t, 3>> logged; // {field, from, to} transitions already logged this round
 	};
 	void StartRound(uint32_t key);

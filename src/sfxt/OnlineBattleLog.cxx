@@ -92,8 +92,8 @@ void BattleTracker::StartRound(uint32_t key) {
 
 void BattleTracker::EndRound(Lines& out) {
 	char line[160];
-	snprintf(line, sizeof line, "input: round %u over: frames %d held %d rollbacks %d deepest %d back jumps %d", round_.key,
-	         round_.frames, round_.held, round_.rollbacks, round_.deepest, round_.jumpsBack);
+	snprintf(line, sizeof line, "input: round %u over: frames %d held %d back jumps %d", round_.key, round_.frames,
+	         round_.held, round_.jumpsBack);
 	out.push_back(line);
 }
 
@@ -115,8 +115,7 @@ void BattleTracker::Step(const DirectorSample& before, const DirectorSample& aft
 	}
 	auto watch = [&](const DirectorSample& from, const DirectorSample& to) {
 		Watch("mode", 0, from.mode, to.mode, to.frame, out);
-		Watch("rollback request", 1, from.rollbackRequest, to.rollbackRequest, to.frame, out);
-		Watch("fight", 2, from.fighting, to.fighting, to.frame, out);
+		Watch("fight", 1, from.fighting, to.fighting, to.frame, out);
 	};
 	// Between two updates the director can change too (a message outside the step): that belongs to before's round.
 	if (before.key != round_.key) {
@@ -127,19 +126,10 @@ void BattleTracker::Step(const DirectorSample& before, const DirectorSample& aft
 
 	counters_.slowestMs = (std::max)(counters_.slowestMs, ms);
 	const bool sameRound = after.key == before.key;
-	const uint32_t back = sameRound && after.frame < before.frame ? before.frame - after.frame : 0;
-	// The request may be raised and served inside one update; a frame that went back shows it anyway.
-	const DirectorSample* raised = !last_.rollbackRequest && before.rollbackRequest  ? &before
-	                               : !before.rollbackRequest && after.rollbackRequest ? &after
-	                                                                                  : nullptr;
-	if (raised || back) {
-		const int depth = static_cast<int>((std::max)(raised ? raised->rollbackCount : 0u, back));
-		++counters_.rollbacks;
-		++round_.rollbacks;
-		counters_.deepest = (std::max)(counters_.deepest, depth);
-		round_.deepest = (std::max)(round_.deepest, depth);
-		counters_.replayed += depth;
-		if (back) ++round_.jumpsBack;
+	const bool back = sameRound && after.frame < before.frame;
+	// A frame that went back inside one update (a GGPO load may show up so) is no stepped frame.
+	if (back) {
+		++round_.jumpsBack;
 	} else if (!sameRound || after.frame != before.frame) {
 		++counters_.frames;
 		++round_.frames;

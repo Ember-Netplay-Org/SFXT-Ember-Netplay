@@ -1,5 +1,5 @@
 // The battle log (BUILD_PLAN SC3): the I10 lines in the exact form the e2e verdict parses (scripts/e2e/Verdict.psm1),
-// and the director tracker on made-up samples: frames, stalls, the director's own rollbacks and the round lines.
+// and the director tracker on made-up samples: frames, stalls, frames that went back and the round lines.
 #include <string>
 #include <vector>
 
@@ -77,24 +77,13 @@ void Tracker() {
 
 	t.Step(Fighting(0, 20), Fighting(0, 20), 5.0, out);
 	CHECK_EQ(t.Counters().held, 1);
-	t.Step(Fighting(0, 20), Fighting(0, 17), 2.0, out);
-	CHECK_EQ(t.Counters().rollbacks, 1);
-	CHECK_EQ(t.Counters().deepest, 3);
+	t.Step(Fighting(0, 20), Fighting(0, 17), 2.0, out); // a frame that went back is a jump, not a stepped frame
 	CHECK_EQ(t.Counters().frames, 20);
-	// A request raised and seen after the update counts once, with its frame count.
-	DirectorSample raised = Fighting(0, 18);
-	raised.rollbackRequest = 1;
-	raised.rollbackCount = 5;
-	t.Step(Fighting(0, 17), raised, 1.0, out);
-	CHECK_EQ(t.Counters().rollbacks, 2);
-	CHECK_EQ(t.Counters().deepest, 5);
-	CHECK_EQ(t.Counters().replayed, 8);
-	CHECK(Has(out, "input: round 0 rollback request 0 -> 1 at frame 18"));
+	CHECK_EQ(t.Counters().held, 1);
+	t.Step(Fighting(0, 17), Fighting(0, 18), 1.0, out);
 	DirectorSample served = Fighting(0, 19);
-	t.Step(raised, served, 1.0, out);
-	CHECK_EQ(t.Counters().rollbacks, 2); // still raised before the update: no new edge
-	CHECK_EQ(t.Counters().frames, 21);
-	CHECK(Has(out, "input: round 0 rollback request 1 -> 0 at frame 19"));
+	t.Step(Fighting(0, 18), served, 1.0, out);
+	CHECK_EQ(t.Counters().frames, 22);
 	// Fight ends, the round resets: one line per transition, once per round, then the round's line.
 	DirectorSample finish = Fighting(0, 20);
 	finish.fighting = 0;
@@ -108,14 +97,14 @@ void Tracker() {
 	next.key = 1;
 	next.frame = 0;
 	t.Step(finish, next, 1.0, out);
-	CHECK(Has(out, "input: round 0 over: frames 23 held 1 rollbacks 2 deepest 5 back jumps 1"));
+	CHECK(Has(out, "input: round 0 over: frames 24 held 1 back jumps 1"));
 	t.Step(next, Fighting(1, 1), 1.0, out);
 	t.Step(Fighting(1, 1), Fighting(1, 1), 1.0, out);
 	size_t modeLines = 0;
 	for (const auto& l : out) modeLines += l.find("input: round 1 mode") == 0;
 	CHECK_EQ(modeLines, static_cast<size_t>(1));
 	t.Finish(out);
-	CHECK_EQ(out.back(), std::string("input: round 1 over: frames 1 held 1 rollbacks 0 deepest 0 back jumps 0"));
+	CHECK_EQ(out.back(), std::string("input: round 1 over: frames 1 held 1 back jumps 0"));
 	CHECK_EQ(t.Counters().slowestMs, 5.0);
 }
 

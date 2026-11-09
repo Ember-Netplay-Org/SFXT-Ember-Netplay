@@ -10,7 +10,6 @@
 #include "Handles.hxx"
 #include "Notify.hxx"
 
-#include <array>
 #include <cstdint>
 #include <map>
 #include <mutex>
@@ -22,18 +21,6 @@ constexpr DWORD kMaxLocalUsers = 4;                          // XUSER_MAX_COUNT;
 // Every API call before XLiveInitializeEx built the Context and this module.
 constexpr DWORD kErrorNotInitialised = ERROR_SERVICE_NOT_ACTIVE;
 constexpr DWORD kErrorNotSignedIn = ERROR_NOT_LOGGED_ON;      // users 1..3
-// An X property id names its XUSER_DATA type in its top nibble (0x1... int32, 0x2... int64, 0x4... UTF-16).
-constexpr unsigned kPropertyTypeShift = 28;
-constexpr BYTE PropertyTypeOf(DWORD propertyId) { return static_cast<BYTE>(propertyId >> kPropertyTypeShift); }
-
-// XUserSetContext and XUserSetProperty, per local user.
-struct UserData {
-	std::vector<link::SessionContext> contexts;
-	std::vector<link::SessionProperty> properties;
-};
-
-// XUserSetProperty's bytes as the value a property carries (its type from the id).
-link::SessionProperty PropertyFromBytes(DWORD propertyId, DWORD cbValue, const void* pvValue);
 
 // The calls the game makes every frame log only when their answer changes (I10's "one line per call" would otherwise
 // be a line per frame); one slot per call and user.
@@ -54,10 +41,10 @@ public:
 	// True the first time a polled call gives this value for this user, and whenever it changes.
 	bool PollChanged(PollKey key, DWORD user, uint64_t value);
 
-	// --- users (XLIVE_API §4); true when the stored value changed ---
+	// --- users (XLIVE_API §4); true when the stored value changed, false for user >= kMaxLocalUsers. Only the
+	// change matters (it decides the I10 log line): nothing else reads the values. A property compares its exact bytes.
 	bool SetContext(DWORD user, DWORD id, DWORD value);
-	bool SetProperty(DWORD user, const link::SessionProperty& property);
-	UserData UserDataOf(DWORD user) const;
+	bool SetProperty(DWORD user, DWORD id, const void* bytes, DWORD size);
 
 	// --- listeners and handles (§5) ---
 	HANDLE CreateListener(ULONGLONG areas);
@@ -73,7 +60,9 @@ private:
 	Notifications notifications_;
 
 	mutable std::mutex lock_;
-	std::array<UserData, kMaxLocalUsers> users_;
+	// Keyed by (user, id). Contexts and properties are separate id spaces: an id may name both.
+	std::map<std::pair<DWORD, DWORD>, DWORD> contexts_;
+	std::map<std::pair<DWORD, DWORD>, std::vector<uint8_t>> properties_;
 	std::map<std::pair<PollKey, DWORD>, uint64_t> polled_;
 };
 

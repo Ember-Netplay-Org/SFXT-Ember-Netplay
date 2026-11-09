@@ -26,9 +26,11 @@ bool EmberNetClient::Resolve() {
 		return fn != nullptr;
 	};
 	// Every one, so a call never meets a null pointer: an xlive.dll with only some is not Ember's (I6 is frozen).
+	// SessionStarts only counts toward that: it returns 0 since CLEAN and nothing calls it.
+	EmberNet_SessionStartsFn sessionStarts = nullptr;
 	const bool all = find(version_, "EmberNet_Version") && find(self_, "EmberNet_Self") && find(members_, "EmberNet_Members") &&
 	                 find(sendLine_, "EmberNet_SendLine") && find(pollLine_, "EmberNet_PollLine") &&
-	                 find(portBase_, "EmberNet_PortBase") && find(sessionStarts_, "EmberNet_SessionStarts");
+	                 find(portBase_, "EmberNet_PortBase") && find(sessionStarts, "EmberNet_SessionStarts");
 	if (all) Log("online: xlive.dll is Ember's (EmberNet v%d)", version_());
 	else {
 		Log(version_ ? "online: xlive.dll has only part of EmberNet; legacy room" : "online: xlive.dll has no EmberNet; legacy room");
@@ -38,7 +40,6 @@ bool EmberNetClient::Resolve() {
 		sendLine_ = nullptr;
 		pollLine_ = nullptr;
 		portBase_ = nullptr;
-		sessionStarts_ = nullptr;
 	}
 	settled_.store(true, std::memory_order_release);
 	return all;
@@ -62,8 +63,6 @@ bool EmberNetClient::PollLine(int& fromSeat, std::string& line) {
 }
 
 int EmberNetClient::PortBase() { return Resolve() ? portBase_() : 0; }
-
-int EmberNetClient::SessionStarts() { return Resolve() ? sessionStarts_() : 0; }
 
 std::string FormatIna(unsigned ina) {
 	unsigned char b[4];

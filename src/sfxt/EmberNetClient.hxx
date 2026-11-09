@@ -27,13 +27,13 @@ public:
 	bool SendLine(int seat, const char* utf8);
 	bool PollLine(int& fromSeat, std::string& line);
 	int PortBase();
-	int SessionStarts();
 
 private:
 	EmberNetClient() = default;
 	bool Resolve();
 
-	// Set once xlive.dll was found, with all seven exports or none: the pointers below never change after that.
+	// Set once xlive.dll was found, with all seven exports or none (SessionStarts is checked, not kept): the pointers below
+	// never change after that.
 	std::atomic<bool> settled_{false};
 	std::mutex resolving_;
 	EmberNet_VersionFn version_ = nullptr;
@@ -42,7 +42,6 @@ private:
 	EmberNet_SendLineFn sendLine_ = nullptr;
 	EmberNet_PollLineFn pollLine_ = nullptr;
 	EmberNet_PortBaseFn portBase_ = nullptr;
-	EmberNet_SessionStartsFn sessionStarts_ = nullptr;
 };
 
 // "a.b.c.d" of an I1 IN_ADDR as EmberNet hands it (network order in memory: 00 00 g s+1).

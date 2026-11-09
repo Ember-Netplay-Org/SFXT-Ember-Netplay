@@ -26,9 +26,8 @@ constexpr int kSearchUpdates = 120;
 std::optional<uint32_t> g_armed;
 
 // Every field is a u32 (Community fc1d9604, Hex-Rays 2026-11-08: the round reset C 0x823040 writes D+0x4C/+0x50/+0x54
-// and D+0x20110..+0x20118 as dwords; the message handler C 0x823600 tests D+0x10/+0x14 as dwords, sets D+0x88 = 2
-// and D+0x20128 = 1 on the message that starts the fight when online and not spectating, and clears D+0x20128 on
-// RoundStart).
+// as dwords; the message handler C 0x823600 tests D+0x10/+0x14 as dwords, sets D+0x88 = 2 and D+0x20128 = 1 on the
+// message that starts the fight when online and not spectating, and clears D+0x20128 on RoundStart).
 DirectorSample Read(const BYTE* d) {
 	using namespace director;
 	auto at = [d](size_t o) { return *reinterpret_cast<const uint32_t*>(d + o); };
@@ -43,9 +42,6 @@ DirectorSample Read(const BYTE* d) {
 	s.remote = at(kRemote);
 	s.frame = at(kFrame);
 	s.mode = at(kMode);
-	s.rollbackRequest = at(kRollbackRequest);
-	s.rollbackFrom = at(kRollbackFrom);
-	s.rollbackCount = at(kRollbackCount);
 	s.fighting = at(kFighting);
 	return s;
 }

@@ -82,7 +82,6 @@ void NoEmberXlive() {
 	std::string line;
 	CHECK(!net.PollLine(from, line));
 	CHECK_EQ(net.PortBase(), 0);
-	CHECK_EQ(net.SessionStarts(), 0);
 }
 
 } // namespace
