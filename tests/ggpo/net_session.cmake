@@ -48,4 +48,20 @@ sfxt_net_session_mesh(ResultFighterLost --machines 2 --spectators 1 --drop 1@150
 # its whole outro (no hold at the prediction limit) and closes at its own end; no node loses a peer before its own end.
 # Seat 0's node (the GGPO host) is a newer one in the second row, so it keeps serving the spectator too.
 sfxt_net_session_mesh(ResultEndMixed2 --machines 2 --default-link 50,10,1 --result-at 300 --legacy-node 1)
-sfxt_net_session_mesh(ResultEndMixed3Spect1 --machines 3 --spectators 1 --default-link 40,10,1 --result-at 300 --legacy-node 0)
+sfxt_net_session_mesh(ResultEndMixed3Spect1 --machines 3 --spectators 1 --default-link 40,10,1 --result-at 300 --legacy-node 0)# SKEW: staggered starts (the M3 two-PC run 2026-11-09, cell 50-10-1: the guest's FIGHT came first, it ran into the
+# prediction limit, held 20 frames and stayed ~3 frames ahead, 6-deep rollbacks against a bound of 5). A fighter steps
+# GGPO from its own FIGHT (--start-late: ms after the others) and every fighter runs the sidecar's start gate
+# (net::StartGate). From the tick every fighter has stepped a frame they stay within one frame of each other (the test
+# steps every node on one clock and runs no pacer, so a rift left at the start stays), and no rollback is deeper than
+# TEST_PLAN §4.3's bound for the cell, start included (min(8, L + J - d + 2 + lossBump): 50,10,0 at delay 2 is 4). The
+# links are lossless: a lost first input leaves the machine that waits for it behind by a one-way trip, which the
+# sidecar's pacer repays (StartGate.hxx); the lossy rows above keep only GGPO's 8-frame bound.
+sfxt_net_session_mesh(StartSkew2 --machines 2 --default-link 50,10,0 --start-late 1@400 --max-skew 1 --max-depth 4 --expect-rollbacks)
+sfxt_net_session_mesh(StartSkew2Host --machines 2 --default-link 50,10,0 --start-late 0@400 --max-skew 1 --max-depth 4 --expect-rollbacks)
+sfxt_net_session_mesh(StartSkew2Near --machines 2 --default-link 50,10,0 --start-late 1@30 --max-skew 1 --max-depth 4 --expect-rollbacks)
+sfxt_net_session_mesh(StartSkew2Lag100 --machines 2 --delay 4 --default-link 100,10,0 --start-late 1@700 --max-skew 1 --max-depth 5 --expect-rollbacks)
+sfxt_net_session_mesh(StartSkew3 --machines 3 --default-link 40,10,0 --start-late 2@300 --start-late 0@120 --max-skew 1 --max-depth 4 --expect-rollbacks)
+sfxt_net_session_mesh(StartSkew4Spect1 --machines 4 --spectators 1 --default-link 30,5,0 --start-late 3@250 --max-skew 1 --max-depth 3 --expect-rollbacks)
+# The old start, for comparison: without the gate the early fighter runs into the prediction limit, holds and stays
+# ahead (measured: 7 frames apart, 20 held, 7-deep rollbacks), as in the field run.
+sfxt_net_session_mesh(StartSkew2NoGate --machines 2 --default-link 50,10,0 --start-late 1@400 --min-skew 4 --no-start-gate)

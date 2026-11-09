@@ -60,7 +60,17 @@ public:
 	std::vector<net::RiftSample> RiftSamples() const;
 	// The largest round trip GGPO measured to a live remote fighter, -1 when none is known.
 	int WorstPingMs() const;
-	// Spectator: confirmed frames received and not played yet (0 elsewhere or when unknown).
+	// The newest frame whose input every fighter has sent (ggpo_get_last_confirmed_frame), -1 before any or with no
+	// session.
+	int LastConfirmedFrame() const;
+	// Player: every live remote fighter's first input has arrived here (net::StartGate's wait). localFrame: GGPO's frame
+	// count, the frames this machine has stepped. With two machines that is a confirmed frame. With more, GGPO confirms a
+	// frame only once every peer has reported having it (PollNPlayers), which the gated peers do only on GGPO's 200 ms
+	// resend, so each remote is read on its own: GGPO's frame advantage toward it is (its last input in + the round
+	// trip in frames) - localFrame (UdpProtocol::SetLocalFrameNumber, the pinned fork c88b667; ping and advantage are
+	// written in the same poll), so its last input in is local_frames_behind - ping * 60 / 1000 + localFrame, -1 before
+	// any. A remote whose stats cannot be read counts as not in.
+	bool FirstInputsIn(int localFrame) const;	// Spectator: confirmed frames received and not played yet (0 elsewhere or when unknown).
 	int SpectatorBacklog() const;
 
 	// Which member a DISCONNECTED_FROM_PEER event's handle is. A fighter's handle is marked lost (no longer live).
