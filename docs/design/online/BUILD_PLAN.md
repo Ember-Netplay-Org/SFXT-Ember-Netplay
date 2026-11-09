@@ -1299,7 +1299,8 @@ game's own Online Battle for the first time: `NetworkMode -> OnlineBattle`).
     surviving pair). Accepted: during a probe outage the held value is sampled as fresh, so the battle's wait below
     does not sit the outage out. A battle re-measures: from `Begin`, the delay takes each
     fighter's samples since the battle began, and the session waits for them up to `kFreshRttWaitMs` (1.5 s, during
-    the intro; `FighterRttsFresh`) before DelayChoice's unchanged formula `clamp(1 + (worst median + 16) / 34, 2, 4)`.
+    the intro: `TakeDecided(nowMs)` gives a ready plan only once `FighterRttsFresh` holds, an invalid one at once)
+    before DelayChoice's unchanged formula `clamp(1 + (worst median + 16) / 34, 2, 4)`.
     The `netplay: online battle` line says whether it was measured since the battle began.
   - HUD PING and `net: 15 s: ping a..b` show the newest round trip to the slowest other fighter (0 ms counts as a value).
   - Determinism: nothing inside a simulated frame changed; the delay is GGPO's local frame delay, chosen before the

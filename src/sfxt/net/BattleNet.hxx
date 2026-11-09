@@ -135,9 +135,12 @@ public:
 		return plan;
 	}
 
-	// True once, on the first call after the plan was decided (ready or invalid): the caller logs it then.
-	bool TakeDecided() {
-		if (decidedSeen_ || !slotMap_.Plan().Decided()) return false;
+	// True once, on the first call after the plan was decided (ready or invalid): the caller logs it then and opens the
+	// session (or fails, invalid). A ready plan is taken only once the fighters' round trips are fresh
+	// (FighterRttsFresh), so the delay is the battle's own link; an invalid one at once.
+	bool TakeDecided(uint32_t nowMs) {
+		const BattlePlan& plan = slotMap_.Plan();
+		if (decidedSeen_ || !plan.Decided() || (plan.state == PlanState::Ready && !FighterRttsFresh(nowMs))) return false;
 		decidedSeen_ = true;
 		return true;
 	}
