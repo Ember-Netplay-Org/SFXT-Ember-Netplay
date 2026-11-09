@@ -1,0 +1,327 @@
+// Room to lobby (LobbyFlow.hxx, BUILD_PLAN FLOW): SFXT_AUTO_LOBBY, the main menu presses per cursor and their retry,
+// the NetworkMode row swap, the host's Create and the guest's wait, Search and join, the lobby line, the ways back out,
+// the host leaving its lobby, the main menu pad stages and the stage budgets.
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "LobbyFlow.hxx"
+#include "test_support.hxx"
+
+using namespace sfxt::lobby;
+
+namespace {
+
+constexpr MenuView kIdle{true, true, false, 0};
+
+bool HasNote(const std::vector<std::string>& notes, const std::string& part) {
+	for (const std::string& n : notes)
+		if (n.find(part) != std::string::npos) return true;
+	return false;
+}
+
+// Main menu frames until a press comes out (at most limit frames); 0 when none did.
+uint32_t NextPress(Flow& f, Cursor cursor, int limit = 200) {
+	for (int i = 0; i < limit; ++i)
+		if (uint32_t press = f.MainMenuFrame(true, true, false, cursor)) return press;
+	return 0;
+}
+
+// A flow brought to the ONLINE BATTLE menu the way the game goes there.
+Flow AtOnlineBattle(Role role) {
+	Flow f;
+	f.Arm(role, 1000);
+	CHECK_EQ(NextPress(f, Cursor::OnlineItem), kConfirm);
+	CHECK(f.OnFlowRow("MainMenu", "Transit", "Network", 2000) == nullptr);
+	const Row* row = f.OnFlowRow("NetworkMode", "Launch", "Init", 2100);
+	CHECK(row == &kOnlineBattleEntry);
+	CHECK(f.stage() == Stage::Menu);
+	return f;
+}
+
+MenuAction Settle(Flow& f, const MenuView& view, int polls, uint32_t now = 3000) {
+	MenuAction last = MenuAction::None;
+	for (int i = 0; i < polls; ++i)
+		if (MenuAction a = f.OnMenuPoll(view, now); a != MenuAction::None) last = a;
+	return last;
+}
+
+void Setting() {
+	CHECK(Enabled(nullptr));
+	CHECK(Enabled(""));
+	CHECK(Enabled("1"));
+	CHECK(!Enabled("0"));
+	CHECK(IsLobbyOpenLine("lobby open"));
+	CHECK(!IsLobbyOpenLine("lobby open "));
+	CHECK(!IsLobbyOpenLine("bslots 1 1"));
+	// The swap is the game's own invitation row (flow.emz NM_OnlineBattle,Launch,Init,OnlineBattle).
+	CHECK_EQ(std::string(kOnlineBattleEntry.state), std::string("NM_OnlineBattle"));
+	CHECK_EQ(std::string(kOnlineBattleEntry.kind), std::string("Launch"));
+	CHECK_EQ(std::string(kOnlineBattleEntry.message), std::string("Init"));
+}
+
+void OffUntilArmed() {
+	Flow f;
+	CHECK(f.stage() == Stage::Off);
+	CHECK_EQ(f.MainMenuFrame(true, true, false, Cursor::OnlineItem), 0u);
+	CHECK(f.OnFlowRow("NetworkMode", "Launch", "Init", 0) == nullptr); // nobody armed: the game's own row
+	CHECK(f.OnMenuPoll(kIdle, 0) == MenuAction::None);
+	f.Arm(Role::None, 0);
+	CHECK(f.stage() == Stage::Off);
+}
+
+void WaitsForSeatOverlayAndMenu() {
+	Flow f;
+	f.Arm(Role::Host, 0);
+	CHECK(f.stage() == Stage::WaitSeat);
+	CHECK(!f.ClosesOverlay());
+	for (int i = 0; i < 100; ++i) CHECK_EQ(f.MainMenuFrame(false, true, false, Cursor::OnlineItem), 0u);
+	CHECK_EQ(f.MainMenuFrame(true, true, true, Cursor::OnlineItem), 0u); // seated, the overlay still open
+	CHECK(f.stage() == Stage::MainMenu);
+	CHECK(f.ClosesOverlay());
+	for (int i = 0; i < 100; ++i) CHECK_EQ(f.MainMenuFrame(true, false, false, Cursor::OnlineItem), 0u); // sliding in
+	CHECK_EQ(NextPress(f, Cursor::OnlineItem), kConfirm);
+	CHECK(HasNote(f.TakeNotes(), "LIVE Battle (Confirm)"));
+}
+
+void PressesFromArcade() {
+	Flow f;
+	f.Arm(Role::Guest, 0);
+	std::vector<uint32_t> presses;
+	int frames = 0;
+	for (; frames < 400 && presses.size() < 3; ++frames)
+		if (uint32_t p = f.MainMenuFrame(true, true, false, Cursor::Arcade)) presses.push_back(p);
+	CHECK_EQ(presses.size(), size_t{3});
+	CHECK_EQ(presses[0], kDown);
+	CHECK_EQ(presses[1], kDown);
+	CHECK_EQ(presses[2], kConfirm);
+	CHECK(frames >= 2 * kPressGapFrames); // spaced, not one frame each
+}
+
+void UnknownCursorLeavesThePick() {
+	Flow f;
+	f.Arm(Role::Host, 0);
+	CHECK_EQ(NextPress(f, Cursor::Unknown, 500), 0u);
+	CHECK(HasNote(f.TakeNotes(), "player's pick"));
+	f.Tick(10 * kMainMenuMs); // no deadline on the player's own pick
+	CHECK(f.stage() == Stage::MainMenu);
+	// The player picks LIVE Battle, then Online Battle: the rest still runs.
+	CHECK(f.OnFlowRow("MainMenu", "Transit", "Network", 1) == nullptr);
+	CHECK(f.OnFlowRow("NetworkMode", "Launch", "Init", 2) == &kOnlineBattleEntry);
+	CHECK(Settle(f, kIdle, kSettlePolls) == MenuAction::Create);
+}
+
+void ConfirmRetriedOnceThenGivesUp() {
+	Flow f;
+	f.Arm(Role::Host, 0);
+	CHECK_EQ(NextPress(f, Cursor::OnlineItem), kConfirm);
+	CHECK_EQ(NextPress(f, Cursor::OnlineItem, kConfirmWaitFrames + kPressGapFrames + 5), kConfirm);
+	CHECK(HasNote(f.TakeNotes(), "Confirm again"));
+	CHECK_EQ(NextPress(f, Cursor::OnlineItem, kConfirmWaitFrames + kPressGapFrames + 5), 0u);
+	CHECK(f.stage() == Stage::GaveUp);
+	CHECK(!f.ClosesOverlay());
+}
+
+void SwapsEveryAskWhileOpening() {
+	Flow f = AtOnlineBattle(Role::Host);
+	CHECK(f.OnFlowRow("NetworkMode", "Launch", "Init", 2200) == &kOnlineBattleEntry); // asked again: the same answer
+	CHECK(f.OnFlowRow("OnlineBattle", "Launch", "Init", 2300) == nullptr);
+	CHECK(f.OnFlowRow("MainMenu", "Transit", "Arcade", 2400) == nullptr);
+}
+
+void HostCreatesOnceSettled() {
+	Flow f = AtOnlineBattle(Role::Host);
+	CHECK(Settle(f, kIdle, kSettlePolls - 1) == MenuAction::None);
+	MenuView busy = kIdle;
+	busy.popupIdle = false;
+	CHECK(Settle(f, busy, 1) == MenuAction::None); // a popup starts the settling over
+	CHECK(Settle(f, kIdle, kSettlePolls - 1) == MenuAction::None);
+	MenuView noWindow = kIdle;
+	noWindow.windowReady = false;
+	CHECK(Settle(f, noWindow, 5) == MenuAction::None);
+	CHECK(f.OnMenuPoll(kIdle, 3000) == MenuAction::Create);
+	CHECK(f.stage() == Stage::Issued);
+	CHECK(Settle(f, kIdle, 500) == MenuAction::None); // once
+	CHECK(!f.Announcing());
+	CHECK(f.OnFlowRow("EndlessBattle", "Launch", "Init", 5000) == nullptr);
+	CHECK(f.stage() == Stage::InLobby);
+	CHECK(f.Announcing());
+	CHECK(HasNote(f.TakeNotes(), "in the Endless lobby as host, 4.0 s"));
+}
+
+void GuestWaitsForTheHostThenJoins() {
+	Flow f = AtOnlineBattle(Role::Guest);
+	CHECK(Settle(f, kIdle, 3 * kSettlePolls) == MenuAction::None);
+	CHECK(HasNote(f.TakeNotes(), "waiting for the room host's lobby"));
+	f.OnLine(1, "lobby open"); // not the room host
+	CHECK(Settle(f, kIdle, 2) == MenuAction::None);
+	f.OnLine(kRoomHostSeat, "lobby open");
+	CHECK(f.HostLobbyOpen());
+	CHECK(f.OnMenuPoll(kIdle, 4000) == MenuAction::Search);
+	CHECK(f.stage() == Stage::Issued);
+	MenuView searching{false, true, false, 0};
+	CHECK(Settle(f, searching, 100) == MenuAction::None);
+	MenuView listed{true, true, true, 2};
+	CHECK(Settle(f, listed, kResultSettlePolls - 1) == MenuAction::None);
+	CHECK(f.OnMenuPoll(listed, 4500) == MenuAction::JoinFirst);
+	CHECK(f.stage() == Stage::Joining);
+	CHECK(HasNote(f.TakeNotes(), "joining result 1 of 2"));
+	CHECK(f.OnFlowRow("EndlessBattle", "Launch", "Init", 6000) == nullptr);
+	CHECK(f.stage() == Stage::InLobby);
+	CHECK(!f.Announcing()); // only the room host says lobby open
+}
+
+void HostGoneForgetsItsLobby() {
+	Flow f;
+	f.OnLine(kRoomHostSeat, "lobby open");
+	CHECK(f.HostLobbyOpen());
+	f.OnMemberGone(2);
+	CHECK(f.HostLobbyOpen());
+	f.OnMemberGone(kRoomHostSeat);
+	CHECK(!f.HostLobbyOpen());
+	f.OnLine(kRoomHostSeat, "lobby open");
+	f.Leave();
+	CHECK(!f.HostLobbyOpen());
+}
+
+void BackOutGivesUp() {
+	for (const char* state : {"OnlineBattle", "NetworkMode", "NM_OnlineBattle"}) {
+		Flow f = AtOnlineBattle(Role::Host);
+		f.OnFlowRow(state, "Transit", "Prev", 2500); // NET_0303's way out, or the player's Back
+		CHECK(f.stage() == Stage::GaveUp);
+		CHECK(f.OnFlowRow("NetworkMode", "Launch", "Init", 2600) == nullptr); // no swap once given up
+		CHECK(Settle(f, kIdle, 200) == MenuAction::None);
+	}
+}
+
+// A flow in the Endless lobby, the way HostCreatesOnceSettled and GuestWaitsForTheHostThenJoins get there.
+Flow InLobbyAs(Role role) {
+	Flow f = AtOnlineBattle(role);
+	if (role == Role::Guest) f.OnLine(kRoomHostSeat, "lobby open");
+	CHECK(Settle(f, kIdle, kSettlePolls) == (role == Role::Host ? MenuAction::Create : MenuAction::Search));
+	if (role == Role::Guest) CHECK(Settle(f, MenuView{true, true, true, 1}, kResultSettlePolls) == MenuAction::JoinFirst);
+	CHECK(f.OnFlowRow("EndlessBattle", "Launch", "Init", 5000) == nullptr);
+	CHECK(f.stage() == Stage::InLobby);
+	f.TakeNotes();
+	return f;
+}
+
+void HostLeavingItsLobbyStopsAnnouncing() {
+	{
+		Flow f = InLobbyAs(Role::Host);
+		CHECK(f.Announcing());
+		// The lobby's own rows (flow.emz EB_*: the lobby, a match and back) keep it open.
+		CHECK(f.OnFlowRow("EB_Lobby", "Next", "EB_CharaSelect", 5100) == nullptr);
+		CHECK(f.OnFlowRow("EB_Lobby", "Transit", "Versus", 5200) == nullptr);
+		CHECK(f.OnFlowRow("EB_Battle", "Next", "EB_Lobby", 5300) == nullptr);
+		CHECK(f.OnFlowRow("EndlessBattle", "Launch", "Init", 5400) == nullptr);
+		CHECK(f.OnFlowRow("EndlessBattle", "Transit", "Next", 5500) == nullptr);
+		CHECK(f.stage() == Stage::InLobby);
+		CHECK(f.Announcing());
+		// Back in ONLINE BATTLE: the lobby is gone.
+		CHECK(f.OnFlowRow("OnlineBattle", "Launch", "Init", 6000) == nullptr);
+		CHECK(f.stage() == Stage::LeftLobby);
+		CHECK(!f.Announcing());
+		CHECK(!f.Underway());
+		CHECK(HasNote(f.TakeNotes(), "the host left the Endless lobby (OnlineBattle Launch Init)"));
+		// Nothing more from it: no swap, no Create, no budget, and a new room arms it again.
+		CHECK(f.OnFlowRow("NetworkMode", "Launch", "Init", 6100) == nullptr);
+		CHECK(Settle(f, kIdle, 200) == MenuAction::None);
+		f.Tick(6000 + 10 * kGuestMenuMs);
+		CHECK(f.stage() == Stage::LeftLobby);
+		f.Arm(Role::Host, 7000);
+		CHECK(f.stage() == Stage::WaitSeat);
+	}
+	// Every screen outside the lobby's subtree counts, whatever its row.
+	for (const char* state : {"OnlineBattle", "OnlineBattleMenu", "NetworkMode", "NM_OnlineBattle", "NetworkMenu", "MainMenu"}) {
+		Flow f = InLobbyAs(Role::Host);
+		f.OnFlowRow(state, "Transit", "Prev", 6000);
+		CHECK(f.stage() == Stage::LeftLobby);
+		CHECK(!f.Announcing());
+	}
+	// The lobby's own Back ("Leave this lobby?" Yes: the test PC run's row).
+	{
+		Flow f = InLobbyAs(Role::Host);
+		f.OnFlowRow("EndlessBattle", "Transit", "Prev", 6000);
+		CHECK(f.stage() == Stage::LeftLobby);
+		CHECK(!f.Announcing());
+	}
+	// A guest's flow stays where it is, and keeps what its host said.
+	Flow guest = InLobbyAs(Role::Guest);
+	CHECK(guest.OnFlowRow("OnlineBattle", "Launch", "Init", 6000) == nullptr);
+	CHECK(guest.stage() == Stage::InLobby);
+	CHECK(guest.HostLobbyOpen());
+	CHECK(!guest.Announcing());
+}
+
+void MainMenuPadStages() {
+	Flow f;
+	CHECK(!f.WantsMainMenuPad());
+	CHECK(!f.Underway());
+	f.Arm(Role::Host, 0);
+	CHECK(f.WantsMainMenuPad()); // waiting for the seat
+	CHECK(f.Underway());
+	CHECK_EQ(f.MainMenuFrame(true, false, false, Cursor::OnlineItem), 0u);
+	CHECK(f.stage() == Stage::MainMenu);
+	CHECK(f.WantsMainMenuPad());
+	CHECK(f.OnFlowRow("MainMenu", "Transit", "Network", 10) == nullptr);
+	CHECK(!f.WantsMainMenuPad()); // on to LIVE Battle: the main menu's pads are the player's again
+	CHECK(f.Underway());
+	// The pad bits the presses use are the game's (MenuPad.hxx).
+	CHECK_EQ(kConfirm, uint32_t{0x40});
+	CHECK_EQ(kDown, uint32_t{0x2});
+	CHECK_EQ(sfxt::menupad::kDpad & kDown, kDown);
+	CHECK_EQ(sfxt::menupad::kDpad & kConfirm, 0u);
+}
+
+void Budgets() {
+	Flow seat;
+	seat.Arm(Role::Host, 100);
+	seat.Tick(100 + kSeatMs);
+	CHECK(seat.stage() == Stage::WaitSeat);
+	seat.Tick(101 + kSeatMs);
+	CHECK(seat.stage() == Stage::GaveUp);
+	CHECK(HasNote(seat.TakeNotes(), "gave up at waiting for a seat"));
+
+	Flow host = AtOnlineBattle(Role::Host); // Menu since 2100
+	host.Tick(2101 + kHostMenuMs);
+	CHECK(host.stage() == Stage::GaveUp);
+	Flow guest = AtOnlineBattle(Role::Guest);
+	guest.Tick(2101 + kHostMenuMs);
+	CHECK(guest.stage() == Stage::Menu); // a guest waits longer for its host
+	guest.Tick(2101 + kGuestMenuMs);
+	CHECK(guest.stage() == Stage::GaveUp);
+}
+
+void RearmAfterLeave() {
+	Flow f = AtOnlineBattle(Role::Host);
+	f.Arm(Role::Guest, 5000); // one at a time
+	CHECK(f.role() == Role::Host);
+	f.Leave();
+	CHECK(f.stage() == Stage::Off);
+	f.Arm(Role::Guest, 6000);
+	CHECK(f.role() == Role::Guest);
+	CHECK(f.stage() == Stage::WaitSeat);
+}
+
+} // namespace
+
+int main() {
+	Setting();
+	OffUntilArmed();
+	WaitsForSeatOverlayAndMenu();
+	PressesFromArcade();
+	UnknownCursorLeavesThePick();
+	ConfirmRetriedOnceThenGivesUp();
+	SwapsEveryAskWhileOpening();
+	HostCreatesOnceSettled();
+	GuestWaitsForTheHostThenJoins();
+	HostGoneForgetsItsLobby();
+	BackOutGivesUp();
+	Budgets();
+	RearmAfterLeave();
+	HostLeavingItsLobbyStopsAnnouncing();
+	MainMenuPadStages();
+	std::puts("SfxtLobbyFlow: ok");
+	return 0;
+}

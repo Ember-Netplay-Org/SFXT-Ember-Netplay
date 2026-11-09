@@ -50,6 +50,7 @@
 #include "net/DelayChoice.hxx"
 #include "net/DirectorOverride.hxx"
 #include "OnlineBattle.hxx"
+#include "OnlineLobby.hxx"
 #include "Sfxt.hxx"
 #include "patch/Redirect.hxx"
 #include "RoomOverlay.hxx"
@@ -1878,7 +1879,10 @@ void PumpEmberNet() {
 	int from = -1;
 	std::string line;
 	// A bounded batch per call: the lines wait in xlive's inbox otherwise.
-	for (int i = 0; i < 64 && ember.PollLine(from, line); ++i) g_battleNet.OnLine(from, line);
+	for (int i = 0; i < 64 && ember.PollLine(from, line); ++i) {
+		lobby::OnLine(from, line); // FLOW's "lobby open" shares the channel
+		g_battleNet.OnLine(from, line);
+	}
 }
 
 // The battle's figures for its summary line (OnlineBattle.cxx logs it when the match is counted).
@@ -2615,7 +2619,12 @@ void DrawNetplayMenu() {
 void StartNativeRoom(bool host) {
 	StopBridge();
 	if (host) strcpy_s(g_ticket, ""); // the bridge prints it once its endpoint is up (ReadBridge)
-	if (SpawnBridge(host)) g_netStatus = host ? "room open" : "joining the room";
+	if (SpawnBridge(host)) {
+		g_netStatus = host ? "room open" : "joining the room";
+		// Room to lobby (FLOW): armed here, where every native room starts (the overlay's Host and Join, SFXT_ROOM at
+		// boot), and only once its bridge runs; a direct room or a failed spawn has no lobby to walk to.
+		lobby::RoomStarted(host);
+	}
 }
 
 // SFXT_ROOM (I11): the room this instance opens or joins at boot, so an e2e instance is in the room before the game's
@@ -2735,6 +2744,9 @@ void DrawOverlay(IDirect3DDevice9* device) {
 		// A battle whose System stopped updating (gone, or left on a disconnect) ends its netplay here.
 		if (g_online.active && !online::RollbackBattleAlive(g_online.number)) EndOnlineNet("its System is gone");
 	}
+	// Room to lobby (FLOW): its budgets, the overlay's close and the host's lobby line. PumpEmberNet reads the lines
+	// while the director override is on; otherwise the lobby reads them itself.
+	lobby::Pump(!online::RollbackSwitch());
 	if (g_peerLost) {
 		Log("netplay: %s", g_peerLost);
 		g_netBattle = false; // the rest of this battle is local, even if a new room opens meanwhile
@@ -3009,6 +3021,7 @@ void LogStack(const CONTEXT& c) {
 } // namespace
 
 void OpenRoomOverlay() { OpenRoom(); }
+bool RoomOverlayOpen() { return g_roomOpen; }
 bool NetplayBattle() { return g_netMode && g_ggpo && g_netBattle; }
 void CloseRoomOverlay() {
 	g_roomOpen = false;
@@ -3037,6 +3050,9 @@ void NetLeave() {
 	g_netMode = false;
 	g_netStatus = "idle";
 	Log("netplay: left the room");
+	// Room to lobby (FLOW): every way out of a room ends here (the overlay's Leave, a lost peer, the legacy room).
+	// Outside g_onlineLock (EndOnlineNet's hold has ended): the lobby's lock nests only inside it (PumpEmberNet's lines).
+	lobby::RoomLeft();
 }
 void NetJoin(const char* ticket) {
 	strncpy_s(g_ticket, ticket, _TRUNCATE);

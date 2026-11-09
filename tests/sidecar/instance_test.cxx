@@ -64,6 +64,20 @@ void BenchRanks() {
 	CHECK_EQ(ParseBenchRank("1"), 1);
 	CHECK_EQ(ParseBenchRank("5"), 5);
 	for (const char* bad : {"0", "6", "A", "1x", ""}) CHECK_EQ(ParseBenchRank(bad), 0);
+	// FLOW: a never benchmarked game (0) gets the default once; a player's own result stays; SFXT_BENCH_RANK wins.
+	CHECK_EQ(RankToSeed(nullptr, 0, true), kDefaultRank);
+	CHECK_EQ(kDefaultRank, kBestRank);
+	for (uint32_t own = 1; own <= 5; ++own) CHECK_EQ(RankToSeed(nullptr, own, true), 0);
+	CHECK_EQ(RankToSeed("3", 0, true), 3);
+	CHECK_EQ(RankToSeed("3", 5, true), 3);
+	CHECK_EQ(RankToSeed("9", 0, true), kDefaultRank);
+	CHECK_EQ(RankToSeed("9", 4, true), 0);
+	// Without Ember's native online (the game's own xlive, SFXT_NATIVE_ONLINE=0) the save keeps 0; SFXT_BENCH_RANK
+	// is the player's explicit choice and still applies.
+	CHECK_EQ(RankToSeed(nullptr, 0, false), 0);
+	CHECK_EQ(RankToSeed("9", 0, false), 0);
+	CHECK_EQ(RankToSeed("3", 0, false), 3);
+	CHECK_EQ(RankToSeed(nullptr, 2, false), 0);
 }
 
 void OnlineItems() {

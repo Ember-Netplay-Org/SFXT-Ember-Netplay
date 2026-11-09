@@ -1,0 +1,29 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+
+#include "LobbyFlow.hxx"
+
+// Room to lobby, wired to the game (BUILD_PLAN §3 FLOW; the rules are LobbyFlow.hxx). One lobby::Flow for the
+// process, behind a lock: the pad update, the flow rows and the menu poll run on the game's thread, the overlay and
+// the line pump on Present's.
+namespace sfxt::lobby {
+
+// Inside the sidecar's Detours transaction (AttachMatchHooks): the ONLINE BATTLE menu's poll hook, on a build whose
+// OnlineBuild row has the FLOW addresses.
+void AttachHooks();
+// A native room was hosted or joined (the room overlay's Host/Join, SFXT_ROOM at boot); the room was left.
+void RoomStarted(bool host);
+void RoomLeft();
+// One main menu pad frame (Match.cxx): the button to press for the player now, 0 for none.
+uint32_t MainMenuPress(bool menuReady, Cursor cursor);
+// Every mode-flow row lookup (Match.cxx FlowRowHook): the row to take instead, or null for the game's own.
+const Row* SwapRow(const char* state, const char* kind, const char* message);
+// Every overlay frame: the stage budgets, the log lines, closing the room overlay on the way to the lobby, and the
+// host's lobby line. pollLines: no one else reads EmberNet's lines (the director override is off), so this does.
+void Pump(bool pollLines);
+// A line the battle's pump read (Sidecar.cxx PumpEmberNet): the lobby's share of it.
+void OnLine(int seat, const std::string& line);
+
+} // namespace sfxt::lobby
