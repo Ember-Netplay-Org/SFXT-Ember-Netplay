@@ -1,0 +1,20 @@
+# One host alone on the test PC (scenario lobby-pc): boot, the main menu, and FLOW's walk to an Endless lobby it
+# creates, with a picture at each known screen (ShotAgent.ps1). The pictures are written to i<n>\data\shots and
+# checked by hand: each shot step's detail says how it was taken ('print-blank' etc. when all black), and nothing
+# fails on a black one. The waits are a subset of host-two.flow's, up to its lobby picture: without its 'online:
+# native item', 'Transit Network', 'NetworkMode Init takes NM_OnlineBattle' and 'Create Endless' waits, so
+# 'OnlineBattle Launch Init' gets 60 s where host-two.flow gives it 30 s.
+
+emit   ticket sidecar 'online: room ticket (\S+)'                 60s
+wait   sidecar 'fastboot: main menu after'                        90s
+expect sidecar 'online: seat \d+ gen \d+ ina'                     60s
+expect sidecar 'lobby: armed as host'                             60s
+shot   main-menu
+wait   sidecar 'flow: OnlineBattle Launch Init'                   60s
+shot   online-battle
+wait   sidecar 'flow: EndlessBattle Launch Init'                  60s
+wait   sidecar 'lobby: in the Endless lobby as host'              30s
+press  0x0 x16
+shot   lobby
+press  0x0 x16
+shot   lobby-idle

@@ -162,6 +162,16 @@ press 0x2
     Assert (@($r.results | Where-Object Status -EQ 'ok').Count -eq 10) "10 steps (2 launches), got $(@($r.results).Count)"
 }
 
+Case 'a shot step''s detail says how the picture was taken' {
+    $io = [FakeIo]::new()
+    $io.Script[0] = @()
+    $io.ShotHow = 'print-blank'
+    $r = Invoke-E2eFlows -Flows @(, (ConvertFrom-E2eFlow -Source a -Text 'shot lobby')) -Io $io
+    Assert $r.passed "failed: $($r.failure)"
+    $shot = @($r.results | Where-Object Step -Like '*shot*')
+    Assert ($shot.Count -eq 1 -and $shot[0].Detail -eq 'i0\shots\lobby.png (print-blank)') "detail: $($shot.Detail)"
+}
+
 Case 'a wait that never matches fails the run with a picture, and stops the other instance' {
     $io = [FakeIo]::new()
     $io.Script[0] = @((Line 100 xlive 'xlive: XSessionCreate flags 0x0000002f'))
@@ -357,6 +367,93 @@ Case 'two-pc: a press is one round trip with the state, and a drop marks from a 
     }
 }
 
+Case 'two-pc shots: the launch starts the shot agent first, a shot is one request to it, no answer is no picture' {
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) "sfxt-twopc-$PID"
+    try {
+        $p = Resolve-E2ePlan -Matrix (Read-E2eMatrix) -Scenario 'two-pc' -OutDir $tmp -Stamp 's'
+        foreach ($i in 0, 1) { New-Item -ItemType Directory -Force (Join-Path $p.run "i$i\data"), (Join-Path $p.run "i$i\bin") | Out-Null }
+        $io = [FakeTwoPcIo]::new($p.run, $p)
+        $io.Replies.Enqueue("shot agent up`npid 77")
+        Assert ($io.Launch(1, @{ ticket = 't' })) 'launched'
+        $s = $io.Scripts[0]
+        $agent = $s.IndexOf("Register-ScheduledTask -TaskName 'SfxtE2eShot1'")
+        $game = $s.IndexOf("Register-ScheduledTask -TaskName 'SfxtE2e1'")
+        Assert ($agent -ge 0 -and $game -gt $agent) 'the agent task is registered before the game task'
+        Assert ($s -like "*`$queue = '*\i1\tools\queue'*'--headless pwsh.exe*ShotAgent.ps1*-Queue*-Log*\i1\data'*'shot-agent.log'*-Execute 'conhost.exe'*") 'headless, with its queue, logging to data\shot-agent.log'
+        Assert ($io.Remote[1].LauncherPid -eq 77) "launcher pid $($io.Remote[1].LauncherPid)"
+        Assert ($io.Remote[1].ShotAgent) "'shot agent up' marks the agent"
+        $io.Remote[1].GamePid = 42
+        $io.Replies.Enqueue('shot: none')
+        Assert (-not $io.Shot(1, 'lobby')) 'no window: no picture'
+        Assert ($io.Scripts[1] -like "*01-lobby.req*pid = 42*\i1\data\shots\01-lobby.png*") "request: $($io.Scripts[1])"
+        Assert ($io.Scripts[1] -notlike '*ScheduledTask*') 'a shot starts no task'
+        $io.Replies.Enqueue($null)
+        Assert (-not $io.Shot(1, 'lobby-after-1') -and $io.Instances[1].Shots -eq 2) 'a failed call is no picture and keeps the numbering'
+        Assert ($io.Remote[1].ShotAgent) 'a failed ssh call is not the agent''s'
+        # An agent that stops answering costs one wait: the shots after it make no call.
+        $io.Replies.Enqueue('shot: no answer from the agent in 15 s')
+        Assert (-not $io.Shot(1, 'a')) 'no answer: no picture'
+        Assert (-not $io.Remote[1].ShotAgent) 'no answer clears the agent'
+        $calls = $io.Scripts.Count
+        Assert (-not $io.Shot(1, 'b') -and $io.Scripts.Count -eq $calls -and $io.Instances[1].Shots -eq 4) 'no agent: no call, the numbering kept'
+    } finally {
+        Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+    }
+}
+
+Case 'two-pc shots: an agent that did not start makes no shot call' {
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) "sfxt-twopc-noagent-$PID"
+    try {
+        $p = Resolve-E2ePlan -Matrix (Read-E2eMatrix) -Scenario 'two-pc' -OutDir $tmp -Stamp 's'
+        foreach ($i in 0, 1) { New-Item -ItemType Directory -Force (Join-Path $p.run "i$i\data"), (Join-Path $p.run "i$i\bin") | Out-Null }
+        $io = [FakeTwoPcIo]::new($p.run, $p)
+        $io.Replies.Enqueue("shot agent missing`npid 77")
+        Assert ($io.Launch(1, @{ ticket = 't' })) 'the game starts without its agent'
+        Assert (-not $io.Remote[1].ShotAgent) 'no agent'
+        $io.Remote[1].GamePid = 42
+        Assert (-not $io.Shot(1, 'main-menu') -and $io.Scripts.Count -eq 1 -and $io.Instances[1].Shots -eq 1) 'no call, numbered'
+    } finally {
+        Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+    }
+}
+
+Case 'ShotAgent.ps1 answers a request for a process with no window, and stops on the stop file' {
+    $queue = Join-Path ([IO.Path]::GetTempPath()) "sfxt-shotagent-$PID"
+    $agent = Start-Process pwsh -ArgumentList '-NoProfile', '-NonInteractive', '-File', (Join-Path $root 'scripts\e2e\ShotAgent.ps1'), '-Queue', $queue -WindowStyle Hidden -PassThru
+    try {
+        $until = [DateTime]::UtcNow.AddSeconds(30)
+        while (-not (Test-Path (Join-Path $queue 'agent.pid')) -and [DateTime]::UtcNow -lt $until) { Start-Sleep -Milliseconds 100 }
+        Assert ((Get-Content (Join-Path $queue 'agent.pid')) -eq $agent.Id) 'agent.pid names the agent'
+        # pid 4 (System) has no window.
+        [IO.File]::WriteAllText((Join-Path $queue 'x.req.tmp'), (@{ pid = 4; path = (Join-Path $queue 'x.png') } | ConvertTo-Json))
+        [IO.File]::Move((Join-Path $queue 'x.req.tmp'), (Join-Path $queue 'x.req'))
+        $done = Join-Path $queue 'x.done'
+        $until = [DateTime]::UtcNow.AddSeconds(15)
+        while (-not (Test-Path $done) -and [DateTime]::UtcNow -lt $until) { Start-Sleep -Milliseconds 100 }
+        Assert ((Get-Content $done -Raw) -eq 'none') "answer: $(Get-Content $done -Raw -ErrorAction SilentlyContinue)"
+        Assert (-not (Test-Path (Join-Path $queue 'x.req'))) 'the request is consumed'
+        Set-Content (Join-Path $queue 'stop') stop
+        Assert ($agent.WaitForExit(5000)) 'the agent stops on the stop file'
+        $log = Get-Content (Join-Path $queue 'agent.log') -Raw
+        Assert ($log -like "*agent $($agent.Id) up*x -> none*agent $($agent.Id) exits*") "without -Log it logs to <Queue>\agent.log, to its exit: $log"
+    } finally {
+        if (-not $agent.HasExited) { $agent.Kill() }
+        Remove-Item -Recurse -Force $queue -ErrorAction SilentlyContinue
+    }
+}
+
+Case 'the lobby-after pictures wait for the lobby: XSessionModify after the battle''s XSessionEnd' {
+    foreach ($f in 'host-two', 'guest-two', 'host-rematch', 'guest-rematch') {
+        $steps = @(ConvertFrom-E2eFlow -Source "$f.flow" -Text (Get-Content (Join-Path $root "scripts\e2e\flows\$f.flow") -Raw))
+        $shot = @(0..($steps.Count - 1) | Where-Object { $steps[$_].Kind -eq 'Shot' -and $steps[$_].Name -like 'lobby-after-*' })
+        Assert ($shot.Count -eq 1) "$f has one lobby-after shot"
+        $waits = @(0..($shot[0] - 1) | Where-Object { $steps[$_].Kind -eq 'Wait' })
+        $end, $modify = $waits[-2], $waits[-1]
+        Assert ($steps[$end].Log -eq 'xlive' -and $steps[$end].Pattern -like 'XSessionEnd*') "$f waits for the End"
+        Assert ($steps[$modify].Log -eq 'xlive' -and $steps[$modify].Pattern -like 'XSessionModify*') "$f then the Modify, the last wait before the picture"
+    }
+}
+
 Case 'Invoke-E2e.ps1 and Test-E2eVerdict.ps1: every command and type they name resolves from their using modules' {
     foreach ($s in 'Invoke-E2e.ps1', 'Test-E2eVerdict.ps1') {
         $out = & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'script_names.ps1') -Script (Join-Path $root "scripts\e2e\$s")
@@ -371,6 +468,10 @@ Case 'the M1 flows parse for the scenarios that run them' {
         $flows = Get-E2eFlows -Matrix $m -Plan $p -FlowDir (Join-Path $root 'scripts\e2e\flows')
         Assert (@($flows).Count -eq 2 -and @($flows[0]).Count -gt 10 -and @($flows[1]).Count -gt 10) "$name flows"
     }
+    $p = Resolve-E2ePlan -Matrix $m -Scenario 'lobby-pc' -OutDir 'X:\e2e' -Stamp 's'
+    Assert (@($p.instances).Count -eq 1 -and $p.instances[0].remote) 'lobby-pc: one game, on the test PC'
+    $flows = Get-E2eFlows -Matrix $m -Plan $p -FlowDir (Join-Path $root 'scripts\e2e\flows')
+    Assert (@($flows[0] | Where-Object Kind -EQ 'Shot').Count -ge 3) 'lobby-pc pictures'
 }
 
 # --- the dry run -------------------------------------------------------------------------------------------------
