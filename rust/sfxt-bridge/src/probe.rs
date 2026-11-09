@@ -20,6 +20,7 @@
 //!   value, and the MEMBER rtt the bridge gives its own xlive (I2, resent when it moves by 2
 //!   ms or more, as the router does).
 use std::collections::VecDeque;
+use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::time::Instant;
@@ -145,6 +146,24 @@ impl Rtts {
             samples.clear();
         }
     }
+}
+
+/// Runs `tick` every `PROBE_EVERY` and `report` every fourth tick (once a second). A late
+/// tick is delayed, not burst, so MEMBER resends stay at most one a second per member (I2).
+pub fn spawn_probes<T: Send + Sync + 'static>(it: Arc<T>, tick: fn(&Arc<T>), report: fn(&Arc<T>)) {
+    tokio::spawn(async move {
+        let mut every = tokio::time::interval(PROBE_EVERY);
+        every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut n = 0u64;
+        loop {
+            every.tick().await;
+            tick(&it);
+            n += 1;
+            if n.is_multiple_of(4) {
+                report(&it);
+            }
+        }
+    });
 }
 
 /// The I5 stdout line for one measured member.

@@ -50,7 +50,7 @@ use crate::link::{
 use crate::local::{
     emit, fine_timers, impair_command, write_loop, LinkId, Local, LocalSink, Ordered, Shaper, Write,
 };
-use crate::probe::{self, Probe, Rtts};
+use crate::probe::{self, spawn_probes, Probe, Rtts};
 use crate::quic_link::{
     self, NetDatagram, NetKind, Role, StreamEvent, StreamOp, StreamOpen, CLOSE_LEFT, OPEN_HEADER,
 };
@@ -185,23 +185,6 @@ fn probe_datagram(src: u8, dst: u8, src_gen: u8, probe: Probe) -> Bytes {
         dst_port: 0,
     }
     .encode(&probe.encode())
-}
-
-/// Runs `tick` every `PROBE_EVERY` and `report` every fourth tick (once a second).
-fn spawn_probes<T: Send + Sync + 'static>(it: Arc<T>, tick: fn(&Arc<T>), report: fn(&Arc<T>)) {
-    tokio::spawn(async move {
-        let mut every = tokio::time::interval(probe::PROBE_EVERY);
-        every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        let mut n = 0u64;
-        loop {
-            every.tick().await;
-            tick(&it);
-            n += 1;
-            if n.is_multiple_of(4) {
-                report(&it);
-            }
-        }
-    });
 }
 
 fn net_kind(kind: DatagramKind) -> Option<NetKind> {
