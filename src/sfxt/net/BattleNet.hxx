@@ -4,13 +4,14 @@
 // trips the bridge reports per member for the input delay (DelayChoice).
 //
 // The round trips (DELAY, 2026-11-09). The bridge probes every member through the room's real path, its impairment
-// included (rust/sfxt-bridge/src/probe.rs), and reports each one's round trip twice: its stdout line `RTT <seat> <ms>`
-// (I5, once a second, OnMeasuredRtt) and the MEMBER rtt it gives xlive (I2, OnMembers, sampled once a second). A
-// member with a measured line takes only those; MEMBER is the rest's (the hub, whose stdout is not ours, and older
-// bridges, whose MEMBER rtt is the QUIC hops). GGPO's own ping cannot stand in: its peers are the bridge's loopback
-// ports. A battle re-measures (Begin): the delay is taken over the samples since the battle began, from the first
-// one of each fighter that has any, and the session waits up to kFreshRttWaitMs for them (FighterRttsFresh), so a
-// link that changed in the lobby (an impairment set late, a route that moved) counts as it is now.
+// included (rust/sfxt-bridge/src/probe.rs), and gives that round trip to xlive as the MEMBER rtt (I2), which OnMembers
+// samples once a second. Once a member is measured, its bridge holds the last measure while no probe answers, so the
+// QUIC hop sum (all an older bridge says) does not come back. GGPO's own ping cannot stand in: its peers are the
+// bridge's loopback ports. A battle re-measures (Begin): the delay is taken over the samples since the battle began,
+// from the first one of each fighter that has any, and the session waits up to kFreshRttWaitMs for them
+// (FighterRttsFresh), so a link that changed in the lobby (an impairment set late, a route that moved) counts as it is
+// now. A held measure is sampled like a fresh one, so the wait does not sit out a probe outage (accepted: the outage's
+// round trip is unknown anyway, and the last one is the best guess).
 //
 // The caller (the sidecar, or a test) moves the lines: it sends what Begin, End and FinalSums return, and Teardown's
 // DoneLine at its stop, to every other member (EmberNet_SendLine(-1, ...)), feeds every received line to OnLine, and the member list to OnMembers each update.
@@ -24,12 +25,10 @@
 #include "SlotMap.hxx"
 
 #include <array>
-#include <charconv>
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -44,25 +43,6 @@ struct NetMember {
 };
 
 constexpr int kUnknownRtt = 0xFFFF;
-
-// The bridge's I5 line `RTT <seat> <ms>`: {seat, ms}, or nullopt for any other line.
-inline std::optional<std::pair<int, int>> ParseRttLine(std::string_view line) {
-	constexpr std::string_view kPrefix = "RTT ";
-	if (line.substr(0, kPrefix.size()) != kPrefix) return std::nullopt;
-	line.remove_prefix(kPrefix.size());
-	const auto number = [&line](int& out) {
-		const char* end = line.data() + line.size();
-		const auto [at, error] = std::from_chars(line.data(), end, out);
-		if (error != std::errc{} || at == line.data()) return false;
-		line.remove_prefix(static_cast<size_t>(at - line.data()));
-		return true;
-	};
-	int seat = 0, ms = 0;
-	if (!number(seat) || line.substr(0, 1) != " ") return std::nullopt;
-	line.remove_prefix(1);
-	if (!number(ms) || !line.empty() || seat < 0 || seat >= kMaxSeats || ms < 0 || ms >= kUnknownRtt) return std::nullopt;
-	return std::pair<int, int>{seat, ms};
-}
 
 class BattleNet {
 public:
@@ -92,20 +72,13 @@ public:
 			pingedOnce_ = true;
 			pingedAt_ = nowMs;
 			for (const NetMember& m : members) {
-				if (!m.up || !Valid(m.seat) || m.seat == selfSeat_ || m.rttMs < 0 || m.rttMs >= kUnknownRtt || measured_[m.seat]) continue;
-				Sample(nowMs, m.seat, m.rttMs);
+				if (!m.up || !Valid(m.seat) || m.seat == selfSeat_ || m.rttMs < 0 || m.rttMs >= kUnknownRtt) continue;
+				std::vector<PingSample>& ring = pings_[m.seat];
+				ring.push_back({nowMs, m.rttMs});
+				if (ring.size() > kMedianPings) ring.erase(ring.begin());
 			}
 		}
 		return forgotten;
-	}
-
-	// The bridge's `RTT <seat> <ms>` (ParseRttLine): that member's round trip through the real path. From then on this
-	// member's round trips are these lines only. False when it is not taken (no such member up now, self, out of range).
-	bool OnMeasuredRtt(uint32_t nowMs, int seat, int ms) {
-		if (!Valid(seat) || seat == selfSeat_ || !gens_[seat] || ms < 0 || ms >= kUnknownRtt) return false;
-		measured_[seat] = true;
-		Sample(nowMs, seat, ms);
-		return true;
 	}
 
 	// This machine's seat, for the pings (a member's own entry has no round trip). Begin sets it too.
@@ -241,12 +214,6 @@ private:
 
 	static bool Valid(int seat) { return seat >= 0 && seat < kMaxSeats; }
 
-	void Sample(uint32_t nowMs, int seat, int ms) {
-		std::vector<PingSample>& ring = pings_[seat];
-		ring.push_back({nowMs, ms});
-		if (ring.size() > kMedianPings) ring.erase(ring.begin());
-	}
-
 	// The plan's fighting machines other than this one.
 	std::vector<int> OtherFighters() const {
 		std::vector<int> seats;
@@ -269,7 +236,6 @@ private:
 		teardown_.OnPeerGone(seat);
 		lastSlots_[seat].reset();
 		pings_[seat].clear();
-		measured_[seat] = false;
 	}
 
 	SlotMap slotMap_;
@@ -279,7 +245,6 @@ private:
 	std::array<int, kMaxSeats> gens_{}; // 0: not a member
 	std::array<std::optional<BattleSlotsLine>, kMaxSeats> lastSlots_{};
 	std::array<std::vector<PingSample>, kMaxSeats> pings_{};
-	std::array<bool, kMaxSeats> measured_{}; // the bridge's RTT lines measure this member (MEMBER samples are skipped)
 	bool pingedOnce_ = false;
 	uint32_t pingedAt_ = 0;
 	int selfSeat_ = -1;

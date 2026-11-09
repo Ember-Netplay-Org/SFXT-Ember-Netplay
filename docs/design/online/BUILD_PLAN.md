@@ -69,7 +69,7 @@ each one. §5 covers the file ownership rules that keep the worktrees conflict-f
 |---|---|---|
 | 0x01 HELLO | x→b | u16 ver=1, u32 pid, u8 requestedSeat (0xFF any), u16 portBase B, u64 xuid, str name |
 | 0x02 SEAT | b→x | u8 seat, u8 gen, 4 ina, 36 xnaddr, 8 roomNonce |
-| 0x03 MEMBER | b→x | u8 seat, u8 gen, u8 up (1/0), 4 ina, 36 xnaddr, u64 xuid, u16 rttMs (0xFFFF unknown), str name. Sent for every member on SEAT, on every change, and when rtt changes by ≥2 ms (at most 1/s per member). rttMs (DELAY, 2026-11-09) is the round trip between the two members through the real path, impairment included, as the bridges probe it (I3 kind 4); until a probe has answered (or with a bridge from before DELAY), the sum of both QUIC hops to the host (0 in the hub) |
+| 0x03 MEMBER | b→x | u8 seat, u8 gen, u8 up (1/0), 4 ina, 36 xnaddr, u64 xuid, u16 rttMs (0xFFFF unknown), str name. Sent for every member on SEAT, on every change, and when rtt changes by ≥2 ms (at most 1/s per member). rttMs (DELAY, 2026-11-09) is the round trip between the two members through the real path, impairment included, as the bridges probe it (I3 kind 4); until a probe has answered (or with a bridge from before DELAY), the sum of both QUIC hops to the host (0 in the hub); once one has, the last measure holds while no probe answers (the hop sum does not come back for that member generation) |
 | 0x04 DENY | b→x | u8 reason (1 FULL, 2 DUPLICATE_XUID, 3 VERSION); then the bridge closes |
 | 0x10 TCP_OPEN | x→b | u32 conn (high bit 0, xlive-allocated), u16 srcPort, u8 dstSeat, u16 dstPort |
 | 0x11 TCP_INCOMING | b→x | u32 conn (high bit 1, bridge-allocated), u8 srcSeat, u8 srcGen, u16 srcPort, u16 dstPort |
@@ -1292,15 +1292,19 @@ game's own Online Battle for the first time: `NetworkMode -> OnlineBattle`).
   - Bridges: I3 PROBE (above) every 250 ms per member through the impaired path; the round trip goes to the xlive in
     MEMBER (I2) and to stdout as `RTT <s> <ms>` (I5) once a second. Router (`update_pair_rtts`): a measured pair beats
     the hop sum. Hub: the same two legs drawn per pair without packets. Impairer: `probe` (I7 note).
-  - Sidecar (`net/BattleNet.hxx`, PL): `OnMeasuredRtt` takes the bridge's RTT lines (`ParseRttLine`); a member measured
-    so takes only those, the others keep the MEMBER samples. A battle re-measures: from `Begin`, the delay takes each
+  - Sidecar (`net/BattleNet.hxx`, PL): one channel, the MEMBER rtt (sampled once a second); the `RTT` lines are for
+    bridge.log and `tests/rtt.rs`, and the sidecar skips them. A measured member's MEMBER rtt never falls back to the hop
+    sum: the host's router keeps its measured pairs, and a guest holds its last measure (`told`) while its 2 s window
+    has none (before the first pong, or under heavy loss, when about 1 window in 10 at 50 % loss each way has no
+    surviving pair). Accepted: during a probe outage the held value is sampled as fresh, so the battle's wait below
+    does not sit the outage out. A battle re-measures: from `Begin`, the delay takes each
     fighter's samples since the battle began, and the session waits for them up to `kFreshRttWaitMs` (1.5 s, during
     the intro; `FighterRttsFresh`) before DelayChoice's unchanged formula `clamp(1 + (worst median + 16) / 34, 2, 4)`.
     The `netplay: online battle` line says whether it was measured since the battle began.
   - HUD PING and `net: 15 s: ping a..b` show the newest round trip to the slowest other fighter (0 ms counts as a value).
   - Determinism: nothing inside a simulated frame changed; the delay is GGPO's local frame delay, chosen before the
     session opens, as before.
-- **Tests.** `SfxtBattleNet` (the RTT line, measured beats MEMBER, the battle's own samples and the wait, a rejoin);
+- **Tests.** `SfxtBattleNet` (the battle's own samples and the wait, a rejoin);
   cargo: `probe.rs` units, `impair.rs` probe draws leave the datagram draws alone, `tests/route.rs`
   `a_measured_round_trip_replaces_the_hop_sum`, `tests/rtt.rs` (host 40+10 jitter / guest 60 / guest 0 over real
   bridges: RTT and MEMBER 100-110 ms, the relayed guest pair 60, `!impair` mid-room followed; the hub's 30+80 = 110).
