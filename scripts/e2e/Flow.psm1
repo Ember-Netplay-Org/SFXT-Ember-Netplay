@@ -274,9 +274,16 @@ function Find-E2eMatch([E2eFlowState]$s, [E2eStep]$step, [string]$pattern) {
     return $null
 }
 
-# The press is written now: every line read so far was logged before it. The lines are read at the top of the step
-# that writes, so only a line the game flushes in the same instant can land on the wrong side.
-function Set-E2ePressFloor([E2eFlowState]$s) {
+function Read-E2eNewLines([E2eFlowState]$s, [E2eFlowIo]$io) {
+    foreach ($log in $script:Logs) { foreach ($l in $io.ReadNewLines($s.Instance, $log)) { $s.Lines[$log].Add($l) } }
+}
+
+# The press has just been written. What the logs hold now was logged before the game could take it: the sidecar takes
+# a press on its 15-frame poll and a transition it causes comes frames later. The IO's last look is taken first (a
+# remote instance reads its logs in the same round trip as the write, before it), so nothing logged before the press
+# reaches a later wait.
+function Set-E2ePressFloor([E2eFlowState]$s, [E2eFlowIo]$io) {
+    Read-E2eNewLines $s $io
     foreach ($log in $script:Logs) {
         $s.Floor[$log] = $s.Lines[$log].Count
         if ($s.Cursor[$log] -lt $s.Floor[$log]) { $s.Cursor[$log] = $s.Floor[$log] }
@@ -303,7 +310,7 @@ function Step-E2eFlow([E2eFlowState]$s, [E2eFlowRun]$run) {
     $elapsed = $now - $s.StepStartMs
 
     if ($s.Launched -and -not $s.Killed) {
-        foreach ($log in $script:Logs) { foreach ($l in $io.ReadNewLines($s.Instance, $log)) { $s.Lines[$log].Add($l) } }
+        Read-E2eNewLines $s $io
         if (-not $io.Alive($s.Instance)) { Set-E2eStepFailed $s $run $step $elapsed 'the game exited'; return $true }
     }
 
@@ -346,7 +353,7 @@ function Step-E2eFlow([E2eFlowState]$s, [E2eFlowRun]$run) {
             }
             if (-not $s.PressWritten -and -not $pending) {
                 $mask = Expand-E2eVars $step.Mask $run.Vars $false
-                if ($null -ne $mask) { $io.WritePress($s.Instance, $mask); $s.PressWritten = $true; Set-E2ePressFloor $s }
+                if ($null -ne $mask) { $io.WritePress($s.Instance, $mask); $s.PressWritten = $true; Set-E2ePressFloor $s $io }
             }
         }
         ([E2eStepKind]::Shot) {
