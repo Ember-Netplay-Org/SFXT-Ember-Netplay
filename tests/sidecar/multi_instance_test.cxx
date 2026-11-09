@@ -128,6 +128,11 @@ void TableRows() {
 	CHECK_EQ(community->sessionSystem, static_cast<uintptr_t>(0xAF6960));
 	CHECK_EQ(steam->menuEventPoll, uintptr_t{0});
 	CHECK_EQ(steam->sessionSystem, uintptr_t{0});
+	// The notices (UNLOCK, NOTICES.md): both builds, so a missed initializer shows as 0 here.
+	CHECK_EQ(community->dialogManager, static_cast<uintptr_t>(0x40C6B0));
+	CHECK_EQ(community->mainMenuReady, static_cast<uintptr_t>(0x9F2A30));
+	CHECK_EQ(steam->dialogManager, static_cast<uintptr_t>(0x4168A0));
+	CHECK_EQ(steam->mainMenuReady, static_cast<uintptr_t>(0x9F7190));
 	CHECK(FindOnlineBuild("Retail 1.0") == nullptr);
 	CHECK(FindOnlineBuild(nullptr) == nullptr);
 }

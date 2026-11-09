@@ -25,6 +25,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -33,6 +34,7 @@
 #include "EmberNetClient.hxx"
 #include "FastBoot.hxx"
 #include "Instance.hxx"
+#include "MenuNotices.hxx"
 #include "MenuPad.hxx"
 #include "OnlineLobby.hxx"
 #include "Room.hxx"
@@ -494,6 +496,7 @@ constexpr DWORD kStart = fastboot::kStartButton; // pause (pad log: pressed, the
 
 void EnterVersusNow(DWORD* entry);
 void LobbyPressNow(DWORD* entry);
+void NoticePressNow(DWORD* entry);
 void Press(DWORD* entry, DWORD mask);
 
 // The pad manager's input devices (OnlineBuild::padDevices / padAssign): a getter of the static device list, and the
@@ -611,6 +614,7 @@ void __stdcall PadUpdateHook(BYTE* manager) {
 	}
 	PollOnlineSeat();
 	LobbyPressNow(entry); // before the room's and the test's presses: it reads the player's own moves first
+	NoticePressNow(entry); // after it: the notice's Confirm or Back is no cursor move of the player's
 	EnterVersusNow(entry);
 	if (pressFrames) {
 		entry[1] |= pressMask;
@@ -649,6 +653,38 @@ void* g_resultMenu;    // the result screen's menu while it runs
 int g_menuBuilds, g_onlineItemBuild;
 bool g_movedSinceBuild, g_movedSinceOnlineItem;
 
+// The game's notices (MenuNotices.hxx, NOTICES.md): every dialog DialogOpen opens, and whether the main menu takes
+// input (its notice chain ended in OnlineBuild::mainMenuReady since the main menu's SceneMgr was built; its dtor
+// clears it). DialogOpen may run on another thread than the pad update, so the answerer is behind a lock.
+std::mutex g_noticeLock;
+notices::Answerer g_notices;
+bool g_mainMenuTakesInput;
+using DialogManagerFn = BYTE*(__cdecl*)();
+DialogManagerFn g_dialogManager;
+
+// The dialog manager's and its MessageBoxWindow's fields (both builds; OnlineBuild.cxx, NOTICES.md §2): the shown
+// window, the manager's step (0 idle, 2 shown), the window's state (3 idle, reading the pads) and its handle.
+constexpr size_t kManagerWindow = 0x0C, kManagerStep = 0x14, kWindowState = 0x48, kWindowHandle = 0x64;
+constexpr uint32_t kStepShown = 2, kWindowIdle = 3;
+
+// The dialog manager as the game's own waits read it (OnlineBuild::dialogManager). Game thread.
+notices::DialogView ReadDialogs() {
+	notices::DialogView view;
+	BYTE* manager = g_dialogManager ? g_dialogManager() : nullptr;
+	if (!manager) return view;
+	const uint32_t step = *reinterpret_cast<const uint32_t*>(manager + kManagerStep);
+	view.busy = step != 0;
+	if (const BYTE* window = *reinterpret_cast<BYTE* const*>(manager + kManagerWindow)) {
+		view.takesInput = step == kStepShown && *reinterpret_cast<const uint32_t*>(window + kWindowState) == kWindowIdle;
+		view.handle = *reinterpret_cast<const uint32_t*>(window + kWindowHandle);
+	}
+	return view;
+}
+
+void LogNoticeNotes() {
+	for (const std::string& note : g_notices.TakeNotes()) Log("%s", note.c_str());
+}
+
 void* __stdcall SceneMgrCtorHook(void* self, void* a2) {
 	void* result = g_sceneMgrCtor(self, a2);
 	g_sceneMgr = self;
@@ -665,7 +701,10 @@ void* __stdcall SceneMgrCtorHook(void* self, void* a2) {
 }
 
 void* __fastcall SceneMgrDtorHook(void* self, void* /*edx*/, unsigned flags) {
-	if (self == g_sceneMgr) g_sceneMgr = nullptr;
+	if (self == g_sceneMgr) {
+		g_sceneMgr = nullptr;
+		g_mainMenuTakesInput = false; // the next main menu runs its notice chain again
+	}
 	return g_sceneMgrDtor(self, flags);
 }
 
@@ -781,8 +820,10 @@ void LobbyPressNow(DWORD* entry) {
 	lobby::Cursor cursor = lobby::Cursor::Unknown;
 	if (g_cursorOnOnline && g_onlineItemBuild == g_menuBuilds && !g_movedSinceOnlineItem) cursor = lobby::Cursor::OnlineItem;
 	else if (g_menuBuilds == 1 && !g_movedSinceBuild) cursor = lobby::Cursor::Arcade;
-	// The menu slides in for 300 frames (as EnterVersusNow waits) and takes no input while the room still holds it.
-	const bool ready = g_sceneMgrFrames >= 300 && !g_holdPads && !g_enterVersus && !g_resultMenu;
+	// The menu slides in for 300 frames (as EnterVersusNow waits) and takes no input while the room still holds it,
+	// before its notices are done (an unlock took the presses: NOTICES.md) or while any dialog is up.
+	bool ready = g_sceneMgrFrames >= 300 && !g_holdPads && !g_enterVersus && !g_resultMenu;
+	if (ready && lobby::AnswersNotices()) ready = (!g_dialogManager || g_mainMenuTakesInput) && !ReadDialogs().busy;
 	if (const uint32_t press = lobby::MainMenuPress(ready, cursor)) {
 		Press(entry, press);
 		Log("lobby: main menu press %02x", static_cast<unsigned>(press));
@@ -797,15 +838,73 @@ void __fastcall TitlePressWaitHook(void* title, void* edx, void* slot) {
 	g_titlePressWait(title, edx, slot);
 }
 
+// The notices on the way to the main menu (MenuNotices.hxx): while FLOW is on its way, the ones it knows are answered
+// as a player would, one button when the box is idle. Nothing is read or pressed the rest of the time.
+void NoticePressNow(DWORD* entry) {
+	if (!g_dialogManager || !lobby::AnswersNotices()) return;
+	const notices::DialogView view = ReadDialogs();
+	uint32_t press = 0;
+	{
+		std::lock_guard<std::mutex> hold(g_noticeLock);
+		press = g_notices.Frame(view);
+		LogNoticeNotes();
+	}
+	if (press) {
+		Press(entry, press);
+		Log("notice: press %02x", static_cast<unsigned>(press));
+	}
+}
+
 // H4: every dialog the game opens, by id (ID_DLG_SRG_0102 "create new save data?", ID_DLG_DLC_0000, ...), for the
-// e2e harness and the first-start checks. Thiscall on the dialog manager with 12 stack arguments (ret 30h).
-using DialogOpenFn = void*(__fastcall*)(void* self, void* edx, uintptr_t a1, const BYTE* id, uintptr_t a3, uintptr_t a4, uintptr_t a5,
-                                        uintptr_t a6, uintptr_t a7, uintptr_t a8, uintptr_t a9, uintptr_t a10, uintptr_t a11, uintptr_t a12);
+// e2e harness, the first-start checks and the notices. Thiscall on the dialog manager with 12 stack arguments (ret
+// 30h): the dialog's type (its buttons in the low byte), the id, ...; it returns the dialog's handle.
+using DialogOpenFn = uint32_t(__fastcall*)(void* self, void* edx, uintptr_t type, const BYTE* id, uintptr_t a3, uintptr_t a4, uintptr_t a5,
+                                           uintptr_t a6, uintptr_t a7, uintptr_t a8, uintptr_t a9, uintptr_t a10, uintptr_t a11, uintptr_t a12);
 DialogOpenFn g_dialogOpen;
-void* __fastcall DialogOpenHook(void* self, void* edx, uintptr_t a1, const BYTE* id, uintptr_t a3, uintptr_t a4, uintptr_t a5, uintptr_t a6,
-                                uintptr_t a7, uintptr_t a8, uintptr_t a9, uintptr_t a10, uintptr_t a11, uintptr_t a12) {
+uint32_t __fastcall DialogOpenHook(void* self, void* edx, uintptr_t type, const BYTE* id, uintptr_t a3, uintptr_t a4, uintptr_t a5,
+                                   uintptr_t a6, uintptr_t a7, uintptr_t a8, uintptr_t a9, uintptr_t a10, uintptr_t a11, uintptr_t a12) {
 	if (id) Log("dialog: %s", Code(id));
-	return g_dialogOpen(self, edx, a1, id, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12);
+	const uint32_t handle = g_dialogOpen(self, edx, type, id, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12);
+	if (id) {
+		std::lock_guard<std::mutex> hold(g_noticeLock);
+		g_notices.Opened(Code(id), static_cast<uint32_t>(type), handle);
+	}
+	return handle;
+}
+
+// The main menu takes input (OnlineBuild::mainMenuReady, usercall: eax the main menu's event, kept for the game).
+void __cdecl MainMenuTakesInput() {
+	if (g_mainMenuTakesInput) return;
+	g_mainMenuTakesInput = true;
+	std::string seen;
+	{
+		std::lock_guard<std::mutex> hold(g_noticeLock);
+		seen = g_notices.TakeSeen();
+	}
+	Log("menu: the main menu takes input, %.1f s after the start (dialogs since the last main menu: %s)", SecondsSinceStart(), seen.c_str());
+}
+uintptr_t g_mainMenuReady;
+__declspec(naked) void MainMenuReadyHook() {
+	__asm {
+		pushad
+		pushfd
+		call MainMenuTakesInput
+		popfd
+		popad
+		jmp dword ptr [g_mainMenuReady]
+	}
+}
+
+// The dialog log and the notices: always (not only with fast boot), on a build with their addresses.
+void AttachNotices() {
+	const OnlineBuild* online = FindOnlineBuild(g_build->name);
+	if (!online || !online->dialogOpen) return;
+	g_dialogOpen = reinterpret_cast<DialogOpenFn>(Rebase(online->dialogOpen));
+	DetourAttach(reinterpret_cast<PVOID*>(&g_dialogOpen), reinterpret_cast<PVOID>(DialogOpenHook));
+	if (!online->dialogManager || !online->mainMenuReady) return;
+	g_dialogManager = reinterpret_cast<DialogManagerFn>(Rebase(online->dialogManager));
+	g_mainMenuReady = Rebase(online->mainMenuReady);
+	DetourAttach(reinterpret_cast<PVOID*>(&g_mainMenuReady), reinterpret_cast<PVOID>(MainMenuReadyHook));
 }
 
 void AttachFastBoot() {
@@ -818,9 +917,7 @@ void AttachFastBoot() {
 		return;
 	}
 	if (!g_fastBoot) return;
-	// The dialog log is a fast boot test aid (FAST_BOOT.md H4: the launcher's no-save check reads it too).
-	g_dialogOpen = reinterpret_cast<DialogOpenFn>(Rebase(online->dialogOpen));
-	DetourAttach(reinterpret_cast<PVOID*>(&g_dialogOpen), reinterpret_cast<PVOID>(DialogOpenHook));
+	// The dialog log (FAST_BOOT.md H4) is AttachNotices', with or without fast boot.
 	g_padDevices = reinterpret_cast<PadDevicesFn>(Rebase(online->padDevices));
 	g_padAssign = Rebase(online->padAssign);
 	g_titlePressWait = reinterpret_cast<TitleStateFn>(Rebase(online->titlePressWait));
@@ -911,6 +1008,7 @@ void AttachMatchHooks() {
 	g_flowRow = reinterpret_cast<FlowRowFn>(Rebase(g_build->flowRow));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_flowRow), reinterpret_cast<PVOID>(FlowRowHook));
 	AttachFastBoot();
+	AttachNotices();
 	lobby::AttachHooks();
 	g_requestCreate = reinterpret_cast<RequestCreateFn>(Rebase(g_build->versusRequestCreate));
 	g_charaInit = reinterpret_cast<CharaInitFn>(Rebase(g_build->charaInit));

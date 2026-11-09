@@ -223,16 +223,45 @@ function Test-E2ePackage([string]$Bin, [System.Collections.IDictionary]$Plan) {
     if ($missing) { throw "the package lacks $($missing -join ', ') (testing the package catches packaging mistakes: TEST_PLAN §5.2)" }
 }
 
+function Resolve-E2eSaveSeed {
+    <#
+    The Documents folder every instance starts from (matrix.json saveSeed; NOTICES.md, SAVES.md recipe A): -SaveSeed
+    when given, else matrix.json's; 'none' (or no seed anywhere) is $null, a first start. A seed needs the instances'
+    own Documents (SFXT_DOCUMENTS=instance) and a save in it (CAPCOM\SFTK\savedata\<xuid>\save.dat).
+    #>
+    param([Parameter(Mandatory)][hashtable]$Matrix, [Parameter(Mandatory)][System.Collections.IDictionary]$Plan, [string]$SaveSeed)
+    if ($SaveSeed -eq 'none') { return $null }
+    $dir = if ($SaveSeed) { $SaveSeed } elseif ($Matrix['saveSeed']) { [string]$Matrix.saveSeed['dir'] } else { '' }
+    if (-not $dir) { return $null }
+    $shared = @($Plan.instances | Where-Object { $_.env['SFXT_DOCUMENTS'] -ne 'instance' } | ForEach-Object index)
+    if ($shared) { throw "a save seed needs each instance's own Documents (SFXT_DOCUMENTS=instance), which instance $($shared -join ', ') has not" }
+    $saves = @(Get-ChildItem -LiteralPath (Join-Path $dir 'CAPCOM\SFTK\savedata') -Directory -ErrorAction SilentlyContinue |
+        Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'save.dat') })
+    if (-not $saves) {
+        throw "no save seed in $dir (CAPCOM\SFTK\savedata\<xuid>\save.dat): make one with scripts\e2e\Save-E2eSeed.ps1 from a run with -SaveSeed none, or pass -SaveSeed none"
+    }
+    (Resolve-Path -LiteralPath $dir).Path
+}
+
+# A seed's contents into an instance's Documents folder (<data>\documents, SFXT_DOCUMENTS=instance).
+function Copy-E2eSaveSeed([string]$Seed, [string]$Data) {
+    $documents = Join-Path $Data 'documents'
+    New-Item -ItemType Directory -Force $documents | Out-Null
+    Copy-Item (Join-Path $Seed '*') $documents -Recurse -Force
+}
+
 function New-E2eRunFolder {
     <#
     Creates the run folder: every instance's bin (the package) and data folders, sfxt.env and plan.json. A ${name}
-    in an env stays as written until launch. -SaveRecipe runs once per instance after its folders exist (RX3/M1:
-    seed a save so the instance needs no first start).
+    in an env stays as written until launch. -SaveSeed (Resolve-E2eSaveSeed) is copied into each instance on this PC as
+    its Documents folder (<data>\documents; Publish-E2eRemote copies it to the others). -SaveRecipe runs once per
+    instance after its folders exist.
     #>
     param(
         [Parameter(Mandatory)][System.Collections.IDictionary]$Plan,
         [Parameter(Mandatory)][string]$Run,
         [Parameter(Mandatory)][string]$Package,
+        [string]$SaveSeed,
         [scriptblock]$SaveRecipe
     )
     if (Test-Path -LiteralPath $Run) { throw "the run folder $Run already exists" }
@@ -243,6 +272,7 @@ function New-E2eRunFolder {
         Expand-E2ePackage $Package $bin
         Test-E2ePackage $bin $Plan
         New-Item -ItemType Directory -Force $data | Out-Null
+        if ($SaveSeed -and -not $inst['remote']) { Copy-E2eSaveSeed -Seed $SaveSeed -Data $data }
         $text = Format-E2eEnvFile $inst.env $null "written by scripts/e2e/Invoke-E2e.ps1: $($Plan.scenario)/$($Plan.cell) instance $($inst.index)"
         Set-Content -LiteralPath (Join-Path $bin 'sfxt.env') -Value $text -NoNewline -Encoding ascii
         if ($SaveRecipe) { & $SaveRecipe $inst $Plan $Run }
@@ -706,5 +736,5 @@ function Get-E2eFlows([hashtable]$Matrix, [System.Collections.IDictionary]$Plan,
 }
 
 Export-ModuleMember -Function Read-E2eMatrix, Get-E2ePortBase, Get-E2eInstanceEnv, Resolve-E2ePlan, Get-E2eEnvVars,
-    Format-E2eEnvFile, Resolve-E2ePackage, New-E2eRunFolder, Get-E2eRunListing, Write-E2eArtifacts, Write-E2eProvenance,
+    Format-E2eEnvFile, Resolve-E2ePackage, Resolve-E2eSaveSeed, Copy-E2eSaveSeed, New-E2eRunFolder, Get-E2eRunListing, Write-E2eArtifacts, Write-E2eProvenance,
     Test-E2ePreflight, Get-E2eStartMode, Start-E2eHub, Stop-E2eHub, Complete-E2eRun, Get-E2eFlows

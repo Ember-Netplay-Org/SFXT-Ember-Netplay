@@ -18,6 +18,8 @@ void RoomStarted(bool host);
 void RoomLeft();
 // One main menu pad frame (Match.cxx): the button to press for the player now, 0 for none.
 uint32_t MainMenuPress(bool menuReady, Cursor cursor);
+// The game's notices are answered for the player now (Flow::AnswersNotices; Match.cxx, every pad frame).
+bool AnswersNotices();
 // Every mode-flow row lookup (Match.cxx FlowRowHook): the row to take instead, or null for the game's own.
 const Row* SwapRow(const char* state, const char* kind, const char* message);
 // Every overlay frame: the stage budgets, the log lines, closing the room overlay on the way to the lobby, and the

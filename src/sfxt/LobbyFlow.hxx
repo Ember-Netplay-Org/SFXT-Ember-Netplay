@@ -77,6 +77,7 @@ constexpr int kConfirmWaitFrames = 120; // a Confirm that brought no `MainMenu T
 constexpr int kConfirmTries = 2;
 constexpr int kSettlePolls = 60;        // ONLINE BATTLE slides in before it takes Create or Search
 constexpr int kResultSettlePolls = 10;  // the results list is drawn before the join
+// kMainMenuMs counts from the main menu's first ready frame (MainMenuFrame).
 constexpr uint32_t kSeatMs = 60000, kMainMenuMs = 30000, kNetworkMs = 15000, kHostMenuMs = 20000, kGuestMenuMs = 180000,
                    kIssuedMs = 30000, kJoiningMs = 30000;
 
@@ -87,8 +88,9 @@ public:
 	// The room was left: off, and the host's lobby is forgotten.
 	void Leave();
 
-	// One main menu pad frame (the main menu's SceneMgr exists). menuReady: it has been up long enough to take
-	// input. Returns the button to press this frame, 0 for none.
+	// One main menu pad frame (the main menu's SceneMgr exists). menuReady: it takes input (its notices are done, no
+	// dialog is up, it has slid in). Returns the button to press this frame, 0 for none. The main menu's budget starts
+	// at its first ready frame: until then the notices run (NOTICES.md), and one the player must answer has no deadline.
 	uint32_t MainMenuFrame(bool seated, bool menuReady, bool overlayOpen, Cursor cursor);
 	// The room overlay should close now (seated, on the way to the lobby).
 	bool ClosesOverlay() const { return stage_ == Stage::MainMenu; }
@@ -113,6 +115,9 @@ public:
 	// The main menu's pad frames are the flow's (MainMenuFrame): waiting for the seat or picking LIVE Battle. Lets the
 	// wiring skip its per-frame reads (the seat) the rest of the time.
 	bool WantsMainMenuPad() const { return stage_ == Stage::WaitSeat || stage_ == Stage::MainMenu; }
+	// The game's notices on the way to a main menu that takes input are answered for the player (MenuNotices.hxx): the
+	// same stages, from the title (a room asked for at boot arms the flow before it) to LIVE Battle chosen.
+	bool AnswersNotices() const { return WantsMainMenuPad(); }
 	// Something outside the rules failed (the game's objects are not as expected): the rest is the player's.
 	void GiveUp(uint32_t now, std::string why);
 	// The log lines of what changed since the last call ("lobby: ..."), oldest first.
@@ -127,7 +132,7 @@ private:
 	bool hostLobbyOpen_ = false, waitNoted_ = false;
 	// MainMenu: the presses still to make (front first), frames since the last one, Confirms left.
 	std::vector<uint32_t> presses_;
-	bool planned_ = false, unknownNoted_ = false;
+	bool planned_ = false, unknownNoted_ = false, menuReadySeen_ = false;
 	int gap_ = 0, confirmWait_ = -1, confirmsLeft_ = 0;
 	int settle_ = 0;
 	std::vector<std::string> notes_;

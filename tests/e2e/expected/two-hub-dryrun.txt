@@ -15,10 +15,11 @@ i0\bin\sfxt.env
     SFXT_SEAT=0
     SFXT_ONLINE_ROLLBACK=0
     SFXT_BOT=1
+    SFXT_DOCUMENTS=instance
     SFXT_FAST_BOOT=1
     SFXT_NATIVE_ONLINE=1
     SFXT_PRESS=1
-    SFXT_SAVE_XUID=online
+    SFXT_SAVE_XUID=offline
     SFXT_XLIVE=ember
 i0\bin\SfxtSidecar.dll
 i0\bin\xlive.dll
@@ -39,10 +40,11 @@ i1\bin\sfxt.env
     SFXT_SEAT=1
     SFXT_ONLINE_ROLLBACK=0
     SFXT_BOT=1
+    SFXT_DOCUMENTS=instance
     SFXT_FAST_BOOT=1
     SFXT_NATIVE_ONLINE=1
     SFXT_PRESS=1
-    SFXT_SAVE_XUID=online
+    SFXT_SAVE_XUID=offline
     SFXT_XLIVE=ember
 i1\bin\SfxtSidecar.dll
 i1\bin\xlive.dll

@@ -25,11 +25,17 @@
     "SFXT_FAST_BOOT": "1",
     "SFXT_NATIVE_ONLINE": "1",
     "SFXT_XLIVE": "ember",
-    "SFXT_SAVE_XUID": "online"
+    "SFXT_SAVE_XUID": "offline",
+    "SFXT_DOCUMENTS": "instance"
+  },
+  "saveSeed": {
+    "comment": "What each instance's Documents folder starts from (SFXT_DOCUMENTS=instance: <SFXT_DATA_DIR>\\documents; SAVES.md recipe A, NOTICES.md): CAPCOM\\SFTK\\savedata\\1000100010001000 (no config.ini: the game's defaults, as on the test PC), a save made by a test instance's first start (scripts\\e2e\\Save-E2eSeed.ps1), past the save question, the tutorial question and every unlock notice. Copied from this PC to every instance, the test PC's too. Invoke-E2e.ps1 -SaveSeed <dir> takes another, -SaveSeed none starts from no save (a first start).",
+    "dir": "D:\\sfxt-re\\tmp\\e2e-seeds\\past-unlock"
   },
   "preflight": [
     "expect sidecar 'sidecar: SFxT Ember .*, Community.* build' 30s",
     "expect sidecar 'sidecar: multi-instance: built in' 30s",
+    "expect sidecar 'sidecar: documents [A-Za-z]:' 30s",
     "expect xlive 'xlive: XLiveInitializeEx' 60s"
   ],
   "cells": {

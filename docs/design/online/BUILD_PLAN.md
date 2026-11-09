@@ -225,6 +225,12 @@ The battle plan (`PL` SlotMap):
     `lobby: gave up at <stage>: <why>` · `lobby: the host left the Endless lobby (<state> <kind> <message>): ...`  (the e2e
     verdict waits for `lobby: in the Endless lobby`)
   - computer rank (FLOW): `online: computer rank <old> -> <new> (not benchmarked|SFXT_BENCH_RANK)`
+  - notices (UNLOCK, `NOTICES.md`): `dialog: <id>` for every dialog the game opens (with or without fast boot) ·
+    `menu: the main menu takes input, <x> s after the start (dialogs since the last main menu: <ids>|none)` ·
+    `notice: <id> (<what>, type 0x<t>): OK|No|closes by itself|left to the player` · `notice: press <hex>` ·
+    `notice: <id> is still up after 3 presses: left to the player`
+  - documents (UNLOCK): DllMain `sidecar: documents <path>|player` (`player ...(why)` when SFXT_DOCUMENTS=instance
+    could not be applied)
 - **xlive** (`<data>\xlive.log`), one line per online-ordinal call: `[<ms>] xlive: <Name> <args> -> <ret>`. The
   args are fixed for the lines tests wait on:
   - `XSessionCreate flags 0x%08x public %u private %u host %d`
@@ -255,7 +261,8 @@ The battle plan (`PL` SlotMap):
 | `SFXT_AUTO_LOBBY` | 1 | FLOW: after a native room is hosted or joined, the sidecar takes the player on to the Endless lobby; `0` leaves the walk to the player (or an e2e flow's presses) |
 | `SFXT_BENCH_RANK` | unset | a rank 1..5 written at the first main menu; unset, a never benchmarked game (rank 0) gets 1 "A" only with Ember's native online (Ember xlive and `SFXT_NATIVE_ONLINE` not 0; FLOW); on the game's own xlive (`SFXT_XLIVE=game`) it keeps 0 |
 | `SFXT_ONLINE_ROLLBACK` | 0 until M3 passes, then 1 | sidecar director override + GGPO |
-| `SFXT_SAVE_XUID` | `offline` | `online` leaves 0x7F92F9 unpatched (separate save per XUID; e2e instances) |
+| `SFXT_SAVE_XUID` | `offline` | `online` leaves 0x7F92F9 unpatched (separate save per XUID; e2e instances before UNLOCK) |
+| `SFXT_DOCUMENTS` | unset | sidecar (UNLOCK): `instance` answers SHGetFolderPath(CSIDL_PERSONAL) with `<SFXT_DATA_DIR>\documents`, the game's save, config.ini and input.ini root (SAVES.md recipe A); the e2e harness sets it and seeds the folder |
 | `SFXT_XLIVE` | `ember` | launcher: `game` = do not redirect the import (load the game folder's xlive.dll) |
 | `SFXT_PRESS`, `SFXT_BOT`, `SFXT_DELAY`, `SFXT_PAD_LOG` | as now | press.txt moves to `SFXT_DATA_DIR`; the bot feeds local slots |
 | `SFXT_SOUND_LOG` | unset | sidecar: any value logs every battle-sound Play and Stop (`sound: play real\|stub\|stub-resim\|synced\|dropped ...`; AUDIO) |
@@ -1178,6 +1185,33 @@ game's own Online Battle for the first time: `NetworkMode -> OnlineBattle`).
   - `baseline-norule` (new ticket, no rule): a test PC guest dials DEV directly from the start (DEV's Private
     profile is off); a DEV guest of a test PC host starts on the relay (inbound blocked) and switches to direct.
   - `with-rule` and `final` (new ticket, the rule): direct from the connect line in both directions, rtt 0-1 ms.
+#### UNLOCK: the notices before the main menu, and deterministic e2e saves (from the 2-PC M1 run 3, 2026-11-09)
+- **Seen.** On a save's first run the main menu showed `ID_DLG_UNL_0011` ("A new title has been unlocked") right after
+  `fastboot: main menu`; it took FLOW's Down, Down, Confirm and the host landed on Versus
+  (`D:\sfxt-re\tmp\e2e-runs\20261109-0509-m1-2pc-run3and4` run 3, M3 clean attempt 1). The e2e saves were whatever the
+  runs before had left in the real Documents (`SFXT_SAVE_XUID=online`, SAVES.md recipe B).
+- **Done (branch pkg/UNLOCK; `NOTICES.md`).**
+  - The dialog manager and the main menu's notice chain read in both builds: `OnlineBuild::dialogManager` (C 0x40C6B0 /
+    S 0x4168A0) and `mainMenuReady` (C 0x9F2A30 / S 0x9F7190, where the chain ends and the main menu takes input).
+  - `MenuNotices.hxx` (rules, unit test `SfxtMenuNotices`): every first-start notice by id and buttons: SRG_0102 Yes,
+    GAM_0100 No (Back), GAM_0101, TU1_DLG_*, UNL_*, DLC_0001/0004/0100 OK, the ones with no buttons close by
+    themselves, the rest is the player's. While FLOW owns the main menu's pads (`Flow::AnswersNotices`) the box shown
+    is answered once it has been idle 20 frames, retried after 90, three presses at most.
+  - FLOW presses on the main menu only once it takes input (the `mainMenuReady` hook, no dialog busy, 300 frames);
+    its 30 s main menu budget starts there. The dialog log (`dialog: <id>`) is on without fast boot too; the main
+    menu's line is `menu: the main menu takes input, <x> s after the start (dialogs since the last main menu: ...)`.
+  - Saves: `SFXT_DOCUMENTS=instance` (I11; SAVES.md recipe A, done in the sidecar: SHGetFolderPathA/W CSIDL_PERSONAL
+    -> `<SFXT_DATA_DIR>\documents`, `sidecar: documents <path>|player`). The e2e harness sets it with
+    `SFXT_SAVE_XUID=offline`, checks the line in preflight, and copies the save seed (`matrix.json` `saveSeed`,
+    `-SaveSeed <dir>|none`) into each instance, the test PC's too; `Save-E2eSeed.ps1` makes the seed from a first-start
+    run. The guide's first start: `docs/guides/FIRST_START.md`.
+- **Verified (test PC, `D:\sfxt-re\tmp\e2e-runs\20261109-unlock`, NOTICES.md §6).** A fresh save (`-SaveSeed none`) goes
+  from boot to the Endless lobby with no input: save created, tutorial declined, the patch note and seven unlocks OKed,
+  then LIVE Battle (35 s after the room with one press per notice; runs fresh2 and fresh3). The seed made from it (`past-unlock`) boots
+  with no first-start notice and reaches the lobby 20.8 s after the room.
+- **Not run:** a 2-PC M1/M3 run on the seed (DEV's game is the owner's: needs the 2P lock window); a save with
+  `UNL_0011` itself (it comes after online play; the same rule answers it).
+
 ### After the stable alpha (todos)
 - **WIKI**: the install/play guide and wiki (Windows, Steam Deck, the patch/version lining up, rooms,
   troubleshooting), generated from `docs/guides/` and published automatically (CI to the GitHub wiki of
@@ -1190,7 +1224,8 @@ game's own Online Battle for the first time: `NetworkMode -> OnlineBattle`).
   instance past the first start: drive the save creation and the notices with `SFXT_PRESS`, or seed
   each instance from a save made once that way (RX3's recipe), never from a player's real save. The
   launcher/room screen should detect "no save yet" and tell the player to finish the first start
-  before going online.
+  before going online. (UNLOCK did the harness part, the seed, and FLOW answering the first start; the guide's
+  list is `docs/guides/FIRST_START.md`, its shots are still to come.)
 - **SHOTS**: automated screenshots for the guides (the UI lab `SfxtUiLab --shot` for Ember screens, the
   game driven by `SFXT_PRESS` + `game-drive.ps1 shot` for in-game steps), reusing SF4 Ember's guide-shot
   pipeline (`src-guide-shots`, `ui_render_test`), regenerated in CI so the guide never goes stale.
