@@ -250,7 +250,7 @@ The battle plan (`PL` SlotMap):
 | `SFXT_BRIDGE_PORT` (B), `SFXT_LINK_PORT` (L) | 17000, B | xlive, sidecar, bridge args |
 | `SFXT_ROOM` | unset | sidecar at boot: `host`, `join:<ticket\|code>`, `hub` (spawn nothing; hub is external) |
 | `SFXT_BRIDGE_ARGS` | unset | extra args for the spawned bridge (`--local`) |
-| `SFXT_SHORT_SERVICE` | `https://ember.fraccie.be/s/v1/` | the bridge's short code service (tests point it at a stand-in) |
+| `SFXT_SHORT_SERVICE` | `https://ember.fraccie.be/s/v1/` | read by the bridge only (short.rs): its short code service. The bridge tests (tests/common, tests/legacy.rs) and e2e `machines` scenarios set it to `http://127.0.0.1:9/s/v1/`, nothing listening, so their hosts print `CODE-ERROR short_unavailable` and keep retrying; only mesh.rs `public_star` uses the real one (its last guest joins by the code). short.rs's unit tests pass their loopback stand-in directly |
 | `SFXT_BRIDGE_LOG` | 0 | sidecar: a number other than 0 tees the spawned bridge's stdout to `<data>\bridge.log` (e2e harness; SC2) |
 | `SFXT_SEAT` | unset | xlive HELLO.requestedSeat (hub only) |
 | `SFXT_IMPAIR`, `SFXT_IMPAIR_SEED` | unset | passed to the bridge as `--impair`/`--seed` |
