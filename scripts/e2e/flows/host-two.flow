@@ -8,7 +8,7 @@
 # a screen slide in before the next button, since menus take input only after their intro (ONLINE_FLOW §2, ~300
 # frames for a new scene).
 #
-# Path status, recorded on the test PC with SFXT_PAD_LOG=1 and shots (docs/design/online/M1_FLOWS.md):
+# Path status, recorded on the test PC with SFXT_PAD_LOG=1 and shots:
 #   RECORDED  main menu -> LIVE Battle (Down x2, Confirm) -> LIVE BATTLE submenu, Online Battle (Confirm)
 #   BLOCKED   past `OnlineBattle Launch Init` the game shows ID_DLG_NET_0303 and returns to NetworkMode (package
 #             FLOW answers it); the computer-rank prompt ID_DLG_WARNBENCH on a profile never benchmarked (FLOW sets

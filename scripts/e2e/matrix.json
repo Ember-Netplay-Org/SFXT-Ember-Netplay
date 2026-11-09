@@ -55,7 +55,7 @@
       "roles": ["host", "guest"], "machines": ["dev", "testpc"], "flows": ["two", "rematch"], "cells": ["clean"]
     },
     "lobby-pc": {
-      "comment": "One game on the test PC, alone, from boot to its own Endless lobby, with pictures at known screens (the test PC's shot check). No battle.",
+      "comment": "One game on the test PC, alone, from boot to its own Endless lobby, with pictures at known screens. The pictures are written to i<n>\\data\\shots and checked by hand (a black one does not fail the run). No battle.",
       "milestone": 1, "transport": "bridge", "netcode": "native", "battles": 0,
       "roles": ["host"], "machines": ["testpc"], "flows": ["lobby"], "cells": ["clean"]
     },
