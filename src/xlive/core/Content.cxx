@@ -189,7 +189,10 @@ void ContentStore::LoadLocked() {
 	loaded_ = true;
 	if (root_.empty()) root_ = InstalledContentRoot();
 	packages_ = FindContentPackages(root_);
-	Logf("content: %u packages in %s", static_cast<unsigned>(packages_.size()), Narrow(root_).c_str());
+	// A copy of the game without its XLiveLessNess\dlc\43430FA5 folder loads no DLC and the game says nothing
+	// (XLIVE_API 10a): the log does.
+	if (packages_.empty()) Logf("content: warning: no DLC packs in %s (DLC characters stay locked)", Narrow(root_).c_str());
+	else Logf("content: %u packages in %s", static_cast<unsigned>(packages_.size()), Narrow(root_).c_str());
 	for (const ContentPackage& p : packages_)
 		Logf("content: package %s type %u offering 0x%016llx", Narrow(p.folder.substr(p.folder.find_last_of(L'\\') + 1)).c_str(),
 			p.contentType, p.offeringId);
