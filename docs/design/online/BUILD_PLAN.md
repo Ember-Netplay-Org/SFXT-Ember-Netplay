@@ -1269,6 +1269,28 @@ game's own Online Battle for the first time: `NetworkMode -> OnlineBattle`).
 - **Not run:** a 2-PC M1/M3 run on the seed (DEV's game is the owner's: needs the 2P lock window); a save with
   `UNL_0011` itself (it comes after online play; the same rule answers it).
 
+#### SKEW: the online battle's first GGPO frame on every fighter at once (from the 2-PC M3 run r2, 2026-11-09)
+- **Seen.** `D:\sfxt-re\tmp\e2e-runs\20261109-0841-m3-2pc-r2`, cell 50-10-1 (i0 DEV host, i1 test PC guest, delay 2):
+  each machine steps GGPO from its own FIGHT (the intro runs locally); the guest's came first, it ran into the
+  prediction limit (`net: holding frame, ggpo code 4`), held 20 frames and stayed ~3 frames ahead (`net: timesync, 3
+  frames ahead at frame 23`), which the pacer repays only slowly after a stall: deepest 6 against §4.3's 5 in the first
+  15 s, 3-4 after.
+- **Done (branch pkg/SKEW).** `src/sfxt/net/StartGate.hxx` (header-only): a fighter steps its first frame (its first
+  input goes out), then holds the second until every live remote fighter's first input is in
+  (`NetSession::FirstInputsIn`: the confirmed frame with two machines, each remote's frame advantage with more, since
+  GGPO confirms N > 2 only on a peer's report) and half the worst round trip has passed since its own first frame
+  (GGPO's ping, else the bridge's median at the open); 5 s timeout. The last machine to reach FIGHT waits one trip, the
+  others open as its first input lands: all step frame 2 together. Spectators do not gate. The wait is no stall
+  (not `held`), logged once as `net: start gate open after <ms> ms, <n> frames held (one way <ms> ms, ...)`; the pacer
+  drops its samples as after a stall. No frozen interface changed (I10 gains one `net:` line). TEST_PLAN §4.3: the first
+  120 frames stay under the depth bound (the decision is written there).
+- **Tests.** `SfxtStartGate` (unit); `SfxtNetSessionStartSkew2/2Host/2Near/2Lag100/3/4Spect1` (ggpo: real sessions,
+  one fighter's FIGHT 30-700 ms after the others, lossless jittered links; the fighters stay ≤ 1 frame apart from the
+  first frame and no rollback is deeper than the cell's bound) and `…StartSkew2NoGate` (the old start: 7 frames apart,
+  20 held, 7-deep, as in the field). The mesh test gained `--start-late`, `--no-start-gate`, `--intro-ms`
+  (default 500: the sessions idle as through the intro), `--max-depth`, `--max-skew`, `--min-skew`.
+- **Not run:** the game (the two-PC re-run of the M3 cells is the main session's).
+
 ### After the stable alpha (todos)
 - **WIKI**: the install/play guide and wiki (Windows, Steam Deck, the patch/version lining up, rooms,
   troubleshooting), generated from `docs/guides/` and published automatically (CI to the GitHub wiki of
