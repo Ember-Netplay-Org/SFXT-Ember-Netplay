@@ -16,6 +16,8 @@ path = "src/main.rs"
 iroh = "=1.1.0"
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "io-util", "io-std", "time", "signal"] }
 bytes = "1"
+# Stream, to read a connection's path events (quic_link::watch_paths).
+futures-core = "0.3"
 # Short codes and the room list (short.rs, rooms.rs), as Ember's sf4-net does them.
 aes-gcm = { version = "=0.10.3", default-features = false, features = ["aes", "alloc"] }
 argon2 = { version = "=0.5.3", default-features = false, features = ["alloc", "zeroize"] }

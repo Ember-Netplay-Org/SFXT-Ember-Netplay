@@ -3,7 +3,8 @@ using module .\E2e.psm1
 # Two-machine scenarios (matrix.json "machines"): instances on DEV run as in E2e.psm1; an instance on the test PC
 # (fraccie@192.168.0.189) runs there, in its console session, through the same recipe:
 #   - DEV holds D:\sfxt-re\tmp\testpc.lock (and desktop.lock for the DEV game) for the whole run;
-#   - its package goes by scp through WSL to <binRoot>\e2e\<run>\i<n>\bin, beside its data folder;
+#   - its package goes by scp through WSL to the fixed <binRoot>\e2e\bin\i<n> (the one path its firewall rule allows:
+#     Set-E2eRemoteBridgeRule), its data to <binRoot>\e2e\<run>\i<n>\data;
 #   - a scheduled task with an Interactive principal starts the launcher there (ssh has no desktop);
 #   - one ssh call a second mirrors its logs into the local i<n>\data, so the flows and the verdict read local files
 #     (a failed call keeps the last state; only several in a row fail the run);
@@ -95,11 +96,49 @@ function Enter-E2eLock {
 
 function Exit-E2eLock([string]$Path) { Remove-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue }
 
+function Get-E2eBridgeRuleScript {
+    <#
+    The remote script that keeps the one inbound rule a remote bridge needs: UDP allowed for <bin>\sfxt-bridge.exe on
+    the Private profile (the LAN), by a fixed rule name, added when it is missing (the ssh session is elevated). Its
+    output: 'rule added' or 'rule present', and 'block <names>' for an enabled inbound block rule on the same program
+    (Windows writes those when someone answers its "blocked some features" prompt with Cancel; a block wins over an
+    allow, so the run reports it rather than deleting someone's choice).
+    #>
+    param([Parameter(Mandatory)][string]$Bin, [Parameter(Mandatory)][int]$Index)
+    $program = Join-Path $Bin 'sfxt-bridge.exe'
+    @"
+`$program = $(ConvertTo-E2eLiteral $program)
+`$id = 'SfxtEmberBridgeE2e-i$Index'
+if (Get-NetFirewallRule -Name `$id -ErrorAction SilentlyContinue) { 'rule present' } else {
+    New-NetFirewallRule -Name `$id -DisplayName 'SFxT Ember bridge (e2e i$Index)' -Direction Inbound -Action Allow ``
+        -Protocol UDP -Program `$program -Profile Private ``
+        -Description 'Lets the e2e harness bridge take direct LAN paths (scripts/e2e/TestPc.psm1).' | Out-Null
+    'rule added'
+}
+`$blocks = @(Get-NetFirewallApplicationFilter -Program `$program -ErrorAction SilentlyContinue | Get-NetFirewallRule |
+    Where-Object { `$_.Direction -eq 'Inbound' -and `$_.Action -eq 'Block' -and `$_.Enabled -eq 'True' })
+if (`$blocks) { 'block ' + ((`$blocks | ForEach-Object DisplayName) -join '; ') }
+"@
+}
+
+function Set-E2eRemoteBridgeRule {
+    <# Keeps the remote bridge's firewall rule (Get-E2eBridgeRuleScript); throws when a block rule overrides it. #>
+    param([Parameter(Mandatory)][string]$Ssh, [Parameter(Mandatory)][string]$Bin, [Parameter(Mandatory)][int]$Index)
+    $out = Invoke-E2eRemote $Ssh (Get-E2eBridgeRuleScript -Bin $Bin -Index $Index)
+    $block = $out | Where-Object { $_ -like 'block *' }
+    if ($block) { throw "$Ssh`: an inbound block rule names $Bin\sfxt-bridge.exe ($($block.Substring(6))): the bridge would stay on the relay" }
+    if ($out -contains 'rule added') { Write-Host "$Ssh`: added the inbound UDP rule for $Bin\sfxt-bridge.exe (Private profile)" }
+}
+
 function Test-E2eRemotePreflight {
-    <# The test PC is reachable, runs the build matrix.json names, and has no game of anyone else's running. #>
+    <#
+    The test PC is reachable, runs the build matrix.json names, has no game of anyone else's running, and lets its
+    bridge's UDP in on the LAN (Set-E2eRemoteBridgeRule).
+    #>
     param([Parameter(Mandatory)][hashtable]$Matrix, [Parameter(Mandatory)][System.Collections.IDictionary]$Plan)
     foreach ($inst in @($Plan.instances | Where-Object { $_['remote'] })) {
         $r = $inst.remote
+        Set-E2eRemoteBridgeRule -Ssh $r.ssh -Bin $r.bin -Index $inst.index
         $exe = Join-Path $r.gameDir 'SFTK.exe'
         $out = Invoke-E2eRemote $r.ssh @"
 `$exe = $(ConvertTo-E2eLiteral $exe)
@@ -122,6 +161,9 @@ function Publish-E2eRemote {
     param([Parameter(Mandatory)][System.Collections.IDictionary]$Plan, [Parameter(Mandatory)][string]$Run)
     foreach ($inst in @($Plan.instances | Where-Object { $_['remote'] })) {
         $r = $inst.remote
+        # The bin folder is fixed across runs (the firewall rule names it): emptied first, so no file of an older
+        # package stays beside this one. The lock keeps any other run's game off it.
+        [void](Invoke-E2eRemote $r.ssh "if (Test-Path -LiteralPath $(ConvertTo-E2eLiteral $r.bin)) { Get-ChildItem -LiteralPath $(ConvertTo-E2eLiteral $r.bin) -Force | Remove-Item -Recurse -Force }")
         Copy-E2eToRemote $r.ssh (Join-Path $Run "i$($inst.index)\bin") $r.bin
         $tools = Join-Path $Run "i$($inst.index)\tools"
         New-Item -ItemType Directory -Force $tools | Out-Null
@@ -404,4 +446,5 @@ Remove-Item -LiteralPath $(ConvertTo-E2eLiteral $r.Remote.run) -Recurse -Force -
 }
 
 Export-ModuleMember -Function ConvertTo-E2eWslPath, Invoke-E2eRemote, Copy-E2eToRemote, Copy-E2eFromRemote,
-    Enter-E2eLock, Exit-E2eLock, Test-E2eRemotePreflight, Publish-E2eRemote, Complete-E2eRemote
+    Enter-E2eLock, Exit-E2eLock, Get-E2eBridgeRuleScript, Set-E2eRemoteBridgeRule, Test-E2eRemotePreflight,
+    Publish-E2eRemote, Complete-E2eRemote

@@ -272,6 +272,11 @@ Case 'plans: two-pc puts the guest on the test PC, with its data there and no lo
     $g = $p.instances[1]
     Assert ($g.machine -eq 'testpc' -and $g.remote.ssh -eq 'fraccie@192.168.0.189') "guest machine $($g.machine)"
     Assert ($g.remote.data -eq 'E:\GAMES\sfxt-bin\e2e\s-two-pc\i1\data' -and $g.env.SFXT_DATA_DIR -eq $g.remote.data) "data $($g.env.SFXT_DATA_DIR)"
+    # The package on the test PC: one fixed folder per instance, the path its firewall rule names (not the run's).
+    Assert ($g.remote.bin -eq 'E:\GAMES\sfxt-bin\e2e\bin\i1') "bin $($g.remote.bin)"
+    $rule = Get-E2eBridgeRuleScript -Bin $g.remote.bin -Index 1
+    Assert ($rule.Contains("'E:\GAMES\sfxt-bin\e2e\bin\i1\sfxt-bridge.exe'") -and $rule -match '-Protocol UDP' -and $rule -match '-Profile Private' -and $rule -match 'SfxtEmberBridgeE2e-i1') 'the rule allows that bridge, UDP, Private'
+    [void][scriptblock]::Create($rule)   # it parses
     Assert ($g.env.SFXT_ROOM -eq 'join:${ticket}' -and -not $g.env.Contains('SFXT_BRIDGE_ARGS')) 'joins by ticket, not --local'
     Assert ($p.instances[0].env.SFXT_DATA_DIR -eq 'X:\e2e\s-two-pc\i0\data') 'the host data stays local'
     $m.scenarios['two-pc'].transport = 'hub'
