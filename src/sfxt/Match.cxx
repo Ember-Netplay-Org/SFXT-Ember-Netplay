@@ -21,6 +21,7 @@
 // SFXT_PAD_LOG=1 logs menu pad changes; SFXT_CONFIRM=<hex mask> overrides the confirm bit.
 #include <windows.h>
 
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -655,10 +656,11 @@ bool g_movedSinceBuild, g_movedSinceOnlineItem;
 
 // The game's notices (MenuNotices.hxx, NOTICES.md): every dialog DialogOpen opens, and whether the main menu takes
 // input (its notice chain ended in OnlineBuild::mainMenuReady since the main menu's SceneMgr was built; its dtor
-// clears it). DialogOpen may run on another thread than the pad update, so the answerer is behind a lock.
+// clears it). DialogOpen and mainMenuReady may run on another thread than the pad update, so the answerer is behind
+// a lock and the flag is atomic.
 std::mutex g_noticeLock;
 notices::Answerer g_notices;
-bool g_mainMenuTakesInput;
+std::atomic<bool> g_mainMenuTakesInput{false};
 using DialogManagerFn = BYTE*(__cdecl*)();
 DialogManagerFn g_dialogManager;
 
@@ -667,7 +669,7 @@ DialogManagerFn g_dialogManager;
 constexpr size_t kManagerWindow = 0x0C, kManagerStep = 0x14, kWindowState = 0x48, kWindowHandle = 0x64;
 constexpr uint32_t kStepShown = 2, kWindowIdle = 3;
 
-// The dialog manager as the game's own waits read it (OnlineBuild::dialogManager). Game thread.
+// The dialog manager as the game's own waits read it (OnlineBuild::dialogManager). The pad update's thread.
 notices::DialogView ReadDialogs() {
 	notices::DialogView view;
 	BYTE* manager = g_dialogManager ? g_dialogManager() : nullptr;
@@ -703,7 +705,7 @@ void* __stdcall SceneMgrCtorHook(void* self, void* a2) {
 void* __fastcall SceneMgrDtorHook(void* self, void* /*edx*/, unsigned flags) {
 	if (self == g_sceneMgr) {
 		g_sceneMgr = nullptr;
-		g_mainMenuTakesInput = false; // the next main menu runs its notice chain again
+		g_mainMenuTakesInput.store(false); // the next main menu runs its notice chain again
 	}
 	return g_sceneMgrDtor(self, flags);
 }
@@ -823,7 +825,7 @@ void LobbyPressNow(DWORD* entry) {
 	// The menu slides in for 300 frames (as EnterVersusNow waits) and takes no input while the room still holds it,
 	// before its notices are done (an unlock took the presses: NOTICES.md) or while any dialog is up.
 	bool ready = g_sceneMgrFrames >= 300 && !g_holdPads && !g_enterVersus && !g_resultMenu;
-	if (ready && lobby::AnswersNotices()) ready = (!g_dialogManager || g_mainMenuTakesInput) && !ReadDialogs().busy;
+	if (ready && lobby::AnswersNotices()) ready = (!g_dialogManager || g_mainMenuTakesInput.load()) && !ReadDialogs().busy;
 	if (const uint32_t press = lobby::MainMenuPress(ready, cursor)) {
 		Press(entry, press);
 		Log("lobby: main menu press %02x", static_cast<unsigned>(press));
@@ -874,8 +876,7 @@ uint32_t __fastcall DialogOpenHook(void* self, void* edx, uintptr_t type, const 
 
 // The main menu takes input (OnlineBuild::mainMenuReady, usercall: eax the main menu's event, kept for the game).
 void __cdecl MainMenuTakesInput() {
-	if (g_mainMenuTakesInput) return;
-	g_mainMenuTakesInput = true;
+	if (g_mainMenuTakesInput.exchange(true)) return;
 	std::string seen;
 	{
 		std::lock_guard<std::mutex> hold(g_noticeLock);

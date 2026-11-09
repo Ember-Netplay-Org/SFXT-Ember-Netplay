@@ -64,7 +64,7 @@ once. `GAM_0100`'s Yes leaves for the tutorial (C 0x9F3920 checks the answer); N
 
 Not answered for the player: everything else (the benchmark question `WARNBENCH*`, the DLC Yes/No questions
 `DLC_0002/0005/0006`, network errors). FLOW waits for the player then, with no deadline until the main menu takes
-input.
+input; after 30 s (kMainMenuMs) it logs once that it still waits (`lobby: the main menu takes no input after 30.0 s`).
 
 ## 4. What the sidecar does
 

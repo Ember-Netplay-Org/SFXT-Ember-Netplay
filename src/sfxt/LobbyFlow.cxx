@@ -62,7 +62,7 @@ void Flow::Arm(Role role, uint32_t now) {
 	role_ = role;
 	armedAt_ = now;
 	presses_.clear();
-	planned_ = unknownNoted_ = waitNoted_ = menuReadySeen_ = false;
+	planned_ = unknownNoted_ = waitNoted_ = waitReadyNoted_ = menuReadySeen_ = false;
 	gap_ = kPressGapFrames - 1;
 	confirmWait_ = -1;
 	confirmsLeft_ = kConfirmTries;
@@ -86,6 +86,7 @@ void Flow::Go(Stage stage, uint32_t now, std::string note) {
 	stage_ = stage;
 	stageAt_ = now;
 	settle_ = 0;
+	waitReadyNoted_ = false;
 	if (!note.empty()) notes_.push_back(std::move(note));
 }
 
@@ -227,6 +228,12 @@ void Flow::Tick(uint32_t now) {
 	case Stage::Issued: budget = kIssuedMs; break;
 	case Stage::Joining: budget = kJoiningMs; break;
 	default: break;
+	}
+	// No deadline before the main menu takes input (NOTICES.md section 3), only one line saying the flow still waits.
+	if (stage_ == Stage::MainMenu && !menuReadySeen_ && !waitReadyNoted_ && now - stageAt_ >= kMainMenuMs) {
+		waitReadyNoted_ = true;
+		notes_.push_back("lobby: the main menu takes no input after " + Seconds(kMainMenuMs) +
+		                 " (a dialog left to the player, or no ready signal); no deadline");
 	}
 	if (budget && now - stageAt_ > budget) GiveUp(now, "no progress in " + Seconds(budget));
 }
