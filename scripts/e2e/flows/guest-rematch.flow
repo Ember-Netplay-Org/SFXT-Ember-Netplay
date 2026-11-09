@@ -1,14 +1,19 @@
 # M1 guest, the next match: from EB_Lobby after a battle, Ready again, select, battle 2. The host's second
-# XSessionStart is on its own log (host-rematch.flow); the guest checks the battle lines. As guest-two.flow, every
-# step is a GUESS until the lobby is reached on the real game.
+# XSessionStart is on its own log (host-rematch.flow); the guest checks the battle lines.
+#
+# Run 20261109-0256-m1-2pc-run2 (host-rematch.flow): the guest's old "past the result screen" confirm came after its
+# result screen had already left, so it was the guest's Ready; its rematch Ready then landed in character select and
+# every later press one screen late, while the waits passed on lines from before the presses. With no result confirm
+# (guest-two.flow) and waits that need a line after the last press, this Ready is the one that readies the guest: the
+# lobby moves on only when both members are Ready.
 
 press  0x0 x8
-press  0x40                                                       # GUESS: Ready is still under the cursor
+press  0x40                                                       # Ready (the lobby's cursor stays on it)
 wait   sidecar 'flow: EB_Lobby '                                  3m
+wait   sidecar 'flow: EB_CharaSelect '                            30s
 press  0x0 x16
 shot   chara-select-2
-press  0x40 x4
-wait   sidecar 'flow: EB_CharaSelect '                            3m
+press  0x40 x4                                                    # GUESS: two characters, then their gems
 press  0x0 x8
 press  0x40
 wait   sidecar 'flow: EB_StageSelect '                            2m
@@ -16,8 +21,6 @@ wait   sidecar 'e2e: battle 2 start:'                             2m
 shot   battle-2
 wait   sidecar 'e2e: battle 2 over:'                              6m
 wait   sidecar 'e2e: battle 2 summary'                            30s
-press  0x0 x16
-press  0x40                                                       # GUESS: past the result screen
 wait   sidecar 'flow: EB_Battle '                                 2m
 # The lobby is back at the XSessionModify after the battle's XSessionEnd (host-two.flow says why), then its intro.
 wait   xlive  'XSessionEnd ->'                                    2m
