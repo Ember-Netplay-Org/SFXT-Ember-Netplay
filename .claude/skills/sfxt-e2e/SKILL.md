@@ -17,7 +17,7 @@ Owner's rule: single-game runs go to the test PC (skill sfxt-testpc); DEV (this 
 - `SFXT_PRESS=1`: write a hex mask to `%APPDATA%\sfxt\press.txt` (per instance: the instance's APPDATA override) and the sidecar presses it on pad 0 for 6 frames. Bits: up 1, down 2, left 4, right 8, confirm 0x40, back 0x80, Start 0x4000. The title screen needs Start (0x4000), not confirm.
 - Main menu default cursor is Arcade; Versus is one down; the online item is two down.
 - Screenshots: `D:\sfxt-re\tools\game-drive.ps1 shot <file.png>` (focuses the game window; fails if another window is in front).
-- Bots: `SFXT_BOT=1` (motion inputs, specials, supers, throws). Lab modes: `SFXT_LAB=N`, `SFXT_LAB_MISPREDICT=1`, `SFXT_LAB_STUBS=1`.
+- Bots: `SFXT_BOT=1` (motion inputs, specials, supers, throws). Lab modes: `SFXT_LAB=N`, `SFXT_LAB_MISPREDICT=1`, `SFXT_LAB_STUBS=1`, `SFXT_LAB_RECORD=1` (start the replay recorder each round, as an online battle does; with `SFXT_EXTRA=1` the lab restores what netplay restores), `SFXT_LAB_EVERY=N` (frames between checks).
 - Impairment: `SFXT_IMPAIR` / `SFXT_IMPAIR_SEED` (syntax in BUILD_PLAN I7).
 
 ## Judging a run (from `%APPDATA%\sfxt\sfxt.log` of each instance; formats in BUILD_PLAN I10)

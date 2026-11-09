@@ -29,11 +29,19 @@ namespace {
 // (0x5CDC70 lea eax,[ecx+8]; retn: thiscall, no hidden return pointer; {begin, end} at +0/+4 of its result, 4-byte
 // session pointers; OnlineLobby.cxx kFinderResults, re-read for the FLOW review on 2026-11-09).
 // Steam: not ported (0).
+// The replay recorder columns (REPLAY, 2026-11-09), Hex-Rays in copies of steam.i64 (RTTI names) and fix11.i64. The
+// ReplayIO getter (S 0x80ECD0 / C 0x809AD0) returns the shared_ptr in the global (S 0x11CD638 / C 0x11C7430), made by
+// S 0x80EC40 / C 0x809A40, whose ctor (S 0x80EB40 / C 0x809940) writes the ReplayIO vftable (S 0xE4047C by RTTI /
+// C 0xE3B44C, `??_7ReplayIO@Battle@SFTK@XG@@6B@`) and builds 4 slots x 5 round streams (S 0x572640 / C 0x571EC0), each
+// with a 32-byte codec (S 0xE4AB44 / C 0xE4599C: vf1 reset, vf2 flush, vf3 append, vf4 read; same code in both). The
+// Replay::Director vftable is the MementoTable's (S 0xE3F32C / C 0xE3A2FC, its ctor S 0x822BF0 / C 0x81D9F0). The
+// Community row was run in the lab (Community Fix v1.1, D:\sfxt-re\tmp\e2e-runs\20261109-0650-replay-lab); the Steam
+// row is from static analysis only.
 constexpr OnlineBuild kOnlineBuilds[] = {
 	{"Steam", 0x56CB04, 0x56CB09, 0x7FE4F9, 0xE3EFEC, 0x828230, 0x8287F0, 0x827900, 0x11C7814, 0x9FBFD0, 0x9FC83F, 0x9E4C60, 0x7CE650,
-	 0x7A5C90, 0, 0, 0, 0},
+	 0x7A5C90, 0, 0, 0, 0, 0x11CD638, 0xE4047C, 0xE4AB44, 0xE3F32C},
 	{"Community Fix v1.1", 0x56C654, 0x56C659, 0x7F92F9, 0xE39FBC, 0x823040, 0x823600, 0x822710, 0x11C1614, 0x9F7870, 0x9F80DF,
-	 0x9E03A0, 0x7C9A40, 0x7A5420, 0xA84170, 0xE11574, 0x4089B0, 0xAF6960},
+	 0x9E03A0, 0x7C9A40, 0x7A5420, 0xA84170, 0xE11574, 0x4089B0, 0xAF6960, 0x11C7430, 0xE3B44C, 0xE4599C, 0xE3A2FC},
 };
 
 } // namespace
