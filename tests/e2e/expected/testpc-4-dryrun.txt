@@ -20,6 +20,7 @@ i0\bin\sfxt.env
     SFXT_PRESS=1
     SFXT_SAVE_XUID=offline
     SFXT_XLIVE=ember
+    SFXT_ROOM_AUTO_READY=1
 i0\bin\SfxtSidecar.dll
 i0\bin\xlive.dll
 i0\data\
@@ -44,6 +45,7 @@ i1\bin\sfxt.env
     SFXT_PRESS=1
     SFXT_SAVE_XUID=offline
     SFXT_XLIVE=ember
+    SFXT_ROOM_AUTO_READY=1
 i1\bin\SfxtSidecar.dll
 i1\bin\xlive.dll
 i1\data\
@@ -68,6 +70,7 @@ i2\bin\sfxt.env
     SFXT_PRESS=1
     SFXT_SAVE_XUID=offline
     SFXT_XLIVE=ember
+    SFXT_ROOM_AUTO_READY=1
 i2\bin\SfxtSidecar.dll
 i2\bin\xlive.dll
 i2\data\
@@ -92,6 +95,7 @@ i3\bin\sfxt.env
     SFXT_PRESS=1
     SFXT_SAVE_XUID=offline
     SFXT_XLIVE=ember
+    SFXT_ROOM_AUTO_READY=1
 i3\bin\SfxtSidecar.dll
 i3\bin\xlive.dll
 i3\data\
