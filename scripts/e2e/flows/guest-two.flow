@@ -41,5 +41,10 @@ wait   sidecar 'e2e: battle 1 summary'                            30s
 press  0x0 x16
 press  0x40                                                       # GUESS: past the result screen
 wait   sidecar 'flow: EB_Battle '                                 2m
+# The lobby is back once the game reopens its session to joins: the XSessionModify after the battle's XSessionEnd
+# (run 20261109-0256-m1-2pc-run2: 23-27 s after the End, on host and guest, both battles; the host's lobby picture
+# 4 s after it shows the lobby). Then the lobby's intro before the picture.
+wait   xlive  'XSessionEnd ->'                                    2m
+wait   xlive  'XSessionModify flags'                              2m
 press  0x0 x16
 shot   lobby-after-1

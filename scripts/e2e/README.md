@@ -21,7 +21,8 @@ interactive desktop).
 | `E2e.psm1` | The plan from `matrix.json`, `sfxt.env` per instance, the run folder, the live IO, starting and stopping processes, and the receipts. |
 | `Flow.psm1` | The flow language (`flows/README.md`) and its interpreter, behind an IO interface. |
 | `Verdict.psm1`, `Test-E2eVerdict.ps1` | The TEST_PLAN §4.3 verdict, a pure function of the I10 logs. |
-| `GameWindow.psm1` | The game windows by pid: find, tile 2x2, take pictures (PrintWindow, else the screen), type keys. |
+| `GameWindow.psm1` | The game windows by pid: find, tile 2x2, take pictures (PrintWindow, else DXGI desktop duplication, else the screen), type keys. |
+| `ShotAgent.ps1` | The test PC's pictures: one agent per remote instance in the console session takes each `shot` the moment it is asked (TestPc.psm1). |
 | `matrix.json` | The scenarios (§5.1 with D7), the cells (§4.2), the common env and the preflight steps. |
 
 ## A run
