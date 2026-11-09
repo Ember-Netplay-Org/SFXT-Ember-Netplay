@@ -207,6 +207,11 @@ uint32_t MainMenuPress(bool menuReady, Cursor cursor) {
 	return press;
 }
 
+bool AnswersNotices() {
+	std::lock_guard<std::mutex> hold(g_lock);
+	return g_flow.AnswersNotices();
+}
+
 const Row* SwapRow(const char* state, const char* kind, const char* message) {
 	if (!state || !kind || !message) return nullptr;
 	std::lock_guard<std::mutex> hold(g_lock);

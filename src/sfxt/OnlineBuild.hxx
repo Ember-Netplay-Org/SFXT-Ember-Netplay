@@ -41,6 +41,11 @@ struct OnlineBuild {
 	// (shared_ptr {object, count}), ReplayIO's vftable, the vftable of the run-length codec each of its per-slot,
 	// per-round streams writes through, and Battle::Replay::Director's primary vftable. 0 = not ported.
 	uintptr_t replayIoGlobal, replayIoVftable, replayCodecVftable, replayDirectorVftable;
+	// The notices (UNLOCK, NOTICES.md): the dialog manager's getter (cdecl, no arguments; the object dialogOpen is called
+	// on: +0x0C the shown MessageBoxWindow, +0x14 its state, 0 idle; the window's +0x48 state, 3 idle and reading the
+	// pads, and +0x64 its handle), and the main menu's "takes input" step (usercall, eax the main menu's event; it sets
+	// the event's +0x48 to 2 once the main menu's notices are done, or at once when there are none). 0 = not ported.
+	uintptr_t dialogManager, mainMenuReady;
 };
 
 // The row for a Build::name, or null for a build without one (then the sidecar patches nothing for online play).
