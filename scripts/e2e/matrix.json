@@ -49,7 +49,9 @@
       "impair": "",
       "impairBySeat": { "0": "*:delay=150", "1": "0:delay=150", "2": "0:delay=150", "3": "0:delay=150" },
       "seed": 7
-    }
+    },
+    "jitter-30": { "impair": "*:jitter=30", "seed": 7 },
+    "loss-2": { "impair": "*:loss=2", "seed": 7 }
   },
   "scenarios": {
     "two-hub": {
@@ -108,6 +110,17 @@
       "milestone": 3, "transport": "bridge", "netcode": "ggpo", "battles": 1,
       "roles": ["host", "guest", "leaver"], "flows": ["drop"], "cells": ["clean"],
       "drop": { "instance": 2, "battle": 1, "lobby": true }
+    },
+    "m3-2pc": {
+      "comment": "M3 on two PCs (host DEV, guest the test PC): the m1 flows on GGPO, unimpaired, a battle and a rematch.",
+      "milestone": 3, "transport": "bridge", "netcode": "ggpo", "battles": 2,
+      "roles": ["host", "guest"], "machines": ["dev", "testpc"], "flows": ["two", "rematch"], "cells": ["clean"]
+    },
+    "m3-2pc-imp": {
+      "comment": "M3 on two PCs, impaired at the bridges (SFXT_IMPAIR): one battle per cell.",
+      "milestone": 3, "transport": "bridge", "netcode": "ggpo", "battles": 1,
+      "roles": ["host", "guest"], "machines": ["dev", "testpc"], "flows": ["two"],
+      "cells": ["50-10-1", "100-10-3", "150-30-3", "jitter-30", "loss-2"]
     },
     "synctest-online": {
       "milestone": 3, "transport": "bridge", "netcode": "ggpo", "battles": 1,
