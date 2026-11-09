@@ -182,11 +182,11 @@ void Report(std::uint32_t match, room::Outcome outcome, const std::string& why) 
 
 bool Curtain() { return lobby::Walking() || lobby::InEndless(); }
 
-bool LobbyFrame(const room::LobbyView& lobby) {
+bool LobbyFrame(bool open) {
 	std::lock_guard<std::recursive_mutex> hold(g_lock);
-	g_battle.OnLobby(lobby, GetTickCount());
+	g_battle.OnLobby(open);
 	FlushBattle();
-	return g_battle.TakeReady();
+	return g_battle.WantsReady();
 }
 
 void MemberLobby(int seat, bool here) {

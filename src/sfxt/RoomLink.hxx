@@ -34,8 +34,9 @@ void Report(std::uint32_t match, room::Outcome outcome, const std::string& why =
 // or its versus for the room (the caller leaves out the online battle itself): Ember's screens should cover them.
 bool Curtain();
 
-// The game's Endless lobby this frame (the game's thread): true when this machine should press its Ready now.
-bool LobbyFrame(const room::LobbyView& lobby);
+// The game's Endless lobby this frame (the game's thread; open: on its lobby screen): true while this machine should
+// be Ready there (RoomBattle::WantsReady).
+bool LobbyFrame(bool open);
 // A member said it is on the lobby screen or left it (`lobby here` / `lobby away`), or its seat went down (false).
 void MemberLobby(int seat, bool here);
 // The online battle: its decided plan's machines (seat, slot mask), its end (OnlineBattleLog's Winner), its cancel.

@@ -39,6 +39,7 @@
 #include "MenuPad.hxx"
 #include "OnlineLobby.hxx"
 #include "Room.hxx"
+#include "RoomLink.hxx"
 #include "Sfxt.hxx"
 
 namespace sfxt {
@@ -638,7 +639,6 @@ void __stdcall PadUpdateHook(BYTE* manager) {
 	if (!pressFrames && TakeTestPress(pressMask)) pressFrames = 6; // SFXT_PRESS (TakeTestPress)
 	PollOnlineSeat();
 	LobbyPressNow(entry); // before the room's and the test's presses: it reads the player's own moves first
-	if (const uint32_t ready = lobby::LobbyReadyPress()) Press(entry, ready); // ROOM-BATTLE: the room's match's fighters
 	NoticePressNow(entry); // after it: the notice's Confirm or Back is no cursor move of the player's
 	EnterVersusNow(entry);
 	if (pressFrames) {
@@ -932,6 +932,51 @@ void AttachNotices() {
 	DetourAttach(reinterpret_cast<PVOID*>(&g_mainMenuReady), reinterpret_cast<PVOID>(MainMenuReadyHook));
 }
 
+// ROOM-BATTLE (EMBER-UI item 4): the online select sends this machine's picks from each slot's Info when it decides
+// the slot (the player's confirm or the screen's timer; OnlineBuild::onlinePickDecide). While this machine fights the
+// Ember room's match, the Info is the match's fighter first (point on the side's first slot, partner on its second),
+// so the game's own message carries the room's pick to every member. A costume or colour of 0 keeps the menu's.
+using OnlinePickFn = void(__fastcall*)(BYTE* listener, void* edx, int slot);
+OnlinePickFn g_onlinePick;
+constexpr size_t kPickEvent = 0x84, kPickSlots = 0x88, kPickSlotStride = 8, kPickSlotEntry = 0x70, kPickSlotInfo = 0x38;
+
+bool LooksLikeCode(const BYTE* info) {
+	const auto size = *reinterpret_cast<const size_t*>(info + kCodeSize);
+	if (size < 1 || size > 7) return false;
+	const char* code = Code(info);
+	for (size_t i = 0; i < size; ++i)
+		if (!((code[i] >= 'A' && code[i] <= 'Z') || (code[i] >= '0' && code[i] <= '9'))) return false;
+	return true;
+}
+
+void __fastcall OnlinePickHook(BYTE* listener, void* edx, int slot) {
+	const std::vector<room::Fighter> picks = slot >= 0 && slot < 4 ? roomlink::OwnPicks() : std::vector<room::Fighter>{};
+	if (!picks.empty()) {
+		BYTE* event = listener - kPickEvent;
+		BYTE* slots = *reinterpret_cast<BYTE**>(event + kPickSlots);
+		BYTE* entry = slots ? *reinterpret_cast<BYTE**>(slots + kPickSlotStride * slot + kPickSlotEntry) : nullptr;
+		BYTE* info = entry ? entry + kPickSlotInfo : nullptr;
+		const room::Fighter& f = picks[(slot & 1) < static_cast<int>(picks.size()) ? (slot & 1) : 0];
+		if (!info || !LooksLikeCode(info)) {
+			Log("match: online select slot %d: no pick Info where it was expected, the game's own pick goes", slot);
+		} else {
+			Log("match: online select slot %d %s/%d/%d -> the room's %s/%d/%d", slot, Code(info), *reinterpret_cast<int*>(info + kCostume),
+			    *reinterpret_cast<int*>(info + kColour), f.chara.c_str(), f.costume, f.colour);
+			SetCode(info, f.chara.c_str());
+			if (f.costume) *reinterpret_cast<int*>(info + kCostume) = f.costume;
+			if (f.colour) *reinterpret_cast<int*>(info + kColour) = f.colour;
+		}
+	}
+	g_onlinePick(listener, edx, slot);
+}
+
+void AttachOnlinePicks() {
+	const OnlineBuild* online = FindOnlineBuild(g_build->name);
+	if (!online || !online->onlinePickDecide) return;
+	g_onlinePick = reinterpret_cast<OnlinePickFn>(Rebase(online->onlinePickDecide));
+	DetourAttach(reinterpret_cast<PVOID*>(&g_onlinePick), reinterpret_cast<PVOID>(OnlinePickHook));
+}
+
 void AttachFastBoot() {
 	g_fastBoot = fastboot::Enabled(getenv("SFXT_FAST_BOOT"));
 	Log("fastboot: %s", g_fastBoot ? "on" : "off");
@@ -1034,6 +1079,7 @@ void AttachMatchHooks() {
 	DetourAttach(reinterpret_cast<PVOID*>(&g_flowRow), reinterpret_cast<PVOID>(FlowRowHook));
 	AttachFastBoot();
 	AttachNotices();
+	AttachOnlinePicks();
 	lobby::AttachHooks();
 	g_requestCreate = reinterpret_cast<RequestCreateFn>(Rebase(g_build->versusRequestCreate));
 	g_charaInit = reinterpret_cast<CharaInitFn>(Rebase(g_build->charaInit));

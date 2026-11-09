@@ -84,8 +84,8 @@ struct Room {
 				if (other != seat) o.glue.OnMemberLobby(seat, true);
 		std::vector<int> readied;
 		for (auto& [seat, m] : machines) {
-			m.glue.OnLobby({true, 0}, now);
-			if (m.glue.TakeReady()) readied.push_back(seat);
+			m.glue.OnLobby(true);
+			if (m.glue.WantsReady()) readied.push_back(seat);
 		}
 		return readied;
 	}
@@ -121,8 +121,8 @@ void TwoMembersPlayTwoMatches() {
 	CHECK(picks[1] == r.Now().Find(1)->pick.partner);
 	CHECK(r.Glue(0).OwnPicks()[0] == r.Now().Find(0)->pick.point);
 	// Seat 1 is still on its way: nobody presses Ready yet.
-	r.Glue(0).OnLobby({true, 0}, r.now);
-	CHECK(!r.Glue(0).TakeReady());
+	r.Glue(0).OnLobby(true);
+	CHECK(!r.Glue(0).WantsReady());
 	CHECK((r.AllInLobby() == std::vector<int>{0, 1}));
 	// The game put the room's P1 (seat 0) on its side 1: its side-0 win is seat 1's, the room's side 2.
 	r.Battle(1, {{1, 0x3}, {0, 0xC}}, 0);
@@ -149,8 +149,8 @@ void ThreeMembersWinnerStays() {
 	for (int seat : {0, 1}) {
 		for (int other : {0, 1})
 			if (other != seat) r.Glue(seat).OnMemberLobby(other, true);
-		r.Glue(seat).OnLobby({true, 0}, r.now);
-		CHECK(!r.Glue(seat).TakeReady());
+		r.Glue(seat).OnLobby(true);
+		CHECK(!r.Glue(seat).WantsReady());
 		CHECK(!r.Glue(seat).AllInLobby());
 	}
 	// Only the fighters press it, never the watcher.
@@ -256,14 +256,14 @@ void WatcherLeavesBeforeTheReady() {
 	Room r(3);
 	r.ReadyAndStart();
 	r.Glue(0).OnMemberLobby(1, true);
-	r.Glue(0).OnLobby({true, 0}, r.now);
-	CHECK(!r.Glue(0).TakeReady()); // seat 2 is not in the lobby yet
+	r.Glue(0).OnLobby(true);
+	CHECK(!r.Glue(0).WantsReady()); // seat 2 is not in the lobby yet
 	r.Drop(2);
 	r.Run();
 	// The room keeps the match (a spectator gone is only left out of it): the fighters go on without it.
 	CHECK(r.Now().phase == Phase::Playing);
-	r.Glue(0).OnLobby({true, 0}, r.now);
-	CHECK(r.Glue(0).TakeReady());
+	r.Glue(0).OnLobby(true);
+	CHECK(r.Glue(0).WantsReady());
 }
 
 void NoBattleFails() {
@@ -282,20 +282,23 @@ void NoBattleFails() {
 	CHECK(!r.Glue(0).InBattle());
 }
 
-void ReadyAgainWhenNotTaken() {
+// The Ready is wanted for as long as the fighter is on the lobby screen and its battle has not planned (the caller
+// asks the game again every few seconds: the game takes it only once this machine leads its queue).
+void ReadyHeldUntilTheBattle() {
 	Room r(2);
 	r.ReadyAndStart();
 	CHECK((r.AllInLobby() == std::vector<int>{0, 1}));
-	r.Glue(0).OnLobby({true, 0}, r.now + RoomBattle::kReadyRetryMs - 1);
-	CHECK(!r.Glue(0).TakeReady());
-	r.Glue(0).OnLobby({true, 1}, r.now + RoomBattle::kReadyRetryMs);
-	CHECK(!r.Glue(0).TakeReady()); // it is Ready there
-	r.Glue(0).OnLobby({true, 0}, r.now + RoomBattle::kReadyRetryMs);
-	CHECK(r.Glue(0).TakeReady()); // it says Not Ready: again
-	r.Glue(0).OnLobby({true, -1}, r.now + 3 * RoomBattle::kReadyRetryMs);
-	CHECK(!r.Glue(0).TakeReady()); // not known: never twice
+	CHECK(r.Glue(0).WantsReady());
+	CHECK(r.Glue(0).WantsReady());
+	r.Glue(0).OnLobby(false); // off to the select: nothing to ask there
+	CHECK(!r.Glue(0).WantsReady());
+	r.Glue(0).OnLobby(true);
+	CHECK(r.Glue(0).WantsReady());
+	r.Glue(0).OnBattlePlan(1, {{0, 0x3}, {1, 0xC}});
+	CHECK(!r.Glue(0).WantsReady());
+	r.Glue(0).OnLobby(true);
+	CHECK(!r.Glue(0).WantsReady());
 }
-
 void DrawAndUnknownSide() {
 	Room r(2);
 	r.ReadyAndStart();
@@ -319,7 +322,7 @@ int main() {
 	MemberLeavesMidMatch();
 	WatcherLeavesBeforeTheReady();
 	NoBattleFails();
-	ReadyAgainWhenNotTaken();
+	ReadyHeldUntilTheBattle();
 	DrawAndUnknownSide();
 	std::puts("room battle: ok");
 	return 0;
