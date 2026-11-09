@@ -435,10 +435,10 @@ Two native entry points exist. Both are unproven end to end.
 | 5367 | XContentGetMarketplaceCounts | F | |
 | 5260 | XShowSigninUI | F | |
 | 5265 | XUserCheckPrivilege | I | §4 |
-| 5360 | XLiveContentCreateEnumerator | F | |
-| 5349 | XLiveProtectedVerifyFile | F | |
-| 5350 | XLiveContentCreateAccessHandle | F | |
-| 5355 | XLiveContentGetPath | F | |
+| 5360 | XLiveContentCreateEnumerator | I | §10a (AUDIO). The compat stub returned 1, which the DLC loader shows as ID_DLG_DLC_0001. |
+| 5349 | XLiveProtectedVerifyFile | F | §10a: the compat stub's S_OK is the answer the loader needs. |
+| 5350 | XLiveContentCreateAccessHandle | I | §10a (AUDIO) |
+| 5355 | XLiveContentGetPath | I | §10a (AUDIO) |
 | 5216 | XShowKeyboardUI | F | |
 | 5275 | XShowFriendsUI | F | |
 | 5206 | XShowMessagesUI | F | |
@@ -449,7 +449,7 @@ Two native entry points exist. Both are unproven end to end.
 | 5317 | XSessionWriteStats | S | §6 |
 | 5281 | XUserReadStats | F | Leaderboards stay empty. |
 | 2 | XWSACleanup | I | |
-| 5256 | XEnumerate | F (routed) | All enumerators are compat's. |
+| 5256 | XEnumerate | F (routed) | Content enumerators (5360) are Ember's; every other enumerator is compat's. |
 | 5286 | XUserCreateStatsEnumeratorByXuid | F | |
 | 5312 | XFriendsCreateEnumerator | F | |
 | 5276 | XUserSetProperty | I | §4 |
@@ -522,6 +522,41 @@ Two native entry points exist. Both are unproven end to end.
 
 Totals: **F 44** (one of them, XEnumerate, routed by handle), **I 58** (XCloseHandle
 routed), **S 11** (5315 is counted as S for now). 113 in all.
+
+Since AUDIO (2026-11-09): **F 41**, **I 61**, **S 11**. The three content ordinals moved from F to I (§10a), so the .def
+has 40 forwarders (XEnumerate is routed in code).
+
+## 10a. Content packages (package AUDIO)
+
+The GFWL exe's DLC loader (`CsSys::DownloadContentsWin32`, Community vtable `0xE4AE78`: start `0x5CED00`, update
+`0x5CEEA0`; Hex-Rays on `fix11.i64`) mounts the licence packs that unlock every DLC character, costume and colour. It
+calls, in order:
+
+1. `XUserGetSigninInfo(user, 1)`. An online XUID of 0 ends it with no content and no dialog (the compat stub's way).
+   Ember's online XUID is never 0, so the rest must be answered.
+2. `XLiveContentCreateEnumerator(32, info, &cb, &h)`, where `info` is version 1, mask 2, the user, and content type 2
+   at `+0x1C` (0x38 bytes). 18 (`ERROR_NO_MORE_FILES`) means no packs, which is fine. Any other failure shows
+   `ID_DLG_DLC_0001` "Your downloadable content could not be loaded properly" (FAST_BOOT_CHECK.md). The compat stub
+   returned 1.
+3. `XEnumerate(h, buf[0x400], cb, NULL, &ov)` must return 997, then `XGetOverlappedResult(&ov, &n, TRUE)` and the
+   32-byte `XLIVE_CONTENT_INFO` items (version, title, type, 20-byte content ID). An item with title 0 ends the list.
+   The loader closes `h` with Win32 `CloseHandle` (`0x5CEE5B`), so `h` is a kernel object.
+4. Per item: `XLivePBufferAllocate(28)` (compat); `XLiveContentCreateAccessHandle(user, item, 1, buf, 0, &a, NULL)`
+   must be 0; `XLivePBufferGetDWORD(buf, 0x18)` is the licence mask (`0x5CEFE5`); `XLiveContentGetPath(user, item,
+   path, &cch)` with `cch = 0x104`; `XLiveProtectedVerifyFile(a, 0, file)` on every file of `<path>\Content\` and on
+   `content.xbx` (compat: S_OK). Then `<path>\Content\` is mounted and its `dlc_dat_*.cfg` read. `a` is closed with
+   `XCloseHandle`.
+
+Ember answers from the player's own install, as XLLN did. Every folder of `<game>\XLiveLessNess\dlc\43430FA5\` with a
+`content.xbx` (UTF-16 INI, `[All]`: `ContentID`, `ContentPackageType`, `OfferingID`) is a package; the Community Fix
+v1.1 install has ten (`Pack_000-099` ... `Pack_900-999`). The licence mask is `0xFFFFFFFF` (XLLN's log: "license mask
+0xffffffff (no .LIC file, default)"). It goes into the compat stub's buffer through the compat stub's
+`XLivePBufferSetDWORD` (5021), and every dword of the 28 is written because the compat buffer is not zeroed.
+
+A test copy of the install needs its `XLiveLessNess` folder (a junction). Without it the game loads no DLC and shows no
+dialog. `xlive.log` lists the packages and each call (`content: ...`, `XLiveContentCreateEnumerator ...`,
+`XEnumerate content ...`, `XLiveContentCreateAccessHandle ...`, `XLiveContentGetPath ...`). On the first boot with the
+packs, the main menu shows a few `ID_DLG_UNL_*` notices (content just unlocked), once each.
 
 ---
 

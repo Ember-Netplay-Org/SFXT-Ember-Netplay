@@ -205,6 +205,32 @@ struct XSESSION_REGISTRATION_RESULTS {
 };
 static_assert(sizeof(XSESSION_REGISTRATION_RESULTS) == 8, "XSESSION_REGISTRATION_RESULTS");
 
+// Content packages (XLIVE_API §10a, package AUDIO). The game's DLC loader (CsSys::DownloadContentsWin32, Community
+// vtable 0xE4AE78) fills the retrieval info at C 0x5CED59 and reads 32-byte items back from XEnumerate (C 0x5CEEA0).
+constexpr size_t kContentIdSize = 20;
+struct XLIVE_CONTENT_INFO {
+	DWORD dwContentAPIVersion;   // 1
+	DWORD dwTitleID;             // the loader skips an item whose title is 0
+	DWORD dwContentType;         // 2: a DLC package (content.xbx ContentPackageType)
+	BYTE abContentID[kContentIdSize];
+};
+static_assert(sizeof(XLIVE_CONTENT_INFO) == 32, "XLIVE_CONTENT_INFO: the loader steps its items by 32 bytes");
+
+struct XLIVE_CONTENT_RETRIEVAL_INFO {
+	DWORD dwContentAPIVersion;   // +0x00: 1
+	DWORD dwRetrievalMask;       // +0x04: 2 (XLLN logged it as "mask 0x2" next to "type 0x2")
+	DWORD dwUserIndex;           // +0x08
+	DWORD dwReserved;            // +0x0C (guess: the XUID's alignment; the game leaves it 0)
+	XUID xuidUser;               // +0x10 (guess; 0 from the game)
+	DWORD dwTitleID;             // +0x18 (guess; 0 from the game, XLLN took its own title)
+	DWORD dwContentType;         // +0x1C: 2, the game's only content type
+	BYTE abReserved[0x18];       // the game zero-fills 0x38 bytes
+};
+static_assert(sizeof(XLIVE_CONTENT_RETRIEVAL_INFO) == 0x38, "XLIVE_CONTENT_RETRIEVAL_INFO");
+
+// XLivePBufferAllocate's buffer: the compat stub's (its own header), so only its PBuffer exports touch one.
+struct XLIVE_PROTECTED_BUFFER;
+
 // Passed through by calls Ember answers with a fixed result and never reads (XLIVE_API §10 "S"): opaque on purpose,
 // so no code can start depending on a layout nobody verified.
 struct XLIVE_INITIALIZE_INFO;

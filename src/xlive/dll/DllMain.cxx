@@ -6,6 +6,7 @@
 // loader lock, and teardown is left to process exit: XLiveUninitialize is the compat stub's (forwarded), the game
 // never unloads xlive.dll, and joining the link's thread from DLL_PROCESS_DETACH would deadlock on the loader lock.
 #include "Api.hxx"
+#include "Content.hxx"
 #include "Context.hxx"
 #include "DataDir.hxx"
 #include "Dll.hxx"
@@ -27,6 +28,7 @@ constexpr const wchar_t* kCompatDll = L"sfxt_xlive_compat.dll";
 constexpr const wchar_t* kLogFile = L"xlive.log";
 constexpr WORD kCompatXCloseHandle = 5251;
 constexpr WORD kCompatXEnumerate = 5256;
+constexpr WORD kCompatPBufferSetDword = 5021;   // the licence buffer the game allocates with the compat stub's 5016
 
 // The process's xlive, from XLiveInitializeEx to process exit.
 struct Runtime {
@@ -101,9 +103,11 @@ void LoadCompatRoutes() {
 		routes.enumerate = reinterpret_cast<decltype(routes.enumerate)>(
 			GetProcAddress(compat, MAKEINTRESOURCEA(kCompatXEnumerate)));
 		SetCompatRoutes(routes);
+		const auto setDword = reinterpret_cast<PBufferSetDwordFn>(GetProcAddress(compat, MAKEINTRESOURCEA(kCompatPBufferSetDword)));
+		ContentStore::Process().SetPBufferWriter(setDword);
 		if (context) {
-			context->log.Printf("compat sfxt_xlive_compat.dll close %d enumerate %d", routes.closeHandle ? 1 : 0,
-				routes.enumerate ? 1 : 0);
+			context->log.Printf("compat sfxt_xlive_compat.dll close %d enumerate %d pbuffer %d", routes.closeHandle ? 1 : 0,
+				routes.enumerate ? 1 : 0, setDword ? 1 : 0);
 		}
 	});
 }
