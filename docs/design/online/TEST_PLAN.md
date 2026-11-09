@@ -285,6 +285,8 @@ loss/delay, manual clock) in `tests/xlive/fake_transport.hxx`.
 | `SfxtDesyncSums` | the `sum <battle> <frame> <checksum>` exchange for 2-4 members (+ spectators): a checksum is final after `kFinalLag` (12), compared with every peer's, first mismatch reported once per battle, sums from an old battle ignored, a member that leaves mid-battle does not block the others |
 | `SfxtDelayChoice` | delay from pings for 2-4 peers (worst link), `SFXT_DELAY` override, the cap (today 4) |
 | `SfxtPacingWorstRift` | with 3 remote rifts the pacer follows the most-behind one; resets on a member leaving |
+| `SfxtFrameProfile` | HITCH: a battle frame's parts count only their own time (a resim inside ggpo_idle is the resim's), a part open across the update's end splits there, a new System starts with no frame, the slow-frame gate (20, then one per period), the `hitch:` line (BUILD_PLAN I10) |
+| `SfxtAsyncWriter` | HITCH: the log's writer thread: a stuck sink holds no caller, a full queue refuses and counts, a broken sink drops the rest, Drain on the caller's thread keeps the order with the thread's writes, jobs run once and after their bytes, Drain on the writer's own thread gives up instead of deadlocking |
 | `SfxtVerdictParse` | §5.7's log parser on fixture logs |
 
 ---
