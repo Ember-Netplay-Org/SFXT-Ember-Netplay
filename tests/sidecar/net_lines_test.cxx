@@ -34,6 +34,7 @@ void FormatsAsTheSpec() {
 	CHECK_EQ(FormatLine(BattleEndLine{7}), std::string("bend 7"));
 	CHECK_EQ(FormatLine(SumLine{{2, 41}, 360, 0x00ab12ef}), std::string("sum 2.41 360 00ab12ef"));
 	CHECK_EQ(FormatSumKey({5, 4294967295u}), std::string("5.4294967295"));
+	CHECK_EQ(FormatLine(BattleDoneLine{{0, 3}, 5084}), std::string("bdone 0.3 5084"));
 }
 
 void RoundTrips() {
@@ -42,6 +43,8 @@ void RoundTrips() {
 	CHECK(Parsed<BattleEndLine>(FormatLine(BattleEndLine{99})) == BattleEndLine{99});
 	const SumLine sum{{0, 1}, 10, 0xffffffffu};
 	CHECK(Parsed<SumLine>(FormatLine(sum)) == sum);
+	const BattleDoneLine done{{5, 4294967295u}, 4294967295u};
+	CHECK(Parsed<BattleDoneLine>(FormatLine(done)) == done);
 }
 
 void AcceptsAPrefixedMask() {
@@ -72,6 +75,13 @@ void RejectsMalformed() {
 	Rejected("sum 1.1 2");
 	Rejected("sum 1.1 2 0x3");          // the checksum has no prefix
 	Rejected("sum 1.1 2 123456789");
+	Rejected("bdone");
+	Rejected("bdone 1.1");
+	Rejected("bdone 1 2");               // no key dot
+	Rejected("bdone 6.1 2");             // seat out of range
+	Rejected("bdone 1.1 2 3");
+	Rejected("bdone 1.1 -2");
+	Rejected("bdone 1.1 2 ");
 	Rejected("Bslots 1 3");
 	Rejected("ping 123");               // the room's own lines share the channel
 }
