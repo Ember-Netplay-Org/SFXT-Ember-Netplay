@@ -1,7 +1,7 @@
 // Every ordinal Ember's xlive.dll answers itself (XLIVE_API §10 classes I and S, plus ordinal 8, D22), with the exact
 // Win32 parameter list, in the default calling convention. XC1 and XC2 implement them on Context::Current(); XD wraps
-// each in a __stdcall thunk whose parameter bytes are checked against the ordinal table (Ordinals.inc). The 44 F
-// ordinals are .def forwarders to sfxt_xlive_compat.dll and never reach this code (D23).
+// each in a __stdcall thunk whose parameter bytes are checked against the ordinal table (Ordinals.inc). The F
+// ordinals (40 since AUDIO) are .def forwarders to sfxt_xlive_compat.dll and never reach this code (D23).
 //
 // Frozen (BUILD_PLAN §5): a change here needs a plan update. The owner of each group is named on it.
 #pragma once
@@ -116,6 +116,15 @@ INT XSocketSend(SOCKET s, const char* buf, INT len, INT flags);                 
 INT XSocketSendTo(SOCKET s, const char* buf, INT len, INT flags, const sockaddr* to, INT tolen);      // 24
 INT XSocketWSAGetLastError();                                                                         // 27
 INT XWSAFDIsSet(SOCKET fd, fd_set* set);                                                              // 34
+
+// --- AUDIO: content packages (§10a): the DLC licence packs of the player's install (Content.hxx) ---
+DWORD XLiveContentCreateEnumerator(DWORD cItems, XLIVE_CONTENT_RETRIEVAL_INFO* pContentRetrievalInfo,
+	DWORD* pcbBuffer, HANDLE* phContent);                                                              // 5360
+HRESULT XLiveContentCreateAccessHandle(DWORD dwTitleId, XLIVE_CONTENT_INFO* pContentInfo,
+	DWORD dwLicenseInfoVersion, XLIVE_PROTECTED_BUFFER* pLicenseInfo, ULONG ulOffset, HANDLE* phAccess,
+	PXOVERLAPPED pOverlapped);                                                                         // 5350
+HRESULT XLiveContentGetPath(DWORD dwUserIndex, XLIVE_CONTENT_INFO* pContentInfo, WCHAR* pszPath,
+	DWORD* pcchPath);                                                                                  // 5355
 
 // --- XD: bring-up (§10, D24) ---
 HRESULT XLiveInitializeEx(XLIVE_INITIALIZE_INFO* pXii, DWORD dwTitleXLiveVersion);                    // 5297
