@@ -171,6 +171,7 @@ impaired once.
 | `bslots <n> <mask>` | at the first System::Update of a GGPO online battle | n = this machine's online-battle counter; mask (hex) = local human slots = `D+0x4C & D+0x50` as the original reset computed them (0 = spectator) |
 | `bend <n>` | battle System gone / Finish of the match | clears this sender's bslots |
 | `sum <key> <frame> <checksum>` | as today (final after `kFinalLag`) | `key = <ggpoHostSeat>.<host's n>`; compared with every other playing/spectating member |
+| `lobby open` | FLOW (2026-11-08): the room host's sidecar, once its auto lobby is open (`EndlessBattle Launch Init`), to every other member, and again to each member that comes up later | a guest's auto lobby searches only after its room host (seat 0) said it; forgotten when seat 0 goes down or the room is left. Not said once the host has left its lobby (`EndlessBattle Transit Prev`, or a row of ONLINE BATTLE, LIVE BATTLE or the main menu: LeftLobby); a guest told before keeps it (no retraction line). Mixed builds: an older sidecar ignores the line (BattleNet's ParseLine gives monostate); a newer guest with an older host never hears it, waits in ONLINE BATTLE (`lobby: Online Battle menu: waiting for the room host's lobby`), gives up after kGuestMenuMs (180 s), and the menu is the player's own throughout (OnMenuPoll returns None, so a manual Search works). No other bytes change |
 
 The battle plan (`PL` SlotMap):
 - It is ready when every up member other than self has sent a `bslots` newer than its last `bend`, or 5 s
@@ -214,6 +215,12 @@ The battle plan (`PL` SlotMap):
     - `e2e: battle <n> summary {"rollbacks":R,"deepest":D,"replayed":P,"held":H,"refused":X,"finals":C,"desync":-1|F,"slowest_ms":S,"ch3_inputs":I}`
   - native netcode: `net: native round <k> frame <f> checksum <c>` (mode-2 sums are taken only on confirmed frames, below D+0x60; last value per (k, f) wins as the fallback for a frame visited again)
   - kept unchanged: the existing `net:`, `DESYNC:` and `ggpo:` lines (TEST_PLAN §1.5)
+  - room to lobby (FLOW): `lobby: armed as host|guest: ...` · `lobby: main menu: LIVE Battle (...)` ·
+    `lobby: NetworkMode Init takes NM_OnlineBattle's row: ...` · `lobby: Online Battle menu: Create Endless lobby ...` |
+    `Search Endless ...` | `joining result 1 of <n>` · `lobby: in the Endless lobby as host|guest, <x> s after the room` ·
+    `lobby: gave up at <stage>: <why>` · `lobby: the host left the Endless lobby (<state> <kind> <message>): ...`  (the e2e
+    verdict waits for `lobby: in the Endless lobby`)
+  - computer rank (FLOW): `online: computer rank <old> -> <new> (not benchmarked|SFXT_BENCH_RANK)`
 - **xlive** (`<data>\xlive.log`), one line per online-ordinal call: `[<ms>] xlive: <Name> <args> -> <ret>`. The
   args are fixed for the lines tests wait on:
   - `XSessionCreate flags 0x%08x public %u private %u host %d`
@@ -241,6 +248,8 @@ The battle plan (`PL` SlotMap):
 | `SFXT_SEAT` | unset | xlive HELLO.requestedSeat (hub only) |
 | `SFXT_IMPAIR`, `SFXT_IMPAIR_SEED` | unset | passed to the bridge as `--impair`/`--seed` |
 | `SFXT_NATIVE_ONLINE` | 1 with Ember xlive | Match.cxx online item |
+| `SFXT_AUTO_LOBBY` | 1 | FLOW: after a native room is hosted or joined, the sidecar takes the player on to the Endless lobby; `0` leaves the walk to the player (or an e2e flow's presses) |
+| `SFXT_BENCH_RANK` | unset | a rank 1..5 written at the first main menu; unset, a never benchmarked game (rank 0) gets 1 "A" only with Ember's native online (Ember xlive and `SFXT_NATIVE_ONLINE` not 0; FLOW); on the game's own xlive (`SFXT_XLIVE=game`) it keeps 0 |
 | `SFXT_ONLINE_ROLLBACK` | 0 until M3 passes, then 1 | sidecar director override + GGPO |
 | `SFXT_SAVE_XUID` | `offline` | `online` leaves 0x7F92F9 unpatched (separate save per XUID; e2e instances) |
 | `SFXT_XLIVE` | `ember` | launcher: `game` = do not redirect the import (load the game folder's xlive.dll) |
@@ -443,8 +452,8 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
     - a 0x300-closed session is hidden;
     - the first call returns 122 and a size of at least the second call's need;
     - SearchByID works.
-  - `SfxtXliveQos` (pending is 0 at return; data round-trip; disabled sets flag 4; ServiceLookup writes the
-    pointer).
+  - `SfxtXliveQos` (pending is 0 at return; data round-trip; disabled sets flag 4; ServiceLookup fails and
+    clears the pointer: FLOW).
 - **Pass:** all green at `-L unit`; no test depends on wall-clock sleeps above 50 ms.
 - **Game:** no.
 
@@ -1023,6 +1032,51 @@ game's own Online Battle for the first time: `NetworkMode -> OnlineBattle`).
 - **ID_DLG_NET_0303** shows right after entering Online Battle: find its text and cause (dialog table, the
   xlive call or state before it) and answer it so the lobby opens.
 - **Tests.** Real game: room create -> lobby with no extra input, no benchmark dialog, no NET_0303.
+- **As built (FLOW, 2026-11-08).**
+  - **NET_0303.** Its text (`patch\ENG\ui\message_box\message_box.m4s`) is "Disconnected from Games for Windows -
+    LIVE." It is NetworkMode::RootEvent's `IOnlineStateListener` (subobject +0xBC, vftable C 0xE0CDB8) vf2 (C
+    0xAD0520 -> 0xAD01F0 with 1; vf1 is NET_0001), which then Transits `Prev`. `OnlineStateNotifier_XLive` (vftable
+    C 0xE42A7C) calls it from its tick (vf8, C 0x7A8210) when a check times out: the tick compares the time against
+    the timeout **before** it looks at the answer's `bFlags & 2`. ONLINE BATTLE's enter (C 0xA86A70, the call at
+    0xA86F5B) starts that check (vf3, C 0x7A82C0) with delay 0 and timeout 0, so with Ember's immediate "contacted"
+    service answer every tick after the start's own frame fired it. The cause is the answer existing at all: when
+    `XNetQosServiceLookup` (its only caller is 0x7A82C0) fails, the check is not armed. Ember's xlive now fails it
+    (`WSAEOPNOTSUPP`, no answer written; XLIVE_API §7). A lost room still shows as the sessions' TCP disconnects.
+  - **Benchmark rank.** `instance::RankToSeed`: at the first main menu a rank of 0 becomes 1 "A" (`SFXT_BENCH_RANK`
+    still wins; a player's own result stays). The game stores it with the screen-settings hash at its next save
+    (SAVES.md); `save.dat` is never written by Ember.
+  - **Room then lobby.** `LobbyFlow.hxx` (rules, `SfxtLobbyFlow`) and `OnlineLobby.cxx` (game side). Host or join in the
+    room overlay (or `SFXT_ROOM`) arms it; once seated the overlay closes, the main menu gets Confirm on LIVE Battle
+    when the cursor is known to be there (the overlay was opened from that item, or Down, Down, Confirm from Arcade at
+    the first main menu after boot; otherwise the player picks it), `NetworkMode Launch Init` takes the invitation
+    entry's `NM_OnlineBattle Launch Init` row (the LIVE BATTLE menu is skipped, as for an invitation), and in ONLINE
+    BATTLE (its poll task C 0xA84170 is hooked) the room host calls the menu's own IListener vf4 Create Endless and a
+    guest, after the host's `lobby open` line (I8), vf3 Search Endless and then vf10 with result 0, each with the
+    save's own Endless settings (save data +0x7C create, +0x6C search: what the windows pass when nothing is
+    changed; defaults C 0xB058F0). The menu's poll (0xA84170) Transits to `EndlessBattle` by itself once the session
+    exists. Community only (OnlineBuild's FLOW columns); `SFXT_AUTO_LOBBY=0` turns it off.
+  - **Verified (test PC, 2026-11-09, `D:\sfxt-re\tmp\e2e-runs\20261109-flow\testpc\run1`).** Fast boot, `SFXT_ROOM=host`,
+    no press after the boot's DLC notice: seated, Down, Down, Confirm, `NetworkMode Init takes NM_OnlineBattle's row`,
+    Create, `EndlessBattle Launch Init`; `lobby: in the Endless lobby as host, 22.6 s after the room` (shot `lobby.png`:
+    ENDLESS BATTLE, HOST, rank A). No `ID_DLG_WARNBENCH*`, no `ID_DLG_NET_0303` (`XNetQosServiceLookup -> 10045`).
+    That save already had rank A, so the 0 -> 1 default ran only in `SfxtSidecarInstance`. Not yet run: the overlay
+    path (Confirm on LIVE Battle) and a guest's search and join (needs two games: M1).
+  - **Review fixes (FLOW, 2026-11-09).** The room host's flow leaves `InLobby` for `LeftLobby` on the lobby's own
+    `EndlessBattle Transit Prev` (`Leave this lobby?` Yes, `ID_DLG_NOB_0100`, which starts on No) or on any row of a
+    screen outside the lobby's subtree (`OnlineBattle`, `OnlineBattleMenu`, `NetworkMode`, `NM_OnlineBattle`,
+    `NetworkMenu`, `MainMenu`), so it stops saying `lobby open`; a new room arms it again. The flow is armed in
+    `StartNativeRoom` once its bridge runs (the overlay's Host/Join and `SFXT_ROOM`; not a direct room or a failed
+    spawn) and ended in `NetLeave` (also a lost peer's leave). The default computer rank needs Ember's native online.
+    The menu pad masks (Confirm 0x40, Back 0x80, Up/Down, the d-pad 0xF) are defined once, in `MenuPad.hxx`.
+    The guest's finder read was checked in fix11.i64: SessionFinder_XLive (vftable C 0xE417F8) vf7 is C 0x5CDC70
+    `lea eax,[ecx+8]; retn` (thiscall, no hidden return pointer), and the game's own vf10 (C 0xA83E00) reads begin at
+    +0 and end at +4 of its result, 4-byte session pointers: what `FinderResults` reads. Mixed builds: see I8.
+  - **Verified (test PC, 2026-11-09, `D:\sfxt-re\tmp\e2e-runs\20261109-flowfix\testpc\run3`).** `SFXT_ROOM=host`: armed
+    from `StartNativeRoom`, in the Endless lobby 22.7 s after the room; Back, Up, Confirm gave `flow: EndlessBattle
+    Transit Prev` and `lobby: the host left the Endless lobby (EndlessBattle Transit Prev)`. Seen on the way (run1,
+    run2), not FLOW's: Room.cxx's legacy `AutoRoom` still reads `SFXT_ROOM=host` and, about 2400 frames after boot,
+    opens a legacy room over the native boot room (`room: hosting`); its `NetHost` restarts the bridge, which then
+    fails (`AddrInUse`), and the room is left. Any `SFXT_ROOM` run longer than ~40 s meets it.
 
 #### AUDIO: missing voices and audio problems (owner report, DEV, 2026-11-08 22:20)
 - **Seen.** Audio issues and missing voices in the SC2 smoke instance on DEV

@@ -18,11 +18,22 @@ namespace {
 // .text, 32-48 bytes): titlePressWait, dialogOpen, the countdown window, and padDevices (C 0x7C9A40, the getter whose
 // `mov eax, 11CB7FCh` returns the list; S 0x7CE650, `mov eax, 11D1A24h`) and padAssign (C 0x7A5420 / S 0x7A5C90,
 // called by PadPressed C 0x7A5B10 / S 0x7A6380 at C 0x7A5C1A).
+// The room to lobby columns (FLOW, 2026-11-08), Community only, in fix11.i64 (flow-fix11.i64 copy): the poll 0xA84170
+// is the task MenuEvent's enter (0xA86A70, MenuEvent vftable 0xE1147C slot 54) registers under "CHECK", Hex-Rays
+// (its Transit "RankedMatch"/"EndlessBattle"/"JumbleBattle" by session), `retn 4`; the IListener vftable 0xE11574 by
+// RTTI (MenuEvent+0x84), whose slots 3, 4 and 10 are 0xA85780, 0xA864D0 and 0xA83E00 (each `retn 4`; vf4 calls the
+// create 0xA86150 with esi = listener - 0x84); 0xA864D0 reads the save data through 0x4089B0 (`mov ecx, eax`, then
+// 0x542410 copies [ecx+10h]) and copies its argument to the save's +0x7C (0x42D090, the 0x32-byte create settings);
+// 0xA85780 copies its 16 bytes to the save's +0x6C; the save defaults (0xB058F0) set both. 0xAF6960 is RX2's
+// SessionSystem getter (ADDRESSES.md of.ss.get); 0xA83E00 reads the finder's results through [AF6960()+16D0h]->vf7
+// (0x5CDC70 lea eax,[ecx+8]; retn: thiscall, no hidden return pointer; {begin, end} at +0/+4 of its result, 4-byte
+// session pointers; OnlineLobby.cxx kFinderResults, re-read for the FLOW review on 2026-11-09).
+// Steam: not ported (0).
 constexpr OnlineBuild kOnlineBuilds[] = {
 	{"Steam", 0x56CB04, 0x56CB09, 0x7FE4F9, 0xE3EFEC, 0x828230, 0x8287F0, 0x827900, 0x11C7814, 0x9FBFD0, 0x9FC83F, 0x9E4C60, 0x7CE650,
-	 0x7A5C90},
+	 0x7A5C90, 0, 0, 0, 0},
 	{"Community Fix v1.1", 0x56C654, 0x56C659, 0x7F92F9, 0xE39FBC, 0x823040, 0x823600, 0x822710, 0x11C1614, 0x9F7870, 0x9F80DF,
-	 0x9E03A0, 0x7C9A40, 0x7A5420},
+	 0x9E03A0, 0x7C9A40, 0x7A5420, 0xA84170, 0xE11574, 0x4089B0, 0xAF6960},
 };
 
 } // namespace

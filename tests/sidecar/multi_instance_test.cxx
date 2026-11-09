@@ -121,6 +121,13 @@ void TableRows() {
 	CHECK_EQ(steam->dialogOpen, static_cast<uintptr_t>(0x9E4C60));
 	CHECK_EQ(steam->padDevices, static_cast<uintptr_t>(0x7CE650));
 	CHECK_EQ(steam->padAssign, static_cast<uintptr_t>(0x7A5C90));
+	// Room to lobby (FLOW): Community only; Steam's zeros keep the feature off there.
+	CHECK_EQ(community->menuEventPoll, static_cast<uintptr_t>(0xA84170));
+	CHECK_EQ(community->menuListenerVftable, static_cast<uintptr_t>(0xE11574));
+	CHECK_EQ(community->saveDataManager, static_cast<uintptr_t>(0x4089B0));
+	CHECK_EQ(community->sessionSystem, static_cast<uintptr_t>(0xAF6960));
+	CHECK_EQ(steam->menuEventPoll, uintptr_t{0});
+	CHECK_EQ(steam->sessionSystem, uintptr_t{0});
 	CHECK(FindOnlineBuild("Retail 1.0") == nullptr);
 	CHECK(FindOnlineBuild(nullptr) == nullptr);
 }

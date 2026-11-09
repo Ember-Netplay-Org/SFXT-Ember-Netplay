@@ -176,6 +176,8 @@ void EnterVersus();
 // The sidecar's room overlay opens (the main menu's online item, the result screen).
 void OpenRoomOverlay();
 void CloseRoomOverlay();
+// The room overlay is open (it has the controls).
+bool RoomOverlayOpen();
 // A room match reached its result screen: the room takes over again (Room.cxx).
 void RoomMatchOver();
 // The opponent of room match match is gone (its session disconnected, or the peer never loaded it):

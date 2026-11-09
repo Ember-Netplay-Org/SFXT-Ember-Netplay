@@ -161,7 +161,6 @@ public:
 	// Allocates an XNQOS that is complete at return (cxnqosPending 0); free it with QosRelease.
 	INT QosLookup(UINT count, const XNADDR* const* addresses, const XNKID* const* ids, XNQOS** out) const;
 	static INT QosRelease(XNQOS* qos);
-	static XNQOS* ServiceQos();
 
 	// --- for tests and the log ---
 	std::optional<LocalSession> SessionOf(HANDLE h) const;
