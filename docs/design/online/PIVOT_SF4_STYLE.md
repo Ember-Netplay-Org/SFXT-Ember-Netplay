@@ -15,3 +15,6 @@ First focus: **GGPO rollback on the game's built-in online battle hooks**, rollb
   stays, spectators), driving the game's online battle underneath; until then FLOW walks the game's
   online menus automatically. The `fix/ROOM` branch (room model + V2 screens) is kept for that step.
 - Reviews: at milestones and before a release, not per package.
+
+## Clarified 2026-11-09 (owner)
+'Like SF4 Ember' means SF4 Ember's own UI: the main Online Play screen, Public/Private rooms, Settings and the controller interface, in the SFxT red palette, with SF4 Ember's full-width table layout in rooms (not the narrow rectangles the SFxT room drew). The battle stays on the game's online hooks with GGPO (SC2), rollback only; FLOW stays hidden underneath. Focus: rooms and matches with 2, 3 and 4 players (1v1 with a line, and 2v2 with four humans). Spectating later unless the code already exists.
