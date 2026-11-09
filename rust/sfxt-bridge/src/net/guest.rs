@@ -499,11 +499,17 @@ async fn resolve(target: &str) -> Result<iroh::EndpointAddr, Box<dyn Error>> {
 
 pub(super) async fn join(args: NetArgs) -> Result<(), Box<dyn Error>> {
     let target = resolve(args.target.as_deref().unwrap_or_default()).await?;
+    log(&format!(
+        "dialing {} at {} direct address(es) from the ticket, and by address lookup",
+        target.id.fmt_short(),
+        target.ip_addrs().count()
+    ));
     let endpoint = quic_link::endpoint(args.local).await?;
     let conn = tokio::time::timeout(CONNECT_TIMEOUT, endpoint.connect(target, quic_link::ALPN))
         .await
         .map_err(|_| "the host did not answer")??;
     log(&format!("connected: {}", quic_link::describe(&conn)));
+    quic_link::watch_paths(conn.clone(), "the host".to_owned(), log);
     let (local, tcp) = Local::bind(args.link, args.base).await?;
     let guest = Arc::new(Guest {
         st: Mutex::new(GuestState {

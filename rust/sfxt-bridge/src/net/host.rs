@@ -308,6 +308,11 @@ impl Host {
     async fn guest(self: Arc<Self>, conn: Connection) {
         let conn_id = conn.stable_id();
         log(&format!("guest connected: {}", quic_link::describe(&conn)));
+        quic_link::watch_paths(
+            conn.clone(),
+            format!("guest {}", conn.remote_id().fmt_short()),
+            log,
+        );
         let oversize = Arc::new(AtomicBool::new(false));
         self.lock().conns.insert(
             conn_id,
@@ -518,7 +523,7 @@ pub(super) async fn host(args: NetArgs) -> Result<(), Box<dyn Error>> {
     ));
     let code = Arc::new(OnceLock::new());
     if !args.local {
-        tokio::spawn(short_code(endpoint.id().to_string(), code.clone()));
+        tokio::spawn(short_code(endpoint.clone(), code.clone()));
     }
 
     let accept = endpoint.clone();
@@ -565,14 +570,16 @@ fn host_command(host: &Arc<Host>, line: &str) {
     }
 }
 
-/// Host: a random short code for the ticket, stored again every RENEW while it hosts.
-async fn short_code(ticket: String, slot: Arc<OnceLock<String>>) {
+/// Host: a random short code for the ticket, stored again every RENEW while it hosts, each time
+/// with the endpoint's direct addresses as they are then (a ticket like the one printed).
+async fn short_code(endpoint: Endpoint, slot: Arc<OnceLock<String>>) {
     let code = short::random_code();
     let keys = match short::derive(code.clone()).await {
         Ok(keys) => keys,
         Err(e) => return emit(&format!("CODE-ERROR {}", e.reason())),
     };
     loop {
+        let ticket = quic_link::ticket(&endpoint, false);
         match short::publish(&keys, &ticket).await {
             Ok(()) if slot.set(code.clone()).is_ok() => {
                 emit(&format!("CODE {}", short::display_code(&code)))
