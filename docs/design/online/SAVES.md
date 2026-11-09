@@ -180,6 +180,8 @@ instances anyway.
   - a DllMain log line `sidecar: documents <path>|player`.
 
   Until the plan takes it, E2H uses Recipe B.
+  - **Done (UNLOCK, 2026-11-09):** `SFXT_DOCUMENTS=instance` and the line `sidecar: documents <path>|player` (I10,
+    I11); the harness uses Recipe A with a seed made by a test instance's first start (NOTICES.md §5).
 - `D:\sfxt-re\tmp\e2e-runs\20261108-rx3-saves\golden-rank1\` was made from a copy of the owner's
   own save. It is evidence for runs 7-9b only, and **must not be used as an e2e seed**.
 

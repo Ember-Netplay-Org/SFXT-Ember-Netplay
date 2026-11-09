@@ -293,6 +293,38 @@ void Budgets() {
 	CHECK(guest.stage() == Stage::GaveUp);
 }
 
+// UNLOCK: the main menu's budget starts when it first takes input; before that its notices run (one may wait for the
+// player), and the flow answers them in the stages it owns the main menu's pads.
+void MainMenuBudgetFromReady() {
+	Flow f;
+	f.Arm(Role::Host, 0);
+	CHECK(f.AnswersNotices()); // from the title on (a room asked for at boot)
+	CHECK_EQ(f.MainMenuFrame(true, false, false, Cursor::Arcade), 0u); // seated; the notices still run
+	CHECK(f.stage() == Stage::MainMenu);
+	CHECK(f.AnswersNotices());
+	f.TakeNotes();
+	f.Tick(kMainMenuMs - 1);
+	CHECK(!HasNote(f.TakeNotes(), "takes no input"));
+	f.Tick(kMainMenuMs); // one line once the wait is long, no deadline
+	CHECK(HasNote(f.TakeNotes(), "lobby: the main menu takes no input after 30.0 s"));
+	CHECK(f.stage() == Stage::MainMenu);
+	f.Tick(10 * kMainMenuMs);
+	CHECK(f.stage() == Stage::MainMenu); // no deadline before the main menu takes input
+	CHECK(!HasNote(f.TakeNotes(), "takes no input")); // one note per stage
+	CHECK_EQ(f.MainMenuFrame(true, true, false, Cursor::Arcade), kDown); // its first ready frame, at 10 * kMainMenuMs
+	f.Tick(11 * kMainMenuMs);
+	CHECK(f.stage() == Stage::MainMenu);
+	f.Tick(11 * kMainMenuMs + 1);
+	CHECK(f.stage() == Stage::GaveUp);
+	CHECK(!f.AnswersNotices());
+	// Once LIVE Battle is chosen the notices are the player's again.
+	Flow g;
+	g.Arm(Role::Guest, 0);
+	CHECK_EQ(NextPress(g, Cursor::OnlineItem), kConfirm);
+	CHECK(g.OnFlowRow("MainMenu", "Transit", "Network", 10) == nullptr);
+	CHECK(!g.AnswersNotices());
+}
+
 void RearmAfterLeave() {
 	Flow f = AtOnlineBattle(Role::Host);
 	f.Arm(Role::Guest, 5000); // one at a time
@@ -322,6 +354,7 @@ int main() {
 	RearmAfterLeave();
 	HostLeavingItsLobbyStopsAnnouncing();
 	MainMenuPadStages();
+	MainMenuBudgetFromReady();
 	std::puts("SfxtLobbyFlow: ok");
 	return 0;
 }

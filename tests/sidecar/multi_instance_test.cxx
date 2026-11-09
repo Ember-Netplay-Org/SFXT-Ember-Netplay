@@ -137,6 +137,11 @@ void TableRows() {
 	CHECK_EQ(steam->replayIoVftable, static_cast<uintptr_t>(0xE4047C));
 	CHECK_EQ(steam->replayCodecVftable, static_cast<uintptr_t>(0xE4AB44));
 	CHECK_EQ(steam->replayDirectorVftable, static_cast<uintptr_t>(0xE3F32C));
+	// The notices (UNLOCK, NOTICES.md): both builds, so a missed initializer shows as 0 here.
+	CHECK_EQ(community->dialogManager, static_cast<uintptr_t>(0x40C6B0));
+	CHECK_EQ(community->mainMenuReady, static_cast<uintptr_t>(0x9F2A30));
+	CHECK_EQ(steam->dialogManager, static_cast<uintptr_t>(0x4168A0));
+	CHECK_EQ(steam->mainMenuReady, static_cast<uintptr_t>(0x9F7190));
 	CHECK(FindOnlineBuild("Retail 1.0") == nullptr);
 	CHECK(FindOnlineBuild(nullptr) == nullptr);
 }

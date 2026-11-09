@@ -8,7 +8,8 @@ Runs one e2e scenario/cell with N real game instances on this PC and judges it (
    DEV's desktop lock for a game on this PC and, in two-machine scenarios (two-pc), the other machine's lock, checks
    that machine too and copies its instances' packages there (TestPc.psm1).
 2. Builds out\e2e\<stamp>-<scenario>[-<cell>]\ : the package per instance, sfxt.env, plan.json, provenance.json,
-   artifacts.json; -SaveRecipe runs per instance (RX3/M1: a seeded save, so no first start is needed).
+   artifacts.json; each instance's Documents folder starts from the save seed (matrix.json saveSeed or -SaveSeed;
+   NOTICES.md), so no first start and no unlock notice is needed; -SaveRecipe runs per instance.
 3. Starts the hub (hub scenarios), then each instance through the launcher, and runs every instance's flow
    (matrix.json preflight + flows\<role>-<flow>.flow) until the end or the first failure.
 4. Stops only the processes it started, collects dumps, writes results.json, and runs Test-E2eVerdict.ps1.
@@ -32,6 +33,7 @@ param(
     [string]$OutDir,                        # default out\e2e
     [string]$Stamp = (Get-Date -Format 'yyyyMMdd-HHmmss'),
     [hashtable]$ExtraEnv = @{},             # extra sfxt.env values for every instance
+    [string]$SaveSeed,                      # each instance's Documents to start from; default matrix.json saveSeed, 'none' = a first start
     [scriptblock]$SaveRecipe,               # param($Instance, $Plan, $Run): runs once per instance before any launch
     [string]$Matrix = (Join-Path $PSScriptRoot 'matrix.json'),
     [switch]$DryRun,
@@ -56,7 +58,11 @@ if (-not $DryRun) {
     Test-E2ePreflight -Matrix $m -Plan $plan -GameDir $GameDir
     $flows = Get-E2eFlows -Matrix $m -Plan $plan -FlowDir (Join-Path $PSScriptRoot 'flows')
 }
-New-E2eRunFolder -Plan $plan -Run $run -Package $pkg -SaveRecipe $SaveRecipe
+# A dry run lists the folders only: it neither needs nor copies the seed.
+$seed = if ($DryRun) { $null } else { Resolve-E2eSaveSeed -Matrix $m -Plan $plan -SaveSeed $SaveSeed }
+$plan['saveSeed'] = $seed
+if (-not $DryRun) { Write-Host "save seed: $(if ($seed) { $seed } else { 'none (a first start)' })" }
+New-E2eRunFolder -Plan $plan -Run $run -Package $pkg -SaveSeed $seed -SaveRecipe $SaveRecipe
 Write-E2eArtifacts -Run $run -Plan $plan -Package $pkg
 if ($DryRun) {
     Get-E2eRunListing -Run $run | Write-Host
@@ -79,7 +85,7 @@ try {
     foreach ($lock in $locks) { Enter-E2eLock -Path $lock -Owner "Invoke-E2e $($plan.scenario) $run"; $held += $lock }
     if ($remote) {
         Test-E2eRemotePreflight -Matrix $m -Plan $plan
-        Publish-E2eRemote -Plan $plan -Run $run
+        Publish-E2eRemote -Plan $plan -Run $run -SaveSeed $seed
         $io = [E2eTwoPcIo]::new($run, $plan, $GameDir, $startMode)
     } else {
         $io = [E2eLiveIo]::new($run, $plan, $GameDir, $startMode)
