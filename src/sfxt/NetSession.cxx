@@ -160,6 +160,22 @@ int NetSession::WorstPingMs() const {
 	return worst;
 }
 
+bool NetSession::FirstInputsIn(int localFrame) const {
+	if (!session_ || Spectating()) return false;
+	for (int handle : LiveRemoteHandles()) {
+		GGPONetworkStats stats{};
+		if (!GGPO_SUCCEEDED(ggpo_get_network_stats(session_, handle, &stats))) return false;
+		if (stats.timesync.local_frames_behind - stats.network.ping * 60 / 1000 + localFrame < 0) return false;
+	}
+	return true;
+}
+
+bool NetSession::StartGateHolds(net::StartGate& gate, uint32_t nowMs, int fallbackPingMs) const {
+	if (Spectating() || !gate.Stepped() || gate.Open()) return false;
+	const int ping = WorstPingMs();
+	return !gate.MayStep(nowMs, FirstInputsIn(1), ping > 0 ? ping : fallbackPingMs);
+}
+
 int NetSession::SpectatorBacklog() const {
 	int frames = 0;
 	if (!session_ || !Spectating() || !GGPO_SUCCEEDED(ggpo_get_spectator_backlog(session_, &frames))) return 0;
