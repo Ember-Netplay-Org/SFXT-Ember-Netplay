@@ -98,6 +98,7 @@ about 110 ms round trip → 4), not 2, and `net: 15 s: ping a..b` shows that rou
 | `ggpo: CHECKSUM MISMATCH …` l.1275 | GGPO's own check failed |
 | `net: 15 s: ping a..b ms, delay d, R rollbacks (deepest D), F frames replayed, H held, slowest frame X ms, rift r` l.1174 | per-window counters |
 | `net: holding frame, ggpo code …` l.1579 | stall |
+| `net: start gate open after <ms> ms, <n> frames held (one way <ms> ms, every first input in\|timed out)` | an online fighter's second GGPO frame, stepped with the other fighters' (SKEW, §4.3); its frames are not `held` |
 | `ggpo: event <code>` l.1444 | GGPO events (disconnect = 6/7/8 etc.) |
 | `match: test press <mask>` l.465 | a press-file press was taken |
 
@@ -290,6 +291,7 @@ loss/delay, manual clock) in `tests/xlive/fake_transport.hxx`.
 | `SfxtDesyncSums` | the `sum <battle> <frame> <checksum>` exchange for 2-4 members (+ spectators): a checksum is final after `kFinalLag` (12), compared with every peer's, first mismatch reported once per battle, sums from an old battle ignored, a member that leaves mid-battle does not block the others |
 | `SfxtDelayChoice` | delay from pings for 2-4 peers (worst link), `SFXT_DELAY` override, the cap (today 4) |
 | `SfxtPacingWorstRift` | with 3 remote rifts the pacer follows the most-behind one; resets on a member leaving |
+| `SfxtStartGate` | the online battle's start gate (`net/StartGate.hxx`, SKEW): the second frame waits for every remote fighter's first input and one one-way trip; two machines whose FIGHT comes 0 to 2000 ms apart at 0 to 150 ms one way step within one frame of each other (without the gate: 3 or more apart); the timeout and the capped ping. Its GGPO rows are `SfxtNetSessionStartSkew*` (staggered starts on real sessions: ≤ 1 frame apart, depth within the cell's bound from frame 0; `…NoGate` shows the old start ≥ 4 frames apart; `…LostFirstInput` drops the first input each way: ≤ ceil(L·60/1000) + 2 frames apart, opened on the inputs) |
 | `SfxtVerdictParse` | §5.7's log parser on fixture logs |
 
 ---
@@ -339,13 +341,28 @@ peer's frame delay, `lossBump = 1 if loss > 0 else 0`.
 |---|---|
 | Desync | **zero**: no `DESYNC:`, no `ggpo: CHECKSUM MISMATCH`; offline, every frame whose `net: final frame` checksum appears in ≥ 2 logs has one value; ≥ 95 % of battle frames/10 have a final checksum in every fighting peer's log; spectators' checksums equal the players' |
 | Completion | every instance logs the match over (§5.6) for every match; same winner and round score in every log; wall time ≤ 1.5x the unimpaired run's (≤ 2.5x when `held` is expected) |
-| Rollback depth | max `deepest` ≤ min(8, max(0, L + J − d) + 2 + lossBump) |
+| Rollback depth | max `deepest` ≤ min(8, max(0, L + J − d) + 2 + lossBump), over the whole battle, its first frames included (see the start below) |
 | Rollback exercised | if L + J > d: total rollbacks > 0 (else the run is invalid, not passed) |
 | Held frames (stalls) | if L + J ≤ d + 6: held ≤ 0.5 % of battle frames after the first 120 battle frames; else "expect held": held > 0 allowed, no `DISCONNECTED` event, completion bound above |
 | Refused rollbacks | 0 (`g_netRefused`; guess: treat any as a correctness hole until shown otherwise) |
 | Disconnects | none, except in the disconnect scenarios, where the remaining members must return to the lobby (xlive log `XSessionModify` after the drop) and keep playing |
 | Process health | no crash (`*.dmp` in the data dir, Sentry event, exit before the end); slowest frame > 50 ms outside loading is a warning, not a failure (4 instances share one GPU) |
 | Bridge | `STATS` measured delay/loss within the model's ±10 % (impaired runs only), proving the shim really ran |
+
+**The battle's start (decision, SKEW, 2026-11-09).** The first 120 battle frames are **not** exempt from the depth bound.
+The two-PC M3 run (cell 50-10-1) broke it only there: each machine steps GGPO from its own FIGHT, the guest's came
+first, it ran into the prediction limit, held 20 frames and stayed ~3 frames ahead (`timesync, 3 frames ahead at frame
+23`), which gave 6-deep rollbacks against a bound of 5 in the first 15 s, and 4 or less after. That rift is a defect,
+not noise: an exemption would hide it, and players feel it as the first exchanges of every battle popping. It is fixed at the
+source instead: every fighter holds its second GGPO frame (the start gate, `net/StartGate.hxx`) until every remote
+fighter's first input has arrived and one one-way trip (half GGPO's worst round trip) has passed since its own first
+frame, so the last machine to reach FIGHT waits one trip and the others open as its first input lands: all step the
+second frame together (`SfxtNetSessionStartSkew*`: ≤ 1 frame apart, depth within the cell's bound from frame 0).
+The gate's wait is not counted as `held` (no input is refused; it is logged as `net: start gate open …`), and the held
+criterion keeps its 120-frame grace for the prediction holds of the first round trips. Known residual: a fighter's
+first input lost on the way arrives with its next frame's, so the machine waiting for it opens up to a one-way trip and
+a frame late; the pacer repays that rift (at 1 % loss, about one two-machine start in fifty). If an e2e cell still breaks the bound at the start,
+that is a finding, not an exemption.
 
 ---
 

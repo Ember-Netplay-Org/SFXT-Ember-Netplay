@@ -10,6 +10,7 @@
 #include "net/DelayChoice.hxx"
 #include "net/PadPack.hxx"
 #include "net/SessionLayout.hxx"
+#include "net/StartGate.hxx"
 #include "net/WorstRift.hxx"
 
 // The GGPO session of one online battle (BUILD_PLAN §3 SC2), opened from its SessionLayout: a fighting machine starts
@@ -60,6 +61,17 @@ public:
 	std::vector<net::RiftSample> RiftSamples() const;
 	// The largest round trip GGPO measured to a live remote fighter, -1 when none is known.
 	int WorstPingMs() const;
+	// Player: every live remote fighter's first input has arrived here (net::StartGate's wait). localFrame: GGPO's frame
+	// count, the frames this machine has stepped. Per remote, its last input in is
+	// local_frames_behind - ping * 60 / 1000 + localFrame (-1 before any), inverting UdpProtocol::SetLocalFrameNumber
+	// (the pinned fork c88b667; the ping and the advantage are both written within one DoPoll). A remote whose stats
+	// cannot be read counts as not in.
+	bool FirstInputsIn(int localFrame) const;
+	// The sidecar's start-gate step (NetplayFrame), one call for it and the GGPO test: true while `gate` holds this
+	// player's second frame. Off a player session, before the first frame or once open: false. Else the gate decides
+	// from FirstInputsIn(1) (GGPO's frame count is exactly 1 while gated) and the worst round trip, `fallbackPingMs`
+	// (the bridge's) while GGPO has none.
+	bool StartGateHolds(net::StartGate& gate, uint32_t nowMs, int fallbackPingMs) const;
 	// Spectator: confirmed frames received and not played yet (0 elsewhere or when unknown).
 	int SpectatorBacklog() const;
 

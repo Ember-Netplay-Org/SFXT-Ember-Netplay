@@ -51,6 +51,7 @@
 #include "net/DelayChoice.hxx"
 #include "net/DirectorOverride.hxx"
 #include "net/SoundStubs.hxx"
+#include "net/StartGate.hxx"
 #include "OnlineBattle.hxx"
 #include "OnlineLobby.hxx"
 #include "Sfxt.hxx"
@@ -883,6 +884,9 @@ sf4e::pacing::PacingController g_pacer;
 double g_paceShiftMs;   // lengthen the next frame by this much (FrameLimitHook)
 double g_paceAppliedMs; // what the hook really lengthened since the last battle frame
 bool g_netStalled;      // the last battle frame was held for the peer
+// An online battle's fighters step their second GGPO frame together (net/StartGate.hxx): this machine holds it until
+// every remote fighter's first input is in and one one-way trip has passed since its own first frame.
+net::StartGate g_startGate;
 // The opponent is gone: why, for DrawOverlay to close the room (outside GGPO's callbacks).
 const char* g_peerLost;
 const char* g_peerLostShown; // the same, on the HUD for a while after (g_peerLostAt)
@@ -1307,6 +1311,7 @@ struct OnlineNet {
 		DWORD updatedAt = 0; // 0: no update yet
 		int logged = 0;
 	} updateGap;
+	int bridgePingMs = -1; // the worst median round trip the bridge measured to a fighter at the session's open (-1 none)
 
 	bool Open() const { return active && session.IsOpen(); }
 	// Stopped at the battle's result (net::BattleTeardown, Finished or Closed): the battle is simulated no more, the outro
@@ -1317,6 +1322,7 @@ struct OnlineNet {
 		session.Close();
 		active = failed = false;
 		number = spectatorFrame = stallsAtStart = refusedAtStart = deepest = 0;
+		bridgePingMs = -1;
 		selfSeat = -1;
 		portBase = 0;
 		rift.Reset();
@@ -1836,6 +1842,7 @@ void ResetForSession(int match) {
 	g_pacer.riftGain = 2.0 / 120.0;
 	g_paceShiftMs = g_paceAppliedMs = 0;
 	g_netStalled = false;
+	g_startGate.Reset();
 	g_syncWaitSince = 0;
 	++g_netSession;
 	g_sessionMatch = match;
@@ -2017,6 +2024,26 @@ int NetplayFrame(void* systemPtr) {
 		return 0;
 	};
 	g_netStalled = false;
+	// The start gate (a fighter of an online battle, before its second frame): a held frame, not a stall. The pacer drops
+	// its samples as after a stall (nothing advances meanwhile, so they are stale); the hold is not counted as held, and the
+	// HUD says it waits only past half a second (a member still loading).
+	if (g_online.Open()) {
+		// Half a second at 60 fps: past it the HUD says the battle waits (a member still loading).
+		constexpr int kGateQuietFrames = 30;
+		const bool waiting = g_startGate.Stepped() && !g_startGate.Open();
+		// Without a round trip from GGPO yet (a FIGHT right at the synchronisation), the bridge's (DelayChoice's worst
+		// median) stands in.
+		if (g_online.session.StartGateHolds(g_startGate, net::GateNowMs(), g_online.bridgePingMs)) {
+			g_netStalled = true;
+			if (g_startGate.Held() > kGateQuietFrames) g_netHeldAt = GetTickCount();
+			SyncSounds();
+			g_netStepping = false;
+			return 0;
+		}
+		if (waiting && g_startGate.Open())
+			Log("net: start gate open after %u ms, %d frames held (one way %u ms, %s)", g_startGate.OpenedAfterMs(), g_startGate.Held(),
+			    g_startGate.OneWayMsAtOpen(), g_startGate.Opened() == net::StartGate::Why::Aligned ? "every first input in" : "timed out");
+	}
 	static const bool bot = getenv("SFXT_BOT") != nullptr;
 	// Outside a running round the game ignores the pads; sending none keeps the remote's
 	// predictions right there, so no rollback reaches back into a KO or an intro, whose
@@ -2052,6 +2079,7 @@ int NetplayFrame(void* systemPtr) {
 	SyncSounds();
 	g_netStepping = false;
 	g_netStepped = true;
+	g_startGate.OnStepped(net::GateNowMs());
 	return result;
 }
 
@@ -2234,6 +2262,7 @@ bool OpenOnlineSession(const net::BattlePlan& plan) {
 	g_online.countsAtStart = g_ggpoCounts;
 	g_online.stallsAtStart = g_netStalls;
 	g_online.refusedAtStart = g_netRefused;
+	g_online.bridgePingMs = d.worstMedianMs.value_or(-1);
 	g_netStatus = "synchronizing...";
 	static constexpr const char* kDelaySources[] = {"SFXT_DELAY", "room", "auto", "no ping"};
 	std::vector<int> machines;
