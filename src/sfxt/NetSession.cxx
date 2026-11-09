@@ -166,6 +166,17 @@ int NetSession::SpectatorBacklog() const {
 	return (std::max)(frames, 0);
 }
 
+std::vector<int> NetSession::LinkedSeats() const {
+	std::vector<int> seats;
+	for (const auto& [handle, remote] : remotes_) seats.push_back(remote.seat);
+	return seats;
+}
+
+int NetSession::SeatOf(GGPOPlayerHandle handle) const {
+	const auto it = remotes_.find(handle);
+	return it == remotes_.end() ? -1 : it->second.seat;
+}
+
 NetSession::Lost NetSession::OnDisconnected(GGPOPlayerHandle handle) {
 	Lost lost;
 	const auto it = remotes_.find(handle);

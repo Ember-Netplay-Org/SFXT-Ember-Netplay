@@ -1,6 +1,7 @@
 // The end of a GGPO online battle (BattleTeardown, I8 `bdone`): the result is decided at the first final frame that
 // counts the match, every member stops stepping GGPO at that frame plus the final lag whatever it predicted before,
-// and the session closes only once every other member has passed the result (or is gone, or the grace is over).
+// and the session closes only once every other member has passed the result (or is gone, or, for a member GGPO no
+// longer hears or never linked, the grace is over).
 // BattleNet carries the lines between several machines over an in-memory bus, as EmberNet does.
 #include "net/BattleNet.hxx"
 #include "net/BattleTeardown.hxx"
@@ -146,6 +147,97 @@ void GraceEndsTheWaitForASilentMember() {
 	CHECK(t.PollClose(stoppedAt + BattleTeardown::kGraceMs) == std::optional<CloseWhy>(CloseWhy::Grace));
 }
 
+// Stopped at clock 1000 + 312 (PlayTo) with the result at 300, members as given, the ones listed linked.
+BattleTeardown StoppedWith(std::vector<int> members, std::vector<int> linked) {
+	BattleTeardown t;
+	t.Begin(kKey, 0, members);
+	for (int seat : linked) t.Link(seat);
+	CHECK(PlayTo(t, 400, 300));
+	return t;
+}
+constexpr uint32_t kStoppedAt = 1000 + 312;
+
+// TEARDOWN2 (M3 two-PC cell 150-30-3): the host closed on the grace while the guest, which GGPO still heard, was behind
+// it. A linked member GGPO hears is waited for past the grace, until it is done.
+void ALinkedMemberStillHeardIsWaitedFor() {
+	BattleTeardown t = StoppedWith({0, 1}, {1});
+	CHECK(!t.PollClose(kStoppedAt + BattleTeardown::kGraceMs));
+	CHECK(!t.PollClose(kStoppedAt + BattleTeardown::kGraceMs + 15000));
+	CHECK_EQ(t.MembersText(), std::string("1 waiting"));
+	t.OnPeerDone(1, {kKey, 312});
+	CHECK(t.PollClose(kStoppedAt + 30000) == std::optional<CloseWhy>(CloseWhy::AllDone));
+}
+
+// A linked member that went quiet (GGPO's connection interrupted) gets the grace from then; heard again, it is waited
+// for again. GGPO's disconnect (gone) normally comes first.
+void ALinkedMemberQuietForTheGraceIsLetGo() {
+	BattleTeardown t = StoppedWith({0, 1}, {1});
+	const uint32_t quietAt = kStoppedAt + 20000;
+	t.OnPeerQuiet(1, quietAt);
+	CHECK_EQ(t.MembersText(), std::string("1 quiet"));
+	CHECK(!t.PollClose(quietAt + BattleTeardown::kGraceMs - 1));
+	t.OnPeerHeard(1); // resumed
+	CHECK(!t.PollClose(quietAt + BattleTeardown::kGraceMs + 1));
+	t.OnPeerQuiet(1, quietAt + 12000);
+	t.OnPeerQuiet(1, quietAt + 13000); // the first silence counts
+	CHECK(!t.PollClose(quietAt + 12000 + BattleTeardown::kGraceMs - 1));
+	CHECK(t.PollClose(quietAt + 12000 + BattleTeardown::kGraceMs) == std::optional<CloseWhy>(CloseWhy::Grace));
+}
+
+// Quiet since before the stop: the grace still counts from the stop, never from earlier.
+void QuietBeforeTheStopCountsFromTheStop() {
+	BattleTeardown t;
+	t.Begin(kKey, 0, {0, 1});
+	t.Link(1);
+	t.OnPeerQuiet(1, 500);
+	CHECK(PlayTo(t, 400, 300));
+	CHECK(!t.PollClose(kStoppedAt + BattleTeardown::kGraceMs - 1));
+	CHECK(t.PollClose(kStoppedAt + BattleTeardown::kGraceMs) == std::optional<CloseWhy>(CloseWhy::Grace));
+}
+
+// Quiet is only for a linked member (its silence is GGPO's to judge); one GGPO does not link this machine to keeps the
+// grace from the stop. With one linked member heard, nothing closes.
+void UnlinkedMembersKeepTheGraceFromTheStop() {
+	BattleTeardown t = StoppedWith({0, 1, 4}, {1});
+	t.OnPeerQuiet(4, kStoppedAt); // not linked: ignored
+	CHECK_EQ(t.MembersText(), std::string("1 waiting, 4 waiting"));
+	CHECK(!t.PollClose(kStoppedAt + BattleTeardown::kGraceMs)); // 1 is heard
+	t.OnPeerDone(1, {kKey, 312});
+	CHECK(t.PollClose(kStoppedAt + BattleTeardown::kGraceMs) == std::optional<CloseWhy>(CloseWhy::Grace)); // 4 never heard
+}
+
+// TEARDOWN2 review (F-TD2-1): a spectator does not link its host (GGPO's spectator backend never says the host went
+// quiet, so a linked host would hold the wait to kMaxWaitMs). Unlinked, the host closes on the grace from the stop.
+void AnUnlinkedMemberClosesOnTheGraceFromTheStop() {
+	BattleTeardown t = StoppedWith({0, 2}, {});
+	t.OnPeerQuiet(2, kStoppedAt + 1000); // not linked: ignored
+	t.OnPeerHeard(2);
+	CHECK_EQ(t.MembersText(), std::string("2 waiting"));
+	CHECK(!t.PollClose(kStoppedAt + BattleTeardown::kGraceMs - 1));
+	CHECK(t.PollClose(kStoppedAt + BattleTeardown::kGraceMs) == std::optional<CloseWhy>(CloseWhy::Grace));
+}
+
+// A member heard but never done is bounded too.
+void TheLongestWaitIsBounded() {
+	BattleTeardown t = StoppedWith({0, 1}, {1});
+	CHECK(!t.PollClose(kStoppedAt + BattleTeardown::kMaxWaitMs - 1));
+	CHECK(t.PollClose(kStoppedAt + BattleTeardown::kMaxWaitMs) == std::optional<CloseWhy>(CloseWhy::Limit));
+	CHECK(t.State() == Phase::Closed);
+	CHECK(!t.PollClose(kStoppedAt + BattleTeardown::kMaxWaitMs + 1));
+}
+
+// A member behind another that stopped: AnyPeerDone (the sidecar logs a battle that ends before its own stop then).
+void AnyPeerDoneOnceAnotherStopped() {
+	BattleTeardown t;
+	t.Begin(kKey, 0, {0, 1, 2});
+	CHECK(!t.AnyPeerDone());
+	t.OnPeerDone(2, {{2, 6}, 312}); // another battle's
+	CHECK(!t.AnyPeerDone());
+	t.OnPeerDone(2, {kKey, 312});
+	CHECK(t.AnyPeerDone());
+	t.End();
+	CHECK(!t.AnyPeerDone());
+}
 // The members as the sidecar's teardown lines name them: seat@frame, seat gone, seat waiting, in plan order.
 void MembersTextNamesEachMember() {
 	BattleTeardown t;
@@ -241,6 +333,41 @@ void AMemberThatLeavesTheRoomIsGone() {
 	CHECK(bus.nets[0].Teardown().PollClose(1501) == std::optional<CloseWhy>(CloseWhy::AllDone));
 }
 
+// TEARDOWN2 review (F-TD2-4): a peer's bend for this battle (its System is gone) makes it gone from the teardown; a bend
+// for another battle number (an older one) changes nothing.
+void ABendForThisBattleIsGone() {
+	Bus bus({0, 1});
+	for (size_t i = 0; i < 2; ++i) bus.nets[i].OnMembers(0, bus.All());
+	bus.Send(0, bus.nets[0].Begin(0, 0, 3, 0x1, 0x3));
+	bus.Send(1, bus.nets[1].Begin(0, 1, 9, 0x2, 0x3)); // seat 1's own counter: 9
+	bus.Deliver();
+	CHECK(bus.nets[0].Poll(0).state == PlanState::Ready);
+	CHECK(PlayTo(bus.nets[0].Teardown(), 400, 300));
+	CHECK(bus.nets[0].OnLine(1, FormatLine(BattleEndLine{8}))); // an older battle's bend
+	CHECK(bus.nets[0].OnLine(1, FormatLine(BattleEndLine{3}))); // this machine's number, not seat 1's
+	CHECK_EQ(bus.nets[0].Teardown().MembersText(), std::string("1 waiting"));
+	CHECK(!bus.nets[0].Teardown().PollClose(1500)); // stopped at clock 1000 + 312 (PlayTo)
+	bus.Send(1, bus.nets[1].End()); // bend 9
+	bus.Deliver();
+	CHECK_EQ(bus.nets[0].Teardown().MembersText(), std::string("1 gone"));
+	CHECK(bus.nets[0].Teardown().PollClose(1501) == std::optional<CloseWhy>(CloseWhy::AllDone));
+}
+
+// The same bend before this machine's stop: the member is no longer waited for.
+void ABendBeforeTheStopIsNotWaitedFor() {
+	Bus bus({0, 1});
+	for (size_t i = 0; i < 2; ++i) bus.nets[i].OnMembers(0, bus.All());
+	bus.Send(0, bus.nets[0].Begin(0, 0, 3, 0x1, 0x3));
+	bus.Send(1, bus.nets[1].Begin(0, 1, 9, 0x2, 0x3));
+	bus.Deliver();
+	CHECK(bus.nets[0].Poll(0).state == PlanState::Ready);
+	bus.Send(1, bus.nets[1].End());
+	bus.Deliver();
+	CHECK(bus.nets[0].Teardown().Waiting().empty());
+	CHECK(PlayTo(bus.nets[0].Teardown(), 400, 300));
+	CHECK(bus.nets[0].Teardown().PollClose(1313) == std::optional<CloseWhy>(CloseWhy::AllDone));
+}
+
 } // namespace
 
 int main() {
@@ -252,9 +379,18 @@ int main() {
 	ClosesWhenEveryOtherMemberIsDone();
 	AGoneMemberIsNotWaitedFor();
 	GraceEndsTheWaitForASilentMember();
+	ALinkedMemberStillHeardIsWaitedFor();
+	ALinkedMemberQuietForTheGraceIsLetGo();
+	QuietBeforeTheStopCountsFromTheStop();
+	UnlinkedMembersKeepTheGraceFromTheStop();
+	AnUnlinkedMemberClosesOnTheGraceFromTheStop();
+	TheLongestWaitIsBounded();
+	AnyPeerDoneOnceAnotherStopped();
 	MembersTextNamesEachMember();
 	EndForgetsTheBattle();
 	BattleNetCarriesTheDoneLines();
 	AMemberThatLeavesTheRoomIsGone();
+	ABendForThisBattleIsGone();
+	ABendBeforeTheStopIsNotWaitedFor();
 	return 0;
 }
