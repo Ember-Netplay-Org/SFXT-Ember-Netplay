@@ -2,8 +2,11 @@
 // is put in the game's folder. The game is, in order: the path given (an SFTK.exe or its folder,
 // as `--game <folder>` or a bare argument), the SFTK.exe beside this launcher (drop-in use, the
 // Community build), or the Steam library that has app 209120. SfxtSidecar.dll, GGPO.dll and
-// sfxt-bridge.exe sit beside this launcher. Steam must be running and own the game, the same as
-// launching it normally.
+// sfxt-bridge.exe sit beside this launcher. Nothing here waits for Steam: the Community Fix v1.1
+// SFTK.exe (fc1d9604) imports no steam_api.dll and runs without Steam (several instances at once on
+// the test PC, each from its own copy: --game); only Steam's own SFTK.exe needs Steam running and
+// owning the game, the same as launching it normally (the Steam lookup below is used only when no
+// --game and no SFTK.exe beside the launcher name the game).
 //
 // Before the start it lines the game data up with the Ember SFxT Patch (patch\manifest.json beside it,
 // docs/design/patch/EMBER_PATCH.md): a quick check, and when files differ, the overlay (patch\overlay)
