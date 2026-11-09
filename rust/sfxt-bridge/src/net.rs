@@ -18,7 +18,11 @@
 //!   delayed or dropped, stream operations (open answer, data, FIN) are delayed in order per
 //!   destination. Opening a stream is not delayed.
 //! - RTT: the host measures each guest's hop (QUIC `rtt()` on the selected path) every
-//!   second; the router tells each receiver the sum of both hops.
+//!   second; the router tells each receiver the sum of both hops. Every bridge also probes
+//!   every other member through the real path, impairment included (`probe.rs`, DELAY), and
+//!   that round trip replaces the hop sum in the MEMBER frames its own xlive gets (the host:
+//!   in the router, for its xlive and for each guest's view of the host), and is printed
+//!   once a second as `RTT <seat> <ms>` (I5).
 //! - The host leaving (stdin closed) closes every connection. A guest that loses its host
 //!   prints `MEMBER 0 down` (and every other member down), tells its xlive, and exits after
 //!   2 s. Every mode prints `STATS` at exit.
@@ -46,6 +50,7 @@ use crate::link::{
 use crate::local::{
     emit, fine_timers, impair_command, write_loop, LinkId, Local, LocalSink, Ordered, Shaper, Write,
 };
+use crate::probe::{self, Probe, Rtts};
 use crate::quic_link::{
     self, NetDatagram, NetKind, Role, StreamEvent, StreamOp, StreamOpen, CLOSE_LEFT, OPEN_HEADER,
 };
@@ -154,17 +159,49 @@ fn class(kind: NetKind) -> DatagramClass {
     match kind {
         NetKind::Vdp => DatagramClass::Vdp,
         NetKind::Udp => DatagramClass::Udp,
-        NetKind::Ggpo => DatagramClass::Ggpo,
+        // Probes are shaped by `Shaper::probe`, which decides them as GGPO.
+        NetKind::Ggpo | NetKind::Probe => DatagramClass::Ggpo,
     }
 }
 
-/// The I2 datagram kind of an I3 one (GGPO has none: it goes to the sidecar).
+/// The I2 datagram kind of an I3 one (GGPO has none: it goes to the sidecar; a probe is the
+/// bridge's own and is answered before this is asked).
 fn link_kind(kind: NetKind) -> Option<DatagramKind> {
     match kind {
         NetKind::Vdp => Some(DatagramKind::Vdp),
         NetKind::Udp => Some(DatagramKind::Udp),
-        NetKind::Ggpo => None,
+        NetKind::Ggpo | NetKind::Probe => None,
     }
+}
+
+/// A probe datagram from `src` (generation `src_gen`) to `dst`.
+fn probe_datagram(src: u8, dst: u8, src_gen: u8, probe: Probe) -> Bytes {
+    NetDatagram {
+        kind: NetKind::Probe,
+        src,
+        dst,
+        src_gen,
+        src_port: 0,
+        dst_port: 0,
+    }
+    .encode(&probe.encode())
+}
+
+/// Runs `tick` every `PROBE_EVERY` and `report` every fourth tick (once a second).
+fn spawn_probes<T: Send + Sync + 'static>(it: Arc<T>, tick: fn(&Arc<T>), report: fn(&Arc<T>)) {
+    tokio::spawn(async move {
+        let mut every = tokio::time::interval(probe::PROBE_EVERY);
+        every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut n = 0u64;
+        loop {
+            every.tick().await;
+            tick(&it);
+            n += 1;
+            if n.is_multiple_of(4) {
+                report(&it);
+            }
+        }
+    });
 }
 
 fn net_kind(kind: DatagramKind) -> Option<NetKind> {

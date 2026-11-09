@@ -10,6 +10,7 @@
 //! - `quic_link`: the I3 bridge-to-bridge wire over Iroh QUIC.
 //! - `net`: `sfxt-bridge host|join --base`, the room over the internet (or `--local`).
 //! - `impair`: the I7 impairment model.
+//! - `probe`: the bridges' round trip between members over the real (impaired) path.
 //! - `legacy`: the forced-room bridge (`host <udp_port>`, `join`, `list`, `!pair`), kept
 //!   unchanged until package R5, with its short codes and public list.
 
@@ -21,6 +22,7 @@ pub mod legacy;
 pub mod link;
 pub mod local;
 pub mod net;
+pub mod probe;
 pub mod quic_link;
 #[rustfmt::skip]
 mod rooms;

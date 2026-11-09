@@ -1,7 +1,7 @@
 //! The guest bridge (see `net.rs`): its xlive's control frames pass through to the host, its
 //! TCP_* frames become streams on the one hop, and its datagrams go out one per destination.
 use super::*;
-use crate::route::printable;
+use crate::route::{printable, RTT_RESEND_MS};
 
 struct GuestState {
     shaper: Shaper,
@@ -20,6 +20,10 @@ struct GuestState {
     next_key: u64,
     /// Set when this bridge leaves or its host is gone: the end is under way.
     ending: bool,
+    /// The round trips from this guest's seat to each other member, probed end to end.
+    rtts: Rtts,
+    /// The rtt this bridge last gave its xlive per member seat (MEMBER), to resend on a move.
+    told: [Option<u16>; MAX_MEMBERS],
 }
 
 /// A virtual TCP connection of this guest's xlive.
@@ -80,6 +84,8 @@ impl Guest {
         st.members.clear();
         st.streams.clear();
         st.queues.clear();
+        st.rtts.clear();
+        st.told = [None; MAX_MEMBERS];
         self.local.unbind_all_ggpo();
     }
 
@@ -116,10 +122,31 @@ impl Guest {
     }
 
     /// A control frame from the host, for the session of `writer`.
-    fn host_frame(self: &Arc<Self>, writer: &mpsc::UnboundedSender<Write>, frame: Frame) {
+    fn host_frame(self: &Arc<Self>, writer: &mpsc::UnboundedSender<Write>, mut frame: Frame) {
         let mut st = self.lock();
         if !st.control.as_ref().is_some_and(|w| w.same_channel(writer)) {
             return;
+        }
+        // A member up, as the host tells it, with the round trip this guest measured to it in
+        // place of the host's hop sum.
+        if let Frame::Member(m) = &mut frame {
+            let me = st.me.map(|me| me.0);
+            if usize::from(m.seat) < MAX_MEMBERS && Some(m.seat) != me {
+                let changed = st
+                    .members
+                    .get(&m.seat)
+                    .is_none_or(|p| !p.up || p.gen != m.gen);
+                if !m.up || changed {
+                    // Gone, or a new member at that seat: what was measured was someone else's.
+                    st.rtts.forget(m.seat);
+                }
+                if m.up {
+                    if let Some(ms) = st.rtts.rtt(m.seat, Instant::now()) {
+                        m.rtt_ms = ms;
+                    }
+                }
+                st.told[usize::from(m.seat)] = m.up.then_some(m.rtt_ms);
+            }
         }
         match &frame {
             Frame::Seat(s) => {
@@ -357,9 +384,19 @@ impl Guest {
         let Some((h, payload)) = NetDatagram::parse(bytes) else {
             return;
         };
-        let st = self.lock();
+        let mut st = self.lock();
         let from_member = Self::up(&st, h.src).is_some_and(|m| m.gen == h.src_gen);
         if st.me.map(|me| me.0) != Some(h.dst) || !from_member {
+            return;
+        }
+        if h.kind == NetKind::Probe {
+            match Probe::parse(payload) {
+                Some(Probe::Ping(stamp)) => self.send_probe(&mut st, h.src, Probe::Pong(stamp)),
+                Some(Probe::Pong(stamp)) => {
+                    st.rtts.pong(h.src, stamp, Instant::now());
+                }
+                None => {}
+            }
             return;
         }
         match link_kind(h.kind) {
@@ -373,6 +410,63 @@ impl Guest {
                 payload,
             ),
             None => self.local.deliver_ggpo(h.src, payload),
+        }
+    }
+
+    /// A probe from this guest's seat to a member, impaired here as its GGPO would be (the
+    /// host relays one for another guest unimpaired, as it relays GGPO).
+    fn send_probe(&self, st: &mut GuestState, dst: u8, probe: Probe) {
+        let Some((seat, gen)) = st.me else {
+            return;
+        };
+        if let Some(due) = st.shaper.probe(seat, dst) {
+            send_at(
+                &self.conn,
+                probe_datagram(seat, dst, gen, probe),
+                due,
+                &self.oversize,
+            );
+        }
+    }
+
+    /// Every `PROBE_EVERY`: a ping to every other member that is up.
+    fn probe_tick(self: &Arc<Self>) {
+        let mut st = self.lock();
+        let Some((seat, _)) = st.me.filter(|_| !st.ending) else {
+            return;
+        };
+        let stamp = st.rtts.stamp(Instant::now());
+        let others: Vec<u8> = st
+            .members
+            .values()
+            .filter(|m| m.up && m.seat != seat)
+            .map(|m| m.seat)
+            .collect();
+        for dst in others {
+            self.send_probe(&mut st, dst, Probe::Ping(stamp));
+        }
+    }
+
+    /// Every second: the I5 RTT line for every member measured, and a MEMBER to the xlive
+    /// for each whose round trip moved by `RTT_RESEND_MS` or more since it was told.
+    fn report(self: &Arc<Self>) {
+        let mut st = self.lock();
+        if st.ending || st.me.is_none() {
+            return;
+        }
+        for (seat, ms) in st.rtts.all(Instant::now()) {
+            let Some(m) = Self::up(&st, seat).cloned() else {
+                continue;
+            };
+            emit(&probe::line(seat, ms));
+            let told = &mut st.told[usize::from(seat)];
+            if told.is_some_and(|t| t.abs_diff(ms) < RTT_RESEND_MS) {
+                continue;
+            }
+            *told = Some(ms);
+            let m = Member { rtt_ms: ms, ..m };
+            st.members.insert(seat, m.clone());
+            self.to_xlive(&st, &Frame::Member(m));
         }
     }
 
@@ -516,6 +610,8 @@ pub(super) async fn join(args: NetArgs) -> Result<(), Box<dyn Error>> {
             queues: HashMap::new(),
             next_key: 0,
             ending: false,
+            rtts: Rtts::default(),
+            told: [None; MAX_MEMBERS],
         }),
         local: local.clone(),
         conn: conn.clone(),
@@ -532,6 +628,7 @@ pub(super) async fn join(args: NetArgs) -> Result<(), Box<dyn Error>> {
         }
     });
     tokio::spawn(guest.clone().host_gone());
+    spawn_probes(guest.clone(), Guest::probe_tick, Guest::report);
     local.start(tcp, guest.clone());
     emit(&format!("LINK {}", local.port));
 
