@@ -18,3 +18,5 @@ First focus: **GGPO rollback on the game's built-in online battle hooks**, rollb
 
 ## Clarified 2026-11-09 (owner)
 'Like SF4 Ember' means SF4 Ember's own UI: the main Online Play screen, Public/Private rooms, Settings and the controller interface, in the SFxT red palette, with SF4 Ember's full-width table layout in rooms (not the narrow rectangles the SFxT room drew). The battle stays on the game's online hooks with GGPO (SC2), rollback only; FLOW stays hidden underneath. Focus: rooms and matches with 2, 3 and 4 players (1v1 with a line, and 2v2 with four humans). Spectating later unless the code already exists.
+
+EMBER-UI (2026-11-09): SF4 Ember's shell over SFxT's room is in (BUILD_PLAN "EMBER-UI"), with what the netcode side must provide: the room's pump every frame, a started match as the next online battle and its result back, Ember's screens as a curtain while FLOW walks the game's menus.

@@ -1,0 +1,470 @@
+#include "EmberOnline.hxx"
+
+#include <ui/MenuNavigation.hxx>
+
+#include <algorithm>
+#include <cstring>
+#include <utility>
+
+namespace sfxt::ember {
+namespace E = sf4e::room;
+namespace net = sf4e::netplay;
+using sf4e::ui::ShellAction;
+
+namespace {
+
+constexpr E::MemberId IdOf(int member) { return member < 0 ? 0 : static_cast<E::MemberId>(member + 1); }
+// Ember's round times (common/RoomRules.hxx RoundTimes) end in 9999, its "no time limit"; SFxT's timer 0 is that.
+constexpr std::uint16_t kNoTimeLimit = 9999;
+
+std::string NameOf(const EmberNetMember& m) {
+	const std::string name(m.name, strnlen(m.name, sizeof m.name));
+	return name.empty() ? "Player" : name;
+}
+
+// Until the game's own select hands the room the picks (the netcode side's, BUILD_PLAN I12), each seat shows a team
+// of its own, so a 2v2 side never has one fighter twice (StartBlocker SameFighter).
+room::Pick SeatPick(int seat) {
+	static const char* const teams[room::kMaxMembers][2] = {{"RYU", "KEN"}, {"KAZ", "JIN"}, {"GKI", "JRI"}, {"NIN", "KIN"}, {"CDY", "GUY"}, {"BOB", "YOS"}};
+	const auto& t = teams[(std::max)(0, seat) % room::kMaxMembers];
+	return {{t[0], 0, 0}, {t[1], 0, 0}};
+}
+
+bool Offered(const int (&values)[3], int value) { return std::find(std::begin(values), std::end(values), value) != std::end(values); }
+bool Offered(const int (&values)[4], int value) { return std::find(std::begin(values), std::end(values), value) != std::end(values); }
+
+} // namespace
+
+E::Rules TableRules(const room::Rules& rules) {
+	E::Rules t;
+	t.format = static_cast<E::SetFormat>(std::clamp(rules.firstTo, 1, room::kMaxFirstTo));
+	t.rotation = static_cast<E::RotationMode>(rules.rotation);
+	t.roundCount = static_cast<std::uint8_t>(rules.rounds);
+	t.roundTime = rules.timer == 0 ? kNoTimeLimit : static_cast<std::uint16_t>(rules.timer);
+	t.teams = rules.mode == room::Mode::Pairs;
+	// The game's own select screen has no editions, and its result screen its own rematch.
+	t.editionSelect = false;
+	t.instantRematch = false;
+	return t;
+}
+
+room::Rules RoomRules(const E::Rules& table, const room::Rules& current) {
+	room::Rules r = current;
+	// SFxT's room always rotates after a set: "no set length" keeps the set it had.
+	if (table.format != E::SetFormat::Unlimited) r.firstTo = static_cast<int>(table.format);
+	r.rotation = static_cast<room::Rotation>(table.rotation);
+	if (Offered(room::kRoundCounts, table.roundCount)) r.rounds = table.roundCount;
+	const int timer = table.roundTime == kNoTimeLimit ? 0 : table.roundTime;
+	if (Offered(room::kTimers, timer)) r.timer = timer;
+	r.mode = table.teams ? room::Mode::Pairs : room::Mode::Singles;
+	return r.Valid() ? r : current;
+}
+
+E::Snapshot SnapshotOf(const room::State& s, int self) {
+	E::Snapshot snap;
+	snap.revision = s.revision;
+	snap.capacity = static_cast<std::uint8_t>(room::kMaxMembers);
+	snap.tableCount = 1;
+	snap.host = IdOf(room::kHostId);
+	snap.localMember = IdOf(self);
+	snap.delayPolicy = s.rules.delay == room::DelayPolicy::Own ? E::DelayPolicy::Own : E::DelayPolicy::Shared;
+	if (const room::Member* host = s.Find(room::kHostId)) snap.name = host->name + "'s room";
+
+	E::Table& t = snap.tables[0];
+	t.id = 0;
+	t.revision = s.revision;
+	t.rules = TableRules(s.rules);
+	t.matchGeneration = s.matches;
+	const auto& seats = s.table.seats;
+	const int open = room::SeatsIn(s.rules.mode);
+	t.p1 = IdOf(seats[0]);
+	t.p2 = IdOf(seats[1]);
+	if (s.rules.mode == room::Mode::Pairs) t.partners = {IdOf(seats[2]), IdOf(seats[3])};
+	for (int member : s.table.line) t.queue.push_back(IdOf(member));
+	t.score[0] = static_cast<std::uint32_t>(s.table.score[0]);
+	t.score[1] = static_cast<std::uint32_t>(s.table.score[1]);
+
+	const bool playing = s.phase == room::Phase::Playing && s.match;
+	bool full = true;
+	for (int side = 0; side < 2; ++side) {
+		bool sideReady = true, anyone = false;
+		for (int seat = side; seat < open; seat += 2) {
+			const room::Member* m = seats[seat] == room::kNoMember ? nullptr : s.Find(seats[seat]);
+			if (!m) { full = false; sideReady = false; continue; }
+			anyone = true;
+			sideReady = sideReady && m->ready;
+			if (seat == side) t.inputDelay[side] = static_cast<std::uint8_t>(m->delay);
+		}
+		t.ready[side] = anyone && sideReady;
+	}
+	t.phase = playing ? E::TablePhase::Playing : !full ? E::TablePhase::Idle : t.ready[0] && t.ready[1] ? E::TablePhase::Ready
+	                                                                                                    : E::TablePhase::Waiting;
+	for (std::size_t i = 0; i < s.members.size(); ++i) {
+		const room::Member& m = s.members[i];
+		E::Member e;
+		e.id = IdOf(m.id);
+		e.name = m.name;
+		e.host = m.id == room::kHostId;
+		e.joinOrder = i + 1;
+		e.selectedDelay = e.frozenDelay = static_cast<std::uint8_t>(m.delay);
+		e.setsWon = static_cast<std::uint16_t>(m.wins);
+		e.setsLost = static_cast<std::uint16_t>(m.losses);
+		const int seat = s.SeatOf(m.id);
+		if (seat >= 0) {
+			e.table = 0;
+			e.seat = static_cast<std::int8_t>(room::SideOfSeat(seat));
+			e.status = playing && s.match->Fights(m.id) ? E::MemberStatus::Playing : m.ready ? E::MemberStatus::Ready : E::MemberStatus::Seated;
+			if (m.streak > 0 && m.streak > static_cast<int>(t.streak)) { t.streakHolder = e.id; t.streak = static_cast<std::uint32_t>(m.streak); }
+		} else if (s.PlaceOf(m.id) >= 0) {
+			e.status = E::MemberStatus::Queued;
+		} else if (m.compatible && m.role == room::Role::Watch) {
+			e.status = E::MemberStatus::Watching;
+			t.spectators.push_back(e.id);
+		}
+		snap.members.push_back(std::move(e));
+	}
+	// While a match runs, everyone not fighting watches it (a GGPO spectator), the line included.
+	if (playing)
+		for (int member : s.match->spectators)
+			if (std::find(t.spectators.begin(), t.spectators.end(), IdOf(member)) == t.spectators.end()) t.spectators.push_back(IdOf(member));
+	return snap;
+}
+
+E::Snapshot PresenceOf(const native::Inputs& in, int hostSeat) {
+	E::Snapshot snap;
+	snap.capacity = static_cast<std::uint8_t>(room::kMaxMembers);
+	snap.tableCount = 1;
+	snap.host = IdOf(hostSeat);
+	snap.localMember = in.seated ? IdOf(in.self.seat) : 0;
+	snap.tables[0].id = 0;
+	std::vector<EmberNetMember> members = in.members;
+	if (in.seated && std::none_of(members.begin(), members.end(), [&](const EmberNetMember& m) { return m.seat == in.self.seat; }))
+		members.push_back(in.self);
+	std::stable_sort(members.begin(), members.end(), [](const EmberNetMember& a, const EmberNetMember& b) { return a.seat < b.seat; });
+	for (const EmberNetMember& m : members) {
+		if (m.seat < 0 || m.seat >= room::kMaxMembers || (!m.up && m.seat != in.self.seat)) continue;
+		if (!snap.members.empty() && snap.members.back().id == IdOf(m.seat)) continue;
+		E::Member e;
+		e.id = IdOf(m.seat);
+		e.name = NameOf(m);
+		e.host = m.seat == hostSeat;
+		e.joinOrder = snap.members.size() + 1;
+		snap.members.push_back(std::move(e));
+		if (m.seat == hostSeat) snap.name = NameOf(m) + "'s room";
+	}
+	return snap;
+}
+
+std::vector<net::publicrooms::Room> PublicRoomsOf(const std::vector<ui::ListedRoom>& rooms, const std::string& version) {
+	std::vector<net::publicrooms::Room> out;
+	for (const ui::ListedRoom& r : rooms) {
+		net::publicrooms::Room p;
+		p.id = r.code;
+		p.name = r.name + "'s room";
+		p.hostName = r.name;
+		p.members = static_cast<unsigned>((std::max)(r.players, 0));
+		p.capacity = static_cast<unsigned>((std::max)(r.capacity, 1));
+		p.locked = r.version != version;
+		p.type = E::ClassicRoom;
+		out.push_back(std::move(p));
+		if (out.size() == net::publicrooms::MaxRooms) break;
+	}
+	return out;
+}
+
+const std::vector<std::string>& HiddenRows() {
+	static const std::vector<std::string> rows = {
+		// Home: Online play and Settings only.
+		"selection", "profile", "offline", "training", "replays", "news", "notifications", "awards", "home-matches",
+		// Online play: Create, Join and Public rooms; no Ember ID, rankings or Ember relay.
+		"identity", "rankings", "relay", "network",
+		// Create: what SFxT's room plays. Its name is its host's; it holds six (D9).
+		"template", "delete-template", "room-name", "capacity", "room-type", "practice-room", "tables", "wired-only", "delay-policy",
+		// A table's rules: the game's select has no editions and its result screen its own rematch; no table names.
+		"edition", "instant-rematch", "winner-keeps-fighter", "table-name",
+		// The room board: the game's own select picks the team, no Training from the room, one code to copy, no chat
+		// and no kicks in SFxT's room yet.
+		"room-ultra", "ultra", "appearance", "fighter-options", "stage", "room-training", "copy-short", "room-chat", "room-show-chat", "room-hide-chat", "kick", "transfer-host",
+		"room-wired-only",
+	};
+	return rows;
+}
+
+Online::Online(native::Origin boot, std::string bootCode) : lifecycle_(boot, std::move(bootCode)) {
+	auto& v = view_;
+	v.controllerReady = v.canChangeController = v.helperReady = true;
+	v.canEditSelection = v.canChangeUltra = false;
+	// No SF4 fighter on this machine's seat: SFxT's teams are picked in the game's own select.
+	v.selectedPick.fighter = v.selectedPick.ultra = -1;
+	v.controller = "Game pad";
+	v.network = net::NetworkAvailability::Ready;
+	v.hiddenRows = HiddenRows();
+	v.tableTeams = true;
+	v.build = "SFxT Ember";
+	// The bridge stands in for Ember's trusted service: Public rooms need one, and no Ember ID.
+	auto& id = v.identity;
+	id.known = true;
+	id.state = "ready";
+	id.emberId = "sfxt";
+	id.bridges = {{kService, "", "SFxT Ember", true, true}};
+	v.netReport.reported = v.netReport.relayConnected = v.netReport.udp = true;
+	v.netReport.relay = "iroh";
+	preferences_.displayName = "Player";
+	// SFxT's portraits are not Ember's: the seats show none, and the room opens on its tables and members.
+	preferences_.roomCharacterPictures = false;
+	preferences_.roomShowChat = false;
+	preferences_.welcomed = true;
+	// A room holds six (D9), and its sets rotate (SFxT's room always rotates after a set).
+	preferences_.roomCapacity = room::kMaxMembers;
+	preferences_.tableRules.format = E::SetFormat::Ft1;
+	if (boot == native::Origin::Host || boot == native::Origin::Join || boot == native::Origin::Hub) opened_ = true;
+}
+
+void Online::Open(native::Origin origin, const native::Inputs& in) {
+	const std::string name = in.seated ? NameOf(in.self) : preferences_.displayName;
+	if (origin == native::Origin::Host) client_.emplace(room::Client::Host(name, in.version));
+	else client_.emplace(room::Client::Guest(name, in.version));
+	++rooms_;
+	closed_.clear();
+	picked_ = false;
+}
+
+void Online::Pump(std::uint32_t nowMs, const native::Inputs& in) {
+	now_ = nowMs;
+	// A room opened at boot (SFXT_ROOM): its side of the room as soon as the version is known.
+	if (opened_ && !client_ && !in.version.empty()) {
+		const auto phase = lifecycle_.View(in);
+		if (phase.isHost) Open(native::Origin::Host, in);
+		else if (!phase.hub) Open(native::Origin::Join, in);
+		opened_ = false;
+	}
+	if (!client_) return;
+	std::vector<room::Peer> peers;
+	for (const EmberNetMember& m : in.members) peers.push_back({m.seat, m.gen, m.up != 0, m.rttMs, NameOf(m)});
+	client_->OnMembers(nowMs, in.seated ? in.self.seat : -1, peers);
+	if (const room::State* s = client_->Room(); !picked_ && s && s->Find(client_->Self())) {
+		client_->SetPick(SeatPick(client_->Self()));
+		picked_ = true;
+	}
+	if (const room::State* s = client_->Room(); s && client_->IsHost() && s->phase == room::Phase::Lobby &&
+	    room::StartBlocker(*s) == room::Refusal::None)
+		client_->Start(nowMs * 2654435761u);
+	if (listWhenSeated_ && in.seated && client_->IsHost()) {
+		listWhenSeated_ = false;
+		client_->SetListed(true);
+	}
+}
+
+bool Online::OnLine(int from, std::string_view line) { return client_ && client_->OnLine(from, line); }
+
+std::vector<room::Send> Online::TakeSends() { return client_ ? client_->TakeSends() : std::vector<room::Send>{}; }
+
+std::vector<room::Event> Online::TakeEvents() {
+	if (!client_) return {};
+	std::vector<room::Event> events = client_->TakeEvents();
+	for (const room::Event& e : events)
+		if (e.kind == room::Event::Kind::Closed) closed_ = e.why;
+	return events;
+}
+
+const sf4e::ui::ShellView& Online::View(const native::Inputs& in) {
+	auto& v = view_;
+	const ui::NativeRoomView life = lifecycle_.View(in);
+	const room::State* state = client_ ? client_->Room() : nullptr;
+	const bool idle = life.phase == ui::NativePhase::Home;
+	const bool joined = life.phase == ui::NativePhase::InRoom && (state || life.hub || (client_ && client_->HostSilent()) || life.isHost);
+	v.preferences = preferences_;
+	v.preferences.roomShowChat = false; // SFxT's room has no chat yet
+	v.canEditPreferences = idle;
+	v.canOpenRoom = idle && life.canOpen;
+	v.error = !in.blocked.empty() ? in.blocked : closed_;
+	v.session = {};
+	v.session.room = idle ? net::RoomState::Idle : joined ? net::RoomState::Joined : net::RoomState::Opening;
+	v.session.control = joined ? net::Health::Healthy : idle ? net::Health::Offline : net::Health::Connecting;
+	v.session.gameplay = v.session.control;
+	v.session.generation.room = rooms_;
+	v.session.isHost = life.isHost;
+	if (state && state->phase == room::Phase::Playing && state->match && state->match->Fights(client_->Self()))
+		v.session.match = net::MatchState::Playing;
+
+	if (!joined) v.room = {};
+	else if (state) v.room = SnapshotOf(*state, client_->Self());
+	else v.room = PresenceOf(in, life.isHost && in.seated ? in.self.seat : 0);
+	if (joined) v.room.roomEpoch = rooms_;
+	v.invitation = joined ? life.code : std::string();
+	v.shortInvitation = v.invitation.size() <= ui::kShortCodeMax ? v.invitation : std::string();
+	v.shortInvitationPending = joined && v.invitation.empty();
+	const E::Member* local = E::FindMember(v.room, v.room.localMember);
+	v.localSlot = local && local->table == 0 ? local->seat : -1;
+	v.canReady = state && state->phase == room::Phase::Lobby && state->SeatOf(client_->Self()) >= 0;
+	v.memberLatency.clear();
+	for (const EmberNetMember& m : in.members) {
+		if (in.seated && m.seat == in.self.seat) continue;
+		sf4e::session::MemberLatency l;
+		l.incarnation = 1;
+		const bool measured = m.up && m.rttMs >= 0 && m.rttMs < native::kRttUnknown;
+		l.state = measured ? sf4e::session::MemberLatency::State::Value : sf4e::session::MemberLatency::State::Measuring;
+		l.rttMs = measured ? static_cast<unsigned>(m.rttMs) : 0;
+		v.memberLatency[IdOf(m.seat)] = l;
+	}
+
+	// The public list: one refresh more each time an asked-for fetch ends (at once when the bridge could not start).
+	auto& list = v.publicRooms;
+	list.bridge = kService;
+	if (listPending_ && !in.listing) {
+		++listed_;
+		listPending_ = false;
+	}
+	list.loading = in.listing;
+	list.listed = listed_;
+	list.rooms = PublicRoomsOf(in.rooms, in.version);
+	if (admission_) {
+		const auto& asked = *admission_;
+		list.answered = asked.request;
+		list.failure.clear();
+		list.admission = {};
+		if (asked.op == net::tournament::Command::Op::RoomCreate) {
+			list.admission.invitation = kCreatePublic;
+			list.admission.room.name = preferences_.displayName + "'s room";
+		} else {
+			const auto room = std::find_if(list.rooms.begin(), list.rooms.end(), [&](const auto& r) { return r.id == asked.roomId; });
+			if (room == list.rooms.end()) list.failure = "room_closed";
+			else if (room->locked) list.failure = "room_locked";
+			else if (room->Full()) list.failure = "room_full";
+			else list.admission.room = *room;
+			list.admission.invitation = asked.roomId;
+		}
+		list.admission.ticket = kService;
+		admission_.reset();
+	}
+	return v;
+}
+
+void Online::AnswerIdentity(const net::IdentityRequest& request) {
+	// The stand-in service answers each Ember ID request at once (there is no ID to ask about).
+	view_.identityTicket = request.ticket;
+	view_.identityRequest = view_.identity.requestId = request.ticket + 100;
+	view_.identity.ok = true;
+}
+
+void Online::AnswerPublic(const net::tournament::Command& command, const native::Inputs& in, std::vector<native::Effect>& out) {
+	using Op = net::tournament::Command::Op;
+	switch (command.op) {
+	case Op::RoomList:
+		out.push_back(lifecycle_.Apply({ui::NativeAction::Kind::Browse}, in));
+		listPending_ = true;
+		return;
+	case Op::RoomTicket:
+	case Op::RoomCreate:
+		admission_ = command;
+		view_.publicRooms.admitting = command.request;
+		return;
+	default: return;
+	}
+}
+
+void Online::CarryRoom(const E::Action& action) {
+	if (!client_) return;
+	const room::State* s = client_->Room();
+	switch (action.kind) {
+	// Ember's queue is SFxT's line: a player who plays stands in it until seated; one who leaves it only watches.
+	case E::ActionKind::Queue: client_->SetRole(room::Role::Play); return;
+	case E::ActionKind::Unqueue:
+	case E::ActionKind::Watch: client_->SetRole(room::Role::Watch); return;
+	case E::ActionKind::Unwatch: return;
+	case E::ActionKind::Unready: {
+		const room::Member* me = s ? s->Find(client_->Self()) : nullptr;
+		client_->SetReady(false, me ? me->delay : 0);
+		return;
+	}
+	case E::ActionKind::SetRules:
+		if (s) client_->SetRules(RoomRules(action.rules, s->rules));
+		return;
+	default: return; // chat, kicks, names, capacity, locks: SFxT's room has none of them
+	}
+}
+
+std::vector<native::Effect> Online::Carry(const ShellAction& a, const native::Inputs& in) {
+	std::vector<native::Effect> out;
+	const auto effect = [&](native::Effect e) { if (e.kind != native::Effect::Kind::None) out.push_back(std::move(e)); };
+	// In the order Ember's runtime reads a request (sf4e__NetplayRuntime__Room.cxx Classify).
+	if (a.identity.op != net::IdentityOp::None) { AnswerIdentity(a.identity); return out; }
+	if (a.tournament.op != net::tournament::Command::Op::None) { AnswerPublic(a.tournament, in, out); return out; }
+	if (a.roomSettings) { preferences_.CopyRoomSettings(a.preferences); return out; }
+	if (a.training != sf4e::TrainingEntry::None || a.leaveWatchedGame.Active() || a.discordAction != sf4e::discord::InviteAction::None ||
+	    a.previewSoundVolume >= 0 || a.replay.mode != sf4e::replay::Mode::None || a.shortInvitation ||
+	    a.padAction.kind != sf4e::gamepads::ControllerRequest::Kind::None || a.inputAction != sf4e::input::Action::None ||
+	    a.service != sf4e::platform::ServiceAction::None || a.startTraining || a.selectionStep.field != ShellAction::SelectionStep::Field::None)
+		return out; // the game's own, or Ember's services: nothing SFxT's room does
+	using K = net::CommandKind;
+	switch (a.command.kind) {
+	case K::HostRoom: {
+		preferences_ = a.preferences;
+		const native::Effect e = lifecycle_.Apply({ui::NativeAction::Kind::Host}, in);
+		if (e.kind == native::Effect::Kind::Host) {
+			Open(native::Origin::Host, in);
+			client_->SetRules(RoomRules(a.preferences.tableRules, client_->Room() ? client_->Room()->rules : room::Rules{}));
+		}
+		effect(e);
+		return out;
+	}
+	case K::JoinInvite: {
+		if (a.command.invitation == kCreatePublic) {
+			const native::Effect e = lifecycle_.Apply({ui::NativeAction::Kind::Host}, in);
+			if (e.kind == native::Effect::Kind::Host) {
+				Open(native::Origin::Host, in);
+				client_->SetRules(RoomRules(a.preferences.publicTableRules, room::Rules{}));
+				listWhenSeated_ = true;
+			}
+			effect(e);
+			return out;
+		}
+		ui::NativeAction join{ui::NativeAction::Kind::Join, a.command.invitation};
+		const native::Effect e = lifecycle_.Apply(join, in);
+		if (e.kind == native::Effect::Kind::Join) Open(native::Origin::Join, in);
+		effect(e);
+		return out;
+	}
+	case K::LeaveRoom: {
+		const native::Effect e = lifecycle_.Apply({ui::NativeAction::Kind::Leave}, in);
+		if (e.kind == native::Effect::Kind::Leave) client_.reset();
+		listWhenSeated_ = false;
+		effect(e);
+		return out;
+	}
+	case K::Ready:
+	case K::Rematch:
+		if (client_) client_->SetReady(true, a.selectedDelay >= 0 ? (std::min)(a.selectedDelay, room::kMaxDelay) : 0);
+		return out;
+	case K::RoomAction: CarryRoom(a.roomAction); return out;
+	case K::SavePreferences: preferences_ = a.preferences; return out;
+	default: return out;
+	}
+}
+
+std::vector<native::Effect> Online::Frame(sf4e::ui::ApplicationShell& shell, const native::Inputs& in) {
+	std::vector<native::Effect> out;
+	auto& nav = shell.Navigation();
+	// Ember's UI opens on Online play (a room's board once in one), Home under it.
+	if (showOnline_) {
+		showOnline_ = false;
+		if (nav.Screen() == "home") nav.Push("online");
+	}
+	const sf4e::ui::ShellView& v = View(in);
+	bool open = true;
+	shell.Draw(v, &open, [&](ShellAction action) {
+		for (native::Effect& e : Carry(action, in)) out.push_back(std::move(e));
+		return true;
+	}, {});
+	// Leaving a room takes Ember's shell Home; SFxT's goes on to Online play, as it opened.
+	if (v.session.room == net::RoomState::Idle && lastRoom_ != net::RoomState::Idle) showOnline_ = true;
+	lastRoom_ = v.session.room;
+	if (!open) {
+		out.push_back(lifecycle_.Apply({ui::NativeAction::Kind::Close}, in));
+		nav.Home();
+		showOnline_ = true;
+	}
+	return out;
+}
+
+} // namespace sfxt::ember
