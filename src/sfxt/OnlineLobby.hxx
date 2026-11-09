@@ -16,6 +16,8 @@ void AttachHooks();
 // A native room was hosted or joined (the room overlay's Host/Join, SFXT_ROOM at boot); the room was left.
 void RoomStarted(bool host);
 void RoomLeft();
+// FLOW is walking the game's menus for the room (MainMenu to Joining): Ember's screens cover them (RoomLink Curtain).
+bool Walking();
 // One main menu pad frame (Match.cxx): the button to press for the player now, 0 for none.
 uint32_t MainMenuPress(bool menuReady, Cursor cursor);
 // The game's notices are answered for the player now (Flow::AnswersNotices; Match.cxx, every pad frame).
