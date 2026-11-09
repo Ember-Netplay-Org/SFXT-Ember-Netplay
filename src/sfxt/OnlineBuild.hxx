@@ -37,6 +37,10 @@ struct OnlineBuild {
 	// at +0x7C) and the SessionSystem_XLive getter (cdecl; its SessionFinder at +0x16D0, whose vf7 returns the results
 	// vector). 0 = not ported: the sidecar does not take the player to the lobby on that build.
 	uintptr_t menuEventPoll, menuListenerVftable, saveDataManager, sessionSystem;
+	// The replay recorder (REPLAY, Sidecar.cxx ForEachExtra): the global that holds the Battle::ReplayIO singleton
+	// (shared_ptr {object, count}), ReplayIO's vftable, the vftable of the run-length codec each of its per-slot,
+	// per-round streams writes through, and Battle::Replay::Director's primary vftable. 0 = not ported.
+	uintptr_t replayIoGlobal, replayIoVftable, replayCodecVftable, replayDirectorVftable;
 };
 
 // The row for a Build::name, or null for a build without one (then the sidecar patches nothing for online play).

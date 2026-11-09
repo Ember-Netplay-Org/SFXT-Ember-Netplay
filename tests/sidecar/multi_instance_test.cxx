@@ -128,6 +128,15 @@ void TableRows() {
 	CHECK_EQ(community->sessionSystem, static_cast<uintptr_t>(0xAF6960));
 	CHECK_EQ(steam->menuEventPoll, uintptr_t{0});
 	CHECK_EQ(steam->sessionSystem, uintptr_t{0});
+	// The replay recorder (REPLAY): both builds, so a missed initializer shows as 0 here.
+	CHECK_EQ(community->replayIoGlobal, static_cast<uintptr_t>(0x11C7430));
+	CHECK_EQ(community->replayIoVftable, static_cast<uintptr_t>(0xE3B44C));
+	CHECK_EQ(community->replayCodecVftable, static_cast<uintptr_t>(0xE4599C));
+	CHECK_EQ(community->replayDirectorVftable, static_cast<uintptr_t>(0xE3A2FC));
+	CHECK_EQ(steam->replayIoGlobal, static_cast<uintptr_t>(0x11CD638));
+	CHECK_EQ(steam->replayIoVftable, static_cast<uintptr_t>(0xE4047C));
+	CHECK_EQ(steam->replayCodecVftable, static_cast<uintptr_t>(0xE4AB44));
+	CHECK_EQ(steam->replayDirectorVftable, static_cast<uintptr_t>(0xE3F32C));
 	CHECK(FindOnlineBuild("Retail 1.0") == nullptr);
 	CHECK(FindOnlineBuild(nullptr) == nullptr);
 }
