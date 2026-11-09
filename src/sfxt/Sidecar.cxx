@@ -1438,16 +1438,7 @@ bool __cdecl GgpoSave(unsigned char** buffer, int* len, int* checksum, int frame
 		if (dump && frame % 10 == 0) {
 			wchar_t name[64];
 			swprintf_s(name, L"state-%d-%d.txt", g_netSession, frame);
-			if (const std::wstring path = instance::DataPath(name); !path.empty()) {
-				if (FILE* f = _wfopen(path.c_str(), L"w")) {
-					for (const auto& s : system.SaveStates()) {
-						fprintf(f, "%s ", ClassName(s.object));
-						for (BYTE b : s.bytes) fprintf(f, "%02x", b);
-						fputc('\n', f);
-					}
-					fclose(f);
-				}
-			}
+			WriteStateDump(name, system.SaveStates());
 		}
 	}
 	int* handle = static_cast<int*>(malloc(sizeof(int)));
@@ -2071,6 +2062,99 @@ std::vector<std::pair<const char*, BYTE*>> LabComponents(const System& system) {
 	return out;
 }
 
+using LabInputs = std::array<std::array<DWORD, 2>, 128>;      // the lab's pads by frame
+using LabStates = std::array<std::vector<System::ObjectState>, 64>; // its live state after each frame's update
+
+// SFXT_LAB_KO=<n>,<m> (lab only): m frames after each KO, replay from n frames before it with one slot's input
+// predicted (its last value held) over the n frames up to the KO, which mode 1 never corrects (BATTLE_INPUT §5: a
+// rollback is requested only in mode 2), and log every hashed byte each of p0/p1 changes against the faithful replay
+// (truth). Truth runs last, so the battle goes on as it was. The replays record no mementos, so the rings the regular
+// checks restore from stay the live ones. Two more variants, the global seeds moved after the KO and the sim at D3D9's
+// 24-bit x87 precision, ran on the test PC (ko2, ko4) and changed nothing, so they were removed.
+void LabKoProbe(const System& system, void* systemPtr, int frame, int depth, bool fightBefore, const LabInputs& inputs,
+                const LabStates& live) {
+	static int koAt = -1;
+	if (frame == 0) koAt = -1; // a new battle
+	static const auto koProbe = [] {
+		std::pair<int, int> p{0, 0};
+		if (const char* v = getenv("SFXT_LAB_KO")) {
+			p = {8, 10};
+			sscanf_s(v, "%d,%d", &p.first, &p.second);
+		}
+		return p;
+	}();
+	if (koProbe.first <= 0) return;
+	if (fightBefore && !InFight(systemPtr)) koAt = frame; // the KO switches the scene from Fight to Finish
+	if (koAt < 0 || frame != koAt + koProbe.second || koAt - koProbe.first <= depth) return;
+	const int from = koAt - koProbe.first + 1, to = frame;
+	auto replay = [&](int predicted) {
+		RestoreFrame(static_cast<DWORD>(from));
+		for (int f = from; f <= to; ++f) {
+			auto pads = inputs[f % inputs.size()];
+			if (predicted >= 0 && f <= koAt) pads[predicted] = inputs[(from - 1) % inputs.size()][predicted];
+			g_ggpoPads = {pads[0], pads[1], 0, 0};
+			g_ggpoInject = g_resimulating = true;
+			NetSimUpdate(systemPtr);
+			g_ggpoInject = g_resimulating = false;
+		}
+		return system.GameplayStates();
+	};
+	auto diff = [&](const char* what, const std::vector<System::ObjectState>& a, const std::vector<System::ObjectState>& b) {
+		int objects = 0, outside = 0; // outside: objects that differ in bytes the native sums hash
+		for (size_t i = 0; i < a.size() && i < b.size(); ++i) {
+			const auto& x = a[i].bytes;
+			const auto& y = b[i].bytes;
+			std::string runs;
+			int bytes = 0, shown = 0;
+			size_t cb = 0, ce = 0;
+			const bool command = FighterComponentRange(a[i].object, kFighterCommandComponent, cb, ce);
+			bool hashed = false;
+			for (size_t o = 0; o < x.size() && o < y.size(); ++o) {
+				if (x[o] == y[o]) continue;
+				size_t e = o;
+				for (size_t k = o + 1; k < x.size() && k < y.size() && k < e + 8; ++k)
+					if (x[k] != y[k]) e = k;
+				for (size_t k = o; k <= e; ++k)
+					if (x[k] != y[k]) {
+						++bytes;
+						if (!command || k < cb || k >= ce) hashed = true;
+					}
+				if (shown++ < 24) {
+					char run[48];
+					sprintf_s(run, " +%zx..%zx", o, e);
+					runs += run;
+				}
+				o = e;
+			}
+			if (!bytes && x.size() == y.size()) continue;
+			++objects;
+			outside += hashed || x.size() != y.size();
+			Log("lab: ko %s: %s #%zu size %zu, %d bytes in %d runs:%s", what, ClassName(a[i].object), i, x.size(), bytes, shown, runs.c_str());
+		}
+		if (a.size() != b.size()) Log("lab: ko %s: object count %zu vs %zu", what, a.size(), b.size());
+		Log("lab: ko %s: %d objects differ from the truth, %d outside the fighters' Command::Component (native sums)", what, objects,
+		    outside);
+	};
+	Log("lab: ko at frame %d: replays %d..%d", koAt, from, to);
+	const auto p0 = replay(0), p1 = replay(1);
+	const auto truth = replay(-1);
+	diff("truth vs live", live[frame % live.size()], truth);
+	diff("p0", truth, p0);
+	diff("p1", truth, p1);
+	for (size_t i = 0; i < truth.size(); ++i) { // where each fighter's component mementos sit in its bytes
+		std::string ranges;
+		for (int k = 0; k < kFighterComponents; ++k) {
+			size_t b = 0, e = 0;
+			char r[40];
+			if (FighterComponentRange(truth[i].object, k, b, e)) sprintf_s(r, " %d:+%zx..%zx", k, b, e);
+			else sprintf_s(r, " %d:-", k);
+			ranges += r;
+		}
+		if (ranges.find('+') != std::string::npos) Log("lab: ko fighter #%zu components%s", i, ranges.c_str());
+	}
+	koAt = -1;
+}
+
 int LabFrameStep(void* systemPtr, int depth) {
 	System system(systemPtr);
 	if (static int calls; ++calls % 300 == 0) { // where a stalled lab is
@@ -2090,8 +2174,8 @@ int LabFrameStep(void* systemPtr, int depth) {
 		return result;
 	}
 	static int frame, checks, failed;
-	static std::array<std::array<DWORD, 2>, 128> inputs;
-	static std::array<std::vector<System::ObjectState>, 64> live; // state after each frame's update
+	static LabInputs inputs;
+	static LabStates live; // state after each frame's update
 	static std::array<unsigned, 64> liveSums;
 	if (g_frame == 0) frame = 0; // a new battle
 	g_frame = 1;
@@ -2182,6 +2266,7 @@ int LabFrameStep(void* systemPtr, int depth) {
 		for (const auto& c : components) componentData.emplace_back(c.second, c.second + kComponentSize);
 	}
 	const bool running = RoundRunning(system);
+	const bool fightBefore = InFight(systemPtr);
 	inputs[frame % inputs.size()] = {running ? BotPads(0) : 0, running ? BotPads(1) : 0};
 	g_ggpoPads = {inputs[frame % inputs.size()][0], inputs[frame % inputs.size()][1], 0, 0};
 	g_ggpoInject = true;
@@ -2196,6 +2281,7 @@ int LabFrameStep(void* systemPtr, int depth) {
 	g_ggpoInject = false;
 	live[frame % live.size()] = system.GameplayStates();
 	liveSums[frame % live.size()] = system.GameplayChecksum();
+	LabKoProbe(system, systemPtr, frame, depth, fightBefore, inputs, live);
 	auto scene = [&] {
 		auto* machine = *reinterpret_cast<BYTE**>(static_cast<BYTE*>(systemPtr) + 0x24);
 		void* state = machine ? *reinterpret_cast<void**>(machine + 0x20) : nullptr;

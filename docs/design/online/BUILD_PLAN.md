@@ -827,6 +827,40 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
   - Every battle (offline too) logs `e2e: director slots`, `input: round <k> <mode|rollback request|fight> a -> b
     at frame f` once per round, `input: round <k> over: ...` and `input: battle over (<why>) ...`. Slot types come
     from the masks (2 = computer, types 2 and 3 share D+0x50).
+- **Fix (2026-11-09, branch pkg/SUMS): native sums leave out the fighters' Command::Component.**
+  - Seen: M1 2-PC run 2 (`D:\sfxt-re\tmp\e2e-runs\20261109-0256-m1-2pc-run2\analysis`): every `net: native` sum
+    agreed through the intro and each battle's first pre-Fight frames, then differed from the first sum after the
+    first KO on (frame 2290 for a KO at 2282; 2760 for 2753) into every later round, with every KO frame, round
+    and winner the same. No sum is taken in Fight: the frame being stepped is always at or past D+0x60, so "8
+    frames after the KO" is only the first frame compared after the divergence, not where it starts.
+  - Cause (Community fc1d9604, Hex-Rays): the ring write C 0x822890 requests a replay only when D+0x88 == 2, and
+    Finish (message handler C 0x823600) sets D+0x88 = 1. The frames between the confirmed frame and Finish ran on
+    the other machines' predicted input, and the inputs that arrive after Finish are written to the rings without a
+    replay. Each machine keeps its own predictions in the fighters' state from then on.
+  - Which state (lab, `SFXT_LAB_KO=<n>,<m>`: m frames after each KO, replay from n frames before it with one slot's
+    input predicted, against the faithful replay): test PC runs `ko2` and `ko4`
+    (`D:\sfxt-re\tmp\e2e-runs\20261109-sums-lab\testpc\`, 5 KOs, RYU/KEN vs KAZ/JIN): a predicted slot changed only
+    that team's two fighters, 7-12 bytes each, all inside the fighter's Command::Component memento (bytes
+    +0x21bc..+0x25ac there: input command buffers). The same runs also replayed with the global seeds moved after the
+    KO and with the sim at 24-bit x87; both changed nothing, so the seeds and the precision are not the cause, and
+    those two variants were then removed from the probe. The component is not reset at RoundStart, which is why the M1
+    sums still differed from frame 10 of the next rounds.
+  - Fix: `NativeChecksum` zeroes each fighter's Command::Component bytes (`FighterComponentRange`: the fighter
+    memento's start table at dwords 1790..1795, written by the construct C 0x8CEE70 / S 0x8D4060 in the order
+    Action, Command, UniqueControl, Status, GemControl, ColorFade, by the getters' component type keys). With that
+    filter the lab's predicted replays differ from the truth in no hashed byte (`0 outside the fighters'
+    Command::Component` on all 5 KOs). The GGPO sums (`sum` lines) are unchanged.
+  - Cost: the native sum no longer checks any state in Command::Component (about 1 KB per fighter, including any
+    charge or motion counters there), so a divergence that stays inside that component shows only once it reaches
+    other hashed fighter state. The GGPO `sum` lines still hash it. The mask is the whole component, not only the
+    bytes the lab saw change (+0x22f2..+0x254c): those came from 5 KOs of bot input and other inputs can change other
+    bytes.
+  - `SFXT_STATE_DUMP=1` also writes the state behind each native sum, `native-<battle>-<round>-<frame>.txt` in the
+    data folder (one `class hexbytes` line per object, as hashed), so an M1 run can diff two machines object by
+    object if the sums still differ.
+  - Not covered: the two-machine confirmation (M1 runs after integration; DEV may not run the game in a package).
+    The lab's own replay across a KO is not faithful (`truth vs live`: fighters, Team, Time and Match directors
+    differ when the replay starts before the KO); that is the known KO resim gap, not a native-sum matter.
 
 #### UI1: Native room screens in V2 red (deps: EP, SC1)
 - **Files.**
@@ -1222,7 +1256,7 @@ game's own Online Battle for the first time: `NetworkMode -> OnlineBattle`).
 | U10 | Does the native flow tolerate a battle with no VDP input records (KeepAlive 45 s, the 6/21 s battle sync check `sub_7C0C80`, Wait→Main in the same update) | M3 | M3 two-rollback 0 ms row with a 3-minute match; xlive `traffic` lines show keepalives; on failure, fall back to letting kind-1 records flow (do not zero the D+0x54 send path) and note it |
 | U11 | `XHVCreateEngine` failing for a whole session; `XShowMessageBoxUI` online | M1 | M1 (look for dialogs/hangs); if needed, an S stub engine |
 | U12 | 2v2 policy when one of 4 drops | SC2 | Decision for now: end the battle for all (as 1v1). Revisit after M3 |
-| U13 | Do the native-netcode checksums at (round key, frame) agree across peers | M1/M2 desync oracle | M1: compare the `net: native` lines; if they differ, the M1/M2 gate is completion and winner only |
+| U13 | Do the native-netcode checksums at (round key, frame) agree across peers | M1/M2 desync oracle | M1: compare the `net: native` lines; if they differ, the M1/M2 gate is completion and winner only. M1 run 2: they differed after the first KO (fighters' Command::Component kept uncorrected predictions); pkg/SUMS leaves it out, to be confirmed on two PCs. The native sum then checks no state in Command::Component (about 1 KB per fighter, including any charge or motion counters there), so a divergence that stays inside it shows only once it reaches other hashed fighter state; the GGPO `sum` lines still hash it |
 | U14 | The compat stub's origin and licence (is it redistributable for users without it) | packaging for others (not the tests) | Check the provenance of `sfxt_xlive_compat.dll` (sha b332a5bd…) before T3; else implement the 44 F ordinals natively (a new package, with save-format compatibility tests) |
 | U15 | 4 instances at 60 fps on one PC; `PrintWindow` on D3D9 | M2/M3 | M2: the slowest-frame warning and a shot check; else 4-member bounds are judged on T3 |
 | U16 | Iroh relayed `max_datagram_size`; `--local` builder API on iroh 1.1 | BR2 | **Settled by BR2.** Relayed: 1162 B (Iroh's relays, 2026-11-08). Direct on loopback: 1162-1414 B. The game's datagrams of up to 1208 B can be above it, so they go on a uni stream (logged once per connection). `--local` works on iroh 1.1 (`presets::Minimal`, `RelayMode::Disabled`, `clear_ip_transports`, `bind_addr("127.0.0.1:0")`); no `--link udp` transport was needed |

@@ -4,6 +4,7 @@
 
 #include <detours/detours.h>
 
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <iterator>
@@ -191,10 +192,29 @@ void Close(Battle& b, const char* why) {
 // rings hold its own confirmed slots and predictions for the others, so they differ between peers whose battles
 // agree. The rings are D's own memento (Detail::Director, the MementoTable key); the Input::Director facade has no
 // memento, so the walk never yields it.
-uint32_t NativeChecksum(void* system, const BYTE* d) {
+uint32_t NativeChecksum(void* system, const BYTE* d, int battle, const DirectorSample& at) {
 	auto states = System(system).GameplayStates();
-	for (auto& s : states)
+	for (auto& s : states) {
 		if (s.object == d) s.bytes.clear();
+		// Each fighter's Command::Component (its input command buffers). The frames between the confirmed frame
+		// (D+0x60) and Finish ran on the other machines' predicted input, and Finish puts the director in mode 1
+		// (C 0x823600: D+0x88 = 1), where a late input that contradicts a prediction asks for no replay (C 0x822890
+		// requests one only in mode 2). The buffers keep those inputs, differently on each machine, into the next
+		// rounds. SFXT_LAB_KO (test PC lab 2026-11-09, ko2): with one slot's input predicted over the 8 frames up
+		// to a KO, the only hashed bytes that changed were that team's fighters' +0x22f2..+0x254c, inside the
+		// component's +0x21bc..+0x25ac; nothing else. (The same lab's moved global seeds and 24-bit x87 sim changed
+		// nothing either; those variants were then removed.)
+		size_t begin = 0, end = 0;
+		if (FighterComponentRange(s.object, kFighterCommandComponent, begin, end))
+			for (size_t o = begin; o < end && o < s.bytes.size(); ++o) s.bytes[o] = 0;
+	}
+	// SFXT_STATE_DUMP=1: the hashed state behind each native sum, to native-<battle>-<round>-<frame>.txt.
+	static const bool dump = getenv("SFXT_STATE_DUMP") != nullptr;
+	if (dump) {
+		wchar_t name[64];
+		swprintf_s(name, L"native-%d-%u-%u.txt", battle, at.key, at.frame);
+		WriteStateDump(name, states);
+	}
 	return System::Checksum(states);
 }
 
@@ -320,7 +340,7 @@ void AfterUpdate(void* system) {
 	b.tracker.Step(b.before, after, NowMs() - b.updateStartMs, lines);
 	// Not on GGPO: the native sums compare the native netcode's peers (a GGPO battle has its own, the `sum` lines).
 	if (b.online && !b.ggpo && NativeChecksums() && b.tracker.ChecksumDue(after))
-		lines.push_back(b.tracker.Checksum(after, NativeChecksum(system, b.d)));
+		lines.push_back(b.tracker.Checksum(after, NativeChecksum(system, b.d, b.number, after)));
 	LogLines(lines);
 	if (!b.haveResults) return;
 	ReadTeamResults(b.time, b.latest);

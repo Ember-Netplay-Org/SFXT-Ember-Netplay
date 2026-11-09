@@ -87,6 +87,19 @@ std::string NativeChecksumLine(uint32_t key, uint32_t frame, uint32_t checksum) 
 	return line;
 }
 
+bool ComponentSpan(const uint32_t* table, int n, int k, uint32_t base, uint32_t size, uint32_t& begin, uint32_t& end) {
+	if (k < 0 || k >= n || !table[k] || table[k] < base || table[k] - base > size) return false;
+	uint32_t next = base + size;
+	for (int i = k + 1; i < n; ++i) // the next component the fighter has
+		if (table[i]) {
+			next = table[i];
+			break;
+		}
+	if (next < table[k] || next - base > size) return false;
+	begin = table[k] - base;
+	end = next - base;
+	return true;
+}
 void BattleTracker::StartRound(uint32_t key) {
 	round_ = {};
 	round_.key = key;
