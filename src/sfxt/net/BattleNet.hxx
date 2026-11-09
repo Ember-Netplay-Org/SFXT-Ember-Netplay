@@ -1,13 +1,14 @@
 // One machine's side of the I8 line protocol for its GGPO online battles (BUILD_PLAN §2 I8, §3 SC2): it says
 // `bslots` when a battle starts and `bend` when it is gone, routes the peers' lines to the battle plan (SlotMap) and the
-// N-way desync check (DesyncSums), forgets a member that left (or came back with a new generation), and keeps the round
+// N-way desync check (DesyncSums) and the battle's end (BattleTeardown: `bdone`), forgets a member that left (or came back with a new generation), and keeps the round
 // trips the bridge reports per member for the input delay (DelayChoice).
 //
-// The caller (the sidecar, or a test) moves the lines: it sends what Begin, End and FinalSums return to every other
-// member (EmberNet_SendLine(-1, ...)), feeds every received line to OnLine, and the member list to OnMembers each update.
+// The caller (the sidecar, or a test) moves the lines: it sends what Begin, End and FinalSums return, and Teardown's
+// DoneLine at its stop, to every other member (EmberNet_SendLine(-1, ...)), feeds every received line to OnLine, and the member list to OnMembers each update.
 // The clock is a wrapping millisecond counter (timeGetTime / GetTickCount). Header-only, no Windows or game includes.
 #pragma once
 
+#include "BattleTeardown.hxx"
 #include "DelayChoice.hxx"
 #include "DesyncSums.hxx"
 #include "NetLines.hxx"
@@ -77,6 +78,7 @@ public:
 		active_ = true;
 		decidedSeen_ = false;
 		key_.reset();
+		teardown_.End();
 		slotMap_.Begin(nowMs, selfSeat, localMask, humanSlots);
 		return FormatLine(BattleSlotsLine{battle, localMask});
 	}
@@ -92,13 +94,16 @@ public:
 			slotMap_.OnLine(seat, *end);
 		} else if (const auto* sum = std::get_if<SumLine>(&line)) {
 			sums_.OnPeerSum(seat, *sum);
+		} else if (const auto* done = std::get_if<BattleDoneLine>(&line)) {
+			teardown_.OnPeerDone(seat, *done);
 		} else {
 			return false;
 		}
 		return true;
 	}
 
-	// Decides the plan when it can (SlotMap). On the poll that decides a ready plan, the sums start on its key.
+	// Decides the plan when it can (SlotMap). On the poll that decides a ready plan, the sums and the teardown start on its
+	// key (the teardown with the plan's other members: its machines and spectators).
 	const BattlePlan& Poll(uint32_t nowMs) {
 		const BattlePlan& plan = slotMap_.Poll(nowMs, members_);
 		if (plan.state == PlanState::Ready && !key_) {
@@ -108,6 +113,9 @@ public:
 			const uint32_t hostBattle = host == selfSeat_ ? battle_ : lastSlots_[host] ? lastSlots_[host]->battle : 0;
 			key_ = SumKey{host, hostBattle};
 			sums_.Begin(*key_);
+			std::vector<int> members = plan.spectators;
+			for (const PlanMachine& m : plan.machines) members.push_back(m.seat);
+			teardown_.Begin(*key_, selfSeat_, members);
 		}
 		return plan;
 	}
@@ -126,6 +134,7 @@ public:
 		key_.reset();
 		slotMap_.End();
 		sums_.End();
+		teardown_.End();
 		return FormatLine(BattleEndLine{battle_});
 	}
 
@@ -149,6 +158,8 @@ public:
 	const BattlePlan& Plan() const { return slotMap_.Plan(); }
 	std::optional<SumKey> Key() const { return key_; }
 	DesyncSums& Sums() { return sums_; }
+	BattleTeardown& Teardown() { return teardown_; }
+	const BattleTeardown& Teardown() const { return teardown_; }
 	const DesyncSums& Sums() const { return sums_; }
 	std::vector<int> Pings(int seat) const { return Valid(seat) ? pings_[seat] : std::vector<int>{}; }
 
@@ -158,12 +169,14 @@ private:
 	void Forget(int seat) {
 		slotMap_.ForgetSender(seat);
 		sums_.ForgetPeer(seat);
+		teardown_.OnPeerGone(seat);
 		lastSlots_[seat].reset();
 		pings_[seat].clear();
 	}
 
 	SlotMap slotMap_;
 	DesyncSums sums_;
+	BattleTeardown teardown_;
 	std::vector<PlanMember> members_;
 	std::array<int, kMaxSeats> gens_{}; // 0: not a member
 	std::array<std::optional<BattleSlotsLine>, kMaxSeats> lastSlots_{};

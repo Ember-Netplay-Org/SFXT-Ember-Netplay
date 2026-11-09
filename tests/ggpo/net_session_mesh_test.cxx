@@ -9,7 +9,7 @@
 //
 //   SfxtNetSessionMeshTest --machines N(2..4) [--spectators S(0..2)] [--delay d] [--default-link oneway,jitter,loss%]
 //                          [--link i-j:oneway,jitter,loss%[,at+len]]... [--frames F=600] [--seed X=1] [--high-bits]
-//                          [--drop node@frame] [--expect-rollbacks]
+//                          [--drop node@frame] [--expect-rollbacks] [--result-at R [--legacy-end]]
 //
 // Nodes: 0..N-1 are the fighting machines, then the spectators; --link and --drop name nodes. The seats and masks are
 // chosen so that seat order, node order and GGPO player order all differ (the plan sorts machines by their lowest slot).
@@ -18,6 +18,12 @@
 // not reach the simulation (each slot, local ones included, comes from the synchronised input). --drop closes a node's
 // session at a frame: a fighter's loss must reach every other fighter as that seat's fighter loss (the sidecar then
 // ends the battle), a spectator's must reach the host as a spectator loss while the battle goes on.
+// --result-at R: the battle's result is decided in frame R's state (the stand-in for the time state's matches played)
+// and every node runs the sidecar's teardown (net::BattleTeardown, I8 bdone over the line bus): each must stop
+// stepping at frame R + kFinalLag with the oracle's digest at frame R (final there), say bdone, idle, and close once every other member has
+// passed the result, with no disconnect anywhere and the last stop soon after the first (nobody left holding).
+// --legacy-end is the old end for comparison: each fighter steps on through its own outro (node n: 90 n frames more)
+// and closes there, and a node still stepping is left holding (a run that must fail).
 // Exit 0 when the run passed. One JSON line goes to stdout.
 #define NOMINMAX
 #include <winsock2.h>
@@ -83,7 +89,8 @@ struct LinkArg {
 struct Options {
 	int machines = 2, spectators = 0, delay = net::kAutoDelayMin, frames = 600;
 	uint64_t seed = 1;
-	bool highBits = false, expectRollbacks = false;
+	bool highBits = false, expectRollbacks = false, legacyEnd = false;
+	int resultAt = -1; // the frame whose state counts the match (-1: no teardown)
 	std::string defaultLink;
 	std::vector<LinkArg> links;
 	int dropNode = -1, dropFrame = 0;
@@ -94,7 +101,7 @@ struct Options {
 		"SfxtNetSessionMeshTest: %s\n"
 		"usage: SfxtNetSessionMeshTest --machines N [--spectators S] [--delay d] [--default-link oneway,jitter,loss%%]\n"
 		"       [--link i-j:oneway,jitter,loss%%[,at+len]]... [--frames F] [--seed X] [--high-bits] [--drop node@frame]\n"
-		"       [--expect-rollbacks]\n",
+		"       [--expect-rollbacks] [--result-at R [--legacy-end]]\n",
 		why.c_str());
 	std::exit(2);
 }
@@ -125,6 +132,8 @@ Options ParseOptions(int argc, char** argv) {
 		else if (flag == "--seed") o.seed = static_cast<uint64_t>(IntArg(flag, value(), 0, 0x7FFFFFFF));
 		else if (flag == "--high-bits") o.highBits = true;
 		else if (flag == "--expect-rollbacks") o.expectRollbacks = true;
+		else if (flag == "--result-at") o.resultAt = IntArg(flag, value(), 1, 30000);
+		else if (flag == "--legacy-end") o.legacyEnd = true;
 		else if (flag == "--default-link") o.defaultLink = value();
 		else if (flag == "--link") {
 			const std::string_view v = value();
@@ -145,6 +154,9 @@ Options ParseOptions(int argc, char** argv) {
 		if (l.from >= nodes || l.to >= nodes || l.from == l.to) Usage("--link: not a link of this mesh");
 	if (o.dropNode >= nodes) Usage("--drop: no such node");
 	if (o.dropNode >= 0 && o.dropFrame >= o.frames) Usage("--drop: the frame must come before the last");
+	if (o.legacyEnd && o.resultAt < 0) Usage("--legacy-end needs --result-at");
+	// The teardown run ends by itself; --frames is only its bound.
+	if (o.resultAt >= 0) o.frames = (std::max)(o.frames, o.resultAt + static_cast<int>(net::kFinalLag) + 90 * kMaxNodes + 600);
 	return o;
 }
 
@@ -183,11 +195,21 @@ struct Node {
 	bool running = false;
 	int loads = 0, replayed = 0, depth = 0, stalls = 0, riftSamples = 0, worstPing = -1;
 	std::vector<sfxt::NetSession::Lost> lost;
+	// --result-at: the teardown (lines.Teardown()). finished: stopped at the result (or, --legacy-end, at its outro's end).
+	bool finished = false, closed = false;
+	std::optional<net::BattleTeardown::CloseWhy> closeWhy;
+	uint32_t stopFrame = 0, decidedFrame = 0;
+	std::array<std::pair<int, uint64_t>, 128> digests{}; // the state's digest at the start of each frame, as last saved
+	uint64_t decidedDigest = 0; // the digest at the decided frame, final at the stop
+	Clock::time_point stoppedAt{}, closedAt{};
+	int goneAfterResult = 0; // GGPO disconnects after its stop (not a peer lost)
 };
 
 Node* g_active;
 Options g_options;
 
+// The stand-in for the time state's matches played: 1 once the state has reached the result frame.
+uint32_t MatchesPlayed(const State& state) { return g_options.resultAt >= 0 && state.frame >= g_options.resultAt ? 1u : 0u; }
 uint32_t SlotPad(int frame, int slot, bool highBits) {
 	const uint32_t r = static_cast<uint32_t>(imp::SplitMix64((static_cast<uint64_t>(frame / kHold) << 3) | static_cast<uint64_t>(slot)));
 	// The game's pad words fit in 16 bits; a stray bit above them must not reach the simulation (PadPack.hxx).
@@ -217,7 +239,12 @@ State Oracle(const std::vector<Node>& nodes, int frames) {
 
 bool __cdecl OnBegin(const char*) { return true; }
 bool __cdecl OnSave(unsigned char** buffer, int* length, int* checksum, int frame) {
-	CHECK(g_active->state.frame == frame);
+	// Past the stop a late input still replays frames while the session idles; as the sidecar, nothing is simulated then.
+	CHECK(g_active->finished || g_active->state.frame == frame);
+	if (!g_active->finished) {
+		g_active->lines.Teardown().Record(static_cast<uint32_t>(frame), MatchesPlayed(g_active->state));
+		g_active->digests[frame % g_active->digests.size()] = {frame, g_active->state.digest};
+	}
 	*buffer = static_cast<unsigned char*>(std::malloc(sizeof(State)));
 	CHECK(*buffer);
 	std::memcpy(*buffer, &g_active->state, sizeof(State));
@@ -227,6 +254,7 @@ bool __cdecl OnSave(unsigned char** buffer, int* length, int* checksum, int fram
 }
 bool __cdecl OnLoad(unsigned char* buffer, int length) {
 	CHECK(length == sizeof(State));
+	if (g_active->finished) return true;
 	State saved;
 	std::memcpy(&saved, buffer, sizeof saved);
 	++g_active->loads;
@@ -245,6 +273,10 @@ void Advance(Node& node) {
 }
 
 bool __cdecl OnAdvance(int) {
+	if (g_active->finished) {
+		CHECK(ggpo_advance_frame(g_active->session.Session()) == GGPO_OK);
+		return true;
+	}
 	++g_active->replayed;
 	Advance(*g_active);
 	return true;
@@ -252,7 +284,15 @@ bool __cdecl OnAdvance(int) {
 
 bool __cdecl OnEvent(GGPOEvent* e) {
 	if (e->code == GGPO_EVENTCODE_RUNNING) g_active->running = true;
-	if (e->code == GGPO_EVENTCODE_DISCONNECTED_FROM_PEER) g_active->lost.push_back(g_active->session.OnDisconnected(e->u.disconnected.player));
+	if (e->code != GGPO_EVENTCODE_DISCONNECTED_FROM_PEER) return true;
+	const sfxt::NetSession::Lost lost = g_active->session.OnDisconnected(e->u.disconnected.player);
+	// As the sidecar: after the stop a member GGPO loses is gone from the teardown, not a peer lost mid-battle.
+	if (g_active->finished && !g_options.legacyEnd) {
+		++g_active->goneAfterResult;
+		g_active->lines.Teardown().OnPeerGone(lost.seat);
+	} else {
+		g_active->lost.push_back(lost);
+	}
 	return true;
 }
 
@@ -463,7 +503,7 @@ void OpenSessions(std::vector<Node>& nodes) {
 	callbacks.on_event = OnEvent;
 	sfxt::NetSession::Options options;
 	options.delay = g_options.delay;
-	options.disconnectTimeoutMs = g_options.dropNode >= 0 ? kDropTimeoutMs : net::kDisconnectTimeoutMs;
+	options.disconnectTimeoutMs = g_options.dropNode >= 0 || g_options.legacyEnd ? kDropTimeoutMs : net::kDisconnectTimeoutMs;
 	// The GGPO host first (it must add its spectators before anyone synchronises), then the rest.
 	std::vector<Node*> order;
 	for (Node& n : nodes) order.push_back(&n);
@@ -484,6 +524,15 @@ struct Played {
 	bool synchronised = false;
 	long long elapsedMs = 0;
 	int ticks = 0;
+	Clock::time_point started{};
+};
+
+// The sidecars' lines (bdone) over EmberNet: in send order per sender, a little later than sent.
+constexpr int kLineMs = 60;
+struct PendingLine {
+	Clock::time_point due;
+	int toNode = 0, fromSeat = -1;
+	std::string text;
 };
 
 // The sidecar's spectator plays one frame an update, two while it is far behind (net::SpectatorFramesThisUpdate).
@@ -492,12 +541,48 @@ Played Play(Bridges& bridges, std::vector<Node>& nodes) {
 	auto poll = [&]() {
 		bridges.Pump();
 		for (Node& n : nodes) {
-			if (n.dropped) continue;
+			if (n.dropped || n.closed) continue;
 			g_active = &n;
 			CHECK(ggpo_idle(n.session.Session(), 0) == GGPO_OK);
 		}
 	};
 	auto live = [](const Node& n) { return !n.dropped; };
+	std::deque<PendingLine> lines;
+	auto deliver = [&]() {
+		const Clock::time_point now = Clock::now();
+		while (!lines.empty() && lines.front().due <= now) {
+			CHECK(nodes[lines.front().toNode].lines.OnLine(lines.front().fromSeat, lines.front().text));
+			lines.pop_front();
+		}
+	};
+	// --result-at: the sidecar's NetplayFrame, before a step: its stop at the result (bdone to every other member), or,
+	// --legacy-end, its close at its own outro's end. True when the node steps no more.
+	auto stopHere = [&](Node& n) {
+		if (g_options.resultAt < 0) return false;
+		if (g_options.legacyEnd) {
+			if (n.state.frame < g_options.resultAt + static_cast<int>(net::kFinalLag) + 90 * n.index) return false;
+			g_active = &n;
+			n.session.Close();
+			n.closed = n.finished = true;
+			n.stopFrame = static_cast<uint32_t>(n.state.frame);
+			n.stoppedAt = n.closedAt = Clock::now();
+			return true;
+		}
+		if (n.state.frame == 0) return false;
+		const std::optional<net::BattleTeardown::Stop> stop = n.lines.Teardown().Step(static_cast<uint32_t>(n.state.frame), GetTickCount());
+		if (!stop) return false;
+		n.finished = true;
+		n.stopFrame = stop->frame;
+		n.decidedFrame = stop->decided;
+		const auto& at = n.digests[stop->decided % n.digests.size()];
+		CHECK(at.first == static_cast<int>(stop->decided));
+		n.decidedDigest = at.second;
+		n.stoppedAt = Clock::now();
+		const std::string text = net::FormatLine(n.lines.Teardown().DoneLine());
+		for (const Node& to : nodes)
+			if (to.index != n.index) lines.push_back({n.stoppedAt + std::chrono::milliseconds(kLineMs), to.index, n.seat, text});
+		return true;
+	};
 	Played played;
 	auto deadline = Clock::now() + std::chrono::seconds(20);
 	while (Clock::now() < deadline && !std::all_of(nodes.begin(), nodes.end(), [](const Node& n) { return n.running; })) {
@@ -517,15 +602,18 @@ Played Play(Bridges& bridges, std::vector<Node>& nodes) {
 				if ((!n.spectator || host) && !n.dropped && n.lost.empty()) return false;
 			return true;
 		}
+		if (g_options.resultAt >= 0) return std::all_of(nodes.begin(), nodes.end(), [&](const Node& n) { return !live(n) || n.closed; });
 		for (const Node& n : nodes)
 			if (live(n) && n.state.frame < frames) return false;
 		return true;
 	};
 	const Clock::time_point started = Clock::now();
+	played.started = started;
 	Clock::time_point next = started;
 	deadline = started + std::chrono::milliseconds(static_cast<long long>(frames * 1000 / 60) + 30000);
 	while (!done() && Clock::now() < deadline) {
 		bridges.Pump();
+		deliver();
 		if (Clock::now() < next) {
 			Sleep(1);
 			continue;
@@ -533,7 +621,18 @@ Played Play(Bridges& bridges, std::vector<Node>& nodes) {
 		const int tick = ++played.ticks;
 		poll();
 		for (Node& n : nodes) {
-			if (n.dropped || n.state.frame >= frames) continue;
+			if (n.dropped || n.closed || n.state.frame >= frames) continue;
+			if (n.finished) {
+				// Stopped at the result: idle (poll) until every other member has passed it too, then close.
+				g_active = &n;
+				if (const auto why = n.lines.Teardown().PollClose(GetTickCount())) {
+					n.session.Close();
+					n.closed = true;
+					n.closeWhy = why;
+					n.closedAt = Clock::now();
+				}
+				continue;
+			}
 			if (n.index == g_options.dropNode && n.state.frame >= g_options.dropFrame) {
 				g_active = &n;
 				n.session.Close();
@@ -544,15 +643,20 @@ Played Play(Bridges& bridges, std::vector<Node>& nodes) {
 			if (n.spectator) {
 				if (const auto lost = n.session.HostSilence(GetTickCount())) n.lost.push_back(*lost);
 				for (int k = net::SpectatorFramesThisUpdate(n.session.SpectatorBacklog()); k > 0 && n.state.frame < frames; --k) {
+					if (stopHere(n)) break;
 					net::SlotPads pads{};
 					const GGPOErrorCode r = n.session.SynchronizeInput(pads);
 					if (r == GGPO_ERRORCODE_PREDICTION_THRESHOLD || r == GGPO_ERRORCODE_NOT_SYNCHRONIZED) break;
 					CHECK(r == GGPO_OK);
 					Mix(n.state, pads);
 					CHECK(ggpo_advance_frame(n.session.Session()) == GGPO_OK);
+					// A spectator saves no state: its count is taken from the frame it played (SpectatorCheckpoint).
+					n.lines.Teardown().Record(static_cast<uint32_t>(n.state.frame), MatchesPlayed(n.state));
+					n.digests[n.state.frame % n.digests.size()] = {n.state.frame, n.state.digest};
 				}
 				continue;
 			}
+			if (stopHere(n)) continue;
 			net::SlotPads local{};
 			for (int slot = 0; slot < net::kMaxSlots; ++slot) local[slot] = SlotPad(n.state.frame, slot, g_options.highBits);
 			uint32_t packed = 0;
@@ -576,8 +680,8 @@ Played Play(Bridges& bridges, std::vector<Node>& nodes) {
 		if (next < Clock::now()) next = Clock::now();
 	}
 	played.elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - started).count();
-	// Let the last frames confirm (and a spectator drain its backlog).
-	for (auto until = Clock::now() + std::chrono::seconds(3); Clock::now() < until;) {
+	// Let the last frames confirm (and a spectator drain its backlog). A teardown run has closed every session.
+	for (auto until = Clock::now() + std::chrono::seconds(g_options.resultAt >= 0 ? 0 : 3); Clock::now() < until;) {
 		poll();
 		Sleep(1);
 	}
@@ -592,13 +696,24 @@ nlohmann::json Judge(const std::vector<Node>& nodes, const Played& played, const
 	const bool fighterDropped = g_options.dropNode >= 0 && !nodes[g_options.dropNode].spectator;
 	int loads = 0;
 	nlohmann::json report = nlohmann::json::array();
+	// --result-at: every node stops at the result's final frame, on the oracle's state there.
+	const bool teardown = g_options.resultAt >= 0 && !fighterDropped;
+	const int stopFrame = g_options.resultAt + static_cast<int>(net::kFinalLag);
+	// The frames after the result run on predictions nobody corrects (the game ignores inputs there); the result's frame
+	// itself is final on every member at the stop.
+	const State atResult = teardown ? Oracle(nodes, g_options.resultAt) : State{};
+	std::optional<Clock::time_point> firstStop, lastStop;
 	for (const Node& n : nodes) {
 		const std::string who = (n.spectator ? "spectator node " : "node ") + std::to_string(n.index) + " (seat " + std::to_string(n.seat) + ")";
 		loads += n.loads;
 		report.push_back({{"node", n.index}, {"seat", n.seat}, {"base", n.base}, {"mask", n.mask}, {"spectator", n.spectator},
 		                  {"frames", n.state.frame}, {"digest", std::to_string(n.state.digest)}, {"loads", n.loads},
 		                  {"replayed", n.replayed}, {"depth", n.depth}, {"stalls", n.stalls}, {"rift_samples", n.riftSamples},
-		                  {"worst_ping_ms", n.worstPing}, {"lost", n.lost.size()}, {"dropped", n.dropped}});
+		                  {"worst_ping_ms", n.worstPing}, {"lost", n.lost.size()}, {"dropped", n.dropped}, {"stop_frame", n.stopFrame},
+		                  {"stopped_ms", n.finished ? std::chrono::duration_cast<std::chrono::milliseconds>(n.stoppedAt - played.started).count() : -1},
+		                  {"closed_ms", n.closed ? std::chrono::duration_cast<std::chrono::milliseconds>(n.closedAt - played.started).count() : -1},
+		                  {"close", !n.closeWhy ? "none" : *n.closeWhy == net::BattleTeardown::CloseWhy::AllDone ? "all done" : "grace"},
+		                  {"gone_after_result", n.goneAfterResult}});
 		if (n.depth > GGPO_MAX_PREDICTION_FRAMES) fail(who + " rolled back " + std::to_string(n.depth) + " frames");
 		if (n.dropped) continue;
 		if (fighterDropped) {
@@ -609,6 +724,25 @@ nlohmann::json Judge(const std::vector<Node>& nodes, const Played& played, const
 			bool told = false;
 			for (const auto& l : n.lost) told = told || (l.seat == gone.seat && l.fighter && !l.spectator);
 			if (!told) fail(who + " was not told seat " + std::to_string(gone.seat) + " (a fighter) was lost");
+			continue;
+		}
+		if (teardown) {
+			if (!n.finished) {
+				fail(who + " never stopped at the result (frame " + std::to_string(n.state.frame) + ")");
+				continue;
+			}
+			firstStop = firstStop ? std::min(*firstStop, n.stoppedAt) : n.stoppedAt;
+			lastStop = lastStop ? std::max(*lastStop, n.stoppedAt) : n.stoppedAt;
+			if (!n.lost.empty()) fail(who + " saw a disconnect (a member it still needed closed)");
+			if (!n.closed) fail(who + " did not close its session");
+			if (g_options.legacyEnd) continue;
+			if (n.decidedFrame != static_cast<uint32_t>(g_options.resultAt)) fail(who + " decided the result at frame " + std::to_string(n.decidedFrame));
+			if (n.stopFrame != static_cast<uint32_t>(stopFrame) || n.state.frame != stopFrame)
+				fail(who + " stopped at frame " + std::to_string(n.stopFrame) + " (state " + std::to_string(n.state.frame) + "), not " + std::to_string(stopFrame));
+			if (n.decidedDigest != atResult.digest) fail(who + " digest at the result's frame differs from the oracle");
+			if (n.closed && n.closeWhy != net::BattleTeardown::CloseWhy::AllDone) fail(who + " closed on the grace, not once every member had passed the result");
+			if (n.goneAfterResult) fail(who + " lost a member after its stop: that one closed before this one could");
+			if (n.closed && n.closedAt - n.stoppedAt > std::chrono::seconds(3)) fail(who + " idled more than 3 s after its stop");
 			continue;
 		}
 		if (n.state.frame != g_options.frames) fail(who + " reached frame " + std::to_string(n.state.frame));
@@ -627,8 +761,10 @@ nlohmann::json Judge(const std::vector<Node>& nodes, const Played& played, const
 		}
 	}
 	if (g_options.expectRollbacks && loads == 0) fail("impaired beyond the delay but no rollback ran");
+	// Nobody is left holding: the last member reaches the result soon after the first (GGPO's prediction window apart).
+	if (firstStop && *lastStop - *firstStop > std::chrono::seconds(2)) fail("the last stop came more than 2 s after the first");
 	return {{"passed", failures.empty()}, {"machines", g_options.machines}, {"spectators", g_options.spectators},
-	        {"delay", g_options.delay}, {"frames", g_options.frames}, {"high_bits", g_options.highBits}, {"ticks", played.ticks},
+	        {"delay", g_options.delay}, {"frames", g_options.frames}, {"result_at", g_options.resultAt}, {"high_bits", g_options.highBits}, {"ticks", played.ticks},
 	        {"elapsed_ms", played.elapsedMs}, {"oracle", std::to_string(oracle.digest)}, {"datagrams", bridges.Offered()},
 	        {"dropped", bridges.Dropped()}, {"failures", failures}, {"nodes", report}};
 }

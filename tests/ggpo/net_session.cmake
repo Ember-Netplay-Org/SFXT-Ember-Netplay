@@ -33,3 +33,13 @@ sfxt_net_session_mesh(SpectatorLost --machines 2 --spectators 2 --drop 3@200 --d
 # The GGPO host itself (node 1, seat 0, player 1) leaves: the other fighter hears it from GGPO, the spectator, whose
 # backend has no disconnect timeout, from the host's silence (NetSession::HostSilence).
 sfxt_net_session_mesh(HostLost --machines 2 --spectators 1 --drop 1@200 --default-link 20,0,0)
+# TEARDOWN: the battle's end (net::BattleTeardown, I8 bdone). The result is decided at frame 300's state; every node
+# stops stepping at 300 + kFinalLag with frame 300 final on the oracle's state, idles until every other member said bdone, and closes with
+# no disconnect anywhere and the last stop within 2 s of the first: no member is left holding. The 150,30,3 row is the
+# M3 two-PC cell that held the later machine ~10 s. (--legacy-end, run by hand, is the old end and fails.)
+sfxt_net_session_mesh(ResultEnd2 --machines 2 --default-link 50,10,1 --result-at 300)
+sfxt_net_session_mesh(ResultEnd2Impaired --machines 2 --default-link 150,30,3 --result-at 300 --expect-rollbacks)
+sfxt_net_session_mesh(ResultEnd3Spect1 --machines 3 --spectators 1 --default-link 40,10,1 --result-at 300)
+sfxt_net_session_mesh(ResultEnd4Spect2 --machines 4 --spectators 2 --default-link 30,5,1 --result-at 300)
+# A fighter lost before the result is still a fighter lost (the teardown changes nothing before its stop).
+sfxt_net_session_mesh(ResultFighterLost --machines 2 --spectators 1 --drop 1@150 --result-at 400 --default-link 20,0,0)

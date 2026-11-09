@@ -3,6 +3,8 @@
 //                                  counter, mask (hex) = its local human slots (0 = spectator)
 //   bend <n>                       the sender's battle n is over: clears its bslots
 //   sum <seat>.<n> <frame> <sum>   a final checksum; the key is the GGPO host's seat and that host's battle counter
+//   bdone <seat>.<n> <frame>       the sender's GGPO session of that battle (same key) has stepped every frame before
+//                                  <frame> and steps no more: the battle's result is decided (BattleTeardown.hxx)
 // Numbers are decimal except the mask and the checksum (lowercase hex; the parser also takes a 0x prefix on the mask).
 // A line that is none of these, or one with a bad field or trailing text, parses to std::monostate: other line kinds
 // (the room's own) share the channel, so an unknown line is not an error here.
@@ -51,7 +53,13 @@ struct SumLine {
 	bool operator==(const SumLine& o) const { return key == o.key && frame == o.frame && checksum == o.checksum; }
 };
 
-using NetLine = std::variant<std::monostate, BattleSlotsLine, BattleEndLine, SumLine>;
+struct BattleDoneLine {
+	SumKey key;
+	uint32_t frame = 0;
+	bool operator==(const BattleDoneLine& o) const { return key == o.key && frame == o.frame; }
+};
+
+using NetLine = std::variant<std::monostate, BattleSlotsLine, BattleEndLine, SumLine, BattleDoneLine>;
 
 inline std::string FormatSumKey(const SumKey& key) {
 	char text[24];
@@ -74,6 +82,12 @@ inline std::string FormatLine(const BattleEndLine& line) {
 inline std::string FormatLine(const SumLine& line) {
 	char text[64];
 	std::snprintf(text, sizeof text, "sum %s %u %08x", FormatSumKey(line.key).c_str(), line.frame, line.checksum);
+	return text;
+}
+
+inline std::string FormatLine(const BattleDoneLine& line) {
+	char text[48];
+	std::snprintf(text, sizeof text, "bdone %s %u", FormatSumKey(line.key).c_str(), line.frame);
 	return text;
 }
 
@@ -130,6 +144,11 @@ inline NetLine ParseLine(std::string_view text) {
 		SumLine line;
 		if (detail::NextField(rest, a) && detail::NextField(rest, b) && detail::NextField(rest, c) && rest.empty() &&
 		    detail::ParseSumKey(a, line.key) && detail::ParseU32(b, line.frame) && detail::ParseHex(c, line.checksum, false))
+			return line;
+	} else if (verb == "bdone") {
+		BattleDoneLine line;
+		if (detail::NextField(rest, a) && detail::NextField(rest, b) && rest.empty() && detail::ParseSumKey(a, line.key) &&
+		    detail::ParseU32(b, line.frame))
 			return line;
 	}
 	return {};

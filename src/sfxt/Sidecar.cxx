@@ -1130,6 +1130,9 @@ struct OnlineNet {
 	int number = 0;      // the battle's I10 counter
 	int selfSeat = -1, portBase = 0;
 	bool failed = false; // no session for it (no seat, an invalid plan, GGPO refused) or a fighter was lost: local now
+	// Stopped at the battle's result (net::BattleTeardown): GGPO steps no more, the outro runs locally, and the session
+	// idles until every other member has passed the result too, then closes.
+	bool finished = false;
 	NetSession session;
 	net::WorstRiftTracker rift;
 	int spectatorFrame = 0;     // a spectator's frames played (GGPO saves no state there)
@@ -1139,7 +1142,7 @@ struct OnlineNet {
 	bool Open() const { return active && session.IsOpen(); }
 	void Reset() {
 		session.Close();
-		active = failed = false;
+		active = failed = finished = false;
 		number = spectatorFrame = stallsAtStart = refusedAtStart = deepest = 0;
 		selfSeat = -1;
 		portBase = 0;
@@ -1376,16 +1379,45 @@ void __cdecl GgpoAssert(const char* message) {
 	reports::Flush();
 }
 
+// The matches played in the battle's time state as the frame being saved (or, on a spectator, played) has them: the
+// online battle's result is decided at the first final frame that counts the match (net::BattleTeardown). The team
+// counters are restored with a rollback (ForEachExtra), so a frame saved again after one records its own count. A
+// spectator saves no state: its time state is looked up here once.
+void RecordResult(int frame) {
+	if (!g_online.Open()) return;
+	if (!g_timeState) {
+		System system(g_system);
+		ForEachExtra(system, [](BYTE*, size_t) {});
+	}
+	TeamResults results;
+	if (g_timeState && ReadTeamResults(g_timeState, results))
+		g_battleNet.Teardown().Record(static_cast<uint32_t>(frame), static_cast<uint32_t>(results.matchesPlayed[0]));
+}
+
 // ponytail: each object's memento ring is 50 slots and appends on every record, so a
 // resim's re-saves use slots too. Rollbacks deeper than ~6 frames every frame can evict
 // the target frame (logged as "rollback ... refused (ring reset)"); grow the rings if so.
 bool __cdecl GgpoSave(unsigned char** buffer, int* len, int* checksum, int frame) {
+	auto handleOnly = [&] {
+		int* handle = static_cast<int*>(malloc(sizeof(int)));
+		*handle = frame;
+		*buffer = reinterpret_cast<unsigned char*>(handle);
+		*len = sizeof(int);
+		return true;
+	};
+	// Past the online battle's result GGPO steps no frame here, but a late input still replays its frames while the
+	// session idles: nothing of the battle is saved or simulated for it (the outro runs locally).
+	if (g_online.finished) {
+		*checksum = 0;
+		return handleOnly();
+	}
 	++g_ggpoCounts.saves;
 	g_simFrame = frame;
 	System system(g_system);
 	if (!g_netSkipSave) {
 		system.RecordAll(static_cast<DWORD>(frame));
 		RecordExtra(system, static_cast<DWORD>(frame));
+		RecordResult(frame);
 		if (g_padInput) std::copy(g_padInput + kPadStateBegin, g_padInput + kPadStateEnd, g_padRing[frame % g_padRing.size()].begin());
 		system.SnapshotRng(static_cast<DWORD>(frame));
 		g_inFightRing[frame % g_inFightRing.size()] = InFight(g_system);
@@ -1450,11 +1482,7 @@ bool __cdecl GgpoSave(unsigned char** buffer, int* len, int* checksum, int frame
 			}
 		}
 	}
-	int* handle = static_cast<int*>(malloc(sizeof(int)));
-	*handle = frame;
-	*buffer = reinterpret_cast<unsigned char*>(handle);
-	*len = sizeof(int);
-	return true;
+	return handleOnly();
 }
 
 void RestoreFrame(DWORD frame) {
@@ -1487,6 +1515,7 @@ DWORD FirstFightFrame(DWORD frame, DWORD last) {
 }
 
 bool __cdecl GgpoLoad(unsigned char* buffer, int /*len*/) {
+	if (g_online.finished) return true; // past the result: see GgpoSave
 	++g_ggpoCounts.loads;
 	g_rollbackPeak.Begin();
 	DWORD frame = static_cast<DWORD>(*reinterpret_cast<int*>(buffer));
@@ -1529,6 +1558,10 @@ GGPOErrorCode SynchronizedPads(Pads& pads) {
 
 // Sim one frame with the inputs GGPO hands back (a replayed frame during rollback).
 bool __cdecl GgpoAdvance(int /*flags*/) {
+	if (g_online.finished) { // past the result: see GgpoSave
+		ggpo_advance_frame(g_ggpo);
+		return true;
+	}
 	++g_ggpoCounts.resims;
 	g_rollbackPeak.Replayed();
 	g_netWindow.maxDepth = (std::max)(g_netWindow.maxDepth, g_rollbackPeak.burst);
@@ -1551,6 +1584,17 @@ bool __cdecl GgpoAdvance(int /*flags*/) {
 
 bool __cdecl GgpoEvent(GGPOEvent* e) {
 	if (!e) return true;
+	// Past the online battle's result the session only idles for the members still before it: a member it loses then
+	// (one that closed, or went silent, after the result) is not a peer lost mid-battle.
+	if (g_online.finished) {
+		Log("net: after the result, ggpo event %d", static_cast<int>(e->code));
+		if (e->code == GGPO_EVENTCODE_DISCONNECTED_FROM_PEER) {
+			const NetSession::Lost lost = g_online.session.OnDisconnected(e->u.disconnected.player);
+			g_battleNet.Teardown().OnPeerGone(lost.seat);
+			Log("net: seat %d left after the result", lost.seat);
+		}
+		return true;
+	}
 	Log("ggpo: event %d", static_cast<int>(e->code));
 	switch (e->code) {
 		case GGPO_EVENTCODE_SYNCHRONIZING_WITH_PEER: g_netStatus = "synchronizing..."; break;
@@ -1730,6 +1774,7 @@ net::SlotPads OnlineLocalPads(bool live, bool bot) {
 void SpectatorCheckpoint(void* systemPtr) {
 	const int frame = ++g_online.spectatorFrame;
 	g_simFrame = g_netLastFrame = frame;
+	RecordResult(frame);
 	if (frame % kSumEvery || !InFight(systemPtr)) return;
 	System system(systemPtr);
 	Checkpoint& c = g_checkpoints[frame / kSumEvery % g_checkpoints.size()];
@@ -1762,9 +1807,20 @@ void Pace() {
 	g_paceShiftMs = g_pacer.NextShiftMs();
 }
 
+void StopAtResult(const net::BattleTeardown::Stop& stop); // with the online battle's session, below
+
 int NetplayFrame(void* systemPtr) {
 	g_netStepping = true;
 	ggpo_idle(g_ggpo, 0);
+	// The online battle's result is final at this frame (on every member at the same one): GGPO steps no more, this frame
+	// and the rest of the outro run locally (OnlineNetUpdate).
+	if (g_online.Open() && g_netStepped)
+		if (const std::optional<net::BattleTeardown::Stop> stop = g_battleNet.Teardown().Step(static_cast<uint32_t>(g_simFrame), GetTickCount())) {
+			FinalizeChecksums(g_simFrame); // the sums up to the result, the same set on every member
+			StopAtResult(*stop);
+			g_netStepping = false;
+			return g_update(systemPtr);
+		}
 	Pace();
 	auto stall = [](GGPOErrorCode r) {
 		g_netHeldAt = GetTickCount();
@@ -1877,6 +1933,40 @@ void DropOnlineSession() {
 	EndNetplaySounds();
 }
 
+// The battle's result is final here, at the same frame on every member (net::BattleTeardown): GGPO steps no more, the
+// outro runs locally, and the other members hear `bdone`. The session stays open, idling, for those still before
+// this frame (they need the inputs this machine has already added) until CloseAfterResult.
+void StopAtResult(const net::BattleTeardown::Stop& stop) {
+	ReportOnlineTotals();
+	g_online.finished = true;
+	g_netMode = g_netStalled = false;
+	g_netStatus = "match over";
+	EndNetplaySounds();
+	const std::string line = net::FormatLine(g_battleNet.Teardown().DoneLine());
+	EmberNetClient::Get().SendLine(-1, line.c_str());
+	Log("net: online battle %d: result final at frame %u, GGPO stops at frame %u: %s (the outro runs locally)", g_online.number, stop.decided,
+	    stop.frame, line.c_str());
+}
+
+// The other members of the plan as the teardown sees them, for its lines: seat@frame (said bdone), seat gone, or seat
+// waiting.
+std::string TeardownMembers() {
+	std::string text;
+	for (const net::BattleTeardown::Member& m : g_battleNet.Teardown().Members()) {
+		text += text.empty() ? "" : ", ";
+		text += std::to_string(m.seat) + (m.done ? "@" + std::to_string(m.doneFrame) : m.gone ? " gone" : " waiting");
+	}
+	return text.empty() ? "none" : text;
+}
+
+// After the stop, every other member has passed the result too (or the grace is over): the session closes, quietly.
+void CloseAfterResult(net::BattleTeardown::CloseWhy why) {
+	Log("net: online battle %d: GGPO session closed after the result (%s; members %s)", g_online.number,
+	    why == net::BattleTeardown::CloseWhy::AllDone ? "every member passed it" : "the grace is over", TeardownMembers().c_str());
+	if (g_ggpo == g_online.session.Session()) g_ggpo = nullptr;
+	g_online.session.Close();
+}
+
 // Closes whichever GGPO session runs: the online battle's is NetSession's to close.
 void CloseGgpo() {
 	if (g_online.session.IsOpen() && g_ggpo == g_online.session.Session()) return DropOnlineSession();
@@ -1908,6 +1998,9 @@ void BeginOnlineNet(const online::RollbackBattle& b) {
 void EndOnlineNet(const char* why) {
 	if (!g_online.active) return;
 	ReportOnlineTotals();
+	if (g_online.finished && g_online.session.IsOpen())
+		Log("net: online battle %d: GGPO session closed with the battle, before every member passed the result (members %s)", g_online.number,
+		    TeardownMembers().c_str());
 	if (const std::string line = g_battleNet.End(); !line.empty()) {
 		EmberNetClient::Get().SendLine(-1, line.c_str());
 		Log("net: online battle %d: %s (%s)", g_online.number, line.c_str(), why);
@@ -1984,7 +2077,7 @@ bool OnlineBattleStep(void* systemPtr) {
 int OnlineNetUpdate(void* systemPtr, System& system) {
 	std::lock_guard<std::recursive_mutex> lock(g_onlineLock);
 	PumpEmberNet();
-	if (!g_online.failed && !g_online.session.IsOpen() && g_online.selfSeat >= 0) {
+	if (!g_online.failed && !g_online.finished && !g_online.session.IsOpen() && g_online.selfSeat >= 0) {
 		const net::BattlePlan& plan = g_battleNet.Poll(GetTickCount());
 		if (g_battleNet.TakeDecided()) {
 			for (const std::string& line : plan.LogLines()) Log("%s", line.c_str());
@@ -2002,6 +2095,15 @@ int OnlineNetUpdate(void* systemPtr, System& system) {
 				}
 			}
 		}
+	}
+	// Past the result (StopAtResult): the outro is this machine's, and the session idles until the other members have
+	// passed the result too.
+	if (g_online.finished) {
+		if (g_online.session.IsOpen()) {
+			ggpo_idle(g_online.session.Session(), 0);
+			if (const std::optional<net::BattleTeardown::CloseWhy> why = g_battleNet.Teardown().PollClose(GetTickCount())) CloseAfterResult(*why);
+		}
+		return g_update(systemPtr);
 	}
 	if (g_online.session.IsOpen())
 		if (const std::optional<NetSession::Lost> lost = g_online.session.HostSilence(GetTickCount())) {
@@ -2033,7 +2135,7 @@ int OnlineNetUpdate(void* systemPtr, System& system) {
 	int result = NetplayFrame(systemPtr);
 	// A spectator far behind the host plays a second frame this update until it has caught up.
 	for (int extra = net::SpectatorFramesThisUpdate(g_online.session.Spectating() ? g_online.session.SpectatorBacklog() : 0) - 1;
-	     extra > 0 && g_online.Open() && !g_netStalled; --extra)
+	     extra > 0 && g_online.Open() && !g_online.finished && !g_netStalled; --extra)
 		result = NetplayFrame(systemPtr);
 	g_netWindow.Frame(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
 	return result;
