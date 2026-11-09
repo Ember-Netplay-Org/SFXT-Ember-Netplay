@@ -44,10 +44,15 @@ if (-not (Test-Path $cargo)) { throw 'cargo (Rust) not found' }
 
 if ($Clean -and (Test-Path $build)) { Move-Item $build "$build-old-$(Get-Date -Format yyyyMMddHHmmss)" }   # ignored by git (/out*/)
 
-# The game is 32-bit: the x86 compiler, and Ember's triplet (its vcpkg-overlays) reads this environment.
-$environment = & cmd.exe /d /s /c "`"$vs\VC\Auxiliary\Build\vcvarsall.bat`" x86 >nul && set"
-if ($LASTEXITCODE) { throw 'vcvarsall x86 failed' }
-foreach ($line in $environment) { if ($line -match '^([^=]+)=(.*)$') { Set-Item "env:$($Matches[1])" $Matches[2] } }
+# The game is 32-bit: the x86 compiler, and Ember's triplet (its vcpkg-overlays) reads this environment. It is loaded
+# into this process once: a second vcvarsall on top of the first doubles PATH, INCLUDE and LIB, and vcpkg's own
+# vcvarsall in the configure then returns 255 ("configure failed"). That is what happened to the first scripts\test.ps1
+# run after scripts\build.ps1 in the same PowerShell, and to build.ps1 after test.ps1; a new shell passed.
+if ($env:VSCMD_ARG_TGT_ARCH -ne 'x86' -or "$env:VSINSTALLDIR".TrimEnd('\') -ne $vs.TrimEnd('\')) {
+    $environment = & cmd.exe /d /s /c "`"$vs\VC\Auxiliary\Build\vcvarsall.bat`" x86 >nul && set"
+    if ($LASTEXITCODE) { throw 'vcvarsall x86 failed' }
+    foreach ($line in $environment) { if ($line -match '^([^=]+)=(.*)$') { Set-Item "env:$($Matches[1])" $Matches[2] } }
+}
 
 Write-Host "== configure ($Config)"
 $configureArgs = @('-S', "$root\ember", '-B', $build, '-G', 'Ninja', "-DCMAKE_MAKE_PROGRAM=$ninja", "-DCMAKE_BUILD_TYPE=$Config",
