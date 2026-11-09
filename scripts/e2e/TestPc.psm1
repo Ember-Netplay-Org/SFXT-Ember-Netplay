@@ -159,8 +159,11 @@ if (`$running) { "running " + (`$running.Id -join ',') }
 }
 
 function Publish-E2eRemote {
-    <# Copies each remote instance's package (i<n>\bin, with its sfxt.env) and the shot agent with its window module. #>
-    param([Parameter(Mandatory)][System.Collections.IDictionary]$Plan, [Parameter(Mandatory)][string]$Run)
+    <#
+    Copies each remote instance's package (i<n>\bin, with its sfxt.env) and the shot agent with its window module, and
+    the save seed (Resolve-E2eSaveSeed) as its Documents folder (<data>\documents).
+    #>
+    param([Parameter(Mandatory)][System.Collections.IDictionary]$Plan, [Parameter(Mandatory)][string]$Run, [string]$SaveSeed)
     foreach ($inst in @($Plan.instances | Where-Object { $_['remote'] })) {
         $r = $inst.remote
         # The bin folder is fixed across runs (the firewall rule names it): emptied first, so no file of an older
@@ -178,6 +181,7 @@ function Publish-E2eRemote {
         Copy-Item (Join-Path $PSScriptRoot 'GameWindow.psm1'), (Join-Path $PSScriptRoot 'ShotAgent.ps1') $tools
         Copy-E2eToRemote $r.ssh $tools $r.tools
         [void](Invoke-E2eRemote $r.ssh "New-Item -ItemType Directory -Force $(ConvertTo-E2eLiteral $r.data) | Out-Null")
+        if ($SaveSeed) { Copy-E2eToRemote $r.ssh $SaveSeed (Join-Path $r.data 'documents') }
     }
 }
 

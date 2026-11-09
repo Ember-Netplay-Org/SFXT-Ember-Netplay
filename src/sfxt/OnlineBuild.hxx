@@ -37,6 +37,11 @@ struct OnlineBuild {
 	// at +0x7C) and the SessionSystem_XLive getter (cdecl; its SessionFinder at +0x16D0, whose vf7 returns the results
 	// vector). 0 = not ported: the sidecar does not take the player to the lobby on that build.
 	uintptr_t menuEventPoll, menuListenerVftable, saveDataManager, sessionSystem;
+	// The notices (UNLOCK, NOTICES.md): the dialog manager's getter (cdecl, no arguments; the object dialogOpen is called
+	// on: +0x0C the shown MessageBoxWindow, +0x14 its state, 0 idle; the window's +0x48 state, 3 idle and reading the
+	// pads, and +0x64 its handle), and the main menu's "takes input" step (usercall, eax the main menu's event; it sets
+	// the event's +0x48 to 2 once the main menu's notices are done, or at once when there are none). 0 = not ported.
+	uintptr_t dialogManager, mainMenuReady;
 };
 
 // The row for a Build::name, or null for a build without one (then the sidecar patches nothing for online play).

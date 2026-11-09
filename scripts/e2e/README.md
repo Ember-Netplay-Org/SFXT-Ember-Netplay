@@ -87,7 +87,10 @@ interactive desktop).
 - **Dependencies.** Live runs need SC1 (`SFXT_DATA_DIR`, the I10 sidecar lines, press.txt in the data folder)
   and XD (`xlive.log`, `xlive.dll` in the package). Until they merge, the sidecar writes to `%APPDATA%\sfxt` and
   every preflight `expect` times out. That is expected before M1.
-- **First start.** FIRST-START in BUILD_PLAN is not solved here. `-SaveRecipe` is the hook: M1 fills it with
-  RX3's seeded-save recipe, or the flows answer the notices with `SFXT_PRESS`.
+- **First start and saves (UNLOCK, `docs/design/online/NOTICES.md`).** Every instance has its own Documents folder
+  (`SFXT_DOCUMENTS=instance`: `<data>\documents`), filled before the launch from the save seed (`matrix.json`
+  `saveSeed.dir`, or `-SaveSeed <dir>`), so every run starts from the same save, past the first start and its
+  notices. `-SaveSeed none` starts from no save: the game's first start, which FLOW answers when the instance hosts or
+  joins at boot (`notice:` lines). `Save-E2eSeed.ps1 -Run <run>` keeps such a run's Documents as the new seed.
 - **Guide shots.** The `shot` step and `GameWindow.psm1` are the in-game picture side that the SHOTS todo reuses
   for the guides.

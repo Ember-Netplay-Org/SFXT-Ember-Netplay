@@ -62,7 +62,7 @@ void Flow::Arm(Role role, uint32_t now) {
 	role_ = role;
 	armedAt_ = now;
 	presses_.clear();
-	planned_ = unknownNoted_ = waitNoted_ = false;
+	planned_ = unknownNoted_ = waitNoted_ = menuReadySeen_ = false;
 	gap_ = kPressGapFrames - 1;
 	confirmWait_ = -1;
 	confirmsLeft_ = kConfirmTries;
@@ -97,6 +97,10 @@ void Flow::GiveUp(uint32_t now, std::string why) {
 uint32_t Flow::MainMenuFrame(bool seated, bool menuReady, bool overlayOpen, Cursor cursor) {
 	if (stage_ == Stage::WaitSeat && seated) Go(Stage::MainMenu, now_, "lobby: seated; closing the room for the lobby");
 	if (stage_ != Stage::MainMenu || overlayOpen || !menuReady) return 0;
+	if (!menuReadySeen_) {
+		menuReadySeen_ = true;
+		stageAt_ = now_; // the main menu's budget starts here (Tick)
+	}
 	if (!planned_) {
 		planned_ = true;
 		switch (cursor) {
@@ -215,7 +219,9 @@ void Flow::Tick(uint32_t now) {
 	uint32_t budget = 0;
 	switch (stage_) {
 	case Stage::WaitSeat: budget = kSeatMs; break;
-	case Stage::MainMenu: budget = unknownNoted_ ? 0 : kMainMenuMs; break; // a player's own pick has no deadline
+	// Not before the main menu takes input (the title, the save, the notices; one may wait for the player), and not on a
+	// player's own pick.
+	case Stage::MainMenu: budget = unknownNoted_ || !menuReadySeen_ ? 0 : kMainMenuMs; break;
 	case Stage::Network: budget = kNetworkMs; break;
 	case Stage::Menu: budget = role_ == Role::Host ? kHostMenuMs : kGuestMenuMs; break;
 	case Stage::Issued: budget = kIssuedMs; break;

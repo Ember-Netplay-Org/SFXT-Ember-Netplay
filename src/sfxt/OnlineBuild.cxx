@@ -29,11 +29,20 @@ namespace {
 // (0x5CDC70 lea eax,[ecx+8]; retn: thiscall, no hidden return pointer; {begin, end} at +0/+4 of its result, 4-byte
 // session pointers; OnlineLobby.cxx kFinderResults, re-read for the FLOW review on 2026-11-09).
 // Steam: not ported (0).
+// The notice columns (UNLOCK, 2026-11-09, NOTICES.md): Steam by Hex-Rays in steam.i64 (RTTI names), Community in
+// fix11.i64, the two compared byte for byte with relocations masked. dialogManager C 0x40C6B0 / S 0x4168A0: the getter
+// every DialogOpen call site calls first, whose object's +0x14 the manager's update (C 0x9E06E0, S 0x9E4FA0) steps
+// 1 asked (DialogOpen), 2 shown, 3 close asked, 4 closing, 5 an older one closing first, and 0 once it is gone, with
+// the MessageBoxWindow (S vftable 0xE2342C) at +0x0C; the window reads the pads only in state 3 (C 0x9DFBC0 / S vf5 0x9E4480) and its +0x64 is the
+// handle DialogOpen returned (the waits C 0x9F2240 / S 0x9F69A0 compare it). mainMenuReady C 0x9F2A30 / S 0x9F7190
+// (`mov ecx, 2; push esi; cmp [eax+48h], ecx`): the main menu's notice chain (C 0x9F2A80 / S 0x9F71E0, the GAM_0100,
+// TU1_DLG and UNL dialogs) ends in it, and the main menu's enter (C 0x9F3380 / S 0x9F7AE0) calls it at once when there
+// is no notice.
 constexpr OnlineBuild kOnlineBuilds[] = {
 	{"Steam", 0x56CB04, 0x56CB09, 0x7FE4F9, 0xE3EFEC, 0x828230, 0x8287F0, 0x827900, 0x11C7814, 0x9FBFD0, 0x9FC83F, 0x9E4C60, 0x7CE650,
-	 0x7A5C90, 0, 0, 0, 0},
+	 0x7A5C90, 0, 0, 0, 0, 0x4168A0, 0x9F7190},
 	{"Community Fix v1.1", 0x56C654, 0x56C659, 0x7F92F9, 0xE39FBC, 0x823040, 0x823600, 0x822710, 0x11C1614, 0x9F7870, 0x9F80DF,
-	 0x9E03A0, 0x7C9A40, 0x7A5420, 0xA84170, 0xE11574, 0x4089B0, 0xAF6960},
+	 0x9E03A0, 0x7C9A40, 0x7A5420, 0xA84170, 0xE11574, 0x4089B0, 0xAF6960, 0x40C6B0, 0x9F2A30},
 };
 
 } // namespace

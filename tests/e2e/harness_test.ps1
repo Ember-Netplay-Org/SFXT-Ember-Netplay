@@ -328,6 +328,34 @@ Case 'plans: hub seats per instance, bridge guests join by ticket, per-seat impa
     Assert-Throws { Resolve-E2ePlan -Matrix $m -Scenario 'nope' -OutDir $out -Stamp 's' } "*unknown scenario 'nope'*"
 }
 
+Case 'save seed: matrix.json or -SaveSeed, none for a first start, a save in it, the instances own Documents' {
+    $m = Read-E2eMatrix
+    $p = Resolve-E2ePlan -Matrix $m -Scenario 'two-hub' -OutDir 'X:\e2e' -Stamp 's'
+    Assert (@($p.instances | Where-Object { $_.env.SFXT_DOCUMENTS -ne 'instance' -or $_.env.SFXT_SAVE_XUID -ne 'offline' }).Count -eq 0) 'every instance has its own Documents, one offline save'
+    Assert ($null -eq (Resolve-E2eSaveSeed -Matrix $m -Plan $p -SaveSeed 'none')) 'none: a first start'
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) "sfxt-seed-$PID"
+    try {
+        $seed = Join-Path $tmp 'seed'
+        New-Item -ItemType Directory -Force $seed | Out-Null
+        Assert-Throws { Resolve-E2eSaveSeed -Matrix $m -Plan $p -SaveSeed $seed } '*no save seed in*Save-E2eSeed.ps1*'
+        $save = Join-Path $seed 'CAPCOM\SFTK\savedata\1000100010001000'
+        New-Item -ItemType Directory -Force $save | Out-Null
+        Set-Content (Join-Path $save 'save.dat') 'save'
+        Set-Content (Join-Path $seed 'CAPCOM\SFTK\config.ini') 'config'
+        Assert ((Resolve-E2eSaveSeed -Matrix $m -Plan $p -SaveSeed $seed) -eq (Resolve-Path $seed).Path) 'the seed given'
+        $m.saveSeed.dir = $seed
+        Assert ((Resolve-E2eSaveSeed -Matrix $m -Plan $p) -eq (Resolve-Path $seed).Path) "matrix.json's seed"
+        $p.instances[1].env.SFXT_DOCUMENTS = 'player'
+        Assert-Throws { Resolve-E2eSaveSeed -Matrix $m -Plan $p } '*SFXT_DOCUMENTS=instance*instance 1*'
+        $data = Join-Path $tmp 'i0\data'
+        Copy-E2eSaveSeed -Seed $seed -Data $data
+        Assert (Test-Path (Join-Path $data 'documents\CAPCOM\SFTK\savedata\1000100010001000\save.dat')) 'the save, under <data>\documents'
+        Assert ((Get-Content (Join-Path $data 'documents\CAPCOM\SFTK\config.ini')) -eq 'config') 'the config beside it'
+    } finally {
+        Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+    }
+}
+
 Case 'plans: two-pc puts the guest on the test PC, with its data there and no loopback-only bridge' {
     $m = Read-E2eMatrix
     $p = Resolve-E2ePlan -Matrix $m -Scenario 'two-pc' -OutDir 'X:\e2e' -Stamp 's'
