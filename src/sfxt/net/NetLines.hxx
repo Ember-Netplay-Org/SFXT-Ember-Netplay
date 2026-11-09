@@ -3,8 +3,8 @@
 //                                  counter, mask (hex) = its local human slots (0 = spectator)
 //   bend <n>                       the sender's battle n is over: clears its bslots
 //   sum <seat>.<n> <frame> <sum>   a final checksum; the key is the GGPO host's seat and that host's battle counter
-//   bdone <seat>.<n> <frame>       the sender's GGPO session of that battle (same key) has stepped every frame before
-//                                  <frame> and steps no more: the battle's result is decided (BattleTeardown.hxx)
+//   bdone <seat>.<n> <frame>       the sender has simulated every frame of that battle (same key) before <frame> under
+//                                  GGPO and simulates no more: the battle's result is decided (BattleTeardown.hxx)
 // Numbers are decimal except the mask and the checksum (lowercase hex; the parser also takes a 0x prefix on the mask).
 // A line that is none of these, or one with a bad field or trailing text, parses to std::monostate: other line kinds
 // (the room's own) share the channel, so an unknown line is not an error here.

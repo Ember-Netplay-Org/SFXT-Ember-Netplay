@@ -9,7 +9,7 @@
 //
 //   SfxtNetSessionMeshTest --machines N(2..4) [--spectators S(0..2)] [--delay d] [--default-link oneway,jitter,loss%]
 //                          [--link i-j:oneway,jitter,loss%[,at+len]]... [--frames F=600] [--seed X=1] [--high-bits]
-//                          [--drop node@frame] [--expect-rollbacks] [--result-at R [--legacy-end]]
+//                          [--drop node@frame] [--expect-rollbacks] [--result-at R [--legacy-end | --legacy-node n]]
 //
 // Nodes: 0..N-1 are the fighting machines, then the spectators; --link and --drop name nodes. The seats and masks are
 // chosen so that seat order, node order and GGPO player order all differ (the plan sorts machines by their lowest slot).
@@ -20,10 +20,14 @@
 // ends the battle), a spectator's must reach the host as a spectator loss while the battle goes on.
 // --result-at R: the battle's result is decided in frame R's state (the stand-in for the time state's matches played)
 // and every node runs the sidecar's teardown (net::BattleTeardown, I8 bdone over the line bus): each must stop
-// stepping at frame R + kFinalLag with the oracle's digest at frame R (final there), say bdone, idle, and close once every other member has
-// passed the result, with no disconnect anywhere and the last stop soon after the first (nobody left holding).
-// --legacy-end is the old end for comparison: each fighter steps on through its own outro (node n: 90 n frames more)
-// and closes there, and a node still stepping is left holding (a run that must fail).
+// stepping at frame R + kFinalLag with the oracle's digest at frame R (final there), say bdone, keep adding zero input
+// and advancing GGPO frames without simulating (a fighter; a spectator only idles), and close once every other member
+// has passed the result, with no disconnect anywhere and the last stop soon after the first (nobody left holding).
+// --legacy-end is the old end for comparison: each fighter steps on through its own outro (node n: 90 (n + 1) frames
+// more) and closes there, and a node still stepping is left holding (a run that must fail).
+// --legacy-node n: a mixed build, fighter node n on the old end (an older sidecar: no teardown, ignores bdone) and the
+// rest on the teardown. The legacy node must step its whole outro past E (the others' zero input keeps GGPO going for
+// it) and close at its own end, and no node may lose a peer before its own end; the others close once it is gone.
 // Exit 0 when the run passed. One JSON line goes to stdout.
 #define NOMINMAX
 #include <winsock2.h>
@@ -91,6 +95,7 @@ struct Options {
 	uint64_t seed = 1;
 	bool highBits = false, expectRollbacks = false, legacyEnd = false;
 	int resultAt = -1; // the frame whose state counts the match (-1: no teardown)
+	int legacyNode = -1; // --legacy-node: the one fighter on the old end
 	std::string defaultLink;
 	std::vector<LinkArg> links;
 	int dropNode = -1, dropFrame = 0;
@@ -101,7 +106,7 @@ struct Options {
 		"SfxtNetSessionMeshTest: %s\n"
 		"usage: SfxtNetSessionMeshTest --machines N [--spectators S] [--delay d] [--default-link oneway,jitter,loss%%]\n"
 		"       [--link i-j:oneway,jitter,loss%%[,at+len]]... [--frames F] [--seed X] [--high-bits] [--drop node@frame]\n"
-		"       [--expect-rollbacks] [--result-at R [--legacy-end]]\n",
+		"       [--expect-rollbacks] [--result-at R [--legacy-end | --legacy-node n]]\n",
 		why.c_str());
 	std::exit(2);
 }
@@ -134,6 +139,7 @@ Options ParseOptions(int argc, char** argv) {
 		else if (flag == "--expect-rollbacks") o.expectRollbacks = true;
 		else if (flag == "--result-at") o.resultAt = IntArg(flag, value(), 1, 30000);
 		else if (flag == "--legacy-end") o.legacyEnd = true;
+		else if (flag == "--legacy-node") o.legacyNode = IntArg(flag, value(), 0, kMaxMachines - 1);
 		else if (flag == "--default-link") o.defaultLink = value();
 		else if (flag == "--link") {
 			const std::string_view v = value();
@@ -155,6 +161,8 @@ Options ParseOptions(int argc, char** argv) {
 	if (o.dropNode >= nodes) Usage("--drop: no such node");
 	if (o.dropNode >= 0 && o.dropFrame >= o.frames) Usage("--drop: the frame must come before the last");
 	if (o.legacyEnd && o.resultAt < 0) Usage("--legacy-end needs --result-at");
+	if (o.legacyNode >= 0 && (o.resultAt < 0 || o.legacyEnd || o.dropNode >= 0)) Usage("--legacy-node needs --result-at, without --legacy-end or --drop");
+	if (o.legacyNode >= o.machines) Usage("--legacy-node: not a fighting node");
 	// The teardown run ends by itself; --frames is only its bound.
 	if (o.resultAt >= 0) o.frames = (std::max)(o.frames, o.resultAt + static_cast<int>(net::kFinalLag) + 90 * kMaxNodes + 600);
 	return o;
@@ -186,6 +194,7 @@ struct State {
 struct Node {
 	int index = 0, seat = -1, base = 0;
 	bool spectator = false, dropped = false;
+	bool legacy = false; // on the old end (--legacy-end: every node; --legacy-node: that one)
 	uint32_t mask = 0;
 	net::BattleNet lines;
 	net::SessionLayout layout;
@@ -207,6 +216,17 @@ struct Node {
 
 Node* g_active;
 Options g_options;
+
+// A GGPO assertion fails the run (GGPO exits after the handler); without one the Windows build shows a message box and
+// the run hangs until ctest's timeout.
+void __cdecl OnGgpoAssert(const char* message) {
+	std::fprintf(stderr, "mesh: GGPO assertion failed on node %d (frame %d%s): %s\n", g_active ? g_active->index : -1,
+	             g_active ? g_active->state.frame : -1, g_active && g_active->finished ? ", finished" : "", message ? message : "?");
+	std::fflush(stderr);
+}
+
+// The frame a legacy node closes at: the end of its own outro.
+int LegacyEndFrame(const Node& n) { return g_options.resultAt + static_cast<int>(net::kFinalLag) + 90 * (n.index + 1); }
 
 // The stand-in for the time state's matches played: 1 once the state has reached the result frame.
 uint32_t MatchesPlayed(const State& state) { return g_options.resultAt >= 0 && state.frame >= g_options.resultAt ? 1u : 0u; }
@@ -274,6 +294,11 @@ void Advance(Node& node) {
 
 bool __cdecl OnAdvance(int) {
 	if (g_active->finished) {
+		// As the sidecar's GgpoAdvance: the replayed frame's input is read, nothing is simulated with it. A rollback resets
+		// GGPO's requested frame, and without a request the next confirmation discards inputs the session still asks for
+		// (GGPO asserts; the mixed rows, whose older node keeps sending real input past the stop, hit it).
+		net::SlotPads pads{};
+		CHECK(g_active->session.SynchronizeInput(pads) == GGPO_OK);
 		CHECK(ggpo_advance_frame(g_active->session.Session()) == GGPO_OK);
 		return true;
 	}
@@ -287,7 +312,7 @@ bool __cdecl OnEvent(GGPOEvent* e) {
 	if (e->code != GGPO_EVENTCODE_DISCONNECTED_FROM_PEER) return true;
 	const sfxt::NetSession::Lost lost = g_active->session.OnDisconnected(e->u.disconnected.player);
 	// As the sidecar: after the stop a member GGPO loses is gone from the teardown, not a peer lost mid-battle.
-	if (g_active->finished && !g_options.legacyEnd) {
+	if (g_active->finished && !g_active->legacy) {
 		++g_active->goneAfterResult;
 		g_active->lines.Teardown().OnPeerGone(lost.seat);
 	} else {
@@ -503,7 +528,8 @@ void OpenSessions(std::vector<Node>& nodes) {
 	callbacks.on_event = OnEvent;
 	sfxt::NetSession::Options options;
 	options.delay = g_options.delay;
-	options.disconnectTimeoutMs = g_options.dropNode >= 0 || g_options.legacyEnd ? kDropTimeoutMs : net::kDisconnectTimeoutMs;
+	options.disconnectTimeoutMs =
+		g_options.dropNode >= 0 || g_options.legacyEnd || g_options.legacyNode >= 0 ? kDropTimeoutMs : net::kDisconnectTimeoutMs;
 	// The GGPO host first (it must add its spectators before anyone synchronises), then the rest.
 	std::vector<Node*> order;
 	for (Node& n : nodes) order.push_back(&n);
@@ -556,11 +582,11 @@ Played Play(Bridges& bridges, std::vector<Node>& nodes) {
 		}
 	};
 	// --result-at: the sidecar's NetplayFrame, before a step: its stop at the result (bdone to every other member), or,
-	// --legacy-end, its close at its own outro's end. True when the node steps no more.
+	// on the old end, its close at its own outro's end. True when the node steps no more.
 	auto stopHere = [&](Node& n) {
 		if (g_options.resultAt < 0) return false;
-		if (g_options.legacyEnd) {
-			if (n.state.frame < g_options.resultAt + static_cast<int>(net::kFinalLag) + 90 * n.index) return false;
+		if (n.legacy) {
+			if (n.state.frame < LegacyEndFrame(n)) return false;
 			g_active = &n;
 			n.session.Close();
 			n.closed = n.finished = true;
@@ -623,8 +649,13 @@ Played Play(Bridges& bridges, std::vector<Node>& nodes) {
 		for (Node& n : nodes) {
 			if (n.dropped || n.closed || n.state.frame >= frames) continue;
 			if (n.finished) {
-				// Stopped at the result: idle (poll) until every other member has passed it too, then close.
+				// Stopped at the result, as the sidecar's OnlineNetUpdate: a fighter adds zero input and advances GGPO's
+				// frame without simulating (an older peer steps its outro on them), skipping a frame GGPO refuses; a
+				// spectator only idles (poll). Until every other member has passed the result too, then close.
 				g_active = &n;
+				if (net::SlotPads pads{}; !n.spectator && GGPO_SUCCEEDED(n.session.AddLocalInput(net::SlotPads{})) &&
+				                           GGPO_SUCCEEDED(n.session.SynchronizeInput(pads)))
+					CHECK(ggpo_advance_frame(n.session.Session()) == GGPO_OK);
 				if (const auto why = n.lines.Teardown().PollClose(GetTickCount())) {
 					n.session.Close();
 					n.closed = true;
@@ -698,6 +729,7 @@ nlohmann::json Judge(const std::vector<Node>& nodes, const Played& played, const
 	nlohmann::json report = nlohmann::json::array();
 	// --result-at: every node stops at the result's final frame, on the oracle's state there.
 	const bool teardown = g_options.resultAt >= 0 && !fighterDropped;
+	const bool mixed = g_options.legacyNode >= 0;
 	const int stopFrame = g_options.resultAt + static_cast<int>(net::kFinalLag);
 	// The frames after the result run on predictions nobody corrects (the game ignores inputs there); the result's frame
 	// itself is final on every member at the stop.
@@ -731,15 +763,31 @@ nlohmann::json Judge(const std::vector<Node>& nodes, const Played& played, const
 				fail(who + " never stopped at the result (frame " + std::to_string(n.state.frame) + ")");
 				continue;
 			}
-			firstStop = firstStop ? std::min(*firstStop, n.stoppedAt) : n.stoppedAt;
-			lastStop = lastStop ? std::max(*lastStop, n.stoppedAt) : n.stoppedAt;
+			// A mixed run's legacy node closes at its outro's end, not at the result: the others' stops are compared.
+			if (!(mixed && n.legacy)) {
+				firstStop = firstStop ? std::min(*firstStop, n.stoppedAt) : n.stoppedAt;
+				lastStop = lastStop ? std::max(*lastStop, n.stoppedAt) : n.stoppedAt;
+			}
 			if (!n.lost.empty()) fail(who + " saw a disconnect (a member it still needed closed)");
 			if (!n.closed) fail(who + " did not close its session");
-			if (g_options.legacyEnd) continue;
+			if (n.legacy) {
+				// The older peer steps its whole outro on GGPO past E, held at no prediction limit, and ends by itself.
+				if (mixed && n.state.frame != LegacyEndFrame(n))
+					fail(who + " (the legacy node) ended at frame " + std::to_string(n.state.frame) + ", not its outro's end " +
+					     std::to_string(LegacyEndFrame(n)));
+				continue;
+			}
 			if (n.decidedFrame != static_cast<uint32_t>(g_options.resultAt)) fail(who + " decided the result at frame " + std::to_string(n.decidedFrame));
 			if (n.stopFrame != static_cast<uint32_t>(stopFrame) || n.state.frame != stopFrame)
 				fail(who + " stopped at frame " + std::to_string(n.stopFrame) + " (state " + std::to_string(n.state.frame) + "), not " + std::to_string(stopFrame));
 			if (n.decidedDigest != atResult.digest) fail(who + " digest at the result's frame differs from the oracle");
+			if (mixed) {
+				// The legacy node says no bdone: a fighter closes once GGPO has lost it (after its own end), a spectator,
+				// whose backend has no disconnect timeout, on the grace. Either within the grace.
+				if (n.closed && n.closedAt - n.stoppedAt > std::chrono::milliseconds(net::BattleTeardown::kGraceMs + 3000))
+					fail(who + " waited longer than the grace after its stop");
+				continue;
+			}
 			if (n.closed && n.closeWhy != net::BattleTeardown::CloseWhy::AllDone) fail(who + " closed on the grace, not once every member had passed the result");
 			if (n.goneAfterResult) fail(who + " lost a member after its stop: that one closed before this one could");
 			if (n.closed && n.closedAt - n.stoppedAt > std::chrono::seconds(3)) fail(who + " idled more than 3 s after its stop");
@@ -764,7 +812,7 @@ nlohmann::json Judge(const std::vector<Node>& nodes, const Played& played, const
 	// Nobody is left holding: the last member reaches the result soon after the first (GGPO's prediction window apart).
 	if (firstStop && *lastStop - *firstStop > std::chrono::seconds(2)) fail("the last stop came more than 2 s after the first");
 	return {{"passed", failures.empty()}, {"machines", g_options.machines}, {"spectators", g_options.spectators},
-	        {"delay", g_options.delay}, {"frames", g_options.frames}, {"result_at", g_options.resultAt}, {"high_bits", g_options.highBits}, {"ticks", played.ticks},
+	        {"delay", g_options.delay}, {"frames", g_options.frames}, {"result_at", g_options.resultAt}, {"legacy_node", g_options.legacyNode}, {"high_bits", g_options.highBits}, {"ticks", played.ticks},
 	        {"elapsed_ms", played.elapsedMs}, {"oracle", std::to_string(oracle.digest)}, {"datagrams", bridges.Offered()},
 	        {"dropped", bridges.Dropped()}, {"failures", failures}, {"nodes", report}};
 }
@@ -773,6 +821,7 @@ nlohmann::json Judge(const std::vector<Node>& nodes, const Played& played, const
 
 int main(int argc, char** argv) {
 	g_options = ParseOptions(argc, argv);
+	ggpo_set_assert_handler(OnGgpoAssert);
 	WSADATA winsock{};
 	CHECK(WSAStartup(MAKEWORD(2, 2), &winsock) == 0);
 	timeBeginPeriod(1);
@@ -788,6 +837,7 @@ int main(int argc, char** argv) {
 			n.index = i;
 			n.base = base + 100 * i; // the e2e layout: B = base + 100n
 			n.spectator = i >= g_options.machines;
+		n.legacy = g_options.resultAt >= 0 && (g_options.legacyEnd || i == g_options.legacyNode);
 			if (!n.spectator) {
 				n.seat = shape.seats[i];
 				n.mask = shape.masks[i];

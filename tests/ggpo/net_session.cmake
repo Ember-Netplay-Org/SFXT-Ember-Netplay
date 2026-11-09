@@ -43,3 +43,9 @@ sfxt_net_session_mesh(ResultEnd3Spect1 --machines 3 --spectators 1 --default-lin
 sfxt_net_session_mesh(ResultEnd4Spect2 --machines 4 --spectators 2 --default-link 30,5,1 --result-at 300)
 # A fighter lost before the result is still a fighter lost (the teardown changes nothing before its stop).
 sfxt_net_session_mesh(ResultFighterLost --machines 2 --spectators 1 --drop 1@150 --result-at 400 --default-link 20,0,0)
+# Mixed builds: one fighter on the old end (--legacy-node, an older sidecar that ignores bdone and steps its outro on
+# GGPO), the rest on the teardown. The newer members keep adding zero input past their stop, so the older one steps
+# its whole outro (no hold at the prediction limit) and closes at its own end; no node loses a peer before its own end.
+# Seat 0's node (the GGPO host) is a newer one in the second row, so it keeps serving the spectator too.
+sfxt_net_session_mesh(ResultEndMixed2 --machines 2 --default-link 50,10,1 --result-at 300 --legacy-node 1)
+sfxt_net_session_mesh(ResultEndMixed3Spect1 --machines 3 --spectators 1 --default-link 40,10,1 --result-at 300 --legacy-node 0)

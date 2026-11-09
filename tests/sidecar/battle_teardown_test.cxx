@@ -146,6 +146,24 @@ void GraceEndsTheWaitForASilentMember() {
 	CHECK(t.PollClose(stoppedAt + BattleTeardown::kGraceMs) == std::optional<CloseWhy>(CloseWhy::Grace));
 }
 
+// The members as the sidecar's teardown lines name them: seat@frame, seat gone, seat waiting, in plan order.
+void MembersTextNamesEachMember() {
+	BattleTeardown t;
+	CHECK_EQ(t.MembersText(), std::string("none")); // no battle
+	t.Begin(kKey, 0, {0});
+	CHECK_EQ(t.MembersText(), std::string("none")); // only self
+	t.Begin(kKey, 0, {3, 0, 1, 4});
+	CHECK_EQ(t.MembersText(), std::string("3 waiting, 1 waiting, 4 waiting"));
+	t.OnPeerDone(1, {kKey, 312});
+	t.OnPeerGone(4);
+	CHECK_EQ(t.MembersText(), std::string("3 waiting, 1@312, 4 gone"));
+	t.OnPeerGone(1); // said bdone, then GGPO lost it: done is what counts
+	t.OnPeerDone(3, {kKey, 0});
+	CHECK_EQ(t.MembersText(), std::string("3@0, 1@312, 4 gone"));
+	t.End();
+	CHECK_EQ(t.MembersText(), std::string("none"));
+}
+
 void EndForgetsTheBattle() {
 	BattleTeardown t;
 	t.Begin(kKey, 0, {1});
@@ -234,6 +252,7 @@ int main() {
 	ClosesWhenEveryOtherMemberIsDone();
 	AGoneMemberIsNotWaitedFor();
 	GraceEndsTheWaitForASilentMember();
+	MembersTextNamesEachMember();
 	EndForgetsTheBattle();
 	BattleNetCarriesTheDoneLines();
 	AMemberThatLeavesTheRoomIsGone();

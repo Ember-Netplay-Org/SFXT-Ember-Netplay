@@ -10,13 +10,17 @@
 //     state's matches played, as the sidecar's "match counted"). Final: no rollback reaches it, kFinalLag frames on
 //     (GGPO predicts at most 8), as the desync sums. Each member records that count for every frame it saves (and a
 //     spectator for every frame it plays) and looks at frame D when its session is at frame E = D + kFinalLag.
-//   - There every member stops stepping GGPO (Step returns the stop): it has simulated frames 0..E-1 under GGPO, its
+//   - There every member stops simulating under GGPO (Step returns the stop): it has simulated frames 0..E-1 under GGPO, its
 //     sums up to D are final (the same set on every member), and the rest is the outro, where no input counts: it
 //     runs locally. It says `bdone <key> <E>` to every other member.
-//   - Its session stays open, idling (no frame, only GGPO's own traffic): a member still before E needs this machine's
-//     inputs up to E-1, already added, to arrive. It closes once every other member of the plan has said bdone or is
-//     gone (PollClose: AllDone), or kGraceMs after the stop (Grace: a member that never says it, an older build or one
-//     lost after the result). A GGPO disconnect after the stop is not a member lost: the result is in.
+//   - Past E the session stays open and keeps adding zero input and advancing GGPO frames without simulating anything
+//     (a fighter; a spectator adds no input and only idles): a member still before E needs this machine's inputs up
+//     to E-1 to arrive, and an older peer, which has no teardown, keeps stepping its outro on GGPO and needs input to
+//     go on (else it holds at GGPO's prediction limit a few frames past E). Zero input is what an older build adds
+//     outside a running round; no input counts there. A frame GGPO refuses then is skipped, not held. The session
+//     closes once every other member of the plan has said bdone or is gone (PollClose: AllDone), or kGraceMs after the
+//     stop (Grace: a member that never says it, an older build or one lost after the result). A GGPO disconnect after
+//     the stop is not a member lost: the result is in.
 // A battle whose match is never counted (left, or no team counters) never stops here: its session lives until its
 // System is gone, as before. Header-only, no Windows or game includes.
 #pragma once
@@ -29,6 +33,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace sfxt::net {
@@ -43,7 +48,7 @@ public:
 	enum class Phase {
 		Off,      // no battle, or no plan yet
 		Stepping, // the session steps; the result is not decided in a final frame yet
-		Finished, // stopped at the result: idling until the others are done
+		Finished, // stopped at the result: zero input, no simulation, until the others are done
 		Closed,   // the session may close (PollClose said so once)
 	};
 	enum class CloseWhy { AllDone, Grace };
@@ -78,8 +83,8 @@ public:
 	}
 
 	// Each GGPO step, before its input, with the frame the session is at (frames stepped so far) and the clock
-	// (GetTickCount, for the grace). Returns the stop once, on the step where the result is final: this machine steps
-	// no more.
+	// (GetTickCount, for the grace). Returns the stop once, on the step where the result is final: this machine
+	// simulates no more.
 	std::optional<Stop> Step(uint32_t now, uint32_t nowMs) {
 		if (phase_ != Phase::Stepping) return std::nullopt;
 		for (; next_ + kFinalLag <= now; ++next_) {
@@ -124,11 +129,21 @@ public:
 	}
 
 	Phase State() const { return phase_; }
-	// Stopped at the result: the session steps no more (idling, or closed since).
+	// Stopped at the result: the battle is simulated no more (the session on zero input, or closed since).
 	bool Finished() const { return phase_ == Phase::Finished || phase_ == Phase::Closed; }
 	std::optional<Stop> StopAt() const { return stop_; }
 	const SumKey& Key() const { return key_; }
 	const std::vector<Member>& Members() const { return members_; }
+	// The other members for a log line, in plan order: seat@frame (said bdone at that frame), seat gone, or seat
+	// waiting; "none" when there are none.
+	std::string MembersText() const {
+		std::string text;
+		for (const Member& m : members_) {
+			if (!text.empty()) text += ", ";
+			text += std::to_string(m.seat) + (m.done ? "@" + std::to_string(m.doneFrame) : m.gone ? " gone" : " waiting");
+		}
+		return text.empty() ? "none" : text;
+	}
 	// The other members not done and not gone, seats in plan order.
 	std::vector<int> Waiting() const {
 		std::vector<int> seats;
