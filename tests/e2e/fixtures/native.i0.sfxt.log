@@ -71,7 +71,7 @@ net: native round 3 frame 180 checksum b01d34bc
 net: native round 3 frame 190 checksum de47f5a6
 net: native round 3 frame 200 checksum 0c72b690
 e2e: battle 1 over: frames 2400 rounds 2-1 winner 1
-e2e: battle 1 summary {"rollbacks":0,"deepest":0,"replayed":0,"held":0,"refused":0,"finals":0,"desync":-1,"slowest_ms":16.9,"ch3_inputs":40}
+e2e: battle 1 summary {"rollbacks":0,"deepest":0,"replayed":0,"held":0,"refused":0,"finals":0,"desync":-1,"slowest_ms":16.9,"ch3_inputs":-1}
 flow: EB_Lobby Transit Next
 e2e: director slots 2 types 0,0,1,1 local 0x1 online 1 spectator 0
 e2e: battle 2 start: members 2 machines 0,1 spectators - delay 0 netcode native
@@ -136,5 +136,5 @@ net: native round 3 frame 180 checksum 071ec6cc
 net: native round 3 frame 190 checksum 354987b6
 net: native round 3 frame 200 checksum 637448a0
 e2e: battle 2 over: frames 2400 rounds 2-1 winner 1
-e2e: battle 2 summary {"rollbacks":0,"deepest":0,"replayed":0,"held":0,"refused":0,"finals":0,"desync":-1,"slowest_ms":16.9,"ch3_inputs":40}
+e2e: battle 2 summary {"rollbacks":0,"deepest":0,"replayed":0,"held":0,"refused":0,"finals":0,"desync":-1,"slowest_ms":16.9,"ch3_inputs":-1}
 flow: EB_Lobby Transit Next

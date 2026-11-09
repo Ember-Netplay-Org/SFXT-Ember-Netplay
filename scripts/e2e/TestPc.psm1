@@ -527,6 +527,7 @@ Get-ChildItem -LiteralPath (Join-Path `$env:LOCALAPPDATA 'CrashDumps') -Filter '
 $(if (-not $agentStopped) { $Io.StopShotAgentScript($r) })
 Unregister-ScheduledTask -TaskName 'SfxtE2e$($r.Index)' -Confirm:`$false -ErrorAction SilentlyContinue
 Unregister-ScheduledTask -TaskName 'SfxtE2eShot$($r.Index)' -Confirm:`$false -ErrorAction SilentlyContinue
+Unregister-ScheduledTask -TaskName 'SfxtE2eStop$($r.Index)' -Confirm:`$false -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $(ConvertTo-E2eLiteral $r.Remote.run) -Recurse -Force -ErrorAction SilentlyContinue
 "@)
                 } catch { if (-not $problem) { $problem = $_.Exception.Message } }

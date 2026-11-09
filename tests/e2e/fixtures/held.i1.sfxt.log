@@ -135,4 +135,4 @@ net: final sum 0.1 1190 75dfacc6 (900 rollbacks)
 net: final sum 0.1 1200 a40a6db0 (900 rollbacks)
 net: 15 s: ping 98..112 ms, delay 4, 900 rollbacks (deepest 8), 300 frames replayed, 300 held, slowest frame 17.9 ms, rift 0.40
 e2e: battle 1 over: frames 1200 rounds 2-1 winner 0
-e2e: battle 1 summary {"rollbacks":900,"deepest":8,"replayed":2700,"held":300,"refused":0,"finals":120,"desync":-1,"slowest_ms":22,"ch3_inputs":0}
+e2e: battle 1 summary {"rollbacks":900,"deepest":8,"replayed":2700,"held":300,"refused":0,"finals":120,"desync":-1,"slowest_ms":22,"ch3_inputs":-1}

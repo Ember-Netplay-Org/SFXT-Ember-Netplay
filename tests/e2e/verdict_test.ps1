@@ -106,10 +106,23 @@ Case 'a battle-plan-invalid line fails' {
     Assert-Failing $v 'i0 battle 1 battle plan'
 }
 
-Case 'ch3 input records during a GGPO battle fail (D21)' {
+Case 'ch3 input records during a GGPO battle fail (D21), from xlive''s traffic line' {
     $v = Get-E2eVerdict -Cell (New-Cell $impaired) -Instances (Read-Case 'ch3') -BridgeStats (Hub 'clean')
     Assert-Status $v 'fail'
-    Assert-Failing $v 'i0 battle 1 ch3 inputs'
+    Assert-Failing $v 'i0 ch3 inputs (xlive)'
+    Assert ((Get-Check $v 'i0 ch3 inputs (xlive)').Measured -like '12 over the run*') (Get-Check $v 'i0 ch3 inputs (xlive)').Measured
+    Assert (-not @($v.checks | Where-Object Name -Like '*battle 1 ch3 inputs')) 'no per-battle check: the summary''s ch3_inputs is always -1 (I10)'
+}
+
+Case 'one N-way desync is counted once: the seat line is not counted beside its DESYNC: line' {
+    $lines = @(
+        'e2e: battle 1 start: members 3 machines 0,1,2 spectators - delay 2 netcode ggpo'
+        'net: desync with seat 2 at frame 340: mine 21ad9f14, theirs 21ad9f1d'
+        'DESYNC: battle 1 frame 340: mine 21ad9f14, theirs 21ad9f1d (12 rollbacks, 0 refused, delay 2)'
+    )
+    $inst = ConvertFrom-E2eSidecarLog -Index 0 -Lines $lines
+    $c = Get-Check (Get-E2eVerdict -Cell (New-Cell '') -Instances @($inst)) 'i0 desync'
+    Assert ($c.Measured -like '1 (DESYNC: battle 1 frame 340*') $c.Measured
 }
 
 Case 'native netcode: two battles pass; differing native checksums are informational until U13' {
@@ -256,6 +269,22 @@ Case 'finals coverage counts the Fight frames the sums are taken in, not the who
     $none = @(New-M3Log | Where-Object { $_ -notlike 'net: final sum*' })
     $v = Get-E2eVerdict -Cell (New-Cell '') -Instances (Read-M3 @($none, $none))
     Assert (-not (Get-Check $v 'i0 battle 1 finals coverage').Ok) 'no finals'
+}
+
+Case 'a GGPO battle with nothing to cover is info when a drop cut it, a failure in a clean cell' {
+    # OnlineBattle Close logs start, over and summary for every online battle, also one whose GGPO session never
+    # opened: frames 0, no scene line, no sum.
+    $empty = @(
+        'online: seat 0 gen 1 ina 0.0.1.1'
+        'e2e: battle 1 start: members 2 machines 0,1 spectators - delay 2 netcode ggpo'
+        'e2e: battle 1 over: frames 0 rounds 0-0 winner -1'
+        'e2e: battle 1 summary {"rollbacks":0,"deepest":0,"replayed":0,"held":0,"refused":0,"finals":0,"desync":-1,"slowest_ms":0,"ch3_inputs":-1}'
+    )
+    $drop = New-Cell '' 1 @{ DropInstance = 1; DropBattle = 1; DropLobby = $true }
+    $c = Get-Check (Get-E2eVerdict -Cell $drop -Instances (Read-M3 @(, $empty))) 'i0 battle 1 finals coverage'
+    Assert ($c.Kind -eq 'info' -and $c.Measured -like 'no frames/10, no scene lines (0 finals), battle cut by a drop') "$($c.Kind) $($c.Measured)"
+    $c = Get-Check (Get-E2eVerdict -Cell (New-Cell '') -Instances (Read-M3 @(, $empty))) 'i0 battle 1 finals coverage'
+    Assert ($c.Kind -eq 'gate' -and -not $c.Ok -and $c.Measured -eq 'no frames/10, no scene lines (0 finals)') "$($c.Kind) $($c.Ok) $($c.Measured)"
 }
 
 Case 'scene lines after a rollback replace the later ones (the resimulation passes the KO again)' {
