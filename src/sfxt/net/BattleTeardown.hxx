@@ -27,8 +27,15 @@
 //     has been quiet (GGPO's connection interrupted) for kGraceMs, by the grace. GGPO's own disconnect timeout runs
 //     from the same silence and is no longer than kGraceMs, so for a fighter it comes first. A member GGPO does not
 //     link this machine to (a spectator of another host, the other fighters on a spectator) gives no sign of life
-//     here: kGraceMs after the stop (Grace) as before. kMaxWaitMs after the stop bounds every wait (Limit: a member
-//     that GGPO still hears but that never passes its result).
+//     here: kGraceMs after the stop (Grace) as before. A spectator does not link its host either: GGPO's spectator
+//     backend never says its host went quiet (no disconnect timeout or notify start there), and nothing is lost, as
+//     a spectator plays the host's confirmed frames, so the host's bdone comes before the spectator's own stop.
+//     kMaxWaitMs after the stop bounds every wait (Limit: a member that GGPO still hears but that never passes its
+//     result), as the backstop for a System that does not end.
+//   - The real bound on every wait is this machine's battle System: when it ends (its outro is over), the sidecar
+//     closes the session whatever the teardown waits for (EndOnlineNet: "closed with the battle, before every member
+//     passed the result"). So the linked wait helps a member that lags by less than the local outro. Holding the
+//     System alive for a later member is not done: it would change when the result screen appears.
 // A battle whose match is never counted (left, or no team counters) never stops here: its session lives until its
 // System is gone, as before. Header-only, no Windows or game includes.
 #pragma once
@@ -151,7 +158,7 @@ public:
 	}
 
 	// Some other member has said bdone for this battle: it has stopped at the result, and this one (still stepping)
-	// is behind it.
+	// is behind it. For the sidecar's log of a battle that ends before this member's own stop.
 	bool AnyPeerDone() const {
 		for (const Member& m : members_)
 			if (m.done) return true;
@@ -227,5 +234,15 @@ private:
 	std::optional<Stop> stop_;
 	uint32_t stoppedAtMs_ = 0;
 };
+
+// A close reason as a short token (the mesh test's JSON "close" field). No default: a new CloseWhy is flagged (-Wswitch).
+constexpr const char* CloseWhyName(BattleTeardown::CloseWhy why) {
+	switch (why) {
+	case BattleTeardown::CloseWhy::AllDone: return "all done";
+	case BattleTeardown::CloseWhy::Grace: return "grace";
+	case BattleTeardown::CloseWhy::Limit: return "limit";
+	}
+	return "?";
+}
 
 } // namespace sfxt::net

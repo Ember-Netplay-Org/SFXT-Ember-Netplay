@@ -1298,6 +1298,12 @@ struct OnlineNet {
 	int spectatorFrame = 0;     // a spectator's frames played (GGPO saves no state there)
 	GgpoCounts countsAtStart{}; // the battle's share of the counters, for its summary
 	int stallsAtStart = 0, refusedAtStart = 0, deepest = 0;
+	// The battle-update gap log (OnlineNetUpdate): the last update's tick and the lines logged, per battle (Reset).
+	struct UpdateGap {
+		static constexpr int kMaxLogged = 16;
+		DWORD updatedAt = 0; // 0: no update yet
+		int logged = 0;
+	} updateGap;
 
 	bool Open() const { return active && session.IsOpen(); }
 	// Stopped at the battle's result (net::BattleTeardown, Finished or Closed): the battle is simulated no more, the outro
@@ -1312,6 +1318,7 @@ struct OnlineNet {
 		portBase = 0;
 		rift.Reset();
 		countsAtStart = {};
+		updateGap = {};
 	}
 } g_online;
 int g_onlineEnded; // the newest online battle whose netplay ended: it does not begin again (a room left mid-battle)
@@ -2117,12 +2124,19 @@ void StopAtResult(const net::BattleTeardown::Stop& stop) {
 	    stop.frame, line.c_str());
 }
 
+// Why the session closed after the result, for its log line.
+const char* CloseAfterResultText(net::BattleTeardown::CloseWhy why) {
+	switch (why) { // no default: a new CloseWhy needs its own text (-Wswitch)
+	case net::BattleTeardown::CloseWhy::AllDone: return "every member passed it";
+	case net::BattleTeardown::CloseWhy::Grace: return "the members waited for were silent for the grace";
+	case net::BattleTeardown::CloseWhy::Limit: return "the longest wait is over";
+	}
+	return "?";
+}
+
 // After the stop, every other member has passed the result too (or the grace is over): the session closes, quietly.
 void CloseAfterResult(net::BattleTeardown::CloseWhy why) {
-	Log("net: online battle %d: GGPO session closed after the result (%s; members %s)", g_online.number,
-	    why == net::BattleTeardown::CloseWhy::AllDone ? "every member passed it"
-	    : why == net::BattleTeardown::CloseWhy::Grace ? "the members waited for were silent for the grace"
-	                                                  : "the longest wait is over",
+	Log("net: online battle %d: GGPO session closed after the result (%s; members %s)", g_online.number, CloseAfterResultText(why),
 	    g_battleNet.Teardown().MembersText().c_str());
 	if (g_ggpo == g_online.session.Session()) g_ggpo = nullptr;
 	g_online.session.Close();
@@ -2198,8 +2212,12 @@ bool OpenOnlineSession(const net::BattlePlan& plan) {
 		return false;
 	}
 	g_ggpo = g_online.session.Session();
-	// The members GGPO talks to directly: the teardown waits for each while GGPO hears it.
-	for (int seat : g_online.session.LinkedSeats()) g_battleNet.Teardown().Link(seat);
+	// The members GGPO talks to directly: the teardown waits for each while GGPO hears it. Not on a spectator: GGPO's
+	// spectator backend never says its host went quiet (no disconnect timeout or notify start there), so a linked host
+	// would hold the wait to kMaxWaitMs; unlinked, it has the grace from the stop. Nothing is lost: a spectator plays the
+	// host's confirmed frames, so the host's bdone always comes before the spectator's own stop.
+	if (!g_online.session.Spectating())
+		for (int seat : g_online.session.LinkedSeats()) g_battleNet.Teardown().Link(seat);
 	g_netMode = g_extra = true; // a rollback must restore the fighters' tail too
 	g_netDelay = layout.role == net::SessionRole::Player ? d.frames : 0;
 	g_online.countsAtStart = g_ggpoCounts;
@@ -2245,15 +2263,14 @@ int OnlineNetUpdate(void* systemPtr, System& system) {
 	// A battle update that comes long after the last one (the game thread was held elsewhere): GGPO was not idled meanwhile,
 	// so the other members heard nothing from this one. Logged with the teardown's state, for the e2e logs.
 	{
-		static int battle;
-		static DWORD updatedAt;
-		static int logged;
+		OnlineNet::UpdateGap& gap = g_online.updateGap;
 		const DWORD now = GetTickCount();
-		if (battle == g_online.number && updatedAt && now - updatedAt > 1000 && logged++ < 16)
-			Log("net: online battle %d: no battle update for %lu ms (frame %d, %s; members %s)", g_online.number, now - updatedAt, g_simFrame,
+		if (gap.updatedAt && now - gap.updatedAt > 1000 && gap.logged < OnlineNet::UpdateGap::kMaxLogged) {
+			++gap.logged;
+			Log("net: online battle %d: no battle update for %lu ms (frame %d, %s; members %s)", g_online.number, now - gap.updatedAt, g_simFrame,
 			    g_online.Finished() ? "past the result" : "before the result", g_battleNet.Teardown().MembersText().c_str());
-		battle = g_online.number;
-		updatedAt = now ? now : 1;
+		}
+		gap.updatedAt = now ? now : 1;
 	}
 	PumpEmberNet();
 	if (!g_online.failed && !g_online.Finished() && !g_online.session.IsOpen() && g_online.selfSeat >= 0) {
@@ -2321,15 +2338,9 @@ int OnlineNetUpdate(void* systemPtr, System& system) {
 	}
 	const auto start = std::chrono::steady_clock::now();
 	int result = NetplayFrame(systemPtr);
-	// A spectator far behind the host plays a second frame this update until it has caught up. A fighter behind a member
-	// that has already stopped at the result (its bdone came) does the same until its own stop: the result is decided
-	// there and no input counts any more, so it only shortens the time the other members wait on it (TEARDOWN2). The
-	// extra frame is an ordinary GGPO step.
-	int extra = net::SpectatorFramesThisUpdate(g_online.session.Spectating() ? g_online.session.SpectatorBacklog() : 0) - 1;
-	if (!g_online.session.Spectating() && g_battleNet.Teardown().State() == net::BattleTeardown::Phase::Stepping &&
-	    g_battleNet.Teardown().AnyPeerDone())
-		extra = (std::max)(extra, 1);
-	for (; extra > 0 && g_online.Open() && !g_online.Finished() && !g_netStalled; --extra)
+	// A spectator far behind the host plays a second frame this update until it has caught up.
+	for (int extra = net::SpectatorFramesThisUpdate(g_online.session.Spectating() ? g_online.session.SpectatorBacklog() : 0) - 1;
+	     extra > 0 && g_online.Open() && !g_online.Finished() && !g_netStalled; --extra)
 		result = NetplayFrame(systemPtr);
 	g_netWindow.Frame(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
 	return result;

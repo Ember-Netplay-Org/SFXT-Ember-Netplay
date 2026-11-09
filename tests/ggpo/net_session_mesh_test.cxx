@@ -34,7 +34,9 @@
 // as a game thread held outside the battle). The others have stopped meanwhile: each must wait for it as long as GGPO
 // hears it (TEARDOWN2: the host closed on a 10 s grace from its stop and the lagging guest never reached its result),
 // so every node still closes on AllDone, with no disconnect.
-// A fighter behind a member that said bdone steps two frames a tick until its own stop, as the sidecar does.
+// What these rows cannot show: in the sidecar every wait also ends when that machine's battle System ends (its outro
+// is over; EndOnlineNet closes the session "with the battle, before every member passed the result"). The mesh has no
+// System end, so here only the teardown's own ends (AllDone, Grace, Limit) close a session.
 // Exit 0 when the run passed. One JSON line goes to stdout.
 #define NOMINMAX
 #include <winsock2.h>
@@ -571,8 +573,10 @@ void OpenSessions(std::vector<Node>& nodes) {
 			CHECK(false);
 		}
 		CHECK_EQ(n->session.Spectating(), n->spectator);
-		// As the sidecar: the members GGPO talks to directly are waited for while it hears them.
-		for (int seat : n->session.LinkedSeats()) n->lines.Teardown().Link(seat);
+		// As the sidecar: the members GGPO talks to directly are waited for while it hears them; not on a spectator (GGPO
+		// never says its host went quiet there, so the host keeps the grace from the stop).
+		if (!n->spectator)
+			for (int seat : n->session.LinkedSeats()) n->lines.Teardown().Link(seat);
 		if (!n->spectator) CHECK_EQ(static_cast<int>(n->session.LiveRemoteHandles().size()), g_options.machines - 1);
 	}
 }
@@ -725,25 +729,21 @@ Played Play(Bridges& bridges, std::vector<Node>& nodes) {
 				n.stallUntil = Clock::now() + std::chrono::milliseconds(g_options.stallMs);
 			}
 			if (n.stallUntil > Clock::now()) continue;
-			// Behind a member that has stopped (its bdone came): two frames this tick until its own stop, as the sidecar.
-			const int steps = n.lines.Teardown().State() == net::BattleTeardown::Phase::Stepping && n.lines.Teardown().AnyPeerDone() ? 2 : 1;
-			for (int step = 0; step < steps && !n.finished; ++step) {
-				if (stopHere(n)) break;
-				net::SlotPads local{};
-				for (int slot = 0; slot < net::kMaxSlots; ++slot) local[slot] = SlotPad(n.state.frame, slot, g_options.highBits);
-				uint32_t packed = 0;
-				const GGPOErrorCode r = n.session.AddLocalInput(local, &packed);
-				CHECK(packed == net::PackMachineInput(n.mask, local));
-				if (r == GGPO_ERRORCODE_PREDICTION_THRESHOLD) {
-					++n.stalls;
-					break;
-				}
-				CHECK(r == GGPO_OK);
-				Advance(n);
-				// The sidecar's pacer input: the worst rift over the live remote fighters.
-				const net::WorstRiftTracker::Step rift = n.rift.Update(n.session.LiveRemoteHandles(), n.session.RiftSamples());
-				if (rift.worst) ++n.riftSamples;
+			if (stopHere(n)) continue;
+			net::SlotPads local{};
+			for (int slot = 0; slot < net::kMaxSlots; ++slot) local[slot] = SlotPad(n.state.frame, slot, g_options.highBits);
+			uint32_t packed = 0;
+			const GGPOErrorCode r = n.session.AddLocalInput(local, &packed);
+			CHECK(packed == net::PackMachineInput(n.mask, local));
+			if (r == GGPO_ERRORCODE_PREDICTION_THRESHOLD) {
+				++n.stalls;
+				continue;
 			}
+			CHECK(r == GGPO_OK);
+			Advance(n);
+			// The sidecar's pacer input: the worst rift over the live remote fighters.
+			const net::WorstRiftTracker::Step step = n.rift.Update(n.session.LiveRemoteHandles(), n.session.RiftSamples());
+			if (step.worst) ++n.riftSamples;
 		}
 		if (tick % 60 == 0)
 			for (Node& n : nodes)
@@ -787,10 +787,7 @@ nlohmann::json Judge(const std::vector<Node>& nodes, const Played& played, const
 		                  {"worst_ping_ms", n.worstPing}, {"lost", n.lost.size()}, {"dropped", n.dropped}, {"stop_frame", n.stopFrame},
 		                  {"stopped_ms", n.finished ? std::chrono::duration_cast<std::chrono::milliseconds>(n.stoppedAt - played.started).count() : -1},
 		                  {"closed_ms", n.closed ? std::chrono::duration_cast<std::chrono::milliseconds>(n.closedAt - played.started).count() : -1},
-		                  {"close", !n.closeWhy                                             ? "none"
-			                            : *n.closeWhy == net::BattleTeardown::CloseWhy::AllDone ? "all done"
-			                            : *n.closeWhy == net::BattleTeardown::CloseWhy::Grace   ? "grace"
-			                                                                                  : "limit"},
+		                  {"close", n.closeWhy ? net::CloseWhyName(*n.closeWhy) : "none"},
 		                  {"gone_after_result", n.goneAfterResult}});
 		if (n.depth > GGPO_MAX_PREDICTION_FRAMES) fail(who + " rolled back " + std::to_string(n.depth) + " frames");
 		if (n.dropped) continue;
