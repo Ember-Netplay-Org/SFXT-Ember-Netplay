@@ -90,14 +90,29 @@ const char* Why(Refusal refusal) {
 	return "";
 }
 
-std::string CleanName(const std::string& name, int id) {
+namespace {
+
+// Printable ASCII without the spaces around it, cut to `most` bytes.
+std::string Printable(const std::string& text, std::size_t most) {
 	std::string out;
-	for (const char c : name)
+	for (const char c : text)
 		if (c >= 0x20 && c < 0x7F) out += c;
 	const auto first = out.find_first_not_of(' ');
 	out = first == std::string::npos ? std::string() : out.substr(first, out.find_last_not_of(' ') - first + 1);
-	if (out.size() > kMaxNameBytes) out.resize(kMaxNameBytes);
+	if (out.size() > most) out.resize(most);
+	return out;
+}
+
+} // namespace
+
+std::string CleanName(const std::string& name, int id) {
+	const std::string out = Printable(name, kMaxNameBytes);
 	return out.empty() ? "Player " + std::to_string(id + 1) : out;
+}
+
+std::string CleanWhy(const std::string& why) {
+	const std::string out = Printable(why, kMaxWhyBytes);
+	return out.empty() ? "the session did not open" : out;
 }
 
 std::vector<Machine> MachinesOf(const std::array<SlotPlay, kSlots>& slots, const std::vector<Member>& members) {
@@ -183,6 +198,8 @@ Refusal Authority::SetReady(int id, bool ready, int delay) {
 	Member* m = Find(id);
 	if (!m) return Refusal::NotMember;
 	if (delay < 0 || delay > kMaxDelay) return Refusal::BadDelay;
+	// A fighter's delay is frozen while it plays: guests rebuild the match's machines from the members' delays
+	// (wire::ParseState), so a change here would give them another delay choice than the host's GGPO session.
 	if (state_.phase == Phase::Playing && state_.match->Fights(id)) return Refusal::Playing;
 	if (!m->compatible) return Refusal::Differs;
 	if (ready && state_.SeatOf(id) < 0) return Refusal::NotSeated;
@@ -270,19 +287,21 @@ std::optional<Match> Authority::Start(std::uint32_t random) {
 	return match;
 }
 
-Refusal Authority::Report(int from, std::uint32_t match, Outcome outcome) {
+Refusal Authority::Report(int from, std::uint32_t match, Outcome outcome, const std::string& why) {
 	if (state_.phase != Phase::Playing || state_.match->id != match) return Refusal::OtherMatch;
 	if (!state_.match->Fights(from)) return Refusal::NotInMatch;
-	Finish(outcome);
+	Finish(outcome, outcome == Outcome::Failed ? CleanWhy(why) : std::string());
 	Seat();
 	Changed();
 	return Refusal::None;
 }
 
 // The match is over: the score, the members' records, and after a set the rotation (Ember's CompleteSet). The rotated
-// go to the back of the line, winners first, so an empty line seats them again for a new set.
-void Authority::Finish(Outcome outcome) {
-	Result result{state_.match->id, outcome, {}};
+// go to the back of the line, winners first, so an empty line seats them again for a new set. A failed match was
+// never played: the set, the records and the seats stay; only the ready flags go, so the host's start does not run
+// into the same failure again by itself. Its id stays used (match ids only grow).
+void Authority::Finish(Outcome outcome, std::string why) {
+	Result result{state_.match->id, outcome, {}, std::move(why)};
 	auto& table = state_.table;
 	if (outcome == Outcome::Side1 || outcome == Outcome::Side2) {
 		const int won = outcome == Outcome::Side1 ? 0 : 1;

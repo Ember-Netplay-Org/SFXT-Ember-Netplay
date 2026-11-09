@@ -5,7 +5,6 @@
 // RoomView per frame and hands back what the player asked for.
 #include "ui/RoomScreen.hxx"
 #include <d3d9.h>
-#include <string>
 #include <vector>
 
 namespace sfxt { namespace overlay {
@@ -16,8 +15,8 @@ void Prepare(IDirect3DDevice9* device, float height);
 // The START package calls it in place of Draw and DrawNative once the sidecar runs the room's model.
 std::vector<ui::TableAction> DrawTable(const ui::TableView& view);
 // Between NewFrame and Render: the legacy forced room, when the room is not the native one (NativeRoom, Sfxt.hxx). Its
-// stages are the room model's (room::Stages, which RoomStages returns), so `stages` is not read.
-std::vector<ui::Action> Draw(const ui::RoomView& view, const std::vector<std::string>& stages);
+// stages are the room model's (room::Stages).
+std::vector<ui::Action> Draw(const ui::RoomView& view);
 // Between NewFrame and Render, in Draw's place while NativeRoom(): the native room (NativeRoom.hxx) from EmberNet, the
 // bridge and the public room list (ListedRoomsNow). It carries out its actions itself, so there is nothing to hand back.
 void DrawNative();

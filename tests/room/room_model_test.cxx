@@ -205,6 +205,39 @@ void SetsAndDraws() {
 	CHECK_EQ(room.Now().table.score[0], 0);
 }
 
+void SessionFails() {
+	// The session of a set's second game cannot open: the set, the records, the streaks, the seats and the line stay;
+	// the ready flags go, so the host's next start is a new choice; the match id stays used.
+	Authority room = Room(3);
+	Rules rules;
+	rules.firstTo = 2;
+	CHECK(room.SetRules(rules) == Refusal::None);
+	ReadySeats(room);
+	CHECK(room.Report(0, room.Start(0)->id, Outcome::Side1) == Refusal::None);
+	ReadySeats(room);
+	const Match match = *room.Start(0);
+	const State before = room.Now();
+	CHECK(room.Report(1, match.id, Outcome::Failed, "  no route\x01 to P1  ") == Refusal::None);
+	const State& s = room.Now();
+	CHECK(s.phase == Phase::Lobby && !s.match);
+	CHECK(s.last == (Result{match.id, Outcome::Failed, {}, "no route to P1"}));
+	CHECK(s.table.score == before.table.score);
+	CHECK(Same(Seats(s), Seats(before)));
+	CHECK(Same(s.table.line, before.table.line));
+	CHECK_EQ(s.matches, match.id);
+	for (const Member& m : s.members) {
+		const Member& was = *before.Find(m.id);
+		CHECK(m.wins == was.wins && m.losses == was.losses && m.streak == was.streak);
+		CHECK(!m.ready);
+	}
+	CHECK(room.StartBlocker() == Refusal::NotReady);
+	ReadySeats(room);
+	CHECK_EQ(room.Start(0)->id, match.id + 1);
+	// A reason is always kept, and never longer than the wire carries.
+	CHECK_EQ(CleanWhy(""), std::string("the session did not open"));
+	CHECK_EQ(CleanWhy(std::string(100, 'x')).size(), kMaxWhyBytes);
+}
+
 void LeavingMidMatch() {
 	// A fighter leaves: the match is abandoned, the other keeps its seat, the line's front sits.
 	Authority room = Room(3);
@@ -373,6 +406,7 @@ int main() {
 	WinnerStays();
 	OtherRotations();
 	SetsAndDraws();
+	SessionFails();
 	LeavingMidMatch();
 	WatchersAndMismatch();
 	PicksAreChecked();

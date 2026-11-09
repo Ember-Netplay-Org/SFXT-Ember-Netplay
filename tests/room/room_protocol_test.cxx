@@ -90,6 +90,16 @@ State PairsAfterResult() {
 	return room.Now();
 }
 
+// A 1v1 match whose session could not open: back in the lobby, with the reason.
+State Failed() {
+	Authority room("Host", kData);
+	CHECK(room.Join(1, "Akira", kData) == Refusal::None);
+	CHECK(room.SetReady(0, true, 0) == Refusal::None);
+	CHECK(room.SetReady(1, true, 0) == Refusal::None);
+	CHECK(room.Report(1, room.Start(0)->id, Outcome::Failed, "no route: 50%") == Refusal::None);
+	return room.Now();
+}
+
 void Same(const State& a, const State& b) {
 	CHECK_EQ(FormatState(a), FormatState(b));
 	CHECK(a.match.has_value() == b.match.has_value());
@@ -100,11 +110,13 @@ void Same(const State& a, const State& b) {
 }
 
 void States(const std::map<std::string, std::string>& golden) {
-	const State lobby = Lobby(), singles = SinglesMatch(), pairs = PairsAfterResult();
+	const State lobby = Lobby(), singles = SinglesMatch(), pairs = PairsAfterResult(), failed = Failed();
 	Expect(golden, "state-lobby", FormatState(lobby));
 	Expect(golden, "state-singles-match", FormatState(singles));
 	Expect(golden, "state-pairs-match", FormatState(pairs));
-	for (const State* s : {&lobby, &singles, &pairs}) {
+	Expect(golden, "state-failed", FormatState(failed));
+	CHECK(ParseState(FormatState(failed))->last == failed.last);
+	for (const State* s : {&lobby, &singles, &pairs, &failed}) {
 		const auto back = ParseState(FormatState(*s));
 		CHECK(back.has_value());
 		Same(*back, *s);
@@ -126,17 +138,22 @@ void Asks(const std::map<std::string, std::string>& golden) {
 	const ReadyAsk ready{true, 3};
 	const RoleAsk role{Role::Watch};
 	const Over over{12, Outcome::Abandoned};
+	const Over failed{12, Outcome::Failed, "no route: 50%"};
 	Expect(golden, "hello", Format(hello));
 	Expect(golden, "pick", Format(pick));
 	Expect(golden, "ready", Format(ready));
 	Expect(golden, "role", Format(role));
 	Expect(golden, "over", Format(over));
+	Expect(golden, "over-failed", Format(failed));
 	Expect(golden, "refuse", FormatRefusal());
 	CHECK(std::get<Hello>(ParseAsk(Format(hello))) == hello);
 	CHECK(std::get<PickAsk>(ParseAsk(Format(pick))) == pick);
 	CHECK(std::get<ReadyAsk>(ParseAsk(Format(ready))) == ready);
 	CHECK(std::get<RoleAsk>(ParseAsk(Format(role))) == role);
 	CHECK(std::get<Over>(ParseAsk(Format(over))) == over);
+	CHECK(std::get<Over>(ParseAsk(Format(failed))) == failed);
+	// A failed report always carries a reason, as the room keeps it.
+	CHECK_EQ(std::get<Over>(ParseAsk(Format(Over{3, Outcome::Failed, ""}))).why, std::string("the session did not open"));
 	for (const Outcome o : {Outcome::Side1, Outcome::Side2, Outcome::Draw})
 		CHECK(std::get<Over>(ParseAsk(Format(Over{1, o}))).outcome == o);
 }
@@ -159,6 +176,11 @@ void Strict() {
 	CHECK(none("room 1 role spectate"));
 	CHECK(none("room 1 over 0 side1"));   // match ids start at 1
 	CHECK(none("room 1 over 1 side3"));
+	CHECK(none("room 1 over 1 failed"));       // a failed match says why
+	CHECK(none("room 1 over 1 draw why"));     // and only a failed one
+	CHECK(none("room 1 over 1 failed %01"));   // printable only
+	CHECK(none("room 1 over 1 failed %20x"));  // as CleanWhy keeps it: no spaces around it
+	CHECK(none(("room 1 over 1 failed " + std::string(kMaxWhyBytes + 1, 'x')).c_str()));
 	CHECK(none("room 1 hello a%2 name")); // a cut escape
 	CHECK(none("room 1 hello a%zz name"));
 	CHECK(none("room 1 hello a,b name")); // a comma is always escaped
@@ -184,6 +206,14 @@ void Strict() {
 	std::string order = good;
 	order.replace(order.find("rev="), 4, "rew="); // keys in their places only
 	CHECK(!ParseState(order));
+	const std::string lost = FormatState(Failed());
+	const auto lastAt = lost.find("last=");
+	const auto lastEnd = lost.find(' ', lastAt);
+	for (const char* last : {"last=1:failed:-", "last=1:failed:1:why", "last=1:side1:0:why", "last=1:failed:-:"}) {
+		std::string bad = lost;
+		bad.replace(lastAt, lastEnd - lastAt, last);
+		CHECK(!ParseState(bad));
+	}
 	std::string version = good;
 	version.replace(0, 6, "room 2");
 	CHECK(!ParseState(version));

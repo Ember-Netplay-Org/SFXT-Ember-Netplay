@@ -161,6 +161,7 @@ struct TableLab {
     std::vector<std::string> effects;
     std::vector<room::Event> events; // this PC's
     std::uint32_t random = 0;
+    std::uint32_t nowMs = 0; // the lab's states are pictures: no time passes, so a joining guest never waits too long
 
     room::Client* Local() { const auto at = machines.find(local); return at == machines.end() ? nullptr : &at->second; }
     TableView View() { return room::Present(Local(), around); }
@@ -182,7 +183,7 @@ struct TableLab {
         for (auto& [seat, client] : machines) {
             std::vector<room::Peer> peers;
             for (const auto& [at, s] : seats) peers.push_back({at, s.gen, s.up, at == seat ? room::kRttUnknown : s.rttMs, s.name});
-            client.OnMembers(seat, peers);
+            client.OnMembers(nowMs, seat, peers);
         }
         for (bool moved = true; moved;) {
             moved = false;

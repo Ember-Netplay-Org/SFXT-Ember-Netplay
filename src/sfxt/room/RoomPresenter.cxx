@@ -6,10 +6,16 @@ namespace {
 
 const char* const Dot = " \xC2\xB7 ";
 
-const Peer* PeerAt(const Client& client, int seat) {
-	for (const Peer& p : client.Peers())
-		if (p.seat == seat) return &p;
-	return nullptr;
+struct Ping {
+	ui::PingBand band = ui::PingBand::None;
+	int rttMs = -1;
+};
+
+// A member's round trip as the bridge has it, and its band; none for this machine's own.
+Ping PingOf(const Client& client, int id, bool self) {
+	const Peer* peer = self ? nullptr : client.PeerAt(id);
+	const int rttMs = peer ? peer->rttMs : -1;
+	return {PingBandOf(rttMs, self), rttMs};
 }
 
 std::string NameOf(const State& s, int id) {
@@ -39,6 +45,7 @@ std::string ResultText(const State& s) {
 	case Outcome::Side2: return head + (winners.empty() ? std::string("side ") + (s.last->outcome == Outcome::Side1 ? "1" : "2") : winners) + " won";
 	case Outcome::Draw: return head + "a draw";
 	case Outcome::Abandoned: return head + "abandoned, a fighter left";
+	case Outcome::Failed: return head + "could not start: " + s.last->why;
 	}
 	return {};
 }
@@ -112,7 +119,9 @@ ui::TableView Present(const Client* client, const Around& around) {
 	const State* s = client->Room();
 	if (!s) {
 		v.stage = ui::TableStage::Joining;
-		v.status = "Joining the room (" + around.netStatus + ")";
+		v.alert = client->HostSilent();
+		v.status = v.alert ? "No answer from the host's room: its Ember may be older; update both."
+		                   : "Joining the room (" + around.netStatus + ")";
 		return v;
 	}
 	v.stage = s->phase == Phase::Playing ? ui::TableStage::Playing : ui::TableStage::Lobby;
@@ -121,9 +130,9 @@ ui::TableView Present(const Client* client, const Around& around) {
 	v.score = s->table.score;
 	v.result = ResultText(*s);
 	const auto ping = [&](ui::RoomMember& row) {
-		const Peer* peer = PeerAt(*client, row.id);
-		row.rttMs = peer && !row.self ? peer->rttMs : -1;
-		row.ping = PingBandOf(row.rttMs, row.self);
+		const Ping p = PingOf(*client, row.id, row.self);
+		row.ping = p.band;
+		row.rttMs = p.rttMs;
 	};
 	for (int seat = 0; seat < kSeats; ++seat) {
 		ui::TableSeat& t = v.seats[seat];
@@ -137,12 +146,9 @@ ui::TableView Present(const Client* client, const Around& around) {
 		t.pick = m->pick;
 		if (m->streak > 1) t.note = std::to_string(m->streak) + " wins in a row";
 		else if (m->streak == 1) t.note = "1 win";
-		ui::RoomMember row;
-		row.id = m->id;
-		row.self = t.self;
-		ping(row);
-		t.ping = row.ping;
-		t.rttMs = row.rttMs;
+		const Ping p = PingOf(*client, m->id, t.self);
+		t.ping = p.band;
+		t.rttMs = p.rttMs;
 	}
 	for (const Member& m : s->members) {
 		ui::RoomMember row;

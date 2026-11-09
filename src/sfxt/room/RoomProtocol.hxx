@@ -3,11 +3,13 @@
 // and _PollLine, I6) in send order per sender. They share the channel with the sidecar's I8 lines, so every one starts
 // with "room <version> ". The host is the only writer of the room (RoomModel.hxx); a guest asks, the host broadcasts.
 //   guest -> host (seat 0)
-//     room 1 hello <fingerprint> <name>          once seated with the host up: its game data and its name
+//     room 1 hello <fingerprint> <name>          once seated with the host up, and again until the host's state lists
+//                                                it: its game data and its name
 //     room 1 pick <fighter> <fighter>            its picks, point then partner: "RYU/<costume>/<colour>"
 //     room 1 ready 0|1 <delay>                   its ready flag and delay choice (0 Auto, 1..8 frames)
 //     room 1 role play|watch                     it stands in the line, or only watches
 //     room 1 over <match> side1|side2|draw|abandoned   a match it fought ended so (the first report counts)
+//     room 1 over <match> failed <why>           its session could not open, and why (percent-encoded, kMaxWhyBytes)
 //   host -> every guest
 //     room 1 state <key>=<value> ...             the whole room, after every change (tests/data/room-golden.txt)
 //   host -> one guest
@@ -48,7 +50,8 @@ struct RoleAsk {
 struct Over {
 	std::uint32_t match = 0;
 	Outcome outcome = Outcome::Draw;
-	bool operator==(const Over& o) const { return match == o.match && outcome == o.outcome; }
+	std::string why; // Failed only; Format writes it as CleanWhy keeps it
+	bool operator==(const Over& o) const { return match == o.match && outcome == o.outcome && why == o.why; }
 };
 
 using Ask = std::variant<std::monostate, Hello, PickAsk, ReadyAsk, RoleAsk, Over>;

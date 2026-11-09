@@ -299,23 +299,29 @@ the channel's other readers (`room::Client::OnLine` returns false).
 
 | Line | Dir | Meaning |
 |---|---|---|
-| `room 1 hello <fp> <name>` | guest → seat 0 | once seated with seat 0 up (per host generation): game data fingerprint and name, percent-encoded |
+| `room 1 hello <fp> <name>` | guest → seat 0 | once seated with seat 0 up, and again until the host's state lists it (on a host state without it, or when its own seat comes back as another generation under the same host; never on a timer): game data fingerprint and name, percent-encoded. The host ignores a hello from a seat it has joined |
 | `room 1 pick <f> <f>` | guest → seat 0 | its picks, point then partner, `<CODE>/<costume>/<colour>` (2v2 plays the point) |
 | `room 1 ready 0\|1 <delay>` | guest → seat 0 | ready flag (seated members only) and delay choice, 0 Auto, 1..8 |
 | `room 1 role play\|watch` | guest → seat 0 | in the line, or only watching |
 | `room 1 over <match> side1\|side2\|draw\|abandoned` | fighter → seat 0 | how its battle ended; the first fighter's report counts |
+| `room 1 over <match> failed <why>` | fighter → seat 0 | its session could not open (no fallback): why, printable ASCII of at most 64 bytes (`room::kMaxWhyBytes`), percent-encoded. The match counts for no one: score, records, seats and line stay, the ready flags clear, the id stays used |
 | `room 1 state rev=.. mode=.. rounds=.. timer=.. stage=.. delay=.. rotation=.. firstto=.. listed=.. phase=.. matches=.. score=.. seats=.. line=.. last=.. match=.. m=..` | seat 0 → all | the whole room after every change (at most one per sidecar frame); keys in this order, one `m=` per member |
 | `room <v> refuse version` | seat 0 → one | that guest's lines are another version: it is not let in |
 
 - Frozen for every later version: the `room <n> ` prefix and `room <n> refuse version`. A host answers a guest line of
   another version with its refuse (once per member generation); a guest that hears a host line of another version,
   or the refuse, closes its room ("the host runs room version N, this game M: update both"). Older sidecars without
-  the room (I8 only) ignore the lines (`ParseLine` gives monostate).
+  the room (I8 only) ignore the lines (`ParseLine` gives monostate): a newer guest of such a host has no state; after
+  `room::kHelloWaitMs` (10 s) from its hello its screen says "No answer from the host's room: its Ember may be older;
+  update both." and it keeps waiting (not closed: a host sidecar that is loading or in a battle reads lines late).
 - `match=<id>,<stage>,<slot0>..<slot3>,<spectators>`: slot `<member>:<fighter>` (slots as Match.cxx: side 1 point,
   partner, side 2 point, partner; 1v1 P1 owns 0-1 and P2 2-3, 2v2 P1 0, P3 1, P2 2, P4 3); the machines and their I8
   masks follow from the slots (`room::MachinesOf`, by lowest slot = GGPO player order); spectators are every member
   on the host's game data that does not fight, frozen at the start. A member on other game data neither plays nor
-  watches.
+  watches. A fighter's delay cannot change while it plays (the Authority refuses its `ready`), since guests rebuild the
+  machines from the members' delays.
+- `last=<match>:<outcome>:<winners>`, winners `<id>.<id>` or `-`; a `failed` result alone has a fourth part, its
+  percent-encoded reason (`last=3:failed:-:no%20route`), and no winners.
 - Every machine sees `room::Event::Start` with the match description when a state first names the match; the START
   package forces it (picks, stage, rules, slots per machine, spectators). A fighter leaving mid-match abandons it.
 ---

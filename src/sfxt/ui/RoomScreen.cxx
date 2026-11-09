@@ -154,7 +154,9 @@ std::string TimerText(int timer) { return timer ? std::to_string(timer) : "No li
 std::string FirstToText(int n) { return "First to " + std::to_string(n); }
 
 // The legacy forced room (Room.cxx) as a table: its line's first two at P1 and P2, the rest in line. Its rules are the
-// game's own and the stage the host's; each player plays at its own delay.
+// game's own and the stage the host's; each player plays at its own delay. It does not honour the rules' rounds,
+// timer or a random stage, and has no roles or start of its own (Draw below drops those asks), so it offers no role
+// and no Start. START deletes it with the ui:: legacy types once the sidecar runs the room's model.
 TableView LegacyTable(const RoomView& r) {
     TableView v;
     const bool joined = r.isHost || !r.ticket.empty();
@@ -193,7 +195,7 @@ TableView LegacyTable(const RoomView& r) {
         v.seat = seat.place == 0 || seat.place == 1 ? seat.place : -1;
         v.ready = seat.ready;
         v.pick = pick;
-        v.canPick = v.canReady = v.canRole = v.stage == TableStage::Lobby;
+        v.canPick = v.canReady = v.stage == TableStage::Lobby;
     }
     std::sort(line.begin(), line.end());
     for (const auto& [place, name] : line) v.line.push_back(name);

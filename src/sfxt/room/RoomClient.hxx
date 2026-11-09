@@ -1,7 +1,8 @@
 #pragma once
 // One machine's side of the room (RoomModel.hxx) over the bridge's room lines (RoomProtocol.hxx). The host keeps the
 // Authority, applies its own player's asks and its guests', and broadcasts the state after a change, once per
-// TakeSends at most. A guest says hello when the host is up, sends its player's asks and takes the host's states.
+// TakeSends at most. A guest says hello when the host is up (and again while the host's state does not list it: a
+// line can be lost when its seat comes back), sends its player's asks and takes the host's states.
 // Both sides see the same events: a match starts (the description every machine forces), a result came in, the room
 // closed for this machine.
 // Pure: the sidecar feeds it EmberNet's members (I6) and the room lines it polls, and sends what TakeSends returns
@@ -25,6 +26,11 @@ struct Peer {
 	int rttMs = -1;
 	std::string name;
 };
+
+// A guest that said hello and has no state from the host after this long tells its player the host's Ember may be
+// older (one without the room ignores its lines, I12). It keeps waiting: a host's sidecar loading or in a battle
+// reads its lines late.
+constexpr std::uint32_t kHelloWaitMs = 10000;
 
 // A line for EmberNet_SendLine: `to` a seat, or -1 for every other member.
 struct Send {
@@ -55,13 +61,17 @@ public:
 	const State* Room() const;
 	// Why the room is over for this machine, "" while it runs.
 	const std::string& Closed() const { return closed_; }
-	// The bridge's members, as OnMembers last had them.
+	// The bridge's members, as OnMembers last had them, and the one on `seat` (nullptr when it has none).
 	const std::vector<Peer>& Peers() const { return peers_; }
+	const Peer* PeerAt(int seat) const;
 	// Host: the seat's member runs another room version and was refused.
 	bool Refused(int seat) const;
+	// Guest: its hello has had no answer for kHelloWaitMs (as of the last OnMembers).
+	bool HostSilent() const;
 
-	// EmberNet's members this frame (or four times a second) and this machine's seat (-1 not seated).
-	void OnMembers(int selfSeat, const std::vector<Peer>& peers);
+	// EmberNet's members this frame (or four times a second) and this machine's seat (-1 not seated), at `nowMs` (any
+	// steady millisecond tick).
+	void OnMembers(std::uint32_t nowMs, int selfSeat, const std::vector<Peer>& peers);
 	// A line from `from`. False when it is not a room line, for the channel's other readers (I8).
 	bool OnLine(int from, std::string_view line);
 
@@ -74,8 +84,9 @@ public:
 	void SetListed(bool listed);
 	// The host starts the match when StartBlocker allows it; `random` draws a random stage.
 	bool Start(std::uint32_t random);
-	// This machine's battle of `match` ended so (the START package, at the result screen or when the session ends).
-	void Report(std::uint32_t match, Outcome outcome);
+	// This machine's battle of `match` ended so (the START package, at the result screen or when the session ends), or
+	// its session could not open (Failed, and why).
+	void Report(std::uint32_t match, Outcome outcome, const std::string& why = {});
 
 	std::vector<Send> TakeSends();
 	std::vector<Event> TakeEvents();
@@ -83,12 +94,12 @@ public:
 private:
 	Client(std::string name, std::string fingerprint, bool host);
 	void Ask(const std::string& line);
+	void Hello(int hostGen);
 	void Close(std::string why);
 	// Events from one state to the next, the same on every machine.
 	void Observe(const State& next);
 	// Host: broadcasts the state when it changed since the last broadcast.
 	void Publish();
-	const Peer* PeerAt(int seat) const;
 
 	std::string name_, fingerprint_;
 	std::optional<Authority> authority_;
@@ -102,8 +113,10 @@ private:
 	// whether it was refused for another version.
 	std::array<int, kMaxMembers> joined_{-1, -1, -1, -1, -1, -1};
 	std::array<bool, kMaxMembers> refused_{};
-	// Guest: the host generation it said hello to.
-	int helloGen_ = -1;
+	// Guest: the host generation it said hello to, its own seat's generation then (0 while the bridge had not listed
+	// it), and when it last said hello; the tick of the last OnMembers.
+	int helloGen_ = -1, selfGen_ = 0;
+	std::uint32_t helloAt_ = 0, now_ = 0;
 };
 
 } // namespace sfxt::room

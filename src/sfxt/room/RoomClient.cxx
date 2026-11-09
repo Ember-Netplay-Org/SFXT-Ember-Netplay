@@ -22,13 +22,15 @@ const State* Client::Room() const { return IsHost() ? &authority_->Now() : state
 
 bool Client::Refused(int seat) const { return seat >= 0 && seat < kMaxMembers && refused_[seat]; }
 
+bool Client::HostSilent() const { return !IsHost() && closed_.empty() && helloGen_ >= 0 && !state_ && now_ - helloAt_ >= kHelloWaitMs; }
+
 const Peer* Client::PeerAt(int seat) const {
 	for (const Peer& p : peers_)
 		if (p.seat == seat) return &p;
 	return nullptr;
 }
 
-void Client::OnMembers(int selfSeat, const std::vector<Peer>& peers) {
+void Client::OnMembers(std::uint32_t nowMs, int selfSeat, const std::vector<Peer>& peers) {
 	peers_ = peers;
 	if (IsHost()) {
 		for (int seat = 1; seat < kMaxMembers; ++seat) {
@@ -47,14 +49,29 @@ void Client::OnMembers(int selfSeat, const std::vector<Peer>& peers) {
 		return;
 	}
 	self_ = selfSeat;
+	now_ = nowMs;
 	if (!closed_.empty()) return;
 	const Peer* host = PeerAt(kHostId);
-	if (host && host->up && helloGen_ < 0 && self_ > 0) {
-		helloGen_ = host->gen;
-		sends_.push_back({kHostId, wire::Format(wire::Hello{fingerprint_, CleanName(name_, self_)})});
-	} else if (helloGen_ >= 0 && (!host || !host->up || host->gen != helloGen_)) {
+	if (helloGen_ < 0) {
+		if (host && host->up && self_ > 0) Hello(host->gen);
+	} else if (!host || !host->up || host->gen != helloGen_) {
 		Close("the host left");
+	} else if (const Peer* mine = PeerAt(self_); mine && mine->gen != selfGen_) {
+		// This seat came back as another generation under the same host: the host lets the old one go, and with it
+		// whatever that one said.
+		if (selfGen_ == 0) selfGen_ = mine->gen;
+		else Hello(helloGen_);
 	}
+}
+
+// The host takes a hello only from a seat it has not joined (Authority::Join refuses a member twice), so saying it
+// again is safe; it is said again only on a change (a new state, a new generation), never per OnMembers.
+void Client::Hello(int hostGen) {
+	helloGen_ = hostGen;
+	const Peer* mine = PeerAt(self_);
+	selfGen_ = mine ? mine->gen : 0;
+	helloAt_ = now_;
+	sends_.push_back({kHostId, wire::Format(wire::Hello{fingerprint_, CleanName(name_, self_)})});
 }
 
 bool Client::OnLine(int from, std::string_view line) {
@@ -71,6 +88,8 @@ bool Client::OnLine(int from, std::string_view line) {
 		if (auto next = wire::ParseState(line); next && (!state_ || next->revision > state_->revision)) {
 			Observe(*next);
 			state_ = std::move(next);
+			// The host's room has no place for this machine: its hello was lost, or went to its seat's last generation.
+			if (helloGen_ >= 0 && !state_->Find(self_)) Hello(helloGen_);
 		}
 		return true;
 	}
@@ -94,7 +113,7 @@ bool Client::OnLine(int from, std::string_view line) {
 		    if constexpr (std::is_same_v<T, wire::PickAsk>) authority_->SetPick(from, a.pick);
 		    else if constexpr (std::is_same_v<T, wire::ReadyAsk>) authority_->SetReady(from, a.ready, a.delay);
 		    else if constexpr (std::is_same_v<T, wire::RoleAsk>) authority_->SetRole(from, a.role);
-		    else if constexpr (std::is_same_v<T, wire::Over>) authority_->Report(from, a.match, a.outcome);
+		    else if constexpr (std::is_same_v<T, wire::Over>) authority_->Report(from, a.match, a.outcome, a.why);
 	    },
 	    ask);
 	return true;
@@ -129,9 +148,9 @@ void Client::SetListed(bool listed) {
 
 bool Client::Start(std::uint32_t random) { return IsHost() && authority_->Start(random).has_value(); }
 
-void Client::Report(std::uint32_t match, Outcome outcome) {
-	if (IsHost()) authority_->Report(kHostId, match, outcome);
-	else Ask(wire::Format(wire::Over{match, outcome}));
+void Client::Report(std::uint32_t match, Outcome outcome, const std::string& why) {
+	if (IsHost()) authority_->Report(kHostId, match, outcome, why);
+	else Ask(wire::Format(wire::Over{match, outcome, why}));
 }
 
 void Client::Close(std::string why) {

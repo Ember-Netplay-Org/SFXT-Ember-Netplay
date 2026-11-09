@@ -78,7 +78,7 @@ const char* const kDelays[] = {"auto", "shared", "own"};
 const char* const kRotations[] = {"winner", "loser", "both"};
 const char* const kPhases[] = {"lobby", "playing"};
 const char* const kRoles[] = {"play", "watch"};
-const char* const kOutcomes[] = {"side1", "side2", "draw", "abandoned"};
+const char* const kOutcomes[] = {"side1", "side2", "draw", "abandoned", "failed"};
 
 std::string Head(const char* verb) { return std::string(kPrefix) + std::to_string(kVersion) + " " + verb; }
 
@@ -259,7 +259,10 @@ std::string Format(const Hello& ask) { return Head("hello") + " " + Escape(ask.f
 std::string Format(const PickAsk& ask) { return Head("pick") + " " + FormatFighter(ask.pick.point) + " " + FormatFighter(ask.pick.partner); }
 std::string Format(const ReadyAsk& ask) { return Head("ready") + (ask.ready ? " 1 " : " 0 ") + std::to_string(ask.delay); }
 std::string Format(const RoleAsk& ask) { return Head("role") + " " + kRoles[static_cast<int>(ask.role)]; }
-std::string Format(const Over& ask) { return Head("over") + " " + std::to_string(ask.match) + " " + kOutcomes[static_cast<int>(ask.outcome)]; }
+std::string Format(const Over& ask) {
+	const std::string head = Head("over") + " " + std::to_string(ask.match) + " " + kOutcomes[static_cast<int>(ask.outcome)];
+	return ask.outcome == Outcome::Failed ? head + " " + Escape(CleanWhy(ask.why)) : head;
+}
 
 Ask ParseAsk(std::string_view line) {
 	if (const auto f = Body(line, "hello"); f && f->size() == 2) {
@@ -278,12 +281,19 @@ Ask ParseAsk(std::string_view line) {
 	} else if (const auto o = Body(line, "role"); o && o->size() == 1) {
 		int role = 0;
 		if (Word((*o)[0], kRoles, role)) return RoleAsk{static_cast<Role>(role)};
-	} else if (const auto v = Body(line, "over"); v && v->size() == 2) {
+	} else if (const auto v = Body(line, "over"); v && (v->size() == 2 || v->size() == 3)) {
 		Over ask;
 		int outcome = 0;
 		if (Number((*v)[0], ask.match, 1, 0xFFFFFFFFll) && Word((*v)[1], kOutcomes, outcome)) {
 			ask.outcome = static_cast<Outcome>(outcome);
-			return ask;
+			// Only a failed match has a reason, and it has one.
+			if ((ask.outcome == Outcome::Failed) != (v->size() == 3)) return std::monostate{};
+			if (v->size() == 2) return ask;
+			auto why = Unescape((*v)[2]);
+			if (why && CleanWhy(*why) == *why) {
+				ask.why = std::move(*why);
+				return ask;
+			}
 		}
 	}
 	return std::monostate{};
@@ -301,7 +311,8 @@ std::string FormatState(const State& s) {
 	              kDelays[static_cast<int>(r.delay)], kRotations[static_cast<int>(r.rotation)], r.firstTo, s.listed ? 1 : 0,
 	              kPhases[static_cast<int>(s.phase)], s.matches, s.table.score[0], s.table.score[1]);
 	std::string out = Head(text) + " seats=" + seatText + " line=" + Ids(s.table.line, ',') + " last=" +
-	                  (s.last ? std::to_string(s.last->match) + ":" + kOutcomes[static_cast<int>(s.last->outcome)] + ":" + Ids(s.last->winners, '.')
+	                  (s.last ? std::to_string(s.last->match) + ":" + kOutcomes[static_cast<int>(s.last->outcome)] + ":" + Ids(s.last->winners, '.') +
+	                                (s.last->outcome == Outcome::Failed ? ":" + Escape(s.last->why) : std::string())
 	                          : std::string("-")) + " " +
 	                  FormatMatch(s.match);
 	for (const room::Member& m : s.members) out += " " + FormatMember(m);
@@ -342,13 +353,21 @@ std::optional<State> ParseState(std::string_view line) {
 		if (seats[seat] != "-" && !Member(seats[seat], s.table.seats[seat])) return std::nullopt;
 	if (!ParseIds(v[13], ',', s.table.line)) return std::nullopt;
 	if (v[14] != "-") {
+		// "<match>:<outcome>:<winners>", and a failed match's reason after them (it has no winners).
 		const auto last = Split(v[14], ':');
 		Result result;
 		int outcome = 0;
-		if (last.size() != 3 || !Number(last[0], result.match, 1, 0xFFFFFFFFll) || !Word(last[1], kOutcomes, outcome) ||
+		if (last.size() < 3 || !Number(last[0], result.match, 1, 0xFFFFFFFFll) || !Word(last[1], kOutcomes, outcome) ||
 		    !ParseIds(last[2], '.', result.winners))
 			return std::nullopt;
 		result.outcome = static_cast<Outcome>(outcome);
+		if (result.outcome == Outcome::Failed) {
+			const auto why = last.size() == 4 ? Unescape(last[3]) : std::nullopt;
+			if (!why || CleanWhy(*why) != *why || !result.winners.empty()) return std::nullopt;
+			result.why = *why;
+		} else if (last.size() != 3) {
+			return std::nullopt;
+		}
 		s.last = result;
 	}
 	if (!ParseMatch(v[15], s.match)) return std::nullopt;
@@ -359,6 +378,9 @@ std::optional<State> ParseState(std::string_view line) {
 	}
 	if (s.match) {
 		s.match->rules = s.rules;
+		// The host froze its machines at the start; a guest rebuilds them from the members' delays, which agree only
+		// because the Authority refuses a fighter's SetReady (and SetPick) while it plays. Relaxing that would give
+		// GGPO's delay choice another input on the guests than on the host.
 		s.match->machines = MachinesOf(s.match->slots, s.members);
 	}
 	if (!Consistent(s)) return std::nullopt;

@@ -112,7 +112,7 @@ void Prepare(IDirect3DDevice9* device, float height) {
 
 std::vector<ui::TableAction> DrawTable(const ui::TableView& view) { return g_screen.Draw(view, ui::DefaultRoster()); }
 
-std::vector<ui::Action> Draw(const ui::RoomView& view, const std::vector<std::string>&) { return g_screen.Draw(view, ui::DefaultRoster()); }
+std::vector<ui::Action> Draw(const ui::RoomView& view) { return g_screen.Draw(view, ui::DefaultRoster()); }
 
 void DrawNative() {
     static native::Room room = [] {

@@ -3312,7 +3312,7 @@ void DrawOverlay(IDirect3DDevice9* device) {
 		ImGui::End();
 	}
 	// The native room carries out its own actions; only the forced room's go to RoomHandle.
-	if (g_roomOpen) NativeRoom() ? overlay::DrawNative() : RoomHandle(overlay::Draw(RoomViewNow(), RoomStages()));
+	if (g_roomOpen) NativeRoom() ? overlay::DrawNative() : RoomHandle(overlay::Draw(RoomViewNow()));
 	ImGui::Render();
 	if (SUCCEEDED(device->BeginScene())) {
 		ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());

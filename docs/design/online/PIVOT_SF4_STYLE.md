@@ -45,6 +45,11 @@ the online flows.
   screen (UI1's screens reworked: seats P1-P4, picker, ready, rules, public list, member pings).
 - **START:** room start -> forced Versus on each playing machine (Match.cxx forcing, Battle::Setting from
   the host), spectators forced too; back to the room at the result.
+  It routes `room ` lines to `room::Client::OnLine` before OnlineLobby's Pump drops the lines it does not read (a
+  guest's repeated hello depends on it), feeds `OnMembers` a steady ms tick, and reports a session that cannot open as
+  `Outcome::Failed` with its reason. Once `overlay::DrawTable` replaces `overlay::Draw`, it deletes the legacy
+  `RoomView` adapter (`LegacyTable`, `RoomScreen::Draw(const RoomView&)`), the `ui::` legacy room types it reads
+  (`ui::Fighter`, `Pick`, `Seat` with its `place`, `Rules`, `Phase`, `RoomView`, `Action`) and `RoomStages` (about 200 lines).
 - **GGPO-V:** the GGPO N-machine session on the forced Versus battle (the offline input path:
   ReadPads/UpdateHook, as the original sidecar did), 2 players first, then 2v2 with 4 machines and
   spectators.

@@ -24,7 +24,7 @@ Client HostWith(const std::vector<std::pair<int, const char*>>& guests, const ch
 	Client host = Client::Host("Host", kData);
 	std::vector<Peer> peers = {{0, 1, true, kRttUnknown, "Host"}};
 	for (const auto& [seat, name] : guests) peers.push_back({seat, 1, true, 20 + 50 * seat, name});
-	host.OnMembers(0, peers);
+	host.OnMembers(0, 0, peers);
 	for (const auto& [seat, name] : guests) host.OnLine(seat, wire::Format(wire::Hello{seat == 4 ? data : kData, name}));
 	host.TakeSends();
 	return host;
@@ -64,8 +64,15 @@ void GuestJoining() {
 	ui::TableView v = Present(&guest, around);
 	CHECK(v.stage == TableStage::Joining);
 	CHECK_EQ(v.status, std::string("Joining the room (connected)"));
+	// A host whose Ember has no room never answers the hello: after a while the guest is told, and still waits.
+	const std::vector<Peer> peers = {{0, 1, true, 10, "Host"}, {1, 1, true, kRttUnknown, "Me"}};
+	guest.OnMembers(0, 1, peers);
+	CHECK_EQ(Present(&guest, around).status, std::string("Joining the room (connected)"));
+	guest.OnMembers(kHelloWaitMs, 1, peers);
+	v = Present(&guest, around);
+	CHECK(v.stage == TableStage::Joining && v.alert);
+	CHECK_EQ(v.status, std::string("No answer from the host's room: its Ember may be older; update both."));
 	// Closed: home again, saying why.
-	guest.OnMembers(1, {{0, 1, true, 10, "Host"}, {1, 1, true, kRttUnknown, "Me"}});
 	guest.OnLine(0, "room 2 refuse version");
 	v = Present(&guest, around);
 	CHECK(v.stage == TableStage::Home);
@@ -74,7 +81,7 @@ void GuestJoining() {
 
 void TheTable() {
 	Client host = HostWith({{1, "Akira"}, {2, "Kansai Ryu"}, {3, "Far"}, {4, "Modded"}}, "patch=other");
-	host.OnMembers(0, Peers({{0, 1, true, kRttUnknown, "Host"}, {1, 1, true, 38, "Akira"}, {2, 1, true, 112, "Kansai Ryu"},
+	host.OnMembers(0, 0, Peers({{0, 1, true, kRttUnknown, "Host"}, {1, 1, true, 38, "Akira"}, {2, 1, true, 112, "Kansai Ryu"},
 	                         {3, 1, true, kRttUnknown, "Far"}, {4, 1, true, 64, "Modded"}, {5, 1, true, 201, "Future"}}));
 	host.OnLine(5, "room 2 hello abc Future");
 	Around around;
@@ -128,6 +135,12 @@ void TheTable() {
 	CHECK_EQ(v.result, std::string("Match 1: Akira won"));
 	CHECK_EQ(v.seats[1].note, std::string("1 win"));
 	CHECK_EQ(v.status, std::string("You're #2 in line.")); // Kansai Ryu sat, Far waits first
+	// A match whose session could not open says why.
+	host.OnLine(2, wire::Format(wire::ReadyAsk{true, 0}));
+	host.OnLine(1, wire::Format(wire::ReadyAsk{true, 0}));
+	CHECK(host.Start(0));
+	host.OnLine(1, wire::Format(wire::Over{2, Outcome::Failed, "no route to Akira"}));
+	CHECK_EQ(Present(&host, around).result, std::string("Match 2: could not start: no route to Akira"));
 }
 
 void Watching() {
@@ -139,7 +152,7 @@ void Watching() {
 	host.OnLine(3, wire::Format(wire::Hello{kData, "Late"}));
 	const auto sends = host.TakeSends();
 	Client me = Client::Guest("Me", kData);
-	me.OnMembers(2, {{0, 1, true, 30, "Host"}, {1, 1, true, 40, "Akira"}, {2, 1, true, kRttUnknown, "Me"}, {3, 1, true, 80, "Late"}});
+	me.OnMembers(0, 2, {{0, 1, true, 30, "Host"}, {1, 1, true, 40, "Akira"}, {2, 1, true, kRttUnknown, "Me"}, {3, 1, true, 80, "Late"}});
 	for (const Send& s : sends) me.OnLine(0, s.line);
 	const ui::TableView v = Present(&me, {});
 	CHECK(v.stage == TableStage::Playing);
