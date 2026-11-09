@@ -290,6 +290,34 @@ The battle plan (`PL` SlotMap):
 | `SFXT_PRESS`, `SFXT_BOT`, `SFXT_DELAY`, `SFXT_PAD_LOG` | as now | press.txt moves to `SFXT_DATA_DIR`; the bot feeds local slots |
 | `SFXT_SOUND_LOG` | unset | sidecar: any value logs every battle-sound Play and Stop (`sound: play real\|stub\|stub-resim\|synced\|dropped ...`; AUDIO) |
 
+
+### I12. Room lines v1 (ROOM, PIVOT_SF4_STYLE, 2026-11-09; `src/sfxt/room/RoomProtocol.hxx`, golden `tests/data/room-golden.txt`)
+
+The Ember room (`room::Authority`, host-authoritative, the host is seat 0) over EmberNet lines (I6, I2 `0x30 LINE`),
+ordered per sender, on the same channel as I8. Every line starts `room <version> `; a reader hands any other line to
+the channel's other readers (`room::Client::OnLine` returns false).
+
+| Line | Dir | Meaning |
+|---|---|---|
+| `room 1 hello <fp> <name>` | guest → seat 0 | once seated with seat 0 up (per host generation): game data fingerprint and name, percent-encoded |
+| `room 1 pick <f> <f>` | guest → seat 0 | its picks, point then partner, `<CODE>/<costume>/<colour>` (2v2 plays the point) |
+| `room 1 ready 0\|1 <delay>` | guest → seat 0 | ready flag (seated members only) and delay choice, 0 Auto, 1..8 |
+| `room 1 role play\|watch` | guest → seat 0 | in the line, or only watching |
+| `room 1 over <match> side1\|side2\|draw\|abandoned` | fighter → seat 0 | how its battle ended; the first fighter's report counts |
+| `room 1 state rev=.. mode=.. rounds=.. timer=.. stage=.. delay=.. rotation=.. firstto=.. listed=.. phase=.. matches=.. score=.. seats=.. line=.. last=.. match=.. m=..` | seat 0 → all | the whole room after every change (at most one per sidecar frame); keys in this order, one `m=` per member |
+| `room <v> refuse version` | seat 0 → one | that guest's lines are another version: it is not let in |
+
+- Frozen for every later version: the `room <n> ` prefix and `room <n> refuse version`. A host answers a guest line of
+  another version with its refuse (once per member generation); a guest that hears a host line of another version,
+  or the refuse, closes its room ("the host runs room version N, this game M: update both"). Older sidecars without
+  the room (I8 only) ignore the lines (`ParseLine` gives monostate).
+- `match=<id>,<stage>,<slot0>..<slot3>,<spectators>`: slot `<member>:<fighter>` (slots as Match.cxx: side 1 point,
+  partner, side 2 point, partner; 1v1 P1 owns 0-1 and P2 2-3, 2v2 P1 0, P3 1, P2 2, P4 3); the machines and their I8
+  masks follow from the slots (`room::MachinesOf`, by lowest slot = GGPO player order); spectators are every member
+  on the host's game data that does not fight, frozen at the start. A member on other game data neither plays nor
+  watches.
+- Every machine sees `room::Event::Start` with the match description when a state first names the match; the START
+  package forces it (picks, stage, rules, slots per machine, spectators). A fighter leaving mid-match abandons it.
 ---
 
 ## 3. Work packages
@@ -1407,7 +1435,7 @@ game's own Online Battle for the first time: `NetworkMode -> OnlineBattle`).
   them; fixes in M1/M2/M3 land after that chain.
 - `src/sfxt/System.cxx` (the positional Build table): untouched. New addresses go in `OnlineBuild.cxx` (SC1
   creates it, SC2 only reads it, and RX2's corrections are applied by whichever SC package is open).
-- `src/sfxt/ui/*`, `RoomOverlay.cxx`, `lab/*`: EP, then UI1.
+- `src/sfxt/ui/*`, `RoomOverlay.cxx`, `lab/*`: EP, then UI1, then ROOM. `src/sfxt/room/*`: ROOM; START wires it into the sidecar.
 - `src/xlive/core/*`: S0 files are frozen. XC1, XC2 and XT each own disjoint new files. `Api.hxx` changes need a
   plan update.
 - `rust/sfxt-bridge/*`: BR1, then BR2. IMP owns only `src/impair.rs`, and BR2 adds `mod impair;`.

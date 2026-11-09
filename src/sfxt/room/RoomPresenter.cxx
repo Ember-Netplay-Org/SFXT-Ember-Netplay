@@ -27,7 +27,6 @@ std::string Versus(const State& s, const std::array<int, kSeats>& seats) {
 	return sides[0] + " vs " + sides[1];
 }
 
-std::string Games(int n) { return std::to_string(n) + (n == 1 ? " game" : " games"); }
 
 std::string ResultText(const State& s) {
 	if (!s.last) return {};
