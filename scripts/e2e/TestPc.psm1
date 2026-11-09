@@ -185,7 +185,11 @@ class E2eTwoPcIo : E2eLiveIo {
     }
 
     # The remote half of a sync, as script text: prints one line of state JSON (ApplyState reads it).
-    [string] StateScript([E2eRemoteInstance]$r) {
+    [string] StateScript([E2eRemoteInstance]$r) { return $this.StateScript($r, '') }
+
+    # $afterLogs runs between reading the logs and reporting press.txt (a press: the lines it returns were all logged
+    # before the press was written, and the press state is the one after it).
+    [string] StateScript([E2eRemoteInstance]$r, [string]$afterLogs) {
         $offsets = ($script:LogFiles | ForEach-Object { "'$_' = $([long]$r.Offsets[$_])" }) -join '; '
         return @"
 `$data = $(ConvertTo-E2eLiteral $r.Remote.data)
@@ -203,6 +207,7 @@ foreach (`$name in `$offsets.Keys) {
         `$logs[`$name] = @{ from = `$from; b64 = [Convert]::ToBase64String(`$bytes, 0, `$n) }
     } finally { `$fs.Dispose() }
 }
+$afterLogs
 `$alive = [bool](Get-Process -Id $(@($r.GamePid, $r.LauncherPid | Where-Object { $_ }) -join ',') -ErrorAction SilentlyContinue)
 `$game = if ($($r.GamePid)) { $($r.GamePid) } else { [int](Get-CimInstance Win32_Process -Filter "ParentProcessId=$($r.LauncherPid) AND Name='SFTK.exe'" | Select-Object -First 1 -ExpandProperty ProcessId) }
 @{ logs = `$logs; press = (Test-Path -LiteralPath (Join-Path `$data 'press.txt')); alive = `$alive; game = `$game } | ConvertTo-Json -Depth 4 -Compress
@@ -246,12 +251,12 @@ foreach (`$name in `$offsets.Keys) {
         if (-not $this.Remote.ContainsKey($i)) { ([E2eLiveIo]$this).WritePress($i, $mask); return }
         $r = $this.Remote[$i]
         # Written whole, then renamed, as on DEV: the sidecar never reads half a file. The same round trip syncs, so a
-        # press costs one call, not a write and then a sync.
-        $reply = $this.RunRemote($r, @"
+        # press costs one call, not a write and then a sync. The logs are read before the write, so every line this
+        # reply brings was logged before the press (the flow's waits after a press need lines from after it).
+        $reply = $this.RunRemote($r, $this.StateScript($r, @"
 `$press = Join-Path $(ConvertTo-E2eLiteral $r.Remote.data) 'press.txt'
 [IO.File]::WriteAllText("`$press.tmp", $(ConvertTo-E2eLiteral $mask)); [IO.File]::Move("`$press.tmp", `$press, `$true)
-$($this.StateScript($r))
-"@)
+"@))
         $r.LastSyncMs = $this.NowMs()
         $r.PressPending = $true
         try { $this.ApplyState($r, $reply) }
