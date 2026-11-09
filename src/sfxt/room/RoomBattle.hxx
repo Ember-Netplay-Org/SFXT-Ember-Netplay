@@ -40,6 +40,12 @@ struct PlannedMachine {
 };
 
 
+// The game's side (0 or 1, as OnlineBattleLog's Winner) of a director slot, given every human slot of the battle (the
+// plan's masks together). The game's online 1v1 battle has two slots, one per side (each human plays both fighters
+// of its team: bslots 1 and 2, test PC run 20261109-2340-room-battle r1); with four, slots 0-1 are side 0 and 2-3 side 1
+// as the room's (Match.cxx's select order; 2v2 not run yet).
+int SideOfSlot(int slot, std::uint32_t slots);
+
 // What goes back to the room (roomlink::Report).
 struct BattleReport {
 	std::uint32_t match = 0;

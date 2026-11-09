@@ -8,6 +8,12 @@ namespace {
 
 std::string Id(std::uint32_t match) { return std::to_string(match); }
 
+} // namespace
+
+int SideOfSlot(int slot, std::uint32_t slots) { return slots <= 0x3u ? (slot & 1) : slot / 2; }
+
+namespace {
+
 const char* OutcomeText(Outcome outcome) {
 	switch (outcome) {
 	case Outcome::Side1: return "side 1 won";
@@ -105,11 +111,13 @@ void RoomBattle::OnBattlePlan(int battle, const std::vector<PlannedMachine>& mac
 	stage_ = Stage::Battle;
 	battle_ = battle;
 	std::vector<int> planned, wanted;
+	std::uint32_t slots = 0;
+	for (const PlannedMachine& m : machines) slots |= m.mask;
 	for (const PlannedMachine& m : machines) {
 		if (!m.mask) continue;
 		planned.push_back(m.seat);
-		if (m.mask & 0x3u) sideSeat_[0] = m.seat;
-		if (m.mask & 0xCu) sideSeat_[1] = m.seat;
+		for (int slot = 0; slot < kSlots; ++slot)
+			if (m.mask & (1u << slot)) sideSeat_[SideOfSlot(slot, slots)] = m.seat;
 	}
 	for (const Machine& m : match_->machines) wanted.push_back(m.member);
 	std::sort(planned.begin(), planned.end());
