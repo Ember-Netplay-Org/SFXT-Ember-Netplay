@@ -10,6 +10,7 @@
 //   SfxtNetSessionMeshTest --machines N(2..4) [--spectators S(0..2)] [--delay d] [--default-link oneway,jitter,loss%]
 //                          [--link i-j:oneway,jitter,loss%[,at+len]]... [--frames F=600] [--seed X=1] [--high-bits]
 //                          [--drop node@frame] [--expect-rollbacks] [--result-at R [--legacy-end | --legacy-node n]]
+//                          [--stall node@ms[s]]
 //
 // Nodes: 0..N-1 are the fighting machines, then the spectators; --link and --drop name nodes. The seats and masks are
 // chosen so that seat order, node order and GGPO player order all differ (the plan sorts machines by their lowest slot).
@@ -28,6 +29,12 @@
 // --legacy-node n: a mixed build, fighter node n on the old end (an older sidecar: no teardown, ignores bdone) and the
 // rest on the teardown. The legacy node must step its whole outro past E (the others' zero input keeps GGPO going for
 // it) and close at its own end, and no node may lose a peer before its own end; the others close once it is gone.
+// --stall n@ms (with --result-at): fighter node n, 4 frames before its stop, steps nothing for ms (a member behind the
+// others, whose game thread is busy elsewhere) while its GGPO still idles; with a trailing s it is silent too (no idle,
+// as a game thread held outside the battle). The others have stopped meanwhile: each must wait for it as long as GGPO
+// hears it (TEARDOWN2: the host closed on a 10 s grace from its stop and the lagging guest never reached its result),
+// so every node still closes on AllDone, with no disconnect.
+// A fighter behind a member that said bdone steps two frames a tick until its own stop, as the sidecar does.
 // Exit 0 when the run passed. One JSON line goes to stdout.
 #define NOMINMAX
 #include <winsock2.h>
@@ -99,6 +106,8 @@ struct Options {
 	std::string defaultLink;
 	std::vector<LinkArg> links;
 	int dropNode = -1, dropFrame = 0;
+	int stallNode = -1, stallMs = 0; // --stall
+	bool stallSilent = false;
 };
 
 [[noreturn]] void Usage(const std::string& why) {
@@ -106,7 +115,7 @@ struct Options {
 		"SfxtNetSessionMeshTest: %s\n"
 		"usage: SfxtNetSessionMeshTest --machines N [--spectators S] [--delay d] [--default-link oneway,jitter,loss%%]\n"
 		"       [--link i-j:oneway,jitter,loss%%[,at+len]]... [--frames F] [--seed X] [--high-bits] [--drop node@frame]\n"
-		"       [--expect-rollbacks] [--result-at R [--legacy-end | --legacy-node n]]\n",
+		"       [--expect-rollbacks] [--result-at R [--legacy-end | --legacy-node n]] [--stall node@ms[s]]\n",
 		why.c_str());
 	std::exit(2);
 }
@@ -153,6 +162,17 @@ Options ParseOptions(int argc, char** argv) {
 			if (at == std::string_view::npos) Usage("--drop: '" + std::string(v) + "' is not node@frame");
 			o.dropNode = IntArg(flag, v.substr(0, at), 0, kMaxNodes - 1);
 			o.dropFrame = IntArg(flag, v.substr(at + 1), 1, 36000);
+		} else if (flag == "--stall") {
+			std::string_view v = value();
+			const size_t at = v.find('@');
+			if (at == std::string_view::npos) Usage("--stall: '" + std::string(v) + "' is not node@ms[s]");
+			o.stallNode = IntArg(flag, v.substr(0, at), 0, kMaxNodes - 1);
+			v = v.substr(at + 1);
+			if (!v.empty() && v.back() == 's') {
+				o.stallSilent = true;
+				v.remove_suffix(1);
+			}
+			o.stallMs = IntArg(flag, v, 1, 60000);
 		} else Usage("unknown option '" + std::string(flag) + "'");
 	}
 	const int nodes = o.machines + o.spectators;
@@ -163,6 +183,8 @@ Options ParseOptions(int argc, char** argv) {
 	if (o.legacyEnd && o.resultAt < 0) Usage("--legacy-end needs --result-at");
 	if (o.legacyNode >= 0 && (o.resultAt < 0 || o.legacyEnd || o.dropNode >= 0)) Usage("--legacy-node needs --result-at, without --legacy-end or --drop");
 	if (o.legacyNode >= o.machines) Usage("--legacy-node: not a fighting node");
+	if (o.stallNode >= 0 && (o.resultAt < 0 || o.legacyEnd || o.legacyNode >= 0 || o.dropNode >= 0 || o.stallNode >= o.machines))
+		Usage("--stall needs --result-at and a fighting node, without --legacy-end, --legacy-node or --drop");
 	// The teardown run ends by itself; --frames is only its bound.
 	if (o.resultAt >= 0) o.frames = (std::max)(o.frames, o.resultAt + static_cast<int>(net::kFinalLag) + 90 * kMaxNodes + 600);
 	return o;
@@ -212,6 +234,8 @@ struct Node {
 	uint64_t decidedDigest = 0; // the digest at the decided frame, final at the stop
 	Clock::time_point stoppedAt{}, closedAt{};
 	int goneAfterResult = 0; // GGPO disconnects after its stop (not a peer lost)
+	Clock::time_point stallUntil{}; // --stall: steps nothing (silent: no idle either) until then
+	bool stalled = false;
 };
 
 Node* g_active;
@@ -309,6 +333,10 @@ bool __cdecl OnAdvance(int) {
 
 bool __cdecl OnEvent(GGPOEvent* e) {
 	if (e->code == GGPO_EVENTCODE_RUNNING) g_active->running = true;
+	// As the sidecar: whether GGPO still hears each member, for the teardown's wait.
+	if (e->code == GGPO_EVENTCODE_CONNECTION_INTERRUPTED)
+		g_active->lines.Teardown().OnPeerQuiet(g_active->session.SeatOf(e->u.connection_interrupted.player), GetTickCount());
+	if (e->code == GGPO_EVENTCODE_CONNECTION_RESUMED) g_active->lines.Teardown().OnPeerHeard(g_active->session.SeatOf(e->u.connection_resumed.player));
 	if (e->code != GGPO_EVENTCODE_DISCONNECTED_FROM_PEER) return true;
 	const sfxt::NetSession::Lost lost = g_active->session.OnDisconnected(e->u.disconnected.player);
 	// As the sidecar: after the stop a member GGPO loses is gone from the teardown, not a peer lost mid-battle.
@@ -317,6 +345,7 @@ bool __cdecl OnEvent(GGPOEvent* e) {
 		g_active->lines.Teardown().OnPeerGone(lost.seat);
 	} else {
 		g_active->lost.push_back(lost);
+		g_active->lines.Teardown().OnPeerGone(lost.seat); // as the sidecar: a member let go is not waited for
 	}
 	return true;
 }
@@ -542,6 +571,8 @@ void OpenSessions(std::vector<Node>& nodes) {
 			CHECK(false);
 		}
 		CHECK_EQ(n->session.Spectating(), n->spectator);
+		// As the sidecar: the members GGPO talks to directly are waited for while it hears them.
+		for (int seat : n->session.LinkedSeats()) n->lines.Teardown().Link(seat);
 		if (!n->spectator) CHECK_EQ(static_cast<int>(n->session.LiveRemoteHandles().size()), g_options.machines - 1);
 	}
 }
@@ -568,6 +599,7 @@ Played Play(Bridges& bridges, std::vector<Node>& nodes) {
 		bridges.Pump();
 		for (Node& n : nodes) {
 			if (n.dropped || n.closed) continue;
+			if (g_options.stallSilent && n.stallUntil > Clock::now()) continue; // its game thread is held: no idle
 			g_active = &n;
 			CHECK(ggpo_idle(n.session.Session(), 0) == GGPO_OK);
 		}
@@ -687,21 +719,31 @@ Played Play(Bridges& bridges, std::vector<Node>& nodes) {
 				}
 				continue;
 			}
-			if (stopHere(n)) continue;
-			net::SlotPads local{};
-			for (int slot = 0; slot < net::kMaxSlots; ++slot) local[slot] = SlotPad(n.state.frame, slot, g_options.highBits);
-			uint32_t packed = 0;
-			const GGPOErrorCode r = n.session.AddLocalInput(local, &packed);
-			CHECK(packed == net::PackMachineInput(n.mask, local));
-			if (r == GGPO_ERRORCODE_PREDICTION_THRESHOLD) {
-				++n.stalls;
-				continue;
+			// --stall: 4 frames before its stop, this node steps nothing for a while (the others stop meanwhile).
+			if (n.index == g_options.stallNode && !n.stalled && n.state.frame >= g_options.resultAt + static_cast<int>(net::kFinalLag) - 4) {
+				n.stalled = true;
+				n.stallUntil = Clock::now() + std::chrono::milliseconds(g_options.stallMs);
 			}
-			CHECK(r == GGPO_OK);
-			Advance(n);
-			// The sidecar's pacer input: the worst rift over the live remote fighters.
-			const net::WorstRiftTracker::Step step = n.rift.Update(n.session.LiveRemoteHandles(), n.session.RiftSamples());
-			if (step.worst) ++n.riftSamples;
+			if (n.stallUntil > Clock::now()) continue;
+			// Behind a member that has stopped (its bdone came): two frames this tick until its own stop, as the sidecar.
+			const int steps = n.lines.Teardown().State() == net::BattleTeardown::Phase::Stepping && n.lines.Teardown().AnyPeerDone() ? 2 : 1;
+			for (int step = 0; step < steps && !n.finished; ++step) {
+				if (stopHere(n)) break;
+				net::SlotPads local{};
+				for (int slot = 0; slot < net::kMaxSlots; ++slot) local[slot] = SlotPad(n.state.frame, slot, g_options.highBits);
+				uint32_t packed = 0;
+				const GGPOErrorCode r = n.session.AddLocalInput(local, &packed);
+				CHECK(packed == net::PackMachineInput(n.mask, local));
+				if (r == GGPO_ERRORCODE_PREDICTION_THRESHOLD) {
+					++n.stalls;
+					break;
+				}
+				CHECK(r == GGPO_OK);
+				Advance(n);
+				// The sidecar's pacer input: the worst rift over the live remote fighters.
+				const net::WorstRiftTracker::Step rift = n.rift.Update(n.session.LiveRemoteHandles(), n.session.RiftSamples());
+				if (rift.worst) ++n.riftSamples;
+			}
 		}
 		if (tick % 60 == 0)
 			for (Node& n : nodes)
@@ -731,6 +773,7 @@ nlohmann::json Judge(const std::vector<Node>& nodes, const Played& played, const
 	const bool teardown = g_options.resultAt >= 0 && !fighterDropped;
 	const bool mixed = g_options.legacyNode >= 0;
 	const int stopFrame = g_options.resultAt + static_cast<int>(net::kFinalLag);
+	const int stallMs = g_options.stallNode >= 0 ? g_options.stallMs : 0; // --stall: that node stops that much later
 	// The frames after the result run on predictions nobody corrects (the game ignores inputs there); the result's frame
 	// itself is final on every member at the stop.
 	const State atResult = teardown ? Oracle(nodes, g_options.resultAt) : State{};
@@ -744,7 +787,10 @@ nlohmann::json Judge(const std::vector<Node>& nodes, const Played& played, const
 		                  {"worst_ping_ms", n.worstPing}, {"lost", n.lost.size()}, {"dropped", n.dropped}, {"stop_frame", n.stopFrame},
 		                  {"stopped_ms", n.finished ? std::chrono::duration_cast<std::chrono::milliseconds>(n.stoppedAt - played.started).count() : -1},
 		                  {"closed_ms", n.closed ? std::chrono::duration_cast<std::chrono::milliseconds>(n.closedAt - played.started).count() : -1},
-		                  {"close", !n.closeWhy ? "none" : *n.closeWhy == net::BattleTeardown::CloseWhy::AllDone ? "all done" : "grace"},
+		                  {"close", !n.closeWhy                                             ? "none"
+			                            : *n.closeWhy == net::BattleTeardown::CloseWhy::AllDone ? "all done"
+			                            : *n.closeWhy == net::BattleTeardown::CloseWhy::Grace   ? "grace"
+			                                                                                  : "limit"},
 		                  {"gone_after_result", n.goneAfterResult}});
 		if (n.depth > GGPO_MAX_PREDICTION_FRAMES) fail(who + " rolled back " + std::to_string(n.depth) + " frames");
 		if (n.dropped) continue;
@@ -790,7 +836,8 @@ nlohmann::json Judge(const std::vector<Node>& nodes, const Played& played, const
 			}
 			if (n.closed && n.closeWhy != net::BattleTeardown::CloseWhy::AllDone) fail(who + " closed on the grace, not once every member had passed the result");
 			if (n.goneAfterResult) fail(who + " lost a member after its stop: that one closed before this one could");
-			if (n.closed && n.closedAt - n.stoppedAt > std::chrono::seconds(3)) fail(who + " idled more than 3 s after its stop");
+			if (n.closed && n.closedAt - n.stoppedAt > std::chrono::seconds(3) + std::chrono::milliseconds(stallMs))
+				fail(who + " idled more than 3 s (plus the stall) after its stop");
 			continue;
 		}
 		if (n.state.frame != g_options.frames) fail(who + " reached frame " + std::to_string(n.state.frame));
@@ -810,9 +857,10 @@ nlohmann::json Judge(const std::vector<Node>& nodes, const Played& played, const
 	}
 	if (g_options.expectRollbacks && loads == 0) fail("impaired beyond the delay but no rollback ran");
 	// Nobody is left holding: the last member reaches the result soon after the first (GGPO's prediction window apart).
-	if (firstStop && *lastStop - *firstStop > std::chrono::seconds(2)) fail("the last stop came more than 2 s after the first");
+	if (firstStop && *lastStop - *firstStop > std::chrono::seconds(2) + std::chrono::milliseconds(stallMs))
+		fail("the last stop came more than 2 s (plus the stall) after the first");
 	return {{"passed", failures.empty()}, {"machines", g_options.machines}, {"spectators", g_options.spectators},
-	        {"delay", g_options.delay}, {"frames", g_options.frames}, {"result_at", g_options.resultAt}, {"legacy_node", g_options.legacyNode}, {"high_bits", g_options.highBits}, {"ticks", played.ticks},
+	        {"delay", g_options.delay}, {"frames", g_options.frames}, {"result_at", g_options.resultAt}, {"legacy_node", g_options.legacyNode}, {"stall_node", g_options.stallNode}, {"stall_ms", g_options.stallMs}, {"stall_silent", g_options.stallSilent}, {"high_bits", g_options.highBits}, {"ticks", played.ticks},
 	        {"elapsed_ms", played.elapsedMs}, {"oracle", std::to_string(oracle.digest)}, {"datagrams", bridges.Offered()},
 	        {"dropped", bridges.Dropped()}, {"failures", failures}, {"nodes", report}};
 }
