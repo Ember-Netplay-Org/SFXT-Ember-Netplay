@@ -63,6 +63,12 @@ public:
 	// Spectator: confirmed frames received and not played yet (0 elsewhere or when unknown).
 	int SpectatorBacklog() const;
 
+	// The seats this session's GGPO talks to directly: a player's remote fighters and (on the GGPO host) its spectators,
+	// a spectator's host. Lost ones too.
+	std::vector<int> LinkedSeats() const;
+	// The seat of a remote handle (an event's player), -1 when it is none of this session's.
+	int SeatOf(GGPOPlayerHandle handle) const;
+
 	// Which member a DISCONNECTED_FROM_PEER event's handle is. A fighter's handle is marked lost (no longer live).
 	Lost OnDisconnected(GGPOPlayerHandle handle);
 	// Spectator: GGPO's spectator backend has no disconnect timeout (ggpo_set_disconnect_timeout is unsupported there),
