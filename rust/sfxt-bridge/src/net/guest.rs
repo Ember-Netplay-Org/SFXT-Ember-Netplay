@@ -486,12 +486,13 @@ async fn resolve(target: &str) -> Result<iroh::EndpointAddr, Box<dyn Error>> {
         return Ok(addr);
     }
     let ticket = match short::parse(target) {
-        Some(code) => short::resolve(code).await,
-        None => Err(short::ShortError::Malformed),
+        Some(code) => short::resolve(code, log).await,
+        None => Err(short::ShortError::Malformed.into()),
     };
     let ticket = ticket.map_err(|e| {
-        emit(&format!("CODE-ERROR {}", e.reason()));
-        e.reason()
+        log(&format!("room code: {}", e.detail));
+        emit(&format!("CODE-ERROR {}", e.error.reason()));
+        e.error.reason()
     })?;
     log(&format!("code resolves to {ticket}"));
     quic_link::parse_ticket(&ticket).ok_or_else(|| "the code's ticket is not a node id".into())
