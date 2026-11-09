@@ -193,6 +193,45 @@ wait xlive 'XSessionStart' x2 5s
     Assert (-not $r.passed) 'a line before the cursor does not satisfy a later wait'
 }
 
+Case 'a wait after a press needs a line logged after that press; a stale one fails it, expect still sees it' {
+    # Run 20261109-0256-m1-2pc-run2: the guest's rematch `wait EB_Lobby` passed in 0.0 s on a line from before its
+    # Ready. Here the EB_Lobby line at 200 ms is after the cursor (the 100 ms wait) but before the press (after 300 ms).
+    $stale = { @((Line 100 sidecar 'lobby: in the Endless lobby as guest'), (Line 200 sidecar 'flow: EB_Lobby Transit Next'),
+        (Line 300 xlive 'XSessionJoinRemote count 1')) }
+    $flow = @'
+wait   sidecar 'in the Endless lobby' 5s
+wait   xlive  'XSessionJoinRemote' 5s
+press  0x40
+wait   sidecar 'flow: EB_Lobby ' 2s
+'@
+    $io = [FakeIo]::new()
+    $io.Script[0] = & $stale
+    $r = Invoke-E2eFlows -Flows @(, (ConvertFrom-E2eFlow -Source f -Text $flow)) -Io $io
+    Assert (-not $r.passed) 'the line from before the press passed the wait'
+    Assert ($r.failure -like "f:4: wait sidecar 'flow: EB_Lobby ' 2s -> timed out after 2 s: matched 0 of 1 after the last press (1 matching line(s) before it do not count)") "failure: $($r.failure)"
+
+    # The same line logged again after the press passes it, no sooner.
+    $io = [FakeIo]::new()
+    $io.Script[0] = @(& $stale) + @(Line 1500 sidecar 'flow: EB_Lobby Transit Next')
+    $r = Invoke-E2eFlows -Flows @(, (ConvertFrom-E2eFlow -Text $flow)) -Io $io
+    Assert $r.passed "failed: $($r.failure)"
+    Assert ($io.Now -ge 1500) "the wait passed at $($io.Now), before the line after the press"
+
+    # xN: the floor is the last press of the run, and press 0x0 counts as a press; expect is order-free.
+    $io = [FakeIo]::new()
+    $io.Script[0] = @((Line 100 sidecar 'lobby: in the Endless lobby'), (Line 400 sidecar 'flow: EB_Battle Transit Next'))
+    $r = Invoke-E2eFlows -Flows @(, (ConvertFrom-E2eFlow -Text @'
+wait   sidecar 'in the Endless lobby' 5s
+press  0x0 x4
+expect sidecar 'flow: EB_Battle ' 1s
+wait   sidecar 'flow: EB_Battle ' 2s
+'@)) -Io $io
+    $first = [long](@($io.Events | Where-Object { $_ -like 'i0 press*' })[0] -replace '.*@', '')
+    Assert ($first -lt 400) "the first press was written at $first, after the 400 ms line"
+    Assert (-not $r.passed -and $r.failure -like "*4: wait sidecar 'flow: EB_Battle ' 2s -> timed out*(1 matching line(s) before it*") "failure: $($r.failure)"
+    Assert (@($r.results | Where-Object { $_.Status -eq 'ok' -and $_.Step -like '*expect*' }).Count -eq 1) 'expect saw the line from before the presses'
+}
+
 Case 'a game that exits fails the step it was on; kill is not an exit' {
     $io = [FakeIo]::new()
     $io.Script[0] = @()

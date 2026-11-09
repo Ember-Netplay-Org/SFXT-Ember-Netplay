@@ -21,25 +21,23 @@ wait   sidecar 'lobby: in the Endless lobby as guest'             30s
 press  0x0 x16
 shot   lobby
 
-# EB_Lobby: Ready, then the select screens.
+# EB_Lobby: Ready; the lobby moves on once both members are Ready (host-two.flow), then EB_CharaSelect ends at once.
 press  0x40                                                       # Ready
 wait   sidecar 'flow: EB_Lobby '                                  3m
+wait   sidecar 'flow: EB_CharaSelect '                            30s
 press  0x0 x16
 shot   chara-select
 press  0x40 x4                                                    # GUESS: two characters, then their gems
-wait   sidecar 'flow: EB_CharaSelect '                            3m
 press  0x0 x8
 press  0x40
 wait   sidecar 'flow: EB_StageSelect '                            2m
 
-# The battle, then the result back to the lobby.
+# The battle, then the result back to the lobby. The result screen leaves by itself (host-two.flow): no confirm.
 wait   sidecar 'e2e: director slots'                              2m
 wait   sidecar 'e2e: battle 1 start:'                             2m
 shot   battle-1
 wait   sidecar 'e2e: battle 1 over:'                              6m
 wait   sidecar 'e2e: battle 1 summary'                            30s
-press  0x0 x16
-press  0x40                                                       # GUESS: past the result screen
 wait   sidecar 'flow: EB_Battle '                                 2m
 press  0x0 x16
 shot   lobby-after-1

@@ -14,13 +14,18 @@ There is one step per line, and `;` puts several steps on one line. `#` starts a
 
 | Step | Meaning |
 |---|---|
-| `wait <log> <regex> [x<n>] <timeout>` | Waits for the next line (the n-th with `x<n>`) after the log's cursor that matches the .NET regex, then moves the cursor past it. |
+| `wait <log> <regex> [x<n>] <timeout>` | Waits for the next line (the n-th with `x<n>`) after the log's cursor that matches the .NET regex, then moves the cursor past it. After a `press`, only lines logged after that press count (below). |
 | `expect <log> <regex> <timeout>` | Waits until any line of the log so far matches. The cursor does not move, so order does not matter (used for DllMain lines). |
 | `press <mask> [x<n>]` | Writes the hex mask (`0x40`) to `<data>\press.txt`. The step waits until the sidecar has taken the press and deleted the file, then writes the next one. A press must be taken within 30 s. |
 | `emit <name> <log> <regex> [<timeout>]` | Like `wait`, then stores group 1 as `${name}` for every instance. The default timeout is 60 s. |
 | `shot <name>` | Saves `<data>\shots\<nn>-<name>.png` of this instance's window. It never fails the run. |
 | `kill` | Ends this instance on purpose (the drop scenarios). Its exit is not a crash. The other instances' xlive.log length is recorded for the verdict's "back to the lobby" check. Make it the last step. |
 
+Writing a press moves every log's cursor to the end of what has been read, so a `wait` or `emit` after a `press`
+(`0x0` included) needs a line logged after the last press written. A line from before the press, such as an
+`EB_Lobby` transition another press or the other player caused, never satisfies it; a timeout then says how many
+matching lines came before the press. A line that may come while presses run (the guest joining) is waited for before
+them, or checked with `expect`, which ignores the cursor.
 The logs are `sidecar` (`<data>\sfxt.log`), `xlive` (`<data>\xlive.log`), `launcher` (`<data>\sfxt-launcher.log`),
 `bridge` (`<data>\bridge.log`) and `hub` (`<run>\hub.log`).
 
