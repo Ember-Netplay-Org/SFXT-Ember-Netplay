@@ -23,7 +23,7 @@ interactive desktop).
 | `Verdict.psm1`, `Test-E2eVerdict.ps1` | The TEST_PLAN §4.3 verdict, a pure function of the I10 logs. |
 | `GameWindow.psm1` | The game windows by pid: find, tile 2x2, take pictures (PrintWindow, else DXGI desktop duplication, else the screen), type keys. |
 | `ShotAgent.ps1` | The test PC's pictures: one agent per remote instance in the console session takes each `shot` the moment it is asked (TestPc.psm1). |
-| `matrix.json` | The scenarios (§5.1 with D7), the cells (§4.2), the common env and the preflight steps. |
+| `matrix.json` | The scenarios (§5.1 with D7; all on GGPO), the cells (§4.2), the common env and the preflight steps. |
 
 ## A run
 
@@ -79,9 +79,14 @@ interactive desktop).
   line after a rollback replaces the later ones); with no scene line it falls back to every 10th frame. The
   instances must name each battle with the same I8 key (`battle <n> sum key`).
 - **ch3 inputs (D21).** The sidecar logs `ch3_inputs -1` (xlive, not the sidecar, sees the VDP records), so the
-  verdict takes xlive's `traffic ... ch3_inputs <n>` count, which runs over the process: a gate of 0 when the
-  instance played GGPO battles only, info when it also played native ones, and `validity` with no traffic line. The
-  records of the seconds after the last traffic line (every 10 s) are not in it.
+  verdict takes xlive's `traffic ... ch3_inputs <n>` count, which runs over the process: a gate of 0 (every online
+  battle is on GGPO), and `validity` with no traffic line. The records of the seconds after the last traffic line
+  (every 10 s) are not in it.
+- **Rollback only (ROLLBACK-ONLY, 2026-11-09).** There is no netcode to pick: no `netcode` in a scenario (the plan
+  refuses one) and no `SFXT_ONLINE_ROLLBACK` in `sfxt.env`. M1 (`two-hub`, `two-pc`) is room -> lobby -> a rollback
+  battle. The verdict fails a battle whose start line is not `netcode ggpo` (`i<n> battle <b> netcode`) and one the
+  sidecar cancelled because its session could not open (`i<n> battle <b> cancelled`, from `net: online battle <b>
+  cancelled (<why>)`). The native checksum lines are no longer read.
 - **Bridge STATS per origin.** I7 applies a rule at its origin bridge, so each bridge's STATS are judged by the
   rules whose origin is that bridge's seat (`i<n> bridge` = seat n; the hub answers for `*`). A seat with an
   impairing rule and no STATS fails `seat <n> bridge stats`. One STATS line counts every link of its bridge, so a

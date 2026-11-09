@@ -191,6 +191,7 @@ not in STATS. They are bridge-only and not in the golden vector.
 | `bend <n>` | battle System gone / Finish of the match | clears this sender's bslots |
 | `sum <key> <frame> <checksum>` | as today (final after `kFinalLag`) | `key = <ggpoHostSeat>.<host's n>`; compared with every other playing/spectating member |
 | `bdone <key> <frame>` | TEARDOWN (2026-11-09): once, when the battle's result is final on this member: the first frame D whose saved (spectator: played) state counts the match as played is final at frame E = D + `kFinalLag`, the same E on every member | the sender has simulated frames 0..E-1 under GGPO and simulates no more (the outro runs locally, its sums up to D are final). Past E its session keeps adding zero input and advancing GGPO frames without simulating (a fighter; a spectator adds no input and only idles; a frame GGPO refuses is skipped, not held), so an older peer can keep playing its outro, until every other plan member said `bdone` (same key) or is gone; then it closes quietly. No timer beats a member still there (TEARDOWN2, 2026-11-09): a member its GGPO session talks to directly (the other fighters; on the GGPO host its spectators) is waited for while GGPO hears it, and let go 10 s after GGPO's connection-interrupted for it (GGPO's own 10 s disconnect, from the same silence, normally comes first and makes it gone); a member it has no GGPO link to is let go 10 s after the stop, and so is a spectator's host (GGPO's spectator backend never reports its host interrupted; the host's `bdone` always comes before the spectator's stop, since it plays the host's confirmed frames); a member whose `bend` for this battle came (its System is gone) is gone; 60 s after the stop ends any wait, the backstop for a System that does not end. The real bound is this machine's own battle System: when it ends, the session closes whatever is still waited for (`net: online battle <n>: GGPO session closed with the battle, before every member passed the result`), so the wait helps a member that lags by less than the local outro; the System is not held alive for a later member (that would move the result screen). A GGPO disconnect after the sender's stop is logged `net: seat <s> left after the result`, not as a lost peer. Mixed builds: an older sidecar ignores the line; a newer one waits for an older peer while GGPO hears it (it closes when its System ends and says `bend`, which lets it go; else GGPO's disconnect timeout; 60 s at most), running the outro locally meanwhile (`net/BattleTeardown.hxx`). The older one plays its outro on the newer ones' zero input and closes when its System ends. Leftover case, bounded: if the newer side closes first (at its own end, or the grace or the 60 s bound), the older one still waits GGPO's 10 s disconnect timeout and shows the disconnect notice, the same as old-with-old. No bytes change (no new GGPO input size, the 45 s sync timeout and the keepalives as before) |
+| `bcancel <n> <why>` | ROLLBACK-ONLY (2026-11-09): once, when this machine finds that its battle n (as in its `bslots`) cannot run on GGPO: no seat (no line then: nothing can be sent), an invalid plan (`plan`; `member` when a member was left out at the timeout, a fighter without rollback or an older build), no layout (`layout`) or a session GGPO refused (`session`). `why` = `seat|plan|member|layout|session` | the battle is cancelled for every member: an online battle never runs on the game's own netcode. A receiver whose newest `bslots` from that sender is battle n cancels its own battle too (no echo), closes its session if it opened, ends the battle as a no contest (`online::EndBattleNoContest`) and goes back to the lobby; the sender's `bend` (its System gone) clears it. The first reason stays. Mixed builds: an older sidecar ignores the line (monostate) and holds at FIGHT until GGPO's disconnect timeout, as it would for a member gone |
 | `lobby open` | FLOW (2026-11-08): the room host's sidecar, once its auto lobby is open (`EndlessBattle Launch Init`), to every other member, and again to each member that comes up later | a guest's auto lobby searches only after its room host (seat 0) said it; forgotten when seat 0 goes down or the room is left. Not said once the host has left its lobby (`EndlessBattle Transit Prev`, or a row of ONLINE BATTLE, LIVE BATTLE or the main menu: LeftLobby); a guest told before keeps it (no retraction line). Mixed builds: an older sidecar ignores the line (BattleNet's ParseLine gives monostate); a newer guest with an older host never hears it, waits in ONLINE BATTLE (`lobby: Online Battle menu: waiting for the room host's lobby`), gives up after kGuestMenuMs (180 s), and the menu is the player's own throughout (OnMenuPoll returns None, so a manual Search works). No other bytes change |
 
 The battle plan (`PL` SlotMap):
@@ -208,8 +209,8 @@ The battle plan (`PL` SlotMap):
 
 ### I9. Director override (BATTLE_INPUT §7.1, Community addresses)
 
-- `inputRoundReset` **0x823040** (stdcall D, key; ret 8). It is active when `SFXT_ONLINE_ROLLBACK != 0`, D+0x10
-  is set, and EmberNet is present.
+- `inputRoundReset` **0x823040** (stdcall D, key; ret 8). It is active when D+0x10 is set and EmberNet is present
+  (ROLLBACK-ONLY, 2026-11-09: no switch; every online battle under Ember's xlive runs on GGPO, or is cancelled).
   - Pre: `wasSpectator = D+0x14; D+0x14 = 0`.
   - Post: `localHumans = D+0x4C & D+0x50; D+0x50 = (1 << D+0x28) - 1; D+0x54 = 0; *(u32*)(D+0x94 + 4*key) = D+0x4C`.
 - `inputMessage` **0x823600** (stdcall D, msg; ret 8). Post: if active and `D+0x88 == 2`, set it to 1.
@@ -230,10 +231,15 @@ The battle plan (`PL` SlotMap):
   - flow: `flow: <state> <kind> <message>` (consecutive duplicates dropped)
   - battles:
     - `e2e: director slots <n> types <t0,t1,t2,t3> local 0x<m> online <0|1> spectator <0|1>`
-    - `e2e: battle <n> start: members <k> machines <seats> spectators <seats> delay <d> netcode native|ggpo`
+    - `e2e: battle <n> start: members <k> machines <seats> spectators <seats> delay <d> netcode ggpo` (always `ggpo`
+      since ROLLBACK-ONLY; the verdict fails any other token)
+    - `net: online battle <n> cancelled (<notice>): the battle ends for every member, back to the lobby (<why>, found
+      here|seat <s> cancelled it; never on the game's own netcode)` and `input: no contest: battle System <p> decided with
+      no winner, its scene left (...)` (ROLLBACK-ONLY; the verdict fails a cancelled battle)
     - `e2e: battle <n> over: frames <F> rounds <a>-<b> winner <0|1|-1>`
     - `e2e: battle <n> summary {"rollbacks":R,"deepest":D,"replayed":P,"held":H,"refused":X,"finals":C,"desync":-1|F,"slowest_ms":S,"ch3_inputs":I}`
-  - native netcode: `net: native round <k> frame <f> checksum <c>` (mode-2 sums are taken only on confirmed frames, below D+0x60; last value per (k, f) wins as the fallback for a frame visited again)
+  - (removed by ROLLBACK-ONLY, 2026-11-09: the native netcode's `net: native round <k> frame <f> checksum <c>` lines;
+    no online battle runs on the native netcode any more, and the GGPO `sum` lines check every rollback battle)
   - kept unchanged: the existing `net:`, `DESYNC:` and `ggpo:` lines (TEST_PLAN §1.5)
   - GGPO finals and scenes (VERDICT, 2026-11-09; as built by SC2, now read by the verdict): `net: final sum <key>
     <frame> <checksum> (<R> rollbacks)` (the I8 `sum` line as sent, on Fight frames only) and `scene: frame <f> ->
@@ -292,7 +298,7 @@ The battle plan (`PL` SlotMap):
 | `SFXT_NATIVE_ONLINE` | 1 with Ember xlive | Match.cxx online item |
 | `SFXT_AUTO_LOBBY` | 1 | FLOW: after a native room is hosted or joined, the sidecar takes the player on to the Endless lobby; `0` leaves the walk to the player (or an e2e flow's presses) |
 | `SFXT_BENCH_RANK` | unset | a rank 1..5 written at the first main menu; unset, a never benchmarked game (rank 0) gets 1 "A" only with Ember's native online (Ember xlive and `SFXT_NATIVE_ONLINE` not 0; FLOW); on the game's own xlive (`SFXT_XLIVE=game`) it keeps 0 |
-| `SFXT_ONLINE_ROLLBACK` | 0 until M3 passes, then 1 | sidecar director override + GGPO |
+| (`SFXT_ONLINE_ROLLBACK`) | removed (ROLLBACK-ONLY, 2026-11-09) | no switch: the director override and GGPO are on for every online battle under Ember's xlive; a battle whose session cannot open is cancelled. The variable is ignored if set |
 | `SFXT_SAVE_XUID` | `offline` | `online` leaves 0x7F92F9 unpatched (separate save per XUID; e2e instances before UNLOCK) |
 | `SFXT_DOCUMENTS` | unset | sidecar (UNLOCK): `instance` answers SHGetFolderPath(CSIDL_PERSONAL) with `<SFXT_DATA_DIR>\documents`, the game's save, config.ini and input.ini root (SAVES.md recipe A); the e2e harness sets it and seeds the folder |
 | `SFXT_XLIVE` | `ember` | launcher: `game` = do not redirect the import (load the game folder's xlive.dll) |
@@ -838,8 +844,10 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
   - On a new System, find the Input::Director by vftable (OnlineBuild), with `D = [dir+0x54]`.
   - Log `e2e: director slots …` and the battle start/over/summary lines (I10).
   - On native netcode (`SFXT_ONLINE_ROLLBACK=0`) with `SFXT_BOT`, the bot pad goes into every local-human slot
-    (`D+0x4C & D+0x50`) in ReadPadsHook, only between Fight and Finish (from D+0x128).
-  - `net: native round <D+0x24> frame <D+0x58> checksum <GameplayChecksum>` every 10th frame.
+    (`D+0x4C & D+0x50`) in ReadPadsHook, only between Fight and Finish (from D+0x128). (Removed by ROLLBACK-ONLY:
+    the bot plays an online battle through GGPO.)
+  - `net: native round <D+0x24> frame <D+0x58> checksum <GameplayChecksum>` every 10th frame. (Removed by
+    ROLLBACK-ONLY, with `NativeChecksum`, the tracker's checksum points and the native summary line.)
   - Log D+0x88 and D+0x20110 transitions once per round (settles BATTLE_INPUT Q2).
   - No director writes yet.
 - **Interfaces:** I9 (read-only parts), I10.
@@ -867,7 +875,9 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
   - Every battle (offline too) logs `e2e: director slots`, `input: round <k> <mode|rollback request|fight> a -> b
     at frame f` once per round, `input: round <k> over: ...` and `input: battle over (<why>) ...`. Slot types come
     from the masks (2 = computer, types 2 and 3 share D+0x50).
-- **Fix (2026-11-09, branch pkg/SUMS): native sums leave out the fighters' Command::Component.**
+- **Fix (2026-11-09, branch pkg/SUMS): native sums leave out the fighters' Command::Component.** (Superseded by
+  ROLLBACK-ONLY: the native sums are gone. `FighterComponentRange` stays for the lab, `SFXT_LAB_KO`; the finding below
+  is kept as the record of why a mode-1 battle keeps uncorrected predictions.)
   - Seen: M1 2-PC run 2 (`D:\sfxt-re\tmp\e2e-runs\20261109-0256-m1-2pc-run2\analysis`): every `net: native` sum
     agreed through the intro and each battle's first pre-Fight frames, then differed from the first sum after the
     first KO on (frame 2290 for a KO at 2282; 2760 for 2753) into every later round, with every KO frame, round
@@ -921,7 +931,11 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
 
 ### Wave 4
 
-#### M1: Milestone 1: two instances, one PC, native netcode via the hub (deps: XD, BR1, SC3, E2H; uses RX1, RX3)
+#### M1: Milestone 1: two instances, room -> lobby -> rollback battle (deps: XD, BR1, SC3, SC2, E2H; uses RX1, RX3)
+- **Since ROLLBACK-ONLY (2026-11-09):** M1 means room -> Endless lobby -> a GGPO rollback battle on the game's online
+  battle (the director override, SC2), on one PC over the hub (`two-hub`) or on two PCs (`two-pc`, which also replaces
+  `m3-2pc`). There is no native-netcode M1 any more; the native checksum comparison below is gone, the GGPO finals
+  (`battle <n> finals agree`) and the live desync check judge it.
 - **Files.**
   - Create: `scripts/e2e/flows/{host-two.flow, guest-two.flow, host-rematch.flow, guest-rematch.flow}`,
     `tests/xlive/data/host-sequence.txt`, `tests/xlive/trace.cmake`, `tests/xlive/trace_replay_test.cxx`.
@@ -940,7 +954,8 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
   - Both logs reach `e2e: battle 1 over` with the same winner and rounds.
   - `XSessionStart` ≥ 2 on the host.
   - No crash.
-  - The `net: native` checksums agree on every (k, f) logged by both (informational if not: file U13).
+  - (Was: the `net: native` checksums agree. Now: no `DESYNC:`, the GGPO finals agree, every battle `netcode ggpo`,
+    none cancelled.)
   - The verdict is green 3/3.
 - **Game:** yes.
 
@@ -992,7 +1007,7 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
     `OnlineBattleLog`.
   - I9: the spectator role is kept across a battle's rounds (a later reset reads D+0x14 as the override left it, 0); a
     new D or key 7 (Init) starts the record over. A key of 8 or more writes no ready word (it would land in the rings).
-    `SFXT_ONLINE_ROLLBACK` is read as a number (`!= 0`). Under the override the `e2e: director` line reports the roles
+    `SFXT_ONLINE_ROLLBACK` was read as a number (`!= 0`; removed by ROLLBACK-ONLY). Under the override the `e2e: director` line reports the roles
     as the game set them up (the record), not the rewritten masks.
   - The `e2e: battle <n> start` line of a GGPO battle waits for its plan (`netcode ggpo`, machines and spectators from
     the plan, the delay set); a battle that never opens a session logs it at its end with the room's roles and delay 0.
@@ -1011,7 +1026,9 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
     refusal: the battle still runs on this machine's overridden D (no session to drop), and the native peer is not
     changed. No seat, an invalid plan with every member's bslots, and a spectator missing from a ready plan stay quiet.
     A fighter lost (or a spectator's host), in the intro too: `g_peerLost` as today, the session is dropped and the
-    rest of the battle is local; a spectator lost is only logged.
+    rest of the battle is local; a spectator lost is only logged. (Superseded by ROLLBACK-ONLY: no seat, an invalid
+    plan, no layout or a session that does not open cancels the battle for every member, `bcancel`; it is never run on
+    this machine alone. A fighter lost is unchanged.)
   - The MatchStart seed hook also seeds when the newest director reset ran under the override (the session opens only
     after MatchStart). Members are re-read every 250 ms; lines every update and every Present. The netplay assumes
     Present and the battle update share the main thread, as the legacy pair does; a lock covers it otherwise, and the
@@ -1027,7 +1044,10 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
     transient, not SC2). Logs in `D:\sfxt-re\tmp\sc2\`.
 ### Wave 5
 
-#### M2: Over the bridge, 2-4 members, native netcode (deps: M1, BR2)
+#### M2: Over the bridge, 2-4 members (deps: M1, BR2)
+- **Since ROLLBACK-ONLY:** every battle is a rollback battle. `two-bridge` and `host-quit` stay; the native
+  `three-spectate`, `four-endless` and native `drop-mid-battle` are gone (their GGPO forms are M3's
+  `three-rollback-spect`, `four-rollback` and `drop-mid-battle`).
 - **Files:** create `scripts/e2e/flows/{host,guest}-{three,four}.flow`, `…-drop.flow`, `…-hostquit.flow`.
   Fixes in BR2/XC*/SC* files.
 - **What.** The scenarios `two-bridge`, `three-spectate`, `four-endless`, `drop-mid-battle` (native), and
@@ -1047,8 +1067,8 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
 - **What.**
   - `two-rollback` over the L2 matrix rows of TEST_PLAN §4.2 (bridge `SFXT_IMPAIR`), then
     `three-rollback-spect`, `four-rollback` (2v2 if U7, else 2 fighters + 2 spectators), `drop-mid-battle`
-    (ggpo), and `synctest-online` (`SFXT_GGPO=8` on the online battle).
-  - Then flip the default `SFXT_ONLINE_ROLLBACK=1` in SC2's file.
+    (was `drop-mid-battle-ggpo`), and `synctest-online` (`SFXT_GGPO=8` on the online battle).
+  - (Was: then flip the default `SFXT_ONLINE_ROLLBACK=1`. ROLLBACK-ONLY removed the switch: rollback is always on.)
 - **Pass:**
   - TEST_PLAN §4.3 for every cell.
   - `ch3_inputs = 0` during every ggpo battle (D21).
@@ -1378,6 +1398,46 @@ game's own Online Battle for the first time: `NetworkMode -> OnlineBattle`).
   every gated tick checks `FirstInputsIn` against GGPO's confirmed frame.
 - **Not run:** the game (the two-PC re-run of the M3 cells is the main session's).
 
+#### ROLLBACK-ONLY: every online battle on GGPO, a battle that cannot open is cancelled (owner, 2026-11-09)
+- **Why.** PIVOT_SF4_STYLE.md: rollback is always on in an online battle, with no `SFXT_ONLINE_ROLLBACK` switch and no
+  fallback to the game's delay/lockstep netcode; if the rollback session cannot open, the battle does not run and the
+  player is told why.
+- **What changed.**
+  - I9: the director override hooks are attached in DllMain as before and active on every online director while
+    EmberNet is present (`net::OverrideActive(online, emberNet)`); the switch, `OnlineRollbackEnabled` and
+    `online::RollbackSwitch` are gone (the netplay pump, the battle step and the overlay pump ran only with it).
+  - Cancel (`net/NetLines.hxx` `bcancel`, `net/BattleNet.hxx` `Cancel`/`Cancelled`/`PlanCancelReason`/`CancelNotice`,
+    `Sidecar.cxx` `CancelOnlineBattle`): no seat, an invalid plan (`member` when a member was left out at the plan's
+    timeout), no layout or a GGPO session that does not start cancels the battle; the finder sends `bcancel <n> <why>`
+    and every member whose newest `bslots` from it is that battle cancels too (also after its own session opened: it is
+    closed). A cancelled battle never takes player input (every slot on zero pads, as the intro before the plan) and
+    is ended the game's own way on its next battle update (`online::EndBattleNoContest`, OnlineBattle.cxx): Battle
+    Progress (System+0x0C) +0x3B0 = -1 (no winner), +0x3AC = 1 (decided), and the scene flow (System+0x24) request
+    +0x38 = 2 (leave the scene). EndlessBattle::BattleEvent's FLOW task (C 0xAA0030) then runs XSessionEnd and Transit
+    `Next`: EB_Battle -> EB_Lobby (sfxt-re, Hex-Rays on fix11, 2026-11-09, static only; addresses in the comment there).
+    The HUD shows `Match cancelled: <why>. Back to the lobby.` for 15 s and the log has `net: online battle <n>
+    cancelled (<why>) ...`; if the System has no Progress or flow, the battle stays on zero input until it is gone.
+  - Removed: the native bot (`online::BotSlots`: SFXT_BOT feeding the native exchange), `NativeChecksum` and the
+    `net: native` lines, the tracker's checksum points, the native summary line and the `netcode native` start line
+    (the start line always says `netcode ggpo`); the `g_peerLost` "rollback session did not open" / "member does not
+    run online rollback" notices (the battle used to run locally after them); lobby::Pump's own line reading (the
+    battle pump reads EmberNet's lines always). An online battle outside Ember's xlive (`SFXT_XLIVE=game`) is the
+    game's own and is not logged as an Ember battle.
+  - e2e: no `netcode` per scenario and no `SFXT_ONLINE_ROLLBACK` in the instance env; the native-only scenarios
+    (`three-spectate`, `four-endless`, the native `drop-mid-battle`) and the duplicate `m3-2pc` are gone,
+    `drop-mid-battle-ggpo` is `drop-mid-battle`, `two-hub`/`two-pc` are M1 (room -> lobby -> rollback battle). The
+    verdict no longer reads native sums (`nativeSumsRequired` is gone), fails a battle whose start line is not
+    `netcode ggpo` (`<i> battle <n> netcode`) and a cancelled one (`<i> battle <n> cancelled`), and judges D21 on every
+    run.
+- **Tests.** `SfxtNetLines` (bcancel format, round trip, malformed), `SfxtBattleNet` (an invalid plan and a fighter
+  without rollback cancel with their reasons; a session that does not open on one member cancels the others and the
+  spectator; a cancel ends with its battle's `bend`; one for an older battle or from a member gone does not count),
+  `SfxtDirectorOverride` (active on every online director under EmberNet, no switch), `SfxtOnlineBattleLog`, the
+  verdict cases (`netcode` and `cancelled`).
+- **Not run:** the game. The no-contest end is from static analysis: an in-game check (a forced cancel, e.g. a guest
+  on an older sidecar that sends no `bslots`) must show the HUD notice, `XSessionEnd`
+  and both members back in `EB_Lobby`. Unknown: how a no-winner end moves the lobby's winner-stays queue; the
+  MatchOver notifications (Progress+0x59C) are not sent.
 ### After the stable alpha (todos)
 - **WIKI**: the install/play guide and wiki (Windows, Steam Deck, the patch/version lining up, rooms,
   troubleshooting), generated from `docs/guides/` and published automatically (CI to the GitHub wiki of
@@ -1423,7 +1483,7 @@ game's own Online Battle for the first time: `NetworkMode -> OnlineBattle`).
 | U10 | Does the native flow tolerate a battle with no VDP input records (KeepAlive 45 s, the 6/21 s battle sync check `sub_7C0C80`, Wait→Main in the same update) | M3 | M3 two-rollback 0 ms row with a 3-minute match; xlive `traffic` lines show keepalives; on failure, fall back to letting kind-1 records flow (do not zero the D+0x54 send path) and note it |
 | U11 | `XHVCreateEngine` failing for a whole session; `XShowMessageBoxUI` online | M1 | M1 (look for dialogs/hangs); if needed, an S stub engine |
 | U12 | 2v2 policy when one of 4 drops | SC2 | Decision for now: end the battle for all (as 1v1). Revisit after M3 |
-| U13 | Do the native-netcode checksums at (round key, frame) agree across peers | M1/M2 desync oracle | M1: compare the `net: native` lines; if they differ, the M1/M2 gate is completion and winner only. M1 run 2: they differed after the first KO (fighters' Command::Component kept uncorrected predictions); pkg/SUMS leaves it out, to be confirmed on two PCs. The native sum then checks no state in Command::Component (about 1 KB per fighter, including any charge or motion counters there), so a divergence that stays inside it shows only once it reaches other hashed fighter state; the GGPO `sum` lines still hash it |
+| U13 | (Closed by ROLLBACK-ONLY: no native-netcode battle any more.) Do the native-netcode checksums at (round key, frame) agree across peers | M1/M2 desync oracle | M1: compare the `net: native` lines; if they differ, the M1/M2 gate is completion and winner only. M1 run 2: they differed after the first KO (fighters' Command::Component kept uncorrected predictions); pkg/SUMS leaves it out, to be confirmed on two PCs. The native sum then checks no state in Command::Component (about 1 KB per fighter, including any charge or motion counters there), so a divergence that stays inside it shows only once it reaches other hashed fighter state; the GGPO `sum` lines still hash it |
 | U14 | The compat stub's origin and licence (is it redistributable for users without it) | packaging for others (not the tests) | Check the provenance of `sfxt_xlive_compat.dll` (sha b332a5bd…) before T3; else implement the 44 F ordinals natively (a new package, with save-format compatibility tests) |
 | U15 | 4 instances at 60 fps on one PC; `PrintWindow` on D3D9 | M2/M3 | M2: the slowest-frame warning and a shot check; else 4-member bounds are judged on T3 |
 | U16 | Iroh relayed `max_datagram_size`; `--local` builder API on iroh 1.1 | BR2 | **Settled by BR2.** Relayed: 1162 B (Iroh's relays, 2026-11-08). Direct on loopback: 1162-1414 B. The game's datagrams of up to 1208 B can be above it, so they go on a uni stream (logged once per connection). `--local` works on iroh 1.1 (`presets::Minimal`, `RelayMode::Disabled`, `clear_ip_transports`, `bind_addr("127.0.0.1:0")`); no `--link udp` transport was needed |
@@ -1458,7 +1518,8 @@ game's own Online Battle for the first time: `NetworkMode -> OnlineBattle`).
 
 1. Who approves the push of `sfxt-v2` to the Ember fork (EP), and whether that tip can wait for the
    `otherOpponent` fix on `arcade-full-room`.
-2. Whether `SFXT_ONLINE_ROLLBACK=1` should become the default at M3, or only after T3 (Deck and two PCs).
+2. (Settled, owner 2026-11-09, PIVOT_SF4_STYLE.md: rollback is always on, no `SFXT_ONLINE_ROLLBACK` switch, no
+   fallback to the native netcode; ROLLBACK-ONLY.)
 3. U14: can `sfxt_xlive_compat.dll` ship in the package, or must Ember's xlive implement the 44 offline
    ordinals before any public build?
 4. D9: six members are allowed, but tests stop at four. Is a 5- or 6-member lobby acceptable untested?

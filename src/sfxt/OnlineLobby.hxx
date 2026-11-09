@@ -23,8 +23,9 @@ bool AnswersNotices();
 // Every mode-flow row lookup (Match.cxx FlowRowHook): the row to take instead, or null for the game's own.
 const Row* SwapRow(const char* state, const char* kind, const char* message);
 // Every overlay frame: the stage budgets, the log lines, closing the room overlay on the way to the lobby, and the
-// host's lobby line. pollLines: no one else reads EmberNet's lines (the director override is off), so this does.
-void Pump(bool pollLines);
+// host's lobby line. EmberNet's lines are read by the battle's pump (Sidecar.cxx PumpEmberNet), which hands the lobby
+// its share (OnLine).
+void Pump();
 // A line the battle's pump read (Sidecar.cxx PumpEmberNet): the lobby's share of it.
 void OnLine(int seat, const std::string& line);
 

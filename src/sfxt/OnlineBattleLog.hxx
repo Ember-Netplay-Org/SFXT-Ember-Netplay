@@ -54,8 +54,8 @@ struct Member {
 	int seat;
 	bool up;
 };
-// Who plays and who watches, from this machine's view. Native netcode exchanges no roles (that is SC2's bslots), so
-// only this machine's own role is known: it spectates when D+0x14 says so, and every other up member counts as a
+// Who plays and who watches, from this machine's view, before (or without) a battle plan: the room alone says no roles
+// (that is SC2's bslots), so only this machine's own role is known: it spectates when D+0x14 says so, and every other up member counts as a
 // machine. selfSeat -1: no seat (no EmberNet), then the lists are empty.
 struct Roles {
 	int members = 0; // up members, self included
@@ -73,52 +73,40 @@ int Winner(int roundsA, int roundsB);
 struct BattleCounters {
 	int frames = 0;    // updates that stepped the director's frame
 	int held = 0;      // updates in Fight whose frame did not move (a stall)
-	int rollbacks = 0; // updates where the native rollback request rose or the frame went back
+	int rollbacks = 0; // updates where the director's own rollback request rose or the frame went back
 	int deepest = 0, replayed = 0;
-	int finals = 0;    // native checksum lines logged
 	double slowestMs = 0;
 };
 
-// "e2e: battle <n> start: members <k> machines <seats> spectators <seats> delay <d> netcode native|ggpo"
-std::string BattleStartLine(int battle, const Roles& roles, int delay, const char* netcode);
+// "e2e: battle <n> start: members <k> machines <seats> spectators <seats> delay <d> netcode ggpo" (an online battle
+// runs on GGPO or is cancelled: the token stays for the verdict, which fails any other)
+std::string BattleStartLine(int battle, const Roles& roles, int delay);
 // "e2e: battle <n> over: frames <F> rounds <a>-<b> winner <0|1|-1>"
 std::string BattleOverLine(int battle, int frames, int roundsA, int roundsB);
-// "e2e: battle <n> summary {...}". refused is 0 and desync -1 on native netcode (no GGPO, no sums compared here: the
-// verdict compares the native checksum lines); ch3_inputs is -1 here because xlive, not the sidecar, sees the VDP
-// records.
-std::string BattleSummaryLine(int battle, const BattleCounters& c);
 // What the sidecar's GGPO netplay counted in one online battle (SC2), for its summary line.
 struct GgpoTotals {
 	int rollbacks = 0, deepest = 0, replayed = 0, held = 0, refused = 0, finals = 0;
 	int desync = -1; // the first frame whose sums differ, -1 for none
 };
-// The same line for a battle on GGPO: its rollbacks, held and refused frames, the final sums exchanged and the first
+// "e2e: battle <n> summary {...}": its rollbacks, held and refused frames, the final sums exchanged and the first
 // desync frame come from the netplay; slowest_ms from the director's update times; ch3_inputs stays -1 (xlive counts
-// the native input records, D21).
+// the game's own input records, D21).
 std::string GgpoSummaryLine(int battle, const GgpoTotals& g, double slowestMs);
-// "net: native round <k> frame <f> checksum <c>"
-std::string NativeChecksumLine(uint32_t key, uint32_t frame, uint32_t checksum);
 
 // One component's memento inside a fighter's memento (Sfxt.hxx FighterComponentRange): the memento's start
 // table holds n absolute addresses (0: the fighter lacks that component), components lie one after the other and the
 // last runs to the memento's end. [begin, end) is in memento bytes; false when entry k is 0 or out of order.
 bool ComponentSpan(const uint32_t* table, int n, int k, uint32_t base, uint32_t size, uint32_t& begin, uint32_t& end);
 
-// One battle's director, update by update: frames, stalls, native rollbacks, the per-round transition lines (once per
-// round each: this settles BATTLE_INPUT Q2, whether retail online really runs mode 2 and raises the rollback request)
-// and when a native checksum is due.
+// One battle's director, update by update: frames, stalls, the director's own rollbacks and the per-round transition
+// lines (once per round each: under the override a battle stays in mode 1 and the director never asks for a rollback,
+// so a change there is news).
 class BattleTracker {
 public:
 	using Lines = std::vector<std::string>;
-	static constexpr uint32_t kChecksumEvery = 10;
 
 	// One System::Update: D just before and just after it, and the update's wall time.
 	void Step(const DirectorSample& before, const DirectorSample& after, double ms, Lines& out);
-	// After Step: a native checksum is due for after's (key, frame): every kChecksumEvery-th frame past 0, once per
-	// visit (a frame reached again after a native rollback is due again; the verdict keeps the last value). In mode 2
-	// only below D+0x60: a frame at or past it was simulated on predicted inputs.
-	bool ChecksumDue(const DirectorSample& after) const;
-	std::string Checksum(const DirectorSample& after, uint32_t checksum);
 	// The battle ends: the current round's line.
 	void Finish(Lines& out);
 	const BattleCounters& Counters() const { return counters_; }
@@ -137,8 +125,6 @@ private:
 	Round round_;
 	bool started_ = false;
 	DirectorSample last_{};
-	bool checksummed_ = false;
-	uint32_t checksumKey_ = 0, checksumFrame_ = 0;
 };
 
 } // namespace sfxt::online

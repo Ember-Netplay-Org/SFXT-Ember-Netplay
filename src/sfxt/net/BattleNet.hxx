@@ -3,6 +3,10 @@
 // N-way desync check (DesyncSums) and the battle's end (BattleTeardown: `bdone`), forgets a member that left (or came back with a new generation), and keeps the round
 // trips the bridge reports per member for the input delay (DelayChoice).
 //
+// A battle that cannot run on GGPO (no seat, an invalid plan, a fighting member without rollback, no session) is
+// cancelled (Cancel, `bcancel`): an online battle never falls back to the game's own netcode, so every member ends it and
+// goes back to the lobby, whichever of them found it could not run (Cancelled).
+//
 // The round trips (DELAY, 2026-11-09). The bridge probes every member through the room's real path, its impairment
 // included (rust/sfxt-bridge/src/probe.rs), and gives that round trip to xlive as the MEMBER rtt (I2), which OnMembers
 // samples once a second. Once a member is measured, its bridge holds the last measure while no probe answers, so the
@@ -93,6 +97,7 @@ public:
 		active_ = true;
 		decidedSeen_ = false;
 		key_.reset();
+		selfCancel_.reset();
 		teardown_.End();
 		slotMap_.Begin(nowMs, selfSeat, localMask, humanSlots);
 		return FormatLine(BattleSlotsLine{battle, localMask});
@@ -105,7 +110,11 @@ public:
 		if (const auto* slots = std::get_if<BattleSlotsLine>(&line)) {
 			lastSlots_[seat] = *slots;
 			slotMap_.OnLine(seat, *slots);
+		} else if (const auto* cancel = std::get_if<BattleCancelLine>(&line)) {
+			cancels_[seat] = *cancel;
 		} else if (const auto* end = std::get_if<BattleEndLine>(&line)) {
+			// Its battle is over: a cancel it sent for it is done with too (the next battle's bslots comes after).
+			if (cancels_[seat] && cancels_[seat]->battle == end->battle) cancels_[seat].reset();
 			// Its bend for the battle it said bslots for (bend carries the sender's own counter, the one in its bslots): its
 			// System is gone, so it is gone from this battle's teardown too, not waited for until GGPO's disconnect. Read
 			// before SlotMap's OnLine. A bend for another battle (an older one) changes nothing here.
@@ -150,10 +159,37 @@ public:
 		return true;
 	}
 
+	// Who cancelled the battle, and why (Cancelled).
+	struct Cancellation {
+		int seat = -1; // this machine's own seat when it cancelled it
+		CancelReason why = CancelReason::PlanInvalid;
+		bool operator==(const Cancellation& o) const { return seat == o.seat && why == o.why; }
+	};
+
+	// This machine cannot run its battle on GGPO: returns the bcancel line for every other member ("" when no battle is
+	// on, or it is cancelled already, by this machine or a peer: the first reason stays).
+	std::string Cancel(CancelReason why) {
+		if (!active_ || Cancelled()) return {};
+		selfCancel_ = why;
+		return FormatLine(BattleCancelLine{battle_, why});
+	}
+
+	// The battle is cancelled: by this machine (Cancel), or by a member whose bcancel names the battle of its newest
+	// bslots (the one the plan takes). Nothing while no battle is on.
+	std::optional<Cancellation> Cancelled() const {
+		if (!active_) return std::nullopt;
+		if (selfCancel_) return Cancellation{selfSeat_, *selfCancel_};
+		for (int seat = 0; seat < kMaxSeats; ++seat)
+			if (seat != selfSeat_ && cancels_[seat] && lastSlots_[seat] && cancels_[seat]->battle == lastSlots_[seat]->battle)
+				return Cancellation{seat, cancels_[seat]->why};
+		return std::nullopt;
+	}
+
 	// The battle is over here: returns the bend line for every other member ("" when no battle was on).
 	std::string End() {
 		if (!active_) return {};
 		active_ = false;
+		selfCancel_.reset();
 		key_.reset();
 		slotMap_.End();
 		sums_.End();
@@ -243,6 +279,7 @@ private:
 		sums_.ForgetPeer(seat);
 		teardown_.OnPeerGone(seat);
 		lastSlots_[seat].reset();
+		cancels_[seat].reset();
 		pings_[seat].clear();
 	}
 
@@ -252,6 +289,8 @@ private:
 	std::vector<PlanMember> members_;
 	std::array<int, kMaxSeats> gens_{}; // 0: not a member
 	std::array<std::optional<BattleSlotsLine>, kMaxSeats> lastSlots_{};
+	std::array<std::optional<BattleCancelLine>, kMaxSeats> cancels_{}; // each member's newest bcancel, until its bend
+	std::optional<CancelReason> selfCancel_;
 	std::array<std::vector<PingSample>, kMaxSeats> pings_{};
 	bool pingedOnce_ = false;
 	uint32_t pingedAt_ = 0;
@@ -262,5 +301,26 @@ private:
 	bool decidedSeen_ = false;
 	std::optional<SumKey> key_;
 };
+
+// An online battle runs on GGPO or not at all (PIVOT_SF4_STYLE.md): there is no fallback to the game's own
+// delay/lockstep netcode. A decided plan (TakeDecided) that cannot open a session cancels the battle; nothing for a
+// ready one (its session may still fail to open: NoLayout, SessionFailed).
+inline std::optional<CancelReason> PlanCancelReason(const BattlePlan& plan) {
+	if (plan.state == PlanState::Ready) return std::nullopt;
+	// Invalid: with a member left out at the timeout, a fighter without rollback (an older build) is the likely cause.
+	return plan.missing.empty() ? CancelReason::PlanInvalid : CancelReason::MemberMissing;
+}
+
+// The player's words for a cancelled battle (the HUD and the room), after "Match cancelled: ".
+inline const char* CancelNotice(CancelReason why) {
+	switch (why) { // no default: a new reason needs its words (-Wswitch)
+	case CancelReason::NoSeat: return "this game has no seat in the room";
+	case CancelReason::PlanInvalid: return "the players' battle setup did not match";
+	case CancelReason::MemberMissing: return "a player does not run online rollback";
+	case CancelReason::NoLayout: return "this game has no place in the rollback session";
+	case CancelReason::SessionFailed: return "the online rollback session did not open";
+	}
+	return "the online rollback session did not open";
+}
 
 } // namespace sfxt::net

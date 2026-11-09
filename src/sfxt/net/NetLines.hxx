@@ -5,6 +5,9 @@
 //   sum <seat>.<n> <frame> <sum>   a final checksum; the key is the GGPO host's seat and that host's battle counter
 //   bdone <seat>.<n> <frame>       the sender has simulated every frame of that battle (same key) before <frame> under
 //                                  GGPO and simulates no more: the battle's result is decided (BattleTeardown.hxx)
+//   bcancel <n> <why>              the sender's battle n (as in its bslots) cannot run on GGPO and is cancelled: every
+//                                  member ends it and goes back to the lobby (an online battle never runs on the game's
+//                                  own netcode); why = seat|plan|member|layout|session (CancelReason)
 // Numbers are decimal except the mask and the checksum (lowercase hex; the parser also takes a 0x prefix on the mask).
 // A line that is none of these, or one with a bad field or trailing text, parses to std::monostate: other line kinds
 // (the room's own) share the channel, so an unknown line is not an error here.
@@ -59,7 +62,35 @@ struct BattleDoneLine {
 	bool operator==(const BattleDoneLine& o) const { return key == o.key && frame == o.frame; }
 };
 
-using NetLine = std::variant<std::monostate, BattleSlotsLine, BattleEndLine, SumLine, BattleDoneLine>;
+// Why an online battle cannot run on GGPO (bcancel's <why>). Each has its wire token (CancelToken).
+enum class CancelReason {
+	NoSeat,        // seat: this instance has no seat in a room
+	PlanInvalid,   // plan: the members' bslots do not make a plan (masks overlap, a slot nobody owns, ...)
+	MemberMissing, // member: a fighting member sent no bslots (an older build, or one without rollback)
+	NoLayout,      // layout: the plan gives this machine no session (its seat is not in it, ports)
+	SessionFailed, // session: GGPO refused to start the session
+};
+constexpr CancelReason kCancelReasons[] = {CancelReason::NoSeat, CancelReason::PlanInvalid, CancelReason::MemberMissing,
+                                           CancelReason::NoLayout, CancelReason::SessionFailed};
+
+inline const char* CancelToken(CancelReason why) {
+	switch (why) { // no default: a new reason needs its token (-Wswitch)
+	case CancelReason::NoSeat: return "seat";
+	case CancelReason::PlanInvalid: return "plan";
+	case CancelReason::MemberMissing: return "member";
+	case CancelReason::NoLayout: return "layout";
+	case CancelReason::SessionFailed: return "session";
+	}
+	return "?";
+}
+
+struct BattleCancelLine {
+	uint32_t battle = 0;
+	CancelReason why = CancelReason::PlanInvalid;
+	bool operator==(const BattleCancelLine& o) const { return battle == o.battle && why == o.why; }
+};
+
+using NetLine = std::variant<std::monostate, BattleSlotsLine, BattleEndLine, SumLine, BattleDoneLine, BattleCancelLine>;
 
 inline std::string FormatSumKey(const SumKey& key) {
 	char text[24];
@@ -88,6 +119,12 @@ inline std::string FormatLine(const SumLine& line) {
 inline std::string FormatLine(const BattleDoneLine& line) {
 	char text[48];
 	std::snprintf(text, sizeof text, "bdone %s %u", FormatSumKey(line.key).c_str(), line.frame);
+	return text;
+}
+
+inline std::string FormatLine(const BattleCancelLine& line) {
+	char text[40];
+	std::snprintf(text, sizeof text, "bcancel %u %s", line.battle, CancelToken(line.why));
 	return text;
 }
 
@@ -150,6 +187,14 @@ inline NetLine ParseLine(std::string_view text) {
 		if (detail::NextField(rest, a) && detail::NextField(rest, b) && rest.empty() && detail::ParseSumKey(a, line.key) &&
 		    detail::ParseU32(b, line.frame))
 			return line;
+	} else if (verb == "bcancel") {
+		BattleCancelLine line;
+		if (detail::NextField(rest, a) && detail::NextField(rest, b) && rest.empty() && detail::ParseU32(a, line.battle))
+			for (CancelReason why : kCancelReasons)
+				if (b == CancelToken(why)) {
+					line.why = why;
+					return line;
+				}
 	}
 	return {};
 }
