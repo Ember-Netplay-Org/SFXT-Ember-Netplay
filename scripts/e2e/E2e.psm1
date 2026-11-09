@@ -132,7 +132,10 @@ function Resolve-E2ePlan {
             $remoteRun = Join-Path $mc.binRoot "e2e\$(Split-Path $Run -Leaf)"
             $remote = [ordered]@{
                 machine = $machines[$i]; ssh = $mc.ssh; user = $mc.user; gameDir = $mc.gameDir; lock = $mc.lock
-                run = $remoteRun; bin = Join-Path $remoteRun "i$i\bin"; data = Join-Path $remoteRun "i$i\data"; tools = Join-Path $remoteRun "i$i\tools"
+                # The package goes to a fixed folder per instance, not into the run: Windows Firewall allows the bridge by
+                # its path (Test-E2eRemotePreflight keeps that rule), so a new path each run would leave it blocked on the
+                # LAN and every packet would go by an Iroh relay. Data, tools and the run's logs stay per run.
+                run = $remoteRun; bin = Join-Path $mc.binRoot "e2e\bin\i$i"; data = Join-Path $remoteRun "i$i\data"; tools = Join-Path $remoteRun "i$i\tools"
             }
         }
         $dataDir = if ($remote) { $remote.data } else { Join-Path $Run "i$i\data" }
@@ -265,7 +268,7 @@ function Get-E2eRunListing {
     $plan = Get-Content -LiteralPath (Join-Path $root 'plan.json') -Raw | ConvertFrom-Json -AsHashtable
     if ($plan['hub']) { 'hub: ' + (@($script:BridgeExe) + $plan.hub.args -join ' ') }
     foreach ($inst in @($plan.instances | Where-Object { $_['remote'] })) {
-        "i$($inst.index): on $($inst.remote.machine) ($($inst.remote.ssh)) in $($inst.remote.run)\i$($inst.index), game $($inst.remote.gameDir), lock $($inst.remote.lock)"
+        "i$($inst.index): on $($inst.remote.machine) ($($inst.remote.ssh)) in $($inst.remote.run)\i$($inst.index), bin $($inst.remote.bin), game $($inst.remote.gameDir), lock $($inst.remote.lock)"
     }
 }
 

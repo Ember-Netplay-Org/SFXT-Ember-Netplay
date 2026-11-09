@@ -39,6 +39,31 @@ A test build plays online for 7 days after it was built; then get the latest one
     https://github.com/FRaccie/SFXT-Ember/releases
 
 
+NETWORK
+-------
+Ember's bridge (sfxt-bridge.exe, started by the game) carries the room over UDP. Players on one network (LAN) talk to
+each other directly; over the internet the room starts on a relay and switches to a direct path when the two
+networks allow it. The host's room code and ticket carry its LAN addresses (never its public one), so a player on the
+same LAN connects directly from the start.
+
+Windows Firewall: the installer's task "Let the netplay bridge through Windows Firewall on private networks" adds one
+rule for sfxt-bridge.exe (inbound UDP, private networks). It asks for administrator once (a UAC prompt for "Windows
+Command Processor"); decline it and nothing else changes.
+The rule lets in whatever sfxt-bridge.exe sits in Ember's folder, a folder your account can change, but only
+inbound UDP and only on private networks: that is the accepted trade-off. The uninstaller removes the rule.
+Without that rule (the zip, or the task left out), Windows may show "Windows Defender Firewall has blocked some
+features of this app" for sfxt-bridge the first time you host or join, possibly behind the game's window:
+    - tick "Private networks" and press "Allow access" (it asks for administrator): LAN players reach you directly;
+    - "Cancel" makes Windows block the bridge's incoming traffic: rooms still work, but a LAN game can stay on the
+      internet relay (slower). sfxt.log says which path a room is on: "path to ...: relay ... -> direct ..., rtt <n>
+      ms" is each switch. To undo a Cancel, remove the sfxt-bridge block rules in "Windows Defender Firewall with
+      Advanced Security" (Inbound Rules) and add the rule below.
+Your network must be set to Private (Settings > Network & internet > your network > Private network) for a
+private-network rule to apply. To add the rule by hand, from an administrator command prompt:
+    netsh advfirewall firewall add rule name="SFxT Ember Netplay bridge" dir=in action=allow protocol=UDP profile=private program="<Ember's folder>\sfxt-bridge.exe"
+Each copy of Ember in another folder needs its own rule: the rule names the program by its path.
+
+
 YOUR FILES
 ----------
 Your logs are in %APPDATA%\sfxt (type that in Explorer's address bar):

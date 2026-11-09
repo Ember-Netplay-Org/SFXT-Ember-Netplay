@@ -126,11 +126,15 @@ sfxt-bridge hub  --link <L> [--impair <cfg>] [--seed <n>]
 sfxt-bridge host --base <B> [--local] [--impair <cfg>] [--seed <n>]
 sfxt-bridge join <ticket|code> --base <B> [--local] [--impair <cfg>] [--seed <n>]
 sfxt-bridge host <udp_port> | join <t> <udp_port> | list          (legacy, unchanged)
-stdout: LINK <L> · TICKET <node-id>[@<ip:port>,...] (with --local) · CODE <c> · CODE-ERROR <r> · FULL ·
+stdout: LINK <L> · TICKET <node-id>[@<ip:port>,...] · CODE <c> · CODE-ERROR <r> · FULL ·
         SEAT <s> <g> · MEMBER <s> up <name> · MEMBER <s> down · STATS sent <n> dropped <n> delayed_ms_mean <x> (at exit)
 stdin:  !public <version> <name> · !private · !impair <cfg> · close = leave
 ```
 `SEAT` names the bridge's own xlive (the host's is always seat 0); the hub, which serves every member, prints one per member.
+
+The ticket's addresses (PATH, 2026-11-09): with `--local` the bound 127.0.0.1 sockets; otherwise the host's loopback and private interface addresses (10/8, 172.16/12, 192.168/16, fc00::/7), IPv4 first, at most 8 (the sidecar's 511-character buffer), never a public one. A short code stores the same ticket, renewed with the addresses of the moment. A guest dials them and runs Iroh's address lookup as well (the relay), so a ticket from another network costs nothing.
+
+Bridge stderr (not parsed by the e2e verdict, read by people): `connected: <relay <url>|direct <ip:port>>, max_datagram_size <m>, rtt <r> ms` at connect (`guest connected: ...` on the host), then one `path to <peer>: <old> -> <relay <url>|direct <ip:port>>, rtt <n> ms (paths: <relay <url>|direct <ip:port>> <ms> ms, ...)` for every change of the path a connection sends on (the selected one starred), and `path to <peer>: opened|closed direct <ip:port>` as direct paths come and go (`quic_link::watch_paths`).
 
 ### I6. EmberNet C API, exported by Ember's xlive.dll (header `src/xlive/include/EmberNet.h`)
 
@@ -1142,6 +1146,38 @@ game's own Online Battle for the first time: `NetworkMode -> OnlineBattle`).
   - **Follow-up.** Generated DLC licence packs under `SFXT_DATA_DIR` through `ContentStore::SetRoot`, so a copy of
     the game without `XLiveLessNess\dlc\43430FA5` still unlocks the DLC characters.
 
+#### PATH: direct LAN paths between the bridges (from the 2-PC M1 run, 2026-11-09)
+- **Seen.** In `D:\sfxt-re\tmp\e2e-runs\20261109-0256-m1-2pc-run2` the two bridges (DEV hosting, the test PC
+  joining) logged `connected: relay, ... rtt Some(81) ms` although both sit on 192.168.0.0/24. That was the only
+  path line: nothing showed whether the connection later went direct.
+- **Done (branch pkg/PATH).**
+  - `quic_link::watch_paths` (host per guest, guest for its host) logs every change of the selected path with its
+    rtt, `path to <peer>: <old> -> direct <ip:port>, rtt <n> ms (paths: ...)`, and direct paths opening or closing;
+    the connect line names the path (`relay <url>` or `direct <ip:port>`). Formats in I5.
+  - The ticket carries the host's private and loopback addresses (I5), the short code the same ticket (renewed
+    with the addresses of the moment), so a LAN guest dials the host directly from the first packet. Public
+    addresses stay out (Iroh's own lookup publishes only the relay; hole punching finds them after a connect).
+  - The e2e harness runs the test PC's package from the fixed `<binRoot>\e2e\bin\i<n>` (emptied and refilled each
+    run) and its preflight keeps one firewall rule there, `SfxtEmberBridgeE2e-i<n>` (inbound UDP, Private, that
+    `sfxt-bridge.exe`), refusing to run when a block rule names it.
+  - Players: the installer's task "Let the netplay bridge through Windows Firewall on private networks" adds one
+    inbound UDP rule for its `sfxt-bridge.exe` through an elevated netsh (one UAC prompt; declined, nothing else
+    changes; the uninstaller removes it). Every delete names the rule and the program (`name="SFxT Ember Netplay
+    bridge" program="{app}\sfxt-bridge.exe"`), so it never takes out another install's rule of that name; a move
+    to a new folder also removes the previous folder's rule (`WizardForm.PrevAppDir`), and `firewall-rule.txt` is
+    only the flag that the uninstaller has a rule to delete (checked with netsh on Windows 11: name+program deletes
+    only that program's rule, a delete that matches nothing exits 1 and the `&` chain goes on). The rule allows
+    whatever `sfxt-bridge.exe` sits in that per-user folder, inbound UDP on Private networks only: the accepted
+    trade-off. PLAYER_README "NETWORK" says what Windows shows otherwise ("Windows Defender Firewall has blocked
+    some features of this app") and what Allow and Cancel do. The launcher is unchanged.
+- **Proof, bridges only, no game** (`scripts\tests\bridge-lan-direct.ps1`, logs in
+  `D:\sfxt-re\tmp\e2e-runs\20261109-lan-direct\`): host on DEV / guest on the test PC, then the reverse.
+  - `idonly-norule` (the old id-only ticket, the test PC bridge in a fresh folder without a rule, as in run2): both
+    directions start on the relay (72-84 ms) and switch to `direct 192.168.0.x`, rtt 0 ms, within the first
+    seconds. So run2 most likely went direct too, unlogged.
+  - `baseline-norule` (new ticket, no rule): a test PC guest dials DEV directly from the start (DEV's Private
+    profile is off); a DEV guest of a test PC host starts on the relay (inbound blocked) and switches to direct.
+  - `with-rule` and `final` (new ticket, the rule): direct from the connect line in both directions, rtt 0-1 ms.
 ### After the stable alpha (todos)
 - **WIKI**: the install/play guide and wiki (Windows, Steam Deck, the patch/version lining up, rooms,
   troubleshooting), generated from `docs/guides/` and published automatically (CI to the GitHub wiki of

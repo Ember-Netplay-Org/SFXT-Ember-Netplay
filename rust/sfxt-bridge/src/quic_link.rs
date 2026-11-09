@@ -20,10 +20,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
+use futures_core::Stream;
 use iroh::endpoint::{
-    presets, Connection, QuicTransportConfig, ReadError, RecvStream, SendStream, VarInt,
+    presets, Connection, PathEvent, QuicTransportConfig, ReadError, RecvStream, SendStream, VarInt,
 };
-use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMode};
+use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMode, TransportAddr};
 use tokio::sync::mpsc;
 
 use crate::link::MAX_TCP_CHUNK;
@@ -181,18 +182,55 @@ pub async fn endpoint(local: bool) -> Result<Endpoint, Box<dyn Error>> {
     Ok(endpoint)
 }
 
-/// The ticket a host prints: its node id, and with `local` its direct addresses (I5).
+/// At most this many addresses go in a ticket: it must fit the sidecar's 511-character buffer
+/// (a node id is 64, an IPv6 address with its port at most 47, and a comma).
+pub const MAX_TICKET_ADDRS: usize = 8;
+
+/// The ticket a host prints (I5): its node id and its LAN addresses, so a guest on the same
+/// network dials it directly from the first packet instead of starting on a relay and
+/// waiting for hole punching to find the LAN. With `local` the addresses are the bound
+/// sockets (127.0.0.1); otherwise the endpoint's interface addresses that are private
+/// (`format_ticket`). A guest still runs Iroh's address lookup, which gives it the host's
+/// relay: an address that does not answer from the guest's network costs nothing.
 pub fn ticket(endpoint: &Endpoint, local: bool) -> String {
-    let id = endpoint.id().to_string();
-    if !local {
-        return id;
+    let addrs: Vec<SocketAddr> = if local {
+        endpoint.bound_sockets()
+    } else {
+        endpoint.addr().ip_addrs().copied().collect()
+    };
+    format_ticket(&endpoint.id(), &addrs)
+}
+
+/// `<node-id>[@<ip:port>,...]` with the addresses worth sharing, IPv4 first, at most
+/// MAX_TICKET_ADDRS. Only loopback and private ones (10/8, 172.16/12, 192.168/16, fc00::/7):
+/// a public address is left to Iroh, which (like its address lookup, which publishes the
+/// relay only) never hands it to someone who only holds the ticket or a short code from the
+/// public list; hole punching finds it once a guest connects. Link-local addresses need their
+/// interface's scope, which means nothing on the guest.
+pub fn format_ticket(id: &EndpointId, addrs: &[SocketAddr]) -> String {
+    let mut usable: Vec<SocketAddr> = Vec::new();
+    for a in addrs {
+        if a.port() != 0 && shareable(a.ip()) && !usable.contains(a) {
+            usable.push(*a);
+        }
     }
-    let addrs: Vec<String> = endpoint
-        .bound_sockets()
-        .iter()
-        .map(SocketAddr::to_string)
-        .collect();
-    format!("{id}@{}", addrs.join(","))
+    // Stable: the endpoint's own order inside each family.
+    usable.sort_by_key(SocketAddr::is_ipv6);
+    usable.truncate(MAX_TICKET_ADDRS);
+    if usable.is_empty() {
+        return id.to_string();
+    }
+    let list: Vec<String> = usable.iter().map(SocketAddr::to_string).collect();
+    format!("{id}@{}", list.join(","))
+}
+
+fn shareable(ip: std::net::IpAddr) -> bool {
+    use std::net::IpAddr;
+    match ip {
+        IpAddr::V4(v4) => v4.is_loopback() || v4.is_private(),
+        // ::1 and the unique local fc00::/7
+        IpAddr::V6(v6) => v6.is_loopback() || (v6.segments()[0] & 0xfe00) == 0xfc00,
+    }
 }
 
 /// `<node-id>[@<ip:port>,...]` as an address to dial; None when it is not one (a short code).
@@ -217,19 +255,102 @@ pub fn rtt_ms(conn: &Connection) -> Option<u16> {
     Some(u16::try_from(ms).unwrap_or(u16::MAX - 1).min(u16::MAX - 1))
 }
 
+/// [`rtt_ms`] for the log: `81`, or `?` before the connection has a selected path.
+fn fmt_rtt(conn: &Connection) -> String {
+    rtt_ms(conn).map_or("?".to_owned(), |ms| ms.to_string())
+}
+
+/// The selected path, as the log names it: `relay <url>` or `direct <ip:port>`.
+fn selected_path(conn: &Connection) -> Option<String> {
+    let paths = conn.paths();
+    let path = paths.iter().find(|p| p.is_selected())?;
+    Some(path_name(path.remote_addr()))
+}
+
+fn path_name(addr: &TransportAddr) -> String {
+    match addr {
+        TransportAddr::Relay(url) => format!("relay {url}"),
+        TransportAddr::Ip(ip) => format!("direct {ip}"),
+        other => format!("custom {other:?}"),
+    }
+}
+
 /// How a connection came up, for the log (U16: the datagram size per path).
 pub fn describe(conn: &Connection) -> String {
-    let paths = conn.paths();
-    let kind = match paths.iter().find(|p| p.is_selected()) {
-        Some(p) if p.is_relay() => "relay",
-        Some(_) => "direct",
-        None => "no path yet",
-    };
     format!(
-        "{kind}, max_datagram_size {:?}, rtt {:?} ms",
+        "{}, max_datagram_size {:?}, rtt {} ms",
+        selected_path(conn).as_deref().unwrap_or("no path yet"),
         conn.max_datagram_size(),
-        rtt_ms(conn)
+        fmt_rtt(conn)
     )
+}
+
+/// Logs every change of the path the connection sends on (relay ⇄ direct, or another direct
+/// address) with that path's rtt, as `path to <peer>: relay -> direct 192.168.0.189:1234, rtt
+/// 1 ms (paths: ...)`, and a direct path that opens or closes. Runs until the connection ends.
+/// `log` gets the line without the `sfxt-bridge: ` prefix.
+pub fn watch_paths(conn: Connection, peer: String, log: fn(&str)) {
+    // Subscribed before the first read, so no selection falls between the two.
+    let mut events = conn.path_events();
+    let mut current = selected_path(&conn);
+    tokio::spawn(async move {
+        let closed = conn.closed();
+        tokio::pin!(closed);
+        loop {
+            let event = tokio::select! {
+                event = std::future::poll_fn(|cx| std::pin::Pin::new(&mut events).poll_next(cx)) => event,
+                _ = &mut closed => return,
+            };
+            let Some(event) = event else { return };
+            match event {
+                PathEvent::Opened { remote_addr, .. } if remote_addr.is_ip() => {
+                    log(&format!(
+                        "path to {peer}: opened {}",
+                        path_name(&remote_addr)
+                    ));
+                }
+                PathEvent::Closed { remote_addr, .. } if remote_addr.is_ip() => {
+                    log(&format!(
+                        "path to {peer}: closed {}",
+                        path_name(&remote_addr)
+                    ));
+                }
+                PathEvent::Selected { .. } | PathEvent::Lagged { .. } => {}
+                _ => continue,
+            }
+            // Selected (or events were missed): the selected path as it is now.
+            let now = selected_path(&conn);
+            if now.is_none() || now == current {
+                continue;
+            }
+            let was = current.as_deref().unwrap_or("no path");
+            log(&format!(
+                "path to {peer}: {was} -> {}, rtt {} ms (paths: {})",
+                now.as_deref().unwrap_or_default(),
+                fmt_rtt(&conn),
+                open_paths(&conn)
+            ));
+            current = now;
+        }
+    });
+}
+
+/// Every open path with its rtt, the selected one starred:
+/// `*relay https://relay.example/ 81 ms, direct 192.168.0.189:1234 1 ms`.
+fn open_paths(conn: &Connection) -> String {
+    let paths = conn.paths();
+    let list: Vec<String> = paths
+        .iter()
+        .map(|p| {
+            format!(
+                "{}{} {} ms",
+                if p.is_selected() { "*" } else { "" },
+                path_name(p.remote_addr()),
+                p.rtt().as_millis()
+            )
+        })
+        .collect();
+    list.join(", ")
 }
 
 /// One datagram to the peer: a QUIC datagram, or a uni stream when it is above
@@ -462,5 +583,58 @@ mod tests {
         assert_eq!(ips, ["127.0.0.1:5000", "127.0.0.1:5001"]);
         assert!(parse_ticket("7K3M-0X1R-T9PZ").is_none(), "a short code");
         assert!(parse_ticket(&format!("{id}@nowhere")).is_none());
+    }
+
+    #[test]
+    fn a_ticket_carries_the_private_addresses_ipv4_first() {
+        let id = iroh::SecretKey::from_bytes(&[7; 32]).public();
+        let a = |s: &str| s.parse::<SocketAddr>().unwrap();
+        assert_eq!(
+            format_ticket(&id, &[]),
+            id.to_string(),
+            "no address: the id alone"
+        );
+        let addrs = [
+            a("[fd12:3456::5]:4001"),
+            a("192.168.0.57:4000"),
+            a("[fe80::1]:4001"),
+            a("0.0.0.0:4000"),
+            a("169.254.3.4:4000"),
+            a("192.168.0.57:4000"),
+            a("81.82.83.84:61000"),
+            a("[2a02:1810::5]:4001"),
+            a("10.0.0.2:0"),
+            a("172.20.1.2:4000"),
+            a("127.0.0.1:5000"),
+        ];
+        let t = format_ticket(&id, &addrs);
+        assert_eq!(
+            t,
+            format!("{id}@192.168.0.57:4000,172.20.1.2:4000,127.0.0.1:5000,[fd12:3456::5]:4001"),
+            "no public, link-local, unspecified or port-0 address, no repeat"
+        );
+        assert_eq!(
+            format_ticket(&id, &[a("81.82.83.84:61000")]),
+            id.to_string()
+        );
+        let back = parse_ticket(&t).unwrap();
+        assert_eq!(
+            (back.id, back.ip_addrs().count()),
+            (id, 4),
+            "it parses back"
+        );
+        let many: Vec<SocketAddr> = (1..=20)
+            .map(|n| a(&format!("[fdff:ffff:ffff:ffff:ffff:ffff:ffff:{n:x}]:65535")))
+            .collect();
+        let t = format_ticket(&id, &many);
+        assert_eq!(
+            parse_ticket(&t).unwrap().ip_addrs().count(),
+            MAX_TICKET_ADDRS
+        );
+        assert!(
+            t.len() <= 511,
+            "fits the sidecar's ticket buffer: {}",
+            t.len()
+        );
     }
 }
