@@ -73,10 +73,14 @@ Filename: "{app}\{#LauncherExe}"; Description: "Start Street Fighter X Tekken wi
 
 
 [Code]
-// The firewall task (see [Tasks]): one inbound UDP allow rule for this install's bridge, Private profile, by name, put
-// in by an elevated netsh (the installer itself runs without administrator). The old rule of that name goes first, so
-// a new folder or a repair leaves one rule. firewall-rule.txt in {app} records that it was added, so the uninstaller
-// asks for administrator only when there is a rule to take out.
+// The firewall task (see [Tasks]): one inbound UDP allow rule for this install's bridge, Private profile, put in by an
+// elevated netsh (the installer itself runs without administrator). Every delete names the rule and the program, so
+// it only takes out this install's rule and never another install's of the same name: a repair replaces the rule for
+// {app}, and a move to a new folder also removes the rule for the previous folder (WizardForm.PrevAppDir). A delete
+// that matches nothing fails and is ignored. firewall-rule.txt in {app} is only a flag that the rule was added, so the
+// uninstaller asks for administrator only when there is a rule to take out; it is not read.
+// The rule allows whatever sfxt-bridge.exe sits in {app}, a folder the user can write, inbound UDP on Private networks
+// only; that is the accepted trade-off for an install without administrator.
 const
   RuleName = 'SFxT Ember Netplay bridge';
 
@@ -89,14 +93,24 @@ begin
     and (Code = 0);
 end;
 
+// The netsh command that deletes the rule of RuleName for that bridge only.
+function DeleteRule(const Bridge: String): String;
+begin
+  Result := 'netsh advfirewall firewall delete rule name="' + RuleName + '" program="' + Bridge + '"';
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
-  Bridge: String;
+  Bridge, Prev: String;
 begin
   if (CurStep <> ssPostInstall) or not WizardIsTaskSelected('firewall') then
     exit;
   Bridge := ExpandConstant('{app}\sfxt-bridge.exe');
-  if Netsh('netsh advfirewall firewall delete rule name="' + RuleName + '" >nul & ' +
+  Prev := '';
+  if (WizardForm.PrevAppDir <> '') and (CompareText(RemoveBackslashUnlessRoot(WizardForm.PrevAppDir),
+                                                    RemoveBackslashUnlessRoot(ExpandConstant('{app}'))) <> 0) then
+    Prev := DeleteRule(AddBackslash(WizardForm.PrevAppDir) + 'sfxt-bridge.exe') + ' >nul & ';
+  if Netsh(Prev + DeleteRule(Bridge) + ' >nul & ' +
            'netsh advfirewall firewall add rule name="' + RuleName + '" dir=in action=allow protocol=UDP ' +
            'profile=private program="' + Bridge + '" enable=yes') then
     SaveStringToFile(ExpandConstant('{app}\firewall-rule.txt'), RuleName + #13#10 + Bridge + #13#10, False)
@@ -109,5 +123,5 @@ end;
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if (CurUninstallStep = usUninstall) and FileExists(ExpandConstant('{app}\firewall-rule.txt')) then
-    Netsh('netsh advfirewall firewall delete rule name="' + RuleName + '"');
+    Netsh(DeleteRule(ExpandConstant('{app}\sfxt-bridge.exe')));
 end;

@@ -49,6 +49,8 @@ same LAN connects directly from the start.
 Windows Firewall: the installer's task "Let the netplay bridge through Windows Firewall on private networks" adds one
 rule for sfxt-bridge.exe (inbound UDP, private networks). It asks for administrator once (a UAC prompt for "Windows
 Command Processor"); decline it and nothing else changes.
+The rule lets in whatever sfxt-bridge.exe sits in Ember's folder, a folder your account can change, but only
+inbound UDP and only on private networks: that is the accepted trade-off. The uninstaller removes the rule.
 Without that rule (the zip, or the task left out), Windows may show "Windows Defender Firewall has blocked some
 features of this app" for sfxt-bridge the first time you host or join, possibly behind the game's window:
     - tick "Private networks" and press "Allow access" (it asks for administrator): LAN players reach you directly;

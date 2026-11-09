@@ -134,7 +134,7 @@ stdin:  !public <version> <name> · !private · !impair <cfg> · close = leave
 
 The ticket's addresses (PATH, 2026-11-09): with `--local` the bound 127.0.0.1 sockets; otherwise the host's loopback and private interface addresses (10/8, 172.16/12, 192.168/16, fc00::/7), IPv4 first, at most 8 (the sidecar's 511-character buffer), never a public one. A short code stores the same ticket, renewed with the addresses of the moment. A guest dials them and runs Iroh's address lookup as well (the relay), so a ticket from another network costs nothing.
 
-Bridge stderr (not parsed by the e2e verdict, read by people): `connected: <relay <url>|direct <ip:port>>, max_datagram_size <m>, rtt <r> ms` at connect (`guest connected: ...` on the host), then one `path to <peer>: <old> -> <relay <url>|direct <ip:port>>, rtt <n> ms (paths: <kind> <ms> ms, ...)` for every change of the path a connection sends on (the selected one starred), and `path to <peer>: opened|closed direct <ip:port>` as direct paths come and go (`quic_link::watch_paths`).
+Bridge stderr (not parsed by the e2e verdict, read by people): `connected: <relay <url>|direct <ip:port>>, max_datagram_size <m>, rtt <r> ms` at connect (`guest connected: ...` on the host), then one `path to <peer>: <old> -> <relay <url>|direct <ip:port>>, rtt <n> ms (paths: <relay <url>|direct <ip:port>> <ms> ms, ...)` for every change of the path a connection sends on (the selected one starred), and `path to <peer>: opened|closed direct <ip:port>` as direct paths come and go (`quic_link::watch_paths`).
 
 ### I6. EmberNet C API, exported by Ember's xlive.dll (header `src/xlive/include/EmberNet.h`)
 
@@ -1162,9 +1162,14 @@ game's own Online Battle for the first time: `NetworkMode -> OnlineBattle`).
     `sfxt-bridge.exe`), refusing to run when a block rule names it.
   - Players: the installer's task "Let the netplay bridge through Windows Firewall on private networks" adds one
     inbound UDP rule for its `sfxt-bridge.exe` through an elevated netsh (one UAC prompt; declined, nothing else
-    changes; the uninstaller removes it). PLAYER_README "NETWORK" says what Windows shows otherwise ("Windows
-    Defender Firewall has blocked some features of this app") and what Allow and Cancel do. The launcher is
-    unchanged.
+    changes; the uninstaller removes it). Every delete names the rule and the program (`name="SFxT Ember Netplay
+    bridge" program="{app}\sfxt-bridge.exe"`), so it never takes out another install's rule of that name; a move
+    to a new folder also removes the previous folder's rule (`WizardForm.PrevAppDir`), and `firewall-rule.txt` is
+    only the flag that the uninstaller has a rule to delete (checked with netsh on Windows 11: name+program deletes
+    only that program's rule, a delete that matches nothing exits 1 and the `&` chain goes on). The rule allows
+    whatever `sfxt-bridge.exe` sits in that per-user folder, inbound UDP on Private networks only: the accepted
+    trade-off. PLAYER_README "NETWORK" says what Windows shows otherwise ("Windows Defender Firewall has blocked
+    some features of this app") and what Allow and Cancel do. The launcher is unchanged.
 - **Proof, bridges only, no game** (`scripts\tests\bridge-lan-direct.ps1`, logs in
   `D:\sfxt-re\tmp\e2e-runs\20261109-lan-direct\`): host on DEV / guest on the test PC, then the reverse.
   - `idonly-norule` (the old id-only ticket, the test PC bridge in a fresh folder without a rule, as in run2): both
