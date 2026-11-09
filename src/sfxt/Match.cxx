@@ -33,6 +33,7 @@
 #include "EmberNetClient.hxx"
 #include "FastBoot.hxx"
 #include "Instance.hxx"
+#include "MenuPad.hxx"
 #include "OnlineLobby.hxx"
 #include "Room.hxx"
 #include "Sfxt.hxx"
@@ -488,7 +489,7 @@ void __fastcall GetLastCharaHook(void* setting, void* /*edx*/, unsigned slot, BY
 // frame, [3] released, [4] pressed with key repeat. Confirm (keyboard Enter, pad
 // START/decide) is bit 0x40 (pad log, Community v1.1).
 constexpr size_t kPadEntry = 56, kPadWords = 14;
-constexpr DWORD kConfirm = 0x40;
+constexpr DWORD kConfirm = menupad::kConfirm;
 constexpr DWORD kStart = fastboot::kStartButton; // pause (pad log: pressed, then the battle froze)
 
 void EnterVersusNow(DWORD* entry);
@@ -656,7 +657,10 @@ void* __stdcall SceneMgrCtorHook(void* self, void* a2) {
 	++g_menuBuilds;
 	g_movedSinceBuild = false;
 	// The main menu comes after the save has loaded (its rank included), and before the Online Battle item checks it.
-	if (const OnlineBuild* online = FindOnlineBuild(g_build->name)) instance::PreseedComputerRank(*online);
+	// The default rank only with Ember's native online (the online item's own test, less the seat): the game's own xlive
+	// keeps a never benchmarked save as it is.
+	if (const OnlineBuild* online = FindOnlineBuild(g_build->name))
+		instance::PreseedComputerRank(*online, NativeOnlineEnabled(getenv("SFXT_NATIVE_ONLINE"), EmberNetClient::Get().Version()));
 	return result;
 }
 
@@ -733,7 +737,7 @@ void __fastcall BattleEventHook(void* self, void* /*edx*/, void* a2) {
 	g_battleEvent(self, a2);
 }
 
-constexpr DWORD kUp = 0x1, kDown = 0x2;
+constexpr DWORD kUp = menupad::kUp, kDown = menupad::kDown;
 
 // Pad 0's menu entry gets one press of `mask` this frame.
 void Press(DWORD* entry, DWORD mask) {
@@ -772,7 +776,7 @@ void LobbyPressNow(DWORD* entry) {
 	if (!g_holdPads) {
 		DWORD pressed = 0;
 		for (int i = 0; i < 4; ++i) pressed |= entry[i * kPadEntry / 4 + 2];
-		if (pressed & 0xF) g_movedSinceBuild = g_movedSinceOnlineItem = true; // up, down, left, right
+		if (pressed & menupad::kDpad) g_movedSinceBuild = g_movedSinceOnlineItem = true; // up, down, left, right
 	}
 	lobby::Cursor cursor = lobby::Cursor::Unknown;
 	if (g_cursorOnOnline && g_onlineItemBuild == g_menuBuilds && !g_movedSinceOnlineItem) cursor = lobby::Cursor::OnlineItem;

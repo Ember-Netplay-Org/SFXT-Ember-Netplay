@@ -2619,7 +2619,12 @@ void DrawNetplayMenu() {
 void StartNativeRoom(bool host) {
 	StopBridge();
 	if (host) strcpy_s(g_ticket, ""); // the bridge prints it once its endpoint is up (ReadBridge)
-	if (SpawnBridge(host)) g_netStatus = host ? "room open" : "joining the room";
+	if (SpawnBridge(host)) {
+		g_netStatus = host ? "room open" : "joining the room";
+		// Room to lobby (FLOW): armed here, where every native room starts (the overlay's Host and Join, SFXT_ROOM at
+		// boot), and only once its bridge runs; a direct room or a failed spawn has no lobby to walk to.
+		lobby::RoomStarted(host);
+	}
 }
 
 // SFXT_ROOM (I11): the room this instance opens or joins at boot, so an e2e instance is in the room before the game's
@@ -2641,7 +2646,6 @@ void StartBootRoom() {
 	if (!host) strncpy_s(g_ticket, room.ticket.c_str(), _TRUNCATE);
 	Log("online: SFXT_ROOM %s at boot", host ? "host" : "join");
 	StartNativeRoom(host);
-	lobby::RoomStarted(host);
 }
 
 void StartNetplay(bool host) {
@@ -3046,6 +3050,9 @@ void NetLeave() {
 	g_netMode = false;
 	g_netStatus = "idle";
 	Log("netplay: left the room");
+	// Room to lobby (FLOW): every way out of a room ends here (the overlay's Leave, a lost peer, the legacy room).
+	// Outside g_onlineLock (EndOnlineNet's hold has ended): the lobby's lock nests only inside it (PumpEmberNet's lines).
+	lobby::RoomLeft();
 }
 void NetJoin(const char* ticket) {
 	strncpy_s(g_ticket, ticket, _TRUNCATE);

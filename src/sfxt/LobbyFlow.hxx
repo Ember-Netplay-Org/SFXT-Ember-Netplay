@@ -5,6 +5,8 @@
 #include <string_view>
 #include <vector>
 
+#include "MenuPad.hxx"
+
 // Room to lobby (BUILD_PLAN §3 FLOW): once a player has hosted or joined an Ember room, the sidecar takes them on
 // into the game's own Endless lobby, the way they would walk there themselves. At the main menu it picks the LIVE
 // Battle item; the mode flow's `NetworkMode Launch Init` takes the `NM_OnlineBattle Launch Init` row the game's
@@ -33,12 +35,14 @@ enum class Stage {
 	Issued,   // host: Create sent, until the lobby; guest: Search sent, until its results are listed
 	Joining,  // guest: the first result is being joined
 	InLobby,  // EndlessBattle Launch Init: done
+	LeftLobby, // host: the lobby's own Prev, or a row of ONLINE BATTLE, LIVE BATTLE or the main menu: the lobby is gone
 	GaveUp,   // a stage timed out or the player went elsewhere: the rest is the player's
 };
 const char* StageName(Stage stage);
 
-// The menu pad bits the main menu takes (Match.cxx): down 0x2, confirm 0x40.
-constexpr uint32_t kDown = 0x2, kConfirm = 0x40;
+// The menu pad bits the main menu takes (MenuPad.hxx).
+using menupad::kConfirm;
+using menupad::kDown;
 
 // Sidecar line protocol v2 addition (BUILD_PLAN §2 I8, FLOW): the room host's sidecar sends this to every other
 // member once its Endless lobby is open, and again to each member that comes up later. A guest searches only after
@@ -101,8 +105,14 @@ public:
 	Role role() const { return role_; }
 	Stage stage() const { return stage_; }
 	bool HostLobbyOpen() const { return hostLobbyOpen_; }
-	// This instance hosts the room's lobby: kLobbyOpenLine goes to the other members.
+	// This instance hosts the room's lobby: kLobbyOpenLine goes to the other members. Not once the host has left it
+	// (LeftLobby): a guest told before keeps what it heard (a retraction would be a new I8 line), later ones are not told.
 	bool Announcing() const { return role_ == Role::Host && stage_ == Stage::InLobby; }
+	// On the way to the lobby (armed, not there yet, not given up): the menu poll and the budgets have work.
+	bool Underway() const;
+	// The main menu's pad frames are the flow's (MainMenuFrame): waiting for the seat or picking LIVE Battle. Lets the
+	// wiring skip its per-frame reads (the seat) the rest of the time.
+	bool WantsMainMenuPad() const { return stage_ == Stage::WaitSeat || stage_ == Stage::MainMenu; }
 	// Something outside the rules failed (the game's objects are not as expected): the rest is the player's.
 	void GiveUp(uint32_t now, std::string why);
 	// The log lines of what changed since the last call ("lobby: ..."), oldest first.
@@ -110,7 +120,6 @@ public:
 
 private:
 	void Go(Stage stage, uint32_t now, std::string note);
-	bool Underway() const;
 
 	Role role_ = Role::None;
 	Stage stage_ = Stage::Off;

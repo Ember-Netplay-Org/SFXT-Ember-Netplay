@@ -73,9 +73,9 @@ int ParseBenchRank(const char* text) {
 	return !*end && rank >= kBestRank && rank <= kWorstRank ? static_cast<int>(rank) : 0;
 }
 
-int RankToSeed(const char* benchRankEnv, uint32_t current) {
+int RankToSeed(const char* benchRankEnv, uint32_t current, bool emberOnline) {
 	if (const int rank = ParseBenchRank(benchRankEnv)) return rank;
-	return current == 0 ? kDefaultRank : 0;
+	return emberOnline && current == 0 ? kDefaultRank : 0;
 }
 
 std::string NativeBridgeArgs(bool host, const std::string& ticket, int portBase, const BridgeExtras& extras) {
@@ -155,7 +155,7 @@ RoomSpec BootRoom() {
 	return room;
 }
 
-void PreseedComputerRank(const OnlineBuild& build) {
+void PreseedComputerRank(const OnlineBuild& build, bool emberOnline) {
 	static bool done;
 	if (done) return;
 	done = true;
@@ -167,7 +167,7 @@ void PreseedComputerRank(const OnlineBuild& build) {
 	// SaveDataControllerImplWin32::vf6 copies it, C 0x7FD7E0). A display change zeroes it again at a load (the hash
 	// rule), and the next boot sets it again.
 	auto* global = reinterpret_cast<uint32_t*>(Rebase(build.computerRank));
-	const int rank = RankToSeed(text, *global);
+	const int rank = RankToSeed(text, *global, emberOnline);
 	if (!rank) return; // the player's own benchmark result stays
 	Log("online: computer rank %u -> %d (%s)", *global, rank, ParseBenchRank(text) ? "SFXT_BENCH_RANK" : "not benchmarked");
 	*global = static_cast<uint32_t>(rank);

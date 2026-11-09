@@ -1,6 +1,6 @@
 // Room to lobby (LobbyFlow.hxx, BUILD_PLAN FLOW): SFXT_AUTO_LOBBY, the main menu presses per cursor and their retry,
-// the NetworkMode row swap, the host's Create and the guest's wait, Search and join, the lobby line, the ways back out
-// and the stage budgets.
+// the NetworkMode row swap, the host's Create and the guest's wait, Search and join, the lobby line, the ways back out,
+// the host leaving its lobby, the main menu pad stages and the stage budgets.
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -194,6 +194,86 @@ void BackOutGivesUp() {
 	}
 }
 
+// A flow in the Endless lobby, the way HostCreatesOnceSettled and GuestWaitsForTheHostThenJoins get there.
+Flow InLobbyAs(Role role) {
+	Flow f = AtOnlineBattle(role);
+	if (role == Role::Guest) f.OnLine(kRoomHostSeat, "lobby open");
+	CHECK(Settle(f, kIdle, kSettlePolls) == (role == Role::Host ? MenuAction::Create : MenuAction::Search));
+	if (role == Role::Guest) CHECK(Settle(f, MenuView{true, true, true, 1}, kResultSettlePolls) == MenuAction::JoinFirst);
+	CHECK(f.OnFlowRow("EndlessBattle", "Launch", "Init", 5000) == nullptr);
+	CHECK(f.stage() == Stage::InLobby);
+	f.TakeNotes();
+	return f;
+}
+
+void HostLeavingItsLobbyStopsAnnouncing() {
+	{
+		Flow f = InLobbyAs(Role::Host);
+		CHECK(f.Announcing());
+		// The lobby's own rows (flow.emz EB_*: the lobby, a match and back) keep it open.
+		CHECK(f.OnFlowRow("EB_Lobby", "Next", "EB_CharaSelect", 5100) == nullptr);
+		CHECK(f.OnFlowRow("EB_Lobby", "Transit", "Versus", 5200) == nullptr);
+		CHECK(f.OnFlowRow("EB_Battle", "Next", "EB_Lobby", 5300) == nullptr);
+		CHECK(f.OnFlowRow("EndlessBattle", "Launch", "Init", 5400) == nullptr);
+		CHECK(f.OnFlowRow("EndlessBattle", "Transit", "Next", 5500) == nullptr);
+		CHECK(f.stage() == Stage::InLobby);
+		CHECK(f.Announcing());
+		// Back in ONLINE BATTLE: the lobby is gone.
+		CHECK(f.OnFlowRow("OnlineBattle", "Launch", "Init", 6000) == nullptr);
+		CHECK(f.stage() == Stage::LeftLobby);
+		CHECK(!f.Announcing());
+		CHECK(!f.Underway());
+		CHECK(HasNote(f.TakeNotes(), "the host left the Endless lobby (OnlineBattle Launch Init)"));
+		// Nothing more from it: no swap, no Create, no budget, and a new room arms it again.
+		CHECK(f.OnFlowRow("NetworkMode", "Launch", "Init", 6100) == nullptr);
+		CHECK(Settle(f, kIdle, 200) == MenuAction::None);
+		f.Tick(6000 + 10 * kGuestMenuMs);
+		CHECK(f.stage() == Stage::LeftLobby);
+		f.Arm(Role::Host, 7000);
+		CHECK(f.stage() == Stage::WaitSeat);
+	}
+	// Every screen outside the lobby's subtree counts, whatever its row.
+	for (const char* state : {"OnlineBattle", "OnlineBattleMenu", "NetworkMode", "NM_OnlineBattle", "NetworkMenu", "MainMenu"}) {
+		Flow f = InLobbyAs(Role::Host);
+		f.OnFlowRow(state, "Transit", "Prev", 6000);
+		CHECK(f.stage() == Stage::LeftLobby);
+		CHECK(!f.Announcing());
+	}
+	// The lobby's own Back ("Leave this lobby?" Yes: the test PC run's row).
+	{
+		Flow f = InLobbyAs(Role::Host);
+		f.OnFlowRow("EndlessBattle", "Transit", "Prev", 6000);
+		CHECK(f.stage() == Stage::LeftLobby);
+		CHECK(!f.Announcing());
+	}
+	// A guest's flow stays where it is, and keeps what its host said.
+	Flow guest = InLobbyAs(Role::Guest);
+	CHECK(guest.OnFlowRow("OnlineBattle", "Launch", "Init", 6000) == nullptr);
+	CHECK(guest.stage() == Stage::InLobby);
+	CHECK(guest.HostLobbyOpen());
+	CHECK(!guest.Announcing());
+}
+
+void MainMenuPadStages() {
+	Flow f;
+	CHECK(!f.WantsMainMenuPad());
+	CHECK(!f.Underway());
+	f.Arm(Role::Host, 0);
+	CHECK(f.WantsMainMenuPad()); // waiting for the seat
+	CHECK(f.Underway());
+	CHECK_EQ(f.MainMenuFrame(true, false, false, Cursor::OnlineItem), 0u);
+	CHECK(f.stage() == Stage::MainMenu);
+	CHECK(f.WantsMainMenuPad());
+	CHECK(f.OnFlowRow("MainMenu", "Transit", "Network", 10) == nullptr);
+	CHECK(!f.WantsMainMenuPad()); // on to LIVE Battle: the main menu's pads are the player's again
+	CHECK(f.Underway());
+	// The pad bits the presses use are the game's (MenuPad.hxx).
+	CHECK_EQ(kConfirm, uint32_t{0x40});
+	CHECK_EQ(kDown, uint32_t{0x2});
+	CHECK_EQ(sfxt::menupad::kDpad & kDown, kDown);
+	CHECK_EQ(sfxt::menupad::kDpad & kConfirm, 0u);
+}
+
 void Budgets() {
 	Flow seat;
 	seat.Arm(Role::Host, 100);
@@ -240,6 +320,8 @@ int main() {
 	BackOutGivesUp();
 	Budgets();
 	RearmAfterLeave();
+	HostLeavingItsLobbyStopsAnnouncing();
+	MainMenuPadStages();
 	std::puts("SfxtLobbyFlow: ok");
 	return 0;
 }

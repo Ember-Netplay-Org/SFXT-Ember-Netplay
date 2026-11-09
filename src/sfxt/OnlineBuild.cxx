@@ -25,7 +25,9 @@ namespace {
 // create 0xA86150 with esi = listener - 0x84); 0xA864D0 reads the save data through 0x4089B0 (`mov ecx, eax`, then
 // 0x542410 copies [ecx+10h]) and copies its argument to the save's +0x7C (0x42D090, the 0x32-byte create settings);
 // 0xA85780 copies its 16 bytes to the save's +0x6C; the save defaults (0xB058F0) set both. 0xAF6960 is RX2's
-// SessionSystem getter (ADDRESSES.md of.ss.get); 0xA83E00 reads the finder's results through [AF6960()+16D0h]->vf7.
+// SessionSystem getter (ADDRESSES.md of.ss.get); 0xA83E00 reads the finder's results through [AF6960()+16D0h]->vf7
+// (0x5CDC70 lea eax,[ecx+8]; retn: thiscall, no hidden return pointer; {begin, end} at +0/+4 of its result, 4-byte
+// session pointers; OnlineLobby.cxx kFinderResults, re-read for the FLOW review on 2026-11-09).
 // Steam: not ported (0).
 constexpr OnlineBuild kOnlineBuilds[] = {
 	{"Steam", 0x56CB04, 0x56CB09, 0x7FE4F9, 0xE3EFEC, 0x828230, 0x8287F0, 0x827900, 0x11C7814, 0x9FBFD0, 0x9FC83F, 0x9E4C60, 0x7CE650,
