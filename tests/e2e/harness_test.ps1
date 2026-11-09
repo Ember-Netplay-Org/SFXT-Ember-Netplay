@@ -525,6 +525,84 @@ Case 'ShotAgent.ps1 answers a request for a process with no window, and stops on
     }
 }
 
+# The bridge as built (scripts\build.ps1), or the one SFXT_BRIDGE_EXE names.
+$bridgeExe = if ($env:SFXT_BRIDGE_EXE) { $env:SFXT_BRIDGE_EXE } else { Join-Path $root 'out\bridge\release\sfxt-bridge.exe' }
+
+Case 'Stop-E2eBridge.ps1: a hidden bridge leaves on Ctrl+C, and its STATS reach the tee while its parent lives' {
+    if (-not (Test-Path -LiteralPath $bridgeExe)) { Write-Host "     skipped: no $bridgeExe (build it, or set SFXT_BRIDGE_EXE)"; return }
+    $dir = Join-Path ([IO.Path]::GetTempPath()) "sfxt-bridgestop-$PID"
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    # The parent stands in for the game: a hidden bridge on pipes, its stdout teed to bridge.log, its stdin kept open.
+    function Start-Parent([int]$Base, [string]$Log) {
+        $psi = [System.Diagnostics.ProcessStartInfo]::new('pwsh')
+        foreach ($a in '-NoProfile', '-NonInteractive', '-File', (Join-Path $PSScriptRoot 'fake_bridge_parent.ps1'), '-Bridge', $bridgeExe,
+            '-BridgeLog', $Log, '-BridgeArgs', "host --base $Base --local") { $psi.ArgumentList.Add($a) }
+        $psi.UseShellExecute = $false
+        $psi.CreateNoWindow = $true
+        [System.Diagnostics.Process]::Start($psi)
+    }
+    $parent = $null
+    try {
+        # A base no other test of this ctest run takes (I4: B to B+15); another one if a port of it is taken.
+        for ($try = 0; $try -lt 3; $try++) {
+            if ($parent -and -not $parent.HasExited) { $parent.Kill($true) }
+            $log = Join-Path $dir "bridge-$try.log"
+            $parent = Start-Parent (20000 + (($PID + 337 * $try) % 1000) * 16) $log
+            $until = [DateTime]::UtcNow.AddSeconds(30)
+            $up = $false
+            while (-not $up -and [DateTime]::UtcNow -lt $until) {
+                $lines = @(Get-Content $log -ErrorAction SilentlyContinue)
+                $up = [bool]@($lines -like 'LINK *').Count
+                if (-not $up -and @($lines -like '(bridge exited*').Count) { break }
+                if (-not $up) { Start-Sleep -Milliseconds 100 }
+            }
+            if ($up) { break }
+        }
+        Assert $up "the bridge did not come up: $(Get-Content $log -Raw -ErrorAction SilentlyContinue)"
+        $bridge = Get-CimInstance Win32_Process -Filter "Name='sfxt-bridge.exe' AND ParentProcessId=$($parent.Id)"
+        Assert ([bool]$bridge) 'the bridge runs under the parent'
+        $out = & pwsh -NoProfile -NonInteractive -File (Join-Path $root 'scripts\e2e\Stop-E2eBridge.ps1') -GamePid $parent.Id -BridgeLog $log -Log (Join-Path $dir 'stop.log')
+        Assert ($LASTEXITCODE -eq 0) "exit $LASTEXITCODE`n$($out -join "`n")"
+        Assert ($out -contains "bridge $($bridge.ProcessId): Ctrl+C sent" -and $out -contains "bridge $($bridge.ProcessId): exited") ($out -join "`n")
+        Assert ($out -contains 'bridge.log: 1 new STATS line(s), 1 wanted' -and $out[-1] -eq 'done exit 0') ($out -join "`n")
+        Assert ([bool]@(@(Get-Content $log) -match '^STATS sent \d+ dropped \d+ delayed_ms_mean [0-9.]+$').Count) "bridge.log: $(Get-Content $log -Raw)"
+        Assert (-not $parent.HasExited) 'the parent (the game) is left running: the harness stops it after'
+        Assert ((Get-Content (Join-Path $dir 'stop.log'))[-1] -eq 'done exit 0') '-Log has the same report, done last'
+        # Nothing left to stop: no bridge, exit 0.
+        $out = & pwsh -NoProfile -NonInteractive -File (Join-Path $root 'scripts\e2e\Stop-E2eBridge.ps1') -GamePid $parent.Id -BridgeLog $log
+        Assert ($LASTEXITCODE -eq 0 -and $out -contains "no bridge under pid $($parent.Id)") ($out -join "`n")
+    } finally {
+        # The whole tree: the parent and the bridge it started.
+        if ($parent -and -not $parent.HasExited) { $parent.Kill($true) }
+        Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue
+    }
+}
+
+Case 'two-pc: the end asks the test PC''s bridge to leave through a task in its desktop session, not a dropped one' {
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) "sfxt-twopc-stop-$PID"
+    try {
+        $p = Resolve-E2ePlan -Matrix (Read-E2eMatrix) -Scenario 'm3-2pc-imp' -Cell 'loss-2' -OutDir $tmp -Stamp 's'
+        foreach ($i in 0, 1) { New-Item -ItemType Directory -Force (Join-Path $p.run "i$i\data") | Out-Null }
+        $io = [FakeTwoPcIo]::new($p.run, $p)
+        $r = $io.Remote[1]
+        $r.Launched = $true; $r.Alive = $true; $r.GamePid = 42
+        $io.Replies.Enqueue("bridge 77: Ctrl+C sent`nbridge 77: exited`nbridge.log: 1 new STATS line(s), 1 wanted`ndone exit 0")
+        # The local host has no game here (no launcher): only the remote one is asked.
+        $io.StopBridges()
+        Assert ($io.Scripts.Count -eq 1) "$($io.Scripts.Count) remote calls"
+        $s = $io.Scripts[0]
+        Assert ($s -like "*New-ScheduledTaskPrincipal -UserId 'fraccie' -LogonType Interactive*") 'in the desktop session'
+        Assert ($s -like "*-Execute 'conhost.exe'*--headless pwsh.exe*\i1\tools\Stop-E2eBridge.ps1*-GamePid 42*-BridgeLog*\i1\data\bridge.log*-Log*\i1\data\bridge-stop.log*") "the helper on the game: $s"
+        Assert ($s -like "*Register-ScheduledTask -TaskName 'SfxtE2eStop1'*Start-ScheduledTask*'done exit *'*Unregister-ScheduledTask -TaskName 'SfxtE2eStop1'*") 'waits for its report, then removes the task'
+        # A dropped (killed) remote instance stands for a crash: its bridge is not asked.
+        $r.Killed = $true
+        $io.StopBridges()
+        Assert ($io.Scripts.Count -eq 1) 'no call for a dropped instance'
+    } finally {
+        Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+    }
+}
+
 Case 'the lobby-after pictures wait for the lobby: XSessionModify after the battle''s XSessionEnd' {
     foreach ($f in 'host-two', 'guest-two', 'host-rematch', 'guest-rematch') {
         $steps = @(ConvertFrom-E2eFlow -Source "$f.flow" -Text (Get-Content (Join-Path $root "scripts\e2e\flows\$f.flow") -Raw))

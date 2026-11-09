@@ -22,6 +22,9 @@ $script:PortSpan = 16
 $script:GameExe = 'SFTK.exe'
 # How long a hub gets to print STATS after its stdin closes (I5: "close = leave").
 $script:HubExitMs = 5000
+# How long Stop-E2eBridge.ps1 gets per game: its own 8 s wait for the bridge and its STATS line, plus a pwsh start.
+$script:BridgeStopMs = 25000
+$script:StopBridgeScript = Join-Path $PSScriptRoot 'Stop-E2eBridge.ps1'
 
 # --- the plan ----------------------------------------------------------------------------------------------------
 
@@ -626,9 +629,78 @@ class E2eLiveIo : E2eFlowIo {
         return $path
     }
 
+    # Before the games are stopped: every running game's bridge is asked to leave (Stop-E2eBridge.ps1), so it prints its
+    # I5 STATS line while the sidecar still tees it to bridge.log, where the verdict reads it. A game killed with its
+    # bridge up takes the bridge down at once (the sidecar's kill-on-close job): no STATS. All bridges are asked first
+    # and waited for after, so no game is stopped while another's bridge still talks to it. A dropped instance is not
+    # asked: its drop stands for a crash.
+    [void] StopBridges() { $this.FinishBridgeStops($this.StartBridgeStops()) }
+
+    [object[]] StartBridgeStops() {
+        $started = foreach ($inst in $this.Instances) {
+            if ($inst.Dropped -or -not $inst.Game -or -not $inst.Game.Running()) { continue }
+            $log = Join-Path $inst.Data 'bridge-stop.log'
+            Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue
+            if ($this.StartMode -eq 'task') {
+                # A runner service is in session 0, the game in the user's: a console is attached only within a session.
+                $user = (Get-CimInstance Win32_ComputerSystem).UserName
+                $text = Get-E2eBridgeStopScript -Index $inst.Index -Helper $script:StopBridgeScript -GamePid $inst.Game.Id -Data $inst.Data -User $user
+                # Run here and waited for at once: a session-0 runner asks its games one after the other.
+                @{ Index = $inst.Index; Lines = @(& ([scriptblock]::Create($text))) }
+                continue
+            }
+            $psi = [System.Diagnostics.ProcessStartInfo]::new('pwsh')
+            foreach ($a in '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $script:StopBridgeScript,
+                '-GamePid', "$($inst.Game.Id)", '-BridgeLog', (Join-Path $inst.Data 'bridge.log'), '-Log', $log) { $psi.ArgumentList.Add($a) }
+            # Its own (hidden) console, which it leaves for the bridge's: never the harness's.
+            $psi.UseShellExecute = $false
+            $psi.CreateNoWindow = $true
+            $psi.RedirectStandardOutput = $true
+            $psi.RedirectStandardError = $true
+            $p = [System.Diagnostics.Process]::Start($psi)
+            @{ Index = $inst.Index; Process = $p; Out = $p.StandardOutput.ReadToEndAsync(); Err = $p.StandardError.ReadToEndAsync() }
+        }
+        return @($started)
+    }
+
+    [void] FinishBridgeStops([object[]]$started) {
+        foreach ($s in $started) {
+            $lines = if ($s.ContainsKey('Lines')) { $s.Lines } else {
+                if (-not $s.Process.WaitForExit($script:BridgeStopMs)) { try { $s.Process.Kill() } catch { } }
+                @(($s.Out.Result + $s.Err.Result) -split "`r?`n" | Where-Object { $_ })
+            }
+            foreach ($l in $lines) { $this.Report("instance $($s.Index): $l") }
+        }
+    }
+
     [long] NowMs() { return $this.Clock.ElapsedMilliseconds }
     [void] Sleep([int]$ms) { Start-Sleep -Milliseconds $ms }
     [void] Report([string]$line) { Write-Host $line }
+}
+
+function Get-E2eBridgeStopScript {
+    <#
+    The script that runs Stop-E2eBridge.ps1 in the user's desktop session, where the game and its bridge are: as a
+    scheduled task under a headless conhost (no window over the game), logging to <data>\bridge-stop.log. It waits
+    for the helper's last line and prints the log. Run over ssh on the test PC, or here by a runner in session 0.
+    #>
+    param([int]$Index, [string]$Helper, [int]$GamePid, [string]$Data, [string]$User)
+    $q = { param($s) "'" + $s.Replace("'", "''") + "'" }
+    $log = Join-Path $Data 'bridge-stop.log'
+    $helperArgs = "--headless pwsh.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$Helper`" -GamePid $GamePid " +
+        "-BridgeLog `"$(Join-Path $Data 'bridge.log')`" -Log `"$log`""
+    @"
+`$log = $(& $q $log)
+Remove-Item -LiteralPath `$log -Force -ErrorAction SilentlyContinue
+`$principal = New-ScheduledTaskPrincipal -UserId $(& $q $User) -LogonType Interactive
+`$action = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument $(& $q $helperArgs)
+Register-ScheduledTask -TaskName 'SfxtE2eStop$Index' -Action `$action -Principal `$principal -Force | Out-Null
+Start-ScheduledTask -TaskName 'SfxtE2eStop$Index'
+`$until = (Get-Date).AddMilliseconds($($script:BridgeStopMs))
+while ((Get-Date) -lt `$until -and -not ((Get-Content -LiteralPath `$log -ErrorAction SilentlyContinue) -like 'done exit *')) { Start-Sleep -Milliseconds 200 }
+if (Test-Path -LiteralPath `$log) { Get-Content -LiteralPath `$log } else { 'the bridge stop task wrote no log' }
+Unregister-ScheduledTask -TaskName 'SfxtE2eStop$Index' -Confirm:`$false -ErrorAction SilentlyContinue
+"@
 }
 
 function Start-E2eViaTask([int]$Index, [string]$Bin, [string]$Launcher, [string]$GameDir) {
@@ -694,6 +766,7 @@ function Complete-E2eRun {
         }
     }
     if (-not $KeepRunning) {
+        $Io.StopBridges()
         foreach ($inst in $Io.Instances) {
             if ($inst.Game) { $inst.Game.Stop() }
             if ($inst.Launcher) { $inst.Launcher.Stop() }
@@ -741,4 +814,4 @@ function Get-E2eFlows([hashtable]$Matrix, [System.Collections.IDictionary]$Plan,
 
 Export-ModuleMember -Function Read-E2eMatrix, Get-E2ePortBase, Get-E2eInstanceEnv, Resolve-E2ePlan, Get-E2eEnvVars,
     Format-E2eEnvFile, Resolve-E2ePackage, Resolve-E2eSaveSeed, Copy-E2eSaveSeed, New-E2eRunFolder, Get-E2eRunListing, Write-E2eArtifacts, Write-E2eProvenance,
-    Test-E2ePreflight, Get-E2eStartMode, Start-E2eHub, Stop-E2eHub, Complete-E2eRun, Get-E2eFlows
+    Test-E2ePreflight, Get-E2eStartMode, Start-E2eHub, Stop-E2eHub, Complete-E2eRun, Get-E2eFlows, Get-E2eBridgeStopScript
