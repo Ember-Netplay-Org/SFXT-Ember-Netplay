@@ -99,7 +99,7 @@ std::string GgpoSummaryLine(int battle, const GgpoTotals& g, double slowestMs);
 // "net: native round <k> frame <f> checksum <c>"
 std::string NativeChecksumLine(uint32_t key, uint32_t frame, uint32_t checksum);
 
-// One component's memento inside a fighter's memento (OnlineBattle.hxx FighterComponentRange): the memento's start
+// One component's memento inside a fighter's memento (Sfxt.hxx FighterComponentRange): the memento's start
 // table holds n absolute addresses (0: the fighter lacks that component), components lie one after the other and the
 // last runs to the memento's end. [begin, end) is in memento bytes; false when entry k is 0 or out of order.
 bool ComponentSpan(const uint32_t* table, int n, int k, uint32_t base, uint32_t size, uint32_t& begin, uint32_t& end);

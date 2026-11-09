@@ -308,4 +308,20 @@ private:
 // RTTI class name of a polymorphic object (".?AV...").
 const char* ClassName(const void* object);
 
+// A fighter's (Chara::Detail::Actor) memento ends in its components' mementos, one after the other; the memento's
+// dwords 1790..1795 (bytes 0x1BF8..0x1C0F) hold where each one starts. The construct (Steam vf1_o84 0x8D4060,
+// Community 0x8CEE70 = [vftable 0xE30234 + 4], Hex-Rays) writes them in this order, by the component type keys of
+// the getters (Steam 0x47E910 .. 0x47E850, keys named by the components' vf2): Action::Component,
+// Command::Component, UniqueControlComponent, Chara::StatusComponent, GemControlComponent, ColorFadeComponent.
+// The range is in GameplayStates' bytes (memento offset - 4), from a memento constructed for the call; false for
+// another class or a component the fighter lacks. Seen in the lab (RYU, KEN, KAZ, JIN): Command::Component at
+// +0x21bc..+0x25ac.
+constexpr size_t kFighterComponentTable = 0x1BF8;
+constexpr int kFighterComponents = 6, kFighterCommandComponent = 1;
+bool FighterComponentRange(const void* fighter, int k, size_t& begin, size_t& end);
+
+// SFXT_STATE_DUMP: states to <data dir>\<name>, one "class hexbytes" line per object, so two machines' dumps diff
+// object by object.
+void WriteStateDump(const wchar_t* name, const std::vector<System::ObjectState>& states);
+
 } // namespace sfxt
