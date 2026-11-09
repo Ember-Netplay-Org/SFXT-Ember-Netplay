@@ -49,6 +49,7 @@
 #include "net/BattleNet.hxx"
 #include "net/DelayChoice.hxx"
 #include "net/DirectorOverride.hxx"
+#include "net/SoundStubs.hxx"
 #include "OnlineBattle.hxx"
 #include "Sfxt.hxx"
 #include "patch/Redirect.hxx"
@@ -386,31 +387,9 @@ __declspec(naked) void IntegrityHook() {
 	}
 }
 
-// Battle sounds in netplay, as Ember's "pure sounds". While the netplay sim runs, the
-// sound Actor plays nothing: each Play becomes a stub (its arguments and frame), and the
-// stubs are saved and restored with the GGPO frame, so a replay gets the same handles and
-// IsPlaying answers as the first pass, on both peers. After each frame SyncSounds makes the
-// real sounds follow the stubs: one a rollback took back is stopped, one it added starts,
-// one it kept plays on. As in Ember, a stub plays until stopped or pushed out of its
-// category, never ends by itself. Outside netplay a resimulated frame plays nothing.
-// ponytail: volume/fade calls on a stub handle are dropped (Ember copies them over); add
-// if a sound the sim fades keeps playing at full volume.
-struct SoundArgs {
-	void* actor;
-	int category, a, b, cue, e;
-	bool operator==(const SoundArgs& o) const {
-		return actor == o.actor && category == o.category && a == o.a && b == o.b && cue == o.cue && e == o.e;
-	}
-};
-struct Sound {
-	SoundArgs args;
-	int frame;    // the frame that played it
-	DWORD handle; // a stub's: what the sim got; a real one's: the Actor's
-};
-struct SoundStubs {
-	std::vector<Sound> playing;
-	WORD serial = 0;
-};
+// Battle sounds in netplay (net/SoundStubs.hxx): stubs inside a netplay simulated frame, the Actor's own sounds
+// everywhere else. The frame drivers open a SoundFrame (NetplayFrame, the netplay battle's frames before FIGHT, GGPO's
+// replays, the sync test, the lab) and call SyncSounds after it; nothing else turns the stubs on.
 using SoundPlayFn = DWORD(__thiscall*)(void* actor, int category, int a, int b, int cue, int e);
 using SoundHandleFn = int(__thiscall*)(void* actor, DWORD handle);
 using SoundActorDtorFn = void(__thiscall*)(void* actor);
@@ -418,116 +397,79 @@ SoundPlayFn g_soundPlay;
 SoundHandleFn g_soundStop, g_soundPlaying, g_soundCue;
 SoundActorDtorFn g_soundActorDtor;
 int g_simFrame;   // the GGPO frame being simulated (the last saved or loaded)
-bool g_stubSounds; // the netplay sim is running
-SoundStubs g_stubs;
-std::array<SoundStubs, 128> g_stubRing;
-std::vector<Sound> g_realSounds;   // started by SyncSounds
-std::vector<Sound> g_stoppedStubs; // stopped by the sim since the last SyncSounds
 
-// Player 0xFF: a stub handle, which no Actor call accepts as a real one.
-bool StubHandle(DWORD handle) { return (handle & 0xFF00) == 0xFF00; }
-
-std::vector<Sound>::iterator FindStub(void* actor, DWORD handle) {
-	return std::find_if(g_stubs.playing.begin(), g_stubs.playing.end(), [&](const Sound& s) { return s.args.actor == actor && s.handle == handle; });
+// SFXT_SOUND_LOG=1: one line per Play (what the game asked, what it got and how) and per Stop, for the AUDIO runs.
+bool g_soundLog;
+void LogSoundPlay(const char* how, const net::SoundArgs& s, DWORD handle) {
+	if (g_soundLog) Log("sound: play %s actor %p cat %d a %d b %d cue %d e %d -> %08lx", how, s.actor, s.category, s.a, s.b, s.cue, s.e, handle);
 }
 
-void StopStub(std::vector<Sound>::iterator stub) {
-	g_stoppedStubs.push_back(*stub);
-	g_stubs.playing.erase(stub);
-}
+// The Actor's own Play and Stop, for the real sounds SyncSounds starts and stops.
+struct GameSounds final : net::SoundBackend {
+	uint32_t Play(const net::SoundArgs& s) override {
+		const DWORD handle = g_soundPlay(s.actor, s.category, s.a, s.b, s.cue, s.e);
+		LogSoundPlay("synced", s, handle);
+		return handle;
+	}
+	void Stop(void* actor, uint32_t handle) override {
+		if (g_soundLog) Log("sound: stop synced actor %p handle %08lx", actor, static_cast<unsigned long>(handle));
+		g_soundStop(actor, handle);
+	}
+} g_gameSounds;
+net::SoundStubs g_sounds(g_gameSounds);
+std::array<net::SoundStubState, 128> g_stubRing;
+using SoundFrame = net::SoundStubs::Frame;
 
 DWORD __fastcall SoundPlayHook(void* actor, void* /*edx*/, int category, int a, int b, int cue, int e) {
-	if (!g_stubSounds) return g_resimulating ? 0 : g_soundPlay(actor, category, a, b, cue, e);
+	const net::SoundArgs args{actor, category, a, b, cue, e};
+	if (!g_sounds.Stubbing()) {
+		if (g_resimulating) {
+			LogSoundPlay("dropped", args, 0);
+			return 0;
+		}
+		const DWORD handle = g_soundPlay(actor, category, a, b, cue, e);
+		LogSoundPlay("real", args, handle);
+		return handle;
+	}
 	BYTE* self = static_cast<BYTE*>(actor);
 	if (*reinterpret_cast<int*>(self + 0x1F8) || category < 0 || category > 12) return 0; // as Play
-	// A category has a fixed number of players; when they are all taken the oldest stub
-	// makes room. ponytail: the Actor picks its own player (0x49b880), which may cut a
-	// different sound; only matters when a category is full.
 	BYTE* const* players = reinterpret_cast<BYTE* const*>(self + 0x54 + category * 0x10);
 	const size_t capacity = (players[1] - players[0]) / 8;
-	auto same = [&](const Sound& s) { return s.args.actor == actor && s.args.category == category; };
-	if (!capacity) return 0;
-	if (static_cast<size_t>(std::count_if(g_stubs.playing.begin(), g_stubs.playing.end(), same)) >= capacity)
-		StopStub(std::find_if(g_stubs.playing.begin(), g_stubs.playing.end(), same));
-	if (++g_stubs.serial == 0) g_stubs.serial = 1;
-	const DWORD handle = category | 0xFF00 | g_stubs.serial << 16;
-	g_stubs.playing.push_back({{actor, category, a, b, cue, e}, g_simFrame, handle});
-	return handle;
+	const net::SoundStubs::Played played = g_sounds.Play(args, capacity, g_simFrame, g_resimulating);
+	LogSoundPlay(g_resimulating ? "stub-resim" : "stub", args, played.handle);
+	return played.handle;
 }
 
 int __fastcall SoundStopHook(void* actor, void* /*edx*/, DWORD handle) {
-	if (!g_stubSounds || !StubHandle(handle)) return g_soundStop(actor, handle);
-	if (auto stub = FindStub(actor, handle); stub != g_stubs.playing.end()) StopStub(stub);
-	return 0;
+	if (g_soundLog)
+		Log("sound: stop %s actor %p handle %08lx", !net::IsStubHandle(handle) ? "real" : g_sounds.Stubbing() ? "stub" : "stub-outside", actor, handle);
+	if (g_sounds.Stop(actor, handle)) return 0;
+	return g_soundStop(actor, handle);
 }
 
 int __fastcall SoundPlayingHook(void* actor, void* /*edx*/, DWORD handle) {
-	if (!g_stubSounds || !StubHandle(handle)) return g_soundPlaying(actor, handle);
-	return FindStub(actor, handle) != g_stubs.playing.end();
+	if (const std::optional<int> stub = g_sounds.Playing(actor, handle)) return *stub;
+	return g_soundPlaying(actor, handle);
 }
 
 int __fastcall SoundCueHook(void* actor, void* /*edx*/, DWORD handle) {
-	if (!g_stubSounds || !StubHandle(handle)) return g_soundCue(actor, handle);
-	auto stub = FindStub(actor, handle);
-	return stub != g_stubs.playing.end() ? stub->args.cue : -1;
+	if (const std::optional<int> stub = g_sounds.Cue(actor, handle)) return *stub;
+	return g_soundCue(actor, handle);
 }
 
 void __fastcall SoundActorDtorHook(void* actor, void* /*edx*/) {
-	auto gone = [actor](std::vector<Sound>& sounds) {
-		sounds.erase(std::remove_if(sounds.begin(), sounds.end(), [actor](const Sound& s) { return s.args.actor == actor; }), sounds.end());
-	};
-	gone(g_stubs.playing);
-	for (SoundStubs& saved : g_stubRing) gone(saved.playing);
-	gone(g_realSounds);
-	gone(g_stoppedStubs);
+	g_sounds.ActorGone(actor);
+	for (net::SoundStubState& saved : g_stubRing) net::SoundStubs::Forget(saved.playing, actor);
 	g_soundActorDtor(actor);
 }
 
 void ResetSounds() {
-	g_stubs = {};
+	g_sounds.Reset();
 	g_stubRing.fill({});
-	g_realSounds.clear();
-	g_stoppedStubs.clear();
 }
 
 // After a netplay frame and any rollback before it: make the real sounds follow the stubs.
-void SyncSounds() {
-	// A stop the sim made is for one instance: the real sound started for that stub (same
-	// arguments and frame). One already stopped (before a rollback replayed the same stop)
-	// matches nothing, rather than cutting a newer copy of the same sound.
-	for (const Sound& stopped : g_stoppedStubs) {
-		auto real = std::find_if(g_realSounds.begin(), g_realSounds.end(), [&](const Sound& r) { return r.args == stopped.args && r.frame == stopped.frame; });
-		if (real == g_realSounds.end()) continue;
-		g_soundStop(real->args.actor, real->handle);
-		g_realSounds.erase(real);
-	}
-	g_stoppedStubs.clear();
-	// Each stub keeps its own real sound of the same arguments (a replay may have moved its
-	// frame). Real sounds left over are stopped, then stubs left over start.
-	std::vector<bool> kept(g_realSounds.size());
-	std::vector<const Sound*> start;
-	for (const Sound& stub : g_stubs.playing) {
-		size_t i = 0;
-		while (i < g_realSounds.size() && (kept[i] || !(g_realSounds[i].args == stub.args))) ++i;
-		if (i == g_realSounds.size()) {
-			start.push_back(&stub);
-			continue;
-		}
-		kept[i] = true;
-		g_realSounds[i].frame = stub.frame;
-	}
-	size_t n = 0;
-	for (size_t i = 0; i < g_realSounds.size(); ++i) {
-		if (kept[i]) g_realSounds[n++] = g_realSounds[i];
-		else g_soundStop(g_realSounds[i].args.actor, g_realSounds[i].handle);
-	}
-	g_realSounds.resize(n);
-	// Kept even when Play fails (handle 0, which Stop ignores), so it is not retried late.
-	for (const Sound* stub : start) {
-		const SoundArgs& s = stub->args;
-		g_realSounds.push_back({s, stub->frame, g_soundPlay(s.actor, s.category, s.a, s.b, s.cue, s.e)});
-	}
-}
+void SyncSounds() { g_sounds.Sync(); }
 
 // The HUD swaps a team's life bars on the sim's tag message, but only while its cached
 // point index still names the character tagging out, and that cache is in no memento:
@@ -1396,9 +1338,7 @@ int NetSimUpdate(void* systemPtr) {
 	__asm fldcw simCw;
 	const unsigned outsideCsr = _mm_getcsr();
 	_mm_setcsr(kSimMxcsr);
-	g_stubSounds = NetplayBattle();
 	int result = g_update(systemPtr);
-	g_stubSounds = false;
 	_mm_setcsr(outsideCsr);
 	__asm fldcw outsideCw;
 	g_simRng = system.PeekGlobalRng();
@@ -1436,7 +1376,7 @@ bool __cdecl GgpoSave(unsigned char** buffer, int* len, int* checksum, int frame
 		if (g_padInput) std::copy(g_padInput + kPadStateBegin, g_padInput + kPadStateEnd, g_padRing[frame % g_padRing.size()].begin());
 		system.SnapshotRng(static_cast<DWORD>(frame));
 		g_inFightRing[frame % g_inFightRing.size()] = InFight(g_system);
-		g_stubRing[frame % g_stubRing.size()] = g_stubs;
+		g_stubRing[frame % g_stubRing.size()] = g_sounds.State();
 		{ // lab diagnostic: scene transitions
 			const BYTE* m = *reinterpret_cast<BYTE**>(static_cast<BYTE*>(g_system) + 0x24);
 			void* cur = m ? *reinterpret_cast<void* const*>(m + 0x20) : nullptr;
@@ -1518,7 +1458,7 @@ void RestoreFrame(DWORD frame) {
 	if (g_padInput) std::copy(g_padRing[frame % g_padRing.size()].begin(), g_padRing[frame % g_padRing.size()].end(), g_padInput + kPadStateBegin);
 	system.RestoreRng(frame);
 	g_simRng = g_simRngRing[frame % g_simRngRing.size()];
-	g_stubs = g_stubRing[frame % g_stubRing.size()];
+	g_sounds.Restore(g_stubRing[frame % g_stubRing.size()]);
 	if (g_hud) {
 		std::copy_n(g_hudSaved[frame % g_hudRing.size()] ? g_hudRing[frame % g_hudRing.size()].begin() : g_hudBase.begin(), 4, HudCache());
 		g_hudDirty = true;
@@ -1587,6 +1527,7 @@ bool __cdecl GgpoAdvance(int /*flags*/) {
 	else if (!g_netSkipResim) {
 		RecordFramePads(g_simFrame, pads); // a skipped or refused replay keeps what the frame ran with
 		g_ggpoPads = pads;
+		const SoundFrame sounds(g_sounds); // a GGPO replay is a netplay frame, the sync test's too
 		g_ggpoInject = g_resimulating = true;
 		NetSimUpdate(g_system);
 		g_ggpoInject = g_resimulating = false;
@@ -1680,7 +1621,7 @@ void StartGgpo() {
 
 // One live battle frame under GGPO: submit this frame's real inputs, let GGPO
 // roll back and replay if it needs to, then sim the current frame.
-int GgpoFrame(void* systemPtr) {
+int GgpoFrameStep(void* systemPtr) {
 	ggpo_idle(g_ggpo, 0);
 	static int logged;
 	auto trace = [&](const char* call, GGPOErrorCode r) {
@@ -1701,6 +1642,18 @@ int GgpoFrame(void* systemPtr) {
 	ggpo_advance_frame(g_ggpo);
 	static DWORD n;
 	if (++n % 120 == 0) Log("ggpo: frame %lu, %d saves, %d rollbacks, %d resim frames", n, g_ggpoCounts.saves, g_ggpoCounts.loads, g_ggpoCounts.resims);
+	return result;
+}
+
+// The sync test's frame: its live update and its replays are netplay frames for the sounds (stubs, then synced), or a
+// replay would cut every sound the live update started.
+int GgpoFrame(void* systemPtr) {
+	int result;
+	{
+		const SoundFrame sounds(g_sounds);
+		result = GgpoFrameStep(systemPtr);
+	}
+	SyncSounds();
 	return result;
 }
 
@@ -1796,6 +1749,7 @@ void Pace() {
 }
 
 int NetplayFrame(void* systemPtr) {
+	const SoundFrame sounds(g_sounds); // GGPO's replays inside it too
 	g_netStepping = true;
 	ggpo_idle(g_ggpo, 0);
 	Pace();
@@ -2044,8 +1998,13 @@ int OnlineNetUpdate(void* systemPtr, System& system) {
 		if (g_online.session.IsOpen()) ggpo_idle(g_ggpo, 0);
 		g_ggpoPads = {};
 		g_ggpoInject = true;
-		const int result = NetSimUpdate(systemPtr);
+		int result;
+		{
+			const SoundFrame sounds(g_sounds, NetplayBattle());
+			result = NetSimUpdate(systemPtr);
+		}
 		g_ggpoInject = false;
+		SyncSounds();
 		return result;
 	}
 	if (!g_online.session.IsOpen()) {
@@ -2097,7 +2056,7 @@ std::vector<std::pair<const char*, BYTE*>> LabComponents(const System& system) {
 	return out;
 }
 
-int LabFrame(void* systemPtr, int depth) {
+int LabFrameStep(void* systemPtr, int depth) {
 	System system(systemPtr);
 	if (static int calls; ++calls % 300 == 0) { // where a stalled lab is
 		auto* machine = *reinterpret_cast<BYTE**>(static_cast<BYTE*>(systemPtr) + 0x24);
@@ -2115,6 +2074,7 @@ int LabFrame(void* systemPtr, int depth) {
 		g_ggpoInject = false;
 		return result;
 	}
+	const SoundFrame sounds(g_sounds);
 	static int frame, checks, failed;
 	static std::array<std::array<DWORD, 2>, 128> inputs;
 	static std::array<std::vector<System::ObjectState>, 64> live; // state after each frame's update
@@ -2355,6 +2315,13 @@ int LabFrame(void* systemPtr, int depth) {
 	return result;
 }
 
+// The lab rolls back and replays like GGPO, from its first FIGHT on: the sounds are stubbed and synced as in netplay.
+int LabFrame(void* systemPtr, int depth) {
+	const int result = LabFrameStep(systemPtr, depth);
+	SyncSounds();
+	return result;
+}
+
 void OpenSession(bool host); // with StartNetplay below
 void __cdecl PurecallLogger();
 bool g_netHost;
@@ -2429,8 +2396,13 @@ int Update(void* systemPtr) {
 		if (!g_netFought && !(g_netFought = g_introLock == 0 && RoundRunning(system))) {
 			g_ggpoPads = {};
 			g_ggpoInject = true;
-			int result = NetSimUpdate(systemPtr);
+			int result;
+			{
+				const SoundFrame sounds(g_sounds); // NetplayBattle() here
+				result = NetSimUpdate(systemPtr);
+			}
 			g_ggpoInject = false;
+			SyncSounds();
 			return result;
 		}
 		const auto start = std::chrono::steady_clock::now();
@@ -3172,6 +3144,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
 	g_checkAll = getenv("SFXT_CHECK_ALL") != nullptr;
 	g_extra = getenv("SFXT_EXTRA") != nullptr;
 	if (const char* g = getenv("SFXT_GGPO")) g_ggpoWindow = atoi(g);
+	g_soundLog = getenv("SFXT_SOUND_LOG") != nullptr;
 	g_double = getenv("SFXT_DOUBLE") != nullptr;
 	const char* transport = getenv("SFXT_TRANSPORT");
 	g_useBridge = !transport || _stricmp(transport, "direct");
