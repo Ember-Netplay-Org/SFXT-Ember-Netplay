@@ -14,37 +14,25 @@
 #             FLOW answers it); the computer-rank prompt ID_DLG_WARNBENCH on a profile never benchmarked (FLOW sets
 #             the rank). Every step below them is a GUESS from ONLINE_FLOW until FLOW lands and they are recorded.
 
-# The main menu, and a seat in the room: with a seat the LIVE item is the native one (D15).
-wait   sidecar 'fastboot: main menu after'                       90s
+# The room ticket for the guest's SFXT_ROOM=join:${ticket} (bridge scenarios: without it the guest never starts).
+emit   ticket sidecar 'online: room ticket (\S+)'                 60s
+# The main menu, a seat in the room, then FLOW (SFXT_AUTO_LOBBY, default on) walks to the Endless lobby by itself:
+# LIVE Battle (Down, Down, Confirm), NetworkMode Init takes NM_OnlineBattle's row, Create Endless with the saved
+# settings. No presses here: a press would fight FLOW's own (BUILD_PLAN FLOW "Room then lobby").
+wait   sidecar 'fastboot: main menu after'                        90s
 expect sidecar 'online: seat \d+ gen \d+ ina'                     60s
-press  0x0 x8
+expect sidecar 'lobby: armed as host'                             60s
 shot   main-menu
-press  0x2 x2                                                     # Arcade -> Versus -> LIVE Battle (row 2)
-press  0x40
-wait   sidecar 'online: native item \(xlive Ember'                15s
+wait   sidecar 'online: native item \(xlive Ember'                60s
 wait   sidecar 'flow: \w+ Transit Network$'                       30s
-wait   sidecar 'flow: NetworkMode Launch Init'                    30s
-press  0x0 x16
-shot   live-battle-menu
-press  0x40                                                       # Online Battle (item 0)
-wait   sidecar 'flow: NetworkMenu Transit OnlineBattle'           30s
+wait   sidecar 'lobby: NetworkMode Init takes NM_OnlineBattle'    30s
 wait   sidecar 'flow: OnlineBattle Launch Init'                   30s
-press  0x0 x16
-shot   online-battle-menu
-
-# ONLINE BATTLE menu: Endless Battle (item 1), its Create tab, the settings as they are, Create (GUESS).
-press  0x2                                                        # GUESS: the cursor starts on Ranked Match
-press  0x40
-press  0x0 x12
-shot   endless-window
-press  0x8                                                        # GUESS: Right switches Search -> Create (U3)
-press  0x0 x4
-shot   endless-create
-press  0x40 x6                                                    # GUESS: confirm through Size .. rank, then Create
+wait   sidecar 'lobby: Online Battle menu: Create Endless'        60s
 emit   hosted xlive 'XSessionCreate flags 0x(0000002f) public \d+ private \d+ host 1'   60s
 wait   xlive  'XSessionModify flags 0x0000002f'                   30s
 wait   sidecar 'flow: \w+ Transit EndlessBattle'                  60s
 wait   sidecar 'flow: EndlessBattle Launch Init'                  60s
+wait   sidecar 'lobby: in the Endless lobby as host'              30s
 press  0x0 x16
 shot   lobby
 
