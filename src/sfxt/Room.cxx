@@ -500,6 +500,10 @@ void AutoRoom() {
 	static int frames;
 	static bool opened; // once: a room that closes stays closed
 	if (!mode) return;
+	// With Ember's xlive (EmberNet) SFXT_ROOM is the native room's, started at boot by StartBootRoom. Opening this
+	// legacy room as well would call StartNativeRoom again ~2400 frames in: StopBridge kills the seated room's bridge
+	// and a second one fails on the same base port (M1 two-pc run 20261109-023640: AddrInUse, the guest dropped).
+	if (NativeRoom()) return;
 	if (!g_room.open) {
 		if (opened || ++frames < 2400) return; // past boot loading (the asset integrity check has failed when the room started during it)
 		if (!strcmp(mode, "host")) Open(true, "");

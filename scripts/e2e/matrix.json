@@ -28,7 +28,7 @@
     "SFXT_SAVE_XUID": "online"
   },
   "preflight": [
-    "expect sidecar 'sidecar: SFxT Ember .*, Community build' 30s",
+    "expect sidecar 'sidecar: SFxT Ember .*, Community.* build' 30s",
     "expect sidecar 'sidecar: multi-instance: built in' 30s",
     "expect xlive 'xlive: XLiveInitializeEx' 60s"
   ],

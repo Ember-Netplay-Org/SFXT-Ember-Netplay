@@ -269,10 +269,12 @@ function Get-E2eRunListing {
     }
 }
 
+# The launcher copies SfxtSidecar.dll to SfxtSidecar.run.dll beside itself at every start (Launcher.cxx), so that copy
+# is not a package file; sfxt.env is written at launch.
 function Get-E2eFileHashes([string]$Run, [System.Collections.IDictionary]$Plan) {
     foreach ($inst in $Plan.instances) {
         $bin = Join-Path $Run "i$($inst.index)\bin"
-        foreach ($f in Get-ChildItem -LiteralPath $bin -Recurse -File | Where-Object Name -NE 'sfxt.env' | Sort-Object FullName) {
+        foreach ($f in Get-ChildItem -LiteralPath $bin -Recurse -File | Where-Object Name -NotIn 'sfxt.env', 'SfxtSidecar.run.dll' | Sort-Object FullName) {
             [ordered]@{ instance = $inst.index; path = $f.FullName.Substring($bin.Length + 1); sha256 = (Get-FileHash -LiteralPath $f.FullName).Hash.ToLowerInvariant() }
         }
     }

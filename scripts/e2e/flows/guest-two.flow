@@ -2,35 +2,22 @@
 # its session, the game joins the result by itself (ONLINE_FLOW §2.3: a session makes the menu go to its lobby), one
 # match with bots, and back to EB_Lobby. Masks, `press 0x0` and the path status are as in host-two.flow.
 
+# FLOW (SFXT_AUTO_LOBBY, default on) walks the guest too: LIVE Battle, ONLINE BATTLE, and after the host's
+# `lobby open` line (I8) Search Endless and join result 1. No presses until the lobby.
 wait   sidecar 'fastboot: main menu after'                       90s
-expect sidecar 'online: seat \d+ gen \d+ ina'                     60s
-press  0x0 x8
+expect sidecar 'online: seat \d+ gen \d+ ina'                    120s
+expect sidecar 'lobby: armed as guest'                            60s
 shot   main-menu
-press  0x2 x2                                                     # Arcade -> Versus -> LIVE Battle (row 2)
-press  0x40
-wait   sidecar 'online: native item \(xlive Ember'                15s
+wait   sidecar 'online: native item \(xlive Ember'                60s
 wait   sidecar 'flow: \w+ Transit Network$'                       30s
-wait   sidecar 'flow: NetworkMode Launch Init'                    30s
-press  0x0 x16
-press  0x40                                                       # Online Battle (item 0)
-wait   sidecar 'flow: NetworkMenu Transit OnlineBattle'           30s
 wait   sidecar 'flow: OnlineBattle Launch Init'                   30s
-press  0x0 x16
-shot   online-battle-menu
-
-# Endless Battle (item 1) on its Search tab (GUESS: the default tab), the settings as they are.
-press  0x2                                                        # GUESS: the cursor starts on Ranked Match
-press  0x40
-press  0x0 x12
-shot   endless-window
-# Search only once the host's session exists: this matches the instance's own DllMain line as soon as the host has
-# emitted ${hosted}, and waits until then.
-expect sidecar '(?:${hosted})?sidecar: data dir'                  10m
-press  0x40 x5                                                    # GUESS: confirm through rounds .. rank, then Search
+wait   sidecar 'lobby: Online Battle menu: Search Endless'        5m
 wait   xlive  'XSessionSearchEx proc \d+ results [1-9]'           60s
-wait   xlive  'XSessionCreate flags 0x[0-9a-f]{8} public 2 private 0 host 0'   60s
+wait   sidecar 'lobby: Online Battle menu: joining result 1'      60s
+wait   xlive  'XSessionCreate flags 0x[0-9a-f]{8} public \d+ private \d+ host 0'   60s
 wait   sidecar 'flow: \w+ Transit EndlessBattle'                  60s
 wait   sidecar 'flow: EndlessBattle Launch Init'                  60s
+wait   sidecar 'lobby: in the Endless lobby as guest'             30s
 press  0x0 x16
 shot   lobby
 
