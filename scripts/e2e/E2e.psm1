@@ -121,7 +121,8 @@ function Resolve-E2ePlan {
     foreach ($r in $impair) { [void](ConvertFrom-E2eImpair -Config $r.config) }
 
     # Two-machine scenarios name each instance's machine: 'dev' (this PC) or a matrix.json machine (TestPc.psm1).
-    $machines = if ($sc['machines']) { @($sc.machines) } else { @($roles | ForEach-Object { 'dev' }) }
+    # @() outside the if: an if's value of one machine would unroll to a bare string (lobby-pc).
+    $machines = @(if ($sc['machines']) { $sc.machines } else { $roles | ForEach-Object { 'dev' } })
     if ($machines.Count -ne $roles.Count) { throw "scenario '$Scenario': one machine per role" }
     if ($sc['machines'] -and $sc.transport -ne 'bridge') { throw "scenario '$Scenario': instances on several machines need bridges" }
     $instances = for ($i = 0; $i -lt $roles.Count; $i++) {

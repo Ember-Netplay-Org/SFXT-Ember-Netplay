@@ -1,0 +1,17 @@
+# One host alone on the test PC (scenario lobby-pc): boot, the main menu, and FLOW's walk to an Endless lobby it
+# creates, with a picture at each known screen. It checks the test PC's pictures (ShotAgent.ps1): every one must show
+# the game, none black. Steps as host-two.flow up to its lobby picture.
+
+emit   ticket sidecar 'online: room ticket (\S+)'                 60s
+wait   sidecar 'fastboot: main menu after'                        90s
+expect sidecar 'online: seat \d+ gen \d+ ina'                     60s
+expect sidecar 'lobby: armed as host'                             60s
+shot   main-menu
+wait   sidecar 'flow: OnlineBattle Launch Init'                   60s
+shot   online-battle
+wait   sidecar 'flow: EndlessBattle Launch Init'                  60s
+wait   sidecar 'lobby: in the Endless lobby as host'              30s
+press  0x0 x16
+shot   lobby
+press  0x0 x16
+shot   lobby-idle
