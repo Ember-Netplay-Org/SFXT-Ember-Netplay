@@ -84,7 +84,7 @@ by design. The matrix (§4) runs the high rows both with auto delay (expected: h
 no desync) and with a fixed `SFXT_DELAY`.
 
 On the native online path (DELAY, 2026-11-09) `medianRTT` is the worst other fighter's median round
-trip as the bridges probe it through the impaired path (BUILD_PLAN I3 PROBE, I5 `RTT`), over the
+trip as the bridges probe it through the impaired path (BUILD_PLAN I3 PROBE, told as the I2 MEMBER rtt), over the
 samples since the battle began: so the impaired rows choose 4 (e.g. 50 ms + 10 jitter one way:
 about 110 ms round trip → 4), not 2, and `net: 15 s: ping a..b` shows that round trip.
 

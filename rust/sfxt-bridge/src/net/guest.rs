@@ -22,7 +22,9 @@ struct GuestState {
     ending: bool,
     /// The round trips from this guest's seat to each other member, probed end to end.
     rtts: Rtts,
-    /// The rtt this bridge last gave its xlive per member seat (MEMBER), to resend on a move.
+    /// The measured rtt this bridge last gave its xlive per member seat (MEMBER), to resend
+    /// on a move and to hold while the window has none; None until that member of this
+    /// generation has been measured.
     told: [Option<u16>; MAX_MEMBERS],
 }
 
@@ -128,10 +130,14 @@ impl Guest {
             return;
         }
         // A member up, as the host tells it, with the round trip this guest measured to it in
-        // place of the host's hop sum.
+        // place of the host's hop sum. Once measured, the last measure holds while the window
+        // has none (before the next pong, or every pair lost under heavy loss), as the
+        // router's pairs do on the host: the hop sum (about 1 ms on a LAN) never comes back
+        // for that member. So during a probe outage the xlive keeps hearing the held value.
         if let Frame::Member(m) = &mut frame {
             let me = st.me.map(|me| me.0);
             if usize::from(m.seat) < MAX_MEMBERS && Some(m.seat) != me {
+                let seat = usize::from(m.seat);
                 let changed = st
                     .members
                     .get(&m.seat)
@@ -139,13 +145,16 @@ impl Guest {
                 if !m.up || changed {
                     // Gone, or a new member at that seat: what was measured was someone else's.
                     st.rtts.forget(m.seat);
+                    st.told[seat] = None;
                 }
                 if m.up {
                     if let Some(ms) = st.rtts.rtt(m.seat, Instant::now()) {
+                        st.told[seat] = Some(ms);
+                    }
+                    if let Some(ms) = st.told[seat] {
                         m.rtt_ms = ms;
                     }
                 }
-                st.told[usize::from(m.seat)] = m.up.then_some(m.rtt_ms);
             }
         }
         match &frame {

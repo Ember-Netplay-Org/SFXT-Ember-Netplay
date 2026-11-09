@@ -953,10 +953,6 @@ bool g_bridgeHost; // the running bridge hosts
 bool g_bridgeNative; // the running bridge is the native form (it prints its ticket on its own, later)
 // The running native bridge printed "LINK ": it took its command line. One that exits before that is too old for it.
 std::atomic<bool> g_bridgeLinked;
-// The native bridge's measured round trips (I5 `RTT <seat> <ms>`, DELAY), per seat: how many came and the newest. The
-// reader thread writes them; PumpEmberNet hands each new one to BattleNet (the battle's delay, the HUD, `net: 15 s`).
-std::mutex g_bridgeRttMutex;
-std::array<std::pair<uint32_t, int>, net::kMaxSeats> g_bridgeRtt{};
 
 // The native form (BUILD_PLAN I5): with Ember's xlive.dll the bridge serves xlive's local link on the port base and
 // carries the game's own online flow; GGPO on it comes with SC2. The legacy form tunnels one GGPO pair on 7000.
@@ -1063,13 +1059,8 @@ void ReadBridge(HANDLE out, int gen) {
 			g_bridgeLinked = true;
 			Log("bridge: %s", line.c_str());
 		} else if (g_bridgeNative && line.rfind("RTT ", 0) == 0) {
-			// Once a second per member: kept for the battle, not logged (bridge.log has them in e2e runs).
-			if (const std::optional<std::pair<int, int>> rtt = net::ParseRttLine(line)) {
-				std::lock_guard<std::mutex> lock(g_bridgeRttMutex);
-				std::pair<uint32_t, int>& slot = g_bridgeRtt[static_cast<size_t>(rtt->first)];
-				++slot.first;
-				slot.second = rtt->second;
-			}
+			// Once a second per member, not logged: the same round trip reaches BattleNet as the MEMBER rtt, and
+			// bridge.log has the lines in e2e runs.
 		} else if (g_bridgeNative && line.rfind("SEAT ", 0) == 0) {
 			g_bridgeConnected = true; // in the room: the host (or this host's own bridge) gave xlive its seat
 			Log("bridge: %s", line.c_str());
@@ -2076,17 +2067,6 @@ void PumpEmberNet() {
 		for (int i = 0; i < n; ++i) members.push_back({list[i].seat, list[i].gen, list[i].up != 0, list[i].rttMs});
 		if (EmberNetMember self{}; ember.Self(self)) g_battleNet.SetSelf(self.seat);
 		for (int seat : g_battleNet.OnMembers(now, members)) Log("net: member %d left or came back: what it sent is forgotten", seat);
-	}
-	// The bridge's measured round trips (its RTT lines), each one once.
-	{
-		static std::array<uint32_t, net::kMaxSeats> taken{};
-		std::lock_guard<std::mutex> rttLock(g_bridgeRttMutex);
-		for (int seat = 0; seat < net::kMaxSeats; ++seat) {
-			const std::pair<uint32_t, int>& rtt = g_bridgeRtt[static_cast<size_t>(seat)];
-			if (rtt.first == taken[static_cast<size_t>(seat)]) continue;
-			taken[static_cast<size_t>(seat)] = rtt.first;
-			g_battleNet.OnMeasuredRtt(GetTickCount(), seat, rtt.second);
-		}
 	}
 	int from = -1;
 	std::string line;

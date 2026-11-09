@@ -164,36 +164,19 @@ void PingsFeedTheDelay() {
 	CHECK(net.Pings(1).empty());
 }
 
-void BridgeRttLinesParse() {
-	CHECK(ParseRttLine("RTT 1 300") == (std::pair<int, int>{1, 300}));
-	CHECK(ParseRttLine("RTT 0 0") == (std::pair<int, int>{0, 0}));
-	CHECK(ParseRttLine("RTT 5 65534") == (std::pair<int, int>{5, 65534}));
-	for (const char* bad : {"RTT 1", "RTT 1 ", "RTT x 3", "RTT 6 3", "RTT -1 3", "RTT 1 -3", "RTT 1 3 x", "RTT 1 65535", "RTTS 1 2",
-	                        "MEMBER 1 up x", "RTT  1 2", ""})
-		CHECK(!ParseRttLine(bad));
-}
 
 // M3 round 2 (2026-11-09): the QUIC hops on a LAN are 0-1 ms, so the MEMBER rtt said 1 ms while the bridges delayed
-// GGPO by 150 ms each way. The bridge's measured round trip replaces it, and the battle takes the one measured since it
-// began.
-void MeasuredRoundTripsDriveTheBattleDelay() {
+// GGPO by 150 ms each way. The bridge's probed round trip is the MEMBER rtt now, and the battle takes the samples since
+// it began.
+void BattleDelayTakesTheRoundTripsSinceItBegan() {
 	BattleNet net;
 	net.SetSelf(0);
 	const auto members = [](int rtt) { return std::vector<NetMember>{{0, 1, true, 0}, {1, 1, true, rtt}}; };
-	// The lobby: an old bridge's MEMBER rtt (the hops), one sample a second.
-	for (uint32_t t = 0; t < 4000; t += 250) net.OnMembers(t, members(1));
-	CHECK_EQ(net.Pings(1).size(), size_t{4});
-	// Measured lines take over: MEMBER samples of that member no longer count (1 ms stays out).
-	CHECK(net.OnMeasuredRtt(4000, 1, 2));
-	for (uint32_t t = 4000; t < 10000; t += 250) net.OnMembers(t, members(1));
-	CHECK_EQ(net.Pings(1).size(), size_t{5});
-	CHECK_EQ(net.Pings(1).back() + 0, 2);
-	// Self, a seat nobody holds, an unknown round trip: not taken.
-	CHECK(!net.OnMeasuredRtt(10000, 0, 5));
-	CHECK(!net.OnMeasuredRtt(10000, 3, 5));
-	CHECK(!net.OnMeasuredRtt(10000, 1, kUnknownRtt));
+	// The lobby: one sample a second.
+	for (uint32_t t = 0; t < 10000; t += 250) net.OnMembers(t, members(2));
+	CHECK_EQ(net.Pings(1).size(), size_t{10});
 
-	// The battle begins; the impairment did too (150 ms + 0..30 each way). Until a round trip measured since then
+	// The battle begins; the impairment did too (150 ms + 0..30 each way). Until a round trip sampled since then
 	// arrives, the session waits (up to kFreshRttWaitMs).
 	net.OnLine(1, "bslots 1 2");
 	net.Begin(20000, 0, 1, 0x1, 0x3);
@@ -201,7 +184,7 @@ void MeasuredRoundTripsDriveTheBattleDelay() {
 	CHECK(!net.FighterRttsFresh(20000));
 	CHECK(!net.FighterRttsFresh(20000 + BattleNet::kFreshRttWaitMs - 1));
 	CHECK_EQ(net.WorstFighterRttMs().value_or(-1), 2);
-	CHECK(net.OnMeasuredRtt(20700, 1, 331));
+	net.OnMembers(20700, members(331));
 	CHECK(net.FighterRttsFresh(20700));
 	const std::vector<std::vector<int>> pings = net.FighterPings();
 	CHECK(pings == (std::vector<std::vector<int>>{{331}})); // the lobby's 2 ms are not this battle's
@@ -211,8 +194,8 @@ void MeasuredRoundTripsDriveTheBattleDelay() {
 	CHECK_EQ(d.frames, kAutoDelayMax); // clamp(1 + (331 + 16) / 34, 2, 4)
 	CHECK_EQ(net.WorstFighterRttMs().value_or(-1), 331);
 	// The next samples join the median.
-	net.OnMeasuredRtt(21700, 1, 300);
-	net.OnMeasuredRtt(22700, 1, 312);
+	net.OnMembers(21700, members(300));
+	net.OnMembers(22700, members(312));
 	CHECK_EQ(ChooseDelay({std::nullopt, 0, net.FighterPings()}).worstMedianMs.value_or(-1), 312);
 	CHECK_EQ(net.WorstFighterRttMs().value_or(-1), 312);
 }
@@ -221,9 +204,11 @@ void MeasuredRoundTripsDriveTheBattleDelay() {
 void NoFreshRoundTripFallsBackToTheLobbys() {
 	BattleNet net;
 	net.SetSelf(1);
-	net.OnMembers(0, {{0, 1, true, kUnknownRtt}, {1, 1, true, 0}, {2, 1, true, kUnknownRtt}});
-	net.OnMeasuredRtt(100, 0, 60);
-	net.OnMeasuredRtt(1100, 0, 64);
+	const auto members = [](int gen0, int rtt0) {
+		return std::vector<NetMember>{{0, gen0, true, rtt0}, {1, 1, true, 0}, {2, 1, true, kUnknownRtt}};
+	};
+	net.OnMembers(100, members(1, 60));
+	net.OnMembers(1100, members(1, 64));
 	net.OnLine(0, "bslots 3 1");
 	net.OnLine(2, "bslots 3 0"); // a spectator: not waited on, not in the delay
 	net.Begin(5000, 1, 3, 0x2, 0x3);
@@ -242,13 +227,9 @@ void NoFreshRoundTripFallsBackToTheLobbys() {
 	CHECK(blind.FighterRttsFresh(100));
 	CHECK(!blind.WorstFighterRttMs());
 	CHECK(ChooseDelay({std::nullopt, 0, blind.FighterPings()}).source == DelayChoice::Source::NoPing);
-	// A member that comes back with a new generation starts over: its old round trips go, and MEMBER samples count
-	// again until its next line.
-	net.OnMembers(9000, {{0, 2, true, 70}, {1, 1, true, 0}, {2, 1, true, kUnknownRtt}});
+	// A member that comes back with a new generation starts over: its old round trips go.
+	net.OnMembers(9000, members(2, 70));
 	CHECK(net.Pings(0) == std::vector<int>{70});
-	CHECK(net.OnMeasuredRtt(9500, 0, 90));
-	net.OnMembers(10000, {{0, 2, true, 70}, {1, 1, true, 0}, {2, 1, true, kUnknownRtt}});
-	CHECK(net.Pings(0) == (std::vector<int>{70, 90}));
 }
 
 } // namespace
@@ -260,8 +241,7 @@ int main() {
 	LeaverIsForgottenAndPlanTimesOut();
 	UnknownLinesAreLeftAlone();
 	PingsFeedTheDelay();
-	BridgeRttLinesParse();
-	MeasuredRoundTripsDriveTheBattleDelay();
+	BattleDelayTakesTheRoundTripsSinceItBegan();
 	NoFreshRoundTripFallsBackToTheLobbys();
 	std::puts("SfxtBattleNet: ok");
 	return 0;

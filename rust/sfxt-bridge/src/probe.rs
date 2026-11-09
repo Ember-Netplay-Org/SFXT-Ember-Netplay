@@ -14,7 +14,8 @@
 //!   per probe; a pong whose stamp is in the future, or more than `MAX_RTT` old, is ignored.
 //! - Per member, the samples of the last `WINDOW`; the round trip told is their upper median
 //!   (as the sidecar takes its own medians), so one jittered or late pong does not move it.
-//!   No sample in the window (every pong lost, an outage): no value.
+//!   No sample in the window (every pong lost, an outage): no value, and MEMBER keeps the last
+//!   one told (the router's pairs on the host, `told` on a guest), never the hop sum again.
 //! - What is told: each second, an I5 stdout line `RTT <seat> <ms>` for every member with a
 //!   value, and the MEMBER rtt the bridge gives its own xlive (I2, resent when it moves by 2
 //!   ms or more, as the router does).
