@@ -238,6 +238,12 @@ wait   sidecar 'flow: EB_Battle ' 2s
     Assert ($first -lt 400) "the first press was written at $first, after the 400 ms line"
     Assert (-not $r.passed -and $r.failure -like "*4: wait sidecar 'flow: EB_Battle ' 2s -> timed out*(1 matching line(s) before it*") "failure: $($r.failure)"
     Assert (@($r.results | Where-Object { $_.Status -eq 'ok' -and $_.Step -like '*expect*' }).Count -eq 1) 'expect saw the line from before the presses'
+
+    # The stale count starts where the log's last wait left off: a line an earlier wait matched is not stale.
+    $io = [FakeIo]::new()
+    $io.Script[0] = @((Line 100 sidecar 'flow: EB_Lobby Transit Next'))
+    $r = Invoke-E2eFlows -Flows @(, (ConvertFrom-E2eFlow -Source f -Text "wait sidecar 'flow: EB_Lobby ' 5s`npress 0x40`nwait sidecar 'flow: EB_Lobby ' 2s")) -Io $io
+    Assert ($r.failure -like "f:3: wait sidecar 'flow: EB_Lobby ' 2s -> timed out after 2 s: matched 0 of 1") "the line the first wait used counted as stale: $($r.failure)"
 }
 
 Case 'a game that exits fails the step it was on; kill is not an exit' {
