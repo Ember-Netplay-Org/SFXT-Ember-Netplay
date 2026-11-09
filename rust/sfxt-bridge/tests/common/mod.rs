@@ -30,12 +30,29 @@ pub struct Bridge {
     pub link: u16,
 }
 
+/// Where a test bridge's room codes go unless the test opts into the real service: a loopback
+/// port nothing answers on, so test hosts never store records in the production service (a
+/// host there prints `CODE-ERROR short_unavailable` and keeps retrying, which is harmless).
+pub const NO_SHORT_SERVICE: &str = "http://127.0.0.1:9/s/v1/";
+
 impl Bridge {
-    /// Spawns the binary with these words and waits for its `LINK` line.
+    /// Spawns the binary with these words and waits for its `LINK` line. Room codes go to
+    /// NO_SHORT_SERVICE (`spawn_with_codes` for the real one).
     pub fn spawn(args: &[String], link_within: Duration) -> Bridge {
-        let mut child = Command::new(BIN)
-            .args(args)
-            .env_remove("SFXT_LINK_PORT")
+        Self::spawn_with_codes(args, link_within, false)
+    }
+
+    /// `spawn`; `real_codes` leaves `SFXT_SHORT_SERVICE` to the bridge's default (the real
+    /// short code service) instead of NO_SHORT_SERVICE.
+    pub fn spawn_with_codes(args: &[String], link_within: Duration, real_codes: bool) -> Bridge {
+        let mut command = Command::new(BIN);
+        command.args(args).env_remove("SFXT_LINK_PORT");
+        if real_codes {
+            command.env_remove("SFXT_SHORT_SERVICE");
+        } else if !args.iter().any(|a| a == "--local") {
+            command.env("SFXT_SHORT_SERVICE", NO_SHORT_SERVICE);
+        }
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
@@ -421,6 +438,8 @@ pub struct Room {
     pub guests: Vec<Bridge>,
     /// Each member's B, host first.
     pub bases: Vec<u16>,
+    /// Whether its bridges use the real short code service (`host_with_real_codes`).
+    real_codes: bool,
 }
 
 /// How long an endpoint may take to come up and connect (the public route resolves the host
@@ -443,12 +462,23 @@ fn route_words(mode: &str, base: u16) -> Vec<String> {
 }
 
 impl Room {
-    /// A host with these extra words (`--impair`, `--seed`).
+    /// A host with these extra words (`--impair`, `--seed`). Its room codes go nowhere
+    /// (NO_SHORT_SERVICE).
     pub fn host(extra: &[&str]) -> Room {
+        Self::host_codes(extra, false)
+    }
+
+    /// `host`, but this room's bridges store and resolve codes in the real short code service
+    /// (only `public_star`, whose last guest joins by the host's code).
+    pub fn host_with_real_codes(extra: &[&str]) -> Room {
+        Self::host_codes(extra, true)
+    }
+
+    fn host_codes(extra: &[&str], real_codes: bool) -> Room {
         let base = free_base();
         let mut args = route_words("host", base);
         args.extend(extra.iter().map(|s| s.to_string()));
-        let mut host = Bridge::spawn(&args, BRIDGE_UP);
+        let mut host = Bridge::spawn_with_codes(&args, BRIDGE_UP, real_codes);
         let ticket = host.wait_line(|l| l.starts_with("TICKET "))[7..].to_owned();
         assert_eq!(
             ticket.contains("@127.0.0.1:"),
@@ -460,6 +490,7 @@ impl Room {
             ticket,
             guests: Vec::new(),
             bases: vec![base],
+            real_codes,
         }
     }
 
@@ -475,7 +506,8 @@ impl Room {
         let mut args = vec!["join".to_owned(), target.to_owned()];
         args.extend(route_words("", base));
         args.extend(extra.iter().map(|s| s.to_string()));
-        self.guests.push(Bridge::spawn(&args, BRIDGE_UP));
+        self.guests
+            .push(Bridge::spawn_with_codes(&args, BRIDGE_UP, self.real_codes));
         self.bases.push(base);
         self.guests.len() - 1
     }

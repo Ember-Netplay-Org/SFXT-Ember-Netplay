@@ -932,8 +932,7 @@ void ReadBridge(HANDLE out, int gen) {
 			if (line.rfind("CODE-ERROR", 0) == 0) {
 				saidWhy = true;
 				if (g_bridgeHost) {
-					g_codeNote = CodeErrorText(line, true);
-					g_netStatus = line.find("short_busy") != std::string::npos ? "room code service busy" : "no room code yet";
+					g_codeNote = CodeErrorText(line, true); // its status stays "room open"; CODE clears the note
 				} else {
 					g_netStatus = CodeErrorText(line, false);
 				}

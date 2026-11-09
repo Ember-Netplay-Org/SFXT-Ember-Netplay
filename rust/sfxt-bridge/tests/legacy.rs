@@ -9,6 +9,8 @@ use std::time::Duration;
 use tokio::net::UdpSocket;
 
 const BIN: &str = env!("CARGO_BIN_EXE_sfxt-bridge");
+/// tests/common's NO_SHORT_SERVICE (this file does not use tests/common).
+const NO_SHORT_SERVICE: &str = "http://127.0.0.1:9/s/v1/";
 
 #[test]
 fn legacy_usage_is_unchanged() {
@@ -49,8 +51,10 @@ async fn legacy_pair_carries_ggpo() {
     };
     let (host_port, guest_port) = (free(), free());
     let spawn = |args: &[String]| {
+        // The legacy host always stores a code: keep it out of the real service.
         let mut child = Command::new(BIN)
             .args(args)
+            .env("SFXT_SHORT_SERVICE", NO_SHORT_SERVICE)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())

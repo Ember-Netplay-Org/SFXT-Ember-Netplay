@@ -302,15 +302,8 @@ async fn resolve(target: &str) -> Result<EndpointId, Box<dyn Error>> {
     if let Ok(node) = target.parse() {
         return Ok(node);
     }
-    let ticket = match short::parse(target) {
-        Some(code) => short::resolve(code, log).await,
-        None => Err(short::ShortError::Malformed.into()),
-    };
-    let ticket = ticket.map_err(|failure| {
-        log(&format!("room code: {}", failure.detail));
-        emit(&format!("CODE-ERROR {}", failure.error.reason()));
-        failure.error.reason()
-    })?;
+    let ticket = short::resolve_target(target, emit, log).await?;
+
     eprintln!("sfxt-bridge: code resolves to {ticket}");
     Ok(ticket.parse()?)
 }

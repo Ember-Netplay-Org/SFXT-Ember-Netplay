@@ -294,25 +294,41 @@ async fn resolve_at(service: &str, keys: &Keys, log: impl Fn(&str)) -> Result<St
     }
 }
 
+/// A guest's target that is not a ticket: the ticket its short code stands for. When that
+/// fails, `room code: <detail>` goes to `log`, `CODE-ERROR <reason>` to `emit`, and the reason
+/// comes back (a target that is not a code is `malformed`).
+pub async fn resolve_target(target: &str, emit: impl Fn(&str), log: impl Fn(&str)) -> Result<String, &'static str> {
+    let ticket = match parse(target) {
+        Some(code) => resolve(code, &log).await,
+        None => Err(ShortError::Malformed.into()),
+    };
+    ticket.map_err(|failure| {
+        log(&format!("room code: {}", failure.detail));
+        emit(&format!("CODE-ERROR {}", failure.error.reason()));
+        failure.error.reason()
+    })
+}
+
 /// Before the first store succeeds, the host tries again after this, doubling up to
-/// FIRST_RETRY_MAX (or after the service's `Retry-After`, within 1 s and RENEW).
+/// FIRST_RETRY_MAX (or after the service's `Retry-After` when that is longer, at most RENEW).
 const FIRST_RETRY: Duration = Duration::from_secs(20);
 const FIRST_RETRY_MAX: Duration = Duration::from_secs(5 * 60);
 /// A renewal that fails is tried again after this (the record lives TTL_SECS, four RENEWs).
 const RENEW_RETRY: Duration = Duration::from_secs(2 * 60);
 
 /// The wait before the next store: RENEW after a success, else `backoff` (doubled for the
-/// time after) or the service's `Retry-After`.
-fn next_wait(result: &Result<(), Failure>, backoff: &mut Duration, stored: bool) -> Duration {
+/// time after) or the service's `Retry-After` when that is longer. `first` is where the
+/// back-off starts again after a success (FIRST_RETRY).
+fn next_wait(result: &Result<(), Failure>, backoff: &mut Duration, stored: bool, first: Duration) -> Duration {
     match result {
         Ok(()) => {
-            *backoff = FIRST_RETRY;
+            *backoff = first;
             RENEW
         }
         Err(failure) => {
             let base = if stored { RENEW_RETRY } else { *backoff };
             *backoff = (*backoff * 2).min(FIRST_RETRY_MAX);
-            failure.retry_after.map_or(base, |wait| wait.clamp(Duration::from_secs(1), RENEW))
+            failure.retry_after.map_or(base, |wait| wait.max(base).min(RENEW))
         }
     }
 }
@@ -323,21 +339,29 @@ fn next_wait(result: &Result<(), Failure>, backoff: &mut Duration, stored: bool)
 /// `CODE-ERROR <r>` goes out once (the room is shared by its ticket meanwhile) and the store is
 /// tried again until it succeeds, then `CODE` follows. What happened goes to `log`.
 pub async fn host_code(ticket: impl Fn() -> String, slot: Arc<OnceLock<String>>, emit: impl Fn(&str), log: impl Fn(&str)) {
-    host_code_at(&service(), ticket, slot, emit, log).await
+    host_code_at(&service(), FIRST_RETRY, ticket, slot, emit, log).await
 }
 
-async fn host_code_at(service: &str, ticket: impl Fn() -> String, slot: Arc<OnceLock<String>>, emit: impl Fn(&str), log: impl Fn(&str)) {
+/// `host_code` against `service`, its back-off starting at `first` (FIRST_RETRY; tests go faster).
+async fn host_code_at(
+    service: &str,
+    first: Duration,
+    ticket: impl Fn() -> String,
+    slot: Arc<OnceLock<String>>,
+    emit: impl Fn(&str),
+    log: impl Fn(&str),
+) {
     let code = random_code();
     let keys = match derive(code.clone()).await {
         Ok(keys) => keys,
         Err(e) => return emit(&format!("CODE-ERROR {}", e.reason())),
     };
     let mut told = false;
-    let mut backoff = FIRST_RETRY;
+    let mut backoff = first;
     loop {
         let result = publish_at(service, &keys, &ticket()).await;
         let stored = slot.get().is_some();
-        let wait = next_wait(&result, &mut backoff, stored);
+        let wait = next_wait(&result, &mut backoff, stored, first);
         match &result {
             Ok(()) if !stored => {
                 let _ = slot.set(code.clone());
@@ -434,8 +458,9 @@ mod tests {
 
     type Lines = Arc<std::sync::Mutex<Vec<String>>>;
 
-    /// Runs the host's code loop against `service` until it prints `CODE `, at most `within`.
-    async fn host_until_code(service: &str, within: Duration) -> (Lines, Lines, Arc<OnceLock<String>>) {
+    /// Runs the host's code loop against `service`, its back-off starting at `first`, until it
+    /// prints `CODE `, at most `within`.
+    async fn host_until_code(service: &str, first: Duration, within: Duration) -> (Lines, Lines, Arc<OnceLock<String>>) {
         let (out, err) = (Lines::default(), Lines::default());
         let slot = Arc::new(OnceLock::new());
         let done = Arc::new(tokio::sync::Notify::new());
@@ -448,7 +473,7 @@ mod tests {
         };
         let log = move |line: &str| e.lock().unwrap().push(line.to_owned());
         tokio::select! {
-            _ = host_code_at(service, || "node@192.168.0.57:1".to_owned(), slot.clone(), emit, log) => {}
+            _ = host_code_at(service, first, || "node@192.168.0.57:1".to_owned(), slot.clone(), emit, log) => {}
             _ = done.notified() => {}
             _ = tokio::time::sleep(within) => {}
         }
@@ -458,7 +483,7 @@ mod tests {
     #[tokio::test]
     async fn a_busy_service_says_so_once_and_the_code_follows() {
         let (service, seen) = stub(vec!["HTTP/1.1 429 Too Many Requests\r\nRetry-After: 1"]).await;
-        let (out, err, slot) = host_until_code(&service, Duration::from_secs(20)).await;
+        let (out, err, slot) = host_until_code(&service, Duration::from_secs(1), Duration::from_secs(20)).await;
         let out = out.lock().unwrap().clone();
         assert_eq!(out.len(), 2, "{out:?}");
         assert_eq!(out[0], "CODE-ERROR short_busy");
@@ -472,7 +497,7 @@ mod tests {
     #[tokio::test]
     async fn a_service_that_answers_at_once_gives_the_code_and_no_error() {
         let (service, _) = stub(vec![]).await;
-        let (out, err, _) = host_until_code(&service, Duration::from_secs(10)).await;
+        let (out, err, _) = host_until_code(&service, FIRST_RETRY, Duration::from_secs(10)).await;
         let out = out.lock().unwrap().clone();
         assert!(out.len() == 1 && out[0].starts_with("CODE ") && out[0].len() == 5 + 14, "{out:?}");
         assert!(err.lock().unwrap().is_empty());
@@ -482,7 +507,7 @@ mod tests {
     async fn no_service_is_unavailable_and_says_why() {
         // A port nothing listens on.
         let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-        let (out, err, slot) = host_until_code(&format!("http://127.0.0.1:{port}/s/v1/"), Duration::from_secs(3)).await;
+        let (out, err, slot) = host_until_code(&format!("http://127.0.0.1:{port}/s/v1/"), FIRST_RETRY, Duration::from_secs(3)).await;
         assert_eq!(*out.lock().unwrap(), ["CODE-ERROR short_unavailable"]);
         assert!(slot.get().is_none());
         let err = err.lock().unwrap().join("\n");
@@ -512,13 +537,17 @@ mod tests {
             Err(Failure { error: ShortError::Busy, detail: String::new(), retry_after: retry.map(Duration::from_secs) })
         };
         let mut backoff = FIRST_RETRY;
-        let firsts: Vec<u64> = (0..6).map(|_| next_wait(&busy(None), &mut backoff, false).as_secs()).collect();
+        let firsts: Vec<u64> = (0..6).map(|_| next_wait(&busy(None), &mut backoff, false, FIRST_RETRY).as_secs()).collect();
         assert_eq!(firsts, [20, 40, 80, 160, 300, 300]);
-        assert_eq!(next_wait(&Ok(()), &mut backoff, false), RENEW);
+        assert_eq!(next_wait(&Ok(()), &mut backoff, false, FIRST_RETRY), RENEW);
         assert_eq!(backoff, FIRST_RETRY, "a success starts the back-off again");
-        assert_eq!(next_wait(&busy(None), &mut backoff, true), RENEW_RETRY, "a renewal that fails");
-        assert_eq!(next_wait(&busy(Some(0)), &mut backoff, false), Duration::from_secs(1));
-        assert_eq!(next_wait(&busy(Some(7200)), &mut backoff, false), RENEW);
+        assert_eq!(next_wait(&busy(None), &mut backoff, true, FIRST_RETRY), RENEW_RETRY, "a renewal that fails");
+        // A Retry-After shorter than the back-off waits the back-off; a longer one is honoured.
+        backoff = FIRST_RETRY;
+        assert_eq!(next_wait(&busy(Some(0)), &mut backoff, false, FIRST_RETRY), FIRST_RETRY);
+        assert_eq!(next_wait(&busy(Some(1)), &mut backoff, true, FIRST_RETRY), RENEW_RETRY);
+        assert_eq!(next_wait(&busy(Some(600)), &mut backoff, false, FIRST_RETRY), Duration::from_secs(600));
+        assert_eq!(next_wait(&busy(Some(7200)), &mut backoff, false, FIRST_RETRY), RENEW);
     }
 
     #[test]
