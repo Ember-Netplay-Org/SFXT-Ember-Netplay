@@ -28,5 +28,13 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 serde_json = "1"
 webpki-roots = "1"
 
+# The ticket's address order (quic_link::Place): which interface has the default route and which are virtual.
+# The versions Iroh's netwatch already builds on each platform.
+[target.'cfg(windows)'.dependencies]
+netdev = "0.45"
+
+[target.'cfg(not(windows))'.dependencies]
+netdev = "0.46"
+
 [profile.release]
 opt-level = 2

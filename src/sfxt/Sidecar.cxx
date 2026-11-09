@@ -924,6 +924,23 @@ constexpr int kBridgePort = 7000; // the loopback port GGPO and the bridge share
 char g_ticket[512];
 char g_code[16];    // host: the room's short code ("CODE XXXX-XXXX-XXXX"), once the bridge has stored it
 std::atomic<bool> g_hasCode;
+// Host: why the room has no short code yet (the bridge's CODE-ERROR, I5), "" once it has one. The room screen says it
+// under the long ticket; the bridge keeps trying (short::host_code), and its CODE line clears it.
+std::atomic<const char*> g_codeNote{""};
+
+// The words for a bridge's "CODE-ERROR <reason>": a host's note under its ticket, or a joiner's status.
+const char* CodeErrorText(const std::string& line, bool host) {
+	const bool busy = line.find("short_busy") != std::string::npos;
+	const bool unavailable = line.find("short_unavailable") != std::string::npos;
+	if (host)
+		return busy          ? "No room code yet: the code service is busy. Share this ticket; a code replaces it once the service takes one."
+		       : unavailable ? "No room code yet: the code service cannot be reached. Share this ticket; a code replaces it once it answers."
+		                     : "No room code: share this ticket.";
+	return busy                                                ? "the room code service is busy, try again in a minute"
+	       : unavailable                                       ? "the room code service cannot be reached"
+	       : line.find("short_unknown") != std::string::npos ? "no room with that code"
+	                                                           : "that is not a room code";
+}
 HANDLE g_bridgeIn;  // the bridge's stdin: room lines to the peer
 std::mutex g_peerMutex;
 // Room lines from the bridge, "PEER [<id>] " stripped, with who sent them: on a host the guest's id
@@ -1004,8 +1021,10 @@ void AppendBridgeLog(const std::string& line) {
 void ReadBridge(HANDLE out, int gen) {
 	static thread_local int mine;
 	static thread_local bool native;
+	static thread_local bool saidWhy; // it printed CODE-ERROR: why it ends, if it ends before LINK
 	mine = gen;
 	native = g_bridgeNative; // SpawnBridge set it before it started this reader
+	saidWhy = false;
 	ReadPipeLines(out, [](std::string& line) {
 		// Before the generation check: a bridge that was told to close prints its STATS line after that.
 		if (native) AppendBridgeLog(line);
@@ -1029,6 +1048,7 @@ void ReadBridge(HANDLE out, int gen) {
 		} else if (line.rfind("CODE ", 0) == 0) {
 			strncpy_s(g_code, line.c_str() + 5, _TRUNCATE);
 			g_hasCode = true;
+			g_codeNote = "";
 			Log("netplay: code %s", g_code);
 		} else if (g_bridgeNative && g_bridgeHost && line.rfind("TICKET ", 0) == 0) {
 			// ponytail: the room screen may read g_ticket while this writes it, once per room; a torn read
@@ -1043,14 +1063,20 @@ void ReadBridge(HANDLE out, int gen) {
 			Log("bridge: %s", line.c_str());
 		} else if (!line.empty()) {
 			if (!g_bridgeNative && line.find("connected") != std::string::npos) g_bridgeConnected = true; // native: SEAT only
-			// Host: share the ticket instead. Join: the bridge gives up.
-			if (line.rfind("CODE-ERROR", 0) == 0)
-				g_netStatus = line.find("unavailable") != std::string::npos ? "room code service unavailable" : "no room with that code";
+			// Host: share the ticket meanwhile (the bridge tries again; a CODE line follows). Join: the bridge gives up.
+			if (line.rfind("CODE-ERROR", 0) == 0) {
+				saidWhy = true;
+				if (g_bridgeHost) {
+					g_codeNote = CodeErrorText(line, true); // its status stays "room open"; CODE clears the note
+				} else {
+					g_netStatus = CodeErrorText(line, false);
+				}
+			}
 			Log("bridge: %s", line.c_str());
 		}
 	});
 	if (g_bridgeGen != gen) return;
-	if (g_bridgeNative && !g_bridgeLinked) {
+	if (g_bridgeNative && !g_bridgeLinked && !saidWhy) {
 		g_netStatus = "bridge too old for the native room";
 		Log("online: the bridge ended before its LINK line: too old for the native room");
 	}
@@ -1216,6 +1242,7 @@ bool SpawnBridge(bool host) {
 	if (g_bridgeIn) CloseHandle(g_bridgeIn);
 	g_bridgeIn = inWrite;
 	g_bridgeConnected = g_hasCode = g_bridgeLinked = false;
+	g_codeNote = "";
 	g_bridgeHost = host;
 	g_bridgeNative = native;
 	const int gen = ++g_bridgeGen;
@@ -1249,6 +1276,7 @@ void StopBridge() {
 	}).detach();
 	g_bridgeProc = nullptr;
 	g_hasCode = false;
+	g_codeNote = "";
 	++g_bridgeGen; // its reader's last lines are for no room
 }
 
@@ -3401,6 +3429,7 @@ void NetJoin(const char* ticket) {
 	StartNetplay(false);
 }
 const char* NetTicket() { return g_hasCode ? g_code : g_ticket; }
+const char* NetCodeNote() { return g_hasCode ? "" : g_codeNote.load(); }
 void NetPublic(const std::string& about) {
 	if (g_useBridge) PeerSend(about.empty() ? "!private" : "!public " + about);
 }

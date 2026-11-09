@@ -83,6 +83,29 @@ void HostThenSeated() {
 	CHECK_EQ(v.members[1].rttMs, 38);
 }
 
+// A host whose code service refused or did not answer shares its long ticket, and the room says why under it; the
+// sidecar clears the note once the bridge's CODE line comes. A joiner never shows it.
+void HostTicketWithoutCode() {
+	native::Room room;
+	Inputs in;
+	CHECK(room.Apply({NativeAction::Kind::Host}, in).kind == Effect::Kind::Host);
+	in = Seated(0, {Member(0, 1, "Me", native::kRttUnknown)});
+	in.ticket = "2eb323a221ec52e05acb2ad7a1515f157ff0ac2244ddf18d37d78df44b417b67@192.168.0.57:56710";
+	in.codeNote = "No room code yet: the code service is busy.";
+	ui::NativeRoomView v = room.View(in);
+	CHECK_EQ(v.code, in.ticket);
+	CHECK_EQ(v.codeNote, in.codeNote);
+	in.ticket = "7K3M0X1RT9PZ";
+	in.codeNote.clear();
+	CHECK(room.View(in).codeNote.empty());
+
+	native::Room guest;
+	CHECK(guest.Apply({NativeAction::Kind::Join, "7K3M0X1RT9PZ"}, in).kind == Effect::Kind::Join);
+	in = Seated(1, {Member(0, 1, "Host", 20)});
+	in.codeNote = "stale";
+	CHECK(guest.View(in).codeNote.empty());
+}
+
 void JoinByCode() {
 	native::Room room;
 	Inputs in;
@@ -204,6 +227,7 @@ void BootRooms() {
 int main() {
 	HomeBeforeAnyRoom();
 	HostThenSeated();
+	HostTicketWithoutCode();
 	JoinByCode();
 	MemberRows();
 	PublicAndLeave();

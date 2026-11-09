@@ -485,14 +485,8 @@ async fn resolve(target: &str) -> Result<iroh::EndpointAddr, Box<dyn Error>> {
     if let Some(addr) = quic_link::parse_ticket(target) {
         return Ok(addr);
     }
-    let ticket = match short::parse(target) {
-        Some(code) => short::resolve(code).await,
-        None => Err(short::ShortError::Malformed),
-    };
-    let ticket = ticket.map_err(|e| {
-        emit(&format!("CODE-ERROR {}", e.reason()));
-        e.reason()
-    })?;
+    let ticket = short::resolve_target(target, emit, log).await?;
+
     log(&format!("code resolves to {ticket}"));
     quic_link::parse_ticket(&ticket).ok_or_else(|| "the code's ticket is not a node id".into())
 }

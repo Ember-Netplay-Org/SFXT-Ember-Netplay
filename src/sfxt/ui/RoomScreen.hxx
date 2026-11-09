@@ -78,6 +78,8 @@ struct NativeRoomView {
     bool canOpen = true, canLeave = false;
     // The room's code (or long ticket) to share; empty in a hub or before the host's bridge printed one.
     std::string code, status;
+    // A host's long ticket: why it is not a short code (the code service refused or did not answer), else "".
+    std::string codeNote;
     // In the room: what to do next in the game's own menus.
     std::string hint;
     // By seat, at most six (D9).

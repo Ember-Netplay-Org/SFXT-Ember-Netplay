@@ -132,7 +132,9 @@ stdin:  !public <version> <name> · !private · !impair <cfg> · close = leave
 ```
 `SEAT` names the bridge's own xlive (the host's is always seat 0); the hub, which serves every member, prints one per member.
 
-The ticket's addresses (PATH, 2026-11-09): with `--local` the bound 127.0.0.1 sockets; otherwise the host's loopback and private interface addresses (10/8, 172.16/12, 192.168/16, fc00::/7), IPv4 first, at most 8 (the sidecar's 511-character buffer), never a public one. A short code stores the same ticket, renewed with the addresses of the moment. A guest dials them and runs Iroh's address lookup as well (the relay), so a ticket from another network costs nothing.
+The ticket's addresses (PATH, 2026-11-09): with `--local` the bound 127.0.0.1 sockets; otherwise the host's loopback and private interface addresses (10/8, 172.16/12, 192.168/16, fc00::/7), at most 8 (the sidecar's 511-character buffer), never a public one. Their order (TICKET, 2026-11-09): the IPv4 then the IPv6 addresses of real interfaces, the one holding the default route first, then those of virtual adapters (WSL, Hyper-V, VMware, VirtualBox, Docker switches without the default route; tunnels and VPNs even with it) and loopback, IPv4 first; past 8, the virtual ones are what falls off. A short code stores the same ticket, renewed with the addresses of the moment. A guest dials them and runs Iroh's address lookup as well (the relay), so a ticket from another network costs nothing.
+
+`CODE-ERROR <r>` (TICKET, 2026-11-09): `short_busy` (the service answered 429 or 503: too many live codes, 16, or requests from this network address), `short_unavailable` (no usable answer), `short_unknown` (a guest's code has no record), `malformed`. A host prints it at most once and keeps storing (after 20 s, doubling to 5 min, or the service's `Retry-After`), then prints `CODE <c>` when a store succeeds; meanwhile it is shared by its ticket. A guest asks 3 times while the service is busy or unreachable, then prints it and exits. What happened (the HTTP status, or why it could not connect) goes to stderr as `room code: ...`.
 
 Bridge stderr (not parsed by the e2e verdict, read by people): `connected: <relay <url>|direct <ip:port>>, max_datagram_size <m>, rtt <r> ms` at connect (`guest connected: ...` on the host), then one `path to <peer>: <old> -> <relay <url>|direct <ip:port>>, rtt <n> ms (paths: <relay <url>|direct <ip:port>> <ms> ms, ...)` for every change of the path a connection sends on (the selected one starred), and `path to <peer>: opened|closed direct <ip:port>` as direct paths come and go (`quic_link::watch_paths`).
 
@@ -255,6 +257,7 @@ The battle plan (`PL` SlotMap):
 | `SFXT_BRIDGE_PORT` (B), `SFXT_LINK_PORT` (L) | 17000, B | xlive, sidecar, bridge args |
 | `SFXT_ROOM` | unset | sidecar at boot: `host`, `join:<ticket\|code>`, `hub` (spawn nothing; hub is external) |
 | `SFXT_BRIDGE_ARGS` | unset | extra args for the spawned bridge (`--local`) |
+| `SFXT_SHORT_SERVICE` | `https://ember.fraccie.be/s/v1/` | read by the bridge only (short.rs): its short code service. The bridge tests (tests/common, tests/legacy.rs) and e2e `machines` scenarios set it to `http://127.0.0.1:9/s/v1/`, nothing listening, so their hosts print `CODE-ERROR short_unavailable` and keep retrying; only mesh.rs `public_star` uses the real one (its last guest joins by the code). short.rs's unit tests pass their loopback stand-in directly |
 | `SFXT_BRIDGE_LOG` | 0 | sidecar: a number other than 0 tees the spawned bridge's stdout to `<data>\bridge.log` (e2e harness; SC2) |
 | `SFXT_SEAT` | unset | xlive HELLO.requestedSeat (hub only) |
 | `SFXT_IMPAIR`, `SFXT_IMPAIR_SEED` | unset | passed to the bridge as `--impair`/`--seed` |
@@ -1220,6 +1223,25 @@ game's own Online Battle for the first time: `NetworkMode -> OnlineBattle`).
   - `baseline-norule` (new ticket, no rule): a test PC guest dials DEV directly from the start (DEV's Private
     profile is off); a DEV guest of a test PC host starts on the relay (inbound blocked) and switches to direct.
   - `with-rule` and `final` (new ticket, the rule): direct from the connect line in both directions, rtt 0-1 ms.
+- **TICKET** (owner, 2026-11-09, from `D:\sfxt-re\tmp\e2e-runs\20261109-0509-m1-2pc-run3and4`): the host's ticket
+  listed DEV's Hyper-V Default Switch (WSL) address 172.28.176.1 before the LAN's 192.168.0.57, and the bridge printed
+  `CODE-ERROR short_unavailable`, so the room showed the long ticket and the sidecar said nothing on the room screen.
+- **Done (branch pkg/TICKET).**
+  - Why the code failed (most likely; the service's own counters are not visible from here): the service was up
+    (curl and the run's own `sfxt-bridge.exe` stored codes again at 06:24 local time); the bridge logs on DEV show
+    every host from 05:10 to 05:31 failing and every one from 05:38 succeeding, i.e. a limit that lapsed. ember-short refuses a store with 429 once one network address holds 16 live records (2 h each), and nginx
+    rate-limits `/s/` to 30 requests a minute; DEV and the test PC share the home address with the e2e hosts and every
+    package's `network` tests over real Iroh, each of which stored a fresh code. The bridge turned every non-2xx into
+    `short_unavailable`, gave up on the first failure and logged nothing, so the cause was not visible.
+  - `short.rs`: `short_busy` for 429/503, the HTTP status or connection error on stderr (`room code: the room code
+    service (ember.fraccie.be) answered 429 Too Many Requests, retry after 60 s (...)`), the host keeps trying and
+    prints `CODE` when it gets one (I5), a guest asks 3 times. One loop (`short::host_code`) for the native and the
+    legacy host. Unit tests against a loopback stand-in for the service (429 then 204, 503 then 404, no listener).
+  - `quic_link::Places` (netdev, the crate Iroh's netwatch already builds): the ticket's order in I5, so DEV's ticket
+    is now `<id>@192.168.0.57:p,172.28.176.1:p`.
+  - Room screen: a host without a code shows under its ticket why (busy, or the service cannot be reached) and that a
+    code replaces it once the service takes one (`NetCodeNote`); a joiner's status says the service is busy (try again
+    in a minute) or unreachable, and a code error before `LINK` no longer reads as "bridge too old".
 #### UNLOCK: the notices before the main menu, and deterministic e2e saves (from the 2-PC M1 run 3, 2026-11-09)
 - **Seen.** On a save's first run the main menu showed `ID_DLG_UNL_0011` ("A new title has been unlocked") right after
   `fastboot: main menu`; it took FLOW's Down, Down, Confirm and the host landed on Versus

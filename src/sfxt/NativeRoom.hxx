@@ -25,6 +25,7 @@ struct Inputs {
 	EmberNetMember self{};
 	std::vector<EmberNetMember> members; // EmberNet_Members, self included
 	std::string ticket;               // NetTicket: the host's room code once stored, else its ticket
+	std::string codeNote;             // NetCodeNote: why a host's ticket is not a code yet, "" otherwise
 	std::string netStatus;            // NetStatus
 	std::string blocked;              // why rooms may not be made or joined now (expiry), "" when they may
 	std::string warning;              // our server no longer serves this build (it still tries)

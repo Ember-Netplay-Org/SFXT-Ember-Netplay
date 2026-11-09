@@ -376,7 +376,7 @@ async fn public_star() {
         !local_route(),
         "set SFXT_TEST_ROUTE=public|relay (bridge-star-public.ps1)"
     );
-    let mut room = Room::host(&[]);
+    let mut room = Room::host_with_real_codes(&[]);
     let code = room
         .host
         .wait_line_within(BRIDGE_UP, |l| l.starts_with("CODE"));
