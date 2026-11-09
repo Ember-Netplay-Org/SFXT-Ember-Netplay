@@ -574,6 +574,40 @@ void FastBootPress(BYTE* manager) {
 	Log("fastboot: Start at the title (pad %d, device %d, press %d)", pad, static_cast<int>(entry[pad * kPadEntry / 4]), g_fastBootPress.Presses());
 }
 
+// SFXT_PRESS=1 (unattended tests): <data dir>\press.txt holds a hex button mask (each e2e instance has its own
+// SFXT_DATA_DIR); it is pressed on pad 0 for 6 frames and the file removed. No window focus needed. The file is looked
+// for by a thread of its own, four times a second (HITCH): the pad hook runs on the game thread in battles too, and a
+// file open there can stall. A press read waits until the game thread takes it; the file is read again only then.
+constexpr uint64_t kTestPressPending = 1ull << 32;
+bool TakeTestPress(DWORD& mask) {
+	static std::atomic<uint64_t> pending{0}; // kTestPressPending | mask, 0 when none
+	static const bool polling = [] {
+		const std::wstring path = getenv("SFXT_PRESS") ? instance::DataPath(L"press.txt") : std::wstring();
+		if (path.empty()) return false;
+		CloseHandle(CreateThread(nullptr, 0, [](void* arg) -> DWORD {
+			const std::wstring path = *static_cast<const std::wstring*>(arg);
+			delete static_cast<const std::wstring*>(arg);
+			for (;; Sleep(250)) {
+				if (pending.load()) continue;
+				FILE* f = _wfopen(path.c_str(), L"r");
+				if (!f) continue;
+				DWORD read = 0;
+				const bool ok = fscanf_s(f, "%lx", &read) == 1;
+				fclose(f);
+				DeleteFileW(path.c_str());
+				Log(ok ? "match: test press %08lx" : "match: test press file unreadable (%lx)", read);
+				if (ok) pending = kTestPressPending | read;
+			}
+		}, new std::wstring(path), 0, nullptr));
+		return true;
+	}();
+	if (!polling) return false;
+	const uint64_t taken = pending.exchange(0);
+	if (!taken) return false;
+	mask = static_cast<DWORD>(taken);
+	return true;
+}
+
 void __stdcall PadUpdateHook(BYTE* manager) {
 	g_padUpdate(manager);
 	auto* entry = reinterpret_cast<DWORD*>(manager);
@@ -600,19 +634,8 @@ void __stdcall PadUpdateHook(BYTE* manager) {
 	if (g_holdPads)
 		for (int i = 0; i < 4; ++i) memset(entry + i * kPadEntry / 4 + 1, 0, kPadEntry - 4);
 	FastBootPress(manager); // after the hold: the boot's press goes ahead while an early room (SFXT_ROOM) is open
-	// SFXT_PRESS=1 (unattended tests): <data dir>\press.txt holds a hex button mask (each e2e instance has its own
-	// SFXT_DATA_DIR); it is pressed on pad 0 for 6 frames and the file removed. No window focus needed.
-	static const bool pressFile = getenv("SFXT_PRESS") != nullptr;
-	static const std::wstring pressPath = instance::DataPath(L"press.txt");
-	static DWORD pressMask, pressFrames, pollFrame;
-	if (pressFile && !pressFrames && ++pollFrame % 15 == 0 && !pressPath.empty()) {
-		if (FILE* f = _wfopen(pressPath.c_str(), L"r")) {
-			if (fscanf_s(f, "%lx", &pressMask) == 1) pressFrames = 6;
-			fclose(f);
-			DeleteFileW(pressPath.c_str());
-			Log("match: test press %08lx", pressMask);
-		}
-	}
+	static DWORD pressMask, pressFrames;
+	if (!pressFrames && TakeTestPress(pressMask)) pressFrames = 6; // SFXT_PRESS (TakeTestPress)
 	PollOnlineSeat();
 	LobbyPressNow(entry); // before the room's and the test's presses: it reads the player's own moves first
 	NoticePressNow(entry); // after it: the notice's Confirm or Back is no cursor move of the player's
