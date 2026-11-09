@@ -71,6 +71,8 @@ class E2eFlowState {
     [int]$Matched                         # wait xN: matches so far
     [hashtable]$Lines = @{}               # log -> List[string], everything read so far
     [hashtable]$Cursor = @{}              # log -> index of the first line a wait may still match
+    [hashtable]$Floor = @{}               # log -> line count when the last press was written: waits match only after it
+    [hashtable]$WaitCursor = @{}          # log -> index after the last line a wait or emit matched (0 before any)
     [bool]$Launched
     [bool]$Killed
     [string]$Failure
@@ -243,7 +245,9 @@ function Expand-E2eVars([string]$text, [hashtable]$vars, [bool]$escape) {
 function New-E2eFlowState([int]$Instance, [E2eStep[]]$Steps) {
     $launch = [E2eStep]@{ Kind = [E2eStepKind]::Launch; TimeoutMs = $script:LaunchTimeoutMs; Source = "i$Instance"; Text = 'launch' }
     $state = [E2eFlowState]@{ Instance = $Instance; Steps = @($launch) + @($Steps) }
-    foreach ($log in $script:Logs) { $state.Lines[$log] = [System.Collections.Generic.List[string]]::new(); $state.Cursor[$log] = 0 }
+    foreach ($log in $script:Logs) {
+        $state.Lines[$log] = [System.Collections.Generic.List[string]]::new(); $state.Cursor[$log] = 0; $state.Floor[$log] = 0; $state.WaitCursor[$log] = 0
+    }
     return $state
 }
 
@@ -261,7 +265,9 @@ function Set-E2eStepFailed([E2eFlowState]$s, [E2eFlowRun]$run, [E2eStep]$step, [
 }
 
 # Wait and emit: the first match after the log's cursor (xN: the Nth). The cursor then moves past it, so steps on one
-# log match in order (a rematch's second XSessionStart is a new line, not the first one again).
+# log match in order (a rematch's second XSessionStart is a new line, not the first one again). Writing a press moves
+# every log's cursor to its end (Set-E2ePressFloor), so a wait after a press needs a line logged after that press: a
+# line from before it (a transition the press was meant to cause, logged earlier for another reason) does not count.
 function Find-E2eMatch([E2eFlowState]$s, [E2eStep]$step, [string]$pattern) {
     $lines = $s.Lines[$step.Log]
     $rx = [regex]::new($pattern)
@@ -270,11 +276,39 @@ function Find-E2eMatch([E2eFlowState]$s, [E2eStep]$step, [string]$pattern) {
         $m = $rx.Match($lines[$i])
         if (-not $m.Success) { continue }
         $s.Cursor[$step.Log] = $i + 1
+        $s.WaitCursor[$step.Log] = $i + 1
         $s.Matched++
         if ($s.Matched -ge $need) { return $m }
     }
     $s.Cursor[$step.Log] = $lines.Count
     return $null
+}
+
+function Read-E2eNewLines([E2eFlowState]$s, [E2eFlowIo]$io) {
+    foreach ($log in $script:Logs) { foreach ($l in $io.ReadNewLines($s.Instance, $log)) { $s.Lines[$log].Add($l) } }
+}
+
+# The press has just been written. What the logs hold now was logged before the game could take it: the sidecar takes
+# a press on its 15-frame poll and a transition it causes comes frames later. The IO's last look is taken first (a
+# remote instance reads its logs in the same round trip as the write, before it), so nothing logged before the press
+# reaches a later wait.
+function Set-E2ePressFloor([E2eFlowState]$s, [E2eFlowIo]$io) {
+    Read-E2eNewLines $s $io
+    foreach ($log in $script:Logs) {
+        $s.Floor[$log] = $s.Lines[$log].Count
+        if ($s.Cursor[$log] -lt $s.Floor[$log]) { $s.Cursor[$log] = $s.Floor[$log] }
+    }
+}
+
+# For a timed-out wait: how many lines before the last press match, which no longer count (the usual cause of a flow
+# that passed on stale lines before the floor existed). It counts from the last line a wait or emit matched on that
+# log: lines an earlier step used are not stale, only the ones the press skipped.
+function Get-E2eStaleMatches([E2eFlowState]$s, [E2eStep]$step, [string]$pattern) {
+    $rx = [regex]::new($pattern)
+    $lines = $s.Lines[$step.Log]
+    $n = 0
+    for ($i = $s.WaitCursor[$step.Log]; $i -lt $s.Floor[$step.Log]; $i++) { if ($rx.IsMatch($lines[$i])) { $n++ } }
+    return $n
 }
 
 # Advances one instance by at most one step. Returns $true when something happened (so the loop does not sleep).
@@ -287,7 +321,7 @@ function Step-E2eFlow([E2eFlowState]$s, [E2eFlowRun]$run) {
     $elapsed = $now - $s.StepStartMs
 
     if ($s.Launched -and -not $s.Killed) {
-        foreach ($log in $script:Logs) { foreach ($l in $io.ReadNewLines($s.Instance, $log)) { $s.Lines[$log].Add($l) } }
+        Read-E2eNewLines $s $io
         if (-not $io.Alive($s.Instance)) { Set-E2eStepFailed $s $run $step $elapsed 'the game exited'; return $true }
     }
 
@@ -330,7 +364,7 @@ function Step-E2eFlow([E2eFlowState]$s, [E2eFlowRun]$run) {
             }
             if (-not $s.PressWritten -and -not $pending) {
                 $mask = Expand-E2eVars $step.Mask $run.Vars $false
-                if ($null -ne $mask) { $io.WritePress($s.Instance, $mask); $s.PressWritten = $true }
+                if ($null -ne $mask) { $io.WritePress($s.Instance, $mask); $s.PressWritten = $true; Set-E2ePressFloor $s $io }
             }
         }
         ([E2eStepKind]::Shot) {
@@ -359,8 +393,14 @@ function Step-E2eFlow([E2eFlowState]$s, [E2eFlowRun]$run) {
         ([E2eStepKind]::Launch) { 'its env still needs ' + ((@($run.WantedVars | Where-Object { -not $run.Vars.ContainsKey($_) }) | ForEach-Object { "`${$_}" }) -join ', ') }
         ([E2eStepKind]::Press) { 'press.txt was not taken (the sidecar reads it when SFXT_PRESS=1)' }
         default {
-            if ($null -eq (Expand-E2eVars $step.Pattern $run.Vars $true)) { 'a variable it uses was never emitted' }
-            else { "matched $($s.Matched) of $($step.Count)" }
+            $pattern = Expand-E2eVars $step.Pattern $run.Vars $true
+            if ($null -eq $pattern) { 'a variable it uses was never emitted' }
+            else {
+                $text = "matched $($s.Matched) of $($step.Count)"
+                $stale = if ($step.Kind -ne [E2eStepKind]::Expect) { Get-E2eStaleMatches $s $step $pattern } else { 0 }
+                if ($stale) { $text += " after the last press ($stale matching line(s) before it do not count)" }
+                $text
+            }
         }
     }
     Set-E2eStepFailed $s $run $step $elapsed "timed out after $([int]($elapsed / 1000)) s: $why"
