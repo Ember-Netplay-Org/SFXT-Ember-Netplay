@@ -576,6 +576,7 @@ class E2eLiveIo : E2eFlowIo {
     }
 
     [string] Shot([int]$i, [string]$name) {
+        $this.ShotHow = ''
         $inst = $this.Instances[$i]
         $this.FindGame($inst)
         if (-not $inst.Game) { return $null }
@@ -583,6 +584,8 @@ class E2eLiveIo : E2eFlowIo {
         $path = Join-Path $inst.Data ('shots\{0:d2}-{1}.png' -f $inst.Shots, $name)
         $how = Save-GameShot -ProcessId $inst.Game.Id -Path $path
         if (-not $how) { return $null }
+        if ($how -like '*-blank') { $this.Report("instance $i`: $(Split-Path $path -Leaf) is all black ($how)") }
+        $this.ShotHow = $how
         return $path
     }
 

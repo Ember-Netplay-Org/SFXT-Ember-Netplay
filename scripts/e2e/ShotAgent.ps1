@@ -12,18 +12,19 @@ can minimise the fullscreen game, which is why each shot no longer starts its ow
 A request is <Queue>\<id>.req, JSON { "pid": <game pid>, "path": "<png>" }, written whole and renamed into place. The
 agent saves the picture (Save-GameShot -NoFocus) and answers <Queue>\<id>.done with how it was taken ('print',
 'duplicate', 'screen', with '-blank' when all black), 'none', or 'error <message>'. It writes <Queue>\agent.pid when
-ready, logs to <Queue>\agent.log, and exits when <Queue>\stop appears, the queue folder goes, or after MaxMinutes.
+ready, logs to -Log (default <Queue>\agent.log; TestPc.psm1 passes <data>\shot-agent.log, which comes back with the
+run's data), and exits when <Queue>\stop appears, the queue folder goes, or after MaxMinutes.
 #>
 param(
     [Parameter(Mandatory)][string]$Queue,
+    [string]$Log = (Join-Path $Queue 'agent.log'),
     [int]$MaxMinutes = 240
 )
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'GameWindow.psm1')
-New-Item -ItemType Directory -Force $Queue | Out-Null
-$log = Join-Path $Queue 'agent.log'
+New-Item -ItemType Directory -Force $Queue, (Split-Path $Log) | Out-Null
 function Write-AgentLog([string]$Line) {
-    try { Add-Content -LiteralPath $log -Value "$((Get-Date).ToString('HH:mm:ss.fff')) $Line" } catch { }   # the run folder may be gone
+    try { Add-Content -LiteralPath $Log -Value "$((Get-Date).ToString('HH:mm:ss.fff')) $Line" } catch { }   # the run folder may be gone
 }
 function Write-Whole([string]$Path, [string]$Text) {
     [IO.File]::WriteAllText("$Path.tmp", $Text); [IO.File]::Move("$Path.tmp", $Path, $true)
