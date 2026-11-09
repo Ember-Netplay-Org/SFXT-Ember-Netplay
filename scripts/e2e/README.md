@@ -6,9 +6,10 @@ run needs the game install and a logged-on desktop. The harness's own tests need
 `scripts\test.ps1 -Label script` runs `SfxtE2eVerdict` and `SfxtE2eHarness`.
 
 ```
-scripts\e2e\Invoke-E2e.ps1 -Scenario two-hub                       # newest dist\sfxt-ember-*.zip
-scripts\e2e\Invoke-E2e.ps1 -Scenario two-rollback -Cell 100-10-3 -Package dist\sfxt-ember-1.0.0.zip
-scripts\e2e\Invoke-E2e.ps1 -Scenario two-hub -DryRun               # folders and sfxt.env only, nothing starts
+scripts\e2e\Invoke-E2e.ps1 -Scenario room-hub                      # newest dist\sfxt-ember-*.zip
+scripts\e2e\Invoke-E2e.ps1 -Scenario room-four -Cell 50-10-1 -Package dist\sfxt-ember-1.0.0.zip
+scripts\e2e\Invoke-E2e.ps1 -Scenario boot-pc                       # one game on the test PC: boot, DLC, main menu
+scripts\e2e\Invoke-E2e.ps1 -Scenario room-hub -DryRun              # folders and sfxt.env only, nothing starts
 scripts\e2e\Test-E2eVerdict.ps1 -Run out\e2e\<run>                 # judge a run folder again
 ```
 
@@ -23,7 +24,13 @@ interactive desktop).
 | `Verdict.psm1`, `Test-E2eVerdict.ps1` | The TEST_PLAN §4.3 verdict, a pure function of the I10 logs. |
 | `GameWindow.psm1` | The game windows by pid: find, tile 2x2, take pictures (PrintWindow, else DXGI desktop duplication, else the screen), type keys. |
 | `ShotAgent.ps1` | The test PC's pictures: one agent per remote instance in the console session takes each `shot` the moment it is asked (TestPc.psm1). |
-| `matrix.json` | The scenarios (§5.1 with D7), the cells (§4.2), the common env and the preflight steps. |
+| `matrix.json` | The scenarios, the cells (§4.2), the common env and the preflight steps. |
+
+The scenarios of the game's own online flow (two-hub through m3-2pc-imp: its menus, its Endless lobby, the native
+netcode and GGPO on its online battle) went with that flow (`docs/design/online/PIVOT_SF4_STYLE.md`). What is left
+boots games and seats them in an Ember room (`boot-pc`, `room-hub`, `room-four`, `room-pc`); the battle scenarios come back
+with the room's matches (packages START and GGPO-V: room, forced Versus on GGPO, back to the room), on the same harness
+and verdict.
 
 ## A run
 
@@ -60,7 +67,7 @@ interactive desktop).
   Everything stays inside E2H's folders (§5).
 - **Flow steps.** Two steps were added to wait/press/emit/shot:
   - `expect`, an order-free wait. The DllMain lines' order is not fixed.
-  - `kill`, for the drop and host-quit scenarios. Without it, M2 would have to change the harness.
+  - `kill`, for the drop scenarios.
 - **Label.** TEST_PLAN §5.7 says `unit`; D16 says `script`. The tests use `script`.
 - **Reports stay on.** TEST_PLAN §5.2 set `SFXT_REPORTS=0`. The owner wants every dump, so e2e instances report
   like a player's build, and the verdict also fails on any `*.dmp` left in the data folder or in
@@ -78,17 +85,14 @@ interactive desktop).
   Fight scene's 10th frames, which the verdict reads from the sidecar's `scene: frame <f> -> <class>` lines (a
   line after a rollback replaces the later ones); with no scene line it falls back to every 10th frame. The
   instances must name each battle with the same I8 key (`battle <n> sum key`).
-- **ch3 inputs (D21).** The sidecar logs `ch3_inputs -1` (xlive, not the sidecar, sees the VDP records), so the
-  verdict takes xlive's `traffic ... ch3_inputs <n>` count, which runs over the process: a gate of 0 when the
-  instance played GGPO battles only, info when it also played native ones, and `validity` with no traffic line. The
-  records of the seconds after the last traffic line (every 10 s) are not in it.
+- **ch3 inputs (D21).** Gone with the game's netcode: xlive's sockets reach no one, so no game input record can be
+  sent, and the summary's `ch3_inputs` stays -1. The verdict reads nothing from `xlive.log` any more.
 - **Bridge STATS per origin.** I7 applies a rule at its origin bridge, so each bridge's STATS are judged by the
   rules whose origin is that bridge's seat (`i<n> bridge` = seat n; the hub answers for `*`). A seat with an
   impairing rule and no STATS fails `seat <n> bridge stats`. One STATS line counts every link of its bridge, so a
   rule for one target seat (`0:delay=150`) gets a delay/loss band only with two members; with more it is info.
 - **asym-150.** "One member 150 ms, the others 0", both directions through `to=` rules on the others (TEST_PLAN
-  §4.2 and §5.5), per player count: it runs in `two-rollback`, `three-rollback-spect` and `four-rollback`. At two
-  members it is the same as 150 ms everywhere by construction; it stays there knowingly as that duplicate.
+  §4.2 and §5.5). At two members it is the same as 150 ms everywhere by construction.
 - **Seats.** The hub seats instance n at n (`SFXT_SEAT`). In bridge mode the verdict uses the `online: seat`
   line and otherwise assumes join order equals instance order.
 - **I10 seat lists** (`machines <seats> spectators <seats>`) have no fixed format in the plan. The verdict reads
@@ -101,7 +105,7 @@ interactive desktop).
 - **First start and saves (UNLOCK, `docs/design/online/NOTICES.md`).** Every instance has its own Documents folder
   (`SFXT_DOCUMENTS=instance`: `<data>\documents`), filled before the launch from the save seed (`matrix.json`
   `saveSeed.dir`, or `-SaveSeed <dir>`), so every run starts from the same save, past the first start and its
-  notices. `-SaveSeed none` starts from no save: the game's first start, which FLOW answers when the instance hosts or
-  joins at boot (`notice:` lines). `Save-E2eSeed.ps1 -Run <run>` keeps such a run's Documents as the new seed.
+  notices. `-SaveSeed none` starts from no save: the game's first start (its notices are answered only while the room's
+  match walks the main menu, Match.cxx). `Save-E2eSeed.ps1 -Run <run>` keeps such a run's Documents as the new seed.
 - **Guide shots.** The `shot` step and `GameWindow.psm1` are the in-game picture side that the SHOTS todo reuses
   for the guides.

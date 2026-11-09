@@ -1,0 +1,65 @@
+# The game's xlive call order from boot to the main menu and on to its exit, from the XLLN host trace (TRACE_SPEC §2;
+# xlln-debug-1.log line numbers as l.<n>), written as the xlive.log Ember's xlive.dll would write for it (BUILD_PLAN
+# I10). This is what the offline game and an Ember room's forced Versus still call: the trace's Endless lobby and its
+# sessions were the game's online flow, which is gone (PIVOT_SF4_STYLE.md), so only one guard of it stays below.
+# Replayed by SfxtXliveTraceReplay (tests/xlive/trace_replay_test.cxx), which explains the rules; in short:
+#   [<ms>] xlive: <line>   one call the game makes, or (link) a line no call makes; must be logged exactly
+# The ms are the replay's fake clock, chosen to keep the trace's order; the trace gives line numbers, not times. Handles
+# (0x1000, E3000001) are names bound by the line that returns them. The instance is seated in a room (SFXT_ROOM at
+# boot), as an e2e member is.
+#
+# Not replayed: calls xlive does not answer in the core (XHV, achievements, content, protected data, XLiveRender), and
+# the per-frame polls that log nothing (XSocketAccept with no peer, XUserGetSigninState after the first, RecvFrom).
+# Boot (GUEST_TRACE §3.1, the same on the host): XD's DllMain brings the link up in XLiveInitializeEx (D24).
+[0] xlive: XLiveInitializeEx -> 0
+[0] xlive: link up
+[0] xlive: link seat 0 1
+[0] xlive: XNotifyCreateListener 0xef -> E3000001
+[0] xlive: XNotifyCreateListener 0xa7 -> E3000002
+[240] xlive: XNetStartup size 13 dgram 8 stream 16 -> 0
+[240] xlive: XWSAStartup 0x202 -> 0
+[240] xlive: XOnlineStartup -> 0
+# l.207: SIGNINCHANGED and LIVE_CONNECTIONCHANGED, once (D14).
+[1150] xlive: XNotifyGetNext E3000002 id 0x0000000a param 0x1 -> 1
+[1150] xlive: XNotifyGetNext E3000002 id 0x02000001 param 0x1510f0 -> 1
+[1180] xlive: XUserGetSigninState 0 -> 2
+[1180] xlive: XUserSetContext 0 0x8001 0 -> 0
+[1180] xlive: XUserSetContext 0 0x0 1 -> 0
+[1180] xlive: XUserSetContext 0 0x1 1 -> 0
+[1310] xlive: XUserSetContext 0 0x0 0 -> 0
+
+# Title Start: the LIVE bring-up (l.330-350; GUEST_TRACE §3.2): VDP :1002 (blocking), VDP :1000, TCP :1000 with
+# NODELAY listening 16, UDP :1001 with SO_BROADCAST, then the title address and the name for the JoinRequest.
+[7330] xlive: XUserGetSigninInfo 0 flags 1 xuid 0x00090000e2e00000 -> 0
+[7330] xlive: XUserGetSigninInfo 0 flags 2 xuid 0x1000100010001000 -> 0
+[7330] xlive: XUserCheckPrivilege 0 252 1 -> 0
+[7350] xlive: XSocketCreate type 2 protocol 254 -> 0x1000
+[7350] xlive: XSocketBind 0x1000 port 1002 -> 0
+[7350] xlive: XSocketCreate type 2 protocol 254 -> 0x1004
+[7350] xlive: XSocketBind 0x1004 port 1000 -> 0
+[7350] xlive: XSocketCreate type 1 protocol 6 -> 0x1008
+[7350] xlive: XSocketBind 0x1008 port 1000 -> 0
+[7350] xlive: XSocketListen 0x1008 port 1000 backlog 16 -> 0
+[7350] xlive: XSocketCreate type 2 protocol 17 -> 0x100c
+[7350] xlive: XSocketBind 0x100c port 1001 -> 0
+[7351] xlive: XUserGetName 0 "E2E-0" -> 0
+[7351] xlive: XUserGetXUID 0 0x00090000e2e00000 -> 0
+[7351] xlive: XNetGetTitleXnAddr -> 0x66
+# The main menu's presence.
+[10300] xlive: XUserSetContext 0 0x0 1 -> 0
+
+# Should the game still reach its Endless Create (the main menu's online item opens the Ember room instead), the
+# session calls fail before they run and the game gives the op up (ApiSession.cxx).
+[22000] xlive: XSessionCreate flags 0x0000002f public 5 private 1 host 1 -> 1627
+[22000] xlive: XSessionSearchEx proc 3 results 10 -> 1627
+
+# The game quits (§2.8): the four title sockets closed, then the online and network cleanup and the listeners.
+[90100] xlive: XSocketClose 0x1000 -> 0
+[90100] xlive: XSocketClose 0x1004 -> 0
+[90100] xlive: XSocketClose 0x1008 -> 0
+[90100] xlive: XSocketClose 0x100c -> 0
+[90100] xlive: XOnlineCleanup -> 0
+[90100] xlive: XWSACleanup -> 0
+[90100] xlive: XNetCleanup -> 0
+[90200] xlive: XCloseHandle E3000002 -> 1
+[90200] xlive: XCloseHandle E3000001 -> 1

@@ -1,7 +1,0 @@
-[12] xlive: XLiveInitializeEx -> 0
-[40] xlive: XNetGetTitleXnAddr -> 0x66
-[900] xlive: XSessionSearchEx proc 0 results 1 -> 997
-[1200] xlive: XSessionJoinRemote count 1 -> 997
-[3000] xlive: XSessionStart -> 997
-[3500] xlive: XSessionEnd -> 997
-[9000] xlive: traffic tcp_tx 12000 tcp_rx 11000 vdp_tx 400 vdp_rx 380 ch3_inputs 0

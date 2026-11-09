@@ -2,7 +2,7 @@
 // LIVE_CONNECTIONCHANGED once, on the first XNotifyGetNext; the area mask filters; the message filter picks by id; the
 // queue keeps order; XCloseHandle frees Ember handles, refuses INVALID_HANDLE_VALUE quietly and passes every other
 // handle to the compat stub, as XEnumerate does.
-#include "session_peer.hxx"
+#include "user_peer.hxx"
 #include "test_support.hxx"
 
 #include <vector>
@@ -54,9 +54,9 @@ void StartupMessagesOnce(Peer& peer) {
 		CHECK(Drain(system).empty());
 
 		// The queue for the invite path: by area, in order.
-		peer.sessions().Notify(kNotifyFriendAdded, 5);
-		peer.sessions().Notify(kNotifyLiveInviteAccepted, 0);
-		peer.sessions().Notify(kNotifyFriendRemoved, 6);
+		peer.users().Notify(kNotifyFriendAdded, 5);
+		peer.users().Notify(kNotifyLiveInviteAccepted, 0);
+		peer.users().Notify(kNotifyFriendRemoved, 6);
 		std::vector<Message> friends = Drain(friendsOnly);
 		CHECK_EQ(friends.size(), size_t{2});
 		CHECK_EQ(friends[0].id, kNotifyFriendAdded);
@@ -67,7 +67,7 @@ void StartupMessagesOnce(Peer& peer) {
 		CHECK_EQ(all[1].id, kNotifyLiveInviteAccepted);
 
 		// A listener nobody drains stays bounded.
-		for (int i = 0; i < 1000; ++i) peer.sessions().Notify(kNotifyMuteListChanged, i);
+		for (int i = 0; i < 1000; ++i) peer.users().Notify(kNotifyMuteListChanged, i);
 		std::vector<Message> bounded = Drain(init);
 		CHECK_EQ(bounded.size(), kMaxQueuedNotifications);
 		CHECK_EQ(bounded.back().param, ULONG_PTR{999});
@@ -75,7 +75,7 @@ void StartupMessagesOnce(Peer& peer) {
 		CHECK(api::XCloseHandle(system));
 		CHECK(!api::XCloseHandle(system));
 		CHECK_EQ(GetLastError(), DWORD{ERROR_INVALID_HANDLE});
-		peer.sessions().Notify(kNotifySigninChanged, 1);
+		peer.users().Notify(kNotifySigninChanged, 1);
 		CHECK(Drain(system).empty());
 		CHECK(api::XCloseHandle(init));
 		CHECK(api::XCloseHandle(friendsOnly));
@@ -140,9 +140,9 @@ void HandlesRoute(Peer& peer) {
 
 void HandleNumbersWrapAndSkipOpenOnes() {
 	HandleTable table;
-	HANDLE first = table.Allocate(HandleKind::Session);
+	HANDLE first = table.Allocate(HandleKind::Listener);
 	CHECK_EQ(reinterpret_cast<uintptr_t>(first), uintptr_t{kHandleTag | 1});
-	CHECK(table.KindOf(first) == HandleKind::Session);
+	CHECK(table.KindOf(first) == HandleKind::Listener);
 	HANDLE second = table.Allocate(HandleKind::Listener);
 	CHECK(table.KindOf(second) == HandleKind::Listener);
 	CHECK(table.Free(first));

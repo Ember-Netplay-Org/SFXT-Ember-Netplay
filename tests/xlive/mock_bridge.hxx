@@ -1,6 +1,5 @@
 // An I2 server on real loopback sockets, written from the spec (BUILD_PLAN §2 I2), for LinkTransport's tests: it
-// accepts xlives on TCP 127.0.0.1:L, decodes what they send through the codec, and answers on UDP 127.0.0.1:L. It has
-// no room logic of its own (FakeHub has that): a test reads the frames a client sent and scripts every answer, and
+// accepts xlives on TCP 127.0.0.1:L and decodes what they send through the codec. It has no room logic of its own (FakeHub has that): a test reads the frames a client sent and scripts every answer, and
 // can stall the reads, drop every connection (the bridge exited) and listen again on the same port.
 //
 // One thread polls the sockets; a test calls the rest from its own thread. Every getter returns a copy taken under
@@ -25,14 +24,9 @@
 
 namespace xlive::mock {
 
-struct ReceivedDatagram {
-	link::Datagram datagram;
-	uint16_t fromPort = 0;   // the sender's UDP port on 127.0.0.1
-};
-
 class MockBridge {
 public:
-	// Listens on 127.0.0.1:port for TCP and UDP; port 0 picks one that is free for both.
+	// Listens on 127.0.0.1:port; port 0 picks a free one.
 	explicit MockBridge(uint16_t port = 0) {
 		WSADATA wsa;
 		WSAStartup(MAKEWORD(2, 2), &wsa);
@@ -58,7 +52,6 @@ public:
 		std::lock_guard<std::mutex> hold(lock_);
 		for (auto& client : clients_) Abort(*client);
 		CloseSocket(listener_);
-		CloseSocket(udp_);
 		cv_.notify_all();
 	}
 
@@ -80,7 +73,6 @@ public:
 	void Stall(bool stalled) { stalled_ = stalled; }
 	// The receive buffer of connections accepted from now on; small makes a stall bite sooner.
 	void SetReceiveBuffer(int bytes) { receiveBuffer_ = bytes; }
-	void SetRegisterEcho(bool echo) { echo_ = echo; }
 
 	size_t clients() const {
 		std::lock_guard<std::mutex> hold(lock_);
@@ -92,31 +84,10 @@ public:
 		return client < clients_.size() ? clients_[client]->frames : std::vector<link::Frame>{};
 	}
 
-	// Every TCP_DATA byte a client sent on one connection, in order.
-	std::vector<uint8_t> TcpBytes(size_t client, uint32_t conn) const {
-		std::lock_guard<std::mutex> hold(lock_);
-		if (client >= clients_.size()) return {};
-		auto it = clients_[client]->tcp.find(conn);
-		return it == clients_[client]->tcp.end() ? std::vector<uint8_t>{} : it->second;
-	}
-
-	size_t TcpByteCount(size_t client, uint32_t conn) const {
-		std::lock_guard<std::mutex> hold(lock_);
-		if (client >= clients_.size()) return 0;
-		auto it = clients_[client]->tcp.find(conn);
-		return it == clients_[client]->tcp.end() ? 0 : it->second.size();
-	}
-
 	bool Closed(size_t client) const {
 		std::lock_guard<std::mutex> hold(lock_);
 		return client < clients_.size() && clients_[client]->closed;
 	}
-
-	std::vector<ReceivedDatagram> Datagrams() const {
-		std::lock_guard<std::mutex> hold(lock_);
-		return datagrams_;
-	}
-
 
 	bool WaitClients(size_t n, uint32_t timeoutMs) const {
 		return WaitUntil([&] { return clients_.size() >= n; }, timeoutMs);
@@ -128,22 +99,10 @@ public:
 		}, timeoutMs);
 	}
 
-	bool WaitTcpBytes(size_t client, uint32_t conn, size_t n, uint32_t timeoutMs) const {
-		return WaitUntil([&] {
-			if (client >= clients_.size()) return false;
-			auto it = clients_[client]->tcp.find(conn);
-			return it != clients_[client]->tcp.end() && it->second.size() >= n;
-		}, timeoutMs);
-	}
-
 	bool WaitClosed(size_t client, uint32_t timeoutMs) const {
 		return WaitUntil([&] {
 			return client < clients_.size() && clients_[client]->closed;
 		}, timeoutMs);
-	}
-
-	bool WaitDatagrams(size_t n, uint32_t timeoutMs) const {
-		return WaitUntil([&] { return datagrams_.size() >= n; }, timeoutMs);
 	}
 
 	// Sends one b→x frame (blocking, from the test's thread). False if it does not encode or the client is gone.
@@ -170,16 +129,6 @@ public:
 		if (s != INVALID_SOCKET) shutdown(s, SD_SEND);
 	}
 
-	// A b→x datagram to a client's UDP port, from the bridge's own port (the only source xlive accepts).
-	void SendDatagram(uint16_t toPort, const link::Datagram& datagram) {
-		std::vector<uint8_t> bytes;
-		link::EncodeDatagram(datagram, bytes);
-		sockaddr_in to = Loopback(toPort);
-		std::lock_guard<std::mutex> hold(lock_);
-		sendto(udp_, reinterpret_cast<const char*>(bytes.data()), static_cast<int>(bytes.size()), 0,
-			reinterpret_cast<const sockaddr*>(&to), sizeof to);
-	}
-
 	static sockaddr_in Loopback(uint16_t port) {
 		sockaddr_in a{};
 		a.sin_family = AF_INET;
@@ -201,7 +150,6 @@ private:
 		bool closed = false;
 		std::vector<uint8_t> inbox;
 		std::vector<link::Frame> frames;
-		std::map<uint32_t, std::vector<uint8_t>> tcp;
 	};
 
 	static void CloseSocket(SOCKET& s) {
@@ -224,7 +172,6 @@ private:
 
 	bool Bind() {
 		SOCKET tcp = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-		SOCKET udp = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
 		BOOL exclusive = TRUE;
 		setsockopt(tcp, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char*>(&exclusive), sizeof exclusive);
 		if (receiveBuffer_ > 0) {
@@ -234,19 +181,14 @@ private:
 		sockaddr_in at = Loopback(port_);
 		int size = sizeof at;
 		bool ok = bind(tcp, reinterpret_cast<const sockaddr*>(&at), sizeof at) == 0 &&
-			getsockname(tcp, reinterpret_cast<sockaddr*>(&at), &size) == 0 &&
-			bind(udp, reinterpret_cast<const sockaddr*>(&at), sizeof at) == 0 && listen(tcp, 8) == 0;
+			getsockname(tcp, reinterpret_cast<sockaddr*>(&at), &size) == 0 && listen(tcp, 8) == 0;
 		if (!ok) {
 			closesocket(tcp);
-			closesocket(udp);
 			return false;
 		}
-		u_long nonblocking = 1;
-		ioctlsocket(udp, FIONBIO, &nonblocking);
 		std::lock_guard<std::mutex> hold(lock_);
 		port_ = ntohs(at.sin_port);
 		listener_ = tcp;
-		udp_ = udp;
 		return true;
 	}
 
@@ -259,7 +201,6 @@ private:
 			{
 				std::lock_guard<std::mutex> hold(lock_);
 				if (listener_ != INVALID_SOCKET) FD_SET(listener_, &read);
-				if (udp_ != INVALID_SOCKET) FD_SET(udp_, &read);
 				if (!stalled_) {
 					for (auto& client : clients_) {
 						if (client->closed || read.fd_count >= FD_SETSIZE) continue;
@@ -280,7 +221,6 @@ private:
 					clients_.push_back(std::move(client));
 				}
 			}
-			if (FD_ISSET(udp_, &read)) ReadDatagrams(buffer);
 			for (Client* client : polled) {
 				if (FD_ISSET(client->socket, &read)) ReadClient(*client, buffer);
 			}
@@ -304,35 +244,9 @@ private:
 				link::Direction::ToBridge, frame, consumed);
 			if (status != link::DecodeStatus::Ok) break;   // NeedMore; a bad frame stays and shows up as no frame
 			used += consumed;
-			if (const auto* data = std::get_if<link::TcpData>(&frame)) {
-				auto& bytes = client.tcp[data->conn];
-				bytes.insert(bytes.end(), data->bytes.begin(), data->bytes.end());
-				// The bytes are kept by connection; the frame itself is kept without them, so megabyte tests stay
-				// small.
-				client.frames.push_back(link::Frame{link::TcpData{data->conn, {}}});
-				continue;
-			}
 			client.frames.push_back(std::move(frame));
 		}
 		client.inbox.erase(client.inbox.begin(), client.inbox.begin() + static_cast<std::ptrdiff_t>(used));
-	}
-
-	void ReadDatagrams(std::vector<uint8_t>& buffer) {
-		for (;;) {
-			sockaddr_in from{};
-			int fromSize = sizeof from;
-			int n = recvfrom(udp_, reinterpret_cast<char*>(buffer.data()), static_cast<int>(buffer.size()), 0,
-				reinterpret_cast<sockaddr*>(&from), &fromSize);
-			if (n < 0) return;
-			ReceivedDatagram received;
-			received.fromPort = ntohs(from.sin_port);
-			if (!link::DecodeDatagram(buffer.data(), static_cast<size_t>(n), received.datagram)) continue;
-			if (received.datagram.kind == link::DatagramKind::Register && echo_) {
-				sendto(udp_, reinterpret_cast<const char*>(buffer.data()), n, 0, reinterpret_cast<const sockaddr*>(&from),
-					fromSize);
-			}
-			datagrams_.push_back(std::move(received));
-		}
 	}
 
 	mutable std::mutex lock_;
@@ -340,13 +254,10 @@ private:
 	std::thread thread_;
 	std::atomic<bool> running_{false};
 	std::atomic<bool> stalled_{false};
-	std::atomic<bool> echo_{true};
 	std::atomic<int> receiveBuffer_{0};
 	uint16_t port_ = 0;
 	SOCKET listener_ = INVALID_SOCKET;
-	SOCKET udp_ = INVALID_SOCKET;
 	std::vector<std::unique_ptr<Client>> clients_;   // by accept order since construction, closed ones included
-	std::vector<ReceivedDatagram> datagrams_;
 };
 
 } // namespace xlive::mock

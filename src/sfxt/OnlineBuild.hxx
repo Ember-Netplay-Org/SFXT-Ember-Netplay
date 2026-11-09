@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-// Addresses the native online flow needs, per SFTK.exe build (BUILD_PLAN §3 SC1). A table keyed by Build::name, so
+// Addresses the sidecar's instance, battle, boot and notice code needs, per SFTK.exe build (BUILD_PLAN §3 SC1). A table keyed by Build::name, so
 // System.cxx's positional Build table stays as it is; SC2 reads it, and RX2's corrections land here. VAs at the
 // preferred base 0x400000 (Rebase them). No Windows or game includes: the unit tests read it as plain data.
 namespace sfxt {
@@ -15,13 +15,8 @@ struct OnlineBuild {
 	// The imm8 of the `push 1` (bytes 6A 01 at this - 1) that picks the save's user: 1 the signed-in XUID, 2 the
 	// offline one (0x1000100010001000), which keeps one save whatever XUID xlive reports.
 	uintptr_t saveXuidPush;
-	// Input::Director's primary vftable; the director's data D is *(director + 0x54) (BATTLE_INPUT, I9).
+	// Input::Director's primary vftable; the director's data D is *(director + 0x54) (BATTLE_INPUT).
 	uintptr_t inputDirectorVftable;
-	// Input::Director round reset (stdcall D, key; ret 8), message handler (stdcall D, msg; ret 8) and the
-	// spectator/replay stream writer (D2).
-	uintptr_t inputRoundReset, inputMessage, inputStreamWrite;
-	// The computer rank global (u32: 0 not benchmarked, 1 "A" .. 5 "E"), read by the Online Battle item.
-	uintptr_t computerRank;
 	// Fast boot (FB, FAST_BOOT.md §6): Advertise::Title vf38, the wait for Start once a user is signed in (thiscall
 	// title, slot; ret 4); the jle of titleWait's attract countdown (fastboot::FreezeCountdown); the dialog manager's
 	// open (thiscall, 12 stack args, ret 30h, the second a std::string* dialog id).
@@ -30,13 +25,7 @@ struct OnlineBuild {
 	// std::vector<Device*>), and the pad manager's assign (usercall eax manager, ecx menu pad, stack device; ret 4),
 	// which PadPressed calls when an unassigned device presses. At the first title no pad has a device yet.
 	uintptr_t padDevices, padAssign;
-	// Room to lobby (FLOW, LobbyFlow.hxx): OnlineBattle::MenuEvent's poll task (thiscall MenuEvent, a2; ret 4; runs
-	// every frame the ONLINE BATTLE menu exists), the vftable of its IListener at MenuEvent+0x84 (vf3 Search Endless,
-	// vf4 Create Endless, vf10 join search result i; thiscall listener, arg; ret 4), the save data manager's getter
-	// (cdecl, no arguments; the save data at manager+0x10, its Endless search settings at +0x6C and create settings
-	// at +0x7C) and the SessionSystem_XLive getter (cdecl; its SessionFinder at +0x16D0, whose vf7 returns the results
-	// vector). 0 = not ported: the sidecar does not take the player to the lobby on that build.
-	uintptr_t menuEventPoll, menuListenerVftable, saveDataManager, sessionSystem;
+
 	// The replay recorder (REPLAY, Sidecar.cxx ForEachExtra): the global that holds the Battle::ReplayIO singleton
 	// (shared_ptr {object, count}), ReplayIO's vftable, the vftable of the run-length codec each of its per-slot,
 	// per-round streams writes through, and Battle::Replay::Director's primary vftable. 0 = not ported.

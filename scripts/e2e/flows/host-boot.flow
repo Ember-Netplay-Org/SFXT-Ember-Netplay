@@ -1,0 +1,15 @@
+# One game alone on the test PC (scenario boot-pc): boot (fast boot), the main menu, and the Ember room it hosts at
+# boot (SFXT_ROOM=host), with a picture at each known screen (ShotAgent.ps1). The pictures are written to
+# i<n>\data\shots and checked by hand: each shot step's detail says how it was taken ('print-blank' etc. when all
+# black), and nothing fails on a black one. Ember's xlive mounts the install's DLC packs on the way (`content: <n>
+# packages`), so every character is there.
+
+emit   ticket sidecar 'online: room ticket (\S+)'                 60s
+wait   sidecar 'fastboot: main menu after'                        90s
+expect sidecar 'online: seat \d+ gen \d+ ina'                     60s
+expect xlive   'content: \d+ packages in'                         60s
+wait   sidecar 'menu: the main menu takes input'                  60s
+press  0x0 x16
+shot   main-menu
+press  0x0 x16
+shot   main-menu-idle

@@ -73,7 +73,7 @@ void HostThenSeated() {
 	v = room.View(in);
 	CHECK(v.phase == NativePhase::InRoom);
 	CHECK_EQ(v.code, std::string("7K3M0X1RT9PZ"));
-	CHECK_EQ(v.hint, std::string("Now open LIVE Battle > Online Battle > Endless"));
+	CHECK_EQ(v.hint, std::string("The host starts the match from this room"));
 	CHECK_EQ(v.status, std::string("2 of 6 in the room"));
 	CHECK_EQ(v.members.size(), size_t{2});
 	CHECK(v.members[0].self && v.members[0].host);

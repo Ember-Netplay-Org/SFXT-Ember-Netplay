@@ -45,14 +45,6 @@ private:
 	EmberNet_SessionStartsFn sessionStarts_ = nullptr;
 };
 
-// SFXT_NATIVE_ONLINE (D15): on by default when Ember's xlive answers (version > 0); "0" turns it off.
-bool NativeOnlineEnabled(const char* nativeOnlineEnv, int emberNetVersion);
-
-// What the main menu's online item does (D15, D10): the game's own online flow only for an instance that already has
-// a seat in an Ember room, so its Search can only find that room's host. Otherwise the room overlay opens first.
-enum class OnlineItem { Native, RoomOverlay };
-OnlineItem ChooseOnlineItem(const char* nativeOnlineEnv, int emberNetVersion, bool seated);
-
 // "a.b.c.d" of an I1 IN_ADDR as EmberNet hands it (network order in memory: 00 00 g s+1).
 std::string FormatIna(unsigned ina);
 

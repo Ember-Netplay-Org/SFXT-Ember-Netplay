@@ -65,14 +65,6 @@ int EmberNetClient::PortBase() { return Resolve() ? portBase_() : 0; }
 
 int EmberNetClient::SessionStarts() { return Resolve() ? sessionStarts_() : 0; }
 
-bool NativeOnlineEnabled(const char* nativeOnlineEnv, int emberNetVersion) {
-	return emberNetVersion > 0 && !(nativeOnlineEnv && !strcmp(nativeOnlineEnv, "0"));
-}
-
-OnlineItem ChooseOnlineItem(const char* nativeOnlineEnv, int emberNetVersion, bool seated) {
-	return NativeOnlineEnabled(nativeOnlineEnv, emberNetVersion) && seated ? OnlineItem::Native : OnlineItem::RoomOverlay;
-}
-
 std::string FormatIna(unsigned ina) {
 	unsigned char b[4];
 	memcpy(b, &ina, sizeof b);

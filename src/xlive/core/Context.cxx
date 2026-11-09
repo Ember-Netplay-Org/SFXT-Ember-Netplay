@@ -75,45 +75,8 @@ void Context::OnDeny(link::DenyReason reason) {
 	Each([&](ITransportListener& l) { l.OnDeny(reason); });
 }
 
-void Context::OnTcpIncoming(const link::TcpIncoming& f) {
-	Each([&](ITransportListener& l) { l.OnTcpIncoming(f); });
-}
-
-void Context::OnTcpAccepted(uint32_t conn) {
-	Each([&](ITransportListener& l) { l.OnTcpAccepted(conn); });
-}
-
-void Context::OnTcpRefused(uint32_t conn) {
-	Each([&](ITransportListener& l) { l.OnTcpRefused(conn); });
-}
-
-void Context::OnTcpData(uint32_t conn, const uint8_t* bytes, size_t size) {
-	Each([&](ITransportListener& l) { l.OnTcpData(conn, bytes, size); });
-}
-
-void Context::OnTcpFin(uint32_t conn) {
-	Each([&](ITransportListener& l) { l.OnTcpFin(conn); });
-}
-
-void Context::OnTcpReset(uint32_t conn) {
-	Each([&](ITransportListener& l) { l.OnTcpReset(conn); });
-}
-
-void Context::OnSession(uint8_t hostSeat, const link::SessionRecord& record) {
-	Each([&](ITransportListener& l) { l.OnSession(hostSeat, record); });
-}
-
-void Context::OnSessionDel(uint8_t hostSeat, const XNKID& xnkid) {
-	Each([&](ITransportListener& l) { l.OnSessionDel(hostSeat, xnkid); });
-}
-
 void Context::OnLine(uint8_t srcSeat, const std::string& utf8) {
 	Each([&](ITransportListener& l) { l.OnLine(srcSeat, utf8); });
-}
-
-void Context::OnDatagram(link::DatagramKind kind, uint8_t srcSeat, uint16_t srcPort, uint16_t dstPort,
-	const uint8_t* payload, size_t size) {
-	Each([&](ITransportListener& l) { l.OnDatagram(kind, srcSeat, srcPort, dstPort, payload, size); });
 }
 
 } // namespace xlive

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "comment": "The e2e scenarios and cells (TEST_PLAN §4.2, §5.1; BUILD_PLAN D7, I4, I7, I11). Read by scripts/e2e/E2e.psm1 (Resolve-E2ePlan). Flow files are flows/<role>-<flow>.flow; M1/M2/M3 add them.",
+  "comment": "The e2e scenarios and cells (TEST_PLAN §4.2, §5.1; BUILD_PLAN D7, I4, I7, I11). Read by scripts/e2e/E2e.psm1 (Resolve-E2ePlan). Flow files are flows/<role>-<flow>.flow. The scenarios of the game's own online flow (two-hub ... m3-2pc-imp) went with it (PIVOT_SF4_STYLE.md); the room's battle scenarios come with START and GGPO-V.",
   "game": {
     "build": "Community Fix v1.1",
     "dir": "D:\\GAMES\\Street Fighter X Tekken PC Fix v1.1\\Street Fighter X Tekken",
@@ -23,7 +23,6 @@
     "SFXT_PRESS": "1",
     "SFXT_BOT": "1",
     "SFXT_FAST_BOOT": "1",
-    "SFXT_NATIVE_ONLINE": "1",
     "SFXT_XLIVE": "ember",
     "SFXT_SAVE_XUID": "offline",
     "SFXT_DOCUMENTS": "instance"
@@ -54,78 +53,25 @@
     "loss-2": { "impair": "*:loss=2", "seed": 7 }
   },
   "scenarios": {
-    "two-hub": {
-      "milestone": 1, "transport": "hub", "netcode": "native", "battles": 2,
-      "roles": ["host", "guest"], "flows": ["two", "rematch"], "cells": ["clean"]
+    "boot-pc": {
+      "comment": "One game on the test PC, alone, from boot (fast boot) to the main menu with the DLC packs mounted and an Ember room hosted at boot, with pictures at known screens. The pictures are written to i<n>\\data\\shots and checked by hand (a black one does not fail the run). No battle.",
+      "transport": "bridge", "battles": 0,
+      "roles": ["host"], "machines": ["testpc"], "flows": ["boot"], "cells": ["clean"]
     },
-    "two-pc": {
-      "milestone": 2, "transport": "bridge", "netcode": "native", "battles": 2,
-      "roles": ["host", "guest"], "machines": ["dev", "testpc"], "flows": ["two", "rematch"], "cells": ["clean"]
+    "room-hub": {
+      "comment": "Two instances on this PC seated in one room on the e2e hub. No battle until the room starts matches (PIVOT_SF4_STYLE.md START, GGPO-V).",
+      "transport": "hub", "battles": 0,
+      "roles": ["host", "guest"], "flows": ["hub"], "cells": ["clean"]
     },
-    "lobby-pc": {
-      "comment": "One game on the test PC, alone, from boot to its own Endless lobby, with pictures at known screens. The pictures are written to i<n>\\data\\shots and checked by hand (a black one does not fail the run). No battle.",
-      "milestone": 1, "transport": "bridge", "netcode": "native", "battles": 0,
-      "roles": ["host"], "machines": ["testpc"], "flows": ["lobby"], "cells": ["clean"]
+    "room-four": {
+      "comment": "Four instances on this PC in one room through --local bridges, the guests joining by the host's ticket.",
+      "transport": "bridge", "battles": 0,
+      "roles": ["host", "guest", "guest", "guest"], "flows": ["room"], "cells": ["clean", "50-10-1", "asym-150"]
     },
-    "two-bridge": {
-      "milestone": 2, "transport": "bridge", "netcode": "native", "battles": 1,
-      "roles": ["host", "guest"], "flows": ["two"], "cells": ["clean"]
-    },
-    "three-spectate": {
-      "milestone": 2, "transport": "bridge", "netcode": "native", "battles": 2,
-      "roles": ["host", "guest", "guest"], "flows": ["three"], "cells": ["clean"]
-    },
-    "four-endless": {
-      "milestone": 2, "transport": "bridge", "netcode": "native", "battles": 3,
-      "roles": ["host", "guest", "guest", "guest"], "flows": ["four"], "cells": ["clean"]
-    },
-    "drop-mid-battle": {
-      "milestone": 2, "transport": "bridge", "netcode": "native", "battles": 1,
-      "roles": ["host", "guest", "leaver"], "flows": ["drop"], "cells": ["clean"],
-      "drop": { "instance": 2, "battle": 1, "lobby": true }
-    },
-    "host-quit": {
-      "milestone": 2, "transport": "bridge", "netcode": "native", "battles": 1,
-      "roles": ["host", "guest", "guest"], "flows": ["hostquit"], "cells": ["clean"],
-      "drop": { "instance": 0, "battle": 2, "lobby": false }
-    },
-    "two-rollback": {
-      "milestone": 3, "transport": "bridge", "netcode": "ggpo", "battles": 1,
-      "roles": ["host", "guest"], "flows": ["two-rollback"],
-      "cells": ["clean", "50-10-1", "100-10-3", "150-30-3", "250-10-1", "250-10-1-d8", "asym-150"]
-    },
-    "two-rollback-rematch": {
-      "milestone": 3, "transport": "bridge", "netcode": "ggpo", "battles": 5,
-      "roles": ["host", "guest"], "flows": ["two-rollback", "rematch", "rematch", "rematch", "rematch"], "cells": ["clean"]
-    },
-    "three-rollback-spect": {
-      "milestone": 3, "transport": "bridge", "netcode": "ggpo", "battles": 1,
-      "roles": ["host", "guest", "spectator"], "flows": ["three-rollback"], "cells": ["clean", "50-10-1", "asym-150"]
-    },
-    "four-rollback": {
-      "milestone": 3, "transport": "bridge", "netcode": "ggpo", "battles": 1,
-      "roles": ["host", "guest", "guest", "guest"], "flows": ["four-rollback"], "cells": ["clean", "50-10-1", "asym-150"]
-    },
-    "drop-mid-battle-ggpo": {
-      "milestone": 3, "transport": "bridge", "netcode": "ggpo", "battles": 1,
-      "roles": ["host", "guest", "leaver"], "flows": ["drop"], "cells": ["clean"],
-      "drop": { "instance": 2, "battle": 1, "lobby": true }
-    },
-    "m3-2pc": {
-      "comment": "M3 on two PCs (host DEV, guest the test PC): the m1 flows on GGPO, unimpaired, a battle and a rematch.",
-      "milestone": 3, "transport": "bridge", "netcode": "ggpo", "battles": 2,
-      "roles": ["host", "guest"], "machines": ["dev", "testpc"], "flows": ["two", "rematch"], "cells": ["clean"]
-    },
-    "m3-2pc-imp": {
-      "comment": "M3 on two PCs, impaired at the bridges (SFXT_IMPAIR): one battle per cell.",
-      "milestone": 3, "transport": "bridge", "netcode": "ggpo", "battles": 1,
-      "roles": ["host", "guest"], "machines": ["dev", "testpc"], "flows": ["two"],
-      "cells": ["50-10-1", "100-10-3", "150-30-3", "jitter-30", "loss-2"]
-    },
-    "synctest-online": {
-      "milestone": 3, "transport": "bridge", "netcode": "ggpo", "battles": 1,
-      "roles": ["host", "guest"], "flows": ["two-rollback"], "cells": ["clean"],
-      "env": { "SFXT_GGPO": "8" }
+    "room-pc": {
+      "comment": "The host on this PC, the guest on the test PC, in one room through the bridges (LAN direct, else a relay).",
+      "transport": "bridge", "battles": 0,
+      "roles": ["host", "guest"], "machines": ["dev", "testpc"], "flows": ["room"], "cells": ["clean", "loss-2"]
     }
   }
 }

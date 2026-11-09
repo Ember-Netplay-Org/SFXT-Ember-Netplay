@@ -82,7 +82,6 @@ native::Inputs NativeInputs() {
 }
 
 // SC1's native spawn does the work: NetHost and NetJoin start `sfxt-bridge host|join ... --base B` (StartNativeRoom).
-// FLOW then takes the player on to the game's Endless lobby (StartNativeRoom arms it, NetLeave ends it).
 void NativeDo(const native::Effect& effect) {
     switch (effect.kind) {
     case native::Effect::Kind::None: return;

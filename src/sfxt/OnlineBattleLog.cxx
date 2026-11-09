@@ -63,27 +63,12 @@ std::string BattleOverLine(int battle, int frames, int roundsA, int roundsB) {
 	return line;
 }
 
-std::string BattleSummaryLine(int battle, const BattleCounters& c) {
-	char line[256];
-	snprintf(line, sizeof line,
-	         "e2e: battle %d summary {\"rollbacks\":%d,\"deepest\":%d,\"replayed\":%d,\"held\":%d,\"refused\":0,\"finals\":%d,"
-	         "\"desync\":-1,\"slowest_ms\":%.1f,\"ch3_inputs\":-1}",
-	         battle, c.rollbacks, c.deepest, c.replayed, c.held, c.finals, c.slowestMs);
-	return line;
-}
-
 std::string GgpoSummaryLine(int battle, const GgpoTotals& g, double slowestMs) {
 	char line[256];
 	snprintf(line, sizeof line,
 	         "e2e: battle %d summary {\"rollbacks\":%d,\"deepest\":%d,\"replayed\":%d,\"held\":%d,\"refused\":%d,\"finals\":%d,"
 	         "\"desync\":%d,\"slowest_ms\":%.1f,\"ch3_inputs\":-1}",
 	         battle, g.rollbacks, g.deepest, g.replayed, g.held, g.refused, g.finals, g.desync, slowestMs);
-	return line;
-}
-
-std::string NativeChecksumLine(uint32_t key, uint32_t frame, uint32_t checksum) {
-	char line[80];
-	snprintf(line, sizeof line, "net: native round %u frame %u checksum %08x", key, frame, checksum);
 	return line;
 }
 
@@ -169,21 +154,6 @@ void BattleTracker::Step(const DirectorSample& before, const DirectorSample& aft
 	}
 	watch(before, after);
 	last_ = after;
-}
-
-bool BattleTracker::ChecksumDue(const DirectorSample& after) const {
-	if (!after.frame || after.frame % kChecksumEvery) return false;
-	// Mode 2 runs ahead of the inputs it has: a frame at or past D+0x60 was simulated on predictions.
-	if (after.mode == 2 && after.frame >= after.confirmed) return false;
-	return !checksummed_ || after.key != checksumKey_ || after.frame != checksumFrame_;
-}
-
-std::string BattleTracker::Checksum(const DirectorSample& after, uint32_t checksum) {
-	checksummed_ = true;
-	checksumKey_ = after.key;
-	checksumFrame_ = after.frame;
-	++counters_.finals;
-	return NativeChecksumLine(after.key, after.frame, checksum);
 }
 
 void BattleTracker::Finish(Lines& out) {

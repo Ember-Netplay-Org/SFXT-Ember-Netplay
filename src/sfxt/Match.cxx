@@ -37,7 +37,6 @@
 #include "Instance.hxx"
 #include "MenuNotices.hxx"
 #include "MenuPad.hxx"
-#include "OnlineLobby.hxx"
 #include "Room.hxx"
 #include "Sfxt.hxx"
 
@@ -146,8 +145,8 @@ FlowRowFn g_flowRow;
 
 bool Is(const BYTE* s, const char* text) { return !strcmp(Code(s), text); }
 
-// I10 "flow: <state> <kind> <message>" (D17): every mode-flow step the game takes, so the e2e verdict sees where the
-// native online flow is without new RE. A screen that asks again for the same row logs once.
+// I10 "flow: <state> <kind> <message>" (D17): every mode-flow step the game takes, so the e2e logs show where the game
+// is without new RE. A screen that asks again for the same row logs once.
 void LogFlow(const BYTE* message, const BYTE* state, const BYTE* kind) {
 	static std::string last;
 	std::string line = std::string(Code(state)) + " " + Code(kind) + " " + Code(message);
@@ -203,15 +202,7 @@ const void* __fastcall FlowRowHook(const BYTE* message, void* map, const BYTE* s
 	LogFlow(message, state, kind);
 	if (g_fastBoot)
 		if (const void* row = FastBootRow(message, map, state, kind)) return row;
-	// FLOW: on the way to the lobby, NetworkMode's Init takes the invitation entry's row (LobbyFlow.hxx).
-	if (const lobby::Row* swap = lobby::SwapRow(Code(state), Code(kind), Code(message))) {
-		// The one row SwapRow hands out (lobby::kOnlineBattleEntry), as the game's strings.
-		static const GameString entryMessage(swap->message), entryState(swap->state), entryKind(swap->kind);
-		if (const void* row = g_flowRow(reinterpret_cast<const BYTE*>(&entryMessage), map, reinterpret_cast<const BYTE*>(&entryState),
-		                                reinterpret_cast<const BYTE*>(&entryKind)))
-			return row;
-		Log("lobby: no %s %s %s row: the game's own", swap->state, swap->kind, swap->message);
-	}
+
 	if (g_forcing && ((Is(state, "VersusMode") && Is(message, "Init")) || (Is(state, "VersusBattle") && Is(message, "CharaSelect")))) {
 		static const GameString next("Next"), stageSelect("VersusStageSelect"), transit("Transit");
 		Log("match: %s %s skips the select screens", Code(state), Code(message));
@@ -496,7 +487,6 @@ constexpr DWORD kConfirm = menupad::kConfirm;
 constexpr DWORD kStart = fastboot::kStartButton; // pause (pad log: pressed, then the battle froze)
 
 void EnterVersusNow(DWORD* entry);
-void LobbyPressNow(DWORD* entry);
 void NoticePressNow(DWORD* entry);
 void Press(DWORD* entry, DWORD mask);
 
@@ -614,8 +604,7 @@ void __stdcall PadUpdateHook(BYTE* manager) {
 		}
 	}
 	PollOnlineSeat();
-	LobbyPressNow(entry); // before the room's and the test's presses: it reads the player's own moves first
-	NoticePressNow(entry); // after it: the notice's Confirm or Back is no cursor move of the player's
+	NoticePressNow(entry); // before the walk to Versus: a notice up takes this frame's press
 	EnterVersusNow(entry);
 	if (pressFrames) {
 		entry[1] |= pressMask;
@@ -648,11 +637,6 @@ int g_sceneMgrFrames; // menu frames since it was built
 bool g_enterVersus;
 bool g_cursorOnOnline; // the online item opened the room: the cursor is two below Arcade
 void* g_resultMenu;    // the result screen's menu while it runs
-// Where the main menu's cursor is, for FLOW's press (lobby::Cursor): main menus built so far (the first one starts on
-// Arcade; a later one is put back on the last item), the build the online item opened the room from, and whether
-// the player moved the cursor since the menu was built and since that item was chosen.
-int g_menuBuilds, g_onlineItemBuild;
-bool g_movedSinceBuild, g_movedSinceOnlineItem;
 
 // The game's notices (MenuNotices.hxx, NOTICES.md): every dialog DialogOpen opens, and whether the main menu takes
 // input (its notice chain ended in OnlineBuild::mainMenuReady since the main menu's SceneMgr was built; its dtor
@@ -692,13 +676,6 @@ void* __stdcall SceneMgrCtorHook(void* self, void* a2) {
 	g_sceneMgr = self;
 	g_sceneMgrFrames = 0;
 	g_resultMenu = nullptr;
-	++g_menuBuilds;
-	g_movedSinceBuild = false;
-	// The main menu comes after the save has loaded (its rank included), and before the Online Battle item checks it.
-	// The default rank only with Ember's native online (the online item's own test, less the seat): the game's own xlive
-	// keeps a never benchmarked save as it is.
-	if (const OnlineBuild* online = FindOnlineBuild(g_build->name))
-		instance::PreseedComputerRank(*online, NativeOnlineEnabled(getenv("SFXT_NATIVE_ONLINE"), EmberNetClient::Get().Version()));
 	return result;
 }
 
@@ -710,40 +687,24 @@ void* __fastcall SceneMgrDtorHook(void* self, void* /*edx*/, unsigned flags) {
 	return g_sceneMgrDtor(self, flags);
 }
 
-// The main menu's online item (Games for Windows LIVE sign-in): its jump table case runs OnlineItemCase. With Ember's
-// xlive and a seat in an Ember room it goes on to the game's own case (the native online menus, D15); otherwise the
-// room opens instead (the stub xlive fails the sign-in) and the handler takes its normal exit.
+// The main menu's online item (Games for Windows LIVE): its jump table case runs OnlineItemCase, which opens the Ember
+// room instead of the game's own online menus (PIVOT_SF4_STYLE.md: the room is the lobby, a match is a forced Versus)
+// and takes the handler's normal exit.
 DWORD g_topMenuBusy;
 uintptr_t g_topMenuExit;
-uintptr_t g_onlineItemNative; // the table's own case 2, read before it is replaced (C 0xB339AB)
-bool __cdecl OnlineItemGoesNative() {
-	EmberNetClient& net = EmberNetClient::Get();
-	const int version = net.Version();
-	EmberNetMember self{};
-	const bool seated = version > 0 && net.Self(self);
-	if (ChooseOnlineItem(getenv("SFXT_NATIVE_ONLINE"), version, seated) == OnlineItem::Native) {
-		Log("online: native item (xlive Ember v%d)", version);
-		return true;
-	}
+void __cdecl OnlineItemOpensRoom() {
 	Log("online: room overlay item");
 	g_cursorOnOnline = true;
-	g_onlineItemBuild = g_menuBuilds;
-	g_movedSinceOnlineItem = false;
 	OpenRoomOverlay();
-	return false;
 }
 __declspec(naked) void OnlineItemCase() {
 	__asm {
-		pushad                       ; the game's case runs with the registers the switch left
-		call OnlineItemGoesNative
-		test al, al
-		popad                        ; keeps the flags
-		jnz native
+		pushad                       ; the registers the switch left, for the exit
+		call OnlineItemOpensRoom
+		popad
 		mov eax, g_topMenuBusy
 		mov dword ptr [ebx + eax], 0 ; the window takes input again
 		jmp dword ptr [g_topMenuExit]
-	native:
-		jmp dword ptr [g_onlineItemNative]
 	}
 }
 
@@ -801,35 +762,14 @@ void EnterVersusNow(DWORD* entry) {
 	}
 	if (!g_sceneMgr || ++g_sceneMgrFrames < 300) return;
 	if (!g_enterVersus || g_resultMenu) return;
+	// Not before the main menu's notices are done (its notice chain ended, NOTICES.md) and no dialog is up.
+	if (g_dialogManager && (!g_mainMenuTakesInput.load() || ReadDialogs().busy)) return;
 	g_enterVersus = false;
 	Log("match: main menu, walking to Versus for the room's match");
 	move = g_cursorOnOnline ? kUp : kDown;
 	Press(entry, move);
 	moveFrames = 6;
 	g_cursorOnOnline = false;
-}
-
-// FLOW (LobbyFlow.hxx): the main menu's press that takes a player in a room on to LIVE Battle. The cursor is on that
-// item when the room was opened from it and nothing moved it since in the same menu; on Arcade in the first main menu
-// since boot (SFXT_ROOM) when nothing moved it; else not known, and the player picks the item.
-void LobbyPressNow(DWORD* entry) {
-	if (!g_sceneMgr) return;
-	if (!g_holdPads) {
-		DWORD pressed = 0;
-		for (int i = 0; i < 4; ++i) pressed |= entry[i * kPadEntry / 4 + 2];
-		if (pressed & menupad::kDpad) g_movedSinceBuild = g_movedSinceOnlineItem = true; // up, down, left, right
-	}
-	lobby::Cursor cursor = lobby::Cursor::Unknown;
-	if (g_cursorOnOnline && g_onlineItemBuild == g_menuBuilds && !g_movedSinceOnlineItem) cursor = lobby::Cursor::OnlineItem;
-	else if (g_menuBuilds == 1 && !g_movedSinceBuild) cursor = lobby::Cursor::Arcade;
-	// The menu slides in for 300 frames (as EnterVersusNow waits) and takes no input while the room still holds it,
-	// before its notices are done (an unlock took the presses: NOTICES.md) or while any dialog is up.
-	bool ready = g_sceneMgrFrames >= 300 && !g_holdPads && !g_enterVersus && !g_resultMenu;
-	if (ready && lobby::AnswersNotices()) ready = (!g_dialogManager || g_mainMenuTakesInput.load()) && !ReadDialogs().busy;
-	if (const uint32_t press = lobby::MainMenuPress(ready, cursor)) {
-		Press(entry, press);
-		Log("lobby: main menu press %02x", static_cast<unsigned>(press));
-	}
 }
 
 // Advertise::Title vf38 (a user is signed in): it waits for Start as titleWait does, without a countdown.
@@ -840,10 +780,11 @@ void __fastcall TitlePressWaitHook(void* title, void* edx, void* slot) {
 	g_titlePressWait(title, edx, slot);
 }
 
-// The notices on the way to the main menu (MenuNotices.hxx): while FLOW is on its way, the ones it knows are answered
-// as a player would, one button when the box is idle. Nothing is read or pressed the rest of the time.
+// The notices on the way to the main menu (MenuNotices.hxx): while the room's match walks the main menu to Versus
+// (EnterVersus), the ones it knows are answered as a player would, one button when the box is idle, so an unlock
+// notice never takes the walk's presses. Nothing is read or pressed the rest of the time.
 void NoticePressNow(DWORD* entry) {
-	if (!g_dialogManager || !lobby::AnswersNotices()) return;
+	if (!g_dialogManager || !g_enterVersus) return;
 	const notices::DialogView view = ReadDialogs();
 	uint32_t press = 0;
 	{
@@ -1010,7 +951,6 @@ void AttachMatchHooks() {
 	DetourAttach(reinterpret_cast<PVOID*>(&g_flowRow), reinterpret_cast<PVOID>(FlowRowHook));
 	AttachFastBoot();
 	AttachNotices();
-	lobby::AttachHooks();
 	g_requestCreate = reinterpret_cast<RequestCreateFn>(Rebase(g_build->versusRequestCreate));
 	g_charaInit = reinterpret_cast<CharaInitFn>(Rebase(g_build->charaInit));
 	g_charaCode = reinterpret_cast<CodeFn>(Rebase(g_build->charaCode));
@@ -1037,7 +977,6 @@ void AttachMatchHooks() {
 	auto* onlineCase = reinterpret_cast<uintptr_t*>(Rebase(g_build->topMenuCases)) + 2;
 	DWORD protect;
 	if (VirtualProtect(onlineCase, sizeof *onlineCase, PAGE_EXECUTE_READWRITE, &protect)) {
-		g_onlineItemNative = *onlineCase; // already relocated by the loader: an absolute address in this image
 		*onlineCase = reinterpret_cast<uintptr_t>(OnlineItemCase);
 		VirtualProtect(onlineCase, sizeof *onlineCase, protect, &protect);
 	}

@@ -362,16 +362,9 @@ while ((Get-Date) -lt `$deadline) {
     [void] Kill([int]$i) {
         if (-not $this.Remote.ContainsKey($i)) { ([E2eLiveIo]$this).Kill($i); return }
         $r = $this.Remote[$i]
-        $this.MarkDrop($i)
         $this.Instances[$i].Dropped = $true
         $r.Killed = $true
         $this.StopRemote($r)
-    }
-
-    # The others' marks from fresh mirrors: one up to SyncMs old would count XSessionModify lines from before the drop.
-    [void] MarkDrop([int]$i) {
-        foreach ($r in $this.Remote.Values) { if ($r.Index -ne $i) { $this.Sync($r, $true) } }
-        ([E2eLiveIo]$this).MarkDrop($i)
     }
 
     # The local games' bridges and the remote ones, all asked before any is waited for (E2eLiveIo.StopBridges). A remote

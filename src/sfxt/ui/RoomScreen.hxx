@@ -52,8 +52,8 @@ struct RoomView {
     bool listing = false;
     std::string version;
 };
-// The native room (BUILD_PLAN UI1): with Ember's xlive.dll the game's own online flow plays the lobby and the match,
-// so this screen only puts the player in an Ember room first (D10, D15) and shows who else is in it.
+// The native room (BUILD_PLAN UI1): with Ember's xlive.dll the Ember room is the lobby (PIVOT_SF4_STYLE.md); this screen
+// puts the player in a room and shows who else is in it.
 enum class NativePhase { Home, Joining, InRoom };
 // D9: the bridge refuses a seventh member (native::kMaxMembers is this).
 constexpr int kMaxMembers = 6;
@@ -80,7 +80,7 @@ struct NativeRoomView {
     std::string code, status;
     // A host's long ticket: why it is not a short code (the code service refused or did not answer), else "".
     std::string codeNote;
-    // In the room: what to do next in the game's own menus.
+    // In the room: what comes next.
     std::string hint;
     // By seat, at most six (D9).
     std::vector<NativeMember> members;

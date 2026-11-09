@@ -8,9 +8,9 @@ Keeps an instance's Documents folder from a finished e2e run as the save seed ev
 Make the run with no seed, so the instance goes through the game's first start on its own Documents
 (SFXT_DOCUMENTS=instance): the save question, the DLC checks, the tutorial question and the unlock notices, all
 answered by FLOW (SFXT_ROOM host). For example, on the test PC:
-    scripts\e2e\Invoke-E2e.ps1 -Scenario lobby-pc -SaveSeed none
+    scripts\e2e\Invoke-E2e.ps1 -Scenario boot-pc -SaveSeed none
 Then keep its Documents:
-    scripts\e2e\Save-E2eSeed.ps1 -Run out\e2e\<stamp>-lobby-pc
+    scripts\e2e\Save-E2eSeed.ps1 -Run out\e2e\<stamp>-boot-pc
 The instance must have reached a main menu that takes input (`menu: the main menu takes input`) after its notices,
 and the game must have saved since (save.dat newer than the first start's LIST): what the notices marked as seen is in
 the save only from then on. A run with the seed then shows none of them (NOTICES.md §6). The seed is never a player's save (BUILD_PLAN FIRST-START): only a run's own folder is

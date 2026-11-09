@@ -3,7 +3,7 @@
 #include <cstdint>
 
 // The game's menu pad bits (Community v1.1 pad log, SFXT_PAD_LOG=1): the words of a menu pad entry (held, pressed,
-// repeat) that the main menu, the room overlay's game input and FLOW's presses read and write. Start (0x4000) is
+// repeat) that the main menu, the room overlay's game input and the room's walk to Versus read and write. Start (0x4000) is
 // fastboot::kStartButton (FastBoot.hxx), which the title and the pause test.
 namespace sfxt::menupad {
 

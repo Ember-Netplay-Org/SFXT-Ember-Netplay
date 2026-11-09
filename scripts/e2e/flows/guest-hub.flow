@@ -1,0 +1,8 @@
+# A further member on the e2e hub (scenario room-hub): boot, the main menu, seated where it asked (SFXT_SEAT). See
+# host-hub.flow.
+
+wait   sidecar 'fastboot: main menu after'                        90s
+expect sidecar 'online: seat [1-5] gen \d+ ina'                   60s
+wait   sidecar 'menu: the main menu takes input'                  60s
+press  0x0 x16
+shot   room-guest

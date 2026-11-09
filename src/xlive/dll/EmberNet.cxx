@@ -5,7 +5,6 @@
 #include "Context.hxx"
 #include "Dll.hxx"
 #include "LinkTransport.hxx"
-#include "Session.hxx"
 
 #include <algorithm>
 #include <cstring>
@@ -134,11 +133,5 @@ extern "C" int __cdecl EmberNet_PortBase(void) {
 	return context ? context->settings.portBase : xlive::PortBaseFromEnvironment();
 }
 
-extern "C" int __cdecl EmberNet_SessionStarts(void) {
-	Context* context = Context::Current();
-	if (!context || !context->sessions) return 0;
-	const HANDLE session = context->sessions->LastCreated();
-	if (!session) return 0;
-	const std::optional<xlive::LocalSession> s = context->sessions->SessionOf(session);
-	return s && !s->deleted ? static_cast<int>(s->startCount) : 0;
-}
+// I6 keeps the export; xlive makes no game session any more (ApiSession.cxx), so none was ever started.
+extern "C" int __cdecl EmberNet_SessionStarts(void) { return 0; }

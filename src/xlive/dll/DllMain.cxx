@@ -1,5 +1,5 @@
 // Ember's xlive.dll comes up in XLiveInitializeEx (5297), the game's first GFWL call: the log in <SFXT_DATA_DIR>,
-// the Context from the environment (BUILD_PLAN I1, I11), XC1's and XC2's modules, and the link to the bridge or hub
+// the Context from the environment (BUILD_PLAN I1, I11), XC1's user and XC2's socket modules, and the link to the bridge or hub
 // (LinkTransport on 127.0.0.1:L). The sidecar is the launcher's (D24): this DLL has no import on it.
 //
 // DllMain does nothing. Bring-up starts a thread and loads the compat stub, neither of which is allowed under the
@@ -73,7 +73,7 @@ void Start() {
 	options.linkPort = LinkPortFromEnvironment(&context.log);
 	options.log = &context.log;
 	runtime->link = std::make_unique<LinkTransport>(options);
-	CreateSessionModule(context);
+	CreateUserModule(context);
 	CreateSocketModule(context);
 	context.AddListener(&LineInbox());
 	Context::SetProcess(&context);

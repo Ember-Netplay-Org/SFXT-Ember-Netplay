@@ -1,0 +1,8 @@
+# The first member on the e2e hub (scenario room-hub, SFXT_ROOM=hub: the hub seats it at 0, D7): boot, the main menu,
+# seated. As host-room.flow, without the ticket: hub members are seated where they ask, no one joins by a ticket.
+
+wait   sidecar 'fastboot: main menu after'                        90s
+expect sidecar 'online: seat 0 gen \d+ ina'                       60s
+wait   sidecar 'menu: the main menu takes input'                  60s
+press  0x0 x16
+shot   room-host

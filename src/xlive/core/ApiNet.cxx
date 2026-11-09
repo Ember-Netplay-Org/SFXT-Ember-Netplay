@@ -1,5 +1,6 @@
 // The XNet address ordinals (51, 52, 73, 57, 60, 62, 63, 65, 66, 75; XLIVE_API §7) on the thread's Context. The
-// answers are Net's (Net.hxx); this layer checks the game's pointers and finds the context.
+// title's own calls are Net's (Net.hxx). The peer calls belonged to the game's online flow, which is gone
+// (PIVOT_SF4_STYLE.md): no peer address maps, a connect fails and its status is LOST, so a caller gives up at once.
 #include "Api.hxx"
 #include "Context.hxx"
 #include "Net.hxx"
@@ -40,20 +41,15 @@ DWORD XNetGetTitleXnAddr(XNADDR* pxna) {
 	return net->TitleXnAddr(*pxna);
 }
 
-INT XNetXnAddrToInAddr(const XNADDR* pxna, const XNKID* /*pxnkid*/, IN_ADDR* pina) {
-	// Any XNKID of the room is accepted (TRANSPORT §7.2): the address alone names the member.
-	Net* net = CurrentNet();
-	if (!pxna || !pina || !net) return WSAEINVAL;
-	return net->XnAddrToInAddr(*pxna, *pina);
+INT XNetXnAddrToInAddr(const XNADDR* pxna, const XNKID* /*pxnkid*/, IN_ADDR* /*pina*/) {
+	if (pxna) LogCall("XNetXnAddrToInAddr", pxna->ina, WSAEINVAL);
+	return WSAEINVAL;
 }
 
-INT XNetInAddrToXnAddr(const IN_ADDR ina, XNADDR* pxna, XNKID* pxnkid) {
-	Net* net = CurrentNet();
-	if (!pxna || !net) return WSAEINVAL;
-	// The game passes no XNKID (C:0x7C6200). Real XNet would name the security association's key; Ember has none, so
-	// a caller that asks gets zeros rather than whatever its buffer held.
+INT XNetInAddrToXnAddr(const IN_ADDR ina, XNADDR* /*pxna*/, XNKID* pxnkid) {
 	if (pxnkid) *pxnkid = XNKID{};
-	return net->InAddrToXnAddr(ina, *pxna);
+	LogCall("XNetInAddrToXnAddr", ina, WSAEINVAL);
+	return WSAEINVAL;
 }
 
 INT XNetInAddrToString(const IN_ADDR ina, char* pchBuf, INT cchBuf) {
@@ -62,21 +58,17 @@ INT XNetInAddrToString(const IN_ADDR ina, char* pchBuf, INT cchBuf) {
 }
 
 INT XNetUnregisterInAddr(const IN_ADDR ina) {
-	// Real XNet drops its security association here. Ember's mapping is the room's and stays while the member does.
 	LogCall("XNetUnregisterInAddr", ina, 0);
 	return 0;
 }
 
 INT XNetConnect(const IN_ADDR ina) {
-	// The bridge already links every member, so there is nothing to start: XNetGetConnectStatus reports the member.
-	LogCall("XNetConnect", ina, 0);
-	return 0;
+	// Nonzero makes the game unregister and fail the connect (XLIVE_API §7).
+	LogCall("XNetConnect", ina, WSAEINVAL);
+	return WSAEINVAL;
 }
 
-DWORD XNetGetConnectStatus(const IN_ADDR ina) {
-	Net* net = CurrentNet();
-	return net ? net->ConnectStatus(ina) : kConnectPending;
-}
+DWORD XNetGetConnectStatus(const IN_ADDR /*ina*/) { return kConnectLost; }
 
 DWORD XNetGetEthernetLinkStatus() { return kEthernetLinkStatus; }
 

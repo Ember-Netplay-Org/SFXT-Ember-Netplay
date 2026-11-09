@@ -5,7 +5,7 @@ Runs one e2e scenario/cell with N real game instances on this PC and judges it (
 
 .DESCRIPTION
 1. Plans the run from matrix.json and checks the PC (game sha, nothing of ours already running, free ports). It takes
-   DEV's desktop lock for a game on this PC and, in two-machine scenarios (two-pc), the other machine's lock, checks
+   DEV's desktop lock for a game on this PC and, in two-machine scenarios (room-pc, boot-pc), the other machine's lock, checks
    that machine too and copies its instances' packages there (TestPc.psm1).
 2. Builds out\e2e\<stamp>-<scenario>[-<cell>]\ : the package per instance, sfxt.env, plan.json, provenance.json,
    artifacts.json; each instance's Documents folder starts from the save seed (matrix.json saveSeed or -SaveSeed;
@@ -18,9 +18,9 @@ Runs one e2e scenario/cell with N real game instances on this PC and judges it (
 Exit code: 0 pass, 1 fail, 2 invalid, 77 skipped (no interactive desktop for the game).
 
 .EXAMPLE
-scripts\e2e\Invoke-E2e.ps1 -Scenario two-hub
-scripts\e2e\Invoke-E2e.ps1 -Scenario two-rollback -Cell 100-10-3 -Package dist\sfxt-ember-1.0.0.zip
-scripts\e2e\Invoke-E2e.ps1 -Scenario two-hub -DryRun
+scripts\e2e\Invoke-E2e.ps1 -Scenario room-hub
+scripts\e2e\Invoke-E2e.ps1 -Scenario room-four -Cell 50-10-1 -Package dist\sfxt-ember-1.0.0.zip
+scripts\e2e\Invoke-E2e.ps1 -Scenario room-hub -DryRun
 #>
 using module .\Flow.psm1
 using module .\E2e.psm1

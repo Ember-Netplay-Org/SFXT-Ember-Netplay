@@ -482,7 +482,7 @@ void RoomScreen::DrawOnline(const NativeRoomView& view, std::vector<NativeAction
             // A host's long ticket: the code service refused or did not answer (the bridge keeps asking).
             if (!view.codeNote.empty()) v2::CutTop(panel, v2::Paragraph(d, panel.min, panel.W(), view.codeNote, 13 * s, c.muted), 10 * s);
         }
-        // What comes next is the game's: say it where the eye lands after the code.
+        // What comes next: say it where the eye lands after the code.
         v2::Text(d, panel.min, panel.W(), view.hint, 17 * s, c.accent, HeadingFont());
         v2::CutTop(panel, 24 * s, 14 * s);
         drawButtons(panel);
@@ -518,7 +518,7 @@ void RoomScreen::DrawOnline(const NativeRoomView& view, std::vector<NativeAction
             v2::Box how = v2::Inset(v2::Panel(d, side, "How it works"), 12 * s, 10 * s);
             for (const char* line : {"1. Host a room, or join one by its code or from the public list.",
                                      "2. Everyone in the room shows here, up to six.",
-                                     "3. Then open LIVE Battle > Online Battle > Endless: the game finds the room's host."}) {
+                                     "3. The host starts a match: it goes straight into the battle, then back here."}) {
                 v2::Text(d, how.min, how.W(), line, 15 * s, c.text);
                 v2::CutTop(how, 40 * s, 4 * s);
             }

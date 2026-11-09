@@ -14,10 +14,6 @@
 #include <optional>
 #include <utility>
 
-// The SDK declares it in mswsock.h only for some targets; the value is fixed by the Winsock ABI.
-#ifndef SIO_UDP_CONNRESET
-#define SIO_UDP_CONNRESET _WSAIOW(IOC_VENDOR, 12)
-#endif
 
 namespace xlive {
 namespace {
@@ -29,7 +25,6 @@ constexpr size_t kBlockBytes = 4 * kFrameRoom;
 // Blocks kept for reuse after they are sent: enough for steady traffic; a burst's extra blocks are freed.
 constexpr size_t kMaxSpareBlocks = 2;
 constexpr size_t kReadChunk = 64 * 1024;
-constexpr size_t kMaxUdpDatagram = 65536;
 // A loopback connect is answered at once, by the bridge or by a reset. Without the SYN retransmission switch below
 // (older Windows, Wine) a refused one takes about 2 s, so give up sooner and keep the 500 ms rhythm close.
 constexpr uint32_t kConnectTimeoutMs = 1000;
@@ -152,29 +147,6 @@ void LinkTransport::Start(const link::Hello& hello, ITransportListener* listener
 
 	wake_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
 	tcpEvent_ = WSACreateEvent();
-	udpEvent_ = WSACreateEvent();
-	udp_ = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-	if (udp_ != INVALID_SOCKET) {
-		// Without this, an ICMP port-unreachable from a sendto while the bridge is restarting surfaces as
-		// WSAECONNRESET on the next recvfrom.
-		BOOL report = FALSE;
-		DWORD bytes = 0;
-		WSAIoctl(udp_, SIO_UDP_CONNRESET, &report, sizeof report, nullptr, 0, &bytes, nullptr, nullptr);
-		sockaddr_in local = Loopback(0);
-		int size = sizeof local;
-		if (bind(udp_, reinterpret_cast<const sockaddr*>(&local), sizeof local) == 0 &&
-			getsockname(udp_, reinterpret_cast<sockaddr*>(&local), &size) == 0 &&
-			WSAEventSelect(udp_, udpEvent_, FD_READ) == 0) {   // also makes the socket nonblocking
-			udpPort_ = ntohs(local.sin_port);
-		} else {
-			closesocket(udp_);
-			udp_ = INVALID_SOCKET;
-		}
-	}
-	if (udp_ == INVALID_SOCKET && options_.log) {
-		options_.log->Printf("link error: no datagram socket (%d), VDP and UDP are off", WSAGetLastError());
-	}
-	datagramIn_.resize(kMaxUdpDatagram);
 
 	state_ = State::Waiting;
 	nextAttemptMs_ = NowMs();
@@ -190,40 +162,13 @@ void LinkTransport::Stop() {
 	SetEvent(wake_);
 	thread_.join();
 
-	// SendDatagram checks datagramsUp_ and then uses udp_ unlocked, so clearing the flag does not stop a send already
-	// past the check: the caller guarantees no game or QoS thread can call SendDatagram once Stop runs (see the header).
-	datagramsUp_.store(false, std::memory_order_release);
-	registered_.store(false, std::memory_order_release);
-	if (udp_ != INVALID_SOCKET) closesocket(udp_);
-	udp_ = INVALID_SOCKET;
-	udpPort_ = 0;
-	WSACloseEvent(udpEvent_);
+	up_.store(false, std::memory_order_release);
 	WSACloseEvent(tcpEvent_);
 	CloseHandle(wake_);
-	udpEvent_ = tcpEvent_ = WSA_INVALID_EVENT;
+	tcpEvent_ = WSA_INVALID_EVENT;
 	wake_ = nullptr;
 	listener_ = nullptr;
 	WSACleanup();
-}
-
-void LinkTransport::SendDatagram(link::DatagramKind kind, uint8_t dstSeat, uint16_t srcPort, uint16_t dstPort,
-	const uint8_t* payload, size_t size) {
-	if (!datagramsUp_.load(std::memory_order_acquire)) return;
-	// VDP goes out every frame from the game's thread (and QoS pings from its own), so each thread keeps its buffers
-	// and a send allocates nothing once they have grown to the game's datagram size.
-	thread_local link::Datagram datagram;
-	thread_local std::vector<uint8_t> bytes;
-	datagram.kind = kind;
-	datagram.seat = dstSeat;
-	datagram.srcPort = srcPort;
-	datagram.dstPort = dstPort;
-	datagram.payload.assign(payload, payload + size);
-	bytes.clear();
-	link::EncodeDatagram(datagram, bytes);
-	if (bytes.size() > kMaxUdpDatagram) return;   // no UDP datagram is that big; the game's are under 1.3 KiB
-	// Nonblocking: a full socket buffer drops the datagram, as a network would.
-	sendto(udp_, reinterpret_cast<const char*>(bytes.data()), static_cast<int>(bytes.size()), 0,
-		reinterpret_cast<const sockaddr*>(&bridge_), sizeof bridge_);
 }
 
 uint32_t LinkTransport::NowMs() const { return timeGetTime(); }
@@ -282,7 +227,6 @@ void LinkTransport::Run() {
 			}
 			break;
 		case State::Up:
-			if (seated_ && !registered() && Due(now, nextRegisterMs_)) SendRegister(now);
 			if (const char* why = Flush()) {
 				LinkDown(why);
 				continue;
@@ -290,7 +234,7 @@ void LinkTransport::Run() {
 			break;
 		}
 
-		WSAEVENT events[] = {wake_, tcpEvent_, udpEvent_};
+		WSAEVENT events[] = {wake_, tcpEvent_};
 		WSAWaitForMultipleEvents(static_cast<DWORD>(std::size(events)), events, FALSE, WaitMs(NowMs()), FALSE);
 
 		if (state_ != State::Waiting) {
@@ -315,11 +259,6 @@ void LinkTransport::Run() {
 				}
 				if (tcp.lNetworkEvents & FD_CLOSE) LinkDown(nullptr);
 			}
-		}
-		if (udp_ != INVALID_SOCKET) {
-			WSANETWORKEVENTS udp{};
-			WSAEnumNetworkEvents(udp_, udpEvent_, &udp);
-			if (udp.lNetworkEvents & FD_READ) ReceiveDatagrams();
 		}
 	}
 
@@ -355,8 +294,6 @@ void LinkTransport::OnConnected() {
 	sending_.clear();
 	sent_ = 0;
 	inbox_.clear();
-	seated_ = false;
-	registered_.store(false, std::memory_order_release);
 	bool helloFits = false;
 	{
 		std::lock_guard<std::mutex> hold(lock_);
@@ -369,7 +306,7 @@ void LinkTransport::OnConnected() {
 		accepting_ = true;
 	}
 	if (!helloFits && options_.log) options_.log->Printf("link error: HELLO does not fit I2");
-	datagramsUp_.store(true, std::memory_order_release);
+	up_.store(true, std::memory_order_release);
 	connects_.fetch_add(1, std::memory_order_acq_rel);
 	if (listener_) listener_->OnLinkUp();
 }
@@ -387,10 +324,7 @@ void LinkTransport::LinkDown(const char* why) {
 	sent_ = 0;
 	inbox_.clear();
 	writeBlocked_ = false;
-	seated_ = false;
-	seat_.store(link::kAnySeat, std::memory_order_release);
-	datagramsUp_.store(false, std::memory_order_release);
-	registered_.store(false, std::memory_order_release);
+	up_.store(false, std::memory_order_release);
 	state_ = State::Waiting;
 	nextAttemptMs_ = NowMs() + options_.retryMs;
 	if (!wasUp) return;
@@ -453,70 +387,14 @@ void LinkTransport::Dispatch(const link::Frame& frame) {
 	if (!listener_) return;
 	ITransportListener& l = *listener_;
 	std::visit(Overloaded{
-		[&](const link::Seat& f) {
-			// A SEAT names this xlive's datagram identity: register it with the bridge from now on.
-			seat_.store(f.seat, std::memory_order_release);
-			seated_ = true;
-			registered_.store(false, std::memory_order_release);
-			nextRegisterMs_ = NowMs();
-			l.OnSeat(f);
-		},
+		[&](const link::Seat& f) { l.OnSeat(f); },
 		[&](const link::Member& f) { l.OnMember(f); },
 		[&](const link::Deny& f) { l.OnDeny(f.reason); },
-		[&](const link::TcpIncoming& f) { l.OnTcpIncoming(f); },
-		[&](const link::TcpControl& f) {
-			switch (f.signal) {
-			case link::TcpSignal::Accepted: l.OnTcpAccepted(f.conn); break;
-			case link::TcpSignal::Refused: l.OnTcpRefused(f.conn); break;
-			case link::TcpSignal::Fin: l.OnTcpFin(f.conn); break;
-			case link::TcpSignal::Reset: l.OnTcpReset(f.conn); break;
-			}
-		},
-		[&](const link::TcpData& f) { l.OnTcpData(f.conn, f.bytes.data(), f.bytes.size()); },
-		[&](const link::Session& f) { l.OnSession(f.hostSeat, f.record); },
-		[&](const link::SessionDel& f) { l.OnSessionDel(f.hostSeat, f.xnkid); },
 		[&](const link::Line& f) { l.OnLine(f.seat, f.text); },
-		// HELLO, TCP_OPEN, SESSION_PUT and BYE only travel x→b; Decode never yields them here.
+		// The game's TCP and session frames (ITransport.hxx: no longer xlive's) are dropped; HELLO, TCP_OPEN,
+		// SESSION_PUT and BYE only travel x→b, and Decode never yields them here.
 		[](const auto&) {},
 	}, frame);
-}
-
-void LinkTransport::ReceiveDatagrams() {
-	for (;;) {
-		sockaddr_in from{};
-		int fromSize = sizeof from;
-		int n = recvfrom(udp_, reinterpret_cast<char*>(datagramIn_.data()), static_cast<int>(datagramIn_.size()), 0,
-			reinterpret_cast<sockaddr*>(&from), &fromSize);
-		if (n == SOCKET_ERROR) {
-			if (WSAGetLastError() == WSAEMSGSIZE) continue;   // cannot be a link datagram; it is gone, read the next
-			return;   // WSAEWOULDBLOCK: all read
-		}
-		// Only the bridge speaks on this socket; anything else on the loopback is not ours to deliver.
-		if (from.sin_addr.s_addr != bridge_.sin_addr.s_addr || from.sin_port != bridge_.sin_port) continue;
-		link::Datagram datagram;
-		if (!link::DecodeDatagram(datagramIn_.data(), static_cast<size_t>(n), datagram)) continue;
-		if (datagram.kind == link::DatagramKind::Register) {
-			registered_.store(true, std::memory_order_release);
-			continue;
-		}
-		if (!linkUp() || !listener_) continue;
-		listener_->OnDatagram(datagram.kind, datagram.seat, datagram.srcPort, datagram.dstPort,
-			datagram.payload.data(), datagram.payload.size());
-	}
-}
-
-void LinkTransport::SendRegister(uint32_t now) {
-	nextRegisterMs_ = now + options_.registerMs;
-	if (udp_ == INVALID_SOCKET) return;
-	// REGISTER's seat byte carries this xlive's own seat: several xlives share one hub port, and this is how the hub
-	// tells their datagram sockets apart (the ports are zero, as in the golden REGISTER).
-	link::Datagram datagram;
-	datagram.kind = link::DatagramKind::Register;
-	datagram.seat = seat_.load(std::memory_order_acquire);
-	std::vector<uint8_t> bytes;
-	link::EncodeDatagram(datagram, bytes);
-	sendto(udp_, reinterpret_cast<const char*>(bytes.data()), static_cast<int>(bytes.size()), 0,
-		reinterpret_cast<const sockaddr*>(&bridge_), sizeof bridge_);
 }
 
 void LinkTransport::SendBye() {
@@ -552,9 +430,7 @@ uint32_t LinkTransport::WaitMs(uint32_t now) const {
 	switch (state_) {
 	case State::Waiting: return Until(now, nextAttemptMs_);
 	case State::Connecting: return Until(now, connectStartMs_ + kConnectTimeoutMs);
-	case State::Up:
-		if (seated_ && !registered()) return Until(now, nextRegisterMs_);
-		return WSA_INFINITE;   // SendFrame, Stop and the sockets wake it
+	case State::Up: return WSA_INFINITE;   // SendFrame, Stop and the socket wake it
 	}
 	return WSA_INFINITE;
 }

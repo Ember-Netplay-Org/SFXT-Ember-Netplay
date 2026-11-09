@@ -108,8 +108,8 @@ void TableRows() {
 	CHECK_EQ(steam->multiInstanceJump, steam->multiInstanceCmp + kMultiInstanceCmpSize);
 	CHECK_EQ(community->saveXuidPush, static_cast<uintptr_t>(0x7F92F9));
 	CHECK_EQ(steam->saveXuidPush, static_cast<uintptr_t>(0x7FE4F9));
-	CHECK_EQ(community->inputRoundReset, static_cast<uintptr_t>(0x823040));
-	CHECK_EQ(community->computerRank, static_cast<uintptr_t>(0x11C1614));
+	CHECK_EQ(community->inputDirectorVftable, static_cast<uintptr_t>(0xE39FBC));
+	CHECK_EQ(steam->inputDirectorVftable, static_cast<uintptr_t>(0xE3EFEC));
 	// Fast boot (FAST_BOOT.md §6): the five fast boot fields, so a missed initializer shows as 0 here.
 	CHECK_EQ(community->titlePressWait, static_cast<uintptr_t>(0x9F7870));
 	CHECK_EQ(community->fastBootCountdown, static_cast<uintptr_t>(0x9F80DF));
@@ -121,13 +121,7 @@ void TableRows() {
 	CHECK_EQ(steam->dialogOpen, static_cast<uintptr_t>(0x9E4C60));
 	CHECK_EQ(steam->padDevices, static_cast<uintptr_t>(0x7CE650));
 	CHECK_EQ(steam->padAssign, static_cast<uintptr_t>(0x7A5C90));
-	// Room to lobby (FLOW): Community only; Steam's zeros keep the feature off there.
-	CHECK_EQ(community->menuEventPoll, static_cast<uintptr_t>(0xA84170));
-	CHECK_EQ(community->menuListenerVftable, static_cast<uintptr_t>(0xE11574));
-	CHECK_EQ(community->saveDataManager, static_cast<uintptr_t>(0x4089B0));
-	CHECK_EQ(community->sessionSystem, static_cast<uintptr_t>(0xAF6960));
-	CHECK_EQ(steam->menuEventPoll, uintptr_t{0});
-	CHECK_EQ(steam->sessionSystem, uintptr_t{0});
+
 	// The replay recorder (REPLAY): both builds, so a missed initializer shows as 0 here.
 	CHECK_EQ(community->replayIoGlobal, static_cast<uintptr_t>(0x11C7430));
 	CHECK_EQ(community->replayIoVftable, static_cast<uintptr_t>(0xE3B44C));

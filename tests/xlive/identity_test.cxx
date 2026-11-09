@@ -2,7 +2,7 @@
 // hash), the name rules (printable ASCII, 15 characters, "Player"), the offline XUID kept, and the sign-in ordinals
 // answering with that identity: user 0 signed in to LIVE from the first call, users 1..3 not.
 #include "Identity.hxx"
-#include "session_peer.hxx"
+#include "user_peer.hxx"
 #include "test_support.hxx"
 
 using namespace xlive;

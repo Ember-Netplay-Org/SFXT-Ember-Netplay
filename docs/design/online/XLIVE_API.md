@@ -4,6 +4,11 @@ Status: spec (2026-11-08). Scope: every xlive.dll ordinal SFTK.exe imports, what
 xlive.dll must do with it, and the exact behaviour the game's callers depend on.
 Companion to `SFXT_ONLINE.md` (plan) and `TRACE_SPEC.md` (what XLLN saw on a real host).
 
+**Pivot (2026-11-09, `PIVOT_SF4_STYLE.md`; package CLEAN in BUILD_PLAN):** the game's online flow is gone, so §6 (sessions
+and search), §7's QoS and peer address calls, §8's socket traffic and §9 are superseded: those ordinals now answer
+"no session" or "no peer" before they run, and the title's sockets reach no one. §4, §5, §10 and §10a (sign-in, the
+listeners, the offline and content answers) stand. The rest is kept as the record of the game's own code.
+
 Evidence base:
 
 - Hex-Rays on the Steam build (`662b50cd`, RTTI names applied, copy `xlapi-steam.i64`).

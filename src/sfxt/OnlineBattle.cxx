@@ -2,11 +2,6 @@
 
 #include <windows.h>
 
-#include <detours/detours.h>
-
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
 #include <iterator>
 #include <mutex>
 #include <optional>
@@ -17,7 +12,6 @@
 #include "OnlineBattleLog.hxx"
 #include "OnlineBuild.hxx"
 #include "Sfxt.hxx"
-#include "net/DirectorOverride.hxx"
 
 namespace sfxt::online {
 namespace {
@@ -27,26 +21,14 @@ constexpr DWORD kGoneMs = 2000;
 // Updates of a new System to find its Input::Director in, before it is taken for a System without one.
 constexpr int kSearchUpdates = 120;
 
-// The I9 director override (SC2): what the round reset hook learned about the newest director it rewrote. One battle
-// runs at a time, so one record. The hooks run on the game thread, inside a System::Update or the battle's Init, and
-// take this lock without g_lock; RollbackBattleOf, Read and Open take it (through OverrideOf) while holding g_lock.
-// The order is g_lock -> g_overrideLock, never the reverse.
-std::mutex g_overrideLock;
-net::OverrideRecord g_override;
-bool g_newestOverridden; // the newest reset hook call applied the override
-
-// The override's record for D, if the hooks rewrote it.
-std::optional<net::OverrideRecord> OverrideOf(const BYTE* d) {
-	std::lock_guard<std::mutex> lock(g_overrideLock);
-	if (!d || g_override.d != d || !g_override.resets) return std::nullopt;
-	return g_override;
-}
+// The room's arm for the next battle (ArmRoomBattle): this machine's slots, or nothing armed. The room runs on Present's
+// thread, the battle on the game's, so it is behind g_lock.
+std::optional<uint32_t> g_armed;
 
 // Every field is a u32 (Community fc1d9604, Hex-Rays 2026-11-08: the round reset C 0x823040 writes D+0x4C/+0x50/+0x54
 // and D+0x20110..+0x20118 as dwords; the message handler C 0x823600 tests D+0x10/+0x14 as dwords, sets D+0x88 = 2
 // and D+0x20128 = 1 on the message that starts the fight when online and not spectating, and clears D+0x20128 on
-// RoundStart). Under the override, the role fields read as the game set the battle up (the record), not as the
-// override rewrote them, so the e2e lines say who plays here.
+// RoundStart).
 DirectorSample Read(const BYTE* d) {
 	using namespace director;
 	auto at = [d](size_t o) { return *reinterpret_cast<const uint32_t*>(d + o); };
@@ -60,17 +42,11 @@ DirectorSample Read(const BYTE* d) {
 	s.local = at(kLocal);
 	s.remote = at(kRemote);
 	s.frame = at(kFrame);
-	s.confirmed = at(kConfirmed);
 	s.mode = at(kMode);
 	s.rollbackRequest = at(kRollbackRequest);
 	s.rollbackFrom = at(kRollbackFrom);
 	s.rollbackCount = at(kRollbackCount);
 	s.fighting = at(kFighting);
-	if (const std::optional<net::OverrideRecord> o = OverrideOf(d)) {
-		s.spectator = o->wasSpectator ? 1 : 0;
-		s.local = o->localHumans | (net::AllSlotsOf(s.slots) & ~s.humans); // its humans, and the computers (types 2, 3)
-		s.remote = s.humans & ~o->localHumans;
-	}
 	return s;
 }
 
@@ -105,10 +81,10 @@ struct Battle {
 	int searched = 0;
 	BYTE* d = nullptr;
 	BYTE* time = nullptr; // its time state (one reference held, TimeStateOf), null when not found
-	bool online = false;
-	bool ggpo = false;        // the director override rewrote it: the sidecar's GGPO netplay runs it (SC2)
-	bool startLogged = false; // the I10 start line (a GGPO battle's waits for its plan, LogGgpoStart)
-	int number = 0; // the online battle counter (I10; SC2's bslots n)
+	bool room = false;        // armed by the room: the sidecar's GGPO netplay runs it
+	uint32_t localMask = 0;   // as armed
+	bool startLogged = false; // the I10 start line (it waits for the plan, LogGgpoStart)
+	int number = 0; // the room battle counter (I10; SC2's bslots n)
 	bool haveResults = false;
 	TeamResults start{}, latest{}; // latest: read on the game thread each update, so a gone System is never read
 	BattleTracker tracker;
@@ -119,7 +95,7 @@ struct Battle {
 
 std::mutex g_lock; // the Updates run on the game thread; FrameEnd may not
 Battle g_battle;
-int g_onlineBattles;
+int g_roomBattles;
 
 const OnlineBuild* Addresses() {
 	static const OnlineBuild* build = g_build ? FindOnlineBuild(g_build->name) : nullptr;
@@ -138,8 +114,8 @@ void Find(Battle& b) {
 	if (b.d && timeDirector) b.time = TimeStateOf(timeDirector);
 }
 
-// The roles this machine knows from the room alone (native netcode, or a GGPO battle whose plan never came).
-Roles NativeRoles(bool spectator) {
+// The roles this machine knows from the room alone (a room battle whose plan never came).
+Roles RoomRoles(bool spectator) {
 	EmberNetMember self{}, list[8]{};
 	const int selfSeat = EmberNetClient::Get().Self(self) ? self.seat : -1;
 	const int n = EmberNetClient::Get().Members(list, static_cast<int>(std::size(list)));
@@ -148,10 +124,12 @@ Roles NativeRoles(bool spectator) {
 	return BattleRoles(members, selfSeat, spectator);
 }
 
+// A new battle, or a rematch on the same System: a room battle when the room armed one (the arm is taken by it).
 void Open(Battle& b) {
 	const DirectorSample d = Read(b.d);
-	b.online = d.online != 0;
-	b.ggpo = b.online && OverrideOf(b.d).has_value();
+	b.room = g_armed.has_value();
+	b.localMask = g_armed.value_or(0);
+	g_armed.reset();
 	b.startLogged = false;
 	b.ggpoTotals = {};
 	b.haveResults = b.time && ReadTeamResults(b.time, b.start);
@@ -159,15 +137,11 @@ void Open(Battle& b) {
 	b.openedMs = NowMs();
 	Log("%s", DirectorSlotsLine(d).c_str());
 	Log("input: director %p mode %u delay %u key %u frame %u%s", static_cast<void*>(b.d), d.mode, d.delay, d.key, d.frame,
-	    b.ggpo ? " (override on: GGPO netplay)" : "");
-	if (!b.online) return;
-	b.number = ++g_onlineBattles;
-	if (b.ggpo) return; // its start line comes with its plan (LogGgpoStart)
-	Log("%s", BattleStartLine(b.number, NativeRoles(d.spectator != 0), static_cast<int>(d.delay), "native").c_str());
-	b.startLogged = true;
+	    b.room ? " (room battle: GGPO netplay)" : "");
+	if (b.room) b.number = ++g_roomBattles; // its start line comes with its plan (LogGgpoStart)
 }
 
-// The round line, then the over and summary lines (online battles), then one line for every battle.
+// The round line, then the over and summary lines (room battles), then one line for every battle.
 void Close(Battle& b, const char* why) {
 	std::vector<std::string> lines;
 	b.tracker.Finish(lines);
@@ -175,121 +149,20 @@ void Close(Battle& b, const char* why) {
 	const int a = b.haveResults ? b.latest.roundsWon[0] - b.start.roundsWon[0] : 0;
 	const int c = b.haveResults ? b.latest.roundsWon[1] - b.start.roundsWon[1] : 0;
 	const BattleCounters& counters = b.tracker.Counters();
-	if (b.online) {
+	if (b.room) {
 		if (!b.startLogged) {
-			// A GGPO battle whose plan never opened a session: what the room says, delay 0 (none was set).
-			Log("%s", BattleStartLine(b.number, NativeRoles(b.before.spectator != 0), 0, "ggpo").c_str());
+			// A room battle whose plan never opened a session: what the room says, delay 0 (none was set).
+			Log("%s", BattleStartLine(b.number, RoomRoles(b.localMask == 0), 0, "ggpo").c_str());
 			b.startLogged = true;
 		}
 		Log("%s", BattleOverLine(b.number, counters.frames, a, c).c_str());
-		Log("%s", (b.ggpo ? GgpoSummaryLine(b.number, b.ggpoTotals, counters.slowestMs) : BattleSummaryLine(b.number, counters)).c_str());
+		Log("%s", GgpoSummaryLine(b.number, b.ggpoTotals, counters.slowestMs).c_str());
 	}
 	Log("input: battle over (%s) after %.1f s: frames %d rounds %d-%d%s", why, (NowMs() - b.openedMs) / 1000, counters.frames, a, c,
 	    b.haveResults ? "" : " (no team counters)");
 }
 
-// The native checksum: the gameplay state without the Input::Director's rings. On the native netcode each machine's
-// rings hold its own confirmed slots and predictions for the others, so they differ between peers whose battles
-// agree. The rings are D's own memento (Detail::Director, the MementoTable key); the Input::Director facade has no
-// memento, so the walk never yields it.
-uint32_t NativeChecksum(void* system, const BYTE* d, int battle, const DirectorSample& at) {
-	auto states = System(system).GameplayStates();
-	for (auto& s : states) {
-		if (s.object == d) s.bytes.clear();
-		// Each fighter's Command::Component (its input command buffers). The frames between the confirmed frame
-		// (D+0x60) and Finish ran on the other machines' predicted input, and Finish puts the director in mode 1
-		// (C 0x823600: D+0x88 = 1), where a late input that contradicts a prediction asks for no replay (C 0x822890
-		// requests one only in mode 2). The buffers keep those inputs, differently on each machine, into the next
-		// rounds. SFXT_LAB_KO (test PC lab 2026-11-09, ko2): with one slot's input predicted over the 8 frames up
-		// to a KO, the only hashed bytes that changed were that team's fighters' +0x22f2..+0x254c, inside the
-		// component's +0x21bc..+0x25ac; nothing else. (The same lab's moved global seeds and 24-bit x87 sim changed
-		// nothing either; those variants were then removed.)
-		size_t begin = 0, end = 0;
-		if (FighterComponentRange(s.object, kFighterCommandComponent, begin, end))
-			for (size_t o = begin; o < end && o < s.bytes.size(); ++o) s.bytes[o] = 0;
-	}
-	// SFXT_STATE_DUMP=1: the hashed state behind each native sum, to native-<battle>-<round>-<frame>.txt.
-	static const bool dump = getenv("SFXT_STATE_DUMP") != nullptr;
-	if (dump) {
-		wchar_t name[64];
-		swprintf_s(name, L"native-%d-%u-%u.txt", battle, at.key, at.frame);
-		WriteStateDump(name, states);
-	}
-	return System::Checksum(states);
-}
-
-// The native checksum walks the game's mementos on the retail netcode path: only in harness runs (SFXT_BOT, as
-// BotSlots).
-bool NativeChecksums() {
-	static const bool on = getenv("SFXT_BOT") != nullptr;
-	return on;
-}
-
-// I9 hooks. The round reset is also called from the message handler (RoundStart, RoundJump, MatchRestart), so the
-// reset hook runs nested inside the message hook: neither holds a lock while it calls the game.
-using RoundResetFn = int(__stdcall*)(BYTE* d, uint32_t key);
-using MessageFn = int(__stdcall*)(BYTE* d, void* message);
-RoundResetFn g_roundReset;
-MessageFn g_message;
-
-bool OverrideNow(const BYTE* d) {
-	return net::OverrideActive(RollbackSwitch(), *reinterpret_cast<const uint32_t*>(d + net::override_offsets::kOnline),
-	                           RollbackSwitch() && EmberNetClient::Get().Present());
-}
-
-int __stdcall RoundResetHook(BYTE* d, uint32_t key) {
-	if (!d || !OverrideNow(d)) {
-		{
-			std::lock_guard<std::mutex> lock(g_overrideLock);
-			g_newestOverridden = false;
-		}
-		return g_roundReset(d, key);
-	}
-	{
-		std::lock_guard<std::mutex> lock(g_overrideLock);
-		net::PreRoundReset(d, key, g_override);
-		g_newestOverridden = true;
-	}
-	const int result = g_roundReset(d, key);
-	net::OverrideRecord record;
-	{
-		std::lock_guard<std::mutex> lock(g_overrideLock);
-		net::PostRoundReset(d, key, g_override);
-		record = g_override;
-	}
-	// Once per reset outside a resimulation is at most a few per battle; a rollback across a reset is refused anyway.
-	static int logged;
-	if (logged++ < 64)
-		Log("input: override round reset key %u: local 0x%x humans 0x%x slots %u%s%s", key, record.localHumans, record.humans, record.slots,
-		    record.wasSpectator ? " (spectator)" : "", record.readyOutOfRange ? " (no ready word for this key)" : "");
-	return result;
-}
-
-int __stdcall MessageHook(BYTE* d, void* message) {
-	const int result = g_message(d, message);
-	if (d && OverrideNow(d) && net::PostMessage(d)) {
-		static int logged;
-		if (logged++ < 16) Log("input: override mode 2 -> 1 (the rings stay in the memento)");
-	}
-	return result;
-}
-
 } // namespace
-
-bool RollbackSwitch() {
-	static const bool on = net::OnlineRollbackEnabled(getenv("SFXT_ONLINE_ROLLBACK"));
-	return on;
-}
-
-void AttachDirectorHooks() {
-	const OnlineBuild* online = Addresses();
-	if (!online || !online->inputRoundReset || !online->inputMessage) return;
-	g_roundReset = reinterpret_cast<RoundResetFn>(Rebase(online->inputRoundReset));
-	DetourAttach(reinterpret_cast<PVOID*>(&g_roundReset), reinterpret_cast<PVOID>(RoundResetHook));
-	g_message = reinterpret_cast<MessageFn>(Rebase(online->inputMessage));
-	DetourAttach(reinterpret_cast<PVOID*>(&g_message), reinterpret_cast<PVOID>(MessageHook));
-	Log("input: director override hooks %s (SFXT_ONLINE_ROLLBACK %s)", "attached", RollbackSwitch() ? "on" : "off");
-}
 
 void BeforeUpdate(void* system) {
 	if (!Addresses()) return;
@@ -338,9 +211,6 @@ void AfterUpdate(void* system) {
 	const DirectorSample after = Read(b.d);
 	std::vector<std::string> lines;
 	b.tracker.Step(b.before, after, NowMs() - b.updateStartMs, lines);
-	// Not on GGPO: the native sums compare the native netcode's peers (a GGPO battle has its own, the `sum` lines).
-	if (b.online && !b.ggpo && NativeChecksums() && b.tracker.ChecksumDue(after))
-		lines.push_back(b.tracker.Checksum(after, NativeChecksum(system, b.d, b.number, after)));
 	LogLines(lines);
 	if (!b.haveResults) return;
 	ReadTeamResults(b.time, b.latest);
@@ -362,53 +232,44 @@ void Tick() {
 	b = Battle{};
 }
 
-uint32_t BotSlots(const void* director) {
-	static const bool bot = getenv("SFXT_BOT") != nullptr;
-	if (!bot) return 0;
+void ArmRoomBattle(uint32_t localMask) {
+	std::lock_guard<std::mutex> lock(g_lock);
+	g_armed = localMask;
+}
+
+bool RoomBattleNow() {
+	std::lock_guard<std::mutex> lock(g_lock);
+	return g_armed || (g_battle.state != Battle::State::Idle && g_battle.room);
+}
+
+bool RoomBattleOf(void* system, RoomBattle& out) {
+	if (!Addresses()) return false;
 	std::lock_guard<std::mutex> lock(g_lock);
 	const Battle& b = g_battle;
-	if (b.state != Battle::State::Open || !b.online || b.ggpo || b.d != director) return 0;
+	// Open, or Done after its match was counted while its System still runs the outro on the GGPO session.
+	if ((b.state != Battle::State::Open && b.state != Battle::State::Done) || b.system != system || !b.room) return false;
 	const DirectorSample d = Read(b.d);
-	return d.fighting ? d.LocalHumans() : 0;
-}
-
-bool OverrideOnNewestDirector() {
-	std::lock_guard<std::mutex> lock(g_overrideLock);
-	return g_newestOverridden;
-}
-
-bool RollbackBattleOf(void* system, RollbackBattle& out) {
-	if (!Addresses()) return false;
-	std::optional<net::OverrideRecord> record;
-	{
-		std::lock_guard<std::mutex> lock(g_lock);
-		const Battle& b = g_battle;
-		// Open, or Done after its match was counted while its System still runs the outro on the GGPO session.
-		if ((b.state != Battle::State::Open && b.state != Battle::State::Done) || b.system != system || !b.ggpo) return false;
-		out = {};
-		out.number = b.number;
-		out.system = b.system;
-		record = OverrideOf(b.d);
-	}
-	if (!record) return false;
-	out.localMask = record->localHumans;
-	out.humans = record->humans;
-	out.slots = record->slots;
-	out.spectator = record->wasSpectator;
+	out = {};
+	out.number = b.number;
+	out.system = b.system;
+	out.localMask = b.localMask;
+	out.humans = d.humans;
+	out.slots = d.slots;
+	out.spectator = b.localMask == 0;
 	return true;
 }
 
-bool RollbackBattleAlive(int number) {
+bool RoomBattleAlive(int number) {
 	if (!Addresses()) return false;
 	std::lock_guard<std::mutex> lock(g_lock);
 	const Battle& b = g_battle;
-	return b.state != Battle::State::Idle && b.ggpo && b.number == number && GetTickCount() - b.lastUpdate <= kGoneMs;
+	return b.state != Battle::State::Idle && b.room && b.number == number && GetTickCount() - b.lastUpdate <= kGoneMs;
 }
 
 void LogGgpoStart(int number, int members, const std::vector<int>& machines, const std::vector<int>& spectators, int delay) {
 	std::lock_guard<std::mutex> lock(g_lock);
 	Battle& b = g_battle;
-	if (!b.ggpo || b.number != number || b.startLogged) return;
+	if (!b.room || b.number != number || b.startLogged) return;
 	Roles roles;
 	roles.members = members;
 	roles.machines = machines;
@@ -419,7 +280,7 @@ void LogGgpoStart(int number, int members, const std::vector<int>& machines, con
 
 void ReportGgpo(int number, const GgpoTotals& totals) {
 	std::lock_guard<std::mutex> lock(g_lock);
-	if (g_battle.ggpo && g_battle.number == number) g_battle.ggpoTotals = totals;
+	if (g_battle.room && g_battle.number == number) g_battle.ggpoTotals = totals;
 }
 
 } // namespace sfxt::online

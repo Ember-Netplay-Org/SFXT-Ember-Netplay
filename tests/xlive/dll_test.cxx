@@ -2,7 +2,8 @@
 //   - before XLiveInitializeEx: EmberNet answers an empty room, and nobody is signed in;
 //   - 5297 opens <SFXT_DATA_DIR>\xlive.log, builds the identity and settings from the environment (I1, I11) and links
 //     to 127.0.0.1:SFXT_LINK_PORT with that HELLO;
-//   - EmberNet (I6): Self and Members follow SEAT and MEMBER, lines go both ways, SessionStarts counts XSessionStart;
+//   - EmberNet (I6): Self and Members follow SEAT and MEMBER, lines go both ways, SessionStarts stays 0 (no game session:
+//     XSessionCreate fails, the game's online flow is gone);
 //   - foreign handles in XCloseHandle and XEnumerate reach the compat stub's 5251/5256.
 #include "LinkProtocol.hxx"
 #include "Members.hxx"
@@ -112,8 +113,6 @@ int main() {
 	auto enumerate = Ordinal<DWORD(__stdcall*)(HANDLE, void*, DWORD, DWORD*, void*)>(xlive, 5256);
 	auto sessionCreate = Ordinal<DWORD(__stdcall*)(DWORD, DWORD, DWORD, DWORD, ULONGLONG*, XSESSION_INFO*, void*,
 		HANDLE*)>(xlive, 5300);
-	auto sessionStart = Ordinal<DWORD(__stdcall*)(HANDLE, DWORD, void*)>(xlive, 5318);
-	auto sessionDelete = Ordinal<DWORD(__stdcall*)(HANDLE, void*)>(xlive, 5330);
 
 	// Before XLiveInitializeEx: an empty room, B from the environment, nobody signed in.
 	EmberNetMember one{};
@@ -188,19 +187,14 @@ int main() {
 	CHECK_EQ(toAll->text, std::string("sum 0.1 600 1234"));
 	CHECK_EQ(toOne->seat, kOtherSeat);
 
-	// SessionStarts: the XSessionStart calls on the session XSessionCreate handed out last.
+	// No game session: XSessionCreate fails before it runs (and so pops its 32 bytes, Ordinals.inc), and SessionStarts
+	// stays 0.
 	ULONGLONG nonce = 0;
 	XSESSION_INFO info{};
 	HANDLE session = nullptr;
-	CHECK_EQ(sessionCreate(0x2F, 0, 5, 1, &nonce, &info, nullptr, &session), DWORD{ERROR_SUCCESS});
-	CHECK(session != nullptr);
+	CHECK_EQ(sessionCreate(0x2F, 0, 5, 1, &nonce, &info, nullptr, &session), DWORD{ERROR_FUNCTION_FAILED});
+	CHECK(session == INVALID_HANDLE_VALUE);
 	CHECK_EQ(sessionStarts(), 0);
-	CHECK_EQ(sessionStart(session, 0, nullptr), DWORD{ERROR_SUCCESS});
-	CHECK_EQ(sessionStart(session, 0, nullptr), DWORD{ERROR_SUCCESS});
-	CHECK_EQ(sessionStarts(), 2);
-	CHECK_EQ(sessionDelete(session, nullptr), DWORD{ERROR_SUCCESS});
-	CHECK_EQ(sessionStarts(), 0);
-	CHECK(closeHandle(session));
 
 	// Handles that are not Ember's go to the compat stub (the stand-in answers 0x1234 and 5 items).
 	CHECK(closeHandle(reinterpret_cast<HANDLE>(0x1234)));
@@ -213,6 +207,7 @@ int main() {
 	CHECK(log.find("xlive: XLiveInitializeEx -> 0") != std::string::npos);
 	CHECK(log.find("xlive: XUserGetSigninState 0 -> 2") != std::string::npos);
 	CHECK(log.find("xlive: link seat 2 1") != std::string::npos);
+	CHECK(log.find("xlive: XSessionCreate flags 0x0000002f public 5 private 1 host 1 -> 1627") != std::string::npos);
 	CHECK(log.find("xlive: compat sfxt_xlive_compat.dll close 1 enumerate 1") != std::string::npos);
 	std::puts("SfxtXliveDll: ok");
 	// xlive.dll stays loaded with its link running, as in the game: the process ends it.

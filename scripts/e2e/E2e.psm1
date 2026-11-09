@@ -70,7 +70,6 @@ function Get-E2eInstanceEnv {
             $values.SFXT_IMPAIR_SEED = "$($Cell['seed'])"
         }
     }
-    $values.SFXT_ONLINE_ROLLBACK = if ($Scenario.netcode -eq 'ggpo') { '1' } else { '0' }
     foreach ($source in $Matrix['env'], $Scenario['env'], $Cell['env'], $Extra) {
         if (-not $source) { continue }
         foreach ($k in $source.Keys | Sort-Object) { $values[$k] = [string]$source[$k] }
@@ -107,7 +106,6 @@ function Resolve-E2ePlan {
     $Run = Join-Path $OutDir $(if ($Cell -eq $defaultCell) { "$Stamp-$Scenario" } else { "$Stamp-$Scenario-$Cell" })
     $c = $Matrix.cells[$Cell]
     if ($sc.transport -notin 'hub', 'bridge') { throw "scenario '$Scenario': transport '$($sc.transport)' (hub or bridge)" }
-    if ($sc.netcode -notin 'native', 'ggpo') { throw "scenario '$Scenario': netcode '$($sc.netcode)' (native or ggpo)" }
     if ($sc.transport -eq 'hub' -and $c['impairBySeat']) {
         throw "cell '$Cell' impairs per seat, which needs a bridge per member; scenario '$Scenario' runs on the hub"
     }
@@ -128,7 +126,7 @@ function Resolve-E2ePlan {
     foreach ($r in $impair) { [void](ConvertFrom-E2eImpair -Config $r.config) }
 
     # Two-machine scenarios name each instance's machine: 'dev' (this PC) or a matrix.json machine (TestPc.psm1).
-    # @() outside the if: an if's value of one machine would unroll to a bare string (lobby-pc).
+    # @() outside the if: an if's value of one machine would unroll to a bare string (boot-pc).
     $machines = @(if ($sc['machines']) { $sc.machines } else { $roles | ForEach-Object { 'dev' } })
     if ($machines.Count -ne $roles.Count) { throw "scenario '$Scenario': one machine per role" }
     if ($sc['machines'] -and $sc.transport -ne 'bridge') { throw "scenario '$Scenario': instances on several machines need bridges" }
@@ -169,13 +167,10 @@ function Resolve-E2ePlan {
         run = $Run
         scenario = $Scenario
         cell = $Cell
-        milestone = $sc.milestone
         transport = $sc.transport
-        netcode = $sc.netcode
         battles = $sc.battles
         expectHeld = [bool]$c['expectHeld']
         drop = $sc['drop']
-        nativeSumsRequired = [bool]$sc['nativeSumsRequired']
         baselineSeconds = $c['baselineSeconds']
         impair = $impair
         hub = $hub
@@ -466,7 +461,6 @@ class E2eInstanceRun {
     [E2eProcess]$Launcher
     [E2eProcess]$Game
     [bool]$Dropped
-    [int]$DropXliveMark = -1                # xlive.log lines when another instance was dropped
     [bool]$Tiled
     [int]$Shots
     [hashtable]$BattleStartMs = @{}
@@ -600,19 +594,9 @@ class E2eLiveIo : E2eFlowIo {
     [void] Kill([int]$i) {
         $inst = $this.Instances[$i]
         $this.FindGame($inst)
-        $this.MarkDrop($i)
         $inst.Dropped = $true
         if ($inst.Game) { $inst.Game.Stop() }
         if ($inst.Launcher) { $inst.Launcher.Stop() }
-    }
-
-    # The others' xlive.log length when instance i is dropped: the verdict looks for their return to the lobby after it.
-    [void] MarkDrop([int]$i) {
-        foreach ($other in $this.Instances) {
-            if ($other.Index -eq $i) { continue }
-            $path = $this.LogPath($other.Index, 'xlive')
-            $other.DropXliveMark = if (Test-Path -LiteralPath $path) { @(Get-Content -LiteralPath $path).Count } else { 0 }
-        }
     }
 
     [string] Shot([int]$i, [string]$name) {
@@ -761,7 +745,6 @@ function Complete-E2eRun {
             exitedEarly = [bool]$exitedEarly
             exitDetail = if ($exitedEarly -and $exit) { "(exit $exit)" } else { '' }
             dropped = $inst.Dropped
-            dropXliveMark = $inst.DropXliveMark
             battleSeconds = $inst.BattleSeconds
         }
     }

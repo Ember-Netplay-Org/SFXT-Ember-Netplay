@@ -1,7 +1,7 @@
 // One xlive instance: its link, identity, room members, log and modules. The game has one; a test makes one per
 // member it plays, all in one process, and points each thread at its own with Context::Scope.
 //
-// The modules are other packages' types (XC1: SessionModule in Session.cxx, XC2: SocketModule in Sockets.cxx); the
+// The modules are other packages' types (XC1: UserModule in User.cxx, XC2: SocketModule in Sockets.cxx); the
 // hooks below are declared here so XD's DllMain and the tests create them the same way. A module that wants
 // transport events registers a listener on the Context when it is created.
 #pragma once
@@ -17,7 +17,7 @@
 
 namespace xlive {
 
-struct SessionModule;
+struct UserModule;
 struct SocketModule;
 
 // Who this xlive is (BUILD_PLAN I1). XC1's Identity.cxx fills it from SFXT_XUID, SFXT_INSTANCE and SFXT_NAME (I11);
@@ -41,8 +41,8 @@ struct Context : ITransportListener {
 	LinkSettings settings;
 	Members members;
 	Log log;
-	SessionModule* sessions = nullptr;   // owned through CreateSessionModule/DestroySessionModule
-	SocketModule* sockets = nullptr;     // owned through CreateSocketModule/DestroySocketModule
+	UserModule* users = nullptr;       // owned through CreateUserModule/DestroyUserModule
+	SocketModule* sockets = nullptr;   // owned through CreateSocketModule/DestroySocketModule
 
 	// The thread's context: the innermost Scope on this thread, else the process context (the game's threads, the
 	// QoS threads included, never open a Scope). Null before XLiveInitializeEx.
@@ -75,17 +75,7 @@ struct Context : ITransportListener {
 	void OnSeat(const link::Seat&) override;
 	void OnMember(const link::Member&) override;
 	void OnDeny(link::DenyReason) override;
-	void OnTcpIncoming(const link::TcpIncoming&) override;
-	void OnTcpAccepted(uint32_t conn) override;
-	void OnTcpRefused(uint32_t conn) override;
-	void OnTcpData(uint32_t conn, const uint8_t* bytes, size_t size) override;
-	void OnTcpFin(uint32_t conn) override;
-	void OnTcpReset(uint32_t conn) override;
-	void OnSession(uint8_t hostSeat, const link::SessionRecord&) override;
-	void OnSessionDel(uint8_t hostSeat, const XNKID&) override;
 	void OnLine(uint8_t srcSeat, const std::string& utf8) override;
-	void OnDatagram(link::DatagramKind kind, uint8_t srcSeat, uint16_t srcPort, uint16_t dstPort, const uint8_t* payload,
-		size_t size) override;
 
 private:
 	template <typename Event>
@@ -96,9 +86,9 @@ private:
 	std::vector<ITransportListener*> listeners_;
 };
 
-// Implemented by XC1 (Session.cxx) and XC2 (Sockets.cxx).
-SessionModule* CreateSessionModule(Context& context);
-void DestroySessionModule(SessionModule* module);
+// Implemented by XC1 (User.cxx) and XC2 (Sockets.cxx).
+UserModule* CreateUserModule(Context& context);
+void DestroyUserModule(UserModule* module);
 SocketModule* CreateSocketModule(Context& context);
 void DestroySocketModule(SocketModule* module);
 

@@ -36,7 +36,7 @@ HRESULT XGetOverlappedExtendedError(PXOVERLAPPED pOverlapped);                  
 DWORD XGetOverlappedResult(PXOVERLAPPED pOverlapped, DWORD* pdwResult, BOOL bWait);                   // 1083
 DWORD XCancelOverlapped(PXOVERLAPPED pOverlapped);                                                    // 5254
 
-// --- XC1: sessions and search (§6) ---
+// --- XC1: sessions and search (§6): no session, the game's online flow is gone (ApiSession.cxx) ---
 DWORD XSessionCreate(DWORD dwFlags, DWORD dwUserIndex, DWORD dwMaxPublicSlots, DWORD dwMaxPrivateSlots,
 	ULONGLONG* pqwSessionNonce, XSESSION_INFO* pSessionInfo, PXOVERLAPPED pXOverlapped, HANDLE* ph);  // 5300
 DWORD XSessionJoinLocal(HANDLE hSession, DWORD dwUserCount, const DWORD* pdwUserIndexes, const BOOL* pfPrivateSlots,
@@ -63,7 +63,7 @@ DWORD XSessionMigrateHost(HANDLE hSession, DWORD dwUserIndex, XSESSION_INFO* pSe
 DWORD XSessionArbitrationRegister(HANDLE hSession, DWORD dwFlags, ULONGLONG qwSessionNonce, DWORD* pcbResultsBuffer,
 	XSESSION_REGISTRATION_RESULTS* pRegistrationResults, PXOVERLAPPED pXOverlapped);                   // 5333 S
 
-// --- XC1: QoS (§7) ---
+// --- XC1: QoS (§7): no session to measure (ApiSession.cxx) ---
 INT XNetQosListen(const XNKID* pxnkid, const BYTE* pb, UINT cb, DWORD dwBitsPerSec, DWORD dwFlags);   // 69
 INT XNetQosLookup(UINT cxna, const XNADDR* apxna[], const XNKID* apxnkid[], const XNKEY* apxnkey[], UINT cina,
 	const IN_ADDR aina[], const DWORD adwServiceId[], UINT cProbes, DWORD dwBitsPerSec, DWORD dwFlags, WSAEVENT hEvent,
@@ -84,7 +84,7 @@ DWORD XShowMessageBoxUI(DWORD dwUserIndex, LPCWSTR wszTitle, LPCWSTR wszText, DW
 DWORD XOnlineStartup();                                                                               // 5310
 DWORD XOnlineCleanup();                                                                               // 5311
 
-// --- XC2: XNet addresses (§7) ---
+// --- XC2: XNet addresses (§7): the title's own; no peer maps (ApiNet.cxx) ---
 INT XNetStartup(const XNetStartupParams* pxnsp);                                                      // 51
 INT XNetCleanup();                                                                                    // 52
 DWORD XNetGetTitleXnAddr(XNADDR* pxna);                                                               // 73
@@ -96,7 +96,7 @@ INT XNetConnect(const IN_ADDR ina);                                             
 DWORD XNetGetConnectStatus(const IN_ADDR ina);                                                        // 66
 DWORD XNetGetEthernetLinkStatus();                                                                    // 75 S
 
-// --- XC2: XSockets (§8) ---
+// --- XC2: XSockets (§8): the title's sockets, which reach no one (Sockets.hxx) ---
 INT XWSAStartup(WORD wVersionRequested, LPWSADATA lpWSAData);                                         // 1
 INT XWSACleanup();                                                                                    // 2
 SOCKET XSocketCreate(INT af, INT type, INT protocol);                                                 // 3

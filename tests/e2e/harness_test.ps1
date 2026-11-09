@@ -1,8 +1,8 @@
 #Requires -Version 7.2
 # SfxtE2eHarness: the e2e harness without a game. The flow language (scripts/e2e/Flow.psm1) parsed and run on a fake
-# world with a manual clock, and Invoke-E2e.ps1 -DryRun for two-hub and two-pc compared with
-# tests/e2e/expected/<scenario>-dryrun.txt (BUILD_PLAN E2H "Pass", M1). -Update rewrites those files from the current
-# harness. The flows M1 adds must parse.
+# world with a manual clock, and Invoke-E2e.ps1 -DryRun for room-hub and room-pc compared with
+# tests/e2e/expected/<scenario>-dryrun.txt (BUILD_PLAN E2H "Pass"). -Update rewrites those files from the current harness.
+# Every scenario's flows must parse.
 using module ..\..\scripts\e2e\Flow.psm1
 using module ..\..\scripts\e2e\E2e.psm1
 using module ..\..\scripts\e2e\TestPc.psm1
@@ -312,25 +312,25 @@ Case 'sfxt.env: a ${name} stays until launch, and the launch waits for it' {
 Case 'plans: hub seats per instance, bridge guests join by ticket, per-seat impairment needs bridges' {
     $m = Read-E2eMatrix
     $out = 'X:\e2e'   # never created: planning touches no files
-    $p = Resolve-E2ePlan -Matrix $m -Scenario 'four-rollback' -Cell '50-10-1' -OutDir $out -Stamp 's'
-    Assert ($p.run -eq 'X:\e2e\s-four-rollback-50-10-1') "run $($p.run)"
+    $p = Resolve-E2ePlan -Matrix $m -Scenario 'room-four' -Cell '50-10-1' -OutDir $out -Stamp 's'
+    Assert ($p.run -eq 'X:\e2e\s-room-four-50-10-1') "run $($p.run)"
     Assert (@($p.instances).Count -eq 4 -and $p.instances[3].portBase -eq 17300) 'B = 17000 + 100n'
     Assert ($p.instances[0].env.SFXT_ROOM -eq 'host' -and $p.instances[2].env.SFXT_ROOM -eq 'join:${ticket}') 'host and guests'
-    Assert ($p.instances[1].env.SFXT_IMPAIR -eq '*:delay=50,jitter=10,loss=1' -and $p.instances[1].env.SFXT_ONLINE_ROLLBACK -eq '1') 'impair and rollback'
+    Assert ($p.instances[1].env.SFXT_IMPAIR -eq '*:delay=50,jitter=10,loss=1' -and $p.instances[1].env.SFXT_IMPAIR_SEED -eq '7') 'impair and its seed'
     Assert (@($p.impair).Count -eq 4 -and $p.impair[3].origin -eq '3') 'every bridge impairs at its origin'
-    Assert ($p.instances[0].flows -contains 'host-four-rollback.flow' -and $p.instances[1].flows -contains 'guest-four-rollback.flow') 'flow files per role'
-    $h = Resolve-E2ePlan -Matrix $m -Scenario 'two-hub' -OutDir $out -Stamp 's'
-    Assert ($h.run -eq 'X:\e2e\s-two-hub' -and $h.instances[1].env.SFXT_SEAT -eq '1' -and $h.instances[1].env.SFXT_LINK_PORT -eq '16900') 'hub env'
+    Assert ($p.instances[0].flows -contains 'host-room.flow' -and $p.instances[1].flows -contains 'guest-room.flow') 'flow files per role'
+    $h = Resolve-E2ePlan -Matrix $m -Scenario 'room-hub' -OutDir $out -Stamp 's'
+    Assert ($h.run -eq 'X:\e2e\s-room-hub' -and $h.instances[1].env.SFXT_SEAT -eq '1' -and $h.instances[1].env.SFXT_LINK_PORT -eq '16900') 'hub env'
     Assert (($h.hub.args -join ' ') -eq 'hub --link 16900') 'hub args'
-    $m.scenarios['two-hub'].cells = @('clean', 'asym-150')
-    Assert-Throws { Resolve-E2ePlan -Matrix $m -Scenario 'two-hub' -Cell 'asym-150' -OutDir $out -Stamp 's' } '*needs a bridge per member*'
-    Assert-Throws { Resolve-E2ePlan -Matrix $m -Scenario 'two-hub' -Cell '50-10-1' -OutDir $out -Stamp 's' } "*does not run cell*"
+    $m.scenarios['room-hub'].cells = @('clean', 'asym-150')
+    Assert-Throws { Resolve-E2ePlan -Matrix $m -Scenario 'room-hub' -Cell 'asym-150' -OutDir $out -Stamp 's' } '*needs a bridge per member*'
+    Assert-Throws { Resolve-E2ePlan -Matrix $m -Scenario 'room-hub' -Cell '50-10-1' -OutDir $out -Stamp 's' } "*does not run cell*"
     Assert-Throws { Resolve-E2ePlan -Matrix $m -Scenario 'nope' -OutDir $out -Stamp 's' } "*unknown scenario 'nope'*"
 }
 
 Case 'save seed: matrix.json or -SaveSeed, none for a first start, a save in it, the instances own Documents' {
     $m = Read-E2eMatrix
-    $p = Resolve-E2ePlan -Matrix $m -Scenario 'two-hub' -OutDir 'X:\e2e' -Stamp 's'
+    $p = Resolve-E2ePlan -Matrix $m -Scenario 'room-hub' -OutDir 'X:\e2e' -Stamp 's'
     Assert (@($p.instances | Where-Object { $_.env.SFXT_DOCUMENTS -ne 'instance' -or $_.env.SFXT_SAVE_XUID -ne 'offline' }).Count -eq 0) 'every instance has its own Documents, one offline save'
     Assert ($null -eq (Resolve-E2eSaveSeed -Matrix $m -Plan $p -SaveSeed 'none')) 'none: a first start'
     $tmp = Join-Path ([IO.Path]::GetTempPath()) "sfxt-seed-$PID"
@@ -356,25 +356,25 @@ Case 'save seed: matrix.json or -SaveSeed, none for a first start, a save in it,
     }
 }
 
-Case 'plans: two-pc puts the guest on the test PC, with its data there and no loopback-only bridge' {
+Case 'plans: room-pc puts the guest on the test PC, with its data there and no loopback-only bridge' {
     $m = Read-E2eMatrix
-    $p = Resolve-E2ePlan -Matrix $m -Scenario 'two-pc' -OutDir 'X:\e2e' -Stamp 's'
+    $p = Resolve-E2ePlan -Matrix $m -Scenario 'room-pc' -OutDir 'X:\e2e' -Stamp 's'
     Assert ($p.instances[0].machine -eq 'dev' -and -not $p.instances[0].remote) 'the host is on DEV'
     $g = $p.instances[1]
     Assert ($g.machine -eq 'testpc' -and $g.remote.ssh -eq 'fraccie@192.168.0.189') "guest machine $($g.machine)"
-    Assert ($g.remote.data -eq 'E:\GAMES\sfxt-bin\e2e\s-two-pc\i1\data' -and $g.env.SFXT_DATA_DIR -eq $g.remote.data) "data $($g.env.SFXT_DATA_DIR)"
+    Assert ($g.remote.data -eq 'E:\GAMES\sfxt-bin\e2e\s-room-pc\i1\data' -and $g.env.SFXT_DATA_DIR -eq $g.remote.data) "data $($g.env.SFXT_DATA_DIR)"
     # The package on the test PC: one fixed folder per instance, the path its firewall rule names (not the run's).
     Assert ($g.remote.bin -eq 'E:\GAMES\sfxt-bin\e2e\bin\i1') "bin $($g.remote.bin)"
     $rule = Get-E2eBridgeRuleScript -Bin $g.remote.bin -Index 1
     Assert ($rule.Contains("'E:\GAMES\sfxt-bin\e2e\bin\i1\sfxt-bridge.exe'") -and $rule -match '-Protocol UDP' -and $rule -match '-Profile Private' -and $rule -match 'SfxtEmberBridgeE2e-i1') 'the rule allows that bridge, UDP, Private'
     [void][scriptblock]::Create($rule)   # it parses
     Assert ($g.env.SFXT_ROOM -eq 'join:${ticket}' -and -not $g.env.Contains('SFXT_BRIDGE_ARGS')) 'joins by ticket, not --local'
-    Assert ($p.instances[0].env.SFXT_DATA_DIR -eq 'X:\e2e\s-two-pc\i0\data') 'the host data stays local'
-    $m.scenarios['two-pc'].transport = 'hub'
-    Assert-Throws { Resolve-E2ePlan -Matrix $m -Scenario 'two-pc' -OutDir 'X:\e2e' -Stamp 's' } '*need bridges*'
-    $m.scenarios['two-pc'].transport = 'bridge'
-    $m.scenarios['two-pc'].machines = @('dev', 'nowhere')
-    Assert-Throws { Resolve-E2ePlan -Matrix $m -Scenario 'two-pc' -OutDir 'X:\e2e' -Stamp 's' } "*no machine 'nowhere'*"
+    Assert ($p.instances[0].env.SFXT_DATA_DIR -eq 'X:\e2e\s-room-pc\i0\data') 'the host data stays local'
+    $m.scenarios['room-pc'].transport = 'hub'
+    Assert-Throws { Resolve-E2ePlan -Matrix $m -Scenario 'room-pc' -OutDir 'X:\e2e' -Stamp 's' } '*need bridges*'
+    $m.scenarios['room-pc'].transport = 'bridge'
+    $m.scenarios['room-pc'].machines = @('dev', 'nowhere')
+    Assert-Throws { Resolve-E2ePlan -Matrix $m -Scenario 'room-pc' -OutDir 'X:\e2e' -Stamp 's' } "*no machine 'nowhere'*"
 }
 
 Case 'test PC helpers: WSL paths and the lock file' {
@@ -391,10 +391,10 @@ Case 'test PC helpers: WSL paths and the lock file' {
     }
 }
 
-Case 'two-pc mirror: a failed ssh keeps the last state, five in a row or 15 s without one fail the run' {
+Case 'room-pc mirror: a failed ssh keeps the last state, five in a row or 15 s without one fail the run' {
     $tmp = Join-Path ([IO.Path]::GetTempPath()) "sfxt-twopc-$PID"
     try {
-        $p = Resolve-E2ePlan -Matrix (Read-E2eMatrix) -Scenario 'two-pc' -OutDir $tmp -Stamp 's'
+        $p = Resolve-E2ePlan -Matrix (Read-E2eMatrix) -Scenario 'room-pc' -OutDir $tmp -Stamp 's'
         foreach ($i in 0, 1) { New-Item -ItemType Directory -Force (Join-Path $p.run "i$i\data") | Out-Null }
         $io = [FakeTwoPcIo]::new($p.run, $p)
         $r = $io.Remote[1]
@@ -420,10 +420,10 @@ Case 'two-pc mirror: a failed ssh keeps the last state, five in a row or 15 s wi
     }
 }
 
-Case 'two-pc: a press is one round trip with the state, and a drop marks from a fresh mirror' {
+Case 'room-pc: a press is one round trip with the state, and a remote drop stops its game' {
     $tmp = Join-Path ([IO.Path]::GetTempPath()) "sfxt-twopc-$PID"
     try {
-        $p = Resolve-E2ePlan -Matrix (Read-E2eMatrix) -Scenario 'two-pc' -OutDir $tmp -Stamp 's'
+        $p = Resolve-E2ePlan -Matrix (Read-E2eMatrix) -Scenario 'room-pc' -OutDir $tmp -Stamp 's'
         foreach ($i in 0, 1) { New-Item -ItemType Directory -Force (Join-Path $p.run "i$i\data") | Out-Null }
         $io = [FakeTwoPcIo]::new($p.run, $p)
         $r = $io.Remote[1]
@@ -435,25 +435,23 @@ Case 'two-pc: a press is one round trip with the state, and a drop marks from a 
         Assert ($s.IndexOf('$fs.Read(') -ge 0 -and $s.IndexOf('$fs.Read(') -lt $s.IndexOf('WriteAllText(')) 'the logs it returns are read before the press is written'
         Assert ($r.PressPending -and $r.Offsets['xlive.log'] -eq 3) 'its state is taken'
         Assert ($io.PressPending(1) -and $io.Scripts.Count -eq 1) 'the next look within SyncMs is that state'
-        # The host (local i0) is dropped 100 ms later: i1's mark counts the line its mirror gains in that forced sync.
-        $io.Now += 100
-        $io.Replies.Enqueue((StateReply 3 "x2`n"))
+        # The local host is dropped: nothing to ask the test PC.
         $io.Kill(0)
-        Assert ($io.Scripts.Count -eq 2 -and $io.Instances[1].DropXliveMark -eq 2) "i1 mark $($io.Instances[1].DropXliveMark)"
-        # The remote guest is dropped: the local host's mark is taken (no xlive.log yet: 0), then its game is stopped.
+        Assert ($io.Scripts.Count -eq 1 -and $io.Instances[0].Dropped) 'a local drop makes no remote call'
+        # The remote guest is dropped: its game is stopped there.
         $io.Replies.Enqueue('')
         $io.Kill(1)
-        Assert ($io.Instances[0].DropXliveMark -eq 0 -and $io.Instances[1].Dropped -and $r.Killed) 'remote drop marks the others'
+        Assert ($io.Instances[1].Dropped -and $r.Killed) 'the remote drop'
         Assert ($io.Scripts[-1] -like 'Stop-Process -Id 42*') "stop: $($io.Scripts[-1])"
     } finally {
         Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
     }
 }
 
-Case 'two-pc shots: the launch starts the shot agent first, a shot is one request to it, no answer is no picture' {
+Case 'room-pc shots: the launch starts the shot agent first, a shot is one request to it, no answer is no picture' {
     $tmp = Join-Path ([IO.Path]::GetTempPath()) "sfxt-twopc-$PID"
     try {
-        $p = Resolve-E2ePlan -Matrix (Read-E2eMatrix) -Scenario 'two-pc' -OutDir $tmp -Stamp 's'
+        $p = Resolve-E2ePlan -Matrix (Read-E2eMatrix) -Scenario 'room-pc' -OutDir $tmp -Stamp 's'
         foreach ($i in 0, 1) { New-Item -ItemType Directory -Force (Join-Path $p.run "i$i\data"), (Join-Path $p.run "i$i\bin") | Out-Null }
         $io = [FakeTwoPcIo]::new($p.run, $p)
         $io.Replies.Enqueue("shot agent up`npid 77")
@@ -484,10 +482,10 @@ Case 'two-pc shots: the launch starts the shot agent first, a shot is one reques
     }
 }
 
-Case 'two-pc shots: an agent that did not start makes no shot call' {
+Case 'room-pc shots: an agent that did not start makes no shot call' {
     $tmp = Join-Path ([IO.Path]::GetTempPath()) "sfxt-twopc-noagent-$PID"
     try {
-        $p = Resolve-E2ePlan -Matrix (Read-E2eMatrix) -Scenario 'two-pc' -OutDir $tmp -Stamp 's'
+        $p = Resolve-E2ePlan -Matrix (Read-E2eMatrix) -Scenario 'room-pc' -OutDir $tmp -Stamp 's'
         foreach ($i in 0, 1) { New-Item -ItemType Directory -Force (Join-Path $p.run "i$i\data"), (Join-Path $p.run "i$i\bin") | Out-Null }
         $io = [FakeTwoPcIo]::new($p.run, $p)
         $io.Replies.Enqueue("shot agent missing`npid 77")
@@ -578,10 +576,10 @@ Case 'Stop-E2eBridge.ps1: a hidden bridge leaves on Ctrl+C, and its STATS reach 
     }
 }
 
-Case 'two-pc: the end asks the test PC''s bridge to leave through a task in its desktop session, not a dropped one' {
+Case 'room-pc: the end asks the test PC''s bridge to leave through a task in its desktop session, not a dropped one' {
     $tmp = Join-Path ([IO.Path]::GetTempPath()) "sfxt-twopc-stop-$PID"
     try {
-        $p = Resolve-E2ePlan -Matrix (Read-E2eMatrix) -Scenario 'm3-2pc-imp' -Cell 'loss-2' -OutDir $tmp -Stamp 's'
+        $p = Resolve-E2ePlan -Matrix (Read-E2eMatrix) -Scenario 'room-pc' -Cell 'loss-2' -OutDir $tmp -Stamp 's'
         foreach ($i in 0, 1) { New-Item -ItemType Directory -Force (Join-Path $p.run "i$i\data") | Out-Null }
         $io = [FakeTwoPcIo]::new($p.run, $p)
         $r = $io.Remote[1]
@@ -603,18 +601,6 @@ Case 'two-pc: the end asks the test PC''s bridge to leave through a task in its 
     }
 }
 
-Case 'the lobby-after pictures wait for the lobby: XSessionModify after the battle''s XSessionEnd' {
-    foreach ($f in 'host-two', 'guest-two', 'host-rematch', 'guest-rematch') {
-        $steps = @(ConvertFrom-E2eFlow -Source "$f.flow" -Text (Get-Content (Join-Path $root "scripts\e2e\flows\$f.flow") -Raw))
-        $shot = @(0..($steps.Count - 1) | Where-Object { $steps[$_].Kind -eq 'Shot' -and $steps[$_].Name -like 'lobby-after-*' })
-        Assert ($shot.Count -eq 1) "$f has one lobby-after shot"
-        $waits = @(0..($shot[0] - 1) | Where-Object { $steps[$_].Kind -eq 'Wait' })
-        $end, $modify = $waits[-2], $waits[-1]
-        Assert ($steps[$end].Log -eq 'xlive' -and $steps[$end].Pattern -like 'XSessionEnd*') "$f waits for the End"
-        Assert ($steps[$modify].Log -eq 'xlive' -and $steps[$modify].Pattern -like 'XSessionModify*') "$f then the Modify, the last wait before the picture"
-    }
-}
-
 Case 'Invoke-E2e.ps1 and Test-E2eVerdict.ps1: every command and type they name resolves from their using modules' {
     foreach ($s in 'Invoke-E2e.ps1', 'Test-E2eVerdict.ps1') {
         $out = & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'script_names.ps1') -Script (Join-Path $root "scripts\e2e\$s")
@@ -622,17 +608,17 @@ Case 'Invoke-E2e.ps1 and Test-E2eVerdict.ps1: every command and type they name r
     }
 }
 
-Case 'the M1 flows parse for the scenarios that run them' {
+Case 'the flows parse for every scenario that runs them' {
     $m = Read-E2eMatrix
-    foreach ($name in 'two-hub', 'two-pc') {
+    foreach ($name in $m.scenarios.Keys) {
         $p = Resolve-E2ePlan -Matrix $m -Scenario $name -OutDir 'X:\e2e' -Stamp 's'
         $flows = Get-E2eFlows -Matrix $m -Plan $p -FlowDir (Join-Path $root 'scripts\e2e\flows')
-        Assert (@($flows).Count -eq 2 -and @($flows[0]).Count -gt 10 -and @($flows[1]).Count -gt 10) "$name flows"
+        Assert (@($flows).Count -eq @($p.instances).Count -and -not @($flows | Where-Object { @($_).Count -lt 5 })) "$name flows"
     }
-    $p = Resolve-E2ePlan -Matrix $m -Scenario 'lobby-pc' -OutDir 'X:\e2e' -Stamp 's'
-    Assert (@($p.instances).Count -eq 1 -and $p.instances[0].remote) 'lobby-pc: one game, on the test PC'
+    $p = Resolve-E2ePlan -Matrix $m -Scenario 'boot-pc' -OutDir 'X:\e2e' -Stamp 's'
+    Assert (@($p.instances).Count -eq 1 -and $p.instances[0].remote) 'boot-pc: one game, on the test PC'
     $flows = Get-E2eFlows -Matrix $m -Plan $p -FlowDir (Join-Path $root 'scripts\e2e\flows')
-    Assert (@($flows[0] | Where-Object Kind -EQ 'Shot').Count -ge 3) 'lobby-pc pictures'
+    Assert (@($flows[0] | Where-Object Kind -EQ 'Shot').Count -ge 2) 'boot-pc pictures'
 }
 
 # --- the dry run -------------------------------------------------------------------------------------------------
@@ -645,7 +631,7 @@ function Get-ProcessesNaming([string]$Marker) {
     @(Get-CimInstance Win32_Process -Filter "CommandLine LIKE '%$Marker%' OR ExecutablePath LIKE '%$Marker%'")
 }
 
-foreach ($scenario in 'two-hub', 'two-pc') {
+foreach ($scenario in 'room-hub', 'room-pc') {
     Case "Invoke-E2e.ps1 -DryRun $scenario matches tests/e2e/expected/$scenario-dryrun.txt" {
         # A folder name no other process can carry, so finding it in a process means this dry run started that process.
         $marker = "sfxt-dryrun-$PID-$([guid]::NewGuid().ToString('N').Substring(0, 8))"

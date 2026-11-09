@@ -1,5 +1,5 @@
-// The sidecar's instance environment (BUILD_PLAN I11) and online item rule (D15): the data folder, SFXT_ROOM, the
-// port base, the native bridge's command line (I5), SFXT_BENCH_RANK, and EmberNet with no Ember xlive.dll loaded.
+// The sidecar's instance environment (BUILD_PLAN I11): the data folder, SFXT_ROOM, the port base, the native bridge's
+// command line (I5), and EmberNet with no Ember xlive.dll loaded.
 #include <windows.h>
 
 #include <cstring>
@@ -59,39 +59,6 @@ void BridgeCommandLines() {
 	CHECK_EQ(NativeBridgeArgs(true, "", 17000, extras), std::string("host --base 17000")); // empty is unset
 }
 
-void BenchRanks() {
-	CHECK_EQ(ParseBenchRank(nullptr), 0);
-	CHECK_EQ(ParseBenchRank("1"), 1);
-	CHECK_EQ(ParseBenchRank("5"), 5);
-	for (const char* bad : {"0", "6", "A", "1x", ""}) CHECK_EQ(ParseBenchRank(bad), 0);
-	// FLOW: a never benchmarked game (0) gets the default once; a player's own result stays; SFXT_BENCH_RANK wins.
-	CHECK_EQ(RankToSeed(nullptr, 0, true), kDefaultRank);
-	CHECK_EQ(kDefaultRank, kBestRank);
-	for (uint32_t own = 1; own <= 5; ++own) CHECK_EQ(RankToSeed(nullptr, own, true), 0);
-	CHECK_EQ(RankToSeed("3", 0, true), 3);
-	CHECK_EQ(RankToSeed("3", 5, true), 3);
-	CHECK_EQ(RankToSeed("9", 0, true), kDefaultRank);
-	CHECK_EQ(RankToSeed("9", 4, true), 0);
-	// Without Ember's native online (the game's own xlive, SFXT_NATIVE_ONLINE=0) the save keeps 0; SFXT_BENCH_RANK
-	// is the player's explicit choice and still applies.
-	CHECK_EQ(RankToSeed(nullptr, 0, false), 0);
-	CHECK_EQ(RankToSeed("9", 0, false), 0);
-	CHECK_EQ(RankToSeed("3", 0, false), 3);
-	CHECK_EQ(RankToSeed(nullptr, 2, false), 0);
-}
-
-void OnlineItems() {
-	CHECK(!NativeOnlineEnabled(nullptr, 0)); // the game folder's xlive: never native
-	CHECK(NativeOnlineEnabled(nullptr, 1));  // Ember's: on by default
-	CHECK(NativeOnlineEnabled("1", 1));
-	CHECK(!NativeOnlineEnabled("0", 1));
-	CHECK(!NativeOnlineEnabled("1", 0));
-	CHECK(ChooseOnlineItem(nullptr, 1, true) == OnlineItem::Native);
-	CHECK(ChooseOnlineItem(nullptr, 1, false) == OnlineItem::RoomOverlay); // no seat yet: the room first (D10)
-	CHECK(ChooseOnlineItem("0", 1, true) == OnlineItem::RoomOverlay);
-	CHECK(ChooseOnlineItem(nullptr, 0, true) == OnlineItem::RoomOverlay);
-}
-
 void Addresses() {
 	// I1: seat 2 of generation 3 is 00 00 03 03 in network order.
 	const unsigned char bytes[4] = {0x00, 0x00, 0x03, 0x03};
@@ -125,8 +92,6 @@ int main() {
 	RoomSpecs();
 	PortBases();
 	BridgeCommandLines();
-	BenchRanks();
-	OnlineItems();
 	Addresses();
 	NoEmberXlive();
 	std::puts("Sidecar instance passed");

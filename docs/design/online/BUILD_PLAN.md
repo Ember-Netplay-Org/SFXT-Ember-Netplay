@@ -9,6 +9,16 @@ How to read it: §1 lists the decisions where the specs disagree. §2 holds the 
 package must honour. §3 lists the packages, in waves. §4 lists the unknowns and the experiment that settles
 each one. §5 covers the file ownership rules that keep the worktrees conflict-free.
 
+**Pivot (2026-11-09, owner; `PIVOT_SF4_STYLE.md`, binding).** SFxT Ember now works like SF4 Ember: Ember's room is the
+lobby, a match is a forced Versus on every playing machine, and its battle runs on GGPO only (no game online screens,
+no game netcode, no fallback). Package CLEAN (§3, Added packages) removed the native online path, so these parts of
+the plan are **superseded by the pivot** and kept only as the record of what was built and learnt: D1/D2's director
+override (I9), FLOW, M1, M2 and M3 as written, the native-netcode parts of SC3, SC2's director override, XC1's
+sessions, search and QoS, XC2's peer addresses and socket traffic, XT's game frames and datagram socket, and Wave 6's
+INV and R5. What carries over (the bridge, I2 lines, I5, I7, the N-machine GGPO session, DELAY, SKEW, TEARDOWN, the
+desync check, REPLAY, fast boot, UNLOCK, the content packs, the harness) stays binding where it applies. The rebuild is
+the pivot's ROOM, START and GGPO-V.
+
 ---
 
 ## 1. Contradictions between the specs, resolved
@@ -191,7 +201,7 @@ not in STATS. They are bridge-only and not in the golden vector.
 | `bend <n>` | battle System gone / Finish of the match | clears this sender's bslots |
 | `sum <key> <frame> <checksum>` | as today (final after `kFinalLag`) | `key = <ggpoHostSeat>.<host's n>`; compared with every other playing/spectating member |
 | `bdone <key> <frame>` | TEARDOWN (2026-11-09): once, when the battle's result is final on this member: the first frame D whose saved (spectator: played) state counts the match as played is final at frame E = D + `kFinalLag`, the same E on every member | the sender has simulated frames 0..E-1 under GGPO and simulates no more (the outro runs locally, its sums up to D are final). Past E its session keeps adding zero input and advancing GGPO frames without simulating (a fighter; a spectator adds no input and only idles; a frame GGPO refuses is skipped, not held), so an older peer can keep playing its outro, until every other plan member said `bdone` (same key) or is gone; then it closes quietly. No timer beats a member still there (TEARDOWN2, 2026-11-09): a member its GGPO session talks to directly (the other fighters; on the GGPO host its spectators) is waited for while GGPO hears it, and let go 10 s after GGPO's connection-interrupted for it (GGPO's own 10 s disconnect, from the same silence, normally comes first and makes it gone); a member it has no GGPO link to is let go 10 s after the stop, and so is a spectator's host (GGPO's spectator backend never reports its host interrupted; the host's `bdone` always comes before the spectator's stop, since it plays the host's confirmed frames); a member whose `bend` for this battle came (its System is gone) is gone; 60 s after the stop ends any wait, the backstop for a System that does not end. The real bound is this machine's own battle System: when it ends, the session closes whatever is still waited for (`net: online battle <n>: GGPO session closed with the battle, before every member passed the result`), so the wait helps a member that lags by less than the local outro; the System is not held alive for a later member (that would move the result screen). A GGPO disconnect after the sender's stop is logged `net: seat <s> left after the result`, not as a lost peer. Mixed builds: an older sidecar ignores the line; a newer one waits for an older peer while GGPO hears it (it closes when its System ends and says `bend`, which lets it go; else GGPO's disconnect timeout; 60 s at most), running the outro locally meanwhile (`net/BattleTeardown.hxx`). The older one plays its outro on the newer ones' zero input and closes when its System ends. Leftover case, bounded: if the newer side closes first (at its own end, or the grace or the 60 s bound), the older one still waits GGPO's 10 s disconnect timeout and shows the disconnect notice, the same as old-with-old. No bytes change (no new GGPO input size, the 45 s sync timeout and the keepalives as before) |
-| `lobby open` | FLOW (2026-11-08): the room host's sidecar, once its auto lobby is open (`EndlessBattle Launch Init`), to every other member, and again to each member that comes up later | a guest's auto lobby searches only after its room host (seat 0) said it; forgotten when seat 0 goes down or the room is left. Not said once the host has left its lobby (`EndlessBattle Transit Prev`, or a row of ONLINE BATTLE, LIVE BATTLE or the main menu: LeftLobby); a guest told before keeps it (no retraction line). Mixed builds: an older sidecar ignores the line (BattleNet's ParseLine gives monostate); a newer guest with an older host never hears it, waits in ONLINE BATTLE (`lobby: Online Battle menu: waiting for the room host's lobby`), gives up after kGuestMenuMs (180 s), and the menu is the player's own throughout (OnMenuPoll returns None, so a manual Search works). No other bytes change |
+| `lobby open` | **Removed (CLEAN, 2026-11-09):** no sidecar sends or reads it; an older one's line is ignored like any unknown line. As it was: FLOW (2026-11-08): the room host's sidecar, once its auto lobby is open (`EndlessBattle Launch Init`), to every other member, and again to each member that comes up later | a guest's auto lobby searches only after its room host (seat 0) said it; forgotten when seat 0 goes down or the room is left. Not said once the host has left its lobby (`EndlessBattle Transit Prev`, or a row of ONLINE BATTLE, LIVE BATTLE or the main menu: LeftLobby); a guest told before keeps it (no retraction line). Mixed builds: an older sidecar ignores the line (BattleNet's ParseLine gives monostate); a newer guest with an older host never hears it, waits in ONLINE BATTLE (`lobby: Online Battle menu: waiting for the room host's lobby`), gives up after kGuestMenuMs (180 s), and the menu is the player's own throughout (OnMenuPoll returns None, so a manual Search works). No other bytes change |
 
 The battle plan (`PL` SlotMap):
 - It is ready when every up member other than self has sent a `bslots` newer than its last `bend`, or 5 s
@@ -207,6 +217,9 @@ The battle plan (`PL` SlotMap):
   `synchronize_input`, the slot pads are rebuilt from the plan into `g_ggpoPads[0..3]`.
 
 ### I9. Director override (BATTLE_INPUT §7.1, Community addresses)
+
+**Superseded by the pivot (CLEAN, 2026-11-09):** the hooks, `SFXT_ONLINE_ROLLBACK` and the OnlineBuild columns they used are gone. A room battle is a forced Versus, whose director is offline; the room arms it (`online::ArmRoomBattle`, OnlineBattle.hxx) and the sidecar's GGPO session feeds its pads (START, GGPO-V). The record below is what was built.
+
 
 - `inputRoundReset` **0x823040** (stdcall D, key; ret 8). It is active when `SFXT_ONLINE_ROLLBACK != 0`, D+0x10
   is set, and EmberNet is present.
@@ -224,28 +237,28 @@ The battle plan (`PL` SlotMap):
     - `sidecar: save xuid: offline (patched)|online (SFXT_SAVE_XUID)|unknown bytes`
     - `sidecar: data dir <path>`
   - online item and room:
-    - `online: native item (xlive Ember v<k>)|room overlay item`
+    - `online: room overlay item` (CLEAN: the online item always opens the room; `native item` is gone)
     - `online: seat <s> gen <g> ina <a.b.c.d>`
     - `online: room ticket <t>`
   - flow: `flow: <state> <kind> <message>` (consecutive duplicates dropped)
   - battles:
     - `e2e: director slots <n> types <t0,t1,t2,t3> local 0x<m> online <0|1> spectator <0|1>`
-    - `e2e: battle <n> start: members <k> machines <seats> spectators <seats> delay <d> netcode native|ggpo`
+    - `e2e: battle <n> start: members <k> machines <seats> spectators <seats> delay <d> netcode ggpo` (room battles only since CLEAN; `native` is gone)
     - `e2e: battle <n> over: frames <F> rounds <a>-<b> winner <0|1|-1>`
     - `e2e: battle <n> summary {"rollbacks":R,"deepest":D,"replayed":P,"held":H,"refused":X,"finals":C,"desync":-1|F,"slowest_ms":S,"ch3_inputs":I}`
-  - native netcode: `net: native round <k> frame <f> checksum <c>` (mode-2 sums are taken only on confirmed frames, below D+0x60; last value per (k, f) wins as the fallback for a frame visited again)
+  - **removed (CLEAN)**, native netcode: `net: native round <k> frame <f> checksum <c>` (mode-2 sums are taken only on confirmed frames, below D+0x60; last value per (k, f) wins as the fallback for a frame visited again)
   - kept unchanged: the existing `net:`, `DESYNC:` and `ggpo:` lines (TEST_PLAN §1.5)
   - GGPO finals and scenes (VERDICT, 2026-11-09; as built by SC2, now read by the verdict): `net: final sum <key>
     <frame> <checksum> (<R> rollbacks)` (the I8 `sum` line as sent, on Fight frames only) and `scene: frame <f> ->
     <class> (...)` (each scene change at GGPO frame f; a line after a rollback replaces the later ones). The finals
     coverage of TEST_PLAN §4.3 counts the Fight frames from the scene lines. The summary's `ch3_inputs` stays -1;
     the verdict takes D21 from xlive's `traffic` count.
-  - room to lobby (FLOW): `lobby: armed as host|guest: ...` · `lobby: main menu: LIVE Battle (...)` ·
+  - **removed (CLEAN)**, room to lobby (FLOW): `lobby: armed as host|guest: ...` · `lobby: main menu: LIVE Battle (...)` ·
     `lobby: NetworkMode Init takes NM_OnlineBattle's row: ...` · `lobby: Online Battle menu: Create Endless lobby ...` |
     `Search Endless ...` | `joining result 1 of <n>` · `lobby: in the Endless lobby as host|guest, <x> s after the room` ·
     `lobby: gave up at <stage>: <why>` · `lobby: the host left the Endless lobby (<state> <kind> <message>): ...`  (the e2e
     verdict waits for `lobby: in the Endless lobby`)
-  - computer rank (FLOW): `online: computer rank <old> -> <new> (not benchmarked|SFXT_BENCH_RANK)`
+  - **removed (CLEAN)**, computer rank (FLOW): `online: computer rank <old> -> <new> (not benchmarked|SFXT_BENCH_RANK)`
   - notices (UNLOCK, `NOTICES.md`): `dialog: <id>` for every dialog the game opens (with or without fast boot) ·
     `menu: the main menu takes input, <x> s after the start (dialogs since the last main menu: <ids>|none)` ·
     `notice: <id> (<what>, type 0x<t>): OK|No|closes by itself|left to the player` · `notice: press <hex>` ·
@@ -263,7 +276,7 @@ The battle plan (`PL` SlotMap):
   - `XNetGetTitleXnAddr -> 0x%x`
   - `XLiveInitializeEx`
 
-  Socket and select calls are summarised every 10 s as `xlive: traffic tcp_tx %u tcp_rx %u vdp_tx %u vdp_rx %u
+  Since CLEAN the session, search and QoS calls fail before they run (`-> 1627`, `-> 10045`) and log in the same form; the `traffic` summary is gone (no game traffic). As it was: socket and select calls were summarised every 10 s as `xlive: traffic tcp_tx %u tcp_rx %u vdp_tx %u vdp_rx %u
   ch3_inputs %u`. Link events are logged as `xlive: link up|down|seat <s> <g>`. The counts run over the process; the
   e2e verdict reads the last `ch3_inputs` as the run's ch3 kind-1 records (D21).
 
@@ -280,10 +293,10 @@ The battle plan (`PL` SlotMap):
 | `SFXT_BRIDGE_LOG` | 0 | sidecar: a number other than 0 tees the spawned bridge's stdout to `<data>\bridge.log` (e2e harness; SC2) |
 | `SFXT_SEAT` | unset | xlive HELLO.requestedSeat (hub only) |
 | `SFXT_IMPAIR`, `SFXT_IMPAIR_SEED` | unset | passed to the bridge as `--impair`/`--seed` |
-| `SFXT_NATIVE_ONLINE` | 1 with Ember xlive | Match.cxx online item |
-| `SFXT_AUTO_LOBBY` | 1 | FLOW: after a native room is hosted or joined, the sidecar takes the player on to the Endless lobby; `0` leaves the walk to the player (or an e2e flow's presses) |
-| `SFXT_BENCH_RANK` | unset | a rank 1..5 written at the first main menu; unset, a never benchmarked game (rank 0) gets 1 "A" only with Ember's native online (Ember xlive and `SFXT_NATIVE_ONLINE` not 0; FLOW); on the game's own xlive (`SFXT_XLIVE=game`) it keeps 0 |
-| `SFXT_ONLINE_ROLLBACK` | 0 until M3 passes, then 1 | sidecar director override + GGPO |
+| `SFXT_NATIVE_ONLINE` | 1 with Ember xlive | **removed (CLEAN, 2026-11-09)**; was: Match.cxx online item |
+| `SFXT_AUTO_LOBBY` | 1 | **removed (CLEAN, 2026-11-09)**; was: FLOW: after a native room is hosted or joined, the sidecar takes the player on to the Endless lobby; `0` leaves the walk to the player (or an e2e flow's presses) |
+| `SFXT_BENCH_RANK` | unset | **removed (CLEAN, 2026-11-09)**; was: a rank 1..5 written at the first main menu; unset, a never benchmarked game (rank 0) gets 1 "A" only with Ember's native online (Ember xlive and `SFXT_NATIVE_ONLINE` not 0; FLOW); on the game's own xlive (`SFXT_XLIVE=game`) it keeps 0 |
+| `SFXT_ONLINE_ROLLBACK` | 0 until M3 passes, then 1 | **removed (CLEAN, 2026-11-09)**; was: sidecar director override + GGPO |
 | `SFXT_SAVE_XUID` | `offline` | `online` leaves 0x7F92F9 unpatched (separate save per XUID; e2e instances before UNLOCK) |
 | `SFXT_DOCUMENTS` | unset | sidecar (UNLOCK): `instance` answers SHGetFolderPath(CSIDL_PERSONAL) with `<SFXT_DATA_DIR>\documents`, the game's save, config.ini and input.ini root (SAVES.md recipe A); the e2e harness sets it and seeds the folder |
 | `SFXT_XLIVE` | `ember` | launcher: `game` = do not redirect the import (load the game folder's xlive.dll) |
@@ -448,6 +461,7 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
 ### Wave 2 (needs S0; run in parallel)
 
 #### XC1: xlive core: user, notify, overlapped, handles, sessions, search, QoS
+**Partly superseded by the pivot (CLEAN):** the sessions, search and QoS went with the game's online flow; those ordinals fail before they run (`ApiSession.cxx`) and `Session.cxx` is `User.cxx` (users, polls, listeners).
 - **Files.** Create:
   - `src/xlive/core/{Identity.hxx, Identity.cxx, Overlapped.hxx, Overlapped.cxx, Notify.hxx, Notify.cxx,
     Handles.hxx, Handles.cxx, Session.hxx, Session.cxx, Search.cxx, Qos.cxx, ApiUser.cxx, ApiSession.cxx}`
@@ -493,6 +507,7 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
 - **Game:** no.
 
 #### XC2: xlive core: XNet addresses and XSockets
+**Partly superseded by the pivot (CLEAN):** the title's own address and its sockets stay (the bring-up the offline game runs); the peer address calls answer that no peer is known, and the sockets reach no one (no TCP or datagram over the link, no `traffic` line).
 - **Files.** Create:
   - `src/xlive/core/{Net.hxx, Net.cxx, Sockets.hxx, Sockets.cxx, ApiNet.cxx, ApiSockets.cxx}`
   - `cmake/sfxt_11_xlive_sockets.cmake`
@@ -538,6 +553,7 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
 - **Game:** no.
 
 #### XT: LinkTransport (the real ITransport)
+**Partly superseded by the pivot (CLEAN):** the link carries seats, members and lines only; the game's TCP and session frames a bridge may send are decoded and dropped, and the datagram socket with its REGISTER is gone (`ITransport.hxx`). The I2 wire format is unchanged.
 - **Files.** Create:
   - `src/xlive/core/{LinkTransport.hxx, LinkTransport.cxx}`
   - `cmake/sfxt_12_xlive_link.cmake`
@@ -820,6 +836,7 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
   Mesh4Lag150 (P = 21) take 2.65-3.16x, over 2.5x, against a bound of 3.94x.
 
 #### SC3: Online battle detection, native bot, battle log lines (deps: SC1)
+**Partly superseded by the pivot (CLEAN):** the native sums, the native bot slots and the online flag's battles are gone; the tracker and the I10 lines stay for room battles (`online::ArmRoomBattle`).
 - **Files.**
   - Change: `src/sfxt/Sidecar.cxx` (Update: online director detection; ReadPadsHook: native bot into local
     slots; `e2e:` lines), `src/sfxt/Sfxt.hxx`.
@@ -893,6 +910,7 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
     differ when the replay starts before the KO); that is the known KO resim gap, not a native-sum matter.
 
 #### UI1: Native room screens in V2 red (deps: EP, SC1)
+**Pivot (CLEAN):** the hint no longer sends the player to LIVE Battle (the online item opens the room); ROOM reworks these screens.
 - **Files.**
   - Change: `src/sfxt/ui/RoomScreen.{hxx,cxx}`, `src/sfxt/lab/SfxtUiLab.cxx`, `src/sfxt/RoomOverlay.cxx`.
   - Create: `src/sfxt/NativeRoom.{hxx,cxx}`, `cmake/sfxt_22_native_room.cmake`, `tests/ui/ui.cmake`.
@@ -912,6 +930,7 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
 ### Wave 4
 
 #### M1: Milestone 1: two instances, one PC, native netcode via the hub (deps: XD, BR1, SC3, E2H; uses RX1, RX3)
+**Superseded by the pivot (CLEAN):** its flows, scenarios and the host trace beyond the main menu are gone; `SfxtXliveTraceReplay` replays the boot part (`tests/xlive/data/boot-sequence.txt`).
 - **Files.**
   - Create: `scripts/e2e/flows/{host-two.flow, guest-two.flow, host-rematch.flow, guest-rematch.flow}`,
     `tests/xlive/data/host-sequence.txt`, `tests/xlive/trace.cmake`, `tests/xlive/trace_replay_test.cxx`.
@@ -935,6 +954,7 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
 - **Game:** yes.
 
 #### SC2: GGPO on the online battle, 2-4 machines plus spectators (deps: SC3, PL)
+**Partly superseded by the pivot (CLEAN):** the I9 hooks and `SFXT_ONLINE_ROLLBACK` are gone; NetSession, the plan, the layout and the sidecar's N-machine netplay stay and now start on a room battle (GGPO-V arms it).
 - **Files.**
   - Change: `src/sfxt/Sidecar.cxx` (OpenSession → N-machine form; NetplayFrame/Pace/LivePad/GgpoEvent/sums via
     EmberNet lines; `g_ggpoPads` from the plan), `src/sfxt/OnlineBattle.{hxx,cxx}` (I9 hooks),
@@ -1018,6 +1038,7 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
 ### Wave 5
 
 #### M2: Over the bridge, 2-4 members, native netcode (deps: M1, BR2)
+**Superseded by the pivot (CLEAN):** native netcode is gone.
 - **Files:** create `scripts/e2e/flows/{host,guest}-{three,four}.flow`, `…-drop.flow`, `…-hostquit.flow`.
   Fixes in BR2/XC*/SC* files.
 - **What.** The scenarios `two-bridge`, `three-spectate`, `four-endless`, `drop-mid-battle` (native), and
@@ -1033,6 +1054,7 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
 - **Game:** yes.
 
 #### M3: Rollback, 2-4 machines plus spectators, impaired (deps: SC2, M2, GG1)
+**Superseded by the pivot (CLEAN):** its matrix comes back on the room's forced Versus (PIVOT "Tests").
 - **Files:** create `scripts/e2e/flows/*-rollback.flow`. Fixes in SC2/XC*/BR2 files.
 - **What.**
   - `two-rollback` over the L2 matrix rows of TEST_PLAN §4.2 (bridge `SFXT_IMPAIR`), then
@@ -1088,6 +1110,7 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
 - **Game:** yes.
 
 #### FLOW: Room to lobby in one go, benchmark rank, the NET_0303 dialog (from the owner's first try, 2026-11-08)
+**Superseded by the pivot (CLEAN, 2026-11-09):** the walk to the Endless lobby (`LobbyFlow`, `OnlineLobby`), the `lobby open` line and the benchmark rank are gone. Kept: `XNetQosServiceLookup` failing (it still keeps `ID_DLG_NET_0303` away) and the notices, now answered while the room's match walks the main menu.
 Evidence: `D:\sfxt-re\tmp\e2e-runs\20261108-2112-fastboot\2-seeded\data\sfxt.log` (Ember xlive reached the
 game's own Online Battle for the first time: `NetworkMode -> OnlineBattle`).
 - **Room then lobby.** Creating (or joining) an Ember room ends at the main menu (`room: native public`,
@@ -1342,6 +1365,42 @@ game's own Online Battle for the first time: `NetworkMode -> OnlineBattle`).
   every gated tick checks `FirstInputsIn` against GGPO's confirmed frame.
 - **Not run:** the game (the two-PC re-run of the M3 cells is the main session's).
 
+#### CLEAN: remove the game's online path (`PIVOT_SF4_STYLE.md` "What goes", 2026-11-09)
+- **Done (branch pkg/CLEAN).**
+  - Sidecar: FLOW (`LobbyFlow`, `OnlineLobby`, `SFXT_AUTO_LOBBY`, the `lobby open` line); the computer rank pre-seed,
+    which only LIVE Battle read (`RankToSeed`, `SFXT_BENCH_RANK`); `SFXT_NATIVE_ONLINE` and the online item's native
+    case (the item always opens the room); the I9 director override (`net/DirectorOverride.hxx`, the C 0x823040 and
+    0x823600 hooks, `SFXT_ONLINE_ROLLBACK`); the native netcode's bot slots and sums (`NativeChecksum`,
+    `BattleSummaryLine`). `OnlineBuild` loses its FLOW, I9 and rank columns. The N-machine netplay stays whole
+    (BattleNet, SlotMap, SessionLayout, NetSession, DelayChoice, StartGate, BattleTeardown, WorstRift, DesyncSums, the
+    sidecar's `OnlineNet`) and is now entered from a **room battle**: `online::ArmRoomBattle(localMask)` marks the next
+    battle System as the room's (0 = watching), and its I10 lines, bslots and session follow as before. Nothing calls it
+    until START/GGPO-V, so today every battle is local. `PumpEmberNet` reads the room's lines whenever EmberNet is there.
+  - Notices (UNLOCK): answered while the room's match walks the main menu to Versus (`EnterVersus`), which now also
+    waits for the main menu to take input, so an unlock notice never takes the walk's presses.
+  - Ember xlive: the sessions, search and QoS answer "no session" before they run (`ERROR_FUNCTION_FAILED`,
+    `WSAEOPNOTSUPP` for QoS; the overlapped left untouched), with their I10 lines (`ApiSession.cxx`); `Search.cxx` and
+    `Qos.cxx` are gone and `Session.cxx` is `User.cxx` (UserModule: contexts, properties, polls, listeners). The
+    peer address calls know no peer (`XNetConnect` fails, the status is LOST). The sockets keep the title's bring-up
+    (VDP :1002 blocking, VDP :1000, TCP :1000 listening, UDP :1001) and reach no one: a datagram is lost, nothing
+    arrives, a connect is refused (`Sockets.hxx`). `ITransport` carries seats, members and lines; `LinkTransport`
+    drops the game's TCP and session frames and has no datagram socket or REGISTER; `FrameTransport.hxx` is gone. I2's
+    wire format and codec are unchanged. `EmberNet_SessionStarts` stays (I6) and returns 0. Those ordinals are class S.
+  - Room screen: the hint and "How it works" no longer send the player to LIVE Battle.
+  - e2e: the scenarios and flows of the game's online flow are gone (two-hub ... m3-2pc-imp); `boot-pc` (one game on
+    the test PC to its main menu, DLC mounted, a room hosted), `room-hub`, `room-four` and `room-pc` (seated in one
+    room) keep the harness exercised until START/GGPO-V add the battle flows. The verdict drops the native sums, D21
+    (xlive's `traffic` line), the drop's "back to the lobby" and the plan's `netcode`.
+  - Mixed builds: the bridge links either xlive (wire unchanged); an older sidecar's `lobby open` is ignored as an
+    unknown line. An older build that takes the game's own online menus finds no session from a CLEAN one, and vice
+    versa: the room's match is the only way to play now.
+- **Tests.** Removed with their code: `SfxtLobbyFlow`, `SfxtDirectorOverride`, `SfxtXliveSession`,
+  `SfxtXliveSearch`, `SfxtXliveQos`, `SfxtXliveAddress`; the native and D21 verdict cases and fixtures.
+  Rewritten: `SfxtXliveSockets` (the title's address, no peer, the bring-up, no one reached, the blocking QoS socket),
+  `SfxtXliveTraceReplay` (boot to the main menu and exit, `data/boot-sequence.txt`, plus a guard that the first
+  session calls fail), `SfxtXliveLink` (lines, the dropped game frames, the stalled and wedged bridge on lines),
+  `SfxtXliveDll` (no game session), `SfxtOnlineBattleLog`, `SfxtSidecarInstance`, `SfxtMultiInstancePatch`.
+
 ### After the stable alpha (todos)
 - **WIKI**: the install/play guide and wiki (Windows, Steam Deck, the patch/version lining up, rooms,
   troubleshooting), generated from `docs/guides/` and published automatically (CI to the GitHub wiki of
@@ -1365,8 +1424,8 @@ game's own Online Battle for the first time: `NetworkMode -> OnlineBattle`).
 | Id | Package | Deps | Game |
 |---|---|---|---|
 | T3 | Two PCs and the Steam Deck: `scripts/e2e/{Invoke-TestPc.ps1, testpc-agent.ps1}` (TEST_PLAN §7) to `fraccie@192.168.0.189` and `deck@192.168.0.178` (Proton). LAN, then `--relay-only`, then impaired. Replaces `lab/sfxt-testpc.sh` | M3 | yes |
-| INV | Invite join: queue `XN_LIVE_INVITE_ACCEPTED` + answer 5315 with the host's XSESSION_INFO (XLIVE_API §9, ONLINE_FLOW §6); a UI "Join" that skips the menus | M1 | yes |
-| R5 | Retire the forced Versus: Match.cxx forcing hooks, Room.cxx, the `!pair` legacy path in the bridge, SpawnBridge legacy args | M3 | yes (regression) |
+| INV | **Superseded by the pivot (CLEAN):** no game session to invite to. Was: invite join: queue `XN_LIVE_INVITE_ACCEPTED` + answer 5315 with the host's XSESSION_INFO (XLIVE_API §9, ONLINE_FLOW §6); a UI "Join" that skips the menus | M1 | yes |
+| R5 | **Superseded by the pivot (CLEAN):** the forced Versus is the match path now. Was: retire the forced Versus: Match.cxx forcing hooks, Room.cxx, the `!pair` legacy path in the bridge, SpawnBridge legacy args | M3 | yes (regression) |
 | UI2 | HUD in red, toasts, settings (EMBER_PORT C; the third Ember commit decision) | UI1 | no |
 
 ---

@@ -67,48 +67,4 @@ DWORD Net::TitleXnAddr(XNADDR& out) {
 	return flags;
 }
 
-INT Net::XnAddrToInAddr(const XNADDR& xnaddr, IN_ADDR& out) {
-	std::optional<MemberRecord> m = context_.members.ByXnAddr(xnaddr);
-	char quad[kInAddrStringSize];
-	FormatInAddr(xnaddr.ina, quad, sizeof quad);
-	if (!m) {
-		context_.log.Printf("XNetXnAddrToInAddr %s -> %d", quad, WSAEINVAL);
-		return WSAEINVAL;
-	}
-	out = m->ina;
-	context_.log.Printf("XNetXnAddrToInAddr %s -> 0", quad);
-	return 0;
-}
-
-INT Net::InAddrToXnAddr(IN_ADDR ina, XNADDR& out) {
-	std::optional<MemberRecord> m = context_.members.ByInAddr(ina);
-	char quad[kInAddrStringSize];
-	FormatInAddr(ina, quad, sizeof quad);
-	if (!m) {
-		context_.log.Printf("XNetInAddrToXnAddr %s -> %d", quad, WSAEINVAL);
-		return WSAEINVAL;
-	}
-	out = m->xnaddr;
-	context_.log.Printf("XNetInAddrToXnAddr %s -> 0", quad);
-	return 0;
-}
-
-DWORD Net::ConnectStatus(IN_ADDR ina) {
-	DWORD status = kConnectLost;
-	switch (context_.members.StateOf(ina)) {
-	case MemberState::Up: status = kConnectConnected; break;
-	case MemberState::Left: status = kConnectLost; break;
-	case MemberState::Unknown: status = DecodeMemberInAddr(ina) ? kConnectPending : kConnectLost; break;
-	}
-	std::lock_guard<std::mutex> hold(lock_);
-	auto [it, added] = lastStatus_.try_emplace(ina.s_addr, status);
-	if (added || it->second != status) {
-		it->second = status;
-		char quad[kInAddrStringSize];
-		FormatInAddr(ina, quad, sizeof quad);
-		context_.log.Printf("XNetGetConnectStatus %s -> %u", quad, status);
-	}
-	return status;
-}
-
 } // namespace xlive

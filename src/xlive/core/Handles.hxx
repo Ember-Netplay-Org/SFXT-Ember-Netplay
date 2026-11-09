@@ -1,5 +1,5 @@
-// Ember's handles and the routing of the two handle ordinals (XLIVE_API §1.4). Sessions and notification listeners
-// are Ember's and carry the tag 0xE3000000 | n. Content enumerators and access handles are Ember's kernel objects
+// Ember's handles and the routing of the two handle ordinals (XLIVE_API §1.4). Notification listeners are Ember's and
+// carry the tag 0xE3000000 | n. Content enumerators and access handles are Ember's kernel objects
 // (Content.hxx, AUDIO). Every other handle (achievement, marketplace, friends and stats enumerators) is the compat
 // stub's, so XCloseHandle (5251) and XEnumerate (5256) pass those on to it.
 #pragma once
@@ -15,7 +15,6 @@ namespace xlive {
 
 enum class HandleKind : uint8_t {
 	Listener,   // XNotifyCreateListener
-	Session,    // XSessionCreate
 };
 
 inline bool IsEmberHandle(HANDLE h) {

@@ -3,7 +3,7 @@
 // 1083 without ever giving 996, the extended error is 0 on success and the HRESULT on failure, Cancel leaves a done
 // op alone, and the event is set.
 #include "Overlapped.hxx"
-#include "session_peer.hxx"
+#include "user_peer.hxx"
 #include "test_support.hxx"
 
 #include <atomic>
@@ -110,42 +110,23 @@ void PendingOpsSomeoneElseLeft() {
 	CHECK_EQ(api::XCancelOverlapped(nullptr), DWORD{ERROR_SUCCESS});
 }
 
-void RealOpsCompleteBeforeTheyReturn() {
+void FixedAnswersCompleteBeforeTheyReturn() {
 	FakeHub hub;
 	Peer peer(hub, 0x00090000E2E00001ull, "host");
 	peer.Start();
 	hub.Pump();
 	peer.On([&] {
-		// The game's pattern (0x7B7CD0): memset the struct, call, then poll InternalLow each frame.
-		HANDLE event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+		// The game's pattern (0x7B7CD0): memset the struct, call, then poll InternalLow each frame. A session op (the
+		// game's online flow, gone) fails before it runs and leaves the overlapped as the game set it.
 		XOVERLAPPED ov{};
-		ov.hEvent = event;
 		XSESSION_INFO info{};
 		ULONGLONG nonce = 0;
 		HANDLE session = nullptr;
-		CHECK_EQ(api::XSessionCreate(0x2F, 0, 5, 1, &nonce, &info, &ov, &session), kErrorIoPending);
-		CHECK(!OverlappedPending(ov));
-		CHECK_EQ(WaitForSingleObject(event, 0), DWORD{WAIT_OBJECT_0});
-		CloseHandle(event);
-		DWORD result = kStale;
-		CHECK_EQ(api::XGetOverlappedResult(&ov, &result, FALSE), DWORD{ERROR_SUCCESS});
-		CHECK_EQ(result, 0u);   // the create completion fails only on a negative result (0x7B1310)
-		CHECK_EQ(api::XGetOverlappedExtendedError(&ov), S_OK);
-
-		const auto pollUntilDone = [](PXOVERLAPPED o) {
-			// Never 996: every op is done at return, so the first poll already has the answer.
-			DWORD r = api::XGetOverlappedResult(o, nullptr, FALSE);
-			CHECK(r != kErrorIoIncomplete);
-			return r;
-		};
-		for (int i = 0; i < 3; ++i) {
-			std::memset(&ov, 0, sizeof ov);
-			CHECK_EQ(api::XSessionStart(session, 0, &ov), kErrorIoPending);
-			CHECK_EQ(pollUntilDone(&ov), DWORD{ERROR_SUCCESS});
-		}
-		std::memset(&ov, 0, sizeof ov);
-		CHECK_EQ(api::XSessionDelete(session, &ov), kErrorIoPending);
-		CHECK_EQ(pollUntilDone(&ov), DWORD{ERROR_SUCCESS});
+		CHECK_EQ(api::XSessionCreate(0x2F, 0, 5, 1, &nonce, &info, &ov, &session), kErrorFunctionFailed);
+		CHECK_EQ(session, INVALID_HANDLE_VALUE);
+		CHECK_EQ(static_cast<DWORD>(ov.InternalLow), DWORD{ERROR_SUCCESS});
+		CHECK_EQ(api::XSessionStart(session, 0, &ov), kErrorFunctionFailed);
+		CHECK(peer.HasLine("XSessionCreate flags 0x0000002f public 5 private 1 host 1 -> 1627"));
 
 		// The fixed failures complete through the overlapped with the HRESULT the game checks.
 		std::memset(&ov, 0, sizeof ov);
@@ -169,7 +150,7 @@ int main() {
 	WithoutOverlappedTheResultIsReturned();
 	ResultAndExtendedError();
 	PendingOpsSomeoneElseLeft();
-	RealOpsCompleteBeforeTheyReturn();
+	FixedAnswersCompleteBeforeTheyReturn();
 	std::puts("SfxtXliveOverlapped: ok");
 	return 0;
 }

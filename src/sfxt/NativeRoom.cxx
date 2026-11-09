@@ -92,7 +92,7 @@ ui::NativeRoomView Room::View(const Inputs& in) const {
 		const auto up = std::count_if(v.members.begin(), v.members.end(), [](const ui::NativeMember& m) { return m.up; });
 		v.status = std::to_string(up) + " of " + std::to_string(kMaxMembers) + " in the room";
 		// ">" for the arrow: the UI font has no glyph for one (Ember's UiGlyphRanges).
-		v.hint = "Now open LIVE Battle > Online Battle > Endless";
+		v.hint = "The host starts the match from this room";
 	} else if (origin_ == Origin::Hub) {
 		v.status = "Waiting for the hub (sfxt-bridge hub)";
 	} else if (origin_ == Origin::Host) {

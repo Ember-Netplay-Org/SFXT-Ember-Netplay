@@ -1,0 +1,8 @@
+# A room guest (scenarios room-*): it starts once the host's ticket is known (bridge mode: SFXT_ROOM=join:${ticket}),
+# boots to the main menu and ends seated in the host's room. See host-room.flow.
+
+wait   sidecar 'fastboot: main menu after'                        90s
+expect sidecar 'online: seat [1-5] gen \d+ ina'                   120s
+wait   sidecar 'menu: the main menu takes input'                  60s
+press  0x0 x16
+shot   room-guest

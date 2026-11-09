@@ -1,0 +1,10 @@
+# The room's host (scenarios room-*): boot, the main menu, and the Ember room it hosts at boot (SFXT_ROOM=host). It
+# hands its ticket to the guests (emit) and ends seated. The match from the room (a forced Versus on GGPO) comes with
+# packages START and GGPO-V (PIVOT_SF4_STYLE.md), and with it the flows that play one.
+
+emit   ticket sidecar 'online: room ticket (\S+)'                 60s
+wait   sidecar 'fastboot: main menu after'                        90s
+expect sidecar 'online: seat 0 gen \d+ ina'                       60s
+wait   sidecar 'menu: the main menu takes input'                  60s
+press  0x0 x16
+shot   room-host

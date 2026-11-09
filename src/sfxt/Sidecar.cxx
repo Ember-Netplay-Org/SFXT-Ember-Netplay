@@ -49,11 +49,9 @@
 #include "Version.hxx"
 #include "net/BattleNet.hxx"
 #include "net/DelayChoice.hxx"
-#include "net/DirectorOverride.hxx"
 #include "net/SoundStubs.hxx"
 #include "net/StartGate.hxx"
 #include "OnlineBattle.hxx"
-#include "OnlineLobby.hxx"
 #include "Sfxt.hxx"
 #include "patch/Redirect.hxx"
 #include "RoomOverlay.hxx"
@@ -420,11 +418,7 @@ int __fastcall ReadPadsHook(BYTE* input, void* /*edx*/) {
 		std::copy_n(g_ggpoPads.begin(), kPadSlots, pads);
 		return result;
 	}
-	// SFXT_BOT on an online battle: the bot plays this machine's slots (at most two, D3); the game sends them on.
-	if (uint32_t slots = online::BotSlots(input)) {
-		for (int slot = 0, bot = 0; slot < static_cast<int>(kPadSlots) && bot < 2; ++slot)
-			if (slots & (1u << slot)) pads[slot] = BotPads(bot++);
-	}
+
 	if (!g_stress) return result;
 	if (g_resimulating && g_inputCursor < g_inputs.size()) {
 		std::copy_n(g_inputs[g_inputCursor++].begin(), kPadSlots, pads);
@@ -452,9 +446,8 @@ using MatchSeedFn = void(__stdcall*)(BYTE* director);
 MatchSeedFn g_matchSeed;
 extern GGPOSession* g_ggpo;
 void __stdcall MatchSeedHook(BYTE* director) {
-	// An online battle under the override (SC2) seeds too: its GGPO session opens only once its plan is decided, after
-	// MatchStart.
-	if (BYTE* holder = g_ggpo || online::OverrideOnNewestDirector() ? *reinterpret_cast<BYTE**>(director + 0x4C) : nullptr) {
+	// A room battle seeds too: its GGPO session opens only once its plan is decided, after MatchStart.
+	if (BYTE* holder = g_ggpo || online::RoomBattleNow() ? *reinterpret_cast<BYTE**>(director + 0x4C) : nullptr) {
 		BYTE* x[2] = {};
 		// ponytail: keeps the one reference vf0 hands out, per match.
 		reinterpret_cast<void(__thiscall*)(BYTE*, BYTE**)>((*reinterpret_cast<void***>(holder))[0])(holder, x);
@@ -958,13 +951,11 @@ bool g_bridgeNative; // the running bridge is the native form (it prints its tic
 // The running native bridge printed "LINK ": it took its command line. One that exits before that is too old for it.
 std::atomic<bool> g_bridgeLinked;
 
-// The native form (BUILD_PLAN I5): with Ember's xlive.dll the bridge serves xlive's local link on the port base and
-// carries the game's own online flow; GGPO on it comes with SC2. The legacy form tunnels one GGPO pair on 7000.
-// Outside the file's own namespace: the room overlay draws the native room by the same test (Sfxt.hxx).
+// The native form (BUILD_PLAN I5): with Ember's xlive.dll the bridge serves xlive's local link on the port base, which
+// carries the room's members and lines (EmberNet) to the room battle's GGPO netplay. The legacy form tunnels one GGPO
+// pair on 7000. Outside the file's own namespace: the room overlay draws the native room by the same test (Sfxt.hxx).
 } // namespace
-bool NativeRoom() {
-	return g_useBridge && NativeOnlineEnabled(getenv("SFXT_NATIVE_ONLINE"), EmberNetClient::Get().Version());
-}
+bool NativeRoom() { return g_useBridge && EmberNetClient::Get().Present(); }
 namespace {
 
 // Splits what read(buffer, size) returns into lines until it returns 0 or less.
@@ -1289,11 +1280,11 @@ void StopBridge() {
 
 struct GgpoCounts { int saves, loads, resims; } g_ggpoCounts;
 
-// GGPO on the game's online battle (BUILD_PLAN SC2). With SFXT_ONLINE_ROLLBACK on and Ember's xlive loaded, the I9
-// override (OnlineBattle.cxx) switches the director's own input exchange off, and the battle runs on a GGPO session of
-// its fighting machines: planned over the room's lines (I8, BattleNet), laid out on the I4 ports (SessionLayout) and
-// opened by NetSession. Save, load, advance, the sim, the sums and the pacer are the legacy pair's, generalised to N
-// machines; the legacy forced room's pair (g_netLocalHandle/g_netRemoteHandle on 7000/7001) is not used then.
+// GGPO on a room battle (BUILD_PLAN SC2; PIVOT_SF4_STYLE.md GGPO-V): a battle the room armed (OnlineBattle.cxx
+// ArmRoomBattle) runs on a GGPO session of its fighting machines, planned over the room's lines (I8, BattleNet), laid
+// out on the I4 ports (SessionLayout) and opened by NetSession. Save, load, advance, the sim, the sums and the pacer are
+// the legacy pair's, generalised to N machines; the legacy forced room's pair (g_netLocalHandle/g_netRemoteHandle on
+// 7000/7001) is not used then. Until the room starts matches (package START) nothing arms a room battle.
 net::BattleNet g_battleNet; // kept across battles: a faster peer's bslots may come before this machine's battle starts
 struct OnlineNet {
 	bool active = false; // an online battle's netplay, from its first update until its System is gone
@@ -2083,7 +2074,7 @@ int NetplayFrame(void* systemPtr) {
 	return result;
 }
 
-// ---- GGPO on the online battle (SC2) ----
+// ---- GGPO on a room battle (SC2) ----
 
 // The online netplay's state is touched from the battle update and from Present (the overlay pumps the room's lines
 // between battles); they may not share a thread, so one lock covers both.
@@ -2092,7 +2083,6 @@ std::recursive_mutex g_onlineLock;
 // The room's members and the I8 lines, every update and every rendered frame: lines are read as they come, so a
 // faster member's bslots waits in the plan for this machine's battle (SlotMap keeps it).
 void PumpEmberNet() {
-	if (!online::RollbackSwitch()) return;
 	EmberNetClient& ember = EmberNetClient::Get();
 	if (!ember.Present()) return;
 	std::lock_guard<std::recursive_mutex> lock(g_onlineLock);
@@ -2111,10 +2101,7 @@ void PumpEmberNet() {
 	int from = -1;
 	std::string line;
 	// A bounded batch per call: the lines wait in xlive's inbox otherwise.
-	for (int i = 0; i < 64 && ember.PollLine(from, line); ++i) {
-		lobby::OnLine(from, line); // FLOW's "lobby open" shares the channel
-		g_battleNet.OnLine(from, line);
-	}
+	for (int i = 0; i < 64 && ember.PollLine(from, line); ++i) g_battleNet.OnLine(from, line);
 }
 
 // The newest round trip to the online battle's slowest other fighter (BattleNet), for the HUD and `net: 15 s`.
@@ -2188,8 +2175,8 @@ void CloseGgpo() {
 	g_ggpo = nullptr;
 }
 
-// The first update of a battle the override runs: say bslots (I8) and start its plan.
-void BeginOnlineNet(const online::RollbackBattle& b) {
+// The first update of a room battle: say bslots (I8) and start its plan.
+void BeginOnlineNet(const online::RoomBattle& b) {
 	g_online.Reset();
 	g_online.active = true;
 	g_online.number = b.number;
@@ -2284,22 +2271,21 @@ bool OpenOnlineSession(const net::BattlePlan& plan) {
 	return true;
 }
 
-// Each update: is a battle the override runs on this System, and is it a new one? True when its netplay just began.
+// Each update: is a room battle on this System, and is it a new one? True when its netplay just began.
 bool OnlineBattleStep(void* systemPtr) {
-	if (!online::RollbackSwitch()) return false;
 	std::lock_guard<std::recursive_mutex> lock(g_onlineLock);
-	online::RollbackBattle b;
-	const bool found = online::RollbackBattleOf(systemPtr, b);
+	online::RoomBattle b;
+	const bool found = online::RoomBattleOf(systemPtr, b);
 	if (g_online.active) {
 		if (found && b.number != g_online.number) EndOnlineNet("the next battle began");
-		else if (!found && !online::RollbackBattleAlive(g_online.number)) EndOnlineNet("its System is gone");
+		else if (!found && !online::RoomBattleAlive(g_online.number)) EndOnlineNet("its System is gone");
 	}
 	if (!found || g_online.active || b.number <= g_onlineEnded) return false;
 	BeginOnlineNet(b);
 	return true;
 }
 
-// One update of an online battle under the override: the plan, then the session, the intro and the GGPO frames as the
+// One update of a room battle: the plan, then the session, the intro and the GGPO frames as the
 // legacy pair runs them.
 int OnlineNetUpdate(void* systemPtr, System& system) {
 	std::lock_guard<std::recursive_mutex> lock(g_onlineLock);
@@ -2326,12 +2312,12 @@ int OnlineNetUpdate(void* systemPtr, System& system) {
 				g_online.failed = true;
 				EndNetplaySounds(); // its frames before this one were stubbed
 				Log("net: online battle %d runs locally (no GGPO session)", g_online.number);
-				// Say so on the HUD when the members cannot all be on GGPO: one without the switch or SC2 sent no
+				// Say so on the HUD when the members cannot all be on GGPO: one that is not in the room's battle sent no
 				// bslots, or the session did not open. The battle still runs here (DrawOverlay's notice; no session
 				// to drop). An invalid plan with every member's bslots is a test failure (the verdict), not a notice.
 				if (!g_peerLost) {
 					if (ready) g_peerLost = "the online rollback session did not open";
-					else if (!plan.missing.empty()) g_peerLost = "a member does not run online rollback";
+					else if (!plan.missing.empty()) g_peerLost = "a member is not in the room's battle";
 				}
 			}
 		}
@@ -2814,7 +2800,7 @@ int Update(void* systemPtr) {
 		DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &g_gameThread, 0, FALSE, DUPLICATE_SAME_ACCESS);
 	InterlockedIncrement(&g_updates);
 	static const bool lab = getenv("SFXT_LAB") != nullptr;
-	const bool onlineNew = OnlineBattleStep(systemPtr); // SC2: an online battle under the override began its netplay
+	const bool onlineNew = OnlineBattleStep(systemPtr); // SC2: a room battle began its netplay
 	if (!g_stress && !g_watch && !g_ggpoWindow && !g_netMode && !g_ggpo && !lab && !g_online.active) return g_update(systemPtr);
 	System system(systemPtr);
 	const bool forced = TakeForcedBattle();
@@ -3066,12 +3052,7 @@ void DrawNetplayMenu() {
 void StartNativeRoom(bool host) {
 	StopBridge();
 	if (host) strcpy_s(g_ticket, ""); // the bridge prints it once its endpoint is up (ReadBridge)
-	if (SpawnBridge(host)) {
-		g_netStatus = host ? "room open" : "joining the room";
-		// Room to lobby (FLOW): armed here, where every native room starts (the overlay's Host and Join, SFXT_ROOM at
-		// boot), and only once its bridge runs; a direct room or a failed spawn has no lobby to walk to.
-		lobby::RoomStarted(host);
-	}
+	if (SpawnBridge(host)) g_netStatus = host ? "room open" : "joining the room";
 }
 
 // SFXT_ROOM (I11): the room this instance opens or joins at boot, so an e2e instance is in the room before the game's
@@ -3179,7 +3160,7 @@ void DrawOverlay(IDirect3DDevice9* device) {
 	quiet = g_ggpoCounts.saves != lastSaves || g_netStalls != lastStalls ? 0 : quiet + 1;
 	lastSaves = g_ggpoCounts.saves;
 	lastStalls = g_netStalls;
-	if (online::RollbackSwitch()) {
+	if (EmberNetClient::Get().Present()) {
 		// The netplay assumes Present and the battle update share the game's main thread (as the legacy pair does);
 		// the lock covers it if they do not. Logged once, for the record.
 		if (static bool logged; !logged && g_gameThread) {
@@ -3189,17 +3170,14 @@ void DrawOverlay(IDirect3DDevice9* device) {
 		std::lock_guard<std::recursive_mutex> lock(g_onlineLock);
 		PumpEmberNet();
 		// A battle whose System stopped updating (gone, or left on a disconnect) ends its netplay here.
-		if (g_online.active && !online::RollbackBattleAlive(g_online.number)) EndOnlineNet("its System is gone");
+		if (g_online.active && !online::RoomBattleAlive(g_online.number)) EndOnlineNet("its System is gone");
 	}
-	// Room to lobby (FLOW): its budgets, the overlay's close and the host's lobby line. PumpEmberNet reads the lines
-	// while the director override is on; otherwise the lobby reads them itself.
-	lobby::Pump(!online::RollbackSwitch());
 	if (g_peerLost) {
 		Log("netplay: %s", g_peerLost);
 		g_netBattle = false; // the rest of this battle is local, even if a new room opens meanwhile
 		EndNetplaySounds();  // also for a frame that ran stubbed after the disconnect event
 		if (g_online.active) {
-			// An online battle: its session ends here and the room (the game's own) carries on; bend comes with its end.
+			// A room battle: its session ends here and the room carries on; bend comes with its end.
 			std::lock_guard<std::recursive_mutex> lock(g_onlineLock);
 			DropOnlineSession();
 		} else if (RoomPeerLost(g_peerLost, g_sessionMatch)) OpenSession(g_netHost); // the room goes on: a fresh session for its next match
@@ -3509,9 +3487,6 @@ void NetLeave() {
 	EndNetplaySounds();
 	g_netStatus = "idle";
 	Log("netplay: left the room");
-	// Room to lobby (FLOW): every way out of a room ends here (the overlay's Leave, a lost peer, the legacy room).
-	// Outside g_onlineLock (EndOnlineNet's hold has ended): the lobby's lock nests only inside it (PumpEmberNet's lines).
-	lobby::RoomLeft();
 }
 void NetJoin(const char* ticket) {
 	strncpy_s(g_ticket, ticket, _TRUNCATE);
@@ -3718,7 +3693,6 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
 	g_frameEnd = reinterpret_cast<FrameEndFn>(Rebase(g_build->frameEnd));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_frameEnd), reinterpret_cast<PVOID>(FrameEndHook));
 	AttachMatchHooks();
-	online::AttachDirectorHooks(); // SC2, I9: each call checks SFXT_ONLINE_ROLLBACK, the online flag and EmberNet
 	const char* overlay = getenv("SFXT_OVERLAY");
 	if (!overlay || atoi(overlay)) {
 		g_create9 = reinterpret_cast<Create9Fn>(DetourFindFunction("d3d9.dll", "Direct3DCreate9"));

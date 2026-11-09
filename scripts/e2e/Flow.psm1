@@ -251,7 +251,7 @@ function New-E2eFlowState([int]$Instance, [E2eStep[]]$Steps) {
     return $state
 }
 
-# A picture in a step's detail: '<path> (<how>)', e.g. '...\03-lobby.png (print-blank)'.
+# A picture in a step's detail: '<path> (<how>)', e.g. '...\03-main-menu.png (print-blank)'.
 function Format-E2eShot([E2eFlowIo]$io, [string]$file) {
     if ($io.ShotHow) { return "$file ($($io.ShotHow))" } else { return $file }
 }
@@ -265,7 +265,7 @@ function Set-E2eStepFailed([E2eFlowState]$s, [E2eFlowRun]$run, [E2eStep]$step, [
 }
 
 # Wait and emit: the first match after the log's cursor (xN: the Nth). The cursor then moves past it, so steps on one
-# log match in order (a rematch's second XSessionStart is a new line, not the first one again). Writing a press moves
+# log match in order (a second battle's start line is a new line, not the first one again). Writing a press moves
 # every log's cursor to its end (Set-E2ePressFloor), so a wait after a press needs a line logged after that press: a
 # line from before it (a transition the press was meant to cause, logged earlier for another reason) does not count.
 function Find-E2eMatch([E2eFlowState]$s, [E2eStep]$step, [string]$pattern) {
