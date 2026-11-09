@@ -133,6 +133,8 @@ void NetLeave();
 bool NativeRoom();
 // The host's short room code once the code service has it, else its ticket.
 const char* NetTicket();
+// Host: why NetTicket is the long ticket and not a code (the code service refused or did not answer); "" otherwise.
+const char* NetCodeNote();
 // Host: "<version> <name>" lists the room publicly while it has an open seat; empty unlists it.
 void NetPublic(const std::string& about);
 // The public room list: List starts a fetch, RoomList copies the last one's

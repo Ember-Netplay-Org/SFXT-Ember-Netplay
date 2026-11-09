@@ -53,6 +53,11 @@ fn emit(line: &str) {
     let _ = out.flush();
 }
 
+/// One line for people, on stderr.
+fn log(line: &str) {
+    eprintln!("sfxt-bridge: {line}");
+}
+
 /// The host's guests: their connection and their room stream's outgoing lines.
 struct Guest {
     connection: Connection,
@@ -298,32 +303,22 @@ async fn resolve(target: &str) -> Result<EndpointId, Box<dyn Error>> {
         return Ok(node);
     }
     let ticket = match short::parse(target) {
-        Some(code) => short::resolve(code).await,
-        None => Err(short::ShortError::Malformed),
+        Some(code) => short::resolve(code, log).await,
+        None => Err(short::ShortError::Malformed.into()),
     };
-    let ticket = ticket.map_err(|error| {
-        emit(&format!("CODE-ERROR {}", error.reason()));
-        error.reason()
+    let ticket = ticket.map_err(|failure| {
+        log(&format!("room code: {}", failure.detail));
+        emit(&format!("CODE-ERROR {}", failure.error.reason()));
+        failure.error.reason()
     })?;
     eprintln!("sfxt-bridge: code resolves to {ticket}");
     Ok(ticket.parse()?)
 }
 
-/// Host: a random short code for the ticket, stored again every RENEW while it hosts.
+/// Host: a random short code for the ticket, stored again every RENEW while it hosts (and
+/// tried again when a store fails, `short::host_code`).
 async fn short_code(ticket: String, slot: Arc<OnceLock<String>>) {
-    let code = short::random_code();
-    let keys = match short::derive(code.clone()).await {
-        Ok(keys) => keys,
-        Err(error) => return emit(&format!("CODE-ERROR {}", error.reason())),
-    };
-    loop {
-        match short::publish(&keys, &ticket).await {
-            Ok(()) if slot.set(code.clone()).is_ok() => emit(&format!("CODE {}", short::display_code(&code))),
-            Err(error) if slot.get().is_none() => return emit(&format!("CODE-ERROR {}", error.reason())),
-            _ => {}
-        }
-        tokio::time::sleep(short::RENEW).await;
-    }
+    short::host_code(|| ticket.clone(), slot, emit, log).await
 }
 
 /// Reads stdin from the start. A guest's lines wait in `to_host` until it is connected. The
