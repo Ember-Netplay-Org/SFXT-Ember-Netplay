@@ -13,6 +13,8 @@
 #   BLOCKED   past `OnlineBattle Launch Init` the game shows ID_DLG_NET_0303 and returns to NetworkMode (package
 #             FLOW answers it); the computer-rank prompt ID_DLG_WARNBENCH on a profile never benchmarked (FLOW sets
 #             the rank). Every step below them is a GUESS from ONLINE_FLOW until FLOW lands and they are recorded.
+#   RECORDED  (two-PC run 20261109-0256-m1-2pc-run2, FLOW in) the lobby's Ready, EB_CharaSelect ending right after
+#             EB_Lobby, and the result screen leaving by itself; the character presses stay a GUESS.
 
 # The room ticket for the guest's SFXT_ROOM=join:${ticket} (bridge scenarios: without it the guest never starts).
 emit   ticket sidecar 'online: room ticket (\S+)'                 60s
@@ -33,20 +35,23 @@ wait   xlive  'XSessionModify flags 0x0000002f'                   30s
 wait   sidecar 'flow: \w+ Transit EndlessBattle'                  60s
 wait   sidecar 'flow: EndlessBattle Launch Init'                  60s
 wait   sidecar 'lobby: in the Endless lobby as host'              30s
+wait   xlive  'XSessionJoinRemote count 1'                        5m
+
+# EB_Lobby, once the guest has joined (waited for before any press: it may come while presses run, and a wait after a
+# press needs a line logged after it). Ready is the lobby's first item; the lobby moves on when both members are
+# Ready (run 20261109-0256-m1-2pc-run2: the host sat 24.8 s after its Ready until the guest's), so on each side the
+# transition is logged after that side's own Ready.
 press  0x0 x16
 shot   lobby
-
-# EB_Lobby: the guest joins, then Ready (the lobby's first item).
-wait   xlive  'XSessionJoinRemote count 1'                        5m
-press  0x0 x8
 press  0x40                                                       # Ready
 wait   sidecar 'flow: EB_Lobby '                                  3m
+# EB_CharaSelect ends right after the lobby (the same run: one line later on both sides), before any select press.
+wait   sidecar 'flow: EB_CharaSelect '                            30s
 
 # Character and stage select: confirm the cursor's picks; the screens' own timers pick if a press is lost.
 press  0x0 x16
 shot   chara-select
 press  0x40 x4                                                    # GUESS: two characters, then their gems
-wait   sidecar 'flow: EB_CharaSelect '                            3m
 press  0x0 x8
 press  0x40                                                       # the stage under the cursor
 wait   sidecar 'flow: EB_StageSelect '                            2m
@@ -58,8 +63,9 @@ wait   sidecar 'e2e: battle 1 start:'                             2m
 shot   battle-1
 wait   sidecar 'e2e: battle 1 over:'                              6m
 wait   sidecar 'e2e: battle 1 summary'                            30s
-press  0x0 x16
-press  0x40                                                       # GUESS: past the result screen
+# The result screen leaves by itself: in the same run the guest's EB_Battle line came with no confirm since the battle
+# (both battles), the host's 11.6-13.1 s after its confirm. A confirm here lands in the lobby as Ready when the screen
+# has already gone (the guest's did, which made its rematch flow one step late), so there is none.
 wait   sidecar 'flow: EB_Battle '                                 2m
 press  0x0 x16
 shot   lobby-after-1
