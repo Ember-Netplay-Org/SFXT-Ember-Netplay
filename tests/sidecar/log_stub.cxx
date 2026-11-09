@@ -1,4 +1,4 @@
-// The sidecar's Log (Sidecar.cxx) for tests that link sidecar sources without the sidecar: the lines go to stdout,
+// The sidecar's Log (Log.cxx) for tests that link sidecar sources without the sidecar: the lines go to stdout,
 // so a failing test shows what the code under test logged.
 #include <cstdarg>
 #include <cstdio>
