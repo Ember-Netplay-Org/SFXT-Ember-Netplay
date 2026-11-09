@@ -221,14 +221,9 @@ const Row* SwapRow(const char* state, const char* kind, const char* message) {
 	return row;
 }
 
-void Pump(bool pollLines) {
+void Pump() {
 	EmberNetClient& net = EmberNetClient::Get();
 	if (!net.Present()) return;
-	if (pollLines) {
-		int from = -1;
-		std::string line;
-		for (int i = 0; i < 64 && net.PollLine(from, line); ++i) OnLine(from, line); // the rest has no reader then
-	}
 	bool closeOverlay = false;
 	{
 		std::lock_guard<std::mutex> hold(g_lock);

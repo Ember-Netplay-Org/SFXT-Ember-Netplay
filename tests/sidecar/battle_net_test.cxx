@@ -130,13 +130,113 @@ void LeaverIsForgottenAndPlanTimesOut() {
 	CHECK(net.OnMembers(200, {{0, 1, true, -1}, {1, 2, true, -1}, {2, 3, true, -1}}) == std::vector<int>{2});
 }
 
-void UnknownLinesAreLeftAlone() {
+// An online battle runs on GGPO or not at all: a plan that cannot open a session cancels the battle for every member,
+// whichever found it (PIVOT_SF4_STYLE.md; no fallback to the game's own netcode).
+void InvalidPlanCancelsTheBattleForEveryMember() {
+	Bus bus({0, 1});
+	for (size_t i = 0; i < 2; ++i) bus.nets[i].OnMembers(0, bus.All());
+	// Both claim slot 0: the masks overlap.
+	for (size_t i = 0; i < 2; ++i) bus.Send(i, bus.nets[i].Begin(0, bus.seats[i], 3, 0x1, 0x3));
+	bus.Deliver();
+	for (size_t i = 0; i < 2; ++i) {
+		const BattlePlan& plan = bus.nets[i].Poll(0);
+		CHECK(plan.state == PlanState::Invalid);
+		CHECK(bus.nets[i].TakeDecided(0));
+		CHECK(PlanCancelReason(plan) == CancelReason::PlanInvalid);
+	}
+	CHECK(!bus.nets[1].Cancelled());
+	const std::string line = bus.nets[0].Cancel(CancelReason::PlanInvalid);
+	CHECK_EQ(line, std::string("bcancel 3 plan"));
+	CHECK(bus.nets[0].Cancelled() == (BattleNet::Cancellation{0, CancelReason::PlanInvalid}));
+	CHECK(bus.nets[0].Cancel(CancelReason::SessionFailed).empty()); // once: the first reason stays
+	CHECK(bus.nets[0].Cancelled() == (BattleNet::Cancellation{0, CancelReason::PlanInvalid}));
+	bus.Send(0, line);
+	bus.Deliver();
+	// Seat 1 hears it: its battle is cancelled by seat 0, even before it decided anything itself.
+	CHECK(bus.nets[1].Cancelled() == (BattleNet::Cancellation{0, CancelReason::PlanInvalid}));
+	CHECK(bus.nets[1].Cancel(CancelReason::PlanInvalid).empty());
+}
+
+void AFighterWithoutRollbackCancelsTheBattle() {
+	// Seat 2 fights (its humans are in D+0x4C) but sends no bslots: an older build, or one without rollback.
 	BattleNet net;
+	net.OnMembers(0, Members({0, 1, 2}));
+	net.OnLine(1, "bslots 1 2");
+	net.Begin(0, 0, 1, 0x1, 0x7);
+	CHECK(net.Poll(SlotMap::kReadyTimeoutMs - 1).state == PlanState::Pending);
+	const BattlePlan& plan = net.Poll(SlotMap::kReadyTimeoutMs);
+	CHECK(plan.state == PlanState::Invalid);
+	CHECK(plan.missing == std::vector<int>{2});
+	CHECK(PlanCancelReason(plan) == CancelReason::MemberMissing);
+	CHECK_EQ(net.Cancel(*PlanCancelReason(plan)), std::string("bcancel 1 member"));
+}
+
+void ASessionThatDoesNotOpenCancelsTheOthersToo() {
+	Bus bus({0, 1, 2});
+	for (size_t i = 0; i < 3; ++i) bus.nets[i].OnMembers(0, bus.All());
+	const uint32_t masks[] = {0x1, 0x2, 0};
+	for (size_t i = 0; i < 3; ++i) bus.Send(i, bus.nets[i].Begin(0, bus.seats[i], 7, masks[i], 0x3));
+	bus.Deliver();
+	for (size_t i = 0; i < 3; ++i) {
+		CHECK(bus.nets[i].Poll(0).state == PlanState::Ready);
+		CHECK(!PlanCancelReason(bus.nets[i].Plan())); // a ready plan opens its session
+	}
+	// Seat 1's GGPO refuses to start: the others, whose sessions opened, end the battle too.
+	bus.Send(1, bus.nets[1].Cancel(CancelReason::SessionFailed));
+	bus.Deliver();
+	CHECK(bus.nets[0].Cancelled() == (BattleNet::Cancellation{1, CancelReason::SessionFailed}));
+	CHECK(bus.nets[2].Cancelled() == (BattleNet::Cancellation{1, CancelReason::SessionFailed})); // the spectator too
+}
+
+void ACancelEndsWithItsBattle() {
+	Bus bus({0, 1});
+	for (size_t i = 0; i < 2; ++i) bus.nets[i].OnMembers(0, bus.All());
+	for (size_t i = 0; i < 2; ++i) bus.Send(i, bus.nets[i].Begin(0, bus.seats[i], 1, i ? 0x2 : 0x1, 0x3));
+	bus.Deliver();
+	bus.Send(0, bus.nets[0].Cancel(CancelReason::NoLayout));
+	bus.Deliver();
+	CHECK(bus.nets[1].Cancelled().has_value());
+	// Back in the lobby: both Systems are gone, both say bend.
+	for (size_t i = 0; i < 2; ++i) bus.Send(i, bus.nets[i].End());
+	bus.Deliver();
+	CHECK(!bus.nets[0].Cancelled()); // no battle on
+	CHECK(bus.nets[0].Cancel(CancelReason::NoLayout).empty());
+	// The next battle: seat 1 detects it before seat 0's new bslots came; seat 0's old cancel is gone with its bend.
+	bus.Send(1, bus.nets[1].Begin(1000, 1, 2, 0x2, 0x3));
+	CHECK(!bus.nets[1].Cancelled());
+	bus.Send(0, bus.nets[0].Begin(1100, 0, 2, 0x1, 0x3));
+	bus.Deliver();
+	for (size_t i = 0; i < 2; ++i) {
+		CHECK(bus.nets[i].Poll(1200).state == PlanState::Ready);
+		CHECK(!bus.nets[i].Cancelled());
+	}
+}
+
+void ACancelForAnOlderBattleDoesNotCount() {
+	BattleNet net;
+	net.OnMembers(0, Members({0, 1}));
+	net.OnLine(1, "bslots 4 2");
+	net.OnLine(1, "bcancel 3 session"); // its battle 3, not the one of its newest bslots
+	net.Begin(0, 0, 1, 0x1, 0x3);
+	CHECK(!net.Cancelled());
+	net.OnLine(1, "bcancel 4 session");
+	CHECK(net.Cancelled() == (BattleNet::Cancellation{1, CancelReason::SessionFailed}));
+	// A member that leaves takes its cancel with it.
+	net.OnMembers(10, Members({0}));
+	CHECK(!net.Cancelled());
+}
+
+void EveryReasonHasItsWords() {
+	for (CancelReason why : kCancelReasons) CHECK(std::string(CancelNotice(why)).size() > 10);
+}
+
+void UnknownLinesAreLeftAlone() {	BattleNet net;
 	CHECK(!net.OnLine(1, "chat hello"));
 	CHECK(!net.OnLine(1, "bslots x 1"));
 	CHECK(!net.OnLine(9, "bslots 1 1")); // no such seat
 	CHECK(net.OnLine(1, "bend 3"));
 	CHECK(net.OnLine(1, "sum 0.1 10 0000abcd"));
+	CHECK(net.OnLine(1, "bcancel 3 plan"));
 }
 
 void PingsFeedTheDelay() {
@@ -246,6 +346,12 @@ int main() {
 	SumsCrossAndMismatchIsReported();
 	EndSendsBendAndTheNextPlanIsFresh();
 	LeaverIsForgottenAndPlanTimesOut();
+	InvalidPlanCancelsTheBattleForEveryMember();
+	AFighterWithoutRollbackCancelsTheBattle();
+	ASessionThatDoesNotOpenCancelsTheOthersToo();
+	ACancelEndsWithItsBattle();
+	ACancelForAnOlderBattleDoesNotCount();
+	EveryReasonHasItsWords();
 	UnknownLinesAreLeftAlone();
 	PingsFeedTheDelay();
 	BattleDelayTakesTheRoundTripsSinceItBegan();

@@ -35,6 +35,8 @@ void FormatsAsTheSpec() {
 	CHECK_EQ(FormatLine(SumLine{{2, 41}, 360, 0x00ab12ef}), std::string("sum 2.41 360 00ab12ef"));
 	CHECK_EQ(FormatSumKey({5, 4294967295u}), std::string("5.4294967295"));
 	CHECK_EQ(FormatLine(BattleDoneLine{{0, 3}, 5084}), std::string("bdone 0.3 5084"));
+	CHECK_EQ(FormatLine(BattleCancelLine{4, CancelReason::SessionFailed}), std::string("bcancel 4 session"));
+	CHECK_EQ(FormatLine(BattleCancelLine{1, CancelReason::MemberMissing}), std::string("bcancel 1 member"));
 }
 
 void RoundTrips() {
@@ -45,6 +47,10 @@ void RoundTrips() {
 	CHECK(Parsed<SumLine>(FormatLine(sum)) == sum);
 	const BattleDoneLine done{{5, 4294967295u}, 4294967295u};
 	CHECK(Parsed<BattleDoneLine>(FormatLine(done)) == done);
+	for (CancelReason why : kCancelReasons) {
+		const BattleCancelLine cancel{4294967295u, why};
+		CHECK(Parsed<BattleCancelLine>(FormatLine(cancel)) == cancel);
+	}
 }
 
 void AcceptsAPrefixedMask() {
@@ -82,6 +88,13 @@ void RejectsMalformed() {
 	Rejected("bdone 1.1 2 3");
 	Rejected("bdone 1.1 -2");
 	Rejected("bdone 1.1 2 ");
+	Rejected("bcancel");
+	Rejected("bcancel 1");
+	Rejected("bcancel 1 why");          // not a reason token
+	Rejected("bcancel x plan");
+	Rejected("bcancel 1 plan extra");
+	Rejected("bcancel 1 plan ");
+	Rejected("bcancel 1 Plan");
 	Rejected("Bslots 1 3");
 	Rejected("ping 123");               // the room's own lines share the channel
 }

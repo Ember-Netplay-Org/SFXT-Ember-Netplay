@@ -50,10 +50,9 @@ std::string SeatList(const std::vector<int>& seats) {
 
 int Winner(int roundsA, int roundsB) { return roundsA == roundsB ? -1 : roundsA > roundsB ? 0 : 1; }
 
-std::string BattleStartLine(int battle, const Roles& roles, int delay, const char* netcode) {
+std::string BattleStartLine(int battle, const Roles& roles, int delay) {
 	return "e2e: battle " + std::to_string(battle) + " start: members " + std::to_string(roles.members) + " machines " +
-	       SeatList(roles.machines) + " spectators " + SeatList(roles.spectators) + " delay " + std::to_string(delay) + " netcode " +
-	       netcode;
+	       SeatList(roles.machines) + " spectators " + SeatList(roles.spectators) + " delay " + std::to_string(delay) + " netcode ggpo";
 }
 
 std::string BattleOverLine(int battle, int frames, int roundsA, int roundsB) {
@@ -63,14 +62,6 @@ std::string BattleOverLine(int battle, int frames, int roundsA, int roundsB) {
 	return line;
 }
 
-std::string BattleSummaryLine(int battle, const BattleCounters& c) {
-	char line[256];
-	snprintf(line, sizeof line,
-	         "e2e: battle %d summary {\"rollbacks\":%d,\"deepest\":%d,\"replayed\":%d,\"held\":%d,\"refused\":0,\"finals\":%d,"
-	         "\"desync\":-1,\"slowest_ms\":%.1f,\"ch3_inputs\":-1}",
-	         battle, c.rollbacks, c.deepest, c.replayed, c.held, c.finals, c.slowestMs);
-	return line;
-}
 
 std::string GgpoSummaryLine(int battle, const GgpoTotals& g, double slowestMs) {
 	char line[256];
@@ -81,11 +72,6 @@ std::string GgpoSummaryLine(int battle, const GgpoTotals& g, double slowestMs) {
 	return line;
 }
 
-std::string NativeChecksumLine(uint32_t key, uint32_t frame, uint32_t checksum) {
-	char line[80];
-	snprintf(line, sizeof line, "net: native round %u frame %u checksum %08x", key, frame, checksum);
-	return line;
-}
 
 bool ComponentSpan(const uint32_t* table, int n, int k, uint32_t base, uint32_t size, uint32_t& begin, uint32_t& end) {
 	if (k < 0 || k >= n || !table[k] || table[k] < base || table[k] - base > size) return false;
@@ -171,20 +157,6 @@ void BattleTracker::Step(const DirectorSample& before, const DirectorSample& aft
 	last_ = after;
 }
 
-bool BattleTracker::ChecksumDue(const DirectorSample& after) const {
-	if (!after.frame || after.frame % kChecksumEvery) return false;
-	// Mode 2 runs ahead of the inputs it has: a frame at or past D+0x60 was simulated on predictions.
-	if (after.mode == 2 && after.frame >= after.confirmed) return false;
-	return !checksummed_ || after.key != checksumKey_ || after.frame != checksumFrame_;
-}
-
-std::string BattleTracker::Checksum(const DirectorSample& after, uint32_t checksum) {
-	checksummed_ = true;
-	checksumKey_ = after.key;
-	checksumFrame_ = after.frame;
-	++counters_.finals;
-	return NativeChecksumLine(after.key, after.frame, checksum);
-}
 
 void BattleTracker::Finish(Lines& out) {
 	if (started_) EndRound(out);

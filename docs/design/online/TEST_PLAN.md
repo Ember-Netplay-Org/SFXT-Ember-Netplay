@@ -374,18 +374,28 @@ that is a finding, not an exemption.
 
 ### 5.1 Scenarios
 
-| Id | Milestone | Members | Netcode | What |
-|---|---|---|---|---|
-| `two-loopback` | 1 | 2 | native lockstep | xlive loopback transport (no bridge); host creates, guest searches+joins, 1 match, result, back to lobby |
-| `two-bridge` | 2 | 2 | native | same through two `--local` bridges |
-| `three-spectate` | 2 | 3 | native | host + 2 guests; guests fight, host spectates (the trace's battles 5-6); then host vs guest 1 with guest 2 idle |
-| `four-endless` | 2 | 4 | native | 4 in the lobby, Endless (winner stays) for 3 matches; one guest leaves mid-lobby and rejoins |
-| `two-rollback` | 3 | 2 | GGPO | the §4.2 L2 rows, 1 match each (rematch x5 in the 0 ms row: round/frame restarts, 6 starts per session) |
-| `three-rollback-spect` | 3 | 3 | GGPO + spectator | 2 fighters + 1 GGPO spectator |
-| `four-rollback` | 3 | 4 | GGPO | 2v2 with 4 humans if the native mode allows it (open question), else 2 fighters + 2 spectators |
-| `drop-mid-battle` | 2, 3 | 3 | both | kill one fighter's process at battle frame ~600: the others see the disconnect flow, no crash, the lobby continues |
-| `host-quit` | 2 | 3 | native | the host quits: guests return cleanly (host migration later) |
-| `synctest-online` | 3 | 2 | GGPO SyncTest | `SFXT_GGPO=8` on the online battle path (milestone 3 "SyncTest lab") |
+Every online battle runs on GGPO rollback on the game's online battle hooks (the director override, BUILD_PLAN SC2;
+ROLLBACK-ONLY, 2026-11-09): there is no native-netcode scenario and no switch. A battle whose rollback session cannot
+open is cancelled for every member (`bcancel`) and back to the lobby, which fails the verdict (`battle <n> cancelled`).
+M1 is room -> Endless lobby -> a rollback battle. The scenario names below are matrix.json's.
+
+| Id | Milestone | Members | What |
+|---|---|---|---|
+| `two-hub` | 1 | 2 | the hub (no bridge); room, host creates, guest searches+joins, 1 rollback battle, result, back to the lobby, a rematch |
+| `two-pc` | 1 | 2 | the same on two PCs (DEV hosts, the test PC joins) through the bridges |
+| `lobby-pc` | 1 | 1 | one game on the test PC from boot to its own Endless lobby, with pictures; no battle |
+| `two-bridge` | 2 | 2 | `two-hub`'s first battle through two `--local` bridges |
+| `host-quit` | 2 | 3 | the host quits: guests return cleanly (host migration later) |
+| `two-rollback` | 3 | 2 | the §4.2 L2 rows, 1 match each |
+| `two-rollback-rematch` | 3 | 2 | 5 battles in the 0 ms row: round/frame restarts, 6 starts per session |
+| `three-rollback-spect` | 3 | 3 | 2 fighters + 1 GGPO spectator |
+| `four-rollback` | 3 | 4 | 2v2 with 4 humans if the game's online mode allows it (open question), else 2 fighters + 2 spectators |
+| `drop-mid-battle` | 3 | 3 | kill one fighter's process at battle frame ~600: the others see the disconnect flow, no crash, the lobby continues |
+| `m3-2pc-imp` | 3 | 2 | two PCs, impaired at the bridges, one battle per cell |
+| `synctest-online` | 3 | 2 | `SFXT_GGPO=8` on the online battle path (milestone 3 "SyncTest lab") |
+
+(Removed with the switch: `three-spectate`, `four-endless`, the native `drop-mid-battle` and `two-loopback`'s
+native-lockstep form; `m3-2pc` was the same as `two-pc`.)
 
 ### 5.2 Instance setup (`scripts/e2e/E2e.psm1`)
 
@@ -406,7 +416,7 @@ SFXT_DATA_DIR=<run>\i<n>\data      SFXT_INSTANCE=<n>          SFXT_NAME=E2E-<n>
 SFXT_PRESS=1                       SFXT_BOT=1                 SFXT_REPORTS=0
 SFXT_XLIVE_TRANSPORT=loopback|bridge   SFXT_XLIVE_ROOM=host | join:<ticket>
 SFXT_BRIDGE_LOCAL=1                SFXT_BRIDGE_IMPAIR=<cfg>   SFXT_BRIDGE_PORT=<17000+100n>
-SFXT_DELAY=<d> (optional)          SFXT_ONLINE_ROLLBACK=0|1 (native vs GGPO; name is a guess)
+SFXT_DELAY=<d> (optional)          (no rollback switch: every online battle is on GGPO)
 SFXT_E2E_RUN=<run>                 (loopback transport rendezvous: <run>\loopback\*.port files)
 ```
 
@@ -482,10 +492,10 @@ Asymmetric rows set the impairment on one member's bridge only (both directions 
 | sidecar | `sidecar: multi-instance: built in \| patched (13d7) \| unknown bytes, not patched` | DllMain |
 | sidecar | `mode: <RTTI class>` | each change of the active NetworkMode/menu screen (ClassName() exists; location of the mode manager: open) |
 | sidecar | `online: room ticket <ticket>` / `online: joined room <ticket> as member <m>` | room up |
-| sidecar | `e2e: battle <b> start: members <n> fighters <slots> spectators <slots> delay <d> netcode native\|ggpo` | first battle frame |
+| sidecar | `e2e: battle <b> start: members <n> fighters <slots> spectators <slots> delay <d> netcode ggpo` (always ggpo) | the plan, or the battle's end if it never had one |
+| sidecar | `net: online battle <b> cancelled (<why>): ...` | its session cannot open (no seat, invalid plan, a member without rollback, no layout, GGPO refused) or another member cancelled it: a verdict failure |
 | sidecar | `e2e: battle <b> over: frames <F> rounds <a>-<b> winner <side>` | MatchOver flow state |
 | sidecar | `e2e: battle <b> summary {"rollbacks":…,"deepest":…,"replayed":…,"held":…,"refused":…,"finals":…,"desync":-1,"slowest_ms":…}` | after over |
-| sidecar | `net: native frame <F> checksum <C>` (round-keyed; native netcode only) | every 10th frame, so milestone 1-2 runs get the same offline desync check (needs a common frame key: open) |
 | xlive | `xlive: <Function> <args>` for every online ordinal, `xlive: <Function> -> <result>` on completion | always, to `<data>\xlive.log` |
 | bridge | `JOINED/LEFT/FULL/TICKET` (exist), `STATS sent … dropped … delayed_ms_mean …` | exit |
 
@@ -583,9 +593,8 @@ the default is a nightly scheduled task on the dev PC plus manual runs; `.github
    button mask on Community: record once with `SFXT_PAD_LOG=1` and screenshots.
 2. Where the active NetworkMode / menu screen object lives (for the `mode:` line); Steam RTTI
    names it, Community has no names applied in IDA yet (fix11.i64 was still analysing).
-3. A frame key common to all peers for the native-netcode checksum (the VDP records carry a
-   u32 frame; the game restarts input frames each round): needed for milestone 1-2 desync
-   checks.
+3. (Closed by ROLLBACK-ONLY: no native-netcode battle, no native checksum. Every battle has the GGPO
+   frame key of its `sum` lines.)
 4. Whether the native online mode lets 4 humans play 2v2 (not seen in the trace); `four-rollback`
    falls back to 2 fighters + 2 spectators until known.
 5. Exact XDK error codes the game checks (session full, unknown XNADDR, QoS pending) and the

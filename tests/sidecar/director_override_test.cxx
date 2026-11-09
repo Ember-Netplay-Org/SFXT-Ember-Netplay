@@ -135,17 +135,13 @@ void ModeStaysLockstep() {
 	CHECK_EQ(dir.Get(o::kMode), 0u);
 }
 
-void TheSwitch() {
-	CHECK(!OnlineRollbackEnabled(nullptr));
-	CHECK(!OnlineRollbackEnabled(""));
-	CHECK(!OnlineRollbackEnabled("0"));
-	CHECK(!OnlineRollbackEnabled("no"));
-	CHECK(OnlineRollbackEnabled("1"));
-	CHECK(OnlineRollbackEnabled("2"));
-	CHECK(OverrideActive(true, 1, true));
-	CHECK(!OverrideActive(false, 1, true));
-	CHECK(!OverrideActive(true, 0, true));  // an offline director
-	CHECK(!OverrideActive(true, 1, false)); // the game folder's xlive.dll
+// No switch: every online director under Ember's xlive is overridden (an online battle never runs on the game's own
+// exchange); offline, or on the game folder's xlive.dll, nothing is touched.
+void ActiveOnEveryOnlineBattle() {
+	CHECK(OverrideActive(1, true));
+	CHECK(!OverrideActive(0, true));  // an offline director
+	CHECK(!OverrideActive(1, false)); // the game folder's xlive.dll
+	CHECK(!OverrideActive(0, false));
 }
 
 } // namespace
@@ -157,7 +153,7 @@ int main() {
 	LocalPairAndCpu();
 	SlotCountsAndKeysAtTheEdges();
 	ModeStaysLockstep();
-	TheSwitch();
+	ActiveOnEveryOnlineBattle();
 	std::puts("SfxtDirectorOverride: ok");
 	return 0;
 }
