@@ -19,6 +19,9 @@ private:
 	bool on_;
 };
 
+// The timers run (SFXT_HITCH_MS is not 0): what only the line needs (the scene's name) is worth reading.
+bool On();
+
 // The battle System's update starts (UpdateHook): logs the frame before it when it was slow.
 void UpdateBegin(const void* system);
 // It ends: the battle's number, the GGPO frame (-1: none) and the flow scene's RTTI name, for the line.

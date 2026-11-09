@@ -58,6 +58,10 @@ Timer::~Timer() {
 	if (on_) Profile().profile.Leave(Now());
 }
 
+bool On() {
+	return kOn;
+}
+
 void UpdateBegin(const void* system) {
 	if (!kOn) return;
 	if (!g_thread.load(std::memory_order_relaxed)) g_thread.store(GetCurrentThreadId(), std::memory_order_relaxed);

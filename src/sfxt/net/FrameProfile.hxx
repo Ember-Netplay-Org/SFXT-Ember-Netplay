@@ -34,7 +34,6 @@ enum class FramePart : uint8_t {
 	Sound,     // the sound sync after a frame
 	Link,      // EmberNet (xlive's room lines and members) and the bridge's stdin
 	Log,       // the sidecar's Log on the game thread
-	Report,    // problem reports
 	Dump,      // state dumps (SFXT_STATE_DUMP)
 	// between two updates
 	Overlay, // the sidecar's overlay, drawn in Present
@@ -45,8 +44,8 @@ enum class FramePart : uint8_t {
 constexpr size_t kFrameParts = static_cast<size_t>(FramePart::Count);
 
 inline const char* FramePartName(FramePart part) {
-	static constexpr const char* kNames[kFrameParts] = {"sim",  "resim",  "save",   "load",   "ggpo-idle", "ggpo-input", "sound",
-	                                                    "link", "log",    "report", "dump",   "overlay",   "present",    "limiter"};
+	static constexpr const char* kNames[kFrameParts] = {"sim",  "resim", "save", "load",    "ggpo-idle", "ggpo-input", "sound",
+	                                                    "link", "log",   "dump", "overlay", "present",   "limiter"};
 	return kNames[static_cast<size_t>(part)];
 }
 

@@ -1446,15 +1446,20 @@ bool RoundRunning(System& system) {
 	return running;
 }
 
-// The battle flow is in its Fight scene (Flow::Main::Fight, the state of the scene
-// machine at System+0x24, +0x20). After a KO it moves on to Finish, RoundResultDemo,
+// The battle flow's current scene (Flow::Main::Fight, Finish, ...): the state of the scene machine at System+0x24,
+// at +0x20 of it. Null without a machine or a state.
+void* FlowScene(void* systemPtr) {
+	auto* machine = *reinterpret_cast<BYTE**>(static_cast<BYTE*>(systemPtr) + 0x24);
+	return machine ? *reinterpret_cast<void**>(machine + 0x20) : nullptr;
+}
+
+// The battle flow is in its Fight scene. After a KO it moves on to Finish, RoundResultDemo,
 // OutroDemo, ...: their timers (KO freeze, slow motion) are in no memento, so a
 // rollback there cannot reproduce them. Inputs are ignored outside Fight, which makes
 // the frames there exact without a rollback.
 bool InFight(void* systemPtr) {
-	auto* machine = *reinterpret_cast<BYTE**>(static_cast<BYTE*>(systemPtr) + 0x24);
-	void* state = machine ? *reinterpret_cast<void**>(machine + 0x20) : nullptr;
-	return state && strstr(ClassName(state), "?AVFight@Main@Flow@Battle");
+	void* s = FlowScene(systemPtr);
+	return s && strstr(ClassName(s), "?AVFight@Main@Flow@Battle");
 }
 std::array<bool, 128> g_inFightRing; // InFight at the start of each GGPO frame
 
@@ -2834,11 +2839,10 @@ int Update(void* systemPtr) {
 	return result;
 }
 
-// The battle flow scene's class (the scene machine at System+0x24, its state at +0x20, as InFight reads it).
+// The battle flow scene's class (FlowScene's RTTI name), null without one.
 const char* SceneName(void* systemPtr) {
-	auto* machine = *reinterpret_cast<BYTE**>(static_cast<BYTE*>(systemPtr) + 0x24);
-	void* state = machine ? *reinterpret_cast<void**>(machine + 0x20) : nullptr;
-	return state ? ClassName(state) : nullptr;
+	void* s = FlowScene(systemPtr);
+	return s ? ClassName(s) : nullptr;
 }
 
 int __fastcall UpdateHook(void* systemPtr, void* /*edx*/) {
@@ -2848,7 +2852,8 @@ int __fastcall UpdateHook(void* systemPtr, void* /*edx*/) {
 	const int result = Update(systemPtr);
 	online::AfterUpdate(systemPtr);
 	InterlockedExchange(&g_inUpdate, 0);
-	hitch::UpdateEnd(g_online.active ? g_online.number : 0, g_netMode ? g_simFrame : -1, SceneName(systemPtr));
+	hitch::UpdateEnd(g_online.active ? g_online.number : 0, g_netMode ? g_simFrame : -1,
+	                 hitch::On() ? SceneName(systemPtr) : nullptr); // the RTTI walk only when a line can use it
 	return result;
 }
 

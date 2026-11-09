@@ -237,8 +237,8 @@ The battle plan (`PL` SlotMap):
   - slow battle frames (HITCH, `net/FrameProfile.hxx`): a battle frame (from one battle System::Update's start to the
     next's) or its update that took `SFXT_HITCH_MS` or longer:
     `hitch: battle <b> frame <f> update <k> scene <s>: update <u> ms, frame <t> ms, mostly <part> <ms> ms; update: sim <ms>
-    resim <ms> (<n> frames) save <ms> load <ms> ggpo-idle <ms> ggpo-input <ms> sound <ms> link <ms> log <ms> report <ms>
-    dump <ms> rest <ms>; between: overlay <ms> present <ms> limiter <ms> rest <ms>[; <n> more slow frames not logged]`
+    resim <ms> (<n> frames) save <ms> load <ms> ggpo-idle <ms> ggpo-input <ms> sound <ms> link <ms> log <ms> dump <ms>
+    rest <ms>; between: overlay <ms> present <ms> limiter <ms> rest <ms>[; <n> more slow frames not logged]`
     (b = the online battle, 0 none; f = the GGPO frame, -1 none; k = the System's updates; s = the flow scene's class).
     Each part counts its own time only (a resim inside ggpo_idle is the resim's); a part's figure is its whole frame's,
     the two rests are what no part covered in the update and between updates. The first 20 per battle System, then one
@@ -1288,10 +1288,10 @@ game's own Online Battle for the first time: `NetworkMode -> OnlineBattle`).
   - `net/FrameProfile.hxx` (plain, `SfxtFrameProfile`): a battle frame (one battle System::Update's start to the
     next's) in parts that count only their own time; `Hitch.cxx` times them with QueryPerformanceCounter on the game
     thread only: sim and resim (`GameUpdate`, every call of the game's update), GGPO's save and load callbacks,
-    `ggpo_idle`, the input calls and `advance_frame`, the sound sync, EmberNet's calls (link), Log, reports, state
-    dumps; between updates the overlay, Present and the frame limiter. A frame or update of `SFXT_HITCH_MS` (50) or
-    more gets the I10 `hitch:` line, 20 per battle System then one every 2 s. Inside a simulated frame a timer only
-    adds integer ticks (no floating point, no game state).
+    `ggpo_idle`, the input calls and `advance_frame`, the sound sync, EmberNet's calls (link), Log, state dumps;
+    between updates the overlay, Present and the frame limiter. A frame or update of `SFXT_HITCH_MS` (50) or more gets
+    the I10 `hitch:` line, 20 per battle System then one every 2 s. Inside a simulated frame a timer only adds integer
+    ticks (no floating point, no game state).
   - `AsyncWriter` (`SfxtAsyncWriter`): the log is written by a thread of its own (CRLF as before; a 32 MiB queue, a
     `log: <n> lines dropped` note past it); crash, pure-call and GGPO-assert paths flush it on their own thread, the
     process detach without waiting. Problem reports and state dumps run as jobs on that thread after the lines

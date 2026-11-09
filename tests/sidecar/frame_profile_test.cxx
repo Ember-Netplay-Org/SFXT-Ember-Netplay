@@ -166,7 +166,7 @@ void TheLineNamesEveryPart() {
 	const std::string line = HitchLine(OneFrame(p), 0);
 	CHECK_EQ(line.rfind("hitch: battle 1 frame 42 update 1 scene Fight@Main@Flow@Battle: update 110.0 ms, frame 170.0 ms, mostly sim 40.0 ms; update:", 0),
 	         size_t{0});
-	CHECK(line.find(" sim 40.0 resim 30.0 (1 frames) save 0.0 load 3.0 ggpo-idle 17.0 ggpo-input 0.0 sound 0.0 link 0.0 log 2.0 report 0.0 dump 0.0 rest 20.0;") !=
+	CHECK(line.find(" sim 40.0 resim 30.0 (1 frames) save 0.0 load 3.0 ggpo-idle 17.0 ggpo-input 0.0 sound 0.0 link 0.0 log 2.0 dump 0.0 rest 20.0;") !=
 	      std::string::npos);
 	CHECK(line.find("; between: overlay 8.0 present 10.0 limiter 20.0 rest 20.0") != std::string::npos);
 	CHECK(line.find("not logged") == std::string::npos);
