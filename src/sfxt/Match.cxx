@@ -638,6 +638,7 @@ void __stdcall PadUpdateHook(BYTE* manager) {
 	if (!pressFrames && TakeTestPress(pressMask)) pressFrames = 6; // SFXT_PRESS (TakeTestPress)
 	PollOnlineSeat();
 	LobbyPressNow(entry); // before the room's and the test's presses: it reads the player's own moves first
+	if (const uint32_t ready = lobby::LobbyReadyPress()) Press(entry, ready); // ROOM-BATTLE: the room's match's fighters
 	NoticePressNow(entry); // after it: the notice's Confirm or Back is no cursor move of the player's
 	EnterVersusNow(entry);
 	if (pressFrames) {

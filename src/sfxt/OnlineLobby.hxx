@@ -18,6 +18,13 @@ void RoomStarted(bool host);
 void RoomLeft();
 // FLOW is walking the game's menus for the room (MainMenu to Joining): Ember's screens cover them (RoomLink Curtain).
 bool Walking();
+// In the game's Endless lobby's subtree for the room (the lobby, its select, versus and battle): RoomLink's Curtain.
+bool InEndless();
+// ROOM-BATTLE: one pad frame (Match.cxx, every frame): the lobby's Ready for the room's match (RoomLink LobbyFrame),
+// on the lobby screen once it has settled (kLobbySettleMs), else 0.
+uint32_t LobbyReadyPress();
+// The lobby screen takes the Ready this long after it opened (its slide-in; after a battle, the result's way back).
+constexpr uint32_t kLobbySettleMs = 6000;
 // One main menu pad frame (Match.cxx): the button to press for the player now, 0 for none.
 uint32_t MainMenuPress(bool menuReady, Cursor cursor);
 // The game's notices are answered for the player now (Flow::AnswersNotices; Match.cxx, every pad frame).

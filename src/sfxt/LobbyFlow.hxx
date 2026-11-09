@@ -52,6 +52,14 @@ bool IsLobbyOpenLine(std::string_view text);
 // The room host's seat: its bridge seats its own xlive first (I1), so a guest's host is seat 0.
 constexpr int kRoomHostSeat = 0;
 
+// ROOM-BATTLE (I8 addition, like kLobbyOpenLine): every member says when it is on the Endless lobby's screen and when it
+// leaves it, to every other member (and `here` again to each member that comes up later). A room match's fighters press
+// the lobby's Ready only once every member of the match is there (room/RoomBattle.hxx): one missing from the battle
+// would leave its plan invalid. An older sidecar ignores both.
+constexpr std::string_view kLobbyHereLine = "lobby here", kLobbyAwayLine = "lobby away";
+// 1 here, 0 away, -1 neither.
+int LobbyPresenceOf(std::string_view text);
+
 // A mode-flow row by its key, in fastboot::Row's order.
 struct Row {
 	const char* message;
@@ -118,6 +126,10 @@ public:
 	// The game's notices on the way to a main menu that takes input are answered for the player (MenuNotices.hxx): the
 	// same stages, from the title (a room asked for at boot arms the flow before it) to LIVE Battle chosen.
 	bool AnswersNotices() const { return WantsMainMenuPad(); }
+	// In the lobby's subtree (InLobby), on its lobby screen (EB_Lobby: from `EndlessBattle Launch Init` or the battle's
+	// `EB_Battle Transit Next` back, until an `EB_Lobby Transit` row to the select or the versus), and since when.
+	bool OnLobbyScreen() const { return stage_ == Stage::InLobby && onLobby_; }
+	uint32_t LobbyScreenSince() const { return lobbyAt_; }
 	// Something outside the rules failed (the game's objects are not as expected): the rest is the player's.
 	void GiveUp(uint32_t now, std::string why);
 	// The log lines of what changed since the last call ("lobby: ..."), oldest first.
@@ -129,7 +141,8 @@ private:
 	Role role_ = Role::None;
 	Stage stage_ = Stage::Off;
 	uint32_t stageAt_ = 0, armedAt_ = 0, now_ = 0;
-	bool hostLobbyOpen_ = false, waitNoted_ = false, waitReadyNoted_ = false;
+	bool hostLobbyOpen_ = false, waitNoted_ = false, waitReadyNoted_ = false, onLobby_ = false;
+	uint32_t lobbyAt_ = 0;
 	// MainMenu: the presses still to make (front first), frames since the last one, Confirms left.
 	std::vector<uint32_t> presses_;
 	bool planned_ = false, unknownNoted_ = false, menuReadySeen_ = false;

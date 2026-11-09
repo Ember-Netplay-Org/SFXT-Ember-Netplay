@@ -388,7 +388,8 @@ Case 'plans: testpc-4 runs four games and the hub on the test PC, each game in i
     Assert (-not $p.instances[1].env.Contains('SFXT_IMPAIR')) 'the hub impairs, not the games'
     Assert ($p.hub.remote.machine -eq 'testpc' -and $p.hub.remote.exe -eq 'E:\GAMES\sfxt-bin\e2e\bin\i0\sfxt-bridge.exe') 'the hub runs there'
     Assert (($p.hub.args -join ' ') -like 'hub --link 16900 --impair 1:delay=50*;3:delay=150* --seed 7') "hub args: $($p.hub.args -join ' ')"
-    Assert ($p.instances[0].flows -contains 'host-room4.flow' -and $p.instances[1].flows -contains 'guest-room.flow' -and $p.instances[3].flows -contains 'waiter-room.flow') 'roleFlows'
+    Assert (@($p.instances | Where-Object { $_.flows -contains 'member-roombattle3.flow' }).Count -eq 4) 'one room flow on every seat'
+    Assert ($p.instances[3].env.SFXT_ROOM_AUTO_READY -eq '1') 'the room readies every seat by itself'
     Assert ($p.windowedConfig -like '*config-windowed.ini') 'windowed'
     [void][scriptblock]::Create((Get-E2eGameCopyScript -Source 'F:\a' -GameDir 'E:\b' -Links 'archive', 'XLiveLessNess\dlc' -Files 'SFTK.exe'))
     $flows = Get-E2eFlows -Matrix $m -Plan $p -FlowDir (Join-Path $root 'scripts\e2e\flows')

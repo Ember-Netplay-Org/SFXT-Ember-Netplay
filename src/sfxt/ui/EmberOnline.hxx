@@ -67,6 +67,10 @@ public:
 	// UI (an effect Close); the next frame it opens on Online play again.
 	std::vector<native::Effect> Frame(sf4e::ui::ApplicationShell& shell, const native::Inputs& in);
 
+	// Unattended runs (SFXT_ROOM_AUTO_READY, the e2e harness): this machine's seat is Ready whenever the room is in its
+	// lobby, so the host starts each next match by itself.
+	void SetAutoReady(bool on) { autoReady_ = on; }
+
 	// The player's settings as the shell last saved them (Settings, the room board's layout).
 	const sf4e::netplay::PlayerPreferences& Preferences() const { return preferences_; }
 	void SetPreferences(const sf4e::netplay::PlayerPreferences& preferences) { preferences_ = preferences; }
@@ -98,6 +102,8 @@ private:
 	bool picked_ = false;
 	// The next Frame opens on Online play: the first, and the first after Ember's UI closed.
 	bool showOnline_ = true;
+	bool autoReady_ = false;
+	std::uint32_t readyAskedAt_ = 0;
 	sf4e::netplay::RoomState lastRoom_ = sf4e::netplay::RoomState::Idle;
 };
 

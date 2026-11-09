@@ -57,6 +57,7 @@
 #include "OnlineLobby.hxx"
 #include "Sfxt.hxx"
 #include "patch/Redirect.hxx"
+#include "RoomLink.hxx"
 #include "RoomOverlay.hxx"
 
 // imgui_impl_win32.h declares this only under #if 0; forward-declare at global scope.
@@ -2233,6 +2234,8 @@ void CancelOnlineBattle(net::CancelReason why, int bySeat) {
 	    g_online.number, net::CancelNotice(why), net::CancelToken(why), by);
 	g_cancelShown = net::CancelNotice(why);
 	g_cancelAt = GetTickCount();
+	// ROOM-BATTLE: the room's match fails with the reason (no fallback), and the room stays as it was.
+	roomlink::BattleCancelled(g_online.number, net::CancelNotice(why));
 }
 
 // The first update of a battle the override runs: say bslots (I8) and start its plan.
@@ -2328,6 +2331,10 @@ std::optional<net::CancelReason> OpenOnlineSession(const net::BattlePlan& plan) 
 	EmberNetMember list[net::kMaxSeats + 2]{};
 	const int members = EmberNetClient::Get().Members(list, static_cast<int>(std::size(list)));
 	online::LogGgpoStart(g_online.number, members, machines, plan.spectators, g_netDelay);
+	// ROOM-BATTLE: the room's match is this battle when its fighters are the plan's (RoomLink, room/RoomBattle.hxx).
+	std::vector<room::PlannedMachine> planned;
+	for (const net::PlanMachine& m : plan.machines) planned.push_back({m.seat, m.mask});
+	roomlink::BattlePlanned(g_online.number, planned);
 	return std::nullopt;
 }
 
@@ -3266,6 +3273,30 @@ void DrawOverlay(IDirect3DDevice9* device) {
 	}
 	// Room to lobby (FLOW): its budgets, the overlay's close and the host's lobby line (PumpEmberNet read the lines).
 	lobby::Pump();
+	// ROOM-BATTLE (EMBER-UI items 1 and 3): the Ember room's lines flow every frame, a battle's included (the open
+	// overlay and the curtain pump it as they draw); while FLOW walks the game's menus for the room, or the room's
+	// match is in the game's Endless lobby, select or versus (not its battle), Ember's screens cover the game's with no
+	// input. Inside the lobby's subtree the player's own menu presses are held too (FLOW's and the room's go through).
+	const bool nativeRoom = NativeRoom();
+	bool battleShows = false;
+	{
+		std::lock_guard<std::recursive_mutex> lock(g_onlineLock);
+		battleShows = g_online.active;
+	}
+	const bool curtain = nativeRoom && !g_roomOpen && !battleShows && roomlink::Curtain();
+	static bool curtainHeld;
+	if (const bool hold = curtain && lobby::InEndless(); hold) {
+		HoldMenuPads(true);
+		curtainHeld = true;
+	} else if (curtainHeld) {
+		curtainHeld = false;
+		if (!g_roomOpen) HoldMenuPads(false);
+	}
+	if (static bool shown; curtain != shown) {
+		shown = curtain;
+		Log("room: curtain %s", curtain ? "up (Ember's screens over the game's menus)" : "down");
+	}
+	if (nativeRoom && !g_roomOpen && !curtain) roomlink::Pump();
 	if (g_peerLost) {
 		Log("netplay: %s", g_peerLost);
 		g_netBattle = false; // the rest of this battle is local, even if a new room opens meanwhile
@@ -3321,7 +3352,7 @@ void DrawOverlay(IDirect3DDevice9* device) {
 	io.DeltaTime = 1.0f / 60;
 	io.FontGlobalScale = desc.Height > 720 ? desc.Height / 720.0f : 1.0f;
 	// The room's theme sizes its own fonts.
-	if (g_roomOpen) { sfxt::overlay::Prepare(device, static_cast<float>(desc.Height)); io.FontGlobalScale = 1; }
+	if (g_roomOpen || curtain) { sfxt::overlay::Prepare(device, static_cast<float>(desc.Height)); io.FontGlobalScale = 1; }
 
 	ImGui_ImplDX9_NewFrame();
 	ImGui_ImplWin32_NewFrame();
@@ -3393,6 +3424,7 @@ void DrawOverlay(IDirect3DDevice9* device) {
 	}
 	// The native room carries out its own actions; only the forced room's go to RoomHandle.
 	if (g_roomOpen) NativeRoom() ? overlay::DrawNative() : RoomHandle(overlay::Draw(RoomViewNow(), RoomStages()));
+	else if (curtain) overlay::DrawCurtain();
 	ImGui::Render();
 	if (SUCCEEDED(device->BeginScene())) {
 		ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());

@@ -90,26 +90,26 @@
       "roles": ["host"], "machines": ["testpc"], "flows": ["lobby"], "cells": ["clean"]
     },
     "testpc-2": {
-      "comment": "Two games on the test PC alone, each in its own game copy, windowed and tiled, meeting through a hub there (impairment per seat at the hub): host and guest to the Endless lobby, one rollback battle (host-room2.flow, guest-room.flow; host-two.flow waits for a bridge ticket the hub has none of).",
-      "milestone": 3, "transport": "hub", "battles": 1, "windowed": true,
-      "roles": ["host", "guest"], "machines": ["testpc", "testpc"], "flows": ["room2"], "roleFlows": { "guest": ["room"] },
+      "comment": "ROOM-BATTLE: two games on the test PC alone, each in its own game copy, windowed and tiled, meeting through a hub there (impairment per seat at the hub). The Ember room drives the game's online battle: FLOW walks both to the room host's Endless lobby under Ember's curtain, every seat is Ready in the room (SFXT_ROOM_AUTO_READY), the room's two fighters press the lobby's Ready, play a rollback battle, the result goes back to the room, and a second match follows.",
+      "milestone": 3, "transport": "hub", "battles": 2, "windowed": true,
+      "roles": ["member", "member"], "machines": ["testpc", "testpc"], "flows": ["roombattle2"],
+      "env": { "SFXT_ROOM_AUTO_READY": "1" },
       "cells": ["clean", "hub-1way-100", "hub-seats"]
     },
     "testpc-3": {
-      "comment": "Three games on the test PC (host and two guests) in one Endless lobby through its hub, then the lobby's battle: the host and seat 1 press Ready and fight, the waiter watches it as a GGPO spectator (waiter-room.flow).",
-      "milestone": 3, "transport": "hub", "battles": 1, "windowed": true,
-      "roles": ["host", "guest", "waiter"], "machines": ["testpc", "testpc", "testpc"],
-      "flows": ["room3"], "roleFlows": { "guest": ["room"], "waiter": ["room"] },
+      "comment": "ROOM-BATTLE: three games on the test PC through its hub. The room's line picks the fighters (seats 0 and 1 first, seat 2 watches as a GGPO spectator); winner stays, so the waiting seat fights the winner in match 2.",
+      "milestone": 3, "transport": "hub", "battles": 2, "windowed": true,
+      "roles": ["member", "member", "member"], "machines": ["testpc", "testpc", "testpc"], "flows": ["roombattle2"],
+      "env": { "SFXT_ROOM_AUTO_READY": "1" },
       "cells": ["clean", "hub-1way-100", "hub-seats"]
     },
     "testpc-4": {
-      "comment": "Four games on the test PC (host and three guests) in one Endless lobby through its hub, then the lobby's battle: host and seat 1 fight, the two waiters watch as GGPO spectators.",
-      "milestone": 3, "transport": "hub", "battles": 1, "windowed": true,
-      "roles": ["host", "guest", "waiter", "waiter"], "machines": ["testpc", "testpc", "testpc", "testpc"],
-      "flows": ["room4"], "roleFlows": { "guest": ["room"], "waiter": ["room"] },
+      "comment": "ROOM-BATTLE: four games on the test PC through its hub. Seats 0 and 1 fight first, 2 and 3 watch; winner stays, and the two waiting seats rotate in, one per match (three matches).",
+      "milestone": 3, "transport": "hub", "battles": 3, "windowed": true,
+      "roles": ["member", "member", "member", "member"], "machines": ["testpc", "testpc", "testpc", "testpc"], "flows": ["roombattle3"],
+      "env": { "SFXT_ROOM_AUTO_READY": "1" },
       "cells": ["clean", "hub-1way-100", "hub-seats"]
-    },
-    "two-bridge": {
+    },    "two-bridge": {
       "milestone": 2, "transport": "bridge", "battles": 1,
       "roles": ["host", "guest"], "flows": ["two"], "cells": ["clean"]
     },

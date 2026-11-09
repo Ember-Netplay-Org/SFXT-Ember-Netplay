@@ -1,0 +1,326 @@
+// A room match as the game's online battle (src/sfxt/room/RoomBattle.cxx): rooms of two, three and four machines on
+// an in-memory bridge (as room_client_test), each with its glue: the match is the battle plan (only its fighters press
+// the game's Ready, once every member is in the lobby), the battle's result goes back to the room and its rotation
+// picks the next pair (winner stays), a cancelled battle fails the match with its reason and the room stays, a member
+// leaving mid-match ends it everywhere, and a battle that never comes fails it.
+#include "room/RoomBattle.hxx"
+#include "room/RoomClient.hxx"
+#include "test_support.hxx"
+
+#include <algorithm>
+#include <map>
+#include <string>
+#include <vector>
+
+using namespace sfxt::room;
+
+namespace {
+
+const char* const kData = "patch=sfxt-1;gameplay=0011;content=2233";
+
+struct Machine2 {
+	Client client;
+	RoomBattle glue;
+};
+
+// The bridge's members and its LINE relay; machine i sits at seat i, and the room's Start events reach its glue.
+struct Room {
+	std::map<int, Machine2> machines;
+	std::map<int, bool> up;
+	std::uint32_t now = 1000;
+
+	explicit Room(int members) {
+		machines.emplace(0, Machine2{Client::Host("Host", kData), {}});
+		for (int seat = 1; seat < members; ++seat) machines.emplace(seat, Machine2{Client::Guest("G" + std::to_string(seat), kData), {}});
+		for (auto& [seat, m] : machines) {
+			up[seat] = true;
+			m.glue.SetSelf(seat);
+		}
+		Run();
+	}
+	Client& operator[](int seat) { return machines.at(seat).client; }
+	RoomBattle& Glue(int seat) { return machines.at(seat).glue; }
+	void Drop(int seat) {
+		up[seat] = false;
+		machines.erase(seat);
+		for (auto& [s, m] : machines) m.glue.OnMemberGone(seat);
+	}
+	std::vector<Peer> Peers() const {
+		std::vector<Peer> peers;
+		for (const auto& [seat, on] : up) peers.push_back({seat, 1, on, 20, "seat" + std::to_string(seat)});
+		return peers;
+	}
+	// Members, every line until none is left, then the events into the glue and the room's running match.
+	void Run() {
+		for (auto& [seat, m] : machines) m.client.OnMembers(now, seat, Peers());
+		for (bool moved = true; moved;) {
+			moved = false;
+			for (auto& [seat, m] : machines)
+				for (const Send& s : m.client.TakeSends()) {
+					moved = true;
+					for (auto& [to, other] : machines)
+						if (to != seat && (s.to < 0 || s.to == to)) CHECK(other.client.OnLine(seat, s.line));
+				}
+		}
+		for (auto& [seat, m] : machines) {
+			for (const Event& e : m.client.TakeEvents())
+				if (e.kind == Event::Kind::Start) m.glue.OnMatch(e.match, now);
+			if (const State* s = m.client.Room()) m.glue.OnRoomMatch(s->phase == Phase::Playing && s->match ? &*s->match : nullptr);
+			m.glue.TakeNotes();
+		}
+	}
+	// Every seated member Ready in the room; the host starts (as ember::Online's Pump does once the table is ready).
+	void ReadyAndStart() {
+		for (auto& [seat, m] : machines)
+			if (m.client.Room() && m.client.Room()->SeatOf(seat) >= 0) m.client.SetReady(true, 0);
+		Run();
+		CHECK(machines.at(0).client.Start(7));
+		Run();
+	}
+	// Every member walks into the game's lobby and says so (`lobby here`); the seats that pressed Ready.
+	std::vector<int> AllInLobby() {
+		for (auto& [seat, m] : machines)
+			for (auto& [other, o] : machines)
+				if (other != seat) o.glue.OnMemberLobby(seat, true);
+		std::vector<int> readied;
+		for (auto& [seat, m] : machines) {
+			m.glue.OnLobby({true, 0}, now);
+			if (m.glue.TakeReady()) readied.push_back(seat);
+		}
+		return readied;
+	}
+	// The battle every member plans (`plan` the game's slot owners), then its end; the fighters' reports to the room.
+	void Battle(int number, const std::vector<PlannedMachine>& plan, int winner) {
+		for (auto& [seat, m] : machines) m.glue.OnBattlePlan(number, plan);
+		for (auto& [seat, m] : machines) m.glue.OnBattleOver(number, winner);
+		ReportAll();
+	}
+	void ReportAll() {
+		for (auto& [seat, m] : machines)
+			if (const std::optional<BattleReport> r = m.glue.TakeReport()) m.client.Report(r->match, r->outcome, r->why);
+		Run();
+	}
+	const State& Now() { return *machines.at(0).client.Room(); }
+};
+
+std::vector<int> Fighters(const Match& m) {
+	std::vector<int> out;
+	for (const Machine& machine : m.machines) out.push_back(machine.member);
+	std::sort(out.begin(), out.end());
+	return out;
+}
+
+void TwoMembersPlayTwoMatches() {
+	Room r(2);
+	r.ReadyAndStart();
+	CHECK(r.Glue(0).Role() == BattleRole::Fighter);
+	CHECK(r.Glue(1).Role() == BattleRole::Fighter);
+	const std::vector<Fighter> picks = r.Glue(1).OwnPicks();
+	CHECK_EQ(picks.size(), std::size_t(2));
+	CHECK(picks[0] == r.Now().Find(1)->pick.point);
+	CHECK(picks[1] == r.Now().Find(1)->pick.partner);
+	CHECK(r.Glue(0).OwnPicks()[0] == r.Now().Find(0)->pick.point);
+	// Seat 1 is still on its way: nobody presses Ready yet.
+	r.Glue(0).OnLobby({true, 0}, r.now);
+	CHECK(!r.Glue(0).TakeReady());
+	CHECK((r.AllInLobby() == std::vector<int>{0, 1}));
+	// The game put the room's P1 (seat 0) on its side 1: its side-0 win is seat 1's, the room's side 2.
+	r.Battle(1, {{1, 0x3}, {0, 0xC}}, 0);
+	CHECK(r.Now().last && r.Now().last->outcome == Outcome::Side2);
+	CHECK((r.Now().last->winners == std::vector<int>{1}));
+	CHECK(r.Now().phase == Phase::Lobby);
+	// Two members: the loser goes to the back of an empty line and sits again.
+	r.ReadyAndStart();
+	CHECK(r.Glue(0).Current() && r.Glue(0).Current()->id == 2);
+	CHECK((r.AllInLobby() == std::vector<int>{0, 1}));
+	r.Battle(2, {{0, 0x3}, {1, 0xC}}, 0);
+	CHECK(r.Now().last->outcome == Outcome::Side1);
+	CHECK_EQ(r.Now().Find(0)->wins, 1);
+	CHECK_EQ(r.Now().Find(1)->wins, 1);
+}
+
+void ThreeMembersWinnerStays() {
+	Room r(3);
+	r.ReadyAndStart();
+	const Match first = *r.Glue(2).Current();
+	CHECK((Fighters(first) == std::vector<int>{0, 1}));
+	CHECK(r.Glue(2).Role() == BattleRole::Watcher);
+	// The waiting member is in the match too: until it says it is in the lobby, nobody presses Ready.
+	for (int seat : {0, 1}) {
+		for (int other : {0, 1})
+			if (other != seat) r.Glue(seat).OnMemberLobby(other, true);
+		r.Glue(seat).OnLobby({true, 0}, r.now);
+		CHECK(!r.Glue(seat).TakeReady());
+		CHECK(!r.Glue(seat).AllInLobby());
+	}
+	// Only the fighters press it, never the watcher.
+	CHECK((r.AllInLobby() == std::vector<int>{0, 1}));
+	// Seat 1 wins (the game's side 1 is the room's P2): winner stays, the host goes to the line, seat 2 sits.
+	r.Battle(1, {{0, 0x3}, {1, 0xC}}, 1);
+	CHECK(r.Now().last->outcome == Outcome::Side2);
+	CHECK_EQ(r.Now().table.seats[0], 2);
+	CHECK_EQ(r.Now().table.seats[1], 1);
+	r.ReadyAndStart();
+	const Match second = *r.Glue(0).Current();
+	CHECK_EQ(second.id, 2u);
+	CHECK((Fighters(second) == std::vector<int>{1, 2}));
+	CHECK(r.Glue(0).Role() == BattleRole::Watcher);
+	CHECK((r.AllInLobby() == std::vector<int>{1, 2}));
+	// Seat 2 wins on its P1 side: seat 1 goes to the line, the host sits again.
+	r.Battle(2, {{2, 0x3}, {1, 0xC}}, 0);
+	CHECK(r.Now().last->outcome == Outcome::Side1);
+	CHECK((r.Now().last->winners == std::vector<int>{2}));
+	CHECK_EQ(r.Now().table.seats[0], 2);
+	CHECK_EQ(r.Now().table.seats[1], 0);
+	r.ReadyAndStart();
+	CHECK((Fighters(*r.Glue(1).Current()) == std::vector<int>{0, 2}));
+}
+
+void FourMembersRotateThroughTheLine() {
+	Room r(4);
+	std::vector<std::vector<int>> pairs;
+	for (int match = 1; match <= 4; ++match) {
+		r.ReadyAndStart();
+		const Match m = *r.Glue(3).Current();
+		pairs.push_back(Fighters(m));
+		CHECK_EQ(m.spectators.size(), std::size_t(2));
+		CHECK((r.AllInLobby() == Fighters(m)));
+		// The room's P1 always wins (the game's side 0 here): it stays.
+		const int p1 = m.slots[0].member, p2 = m.slots[2].member;
+		r.Battle(match, {{p1, 0x3}, {p2, 0xC}}, 0);
+		CHECK(r.Now().last->outcome == Outcome::Side1);
+	}
+	// Winner stays (seat 0 on P1), the challengers come in line order: 1, then 2, then 3, then 1 again.
+	CHECK((pairs == std::vector<std::vector<int>>{{0, 1}, {0, 2}, {0, 3}, {0, 1}}));
+}
+
+void CancelGoesBackToTheRoom() {
+	Room r(3);
+	r.ReadyAndStart();
+	r.AllInLobby();
+	// No plan yet: the battle is cancelled (ROLLBACK-ONLY), every fighter fails it with the reason.
+	for (int seat : {0, 1, 2}) r.Glue(seat).OnBattleCancelled(1, "the rollback session did not open");
+	CHECK(!r.Glue(2).TakeReport()); // a watcher reports nothing
+	r.ReportAll();
+	CHECK(r.Now().last && r.Now().last->outcome == Outcome::Failed);
+	CHECK_EQ(r.Now().last->why, std::string("the rollback session did not open"));
+	// It counted for no one: the same pair sits, nobody is Ready, the next match is the same pair.
+	CHECK_EQ(r.Now().table.seats[0], 0);
+	CHECK_EQ(r.Now().table.seats[1], 1);
+	CHECK(!r.Now().Find(0)->ready);
+	CHECK_EQ(r.Now().Find(0)->wins + r.Now().Find(1)->wins, 0);
+	CHECK(!r.Glue(0).Current());
+	r.ReadyAndStart();
+	CHECK((Fighters(*r.Glue(2).Current()) == std::vector<int>{0, 1}));
+	CHECK_EQ(r.Glue(2).Current()->id, 2u);
+	// A cancel of an older battle does not end the new match.
+	r.AllInLobby();
+	r.Glue(0).OnBattleCancelled(1, "late");
+	CHECK(!r.Glue(0).TakeReport());
+}
+
+void OtherFightersFail() {
+	Room r(3);
+	r.ReadyAndStart();
+	r.AllInLobby();
+	// The game paired seat 0 with the waiting seat 2: not the room's match.
+	for (int seat : {0, 1, 2}) r.Glue(seat).OnBattlePlan(1, {{0, 0x3}, {2, 0xC}});
+	const std::optional<BattleReport> report = r.Glue(0).TakeReport();
+	CHECK(report && report->outcome == Outcome::Failed && report->why == kWhyOtherFighters);
+	CHECK(!r.Glue(2).TakeReport());
+	r.Glue(0).OnBattleOver(1, 0); // its end reports nothing more
+	CHECK(!r.Glue(0).TakeReport());
+}
+
+void MemberLeavesMidMatch() {
+	Room r(3);
+	r.ReadyAndStart();
+	r.AllInLobby();
+	for (int seat : {0, 1, 2}) r.Glue(seat).OnBattlePlan(1, {{0, 0x3}, {1, 0xC}});
+	CHECK(r.Glue(0).InBattle());
+	// Fighter 1's seat goes down mid-battle: the host abandons the match, every machine drops it, nobody reports.
+	r.Drop(1);
+	r.Run();
+	CHECK(r.Now().last && r.Now().last->outcome == Outcome::Abandoned);
+	CHECK(!r.Glue(0).Current());
+	CHECK(!r.Glue(2).Current());
+	r.Glue(0).OnBattleOver(1, 0);
+	CHECK(!r.Glue(0).TakeReport());
+	// The next match seats the line's front against the one who stayed, and the leaver is not waited for.
+	r.ReadyAndStart();
+	CHECK((Fighters(*r.Glue(2).Current()) == std::vector<int>{0, 2}));
+	CHECK((r.AllInLobby() == std::vector<int>{0, 2}));
+}
+
+void WatcherLeavesBeforeTheReady() {
+	Room r(3);
+	r.ReadyAndStart();
+	r.Glue(0).OnMemberLobby(1, true);
+	r.Glue(0).OnLobby({true, 0}, r.now);
+	CHECK(!r.Glue(0).TakeReady()); // seat 2 is not in the lobby yet
+	r.Drop(2);
+	r.Run();
+	// The room keeps the match (a spectator gone is only left out of it): the fighters go on without it.
+	CHECK(r.Now().phase == Phase::Playing);
+	r.Glue(0).OnLobby({true, 0}, r.now);
+	CHECK(r.Glue(0).TakeReady());
+}
+
+void NoBattleFails() {
+	Room r(2);
+	r.ReadyAndStart();
+	r.AllInLobby();
+	r.Glue(0).Tick(r.now + RoomBattle::kBattleWaitMs - 1);
+	CHECK(!r.Glue(0).TakeReport());
+	r.Glue(0).Tick(r.now + RoomBattle::kBattleWaitMs);
+	r.Glue(1).Tick(r.now + RoomBattle::kBattleWaitMs);
+	const std::optional<BattleReport> report = r.Glue(0).TakeReport();
+	CHECK(report && report->outcome == Outcome::Failed && report->why == kWhyNoBattle);
+	r.Glue(1).TakeReport();
+	CHECK(r.Glue(0).Current());
+	r.Glue(0).OnBattlePlan(1, {{0, 0x3}, {1, 0xC}}); // too late: it is over here
+	CHECK(!r.Glue(0).InBattle());
+}
+
+void ReadyAgainWhenNotTaken() {
+	Room r(2);
+	r.ReadyAndStart();
+	CHECK((r.AllInLobby() == std::vector<int>{0, 1}));
+	r.Glue(0).OnLobby({true, 0}, r.now + RoomBattle::kReadyRetryMs - 1);
+	CHECK(!r.Glue(0).TakeReady());
+	r.Glue(0).OnLobby({true, 1}, r.now + RoomBattle::kReadyRetryMs);
+	CHECK(!r.Glue(0).TakeReady()); // it is Ready there
+	r.Glue(0).OnLobby({true, 0}, r.now + RoomBattle::kReadyRetryMs);
+	CHECK(r.Glue(0).TakeReady()); // it says Not Ready: again
+	r.Glue(0).OnLobby({true, -1}, r.now + 3 * RoomBattle::kReadyRetryMs);
+	CHECK(!r.Glue(0).TakeReady()); // not known: never twice
+}
+
+void DrawAndUnknownSide() {
+	Room r(2);
+	r.ReadyAndStart();
+	r.AllInLobby();
+	r.Battle(1, {{0, 0x3}, {1, 0xC}}, -1);
+	CHECK(r.Now().last->outcome == Outcome::Draw);
+	r.ReadyAndStart();
+	r.AllInLobby();
+	r.Battle(2, {{0, 0x3}}, 1); // nobody owned the winning side in the plan
+	CHECK(r.Now().last->outcome == Outcome::Failed); // the plan had other fighters than the match: failed first
+}
+
+} // namespace
+
+int main() {
+	TwoMembersPlayTwoMatches();
+	ThreeMembersWinnerStays();
+	FourMembersRotateThroughTheLine();
+	CancelGoesBackToTheRoom();
+	OtherFightersFail();
+	MemberLeavesMidMatch();
+	WatcherLeavesBeforeTheReady();
+	NoBattleFails();
+	ReadyAgainWhenNotTaken();
+	DrawAndUnknownSide();
+	std::puts("room battle: ok");
+	return 0;
+}
