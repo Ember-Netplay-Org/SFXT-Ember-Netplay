@@ -146,6 +146,9 @@ pub struct Router {
     hops: HashMap<ClientId, u16>,
     /// The rtt last told to (receiver, member seat).
     told: HashMap<(ClientId, u8), u16>,
+    /// Round trips measured end to end (`probe.rs`) for (receiver, member seat): told in
+    /// place of the hop sum.
+    pairs: HashMap<(ClientId, u8), u16>,
 }
 
 /// What a stdout line may show of a name: one line, printable.
@@ -197,6 +200,7 @@ impl Router {
             next_bridge_conn: 0,
             hops: HashMap::new(),
             told: HashMap::new(),
+            pairs: HashMap::new(),
         }
     }
 
@@ -230,10 +234,14 @@ impl Router {
         self.hops.get(&client).copied().unwrap_or(HUB_RTT_MS)
     }
 
-    /// The rtt a receiver is told for a member: 0 for itself, else both hops.
-    fn rtt_view(&self, receiver: ClientId, m: &Entry) -> u16 {
+    /// The rtt a receiver is told for the member at `seat`: 0 for itself, else the round trip
+    /// measured between them, else both hops.
+    fn rtt_view(&self, receiver: ClientId, seat: u8, m: &Entry) -> u16 {
         if m.client == receiver {
             return 0;
+        }
+        if let Some(&ms) = self.pairs.get(&(receiver, seat)) {
+            return ms.min(RTT_UNKNOWN - 1);
         }
         let sum = u32::from(self.hop(receiver)) + u32::from(self.hop(m.client));
         u16::try_from(sum).map_or(RTT_UNKNOWN - 1, |v| v.min(RTT_UNKNOWN - 1))
@@ -265,11 +273,42 @@ impl Router {
                 if !updated.contains(&receiver.client) && !updated.contains(&m.client) {
                     continue;
                 }
-                let rtt = self.rtt_view(receiver.client, m);
+                let rtt = self.rtt_view(receiver.client, s, m);
                 let told = self.told.get(&(receiver.client, s));
                 if told.is_some_and(|t| t.abs_diff(rtt) >= RTT_RESEND_MS) {
                     moved.push((receiver.client, s));
                 }
+            }
+        }
+        moved
+            .into_iter()
+            .map(|(to, s)| Out::Send {
+                to,
+                frame: self.member_up(to, s),
+            })
+            .collect()
+    }
+
+    /// Round trips measured end to end, as (receiver link, member seat, ms). Then the MEMBER
+    /// frames whose told rtt moved by `RTT_RESEND_MS` or more, for those pairs (the caller runs
+    /// it at most once a second, as `update_rtts`). A pair whose receiver or member is not
+    /// seated, or that names the receiver's own seat, is ignored.
+    pub fn update_pair_rtts(&mut self, pairs: &[(ClientId, u8, u16)]) -> Vec<Out> {
+        let mut moved = Vec::new();
+        for &(receiver, seat, ms) in pairs {
+            let (Some(_), Some(m)) = (self.seat_of(receiver), self.members.get(&seat)) else {
+                continue;
+            };
+            if m.client == receiver {
+                continue;
+            }
+            let rtt = ms.min(RTT_UNKNOWN - 1);
+            self.pairs.insert((receiver, seat), rtt);
+            let told = self.told.get(&(receiver, seat));
+            if told.is_some_and(|t| t.abs_diff(rtt) >= RTT_RESEND_MS)
+                && !moved.contains(&(receiver, seat))
+            {
+                moved.push((receiver, seat));
             }
         }
         moved
@@ -328,7 +367,7 @@ impl Router {
     /// `update_rtt`.
     fn member_up(&mut self, to: ClientId, seat: u8) -> Frame {
         let m = &self.members[&seat];
-        let rtt = self.rtt_view(to, m);
+        let rtt = self.rtt_view(to, seat, m);
         let frame = self.member(seat, m, true, rtt);
         self.told.insert((to, seat), rtt);
         frame
@@ -536,6 +575,7 @@ impl Router {
         }
 
         self.told.retain(|&(to, s), _| to != client && s != seat);
+        self.pairs.retain(|&(to, s), _| to != client && s != seat);
         let down = self.member(seat, &entry, false, RTT_UNKNOWN);
         for m in self.members.values() {
             outs.push(Out::Send {

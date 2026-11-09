@@ -207,6 +207,13 @@ impl Shaper {
         (!decision.drop).then(|| self.at(decision.due_ms))
     }
 
+    /// One round-trip probe this origin sends (`Impairer::probe`): when it is due, or None:
+    /// dropped. Not in STATS, which counts the traffic the model shapes for the game.
+    pub fn probe(&mut self, src: u8, dst: u8) -> Option<Instant> {
+        let decision = self.impair.probe(src, dst, self.now_ms());
+        (!decision.drop).then(|| self.at(decision.due_ms))
+    }
+
     /// One stream item this origin sends from src to dst, in order behind the earlier ones on
     /// the queue at `key` (made with `make_deliver`'s delivery the first time).
     pub fn stream_item<K, T, D>(

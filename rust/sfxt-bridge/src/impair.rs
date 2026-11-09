@@ -23,6 +23,10 @@
 //! - Streams take their jitter draw from their own per-link chunk counter m, with
 //!   the link id L + 64 in place of L, so their draws are independent of the
 //!   datagrams' on the same link. Loss, drop_every and outages never touch streams.
+//! - The bridges' round-trip probes (`probe`, I3 kind 4, DELAY 2026-11-09) are decided as
+//!   GGPO datagrams from a third counter with link id L + 128. They are bridge-only and
+//!   not in the golden vector; the datagram and stream draws are the same with or without
+//!   them.
 //! - Loss is a percent with up to 4 decimals, kept as an integer in millionths, so
 //!   parsing needs no floating point and both sides get `millionths / 1e6`.
 use std::fmt;
@@ -33,6 +37,8 @@ const LINK_STRIDE: u64 = 8;
 const LINKS: usize = 64;
 /// Stream draws use link id L + this (see the module comment).
 const STREAM_LINK_OFFSET: u64 = LINKS as u64;
+/// Round-trip probes (`Impairer::probe`) use link id L + this.
+const PROBE_LINK_OFFSET: u64 = 2 * LINKS as u64;
 
 // Parser limits: enough for any test (the matrix tops out at 250 ms one way, 30 ms
 // jitter), small enough that due never overflows and a typo is refused.
@@ -371,6 +377,7 @@ impl fmt::Display for Config {
 struct LinkState {
     datagrams: u64,
     chunks: u64,
+    probes: u64,
     armed_at_ms: Option<u64>,
 }
 
@@ -428,19 +435,43 @@ impl Impairer {
         if self.arming == Arming::FirstGgpo && class == DatagramClass::Ggpo {
             self.arm(src, dst, now_ms);
         }
-        let l = Self::link_id(src, dst);
-        let seed = self.seed;
         let link = self.link(src, dst);
         let n = link.datagrams;
         link.datagrams += 1;
         let armed_at = link.armed_at_ms;
+        self.decide(Self::link_id(src, dst), n, armed_at, dst, class, now_ms)
+    }
+
+    /// One round-trip probe from src to dst at now_ms (the bridges' I3 kind 4, not in the
+    /// golden): decided as a GGPO datagram on that link would be (its rule, its arming), but
+    /// from its own per-link counter with the link id L + 128, so a probe changes none of
+    /// the datagrams' or the streams' draws. It does not arm the link.
+    pub fn probe(&mut self, src: u8, dst: u8, now_ms: u64) -> Decision {
+        let link = self.link(src, dst);
+        let n = link.probes;
+        link.probes += 1;
+        let armed_at = link.armed_at_ms;
+        let l = Self::link_id(src, dst) + PROBE_LINK_OFFSET;
+        self.decide(l, n, armed_at, dst, DatagramClass::Ggpo, now_ms)
+    }
+
+    /// I7's per-packet decision for packet n on link id l.
+    fn decide(
+        &self,
+        l: u64,
+        n: u64,
+        armed_at: Option<u64>,
+        dst: u8,
+        class: DatagramClass,
+        now_ms: u64,
+    ) -> Decision {
         let Some(rule) = self.config.select(dst, class.into()) else {
             return Decision {
                 drop: false,
                 due_ms: now_ms,
             };
         };
-        let r = splitmix64(seed ^ (l << 32) ^ n);
+        let r = splitmix64(self.seed ^ (l << 32) ^ n);
         let drop = armed_at.is_some_and(|armed_at| {
             let every_nth =
                 rule.drop_every != 0 && (n + 7 * l).is_multiple_of(u64::from(rule.drop_every));
@@ -926,6 +957,42 @@ mod tests {
             last = due;
         }
         assert!(held);
+    }
+
+    #[test]
+    fn probes_take_the_ggpo_rule_and_leave_the_datagram_draws_alone() {
+        let text = "*:delay=5;1:class=ggpo,delay=70,jitter=10,loss=50";
+        let mut plain = Impairer::new(cfg(text), 21, Arming::FirstGgpo);
+        let mut probed = Impairer::new(cfg(text), 21, Arming::FirstGgpo);
+        let (mut early_drops, mut armed_drops) = (0, 0);
+        for now in 0..2000u64 {
+            // Probes do not arm, so loss waits for the first GGPO datagram (at 1000).
+            let p = probed.probe(0, 1, now);
+            assert!((now + 70..=now + 80).contains(&p.due_ms), "the GGPO rule");
+            if now < 1000 {
+                early_drops += u32::from(p.drop);
+                assert!(!probed.armed(0, 1));
+            } else {
+                armed_drops += u32::from(p.drop);
+            }
+            let class = if now >= 1000 {
+                DatagramClass::Ggpo
+            } else {
+                DatagramClass::Vdp
+            };
+            assert_eq!(
+                probed.datagram(0, 1, class, now),
+                plain.datagram(0, 1, class, now),
+                "datagram {now}"
+            );
+        }
+        assert_eq!(early_drops, 0);
+        assert!(
+            (400..600).contains(&armed_drops),
+            "loss 50 %: {armed_drops}"
+        );
+        // A seat with no GGPO-class rule: the `*` rule.
+        assert_eq!(probed.probe(0, 2, 3).due_ms, 8);
     }
 
     #[test]

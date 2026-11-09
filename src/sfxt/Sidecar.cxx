@@ -953,6 +953,10 @@ bool g_bridgeHost; // the running bridge hosts
 bool g_bridgeNative; // the running bridge is the native form (it prints its ticket on its own, later)
 // The running native bridge printed "LINK ": it took its command line. One that exits before that is too old for it.
 std::atomic<bool> g_bridgeLinked;
+// The native bridge's measured round trips (I5 `RTT <seat> <ms>`, DELAY), per seat: how many came and the newest. The
+// reader thread writes them; PumpEmberNet hands each new one to BattleNet (the battle's delay, the HUD, `net: 15 s`).
+std::mutex g_bridgeRttMutex;
+std::array<std::pair<uint32_t, int>, net::kMaxSeats> g_bridgeRtt{};
 
 // The native form (BUILD_PLAN I5): with Ember's xlive.dll the bridge serves xlive's local link on the port base and
 // carries the game's own online flow; GGPO on it comes with SC2. The legacy form tunnels one GGPO pair on 7000.
@@ -1058,6 +1062,14 @@ void ReadBridge(HANDLE out, int gen) {
 		} else if (g_bridgeNative && line.rfind("LINK ", 0) == 0) {
 			g_bridgeLinked = true;
 			Log("bridge: %s", line.c_str());
+		} else if (g_bridgeNative && line.rfind("RTT ", 0) == 0) {
+			// Once a second per member: kept for the battle, not logged (bridge.log has them in e2e runs).
+			if (const std::optional<std::pair<int, int>> rtt = net::ParseRttLine(line)) {
+				std::lock_guard<std::mutex> lock(g_bridgeRttMutex);
+				std::pair<uint32_t, int>& slot = g_bridgeRtt[static_cast<size_t>(rtt->first)];
+				++slot.first;
+				slot.second = rtt->second;
+			}
 		} else if (g_bridgeNative && line.rfind("SEAT ", 0) == 0) {
 			g_bridgeConnected = true; // in the room: the host (or this host's own bridge) gave xlive its seat
 			Log("bridge: %s", line.c_str());
@@ -1293,6 +1305,9 @@ struct OnlineNet {
 	int number = 0;      // the battle's I10 counter
 	int selfSeat = -1, portBase = 0;
 	bool failed = false; // no session for it (no seat, an invalid plan, GGPO refused) or a fighter was lost: local now
+	// The plan is ready and the session waits for the fighters' round trips measured since the battle began
+	// (BattleNet::FighterRttsFresh, at most kFreshRttWaitMs), so the delay is the battle's own link (DELAY).
+	bool awaitingRtt = false;
 	NetSession session;
 	net::WorstRiftTracker rift;
 	int spectatorFrame = 0;     // a spectator's frames played (GGPO saves no state there)
@@ -1306,7 +1321,7 @@ struct OnlineNet {
 	bool Finished() const { return g_battleNet.Teardown().Finished(); }
 	void Reset() {
 		session.Close();
-		active = failed = false;
+		active = failed = awaitingRtt = false;
 		number = spectatorFrame = stallsAtStart = refusedAtStart = deepest = 0;
 		selfSeat = -1;
 		portBase = 0;
@@ -1418,9 +1433,11 @@ struct NetWindow {
 	DWORD start;
 	int loads, resims, stalls, maxDepth, pingMin, pingMax;
 	double maxFrameMs;
+	bool pinged; // a ping came this window (0 ms is one: a LAN's measured round trip)
 	void Ping(int ms) {
-		pingMin = pingMin ? (std::min)(pingMin, ms) : ms;
-		pingMax = (std::max)(pingMax, ms);
+		pingMin = pinged ? (std::min)(pingMin, ms) : ms;
+		pingMax = pinged ? (std::max)(pingMax, ms) : ms;
+		pinged = true;
 	}
 	void Frame(double ms) {
 		maxFrameMs = (std::max)(maxFrameMs, ms);
@@ -2060,6 +2077,17 @@ void PumpEmberNet() {
 		if (EmberNetMember self{}; ember.Self(self)) g_battleNet.SetSelf(self.seat);
 		for (int seat : g_battleNet.OnMembers(now, members)) Log("net: member %d left or came back: what it sent is forgotten", seat);
 	}
+	// The bridge's measured round trips (its RTT lines), each one once.
+	{
+		static std::array<uint32_t, net::kMaxSeats> taken{};
+		std::lock_guard<std::mutex> rttLock(g_bridgeRttMutex);
+		for (int seat = 0; seat < net::kMaxSeats; ++seat) {
+			const std::pair<uint32_t, int>& rtt = g_bridgeRtt[static_cast<size_t>(seat)];
+			if (rtt.first == taken[static_cast<size_t>(seat)]) continue;
+			taken[static_cast<size_t>(seat)] = rtt.first;
+			g_battleNet.OnMeasuredRtt(GetTickCount(), seat, rtt.second);
+		}
+	}
 	int from = -1;
 	std::string line;
 	// A bounded batch per call: the lines wait in xlive's inbox otherwise.
@@ -2067,6 +2095,12 @@ void PumpEmberNet() {
 		lobby::OnLine(from, line); // FLOW's "lobby open" shares the channel
 		g_battleNet.OnLine(from, line);
 	}
+}
+
+// The newest round trip to the online battle's slowest other fighter (BattleNet), for the HUD and `net: 15 s`.
+std::optional<int> OnlineFighterRttMs() {
+	std::lock_guard<std::recursive_mutex> lock(g_onlineLock);
+	return g_battleNet.WorstFighterRttMs();
 }
 
 // The battle's figures for its summary line (OnlineBattle.cxx logs it when the match is counted).
@@ -2199,9 +2233,12 @@ bool OpenOnlineSession(const net::BattlePlan& plan) {
 		order += (order.empty() ? "" : ",") + std::to_string(m.seat);
 	}
 	std::sort(machines.begin(), machines.end());
-	Log("netplay: online battle %d: %s, seat %d, GGPO players %s (host %d), %zu spectators, GGPO port %d, delay %d (%s, worst ping %d ms)",
+	// The worst ping is the median round trip to the slowest other fighter through the real path (the bridge's probes,
+	// DELAY), taken over the samples since the battle began unless none came within BattleNet::kFreshRttWaitMs.
+	Log("netplay: online battle %d: %s, seat %d, GGPO players %s (host %d), %zu spectators, GGPO port %d, delay %d (%s, worst ping %d ms, %s)",
 	    g_online.number, layout.role == net::SessionRole::Player ? "fighting" : "watching", g_online.selfSeat, order.c_str(), plan.ggpoHostSeat,
-	    plan.spectators.size(), layout.localPort, g_netDelay, kDelaySources[static_cast<int>(d.source)], d.worstMedianMs.value_or(-1));
+	    plan.spectators.size(), layout.localPort, g_netDelay, kDelaySources[static_cast<int>(d.source)], d.worstMedianMs.value_or(-1),
+	    g_battleNet.FighterRttsSinceBegin() ? "measured since the battle began" : "measured before the battle: none since");
 	EmberNetMember list[net::kMaxSeats + 2]{};
 	const int members = EmberNetClient::Get().Members(list, static_cast<int>(std::size(list)));
 	online::LogGgpoStart(g_online.number, members, machines, plan.spectators, g_netDelay);
@@ -2230,8 +2267,18 @@ int OnlineNetUpdate(void* systemPtr, System& system) {
 	PumpEmberNet();
 	if (!g_online.failed && !g_online.Finished() && !g_online.session.IsOpen() && g_online.selfSeat >= 0) {
 		const net::BattlePlan& plan = g_battleNet.Poll(GetTickCount());
+		bool decided = false;
 		if (g_battleNet.TakeDecided()) {
 			for (const std::string& line : plan.LogLines()) Log("%s", line.c_str());
+			g_online.awaitingRtt = plan.state == net::PlanState::Ready;
+			decided = !g_online.awaitingRtt; // an invalid plan fails now
+		}
+		// A ready plan opens its session once the battle's round trips are in (or the wait is over).
+		if (g_online.awaitingRtt && g_battleNet.FighterRttsFresh(GetTickCount())) {
+			g_online.awaitingRtt = false;
+			decided = true;
+		}
+		if (decided) {
 			const bool ready = plan.state == net::PlanState::Ready;
 			if (!ready || !OpenOnlineSession(plan)) {
 				g_online.failed = true;
@@ -3128,6 +3175,10 @@ void DrawOverlay(IDirect3DDevice9* device) {
 		g_netWindow.Ping(g_lastPing);
 		if (static DWORD sampledAt; GetTickCount() - sampledAt >= 1000) sampledAt = GetTickCount(), g_pings[g_pingCount++ % 16] = g_lastPing;
 	}
+	// The online battle's `net: 15 s` ping: the round trip to its slowest other fighter as the bridge measures it through
+	// the real path (GGPO's own peers are the bridge's loopback ports, so its ping says nothing of the link).
+	if (g_netMode && g_online.Open())
+		if (const std::optional<int> rtt = OnlineFighterRttMs()) g_netWindow.Ping(*rtt);
 	if (g_directAccepted.exchange(false)) StartNetplay(true);
 	RoomPump();
 	if (device != g_overlayDevice) {
@@ -3170,11 +3221,17 @@ void DrawOverlay(IDirect3DDevice9* device) {
 		ImGui::SetNextWindowBgAlpha(0.6f);
 		ImGui::Begin("sfxt", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
 		                                  ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing);
-		// The online battle shows its worst link to another fighter (a spectator's backend measures none).
+		// The online battle shows its worst link to another fighter, the round trip the bridge measures through the real
+		// path (DELAY; GGPO's own, which a spectator's backend does not measure, only until the bridge has said one).
 		GGPONetworkStats stats{};
-		const int ping = g_online.Open() ? g_online.session.WorstPingMs()
-		                 : GGPO_SUCCEEDED(ggpo_get_network_stats(g_ggpo, g_netRemoteHandle, &stats)) ? stats.network.ping : -1;
-		if (ping > 0) ImGui::Text("PING %d ms", ping);
+		int ping = -1;
+		if (g_online.Open()) {
+			const std::optional<int> rtt = OnlineFighterRttMs();
+			ping = rtt ? *rtt : g_online.session.WorstPingMs();
+		} else if (GGPO_SUCCEEDED(ggpo_get_network_stats(g_ggpo, g_netRemoteHandle, &stats)) && stats.network.ping > 0) {
+			ping = stats.network.ping;
+		}
+		if (ping >= 0) ImGui::Text("PING %d ms", ping);
 		else ImGui::TextUnformatted("PING -");
 		ImGui::SameLine(0, 24);
 		ImGui::Text("ROLLBACK %df", g_rollbackPeak.Recent());

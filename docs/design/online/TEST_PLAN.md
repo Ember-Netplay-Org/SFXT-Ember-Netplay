@@ -83,6 +83,11 @@ forwards to spectators is at most 18 bytes. The sidecar uses `sizeof(DWORD)` per
 by design. The matrix (§4) runs the high rows both with auto delay (expected: held frames,
 no desync) and with a fixed `SFXT_DELAY`.
 
+On the native online path (DELAY, 2026-11-09) `medianRTT` is the worst other fighter's median round
+trip as the bridges probe it through the impaired path (BUILD_PLAN I3 PROBE, I5 `RTT`), over the
+samples since the battle began: so the impaired rows choose 4 (e.g. 50 ms + 10 jitter one way:
+about 110 ms round trip → 4), not 2, and `net: 15 s: ping a..b` shows that round trip.
+
 ### 1.5 Log lines that exist and are kept stable (the e2e verdict parses them)
 
 | Line (Sidecar.cxx) | Meaning |
