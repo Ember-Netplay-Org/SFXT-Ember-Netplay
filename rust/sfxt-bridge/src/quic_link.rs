@@ -7,8 +7,8 @@
 //!   bytes are never the `'T' 0x02` that open a virtual TCP stream (n = 0x0254 = 596): the
 //!   host tells the two kinds of bi-stream apart by them.
 //! - Datagrams: `[u8 0x20|kind][u8 src][u8 dst][u8 srcGen][u16 BE srcPort][u16 BE dstPort]`,
-//!   kind 1 VDP, 2 UDP, 3 GGPO. Above `max_datagram_size()` the same bytes go on one uni
-//!   stream instead.
+//!   kind 1 VDP, 2 UDP, 3 GGPO, 4 PROBE (a bridge's round trip, `probe.rs`). Above
+//!   `max_datagram_size()` the same bytes go on one uni stream instead.
 //! - Virtual TCP: one bi-stream per connection per hop, opened with
 //!   `'T' 0x02 src dst srcG dstG srcPort(BE16) dstPort(BE16) conn(BE32)`. The far end answers
 //!   one byte (1 accept, 0 refuse); then raw bytes flow. FIN = stream finish, an error =
@@ -49,6 +49,9 @@ pub enum NetKind {
     Vdp = 1,
     Udp = 2,
     Ggpo = 3,
+    /// A bridge's round-trip probe (`probe.rs`): answered by the bridge, never passed on to
+    /// an xlive or a sidecar. A bridge from before it drops the tag as unknown.
+    Probe = 4,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -83,6 +86,7 @@ impl NetDatagram {
             0x21 => NetKind::Vdp,
             0x22 => NetKind::Udp,
             0x23 => NetKind::Ggpo,
+            0x24 => NetKind::Probe,
             _ => return None,
         };
         let header = Self {
@@ -648,7 +652,7 @@ mod tests {
         );
         assert_eq!(NetDatagram::parse(&bytes), Some((h, &b"xy"[..])));
         assert_eq!(NetDatagram::parse(&bytes[..7]), None, "short");
-        for bad in [0x20, 0x24, 0x01, 0x31] {
+        for bad in [0x20, 0x25, 0x01, 0x31] {
             let mut b = bytes.to_vec();
             b[0] = bad;
             assert_eq!(NetDatagram::parse(&b), None, "tag 0x{bad:02x}");

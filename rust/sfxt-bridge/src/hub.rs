@@ -9,6 +9,8 @@
 //! datagrams (VDP, UDP, GGPO) are dropped or delayed, virtual TCP frames are delayed in
 //! order per (sender, receiver). Control frames (MEMBER, SESSION, LINE) are not impaired;
 //! over a bridge they ride their own stream. Links arm at their first GGPO datagram.
+//! The MEMBER rtt a member is told for another is their round trip through that impairment
+//! (DELAY: `probe_tick`, the bridges' probes without packets), not the 0 of this PC's loopback.
 //!
 //! stdout (I5): `LINK <L>`, `SEAT <s> <g>`, `MEMBER <s> up <name>`, `MEMBER <s> down`, and
 //! at exit `STATS sent <n> dropped <n> delayed_ms_mean <x>`, where sent counts the datagrams
@@ -39,8 +41,9 @@ use crate::local::{
     DATAGRAM_BUFFER,
 };
 pub use crate::local::{GGPO_LOCAL_OFFSET, GGPO_REMOTE_OFFSET};
+use crate::probe::{self, Rtts};
 use crate::route::{ClientId, Origin, Out, Router};
-use crate::seat::SeatTable;
+use crate::seat::{SeatTable, MAX_MEMBERS};
 
 pub const USAGE: &str = "usage: sfxt-bridge hub --link <port> [--impair <cfg>] [--seed <n>]";
 /// A GGPO port that will not bind is tried again this often, this many times (about 1 s).
@@ -157,6 +160,8 @@ struct State {
     shaper: Shaper,
     /// (owner seat i, remote seat s) → the socket on B_i+10+s.
     ggpo: HashMap<(u8, u8), GgpoPort>,
+    /// Per member seat, its round trips to the others through the impairment (`probe_tick`).
+    rtts: [Rtts; MAX_MEMBERS],
 }
 
 struct Hub {
@@ -187,6 +192,12 @@ impl Hub {
                 Out::Log(line) => log(&line),
                 Out::Joined { seat, port_base } => self.ggpo_join(st, seat, port_base),
                 Out::Left { client, seat } => {
+                    for rtts in &mut st.rtts {
+                        rtts.forget(seat);
+                    }
+                    if let Some(own) = st.rtts.get_mut(usize::from(seat)) {
+                        own.clear();
+                    }
                     st.ggpo.retain(|&(i, s), port| {
                         let keep = i != seat && s != seat;
                         if !keep {
@@ -322,6 +333,68 @@ impl Hub {
         self.datagram(&mut st, from, to, DatagramClass::Ggpo, &socket, dest, data);
     }
 
+    /// Every `PROBE_EVERY`: a round trip between every ordered pair of members (a, b), as the
+    /// bridges probe it (`probe.rs`), with no packet: a's leg is due when the impairment says
+    /// for a probe from a to b, b's answer leaves then and is due when it says for one from b
+    /// to a. Either leg dropped: no sample. Every second (`report`) a's MEMBER for b carries it.
+    fn probe_tick(self: &Arc<Self>) {
+        let mut st = self.lock();
+        let members: Vec<(u8, u8)> = st
+            .router
+            .members()
+            .into_iter()
+            .filter_map(|(s, ..)| Some((s, st.router.gen(s)?)))
+            .collect();
+        let sent = Instant::now();
+        for &(a, gen_a) in &members {
+            for &(b, gen_b) in &members {
+                if a == b {
+                    continue;
+                }
+                let Some(there) = st.shaper.probe(a, b) else {
+                    continue;
+                };
+                let stamp = st.rtts[usize::from(a)].stamp(sent);
+                let hub = self.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep_until(there).await;
+                    let same = |st: &State| {
+                        st.router.gen(a) == Some(gen_a) && st.router.gen(b) == Some(gen_b)
+                    };
+                    let back = {
+                        let mut st = hub.lock();
+                        if !same(&st) {
+                            return;
+                        }
+                        st.shaper.probe(b, a)
+                    };
+                    let Some(back) = back else {
+                        return;
+                    };
+                    tokio::time::sleep_until(back).await;
+                    let mut st = hub.lock();
+                    if same(&st) {
+                        st.rtts[usize::from(a)].pong(b, stamp, Instant::now());
+                    }
+                });
+            }
+        }
+    }
+
+    /// Every second: the round trips in each member's MEMBER frames (`Router::update_pair_rtts`).
+    fn report(self: &Arc<Self>) {
+        let mut st = self.lock();
+        let now = Instant::now();
+        let mut pairs = Vec::new();
+        for (a, client, _) in st.router.members() {
+            for (b, ms) in st.rtts[usize::from(a)].all(now) {
+                pairs.push((client, b, ms));
+            }
+        }
+        let outs = st.router.update_pair_rtts(&pairs);
+        self.apply(&mut st, outs);
+    }
+
     /// One datagram on the link's UDP port.
     fn link_datagram(&self, from: SocketAddr, bytes: &[u8]) {
         let Some((header, payload)) = DatagramHeader::parse(bytes) else {
@@ -421,11 +494,13 @@ pub async fn main(args: &[String]) -> Result<(), Box<dyn Error>> {
             streams: HashMap::new(),
             shaper: Shaper::new(args.impair, args.seed, log),
             ggpo: HashMap::new(),
+            rtts: Default::default(),
         }),
         udp: udp.clone(),
         next_client: AtomicU64::new(1),
     });
     emit(&format!("LINK {}", server.port));
+    probe::spawn_probes(hub.clone(), Hub::probe_tick, Hub::report);
 
     let tcp = server.tcp;
     let accept = hub.clone();

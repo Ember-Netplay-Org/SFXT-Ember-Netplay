@@ -3,6 +3,16 @@
 // N-way desync check (DesyncSums) and the battle's end (BattleTeardown: `bdone`), forgets a member that left (or came back with a new generation), and keeps the round
 // trips the bridge reports per member for the input delay (DelayChoice).
 //
+// The round trips (DELAY, 2026-11-09). The bridge probes every member through the room's real path, its impairment
+// included (rust/sfxt-bridge/src/probe.rs), and gives that round trip to xlive as the MEMBER rtt (I2), which OnMembers
+// samples once a second. Once a member is measured, its bridge holds the last measure while no probe answers, so the
+// QUIC hop sum (all an older bridge says) does not come back. GGPO's own ping cannot stand in: its peers are the
+// bridge's loopback ports. A battle re-measures (Begin): the delay is taken over the samples since the battle began,
+// from the first one of each fighter that has any, and the session waits up to kFreshRttWaitMs for them
+// (FighterRttsFresh), so a link that changed in the lobby (an impairment set late, a route that moved) counts as it is
+// now. A held measure is sampled like a fresh one, so the wait does not sit out a probe outage (accepted: the outage's
+// round trip is unknown anyway, and the last one is the best guess).
+//
 // The caller (the sidecar, or a test) moves the lines: it sends what Begin, End and FinalSums return, and Teardown's
 // DoneLine at its stop, to every other member (EmberNet_SendLine(-1, ...)), feeds every received line to OnLine, and the member list to OnMembers each update.
 // The clock is a wrapping millisecond counter (timeGetTime / GetTickCount). Header-only, no Windows or game includes.
@@ -19,6 +29,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace sfxt::net {
@@ -37,6 +48,9 @@ class BattleNet {
 public:
 	// One round-trip sample per member a second, as the legacy session sampled its ping (DelayChoice's median ring).
 	static constexpr uint32_t kPingEveryMs = 1000;
+	// How long a battle's session waits for a round trip measured since the battle began, from each fighter that has
+	// had one (a sample comes about once a second). The intro runs meanwhile; FIGHT holds for the rest, if any.
+	static constexpr uint32_t kFreshRttWaitMs = 1500;
 
 	// The members now. A seat that is gone, or that came back with a new generation, is a new member: what it said
 	// before no longer counts (its lines, its sums, its pings). Returns those seats.
@@ -59,8 +73,8 @@ public:
 			pingedAt_ = nowMs;
 			for (const NetMember& m : members) {
 				if (!m.up || !Valid(m.seat) || m.seat == selfSeat_ || m.rttMs < 0 || m.rttMs >= kUnknownRtt) continue;
-				std::vector<int>& ring = pings_[m.seat];
-				ring.push_back(m.rttMs);
+				std::vector<PingSample>& ring = pings_[m.seat];
+				ring.push_back({nowMs, m.rttMs});
 				if (ring.size() > kMedianPings) ring.erase(ring.begin());
 			}
 		}
@@ -75,6 +89,7 @@ public:
 	std::string Begin(uint32_t nowMs, int selfSeat, uint32_t battle, uint32_t localMask, uint32_t humanSlots) {
 		selfSeat_ = selfSeat;
 		battle_ = battle;
+		begunMs_ = nowMs;
 		active_ = true;
 		decidedSeen_ = false;
 		key_.reset();
@@ -120,9 +135,12 @@ public:
 		return plan;
 	}
 
-	// True once, on the first call after the plan was decided (ready or invalid): the caller logs it then.
-	bool TakeDecided() {
-		if (decidedSeen_ || !slotMap_.Plan().Decided()) return false;
+	// True once, on the first call after the plan was decided (ready or invalid): the caller logs it then and opens the
+	// session (or fails, invalid). A ready plan is taken only once the fighters' round trips are fresh
+	// (FighterRttsFresh), so the delay is the battle's own link; an invalid one at once.
+	bool TakeDecided(uint32_t nowMs) {
+		const BattlePlan& plan = slotMap_.Plan();
+		if (decidedSeen_ || !plan.Decided() || (plan.state == PlanState::Ready && !FighterRttsFresh(nowMs))) return false;
 		decidedSeen_ = true;
 		return true;
 	}
@@ -145,12 +163,34 @@ public:
 		return lines;
 	}
 
-	// The round trips to the plan's other fighting machines, oldest first, for DelayChoice (spectators are not waited on).
+	// The round trips to the plan's other fighting machines, oldest first, for DelayChoice (spectators are not waited on):
+	// each one's samples since the battle began (Begin), or, with none yet, all it has.
 	std::vector<std::vector<int>> FighterPings() const {
 		std::vector<std::vector<int>> pings;
-		for (const PlanMachine& m : slotMap_.Plan().machines)
-			if (m.seat != selfSeat_ && Valid(m.seat)) pings.push_back(pings_[m.seat]);
+		for (int seat : OtherFighters()) {
+			std::vector<int> fresh = Fresh(seat);
+			pings.push_back(fresh.empty() ? Pings(seat) : std::move(fresh));
+		}
 		return pings;
+	}
+
+	// Whether the delay can be chosen (the session opened): every other fighter that has had a round trip has one since
+	// the battle began, or kFreshRttWaitMs have passed since it began.
+	bool FighterRttsFresh(uint32_t nowMs) const { return nowMs - begunMs_ >= kFreshRttWaitMs || FighterRttsSinceBegin(); }
+
+	// Every other fighter that has had a round trip has one since the battle began (the log says which the delay took).
+	bool FighterRttsSinceBegin() const {
+		for (int seat : OtherFighters())
+			if (!pings_[seat].empty() && Fresh(seat).empty()) return false;
+		return true;
+	}
+
+	// The newest round trip to the slowest other fighter (the HUD's PING and the `net: 15 s` line), if any is known.
+	std::optional<int> WorstFighterRttMs() const {
+		std::optional<int> worst;
+		for (int seat : OtherFighters())
+			if (!pings_[seat].empty() && (!worst || pings_[seat].back().ms > *worst)) worst = pings_[seat].back().ms;
+		return worst;
 	}
 
 	bool Active() const { return active_; }
@@ -161,10 +201,37 @@ public:
 	BattleTeardown& Teardown() { return teardown_; }
 	const BattleTeardown& Teardown() const { return teardown_; }
 	const DesyncSums& Sums() const { return sums_; }
-	std::vector<int> Pings(int seat) const { return Valid(seat) ? pings_[seat] : std::vector<int>{}; }
+	// A member's round trips, oldest first (the newest kMedianPings).
+	std::vector<int> Pings(int seat) const {
+		std::vector<int> ms;
+		if (Valid(seat))
+			for (const PingSample& s : pings_[seat]) ms.push_back(s.ms);
+		return ms;
+	}
 
 private:
+	struct PingSample {
+		uint32_t atMs;
+		int ms;
+	};
+
 	static bool Valid(int seat) { return seat >= 0 && seat < kMaxSeats; }
+
+	// The plan's fighting machines other than this one.
+	std::vector<int> OtherFighters() const {
+		std::vector<int> seats;
+		for (const PlanMachine& m : slotMap_.Plan().machines)
+			if (m.seat != selfSeat_ && Valid(m.seat)) seats.push_back(m.seat);
+		return seats;
+	}
+
+	// A member's round trips taken since the battle began (the clock wraps: compared as a signed difference).
+	std::vector<int> Fresh(int seat) const {
+		std::vector<int> ms;
+		for (const PingSample& s : pings_[seat])
+			if (static_cast<int32_t>(s.atMs - begunMs_) >= 0) ms.push_back(s.ms);
+		return ms;
+	}
 
 	void Forget(int seat) {
 		slotMap_.ForgetSender(seat);
@@ -180,11 +247,12 @@ private:
 	std::vector<PlanMember> members_;
 	std::array<int, kMaxSeats> gens_{}; // 0: not a member
 	std::array<std::optional<BattleSlotsLine>, kMaxSeats> lastSlots_{};
-	std::array<std::vector<int>, kMaxSeats> pings_{};
+	std::array<std::vector<PingSample>, kMaxSeats> pings_{};
 	bool pingedOnce_ = false;
 	uint32_t pingedAt_ = 0;
 	int selfSeat_ = -1;
 	uint32_t battle_ = 0;
+	uint32_t begunMs_ = 0; // Begin's clock: the battle's round trips are the samples from here
 	bool active_ = false;
 	bool decidedSeen_ = false;
 	std::optional<SumKey> key_;
