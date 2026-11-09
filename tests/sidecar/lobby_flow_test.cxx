@@ -302,8 +302,15 @@ void MainMenuBudgetFromReady() {
 	CHECK_EQ(f.MainMenuFrame(true, false, false, Cursor::Arcade), 0u); // seated; the notices still run
 	CHECK(f.stage() == Stage::MainMenu);
 	CHECK(f.AnswersNotices());
+	f.TakeNotes();
+	f.Tick(kMainMenuMs - 1);
+	CHECK(!HasNote(f.TakeNotes(), "takes no input"));
+	f.Tick(kMainMenuMs); // one line once the wait is long, no deadline
+	CHECK(HasNote(f.TakeNotes(), "lobby: the main menu takes no input after 30.0 s"));
+	CHECK(f.stage() == Stage::MainMenu);
 	f.Tick(10 * kMainMenuMs);
 	CHECK(f.stage() == Stage::MainMenu); // no deadline before the main menu takes input
+	CHECK(!HasNote(f.TakeNotes(), "takes no input")); // one note per stage
 	CHECK_EQ(f.MainMenuFrame(true, true, false, Cursor::Arcade), kDown); // its first ready frame, at 10 * kMainMenuMs
 	f.Tick(11 * kMainMenuMs);
 	CHECK(f.stage() == Stage::MainMenu);

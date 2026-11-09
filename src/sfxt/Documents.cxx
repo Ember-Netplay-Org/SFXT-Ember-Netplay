@@ -5,8 +5,6 @@
 
 #include <windows.h>
 
-#include <shlobj.h>
-
 #include <detours/detours.h>
 
 #include <cstdlib>
@@ -56,12 +54,14 @@ void Attach() {
 		    g_root.empty() ? "not known" : "too long or not in the ANSI code page");
 		return;
 	}
-	const int made = SHCreateDirectoryExW(nullptr, g_root.c_str(), nullptr);
-	if (made != ERROR_SUCCESS && made != ERROR_ALREADY_EXISTS && made != ERROR_FILE_EXISTS) {
-		Log("sidecar: documents player (SFXT_DOCUMENTS=instance, but %s could not be made: error %d)", g_rootA, made);
+	// Its parent is the data dir, which DataDirFromEnvironment made (DataDir.hxx), so one level does it; kernel32 only,
+	// as this runs under the loader lock.
+	const DWORD made = CreateDirectoryW(g_root.c_str(), nullptr) ? ERROR_SUCCESS : GetLastError();
+	if (made != ERROR_SUCCESS && made != ERROR_ALREADY_EXISTS) {
+		Log("sidecar: documents player (SFXT_DOCUMENTS=instance, but %s could not be made: error %lu)", g_rootA, made);
 		return;
 	}
-	// shell32 is one of the game's imports, so it is loaded: this only takes a reference.
+	// The sidecar imports shell32 (cmake/sfxt_25_notices.cmake), so it is loaded before this runs: this only takes a reference.
 	HMODULE shell = LoadLibraryW(L"shell32.dll");
 	g_folderPathA = shell ? reinterpret_cast<FolderPathAFn>(GetProcAddress(shell, "SHGetFolderPathA")) : nullptr;
 	g_folderPathW = shell ? reinterpret_cast<FolderPathWFn>(GetProcAddress(shell, "SHGetFolderPathW")) : nullptr;

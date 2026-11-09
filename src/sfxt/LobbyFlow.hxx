@@ -129,7 +129,7 @@ private:
 	Role role_ = Role::None;
 	Stage stage_ = Stage::Off;
 	uint32_t stageAt_ = 0, armedAt_ = 0, now_ = 0;
-	bool hostLobbyOpen_ = false, waitNoted_ = false;
+	bool hostLobbyOpen_ = false, waitNoted_ = false, waitReadyNoted_ = false;
 	// MainMenu: the presses still to make (front first), frames since the last one, Confirms left.
 	std::vector<uint32_t> presses_;
 	bool planned_ = false, unknownNoted_ = false, menuReadySeen_ = false;
