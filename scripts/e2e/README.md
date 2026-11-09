@@ -45,7 +45,11 @@ interactive desktop).
   Each instance's flow then first checks for `Community build`, `multi-instance: built in` and
   `XLiveInitializeEx`.
 - Processes: only the pids the harness started are stopped, and each is matched by pid and start time. The hub
-  is stopped by closing its stdin, so it prints `STATS`.
+  is stopped by closing its stdin, so it prints `STATS`. Before the games are stopped, each running game's bridge
+  is asked to leave with Ctrl+C (`Stop-E2eBridge.ps1`, on the test PC through a scheduled task in its desktop
+  session), so it prints `STATS` while its sidecar still tees it to `bridge.log`; the report is
+  `<data>\bridge-stop.log`. A game killed with its bridge up takes the bridge down at once (the sidecar's
+  kill-on-close job): no `STATS`. A dropped instance's bridge is not asked (the drop stands for a crash).
 - Session 0 (a CI runner service): instances start through a scheduled task in the logged-on user's session.
 
 ## Deviations from the plan, and open points
@@ -62,15 +66,22 @@ interactive desktop).
   like a player's build, and the verdict also fails on any `*.dmp` left in the data folder or in
   `%LOCALAPPDATA%\CrashDumps` for our pids. `artifacts.json` records the symbols zip beside the package, so a
   run's dumps can be matched to their PDBs (package CR).
-- **Bridge STATS in bridge scenarios.** The sidecar spawns the bridge, and nothing writes its stdout to
-  `<data>\bridge.log` yet, which is where the verdict looks. An impaired bridge cell fails `bridge stats` (a gate,
-  exit 1) until both producers land, and that is on purpose: STATS is the proof that the shim ran (TEST_PLAN
-  §4.3, Bridge). The owners, as items in BUILD_PLAN: **BR2** prints the I5 `STATS` line at exit (the bridge has
-  none yet), and **SC2** (the open package after SC1 in the Sidecar chain) appends every bridge stdout line to
-  `instance::DataPath(L"bridge.log")` when `SFXT_BRIDGE_LOG` is not 0, which every e2e instance's `sfxt.env` sets.
-  The tee is harness-only (a player's build writes nothing) and does not change I5's format. Hub scenarios
-  capture `hub.log` themselves. Turning a missing STATS line into a `validity` check (exit 2) instead would be the
-  owner's call and needs this note changed first; it is not done.
+- **Bridge STATS in bridge scenarios.** The bridge prints the I5 `STATS` line as it leaves (BR2), and the sidecar
+  tees its stdout to `<data>\bridge.log` when `SFXT_BRIDGE_LOG` is not 0 (SC2), which every e2e instance's
+  `sfxt.env` sets. The harness makes it leave before it stops the game (above): the M3 runs of 2026-11-09 killed
+  the games with their bridges up and had no `STATS` line in any `bridge.log`. An impaired bridge cell with a
+  missing line fails `bridge stats` (a gate, exit 1) on purpose: STATS is the proof that the shim ran (TEST_PLAN
+  §4.3, Bridge). Hub scenarios capture `hub.log` themselves.
+- **Finals (VERDICT, 2026-11-09).** The M3 sidecar logs a final sum as `net: final sum <key> <frame> <checksum>`
+  (I8's line; the older `net: final frame <F> checksum <C>` still parses), and takes it on every 10th frame of the
+  Fight scene only (Sidecar.cxx `InFight`): about 70 % of a battle's frames. Finals coverage is the share of the
+  Fight scene's 10th frames, which the verdict reads from the sidecar's `scene: frame <f> -> <class>` lines (a
+  line after a rollback replaces the later ones); with no scene line it falls back to every 10th frame. The
+  instances must name each battle with the same I8 key (`battle <n> sum key`).
+- **ch3 inputs (D21).** The sidecar logs `ch3_inputs -1` (xlive, not the sidecar, sees the VDP records), so the
+  verdict takes xlive's `traffic ... ch3_inputs <n>` count, which runs over the process: a gate of 0 when the
+  instance played GGPO battles only, info when it also played native ones, and `validity` with no traffic line. The
+  records of the seconds after the last traffic line (every 10 s) are not in it.
 - **Bridge STATS per origin.** I7 applies a rule at its origin bridge, so each bridge's STATS are judged by the
   rules whose origin is that bridge's seat (`i<n> bridge` = seat n; the hub answers for `*`). A seat with an
   impairing rule and no STATS fails `seat <n> bridge stats`. One STATS line counts every link of its bridge, so a

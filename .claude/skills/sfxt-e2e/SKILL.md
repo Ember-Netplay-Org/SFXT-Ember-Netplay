@@ -21,6 +21,6 @@ Owner's rule: single-game runs go to the test PC (skill sfxt-testpc); DEV (this 
 - Impairment: `SFXT_IMPAIR` / `SFXT_IMPAIR_SEED` (syntax in BUILD_PLAN I7).
 
 ## Judging a run (from `%APPDATA%\sfxt\sfxt.log` of each instance; formats in BUILD_PLAN I10)
-- Pass: the match reached its result screen on every instance, `net: final frame` checksums agree for every compared frame, no `DESYNC` line, stalls and rollback depth within the TEST_PLAN bounds.
+- Pass: the match reached its result screen on every instance, `net: final sum` (older builds: `net: final frame`) checksums agree for every compared frame, no `DESYNC` line, stalls and rollback depth within the TEST_PLAN bounds.
 - On a desync: `scripts\desync-diff.ps1 -Mine <a.log> -Theirs <b.log>`.
 - Close every SFTK.exe when done (`Stop-Process -Name SFTK`).
