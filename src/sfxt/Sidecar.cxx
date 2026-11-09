@@ -408,8 +408,6 @@ constexpr size_t kPadStateBegin = 0x10, kPadStateEnd = 0x100;
 BYTE* g_padInput;
 std::array<std::array<BYTE, kPadStateEnd - kPadStateBegin>, 128> g_padRing;
 
-DWORD BotPads(int slot); // SFXT_BOT, below
-
 int __fastcall ReadPadsHook(BYTE* input, void* /*edx*/) {
 	g_padInput = input;
 	int result = g_readPads(input);
@@ -419,11 +417,6 @@ int __fastcall ReadPadsHook(BYTE* input, void* /*edx*/) {
 	if (g_ggpoInject) {
 		std::copy_n(g_ggpoPads.begin(), kPadSlots, pads);
 		return result;
-	}
-	// SFXT_BOT on an online battle: the bot plays this machine's slots (at most two, D3); the game sends them on.
-	if (uint32_t slots = online::BotSlots(input)) {
-		for (int slot = 0, bot = 0; slot < static_cast<int>(kPadSlots) && bot < 2; ++slot)
-			if (slots & (1u << slot)) pads[slot] = BotPads(bot++);
 	}
 	if (!g_stress) return result;
 	if (g_resimulating && g_inputCursor < g_inputs.size()) {
@@ -1289,17 +1282,23 @@ void StopBridge() {
 
 struct GgpoCounts { int saves, loads, resims; } g_ggpoCounts;
 
-// GGPO on the game's online battle (BUILD_PLAN SC2). With SFXT_ONLINE_ROLLBACK on and Ember's xlive loaded, the I9
-// override (OnlineBattle.cxx) switches the director's own input exchange off, and the battle runs on a GGPO session of
+// GGPO on the game's online battle (BUILD_PLAN SC2). With Ember's xlive loaded, the I9 override (OnlineBattle.cxx;
+// always on, no switch) switches every online battle's own input exchange off, and the battle runs on a GGPO session of
 // its fighting machines: planned over the room's lines (I8, BattleNet), laid out on the I4 ports (SessionLayout) and
 // opened by NetSession. Save, load, advance, the sim, the sums and the pacer are the legacy pair's, generalised to N
 // machines; the legacy forced room's pair (g_netLocalHandle/g_netRemoteHandle on 7000/7001) is not used then.
+// Rollback only (PIVOT_SF4_STYLE.md): a battle whose session cannot open (no seat, an invalid plan, a fighting member
+// without rollback, no layout, GGPO refused), or that another member cancelled, never runs on the game's own netcode or
+// on local input: it is cancelled (CancelOnlineBattle: `bcancel` to every member, the HUD's notice, a log line) and the
+// game ends it as a no contest, back to the lobby (online::EndBattleNoContest).
 net::BattleNet g_battleNet; // kept across battles: a faster peer's bslots may come before this machine's battle starts
 struct OnlineNet {
 	bool active = false; // an online battle's netplay, from its first update until its System is gone
 	int number = 0;      // the battle's I10 counter
 	int selfSeat = -1, portBase = 0;
-	bool failed = false; // no session for it (no seat, an invalid plan, GGPO refused) or a fighter was lost: local now
+	bool failed = false; // no GGPO for it any more: cancelled (below), or a fighter was lost (local now)
+	bool cancelled = false; // its session cannot open (CancelOnlineBattle): it ends as a no contest, on zero input
+	bool endWritten = false; // EndBattleNoContest has run for it (once)
 	NetSession session;
 	net::WorstRiftTracker rift;
 	int spectatorFrame = 0;     // a spectator's frames played (GGPO saves no state there)
@@ -1320,7 +1319,7 @@ struct OnlineNet {
 	bool Finished() const { return g_battleNet.Teardown().Finished(); }
 	void Reset() {
 		session.Close();
-		active = failed = false;
+		active = failed = cancelled = endWritten = false;
 		number = spectatorFrame = stallsAtStart = refusedAtStart = deepest = 0;
 		bridgePingMs = -1;
 		selfSeat = -1;
@@ -1331,6 +1330,9 @@ struct OnlineNet {
 	}
 } g_online;
 int g_onlineEnded; // the newest online battle whose netplay ended: it does not begin again (a room left mid-battle)
+// The newest cancelled battle's notice for the HUD (net::CancelNotice), shown for a while after g_cancelAt.
+const char* g_cancelShown;
+DWORD g_cancelAt;
 
 // The checksum of the newest saved frame (the F9 menu).
 int g_netLastFrame;
@@ -2092,7 +2094,6 @@ std::recursive_mutex g_onlineLock;
 // The room's members and the I8 lines, every update and every rendered frame: lines are read as they come, so a
 // faster member's bslots waits in the plan for this machine's battle (SlotMap keeps it).
 void PumpEmberNet() {
-	if (!online::RollbackSwitch()) return;
 	EmberNetClient& ember = EmberNetClient::Get();
 	if (!ember.Present()) return;
 	std::lock_guard<std::recursive_mutex> lock(g_onlineLock);
@@ -2188,6 +2189,35 @@ void CloseGgpo() {
 	g_ggpo = nullptr;
 }
 
+// The battle cannot run on GGPO: found here (bySeat is this machine's seat, or -1 with no seat) or said by another
+// member's bcancel. It is not played: no session, no fallback to the game's own netcode, no local input; the other
+// members hear bcancel (if this machine found it), the game ends it as a no contest at the next battle update
+// (OnlineNetUpdate) and goes back to the lobby. Once per battle (the first reason stays).
+void CancelOnlineBattle(net::CancelReason why, int bySeat) {
+	if (g_online.cancelled) return;
+	g_online.cancelled = g_online.failed = true;
+	const bool mine = bySeat == g_online.selfSeat;
+	if (mine)
+		if (const std::string line = g_battleNet.Cancel(why); !line.empty()) EmberNetClient::Get().SendLine(-1, line.c_str());
+	if (g_online.session.IsOpen()) {
+		// Another member cancelled after this one's session opened (its plan timed out differently): nothing ran on it.
+		ReportOnlineTotals();
+		if (g_ggpo == g_online.session.Session()) g_ggpo = nullptr;
+		g_online.session.Close();
+	}
+	g_netMode = g_netStalled = false;
+	g_netStatus = "match cancelled";
+	EndNetplaySounds(); // its frames before this one were stubbed
+	char by[48];
+	if (mine) sprintf_s(by, "%s", "found here");
+	else sprintf_s(by, "seat %d cancelled it", bySeat);
+	Log("net: online battle %d cancelled (%s): the battle ends for every member, back to the lobby (%s, %s; never on the "
+	    "game's own netcode)",
+	    g_online.number, net::CancelNotice(why), net::CancelToken(why), by);
+	g_cancelShown = net::CancelNotice(why);
+	g_cancelAt = GetTickCount();
+}
+
 // The first update of a battle the override runs: say bslots (I8) and start its plan.
 void BeginOnlineNet(const online::RollbackBattle& b) {
 	g_online.Reset();
@@ -2195,8 +2225,7 @@ void BeginOnlineNet(const online::RollbackBattle& b) {
 	g_online.number = b.number;
 	EmberNetMember self{};
 	if (!EmberNetClient::Get().Self(self)) {
-		Log("net: online battle %d: this instance has no seat in a room, so no GGPO; it runs locally", b.number);
-		g_online.failed = true;
+		CancelOnlineBattle(net::CancelReason::NoSeat, -1);
 		return;
 	}
 	g_online.selfSeat = self.seat;
@@ -2229,12 +2258,13 @@ void EndOnlineNet(const char* why) {
 	EndNetplaySounds();
 }
 
-// The GGPO session for a ready plan (I8 order, I4 ports, PL's delay), as OpenSession does for the legacy pair.
-bool OpenOnlineSession(const net::BattlePlan& plan) {
+// The GGPO session for a ready plan (I8 order, I4 ports, PL's delay), as OpenSession does for the legacy pair. Nothing
+// when it opened, else why the battle is cancelled.
+std::optional<net::CancelReason> OpenOnlineSession(const net::BattlePlan& plan) {
 	const net::SessionLayout layout = net::LayoutSession(plan, g_online.selfSeat, g_online.portBase);
 	if (layout.role == net::SessionRole::None) {
 		Log("net: online battle %d: no GGPO session (%s)", g_online.number, layout.error.c_str());
-		return false;
+		return net::CancelReason::NoLayout;
 	}
 	const char* delayEnv = getenv("SFXT_DELAY");
 	const std::optional<int> delayOverride = net::ParseDelayOverride(delayEnv);
@@ -2248,7 +2278,7 @@ bool OpenOnlineSession(const net::BattlePlan& plan) {
 	std::string why;
 	if (g_online.session.Open(layout, cb, options, &why) != GGPO_OK) {
 		Log("net: online battle %d: the GGPO session did not open (%s)", g_online.number, why.c_str());
-		return false;
+		return net::CancelReason::SessionFailed;
 	}
 	g_ggpo = g_online.session.Session();
 	// The members GGPO talks to directly: the teardown waits for each while GGPO hears it. Not on a spectator: GGPO's
@@ -2281,12 +2311,11 @@ bool OpenOnlineSession(const net::BattlePlan& plan) {
 	EmberNetMember list[net::kMaxSeats + 2]{};
 	const int members = EmberNetClient::Get().Members(list, static_cast<int>(std::size(list)));
 	online::LogGgpoStart(g_online.number, members, machines, plan.spectators, g_netDelay);
-	return true;
+	return std::nullopt;
 }
 
 // Each update: is a battle the override runs on this System, and is it a new one? True when its netplay just began.
 bool OnlineBattleStep(void* systemPtr) {
-	if (!online::RollbackSwitch()) return false;
 	std::lock_guard<std::recursive_mutex> lock(g_onlineLock);
 	online::RollbackBattle b;
 	const bool found = online::RollbackBattleOf(systemPtr, b);
@@ -2321,20 +2350,27 @@ int OnlineNetUpdate(void* systemPtr, System& system) {
 		// A ready plan comes once the battle's round trips are in (or the wait is over); an invalid one fails now.
 		if (g_battleNet.TakeDecided(GetTickCount())) {
 			for (const std::string& line : plan.LogLines()) Log("%s", line.c_str());
-			const bool ready = plan.state == net::PlanState::Ready;
-			if (!ready || !OpenOnlineSession(plan)) {
-				g_online.failed = true;
-				EndNetplaySounds(); // its frames before this one were stubbed
-				Log("net: online battle %d runs locally (no GGPO session)", g_online.number);
-				// Say so on the HUD when the members cannot all be on GGPO: one without the switch or SC2 sent no
-				// bslots, or the session did not open. The battle still runs here (DrawOverlay's notice; no session
-				// to drop). An invalid plan with every member's bslots is a test failure (the verdict), not a notice.
-				if (!g_peerLost) {
-					if (ready) g_peerLost = "the online rollback session did not open";
-					else if (!plan.missing.empty()) g_peerLost = "a member does not run online rollback";
-				}
-			}
+			std::optional<net::CancelReason> why = net::PlanCancelReason(plan);
+			if (!why) why = OpenOnlineSession(plan);
+			if (why) CancelOnlineBattle(*why, g_online.selfSeat);
 		}
+	}
+	// Another member found that the battle cannot run on GGPO (its bcancel): it is not played here either.
+	if (!g_online.cancelled)
+		if (const std::optional<net::BattleNet::Cancellation> c = g_battleNet.Cancelled()) CancelOnlineBattle(c->why, c->seat);
+	// A cancelled battle: no player input reaches it (every slot on zero pads, as the intro before the plan), and on its
+	// first update here the game is told to end it as a no contest, which takes everyone back to the lobby.
+	if (g_online.cancelled) {
+		if (!g_online.endWritten) {
+			g_online.endWritten = true;
+			if (!online::EndBattleNoContest(systemPtr))
+				Log("net: online battle %d: the game could not be told to end it; it stays on zero input until its System is gone", g_online.number);
+		}
+		g_ggpoPads = {};
+		g_ggpoInject = true;
+		const int result = g_update(systemPtr);
+		g_ggpoInject = false;
+		return result;
 	}
 	// Past the result (StopAtResult): the outro is this machine's, and the session stays open until the other members
 	// have passed the result too. A fighter keeps adding zero input and advancing GGPO's frames, without simulating
@@ -3179,7 +3215,7 @@ void DrawOverlay(IDirect3DDevice9* device) {
 	quiet = g_ggpoCounts.saves != lastSaves || g_netStalls != lastStalls ? 0 : quiet + 1;
 	lastSaves = g_ggpoCounts.saves;
 	lastStalls = g_netStalls;
-	if (online::RollbackSwitch()) {
+	if (EmberNetClient::Get().Present()) {
 		// The netplay assumes Present and the battle update share the game's main thread (as the legacy pair does);
 		// the lock covers it if they do not. Logged once, for the record.
 		if (static bool logged; !logged && g_gameThread) {
@@ -3191,9 +3227,8 @@ void DrawOverlay(IDirect3DDevice9* device) {
 		// A battle whose System stopped updating (gone, or left on a disconnect) ends its netplay here.
 		if (g_online.active && !online::RollbackBattleAlive(g_online.number)) EndOnlineNet("its System is gone");
 	}
-	// Room to lobby (FLOW): its budgets, the overlay's close and the host's lobby line. PumpEmberNet reads the lines
-	// while the director override is on; otherwise the lobby reads them itself.
-	lobby::Pump(!online::RollbackSwitch());
+	// Room to lobby (FLOW): its budgets, the overlay's close and the host's lobby line (PumpEmberNet read the lines).
+	lobby::Pump();
 	if (g_peerLost) {
 		Log("netplay: %s", g_peerLost);
 		g_netBattle = false; // the rest of this battle is local, even if a new room opens meanwhile
@@ -3282,6 +3317,14 @@ void DrawOverlay(IDirect3DDevice9* device) {
 		if (GetTickCount() - g_netHeldAt < 250) ImGui::TextColored({1, 0.77f, 0.38f, 1}, "Waiting for opponent");
 		if (g_desyncFrame >= 0 && GetTickCount() - g_desyncAt < 15000)
 			ImGui::TextColored({1, 0.35f, 0.35f, 1}, "DESYNC at frame %d: reported. Leave the match from Pause.", g_desyncFrame);
+		ImGui::End();
+	} else if (!g_roomOpen && g_cancelShown && GetTickCount() - g_cancelAt < 15000) {
+		// A cancelled online battle (no GGPO session): it ends as a no contest and the game goes back to the lobby.
+		ImGui::SetNextWindowPos({io.DisplaySize.x * 0.5f, io.DisplaySize.y - 8}, ImGuiCond_Always, {0.5f, 1});
+		ImGui::SetNextWindowBgAlpha(0.6f);
+		ImGui::Begin("sfxt", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
+		                                  ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing);
+		ImGui::TextColored({1, 0.77f, 0.38f, 1}, "Match cancelled: %s. Back to the lobby.", g_cancelShown);
 		ImGui::End();
 	} else if (!g_roomOpen && g_peerLostShown && GetTickCount() - g_peerLostAt < 10000) {
 		ImGui::SetNextWindowPos({io.DisplaySize.x * 0.5f, io.DisplaySize.y - 8}, ImGuiCond_Always, {0.5f, 1});
@@ -3718,7 +3761,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
 	g_frameEnd = reinterpret_cast<FrameEndFn>(Rebase(g_build->frameEnd));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_frameEnd), reinterpret_cast<PVOID>(FrameEndHook));
 	AttachMatchHooks();
-	online::AttachDirectorHooks(); // SC2, I9: each call checks SFXT_ONLINE_ROLLBACK, the online flag and EmberNet
+	online::AttachDirectorHooks(); // SC2, I9: always; each call checks the online flag and EmberNet (no switch)
 	const char* overlay = getenv("SFXT_OVERLAY");
 	if (!overlay || atoi(overlay)) {
 		g_create9 = reinterpret_cast<Create9Fn>(DetourFindFunction("d3d9.dll", "Direct3DCreate9"));

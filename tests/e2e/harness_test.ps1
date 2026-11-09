@@ -316,7 +316,7 @@ Case 'plans: hub seats per instance, bridge guests join by ticket, per-seat impa
     Assert ($p.run -eq 'X:\e2e\s-four-rollback-50-10-1') "run $($p.run)"
     Assert (@($p.instances).Count -eq 4 -and $p.instances[3].portBase -eq 17300) 'B = 17000 + 100n'
     Assert ($p.instances[0].env.SFXT_ROOM -eq 'host' -and $p.instances[2].env.SFXT_ROOM -eq 'join:${ticket}') 'host and guests'
-    Assert ($p.instances[1].env.SFXT_IMPAIR -eq '*:delay=50,jitter=10,loss=1' -and $p.instances[1].env.SFXT_ONLINE_ROLLBACK -eq '1') 'impair and rollback'
+    Assert ($p.instances[1].env.SFXT_IMPAIR -eq '*:delay=50,jitter=10,loss=1' -and -not $p.instances[1].env.Contains('SFXT_ONLINE_ROLLBACK')) 'impair, and no rollback switch (always on)'
     Assert (@($p.impair).Count -eq 4 -and $p.impair[3].origin -eq '3') 'every bridge impairs at its origin'
     Assert ($p.instances[0].flows -contains 'host-four-rollback.flow' -and $p.instances[1].flows -contains 'guest-four-rollback.flow') 'flow files per role'
     $h = Resolve-E2ePlan -Matrix $m -Scenario 'two-hub' -OutDir $out -Stamp 's'

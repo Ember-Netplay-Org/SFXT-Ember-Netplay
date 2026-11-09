@@ -13,7 +13,6 @@ i0\bin\sfxt.env
     SFXT_LINK_PORT=16900
     SFXT_ROOM=hub
     SFXT_SEAT=0
-    SFXT_ONLINE_ROLLBACK=0
     SFXT_BOT=1
     SFXT_DOCUMENTS=instance
     SFXT_FAST_BOOT=1
@@ -38,7 +37,6 @@ i1\bin\sfxt.env
     SFXT_LINK_PORT=16900
     SFXT_ROOM=hub
     SFXT_SEAT=1
-    SFXT_ONLINE_ROLLBACK=0
     SFXT_BOT=1
     SFXT_DOCUMENTS=instance
     SFXT_FAST_BOOT=1

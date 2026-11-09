@@ -1,6 +1,6 @@
 // The online battle log (BUILD_PLAN SC3): the I10 lines in the exact form the e2e verdict parses (scripts/e2e/
-// Verdict.psm1), and the director tracker on made-up samples: frames, stalls, native rollbacks, round lines and the
-// checksum points.
+// Verdict.psm1), and the director tracker on made-up samples: frames, stalls, the director's own rollbacks and the round
+// lines.
 #include <string>
 #include <vector>
 
@@ -41,28 +41,16 @@ void Lines() {
 
 	const Roles roles = BattleRoles({{1, true}, {0, true}, {2, false}}, 1, false);
 	CHECK_EQ(roles.members, 2);
-	CHECK_EQ(BattleStartLine(3, roles, 2, "native"),
-	         std::string("e2e: battle 3 start: members 2 machines 0,1 spectators - delay 2 netcode native"));
+	CHECK_EQ(BattleStartLine(3, roles, 2), std::string("e2e: battle 3 start: members 2 machines 0,1 spectators - delay 2 netcode ggpo"));
 	const Roles watching = BattleRoles({{0, true}, {1, true}, {2, true}}, 2, true);
-	CHECK_EQ(BattleStartLine(1, watching, 1, "native"),
-	         std::string("e2e: battle 1 start: members 3 machines 0,1 spectators 2 delay 1 netcode native"));
+	CHECK_EQ(BattleStartLine(1, watching, 1), std::string("e2e: battle 1 start: members 3 machines 0,1 spectators 2 delay 1 netcode ggpo"));
 	const Roles seatless = BattleRoles({}, -1, false);
-	CHECK_EQ(BattleStartLine(1, seatless, 1, "native"),
-	         std::string("e2e: battle 1 start: members 0 machines - spectators - delay 1 netcode native"));
+	CHECK_EQ(BattleStartLine(1, seatless, 0), std::string("e2e: battle 1 start: members 0 machines - spectators - delay 0 netcode ggpo"));
 
 	CHECK_EQ(BattleOverLine(1, 3600, 2, 1), std::string("e2e: battle 1 over: frames 3600 rounds 2-1 winner 0"));
 	CHECK_EQ(BattleOverLine(1, 10, 0, 2), std::string("e2e: battle 1 over: frames 10 rounds 0-2 winner 1"));
 	CHECK_EQ(BattleOverLine(1, 10, 1, 1), std::string("e2e: battle 1 over: frames 10 rounds 1-1 winner -1"));
 
-	BattleCounters c;
-	c.rollbacks = 4;
-	c.deepest = 3;
-	c.replayed = 7;
-	c.held = 2;
-	c.finals = 30;
-	c.slowestMs = 18.25;
-	CHECK_EQ(BattleSummaryLine(2, c), std::string("e2e: battle 2 summary {\"rollbacks\":4,\"deepest\":3,\"replayed\":7,\"held\":2,"
-	                                              "\"refused\":0,\"finals\":30,\"desync\":-1,\"slowest_ms\":18.2,\"ch3_inputs\":-1}"));
 	GgpoTotals g;
 	g.rollbacks = 12;
 	g.deepest = 5;
@@ -74,9 +62,6 @@ void Lines() {
 	                                                 "\"refused\":1,\"finals\":64,\"desync\":-1,\"slowest_ms\":9.0,\"ch3_inputs\":-1}"));
 	g.desync = 310;
 	CHECK(GgpoSummaryLine(4, g, 9.0).find("\"desync\":310,") != std::string::npos);
-	CHECK_EQ(BattleStartLine(4, roles, 3, "ggpo"),
-	         std::string("e2e: battle 4 start: members 2 machines 0,1 spectators - delay 3 netcode ggpo"));
-	CHECK_EQ(NativeChecksumLine(1, 120, 0xBEEF), std::string("net: native round 1 frame 120 checksum 0000beef"));
 }
 
 void Tracker() {
@@ -85,10 +70,6 @@ void Tracker() {
 	// Frames 0..20 of round 0, then a stall on frame 20, then the game rewinds 20 -> 17 and replays.
 	for (uint32_t f = 0; f < 20; ++f) t.Step(Fighting(0, f), Fighting(0, f + 1), 1.0, out);
 	CHECK_EQ(t.Counters().frames, 20);
-	CHECK(t.ChecksumDue(Fighting(0, 20)));
-	CHECK_EQ(t.Checksum(Fighting(0, 20), 0x1234), std::string("net: native round 0 frame 20 checksum 00001234"));
-	CHECK(!t.ChecksumDue(Fighting(0, 20)));
-	CHECK(!t.ChecksumDue(Fighting(0, 21)));
 	t.Step(Fighting(0, 20), Fighting(0, 20), 5.0, out);
 	CHECK_EQ(t.Counters().held, 1);
 	t.Step(Fighting(0, 20), Fighting(0, 17), 2.0, out);
@@ -131,26 +112,6 @@ void Tracker() {
 	t.Finish(out);
 	CHECK_EQ(out.back(), std::string("input: round 1 over: frames 1 held 1 rollbacks 0 deepest 0 back jumps 0"));
 	CHECK_EQ(t.Counters().slowestMs, 5.0);
-	CHECK(!t.ChecksumDue(Fighting(1, 0)));
-	t.Checksum(Fighting(1, 30), 1);
-	CHECK(t.ChecksumDue(Fighting(1, 20))); // a frame visited again after a later one was summed
-}
-
-// Mode 2 predicts past D+0x60: a frame at or past the confirmed frame gets no sum; mode 1 waits for its inputs, so
-// D+0x60 does not gate it.
-void PredictedFrames() {
-	BattleTracker t;
-	DirectorSample predicted = Fighting(0, 40);
-	predicted.confirmed = 38;
-	CHECK(!t.ChecksumDue(predicted));
-	predicted.confirmed = 40;
-	CHECK(!t.ChecksumDue(predicted));
-	predicted.confirmed = 41;
-	CHECK(t.ChecksumDue(predicted));
-	DirectorSample lockstep = Fighting(0, 40);
-	lockstep.mode = 1;
-	lockstep.confirmed = 0;
-	CHECK(t.ChecksumDue(lockstep));
 }
 
 // A fighter memento's component table: spans run to the next present component, the last to the memento's end, and a
@@ -184,7 +145,6 @@ void ComponentSpans() {
 int main() {
 	Lines();
 	Tracker();
-	PredictedFrames();
 	ComponentSpans();
 	std::puts("Online battle log passed");
 	return 0;
