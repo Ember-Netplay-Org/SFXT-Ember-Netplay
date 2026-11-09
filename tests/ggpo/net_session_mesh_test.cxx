@@ -11,7 +11,7 @@
 //                          [--link i-j:oneway,jitter,loss%[,at+len]]... [--frames F=600] [--seed X=1] [--high-bits]
 //                          [--drop node@frame] [--expect-rollbacks] [--result-at R [--legacy-end | --legacy-node n]]
 //                          [--start-late node@ms]... [--no-start-gate] [--intro-ms M=500] [--max-depth D] [--max-skew F]
-//                          [--min-skew F]
+//                          [--min-skew F] [--drop-first-input] [--expect-aligned]
 //
 // Nodes: 0..N-1 are the fighting machines, then the spectators; --link and --drop name nodes. The seats and masks are
 // chosen so that seat order, node order and GGPO player order all differ (the plan sorts machines by their lowest slot).
@@ -39,6 +39,9 @@
 // pacer here repays); --min-skew F: they do at some tick (the control row without the gate). --intro-ms M: the sessions
 // idle M ms between synchronising and the first FIGHT, as the sidecar's do through the intro (GGPO's round trip is
 // known by then). --max-depth D: no fighter rolls back deeper than D (TEST_PLAN §4.3's bound for the cell).
+// --drop-first-input: each fighter-to-fighter link drops the first GGPO Input message that carries input (the first
+// frame's; the empty Input resends and the quality reports and keepalives of the intro pass), as a lost first input.
+// --expect-aligned: every fighter's start gate opens on the inputs (Aligned), none on its timeout.
 // Exit 0 when the run passed. One JSON line goes to stdout.
 #define NOMINMAX
 #include <winsock2.h>
@@ -116,6 +119,7 @@ struct Options {
 	bool startGate = true;
 	int introMs = 500; // --intro-ms: the sessions idle this long after synchronising, before the first FIGHT
 	int maxDepth = -1, maxSkew = -1, minSkew = -1; // -1: not checked
+	bool dropFirstInput = false, expectAligned = false;
 };
 
 [[noreturn]] void Usage(const std::string& why) {
@@ -124,7 +128,8 @@ struct Options {
 		"usage: SfxtNetSessionMeshTest --machines N [--spectators S] [--delay d] [--default-link oneway,jitter,loss%%]\n"
 		"       [--link i-j:oneway,jitter,loss%%[,at+len]]... [--frames F] [--seed X] [--high-bits] [--drop node@frame]\n"
 		"       [--expect-rollbacks] [--result-at R [--legacy-end | --legacy-node n]]\n"
-		"       [--start-late node@ms]... [--no-start-gate] [--intro-ms M] [--max-depth D] [--max-skew F] [--min-skew F]\n",
+		"       [--start-late node@ms]... [--no-start-gate] [--intro-ms M] [--max-depth D] [--max-skew F] [--min-skew F]\n"
+		"       [--drop-first-input] [--expect-aligned]\n",
 		why.c_str());
 	std::exit(2);
 }
@@ -181,6 +186,8 @@ Options ParseOptions(int argc, char** argv) {
 		else if (flag == "--max-depth") o.maxDepth = IntArg(flag, value(), 0, GGPO_MAX_PREDICTION_FRAMES);
 		else if (flag == "--max-skew") o.maxSkew = IntArg(flag, value(), 0, 1000);
 		else if (flag == "--min-skew") o.minSkew = IntArg(flag, value(), 0, 1000);
+		else if (flag == "--drop-first-input") o.dropFirstInput = true;
+		else if (flag == "--expect-aligned") o.expectAligned = true;
 		else Usage("unknown option '" + std::string(flag) + "'");
 	}
 	const int nodes = o.machines + o.spectators;
@@ -193,6 +200,7 @@ Options ParseOptions(int argc, char** argv) {
 	if (o.legacyNode >= o.machines) Usage("--legacy-node: not a fighting node");
 	for (int i = o.machines; i < kMaxMachines; ++i)
 		if (o.startLateMs[i]) Usage("--start-late: not a fighting node");
+	if (o.expectAligned && !o.startGate) Usage("--expect-aligned needs the start gate");
 	// The teardown run ends by itself; --frames is only its bound.
 	if (o.resultAt >= 0) o.frames = (std::max)(o.frames, o.resultAt + static_cast<int>(net::kFinalLag) + 90 * kMaxNodes + 600);
 	return o;
@@ -286,12 +294,6 @@ State Oracle(const std::vector<Node>& nodes, int frames) {
 		Mix(oracle, pads);
 	}
 	return oracle;
-}
-
-// The gate's clock, as the sidecar's (milliseconds, steady).
-uint32_t GateNowMs() {
-	static const Clock::time_point start = Clock::now();
-	return static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count());
 }
 
 bool __cdecl OnBegin(const char*) { return true; }
@@ -471,6 +473,7 @@ public:
 
 	uint64_t Dropped() const { return dropped_; }
 	uint64_t Offered() const { return offered_; }
+	int FirstInputsDropped() const { return firstInputsDropped_; }
 
 private:
 	struct Packet {
@@ -482,6 +485,16 @@ private:
 	static uint64_t NowMs() {
 		static const Clock::time_point start = Clock::now();
 		return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count());
+	}
+
+	// A GGPO Input message (UdpMsg, the pinned fork c88b667, packed: a 5-byte header whose type is byte 4, then the
+	// input body, whose num_bits is the u16 at body offset 24) with input in it, not the empty resend of an idle link.
+	static bool CarriesInput(const char* bytes, int length) {
+		constexpr int kTypeAt = 4, kNumBitsAt = 5 + 24;
+		constexpr uint8_t kInput = 3;
+		if (length < kNumBitsAt + 2 || static_cast<uint8_t>(bytes[kTypeAt]) != kInput) return false;
+		const unsigned numBits = static_cast<uint8_t>(bytes[kNumBitsAt]) | static_cast<uint8_t>(bytes[kNumBitsAt + 1]) << 8;
+		return numBits > 0;
 	}
 
 	int NodeOfSeat(int seat) const {
@@ -506,19 +519,29 @@ private:
 			CHECK(ntohs(source.sin_port) == net::GgpoLocalPort(a.base));
 			++offered_;
 			const imp::Decision d = impairers_[a.index].Datagram(a.seat, seat, imp::DatagramClass::Ggpo, now);
-			if (d.drop) {
+			const int to = NodeOfSeat(seat);
+			bool& firstInputGone = firstInputDropped_[a.index][seat];
+			const bool firstInput = g_options.dropFirstInput && !firstInputGone && !a.spectator && !nodes_[to].spectator &&
+			                        CarriesInput(bytes, length);
+			if (firstInput) {
+				firstInputGone = true;
+				++firstInputsDropped_;
+			}
+			if (d.drop || firstInput) {
 				++dropped_;
 				continue;
 			}
-			pending_.push_back({d.dueMs, a.index, NodeOfSeat(seat), std::vector<char>(bytes, bytes + length)});
+			pending_.push_back({d.dueMs, a.index, to, std::vector<char>(bytes, bytes + length)});
 		}
 	}
 
 	std::vector<Node>& nodes_;
 	std::array<std::array<SOCKET, net::kMaxSeats>, kMaxNodes> sockets_{};
 	std::vector<imp::Impairer> impairers_;
+	std::array<std::array<bool, net::kMaxSeats>, kMaxNodes> firstInputDropped_{}; // --drop-first-input, per link
 	std::vector<Packet> pending_;
 	uint64_t offered_ = 0, dropped_ = 0;
+	int firstInputsDropped_ = 0;
 };
 
 // Every node's plan from the bslots lines, as the sidecars exchange them over EmberNet (in send order per sender).
@@ -736,11 +759,18 @@ Played Play(Bridges& bridges, std::vector<Node>& nodes) {
 			if (stopHere(n)) continue;
 			// --start-late: this fighter's FIGHT has not come yet; its session idles meanwhile (poll).
 			if (Clock::now() < started + std::chrono::milliseconds(g_options.startLateMs[n.index])) continue;
-			// The sidecar's start gate (NetplayFrame): the second frame waits for every remote fighter's first input and
-			// one one-way trip.
+			// The sidecar's start gate, through its own call (NetplayFrame: NetSession::StartGateHolds): the second frame
+			// waits for every remote fighter's first input and one one-way trip. No bridge ping here (-1).
 			if (g_options.startGate && n.gate.Stepped() && !n.gate.Open()) {
 				CHECK_EQ(n.state.frame, 1); // held right after the first
-				if (!n.gate.MayStep(GateNowMs(), n.session.FirstInputsIn(n.state.frame), n.session.WorstPingMs())) continue;
+				// Two machines: a first input is in exactly when GGPO has confirmed a frame (Poll2Players). A tripwire for
+				// FirstInputsIn's inversion of the fork's frame advantage, should a GGPO bump change it.
+				if (g_options.machines == 2) {
+					int confirmed = -1;
+					CHECK(GGPO_SUCCEEDED(ggpo_get_last_confirmed_frame(n.session.Session(), &confirmed)));
+					CHECK(n.session.FirstInputsIn(1) == (confirmed >= 0));
+				}
+				if (n.session.StartGateHolds(n.gate, net::GateNowMs(), -1)) continue;
 			}
 			net::SlotPads local{};
 			for (int slot = 0; slot < net::kMaxSlots; ++slot) local[slot] = SlotPad(n.state.frame, slot, g_options.highBits);
@@ -753,7 +783,7 @@ Played Play(Bridges& bridges, std::vector<Node>& nodes) {
 			}
 			CHECK(r == GGPO_OK);
 			Advance(n);
-			n.gate.OnStepped(GateNowMs());
+			n.gate.OnStepped(net::GateNowMs());
 			// The sidecar's pacer input: the worst rift over the live remote fighters.
 			const net::WorstRiftTracker::Step step = n.rift.Update(n.session.LiveRemoteHandles(), n.session.RiftSamples());
 			if (step.worst) ++n.riftSamples;
@@ -821,6 +851,8 @@ nlohmann::json Judge(const std::vector<Node>& nodes, const Played& played, const
 			fail(who + " rolled back " + std::to_string(n.depth) + " frames, over the cell's bound " + std::to_string(g_options.maxDepth));
 		if (!n.spectator && g_options.startGate && n.gate.Stepped() && !n.gate.Open() && !n.dropped && !n.finished)
 			fail(who + " never opened its start gate");
+		if (!n.spectator && g_options.expectAligned && n.gate.Opened() == net::StartGate::Why::TimedOut)
+			fail(who + "'s start gate timed out instead of opening on the first inputs");
 		if (n.dropped) continue;
 		if (fighterDropped) {
 			const Node& gone = nodes[g_options.dropNode];
@@ -883,6 +915,8 @@ nlohmann::json Judge(const std::vector<Node>& nodes, const Played& played, const
 		}
 	}
 	if (g_options.expectRollbacks && loads == 0) fail("impaired beyond the delay but no rollback ran");
+	if (const int links = g_options.machines * (g_options.machines - 1); g_options.dropFirstInput && bridges.FirstInputsDropped() != links)
+		fail("dropped " + std::to_string(bridges.FirstInputsDropped()) + " first inputs, not one on each of the " + std::to_string(links) + " fighter links");
 	if (g_options.maxSkew >= 0 || g_options.minSkew >= 0) {
 		if (played.maxSkew < 0) fail("the fighters' rift was never measured");
 		else if (played.maxSkew < g_options.minSkew)
@@ -896,7 +930,7 @@ nlohmann::json Judge(const std::vector<Node>& nodes, const Played& played, const
 	return {{"passed", failures.empty()}, {"machines", g_options.machines}, {"spectators", g_options.spectators},
 	        {"delay", g_options.delay}, {"frames", g_options.frames}, {"result_at", g_options.resultAt}, {"legacy_node", g_options.legacyNode}, {"high_bits", g_options.highBits}, {"ticks", played.ticks},
 	        {"elapsed_ms", played.elapsedMs}, {"start_gate", g_options.startGate}, {"max_skew", played.maxSkew}, {"max_skew_frame", played.maxSkewFrame}, {"oracle", std::to_string(oracle.digest)}, {"datagrams", bridges.Offered()},
-	        {"dropped", bridges.Dropped()}, {"failures", failures}, {"nodes", report}};
+	        {"dropped", bridges.Dropped()}, {"first_inputs_dropped", bridges.FirstInputsDropped()}, {"failures", failures}, {"nodes", report}};
 }
 
 } // namespace

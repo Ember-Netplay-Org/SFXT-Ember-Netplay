@@ -1978,12 +1978,6 @@ void Pace() {
 
 void StopAtResult(const net::BattleTeardown::Stop& stop); // with the online battle's session, below
 
-// The start gate's clock: milliseconds, steady (GetTickCount's 16 ms steps are a whole frame).
-uint32_t GateNowMs() {
-	static const auto start = std::chrono::steady_clock::now();
-	return static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count());
-}
-
 int NetplayFrame(void* systemPtr) {
 	g_netStepping = true;
 	ggpo_idle(g_ggpo, 0);
@@ -2013,19 +2007,22 @@ int NetplayFrame(void* systemPtr) {
 	// The start gate (a fighter of an online battle, before its second frame): a held frame, not a stall. The pacer drops
 	// its samples as after a stall (nothing advances meanwhile, so they are stale); the hold is not counted as held, and the
 	// HUD says it waits only past half a second (a member still loading).
-	if (g_online.Open() && !g_online.session.Spectating() && g_startGate.Stepped() && !g_startGate.Open()) {
-		// Held right after the first frame: GGPO's frame count is 1. Without a round trip from GGPO yet (a FIGHT right at the
-		// synchronisation), the bridge's (DelayChoice's worst median) stands in.
-		const int ping = g_online.session.WorstPingMs();
-		if (!g_startGate.MayStep(GateNowMs(), g_online.session.FirstInputsIn(1), ping > 0 ? ping : g_online.bridgePingMs)) {
+	if (g_online.Open()) {
+		// Half a second at 60 fps: past it the HUD says the battle waits (a member still loading).
+		constexpr int kGateQuietFrames = 30;
+		const bool waiting = g_startGate.Stepped() && !g_startGate.Open();
+		// Without a round trip from GGPO yet (a FIGHT right at the synchronisation), the bridge's (DelayChoice's worst
+		// median) stands in.
+		if (g_online.session.StartGateHolds(g_startGate, net::GateNowMs(), g_online.bridgePingMs)) {
 			g_netStalled = true;
-			if (g_startGate.Held() > 30) g_netHeldAt = GetTickCount();
+			if (g_startGate.Held() > kGateQuietFrames) g_netHeldAt = GetTickCount();
 			SyncSounds();
 			g_netStepping = false;
 			return 0;
 		}
-		Log("net: start gate open after %u ms, %d frames held (one way %u ms, %s)", g_startGate.OpenedAfterMs(), g_startGate.Held(),
-		    g_startGate.OneWayMsAtOpen(), g_startGate.Opened() == net::StartGate::Why::Aligned ? "every first input in" : "timed out");
+		if (waiting && g_startGate.Open())
+			Log("net: start gate open after %u ms, %d frames held (one way %u ms, %s)", g_startGate.OpenedAfterMs(), g_startGate.Held(),
+			    g_startGate.OneWayMsAtOpen(), g_startGate.Opened() == net::StartGate::Why::Aligned ? "every first input in" : "timed out");
 	}
 	static const bool bot = getenv("SFXT_BOT") != nullptr;
 	// Outside a running round the game ignores the pads; sending none keeps the remote's
@@ -2062,7 +2059,7 @@ int NetplayFrame(void* systemPtr) {
 	SyncSounds();
 	g_netStepping = false;
 	g_netStepped = true;
-	g_startGate.OnStepped(GateNowMs());
+	g_startGate.OnStepped(net::GateNowMs());
 	return result;
 }
 
