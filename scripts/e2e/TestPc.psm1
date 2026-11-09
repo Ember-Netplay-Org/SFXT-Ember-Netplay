@@ -162,8 +162,14 @@ function Publish-E2eRemote {
     foreach ($inst in @($Plan.instances | Where-Object { $_['remote'] })) {
         $r = $inst.remote
         # The bin folder is fixed across runs (the firewall rule names it): emptied first, so no file of an older
-        # package stays beside this one. The lock keeps any other run's game off it.
-        [void](Invoke-E2eRemote $r.ssh "if (Test-Path -LiteralPath $(ConvertTo-E2eLiteral $r.bin)) { Get-ChildItem -LiteralPath $(ConvertTo-E2eLiteral $r.bin) -Force | Remove-Item -Recurse -Force }")
+        # package stays beside this one. A bridge left running from it (an earlier run that died) is stopped first;
+        # testpc.lock keeps every other run off this folder, so only this harness's own processes match. A file
+        # that still cannot be removed throws here, not later in scp.
+        $bin = ConvertTo-E2eLiteral $r.bin
+        $binGlob = ConvertTo-E2eLiteral ([WildcardPattern]::Escape($r.bin.TrimEnd('\')) + '\*')
+        [void](Invoke-E2eRemote $r.ssh (
+            "Get-Process sfxt-bridge -ErrorAction SilentlyContinue | Where-Object Path -like $binGlob | Stop-Process -Force; " +
+            "if (Test-Path -LiteralPath $bin) { Get-ChildItem -LiteralPath $bin -Force | Remove-Item -Recurse -Force -ErrorAction Stop }"))
         Copy-E2eToRemote $r.ssh (Join-Path $Run "i$($inst.index)\bin") $r.bin
         $tools = Join-Path $Run "i$($inst.index)\tools"
         New-Item -ItemType Directory -Force $tools | Out-Null

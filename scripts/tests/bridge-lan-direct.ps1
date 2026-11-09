@@ -63,7 +63,7 @@ function Test-DirectPath([string]$Name, [string[]]$Lines) {
     foreach ($p in $paths) { Write-Host "  $Name $($p -replace '^sfxt-bridge: ')" }
     $last = $paths | Select-Object -Last 1
     # A connection that came up direct has no change to log: its connect line says so.
-    if (-not $last -and $connected -and $connected[0] -match 'connected: (direct \S+), .*rtt Some\((\d+)\)') {
+    if (-not $last -and $connected -and $connected[0] -match 'connected: (direct \S+), .*rtt (\d+) ms') {
         $last = "-> $($Matches[1]), rtt $($Matches[2]) ms"
     }
     if (-not $last) { return "$Name`: no path line" }

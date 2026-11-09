@@ -255,13 +255,9 @@ pub fn rtt_ms(conn: &Connection) -> Option<u16> {
     Some(u16::try_from(ms).unwrap_or(u16::MAX - 1).min(u16::MAX - 1))
 }
 
-/// `relay`, `direct` or `custom`, for the log.
-fn path_kind(addr: &TransportAddr) -> &'static str {
-    match addr {
-        TransportAddr::Relay(_) => "relay",
-        TransportAddr::Ip(_) => "direct",
-        _ => "custom",
-    }
+/// [`rtt_ms`] for the log: `81`, or `?` before the connection has a selected path.
+fn fmt_rtt(conn: &Connection) -> String {
+    rtt_ms(conn).map_or("?".to_owned(), |ms| ms.to_string())
 }
 
 /// The selected path, as the log names it: `relay <url>` or `direct <ip:port>`.
@@ -282,10 +278,10 @@ fn path_name(addr: &TransportAddr) -> String {
 /// How a connection came up, for the log (U16: the datagram size per path).
 pub fn describe(conn: &Connection) -> String {
     format!(
-        "{}, max_datagram_size {:?}, rtt {:?} ms",
+        "{}, max_datagram_size {:?}, rtt {} ms",
         selected_path(conn).as_deref().unwrap_or("no path yet"),
         conn.max_datagram_size(),
-        rtt_ms(conn)
+        fmt_rtt(conn)
     )
 }
 
@@ -331,7 +327,7 @@ pub fn watch_paths(conn: Connection, peer: String, log: fn(&str)) {
             log(&format!(
                 "path to {peer}: {was} -> {}, rtt {} ms (paths: {})",
                 now.as_deref().unwrap_or_default(),
-                rtt_ms(&conn).map_or("?".to_owned(), |ms| ms.to_string()),
+                fmt_rtt(&conn),
                 open_paths(&conn)
             ));
             current = now;
@@ -339,7 +335,8 @@ pub fn watch_paths(conn: Connection, peer: String, log: fn(&str)) {
     });
 }
 
-/// Every open path with its rtt, the selected one starred: `*relay 81 ms, direct 1 ms`.
+/// Every open path with its rtt, the selected one starred:
+/// `*relay https://relay.example/ 81 ms, direct 192.168.0.189:1234 1 ms`.
 fn open_paths(conn: &Connection) -> String {
     let paths = conn.paths();
     let list: Vec<String> = paths
@@ -348,7 +345,7 @@ fn open_paths(conn: &Connection) -> String {
             format!(
                 "{}{} {} ms",
                 if p.is_selected() { "*" } else { "" },
-                path_kind(p.remote_addr()),
+                path_name(p.remote_addr()),
                 p.rtt().as_millis()
             )
         })
