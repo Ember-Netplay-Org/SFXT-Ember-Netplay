@@ -114,7 +114,7 @@ struct Build {
 	uintptr_t frameEnd;
 };
 
-// <data dir>\\sfxt.log (SFXT_DATA_DIR, else %APPDATA%\\sfxt: instance::DataDir), one line per call (Sidecar.cxx). The
+// <data dir>\\sfxt.log (SFXT_DATA_DIR, else %APPDATA%\\sfxt: instance::DataDir), one line per call (Log.cxx). The
 // line is queued; the log's own thread writes it (HITCH), so a call never waits on the disk.
 void Log(const char* fmt, ...);
 // Writes what is queued now on the calling thread: before a crash or an exit, whose lines must be on disk. jobs: the
@@ -124,6 +124,9 @@ void FlushLog(bool jobs = false, bool wait = true);
 // Runs job on the log's thread once every line logged before it is written: file work that must not hold the game
 // thread (a report reads the log, a state dump writes a file).
 void PostLogJob(std::function<void()> job);
+// Opens the log (Log.cxx): the last run's moves to sfxt.prev.log. DllMain calls it once, before any other thread of
+// the sidecar runs; without a data dir the lines go nowhere.
+void OpenLog();
 
 // Match setup hooks (Match.cxx); call inside the sidecar's Detours transaction. The fast boot ones too (SFXT_FAST_BOOT,
 // docs/design/online/FAST_BOOT.md).
