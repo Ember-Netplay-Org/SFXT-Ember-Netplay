@@ -9,7 +9,8 @@ Set-StrictMode -Version 3.0
 $script:FrameMs = 1000.0 / 60
 # TEST_PLAN §4.3 bounds.
 $script:MaxRollbackDepth = 8
-$script:FinalsCoverage = 0.95           # share of frames/10 with a final checksum in a fighting peer's log
+$script:FinalsCoverage = 0.95           # share of the Fight frames/10 with a final checksum in a fighting peer's log
+$script:SumEvery = 10                   # the sidecar takes a sum every 10th frame (Sidecar.cxx kSumEvery), in Fight only
 $script:HeldShare = 0.005               # held frames allowed outside an expect-held cell
 $script:HeldGraceFrames = 120           # the first battle frames, where GGPO still settles, are not counted
 $script:HeldSlackFrames = 6             # L + J above d + this means the cell expects held frames
@@ -34,6 +35,11 @@ class E2eBattle {
     [bool]$Over; [int]$Frames; [int]$RoundsA; [int]$RoundsB; [int]$Winner
     [E2eSummary]$Summary
     [System.Collections.Generic.SortedDictionary[int, string]]$Finals = [System.Collections.Generic.SortedDictionary[int, string]]::new()
+    [System.Collections.Generic.HashSet[string]]$SumKeys = [System.Collections.Generic.HashSet[string]]::new()   # I8 keys of its finals
+    # GGPO frame -> in the Fight scene from there on, from the sidecar's "scene: frame <f> -> <class>" lines. A line
+    # logged after a rollback (a resimulation passes the transition again) replaces every later one: what the frames
+    # after it were in the end.
+    [System.Collections.Generic.SortedDictionary[int, bool]]$Scenes = [System.Collections.Generic.SortedDictionary[int, bool]]::new()
     [hashtable]$NativeSums = @{}        # "round/frame" -> checksum, the last value logged wins (I10)
     [System.Collections.Generic.List[string]]$Desyncs = [System.Collections.Generic.List[string]]::new()
     [int]$Disconnects
@@ -41,6 +47,37 @@ class E2eBattle {
     [int]$PlanMissing
 
     [string] Result() { return "rounds $($this.RoundsA)-$($this.RoundsB) winner $($this.Winner)" }
+
+    [void] AddFinal([int]$frame, [string]$sum, [string]$key) {
+        $sum = $sum.ToLowerInvariant()
+        if ($key) { [void]$this.SumKeys.Add($key) }
+        if ($this.Finals.ContainsKey($frame) -and $this.Finals[$frame] -ne $sum) {
+            $this.Desyncs.Add("final frame $frame logged twice: $($this.Finals[$frame]) then $sum")
+        }
+        $this.Finals[$frame] = $sum
+    }
+
+    [void] AddScene([int]$frame, [bool]$fight) {
+        foreach ($later in @($this.Scenes.Keys | Where-Object { $_ -ge $frame })) { [void]$this.Scenes.Remove($later) }
+        $this.Scenes[$frame] = $fight
+    }
+
+    # The frames up to $last the sidecar takes a final sum on: every 10th one in Fight. -1 when no scene line was
+    # logged (an older sidecar, or a spectator: it saves no GGPO state).
+    [int] SumFramesWanted([int]$last) {
+        if (-not $this.Scenes.Count) { return -1 }
+        $n = 0
+        $starts = @($this.Scenes.Keys)
+        for ($i = 0; $i -lt $starts.Count; $i++) {
+            if (-not $this.Scenes[$starts[$i]]) { continue }
+            $from = [math]::Max(0, $starts[$i])
+            $to = if ($i + 1 -lt $starts.Count) { [math]::Min($starts[$i + 1] - 1, $last) } else { $last }
+            if ($to -lt $from) { continue }
+            # Multiples of SumEvery in [from, to].
+            $n += [math]::Floor($to / $script:SumEvery) - [math]::Ceiling($from / $script:SumEvery) + 1
+        }
+        return $n
+    }
 }
 
 class E2eBridgeStats { [long]$Sent; [long]$Dropped; [double]$DelayedMsMean; [string]$Source; [string]$Origin = '*' }   # Origin: the seat of the bridge, '*' = the hub
@@ -52,6 +89,10 @@ class E2eInstance {
     [E2eBattle]$Outside = [E2eBattle]@{ Number = 0 }   # lines before the first battle
     [int]$SessionStarts
     [int[]]$ModifyLines = @()           # xlive.log line numbers of XSessionModify
+    # xlive's "traffic ... ch3_inputs <n>" lines (I10, every 10 s): how many there were and the last count. The count
+    # runs over the process (Sockets.cxx), so it is the ch3 kind-1 records sent up to that line (D21).
+    [int]$TrafficLines
+    [long]$Ch3Inputs = -1
     [E2eBridgeStats]$Bridge
     # From the harness (results.json).
     [bool]$Dropped                      # killed on purpose by the flow
@@ -178,16 +219,19 @@ function ConvertFrom-E2eSidecarLog {
                 Finals = $j['finals']; Desync = if ($null -ne $j['desync']) { $j['desync'] } else { -1 }
                 SlowestMs = $j['slowest_ms']; Ch3Inputs = $j['ch3_inputs']
             }
+        } elseif ($line -match '^net: final sum (\S+) (\d+) ([0-9a-fA-F]{1,8})\b') {
+            # I8's sum line as it went out: "sum <key> <frame> <checksum>", key <GGPO host seat>.<its battle n> (the
+            # legacy pair's key is its session number alone).
+            $current.AddFinal([int]$Matches[2], $Matches[3], $Matches[1])
         } elseif ($line -match '^net: final frame (\d+) checksum ([0-9a-fA-F]+)') {
-            $frame = [int]$Matches[1]
-            $sum = $Matches[2].ToLowerInvariant()
-            if ($current.Finals.ContainsKey($frame) -and $current.Finals[$frame] -ne $sum) {
-                $current.Desyncs.Add("final frame $frame logged twice: $($current.Finals[$frame]) then $sum")
-            }
-            $current.Finals[$frame] = $sum
+            $current.AddFinal([int]$Matches[1], $Matches[2], '')   # the sidecar before the I8 key (TEST_PLAN §3.5)
+        } elseif ($line -match '^scene: frame (-?\d+) -> (\S+)') {
+            $current.AddScene([int]$Matches[1], $Matches[2].Contains('?AVFight@Main@Flow@Battle@'))
         } elseif ($line -match '^net: native round (\d+) frame (\d+) checksum (\S+)') {
             $current.NativeSums["$($Matches[1])/$($Matches[2])"] = $Matches[3].ToLowerInvariant()
         } elseif ($line -match '^DESYNC:' -or $line -match '^ggpo: CHECKSUM MISMATCH') {
+            # "net: desync with seat" is not counted: the same mismatch always logs a DESYNC: line too (Sidecar.cxx
+            # FinalizeOnlineChecksums calls Desync()), or one was logged earlier in the battle.
             $current.Desyncs.Add($line)
         } elseif ($line -match '^ggpo: event (\d+)') {
             if ([int]$Matches[1] -eq $script:GgpoDisconnected) { $current.Disconnects++ }
@@ -203,12 +247,16 @@ function ConvertFrom-E2eSidecarLog {
 }
 
 function Add-E2eXliveLog {
-    <# Adds what the verdict needs from xlive.log: session starts and the XSessionModify line numbers. #>
+    <# Adds what the verdict needs from xlive.log: session starts, the XSessionModify line numbers and the ch3 count. #>
     param([Parameter(Mandatory)][E2eInstance]$Instance, [AllowEmptyCollection()][string[]]$Lines = @())
     $modify = [System.Collections.Generic.List[int]]::new()
     for ($i = 0; $i -lt $Lines.Count; $i++) {
         if ($Lines[$i] -match 'xlive: XSessionStart\b') { $Instance.SessionStarts++ }
         elseif ($Lines[$i] -match 'xlive: XSessionModify\b') { $modify.Add($i) }
+        elseif ($Lines[$i] -match 'xlive: traffic tcp_tx \d+ tcp_rx \d+ vdp_tx \d+ vdp_rx \d+ ch3_inputs (\d+)') {
+            $Instance.TrafficLines++
+            $Instance.Ch3Inputs = [math]::Max($Instance.Ch3Inputs, [long]$Matches[1])
+        }
     }
     $Instance.ModifyLines = $modify.ToArray()
 }
@@ -264,6 +312,10 @@ function Get-E2eDesyncChecks([E2eCell]$cell, [E2eInstance[]]$instances) {
     foreach ($b in $numbers) {
         $logged = @($instances | Where-Object { $_.Battles.ContainsKey($b) } | ForEach-Object { $_.Battles[$b] })
         if ($logged.Count -lt 2) { continue }
+        # The finals are compared by battle number and frame: the same I8 key on every instance proves the numbers
+        # name the same battle (each instance counts its own).
+        $keys = @($logged | Where-Object { $_.SumKeys.Count } | ForEach-Object { (@($_.SumKeys) | Sort-Object) -join '+' } | Sort-Object -Unique)
+        if ($keys) { New-E2eCheck "battle $b sum key" ($keys -join ' / ') 'one key' ($keys.Count -eq 1) }
         foreach ($kind in 'final', 'native') {
             $values = @{}
             foreach ($battle in $logged) {
@@ -325,8 +377,6 @@ function Get-E2eRollbackChecks([E2eCell]$cell, [E2eInstance[]]$instances) {
             New-E2eCheck "$tag refused rollbacks" $s.Refused 0 ($s.Refused -eq 0)
             if ($s.SlowestMs -gt $script:SlowFrameMs) { New-E2eCheck "$tag slowest frame" (Format-Inv '{0:0.0} ms' $s.SlowestMs) "<= $($script:SlowFrameMs) ms" $false 'info' }
             if ($battle.Netcode -ne 'ggpo') { continue }
-
-            New-E2eCheck "$tag ch3 inputs" $s.Ch3Inputs 0 ($s.Ch3Inputs -eq 0)
             $others = @($seats | Where-Object { $_ -ne $inst.Seat })
             $f = Get-E2eLinkFrames $cell $inst $others 'ggpo'
             $d = [math]::Max(0, $battle.Delay)
@@ -342,18 +392,49 @@ function Get-E2eRollbackChecks([E2eCell]$cell, [E2eInstance[]]$instances) {
             else { New-E2eCheck "$tag held frames" $s.Held "<= $heldLimit" ($s.Held -le $heldLimit) }
 
             if ($battle.Over -and -not $inst.Spectates($battle)) {
-                $want = [math]::Floor($battle.Frames / 10)
+                # Sums are taken in the Fight scene only (Sidecar.cxx: InFight), so the frames to cover are its
+                # 10th frames, from the scene lines; without them (an older sidecar) every 10th frame of the battle.
+                $want = $battle.SumFramesWanted($battle.Frames)
+                $basis = 'Fight frames/10'
+                if ($want -lt 0) { $want = [math]::Floor($battle.Frames / $script:SumEvery); $basis = 'frames/10, no scene lines' }
+                $have = @($battle.Finals.Keys | Where-Object { $_ -le $battle.Frames }).Count
+                $limit = Format-Inv '>= {0:0} %' (100 * $script:FinalsCoverage)
                 if ($want -gt 0) {
-                    $have = @($battle.Finals.Keys | Where-Object { $_ -le $battle.Frames }).Count
                     $share = $have / $want
-                    New-E2eCheck "$tag finals coverage" (Format-Inv '{0:0.0} % ({1} of {2})' (100 * $share) $have $want) (Format-Inv '>= {0:0} %' (100 * $script:FinalsCoverage)) ($share -ge $script:FinalsCoverage)
+                    New-E2eCheck "$tag finals coverage" (Format-Inv '{0:0.0} % ({1} of {2} {3})' (100 * $share) $have $want $basis) $limit ($share -ge $script:FinalsCoverage)
+                } elseif ($cell.DropInstance -ge 0 -or $battle.Disconnects -gt 0) {
+                    # A drop ends a battle early (OnlineBattle Close logs "over" even when the GGPO session never
+                    # opened or Fight never came): nothing to cover is the drop's doing, which the drop checks judge.
+                    New-E2eCheck "$tag finals coverage" "no $basis ($have finals), battle cut by a drop" $limit $false 'info'
+                } else {
+                    # No frame to cover is a battle the desync check never saw, not one it passed.
+                    New-E2eCheck "$tag finals coverage" "no $basis ($have finals)" $limit $false
                 }
             }
         }
         if ($needRollbacks) {
             New-E2eCheck "i$($inst.Index) rollbacks exercised" $rollbacks '> 0 (L + J > d)' ($rollbacks -gt 0) 'validity'
         }
+        # D21: the sidecar does not see the VDP records and its summary's ch3_inputs stays -1 (BUILD_PLAN SC2, I10),
+        # so xlive's count is the only one judged.
+        if (@($inst.Battles.Values | Where-Object { $_.Started -and $_.Netcode -eq 'ggpo' })) { Get-E2eXliveCh3Check $inst }
     }
+}
+
+# D21 from xlive.log: no ch3 kind-1 record sent during a GGPO battle. xlive counts them over the whole process and
+# logs the count every 10 s, so the count is the run's: it proves the GGPO battles when they are the only ones the
+# instance played (a native battle sends them by design). Records sent after the last traffic line (up to 10 s) are
+# not in it.
+function Get-E2eXliveCh3Check([E2eInstance]$inst) {
+    $name = "i$($inst.Index) ch3 inputs (xlive)"
+    $native = @($inst.Battles.Values | Where-Object { $_.Started -and $_.Netcode -ne 'ggpo' })
+    if ($native) {
+        return New-E2eCheck $name "$($inst.Ch3Inputs) over the run, with $($native.Count) native battle(s): not attributed" '0 during ggpo (D21)' $true 'info'
+    }
+    if (-not $inst.TrafficLines) {
+        return New-E2eCheck $name 'no xlive traffic line' '0 (D21)' $false 'validity'
+    }
+    New-E2eCheck $name "$($inst.Ch3Inputs) over the run ($($inst.TrafficLines) traffic lines)" '0 (D21)' ($inst.Ch3Inputs -eq 0)
 }
 
 function Get-E2eHealthChecks([E2eCell]$cell, [E2eInstance[]]$instances) {

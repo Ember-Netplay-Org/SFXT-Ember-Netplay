@@ -9,7 +9,8 @@ using module .\E2e.psm1
 #     second one starts ShotAgent.ps1 under a headless conhost, which takes each `shot` in that session when asked;
 #   - one ssh call a second mirrors its logs into the local i<n>\data, so the flows and the verdict read local files
 #     (a failed call keeps the last state; only several in a row fail the run);
-#   - at the end the game is closed, the logs come back whole, the task is removed and the remote run folder deleted.
+#   - at the end the bridge is asked to leave (Stop-E2eBridge.ps1, so its STATS reach bridge.log), the game is closed,
+#     the logs come back whole, the task is removed and the remote run folder deleted.
 # Remote commands are PowerShell 7 scripts piped over ssh's stdin (no quoting through three shells).
 Set-StrictMode -Version 3.0
 
@@ -160,7 +161,8 @@ if (`$running) { "running " + (`$running.Id -join ',') }
 
 function Publish-E2eRemote {
     <#
-    Copies each remote instance's package (i<n>\bin, with its sfxt.env) and the shot agent with its window module, and
+    Copies each remote instance's package (i<n>\bin, with its sfxt.env), the shot agent with its window module and the
+    bridge stop helper (Stop-E2eBridge.ps1), and
     the save seed (Resolve-E2eSaveSeed) as its Documents folder (<data>\documents).
     #>
     param([Parameter(Mandatory)][System.Collections.IDictionary]$Plan, [Parameter(Mandatory)][string]$Run, [string]$SaveSeed)
@@ -178,7 +180,7 @@ function Publish-E2eRemote {
         Copy-E2eToRemote $r.ssh (Join-Path $Run "i$($inst.index)\bin") $r.bin
         $tools = Join-Path $Run "i$($inst.index)\tools"
         New-Item -ItemType Directory -Force $tools | Out-Null
-        Copy-Item (Join-Path $PSScriptRoot 'GameWindow.psm1'), (Join-Path $PSScriptRoot 'ShotAgent.ps1') $tools
+        Copy-Item (Join-Path $PSScriptRoot 'GameWindow.psm1'), (Join-Path $PSScriptRoot 'ShotAgent.ps1'), (Join-Path $PSScriptRoot 'Stop-E2eBridge.ps1') $tools
         Copy-E2eToRemote $r.ssh $tools $r.tools
         [void](Invoke-E2eRemote $r.ssh "New-Item -ItemType Directory -Force $(ConvertTo-E2eLiteral $r.data) | Out-Null")
         if ($SaveSeed) { Copy-E2eToRemote $r.ssh $SaveSeed (Join-Path $r.data 'documents') }
@@ -372,6 +374,21 @@ while ((Get-Date) -lt `$deadline) {
         ([E2eLiveIo]$this).MarkDrop($i)
     }
 
+    # The local games' bridges and the remote ones, all asked before any is waited for (E2eLiveIo.StopBridges). A remote
+    # one goes through a scheduled task in the test PC's desktop session (Get-E2eBridgeStopScript): ssh is not in the
+    # game's session, and a console is attached only within one.
+    [void] StopBridges() {
+        $local = $this.StartBridgeStops()
+        foreach ($r in $this.Remote.Values) {
+            if (-not $r.Launched -or $r.Killed -or -not $r.Alive -or -not $r.GamePid) { continue }
+            $text = Get-E2eBridgeStopScript -Index $r.Index -Helper (Join-Path $r.Remote.tools 'Stop-E2eBridge.ps1') -GamePid $r.GamePid -Data $r.Remote.data -User $r.Remote.user
+            try {
+                foreach ($l in @($this.RunRemote($r, $text) -split "`r?`n" | Where-Object { $_ })) { $this.Report("instance $($r.Index) on $($r.Remote.machine): $l") }
+            } catch { $this.Report("instance $($r.Index) on $($r.Remote.machine): the bridge stop failed: $($_.Exception.Message)") }
+        }
+        $this.FinishBridgeStops($local)
+    }
+
     [void] StopRemote([E2eRemoteInstance]$r) {
         if (-not $r.Launched) { return }
         # Only the pids this run started there.
@@ -510,6 +527,7 @@ Get-ChildItem -LiteralPath (Join-Path `$env:LOCALAPPDATA 'CrashDumps') -Filter '
 $(if (-not $agentStopped) { $Io.StopShotAgentScript($r) })
 Unregister-ScheduledTask -TaskName 'SfxtE2e$($r.Index)' -Confirm:`$false -ErrorAction SilentlyContinue
 Unregister-ScheduledTask -TaskName 'SfxtE2eShot$($r.Index)' -Confirm:`$false -ErrorAction SilentlyContinue
+Unregister-ScheduledTask -TaskName 'SfxtE2eStop$($r.Index)' -Confirm:`$false -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $(ConvertTo-E2eLiteral $r.Remote.run) -Recurse -Force -ErrorAction SilentlyContinue
 "@)
                 } catch { if (-not $problem) { $problem = $_.Exception.Message } }

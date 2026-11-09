@@ -235,6 +235,11 @@ The battle plan (`PL` SlotMap):
     - `e2e: battle <n> summary {"rollbacks":R,"deepest":D,"replayed":P,"held":H,"refused":X,"finals":C,"desync":-1|F,"slowest_ms":S,"ch3_inputs":I}`
   - native netcode: `net: native round <k> frame <f> checksum <c>` (mode-2 sums are taken only on confirmed frames, below D+0x60; last value per (k, f) wins as the fallback for a frame visited again)
   - kept unchanged: the existing `net:`, `DESYNC:` and `ggpo:` lines (TEST_PLAN §1.5)
+  - GGPO finals and scenes (VERDICT, 2026-11-09; as built by SC2, now read by the verdict): `net: final sum <key>
+    <frame> <checksum> (<R> rollbacks)` (the I8 `sum` line as sent, on Fight frames only) and `scene: frame <f> ->
+    <class> (...)` (each scene change at GGPO frame f; a line after a rollback replaces the later ones). The finals
+    coverage of TEST_PLAN §4.3 counts the Fight frames from the scene lines. The summary's `ch3_inputs` stays -1;
+    the verdict takes D21 from xlive's `traffic` count.
   - room to lobby (FLOW): `lobby: armed as host|guest: ...` · `lobby: main menu: LIVE Battle (...)` ·
     `lobby: NetworkMode Init takes NM_OnlineBattle's row: ...` · `lobby: Online Battle menu: Create Endless lobby ...` |
     `Search Endless ...` | `joining result 1 of <n>` · `lobby: in the Endless lobby as host|guest, <x> s after the room` ·
@@ -259,7 +264,8 @@ The battle plan (`PL` SlotMap):
   - `XLiveInitializeEx`
 
   Socket and select calls are summarised every 10 s as `xlive: traffic tcp_tx %u tcp_rx %u vdp_tx %u vdp_rx %u
-  ch3_inputs %u`. Link events are logged as `xlive: link up|down|seat <s> <g>`.
+  ch3_inputs %u`. Link events are logged as `xlive: link up|down|seat <s> <g>`. The counts run over the process; the
+  e2e verdict reads the last `ch3_inputs` as the run's ch3 kind-1 records (D21).
 
 ### I11. Environment variables (all instances; the launcher reads `sfxt.env` beside it, as now)
 
