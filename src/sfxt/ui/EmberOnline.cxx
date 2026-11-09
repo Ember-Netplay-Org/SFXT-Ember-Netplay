@@ -232,11 +232,13 @@ void Online::Open(native::Origin origin, const native::Inputs& in) {
 void Online::Pump(std::uint32_t nowMs, const native::Inputs& in) {
 	now_ = nowMs;
 	// A room opened at boot (SFXT_ROOM): its side of the room as soon as the version is known.
+	// The hub (SFXT_ROOM=hub) has no room host of its own: its seat 0 hosts the room (as FLOW's lobby, I1), once seated.
 	if (opened_ && !client_ && !in.version.empty()) {
 		const auto phase = lifecycle_.View(in);
 		if (phase.isHost) Open(native::Origin::Host, in);
 		else if (!phase.hub) Open(native::Origin::Join, in);
-		opened_ = false;
+		else if (in.seated) Open(in.self.seat == room::kHostId ? native::Origin::Host : native::Origin::Join, in);
+		if (!phase.hub || in.seated) opened_ = false;
 	}
 	if (!client_) return;
 	std::vector<room::Peer> peers;
@@ -246,6 +248,13 @@ void Online::Pump(std::uint32_t nowMs, const native::Inputs& in) {
 		client_->SetPick(SeatPick(client_->Self()));
 		picked_ = true;
 	}
+	// Unattended (SetAutoReady): a seated member is Ready again after each match, at most once a second.
+	if (const room::State* s = client_->Room(); autoReady_ && s && s->phase == room::Phase::Lobby && s->SeatOf(client_->Self()) >= 0 &&
+	    nowMs - readyAskedAt_ >= 1000)
+		if (const room::Member* me = s->Find(client_->Self()); me && me->compatible && !me->ready) {
+			readyAskedAt_ = nowMs;
+			client_->SetReady(true, me->delay);
+		}
 	if (const room::State* s = client_->Room(); s && client_->IsHost() && s->phase == room::Phase::Lobby &&
 	    room::StartBlocker(*s) == room::Refusal::None)
 		client_->Start(nowMs * 2654435761u);

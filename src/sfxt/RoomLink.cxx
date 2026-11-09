@@ -13,16 +13,18 @@
 
 #include <windows.h>
 #include <algorithm>
-#include <deque>
+#include <cstdlib>
+#include <cstring>
 #include <memory>
 #include <mutex>
 
 namespace sfxt::roomlink {
 namespace {
 
-// The room is read by the line pumps (the game's thread and Present's) and drawn on Present's.
+// The room is read by the line pumps (the game's thread and Present's) and drawn on Present's; the battle glue is fed
+// from both too (the lobby and the battle on the game's thread, the room on Present's).
 std::recursive_mutex g_lock;
-std::deque<room::Match> g_matches;
+room::RoomBattle g_battle;
 
 native::Origin BootOrigin(std::string& code) {
 	const instance::RoomSpec spec = instance::BootRoom();
@@ -54,6 +56,11 @@ ember::Online& Room() {
 		std::string code;
 		const native::Origin boot = BootOrigin(code);
 		ember::Online o(boot, code);
+		// Unattended runs (I11 SFXT_ROOM_AUTO_READY, the e2e harness): every seat is Ready again after each match.
+		if (const char* auto_ = getenv("SFXT_ROOM_AUTO_READY"); auto_ && *auto_ && strcmp(auto_, "0")) {
+			o.SetAutoReady(true);
+			Log("room: SFXT_ROOM_AUTO_READY: this machine's seat is Ready whenever the room waits");
+		}
 		auto prefs = o.Preferences();
 		prefs.displayName = UserName();
 		o.SetPreferences(prefs);
@@ -99,19 +106,52 @@ void Do(const native::Effect& effect) {
 	}
 }
 
+const char* OutcomeToken(room::Outcome outcome) {
+	switch (outcome) {
+	case room::Outcome::Side1: return "side1";
+	case room::Outcome::Side2: return "side2";
+	case room::Outcome::Draw: return "draw";
+	case room::Outcome::Abandoned: return "abandoned";
+	case room::Outcome::Failed: return "failed";
+	}
+	return "?";
+}
+
+// The glue's notes and its report to the room; with g_lock held.
+void FlushBattle() {
+	for (const std::string& note : g_battle.TakeNotes()) Log("%s", note.c_str());
+	if (const std::optional<room::BattleReport> r = g_battle.TakeReport())
+		if (room::Client* client = Room().Client()) {
+			client->Report(r->match, r->outcome, r->why);
+			Log("room: match %u result %s%s%s sent to the room", r->match, OutcomeToken(r->outcome), r->why.empty() ? "" : ": ",
+			    r->why.c_str());
+		}
+}
+
 void PumpLocked(const native::Inputs& in) {
 	ember::Online& room = Room();
-	room.Pump(GetTickCount(), in);
+	const DWORD now = GetTickCount();
+	room.Pump(now, in);
 	EmberNetClient& net = EmberNetClient::Get();
 	for (const room::Send& send : room.TakeSends()) net.SendLine(send.to, send.line.c_str());
+	if (const room::Client* client = room.Client()) g_battle.SetSelf(client->Self());
 	for (room::Event& e : room.TakeEvents()) {
 		if (e.kind == room::Event::Kind::Start) {
 			Log("room: match %u starts (%zu machines, %zu watching)", e.match.id, e.match.machines.size(), e.match.spectators.size());
-			g_matches.push_back(std::move(e.match));
+			g_battle.OnMatch(e.match, now);
+		} else if (e.kind == room::Event::Kind::Result) {
+			Log("room: match %u over: %s (winners %zu)%s%s", e.result.match, OutcomeToken(e.result.outcome), e.result.winners.size(),
+			    e.result.why.empty() ? "" : ", ", e.result.why.c_str());
 		} else if (e.kind == room::Event::Kind::Closed) {
 			Log("room: closed for this machine: %s", e.why.c_str());
 		}
 	}
+	{
+		const room::State* s = room.Client() ? room.Client()->Room() : nullptr;
+		g_battle.OnRoomMatch(s && s->phase == room::Phase::Playing && s->match ? &*s->match : nullptr);
+	}
+	g_battle.Tick(now);
+	FlushBattle();
 	// A room the host listed (Create's Public): the bridge's `!public` words, once seated.
 	static bool listed;
 	const room::State* s = room.Client() ? room.Client()->Room() : nullptr;
@@ -135,20 +175,47 @@ void Pump() {
 	PumpLocked(in);
 }
 
-std::optional<room::Match> TakeMatch() {
-	std::lock_guard<std::recursive_mutex> hold(g_lock);
-	if (g_matches.empty()) return std::nullopt;
-	room::Match match = std::move(g_matches.front());
-	g_matches.pop_front();
-	return match;
-}
-
 void Report(std::uint32_t match, room::Outcome outcome, const std::string& why) {
 	std::lock_guard<std::recursive_mutex> hold(g_lock);
 	if (room::Client* client = Room().Client()) client->Report(match, outcome, why);
 }
 
-bool Curtain() { return lobby::Walking(); }
+bool Curtain() { return lobby::Walking() || lobby::InEndless(); }
+
+bool LobbyFrame(const room::LobbyView& lobby) {
+	std::lock_guard<std::recursive_mutex> hold(g_lock);
+	g_battle.OnLobby(lobby, GetTickCount());
+	FlushBattle();
+	return g_battle.TakeReady();
+}
+
+void MemberLobby(int seat, bool here) {
+	std::lock_guard<std::recursive_mutex> hold(g_lock);
+	g_battle.OnMemberLobby(seat, here);
+}
+
+void BattlePlanned(int battle, const std::vector<room::PlannedMachine>& machines) {
+	std::lock_guard<std::recursive_mutex> hold(g_lock);
+	g_battle.OnBattlePlan(battle, machines);
+	FlushBattle();
+}
+
+void BattleOver(int battle, int winnerSide) {
+	std::lock_guard<std::recursive_mutex> hold(g_lock);
+	g_battle.OnBattleOver(battle, winnerSide);
+	FlushBattle();
+}
+
+void BattleCancelled(int battle, const std::string& why) {
+	std::lock_guard<std::recursive_mutex> hold(g_lock);
+	g_battle.OnBattleCancelled(battle, why);
+	FlushBattle();
+}
+
+std::vector<room::Fighter> OwnPicks() {
+	std::lock_guard<std::recursive_mutex> hold(g_lock);
+	return g_battle.Role() == room::BattleRole::Fighter ? g_battle.OwnPicks() : std::vector<room::Fighter>{};
+}
 
 void Frame() {
 	const native::Inputs in = Inputs();

@@ -40,6 +40,8 @@ bool Enabled(const char* env) { return !env || std::string_view(env) != "0"; }
 
 bool IsLobbyOpenLine(std::string_view text) { return text == kLobbyOpenLine; }
 
+int LobbyPresenceOf(std::string_view text) { return text == kLobbyHereLine ? 1 : text == kLobbyAwayLine ? 0 : -1; }
+
 const char* StageName(Stage stage) {
 	switch (stage) {
 	case Stage::Off: return "off";
@@ -74,7 +76,7 @@ void Flow::Leave() {
 	if (stage_ != Stage::Off) notes_.push_back(std::string("lobby: the room was left (") + StageName(stage_) + ")");
 	role_ = Role::None;
 	stage_ = Stage::Off;
-	hostLobbyOpen_ = false;
+	hostLobbyOpen_ = onLobby_ = false;
 	presses_.clear();
 }
 
@@ -159,6 +161,12 @@ const Row* Flow::OnFlowRow(std::string_view state, std::string_view kind, std::s
 		if (stage_ == Stage::Network) Go(Stage::Menu, now, "lobby: NetworkMode Init takes NM_OnlineBattle's row: the LIVE BATTLE menu is skipped");
 		return &kOnlineBattleEntry;
 	}
+	// The lobby's own screen inside its subtree: left for the select or the versus, back after each battle.
+	if (stage_ == Stage::InLobby) {
+		if (state == "EB_Lobby" && kind == "Transit") onLobby_ = false;
+		else if (Row3(state, kind, message, "EB_Battle", "Transit", "Next")) onLobby_ = true, lobbyAt_ = now;
+		else if (LeavesLobby(state, kind, message)) onLobby_ = false;
+	}
 	// The host left its lobby: it stops saying it is open (a guest's view of its own host is kept as it is).
 	if (stage_ == Stage::InLobby && role_ == Role::Host && LeavesLobby(state, kind, message)) {
 		Go(Stage::LeftLobby, now, std::string("lobby: the host left the Endless lobby (") + std::string(state) + " " + std::string(kind) +
@@ -168,6 +176,8 @@ const Row* Flow::OnFlowRow(std::string_view state, std::string_view kind, std::s
 	const bool lobbyBound = stage_ == Stage::Menu || stage_ == Stage::Issued || stage_ == Stage::Joining;
 	if (lobbyBound && Row3(state, kind, message, "EndlessBattle", "Launch", "Init")) {
 		Go(Stage::InLobby, now, std::string("lobby: in the Endless lobby as ") + RoleName(role_) + ", " + Seconds(now - armedAt_) + " after the room");
+		onLobby_ = true;
+		lobbyAt_ = now;
 		return nullptr;
 	}
 	if ((stage_ == Stage::Network || lobbyBound) && LeavesOnlineBattle(state, kind, message))
