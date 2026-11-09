@@ -1296,9 +1296,6 @@ struct OnlineNet {
 	int number = 0;      // the battle's I10 counter
 	int selfSeat = -1, portBase = 0;
 	bool failed = false; // no session for it (no seat, an invalid plan, GGPO refused) or a fighter was lost: local now
-	// The plan is ready and the session waits for the fighters' round trips measured since the battle began
-	// (BattleNet::FighterRttsFresh, at most kFreshRttWaitMs), so the delay is the battle's own link (DELAY).
-	bool awaitingRtt = false;
 	NetSession session;
 	net::WorstRiftTracker rift;
 	int spectatorFrame = 0;     // a spectator's frames played (GGPO saves no state there)
@@ -1312,7 +1309,7 @@ struct OnlineNet {
 	bool Finished() const { return g_battleNet.Teardown().Finished(); }
 	void Reset() {
 		session.Close();
-		active = failed = awaitingRtt = false;
+		active = failed = false;
 		number = spectatorFrame = stallsAtStart = refusedAtStart = deepest = 0;
 		selfSeat = -1;
 		portBase = 0;
@@ -2247,18 +2244,9 @@ int OnlineNetUpdate(void* systemPtr, System& system) {
 	PumpEmberNet();
 	if (!g_online.failed && !g_online.Finished() && !g_online.session.IsOpen() && g_online.selfSeat >= 0) {
 		const net::BattlePlan& plan = g_battleNet.Poll(GetTickCount());
-		bool decided = false;
-		if (g_battleNet.TakeDecided()) {
+		// A ready plan comes once the battle's round trips are in (or the wait is over); an invalid one fails now.
+		if (g_battleNet.TakeDecided(GetTickCount())) {
 			for (const std::string& line : plan.LogLines()) Log("%s", line.c_str());
-			g_online.awaitingRtt = plan.state == net::PlanState::Ready;
-			decided = !g_online.awaitingRtt; // an invalid plan fails now
-		}
-		// A ready plan opens its session once the battle's round trips are in (or the wait is over).
-		if (g_online.awaitingRtt && g_battleNet.FighterRttsFresh(GetTickCount())) {
-			g_online.awaitingRtt = false;
-			decided = true;
-		}
-		if (decided) {
 			const bool ready = plan.state == net::PlanState::Ready;
 			if (!ready || !OpenOnlineSession(plan)) {
 				g_online.failed = true;
