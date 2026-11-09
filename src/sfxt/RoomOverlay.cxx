@@ -73,6 +73,7 @@ native::Inputs NativeInputs() {
     const int count = (std::min)(net.Members(members, native::kMaxMembers), native::kMaxMembers);
     in.members.assign(members, members + (std::max)(count, 0));
     in.ticket = NetTicket();
+    in.codeNote = NetCodeNote();
     in.netStatus = NetStatus();
     if (!expiry::OnlineAllowed()) in.blocked = expiry::Reason();
     in.warning = expiry::Incompatible();

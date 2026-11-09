@@ -64,6 +64,7 @@ ui::NativeRoomView Room::View(const Inputs& in) const {
 	v.canOpen = in.blocked.empty();
 	v.canLeave = origin_ == Origin::Host || origin_ == Origin::Join;
 	v.code = v.isHost ? in.ticket : origin_ == Origin::Join ? code_ : std::string();
+	if (v.isHost && !v.code.empty()) v.codeNote = in.codeNote;
 	v.rooms = in.rooms;
 	v.listing = in.listing;
 	v.version = in.version;

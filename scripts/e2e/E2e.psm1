@@ -56,7 +56,11 @@ function Get-E2eInstanceEnv {
         # Bridge mode: the host's bridge hands out a ticket the guests start with (the host flow emits it).
         $values.SFXT_ROOM = if ($Instance -eq 0) { 'host' } else { 'join:${ticket}' }
         # On one PC the bridges meet on loopback only; across machines Iroh finds the way (LAN, else a relay).
+        # Across machines the host would also store a room code in the real service; no scenario joins by it (the
+        # guests take ${ticket}), so the code goes to a loopback port nothing answers on (the host prints
+        # CODE-ERROR short_unavailable and keeps retrying, harmlessly). A scenario's env can set it back.
         if (-not $Scenario['machines']) { $values.SFXT_BRIDGE_ARGS = '--local' }
+        else { $values.SFXT_SHORT_SERVICE = 'http://127.0.0.1:9/s/v1/' }
         $impair = Get-E2eMemberImpair $Cell $Instance
         if ($impair) {
             $values.SFXT_IMPAIR = $impair

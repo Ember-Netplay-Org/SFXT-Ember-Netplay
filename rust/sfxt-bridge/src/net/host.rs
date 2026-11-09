@@ -571,24 +571,13 @@ fn host_command(host: &Arc<Host>, line: &str) {
 }
 
 /// Host: a random short code for the ticket, stored again every RENEW while it hosts, each time
-/// with the endpoint's direct addresses as they are then (a ticket like the one printed).
+/// with the endpoint's direct addresses as they are then (a ticket like the one printed). A store
+/// that fails is tried again (`short::host_code`), so a busy service still gives the room its code.
+/// The ticket's interface snapshot blocks for some 15-20 ms (GetAdaptersAddresses on DEV), so it
+/// moves this worker's other tasks off first.
 async fn short_code(endpoint: Endpoint, slot: Arc<OnceLock<String>>) {
-    let code = short::random_code();
-    let keys = match short::derive(code.clone()).await {
-        Ok(keys) => keys,
-        Err(e) => return emit(&format!("CODE-ERROR {}", e.reason())),
-    };
-    loop {
-        let ticket = quic_link::ticket(&endpoint, false);
-        match short::publish(&keys, &ticket).await {
-            Ok(()) if slot.set(code.clone()).is_ok() => {
-                emit(&format!("CODE {}", short::display_code(&code)))
-            }
-            Err(e) if slot.get().is_none() => return emit(&format!("CODE-ERROR {}", e.reason())),
-            _ => {}
-        }
-        tokio::time::sleep(short::RENEW).await;
-    }
+    let ticket = || tokio::task::block_in_place(|| quic_link::ticket(&endpoint, false));
+    short::host_code(ticket, slot, emit, log).await
 }
 
 /// The host's short code and its public listing.

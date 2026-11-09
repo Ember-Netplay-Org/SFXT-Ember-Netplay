@@ -457,8 +457,8 @@ void RoomScreen::DrawOnline(const NativeRoomView& view, std::vector<NativeAction
     // The buttons and the room's words in one column; the members (in a room) or how it works (before) beside it.
     v2::Box column = body;
     // Narrow, the members go under the room panel (they are what the room is for) and how it works is left out. The
-    // panel's height: its title, the code, the hint and the line of buttons.
-    const float roomHeight = (52 + (view.code.empty() ? 0 : 66) + 38 + 52) * s;
+    // panel's height: its title, the code (and two lines on why it is a ticket), the hint and the line of buttons.
+    const float roomHeight = (52 + (view.code.empty() ? 0 : 66) + (view.codeNote.empty() ? 0 : 48) + 38 + 52) * s;
     const v2::Box side = !narrow ? v2::CutRight(column, (std::max)(360 * s, body.W() * .5f), 24 * s)
         : inRoom ? v2::CutBottom(column, (std::max)(0.f, column.H() - roomHeight - 16 * s), 16 * s) : v2::Box{};
     const auto drawButtons = [&](v2::Box& in) {
@@ -479,6 +479,8 @@ void RoomScreen::DrawOnline(const NativeRoomView& view, std::vector<NativeAction
             v2::CutTop(panel, 18 * s, 2 * s);
             v2::Text(d, panel.min, panel.W(), view.code, (shortCode ? 30 : 14) * s, c.text, HeadingFont());
             v2::CutTop(panel, (shortCode ? 36 : 20) * s, 10 * s);
+            // A host's long ticket: the code service refused or did not answer (the bridge keeps asking).
+            if (!view.codeNote.empty()) v2::CutTop(panel, v2::Paragraph(d, panel.min, panel.W(), view.codeNote, 13 * s, c.muted), 10 * s);
         }
         // What comes next is the game's: say it where the eye lands after the code.
         v2::Text(d, panel.min, panel.W(), view.hint, 17 * s, c.accent, HeadingFont());

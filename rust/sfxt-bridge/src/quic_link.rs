@@ -198,24 +198,145 @@ pub fn ticket(endpoint: &Endpoint, local: bool) -> String {
     } else {
         endpoint.addr().ip_addrs().copied().collect()
     };
-    format_ticket(&endpoint.id(), &addrs)
+    if local {
+        return format_ticket(&endpoint.id(), &addrs, |_| Place::Lan);
+    }
+    let places = Places::now();
+    format_ticket(&endpoint.id(), &addrs, |ip| places.of(ip))
 }
 
-/// `<node-id>[@<ip:port>,...]` with the addresses worth sharing, IPv4 first, at most
-/// MAX_TICKET_ADDRS. Only loopback and private ones (10/8, 172.16/12, 192.168/16, fc00::/7):
-/// a public address is left to Iroh, which (like its address lookup, which publishes the
-/// relay only) never hands it to someone who only holds the ticket or a short code from the
-/// public list; hole punching finds it once a guest connects. Link-local addresses need their
-/// interface's scope, which means nothing on the guest.
-pub fn format_ticket(id: &EndpointId, addrs: &[SocketAddr]) -> String {
+/// Where an address of this machine sits, best first: the ticket lists them in this order so a
+/// guest (and whoever reads the ticket) meets the LAN address before a WSL, Hyper-V or VPN
+/// adapter's (172.28.176.1 on DEV, 2026-11-09).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Place {
+    /// On the interface that holds the default route (not a tunnel).
+    DefaultRoute,
+    /// Any other interface, or one the snapshot does not know.
+    Lan,
+    /// A virtual switch (WSL, Hyper-V, VMware, VirtualBox, Docker) without the default route,
+    /// or a tunnel or VPN adapter.
+    Virtual,
+    Loopback,
+}
+
+/// A snapshot of this machine's interfaces (netdev, GetAdaptersAddresses on Windows), taken
+/// each time a ticket is made.
+pub struct Places(Vec<(std::net::IpAddr, Place)>);
+
+impl Places {
+    pub fn now() -> Places {
+        let mut all = Vec::new();
+        for iface in netdev::get_interfaces() {
+            let names = [
+                Some(iface.name.as_str()),
+                iface.friendly_name.as_deref(),
+                iface.description.as_deref(),
+            ];
+            let place = interface_place(
+                &names.iter().flatten().copied().collect::<Vec<_>>(),
+                iface.if_type,
+                iface.default,
+            );
+            all.extend(
+                iface
+                    .ipv4
+                    .iter()
+                    .map(|net| (std::net::IpAddr::V4(net.addr()), place)),
+            );
+            all.extend(
+                iface
+                    .ipv6
+                    .iter()
+                    .map(|net| (std::net::IpAddr::V6(net.addr()), place)),
+            );
+        }
+        Places(all)
+    }
+
+    pub fn of(&self, ip: std::net::IpAddr) -> Place {
+        if ip.is_loopback() {
+            return Place::Loopback;
+        }
+        self.0
+            .iter()
+            .find(|(known, _)| *known == ip)
+            .map_or(Place::Lan, |(_, place)| *place)
+    }
+}
+
+/// An interface's place from its names (system name, friendly name, description), its type and
+/// whether it holds the default route. A tunnel stays Virtual even with the default route (a
+/// full-tunnel VPN: a LAN guest cannot reach its address); a virtual switch that holds the
+/// default route carries the LAN (Hyper-V's external switch) and counts as the default route.
+pub fn interface_place(
+    names: &[&str],
+    kind: netdev::interface::types::InterfaceType,
+    default: bool,
+) -> Place {
+    use netdev::interface::types::InterfaceType as T;
+    const TUNNELS: &[&str] = &[
+        "vpn",
+        "tunnel",
+        "wireguard",
+        "wintun",
+        "tap-windows",
+        "openvpn",
+        "tailscale",
+        "zerotier",
+        "hamachi",
+        "nordlynx",
+        "radmin",
+    ];
+    const SWITCHES: &[&str] = &[
+        "wsl",
+        "hyper-v",
+        "vethernet",
+        "virtual",
+        "vmware",
+        "virtualbox",
+        "vbox",
+        "docker",
+        "loopback",
+    ];
+    let lower: Vec<String> = names.iter().map(|n| n.to_ascii_lowercase()).collect();
+    let has = |words: &[&str]| lower.iter().any(|n| words.iter().any(|w| n.contains(w)));
+    if matches!(kind, T::Loopback) {
+        Place::Loopback
+    } else if matches!(kind, T::Tunnel | T::Ppp) || has(TUNNELS) {
+        Place::Virtual
+    } else if default {
+        Place::DefaultRoute
+    } else if matches!(kind, T::ProprietaryVirtual) || has(SWITCHES) {
+        Place::Virtual
+    } else {
+        Place::Lan
+    }
+}
+
+/// `<node-id>[@<ip:port>,...]` with the addresses worth sharing, at most MAX_TICKET_ADDRS, in
+/// this order: the IPv4 then the IPv6 ones of real interfaces (the default route's first), then
+/// the virtual and loopback ones, IPv4 first (`place`). Only loopback and private ones (10/8,
+/// 172.16/12, 192.168/16, fc00::/7): a public address is left to Iroh, which (like its address
+/// lookup, which publishes the relay only) never hands it to someone who only holds the ticket
+/// or a short code from the public list; hole punching finds it once a guest connects.
+/// Link-local addresses need their interface's scope, which means nothing on the guest.
+pub fn format_ticket(
+    id: &EndpointId,
+    addrs: &[SocketAddr],
+    place: impl Fn(std::net::IpAddr) -> Place,
+) -> String {
     let mut usable: Vec<SocketAddr> = Vec::new();
     for a in addrs {
         if a.port() != 0 && shareable(a.ip()) && !usable.contains(a) {
             usable.push(*a);
         }
     }
-    // Stable: the endpoint's own order inside each family.
-    usable.sort_by_key(SocketAddr::is_ipv6);
+    // Stable: the endpoint's own order among equals.
+    usable.sort_by_key(|a| {
+        let p = place(a.ip());
+        (p >= Place::Virtual, a.is_ipv6(), p)
+    });
     usable.truncate(MAX_TICKET_ADDRS);
     if usable.is_empty() {
         return id.to_string();
@@ -589,8 +710,10 @@ mod tests {
     fn a_ticket_carries_the_private_addresses_ipv4_first() {
         let id = iroh::SecretKey::from_bytes(&[7; 32]).public();
         let a = |s: &str| s.parse::<SocketAddr>().unwrap();
+        // No interface known: every address is Lan but loopback, which goes last.
+        let none = Places(Vec::new());
         assert_eq!(
-            format_ticket(&id, &[]),
+            format_ticket(&id, &[], |ip| none.of(ip)),
             id.to_string(),
             "no address: the id alone"
         );
@@ -607,14 +730,14 @@ mod tests {
             a("172.20.1.2:4000"),
             a("127.0.0.1:5000"),
         ];
-        let t = format_ticket(&id, &addrs);
+        let t = format_ticket(&id, &addrs, |ip| none.of(ip));
         assert_eq!(
             t,
-            format!("{id}@192.168.0.57:4000,172.20.1.2:4000,127.0.0.1:5000,[fd12:3456::5]:4001"),
+            format!("{id}@192.168.0.57:4000,172.20.1.2:4000,[fd12:3456::5]:4001,127.0.0.1:5000"),
             "no public, link-local, unspecified or port-0 address, no repeat"
         );
         assert_eq!(
-            format_ticket(&id, &[a("81.82.83.84:61000")]),
+            format_ticket(&id, &[a("81.82.83.84:61000")], |ip| none.of(ip)),
             id.to_string()
         );
         let back = parse_ticket(&t).unwrap();
@@ -626,7 +749,7 @@ mod tests {
         let many: Vec<SocketAddr> = (1..=20)
             .map(|n| a(&format!("[fdff:ffff:ffff:ffff:ffff:ffff:ffff:{n:x}]:65535")))
             .collect();
-        let t = format_ticket(&id, &many);
+        let t = format_ticket(&id, &many, |ip| none.of(ip));
         assert_eq!(
             parse_ticket(&t).unwrap().ip_addrs().count(),
             MAX_TICKET_ADDRS
@@ -636,5 +759,123 @@ mod tests {
             "fits the sidecar's ticket buffer: {}",
             t.len()
         );
+    }
+
+    #[test]
+    fn the_default_route_comes_first_and_virtual_adapters_last() {
+        use netdev::interface::types::InterfaceType as T;
+        let id = iroh::SecretKey::from_bytes(&[7; 32]).public();
+        let a = |s: &str| s.parse::<SocketAddr>().unwrap();
+        let ip = |s: &str| s.parse::<std::net::IpAddr>().unwrap();
+        // DEV on 2026-11-09: the WSL switch listed first, the LAN adapter with the default route second.
+        let wsl = interface_place(
+            &[
+                "{5C0F...}",
+                "vEthernet (WSL (Hyper-V firewall))",
+                "Hyper-V Virtual Ethernet Adapter",
+            ],
+            T::Ethernet,
+            false,
+        );
+        let lan = interface_place(
+            &[
+                "{9A1B...}",
+                "Ethernet",
+                "Intel(R) Ethernet Controller I225-V",
+            ],
+            T::Ethernet,
+            true,
+        );
+        let wifi = interface_place(
+            &["{77AA...}", "Wi-Fi", "Intel(R) Wi-Fi 6E AX211"],
+            T::Wireless80211,
+            false,
+        );
+        let vpn = interface_place(&["{0101...}", "Corp", "WireGuard Tunnel"], T::Unknown, true);
+        let external = interface_place(
+            &[
+                "{4242...}",
+                "vEthernet (External)",
+                "Hyper-V Virtual Ethernet Adapter",
+            ],
+            T::Ethernet,
+            true,
+        );
+        assert_eq!(
+            (wsl, lan, wifi, vpn, external),
+            (
+                Place::Virtual,
+                Place::DefaultRoute,
+                Place::Lan,
+                Place::Virtual,
+                Place::DefaultRoute
+            )
+        );
+        assert_eq!(
+            interface_place(&["Loopback Pseudo-Interface 1"], T::Loopback, false),
+            Place::Loopback
+        );
+        assert_eq!(interface_place(&["ppp0"], T::Ppp, false), Place::Virtual);
+        assert_eq!(
+            interface_place(
+                &[
+                    "{...}",
+                    "VirtualBox Host-Only Network",
+                    "VirtualBox Host-Only Ethernet Adapter"
+                ],
+                T::Ethernet,
+                false
+            ),
+            Place::Virtual
+        );
+
+        let places = Places(vec![
+            (ip("172.28.176.1"), wsl),
+            (ip("192.168.0.57"), lan),
+            (ip("10.5.0.2"), vpn),
+            (ip("192.168.1.20"), wifi),
+            (ip("fd00::57"), lan),
+            (ip("fd15::1"), wsl),
+        ]);
+        let addrs = [
+            a("172.28.176.1:50830"),
+            a("[fd15::1]:50830"),
+            a("10.5.0.2:50830"),
+            a("192.168.1.20:50830"),
+            a("127.0.0.1:50830"),
+            a("[fd00::57]:50830"),
+            a("192.168.0.57:50830"),
+            a("192.168.7.7:50830"),
+        ];
+        assert_eq!(
+            format_ticket(&id, &addrs, |i| places.of(i)),
+            format!(
+                "{id}@192.168.0.57:50830,192.168.1.20:50830,192.168.7.7:50830,[fd00::57]:50830,\
+                 172.28.176.1:50830,10.5.0.2:50830,127.0.0.1:50830,[fd15::1]:50830"
+            ),
+            "the default route, then the other real interfaces (an unknown one among them), IPv6 after IPv4, then the \
+             virtual ones and loopback"
+        );
+        // Past MAX_TICKET_ADDRS the virtual ones are what falls off.
+        let mut many: Vec<SocketAddr> = (1..=8).map(|n| a(&format!("172.28.176.{n}:1"))).collect();
+        many.push(a("192.168.0.57:1"));
+        let virt = Places(
+            many.iter()
+                .take(8)
+                .map(|s| (s.ip(), Place::Virtual))
+                .collect(),
+        );
+        let t = format_ticket(&id, &many, |i| virt.of(i));
+        assert!(
+            t.starts_with(&format!("{id}@192.168.0.57:1,")) && !t.contains("172.28.176.8:1"),
+            "{t}"
+        );
+    }
+
+    #[test]
+    fn this_machine_has_a_snapshot() {
+        // Whatever this PC's adapters are, the snapshot runs and loopback is loopback.
+        let places = Places::now();
+        assert_eq!(places.of("127.0.0.1".parse().unwrap()), Place::Loopback);
     }
 }
