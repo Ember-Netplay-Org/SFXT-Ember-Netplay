@@ -10,7 +10,6 @@
 
 #include <sentry.h>
 
-#include "Hitch.hxx"
 #include "Sfxt.hxx"
 
 namespace sfxt::reports {
@@ -134,7 +133,6 @@ void Install(const char* release) {
 // A report reads the whole log (up to kLogMax) and builds its event: on the log's thread (HITCH), once the lines
 // logged before it are on disk, never on the game thread that found the problem (a desync, a room match's end).
 void Problem(const char* kind, const std::string& text) {
-	const hitch::Timer timer(net::FramePart::Report);
 	if (g_on) PostLogJob([kind = std::string(kind), text, log = g_dir + L"sfxt.log"] { Send(kind.c_str(), text, log); });
 }
 

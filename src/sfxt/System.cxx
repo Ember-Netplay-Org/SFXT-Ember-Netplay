@@ -304,10 +304,10 @@ void WriteStateDump(const wchar_t* name, const std::vector<System::ObjectState>&
 		text += ClassName(s.object);
 		text += ' ';
 		for (BYTE b : s.bytes) text += digits[b >> 4], text += digits[b & 15];
-		text += "\r\n"; // as the text-mode FILE wrote it
+		text += '\n';
 	}
 	PostLogJob([path = std::move(path), text = std::move(text)] {
-		if (FILE* f = _wfopen(path.c_str(), L"wb")) {
+		if (FILE* f = _wfopen(path.c_str(), L"w")) { // text mode: CRLF on disk, as before
 			fwrite(text.data(), 1, text.size(), f);
 			fclose(f);
 		}
