@@ -500,20 +500,7 @@ pub async fn main(args: &[String]) -> Result<(), Box<dyn Error>> {
         next_client: AtomicU64::new(1),
     });
     emit(&format!("LINK {}", server.port));
-    let probes = hub.clone();
-    tokio::spawn(async move {
-        let mut every = tokio::time::interval(probe::PROBE_EVERY);
-        every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        let mut n = 0u64;
-        loop {
-            every.tick().await;
-            probes.probe_tick();
-            n += 1;
-            if n.is_multiple_of(4) {
-                probes.report();
-            }
-        }
-    });
+    probe::spawn_probes(hub.clone(), Hub::probe_tick, Hub::report);
 
     let tcp = server.tcp;
     let accept = hub.clone();

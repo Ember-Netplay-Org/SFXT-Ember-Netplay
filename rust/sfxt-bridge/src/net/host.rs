@@ -602,15 +602,7 @@ pub(super) async fn host(args: NetArgs) -> Result<(), Box<dyn Error>> {
             });
         }
     });
-    let h = host.clone();
-    tokio::spawn(async move {
-        let mut tick = tokio::time::interval(Duration::from_secs(1));
-        loop {
-            tick.tick().await;
-            h.measure();
-        }
-    });
-    spawn_probes(host.clone(), Host::probe_tick, |_| {});
+    spawn_probes(host.clone(), Host::probe_tick, Host::measure);
 
     let lister = Lister::new(host.clone(), code);
     control_loop(|line| host_command(&host, line), lister).await;
