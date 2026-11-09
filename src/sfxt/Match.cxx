@@ -949,10 +949,10 @@ bool LooksLikeCode(const BYTE* info) {
 	return true;
 }
 
-void __fastcall OnlinePickHook(BYTE* listener, void* edx, int slot) {
+// The room's pick into one local slot's Info of the online select (event: the CharaSelectEvent).
+void RoomPickInto(BYTE* event, int slot) {
 	const std::vector<room::Fighter> picks = slot >= 0 && slot < 4 ? roomlink::OwnPicks() : std::vector<room::Fighter>{};
 	if (!picks.empty()) {
-		BYTE* event = listener - kPickEvent;
 		BYTE* slots = *reinterpret_cast<BYTE**>(event + kPickSlots);
 		BYTE* entry = slots ? *reinterpret_cast<BYTE**>(slots + kPickSlotStride * slot + kPickSlotEntry) : nullptr;
 		BYTE* info = entry ? entry + kPickSlotInfo : nullptr;
@@ -967,7 +967,38 @@ void __fastcall OnlinePickHook(BYTE* listener, void* edx, int slot) {
 			if (f.colour) *reinterpret_cast<int*>(info + kColour) = f.colour;
 		}
 	}
+}
+
+void __fastcall OnlinePickHook(BYTE* listener, void* edx, int slot) {
+	RoomPickInto(listener - kPickEvent, slot);
 	g_onlinePick(listener, edx, slot);
+}
+
+// The timer's decide (OnlineBuild::onlineSlotDecide, usercall: edi the slot, the event pushed): the same, from a thunk
+// that keeps every register for the game's code.
+uintptr_t g_slotDecide;
+void __cdecl SlotDecided(BYTE* event, int slot) {
+	const OnlineBuild* online = FindOnlineBuild(g_build->name);
+	if (!event || *reinterpret_cast<uintptr_t*>(event) != Rebase(online->charaSelectEventVftable)) {
+		static bool logged;
+		if (!logged) Log("match: online select decide: not the expected event (vftable), the game's own pick goes");
+		logged = true;
+		return;
+	}
+	RoomPickInto(event, slot);
+}
+__declspec(naked) void SlotDecideHook() {
+	__asm {
+		pushad
+		pushfd
+		push edi                  ; the slot
+		push dword ptr [esp + 44] ; the event: past pushad (32), pushfd (4), the slot (4) and the return address (4)
+		call SlotDecided
+		add esp, 8
+		popfd
+		popad
+		jmp dword ptr [g_slotDecide]
+	}
 }
 
 void AttachOnlinePicks() {
@@ -975,6 +1006,10 @@ void AttachOnlinePicks() {
 	if (!online || !online->onlinePickDecide) return;
 	g_onlinePick = reinterpret_cast<OnlinePickFn>(Rebase(online->onlinePickDecide));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_onlinePick), reinterpret_cast<PVOID>(OnlinePickHook));
+	if (online->onlineSlotDecide && online->charaSelectEventVftable) {
+		g_slotDecide = Rebase(online->onlineSlotDecide);
+		DetourAttach(reinterpret_cast<PVOID*>(&g_slotDecide), reinterpret_cast<PVOID>(SlotDecideHook));
+	}
 }
 
 void AttachFastBoot() {

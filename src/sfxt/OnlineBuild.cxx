@@ -54,12 +54,15 @@ namespace {
 // 0xE0F9F8, at +0x84) vf0 0xAA91D0 is the menu's Ready (0xAB4B40 calls it with nothing pushed), which sends the
 // session's Ready (vf26) only when 0xAA8380 finds this machine among the lobby's competitors (+0x8E0). The lobby pairs
 // the first two units of its queue (0xBAD270, member order; the loser is requeued at the back after a battle, 0xA9A790)
-// and a not-Ready side is requeued after a 1500-frame countdown. Static only. Steam: 0.
+// and a not-Ready side is requeued after a 1500-frame countdown. The select's timer (task at +0xB8, 0xAAE310) ends in
+// its IListener vf14 0xAB0410, which decides the slot under the cursor through 0xAB0380 (usercall, edi the slot, the
+// event pushed); the test PC run 20261109-2340-room-battle r1 never reached vf6 (the timer picked every slot). Static
+// only. Steam: 0.
 constexpr OnlineBuild kOnlineBuilds[] = {
 	{"Steam", 0x56CB04, 0x56CB09, 0x7FE4F9, 0xE3EFEC, 0x828230, 0x8287F0, 0x827900, 0x11C7814, 0x9FBFD0, 0x9FC83F, 0x9E4C60, 0x7CE650,
-	 0x7A5C90, 0, 0, 0, 0, 0x11CD638, 0xE4047C, 0xE4AB44, 0xE3F32C, 0x4168A0, 0x9F7190, 0, 0, 0},
+	 0x7A5C90, 0, 0, 0, 0, 0x11CD638, 0xE4047C, 0xE4AB44, 0xE3F32C, 0x4168A0, 0x9F7190, 0, 0, 0, 0, 0},
 	{"Community Fix v1.1", 0x56C654, 0x56C659, 0x7F92F9, 0xE39FBC, 0x823040, 0x823600, 0x822710, 0x11C1614, 0x9F7870, 0x9F80DF,
-	 0x9E03A0, 0x7C9A40, 0x7A5420, 0xA84170, 0xE11574, 0x4089B0, 0xAF6960, 0x11C7430, 0xE3B44C, 0xE4599C, 0xE3A2FC, 0x40C6B0, 0x9F2A30, 0xAB1640, 0xAAA3F0, 0xE0F9F8},
+	 0x9E03A0, 0x7C9A40, 0x7A5420, 0xA84170, 0xE11574, 0x4089B0, 0xAF6960, 0x11C7430, 0xE3B44C, 0xE4599C, 0xE3A2FC, 0x40C6B0, 0x9F2A30, 0xAB1640, 0xAAA3F0, 0xE0F9F8, 0xAB0380, 0xE0F52C},
 };
 
 } // namespace

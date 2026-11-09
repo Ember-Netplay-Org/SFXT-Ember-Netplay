@@ -55,6 +55,9 @@ struct OnlineBuild {
 	// lobby is up, until the host's fight start) and the vftable of its IListener at LobbyEvent+0x84 (vf0 Ready, thiscall,
 	// no arguments: what the lobby menu's Ready calls; it sends only while this machine is one of the lobby's next two).
 	uintptr_t lobbyMainTask, lobbyListenerVftable;
+	// ROOM-BATTLE: the online select's decide of one local slot (usercall: edi the slot, the CharaSelectEvent pushed),
+	// which its timer's vf14 calls with the cursor's pick, and CharaSelectEvent's primary vftable (to check the event).
+	uintptr_t onlineSlotDecide, charaSelectEventVftable;
 };
 
 // The row for a Build::name, or null for a build without one (then the sidecar patches nothing for online play).

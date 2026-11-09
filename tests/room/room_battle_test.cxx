@@ -125,7 +125,7 @@ void TwoMembersPlayTwoMatches() {
 	CHECK(!r.Glue(0).WantsReady());
 	CHECK((r.AllInLobby() == std::vector<int>{0, 1}));
 	// The game put the room's P1 (seat 0) on its side 1: its side-0 win is seat 1's, the room's side 2.
-	r.Battle(1, {{1, 0x3}, {0, 0xC}}, 0);
+	r.Battle(1, {{1, 0x1}, {0, 0x2}}, 0);
 	CHECK(r.Now().last && r.Now().last->outcome == Outcome::Side2);
 	CHECK((r.Now().last->winners == std::vector<int>{1}));
 	CHECK(r.Now().phase == Phase::Lobby);
@@ -133,7 +133,7 @@ void TwoMembersPlayTwoMatches() {
 	r.ReadyAndStart();
 	CHECK(r.Glue(0).Current() && r.Glue(0).Current()->id == 2);
 	CHECK((r.AllInLobby() == std::vector<int>{0, 1}));
-	r.Battle(2, {{0, 0x3}, {1, 0xC}}, 0);
+	r.Battle(2, {{0, 0x1}, {1, 0x2}}, 0);
 	CHECK(r.Now().last->outcome == Outcome::Side1);
 	CHECK_EQ(r.Now().Find(0)->wins, 1);
 	CHECK_EQ(r.Now().Find(1)->wins, 1);
@@ -156,7 +156,7 @@ void ThreeMembersWinnerStays() {
 	// Only the fighters press it, never the watcher.
 	CHECK((r.AllInLobby() == std::vector<int>{0, 1}));
 	// Seat 1 wins (the game's side 1 is the room's P2): winner stays, the host goes to the line, seat 2 sits.
-	r.Battle(1, {{0, 0x3}, {1, 0xC}}, 1);
+	r.Battle(1, {{0, 0x1}, {1, 0x2}}, 1);
 	CHECK(r.Now().last->outcome == Outcome::Side2);
 	CHECK_EQ(r.Now().table.seats[0], 2);
 	CHECK_EQ(r.Now().table.seats[1], 1);
@@ -167,7 +167,7 @@ void ThreeMembersWinnerStays() {
 	CHECK(r.Glue(0).Role() == BattleRole::Watcher);
 	CHECK((r.AllInLobby() == std::vector<int>{1, 2}));
 	// Seat 2 wins on its P1 side: seat 1 goes to the line, the host sits again.
-	r.Battle(2, {{2, 0x3}, {1, 0xC}}, 0);
+	r.Battle(2, {{2, 0x1}, {1, 0x2}}, 0);
 	CHECK(r.Now().last->outcome == Outcome::Side1);
 	CHECK((r.Now().last->winners == std::vector<int>{2}));
 	CHECK_EQ(r.Now().table.seats[0], 2);
@@ -187,7 +187,7 @@ void FourMembersRotateThroughTheLine() {
 		CHECK((r.AllInLobby() == Fighters(m)));
 		// The room's P1 always wins (the game's side 0 here): it stays.
 		const int p1 = m.slots[0].member, p2 = m.slots[2].member;
-		r.Battle(match, {{p1, 0x3}, {p2, 0xC}}, 0);
+		r.Battle(match, {{p1, 0x1}, {p2, 0x2}}, 0);
 		CHECK(r.Now().last->outcome == Outcome::Side1);
 	}
 	// Winner stays (seat 0 on P1), the challengers come in line order: 1, then 2, then 3, then 1 again.
@@ -224,7 +224,7 @@ void OtherFightersFail() {
 	r.ReadyAndStart();
 	r.AllInLobby();
 	// The game paired seat 0 with the waiting seat 2: not the room's match.
-	for (int seat : {0, 1, 2}) r.Glue(seat).OnBattlePlan(1, {{0, 0x3}, {2, 0xC}});
+	for (int seat : {0, 1, 2}) r.Glue(seat).OnBattlePlan(1, {{0, 0x1}, {2, 0x2}});
 	const std::optional<BattleReport> report = r.Glue(0).TakeReport();
 	CHECK(report && report->outcome == Outcome::Failed && report->why == kWhyOtherFighters);
 	CHECK(!r.Glue(2).TakeReport());
@@ -236,7 +236,7 @@ void MemberLeavesMidMatch() {
 	Room r(3);
 	r.ReadyAndStart();
 	r.AllInLobby();
-	for (int seat : {0, 1, 2}) r.Glue(seat).OnBattlePlan(1, {{0, 0x3}, {1, 0xC}});
+	for (int seat : {0, 1, 2}) r.Glue(seat).OnBattlePlan(1, {{0, 0x1}, {1, 0x2}});
 	CHECK(r.Glue(0).InBattle());
 	// Fighter 1's seat goes down mid-battle: the host abandons the match, every machine drops it, nobody reports.
 	r.Drop(1);
@@ -278,7 +278,7 @@ void NoBattleFails() {
 	CHECK(report && report->outcome == Outcome::Failed && report->why == kWhyNoBattle);
 	r.Glue(1).TakeReport();
 	CHECK(r.Glue(0).Current());
-	r.Glue(0).OnBattlePlan(1, {{0, 0x3}, {1, 0xC}}); // too late: it is over here
+	r.Glue(0).OnBattlePlan(1, {{0, 0x1}, {1, 0x2}}); // too late: it is over here
 	CHECK(!r.Glue(0).InBattle());
 }
 
@@ -294,20 +294,35 @@ void ReadyHeldUntilTheBattle() {
 	CHECK(!r.Glue(0).WantsReady());
 	r.Glue(0).OnLobby(true);
 	CHECK(r.Glue(0).WantsReady());
-	r.Glue(0).OnBattlePlan(1, {{0, 0x3}, {1, 0xC}});
+	r.Glue(0).OnBattlePlan(1, {{0, 0x1}, {1, 0x2}});
 	CHECK(!r.Glue(0).WantsReady());
 	r.Glue(0).OnLobby(true);
 	CHECK(!r.Glue(0).WantsReady());
 }
+// The game's slots to its sides: two slots (online 1v1, one human a side) or four (slots 0-1 side 0, 2-3 side 1).
+void SlotSides() {
+	CHECK_EQ(SideOfSlot(0, 0x3), 0);
+	CHECK_EQ(SideOfSlot(1, 0x3), 1);
+	CHECK_EQ(SideOfSlot(1, 0xF), 0);
+	CHECK_EQ(SideOfSlot(2, 0xF), 1);
+	CHECK_EQ(SideOfSlot(3, 0xF), 1);
+	// A four-slot plan: the room's P2 owns 0-1, its P1 2-3; the game's side 1 winning is the room's side 1.
+	Room r(2);
+	r.ReadyAndStart();
+	r.AllInLobby();
+	r.Battle(1, {{1, 0x3}, {0, 0xC}}, 1);
+	CHECK(r.Now().last->outcome == Outcome::Side1);
+}
+
 void DrawAndUnknownSide() {
 	Room r(2);
 	r.ReadyAndStart();
 	r.AllInLobby();
-	r.Battle(1, {{0, 0x3}, {1, 0xC}}, -1);
+	r.Battle(1, {{0, 0x1}, {1, 0x2}}, -1);
 	CHECK(r.Now().last->outcome == Outcome::Draw);
 	r.ReadyAndStart();
 	r.AllInLobby();
-	r.Battle(2, {{0, 0x3}}, 1); // nobody owned the winning side in the plan
+	r.Battle(2, {{0, 0x1}}, 1); // nobody owned the winning side in the plan
 	CHECK(r.Now().last->outcome == Outcome::Failed); // the plan had other fighters than the match: failed first
 }
 
@@ -324,6 +339,7 @@ int main() {
 	NoBattleFails();
 	ReadyHeldUntilTheBattle();
 	DrawAndUnknownSide();
+	SlotSides();
 	std::puts("room battle: ok");
 	return 0;
 }
