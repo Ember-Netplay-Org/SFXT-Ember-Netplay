@@ -13,6 +13,11 @@ Owner's rule: single-game runs go to the test PC (skill sfxt-testpc); DEV (this 
 - Each instance runs from a junction copy: `D:\sfxt-re\tmp\e2e\inst<N>\` with junctions to `archive`, `patch`, `resource`, `stream` and copies of the small root files (see `D:\sfxt-re\Run-Sfxt.ps1` for the method), so logs/saves/configs stay apart. Saves: `docs/design/online/SAVES.md` (RX3) for the per-instance recipe.
 - The harness is `scripts/e2e/Invoke-E2e.ps1` (E2H); prefer it over hand runs once it exists.
 
+## Several games on the test PC (the usual multi-instance run)
+- `scripts\e2e\Invoke-E2e.ps1 -Scenario testpc-2|testpc-3|testpc-4 [-Cell clean|hub-1way-100|hub-seats] -Package dist\sfxt-ember-<v>.zip -OutDir D:\sfxt-re\tmp\e2e-runs\<stamp>-testpc<n>`: 2-4 games on the test PC alone, each in its own game copy (`E:\GAMES\sfxt-bin\inst<n>`), windowed and tiled, through a hub there with impairment per destination seat. Recipe and clean-up: skill sfxt-testpc, "2 to 4 games on the test PC alone".
+- Flows (hub: no bridge ticket, so not `host-two`): `host-room2|3|4` (create, wait for the joins, Ready), `guest-room` (seat 1: join, Ready, fight), `waiter-room` (seats 2-3: join, no Ready, watch). Run 20261109-1414-testpc4 r2: the Endless lobby goes on once two members are Ready; all members go to character select and the others watch the battle as GGPO spectators (`e2e: battle 1 start: members 4 machines 0,1 spectators 2,3`). `roleFlows` in matrix.json gives a role its own flows. Hub instances walk to the lobby through FLOW because `SFXT_SEAT` arms it (seat 0 host).
+- Judge as below; with the hub, `hub.log` STATS answer for the impairment (a rule for one seat is info, not a band).
+
 ## Driving the game
 - `SFXT_PRESS=1`: write a hex mask to `%APPDATA%\sfxt\press.txt` (per instance: the instance's APPDATA override) and the sidecar presses it on pad 0 for 6 frames. Bits: up 1, down 2, left 4, right 8, confirm 0x40, back 0x80, Start 0x4000. The title screen needs Start (0x4000), not confirm.
 - Main menu default cursor is Arcade; Versus is one down; the online item is two down.

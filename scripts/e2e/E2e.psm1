@@ -131,7 +131,10 @@ function Resolve-E2ePlan {
     # @() outside the if: an if's value of one machine would unroll to a bare string (lobby-pc).
     $machines = @(if ($sc['machines']) { $sc.machines } else { $roles | ForEach-Object { 'dev' } })
     if ($machines.Count -ne $roles.Count) { throw "scenario '$Scenario': one machine per role" }
-    if ($sc['machines'] -and $sc.transport -ne 'bridge') { throw "scenario '$Scenario': instances on several machines need bridges" }
+    # A hub serves one machine's loopback: every instance on the same machine (the hub runs there, TestPc.psm1 when that
+    # is not this PC). Across machines the instances need bridges.
+    $oneMachine = @($machines | Sort-Object -Unique).Count -eq 1
+    if ($sc['machines'] -and $sc.transport -ne 'bridge' -and -not $oneMachine) { throw "scenario '$Scenario': instances on several machines need bridges" }
     $instances = for ($i = 0; $i -lt $roles.Count; $i++) {
         $remote = $null
         if ($machines[$i] -ne 'dev') {
@@ -145,6 +148,17 @@ function Resolve-E2ePlan {
                 # LAN and every packet would go by an Iroh relay. Data, tools and the run's logs stay per run.
                 run = $remoteRun; bin = Join-Path $mc.binRoot "e2e\bin\i$i"; data = Join-Path $remoteRun "i$i\data"; tools = Join-Path $remoteRun "i$i\tools"
             }
+            # Several games on one machine: each in its own game copy (matrix.json machines.<m>.instances), its window at
+            # its own place on that desktop. The copy is made on the first run (Test-E2eRemotePreflight).
+            $slot = @($machines[0..$i] | Where-Object { $_ -eq $machines[$i] }).Count - 1
+            if (@($machines | Where-Object { $_ -eq $machines[$i] }).Count -gt 1) {
+                if (-not $mc['instances']) { throw "scenario '$Scenario': several games on '$($machines[$i])', whose matrix.json entry has no instances block" }
+                $ic = $mc.instances
+                $remote.gameDir = $ic.gameDir.Replace('{n}', "$slot")
+                $remote.gameSource = $ic.source
+                $t = $ic.tile
+                $remote.tile = @((($slot % $t.columns) * $t.width), ([math]::Floor($slot / $t.columns) * $t.height), $t.width, $t.height)
+            }
         }
         $dataDir = if ($remote) { $remote.data } else { Join-Path $Run "i$i\data" }
         [ordered]@{
@@ -154,7 +168,8 @@ function Resolve-E2ePlan {
             machine = $machines[$i]
             remote = $remote
             portBase = Get-E2ePortBase $Matrix $i
-            flows = @($sc.flows | ForEach-Object { "$($roles[$i])-$_.flow" })
+            # roleFlows: a role's own flow names (testpc-4: the host waits for three guests, every guest runs one flow).
+            flows = @($(if ($sc['roleFlows'] -and $sc.roleFlows[$roles[$i]]) { $sc.roleFlows[$roles[$i]] } else { $sc.flows }) | ForEach-Object { "$($roles[$i])-$_.flow" })
             env = Get-E2eInstanceEnv $Matrix $sc $c $i $Run $ExtraEnv $dataDir
         }
     }
@@ -163,6 +178,17 @@ function Resolve-E2ePlan {
         $hubArgs = @('hub', '--link', "$($Matrix.ports.hubLink)")
         if ($c['impair']) { $hubArgs += '--impair', [string]$c['impair'], '--seed', "$($c['seed'])" }
         $hub = [ordered]@{ link = $Matrix.ports.hubLink; args = $hubArgs }
+        # The games' machine runs it: from instance 0's package there, its log in the remote run folder.
+        $r0 = @($instances)[0]['remote']
+        if ($r0) {
+            $hub.remote = [ordered]@{ machine = $r0.machine; ssh = $r0.ssh; user = $r0.user; run = $r0.run
+                exe = Join-Path $r0.bin $script:BridgeExe; log = Join-Path $r0.run 'hub.log'; tools = $r0.tools }
+        }
+    }
+    $windowed = $null
+    if ($sc['windowed']) {
+        if (-not $Matrix['windowedConfig']) { throw "scenario '$Scenario' is windowed, and matrix.json has no windowedConfig" }
+        $windowed = Join-Path $PSScriptRoot $Matrix.windowedConfig.file
     }
     [ordered]@{
         schema = 1
@@ -179,6 +205,7 @@ function Resolve-E2ePlan {
         baselineSeconds = $c['baselineSeconds']
         impair = $impair
         hub = $hub
+        windowedConfig = $windowed
         instances = @($instances)
     }
 }
@@ -257,6 +284,13 @@ function Copy-E2eSaveSeed([string]$Seed, [string]$Data) {
     Copy-Item (Join-Path $Seed '*') $documents -Recurse -Force
 }
 
+# A windowed scenario's config.ini (matrix.json windowedConfig) where the game reads it: <documents>\CAPCOM\SFTK\.
+function Copy-E2eWindowedConfig([string]$Config, [string]$Data) {
+    $dir = Join-Path $Data 'documents\CAPCOM\SFTK'
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    Copy-Item -LiteralPath $Config (Join-Path $dir 'config.ini') -Force
+}
+
 function New-E2eRunFolder {
     <#
     Creates the run folder: every instance's bin (the package) and data folders, sfxt.env and plan.json. A ${name}
@@ -280,6 +314,7 @@ function New-E2eRunFolder {
         Test-E2ePackage $bin $Plan
         New-Item -ItemType Directory -Force $data | Out-Null
         if ($SaveSeed -and -not $inst['remote']) { Copy-E2eSaveSeed -Seed $SaveSeed -Data $data }
+        if ($Plan['windowedConfig'] -and -not $inst['remote']) { Copy-E2eWindowedConfig -Config $Plan.windowedConfig -Data $data }
         $text = Format-E2eEnvFile $inst.env $null "written by scripts/e2e/Invoke-E2e.ps1: $($Plan.scenario)/$($Plan.cell) instance $($inst.index)"
         Set-Content -LiteralPath (Join-Path $bin 'sfxt.env') -Value $text -NoNewline -Encoding ascii
         if ($SaveRecipe) { & $SaveRecipe $inst $Plan $Run }
@@ -304,9 +339,15 @@ function Get-E2eRunListing {
         }
     }
     $plan = Get-Content -LiteralPath (Join-Path $root 'plan.json') -Raw | ConvertFrom-Json -AsHashtable
-    if ($plan['hub']) { 'hub: ' + (@($script:BridgeExe) + $plan.hub.args -join ' ') }
+    if ($plan['hub']) {
+        $where = if ($plan.hub['remote']) { " (on $($plan.hub.remote.machine): $($plan.hub.remote.exe), log $($plan.hub.remote.log))" } else { '' }
+        'hub: ' + (@($script:BridgeExe) + $plan.hub.args -join ' ') + $where
+    }
+    if ($plan['windowedConfig']) { 'windowed: ' + (Split-Path $plan.windowedConfig -Leaf) + ' as <data>\documents\CAPCOM\SFTK\config.ini' }
     foreach ($inst in @($plan.instances | Where-Object { $_['remote'] })) {
-        "i$($inst.index): on $($inst.remote.machine) ($($inst.remote.ssh)) in $($inst.remote.run)\i$($inst.index), bin $($inst.remote.bin), game $($inst.remote.gameDir), lock $($inst.remote.lock)"
+        $line = "i$($inst.index): on $($inst.remote.machine) ($($inst.remote.ssh)) in $($inst.remote.run)\i$($inst.index), bin $($inst.remote.bin), game $($inst.remote.gameDir), lock $($inst.remote.lock)"
+        if ($inst.remote['gameSource']) { $line += ", copy of $($inst.remote.gameSource), window at $($inst.remote.tile -join ',')" }
+        $line
     }
 }
 
@@ -368,17 +409,21 @@ function Test-E2ePreflight {
     <# Fails fast before anything starts: the game build, a game already running, busy ports. #>
     param([Parameter(Mandatory)][hashtable]$Matrix, [Parameter(Mandatory)][System.Collections.IDictionary]$Plan, [Parameter(Mandatory)][string]$GameDir)
     $problems = [System.Collections.Generic.List[string]]::new()
-    $exe = Join-Path $GameDir $script:GameExe
-    if (-not (Test-Path -LiteralPath $exe)) { $problems.Add("$exe not found") }
-    else {
-        $sha = (Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant()
-        if ($sha -ne $Matrix.game.sha256) { $problems.Add("$exe is sha256 $sha, not $($Matrix.game.build) ($($Matrix.game.sha256))") }
+    # Only for a game on this PC: a run whose games are all on another machine neither needs this PC's install nor minds
+    # the owner's own game here (TestPc.psm1 checks that machine).
+    if (@($Plan.instances | Where-Object { -not $_['remote'] })) {
+        $exe = Join-Path $GameDir $script:GameExe
+        if (-not (Test-Path -LiteralPath $exe)) { $problems.Add("$exe not found") }
+        else {
+            $sha = (Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant()
+            if ($sha -ne $Matrix.game.sha256) { $problems.Add("$exe is sha256 $sha, not $($Matrix.game.build) ($($Matrix.game.sha256))") }
+        }
+        # Another SFTK would hold the room's ports and the single-instance check, and is not the harness's to stop.
+        $running = @(Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($script:GameExe)) -ErrorAction SilentlyContinue)
+        if ($running) { $problems.Add("SFTK is already running (pid $($running.Id -join ', ')): close it first") }
     }
-    # Another SFTK would hold the room's ports and the single-instance check, and is not the harness's to stop.
-    $running = @(Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($script:GameExe)) -ErrorAction SilentlyContinue)
-    if ($running) { $problems.Add("SFTK is already running (pid $($running.Id -join ', ')): close it first") }
     $ports = @($Plan.instances | Where-Object { -not $_['remote'] } | ForEach-Object { $b = $_.portBase; $b..($b + $script:PortSpan - 1) })
-    if ($Plan.hub) { $ports += $Plan.hub.link }
+    if ($Plan.hub -and -not $Plan.hub['remote']) { $ports += $Plan.hub.link }
     $busy = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.LocalPort -in $ports } | ForEach-Object LocalPort | Sort-Object -Unique)
     $busy += @(Get-NetUDPEndpoint -ErrorAction SilentlyContinue | Where-Object { $_.LocalPort -in $ports } | ForEach-Object LocalPort | Sort-Object -Unique)
     if ($busy) { $problems.Add("ports in use: $(($busy | Sort-Object -Unique) -join ', ')") }
@@ -813,5 +858,5 @@ function Get-E2eFlows([hashtable]$Matrix, [System.Collections.IDictionary]$Plan,
 }
 
 Export-ModuleMember -Function Read-E2eMatrix, Get-E2ePortBase, Get-E2eInstanceEnv, Resolve-E2ePlan, Get-E2eEnvVars,
-    Format-E2eEnvFile, Resolve-E2ePackage, Resolve-E2eSaveSeed, Copy-E2eSaveSeed, New-E2eRunFolder, Get-E2eRunListing, Write-E2eArtifacts, Write-E2eProvenance,
+    Format-E2eEnvFile, Resolve-E2ePackage, Resolve-E2eSaveSeed, Copy-E2eSaveSeed, Copy-E2eWindowedConfig, New-E2eRunFolder, Get-E2eRunListing, Write-E2eArtifacts, Write-E2eProvenance,
     Test-E2ePreflight, Get-E2eStartMode, Start-E2eHub, Stop-E2eHub, Complete-E2eRun, Get-E2eFlows, Get-E2eBridgeStopScript

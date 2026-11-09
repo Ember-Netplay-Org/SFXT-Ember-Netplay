@@ -21,6 +21,8 @@ Exit code: 0 pass, 1 fail, 2 invalid, 77 skipped (no interactive desktop for the
 scripts\e2e\Invoke-E2e.ps1 -Scenario two-hub
 scripts\e2e\Invoke-E2e.ps1 -Scenario two-rollback -Cell 100-10-3 -Package dist\sfxt-ember-1.0.0.zip
 scripts\e2e\Invoke-E2e.ps1 -Scenario two-hub -DryRun
+scripts\e2e\Invoke-E2e.ps1 -Scenario testpc-4 -Cell hub-seats -OutDir D:\sfxt-re\tmp\e2e-runs\<stamp>-testpc4
+    (four games on the test PC alone, each in its own game copy, windowed and tiled, through a hub there)
 #>
 using module .\Flow.psm1
 using module .\E2e.psm1
@@ -90,7 +92,9 @@ try {
     } else {
         $io = [E2eLiveIo]::new($run, $plan, $GameDir, $startMode)
     }
-    if ($plan.hub) { $hub = Start-E2eHub -Run $run -Plan $plan }
+    # A hub on another machine (every game of the run there, testpc-<n>) runs there; Complete-E2eRemote stops it.
+    if ($plan.hub -and $plan.hub['remote']) { $io.StartHub() }
+    elseif ($plan.hub) { $hub = Start-E2eHub -Run $run -Plan $plan }
     $wanted = @($plan.instances | ForEach-Object { Get-E2eEnvVars $_.env }) | Sort-Object -Unique
     $flowResult = Invoke-E2eFlows -Flows $flows -Io $io -WantedVars $wanted
 } catch {
@@ -101,7 +105,7 @@ try {
         if ($io) {
             $results = Complete-E2eRun -Io $io -Hub $hub -FlowResult $flowResult -KeepRunning:$KeepRunning
             if ($io -is [E2eTwoPcIo]) { Complete-E2eRemote -Io $io -Results $results -KeepRunning:$KeepRunning }
-        }
+        } elseif ($remote -and -not $KeepRunning) { Remove-E2eRemoteRun -Plan $plan }
     } finally {
         # Games left running keep their locks: whoever closes them removes the files.
         if ($KeepRunning -and $held) { Write-Host "the games keep running; remove $($held -join ', ') once they are closed" }

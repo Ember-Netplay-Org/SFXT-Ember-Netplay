@@ -377,6 +377,54 @@ Case 'plans: two-pc puts the guest on the test PC, with its data there and no lo
     Assert-Throws { Resolve-E2ePlan -Matrix $m -Scenario 'two-pc' -OutDir 'X:\e2e' -Stamp 's' } "*no machine 'nowhere'*"
 }
 
+Case 'plans: testpc-4 runs four games and the hub on the test PC, each game in its own copy and tile' {
+    $m = Read-E2eMatrix
+    $p = Resolve-E2ePlan -Matrix $m -Scenario 'testpc-4' -Cell 'hub-seats' -OutDir 'X:\e2e' -Stamp 's'
+    Assert (@($p.instances | Where-Object { $_.machine -eq 'testpc' -and $_.remote }).Count -eq 4) 'four games on the test PC'
+    Assert (($p.instances | ForEach-Object { $_.remote.gameDir }) -join '|' -eq 'E:\GAMES\sfxt-bin\inst0|E:\GAMES\sfxt-bin\inst1|E:\GAMES\sfxt-bin\inst2|E:\GAMES\sfxt-bin\inst3') 'a game copy each'
+    Assert ($p.instances[3].remote.gameSource -like 'F:\*Rollback ALPHA*') 'copies of the Fix v1.1 full install'
+    Assert (($p.instances[3].remote.tile -join ',') -eq '1280,720,1280,720' -and ($p.instances[1].remote.tile -join ',') -eq '1280,0,1280,720') 'tiles 2x2'
+    Assert ($p.instances[2].env.SFXT_ROOM -eq 'hub' -and $p.instances[2].env.SFXT_SEAT -eq '2' -and $p.instances[2].env.SFXT_ONLINE_ROLLBACK -eq '1') 'hub seat, rollback'
+    Assert (-not $p.instances[1].env.Contains('SFXT_IMPAIR')) 'the hub impairs, not the games'
+    Assert ($p.hub.remote.machine -eq 'testpc' -and $p.hub.remote.exe -eq 'E:\GAMES\sfxt-bin\e2e\bin\i0\sfxt-bridge.exe') 'the hub runs there'
+    Assert (($p.hub.args -join ' ') -like 'hub --link 16900 --impair 1:delay=50*;3:delay=150* --seed 7') "hub args: $($p.hub.args -join ' ')"
+    Assert ($p.instances[0].flows -contains 'host-room4.flow' -and $p.instances[1].flows -contains 'guest-room.flow' -and $p.instances[3].flows -contains 'waiter-room.flow') 'roleFlows'
+    Assert ($p.windowedConfig -like '*config-windowed.ini') 'windowed'
+    [void][scriptblock]::Create((Get-E2eGameCopyScript -Source 'F:\a' -GameDir 'E:\b' -Links 'archive', 'XLiveLessNess\dlc' -Files 'SFTK.exe'))
+    $flows = Get-E2eFlows -Matrix $m -Plan $p -FlowDir (Join-Path $root 'scripts\e2e\flows')
+    Assert (@($flows).Count -eq 4) 'the room flows parse'
+    $m.scenarios['testpc-4'].machines = @('testpc', 'testpc', 'dev', 'testpc')
+    Assert-Throws { Resolve-E2ePlan -Matrix $m -Scenario 'testpc-4' -OutDir 'X:\e2e' -Stamp 's' } '*need bridges*'
+}
+
+Case 'testpc-4 mirror: one round trip brings every game''s state, tagged per instance' {
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) "sfxt-testpc4-$PID"
+    try {
+        $p = Resolve-E2ePlan -Matrix (Read-E2eMatrix) -Scenario 'testpc-4' -OutDir $tmp -Stamp 's'
+        foreach ($i in 0..3) { New-Item -ItemType Directory -Force (Join-Path $p.run "i$i\data") | Out-Null }
+        $io = [FakeTwoPcIo]::new($p.run, $p)
+        foreach ($i in 0..3) { $r = $io.Remote[$i]; $r.Launched = $true; $r.Alive = $true; $r.LastSyncOkMs = 0 }
+        $io.Replies.Enqueue(((0..3 | ForEach-Object { "I$_ " + (StateReply 0 "line$_`n") }) -join "`n"))
+        $io.Sync($io.Remote[2], $true)
+        Assert ($io.Scripts.Count -eq 1) "$($io.Scripts.Count) calls"
+        foreach ($i in 0..3) { Assert ([IO.File]::ReadAllText((Join-Path $p.run "i$i\data\xlive.log")) -eq "line$i`n") "i$i mirrored" }
+        $io.Now += 300
+        $io.Sync($io.Remote[0], $false)
+        Assert ($io.Scripts.Count -eq 1) 'every one was synced: no call within the period'
+        # A game whose line is missing counts a failure of its own; the others are mirrored.
+        $io.Now += 1000
+        $io.Replies.Enqueue(((0, 1, 3 | ForEach-Object { "I$_ " + (StateReply 5 "more$_`n") }) -join "`n"))
+        $io.Sync($io.Remote[0], $true)
+        Assert ($io.Remote[2].SyncFailures -eq 1 -and $io.Remote[3].SyncFailures -eq 0) 'per-instance failures'
+        # The tile request rides the state script once the game's pid is known.
+        $io.Remote[1].GamePid = 42; $io.Remote[1].ShotAgent = $true
+        Assert ($io.StateScript($io.Remote[1]) -like "*tile.req*rect = @(1280, 0, 1280, 720)*") 'tile request'
+        Assert ($io.StateScript($io.Remote[0]) -notlike '*tile.req*') 'no pid yet: no request'
+    } finally {
+        Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+    }
+}
+
 Case 'test PC helpers: WSL paths and the lock file' {
     Assert ((ConvertTo-E2eWslPath 'C:\Users\a b\x.txt') -eq '/mnt/c/Users/a b/x.txt') 'WSL path'
     $lock = Join-Path ([IO.Path]::GetTempPath()) "sfxt-lock-$PID"
@@ -645,7 +693,7 @@ function Get-ProcessesNaming([string]$Marker) {
     @(Get-CimInstance Win32_Process -Filter "CommandLine LIKE '%$Marker%' OR ExecutablePath LIKE '%$Marker%'")
 }
 
-foreach ($scenario in 'two-hub', 'two-pc') {
+foreach ($scenario in 'two-hub', 'two-pc', 'testpc-4') {
     Case "Invoke-E2e.ps1 -DryRun $scenario matches tests/e2e/expected/$scenario-dryrun.txt" {
         # A folder name no other process can carry, so finding it in a process means this dry run started that process.
         $marker = "sfxt-dryrun-$PID-$([guid]::NewGuid().ToString('N').Substring(0, 8))"

@@ -3107,7 +3107,18 @@ void StartBootRoom() {
 	switch (room.kind) {
 	case instance::RoomKind::None:
 	case instance::RoomKind::Invalid: return; // BootRoom logged an invalid one
-	case instance::RoomKind::Hub: Log("online: SFXT_ROOM=hub: the hub runs outside the game, no bridge spawned"); return;
+	case instance::RoomKind::Hub: {
+		Log("online: SFXT_ROOM=hub: the hub runs outside the game, no bridge spawned");
+		// Room to lobby (FLOW) in the hub too: the hub seats each member where SFXT_SEAT asks (I1), and seat 0 is the
+		// room host (kRoomHostSeat). Without a requested seat the role is unknown, so the walk is left to the player.
+		char seat[8] = {};
+		if (!GetEnvironmentVariableA("SFXT_SEAT", seat, sizeof seat) || !*seat) {
+			Log("online: SFXT_ROOM=hub without SFXT_SEAT: no walk to the lobby (host or guest unknown)");
+			return;
+		}
+		if (NativeRoom()) lobby::RoomStarted(!strcmp(seat, "0"));
+		return;
+	}
 	case instance::RoomKind::Host:
 	case instance::RoomKind::Join: break;
 	}
