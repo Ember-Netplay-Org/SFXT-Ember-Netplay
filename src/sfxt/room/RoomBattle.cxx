@@ -40,6 +40,8 @@ std::vector<int> RoomBattle::Members() const {
 		if (slot.member != kNoMember && std::find(members.begin(), members.end(), slot.member) == members.end()) members.push_back(slot.member);
 	for (int member : match_->spectators)
 		if (std::find(members.begin(), members.end(), member) == members.end()) members.push_back(member);
+	for (int member : roomMembers_)
+		if (std::find(members.begin(), members.end(), member) == members.end()) members.push_back(member);
 	std::sort(members.begin(), members.end());
 	return members;
 }
@@ -86,7 +88,8 @@ void RoomBattle::Drop(const char* why) {
 	stage_ = Stage::Idle;
 }
 
-void RoomBattle::OnRoomMatch(const Match* running) {
+void RoomBattle::OnRoom(const Match* running, const std::vector<int>& members) {
+	roomMembers_ = members;
 	if (!match_) return;
 	if (!running || running->id != match_->id) return Drop("is over in the room");
 	match_->spectators = running->spectators;

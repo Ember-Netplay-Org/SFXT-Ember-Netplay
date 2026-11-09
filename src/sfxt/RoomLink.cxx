@@ -148,7 +148,11 @@ void PumpLocked(const native::Inputs& in) {
 	}
 	{
 		const room::State* s = room.Client() ? room.Client()->Room() : nullptr;
-		g_battle.OnRoomMatch(s && s->phase == room::Phase::Playing && s->match ? &*s->match : nullptr);
+		std::vector<int> members;
+		if (s)
+			for (const room::Member& m : s->members)
+				if (m.compatible) members.push_back(m.id);
+		g_battle.OnRoom(s && s->phase == room::Phase::Playing && s->match ? &*s->match : nullptr, members);
 	}
 	g_battle.Tick(now);
 	FlushBattle();

@@ -67,9 +67,10 @@ public:
 	void SetSelf(int self) { self_ = self; }
 	// A match the room started (every machine of the room gets the same one).
 	void OnMatch(const Match& match, std::uint32_t nowMs);
-	// The match the room runs now (null in its lobby): a match the room ended (a fighter left, another fighter's report)
-	// is over here too, and a spectator the room left out of it (gone) is not waited for.
-	void OnRoomMatch(const Match* running);
+	// The room now: the match it runs (null in its lobby; a match the room ended, a fighter left or another fighter's
+	// report, is over here too, and a spectator the room left out of it, gone, is not waited for) and its members on the
+	// host's game data, every one of whom the battle's plan waits for (one who joined after the match began included).
+	void OnRoom(const Match* running, const std::vector<int>& members);
 	// This machine is on the game's lobby screen (EB_Lobby) or not.
 	void OnLobby(bool open);
 	// A member's `lobby here` / `lobby away` line, and a member whose seat went down.
@@ -97,7 +98,8 @@ public:
 	BattleRole Role() const;
 	// The fighter this machine plays in each of its own slots, point then partner (1v1: both; 2v2: the point only).
 	std::vector<Fighter> OwnPicks() const;
-	// Every member of the match (fighters and spectators) has said it is in the lobby, this machine included.
+	// Every member of the match (fighters and spectators) and of the room has said it is in the lobby, this machine
+	// included.
 	bool AllInLobby() const;
 	// The match's battle has planned and not ended yet.
 	bool InBattle() const { return stage_ == Stage::Battle; }
@@ -118,6 +120,7 @@ private:
 	int lastBattle_ = 0;        // the newest battle this machine has seen planned
 	std::array<int, 2> sideSeat_{kNoMember, kNoMember}; // the plan's owner of the game's slots 0-1 and 2-3
 	std::array<bool, kMaxMembers> here_{};
+	std::vector<int> roomMembers_;
 	std::optional<BattleReport> report_;
 	std::vector<std::string> notes_;
 };
