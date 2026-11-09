@@ -18,9 +18,13 @@ if (-not $Deps -or -not (Test-Path "$Deps\include\nlohmann\json.hpp")) { throw '
 
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
 $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-$environment = & cmd.exe /d /s /c "`"$vs\VC\Auxiliary\Build\vcvarsall.bat`" x86 >nul && set"
-if ($LASTEXITCODE) { throw 'vcvarsall x86 failed' }
-foreach ($line in $environment) { if ($line -match '^([^=]+)=(.*)$') { Set-Item "env:$($Matches[1])" $Matches[2] } }
+# Loaded once per shell, as in scripts\build.ps1: a second vcvarsall doubles PATH, INCLUDE and LIB, and a later
+# build.ps1 in the same shell inherits that and its vcpkg configure fails with 255.
+if ($env:VSCMD_ARG_TGT_ARCH -ne 'x86' -or "$env:VSINSTALLDIR".TrimEnd('\') -ne $vs.TrimEnd('\')) {
+    $environment = & cmd.exe /d /s /c "`"$vs\VC\Auxiliary\Build\vcvarsall.bat`" x86 >nul && set"
+    if ($LASTEXITCODE) { throw 'vcvarsall x86 failed' }
+    foreach ($line in $environment) { if ($line -match '^([^=]+)=(.*)$') { Set-Item "env:$($Matches[1])" $Matches[2] } }
+}
 
 New-Item -ItemType Directory -Force $Out | Out-Null
 $src = "$root\src\sfxt\patch"

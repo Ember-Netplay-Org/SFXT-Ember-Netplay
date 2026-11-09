@@ -69,6 +69,7 @@ class E2eFlowState {
     [hashtable]$Lines = @{}               # log -> List[string], everything read so far
     [hashtable]$Cursor = @{}              # log -> index of the first line a wait may still match
     [hashtable]$Floor = @{}               # log -> line count when the last press was written: waits match only after it
+    [hashtable]$WaitCursor = @{}          # log -> index after the last line a wait or emit matched (0 before any)
     [bool]$Launched
     [bool]$Killed
     [string]$Failure
@@ -242,7 +243,7 @@ function New-E2eFlowState([int]$Instance, [E2eStep[]]$Steps) {
     $launch = [E2eStep]@{ Kind = [E2eStepKind]::Launch; TimeoutMs = $script:LaunchTimeoutMs; Source = "i$Instance"; Text = 'launch' }
     $state = [E2eFlowState]@{ Instance = $Instance; Steps = @($launch) + @($Steps) }
     foreach ($log in $script:Logs) {
-        $state.Lines[$log] = [System.Collections.Generic.List[string]]::new(); $state.Cursor[$log] = 0; $state.Floor[$log] = 0
+        $state.Lines[$log] = [System.Collections.Generic.List[string]]::new(); $state.Cursor[$log] = 0; $state.Floor[$log] = 0; $state.WaitCursor[$log] = 0
     }
     return $state
 }
@@ -267,6 +268,7 @@ function Find-E2eMatch([E2eFlowState]$s, [E2eStep]$step, [string]$pattern) {
         $m = $rx.Match($lines[$i])
         if (-not $m.Success) { continue }
         $s.Cursor[$step.Log] = $i + 1
+        $s.WaitCursor[$step.Log] = $i + 1
         $s.Matched++
         if ($s.Matched -ge $need) { return $m }
     }
@@ -291,12 +293,13 @@ function Set-E2ePressFloor([E2eFlowState]$s, [E2eFlowIo]$io) {
 }
 
 # For a timed-out wait: how many lines before the last press match, which no longer count (the usual cause of a flow
-# that passed on stale lines before the floor existed).
+# that passed on stale lines before the floor existed). It counts from the last line a wait or emit matched on that
+# log: lines an earlier step used are not stale, only the ones the press skipped.
 function Get-E2eStaleMatches([E2eFlowState]$s, [E2eStep]$step, [string]$pattern) {
     $rx = [regex]::new($pattern)
     $lines = $s.Lines[$step.Log]
     $n = 0
-    for ($i = 0; $i -lt $s.Floor[$step.Log]; $i++) { if ($rx.IsMatch($lines[$i])) { $n++ } }
+    for ($i = $s.WaitCursor[$step.Log]; $i -lt $s.Floor[$step.Log]; $i++) { if ($rx.IsMatch($lines[$i])) { $n++ } }
     return $n
 }
 
