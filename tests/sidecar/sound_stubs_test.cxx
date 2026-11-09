@@ -68,23 +68,21 @@ void StubsOnlyWhileAFrameIsOpen() {
 	CHECK_EQ(actor.plays.size(), size_t{2});
 }
 
-void AFrameThatIsNotNetplayStubsNothing() {
+// The sync test's frame holds one around its whole step, and each replay's update opens its own inside it.
+void ANestedFrameKeepsTheOuterOneOn() {
 	FakeActor actor;
 	SoundStubs sounds(actor);
 	{
-		const SoundStubs::Frame frame(sounds, false);   // a battle frame before FIGHT with no netplay
-		CHECK(!sounds.Stubbing());
-		CHECK(sounds.Play(kVoice, 4, 0, false).how == SoundStubs::How::Real);
-	}
-	{
 		const SoundStubs::Frame outer(sounds);
 		{
-			const SoundStubs::Frame inner(sounds, false);   // a replay inside a netplay frame stays stubbed
+			const SoundStubs::Frame inner(sounds);
 			CHECK(sounds.Stubbing());
 		}
 		CHECK(sounds.Stubbing());
+		CHECK(sounds.Play(kVoice, 4, 0, false).how == SoundStubs::How::Stub);
 	}
 	CHECK(!sounds.Stubbing());
+	CHECK(actor.plays.empty());
 }
 
 void AReplayOutsideAFrameDropsThePlay() {
@@ -186,6 +184,47 @@ void AStubHandleOutsideAFrameNeverReachesTheActor() {
 	CHECK(actor.stops.empty());
 }
 
+// The netplay ended (session dropped, closed or never opened) with stubs playing: no Sync comes any more, so their real
+// sounds are stopped at once and the stubs forgotten; the sim's handles read as ended, and the next sounds are real.
+void EndingTheNetplayStopsTheRealSoundsAndForgetsTheStubs() {
+	FakeActor actor;
+	SoundStubs sounds(actor);
+	uint32_t voice = 0;
+	{
+		const SoundStubs::Frame frame(sounds);
+		voice = sounds.Play(kVoice, 4, 1, false).handle;
+		sounds.Play(kHit, 4, 1, false);
+	}
+	sounds.Sync();
+	CHECK_EQ(actor.plays.size(), size_t{2});
+	const std::vector<Sound> real = sounds.RealSounds();
+	sounds.EndNetplay();
+	CHECK_EQ(actor.stops.size(), size_t{2});
+	CHECK_EQ(actor.stops[0], real[0].handle);
+	CHECK_EQ(actor.stops[1], real[1].handle);
+	CHECK(sounds.State().playing.empty());
+	CHECK_EQ(sounds.State().serial, uint16_t{0});
+	CHECK(sounds.RealSounds().empty());
+	CHECK_EQ(sounds.Playing(kActor, voice).value_or(-1), 0);
+	CHECK_EQ(sounds.Cue(kActor, voice).value_or(-2), -1);
+	CHECK(sounds.Stop(kActor, voice));   // the local sim's stop of its old handle: nothing reaches the Actor
+	CHECK_EQ(actor.stops.size(), size_t{2});
+	CHECK(sounds.Play(kVoice, 4, 2, false).how == SoundStubs::How::Real);   // it plays the voice again, for real
+	sounds.Sync();   // nothing left to follow
+	CHECK_EQ(actor.plays.size(), size_t{3});
+	CHECK_EQ(actor.stops.size(), size_t{2});
+	// A stop the sim made before the end is not replayed by a later Sync.
+	{
+		const SoundStubs::Frame frame(sounds);
+		const uint32_t hit = sounds.Play(kHit, 4, 3, false).handle;
+		sounds.Stop(kActor, hit);
+	}
+	sounds.EndNetplay();
+	sounds.Sync();
+	CHECK_EQ(actor.plays.size(), size_t{3});
+	CHECK_EQ(actor.stops.size(), size_t{2});
+}
+
 void AFullCategoryPushesOutItsOldestStub() {
 	FakeActor actor;
 	SoundStubs sounds(actor);
@@ -233,12 +272,13 @@ void AGoneActorAndANewBattleForgetEverything() {
 int main() {
 	OutsideAFrameEveryPlayIsReal();
 	StubsOnlyWhileAFrameIsOpen();
-	AFrameThatIsNotNetplayStubsNothing();
+	ANestedFrameKeepsTheOuterOneOn();
 	AReplayOutsideAFrameDropsThePlay();
 	ARollbackThatReplaysASoundKeepsIt();
 	ARollbackThatTakesASoundBackStopsIt();
 	TheSimsStopStopsTheRealSound();
 	AStubHandleOutsideAFrameNeverReachesTheActor();
+	EndingTheNetplayStopsTheRealSoundsAndForgetsTheStubs();
 	AFullCategoryPushesOutItsOldestStub();
 	AGoneActorAndANewBattleForgetEverything();
 	return 0;

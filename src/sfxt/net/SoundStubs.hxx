@@ -66,14 +66,12 @@ public:
 
 	explicit SoundStubs(SoundBackend& real) : real_(real) {}
 
-	// While one is open, the thread is inside a netplay simulated frame: Play makes stubs. Opened by the frame drivers
-	// (a GGPO session's live frame and its replays, the netplay battle's frames before the first FIGHT, the lab), never
-	// by the update itself, so nothing else can leave the stubs on.
+	// While one is open, the thread is inside a netplay simulated frame: Play makes stubs. An RAII scope around the
+	// simulated update (the sidecar's NetSimUpdate, which only netplay and lab battles run, and the sync test's frame),
+	// never decided from game state, so nothing else can leave the stubs on.
 	class Frame {
 	public:
-		explicit Frame(SoundStubs& stubs, bool netplay = true) : stubs_(stubs), was_(stubs.stubbing_) {
-			stubs_.stubbing_ = was_ || netplay;
-		}
+		explicit Frame(SoundStubs& stubs) : stubs_(stubs), was_(stubs.stubbing_) { stubs_.stubbing_ = true; }
 		~Frame() { stubs_.stubbing_ = was_; }
 		Frame(const Frame&) = delete;
 		Frame& operator=(const Frame&) = delete;
@@ -141,26 +139,39 @@ public:
 		stopped_.clear();
 		// Each stub keeps its own real sound of the same arguments (a replay may have moved its frame). Real sounds left
 		// over are stopped, then stubs left over start.
-		std::vector<bool> kept(real_sounds_.size());
-		std::vector<const Sound*> start;
+		// kept_ and start_ are members only to reuse their storage; start_ points into state_.playing, valid within this
+		// call (Sync does not re-enter: the backend's Play is the Actor's own, not the hook).
+		kept_.assign(real_sounds_.size(), false);
+		start_.clear();
 		for (const Sound& stub : state_.playing) {
 			size_t i = 0;
-			while (i < real_sounds_.size() && (kept[i] || !(real_sounds_[i].args == stub.args))) ++i;
+			while (i < real_sounds_.size() && (kept_[i] || !(real_sounds_[i].args == stub.args))) ++i;
 			if (i == real_sounds_.size()) {
-				start.push_back(&stub);
+				start_.push_back(&stub);
 				continue;
 			}
-			kept[i] = true;
+			kept_[i] = true;
 			real_sounds_[i].frame = stub.frame;
 		}
 		size_t n = 0;
 		for (size_t i = 0; i < real_sounds_.size(); ++i) {
-			if (kept[i]) real_sounds_[n++] = real_sounds_[i];
+			if (kept_[i]) real_sounds_[n++] = real_sounds_[i];
 			else real_.Stop(real_sounds_[i].args.actor, real_sounds_[i].handle);
 		}
 		real_sounds_.resize(n);
 		// Kept even when Play fails (handle 0, which Stop ignores), so it is not retried late.
-		for (const Sound* stub : start) real_sounds_.push_back({stub->args, stub->frame, real_.Play(stub->args)});
+		for (const Sound* stub : start_) real_sounds_.push_back({stub->args, stub->frame, real_.Play(stub->args)});
+		start_.clear();
+	}
+
+	// The battle's netplay ended and the rest of it is local (a session dropped, closed or never opened): no Sync comes
+	// any more, so every real sound a stub started is stopped here and the stubs are forgotten. The sim's stub handles
+	// then read as ended sounds, and the local sim starts again what it polls. Not for inside a frame.
+	void EndNetplay() {
+		for (const Sound& real : real_sounds_) real_.Stop(real.args.actor, real.handle);
+		state_ = {};
+		real_sounds_.clear();
+		stopped_.clear();
 	}
 
 	// The saved and restored part (GGPO save/load).
@@ -203,6 +214,8 @@ private:
 	SoundStubState state_;
 	std::vector<Sound> real_sounds_;  // started by Sync
 	std::vector<Sound> stopped_;      // stopped by the sim since the last Sync
+	std::vector<bool> kept_;          // Sync's scratch
+	std::vector<const Sound*> start_; // Sync's scratch
 };
 
 } // namespace sfxt::net

@@ -388,8 +388,9 @@ __declspec(naked) void IntegrityHook() {
 }
 
 // Battle sounds in netplay (net/SoundStubs.hxx): stubs inside a netplay simulated frame, the Actor's own sounds
-// everywhere else. The frame drivers open a SoundFrame (NetplayFrame, the netplay battle's frames before FIGHT, GGPO's
-// replays, the sync test, the lab) and call SyncSounds after it; nothing else turns the stubs on.
+// everywhere else. The stubs are on in an RAII SoundFrame around the simulated update (NetSimUpdate, which only netplay
+// and lab battles run, and the sync test's GgpoFrame), not decided from game state; each frame driver calls SyncSounds
+// after it, and EndNetplaySounds where a netplay battle turns local. Nothing else turns the stubs on.
 using SoundPlayFn = DWORD(__thiscall*)(void* actor, int category, int a, int b, int cue, int e);
 using SoundHandleFn = int(__thiscall*)(void* actor, DWORD handle);
 using SoundActorDtorFn = void(__thiscall*)(void* actor);
@@ -470,6 +471,13 @@ void ResetSounds() {
 
 // After a netplay frame and any rollback before it: make the real sounds follow the stubs.
 void SyncSounds() { g_sounds.Sync(); }
+
+// The battle's netplay ended, the rest of it is local: no SyncSounds comes any more, so the real sounds the stubs
+// started are stopped and the stubs forgotten (the sim's stub handles then read as ended sounds).
+void EndNetplaySounds() {
+	g_sounds.EndNetplay();
+	g_stubRing.fill({});
+}
 
 // The HUD swaps a team's life bars on the sim's tag message, but only while its cached
 // point index still names the character tagging out, and that cache is in no memento:
@@ -1338,7 +1346,11 @@ int NetSimUpdate(void* systemPtr) {
 	__asm fldcw simCw;
 	const unsigned outsideCsr = _mm_getcsr();
 	_mm_setcsr(kSimMxcsr);
-	int result = g_update(systemPtr);
+	int result;
+	{
+		const SoundFrame sounds(g_sounds); // a simulated frame: its sounds are stubs, synced by the frame driver
+		result = g_update(systemPtr);
+	}
 	_mm_setcsr(outsideCsr);
 	__asm fldcw outsideCw;
 	g_simRng = system.PeekGlobalRng();
@@ -1527,7 +1539,6 @@ bool __cdecl GgpoAdvance(int /*flags*/) {
 	else if (!g_netSkipResim) {
 		RecordFramePads(g_simFrame, pads); // a skipped or refused replay keeps what the frame ran with
 		g_ggpoPads = pads;
-		const SoundFrame sounds(g_sounds); // a GGPO replay is a netplay frame, the sync test's too
 		g_ggpoInject = g_resimulating = true;
 		NetSimUpdate(g_system);
 		g_ggpoInject = g_resimulating = false;
@@ -1561,6 +1572,7 @@ bool __cdecl GgpoEvent(GGPOEvent* e) {
 			}
 			g_netStatus = "peer disconnected";
 			g_netMode = false;
+			EndNetplaySounds(); // the legacy battle runs locally from its next update
 			// Only a battle's session: a lobby one is not idled through loading screens, and is replaced anyway.
 			if (g_netStepped && g_netBattle) g_peerLost = "your opponent disconnected";
 			break;
@@ -1646,7 +1658,8 @@ int GgpoFrameStep(void* systemPtr) {
 }
 
 // The sync test's frame: its live update and its replays are netplay frames for the sounds (stubs, then synced), or a
-// replay would cut every sound the live update started.
+// replay would cut every sound the live update started. The scope covers the whole step, not only NetSimUpdate's
+// (which its replays nest in): the live update and both fallbacks call g_update directly.
 int GgpoFrame(void* systemPtr) {
 	int result;
 	{
@@ -1749,7 +1762,6 @@ void Pace() {
 }
 
 int NetplayFrame(void* systemPtr) {
-	const SoundFrame sounds(g_sounds); // GGPO's replays inside it too
 	g_netStepping = true;
 	ggpo_idle(g_ggpo, 0);
 	Pace();
@@ -1858,6 +1870,7 @@ void DropOnlineSession() {
 	g_online.session.Close();
 	g_online.failed = true;
 	g_netMode = false;
+	EndNetplaySounds();
 }
 
 // Closes whichever GGPO session runs: the online battle's is NetSession's to close.
@@ -1899,6 +1912,7 @@ void EndOnlineNet(const char* why) {
 	g_onlineEnded = (std::max)(g_onlineEnded, g_online.number);
 	g_online.Reset();
 	g_netMode = g_netBattle = false;
+	EndNetplaySounds();
 }
 
 // The GGPO session for a ready plan (I8 order, I4 ports, PL's delay), as OpenSession does for the legacy pair.
@@ -1973,6 +1987,7 @@ int OnlineNetUpdate(void* systemPtr, System& system) {
 			const bool ready = plan.state == net::PlanState::Ready;
 			if (!ready || !OpenOnlineSession(plan)) {
 				g_online.failed = true;
+				EndNetplaySounds(); // its frames before this one were stubbed
 				Log("net: online battle %d runs locally (no GGPO session)", g_online.number);
 				// Say so on the HUD when the members cannot all be on GGPO: one without the switch or SC2 sent no
 				// bslots, or the session did not open. The battle still runs here (DrawOverlay's notice; no session
@@ -1998,11 +2013,7 @@ int OnlineNetUpdate(void* systemPtr, System& system) {
 		if (g_online.session.IsOpen()) ggpo_idle(g_ggpo, 0);
 		g_ggpoPads = {};
 		g_ggpoInject = true;
-		int result;
-		{
-			const SoundFrame sounds(g_sounds, NetplayBattle());
-			result = NetSimUpdate(systemPtr);
-		}
+		const int result = NetSimUpdate(systemPtr);
 		g_ggpoInject = false;
 		SyncSounds();
 		return result;
@@ -2074,7 +2085,6 @@ int LabFrameStep(void* systemPtr, int depth) {
 		g_ggpoInject = false;
 		return result;
 	}
-	const SoundFrame sounds(g_sounds);
 	static int frame, checks, failed;
 	static std::array<std::array<DWORD, 2>, 128> inputs;
 	static std::array<std::vector<System::ObjectState>, 64> live; // state after each frame's update
@@ -2396,11 +2406,7 @@ int Update(void* systemPtr) {
 		if (!g_netFought && !(g_netFought = g_introLock == 0 && RoundRunning(system))) {
 			g_ggpoPads = {};
 			g_ggpoInject = true;
-			int result;
-			{
-				const SoundFrame sounds(g_sounds); // NetplayBattle() here
-				result = NetSimUpdate(systemPtr);
-			}
+			const int result = NetSimUpdate(systemPtr);
 			g_ggpoInject = false;
 			SyncSounds();
 			return result;
@@ -2710,6 +2716,7 @@ void DrawOverlay(IDirect3DDevice9* device) {
 	if (g_peerLost) {
 		Log("netplay: %s", g_peerLost);
 		g_netBattle = false; // the rest of this battle is local, even if a new room opens meanwhile
+		EndNetplaySounds();  // also for a frame that ran stubbed after the disconnect event
 		if (g_online.active) {
 			// An online battle: its session ends here and the room (the game's own) carries on; bend comes with its end.
 			std::lock_guard<std::recursive_mutex> lock(g_onlineLock);
@@ -3007,6 +3014,7 @@ void NetLeave() {
 	CloseGgpo();
 	StopBridge();
 	g_netMode = false;
+	EndNetplaySounds();
 	g_netStatus = "idle";
 	Log("netplay: left the room");
 }

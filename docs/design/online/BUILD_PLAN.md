@@ -1047,9 +1047,11 @@ game's own Online Battle for the first time: `NetworkMode -> OnlineBattle`).
     voice `cat 10 a 9 b 0` played, stopped, then `play dropped`; 15 of 43 Plays dropped). In two-peer netplay the
     frames before FIGHT were stubbed but never synced, so their sounds (intro voices) were silent until FIGHT, then
     started late.
-  - **Fix.** `src/sfxt/net/SoundStubs.hxx` (pure, tested): stubs only while a frame driver holds a `SoundFrame`
-    (NetplayFrame and its GGPO replays, the netplay battle's frames before FIGHT, the sync test's live frame and
-    replays, the lab after FIGHT), each followed by `SyncSounds`; never decided inside the update. A stub handle never
+  - **Fix.** `src/sfxt/net/SoundStubs.hxx` (pure, tested): stubs only inside a `SoundFrame`, an RAII scope around the
+    simulated update (`NetSimUpdate`, which only netplay and lab battles run, from their first frame; and the sync
+    test's whole `GgpoFrame`), not decided from game state, so nothing else can leave the stubs on. Each frame driver
+    calls `SyncSounds` after it, and `EndNetplay` stops the stubs' real sounds and forgets the stubs where a netplay
+    battle turns local (session dropped, ended or never opened, legacy disconnect or leave). A stub handle never
     reaches the Actor outside a frame (it reads as an ended sound, as the Actor answered one). `fix3-synctest`: no
     Play dropped, the intro voice plays once and is kept through the replays. `fix3-lab` (`SFXT_LAB=8`, stubs now in
     every replay): 549 stubs, none dropped, and `lab: frame 2830, 200 checks, 0 differ`, so the stubs replay
@@ -1064,6 +1066,27 @@ game's own Online Battle for the first time: `NetworkMode -> OnlineBattle`).
     test and the sync-test run. The sync test still ends at FIGHT with `CHECKSUM MISMATCH` before and after (an SC2
     determinism item, not sound). Character-select voices were not reached by the scripted runs (the forced picks
     skip the select screens).
+  - **Review fixes (2026-11-09, branch fix/AUDIO).** One `SoundFrame` in `NetSimUpdate` replaces the seven driver
+    scopes, so every frame of a netplay or lab battle is stubbed from its first one (also an online battle's frames
+    before FIGHT while its session is not open yet, and the lab's); `Frame` lost its `netplay` flag. The window is
+    the pre-AUDIO one again: HudResync, Pace, `ggpo_idle` and SpectatorCheckpoint make real calls. The sync test's
+    `GgpoFrame` keeps its own scope (its live update and fallbacks call `g_update` directly). New
+    `SoundStubs::EndNetplay` (via `EndNetplaySounds`, which also clears the stub ring) stops the stubs' real sounds
+    and forgets the stubs where a netplay battle turns local: `DropOnlineSession`, `EndOnlineNet`, the session-open
+    failure, the legacy disconnect event, the peer-lost notice and `NetLeave`. Sync reuses its scratch vectors. Ember
+    xlive logs `content: warning: no DLC packs in <root> (DLC characters stay locked)` when the folder is empty.
+    Test PC runs in `D:\sfxt-re\tmp\e2e-runs\audio-fix\` (script `fix-run.ps1`): `lab` (`SFXT_LAB=8`): 0 `play
+    dropped`, the frames before FIGHT now stubs (620 stubs, 469 replayed, 637 synced), `400 checks, 0 differ`,
+    then 1 of 437 differs at the match's last KO (frame 5210, fighter bytes `+124`/`+28c8`); the AUDIO run
+    `fix3-lab` had the same one (frame 5190, 1 of 436), so it is not from this change. `synctest`
+    (`SFXT_GGPO=8`): 0 `play dropped`, the intro voice plays once and is kept through the replays, the known
+    `CHECKSUM MISMATCH` at FIGHT. The real Plays left in a battle are the same actor's cat 1/2 `a 1` calls at round
+    start and end, real in `fix3-lab` too, so they come from outside the battle update. **Not done: a two-peer run
+    to FIGHT.** DEV may not run the game in this package, and one PC cannot hold a pair: the legacy room uses fixed
+    ports 7000/7001 on both instances (`pair2`: the guest times out), and the native room seats both (`pair`) but
+    no flow takes them to an online battle before M1/FLOW.
+  - **Follow-up.** Generated DLC licence packs under `SFXT_DATA_DIR` through `ContentStore::SetRoot`, so a copy of
+    the game without `XLiveLessNess\dlc\43430FA5` still unlocks the DLC characters.
 
 ### After the stable alpha (todos)
 - **WIKI**: the install/play guide and wiki (Windows, Steam Deck, the patch/version lining up, rooms,
