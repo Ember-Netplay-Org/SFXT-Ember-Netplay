@@ -16,6 +16,16 @@ bool LeavesOnlineBattle(std::string_view state, std::string_view kind, std::stri
 	return kind == "Transit" && message == "Prev" && (state == "OnlineBattle" || state == "NetworkMode" || state == "NM_OnlineBattle");
 }
 
+// The lobby was left. `EndlessBattle Transit Prev` is the lobby's own way out ("Leave this lobby?" Yes, ID_DLG_NOB_0100;
+// seen in the test PC run of 2026-11-09, `D:\sfxt-re\tmp\e2e-runs\20261109-flowfix\testpc\run2`). Any row of a screen
+// on the way to the lobby counts too, none of them inside the lobby's subtree (EndlessBattle, EB_*): back in ONLINE
+// BATTLE, or the network went down to LIVE BATTLE or the main menu (`NetworkMode Transit Prev`, `MainMenu ...`).
+bool LeavesLobby(std::string_view state, std::string_view kind, std::string_view message) {
+	if (Row3(state, kind, message, "EndlessBattle", "Transit", "Prev")) return true;
+	return state == "OnlineBattle" || state == "OnlineBattleMenu" || state == "NetworkMode" || state == "NM_OnlineBattle" ||
+	       state == "NetworkMenu" || state == "MainMenu";
+}
+
 const char* RoleName(Role role) { return role == Role::Host ? "host" : "guest"; }
 
 std::string Seconds(uint32_t ms) {
@@ -40,6 +50,7 @@ const char* StageName(Stage stage) {
 	case Stage::Issued: return "create/search";
 	case Stage::Joining: return "joining";
 	case Stage::InLobby: return "lobby";
+	case Stage::LeftLobby: return "left the lobby";
 	case Stage::GaveUp: return "gave up";
 	}
 	return "?";
@@ -67,7 +78,9 @@ void Flow::Leave() {
 	presses_.clear();
 }
 
-bool Flow::Underway() const { return stage_ != Stage::Off && stage_ != Stage::InLobby && stage_ != Stage::GaveUp; }
+bool Flow::Underway() const {
+	return stage_ != Stage::Off && stage_ != Stage::InLobby && stage_ != Stage::LeftLobby && stage_ != Stage::GaveUp;
+}
 
 void Flow::Go(Stage stage, uint32_t now, std::string note) {
 	stage_ = stage;
@@ -140,6 +153,12 @@ const Row* Flow::OnFlowRow(std::string_view state, std::string_view kind, std::s
 	if ((stage_ == Stage::Network || stage_ == Stage::Menu) && Row3(state, kind, message, "NetworkMode", "Launch", "Init")) {
 		if (stage_ == Stage::Network) Go(Stage::Menu, now, "lobby: NetworkMode Init takes NM_OnlineBattle's row: the LIVE BATTLE menu is skipped");
 		return &kOnlineBattleEntry;
+	}
+	// The host left its lobby: it stops saying it is open (a guest's view of its own host is kept as it is).
+	if (stage_ == Stage::InLobby && role_ == Role::Host && LeavesLobby(state, kind, message)) {
+		Go(Stage::LeftLobby, now, std::string("lobby: the host left the Endless lobby (") + std::string(state) + " " + std::string(kind) +
+		                              " " + std::string(message) + "): no more lobby open lines");
+		return nullptr;
 	}
 	const bool lobbyBound = stage_ == Stage::Menu || stage_ == Stage::Issued || stage_ == Stage::Joining;
 	if (lobbyBound && Row3(state, kind, message, "EndlessBattle", "Launch", "Init")) {

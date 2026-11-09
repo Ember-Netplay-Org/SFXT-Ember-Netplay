@@ -72,11 +72,13 @@ std::string NativeBridgeArgs(bool host, const std::string& ticket, int portBase,
 constexpr int kBestRank = 1, kWorstRank = 5;
 int ParseBenchRank(const char* text);
 // The rank PreseedComputerRank writes, 0 to leave it: SFXT_BENCH_RANK's when that is a rank; else kDefaultRank when the
-// game's rank is 0 (never benchmarked, which makes LIVE Battle ask for the benchmark first: ID_DLG_WARNBENCH). A
-// player's own benchmark result (1..5) is kept. kDefaultRank is "A": a lobby filter lets rank n meet ranks up to
-// 5 - n, so A is the rank every filter accepts (SAVES.md §1).
+// game's rank is 0 (never benchmarked, which makes LIVE Battle ask for the benchmark first: ID_DLG_WARNBENCH) and
+// emberOnline (Ember's xlive with native online, NativeOnlineEnabled: the menus Ember takes the player through). A
+// player on the game's own xlive (SFXT_XLIVE=game) or with SFXT_NATIVE_ONLINE=0 keeps 0, so the game asks as it
+// always did. A player's own benchmark result (1..5) is kept. kDefaultRank is "A": a lobby filter lets rank n meet
+// ranks up to 5 - n, so A is the rank every filter accepts (SAVES.md §1).
 constexpr int kDefaultRank = kBestRank;
-int RankToSeed(const char* benchRankEnv, uint32_t current);
+int RankToSeed(const char* benchRankEnv, uint32_t current, bool emberOnline);
 
 // --- The running process (Instance.cxx, Win32) ---
 
@@ -95,7 +97,7 @@ int PortBase();
 RoomSpec BootRoom();
 // Once the save has loaded (the main menu is up): RankToSeed into the build's computer rank global, once. The game's
 // next save stores it with the current screen-settings hash (SAVES.md, the safe pre-seed); save.dat is never written.
-void PreseedComputerRank(const OnlineBuild& build);
+void PreseedComputerRank(const OnlineBuild& build, bool emberOnline);
 // NativeBridgeArgs with this instance's port base and environment.
 std::string BridgeArgs(bool host, const std::string& ticket);
 

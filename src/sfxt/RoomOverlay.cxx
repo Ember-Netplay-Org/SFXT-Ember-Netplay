@@ -2,8 +2,8 @@
 #include "EmberNetClient.hxx"
 #include "Expiry.hxx"
 #include "Instance.hxx"
+#include "MenuPad.hxx"
 #include "NativeRoom.hxx"
-#include "OnlineLobby.hxx"
 #include "Room.hxx"
 #include "Sfxt.hxx"
 #include <ui/GameMenu.hxx>
@@ -35,7 +35,7 @@ std::wstring AssetRoot() {
 }
 // The game's menu pads as the menus' pad input: whatever the game reads as a pad (XInput,
 // DirectInput, the Deck's under Proton) moves the room. The game's directions use the
-// menus' bits; its confirm and back are 0x40 and 0x80.
+// menus' bits; its confirm and back are 0x40 and 0x80 (MenuPad.hxx).
 // A button already held when the room opens (the confirm that chose LIVE) counts once released.
 void FeedPad() {
     static int lastFrame;
@@ -46,7 +46,8 @@ void FeedPad() {
     blocked &= game;
     game &= ~blocked;
     sf4e::ui::MenuInput input;
-    input.held = (game & 0xF) | (game & 0x40 ? sf4e::ui::MenuInput::Select : 0) | (game & 0x80 ? sf4e::ui::MenuInput::Back : 0);
+    input.held = (game & menupad::kDpad) | (game & menupad::kConfirm ? sf4e::ui::MenuInput::Select : 0) |
+                 (game & menupad::kBack ? sf4e::ui::MenuInput::Back : 0);
     sf4e::ui::SetMenuInput(input);
 }
 
@@ -80,13 +81,13 @@ native::Inputs NativeInputs() {
 }
 
 // SC1's native spawn does the work: NetHost and NetJoin start `sfxt-bridge host|join ... --base B` (StartNativeRoom).
-// FLOW then takes the player on to the game's Endless lobby (OnlineLobby.hxx).
+// FLOW then takes the player on to the game's Endless lobby (StartNativeRoom arms it, NetLeave ends it).
 void NativeDo(const native::Effect& effect) {
     switch (effect.kind) {
     case native::Effect::Kind::None: return;
-    case native::Effect::Kind::Host: Log("room: native host"); NetHost(); lobby::RoomStarted(true); return;
-    case native::Effect::Kind::Join: Log("room: native join %s", effect.text.c_str()); NetJoin(effect.text.c_str()); lobby::RoomStarted(false); return;
-    case native::Effect::Kind::Leave: Log("room: native leave"); NetLeave(); lobby::RoomLeft(); return;
+    case native::Effect::Kind::Host: Log("room: native host"); NetHost(); return;
+    case native::Effect::Kind::Join: Log("room: native join %s", effect.text.c_str()); NetJoin(effect.text.c_str()); return;
+    case native::Effect::Kind::Leave: Log("room: native leave"); NetLeave(); return;
     case native::Effect::Kind::List: NetListRooms(); return;
     case native::Effect::Kind::SetPublic: Log("room: native %s", effect.text.empty() ? "private" : "public"); NetPublic(effect.text); return;
     case native::Effect::Kind::Close: CloseRoomOverlay(); return;

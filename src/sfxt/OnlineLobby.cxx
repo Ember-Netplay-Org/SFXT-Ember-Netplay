@@ -34,7 +34,12 @@ constexpr size_t kMenuListener = 0x84, kMenuPopup = 0xBC, kMenuResultsListed = 0
 constexpr int kSearchEndless = 3, kCreateEndless = 4, kJoinResult = 10;
 // The save data (manager+0x10): Endless search settings (16 B, u16[8]) and create settings (0x32 B, 0x42D090 copies).
 constexpr size_t kSaveData = 0x10, kEndlessSearch = 0x6C, kEndlessCreate = 0x7C;
-// SessionSystem_XLive: its SessionFinder, whose vf7 returns the results vector (begin, end of pointers).
+// SessionSystem_XLive: its SessionFinder (SessionFinder_XLive, vftable C 0xE417F8 by RTTI, set by its ctor 0x7BD530),
+// whose vf7 returns the results vector. Read in fix11.i64 (FLOW review, 2026-11-09): vf7 is C 0x5CDC70, `lea eax,
+// [ecx+8]; retn`, a plain thiscall with no hidden return pointer and no stack arguments, returning a pointer into the
+// finder (this + 8); the game's own join (IListener vf10, C 0xA83E00) calls it with nothing pushed (`lea ecx,
+// [eax+16D0h]; mov eax,[ecx]; call [eax+1Ch]`), compares [eax] with [eax+4] (begin at +0, end at +4 of what it
+// returns) and takes result i as the dword [begin + 4*i]: 4-byte elements, the session pointers.
 constexpr size_t kSessionFinder = 0x16D0;
 constexpr int kFinderResults = 7;
 // Enough for the room's members (D9: six) and a margin.
@@ -119,8 +124,7 @@ int __fastcall MenuPollHook(BYTE* menu, void* edx, int arg) {
 	MenuAction action = MenuAction::None;
 	{
 		std::lock_guard<std::mutex> hold(g_lock);
-		const Stage stage = g_flow.stage();
-		if (stage == Stage::Off || stage == Stage::InLobby || stage == Stage::GaveUp) return result;
+		if (!g_flow.Underway()) return result;
 		if (!MenuIsExpected(menu)) {
 			g_flow.GiveUp(GetTickCount(), "the Online Battle menu's listener is not the expected one (vftable)");
 			LogNotes();
@@ -195,8 +199,7 @@ void RoomLeft() {
 
 uint32_t MainMenuPress(bool menuReady, Cursor cursor) {
 	std::lock_guard<std::mutex> hold(g_lock);
-	const Stage stage = g_flow.stage();
-	if (stage != Stage::WaitSeat && stage != Stage::MainMenu) return 0;
+	if (!g_flow.WantsMainMenuPad()) return 0; // before the seat's read: this runs every main menu pad frame
 	EmberNetMember self{};
 	const bool seated = EmberNetClient::Get().Self(self);
 	const uint32_t press = g_flow.MainMenuFrame(seated, menuReady, RoomOverlayOpen(), cursor);
