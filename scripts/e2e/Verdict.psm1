@@ -40,11 +40,11 @@ class E2eBattle {
     # logged after a rollback (a resimulation passes the transition again) replaces every later one: what the frames
     # after it were in the end.
     [System.Collections.Generic.SortedDictionary[int, bool]]$Scenes = [System.Collections.Generic.SortedDictionary[int, bool]]::new()
-    [hashtable]$NativeSums = @{}        # "round/frame" -> checksum, the last value logged wins (I10)
     [System.Collections.Generic.List[string]]$Desyncs = [System.Collections.Generic.List[string]]::new()
     [int]$Disconnects
     [System.Collections.Generic.List[string]]$PlanInvalid = [System.Collections.Generic.List[string]]::new()
     [int]$PlanMissing
+    [string]$Cancelled = ''             # "net: online battle <n> cancelled (<why>)": no GGPO session, the battle did not run
 
     [string] Result() { return "rounds $($this.RoundsA)-$($this.RoundsB) winner $($this.Winner)" }
 
@@ -131,7 +131,6 @@ class E2eCell {
     [int]$DropBattle                    # the battle it dies in: that one and later need no "over"
     [bool]$DropLobby                    # the others must get back to the lobby (their session is modified again)
     [E2eLinkRule[]]$Rules = @()
-    [bool]$NativeSumsRequired           # U13: native checksums are informational until shown to agree
     [double]$BaselineSeconds            # the unimpaired run's battle wall time, 0 = unknown
 }
 
@@ -203,7 +202,7 @@ function ConvertFrom-E2eSidecarLog {
     $inst = [E2eInstance]@{ Index = $Index; Seat = $Seat }
     $current = $inst.Outside
     foreach ($line in $Lines) {
-        if ($line -match '^e2e: battle (\d+) start: members (\d+) machines (\S*) spectators (\S*) delay (-?\d+) netcode (native|ggpo)') {
+        if ($line -match '^e2e: battle (\d+) start: members (\d+) machines (\S*) spectators (\S*) delay (-?\d+) netcode (\S+)') {
             $current = $inst.Battle([int]$Matches[1])
             $current.Started = $true; $current.Members = [int]$Matches[2]
             $current.Machines = Get-SeatList $Matches[3]; $current.Spectators = Get-SeatList $Matches[4]
@@ -227,8 +226,9 @@ function ConvertFrom-E2eSidecarLog {
             $current.AddFinal([int]$Matches[1], $Matches[2], '')   # the sidecar before the I8 key (TEST_PLAN §3.5)
         } elseif ($line -match '^scene: frame (-?\d+) -> (\S+)') {
             $current.AddScene([int]$Matches[1], $Matches[2].Contains('?AVFight@Main@Flow@Battle@'))
-        } elseif ($line -match '^net: native round (\d+) frame (\d+) checksum (\S+)') {
-            $current.NativeSums["$($Matches[1])/$($Matches[2])"] = $Matches[3].ToLowerInvariant()
+        } elseif ($line -match '^net: online battle (\d+) cancelled \(([^)]*)\)') {
+            # Logged before the battle's start line (a cancelled battle logs that at its end): by its number.
+            $inst.Battle([int]$Matches[1]).Cancelled = $Matches[2]
         } elseif ($line -match '^DESYNC:' -or $line -match '^ggpo: CHECKSUM MISMATCH') {
             # "net: desync with seat" is not counted: the same mismatch always logs a DESYNC: line too (Sidecar.cxx
             # FinalizeOnlineChecksums calls Desync()), or one was logged earlier in the battle.
@@ -273,8 +273,9 @@ function ConvertFrom-E2eBridgeLog {
 
 # L and J of TEST_PLAN §4.3 for one instance: the worst one-way delay and jitter, in frames, over its links to the
 # other members, counting only the rules that touch the battle's traffic.
-function Get-E2eLinkFrames([E2eCell]$cell, [E2eInstance]$inst, [int[]]$otherSeats, [string]$netcode) {
-    $classes = if ($netcode -eq 'ggpo') { 'all', 'ggpo' } else { 'all', 'vdp', 'udp', 'tcp' }
+# Every online battle runs on GGPO (its packets are the bridge's ggpo class).
+function Get-E2eLinkFrames([E2eCell]$cell, [E2eInstance]$inst, [int[]]$otherSeats) {
+    $classes = 'all', 'ggpo'
     $delay = 0.0; $jitter = 0.0; $loss = 0.0
     foreach ($r in $cell.Rules) {
         foreach ($o in $otherSeats) {
@@ -316,25 +317,17 @@ function Get-E2eDesyncChecks([E2eCell]$cell, [E2eInstance[]]$instances) {
         # name the same battle (each instance counts its own).
         $keys = @($logged | Where-Object { $_.SumKeys.Count } | ForEach-Object { (@($_.SumKeys) | Sort-Object) -join '+' } | Sort-Object -Unique)
         if ($keys) { New-E2eCheck "battle $b sum key" ($keys -join ' / ') 'one key' ($keys.Count -eq 1) }
-        foreach ($kind in 'final', 'native') {
-            $values = @{}
-            foreach ($battle in $logged) {
-                $pairs = if ($kind -eq 'final') { $battle.Finals.GetEnumerator() } else { $battle.NativeSums.GetEnumerator() }
-                foreach ($p in $pairs) {
-                    if (-not $values.ContainsKey($p.Key)) { $values[$p.Key] = [System.Collections.Generic.HashSet[string]]::new() }
-                    [void]$values[$p.Key].Add($p.Value)
-                }
-            }
-            if (-not $values.Count) { continue }
-            $conflicts = @($values.GetEnumerator() | Where-Object { $_.Value.Count -gt 1 } | ForEach-Object Key | Sort-Object { if ($_ -is [int]) { $_ } else { [int]($_ -split '/')[0] * 1000000 + [int]($_ -split '/')[1] } })
-            $what = if ($conflicts) { "$($conflicts.Count) of $($values.Count) (first $($conflicts[0]))" } else { "0 of $($values.Count)" }
-            if ($kind -eq 'final') {
-                New-E2eCheck "battle $b finals agree" $what '0 differing frames' ($conflicts.Count -eq 0)
-            } else {
-                $gate = if ($cell.NativeSumsRequired) { 'gate' } else { 'info' }
-                New-E2eCheck "battle $b native checksums agree" $what '0 differing (round, frame)' ($conflicts.Count -eq 0) $gate
+        $values = @{}
+        foreach ($battle in $logged) {
+            foreach ($p in $battle.Finals.GetEnumerator()) {
+                if (-not $values.ContainsKey($p.Key)) { $values[$p.Key] = [System.Collections.Generic.HashSet[string]]::new() }
+                [void]$values[$p.Key].Add($p.Value)
             }
         }
+        if (-not $values.Count) { continue }
+        $conflicts = @($values.GetEnumerator() | Where-Object { $_.Value.Count -gt 1 } | ForEach-Object Key | Sort-Object)
+        $what = if ($conflicts) { "$($conflicts.Count) of $($values.Count) (first $($conflicts[0]))" } else { "0 of $($values.Count)" }
+        New-E2eCheck "battle $b finals agree" $what '0 differing frames' ($conflicts.Count -eq 0)
     }
 }
 
@@ -369,6 +362,10 @@ function Get-E2eRollbackChecks([E2eCell]$cell, [E2eInstance[]]$instances) {
         foreach ($battle in $inst.Battles.Values) {
             $tag = "i$($inst.Index) battle $($battle.Number)"
             if ($battle.Over -and -not $battle.Started) { New-E2eCheck "$tag start line" 'missing' 'present' $false }
+            # An online battle runs on GGPO or not at all (no fallback to the game's own netcode): any other netcode fails,
+            # and so does a cancelled battle in a run that expects its battles to be played.
+            if ($battle.Started -and $battle.Netcode -ne 'ggpo') { New-E2eCheck "$tag netcode" $battle.Netcode 'ggpo' $false }
+            if ($battle.Cancelled) { New-E2eCheck "$tag cancelled" $battle.Cancelled 'played on GGPO' $false }
             foreach ($why in $battle.PlanInvalid) { New-E2eCheck "$tag battle plan" "invalid: $why" 'valid' $false }
             if ($battle.PlanMissing) { New-E2eCheck "$tag battle plan members" "$($battle.PlanMissing) missing" 'all' $false 'info' }
             if ($battle.Over -and -not $battle.Summary) { New-E2eCheck "$tag summary" 'missing' 'present' $false; continue }
@@ -378,7 +375,7 @@ function Get-E2eRollbackChecks([E2eCell]$cell, [E2eInstance[]]$instances) {
             if ($s.SlowestMs -gt $script:SlowFrameMs) { New-E2eCheck "$tag slowest frame" (Format-Inv '{0:0.0} ms' $s.SlowestMs) "<= $($script:SlowFrameMs) ms" $false 'info' }
             if ($battle.Netcode -ne 'ggpo') { continue }
             $others = @($seats | Where-Object { $_ -ne $inst.Seat })
-            $f = Get-E2eLinkFrames $cell $inst $others 'ggpo'
+            $f = Get-E2eLinkFrames $cell $inst $others
             $d = [math]::Max(0, $battle.Delay)
             $bound = [math]::Min($script:MaxRollbackDepth, [math]::Max(0, $f.L + $f.J - $d) + 2 + $f.LossBump)
             New-E2eCheck "$tag rollback depth" $s.Deepest "<= $bound (L $($f.L) J $($f.J) d $d)" ($s.Deepest -le $bound)
@@ -417,20 +414,15 @@ function Get-E2eRollbackChecks([E2eCell]$cell, [E2eInstance[]]$instances) {
         }
         # D21: the sidecar does not see the VDP records and its summary's ch3_inputs stays -1 (BUILD_PLAN SC2, I10),
         # so xlive's count is the only one judged.
-        if (@($inst.Battles.Values | Where-Object { $_.Started -and $_.Netcode -eq 'ggpo' })) { Get-E2eXliveCh3Check $inst }
+        if (@($inst.Battles.Values | Where-Object { $_.Started })) { Get-E2eXliveCh3Check $inst }
     }
 }
 
 # D21 from xlive.log: no ch3 kind-1 record sent during a GGPO battle. xlive counts them over the whole process and
-# logs the count every 10 s, so the count is the run's: it proves the GGPO battles when they are the only ones the
-# instance played (a native battle sends them by design). Records sent after the last traffic line (up to 10 s) are
-# not in it.
+# logs the count every 10 s, so the count is the run's: every online battle is on GGPO, so any record is one too many.
+# Records sent after the last traffic line (up to 10 s) are not in it.
 function Get-E2eXliveCh3Check([E2eInstance]$inst) {
     $name = "i$($inst.Index) ch3 inputs (xlive)"
-    $native = @($inst.Battles.Values | Where-Object { $_.Started -and $_.Netcode -ne 'ggpo' })
-    if ($native) {
-        return New-E2eCheck $name "$($inst.Ch3Inputs) over the run, with $($native.Count) native battle(s): not attributed" '0 during ggpo (D21)' $true 'info'
-    }
     if (-not $inst.TrafficLines) {
         return New-E2eCheck $name 'no xlive traffic line' '0 (D21)' $false 'validity'
     }
@@ -536,7 +528,7 @@ function ConvertTo-E2eCell([hashtable]$plan) {
         DropInstance = if ($null -ne $plan['drop']) { $plan.drop.instance } else { -1 }
         DropBattle = if ($null -ne $plan['drop']) { $plan.drop.battle } else { 0 }
         DropLobby = $null -ne $plan['drop'] -and [bool]$plan.drop['lobby']
-        Rules = $rules.ToArray(); NativeSumsRequired = [bool]$plan['nativeSumsRequired']
+        Rules = $rules.ToArray()
         BaselineSeconds = if ($plan['baselineSeconds']) { $plan.baselineSeconds } else { 0 }
     }
 }

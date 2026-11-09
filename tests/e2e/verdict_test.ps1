@@ -125,19 +125,33 @@ Case 'one N-way desync is counted once: the seat line is not counted beside its 
     Assert ($c.Measured -like '1 (DESYNC: battle 1 frame 340*') $c.Measured
 }
 
-Case 'native netcode: two battles pass; differing native checksums are informational until U13' {
+Case 'an online battle on the game''s own netcode fails: every online battle runs on GGPO (an older log)' {
     $native = Read-Case 'native'
     $v = Get-E2eVerdict -Cell (New-Cell '' 2) -Instances $native
-    Assert-Status $v 'pass'
-    Assert (-not @($v.checks | Where-Object Name -Like '*ch3 inputs')) 'ch3 records are the native netcode itself'
-    Assert ((Get-Check $v 'battle 2 native checksums agree').Measured -eq '0 of 60') '3 rounds x 20 frames'
+    Assert-Status $v 'fail'
+    foreach ($i in 0, 1) {
+        foreach ($b in 1, 2) { Assert (-not (Get-Check $v "i$i battle $b netcode").Ok) "i$i battle $b is not on GGPO" }
+    }
+    Assert (-not @($v.checks | Where-Object Name -Like '*native checksums*')) 'the native sums are not read any more'
     Assert ($native[0].SessionStarts -eq 2) 'the host started the session twice (rematch)'
-    $native[1].Battles[2].NativeSums['2/100'] = 'deadbeef'
-    $v = Get-E2eVerdict -Cell (New-Cell '' 2) -Instances $native
-    Assert-Status $v 'pass'
-    Assert (-not (Get-Check $v 'battle 2 native checksums agree').Ok) 'the difference is reported'
-    $v = Get-E2eVerdict -Cell (New-Cell '' 2 @{ NativeSumsRequired = $true }) -Instances $native
-    Assert-Failing $v 'battle 2 native checksums agree'
+}
+
+Case 'a cancelled battle (no GGPO session) fails, and its reason is shown' {
+    $lines = @(
+        'net: online battle 1: bslots 1 1 (seat 0, humans 0x3, slots 2)'
+        'net: member 1 missing from battle plan'
+        'net: battle plan invalid slot 1 has no machine'
+        'net: online battle 1 cancelled (a player does not run online rollback): the battle ends for every member, back to the lobby'
+        'e2e: battle 1 start: members 2 machines 0,1 spectators - delay 0 netcode ggpo'
+        'e2e: battle 1 over: frames 120 rounds 0-0 winner -1'
+        'e2e: battle 1 summary {"rollbacks":0,"deepest":0,"replayed":0,"held":0,"refused":0,"finals":0,"desync":-1,"slowest_ms":4.0,"ch3_inputs":-1}'
+    )
+    $inst = ConvertFrom-E2eSidecarLog -Index 0 -Lines $lines -Seat 0
+    Assert ($inst.Battles[1].Cancelled -eq 'a player does not run online rollback') $inst.Battles[1].Cancelled
+    $v = Get-E2eVerdict -Cell (New-Cell '') -Instances @($inst)
+    Assert-Status $v 'fail'
+    $c = Get-Check $v 'i0 battle 1 cancelled'
+    Assert (-not $c.Ok -and $c.Measured -eq 'a player does not run online rollback') "$($c.Ok) $($c.Measured)"
 }
 
 Case 'a dump or an early exit fails process health' {
@@ -314,18 +328,19 @@ Case 'ch3 records (D21): the summary''s -1 hands the count to xlive''s traffic l
     $v = Get-E2eVerdict -Cell (New-Cell '') -Instances (Read-M3 @((New-M3Log), (New-M3Log)) @())
     Assert-Status $v 'invalid'
     Assert-Failing $v 'i0 ch3 inputs (xlive)', 'i1 ch3 inputs (xlive)'
-    # A native battle in the same process sends them by design: the count is not the GGPO battle's.
+    # No battle is excused: a battle logged on another netcode (an older sidecar) fails, and the count still counts.
     $mixed = @(New-M3Log) + @('e2e: battle 2 start: members 2 machines 0,1 spectators - delay 1 netcode native', 'e2e: battle 2 over: frames 600 rounds 2-0 winner 0')
-    $insts = Read-M3 @($mixed, $mixed) @((& $line 900))
-    $c = Get-E2eVerdict -Cell (New-Cell '' 2) -Instances $insts | ForEach-Object { Get-Check $_ 'i0 ch3 inputs (xlive)' }
-    Assert ($c.Kind -eq 'info' -and $c.Measured -like '900 over the run, with 1 native battle(s)*') "$($c.Kind) $($c.Measured)"
+    $v = Get-E2eVerdict -Cell (New-Cell '' 2) -Instances (Read-M3 @($mixed, $mixed) @((& $line 900)))
+    $c = Get-Check $v 'i0 ch3 inputs (xlive)'
+    Assert ($c.Kind -eq 'gate' -and -not $c.Ok -and $c.Measured -like '900 over the run*') "$($c.Kind) $($c.Measured)"
+    Assert (-not (Get-Check $v 'i0 battle 2 netcode').Ok) 'battle 2 is not on GGPO'
 }
 
 # The whole path a run takes: plan.json + results.json + the instances' logs in a run folder, judged by the script.
 function New-DropRun([string]$Dir, [int]$Mark) {
     New-Item -ItemType Directory -Force $Dir | Out-Null
     $plan = [ordered]@{
-        scenario = 'drop-mid-battle-ggpo'; cell = 'clean'; battles = 1; expectHeld = $false
+        scenario = 'drop-mid-battle'; cell = 'clean'; battles = 1; expectHeld = $false
         drop = @{ instance = 2; battle = 1; lobby = $true }; impair = @()
         instances = @(0, 1, 2 | ForEach-Object { [ordered]@{ index = $_; seat = $_ } })
     }

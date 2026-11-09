@@ -12,7 +12,6 @@ i0\bin\sfxt.env
     SFXT_BRIDGE_PORT=17000
     SFXT_ROOM=host
     SFXT_SHORT_SERVICE=http://127.0.0.1:9/s/v1/
-    SFXT_ONLINE_ROLLBACK=0
     SFXT_BOT=1
     SFXT_DOCUMENTS=instance
     SFXT_FAST_BOOT=1
@@ -36,7 +35,6 @@ i1\bin\sfxt.env
     SFXT_BRIDGE_PORT=17100
     SFXT_ROOM=join:${ticket}
     SFXT_SHORT_SERVICE=http://127.0.0.1:9/s/v1/
-    SFXT_ONLINE_ROLLBACK=0
     SFXT_BOT=1
     SFXT_DOCUMENTS=instance
     SFXT_FAST_BOOT=1

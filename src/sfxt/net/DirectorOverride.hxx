@@ -6,8 +6,8 @@
 //                   D+0x50 = (1 << D+0x28) - 1; D+0x54 = 0          (every slot local, no remote slot)
 //                   *(u32*)(D+0x94 + 4*key) = D+0x4C                (Wait passes without the remote ready bits)
 //   message, after: if D+0x88 == 2, D+0x88 = 1                     (mode 1 keeps the rings in the memento)
-// It applies only when SFXT_ONLINE_ROLLBACK is on, the director is online (D+0x10) and Ember's xlive (EmberNet) is
-// loaded. The functions work on D's bytes and nothing else, so the unit tests run them on a buffer.
+// It applies to every online director (D+0x10) while Ember's xlive (EmberNet) is loaded: an online battle always runs on
+// GGPO (PIVOT_SF4_STYLE.md), never on the game's own exchange. The functions work on D's bytes and nothing else, so the unit tests run them on a buffer.
 // Header-only, no Windows or game includes.
 #pragma once
 
@@ -15,7 +15,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
 
 namespace sfxt::net {
@@ -32,14 +31,10 @@ constexpr uint32_t kModeLockstep = 1, kModeRollback = 2;
 constexpr size_t kExtent = kReady + 4 * kReadyKeys;
 } // namespace override_offsets
 
-// SFXT_ONLINE_ROLLBACK (I11) "!= 0", read as a number: "1" turns it on; unset, "0" or anything that is not a nonzero
-// number leaves it off (its default until M3 passes).
-inline bool OnlineRollbackEnabled(const char* env) { return env && std::atoi(env) != 0; }
-
-// I9's condition, per call: the switch, an online director and EmberNet.
-inline bool OverrideActive(bool rollbackEnabled, uint32_t directorOnline, bool emberNetPresent) {
-	return rollbackEnabled && directorOnline != 0 && emberNetPresent;
-}
+// I9's condition, per call: an online director and EmberNet. There is no switch: with Ember's xlive every online battle
+// is overridden, and one whose GGPO session cannot open is cancelled (net/BattleCancel.hxx), never run on the game's own
+// delay/lockstep exchange.
+inline bool OverrideActive(uint32_t directorOnline, bool emberNetPresent) { return directorOnline != 0 && emberNetPresent; }
 
 // What the override learned about one director: the machine's role as the game set it up, before the override
 // rewrote it. Kept across the rounds of one battle (a later reset reads D+0x14 as the override left it, 0).

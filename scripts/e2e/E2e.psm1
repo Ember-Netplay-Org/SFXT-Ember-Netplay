@@ -70,7 +70,7 @@ function Get-E2eInstanceEnv {
             $values.SFXT_IMPAIR_SEED = "$($Cell['seed'])"
         }
     }
-    $values.SFXT_ONLINE_ROLLBACK = if ($Scenario.netcode -eq 'ggpo') { '1' } else { '0' }
+
     foreach ($source in $Matrix['env'], $Scenario['env'], $Cell['env'], $Extra) {
         if (-not $source) { continue }
         foreach ($k in $source.Keys | Sort-Object) { $values[$k] = [string]$source[$k] }
@@ -107,7 +107,8 @@ function Resolve-E2ePlan {
     $Run = Join-Path $OutDir $(if ($Cell -eq $defaultCell) { "$Stamp-$Scenario" } else { "$Stamp-$Scenario-$Cell" })
     $c = $Matrix.cells[$Cell]
     if ($sc.transport -notin 'hub', 'bridge') { throw "scenario '$Scenario': transport '$($sc.transport)' (hub or bridge)" }
-    if ($sc.netcode -notin 'native', 'ggpo') { throw "scenario '$Scenario': netcode '$($sc.netcode)' (native or ggpo)" }
+    # Every online battle runs on GGPO (no switch, no native netcode): a scenario has no netcode to choose.
+    if ($sc.Contains('netcode')) { throw "scenario '$Scenario': 'netcode' is gone (every online battle runs on GGPO)" }
     if ($sc.transport -eq 'hub' -and $c['impairBySeat']) {
         throw "cell '$Cell' impairs per seat, which needs a bridge per member; scenario '$Scenario' runs on the hub"
     }
@@ -171,11 +172,11 @@ function Resolve-E2ePlan {
         cell = $Cell
         milestone = $sc.milestone
         transport = $sc.transport
-        netcode = $sc.netcode
+
         battles = $sc.battles
         expectHeld = [bool]$c['expectHeld']
         drop = $sc['drop']
-        nativeSumsRequired = [bool]$sc['nativeSumsRequired']
+
         baselineSeconds = $c['baselineSeconds']
         impair = $impair
         hub = $hub
