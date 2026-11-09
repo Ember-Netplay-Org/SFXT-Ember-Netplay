@@ -110,6 +110,18 @@ impl Rtts {
         Some(ms)
     }
 
+    /// A probe payload from member `src`, heard at `now`: a pong is recorded; a ping gives the
+    /// stamp to answer with a pong. The caller has checked that `src` may probe it.
+    pub fn on_probe(&mut self, src: u8, payload: &[u8], now: Instant) -> Option<u64> {
+        match Probe::parse(payload)? {
+            Probe::Ping(stamp) => Some(stamp),
+            Probe::Pong(stamp) => {
+                self.pong(src, stamp, now);
+                None
+            }
+        }
+    }
+
     /// The round trip told for `seat` at `now`: the upper median of its samples in the window.
     pub fn rtt(&mut self, seat: u8, now: Instant) -> Option<u16> {
         let samples = self.samples.get_mut(usize::from(seat))?;
@@ -215,5 +227,23 @@ mod tests {
         r.forget(3);
         assert_eq!(r.rtt(3, t0 + ms(30)), None);
         assert_eq!(line(3, 301), "RTT 3 301");
+    }
+
+    #[test]
+    fn a_ping_is_answered_and_a_pong_is_a_sample() {
+        let t0 = Instant::now();
+        let ms = Duration::from_millis;
+        let mut r = Rtts::new(t0);
+        // A member's ping: its own stamp to send back, nothing recorded here.
+        assert_eq!(r.on_probe(2, &Probe::Ping(777).encode(), t0), Some(777));
+        assert_eq!(r.rtt(2, t0), None);
+        // The pong to this bridge's own ping: a sample, nothing to answer.
+        let stamp = r.stamp(t0);
+        let back = t0 + ms(80);
+        assert_eq!(r.on_probe(2, &Probe::Pong(stamp).encode(), back), None);
+        assert_eq!(r.rtt(2, back), Some(80));
+        // Not a probe payload: neither.
+        assert_eq!(r.on_probe(2, &[0; 3], back), None);
+        assert_eq!(r.all(back), vec![(2, 80)]);
     }
 }
