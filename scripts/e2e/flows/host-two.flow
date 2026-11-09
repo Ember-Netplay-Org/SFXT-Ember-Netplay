@@ -8,7 +8,7 @@
 # a screen slide in before the next button, since menus take input only after their intro (ONLINE_FLOW §2, ~300
 # frames for a new scene).
 #
-# Path status, recorded on the test PC with SFXT_PAD_LOG=1 and shots (docs/design/online/M1_FLOWS.md):
+# Path status, recorded on the test PC with SFXT_PAD_LOG=1 and shots:
 #   RECORDED  main menu -> LIVE Battle (Down x2, Confirm) -> LIVE BATTLE submenu, Online Battle (Confirm)
 #   BLOCKED   past `OnlineBattle Launch Init` the game shows ID_DLG_NET_0303 and returns to NetworkMode (package
 #             FLOW answers it); the computer-rank prompt ID_DLG_WARNBENCH on a profile never benchmarked (FLOW sets
@@ -61,5 +61,10 @@ wait   sidecar 'e2e: battle 1 summary'                            30s
 press  0x0 x16
 press  0x40                                                       # GUESS: past the result screen
 wait   sidecar 'flow: EB_Battle '                                 2m
+# The lobby is back once the game reopens its session to joins: the XSessionModify after the battle's XSessionEnd
+# (run 20261109-0256-m1-2pc-run2: 23-27 s after the End, on host and guest, both battles; the host's lobby picture
+# 4 s after it shows the lobby). Then the lobby's intro before the picture.
+wait   xlive  'XSessionEnd ->'                                    2m
+wait   xlive  'XSessionModify flags'                              2m
 press  0x0 x16
 shot   lobby-after-1

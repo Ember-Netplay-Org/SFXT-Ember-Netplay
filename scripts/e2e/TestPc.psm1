@@ -5,7 +5,8 @@ using module .\E2e.psm1
 #   - DEV holds D:\sfxt-re\tmp\testpc.lock (and desktop.lock for the DEV game) for the whole run;
 #   - its package goes by scp through WSL to the fixed <binRoot>\e2e\bin\i<n> (the one path its firewall rule allows:
 #     Set-E2eRemoteBridgeRule), its data to <binRoot>\e2e\<run>\i<n>\data;
-#   - a scheduled task with an Interactive principal starts the launcher there (ssh has no desktop);
+#   - a scheduled task with an Interactive principal starts the launcher there (ssh has no desktop), and before it a
+#     second one starts ShotAgent.ps1 under a headless conhost, which takes each `shot` in that session when asked;
 #   - one ssh call a second mirrors its logs into the local i<n>\data, so the flows and the verdict read local files
 #     (a failed call keeps the last state; only several in a row fail the run);
 #   - at the end the game is closed, the logs come back whole, the task is removed and the remote run folder deleted.
@@ -70,7 +71,8 @@ function Copy-E2eFromRemote {
     $names = Invoke-E2eRemote $Ssh "if (Test-Path -LiteralPath $(ConvertTo-E2eLiteral $Remote)) { Get-ChildItem -LiteralPath $(ConvertTo-E2eLiteral $Remote) -Force | ForEach-Object Name }"
     if (-not $names) { return }
     $sources = @($names | ForEach-Object { "${Ssh}:$($Remote -replace '\\', '/')/$_" })
-    $out = & wsl @script:Scp -r @sources "$(ConvertTo-E2eWslPath $Local)/" 2>&1
+    # -p keeps the remote times: a shot's file time is when it was taken, not when the run ended.
+    $out = & wsl @script:Scp -r -p @sources "$(ConvertTo-E2eWslPath $Local)/" 2>&1
     if ($LASTEXITCODE) { throw "scp from $Ssh`:$Remote failed: $($out -join "`n")" }
 }
 
@@ -157,7 +159,7 @@ if (`$running) { "running " + (`$running.Id -join ',') }
 }
 
 function Publish-E2eRemote {
-    <# Copies each remote instance's package (i<n>\bin, with its sfxt.env) and the window module for shots. #>
+    <# Copies each remote instance's package (i<n>\bin, with its sfxt.env) and the shot agent with its window module. #>
     param([Parameter(Mandatory)][System.Collections.IDictionary]$Plan, [Parameter(Mandatory)][string]$Run)
     foreach ($inst in @($Plan.instances | Where-Object { $_['remote'] })) {
         $r = $inst.remote
@@ -173,12 +175,7 @@ function Publish-E2eRemote {
         Copy-E2eToRemote $r.ssh (Join-Path $Run "i$($inst.index)\bin") $r.bin
         $tools = Join-Path $Run "i$($inst.index)\tools"
         New-Item -ItemType Directory -Force $tools | Out-Null
-        Copy-Item (Join-Path $PSScriptRoot 'GameWindow.psm1') $tools
-        Set-Content -LiteralPath (Join-Path $tools 'shot.ps1') -Encoding utf8 -Value @'
-param([int]$ProcessId, [string]$Path)
-Import-Module (Join-Path $PSScriptRoot 'GameWindow.psm1')
-[void](Save-GameShot -ProcessId $ProcessId -Path $Path)
-'@
+        Copy-Item (Join-Path $PSScriptRoot 'GameWindow.psm1'), (Join-Path $PSScriptRoot 'ShotAgent.ps1') $tools
         Copy-E2eToRemote $r.ssh $tools $r.tools
         [void](Invoke-E2eRemote $r.ssh "New-Item -ItemType Directory -Force $(ConvertTo-E2eLiteral $r.data) | Out-Null")
     }
@@ -200,6 +197,7 @@ class E2eRemoteInstance {
     [long]$LastSyncOkMs = -1     # the last round trip that worked (or the launch)
     [int]$SyncFailures           # failed round trips in a row
     [bool]$Killed
+    [bool]$ShotAgent             # the launch saw 'shot agent up', and no request has gone unanswered since
 }
 
 class E2eTwoPcIo : E2eLiveIo {
@@ -320,8 +318,9 @@ $($this.StateScript($r))
 `$bin = $(ConvertTo-E2eLiteral $bin)
 [IO.File]::WriteAllText((Join-Path `$bin 'sfxt.env'), $(ConvertTo-E2eLiteral $text))
 [IO.File]::WriteAllText((Join-Path `$bin 'run.cmd'), $(ConvertTo-E2eLiteral $cmd))
-`$action = New-ScheduledTaskAction -Execute (Join-Path `$bin 'run.cmd')
 `$principal = New-ScheduledTaskPrincipal -UserId $(ConvertTo-E2eLiteral $r.Remote.user) -LogonType Interactive
+$($this.ShotAgentScript($r))
+`$action = New-ScheduledTaskAction -Execute (Join-Path `$bin 'run.cmd')
 Register-ScheduledTask -TaskName 'SfxtE2e$i' -Action `$action -Principal `$principal -Force | Out-Null
 Start-ScheduledTask -TaskName 'SfxtE2e$i'
 `$deadline = (Get-Date).AddSeconds($script:TaskStartSeconds)
@@ -332,7 +331,9 @@ while ((Get-Date) -lt `$deadline) {
 }
 "not started"
 "@)
-        if ($out -notmatch 'pid (\d+)') { throw "instance $i did not start on $($r.Remote.machine) through the scheduled task SfxtE2e$i" }
+        $r.ShotAgent = $out -match 'shot agent up'
+        if ($out -match 'shot agent missing') { $this.Report("instance $i on $($r.Remote.machine): the shot agent did not start (task SfxtE2eShot$i); its shots will be missing") }
+        if ($out -notmatch '\bpid (\d+)') { throw "instance $i did not start on $($r.Remote.machine) through the scheduled task SfxtE2e$i" }
         $r.LauncherPid = [int]$Matches[1]
         $r.Launched = $true
         $r.Alive = $true
@@ -368,32 +369,91 @@ while ((Get-Date) -lt `$deadline) {
         [void]$this.RunRemote($r, "Stop-Process -Id $(@($r.GamePid, $r.LauncherPid | Where-Object { $_ }) -join ',') -Force -ErrorAction SilentlyContinue")
     }
 
+    # The shot agent's queue: <tools>\queue (ShotAgent.ps1 describes the requests and answers).
+    [string] ShotQueue([E2eRemoteInstance]$r) { return Join-Path $r.Remote.tools 'queue' }
+
+    # Stops the shot agent: asked to stop, then its process ended if it still runs after 3 s (it exits by itself too
+    # once its queue folder is gone). Its 'exits' line is in its log once this returns.
+    [string] StopShotAgentScript([E2eRemoteInstance]$r) {
+        return @"
+`$queue = $(ConvertTo-E2eLiteral $this.ShotQueue($r))
+if (Test-Path -LiteralPath `$queue) {
+    Set-Content -LiteralPath (Join-Path `$queue 'stop') -Value stop
+    `$agentPid = Get-Content -LiteralPath (Join-Path `$queue 'agent.pid') -ErrorAction SilentlyContinue
+    if (`$agentPid) {
+        `$until = (Get-Date).AddSeconds(3)
+        while ((Get-Process -Id `$agentPid -ErrorAction SilentlyContinue) -and (Get-Date) -lt `$until) { Start-Sleep -Milliseconds 100 }
+        Get-Process -Id `$agentPid -ErrorAction SilentlyContinue | Where-Object ProcessName -EQ 'pwsh' | Stop-Process -Force -ErrorAction SilentlyContinue
+    }
+}
+"@
+    }
+
+    # Part of the launch script (it has $principal): starts ShotAgent.ps1 in the console session before the game, as
+    # its own scheduled task, under a headless conhost so no window ever opens over the game. Every shot then is one
+    # request file, taken at once; a task and a pwsh per shot opened a window that took the focus from the
+    # fullscreen game (black pictures, run 20261109-0256-m1-2pc-run2). Its log is data\shot-agent.log, so it comes
+    # back with the data. Prints 'shot agent up' or 'shot agent missing'; the launch goes on either way (a picture
+    # never fails a run).
+    [string] ShotAgentScript([E2eRemoteInstance]$r) {
+        $i = $r.Index
+        return @"
+`$queue = $(ConvertTo-E2eLiteral $this.ShotQueue($r))
+New-Item -ItemType Directory -Force `$queue | Out-Null
+`$agentArgs = '--headless pwsh.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + (Join-Path $(ConvertTo-E2eLiteral $r.Remote.tools) 'ShotAgent.ps1') + '" -Queue "' + `$queue + '" -Log "' + (Join-Path $(ConvertTo-E2eLiteral $r.Remote.data) 'shot-agent.log') + '"'
+`$agent = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument `$agentArgs
+Register-ScheduledTask -TaskName 'SfxtE2eShot$i' -Action `$agent -Principal `$principal -Force | Out-Null
+Start-ScheduledTask -TaskName 'SfxtE2eShot$i'
+`$agentUntil = (Get-Date).AddSeconds(15)
+while (-not (Test-Path -LiteralPath (Join-Path `$queue 'agent.pid')) -and (Get-Date) -lt `$agentUntil) { Start-Sleep -Milliseconds 200 }
+if (Test-Path -LiteralPath (Join-Path `$queue 'agent.pid')) { 'shot agent up' } else { 'shot agent missing' }
+"@
+    }
+
     [string] Shot([int]$i, [string]$name) {
         if (-not $this.Remote.ContainsKey($i)) { return ([E2eLiveIo]$this).Shot($i, $name) }
+        $this.ShotHow = ''
         $r = $this.Remote[$i]
         if (-not $r.GamePid) { return $null }
         $inst = $this.Instances[$i]
         $inst.Shots++
         $file = '{0:d2}-{1}.png' -f $inst.Shots, $name
+        # No agent (it did not start, or left a request unanswered): no ssh call, so the single-threaded runner does not
+        # wait out the request time again for every shot (fail-<step> ones included). The numbering stays the same.
+        if (-not $r.ShotAgent) {
+            $this.Report("instance $i on $($r.Remote.machine): no picture $file (no shot agent)")
+            return $null
+        }
         $remoteFile = Join-Path $r.Remote.data "shots\$file"
-        # PrintWindow needs the desktop the game is on: the shot runs as a task in the console session too.
+        $id = [IO.Path]::GetFileNameWithoutExtension($file)
+        # One round trip: the request, then its answer (the agent polls every 100 ms). The 15 s wait stays: the cost of
+        # the first DXGI duplication on the test PC has not been measured.
         try {
-            [void]$this.RunRemote($r, @"
-`$out = $(ConvertTo-E2eLiteral $remoteFile)
-New-Item -ItemType Directory -Force (Split-Path `$out) | Out-Null
-`$action = New-ScheduledTaskAction -Execute 'pwsh.exe' -Argument ('-NoProfile -WindowStyle Hidden -File "' + (Join-Path $(ConvertTo-E2eLiteral $r.Remote.tools) 'shot.ps1') + '" -ProcessId $($r.GamePid) -Path "' + `$out + '"')
-`$principal = New-ScheduledTaskPrincipal -UserId $(ConvertTo-E2eLiteral $r.Remote.user) -LogonType Interactive
-Register-ScheduledTask -TaskName 'SfxtE2eShot$i' -Action `$action -Principal `$principal -Force | Out-Null
-Start-ScheduledTask -TaskName 'SfxtE2eShot$i'
-`$deadline = (Get-Date).AddSeconds(15)
-while (-not (Test-Path -LiteralPath `$out) -and (Get-Date) -lt `$deadline) { Start-Sleep -Milliseconds 250 }
-Start-Sleep -Milliseconds 500
-Unregister-ScheduledTask -TaskName 'SfxtE2eShot$i' -Confirm:`$false
+            $reply = $this.RunRemote($r, @"
+`$queue = $(ConvertTo-E2eLiteral $this.ShotQueue($r))
+`$req = Join-Path `$queue '$id.req'
+`$done = Join-Path `$queue '$id.done'
+New-Item -ItemType Directory -Force (Split-Path $(ConvertTo-E2eLiteral $remoteFile)) | Out-Null
+[IO.File]::WriteAllText("`$req.tmp", (@{ pid = $($r.GamePid); path = $(ConvertTo-E2eLiteral $remoteFile) } | ConvertTo-Json -Compress))
+[IO.File]::Move("`$req.tmp", `$req, `$true)
+`$until = (Get-Date).AddSeconds(15)
+while (-not (Test-Path -LiteralPath `$done) -and (Get-Date) -lt `$until) { Start-Sleep -Milliseconds 100 }
+if (Test-Path -LiteralPath `$done) { 'shot: ' + (Get-Content -LiteralPath `$done -Raw); Remove-Item -LiteralPath `$done -Force }
+else { Remove-Item -LiteralPath `$req -Force -ErrorAction SilentlyContinue; 'shot: no answer from the agent in 15 s' }
 "@)
+            $answer = (@($reply -split "`n" | Where-Object { $_ -like 'shot: *' }) | Select-Object -Last 1) -replace '^shot: ', ''
+            if ($answer -notmatch '^(print|duplicate|screen)') {
+                # A dead or stuck agent costs one wait, not one per shot.
+                if ($answer -like 'no answer from the agent*') { $r.ShotAgent = $false }
+                $this.Report("instance $i on $($r.Remote.machine): no picture $file ($answer)")
+                return $null
+            }
+            if ($answer -like '*-blank') { $this.Report("instance $i on $($r.Remote.machine): $file is all black ($answer)") }
             $local = Join-Path $inst.Data 'shots'
             New-Item -ItemType Directory -Force $local | Out-Null
-            $out = & wsl @script:Scp "$($r.Remote.ssh):$($remoteFile -replace '\\', '/')" "$(ConvertTo-E2eWslPath $local)/" 2>&1
+            $out = & wsl @script:Scp -p "$($r.Remote.ssh):$($remoteFile -replace '\\', '/')" "$(ConvertTo-E2eWslPath $local)/" 2>&1
             if ($LASTEXITCODE) { return $null }
+            $this.ShotHow = $answer.Trim()
             return Join-Path $local $file
         } catch {
             return $null   # a picture never fails a run
@@ -411,6 +471,7 @@ function Complete-E2eRemote {
     foreach ($r in $Io.Remote.Values) {
         $entry = $Results.instances | Where-Object { $_.index -eq $r.Index }
         $problem = $null
+        $agentStopped = $false
         try {
             # A mirror that no longer answers still leaves the game to close and the task to remove.
             try { $Io.Sync($r, $true) } catch { $problem = $_.Exception.Message }
@@ -420,6 +481,10 @@ function Complete-E2eRemote {
             $entry.gamePid = $r.GamePid
             if ($KeepRunning) { continue }
             $Io.StopRemote($r)
+            # The shot agent stops before data\ comes back, so its log (data\shot-agent.log: how each picture was
+            # taken, why one was not) has its last line too.
+            [void](Invoke-E2eRemote $r.Remote.ssh $Io.StopShotAgentScript($r))
+            $agentStopped = $true
             Copy-E2eFromRemote $r.Remote.ssh $r.Remote.data $Io.Instances[$r.Index].Data
             $dumps = Invoke-E2eRemote $r.Remote.ssh @"
 Get-ChildItem -LiteralPath (Join-Path `$env:LOCALAPPDATA 'CrashDumps') -Filter '*.dmp' -ErrorAction SilentlyContinue |
@@ -431,7 +496,9 @@ Get-ChildItem -LiteralPath (Join-Path `$env:LOCALAPPDATA 'CrashDumps') -Filter '
         } finally {
             if (-not $KeepRunning) {
                 try {
+                    # The shot agent too, when the try above did not get to it.
                     [void](Invoke-E2eRemote $r.Remote.ssh @"
+$(if (-not $agentStopped) { $Io.StopShotAgentScript($r) })
 Unregister-ScheduledTask -TaskName 'SfxtE2e$($r.Index)' -Confirm:`$false -ErrorAction SilentlyContinue
 Unregister-ScheduledTask -TaskName 'SfxtE2eShot$($r.Index)' -Confirm:`$false -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $(ConvertTo-E2eLiteral $r.Remote.run) -Recurse -Force -ErrorAction SilentlyContinue

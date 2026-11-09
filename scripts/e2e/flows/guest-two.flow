@@ -41,5 +41,8 @@ wait   sidecar 'e2e: battle 1 summary'                            30s
 press  0x0 x16
 press  0x40                                                       # GUESS: past the result screen
 wait   sidecar 'flow: EB_Battle '                                 2m
+# The lobby is back at the XSessionModify after the battle's XSessionEnd (host-two.flow says why), then its intro.
+wait   xlive  'XSessionEnd ->'                                    2m
+wait   xlive  'XSessionModify flags'                              2m
 press  0x0 x16
 shot   lobby-after-1

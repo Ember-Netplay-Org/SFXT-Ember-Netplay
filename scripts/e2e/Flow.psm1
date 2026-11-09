@@ -45,6 +45,9 @@ class E2eFlowIo {
     [void] Kill([int]$instance) { throw 'not implemented' }
     # Best effort: a missing window must not fail a run. Returns the file written, or $null.
     [string] Shot([int]$instance, [string]$name) { throw 'not implemented' }
+    # How the last picture Shot returned was taken ('print', 'duplicate-blank', ...; Save-GameShot), or '' when unknown.
+    # Step details show it after the path; nothing fails on it (the pictures are checked by hand).
+    [string]$ShotHow = ''
     [long] NowMs() { throw 'not implemented' }
     [void] Sleep([int]$ms) { throw 'not implemented' }
     [void] Report([string]$line) { }
@@ -244,10 +247,15 @@ function New-E2eFlowState([int]$Instance, [E2eStep[]]$Steps) {
     return $state
 }
 
+# A picture in a step's detail: '<path> (<how>)', e.g. '...\03-lobby.png (print-blank)'.
+function Format-E2eShot([E2eFlowIo]$io, [string]$file) {
+    if ($io.ShotHow) { return "$file ($($io.ShotHow))" } else { return $file }
+}
+
 function Set-E2eStepFailed([E2eFlowState]$s, [E2eFlowRun]$run, [E2eStep]$step, [long]$elapsed, [string]$why) {
     $s.Failure = "$step -> $why"
     $shot = if ($s.Launched -and -not $s.Killed) { $run.Io.Shot($s.Instance, ('fail-' + ($step.Source -replace '[^\w.-]', '_'))) } else { $null }
-    $detail = if ($shot) { "$why (shot $shot)" } else { $why }
+    $detail = if ($shot) { "$why (shot $(Format-E2eShot $run.Io $shot))" } else { $why }
     $run.Results.Add([E2eStepResult]@{ Instance = $s.Instance; Step = $step.ToString(); Status = 'failed'; Ms = $elapsed; Detail = $detail })
     $run.Io.Report([string]::Format([cultureinfo]::InvariantCulture, 'i{0} FAIL {1,6:0.0}s {2}: {3}', $s.Instance, ($elapsed / 1000), $step, $detail))
 }
@@ -327,7 +335,7 @@ function Step-E2eFlow([E2eFlowState]$s, [E2eFlowRun]$run) {
         }
         ([E2eStepKind]::Shot) {
             $file = $io.Shot($s.Instance, $step.Name)
-            $detail = if ($file) { $file } else { 'no picture (window not found)' }
+            $detail = if ($file) { Format-E2eShot $io $file } else { 'no picture (window not found)' }
             $done = $true
         }
         ([E2eStepKind]::Kill) {
