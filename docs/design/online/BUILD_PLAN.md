@@ -1277,18 +1277,22 @@ game's own Online Battle for the first time: `NetworkMode -> OnlineBattle`).
   15 s, 3-4 after.
 - **Done (branch pkg/SKEW).** `src/sfxt/net/StartGate.hxx` (header-only): a fighter steps its first frame (its first
   input goes out), then holds the second until every live remote fighter's first input is in
-  (`NetSession::FirstInputsIn`: the confirmed frame with two machines, each remote's frame advantage with more, since
+  (`NetSession::FirstInputsIn`: each remote's last input in, from GGPO's frame advantage and ping toward it, since
   GGPO confirms N > 2 only on a peer's report) and half the worst round trip has passed since its own first frame
   (GGPO's ping, else the bridge's median at the open); 5 s timeout. The last machine to reach FIGHT waits one trip, the
   others open as its first input lands: all step frame 2 together. Spectators do not gate. The wait is no stall
   (not `held`), logged once as `net: start gate open after <ms> ms, <n> frames held (one way <ms> ms, ...)`; the pacer
-  drops its samples as after a stall. No frozen interface changed (I10 gains one `net:` line). TEST_PLAN §4.3: the first
+  drops its samples as after a stall. The sidecar and the GGPO test run the gate through one call,
+  `NetSession::StartGateHolds`. No frozen interface changed (I10 gains one `net:` line). TEST_PLAN §4.3: the first
   120 frames stay under the depth bound (the decision is written there).
 - **Tests.** `SfxtStartGate` (unit); `SfxtNetSessionStartSkew2/2Host/2Near/2Lag100/3/4Spect1` (ggpo: real sessions,
   one fighter's FIGHT 30-700 ms after the others, lossless jittered links; the fighters stay ≤ 1 frame apart from the
   first frame and no rollback is deeper than the cell's bound) and `…StartSkew2NoGate` (the old start: 7 frames apart,
   20 held, 7-deep, as in the field). The mesh test gained `--start-late`, `--no-start-gate`, `--intro-ms`
-  (default 500: the sessions idle as through the intro), `--max-depth`, `--max-skew`, `--min-skew`.
+  (default 500: the sessions idle as through the intro), `--max-depth`, `--max-skew`, `--min-skew`. Review fixes:
+  `…StartSkew2LostFirstInput` (`--drop-first-input`: the first GGPO Input message with input dropped in each
+  direction; ≤ ceil(L·60/1000) + 2 frames apart and opened on the inputs, `--expect-aligned`), and with two machines
+  every gated tick checks `FirstInputsIn` against GGPO's confirmed frame.
 - **Not run:** the game (the two-PC re-run of the M3 cells is the main session's).
 
 ### After the stable alpha (todos)

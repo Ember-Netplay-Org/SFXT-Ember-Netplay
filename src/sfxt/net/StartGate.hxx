@@ -13,18 +13,20 @@
 // tM + L. Every other machine gets M's first input at tM + L (a), later than its own (b). Both open at tM + L: the
 // second frame starts on every member within the poll's granularity (one update) and the links' asymmetry, so the
 // battle starts with no rift. Machines that step their first frame within L of each other open at the later one's
-// tM + L the same way. A first input lost on the way is resent by GGPO after its retry interval (200 ms), which
-// leaves the machine that waited for it behind by that much; the pacer repays it as any other rift.
+// tM + L the same way. A first input lost on the way arrives with the sender's next frame (its pending output still
+// holds the unacked first one) or with GGPO's resend after at most 200 ms, whichever comes first, which leaves the
+// machine that waited for it about one one-way trip and a frame behind; the pacer repays it as any other rift.
 //
 // The wait is not a prediction stall and is not counted as held: no input is refused, and the frames it takes come
 // before the battle's first 120 (TEST_PLAN §4.3). A spectator does not gate: it plays what its host confirmed.
 // After kTimeoutMs the gate opens anyway (a member still loading); GGPO's prediction limit and disconnect timeout take
 // it from there, as before.
 // Header-only, no Windows, GGPO or game includes; the sidecar's NetplayFrame and the in-process GGPO test
-// (SfxtNetSessionStartSkew*) run the same class.
+// (SfxtNetSessionStartSkew*) run it through the same call, NetSession::StartGateHolds.
 #pragma once
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 
 namespace sfxt::net {
@@ -39,7 +41,8 @@ public:
 	// A new session: the next stepped frame is its first.
 	void Reset() { *this = StartGate{}; }
 
-	// After every frame this machine stepped (nowMs: a millisecond clock, GetTickCount). The first one starts the wait.
+	// After every frame this machine stepped (nowMs: a steady millisecond clock (GetTickCount's 16 ms steps are a whole
+	// frame), GateNowMs below). The first one starts the wait.
 	void OnStepped(uint32_t nowMs) {
 		if (stepped_) return;
 		stepped_ = true;
@@ -79,5 +82,11 @@ private:
 	uint32_t firstAtMs_ = 0, openedAfterMs_ = 0, oneWayMs_ = 0;
 	int held_ = 0;
 };
+
+// The gate's clock: milliseconds since its first call, steady (GetTickCount's 16 ms steps are a whole frame).
+inline uint32_t GateNowMs() {
+	static const auto start = std::chrono::steady_clock::now();
+	return static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count());
+}
 
 } // namespace sfxt::net
