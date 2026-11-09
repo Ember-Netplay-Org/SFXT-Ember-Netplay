@@ -1326,6 +1326,12 @@ void ReturnToFight(void* systemPtr) {
 constexpr unsigned short kSimFpuControl = 0x027F; // x87: 53-bit precision, round to nearest, all masked
 constexpr unsigned kSimMxcsr = 0x1F80;            // SSE: round to nearest, all masked, no FTZ/DAZ
 
+// Lab KO probe (SFXT_LAB_KO): replay variants that stand for what the native netcode leaves machine-local. Salt: the
+// global seeds are not held outside a running round (another machine's HUD and input code moved them). Fpu: the sim
+// runs at D3D9's 24-bit x87 precision instead of 53-bit.
+DWORD g_labSalt;
+bool g_labFpu24;
+
 int NetSimUpdate(void* systemPtr) {
 	System system(systemPtr);
 	// Outside a running round (intro, KO, win pose) the stream is held at one seed, so
@@ -1333,7 +1339,7 @@ int NetSimUpdate(void* systemPtr) {
 	// state, which a rollback restores, never from a speculative frame.
 	// ponytail: every round starts from the same seed; add the round number from
 	// Director@Match if rounds must differ.
-	if (!RoundRunning(system)) g_simRng = {0x5F3759DF, 0x5F3759DF ^ 0xA5A5A5A5u};
+	if (!RoundRunning(system)) g_simRng = {0x5F3759DF ^ g_labSalt, (0x5F3759DF ^ 0xA5A5A5A5u) + g_labSalt};
 	if (!InFight(systemPtr)) g_ggpoPads = {};
 	const auto outside = system.PeekGlobalRng();
 	system.PokeGlobalRng(g_simRng);
@@ -1342,7 +1348,7 @@ int NetSimUpdate(void* systemPtr) {
 	// 24-bit, and the sound code switches to 53-bit mid-frame, but only on live frames
 	// (a resim plays no sound): same inputs, 1 ULP apart, then a desync. So the sim
 	// always runs at the sound code's 53-bit.
-	unsigned short outsideCw, simCw = kSimFpuControl;
+	unsigned short outsideCw, simCw = g_labFpu24 ? static_cast<unsigned short>(kSimFpuControl & ~0x0300) : kSimFpuControl;
 	__asm fnstcw outsideCw;
 	__asm fldcw simCw;
 	const unsigned outsideCsr = _mm_getcsr();
@@ -2182,6 +2188,7 @@ int LabFrameStep(void* systemPtr, int depth) {
 		for (const auto& c : components) componentData.emplace_back(c.second, c.second + kComponentSize);
 	}
 	const bool running = RoundRunning(system);
+	const bool fightBefore = InFight(systemPtr);
 	inputs[frame % inputs.size()] = {running ? BotPads(0) : 0, running ? BotPads(1) : 0};
 	g_ggpoPads = {inputs[frame % inputs.size()][0], inputs[frame % inputs.size()][1], 0, 0};
 	g_ggpoInject = true;
@@ -2196,6 +2203,100 @@ int LabFrameStep(void* systemPtr, int depth) {
 	g_ggpoInject = false;
 	live[frame % live.size()] = system.GameplayStates();
 	liveSums[frame % live.size()] = system.GameplayChecksum();
+	// SFXT_LAB_KO=<n>,<m> (lab only): m frames after each KO, replay from n frames before it in variants that stand
+	// for what the native netcode leaves machine-local, and log every hashed byte each variant changes against the
+	// faithful replay (truth): p0/p1, that slot's input predicted (its last value held) over the n frames up to the
+	// KO, which mode 1 never corrects (BATTLE_INPUT §5: a rollback is requested only in mode 2); salt, the global
+	// seeds moved after the KO; fpu24, the sim at D3D9's x87 precision. Truth runs last, so the battle goes on as it
+	// was. The replays record no mementos, so the rings the regular checks restore from stay the live ones.
+	static int koAt = -1;
+	if (frame == 0) koAt = -1; // a new battle
+	static const auto koProbe = [] {
+		std::pair<int, int> p{0, 0};
+		if (const char* v = getenv("SFXT_LAB_KO")) {
+			p = {8, 10};
+			sscanf_s(v, "%d,%d", &p.first, &p.second);
+		}
+		return p;
+	}();
+	if (koProbe.first > 0) {
+		if (fightBefore && !InFight(systemPtr)) koAt = frame; // the KO switches the scene from Fight to Finish
+		if (koAt >= 0 && frame == koAt + koProbe.second && koAt - koProbe.first > depth) {
+			const int from = koAt - koProbe.first + 1, to = frame;
+			auto replay = [&](int predicted, DWORD salt, bool fpu24) {
+				RestoreFrame(static_cast<DWORD>(from));
+				for (int f = from; f <= to; ++f) {
+					auto pads = inputs[f % inputs.size()];
+					if (predicted >= 0 && f <= koAt) pads[predicted] = inputs[(from - 1) % inputs.size()][predicted];
+					g_ggpoPads = {pads[0], pads[1], 0, 0};
+					g_labSalt = f > koAt ? salt : 0;
+					g_labFpu24 = fpu24;
+					g_ggpoInject = g_resimulating = true;
+					NetSimUpdate(systemPtr);
+					g_ggpoInject = g_resimulating = false;
+				}
+				g_labSalt = 0;
+				g_labFpu24 = false;
+				return system.GameplayStates();
+			};
+			auto diff = [&](const char* what, const std::vector<System::ObjectState>& a, const std::vector<System::ObjectState>& b) {
+				int objects = 0, outside = 0; // outside: objects that differ in bytes the native sums hash
+				for (size_t i = 0; i < a.size() && i < b.size(); ++i) {
+					const auto& x = a[i].bytes;
+					const auto& y = b[i].bytes;
+					std::string runs;
+					int bytes = 0, shown = 0;
+					size_t cb = 0, ce = 0;
+					const bool command = online::FighterComponentRange(a[i].object, online::kFighterCommandComponent, cb, ce);
+					bool hashed = false;
+					for (size_t o = 0; o < x.size() && o < y.size(); ++o) {
+						if (x[o] == y[o]) continue;
+						size_t e = o;
+						for (size_t k = o + 1; k < x.size() && k < y.size() && k < e + 8; ++k)
+							if (x[k] != y[k]) e = k;
+						for (size_t k = o; k <= e; ++k)
+							if (x[k] != y[k]) {
+								++bytes;
+								if (!command || k < cb || k >= ce) hashed = true;
+							}
+						if (shown++ < 24) {
+							char run[48];
+							sprintf_s(run, " +%zx..%zx", o, e);
+							runs += run;
+						}
+						o = e;
+					}
+					if (!bytes && x.size() == y.size()) continue;
+					++objects;
+					outside += hashed || x.size() != y.size();
+					Log("lab: ko %s: %s #%zu size %zu, %d bytes in %d runs:%s", what, ClassName(a[i].object), i, x.size(), bytes, shown, runs.c_str());
+				}
+				if (a.size() != b.size()) Log("lab: ko %s: object count %zu vs %zu", what, a.size(), b.size());
+				Log("lab: ko %s: %d objects differ from the truth, %d outside the fighters' Command::Component (native sums)", what,
+				    objects, outside);
+			};
+			Log("lab: ko at frame %d: replays %d..%d", koAt, from, to);
+			const auto p0 = replay(0, 0, false), p1 = replay(1, 0, false), salt = replay(-1, 0x9E3779B9u, false), fpu = replay(-1, 0, true);
+			const auto truth = replay(-1, 0, false);
+			diff("truth vs live", live[frame % live.size()], truth);
+			diff("p0", truth, p0);
+			diff("p1", truth, p1);
+			diff("salt", truth, salt);
+			diff("fpu24", truth, fpu);
+			for (size_t i = 0; i < truth.size(); ++i) { // where each fighter's component mementos sit in its bytes
+				std::string ranges;
+				for (int k = 0; k < online::kFighterComponents; ++k) {
+					size_t b = 0, e = 0;
+					char r[40];
+					if (online::FighterComponentRange(truth[i].object, k, b, e)) sprintf_s(r, " %d:+%zx..%zx", k, b, e);
+					else sprintf_s(r, " %d:-", k);
+					ranges += r;
+				}
+				if (ranges.find('+') != std::string::npos) Log("lab: ko fighter #%zu components%s", i, ranges.c_str());
+			}
+			koAt = -1;
+		}
+	}
 	auto scene = [&] {
 		auto* machine = *reinterpret_cast<BYTE**>(static_cast<BYTE*>(systemPtr) + 0x24);
 		void* state = machine ? *reinterpret_cast<void**>(machine + 0x20) : nullptr;

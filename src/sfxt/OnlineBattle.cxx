@@ -4,6 +4,8 @@
 
 #include <detours/detours.h>
 
+#include <array>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <iterator>
@@ -13,6 +15,7 @@
 #include <vector>
 
 #include "EmberNetClient.hxx"
+#include "Instance.hxx"
 #include "OnlineBattleLog.hxx"
 #include "OnlineBuild.hxx"
 #include "Sfxt.hxx"
@@ -191,10 +194,67 @@ void Close(Battle& b, const char* why) {
 // rings hold its own confirmed slots and predictions for the others, so they differ between peers whose battles
 // agree. The rings are D's own memento (Detail::Director, the MementoTable key); the Input::Director facade has no
 // memento, so the walk never yields it.
-uint32_t NativeChecksum(void* system, const BYTE* d) {
+} // namespace
+
+bool FighterComponentRange(const void* fighter, int k, size_t& begin, size_t& end) {
+	if (!g_build || k < 0 || k >= kFighterComponents) return false;
+	if (*static_cast<const uintptr_t*>(fighter) != Rebase(g_build->charaActorVftable)) return false;
+	void* mementoable = const_cast<BYTE*>(static_cast<const BYTE*>(fighter)) + kFighterMementoable;
+	void** vt = *static_cast<void***>(mementoable);
+	const size_t size = static_cast<size_t>(reinterpret_cast<int(__thiscall*)(void*)>(vt[0])(mementoable));
+	if (size < kFighterComponentTable + 4 * kFighterComponents) return false;
+	std::vector<BYTE> buffer(size, 0);
+	reinterpret_cast<void(__thiscall*)(void*, void*)>(vt[1])(mementoable, buffer.data());
+	std::array<uint32_t, kFighterComponents> table{};
+	memcpy(table.data(), &buffer[kFighterComponentTable], sizeof table);
+	reinterpret_cast<void(__thiscall*)(void*, void*)>(vt[2])(mementoable, buffer.data());
+	uint32_t b = 0, e = 0;
+	if (!ComponentSpan(table.data(), kFighterComponents, k, static_cast<uint32_t>(reinterpret_cast<uintptr_t>(buffer.data())),
+	                   static_cast<uint32_t>(size), b, e) || b < 4)
+		return false;
+	begin = b - 4; // the hashed bytes leave out the memento's vftable
+	end = e - 4;
+	return true;
+}
+
+namespace {
+
+uint32_t NativeChecksum(void* system, const BYTE* d, int battle, const DirectorSample& at) {
 	auto states = System(system).GameplayStates();
-	for (auto& s : states)
+	for (auto& s : states) {
 		if (s.object == d) s.bytes.clear();
+		// Each fighter's Command::Component (its input command buffers). The frames between the confirmed frame
+		// (D+0x60) and Finish ran on the other machines' predicted input, and Finish puts the director in mode 1
+		// (C 0x823600: D+0x88 = 1), where a late input that contradicts a prediction asks for no replay (C 0x822890
+		// requests one only in mode 2). The buffers keep those inputs, differently on each machine, into the next
+		// rounds. SFXT_LAB_KO (test PC lab 2026-11-09, ko2): with one slot's input predicted over the 8 frames up
+		// to a KO, the only hashed bytes that changed were that team's fighters' +0x22f2..+0x254c, inside the
+		// component's +0x21bc..+0x25ac; nothing else, and no change from the global seeds or the x87 precision.
+		size_t begin = 0, end = 0;
+		if (FighterComponentRange(s.object, kFighterCommandComponent, begin, end))
+			for (size_t o = begin; o < end && o < s.bytes.size(); ++o) s.bytes[o] = 0;
+	}
+	// SFXT_STATE_DUMP=1: the hashed state behind each native sum, one "class hexbytes" line per object, to
+	// native-<battle>-<round>-<frame>.txt in the data folder, so two machines' dumps diff object by object.
+	static const bool dump = getenv("SFXT_STATE_DUMP") != nullptr;
+	if (dump) {
+		wchar_t name[64];
+		swprintf_s(name, L"native-%d-%u-%u.txt", battle, at.key, at.frame);
+		if (const std::wstring path = instance::DataPath(name); !path.empty()) {
+			if (FILE* f = _wfopen(path.c_str(), L"w")) {
+				static const char digits[] = "0123456789abcdef";
+				std::string line;
+				for (const auto& s : states) {
+					line.assign(ClassName(s.object));
+					line += ' ';
+					for (BYTE b : s.bytes) line += digits[b >> 4], line += digits[b & 15];
+					line += '\n';
+					fputs(line.c_str(), f);
+				}
+				fclose(f);
+			}
+		}
+	}
 	return System::Checksum(states);
 }
 
@@ -320,7 +380,7 @@ void AfterUpdate(void* system) {
 	b.tracker.Step(b.before, after, NowMs() - b.updateStartMs, lines);
 	// Not on GGPO: the native sums compare the native netcode's peers (a GGPO battle has its own, the `sum` lines).
 	if (b.online && !b.ggpo && NativeChecksums() && b.tracker.ChecksumDue(after))
-		lines.push_back(b.tracker.Checksum(after, NativeChecksum(system, b.d)));
+		lines.push_back(b.tracker.Checksum(after, NativeChecksum(system, b.d, b.number, after)));
 	LogLines(lines);
 	if (!b.haveResults) return;
 	ReadTeamResults(b.time, b.latest);
