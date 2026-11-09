@@ -187,6 +187,111 @@ Case 'impairment rules: the I7 golden file''s parse and reject lists, as the bri
     }
 }
 
+# A GGPO battle as the M3 sidecar logs it (run 20261109-0841-m3-2pc-r2): sums only in the Fight scenes, here two
+# rounds, Fight [0, 1931) and [2718, 6514) of 8181 frames, sent as "net: final sum <key> <frame> <checksum>"; the
+# summary's ch3_inputs -1 (xlive counts them). -Skip drops the finals of those frames, -Scenes 0 logs no scene line.
+function New-M3Log([int[]]$Skip = @(), [bool]$Scenes = $true, [string]$Key = '0.1', [string[]]$Extra = @()) {
+    $fights = @(@(0, 1930), @(2718, 6513))
+    @(
+        'online: seat 0 gen 1 ina 0.0.1.1'
+        'e2e: battle 1 start: members 2 machines 0,1 spectators - delay 2 netcode ggpo'
+        if ($Scenes) {
+            'scene: frame 0 -> .?AVFight@Main@Flow@Battle@SFTK@XG@@ (13FB8420, pending 0, request t)'
+            'scene: frame 1931 -> .?AVFinish@Main@Flow@Battle@SFTK@XG@@ (17C46E50, pending 0, request sh)'
+            'scene: frame 2265 -> .?AVRoundResultDemo@Main@Flow@Battle@SFTK@XG@@ (17C46B70, pending 0, request dResultDemo)'
+            'scene: frame 2718 -> .?AVFight@Main@Flow@Battle@SFTK@XG@@ (13FB8420, pending 0, request t)'
+        }
+        foreach ($f in $fights) {
+            for ($n = [int][math]::Ceiling($f[0] / 10) * 10; $n -le $f[1]; $n += 10) { if ($n -notin $Skip) { 'net: final sum {0} {1} {2:x8} (40 rollbacks)' -f $Key, $n, ($n * 2654435761 % 4294967296) } }
+        }
+        if ($Scenes) { 'scene: frame 6514 -> .?AVFinish@Main@Flow@Battle@SFTK@XG@@ (17C46E50, pending 0, request sh)' }
+        $Extra
+        'e2e: battle 1 over: frames 8181 rounds 2-0 winner 0'
+        'e2e: battle 1 summary {"rollbacks":40,"deepest":2,"replayed":120,"held":0,"refused":0,"finals":574,"desync":-1,"slowest_ms":14.8,"ch3_inputs":-1}'
+    )
+}
+function Read-M3([string[][]]$Logs, [string[]]$Xlive = @('[9000] xlive: traffic tcp_tx 12000 tcp_rx 11000 vdp_tx 400 vdp_rx 380 ch3_inputs 0')) {
+    , [E2eInstance[]]@(for ($i = 0; $i -lt $Logs.Count; $i++) {
+            $inst = ConvertFrom-E2eSidecarLog -Index $i -Lines $Logs[$i]
+            $inst.Seat = $i
+            Add-E2eXliveLog $inst $Xlive
+            $inst
+        })
+}
+
+Case 'the M3 sidecar''s "net: final sum <key> <frame> <checksum>" lines are its finals, compared across instances' {
+    $insts = Read-M3 @((New-M3Log), (New-M3Log))
+    Assert ($insts[0].Battles[1].Finals.Count -eq 574 -and $insts[0].Battles[1].Finals[2720] -eq ('{0:x8}' -f (2720 * 2654435761 % 4294967296))) "finals $($insts[0].Battles[1].Finals.Count)"
+    $v = Get-E2eVerdict -Cell (New-Cell '') -Instances $insts
+    Assert-Status $v 'pass'
+    Assert ((Get-Check $v 'battle 1 finals agree').Measured -eq '0 of 574') (Get-Check $v 'battle 1 finals agree').Measured
+    Assert ((Get-Check $v 'battle 1 sum key').Measured -eq '0.1') 'both name battle 0.1'
+    # One differing sum fails, as with the older line.
+    $other = New-M3Log
+    $other[10] = $other[10] -replace ' [0-9a-f]{8} \(', ' deadbeef ('
+    $v = Get-E2eVerdict -Cell (New-Cell '') -Instances (Read-M3 @((New-M3Log), $other))
+    Assert-Failing $v 'battle 1 finals agree'
+    # The same battle number on two keys: the instances counted different battles.
+    $v = Get-E2eVerdict -Cell (New-Cell '') -Instances (Read-M3 @((New-M3Log), (New-M3Log -Key '0.2')))
+    Assert-Failing $v 'battle 1 sum key'
+    # The older "net: final frame" line still parses (no key).
+    $old = ConvertFrom-E2eSidecarLog -Index 0 -Lines @('e2e: battle 1 start: members 2 machines 0,1 spectators - delay 2 netcode ggpo', 'net: final frame 10 checksum 2E2AC0EA (4 rollbacks)')
+    Assert ($old.Battles[1].Finals[10] -eq '2e2ac0ea' -and -not $old.Battles[1].SumKeys.Count) 'legacy final frame'
+}
+
+Case 'finals coverage counts the Fight frames the sums are taken in, not the whole battle' {
+    # 574 sums over 8181 frames is 70 % of frames/10, all of the Fight frames/10.
+    $v = Get-E2eVerdict -Cell (New-Cell '') -Instances (Read-M3 @((New-M3Log), (New-M3Log)))
+    $c = Get-Check $v 'i0 battle 1 finals coverage'
+    Assert ($c.Ok -and $c.Measured -eq '100.0 % (574 of 574 Fight frames/10)') $c.Measured
+    # A peer that lost the sums of 40 Fight frames/10 (7 %) fails, the other passes.
+    $skip = @(for ($n = 3000; $n -lt 3400; $n += 10) { $n })
+    $v = Get-E2eVerdict -Cell (New-Cell '') -Instances (Read-M3 @((New-M3Log), (New-M3Log -Skip $skip)))
+    Assert-Failing $v 'i1 battle 1 finals coverage'
+    Assert ((Get-Check $v 'i1 battle 1 finals coverage').Measured -like '93.0 % (534 of 574 Fight frames/10)') (Get-Check $v 'i1 battle 1 finals coverage').Measured
+    # Without scene lines every 10th frame of the battle counts, as before.
+    $v = Get-E2eVerdict -Cell (New-Cell '') -Instances (Read-M3 @((New-M3Log -Scenes $false), (New-M3Log -Scenes $false)))
+    Assert ((Get-Check $v 'i0 battle 1 finals coverage').Measured -like '*(574 of 818 frames/10, no scene lines)') (Get-Check $v 'i0 battle 1 finals coverage').Measured
+    # A Fight scene with no sum at all fails too.
+    $none = @(New-M3Log | Where-Object { $_ -notlike 'net: final sum*' })
+    $v = Get-E2eVerdict -Cell (New-Cell '') -Instances (Read-M3 @($none, $none))
+    Assert (-not (Get-Check $v 'i0 battle 1 finals coverage').Ok) 'no finals'
+}
+
+Case 'scene lines after a rollback replace the later ones (the resimulation passes the KO again)' {
+    $b = [E2eBattle]@{ Number = 1 }
+    $b.AddScene(0, $true)
+    $b.AddScene(1931, $false)    # predicted KO at 1931
+    $b.AddScene(1925, $true)     # rolled back to 1924: Fight again from 1925
+    $b.AddScene(1940, $false)    # the corrected KO at 1940
+    Assert ($b.SumFramesWanted(3000) -eq 194) "0..1930 in Fight: $($b.SumFramesWanted(3000))"
+    Assert ($b.SumFramesWanted(1000) -eq 101) 'up to the last frame only'
+    $b2 = [E2eBattle]@{ Number = 1 }
+    Assert ($b2.SumFramesWanted(3000) -eq -1) 'no scene line: unknown'
+}
+
+Case 'ch3 records (D21): the summary''s -1 hands the count to xlive''s traffic lines' {
+    $line = { param($n) "[19000] xlive: traffic tcp_tx 12000 tcp_rx 11000 vdp_tx 400 vdp_rx 380 ch3_inputs $n" }
+    # Zero over the run passes, with no per-battle check on the -1.
+    $v = Get-E2eVerdict -Cell (New-Cell '') -Instances (Read-M3 @((New-M3Log), (New-M3Log)) @((& $line 0), (& $line 0)))
+    Assert-Status $v 'pass'
+    Assert (-not @($v.checks | Where-Object Name -EQ 'i0 battle 1 ch3 inputs')) 'no check on the summary''s -1'
+    Assert ((Get-Check $v 'i0 ch3 inputs (xlive)').Measured -eq '0 over the run (2 traffic lines)') (Get-Check $v 'i0 ch3 inputs (xlive)').Measured
+    # Records sent: the last (highest) count fails it.
+    $v = Get-E2eVerdict -Cell (New-Cell '') -Instances (Read-M3 @((New-M3Log), (New-M3Log)) @((& $line 0), (& $line 900)))
+    Assert-Failing $v 'i0 ch3 inputs (xlive)', 'i1 ch3 inputs (xlive)'
+    Assert ((Get-Check $v 'i0 ch3 inputs (xlive)').Measured -like '900 over the run*') (Get-Check $v 'i0 ch3 inputs (xlive)').Measured
+    # No traffic line: D21 was not measured.
+    $v = Get-E2eVerdict -Cell (New-Cell '') -Instances (Read-M3 @((New-M3Log), (New-M3Log)) @())
+    Assert-Status $v 'invalid'
+    Assert-Failing $v 'i0 ch3 inputs (xlive)', 'i1 ch3 inputs (xlive)'
+    # A native battle in the same process sends them by design: the count is not the GGPO battle's.
+    $mixed = @(New-M3Log) + @('e2e: battle 2 start: members 2 machines 0,1 spectators - delay 1 netcode native', 'e2e: battle 2 over: frames 600 rounds 2-0 winner 0')
+    $insts = Read-M3 @($mixed, $mixed) @((& $line 900))
+    $c = Get-E2eVerdict -Cell (New-Cell '' 2) -Instances $insts | ForEach-Object { Get-Check $_ 'i0 ch3 inputs (xlive)' }
+    Assert ($c.Kind -eq 'info' -and $c.Measured -like '900 over the run, with 1 native battle(s)*') "$($c.Kind) $($c.Measured)"
+}
+
 # The whole path a run takes: plan.json + results.json + the instances' logs in a run folder, judged by the script.
 function New-DropRun([string]$Dir, [int]$Mark) {
     New-Item -ItemType Directory -Force $Dir | Out-Null
@@ -224,6 +329,37 @@ Case 'drop mid battle: the others see the disconnect and go back to the lobby (T
         New-DropRun (Join-Path $tmp 'stuck') 99
         $out = & pwsh -NoProfile -File $verdictScript -Run (Join-Path $tmp 'stuck')
         Assert ($LASTEXITCODE -eq 1) "exit $LASTEXITCODE, want 1`n$($out -join "`n")"
+    } finally {
+        Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+    }
+}
+
+Case 'a bridge run: each member''s STATS line is read from its own bridge.log (Test-E2eVerdict.ps1, loss-2)' {
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) "sfxt-verdict-stats-$PID"
+    try {
+        [ordered]@{
+            scenario = 'm3-2pc-imp'; cell = 'loss-2'; battles = 1; expectHeld = $false
+            impair = @(@{ origin = '0'; config = '*:loss=2' }, @{ origin = '1'; config = '*:loss=2' })
+            instances = @(0, 1 | ForEach-Object { [ordered]@{ index = $_; seat = $_ } })
+        } | ConvertTo-Json -Depth 5 | Set-Content (Join-Path (New-Item -ItemType Directory -Force $tmp) 'plan.json')
+        foreach ($i in 0, 1) {
+            $data = New-Item -ItemType Directory -Force (Join-Path $tmp "i$i\data")
+            Set-Content (Join-Path $data 'sfxt.log') (New-M3Log)
+            Set-Content (Join-Path $data 'xlive.log') '[9000] xlive: traffic tcp_tx 12000 tcp_rx 11000 vdp_tx 400 vdp_rx 380 ch3_inputs 0'
+            # As the sidecar tees it: the bridge's output, STATS last (Stop-E2eBridge.ps1 made it leave).
+            Set-Content (Join-Path $data 'bridge.log') @('LINK 17000', 'MEMBER 1 up E2E-1', "STATS sent 20000 dropped $(400 + 10 * $i) delayed_ms_mean 0.0")
+        }
+        $out = & pwsh -NoProfile -File $verdictScript -Run $tmp
+        Assert ($LASTEXITCODE -eq 0) "exit $LASTEXITCODE`n$($out -join "`n")"
+        $json = Get-Content (Join-Path $tmp 'verdict.json') -Raw | ConvertFrom-Json
+        foreach ($name in 'i0 bridge loss', 'i1 bridge loss', 'i0 bridge delay', 'i1 bridge delay') {
+            Assert (@($json.checks | Where-Object { $_.name -eq $name -and $_.ok }).Count -eq 1) "$name passes"
+        }
+        # A bridge that was killed before it could print (the run before Stop-E2eBridge.ps1): that seat fails.
+        Set-Content (Join-Path $tmp 'i1\data\bridge.log') @('LINK 17100')
+        $out = & pwsh -NoProfile -File $verdictScript -Run $tmp
+        Assert ($LASTEXITCODE -eq 1) "exit $LASTEXITCODE, want 1`n$($out -join "`n")"
+        Assert ([bool]@($out -like 'FAIL seat 1 bridge stats: no STATS line*').Count) ($out -join "`n")
     } finally {
         Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
     }

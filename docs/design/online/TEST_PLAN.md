@@ -88,7 +88,9 @@ no desync) and with a fixed `SFXT_DELAY`.
 | Line (Sidecar.cxx) | Meaning |
 |---|---|
 | `sidecar: SFxT Ember <ver>, <build> build` | sidecar up, build detected |
-| `net: final frame <F> checksum <C> (<n> rollbacks)` l.1140 | every 10th frame, once no rollback can reach it |
+| `net: final frame <F> checksum <C> (<n> rollbacks)` l.1140 | every 10th frame, once no rollback can reach it (the legacy pair before I8) |
+| `net: final sum <key> <F> <C> (<n> rollbacks)` | the same, as I8's `sum` line went out (M3 and on); taken on the Fight scene's frames only |
+| `scene: frame <F> -> <class> (...)` | a scene change at GGPO frame F (a later line at a lower F follows a rollback); the verdict counts the Fight frames from these |
 | `DESYNC: battle <b> frame <F>: mine <C>, theirs <C> …` l.1117 | live check failed |
 | `ggpo: CHECKSUM MISMATCH …` l.1275 | GGPO's own check failed |
 | `net: 15 s: ping a..b ms, delay d, R rollbacks (deepest D), F frames replayed, H held, slowest frame X ms, rift r` l.1174 | per-window counters |
@@ -332,7 +334,7 @@ peer's frame delay, `lossBump = 1 if loss > 0 else 0`.
 
 | Criterion | Bound |
 |---|---|
-| Desync | **zero**: no `DESYNC:`, no `ggpo: CHECKSUM MISMATCH`; offline, every frame whose `net: final frame` checksum appears in ≥ 2 logs has one value; ≥ 95 % of battle frames/10 have a final checksum in every fighting peer's log; spectators' checksums equal the players' |
+| Desync | **zero**: no `DESYNC:`, no `ggpo: CHECKSUM MISMATCH`; offline, every frame whose `net: final sum` (or `net: final frame`) checksum appears in ≥ 2 logs has one value; ≥ 95 % of the battle's Fight-scene frames/10 (from its `scene:` lines; all frames/10 without them) have a final checksum in every fighting peer's log; spectators' checksums equal the players' |
 | Completion | every instance logs the match over (§5.6) for every match; same winner and round score in every log; wall time ≤ 1.5x the unimpaired run's (≤ 2.5x when `held` is expected) |
 | Rollback depth | max `deepest` ≤ min(8, max(0, L + J − d) + 2 + lossBump) |
 | Rollback exercised | if L + J > d: total rollbacks > 0 (else the run is invalid, not passed) |
