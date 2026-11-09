@@ -97,7 +97,7 @@ void Send(const char* kind, const std::string& text, const std::wstring& log) {
 void Install(const char* release) {
 	wchar_t appData[MAX_PATH];
 	if (!GetEnvironmentVariableW(L"APPDATA", appData, MAX_PATH)) return;
-	const std::wstring dir = g_dir = std::wstring(appData) + L"\\sfxt\\"; // the log's folder (Sidecar.cxx OpenLog)
+	const std::wstring dir = g_dir = std::wstring(appData) + L"\\sfxt\\"; // the log's folder (Log.cxx OpenLog)
 	const char* off = getenv("SFXT_REPORTS");
 	if ((off && off[0] == '0') || GetFileAttributesW((dir + L"sfxt-ember-no-reports.txt").c_str()) != INVALID_FILE_ATTRIBUTES) {
 		Log("reports: off (SFXT_REPORTS=0 or sfxt-ember-no-reports.txt)");
@@ -124,14 +124,16 @@ void Install(const char* release) {
 	g_on = true;
 	sentry_set_tag("game", "sfxt");
 	Log("reports: crashes and problems go to Bugsink (%s)", release);
-	// A crash's own report keeps no log, so the next start sends the crashed run's log (Sidecar.cxx OpenLog keeps it as
+	// A crash's own report keeps no log, so the next start sends the crashed run's log (Log.cxx OpenLog keeps it as
 	// sfxt.prev.log) as a report of its own: what led up to the crash, and the crash line itself.
 	if (sentry_get_crashed_last_run() == 1) Send("last run crashed", "the last run crashed; this is its log", dir + L"sfxt.prev.log");
 	sentry_clear_crashed_last_run();
 }
 
+// A report reads the whole log (up to kLogMax) and builds its event: on the log's thread (HITCH), once the lines
+// logged before it are on disk, never on the game thread that found the problem (a desync, a room match's end).
 void Problem(const char* kind, const std::string& text) {
-	if (g_on) Send(kind, text, g_dir + L"sfxt.log");
+	if (g_on) PostLogJob([kind = std::string(kind), text, log = g_dir + L"sfxt.log"] { Send(kind.c_str(), text, log); });
 }
 
 void Flush() {

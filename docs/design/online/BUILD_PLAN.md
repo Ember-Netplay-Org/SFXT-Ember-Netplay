@@ -252,6 +252,15 @@ The battle plan (`PL` SlotMap):
     `notice: <id> is still up after 3 presses: left to the player`
   - documents (UNLOCK): DllMain `sidecar: documents <path>|player` (`player ...(why)` when SFXT_DOCUMENTS=instance
     could not be applied)
+  - slow battle frames (HITCH, `net/FrameProfile.hxx`): a battle frame (from one battle System::Update's start to the
+    next's) or its update that took `SFXT_HITCH_MS` or longer:
+    `hitch: battle <b> frame <f> update <k> scene <s>: update <u> ms, frame <t> ms, mostly <part> <ms> ms; update: sim <ms>
+    resim <ms> (<n> frames) save <ms> load <ms> ggpo-idle <ms> ggpo-input <ms> sound <ms> link <ms> log <ms> dump <ms>
+    rest <ms>; between: overlay <ms> present <ms> limiter <ms> rest <ms>[; <n> more slow frames not logged]`
+    (b = the online battle, 0 none; f = the GGPO frame, -1 none; k = the System's updates; s = the flow scene's class).
+    Each part counts its own time only (a resim inside ggpo_idle is the resim's); a part's figure is its whole frame's,
+    the two rests are what no part covered in the update and between updates. The first 20 per battle System, then one
+    every 2 s. `log: <n> lines dropped (the log's disk did not keep up)` when the log's queue (32 MiB) was full.
 - **xlive** (`<data>\xlive.log`), one line per online-ordinal call: `[<ms>] xlive: <Name> <args> -> <ret>`. The
   args are fixed for the lines tests wait on:
   - `XSessionCreate flags 0x%08x public %u private %u host %d`
@@ -289,6 +298,7 @@ The battle plan (`PL` SlotMap):
 | `SFXT_XLIVE` | `ember` | launcher: `game` = do not redirect the import (load the game folder's xlive.dll) |
 | `SFXT_PRESS`, `SFXT_BOT`, `SFXT_DELAY`, `SFXT_PAD_LOG` | as now | press.txt moves to `SFXT_DATA_DIR`; the bot feeds local slots |
 | `SFXT_SOUND_LOG` | unset | sidecar: any value logs every battle-sound Play and Stop (`sound: play real\|stub\|stub-resim\|synced\|dropped ...`; AUDIO) |
+| `SFXT_HITCH_MS` | 50 | sidecar (HITCH): a battle frame or update this long or longer gets a `hitch:` line (I10); `0` turns the timers off |
 
 ---
 
@@ -1287,6 +1297,32 @@ game's own Online Battle for the first time: `NetworkMode -> OnlineBattle`).
   with no first-start notice and reaches the lobby 20.8 s after the room.
 - **Not run:** a 2-PC M1/M3 run on the seed (DEV's game is the owner's: needs the 2P lock window); a save with
   `UNL_0011` itself (it comes after online play; the same rule answers it).
+#### HITCH: slow battle frames, and no file or pipe I/O on the game thread (from M3 r2, 2026-11-09)
+- **Seen.** DEV (the host) had battle updates of 479 ms and 515 ms in the loss-2 cell with 0 rollbacks and nothing in
+  sfxt.log saying why (`D:\sfxt-re\tmp\e2e-runs\20261109-0841-m3-2pc-r2`, `compare-loss-2.txt`: `slowest_ms` 515.6;
+  the 15 s window lines: 479.2 ms, rift -8.33, then 515.6 ms). The sidecar wrote and flushed every log line on the calling
+  thread, read up to 8 MiB of log for a problem report on it (a desync, every room match's end), wrote state dumps
+  and the legacy bridge's stdin there, and opened press.txt there every 15 frames (SFXT_PRESS).
+- **Done (branch pkg/HITCH).**
+  - `net/FrameProfile.hxx` (plain, `SfxtFrameProfile`): a battle frame (one battle System::Update's start to the
+    next's) in parts that count only their own time; `Hitch.cxx` times them with QueryPerformanceCounter on the game
+    thread only: sim and resim (`GameUpdate`, every call of the game's update), GGPO's save and load callbacks,
+    `ggpo_idle`, the input calls and `advance_frame`, the sound sync, EmberNet's calls (link), Log, state dumps;
+    between updates the overlay, Present and the frame limiter. A frame or update of `SFXT_HITCH_MS` (50) or more gets
+    the I10 `hitch:` line, 20 per battle System then one every 2 s. Inside a simulated frame a timer only adds integer
+    ticks (no floating point, no game state).
+  - `AsyncWriter` (`SfxtAsyncWriter`): the log is written by a thread of its own (CRLF as before; a 32 MiB queue, a
+    `log: <n> lines dropped` note past it); crash, pure-call and GGPO-assert paths flush it on their own thread, the
+    process detach without waiting. Problem reports and state dumps run as jobs on that thread after the lines
+    before them (a dump's text is still made on the game thread, while its objects live). The bridge's stdin has its
+    own writer (closed after its queued lines). press.txt is polled by a thread of its own. The hang watchdog only
+    copies the registers and the stack while the game thread is suspended, and logs after it runs again.
+- **Verified (test PC lab, `D:\sfxt-re\tmp\e2e-runs\20261109-hitch-lab\testpc`, SFXT_LAB=8 with SFXT_EXTRA).** lab20
+  (`SFXT_HITCH_MS=20`): 3 lines (the intro's load, the lab's first-fight setup 45.4 ms, a check frame 21.8 ms with
+  `resim 4.9 (8 frames)`), 500 checks, 0 differ. lab10 (10 ms, so every normal frame is slow): `limiter 15.x` on each,
+  the gate's `119 more slow frames not logged`, 700 checks, 0 differ. Log on disk CRLF, the presses taken.
+- **Not run:** a 2-PC M3 cell with the new lines (the main session's); the 479/515 ms frames' cause is for that run's
+  `hitch:` lines to name. xlive.dll's own log (one WriteFile per online-ordinal line, no flush) is unchanged (S0 file).
 
 #### DELAY: the auto input delay sees the real member-to-member round trip (from the M3 2-PC round 2, 2026-11-09)
 - **Seen.** In `D:\sfxt-re\tmp\e2e-runs\20261109-0841-m3-2pc-r2` every impaired cell (up to 150 ms + 30 jitter one way)

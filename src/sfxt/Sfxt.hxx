@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <array>
+#include <functional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -113,8 +114,19 @@ struct Build {
 	uintptr_t frameEnd;
 };
 
-// <data dir>\\sfxt.log (SFXT_DATA_DIR, else %APPDATA%\\sfxt: instance::DataDir), one line per call (Sidecar.cxx).
+// <data dir>\\sfxt.log (SFXT_DATA_DIR, else %APPDATA%\\sfxt: instance::DataDir), one line per call (Log.cxx). The
+// line is queued; the log's own thread writes it (HITCH), so a call never waits on the disk.
 void Log(const char* fmt, ...);
+// Writes what is queued now on the calling thread: before a crash or an exit, whose lines must be on disk. jobs: the
+// PostLogJob jobs queued among them run here too (GGPO's assertion: its report before the exit). wait false gives up
+// when the log's thread is writing just then (a process going down: that thread may be gone).
+void FlushLog(bool jobs = false, bool wait = true);
+// Runs job on the log's thread once every line logged before it is written: file work that must not hold the game
+// thread (a report reads the log, a state dump writes a file).
+void PostLogJob(std::function<void()> job);
+// Opens the log (Log.cxx): the last run's moves to sfxt.prev.log. DllMain calls it once, before any other thread of
+// the sidecar runs; without a data dir the lines go nowhere.
+void OpenLog();
 
 // Match setup hooks (Match.cxx); call inside the sidecar's Detours transaction. The fast boot ones too (SFXT_FAST_BOOT,
 // docs/design/online/FAST_BOOT.md).
@@ -323,7 +335,7 @@ constexpr int kFighterComponents = 6, kFighterCommandComponent = 1;
 bool FighterComponentRange(const void* fighter, int k, size_t& begin, size_t& end);
 
 // SFXT_STATE_DUMP: states to <data dir>\<name>, one "class hexbytes" line per object, so two machines' dumps diff
-// object by object.
+// object by object. The text is made on the calling thread (the objects' class names), the file written on the log's.
 void WriteStateDump(const wchar_t* name, const std::vector<System::ObjectState>& states);
 
 } // namespace sfxt

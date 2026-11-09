@@ -6,7 +6,7 @@ sfxt_add_unit_test(NAME SfxtMultiInstancePatch LABELS unit
     STD 17 TIMEOUT 15)
 sfxt_add_unit_test(NAME SfxtSidecarInstance LABELS unit
     SOURCES instance_test.cxx log_stub.cxx "${SFXT_SIDECAR_SRC}/Instance.cxx" "${SFXT_SIDECAR_SRC}/OnlineBuild.cxx"
-        "${SFXT_SIDECAR_SRC}/EmberNetClient.cxx"
+        "${SFXT_SIDECAR_SRC}/EmberNetClient.cxx" "${SFXT_SIDECAR_SRC}/Hitch.cxx" # EmberNet's calls are timed (HITCH)
     STD 17 TIMEOUT 15)
 foreach(test SfxtMultiInstancePatch SfxtSidecarInstance)
     target_include_directories(${test}Test PRIVATE "${SFXT_SIDECAR_SRC}" "${SFXT_ROOT}/src/xlive/include"

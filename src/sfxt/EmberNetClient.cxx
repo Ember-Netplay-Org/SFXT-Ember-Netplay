@@ -6,6 +6,7 @@
 #include <cstring>
 #include <type_traits>
 
+#include "Hitch.hxx"
 #include "Sfxt.hxx"
 
 namespace sfxt {
@@ -46,13 +47,24 @@ bool EmberNetClient::Resolve() {
 
 int EmberNetClient::Version() { return Resolve() ? version_() : 0; }
 
-bool EmberNetClient::Self(EmberNetMember& out) { return Resolve() && self_(&out) == 1; }
+// The calls into xlive take its room's locks, which its link thread also holds: timed as the link (HITCH).
+bool EmberNetClient::Self(EmberNetMember& out) {
+	const hitch::Timer timer(net::FramePart::Link);
+	return Resolve() && self_(&out) == 1;
+}
 
-int EmberNetClient::Members(EmberNetMember* out, int max) { return Resolve() ? members_(out, max) : 0; }
+int EmberNetClient::Members(EmberNetMember* out, int max) {
+	const hitch::Timer timer(net::FramePart::Link);
+	return Resolve() ? members_(out, max) : 0;
+}
 
-bool EmberNetClient::SendLine(int seat, const char* utf8) { return Resolve() && sendLine_(seat, utf8) == 0; }
+bool EmberNetClient::SendLine(int seat, const char* utf8) {
+	const hitch::Timer timer(net::FramePart::Link);
+	return Resolve() && sendLine_(seat, utf8) == 0;
+}
 
 bool EmberNetClient::PollLine(int& fromSeat, std::string& line) {
+	const hitch::Timer timer(net::FramePart::Link);
 	// I8 lines are short ("sum <key> <frame> <checksum>"); the link frame caps a line far above this.
 	char buffer[2048];
 	if (!Resolve() || pollLine_(&fromSeat, buffer, sizeof buffer) != 1) return false;

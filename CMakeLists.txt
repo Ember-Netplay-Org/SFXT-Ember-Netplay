@@ -26,8 +26,8 @@ configure_file("${SFXT_GENERATED}/Version.hxx.in" "${SFXT_GENERATED}/Version.hxx
 file(WRITE "${SFXT_GENERATED}/version.txt" "${SFXT_EMBER_VERSION}")
 
 set(SFXT_SRC "${CMAKE_CURRENT_SOURCE_DIR}/src/sfxt")
-add_library(SfxtSidecar SHARED "${SFXT_SRC}/Sidecar.cxx" "${SFXT_SRC}/System.cxx" "${SFXT_SRC}/Room.cxx" "${SFXT_SRC}/Match.cxx"
-    "${SFXT_SRC}/RoomOverlay.cxx" "${SFXT_SRC}/ui/RoomScreen.cxx" "${SFXT_SRC}/Expiry.cxx" "${SFXT_SRC}/Reports.cxx"
+add_library(SfxtSidecar SHARED "${SFXT_SRC}/Sidecar.cxx" "${SFXT_SRC}/Log.cxx" "${SFXT_SRC}/System.cxx" "${SFXT_SRC}/Room.cxx"
+    "${SFXT_SRC}/Match.cxx" "${SFXT_SRC}/RoomOverlay.cxx" "${SFXT_SRC}/ui/RoomScreen.cxx" "${SFXT_SRC}/Expiry.cxx" "${SFXT_SRC}/Reports.cxx"
     "${SFXT_SRC}/patch/Patch.cxx" "${SFXT_SRC}/patch/Redirect.cxx")
 add_executable(SfxtLauncher WIN32 "${SFXT_SRC}/Launcher.cxx" "${SFXT_SRC}/patch/Patch.cxx")   # packed as sfxt-ember-launcher.exe
 # The Ember SFxT Patch from a command line (docs/design/patch/EMBER_PATCH.md). asInvoker: an exe named "Patch"
