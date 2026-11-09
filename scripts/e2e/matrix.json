@@ -14,8 +14,20 @@
       "user": "fraccie",
       "binRoot": "E:\\GAMES\\sfxt-bin",
       "gameDir": "E:\\GAMES\\sfxt-bin\\game",
-      "lock": "D:\\sfxt-re\\tmp\\testpc.lock"
+      "lock": "D:\\sfxt-re\\tmp\\testpc.lock",
+      "instances": {
+        "comment": "Scenarios with several games on this machine (testpc-<n>) give instance n its own game copy, made from source on the first run (Test-E2eRemotePreflight; never written to source): the links are junctions to its folders, the files copies of its small root files, so each copy keeps its own logs and configs. The tile is each window's place on that desktop (x = column * width, y = row * height); the test PC's screen is 5120x1440.",
+        "source": "F:\\Street Fighter X Tekken Rollback ALPHA\\Street Fighter X Tekken",
+        "gameDir": "E:\\GAMES\\sfxt-bin\\inst{n}",
+        "links": ["archive", "patch", "resource", "stream", "XLiveLessNess\\dlc"],
+        "files": ["SFTK.exe", "SFTK.exe.cfg", "SFTK.exe.cat", "default_input.ini", "GameuxInstallHelper.dll", "GDFSFTK.dll", "xlive.dll", "sfxt_xlive_compat.dll"],
+        "tile": { "width": 1280, "height": 720, "columns": 2 }
+      }
     }
+  },
+  "windowedConfig": {
+    "comment": "The config.ini a windowed scenario puts beside each instance's save (<data>\\documents\\CAPCOM\\SFTK\\config.ini; SAVES.md recipe A step 2): windowed 1280x720, so several games fit one screen and can be tiled.",
+    "file": "config-windowed.ini"
   },
   "desktopLock": "D:\\sfxt-re\\tmp\\desktop.lock",
   "maxInstances": 6,
@@ -50,6 +62,14 @@
       "impairBySeat": { "0": "*:delay=150", "1": "0:delay=150", "2": "0:delay=150", "3": "0:delay=150" },
       "seed": 7
     },
+    "hub-1way-100": {
+      "comment": "The hub delays everything sent to seat 1 by 100 ms (I7 rule per destination seat, applied at the hub): one way, seat 0 -> seat 1.",
+      "impair": "1:delay=100", "seed": 7
+    },
+    "hub-seats": {
+      "comment": "Every seat but the host's behind its own link: what the hub sends to seat 1, 2, 3 is 50, 100, 150 ms late, with jitter and 1 % loss.",
+      "impair": "1:delay=50,jitter=5,loss=1;2:delay=100,jitter=10,loss=1;3:delay=150,jitter=15,loss=1", "seed": 7
+    },
     "jitter-30": { "impair": "*:jitter=30", "seed": 7 },
     "loss-2": { "impair": "*:loss=2", "seed": 7 }
   },
@@ -68,6 +88,26 @@
       "comment": "One game on the test PC, alone, from boot to its own Endless lobby, with pictures at known screens. The pictures are written to i<n>\\data\\shots and checked by hand (a black one does not fail the run). No battle.",
       "milestone": 1, "transport": "bridge", "battles": 0,
       "roles": ["host"], "machines": ["testpc"], "flows": ["lobby"], "cells": ["clean"]
+    },
+    "testpc-2": {
+      "comment": "Two games on the test PC alone, each in its own game copy, windowed and tiled, meeting through a hub there (impairment per seat at the hub): host and guest to the Endless lobby, one rollback battle (host-room2.flow, guest-room.flow; host-two.flow waits for a bridge ticket the hub has none of).",
+      "milestone": 3, "transport": "hub", "netcode": "ggpo", "battles": 1, "windowed": true,
+      "roles": ["host", "guest"], "machines": ["testpc", "testpc"], "flows": ["room2"], "roleFlows": { "guest": ["room"] },
+      "cells": ["clean", "hub-1way-100", "hub-seats"]
+    },
+    "testpc-3": {
+      "comment": "Three games on the test PC (host and two guests) in one Endless lobby through its hub, then the lobby's battle: the host and seat 1 press Ready and fight, the waiter watches it as a GGPO spectator (waiter-room.flow).",
+      "milestone": 3, "transport": "hub", "netcode": "ggpo", "battles": 1, "windowed": true,
+      "roles": ["host", "guest", "waiter"], "machines": ["testpc", "testpc", "testpc"],
+      "flows": ["room3"], "roleFlows": { "guest": ["room"], "waiter": ["room"] },
+      "cells": ["clean", "hub-1way-100", "hub-seats"]
+    },
+    "testpc-4": {
+      "comment": "Four games on the test PC (host and three guests) in one Endless lobby through its hub, then the lobby's battle: host and seat 1 fight, the two waiters watch as GGPO spectators.",
+      "milestone": 3, "transport": "hub", "netcode": "ggpo", "battles": 1, "windowed": true,
+      "roles": ["host", "guest", "waiter", "waiter"], "machines": ["testpc", "testpc", "testpc", "testpc"],
+      "flows": ["room4"], "roleFlows": { "guest": ["room"], "waiter": ["room"] },
+      "cells": ["clean", "hub-1way-100", "hub-seats"]
     },
     "two-bridge": {
       "milestone": 2, "transport": "bridge", "battles": 1,

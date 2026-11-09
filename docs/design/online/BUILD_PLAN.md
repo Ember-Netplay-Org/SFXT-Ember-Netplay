@@ -293,7 +293,7 @@ The battle plan (`PL` SlotMap):
 | `SFXT_BRIDGE_ARGS` | unset | extra args for the spawned bridge (`--local`) |
 | `SFXT_SHORT_SERVICE` | `https://ember.fraccie.be/s/v1/` | read by the bridge only (short.rs): its short code service. The bridge tests (tests/common, tests/legacy.rs) and e2e `machines` scenarios set it to `http://127.0.0.1:9/s/v1/`, nothing listening, so their hosts print `CODE-ERROR short_unavailable` and keep retrying; only mesh.rs `public_star` uses the real one (its last guest joins by the code). short.rs's unit tests pass their loopback stand-in directly |
 | `SFXT_BRIDGE_LOG` | 0 | sidecar: a number other than 0 tees the spawned bridge's stdout to `<data>\bridge.log` (e2e harness; SC2) |
-| `SFXT_SEAT` | unset | xlive HELLO.requestedSeat (hub only) |
+| `SFXT_SEAT` | unset | xlive HELLO.requestedSeat (hub only); with `SFXT_ROOM=hub` the sidecar also arms FLOW from it (seat 0 the room host, any other a guest; TESTPC4, 2026-11-09), so hub instances walk to the Endless lobby as bridge ones do |
 | `SFXT_IMPAIR`, `SFXT_IMPAIR_SEED` | unset | passed to the bridge as `--impair`/`--seed` |
 | `SFXT_NATIVE_ONLINE` | 1 with Ember xlive | Match.cxx online item |
 | `SFXT_AUTO_LOBBY` | 1 | FLOW: after a native room is hosted or joined, the sidecar takes the player on to the Endless lobby; `0` leaves the walk to the player (or an e2e flow's presses) |

@@ -192,6 +192,25 @@ Case 'per-member bridges: each STATS is judged by the rules of its own seat (asy
     Assert ($c.Kind -eq 'info' -and $c.Ok) "seat 1 is info only: $($c.Kind) $($c.Limit)"
 }
 
+Case 'the hub''s STATS for a rule to one seat are info even with two members (hub-1way-100)' {
+    # The hub counts what goes to seat 0 (undelayed) with what goes to seat 1: its mean is no band for '1:delay=100'.
+    $stats = [E2eBridgeStats]@{ Sent = 10800; Dropped = 0; DelayedMsMean = 50.1; Source = 'hub'; Origin = '*' }
+    $v = Get-E2eVerdict -Cell (New-Cell '1:delay=100') -Instances (Read-Case 'clean') -BridgeStats @($stats)
+    $c = Get-Check $v 'hub stats'
+    Assert ($c.Kind -eq 'info' -and $c.Ok) "the hub is info only: $($c.Kind) $($c.Limit)"
+}
+
+Case 'a spectator is not asked for rollbacks, a fighter with late inputs is (hub-1way-100, testpc-4)' {
+    $insts = Read-Case 'clean'
+    # Seat 1 watches battle 1 here: GGPO's spectator plays confirmed frames, so a delay to it causes no rollback.
+    foreach ($b in $insts[1].Battles.Values) { $b.Spectators = @(1) }
+    $v = Get-E2eVerdict -Cell (New-Cell '1:delay=100') -Instances $insts
+    Assert (-not @($v.checks | Where-Object Name -EQ 'i1 rollbacks exercised')) 'no rollback check for the spectator'
+    $v = Get-E2eVerdict -Cell (New-Cell '1:delay=100') -Instances (Read-Case 'clean')
+    Assert (@($v.checks | Where-Object Name -EQ 'i1 rollbacks exercised').Count -eq 1) 'the fighter whose inputs come late is checked'
+    Assert (-not @($v.checks | Where-Object Name -EQ 'i0 rollbacks exercised')) 'seat 0 receives nothing late: no check'
+}
+
 Case 'impairment rules: I7 parsed, bad rules refused' {
     $r = ConvertFrom-E2eImpair '0:delay=150,class=ggpo; *:loss=2,outage=5000+1500' '1'
     Assert ($r.Count -eq 2 -and $r[0].Target -eq '0' -and $r[0].Class -eq 'ggpo' -and $r[1].Outage -and $r[1].Origin -eq '1') 'two rules'
