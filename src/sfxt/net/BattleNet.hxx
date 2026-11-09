@@ -91,7 +91,12 @@ public:
 			lastSlots_[seat] = *slots;
 			slotMap_.OnLine(seat, *slots);
 		} else if (const auto* end = std::get_if<BattleEndLine>(&line)) {
+			// Its bend for the battle it said bslots for (bend carries the sender's own counter, the one in its bslots): its
+			// System is gone, so it is gone from this battle's teardown too, not waited for until GGPO's disconnect. Read
+			// before SlotMap's OnLine. A bend for another battle (an older one) changes nothing here.
+			const bool thisBattle = lastSlots_[seat] && end->battle == lastSlots_[seat]->battle;
 			slotMap_.OnLine(seat, *end);
+			if (thisBattle) teardown_.OnPeerGone(seat);
 		} else if (const auto* sum = std::get_if<SumLine>(&line)) {
 			sums_.OnPeerSum(seat, *sum);
 		} else if (const auto* done = std::get_if<BattleDoneLine>(&line)) {

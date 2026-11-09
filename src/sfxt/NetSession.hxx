@@ -64,7 +64,8 @@ public:
 	int SpectatorBacklog() const;
 
 	// The seats this session's GGPO talks to directly: a player's remote fighters and (on the GGPO host) its spectators,
-	// a spectator's host. Lost ones too.
+	// a spectator's host. Lost ones too. The sidecar links these for the teardown only on a player: GGPO's spectator
+	// backend never raises connection interrupted for its host, so a spectator keeps the grace from its stop.
 	std::vector<int> LinkedSeats() const;
 	// The seat of a remote handle (an event's player), -1 when it is none of this session's.
 	int SeatOf(GGPOPlayerHandle handle) const;
