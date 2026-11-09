@@ -4,10 +4,12 @@
 // battle on GGPO (SC2) that FLOW walks to underneath (LobbyFlow.hxx).
 //
 // The room's line decides who fights, not the game's lobby. Every member of the room is in the room host's Endless
-// lobby (FLOW took it there); the game's lobby goes on to a battle once members are Ready there, and every member
-// comes along (the ones not Ready watch it as GGPO spectators, SC2). So the match's fighters, and only they, press the
-// lobby's Ready, once every member of the match is in the lobby (each member says so with an I8 `lobby here` line):
-// a member missing from the battle would leave the battle plan invalid (SlotMap: a member without bslots).
+// lobby (FLOW took it there). The game's lobby pairs the first two of its queue (member order; after a battle the loser
+// goes to its back, so it keeps the room's winner-stays line) and starts their battle once both are Ready; every other
+// member comes along and watches it as a GGPO spectator (SC2). Only the match's fighters ask for the lobby's Ready,
+// once every member of the match is in the lobby (each member says so with an I8 `lobby here` line): a member missing
+// from the battle would leave the battle plan invalid (SlotMap: a member without bslots). A head pair that is not the
+// room's never gets both Ready: the lobby's countdown sends the not-Ready side to the back, until the room's pair leads.
 //
 // The battle that plans after the fighters' Ready is the match's. Its plan's fighting machines must be the match's
 // fighters (else the game paired others: the match fails with that reason). Its end goes back to the room as the
@@ -37,11 +39,6 @@ struct PlannedMachine {
 	std::uint32_t mask = 0;
 };
 
-// The game's Endless lobby as this machine sees it this frame.
-struct LobbyView {
-	bool open = false;  // this machine is in the lobby (EB_Lobby) and it takes the Ready now
-	int ready = -1;     // this machine's player is Ready there: 1, 0, or -1 not known
-};
 
 // What goes back to the room (roomlink::Report).
 struct BattleReport {
@@ -59,8 +56,6 @@ class RoomBattle {
 public:
 	// From the match until its battle has planned (a slow first walk to the lobby included), else it fails.
 	static constexpr std::uint32_t kBattleWaitMs = 240000;
-	// A Ready the lobby did not take (it still says Not Ready) is pressed again after this long.
-	static constexpr std::uint32_t kReadyRetryMs = 8000;
 
 	// This machine's member id (its bridge seat), -1 until seated.
 	void SetSelf(int self) { self_ = self; }
@@ -69,8 +64,8 @@ public:
 	// The match the room runs now (null in its lobby): a match the room ended (a fighter left, another fighter's report)
 	// is over here too, and a spectator the room left out of it (gone) is not waited for.
 	void OnRoomMatch(const Match* running);
-	// The game's lobby this frame.
-	void OnLobby(const LobbyView& lobby, std::uint32_t nowMs);
+	// This machine is on the game's lobby screen (EB_Lobby) or not.
+	void OnLobby(bool open);
 	// A member's `lobby here` / `lobby away` line, and a member whose seat went down.
 	void OnMemberLobby(int seat, bool here);
 	void OnMemberGone(int seat);
@@ -82,8 +77,11 @@ public:
 	// The budgets (any frequent caller).
 	void Tick(std::uint32_t nowMs);
 
-	// Press the lobby's Ready now (true once per press).
-	bool TakeReady();
+	// This machine should be Ready in the game's lobby now: it fights the match, every member is in the lobby and its
+	// battle has not planned. The game's Ready is idempotent (Not Ready is its own call), so the caller asks it again
+	// every few seconds while this holds: the game takes it only once this machine is one of the lobby's next two in
+	// its queue (sfxt-re, 0xAA8380), which a not-Ready head pair's countdown brings about.
+	bool WantsReady() const { return stage_ == Stage::Readied && lobbyOpen_; }
 	// What goes back to the room, once per match (a fighter's only: a watcher's report is not the room's).
 	std::optional<BattleReport> TakeReport();
 	// The log lines of what happened since the last call ("room: ..."), oldest first.
@@ -108,8 +106,8 @@ private:
 	int self_ = kNoMember;
 	std::optional<Match> match_;
 	Stage stage_ = Stage::Idle;
-	std::uint32_t takenAt_ = 0, readyAt_ = 0;
-	bool readyPending_ = false, reported_ = false, lobbyOpen_ = false;
+	std::uint32_t takenAt_ = 0;
+	bool reported_ = false, lobbyOpen_ = false;
 	int battle_ = 0;            // the match's battle (its I10 number), 0 until it planned
 	int lastBattle_ = 0;        // the newest battle this machine has seen planned
 	std::array<int, 2> sideSeat_{kNoMember, kNoMember}; // the plan's owner of the game's slots 0-1 and 2-3

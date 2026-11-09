@@ -64,8 +64,7 @@ void RoomBattle::OnMatch(const Match& match, std::uint32_t nowMs) {
 	match_ = match;
 	stage_ = Stage::Waiting;
 	takenAt_ = nowMs;
-	readyAt_ = 0;
-	readyPending_ = reported_ = false;
+	reported_ = false;
 	battle_ = 0;
 	sideSeat_ = {kNoMember, kNoMember};
 	const BattleRole role = Role();
@@ -79,7 +78,6 @@ void RoomBattle::Drop(const char* why) {
 	if (match_ && stage_ != Stage::Done) Note("room: match " + Id(match_->id) + " " + why);
 	match_.reset();
 	stage_ = Stage::Idle;
-	readyPending_ = false;
 }
 
 void RoomBattle::OnRoomMatch(const Match* running) {
@@ -88,21 +86,12 @@ void RoomBattle::OnRoomMatch(const Match* running) {
 	match_->spectators = running->spectators;
 }
 
-void RoomBattle::OnLobby(const LobbyView& lobby, std::uint32_t nowMs) {
-	lobbyOpen_ = lobby.open;
-	if (!match_ || Role() != BattleRole::Fighter || !lobby.open) return;
-	if (stage_ == Stage::Waiting && AllInLobby()) {
-		stage_ = Stage::Readied;
-		readyPending_ = true;
-		readyAt_ = nowMs;
-		Note("room: match " + Id(match_->id) + ": every member is in the game's lobby, Ready");
-	} else if (stage_ == Stage::Readied && lobby.ready == 0 && nowMs - readyAt_ >= kReadyRetryMs) {
-		readyPending_ = true;
-		readyAt_ = nowMs;
-		Note("room: match " + Id(match_->id) + ": the lobby did not take the Ready, again");
-	}
+void RoomBattle::OnLobby(bool open) {
+	lobbyOpen_ = open;
+	if (!match_ || Role() != BattleRole::Fighter || !open || stage_ != Stage::Waiting || !AllInLobby()) return;
+	stage_ = Stage::Readied;
+	Note("room: match " + Id(match_->id) + ": every member is in the game's lobby, Ready");
 }
-
 void RoomBattle::OnMemberLobby(int seat, bool here) {
 	if (seat >= 0 && seat < kMaxMembers) here_[seat] = here;
 }
@@ -115,7 +104,6 @@ void RoomBattle::OnBattlePlan(int battle, const std::vector<PlannedMachine>& mac
 	if (!match_ || (stage_ != Stage::Waiting && stage_ != Stage::Readied)) return;
 	stage_ = Stage::Battle;
 	battle_ = battle;
-	readyPending_ = false;
 	std::vector<int> planned, wanted;
 	for (const PlannedMachine& m : machines) {
 		if (!m.mask) continue;
@@ -161,12 +149,9 @@ void RoomBattle::Report(Outcome outcome, std::string why) {
 	if (!match_ || reported_) return;
 	reported_ = true;
 	stage_ = Stage::Done;
-	readyPending_ = false;
 	Note("room: match " + Id(match_->id) + " " + OutcomeText(outcome) + (why.empty() ? std::string() : ": " + why) + ", to the room");
 	report_ = BattleReport{match_->id, outcome, std::move(why)};
 }
-
-bool RoomBattle::TakeReady() { return std::exchange(readyPending_, false); }
 
 std::optional<BattleReport> RoomBattle::TakeReport() { return std::exchange(report_, std::nullopt); }
 

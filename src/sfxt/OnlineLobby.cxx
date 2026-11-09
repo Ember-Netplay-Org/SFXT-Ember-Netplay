@@ -191,12 +191,52 @@ void SayLobbyOpen(EmberNetClient& net, int selfSeat) {
 	g_told |= up;
 }
 
+// ROOM-BATTLE: the Endless lobby's main task, every frame of the lobby (OnlineBuild::lobbyMainTask). After the game's
+// own frame, while the Ember room wants this machine Ready (RoomLink LobbyFrame: it fights the room's match and every
+// member is in the lobby), the lobby's own Ready (its IListener vf0, as the menu calls it) every kLobbyReadyEveryMs.
+using LobbyTaskFn = int(__fastcall*)(BYTE* lobby, void* edx, int* task);
+LobbyTaskFn g_lobbyTask;
+constexpr size_t kLobbyListener = 0x84;
+constexpr int kLobbyReady = 0;
+
+int __fastcall LobbyTaskHook(BYTE* lobbyEvent, void* edx, int* task) {
+	const int result = g_lobbyTask(lobbyEvent, edx, task);
+	bool open = false;
+	{
+		std::lock_guard<std::mutex> hold(g_lock);
+		open = g_flow.OnLobbyScreen() && GetTickCount() - g_flow.LobbyScreenSince() >= kLobbySettleMs;
+	}
+	if (!roomlink::LobbyFrame(open)) return result;
+	static DWORD askedAt;
+	const DWORD now = GetTickCount();
+	if (askedAt && now - askedAt < kLobbyReadyEveryMs) return result;
+	const bool fresh = !askedAt || now - askedAt > 5 * kLobbyReadyEveryMs; // a new wish (a new match)
+	askedAt = now | 1;
+	void* listener = lobbyEvent + kLobbyListener;
+	if (*reinterpret_cast<uintptr_t*>(listener) != Rebase(g_online->lobbyListenerVftable)) {
+		static bool logged;
+		if (!logged) Log("lobby: the Endless lobby's listener is not the expected one (vftable): no Ready for the room");
+		logged = true;
+		return result;
+	}
+	static int asks;
+	asks = fresh ? 1 : asks + 1;
+	if (asks == 1 || asks % 15 == 0) Log("lobby: Ready for the room's match (the lobby's own Ready, ask %d)", asks);
+	using ReadyFn = void(__thiscall*)(void* listener);
+	reinterpret_cast<ReadyFn>((*reinterpret_cast<uintptr_t* const*>(listener))[kLobbyReady])(listener);
+	return result;
+}
+
 } // namespace
 
 void AttachHooks() {
 	if (!Active()) return;
 	g_menuPoll = reinterpret_cast<MenuPollFn>(Rebase(g_online->menuEventPoll));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_menuPoll), reinterpret_cast<PVOID>(MenuPollHook));
+	if (g_online->lobbyMainTask && g_online->lobbyListenerVftable) {
+		g_lobbyTask = reinterpret_cast<LobbyTaskFn>(Rebase(g_online->lobbyMainTask));
+		DetourAttach(reinterpret_cast<PVOID*>(&g_lobbyTask), reinterpret_cast<PVOID>(LobbyTaskHook));
+	}
 }
 
 void RoomStarted(bool host) {
@@ -211,20 +251,6 @@ void RoomStarted(bool host) {
 bool InEndless() {
 	std::lock_guard<std::mutex> hold(g_lock);
 	return g_flow.stage() == Stage::InLobby;
-}
-
-uint32_t LobbyReadyPress() {
-	bool open = false;
-	{
-		std::lock_guard<std::mutex> hold(g_lock);
-		if (g_flow.stage() != Stage::InLobby) return 0; // before the roomlink read: this runs every pad frame
-		open = g_flow.OnLobbyScreen() && GetTickCount() - g_flow.LobbyScreenSince() >= kLobbySettleMs;
-	}
-	room::LobbyView view;
-	view.open = open;
-	if (!roomlink::LobbyFrame(view)) return 0;
-	Log("lobby: Ready for the room's match");
-	return kConfirm;
 }
 
 bool Walking() {

@@ -46,6 +46,15 @@ struct OnlineBuild {
 	// pads, and +0x64 its handle), and the main menu's "takes input" step (usercall, eax the main menu's event; it sets
 	// the event's +0x48 to 2 once the main menu's notices are done, or at once when there are none). 0 = not ported.
 	uintptr_t dialogManager, mainMenuReady;
+	// ROOM-BATTLE: the online select's local decide (OnlineBattle::CharaSelectEvent's IListener vf6, thiscall on
+	// event+0x84, the slot; ret 4), which sends this machine's pick of that slot (ch6 id 6 with its code, costume and
+	// colour, then the confirm id 7) from the slot's Info (event+0x88 -> +8*slot+0x70 -> +0x38, the layout the
+	// offline select's vf37 returns). 0 = not ported: the game's own select picks.
+	uintptr_t onlinePickDecide;
+	// ROOM-BATTLE: OnlineBattle::LobbyEvent's main task (thiscall LobbyEvent, int* task; ret 4; every frame the Endless
+	// lobby is up, until the host's fight start) and the vftable of its IListener at LobbyEvent+0x84 (vf0 Ready, thiscall,
+	// no arguments: what the lobby menu's Ready calls; it sends only while this machine is one of the lobby's next two).
+	uintptr_t lobbyMainTask, lobbyListenerVftable;
 };
 
 // The row for a Build::name, or null for a build without one (then the sidecar patches nothing for online play).
