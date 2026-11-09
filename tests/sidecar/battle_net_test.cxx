@@ -48,15 +48,17 @@ void TwoMachinesAgreeOnPlanAndKey() {
 	for (size_t i = 0; i < 2; ++i) bus.nets[i].OnMembers(0, bus.All());
 	bus.Send(0, bus.nets[0].Begin(0, 0, 5, 0x2, 0x3));
 	CHECK(bus.nets[0].Poll(10).state == PlanState::Pending);
-	CHECK(!bus.nets[0].TakeDecided());
+	CHECK(!bus.nets[0].TakeDecided(10));
 	bus.Send(1, bus.nets[1].Begin(20, 2, 9, 0x1, 0x3));
 	bus.Deliver();
+	CHECK(bus.nets[1].Poll(30).state == PlanState::Ready);
+	CHECK(!bus.nets[1].TakeDecided(30)); // ready, but its round trips are from before its battle began
 	for (size_t i = 0; i < 2; ++i) {
 		const BattlePlan& plan = bus.nets[i].Poll(30);
 		CHECK(plan.state == PlanState::Ready);
 		CHECK_EQ(plan.ggpoHostSeat, 2);
-		CHECK(bus.nets[i].TakeDecided());
-		CHECK(!bus.nets[i].TakeDecided()); // once
+		CHECK(bus.nets[i].TakeDecided(20 + BattleNet::kFreshRttWaitMs));
+		CHECK(!bus.nets[i].TakeDecided(20 + BattleNet::kFreshRttWaitMs)); // once
 		// The key is the host's seat and the host's counter on both.
 		CHECK(bus.nets[i].Key() == (SumKey{2, 9}));
 	}
@@ -123,7 +125,7 @@ void LeaverIsForgottenAndPlanTimesOut() {
 	CHECK(plan.missing == std::vector<int>{1});
 	// Seat 0 alone covers 0x1, not the humans 0x3: invalid (a test failure line).
 	CHECK(plan.state == PlanState::Invalid);
-	CHECK(net.TakeDecided());
+	CHECK(net.TakeDecided(100 + SlotMap::kReadyTimeoutMs)); // an invalid plan does not wait for round trips
 	// A generation change of seat 2 is a new member too.
 	CHECK(net.OnMembers(200, {{0, 1, true, -1}, {1, 2, true, -1}, {2, 3, true, -1}}) == std::vector<int>{2});
 }
@@ -148,7 +150,7 @@ void PingsFeedTheDelay() {
 	CHECK(net.Pings(7).empty());
 	for (uint32_t t = 5000; t < 40000; t += 1000) net.OnMembers(t, {{0, 1, true, 0}, {1, 1, true, 30}, {2, 1, true, 200}});
 	CHECK_EQ(net.Pings(1).size(), kMedianPings); // the newest 16
-	CHECK_EQ(net.Pings(1).front(), 30);
+	CHECK_EQ(net.Pings(1)[0] + 0, 30); // a copy: Pings returns a temporary
 	// The plan: seats 0 and 1 fight, 2 watches; the delay takes only the fighter's pings.
 	net.OnLine(1, "bslots 1 2");
 	net.OnLine(2, "bslots 1 0");
@@ -164,6 +166,79 @@ void PingsFeedTheDelay() {
 	CHECK(net.Pings(1).empty());
 }
 
+
+// M3 round 2 (2026-11-09): the QUIC hops on a LAN are 0-1 ms, so the MEMBER rtt said 1 ms while the bridges delayed
+// GGPO by 150 ms each way. The bridge's probed round trip is the MEMBER rtt now, and the battle takes the samples since
+// it began.
+void BattleDelayTakesTheRoundTripsSinceItBegan() {
+	BattleNet net;
+	net.SetSelf(0);
+	const auto members = [](int rtt) { return std::vector<NetMember>{{0, 1, true, 0}, {1, 1, true, rtt}}; };
+	// The lobby: one sample a second.
+	for (uint32_t t = 0; t < 10000; t += 250) net.OnMembers(t, members(2));
+	CHECK_EQ(net.Pings(1).size(), size_t{10});
+
+	// The battle begins; the impairment did too (150 ms + 0..30 each way). Until a round trip sampled since then
+	// arrives, the session waits (up to kFreshRttWaitMs).
+	net.OnLine(1, "bslots 1 2");
+	net.Begin(20000, 0, 1, 0x1, 0x3);
+	CHECK(net.Poll(20000).state == PlanState::Ready);
+	CHECK(!net.FighterRttsFresh(20000));
+	CHECK(!net.FighterRttsFresh(20000 + BattleNet::kFreshRttWaitMs - 1));
+	CHECK(!net.TakeDecided(20000));
+	CHECK_EQ(net.WorstFighterRttMs().value_or(-1), 2);
+	net.OnMembers(20700, members(331));
+	CHECK(net.FighterRttsFresh(20700));
+	CHECK(net.TakeDecided(20700));
+	const std::vector<std::vector<int>> pings = net.FighterPings();
+	CHECK(pings == (std::vector<std::vector<int>>{{331}})); // the lobby's 2 ms are not this battle's
+	const DelayChoice d = ChooseDelay({std::nullopt, 0, pings});
+	CHECK(d.source == DelayChoice::Source::Auto);
+	CHECK_EQ(d.worstMedianMs.value_or(-1), 331);
+	CHECK_EQ(d.frames, kAutoDelayMax); // clamp(1 + (331 + 16) / 34, 2, 4)
+	CHECK_EQ(net.WorstFighterRttMs().value_or(-1), 331);
+	// The next samples join the median.
+	net.OnMembers(21700, members(300));
+	net.OnMembers(22700, members(312));
+	CHECK_EQ(ChooseDelay({std::nullopt, 0, net.FighterPings()}).worstMedianMs.value_or(-1), 312);
+	CHECK_EQ(net.WorstFighterRttMs().value_or(-1), 312);
+}
+
+// No round trip since the battle began within the wait: the session opens on the newest ones it has.
+void NoFreshRoundTripFallsBackToTheLobbys() {
+	BattleNet net;
+	net.SetSelf(1);
+	const auto members = [](int gen0, int rtt0) {
+		return std::vector<NetMember>{{0, gen0, true, rtt0}, {1, 1, true, 0}, {2, 1, true, kUnknownRtt}};
+	};
+	net.OnMembers(100, members(1, 60));
+	net.OnMembers(1100, members(1, 64));
+	net.OnLine(0, "bslots 3 1");
+	net.OnLine(2, "bslots 3 0"); // a spectator: not waited on, not in the delay
+	net.Begin(5000, 1, 3, 0x2, 0x3);
+	CHECK(net.Poll(5000).state == PlanState::Ready);
+	CHECK(!net.FighterRttsFresh(5000));
+	CHECK(net.FighterRttsFresh(5000 + BattleNet::kFreshRttWaitMs));
+	CHECK(!net.TakeDecided(5000 + BattleNet::kFreshRttWaitMs - 1));
+	CHECK(net.TakeDecided(5000 + BattleNet::kFreshRttWaitMs));
+	CHECK(net.FighterPings() == (std::vector<std::vector<int>>{{60, 64}}));
+	CHECK_EQ(ChooseDelay({std::nullopt, 0, net.FighterPings()}).frames, AutoDelayForRttMs(64));
+	// A fighter that never had a round trip is not waited for.
+	BattleNet blind;
+	blind.SetSelf(0);
+	blind.OnMembers(0, {{0, 1, true, 0}, {1, 1, true, kUnknownRtt}});
+	blind.OnLine(1, "bslots 1 2");
+	blind.Begin(100, 0, 1, 0x1, 0x3);
+	CHECK(blind.Poll(100).state == PlanState::Ready);
+	CHECK(blind.FighterRttsFresh(100));
+	CHECK(blind.TakeDecided(100));
+	CHECK(!blind.WorstFighterRttMs());
+	CHECK(ChooseDelay({std::nullopt, 0, blind.FighterPings()}).source == DelayChoice::Source::NoPing);
+	// A member that comes back with a new generation starts over: its old round trips go.
+	net.OnMembers(9000, members(2, 70));
+	CHECK(net.Pings(0) == std::vector<int>{70});
+}
+
 } // namespace
 
 int main() {
@@ -173,6 +248,8 @@ int main() {
 	LeaverIsForgottenAndPlanTimesOut();
 	UnknownLinesAreLeftAlone();
 	PingsFeedTheDelay();
+	BattleDelayTakesTheRoundTripsSinceItBegan();
+	NoFreshRoundTripFallsBackToTheLobbys();
 	std::puts("SfxtBattleNet: ok");
 	return 0;
 }

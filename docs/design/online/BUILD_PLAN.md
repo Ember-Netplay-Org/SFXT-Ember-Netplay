@@ -69,7 +69,7 @@ each one. §5 covers the file ownership rules that keep the worktrees conflict-f
 |---|---|---|
 | 0x01 HELLO | x→b | u16 ver=1, u32 pid, u8 requestedSeat (0xFF any), u16 portBase B, u64 xuid, str name |
 | 0x02 SEAT | b→x | u8 seat, u8 gen, 4 ina, 36 xnaddr, 8 roomNonce |
-| 0x03 MEMBER | b→x | u8 seat, u8 gen, u8 up (1/0), 4 ina, 36 xnaddr, u64 xuid, u16 rttMs (0xFFFF unknown), str name. Sent for every member on SEAT, on every change, and when rtt changes by ≥2 ms (at most 1/s per member) |
+| 0x03 MEMBER | b→x | u8 seat, u8 gen, u8 up (1/0), 4 ina, 36 xnaddr, u64 xuid, u16 rttMs (0xFFFF unknown), str name. Sent for every member on SEAT, on every change, and when rtt changes by ≥2 ms (at most 1/s per member). rttMs (DELAY, 2026-11-09) is the round trip between the two members through the real path, impairment included, as the bridges probe it (I3 kind 4); until a probe has answered (or with a bridge from before DELAY), the sum of both QUIC hops to the host (0 in the hub); once one has, the last measure holds while no probe answers (the hop sum does not come back for that member generation) |
 | 0x04 DENY | b→x | u8 reason (1 FULL, 2 DUPLICATE_XUID, 3 VERSION); then the bridge closes |
 | 0x10 TCP_OPEN | x→b | u32 conn (high bit 0, xlive-allocated), u16 srcPort, u8 dstSeat, u16 dstPort |
 | 0x11 TCP_INCOMING | b→x | u32 conn (high bit 1, bridge-allocated), u8 srcSeat, u8 srcGen, u16 srcPort, u16 dstPort |
@@ -98,8 +98,16 @@ int64, double, float, FILETIME), a UTF-16LE string with its NUL, or binary.
 - Control: one bi-stream per guest, framed as I2, carrying 0x01 (guest → host: the xlive's HELLO fields), 0x02,
   0x03, 0x04, 0x20/0x21/0x22 and 0x30, relayed by the host to the destination seat(s).
 - Datagram header (8 B): `[u8 0x20|kind][u8 src][u8 dst][u8 srcGen][u16 BE srcPort][u16 BE dstPort]`, kind 1 VDP,
-  2 UDP, 3 GGPO. When the size is above `max_datagram_size()`, the datagram goes on one uni stream with the same
+  2 UDP, 3 GGPO, 4 PROBE. When the size is above `max_datagram_size()`, the datagram goes on one uni stream with the same
   header.
+- PROBE (DELAY, 2026-11-09; `rust/sfxt-bridge/src/probe.rs`): ports 0, payload `[u8 op (0 ping, 1 pong)][u64 LE stamp]`
+  (9 B). Every bridge pings every other up member every 250 ms, impaired at its origin as a GGPO datagram to that seat
+  (I7 probe draws); the member's bridge answers with a pong of the same stamp, impaired at its own origin; the host
+  relays a guest-to-guest probe as it relays GGPO. The prober's round trip per member is the upper median of its
+  samples of the last 2 s. It is what that bridge's xlive is told as MEMBER rttMs (I2; the host also tells each guest
+  its own measure of host⇄guest) and prints as `RTT <s> <ms>` (I5). Wire-compatible: a bridge from before it drops the
+  unknown tag, so nothing answers and the MEMBER rtt stays the hop sum. The hub has no wire: it draws the same two legs
+  per ordered member pair without a packet and tells them in MEMBER.
 - Virtual TCP: one bi-stream per connection per hop. Open header (14 B):
   `'T' 0x02 src dst srcG dstG srcPort(BE16) dstPort(BE16) conn(BE32)`. The far end answers 1 byte (1 accept, 0
   refuse); then raw bytes flow. FIN = stream finish, error = RESET_STREAM.
@@ -127,7 +135,8 @@ sfxt-bridge host --base <B> [--local] [--impair <cfg>] [--seed <n>]
 sfxt-bridge join <ticket|code> --base <B> [--local] [--impair <cfg>] [--seed <n>]
 sfxt-bridge host <udp_port> | join <t> <udp_port> | list          (legacy, unchanged)
 stdout: LINK <L> · TICKET <node-id>[@<ip:port>,...] · CODE <c> · CODE-ERROR <r> · FULL ·
-        SEAT <s> <g> · MEMBER <s> up <name> · MEMBER <s> down · STATS sent <n> dropped <n> delayed_ms_mean <x> (at exit)
+        SEAT <s> <g> · MEMBER <s> up <name> · MEMBER <s> down · RTT <s> <ms> (host/join, once a second per member
+        measured: I3 PROBE) · STATS sent <n> dropped <n> delayed_ms_mean <x> (at exit; probes are not counted)
 stdin:  !public <version> <name> · !private · !impair <cfg> · close = leave
 ```
 `SEAT` names the bridge's own xlive (the host's is always seat 0); the hub, which serves every member, prints one per member.
@@ -169,6 +178,10 @@ armed: from the first GGPO datagram on that link (bridge), from synchronisation 
 
 The impairment is applied at the **origin** bridge per destination seat, so a relayed guest-to-guest path is
 impaired once.
+
+Probes (I3 kind 4, DELAY) are decided by the GGPO-class rule of their link from their own per-link counter, with link
+id L + 128 (streams use L + 64), so they change none of the datagram or stream draws; they do not arm a link and are
+not in STATS. They are bridge-only and not in the golden vector.
 
 ### I8. Sidecar line protocol v2 (over EmberNet lines, ordered per sender)
 
@@ -1268,6 +1281,35 @@ game's own Online Battle for the first time: `NetworkMode -> OnlineBattle`).
   with no first-start notice and reaches the lobby 20.8 s after the room.
 - **Not run:** a 2-PC M1/M3 run on the seed (DEV's game is the owner's: needs the 2P lock window); a save with
   `UNL_0011` itself (it comes after online play; the same rule answers it).
+
+#### DELAY: the auto input delay sees the real member-to-member round trip (from the M3 2-PC round 2, 2026-11-09)
+- **Seen.** In `D:\sfxt-re\tmp\e2e-runs\20261109-0841-m3-2pc-r2` every impaired cell (up to 150 ms + 30 jitter one way)
+  logged `delay 2 (auto, worst ping 0 ms)` before the battle and `net: 15 s: ping 0..0 ms` throughout (150-30-3: 1265
+  held frames, rollbacks 7 deep). The MEMBER rtt was the sum of the QUIC hops (`connected: direct ..., rtt 1 ms`):
+  the impairment sits above QUIC, so QUIC never sees it. GGPO's own ping cannot stand in (its peers are the bridge's
+  loopback ports, and the online session never fed the `net: 15 s` window at all).
+- **Done (branch pkg/DELAY).**
+  - Bridges: I3 PROBE (above) every 250 ms per member through the impaired path; the round trip goes to the xlive in
+    MEMBER (I2) and to stdout as `RTT <s> <ms>` (I5) once a second. Router (`update_pair_rtts`): a measured pair beats
+    the hop sum. Hub: the same two legs drawn per pair without packets. Impairer: `probe` (I7 note).
+  - Sidecar (`net/BattleNet.hxx`, PL): one channel, the MEMBER rtt (sampled once a second); the `RTT` lines are for
+    bridge.log and `tests/rtt.rs`, and the sidecar skips them. A measured member's MEMBER rtt never falls back to the hop
+    sum: the host's router keeps its measured pairs, and a guest holds its last measure (`told`) while its 2 s window
+    has none (before the first pong, or under heavy loss, when about 1 window in 10 at 50 % loss each way has no
+    surviving pair). Accepted: during a probe outage the held value is sampled as fresh, so the battle's wait below
+    does not sit the outage out. A battle re-measures: from `Begin`, the delay takes each
+    fighter's samples since the battle began, and the session waits for them up to `kFreshRttWaitMs` (1.5 s, during
+    the intro: `TakeDecided(nowMs)` gives a ready plan only once `FighterRttsFresh` holds, an invalid one at once)
+    before DelayChoice's unchanged formula `clamp(1 + (worst median + 16) / 34, 2, 4)`.
+    The `netplay: online battle` line says whether it was measured since the battle began.
+  - HUD PING and `net: 15 s: ping a..b` show the newest round trip to the slowest other fighter (0 ms counts as a value).
+  - Determinism: nothing inside a simulated frame changed; the delay is GGPO's local frame delay, chosen before the
+    session opens, as before.
+- **Tests.** `SfxtBattleNet` (the battle's own samples and the wait, a rejoin);
+  cargo: `probe.rs` units, `impair.rs` probe draws leave the datagram draws alone, `tests/route.rs`
+  `a_measured_round_trip_replaces_the_hop_sum`, `tests/rtt.rs` (host 40+10 jitter / guest 60 / guest 0 over real
+  bridges: RTT and MEMBER 100-110 ms, the relayed guest pair 60, `!impair` mid-room followed; the hub's 30+80 = 110).
+- **Not run:** the 2-PC M3 matrix again (the main session's).
 
 ### After the stable alpha (todos)
 - **WIKI**: the install/play guide and wiki (Windows, Steam Deck, the patch/version lining up, rooms,

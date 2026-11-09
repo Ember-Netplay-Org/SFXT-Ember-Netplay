@@ -445,3 +445,33 @@ fn rtt_is_both_hops_and_resent_when_it_moves() {
     let outs = hub.frame(2, hello(2, ANY_SEAT));
     assert_eq!(rtts(&outs, 2), [(0, 0), (1, 0)]);
 }
+
+#[test]
+fn a_measured_round_trip_replaces_the_hop_sum() {
+    let mut r = Router::for_host(SeatTable::new(NONCE), 0);
+    r.own_link(1);
+    r.frame(1, hello(1, ANY_SEAT));
+    r.update_rtt(2, 1);
+    r.frame(2, hello(2, ANY_SEAT));
+    r.update_rtt(3, 1);
+    r.frame(3, hello(3, ANY_SEAT));
+    // The host's xlive and guest 2 hear the round trip measured between them (DELAY); the hop
+    // sums stay for the pair nobody measured here.
+    let outs = r.update_pair_rtts(&[(1, 1, 300), (2, 0, 300)]);
+    assert_eq!(rtts(&outs, 1), [(1, 300)]);
+    assert_eq!(rtts(&outs, 2), [(0, 300)]);
+    assert!(rtts(&outs, 3).is_empty());
+    // Under 2 ms is not told again; the hops moving does not override a measured pair.
+    assert!(r.update_pair_rtts(&[(1, 1, 301)]).is_empty());
+    let outs = r.update_rtts(&[(2, 30)]);
+    assert!(rtts(&outs, 1).is_empty(), "measured, not the hops");
+    assert_eq!(rtts(&outs, 3), [(1, 31)]);
+    // Unseated links, a member's own seat and empty seats are ignored.
+    assert!(r
+        .update_pair_rtts(&[(9, 1, 50), (1, 0, 50), (1, 5, 50)])
+        .is_empty());
+    // A member that leaves takes its measures with it: back at its seat, the hops again.
+    r.leave(2);
+    let outs = r.frame(4, hello(4, ANY_SEAT));
+    assert_eq!(rtts(&outs, 1), [(1, 0)]);
+}

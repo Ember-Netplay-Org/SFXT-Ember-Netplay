@@ -25,6 +25,8 @@ struct HostState {
     next_key: u64,
     /// The public list: the sidecar's "<version> <name>" while it asks for it.
     public: Option<String>,
+    /// The round trips from the host seat to each guest, probed end to end.
+    rtts: Rtts,
 }
 
 struct Host {
@@ -63,6 +65,7 @@ impl Host {
                     if seat != HOST_SEAT {
                         self.local.unbind_ggpo(seat);
                     }
+                    st.rtts.forget(seat);
                     // Dropping a stream's sender resets what it had not finished.
                     st.streams.retain(|&(c, _), _| c != client);
                     st.queues.retain(|&(a, b), _| a != client && b != client);
@@ -358,11 +361,17 @@ impl Host {
         let Some((h, payload)) = NetDatagram::parse(bytes) else {
             return;
         };
-        let st = self.lock();
+        let mut st = self.lock();
         let Some(client) = st.conns.get(&conn_id).and_then(|g| g.client) else {
             return;
         };
         if st.router.seat_of(client) != Some(h.src) || st.router.gen(h.src) != Some(h.src_gen) {
+            return;
+        }
+        if h.dst == HOST_SEAT && h.kind == NetKind::Probe {
+            if let Some(stamp) = st.rtts.on_probe(h.src, payload, Instant::now()) {
+                self.send_probe(&mut st, h.src, Probe::Pong(stamp));
+            }
             return;
         }
         if h.dst == HOST_SEAT {
@@ -406,7 +415,42 @@ impl Host {
         }
     }
 
-    /// Every second: each guest's hop rtt, and the MEMBER frames it moves.
+    /// A probe from the host seat to a guest, impaired here (the origin) as its GGPO would be.
+    fn send_probe(&self, st: &mut HostState, dst: u8, probe: Probe) {
+        let Some(gen) = st.router.gen(HOST_SEAT) else {
+            return;
+        };
+        let Some(due) = st.shaper.probe(HOST_SEAT, dst) else {
+            return;
+        };
+        let to = st.router.client_at(dst).and_then(|c| Self::conn_of(st, c));
+        if let Some(g) = to {
+            let bytes = probe_datagram(HOST_SEAT, dst, gen, probe);
+            send_at(&g.conn, bytes, due, &g.oversize);
+        }
+    }
+
+    /// Every `PROBE_EVERY`: a ping to every guest, once the host's own xlive is seated (its
+    /// generation names the probes, as it names its GGPO).
+    fn probe_tick(self: &Arc<Self>) {
+        let mut st = self.lock();
+        let stamp = st.rtts.stamp(Instant::now());
+        let guests: Vec<u8> = st
+            .router
+            .members()
+            .into_iter()
+            .map(|(s, ..)| s)
+            .filter(|&s| s != HOST_SEAT)
+            .collect();
+        for seat in guests {
+            self.send_probe(&mut st, seat, Probe::Ping(stamp));
+        }
+    }
+
+    /// Every second: each guest's hop rtt, and the MEMBER frames it moves; then the round
+    /// trips probed to each guest: the I5 RTT lines, and in the router for the host's xlive's
+    /// view of that guest and the guest's view of the host (a guest bridge from before DELAY
+    /// measures none of its own).
     fn measure(self: &Arc<Self>) {
         let mut st = self.lock();
         let hops: Vec<(ClientId, u16)> = st
@@ -415,6 +459,20 @@ impl Host {
             .filter_map(|g| Some((g.client?, quic_link::rtt_ms(&g.conn)?)))
             .collect();
         let outs = st.router.update_rtts(&hops);
+        self.apply(&mut st, outs);
+        let measured = st.rtts.all(Instant::now());
+        let mut pairs = Vec::new();
+        for &(seat, ms) in &measured {
+            let Some(guest) = st.router.client_at(seat) else {
+                continue;
+            };
+            emit(&probe::line(seat, ms));
+            if let Some(own) = st.own {
+                pairs.push((own, seat, ms));
+            }
+            pairs.push((guest, HOST_SEAT, ms));
+        }
+        let outs = st.router.update_pair_rtts(&pairs);
         self.apply(&mut st, outs);
     }
 }
@@ -510,6 +568,7 @@ pub(super) async fn host(args: NetArgs) -> Result<(), Box<dyn Error>> {
             queues: HashMap::new(),
             next_key: 0,
             public: None,
+            rtts: Rtts::default(),
         }),
         local: local.clone(),
         next_client: AtomicU64::new(GUEST_CLIENTS),
@@ -539,14 +598,7 @@ pub(super) async fn host(args: NetArgs) -> Result<(), Box<dyn Error>> {
             });
         }
     });
-    let h = host.clone();
-    tokio::spawn(async move {
-        let mut tick = tokio::time::interval(Duration::from_secs(1));
-        loop {
-            tick.tick().await;
-            h.measure();
-        }
-    });
+    spawn_probes(host.clone(), Host::probe_tick, Host::measure);
 
     let lister = Lister::new(host.clone(), code);
     control_loop(|line| host_command(&host, line), lister).await;
