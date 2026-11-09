@@ -58,6 +58,12 @@
       "transport": "bridge", "battles": 0,
       "roles": ["host"], "machines": ["testpc"], "flows": ["boot"], "cells": ["clean"]
     },
+    "versus-pc": {
+      "comment": "One game on the test PC, alone: boot-pc, then a local Versus forced to DLC characters (Elena, Blanka v Alisa, Lars), to its first Fight. The offline game and its content after CLEAN. Pictures checked by hand.",
+      "transport": "bridge", "battles": 0,
+      "roles": ["host"], "machines": ["testpc"], "flows": ["versus"], "cells": ["clean"],
+      "env": { "SFXT_FORCE_PICKS": "ELN,BLK,ALS,LRS" }
+    },
     "room-hub": {
       "comment": "Two instances on this PC seated in one room on the e2e hub. No battle until the room starts matches (PIVOT_SF4_STYLE.md START, GGPO-V).",
       "transport": "hub", "battles": 0,

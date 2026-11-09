@@ -1400,7 +1400,11 @@ game's own Online Battle for the first time: `NetworkMode -> OnlineBattle`).
   `SfxtXliveTraceReplay` (boot to the main menu and exit, `data/boot-sequence.txt`, plus a guard that the first
   session calls fail), `SfxtXliveLink` (lines, the dropped game frames, the stalled and wedged bridge on lines),
   `SfxtXliveDll` (no game session), `SfxtOnlineBattleLog`, `SfxtSidecarInstance`, `SfxtMultiInstancePatch`.
-
+- **Game check (test PC, 2026-11-09, `D:\sfxt-re\tmp\e2e-runs\clean\`).** `boot-pc`: fast boot to the main menu in 8.4 s,
+  seated in its own room, the title's bring-up as before (four sockets, `XNetGetTitleXnAddr -> 0x66`), the ten DLC packs
+  mounted, the save loaded from the seed; pass. `versus-pc` (new: `SFXT_FORCE_PICKS=ELN,BLK,ALS,LRS`): Down, Confirm
+  x3 from the main menu, the select screens skipped, the battle with Elena/Blanka v Alisa/Lars to its first Fight; pass.
+  Not run: two players (the main session's; nothing plays a room match before START/GGPO-V).
 ### After the stable alpha (todos)
 - **WIKI**: the install/play guide and wiki (Windows, Steam Deck, the patch/version lining up, rooms,
   troubleshooting), generated from `docs/guides/` and published automatically (CI to the GitHub wiki of

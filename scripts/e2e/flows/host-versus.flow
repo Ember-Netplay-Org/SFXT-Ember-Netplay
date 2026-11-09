@@ -1,0 +1,25 @@
+# One game alone on the test PC (scenario versus-pc): boot to the main menu with the DLC packs mounted, then a local
+# Versus whose picks are forced to DLC characters (SFXT_FORCE_PICKS, Match.cxx: the select screens are skipped), so
+# the offline game and its DLC are checked end to end. Main menu: Down from Arcade is Versus (Match.cxx EnterVersusNow),
+# then Confirm through the Versus screens as the room's walk does. Pictures at the main menu and in the battle.
+
+emit   ticket sidecar 'online: room ticket (\S+)'                 60s
+wait   sidecar 'fastboot: main menu after'                        90s
+expect xlive   'content: \d+ packages in'                         60s
+wait   sidecar 'menu: the main menu takes input'                  60s
+press  0x0 x16
+shot   main-menu
+press  0x2
+press  0x0 x4
+press  0x40
+press  0x0 x8
+press  0x40
+press  0x0 x8
+press  0x40
+wait   sidecar 'match: \S+ \S+ skips the select screens'          60s
+wait   sidecar 'e2e: director slots'                              2m
+press  0x0 x16
+shot   versus-intro
+wait   sidecar 'input: round \d+ fight 0 -> 1'                    2m
+press  0x0 x16
+shot   versus-fight
