@@ -91,20 +91,20 @@
     },
     "testpc-2": {
       "comment": "Two games on the test PC alone, each in its own game copy, windowed and tiled, meeting through a hub there (impairment per seat at the hub): host and guest to the Endless lobby, one rollback battle (host-room2.flow, guest-room.flow; host-two.flow waits for a bridge ticket the hub has none of).",
-      "milestone": 3, "transport": "hub", "netcode": "ggpo", "battles": 1, "windowed": true,
+      "milestone": 3, "transport": "hub", "battles": 1, "windowed": true,
       "roles": ["host", "guest"], "machines": ["testpc", "testpc"], "flows": ["room2"], "roleFlows": { "guest": ["room"] },
       "cells": ["clean", "hub-1way-100", "hub-seats"]
     },
     "testpc-3": {
       "comment": "Three games on the test PC (host and two guests) in one Endless lobby through its hub, then the lobby's battle: the host and seat 1 press Ready and fight, the waiter watches it as a GGPO spectator (waiter-room.flow).",
-      "milestone": 3, "transport": "hub", "netcode": "ggpo", "battles": 1, "windowed": true,
+      "milestone": 3, "transport": "hub", "battles": 1, "windowed": true,
       "roles": ["host", "guest", "waiter"], "machines": ["testpc", "testpc", "testpc"],
       "flows": ["room3"], "roleFlows": { "guest": ["room"], "waiter": ["room"] },
       "cells": ["clean", "hub-1way-100", "hub-seats"]
     },
     "testpc-4": {
       "comment": "Four games on the test PC (host and three guests) in one Endless lobby through its hub, then the lobby's battle: host and seat 1 fight, the two waiters watch as GGPO spectators.",
-      "milestone": 3, "transport": "hub", "netcode": "ggpo", "battles": 1, "windowed": true,
+      "milestone": 3, "transport": "hub", "battles": 1, "windowed": true,
       "roles": ["host", "guest", "waiter", "waiter"], "machines": ["testpc", "testpc", "testpc", "testpc"],
       "flows": ["room4"], "roleFlows": { "guest": ["room"], "waiter": ["room"] },
       "cells": ["clean", "hub-1way-100", "hub-seats"]
