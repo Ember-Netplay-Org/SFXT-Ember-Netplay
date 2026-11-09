@@ -1,10 +1,11 @@
 #pragma once
-// The SFxT room (docs/design/SFXT_ROOM.md, UI): four seats, each player's team
-// and the host's rules, drawn with Ember's V2 kit and its controller navigation.
-// Plain data in, actions out: the sidecar fills a RoomView from its room and
-// does what the actions ask. Nothing here reads the network or the game.
-// With Ember's xlive.dll the native room (DrawNative) replaces it: the Online
-// home, then the room's members, its code and what to open in the game next.
+// The SFxT room (PIVOT_SF4_STYLE "ROOM"): the table's seats P1..P4, the line and the watchers, each player's picks
+// and Ready, the host's rules, the members with their pings and the public list, drawn with Ember's V2 kit in SFxT's
+// red and its controller navigation. Plain data in (TableView, RoomView.hxx), actions out; nothing here reads the
+// network or the game.
+// Until the START package wires the room's model into the sidecar, two older views still come here: the legacy
+// forced room's RoomView (drawn through the same screen by an adapter) and the native room's (DrawNative).
+#include "RoomView.hxx"
 #include <ui/MenuNavigation.hxx>
 #include <cstddef>
 #include <cstdint>
@@ -29,12 +30,13 @@ struct Seat {
     // Why this player's game differs from the host's ("Different game data: const.lua"); empty when compatible.
     std::string mismatch;
     Pick pick;
+    // Its place in the room's line: 0 and 1 play (P1, P2), -1 not in it.
+    int place = -1;
 };
 // Timer 0 is no time limit.
 struct Rules { int rounds = 3, timer = 99; };
 enum class Phase { Lobby, Starting, InMatch };
-// A room on the public list.
-struct ListedRoom { std::string code, name, version; int players = 0, capacity = 2; };
+// The legacy forced room (Room.cxx) as the sidecar's debug panel reads it; RoomScreen draws it as a TableView.
 struct RoomView {
     Seat seats[4];
     bool isHost = false;
@@ -55,12 +57,6 @@ struct RoomView {
 // The native room (BUILD_PLAN UI1): with Ember's xlive.dll the game's own online flow plays the lobby and the match,
 // so this screen only puts the player in an Ember room first (D10, D15) and shows who else is in it.
 enum class NativePhase { Home, Joining, InRoom };
-// D9: the bridge refuses a seventh member (native::kMaxMembers is this).
-constexpr int kMaxMembers = 6;
-// The longest room code (or ticket) the screens show as a short code; a longer one is the host's long ticket.
-constexpr std::size_t kShortCodeMax = 14;
-// Ember's ping bands (LatencyMark.hxx): under 80 ms, under 150 ms, above. None for yourself and for a member gone.
-enum class PingBand { None, Measuring, Good, Fair, Poor };
 struct NativeMember {
     int seat = -1;
     std::string name;
@@ -103,9 +99,8 @@ const std::vector<RosterEntry>& DefaultRoster();
 // Ember's V2 look in SFxT's red; once, before the first frame.
 void UseLook();
 
+// What the legacy forced room's screen asked for (RoomHandle). SetRules and Start are the legacy room's no-ops.
 struct Action {
-    // SetRules is kept for when rules travel over the room (UI2, EMBER_PORT open question 5); nothing asks for it
-    // yet, since Rounds and Timer are information rows.
     enum class Kind { Stand, SetPick, Ready, SetRules, SetStage, Start, CopyTicket, PasteTicket, Close, Browse, SetPublic, SetDelay };
     Kind kind;
     int seat = -1;
@@ -122,26 +117,33 @@ struct Action {
 class RoomScreen {
 public:
     // Draws the room over the whole window; returns what the player asked for this frame.
-    std::vector<Action> Draw(const RoomView& view, const std::vector<RosterEntry>& roster, const std::vector<std::string>& stages);
-    // Opens the team picker on `seat`'s pick, as Select on your own seat does.
-    void OpenPicker(int seat, const Pick& pick);
-    // Opens the public room list, as Browse rooms does.
+    std::vector<TableAction> Draw(const TableView& view, const std::vector<RosterEntry>& roster);
+    // The legacy forced room through the same screen: its view as a TableView, the actions back as its own.
+    std::vector<Action> Draw(const RoomView& view, const std::vector<RosterEntry>& roster);
+    // Opens the team picker on `pick`, as Team does.
+    void OpenPicker(const room::Pick& pick);
+    // Opens the public room list, as Public rooms does; the host's rules, as Rules does.
     void OpenBrowse() { nav_.Push("browse"); }
+    void OpenRules() { nav_.Push("rules"); }
     // The native room over the whole window, in place of the forced one (Draw) when Ember's xlive is loaded.
     std::vector<NativeAction> DrawNative(const NativeRoomView& view);
     // Where the focus is, for the lab's scripted walk (SfxtUiLab --walk), as Ember's shell shows its own.
     const sf4e::ui::MenuNavigation& Navigation() const { return nav_; }
     const sf4e::ui::MenuNavigation& NativeNavigation() const { return online_; }
 private:
-    void DrawRoom(const RoomView& view, const std::vector<RosterEntry>& roster, const std::vector<std::string>& stages, std::vector<Action>& out);
-    void DrawPicker(const RoomView& view, const std::vector<RosterEntry>& roster, std::vector<Action>& out);
-    // The public list on `nav`'s "browse" screen: Browse to refresh, PasteTicket with the chosen room's code.
-    void DrawBrowse(sf4e::ui::MenuNavigation& nav, const std::vector<ListedRoom>& rooms, bool listing, const std::string& version, std::vector<Action>& out);
+    void DrawHome(const TableView& view, std::vector<TableAction>& out);
+    void DrawTable(const TableView& view, const std::vector<RosterEntry>& roster, std::vector<TableAction>& out);
+    void DrawPicker(const TableView& view, const std::vector<RosterEntry>& roster, std::vector<TableAction>& out);
+    void DrawRules(const TableView& view, std::vector<TableAction>& out);
+    // The public list on `nav`'s "browse" screen: Browse to refresh, Join with the chosen room's code.
+    void DrawBrowse(sf4e::ui::MenuNavigation& nav, const std::vector<ListedRoom>& rooms, bool listing, const std::string& version, std::vector<TableAction>& out);
     void DrawOnline(const NativeRoomView& view, std::vector<NativeAction>& out);
     sf4e::ui::MenuNavigation nav_{"room"}, online_{"online"};
-    // The native room's phase last drawn: a new one focuses its first button (Host, Cancel, Continue).
+    // The stage last drawn (the native room's phase too): a new one focuses its first button.
+    TableStage stage_ = TableStage::Home;
     NativePhase phase_ = NativePhase::Home;
-    int seat_ = -1, slot_ = 0;
-    Pick pick_;
+    // The picker's slot (0 point, 1 partner) and the picks it edits until Done.
+    int slot_ = 0;
+    room::Pick pick_;
 };
 } }

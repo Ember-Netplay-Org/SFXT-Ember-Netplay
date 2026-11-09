@@ -9,7 +9,7 @@
 //     room 1 role play|watch                     it stands in the line, or only watches
 //     room 1 over <match> side1|side2|draw|abandoned   a match it fought ended so (the first report counts)
 //   host -> every guest
-//     room 1 state <key>=<value> ...             the whole room, after every change (FormatState for the keys)
+//     room 1 state <key>=<value> ...             the whole room, after every change (tests/data/room-golden.txt)
 //   host -> one guest
 //     room <version> refuse version             its lines are not this host's version: it is not let in
 // Mixed versions: "room <n> " and "room <n> refuse version" are frozen for every later version. A host answers a guest

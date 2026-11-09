@@ -10,7 +10,7 @@ target_include_directories(SfxtNativeRoomTest PRIVATE "${SFXT_ROOT}/src/sfxt" "$
 # CMakeLists.txt defines the lab only with Ember's tests on (BUILD_TESTING), which scripts\test.ps1 leaves off.
 if(NOT TARGET SfxtUiLab)
     add_executable(SfxtUiLab WIN32 "${SFXT_ROOT}/src/sfxt/lab/SfxtUiLab.cxx" "${SFXT_ROOT}/src/sfxt/ui/RoomScreen.cxx"
-        "${SFXT_ROOT}/src/sfxt/NativeRoom.cxx")
+        "${SFXT_ROOT}/src/sfxt/NativeRoom.cxx" ${SFXT_ROOM_SOURCES})
     target_include_directories(SfxtUiLab PRIVATE "${CMAKE_SOURCE_DIR}/src" "${SFXT_ROOT}/src/xlive/include")
     target_compile_definitions(SfxtUiLab PRIVATE SF4E_LAB_ASSET_ROOT="${CMAKE_SOURCE_DIR}/assets/selection")
     target_link_libraries(SfxtUiLab PRIVATE sf4e_ui "d3d9" "xinput" "shell32")

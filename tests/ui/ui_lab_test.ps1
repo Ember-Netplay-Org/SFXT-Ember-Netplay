@@ -8,11 +8,16 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
-# The lab's States, in order (src/sfxt/lab/SfxtUiLab.cxx): the forced room's (EP), then the native room's (UI1).
-$states = 'host-alone', 'lobby', 'one-ready', 'mismatch', 'starting', 'picker', 'joiner', 'browse',
+# The lab's States, in order (src/sfxt/lab/SfxtUiLab.cxx): the room's on its model (ROOM), the legacy forced room's, then
+# the native room's (UI1).
+$states = 'home', 'home-closed', 'joining', 'host-alone', 'lobby', 'lobby-line', 'ready', 'playing', 'watching', 'result',
+    'pairs-lobby', 'pairs-playing', 'picker', 'picker-pairs', 'rules', 'browse', 'legacy-forced',
     'online-home', 'online-joining', 'online-host-2', 'online-guest-3', 'online-host-4'
-# Every native room action the walk must reach.
-$actions = 'online-browse-lists', 'online-room-joins', 'online-copy-copies', 'online-leave-leaves', 'online-join-pastes',
+# Every room action the walk must reach: the room's, then the native room's.
+$actions = 'table-ready', 'picker-done', 'start-starts', 'start-event', 'match-over', 'mode-2v2', 'rounds-5', 'timer-none',
+    'stage-wraps', 'delay-shared', 'rotation-loser', 'firstto-2', 'public-effect', 'role-watch', 'role-back', 'delay-right',
+    'copy-copies', 'leave-leaves', 'join-pastes', 'guest-ready', 'guest-leaves', 'browse-lists', 'room-joins', 'room-back-closes',
+    'online-browse-lists', 'online-room-joins', 'online-copy-copies', 'online-leave-leaves', 'online-join-pastes',
     'online-host-hosts', 'online-public-on', 'online-public-off', 'online-back-closes', 'online-continue-closes'
 
 if (Test-Path $Out) { Remove-Item -Recurse -Force $Out }

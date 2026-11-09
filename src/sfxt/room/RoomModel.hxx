@@ -152,7 +152,9 @@ enum class Outcome : std::uint8_t { Side1, Side2, Draw, Abandoned };
 struct Result {
 	std::uint32_t match = 0;
 	Outcome outcome = Outcome::Draw;
-	bool operator==(const Result& o) const { return match == o.match && outcome == o.outcome; }
+	// The winning side's members, by id (none for a draw or an abandoned match).
+	std::vector<int> winners;
+	bool operator==(const Result& o) const { return match == o.match && outcome == o.outcome && winners == o.winners; }
 };
 
 struct State {

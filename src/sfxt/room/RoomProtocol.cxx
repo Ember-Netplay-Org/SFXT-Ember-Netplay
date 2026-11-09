@@ -301,7 +301,8 @@ std::string FormatState(const State& s) {
 	              kDelays[static_cast<int>(r.delay)], kRotations[static_cast<int>(r.rotation)], r.firstTo, s.listed ? 1 : 0,
 	              kPhases[static_cast<int>(s.phase)], s.matches, s.table.score[0], s.table.score[1]);
 	std::string out = Head(text) + " seats=" + seatText + " line=" + Ids(s.table.line, ',') + " last=" +
-	                  (s.last ? std::to_string(s.last->match) + ":" + kOutcomes[static_cast<int>(s.last->outcome)] : std::string("-")) + " " +
+	                  (s.last ? std::to_string(s.last->match) + ":" + kOutcomes[static_cast<int>(s.last->outcome)] + ":" + Ids(s.last->winners, '.')
+	                          : std::string("-")) + " " +
 	                  FormatMatch(s.match);
 	for (const room::Member& m : s.members) out += " " + FormatMember(m);
 	return out;
@@ -344,7 +345,9 @@ std::optional<State> ParseState(std::string_view line) {
 		const auto last = Split(v[14], ':');
 		Result result;
 		int outcome = 0;
-		if (last.size() != 2 || !Number(last[0], result.match, 1, 0xFFFFFFFFll) || !Word(last[1], kOutcomes, outcome)) return std::nullopt;
+		if (last.size() != 3 || !Number(last[0], result.match, 1, 0xFFFFFFFFll) || !Word(last[1], kOutcomes, outcome) ||
+		    !ParseIds(last[2], '.', result.winners))
+			return std::nullopt;
 		result.outcome = static_cast<Outcome>(outcome);
 		s.last = result;
 	}

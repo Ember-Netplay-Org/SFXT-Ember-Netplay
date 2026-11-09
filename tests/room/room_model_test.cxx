@@ -123,7 +123,7 @@ void DuringTheMatch() {
 	CHECK(room.Report(1, match.id, Outcome::Side2) == Refusal::None);
 	// The second report of the same match is late: it changes nothing.
 	CHECK(room.Report(0, match.id, Outcome::Side1) == Refusal::OtherMatch);
-	CHECK(room.Now().last == (Result{match.id, Outcome::Side2}));
+	CHECK(room.Now().last == (Result{match.id, Outcome::Side2, {1}}));
 }
 
 void WinnerStays() {
@@ -213,7 +213,7 @@ void LeavingMidMatch() {
 	room.Leave(1);
 	const State& s = room.Now();
 	CHECK(s.phase == Phase::Lobby);
-	CHECK(s.last == (Result{match.id, Outcome::Abandoned}));
+	CHECK(s.last == (Result{match.id, Outcome::Abandoned, {}}));
 	CHECK(Same(Seats(s), {0, 2, kNoMember, kNoMember}));
 	CHECK(Same(s.table.line, {3}));
 	CHECK(!s.Find(1));
@@ -338,6 +338,7 @@ void Pairs() {
 	CHECK(Same(s.table.line, {2}));
 	CHECK_EQ(s.Find(1)->wins, 1);
 	CHECK_EQ(s.Find(3)->wins, 1);
+	CHECK(s.last->winners == (std::vector<int>{1, 3}));
 	// Back to 1v1: P3 and P4 stand at the front of the line, in seat order.
 	rules.mode = Mode::Singles;
 	CHECK(room.SetRules(rules) == Refusal::None);

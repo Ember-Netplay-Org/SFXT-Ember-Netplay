@@ -32,6 +32,7 @@
 #include "Sfxt.hxx"
 #include "patch/Patch.hxx"
 #include "patch/Redirect.hxx"
+#include "room/RoomModel.hxx"
 
 namespace sfxt {
 namespace {
@@ -611,10 +612,7 @@ void RoomPump() {
 	AutoRoom();
 }
 
-const std::vector<std::string>& RoomStages() {
-	static const std::vector<std::string> stages = {"UWZ", "JUR", "ELV", "DET", "HFP", "BFU", "MAD", "MSR", "ANT", "PDB"};
-	return stages;
-}
+const std::vector<std::string>& RoomStages() { return room::Stages(); }
 
 ui::RoomView RoomViewNow() {
 	ui::RoomView view;
@@ -647,6 +645,7 @@ ui::RoomView RoomViewNow() {
 		seat.mismatch = seat.local ? "" : Mismatch(m.fingerprint);
 		seat.pick = m.pick;
 		const int at = r.Place(i);
+		seat.place = at;
 		std::string role = !m.present ? "" : r.started && (i == a || i == b) ? "Playing" : at == 0 || at == 1 ? "Plays next"
 		                                     : at > 1 ? "In line, #" + std::to_string(at - 1) : "";
 		if (m.streak > 0) role += (role.empty() ? "" : " \xC2\xB7 ") + std::to_string(m.streak) + (m.streak > 1 ? " wins in a row" : " win");

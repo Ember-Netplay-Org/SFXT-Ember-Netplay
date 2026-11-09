@@ -282,10 +282,15 @@ Refusal Authority::Report(int from, std::uint32_t match, Outcome outcome) {
 // The match is over: the score, the members' records, and after a set the rotation (Ember's CompleteSet). The rotated
 // go to the back of the line, winners first, so an empty line seats them again for a new set.
 void Authority::Finish(Outcome outcome) {
-	const std::uint32_t id = state_.match->id;
+	Result result{state_.match->id, outcome, {}};
 	auto& table = state_.table;
 	if (outcome == Outcome::Side1 || outcome == Outcome::Side2) {
 		const int won = outcome == Outcome::Side1 ? 0 : 1;
+		for (const SlotPlay& slot : state_.match->slots)
+			if (slot.member != kNoMember && state_.match->SideOf(slot.member) == won &&
+			    std::find(result.winners.begin(), result.winners.end(), slot.member) == result.winners.end())
+				result.winners.push_back(slot.member);
+		std::sort(result.winners.begin(), result.winners.end());
 		++table.score[won];
 		for (const int seated : table.seats)
 			if (Member* m = Find(seated)) {
@@ -311,7 +316,7 @@ void Authority::Finish(Outcome outcome) {
 	ClearReady();
 	state_.phase = Phase::Lobby;
 	state_.match.reset();
-	state_.last = Result{id, outcome};
+	state_.last = std::move(result);
 }
 
 void Authority::ClearReady() {

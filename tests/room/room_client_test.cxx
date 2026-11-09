@@ -109,7 +109,7 @@ void HelloToMatchToRotation() {
 		const auto events = b.Take(seat);
 		CHECK_EQ(events.size(), std::size_t(1));
 		CHECK(events[0].kind == Event::Kind::Result);
-		CHECK(events[0].result == (Result{started[0].id, Outcome::Side2}));
+		CHECK(events[0].result == (Result{started[0].id, Outcome::Side2, {1}}));
 		CHECK_EQ(b[seat].Room()->table.seats[0], 2); // winner stays: the host to the back, the line's front sits
 		CHECK_EQ(b[seat].Room()->table.seats[1], 1);
 	}

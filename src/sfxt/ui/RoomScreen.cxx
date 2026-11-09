@@ -14,8 +14,6 @@
 namespace sfxt { namespace ui {
 using namespace sf4e::ui;
 namespace {
-// ponytail: every fighter gets the same costumes and colours until the game's table says what each has.
-constexpr int Costumes = 2, Colours = 10, GemSlots = 5;
 const char* const Dot = " \xC2\xB7 ";
 
 std::string NameOf(const std::vector<RosterEntry>& roster, const std::string& code) {
@@ -27,8 +25,13 @@ void Link(MenuEntry& e, std::string left, std::string right, std::string up, std
     if (!e.adjustable) { e.left = left.empty() ? e.id : left; e.right = right.empty() ? e.id : right; }
     e.up = up.empty() ? e.id : up; e.down = down.empty() ? e.id : down;
 }
+// A column of rows, Up and Down walking it.
+void LinkColumn(std::vector<MenuEntry>& rows) {
+    for (std::size_t k = 0; k < rows.size(); ++k)
+        Link(rows[k], {}, {}, k ? rows[k - 1].id : "", k + 1 < rows.size() ? rows[k + 1].id : "");
+}
 // A fighter's placeholder portrait: its role, code, name, costume and colour (no art yet).
-void FighterTile(ImDrawList* d, v2::Box b, const Fighter& f, const std::vector<RosterEntry>& roster, const char* role) {
+void FighterTile(ImDrawList* d, v2::Box b, const room::Fighter& f, const std::vector<RosterEntry>& roster, const char* role) {
     const float s = Scale();
     const auto& c = v2::Colors();
     d->AddRectFilled(b.min, b.max, c.button, 4 * s);
@@ -40,11 +43,10 @@ void FighterTile(ImDrawList* d, v2::Box b, const Fighter& f, const std::vector<R
     v2::Text(d, {in.min.x, y}, in.W(), none ? "?" : f.chara, 26 * s, none ? c.muted : c.text, HeadingFont(), true); y += 30 * s;
     v2::Text(d, {in.min.x, y}, in.W(), none ? "No pick" : NameOf(roster, f.chara), 14 * s, c.text, nullptr, true); y += 19 * s;
     if (none) return;
-    v2::Text(d, {in.min.x, y}, in.W(), "Costume " + std::to_string(f.costume + 1), 12 * s, c.muted, nullptr, true); y += 16 * s;
-    v2::Text(d, {in.min.x, y}, in.W(), "Colour " + std::to_string(f.colour + 1), 12 * s, c.muted, nullptr, true);
+    v2::Text(d, {in.min.x, y}, in.W(), "Costume " + std::to_string(f.costume + 1) + Dot + "Colour " + std::to_string(f.colour + 1), 12 * s, c.muted, nullptr, true);
 }
 // The window, its header and the hint bar's box; returns the body.
-v2::Box Frame(const char* title, const char* eyebrow, const std::vector<v2::HeaderChip>& chips, v2::Box& bar) {
+v2::Box Frame(const char* title, const std::string& eyebrow, const std::vector<v2::HeaderChip>& chips, v2::Box& bar) {
     const float s = Scale();
     const auto win = ImGui::GetWindowPos(), size = ImGui::GetWindowSize();
     const bool narrow = v2::Narrow(size.x, s);
@@ -54,7 +56,7 @@ v2::Box Frame(const char* title, const char* eyebrow, const std::vector<v2::Head
     v2::Box content{ImVec2(screen.min.x + side, screen.min.y + v2::Pad(size.x, s)), ImVec2(screen.max.x - side, screen.max.y)};
     ImGui::SetCursorScreenPos(content.min);
     ImGui::BeginGroup();
-    v2::Header(title, eyebrow, chips);
+    v2::Header(title, eyebrow.c_str(), chips);
     ImGui::EndGroup();
     content.min.y = ImGui::GetCursorScreenPos().y + 8 * s;
     return content;
@@ -103,16 +105,99 @@ void BeginScreen(const char* name) {
     ImGui::PopStyleColor();
 }
 // A member's ping as Ember's room cards show it (LatencyMarkFor): the estimate in its band's tone, "..." while
-// measured. The band is the model's (native::PingOf), so the colour and the tests agree on one set of limits.
-LatencyMark Latency(const NativeMember& m) {
+// measured. The band is the model's (room::PingBandOf), so the colour and the tests agree on one set of limits.
+LatencyMark Latency(PingBand ping, int rttMs) {
     LatencyMark mark;
-    if (m.ping == PingBand::Measuring) { mark.text = "..."; mark.tip = "Measuring the ping"; }
-    if (m.ping == PingBand::Good || m.ping == PingBand::Fair || m.ping == PingBand::Poor) {
-        mark.text = mark.routed = std::to_string(m.rttMs) + " ms";
+    if (ping == PingBand::Measuring) { mark.text = "..."; mark.tip = "Measuring the ping"; }
+    if (ping == PingBand::Good || ping == PingBand::Fair || ping == PingBand::Poor) {
+        mark.text = mark.routed = std::to_string(rttMs) + " ms";
         mark.tip = "Round trip to this member, as the bridge measures it";
-        mark.color = ImGui::ColorConvertFloat4ToU32(ToneColor(m.ping == PingBand::Good ? Tone::Success : m.ping == PingBand::Fair ? Tone::Pending : Tone::Error));
+        mark.color = ImGui::ColorConvertFloat4ToU32(ToneColor(ping == PingBand::Good ? Tone::Success : ping == PingBand::Fair ? Tone::Pending : Tone::Error));
     }
     return mark;
+}
+// A member row (the members panels): name, where it is (the host says so), its ping, and a danger mark on one that
+// cannot play here.
+void MemberLine(ImDrawList* d, v2::Box r, const std::string& name, bool self, const std::string& where, bool host, bool alert, PingBand ping, int rttMs) {
+    const float s = Scale();
+    const auto& c = v2::Colors();
+    v2::RowGround(d, r, false, false);
+    MemberCardView card;
+    card.name = name;
+    card.label = name + (self ? " (you)" : "");
+    card.status = host ? where + Dot + "Host" : where;
+    card.latency = Latency(ping, rttMs);
+    DrawMemberRow(card, r.min, r.max);
+    if (alert) d->AddRectFilled(r.min, ImVec2(r.min.x + 3 * s, r.max.y), c.danger);
+}
+std::string Join(const std::vector<std::string>& names) {
+    std::string out;
+    for (const auto& n : names) out += (out.empty() ? "" : ", ") + n;
+    return out;
+}
+// A value from a fixed list, `delta` steps along it, stopping at the ends.
+template <class T, std::size_t N>
+T StepIn(const T (&values)[N], T now, int delta) {
+    const auto at = std::find(std::begin(values), std::end(values), now);
+    const int i = at == std::end(values) ? 0 : static_cast<int>(at - std::begin(values));
+    return values[(std::max)(0, (std::min)(static_cast<int>(N) - 1, i + delta))];
+}
+std::string DelayText(int delay) { return delay ? std::to_string(delay) + (delay > 1 ? " frames" : " frame") : "Auto"; }
+std::string ModeText(room::Mode m) { return m == room::Mode::Pairs ? "2v2" : "1v1"; }
+std::string RotationText(room::Rotation r) {
+    return r == room::Rotation::WinnerStays ? "Winner stays" : r == room::Rotation::LoserStays ? "Loser stays" : "Both rotate";
+}
+std::string PolicyText(room::DelayPolicy p) {
+    return p == room::DelayPolicy::Auto ? "Auto, from the ping" : p == room::DelayPolicy::Shared ? "Shared, the highest" : "Each their own";
+}
+std::string TimerText(int timer) { return timer ? std::to_string(timer) : "No limit"; }
+std::string FirstToText(int n) { return "First to " + std::to_string(n); }
+
+// The legacy forced room (Room.cxx) as a table: its line's first two at P1 and P2, the rest in line. Its rules are the
+// game's own and the stage the host's; each player plays at its own delay.
+TableView LegacyTable(const RoomView& r) {
+    TableView v;
+    const bool joined = r.isHost || !r.ticket.empty();
+    v.stage = !joined ? TableStage::Home : r.phase == Phase::Lobby ? TableStage::Lobby : TableStage::Playing;
+    v.isHost = r.isHost;
+    v.isPublic = r.isPublic;
+    v.code = r.ticket;
+    v.status = r.status;
+    v.rooms = r.rooms;
+    v.listing = r.listing;
+    v.version = r.version;
+    v.rules.rounds = r.rules.rounds;
+    v.rules.timer = r.rules.timer;
+    v.rules.delay = room::DelayPolicy::Own;
+    const std::string stage = r.stage.substr(0, r.stage.find('/'));
+    const auto& stages = room::Stages();
+    if (std::find(stages.begin(), stages.end(), stage) != stages.end()) v.rules.stage = stage;
+    v.delay = r.delay;
+    v.seats[0].open = v.seats[1].open = true;
+    std::vector<std::pair<int, std::string>> line;
+    for (int i = 0; i < 4; ++i) {
+        const Seat& seat = r.seats[i];
+        if (!seat.occupied) continue;
+        RoomMember m;
+        m.id = i; m.name = seat.name; m.self = seat.local; m.host = i == 0;
+        m.where = seat.mismatch.empty() ? seat.connection : seat.mismatch;
+        m.alert = !seat.mismatch.empty();
+        v.members.push_back(m);
+        const room::Pick pick{{seat.pick.team[0].chara, seat.pick.team[0].costume, seat.pick.team[0].colour},
+                              {seat.pick.team[1].chara, seat.pick.team[1].costume, seat.pick.team[1].colour}};
+        if (seat.place == 0 || seat.place == 1) {
+            TableSeat& t = v.seats[seat.place];
+            t.member = i; t.name = seat.name; t.self = seat.local; t.ready = seat.ready; t.pick = pick;
+        } else if (seat.place > 1) line.push_back({seat.place, seat.name});
+        if (!seat.local) continue;
+        v.seat = seat.place == 0 || seat.place == 1 ? seat.place : -1;
+        v.ready = seat.ready;
+        v.pick = pick;
+        v.canPick = v.canReady = v.canRole = v.stage == TableStage::Lobby;
+    }
+    std::sort(line.begin(), line.end());
+    for (const auto& [place, name] : line) v.line.push_back(name);
+    return v;
 }
 }
 
@@ -138,225 +223,327 @@ void UseLook() {
     v2::SetPalette(red);
 }
 
-void RoomScreen::OpenPicker(int seat, const Pick& pick) {
-    seat_ = seat; slot_ = 0; pick_ = pick;
+void RoomScreen::OpenPicker(const room::Pick& pick) {
+    slot_ = 0; pick_ = pick;
     nav_.Push("team");
 }
 
-std::vector<Action> RoomScreen::Draw(const RoomView& view, const std::vector<RosterEntry>& roster, const std::vector<std::string>& stages) {
-    std::vector<Action> out;
+std::vector<TableAction> RoomScreen::Draw(const TableView& view, const std::vector<RosterEntry>& roster) {
+    std::vector<TableAction> out;
     BeginScreen("SFxT room");
-    // The picker closes when its seat is no longer this player's (stood up, room gone).
-    if (nav_.Screen() == "team" && (seat_ < 0 || !view.seats[seat_].local || view.phase != Phase::Lobby)) nav_.Return();
+    const bool inRoom = view.stage == TableStage::Lobby || view.stage == TableStage::Playing;
+    // A screen whose reason is gone closes: the picker without picks to change, the rules off the host or the lobby,
+    // the list once in a room.
+    const auto& screen = nav_.Screen();
+    if ((screen == "team" && !view.canPick) || (screen == "rules" && (!view.isHost || view.stage != TableStage::Lobby)) ||
+        (screen == "browse" && inRoom))
+        nav_.Return();
     if (nav_.Screen() == "team") DrawPicker(view, roster, out);
+    else if (nav_.Screen() == "rules") DrawRules(view, out);
     else if (nav_.Screen() == "browse") DrawBrowse(nav_, view.rooms, view.listing, view.version, out);
-    else DrawRoom(view, roster, stages, out);
+    else if (inRoom) DrawTable(view, roster, out);
+    else DrawHome(view, out);
+    stage_ = view.stage;
     ImGui::End();
     return out;
 }
 
-void RoomScreen::DrawRoom(const RoomView& view, const std::vector<RosterEntry>& roster, const std::vector<std::string>& stages, std::vector<Action>& out) {
+std::vector<Action> RoomScreen::Draw(const RoomView& legacy, const std::vector<RosterEntry>& roster) {
+    std::vector<Action> out;
+    int local = -1;
+    for (int i = 0; i < 4; ++i) if (legacy.seats[i].occupied && legacy.seats[i].local) local = i;
+    for (const TableAction& a : Draw(LegacyTable(legacy), roster)) {
+        using K = TableAction::Kind;
+        switch (a.kind) {
+        case K::Host: out.push_back({Action::Kind::CopyTicket}); break;
+        case K::Join: out.push_back({Action::Kind::PasteTicket, -1, {}, {}, false, a.text}); break;
+        case K::Browse: out.push_back({Action::Kind::Browse}); break;
+        case K::Close: out.push_back({Action::Kind::Close}); break;
+        case K::Leave: out.push_back({Action::Kind::Stand, local}); break;
+        case K::SetPublic: { Action p{Action::Kind::SetPublic}; p.ready = a.on; out.push_back(p); break; }
+        case K::SetPick: {
+            Action p{Action::Kind::SetPick, local};
+            p.pick.team[0].chara = a.pick.point.chara; p.pick.team[0].costume = a.pick.point.costume; p.pick.team[0].colour = a.pick.point.colour;
+            p.pick.team[1].chara = a.pick.partner.chara; p.pick.team[1].costume = a.pick.partner.costume; p.pick.team[1].colour = a.pick.partner.colour;
+            out.push_back(p);
+            break;
+        }
+        case K::Ready:
+            if (local >= 0 && a.on != legacy.seats[local].ready) { Action r{Action::Kind::Ready, local}; r.ready = a.on; out.push_back(r); }
+            if (a.delay != legacy.delay) { Action r{Action::Kind::SetDelay}; r.delay = a.delay; out.push_back(r); }
+            break;
+        case K::SetRules:
+            // The legacy room plays the game's rounds and timer; only the stage travels.
+            if (!a.rules.stage.empty()) out.push_back({Action::Kind::SetStage, -1, {}, {}, false, a.rules.stage});
+            break;
+        case K::SetRole: case K::Start: break; // its line takes everyone, and a match starts when its two are ready
+        }
+    }
+    return out;
+}
+
+void RoomScreen::DrawHome(const TableView& view, std::vector<TableAction>& out) {
     const float s = Scale();
     const auto& c = v2::Colors();
     auto* d = ImGui::GetWindowDrawList();
-    const bool lobby = view.phase == Phase::Lobby, joined = view.isHost || !view.ticket.empty();
-    int mine = -1;
-    for (int i = 0; i < 4; ++i) if (view.seats[i].occupied && view.seats[i].local) mine = i;
-    // Start once every seated player is ready and on the host's game, two at least.
-    int seated = 0, ready = 0;
-    bool allReady = true;
-    for (const auto& seat : view.seats) if (seat.occupied) { ++seated; ready += seat.ready; allReady &= seat.ready && seat.mismatch.empty(); }
-    const bool canStart = view.isHost && lobby && seated >= 2 && allReady;
+    const bool joining = view.stage == TableStage::Joining;
+    std::vector<v2::HeaderChip> chips;
+    if (joining) chips.push_back({"Connecting", c.live});
+    v2::Box bar;
+    v2::Box body = Frame("Online", "SFxT" + std::string(Dot) + "Ember room", chips, bar);
+    std::vector<MenuEntry> rows;
+    if (joining) rows.push_back(Row("leave", "Cancel", {}));
+    else {
+        rows.push_back(Row("host", "Host a room", {}, view.canOpen));
+        rows.push_back(Row("join", "Join by code", {}, view.canOpen));
+        rows.back().hint = "Paste and join";
+        rows.push_back(Row("browse", "Public rooms", {}));
+    }
+    LinkColumn(rows);
+    if (view.stage != stage_) nav_.Focus(rows.front().id, rows);
+    MenuAction action = nav_.Update(ReadMenuInput(), rows);
+    if (action.kind == MenuAction::Close || action.kind == MenuAction::Back) out.push_back({TableAction::Kind::Close});
+
+    const bool narrow = v2::Narrow(ImGui::GetWindowWidth(), s);
+    v2::Box column = body;
+    const v2::Box side = narrow ? v2::Box{} : v2::CutRight(column, (std::max)(360 * s, body.W() * .5f), 24 * s);
+    v2::Box in = v2::CutLeft(column, (std::min)(column.W(), 420 * s));
+    for (const auto& row : rows)
+        ButtonRow(d, nav_, rows, row, v2::CutTop(in, 52 * s, 10 * s), action, row.id == "host" ? v2::ButtonKind::Primary : v2::ButtonKind::Secondary);
+    // Wrapped: an expiry reason or the bridge's error can run past the column.
+    d->AddText(ImGui::GetFont(), 15 * s, in.min, view.alert ? c.danger : c.muted, view.status.c_str(), nullptr, in.W());
+    if (!narrow) {
+        v2::Box how = v2::Inset(v2::Panel(d, side, "How it works"), 12 * s, 10 * s);
+        for (const char* line : {"1. Host a room, or join one by its code or from the public list.",
+                                 "2. Sit at the table, pick your team, Ready. The line plays next; winner stays.",
+                                 "3. The host starts: every machine goes straight into the battle, with rollback."}) {
+            v2::Text(d, how.min, how.W(), line, 15 * s, c.text);
+            v2::CutTop(how, 40 * s, 4 * s);
+        }
+    }
+    Hints(bar, nav_, rows, action, "Back", joining ? view.status : "", joining ? c.live : c.muted);
+
+    if (action.kind != MenuAction::Activate) return;
+    if (action.id == "host") out.push_back({TableAction::Kind::Host});
+    else if (action.id == "join") { const char* text = ImGui::GetClipboardText(); out.push_back({TableAction::Kind::Join, text ? text : ""}); }
+    else if (action.id == "browse") { out.push_back({TableAction::Kind::Browse}); nav_.Push("browse"); }
+    else if (action.id == "leave") out.push_back({TableAction::Kind::Leave});
+}
+
+void RoomScreen::DrawTable(const TableView& view, const std::vector<RosterEntry>& roster, std::vector<TableAction>& out) {
+    const float s = Scale();
+    const auto& c = v2::Colors();
+    auto* d = ImGui::GetWindowDrawList();
+    const bool narrow = v2::Narrow(ImGui::GetWindowWidth(), s);
+    const bool playing = view.stage == TableStage::Playing, pairs = view.rules.mode == room::Mode::Pairs;
 
     std::vector<v2::HeaderChip> chips;
     if (view.isHost) chips.push_back({"Host", c.accent});
-    if (view.phase == Phase::Starting) chips.push_back({"Starting", c.ready});
-    if (view.phase == Phase::InMatch) chips.push_back({"In match", c.live});
+    chips.push_back({ModeText(view.rules.mode), c.muted});
+    if (playing) chips.push_back({"Playing", c.live});
     v2::Box bar;
-    const char* eyebrow = !joined ? "SFxT \xC2\xB7 Online" : view.isPublic ? "SFxT \xC2\xB7 Online \xC2\xB7 Public room" : "SFxT \xC2\xB7 Online \xC2\xB7 Private room";
+    const std::string eyebrow = "SFxT" + std::string(Dot) + "Online" + Dot + (view.isPublic ? "Public room" : "Private room");
     v2::Box body = Frame("Room", eyebrow, chips, bar);
-    const bool narrow = v2::Narrow(ImGui::GetWindowWidth(), s);
 
-    // The rows: the seats, the rules, this player's buttons and the ticket.
-    std::vector<std::string> buttons;
-    if (mine >= 0) buttons = {"ready", "team", "stand"};
-    // Before a room: host one (Ready and the rest come with a seat), browse the public ones, or join by the ticket row.
-    else if (!joined) buttons = {"host", "browse"};
-    if (view.isHost) buttons.push_back("start");
-    buttons.push_back("ticket");
-    const bool rules = view.isHost && lobby;
+    // The buttons, a line of them across the table's foot; Your delay on the right column. A host whose code could not
+    // be stored shares its long ticket instead.
+    const bool shortCode = view.code.size() <= kShortCodeMax;
     std::vector<MenuEntry> rows;
-    // Seats as Ember's tables: P1 faces P2, and P3 faces P4 on the line under them. Seats follow the room's line,
-    // so only this player's own seat is enabled (it opens the team picker).
-    for (int i = 0; i < 4; ++i) {
-        const auto& seat = view.seats[i];
-        auto e = Row("seat-" + std::to_string(i), "P" + std::to_string(i + 1), {}, lobby && joined && !seat.locked && seat.local);
-        e.hint = "Team";
-        const bool top = i < 2;
-        const std::string below = top && !view.seats[i + 2].locked ? "seat-" + std::to_string(i + 2) : buttons[0];
-        Link(e, i % 2 ? "seat-" + std::to_string(i - 1) : "", i % 2 ? (narrow ? "" : "rounds") : "seat-" + std::to_string(i + 1),
-            top ? "" : "seat-" + std::to_string(i - 2), below);
-        rows.push_back(std::move(e));
-    }
-    // Rounds and Timer are information only: the room does not send rules yet, so the match plays the game's own
-    // (EMBER_PORT open question 5). They stay focusable, as the way from the tables down to Stage.
-    rows.push_back(InfoRow("rounds", "Rounds", std::to_string(view.rules.rounds), {}));
-    Link(rows.back(), {}, {}, {}, "timer");
-    rows.push_back(InfoRow("timer", "Timer", view.rules.timer ? std::to_string(view.rules.timer) : "Infinite", {}));
-    Link(rows.back(), {}, {}, "rounds", "stage");
-    rows.push_back(Value("stage", "Stage", view.stage.empty() ? "Random" : view.stage, {}, rules));
-    Link(rows.back(), {}, {}, "timer", view.isHost ? "public" : "delay");
+    rows.push_back(Row("ready", view.ready ? "Not ready" : "Ready", {}, view.canReady));
+    rows.push_back(Row("team", "Team", {}, view.canPick));
+    rows.push_back(Row("role", view.role == room::Role::Play ? "Watch only" : "Join the line", {}, view.canRole));
     if (view.isHost) {
-        rows.push_back(Value("public", "Public", sf4e::loc::T(view.isPublic ? "common.on" : "common.off"), {}, lobby));
-        Link(rows.back(), {}, {}, "stage", "delay");
+        rows.push_back(Row("start", "Start match", {}, view.canStart));
+        rows.push_back(Row("rules", "Rules", {}, !playing));
     }
-    // Each player's own, as in Ember: it delays only their inputs.
-    rows.push_back(Value("delay", "Your delay", view.delay ? std::to_string(view.delay) + (view.delay > 1 ? " frames" : " frame") : "Auto", {}, lobby && joined));
-    Link(rows.back(), {}, {}, view.isHost ? "public" : "stage", buttons.back());
-    // A host whose code could not be stored shares its long ticket instead.
-    const bool code = view.ticket.size() <= kShortCodeMax;
-    for (std::size_t k = 0; k < buttons.size(); ++k) {
-        const auto& id = buttons[k];
-        const std::string label = id == "ready" ? (view.seats[mine].ready ? "Not ready" : "Ready") : id == "team" ? "Team" : id == "stand" ? "Leave seat" :
-            id == "host" ? "Host a room" : id == "browse" ? "Browse rooms" : id == "start" ? "Start match" : !joined ? "Paste code and join" : code ? "Copy code" : "Copy ticket";
-        auto e = Row(id, label, {}, id == "ticket" ? !joined || !view.ticket.empty() : lobby && (id != "start" || canStart));
-        Link(e, k ? buttons[k - 1] : "", k + 1 < buttons.size() ? buttons[k + 1] : (narrow ? "" : "stage"), view.seats[2].locked ? "seat-0" : "seat-2", {});
-        rows.push_back(std::move(e));
+    rows.push_back(Row("copy", shortCode ? "Copy code" : "Copy ticket", {}, !view.code.empty()));
+    rows.push_back(Row("leave", "Leave room", {}));
+    const int count = static_cast<int>(rows.size());
+    v2::Box tables = body;
+    const v2::Box column = narrow ? v2::Box{} : v2::CutRight(tables, (std::max)(320 * s, body.W() * .3f), 24 * s);
+    const int across = (std::max)(2, (std::min)(count, static_cast<int>(tables.W() / (150 * s))));
+    const int lines = (count + across - 1) / across;
+    for (int k = 0; k < count; ++k) {
+        const int col = k % across, line = k / across;
+        const auto id = [&](int i) { return i >= 0 && i < count ? rows[i].id : std::string(); };
+        Link(rows[k], col ? id(k - 1) : "", col + 1 < across && k + 1 < count ? id(k + 1) : (narrow ? "" : "delay"),
+            line ? id(k - across) : "", line + 1 < lines ? id((std::min)(k + across, count - 1)) : "");
     }
-
-    // Before joining, hosting and pasting a ticket are all there is to do.
-    if (!joined && nav_.Focus() != "host" && nav_.Focus() != "browse" && nav_.Focus() != "ticket") nav_.Focus("host", rows);
+    // Each player's own, as in Ember: it delays only their inputs (or all, as the host's rules say).
+    rows.push_back(Value("delay", "Your delay", DelayText(view.delay), {}, view.canPick));
+    Link(rows.back(), {}, {}, rows[across - 1].id, rows[across - 1].id);
+    if (view.stage != stage_) nav_.Focus(view.canReady ? "ready" : view.canPick ? "team" : "copy", rows);
     MenuAction action = nav_.Update(ReadMenuInput(), rows);
     // Back on the room itself hides it; the room stays joined.
-    if (action.kind == MenuAction::Close || action.kind == MenuAction::Back) out.push_back({Action::Kind::Close});
-    const auto& focus = nav_.Focus();
+    if (action.kind == MenuAction::Close || action.kind == MenuAction::Back) out.push_back({TableAction::Kind::Close});
 
-    // Ember's room (Room.dc.html): the tables and the room's buttons on the left; members over the rules on the right.
-    v2::Box tables = body;
-    const v2::Box column = narrow ? v2::Box{} : v2::CutRight(tables, (std::max)(320 * s, body.W() * .32f), 24 * s);
-    const float headingWidth = v2::SectionHeading(d, tables.min, "Tables", c.muted);
-    const std::string summary = std::to_string(seated) + " seated" + Dot + std::to_string(ready) + " ready";
-    const float summaryWidth = ImGui::GetFont()->CalcTextSizeA(15 * s, FLT_MAX, 0, summary.c_str()).x;
-    d->AddText(ImGui::GetFont(), 15 * s, ImVec2(tables.max.x - summaryWidth, tables.min.y), c.muted, summary.c_str());
-    d->AddLine(ImVec2(tables.min.x + headingWidth + 12 * s, tables.min.y + 9 * s), ImVec2(tables.max.x - summaryWidth - 12 * s, tables.min.y + 9 * s), c.border, s);
+    // The table's heading, with the set beside it.
+    const float headingWidth = v2::SectionHeading(d, tables.min, "Table", c.muted);
+    const std::string set = FirstToText(view.rules.firstTo) + Dot + RotationText(view.rules.rotation) +
+        (view.rules.firstTo > 1 ? Dot + std::string("Set ") + std::to_string(view.score[0]) + "-" + std::to_string(view.score[1]) : "");
+    const float setWidth = ImGui::GetFont()->CalcTextSizeA(15 * s, FLT_MAX, 0, set.c_str()).x;
+    d->AddText(ImGui::GetFont(), 15 * s, ImVec2(tables.max.x - setWidth, tables.min.y), c.muted, set.c_str());
+    d->AddLine(ImVec2(tables.min.x + headingWidth + 12 * s, tables.min.y + 9 * s), ImVec2(tables.max.x - setWidth - 12 * s, tables.min.y + 9 * s), c.border, s);
     v2::CutTop(tables, 20 * s, 12 * s);
 
-    // The buttons along the bottom, as many across as fit.
-    const int across = (std::max)(2, (std::min)(static_cast<int>(buttons.size()), static_cast<int>(tables.W() / (170 * s))));
-    const int lines = (static_cast<int>(buttons.size()) + across - 1) / across;
+    // The buttons along the bottom.
     const v2::Box buttonBox = v2::CutBottom(tables, (lines * 60 - 12) * s, 12 * s);
     const float bw = (buttonBox.W() - (across - 1) * 12 * s) / across;
-    for (std::size_t k = 0; k < buttons.size(); ++k) {
+    for (int k = 0; k < count; ++k) {
         const ImVec2 at(buttonBox.min.x + (k % across) * (bw + 12 * s), buttonBox.min.y + (k / across) * 60 * s);
-        const bool primary = buttons[k] == "host" || buttons[k] == (view.isHost && canStart ? "start" : "ready");
-        ButtonRow(d, nav_, rows, Find(rows, buttons[k]), {at, ImVec2(at.x + bw, at.y + 48 * s)}, action, primary ? v2::ButtonKind::Primary : v2::ButtonKind::Secondary);
+        const bool primary = rows[k].id == (view.canStart ? "start" : "ready");
+        const auto kind = rows[k].id == "leave" ? v2::ButtonKind::Danger : primary ? v2::ButtonKind::Primary : v2::ButtonKind::Secondary;
+        ButtonRow(d, nav_, rows, rows[k], {at, ImVec2(at.x + bw, at.y + 48 * s)}, action, kind);
     }
-    // The room's code over the buttons, or what to do before there is one.
+    // Over the buttons: the code, the line and those who watch, and the last result.
     const v2::Box codeLine = v2::CutBottom(tables, 18 * s, 8 * s);
-    v2::Text(d, codeLine.min, codeLine.W(), !joined ? "Host a room, browse the public ones, or paste a host's code." : (code ? "Room code  " : "Ticket  ") + view.ticket, 14 * s,
-        joined ? c.text : c.muted);
+    v2::Text(d, codeLine.min, codeLine.W(), view.code.empty() ? "No code yet" : (shortCode ? "Room code  " : "Ticket  ") + view.code, 14 * s, view.code.empty() ? c.muted : c.text);
+    const v2::Box watchLine = v2::CutBottom(tables, 18 * s, 4 * s);
+    v2::Text(d, watchLine.min, watchLine.W(), "Watching  " + (view.watching.empty() ? std::string("nobody") : Join(view.watching)), 14 * s, c.muted);
+    const v2::Box lineLine = v2::CutBottom(tables, 18 * s, 4 * s);
+    v2::Text(d, lineLine.min, lineLine.W(), "Line  " + (view.line.empty() ? std::string("nobody waiting") : Join(view.line)), 14 * s, view.line.empty() ? c.muted : c.text);
+    if (!view.result.empty()) {
+        const v2::Box resultLine = v2::CutBottom(tables, 18 * s, 4 * s);
+        v2::Text(d, resultLine.min, resultLine.W(), view.result, 14 * s, c.accentLight, HeadingFont());
+    }
 
-    // A table line: the two seats facing across the middle, which names the line and holds VS.
+    // Two table lines: P1 faces P2, and P3 faces P4 under them (2v2's second fighters, side 1 against side 2).
     const float lineGap = 8 * s, mid = 96 * s, line = (std::min)(124 * s, (tables.H() - lineGap) / 2);
     for (int pair = 0; pair < 2; ++pair) {
         const v2::Box b{ImVec2(tables.min.x, tables.min.y + pair * (line + lineGap)), ImVec2(tables.max.x, tables.min.y + pair * (line + lineGap) + line)};
         const float half = (b.W() - mid) * .5f;
         for (int side = 0; side < 2; ++side) {
             const int i = pair * 2 + side;
-            const auto& seat = view.seats[i];
-            const auto& e = rows[i];
+            const TableSeat& seat = view.seats[i];
             const v2::Box h{ImVec2(b.min.x + side * (half + mid), b.min.y), ImVec2(b.min.x + side * (half + mid) + half, b.max.y)};
-            const bool hovered = PressEntry(nav_, rows, e, h, action).hovered, focused = e.id == focus;
-            if (seat.occupied && seat.ready && seat.mismatch.empty()) v2::Glow(d, h.min, h.max, c.ready, .35f, 12 * s, 4 * s);
-            v2::CardGround(d, h, focused, hovered, seat.local);
+            const bool taken = seat.member != room::kNoMember;
+            if (taken && seat.ready && !playing) v2::Glow(d, h.min, h.max, c.ready, .35f, 12 * s, 4 * s);
+            v2::CardGround(d, h, false, false, seat.self);
             const v2::Box in = v2::Inset(h, 12 * s, 10 * s);
-            if (!seat.occupied) {
-                v2::Text(d, in.min, in.W(), e.label, 13 * s, c.muted, HeadingFont());
-                v2::Text(d, ImVec2(in.min.x, in.min.y + 20 * s), in.W(), seat.locked ? "Locked" : "Open seat", 18 * s, c.muted, HeadingFont());
-                const char* words = seat.locked ? "Opens with 2v2" : joined ? "Waiting for a player" : "Join a room to sit";
-                v2::Text(d, ImVec2(in.min.x, in.max.y - 15 * s), in.W(), words, 13 * s, c.muted);
-            } else {
-                d->AddRect(h.min, h.max, c.accent, 4 * s, 0, s);
-                const bool differs = !seat.mismatch.empty();
-                const std::string chip = differs ? "Mismatch" : seat.ready ? "Ready" : "Not ready";
-                const float chipWidth = v2::ChipWidth(chip);
-                v2::Chip(d, ImVec2(in.max.x - chipWidth, in.min.y - 2 * s), chip, differs ? c.danger : seat.ready ? c.ready : c.muted);
-                NoteUserText(seat.name);
-                v2::TagView tag;
-                tag.name = seat.name + (seat.local ? " (you)" : "");
-                tag.status = e.label;
-                v2::Tag(d, in.min, in.W() - chipWidth - 8 * s, tag, v2::TagSize::S);
-                const auto& team = seat.pick.team;
-                const std::string picks = team[0].chara.empty() ? "No team yet" : NameOf(roster, team[0].chara) + " / " + (team[1].chara.empty() ? "?" : NameOf(roster, team[1].chara));
-                v2::Text(d, ImVec2(in.min.x, in.max.y - 38 * s), in.W(), picks, 16 * s, team[0].chara.empty() ? c.muted : c.text, HeadingFont());
-                v2::Text(d, ImVec2(in.min.x, in.max.y - 15 * s), in.W(), differs ? seat.mismatch : seat.connection, 13 * s, differs ? c.danger : c.muted);
+            const std::string label = "P" + std::to_string(i + 1);
+            if (!taken) {
+                v2::Text(d, in.min, in.W(), label, 13 * s, c.muted, HeadingFont());
+                v2::Text(d, ImVec2(in.min.x, in.min.y + 20 * s), in.W(), seat.open ? "Open seat" : "2v2 seat", 18 * s, c.muted, HeadingFont());
+                v2::Text(d, ImVec2(in.min.x, in.max.y - 15 * s), in.W(), seat.open ? "The line's next sits here" : "Opens when the host plays 2v2", 13 * s, c.muted);
+                continue;
             }
-            if (focused) v2::Focus(d, h.min, h.max);
+            d->AddRect(h.min, h.max, c.accent, 4 * s, 0, s);
+            const std::string chip = playing ? "Playing" : seat.ready ? "Ready" : "Not ready";
+            const float chipWidth = v2::ChipWidth(chip);
+            v2::Chip(d, ImVec2(in.max.x - chipWidth, in.min.y - 2 * s), chip, playing ? c.live : seat.ready ? c.ready : c.muted);
+            NoteUserText(seat.name);
+            v2::TagView tag;
+            tag.name = seat.name + (seat.self ? " (you)" : "");
+            tag.status = label + (seat.ping == PingBand::None ? "" : Dot + Latency(seat.ping, seat.rttMs).text);
+            v2::Tag(d, in.min, in.W() - chipWidth - 8 * s, tag, v2::TagSize::S);
+            // 2v2: each plays one fighter, its point.
+            const auto& p = seat.pick;
+            const std::string picks = pairs ? NameOf(roster, p.point.chara) : NameOf(roster, p.point.chara) + " / " + NameOf(roster, p.partner.chara);
+            v2::Text(d, ImVec2(in.min.x, in.max.y - 38 * s), in.W(), picks, 16 * s, c.text, HeadingFont());
+            v2::Text(d, ImVec2(in.min.x, in.max.y - 15 * s), in.W(), seat.note, 13 * s, c.muted);
         }
         const float x = b.min.x + half;
-        v2::Text(d, ImVec2(x, b.min.y + 10 * s), mid, pair ? "2V2" : "TABLE 1", 12 * s, c.muted, HeadingFont(), true);
-        if (view.seats[pair * 2].occupied || view.seats[pair * 2 + 1].occupied)
-            v2::Chip(d, ImVec2(x + (mid - v2::ChipWidth("VS")) * .5f, b.min.y + line * .5f - 4 * s), "VS", c.accent);
+        v2::Text(d, ImVec2(x, b.min.y + 10 * s), mid, pair ? "2V2" : "TABLE", 12 * s, c.muted, HeadingFont(), true);
+        if (view.seats[pair * 2].open) v2::Chip(d, ImVec2(x + (mid - v2::ChipWidth("VS")) * .5f, b.min.y + line * .5f - 4 * s), "VS", c.accent);
     }
 
     if (!narrow) {
         // Members over the rules, each a panel, as the room's members over its chat.
         v2::Box membersBox = column;
-        const v2::Box rulesBox = v2::CutBottom(membersBox, (std::min)(column.H() * .5f, (view.isHost ? 5 : 4) * 52 * s + 56 * s), 16 * s);
-        v2::Box list = v2::Inset(v2::Panel(d, membersBox, "Members", std::to_string(seated).c_str()), 8 * s, 8 * s);
-        for (int i = 0; i < 4 && list.H() >= 40 * s; ++i) {
-            const auto& seat = view.seats[i];
-            if (!seat.occupied) continue;
-            const v2::Box r = v2::CutTop(list, 40 * s, 4 * s);
-            v2::TagView tag;
-            tag.name = seat.name + (seat.local ? " (you)" : "");
-            tag.status = "P" + std::to_string(i + 1) + Dot + (seat.mismatch.empty() ? seat.ready ? "Ready" : "Not ready" : "Mismatch");
-            v2::Tag(d, ImVec2(r.min.x + 8 * s, r.min.y + 8 * s), r.W() - 16 * s, tag, v2::TagSize::S);
+        // The rules panel: its head, two lines and Your delay; the members get the rest, six rows of 48 at 720 lines.
+        const v2::Box rulesBox = v2::CutBottom(membersBox, (std::min)(column.H() * .4f, (56 + 2 * 24 + 54 + 12) * s), 16 * s);
+        const std::string count = std::to_string(view.members.size()) + "/" + std::to_string(kMaxMembers);
+        v2::Box list = v2::Inset(v2::Panel(d, membersBox, "Members", count.c_str()), 8 * s, 8 * s);
+        for (const auto& m : view.members) {
+            if (list.H() < 48 * s) break;
+            NoteUserText(m.name);
+            MemberLine(d, v2::CutTop(list, 48 * s, 2 * s), m.name, m.self, m.where, m.host, m.alert, m.ping, m.rttMs);
         }
-        if (!seated) v2::Text(d, ImVec2(list.min.x + 8 * s, list.min.y + 8 * s), list.W() - 16 * s, joined ? "No one has sat down yet." : "Not in a room.", 15 * s, c.muted);
-        v2::Box rulesBody = v2::Inset(v2::Panel(d, rulesBox, "Rules", view.isHost ? "You set these" : "The host sets these"), 8 * s, 8 * s);
-        const float ruleHeight = (std::min)(48 * s, rulesBody.H() / (view.isHost ? 5 : 4) - 4 * s);
-        for (const char* id : {"rounds", "timer", "stage", "public", "delay"})
-            if (id != std::string("public") || view.isHost) ValueRow(d, nav_, rows, Find(rows, id), v2::CutTop(rulesBody, ruleHeight, 4 * s), action);
+        v2::Box rules = v2::Inset(v2::Panel(d, rulesBox, "Rules", view.isHost ? "You set these" : "The host sets these"), 12 * s, 8 * s);
+        const v2::Box delayRow = v2::CutBottom(rules, 48 * s, 6 * s);
+        const std::string facts[] = {
+            ModeText(view.rules.mode) + Dot + std::to_string(view.rules.rounds) + (view.rules.rounds > 1 ? " rounds" : " round") + Dot + "Timer " +
+                TimerText(view.rules.timer) + Dot + (view.rules.stage.empty() ? std::string("Random stage") : view.rules.stage),
+            "Delay " + PolicyText(view.rules.delay)};
+        for (const auto& fact : facts) {
+            v2::Text(d, rules.min, rules.W(), fact, 15 * s, c.text);
+            v2::CutTop(rules, 22 * s, 2 * s);
+        }
+        ValueRow(d, nav_, rows, rows.back(), delayRow, action);
     }
+    Hints(bar, nav_, rows, action, "Back", view.status, view.alert ? c.danger : playing ? c.live : c.muted);
 
-    Hints(bar, nav_, rows, action, "Back", view.status, view.phase == Phase::Lobby ? c.muted : c.ready);
-
-    // What the rows did. Value rows step on Left/Right only.
-    const auto step = [](const std::vector<int>& values, int now, int delta) {
-        const auto at = std::find(values.begin(), values.end(), now);
-        const int i = at == values.end() ? 0 : static_cast<int>(at - values.begin());
-        return values[(std::max)(0, (std::min)(static_cast<int>(values.size()) - 1, i + delta))];
-    };
-    if (action.kind == MenuAction::Adjust && action.id == "delay") { Action a{Action::Kind::SetDelay}; a.delay = step({0, 1, 2, 3, 4, 5}, view.delay, action.delta); out.push_back(a); }
-    if (action.kind == MenuAction::Adjust && action.id == "public") { Action a{Action::Kind::SetPublic}; a.ready = !view.isPublic; out.push_back(a); }
-    if (action.kind == MenuAction::Adjust && action.id == "stage" && rules && !stages.empty()) {
-        const auto at = std::find(stages.begin(), stages.end(), view.stage);
-        const int i = at == stages.end() ? 0 : static_cast<int>(at - stages.begin());
-        const int n = static_cast<int>(stages.size());
-        out.push_back({Action::Kind::SetStage, -1, {}, {}, false, stages[((i + action.delta) % n + n) % n]});
+    if (action.kind == MenuAction::Adjust && action.id == "delay") {
+        constexpr int delays[] = {0, 1, 2, 3, 4, 5, 6, 7, 8};
+        TableAction a{TableAction::Kind::Ready};
+        a.on = view.ready; a.delay = StepIn(delays, view.delay, action.delta);
+        if (a.delay != view.delay) out.push_back(a);
     }
     if (action.kind != MenuAction::Activate) return;
-    if (action.id.compare(0, 5, "seat-") == 0) {
-        const int i = action.id[5] - '0';
-        OpenPicker(i, view.seats[i].pick);
-    } else if (action.id == "team") OpenPicker(mine, view.seats[mine].pick);
-    else if (action.id == "ready") { Action a{Action::Kind::Ready, mine}; a.ready = !view.seats[mine].ready; out.push_back(a); }
-    else if (action.id == "stand") out.push_back({Action::Kind::Stand, mine});
-    else if (action.id == "start") out.push_back({Action::Kind::Start});
-    // The room starts hosting on CopyTicket with no ticket yet, and copies the ticket once it has one.
-    else if (action.id == "host") out.push_back({Action::Kind::CopyTicket});
-    else if (action.id == "browse") { out.push_back({Action::Kind::Browse}); OpenBrowse(); }
-    else if (action.id == "ticket" && joined) ImGui::SetClipboardText(view.ticket.c_str());
-    else if (action.id == "ticket") { const char* text = ImGui::GetClipboardText(); out.push_back({Action::Kind::PasteTicket, -1, {}, {}, false, text ? text : ""}); }
+    if (action.id == "ready") { TableAction a{TableAction::Kind::Ready}; a.on = !view.ready; a.delay = view.delay; out.push_back(a); }
+    else if (action.id == "team") OpenPicker(view.pick);
+    else if (action.id == "role") { TableAction a{TableAction::Kind::SetRole}; a.role = view.role == room::Role::Play ? room::Role::Watch : room::Role::Play; out.push_back(a); }
+    else if (action.id == "start") out.push_back({TableAction::Kind::Start});
+    else if (action.id == "rules") OpenRules();
+    else if (action.id == "copy") ImGui::SetClipboardText(view.code.c_str());
+    else if (action.id == "leave") out.push_back({TableAction::Kind::Leave});
 }
 
-void RoomScreen::DrawBrowse(MenuNavigation& nav, const std::vector<ListedRoom>& rooms, bool listing, const std::string& version, std::vector<Action>& out) {
+void RoomScreen::DrawRules(const TableView& view, std::vector<TableAction>& out) {
+    const float s = Scale();
+    auto* d = ImGui::GetWindowDrawList();
+    v2::Box bar;
+    v2::Box body = Frame("Rules", "Room" + std::string(Dot) + "Host", {}, bar);
+    const room::Rules& r = view.rules;
+    std::vector<MenuEntry> rows = {
+        Value("mode", "Mode", ModeText(r.mode) + (r.mode == room::Mode::Pairs ? ", four players" : ""), {}),
+        Value("rounds", "Rounds", std::to_string(r.rounds), {}),
+        Value("timer", "Timer", TimerText(r.timer), {}),
+        Value("stage", "Stage", r.stage.empty() ? "Random" : r.stage, {}),
+        Value("delay", "Input delay", PolicyText(r.delay), {}),
+        Value("rotation", "After a set", RotationText(r.rotation), {}),
+        Value("firstto", "Set", FirstToText(r.firstTo), {}),
+        Value("public", "Public", sf4e::loc::T(view.isPublic ? "common.on" : "common.off"), {}),
+        Row("done", "Done", {}),
+    };
+    LinkColumn(rows);
+    MenuAction action = nav_.Update(ReadMenuInput(), rows);
+    v2::Box column = v2::CutLeft(body, (std::min)(body.W(), 620 * s));
+    for (const auto& row : rows) {
+        const v2::Box b = v2::CutTop(column, 48 * s, 6 * s);
+        if (row.adjustable) ValueRow(d, nav_, rows, row, b, action);
+        else ButtonRow(d, nav_, rows, row, b, action, v2::ButtonKind::Primary);
+    }
+    Hints(bar, nav_, rows, action, "Back", "A change takes everyone's Ready down", v2::Colors().muted);
+
+    if (action.kind == MenuAction::Activate && action.id == "done") nav_.Return();
+    if (action.kind != MenuAction::Adjust) return;
+    if (action.id == "public") { TableAction a{TableAction::Kind::SetPublic}; a.on = !view.isPublic; out.push_back(a); return; }
+    room::Rules next = r;
+    const int delta = action.delta;
+    if (action.id == "mode") next.mode = delta > 0 ? room::Mode::Pairs : room::Mode::Singles;
+    if (action.id == "rounds") next.rounds = StepIn(room::kRoundCounts, r.rounds, delta);
+    if (action.id == "timer") next.timer = StepIn(room::kTimers, r.timer, delta);
+    if (action.id == "stage") {
+        // Random, then every stage, wrapping.
+        std::vector<std::string> stages = {""};
+        for (const auto& code : room::Stages()) stages.push_back(code);
+        const auto at = std::find(stages.begin(), stages.end(), r.stage);
+        const int n = static_cast<int>(stages.size()), i = at == stages.end() ? 0 : static_cast<int>(at - stages.begin());
+        next.stage = stages[((i + delta) % n + n) % n];
+    }
+    if (action.id == "delay") next.delay = static_cast<room::DelayPolicy>((std::max)(0, (std::min)(2, static_cast<int>(r.delay) + delta)));
+    if (action.id == "rotation") next.rotation = static_cast<room::Rotation>((std::max)(0, (std::min)(2, static_cast<int>(r.rotation) + delta)));
+    if (action.id == "firstto") next.firstTo = (std::max)(1, (std::min)(room::kMaxFirstTo, r.firstTo + delta));
+    if (next != r) { TableAction a{TableAction::Kind::SetRules}; a.rules = next; out.push_back(a); }
+}
+
+void RoomScreen::DrawBrowse(MenuNavigation& nav, const std::vector<ListedRoom>& rooms, bool listing, const std::string& version, std::vector<TableAction>& out) {
     const float s = Scale();
     const auto& c = v2::Colors();
     auto* d = ImGui::GetWindowDrawList();
     v2::Box bar;
-    v2::Box body = Frame("Public rooms", "Room \xC2\xB7 Browse", {}, bar);
+    v2::Box body = Frame("Public rooms", "Room" + std::string(Dot) + "Browse", {}, bar);
     const int count = static_cast<int>(rooms.size());
     const auto room = [](int i) { return "room-" + std::to_string(i); };
     std::vector<MenuEntry> rows;
@@ -383,9 +570,9 @@ void RoomScreen::DrawBrowse(MenuNavigation& nav, const std::vector<ListedRoom>& 
     Hints(bar, nav, rows, action, "Back", count ? std::to_string(count) + " open" : "", c.muted);
 
     if (action.kind != MenuAction::Activate) return;
-    if (action.id == "refresh") out.push_back({Action::Kind::Browse});
+    if (action.id == "refresh") out.push_back({TableAction::Kind::Browse});
     else if (action.id.compare(0, 5, "room-") == 0) {
-        out.push_back({Action::Kind::PasteTicket, -1, {}, {}, false, rooms[std::stoi(action.id.substr(5))].code});
+        out.push_back({TableAction::Kind::Join, rooms[std::stoi(action.id.substr(5))].code});
         nav.Return();
     }
 }
@@ -394,12 +581,12 @@ std::vector<NativeAction> RoomScreen::DrawNative(const NativeRoomView& view) {
     std::vector<NativeAction> out;
     BeginScreen("SFxT online");
     if (online_.Screen() == "browse") {
-        std::vector<Action> picked;
+        std::vector<TableAction> picked;
         DrawBrowse(online_, view.rooms, view.listing, view.version, picked);
         // The list's own words: Refresh lists again, a room joins by its code. DrawBrowse asks nothing else.
         for (const auto& a : picked) {
-            if (a.kind == Action::Kind::Browse) out.push_back({NativeAction::Kind::Browse});
-            else if (a.kind == Action::Kind::PasteTicket) out.push_back({NativeAction::Kind::Join, a.text});
+            if (a.kind == TableAction::Kind::Browse) out.push_back({NativeAction::Kind::Browse});
+            else if (a.kind == TableAction::Kind::Join) out.push_back({NativeAction::Kind::Join, a.text});
         }
     } else DrawOnline(view, out);
     ImGui::End();
@@ -505,14 +692,7 @@ void RoomScreen::DrawOnline(const NativeRoomView& view, std::vector<NativeAction
                 const ImVec2 at(list.min.x + (k % columns) * (width + gap), list.min.y + (k / columns) * (height + gap));
                 const v2::Box r{at, ImVec2(at.x + width, at.y + height)};
                 if (r.max.y > list.max.y) break;
-                v2::RowGround(d, r, false, false);
-                MemberCardView card;
-                card.name = m.name;
-                card.label = m.name + (m.self ? " (you)" : "");
-                card.status = "Seat " + std::to_string(m.seat + 1) + (m.up ? "" : Dot + std::string("left"));
-                card.latency = Latency(m);
-                DrawMemberRow(card, r.min, r.max);
-                if (m.host) v2::Chip(d, ImVec2(r.max.x - v2::ChipWidth("Host") - 14 * s, r.max.y - 26 * s), "Host", c.accent);
+                MemberLine(d, r, m.name, m.self, "Seat " + std::to_string(m.seat + 1) + (m.up ? "" : Dot + std::string("left")), m.host, false, m.ping, m.rttMs);
             }
         } else {
             v2::Box how = v2::Inset(v2::Panel(d, side, "How it works"), 12 * s, 10 * s);
@@ -536,106 +716,103 @@ void RoomScreen::DrawOnline(const NativeRoomView& view, std::vector<NativeAction
     else if (action.id == "leave") out.push_back({NativeAction::Kind::Leave});
 }
 
-void RoomScreen::DrawPicker(const RoomView& view, const std::vector<RosterEntry>& roster, std::vector<Action>& out) {
+void RoomScreen::DrawPicker(const TableView& view, const std::vector<RosterEntry>& roster, std::vector<TableAction>& out) {
     const float s = Scale();
     const auto& c = v2::Colors();
     auto* d = ImGui::GetWindowDrawList();
+    const bool pairs = view.rules.mode == room::Mode::Pairs;
+    // 2v2: one fighter, the point.
+    if (pairs) slot_ = 0;
     v2::Box bar;
-    const std::string eyebrow = "Room" + std::string(Dot) + "P" + std::to_string(seat_ + 1) + Dot + view.seats[seat_].name;
-    v2::Box body = Frame("Team", eyebrow.c_str(), {}, bar);
+    const std::string eyebrow = "Room" + std::string(Dot) + (view.seat >= 0 ? "P" + std::to_string(view.seat + 1) : std::string("In line"));
+    v2::Box body = Frame(pairs ? "Fighter" : "Team", eyebrow, {}, bar);
     const bool narrow = v2::Narrow(ImGui::GetWindowWidth(), s);
-    // The roster grid at the left, the slot's costume, colour and gems at the right.
+    // The roster grid at the left, the slot's costume and colour at the right.
     v2::Box side = narrow ? v2::Box{} : v2::CutRight(body, (std::min)(400 * s, body.W() * .36f), 24 * s);
     const v2::Box slots = v2::CutTop(body, 124 * s, 14 * s);
     const float gap = 6 * s, cellHeight = 44 * s;
     const int columns = (std::max)(4, static_cast<int>((body.W() + gap) / (84 * s + gap)));
-    const int count = static_cast<int>(roster.size());
+    const int count = static_cast<int>(roster.size()), slotCount = pairs ? 1 : 2;
+    room::Fighter& f = slot_ ? pick_.partner : pick_.point;
+    const room::Fighter& other = slot_ ? pick_.point : pick_.partner;
 
     std::vector<MenuEntry> rows;
     const auto chara = [](int i) { return "chara-" + std::to_string(i); };
-    for (int t = 0; t < 2; ++t) {
-        auto e = Row("slot-" + std::to_string(t), t ? "Partner" : "Point", {});
+    for (int t = 0; t < slotCount; ++t) {
+        auto e = Row("slot-" + std::to_string(t), pairs ? "Fighter" : t ? "Partner" : "Point", {});
         e.hint = "Choose for " + e.label;
-        Link(e, t ? "slot-0" : "", t ? (narrow ? "" : "costume") : "slot-1", {}, count ? chara(t ? (std::min)(count - 1, columns / 2) : 0) : "");
+        Link(e, t ? "slot-0" : "", t || pairs ? (narrow ? "" : "costume") : "slot-1", {}, count ? chara(t ? (std::min)(count - 1, columns / 2) : 0) : "");
         rows.push_back(std::move(e));
     }
     for (int i = 0; i < count; ++i) {
-        auto e = Row(chara(i), roster[i].name, {});
+        // A team never has one fighter twice (1v1); in 2v2 taking the partner's swaps the two.
+        auto e = Row(chara(i), roster[i].name, {}, pairs || roster[i].code != other.chara);
         e.hint = "Pick";
-        e.valueHighlighted = roster[i].code == pick_.team[slot_].chara;
+        e.valueHighlighted = roster[i].code == f.chara;
         Link(e, i % columns ? chara(i - 1) : "", i % columns < columns - 1 && i + 1 < count ? chara(i + 1) : "costume",
-            i >= columns ? chara(i - columns) : (i % columns < columns / 2 ? "slot-0" : "slot-1"), i + columns < count ? chara(i + columns) : "");
+            i >= columns ? chara(i - columns) : (pairs || i % columns < columns / 2 ? "slot-0" : "slot-1"), i + columns < count ? chara(i + columns) : "");
         rows.push_back(std::move(e));
     }
-    auto& f = pick_.team[slot_];
     rows.push_back(Value("costume", "Costume", std::to_string(f.costume + 1), {}));
-    Link(rows.back(), {}, {}, "slot-1", "colour");
+    Link(rows.back(), {}, {}, pairs ? "slot-0" : "slot-1", "colour");
     rows.push_back(Value("colour", "Colour", std::to_string(f.colour + 1), {}));
-    Link(rows.back(), {}, {}, "costume", "gem-0");
-    for (int g = 0; g < GemSlots; ++g) {
-        rows.push_back(Value("gem-" + std::to_string(g), "Gem " + std::to_string(g + 1), f.gems[g] == NoGem ? "None" : std::to_string(f.gems[g]), {}));
-        Link(rows.back(), {}, {}, g ? "gem-" + std::to_string(g - 1) : "colour", g + 1 < GemSlots ? "gem-" + std::to_string(g + 1) : "done");
-    }
+    Link(rows.back(), {}, {}, "costume", "done");
     rows.push_back(Row("done", "Done", {}));
-    rows.back().hint = "Save team";
-    Link(rows.back(), count ? chara((std::min)(count - 1, columns - 1)) : "", {}, "gem-4", {});
+    rows.back().hint = "Save";
+    Link(rows.back(), count ? chara((std::min)(count - 1, columns - 1)) : "", {}, "colour", {});
 
     MenuAction action = nav_.Update(ReadMenuInput(), rows);
     const auto& focus = nav_.Focus();
 
-    for (int t = 0; t < 2; ++t) {
+    for (int t = 0; t < slotCount; ++t) {
         const auto& e = rows[t];
-        const float w = (slots.W() - 12 * s) * .5f;
+        const float w = pairs ? slots.W() * .5f : (slots.W() - 12 * s) * .5f;
         const v2::Box b{ImVec2(slots.min.x + t * (w + 12 * s), slots.min.y), ImVec2(slots.min.x + t * (w + 12 * s) + w, slots.max.y)};
         const bool hovered = PressEntry(nav_, rows, e, b, action).hovered, focused = e.id == focus;
         v2::CardGround(d, b, focused, hovered, t == slot_);
-        FighterTile(d, v2::Inset(b, 8 * s, 6 * s), pick_.team[t], roster, t ? "PARTNER" : "POINT");
+        FighterTile(d, v2::Inset(b, 8 * s, 6 * s), t ? pick_.partner : pick_.point, roster, pairs ? "FIGHTER" : t ? "PARTNER" : "POINT");
         if (focused) v2::Focus(d, b.min, b.max);
     }
-    v2::SectionHeading(d, body.min, std::string("Characters for ") + (slot_ ? "partner" : "point"));
+    v2::SectionHeading(d, body.min, pairs ? std::string("Characters") : std::string("Characters for ") + (slot_ ? "partner" : "point"));
     body.min.y += 24 * s;
     const float cellWidth = (body.W() - gap * (columns - 1)) / columns;
     for (int i = 0; i < count; ++i) {
-        const auto& e = rows[2 + i];
+        const auto& e = rows[slotCount + i];
         const ImVec2 at(body.min.x + (i % columns) * (cellWidth + gap), body.min.y + (i / columns) * (cellHeight + gap));
         const v2::Box b{at, ImVec2(at.x + cellWidth, at.y + cellHeight)};
         const bool hovered = PressEntry(nav_, rows, e, b, action).hovered, focused = e.id == focus;
         v2::CardGround(d, b, focused, hovered, e.valueHighlighted);
-        v2::Text(d, ImVec2(b.min.x + 4 * s, b.min.y + 6 * s), b.W() - 8 * s, roster[i].code, 17 * s, c.text, HeadingFont(), true);
+        const ImU32 tone = e.enabled ? c.text : c.muted;
+        v2::Text(d, ImVec2(b.min.x + 4 * s, b.min.y + 6 * s), b.W() - 8 * s, roster[i].code, 17 * s, tone, HeadingFont(), true);
         v2::Text(d, ImVec2(b.min.x + 4 * s, b.min.y + 25 * s), b.W() - 8 * s, roster[i].name == roster[i].code ? "" : roster[i].name, 12 * s, c.muted, nullptr, true);
         if (focused) v2::Focus(d, b.min, b.max);
     }
     if (!narrow) {
-        v2::Box panel = v2::Inset(v2::Panel(d, side, slot_ ? "Partner" : "Point", f.chara.empty() ? "No pick" : NameOf(roster, f.chara).c_str()), 8 * s, 8 * s);
+        v2::Box panel = v2::Inset(v2::Panel(d, side, pairs ? "Fighter" : slot_ ? "Partner" : "Point", NameOf(roster, f.chara).c_str()), 8 * s, 8 * s);
         const v2::Box done = v2::CutBottom(panel, 48 * s, 8 * s);
         ValueRow(d, nav_, rows, Find(rows, "costume"), v2::CutTop(panel, 48 * s), action);
         ValueRow(d, nav_, rows, Find(rows, "colour"), v2::CutTop(panel, 48 * s, 10 * s), action);
-        v2::SectionHeading(d, ImVec2(panel.min.x + 14 * s, panel.min.y), "Gems");
-        panel.min.y += 22 * s;
-        const float gemHeight = (std::min)(48 * s, panel.H() / GemSlots);
-        for (int g = 0; g < GemSlots; ++g) ValueRow(d, nav_, rows, Find(rows, "gem-" + std::to_string(g)), v2::CutTop(panel, gemHeight), action);
         ButtonRow(d, nav_, rows, rows.back(), done, action, v2::ButtonKind::Primary);
     }
-    Hints(bar, nav_, rows, action, "Cancel", "Saved when you press Done", c.muted);
+    Hints(bar, nav_, rows, action, "Cancel", "Saved when you press Done; a new team takes your Ready down", c.muted);
 
     if (action.kind == MenuAction::Adjust) {
-        if (action.id == "costume") f.costume = ((f.costume + action.delta) % Costumes + Costumes) % Costumes;
-        if (action.id == "colour") f.colour = ((f.colour + action.delta) % Colours + Colours) % Colours;
-        if (action.id.compare(0, 4, "gem-") == 0) {
-            // ponytail: ids are not checked against the player's gems yet; None sits below 0.
-            auto& gem = f.gems[action.id[4] - '0'];
-            const int next = (gem == NoGem ? -1 : gem) + action.delta;
-            gem = next < 0 ? NoGem : static_cast<std::uint16_t>((std::min)(next, 999));
-        }
+        if (action.id == "costume") f.costume = ((f.costume + action.delta) % room::kCostumes + room::kCostumes) % room::kCostumes;
+        if (action.id == "colour") f.colour = ((f.colour + action.delta) % room::kColours + room::kColours) % room::kColours;
     }
     if (action.kind != MenuAction::Activate) return;
     if (action.id == "slot-0" || action.id == "slot-1") slot_ = action.id[5] - '0';
     else if (action.id.compare(0, 6, "chara-") == 0) {
-        f.chara = roster[std::stoi(action.id.substr(6))].code;
-        // Point picked: the partner is next.
-        if (slot_ == 0) { slot_ = 1; nav_.Focus("slot-1", rows); }
+        const std::string code = roster[std::stoi(action.id.substr(6))].code;
+        if (code == other.chara) pick_.partner = pick_.point; // 2v2 only: the partner never matches the point
+        f.chara = code;
+        // Point picked: the partner is next; the team complete, Done is.
+        if (!pairs && slot_ == 0) { slot_ = 1; nav_.Focus("slot-1", rows); }
+        else nav_.Focus("done", rows);
     } else if (action.id == "done") {
-        out.push_back({Action::Kind::SetPick, seat_, pick_});
+        TableAction a{TableAction::Kind::SetPick};
+        a.pick = pick_;
+        out.push_back(a);
         nav_.Return();
     }
 }
