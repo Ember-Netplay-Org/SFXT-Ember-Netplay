@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "Hitch.hxx"
 #include "Instance.hxx"
 #include "OnlineBattleLog.hxx"
 #include "Sfxt.hxx"
@@ -293,20 +294,24 @@ bool FighterComponentRange(const void* fighter, int k, size_t& begin, size_t& en
 }
 
 void WriteStateDump(const wchar_t* name, const std::vector<System::ObjectState>& states) {
-	const std::wstring path = instance::DataPath(name);
+	const hitch::Timer timer(net::FramePart::Dump);
+	std::wstring path = instance::DataPath(name);
 	if (path.empty()) return;
-	FILE* f = _wfopen(path.c_str(), L"w");
-	if (!f) return;
+	// The text here, while the objects (their class names) are alive; the file on the log's thread (HITCH).
 	static const char digits[] = "0123456789abcdef";
-	std::string line;
+	std::string text;
 	for (const auto& s : states) {
-		line.assign(ClassName(s.object));
-		line += ' ';
-		for (BYTE b : s.bytes) line += digits[b >> 4], line += digits[b & 15];
-		line += '\n';
-		fputs(line.c_str(), f);
+		text += ClassName(s.object);
+		text += ' ';
+		for (BYTE b : s.bytes) text += digits[b >> 4], text += digits[b & 15];
+		text += '\n';
 	}
-	fclose(f);
+	PostLogJob([path = std::move(path), text = std::move(text)] {
+		if (FILE* f = _wfopen(path.c_str(), L"w")) { // text mode: CRLF on disk, as before
+			fwrite(text.data(), 1, text.size(), f);
+			fclose(f);
+		}
+	});
 }
 
 } // namespace sfxt

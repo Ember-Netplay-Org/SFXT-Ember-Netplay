@@ -294,6 +294,8 @@ loss/delay, manual clock) in `tests/xlive/fake_transport.hxx`.
 | `SfxtDelayChoice` | delay from pings for 2-4 peers (worst link), `SFXT_DELAY` override, the cap (today 4) |
 | `SfxtPacingWorstRift` | with 3 remote rifts the pacer follows the most-behind one; resets on a member leaving |
 | `SfxtStartGate` | the online battle's start gate (`net/StartGate.hxx`, SKEW): the second frame waits for every remote fighter's first input and one one-way trip; two machines whose FIGHT comes 0 to 2000 ms apart at 0 to 150 ms one way step within one frame of each other (without the gate: 3 or more apart); the timeout and the capped ping. Its GGPO rows are `SfxtNetSessionStartSkew*` (staggered starts on real sessions: ≤ 1 frame apart, depth within the cell's bound from frame 0; `…NoGate` shows the old start ≥ 4 frames apart; `…LostFirstInput` drops the first input each way: ≤ ceil(L·60/1000) + 2 frames apart, opened on the inputs) |
+| `SfxtFrameProfile` | HITCH: a battle frame's parts count only their own time (a resim inside ggpo_idle is the resim's), a part open across the update's end splits there, a new System starts with no frame, the slow-frame gate (20, then one per period), the `hitch:` line (BUILD_PLAN I10) |
+| `SfxtAsyncWriter` | HITCH: the log's writer thread: a stuck sink holds no caller, a full queue refuses and counts, a broken sink drops the rest, Drain on the caller's thread keeps the order with the thread's writes, jobs run once and after their bytes, Drain on the writer's own thread gives up instead of deadlocking |
 | `SfxtVerdictParse` | §5.7's log parser on fixture logs |
 
 ---
