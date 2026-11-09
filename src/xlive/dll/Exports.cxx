@@ -35,7 +35,7 @@ struct Thunk<Ordinal, Api> {
 	}
 };
 
-// Compile-time checks over the whole table: 114 rows (113 imports plus ordinal 8, D22), 43 of them forwarded, sorted
+// Compile-time checks over the whole table: 114 rows (113 imports plus ordinal 8, D22), 40 of them forwarded, sorted
 // by ordinal with no repeats.
 #define XLIVE_ORDINAL(ord, Name, argBytes, cls) +1
 constexpr int kRows = 0
@@ -61,7 +61,7 @@ constexpr bool StrictlyAscending() {
 }
 
 static_assert(kRows == 114, "Ordinals.inc: the game imports 113 ordinals, and ordinal 8 is exported too (D22)");
-static_assert(kForwarded == 43, "Ordinals.inc: XLIVE_API §10's 44 F ordinals, less XEnumerate (routed by handle)");
+static_assert(kForwarded == 40, "Ordinals.inc: XLIVE_API §10's 44 F ordinals, less XEnumerate (routed by handle) and the three content ordinals (§10a)");
 static_assert(StrictlyAscending(), "Ordinals.inc: rows sorted by ordinal, each ordinal once");
 
 } // namespace

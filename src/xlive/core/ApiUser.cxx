@@ -5,6 +5,7 @@
 // Game addresses are Steam SFTK.exe 662b50cd (Hex-Rays, cited in XLIVE_API.md); TRANSPORT.md lists no Community port
 // for the ones below.
 #include "Api.hxx"
+#include "Content.hxx"
 #include "Overlapped.hxx"
 #include "Session.hxx"
 
@@ -183,6 +184,8 @@ BOOL XCloseHandle(HANDLE hObject) {
 		if (!closed) SetLastError(ERROR_INVALID_HANDLE);
 		return closed ? TRUE : FALSE;
 	}
+	// A content package's access handle (5350) is Ember's too, a kernel object (Content.hxx).
+	if (ContentStore::Process().Close(hObject)) return TRUE;
 	// The game closes INVALID_HANDLE_VALUE once at boot (XLLN log l.189): refused quietly, as LIVE did.
 	if (hObject == nullptr || hObject == INVALID_HANDLE_VALUE) {
 		SetLastError(ERROR_INVALID_HANDLE);
@@ -195,7 +198,10 @@ BOOL XCloseHandle(HANDLE hObject) {
 }
 
 DWORD XEnumerate(HANDLE hEnum, void* pvBuffer, DWORD cbBuffer, DWORD* pcItemsReturned, PXOVERLAPPED pXOverlapped) {
-	// Every enumerator is the compat stub's (XLIVE_API §10); an Ember handle is never one.
+	// Content enumerators are Ember's (5360, Content.hxx); every other enumerator is the compat stub's (XLIVE_API §10),
+	// and a tagged Ember handle is never one.
+	if (ContentStore::Process().IsEnumerator(hEnum))
+		return ContentStore::Process().Enumerate(hEnum, pvBuffer, cbBuffer, pcItemsReturned, pXOverlapped);
 	if (IsEmberHandle(hEnum)) return ERROR_INVALID_HANDLE;
 	CompatRoutes compat = GetCompatRoutes();
 	if (!compat.enumerate) return ERROR_INVALID_HANDLE;

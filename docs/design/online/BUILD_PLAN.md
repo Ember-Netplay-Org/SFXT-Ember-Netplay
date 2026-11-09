@@ -37,7 +37,7 @@ each one. §5 covers the file ownership rules that keep the worktrees conflict-f
 | D20 | Delay / timeout | EMBER_PORT: Ember's Auto range is 1..3 with an 8 s timeout. SFxT uses 2..4 and 10 s. | **Keep SFxT's 2..4 and 10 s** for phases 2-3 (proven in the field). Adopt the Ember headers later as a separate change. |
 | D21 | Defensive VDP drop | BATTLE_INPUT §7.1: optionally drop ch3 kind-1 records in xlive. | **Off.** M3 checks that none are sent (xlive counts ch3 kind-1 TLVs per battle and logs them). |
 | D22 | Ordinal 8 | XLIVE_API: not imported. TRANSPORT/TEST_PLAN: export it. | Export **114** (113 + 8); 8 answers SO_TYPE/SO_ERROR only. |
-| D23 | Compat stub | Who answers the 44 offline ordinals. | Forward to `sfxt_xlive_compat.dll` by `.def` forwarders, found by the loader in the game folder (present in the target install). It is not shipped yet (U14). Ember xlive replaces the 6 broken-cleanup exports (62, 34, 5309, 5377, 5346, 5266). |
+| D23 | Compat stub | Who answers the 44 offline ordinals. | Forward to `sfxt_xlive_compat.dll` by `.def` forwarders, found by the loader in the game folder (present in the target install). It is not shipped yet (U14). Ember xlive replaces the 6 broken-cleanup exports (62, 34, 5309, 5377, 5346, 5266). Since AUDIO it also answers the content ordinals 5350, 5355 and 5360 (XLIVE_API §10a), leaving 40 forwarders. |
 | D24 | Who starts the sidecar | `xlive_bridge.c` calls `SfxtSidecar()` from 5297. | The launcher injects the sidecar (Detours, as now). **Ember xlive.dll has no import on the sidecar**, so it stays unit-testable. 5297 returns S_OK and starts the link client. |
 
 ---
@@ -254,6 +254,7 @@ The battle plan (`PL` SlotMap):
 | `SFXT_SAVE_XUID` | `offline` | `online` leaves 0x7F92F9 unpatched (separate save per XUID; e2e instances) |
 | `SFXT_XLIVE` | `ember` | launcher: `game` = do not redirect the import (load the game folder's xlive.dll) |
 | `SFXT_PRESS`, `SFXT_BOT`, `SFXT_DELAY`, `SFXT_PAD_LOG` | as now | press.txt moves to `SFXT_DATA_DIR`; the bot feeds local slots |
+| `SFXT_SOUND_LOG` | unset | sidecar: any value logs every battle-sound Play and Stop (`sound: play real\|stub\|stub-resim\|synced\|dropped ...`; AUDIO) |
 
 ---
 
@@ -1090,6 +1091,56 @@ game's own Online Battle for the first time: `NetworkMode -> OnlineBattle`).
   game's xlive (`SFXT_XLIVE=game`) / Ember sidecar + Ember xlive; in each: menu sounds, character select voice,
   a Versus round (voices, hit sounds, music). Log the sound Play calls and content queries per run. Fix the
   cause; add a test (content enumeration lists the DLC packs; stubs off outside netplay frames).
+- **Done (2026-11-09, branch pkg/AUDIO).** Runs on the test PC, logs and loopback recordings in
+  `D:\sfxt-re\tmp\e2e-runs\audio\` (`base-*` = before, `fix-*` = after; `SFXT_SOUND_LOG=1` logs every Play/Stop).
+  - **Offline the sound is the game's own.** With the sidecar and either xlive, every Play of an offline battle goes to
+    the Actor (`base-gamexlive`, `base-emberxlive`, `fix-versus`: only `play real`). Menus do not use the battle Actor.
+  - **The lost voices: replays outside a netplay frame.** The SC2 smoke ran the sync test (`SFXT_GGPO=8`) or the lab
+    (`SFXT_LAB=8`), whose replays were "outside netplay": a replayed Play was dropped, while the restore had already
+    stopped the live pass's sound. Every sound started in a replayed frame was cut at once (`base-synctest`: the intro
+    voice `cat 10 a 9 b 0` played, stopped, then `play dropped`; 15 of 43 Plays dropped). In two-peer netplay the
+    frames before FIGHT were stubbed but never synced, so their sounds (intro voices) were silent until FIGHT, then
+    started late.
+  - **Fix.** `src/sfxt/net/SoundStubs.hxx` (pure, tested): stubs only inside a `SoundFrame`, an RAII scope around the
+    simulated update (`NetSimUpdate`, which only netplay and lab battles run, from their first frame; and the sync
+    test's whole `GgpoFrame`), not decided from game state, so nothing else can leave the stubs on. Each frame driver
+    calls `SyncSounds` after it, and `EndNetplay` stops the stubs' real sounds and forgets the stubs where a netplay
+    battle turns local (session dropped, ended or never opened, legacy disconnect or leave). A stub handle never
+    reaches the Actor outside a frame (it reads as an ended sound, as the Actor answered one). `fix3-synctest`: no
+    Play dropped, the intro voice plays once and is kept through the replays. `fix3-lab` (`SFXT_LAB=8`, stubs now in
+    every replay): 549 stubs, none dropped, and `lab: frame 2830, 200 checks, 0 differ`, so the stubs replay
+    deterministically.
+  - **DLC.** `ID_DLG_DLC_0001` with Ember xlive was the compat stub's `XLiveContentCreateEnumerator` (it returned 1).
+    Ember xlive now serves the install's licence packs (XLIVE_API §10a; 5350, 5355 and 5360 move from F to I, D23):
+    `fix-synctest` mounts the ten packs, no `DLC_0001`; the first boot then shows the `ID_DLG_UNL_*` unlock notices.
+  - **Tests.** `SfxtSoundStubs` (stubs only inside a frame, a replay keeps its sound, a stub handle outside a frame
+    never reaches the Actor) and `SfxtXliveContent` (the loader's calls in order on made-up packs; the install's ten
+    packs when it is on the PC), both label `unit`.
+  - **Not covered.** No two-peer game run (one instance each, as asked): the pre-FIGHT sync is covered by the unit
+    test and the sync-test run. The sync test still ends at FIGHT with `CHECKSUM MISMATCH` before and after (an SC2
+    determinism item, not sound). Character-select voices were not reached by the scripted runs (the forced picks
+    skip the select screens).
+  - **Review fixes (2026-11-09, branch fix/AUDIO).** One `SoundFrame` in `NetSimUpdate` replaces the seven driver
+    scopes, so every frame of a netplay or lab battle is stubbed from its first one (also an online battle's frames
+    before FIGHT while its session is not open yet, and the lab's); `Frame` lost its `netplay` flag. The window is
+    the pre-AUDIO one again: HudResync, Pace, `ggpo_idle` and SpectatorCheckpoint make real calls. The sync test's
+    `GgpoFrame` keeps its own scope (its live update and fallbacks call `g_update` directly). New
+    `SoundStubs::EndNetplay` (via `EndNetplaySounds`, which also clears the stub ring) stops the stubs' real sounds
+    and forgets the stubs where a netplay battle turns local: `DropOnlineSession`, `EndOnlineNet`, the session-open
+    failure, the legacy disconnect event, the peer-lost notice and `NetLeave`. Sync reuses its scratch vectors. Ember
+    xlive logs `content: warning: no DLC packs in <root> (DLC characters stay locked)` when the folder is empty.
+    Test PC runs in `D:\sfxt-re\tmp\e2e-runs\audio-fix\` (script `fix-run.ps1`): `lab` (`SFXT_LAB=8`): 0 `play
+    dropped`, the frames before FIGHT now stubs (620 stubs, 469 replayed, 637 synced), `400 checks, 0 differ`,
+    then 1 of 437 differs at the match's last KO (frame 5210, fighter bytes `+124`/`+28c8`); the AUDIO run
+    `fix3-lab` had the same one (frame 5190, 1 of 436), so it is not from this change. `synctest`
+    (`SFXT_GGPO=8`): 0 `play dropped`, the intro voice plays once and is kept through the replays, the known
+    `CHECKSUM MISMATCH` at FIGHT. The real Plays left in a battle are the same actor's cat 1/2 `a 1` calls at round
+    start and end, real in `fix3-lab` too, so they come from outside the battle update. **Not done: a two-peer run
+    to FIGHT.** DEV may not run the game in this package, and one PC cannot hold a pair: the legacy room uses fixed
+    ports 7000/7001 on both instances (`pair2`: the guest times out), and the native room seats both (`pair`) but
+    no flow takes them to an online battle before M1/FLOW.
+  - **Follow-up.** Generated DLC licence packs under `SFXT_DATA_DIR` through `ContentStore::SetRoot`, so a copy of
+    the game without `XLiveLessNess\dlc\43430FA5` still unlocks the DLC characters.
 
 ### After the stable alpha (todos)
 - **WIKI**: the install/play guide and wiki (Windows, Steam Deck, the patch/version lining up, rooms,
