@@ -55,6 +55,9 @@ INT Net::Cleanup() {
 DWORD Net::TitleXnAddr(XNADDR& out) {
 	std::optional<MemberRecord> self = context_.members.Self();
 	DWORD flags = kXnAddrPending;
+	// BETA3: pending writes a zeroed XNADDR (as real XNet's XNET_GET_XNADDR_PENDING leaves no address), never the caller's
+	// stale bytes.
+	out = XNADDR{};
 	if (self) {
 		out = self->xnaddr;
 		flags = kTitleXnAddrFlags;
