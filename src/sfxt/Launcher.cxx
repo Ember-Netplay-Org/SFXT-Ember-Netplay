@@ -346,6 +346,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 	SetEnvironmentVariableW(L"SteamGameId", kAppId);
 	// I11: the game's sidecar is this launcher's, so an xlive.dll in a drop-in folder (ember.ini beside it) loads none.
 	SetEnvironmentVariableW(L"SFXT_LAUNCHED", L"1");
+	// I11: the DLC packs in Ember's own dlc folder win over the install's XLiveLessNess\dlc (Content.cxx), unless set.
+	if (Environment(L"SFXT_DLC_DIR").empty()) SetEnvironmentVariableW(L"SFXT_DLC_DIR", (std::wstring(self) + L"dlc").c_str());
 	if (fastBoot) {
 		SetEnvironmentVariableA("SFXT_FAST_BOOT", fastBoot); // sfxt.env was read before the arguments
 		const std::wstring path = std::wstring(self) + L"sfxt.env"; // the same file, by its wide name
