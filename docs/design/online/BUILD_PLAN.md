@@ -1183,6 +1183,9 @@ game's own Online Battle for the first time: `NetworkMode -> OnlineBattle`).
     service answer every tick after the start's own frame fired it. The cause is the answer existing at all: when
     `XNetQosServiceLookup` (its only caller is 0x7A82C0) fails, the check is not armed. Ember's xlive now fails it
     (`WSAEOPNOTSUPP`, no answer written; XLIVE_API §7). A lost room still shows as the sessions' TCP disconnects.
+  - **Guest search before the host's record (ROOM-BATTLE, 2026-11-10).** The host's `lobby open` line can reach a guest
+    before its SESSION_PUT (test PC run `20261109-2340-room-battle` r7: 0 results, `ID_DLG_NOB_0003`, the guest stuck).
+    Ember's xlive now holds such a search pending until the room host's record arrives (at most 10 s): XLIVE_API §6.2.
   - **Benchmark rank.** `instance::RankToSeed`: at the first main menu a rank of 0 becomes 1 "A" (`SFXT_BENCH_RANK`
     still wins; a player's own result stays). The game stores it with the screen-settings hash at its next save
     (SAVES.md); `save.dat` is never written by Ember.

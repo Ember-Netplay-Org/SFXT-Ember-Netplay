@@ -22,12 +22,15 @@
 #include "Notify.hxx"
 
 #include <array>
+#include <condition_variable>
 #include <cstdint>
 #include <functional>
 #include <map>
 #include <mutex>
 #include <optional>
 #include <random>
+#include <string>
+#include <thread>
 #include <vector>
 
 namespace xlive {
@@ -37,6 +40,10 @@ constexpr DWORD kMaxLocalUsers = 4;                          // XUSER_MAX_COUNT;
 constexpr DWORD kErrorNotInitialised = ERROR_SERVICE_NOT_ACTIVE;
 constexpr DWORD kErrorNotSignedIn = ERROR_NOT_LOGGED_ON;      // users 1..3
 constexpr DWORD kMaxSearchResults = 25;                       // the game asks for min(2n, 25) (TRANSPORT §6)
+// The room host's seat (I1: its bridge seats its own xlive first). A guest in an Ember room searches for its session.
+constexpr uint8_t kRoomHostSeat = 0;
+// How long a guest's search waits for the room host's SESSION record before it answers what it has (XLIVE_API §6.2).
+constexpr DWORD kRoomHostWaitMs = 10000;
 // An X property id names its XUSER_DATA type in its top nibble (0x1... int32, 0x2... int64, 0x4... UTF-16).
 constexpr unsigned kPropertyTypeShift = 28;
 constexpr BYTE PropertyTypeOf(DWORD propertyId) { return static_cast<BYTE>(propertyId >> kPropertyTypeShift); }
@@ -154,6 +161,16 @@ public:
 	// The two-call protocol: 122 with the worst-case size in *cb when results is null or *cb is short; otherwise the
 	// results are laid out in the caller's buffer, *count says how many, and the result is 0.
 	DWORD Search(const SearchQuery& query, DWORD* cb, XSESSION_SEARCHRESULT_HEADER* results, DWORD* count) const;
+	// The search the API makes (XSessionSearchEx/ByID): Search, except that a guest in an Ember room (seated, not the room
+	// host) whose cache has no session of the room host yet waits for one, at most RoomHostWaitMs: with an overlapped the
+	// call returns 997 pending and completes when the host's record comes (or the wait is over), without one it blocks.
+	// what names the call for the log; every answer is logged, a 0 with its reason.
+	DWORD SearchForGame(const SearchQuery& query, DWORD* cb, XSESSION_SEARCHRESULT_HEADER* results, PXOVERLAPPED ov,
+		const std::string& what);
+	// Tests shorten the room host wait.
+	void SetRoomHostWaitMs(DWORD ms) { roomHostWaitMs_ = ms; }
+	// Why a search found nothing, from the cache now (for the log): every cached record and why it was left out.
+	std::string NoResultReason(const SearchQuery& query) const;
 
 	// --- QoS (Qos.cxx) ---
 	// False when no open host session has this XNKID.
@@ -196,6 +213,9 @@ private:
 	XNADDR SelfXnAddr() const;
 	XUID LocalXuid(DWORD user) const;
 	std::vector<SearchResultView> Matches(const SearchQuery& query) const;
+	// A guest in an Ember room whose cache has no session of the room host (the search waits for one).
+	bool AwaitsRoomHost() const;
+	bool HasRoomHostSession() const;   // with lock_ held
 	const RemoteSession* FindRemote(uint8_t hostSeat, const XNKID* xnkid) const;
 
 	Context& context_;
@@ -207,6 +227,11 @@ private:
 	std::map<HANDLE, LocalSession> sessions_;
 	HANDLE lastCreated_ = nullptr;
 	std::vector<RemoteSession> room_;
+	// Signalled whenever room_ changes (and when the module goes): a guest's search waits on it for the room host.
+	std::condition_variable roomChanged_;
+	bool stopping_ = false;
+	std::vector<std::thread> waiters_;
+	DWORD roomHostWaitMs_ = kRoomHostWaitMs;
 	std::mt19937_64 random_;
 	std::map<std::pair<PollKey, DWORD>, uint64_t> polled_;
 };
