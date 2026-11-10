@@ -646,6 +646,124 @@ void BattleInputCounter() {
 	CHECK_EQ(a.CountLines("traffic"), 1u);   // once per interval, not per call
 }
 
+// SELECT-SYNC (LOBBY_HOOKS §12): two members that dial each other before either INCOMING lands get one connection.
+// The game's view on each side: its dial is the peer's connection; it never reads the accepted socket of the other
+// dial (RemotePeer vf10 refuses it in state 2), so every byte must come in on the dial.
+void SimultaneousOpen() {
+	FakeHub hub(9);
+	auto peers = Room(hub, 3);
+	XNetPeer& a = *peers[1];
+	XNetPeer& b = *peers[2];
+	// The 2V2 hub-seats cell: per-seat delay, and TCP cut small.
+	hub.SetLink(1, 2, LinkScript{100, 0, 1});
+	hub.SetLink(2, 1, LinkScript{50, 0, 1});
+	hub.SetTcpSplit(13);
+	SOCKET listenA = a.Listen(kPortGame);
+	SOCKET listenB = b.Listen(kPortGame);
+
+	SOCKET dialA = Dial(a, b.Ina(), kPortGame);
+	SOCKET dialB = Dial(b, a.Ina(), kPortGame);
+	// The game's first sends follow the connect at once (TRANSPORT §3.1).
+	const std::vector<uint8_t> fromA = Pattern(5000, 0x11);
+	const std::vector<uint8_t> fromB = Pattern(7000, 0x22);
+	SendAll(a, dialA, fromA, 1200);
+	SendAll(b, dialB, fromB, 900);
+	hub.Advance(60);   // b's open reached a (50 ms); a's has not reached b yet (100 ms)
+	CHECK(a.HasLine("dialled each other"));
+	CHECK(!b.HasLine("dialled each other"));
+	CHECK(Is(Poll(a, listenA), false, false, false));   // no second connection for the game to accept
+	hub.Advance(300);
+	CHECK(b.HasLine("dialled each other"));
+	CHECK(Is(Poll(a, listenA), false, false, false));
+	CHECK(Is(Poll(b, listenB), false, false, false));
+	CHECK(Is(Poll(a, dialA), true, true, false));
+	CHECK(Is(Poll(b, dialB), true, true, false));
+	CHECK(RecvAll(hub, a, dialA, fromB.size()) == fromB);
+	CHECK(RecvAll(hub, b, dialB, fromA.size()) == fromA);
+
+	// Later traffic keeps its order both ways.
+	const std::vector<uint8_t> moreA = Pattern(3000, 0x33);
+	const std::vector<uint8_t> moreB = Pattern(2500, 0x44);
+	SendAll(a, dialA, moreA, 333);
+	SendAll(b, dialB, moreB, 250);
+	CHECK(RecvAll(hub, b, dialB, moreA.size()) == moreA);
+	CHECK(RecvAll(hub, a, dialA, moreB.size()) == moreB);
+
+	// An orderly close on one side: the other reads 0 on its dial.
+	CHECK_EQ(a.As([&] { return api::XSocketClose(dialA); }), 0);
+	hub.Advance(300);
+	char buf[8];
+	CHECK(Is(Poll(b, dialB), true, true, false));
+	CHECK_EQ(b.As([&] { return api::XSocketRecv(dialB, buf, sizeof buf, 0); }), 0);
+	CHECK_EQ(b.As([&] { return api::XSocketClose(dialB); }), 0);
+	hub.Advance(300);
+	CHECK(Is(Poll(a, listenA), false, false, false));
+	CHECK(Is(Poll(b, listenB), false, false, false));
+}
+
+// The other order: the peer's INCOMING already waits in the backlog, unaccepted, when this side dials it. And a member
+// drop resets both halves.
+void SimultaneousOpenFromBacklog() {
+	FakeHub hub(10);
+	auto peers = Room(hub, 3);
+	XNetPeer& a = *peers[1];
+	XNetPeer& b = *peers[2];
+	hub.SetLink(1, 2, LinkScript{40, 0, 0});
+	hub.SetLink(2, 1, LinkScript{40, 0, 0});
+	SOCKET listenA = a.Listen(kPortGame);
+	SOCKET listenB = b.Listen(kPortGame);
+
+	SOCKET dialB = Dial(b, a.Ina(), kPortGame);
+	hub.Advance(45);
+	CHECK(Is(Poll(a, listenA), true, false, false));   // b's INCOMING is pending at a
+	SOCKET dialA = Dial(a, b.Ina(), kPortGame);
+	CHECK(a.HasLine("dialled each other"));
+	CHECK(Is(Poll(a, listenA), false, false, false));   // taken from the backlog
+	const std::vector<uint8_t> fromA = Pattern(800, 0x55);
+	const std::vector<uint8_t> fromB = Pattern(900, 0x66);
+	SendAll(a, dialA, fromA, 800);
+	SendAll(b, dialB, fromB, 900);
+	hub.Advance(200);
+	CHECK(b.HasLine("dialled each other"));
+	CHECK(Is(Poll(b, listenB), false, false, false));
+	CHECK(RecvAll(hub, a, dialA, fromB.size()) == fromB);
+	CHECK(RecvAll(hub, b, dialB, fromA.size()) == fromA);
+
+	b.bridge.BreakLink();
+	hub.Advance(100);
+	char buf[8];
+	CHECK_EQ(a.As([&] { return api::XSocketRecv(dialA, buf, sizeof buf, 0); }), SOCKET_ERROR);
+	CHECK_EQ(a.LastError(), WSAECONNRESET);
+}
+
+// An ordinary connection is never crossed: once the peer accepted a dial and wrote on it, a new dial from that peer is
+// a second connection for the listener, and an accepted socket never takes a dial in.
+void NoCrossOnAnOrdinaryConnection() {
+	FakeHub hub(11);
+	auto peers = Room(hub, 3);
+	XNetPeer& a = *peers[1];
+	XNetPeer& b = *peers[2];
+	SOCKET listenA = a.Listen(kPortGame);
+	SOCKET listenB = b.Listen(kPortGame);
+	SOCKET dialA = Dial(a, b.Ina(), kPortGame);
+	hub.Pump();
+	SOCKET acceptedB = AcceptOne(b, listenB);
+	hub.Pump();
+	const std::vector<uint8_t> hello = Pattern(100, 0x77);
+	SendAll(b, acceptedB, hello, 100);
+	CHECK(RecvAll(hub, a, dialA, hello.size()) == hello);
+
+	SOCKET again = Dial(b, a.Ina(), kPortGame);
+	hub.Pump();
+	CHECK(Is(Poll(a, listenA), true, false, false));
+	SOCKET acceptedA = AcceptOne(a, listenA);
+	hub.Pump();
+	SendAll(b, again, hello, 100);
+	CHECK(RecvAll(hub, a, acceptedA, hello.size()) == hello);
+	CHECK(!a.HasLine("dialled each other"));
+	CHECK(!b.HasLine("dialled each other"));
+}
+
 } // namespace
 
 int main() {
@@ -657,5 +775,8 @@ int main() {
 	BlockingPingSocket();
 	DatagramVolume();
 	BattleInputCounter();
+	SimultaneousOpen();
+	SimultaneousOpenFromBacklog();
+	NoCrossOnAnOrdinaryConnection();
 	return 0;
 }

@@ -108,6 +108,7 @@
 [40100] trace: host recv 0x1018 13
 [40200] xlive: XSessionStart -> 997
 [42600] xlive: traffic tcp_tx 1300 tcp_rx 309 vdp_tx 0 vdp_rx 0 ch3_inputs 0
+[42600] xlive: tcp streams: seat 1 (accepted) tx 1300 rx 309
 [42600] trace: battle 300 frames
 # Battle end (l.23864-25365): TCP 05 00 01 04, the result context 9 = 1, Modify with the same flags, then End and
 # WriteStats (not in XLLN's log, expected here: ONLINE_FLOW §2.4 vf35/vf36).
@@ -120,6 +121,7 @@
 # The next match on the same handle (6 Starts on one session in the trace): StartLoad, Start, battle. Context 9 is
 # already 1, so its line does not repeat. Each 62-byte packet carries three battle input records (D21's count).
 [55000] xlive: traffic tcp_tx 1304 tcp_rx 309 vdp_tx 300 vdp_rx 300 ch3_inputs 900
+[55000] xlive: tcp streams: seat 1 (accepted) tx 1304 rx 309
 [55000] trace: host send 0x1018 682 13
 [55100] trace: guest send 13
 [55100] trace: host recv 0x1018 13
@@ -132,6 +134,7 @@
 # The guest drops (§2.8): "TCP lost connection", XSocketClose, then the host takes it out of the session.
 [80000] trace: guest leaves
 [80000] xlive: traffic tcp_tx 2003 tcp_rx 322 vdp_tx 600 vdp_rx 600 ch3_inputs 1800
+[80000] xlive: tcp streams: none
 [80000] trace: host recv 0x1018 reset
 [80000] xlive: XSocketClose 0x1018 -> 0
 [80010] xlive: XSessionLeaveRemote count 1 -> 997
