@@ -4,6 +4,7 @@
 #include "Instance.hxx"
 #include "NativeRoom.hxx"
 #include "OnlineLobby.hxx"
+#include "Reports.hxx"
 #include "Room.hxx"
 #include "Sfxt.hxx"
 #include "ui/EmberOnline.hxx"
@@ -134,7 +135,12 @@ void PumpLocked(const native::Inputs& in) {
 	room.Pump(now, in);
 	EmberNetClient& net = EmberNetClient::Get();
 	for (const room::Send& send : room.TakeSends()) net.SendLine(send.to, send.line.c_str());
-	if (const room::Client* client = room.Client()) g_battle.SetSelf(client->Self());
+	if (const room::Client* client = room.Client()) {
+		g_battle.SetSelf(client->Self());
+		// CR: every report names the room's size (the members the bridge has up), set when it changes.
+		reports::SetRoomSize(static_cast<int>(std::count_if(client->Peers().begin(), client->Peers().end(),
+		                                                    [](const room::Peer& p) { return p.up; })));
+	}
 	for (room::Event& e : room.TakeEvents()) {
 		if (e.kind == room::Event::Kind::Start) {
 			Log("room: match %u starts (%zu machines, %zu watching)", e.match.id, e.match.machines.size(), e.match.spectators.size());

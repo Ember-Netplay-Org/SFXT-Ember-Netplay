@@ -1008,17 +1008,22 @@ void AppendBridgeLog(const std::string& line) {
 	fflush(file);
 }
 
-// Reads the bridge's output until it exits: the peers' room lines and its status.
-void ReadBridge(HANDLE out, int gen) {
+// Reads the bridge's output until it exits: the peers' room lines and its status. proc (a copy of the bridge's handle,
+// closed here) gives its exit code.
+void ReadBridge(HANDLE out, int gen, HANDLE proc) {
 	static thread_local int mine;
 	static thread_local bool native;
 	static thread_local bool saidWhy; // it printed CODE-ERROR: why it ends, if it ends before LINK
+	static thread_local bool panicked; // its panic hook's PANIC line (stderr): reported with its dump
 	mine = gen;
 	native = g_bridgeNative; // SpawnBridge set it before it started this reader
-	saidWhy = false;
+	saidWhy = panicked = false;
 	ReadPipeLines(out, [](std::string& line) {
 		// Before the generation check: a bridge that was told to close prints its STATS line after that.
 		if (native) AppendBridgeLog(line);
+		// CR: the tail every report carries (not the RTT lines, one a second per member); a PANIC line sends its dump.
+		if (line.rfind("RTT ", 0) != 0) reports::BridgeLine(line);
+		if (line.rfind("PANIC ", 0) == 0) panicked = true; // logged below as any other line
 		if (g_bridgeGen != mine) return;
 		const auto id = [&](size_t at) { return atoi(line.c_str() + at); };
 		if (line.rfind("PEER ", 0) == 0) {
@@ -1069,6 +1074,16 @@ void ReadBridge(HANDLE out, int gen) {
 			Log("bridge: %s", line.c_str());
 		}
 	});
+	// CR: how it ended. 0 when it was told to close (StopBridge), a non-zero code after its CODE-ERROR line or its panic
+	// is already said; any other end is reported.
+	if (proc) {
+		DWORD code = 0;
+		if (WaitForSingleObject(proc, 3000) == WAIT_OBJECT_0 && GetExitCodeProcess(proc, &code)) {
+			if (code) Log("bridge: exited with %lu", code);
+			reports::BridgeExited(code, g_bridgeGen != gen || saidWhy || panicked);
+		}
+		CloseHandle(proc);
+	}
 	if (g_bridgeGen != gen) return;
 	if (g_bridgeNative && !g_bridgeLinked && !saidWhy) {
 		g_netStatus = "bridge too old for the native room";
@@ -1255,7 +1270,9 @@ bool SpawnBridge(bool host) {
 			}
 		}
 	}
-	std::thread(ReadBridge, readPipe, gen).detach();
+	HANDLE proc = nullptr; // the reader's own copy: StopBridge closes g_bridgeProc's
+	DuplicateHandle(GetCurrentProcess(), g_bridgeProc, GetCurrentProcess(), &proc, 0, FALSE, DUPLICATE_SAME_ACCESS);
+	std::thread(ReadBridge, readPipe, gen, proc).detach();
 	return true;
 }
 
@@ -1363,9 +1380,16 @@ void Desync(const Checkpoint& mine, unsigned theirs) {
 	g_desyncAt = GetTickCount();
 	Log("DESYNC: battle %d frame %d: mine %08x, theirs %08x (%d rollbacks, %d refused, delay %d)", g_sessionMatch, mine.frame, mine.sum,
 	    theirs, g_ggpoCounts.loads, g_netRefused, g_netDelay);
+	// The report carries the same lines (CR): each peer's event has its side of the frame, for scripts/desync-diff.ps1.
+	char line[160];
+	sprintf_s(line, "DESYNC: battle %d frame %d: mine %08x, theirs %08x\n", g_sessionMatch, mine.frame, mine.sum, theirs);
+	std::string block = line;
 	for (int f = mine.frame - 30; f < mine.frame; ++f)
-		if (const auto& [at, pads] = g_framePads[(f < 0 ? 0 : f) % g_framePads.size()]; f >= 0 && at == f)
+		if (const auto& [at, pads] = g_framePads[(f < 0 ? 0 : f) % g_framePads.size()]; f >= 0 && at == f) {
 			Log("desync: inputs frame %d: %08lx %08lx", f, pads[0], pads[1]);
+			sprintf_s(line, "desync: inputs frame %d: %08lx %08lx\n", f, pads[0], pads[1]);
+			block += line;
+		}
 	// One line per object, in the order the System walks them: "desync: state <class> <hex>".
 	size_t logged = 0;
 	std::string hex;
@@ -1375,8 +1399,9 @@ void Desync(const Checkpoint& mine, unsigned theirs) {
 		for (BYTE b : s.bytes) hex += digits[b >> 4], hex += digits[b & 15];
 		if ((logged += hex.size()) > (6u << 20)) { Log("desync: state cut at 6 MB"); break; }
 		Log("desync: state %s %s", ClassName(s.object), hex.c_str());
+		block.append("desync: state ").append(ClassName(s.object)).append(" ").append(hex).append("\n");
 	}
-	reports::Problem("desync", "the peers' checksums differ at battle frame " + std::to_string(mine.frame));
+	reports::Desync(g_sessionMatch, mine.frame, block);
 }
 
 // The online battle's sums (I8): final ones go to every other member as `sum <hostSeat>.<n> <frame> <checksum>`, and
@@ -1567,13 +1592,8 @@ bool __cdecl GgpoLogState(char*, unsigned char*, int) {
 }
 void __cdecl GgpoFree(void* buffer) { free(buffer); }
 // GGPO exits the process on a failed assertion (its ASSERT calls exit(1)), which no crash
-// report sees; as Ember does, record it first.
-void __cdecl GgpoAssert(const char* message) {
-	Log("ggpo: %s", message);
-	reports::Problem("ggpo assertion", message);
-	FlushLog(true); // the line, and the report's job, before GGPO's exit
-	reports::Flush();
-}
+// report sees; as Ember does, record it first: the line, the log on disk and the report with a dump here (CR).
+void __cdecl GgpoAssert(const char* message) { reports::GgpoAssertion(message); }
 
 // The matches played in the battle's time state as the frame being saved (or, on a spectator, played) has them: the
 // online battle's result is decided at the first final frame that counts the match (net::BattleTeardown). The team
@@ -3538,6 +3558,7 @@ void __cdecl PurecallLogger() {
 	Log("crash: pure virtual call from %s, thread %lu, frame %d%s", at, GetCurrentThreadId(), g_netLastFrame, g_resimulating ? " (resim)" : "");
 	LogStack(c);
 	FlushLog(); // the CRT ends the process next
+	reports::GamePureCall(at); // the report with a dump here, before it does (CR)
 }
 
 LONG CALLBACK CrashLogger(EXCEPTION_POINTERS* info) {
@@ -3593,7 +3614,7 @@ DWORD WINAPI HangWatchdog(void*) {
 		Log("hang: game thread stuck at %s for 5 s, eax %08lx ebx %08lx ecx %08lx edx %08lx esi %08lx edi %08lx ebp %08lx esp %08lx",
 		    at, c.Eax, c.Ebx, c.Ecx, c.Edx, c.Esi, c.Edi, c.Ebp, c.Esp);
 		LogStackWords(copied, words);
-		reports::Problem("hang", std::string("the game thread is stuck at ") + at);
+		reports::Hang(GetThreadId(g_gameThread), c, at); // a dump with the stuck thread at these registers (CR)
 	}
 }
 
@@ -3778,13 +3799,19 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
 	OpenLog();
 	Log("sidecar: data dir %s", instance::Utf8(instance::DataDir()).c_str());
 	AddVectoredExceptionHandler(1, CrashLogger);
+	// CR: the CRT's handlers, and the reports' hooks (SetUnhandledExceptionFilter, GetProcAddress on xlive.dll).
+	reports::InstallHandlers();
+	DetourTransactionBegin();
+	DetourUpdateThread(GetCurrentThread());
+	reports::AttachHooks();
+	if (const LONG error = DetourTransactionCommit()) Log("reports: hooks FAILED (%ld)", error);
 	CloseHandle(CreateThread(nullptr, 0, HangWatchdog, nullptr, 0, nullptr));
 	// Reports and the expiry check start a process and threads: not under the loader lock, so from a thread of their
 	// own (it runs once DllMain has returned). Not from the battle step: menus never run it.
 	CloseHandle(CreateThread(nullptr, 0, [](void*) -> DWORD {
 		reports::Install("sfxt-ember@" SFXT_EMBER_VERSION);
+		if (reports::SelfTest()) return 0; // SFXT_CRASH_TEST=<kind> (I11): its report, then the process ends
 		expiry::Start();
-		if (const char* crash = getenv("SFXT_CRASH_TEST"); crash && crash[0] == '1') *static_cast<volatile int*>(nullptr) = 0; // a test crash report
 		if (g_build) StartBootRoom();
 		return 0;
 	}, nullptr, 0, nullptr));
@@ -3819,6 +3846,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
 		Log("patch: %zu files served from %ls%s", served, overlay, served && error ? " (hooks FAILED)" : "");
 	}
 	g_build = DetectBuild();
+	reports::SetTag("game_build", g_build ? g_build->name : "unsupported");
 	if (!g_build) {
 		Log("sidecar: unsupported SFTK.exe build (or still SteamStub-packed), nothing hooked");
 		return TRUE;
