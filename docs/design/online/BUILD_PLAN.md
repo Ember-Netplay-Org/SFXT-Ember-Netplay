@@ -1194,7 +1194,7 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
 - **Built (pkg/CR, 2026-11-10).** `Reports.cxx`: crashpad (and `crashpad_wer.dll` for fast-fail) for unhandled
   exceptions in the game process; its own minidumps (`src/xlive/core/CrashDump.hxx`, header-only, written from a thread
   of their own) for a pure virtual call (ours and the game's CRT), `abort`/`std::terminate` (SIGABRT), the CRT's invalid
-  parameter (reported, then the call returns EINVAL), `operator new` failing (a 16 MB address-space reserve released
+  parameter (reported, then the call returns EINVAL), `operator new` failing (a 4 MB address-space reserve released
   first), the hang watchdog (the stuck thread's registers in the dump's exception stream) and GGPO's assertion; a
   desync's event carries this side's DESYNC block (`extra.desync`, tags `desync_battle`/`desync_frame`; each peer sends
   its own, `scripts/desync-diff.ps1` takes two event JSONs); xlive misuse (`src/xlive/core/Crash.*`: an I/S export's

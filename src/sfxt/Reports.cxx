@@ -61,8 +61,10 @@ std::mutex g_bridgeLock;
 std::deque<std::string> g_bridgeTail; // the bridge's last lines (no RTT), for every report
 constexpr size_t kBridgeTailLines = 400, kBridgeLineMax = 512;
 
-void* g_reserve; // address space kept back for the out-of-memory report (released before it writes its dump)
-constexpr size_t kReserveBytes = 16u << 20;
+// Address space kept back for the out-of-memory report (released before it writes its dump). Small: the game's own
+// allocations do not release it, so all of it is taken from them.
+void* g_reserve;
+constexpr size_t kReserveBytes = 4u << 20;
 
 // The folder this DLL was loaded from (the install folder: crashpad_handler.exe is there too).
 std::wstring InstallDir() {
@@ -393,6 +395,10 @@ using SetFilterFn = LPTOP_LEVEL_EXCEPTION_FILTER(WINAPI*)(LPTOP_LEVEL_EXCEPTION_
 SetFilterFn g_setFilter = SetUnhandledExceptionFilter;
 using GetProcFn = FARPROC(WINAPI*)(HMODULE, LPCSTR);
 GetProcFn g_getProc = GetProcAddress;
+// kernelbase's GetProcAddressForCaller: the lookup as the hook's caller would have made it (the compatibility shims
+// and API sets answer by the calling module, which through the hook would be the sidecar). Null where it is missing.
+using GetProcForCallerFn = FARPROC(WINAPI*)(HMODULE, LPCSTR, void*);
+GetProcForCallerFn g_getProcForCaller;
 
 
 // Once crashpad is in, a filter the game (or anything else) sets would take the crashes before it: kept out, logged.
@@ -410,7 +416,7 @@ LPTOP_LEVEL_EXCEPTION_FILTER WINAPI SetFilterHook(LPTOP_LEVEL_EXCEPTION_FILTER f
 
 // An ordinal (or name) the game asks Ember's xlive.dll for that it does not export: the game would call a null.
 FARPROC WINAPI GetProcHook(HMODULE module, LPCSTR name) {
-	const FARPROC found = g_getProc(module, name);
+	const FARPROC found = g_getProcForCaller ? g_getProcForCaller(module, name, _ReturnAddress()) : g_getProc(module, name);
 	if (found || !module || !name) return found;
 	const DWORD error = GetLastError();
 	if (module == GetModuleHandleW(L"xlive.dll") && g_getProc(module, "EmberNet_Version")) {
@@ -501,6 +507,8 @@ void InstallHandlers() {
 }
 
 void AttachHooks() {
+	if (const HMODULE kernelbase = GetModuleHandleW(L"kernelbase.dll"))
+		g_getProcForCaller = reinterpret_cast<GetProcForCallerFn>(GetProcAddress(kernelbase, "GetProcAddressForCaller"));
 	DetourAttach(&reinterpret_cast<PVOID&>(g_setFilter), reinterpret_cast<PVOID>(SetFilterHook));
 	DetourAttach(&reinterpret_cast<PVOID&>(g_getProc), reinterpret_cast<PVOID>(GetProcHook));
 }
