@@ -1583,8 +1583,46 @@ tournament bindings and terminal receipts, with no 2v2. The glue maps one onto t
 - Files: `src/sfxt/ui/EmberOnline.*`, `src/sfxt/RoomLink.*`, `src/sfxt/RoomOverlay.*`, `src/sfxt/lab/SfxtUiLab.cxx`,
   `src/sfxt/room/*` (ROOM's), `cmake/sfxt_27_room.cmake`, `tests/ui/*`, `tests/room/*`, two lines in
   `src/sfxt/OnlineLobby.*` (the room lines first, `Walking`).
-- Not yet: settings are kept for the session only (not written to disk); spectating in the UI (SFxT's room makes
-  every non-fighter a spectator, which the board shows as watching, but Ember's watch picture is not wired); chat.
+- Not yet: spectating in the UI (SFxT's room makes every non-fighter a spectator, which the board shows as watching,
+  but Ember's watch picture is not wired); chat. (Settings on disk: SETTINGS below.)
+#### SETTINGS: Ember UI settings on disk, the delay row on DELAY, the last room, no save yet (2026-11-10)
+
+- **File.** `<data dir>\ember-settings.json` (I11 `SFXT_DATA_DIR`, `%APPDATA%\sfxt` by default: one per Windows user),
+  `{"version": 1, "player": {...}, "lastRoom": "<code>"}`. `player` is SF4 Ember's `PlayerPreferences` under SF4
+  Ember's own keys, written and read with SF4 Ember's helpers from the submodule (`netplay/*Json.hxx`,
+  `RoomPreferences.hxx`, `ButtonLayoutJson.hxx`, `ControllerMappings.hxx`, `InputDelayPreference.hxx`): the display
+  name, the input delay (Auto or frames, Auto's style), Create's Public and room defaults, the controller interface's
+  prompts, layer, mappings and button layouts, the interface and room board layout, speech. Saved through SF4 Ember's
+  `json_file::Publish` (a new file, flushed, moved over the old one), on a writer thread of its own (newest wins), each
+  time the shell saves its settings, the room's delay row changes or a join is made. Read once when the room is first
+  used. A file that cannot be used (not JSON, no `version` or another one, a value of the wrong type or out of SF4
+  Ember's ranges, `PlayerPreferences::Valid`) gives the defaults, the log says why
+  (`settings: <file> not used: <why>; the defaults`) and the file is kept as `ember-settings.json.bad`. The first start
+  takes the Windows user name, as before. A failed save is logged (`settings: not saved: <why>`) and Settings say so.
+  SF4 Ember's `SettingsStore` (its `settings.json` launcher/overlay sections) is not used: its document is SF4
+  Ember's launcher's, and SFxT's launcher has no settings of its own.
+- **Delay.** Ready and the room's delay row (Table options, `ApplyDelay`) carry the player's choice to the room
+  (I12 `ready <delay>`: Auto 0, else the frames; SF4 Ember's fixed 0 plays at 1, the room's 0 being Auto). A room this
+  machine creates plays each fighter at their own delay (`room::DelayPolicy::Own`; Shared only when Create's defaults
+  say so: SF4 Ember's `roomDelayPolicy`, Create's row hidden), so the choice counts; before, every room was Auto. The
+  sidecar's DELAY takes it: `RoomInputDelay()` (Room.cxx) is the legacy room screen's choice, else
+  `roomlink::InputDelay()`, the running match's delay for this machine (`ember::MatchDelay`: Own its machine's choice,
+  Shared the highest fixed one, Auto 0), as `net::ChooseDelay`'s room choice under `SFXT_DELAY`. The table's Check
+  connection row is hidden (SFxT's room makes no recommendation; Select on the delay row changes nothing).
+- **Last room.** The last code joined (Join, a public room) is kept; Join opens with it in the box (SF4 Ember's room
+  link row: the player checks it and joins).
+- **No save yet (FIRST-START).** While `<Documents>\CAPCOM\SFTK\savedata\1000100010001000\save.dat` is missing (any
+  user's folder with `SFXT_SAVE_XUID=online`; Documents as the game sees it, the instance's with
+  `SFXT_DOCUMENTS=instance`), Create, Join and Public rooms wait and the room screen says to finish the game's first
+  start (`native::Inputs::blocked`, as the expiry does; looked at every 2 s until the save is there). A room opened at
+  boot (`SFXT_ROOM`) is not held. The log: `room: no save yet under <folder>: rooms wait for the first start`, then
+  `room: the game's save is there`.
+- **Files.** `src/sfxt/ui/EmberSettings.*`, `src/sfxt/FirstStart.hxx`, `cmake/sfxt_29_settings.cmake`,
+  `tests/ui/ember_settings_test.cxx`, `tests/ui/settings.cmake` (`SfxtEmberSettings`, unit); `src/sfxt/ui/EmberOnline.*`,
+  `src/sfxt/RoomLink.*`, one line in `src/sfxt/Room.cxx` (`RoomInputDelay`), the lab's screens `online-no-save`,
+  `join-last-room`, `settings-input-delay`, `room-delay-row` (`SfxtUiLab`, `tests/ui/ui_lab_test.ps1`).
+- **Not run:** the game. Not wired: the controller interface's rows that ask the runtime for a pad (pad setup,
+  capture) do nothing in SFxT (the game reads its own pads); what they save in the preferences is kept.
 #### HOOKS: the room enters the Endless lobby by direct game calls (2026-11-10; RE map `D:\sfxt-re\docs\LOBBY_HOOKS.md`)
 
 FLOW pressed through the main menu and the ONLINE BATTLE menu. HOOKS calls what those menus call underneath, from the
@@ -1640,8 +1678,9 @@ pad hook (C 0x7A5F80, after the game's update, the game thread), so no menu show
   instance past the first start: drive the save creation and the notices with `SFXT_PRESS`, or seed
   each instance from a save made once that way (RX3's recipe), never from a player's real save. The
   launcher/room screen should detect "no save yet" and tell the player to finish the first start
-  before going online. (UNLOCK did the harness part, the seed, and FLOW answering the first start; the guide's
-  list is `docs/guides/FIRST_START.md`, its shots are still to come.)
+  before going online. (UNLOCK did the harness part, the seed, and FLOW answering the first start; SETTINGS the room
+  screen's "no save yet"; the launcher has none; the guide's list is `docs/guides/FIRST_START.md`, its shots are
+  still to come.)
 - **SHOTS**: automated screenshots for the guides (the UI lab `SfxtUiLab --shot` for Ember screens, the
   game driven by `SFXT_PRESS` + `game-drive.ps1 shot` for in-game steps), reusing SF4 Ember's guide-shot
   pipeline (`src-guide-shots`, `ui_render_test`), regenerated in CI so the guide never goes stale.

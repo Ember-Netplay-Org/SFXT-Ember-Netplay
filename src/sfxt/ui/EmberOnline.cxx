@@ -1,5 +1,7 @@
 #include "EmberOnline.hxx"
+#include "EmberSettings.hxx"
 
+#include <common/InputDelay.hxx>
 #include <ui/MenuNavigation.hxx>
 
 #include <algorithm>
@@ -32,6 +34,14 @@ room::Pick SeatPick(int seat) {
 
 bool Offered(const int (&values)[3], int value) { return std::find(std::begin(values), std::end(values), value) != std::end(values); }
 bool Offered(const int (&values)[4], int value) { return std::find(std::begin(values), std::end(values), value) != std::end(values); }
+
+// A room this machine creates: the table's rules, and whose delay its fighters play at as Create's defaults say
+// (PlayerPreferences::roomDelayPolicy, Own unless the player chose Shared), so each player's delay row counts.
+room::Rules HostRules(const E::Rules& table, const room::Rules& current, E::DelayPolicy policy) {
+	room::Rules r = RoomRules(table, current);
+	r.delay = policy == E::DelayPolicy::Shared ? room::DelayPolicy::Shared : room::DelayPolicy::Own;
+	return r;
+}
 
 } // namespace
 
@@ -186,8 +196,34 @@ const std::vector<std::string>& HiddenRows() {
 		// and no kicks in SFxT's room yet.
 		"room-ultra", "ultra", "appearance", "fighter-options", "stage", "room-training", "copy-short", "room-chat", "room-show-chat", "room-hide-chat", "kick", "transfer-host",
 		"room-wired-only",
+		// The delay row stays (the player's choice, SETTINGS); SFxT's room runs no connection check to recommend one.
+		"check-connection",
 	};
 	return rows;
+}
+
+net::PlayerPreferences Ported(net::PlayerPreferences p) {
+	// No chat in SFxT's room yet, and no first-run welcome (the game has its own first start).
+	p.roomShowChat = false;
+	p.welcomed = true;
+	// A room holds six (D9).
+	p.roomCapacity = room::kMaxMembers;
+	return p;
+}
+
+int MatchDelay(const room::Match& match, int member) {
+	const auto mine = std::find_if(match.machines.begin(), match.machines.end(), [&](const room::Machine& m) { return m.member == member; });
+	if (mine == match.machines.end()) return 0;
+	switch (match.rules.delay) {
+	case room::DelayPolicy::Auto: return 0;
+	case room::DelayPolicy::Own: return mine->delay;
+	case room::DelayPolicy::Shared: {
+		int highest = 0;
+		for (const room::Machine& m : match.machines) highest = (std::max)(highest, m.delay);
+		return highest;
+	}
+	}
+	return 0;
 }
 
 Online::Online(native::Origin boot, std::string bootCode) : lifecycle_(boot, std::move(bootCode)) {
@@ -212,10 +248,8 @@ Online::Online(native::Origin boot, std::string bootCode) : lifecycle_(boot, std
 	preferences_.displayName = "Player";
 	// SFxT's portraits are not Ember's: the seats show none, and the room opens on its tables and members.
 	preferences_.roomCharacterPictures = false;
-	preferences_.roomShowChat = false;
-	preferences_.welcomed = true;
-	// A room holds six (D9), and its sets rotate (SFxT's room always rotates after a set).
-	preferences_.roomCapacity = room::kMaxMembers;
+	preferences_ = Ported(preferences_);
+	// Its sets rotate (SFxT's room always rotates after a set).
 	preferences_.tableRules.format = E::SetFormat::Ft1;
 	if (boot == native::Origin::Host || boot == native::Origin::Join || boot == native::Origin::Hub) opened_ = true;
 }
@@ -285,6 +319,11 @@ const sf4e::ui::ShellView& Online::View(const native::Inputs& in) {
 	v.preferences = preferences_;
 	v.preferences.roomShowChat = false; // SFxT's room has no chat yet
 	v.canEditPreferences = idle;
+	v.settingsError = settingsError_;
+	// The last room, on Join (Frame offers it as a link the player checks, then joins).
+	v.pendingJoinLink = joinOffer_;
+	v.pendingJoinSequence = joinOffers_;
+	v.pendingJoinDirect = false;
 	v.canOpenRoom = idle && life.canOpen;
 	v.error = !in.blocked.empty() ? in.blocked : closed_;
 	v.session = {};
@@ -306,6 +345,14 @@ const sf4e::ui::ShellView& Online::View(const native::Inputs& in) {
 	const E::Member* local = E::FindMember(v.room, v.room.localMember);
 	v.localSlot = local && local->table == 0 ? local->seat : -1;
 	v.canReady = state && state->phase == room::Phase::Lobby && state->SeatOf(client_->Self()) >= 0;
+	// The room's delay row: the player's choice (the settings' one), locked while this machine fights. SFxT measures no
+	// connection for a recommendation: its Auto is the sidecar's (DelayChoice.hxx).
+	const room::Member* me = state ? state->Find(client_->Self()) : nullptr;
+	const bool fighting = state && state->phase == room::Phase::Playing && state->match && state->match->Fights(client_->Self());
+	v.selectedDelay = preferences_.inputDelay;
+	v.delayLocked = fighting;
+	v.canApplyDelay = me && !fighting;
+	v.recommendedDelay = -1;
 	v.memberLatency.clear();
 	for (const EmberNetMember& m : in.members) {
 		if (in.seated && m.seat == in.self.seat) continue;
@@ -393,13 +440,28 @@ void Online::CarryRoom(const E::Action& action) {
 	}
 }
 
+void Online::ApplyDelay(int selected) {
+	// Select on the row takes the connection check's recommendation, which SFxT does not make (-1): nothing changes.
+	if (selected == sf4e::AutoInputDelayChoice) preferences_.autoInputDelay = true;
+	else if (selected >= sf4e::MinimumInputDelay && selected <= sf4e::MaximumInputDelay) {
+		preferences_.autoInputDelay = false;
+		preferences_.inputDelay = selected;
+	} else return;
+	Changed();
+	if (!client_) return;
+	// The room refuses a fighter's change while it plays (RoomModel.cxx SetReady); the next Ready carries it then.
+	if (const room::State* s = client_->Room())
+		if (const room::Member* me = s->Find(client_->Self()); me && s->SeatOf(me->id) >= 0)
+			client_->SetReady(me->ready, settings::RoomDelay(preferences_));
+}
+
 std::vector<native::Effect> Online::Carry(const ShellAction& a, const native::Inputs& in) {
 	std::vector<native::Effect> out;
 	const auto effect = [&](native::Effect e) { if (e.kind != native::Effect::Kind::None) out.push_back(std::move(e)); };
 	// In the order Ember's runtime reads a request (sf4e__NetplayRuntime__Room.cxx Classify).
 	if (a.identity.op != net::IdentityOp::None) { AnswerIdentity(a.identity); return out; }
 	if (a.tournament.op != net::tournament::Command::Op::None) { AnswerPublic(a.tournament, in, out); return out; }
-	if (a.roomSettings) { preferences_.CopyRoomSettings(a.preferences); return out; }
+	if (a.roomSettings) { preferences_.CopyRoomSettings(a.preferences); Changed(); return out; }
 	if (a.training != sf4e::TrainingEntry::None || a.leaveWatchedGame.Active() || a.discordAction != sf4e::discord::InviteAction::None ||
 	    a.previewSoundVolume >= 0 || a.replay.mode != sf4e::replay::Mode::None || a.shortInvitation ||
 	    a.padAction.kind != sf4e::gamepads::ControllerRequest::Kind::None || a.inputAction != sf4e::input::Action::None ||
@@ -409,10 +471,11 @@ std::vector<native::Effect> Online::Carry(const ShellAction& a, const native::In
 	switch (a.command.kind) {
 	case K::HostRoom: {
 		preferences_ = a.preferences;
+		Changed();
 		const native::Effect e = lifecycle_.Apply({ui::NativeAction::Kind::Host}, in);
 		if (e.kind == native::Effect::Kind::Host) {
 			Open(native::Origin::Host, in);
-			client_->SetRules(RoomRules(a.preferences.tableRules, client_->Room() ? client_->Room()->rules : room::Rules{}));
+			client_->SetRules(HostRules(a.preferences.tableRules, client_->Room() ? client_->Room()->rules : room::Rules{}, a.preferences.roomDelayPolicy));
 		}
 		effect(e);
 		return out;
@@ -422,7 +485,7 @@ std::vector<native::Effect> Online::Carry(const ShellAction& a, const native::In
 			const native::Effect e = lifecycle_.Apply({ui::NativeAction::Kind::Host}, in);
 			if (e.kind == native::Effect::Kind::Host) {
 				Open(native::Origin::Host, in);
-				client_->SetRules(RoomRules(a.preferences.publicTableRules, room::Rules{}));
+				client_->SetRules(HostRules(a.preferences.publicTableRules, room::Rules{}, a.preferences.roomDelayPolicy));
 				listWhenSeated_ = true;
 			}
 			effect(e);
@@ -430,7 +493,14 @@ std::vector<native::Effect> Online::Carry(const ShellAction& a, const native::In
 		}
 		ui::NativeAction join{ui::NativeAction::Kind::Join, a.command.invitation};
 		const native::Effect e = lifecycle_.Apply(join, in);
-		if (e.kind == native::Effect::Kind::Join) Open(native::Origin::Join, in);
+		if (e.kind == native::Effect::Kind::Join) {
+			Open(native::Origin::Join, in);
+			// The code as the room took it (NativeRoom trims it), for Join next time.
+			if (e.text.size() <= settings::kMaxRoomCode && e.text != lastCode_) {
+				lastCode_ = e.text;
+				Changed();
+			}
+		}
 		effect(e);
 		return out;
 	}
@@ -443,10 +513,12 @@ std::vector<native::Effect> Online::Carry(const ShellAction& a, const native::In
 	}
 	case K::Ready:
 	case K::Rematch:
-		if (client_) client_->SetReady(true, a.selectedDelay >= 0 ? (std::min)(a.selectedDelay, room::kMaxDelay) : 0);
+		// Ready carries the player's delay choice (Settings, or the room's delay row): Auto, or its frames.
+		if (client_) client_->SetReady(true, a.selectedDelay >= 0 ? (std::min)(a.selectedDelay, room::kMaxDelay) : settings::RoomDelay(preferences_));
 		return out;
+	case K::ApplyDelay: ApplyDelay(a.selectedDelay); return out;
 	case K::RoomAction: CarryRoom(a.roomAction); return out;
-	case K::SavePreferences: preferences_ = a.preferences; return out;
+	case K::SavePreferences: preferences_ = a.preferences; Changed(); return out;
 	default: return out;
 	}
 }
@@ -458,6 +530,15 @@ std::vector<native::Effect> Online::Frame(sf4e::ui::ApplicationShell& shell, con
 	if (showOnline_) {
 		showOnline_ = false;
 		if (nav.Screen() == "home") nav.Push("online");
+	}
+	// Join opens with the last room's code in its box, once each time it opens, for the player to check and join.
+	if (nav.Screen() != "join") joinOffered_ = false;
+	else if (!joinOffered_) {
+		joinOffered_ = true;
+		if (!lastCode_.empty() && !client_) {
+			joinOffer_ = lastCode_;
+			++joinOffers_;
+		}
 	}
 	const sf4e::ui::ShellView& v = View(in);
 	bool open = true;
