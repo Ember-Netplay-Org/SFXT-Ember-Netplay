@@ -208,8 +208,8 @@ Callers:
 | 5277 | `XUserSetContext(u, dwContextId, dwValue)` | **I.** Store per user. Return 0. | It is called before create (`0x7B17A0`: 0x800A, 0x800B, 2..6, 8, 0xC..0x10, 9, 0xA), on QoS open (`0x7AFE00`: 9) and for presence (`0x804F60`: 0x8001). The host's stored values must appear in search results (decision 7). |
 | 5276 | `XUserSetProperty(u, dwPropertyId, cbValue, pvValue)` | **I.** Store per user. Return 0. | All calls pass 4-byte values: 0x10000001 version (`atol` of a build string = 444020209 on both builds), 0x10000002 region, 0x10000003 packed bytes, 0x10000019, 0x1000001C. |
 | 5260 | `XShowSigninUI` | I (§10b: 0, as the stub) | Only reached when not signed in. |
-| 5264 | `XUserAreUsersFriends` | I (§10b: `0x4DD`, no write, as the stub) | The callers initialise the BOOL to 0, so "not friends" is safe. |
-| 5314 | `XUserMuteListQuery` | I (§10b: 0 without writing, as the stub) | The callers initialise to 0, so "not muted" is safe. |
+| 5264 | `XUserAreUsersFriends` | I (BETA3: 0, `*pfResult` TRUE when every XUID is another member of the room; overlapped completes at once) | As a signed-in LIVE user answers; Beta 1/2 answered `0x4DD` (not logged on), as the stub. |
+| 5314 | `XUserMuteListQuery` | I (BETA3: 0, `*pfOnMuteList` FALSE written) | Nobody is muted. |
 | 5312 | `XFriendsCreateEnumerator` | I (§10b) | Handle −1 and 0, as the stub; XEnumerate(−1) then answers 18. Friend lists are empty. |
 | 5315 | `XInviteGetAcceptedInfo(u, XINVITE_INFO*)` | **S** now (forward = `1`, failure). **I later**: an Ember room join can arrive as an invite (section 9). | `0x5D0CA0` (C:`0x5D07C0`) needs a return of 0, `dwTitleID == 0x43430FA5` and `hostInfo`. |
 | 5331 | `XUserReadProfileSettings` | I (§10b) | Region 0x10040005 reads as 0 under the stub, under XLLN (file missing) and under Ember (the id with a zero int32). Region is then property 0x10000002 = table miss = 0, on every peer. |
@@ -655,14 +655,14 @@ calls: it reads and writes no file, so there is nothing besides buffers to compa
 | 5216 | XShowKeyboardUI | 0x5D0550 (wants 997) | 0, nothing written | the same | same |
 | 5252 | XShowGamerCardUI | 0x5CC6E0 | 0 | 0 | same |
 | 5260 | XShowSigninUI | 0x5CDEE0 (not signed in only) | 0 | 0 | same |
-| 5264 | XUserAreUsersFriends | 0x537640, 0x7B9DB0, 0x7BA250 (start from FALSE) | 0x4DD, nothing written | the same | same |
+| 5264 | XUserAreUsersFriends | 0x537640, 0x7B9DB0, 0x7BA250 (start from FALSE) | 0x4DD, nothing written | 0, room members TRUE (BETA3) | fixed |
 | 5278 | XUserWriteAchievements | 0x5D0C00, every frame while some are queued | 0, XOVERLAPPED untouched | the same (one log line) | same |
 | 5280 | XUserCreateAchievementEnumerator | 0x5D0F40, 0x5D1060 ("fail!", then XCloseHandle(−1)) | 1, `*pcb = 0`, handle −1 | the same | same |
 | 5281 | XUserReadStats | 0x7AD500 (wants 122) | 0, `*pcb = 4`, `dwNumViews = 0` | the same | same |
 | 5284 | XUserCreateStatsEnumeratorByRank | 0x7AD720 | 1, `*pcb = 0`, handle −1 | the same | same |
 | 5286 | XUserCreateStatsEnumeratorByXuid | 0x7AD5C0 | 1, handle −1 (`*pcb` untouched) | the same | same |
 | 5312 | XFriendsCreateEnumerator | 0x7AE7C0 (then XEnumerate, wants 997) | 0, handle −1 | the same | same |
-| 5314 | XUserMuteListQuery | 0x536B80, 0x537530 (start from FALSE) | 0, nothing written | the same | same |
+| 5314 | XUserMuteListQuery | 0x536B80, 0x537530 (start from FALSE) | 0, nothing written | 0, FALSE written | same for the game |
 | 5331 | XUserReadProfileSettings | the region 0x7A86E0: size, then nData at `pSettings + 32` | 122 and 0x800 when `*pcb < 0x800`; then 2040 zeroed "settings" | 122 and `8 + 40n`; then the n ids asked, each XSOURCE_DEFAULT with a zero of its type | same for the game (the region reads 0) |
 | 5365 / 5367 / 5372 | XShowMarketplaceUI / XContentGetMarketplaceCounts / XMarketplaceCreateOfferEnumerator | the offline DLC store 0x9E2FD0, 0x5CD120 (wants 997), 0x5CD010 | 1 | 1 | same |
 | 5376 | XMarketplaceCreateOfferEnumeratorByOffering | 0x5CD080, 0x5CD400 | 0, no handle written, **`ret 0`** (6 arguments left on the stack) | 1, `ret 0x18` | **fixed** (the store's failure path, state 3, instead of a broken stack) |

@@ -32,12 +32,11 @@ void PendingBeforeSeat() {
 	XNetPeer peer(hub, 0x0009E2E000000001ull, "E2E-1");
 	XNADDR x{};
 	std::memset(&x, 0xCC, sizeof x);
-	const XNADDR untouched = x;
-	// No link yet, then a link with no SEAT delivered: PENDING both times, and the caller's XNADDR is left alone.
+	// No link yet, then a link with no SEAT delivered: PENDING both times, with the identity XNADDR written (BETA3).
 	CHECK_EQ(peer.As([&] { return api::XNetGetTitleXnAddr(&x); }), kXnAddrPending);
 	peer.Start();
 	CHECK_EQ(peer.As([&] { return api::XNetGetTitleXnAddr(&x); }), kXnAddrPending);
-	CHECK(x == untouched);
+	CHECK(x == IdentityXnAddr(0x0009E2E000000001ull));
 	hub.Pump();
 	CHECK_EQ(peer.As([&] { return api::XNetGetTitleXnAddr(&x); }), kTitleXnAddrFlags);
 	CHECK_EQ(kTitleXnAddrFlags, 0x66u);
@@ -234,10 +233,44 @@ void FixedAnswers() {
 	CHECK_EQ(api::XNetInAddrToString(mixed, nullptr, 16), WSAEFAULT);
 }
 
+// BETA3: a player's game boots before any room and reads its XNADDR then (PENDING); its session keeps that one in its
+// own member record (C 0x7B92A0), and a host sends it to each guest (C 0x7B49E0), whose XNetXnAddrToInAddr must find
+// the host in it. Beta 2 left the record empty (0.0.0.0, 10022: the guest's join stalled). The e2e games boot inside the
+// room, so they never read a pending address: this is the players' order.
+void BootBeforeTheRoom() {
+	FakeHub hub(12);
+	XNetPeer host(hub, 0x00090235FAA7A6F6ull, "Waldo");
+	XNetPeer guest(hub, 0x0009EECCDE133993ull, "batic");
+	XNADDR atBoot{};
+	CHECK_EQ(host.As([&] { return api::XNetGetTitleXnAddr(&atBoot); }), kXnAddrPending);
+	CHECK(atBoot == IdentityXnAddr(0x00090235FAA7A6F6ull));
+	CHECK(!DecodeMemberInAddr(atBoot.ina)); // never an I1 address
+	CHECK(DecodeIdentityXnAddr(atBoot) && *DecodeIdentityXnAddr(atBoot) == 0x00090235FAA7A6F6ull);
+	CHECK(!DecodeIdentityXnAddr(XNADDR{}));
+	// The room comes later: the host's seat, then the guest's.
+	host.Start();
+	hub.Pump();
+	guest.Start();
+	hub.Pump();
+	XNADDR seated{};
+	CHECK_EQ(host.As([&] { return api::XNetGetTitleXnAddr(&seated); }), kTitleXnAddrFlags);
+	IN_ADDR viaSeat{}, viaBoot{};
+	CHECK_EQ(guest.As([&] { return api::XNetXnAddrToInAddr(&seated, nullptr, &viaSeat); }), 0);
+	CHECK_EQ(guest.As([&] { return api::XNetXnAddrToInAddr(&atBoot, nullptr, &viaBoot); }), 0);
+	CHECK(viaBoot.S_un.S_addr == viaSeat.S_un.S_addr);
+	CHECK(viaBoot.S_un.S_addr == seated.ina.S_un.S_addr);
+	// A stranger's identity, and the empty record, still fail as before.
+	const XNADDR stranger = IdentityXnAddr(0x0009000012345678ull);
+	IN_ADDR none{};
+	CHECK_EQ(guest.As([&] { return api::XNetXnAddrToInAddr(&stranger, nullptr, &none); }), WSAEINVAL);
+	const XNADDR empty{};
+	CHECK_EQ(guest.As([&] { return api::XNetXnAddrToInAddr(&empty, nullptr, &none); }), WSAEINVAL);
+}
 } // namespace
 
 int main() {
 	PendingBeforeSeat();
+	BootBeforeTheRoom();
 	OneAddressPerMember();
 	RejoinIsLost();
 	FixedAnswers();

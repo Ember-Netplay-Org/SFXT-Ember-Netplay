@@ -94,11 +94,11 @@ std::vector<ui::Action> Draw(const ui::RoomView& view, const std::vector<std::st
 void DrawNative() { roomlink::Frame(); }
 
 // A curtain is opaque: the game's online menus under it (the Endless lobby, its select) never show through Ember's
-// translucent panels.
-void DrawCurtain() {
+// translucent panels. With `input` it is the room board open over the lobby (ui/Cursor.hxx EmberScreens).
+void DrawCurtain(bool input) {
     const ImGuiIO& io = ImGui::GetIO();
     ImGui::GetBackgroundDrawList()->AddRectFilled({0, 0}, io.DisplaySize, IM_COL32(16, 10, 10, 255));
-    roomlink::FrameCurtain();
+    roomlink::FrameCurtain(input);
 }
 
 void Release() {
