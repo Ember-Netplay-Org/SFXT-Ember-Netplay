@@ -54,6 +54,10 @@ bool FormTeam(void* lobbyEvent, uint32_t partner, std::string& why);
 // The shown message box's Confirm (C 0x9DDA90 with button 2, as its pad poll calls it on the pad's 0x40), only when the
 // box with this handle is up and reads the pads.
 bool ConfirmBox(uint32_t handle, std::string& why);
+// The shown Yes/No box answered Yes as its Yes button does (2V2-FIX): its answer (+0x54) 0, then its close (C 0x9DF830),
+// whatever its default button is, only when the box with this handle is up, reads the pads and has no answer yet. A
+// team request box (NOB_0209) defaults to No, so the pad's Confirm refuses the team.
+bool AnswerYes(uint32_t handle, std::string& why);
 // The host: that player to the back of the lobby's queue (C 0xADCB70, as the Ready countdown sends it).
 bool Requeue(void* lobbyEvent, uint32_t player, std::string& why);
 

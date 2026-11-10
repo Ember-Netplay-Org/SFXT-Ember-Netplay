@@ -55,6 +55,7 @@
 #include "net/SoundStubs.hxx"
 #include "net/StartGate.hxx"
 #include "OnlineBattle.hxx"
+#include "LobbyPairing.hxx"
 #include "OnlineLobby.hxx"
 #include "Sfxt.hxx"
 #include "patch/Redirect.hxx"
@@ -2356,9 +2357,19 @@ std::optional<net::CancelReason> OpenOnlineSession(const net::BattlePlan& plan) 
 	const int members = EmberNetClient::Get().Members(list, static_cast<int>(std::size(list)));
 	online::LogGgpoStart(g_online.number, members, machines, plan.spectators, g_netDelay);
 	// ROOM-BATTLE: the room's match is this battle when its fighters are the plan's (RoomLink, room/RoomBattle.hxx).
+	// The game's sides of the slots (2V2-FIX): from the matchup the battle was built from (1 or 2 slots a side).
 	std::vector<room::PlannedMachine> planned;
-	for (const net::PlanMachine& m : plan.machines) planned.push_back({m.seat, m.mask});
-	roomlink::BattlePlanned(g_online.number, planned);
+	uint32_t slots = 0;
+	for (const net::PlanMachine& m : plan.machines) {
+		planned.push_back({m.seat, m.mask});
+		slots |= m.mask;
+	}
+	const std::optional<std::array<uint32_t, 4>> matchup = lobby::BattleMatchup();
+	const int side0Slots = room::Side0Slots(slots, matchup ? &*matchup : nullptr);
+	const std::string matchupText = matchup ? lobby::DescribeMatchup(*matchup) : std::string("none");
+	Log("netplay: online battle %d: slots 0x%x, the game's side 0 is the first %d (0 unknown; the lobby's matchup %s)", g_online.number,
+	    slots, side0Slots, matchupText.c_str());
+	roomlink::BattlePlanned(g_online.number, planned, side0Slots);
 	return std::nullopt;
 }
 

@@ -286,10 +286,19 @@ The battle plan (`PL` SlotMap):
     <matchup> -> the room's <matchup>` | `... stands (<why>)` · `lobby: pairing: the lobby's matchup is the room's
     <matchup>` · `lobby: pairing: the lobby's matchup <m> is not the room's <m>: player <id8> to the back of the queue, so
     the queue fill runs again` · `lobby: pairing: Form Team with seat <s> (player <id8>), the room's partner` · `lobby:
-    pairing: Form Team (LobbyEvent IListener vf10, ...) -> <r> ...` · `lobby: pairing: Confirm on the team box (handle
-    0x<h>, press <n>): <why>` · `lobby: pairing: team with seat <s> (player <id8>) formed` · `lobby: pairing: the lobby's
+    pairing: Form Team (LobbyEvent IListener vf10, ...) -> <r> ...` · `lobby: pairing: Yes on the team box (handle 0x<h>,
+    try <n>): the room's point (seat <s>, player <id8>) asks for this team (the box's default: Yes|No|unread)` · `lobby:
+    pairing: Yes on the box (handle 0x<h>, type 0x<t>, default button <d>): answer +0x54 = 0, close C 0x9DF830 (state
+    <n>)` · `lobby: pairing: the team request was refused (ID_DLG_NOB_0208, refusal <n>): seat <s> (player <id8>) answered
+    No (msg 9 with -1, 0xAA9CB0...)|left the lobby (0xAA9D60)` · `lobby: pairing: OK on the team box (handle 0x<h>, press <n>): the request was not taken` ·
+    `lobby: pairing: the team box (handle 0x<h>) is still up after 3 tries: left to the player` · `lobby: pairing:
+    FAILED: seat <s> (player <id8>) refused the team <n> times: the 2v2 cannot start ...` (the third refusal) ·
+    `lobby: pairing: FAILED: Yes to the room's point (seat <s>, player <id8>) 10 s ago and still no team ...` · `lobby: pairing: team with seat <s> (player <id8>) formed` · `lobby: pairing: the lobby's
     matchup <m> is the room's two teams: Ready`; a matchup is `{<id8>|-,<id8>|-} vs {<id8>|-,<id8>|-}`. The room's start:
-    `room: match <n> starts (1v1|2v2, <k> machines, <w> watching)`
+    `room: match <n> starts (1v1|2v2, <k> machines, <w> watching): fighters <seats>, watchers <seats>|-`;
+    the first match of a room with `SFXT_ROOM_MEMBERS=<n>` (I11, 2V2-FIX: the e2e harness sets the instance count) waits
+    for seats 0..n-1 to be up and in the room: `room: settled: the <n> members the room expects are in it, after <s> s` or,
+    after 60 s, `room: not settled after 60 s: starting without seat(s) <seats> (expected <n> members, SFXT_ROOM_MEMBERS)`
   - computer rank (FLOW): `online: computer rank <old> -> <new> (not benchmarked|SFXT_BENCH_RANK)`
   - notices (UNLOCK, `NOTICES.md`): `dialog: <id>` for every dialog the game opens (with or without fast boot) ·
     `menu: the main menu takes input, <x> s after the start (dialogs since the last main menu: <ids>|none)` ·
@@ -348,6 +357,7 @@ The battle plan (`PL` SlotMap):
 | `SFXT_LOBBY` | `hooks` | sidecar (HOOKS, 2026-11-10): how a seated room member enters the room host's Endless lobby once `SFXT_AUTO_LOBBY` takes it there. `hooks` (unset, or any value but `flow`): direct game calls, no menu presses (the host's create and root launch, a guest's invite: `LobbyHooks.hxx`), the room's Ready through the session's own vf26; each falls back to FLOW's walk while the main menu is still up. `flow`: FLOW's walk through the menus and the lobby menu's Ready, as before, for the real runs to compare. A build without the HOOKS addresses walks. To be removed once the runs prove the hooks |
 | `SFXT_TRACE_CREATE` | unset | sidecar (HOOKS): a value other than empty or `0` detours Game_XLive vf2 (C 0x7BC340) and logs every create's 84-byte criteria, hex and the known fields (`lobby: trace: Game_XLive vf2 create (the game's\|hooks, this <p>): <hex> \| ranked .. max <m> private <p>`), the menu's own create included; with `SFXT_LOBBY=flow` (the `lobby-pc` scenario) that settles LOBBY_HOOKS open question 1 |
 | `SFXT_ROOM_AUTO_READY` | unset | sidecar (ROOM-BATTLE): a value other than 0 makes this machine's seat in the Ember room Ready whenever the room waits in its lobby (after each match too), so the room's host starts every next match by itself; the e2e room scenarios (testpc-2/3/4) set it. A player readies on the room board instead |
+| `SFXT_ROOM_MEMBERS` | unset | sidecar (2V2-FIX, 2026-11-10): `<n>` (2..kMaxMembers): a boot room this machine hosts starts its first match only once seats 0..n-1 are up on the bridge and in the room, or 60 s after it opened (then without the missing ones, logged). The e2e harness sets it to the instance count. Unset: as before (only members already up are waited for) |
 | `SFXT_LOBBY_PAIRING` | 1 | sidecar (2V2, 2026-11-10): `0` leaves the Endless lobby's pairing to the game's queue (no `lobby player` line, no queue fill detour, no Form Team; the room's Ready alone picks the pair, as ROOM-BATTLE did). Any other value or unset: the room pairs it (`LobbyPairing.hxx`), on a build with the 2V2 columns |
 | `SFXT_ROOM_MODE` | unset | sidecar (2V2): `2v2` makes a boot room (SFXT_ROOM) this machine hosts a 2v2 table from its start; the e2e scenario testpc-4-2v2 sets it. A room the player creates takes the Create panel's rules |
 | `SFXT_BOT_IDLE` | unset | sidecar (2V2, e2e): a comma list of this machine's online battle numbers in which its bot (SFXT_BOT) stands still, so its fighter loses them (`net/BotIdle.hxx`); the scenario testpc-3-challenger sets it per seat (matrix `envBySeat`) |
@@ -1699,7 +1709,7 @@ The game's Endless lobby decides who fights: its host pairs the first two units 
 member, or a member and its partner whose record follows it) into a matchup u32[4] (side 1 point, partner, side 2
 point, partner), sends it (ch05 msg 12) and starts the battle once every matched player is Ready (C 0xBAD380). The
 stage select gives each matched player a Battle::Setting record in matchup order (C 0xAA5240, a lone side padded only
-in pair play), which is the director's slot order: four humans are slots 0..3, side = slot / 2 (`room::SideOfSlot`).
+in pair play), which is the director's slot order: four humans are slots 0..3. 2V2-FIX: a side has one slot per id of its side in the battle's matchup (1v1 1+1, 2v2 2+2, a team against a solo 2+1 or 1+2, LOBBY_HOOKS §11.1), so `room::SideOfSlot(slot, side0Slots)` takes side 0's count from the matchup (`room::Side0Slots`, `lobby::BattleMatchup`; logged `netplay: online battle <n>: slots 0x<m>, the game's side 0 is the first <k> ...`); three slots and no matchup fail the room's match. The GGPO player set already follows the record count (the director's D+0x4C humans; SlotMap takes three one-slot machines).
 - **The room's pair (1v1 and 2v2).** Every member says its player id in the lobby's session (I8 `lobby player`). On the
   room's host (seat 0, the lobby's host) the queue fill is detoured: the game's own runs, then the room's matchup
   (`lobby::Pairing::Wanted`: the room's P1/P2, 2v2 P1+P3/P2+P4, by those ids) takes its place when the room runs a
@@ -1714,9 +1724,12 @@ in pair play), which is the director's slot order: four humans are slots 0..3, s
 - **2v2.** The room's mode is 2v2 (`room::Rules::teams`, P1&P3 vs P2&P4). The host's matchup starts with the two points
   alone, so each point is a competitor with its side alone, which Form Team requires (C 0xAA8F30: the asker in the
   matchup alone on its side, the partner not in it, in the lobby, not busy, in no team). Each point calls the lobby
-  menu's Form Team (its IListener vf10) with its partner; the partner's machine Confirms the request box (NOB_0209,
-  Yes/No with a name, 0x809) as a player would (C 0x9DDA90 button 2, what the box's pad poll calls on 0x40), once it has
-  been idle 500 ms and only when the asker is the room's point; a point Confirms a refusal's OK box. The team formed
+  menu's Form Team (its IListener vf10) with its partner; the partner's machine answers the request box (NOB_0209,
+  Yes/No with a name, 0x809) Yes as its Yes button does (2V2-FIX: the window's answer +0x54 = 0, then its close C
+  0x9DF830, calls::AnswerYes; not the pad's Confirm: the box's default is No, and every Confirm of the first runs
+  refused the team), once it has been idle 500 ms and only when the asker is the room's point; a Yes that cannot be made
+  leaves the box to the player. A point Confirms a refusal's OK box, says each refusal, and from the third says that the
+  2v2 cannot start (it keeps asking every 5 s); a partner whose Yes brings no team in 10 s says so once. The team formed
   (msg 9: both records' partner and team number, one record moved beside the other by 0x4155D0) runs the fill, which now gives that side's partner.
   No fighter is Ready until the lobby's matchup is the room's two teams (`Pairing::ReadyAllowed`), so the lobby never
   starts the points alone. The battle plan (PL SlotMap) then has four machines with one slot each; `RoomBattle` fails a
@@ -1734,7 +1747,7 @@ in pair play), which is the director's slot order: four humans are slots 0..3, s
   expectations; tests `tests/sidecar/lobby_pairing_test.cxx`, `tests/room/room_battle_test.cxx`,
   `tests/ui/ember_online_test.cxx`.
 - **Not run:** the game (the test PC and the Deck come in the next step). Static only: every address in ADDRESSES.md
-  "2V2". Unknown until the runs: that NOB_0209's default button is Yes (a Yes/No box's is: SRG_0102), that a team formed
+  "2V2". Unknown until the runs: ~~that NOB_0209's default button is Yes~~ (it is No: the runs of 2026-11-10, 2V2-FIX), that a team formed
   in the lobby (msg 9) is what the stage select's team info and the battle take as the team (Setting +0x18, the
   `SendTeamInfo` post), that the host's own requeue reaches its own handler (the countdown relies on it), the lobby's
   behaviour when a matched point's team request crosses the Ready countdown, and U12 (one of the four drops).

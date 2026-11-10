@@ -40,11 +40,17 @@ struct PlannedMachine {
 };
 
 
-// The game's side (0 or 1, as OnlineBattleLog's Winner) of a director slot, given every human slot of the battle (the
-// plan's masks together). The game's online 1v1 battle has two slots, one per side (each human plays both fighters
-// of its team: bslots 1 and 2, test PC run 20261109-2340-room-battle r1); with four, slots 0-1 are side 0 and 2-3 side 1
-// as the room's (Match.cxx's select order; 2v2 not run yet).
-int SideOfSlot(int slot, std::uint32_t slots);
+// The game's sides (0 or 1, as OnlineBattleLog's Winner) of the director's slots (2V2-FIX, LOBBY_HOOKS §11.1): slot j
+// is Battle::Setting record j, and InitSetting (C 0xA9A2D0) gives each side one record per id in the battle's matchup
+// (root +0xE8, the lobby's u32[4]: side 0 {point, partner}, side 1 {point, partner}), 1 or 2 per side independently. So
+// side 0 is the first `side0Slots` slots and side 1 the rest: 1v1 (1,1), 2v2 (2,2), a team against a solo (2,1) or
+// (1,2), which the Endless lobby pairs natively. A solo plays both of its characters on its one slot.
+int SideOfSlot(int slot, int side0Slots);
+// Side 0's slot count: from the battle's matchup when one is known (kNoLobbyPlayer empty) and its ids count every human
+// slot of the battle (the plan's masks together); else from the slot count when it says it (2: 1v1, 4: 2v2); else 0,
+// unknown (three slots and no matchup: the solo may be on either side).
+constexpr std::uint32_t kNoLobbyPlayer = 0xFFFFFFFFu;
+int Side0Slots(std::uint32_t slots, const std::array<std::uint32_t, 4>* matchup);
 
 // 2V2: the match's members in the order of the game lobby's matchup (side 1 point, side 1 partner, side 2 point, side
 // 2 partner; LobbyPairing.hxx): 1v1 P1 at 0 and P2 at 2 (each plays both of its team's fighters, 1 and 3 empty), 2v2
@@ -64,6 +70,7 @@ struct BattleReport {
 constexpr const char* kWhyNoBattle = "no battle came within 4 minutes";
 constexpr const char* kWhyOtherFighters = "the game paired other fighters";
 constexpr const char* kWhyOtherTeams = "the game paired other teams";
+constexpr const char* kWhySidesUnknown = "the game's sides are unknown (three slots and no matchup)";
 
 class RoomBattle {
 public:
@@ -83,9 +90,9 @@ public:
 	// A member's `lobby here` / `lobby away` line, and a member whose seat went down.
 	void OnMemberLobby(int seat, bool here);
 	void OnMemberGone(int seat);
-	// The online battle: its plan decided (a ready plan's machines), its end (the rounds-won side as
-	// OnlineBattleLog's Winner: 0 the slots 0-1, 1 the slots 2-3, -1 a draw), or its cancel (why, as the HUD says it).
-	void OnBattlePlan(int battle, const std::vector<PlannedMachine>& machines);
+	// The online battle: its plan decided (a ready plan's machines, and side 0's slot count, Side0Slots; 0 unknown), its
+	// end (the rounds-won side as OnlineBattleLog's Winner, -1 a draw), or its cancel (why, as the HUD says it).
+	void OnBattlePlan(int battle, const std::vector<PlannedMachine>& machines, int side0Slots = 0);
 	void OnBattleOver(int battle, int winnerSide);
 	void OnBattleCancelled(int battle, const std::string& why);
 	// The budgets (any frequent caller).
@@ -125,7 +132,7 @@ private:
 	bool reported_ = false, lobbyOpen_ = false;
 	int battle_ = 0;            // the match's battle (its I10 number), 0 until it planned
 	int lastBattle_ = 0;        // the newest battle this machine has seen planned
-	std::array<int, 2> sideSeat_{kNoMember, kNoMember}; // the plan's owner of the game's slots 0-1 and 2-3
+	std::array<int, 2> sideSeat_{kNoMember, kNoMember}; // a plan owner of a slot of the game's side 0 and of side 1
 	std::array<bool, kMaxMembers> here_{};
 	std::vector<int> roomMembers_;
 	std::optional<BattleReport> report_;

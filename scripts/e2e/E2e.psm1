@@ -49,6 +49,8 @@ function Get-E2eInstanceEnv {
         SFXT_INSTANCE = "$Instance"
         SFXT_NAME = "E2E-$Instance"
         SFXT_BRIDGE_PORT = "$(Get-E2ePortBase $Matrix $Instance)"
+        # 2V2-FIX: the room expects every instance (seats 0..n-1); its host starts the first match once they are in it.
+        SFXT_ROOM_MEMBERS = "$(@($Scenario.roles).Count)"
     }
     if ($Scenario.transport -eq 'hub') {
         # D7: one hub for every instance on this PC; it seats each one where asked, so seat = instance.

@@ -40,8 +40,9 @@ bool Curtain();
 bool LobbyFrame(bool open);
 // A member said it is on the lobby screen or left it (`lobby here` / `lobby away`), or its seat went down (false).
 void MemberLobby(int seat, bool here);
-// The online battle: its decided plan's machines (seat, slot mask), its end (OnlineBattleLog's Winner), its cancel.
-void BattlePlanned(int battle, const std::vector<room::PlannedMachine>& machines);
+// The online battle: its decided plan's machines (seat, slot mask) and side 0's slot count (room::Side0Slots, 0
+// unknown), its end (OnlineBattleLog's Winner), its cancel.
+void BattlePlanned(int battle, const std::vector<room::PlannedMachine>& machines, int side0Slots);
 void BattleOver(int battle, int winnerSide);
 void BattleCancelled(int battle, const std::string& why);
 // This machine's fighters in the room's running match, in its slot order (empty when it does not fight in one).
