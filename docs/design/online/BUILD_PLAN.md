@@ -1705,7 +1705,7 @@ The game's Endless lobby decides who fights: its host pairs the first two units 
 member, or a member and its partner whose record follows it) into a matchup u32[4] (side 1 point, partner, side 2
 point, partner), sends it (ch05 msg 12) and starts the battle once every matched player is Ready (C 0xBAD380). The
 stage select gives each matched player a Battle::Setting record in matchup order (C 0xAA5240, a lone side padded only
-in pair play), which is the director's slot order: four humans are slots 0..3, side = slot / 2 (`room::SideOfSlot`).
+in pair play), which is the director's slot order: four humans are slots 0..3. 2V2-FIX: a side has one slot per id of its side in the battle's matchup (1v1 1+1, 2v2 2+2, a team against a solo 2+1 or 1+2, LOBBY_HOOKS §11.1), so `room::SideOfSlot(slot, side0Slots)` takes side 0's count from the matchup (`room::Side0Slots`, `lobby::BattleMatchup`; logged `netplay: online battle <n>: slots 0x<m>, the game's side 0 is the first <k> ...`); three slots and no matchup fail the room's match. The GGPO player set already follows the record count (the director's D+0x4C humans; SlotMap takes three one-slot machines).
 - **The room's pair (1v1 and 2v2).** Every member says its player id in the lobby's session (I8 `lobby player`). On the
   room's host (seat 0, the lobby's host) the queue fill is detoured: the game's own runs, then the room's matchup
   (`lobby::Pairing::Wanted`: the room's P1/P2, 2v2 P1+P3/P2+P4, by those ids) takes its place when the room runs a

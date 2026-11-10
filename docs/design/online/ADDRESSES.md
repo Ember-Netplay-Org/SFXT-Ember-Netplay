@@ -142,7 +142,7 @@ matchup (the host's, by msg 12), +0x8F0 the model's weak_ptr.
 `*(v37 + v15 + 60) = ...; v15 += 96`); a side with one player skips a record only when its team flag (`v22[1]`, the
 SendTeamInfo data at +0x8C4) or the Setting's +0x18 is set (pair play). So 1v1 has records 0 (side 1) and 1 (side 2),
 the online battle's two slots the runs saw (bslots 1 and 2), and four humans have 0..3 = side 1 point, partner, side 2
-point, partner: side = slot / 2 (`room::SideOfSlot`). That the director's slot i is Setting record i is from BATTLE_INPUT
+point, partner. ~~side = slot / 2~~ (2V2-FIX, LOBBY_HOOKS §11.1: InitSetting 0xA9A2D0 gives each side one record per id in the matchup, 1 or 2 independently, so a team against a solo has three slots and the solo may be slot 0): `room::Side0Slots` takes side 0's slot count from the battle's matchup (the lobby's +0x8E0, `lobby::BattleMatchup`) and `room::SideOfSlot(slot, side0Slots)` is `slot < side0Slots ? 0 : 1`; three slots with no matchup fail the room's match (`the game's sides are unknown`). That the director's slot i is Setting record i is from BATTLE_INPUT
 §1 (the slot count is the Request's player vector) and the 1v1 runs; for four, a **guess** until testpc-4-2v2.
 
 **The queue rule** (U8, D): the fill pairs the first two units; the battle's loser goes to the back (0xA9A790: the side

@@ -184,6 +184,9 @@ bool g_pairingOn; // the build has the 2V2 columns and SFXT_LOBBY_PAIRING is not
 std::atomic<uint32_t> g_ownPlayer{kNoPlayer};
 uint32_t g_playerSaid = kNoPlayer;
 unsigned g_playerTold;
+// The newest matchup of the running lobby (LobbyEvent +0x8E0, the host's as sent; with g_pairLock held): the battle's,
+// once it starts from this lobby (BattleMatchup).
+std::optional<Matchup> g_lobbyMatchup;
 
 void LogPairingNotes() {
 	for (const std::string& note : g_pairing.TakeNotes()) Log("%s", note.c_str());
@@ -312,6 +315,7 @@ bool PairingFrame(BYTE* lobbyEvent) {
 	bool ready = true;
 	{
 		std::lock_guard<std::mutex> hold(g_pairLock);
+		if (view.running) g_lobbyMatchup = view.matchup;
 		UpdateLineupLocked();
 		g_pairing.TakeOwnChanged(view.self);
 		action = g_pairing.Frame(view, GetTickCount());
@@ -529,6 +533,12 @@ void OnLine(int seat, const std::string& line) {
 	std::lock_guard<std::mutex> hold(g_lock);
 	g_flow.OnLine(seat, line);
 	LogNotes();
+}
+
+std::optional<std::array<uint32_t, 4>> BattleMatchup() {
+	std::lock_guard<std::mutex> hold(g_pairLock);
+	if (!g_lobbyMatchup) return std::nullopt;
+	return std::array<uint32_t, 4>(*g_lobbyMatchup);
 }
 
 } // namespace sfxt::lobby

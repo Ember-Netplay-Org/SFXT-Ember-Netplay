@@ -1,6 +1,8 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
 
 #include "LobbyFlow.hxx"
@@ -39,5 +41,9 @@ const Row* SwapRow(const char* state, const char* kind, const char* message);
 void Pump();
 // A line the battle's pump read (Sidecar.cxx PumpEmberNet): the lobby's share of it.
 void OnLine(int seat, const std::string& line);
+// 2V2-FIX: the newest matchup of the Endless lobby this machine ran (LobbyEvent +0x8E0: side 0 {point, partner}, side
+// 1 {point, partner}, 0xFFFFFFFF empty), the one its next battle is built from (root +0xE8, LOBBY_HOOKS §11.1);
+// nothing before a lobby ran with the pairing on (SFXT_LOBBY_PAIRING, the 2V2 columns).
+std::optional<std::array<uint32_t, 4>> BattleMatchup();
 
 } // namespace sfxt::lobby
