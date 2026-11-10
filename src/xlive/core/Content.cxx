@@ -144,6 +144,14 @@ std::wstring InstalledContentRoot() {
 	dir.resize(dir.find_last_of(L"\\/") == std::wstring::npos ? 0 : dir.find_last_of(L"\\/"));
 	wchar_t title[16];
 	std::swprintf(title, std::size(title), L"%08X", kTitleId);
+	// SFXT_DLC_DIR (the drop-in's and the launcher's <Ember folder>\dlc, I11) when it holds this title's packs; else the
+	// install's XLiveLessNess\dlc, where the Community release keeps them.
+	wchar_t env[MAX_PATH];
+	const DWORD e = GetEnvironmentVariableW(L"SFXT_DLC_DIR", env, MAX_PATH);
+	if (e && e < MAX_PATH) {
+		const std::wstring chosen = std::wstring(env, e) + L"\\" + title;
+		if (GetFileAttributesW(chosen.c_str()) != INVALID_FILE_ATTRIBUTES) return chosen;
+	}
 	return dir + L"\\XLiveLessNess\\dlc\\" + title;
 }
 

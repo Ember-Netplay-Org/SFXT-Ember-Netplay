@@ -11,7 +11,7 @@ The portable layout (docs/guides/PORTABLE.md):
   <Root>\SFxT Ember\data\                    logs and settings
 
 Ember replaces XLiveLessNess there: its xlive.dll, xlive.lib and xlive.pdb in the game folder and its XLiveLessNess\
-folder are removed, except XLiveLessNess\dlc (the DLC licence packs Ember's xlive.dll serves). -KeepXlln keeps them
+folder are removed; its dlc folder (the DLC licence packs Ember's xlive.dll serves) moves to <Ember folder>\dlc. -KeepXlln keeps them
 instead (xlive.dll renamed to xlive.xlln.dll). An xlive.dll that is neither Ember's nor XLiveLessNess's is kept as
 xlive.pre-ember.dll. An older "stub" install (a small SFTK.exe that started SFTK.game.exe) is undone first.
 
@@ -296,6 +296,17 @@ foreach ($path in $xlln) {
     $size = if ($item.PSIsContainer) { (Get-ChildItem -LiteralPath $path -Recurse -File -Force | Measure-Object Length -Sum).Sum } else { $item.Length }
     $label = $path.Substring($game.Length + 1) + $(if ($item.PSIsContainer) { '\' } else { '' })
     Add-Step "remove XLiveLessNess's $label ($(Format-Size $size))" { Remove-Item -LiteralPath $path -Recurse -Force }.GetNewClosure()
+}
+# The DLC licence packs move into the Ember folder (<ember>\dlc, SFXT_DLC_DIR), and the XLiveLessNess folder goes. An
+# Ember dlc folder that already has the packs wins; the game folder's copy is then removed.
+$xllnDlc = Join-Path $game 'XLiveLessNess\dlc'
+if (-not $KeepXlln -and (Test-Path -LiteralPath $xllnDlc)) {
+    $emberDlc = Join-Path $ember 'dlc'
+    if (-not (Test-Path -LiteralPath $emberDlc)) {
+        Add-Step "move the DLC packs from XLiveLessNess\dlc\ to $emberDlc" { Move-Item -LiteralPath $xllnDlc $emberDlc }.GetNewClosure()
+    }
+    $xllnFolder = Join-Path $game 'XLiveLessNess'
+    Add-Step "remove the XLiveLessNess\ folder" { Remove-Item -LiteralPath $xllnFolder -Recurse -Force }.GetNewClosure()
 }
 
 if ($kind -ne 'ember' -or (Get-Sha256 $gameXlive) -ne (Get-Sha256 $sourceXlive)) {

@@ -39,7 +39,8 @@ struct ContentPackage {
 // <dlcRoot>\*\content.xbx, sorted by folder name. A folder whose content.xbx has no valid ContentID is skipped.
 std::vector<ContentPackage> FindContentPackages(const std::wstring& dlcRoot);
 
-// <folder of the running exe>\XLiveLessNess\dlc\<title id in hex>: where the player's install keeps the packages.
+// SFXT_DLC_DIR\<title id in hex> when that folder exists (an Ember folder's dlc), else <folder of the running exe>\
+// XLiveLessNess\dlc\<title id in hex>: where the player's install keeps the packages.
 std::wstring InstalledContentRoot();
 
 // The licence every package grants (XLLN: "license mask 0xffffffff (no .LIC file, default)").
