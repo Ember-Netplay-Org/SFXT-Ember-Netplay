@@ -28,6 +28,9 @@ public:
 	bool PollLine(int& fromSeat, std::string& line);
 	int PortBase();
 	int SessionStarts();
+	// HOOKS: EmberNet_AcceptRoomInvite (1 posted, 0 not yet, -1 never here), or -2 when this xlive.dll has no such export
+	// (optional, I6: an older Ember xlive is still Ember's).
+	int AcceptRoomInvite();
 
 private:
 	EmberNetClient() = default;
@@ -43,6 +46,7 @@ private:
 	EmberNet_PollLineFn pollLine_ = nullptr;
 	EmberNet_PortBaseFn portBase_ = nullptr;
 	EmberNet_SessionStartsFn sessionStarts_ = nullptr;
+	EmberNet_AcceptRoomInviteFn acceptRoomInvite_ = nullptr; // optional: null on an older Ember xlive
 };
 
 // SFXT_NATIVE_ONLINE (D15): on by default when Ember's xlive answers (version > 0); "0" turns it off.

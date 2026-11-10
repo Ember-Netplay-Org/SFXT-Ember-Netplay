@@ -142,6 +142,13 @@ void TableRows() {
 	CHECK_EQ(community->mainMenuReady, static_cast<uintptr_t>(0x9F2A30));
 	CHECK_EQ(steam->dialogManager, static_cast<uintptr_t>(0x4168A0));
 	CHECK_EQ(steam->mainMenuReady, static_cast<uintptr_t>(0x9F7190));
+	// The direct lobby entry (HOOKS): Community only, the first and the last column, so a missed initializer shows.
+	CHECK_EQ(community->flowManager, static_cast<uintptr_t>(0x11C5FDC));
+	CHECK_EQ(community->rootLaunch, static_cast<uintptr_t>(0xBA7C50));
+	CHECK_EQ(community->gameXliveCreate, static_cast<uintptr_t>(0x7BC340));
+	CHECK_EQ(community->charaCodes, static_cast<uintptr_t>(0xF84CD0));
+	CHECK_EQ(steam->flowManager, uintptr_t{0});
+	CHECK_EQ(steam->charaCodes, uintptr_t{0});
 	CHECK(FindOnlineBuild("Retail 1.0") == nullptr);
 	CHECK(FindOnlineBuild(nullptr) == nullptr);
 }

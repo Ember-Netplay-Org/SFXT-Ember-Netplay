@@ -587,6 +587,52 @@ the default is a nightly scheduled task on the dev PC plus manual runs; `.github
 | `scripts/e2e/flows/{host,guest}-{two,three,four}.flow`, `…-rematch.flow`, `…-drop.flow` | menu scripts |
 | `.github/workflows/ci.yml` (Test step), `.github/workflows/e2e.yml` | CI |
 
+## 9. HOOKS: the real runs (prepared 2026-11-10, not run yet)
+
+Package HOOKS (BUILD_PLAN §3) was built, unit-tested and dry-run only: the test PC was busy and DEV is the owner's. These
+runs settle it, all on the test PC alone (the owner's rule: no game on DEV), each from DEV in a fresh PowerShell in the
+checkout of `pkg/HOOKS`. `Invoke-E2e.ps1` takes `D:\sfxt-re\tmp\testpc.lock` itself (wait while another run holds it).
+
+```powershell
+# Once: the build and its package (dist\sfxt-ember-<version>.zip, the newest is what Invoke-E2e takes).
+scripts\build.ps1; scripts\package.ps1
+$s = Get-Date -Format 'yyyyMMdd-HHmm'; $runs = "D:\sfxt-re\tmp\e2e-runs\$s-hooks"
+# 1. The menu's own create, traced (lobby-pc: one host, FLOW's walk, SFXT_LOBBY=flow SFXT_TRACE_CREATE=1 in matrix.json).
+scripts\e2e\Invoke-E2e.ps1 -Scenario lobby-pc -Cell clean -OutDir "$runs\trace"
+# 2. The room scenarios with the direct calls (matrix.json: SFXT_LOBBY=hooks), clean and per-seat impaired.
+foreach ($n in 2, 3, 4) { foreach ($cell in 'clean', 'hub-seats') {
+    scripts\e2e\Invoke-E2e.ps1 -Scenario "testpc-$n" -Cell $cell -OutDir "$runs\testpc$n-$cell" } }
+# 3. Only if a hooks run fails: the same scenario with FLOW's walk, for comparison.
+scripts\e2e\Invoke-E2e.ps1 -Scenario testpc-2 -Cell clean -ExtraEnv @{ SFXT_LOBBY = 'flow' } -OutDir "$runs\testpc2-clean-flow"
+```
+
+What each run must show in every instance's `data\sfxt.log` (beyond the flows' own waits, `member-roombattle{2,3}.flow`
+and `host-lobby.flow`):
+- **Trace (1).** `lobby: entry flow (SFXT_LOBBY=flow)`, `lobby: trace: SFXT_TRACE_CREATE`, one `lobby: trace:
+  Game_XLive vf2 create (the game's, this <p>): <21 dwords> | ...` and `lobby: trace: Game_XLive vf2 -> 0`. Compare the
+  21 dwords with what `lobby::EndlessCriteria` makes from the same save (the hooks' `lobby: hooks: call Game_XLive vf2
+  create` line in run 2's seat 0 log, the same seed save): every dword equal settles LOBBY_HOOKS open question 1; a
+  difference is a bug in the port (ADDRESSES.md "HOOKS" has the table), not a guess to keep.
+- **Host (2, seat 0).** `lobby: entry hooks`, `lobby: hooks: host: Create Endless`, `lobby: hooks: call Game_XLive vf2
+  create`, `session state 0 -> 2` (any states between are news), `root launch Invitation`, `lobby: hooks: host: Game
+  Launch Invitation takes Invitation Transit EndlessBattle's row`, then `flow: NM_EndlessBattle Launch Init`,
+  `OB_EndlessBattle`, `EndlessBattle Launch Init`, `lobby: in the Endless lobby as host` and no `flow: NetworkMenu`,
+  `OnlineBattle Launch Init` or `lobby: main menu press`. In xlive.log: `XSessionCreate ... host 1` once.
+- **Guests (2).** `lobby: hooks: guest: the room host's lobby is open`, `EmberNet_AcceptRoomInvite -> 1` (a few `-> 0`
+  first are fine), `xlive posted the room host's invite`, `the game took the invite (Game Launch Invitation)`,
+  `lobby: in the Endless lobby as guest`; in xlive.log `EmberNet: room invite: seat 0's session ...`,
+  `XInviteGetAcceptedInfo 0 session ... -> 0`, `XSessionSearchByID results 1`, `XSessionCreate ... host 0`.
+- **Ready and battles (2).** `lobby: Ready for the room's match (Session_XLive vf26, ask 1): sent` on each match's
+  fighters only, then the flows' `e2e: battle <n> start` lines and the verdict's pass, as with FLOW (ROOM-BATTLE).
+- **Every run.** No `lobby: hooks: fallback`, no `lobby: hooks: gave up`, no `lobby: gave up`; a fallback line names
+  the step that did not behave as the static RE says (then compare with run 3's FLOW log). No crash report.
+
+Known risks to look at first if a run fails (all static guesses, BUILD_PLAN HOOKS "Not run"): vf2 from the main menu
+before NetworkMode ever ran (the host's `session state` lines stop below 2: fallback after 15 s); the Transit row for a
+Launch lookup (no `NM_EndlessBattle Launch Init` after the swap: give-up after 30 s); the invite's title id (the guest's
+`the game did not launch the invitation in 8.0 s`); the early ready bit and the lobby's queue (a match whose fighters
+are Ready but never start: the verdict's `no battle came within 4 minutes`).
+
 ## Open questions
 
 1. Menu cursor paths from the title to LIVE Battle → create/search, and the back/cancel

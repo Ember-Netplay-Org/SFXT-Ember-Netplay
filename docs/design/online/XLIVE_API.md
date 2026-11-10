@@ -421,6 +421,26 @@ Two native entry points exist. Both are unproven end to end.
    `InvitationProcManagerXenon` takes over. This is the recommended way to join from the
    Ember UI, to verify in milestone 1.
 
+### 9.1 The room host's invite (HOOKS, 2026-11-10; static only, not run yet)
+
+A guest seated in an Ember room enters the room host's Endless lobby through the game's own invite path
+(`D:\sfxt-re\docs\LOBBY_HOOKS.md` §2, H5). The sidecar calls `EmberNet_AcceptRoomInvite` (BUILD_PLAN I6) once the room
+host said `lobby open` (I8), from its pad hook:
+
+- xlive takes the newest SESSION record cached from seat 0 (an open one before a `0x300`-closed one) and keeps an
+  `XINVITE_INFO`: `xuidInvitee` = own XUID, `xuidInviter` = seat 0's XUID, `dwTitleID` = 0x43430FA5,
+  `hostInfo` = {the record's XNKID, seat 0's XNADDR from the room (as a search result has it), the record's XNKEY},
+  `fFromGameInvite` TRUE. It posts `XN_LIVE_INVITE_ACCEPTED` (0x02000002, param 0) to every listener whose areas take
+  LIVE (the game's per-frame 0xA7 one included). Answer 1; 0 when no record of seat 0 is cached or seat 0 is not up
+  (the sidecar asks again every 500 ms, at most 15 s); -1 without a seat or on the room host.
+- 5315 `XInviteGetAcceptedInfo(0, ...)` answers that invite with 0 (any number of times) until the next accept, the
+  host's SESSION_DEL of that session, or a new seat or link; any other user, or no invite: 1, as before.
+- The game (C, LOBBY_HOOKS §2): the notify handler 0x5CC790 reads it through 0x5D07C0, App_InviteAccepted 0xB36320
+  closes the shown dialog and launches `Invitation`, whose chain searches the invited session (0x7ABAC0; SearchByID is
+  answered from the same cache, §6), joins it (Game_XLive vf3) and Transits by its criteria to `EndlessBattle`.
+- Log: `EmberNet: room invite: seat 0's session <xnkid> flags 0x<f> inviter 0x<xuid>: XN_LIVE_INVITE_ACCEPTED posted`
+  (or why not), and `XInviteGetAcceptedInfo 0 session <xnkid> inviter 0x<xuid> title 0x43430fa5 -> 0`.
+
 ---
 
 ## 10. Everything else: classification of all 113 imports
@@ -466,7 +486,7 @@ Two native entry points exist. Both are unproven end to end.
 | 5315 | XInviteGetAcceptedInfo | S → I | §9 |
 | 5278 | XUserWriteAchievements | F | |
 | 5280 | XUserCreateAchievementEnumerator | F | |
-| 5345 | XStorageDownloadToMemory | S | Complete with `dwExtendedError = 0x80154004` (XONLINE_E_STORAGE_FILE_NOT_FOUND) and `InternalLow = ERROR_FUNCTION_FAILED`. The game expects that value (`0x7ACA70` checks `== 0x80154004`); XLLN failed the same way (sftk.xoc and validation.dat missing, log l.354/670) and online worked. |
+| 5345 | XStorageDownloadToMemory | S | Complete with `dwExtendedError = 0x8015C004` (XONLINE_E_STORAGE_FILE_NOT_FOUND) and `InternalLow = ERROR_FUNCTION_FAILED`. The game expects that value (`0x7ACA70` checks `== 0x8015C004`, C 0x7AC200 too; any other error aborts the invite join with ID_DLG_NOB_0005, LOBBY_HOOKS §9); XLLN failed the same way (sftk.xoc and validation.dat missing, log l.354/670) and online worked. |
 | 5317 | XSessionWriteStats | S | §6 |
 | 5281 | XUserReadStats | F | Leaderboards stay empty. |
 | 2 | XWSACleanup | I | |

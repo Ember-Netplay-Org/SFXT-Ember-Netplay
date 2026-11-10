@@ -309,6 +309,7 @@ void SessionModule::OnSeat(const link::Seat&) {
 	{
 		std::lock_guard<std::mutex> hold(lock_);
 		room_.clear();
+		invite_.reset();
 	}
 	roomChanged_.notify_all();
 }
@@ -317,6 +318,7 @@ void SessionModule::OnLinkDown() {
 	{
 		std::lock_guard<std::mutex> hold(lock_);
 		room_.clear();
+		invite_.reset();
 	}
 	roomChanged_.notify_all();
 }
@@ -347,6 +349,7 @@ void SessionModule::OnSessionDel(uint8_t hostSeat, const XNKID& xnkid) {
 		std::lock_guard<std::mutex> hold(lock_);
 		room_.erase(std::remove_if(room_.begin(), room_.end(),
 			[&](const RemoteSession& r) { return r.hostSeat == hostSeat && r.record.xnkid == xnkid; }), room_.end());
+		if (invite_ && invite_->hostInfo.sessionID == xnkid) invite_.reset();   // the invite's session is gone
 	}
 	roomChanged_.notify_all();
 }

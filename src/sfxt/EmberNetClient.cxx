@@ -30,7 +30,10 @@ bool EmberNetClient::Resolve() {
 	const bool all = find(version_, "EmberNet_Version") && find(self_, "EmberNet_Self") && find(members_, "EmberNet_Members") &&
 	                 find(sendLine_, "EmberNet_SendLine") && find(pollLine_, "EmberNet_PollLine") &&
 	                 find(portBase_, "EmberNet_PortBase") && find(sessionStarts_, "EmberNet_SessionStarts");
-	if (all) Log("online: xlive.dll is Ember's (EmberNet v%d)", version_());
+	if (all) {
+		find(acceptRoomInvite_, "EmberNet_AcceptRoomInvite"); // HOOKS, optional (I6)
+		Log("online: xlive.dll is Ember's (EmberNet v%d%s)", version_(), acceptRoomInvite_ ? "" : ", no room invite");
+	}
 	else {
 		Log(version_ ? "online: xlive.dll has only part of EmberNet; legacy room" : "online: xlive.dll has no EmberNet; legacy room");
 		version_ = nullptr;
@@ -76,6 +79,11 @@ bool EmberNetClient::PollLine(int& fromSeat, std::string& line) {
 int EmberNetClient::PortBase() { return Resolve() ? portBase_() : 0; }
 
 int EmberNetClient::SessionStarts() { return Resolve() ? sessionStarts_() : 0; }
+
+int EmberNetClient::AcceptRoomInvite() {
+	const hitch::Timer timer(net::FramePart::Link);
+	return Resolve() && acceptRoomInvite_ ? acceptRoomInvite_() : -2;
+}
 
 bool NativeOnlineEnabled(const char* nativeOnlineEnv, int emberNetVersion) {
 	return emberNetVersion > 0 && !(nativeOnlineEnv && !strcmp(nativeOnlineEnv, "0"));

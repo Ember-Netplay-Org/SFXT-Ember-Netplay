@@ -25,6 +25,10 @@ int __cdecl EmberNet_SendLine(int seat /* -1 = all others */, const char* utf8);
 int __cdecl EmberNet_PollLine(int* fromSeat, char* buf, int cap);         /* 1 = got one, 0 = none */
 int __cdecl EmberNet_PortBase(void);                                      /* B (BUILD_PLAN I4) */
 int __cdecl EmberNet_SessionStarts(void);                                 /* XSessionStart count on the current session */
+/* HOOKS (I6 addition, optional: the sidecar resolves it on its own and goes without it): a guest accepts an invite to the
+ * room host's session. 1 = posted (XN_LIVE_INVITE_ACCEPTED), 0 = not yet (no session of seat 0 cached: ask again),
+ * -1 = never here (no seat, or this is the room host). */
+int __cdecl EmberNet_AcceptRoomInvite(void);
 
 /* The same functions as the sidecar holds them after GetProcAddress. */
 typedef int(__cdecl* EmberNet_VersionFn)(void);
@@ -34,6 +38,7 @@ typedef int(__cdecl* EmberNet_SendLineFn)(int seat, const char* utf8);
 typedef int(__cdecl* EmberNet_PollLineFn)(int* fromSeat, char* buf, int cap);
 typedef int(__cdecl* EmberNet_PortBaseFn)(void);
 typedef int(__cdecl* EmberNet_SessionStartsFn)(void);
+typedef int(__cdecl* EmberNet_AcceptRoomInviteFn)(void);
 
 #ifdef __cplusplus
 }
