@@ -270,6 +270,10 @@ void Online::Open(native::Origin origin, const native::Inputs& in) {
 	upSince_.fill(0);
 	hostSince_ = 0;
 	settled_ = false;
+	lobbyWaitSince_ = 0;
+	lobbyWaitTold_ = false;
+	lobbyWaiting_.clear();
+	lobbyProblem_.clear();
 	++rooms_;
 	closed_.clear();
 	picked_ = false;
@@ -341,12 +345,54 @@ void Online::Pump(std::uint32_t nowMs, const native::Inputs& in) {
 		}
 	}
 	if (const room::State* s = client_->Room(); s && client_->IsHost() && s->phase == room::Phase::Lobby && !arriving &&
-	    room::StartBlocker(*s) == room::Refusal::None)
-		client_->Start(nowMs * 2654435761u);
+	    room::StartBlocker(*s) == room::Refusal::None) {
+		if (LobbyReady(*s, nowMs)) client_->Start(nowMs * 2654435761u);
+	} else {
+		lobbyWaitSince_ = 0;
+		lobbyWaitTold_ = false;
+		lobbyWaiting_.clear();
+		lobbyProblem_.clear();
+	}
 	if (listWhenSeated_ && in.seated && client_->IsHost()) {
 		listWhenSeated_ = false;
 		client_->SetListed(true);
 	}
+}
+
+bool Online::LobbyReady(const room::State& s, std::uint32_t nowMs) {
+	std::string missing;
+	int count = 0;
+	if (lobbyGate_)
+		for (int seat = 0; seat < room::SeatsIn(s.rules.mode); ++seat) {
+			const int member = s.table.seats[seat];
+			if (member < 0 || member >= room::kMaxMembers || inLobby_[member]) continue;
+			const room::Member* m = s.Find(member);
+			missing += (missing.empty() ? "" : ", ") + (m && !m->name.empty() ? m->name : "seat " + std::to_string(member));
+			++count;
+		}
+	if (!count) {
+		if (lobbyWaitSince_) notes_.push_back("room: every fighter is in the game's lobby after " + std::to_string(((nowMs | 1) - lobbyWaitSince_) / 1000) + " s: the match starts");
+		lobbyWaitSince_ = 0;
+		lobbyWaitTold_ = false;
+		lobbyWaiting_.clear();
+		lobbyProblem_.clear();
+		return true;
+	}
+	if (!lobbyWaitSince_) {
+		lobbyWaitSince_ = nowMs | 1;
+		notes_.push_back("room: the table is Ready; the match waits for " + missing + " to reach the game's lobby");
+	}
+	const std::uint32_t waited = (nowMs | 1) - lobbyWaitSince_;
+	lobbyWaiting_ = "Waiting for " + missing + " to reach the game's lobby (" + std::to_string(waited / 1000) + " s)";
+	if (waited >= kLobbyWaitMs && !lobbyWaitTold_) {
+		lobbyWaitTold_ = true;
+		const std::string limit = std::to_string(kLobbyWaitMs / 1000) + " s";
+		lobbyProblem_ = missing + (count > 1 ? " have" : " has") + " not reached the game's lobby in " + limit +
+		                ": their game could not join yours (their screen says why). Still waiting; Leave to give up.";
+		notes_.push_back("room: the match still waits: not in the game's lobby after " + limit + ": " + missing);
+		problems_.push_back(std::to_string(count) + " fighter(s) not in the game's lobby after " + limit);
+	}
+	return false;
 }
 
 bool Online::OnLine(int from, std::string_view line) { return client_ && client_->OnLine(from, line); }
@@ -376,7 +422,9 @@ const sf4e::ui::ShellView& Online::View(const native::Inputs& in) {
 	v.pendingJoinSequence = joinOffers_;
 	v.pendingJoinDirect = false;
 	v.canOpenRoom = idle && life.canOpen;
-	v.error = !in.blocked.empty() ? in.blocked : closed_;
+	v.error = !in.blocked.empty() ? in.blocked : !closed_.empty() ? closed_ : !problem_.empty() ? problem_ : client_ ? lobbyProblem_ : std::string();
+	// BETA3: what the room waits for (the way to the game's lobby, the members it still needs there), under any error.
+	v.padHint = !progress_.empty() ? progress_ : client_ ? lobbyWaiting_ : std::string();
 	v.session = {};
 	v.session.room = idle ? net::RoomState::Idle : joined ? net::RoomState::Joined : net::RoomState::Opening;
 	v.session.control = joined ? net::Health::Healthy : idle ? net::Health::Offline : net::Health::Connecting;

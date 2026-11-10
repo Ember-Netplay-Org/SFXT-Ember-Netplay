@@ -31,8 +31,9 @@ bool OnLine(int from, const std::string& line);
 void Pump();
 // How this machine's battle of `match` ended (the glue below calls it; a fighter's report is the room's).
 void Report(std::uint32_t match, room::Outcome outcome, const std::string& why = {});
-// FLOW is taking this machine through the game's menus for its room, or it is in the game's Endless lobby, its select
-// or its versus for the room (the caller leaves out the online battle itself): Ember's screens should cover them.
+// FLOW is taking this machine through the game's menus for its room, or it is in the game's Endless lobby's select or
+// versus for the room (the caller leaves out the online battle itself): Ember's screens should cover them. Not the
+// lobby screen itself (BETA3): the room board opens there with its input (ui/Cursor.hxx EmberScreens).
 bool Curtain();
 
 // The game's Endless lobby this frame (the game's thread; open: on its lobby screen): true while this machine should
@@ -57,7 +58,8 @@ bool MatchLineup(bool& pairs, std::array<int, 4>& seats);
 
 // The UI side: one frame of Ember's shell over the room, between ImGui's NewFrame and Render.
 void Frame();
-// One frame of the room board with no input, over the game's menus while FLOW walks them (Curtain).
-void FrameCurtain();
+// One frame of the room board over the game's menus: with no input while they are FLOW's (Curtain), with the player's
+// (`input`, BETA3: the room board open over the game's Endless lobby) as Frame.
+void FrameCurtain(bool input);
 
 } // namespace sfxt::roomlink

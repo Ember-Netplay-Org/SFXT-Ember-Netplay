@@ -353,7 +353,7 @@ std::vector<Case> Cases() {
 	});
 
 	// --- Friends and mute. ---
-	add(5264, "XUserAreUsersFriends", Verdict::Same, "0x4DD, nothing written", "0x4DD, nothing written",
+	add(5264, "XUserAreUsersFriends", Verdict::Fixed, "0x4DD, nothing written", "0, FALSE written (no room)",
 		[](const Dll& d, Transcript& all, Transcript& game) {
 			XUID xuid = 0x00090000E2E00002ull;
 			BOOL friends = 0;   // C 0x537640 starts from 0
@@ -361,7 +361,7 @@ std::vector<Case> Cases() {
 			Put(all, &friends, 4);
 			Put(game, &friends, 4);
 		});
-	add(5314, "XUserMuteListQuery", Verdict::Same, "0, nothing written", "0, nothing written",
+	add(5314, "XUserMuteListQuery", Verdict::Same, "0, nothing written", "0, FALSE written",
 		[](const Dll& d, Transcript& all, Transcript& game) {
 			BOOL muted = 0;   // C 0x536B80 starts from 0
 			Both(all, game, d.Call(5314, {0, 0xE2E00002, 0x00090000, Arg(&muted)}));

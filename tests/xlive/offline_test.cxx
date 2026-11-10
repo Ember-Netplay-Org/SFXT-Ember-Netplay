@@ -7,6 +7,8 @@
 //     XOVERLAPPED left alone), byte order, and one log line per ordinal however often it is called.
 // The save envelope (protected data) has its own test (saves_test.cxx).
 #include "Api.hxx"
+#include "Context.hxx"
+#include "Members.hxx"
 #include "Offline.hxx"
 #include "PBuffer.hxx"
 #include "session_peer.hxx"
@@ -200,7 +202,7 @@ void TheServicesAreNotAvailable() {
 
 	BOOL flag = FALSE;
 	XUID xuid = 1;
-	CHECK_EQ(api::XUserAreUsersFriends(0, &xuid, 1, &flag, nullptr), offline::kErrorNotLoggedOn);
+	CHECK_EQ(api::XUserAreUsersFriends(0, &xuid, 1, &flag, nullptr), DWORD{ERROR_SUCCESS});   // no room: no friend
 	CHECK_EQ(flag, FALSE);
 	CHECK_EQ(api::XUserMuteListQuery(0, xuid, &flag), DWORD{ERROR_SUCCESS});
 	CHECK_EQ(flag, FALSE);
@@ -250,6 +252,53 @@ void TheServicesAreNotAvailable() {
 	CHECK_EQ(ov.InternalLow, ULONG_PTR{0});
 }
 
+// BETA3: a signed-in LIVE user's friend and mute answers (C 0x7BA250, 0x7B9DB0, 0x537640: SessionHolder_XLive's
+// remote players). The room's other members are friends, sync and overlapped; self, a stranger or an empty XUID is not;
+// a list is friends only when every XUID is; nobody is muted, and the flag is written.
+void RoomMembersAreFriends() {
+	Context context;
+	context.id.xuid = 0x0009EECCDE133993ull;   // the guest
+	link::Seat seat;
+	seat.seat = 1;
+	seat.gen = 1;
+	seat.ina = MemberInAddr(1, 1);
+	seat.xnaddr = MemberXnAddr(1, 1, seat.roomNonce);
+	context.members.OnSeat(seat);
+	for (uint8_t s : {uint8_t{0}, uint8_t{1}}) {
+		link::Member m;
+		m.seat = s;
+		m.gen = 1;
+		m.up = true;
+		m.ina = MemberInAddr(s, 1);
+		m.xnaddr = MemberXnAddr(s, 1, seat.roomNonce);
+		m.xuid = s == 0 ? 0x00090235FAA7A6F6ull : context.id.xuid;
+		context.members.OnMember(m);
+	}
+	Context::Scope scope(context);
+	const XUID host = 0x00090235FAA7A6F6ull, self = context.id.xuid, stranger = 0x0009000012345678ull;
+	BOOL flag = FALSE;
+	CHECK_EQ(api::XUserAreUsersFriends(0, &host, 1, &flag, nullptr), DWORD{ERROR_SUCCESS});
+	CHECK_EQ(flag, TRUE);
+	XOVERLAPPED ov{};
+	flag = FALSE;
+	CHECK_EQ(api::XUserAreUsersFriends(0, &host, 1, &flag, &ov), DWORD{ERROR_IO_PENDING});
+	CHECK_EQ(flag, TRUE);
+	CHECK_EQ(ov.InternalLow, ULONG_PTR{ERROR_SUCCESS});
+	for (XUID x : {self, stranger, XUID{0}}) {
+		flag = TRUE;
+		CHECK_EQ(api::XUserAreUsersFriends(0, &x, 1, &flag, nullptr), DWORD{ERROR_SUCCESS});
+		CHECK_EQ(flag, FALSE);
+	}
+	const XUID pair[2] = {host, stranger};
+	flag = TRUE;
+	CHECK_EQ(api::XUserAreUsersFriends(0, pair, 2, &flag, nullptr), DWORD{ERROR_SUCCESS});
+	CHECK_EQ(flag, FALSE);
+	CHECK_EQ(api::XUserAreUsersFriends(0, &host, 1, nullptr, nullptr), DWORD{ERROR_INVALID_PARAMETER});
+	CHECK_EQ(api::XUserAreUsersFriends(1, &host, 1, &flag, nullptr), DWORD{ERROR_NO_SUCH_USER});
+	flag = TRUE;
+	CHECK_EQ(api::XUserMuteListQuery(0, host, &flag), DWORD{ERROR_SUCCESS});
+	CHECK_EQ(flag, FALSE);
+}
 void OneLinePerOrdinal() {
 	fake::FakeHub hub;
 	test::Peer peer(hub, 0x00090000E2E00001ull, "host");
@@ -271,6 +320,7 @@ int main() {
 	ProtectedDataIsACopy();
 	TheServicesAreNotAvailable();
 	OneLinePerOrdinal();
+	RoomMembersAreFriends();
 	std::puts("SfxtXliveOffline: ok");
 	return 0;
 }

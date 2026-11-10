@@ -7,6 +7,7 @@
 #include "room/RoomProtocol.hxx"
 #include "test_support.hxx"
 
+#include <array>
 #include <cstring>
 #include <map>
 #include <string>
@@ -627,6 +628,86 @@ void CursorOverEmberScreens() {
 	ImGui::DestroyContext();
 }
 
+// BETA3: exactly one Ember screen, and the one shown owns the input and the cursor. The curtain covers only what FLOW
+// drives (no input, no cursor); the room board (the overlay) takes the input, opaque over the game's lobby; with the
+// overlay closed on the lobby screen nothing of Ember's shows (Beta 2 drew the inert curtain there: a second Ember
+// screen that needed F10). The board opens by itself on each arrival at the lobby screen; the F9 menu takes the mouse.
+void OneEmberScreen() {
+	using ui::Screen;
+	const auto walking = ui::EmberScreens(false, false, true, false);
+	CHECK(walking.shown == Screen::Curtain && !walking.input && walking.opaque);
+	const auto board = ui::EmberScreens(false, true, false, true);
+	CHECK(board.shown == Screen::Room && board.input && board.opaque);
+	const auto overCurtain = ui::EmberScreens(false, true, true, true); // never both: the overlay wins
+	CHECK(overCurtain.shown == Screen::Room && overCurtain.input);
+	const auto closed = ui::EmberScreens(false, false, false, true);
+	CHECK(closed.shown == Screen::None && !closed.input);
+	const auto offLobby = ui::EmberScreens(false, true, false, false);
+	CHECK(offLobby.shown == Screen::Room && offLobby.input && !offLobby.opaque);
+	const auto menu = ui::EmberScreens(true, false, false, false);
+	CHECK(menu.shown == Screen::None && menu.input);
+	CHECK(ui::OpensRoomBoard(false, true));
+	CHECK(!ui::OpensRoomBoard(true, true));  // F10 closed it: it stays closed on the same lobby screen
+	CHECK(!ui::OpensRoomBoard(true, false));
+	// The cursor follows the input: drawn over the board in fullscreen too (pixels in the back buffer), never over the curtain.
+	ImGui::CreateContext();
+	ImGuiIO& io = ImGui::GetIO();
+	ui::EmberCursor(io, board.input);
+	CHECK(io.MouseDrawCursor);
+	ui::EmberCursor(io, walking.input);
+	CHECK(!io.MouseDrawCursor);
+	ImGui::DestroyContext();
+}
+
+// BETA3: a real room's match starts only once its fighters are on the game's lobby screen (Beta 2 started it while the
+// guest was still joining over the relay, and its 4-minute clock ran out there). The board says whom it waits for;
+// after kLobbyWaitMs it says they could not reach it, with one note and one problem; a late arrival still starts it.
+void HostWaitsForTheGameLobby() {
+	Online online;
+	online.Carry(Command(np::CommandKind::HostRoom), Bridge(-1, {}));
+	const Inputs in = Bridge(0, {"FRaccie", "batic"});
+	room::Client guest = room::Client::Guest("batic", kVersion);
+	std::array<bool, room::kMaxMembers> lobby{};
+	lobby[0] = true; // the host is there, the guest is not
+	std::vector<std::string> notes, problems;
+	const auto exchange = [&](std::uint32_t now) {
+		const std::vector<room::Peer> peers = {{0, 1, true, 300, "FRaccie"}, {1, 1, true, 300, "batic"}};
+		for (int i = 0; i < 4; ++i) {
+			guest.OnMembers(now, 1, peers);
+			online.SetLobbySeats(lobby);
+			online.Pump(now, in);
+			for (const room::Send& s : online.TakeSends())
+				if (s.to < 0 || s.to == 1) guest.OnLine(0, s.line);
+			for (const room::Send& s : guest.TakeSends()) online.OnLine(1, s.line);
+			for (std::string& n : online.TakeNotes()) notes.push_back(std::move(n));
+			for (std::string& p : online.TakeProblems()) problems.push_back(std::move(p));
+		}
+	};
+	exchange(1000);
+	online.Carry(Command(np::CommandKind::Ready), in);
+	guest.SetReady(true, 0);
+	exchange(20000);
+	CHECK(online.Client()->Room()->phase == room::Phase::Lobby);
+	CHECK(online.View(in).padHint.find("Waiting for batic to reach the game's lobby") == 0);
+	CHECK(online.View(in).error.empty());
+	CHECK(HasText(notes, "the match waits for batic"));
+	exchange(20000 + Online::kLobbyWaitMs + 1000);
+	CHECK(online.Client()->Room()->phase == room::Phase::Lobby);
+	CHECK(online.View(in).error.find("batic has not reached the game's lobby") == 0);
+	CHECK_EQ(problems.size(), std::size_t{1});
+	exchange(20000 + 2 * Online::kLobbyWaitMs);
+	CHECK_EQ(problems.size(), std::size_t{1}); // one report per wait
+	lobby[1] = true;
+	exchange(20000 + 2 * Online::kLobbyWaitMs + 1000);
+	CHECK(online.Client()->Room()->phase == room::Phase::Playing);
+	CHECK(online.View(in).error.empty() && online.View(in).padHint.empty());
+	CHECK(HasText(notes, "every fighter is in the game's lobby"));
+	// The sidecar's own status: the way to the lobby (neutral), a failure (an error line).
+	online.SetStatus("Joining the host's game lobby...", "");
+	CHECK(online.View(in).padHint == "Joining the host's game lobby...");
+	online.SetStatus("", "Match 1 failed: no battle came within 4 minutes. Ready again to retry.");
+	CHECK(online.View(in).error.find("Match 1 failed") == 0);
+}
 } // namespace
 
 int main() {	RulesBothWays();
@@ -643,6 +724,8 @@ int main() {	RulesBothWays();
 	PublicJoinAndCreate();
 	SettingsAndOtherAsks();
 	CursorOverEmberScreens();
+	OneEmberScreen();
+	HostWaitsForTheGameLobby();
 	std::puts("SfxtEmberOnline: all passed");
 	return 0;
 }

@@ -19,8 +19,9 @@ std::vector<ui::Action> Draw(const ui::RoomView& view, const std::vector<std::st
 // the public room list. It carries out its presses itself, so there is nothing to hand back.
 void DrawNative();
 // The same screens with no input, over the game's menus while FLOW walks them for the room (roomlink::Curtain): the
-// netcode side draws it (overlay closed, the game's menu pads FLOW's) so the player sees Ember's UI only.
-void DrawCurtain();
+// netcode side draws it (overlay closed, the game's menu pads FLOW's) so the player sees Ember's UI only. With `input`
+// (BETA3: the room board open over the game's Endless lobby) it is DrawNative, opaque: the player's presses count.
+void DrawCurtain(bool input);
 // The device is going away (the sidecar shuts the DX9 backend down).
 void Release();
 } }
