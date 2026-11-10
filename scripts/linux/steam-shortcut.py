@@ -7,7 +7,8 @@ addnonsteamgame), with the Steam files parsed into typed models instead of edite
       prints LIBRARY=, INSTALLDIR=, COMPAT= for the library holding the game (exit 3 when it is not installed)
   steam-shortcut.py shortcut --steam ROOT --exe .../sfxt-ember-launcher.exe [--name N] [--launch-options O]
       [--compat proton_experimental] [--icon/--wide/--portrait/--hero/--logo PNG] [--tag T] [--dry-run]
-      adds or updates a non-Steam shortcut with its pictures and Proton mapping (Steam must be closed)
+      adds or updates a non-Steam shortcut with its pictures and Proton mapping (Steam must be closed); prints
+      SHORTCUT <appid> and RUNGAMEID <id> (steam steam://rungameid/<id> starts it)
   steam-shortcut.py game-entry --steam ROOT --exe .../sfxt-ember-launcher.exe [--appid 209120] [--args A] [--dry-run]
       makes the game's own Steam entry start the launcher instead of SFTK.exe (no shortcut)
   steam-shortcut.py list     --steam ROOT
@@ -33,6 +34,9 @@ DEFAULT_NAME = "SFxT Ember Netplay"
 DEFAULT_COMPAT = "proton_experimental"
 # Steam marks a non-Steam shortcut's id with the top bit; the rest is the CRC of its quoted exe and name.
 SHORTCUT_APPID_FLAG = 0x80000000
+# A shortcut's 64-bit game id (steam://rungameid/<id>, the Big Picture and Game Mode id): its appid in the high 32
+# bits and the "shortcut" type (2) in bits 24-31.
+SHORTCUT_GAMEID_TYPE = 0x02000000
 # Priority Steam itself writes for a per-app compatibility tool chosen in Properties.
 COMPAT_PRIORITY = "250"
 # The grid file suffix Steam looks up for each picture slot (<appid><suffix>.png in userdata/<id>/config/grid).
@@ -315,6 +319,11 @@ def shortcut_appid(exe_field, name):
     return (zlib.crc32((exe_field + name).encode("utf-8")) | SHORTCUT_APPID_FLAG) & 0xFFFFFFFF
 
 
+def shortcut_gameid(appid):
+    """The id steam://rungameid/ takes for the shortcut with this (unsigned) appid."""
+    return (appid << 32) | SHORTCUT_GAMEID_TYPE
+
+
 def as_signed32(value):
     return struct.unpack("<i", struct.pack("<I", value))[0]
 
@@ -409,8 +418,9 @@ def cmd_shortcut(a):
             set_compat_tool(config, appid, a.compat)
         changes.write(path, format_text_vdf(config), "Proton %s" % a.compat)
     changes.apply(a.dry_run)
-    for appid in appids:
+    for appid in sorted(appids):
         print("SHORTCUT %d" % appid)
+        print("RUNGAMEID %d" % shortcut_gameid(appid))
 
 
 # ---- game entry ----

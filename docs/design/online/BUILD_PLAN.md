@@ -1175,6 +1175,16 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
   Community install, unpack the Ember package into `drive_c`, and either point the game's entry at the
   launcher or add a non-Steam shortcut with Proton and all pictures. XD wires the .ico into the launcher
   and installer later (XD owns those files).
+- **Release update (2026-11-10, after HOOKS).** For the 1.0 line: the zip carries `linux/` (both scripts and
+  LINUX.md; package.ps1), and the script run from there installs that package; a Community copy is found under
+  `~/Games`, `~` or `/run/media` when Steam has no 209120, and goes in `SFxT-Ember` beside the game's folder (never in
+  it: the package's xlive.dll would replace the game's XLLN one); `SFTK.exe` is named by its hash and retail 1.0
+  (`cfd1fe88`) refused; `--patch-reference` reaches the launcher's Ember SFxT Patch; a running Steam is closed (Game
+  Mode: `steam-launcher.service`) and started again, `--keep-steam` keeps the old manual-steps path; the game
+  running stops it; a Flatpak Steam gets the `flatpak override` line; the shortcut's `steam://rungameid/` and the
+  log folder are printed. `scripts/linux/install-sfxt-ember.desktop` (the Deck's double-click installer, as SF4
+  Ember's) fetches the two scripts from the nightly release, which attaches it too. CI runs the Linux tests. The Deck
+  run (install, boot, one room against the test PC) is written in skill `sfxt-deck`, "Release check".
 - **Tests.** `python -m py_compile`, shellcheck if available, a dry run against a fake Steam tree
   (`tests/linux/fake-steam/`), a read-only check on the Deck (no writes to its shortcuts).
 - **Game:** no.
