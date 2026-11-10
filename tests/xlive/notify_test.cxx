@@ -1,7 +1,7 @@
 // Notifications and handle routing (XLIVE_API §5, D14): the game's two listeners get SIGNINCHANGED and
 // LIVE_CONNECTIONCHANGED once, on the first XNotifyGetNext; the area mask filters; the message filter picks by id; the
-// queue keeps order; XCloseHandle frees Ember handles, refuses INVALID_HANDLE_VALUE quietly and passes every other
-// handle to the compat stub, as XEnumerate does.
+// queue keeps order; XCloseHandle frees Ember handles and refuses every other one quietly; XEnumerate answers an
+// offline enumerator's -1 (and any foreign handle) with no items, as the compat stub Ember replaced did (§10b).
 #include "session_peer.hxx"
 #include "test_support.hxx"
 
@@ -86,58 +86,36 @@ void StartupMessagesOnce(Peer& peer) {
 	CHECK(peer.HasLine("id 0x0000000a param 0x1 -> 1"));
 }
 
-HANDLE g_closed = nullptr;
-HANDLE g_enumerated = nullptr;
-
-BOOL __stdcall CompatClose(HANDLE h) {
-	g_closed = h;
-	return TRUE;
-}
-
-DWORD __stdcall CompatEnumerate(HANDLE h, void*, DWORD, DWORD* items, PXOVERLAPPED) {
-	g_enumerated = h;
-	if (items) *items = 0;
-	return ERROR_NO_MORE_FILES;
-}
-
 void HandlesRoute(Peer& peer) {
 	peer.On([&] {
-		// Boot closes INVALID_HANDLE_VALUE once: FALSE, quietly, and it never reaches the compat stub.
-		CompatRoutes routes;
-		routes.closeHandle = &CompatClose;
-		routes.enumerate = &CompatEnumerate;
-		SetCompatRoutes(routes);
+		// Boot closes INVALID_HANDLE_VALUE once, and a refused achievement enumerator its -1: FALSE, quietly.
 		SetLastError(0);
 		CHECK(!api::XCloseHandle(INVALID_HANDLE_VALUE));
 		CHECK_EQ(GetLastError(), DWORD{ERROR_INVALID_HANDLE});
 		CHECK(!api::XCloseHandle(nullptr));
-		CHECK_EQ(g_closed, static_cast<HANDLE>(nullptr));
 
-		// A compat enumerator (achievements, content, friends) goes to the stub, both calls.
-		HANDLE compatEnum = reinterpret_cast<HANDLE>(0x00001234);
-		DWORD items = 99;
-		CHECK_EQ(api::XEnumerate(compatEnum, nullptr, 0, &items, nullptr), DWORD{ERROR_NO_MORE_FILES});
-		CHECK_EQ(g_enumerated, compatEnum);
-		CHECK(api::XCloseHandle(compatEnum));
-		CHECK_EQ(g_closed, compatEnum);
+		// The friends enumerator's -1 (5312), and any foreign handle: no items, 18 at once, the XOVERLAPPED untouched.
+		HANDLE foreign = reinterpret_cast<HANDLE>(0x00001234);
+		for (HANDLE h : {INVALID_HANDLE_VALUE, foreign}) {
+			DWORD items = 99;
+			XOVERLAPPED ov{};
+			CHECK_EQ(api::XEnumerate(h, nullptr, 0, &items, &ov), DWORD{ERROR_NO_MORE_FILES});
+			CHECK_EQ(items, DWORD{0});
+			CHECK_EQ(ov.InternalLow, ULONG_PTR{0});
+			CHECK_EQ(api::XEnumerate(h, nullptr, 0, nullptr, nullptr), DWORD{ERROR_NO_MORE_FILES});
+		}
+		CHECK(!api::XCloseHandle(foreign));
 
-		// Ember handles never reach the stub, open or not.
+		// Ember handles: an open listener is no enumerator, and closes once.
+		DWORD items = 0;
 		HANDLE listener = api::XNotifyCreateListener(0xA7);
 		CHECK_EQ(api::XEnumerate(listener, nullptr, 0, &items, nullptr), DWORD{ERROR_INVALID_HANDLE});
-		g_closed = nullptr;
 		CHECK(api::XCloseHandle(listener));
 		CHECK(!api::XCloseHandle(listener));
-		CHECK_EQ(g_closed, static_cast<HANDLE>(nullptr));
 		CHECK(!api::XCloseHandle(reinterpret_cast<HANDLE>(kHandleTag | 0xABCDEF)));
-
-		// Without the stub (unit tests, a missing dll) a foreign handle is just invalid.
-		SetCompatRoutes(CompatRoutes{});
-		CHECK(!api::XCloseHandle(compatEnum));
-		CHECK_EQ(api::XEnumerate(compatEnum, nullptr, 0, &items, nullptr), DWORD{ERROR_INVALID_HANDLE});
 		return 0;
 	});
 }
-
 void HandleNumbersWrapAndSkipOpenOnes() {
 	HandleTable table;
 	HANDLE first = table.Allocate(HandleKind::Session);

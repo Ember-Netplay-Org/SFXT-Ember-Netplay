@@ -178,26 +178,21 @@ BOOL XCloseHandle(HANDLE hObject) {
 	}
 	// A content package's access handle (5350) is Ember's too, a kernel object (Content.hxx).
 	if (ContentStore::Process().Close(hObject)) return TRUE;
-	// The game closes INVALID_HANDLE_VALUE once at boot (XLLN log l.189): refused quietly, as LIVE did.
-	if (hObject == nullptr || hObject == INVALID_HANDLE_VALUE) {
-		SetLastError(ERROR_INVALID_HANDLE);
-		return FALSE;
-	}
-	CompatRoutes compat = GetCompatRoutes();
-	if (compat.closeHandle) return compat.closeHandle(hObject);
+	// Nothing else is a live handle: the game closes INVALID_HANDLE_VALUE once at boot (XLLN log l.189) and the -1 of an
+	// achievement enumerator it was refused (C 0x5D0F40). Refused quietly, as the compat stub did (FALSE).
 	SetLastError(ERROR_INVALID_HANDLE);
 	return FALSE;
 }
 
 DWORD XEnumerate(HANDLE hEnum, void* pvBuffer, DWORD cbBuffer, DWORD* pcItemsReturned, PXOVERLAPPED pXOverlapped) {
-	// Content enumerators are Ember's (5360, Content.hxx); every other enumerator is the compat stub's (XLIVE_API §10),
-	// and a tagged Ember handle is never one.
+	// Content enumerators are Ember's (5360, Content.hxx), and a tagged Ember handle is never one.
 	if (ContentStore::Process().IsEnumerator(hEnum))
 		return ContentStore::Process().Enumerate(hEnum, pvBuffer, cbBuffer, pcItemsReturned, pXOverlapped);
 	if (IsEmberHandle(hEnum)) return ERROR_INVALID_HANDLE;
-	CompatRoutes compat = GetCompatRoutes();
-	if (!compat.enumerate) return ERROR_INVALID_HANDLE;
-	return compat.enumerate(hEnum, pvBuffer, cbBuffer, pcItemsReturned, pXOverlapped);
+	// Any other handle is an offline enumerator's -1 (friends, 5312: C 0x7AE7C0 takes anything but 997 as an empty list):
+	// no items and ERROR_NO_MORE_FILES at once, the XOVERLAPPED untouched, as the compat stub answered (§10b).
+	if (pcItemsReturned) *pcItemsReturned = 0;
+	return ERROR_NO_MORE_FILES;
 }
 
 // Polled every frame for every op in flight: no log lines.

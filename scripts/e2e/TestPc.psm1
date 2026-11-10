@@ -244,11 +244,14 @@ function Get-E2eGameCopyScript {
     with a junction to each of the source's links (archive, patch, resource, stream, XLiveLessNess\dlc) and a copy of
     each of its small root files. The source is only read. An existing copy is kept: a missing link or file is added,
     a link that points elsewhere or a file whose size differs is a problem (printed 'problem <what>'), not replaced.
-    Prints 'copy made <dir>' or 'copy kept <dir>'.
+    Each of -Absent (matrix.json 'absent': the old compat stub) is removed from the copy if it is a plain file there
+    (printed 'removed <file>'); the source is never touched. Prints 'copy made <dir>' or 'copy kept <dir>'.
     #>
-    param([Parameter(Mandatory)][string]$Source, [Parameter(Mandatory)][string]$GameDir, [Parameter(Mandatory)][string[]]$Links, [Parameter(Mandatory)][string[]]$Files)
+    param([Parameter(Mandatory)][string]$Source, [Parameter(Mandatory)][string]$GameDir, [Parameter(Mandatory)][string[]]$Links, [Parameter(Mandatory)][string[]]$Files,
+        [string[]]$Absent = @())
     $linkList = ($Links | ForEach-Object { ConvertTo-E2eLiteral $_ }) -join ', '
     $fileList = ($Files | ForEach-Object { ConvertTo-E2eLiteral $_ }) -join ', '
+    $absentList = (@($Absent) | ForEach-Object { ConvertTo-E2eLiteral $_ }) -join ', '
     @"
 `$source = $(ConvertTo-E2eLiteral $Source)
 `$dir = $(ConvertTo-E2eLiteral $GameDir)
@@ -271,6 +274,12 @@ foreach (`$file in @($fileList)) {
     if (-not (Test-Path -LiteralPath `$from)) { "problem the source has no `$file"; continue }
     if (-not (Test-Path -LiteralPath `$path)) { Copy-Item -LiteralPath `$from `$path; `$made = `$true }
     elseif ((Get-Item -LiteralPath `$path).Length -ne (Get-Item -LiteralPath `$from).Length) { "problem `$path differs from the source's" }
+}
+foreach (`$file in @($absentList)) {
+    `$path = Join-Path `$dir `$file
+    `$item = Get-Item -LiteralPath `$path -Force -ErrorAction SilentlyContinue
+    if (`$item -and -not `$item.PSIsContainer -and -not `$item.LinkType) { Remove-Item -LiteralPath `$path -Force; "removed `$file" }
+    elseif (`$item) { "problem `$path is not a plain file of the copy" }
 }
 if (`$made) { "copy made `$dir" } else { "copy kept `$dir" }
 "@
@@ -327,7 +336,7 @@ function Get-E2ePreflightScript {
     $copy = ''
     if ($r['gameSource']) {
         $ic = $Matrix.machines[$r.machine].instances
-        $copy = Get-E2eGameCopyScript -Source $r.gameSource -GameDir $r.gameDir -Links @($ic.links) -Files @($ic.files)
+        $copy = Get-E2eGameCopyScript -Source $r.gameSource -GameDir $r.gameDir -Links @($ic.links) -Files @($ic.files) -Absent @($ic.absent | Where-Object { $_ })
     }
     $exe = Join-Path $r.gameDir 'SFTK.exe'
     $ports = @($Instance.portBase..($Instance.portBase + 15))

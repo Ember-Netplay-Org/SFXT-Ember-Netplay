@@ -1,7 +1,5 @@
-; The stand-in sfxt_xlive_compat.dll (probe_dll.cxx).
+; A stray sfxt_xlive_compat.dll (probe_dll.cxx) in the probe's folder: Ember's xlive.dll must never load it.
 LIBRARY sfxt_xlive_compat
 EXPORTS
     ProbeInjected @1 NONAME
-    ProbeCompatCloseHandle @5251 NONAME
-    ProbeCompatEnumerate @5256 NONAME
-    ProbeCompatForwarded @5331 NONAME
+    ProbeCompatOffline @5002 NONAME

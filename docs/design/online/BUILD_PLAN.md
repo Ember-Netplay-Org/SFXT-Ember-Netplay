@@ -37,7 +37,7 @@ each one. §5 covers the file ownership rules that keep the worktrees conflict-f
 | D20 | Delay / timeout | EMBER_PORT: Ember's Auto range is 1..3 with an 8 s timeout. SFxT uses 2..4 and 10 s. | **Keep SFxT's 2..4 and 10 s** for phases 2-3 (proven in the field). Adopt the Ember headers later as a separate change. |
 | D21 | Defensive VDP drop | BATTLE_INPUT §7.1: optionally drop ch3 kind-1 records in xlive. | **Off.** M3 checks that none are sent (xlive counts ch3 kind-1 TLVs per battle and logs them). |
 | D22 | Ordinal 8 | XLIVE_API: not imported. TRANSPORT/TEST_PLAN: export it. | Export **114** (113 + 8); 8 answers SO_TYPE/SO_ERROR only. |
-| D23 | Compat stub | Who answers the 44 offline ordinals. | Forward to `sfxt_xlive_compat.dll` by `.def` forwarders, found by the loader in the game folder (present in the target install). It is not shipped yet (U14). Ember xlive replaces the 6 broken-cleanup exports (62, 34, 5309, 5377, 5346, 5266). Since AUDIO it also answers the content ordinals 5350, 5355 and 5360 (XLIVE_API §10a), leaving 40 forwarders. |
+| D23 | Compat stub | Who answers the 44 offline ordinals. | **Ember's xlive.dll, all of them (COMPAT, 2026-11-10).** Until then: `.def` forwarders to `sfxt_xlive_compat.dll` (b332a5bd), found by the loader in the game folder, which only the test install had (U14), so the launcher gave every player PC the game's own xlive.dll (XLiveLessNess). Ember's answers are the stub's, return and writes, except where the stub was wrong in a way the game cannot rely on (XLIVE_API §10b); the 7 broken-cleanup exports (62, 34, 5309, 5377, 5346, 5266, 5376) pop their arguments. No forwarder, no LoadLibrary of another xlive; the launcher always gives the game Ember's (`SFXT_XLIVE=game` is the way back). |
 | D24 | Who starts the sidecar | `xlive_bridge.c` calls `SfxtSidecar()` from 5297. | The launcher injects the sidecar (Detours, as now). **Ember xlive.dll has no import on the sidecar**, so it stays unit-testable. 5297 returns S_OK and starts the link client. |
 
 ---
@@ -368,6 +368,7 @@ The battle plan (`PL` SlotMap):
 | `SFXT_SAVE_XUID` | `offline` | `online` leaves 0x7F92F9 unpatched (separate save per XUID; e2e instances before UNLOCK) |
 | `SFXT_DOCUMENTS` | unset | sidecar (UNLOCK): `instance` answers SHGetFolderPath(CSIDL_PERSONAL) with `<SFXT_DATA_DIR>\documents`, the game's save, config.ini and input.ini root (SAVES.md recipe A); the e2e harness sets it and seeds the folder |
 | `SFXT_XLIVE` | `ember` | launcher: `game` = do not redirect the import (load the game folder's xlive.dll) |
+| `SFXT_LAUNCHED` | set by the launcher (`1`) | xlive (DROPIN, 2026-11-10): the launcher sets it for the game it starts, whose sidecar it injects; Ember's xlive.dll then ignores an `ember.ini` beside it (no drop-in start). Unset with an `ember.ini` beside xlive.dll, the drop-in start loads `<EmberDir>\SfxtSidecar.dll` itself (`docs/guides/PORTABLE.md`) |
 | `SFXT_PRESS`, `SFXT_BOT`, `SFXT_DELAY`, `SFXT_PAD_LOG` | as now | press.txt moves to `SFXT_DATA_DIR`; the bot feeds local slots |
 | `SFXT_SOUND_LOG` | unset | sidecar: any value logs every battle-sound Play and Stop (`sound: play real\|stub\|stub-resim\|synced\|dropped ...`; AUDIO) |
 | `SFXT_HITCH_MS` | 50 | sidecar (HITCH): a battle frame or update this long or longer gets a `hitch:` line (I10); `0` turns the timers off |
@@ -590,7 +591,7 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
   5319, 5320, 5323, 5333(S), 69, 70, 72, 71(S), 5315(S: returns 1), 5309(S), 5345(S), 5305(S), 5346(S), 5266(S),
   5310, 5311.
   - Sign-in is online from the first call.
-  - Handles are tagged `0xE3000000 | n`; anything else routes to compat (via a function pointer set by XD,
+  - (Superseded by COMPAT: no compat routes; a foreign handle is refused.) Handles are tagged `0xE3000000 | n`; anything else routes to compat (via a function pointer set by XD,
     null in tests).
   - Every Create/Modify/Join/Leave/Start/QoS-listen/Delete on a host session sends SESSION_PUT/DEL (I2).
   - Search answers from the cached 0x21 records: filter 0x800A/0x800B/0x10000001 equal, skip hidden
@@ -827,12 +828,12 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
     glob).
 - **What.**
   - `Ordinals.inc` is one X-macro row per ordinal: `(ord, Name, argBytes, F|I|S)`. It generates:
-    - `.def` rows: F → `"sfxt_xlive_compat.#N"` forwarders; I/S → Ember thunks; 114 in all;
+    - `.def` rows: F → `"sfxt_xlive_compat.#N"` forwarders; I/S → Ember thunks; 114 in all; (superseded by COMPAT: no F rows, every row is an Ember thunk)
     - `__stdcall` thunks over `xlive::api`;
     - a `static_assert` that the thunk's parameter bytes equal `argBytes` for every I/S row.
   - 5297 opens `<SFXT_DATA_DIR>\xlive.log`, builds the Context from I11, starts LinkTransport, returns S_OK.
   - EmberNet exports per I6.
-  - XCloseHandle/XEnumerate route F handles to compat via `GetProcAddress(LoadLibrary("sfxt_xlive_compat.dll"),
+  - (Superseded by COMPAT: nothing is routed.) XCloseHandle/XEnumerate route F handles to compat via `GetProcAddress(LoadLibrary("sfxt_xlive_compat.dll"),
     MAKEINTRESOURCE(n))`.
   - Launcher:
     - unless `SFXT_XLIVE=game`, create the game process suspended (`DetourCreateProcessWithDllsW` with
@@ -846,7 +847,7 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
 - **Tests:**
   - `SfxtXliveExports`:
     - `LoadLibrary(out\sfxt\xlive.dll)` exports exactly the 114 ordinals;
-    - the F rows are forwarders to `sfxt_xlive_compat.#N` (read the export directory);
+    - the F rows are forwarders to `sfxt_xlive_compat.#N` (read the export directory); (superseded by COMPAT: no F rows, every row is an Ember thunk)
     - the I/S rows are not;
     - calling 62 and 34 through a raw `__stdcall` pointer leaves ESP unchanged (inline asm check) for the 6
       replaced exports.
@@ -1753,6 +1754,117 @@ in pair play), which is the director's slot order: four humans are slots 0..3. 2
   in the lobby (msg 9) is what the stage select's team info and the battle take as the team (Setting +0x18, the
   `SendTeamInfo` post), that the host's own requeue reaches its own handler (the countdown relies on it), the lobby's
   behaviour when a matched point's team request crosses the Ready countdown, and U12 (one of the four drops).
+#### COMPAT: Ember's xlive.dll answers all 114 ordinals itself, no compat stub, no XLiveLessNess (release blocker, 2026-11-10)
+
+Beta 1 shipped Ember's xlive.dll with 40 `.def` forwarders to `sfxt_xlive_compat.dll`, a third-party offline stub
+(b332a5bd) that only the test install had. The launcher gave the game Ember's xlive.dll only when that stub was there, so
+every player's PC ran the game's own xlive.dll (XLiveLessNess), with the line `xlive: sfxt_xlive_compat.dll is in neither
+the game's folder nor the launcher's; the game's own xlive.dll`.
+- **Ordinals.** The 40 F rows are I (Ordinals.inc, no F class any more; the cmake refuses one), declared in Api.hxx (the
+  frozen file's change this entry records): protected buffers,
+  protected data and profile settings in `ApiProfile.cxx` and `PBuffer.*`; the LIVE services and guide screens in
+  `ApiOffline.cxx` (`Offline.hxx`); XCloseHandle/XEnumerate answer a foreign handle themselves (FALSE; no items and
+  18). Each answer is the stub's, return value and writes, because every test run until then was made with them, except:
+  the protected-data size questions answer HRESULT_FROM_WIN32(122) as XLLN does (the stub: S_OK and a bare 122),
+  copies are bounded, XLiveUnprotectData gives back the whole blob (the stub cut it to 12 bytes), protected buffers are
+  zeroed, XUserReadProfileSettings answers the ids asked (the stub: 2 KB of zeros), and 5376 refuses as 5372 and pops its
+  six arguments (the stub answered 0 and popped none). Each is invisible to the game's callers, or (5376) fixes a stack
+  break; XLIVE_API §10b has the table, every caller named.
+- **Bring-up.** DllMain.cxx loads nothing (`LoadCompatRoutes`, `CompatRoutes`, `SetPBufferWriter` are gone; the DLC
+  licence goes into Ember's own protected buffer). xlive.log: `xlive: ordinals: all 114 Ember's own (no compat stub, no
+  XLiveLessNess)`, and one `(offline, first call)` line per offline ordinal.
+- **Launcher.** `ChooseXlive` gives the game Ember's xlive.dll whenever it is beside the launcher (`xlive: Ember's,
+  complete (all 114 ordinals; no compat stub, no XLiveLessNess)`); `SFXT_XLIVE=game` keeps the game's own.
+- **Saves (SAVES.md §1a, §1b).** The save files are an envelope whose checksum goes through XLiveProtectData; the stub,
+  XLLN and Ember all protect by copying, so every save loads under each. The folder is the offline XUID's,
+  1000100010001000, as under the stub. A player whose save was made under XLiveLessNess (Beta 1: `e0000000xxxxxxxx`;
+  a Community Fix without Ember: `00090000xxxxxxxx`) gets it copied once into that folder by the launcher (the newest
+  one; the original kept; never over an existing save.dat; in the Documents the game uses, the instance's with
+  `SFXT_DOCUMENTS=instance` too, so an e2e seed can carry an XLLN folder; not with `SFXT_SAVE_XUID=online`): `save: the save in savedata\<folder> copied to savedata\1000100010001000 ...`.
+- **Harness.** `matrix.json` `machines.testpc.instances.files` no longer lists the stub, and `absent` removes it from
+  an existing copy (never from the source).
+- **Tests.** `SfxtXliveOffline` (each group), `SfxtXliveSaves` (the envelope on Ember's ordinals, call for call as
+  C 0x5CBDE0/0x5CBEE0; the e2e seed save file for file when it is on the PC; the carry-over), `SfxtXliveCompatDiff`
+  (DEV only, skips without the stub: Ember's built xlive.dll against the stub, the game's arguments, the verdict per
+  ordinal), `SfxtXliveExports` (no forwarder; the 40 pop their arguments), `SfxtXliveDll` and `SfxtXliveRedirect`
+  (a stray stub is never loaded), `SfxtXliveNotify`, `SfxtXliveContent`, the harness case for `absent`.
+- **Not run:** the game (the coordinator's test PC runs: one boot to the main menu with no stub and no XLLN in the copy,
+  with a fresh save and an existing one, then the 2P/4P room matrix). Unverified until then: that a save made under
+  XLLN and carried over loads (the envelope is the same; nothing found binds a save to its folder's XUID, but the
+  save's own contents were not read).
+#### DROPIN: SFTK.exe started by itself starts Ember, in a portable folder (owner, 2026-11-10; guide `docs/guides/PORTABLE.md`)
+- **Ask.** In a portable layout (`<root>\Street Fighter X Tekken\` the game, `<root>\SFxT Ember\` the release zip),
+  starting `SFTK.exe` the usual way brings Ember up, as XLiveLessNess did: no launcher, no renamed exe. An option next
+  to the launcher, not the default install. Ember replaces XLiveLessNess there completely (owner): no XLLN backup by
+  default, and the "without Ember" fallback is Ember's plain xlive.dll (`Enabled=0`), not XLLN.
+- **The start (`src/xlive/dll/DropIn.*`, `DropInCore.*`).** Ember's xlive.dll in the game folder with an `ember.ini`
+  beside it (`EmberDir`, `Portable`, `Enabled`). Its `DllMain(PROCESS_ATTACH)` only looks (loader lock): `ember.ini`
+  there, the exe imports xlive.dll (so this is the process's start; read from the image, not from `lpReserved`, whose value
+  under Wine was not checked), no `SFXT_LAUNCHED` (I11, the launcher now sets it) and no sidecar loaded. It then writes a
+  5-byte JMP over the exe's entry point and keeps the originals. **The code, not `AddressOfEntryPoint`:** Windows
+  takes the first thread's start address from the image when the process is created (the kernel's section info), before
+  any DLL loads, so an in-memory header change is never read; Wine has taken it from the header or from the image info
+  depending on its version. The bytes at that address are what every loader runs. The stub (a naked thunk: `call`
+  the C++ part, `jmp eax` to the original entry, so the entry point gets the loader's stack untouched) runs on the
+  main thread after every `DllMain`, before any game code, the game's CRT start included. It puts the bytes back, reads
+  `ember.ini` and `<EmberDir>\sfxt.env` (the launcher's rule), sets the launcher's environment (sfxt.env first; then,
+  each only when unset, `SFXT_DATA_DIR=<EmberDir>\data` with `Portable=1`, `SFXT_FAST_BOOT=1`,
+  `SteamAppId`/`SteamGameId=209120`; then `PATH` with the Ember folder first), each with `SetEnvironmentVariableW`
+  and `_wputenv_s` (the CRT's copy: the sidecar's `getenv` shares xlive's ucrt, which read the environment before the
+  stub), checks the sidecar's version and loads it with `LoadLibraryExW(<EmberDir>\SfxtSidecar.dll,
+  LOAD_WITH_ALTERED_SEARCH_PATH)` (its GGPO, sentry, spdlog, fmt, zlib1 from its own folder). The sidecar's `DllMain`
+  then runs before the exe's entry point, as its patches assume (FastBoot.cxx, Instance.cxx). Any failure (no Ember
+  folder, no sidecar, another version, `Enabled=0`, an exception) leaves the game on Ember's plain xlive.dll with no
+  message. The stub's lines are kept and written at the top of `xlive.log` by `XLiveInitializeEx`
+  (`[<ms>] xlive: drop-in: <what>`; not an I10 line, no verdict reads them but testpc-dropin).
+- **Version guard.** xlive.dll and SfxtSidecar.dll get a VERSIONINFO (`cmake/sfxt_31_dropin.cmake`, ProductName
+  `SFxT Ember`, ProductVersion `SFXT_EMBER_VERSION` with a nightly's suffix); the stub loads only a sidecar whose
+  ProductVersion is its own (`GetFileVersionInfo`, no code of the sidecar runs), and the installer checks the pair the
+  same way. xlive.dll gains one import, VERSION.dll (a system DLL).
+- **Install (`scripts/portable/Install-DropIn.ps1`, shipped in the zip with `PORTABLE.md`).** Windows PowerShell 5.1
+  and 7. Every check before any change: the game exe's sha is a supported executable in `patch\manifest.json`; the
+  Ember folder's xlive.dll is Ember's (version info, or an `EmberNet_Version` export) of the sidecar's version; it has
+  **no forwarder to `sfxt_xlive_compat.dll`** (its export table read: while D23's 40 forwarders are there a portable
+  folder, which has no compat stub, could not start the game, so it refuses until package COMPAT lands); and
+  `SfxtPatch verify --game <game>` passes (the drop-in start has no launcher to line the data up per start; the refusal
+  says how: `SfxtPatch build`, or one launcher start). Then, printed first and only with `-Force` (or `-Confirm`): an
+  older stub install undone (a small `SFTK.exe` beside `SFTK.game.exe`, whose sha must be a known game exe: the stub
+  and `SFTK.game.exe.cfg` deleted, `SFTK.game.exe` renamed back; `verify` runs after this step there); XLiveLessNess
+  removed: its xlive.dll (by its version info, ProductName XLiveLessNess), `xlive.lib`/`xlive.pdb` (with XLLN symbols
+  in them), `xlln*` files and `XLiveLessNess\` **except `XLiveLessNess\dlc`**, which Ember's xlive.dll serves the DLC
+  licence packs from (`Content.cxx`; removing it locks the DLC characters); `-KeepXlln` renames XLLN's xlive.dll to
+  `xlive.xlln.dll` and keeps the rest; an xlive.dll that is neither is kept as `xlive.pre-ember.dll`; Ember's xlive.dll
+  copied (or updated), `ember.ini` written if missing (kept otherwise). Idempotent. `-Uninstall` removes `ember.ini`
+  and Ember's xlive.dll and puts a kept `xlive.xlln.dll`/`xlive.pre-ember.dll` back; without one it says XLLN must be
+  reinstalled from its own package.
+- **Patch overlay.** Not built per start in drop-in mode: the sidecar serves `<EmberDir>\patch\overlay` (its default,
+  the folder `SfxtPatch build` and the launcher write), so the data must be lined up once beforehand.
+- **Files.** `src/xlive/dll/DropIn.{hxx,cxx}`, `DropInCore.{hxx,cxx}`, `DllMain.cxx` (Arm, the log flush),
+  `src/sfxt/Launcher.cxx` (`SFXT_LAUNCHED`), `cmake/sfxt_31_dropin.cmake`, `scripts/portable/Install-DropIn.ps1`,
+  `scripts/portable/Invoke-DropInBoot.ps1`, `scripts/package.ps1` (ships the installer and the guide),
+  `docs/guides/PORTABLE.md`, README; tests `tests/xlive/dropin.cmake`, `dropin_test.cxx`, `dropin_start_test.cxx`,
+  `probe/probe_dropin_game.cxx`, `probe/probe_sidecar.cxx`, `probe/probe_sidecar_dep.cxx`,
+  `tests/portable/install_dropin_test.ps1`.
+- **Tests.** `SfxtXliveDropIn` (unit): ember.ini (BOM, comments, sections, quotes, casing, UTF-8, notes for what it
+  does not understand), EmberDir resolution, sfxt.env, the environment plan and its precedence, the JMP bytes, the
+  patch and its restore on a function of the test, the import check. `SfxtXliveDropInStart` (unit): the build's
+  xlive.dll in a made-up layout started by `CreateProcess` alone; the stand-in game's own `/ENTRY` finds the stand-in
+  sidecar loaded, its `getenv` saw the data dir, fast boot, sfxt.env and SteamAppId, its own import came from the
+  Ember folder, and the entry point's bytes equal the file's again; the user's data dir and fast boot kept,
+  `Portable=0`; and no sidecar (the game still on Ember's xlive) with `SFXT_LAUNCHED`, a sidecar of another version, a
+  missing Ember folder, `Enabled=0`, no EmberDir, no ember.ini. `SfxtDropInInstall` (script): dry run, install,
+  re-run, update, uninstall, `-KeepXlln` round trip under Windows PowerShell 5.1 (restores the folder byte for byte), a
+  foreign xlive.dll, the stub undo, and refusals that change nothing (unknown `SFTK.game.exe`, unknown exe, mixed
+  release, data not lined up, no Ember folder, the build's own xlive.dll while it has the compat forwarders).
+- **e2e (not run here; the coordinator runs games).** `scripts/portable/Invoke-DropInBoot.ps1` (testpc-dropin): one
+  game on the test PC, the zip and a junction copy of its game under `E:\GAMES\sfxt-bin\dropin` (the source only read),
+  saves from the e2e seed (`SFXT_DOCUMENTS=instance`), `SfxtPatch build`, `Install-DropIn.ps1 -Force`, `SFTK.exe`
+  from a scheduled task; pass on `drop-in: SfxtSidecar.dll ... loaded`, `sidecar: SFxT Ember ...` and `menu: the main
+  menu takes input` within 180 s. Needs COMPAT merged (the installer refuses before).
+- **Verified vs assumed.** Verified: everything in the tests above, on Windows 11 26200. Assumed (not run): Wine/Proton
+  (that it loads the game folder's native xlive.dll, has `_wputenv_s` reach the sidecar's `getenv`, and supports
+  `LOAD_WITH_ALTERED_SEARCH_PATH`; the entry patch itself does not depend on Wine's loader), the real game's boot to
+  the main menu this way, and the Steam build (its SteamStub entry is patched the same way; not tried).
 ### After the stable alpha (todos)
 - **WIKI**: the install/play guide and wiki (Windows, Steam Deck, the patch/version lining up, rooms,
   troubleshooting), generated from `docs/guides/` and published automatically (CI to the GitHub wiki of
@@ -1800,7 +1912,7 @@ in pair play), which is the director's slot order: four humans are slots 0..3. 2
 | U11 | `XHVCreateEngine` failing for a whole session; `XShowMessageBoxUI` online | M1 | M1 (look for dialogs/hangs); if needed, an S stub engine |
 | U12 | 2v2 policy when one of 4 drops | SC2 | Decision for now: end the battle for all (as 1v1). Revisit after M3 |
 | U13 | (Closed by ROLLBACK-ONLY: no native-netcode battle any more.) Do the native-netcode checksums at (round key, frame) agree across peers | M1/M2 desync oracle | M1: compare the `net: native` lines; if they differ, the M1/M2 gate is completion and winner only. M1 run 2: they differed after the first KO (fighters' Command::Component kept uncorrected predictions); pkg/SUMS leaves it out, to be confirmed on two PCs. The native sum then checks no state in Command::Component (about 1 KB per fighter, including any charge or motion counters there), so a divergence that stays inside it shows only once it reaches other hashed fighter state; the GGPO `sum` lines still hash it |
-| U14 | The compat stub's origin and licence (is it redistributable for users without it) | packaging for others (not the tests) | Check the provenance of `sfxt_xlive_compat.dll` (sha b332a5bd…) before T3; else implement the 44 F ordinals natively (a new package, with save-format compatibility tests) |
+| U14 | The compat stub's origin and licence (is it redistributable for users without it) | packaging for others (not the tests) | **Closed by COMPAT (2026-11-10):** not needed; Ember's xlive.dll implements the offline ordinals itself (D23, XLIVE_API §10b), with save-format tests (SAVES.md §1a) and a DEV-only differential test against the stub (`SfxtXliveCompatDiff`) |
 | U15 | 4 instances at 60 fps on one PC; `PrintWindow` on D3D9 | M2/M3 | M2: the slowest-frame warning and a shot check; else 4-member bounds are judged on T3 |
 | U16 | Iroh relayed `max_datagram_size`; `--local` builder API on iroh 1.1 | BR2 | **Settled by BR2.** Relayed: 1162 B (Iroh's relays, 2026-11-08). Direct on loopback: 1162-1414 B. The game's datagrams of up to 1208 B can be above it, so they go on a uni stream (logged once per connection). `--local` works on iroh 1.1 (`presets::Minimal`, `RelayMode::Disabled`, `clear_ip_transports`, `bind_addr("127.0.0.1:0")`); no `--link udp` transport was needed |
 | U17 | `XSessionStart` wait on `ctl+0x90` in non-ranked play | M1 | M1: if no `XSessionStart` appears after StartLoad, trace `0x7B1B50` |
@@ -1836,8 +1948,7 @@ in pair play), which is the director's slot order: four humans are slots 0..3. 2
    `otherOpponent` fix on `arcade-full-room`.
 2. (Settled, owner 2026-11-09, PIVOT_SF4_STYLE.md: rollback is always on, no `SFXT_ONLINE_ROLLBACK` switch, no
    fallback to the native netcode; ROLLBACK-ONLY.)
-3. U14: can `sfxt_xlive_compat.dll` ship in the package, or must Ember's xlive implement the 44 offline
-   ordinals before any public build?
+3. (Settled, COMPAT 2026-11-10: Ember's xlive implements the offline ordinals itself; nothing of the stub ships, U14.)
 4. D9: six members are allowed, but tests stop at four. Is a 5- or 6-member lobby acceptable untested?
 5. D20: the Auto delay cap (4) holds frames above about 200 ms one way (TEST_PLAN §1.4). Raising it is a product
    decision for after the M3 matrix.

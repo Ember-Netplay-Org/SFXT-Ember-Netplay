@@ -12,7 +12,7 @@
 //   XEnumerate(..., XOVERLAPPED): must return 997, then XGetOverlappedResult and the 32-byte items;
 //   per item: XLivePBufferAllocate(28), XLiveContentCreateAccessHandle(..., 1, buffer, 0, &h, NULL) == 0,
 //   XLivePBufferGetDWORD(buffer, 0x18) = the licence mask (C 0x5CEFE5; XLLN answered 0xFFFFFFFF),
-//   XLiveContentGetPath (cch 0x104 in), XLiveProtectedVerifyFile on each file (the compat stub's, S_OK),
+//   XLiveContentGetPath (cch 0x104 in), XLiveProtectedVerifyFile on each file (S_OK, ApiProfile.cxx),
 //   then it mounts <path>\Content\ and reads dlc_dat_*.cfg there.
 // The enumerator and access handles are real kernel objects: the loader closes the enumerator with Win32 CloseHandle
 // (C 0x5CEE5B) and the access handle with XCloseHandle (5251).
@@ -39,7 +39,8 @@ struct ContentPackage {
 // <dlcRoot>\*\content.xbx, sorted by folder name. A folder whose content.xbx has no valid ContentID is skipped.
 std::vector<ContentPackage> FindContentPackages(const std::wstring& dlcRoot);
 
-// <folder of the running exe>\XLiveLessNess\dlc\<title id in hex>: where the player's install keeps the packages.
+// SFXT_DLC_DIR\<title id in hex> when that folder exists (an Ember folder's dlc), else <folder of the running exe>\
+// XLiveLessNess\dlc\<title id in hex>: where the player's install keeps the packages.
 std::wstring InstalledContentRoot();
 
 // The licence every package grants (XLLN: "license mask 0xffffffff (no .LIC file, default)").
@@ -49,10 +50,6 @@ constexpr DWORD kLicenseInfoVersion = 1;
 constexpr ULONG kLicenseInfoSize = 28;
 constexpr ULONG kLicenseMaskOffset = 0x18;
 
-// The compat stub's XLivePBufferSetDWORD (5021): the game allocates the licence buffer with the compat stub's 5016, so
-// only the compat stub writes into it. XD fills it; a test points it at its own.
-using PBufferSetDwordFn = HRESULT(__stdcall*)(XLIVE_PROTECTED_BUFFER* buffer, ULONG offset, DWORD value);
-
 // Process-wide: one install, whichever Context a thread is on.
 class ContentStore {
 public:
@@ -61,13 +58,12 @@ public:
 	// The packages to serve. By default the installed ones (InstalledContentRoot), read at the first call that needs
 	// them; tests set their own.
 	void SetRoot(const std::wstring& dlcRoot);
-	void SetPBufferWriter(PBufferSetDwordFn writer);
 
 	// 5360. ERROR_NO_MORE_FILES when no package matches (the loader then goes on without DLC).
 	DWORD CreateEnumerator(DWORD cItems, const XLIVE_CONTENT_RETRIEVAL_INFO* info, DWORD* pcbBuffer, HANDLE* phEnum);
 	// 5256 for a handle IsEnumerator owns.
 	DWORD Enumerate(HANDLE hEnum, void* pvBuffer, DWORD cbBuffer, DWORD* pcItemsReturned, PXOVERLAPPED ov);
-	// 5350.
+	// 5350. The licence goes into the game's buffer from XLivePBufferAllocate (PBuffer.hxx).
 	HRESULT CreateAccessHandle(const XLIVE_CONTENT_INFO* info, DWORD licenseVersion, XLIVE_PROTECTED_BUFFER* license,
 		ULONG offset, HANDLE* phAccess, PXOVERLAPPED ov);
 	// 5355. *pcchPath: the buffer's characters in, the path's (NUL included) out.
@@ -104,7 +100,6 @@ private:
 	bool loaded_ = false;
 	std::wstring root_;
 	std::vector<ContentPackage> packages_;
-	PBufferSetDwordFn writer_ = nullptr;
 	std::map<HANDLE, Enumerator> enumerators_;
 	std::map<HANDLE, Access> access_;
 };
