@@ -2,7 +2,8 @@
 // (Content.hxx), gets every licence pack of the install, each with a licence mask of all ones and its own folder:
 //   - the enumeration lists the packs of the type asked, in folder order, and none without a valid content.xbx;
 //   - XEnumerate finishes before it returns (997, then the items), and a second call says no more;
-//   - the access handle writes the licence through the compat stub's PBuffer writer and closes with XCloseHandle;
+//   - the access handle writes the licence into the game's XLivePBufferAllocate buffer, every dword of it, and closes
+//     with XCloseHandle; a buffer that is not one, or is too small, is refused;
 //   - XLiveContentGetPath answers the package's folder, and refuses a buffer too small;
 //   - no packs at all is ERROR_NO_MORE_FILES (the loader then carries on without DLC and shows no dialog);
 //   - the enumerator the loader closes with Win32 CloseHandle is forgotten;
@@ -64,12 +65,13 @@ struct Fixture {
 	}
 };
 
-std::map<ULONG, DWORD> g_written;
-XLIVE_PROTECTED_BUFFER* const kLicense = reinterpret_cast<XLIVE_PROTECTED_BUFFER*>(0x1234);
-HRESULT __stdcall RecordDword(XLIVE_PROTECTED_BUFFER* buffer, ULONG offset, DWORD value) {
-	CHECK(buffer == kLicense);
-	g_written[offset] = value;
-	return S_OK;
+// The loader's licence buffer (C 0x5CEF89: XLivePBufferAllocate(28)), filled with a pattern so a dword the licence
+// leaves alone shows.
+XLIVE_PROTECTED_BUFFER* LicenseBuffer(DWORD size = kLicenseInfoSize) {
+	XLIVE_PROTECTED_BUFFER* buffer = nullptr;
+	CHECK_EQ(api::XLivePBufferAllocate(size, &buffer), S_OK);
+	for (DWORD at = 0; at + 4 <= size; at += 4) CHECK_EQ(api::XLivePBufferSetDWORD(buffer, at, 0xA5A5A5A5u), S_OK);
+	return buffer;
 }
 
 XLIVE_CONTENT_RETRIEVAL_INFO GameRetrievalInfo() {
@@ -96,7 +98,6 @@ void FindsThePacksInFolderOrder(const Fixture& f) {
 }
 
 void TheLoaderGetsEveryPackWithAllLicences(const Fixture& f) {
-	ContentStore::Process().SetPBufferWriter(RecordDword);
 	XLIVE_CONTENT_RETRIEVAL_INFO info = GameRetrievalInfo();
 	DWORD cb = 0;
 	HANDLE en = nullptr;
@@ -125,13 +126,16 @@ void TheLoaderGetsEveryPackWithAllLicences(const Fixture& f) {
 	CHECK_EQ(static_cast<WORD>(api::XGetOverlappedExtendedError(&again)), WORD{ERROR_NO_MORE_FILES});
 
 	for (int i = 0; i < 2; ++i) {
-		g_written.clear();
+		XLIVE_PROTECTED_BUFFER* license = LicenseBuffer();
 		HANDLE access = nullptr;
-		CHECK_EQ(api::XLiveContentCreateAccessHandle(0, &items[i], 1, kLicense, 0, &access, nullptr), S_OK);
+		CHECK_EQ(api::XLiveContentCreateAccessHandle(0, &items[i], 1, license, 0, &access, nullptr), S_OK);
 		CHECK(access != nullptr);
-		CHECK_EQ(g_written.size(), size_t{7});   // every dword of the 28-byte licence
-		CHECK_EQ(g_written[0x18], 0xFFFFFFFFu);
-		CHECK_EQ(g_written[0], 0u);
+		for (DWORD at = 0; at < kLicenseInfoSize; at += 4) {   // every dword of the 28-byte licence
+			DWORD value = 1;
+			CHECK_EQ(api::XLivePBufferGetDWORD(license, at, &value), S_OK);   // the loader's read, C 0x5CEFE5
+			CHECK_EQ(value, at == kLicenseMaskOffset ? 0xFFFFFFFFu : 0u);
+		}
+		CHECK_EQ(api::XLivePBufferFree(license), S_OK);
 
 		WCHAR path[0x104];
 		DWORD cch = 0x104;
@@ -159,16 +163,22 @@ void AnUnknownPackageIsRefused() {
 	WCHAR path[64];
 	DWORD cch = 64;
 	CHECK(FAILED(api::XLiveContentGetPath(0, &unknown, path, &cch)));
+	XLIVE_PROTECTED_BUFFER* license = LicenseBuffer();
 	HANDLE access = nullptr;
-	CHECK(FAILED(api::XLiveContentCreateAccessHandle(0, &unknown, 1, kLicense, 0, &access, nullptr)));
-	// No licence writer (no compat stub): refused rather than handing the loader an unwritten buffer.
+	CHECK(FAILED(api::XLiveContentCreateAccessHandle(0, &unknown, 1, license, 0, &access, nullptr)));
+	// Not a protected buffer, or one too small for the 28 bytes: refused rather than written past.
 	const std::vector<ContentPackage> packs = ContentStore::Process().Packages();
 	XLIVE_CONTENT_INFO known{};
 	known.dwTitleID = kTitleId;
 	std::memcpy(known.abContentID, packs[0].contentId.data(), kContentIdSize);
-	ContentStore::Process().SetPBufferWriter(nullptr);
-	CHECK(FAILED(api::XLiveContentCreateAccessHandle(0, &known, 1, kLicense, 0, &access, nullptr)));
-	ContentStore::Process().SetPBufferWriter(RecordDword);
+	DWORD notABuffer[16] = {};
+	CHECK(FAILED(api::XLiveContentCreateAccessHandle(0, &known, 1, reinterpret_cast<XLIVE_PROTECTED_BUFFER*>(notABuffer),
+		0, &access, nullptr)));
+	XLIVE_PROTECTED_BUFFER* small = LicenseBuffer(24);
+	CHECK(FAILED(api::XLiveContentCreateAccessHandle(0, &known, 1, small, 0, &access, nullptr)));
+	CHECK(FAILED(api::XLiveContentCreateAccessHandle(0, &known, 1, license, 4, &access, nullptr)));
+	CHECK_EQ(api::XLivePBufferFree(small), S_OK);
+	CHECK_EQ(api::XLivePBufferFree(license), S_OK);
 }
 
 void NoPacksIsNoMoreFiles() {

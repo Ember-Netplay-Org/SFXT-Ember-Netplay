@@ -17,7 +17,7 @@ namespace xlive::crash {
 
 // The results that say the caller passed what the export does not take: Win32 ERROR_INVALID_PARAMETER (87), and the
 // HRESULTs E_INVALIDARG, E_POINTER and HRESULT_FROM_WIN32(87). Not ERROR_INVALID_HANDLE: a closed handle is answered
-// that way on purpose (Handles.hxx), and the compat stub's handles pass through it.
+// that way on purpose (Handles.hxx), the -1 of an offline enumerator among them.
 bool IsMisuse(uint32_t result);
 
 // The text a misuse report carries: "<Name> (ordinal <n>) -> 0x<result>".

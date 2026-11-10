@@ -10,13 +10,13 @@ Evidence base:
   Addresses are **Steam** unless written `C:0x...` (**Community Fix v1.1 `fc1d9604`**). Community
   addresses were ported with `tools/port_addresses.py` (masked 48-byte window, one unique hit
   each); all ported functions are listed in section 12.
-- The current offline stub `sfxt_xlive_compat.dll` (31744 B, in the game folder) disassembled
+- The offline stub `sfxt_xlive_compat.dll` (31744 B, b332a5bd, then in the test install's game folder; Ember replaced it in COMPAT, §10b) disassembled
   export by export (capstone). The game folder's `xlive.dll` (37854 B) forwards every
   ordinal to it except 5297, which is `D:\sfxt-re\xlive_bridge.c`: it calls `SfxtSidecar()` and
   returns S_OK.
 - XLLN host log `xlln-debug-1.log` (UTF-16, 244,974 lines) for how XLLN answered.
 
-Legend: **F** = forward to the compat stub unchanged. **I** = implement for online.
+Legend: **F** = forwarded to the compat stub unchanged (until COMPAT, 2026-11-10: there are no F rows any more, §10b). **I** = implement.
 **S** = Ember answers it itself with a fixed result (no transport). "Guess" marks anything
 not proven by code or log.
 
@@ -46,22 +46,22 @@ not proven by code or log.
    and must map back with `XNetInAddrToXnAddr`. The game writes its own `XNADDR.ina` into
    ping payloads (port 1002) and matches peers by comparing it with the stored
    peer address (`0x7C5140`). XLLN did the same (instance id `0x00e51b00` everywhere).
-4. **Handle ownership is split, so XCloseHandle routes.** Enumerators (achievements,
-   content, marketplace, friends, stats) belong to compat. Sessions, notification
-   listeners and QoS objects belong to Ember. `XCloseHandle` (5251) and `XEnumerate`
-   (5256) must route by handle. Ember handles carry a tag (e.g. `0xE3000000 | n`).
-   Anything else goes to compat.
+4. **Handles.** Sessions, notification listeners and QoS objects carry a tag
+   (`0xE3000000 | n`); content handles are kernel objects (§10a). The offline enumerators
+   (achievements, marketplace, friends, stats) are refused with the handle -1 (§10b), so
+   `XCloseHandle` (5251) refuses any other handle (FALSE) and `XEnumerate` (5256) answers it
+   with no items and 18, as the compat stub did. (Until COMPAT both routed foreign handles to it.)
 5. **The overlapped functions are generic and Ember's.** 1082/1083/5254 only read the
-   `XOVERLAPPED` memory. They work for compat's synchronous answers too, because the game
-   zero-fills the struct (InternalLow 0 = done).
+   `XOVERLAPPED` memory. They work for the offline ordinals' synchronous answers too, because
+   the game zero-fills the struct (InternalLow 0 = done).
 6. **Ember must replace six compat exports whose stack cleanup is wrong.** These exports
    `ret` with too few bytes for stdcall, so the caller's stack breaks. The online path calls
    four of them: 62 `XNetInAddrToString` (ret 0, needs 0xC), 34 `XWSAFDIsSet` (ret 0, needs 8),
    5309 `XStorageBuildServerPathByXuid` (ret 0, needs 0x20) and 5377 `XUserFindUsers` (ret 0,
    needs 0x1C). 5346 `XUserEstimateRankForRating` (ret 0, needs 0x14) is on the ranked path.
    5266 `XShowMessageBoxUI` (ret 0, needs 0x24) is in error dialogs (guess).
-   5376 is also wrong (ret 0, needs 0x18), but only offline marketplace code calls it, so it
-   is left alone.
+   5376 is also wrong (ret 0, needs 0x18); only offline marketplace code calls it. Since COMPAT
+   Ember answers it too (refused, ret 0x18, §10b).
 7. **Search results must carry the host's contexts and properties.** The lobby list
    reads them (`0xB49790`): contexts 2..0x10 and 0x800B, properties 0x10000002/3/0x1A/
    0x1B, `X_PROPERTY_GAMER_PUID 0x20008007` (int64) and `X_PROPERTY_GAMER_HOSTNAME
@@ -201,18 +201,18 @@ Callers:
 | Ord | Name | Ember answer | What the game checks |
 |---|---|---|---|
 | 5262 | `XUserGetSigninState(dwUserIndex)` | **I.** User 0: return 2. Users ≥1: return 0. | `switch`: 0 not signed in, 1 local, 2 Live. For 2 the game calls `XUserGetSigninInfo(u, 1)` and then `(u, 2)`. The compat stub returns 1, which is why online is refused today. |
-| 5267 | `XUserGetSigninInfo(u, dwFlags, XUSER_SIGNIN_INFO*)` | **I.** Return 0. Flag 1 (ONLINE_XUID_ONLY): the online XUID. Flag 2 (OFFLINE_XUID_ONLY): `0x1000100010001000` (the compat value). `dwInfoFlags = 1` (LIVE_ENABLED, never GUEST=2), `UserSigninState = 2`, `szUserName` = gamertag. | The game compares the XUID and the `dwInfoFlags & 2` (guest) bit to detect a user change, and copies 40 bytes. The save path uses flag 1 (decision 2). Protected data (`0x5CBFE0`) rejects a blob when `XLiveQueryProtectedDataInformation` reports flag 1 *and* the online XUID is ≠0. The compat 5037 never sets that flag, so forwarding 5037 keeps saves loading. |
+| 5267 | `XUserGetSigninInfo(u, dwFlags, XUSER_SIGNIN_INFO*)` | **I.** Return 0. Flag 1 (ONLINE_XUID_ONLY): the online XUID. Flag 2 (OFFLINE_XUID_ONLY): `0x1000100010001000` (the compat value). `dwInfoFlags = 1` (LIVE_ENABLED, never GUEST=2), `UserSigninState = 2`, `szUserName` = gamertag. | The game compares the XUID and the `dwInfoFlags & 2` (guest) bit to detect a user change, and copies 40 bytes. The save path uses flag 1 (decision 2). Protected data (`0x5CBFE0`) rejects a blob when `XLiveQueryProtectedDataInformation` reports flag 1 *and* the online XUID is ≠0. The compat 5037 never set that flag, and Ember's 5037 answers flags 0 (§10b, SAVES.md §1a), so saves keep loading. |
 | 5261 | `XUserGetXUID(u, XUID*)` | **I.** Return 0 with the online XUID. | Used for identity: the join info (`0x7B9B10`), member is-me tests (`0x7BA620`: compares the member XUID with its own), stats and storage. |
 | 5263 | `XUserGetName(u, LPSTR, cch)` | **I.** The Ember display name, ASCII, ≤15 characters, NUL-terminated. Return 0. | `0x7B9B10` passes cch 16. The name goes into the join request (gamertag "sokiee" in the trace). The compat stub returns "Player1". |
 | 5265 | `XUserCheckPrivilege(u, XPRIVILEGE, BOOL*)` | **I.** Return 0 and `*pf = TRUE` for 254 (MULTIPLAYER_SESSIONS), 252 (COMMUNICATIONS) and 251 (COMMUNICATIONS_FRIENDS_ONLY). | `vf16(5)` needs 254 TRUE for every signed-in user, or the online entry fails. `0x5CE870` maps 252/251 to the voice level. The compat stub returns `0x4DD` with FALSE. |
 | 5277 | `XUserSetContext(u, dwContextId, dwValue)` | **I.** Store per user. Return 0. | It is called before create (`0x7B17A0`: 0x800A, 0x800B, 2..6, 8, 0xC..0x10, 9, 0xA), on QoS open (`0x7AFE00`: 9) and for presence (`0x804F60`: 0x8001). The host's stored values must appear in search results (decision 7). |
 | 5276 | `XUserSetProperty(u, dwPropertyId, cbValue, pvValue)` | **I.** Store per user. Return 0. | All calls pass 4-byte values: 0x10000001 version (`atol` of a build string = 444020209 on both builds), 0x10000002 region, 0x10000003 packed bytes, 0x10000019, 0x1000001C. |
-| 5260 | `XShowSigninUI` | F | Only reached when not signed in. |
-| 5264 | `XUserAreUsersFriends` | F (compat: `0x4DD`, no write) | The callers initialise the BOOL to 0, so "not friends" is safe. |
-| 5314 | `XUserMuteListQuery` | F (compat returns 0 without writing) | The callers initialise to 0, so "not muted" is safe. |
-| 5312 | `XFriendsCreateEnumerator` | F | Compat answers with handle −1 and returns 0. Friend lists are empty. |
+| 5260 | `XShowSigninUI` | I (§10b: 0, as the stub) | Only reached when not signed in. |
+| 5264 | `XUserAreUsersFriends` | I (§10b: `0x4DD`, no write, as the stub) | The callers initialise the BOOL to 0, so "not friends" is safe. |
+| 5314 | `XUserMuteListQuery` | I (§10b: 0 without writing, as the stub) | The callers initialise to 0, so "not muted" is safe. |
+| 5312 | `XFriendsCreateEnumerator` | I (§10b) | Handle −1 and 0, as the stub; XEnumerate(−1) then answers 18. Friend lists are empty. |
 | 5315 | `XInviteGetAcceptedInfo(u, XINVITE_INFO*)` | **S** now (forward = `1`, failure). **I later**: an Ember room join can arrive as an invite (section 9). | `0x5D0CA0` (C:`0x5D07C0`) needs a return of 0, `dwTitleID == 0x43430FA5` and `hostInfo`. |
-| 5331 | `XUserReadProfileSettings` | F | Region 0x10040005 reads as 0 under compat and under XLLN (file missing). Region is then property 0x10000002 = table miss = 0, on every peer. |
+| 5331 | `XUserReadProfileSettings` | I (§10b) | Region 0x10040005 reads as 0 under the stub, under XLLN (file missing) and under Ember (the id with a zero int32). Region is then property 0x10000002 = table miss = 0, on every peer. |
 | 5377 | `XUserFindUsers` | **S**: return `ERROR_FUNCTION_FAILED` and clean 0x1C (7 args). | Called from `0x7A8320` (ranking names). The compat stub corrupts the stack. |
 
 ---
@@ -408,7 +408,7 @@ and the TCP lobby listener), 1001 (UDP, SO_BROADCAST), 1002 (VDP ping). See TRAC
 | 24 / 20 | `XSocketSendTo(s, buf, len, flags, to, tolen)` / `XSocketRecvFrom(s, buf, len, flags, from, fromlen)` | **I.** Datagrams to and from `(ina, port)`. VDP payloads start with the game's own u16 game-data length (`SendBufferVDP`/`RecvBufferVDP` add it); pass the bytes through unchanged. An empty queue: −1 with WSAEWOULDBLOCK (the game maps that to "0 bytes"). Volume: about 60 packets/s per peer in battle. The UDP 1001 broadcast to `255.255.255.255` (`Peer_XLive::vf0_o4` when no XNADDR is known) may go to all members or be dropped (no traffic was seen; guess: drop). |
 | 22 / 18 | `XSocketSend` / `XSocketRecv` | **I.** A TCP byte stream (reliable, ordered: one QUIC stream per member pair). Recv returns 0 only on a peer close; WSAEWOULDBLOCK when empty. |
 | 27 | `XSocketWSAGetLastError()` | **I.** Per-thread last error from the functions above. The compat stub always returns 10050 (WSAENETDOWN). |
-| 38 / 40 | `XSocketNTOHS` / `XSocketHTONS` | F (compat byte swap, `ret 4`, correct) or I. |
+| 38 / 40 | `XSocketNTOHS` / `XSocketHTONS` | **I** (since COMPAT): the byte swap, `ret 4`, as the stub (§10b). |
 
 `XSocketGetSockOpt` (8) is **not** imported by SFTK.exe. The trailing lines 114-119 of
 `xlive-ordinals.txt` (6, 2, 8, 2, 3, 4) look like a second module's import list (guess).
@@ -458,54 +458,54 @@ host said `lobby open` (I8), from its pad hook:
 | 5305 | XStorageUploadFromMemory | S | Complete 0 (nothing stored). |
 | 5311 | XOnlineCleanup | I | Stop the Ember online client. Return 0. |
 | 51 | XNetStartup | I | §7 |
-| 5331 | XUserReadProfileSettings | F | §4 |
+| 5331 | XUserReadProfileSettings | I | §4 |
 | 62 | XNetInAddrToString | I | §7, the compat stub's stack cleanup is wrong |
 | 5309 | XStorageBuildServerPathByXuid | S | Write `L"ember:/<xuid>/<file>"` and the length, return 0, **ret 0x20** (the compat stub's cleanup is wrong). |
 | 52 | XNetCleanup | I | |
 | 1 | XWSAStartup | I | |
 | 71 | XNetQosServiceLookup | S | §7 |
 | 5377 | XUserFindUsers | S | §4, the compat stub's stack cleanup is wrong |
-| 5003 | XLiveUninitialize | F | |
-| 5030 | XLivePreTranslateMessage | F | |
+| 5003 | XLiveUninitialize | I | |
+| 5030 | XLivePreTranslateMessage | I | |
 | 5297 | XLiveInitializeEx | I | Start the sidecar (decision 8), return S_OK. |
 | 5270 | XNotifyCreateListener | I | §5 |
-| 5002 | XLiveRender | F | |
-| 5007 | XLiveOnResetDevice | F | |
-| 5038 | XLiveCloseProtectedDataContext | F | |
-| 5037 | XLiveQueryProtectedDataInformation | F | It must keep reporting no flags (§4, 5267). |
-| 5035 | XLiveUnprotectData | F | |
-| 5036 | XLiveCreateProtectedDataContext | F | |
-| 5034 | XLiveProtectData | F | |
-| 5252 | XShowGamerCardUI | F | |
+| 5002 | XLiveRender | I | |
+| 5007 | XLiveOnResetDevice | I | |
+| 5038 | XLiveCloseProtectedDataContext | I | |
+| 5037 | XLiveQueryProtectedDataInformation | I | It must keep reporting no flags (§4, 5267, §10b). |
+| 5035 | XLiveUnprotectData | I | |
+| 5036 | XLiveCreateProtectedDataContext | I | |
+| 5034 | XLiveProtectData | I | |
+| 5252 | XShowGamerCardUI | I | |
 | 651 | XNotifyGetNext | I | §5 |
-| 5376 | XMarketplaceCreateOfferEnumeratorByOffering | F | The compat cleanup is wrong (ret 0, needs 0x18); only offline DLC code calls it. |
-| 5365 | XShowMarketplaceUI | F | |
-| 5372 | XMarketplaceCreateOfferEnumerator | F | |
-| 5367 | XContentGetMarketplaceCounts | F | |
-| 5260 | XShowSigninUI | F | |
+| 5376 | XMarketplaceCreateOfferEnumeratorByOffering | I | The compat cleanup was wrong (ret 0, needs 0x18); Ember refuses it (1) and pops 0x18 (§10b). |
+| 5365 | XShowMarketplaceUI | I | |
+| 5372 | XMarketplaceCreateOfferEnumerator | I | |
+| 5367 | XContentGetMarketplaceCounts | I | |
+| 5260 | XShowSigninUI | I | |
 | 5265 | XUserCheckPrivilege | I | §4 |
 | 5360 | XLiveContentCreateEnumerator | I | §10a (AUDIO). The compat stub returned 1, which the DLC loader shows as ID_DLG_DLC_0001. |
-| 5349 | XLiveProtectedVerifyFile | F | §10a: the compat stub's S_OK is the answer the loader needs. |
+| 5349 | XLiveProtectedVerifyFile | I | §10a: S_OK, the answer the loader needs (as the stub, §10b). |
 | 5350 | XLiveContentCreateAccessHandle | I | §10a (AUDIO) |
 | 5355 | XLiveContentGetPath | I | §10a (AUDIO) |
-| 5216 | XShowKeyboardUI | F | |
-| 5275 | XShowFriendsUI | F | |
-| 5206 | XShowMessagesUI | F | |
+| 5216 | XShowKeyboardUI | I | |
+| 5275 | XShowFriendsUI | I | |
+| 5206 | XShowMessagesUI | I | |
 | 5315 | XInviteGetAcceptedInfo | S → I | §9 |
-| 5278 | XUserWriteAchievements | F | |
-| 5280 | XUserCreateAchievementEnumerator | F | |
+| 5278 | XUserWriteAchievements | I | |
+| 5280 | XUserCreateAchievementEnumerator | I | |
 | 5345 | XStorageDownloadToMemory | S | Complete with `dwExtendedError = 0x8015C004` (XONLINE_E_STORAGE_FILE_NOT_FOUND) and `InternalLow = ERROR_FUNCTION_FAILED`. The game expects that value (`0x7ACA70` checks `== 0x8015C004`, C 0x7AC200 too; any other error aborts the invite join with ID_DLG_NOB_0005, LOBBY_HOOKS §9); XLLN failed the same way (sftk.xoc and validation.dat missing, log l.354/670) and online worked. |
 | 5317 | XSessionWriteStats | S | §6 |
-| 5281 | XUserReadStats | F | Leaderboards stay empty. |
+| 5281 | XUserReadStats | I | Leaderboards stay empty. |
 | 2 | XWSACleanup | I | |
-| 5256 | XEnumerate | F (routed) | Content enumerators (5360) are Ember's; every other enumerator is compat's. |
-| 5286 | XUserCreateStatsEnumeratorByXuid | F | |
-| 5312 | XFriendsCreateEnumerator | F | |
+| 5256 | XEnumerate | I | Content enumerators (5360) are Ember's; any other handle (an offline enumerator's −1) gets no items and 18 (§10b). |
+| 5286 | XUserCreateStatsEnumeratorByXuid | I | |
+| 5312 | XFriendsCreateEnumerator | I | |
 | 5276 | XUserSetProperty | I | §4 |
 | 5346 | XUserEstimateRankForRating | S | Complete with `dwExtendedError = E_FAIL`, **ret 0x14** (ranked; the compat stub's cleanup is wrong). |
 | 5330 | XSessionDelete | I | §6 |
 | 5326 | XSessionJoinRemote | I | §6 |
-| 5251 | XCloseHandle | I (routed) | §5 |
+| 5251 | XCloseHandle | I | §5; a foreign handle is refused (§10b). |
 | 1083 | XGetOverlappedResult | I | §3 |
 | 5318 | XSessionStart | I | §6 |
 | 5325 | XSessionLeaveLocal | I | §6 |
@@ -518,8 +518,8 @@ host said `lobby open` (I8), from its pad hook:
 | 5327 | XSessionJoinLocal | I | §6 |
 | 69 | XNetQosListen | I | §7 |
 | 5263 | XUserGetName | I | §4 |
-| 5314 | XUserMuteListQuery | F | |
-| 5264 | XUserAreUsersFriends | F | |
+| 5314 | XUserMuteListQuery | I | |
+| 5264 | XUserAreUsersFriends | I | |
 | 5320 | XSessionSearchByID | I | §6 |
 | 5254 | XCancelOverlapped | I | §3 |
 | 1082 | XGetOverlappedExtendedError | I | §3 |
@@ -550,30 +550,33 @@ host said `lobby open` (I8), from its pad hook:
 | 24 | XSocketSendTo | I | §8 |
 | 12 | XSocketConnect | I | §8 |
 | 34 | XWSAFDIsSet | I | §8, the compat stub's stack cleanup is wrong |
-| 38 | XSocketNTOHS | F | |
-| 40 | XSocketHTONS | F | |
-| 5020 | XLivePBufferGetDWORD | F | |
-| 5021 | XLivePBufferSetDWORD | F | |
-| 5019 | XLivePBufferSetByte | F | |
-| 5018 | XLivePBufferGetByte | F | |
-| 5017 | XLivePBufferFree | F | |
-| 5294 | XLivePBufferGetByteArray | F | |
-| 5295 | XLivePBufferSetByteArray | F | |
-| 5016 | XLivePBufferAllocate | F | |
-| 5008 | XHVCreateEngine | F | The compat stub returns −1 with `*ppEngine = 0`. `0x7A7840` (C:`0x7A6FD0`) then returns 0, and `0x7A7030` checks the engine pointer before every use, so voice is just off (guess: safe; XLLN created an engine). |
+| 38 | XSocketNTOHS | I | |
+| 40 | XSocketHTONS | I | |
+| 5020 | XLivePBufferGetDWORD | I | |
+| 5021 | XLivePBufferSetDWORD | I | |
+| 5019 | XLivePBufferSetByte | I | |
+| 5018 | XLivePBufferGetByte | I | |
+| 5017 | XLivePBufferFree | I | |
+| 5294 | XLivePBufferGetByteArray | I | |
+| 5295 | XLivePBufferSetByteArray | I | |
+| 5016 | XLivePBufferAllocate | I | |
+| 5008 | XHVCreateEngine | I | −1 with `*ppEngine = 0`, as the stub (§10b). `0x7A7840` (C:`0x7A6FD0`) then returns 0, and `0x7A7030` checks the engine pointer before every use, so voice is just off (guess: safe; XLLN created an engine). |
 | 5310 | XOnlineStartup | I | Start the Ember online client (the bridge pipe). Return 0. |
 | 5267 | XUserGetSigninInfo | I | §4 |
 | 5277 | XUserSetContext | I | §4 |
 | 5262 | XUserGetSigninState | I | §4 |
-| 5215 | XShowGuideUI | F | |
+| 5215 | XShowGuideUI | I | |
 | 5266 | XShowMessageBoxUI | S | Return `ERROR_FUNCTION_FAILED` with **ret 0x24**. Caller `0xA64BB0` (guess: an error dialog that could appear online). |
-| 5284 | XUserCreateStatsEnumeratorByRank | F | |
+| 5284 | XUserCreateStatsEnumeratorByRank | I | |
 
 Totals: **F 44** (one of them, XEnumerate, routed by handle), **I 58** (XCloseHandle
 routed), **S 11** (5315 is counted as S for now). 113 in all.
 
 Since AUDIO (2026-11-09): **F 41**, **I 61**, **S 11**. The three content ordinals moved from F to I (§10a), so the .def
-has 40 forwarders (XEnumerate is routed in code).
+had 40 forwarders (XEnumerate was routed in code).
+
+Since COMPAT (2026-11-10): **F 0**, **I 102**, **S 11**. Ember's xlive.dll answers every ordinal itself (§10b); the .def
+has no forwarder and the DLL loads no other xlive.
 
 ## 10a. Content packages (package AUDIO)
 
@@ -590,23 +593,128 @@ calls, in order:
 3. `XEnumerate(h, buf[0x400], cb, NULL, &ov)` must return 997, then `XGetOverlappedResult(&ov, &n, TRUE)` and the
    32-byte `XLIVE_CONTENT_INFO` items (version, title, type, 20-byte content ID). An item with title 0 ends the list.
    The loader closes `h` with Win32 `CloseHandle` (`0x5CEE5B`), so `h` is a kernel object.
-4. Per item: `XLivePBufferAllocate(28)` (compat); `XLiveContentCreateAccessHandle(user, item, 1, buf, 0, &a, NULL)`
+4. Per item: `XLivePBufferAllocate(28)` (Ember's since COMPAT, §10b); `XLiveContentCreateAccessHandle(user, item, 1, buf, 0, &a, NULL)`
    must be 0; `XLivePBufferGetDWORD(buf, 0x18)` is the licence mask (`0x5CEFE5`); `XLiveContentGetPath(user, item,
    path, &cch)` with `cch = 0x104`; `XLiveProtectedVerifyFile(a, 0, file)` on every file of `<path>\Content\` and on
-   `content.xbx` (compat: S_OK). Then `<path>\Content\` is mounted and its `dlc_dat_*.cfg` read. `a` is closed with
+   `content.xbx` (S_OK). Then `<path>\Content\` is mounted and its `dlc_dat_*.cfg` read. `a` is closed with
    `XCloseHandle`.
 
 Ember answers from the player's own install, as XLLN did. Every folder of `<game>\XLiveLessNess\dlc\43430FA5\` with a
 `content.xbx` (UTF-16 INI, `[All]`: `ContentID`, `ContentPackageType`, `OfferingID`) is a package; the Community Fix
 v1.1 install has ten (`Pack_000-099` ... `Pack_900-999`). The licence mask is `0xFFFFFFFF` (XLLN's log: "license mask
-0xffffffff (no .LIC file, default)"). It goes into the compat stub's buffer through the compat stub's
-`XLivePBufferSetDWORD` (5021), and every dword of the 28 is written because the compat buffer is not zeroed.
+0xffffffff (no .LIC file, default)"). It goes into the game's protected buffer, every dword of the 28 (Ember's own
+buffer since COMPAT; until then the compat stub's, through its `XLivePBufferSetDWORD`).
 
 A test copy of the install needs its `XLiveLessNess` folder (a junction). Without it the game loads no DLC and shows no
 dialog. `xlive.log` lists the packages and each call (`content: ...`, `XLiveContentCreateEnumerator ...`,
 `XEnumerate content ...`, `XLiveContentCreateAccessHandle ...`, `XLiveContentGetPath ...`). On the first boot with the
 packs, the main menu shows a few `ID_DLG_UNL_*` notices (content just unlocked), once each.
 
+---
+
+## 10b. The offline ordinals, and parity with the compat stub (package COMPAT, 2026-11-10)
+
+Until COMPAT, 40 ordinals were `.def` forwarders to `sfxt_xlive_compat.dll` (b332a5bd), which only the test install had,
+so the launcher kept the game's own xlive.dll (XLiveLessNess) on every player's PC (BUILD_PLAN D23, U14). Now Ember's
+xlive.dll answers all 114 itself: `src/xlive/core/ApiProfile.cxx` (protected buffers, `PBuffer.*`; protected data;
+profile settings) and `ApiOffline.cxx` (`Offline.hxx`: the LIVE services and the guide).
+
+**Rule.** Ember answers as the stub did, return value and writes, because every test run before COMPAT was made with
+those answers, except where the stub was wrong in a way no caller can rely on. Evidence: the stub's export table and
+each export disassembled for its return value and writes (capstone; nothing copied), every call site in the Community
+build (Hex-Rays on a copy of `fix11.i64`, C addresses below), and XLLN's `xlive.dll.xlln-original` for the protected
+data (it copies too). `SfxtXliveCompatDiff` (DEV only, `tests/xlive/compat_diff_test.cxx`) runs both DLLs with the game's
+arguments and checks each verdict: **same** (every result, byte and stack drift equal), **same for the game** (only what
+the game's caller reads is equal) or **fixed** (the game sees the difference: a stub bug not copied).
+
+The stub exports exactly the game's 113 imports (not ordinal 8, D22) and imports nothing but the CRT and a few kernel32
+calls: it reads and writes no file, so there is nothing besides buffers to compare.
+
+### The 40 ordinals COMPAT took over
+
+| Ord | Name | Game caller (C) | Stub | Ember | Verdict |
+|---|---|---|---|---|---|
+| 38 / 40 | XSocketNTOHS / XSocketHTONS | socket policies 0xAF8E80.., 0xAF9560.., 0x7C4180 | byte swap | byte swap | same |
+| 5002 | XLiveRender | 0x576D80, every frame | 0 | 0 | same |
+| 5003 | XLiveUninitialize | 0x56C7D0, at exit | 0 | 0 (a line) | same |
+| 5007 | XLiveOnResetDevice | 0x57BF10 | 0 | 0 | same |
+| 5008 | XHVCreateEngine | 0x7A6FD0 (`< 0`: voice off) | −1, `*ppEngine = 0` | the same | same |
+| 5016 | XLivePBufferAllocate | DLC flags 0x7DCF00, 0x7DD340, 0x7DD620, 0x7DDD10; licence 0x5CEF89 | malloc'd, tag 0xDEADBEEF, bytes **uninitialised** | the same header, bytes **zeroed** | same (every buffer is written in full before it is read) |
+| 5017 | XLivePBufferFree | the flag destructors, the loader | frees a tagged buffer, 0 | the same | same |
+| 5018 / 5019 | XLivePBufferGetByte / SetByte | 0x7DC5D0, 0x7DC6C0, 0x7DC710.., 0x965A30, 0x96A170, 0x971F30 | 0 always; bound `offset <= size` (one byte past) | 0 always; bound `offset < size` | same for every in-range call (the game makes no other) |
+| 5020 / 5021 | XLivePBufferGetDWORD / SetDWORD | 0x7DCC90, 0x7DCD50; the licence read 0x5CEFE5 (result checked) | 0 always; bound `offset <= size - 4` (wraps for size < 4) | 0 always; bounded correctly | same |
+| 5294 / 5295 | XLivePBufferGetByteArray / SetByteArray | 0x7DC620, 0x7DD2B0, 0x7DD910, 0x9753B0 | 0 always; copy if in range | the same | same |
+| 5030 | XLivePreTranslateMessage | 0x56C870, every message | FALSE | FALSE | same |
+| 5034 | XLiveProtectData | the save envelope 0x5CBDE0 | `*pcb = size`; copies without checking `*pcb`; S_OK | `*pcb = size`; copies only into a buffer that fits; the size question answers HRESULT_FROM_WIN32(122) (as XLLN) | same for the game (it ignores the question's result) |
+| 5035 | XLiveUnprotectData | the save envelope 0x5CBEE0 (needs 4 back) | E_FAIL without both out pointers; `*phContext = 1`; size cut to 12; the question answers a bare 122 | the same, but the whole size, and HRESULT_FROM_WIN32(122) | same for the game (4 is 4; anything else is refused by both) |
+| 5036 | XLiveCreateProtectedDataContext | 0x5CBDE0 | context 1, 0 | the same | same |
+| 5037 | XLiveQueryProtectedDataInformation | 0x5CBEE0 (flag 1 + online XUID rejects the save) | 0, writes nothing | 0, flags 0 | same (the loader zeroes the flags first) |
+| 5038 | XLiveCloseProtectedDataContext | both | 0 | 0 | same |
+| 5349 | XLiveProtectedVerifyFile | the DLC loader 0x5CEEA0 | 0 | 0 | same |
+| 5206 / 5215 / 5275 | XShowMessagesUI / XShowGuideUI / XShowFriendsUI | 0x5D07A0 / 0xB33880 / 0x5D0770 | 1 / 1 / 0 | the same | same |
+| 5216 | XShowKeyboardUI | 0x5D0550 (wants 997) | 0, nothing written | the same | same |
+| 5252 | XShowGamerCardUI | 0x5CC6E0 | 0 | 0 | same |
+| 5260 | XShowSigninUI | 0x5CDEE0 (not signed in only) | 0 | 0 | same |
+| 5264 | XUserAreUsersFriends | 0x537640, 0x7B9DB0, 0x7BA250 (start from FALSE) | 0x4DD, nothing written | the same | same |
+| 5278 | XUserWriteAchievements | 0x5D0C00, every frame while some are queued | 0, XOVERLAPPED untouched | the same (one log line) | same |
+| 5280 | XUserCreateAchievementEnumerator | 0x5D0F40, 0x5D1060 ("fail!", then XCloseHandle(−1)) | 1, `*pcb = 0`, handle −1 | the same | same |
+| 5281 | XUserReadStats | 0x7AD500 (wants 122) | 0, `*pcb = 4`, `dwNumViews = 0` | the same | same |
+| 5284 | XUserCreateStatsEnumeratorByRank | 0x7AD720 | 1, `*pcb = 0`, handle −1 | the same | same |
+| 5286 | XUserCreateStatsEnumeratorByXuid | 0x7AD5C0 | 1, handle −1 (`*pcb` untouched) | the same | same |
+| 5312 | XFriendsCreateEnumerator | 0x7AE7C0 (then XEnumerate, wants 997) | 0, handle −1 | the same | same |
+| 5314 | XUserMuteListQuery | 0x536B80, 0x537530 (start from FALSE) | 0, nothing written | the same | same |
+| 5331 | XUserReadProfileSettings | the region 0x7A86E0: size, then nData at `pSettings + 32` | 122 and 0x800 when `*pcb < 0x800`; then 2040 zeroed "settings" | 122 and `8 + 40n`; then the n ids asked, each XSOURCE_DEFAULT with a zero of its type | same for the game (the region reads 0) |
+| 5365 / 5367 / 5372 | XShowMarketplaceUI / XContentGetMarketplaceCounts / XMarketplaceCreateOfferEnumerator | the offline DLC store 0x9E2FD0, 0x5CD120 (wants 997), 0x5CD010 | 1 | 1 | same |
+| 5376 | XMarketplaceCreateOfferEnumeratorByOffering | 0x5CD080, 0x5CD400 | 0, no handle written, **`ret 0`** (6 arguments left on the stack) | 1, `ret 0x18` | **fixed** (the store's failure path, state 3, instead of a broken stack) |
+| 5251 (foreign) | XCloseHandle(−1) | boot 0x56C7D0; 0x5D0F40 | FALSE | FALSE | same |
+| 5256 (foreign) | XEnumerate(−1) | 0x7AE7C0, 0x5D0F40 | 18, `*pcItems = 0` | the same | same |
+
+### The other 73: Ember's online answers (and where the stub was broken)
+
+These were Ember's before COMPAT and are unchanged; they differ from the stub by design (the stub is an offline,
+signed-out xlive), and the differential test does not call them. The stub's answers, for the record:
+
+| Ord | Stub | Ember |
+|---|---|---|
+| 1 XWSAStartup | `wVersion = 2`, 0 | §8 |
+| 2 XWSACleanup | returns what EAX held | §8 |
+| 3, 11, 14 XSocketCreate / Bind / Accept | −1 | §8 |
+| 4, 6, 7, 12, 13, 15, 18, 20, 22, 24 (other XSocket*) | 0 | §8 |
+| 8 XSocketGetSockOpt | not exported (D22) | §8 |
+| 10 XSocketGetPeerName | zeroes a 16-byte name, 0 | §8 |
+| 27 XSocketWSAGetLastError | 10050 (WSAENETDOWN) | §8 |
+| 34 XWSAFDIsSet | 0, **`ret 0`** (needs 8) | §8, `ret 8` |
+| 51, 52, 63, 65, 66, 69, 70, 71, 72 (XNet, QoS) | 0 | §7 |
+| 57 XNetXnAddrToInAddr | `*pina = 0`, 0 | §7 |
+| 60 XNetInAddrToXnAddr | 0, nothing written | §7 |
+| 62 XNetInAddrToString | 0, **`ret 0`** (needs 0xC) | §7, `ret 0xC` |
+| 73 XNetGetTitleXnAddr | `ina = 127.0.0.1`, 4 (static) | §7 |
+| 75 XNetGetEthernetLinkStatus | 1 | §7 |
+| 651 XNotifyGetNext | FALSE | §5 |
+| 1082, 1083, 5254 (overlapped) | 0 (1083: `*pdwResult = 0`) | §3 |
+| 5261 XUserGetXUID | 0x1000100010001000 | §4 (the online XUID) |
+| 5262 XUserGetSigninState | 1 (locally) | §4 (2, LIVE) |
+| 5263 XUserGetName | "Player1" (1 when `cch < 8`) | §4 |
+| 5265 XUserCheckPrivilege | 0x4DD, FALSE | §4 |
+| 5266 XShowMessageBoxUI | 0, **`ret 0`** (needs 0x24) | §10, `ret 0x24` |
+| 5267 XUserGetSigninInfo | flag 1: XUID 0; else `(user+1) * 0x10001000`, flags 1, state 1 | §4 (flag 2 gives the same offline XUID, so the save folder is the same) |
+| 5270 XNotifyCreateListener | handle 1 | §5 |
+| 5276, 5277 XUserSetProperty / SetContext | 0 | §4 |
+| 5297 XLiveInitializeEx | 0 | §10 |
+| 5300 XSessionCreate | −1 | §6 |
+| 5305, 5317, 5318, 5319, 5322, 5323, 5325, 5326, 5327, 5330, 5332, 5333, 5336, 5345 | 0 | §6, §10 |
+| 5309 XStorageBuildServerPathByXuid | 0, **`ret 0`** (needs 0x20) | §10, `ret 0x20` |
+| 5310, 5311 XOnlineStartup / Cleanup | 0 | §10 |
+| 5315 XInviteGetAcceptedInfo | 1 | §9 |
+| 5320 XSessionSearchByID | `*pcb = 0`, 0 | §6 |
+| 5346 XUserEstimateRankForRating | 0, **`ret 0`** (needs 0x14) | §10, `ret 0x14` |
+| 5350 XLiveContentCreateAccessHandle | handle −1, E_OUTOFMEMORY | §10a |
+| 5355 XLiveContentGetPath | empty path, `*pcch = 0`, 0 | §10a |
+| 5360 XLiveContentCreateEnumerator | handle −1, 1 (ID_DLG_DLC_0001) | §10a |
+| 5377 XUserFindUsers | 0, **`ret 0`** (needs 0x1C) | §4, `ret 0x1C` |
+
+So nothing the stub did is missing: the 40 are answered as it answered them (two fixed), and the 73 are Ember's online
+answers, the seven broken stack cleanups (34, 62, 5266, 5309, 5346, 5377 and now 5376) included.
 ---
 
 ## 11. How XLLN answered (for comparison)

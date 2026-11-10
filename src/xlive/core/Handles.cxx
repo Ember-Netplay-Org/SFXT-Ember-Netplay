@@ -3,9 +3,6 @@
 namespace xlive {
 namespace {
 
-std::mutex g_compatLock;
-CompatRoutes g_compat;
-
 uint32_t IndexOf(HANDLE h) { return static_cast<DWORD>(reinterpret_cast<uintptr_t>(h)) & ~kHandleTagMask; }
 
 } // namespace
@@ -32,16 +29,6 @@ bool HandleTable::Free(HANDLE h) {
 	if (!IsEmberHandle(h)) return false;
 	std::lock_guard<std::mutex> hold(lock_);
 	return open_.erase(IndexOf(h)) == 1;
-}
-
-void SetCompatRoutes(const CompatRoutes& routes) {
-	std::lock_guard<std::mutex> hold(g_compatLock);
-	g_compat = routes;
-}
-
-CompatRoutes GetCompatRoutes() {
-	std::lock_guard<std::mutex> hold(g_compatLock);
-	return g_compat;
 }
 
 } // namespace xlive
