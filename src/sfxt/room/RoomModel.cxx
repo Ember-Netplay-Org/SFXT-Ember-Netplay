@@ -213,10 +213,11 @@ Refusal Authority::SetReady(int id, bool ready, int delay) {
 Refusal Authority::SetRole(int id, Role role) {
 	Member* m = Find(id);
 	if (!m) return Refusal::NotMember;
-	if (state_.phase == Phase::Playing && state_.match->Fights(id)) return Refusal::Playing;
 	if (m->role == role) return Refusal::None;
 	m->role = role;
-	if (role == Role::Watch) {
+	// BETA2-UI: any member, the host included, steps out of the line to watch and back in. A fighter of the running
+	// match keeps its seat until that match is over (Seat); the rotation after it then gives the seat to the line.
+	if (role == Role::Watch && !(state_.phase == Phase::Playing && state_.match->Fights(id))) {
 		m->ready = false;
 		for (int& seat : state_.table.seats)
 			if (seat == id) seat = kNoMember;
@@ -348,9 +349,11 @@ void Authority::Seat() {
 		const Member* m = state_.Find(id);
 		return m && m->role == Role::Play && m->compatible;
 	};
-	// Seated members stay where they are; anyone gone, watching or apart leaves.
+	// Seated members stay where they are; anyone gone, watching or apart leaves, but a fighter of the running match
+	// only once it is over (one who steps out to watch fights it to the end).
+	const auto fights = [&](int id) { return state_.phase == Phase::Playing && state_.match->Fights(id) && state_.Find(id); };
 	for (int& seat : table.seats)
-		if (seat != kNoMember && !plays(seat)) seat = kNoMember;
+		if (seat != kNoMember && !plays(seat) && !fights(seat)) seat = kNoMember;
 	std::vector<int> line;
 	for (const int id : table.line)
 		if (plays(id) && state_.SeatOf(id) < 0 && !Contains(line, id)) line.push_back(id);
