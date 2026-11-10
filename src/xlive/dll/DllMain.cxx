@@ -2,16 +2,17 @@
 // the Context from the environment (BUILD_PLAN I1, I11), XC1's and XC2's modules, and the link to the bridge or hub
 // (LinkTransport on 127.0.0.1:L). The sidecar is the launcher's (D24): this DLL has no import on it.
 //
-// DllMain does nothing. Bring-up starts a thread and loads the compat stub, neither of which is allowed under the
-// loader lock, and teardown is left to process exit: XLiveUninitialize is the compat stub's (forwarded), the game
-// never unloads xlive.dll, and joining the link's thread from DLL_PROCESS_DETACH would deadlock on the loader lock.
+// Every ordinal is answered here (Exports.cxx): this DLL loads no other xlive, no compat stub and no XLiveLessNess
+// (BUILD_PLAN D23, COMPAT).
+//
+// DllMain does nothing. Bring-up starts a thread, which is not allowed under the loader lock, and teardown is left to
+// process exit: XLiveUninitialize only logs, the game never unloads xlive.dll, and joining the link's thread from
+// DLL_PROCESS_DETACH would deadlock on the loader lock.
 #include "Api.hxx"
-#include "Content.hxx"
 #include "Context.hxx"
 #include "Crash.hxx"
 #include "DataDir.hxx"
 #include "Dll.hxx"
-#include "Handles.hxx"
 #include "Identity.hxx"
 #include "LinkTransport.hxx"
 
@@ -25,12 +26,10 @@
 namespace xlive::dll {
 namespace {
 
-constexpr const wchar_t* kCompatDll = L"sfxt_xlive_compat.dll";
+
 constexpr const wchar_t* kLogFile = L"xlive.log";
 constexpr const wchar_t* kPrevLogFile = L"xlive.prev.log";   // the last run's, for the sidecar's crash report (CR)
-constexpr WORD kCompatXCloseHandle = 5251;
-constexpr WORD kCompatXEnumerate = 5256;
-constexpr WORD kCompatPBufferSetDword = 5021;   // the licence buffer the game allocates with the compat stub's 5016
+
 
 // The process's xlive, from XLiveInitializeEx to process exit.
 struct Runtime {
@@ -88,14 +87,14 @@ void Start() {
 	context.AddListener(&LineInbox());
 	Context::SetProcess(&context);
 	g_runtime = runtime;
-	LoadCompatRoutes();
+	context.log.Printf("ordinals: all 114 Ember's own (no compat stub, no XLiveLessNess)");
 	context.log.Printf("link to 127.0.0.1:%u as %s (xuid 0x%016llx, base %u)", options.linkPort, context.id.name.c_str(),
 		context.id.xuid, context.settings.portBase);
 	context.Start(*runtime->link);
 }
 
 std::once_flag g_started;
-std::once_flag g_compatLoaded;
+
 volatile LONG g_misuseBound;
 
 } // namespace
@@ -110,29 +109,6 @@ void BindMisuseSink() {
 		InterlockedExchange(&g_misuseBound, 1);
 		return;
 	}
-}
-
-void LoadCompatRoutes() {
-	std::call_once(g_compatLoaded, [] {
-		const HMODULE compat = LoadLibraryW(kCompatDll);
-		Context* context = Context::Current();
-		if (!compat) {
-			if (context) context->log.Printf("compat sfxt_xlive_compat.dll missing (error %lu)", GetLastError());
-			return;
-		}
-		CompatRoutes routes;
-		routes.closeHandle = reinterpret_cast<decltype(routes.closeHandle)>(
-			GetProcAddress(compat, MAKEINTRESOURCEA(kCompatXCloseHandle)));
-		routes.enumerate = reinterpret_cast<decltype(routes.enumerate)>(
-			GetProcAddress(compat, MAKEINTRESOURCEA(kCompatXEnumerate)));
-		SetCompatRoutes(routes);
-		const auto setDword = reinterpret_cast<PBufferSetDwordFn>(GetProcAddress(compat, MAKEINTRESOURCEA(kCompatPBufferSetDword)));
-		ContentStore::Process().SetPBufferWriter(setDword);
-		if (context) {
-			context->log.Printf("compat sfxt_xlive_compat.dll close %d enumerate %d pbuffer %d", routes.closeHandle ? 1 : 0,
-				routes.enumerate ? 1 : 0, setDword ? 1 : 0);
-		}
-	});
 }
 
 } // namespace xlive::dll

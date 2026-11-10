@@ -29,6 +29,48 @@ in §7). The tools are in `D:\sfxt-re\tmp\rx3\tools\`, outside the repo.
 | Rank hash rule | On load (C `0x7ED450`, compare at C `0x7ED52C`), `if (savedHash && savedHash != currentHash) rank = 0`. `currentHash` (C `0x11C1610`) is a hash of the display settings. So **a saved rank only survives when `config.ini`'s display settings equal those at the time it was saved** (run 9b). |
 | Safe pre-seed | Write `1` to C `0x11C1614` **after the save has loaded**, at the main menu. That is SC1's `SFXT_BENCH_RANK`. The value stays in memory until the next load, and the game stores it, with the current hash, at its next save (run 7: written at 47.6 s, saved at 50.6 s; run 8: back after a restart). |
 
+## 1a. The save envelope and protected data (COMPAT, 2026-11-10)
+
+Every file of a save folder (`save.dat`, `LIST`, and the 600 slot files `0`..`599`) is one envelope (Hex-Rays on
+`fix11.i64`, Community fc1d9604):
+
+```
+[u32 size][size bytes of data][4 bytes: the data's CRC-32, through XLiveProtectData]
+```
+
+- **Write** (C 0x5CBDE0, from C 0x5CAD90): `XLiveCreateProtectedDataContext({8, 0})`; the CRC (C 0x768FA0, the zlib
+  CRC-32); `XLiveProtectData(&crc, 4, NULL, &cb)` for the size (its result ignored); the envelope; `XLiveProtectData`
+  into its tail; `XLiveCloseProtectedDataContext`. A size of 0 is never written.
+- **Read** (C 0x5CBEE0, from C 0x5CB910): the protected size must come back **4**, the 4 bytes must equal the CRC, and the
+  file is refused when `XLiveQueryProtectedDataInformation` reports flag 1 while `XUserGetSigninInfo(user, 1)` gives a
+  nonzero XUID.
+- The compat stub, XLiveLessNess and Ember's xlive.dll all protect **by copying** (the stub and XLLN disassembled; Ember
+  `ApiProfile.cxx`), and Ember answers flags 0 (its online XUID is nonzero, so flag 1 would refuse every save). So a save
+  any of the three wrote loads under the others, byte for byte. The e2e seed (`past-unlock`, 602 files): `save.dat` is
+  657,429 B = 657,421 of data + 8, its tail `78 2b 71 09` is the CRC 0x09712B78 of the data; `LIST` likewise.
+- `SfxtXliveSaves` runs both routines on Ember's ordinals call for call: made-up envelopes, and (on DEV) a copy of the
+  seed, every file loading and written back identical. A save made by real GFWL (its protected tail longer than 4) is
+  refused by the stub, XLLN and Ember alike.
+
+## 1b. The save folder across xlive.dlls (COMPAT, 2026-11-10)
+
+The folder is the XUID the game asks for (§1), in `%016I64x`. With the sidecar's patch (`0x7F92F9`, flag 2) that is the
+offline XUID:
+
+| xlive.dll | Offline XUID (flag 2) | Online XUID (flag 1) | Folder with the patch | Folder without it |
+|---|---|---|---|---|
+| The compat stub | `0x1000100010001000` | 0 | `1000100010001000` | `1000100010001000` (the fallback) |
+| Ember's (COMPAT and before) | `0x1000100010001000` | `0x0009xxxxxxxxxxxx` (I1) | `1000100010001000` | `0009xxxxxxxxxxxx` |
+| XLiveLessNess (`xlive.dll.xlln-original`, 5267) | `0xE0000000` + its low dword | `0x00090000` + the same low dword | `e0000000xxxxxxxx` (Beta 1 on a player's PC) | `00090000xxxxxxxx` (a Community Fix without Ember) |
+
+Beta 1's launcher gave every player XLiveLessNess (D23), so their progress is in an `e0000000…` or `00090000…` folder,
+which Ember's xlive does not read. The launcher (with Ember's xlive, in the Documents the game will use: the player's, or the
+instance's with `SFXT_DOCUMENTS=instance`) copies the newest
+such folder's files into `1000100010001000` when that has no `save.dat` (FirstStart.hxx `CarryOverSource`,
+`CarryOverSave`; the original stays; an existing save is never replaced) and logs `save: the save in savedata\<folder>
+copied to savedata\1000100010001000 ...`. The envelope is the same (§1a); that nothing inside `save.dat` ties it to its
+folder's XUID is not verified yet (the test PC boot with a carried-over XLLN save checks it).
+
 ## 2. Evidence: the path
 
 Static (Community; capstone on the same bytes, cross-checked against the Steam Hex-Rays output from RX2's

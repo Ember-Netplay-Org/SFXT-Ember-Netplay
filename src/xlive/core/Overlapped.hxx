@@ -3,8 +3,8 @@
 // returns the result itself. The game polls InternalLow from its main thread and treats anything but 997 as done,
 // so InternalLow is written last, after InternalHigh and dwExtendedError, with a full barrier.
 //
-// The three overlapped ordinals (1082, 1083, 5254) only read the struct, so they answer the compat stub's
-// synchronous ops too: the game zero-fills the struct, and InternalLow 0 reads as done.
+// The three overlapped ordinals (1082, 1083, 5254) only read the struct, so they also answer the offline ordinals that
+// return at once and leave the struct alone (§10b): the game zero-fills it, and InternalLow 0 reads as done.
 #pragma once
 
 #include "XliveTypes.hxx"

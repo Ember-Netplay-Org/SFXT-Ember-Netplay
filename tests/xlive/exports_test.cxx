@@ -1,9 +1,9 @@
 // SfxtXliveExports: Ember's built xlive.dll exports what the game imports, as Ordinals.inc says (BUILD_PLAN §3 XD).
 //   - exactly the 114 ordinals of the table, plus the 7 EmberNet exports by name (I6);
-//   - every F row is a forwarder to sfxt_xlive_compat.#<ordinal>, read from the export directory;
-//   - every I and S row is code in xlive.dll;
-//   - the six exports whose compat cleanup is wrong pop exactly their arguments: called through a raw __stdcall
-//     pointer, ESP is where it was (checked in inline asm, so the compiler cannot repair it).
+//   - no row is a forwarder (BUILD_PLAN D23): every one is code in xlive.dll, read from the export directory;
+//   - the seven exports whose cleanup the compat stub got wrong, and the 40 offline ordinals COMPAT took over from it
+//     (§10b), pop exactly their arguments: called through a raw __stdcall pointer, ESP is where it was (checked in
+//     inline asm, so the compiler cannot repair it).
 #include "XliveTypes.hxx"
 #include "test_support.hxx"
 
@@ -17,19 +17,20 @@
 
 namespace {
 
-enum class Kind { Forward, Ember };
-
 struct Row {
 	const char* name;
 	unsigned argBytes;
-	Kind kind;
 };
+
+// The ordinals the compat stub answered before COMPAT (XLIVE_API §10b), every one safe to call with zero arguments.
+const unsigned kOffline[] = {38, 40, 5002, 5003, 5007, 5008, 5016, 5017, 5018, 5019, 5020, 5021, 5030, 5034, 5035, 5036,
+	5037, 5038, 5206, 5215, 5216, 5252, 5260, 5264, 5275, 5278, 5280, 5281, 5284, 5286, 5294, 5295, 5312, 5314, 5331, 5349,
+	5365, 5367, 5372, 5376};
 
 const std::map<unsigned, Row>& Table() {
 	static const std::map<unsigned, Row> table = [] {
 		std::map<unsigned, Row> rows;
-#define XLIVE_ORDINAL(ord, Name, argBytes, cls) \
-	rows[ord] = Row{#Name, argBytes, #cls[0] == 'F' ? Kind::Forward : Kind::Ember};
+#define XLIVE_ORDINAL(ord, Name, argBytes, cls) rows[ord] = Row{#Name, argBytes};
 #include "Ordinals.inc"
 #undef XLIVE_ORDINAL
 		return rows;
@@ -116,12 +117,9 @@ void CheckTable(HMODULE module) {
 			CHECK(false);
 		}
 		CHECK_EQ(e.name, std::string(row->second.name));
-		if (row->second.kind == Kind::Forward) {
-			CHECK_EQ(e.forwardTo, "sfxt_xlive_compat.#" + std::to_string(ordinal));
-		} else {
-			CHECK(e.forwardTo.empty());
-			CHECK(GetProcAddress(module, MAKEINTRESOURCEA(ordinal)) != nullptr);
-		}
+		if (!e.forwardTo.empty()) std::fprintf(stderr, "ordinal %u forwards to %s\n", ordinal, e.forwardTo.c_str());
+		CHECK(e.forwardTo.empty());
+		CHECK(GetProcAddress(module, MAKEINTRESOURCEA(ordinal)) != nullptr);
 	}
 	CHECK_EQ(named, std::size(kEmberNet));
 	CHECK_EQ(exports.size(), Table().size() + std::size(kEmberNet));
@@ -169,13 +167,24 @@ void CheckStack(HMODULE module) {
 	const DWORD messageBox[9] = {};   // 5266
 	CHECK_EQ(argDwords(5266), 9);
 	CHECK_EQ(EspDrift(fn(5266), messageBox, 9), 0);
+
+	// The offline ordinals: 5376's stub popped none of its six; every one of them now pops what the table says.
+	const DWORD zeros[16] = {};
+	CHECK_EQ(argDwords(5376), 6);
+	for (unsigned ordinal : kOffline) {
+		CHECK(argDwords(ordinal) <= 16);
+		const int drift = EspDrift(fn(ordinal), zeros, argDwords(ordinal));
+		if (drift) std::fprintf(stderr, "ordinal %u: ESP moved by %d\n", ordinal, drift);
+		CHECK_EQ(drift, 0);
+	}
+	CHECK_EQ(std::size(kOffline), size_t{40});
 }
 
 } // namespace
 
 int main() {
-	// Loading it runs only DllMain, which does nothing: nothing starts before XLiveInitializeEx, and the forwarders are
-	// resolved by whoever imports them, so no compat stub is needed here.
+	// Loading it runs only DllMain, which does nothing: nothing starts before XLiveInitializeEx, and it imports no other
+	// xlive (no compat stub anywhere is needed).
 	HMODULE module = LoadLibraryW(L"" SFXT_XLIVE_DLL);
 	CHECK(module != nullptr);
 	CheckTable(module);
