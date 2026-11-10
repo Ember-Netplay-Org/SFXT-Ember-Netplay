@@ -290,12 +290,15 @@ The battle plan (`PL` SlotMap):
     try <n>): the room's point (seat <s>, player <id8>) asks for this team (the box's default: Yes|No|unread)` · `lobby:
     pairing: Yes on the box (handle 0x<h>, type 0x<t>, default button <d>): answer +0x54 = 0, close C 0x9DF830 (state
     <n>)` · `lobby: pairing: the team request was refused (ID_DLG_NOB_0208, refusal <n>): seat <s> (player <id8>) answered
-    No or left the lobby` · `lobby: pairing: OK on the team box (handle 0x<h>, press <n>): the request was not taken` ·
+    No (msg 9 with -1, 0xAA9CB0...)|left the lobby (0xAA9D60)` · `lobby: pairing: OK on the team box (handle 0x<h>, press <n>): the request was not taken` ·
     `lobby: pairing: the team box (handle 0x<h>) is still up after 3 tries: left to the player` · `lobby: pairing:
     FAILED: seat <s> (player <id8>) refused the team <n> times: the 2v2 cannot start ...` (the third refusal) ·
     `lobby: pairing: FAILED: Yes to the room's point (seat <s>, player <id8>) 10 s ago and still no team ...` · `lobby: pairing: team with seat <s> (player <id8>) formed` · `lobby: pairing: the lobby's
     matchup <m> is the room's two teams: Ready`; a matchup is `{<id8>|-,<id8>|-} vs {<id8>|-,<id8>|-}`. The room's start:
-    `room: match <n> starts (1v1|2v2, <k> machines, <w> watching)`
+    `room: match <n> starts (1v1|2v2, <k> machines, <w> watching): fighters <seats>, watchers <seats>|-`;
+    the first match of a room with `SFXT_ROOM_MEMBERS=<n>` (I11, 2V2-FIX: the e2e harness sets the instance count) waits
+    for seats 0..n-1 to be up and in the room: `room: settled: the <n> members the room expects are in it, after <s> s` or,
+    after 60 s, `room: not settled after 60 s: starting without seat(s) <seats> (expected <n> members, SFXT_ROOM_MEMBERS)`
   - computer rank (FLOW): `online: computer rank <old> -> <new> (not benchmarked|SFXT_BENCH_RANK)`
   - notices (UNLOCK, `NOTICES.md`): `dialog: <id>` for every dialog the game opens (with or without fast boot) ·
     `menu: the main menu takes input, <x> s after the start (dialogs since the last main menu: <ids>|none)` ·
@@ -354,6 +357,7 @@ The battle plan (`PL` SlotMap):
 | `SFXT_LOBBY` | `hooks` | sidecar (HOOKS, 2026-11-10): how a seated room member enters the room host's Endless lobby once `SFXT_AUTO_LOBBY` takes it there. `hooks` (unset, or any value but `flow`): direct game calls, no menu presses (the host's create and root launch, a guest's invite: `LobbyHooks.hxx`), the room's Ready through the session's own vf26; each falls back to FLOW's walk while the main menu is still up. `flow`: FLOW's walk through the menus and the lobby menu's Ready, as before, for the real runs to compare. A build without the HOOKS addresses walks. To be removed once the runs prove the hooks |
 | `SFXT_TRACE_CREATE` | unset | sidecar (HOOKS): a value other than empty or `0` detours Game_XLive vf2 (C 0x7BC340) and logs every create's 84-byte criteria, hex and the known fields (`lobby: trace: Game_XLive vf2 create (the game's\|hooks, this <p>): <hex> \| ranked .. max <m> private <p>`), the menu's own create included; with `SFXT_LOBBY=flow` (the `lobby-pc` scenario) that settles LOBBY_HOOKS open question 1 |
 | `SFXT_ROOM_AUTO_READY` | unset | sidecar (ROOM-BATTLE): a value other than 0 makes this machine's seat in the Ember room Ready whenever the room waits in its lobby (after each match too), so the room's host starts every next match by itself; the e2e room scenarios (testpc-2/3/4) set it. A player readies on the room board instead |
+| `SFXT_ROOM_MEMBERS` | unset | sidecar (2V2-FIX, 2026-11-10): `<n>` (2..kMaxMembers): a boot room this machine hosts starts its first match only once seats 0..n-1 are up on the bridge and in the room, or 60 s after it opened (then without the missing ones, logged). The e2e harness sets it to the instance count. Unset: as before (only members already up are waited for) |
 | `SFXT_LOBBY_PAIRING` | 1 | sidecar (2V2, 2026-11-10): `0` leaves the Endless lobby's pairing to the game's queue (no `lobby player` line, no queue fill detour, no Form Team; the room's Ready alone picks the pair, as ROOM-BATTLE did). Any other value or unset: the room pairs it (`LobbyPairing.hxx`), on a build with the 2V2 columns |
 | `SFXT_ROOM_MODE` | unset | sidecar (2V2): `2v2` makes a boot room (SFXT_ROOM) this machine hosts a 2v2 table from its start; the e2e scenario testpc-4-2v2 sets it. A room the player creates takes the Create panel's rules |
 | `SFXT_BOT_IDLE` | unset | sidecar (2V2, e2e): a comma list of this machine's online battle numbers in which its bot (SFXT_BOT) stands still, so its fighter loses them (`net/BotIdle.hxx`); the scenario testpc-3-challenger sets it per seat (matrix `envBySeat`) |

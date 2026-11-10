@@ -118,6 +118,15 @@ ember::Online& Room() {
 			o.SetHostMode(room::Mode::Pairs);
 			Log("room: SFXT_ROOM_MODE=2v2: a room this machine hosts plays 2v2");
 		}
+		// I11 SFXT_ROOM_MEMBERS (2V2-FIX, the e2e harness): the room expects seats 0..n-1; its first match waits for them.
+		if (const char* members = getenv("SFXT_ROOM_MEMBERS"); members && *members) {
+			const int n = atoi(members);
+			if (n > 1 && n <= room::kMaxMembers) {
+				o.SetExpectedMembers(n);
+				Log("room: SFXT_ROOM_MEMBERS=%d: a room this machine hosts starts its first match once seats 0..%d are in it (%u s at most)", n, n - 1,
+				    static_cast<unsigned>(ember::Online::kSettleWaitMs / 1000));
+			}
+		}
 		LoadSettings(o);
 		return o;
 	}();
@@ -220,10 +229,15 @@ void PumpLocked(const native::Inputs& in) {
 		reports::SetRoomSize(static_cast<int>(std::count_if(client->Peers().begin(), client->Peers().end(),
 		                                                    [](const room::Peer& p) { return p.up; })));
 	}
+	for (const std::string& note : room.TakeNotes()) Log("%s", note.c_str());
 	for (room::Event& e : room.TakeEvents()) {
 		if (e.kind == room::Event::Kind::Start) {
-			Log("room: match %u starts (%s, %zu machines, %zu watching)", e.match.id, e.match.rules.mode == room::Mode::Pairs ? "2v2" : "1v1",
-			    e.match.machines.size(), e.match.spectators.size());
+			std::string fighters, watchers;
+			for (const room::Machine& m : e.match.machines) fighters += (fighters.empty() ? "" : ",") + std::to_string(m.member);
+			for (int w : e.match.spectators) watchers += (watchers.empty() ? "" : ",") + std::to_string(w);
+			Log("room: match %u starts (%s, %zu machines, %zu watching): fighters %s, watchers %s", e.match.id,
+			    e.match.rules.mode == room::Mode::Pairs ? "2v2" : "1v1", e.match.machines.size(), e.match.spectators.size(),
+			    fighters.empty() ? "-" : fighters.c_str(), watchers.empty() ? "-" : watchers.c_str());
 			g_battle.OnMatch(e.match, now);
 		} else if (e.kind == room::Event::Kind::Result) {
 			Log("room: match %u over: %s (winners %zu)%s%s", e.result.match, OutcomeToken(e.result.outcome), e.result.winners.size(),

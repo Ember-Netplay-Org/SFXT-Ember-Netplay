@@ -259,7 +259,7 @@ void PointSaysItsRequestIsRefused() {
 		CHECK(point.Frame(v, t + 700).kind == PairingAction::Kind::Confirm);
 		CHECK(point.Frame(v, t + 800).kind == PairingAction::Kind::None);
 		const std::vector<std::string> notes = point.TakeNotes();
-		CHECK(HasNote(notes, "refusal " + std::to_string(refusal) + "): seat 2 (player 00030003) answered No or left the lobby"));
+		CHECK(HasNote(notes, "refusal " + std::to_string(refusal) + "): seat 2 (player 00030003) answered No (msg 9 with -1"));
 		CHECK(HasNote(notes, "FAILED: seat 2 (player 00030003) refused the team 3 times") == (refusal == Pairing::kRefusalsFailed));
 		// The box closed by the OK: asked again after 5 s.
 		v.requestBox = v.boxHandle = 0;
@@ -267,6 +267,16 @@ void PointSaysItsRequestIsRefused() {
 		t += Pairing::kRequestEveryMs;
 		handle += 2;
 	}
+	// The partner gone from the queue with its request: the refusal says it left.
+	v.queue = {Rec(kP0), Rec(kP1), Rec(kP3)};
+	CHECK(point.Frame(v, t).kind == PairingAction::Kind::None); // no partner record: no Form Team
+	v.requestBox = v.boxHandle = handle;
+	v.boxTakesInput = true;
+	point.Frame(v, t + 100);
+	CHECK(HasNote(point.TakeNotes(), "refusal 5): seat 2 (player 00030003) left the lobby (0xAA9D60)"));
+	v.requestBox = v.boxHandle = 0;
+	v.boxTakesInput = false;
+	t += Pairing::kRequestEveryMs;
 	// The team formed after all: no more requests, the count starts again with the next match.
 	v.queue = {Rec(kP0, kP2), Rec(kP2, kP0), Rec(kP1), Rec(kP3)};
 	CHECK(point.Frame(v, t).kind != PairingAction::Kind::FormTeam);

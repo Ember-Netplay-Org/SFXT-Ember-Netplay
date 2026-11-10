@@ -277,8 +277,13 @@ PairingAction Pairing::Teams(const PairingView& view, uint32_t now) {
 			refusedBox_ = view.requestBox;
 			++refusals_;
 			const std::string who = "seat " + std::to_string(partnerSeat) + " (player " + Hex(partnerId) + ")";
-			Note("lobby: pairing: the team request was refused (ID_DLG_NOB_0208, refusal " + std::to_string(refusals_) + "): " + who +
-			     " answered No or left the lobby");
+			// 0xAA81D0(1) comes from the answer (0xAA9CB0: msg 9 with -1, the partner's box answered No) or from the
+			// partner leaving with the request pending (0xAA9D60): its record still in the queue says which.
+			const QueueRecord* partner = Find(view.queue, partnerId);
+			const char* reason = !partner ? "left the lobby (0xAA9D60)" :
+			                     partner->busy ? "answered No (msg 9 with -1, 0xAA9CB0) and is busy in the lobby" :
+			                                     "answered No (msg 9 with -1, 0xAA9CB0: a Confirm on its box's default No, or an older build)";
+			Note("lobby: pairing: the team request was refused (ID_DLG_NOB_0208, refusal " + std::to_string(refusals_) + "): " + who + " " + reason);
 			if (refusals_ == kRefusalsFailed)
 				Note("lobby: pairing: FAILED: " + who + " refused the team " + std::to_string(refusals_) +
 				     " times: the 2v2 cannot start until it takes it (a partner on an older build answers its box with the pad's "

@@ -427,8 +427,97 @@ void HostWaitsForArrivingMembers() {
 	CHECK(other.Client()->Room()->match->spectators.empty());
 }
 
-void HostModeTwoVersusTwo() {
-	// A boot room (SFXT_ROOM=host, as the e2e harness's hub rooms) this machine hosts. A room the player creates takes
+// 2V2-FIX: a room that expects its members (SFXT_ROOM_MEMBERS, the e2e harness) starts its first match only once each
+// expected seat is up and in the room: the challenger runs started "match 1 (1v1, 2 machines, 0 watching)" during
+// boot, before seat 2 had even come up on the hub. A no-show holds the start kSettleWaitMs at most, then the match
+// starts without it and the host says who is missing. Later matches do not wait again.
+bool HasText(const std::vector<std::string>& notes, const std::string& part) {
+	for (const std::string& n : notes)
+		if (n.find(part) != std::string::npos) return true;
+	return false;
+}
+
+void HostWaitsForExpectedMembers() {
+	for (const bool comes : {true, false}) {
+		Online online;
+		online.SetExpectedMembers(3);
+		online.Carry(Command(np::CommandKind::HostRoom), Bridge(-1, {}));
+		Inputs in = Bridge(0, {"FRaccie", "Akira"}); // seat 2 not on the bridge yet
+		room::Client guest = room::Client::Guest("Akira", kVersion);
+		room::Client late = room::Client::Guest("Late", kVersion);
+		bool lateUp = false;
+		std::vector<std::string> notes;
+		const auto exchange = [&](std::uint32_t now) {
+			std::vector<room::Peer> peers = {{0, 1, true, 40, "FRaccie"}, {1, 1, true, 40, "Akira"}};
+			if (lateUp) peers.push_back({2, 1, true, 40, "Late"});
+			for (int i = 0; i < 4; ++i) {
+				guest.OnMembers(now, 1, peers);
+				if (lateUp) late.OnMembers(now, 2, peers);
+				online.Pump(now, in);
+				for (const room::Send& s : online.TakeSends()) {
+					if (s.to < 0 || s.to == 1) guest.OnLine(0, s.line);
+					if (lateUp && (s.to < 0 || s.to == 2)) late.OnLine(0, s.line);
+				}
+				for (const room::Send& s : guest.TakeSends()) online.OnLine(1, s.line);
+				if (lateUp)
+					for (const room::Send& s : late.TakeSends()) online.OnLine(2, s.line);
+				for (std::string& n : online.TakeNotes()) notes.push_back(std::move(n));
+			}
+		};
+		exchange(1000);
+		online.Carry(Command(np::CommandKind::Ready), in);
+		guest.SetReady(true, 0);
+		exchange(2000);
+		// The table is full and ready, but the room expects seat 2, which is not even up: no start, well past the hello wait.
+		CHECK(online.Client()->Room()->phase == room::Phase::Lobby);
+		exchange(1000 + room::kHelloWaitMs + 5000);
+		CHECK(online.Client()->Room()->phase == room::Phase::Lobby);
+		CHECK(notes.empty());
+		if (comes) {
+			// It comes up and says hello: the first match starts, and it watches.
+			lateUp = true;
+			in = Bridge(0, {"FRaccie", "Akira", "Late"});
+			exchange(30000);
+			const room::State* s = online.Client()->Room();
+			CHECK(s->phase == room::Phase::Playing);
+			CHECK((s->match->spectators == std::vector<int>{2}));
+			CHECK(HasText(notes, "room: settled: the 3 members the room expects are in it"));
+			CHECK(!HasText(notes, "starting without"));
+		} else {
+			// A no-show: the start waits kSettleWaitMs from the room's first pump, then goes without it and says so.
+			exchange(1000 + Online::kSettleWaitMs - 10);
+			CHECK(online.Client()->Room()->phase == room::Phase::Lobby);
+			exchange(1001 + Online::kSettleWaitMs);
+			const room::State* s = online.Client()->Room();
+			CHECK(s->phase == room::Phase::Playing);
+			CHECK(s->match->spectators.empty());
+			CHECK(HasText(notes, "room: not settled after 60 s: starting without seat(s) 2 (expected 3 members"));
+		}
+	}
+	// No expectation (a room the player made): the start is as before, nothing noted.
+	Online plain;
+	plain.Carry(Command(np::CommandKind::HostRoom), Bridge(-1, {}));
+	Inputs in = Bridge(0, {"FRaccie", "Akira"});
+	room::Client akira = room::Client::Guest("Akira", kVersion);
+	const std::vector<room::Peer> peers = {{0, 1, true, 40, "FRaccie"}, {1, 1, true, 40, "Akira"}};
+	const auto talk = [&](std::uint32_t now) {
+		for (int i = 0; i < 4; ++i) {
+			akira.OnMembers(now, 1, peers);
+			plain.Pump(now, in);
+			for (const room::Send& send : plain.TakeSends())
+				if (send.to < 0 || send.to == 1) akira.OnLine(0, send.line);
+			for (const room::Send& send : akira.TakeSends()) plain.OnLine(1, send.line);
+		}
+	};
+	talk(1000);
+	plain.Carry(Command(np::CommandKind::Ready), in);
+	akira.SetReady(true, 0);
+	talk(2000);
+	CHECK(plain.Client()->Room()->phase == room::Phase::Playing);
+	CHECK(plain.TakeNotes().empty());
+}
+
+void HostModeTwoVersusTwo() {	// A boot room (SFXT_ROOM=host, as the e2e harness's hub rooms) this machine hosts. A room the player creates takes
 	// the Create panel's rules instead.
 	Online boot(native::Origin::Host);
 	boot.SetHostMode(room::Mode::Pairs);
@@ -518,6 +607,7 @@ int main() {
 	JoinByCodeAndAsk();
 	HostRulesAndStart();
 	HostWaitsForArrivingMembers();
+	HostWaitsForExpectedMembers();
 	HostModeTwoVersusTwo();
 	PublicJoinAndCreate();
 	SettingsAndOtherAsks();
