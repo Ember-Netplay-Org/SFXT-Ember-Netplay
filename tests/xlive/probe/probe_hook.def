@@ -1,0 +1,4 @@
+; The DLL the redirect test injects with Detours (probe_dll.cxx).
+LIBRARY SfxtProbeHook
+EXPORTS
+    ProbeInjected @1 NONAME

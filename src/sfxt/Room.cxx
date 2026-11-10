@@ -29,7 +29,10 @@
 
 #include "Expiry.hxx"
 #include "Reports.hxx"
+#include "RoomLink.hxx"
 #include "Sfxt.hxx"
+#include "patch/Patch.hxx"
+#include "patch/Redirect.hxx"
 
 namespace sfxt {
 namespace {
@@ -101,19 +104,26 @@ unsigned long long HashFile(const char* path) {
 	return h;
 }
 
-// The gameplay data both peers must share (Fix v1.1 costume-fix is canonical), as
-// "const.lua=<hash>;const00.lua=<hash>;arcade_const.lua=<hash>". The game build is
-// not part of it: every listed build runs the same 2013 code.
+// The gameplay data both peers must share, as the game reads it (the Ember SFxT Patch overlay applied):
+// "patch=<id>-<version>;gameplay=<hash>;content=<hash>" from patch\manifest.json beside the sidecar
+// (docs/design/patch/EMBER_PATCH.md). Without a manifest, the three lua tables as before:
+// "const.lua=<hash>;const00.lua=<hash>;arcade_const.lua=<hash>". The game build is not part of it: every
+// listed build runs the same 2013 gameplay code (docs/design/patch/VERSIONS.md).
 const std::string& Fingerprint() {
 	static std::string fingerprint = [] {
-		char dir[MAX_PATH];
-		GetModuleFileNameA(nullptr, dir, MAX_PATH);
-		if (char* slash = strrchr(dir, '\\')) slash[1] = 0;
-		std::string out;
-		for (const char* file : {"const.lua", "const00.lua", "arcade_const.lua"}) {
-			char path[MAX_PATH], part[64];
-			sprintf_s(path, "%spatch\\CMN\\boot\\game\\%s", dir, file);
-			sprintf_s(part, "%s%s=%016llx", out.empty() ? "" : ";", file, HashFile(path));
+		HMODULE self = nullptr;
+		GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+		                   reinterpret_cast<LPCWSTR>(&Fingerprint), &self);
+		wchar_t sidecar[MAX_PATH];
+		GetModuleFileNameW(self, sidecar, MAX_PATH);
+		if (wchar_t* slash = wcsrchr(sidecar, L'\\')) slash[1] = 0;
+		const std::wstring game = patch::GameFolder();
+		std::string out = patch::DataFingerprint(std::wstring(sidecar) + L"patch\\manifest.json", game);
+		if (!out.empty()) return out;
+		for (const char* file : {"const.lua", "const00.lua", "arcade_const.lua"}) { // fopen is hooked too: the overlay's when served
+			char part[64];
+			const std::string path = patch::Narrow(game + L"\\patch\\CMN\\boot\\game\\" + patch::Widen(file));
+			sprintf_s(part, "%s%s=%016llx", out.empty() ? "" : ";", file, HashFile(path.c_str()));
 			out += part;
 		}
 		return out;
@@ -491,6 +501,10 @@ void AutoRoom() {
 	static int frames;
 	static bool opened; // once: a room that closes stays closed
 	if (!mode) return;
+	// With Ember's xlive (EmberNet) SFXT_ROOM is the native room's, started at boot by StartBootRoom. Opening this
+	// legacy room as well would call StartNativeRoom again ~2400 frames in: StopBridge kills the seated room's bridge
+	// and a second one fails on the same base port (M1 two-pc run 20261109-023640: AddrInUse, the guest dropped).
+	if (NativeRoom()) return;
 	if (!g_room.open) {
 		if (opened || ++frames < 2400) return; // past boot loading (the asset integrity check has failed when the room started during it)
 		if (!strcmp(mode, "host")) Open(true, "");
@@ -510,6 +524,8 @@ void AutoRoom() {
 }
 
 } // namespace
+
+void WarmRoomVersion() { Version(); }
 
 void RoomMatchOver() {
 	if (!g_room.open || !g_room.Playing()) return;
@@ -559,7 +575,8 @@ bool RoomPeerLost(const char* why, int match) {
 }
 
 bool RoomLeads() { return g_room.Playing() && g_room.players[0] == g_room.me; }
-int RoomInputDelay() { return g_roomDelay; }
+// The legacy room screen's choice, else the Ember room's for its running match (SETTINGS: the player's delay row).
+int RoomInputDelay() { return g_roomDelay ? g_roomDelay : roomlink::InputDelay(); }
 
 void RoomSendOpponent(const std::string& line) {
 	if (!g_room.Playing()) return;
@@ -640,8 +657,14 @@ ui::RoomView RoomViewNow() {
 	view.isPublic = r.listed;
 	view.delay = g_roomDelay;
 	view.version = Version();
+	view.rooms = ListedRoomsNow(view.listing);
+	return view;
+}
+
+std::vector<ui::ListedRoom> ListedRoomsNow(bool& listing) {
 	std::vector<std::string> lines;
-	view.listing = !NetRoomList(lines);
+	listing = !NetRoomList(lines);
+	std::vector<ui::ListedRoom> rooms;
 	for (const std::string& line : lines) {
 		ui::ListedRoom room;
 		char code[16] = {}, version[40] = {};
@@ -652,10 +675,12 @@ ui::RoomView RoomViewNow() {
 		room.code = code;
 		room.version = version;
 		room.name = line.substr(name);
-		view.rooms.push_back(room);
+		rooms.push_back(room);
 	}
-	return view;
+	return rooms;
 }
+
+const std::string& RoomVersion() { return Version(); }
 
 void RoomHandle(const std::vector<ui::Action>& actions) {
 	for (const ui::Action& a : actions) {
@@ -708,9 +733,8 @@ void RoomHandle(const std::vector<ui::Action>& actions) {
 			g_room = {};
 			break;
 		case ui::Action::Kind::Start:
-		case ui::Action::Kind::Sit:
 		case ui::Action::Kind::SetRules:
-			break; // seats follow the line; game rules; a match starts when its two players are ready
+			break; // game rules; a match starts when its two players are ready
 		}
 	}
 	TryStart();

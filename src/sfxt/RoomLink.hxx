@@ -1,0 +1,63 @@
+#pragma once
+// The room's link to the sidecar (EMBER-UI): this machine's Ember room (ember::Online over room::Client, BUILD_PLAN
+// I12) on EmberNet, for SF4 Ember's Online Play UI in the overlay (RoomOverlay.cxx). The room and its UI are Ember's;
+// the battle is the netcode side's: the game's online battle with GGPO on its online hooks (SC2), FLOW walking the
+// game's menus underneath. This header is the small interface between the two, and says what each side calls.
+//
+// The UI side (RoomOverlay.cxx) calls Frame while the overlay is open, FrameCurtain while it covers the game's menus.
+// The netcode side (ROOM-BATTLE: Sidecar.cxx, OnlineLobby.cxx, OnlineBattle.cxx; BUILD_PLAN "EMBER-UI" items 1-4):
+//   - every line EmberNet_PollLine returns goes to OnLine first (lobby::OnLine passes them on, so both of the
+//     sidecar's line pumps do already); a line it takes is the room's alone;
+//   - Pump once a frame whether the overlay is open or not, so the room's lines flow during a battle;
+//   - the room's match is the next online battle (room/RoomBattle.hxx, kept here): its fighters press the game's
+//     lobby Ready (LobbyFrame) once every member of the match is in the lobby (MemberLobby, the members' `lobby here`
+//     lines), its battle's plan, end and cancel come back (BattlePlanned, BattleOver, BattleCancelled), and the result
+//     goes to the room (the winning side, a draw, or Failed and why); the room then rotates and starts the next one;
+//   - the fighter's picks for the game's select are the match's (OwnPicks);
+//   - while Curtain, Ember's screens stay over the game's menus (DrawCurtain in RoomOverlay.hxx).
+#include "room/RoomBattle.hxx"
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace sfxt::roomlink {
+
+// A line from EmberNet: true when it is a room line (taken), false for the channel's other readers.
+bool OnLine(int from, const std::string& line);
+// The bridge's members into the room, the room's lines out, its matches into the battle glue.
+void Pump();
+// How this machine's battle of `match` ended (the glue below calls it; a fighter's report is the room's).
+void Report(std::uint32_t match, room::Outcome outcome, const std::string& why = {});
+// FLOW is taking this machine through the game's menus for its room, or it is in the game's Endless lobby, its select
+// or its versus for the room (the caller leaves out the online battle itself): Ember's screens should cover them.
+bool Curtain();
+
+// The game's Endless lobby this frame (the game's thread; open: on its lobby screen): true while this machine should
+// be Ready there (RoomBattle::WantsReady).
+bool LobbyFrame(bool open);
+// A member said it is on the lobby screen or left it (`lobby here` / `lobby away`), or its seat went down (false).
+void MemberLobby(int seat, bool here);
+// The online battle: its decided plan's machines (seat, slot mask) and side 0's slot count (room::Side0Slots, 0
+// unknown), its end (OnlineBattleLog's Winner), its cancel.
+void BattlePlanned(int battle, const std::vector<room::PlannedMachine>& machines, int side0Slots);
+void BattleOver(int battle, int winnerSide);
+void BattleCancelled(int battle, const std::string& why);
+// This machine's fighters in the room's running match, in its slot order (empty when it does not fight in one).
+std::vector<room::Fighter> OwnPicks();
+// The delay this machine plays the room's running match at, by the room's delay policy (ember::MatchDelay): 0 for Auto
+// or no match. The sidecar's DELAY takes it as the room choice (Room.cxx RoomInputDelay, net::ChooseDelay), under
+// SFXT_DELAY.
+int InputDelay();
+// 2V2: the room's running match as the game's lobby should pair it (room::LobbySeatsOf; LobbyPairing.hxx): false when
+// the room runs none (or this machine has not seen it start).
+bool MatchLineup(bool& pairs, std::array<int, 4>& seats);
+
+// The UI side: one frame of Ember's shell over the room, between ImGui's NewFrame and Render.
+void Frame();
+// One frame of the room board with no input, over the game's menus while FLOW walks them (Curtain).
+void FrameCurtain();
+
+} // namespace sfxt::roomlink

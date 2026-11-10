@@ -1,0 +1,361 @@
+#include "RoomLink.hxx"
+#include "EmberNetClient.hxx"
+#include "Expiry.hxx"
+#include "Instance.hxx"
+#include "NativeRoom.hxx"
+#include "OnlineLobby.hxx"
+#include "Reports.hxx"
+#include "Room.hxx"
+#include "FirstStart.hxx"
+#include "Sfxt.hxx"
+#include "ui/EmberOnline.hxx"
+#include "ui/EmberSettings.hxx"
+
+#include <ui/ApplicationShell.hxx>
+#include <ui/GameMenu.hxx>
+
+#include <windows.h>
+#include <shlobj.h>
+#include <algorithm>
+#include <cstdlib>
+#include <cstring>
+#include <memory>
+#include <mutex>
+
+namespace sfxt::roomlink {
+namespace {
+
+// The room is read by the line pumps (the game's thread and Present's) and drawn on Present's; the battle glue is fed
+// from both too (the lobby and the battle on the game's thread, the room on Present's).
+std::recursive_mutex g_lock;
+room::RoomBattle g_battle;
+
+native::Origin BootOrigin(std::string& code) {
+	const instance::RoomSpec spec = instance::BootRoom();
+	code = spec.ticket;
+	switch (spec.kind) {
+	case instance::RoomKind::Host: return native::Origin::Host;
+	case instance::RoomKind::Join: return native::Origin::Join;
+	case instance::RoomKind::Hub: return native::Origin::Hub;
+	case instance::RoomKind::None:
+	case instance::RoomKind::Invalid: break;
+	}
+	return native::Origin::None;
+}
+
+// The player's name as xlive gives it to the bridge (BUILD_PLAN I1: the Windows user name, ASCII, at most 15
+// characters, else "Player"), so the room and Settings start from the name the others see.
+std::string UserName() {
+	char name[64]{};
+	DWORD size = sizeof name;
+	std::string out;
+	if (GetUserNameA(name, &size))
+		for (const char* c = name; *c && out.size() < room::kMaxNameBytes; ++c)
+			if (*c > 32 && *c < 127) out += *c;
+	return out.empty() ? "Player" : out;
+}
+
+// The settings' save, off the drawing thread (EmberSettings.hxx); null without a data dir. Never deleted: it lives as
+// long as the process, and a save cut off at exit leaves the old file (json_file::Publish replaces it in one step).
+ember::settings::Writer* g_writer;
+std::uint64_t g_savedRevision;
+std::string g_saveError;
+
+// The player's settings from the data dir, once: the saved ones, or the defaults with the Windows user name.
+void LoadSettings(ember::Online& o) {
+	ember::settings::Saved defaults;
+	defaults.preferences = o.Preferences();
+	defaults.preferences.displayName = UserName();
+	const std::wstring& dir = instance::DataDir();
+	if (dir.empty()) {
+		o.SetPreferences(defaults.preferences);
+		Log("settings: no data dir, kept for this session only");
+		return;
+	}
+	const ember::settings::Loaded loaded = ember::settings::Load(dir, defaults);
+	const std::string file = instance::Utf8(dir) + "\\" + instance::Utf8(ember::settings::kFileName);
+	switch (loaded.status) {
+	case ember::settings::Loaded::Status::Read: Log("settings: read %s", file.c_str()); break;
+	case ember::settings::Loaded::Status::Missing: Log("settings: none yet (%s), the defaults", file.c_str()); break;
+	case ember::settings::Loaded::Status::Defaults: Log("settings: %s not used: %s; the defaults", file.c_str(), loaded.why.c_str()); break;
+	}
+	o.SetPreferences(ember::Ported(loaded.saved.preferences));
+	o.SetLastRoom(loaded.saved.lastRoom);
+	const auto& p = o.Preferences();
+	Log("settings: name \"%s\", delay %s%s, create %s", p.displayName.c_str(), p.autoInputDelay ? "auto" : std::to_string(p.inputDelay).c_str(),
+	    p.autoInputDelay ? "" : " frames", p.roomPublic ? "public" : "private");
+	g_writer = new ember::settings::Writer(dir);
+	g_savedRevision = o.SettingsRevision();
+}
+
+// The shell changed the settings: queue them; a failed write is logged once and shown in Settings. With g_lock held.
+void SaveSettings(ember::Online& o) {
+	if (!g_writer) return;
+	if (o.SettingsRevision() != g_savedRevision) {
+		g_savedRevision = o.SettingsRevision();
+		g_writer->Queue({o.Preferences(), o.LastRoom()});
+	}
+	const std::string error = g_writer->GetStatus().error;
+	if (error != g_saveError) {
+		g_saveError = error;
+		if (!error.empty()) Log("settings: not saved: %s", error.c_str());
+		o.SetSettingsError(error);
+	}
+}
+
+ember::Online& Room() {
+	static ember::Online online = [] {
+		std::string code;
+		const native::Origin boot = BootOrigin(code);
+		ember::Online o(boot, code);
+		// Unattended runs (I11 SFXT_ROOM_AUTO_READY, the e2e harness): every seat is Ready again after each match.
+		if (const char* auto_ = getenv("SFXT_ROOM_AUTO_READY"); auto_ && *auto_ && strcmp(auto_, "0")) {
+			o.SetAutoReady(true);
+			Log("room: SFXT_ROOM_AUTO_READY: this machine's seat is Ready whenever the room waits");
+		}
+		// I11 SFXT_ROOM_MODE (2V2, the e2e harness's 2v2 room): `2v2` makes a room this machine hosts a 2v2 table.
+		if (const char* mode = getenv("SFXT_ROOM_MODE"); mode && !strcmp(mode, "2v2")) {
+			o.SetHostMode(room::Mode::Pairs);
+			Log("room: SFXT_ROOM_MODE=2v2: a room this machine hosts plays 2v2");
+		}
+		// I11 SFXT_ROOM_MEMBERS (2V2-FIX, the e2e harness): the room expects seats 0..n-1; its first match waits for them.
+		if (const char* members = getenv("SFXT_ROOM_MEMBERS"); members && *members) {
+			const int n = atoi(members);
+			if (n > 1 && n <= room::kMaxMembers) {
+				o.SetExpectedMembers(n);
+				Log("room: SFXT_ROOM_MEMBERS=%d: a room this machine hosts starts its first match once seats 0..%d are in it (%u s at most)", n, n - 1,
+				    static_cast<unsigned>(ember::Online::kSettleWaitMs / 1000));
+			}
+		}
+		LoadSettings(o);
+		return o;
+	}();
+	return online;
+}
+
+// FIRST-START: whether the game has its save yet (FirstStart.hxx), looked at every 2 s until it has, then never again.
+bool HaveSave() {
+	static std::mutex lock;
+	std::lock_guard<std::mutex> hold(lock);
+	static bool have;
+	static DWORD lookedAt;
+	static bool looked;
+	if (have) return true;
+	const DWORD now = GetTickCount();
+	if (looked && now - lookedAt < 2000) return false;
+	looked = true;
+	lookedAt = now;
+	// The game's own answer: with SFXT_DOCUMENTS=instance the sidecar's hook gives the instance's folder (Documents.cxx).
+	wchar_t documents[MAX_PATH]{};
+	if (FAILED(SHGetFolderPathW(nullptr, CSIDL_PERSONAL, nullptr, SHGFP_TYPE_CURRENT, documents))) return have = true; // cannot tell: do not hold
+	const char* xuid = getenv("SFXT_SAVE_XUID");
+	have = firststart::HasSave(documents, !(xuid && !strcmp(xuid, "online")));
+	static bool told;
+	if (have) Log("room: the game's save is there");
+	else if (!told) Log("room: no save yet under %s: rooms wait for the first start", instance::Utf8(documents).c_str());
+	told = true;
+	return have;
+}
+
+sf4e::ui::ApplicationShell& Shell() {
+	static sf4e::ui::ApplicationShell shell;
+	return shell;
+}
+
+// EmberNet and the bridge this frame, as the native room read them.
+native::Inputs Inputs() {
+	native::Inputs in;
+	EmberNetClient& net = EmberNetClient::Get();
+	in.seated = net.Self(in.self);
+	EmberNetMember members[native::kMaxMembers]{};
+	const int count = (std::min)(net.Members(members, native::kMaxMembers), native::kMaxMembers);
+	in.members.assign(members, members + (std::max)(count, 0));
+	in.ticket = NetTicket();
+	in.codeNote = NetCodeNote();
+	in.netStatus = NetStatus();
+	if (!expiry::OnlineAllowed()) in.blocked = expiry::Reason();
+	else if (!HaveSave()) in.blocked = firststart::kNoSave;
+	in.warning = expiry::Incompatible();
+	in.version = RoomVersion();
+	in.rooms = ListedRoomsNow(in.listing);
+	return in;
+}
+
+// SC1's native spawn does the bridge's part (NetHost and NetJoin start `sfxt-bridge host|join`); FLOW then takes the
+// player on towards the game's lobby (StartNativeRoom arms it, NetLeave ends it).
+void Do(const native::Effect& effect) {
+	switch (effect.kind) {
+	case native::Effect::Kind::None: return;
+	case native::Effect::Kind::Host: Log("room: ember host"); NetHost(); return;
+	case native::Effect::Kind::Join: Log("room: ember join %s", effect.text.c_str()); NetJoin(effect.text.c_str()); return;
+	case native::Effect::Kind::Leave: Log("room: ember leave"); NetLeave(); return;
+	case native::Effect::Kind::List: NetListRooms(); return;
+	case native::Effect::Kind::SetPublic: Log("room: ember %s", effect.text.empty() ? "private" : "public"); NetPublic(effect.text); return;
+	case native::Effect::Kind::Close: CloseRoomOverlay(); return;
+	}
+}
+
+const char* OutcomeToken(room::Outcome outcome) {
+	switch (outcome) {
+	case room::Outcome::Side1: return "side1";
+	case room::Outcome::Side2: return "side2";
+	case room::Outcome::Draw: return "draw";
+	case room::Outcome::Abandoned: return "abandoned";
+	case room::Outcome::Failed: return "failed";
+	}
+	return "?";
+}
+
+// The glue's notes and its report to the room; with g_lock held.
+void FlushBattle() {
+	for (const std::string& note : g_battle.TakeNotes()) Log("%s", note.c_str());
+	if (const std::optional<room::BattleReport> r = g_battle.TakeReport())
+		if (room::Client* client = Room().Client()) {
+			client->Report(r->match, r->outcome, r->why);
+			Log("room: match %u result %s%s%s sent to the room", r->match, OutcomeToken(r->outcome), r->why.empty() ? "" : ": ",
+			    r->why.c_str());
+		}
+}
+
+void PumpLocked(const native::Inputs& in) {
+	ember::Online& room = Room();
+	const DWORD now = GetTickCount();
+	room.Pump(now, in);
+	EmberNetClient& net = EmberNetClient::Get();
+	for (const room::Send& send : room.TakeSends()) net.SendLine(send.to, send.line.c_str());
+	if (const room::Client* client = room.Client()) {
+		g_battle.SetSelf(client->Self());
+		// CR: every report names the room's size (the members the bridge has up), set when it changes.
+		reports::SetRoomSize(static_cast<int>(std::count_if(client->Peers().begin(), client->Peers().end(),
+		                                                    [](const room::Peer& p) { return p.up; })));
+	}
+	for (const std::string& note : room.TakeNotes()) Log("%s", note.c_str());
+	for (room::Event& e : room.TakeEvents()) {
+		if (e.kind == room::Event::Kind::Start) {
+			std::string fighters, watchers;
+			for (const room::Machine& m : e.match.machines) fighters += (fighters.empty() ? "" : ",") + std::to_string(m.member);
+			for (int w : e.match.spectators) watchers += (watchers.empty() ? "" : ",") + std::to_string(w);
+			Log("room: match %u starts (%s, %zu machines, %zu watching): fighters %s, watchers %s", e.match.id,
+			    e.match.rules.mode == room::Mode::Pairs ? "2v2" : "1v1", e.match.machines.size(), e.match.spectators.size(),
+			    fighters.empty() ? "-" : fighters.c_str(), watchers.empty() ? "-" : watchers.c_str());
+			g_battle.OnMatch(e.match, now);
+		} else if (e.kind == room::Event::Kind::Result) {
+			Log("room: match %u over: %s (winners %zu)%s%s", e.result.match, OutcomeToken(e.result.outcome), e.result.winners.size(),
+			    e.result.why.empty() ? "" : ", ", e.result.why.c_str());
+		} else if (e.kind == room::Event::Kind::Closed) {
+			Log("room: closed for this machine: %s", e.why.c_str());
+		}
+	}
+	{
+		const room::State* s = room.Client() ? room.Client()->Room() : nullptr;
+		std::vector<int> members;
+		if (s)
+			for (const room::Member& m : s->members)
+				if (m.compatible) members.push_back(m.id);
+		g_battle.OnRoom(s && s->phase == room::Phase::Playing && s->match ? &*s->match : nullptr, members);
+	}
+	g_battle.Tick(now);
+	FlushBattle();
+	SaveSettings(room);
+	// A room the host listed (Create's Public): the bridge's `!public` words, once seated.
+	static bool listed;
+	const room::State* s = room.Client() ? room.Client()->Room() : nullptr;
+	const bool wants = s && s->listed && room.Client()->IsHost() && in.seated;
+	if (wants != listed) {
+		listed = wants;
+		if (wants || in.seated) NetPublic(wants ? in.version + " " + room.Preferences().displayName : std::string());
+	}
+}
+
+} // namespace
+
+bool OnLine(int from, const std::string& line) {
+	std::lock_guard<std::recursive_mutex> hold(g_lock);
+	return Room().OnLine(from, line);
+}
+
+void Pump() {
+	const native::Inputs in = Inputs();
+	std::lock_guard<std::recursive_mutex> hold(g_lock);
+	PumpLocked(in);
+}
+
+void Report(std::uint32_t match, room::Outcome outcome, const std::string& why) {
+	std::lock_guard<std::recursive_mutex> hold(g_lock);
+	if (room::Client* client = Room().Client()) client->Report(match, outcome, why);
+}
+
+bool Curtain() { return lobby::Walking() || lobby::InEndless(); }
+
+bool LobbyFrame(bool open) {
+	std::lock_guard<std::recursive_mutex> hold(g_lock);
+	g_battle.OnLobby(open);
+	FlushBattle();
+	return g_battle.WantsReady();
+}
+
+void MemberLobby(int seat, bool here) {
+	std::lock_guard<std::recursive_mutex> hold(g_lock);
+	g_battle.OnMemberLobby(seat, here);
+}
+
+void BattlePlanned(int battle, const std::vector<room::PlannedMachine>& machines, int side0Slots) {
+	std::lock_guard<std::recursive_mutex> hold(g_lock);
+	g_battle.OnBattlePlan(battle, machines, side0Slots);
+	FlushBattle();
+}
+
+void BattleOver(int battle, int winnerSide) {
+	std::lock_guard<std::recursive_mutex> hold(g_lock);
+	g_battle.OnBattleOver(battle, winnerSide);
+	FlushBattle();
+}
+
+void BattleCancelled(int battle, const std::string& why) {
+	std::lock_guard<std::recursive_mutex> hold(g_lock);
+	g_battle.OnBattleCancelled(battle, why);
+	FlushBattle();
+}
+
+int InputDelay() {
+	std::lock_guard<std::recursive_mutex> hold(g_lock);
+	const room::Client* client = Room().Client();
+	const room::State* s = client ? client->Room() : nullptr;
+	return s && s->phase == room::Phase::Playing && s->match ? ember::MatchDelay(*s->match, client->Self()) : 0;
+}
+
+std::vector<room::Fighter> OwnPicks() {
+	std::lock_guard<std::recursive_mutex> hold(g_lock);
+	return g_battle.Role() == room::BattleRole::Fighter ? g_battle.OwnPicks() : std::vector<room::Fighter>{};
+}
+
+bool MatchLineup(bool& pairs, std::array<int, 4>& seats) {
+	std::lock_guard<std::recursive_mutex> hold(g_lock);
+	const std::optional<room::Match>& match = g_battle.Current();
+	if (!match) return false;
+	pairs = match->rules.mode == room::Mode::Pairs;
+	seats = room::LobbySeatsOf(*match);
+	return true;
+}
+
+void Frame() {
+	const native::Inputs in = Inputs();
+	std::vector<native::Effect> effects;
+	{
+		std::lock_guard<std::recursive_mutex> hold(g_lock);
+		PumpLocked(in);
+		effects = Room().Frame(Shell(), in);
+	}
+	for (const native::Effect& e : effects) Do(e);
+}
+
+void FrameCurtain() {
+	const native::Inputs in = Inputs();
+	std::lock_guard<std::recursive_mutex> hold(g_lock);
+	PumpLocked(in);
+	// The game's menus are FLOW's now: Ember's screens show, and take no press.
+	sf4e::ui::SetMenuInput({});
+	Room().Frame(Shell(), in);
+}
+
+} // namespace sfxt::roomlink

@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <array>
+#include <functional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -113,18 +114,39 @@ struct Build {
 	uintptr_t frameEnd;
 };
 
-// %APPDATA%\\sfxt\\sfxt.log, one line per call (Sidecar.cxx).
+// <data dir>\\sfxt.log (SFXT_DATA_DIR, else %APPDATA%\\sfxt: instance::DataDir), one line per call (Log.cxx). The
+// line is queued; the log's own thread writes it (HITCH), so a call never waits on the disk.
 void Log(const char* fmt, ...);
+// Writes what is queued now on the calling thread: before a crash or an exit, whose lines must be on disk. jobs: the
+// PostLogJob jobs queued among them run here too (GGPO's assertion: its report before the exit). wait false gives up
+// when the log's thread is writing just then (a process going down: that thread may be gone).
+void FlushLog(bool jobs = false, bool wait = true);
+// Runs job on the log's thread once every line logged before it is written: file work that must not hold the game
+// thread (a report reads the log, a state dump writes a file).
+void PostLogJob(std::function<void()> job);
+// Opens the log (Log.cxx): the last run's moves to sfxt.prev.log. DllMain calls it once, before any other thread of
+// the sidecar runs; without a data dir the lines go nowhere.
+void OpenLog();
 
-// Match setup hooks (Match.cxx); call inside the sidecar's Detours transaction.
+// Match setup hooks (Match.cxx); call inside the sidecar's Detours transaction. The fast boot ones too (SFXT_FAST_BOOT,
+// docs/design/online/FAST_BOOT.md).
 void AttachMatchHooks();
+// The title waits for Start this frame (its titleWait or vf38 state runs): fast boot arms its press. True while that
+// press is still to come and the attract countdown is frozen; the title then runs although an early room pauses it.
+bool FastBootAtTitle();
 // Netplay over the Iroh bridge (Sidecar.cxx). Host prints a ticket, Join takes one.
 void NetHost();
 void NetJoin(const char* ticket);
 // Ends the session and the bridge (the room is left).
 void NetLeave();
+// The room is the native one (BUILD_PLAN I5, D15): Ember's xlive.dll is loaded, SFXT_NATIVE_ONLINE allows it and the
+// bridge is on (the F9 menu's Portable). NetHost and NetJoin then start the native bridge and the overlay draws the
+// native room (RoomOverlay DrawNative); otherwise the forced room.
+bool NativeRoom();
 // The host's short room code once the code service has it, else its ticket.
 const char* NetTicket();
+// Host: why NetTicket is the long ticket and not a code (the code service refused or did not answer); "" otherwise.
+const char* NetCodeNote();
 // Host: "<version> <name>" lists the room publicly while it has an open seat; empty unlists it.
 void NetPublic(const std::string& about);
 // The public room list: List starts a fetch, RoomList copies the last one's
@@ -165,9 +187,15 @@ unsigned MenuPadHeld();
 bool MatchResultPending();
 // Enter Versus from the main menu, or take Change Character on the result screen (room start).
 void EnterVersus();
+// HOOKS (LobbyCalls.cxx): the mode flow has a row for (state, kind, message), looked up as the game does in the flow
+// table its last lookup used (Match.cxx FlowRowHook); false for a miss (null or the table's empty row) or before any
+// lookup. The game thread.
+bool FlowRowExists(const char* state, const char* kind, const char* message);
 // The sidecar's room overlay opens (the main menu's online item, the result screen).
 void OpenRoomOverlay();
 void CloseRoomOverlay();
+// The room overlay is open (it has the controls).
+bool RoomOverlayOpen();
 // A room match reached its result screen: the room takes over again (Room.cxx).
 void RoomMatchOver();
 // The opponent of room match match is gone (its session disconnected, or the peer never loaded it):
@@ -183,6 +211,17 @@ void MatchBattleStarted();
 // True once per Versus battle the room forced (VersusEvent::Started ran with forced
 // picks): only that battle is a netplay match, never the title screen's demo.
 bool TakeForcedBattle();
+
+// A battle's time state (Battle::Time::Director +0x4C -> vf13), which holds the round history and each team's result
+// counters. The sidecar keeps the one reference vf13 hands out, so the state outlives its System (Sidecar.cxx).
+BYTE* TimeStateOf(void* timeDirector);
+// Each team's counters in a time state: matches played (+0x44 of its counters) and rounds won (+0x50). False when
+// the state has fewer than two teams.
+struct TeamResults {
+	int matchesPlayed[2];
+	int roundsWon[2];
+};
+bool ReadTeamResults(const BYTE* timeState, TeamResults& out);
 
 // The running SFTK.exe's build, or null for one not listed or still SteamStub-packed
 // (its code is encrypted until it runs); then the sidecar hooks nothing.
@@ -286,5 +325,21 @@ private:
 
 // RTTI class name of a polymorphic object (".?AV...").
 const char* ClassName(const void* object);
+
+// A fighter's (Chara::Detail::Actor) memento ends in its components' mementos, one after the other; the memento's
+// dwords 1790..1795 (bytes 0x1BF8..0x1C0F) hold where each one starts. The construct (Steam vf1_o84 0x8D4060,
+// Community 0x8CEE70 = [vftable 0xE30234 + 4], Hex-Rays) writes them in this order, by the component type keys of
+// the getters (Steam 0x47E910 .. 0x47E850, keys named by the components' vf2): Action::Component,
+// Command::Component, UniqueControlComponent, Chara::StatusComponent, GemControlComponent, ColorFadeComponent.
+// The range is in GameplayStates' bytes (memento offset - 4), from a memento constructed for the call; false for
+// another class or a component the fighter lacks. Seen in the lab (RYU, KEN, KAZ, JIN): Command::Component at
+// +0x21bc..+0x25ac.
+constexpr size_t kFighterComponentTable = 0x1BF8;
+constexpr int kFighterComponents = 6, kFighterCommandComponent = 1;
+bool FighterComponentRange(const void* fighter, int k, size_t& begin, size_t& end);
+
+// SFXT_STATE_DUMP: states to <data dir>\<name>, one "class hexbytes" line per object, so two machines' dumps diff
+// object by object. The text is made on the calling thread (the objects' class names), the file written on the log's.
+void WriteStateDump(const wchar_t* name, const std::vector<System::ObjectState>& states);
 
 } // namespace sfxt

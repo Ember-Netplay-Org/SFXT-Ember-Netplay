@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Install SFxT Ember Netplay
+Comment=Install or update SFxT Ember Netplay for Street Fighter X Tekken in Steam
+Icon=steam
+Terminal=true
+Exec=bash -c "mkdir -p ~/.cache/sfxt-ember-install && cd ~/.cache/sfxt-ember-install && curl -fsSLO https://github.com/FRaccie/SFXT-Ember/releases/download/nightly/install-linux.sh && curl -fsSLO https://github.com/FRaccie/SFXT-Ember/releases/download/nightly/steam-shortcut.py && bash install-linux.sh || echo 'Install failed.'; read -p 'Press Enter to close.'"
