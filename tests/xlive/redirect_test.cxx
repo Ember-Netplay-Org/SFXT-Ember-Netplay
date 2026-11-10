@@ -1,9 +1,10 @@
 // SfxtXliveRedirect: the launcher's import redirect (src/sfxt/XliveRedirect.cxx) on a stand-in game, no game needed.
 // A temp "game folder" holds SfxtProbeGame.exe (imports xlive.dll by ordinal only, as SFTK.exe), a decoy xlive.dll
-// (the game folder's own) and a stand-in sfxt_xlive_compat.dll. Started as is, the probe gets the decoy. Started
-// suspended and redirected, as the launcher does, it gets Ember's xlive.dll from the build folder: Ember's own ordinal
-// answers, an F ordinal reaches the compat stub through Ember's forwarder, and a later LoadLibrary("xlive.dll") returns
-// the same module. Both with plain CreateProcess and with Detours injecting a DLL first (the launcher's path).
+// (the game folder's own) and a stray sfxt_xlive_compat.dll. Started as is, the probe gets the decoy. Started
+// suspended and redirected, as the launcher does, it gets Ember's xlive.dll from the build folder: Ember answers both
+// ordinals itself (an offline one too, BUILD_PLAN D23), the stray stub is never loaded, and a later
+// LoadLibrary("xlive.dll") returns the same module. Both with plain CreateProcess and with Detours injecting a DLL first
+// (the launcher's path).
 #include "XliveRedirect.hxx"
 #include "test_support.hxx"
 
@@ -18,8 +19,8 @@
 
 namespace {
 
-constexpr DWORD kDecoyAnswer = 7;    // version 0, 5331 = 7 (probe_dll.cxx)
-constexpr DWORD kEmberAnswer = 13;   // EmberNet_Version 1, 5331 = 3 from the compat stub
+constexpr DWORD kDecoyAnswer = 7;    // version 0, 5002 = 7 (probe_dll.cxx)
+constexpr DWORD kEmberAnswer = 10;   // EmberNet_Version 1, 5002 = 0 (S_OK) from Ember's own XLiveRender
 constexpr DWORD kWaitMs = 10000;
 
 std::wstring Wide(const char* text) { return std::wstring(text, text + std::strlen(text)); }
@@ -128,6 +129,7 @@ int main() {
 		CHECK_EQ(run.exitCode, kEmberAnswer);
 		CHECK(Has(run.report, ember + L"\n"));
 		CHECK(Has(run.report, L"same 1"));
+		CHECK(Has(run.report, L"compat 0"));
 		CHECK(Has(run.report, how == Start::DetoursRedirected ? L"hook 1" : L"hook 0"));
 	}
 

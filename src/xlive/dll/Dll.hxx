@@ -8,10 +8,6 @@
 
 namespace xlive::dll {
 
-// The compat stub's XCloseHandle and XEnumerate, for the handles that are not Ember's (Handles.hxx). Loads
-// sfxt_xlive_compat.dll once, with the loader's search order, the first time it is called: from XLiveInitializeEx
-// or from the first XCloseHandle/XEnumerate, never from DllMain (the loader lock).
-void LoadCompatRoutes();
 
 // CR: points the misuse reports (Crash.hxx) at the sidecar's SfxtReportProblem export, found by name in the process
 // (SfxtSidecar.run.dll as the launcher injects it, or SfxtSidecar.dll) the first time it is there; no import on the

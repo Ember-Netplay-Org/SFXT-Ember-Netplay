@@ -1,7 +1,7 @@
-// Ember's handles and the routing of the two handle ordinals (XLIVE_API §1.4). Sessions and notification listeners
-// are Ember's and carry the tag 0xE3000000 | n. Content enumerators and access handles are Ember's kernel objects
-// (Content.hxx, AUDIO). Every other handle (achievement, marketplace, friends and stats enumerators) is the compat
-// stub's, so XCloseHandle (5251) and XEnumerate (5256) pass those on to it.
+// Ember's handles (XLIVE_API §1.4). Sessions and notification listeners carry the tag 0xE3000000 | n. Content
+// enumerators and access handles are kernel objects (Content.hxx, AUDIO). The offline enumerators (achievements,
+// friends, stats, marketplace) are refused with the handle -1 (§10b, COMPAT), so XCloseHandle (5251) and XEnumerate
+// (5256) need nothing else.
 #pragma once
 
 #include "XliveTypes.hxx"
@@ -37,17 +37,5 @@ private:
 	uint32_t next_ = 1;
 	std::map<uint32_t, HandleKind> open_;
 };
-
-// The compat stub's own exports for handles that are not Ember's. XD fills them from sfxt_xlive_compat.dll
-// (GetProcAddress by ordinal); in unit tests they stay null, and a foreign handle is then just invalid.
-struct CompatRoutes {
-	BOOL(__stdcall* closeHandle)(HANDLE hObject) = nullptr;                                    // compat 5251
-	DWORD(__stdcall* enumerate)(HANDLE hEnum, void* pvBuffer, DWORD cbBuffer, DWORD* pcItemsReturned,
-		PXOVERLAPPED pXOverlapped) = nullptr;                                                  // compat 5256
-};
-
-// Process-wide: the compat stub is loaded once, whichever Context a thread is on.
-void SetCompatRoutes(const CompatRoutes& routes);
-CompatRoutes GetCompatRoutes();
 
 } // namespace xlive

@@ -3,6 +3,7 @@
 #include "Content.hxx"
 #include "Context.hxx"
 #include "Overlapped.hxx"
+#include "PBuffer.hxx"
 
 #include <windows.h>
 
@@ -157,11 +158,6 @@ void ContentStore::SetRoot(const std::wstring& dlcRoot) {
 	loaded_ = false;
 }
 
-void ContentStore::SetPBufferWriter(PBufferSetDwordFn writer) {
-	std::lock_guard<std::mutex> hold(lock_);
-	writer_ = writer;
-}
-
 HANDLE ContentStore::NewHandleLocked(HANDLE* dup) {
 	*dup = nullptr;
 	const HANDLE h = CreateEventW(nullptr, TRUE, FALSE, nullptr);
@@ -265,11 +261,13 @@ HRESULT ContentStore::CreateAccessHandle(const XLIVE_CONTENT_INFO* info, DWORD l
 	const ContentPackage* package = info ? FindLocked(*info) : nullptr;
 	if (!info || !phAccess) hr = E_INVALIDARG;
 	else if (!package) hr = HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
-	else if (license && (licenseVersion != kLicenseInfoVersion || !writer_)) hr = E_INVALIDARG;
+	else if (license && licenseVersion != kLicenseInfoVersion) hr = E_INVALIDARG;
+	else if (DWORD size = 0; license && (!pbuffer::SizeOf(license, &size) || offset > size || size - offset < kLicenseInfoSize))
+		hr = E_INVALIDARG;   // not a buffer of XLivePBufferAllocate's, or too small for the licence
 	if (SUCCEEDED(hr) && license) {
-		// The compat stub's buffer is malloc'd, not zeroed: every field is written.
-		for (ULONG at = 0; at < kLicenseInfoSize && SUCCEEDED(hr); at += sizeof(DWORD))
-			hr = writer_(license, offset + at, at == kLicenseMaskOffset ? kLicenseMaskAll : 0);
+		// Every field, so the licence does not depend on what the buffer held.
+		for (ULONG at = 0; at < kLicenseInfoSize; at += sizeof(DWORD))
+			pbuffer::SetDword(license, offset + at, at == kLicenseMaskOffset ? kLicenseMaskAll : 0);
 	}
 	if (SUCCEEDED(hr)) {
 		PruneLocked();
