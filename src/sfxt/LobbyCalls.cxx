@@ -172,6 +172,13 @@ constexpr size_t kPlayerId = 0x04; // Player_XLive vf0 (0x5873C0) returns this +
 constexpr size_t kWindowState = 0x48;
 constexpr uint32_t kStepShown = 2, kWindowIdle = 3;
 constexpr int kBoxConfirm = 2; // 0x9DFBC0: the pad's 0x40 is button 2
+// 2V2-FIX (fix2v2-fix11.i64, D/A): MessageBoxWindow +0x54 the answer a button set (-1 none yet; the button handler
+// 0x9DF930 sets 0 for the Yes element (id 7), 1 for any other; ctor 0x9DDA20 and setup 0x9DFD90 -1), copied to +0x50
+// when the close is done (vf10 0x9DF800, state 5), which the request's waiter 0xAA9EC0 reads (0 Yes: msg 9 with this
+// player; else a refusal). +0x58 the box's type (bit 1: the Yes/No pair ID_DLG_ANS_0000/0001, setup 0x9DDB00), +0x60
+// its default button (0x9E03A0's third argument; 0x9DDB00 focuses ANS_0000 for 0, ANS_0001 for 1; NOB_0209 has 1).
+constexpr size_t kWindowAnswer = 0x54, kWindowType = 0x58, kWindowDefault = 0x60;
+constexpr uint32_t kBoxYesNo = 0x1, kNoAnswer = 0xFFFFFFFFu, kAnswerYes = 0;
 constexpr size_t kMaxQueue = 32;
 
 // A copy that cannot fault (a layout not as expected is a false, not a crash).
@@ -251,7 +258,7 @@ bool Ported(const OnlineBuild* b) {
 
 bool PairingPorted(const OnlineBuild* b) {
 	return Ported(b) && b->lobbyModel && b->queueFill && b->requeue && b->formTeam && b->messageBoxPress && b->messageBoxVftable &&
-	       b->lobbyListenerVftable;
+	       b->messageBoxDecide && b->lobbyListenerVftable;
 }
 
 void SetQueueFillOverride(QueueFillOverride override) { g_override = override; }
@@ -379,6 +386,7 @@ bool ReadPairing(void* lobbyEvent, PairingView& view, std::string& why) {
 		if (window && *reinterpret_cast<const uint32_t*>(dialogs + kDialogStep) == kStepShown) {
 			view.boxTakesInput = *reinterpret_cast<const uint32_t*>(window + kWindowState) == kWindowIdle;
 			view.boxHandle = *reinterpret_cast<const uint32_t*>(window + kWindowHandle);
+			if (IsA(window, g_b->messageBoxVftable)) view.boxDefault = *reinterpret_cast<const int*>(window + kWindowDefault);
 		}
 	}
 	uintptr_t shared[2];
@@ -413,6 +421,29 @@ bool ConfirmBox(uint32_t handle, std::string& why) {
 	if (*reinterpret_cast<const uint32_t*>(window + kWindowState) != kWindowIdle) return Refuse(why, "the box does not read the pads yet");
 	using PressFn = void(__stdcall*)(void* window, int button);
 	reinterpret_cast<PressFn>(Rebase(g_b->messageBoxPress))(window, kBoxConfirm);
+	return true;
+}
+
+bool AnswerYes(uint32_t handle, std::string& why) {
+	if (!g_b || !PairingPorted(g_b)) return Refuse(why, "not ported");
+	BYTE* dialogs = DialogManager();
+	if (!dialogs || *reinterpret_cast<const uint32_t*>(dialogs + kDialogStep) != kStepShown) return Refuse(why, "no box shown");
+	BYTE* window = *reinterpret_cast<BYTE**>(dialogs + kDialogWindow);
+	if (!IsA(window, g_b->messageBoxVftable)) return Refuse(why, "the shown box is not a MessageBoxWindow (vftable)");
+	if (*reinterpret_cast<const uint32_t*>(window + kWindowHandle) != handle) return Refuse(why, "another box is shown");
+	if (*reinterpret_cast<const uint32_t*>(window + kWindowState) != kWindowIdle) return Refuse(why, "the box does not read the pads yet");
+	const uint32_t type = *reinterpret_cast<const uint32_t*>(window + kWindowType);
+	if (!(type & kBoxYesNo)) return Refuse(why, "the shown box is not a Yes/No box (type bit 1)");
+	auto* answer = reinterpret_cast<uint32_t*>(window + kWindowAnswer);
+	if (*answer != kNoAnswer) return Refuse(why, "the box has its answer already");
+	// As the box's button handler (0x9DF930) does for its Yes element: the answer, then its close (0x9DF830), which the
+	// request's waiter (0xAA9EC0) takes as Yes once the box is gone. Not the pad's Confirm: NOB_0209's default is No.
+	*answer = kAnswerYes;
+	using DecideFn = void(__stdcall*)(void* window);
+	reinterpret_cast<DecideFn>(Rebase(g_b->messageBoxDecide))(window);
+	Log("lobby: pairing: Yes on the box (handle 0x%x, type 0x%x, default button %d): answer +0x54 = 0, close C 0x%X (state %u)", handle, type,
+	    *reinterpret_cast<const int*>(window + kWindowDefault), static_cast<unsigned>(g_b->messageBoxDecide),
+	    *reinterpret_cast<const uint32_t*>(window + kWindowState));
 	return true;
 }
 

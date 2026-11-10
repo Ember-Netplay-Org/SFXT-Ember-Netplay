@@ -10,7 +10,20 @@ std::string Id(std::uint32_t match) { return std::to_string(match); }
 
 } // namespace
 
-int SideOfSlot(int slot, std::uint32_t slots) { return slots <= 0x3u ? (slot & 1) : slot / 2; }
+int SideOfSlot(int slot, int side0Slots) { return slot < side0Slots ? 0 : 1; }
+
+int Side0Slots(std::uint32_t slots, const std::array<std::uint32_t, 4>* matchup) {
+	int count = 0;
+	for (std::uint32_t s = slots; s; s &= s - 1) ++count;
+	if (matchup) {
+		const int side0 = ((*matchup)[0] != kNoLobbyPlayer) + ((*matchup)[1] != kNoLobbyPlayer);
+		const int side1 = ((*matchup)[2] != kNoLobbyPlayer) + ((*matchup)[3] != kNoLobbyPlayer);
+		if (side0 && side1 && side0 + side1 == count) return side0;
+	}
+	if (count == 2) return 1;
+	if (count == 4) return 2;
+	return 0;
+}
 
 std::array<int, kSlots> LobbySeatsOf(const Match& match) {
 	if (match.rules.mode == Mode::Pairs) return {match.slots[0].member, match.slots[1].member, match.slots[2].member, match.slots[3].member};
@@ -112,7 +125,7 @@ void RoomBattle::OnMemberLobby(int seat, bool here) {
 
 void RoomBattle::OnMemberGone(int seat) { OnMemberLobby(seat, false); }
 
-void RoomBattle::OnBattlePlan(int battle, const std::vector<PlannedMachine>& machines) {
+void RoomBattle::OnBattlePlan(int battle, const std::vector<PlannedMachine>& machines, int side0Slots) {
 	if (battle <= lastBattle_) return;
 	lastBattle_ = battle;
 	if (!match_ || (stage_ != Stage::Waiting && stage_ != Stage::Readied)) return;
@@ -121,6 +134,7 @@ void RoomBattle::OnBattlePlan(int battle, const std::vector<PlannedMachine>& mac
 	std::vector<int> planned, wanted;
 	std::uint32_t slots = 0;
 	for (const PlannedMachine& m : machines) slots |= m.mask;
+	if (side0Slots <= 0) side0Slots = Side0Slots(slots, nullptr);
 	// 2v2: every machine's game side (its slots' side), so a team the game split shows.
 	bool teamsKept = true;
 	std::array<int, 2> roomSideOfGameSide{-1, -1};
@@ -129,7 +143,7 @@ void RoomBattle::OnBattlePlan(int battle, const std::vector<PlannedMachine>& mac
 		planned.push_back(m.seat);
 		for (int slot = 0; slot < kSlots; ++slot) {
 			if (!(m.mask & (1u << slot))) continue;
-			const int gameSide = SideOfSlot(slot, slots);
+			const int gameSide = SideOfSlot(slot, side0Slots);
 			sideSeat_[gameSide] = m.seat;
 			const int roomSide = match_->SideOf(m.seat);
 			if (roomSide < 0) continue;
@@ -141,9 +155,11 @@ void RoomBattle::OnBattlePlan(int battle, const std::vector<PlannedMachine>& mac
 	for (const Machine& m : match_->machines) wanted.push_back(m.member);
 	std::sort(planned.begin(), planned.end());
 	std::sort(wanted.begin(), wanted.end());
-	Note("room: match " + Id(match_->id) + " is online battle " + std::to_string(battle));
+	Note("room: match " + Id(match_->id) + " is online battle " + std::to_string(battle) + " (side 0 the first " +
+	     (side0Slots > 0 ? std::to_string(side0Slots) : std::string("? (unknown)")) + " of its slots)");
 	if (Role() != BattleRole::Fighter) return;
 	if (planned != wanted) Report(Outcome::Failed, kWhyOtherFighters);
+	else if (side0Slots <= 0) Report(Outcome::Failed, kWhySidesUnknown);
 	else if (!teamsKept) Report(Outcome::Failed, kWhyOtherTeams);
 }
 

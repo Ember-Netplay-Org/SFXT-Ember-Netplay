@@ -266,6 +266,8 @@ void Online::Open(native::Origin origin, const native::Inputs& in) {
 			client_->SetRules(rules);
 		}
 	upSince_.fill(0);
+	hostSince_ = 0;
+	settled_ = false;
 	++rooms_;
 	closed_.clear();
 	picked_ = false;
@@ -312,7 +314,28 @@ void Online::Pump(std::uint32_t nowMs, const native::Inputs& in) {
 				continue;
 			}
 			if (!upSince_[seat]) upSince_[seat] = nowMs | 1;
-			if (!s->Find(seat) && nowMs - upSince_[seat] < room::kHelloWaitMs) arriving = true;
+			// (nowMs | 1) as the stamp is: an even tick minus its own stamp would wrap to ~4e9 ("no wait" on the first frame).
+			if (!s->Find(seat) && (nowMs | 1) - upSince_[seat] < room::kHelloWaitMs) arriving = true;
+		}
+		// 2V2-FIX: the room's first match waits for the members the room expects (SFXT_ROOM_MEMBERS), not only for the
+		// ones already up: the challenger runs started match 1 during boot, before seat 2 had come up on the hub.
+		if (!hostSince_) hostSince_ = nowMs | 1;
+		if (expected_ > 0 && !settled_ && s->phase == room::Phase::Lobby) {
+			std::string missing;
+			for (int seat = 0; seat < expected_ && seat < room::kMaxMembers; ++seat)
+				if (seat != client_->Self() && (!up[seat] || !s->Find(seat))) missing += (missing.empty() ? "" : ",") + std::to_string(seat);
+			const std::uint32_t waited = (nowMs | 1) - hostSince_;
+			if (missing.empty()) {
+				settled_ = true;
+				notes_.push_back("room: settled: the " + std::to_string(expected_) + " members the room expects are in it, after " +
+				                 std::to_string(waited / 1000) + " s");
+			} else if (waited >= kSettleWaitMs) {
+				settled_ = true;
+				notes_.push_back("room: not settled after " + std::to_string(kSettleWaitMs / 1000) + " s: starting without seat(s) " + missing +
+				                 " (expected " + std::to_string(expected_) + " members, SFXT_ROOM_MEMBERS)");
+			} else {
+				arriving = true;
+			}
 		}
 	}
 	if (const room::State* s = client_->Room(); s && client_->IsHost() && s->phase == room::Phase::Lobby && !arriving &&

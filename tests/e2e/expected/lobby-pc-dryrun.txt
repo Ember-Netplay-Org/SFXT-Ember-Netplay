@@ -10,6 +10,7 @@ i0\bin\sfxt.env
     SFXT_INSTANCE=0
     SFXT_NAME=E2E-0
     SFXT_BRIDGE_PORT=17000
+    SFXT_ROOM_MEMBERS=1
     SFXT_ROOM=host
     SFXT_SHORT_SERVICE=http://127.0.0.1:9/s/v1/
     SFXT_BOT=1
