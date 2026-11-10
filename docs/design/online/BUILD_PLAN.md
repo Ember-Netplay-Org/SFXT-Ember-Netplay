@@ -51,8 +51,16 @@ each one. §5 covers the file ownership rules that keep the worktrees conflict-f
 - IN_ADDR (network order bytes): `00 00 g (s+1)`, never 0 or 0xFFFFFFFF.
 - XNADDR (36 B, identical on every peer): `ina = inaOnline = IN_ADDR`, `wPortOnline = htons(1000)`,
   `abEnet = 'E' 'M' 00 00 g s`, `abOnline = roomNonce[8] ‖ s ‖ g ‖ 'S' 'F' 'X' 'T' ‖ 00 x6`.
-  BETA3: before its seat, xlive answers XNetGetTitleXnAddr PENDING with an identity XNADDR (ina = inaOnline = 0.0.255.255, never I1; `abEnet = 'E' 'I' 00 x4`, `abOnline = 'S' 'F' 'X' 'I' ‖ XUID (LE) ‖ 00 x8`): a game that boots before the room keeps that one in its session's member record (C 0x7B92A0), and every member's XNetXnAddrToInAddr resolves it to the member up with that XUID.
-  `roomNonce` = 8 random bytes chosen by the bridge host or hub at start.
+  BETA4 (supersedes BETA3's seat-time switch): the XNADDR xlive publishes is one per machine for the whole process, its
+  **identity XNADDR** (`ina = inaOnline = 0.0.255.255`, never I1; `abEnet = 'E' 'I' 00 x4`, `abOnline = 'S' 'F' 'X' 'I' ‖ XUID (LE) ‖ 00 x8`):
+  XNetGetTitleXnAddr answers it with 0x66 from boot (before the seat and after it), and every member record, session
+  host address (XSESSION_INFO, search results, invites), XNetInAddrToXnAddr, XNetXnAddrToInAddr and QoS lookup uses it.
+  The I1 XNADDR above stays the bridge's wire value only (SEAT/MEMBER frames); xlive never publishes it. Routing stays
+  on the I1 IN_ADDR: identity XNADDR → XUID → member → its seat's IN_ADDR (unique per member, new per generation; a
+  rejoin keeps the XNADDR). Beta 3 published the identity XNADDR before the seat and the I1 one after it, so a game
+  booted before the room kept two XNADDRs for one host and opened two TCP connections (select hung on NOB_0405).
+  Sockets (BETA4): a second dial to a peer and port the module already has a stream to (same local port) opens no
+  connection; it is merged into that stream (sends there, reads nothing), so a pair has one TCP connection.  `roomNonce` = 8 random bytes chosen by the bridge host or hub at start.
 - XNKID: chosen by the host xlive in `XSessionCreate`: 8 random bytes with `ab[0] = 0x80 | (rand & 0x0F)`.
   XNKEY: 16 random bytes.
 - XUID: `SFXT_XUID` (hex) if set; else `0x0009_0000_E2E0_0000 | SFXT_INSTANCE` if `SFXT_INSTANCE` is set; else
@@ -646,7 +654,7 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
   - A blocking `recvfrom` (port 1002) waits on an event; `XSocketClose` from another thread wakes it with
     WSAEINTR.
   - Select over the read/write/except sets; per-thread last error; the table is locked.
-  - `XNetGetTitleXnAddr` returns 0 (PENDING) until SEAT, then 0x66 with the I1 XNADDR.
+  - `XNetGetTitleXnAddr` returns 0x66 with the identity XNADDR from boot (BETA4, I1); before, 0 (PENDING) until SEAT, then 0x66 with the I1 XNADDR.
   - `XNetGetConnectStatus`: 2 while up, 1 for an unknown IN_ADDR of the room, 3 once the member left.
   - The ch3 kind-1 counter for I10.
 - **Interfaces:** Api.hxx, I1, I2 TCP/datagram ops.

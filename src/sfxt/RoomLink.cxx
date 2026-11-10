@@ -366,6 +366,24 @@ bool MatchLineup(bool& pairs, std::array<int, 4>& seats) {
 	return true;
 }
 
+std::string SelectStatus(bool waiting) {
+	if (!waiting) return "Character select: picking characters...";
+	std::lock_guard<std::recursive_mutex> hold(g_lock);
+	const room::Client* client = Room().Client();
+	const room::State* s = client ? client->Room() : nullptr;
+	const std::optional<room::Match>& match = g_battle.Current();
+	std::string names;
+	if (s && match) {
+		for (const room::Machine& m : match->machines) {
+			if (m.member == client->Self()) continue;
+			const room::Member* member = s->Find(m.member);
+			if (!names.empty()) names += ", ";
+			names += member && !member->name.empty() ? member->name : "member " + std::to_string(m.member);
+		}
+	}
+	return "Character select: waiting for " + (names.empty() ? std::string("the other players") : names);
+}
+
 void Frame() {
 	const native::Inputs in = Inputs();
 	const LobbyFacts facts = ReadLobby();
