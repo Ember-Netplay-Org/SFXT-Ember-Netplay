@@ -285,9 +285,9 @@ void MemberLobby(int seat, bool here) {
 	g_battle.OnMemberLobby(seat, here);
 }
 
-void BattlePlanned(int battle, const std::vector<room::PlannedMachine>& machines) {
+void BattlePlanned(int battle, const std::vector<room::PlannedMachine>& machines, int side0Slots) {
 	std::lock_guard<std::recursive_mutex> hold(g_lock);
-	g_battle.OnBattlePlan(battle, machines);
+	g_battle.OnBattlePlan(battle, machines, side0Slots);
 	FlushBattle();
 }
 

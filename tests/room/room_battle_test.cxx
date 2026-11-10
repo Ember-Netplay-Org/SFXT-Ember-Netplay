@@ -323,13 +323,38 @@ void ReadyHeldUntilTheBattle() {
 	r.Glue(0).OnLobby(true);
 	CHECK(!r.Glue(0).WantsReady());
 }
-// The game's slots to its sides: two slots (online 1v1, one human a side) or four (slots 0-1 side 0, 2-3 side 1).
+// The game's slots to its sides (LOBBY_HOOKS §11.1): side 0 has one slot per id of its side in the battle's matchup,
+// side 1 the rest. 1v1 (1,1), 2v2 (2,2), a team against a solo (2,1) or (1,2); without a matchup the slot count says it
+// for two and four slots, and three slots are unknown.
 void SlotSides() {
-	CHECK_EQ(SideOfSlot(0, 0x3), 0);
-	CHECK_EQ(SideOfSlot(1, 0x3), 1);
-	CHECK_EQ(SideOfSlot(1, 0xF), 0);
-	CHECK_EQ(SideOfSlot(2, 0xF), 1);
-	CHECK_EQ(SideOfSlot(3, 0xF), 1);
+	constexpr std::uint32_t kNo = kNoLobbyPlayer;
+	const std::array<std::uint32_t, 4> singles{10, kNo, 11, kNo}, pairs{10, 12, 11, 13};
+	const std::array<std::uint32_t, 4> teamFirst{10, 12, 11, kNo}, soloFirst{10, kNo, 11, 13};
+	// 1v1: slot 0 side 0, slot 1 side 1.
+	CHECK_EQ(Side0Slots(0x3, &singles), 1);
+	CHECK_EQ(Side0Slots(0x3, nullptr), 1);
+	CHECK_EQ(SideOfSlot(0, 1), 0);
+	CHECK_EQ(SideOfSlot(1, 1), 1);
+	// 2v2: slots 0-1 side 0, 2-3 side 1.
+	CHECK_EQ(Side0Slots(0xF, &pairs), 2);
+	CHECK_EQ(Side0Slots(0xF, nullptr), 2);
+	CHECK_EQ(SideOfSlot(1, 2), 0);
+	CHECK_EQ(SideOfSlot(2, 2), 1);
+	CHECK_EQ(SideOfSlot(3, 2), 1);
+	// 2v1, the team on side 0: slots 0-1 side 0, slot 2 side 1 (the solo plays both its characters on it).
+	CHECK_EQ(Side0Slots(0x7, &teamFirst), 2);
+	CHECK_EQ(SideOfSlot(1, 2), 0);
+	CHECK_EQ(SideOfSlot(2, 2), 1);
+	// 1v2, the solo on side 0: slot 0 side 0, slots 1 and 2 side 1 (slot / 2 had slot 1 on side 0).
+	CHECK_EQ(Side0Slots(0x7, &soloFirst), 1);
+	CHECK_EQ(SideOfSlot(0, 1), 0);
+	CHECK_EQ(SideOfSlot(1, 1), 1);
+	CHECK_EQ(SideOfSlot(2, 1), 1);
+	// Three slots and no matchup, or a matchup that does not count the slots (a stale one): unknown, or the count's.
+	CHECK_EQ(Side0Slots(0x7, nullptr), 0);
+	CHECK_EQ(Side0Slots(0x7, &singles), 0);
+	CHECK_EQ(Side0Slots(0xF, &teamFirst), 2);
+	CHECK_EQ(Side0Slots(0x3, &pairs), 1);
 	// A four-slot plan: the room's P2 owns 0-1, its P1 2-3; the game's side 1 winning is the room's side 1.
 	Room r(2);
 	r.ReadyAndStart();
@@ -391,6 +416,51 @@ void TwoVersusTwo() {
 	CHECK_EQ(r.Now().Find(1)->wins, 2);
 }
 
+// A battle of three slots (a team against a solo, LOBBY_HOOKS §11.1) maps its winner by the matchup's sides: with the
+// solo on side 0 (slot 0) the side-1 team owns slots 1 and 2, so side 0 winning is the solo's. The room plays 1v1
+// here (seats 0 and 1 fight, seat 2 watches), so a plan with a third fighter is not the room's match: it fails, as
+// does a three-slot plan whose sides nobody knows.
+void ThreeSlotSides() {
+	{
+		Room r(3);
+		r.ReadyAndStart();
+		r.AllInLobby();
+		// The room's P1 (seat 0) is the game's solo on side 0; P2 (seat 1) owns slot 1 of side 1 with seat 2 on slot 2.
+		for (int seat = 0; seat < 3; ++seat) r.Glue(seat).OnBattlePlan(1, {{0, 0x1}, {1, 0x2}, {2, 0x4}}, 1);
+		const std::optional<BattleReport> report = r.Glue(0).TakeReport();
+		CHECK(report && report->outcome == Outcome::Failed && report->why == kWhyOtherFighters);
+	}
+	{
+		// The room's own two fighters on a three-slot director (seat 1 plays slots 1 and 2: its team's two records),
+		// the solo (seat 0) on side 0: side 0 winning is the room's side 1, side 1 the room's side 2.
+		Room r(2);
+		r.ReadyAndStart();
+		r.AllInLobby();
+		for (int seat = 0; seat < 2; ++seat) r.Glue(seat).OnBattlePlan(1, {{0, 0x1}, {1, 0x6}}, 1);
+		CHECK(!r.Glue(0).TakeReport());
+		for (int seat = 0; seat < 2; ++seat) r.Glue(seat).OnBattleOver(1, 1);
+		r.ReportAll();
+		CHECK(r.Now().last && r.Now().last->outcome == Outcome::Side2);
+		// The same plan with the old slot / 2 would have put seat 1's slot 1 on side 0 and split it: no longer.
+		r.ReadyAndStart();
+		r.AllInLobby();
+		for (int seat = 0; seat < 2; ++seat) r.Glue(seat).OnBattlePlan(2, {{1, 0x1}, {0, 0x6}}, 1);
+		CHECK(!r.Glue(1).TakeReport());
+		for (int seat = 0; seat < 2; ++seat) r.Glue(seat).OnBattleOver(2, 0);
+		r.ReportAll();
+		CHECK(r.Now().last && r.Now().last->outcome != Outcome::Failed);
+	}
+	{
+		// Three slots, the sides unknown: the match fails with that reason rather than a guessed winner.
+		Room r(2);
+		r.ReadyAndStart();
+		r.AllInLobby();
+		for (int seat = 0; seat < 2; ++seat) r.Glue(seat).OnBattlePlan(1, {{0, 0x1}, {1, 0x6}});
+		const std::optional<BattleReport> report = r.Glue(0).TakeReport();
+		CHECK(report && report->outcome == Outcome::Failed && report->why == kWhySidesUnknown);
+	}
+}
+
 void LobbySeatsOfSingles() {
 	Room r(3);
 	r.ReadyAndStart();
@@ -427,6 +497,7 @@ int main() {
 	SlotSides();
 	TwoVersusTwo();
 	LobbySeatsOfSingles();
+	ThreeSlotSides();
 	std::puts("room battle: ok");
 	return 0;
 }

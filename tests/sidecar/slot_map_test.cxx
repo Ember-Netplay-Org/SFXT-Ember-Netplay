@@ -72,6 +72,28 @@ void ThreeMembersWithASpectator() {
 	CHECK(plan.LocalSpectates());
 }
 
+// A team against a solo (LOBBY_HOOKS §11.1): the director has three slots (one Battle::Setting record a team member,
+// one for the solo, who plays both of its characters on it), so the GGPO player set is the three machines, one slot
+// each, whichever side the solo is on.
+void TwoVersusOneOnThreeSlots() {
+	for (const uint32_t soloMask : {0b001u, 0b100u}) {
+		const uint32_t teamMasks[2] = {soloMask == 0b001u ? 0b010u : 0b001u, soloMask == 0b001u ? 0b100u : 0b010u};
+		SlotMap map;
+		map.Begin(0, 0, soloMask, 0b111); // self (seat 0) is the solo
+		map.OnLine(1, BattleSlotsLine{1, teamMasks[0]});
+		CHECK(map.Poll(10, Up({0, 1, 2})).state == PlanState::Pending);
+		map.OnLine(2, BattleSlotsLine{1, teamMasks[1]});
+		const BattlePlan& plan = map.Poll(20, Up({0, 1, 2}));
+		CHECK(plan.state == PlanState::Ready);
+		CHECK_EQ(plan.machines.size(), size_t{3});
+		CHECK(plan.spectators.empty());
+		uint32_t covered = 0;
+		for (const PlanMachine& m : plan.machines) covered |= m.mask;
+		CHECK_EQ(covered, 0b111u);
+		CHECK(plan.LogLines().empty());
+	}
+}
+
 void FourMachinesTwoVersusTwo() {
 	SlotMap map;
 	map.Begin(0, 0, 0b0100, 0xF);
@@ -280,6 +302,7 @@ int main() {
 	HostOrderFollowsSlotsNotSeats();
 	ThreeMembersWithASpectator();
 	FourMachinesTwoVersusTwo();
+	TwoVersusOneOnThreeSlots();
 	ThreeMachinesWithALocalPair();
 	OverlappingMasksAreInvalid();
 	ThreeSlotMaskIsInvalid();
