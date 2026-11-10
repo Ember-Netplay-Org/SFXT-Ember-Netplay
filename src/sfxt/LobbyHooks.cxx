@@ -1,6 +1,9 @@
 #include "LobbyHooks.hxx"
 
+#include <algorithm>
 #include <cstdio>
+#include <cstdlib>
+#include <initializer_list>
 #include <utility>
 
 namespace sfxt::lobby {
@@ -276,5 +279,41 @@ std::string DescribeCriteria(const uint32_t (&c)[kCriteriaDwords]) {
 	text += part;
 	std::snprintf(part, sizeof part, " max %d private %d", static_cast<int>(c[19]), static_cast<int>(c[20]));
 	return text + part;
+}
+
+std::string ApplyTestRules(std::array<uint32_t, kCriteriaDwords>& c, const char* rounds, const char* timer) {
+	// The value the game has at or above n, as its criteria dword: index i of `values`, the last one past them.
+	auto pick = [](const char* text, std::initializer_list<int> values, int& chosen) -> int {
+		if (!text || !*text) return -1;
+		char* end = nullptr;
+		const long n = std::strtol(text, &end, 10);
+		if (*end || n <= 0) return -2;
+		int i = 0;
+		for (int v : values) {
+			chosen = v;
+			if (n <= v) break;
+			++i;
+		}
+		return std::min<int>(i, static_cast<int>(values.size()) - 1);
+	};
+	if ((!rounds || !*rounds) && (!timer || !*timer)) return {};
+	std::string line = "lobby: test rules (SFXT_TEST_ROUNDS/SFXT_TEST_TIMER):";
+	int value = 0;
+	char part[96];
+	if (const int i = pick(rounds, {1, 3, 5, 7}, value); i >= 0) {
+		std::snprintf(part, sizeof part, " rounds %d ([3] ctx4 %u -> %d)", value, c[3], i);
+		c[3] = static_cast<uint32_t>(i);
+		line += part;
+	} else if (i == -2) {
+		line += " rounds '" + std::string(rounds) + "' is not a positive number (the save's kept)";
+	}
+	if (const int i = pick(timer, {30, 60, 99}, value); i >= 0) {
+		std::snprintf(part, sizeof part, " timer %d s ([2] ctx3 %u -> %d)", value, c[2], i);
+		c[2] = static_cast<uint32_t>(i);
+		line += part;
+	} else if (i == -2) {
+		line += " timer '" + std::string(timer) + "' is not a positive number (the save's kept)";
+	}
+	return line;
 }
 } // namespace sfxt::lobby

@@ -20,6 +20,8 @@ i0\bin\sfxt.env
     SFXT_NATIVE_ONLINE=1
     SFXT_PRESS=1
     SFXT_SAVE_XUID=offline
+    SFXT_TEST_ROUNDS=1
+    SFXT_TEST_TIMER=30
     SFXT_XLIVE=ember
     SFXT_LOBBY=hooks
     SFXT_ROOM_AUTO_READY=1
@@ -47,6 +49,8 @@ i1\bin\sfxt.env
     SFXT_NATIVE_ONLINE=1
     SFXT_PRESS=1
     SFXT_SAVE_XUID=offline
+    SFXT_TEST_ROUNDS=1
+    SFXT_TEST_TIMER=30
     SFXT_XLIVE=ember
     SFXT_LOBBY=hooks
     SFXT_ROOM_AUTO_READY=1
@@ -74,6 +78,8 @@ i2\bin\sfxt.env
     SFXT_NATIVE_ONLINE=1
     SFXT_PRESS=1
     SFXT_SAVE_XUID=offline
+    SFXT_TEST_ROUNDS=1
+    SFXT_TEST_TIMER=30
     SFXT_XLIVE=ember
     SFXT_LOBBY=hooks
     SFXT_ROOM_AUTO_READY=1
@@ -101,6 +107,8 @@ i3\bin\sfxt.env
     SFXT_NATIVE_ONLINE=1
     SFXT_PRESS=1
     SFXT_SAVE_XUID=offline
+    SFXT_TEST_ROUNDS=1
+    SFXT_TEST_TIMER=30
     SFXT_XLIVE=ember
     SFXT_LOBBY=hooks
     SFXT_ROOM_AUTO_READY=1

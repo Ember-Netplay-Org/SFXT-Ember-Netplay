@@ -78,6 +78,8 @@ only the NET_0300 dialog, a 180-frame timer and its MenuEvent task; no global is
 session's copy). What each dword means to LIVE is the session create's (C 0x7B0F30: XUserSetContext ids 2..16,
 properties 0x10000003/0x10000019): `SFXT_TRACE_CREATE=1` logs the menu's own bytes for comparison (TEST_PLAN §9).
 
+**The battle's rules from the criteria** (E2E-QUICK 2026-11-11, D in a copy `quick-fix11.i64` of fix11.i64, static only): the online battle request builders C 0xA7A2D0 and 0xA9A2D0 take Session vf5 (C 0x539610, `return this + 36`: the criteria copy at session+0x24, from 0x7B0F30's `qmemcpy(a1 + 9, a2, 0x4C)`) and set the rules' rounds from [3] (`switch (*(v7 + 12))`: 0 -> 1, 2 -> 5, 3 -> 7, else 3) and the timer from [2] (`*(v7 + 8)`: 0 -> 1800, 1 -> 3600, else 5940 frames). So ctx 3 is the timer (30/60/99 s) and ctx 4 the rounds; the default save's `ctx3 2 ctx4 1` is 99 s and 3 rounds. A guest's copy comes from the found session's contexts 3 and 4 through the inverse tables (C 0x7B9880, 0x7B9860, the 0xF7E488/0xF7E4A8 pairs; called from 0x7AF8FA/0x7AF91E). `SFXT_TEST_ROUNDS`/`SFXT_TEST_TIMER` (I11) override [3] and [2] in the host's direct create.
+
 **Corrected from LOBBY_HOOKS.md:** C 0x7ABAC0 is not the invitation's search: it starts a stats read (0x7AB620 /
 0x7AB7E0, at most 720 frames). The invitation searches the invited session in C 0xAE5B50 (SessionFinder vf1 0x7BE160 ->
 0x7BDD10 -> ordinal 5320 with `hostInfo.sessionID`; the ordinal's name XSessionSearchByID is the import table's). The

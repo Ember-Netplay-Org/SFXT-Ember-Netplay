@@ -404,6 +404,34 @@ void CriteriaFromSettings() {
 	CHECK(text.find("| ranked 0 mode 1") != std::string::npos);
 	CHECK(text.find("max 6 private 2") != std::string::npos);
 }
+
+// SFXT_TEST_ROUNDS / SFXT_TEST_TIMER: [3] rounds 1/3/5/7 -> 0..3, [2] timer 30/60/99 s -> 0..2, up to the next value.
+void TestRules() {
+	std::array<uint32_t, kCriteriaDwords> c{};
+	c[2] = 2, c[3] = 1;
+	CHECK(ApplyTestRules(c, nullptr, nullptr).empty());
+	CHECK(ApplyTestRules(c, "", "").empty());
+	CHECK_EQ(c[2], 2u);
+	CHECK_EQ(c[3], 1u);
+	std::string line = ApplyTestRules(c, "1", "30");
+	CHECK_EQ(c[3], 0u);
+	CHECK_EQ(c[2], 0u);
+	CHECK(line.find("rounds 1 ([3] ctx4 1 -> 0)") != std::string::npos);
+	CHECK(line.find("timer 30 s ([2] ctx3 2 -> 0)") != std::string::npos);
+	ApplyTestRules(c, "4", "45");
+	CHECK_EQ(c[3], 2u);
+	CHECK_EQ(c[2], 1u);
+	ApplyTestRules(c, "9", "200");
+	CHECK_EQ(c[3], 3u);
+	CHECK_EQ(c[2], 2u);
+	line = ApplyTestRules(c, "x", "-5");
+	CHECK_EQ(c[3], 3u);
+	CHECK_EQ(c[2], 2u);
+	CHECK(line.find("not a positive number") != std::string::npos);
+	ApplyTestRules(c, nullptr, "10"); // the timer alone
+	CHECK_EQ(c[3], 3u);
+	CHECK_EQ(c[2], 0u);
+}
 } // namespace
 
 int main() {
@@ -421,6 +449,7 @@ int main() {
 	StopAndRestart();
 	FlowDirectStage();
 	CriteriaFromSettings();
+	TestRules();
 	std::puts("SfxtLobbyHooks: ok");
 	return 0;
 }
