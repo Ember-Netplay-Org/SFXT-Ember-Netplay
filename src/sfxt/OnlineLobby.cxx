@@ -53,7 +53,8 @@ constexpr size_t kSaveData = 0x10, kEndlessSearch = 0x6C, kEndlessCreate = 0x7C;
 // returns) and takes result i as the dword [begin + 4*i]: 4-byte elements, the session pointers.
 constexpr size_t kSessionFinder = 0x16D0;
 constexpr int kFinderResults = 7;
-// Enough for the room's members (D9: six) and a margin.
+// Enough for the room's members (D9: six, native::kMaxMembers) and a margin. Only the size of the EmberNetMember
+// buffer SayLobbyOpen hands net.Members, which fills at most that many: a larger room cap would need this raised too.
 constexpr int kMaxMembers = 8;
 
 std::mutex g_lock;

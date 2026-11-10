@@ -264,7 +264,8 @@ constexpr DWORD kErrorIoIncomplete = ERROR_IO_INCOMPLETE;        // 996
 constexpr DWORD kErrorInsufficientBuffer = ERROR_INSUFFICIENT_BUFFER;   // 122
 constexpr DWORD kErrorCancelled = ERROR_CANCELLED;               // 1223
 constexpr DWORD kErrorFunctionFailed = ERROR_FUNCTION_FAILED;    // 1627
-// The storage reader expects exactly this when a file is missing (Steam 0x7ACA70); XLLN failed the same way.
+// The storage reader expects exactly this when a file is missing (Steam 0x7ACA70, Community 0x7AC200: ADDRESSES.md
+// `x.storage`, bytes and Hex-Rays); XLLN failed the same way.
 constexpr HRESULT kXOnlineStorageFileNotFound = static_cast<HRESULT>(0x8015C004);
 
 // Sign-in (XLIVE_API §4).
