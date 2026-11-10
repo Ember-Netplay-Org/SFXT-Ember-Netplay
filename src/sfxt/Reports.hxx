@@ -42,8 +42,9 @@ void Hang(DWORD threadId, const CONTEXT& context, const std::string& at);
 void GamePureCall(const std::string& at);
 // GGPO's assertion (its ASSERT exits the process with no exception): logged, the log flushed, the report sent.
 void GgpoAssertion(const char* message);
-// A desync this side found: battle and frame, and the DESYNC block it logged (its inputs and state lines).
-void Desync(int battle, int frame, const std::string& block);
+// A desync this side found: battle and frame, and the DESYNC block it logged (its inputs and state lines). The block
+// (up to 6 MB) is taken by value: the caller moves it in, and it is moved on into the report, never copied.
+void Desync(int battle, int frame, std::string block);
 
 // The report's context, from any thread (applied off the game thread): a tag every later report carries (crashes
 // too). Room size and lobby entry are set where the sidecar knows them.

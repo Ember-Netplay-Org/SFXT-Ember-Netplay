@@ -702,18 +702,17 @@ void GgpoAssertion(const char* message) {
 	Fatal("ggpo assertion", message, crash::kGgpoAssertion);
 }
 
-void Desync(int battle, int frame, const std::string& block) {
+void Desync(int battle, int frame, std::string block) {
 	if (!g_on) return;
-	PostLogJob([battle, frame, block] {
+	PostLogJob([battle, frame, block = std::move(block)]() mutable {
 		const std::string text = "the peers' checksums differ at battle " + std::to_string(battle) + " frame " + std::to_string(frame);
 		if (!FirstTime("desync", text)) return;
 		Report r = Current("desync", text);
 		r.logMax = kDesyncLogMax;
 		r.tags["desync_battle"] = std::to_string(battle);
 		r.tags["desync_frame"] = std::to_string(frame);
-		std::string copy = block;
-		ToUtf8(copy);
-		r.extra["desync"] = copy; // scripts/desync-diff.ps1 reads two of these (each peer's event)
+		ToUtf8(block);   // ASCII today (sprintf, hex, class names): a no-op kept for safety
+		r.extra["desync"] = std::move(block); // scripts/desync-diff.ps1 reads two of these (each peer's event)
 		Capture(r);
 	});
 }

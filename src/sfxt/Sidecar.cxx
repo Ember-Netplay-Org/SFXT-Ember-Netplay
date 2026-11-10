@@ -1402,7 +1402,7 @@ void Desync(const Checkpoint& mine, unsigned theirs) {
 		Log("desync: state %s %s", ClassName(s.object), hex.c_str());
 		block.append("desync: state ").append(ClassName(s.object)).append(" ").append(hex).append("\n");
 	}
-	reports::Desync(g_sessionMatch, mine.frame, block);
+	reports::Desync(g_sessionMatch, mine.frame, std::move(block));   // up to 6 MB: moved, not copied
 }
 
 // The online battle's sums (I8): final ones go to every other member as `sum <hostSeat>.<n> <frame> <checksum>`, and
