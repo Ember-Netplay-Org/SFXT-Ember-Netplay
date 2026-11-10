@@ -51,3 +51,4 @@ i1\bin\xlive.dll
 i1\data\
 plan.json
 hub: sfxt-bridge.exe hub --link 16900
+battles: 2

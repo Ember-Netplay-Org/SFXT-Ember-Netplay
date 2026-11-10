@@ -1,0 +1,60 @@
+artifacts.json
+i0\
+i0\bin\
+i0\bin\sfxt-bridge.exe
+i0\bin\sfxt-ember-launcher.exe
+i0\bin\sfxt.env
+    # written by scripts/e2e/Invoke-E2e.ps1: testpc-2/hub-seats instance 0
+    SFXT_DATA_DIR=E:\GAMES\sfxt-bin\e2e\20260101-000000-testpc-2-hub-seats\i0\data
+    SFXT_BRIDGE_LOG=1
+    SFXT_INSTANCE=0
+    SFXT_NAME=E2E-0
+    SFXT_BRIDGE_PORT=17200
+    SFXT_LINK_PORT=16910
+    SFXT_ROOM=hub
+    SFXT_SEAT=0
+    SFXT_BOT=1
+    SFXT_DOCUMENTS=instance
+    SFXT_FAST_BOOT=1
+    SFXT_NATIVE_ONLINE=1
+    SFXT_PRESS=1
+    SFXT_SAVE_XUID=offline
+    SFXT_XLIVE=ember
+    SFXT_LOBBY=hooks
+    SFXT_ROOM_AUTO_READY=1
+i0\bin\SfxtSidecar.dll
+i0\bin\xlive.dll
+i0\data\
+i1\
+i1\bin\
+i1\bin\sfxt-bridge.exe
+i1\bin\sfxt-ember-launcher.exe
+i1\bin\sfxt.env
+    # written by scripts/e2e/Invoke-E2e.ps1: testpc-2/hub-seats instance 1
+    SFXT_DATA_DIR=E:\GAMES\sfxt-bin\e2e\20260101-000000-testpc-2-hub-seats\i1\data
+    SFXT_BRIDGE_LOG=1
+    SFXT_INSTANCE=1
+    SFXT_NAME=E2E-1
+    SFXT_BRIDGE_PORT=17300
+    SFXT_LINK_PORT=16910
+    SFXT_ROOM=hub
+    SFXT_SEAT=1
+    SFXT_BOT=1
+    SFXT_DOCUMENTS=instance
+    SFXT_FAST_BOOT=1
+    SFXT_NATIVE_ONLINE=1
+    SFXT_PRESS=1
+    SFXT_SAVE_XUID=offline
+    SFXT_XLIVE=ember
+    SFXT_LOBBY=hooks
+    SFXT_ROOM_AUTO_READY=1
+i1\bin\SfxtSidecar.dll
+i1\bin\xlive.dll
+i1\data\
+plan.json
+hub: sfxt-bridge.exe hub --link 16910 --impair 1:delay=50,jitter=5,loss=1;2:delay=100,jitter=10,loss=1;3:delay=150,jitter=15,loss=1 --seed 7 (on testpc: E:\GAMES\sfxt-bin\e2e\bin\i2\sfxt-bridge.exe, log E:\GAMES\sfxt-bin\e2e\20260101-000000-testpc-2-hub-seats\hub.log)
+windowed: config-windowed.ini as <data>\documents\CAPCOM\SFTK\config.ini
+battles: 1
+locks: testpc group b: D:\sfxt-re\tmp\testpc-b.lock (waits while D:\sfxt-re\tmp\testpc.lock is held without the group locks)
+i0: on testpc (fraccie@192.168.0.189) in E:\GAMES\sfxt-bin\e2e\20260101-000000-testpc-2-hub-seats\i0, bin E:\GAMES\sfxt-bin\e2e\bin\i2, game E:\GAMES\sfxt-bin\inst2, lock D:\sfxt-re\tmp\testpc-b.lock, copy of F:\Street Fighter X Tekken Rollback ALPHA\Street Fighter X Tekken, window at 0,720,1280,720, group b slot 2 (tasks SfxtE2e2, SfxtE2eShot2)
+i1: on testpc (fraccie@192.168.0.189) in E:\GAMES\sfxt-bin\e2e\20260101-000000-testpc-2-hub-seats\i1, bin E:\GAMES\sfxt-bin\e2e\bin\i3, game E:\GAMES\sfxt-bin\inst3, lock D:\sfxt-re\tmp\testpc-b.lock, copy of F:\Street Fighter X Tekken Rollback ALPHA\Street Fighter X Tekken, window at 1280,720,1280,720, group b slot 3 (tasks SfxtE2e3, SfxtE2eShot3)

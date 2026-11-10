@@ -42,19 +42,21 @@ function Get-E2eInstanceEnv {
     from the variables the flows emit.
     #>
     param([hashtable]$Matrix, [hashtable]$Scenario, [hashtable]$Cell, [int]$Instance, [string]$Run, [hashtable]$Extra = @{},
-        [string]$DataDir = (Join-Path $Run "i$Instance\data"))   # another machine's instance: its folder there
+        [string]$DataDir = (Join-Path $Run "i$Instance\data"),   # another machine's instance: its folder there
+        [int]$PortBase = (Get-E2ePortBase $Matrix $Instance),    # an instance group's slot has its own (matrix.json groups)
+        [int]$HubLink = $Matrix.ports.hubLink)
     $values = [ordered]@{
         SFXT_DATA_DIR = $DataDir
         SFXT_BRIDGE_LOG = '1' # the sidecar tees the bridge's stdout to <data>\bridge.log (the verdict's bridge stats)
         SFXT_INSTANCE = "$Instance"
         SFXT_NAME = "E2E-$Instance"
-        SFXT_BRIDGE_PORT = "$(Get-E2ePortBase $Matrix $Instance)"
+        SFXT_BRIDGE_PORT = "$PortBase"
         # 2V2-FIX: the room expects every instance (seats 0..n-1); its host starts the first match once they are in it.
         SFXT_ROOM_MEMBERS = "$(@($Scenario.roles).Count)"
     }
     if ($Scenario.transport -eq 'hub') {
         # D7: one hub for every instance on this PC; it seats each one where asked, so seat = instance.
-        $values.SFXT_LINK_PORT = "$($Matrix.ports.hubLink)"
+        $values.SFXT_LINK_PORT = "$HubLink"
         $values.SFXT_ROOM = 'hub'
         $values.SFXT_SEAT = "$Instance"
     } else {
@@ -88,11 +90,25 @@ function Get-E2eMemberImpair([hashtable]$Cell, [int]$Seat) {
     return [string]$Cell['impair']
 }
 
+# A machine's instance groups (matrix.json machines.<m>.groups), by name: each @{ slots; lock; hubLink }.
+function Get-E2eMachineGroups([System.Collections.IDictionary]$Machine) {
+    $groups = [ordered]@{}
+    if (-not $Machine['groups']) { return $groups }
+    foreach ($name in @($Machine.groups.Keys | Sort-Object)) {
+        if ($Machine.groups[$name] -is [System.Collections.IDictionary]) { $groups[$name] = $Machine.groups[$name] }
+    }
+    return $groups
+}
+
 function Resolve-E2ePlan {
     <#
     Everything a run needs, from matrix.json: instances (role, seat, ports, flows, env), the hub, and what the verdict
     judges against (battles, expect-held, drop, the impairment per origin). Written as plan.json. The run folder is
     <OutDir>\<Stamp>-<scenario>, with -<cell> when the cell is not the scenario's first.
+    battles is the cell's matches when that is fewer than the scenario's (matrix.json cells.<c>.matches).
+    -Group runs every game on one machine's instance group (matrix.json machines.<m>.groups): its slots' game copies,
+    package folders, ports, task names and tiles, its hub link port and its lock. Without it a run on another machine
+    takes that whole machine: its lock, then every group's (locks).
     #>
     param(
         [Parameter(Mandatory)][hashtable]$Matrix,
@@ -100,7 +116,8 @@ function Resolve-E2ePlan {
         [string]$Cell,
         [Parameter(Mandatory)][string]$OutDir,
         [Parameter(Mandatory)][string]$Stamp,
-        [hashtable]$ExtraEnv = @{}
+        [hashtable]$ExtraEnv = @{},
+        [string]$Group
     )
     if (-not $Matrix.scenarios.ContainsKey($Scenario)) { throw "unknown scenario '$Scenario' (one of: $(($Matrix.scenarios.Keys | Sort-Object) -join ', '))" }
     $sc = $Matrix.scenarios[$Scenario]
@@ -140,29 +157,49 @@ function Resolve-E2ePlan {
     # is not this PC). Across machines the instances need bridges.
     $oneMachine = @($machines | Sort-Object -Unique).Count -eq 1
     if ($sc['machines'] -and $sc.transport -ne 'bridge' -and -not $oneMachine) { throw "scenario '$Scenario': instances on several machines need bridges" }
+    # An instance group: every game on that one machine, no more of them than the group has slots.
+    $grp = $null
+    if ($Group) {
+        if (-not $oneMachine -or $machines[0] -eq 'dev') { throw "scenario '$Scenario': -Group needs every game on one other machine (it runs on $(($machines | Sort-Object -Unique) -join ', '))" }
+        $groups = Get-E2eMachineGroups $Matrix.machines[$machines[0]]
+        if (-not $groups.Contains($Group)) { throw "machine '$($machines[0])' has no instance group '$Group' (matrix.json groups: $(@($groups.Keys) -join ', '))" }
+        $grp = $groups[$Group]
+        if ($roles.Count -gt @($grp.slots).Count) { throw "scenario '$Scenario': $($roles.Count) games, and group '$Group' has $(@($grp.slots).Count) slots: it needs the whole machine (no -Group)" }
+    }
+    $hubLink = if ($grp) { [int]$grp.hubLink } else { [int]$Matrix.ports.hubLink }
     $instances = for ($i = 0; $i -lt $roles.Count; $i++) {
         $remote = $null
+        $portBase = Get-E2ePortBase $Matrix $i
         if ($machines[$i] -ne 'dev') {
             if (-not $Matrix['machines'] -or -not $Matrix.machines.ContainsKey($machines[$i])) { throw "scenario '$Scenario': matrix.json has no machine '$($machines[$i])'" }
             $mc = $Matrix.machines[$machines[$i]]
             $remoteRun = Join-Path $mc.binRoot "e2e\$(Split-Path $Run -Leaf)"
+            # This game's place on the machine: the k-th of the run there, in a group the group's k-th slot. The slot keys
+            # what is fixed there (package folder, port base, task names, firewall rule): for a whole-machine run it is
+            # the instance index, as before groups.
+            $k = @($machines[0..$i] | Where-Object { $_ -eq $machines[$i] }).Count - 1
+            $slot = if ($grp) { [int]@($grp.slots)[$k] } else { $i }
+            if ($grp) { $portBase = Get-E2ePortBase $Matrix $slot }
             $remote = [ordered]@{
-                machine = $machines[$i]; ssh = $mc.ssh; user = $mc.user; gameDir = $mc.gameDir; lock = $mc.lock
+                machine = $machines[$i]; ssh = $mc.ssh; user = $mc.user; gameDir = $mc.gameDir; lock = $(if ($grp) { $grp.lock } else { $mc.lock })
+                slot = $slot
                 # The package goes to a fixed folder per instance, not into the run: Windows Firewall allows the bridge by
                 # its path (Test-E2eRemotePreflight keeps that rule), so a new path each run would leave it blocked on the
                 # LAN and every packet would go by an Iroh relay. Data, tools and the run's logs stay per run.
-                run = $remoteRun; bin = Join-Path $mc.binRoot "e2e\bin\i$i"; data = Join-Path $remoteRun "i$i\data"; tools = Join-Path $remoteRun "i$i\tools"
+                run = $remoteRun; bin = Join-Path $mc.binRoot "e2e\bin\i$slot"; data = Join-Path $remoteRun "i$i\data"; tools = Join-Path $remoteRun "i$i\tools"
             }
-            # Several games on one machine: each in its own game copy (matrix.json machines.<m>.instances), its window at
-            # its own place on that desktop. The copy is made on the first run (Test-E2eRemotePreflight).
-            $slot = @($machines[0..$i] | Where-Object { $_ -eq $machines[$i] }).Count - 1
-            if (@($machines | Where-Object { $_ -eq $machines[$i] }).Count -gt 1) {
+            if ($grp) { $remote.group = $Group }
+            # Several games on one machine (or a group's game): each in its own game copy (matrix.json
+            # machines.<m>.instances), its window at its own place on that desktop. The copy is made on the first run
+            # (Test-E2eRemotePreflight). A group's slots are its copies and tiles: two groups never share a window place.
+            if ($grp -or @($machines | Where-Object { $_ -eq $machines[$i] }).Count -gt 1) {
                 if (-not $mc['instances']) { throw "scenario '$Scenario': several games on '$($machines[$i])', whose matrix.json entry has no instances block" }
                 $ic = $mc.instances
-                $remote.gameDir = $ic.gameDir.Replace('{n}', "$slot")
+                $copy = if ($grp) { $slot } else { $k }
+                $remote.gameDir = $ic.gameDir.Replace('{n}', "$copy")
                 $remote.gameSource = $ic.source
                 $t = $ic.tile
-                $remote.tile = @((($slot % $t.columns) * $t.width), ([math]::Floor($slot / $t.columns) * $t.height), $t.width, $t.height)
+                $remote.tile = @((($copy % $t.columns) * $t.width), ([math]::Floor($copy / $t.columns) * $t.height), $t.width, $t.height)
             }
         }
         $dataDir = if ($remote) { $remote.data } else { Join-Path $Run "i$i\data" }
@@ -172,23 +209,36 @@ function Resolve-E2ePlan {
             seat = $i
             machine = $machines[$i]
             remote = $remote
-            portBase = Get-E2ePortBase $Matrix $i
+            portBase = $portBase
             # roleFlows: a role's own flow names (testpc-4: the host waits for three guests, every guest runs one flow).
             flows = @($(if ($sc['roleFlows'] -and $sc.roleFlows[$roles[$i]]) { $sc.roleFlows[$roles[$i]] } else { $sc.flows }) | ForEach-Object { "$($roles[$i])-$_.flow" })
-            env = Get-E2eInstanceEnv $Matrix $sc $c $i $Run $ExtraEnv $dataDir
+            env = Get-E2eInstanceEnv $Matrix $sc $c $i $Run $ExtraEnv $dataDir -PortBase $portBase -HubLink $hubLink
         }
     }
     $hub = $null
     if ($sc.transport -eq 'hub') {
-        $hubArgs = @('hub', '--link', "$($Matrix.ports.hubLink)")
+        $hubArgs = @('hub', '--link', "$hubLink")
         if ($c['impair']) { $hubArgs += '--impair', [string]$c['impair'], '--seed', "$($c['seed'])" }
-        $hub = [ordered]@{ link = $Matrix.ports.hubLink; args = $hubArgs }
-        # The games' machine runs it: from instance 0's package there, its log in the remote run folder.
+        $hub = [ordered]@{ link = $hubLink; args = $hubArgs }
+        # The games' machine runs it: from instance 0's package there, its log in the remote run folder, as its own task.
         $r0 = @($instances)[0]['remote']
         if ($r0) {
             $hub.remote = [ordered]@{ machine = $r0.machine; ssh = $r0.ssh; user = $r0.user; run = $r0.run
-                exe = Join-Path $r0.bin $script:BridgeExe; log = Join-Path $r0.run 'hub.log'; tools = $r0.tools }
+                exe = Join-Path $r0.bin $script:BridgeExe; log = Join-Path $r0.run 'hub.log'; tools = $r0.tools
+                task = $(if ($grp) { "SfxtE2eHub-$Group" } else { 'SfxtE2eHub' }) }
         }
+    }
+    # The other machines' locks (TestPc.psm1 Enter-E2eMachineLocks): a group's own, or the machine's and every group's.
+    $locks = @(foreach ($name in @(@($instances) | Where-Object { $_['remote'] } | ForEach-Object { $_.remote.machine } | Sort-Object -Unique)) {
+            $mc = $Matrix.machines[$name]
+            if ($grp) { [ordered]@{ machine = $name; group = $Group; lock = $grp.lock; machineLock = $mc.lock } }
+            else { [ordered]@{ machine = $name; lock = $mc.lock; groups = @((Get-E2eMachineGroups $mc).Values | ForEach-Object { $_.lock }) } }
+        })
+    # A cell that plays fewer matches than the scenario: its flows end at their stop-after step (Get-E2eFlows).
+    $battles = [int]$sc.battles
+    if ($c.Contains('matches')) {
+        if ([int]$c.matches -lt 1) { throw "cell '$Cell': matches must be 1 or more" }
+        $battles = [math]::Min($battles, [int]$c.matches)
     }
     $windowed = $null
     if ($sc['windowed']) {
@@ -203,7 +253,7 @@ function Resolve-E2ePlan {
         milestone = $sc.milestone
         transport = $sc.transport
 
-        battles = $sc.battles
+        battles = $battles
         expectHeld = [bool]$c['expectHeld']
         drop = $sc['drop']
 
@@ -211,6 +261,8 @@ function Resolve-E2ePlan {
         impair = $impair
         hub = $hub
         windowedConfig = $windowed
+        group = $(if ($Group) { $Group } else { $null })
+        locks = $locks
         instances = @($instances)
     }
 }
@@ -349,9 +401,15 @@ function Get-E2eRunListing {
         'hub: ' + (@($script:BridgeExe) + $plan.hub.args -join ' ') + $where
     }
     if ($plan['windowedConfig']) { 'windowed: ' + (Split-Path $plan.windowedConfig -Leaf) + ' as <data>\documents\CAPCOM\SFTK\config.ini' }
+    "battles: $($plan.battles)"
+    foreach ($l in @($plan['locks'] | Where-Object { $_ })) {
+        if ($l['group']) { "locks: $($l.machine) group $($l.group): $($l.lock) (waits while $($l.machineLock) is held without the group locks)" }
+        else { "locks: $($l.machine): $(@(@($l.lock) + @($l.groups)) -join ', ')" }
+    }
     foreach ($inst in @($plan.instances | Where-Object { $_['remote'] })) {
         $line = "i$($inst.index): on $($inst.remote.machine) ($($inst.remote.ssh)) in $($inst.remote.run)\i$($inst.index), bin $($inst.remote.bin), game $($inst.remote.gameDir), lock $($inst.remote.lock)"
         if ($inst.remote['gameSource']) { $line += ", copy of $($inst.remote.gameSource), window at $($inst.remote.tile -join ',')" }
+        if ($inst.remote['group']) { $line += ", group $($inst.remote.group) slot $($inst.remote.slot) (tasks SfxtE2e$($inst.remote.slot), SfxtE2eShot$($inst.remote.slot))" }
         $line
     }
 }
@@ -847,9 +905,11 @@ function Complete-E2eRun {
     $results
 }
 
-# The steps each instance runs: the matrix's preflight waits, then its flow files in order.
+# The steps each instance runs: the matrix's preflight waits and guards, then its flow files in order, up to their
+# stop-after step for the plan's battles when the cell plays fewer than the scenario (matrix.json cells.<c>.matches).
 function Get-E2eFlows([hashtable]$Matrix, [System.Collections.IDictionary]$Plan, [string]$FlowDir) {
     $preflight = ConvertFrom-E2eFlow -Text ($Matrix.preflight -join "`n") -Source 'matrix.json preflight'
+    $full = [int]$Plan.battles -ge [int]$Matrix.scenarios[$Plan.scenario].battles
     , @(foreach ($inst in $Plan.instances) {
             $steps = [System.Collections.Generic.List[E2eStep]]::new()
             $steps.AddRange([E2eStep[]]$preflight)
@@ -858,10 +918,10 @@ function Get-E2eFlows([hashtable]$Matrix, [System.Collections.IDictionary]$Plan,
                 if (-not (Test-Path -LiteralPath $path)) { throw "flow $path not found (flows come with M1/M2/M3)" }
                 $steps.AddRange([E2eStep[]](Read-E2eFlowFile $path))
             }
-            , $steps.ToArray()
+            , (Select-E2eFlowSteps -Steps $steps.ToArray() -Battles $Plan.battles -Full:$full -Source ($inst.flows -join ', '))
         })
 }
 
-Export-ModuleMember -Function Read-E2eMatrix, Get-E2ePortBase, Get-E2eInstanceEnv, Resolve-E2ePlan, Get-E2eEnvVars,
+Export-ModuleMember -Function Read-E2eMatrix, Get-E2ePortBase, Get-E2eInstanceEnv, Get-E2eMachineGroups, Resolve-E2ePlan, Get-E2eEnvVars,
     Format-E2eEnvFile, Resolve-E2ePackage, Resolve-E2eSaveSeed, Copy-E2eSaveSeed, Copy-E2eWindowedConfig, New-E2eRunFolder, Get-E2eRunListing, Write-E2eArtifacts, Write-E2eProvenance,
     Test-E2ePreflight, Get-E2eStartMode, Start-E2eHub, Stop-E2eHub, Complete-E2eRun, Get-E2eFlows, Get-E2eBridgeStopScript
