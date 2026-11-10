@@ -142,3 +142,14 @@ extern "C" int __cdecl EmberNet_SessionStarts(void) {
 	const std::optional<xlive::LocalSession> s = context->sessions->SessionOf(session);
 	return s && !s->deleted ? static_cast<int>(s->startCount) : 0;
 }
+
+// HOOKS: the room host's invite (Session.hxx AcceptRoomInvite, XLIVE_API §9.1).
+extern "C" int __cdecl EmberNet_AcceptRoomInvite(void) {
+	Context* context = Context::Current();
+	if (!context || !context->sessions) return -1;
+	switch (context->sessions->AcceptRoomInvite()) {
+	case xlive::SessionModule::InviteResult::Posted: return 1;
+	case xlive::SessionModule::InviteResult::NoHostSession: return 0;
+	default: return -1;
+	}
+}

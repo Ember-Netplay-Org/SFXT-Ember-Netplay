@@ -1,6 +1,6 @@
 # Every member of a room on the test PC (scenarios testpc-2, testpc-3, testpc-4, the hub there; ROOM-BATTLE): the Ember
-# room drives the game's online battle. No presses at all: FLOW walks to the room host's Endless lobby under Ember's
-# curtain, SFXT_ROOM_AUTO_READY readies every seat in the room, the room's host starts each match, and the match's two
+# room drives the game's online battle. No presses at all: the direct calls (HOOKS; FLOW's walk with SFXT_LOBBY=flow)
+# enter the room host's Endless lobby under Ember's curtain, SFXT_ROOM_AUTO_READY readies every seat in the room, the room's host starts each match, and the match's two
 # fighters (and only they) press the lobby's Ready once every member is in the lobby; everyone else watches. The result
 # goes back to the room, which rotates (winner stays) and starts the next match. 3 matches; the same flow on
 # every seat, since who fights which match follows from the bots' results.
@@ -10,7 +10,7 @@
 
 wait   sidecar 'fastboot: main menu after'                         90s
 expect sidecar 'online: seat \d+ gen \d+ ina'                      120s
-expect sidecar 'lobby: armed as (host|guest)'                      60s
+expect sidecar 'lobby: armed as (host|guest): .*\(entry (hooks|flow)\)' 60s
 expect sidecar 'room: SFXT_ROOM_AUTO_READY'                        60s
 expect sidecar 'room: curtain up'                                  3m
 shot   curtain-walk

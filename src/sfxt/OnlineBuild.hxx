@@ -58,6 +58,17 @@ struct OnlineBuild {
 	// ROOM-BATTLE: the online select's decide of one local slot (usercall: edi the slot, the CharaSelectEvent pushed),
 	// which its timer's vf14 calls with the cursor's pick, and CharaSelectEvent's primary vftable (to check the event).
 	uintptr_t onlineSlotDecide, charaSelectEventVftable;
+	// HOOKS (LobbyHooks.hxx, LobbyCalls.cxx): the flow manager's global (a pointer; the running root event at +0xC,
+	// ProdGameRoot by its vftable), the root's abort of its child (thiscall root; retn) and its Launch (thiscall root,
+	// shared_ptr<Event>* out, std::string* message, int 1; retn 0Ch), the release of that out (usercall eax = &out), and
+	// the flow table's empty row (what a row lookup returns for a miss).
+	uintptr_t flowManager, rootVftable, rootAbort, rootLaunch, sharedRelease, flowEmptyRow;
+	// HOOKS: Game_XLive (embedded at SessionSystem+0x81C: vf0 the session, vf2 create (thiscall, criteria; ret 4), vf6
+	// busy) by its vftable and its create, Partner_XLive (+0x900: vf10 in a team) by its vftable, Session_XLive (state
+	// at +0x18; vf12 the local player, a Player_XLive whose vf7 is its ready bit; vf26 Ready, thiscall, no arguments) by
+	// its vftable and its Ready, Player_XLive's vftable, and the fighter code table (55 const char*) whose index the
+	// create's criteria carry.
+	uintptr_t gameXliveVftable, gameXliveCreate, partnerXliveVftable, sessionVftable, sessionReady, playerVftable, charaCodes;
 };
 
 // The row for a Build::name, or null for a build without one (then the sidecar patches nothing for online play).

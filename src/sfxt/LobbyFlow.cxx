@@ -46,6 +46,7 @@ const char* StageName(Stage stage) {
 	switch (stage) {
 	case Stage::Off: return "off";
 	case Stage::WaitSeat: return "waiting for a seat";
+	case Stage::Direct: return "direct entry";
 	case Stage::MainMenu: return "main menu";
 	case Stage::Network: return "LIVE Battle";
 	case Stage::Menu: return "Online Battle menu";
@@ -58,18 +59,33 @@ const char* StageName(Stage stage) {
 	return "?";
 }
 
-void Flow::Arm(Role role, uint32_t now) {
+void Flow::Arm(Role role, uint32_t now, Entry entry) {
 	now_ = now;
 	if (role == Role::None || Underway()) return;
 	role_ = role;
+	entry_ = entry;
 	armedAt_ = now;
+	ResetWalk();
+	waitNoted_ = waitReadyNoted_ = mainMenuSeen_ = false;
+	settle_ = 0;
+	Go(Stage::WaitSeat, now, std::string("lobby: armed as ") + RoleName(role) + ": on to the Endless lobby once seated (entry " +
+	                             (entry == Entry::Hooks ? "hooks" : "flow") + ")");
+}
+
+void Flow::WalkInstead(uint32_t now, const std::string& why) {
+	if (stage_ != Stage::Direct) return;
+	// As MainMenuFrame's first frame after the seat: the main menu's budget starts at its next ready frame.
+	ResetWalk();
+	entry_ = Entry::Walk;
+	Go(Stage::MainMenu, now, "lobby: hooks: " + why + ": FLOW walks the menus instead");
+}
+
+void Flow::ResetWalk() {
 	presses_.clear();
-	planned_ = unknownNoted_ = waitNoted_ = waitReadyNoted_ = menuReadySeen_ = mainMenuSeen_ = false;
+	planned_ = unknownNoted_ = menuReadySeen_ = false;
 	gap_ = kPressGapFrames - 1;
 	confirmWait_ = -1;
 	confirmsLeft_ = kConfirmTries;
-	settle_ = 0;
-	Go(Stage::WaitSeat, now, std::string("lobby: armed as ") + RoleName(role) + ": on to the Endless lobby once seated");
 }
 
 void Flow::Leave() {
@@ -104,7 +120,10 @@ uint32_t Flow::MainMenuFrame(bool seated, bool menuReady, bool overlayOpen, Curs
 		mainMenuSeen_ = true;
 		stageAt_ = now_;
 	}
-	if (stage_ == Stage::WaitSeat && seated) Go(Stage::MainMenu, now_, "lobby: seated; closing the room for the lobby");
+	if (stage_ == Stage::WaitSeat && seated) {
+		if (entry_ == Entry::Hooks) Go(Stage::Direct, now_, "lobby: seated; closing the room for the lobby (direct calls)");
+		else Go(Stage::MainMenu, now_, "lobby: seated; closing the room for the lobby");
+	}
 	if (stage_ != Stage::MainMenu || overlayOpen || !menuReady) return 0;
 	if (!menuReadySeen_) {
 		menuReadySeen_ = true;
@@ -179,14 +198,14 @@ const Row* Flow::OnFlowRow(std::string_view state, std::string_view kind, std::s
 		                              " " + std::string(message) + "): no more lobby open lines");
 		return nullptr;
 	}
-	const bool lobbyBound = stage_ == Stage::Menu || stage_ == Stage::Issued || stage_ == Stage::Joining;
+	const bool lobbyBound = stage_ == Stage::Direct || stage_ == Stage::Menu || stage_ == Stage::Issued || stage_ == Stage::Joining;
 	if (lobbyBound && Row3(state, kind, message, "EndlessBattle", "Launch", "Init")) {
 		Go(Stage::InLobby, now, std::string("lobby: in the Endless lobby as ") + RoleName(role_) + ", " + Seconds(now - armedAt_) + " after the room");
 		onLobby_ = true;
 		lobbyAt_ = now;
 		return nullptr;
 	}
-	if ((stage_ == Stage::Network || lobbyBound) && LeavesOnlineBattle(state, kind, message))
+	if ((stage_ == Stage::Network || (lobbyBound && stage_ != Stage::Direct)) && LeavesOnlineBattle(state, kind, message))
 		GiveUp(now, std::string("the flow went back (") + std::string(state) + " Transit Prev)");
 	return nullptr;
 }

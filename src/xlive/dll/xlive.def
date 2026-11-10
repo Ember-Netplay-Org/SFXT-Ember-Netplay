@@ -12,3 +12,4 @@ EXPORTS
     EmberNet_PollLine       @6005
     EmberNet_PortBase       @6006
     EmberNet_SessionStarts  @6007
+    EmberNet_AcceptRoomInvite @6008

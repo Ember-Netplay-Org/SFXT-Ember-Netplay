@@ -61,11 +61,13 @@ void ResultAndExtendedError() {
 	CHECK_EQ(api::XGetOverlappedResult(&ov, nullptr, TRUE), DWORD{ERROR_SUCCESS});
 	CHECK_EQ(api::XGetOverlappedExtendedError(&ov), S_OK);
 
-	// A failure with its own HRESULT (the storage reader wants exactly 0x80154004), and one without.
+	// A failure with its own HRESULT (the storage reader wants exactly 0x8015C004), and one without.
 	XOVERLAPPED storage{};
 	CompleteOverlapped(&storage, kErrorFunctionFailed, 0, kXOnlineStorageFileNotFound);
 	CHECK_EQ(api::XGetOverlappedExtendedError(&storage), kXOnlineStorageFileNotFound);
 	CHECK_EQ(api::XGetOverlappedResult(&storage, nullptr, FALSE), kErrorFunctionFailed);
+	// The game compares the exact value (C 0x7AC200); any other one aborts an accepted invite (LOBBY_HOOKS §9).
+	CHECK_EQ(kXOnlineStorageFileNotFound, static_cast<HRESULT>(0x8015C004));
 	XOVERLAPPED plain{};
 	CompleteOverlapped(&plain, kErrorFunctionFailed);
 	CHECK_EQ(api::XGetOverlappedExtendedError(&plain), HRESULT_FROM_WIN32(kErrorFunctionFailed));

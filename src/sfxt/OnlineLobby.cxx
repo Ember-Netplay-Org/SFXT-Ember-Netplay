@@ -6,7 +6,10 @@
 //   vf10 with result 0.
 // - The room host, once in its lobby, says lobby::kLobbyOpenLine to the room (I8), and again to each member that
 //   comes up; a guest searches only then.
-// Community Fix v1.1 only (OnlineBuild's FLOW columns; all of the layout below is fix11.i64, FLOW 2026-11-08).
+// - HOOKS (SFXT_LOBBY=hooks, the default): once seated, the direct entry (LobbyHooks.hxx) runs from every pad frame
+//   instead of the walk, its calls made by LobbyCalls.cxx; the row its host's launch takes goes through SwapRow; its
+//   fallback hands the main menu to the walk (Flow::WalkInstead). The room's Ready is the session's own (vf26).
+// Community Fix v1.1 only (OnlineBuild's FLOW and HOOKS columns; all of the layout below is fix11.i64, FLOW 2026-11-08).
 #include "OnlineLobby.hxx"
 
 #include <windows.h>
@@ -19,6 +22,8 @@
 #include <mutex>
 
 #include "EmberNetClient.hxx"
+#include "LobbyCalls.hxx"
+#include "LobbyHooks.hxx"
 #include "OnlineBuild.hxx"
 #include "RoomLink.hxx"
 #include "Sfxt.hxx"
@@ -48,13 +53,16 @@ constexpr int kMaxMembers = 8;
 
 std::mutex g_lock;
 Flow g_flow;
+Direct g_direct; // HOOKS: while g_flow is in its Direct stage
 const OnlineBuild* g_online;
+Entry g_entry = Entry::Walk; // SFXT_LOBBY on a build with the HOOKS columns (Active)
 
 using MenuPollFn = int(__fastcall*)(BYTE* menu, void* edx, int arg);
 MenuPollFn g_menuPoll;
 
-// Logs what the flow noted; with g_lock held.
+// Logs what the flow and the direct entry noted; with g_lock held.
 void LogNotes() {
+	for (const std::string& note : g_direct.TakeNotes()) Log("%s", note.c_str());
 	for (const std::string& note : g_flow.TakeNotes()) Log("%s", note.c_str());
 }
 
@@ -75,6 +83,14 @@ bool Active() {
 			Log("lobby: no FLOW addresses for %s: the player walks to the lobby", g_build ? g_build->name : "this build");
 			return false;
 		}
+		// SFXT_LOBBY (I11): the direct calls unless `flow`, and only with this build's HOOKS columns.
+		const char* asked = getenv("SFXT_LOBBY");
+		g_entry = EntryOf(asked);
+		if (g_entry == Entry::Hooks && !calls::Ported(g_online)) {
+			Log("lobby: no HOOKS addresses for %s: FLOW walks the menus", g_online->name);
+			g_entry = Entry::Walk;
+		}
+		Log("lobby: entry %s (SFXT_LOBBY=%s)", EntryName(g_entry), asked ? asked : "unset");
 		return true;
 	}();
 	return active;
@@ -199,6 +215,16 @@ LobbyTaskFn g_lobbyTask;
 constexpr size_t kLobbyListener = 0x84;
 constexpr int kLobbyReady = 0;
 
+const char* ReadyText(calls::Ready ready, const std::string& why) {
+	switch (ready) {
+	case calls::Ready::Sent: return "sent";
+	case calls::Ready::Already: return "already ready";
+	case calls::Ready::NotRunning: return "the lobby is not running yet";
+	case calls::Ready::Failed: break;
+	}
+	return why.c_str();
+}
+
 int __fastcall LobbyTaskHook(BYTE* lobbyEvent, void* edx, int* task) {
 	const int result = g_lobbyTask(lobbyEvent, edx, task);
 	bool open = false;
@@ -212,6 +238,21 @@ int __fastcall LobbyTaskHook(BYTE* lobbyEvent, void* edx, int* task) {
 	if (askedAt && now - askedAt < kLobbyReadyEveryMs) return result;
 	const bool fresh = !askedAt || now - askedAt > 5 * kLobbyReadyEveryMs; // a new wish (a new match)
 	askedAt = now | 1;
+	static int asks;
+	asks = fresh ? 1 : asks + 1;
+	// HOOKS: the session's own Ready (Session_XLive vf26) once the lobby runs, as the menu's Ready sends it, but without
+	// the menu's check that this machine is one of the lobby's next two (C 0xAA8380): the ready bit then waits for the
+	// pairing. Not again while the bit is set. Anything not as expected: the menu's Ready below, as FLOW presses it.
+	if (g_entry == Entry::Hooks) {
+		std::string why;
+		const calls::Ready ready = calls::SessionReady(lobbyEvent, why);
+		if (asks == 1 || asks % 15 == 0 || ready == calls::Ready::Sent)
+			Log("lobby: Ready for the room's match (Session_XLive vf26, ask %d): %s", asks, ReadyText(ready, why));
+		if (ready != calls::Ready::Failed) return result;
+		static bool logged;
+		if (!logged) Log("lobby: the session's Ready failed (%s): the lobby menu's Ready instead", why.c_str());
+		logged = true;
+	}
 	void* listener = lobbyEvent + kLobbyListener;
 	if (*reinterpret_cast<uintptr_t*>(listener) != Rebase(g_online->lobbyListenerVftable)) {
 		static bool logged;
@@ -219,8 +260,6 @@ int __fastcall LobbyTaskHook(BYTE* lobbyEvent, void* edx, int* task) {
 		logged = true;
 		return result;
 	}
-	static int asks;
-	asks = fresh ? 1 : asks + 1;
 	if (asks == 1 || asks % 15 == 0) Log("lobby: Ready for the room's match (the lobby's own Ready, ask %d)", asks);
 	using ReadyFn = void(__thiscall*)(void* listener);
 	reinterpret_cast<ReadyFn>((*reinterpret_cast<uintptr_t* const*>(listener))[kLobbyReady])(listener);
@@ -237,12 +276,14 @@ void AttachHooks() {
 		g_lobbyTask = reinterpret_cast<LobbyTaskFn>(Rebase(g_online->lobbyMainTask));
 		DetourAttach(reinterpret_cast<PVOID*>(&g_lobbyTask), reinterpret_cast<PVOID>(LobbyTaskHook));
 	}
+	// HOOKS: its calls' build (and SFXT_TRACE_CREATE's detour), whichever entry runs: the trace is for the menu's create.
+	if (calls::Ported(g_online)) calls::Attach(*g_online);
 }
 
 void RoomStarted(bool host) {
 	if (!Active()) return;
 	std::lock_guard<std::mutex> hold(g_lock);
-	g_flow.Arm(host ? Role::Host : Role::Guest, GetTickCount());
+	g_flow.Arm(host ? Role::Host : Role::Guest, GetTickCount(), g_entry);
 	g_told = g_up = g_hereTold = 0;
 	g_saidHere = -1;
 	LogNotes();
@@ -256,12 +297,14 @@ bool InEndless() {
 bool Walking() {
 	std::lock_guard<std::mutex> hold(g_lock);
 	const Stage stage = g_flow.stage();
-	return stage == Stage::MainMenu || stage == Stage::Network || stage == Stage::Menu || stage == Stage::Issued || stage == Stage::Joining;
+	return stage == Stage::Direct || stage == Stage::MainMenu || stage == Stage::Network || stage == Stage::Menu || stage == Stage::Issued ||
+	       stage == Stage::Joining;
 }
 
 void RoomLeft() {
 	std::lock_guard<std::mutex> hold(g_lock);
 	g_flow.Leave();
+	g_direct.Stop();
 	g_told = g_up = 0;
 	LogNotes();
 }
@@ -285,9 +328,49 @@ const Row* SwapRow(const char* state, const char* kind, const char* message) {
 	if (!state || !kind || !message) return nullptr;
 	std::lock_guard<std::mutex> hold(g_lock);
 	if (g_flow.stage() == Stage::Off) return nullptr;
-	const Row* row = g_flow.OnFlowRow(state, kind, message, GetTickCount());
+	const DWORD now = GetTickCount();
+	// The direct entry's row first (its host's launch), then Flow's view of every row (the lobby, the ways out).
+	const Row* direct = g_direct.Running() ? g_direct.OnFlowRow(state, kind, message, now) : nullptr;
+	const Row* row = g_flow.OnFlowRow(state, kind, message, now);
 	LogNotes();
-	return row;
+	return direct ? direct : row;
+}
+
+void DirectFrame(bool mainMenuReady) {
+	if (!Active() || g_entry != Entry::Hooks) return;
+	Call call = Call::None;
+	{
+		std::lock_guard<std::mutex> hold(g_lock);
+		if (g_flow.stage() != Stage::Direct) {
+			if (g_direct.Running()) g_direct.Stop(); // the lobby, a fallback, a give-up or the room left
+			return;
+		}
+		const DWORD now = GetTickCount();
+		if (!g_direct.Running()) g_direct.Start(g_flow.role(), now);
+		// calls::Read only calls the game's getters (no row lookup), as ReadMenu does under the lock.
+		call = g_direct.Frame(calls::Read(mainMenuReady), g_flow.HostLobbyOpen(), now);
+		if (call == Call::Fallback) g_flow.WalkInstead(now, g_direct.Why());
+		else if (call == Call::GiveUp) g_flow.GiveUp(now, "hooks: " + g_direct.Why());
+		if (call == Call::Fallback || call == Call::GiveUp) g_direct.Stop();
+		LogNotes();
+	}
+	// Outside the lock: the calls run the game's code, which looks up flow rows (SwapRow) on the way.
+	std::string why;
+	bool ok = true;
+	int invite = kInviteMissing;
+	switch (call) {
+	case Call::Create: ok = calls::Create(why); break;
+	case Call::Launch: ok = calls::Launch(why); break;
+	case Call::Invite:
+		invite = EmberNetClient::Get().AcceptRoomInvite();
+		Log("lobby: hooks: EmberNet_AcceptRoomInvite -> %d", invite);
+		break;
+	default: return;
+	}
+	std::lock_guard<std::mutex> hold(g_lock);
+	if (call == Call::Invite) g_direct.OnInvite(invite, GetTickCount());
+	else if (!ok) g_direct.CallFailed(call, why, GetTickCount());
+	LogNotes();
 }
 
 void Pump() {
