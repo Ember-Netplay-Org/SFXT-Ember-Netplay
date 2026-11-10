@@ -24,8 +24,13 @@ Start Ember's launcher as usual. In order, the game shows:
 
 After the last OK the main menu takes input.
 
-**Hosting or joining a room before the main menu takes input** (F10 at the title): Ember answers these for you on the
-way to the online lobby. It creates the save (Yes), declines the tutorial (No) and presses OK on every notice above, then
-walks to LIVE Battle. Anything else (for example the benchmark question, or a network error) waits for you.
+**Before the game has a save**, Ember's Online play screen (F10) says so: "The game has no save yet. Finish its first
+start before going online..." Create, Join and Public rooms wait until the save is there (step 3 above), and can be
+chosen a moment after it is made.
+
+**Hosting or joining a room before the main menu takes input** (F10 at the title, once the save exists): Ember answers
+the main menu's notices for you on the way to the online lobby. It declines the tutorial (No) and presses OK on every
+notice above, then walks to LIVE Battle. Anything else (for example the benchmark question, or a network error) waits
+for you.
 
 The texts are the English ones; the order and the buttons are the same in every language.
