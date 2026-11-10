@@ -1,4 +1,4 @@
-// OnlineBuild's rows, field by name (review F-NAT-6). kOnlineBuilds is a positional aggregate of 47 addresses per row:
+// OnlineBuild's rows, field by name (review F-NAT-6). kOnlineBuilds is a positional aggregate of 48 addresses per row:
 // a column added in the wrong place shifts every value after it and still compiles. Each value below is the one
 // OnlineBuild.cxx's verification notes (and ADDRESSES.md) give for that field, so a shifted row fails here.
 #include <cstdio>
@@ -11,7 +11,7 @@ using namespace sfxt;
 namespace {
 
 // A new column fails this first: add it to both rows below with its verified value.
-static_assert(sizeof(OnlineBuild) == sizeof(const char*) + 47 * sizeof(uintptr_t), "OnlineBuild gained a column");
+static_assert(sizeof(OnlineBuild) == sizeof(const char*) + 48 * sizeof(uintptr_t), "OnlineBuild gained a column");
 
 void CommunityRow() {
 	const OnlineBuild* b = FindOnlineBuild("Community Fix v1.1");
@@ -72,6 +72,7 @@ void CommunityRow() {
 	CHECK_EQ(b->formTeam, uintptr_t{0xAA8F30});
 	CHECK_EQ(b->messageBoxPress, uintptr_t{0x9DDA90});
 	CHECK_EQ(b->messageBoxVftable, uintptr_t{0xE1E3F4});
+	CHECK_EQ(b->messageBoxDecide, uintptr_t{0x9DF830});
 }
 
 void SteamRow() {
@@ -106,7 +107,7 @@ void SteamRow() {
 		b->charaSelectEventVftable, b->flowManager, b->rootVftable, b->rootAbort, b->rootLaunch, b->sharedRelease,
 		b->flowEmptyRow, b->gameXliveVftable, b->gameXliveCreate, b->partnerXliveVftable, b->sessionVftable,
 		b->sessionReady, b->playerVftable, b->charaCodes, b->lobbyModel, b->queueFill, b->requeue, b->formTeam,
-		b->messageBoxPress, b->messageBoxVftable};
+		b->messageBoxPress, b->messageBoxVftable, b->messageBoxDecide};
 	for (uintptr_t v : notPorted) CHECK_EQ(v, uintptr_t{0});
 }
 
