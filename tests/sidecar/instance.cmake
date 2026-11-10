@@ -8,7 +8,11 @@ sfxt_add_unit_test(NAME SfxtSidecarInstance LABELS unit
     SOURCES instance_test.cxx log_stub.cxx "${SFXT_SIDECAR_SRC}/Instance.cxx" "${SFXT_SIDECAR_SRC}/OnlineBuild.cxx"
         "${SFXT_SIDECAR_SRC}/EmberNetClient.cxx" "${SFXT_SIDECAR_SRC}/Hitch.cxx" # EmberNet's calls are timed (HITCH)
     STD 17 TIMEOUT 15)
-foreach(test SfxtMultiInstancePatch SfxtSidecarInstance)
+# OnlineBuild's rows field by name: a column shift in the positional table fails here.
+sfxt_add_unit_test(NAME SfxtOnlineBuildRows LABELS unit
+    SOURCES online_build_test.cxx "${SFXT_SIDECAR_SRC}/OnlineBuild.cxx"
+    STD 17 TIMEOUT 15)
+foreach(test SfxtMultiInstancePatch SfxtSidecarInstance SfxtOnlineBuildRows)
     target_include_directories(${test}Test PRIVATE "${SFXT_SIDECAR_SRC}" "${SFXT_ROOT}/src/xlive/include"
         "${SFXT_ROOT}/src/xlive/core")
 endforeach()
