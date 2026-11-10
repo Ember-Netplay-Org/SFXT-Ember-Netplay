@@ -151,8 +151,10 @@ int __fastcall MenuPollHook(BYTE* menu, void* edx, int arg) {
 	return result;
 }
 
-// The members the host has told about its lobby, and who was up at the last look (seat bits).
-unsigned g_told, g_up;
+// The members the host has told about its lobby, and who was up at the last look (seat bits). ROOM-BATTLE: whether
+// this machine said it is on the lobby screen (-1 nothing said yet), and the members told so since.
+unsigned g_told, g_up, g_hereTold;
+int g_saidHere = -1;
 
 void SayLobbyOpen(EmberNetClient& net, int selfSeat) {
 	EmberNetMember members[kMaxMembers]{};
@@ -164,8 +166,22 @@ void SayLobbyOpen(EmberNetClient& net, int selfSeat) {
 		if (gone & 1) {
 			g_flow.OnMemberGone(static_cast<int>(seat));
 			g_told &= ~(1u << seat);
+			g_hereTold &= ~(1u << seat);
+			roomlink::MemberLobby(static_cast<int>(seat), false);
 		}
 	g_up = up;
+	// ROOM-BATTLE: on the lobby screen or not, to every member when it changes and to each one that comes up later.
+	const bool here = g_flow.OnLobbyScreen();
+	if (static_cast<int>(here) != g_saidHere) {
+		g_saidHere = here;
+		g_hereTold = 0;
+		if (!here) net.SendLine(-1, std::string(kLobbyAwayLine).c_str());
+		Log("lobby: %s the lobby screen (told the room)", here ? "on" : "off");
+	}
+	if (here)
+		for (unsigned fresh = up & ~g_hereTold, seat = 0; fresh; fresh >>= 1, ++seat)
+			if (fresh & 1) net.SendLine(static_cast<int>(seat), std::string(kLobbyHereLine).c_str());
+	if (here) g_hereTold |= up;
 	if (!g_flow.Announcing()) return;
 	for (unsigned fresh = up & ~g_told, seat = 0; fresh; fresh >>= 1, ++seat)
 		if (fresh & 1) {
@@ -175,20 +191,66 @@ void SayLobbyOpen(EmberNetClient& net, int selfSeat) {
 	g_told |= up;
 }
 
+// ROOM-BATTLE: the Endless lobby's main task, every frame of the lobby (OnlineBuild::lobbyMainTask). After the game's
+// own frame, while the Ember room wants this machine Ready (RoomLink LobbyFrame: it fights the room's match and every
+// member is in the lobby), the lobby's own Ready (its IListener vf0, as the menu calls it) every kLobbyReadyEveryMs.
+using LobbyTaskFn = int(__fastcall*)(BYTE* lobby, void* edx, int* task);
+LobbyTaskFn g_lobbyTask;
+constexpr size_t kLobbyListener = 0x84;
+constexpr int kLobbyReady = 0;
+
+int __fastcall LobbyTaskHook(BYTE* lobbyEvent, void* edx, int* task) {
+	const int result = g_lobbyTask(lobbyEvent, edx, task);
+	bool open = false;
+	{
+		std::lock_guard<std::mutex> hold(g_lock);
+		open = g_flow.OnLobbyScreen() && GetTickCount() - g_flow.LobbyScreenSince() >= kLobbySettleMs;
+	}
+	if (!roomlink::LobbyFrame(open)) return result;
+	static DWORD askedAt;
+	const DWORD now = GetTickCount();
+	if (askedAt && now - askedAt < kLobbyReadyEveryMs) return result;
+	const bool fresh = !askedAt || now - askedAt > 5 * kLobbyReadyEveryMs; // a new wish (a new match)
+	askedAt = now | 1;
+	void* listener = lobbyEvent + kLobbyListener;
+	if (*reinterpret_cast<uintptr_t*>(listener) != Rebase(g_online->lobbyListenerVftable)) {
+		static bool logged;
+		if (!logged) Log("lobby: the Endless lobby's listener is not the expected one (vftable): no Ready for the room");
+		logged = true;
+		return result;
+	}
+	static int asks;
+	asks = fresh ? 1 : asks + 1;
+	if (asks == 1 || asks % 15 == 0) Log("lobby: Ready for the room's match (the lobby's own Ready, ask %d)", asks);
+	using ReadyFn = void(__thiscall*)(void* listener);
+	reinterpret_cast<ReadyFn>((*reinterpret_cast<uintptr_t* const*>(listener))[kLobbyReady])(listener);
+	return result;
+}
+
 } // namespace
 
 void AttachHooks() {
 	if (!Active()) return;
 	g_menuPoll = reinterpret_cast<MenuPollFn>(Rebase(g_online->menuEventPoll));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_menuPoll), reinterpret_cast<PVOID>(MenuPollHook));
+	if (g_online->lobbyMainTask && g_online->lobbyListenerVftable) {
+		g_lobbyTask = reinterpret_cast<LobbyTaskFn>(Rebase(g_online->lobbyMainTask));
+		DetourAttach(reinterpret_cast<PVOID*>(&g_lobbyTask), reinterpret_cast<PVOID>(LobbyTaskHook));
+	}
 }
 
 void RoomStarted(bool host) {
 	if (!Active()) return;
 	std::lock_guard<std::mutex> hold(g_lock);
 	g_flow.Arm(host ? Role::Host : Role::Guest, GetTickCount());
-	g_told = g_up = 0;
+	g_told = g_up = g_hereTold = 0;
+	g_saidHere = -1;
 	LogNotes();
+}
+
+bool InEndless() {
+	std::lock_guard<std::mutex> hold(g_lock);
+	return g_flow.stage() == Stage::InLobby;
 }
 
 bool Walking() {
@@ -254,6 +316,7 @@ void Pump() {
 void OnLine(int seat, const std::string& line) {
 	// Both of the sidecar's line pumps hand every line here first: the Ember room's are its alone (RoomLink.hxx).
 	if (roomlink::OnLine(seat, line)) return;
+	if (const int presence = LobbyPresenceOf(line); presence >= 0) return roomlink::MemberLobby(seat, presence == 1);
 	if (!IsLobbyOpenLine(line)) return;
 	std::lock_guard<std::mutex> hold(g_lock);
 	g_flow.OnLine(seat, line);

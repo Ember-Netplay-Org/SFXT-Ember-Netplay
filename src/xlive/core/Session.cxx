@@ -67,7 +67,14 @@ SessionModule::SessionModule(Context& context) : context_(context) {
 	random_.seed((static_cast<uint64_t>(seed()) << 32) ^ seed() ^ reinterpret_cast<uintptr_t>(this));
 }
 
-SessionModule::~SessionModule() = default;
+SessionModule::~SessionModule() {
+	{
+		std::lock_guard<std::mutex> hold(lock_);
+		stopping_ = true;
+	}
+	roomChanged_.notify_all();
+	for (std::thread& t : waiters_) t.join();   // each finishes its search (its wait is cut short) and completes it
+}
 
 bool SessionModule::PollChanged(PollKey key, DWORD user, uint64_t value) {
 	std::lock_guard<std::mutex> hold(lock_);
@@ -299,30 +306,49 @@ std::vector<RemoteSession> SessionModule::RoomSessions() const {
 
 void SessionModule::OnSeat(const link::Seat&) {
 	// A new seat is a new room view (the link came back): the old room's advertisements are gone with it.
-	std::lock_guard<std::mutex> hold(lock_);
-	room_.clear();
+	{
+		std::lock_guard<std::mutex> hold(lock_);
+		room_.clear();
+	}
+	roomChanged_.notify_all();
 }
 
 void SessionModule::OnLinkDown() {
-	std::lock_guard<std::mutex> hold(lock_);
-	room_.clear();
+	{
+		std::lock_guard<std::mutex> hold(lock_);
+		room_.clear();
+	}
+	roomChanged_.notify_all();
 }
 
 void SessionModule::OnSession(uint8_t hostSeat, const link::SessionRecord& record) {
-	std::lock_guard<std::mutex> hold(lock_);
-	for (RemoteSession& r : room_) {
-		if (r.hostSeat == hostSeat && r.record.xnkid == record.xnkid) {
-			r.record = record;
-			return;
+	bool known = false;
+	{
+		std::lock_guard<std::mutex> hold(lock_);
+		for (RemoteSession& r : room_) {
+			if (r.hostSeat == hostSeat && r.record.xnkid == record.xnkid) {
+				r.record = record;
+				known = true;
+				break;
+			}
 		}
+		if (!known) room_.push_back(RemoteSession{hostSeat, record});
 	}
-	room_.push_back(RemoteSession{hostSeat, record});
+	// A new advertisement is news for a search waiting on the room host (XLIVE_API §6.2); the log says when it came.
+	// Not for this xlive's own advertisement, which the room echoes back (it is never a result here).
+	const std::optional<MemberRecord> self = context_.members.Self();
+	if (!known && !(self && self->seat == hostSeat))
+		context_.log.Printf("room session from seat %u flags 0x%08x (cached)", hostSeat, record.flags);
+	roomChanged_.notify_all();
 }
 
 void SessionModule::OnSessionDel(uint8_t hostSeat, const XNKID& xnkid) {
-	std::lock_guard<std::mutex> hold(lock_);
-	room_.erase(std::remove_if(room_.begin(), room_.end(),
-		[&](const RemoteSession& r) { return r.hostSeat == hostSeat && r.record.xnkid == xnkid; }), room_.end());
+	{
+		std::lock_guard<std::mutex> hold(lock_);
+		room_.erase(std::remove_if(room_.begin(), room_.end(),
+			[&](const RemoteSession& r) { return r.hostSeat == hostSeat && r.record.xnkid == xnkid; }), room_.end());
+	}
+	roomChanged_.notify_all();
 }
 
 DWORD SessionModule::Mutate(HANDLE h, const std::function<DWORD(LocalSession&)>& op) {

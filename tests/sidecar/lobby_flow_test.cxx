@@ -254,6 +254,37 @@ void HostLeavingItsLobbyStopsAnnouncing() {
 	CHECK(!guest.Announcing());
 }
 
+// ROOM-BATTLE: the lobby's own screen inside its subtree (the select, the versus and the battle are not it), and the
+// lines that say so.
+void LobbyScreen() {
+	Flow f = InLobbyAs(Role::Guest);
+	CHECK(f.OnLobbyScreen());
+	CHECK_EQ(f.LobbyScreenSince(), 5000u);
+	CHECK(f.OnFlowRow("EB_Lobby", "Transit", "Next", 5100) == nullptr);
+	CHECK(!f.OnLobbyScreen());
+	f.OnFlowRow("EB_CharaSelect", "Transit", "Next", 5200);
+	f.OnFlowRow("EB_Versus", "Transit", "Next", 5300);
+	CHECK(!f.OnLobbyScreen());
+	f.OnFlowRow("EB_Battle", "Transit", "Next", 9000);
+	CHECK(f.OnLobbyScreen());
+	CHECK_EQ(f.LobbyScreenSince(), 9000u);
+	f.OnFlowRow("EB_Lobby", "Transit", "Versus", 9100); // a watcher's way to the battle
+	CHECK(!f.OnLobbyScreen());
+	f.OnFlowRow("EB_Battle", "Transit", "Next", 9500);
+	f.OnFlowRow("OnlineBattle", "Launch", "Init", 9600); // out of the lobby
+	CHECK(!f.OnLobbyScreen());
+	Flow host = InLobbyAs(Role::Host);
+	CHECK(host.OnLobbyScreen());
+	host.OnFlowRow("EndlessBattle", "Transit", "Prev", 6000);
+	CHECK(!host.OnLobbyScreen());
+	Flow none;
+	CHECK(!none.OnLobbyScreen());
+	CHECK_EQ(LobbyPresenceOf("lobby here"), 1);
+	CHECK_EQ(LobbyPresenceOf("lobby away"), 0);
+	CHECK_EQ(LobbyPresenceOf("lobby open"), -1);
+	CHECK_EQ(LobbyPresenceOf("lobby here "), -1);
+}
+
 void MainMenuPadStages() {
 	Flow f;
 	CHECK(!f.WantsMainMenuPad());
@@ -277,9 +308,13 @@ void MainMenuPadStages() {
 void Budgets() {
 	Flow seat;
 	seat.Arm(Role::Host, 100);
-	seat.Tick(100 + kSeatMs);
+	seat.Tick(100 + 3 * kSeatMs); // still booting: no main menu yet, no deadline
 	CHECK(seat.stage() == Stage::WaitSeat);
-	seat.Tick(101 + kSeatMs);
+	seat.Tick(100 + 3 * kSeatMs);
+	CHECK_EQ(seat.MainMenuFrame(false, false, false, Cursor::Arcade), 0u); // the first main menu frame starts it
+	seat.Tick(100 + 4 * kSeatMs);
+	CHECK(seat.stage() == Stage::WaitSeat);
+	seat.Tick(101 + 4 * kSeatMs);
 	CHECK(seat.stage() == Stage::GaveUp);
 	CHECK(HasNote(seat.TakeNotes(), "gave up at waiting for a seat"));
 
@@ -355,6 +390,7 @@ int main() {
 	HostLeavingItsLobbyStopsAnnouncing();
 	MainMenuPadStages();
 	MainMenuBudgetFromReady();
+	LobbyScreen();
 	std::puts("SfxtLobbyFlow: ok");
 	return 0;
 }

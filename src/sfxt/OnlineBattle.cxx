@@ -18,6 +18,7 @@
 #include "OnlineBuild.hxx"
 #include "Sfxt.hxx"
 #include "net/DirectorOverride.hxx"
+#include "RoomLink.hxx"
 
 namespace sfxt::online {
 namespace {
@@ -181,6 +182,7 @@ void Close(Battle& b, const char* why) {
 			b.startLogged = true;
 		}
 		Log("%s", BattleOverLine(b.number, counters.frames, a, c).c_str());
+		roomlink::BattleOver(b.number, Winner(a, c)); // ROOM-BATTLE: the room's match's result, when it is this battle
 		Log("%s", GgpoSummaryLine(b.number, b.ggpoTotals, counters.slowestMs).c_str());
 	}
 	Log("input: battle over (%s) after %.1f s: frames %d rounds %d-%d%s", why, (NowMs() - b.openedMs) / 1000, counters.frames, a, c,
