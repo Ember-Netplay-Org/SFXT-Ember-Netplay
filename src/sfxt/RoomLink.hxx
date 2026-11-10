@@ -17,6 +17,7 @@
 //   - while Curtain, Ember's screens stay over the game's menus (DrawCurtain in RoomOverlay.hxx).
 #include "room/RoomBattle.hxx"
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -49,6 +50,9 @@ std::vector<room::Fighter> OwnPicks();
 // or no match. The sidecar's DELAY takes it as the room choice (Room.cxx RoomInputDelay, net::ChooseDelay), under
 // SFXT_DELAY.
 int InputDelay();
+// 2V2: the room's running match as the game's lobby should pair it (room::LobbySeatsOf; LobbyPairing.hxx): false when
+// the room runs none (or this machine has not seen it start).
+bool MatchLineup(bool& pairs, std::array<int, 4>& seats);
 
 // The UI side: one frame of Ember's shell over the room, between ImGui's NewFrame and Render.
 void Frame();

@@ -17,13 +17,17 @@
 #include <detours/detours.h>
 
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <cstdlib>
 #include <iterator>
 #include <mutex>
+#include <optional>
 
 #include "EmberNetClient.hxx"
 #include "LobbyCalls.hxx"
 #include "LobbyHooks.hxx"
+#include "LobbyPairing.hxx"
 #include "OnlineBuild.hxx"
 #include "Reports.hxx"
 #include "RoomLink.hxx"
@@ -171,6 +175,52 @@ int __fastcall MenuPollHook(BYTE* menu, void* edx, int arg) {
 	return result;
 }
 
+// 2V2 (LobbyPairing.hxx): the room decides the lobby's pairing. Its own lock: the queue fill's detour runs inside the
+// game's session messages, the lobby task on the game's thread, the lines on either pump. Never held across a game call.
+std::mutex g_pairLock;
+Pairing g_pairing;
+bool g_pairingOn; // the build has the 2V2 columns and SFXT_LOBBY_PAIRING is not 0 (decided in AttachHooks)
+// This machine's player in the lobby's session (the lobby task reads it), and the members told it since it changed.
+std::atomic<uint32_t> g_ownPlayer{kNoPlayer};
+uint32_t g_playerSaid = kNoPlayer;
+unsigned g_playerTold;
+
+void LogPairingNotes() {
+	for (const std::string& note : g_pairing.TakeNotes()) Log("%s", note.c_str());
+}
+
+// The room's match into the pairing, and this machine's seat; with g_pairLock held.
+void UpdateLineupLocked() {
+	bool pairs = false;
+	std::array<int, 4> seats{};
+	std::optional<Lineup> lineup;
+	if (roomlink::MatchLineup(pairs, seats)) lineup = Lineup{pairs, seats};
+	EmberNetMember self{};
+	g_pairing.SetSelf(EmberNetClient::Get().Self(self) ? self.seat : -1);
+	g_pairing.SetLineup(lineup);
+}
+
+// The host's queue fill (LobbyCalls' detour of C 0xBAD270): the room's matchup in place of the game's when it has one.
+bool QueueFillOverrideHook(const std::vector<QueueRecord>& queue, Matchup& matchup) {
+	std::lock_guard<std::mutex> hold(g_pairLock);
+	UpdateLineupLocked();
+	static std::string lastWhy;
+	std::string why;
+	const std::optional<Matchup> wanted = g_pairing.Wanted(queue, &why);
+	if (!wanted) {
+		if (why != lastWhy && g_pairing.lineup()) Log("lobby: pairing: queue fill %s stands (%s)", DescribeMatchup(matchup).c_str(), why.c_str());
+		lastWhy = why;
+		LogPairingNotes();
+		return false;
+	}
+	lastWhy.clear();
+	if (*wanted != matchup)
+		Log("lobby: pairing: queue fill %s -> the room's %s", DescribeMatchup(matchup).c_str(), DescribeMatchup(*wanted).c_str());
+	matchup = *wanted;
+	LogPairingNotes();
+	return true;
+}
+
 // The members the host has told about its lobby, and who was up at the last look (seat bits). ROOM-BATTLE: whether
 // this machine said it is on the lobby screen (-1 nothing said yet), and the members told so since.
 unsigned g_told, g_up, g_hereTold;
@@ -187,9 +237,24 @@ void SayLobbyOpen(EmberNetClient& net, int selfSeat) {
 			g_flow.OnMemberGone(static_cast<int>(seat));
 			g_told &= ~(1u << seat);
 			g_hereTold &= ~(1u << seat);
+			g_playerTold &= ~(1u << seat);
 			roomlink::MemberLobby(static_cast<int>(seat), false);
+			std::lock_guard<std::mutex> pair(g_pairLock);
+			g_pairing.OnMemberGone(static_cast<int>(seat));
 		}
 	g_up = up;
+	// 2V2: this machine's player id in the lobby's session, to every member when it changes and to each newcomer.
+	if (const uint32_t own = g_ownPlayer.load(); g_pairingOn) {
+		if (own != g_playerSaid) {
+			g_playerSaid = own;
+			g_playerTold = 0;
+			if (own != kNoPlayer) Log("lobby: pairing: this machine is player %08x in the lobby's session (told the room)", own);
+		}
+		if (own != kNoPlayer)
+			for (unsigned fresh = up & ~g_playerTold, seat = 0; fresh; fresh >>= 1, ++seat)
+				if (fresh & 1) net.SendLine(static_cast<int>(seat), LobbyPlayerLine(own).c_str());
+		if (own != kNoPlayer) g_playerTold |= up;
+	}
 	// ROOM-BATTLE: on the lobby screen or not, to every member when it changes and to each one that comes up later.
 	const bool here = g_flow.OnLobbyScreen();
 	if (static_cast<int>(here) != g_saidHere) {
@@ -229,6 +294,43 @@ const char* ReadyText(calls::Ready ready, const std::string& why) {
 	return why.c_str();
 }
 
+// 2V2: the room's pairing in this lobby frame (LobbyPairing.hxx): the host's requeue when its matchup is not the room's,
+// a 2v2 point's Form Team, the request box's Confirm. False while this machine may not be Ready yet (2v2: until the
+// lobby's matchup is the room's two teams).
+bool PairingFrame(BYTE* lobbyEvent) {
+	if (!g_pairingOn) return true;
+	PairingView view;
+	std::string why;
+	if (!calls::ReadPairing(lobbyEvent, view, why)) {
+		static std::string logged;
+		if (why != logged) Log("lobby: pairing: the lobby is not read (%s): the game's queue pairs", why.c_str());
+		logged = why;
+		return true;
+	}
+	g_ownPlayer.store(view.self);
+	PairingAction action;
+	bool ready = true;
+	{
+		std::lock_guard<std::mutex> hold(g_pairLock);
+		UpdateLineupLocked();
+		g_pairing.TakeOwnChanged(view.self);
+		action = g_pairing.Frame(view, GetTickCount());
+		ready = g_pairing.ReadyAllowed(view);
+		LogPairingNotes();
+	}
+	// Outside the lock: the game's own code runs (the requeue's message runs the queue fill, which asks the pairing).
+	bool ok = true;
+	switch (action.kind) {
+	case PairingAction::Kind::None: break;
+	case PairingAction::Kind::FormTeam: ok = calls::FormTeam(lobbyEvent, action.id, why); break;
+	case PairingAction::Kind::Confirm: ok = calls::ConfirmBox(action.id, why); break;
+	case PairingAction::Kind::Requeue: ok = calls::Requeue(lobbyEvent, action.id, why); break;
+	}
+	if (!ok) Log("lobby: pairing: %s not made: %s", action.kind == PairingAction::Kind::FormTeam ? "Form Team" : action.kind == PairingAction::Kind::Confirm ? "the box's Confirm" : "the requeue",
+	             why.c_str());
+	return ready;
+}
+
 int __fastcall LobbyTaskHook(BYTE* lobbyEvent, void* edx, int* task) {
 	const int result = g_lobbyTask(lobbyEvent, edx, task);
 	bool open = false;
@@ -236,7 +338,8 @@ int __fastcall LobbyTaskHook(BYTE* lobbyEvent, void* edx, int* task) {
 		std::lock_guard<std::mutex> hold(g_lock);
 		open = g_flow.OnLobbyScreen() && GetTickCount() - g_flow.LobbyScreenSince() >= kLobbySettleMs;
 	}
-	if (!roomlink::LobbyFrame(open)) return result;
+	const bool readyAllowed = PairingFrame(lobbyEvent);
+	if (!roomlink::LobbyFrame(open) || !readyAllowed) return result;
 	static DWORD askedAt;
 	const DWORD now = GetTickCount();
 	if (askedAt && now - askedAt < kLobbyReadyEveryMs) return result;
@@ -280,6 +383,11 @@ void AttachHooks() {
 		g_lobbyTask = reinterpret_cast<LobbyTaskFn>(Rebase(g_online->lobbyMainTask));
 		DetourAttach(reinterpret_cast<PVOID*>(&g_lobbyTask), reinterpret_cast<PVOID>(LobbyTaskHook));
 	}
+	// 2V2: the room's pairing (LobbyPairing.hxx) on a build with its columns, whichever entry runs; SFXT_LOBBY_PAIRING=0
+	// leaves the pairing to the game's queue (the room's Ready alone picks the pair, as before 2V2).
+	g_pairingOn = calls::PairingPorted(g_online) && g_online->lobbyMainTask && Enabled(getenv("SFXT_LOBBY_PAIRING"));
+	if (g_pairingOn) calls::SetQueueFillOverride(QueueFillOverrideHook);
+	else Log("lobby: pairing: %s: the game's queue pairs", calls::PairingPorted(g_online) ? "SFXT_LOBBY_PAIRING=0" : "no 2V2 addresses for this build");
 	// HOOKS: its calls' build (and SFXT_TRACE_CREATE's detour), whichever entry runs: the trace is for the menu's create.
 	if (calls::Ported(g_online)) calls::Attach(*g_online);
 }
@@ -404,6 +512,12 @@ void OnLine(int seat, const std::string& line) {
 	// Both of the sidecar's line pumps hand every line here first: the Ember room's are its alone (RoomLink.hxx).
 	if (roomlink::OnLine(seat, line)) return;
 	if (const int presence = LobbyPresenceOf(line); presence >= 0) return roomlink::MemberLobby(seat, presence == 1);
+	if (const std::optional<uint32_t> player = LobbyPlayerOf(line)) {
+		std::lock_guard<std::mutex> hold(g_pairLock);
+		g_pairing.OnPlayer(seat, *player);
+		LogPairingNotes();
+		return;
+	}
 	if (!IsLobbyOpenLine(line)) return;
 	std::lock_guard<std::mutex> hold(g_lock);
 	g_flow.OnLine(seat, line);

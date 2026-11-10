@@ -1,8 +1,11 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
+#include <vector>
 
 #include "LobbyHooks.hxx"
+#include "LobbyPairing.hxx"
 
 namespace sfxt {
 struct OnlineBuild;
@@ -35,5 +38,23 @@ bool Launch(std::string& why);
 // local player's ready bit is set (each call sends one PlayerStateChangeRequest the host re-sends).
 enum class Ready { Sent, Already, NotRunning, Failed };
 Ready SessionReady(void* lobbyEvent, std::string& why);
+
+// 2V2 (LobbyPairing.hxx; OnlineBuild's 2V2 columns, Community only): the build has them.
+bool PairingPorted(const OnlineBuild* online);
+// The room host's queue fill: the game's own fill (C 0xBAD270) runs, then this is asked with the queue's records and
+// the matchup it made, and may put another in its place (true when it did). Inside the sidecar's Detours transaction
+// on a build with the 2V2 columns, Attach detours the fill when one is set.
+using QueueFillOverride = bool (*)(const std::vector<QueueRecord>& queue, Matchup& matchup);
+void SetQueueFillOverride(QueueFillOverride override);
+// The lobby as LobbyPairing sees it, from the Endless lobby's event (OnlineBattle::LobbyEvent, the main task's this):
+// false with why when an object is not the expected one.
+bool ReadPairing(void* lobbyEvent, PairingView& view, std::string& why);
+// The lobby menu's Form Team with that player (the LobbyEvent IListener's vf10, C 0xAA8F30), as the menu calls it.
+bool FormTeam(void* lobbyEvent, uint32_t partner, std::string& why);
+// The shown message box's Confirm (C 0x9DDA90 with button 2, as its pad poll calls it on the pad's 0x40), only when the
+// box with this handle is up and reads the pads.
+bool ConfirmBox(uint32_t handle, std::string& why);
+// The host: that player to the back of the lobby's queue (C 0xADCB70, as the Ready countdown sends it).
+bool Requeue(void* lobbyEvent, uint32_t player, std::string& why);
 
 } // namespace sfxt::lobby::calls
