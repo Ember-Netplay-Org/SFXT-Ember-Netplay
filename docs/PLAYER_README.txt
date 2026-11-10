@@ -19,6 +19,10 @@ The launcher finds the game through Steam. If it does not, start it with the gam
 Both players need the same game files: the Steam version as Steam installs it, or both the same patched copy.
 The room tells you when the other player's files differ.
 
+Portable folder (an option): with the game folder and Ember's folder side by side, Install-DropIn.ps1 (in the zip)
+puts Ember's xlive.dll in the game folder in place of XLiveLessNess's, and starting SFTK.exe itself then starts Ember.
+PORTABLE.md (in the zip) explains it, and what the game data must be first.
+
 Antivirus programs can flag unsigned mods. If the game will not start, add an exception for Ember's folder.
 
 Linux and Steam Deck: Ember runs under Proton, in the game's own prefix. Extract the zip anywhere and run

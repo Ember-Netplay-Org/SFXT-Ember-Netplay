@@ -38,6 +38,14 @@ scripts\package.ps1 -Installer               # dist\sfxt-ember-<version>.zip, -s
 
 The version is `SFXT_VERSION` in `CMakeLists.txt`.
 
+## Portable / drop-in
+
+An option next to the launcher for a portable folder: `SFTK.exe` started by itself starts Ember, as XLiveLessNess did.
+Ember's `xlive.dll` replaces XLiveLessNess's in the game folder, an `ember.ini` beside it names the Ember folder
+(`EmberDir=..\SFxT Ember`), and its `DllMain` points the exe's entry point at a stub that loads the sidecar before any
+game code (`src/xlive/dll/DropIn.hxx`). `Install-DropIn.ps1` (in the zip; `scripts/portable/`) checks the game exe, the
+release and the patch data, then sets it up or removes it. Guide: [docs/guides/PORTABLE.md](docs/guides/PORTABLE.md).
+
 ## CI
 
 On the self-hosted Windows runner labelled `sfxt` (`scripts/ci/setup-runner.ps1`):
