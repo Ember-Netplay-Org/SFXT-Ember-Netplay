@@ -208,8 +208,12 @@ DWORD XGetOverlappedResult(PXOVERLAPPED pOverlapped, DWORD* pdwResult, BOOL bWai
 }
 
 DWORD XCancelOverlapped(PXOVERLAPPED pOverlapped) {
+	// A search waiting for the room host is told first, so its waiter writes nothing once this returns (the game then
+	// memsets and reissues the same XOVERLAPPED, XLIVE_API §3); then the pending op is marked 1223.
+	SessionModule* m = CurrentSessions();
+	if (m) m->CancelSearch(pOverlapped);
 	DWORD ret = CancelOverlapped(pOverlapped);
-	if (SessionModule* m = CurrentSessions()) m->log().Printf("XCancelOverlapped -> %u", ret);
+	if (m) m->log().Printf("XCancelOverlapped -> %u", ret);
 	return ret;
 }
 

@@ -35,7 +35,8 @@ DWORD OverlappedResult(const XOVERLAPPED* ov, DWORD* result, BOOL wait) {
 	if (!ov) return ERROR_INVALID_PARAMETER;
 	while (OverlappedPending(*ov)) {
 		if (!wait) return kErrorIoIncomplete;
-		// Ember ops never stay pending; this only waits on an op someone else left pending.
+		// The only Ember op that stays pending is a guest's search waiting for the room host (Search.cxx, XLIVE_API
+		// §6.2); its waiter thread completes it, or it is cancelled.
 		if (ov->hEvent) WaitForSingleObject(ov->hEvent, INFINITE);
 		else Sleep(1);
 	}

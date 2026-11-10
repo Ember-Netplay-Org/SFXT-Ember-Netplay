@@ -346,10 +346,18 @@ the member never reaches the lobby.
   (122 at once).
 - The matching is not loosened: the room host's record still has to pass the GAME_TYPE/GAME_MODE/version filters,
   and a client outside an Ember room (no seat) or the room host itself answers at once as before.
+- `XCancelOverlapped` on such a waiting search cancels it for good (review F-NAT-1, 2026-11-10): the game cancels,
+  memsets and reissues the same `XOVERLAPPED` (§3), so the waiter must not complete the next op on it or write into a
+  buffer the game may reuse. The waiter checks a per-search cancelled flag under the lock it holds while it lays out
+  the results and completes the op, so a cancel comes either before (nothing is written; `InternalLow` is 1223 from the
+  cancel) or after (the op is already done and the cancel leaves it). A seat change or a link drop does not complete a
+  waiting search early: a seat that comes back is when seat 0's record may still arrive.
 - Log: `<call>: no session of the room host (seat 0) cached yet: waiting up to 10000 ms for it`, then
   `<call> results <n> after <ms> ms (the room host's session came|none came) -> <ret> (completed)`; every answer of 0
   results says why (`no session cached from the room`, or per cached record: ours, closed, the failing filter, host not
-  up); each new cached record logs `room session from seat <s> flags 0x<f> (cached)`.
+  up); each new cached record logs `room session from seat <s> flags 0x<f> (cached)`. A cancel logs
+  `search on overlapped <p> cancelled: its waiter will not complete it`, then `<call>: cancelled after <ms> ms, not
+  completed`.
 
 ---
 

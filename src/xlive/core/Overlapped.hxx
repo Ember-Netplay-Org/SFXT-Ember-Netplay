@@ -21,7 +21,8 @@ bool OverlappedPending(const XOVERLAPPED& ov);
 HRESULT OverlappedExtendedError(const XOVERLAPPED* ov);
 // 1083: InternalLow, with *result = InternalHigh; 996 while pending unless wait.
 DWORD OverlappedResult(const XOVERLAPPED* ov, DWORD* result, BOOL wait);
-// 5254: a pending op is marked cancelled (1223); a finished one is left as it is. Always 0.
+// 5254: a pending op is marked cancelled (1223); a finished one is left as it is. Always 0. XCancelOverlapped first
+// calls SessionModule::CancelSearch, so a waiting search's thread does not complete the op after this.
 DWORD CancelOverlapped(PXOVERLAPPED ov);
 
 } // namespace xlive
