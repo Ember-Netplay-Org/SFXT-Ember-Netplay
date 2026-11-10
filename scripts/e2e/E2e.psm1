@@ -71,7 +71,9 @@ function Get-E2eInstanceEnv {
         }
     }
 
-    foreach ($source in $Matrix['env'], $Scenario['env'], $Cell['env'], $Extra) {
+    # A scenario's envBySeat (2V2): one instance's own variables, e.g. SFXT_BOT_IDLE so a scenario knows who wins.
+    $bySeat = if ($Scenario['envBySeat'] -and $Scenario['envBySeat'].Contains("$Instance")) { $Scenario['envBySeat']["$Instance"] } else { $null }
+    foreach ($source in $Matrix['env'], $Scenario['env'], $bySeat, $Cell['env'], $Extra) {
         if (-not $source) { continue }
         foreach ($k in $source.Keys | Sort-Object) { $values[$k] = [string]$source[$k] }
     }

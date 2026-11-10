@@ -61,6 +61,11 @@ ember::Online& Room() {
 			o.SetAutoReady(true);
 			Log("room: SFXT_ROOM_AUTO_READY: this machine's seat is Ready whenever the room waits");
 		}
+		// I11 SFXT_ROOM_MODE (2V2, the e2e harness's 2v2 room): `2v2` makes a room this machine hosts a 2v2 table.
+		if (const char* mode = getenv("SFXT_ROOM_MODE"); mode && !strcmp(mode, "2v2")) {
+			o.SetHostMode(room::Mode::Pairs);
+			Log("room: SFXT_ROOM_MODE=2v2: a room this machine hosts plays 2v2");
+		}
 		auto prefs = o.Preferences();
 		prefs.displayName = UserName();
 		o.SetPreferences(prefs);
@@ -137,7 +142,8 @@ void PumpLocked(const native::Inputs& in) {
 	if (const room::Client* client = room.Client()) g_battle.SetSelf(client->Self());
 	for (room::Event& e : room.TakeEvents()) {
 		if (e.kind == room::Event::Kind::Start) {
-			Log("room: match %u starts (%zu machines, %zu watching)", e.match.id, e.match.machines.size(), e.match.spectators.size());
+			Log("room: match %u starts (%s, %zu machines, %zu watching)", e.match.id, e.match.rules.mode == room::Mode::Pairs ? "2v2" : "1v1",
+			    e.match.machines.size(), e.match.spectators.size());
 			g_battle.OnMatch(e.match, now);
 		} else if (e.kind == room::Event::Kind::Result) {
 			Log("room: match %u over: %s (winners %zu)%s%s", e.result.match, OutcomeToken(e.result.outcome), e.result.winners.size(),
@@ -219,6 +225,15 @@ void BattleCancelled(int battle, const std::string& why) {
 std::vector<room::Fighter> OwnPicks() {
 	std::lock_guard<std::recursive_mutex> hold(g_lock);
 	return g_battle.Role() == room::BattleRole::Fighter ? g_battle.OwnPicks() : std::vector<room::Fighter>{};
+}
+
+bool MatchLineup(bool& pairs, std::array<int, 4>& seats) {
+	std::lock_guard<std::recursive_mutex> hold(g_lock);
+	const std::optional<room::Match>& match = g_battle.Current();
+	if (!match) return false;
+	pairs = match->rules.mode == room::Mode::Pairs;
+	seats = room::LobbySeatsOf(*match);
+	return true;
 }
 
 void Frame() {

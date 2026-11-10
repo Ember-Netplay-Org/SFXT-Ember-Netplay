@@ -67,13 +67,23 @@ namespace {
 // (`this[6]`), 0x7BC340 and 0x7BAAA0; Partner_XLive's vf10 is 0x7B8810; Session_XLive's vf12 0x539ED0, vf26 0x7BFC60,
 // Player_XLive's (vftable 0xE41C9C) vf7 0x537940 (`(this[3] >> 1) & 1`). The criteria's fighter index: 0xA864D0 finds the create
 // settings' +0x10 string among the table's 55 codes (0x412EB0, from RYU). Steam: 0.
+// The room's pairing columns (2V2, 2026-11-10), Community only, static: Hex-Rays and disassembly in a fix11.i64 copy
+// (D:\sfxt-re\tmp\ida-online\twov2-fix11.i64, its scripts and dumps in ..\twov2\); ADDRESSES.md "2V2" has each with its
+// excerpt. 0x42A400 (`add ecx, 8F0h; call 0x49B1B0`, `retn 4`) locks LobbyEvent+0x8F0 into the out shared_ptr, as Form
+// Team (0xAA901F, ecx the event) and the menu enables (0xAA8500) take the lobby model; the queue fill 0xBAD270 (`mov
+// edi, ecx`, `retn`; each of its six callers `add esp, 4`) pairs the first two units of model+0x7F0; 0xADCB70 (edi the
+// model, `retn 4`; the Ready countdown's 0xAA89D7 and the battle's loser 0xA9A85C) sends a player to the back; 0xAA8F30
+// is the LobbyEvent IListener's (vftable 0xE0F9F8) slot 10, `retn 4`; 0x9DDA90 (`retn 8`) is what MessageBoxWindow's pad
+// poll (its vf5 0x9DFBC0) calls per button, 2 for the pad's 0x40 (Confirm); MessageBoxWindow's vftable by RTTI. Steam: 0.
 constexpr OnlineBuild kOnlineBuilds[] = {
 	{"Steam", 0x56CB04, 0x56CB09, 0x7FE4F9, 0xE3EFEC, 0x828230, 0x8287F0, 0x827900, 0x11C7814, 0x9FBFD0, 0x9FC83F, 0x9E4C60, 0x7CE650,
 	 0x7A5C90, 0, 0, 0, 0, 0x11CD638, 0xE4047C, 0xE4AB44, 0xE3F32C, 0x4168A0, 0x9F7190, 0, 0, 0, 0, 0,
-	 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+	 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+	 0, 0, 0, 0, 0, 0},
 	{"Community Fix v1.1", 0x56C654, 0x56C659, 0x7F92F9, 0xE39FBC, 0x823040, 0x823600, 0x822710, 0x11C1614, 0x9F7870, 0x9F80DF,
 	 0x9E03A0, 0x7C9A40, 0x7A5420, 0xA84170, 0xE11574, 0x4089B0, 0xAF6960, 0x11C7430, 0xE3B44C, 0xE4599C, 0xE3A2FC, 0x40C6B0, 0x9F2A30, 0xAB1640, 0xAAA3F0, 0xE0F9F8, 0xAB0380, 0xE0F52C,
-	 0x11C5FDC, 0xE19DE4, 0xBA7B70, 0xBA7C50, 0x412D90, 0x132E360, 0xE4195C, 0x7BC340, 0xE41D2C, 0xE42294, 0x7BFC60, 0xE41C9C, 0xF84CD0},
+	 0x11C5FDC, 0xE19DE4, 0xBA7B70, 0xBA7C50, 0x412D90, 0x132E360, 0xE4195C, 0x7BC340, 0xE41D2C, 0xE42294, 0x7BFC60, 0xE41C9C, 0xF84CD0,
+	 0x42A400, 0xBAD270, 0xADCB70, 0xAA8F30, 0x9DDA90, 0xE1E3F4},
 };
 
 } // namespace

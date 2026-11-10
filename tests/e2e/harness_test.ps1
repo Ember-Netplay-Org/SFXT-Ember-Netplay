@@ -694,8 +694,9 @@ function Get-ProcessesNaming([string]$Marker) {
     @(Get-CimInstance Win32_Process -Filter "CommandLine LIKE '%$Marker%' OR ExecutablePath LIKE '%$Marker%'")
 }
 
-# HOOKS: the room scenarios on the test PC run with SFXT_LOBBY=hooks, lobby-pc walks with SFXT_TRACE_CREATE.
-foreach ($scenario in 'two-hub', 'two-pc', 'testpc-2', 'testpc-3', 'testpc-4', 'lobby-pc') {
+# HOOKS: the room scenarios on the test PC run with SFXT_LOBBY=hooks, lobby-pc walks with SFXT_TRACE_CREATE;
+# 2V2: testpc-4-2v2's SFXT_ROOM_MODE, testpc-3-challenger's SFXT_BOT_IDLE per seat (envBySeat).
+foreach ($scenario in 'two-hub', 'two-pc', 'testpc-2', 'testpc-3', 'testpc-4', 'testpc-4-2v2', 'testpc-3-challenger', 'lobby-pc') {
     Case "Invoke-E2e.ps1 -DryRun $scenario matches tests/e2e/expected/$scenario-dryrun.txt" {
         # A folder name no other process can carry, so finding it in a process means this dry run started that process.
         $marker = "sfxt-dryrun-$PID-$([guid]::NewGuid().ToString('N').Substring(0, 8))"

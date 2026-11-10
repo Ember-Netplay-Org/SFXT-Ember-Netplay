@@ -70,6 +70,9 @@ public:
 	// Unattended runs (SFXT_ROOM_AUTO_READY, the e2e harness): this machine's seat is Ready whenever the room is in its
 	// lobby, so the host starts each next match by itself.
 	void SetAutoReady(bool on) { autoReady_ = on; }
+	// SFXT_ROOM_MODE (2V2, the e2e harness's 2v2 room): a boot room (SFXT_ROOM) this machine hosts plays that mode from
+	// its start (a room the player creates takes the Create panel's rules).
+	void SetHostMode(room::Mode mode) { hostMode_ = mode; }
 
 	// The player's settings as the shell last saved them (Settings, the room board's layout).
 	const sf4e::netplay::PlayerPreferences& Preferences() const { return preferences_; }
@@ -104,6 +107,9 @@ private:
 	bool showOnline_ = true;
 	bool autoReady_ = false;
 	std::uint32_t readyAskedAt_ = 0;
+	room::Mode hostMode_ = room::Mode::Singles;
+	// The host: since when each other member is up on the bridge (0 not up), for the start's wait for its hello.
+	std::array<std::uint32_t, room::kMaxMembers> upSince_{};
 	sf4e::netplay::RoomState lastRoom_ = sf4e::netplay::RoomState::Idle;
 };
 

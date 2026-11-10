@@ -160,6 +160,87 @@ void Release(uintptr_t* shared) {
 	}
 }
 
+// 2V2: OnlineBattle::LobbyEvent's IListener (+0x84; vf10 Form Team), its team request's dialog handle (+0xB0, which
+// Form Team's NOB_0207, the request's NOB_0209 and a refusal's NOB_0208 each take) and the player it is with (+0xB8,
+// -1 none: the target on the asking machine (0xAA8F30 `this[13] = a2`), the asker on the asked one (0xAACA40)), and its
+// matchup u32[4] (+0x8E0: ctor 0xAE1380 at +0x8E0, the ch05 msg 12 copy; 0xAA8380 and Form Team read it). The lobby
+// model's queue (+0x7F0, a vector of 24-byte records: 0xBAD270, 0xAA8500, 0xADDAC0).
+constexpr size_t kLobbyListener = 0x84, kLobbyRequestBox = 0xB0, kLobbyRequestWith = 0xB8, kLobbyMatchup = 0x8E0;
+constexpr size_t kModelQueue = 0x7F0, kQueueRecordBytes = 24;
+constexpr int kListenerFormTeam = 10;
+constexpr size_t kPlayerId = 0x04; // Player_XLive vf0 (0x5873C0) returns this + 4: the id the matchup holds
+constexpr size_t kWindowState = 0x48;
+constexpr uint32_t kStepShown = 2, kWindowIdle = 3;
+constexpr int kBoxConfirm = 2; // 0x9DFBC0: the pad's 0x40 is button 2
+constexpr size_t kMaxQueue = 32;
+
+// A copy that cannot fault (a layout not as expected is a false, not a crash).
+bool PeekBytes(const void* at, void* out, size_t n) {
+	__try {
+		memcpy(out, at, n);
+		return true;
+	} __except (EXCEPTION_EXECUTE_HANDLER) {
+		return false;
+	}
+}
+
+// The queue vector at `vector` ({begin, end}, 24-byte records).
+bool ReadQueue(const BYTE* vector, std::vector<QueueRecord>& out) {
+	uintptr_t begin = 0, end = 0;
+	if (!Peek(vector, begin) || !Peek(vector + 4, end)) return false;
+	if (end < begin || (end - begin) % kQueueRecordBytes || (end - begin) / kQueueRecordBytes > kMaxQueue) return false;
+	const size_t n = (end - begin) / kQueueRecordBytes;
+	uint32_t raw[kMaxQueue * kQueueRecordBytes / 4];
+	if (n && !PeekBytes(reinterpret_cast<const void*>(begin), raw, n * kQueueRecordBytes)) return false;
+	out.clear();
+	for (size_t i = 0; i < n; ++i) {
+		const uint32_t* r = raw + i * kQueueRecordBytes / 4;
+		out.push_back({r[0], r[1], r[2], r[3], r[4], r[5]});
+	}
+	return true;
+}
+
+// The lobby model, from the event's weak pointer as the game takes it (0x42A400, thiscall event, the out pushed): a
+// shared_ptr the caller releases.
+BYTE* LobbyModel(BYTE* lobby, uintptr_t (&shared)[2]) {
+	using ModelFn = uintptr_t*(__fastcall*)(BYTE* event, void* edx, uintptr_t* out);
+	shared[0] = shared[1] = 0;
+	reinterpret_cast<ModelFn>(Rebase(g_b->lobbyModel))(lobby, nullptr, shared);
+	return reinterpret_cast<BYTE*>(shared[0]);
+}
+
+// The host's queue fill (C 0xBAD270): ecx the queue, the matchup pushed, cdecl. The game's own fill runs, then
+// QueueFillAfter may put the room's matchup in its place.
+uintptr_t g_queueFill;
+QueueFillOverride g_override;
+
+int __stdcall QueueFillAfter(const BYTE* queue, uint32_t* matchup, int result) {
+	if (!g_override || !queue || !matchup) return result;
+	std::vector<QueueRecord> records;
+	Matchup m{};
+	if (!ReadQueue(queue, records) || !PeekBytes(matchup, m.data(), sizeof m)) return result;
+	if (!g_override(records, m)) return result;
+	const bool changed = memcmp(matchup, m.data(), sizeof m) != 0;
+	memcpy(matchup, m.data(), sizeof m);
+	return result || changed ? 1 : 0;
+}
+
+__declspec(naked) void QueueFillHook() {
+	__asm {
+		mov eax, [esp + 4]           ; the matchup
+		push ecx                     ; the queue, kept
+		push eax
+		call dword ptr [g_queueFill] ; the game's fill: ecx the queue, as its callers set it
+		add esp, 4
+		pop ecx
+		push eax                     ; its result
+		push dword ptr [esp + 8]     ; the matchup again
+		push ecx                     ; the queue
+		call QueueFillAfter          ; stdcall: its three arguments go with it
+		ret                          ; cdecl: the caller takes its own argument off
+	}
+}
+
 } // namespace
 
 bool Ported(const OnlineBuild* b) {
@@ -168,8 +249,20 @@ bool Ported(const OnlineBuild* b) {
 	       b->sessionVftable && b->sessionReady && b->playerVftable && b->charaCodes;
 }
 
+bool PairingPorted(const OnlineBuild* b) {
+	return Ported(b) && b->lobbyModel && b->queueFill && b->requeue && b->formTeam && b->messageBoxPress && b->messageBoxVftable &&
+	       b->lobbyListenerVftable;
+}
+
+void SetQueueFillOverride(QueueFillOverride override) { g_override = override; }
+
 void Attach(const OnlineBuild& online) {
 	g_b = &online;
+	if (PairingPorted(&online) && g_override) {
+		g_queueFill = Rebase(online.queueFill);
+		DetourAttach(reinterpret_cast<PVOID*>(&g_queueFill), reinterpret_cast<PVOID>(QueueFillHook));
+		Log("lobby: pairing: the lobby's queue fill (C 0x%X) takes the room's matchup on the room's host", static_cast<unsigned>(online.queueFill));
+	}
 	const char* trace = getenv("SFXT_TRACE_CREATE");
 	if (!trace || !*trace || !strcmp(trace, "0")) return;
 	g_create = reinterpret_cast<CreateFn>(Rebase(online.gameXliveCreate));
@@ -266,6 +359,85 @@ Ready SessionReady(void* lobbyEvent, std::string& why) {
 	if (ThisCall<int>(player, kPlayerReady) & 1) return Ready::Already;
 	ThisCall<void*>(session, kSessionReady);
 	return Ready::Sent;
+}
+
+bool ReadPairing(void* lobbyEvent, PairingView& view, std::string& why) {
+	auto* lobby = static_cast<BYTE*>(lobbyEvent);
+	view = {};
+	if (!g_b || !PairingPorted(g_b) || !lobby) return Refuse(why, "not ported");
+	if (!IsA(lobby + kLobbyListener, g_b->lobbyListenerVftable)) return Refuse(why, "the lobby's listener is not the expected one (vftable)");
+	view.running = *reinterpret_cast<const int*>(lobby + kLobbyStep) == kLobbyRunning && *reinterpret_cast<const uint32_t*>(lobby + kLobbyReceive) == 1;
+	memcpy(view.matchup.data(), lobby + kLobbyMatchup, sizeof view.matchup);
+	view.requestBox = *reinterpret_cast<const uint32_t*>(lobby + kLobbyRequestBox);
+	view.requestWith = *reinterpret_cast<const uint32_t*>(lobby + kLobbyRequestWith);
+	if (BYTE* game = GameXlive())
+		if (BYTE* session = SessionOf(game))
+			if (BYTE* player = ThisCall<BYTE*>(session, kSessionPlayer); player && IsA(player, g_b->playerVftable))
+				view.self = *reinterpret_cast<const uint32_t*>(player + kPlayerId);
+	if (BYTE* dialogs = DialogManager()) {
+		const BYTE* window = *reinterpret_cast<BYTE* const*>(dialogs + kDialogWindow);
+		if (window && *reinterpret_cast<const uint32_t*>(dialogs + kDialogStep) == kStepShown) {
+			view.boxTakesInput = *reinterpret_cast<const uint32_t*>(window + kWindowState) == kWindowIdle;
+			view.boxHandle = *reinterpret_cast<const uint32_t*>(window + kWindowHandle);
+		}
+	}
+	uintptr_t shared[2];
+	BYTE* model = LobbyModel(lobby, shared);
+	const bool queued = model && ReadQueue(model + kModelQueue, view.queue);
+	if (shared[0] || shared[1]) Release(shared);
+	if (!queued) return Refuse(why, model ? "the lobby model's queue is not as expected" : "no lobby model");
+	return true;
+}
+
+bool FormTeam(void* lobbyEvent, uint32_t partner, std::string& why) {
+	auto* lobby = static_cast<BYTE*>(lobbyEvent);
+	if (!g_b || !PairingPorted(g_b) || !lobby) return Refuse(why, "not ported");
+	void* listener = lobby + kLobbyListener;
+	if (!IsA(listener, g_b->lobbyListenerVftable)) return Refuse(why, "the lobby's listener is not the expected one (vftable)");
+	if (Slot(listener, kListenerFormTeam) != Rebase(g_b->formTeam)) return Refuse(why, "the lobby listener's vf10 is not C 0xAA8F30");
+	using FormTeamFn = int(__thiscall*)(void* listener, uint32_t partner);
+	const int result = reinterpret_cast<FormTeamFn>(Slot(listener, kListenerFormTeam))(listener, partner);
+	Log("lobby: pairing: Form Team (LobbyEvent IListener vf10, C 0x%X, partner %08x) -> %d (request with %08x)",
+	    static_cast<unsigned>(g_b->formTeam), partner, result, *reinterpret_cast<const uint32_t*>(lobby + kLobbyRequestWith));
+	if (!result) return Refuse(why, "Form Team sent nothing (its checks refused)");
+	return true;
+}
+
+bool ConfirmBox(uint32_t handle, std::string& why) {
+	if (!g_b || !PairingPorted(g_b)) return Refuse(why, "not ported");
+	BYTE* dialogs = DialogManager();
+	if (!dialogs || *reinterpret_cast<const uint32_t*>(dialogs + kDialogStep) != kStepShown) return Refuse(why, "no box shown");
+	BYTE* window = *reinterpret_cast<BYTE**>(dialogs + kDialogWindow);
+	if (!IsA(window, g_b->messageBoxVftable)) return Refuse(why, "the shown box is not a MessageBoxWindow (vftable)");
+	if (*reinterpret_cast<const uint32_t*>(window + kWindowHandle) != handle) return Refuse(why, "another box is shown");
+	if (*reinterpret_cast<const uint32_t*>(window + kWindowState) != kWindowIdle) return Refuse(why, "the box does not read the pads yet");
+	using PressFn = void(__stdcall*)(void* window, int button);
+	reinterpret_cast<PressFn>(Rebase(g_b->messageBoxPress))(window, kBoxConfirm);
+	return true;
+}
+
+bool Requeue(void* lobbyEvent, uint32_t player, std::string& why) {
+	auto* lobby = static_cast<BYTE*>(lobbyEvent);
+	if (!g_b || !PairingPorted(g_b) || !lobby) return Refuse(why, "not ported");
+	if (!IsA(lobby + kLobbyListener, g_b->lobbyListenerVftable)) return Refuse(why, "the lobby's listener is not the expected one (vftable)");
+	uintptr_t shared[2];
+	BYTE* model = LobbyModel(lobby, shared);
+	if (model) {
+		uint32_t id = player;
+		uint32_t* idAt = &id;
+		const uintptr_t requeue = Rebase(g_b->requeue); // usercall: edi the model, &id pushed; retn 4
+		__asm {
+			push edi
+			mov edi, model
+			push idAt
+			call dword ptr [requeue]
+			pop edi
+		}
+		Log("lobby: pairing: requeue (C 0x%X, model %p) player %08x", static_cast<unsigned>(g_b->requeue), model, player);
+	}
+	if (shared[0] || shared[1]) Release(shared);
+	if (!model) return Refuse(why, "no lobby model");
+	return true;
 }
 
 } // namespace sfxt::lobby::calls

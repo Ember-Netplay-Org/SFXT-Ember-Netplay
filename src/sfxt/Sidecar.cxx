@@ -49,6 +49,7 @@
 #include "Room.hxx"
 #include "Version.hxx"
 #include "net/BattleNet.hxx"
+#include "net/BotIdle.hxx"
 #include "net/DelayChoice.hxx"
 #include "net/DirectorOverride.hxx"
 #include "net/SoundStubs.hxx"
@@ -1968,6 +1969,9 @@ DWORD BotPads(int slot = 0) {
 net::SlotPads OnlineLocalPads(bool live, bool bot) {
 	net::SlotPads pads{};
 	if (!live) return pads;
+	// SFXT_BOT_IDLE (e2e): the bot stands still in the battles listed, so its fighter loses them.
+	static const char* const idle = getenv("SFXT_BOT_IDLE");
+	if (bot && net::BotIdles(idle, g_online.number)) return pads;
 	const uint32_t mask = g_online.session.Layout().localMask;
 	if (!bot && g_padInput) g_readPads(g_padInput); // as LivePad: this update's own read comes later
 	const DWORD* read = g_padInput ? reinterpret_cast<const DWORD*>(g_padInput + kPadButtons) : g_livePads.data();

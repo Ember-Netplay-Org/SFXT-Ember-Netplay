@@ -224,6 +224,14 @@ void Online::Open(native::Origin origin, const native::Inputs& in) {
 	const std::string name = in.seated ? NameOf(in.self) : preferences_.displayName;
 	if (origin == native::Origin::Host) client_.emplace(room::Client::Host(name, in.version));
 	else client_.emplace(room::Client::Guest(name, in.version));
+	// SFXT_ROOM_MODE (the e2e harness's 2v2 room): the host's table plays that mode from the start.
+	if (origin == native::Origin::Host && hostMode_ != room::Mode::Singles)
+		if (const room::State* s = client_->Room()) {
+			room::Rules rules = s->rules;
+			rules.mode = hostMode_;
+			client_->SetRules(rules);
+		}
+	upSince_.fill(0);
 	++rooms_;
 	closed_.clear();
 	picked_ = false;
@@ -255,7 +263,25 @@ void Online::Pump(std::uint32_t nowMs, const native::Inputs& in) {
 			readyAskedAt_ = nowMs;
 			client_->SetReady(true, me->delay);
 		}
-	if (const room::State* s = client_->Room(); s && client_->IsHost() && s->phase == room::Phase::Lobby &&
+	// 2V2: the host starts once every member up on the bridge is in the room, or kHelloWaitMs after it came up (an Ember
+	// without the room lines never says hello). A match started before then would leave a member that is still
+	// joining out of its spectators, which I12 freezes at the start (the e2e rooms of four started their first match as
+	// "2 machines, 0 watching" while two members were still saying hello).
+	bool arriving = false;
+	if (const room::State* s = client_->Room(); s && client_->IsHost()) {
+		std::array<bool, room::kMaxMembers> up{};
+		for (const EmberNetMember& m : in.members)
+			if (m.up && m.seat >= 0 && m.seat < room::kMaxMembers && !(in.seated && m.seat == in.self.seat)) up[m.seat] = true;
+		for (int seat = 0; seat < room::kMaxMembers; ++seat) {
+			if (!up[seat]) {
+				upSince_[seat] = 0;
+				continue;
+			}
+			if (!upSince_[seat]) upSince_[seat] = nowMs | 1;
+			if (!s->Find(seat) && nowMs - upSince_[seat] < room::kHelloWaitMs) arriving = true;
+		}
+	}
+	if (const room::State* s = client_->Room(); s && client_->IsHost() && s->phase == room::Phase::Lobby && !arriving &&
 	    room::StartBlocker(*s) == room::Refusal::None)
 		client_->Start(nowMs * 2654435761u);
 	if (listWhenSeated_ && in.seated && client_->IsHost()) {
