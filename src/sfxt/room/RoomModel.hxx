@@ -215,6 +215,8 @@ public:
 	void Leave(int id);
 	Refusal SetPick(int id, const Pick& pick);
 	Refusal SetReady(int id, bool ready, int delay);
+	// Play: it stands in the line; Watch: it leaves its seat or the line and only watches. A fighter of the running
+	// match (the host too) keeps its seat until the match is over; then the line's front takes it.
 	Refusal SetRole(int id, Role role);
 	Refusal SetRules(const Rules& rules);
 	void SetListed(bool listed);

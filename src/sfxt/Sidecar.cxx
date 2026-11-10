@@ -61,6 +61,7 @@
 #include "patch/Redirect.hxx"
 #include "RoomLink.hxx"
 #include "RoomOverlay.hxx"
+#include "ui/Cursor.hxx"
 
 // imgui_impl_win32.h declares this only under #if 0; forward-declare at global scope.
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -3389,6 +3390,8 @@ void DrawOverlay(IDirect3DDevice9* device) {
 	// The room's theme sizes its own fonts.
 	if (g_roomOpen || curtain) { sfxt::overlay::Prepare(device, static_cast<float>(desc.Height)); io.FontGlobalScale = 1; }
 
+	// The mouse cursor while an Ember screen takes the mouse (ui/Cursor.hxx: ImGui draws it, the game's own is left alone).
+	sfxt::ui::EmberCursor(io, g_menuOpen || g_roomOpen);
 	ImGui_ImplDX9_NewFrame();
 	ImGui_ImplWin32_NewFrame();
 	ImGui::NewFrame();
