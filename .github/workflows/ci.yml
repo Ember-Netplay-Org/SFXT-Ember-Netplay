@@ -36,6 +36,11 @@ jobs:
         # installs and runs by hand: scripts/patch/tests/Test-EmberPatchIntegration.ps1.
         run: |
           ./scripts/patch/Test-EmberPatchNative.ps1
+          # Windows ships Pester 3, which has no -CI: Pester 5 for the runner's user, once.
+          if (-not (Get-Module Pester -ListAvailable | Where-Object Version -ge '5.0')) {
+            Install-Module Pester -MinimumVersion 5.0 -Scope CurrentUser -Force -SkipPublisherCheck
+          }
+          Import-Module Pester -MinimumVersion 5.0
           Invoke-Pester scripts/patch/tests/EmberPatch.Tests.ps1 -CI
       - name: Linux install tests
         # install-linux.sh and steam-shortcut.py on a fake Steam tree (package DECK); a part whose tool is missing on
