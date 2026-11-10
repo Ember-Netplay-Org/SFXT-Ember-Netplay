@@ -272,7 +272,7 @@ manual_steps() {
 	say "Add it to Steam by hand:"
 	say "  1. Steam > Add a Non-Steam Game > Browse > $EXE"
 	say "  2. Properties > Launch options:"
-	if [ -n "$COMPAT" ]; then say "       STEAM_COMPAT_DATA_PATH=\"$COMPAT\" %command% $GAME_ARG"; else say "       %command% $GAME_ARG"; fi
+	if [ -n "$COMPAT" ]; then say "       STEAM_COMPAT_DATA_PATH=\"$COMPAT\" %command% $GAME_ARG"; else say "       SFXT_EMBER=1 %command% $GAME_ARG"; fi
 	say "  3. Properties > Compatibility > force $PROTON (or your usual Proton)."
 }
 # A Flatpak Steam reaches only its own folder, its libraries and what it was given (flatpak override).
@@ -311,16 +311,17 @@ elif [ "$ENTRY" = game ]; then
 	steam_py game-entry --steam "$STEAM_ROOT" --exe "$EXE" --appid "$APPID" --args "$GAME_ARG" "${DRY_ARG[@]}" || STATUS=$?
 	[ "$STATUS" != 0 ] || say "Play Street Fighter X Tekken from Steam (steam://rungameid/$APPID); it starts SFxT Ember now. Clear its launch options to undo."
 else
+	# Something must come before %command%: with it first, Steam runs the arguments as the command (Deck, 2026-11-10).
 	OPTIONS="%command% $GAME_ARG"
 	# In the game's prefix the shortcut uses the game's Proton prefix (one save, one Wine setup); a Community copy
 	# gets the shortcut's own prefix, made by Steam on its first start.
-	[ -z "$COMPAT" ] || OPTIONS="STEAM_COMPAT_DATA_PATH=\"$COMPAT\" $OPTIONS"
+	if [ -n "$COMPAT" ]; then OPTIONS="STEAM_COMPAT_DATA_PATH=\"$COMPAT\" $OPTIONS"; else OPTIONS="SFXT_EMBER=1 $OPTIONS"; fi
 	PICTURES=()
 	if [ -n "$BRAND" ]; then
 		PICTURES=(--icon "$BRAND/sfxt-ember-icon.png" --wide "$BRAND/sfxt-ember-wide.png" --portrait "$BRAND/sfxt-ember-portrait.png"
 			--hero "$BRAND/sfxt-ember-hero.png" --logo "$BRAND/sfxt-ember-logo.png")
 	else
-		say "No SFxT Ember pictures found; the entry gets Steam's default art."
+		if [ -n "$DRY" ]; then say "Pictures: they come with the package (none at hand for this dry run)."; else say "No SFxT Ember pictures found; the entry gets Steam's default art."; fi
 	fi
 	OUT=$(steam_py shortcut --steam "$STEAM_ROOT" --exe "$EXE" --name "$NAME" --launch-options "$OPTIONS" \
 		--compat "$PROTON" "${PICTURES[@]}" "${DRY_ARG[@]}") || STATUS=$?

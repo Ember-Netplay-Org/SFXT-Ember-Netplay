@@ -124,7 +124,7 @@ check "community exits 0" run "$R" "$TMP/bin-idle" --zip "$PKG/sfxt-ember-1.0.0.
 check "community beside the game" test -f "$R/community/SFxT-Ember/sfxt-ember-launcher.exe"
 check "community game folder untouched" test "$(ls "$R/community/Street Fighter X Tekken")" = SFTK.exe
 LIST=$(shortcuts "$R")
-check "community shortcut has no game prefix" grep -qF "options '%command% --game \"Z:$R/community/Street Fighter X Tekken\"'" <<<"$LIST"
+check "community shortcut has no game prefix" grep -qF "options 'SFXT_EMBER=1 %command% --game \"Z:$R/community/Street Fighter X Tekken\"'" <<<"$LIST"
 APPID=$(sed -n "s/.*appid \([0-9]*\) name 'SFxT Ember Netplay'.*/\1/p" <<<"$LIST")
 check "community logs in the shortcut's prefix" grep -qF "Logs: $R/steam/steamapps/compatdata/$APPID/pfx/" "$R/out.txt"
 
