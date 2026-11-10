@@ -2,7 +2,8 @@
 // the Context from the environment (BUILD_PLAN I1, I11), XC1's and XC2's modules, and the link to the bridge or hub
 // (LinkTransport on 127.0.0.1:L). The sidecar is the launcher's (D24): this DLL has no import on it.
 //
-// DllMain does nothing. Bring-up starts a thread and loads the compat stub, neither of which is allowed under the
+// DllMain does nothing but arm the drop-in start (DropIn.hxx: a 5-byte patch of the exe's entry point, only with an
+// ember.ini beside this DLL). Bring-up starts a thread and loads the compat stub, neither of which is allowed under the
 // loader lock, and teardown is left to process exit: XLiveUninitialize is the compat stub's (forwarded), the game
 // never unloads xlive.dll, and joining the link's thread from DLL_PROCESS_DETACH would deadlock on the loader lock.
 #include "Api.hxx"
@@ -11,6 +12,7 @@
 #include "Crash.hxx"
 #include "DataDir.hxx"
 #include "Dll.hxx"
+#include "DropIn.hxx"
 #include "Handles.hxx"
 #include "Identity.hxx"
 #include "LinkTransport.hxx"
@@ -76,6 +78,7 @@ void Start() {
 	auto* runtime = new Runtime;   // never freed: see the top of the file
 	Context& context = runtime->context;
 	OpenLog(context.log);
+	dropin::FlushTo(context.log);   // what the drop-in start did before there was a log (DropIn.hxx)
 	context.id = IdentityFromEnvironment();
 	context.settings.portBase = PortBaseFromEnvironment(&context.log);
 	context.settings.requestedSeat = RequestedSeat();
@@ -151,6 +154,8 @@ HRESULT XLiveInitializeEx(XLIVE_INITIALIZE_INFO* pXii, DWORD dwTitleXLiveVersion
 } // namespace xlive::api
 
 BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID) {
-	if (reason == DLL_PROCESS_ATTACH) DisableThreadLibraryCalls(instance);
+	if (reason != DLL_PROCESS_ATTACH) return TRUE;
+	DisableThreadLibraryCalls(instance);
+	xlive::dropin::Arm(instance);   // ember.ini beside this DLL: the exe's entry point brings the sidecar up (DropIn.hxx)
 	return TRUE;
 }
