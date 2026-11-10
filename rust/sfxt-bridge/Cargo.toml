@@ -38,3 +38,5 @@ netdev = "0.46"
 
 [profile.release]
 opt-level = 2
+# CR: sfxt_bridge.pdb with line tables, for the dumps' stacks in Bugsink (scripts/package.ps1 symbols zip).
+debug = "line-tables-only"
