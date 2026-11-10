@@ -3,10 +3,13 @@
 //! (`host <udp_port>`, `join <node-id|code> <udp_port>`, `list`; see `legacy.rs`).
 use std::error::Error;
 
-use sfxt_bridge::{hub, legacy, net};
+use sfxt_bridge::{hub, legacy, net, panic};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
+    // CR: a panic's dump and its PANIC line for the sidecar (panic.rs); SFXT_CRASH_TEST's bridge kinds.
+    panic::install();
+    panic::self_test(std::env::var("SFXT_CRASH_TEST").ok());
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("hub") => hub::main(&args[1..]).await,

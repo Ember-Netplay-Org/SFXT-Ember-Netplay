@@ -25,6 +25,7 @@
 #include "LobbyCalls.hxx"
 #include "LobbyHooks.hxx"
 #include "OnlineBuild.hxx"
+#include "Reports.hxx"
 #include "RoomLink.hxx"
 #include "Sfxt.hxx"
 
@@ -77,10 +78,12 @@ bool Active() {
 		g_online = FindOnlineBuild(g_build ? g_build->name : nullptr);
 		if (!Enabled(getenv("SFXT_AUTO_LOBBY"))) {
 			Log("lobby: SFXT_AUTO_LOBBY=0: the player walks to the lobby");
+			reports::SetTag("lobby", "player");
 			return false;
 		}
 		if (!Ported(g_online)) {
 			Log("lobby: no FLOW addresses for %s: the player walks to the lobby", g_build ? g_build->name : "this build");
+			reports::SetTag("lobby", "player");
 			return false;
 		}
 		// SFXT_LOBBY (I11): the direct calls unless `flow`, and only with this build's HOOKS columns.
@@ -91,6 +94,7 @@ bool Active() {
 			g_entry = Entry::Walk;
 		}
 		Log("lobby: entry %s (SFXT_LOBBY=%s)", EntryName(g_entry), asked ? asked : "unset");
+		reports::SetTag("lobby", EntryName(g_entry)); // CR: the path every later report names
 		return true;
 	}();
 	return active;

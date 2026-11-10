@@ -5,11 +5,13 @@ param(
 # Packs a build (scripts\build.ps1) into dist\:
 #   sfxt-ember-<version>.zip          sfxt-ember-launcher.exe, Ember's xlive.dll (the launcher gives it to the game),
 #                                     SfxtSidecar.dll and the DLLs it loads (GGPO, fmt, spdlog,
-#                                     zlib1, sentry), sfxt-bridge.exe, crashpad_handler.exe, README.txt, LICENSE,
-#                                     notices, assets\brand\ (the Steam pictures install-linux.sh gives its shortcut, and the
-#                                     icon the installer wears):
+#                                     zlib1, sentry), sfxt-bridge.exe, crashpad_handler.exe and crashpad_wer.dll,
+#                                     README.txt, LICENSE, notices, assets\brand\ (the Steam pictures install-linux.sh
+#                                     gives its shortcut, and the icon the installer wears):
 #                                     a folder of its own, nothing in the game's
-#   sfxt-ember-<version>-symbols.zip  the sidecar's, xlive.dll's and the launcher's .pdb, for crash reports
+#   sfxt-ember-<version>-symbols.zip  every binary the zip ships (Ember's and the DLLs it carries) with its own .pdb,
+#                                     each pair checked by debug id (PdbIdentity.psm1), and symbols.json naming them:
+#                                     what scripts\upload-symbols.ps1 sends to Bugsink for the crash reports (CR)
 #   sfxt-ember-<version>-setup.exe    with -Installer
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
@@ -55,7 +57,33 @@ if ($SignThumbprint) {
 
 $zip = Join-Path $dist "$name.zip"
 Compress-Archive -Path "$stage\*" -DestinationPath $zip -Force
-Compress-Archive -Path "$out\SfxtSidecar.pdb", "$out\xlive.pdb", "$out\SfxtLauncher.pdb" -DestinationPath (Join-Path $dist "$name-symbols.zip") -Force
+# The symbols (CR): each .exe and .dll of the package beside the PDB it names, found in the build folders and vcpkg's,
+# and checked to be that link's. Ember's own binaries must have theirs; a third-party one without a PDB is listed in
+# symbols.json as missing.
+Import-Module "$PSScriptRoot\PdbIdentity.psm1" -Force
+$triplet = (Get-Content "$build\CMakeCache.txt" -ErrorAction SilentlyContinue | Where-Object { $_ -match '^VCPKG_TARGET_TRIPLET:' }) -replace '^[^=]*=', ''
+$symbolDirs = @($out, "$build\bridge\release")
+if ($triplet) { $symbolDirs += "$build\vcpkg_installed\$triplet\bin", "$build\vcpkg_installed\$triplet\tools\sentry-native" }
+$ours = 'SfxtSidecar.dll', 'xlive.dll', 'sfxt-ember-launcher.exe', 'sfxt-bridge.exe', 'SfxtPatch.exe'
+$symbolStage = Join-Path $dist "$name-symbols"
+if (Test-Path $symbolStage) { Move-Item $symbolStage "$symbolStage-old-$(Get-Date -Format yyyyMMddHHmmss)" }
+New-Item -ItemType Directory -Force $symbolStage | Out-Null
+$symbolFiles = @(); $missing = @()
+foreach ($bin in Get-ChildItem $stage -Recurse -Include *.exe, *.dll) {
+    $pdb = Find-Pdb $bin.FullName $symbolDirs
+    if (-not $pdb) {
+        if ($bin.Name -in $ours) { throw "no PDB for $($bin.Name) (it names $((Get-PeDebugInfo $bin.FullName).PdbName))" }
+        $missing += $bin.Name
+        continue
+    }
+    $m = Assert-PdbMatch $bin.FullName $pdb
+    foreach ($leaf in $bin.Name, (Split-Path $pdb -Leaf)) { if (Test-Path (Join-Path $symbolStage $leaf)) { throw "two binaries of the package are both named $leaf" } }
+    Copy-Item $bin.FullName, $pdb $symbolStage
+    $symbolFiles += [ordered]@{ binary = $bin.Name; pdb = Split-Path $pdb -Leaf; debug_id = $m.DebugId; code_id = $m.CodeId; machine = $m.Machine }
+}
+[ordered]@{ release = "sfxt-ember@$version"; files = $symbolFiles; missing = $missing } | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $symbolStage 'symbols.json')
+Compress-Archive -Path "$symbolStage\*" -DestinationPath (Join-Path $dist "$name-symbols.zip") -Force
+Write-Host "symbols: $($symbolFiles.Count) binaries with their PDBs$(if ($missing) { "; no PDB for $($missing -join ', ')" })"
 Write-Host "packed $zip"
 
 if ($Installer) {

@@ -13,6 +13,11 @@ namespace xlive::dll {
 // or from the first XCloseHandle/XEnumerate, never from DllMain (the loader lock).
 void LoadCompatRoutes();
 
+// CR: points the misuse reports (Crash.hxx) at the sidecar's SfxtReportProblem export, found by name in the process
+// (SfxtSidecar.run.dll as the launcher injects it, or SfxtSidecar.dll) the first time it is there; no import on the
+// sidecar (D24). Without a sidecar the misuse stays in xlive.log.
+void BindMisuseSink();
+
 // EmberNet's view of the room's lines: the I2 LINE frames this xlive received, until the sidecar polls them. Listens on
 // the process Context from XLiveInitializeEx on.
 ITransportListener& LineInbox();
