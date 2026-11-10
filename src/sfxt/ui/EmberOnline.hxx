@@ -16,6 +16,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace sfxt::ember {
@@ -81,6 +82,13 @@ public:
 	// SFXT_ROOM_MODE (2V2, the e2e harness's 2v2 room): a boot room (SFXT_ROOM) this machine hosts plays that mode from
 	// its start (a room the player creates takes the Create panel's rules).
 	void SetHostMode(room::Mode mode) { hostMode_ = mode; }
+	// SFXT_ROOM_MEMBERS (2V2-FIX, the e2e harness's boot rooms): the room expects seats 0..n-1 (0: no expectation). As
+	// the host, its first match waits until each of them is up on the bridge and in the room, or kSettleWaitMs after
+	// the room opened; then it starts without the missing ones and says which (TakeNotes).
+	static constexpr std::uint32_t kSettleWaitMs = 60000;
+	void SetExpectedMembers(int members) { expected_ = members; }
+	// "room: ..." lines since the last call (the settling of the room's first match), oldest first.
+	std::vector<std::string> TakeNotes() { return std::exchange(notes_, {}); }
 
 	// The player's settings as the shell last saved them (Settings, the room board's layout, the room's delay row).
 	const sf4e::netplay::PlayerPreferences& Preferences() const { return preferences_; }
@@ -135,6 +143,12 @@ private:
 	room::Mode hostMode_ = room::Mode::Singles;
 	// The host: since when each other member is up on the bridge (0 not up), for the start's wait for its hello.
 	std::array<std::uint32_t, room::kMaxMembers> upSince_{};
+	// SetExpectedMembers: the room's expected members, since when this machine hosts it (0 not yet), and whether its
+	// first match is past the wait.
+	int expected_ = 0;
+	std::uint32_t hostSince_ = 0;
+	bool settled_ = false;
+	std::vector<std::string> notes_;
 	sf4e::netplay::RoomState lastRoom_ = sf4e::netplay::RoomState::Idle;
 };
 
