@@ -295,7 +295,7 @@ const char* ReadyText(calls::Ready ready, const std::string& why) {
 }
 
 // 2V2: the room's pairing in this lobby frame (LobbyPairing.hxx): the host's requeue when its matchup is not the room's,
-// a 2v2 point's Form Team, the request box's Confirm. False while this machine may not be Ready yet (2v2: until the
+// a 2v2 point's Form Team, a partner's Yes on the request box, a point's OK on a refusal. False while this machine may not be Ready yet (2v2: until the
 // lobby's matchup is the room's two teams).
 bool PairingFrame(BYTE* lobbyEvent) {
 	if (!g_pairingOn) return true;
@@ -325,9 +325,16 @@ bool PairingFrame(BYTE* lobbyEvent) {
 	case PairingAction::Kind::FormTeam: ok = calls::FormTeam(lobbyEvent, action.id, why); break;
 	case PairingAction::Kind::Confirm: ok = calls::ConfirmBox(action.id, why); break;
 	case PairingAction::Kind::Requeue: ok = calls::Requeue(lobbyEvent, action.id, why); break;
+	case PairingAction::Kind::Accept: ok = calls::AnswerYes(action.id, why); break;
 	}
-	if (!ok) Log("lobby: pairing: %s not made: %s", action.kind == PairingAction::Kind::FormTeam ? "Form Team" : action.kind == PairingAction::Kind::Confirm ? "the box's Confirm" : "the requeue",
-	             why.c_str());
+	// A partner's Yes not made leaves the box to the player: no Confirm in its place (the box's default is No).
+	if (!ok) {
+		const char* what = "the requeue";
+		if (action.kind == PairingAction::Kind::FormTeam) what = "Form Team";
+		else if (action.kind == PairingAction::Kind::Confirm) what = "the box's Confirm";
+		else if (action.kind == PairingAction::Kind::Accept) what = "the team box's Yes (the box is left to the player)";
+		Log("lobby: pairing: %s not made: %s", what, why.c_str());
+	}
 	return ready;
 }
 

@@ -14,8 +14,10 @@
 // and puts the room's next pair in its place (the matchup's order is the room's: side 1 point, side 1 partner, side 2
 // point, side 2 partner), with the ids every member gives of its own player in the lobby's session (`lobby player`,
 // I8). A 2v2 match is the game's team battle: its two points pair first, each forms its team with the room's partner
-// as the lobby's Form Team does (the lobby menu's IListener vf10, C 0xAA8F30), and the partner takes the request as a
-// player would (the request box's Confirm); only then are the four Ready, so the lobby never starts the points alone.
+// as the lobby's Form Team does (the lobby menu's IListener vf10, C 0xAA8F30), and the partner answers the request box
+// Yes as its Yes button does (2V2-FIX: the box's answer set and its close called; the pad's Confirm would take the
+// box's default, which is No for a team request); only then are the four Ready, so the lobby never starts the points
+// alone. A point whose request is refused says so on each refusal and, from the third, that the 2v2 cannot start.
 // The rules here are plain code on a view of the lobby; OnlineLobby.cxx reads the game, LobbyCalls.cxx makes the calls.
 namespace sfxt::lobby {
 
@@ -66,6 +68,7 @@ struct PairingView {
 	uint32_t requestBox = 0;          // that request's dialog handle (LobbyEvent +0xB0)
 	bool boxTakesInput = false;       // the dialog manager shows a box that reads the pads (step 2, window state 3)
 	uint32_t boxHandle = 0;           // that box's handle
+	int boxDefault = -1;              // that box's default button (MessageBoxWindow +0x60: 0 the first, Yes; 1 No), -1 unread
 	std::vector<QueueRecord> queue;
 };
 
@@ -74,8 +77,9 @@ struct PairingAction {
 	enum class Kind {
 		None,
 		FormTeam, // a 2v2 point: Form Team with the room's partner (id), as the lobby menu's
-		Confirm,  // the request box up (a partner's: the room's point asks; a point's: why its request was refused): Confirm
+		Confirm,  // a point's refusal box (NOB_0208, OK alone) up: Confirm (id the box's handle)
 		Requeue,  // the room host: send this player to the back of the queue (C 0xADCB70, as the Ready countdown does)
+		Accept,   // a 2v2 partner: the room's point's request box (NOB_0209, id its handle) answered Yes, not by a press
 	};
 	Kind kind = Kind::None;
 	uint32_t id = kNoPlayer;
@@ -88,6 +92,8 @@ public:
 	static constexpr uint32_t kBoxSettleMs = 500;       // a box idle this long before its Confirm (a first press is lost)
 	static constexpr uint32_t kBoxRetryMs = 1500;       // the next Confirm while the same box stays up
 	static constexpr int kBoxPresses = 3;               // then the box is the player's
+	static constexpr int kRefusalsFailed = 3;           // a point's refusals until it says the 2v2 cannot start
+	static constexpr uint32_t kTeamAfterYesMs = 10000;  // a partner's Yes with no team in the lobby this long: failed
 	static constexpr uint32_t kNudgeAfterMs = 3000;     // the host's matchup is not the room's for this long:
 	static constexpr uint32_t kNudgeEveryMs = 5000;     // one requeue (an event that runs the queue fill), at most this often
 
@@ -123,7 +129,8 @@ private:
 	void Note(std::string note) { notes_.push_back(std::move(note)); }
 	PairingAction HostNudge(const PairingView& view, uint32_t now);
 	PairingAction Teams(const PairingView& view, uint32_t now);
-	PairingAction Press(const PairingView& view, uint32_t now, const char* why);
+	PairingAction Answer(const PairingView& view, uint32_t now, PairingAction::Kind kind, const std::string& what);
+	PairingAction PartnerTeams(const PairingView& view, uint32_t now, const QueueRecord& me, int pointSeat);
 
 	static constexpr int kSeatCount = 6;
 	int self_ = -1;
@@ -140,6 +147,11 @@ private:
 	uint32_t box_ = 0, boxSince_ = 0;
 	std::optional<uint32_t> pressedAt_;
 	int presses_ = 0;
+	// A point's refusals since the lineup (the last refusal box counted); a partner's first Yes with no team since.
+	int refusals_ = 0;
+	uint32_t refusedBox_ = 0;
+	std::optional<uint32_t> answeredAt_;
+	bool failedNoted_ = false;
 	std::vector<std::string> notes_;
 };
 
