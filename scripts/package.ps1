@@ -7,7 +7,8 @@ param(
 #                                     SfxtSidecar.dll and the DLLs it loads (GGPO, fmt, spdlog,
 #                                     zlib1, sentry), sfxt-bridge.exe, crashpad_handler.exe, README.txt, LICENSE,
 #                                     notices, assets\brand\ (the Steam pictures install-linux.sh gives its shortcut, and the
-#                                     icon the installer wears):
+#                                     icon the installer wears), linux\ (install-linux.sh and steam-shortcut.py: run
+#                                     from there on Linux or a Steam Deck, they install this package; LINUX.md):
 #                                     a folder of its own, nothing in the game's
 #   sfxt-ember-<version>-symbols.zip  the sidecar's, xlive.dll's and the launcher's .pdb, for crash reports
 #   sfxt-ember-<version>-setup.exe    with -Installer
@@ -42,6 +43,15 @@ Copy-Item "$root\docs\PLAYER_README.txt" "$stage\README.txt"
 New-Item -ItemType Directory -Force "$stage\assets\brand" | Out-Null
 Copy-Item ('icon', 'wide', 'portrait', 'hero', 'logo' | ForEach-Object { "$root\assets\brand\sfxt-ember-$_.png" }) "$stage\assets\brand"
 Copy-Item "$root\assets\brand\sfxt-ember.ico" "$stage\assets\brand"
+# The Linux/Steam Deck installer, which installs the package around it (docs\guides\LINUX.md). LF endings as in git
+# (.gitattributes): bash refuses a script with CR in it.
+New-Item -ItemType Directory -Force "$stage\linux" | Out-Null
+foreach ($f in 'install-linux.sh', 'steam-shortcut.py') {
+    $bytes = [IO.File]::ReadAllBytes("$root\scripts\linux\$f")
+    if ($bytes -contains 13) { throw "scripts\linux\$f has CR line endings; check it out with the repository's .gitattributes" }
+    [IO.File]::WriteAllBytes("$stage\linux\$f", $bytes)
+}
+Copy-Item "$root\docs\guides\LINUX.md" "$stage\linux\LINUX.md"
 # The Ember SFxT Patch (SfxtPatch.exe, sfxt_patch.py, patch\manifest.json and deltas): no game files, checked there.
 & "$root\scripts\patch\New-EmberPatchPackage.ps1" -Stage $stage -Tool "$out\SfxtPatch.exe"
 

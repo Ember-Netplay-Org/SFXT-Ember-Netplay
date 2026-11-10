@@ -21,6 +21,12 @@ The room tells you when the other player's files differ.
 
 Antivirus programs can flag unsigned mods. If the game will not start, add an exception for Ember's folder.
 
+Linux and Steam Deck: Ember runs under Proton, in the game's own prefix. Extract the zip anywhere and run
+    bash linux/install-linux.sh
+from that folder (or, on a Deck in Desktop Mode, double-click install-sfxt-ember.desktop from the releases page).
+It finds Steam and the game, installs Ember beside it and adds "SFxT Ember Netplay" to the Steam library with its
+icon and pictures. linux/LINUX.md has the details and the manual steps.
+
 
 PLAY
 ----

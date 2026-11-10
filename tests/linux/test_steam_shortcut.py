@@ -1,6 +1,8 @@
 """Unit tests for scripts/linux/steam-shortcut.py: the VDF models, the shortcut id, and each Steam file edit,
 against the fake tree in tests/linux/fake-steam. Standard library only; runs on Windows and Linux."""
+import contextlib
 import importlib.util
+import io
 import os
 import shutil
 import tempfile
@@ -32,6 +34,23 @@ class Sources(unittest.TestCase):
             compile(script.read_text(encoding="utf-8"), str(script), "exec")
         script = HERE.parents[1] / "scripts/brand/build-sfxt-brand.py"
         compile(script.read_text(encoding="utf-8"), str(script), "exec")
+
+    def test_desktop_installer_downloads_both_scripts_from_the_release_repo(self):
+        # The Deck's double-click installer: one [Desktop Entry] whose Exec fetches the two scripts that the release
+        # publishes (scripts/github-release.ps1, nightly.yml) from install-linux.sh's own downloads repository.
+        linux = HERE.parents[1] / "scripts/linux"
+        lines = (linux / "install-sfxt-ember.desktop").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(lines[0], "[Desktop Entry]")
+        entry = dict(line.split("=", 1) for line in lines[1:] if line)
+        self.assertEqual((entry["Type"], entry["Terminal"]), ("Application", "true"))
+        repo = next(l.split("=", 1)[1].split()[0] for l in (linux / "install-linux.sh").read_text(encoding="utf-8").splitlines()
+                    if l.startswith("REPO="))
+        for script in ("install-linux.sh", "steam-shortcut.py"):
+            self.assertIn("https://github.com/%s/releases/download/nightly/%s" % (repo, script), entry["Exec"])
+        self.assertIn("bash install-linux.sh", entry["Exec"])
+        # Desktop Exec escaping: a bare % or $ would be expanded by the launcher, not passed to bash.
+        self.assertNotIn("%", entry["Exec"])
+        self.assertNotIn("$", entry["Exec"])
 
 
 class BinaryVdf(unittest.TestCase):
@@ -154,6 +173,16 @@ class Edits(unittest.TestCase):
         config = ss.parse_text_vdf((self.steam / "config/config.vdf").read_text(encoding="utf-8"))
         self.assertEqual(config.path("InstallConfigStore", "Software", "Valve", "Steam", "CompatToolMapping",
                                      str(appid), "name"), "proton_experimental")
+
+    def test_shortcut_prints_its_run_id(self):
+        # steam://rungameid/<id>: the appid in the high half, the shortcut type 0x02 in the top byte of the low half.
+        self.assertEqual(ss.shortcut_gameid(0x86BC5F99), 0x86BC5F9902000000)
+        exe = self.root / "Ember/sfxt-ember-launcher.exe"
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(ss.main(["shortcut", "--steam", str(self.steam), "--exe", str(exe), "--dry-run"]), 0)
+        appid = ss.shortcut_appid('"%s"' % os.path.abspath(exe), ss.DEFAULT_NAME)
+        self.assertIn("SHORTCUT %d\nRUNGAMEID %d\n" % (appid, (appid << 32) | 0x02000000), out.getvalue())
 
     def test_apply_replaces_whole_files_and_removes_stale_pictures_last(self):
         vdf, stale = self.root / "shortcuts.vdf", self.root / "grid/1.jpg"
