@@ -1,0 +1,77 @@
+sidecar: SFxT Ember 1.0.0-e2e, Community build
+sidecar: multi-instance: built in
+sidecar: save xuid: online (SFXT_SAVE_XUID)
+sidecar: data dir C:\e2e\i1\data
+fastboot: on
+online: native item (xlive Ember v1)
+online: seat 1 gen 1 ina 0.0.1.2
+flow: Title Transit Next
+flow: MainMenu Transit Next
+match: test press 00000040
+e2e: director slots 2 types 0,0,1,1 local 0x2 online 1 spectator 0
+e2e: battle 1 start: members 2 machines 0,1 spectators - delay 2 netcode ggpo
+net: final sum 0.1 10 2e2ac0ea (40 rollbacks)
+net: final sum 0.1 20 5c5581d4 (40 rollbacks)
+net: final sum 0.1 30 8a8042be (40 rollbacks)
+net: final sum 0.1 40 b8ab03a8 (40 rollbacks)
+net: final sum 0.1 50 e6d5c492 (40 rollbacks)
+net: final sum 0.1 60 1500857c (40 rollbacks)
+net: final sum 0.1 70 432b4666 (40 rollbacks)
+net: final sum 0.1 80 71560750 (40 rollbacks)
+net: final sum 0.1 90 9f80c83a (40 rollbacks)
+net: final sum 0.1 100 cdab8924 (40 rollbacks)
+net: final sum 0.1 110 fbd64a0e (40 rollbacks)
+net: final sum 0.1 120 2a010af8 (40 rollbacks)
+net: final sum 0.1 130 582bcbe2 (40 rollbacks)
+net: final sum 0.1 140 86568ccc (40 rollbacks)
+net: final sum 0.1 150 b4814db6 (40 rollbacks)
+net: final sum 0.1 160 e2ac0ea0 (40 rollbacks)
+net: final sum 0.1 170 10d6cf8a (40 rollbacks)
+net: final sum 0.1 180 3f019074 (40 rollbacks)
+net: final sum 0.1 190 6d2c515e (40 rollbacks)
+net: final sum 0.1 200 9b571248 (40 rollbacks)
+net: final sum 0.1 210 c981d332 (40 rollbacks)
+net: final sum 0.1 220 f7ac941c (40 rollbacks)
+net: final sum 0.1 230 25d75506 (40 rollbacks)
+net: final sum 0.1 240 540215f0 (40 rollbacks)
+net: final sum 0.1 250 822cd6da (40 rollbacks)
+net: final sum 0.1 260 b05797c4 (40 rollbacks)
+net: final sum 0.1 270 de8258ae (40 rollbacks)
+net: final sum 0.1 280 0cad1998 (40 rollbacks)
+net: final sum 0.1 290 3ad7da82 (40 rollbacks)
+net: final sum 0.1 300 69029b6c (40 rollbacks)
+net: 15 s: ping 98..112 ms, delay 2, 40 rollbacks (deepest 4), 300 frames replayed, 0 held, slowest frame 17.9 ms, rift 0.40
+net: final sum 0.1 310 972d5c56 (40 rollbacks)
+net: final sum 0.1 320 c5581d40 (40 rollbacks)
+net: final sum 0.1 330 f382de2a (40 rollbacks)
+net: final sum 0.1 340 21ad9f14 (40 rollbacks)
+DESYNC: battle 1 frame 340: mine 21ad9f14, theirs 21ad9f1d (12 rollbacks, 0 refused, delay 2)
+net: final sum 0.1 350 4fd85ffe (40 rollbacks)
+net: final sum 0.1 360 7e0320e8 (40 rollbacks)
+net: final sum 0.1 370 ac2de1d2 (40 rollbacks)
+net: final sum 0.1 380 da58a2bc (40 rollbacks)
+net: final sum 0.1 390 088363a6 (40 rollbacks)
+net: final sum 0.1 400 36ae2490 (40 rollbacks)
+net: final sum 0.1 410 64d8e57a (40 rollbacks)
+net: final sum 0.1 420 9303a664 (40 rollbacks)
+net: final sum 0.1 430 c12e674e (40 rollbacks)
+net: final sum 0.1 440 ef592838 (40 rollbacks)
+net: final sum 0.1 450 1d83e922 (40 rollbacks)
+net: final sum 0.1 460 4baeaa0c (40 rollbacks)
+net: final sum 0.1 470 79d96af6 (40 rollbacks)
+net: final sum 0.1 480 a8042be0 (40 rollbacks)
+net: final sum 0.1 490 d62eecca (40 rollbacks)
+net: final sum 0.1 500 0459adb4 (40 rollbacks)
+net: final sum 0.1 510 32846e9e (40 rollbacks)
+net: final sum 0.1 520 60af2f88 (40 rollbacks)
+net: final sum 0.1 530 8ed9f072 (40 rollbacks)
+net: final sum 0.1 540 bd04b15c (40 rollbacks)
+net: final sum 0.1 550 eb2f7246 (40 rollbacks)
+net: final sum 0.1 560 195a3330 (40 rollbacks)
+net: final sum 0.1 570 4784f41a (40 rollbacks)
+net: final sum 0.1 580 75afb504 (40 rollbacks)
+net: final sum 0.1 590 a3da75ee (40 rollbacks)
+net: final sum 0.1 600 d20536d8 (40 rollbacks)
+net: 15 s: ping 98..112 ms, delay 2, 40 rollbacks (deepest 4), 300 frames replayed, 0 held, slowest frame 17.9 ms, rift 0.40
+e2e: battle 1 over: frames 600 rounds 2-1 winner 0
+e2e: battle 1 summary {"rollbacks":40,"deepest":4,"replayed":120,"held":0,"refused":0,"finals":60,"desync":340,"slowest_ms":18.2,"ch3_inputs":-1}

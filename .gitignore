@@ -4,3 +4,5 @@ build/
 
 # Local secrets (Bugsink tokens)
 .env
+
+rust/sfxt-bridge/target/

@@ -34,6 +34,16 @@ jobs:
         run: ./scripts/build.ps1
       - name: Package
         run: ./scripts/package.ps1 -Installer
+      # Its PDBs to Bugsink (package CR), checked by debug id, with the repository secret SFXT_BUGSINK_TOKEN (never
+      # printed). A release's crash reports need them: without the secret the release stops here.
+      - name: Symbols to Bugsink
+        env:
+          SFXT_BUGSINK_TOKEN: ${{ secrets.SFXT_BUGSINK_TOKEN }}
+          GH_TOKEN: ${{ github.token }}   # gh fetches sentry-cli on the runner's first upload
+        run: |
+          if (-not $env:SFXT_BUGSINK_TOKEN) { throw 'secret SFXT_BUGSINK_TOKEN is not set: the release would have no symbols in Bugsink' }
+          $version = (Get-Content out/sfxt/generated/version.txt -Raw).Trim()
+          ./scripts/upload-symbols.ps1 -Zip "dist/sfxt-ember-$version-symbols.zip"
       - name: Draft release
         # In the public downloads repository, where players get it; its token can write only there.
         env:

@@ -1,5 +1,9 @@
 #include "RoomOverlay.hxx"
+#include "MenuPad.hxx"
+#include "Room.hxx"
+#include "RoomLink.hxx"
 #include "Sfxt.hxx"
+#include <ui/ControllerNavigation.hxx>
 #include <ui/GameMenu.hxx>
 #include <ui/SelectionArt.hxx>
 #include <ui/Theme.hxx>
@@ -7,9 +11,11 @@
 #include <imgui.h>
 #include <imgui_impl_dx9.h>
 #include <windows.h>
+#include <xinput.h>
 #include <algorithm>
 #include <filesystem>
 #include <memory>
+#include <utility>
 
 namespace sfxt { namespace overlay {
 namespace {
@@ -26,22 +32,45 @@ std::wstring AssetRoot() {
     GetModuleFileNameW(self, path, MAX_PATH);
     return (std::filesystem::path(path).parent_path() / L"assets" / L"selection").wstring();
 }
+// An XInput pad adds Ember's other menu buttons (X, Y, View, LB and RB: the Settings tabs, Options), as Ember's own
+// overlay reads it (ControllerButtons).
+unsigned XInputButtons() {
+    for (DWORD i = 0; i < XUSER_MAX_COUNT; ++i) {
+        XINPUT_STATE state{};
+        if (XInputGetState(i, &state) != ERROR_SUCCESS) continue;
+        const auto b = state.Gamepad.wButtons;
+        const unsigned held = (b & XINPUT_GAMEPAD_DPAD_UP ? 1 : 0) | (b & XINPUT_GAMEPAD_DPAD_DOWN ? 2 : 0) |
+                              (b & XINPUT_GAMEPAD_DPAD_LEFT ? 4 : 0) | (b & XINPUT_GAMEPAD_DPAD_RIGHT ? 8 : 0);
+        std::uint32_t physical = 0;
+        if (b & XINPUT_GAMEPAD_A) physical |= sf4e::input::xinput::A;
+        if (b & XINPUT_GAMEPAD_B) physical |= sf4e::input::xinput::B;
+        if (b & XINPUT_GAMEPAD_X) physical |= sf4e::input::xinput::X;
+        if (b & XINPUT_GAMEPAD_Y) physical |= sf4e::input::xinput::Y;
+        if (b & XINPUT_GAMEPAD_BACK) physical |= sf4e::input::xinput::View;
+        if (b & XINPUT_GAMEPAD_LEFT_SHOULDER) physical |= sf4e::input::xinput::LB;
+        if (b & XINPUT_GAMEPAD_RIGHT_SHOULDER) physical |= sf4e::input::xinput::RB;
+        return sf4e::ui::ControllerButtons(held, sf4e::input::PadXInput, physical, sf4e::input::MenuButtons{});
+    }
+    return 0;
+}
 // The game's menu pads as the menus' pad input: whatever the game reads as a pad (XInput,
 // DirectInput, the Deck's under Proton) moves the room. The game's directions use the
-// menus' bits; its confirm and back are 0x40 and 0x80.
+// menus' bits; its confirm and back are 0x40 and 0x80 (MenuPad.hxx).
 // A button already held when the room opens (the confirm that chose LIVE) counts once released.
 void FeedPad() {
     static int lastFrame;
     static unsigned blocked;
-    unsigned game = MenuPadHeld();
-    if (ImGui::GetFrameCount() != lastFrame + 1) blocked = game;
+    const unsigned game = MenuPadHeld();
+    unsigned held = (game & menupad::kDpad) | (game & menupad::kConfirm ? sf4e::ui::MenuInput::Select : 0) |
+                    (game & menupad::kBack ? sf4e::ui::MenuInput::Back : 0) | XInputButtons();
+    if (ImGui::GetFrameCount() != lastFrame + 1) blocked = held;
     lastFrame = ImGui::GetFrameCount();
-    blocked &= game;
-    game &= ~blocked;
-    sf4e::ui::MenuInput input;
-    input.held = (game & 0xF) | (game & 0x40 ? sf4e::ui::MenuInput::Select : 0) | (game & 0x80 ? sf4e::ui::MenuInput::Back : 0);
-    sf4e::ui::SetMenuInput(input);
+    blocked &= held;
+    held &= ~blocked;
+    sf4e::ui::SetMenuInput({held, ImGui::GetTime()});
+    sf4e::ui::SetMenuGlyphs(held && XInputButtons() ? sf4e::input::PadXInput : sf4e::input::PadKeyboard, sf4e::input::MenuButtons{});
 }
+
 }
 
 void Prepare(IDirect3DDevice9* device, float height) {
@@ -53,13 +82,23 @@ void Prepare(IDirect3DDevice9* device, float height) {
         g_device = device;
     }
     // The V2 scale rule: the picture's height over 1080 lines, never below 1.
-    if (sf4e::ui::ApplyTheme((std::max)(1.f, height / 1080), 1.f, true)) ImGui_ImplDX9_InvalidateDeviceObjects();
+    if (sf4e::ui::ApplyTheme((std::max)(1.f, height / 1080), 1.f)) ImGui_ImplDX9_InvalidateDeviceObjects();
     g_art->Pump();
     FeedPad();
 }
 
 std::vector<ui::Action> Draw(const ui::RoomView& view, const std::vector<std::string>& stages) {
     return g_screen.Draw(view, ui::DefaultRoster(), stages);
+}
+
+void DrawNative() { roomlink::Frame(); }
+
+// A curtain is opaque: the game's online menus under it (the Endless lobby, its select) never show through Ember's
+// translucent panels.
+void DrawCurtain() {
+    const ImGuiIO& io = ImGui::GetIO();
+    ImGui::GetBackgroundDrawList()->AddRectFilled({0, 0}, io.DisplaySize, IM_COL32(16, 10, 10, 255));
+    roomlink::FrameCurtain();
 }
 
 void Release() {
