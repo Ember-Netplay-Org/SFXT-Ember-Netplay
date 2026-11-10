@@ -211,6 +211,7 @@ not in STATS. They are bridge-only and not in the golden vector.
 | `bdone <key> <frame>` | TEARDOWN (2026-11-09): once, when the battle's result is final on this member: the first frame D whose saved (spectator: played) state counts the match as played is final at frame E = D + `kFinalLag`, the same E on every member | the sender has simulated frames 0..E-1 under GGPO and simulates no more (the outro runs locally, its sums up to D are final). Past E its session keeps adding zero input and advancing GGPO frames without simulating (a fighter; a spectator adds no input and only idles; a frame GGPO refuses is skipped, not held), so an older peer can keep playing its outro, until every other plan member said `bdone` (same key) or is gone; then it closes quietly. No timer beats a member still there (TEARDOWN2, 2026-11-09): a member its GGPO session talks to directly (the other fighters; on the GGPO host its spectators) is waited for while GGPO hears it, and let go 10 s after GGPO's connection-interrupted for it (GGPO's own 10 s disconnect, from the same silence, normally comes first and makes it gone); a member it has no GGPO link to is let go 10 s after the stop, and so is a spectator's host (GGPO's spectator backend never reports its host interrupted; the host's `bdone` always comes before the spectator's stop, since it plays the host's confirmed frames); a member whose `bend` for this battle came (its System is gone) is gone; 60 s after the stop ends any wait, the backstop for a System that does not end. The real bound is this machine's own battle System: when it ends, the session closes whatever is still waited for (`net: online battle <n>: GGPO session closed with the battle, before every member passed the result`), so the wait helps a member that lags by less than the local outro; the System is not held alive for a later member (that would move the result screen). A GGPO disconnect after the sender's stop is logged `net: seat <s> left after the result`, not as a lost peer. Mixed builds: an older sidecar ignores the line; a newer one waits for an older peer while GGPO hears it (it closes when its System ends and says `bend`, which lets it go; else GGPO's disconnect timeout; 60 s at most), running the outro locally meanwhile (`net/BattleTeardown.hxx`). The older one plays its outro on the newer ones' zero input and closes when its System ends. Leftover case, bounded: if the newer side closes first (at its own end, or the grace or the 60 s bound), the older one still waits GGPO's 10 s disconnect timeout and shows the disconnect notice, the same as old-with-old. No bytes change (no new GGPO input size, the 45 s sync timeout and the keepalives as before) |
 | `bcancel <n> <why>` | ROLLBACK-ONLY (2026-11-09): once, when this machine finds that its battle n (as in its `bslots`) cannot run on GGPO: no seat (no line then: nothing can be sent), an invalid plan (`plan`; `member` when a member was left out at the timeout, a fighter without rollback or an older build), no layout (`layout`) or a session GGPO refused (`session`). `why` = `seat|plan|member|layout|session` | the battle is cancelled for every member: an online battle never runs on the game's own netcode. A receiver whose newest `bslots` from that sender is battle n cancels its own battle too (no echo), closes its session if it opened, ends the battle as a no contest (`online::EndBattleNoContest`) and goes back to the lobby; the sender's `bend` (its System gone) clears it. The first reason stays. Mixed builds: an older sidecar ignores the line (monostate) and holds at FIGHT until GGPO's disconnect timeout, as it would for a member gone |
 | `lobby open` | FLOW (2026-11-08): the room host's sidecar, once its auto lobby is open (`EndlessBattle Launch Init`), to every other member, and again to each member that comes up later | a guest's auto lobby searches only after its room host (seat 0) said it; forgotten when seat 0 goes down or the room is left. Not said once the host has left its lobby (`EndlessBattle Transit Prev`, or a row of ONLINE BATTLE, LIVE BATTLE or the main menu: LeftLobby); a guest told before keeps it (no retraction line). Mixed builds: an older sidecar ignores the line (BattleNet's ParseLine gives monostate); a newer guest with an older host never hears it, waits in ONLINE BATTLE (`lobby: Online Battle menu: waiting for the room host's lobby`), gives up after kGuestMenuMs (180 s), and the menu is the player's own throughout (OnMenuPoll returns None, so a manual Search works). No other bytes change |
+| `lobby player <id>` | 2V2 (2026-11-10): every member's sidecar, once its player in the Endless lobby's session is known (Session_XLive vf12's Player_XLive, its id at +4: the id the lobby's matchup and queue carry), to every other member, again when it changes and to each member that comes up later; `<id>` 1 to 8 hex digits (`LobbyPlayerLine`, 8 lowercase) | the room's pairing (`LobbyPairing.hxx`): the room host's queue fill puts the room's next pair (2v2: its two teams) in the lobby's matchup by these ids, and a 2v2 point forms its team with its partner's. Forgotten when the member's seat goes down. Mixed builds: an older sidecar ignores it (monostate) and never says it, so a room host without a fighter's id leaves the pairing to the game's queue (`lobby: pairing: queue fill ... stands (seat <s> has not said its player id)`), as before 2V2. No other bytes change |
 | `lobby here` / `lobby away` | ROOM-BATTLE (2026-11-09): every member's sidecar, when it comes onto the Endless lobby's screen (`EndlessBattle Launch Init`, or back after a battle: `EB_Battle Transit Next`) and when it leaves it (an `EB_Lobby Transit` row to the select or the versus, or out of the lobby), to every other member; `here` again to each member that comes up later | a room match's fighters press the lobby's Ready only once every member of the match is on the lobby screen (`room/RoomBattle.hxx`): one missing from the battle would leave its plan invalid (`member`). Forgotten when the member's seat goes down. Mixed builds: an older sidecar ignores both (monostate) and never says them, so a newer fighter with an older member in the match waits until the room match fails (`no battle came within 4 minutes`). No other bytes change |
 
 The battle plan (`PL` SlotMap):
@@ -279,6 +280,16 @@ The battle plan (`PL` SlotMap):
     game took the invite (...)` · `lobby: hooks: fallback at <phase>: <why>` and `lobby: hooks: <why>: FLOW walks the
     menus instead` · `lobby: hooks: gave up at <phase>: <why>` · `lobby: Ready for the room's match (Session_XLive vf26,
     ask <k>): sent|already ready|the lobby is not running yet|<why>`
+  - the room's pairing (2V2, `LobbyPairing.hxx`): `lobby: pairing: this machine is player <id8> in the lobby's session
+    (told the room)` · `lobby: pairing: seat <s> is player <id8> in the lobby's session` · `lobby: pairing: the room's
+    match is 1v1 seats <a> vs <b>|2v2 seats <a>+<c> vs <b>+<d>[ (this machine pairs it)]` · `lobby: pairing: queue fill
+    <matchup> -> the room's <matchup>` | `... stands (<why>)` · `lobby: pairing: the lobby's matchup is the room's
+    <matchup>` · `lobby: pairing: the lobby's matchup <m> is not the room's <m>: player <id8> to the back of the queue, so
+    the queue fill runs again` · `lobby: pairing: Form Team with seat <s> (player <id8>), the room's partner` · `lobby:
+    pairing: Form Team (LobbyEvent IListener vf10, ...) -> <r> ...` · `lobby: pairing: Confirm on the team box (handle
+    0x<h>, press <n>): <why>` · `lobby: pairing: team with seat <s> (player <id8>) formed` · `lobby: pairing: the lobby's
+    matchup <m> is the room's two teams: Ready`; a matchup is `{<id8>|-,<id8>|-} vs {<id8>|-,<id8>|-}`. The room's start:
+    `room: match <n> starts (1v1|2v2, <k> machines, <w> watching)`
   - computer rank (FLOW): `online: computer rank <old> -> <new> (not benchmarked|SFXT_BENCH_RANK)`
   - notices (UNLOCK, `NOTICES.md`): `dialog: <id>` for every dialog the game opens (with or without fast boot) ·
     `menu: the main menu takes input, <x> s after the start (dialogs since the last main menu: <ids>|none)` ·
@@ -337,6 +348,9 @@ The battle plan (`PL` SlotMap):
 | `SFXT_LOBBY` | `hooks` | sidecar (HOOKS, 2026-11-10): how a seated room member enters the room host's Endless lobby once `SFXT_AUTO_LOBBY` takes it there. `hooks` (unset, or any value but `flow`): direct game calls, no menu presses (the host's create and root launch, a guest's invite: `LobbyHooks.hxx`), the room's Ready through the session's own vf26; each falls back to FLOW's walk while the main menu is still up. `flow`: FLOW's walk through the menus and the lobby menu's Ready, as before, for the real runs to compare. A build without the HOOKS addresses walks. To be removed once the runs prove the hooks |
 | `SFXT_TRACE_CREATE` | unset | sidecar (HOOKS): a value other than empty or `0` detours Game_XLive vf2 (C 0x7BC340) and logs every create's 84-byte criteria, hex and the known fields (`lobby: trace: Game_XLive vf2 create (the game's\|hooks, this <p>): <hex> \| ranked .. max <m> private <p>`), the menu's own create included; with `SFXT_LOBBY=flow` (the `lobby-pc` scenario) that settles LOBBY_HOOKS open question 1 |
 | `SFXT_ROOM_AUTO_READY` | unset | sidecar (ROOM-BATTLE): a value other than 0 makes this machine's seat in the Ember room Ready whenever the room waits in its lobby (after each match too), so the room's host starts every next match by itself; the e2e room scenarios (testpc-2/3/4) set it. A player readies on the room board instead |
+| `SFXT_LOBBY_PAIRING` | 1 | sidecar (2V2, 2026-11-10): `0` leaves the Endless lobby's pairing to the game's queue (no `lobby player` line, no queue fill detour, no Form Team; the room's Ready alone picks the pair, as ROOM-BATTLE did). Any other value or unset: the room pairs it (`LobbyPairing.hxx`), on a build with the 2V2 columns |
+| `SFXT_ROOM_MODE` | unset | sidecar (2V2): `2v2` makes a boot room (SFXT_ROOM) this machine hosts a 2v2 table from its start; the e2e scenario testpc-4-2v2 sets it. A room the player creates takes the Create panel's rules |
+| `SFXT_BOT_IDLE` | unset | sidecar (2V2, e2e): a comma list of this machine's online battle numbers in which its bot (SFXT_BOT) stands still, so its fighter loses them (`net/BotIdle.hxx`); the scenario testpc-3-challenger sets it per seat (matrix `envBySeat`) |
 | `SFXT_BENCH_RANK` | unset | a rank 1..5 written at the first main menu; unset, a never benchmarked game (rank 0) gets 1 "A" only with Ember's native online (Ember xlive and `SFXT_NATIVE_ONLINE` not 0; FLOW); on the game's own xlive (`SFXT_XLIVE=game`) it keeps 0 |
 | (`SFXT_ONLINE_ROLLBACK`) | removed (ROLLBACK-ONLY, 2026-11-09) | no switch: the director override and GGPO are on for every online battle under Ember's xlive; a battle whose session cannot open is cancelled. The variable is ignored if set |
 | `SFXT_SAVE_XUID` | `offline` | `online` leaves 0x7F92F9 unpatched (separate save per XUID; e2e instances before UNLOCK) |
@@ -387,6 +401,9 @@ the channel's other readers (`room::Client::OnLine` returns false).
   percent-encoded reason (`last=3:failed:-:no%20route`), and no winners.
 - Every machine sees `room::Event::Start` with the match description when a state first names the match; the START
   package forces it (picks, stage, rules, slots per machine, spectators). A fighter leaving mid-match abandons it.
+- 2V2 (2026-11-10, no bytes change): the host starts a full, ready table only once every member up on the bridge is in
+  the room, or `room::kHelloWaitMs` after it came up (an Ember without the room lines never says hello), so a member
+  still saying hello watches the match instead of being left out of its frozen spectators (`ember::Online::Pump`).
 ---
 
 I12 on SF4 Ember's UI (EMBER-UI, 2026-11-09): the picks are the game's own select's (the online battle's), so until
@@ -1676,6 +1693,51 @@ pad hook (C 0x7A5F80, after the game's update, the game thread), so no menu show
   "HOOKS". Unknown until the runs: that vf2 succeeds from the main menu before NetworkMode ever ran, that the launch's
   Transit row for a Launch lookup is taken, the title id the invite check compares (0x43430FA5 assumed), and what an
   early ready bit does to the lobby's queue. The run commands are TEST_PLAN §9.
+#### 2V2: the room pairs the lobby, 2v2 as the game's team battle on four machines (2026-11-10; ADDRESSES.md "2V2")
+
+The game's Endless lobby decides who fights: its host pairs the first two units of its queue (C 0xBAD270; a unit is a
+member, or a member and its partner whose record follows it) into a matchup u32[4] (side 1 point, partner, side 2
+point, partner), sends it (ch05 msg 12) and starts the battle once every matched player is Ready (C 0xBAD380). The
+stage select gives each matched player a Battle::Setting record in matchup order (C 0xAA5240, a lone side padded only
+in pair play), which is the director's slot order: four humans are slots 0..3, side = slot / 2 (`room::SideOfSlot`).
+- **The room's pair (1v1 and 2v2).** Every member says its player id in the lobby's session (I8 `lobby player`). On the
+  room's host (seat 0, the lobby's host) the queue fill is detoured: the game's own runs, then the room's matchup
+  (`lobby::Pairing::Wanted`: the room's P1/P2, 2v2 P1+P3/P2+P4, by those ids) takes its place when the room runs a
+  match, every fighter has said its id and is in the queue and not busy; else the game's stands (logged with why). The
+  callers broadcast it as before. Every lobby event runs the fill (a member joining, msg 0; a team formed, msg 9; a
+  requeue, msg 7; the battle's loser requeued); when the room's match changed with no event since (the host's matchup
+  not the room's for 3 s, no team request running), the host requeues one player outside the match (C 0xADCB70, as the
+  Ready countdown does), at most every 5 s. RE says it is safe: the matchup is a plain 16-byte value the host alone
+  writes, every reader (the start check, the Ready countdown 0xAA8810, the Form Team check, the loser's requeue
+  0xA9A790) takes whatever it holds, and the ready gate still decides the start. The 1v1 Ready (ROOM-BATTLE) is
+  unchanged, so a room host without an id (an older member) falls back to it.
+- **2v2.** The room's mode is 2v2 (`room::Rules::teams`, P1&P3 vs P2&P4). The host's matchup starts with the two points
+  alone, so each point is a competitor with its side alone, which Form Team requires (C 0xAA8F30: the asker in the
+  matchup alone on its side, the partner not in it, in the lobby, not busy, in no team). Each point calls the lobby
+  menu's Form Team (its IListener vf10) with its partner; the partner's machine Confirms the request box (NOB_0209,
+  Yes/No with a name, 0x809) as a player would (C 0x9DDA90 button 2, what the box's pad poll calls on 0x40), once it has
+  been idle 500 ms and only when the asker is the room's point; a point Confirms a refusal's OK box. The team formed
+  (msg 9: both records' partner and team number, one record moved beside the other by 0x4155D0) runs the fill, which now gives that side's partner.
+  No fighter is Ready until the lobby's matchup is the room's two teams (`Pairing::ReadyAllowed`), so the lobby never
+  starts the points alone. The battle plan (PL SlotMap) then has four machines with one slot each; `RoomBattle` fails a
+  plan whose sides split the room's teams (`the game paired other teams`) and maps the winning game side back to the
+  room's team (both members win; the game may put the room's side 2 on its side 0).
+- **The room's start.** The host starts only once every member up on the bridge is in the room (I12 note): the first
+  match of the e2e rooms of four had started before two members said hello ("match 1 starts (2 machines, 0 watching)").
+- **Switch.** `SFXT_LOBBY_PAIRING=0` (I11) leaves the pairing to the game's queue.
+- **Files.** `src/sfxt/LobbyPairing.*` (rules, `SfxtLobbyPairing`), `cmake/sfxt_29_lobby_pairing.cmake`,
+  `LobbyCalls.*` (the queue fill detour, the reads, Form Team, the box's Confirm, the requeue), `OnlineBuild.*` (2V2
+  columns, Community only), `OnlineLobby.cxx` (wiring, the `lobby player` line), `RoomLink.*` (`MatchLineup`, the start
+  line's mode, SFXT_ROOM_MODE), `room/RoomBattle.*` (`LobbySeatsOf`, the team check), `ui/EmberOnline.*` (the start's
+  wait, the host mode), `net/BotIdle.hxx` and two lines in `Sidecar.cxx` (SFXT_BOT_IDLE); e2e `matrix.json`
+  (testpc-4-2v2, testpc-3-challenger, `envBySeat`), `E2e.psm1` (envBySeat), the two flows and their dry-run
+  expectations; tests `tests/sidecar/lobby_pairing_test.cxx`, `tests/room/room_battle_test.cxx`,
+  `tests/ui/ember_online_test.cxx`.
+- **Not run:** the game (the test PC and the Deck come in the next step). Static only: every address in ADDRESSES.md
+  "2V2". Unknown until the runs: that NOB_0209's default button is Yes (a Yes/No box's is: SRG_0102), that a team formed
+  in the lobby (msg 9) is what the stage select's team info and the battle take as the team (Setting +0x18, the
+  `SendTeamInfo` post), that the host's own requeue reaches its own handler (the countdown relies on it), the lobby's
+  behaviour when a matched point's team request crosses the Ready countdown, and U12 (one of the four drops).
 ### After the stable alpha (todos)
 - **WIKI**: the install/play guide and wiki (Windows, Steam Deck, the patch/version lining up, rooms,
   troubleshooting), generated from `docs/guides/` and published automatically (CI to the GitHub wiki of
@@ -1716,8 +1778,8 @@ pad hook (C 0x7A5F80, after the game's update, the game thread), so no menu show
 | U4 | Computer-rank encoding and pre-seed; the benchmark prompt on fresh profiles | M1 (instances ≥1) | RX2 (writer and save offset) + RX3 (a hand-verified recipe) |
 | U5 | Save root and two instances on one save | M1-M3 | RX3 (Procmon); e2e instances use `SFXT_SAVE_XUID=online` until shown safe |
 | U6 | The player vector in 3-member and pair sessions (the trace showed slots 01/02) | SC2 plan correctness | SC3's `e2e: director slots` line in M1/M2. The I8 plan does not depend on the slot numbering |
-| U7 | Scramble 4-human 2v2; what Form Team (kind 8) is | `four-rollback` shape | RX1 (4 XLLN instances); M2 |
-| U8 | The Endless queue rule (who fights next) | e2e expectations only | RX1; M2 `four-endless` logs |
+| U7 | Scramble 4-human 2v2; what Form Team (kind 8) is | `four-rollback` shape | **Static (2V2, 2026-11-10):** Form Team is the lobby model's team request (ch05 msg 8, 0xAA8F30 -> 0xADD510), answered by the asked machine (msg 9, 0xAA9EC0 -> 0xADD480), formed on every machine by 0xADDAC0 (both records' partner and team number); 2v2 is the Endless lobby's team battle, not Scramble. To be confirmed by testpc-4-2v2 |
+| U8 | The Endless queue rule (who fights next) | e2e expectations only | **Static (2V2):** C 0xBAD270, the first two units in queue order; the battle's loser to the back (0xA9A790), a not-Ready matched side after 1500 frames (0xAA8810). The room's host now puts the room's pair there |
 | U9 | Rejoin of a dropped member within 45 s (stale RemotePeer) | M2 `drop` | RX1 and M2 (the new gen per I1 is the design answer) |
 | U10 | Does the native flow tolerate a battle with no VDP input records (KeepAlive 45 s, the 6/21 s battle sync check `sub_7C0C80`, Wait→Main in the same update) | M3 | M3 two-rollback 0 ms row with a 3-minute match; xlive `traffic` lines show keepalives; on failure, fall back to letting kind-1 records flow (do not zero the D+0x54 send path) and note it |
 | U11 | `XHVCreateEngine` failing for a whole session; `XShowMessageBoxUI` online | M1 | M1 (look for dialogs/hangs); if needed, an S stub engine |

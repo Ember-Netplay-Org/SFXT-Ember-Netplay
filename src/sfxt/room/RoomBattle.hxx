@@ -46,6 +46,12 @@ struct PlannedMachine {
 // as the room's (Match.cxx's select order; 2v2 not run yet).
 int SideOfSlot(int slot, std::uint32_t slots);
 
+// 2V2: the match's members in the order of the game lobby's matchup (side 1 point, side 1 partner, side 2 point, side
+// 2 partner; LobbyPairing.hxx): 1v1 P1 at 0 and P2 at 2 (each plays both of its team's fighters, 1 and 3 empty), 2v2
+// P1, P3, P2, P4 (its slots). The game's stage select gives each listed player its Battle::Setting record in this order
+// (C 0xAA5240), which is the director's slot order: so in 2v2 the slots are the room's.
+std::array<int, kSlots> LobbySeatsOf(const Match& match);
+
 // What goes back to the room (roomlink::Report).
 struct BattleReport {
 	std::uint32_t match = 0;
@@ -57,6 +63,7 @@ struct BattleReport {
 // Why a match failed before or without its battle (the room keeps the text, CleanWhy).
 constexpr const char* kWhyNoBattle = "no battle came within 4 minutes";
 constexpr const char* kWhyOtherFighters = "the game paired other fighters";
+constexpr const char* kWhyOtherTeams = "the game paired other teams";
 
 class RoomBattle {
 public:

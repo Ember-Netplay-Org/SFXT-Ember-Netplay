@@ -361,6 +361,87 @@ void HostRulesAndStart() {
 	CHECK(!v.canReady);
 }
 
+// 2V2: the host starts only once every member up on the bridge is in the room (or has said nothing for kHelloWaitMs),
+// so a member still saying hello watches the first match instead of being left out of it ("match 1 starts (2
+// machines, 0 watching)" in a room of four). SFXT_ROOM_MODE's 2v2 table from the host's start.
+void HostWaitsForArrivingMembers() {
+	Online online;
+	Inputs home = Bridge(-1, {});
+	online.Carry(Command(np::CommandKind::HostRoom), home);
+	Inputs in = Bridge(0, {"FRaccie", "Akira", "Late"});
+	room::Client guest = room::Client::Guest("Akira", kVersion);
+	room::Client late = room::Client::Guest("Late", kVersion);
+	std::vector<room::Peer> peers = {{0, 1, true, 40, "FRaccie"}, {1, 1, true, 40, "Akira"}, {2, 1, true, 40, "Late"}};
+	std::vector<room::Event> events;
+	bool lateTalks = false;
+	const auto exchange = [&](std::uint32_t now) {
+		for (int i = 0; i < 4; ++i) {
+			guest.OnMembers(now, 1, peers);
+			if (lateTalks) late.OnMembers(now, 2, peers);
+			online.Pump(now, in);
+			for (const room::Send& s : online.TakeSends()) {
+				if (s.to < 0 || s.to == 1) guest.OnLine(0, s.line);
+				if (lateTalks && (s.to < 0 || s.to == 2)) late.OnLine(0, s.line);
+			}
+			for (const room::Send& s : guest.TakeSends()) online.OnLine(1, s.line);
+			if (lateTalks)
+				for (const room::Send& s : late.TakeSends()) online.OnLine(2, s.line);
+			for (room::Event& e : online.TakeEvents()) events.push_back(std::move(e));
+		}
+	};
+	exchange(1000);
+	online.Carry(Command(np::CommandKind::Ready), in);
+	guest.SetReady(true, 0);
+	exchange(2000);
+	// The table is full and ready, but seat 2 is up and not in the room yet: no start.
+	CHECK(online.Client()->Room()->phase == room::Phase::Lobby);
+	exchange(5000);
+	CHECK(online.Client()->Room()->phase == room::Phase::Lobby);
+	// It says hello: the host starts, and it watches.
+	lateTalks = true;
+	exchange(6000);
+	const room::State* s = online.Client()->Room();
+	CHECK(s->phase == room::Phase::Playing);
+	CHECK((s->match->spectators == std::vector<int>{2}));
+
+	// A member that never says hello (an Ember without the room lines) holds the start kHelloWaitMs at most.
+	Online other;
+	other.Carry(Command(np::CommandKind::HostRoom), home);
+	room::Client akira = room::Client::Guest("Akira", kVersion);
+	const auto talk = [&](std::uint32_t now) {
+		for (int i = 0; i < 4; ++i) {
+			akira.OnMembers(now, 1, peers);
+			other.Pump(now, in);
+			for (const room::Send& send : other.TakeSends())
+				if (send.to < 0 || send.to == 1) akira.OnLine(0, send.line);
+			for (const room::Send& send : akira.TakeSends()) other.OnLine(1, send.line);
+		}
+	};
+	talk(1000); // seat 2 up since 1000
+	other.Carry(Command(np::CommandKind::Ready), in);
+	akira.SetReady(true, 0);
+	talk(10999);
+	CHECK(other.Client()->Room()->phase == room::Phase::Lobby);
+	talk(11001);
+	CHECK(other.Client()->Room()->phase == room::Phase::Playing);
+	CHECK(other.Client()->Room()->match->spectators.empty());
+}
+
+void HostModeTwoVersusTwo() {
+	// A boot room (SFXT_ROOM=host, as the e2e harness's hub rooms) this machine hosts. A room the player creates takes
+	// the Create panel's rules instead.
+	Online boot(native::Origin::Host);
+	boot.SetHostMode(room::Mode::Pairs);
+	boot.Pump(10, Bridge(0, {"FRaccie"}));
+	CHECK(boot.Client() && boot.Client()->IsHost());
+	CHECK(boot.Client()->Room()->rules.mode == room::Mode::Pairs);
+	// A guest's room is its host's.
+	Online guest(native::Origin::Join, "QW3R7Y9P0ZXC");
+	guest.SetHostMode(room::Mode::Pairs);
+	guest.Pump(10, Bridge(1, {"Akira", "FRaccie"}));
+	CHECK(guest.Client() && !guest.Client()->IsHost());
+}
+
 void PublicJoinAndCreate() {
 	Online online;
 	Inputs home = Bridge(-1, {});
@@ -436,6 +517,8 @@ int main() {
 	HostThenLeave();
 	JoinByCodeAndAsk();
 	HostRulesAndStart();
+	HostWaitsForArrivingMembers();
+	HostModeTwoVersusTwo();
 	PublicJoinAndCreate();
 	SettingsAndOtherAsks();
 	std::puts("SfxtEmberOnline: all passed");

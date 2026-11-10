@@ -110,7 +110,23 @@
       "roles": ["member", "member", "member", "member"], "machines": ["testpc", "testpc", "testpc", "testpc"], "flows": ["roombattle3"],
       "env": { "SFXT_ROOM_AUTO_READY": "1", "SFXT_LOBBY": "hooks" },
       "cells": ["clean", "hub-1way-100", "hub-seats"]
-    },    "two-bridge": {
+    },
+    "testpc-4-2v2": {
+      "comment": "2V2: four games on the test PC through its hub, a 2v2 room (SFXT_ROOM_MODE=2v2: seats 0 and 2 against 1 and 3). The room's host pairs the game's Endless lobby as the room says, each side's point forms its team with the room's partner by the lobby's own Form Team (the partner confirms the request), the four press the lobby's Ready once the matchup is the two teams, and the game's team battle runs on GGPO across the four machines, one director slot each. The winning side goes back to the room as a team; a second match follows with the same four.",
+      "milestone": 3, "transport": "hub", "battles": 2, "windowed": true,
+      "roles": ["member", "member", "member", "member"], "machines": ["testpc", "testpc", "testpc", "testpc"], "flows": ["roombattle2v2"],
+      "env": { "SFXT_ROOM_AUTO_READY": "1", "SFXT_LOBBY": "hooks", "SFXT_ROOM_MODE": "2v2" },
+      "cells": ["clean", "hub-1way-100", "hub-seats"]
+    },
+    "testpc-3-challenger": {
+      "comment": "2V2: three games on the test PC through its hub, a 1v1 room whose results are known in advance (envBySeat SFXT_BOT_IDLE: seat 1's bot stands still in its battle 1, seat 0's in its battle 2). The room's host pairs the lobby as the room says. Match 1: seat 0 beats seat 1. Match 2: the challenger seat 2 beats the winner seat 0. Winner stays: match 3 is seat 1 (the line's front, P1) against seat 2.",
+      "milestone": 3, "transport": "hub", "battles": 3, "windowed": true,
+      "roles": ["member", "member", "member"], "machines": ["testpc", "testpc", "testpc"], "flows": ["roomchallenger"],
+      "env": { "SFXT_ROOM_AUTO_READY": "1", "SFXT_LOBBY": "hooks" },
+      "envBySeat": { "0": { "SFXT_BOT_IDLE": "2" }, "1": { "SFXT_BOT_IDLE": "1" } },
+      "cells": ["clean"]
+    },
+    "two-bridge": {
       "milestone": 2, "transport": "bridge", "battles": 1,
       "roles": ["host", "guest"], "flows": ["two"], "cells": ["clean"]
     },

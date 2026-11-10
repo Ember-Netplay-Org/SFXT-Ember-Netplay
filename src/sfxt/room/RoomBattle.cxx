@@ -12,6 +12,11 @@ std::string Id(std::uint32_t match) { return std::to_string(match); }
 
 int SideOfSlot(int slot, std::uint32_t slots) { return slots <= 0x3u ? (slot & 1) : slot / 2; }
 
+std::array<int, kSlots> LobbySeatsOf(const Match& match) {
+	if (match.rules.mode == Mode::Pairs) return {match.slots[0].member, match.slots[1].member, match.slots[2].member, match.slots[3].member};
+	return {match.slots[0].member, kNoMember, match.slots[2].member, kNoMember};
+}
+
 namespace {
 
 const char* OutcomeText(Outcome outcome) {
@@ -116,17 +121,30 @@ void RoomBattle::OnBattlePlan(int battle, const std::vector<PlannedMachine>& mac
 	std::vector<int> planned, wanted;
 	std::uint32_t slots = 0;
 	for (const PlannedMachine& m : machines) slots |= m.mask;
+	// 2v2: every machine's game side (its slots' side), so a team the game split shows.
+	bool teamsKept = true;
+	std::array<int, 2> roomSideOfGameSide{-1, -1};
 	for (const PlannedMachine& m : machines) {
 		if (!m.mask) continue;
 		planned.push_back(m.seat);
-		for (int slot = 0; slot < kSlots; ++slot)
-			if (m.mask & (1u << slot)) sideSeat_[SideOfSlot(slot, slots)] = m.seat;
+		for (int slot = 0; slot < kSlots; ++slot) {
+			if (!(m.mask & (1u << slot))) continue;
+			const int gameSide = SideOfSlot(slot, slots);
+			sideSeat_[gameSide] = m.seat;
+			const int roomSide = match_->SideOf(m.seat);
+			if (roomSide < 0) continue;
+			if (roomSideOfGameSide[gameSide] < 0) roomSideOfGameSide[gameSide] = roomSide;
+			else if (roomSideOfGameSide[gameSide] != roomSide) teamsKept = false;
+		}
 	}
+	if (roomSideOfGameSide[0] >= 0 && roomSideOfGameSide[0] == roomSideOfGameSide[1]) teamsKept = false;
 	for (const Machine& m : match_->machines) wanted.push_back(m.member);
 	std::sort(planned.begin(), planned.end());
 	std::sort(wanted.begin(), wanted.end());
 	Note("room: match " + Id(match_->id) + " is online battle " + std::to_string(battle));
-	if (planned != wanted && Role() == BattleRole::Fighter) Report(Outcome::Failed, kWhyOtherFighters);
+	if (Role() != BattleRole::Fighter) return;
+	if (planned != wanted) Report(Outcome::Failed, kWhyOtherFighters);
+	else if (!teamsKept) Report(Outcome::Failed, kWhyOtherTeams);
 }
 
 void RoomBattle::OnBattleOver(int battle, int winnerSide) {

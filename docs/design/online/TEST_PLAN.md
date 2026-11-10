@@ -633,6 +633,41 @@ Launch lookup (no `NM_EndlessBattle Launch Init` after the swap: give-up after 3
 `the game did not launch the invitation in 8.0 s`); the early ready bit and the lobby's queue (a match whose fighters
 are Ready but never start: the verdict's `no battle came within 4 minutes`).
 
+## 10. 2V2: the real runs (prepared 2026-11-10, not run yet)
+
+Package 2V2 (BUILD_PLAN §3) was built, unit-tested and dry-run only. On the test PC alone, from DEV in the checkout of
+`pkg/2V2`, as §9:
+
+```powershell
+scripts\build.ps1; scripts\package.ps1
+$s = Get-Date -Format 'yyyyMMdd-HHmm'; $runs = "D:\sfxt-re\tmp\e2e-runs\$s-2v2"
+# 1. The room pairs 1v1 and a challenger wins (results known: SFXT_BOT_IDLE per seat).
+scripts\e2e\Invoke-E2e.ps1 -Scenario testpc-3-challenger -Cell clean -OutDir "$runs\challenger"
+# 2. The 2v2 team battle on four machines, clean and per-seat impaired.
+foreach ($cell in 'clean', 'hub-seats') { scripts\e2e\Invoke-E2e.ps1 -Scenario testpc-4-2v2 -Cell $cell -OutDir "$runs\2v2-$cell" }
+# 3. The ROOM-BATTLE rooms again (the pairing changes them too), and once without it for comparison.
+foreach ($n in 3, 4) { scripts\e2e\Invoke-E2e.ps1 -Scenario "testpc-$n" -Cell clean -OutDir "$runs\testpc$n" }
+scripts\e2e\Invoke-E2e.ps1 -Scenario testpc-4 -Cell clean -ExtraEnv @{ SFXT_LOBBY_PAIRING = '0' } -OutDir "$runs\testpc4-nopairing"
+```
+
+What each run must show (beyond the flows' waits, `member-roomchallenger.flow`, `member-roombattle2v2.flow`):
+- **Every member.** `lobby: pairing: this machine is player <id8> in the lobby's session (told the room)` and one `seat <s>
+  is player ...` per other member; `room: match 1 starts (..., <k> machines, <w> watching)` with every member counted.
+- **The room's host (seat 0).** Per match `lobby: pairing: the room's match is ... (this machine pairs it)`, then `queue
+  fill ... -> the room's ...` or `the lobby's matchup is the room's ...`; a `... to the back of the queue` now and then
+  is fine (a match that changed with no lobby event), one every 5 s for a minute is not. No `queue fill ... stands` once
+  every member said its id.
+- **2v2.** On seats 0 and 1 (the points) `Form Team with seat 2|3 ... the room's partner`, `Form Team (LobbyEvent IListener
+  vf10, ...) -> 1` and `team with seat 2|3 ... formed`; on seats 2 and 3 `Confirm on the team box (handle 0x.., press 1):
+  the room's point asks for this team` (a press 2 or 3 says the first was lost; `takes no more presses` means the box's
+  default is not Yes: the main risk); `dialog: ID_DLG_NOB_0209` there and `ID_DLG_NOB_0207` on the points, never
+  `ID_DLG_NOB_0208` (a refusal); then `the lobby's matchup ... is the room's two teams: Ready` on all four, `e2e:
+  director slots 4 types ...` and `e2e: battle 1 start: members 4 machines <the four seats> spectators - ...`, the
+  verdict's pass, and `room: match 1 over: side1|side2 (winners 2)`. A `the game paired other teams` failure says the
+  four-slot side map (ADDRESSES.md "2V2", a guess for four) is wrong.
+- **Challenger.** `room: match 1 over: side1`, `match 2 is the next online battle: fighters 0,2`, `match 2 over: side2`,
+  `match 3 is the next online battle: fighters 1,2`.
+
 ## Open questions
 
 1. Menu cursor paths from the title to LIVE Battle → create/search, and the back/cancel

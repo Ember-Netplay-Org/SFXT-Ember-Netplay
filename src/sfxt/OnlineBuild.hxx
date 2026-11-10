@@ -69,6 +69,12 @@ struct OnlineBuild {
 	// its vftable and its Ready, Player_XLive's vftable, and the fighter code table (55 const char*) whose index the
 	// create's criteria carry.
 	uintptr_t gameXliveVftable, gameXliveCreate, partnerXliveVftable, sessionVftable, sessionReady, playerVftable, charaCodes;
+	// 2V2 (LobbyPairing.hxx, ADDRESSES.md "2V2"): the lobby model's getter (thiscall LobbyEvent, out shared_ptr; ret 4:
+	// locks the event's +0x8F0; the queue at model +0x7F0, 24-byte records), the host's queue fill (ecx the queue, the
+	// matchup u32[4] pushed, cdecl: `add esp, 4` after it), the requeue (usercall edi the model, &id pushed; ret 4), the
+	// lobby menu's Form Team (the LobbyEvent IListener's vf10, thiscall listener, the partner's id; ret 4), the message
+	// box's button press (stdcall window, button: 2 Confirm; ret 8) and MessageBoxWindow's vftable.
+	uintptr_t lobbyModel, queueFill, requeue, formTeam, messageBoxPress, messageBoxVftable;
 };
 
 // The row for a Build::name, or null for a build without one (then the sidecar patches nothing for online play).
