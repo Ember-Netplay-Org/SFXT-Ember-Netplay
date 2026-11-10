@@ -9,7 +9,8 @@ param(
 #                                     README.txt, LICENSE, notices, assets\brand\ (the Steam pictures install-linux.sh
 #                                     gives its shortcut, and the icon the installer wears), linux\ (install-linux.sh and
 #                                     steam-shortcut.py: run from there on Linux or a Steam Deck, they install this
-#                                     package; LINUX.md):
+#                                     package; LINUX.md), Install-DropIn.ps1 and PORTABLE.md (the portable
+#                                     drop-in start):
 #                                     a folder of its own, nothing in the game's
 #   sfxt-ember-<version>-symbols.zip  every binary the zip ships (Ember's and the DLLs it carries) with its own .pdb,
 #                                     each pair checked by debug id (PdbIdentity.psm1), and symbols.json naming them:
@@ -55,6 +56,10 @@ foreach ($f in 'install-linux.sh', 'steam-shortcut.py') {
     [IO.File]::WriteAllBytes("$stage\linux\$f", $bytes)
 }
 Copy-Item "$root\docs\guides\LINUX.md" "$stage\linux\LINUX.md"
+# The portable drop-in start (docs\guides\PORTABLE.md): its installer, run from this folder, puts Ember's xlive.dll and
+# ember.ini in the game folder beside it.
+Copy-Item "$root\scripts\portable\Install-DropIn.ps1" $stage
+Copy-Item "$root\docs\guides\PORTABLE.md" "$stage\PORTABLE.md"
 # The Ember SFxT Patch (SfxtPatch.exe, sfxt_patch.py, patch\manifest.json and deltas): no game files, checked there.
 & "$root\scripts\patch\New-EmberPatchPackage.ps1" -Stage $stage -Tool "$out\SfxtPatch.exe"
 
