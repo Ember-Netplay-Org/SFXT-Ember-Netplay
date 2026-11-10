@@ -341,6 +341,31 @@ void GuestWaitIsBounded() {
 	});
 }
 
+// The game cancels, memsets and reissues the same XOVERLAPPED (XLIVE_API §3): the cancelled waiter writes neither
+// the buffer nor ov, so the reissued op on it is not finished by the old one (review F-NAT-1).
+void CancelledWaitWritesNothing() {
+	EarlyRoom room;
+	room.guest.sessions().SetRoomHostWaitMs(500);   // long enough that the cancel comes first
+	Pending p;
+	p.Start(room.guest);
+	CHECK_EQ(p.ret, kErrorIoPending);
+	const DWORD cancel = room.guest.On([&] { return api::XCancelOverlapped(&p.ov); });
+	CHECK_EQ(cancel, DWORD{ERROR_SUCCESS});
+	CHECK_EQ(static_cast<DWORD>(p.ov.InternalLow), DWORD{kErrorCancelled});
+	CHECK(room.guest.HasLine("cancelled: its waiter will not complete it"));
+	// As the game does: memset, and the overlapped is pending again for its next op.
+	std::memset(&p.ov, 0, sizeof p.ov);
+	p.ov.InternalLow = kErrorIoPending;
+	std::fill(p.buffer.begin(), p.buffer.end(), uint8_t{0xAB});
+	for (int i = 0; i < 5000 && !room.guest.HasLine("cancelled after"); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	CHECK(room.guest.HasLine("not completed"));
+	CHECK_EQ(static_cast<DWORD>(p.ov.InternalLow), DWORD{kErrorIoPending});   // the old waiter did not finish it
+	CHECK(std::all_of(p.buffer.begin(), p.buffer.end(), [](uint8_t b) { return b == 0xAB; }));
+	CHECK(!room.guest.HasLine("(none came): no session cached from the room -> 0 (completed)"));
+	// A cancel of a finished op is a no-op for the search side.
+	CHECK(!room.guest.sessions().CancelSearch(&p.ov));
+}
+
 void HostRecordStillFiltered() {
 	EarlyRoom room;
 	Pending p;
@@ -372,6 +397,7 @@ void NoWaitOutsideARoomOrOnTheHost() {
 int main() {
 	GuestWaitsForTheRoomHost();
 	GuestWaitIsBounded();
+	CancelledWaitWritesNothing();
 	HostRecordStillFiltered();
 	NoWaitOutsideARoomOrOnTheHost();
 	GuestFindsTheHosts();

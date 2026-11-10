@@ -19,7 +19,9 @@
 #include <cstdio>
 #include <cstring>
 #include <iterator>
+#include <memory>
 #include <string>
+#include <tuple>
 
 namespace xlive {
 namespace {
@@ -229,15 +231,49 @@ DWORD SessionModule::SearchForGame(const SearchQuery& query, DWORD* cb, XSESSION
 		return r;
 	}
 	// Pending until the host's record comes: the game polls InternalLow (Overlapped.hxx), so it is set before return.
+	// The entry lets XCancelOverlapped stop the waiter from writing into the buffer and ov (CancelSearch).
+	auto entry = std::make_shared<PendingSearch>();
+	entry->ov = ov;
+	{
+		std::lock_guard<std::mutex> hold(searchLock_);
+		pendingSearches_.push_back(entry);
+	}
 	InterlockedExchange(reinterpret_cast<volatile LONG*>(&ov->InternalLow), static_cast<LONG>(kErrorIoPending));
 	std::lock_guard<std::mutex> hold(lock_);
-	waiters_.emplace_back([this, ov, wait, finish] {
+	waiters_.emplace_back([this, entry, wait, finish, what] {
 		const auto [ms, came] = wait();
-		auto [r, line] = finish(ms, came ? "the room host's session came" : "none came");
-		log().Printf("%s -> %u (completed)", line.c_str(), r);
-		CompleteOverlapped(ov, r);
+		bool cancelled = false;
+		DWORD r = ERROR_SUCCESS;
+		std::string line;
+		{
+			// Held across the buffer write and the completion: a cancel either comes first or finds the op done.
+			std::lock_guard<std::mutex> hold(searchLock_);
+			cancelled = entry->cancelled;
+			pendingSearches_.erase(std::remove(pendingSearches_.begin(), pendingSearches_.end(), entry), pendingSearches_.end());
+			if (!cancelled) {
+				std::tie(r, line) = finish(ms, came ? "the room host's session came" : "none came");
+				CompleteOverlapped(entry->ov, r);
+			}
+		}
+		if (cancelled) log().Printf("%s: cancelled after %u ms, not completed", what.c_str(), ms);
+		else log().Printf("%s -> %u (completed)", line.c_str(), r);
 	});
 	return kErrorIoPending;
+}
+
+bool SessionModule::CancelSearch(PXOVERLAPPED ov) {
+	if (!ov) return false;
+	bool any = false;
+	{
+		std::lock_guard<std::mutex> hold(searchLock_);
+		for (const std::shared_ptr<PendingSearch>& p : pendingSearches_) {
+			if (p->ov != ov || p->cancelled) continue;
+			p->cancelled = true;
+			any = true;
+		}
+	}
+	if (any) log().Printf("search on overlapped %p cancelled: its waiter will not complete it", static_cast<void*>(ov));
+	return any;
 }
 
 std::vector<SearchResultView> SessionModule::Matches(const SearchQuery& query) const {

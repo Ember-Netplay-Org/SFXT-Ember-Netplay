@@ -26,6 +26,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <random>
@@ -169,6 +170,10 @@ public:
 	// what names the call for the log; every answer is logged, a 0 with its reason.
 	DWORD SearchForGame(const SearchQuery& query, DWORD* cb, XSESSION_SEARCHRESULT_HEADER* results, PXOVERLAPPED ov,
 		const std::string& what);
+	// XCancelOverlapped (5254) on a search still waiting for the room host: its waiter neither lays results into the
+	// caller's buffer nor completes ov. The game memsets and reissues the same XOVERLAPPED after a cancel (XLIVE_API
+	// §3), so a late completion would finish the next op on it. True when a waiting search was cancelled.
+	bool CancelSearch(PXOVERLAPPED ov);
 	// Tests shorten the room host wait.
 	void SetRoomHostWaitMs(DWORD ms) { roomHostWaitMs_ = ms; }
 	// Why a search found nothing, from the cache now (for the log): every cached record and why it was left out.
@@ -212,6 +217,11 @@ private:
 		std::optional<XNKID> del;
 		std::optional<link::SessionRecord> put;
 	};
+	// A search with an overlapped that waits for the room host; CancelSearch marks it cancelled.
+	struct PendingSearch {
+		PXOVERLAPPED ov = nullptr;
+		bool cancelled = false;
+	};
 
 	// Runs op on a live (not deleted) session under the lock, then advertises the outcome.
 	DWORD Mutate(HANDLE h, const std::function<DWORD(LocalSession&)>& op);
@@ -244,6 +254,11 @@ private:
 	std::condition_variable roomChanged_;
 	bool stopping_ = false;
 	std::vector<std::thread> waiters_;
+	// Guards pendingSearches_ and each entry's cancelled flag, and is held while a waiter lays its results into the
+	// caller's buffer and completes ov: a cancel comes either first (nothing is written) or after (the op is done).
+	// Taken before lock_ (Search takes lock_), never while lock_ is held, and never held while calling the log.
+	std::mutex searchLock_;
+	std::vector<std::shared_ptr<PendingSearch>> pendingSearches_;
 	DWORD roomHostWaitMs_ = kRoomHostWaitMs;
 	std::mt19937_64 random_;
 	std::map<std::pair<PollKey, DWORD>, uint64_t> polled_;
