@@ -12,6 +12,7 @@
 
 #include <ui/ApplicationShell.hxx>
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -89,6 +90,24 @@ public:
 	void SetExpectedMembers(int members) { expected_ = members; }
 	// "room: ..." lines since the last call (the settling of the room's first match), oldest first.
 	std::vector<std::string> TakeNotes() { return std::exchange(notes_, {}); }
+	// BETA3: the room's start waits for the game's lobby. Once called (the sidecar does, each frame; the lab and the
+	// tests' rooms do not), the host starts a match only when each seated member is on the game's Endless lobby screen
+	// (inLobby by member id: this machine's own flag and the others' `lobby here`). While a full, Ready table waits
+	// for it the room board says for whom; after kLobbyWaitMs it says they could not reach it (a note and one problem,
+	// TakeProblems), and goes on waiting: a member that gets there late still starts the match.
+	static constexpr std::uint32_t kLobbyWaitMs = 90000;
+	void SetLobbySeats(const std::array<bool, room::kMaxMembers>& inLobby) {
+		lobbyGate_ = true;
+		inLobby_ = inLobby;
+	}
+	// BETA3: the sidecar's own status for the room board: what this machine waits for (the way to the game's lobby; a
+	// neutral line), and a problem (it gave up, a match failed; an error line). Empty clears each.
+	void SetStatus(std::string progress, std::string problem) {
+		progress_ = std::move(progress);
+		problem_ = std::move(problem);
+	}
+	// Problem reports' texts since the last call (the lobby wait's), for the sidecar's Bugsink report.
+	std::vector<std::string> TakeProblems() { return std::exchange(problems_, {}); }
 
 	// The player's settings as the shell last saved them (Settings, the room board's layout, the room's delay row).
 	const sf4e::netplay::PlayerPreferences& Preferences() const { return preferences_; }
@@ -110,6 +129,8 @@ private:
 	// The room's delay row (ApplyDelay): `selected` is Auto (AutoInputDelayChoice) or frames; a seated member's choice
 	// goes to the room at once, its ready flag kept.
 	void ApplyDelay(int selected);
+	// The lobby gate (SetLobbySeats) for a full, Ready table in s: true when it may start now.
+	bool LobbyReady(const room::State& s, std::uint32_t nowMs);
 
 	native::Room lifecycle_;
 	std::optional<room::Client> client_;
@@ -149,6 +170,12 @@ private:
 	std::uint32_t hostSince_ = 0;
 	bool settled_ = false;
 	std::vector<std::string> notes_;
+	// SetLobbySeats, SetStatus and the lobby wait (LobbyReady): since when a full, Ready table waits (0 not), its lines.
+	bool lobbyGate_ = false, lobbyWaitTold_ = false;
+	std::array<bool, room::kMaxMembers> inLobby_{};
+	std::uint32_t lobbyWaitSince_ = 0;
+	std::string lobbyWaiting_, lobbyProblem_, progress_, problem_;
+	std::vector<std::string> problems_;
 	sf4e::netplay::RoomState lastRoom_ = sf4e::netplay::RoomState::Idle;
 };
 

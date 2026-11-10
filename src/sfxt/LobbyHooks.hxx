@@ -55,14 +55,15 @@ const char* CallName(Call call);
 // EmberNet_AcceptRoomInvite's answers (1, 0, -1), and the export missing.
 constexpr int kInvitePosted = 1, kInviteNotYet = 0, kInviteNever = -1, kInviteMissing = -2;
 
-// Budgets in milliseconds.
+// Budgets in milliseconds. BETA3: the game's create, search and join over Iroh's relay (100 to 350 ms a round trip,
+// the game's session join many of them) take longer than on a LAN: the waits for the network are relay-sized.
 constexpr uint32_t kObjectsMs = 5000;   // the main menu takes input, the game's root or session system still unknown
-constexpr uint32_t kCreateMs = 15000;   // Create to the session's state 2; also the longest busy wait before it
+constexpr uint32_t kCreateMs = 30000;   // Create to the session's state 2; also the longest busy wait before it
 constexpr uint32_t kLaunchRowMs = 3000; // the launch to its `Invitation` row
-constexpr uint32_t kEnterMs = 30000;    // the row to `EndlessBattle Launch Init`
-constexpr uint32_t kInviteRetryMs = 500, kInviteMs = 15000; // asking xlive again while it has no host session
-constexpr uint32_t kInviteTakenMs = 8000; // the invite posted to the game's `Invitation` launch
-constexpr uint32_t kJoinMs = 30000;       // the invitation's search and join to the lobby
+constexpr uint32_t kEnterMs = 60000;    // the row to `EndlessBattle Launch Init`
+constexpr uint32_t kInviteRetryMs = 500, kInviteMs = 30000; // asking xlive again while it has no host session
+constexpr uint32_t kInviteTakenMs = 20000; // the invite posted to the game's `Invitation` launch
+constexpr uint32_t kJoinMs = 90000;       // the invitation's search and join to the lobby
 
 class Direct {
 public:

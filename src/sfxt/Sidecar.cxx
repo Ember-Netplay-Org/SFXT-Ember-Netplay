@@ -3319,6 +3319,15 @@ void DrawOverlay(IDirect3DDevice9* device) {
 		std::lock_guard<std::recursive_mutex> lock(g_onlineLock);
 		battleShows = g_online.active;
 	}
+	// BETA3: arriving on the game's lobby screen for the room (and each way back to it after a battle) opens the room
+	// board, which takes the input and the cursor; F10 closes it, and then nothing of Ember's covers the lobby.
+	static bool onLobbyScreen;
+	const bool lobbyScreen = nativeRoom && !battleShows && lobby::OnLobbyScreen();
+	if (sfxt::ui::OpensRoomBoard(onLobbyScreen, lobbyScreen) && !g_roomOpen) {
+		OpenRoom();
+		Log("room: the room board opens on the game's lobby screen");
+	}
+	onLobbyScreen = lobbyScreen;
 	const bool curtain = nativeRoom && !g_roomOpen && !battleShows && roomlink::Curtain();
 	static bool curtainHeld;
 	if (const bool hold = curtain && lobby::InEndless(); hold) {
@@ -3390,8 +3399,10 @@ void DrawOverlay(IDirect3DDevice9* device) {
 	// The room's theme sizes its own fonts.
 	if (g_roomOpen || curtain) { sfxt::overlay::Prepare(device, static_cast<float>(desc.Height)); io.FontGlobalScale = 1; }
 
-	// The mouse cursor while an Ember screen takes the mouse (ui/Cursor.hxx: ImGui draws it, the game's own is left alone).
-	sfxt::ui::EmberCursor(io, g_menuOpen || g_roomOpen);
+	// One Ember screen at most (the room's overlay, else the curtain), and the cursor while one takes the mouse (ui/Cursor.hxx:
+	// ImGui draws it, the game's own is left alone).
+	const sfxt::ui::Screens screens = sfxt::ui::EmberScreens(g_menuOpen, g_roomOpen, curtain, nativeRoom && lobby::InEndless());
+	sfxt::ui::EmberCursor(io, screens.input);
 	ImGui_ImplDX9_NewFrame();
 	ImGui_ImplWin32_NewFrame();
 	ImGui::NewFrame();
@@ -3461,8 +3472,8 @@ void DrawOverlay(IDirect3DDevice9* device) {
 		ImGui::End();
 	}
 	// The native room carries out its own actions; only the forced room's go to RoomHandle.
-	if (g_roomOpen) NativeRoom() ? overlay::DrawNative() : RoomHandle(overlay::Draw(RoomViewNow(), RoomStages()));
-	else if (curtain) overlay::DrawCurtain();
+	if (g_roomOpen) NativeRoom() ? (screens.opaque ? overlay::DrawCurtain(true) : overlay::DrawNative()) : RoomHandle(overlay::Draw(RoomViewNow(), RoomStages()));
+	else if (curtain) overlay::DrawCurtain(false);
 	ImGui::Render();
 	if (SUCCEEDED(device->BeginScene())) {
 		ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());
