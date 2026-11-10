@@ -429,10 +429,9 @@ void SessionModule::NewHostKeys(XSESSION_INFO& info) {
 }
 
 XNADDR SessionModule::SelfXnAddr() const {
-	// Without a seat yet the address is all zero; XNetGetTitleXnAddr answers PENDING until then, so the game does not
-	// get this far in practice (U18).
+	// BETA4: the same identity XNADDR XNetGetTitleXnAddr answers and every member's record holds, seated or not.
 	std::optional<MemberRecord> self = context_.members.Self();
-	return self ? self->xnaddr : XNADDR{};
+	return self ? self->xnaddr : IdentityXnAddr(context_.id.xuid);
 }
 
 XUID SessionModule::LocalXuid(DWORD user) const { return user == 0 ? context_.id.xuid : 0; }

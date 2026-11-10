@@ -1,7 +1,8 @@
-// XNet addresses (BUILD_PLAN XC2, TRANSPORT §3.4): one IN_ADDR per member, the same through every door. A member's own
-// XNADDR.ina, what XNetXnAddrToInAddr gives for that XNADDR, the source of its datagrams and the peer name of its
-// connections are one value on every other member, and XNetInAddrToXnAddr gives back exactly its 36 bytes. A rejoin is
-// a new address and the old one reads LOST; before a seat there is no address at all (PENDING).
+// XNet addresses (BUILD_PLAN XC2, TRANSPORT §3.4): one XNADDR per machine for its whole process (BETA4: its identity
+// XNADDR, from boot) and one IN_ADDR per member, the same through every door. What XNetXnAddrToInAddr gives for a
+// member's XNADDR, the source of its datagrams and the peer name of its connections are one value on every other
+// member, and XNetInAddrToXnAddr gives back exactly its 36 bytes. A rejoin is a new IN_ADDR (the old one reads LOST)
+// with the same XNADDR.
 #include "xnet_peer.hxx"
 
 #include <memory>
@@ -27,23 +28,26 @@ std::vector<std::unique_ptr<XNetPeer>> Room(FakeHub& hub, int n) {
 	return peers;
 }
 
-void PendingBeforeSeat() {
+void OneXnAddrFromBoot() {
 	FakeHub hub(11);
 	XNetPeer peer(hub, 0x0009E2E000000001ull, "E2E-1");
 	XNADDR x{};
 	std::memset(&x, 0xCC, sizeof x);
-	// No link yet, then a link with no SEAT delivered: PENDING both times, with the identity XNADDR written (BETA3).
-	CHECK_EQ(peer.As([&] { return api::XNetGetTitleXnAddr(&x); }), kXnAddrPending);
+	// No link yet, a link with no SEAT delivered, then seated: the same identity XNADDR every time, never PENDING (BETA4).
+	const XNADDR identity = IdentityXnAddr(0x0009E2E000000001ull);
+	CHECK_EQ(peer.As([&] { return api::XNetGetTitleXnAddr(&x); }), kTitleXnAddrFlags);
+	CHECK(x == identity);
 	peer.Start();
-	CHECK_EQ(peer.As([&] { return api::XNetGetTitleXnAddr(&x); }), kXnAddrPending);
-	CHECK(x == IdentityXnAddr(0x0009E2E000000001ull));
+	CHECK_EQ(peer.As([&] { return api::XNetGetTitleXnAddr(&x); }), kTitleXnAddrFlags);
+	CHECK(x == identity);
 	hub.Pump();
 	CHECK_EQ(peer.As([&] { return api::XNetGetTitleXnAddr(&x); }), kTitleXnAddrFlags);
 	CHECK_EQ(kTitleXnAddrFlags, 0x66u);
-	CHECK(x == MemberXnAddr(0, kMinGen, hub.roomNonce()));
-	CHECK_EQ(peer.As([&] { return api::XNetGetTitleXnAddr(&x); }), kTitleXnAddrFlags);   // stable
+	CHECK(x == identity);
+	CHECK(peer.XnAddr() == identity);   // the member record the others get holds the same bytes
+	CHECK(x != MemberXnAddr(0, kMinGen, hub.roomNonce()));   // the seat's I1 XNADDR is never published
 	// The game polls 73 every tick: one I10 line per change of answer, not per call.
-	CHECK_EQ(peer.CountLines("XNetGetTitleXnAddr -> 0x0"), 1u);
+	CHECK_EQ(peer.CountLines("XNetGetTitleXnAddr -> 0x0"), 0u);
 	CHECK_EQ(peer.CountLines("XNetGetTitleXnAddr -> 0x66"), 1u);
 	CHECK_EQ(peer.As([] { return api::XNetGetTitleXnAddr(nullptr); }), kXnAddrPending);
 }
@@ -68,7 +72,7 @@ void OneAddressPerMember() {
 			const XNADDR target = peers[to]->XnAddr();
 			IN_ADDR ina{};
 			CHECK_EQ(sender.As([&] { return api::XNetXnAddrToInAddr(&target, nullptr, &ina); }), 0);
-			CHECK_EQ(ina.s_addr, target.ina.s_addr);
+			CHECK_EQ(ina.s_addr, peers[to]->Ina().s_addr);
 			CHECK_EQ(sender.As([&] { return api::XNetConnect(ina); }), 0);
 			CHECK_EQ(sender.As([&] { return api::XNetGetConnectStatus(ina); }), kConnectConnected);
 			sockaddr_in addr = To(ina, kPortGame);
@@ -90,7 +94,7 @@ void OneAddressPerMember() {
 	for (size_t to = 0; to < n; ++to) {
 		XNetPeer& receiver = *peers[to];
 		for (size_t k = 0; k + 1 < n; ++k) {
-			// The datagram's source is the sender's own XNADDR.ina.
+			// The datagram's source is the sender's IN_ADDR, the one its XNADDR maps to.
 			char buf[4];
 			sockaddr_in from{};
 			INT fromlen = sizeof from;
@@ -99,11 +103,11 @@ void OneAddressPerMember() {
 			}), 1);
 			const size_t sender = static_cast<size_t>(buf[0]);
 			CHECK_EQ(fromlen, static_cast<INT>(sizeof from));
-			CHECK_EQ(from.sin_addr.s_addr, peers[sender]->XnAddr().ina.s_addr);
+			CHECK_EQ(from.sin_addr.s_addr, peers[sender]->Ina().s_addr);
 			CHECK_EQ(ntohs(from.sin_port), kPortGame);
 			if (k + 1 + to >= n) continue;   // only the later members dialled this one
 
-			// The accepted connection's peer name is a member's own XNADDR.ina, and XNetInAddrToXnAddr gives back the
+			// The accepted connection's peer name is a member's IN_ADDR, and XNetInAddrToXnAddr gives back the
 			// 36 bytes that member's XNetGetTitleXnAddr returns.
 			sockaddr_in peer{};
 			INT peerlen = sizeof peer;
@@ -124,7 +128,7 @@ void OneAddressPerMember() {
 			for (const auto& p : peers) {
 				XNADDR own{};
 				CHECK_EQ(p->As([&] { return api::XNetGetTitleXnAddr(&own); }), kTitleXnAddrFlags);
-				if (own.ina.s_addr != named.sin_addr.s_addr) continue;
+				if (p->Ina().s_addr != named.sin_addr.s_addr) continue;
 				CHECK(SameBytes(&back, &own, sizeof own));
 				known = true;
 			}
@@ -178,6 +182,7 @@ void RejoinIsLost() {
 	IN_ADDR mapped{};
 	CHECK_EQ(host.As([&] { return api::XNetXnAddrToInAddr(&beforeXna, nullptr, &mapped); }), 0);
 	CHECK_EQ(mapped.s_addr, before.s_addr);
+	CHECK_EQ(host.As([&] { return api::XNetGetConnectStatus(mapped); }), kConnectLost);
 
 	leaver.bridge.Reconnect();
 	hub.Pump();
@@ -188,7 +193,10 @@ void RejoinIsLost() {
 	XNADDR afterXna{};
 	CHECK_EQ(host.As([&] { return api::XNetInAddrToXnAddr(after, &afterXna, nullptr); }), 0);
 	CHECK(afterXna == leaver.XnAddr());
-	CHECK(afterXna != beforeXna);
+	// BETA4: one XNADDR per machine, so the rejoin keeps it, and it now maps to the new generation's IN_ADDR.
+	CHECK(afterXna == beforeXna);
+	CHECK_EQ(host.As([&] { return api::XNetXnAddrToInAddr(&beforeXna, nullptr, &mapped); }), 0);
+	CHECK_EQ(mapped.s_addr, after.s_addr);
 
 	// A room address nobody holds yet may still be on its way (PENDING); anything else is not a member (LOST).
 	CHECK_EQ(host.As([&] { return api::XNetGetConnectStatus(MemberInAddr(4, 1)); }), kConnectPending);
@@ -233,16 +241,17 @@ void FixedAnswers() {
 	CHECK_EQ(api::XNetInAddrToString(mixed, nullptr, 16), WSAEFAULT);
 }
 
-// BETA3: a player's game boots before any room and reads its XNADDR then (PENDING); its session keeps that one in its
-// own member record (C 0x7B92A0), and a host sends it to each guest (C 0x7B49E0), whose XNetXnAddrToInAddr must find
-// the host in it. Beta 2 left the record empty (0.0.0.0, 10022: the guest's join stalled). The e2e games boot inside the
-// room, so they never read a pending address: this is the players' order.
+// BETA3/BETA4: a player's game boots before any room and reads its XNADDR then; its session keeps that one in its own
+// member record (C 0x7B92A0), and a host sends it to each guest (C 0x7B49E0), whose XNetXnAddrToInAddr must find the
+// host in it. Beta 2 left the record empty (0.0.0.0, 10022: the guest's join stalled); Beta 3 changed it at the seat, so
+// the record and the session's host address were two XNADDRs: two peers, two TCP connections to one host. The e2e games
+// boot inside the room unless SFXT_LINK_DELAY_MS: this is the players' order.
 void BootBeforeTheRoom() {
 	FakeHub hub(12);
 	XNetPeer host(hub, 0x00090235FAA7A6F6ull, "Waldo");
 	XNetPeer guest(hub, 0x0009EECCDE133993ull, "batic");
 	XNADDR atBoot{};
-	CHECK_EQ(host.As([&] { return api::XNetGetTitleXnAddr(&atBoot); }), kXnAddrPending);
+	CHECK_EQ(host.As([&] { return api::XNetGetTitleXnAddr(&atBoot); }), kTitleXnAddrFlags);
 	CHECK(atBoot == IdentityXnAddr(0x00090235FAA7A6F6ull));
 	CHECK(!DecodeMemberInAddr(atBoot.ina)); // never an I1 address
 	CHECK(DecodeIdentityXnAddr(atBoot) && *DecodeIdentityXnAddr(atBoot) == 0x00090235FAA7A6F6ull);
@@ -254,11 +263,15 @@ void BootBeforeTheRoom() {
 	hub.Pump();
 	XNADDR seated{};
 	CHECK_EQ(host.As([&] { return api::XNetGetTitleXnAddr(&seated); }), kTitleXnAddrFlags);
-	IN_ADDR viaSeat{}, viaBoot{};
-	CHECK_EQ(guest.As([&] { return api::XNetXnAddrToInAddr(&seated, nullptr, &viaSeat); }), 0);
+	CHECK(seated == atBoot);   // one XNADDR: the boot record and the seated answer are the same peer
+	IN_ADDR viaBoot{};
 	CHECK_EQ(guest.As([&] { return api::XNetXnAddrToInAddr(&atBoot, nullptr, &viaBoot); }), 0);
-	CHECK(viaBoot.S_un.S_addr == viaSeat.S_un.S_addr);
-	CHECK(viaBoot.S_un.S_addr == seated.ina.S_un.S_addr);
+	CHECK(viaBoot.S_un.S_addr == host.Ina().S_un.S_addr);
+	// The guest's view of the host (its member record, XNetInAddrToXnAddr of the host's IN_ADDR) is the same bytes too.
+	XNADDR hostOnGuest{};
+	CHECK_EQ(guest.As([&] { return api::XNetInAddrToXnAddr(viaBoot, &hostOnGuest, nullptr); }), 0);
+	CHECK(hostOnGuest == atBoot);
+	CHECK(guest.context.members.BySeat(0)->xnaddr == atBoot);
 	// A stranger's identity, and the empty record, still fail as before.
 	const XNADDR stranger = IdentityXnAddr(0x0009000012345678ull);
 	IN_ADDR none{};
@@ -269,7 +282,7 @@ void BootBeforeTheRoom() {
 } // namespace
 
 int main() {
-	PendingBeforeSeat();
+	OneXnAddrFromBoot();
 	BootBeforeTheRoom();
 	OneAddressPerMember();
 	RejoinIsLost();

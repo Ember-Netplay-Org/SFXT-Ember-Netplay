@@ -271,7 +271,9 @@ void MegabyteEachWay() {
 	CHECK_EQ(traffic.tcpTx, static_cast<uint32_t>(kMegabyte));
 	CHECK_EQ(traffic.tcpRx, static_cast<uint32_t>(kMegabyte));
 
-	// Past the cap of what xlive holds for one connection, it resets instead of growing or failing part of a send.
+	// Past the cap of what xlive holds for one connection, it resets instead of growing or failing part of a send. The
+	// first connection closes first: a second dial beside it would be merged into it (BETA4), not a connection of its own.
+	CHECK_EQ(guest.As([&] { return api::XSocketClose(dial); }), 0);
 	SOCKET stalled = Dial(guest, host.Ina(), kPortGame);
 	const std::vector<uint8_t> big(kMaxTcpBuffered, 0x5A);
 	CHECK_EQ(guest.As([&] {
@@ -736,8 +738,9 @@ void SimultaneousOpenFromBacklog() {
 	CHECK_EQ(a.LastError(), WSAECONNRESET);
 }
 
-// An ordinary connection is never crossed: once the peer accepted a dial and wrote on it, a new dial from that peer is
-// a second connection for the listener, and an accepted socket never takes a dial in.
+// An ordinary connection is never crossed: once the peer accepted a dial and wrote on it, an accepted socket never
+// takes a dial in. BETA4: a new dial from that peer to the same port is no second connection either: it is merged
+// into the accepted one (it sends there and reads nothing), so the peer's game reads every byte on one stream.
 void NoCrossOnAnOrdinaryConnection() {
 	FakeHub hub(11);
 	auto peers = Room(hub, 3);
@@ -752,18 +755,102 @@ void NoCrossOnAnOrdinaryConnection() {
 	const std::vector<uint8_t> hello = Pattern(100, 0x77);
 	SendAll(b, acceptedB, hello, 100);
 	CHECK(RecvAll(hub, a, dialA, hello.size()) == hello);
+	CHECK_EQ(hub.ConnCount(), 1u);
 
 	SOCKET again = Dial(b, a.Ina(), kPortGame);
 	hub.Pump();
-	CHECK(Is(Poll(a, listenA), true, false, false));
-	SOCKET acceptedA = AcceptOne(a, listenA);
+	CHECK(b.HasLine("merged into"));
+	CHECK_EQ(hub.ConnCount(), 1u);
+	CHECK(Is(Poll(a, listenA), false, false, false));   // nothing for a's game to accept
+	CHECK(Is(Poll(b, again), false, true, false));
+	const std::vector<uint8_t> more = Pattern(200, 0x78);
+	SendAll(b, again, more, 100);
+	SendAll(b, acceptedB, hello, 100);
+	std::vector<uint8_t> both = more;
+	both.insert(both.end(), hello.begin(), hello.end());
+	CHECK(RecvAll(hub, a, dialA, both.size()) == both);   // one stream, in send order
+	char buf[8];
+	CHECK_EQ(b.As([&] { return api::XSocketRecv(again, buf, sizeof buf, 0); }), SOCKET_ERROR);
+	CHECK_EQ(b.LastError(), WSAEWOULDBLOCK);   // a's bytes are acceptedB's alone
+	SendAll(a, dialA, hello, 100);
+	CHECK(RecvAll(hub, b, acceptedB, hello.size()) == hello);
+	// Closing the merged socket leaves the stream up.
+	CHECK_EQ(b.As([&] { return api::XSocketClose(again); }), 0);
 	hub.Pump();
-	SendAll(b, again, hello, 100);
-	CHECK(RecvAll(hub, a, acceptedA, hello.size()) == hello);
+	CHECK_EQ(hub.ConnCount(), 1u);
+	SendAll(b, acceptedB, hello, 100);
+	CHECK(RecvAll(hub, a, dialA, hello.size()) == hello);
+	// The stream's end reaches the merged socket's reads too.
+	SOCKET third = Dial(b, a.Ina(), kPortGame);
+	CHECK_EQ(a.As([&] { return api::XSocketClose(dialA); }), 0);
+	hub.Pump();
+	CHECK(Is(Poll(b, third), true, true, false));
+	CHECK_EQ(b.As([&] { return api::XSocketRecv(third, buf, sizeof buf, 0); }), 0);
 	CHECK(!a.HasLine("dialled each other"));
 	CHECK(!b.HasLine("dialled each other"));
 }
 
+// BETA4: the join's mesh (TRANSPORT §3.5: the later joiner dials every earlier member) is one TCP connection per pair.
+// Each game boots before the room and keeps its boot XNADDR in its member record; the room's view of that member
+// (XNetInAddrToXnAddr, the session's host address) is the same bytes. The joiner dials each member twice here, once per
+// address, as Beta 3's games did when the two differed: the second dial merges, and every byte goes through one stream.
+void OneConnectionPerPair(int n) {
+	FakeHub hub(static_cast<uint32_t>(20 + n));
+	std::vector<std::unique_ptr<XNetPeer>> peers;
+	std::vector<XNADDR> atBoot(n);
+	for (int i = 0; i < n; ++i) {
+		peers.push_back(std::make_unique<XNetPeer>(hub, 0x0009E2E000000000ull | i, "E2E-" + std::to_string(i)));
+		CHECK_EQ(peers.back()->As([&] { return api::XNetGetTitleXnAddr(&atBoot[i]); }), kTitleXnAddrFlags);
+	}
+	for (auto& p : peers) {
+		p->Start();
+		hub.Pump();
+	}
+	std::vector<SOCKET> listener(n);
+	for (int i = 0; i < n; ++i) listener[i] = peers[i]->Listen(kPortGame);
+	std::vector<std::vector<std::vector<SOCKET>>> dials(n, std::vector<std::vector<SOCKET>>(n));
+	for (int from = 1; from < n; ++from) {
+		for (int to = 0; to < from; ++to) {
+			XNetPeer& p = *peers[from];
+			XNADDR roomView{};
+			CHECK_EQ(p.As([&] { return api::XNetInAddrToXnAddr(peers[to]->Ina(), &roomView, nullptr); }), 0);
+			CHECK(roomView == atBoot[to]);
+			for (const XNADDR& address : {atBoot[to], roomView}) {
+				IN_ADDR ina{};
+				CHECK_EQ(p.As([&] { return api::XNetXnAddrToInAddr(&address, nullptr, &ina); }), 0);
+				CHECK_EQ(ina.s_addr, peers[to]->Ina().s_addr);
+				dials[from][to].push_back(Dial(p, ina, kPortGame));
+			}
+		}
+	}
+	hub.Pump();
+	CHECK_EQ(hub.ConnCount(), static_cast<size_t>(n * (n - 1) / 2));
+	for (int to = 0; to < n; ++to) {
+		for (int k = to + 1; k < n; ++k) {
+			sockaddr_in named{};
+			INT namedlen = sizeof named;
+			SOCKET accepted = AcceptOne(*peers[to], listener[to]);
+			CHECK_EQ(peers[to]->As([&] {
+				return api::XSocketGetPeerName(accepted, reinterpret_cast<sockaddr*>(&named), &namedlen);
+			}), 0);
+			int from = -1;
+			for (int i = 0; i < n; ++i)
+				if (peers[i]->Ina().s_addr == named.sin_addr.s_addr) from = i;
+			CHECK(from > to);
+			const std::vector<uint8_t> first = Pattern(281, static_cast<uint8_t>(from));
+			const std::vector<uint8_t> second = Pattern(353, static_cast<uint8_t>(from + 8));
+			SendAll(*peers[from], dials[from][to][0], first, 281);
+			SendAll(*peers[from], dials[from][to][1], second, 353);
+			std::vector<uint8_t> both = first;
+			both.insert(both.end(), second.begin(), second.end());
+			CHECK(RecvAll(hub, *peers[to], accepted, both.size()) == both);
+			const std::vector<uint8_t> reply = Pattern(662, static_cast<uint8_t>(to));
+			SendAll(*peers[to], accepted, reply, 662);
+			CHECK(RecvAll(hub, *peers[from], dials[from][to][0], reply.size()) == reply);
+		}
+		CHECK(Is(Poll(*peers[to], listener[to]), false, false, false));   // no second connection to accept
+	}
+}
 } // namespace
 
 int main() {
@@ -778,5 +865,7 @@ int main() {
 	SimultaneousOpen();
 	SimultaneousOpenFromBacklog();
 	NoCrossOnAnOrdinaryConnection();
+	OneConnectionPerPair(2);
+	OneConnectionPerPair(4);
 	return 0;
 }
