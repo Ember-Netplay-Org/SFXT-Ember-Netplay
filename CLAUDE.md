@@ -24,7 +24,7 @@ battle's lockstep input exchange, for 2 to 4 players and spectators. Plan:
 - `sfxt-re` + skill `sfxt-ida`: headless IDA/Hex-Rays for any game address or layout; every
   address names its build and how it was verified.
 - `sfxt-tester` + skills `sfxt-e2e` (this PC), `sfxt-testpc` (fraccie@192.168.0.189),
-  `sfxt-deck` (deck@192.168.0.178): real-game runs judged from the logs.
+  `sfxt-deck` (deck@192.168.0.112): real-game runs judged from the logs.
 - Skill `sfxt-release`: the nightly flow (PR, merge, nightly branch, CI publish).
 
 ## Rules
