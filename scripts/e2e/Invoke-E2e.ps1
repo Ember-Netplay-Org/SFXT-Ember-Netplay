@@ -23,6 +23,8 @@ scripts\e2e\Invoke-E2e.ps1 -Scenario two-rollback -Cell 100-10-3 -Package dist\s
 scripts\e2e\Invoke-E2e.ps1 -Scenario two-hub -DryRun
 scripts\e2e\Invoke-E2e.ps1 -Scenario testpc-4 -Cell hub-seats -OutDir D:\sfxt-re\tmp\e2e-runs\<stamp>-testpc4
     (four games on the test PC alone, each in its own game copy, windowed and tiled, through a hub there)
+scripts\e2e\Invoke-E2e.ps1 -Scenario testpc-2 -Cell hub-seats -Group b -OutDir D:\sfxt-re\tmp\e2e-runs\<stamp>-b
+    (two games in the test PC's instance group b, beside a two-game run in group a; Invoke-E2eMatrix.ps1 packs runs so)
 #>
 using module .\Flow.psm1
 using module .\E2e.psm1
@@ -38,6 +40,7 @@ param(
     [string]$SaveSeed,                      # each instance's Documents to start from; default matrix.json saveSeed, 'none' = a first start
     [scriptblock]$SaveRecipe,               # param($Instance, $Plan, $Run): runs once per instance before any launch
     [string]$Matrix = (Join-Path $PSScriptRoot 'matrix.json'),
+    [string]$Group,                         # an instance group of the games' machine (matrix.json machines.<m>.groups); default the whole machine
     [switch]$DryRun,
     [switch]$KeepRunning                    # leave the games running at the end (debugging a flow)
 )
@@ -49,7 +52,9 @@ if (-not $OutDir) { $OutDir = Join-Path $root 'out\e2e' }
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $OutDir = (Resolve-Path -LiteralPath $OutDir).Path
 
-$plan = Resolve-E2ePlan -Matrix $m -Scenario $Scenario -Cell $Cell -OutDir $OutDir -Stamp $Stamp -ExtraEnv $ExtraEnv
+$plan = Resolve-E2ePlan -Matrix $m -Scenario $Scenario -Cell $Cell -OutDir $OutDir -Stamp $Stamp -ExtraEnv $ExtraEnv -Group $Group
+# Each run its own ssh master: the run beside it (the other group) never loses a call when this one closes its master.
+Set-E2eSshChannel -Name $(if ($Group) { "group-$Group" } else { 'pc' })
 $run = $plan.run
 $pkg = Resolve-E2ePackage -Package $Package -Root $root
 
@@ -74,17 +79,16 @@ if ($DryRun) {
 Write-E2eProvenance -Run $run -Plan $plan -Root $root -GameDir $GameDir -Package $pkg
 Write-Host "e2e $($plan.scenario)/$($plan.cell): $run"
 
-# The owner's rule: a game on DEV only under DEV's desktop lock, one on the test PC only under its lock (held on DEV).
-$locks = @()
-if (@($plan.instances | Where-Object { -not $_['remote'] })) { $locks += $m.desktopLock }
-$locks += @($remote | ForEach-Object { $_.remote.lock } | Sort-Object -Unique)
-$held = @()
+# The owner's rule: a game on DEV only under DEV's desktop lock, one on the test PC only under its lock (held on DEV):
+# the whole machine's and every instance group's, or with -Group that group's only (Enter-E2eMachineLocks).
+$held = [System.Collections.Generic.List[string]]::new()
 $io = $null
 $hub = $null
 $results = $null
 $flowResult = @{ passed = $false; failure = 'the run did not start'; results = @(); vars = @{} }
 try {
-    foreach ($lock in $locks) { Enter-E2eLock -Path $lock -Owner "Invoke-E2e $($plan.scenario) $run"; $held += $lock }
+    if (@($plan.instances | Where-Object { -not $_['remote'] })) { Enter-E2eLock -Path $m.desktopLock -Owner "Invoke-E2e $($plan.scenario) $run"; $held.Add($m.desktopLock) }
+    Enter-E2eMachineLocks -Plan $plan -Owner "Invoke-E2e $($plan.scenario) $run" -Held $held
     if ($remote) {
         Test-E2eRemotePreflight -Matrix $m -Plan $plan
         Publish-E2eRemote -Plan $plan -Run $run -SaveSeed $seed
@@ -108,8 +112,9 @@ try {
         } elseif ($remote -and -not $KeepRunning) { Remove-E2eRemoteRun -Plan $plan }
     } finally {
         # Games left running keep their locks: whoever closes them removes the files.
-        if ($KeepRunning -and $held) { Write-Host "the games keep running; remove $($held -join ', ') once they are closed" }
-        else { foreach ($lock in $held) { Exit-E2eLock $lock } }
+        # The group locks before the machine's, the reverse of how they were taken.
+        if ($KeepRunning -and $held.Count) { Write-Host "the games keep running; remove $($held -join ', ') once they are closed" }
+        else { for ($n = $held.Count - 1; $n -ge 0; $n--) { Exit-E2eLock $held[$n] } }
     }
 }
 if (-not $results) { Write-Host "the run did not start: $($flowResult.failure)"; exit 1 }

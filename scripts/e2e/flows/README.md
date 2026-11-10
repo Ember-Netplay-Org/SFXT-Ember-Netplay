@@ -20,6 +20,8 @@ There is one step per line, and `;` puts several steps on one line. `#` starts a
 | `emit <name> <log> <regex> [<timeout>]` | Like `wait`, then stores group 1 as `${name}` for every instance. The default timeout is 60 s. |
 | `shot <name>` | Saves `<data>\shots\<nn>-<name>.png` of this instance's window. It never fails the run. |
 | `kill` | Ends this instance on purpose (the drop scenarios). Its exit is not a crash. The other instances' xlive.log length is recorded for the verdict's "back to the lobby" check. Make it the last step. |
+| `guard <log> <regex>` | From here to the end of the run, a line of the log that matches (one logged before the guard too) fails the run at once, with a `fail-` picture. For lines that decide the run, so nothing waits out a timeout after them: `../matrix.json`'s preflight guards a cancelled battle and a room match over as `failed` or `abandoned`. |
+| `stop-after <n>` | A run of n battles ends this instance's flow here: the plan's battles are the cell's `matches` (`../matrix.json`) when that is fewer than the scenario's. A run of the scenario's full count skips every `stop-after`; a shorter run whose flows have no `stop-after <n>` is refused. |
 
 Writing a press moves every log's cursor to the end of what has been read, so a `wait` or `emit` after a `press`
 (`0x0` included) needs a line logged after the last press written. A line from before the press, such as an

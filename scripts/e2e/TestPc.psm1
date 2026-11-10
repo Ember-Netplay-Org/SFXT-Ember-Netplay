@@ -16,11 +16,17 @@ Set-StrictMode -Version 3.0
 
 # ssh and scp share one master connection per machine (ControlMaster), so a call skips the ssh handshake; the wsl.exe
 # start and the remote pwsh start remain, about half a second a call. The socket lives on WSL's own file system
-# (~ is the WSL home: a socket cannot live on /mnt/c), and Complete-E2eRemote closes the master (ssh -O exit).
-$script:SshOptions = @('-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10',
-    '-o', 'ControlMaster=auto', '-o', 'ControlPath=~/.ssh/cm-%C', '-o', 'ControlPersist=10m')
-$script:Ssh = @('-e', 'ssh') + $script:SshOptions
-$script:Scp = @('-e', 'scp') + $script:SshOptions
+# (~ is the WSL home: a socket cannot live on /mnt/c), and Complete-E2eRemote closes the master (ssh -O exit). Each run
+# has its own master (Set-E2eSshChannel: one per instance group), so a run that ends and closes its master never cuts
+# a call of the run beside it.
+function Set-E2eSshChannel([string]$Name = 'pc') {
+    if ($Name -notmatch '^[\w-]+$') { throw "ssh channel '$Name': letters, digits, - and _ only" }
+    $script:SshOptions = @('-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10',
+        '-o', 'ControlMaster=auto', '-o', "ControlPath=~/.ssh/cm-$Name-%C", '-o', 'ControlPersist=10m')
+    $script:Ssh = @('-e', 'ssh') + $script:SshOptions
+    $script:Scp = @('-e', 'scp') + $script:SshOptions
+}
+Set-E2eSshChannel
 $script:RemoteShell = 'pwsh -NoProfile -NonInteractive -Command "& ([scriptblock]::Create([Console]::In.ReadToEnd()))"'
 # The mirror: one ssh round trip at most this often, whatever the flow loop asks.
 $script:SyncMs = 1000
@@ -141,22 +147,62 @@ function Enter-E2eLock {
     Takes a lock file (the test PC's and DEV's desktop are shared with people and other runs): created only if it
     does not exist, retried every RetrySeconds up to MaxMinutes. Returns once held; throws when it never came free.
     #>
-    param([Parameter(Mandatory)][string]$Path, [string]$Owner = "e2e $PID", [int]$RetrySeconds = 30, [int]$MaxMinutes = 120)
+    param([Parameter(Mandatory)][string]$Path, [string]$Owner = "e2e $PID", [int]$RetrySeconds = 5, [int]$MaxMinutes = 120,
+        [string]$Note)   # a second line of the file (a whole-machine lock: 'groups: ...')
     $deadline = [DateTime]::UtcNow.AddMinutes($MaxMinutes)
+    $said = $null
     while ($true) {
         try {
             $f = New-Item -ItemType File -Path $Path -ErrorAction Stop
-            Set-Content -LiteralPath $f.FullName -Value "$Owner $((Get-Date).ToString('o'))"
+            Set-Content -LiteralPath $f.FullName -Value (@("$Owner $((Get-Date).ToString('o'))") + @($Note | Where-Object { $_ }))
             return
         } catch [System.IO.IOException] {
-            if ([DateTime]::UtcNow -ge $deadline) { throw "$Path is still held after $MaxMinutes min: $(Get-Content -LiteralPath $Path -Raw -ErrorAction SilentlyContinue)" }
-            Write-Host "waiting for $Path ($(Get-Content -LiteralPath $Path -Raw -ErrorAction SilentlyContinue))"
+            $holder = Get-Content -LiteralPath $Path -Raw -ErrorAction SilentlyContinue
+            if ([DateTime]::UtcNow -ge $deadline) { throw "$Path is still held after $MaxMinutes min: $holder" }
+            # Once per holder: a 5 s retry would fill the console.
+            if ($holder -ne $said) { Write-Host "waiting for $Path ($("$holder".Trim()))"; $said = $holder }
             Start-Sleep -Seconds $RetrySeconds
         }
     }
 }
 
 function Exit-E2eLock([string]$Path) { Remove-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue }
+
+# The line a whole-machine lock carries when its holder also takes every group lock (Enter-E2eMachineLocks).
+$script:GroupsNote = 'groups: this run takes every instance group lock too'
+
+function Enter-E2eMachineLocks {
+    <#
+    Takes the other machines' locks a plan names (plan.locks, Resolve-E2ePlan), adding each to -Held as it is taken (the
+    caller releases them, also after a throw). A whole-machine run takes the machine lock, marked as one that takes the
+    group locks too, then every group lock in name order. A group run takes only its group's lock, and gives it back and
+    waits while the machine lock is held by someone it cannot see waiting on group locks: an older harness or a person
+    (sfxt-testpc), whose lock file has no 'groups:' line. Two group runs and a whole-machine run so never overlap, and
+    nothing deadlocks: a group run holds one lock, a whole-machine run takes them in one order.
+    #>
+    param([Parameter(Mandatory)][System.Collections.IDictionary]$Plan, [Parameter(Mandatory)][string]$Owner,
+        [Parameter(Mandatory)][AllowEmptyCollection()][System.Collections.Generic.List[string]]$Held, [int]$RetrySeconds = 5, [int]$MaxMinutes = 120)
+    foreach ($l in @($Plan['locks'] | Where-Object { $_ })) {
+        if (-not $l['group']) {
+            Enter-E2eLock -Path $l.lock -Owner $Owner -Note $script:GroupsNote -RetrySeconds $RetrySeconds -MaxMinutes $MaxMinutes
+            $Held.Add($l.lock)
+            foreach ($g in @($l.groups)) { Enter-E2eLock -Path $g -Owner $Owner -RetrySeconds $RetrySeconds -MaxMinutes $MaxMinutes; $Held.Add($g) }
+            continue
+        }
+        $deadline = [DateTime]::UtcNow.AddMinutes($MaxMinutes)
+        $said = $null
+        while ($true) {
+            Enter-E2eLock -Path $l.lock -Owner "$Owner (group $($l.group))" -RetrySeconds $RetrySeconds -MaxMinutes $MaxMinutes
+            # A lock file that exists but is still empty is a holder between creating and writing it: held.
+            $machine = Get-Content -LiteralPath $l.machineLock -Raw -ErrorAction SilentlyContinue
+            if (-not (Test-Path -LiteralPath $l.machineLock) -or "$machine" -match '(?m)^groups: ') { $Held.Add($l.lock); break }
+            Exit-E2eLock $l.lock
+            if ([DateTime]::UtcNow -ge $deadline) { throw "$($l.machineLock) is still held after $MaxMinutes min: $machine" }
+            if ($machine -ne $said) { Write-Host "waiting for $($l.machineLock) (the whole machine: $("$machine".Trim()))"; $said = $machine }
+            Start-Sleep -Seconds $RetrySeconds
+        }
+    }
+}
 
 function Get-E2eBridgeRuleScript {
     <#
@@ -237,44 +283,74 @@ function Test-E2eRemotePreflight {
     game copy is made first (Get-E2eGameCopyScript); each instance's ports (I4) and the hub's link port must be free.
     #>
     param([Parameter(Mandatory)][hashtable]$Matrix, [Parameter(Mandatory)][System.Collections.IDictionary]$Plan)
-    $first = $true
-    foreach ($inst in @($Plan.instances | Where-Object { $_['remote'] })) {
-        $r = $inst.remote
-        if ($Plan.transport -ne 'hub') { Set-E2eRemoteBridgeRule -Ssh $r.ssh -Bin $r.bin -Index $inst.index }
-        $problems = @()
-        if ($r['gameSource']) {
-            $ic = $Matrix.machines[$r.machine].instances
-            $copy = Invoke-E2eRemote $r.ssh (Get-E2eGameCopyScript -Source $r.gameSource -GameDir $r.gameDir -Links @($ic.links) -Files @($ic.files))
-            $problems += @($copy | Where-Object { $_ -like 'problem *' } | ForEach-Object { "$($r.machine): $($_.Substring(8))" })
-            $copy | Where-Object { $_ -like 'copy made *' } | ForEach-Object { Write-Host "$($r.machine): instance $($inst.index): $_ (from $($r.gameSource))" }
+    $remotes = @($Plan.instances | Where-Object { $_['remote'] })
+    foreach ($inst in $remotes) {
+        if ($Plan.transport -ne 'hub') { Set-E2eRemoteBridgeRule -Ssh $inst.remote.ssh -Bin $inst.remote.bin -Index $inst.remote.slot }
+    }
+    # One round trip per machine (it was two per game): every game's copy and checks, each line tagged 'I<n> '.
+    $problems = @()
+    foreach ($g in @($remotes | Group-Object { $_.remote.ssh })) {
+        $first = $g.Group[0].remote
+        $text = (@($g.Group | ForEach-Object { Get-E2ePreflightScript -Matrix $Matrix -Plan $Plan -Instance $_ -First:($_ -eq $g.Group[0]) }) -join "`n")
+        $lines = @(Invoke-E2eRemote $first.ssh $text)
+        foreach ($inst in $g.Group) {
+            $r = $inst.remote
+            $out = @($lines | Where-Object { $_.StartsWith("I$($inst.index) ") } | ForEach-Object { $_.Substring("I$($inst.index) ".Length) })
+            $problems += @($out | Where-Object { $_ -like 'problem *' } | ForEach-Object { "$($r.machine): $($_.Substring(8))" })
+            $out | Where-Object { $_ -like 'copy made *' } | ForEach-Object { Write-Host "$($r.machine): instance $($inst.index): $_ (from $($r.gameSource))" }
+            $exe = Join-Path $r.gameDir 'SFTK.exe'
+            $sha = $out | Where-Object { $_ -like 'sha *' } | ForEach-Object { $_.Substring(4) }
+            if ($out -like 'missing *') { $problems += "$($r.machine): $exe not found" }
+            elseif ($sha -ne $Matrix.game.sha256) { $problems += "$($r.machine): $exe is sha256 $sha, not $($Matrix.game.build) ($($Matrix.game.sha256))" }
+            $running = $out | Where-Object { $_ -like 'running *' }
+            if ($running) { $problems += "$($r.machine): SFTK is already running ($running)" }
+            $busy = $out | Where-Object { $_ -like 'busy *' }
+            if ($busy) { $problems += "$($r.machine): ports in use: $($busy.Substring(5))" }
+            # U20: the Community build needs no Steam (no steam_api import); each run still says whether it ran there.
+            $steam = $out | Where-Object { $_ -like 'steam *' } | Select-Object -First 1
+            if ($steam) { Write-Host "$($r.machine): steam running: $($steam.Substring(6))" }
         }
-        $exe = Join-Path $r.gameDir 'SFTK.exe'
-        $ports = @($inst.portBase..($inst.portBase + 15))
-        if ($first -and $Plan.hub -and $Plan.hub['remote']) { $ports += $Plan.hub.link }
-        $out = Invoke-E2eRemote $r.ssh @"
+    }
+    if ($problems) { throw "preflight failed:`n  " + ($problems -join "`n  ") }
+}
+
+function Get-E2ePreflightScript {
+    <#
+    One game's part of Test-E2eRemotePreflight's round trip, every line it prints tagged 'I<index> ': its game copy made or
+    checked (Get-E2eGameCopyScript), then its exe's sha, an SFTK already running, its ports (and with -First the hub's
+    link) in use, and with -First whether Steam runs. A group run (plan.group) only minds an SFTK started from its own
+    copy: the other group's games run beside it by design. A whole-machine run minds any SFTK.
+    #>
+    param([Parameter(Mandatory)][hashtable]$Matrix, [Parameter(Mandatory)][System.Collections.IDictionary]$Plan,
+        [Parameter(Mandatory)][System.Collections.IDictionary]$Instance, [switch]$First)
+    $r = $Instance.remote
+    $copy = ''
+    if ($r['gameSource']) {
+        $ic = $Matrix.machines[$r.machine].instances
+        $copy = Get-E2eGameCopyScript -Source $r.gameSource -GameDir $r.gameDir -Links @($ic.links) -Files @($ic.files)
+    }
+    $exe = Join-Path $r.gameDir 'SFTK.exe'
+    $ports = @($Instance.portBase..($Instance.portBase + 15))
+    if ($First -and $Plan.hub -and $Plan.hub['remote']) { $ports += $Plan.hub.link }
+    $running = if ($Plan['group']) {
+        "@(Get-CimInstance Win32_Process -Filter `"Name='SFTK.exe'`" | Where-Object ExecutablePath -EQ `$exe | ForEach-Object ProcessId)"
+    } else { '@(Get-Process SFTK -ErrorAction SilentlyContinue | ForEach-Object Id)' }
+    @"
+& {
+$copy
+} | ForEach-Object { 'I$($Instance.index) ' + `$_ }
+& {
 `$exe = $(ConvertTo-E2eLiteral $exe)
 if (-not (Test-Path -LiteralPath `$exe)) { "missing `$exe" } else { "sha " + (Get-FileHash -LiteralPath `$exe).Hash.ToLowerInvariant() }
-`$running = @(Get-Process SFTK -ErrorAction SilentlyContinue)
-if (`$running) { "running " + (`$running.Id -join ',') }
+`$running = $running
+if (`$running) { "running " + (`$running -join ',') }
 `$ports = @($($ports -join ', '))
 `$busy = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { `$_.LocalPort -in `$ports } | ForEach-Object LocalPort) +
     @(Get-NetUDPEndpoint -ErrorAction SilentlyContinue | Where-Object { `$_.LocalPort -in `$ports } | ForEach-Object LocalPort)
 if (`$busy) { "busy " + ((`$busy | Sort-Object -Unique) -join ',') }
-"steam " + [bool](Get-Process steam -ErrorAction SilentlyContinue)
+$(if ($First) { '"steam " + [bool](Get-Process steam -ErrorAction SilentlyContinue)' })
+} | ForEach-Object { 'I$($Instance.index) ' + `$_ }
 "@
-        $sha = $out | Where-Object { $_ -like 'sha *' } | ForEach-Object { $_.Substring(4) }
-        if ($out -like 'missing *') { $problems += "$($r.machine): $exe not found" }
-        elseif ($sha -ne $Matrix.game.sha256) { $problems += "$($r.machine): $exe is sha256 $sha, not $($Matrix.game.build) ($($Matrix.game.sha256))" }
-        $running = $out | Where-Object { $_ -like 'running *' }
-        if ($running) { $problems += "$($r.machine): SFTK is already running ($running)" }
-        $busy = $out | Where-Object { $_ -like 'busy *' }
-        if ($busy) { $problems += "$($r.machine): ports in use: $($busy.Substring(5))" }
-        # U20: the Community build needs no Steam (no steam_api import); each run still says whether it ran there.
-        $steam = $out | Where-Object { $_ -like 'steam *' } | Select-Object -First 1
-        if ($first -and $steam) { Write-Host "$($r.machine): steam running: $($steam.Substring(6))" }
-        $first = $false
-        if ($problems) { throw "preflight failed:`n  " + ($problems -join "`n  ") }
-    }
 }
 
 function Publish-E2eRemote {
@@ -284,11 +360,97 @@ function Publish-E2eRemote {
     the save seed (Resolve-E2eSaveSeed) as its Documents folder (<data>\documents).
     #>
     param([Parameter(Mandatory)][System.Collections.IDictionary]$Plan, [Parameter(Mandatory)][string]$Run, [string]$SaveSeed)
-    foreach ($inst in @($Plan.instances | Where-Object { $_['remote'] })) {
+    # Per machine, everything in one tar: one ssh call, one scp and one more call, where game by game took eight calls
+    # each (about 12 s a game). Game by game stays as the way back when that fails.
+    foreach ($g in @($Plan.instances | Where-Object { $_['remote'] } | Group-Object { $_.remote.ssh })) {
+        try { Publish-E2eRemoteTar -Plan $Plan -Run $Run -SaveSeed $SaveSeed -Instances @($g.Group) }
+        catch {
+            Write-Host "$($g.Group[0].remote.machine): the one-tar copy failed ($($_.Exception.Message)); copying game by game"
+            Publish-E2eRemoteEach -Plan $Plan -Run $Run -SaveSeed $SaveSeed -Instances @($g.Group)
+        }
+    }
+}
+
+function Get-E2ePublishScript {
+    <#
+    The remote half of Publish-E2eRemoteTar, after the tar is in the run folder: unpacks it beside itself, then per game
+    moves its bin\ into its fixed package folder (emptied first, a bridge left running from it stopped: as
+    Publish-E2eRemoteEach), its tools\ to <run>\i<n>\tools and its documents\ to <data>\documents. Prints 'publish ok', or
+    'publish failed <why>'.
+    #>
+    param([Parameter(Mandatory)][string]$Tar, [Parameter(Mandatory)][object[]]$Instances)
+    $parts = foreach ($inst in $Instances) {
+        $r = $inst.remote
+        $binGlob = ConvertTo-E2eLiteral ([WildcardPattern]::Escape($r.bin.TrimEnd('\')) + '\*')
+        @"
+`$from = Join-Path `$stage 'i$($inst.index)'
+`$bin = $(ConvertTo-E2eLiteral $r.bin)
+Get-Process sfxt-bridge -ErrorAction SilentlyContinue | Where-Object Path -like $binGlob | Stop-Process -Force
+if (Test-Path -LiteralPath `$bin) { Get-ChildItem -LiteralPath `$bin -Force | Remove-Item -Recurse -Force -ErrorAction Stop }
+New-Item -ItemType Directory -Force `$bin, $(ConvertTo-E2eLiteral $r.data), (Split-Path $(ConvertTo-E2eLiteral $r.tools)) | Out-Null
+Get-ChildItem -LiteralPath (Join-Path `$from 'bin') -Force | Move-Item -Destination `$bin -Force
+Move-Item -LiteralPath (Join-Path `$from 'tools') -Destination $(ConvertTo-E2eLiteral $r.tools) -Force
+if (Test-Path -LiteralPath (Join-Path `$from 'documents')) { Move-Item -LiteralPath (Join-Path `$from 'documents') -Destination (Join-Path $(ConvertTo-E2eLiteral $r.data) 'documents') -Force }
+"@
+    }
+    @"
+`$ErrorActionPreference = 'Stop'
+`$tar = $(ConvertTo-E2eLiteral $Tar)
+`$stage = `$tar + '.d'
+try {
+    New-Item -ItemType Directory -Force `$stage | Out-Null
+    & tar.exe -xf `$tar -C `$stage 2>&1 | Out-Null
+    if (`$LASTEXITCODE) { throw "untar exit `$LASTEXITCODE" }
+$($parts -join "`n")
+    'publish ok'
+} catch {
+    'publish failed ' + `$_.Exception.Message
+} finally {
+    Remove-Item -LiteralPath `$tar, `$stage -Recurse -Force -ErrorAction SilentlyContinue
+}
+"@
+}
+
+function Publish-E2eRemoteTar {
+    <# Publish-E2eRemote for one machine's games as one tar (Get-E2ePublishScript); throws when any part fails. #>
+    param([Parameter(Mandatory)][System.Collections.IDictionary]$Plan, [Parameter(Mandatory)][string]$Run, [string]$SaveSeed,
+        [Parameter(Mandatory)][object[]]$Instances)
+    $r0 = $Instances[0].remote
+    $stage = Join-Path ([IO.Path]::GetTempPath()) ('e2e-pub-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    $tarName = 'publish-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.tar'
+    $localTar = "$stage.tar"
+    try {
+        foreach ($inst in $Instances) {
+            $dir = (New-Item -ItemType Directory -Force (Join-Path $stage "i$($inst.index)")).FullName
+            Copy-Item -LiteralPath (Join-Path $Run "i$($inst.index)\bin") -Destination (Join-Path $dir 'bin') -Recurse
+            $tools = New-Item -ItemType Directory -Force (Join-Path $dir 'tools')
+            Copy-Item (Join-Path $PSScriptRoot 'GameWindow.psm1'), (Join-Path $PSScriptRoot 'ShotAgent.ps1'), (Join-Path $PSScriptRoot 'Stop-E2eBridge.ps1'), (Join-Path $PSScriptRoot 'HubRun.ps1') $tools.FullName
+            if ($SaveSeed) { Copy-E2eSaveSeed -Seed $SaveSeed -Data $dir }
+            if ($Plan['windowedConfig']) { Copy-E2eWindowedConfig -Config $Plan.windowedConfig -Data $dir }
+        }
+        & tar.exe -cf $localTar -C $stage . 2>&1 | Out-Null
+        if ($LASTEXITCODE) { throw "tar exit $LASTEXITCODE" }
+        $remoteTar = Join-Path $r0.run $tarName
+        [void](Invoke-E2eRemote $r0.ssh "New-Item -ItemType Directory -Force $(ConvertTo-E2eLiteral $r0.run) | Out-Null")
+        $out = & wsl @script:Scp (ConvertTo-E2eWslPath $localTar) "$($r0.ssh):$($remoteTar -replace '\\', '/')" 2>&1
+        if ($LASTEXITCODE) { throw "scp: $(($out -join ' ') -replace "`0", '')" }
+        $reply = Invoke-E2eRemote $r0.ssh (Get-E2ePublishScript -Tar $remoteTar -Instances $Instances)
+        if ($reply -notcontains 'publish ok') { throw (($reply | Where-Object { $_ -like 'publish failed*' }) -join ' ') }
+    } finally {
+        Remove-Item -LiteralPath $stage, $localTar -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Publish-E2eRemoteEach {
+    <# Publish-E2eRemote game by game: several scp and ssh calls per game (the way it was; the fallback now). #>
+    param([Parameter(Mandatory)][System.Collections.IDictionary]$Plan, [Parameter(Mandatory)][string]$Run, [string]$SaveSeed,
+        [Parameter(Mandatory)][object[]]$Instances)
+    foreach ($inst in $Instances) {
         $r = $inst.remote
         # The bin folder is fixed across runs (the firewall rule names it): emptied first, so no file of an older
         # package stays beside this one. A bridge left running from it (an earlier run that died) is stopped first;
-        # testpc.lock keeps every other run off this folder, so only this harness's own processes match. A file
+        # the lock this run holds (the machine's, or its group's: the folder is its slot's) keeps every other run off
+        # this folder, so only this harness's own processes match. A file
         # that still cannot be removed throws here, not later in scp.
         $bin = ConvertTo-E2eLiteral $r.bin
         $binGlob = ConvertTo-E2eLiteral ([WildcardPattern]::Escape($r.bin.TrimEnd('\')) + '\*')
@@ -316,7 +478,8 @@ function Publish-E2eRemote {
 # What DEV knows of one instance on another machine.
 class E2eRemoteInstance {
     [int]$Index
-    [System.Collections.IDictionary]$Remote   # the plan's remote block: machine, ssh, user, run, bin, data, tools, gameDir
+    [int]$Slot                  # its place on the machine (remote.slot): task names SfxtE2e<slot>, SfxtE2eShot<slot>, ...
+    [System.Collections.IDictionary]$Remote   # the plan's remote block: machine, ssh, user, run, bin, data, tools, gameDir, slot
     [hashtable]$Offsets = @{}   # log file -> bytes mirrored so far
     [bool]$Launched
     [int]$LauncherPid
@@ -337,7 +500,10 @@ class E2eTwoPcIo : E2eLiveIo {
 
     E2eTwoPcIo([string]$run, [System.Collections.IDictionary]$plan, [string]$gameDir, [string]$startMode) : base($run, $plan, $gameDir, $startMode) {
         foreach ($p in $plan.instances) {
-            if ($p['remote']) { $this.Remote[[int]$p.index] = [E2eRemoteInstance]@{ Index = $p.index; Remote = $p.remote } }
+            if ($p['remote']) {
+                $slot = if ($null -ne $p.remote['slot']) { [int]$p.remote.slot } else { [int]$p.index }
+                $this.Remote[[int]$p.index] = [E2eRemoteInstance]@{ Index = $p.index; Slot = $slot; Remote = $p.remote }
+            }
         }
     }
 
@@ -496,8 +662,8 @@ elseif (-not (Test-Path -LiteralPath (Join-Path `$queue 'tile.req'))) {
 `$principal = New-ScheduledTaskPrincipal -UserId $(ConvertTo-E2eLiteral $r.Remote.user) -LogonType Interactive
 $($this.ShotAgentScript($r))
 `$action = New-ScheduledTaskAction -Execute (Join-Path `$bin 'run.cmd')
-Register-ScheduledTask -TaskName 'SfxtE2e$i' -Action `$action -Principal `$principal -Force | Out-Null
-Start-ScheduledTask -TaskName 'SfxtE2e$i'
+Register-ScheduledTask -TaskName 'SfxtE2e$($r.Slot)' -Action `$action -Principal `$principal -Force | Out-Null
+Start-ScheduledTask -TaskName 'SfxtE2e$($r.Slot)'
 `$deadline = (Get-Date).AddSeconds($script:TaskStartSeconds)
 while ((Get-Date) -lt `$deadline) {
     `$p = Get-CimInstance Win32_Process -Filter "Name='sfxt-ember-launcher.exe'" | Where-Object ExecutablePath -EQ $(ConvertTo-E2eLiteral $launcher) | Select-Object -First 1
@@ -507,8 +673,8 @@ while ((Get-Date) -lt `$deadline) {
 "not started"
 "@)
         $r.ShotAgent = $out -match 'shot agent up'
-        if ($out -match 'shot agent missing') { $this.Report("instance $i on $($r.Remote.machine): the shot agent did not start (task SfxtE2eShot$i); its shots will be missing") }
-        if ($out -notmatch '\bpid (\d+)') { throw "instance $i did not start on $($r.Remote.machine) through the scheduled task SfxtE2e$i" }
+        if ($out -match 'shot agent missing') { $this.Report("instance $i on $($r.Remote.machine): the shot agent did not start (task SfxtE2eShot$($r.Slot)); its shots will be missing") }
+        if ($out -notmatch '\bpid (\d+)') { throw "instance $i did not start on $($r.Remote.machine) through the scheduled task SfxtE2e$($r.Slot)" }
         $r.LauncherPid = [int]$Matches[1]
         $r.Launched = $true
         $r.Alive = $true
@@ -546,7 +712,7 @@ while ((Get-Date) -lt `$deadline) {
         # A hub run's games spawn no bridge: the hub prints the STATS (StopHub).
         foreach ($r in @($this.Remote.Values | Where-Object { $this.Plan.transport -ne 'hub' })) {
             if (-not $r.Launched -or $r.Killed -or -not $r.Alive -or -not $r.GamePid) { continue }
-            $text = Get-E2eBridgeStopScript -Index $r.Index -Helper (Join-Path $r.Remote.tools 'Stop-E2eBridge.ps1') -GamePid $r.GamePid -Data $r.Remote.data -User $r.Remote.user
+            $text = Get-E2eBridgeStopScript -Index $r.Slot -Helper (Join-Path $r.Remote.tools 'Stop-E2eBridge.ps1') -GamePid $r.GamePid -Data $r.Remote.data -User $r.Remote.user
             try {
                 foreach ($l in @($this.RunRemote($r, $text) -split "`r?`n" | Where-Object { $_ })) { $this.Report("instance $($r.Index) on $($r.Remote.machine): $l") }
             } catch { $this.Report("instance $($r.Index) on $($r.Remote.machine): the bridge stop failed: $($_.Exception.Message)") }
@@ -562,6 +728,9 @@ while ((Get-Date) -lt `$deadline) {
 
     # --- the hub on the games' machine (plan.hub.remote: every game of the run is there) ---
 
+    # The hub's scheduled task: SfxtE2eHub, or SfxtE2eHub-<group> for a group run (plan.hub.remote.task).
+    [string] HubTask() { $t = $this.Plan.hub.remote['task']; if ($t) { return [string]$t } else { return 'SfxtE2eHub' } }
+
     # Starts HubRun.ps1 in that machine's console session as the task SfxtE2eHub (an ssh session's processes end with
     # it), with the hub's words in hub.args.json beside its log, and waits for its LINK line.
     [void] StartHub() {
@@ -576,8 +745,8 @@ Remove-Item -LiteralPath `$log, "`$log.stop", "`$log.run" -Force -ErrorAction Si
 [IO.File]::WriteAllText("`$log.args", $(ConvertTo-E2eLiteral $words))
 `$principal = New-ScheduledTaskPrincipal -UserId $(ConvertTo-E2eLiteral $h.user) -LogonType Interactive
 `$action = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument $(ConvertTo-E2eLiteral $runArgs)
-Register-ScheduledTask -TaskName 'SfxtE2eHub' -Action `$action -Principal `$principal -Force | Out-Null
-Start-ScheduledTask -TaskName 'SfxtE2eHub'
+Register-ScheduledTask -TaskName $(ConvertTo-E2eLiteral $this.HubTask()) -Action `$action -Principal `$principal -Force | Out-Null
+Start-ScheduledTask -TaskName $(ConvertTo-E2eLiteral $this.HubTask())
 `$until = (Get-Date).AddSeconds(20)
 while ((Get-Date) -lt `$until) {
     `$link = Get-Content -LiteralPath `$log -ErrorAction SilentlyContinue | Where-Object { `$_ -like 'LINK *' } | Select-Object -First 1
@@ -607,7 +776,7 @@ Get-Content -LiteralPath "`$log.run" -ErrorAction SilentlyContinue
             foreach ($l in $out) { $this.Report("hub on $($h.machine): $l") }
             $this.HubUp = $false
         }
-        [void](Invoke-E2eRemote $h.ssh "Unregister-ScheduledTask -TaskName 'SfxtE2eHub' -Confirm:`$false -ErrorAction SilentlyContinue")
+        [void](Invoke-E2eRemote $h.ssh "Unregister-ScheduledTask -TaskName $(ConvertTo-E2eLiteral $this.HubTask()) -Confirm:`$false -ErrorAction SilentlyContinue")
         foreach ($name in 'hub.log', 'hub.log.run') {
             $path = Join-Path (Split-Path $h.log) $name
             $o = & wsl @script:Scp -p "$($h.ssh):$($path -replace '\\', '/')" "$(ConvertTo-E2eWslPath $this.Run)/" 2>&1
@@ -642,7 +811,7 @@ if (Test-Path -LiteralPath `$queue) {
     # back with the data. Prints 'shot agent up' or 'shot agent missing'; the launch goes on either way (a picture
     # never fails a run).
     [string] ShotAgentScript([E2eRemoteInstance]$r) {
-        $i = $r.Index
+        $i = $r.Slot
         return @"
 `$queue = $(ConvertTo-E2eLiteral $this.ShotQueue($r))
 New-Item -ItemType Directory -Force `$queue | Out-Null
@@ -717,6 +886,101 @@ function Remove-E2eRemoteRun {
     }
 }
 
+function Get-E2eEndScript {
+    <#
+    The remote half of Complete-E2eRemoteTar for one machine's games, in the order the per-game end keeps: every game
+    closed (only the pids the run started), every shot agent asked to stop (3 s for all, then ended), the hub asked to
+    leave when it runs there (-Hub; HubRun.ps1 makes it print STATS), the run's scheduled tasks removed, the crash
+    dumps of its pids named ('dump I<n> <file>'), its tools folders and the hub's control files removed, and the run
+    folder packed beside itself as -Tar. Prints 'hub <line>' for HubRun.ps1's lines and 'end ok' or 'end failed <why>'.
+    #>
+    param([Parameter(Mandatory)][E2eTwoPcIo]$Io, [Parameter(Mandatory)][object[]]$Remotes, [Parameter(Mandatory)][string]$Tar, [switch]$Hub)
+    $run = $Remotes[0].Remote.run
+    $pids = @($Remotes | ForEach-Object { $_.GamePid; $_.LauncherPid } | Where-Object { $_ })
+    $queues = ($Remotes | ForEach-Object { ConvertTo-E2eLiteral $Io.ShotQueue($_) }) -join ', '
+    $tasks = @($Remotes | ForEach-Object { "SfxtE2e$($_.Slot)", "SfxtE2eShot$($_.Slot)", "SfxtE2eStop$($_.Slot)" })
+    if ($Hub) { $tasks += $Io.HubTask() }
+    $dumps = foreach ($r in $Remotes) {
+        $names = @($r.GamePid, $r.LauncherPid | Where-Object { $_ } | ForEach-Object { "'*.$_.dmp'" }) -join ', '
+        if ($names) { "foreach (`$p in @($names)) { `$found | Where-Object Name -like `$p | ForEach-Object { 'dump I$($r.Index) ' + `$_.Name } }" }
+    }
+    $hubPart = if ($Hub) {
+        @"
+`$log = $(ConvertTo-E2eLiteral $Io.Plan.hub.remote.log)
+Set-Content -LiteralPath "`$log.stop" -Value stop
+`$until = (Get-Date).AddSeconds(15)
+while ((Get-Date) -lt `$until -and -not ((Get-Content -LiteralPath "`$log.run" -ErrorAction SilentlyContinue) -match 'hub (exited|killed)')) { Start-Sleep -Milliseconds 200 }
+Get-Content -LiteralPath "`$log.run" -ErrorAction SilentlyContinue | ForEach-Object { 'hub ' + `$_ }
+Remove-Item -LiteralPath "`$log.stop", "`$log.args" -Force -ErrorAction SilentlyContinue
+"@
+    }
+    @"
+`$run = $(ConvertTo-E2eLiteral $run)
+`$tar = $(ConvertTo-E2eLiteral $Tar)
+try {
+$(if ($pids) { "    Stop-Process -Id $($pids -join ',') -Force -ErrorAction SilentlyContinue" })
+    `$agents = @(foreach (`$queue in @($queues)) {
+        if (-not (Test-Path -LiteralPath `$queue)) { continue }
+        Set-Content -LiteralPath (Join-Path `$queue 'stop') -Value stop
+        Get-Content -LiteralPath (Join-Path `$queue 'agent.pid') -ErrorAction SilentlyContinue
+    })
+    `$until = (Get-Date).AddSeconds(3)
+    while ((Get-Date) -lt `$until -and @(`$agents | Where-Object { Get-Process -Id `$_ -ErrorAction SilentlyContinue }).Count) { Start-Sleep -Milliseconds 100 }
+    foreach (`$a in `$agents) { Get-Process -Id `$a -ErrorAction SilentlyContinue | Where-Object ProcessName -EQ 'pwsh' | Stop-Process -Force -ErrorAction SilentlyContinue }
+$hubPart
+    foreach (`$task in @($(($tasks | ForEach-Object { ConvertTo-E2eLiteral $_ }) -join ', '))) { Unregister-ScheduledTask -TaskName `$task -Confirm:`$false -ErrorAction SilentlyContinue }
+    `$found = @(Get-ChildItem -LiteralPath (Join-Path `$env:LOCALAPPDATA 'CrashDumps') -Filter '*.dmp' -ErrorAction SilentlyContinue)
+$($dumps -join "`n")
+    Get-ChildItem -LiteralPath `$run -Directory -ErrorAction SilentlyContinue | ForEach-Object { Join-Path `$_.FullName 'tools' } |
+        Where-Object { Test-Path -LiteralPath `$_ } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+    & tar.exe -cf `$tar -C `$run . 2>&1 | Out-Null
+    if (`$LASTEXITCODE) { 'end failed tar exit ' + `$LASTEXITCODE } else { 'end ok' }
+} catch {
+    'end failed ' + `$_.Exception.Message
+}
+"@
+}
+
+function Complete-E2eRemoteTar {
+    <#
+    Ends one machine's games in three calls (Get-E2eEndScript, one scp of the run folder's tar, the run folder removed),
+    where game by game took six or more each: every i<n>\data comes back whole over its mirror, and hub.log with
+    hub.log.run into the run folder, as the per-game end brings them. Sets each entry's dumps. Throws when any part
+    fails; nothing it did then stands in the way of the per-game end (each step there is safe to repeat).
+    #>
+    param([Parameter(Mandatory)][E2eTwoPcIo]$Io, [Parameter(Mandatory)][object[]]$Remotes, [Parameter(Mandatory)][System.Collections.IDictionary]$Results)
+    $r0 = $Remotes[0].Remote
+    $hub = [bool]($Io.Plan.hub -and $Io.Plan.hub['remote'] -and $Io.Plan.hub.remote.ssh -eq $r0.ssh)
+    $tarName = 'end-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.tar'
+    $remoteTar = Join-Path (Split-Path $r0.run) "$(Split-Path $r0.run -Leaf)-$tarName"
+    $out = @(Invoke-E2eRemote $r0.ssh (Get-E2eEndScript -Io $Io -Remotes $Remotes -Tar $remoteTar -Hub:$hub))
+    foreach ($l in @($out | Where-Object { $_ -like 'hub *' })) { Write-Host "hub on $($r0.machine): $($l.Substring(4))" }
+    if ($out -notcontains 'end ok') { throw "end script: $((@($out | Where-Object { $_ -like 'end failed*' }) -join ' '))" }
+    # Asked to leave: the per-game end's StopHub (should the copy below fail) only removes its task and fetches its log.
+    if ($hub) { $Io.HubUp = $false }
+    $localTar = Join-Path $Io.Run $tarName
+    try {
+        $o = & wsl @script:Scp -p "$($r0.ssh):$($remoteTar -replace '\\', '/')" "$(ConvertTo-E2eWslPath $Io.Run)/" 2>&1
+        if ($LASTEXITCODE) { throw "scp: $(($o -join ' ') -replace "`0", '')" }
+        # Into the run folder as it is laid out there: i<n>\data over the mirrors, hub.log and hub.log.run beside them.
+        & tar.exe -xf $localTar -C $Io.Run 2>&1 | Out-Null
+        if ($LASTEXITCODE) { throw "untar exit $LASTEXITCODE" }
+    } catch {
+        # The per-game end takes over from the run folder, which is still there; the tar beside it is not its to remove.
+        try { [void](Invoke-E2eRemote $r0.ssh "Remove-Item -LiteralPath $(ConvertTo-E2eLiteral $remoteTar) -Force -ErrorAction SilentlyContinue") } catch { }
+        throw
+    } finally {
+        Remove-Item -LiteralPath $localTar -Force -ErrorAction SilentlyContinue
+    }
+    foreach ($r in $Remotes) {
+        $entry = $Results.instances | Where-Object { $_.index -eq $r.Index }
+        $remoteDumps = @($out | Where-Object { $_ -like "dump I$($r.Index) *" } | ForEach-Object { $_.Substring("dump I$($r.Index) ".Length) })
+        $entry.dumps = @(@(Get-ChildItem -LiteralPath $Io.Instances[$r.Index].Data -Recurse -Filter *.dmp -ErrorAction SilentlyContinue | ForEach-Object Name) + $remoteDumps)
+    }
+    try { [void](Invoke-E2eRemote $r0.ssh "Remove-Item -LiteralPath $(ConvertTo-E2eLiteral $r0.run), $(ConvertTo-E2eLiteral $remoteTar) -Recurse -Force -ErrorAction SilentlyContinue") }
+    catch { Write-Host "$($r0.machine): the run folder $($r0.run) stays: $($_.Exception.Message)" }
+}
+
 function Complete-E2eRemote {    <#
     Ends the remote instances after Complete-E2eRun: notes which exited on their own, closes every game first (unless
     -KeepRunning; so no game sees another leave while it is still judged), then per instance brings data\ back whole
@@ -727,16 +991,27 @@ function Complete-E2eRemote {    <#
     param([Parameter(Mandatory)][E2eTwoPcIo]$Io, [Parameter(Mandatory)][System.Collections.IDictionary]$Results, [switch]$KeepRunning)
     $remotes = @($Io.Remote.Values | Sort-Object Index)
     $problems = @{}
+    $synced = @{}
     foreach ($r in $remotes) {
         $entry = $Results.instances | Where-Object { $_.index -eq $r.Index }
-        # A mirror that no longer answers still leaves the game to close and the task to remove.
-        try { $Io.Sync($r, $true) } catch { $problems[$r.Index] = $_.Exception.Message }
+        # A mirror that no longer answers still leaves the game to close and the task to remove. One forced round trip
+        # per machine brings every game there (Sync batches them); the others' state is then at most half a period old.
+        try { $Io.Sync($r, -not $synced.ContainsKey($r.Remote.ssh)); $synced[$r.Remote.ssh] = $true } catch { $problems[$r.Index] = $_.Exception.Message }
         $entry.exitedEarly = $r.Launched -and -not $r.Alive -and -not $r.Killed
         $entry.exitDetail = if ($entry.exitedEarly) { "(on $($r.Remote.machine))" } else { '' }
         $entry.launcherPid = $r.LauncherPid
         $entry.gamePid = $r.GamePid
     }
     if (-not $KeepRunning) {
+        # Per machine first in one call (Complete-E2eRemoteTar); a machine where that fails ends game by game, as before.
+        $done = @{}
+        foreach ($g in @($remotes | Group-Object { $_.Remote.ssh })) {
+            try {
+                Complete-E2eRemoteTar -Io $Io -Remotes @($g.Group) -Results $Results
+                $done[$g.Name] = $true
+            } catch { Write-Host "$($g.Group[0].Remote.machine): the one-call end failed ($($_.Exception.Message)); ending game by game" }
+        }
+        $remotes = @($remotes | Where-Object { -not $done.ContainsKey($_.Remote.ssh) })
         foreach ($r in $remotes) { try { $Io.StopRemote($r) } catch { if (-not $problems[$r.Index]) { $problems[$r.Index] = $_.Exception.Message } } }
         foreach ($r in $remotes) {
             $entry = $Results.instances | Where-Object { $_.index -eq $r.Index }
@@ -759,14 +1034,14 @@ Get-ChildItem -LiteralPath (Join-Path `$env:LOCALAPPDATA 'CrashDumps') -Filter '
                     # The shot agent too, when the try above did not get to it.
                     [void](Invoke-E2eRemote $r.Remote.ssh @"
 $(if (-not $agentStopped) { $Io.StopShotAgentScript($r) })
-Unregister-ScheduledTask -TaskName 'SfxtE2e$($r.Index)' -Confirm:`$false -ErrorAction SilentlyContinue
-Unregister-ScheduledTask -TaskName 'SfxtE2eShot$($r.Index)' -Confirm:`$false -ErrorAction SilentlyContinue
-Unregister-ScheduledTask -TaskName 'SfxtE2eStop$($r.Index)' -Confirm:`$false -ErrorAction SilentlyContinue
+Unregister-ScheduledTask -TaskName 'SfxtE2e$($r.Slot)' -Confirm:`$false -ErrorAction SilentlyContinue
+Unregister-ScheduledTask -TaskName 'SfxtE2eShot$($r.Slot)' -Confirm:`$false -ErrorAction SilentlyContinue
+Unregister-ScheduledTask -TaskName 'SfxtE2eStop$($r.Slot)' -Confirm:`$false -ErrorAction SilentlyContinue
 "@)
                 } catch { if (-not $problems[$r.Index]) { $problems[$r.Index] = $_.Exception.Message } }
             }
         }
-        if ($Io.Plan.hub -and $Io.Plan.hub['remote']) {
+        if ($Io.Plan.hub -and $Io.Plan.hub['remote'] -and -not $done.ContainsKey($Io.Plan.hub.remote.ssh)) {
             try { $Io.StopHub() } catch { Write-Host "hub on $($Io.Plan.hub.remote.machine): $($_.Exception.Message)" }
         }
         # Each machine's run folder holds every instance's data there: removed once all of it is back.
@@ -775,6 +1050,7 @@ Unregister-ScheduledTask -TaskName 'SfxtE2eStop$($r.Index)' -Confirm:`$false -Er
             try { [void](Invoke-E2eRemote $r.Remote.ssh "Remove-Item -LiteralPath $(ConvertTo-E2eLiteral $r.Remote.run) -Recurse -Force -ErrorAction SilentlyContinue") }
             catch { Write-Host "$($r.Remote.machine): the run folder $($r.Remote.run) stays: $($_.Exception.Message)" }
         }
+        $remotes = @($Io.Remote.Values | Sort-Object Index)
     }
     foreach ($r in $remotes) {
         if (-not $problems[$r.Index]) { continue }
@@ -789,5 +1065,5 @@ Unregister-ScheduledTask -TaskName 'SfxtE2eStop$($r.Index)' -Confirm:`$false -Er
 }
 
 Export-ModuleMember -Function ConvertTo-E2eWslPath, Invoke-E2eRemote, Copy-E2eToRemote, Copy-E2eFromRemote, Copy-E2eFolderToRemote, Copy-E2eFolderFromRemote,
-    Enter-E2eLock, Exit-E2eLock, Get-E2eBridgeRuleScript, Set-E2eRemoteBridgeRule, Get-E2eGameCopyScript, Test-E2eRemotePreflight, Remove-E2eRemoteRun,
-    Publish-E2eRemote, Complete-E2eRemote
+    Enter-E2eLock, Exit-E2eLock, Enter-E2eMachineLocks, Set-E2eSshChannel, Get-E2eBridgeRuleScript, Set-E2eRemoteBridgeRule, Get-E2eGameCopyScript,
+    Test-E2eRemotePreflight, Get-E2ePreflightScript, Remove-E2eRemoteRun, Publish-E2eRemote, Get-E2ePublishScript, Get-E2eEndScript, Complete-E2eRemote
