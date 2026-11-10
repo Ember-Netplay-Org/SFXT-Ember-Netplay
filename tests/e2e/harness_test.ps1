@@ -620,6 +620,26 @@ Case 'plans: testpc-4 runs four games and the hub on the test PC, each game in i
     Assert-Throws { Resolve-E2ePlan -Matrix $m -Scenario 'testpc-4' -OutDir 'X:\e2e' -Stamp 's' } '*need bridges*'
 }
 
+Case 'game copies: the old compat stub is taken out of a copy, never out of the source (COMPAT, BUILD_PLAN D23)' {
+    $m = Read-E2eMatrix
+    $ic = $m.machines['testpc'].instances
+    Assert (@($ic.absent) -contains 'sfxt_xlive_compat.dll' -and -not (@($ic.files) -contains 'sfxt_xlive_compat.dll')) 'no copy gets the stub'
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) "sfxt-copy-$PID"
+    try {
+        $source = Join-Path $tmp 'source'; $copy = Join-Path $tmp 'copy'
+        New-Item -ItemType Directory -Force (Join-Path $source 'archive'), $copy | Out-Null
+        Set-Content (Join-Path $source 'SFTK.exe') 'exe'
+        Set-Content (Join-Path $source 'sfxt_xlive_compat.dll') 'stub'
+        Set-Content (Join-Path $copy 'sfxt_xlive_compat.dll') 'stub'   # an older copy made when the list had it
+        $out = & ([scriptblock]::Create((Get-E2eGameCopyScript -Source $source -GameDir $copy -Links 'archive' -Files 'SFTK.exe' -Absent @($ic.absent))))
+        Assert ($out -contains 'removed sfxt_xlive_compat.dll') "removed: $($out -join ' | ')"
+        Assert (-not (Test-Path (Join-Path $copy 'sfxt_xlive_compat.dll'))) 'gone from the copy'
+        Assert (Test-Path (Join-Path $source 'sfxt_xlive_compat.dll')) 'the source untouched'
+        Assert (Test-Path (Join-Path $copy 'SFTK.exe')) 'the copy made'
+        $again = & ([scriptblock]::Create((Get-E2eGameCopyScript -Source $source -GameDir $copy -Links 'archive' -Files 'SFTK.exe' -Absent @($ic.absent))))
+        Assert (($again -join ' ') -eq "copy kept $copy") "kept: $($again -join ' | ')"
+    } finally { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
+}
 Case 'testpc-4 mirror: one round trip brings every game''s state, tagged per instance' {
     $tmp = Join-Path ([IO.Path]::GetTempPath()) "sfxt-testpc4-$PID"
     try {

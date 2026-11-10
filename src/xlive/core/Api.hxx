@@ -1,7 +1,7 @@
-// Every ordinal Ember's xlive.dll answers itself (XLIVE_API §10 classes I and S, plus ordinal 8, D22), with the exact
-// Win32 parameter list, in the default calling convention. XC1 and XC2 implement them on Context::Current(); XD wraps
-// each in a __stdcall thunk whose parameter bytes are checked against the ordinal table (Ordinals.inc). The F
-// ordinals (40 since AUDIO) are .def forwarders to sfxt_xlive_compat.dll and never reach this code (D23).
+// Every ordinal of Ember's xlive.dll (XLIVE_API §10 classes I and S, plus ordinal 8, D22): all 114, with the exact
+// Win32 parameter list, in the default calling convention. XC1 and XC2 implement the online ones on Context::Current();
+// COMPAT the offline ones the compat stub answered until then (§10b, D23); XD wraps each in a __stdcall thunk whose
+// parameter bytes are checked against the ordinal table (Ordinals.inc). Nothing is forwarded to another DLL.
 //
 // Frozen (BUILD_PLAN §5): a change here needs a plan update. The owner of each group is named on it.
 #pragma once
@@ -128,5 +128,72 @@ HRESULT XLiveContentGetPath(DWORD dwUserIndex, XLIVE_CONTENT_INFO* pContentInfo,
 
 // --- XD: bring-up (§10, D24) ---
 HRESULT XLiveInitializeEx(XLIVE_INITIALIZE_INFO* pXii, DWORD dwTitleXLiveVersion);                    // 5297
+
+// --- COMPAT: the offline ordinals the compat stub answered before (§10b, D23), ApiProfile.cxx ---
+// Protected buffers (PBuffer.hxx): the DLC purchase flags and the content licence.
+HRESULT XLivePBufferAllocate(DWORD dwSize, XLIVE_PROTECTED_BUFFER** pxebBuffer);                      // 5016
+HRESULT XLivePBufferFree(XLIVE_PROTECTED_BUFFER* xebBuffer);                                           // 5017
+HRESULT XLivePBufferGetByte(XLIVE_PROTECTED_BUFFER* xebBuffer, DWORD dwOffset, BYTE* pucValue);        // 5018
+HRESULT XLivePBufferSetByte(XLIVE_PROTECTED_BUFFER* xebBuffer, DWORD dwOffset, BYTE ucValue);          // 5019
+HRESULT XLivePBufferGetDWORD(XLIVE_PROTECTED_BUFFER* xebBuffer, DWORD dwOffset, DWORD* pdwValue);      // 5020
+HRESULT XLivePBufferSetDWORD(XLIVE_PROTECTED_BUFFER* xebBuffer, DWORD dwOffset, DWORD dwValue);        // 5021
+HRESULT XLivePBufferGetByteArray(XLIVE_PROTECTED_BUFFER* xebBuffer, DWORD dwOffset, BYTE* pbValues,
+	DWORD dwSize);                                                                                     // 5294
+HRESULT XLivePBufferSetByteArray(XLIVE_PROTECTED_BUFFER* xebBuffer, DWORD dwOffset, const BYTE* pbValues,
+	DWORD dwSize);                                                                                     // 5295
+// Protected data: the save envelope's checksum (save.dat, LIST and the slot files; SAVES.md §1a).
+HRESULT XLiveProtectData(const BYTE* pabDataToProtect, DWORD dwSizeOfDataToProtect, BYTE* pabProtectedData,
+	DWORD* pdwSizeOfProtectedData, HANDLE hProtectedData);                                             // 5034
+HRESULT XLiveUnprotectData(const BYTE* pabProtectedData, DWORD dwSizeOfProtectedData, BYTE* pabData,
+	DWORD* pdwSizeOfData, HANDLE* phProtectedData);                                                    // 5035
+HRESULT XLiveCreateProtectedDataContext(XLIVE_PROTECTED_DATA_INFORMATION* pProtectedDataInfo,
+	HANDLE* phProtectedData);                                                                          // 5036
+HRESULT XLiveQueryProtectedDataInformation(HANDLE hProtectedData,
+	XLIVE_PROTECTED_DATA_INFORMATION* pProtectedDataInfo);                                             // 5037
+HRESULT XLiveCloseProtectedDataContext(HANDLE hProtectedData);                                        // 5038
+HRESULT XLiveProtectedVerifyFile(HANDLE hContentAccess, void* pvReserved, LPCWSTR pszFilePath);       // 5349
+// Profile settings: the region (C 0x7A86E0).
+DWORD XUserReadProfileSettings(DWORD dwTitleId, DWORD dwUserIndex, DWORD dwNumSettingIds, const DWORD* pdwSettingIds,
+	DWORD* pcbResults, XUSER_READ_PROFILE_SETTING_RESULT* pResults, PXOVERLAPPED pXOverlapped);        // 5331
+
+// --- COMPAT: offline LIVE services and the guide (§10b), ApiOffline.cxx: every one answers "not available" ---
+u_short XSocketNTOHS(u_short netshort);                                                               // 38
+u_short XSocketHTONS(u_short hostshort);                                                              // 40
+HRESULT XLiveRender();                                                                                // 5002
+HRESULT XLiveUninitialize();                                                                          // 5003
+HRESULT XLiveOnResetDevice(void* pPresentParameters);                                                 // 5007
+HRESULT XHVCreateEngine(XHV_INIT_PARAMS* pParams, HANDLE* phWorkerThread, void** ppEngine);           // 5008
+BOOL XLivePreTranslateMessage(const MSG* pMsg);                                                       // 5030
+DWORD XShowMessagesUI(DWORD dwUserIndex);                                                             // 5206
+DWORD XShowGuideUI(DWORD dwUserIndex);                                                                // 5215
+DWORD XShowKeyboardUI(DWORD dwUserIndex, DWORD dwFlags, LPCWSTR wseDefaultText, LPCWSTR wszTitleText,
+	LPCWSTR wszDescriptionText, LPWSTR wszResultText, DWORD cchResultText, PXOVERLAPPED pOverlapped);  // 5216
+DWORD XShowGamerCardUI(DWORD dwUserIndex, XUID XuidPlayer);                                           // 5252
+DWORD XShowSigninUI(DWORD cPanes, DWORD dwFlags);                                                     // 5260
+DWORD XUserAreUsersFriends(DWORD dwUserIndex, const XUID* pXuids, DWORD dwXuidCount, BOOL* pfResult,
+	PXOVERLAPPED pOverlapped);                                                                         // 5264
+DWORD XShowFriendsUI(DWORD dwUserIndex);                                                              // 5275
+DWORD XUserWriteAchievements(DWORD dwNumAchievements, const XUSER_ACHIEVEMENT* pAchievements,
+	PXOVERLAPPED pOverlapped);                                                                         // 5278
+DWORD XUserCreateAchievementEnumerator(DWORD dwTitleId, DWORD dwUserIndex, XUID xuid, DWORD dwDetailFlags,
+	DWORD dwStartingIndex, DWORD cItem, DWORD* pcbBuffer, HANDLE* ph);                                 // 5280
+DWORD XUserReadStats(DWORD dwTitleId, DWORD dwNumXuids, const XUID* pXuids, DWORD dwNumStatsSpecs,
+	const XUSER_STATS_SPEC* pSpecs, DWORD* pcbResults, XUSER_STATS_READ_RESULTS* pResults,
+	PXOVERLAPPED pOverlapped);                                                                         // 5281
+DWORD XUserCreateStatsEnumeratorByRank(DWORD dwTitleId, DWORD dwRankStart, DWORD dwNumRows, DWORD dwNumStatsSpecs,
+	const XUSER_STATS_SPEC* pSpecs, DWORD* pcbBuffer, HANDLE* ph);                                     // 5284
+DWORD XUserCreateStatsEnumeratorByXuid(DWORD dwTitleId, XUID XuidPivot, DWORD dwNumRows, DWORD dwNumStatsSpecs,
+	const XUSER_STATS_SPEC* pSpecs, DWORD* pcbBuffer, HANDLE* ph);                                     // 5286
+DWORD XFriendsCreateEnumerator(DWORD dwUserIndex, DWORD dwStartingIndex, DWORD dwFriendsToReturn, DWORD* pcbBuffer,
+	HANDLE* ph);                                                                                       // 5312
+DWORD XUserMuteListQuery(DWORD dwUserIndex, XUID XuidRemoteTalker, BOOL* pfOnMuteList);               // 5314
+DWORD XShowMarketplaceUI(DWORD dwUserIndex, DWORD dwEntryPoint, ULONGLONG qwOfferID,
+	DWORD dwContentCategories);                                                                        // 5365
+DWORD XContentGetMarketplaceCounts(DWORD dwUserIndex, DWORD dwContentCategories, DWORD cbResults,
+	XOFFERING_CONTENTAVAILABLE_RESULT* pResults, PXOVERLAPPED pOverlapped);                            // 5367
+DWORD XMarketplaceCreateOfferEnumerator(DWORD dwUserIndex, DWORD dwOfferType, DWORD dwContentCategories,
+	DWORD cItem, DWORD* pcbBuffer, HANDLE* phEnum);                                                    // 5372
+DWORD XMarketplaceCreateOfferEnumeratorByOffering(DWORD dwUserIndex, DWORD cItem, const ULONGLONG* pqwNumOffers,
+	WORD cOfferIDs, DWORD* pcbBuffer, HANDLE* phEnum);                                                 // 5376
 
 } // namespace xlive::api

@@ -3,6 +3,7 @@
 #include "Content.hxx"
 #include "Context.hxx"
 #include "Overlapped.hxx"
+#include "PBuffer.hxx"
 
 #include <windows.h>
 
@@ -143,6 +144,14 @@ std::wstring InstalledContentRoot() {
 	dir.resize(dir.find_last_of(L"\\/") == std::wstring::npos ? 0 : dir.find_last_of(L"\\/"));
 	wchar_t title[16];
 	std::swprintf(title, std::size(title), L"%08X", kTitleId);
+	// SFXT_DLC_DIR (the drop-in's and the launcher's <Ember folder>\dlc, I11) when it holds this title's packs; else the
+	// install's XLiveLessNess\dlc, where the Community release keeps them.
+	wchar_t env[MAX_PATH];
+	const DWORD e = GetEnvironmentVariableW(L"SFXT_DLC_DIR", env, MAX_PATH);
+	if (e && e < MAX_PATH) {
+		const std::wstring chosen = std::wstring(env, e) + L"\\" + title;
+		if (GetFileAttributesW(chosen.c_str()) != INVALID_FILE_ATTRIBUTES) return chosen;
+	}
 	return dir + L"\\XLiveLessNess\\dlc\\" + title;
 }
 
@@ -155,11 +164,6 @@ void ContentStore::SetRoot(const std::wstring& dlcRoot) {
 	std::lock_guard<std::mutex> hold(lock_);
 	root_ = dlcRoot;
 	loaded_ = false;
-}
-
-void ContentStore::SetPBufferWriter(PBufferSetDwordFn writer) {
-	std::lock_guard<std::mutex> hold(lock_);
-	writer_ = writer;
 }
 
 HANDLE ContentStore::NewHandleLocked(HANDLE* dup) {
@@ -265,11 +269,13 @@ HRESULT ContentStore::CreateAccessHandle(const XLIVE_CONTENT_INFO* info, DWORD l
 	const ContentPackage* package = info ? FindLocked(*info) : nullptr;
 	if (!info || !phAccess) hr = E_INVALIDARG;
 	else if (!package) hr = HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
-	else if (license && (licenseVersion != kLicenseInfoVersion || !writer_)) hr = E_INVALIDARG;
+	else if (license && licenseVersion != kLicenseInfoVersion) hr = E_INVALIDARG;
+	else if (DWORD size = 0; license && (!pbuffer::SizeOf(license, &size) || offset > size || size - offset < kLicenseInfoSize))
+		hr = E_INVALIDARG;   // not a buffer of XLivePBufferAllocate's, or too small for the licence
 	if (SUCCEEDED(hr) && license) {
-		// The compat stub's buffer is malloc'd, not zeroed: every field is written.
-		for (ULONG at = 0; at < kLicenseInfoSize && SUCCEEDED(hr); at += sizeof(DWORD))
-			hr = writer_(license, offset + at, at == kLicenseMaskOffset ? kLicenseMaskAll : 0);
+		// Every field, so the licence does not depend on what the buffer held.
+		for (ULONG at = 0; at < kLicenseInfoSize; at += sizeof(DWORD))
+			pbuffer::SetDword(license, offset + at, at == kLicenseMaskOffset ? kLicenseMaskAll : 0);
 	}
 	if (SUCCEEDED(hr)) {
 		PruneLocked();

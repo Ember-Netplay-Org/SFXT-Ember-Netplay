@@ -16,11 +16,12 @@
       "gameDir": "E:\\GAMES\\sfxt-bin\\game",
       "lock": "D:\\sfxt-re\\tmp\\testpc.lock",
       "instances": {
-        "comment": "Scenarios with several games on this machine (testpc-<n>) give instance n its own game copy, made from source on the first run (Test-E2eRemotePreflight; never written to source): the links are junctions to its folders, the files copies of its small root files, so each copy keeps its own logs and configs. The tile is each window's place on that desktop (x = column * width, y = row * height); the test PC's screen is 5120x1440.",
+        "comment": "Scenarios with several games on this machine (testpc-<n>) give instance n its own game copy, made from source on the first run (Test-E2eRemotePreflight; never written to source): the links are junctions to its folders, the files copies of its small root files, so each copy keeps its own logs and configs. absent: files a copy must not have, removed from the copy (never from source): Ember's xlive.dll answers every ordinal itself (BUILD_PLAN D23), so no copy keeps the old compat stub. The tile is each window's place on that desktop (x = column * width, y = row * height); the test PC's screen is 5120x1440.",
         "source": "F:\\Street Fighter X Tekken Rollback ALPHA\\Street Fighter X Tekken",
         "gameDir": "E:\\GAMES\\sfxt-bin\\inst{n}",
         "links": ["archive", "patch", "resource", "stream", "XLiveLessNess\\dlc"],
-        "files": ["SFTK.exe", "SFTK.exe.cfg", "SFTK.exe.cat", "default_input.ini", "GameuxInstallHelper.dll", "GDFSFTK.dll", "xlive.dll", "sfxt_xlive_compat.dll"],
+        "files": ["SFTK.exe", "SFTK.exe.cfg", "SFTK.exe.cat", "default_input.ini", "GameuxInstallHelper.dll", "GDFSFTK.dll", "xlive.dll"],
+        "absent": ["sfxt_xlive_compat.dll"],
         "tile": { "width": 1280, "height": 720, "columns": 2 }
       },
       "groups": {

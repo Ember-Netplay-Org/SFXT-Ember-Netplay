@@ -24,6 +24,7 @@
 // SfxtLauncher.exe [--game <folder>|<SFTK.exe>] [--patch-reference <folder>] [--no-patch] [--fast-boot on|off]
 #include <windows.h>
 #include <shellapi.h>
+#include <shlobj.h>
 
 #include <share.h>
 
@@ -31,6 +32,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -43,6 +45,8 @@
 #include "Version.hxx"
 #include "XliveRedirect.hxx"
 #include "FastBoot.hxx"
+#include "Documents.hxx"
+#include "FirstStart.hxx"
 #include "patch/Patch.hxx"
 
 namespace {
@@ -233,10 +237,10 @@ void NoteGameEnd(DWORD code) {
 	Log(L"crash: %hs: a note for the next start", text);
 }
 
-// Which xlive.dll the game gets: Ember's beside this launcher, or empty for the game folder's own. Ember's forwards
-// the offline ordinals to sfxt_xlive_compat.dll (BUILD_PLAN D23), which the loader looks for in the game's folder and
-// then on PATH (this folder is first on it); without it the game could not start, so it keeps its own.
-std::wstring ChooseXlive(const std::wstring& game, const std::wstring& self) {
+// Which xlive.dll the game gets: Ember's beside this launcher, or empty for the game folder's own. Ember's answers all
+// 114 ordinals itself and loads no other DLL (BUILD_PLAN D23, COMPAT), so the game folder needs nothing of ours and its
+// own xlive.dll (XLiveLessNess on the Community Fix) is never loaded. SFXT_XLIVE=game is the way back to it.
+std::wstring ChooseXlive(const std::wstring& self) {
 	if (!_wcsicmp(Environment(L"SFXT_XLIVE").c_str(), L"game")) {
 		Log(L"xlive: the game's own (SFXT_XLIVE=game)");
 		return {};
@@ -246,11 +250,34 @@ std::wstring ChooseXlive(const std::wstring& game, const std::wstring& self) {
 		Log(L"xlive: no xlive.dll beside the launcher; the game's own");
 		return {};
 	}
-	if (!Exists(game + L"\\sfxt_xlive_compat.dll") && !Exists(self + L"sfxt_xlive_compat.dll")) {
-		Log(L"xlive: sfxt_xlive_compat.dll is in neither the game's folder nor the launcher's; the game's own xlive.dll");
-		return {};
-	}
+	Log(L"xlive: Ember's, complete (all 114 ordinals; no compat stub, no XLiveLessNess)");
 	return ember;
+}
+
+// The player's save from before Ember's xlive (FirstStart.hxx CarryOverSource, SAVES.md §1b), copied once into the
+// folder the game now reads, so a Beta 1 or Community Fix player keeps their progress. In the Documents the game will
+// use (the instance's with SFXT_DOCUMENTS=instance, Documents.hxx, so an e2e seed can carry an XLiveLessNess folder),
+// only with the save patch's offline folder (not SFXT_SAVE_XUID=online), and only for Ember's xlive (XLiveLessNess
+// keeps reading its own folder).
+void CarryOverSave() {
+	if (!_wcsicmp(Environment(L"SFXT_SAVE_XUID").c_str(), L"online")) return;
+	std::wstring documents;
+	if (!_wcsicmp(Environment(L"SFXT_DOCUMENTS").c_str(), L"instance")) {
+		documents = sfxt::documents::Root(g_dataDir);
+	} else {
+		wchar_t personal[MAX_PATH]{};
+		if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_PERSONAL, nullptr, SHGFP_TYPE_CURRENT, personal))) documents = personal;
+	}
+	if (documents.empty()) return;
+	const std::filesystem::path from = sfxt::firststart::CarryOverSource(documents);
+	if (from.empty()) return;
+	std::error_code ec;
+	if (sfxt::firststart::CarryOverSave(documents, from, ec))
+		Log(L"save: the save in savedata\\%s copied to savedata\\%s (the game's folder with Ember's xlive; the original is kept)",
+			from.filename().c_str(), sfxt::firststart::kOfflineFolder);
+	else
+		Log(L"save: could not copy savedata\\%s to savedata\\%s (%hs)", from.filename().c_str(), sfxt::firststart::kOfflineFolder,
+			ec.message().c_str());
 }
 
 } // namespace
@@ -317,6 +344,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 	// Started by us, not by Steam: SteamAPI_Init finds the app this way.
 	SetEnvironmentVariableW(L"SteamAppId", kAppId);
 	SetEnvironmentVariableW(L"SteamGameId", kAppId);
+	// I11: the game's sidecar is this launcher's, so an xlive.dll in a drop-in folder (ember.ini beside it) loads none.
+	SetEnvironmentVariableW(L"SFXT_LAUNCHED", L"1");
+	// I11: the DLC packs in Ember's own dlc folder win over the install's XLiveLessNess\dlc (Content.cxx), unless set.
+	if (Environment(L"SFXT_DLC_DIR").empty()) SetEnvironmentVariableW(L"SFXT_DLC_DIR", (std::wstring(self) + L"dlc").c_str());
 	if (fastBoot) {
 		SetEnvironmentVariableA("SFXT_FAST_BOOT", fastBoot); // sfxt.env was read before the arguments
 		const std::wstring path = std::wstring(self) + L"sfxt.env"; // the same file, by its wide name
@@ -325,7 +356,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 		else Log(L"fast boot: could not write %s", path.c_str());
 	}
 
-	const std::wstring xlive = ChooseXlive(dir, self);
+	const std::wstring xlive = ChooseXlive(self);
+	if (!xlive.empty()) CarryOverSave();
 	std::wstring cmd = L"\"" + exe + L"\"";
 	STARTUPINFOW si{sizeof(si)};
 	PROCESS_INFORMATION pi{};

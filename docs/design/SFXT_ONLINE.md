@@ -47,8 +47,8 @@ SFTK.exe ── xlive.dll (Ember) ── sessions, XNADDRs, sockets ──┐
                                           sfxt-bridge (Iroh QUIC star, room)
 ```
 
-- **xlive.dll (Ember)**: implements the online ordinals itself and forwards the offline
-  ones (profile, storage, content) to the existing offline compat stub. Sessions map to
+- **xlive.dll (Ember)**: implements every ordinal itself, the offline ones (profile, storage,
+  content) too since COMPAT (no compat stub, no XLiveLessNess). Sessions map to
   Ember rooms; an XNADDR names a room member; a game socket send to a member goes to
   the bridge, tagged with the member and the game port, and comes out of that member's
   socket. Loopback-only mode (two instances on one PC) for tests.

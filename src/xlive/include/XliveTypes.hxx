@@ -228,12 +228,46 @@ struct XLIVE_CONTENT_RETRIEVAL_INFO {
 };
 static_assert(sizeof(XLIVE_CONTENT_RETRIEVAL_INFO) == 0x38, "XLIVE_CONTENT_RETRIEVAL_INFO");
 
-// XLivePBufferAllocate's buffer: the compat stub's (its own header), so only its PBuffer exports touch one.
+// XLivePBufferAllocate's buffer (PBuffer.hxx): opaque to the game, which only passes it back to the PBuffer ordinals.
 struct XLIVE_PROTECTED_BUFFER;
+
+// Protected data (XLIVE_API §10b, package COMPAT). The game's save envelope (C 0x5CBDE0 writes, C 0x5CBEE0 reads) asks
+// for a context with this info (cbSize 8, flags 0) and later reads the flags back: bit 0 set with a nonzero online XUID
+// rejects the save, so Ember always answers 0.
+struct XLIVE_PROTECTED_DATA_INFORMATION {
+	DWORD cbSize;
+	DWORD dwFlags;
+};
+static_assert(sizeof(XLIVE_PROTECTED_DATA_INFORMATION) == 8, "the save envelope passes cbSize 8 (C 0x5CBDE0, C 0x5CBEE0)");
+
+// XUserReadProfileSettings (5331). The region reader (C 0x7A86E0) asks for one setting and reads the first setting's
+// nData at pSettings + 32.
+struct XUSER_PROFILE_SETTING {
+	DWORD source;          // XSOURCE_*
+	union {
+		DWORD dwUserIndex;
+		XUID xuid;
+	} user;                // +0x08
+	DWORD dwSettingId;     // +0x10
+	XUSER_DATA data;       // +0x18: type, then the value at +0x20
+};
+static_assert(sizeof(XUSER_PROFILE_SETTING) == 40 && offsetof(XUSER_PROFILE_SETTING, data.nData) == 32,
+	"XUSER_PROFILE_SETTING: the region reader takes nData at +32 (C 0x7A86E0)");
+
+struct XUSER_READ_PROFILE_SETTING_RESULT {
+	DWORD dwSettingsLen;               // the number of settings
+	XUSER_PROFILE_SETTING* pSettings;
+};
+static_assert(sizeof(XUSER_READ_PROFILE_SETTING_RESULT) == 8, "XUSER_READ_PROFILE_SETTING_RESULT");
 
 // Passed through by calls Ember answers with a fixed result and never reads (XLIVE_API §10 "S"): opaque on purpose,
 // so no code can start depending on a layout nobody verified.
 struct XLIVE_INITIALIZE_INFO;
+struct XHV_INIT_PARAMS;
+struct XUSER_ACHIEVEMENT;
+struct XUSER_STATS_SPEC;
+struct XUSER_STATS_READ_RESULTS;
+struct XOFFERING_CONTENTAVAILABLE_RESULT;
 struct FIND_USER_INFO;
 struct FIND_USERS_RESPONSE;
 struct XUSER_RANK_REQUEST;
@@ -251,10 +285,12 @@ namespace xlive {
 
 // SFxT's title, as XINVITE_INFO.dwTitleID must carry it (Steam 0x5D0CA0 checks it).
 constexpr DWORD kTitleId = 0x43430FA5;
-// The compat stub's offline XUID for user 0, ((user + 1) * 0x10001000) in both dwords. Saves live under it.
+// The offline XUID for user 0, ((user + 1) * 0x10001000) in both dwords, as the compat stub that Ember replaced
+// answered it. Saves live under it (savedata\1000100010001000, SAVES.md).
 constexpr XUID kOfflineXuid = 0x1000100010001000ull;
 
-// Ember's own handles (sessions, listeners, QoS): anything without the tag belongs to the compat stub (XLIVE_API §1.4).
+// Ember's tagged handles (sessions, listeners). Content handles are kernel objects (Content.hxx); every other handle
+// the game passes (the -1 of an offline enumerator it was refused) is no live object (XLIVE_API §1.4).
 constexpr DWORD kHandleTag = 0xE3000000;
 constexpr DWORD kHandleTagMask = 0xFF000000;
 
