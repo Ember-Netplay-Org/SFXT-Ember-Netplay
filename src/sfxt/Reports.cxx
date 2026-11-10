@@ -82,6 +82,7 @@ std::wstring InstallDir() {
 constexpr size_t kLogMax = 8u << 20, kLogHead = 1u << 20;
 constexpr size_t kDesyncLogMax = 4u << 20;   // a desync's event also carries its DESYNC block (up to 6 MB)
 constexpr size_t kXliveLogMax = 1u << 20, kLauncherLogMax = 64u << 10;
+constexpr size_t kOutOfMemoryLogMax = 256u << 10;   // the out-of-memory report: well inside the 4 MB reserve
 
 // Bytes that are not UTF-8 (a player's name in the game's own code page) become '?': an event with them is not JSON.
 void ToUtf8(std::string& s) {
@@ -190,10 +191,8 @@ void SetString(sentry_value_t object, const char* key, const std::string& value)
 	sentry_value_set_by_key(object, key, sentry_value_new_string(value.c_str()));
 }
 
-// before_send: crash-safe when no report of ours is being captured (a crash's event goes through it unchanged).
-sentry_value_t BeforeSend(sentry_value_t event, void*, void*) {
-	Report* r = g_report;
-	if (!r) return event;
+// What BeforeSend adds; it may throw (std::bad_alloc while out of memory), BeforeSend catches it.
+void AddReport(sentry_value_t event, const Report* r) {
 	sentry_value_t tags = sentry_value_get_by_key(event, "tags");
 	if (sentry_value_is_null(tags)) {
 		tags = sentry_value_new_object();
@@ -210,18 +209,40 @@ sentry_value_t BeforeSend(sentry_value_t event, void*, void*) {
 		sentry_value_set_by_key(event, "extra", extra);
 	}
 	SetString(extra, "problem", r->kind + ": " + r->text);
-	if (!r->log.empty()) SetString(extra, "log", LogText(r->log, r->logMax));
+	// The head is at most a quarter of the cap (LogText needs head <= max): 1 MB for the usual 8 MB and the desync's 4 MB.
+	if (!r->log.empty()) SetString(extra, "log", LogText(r->log, r->logMax, (std::min)(kLogHead, r->logMax / 4)));
 	if (!r->xliveLog.empty()) SetString(extra, "xlive_log", LogText(r->xliveLog, kXliveLogMax, kXliveLogMax / 8));
 	SetString(extra, "bridge", BridgeTail());
 	SetString(extra, "launcher_log", LogText(g_dir + L"sfxt-launcher.log", kLauncherLogMax, kLauncherLogMax / 4));
 	SetString(extra, "memory", MemoryText());
 	if (!r->stack.empty()) SetString(extra, "stack", FramesText(r->stack));
 	for (const auto& [key, value] : r->extra) SetString(extra, key.c_str(), value);
+}
+
+// before_send: crash-safe when no report of ours is being captured (a crash's event goes through it unchanged). No
+// exception may cross the SDK's C frames: one from adding the report (out of memory) leaves the event as far as it got.
+sentry_value_t BeforeSend(sentry_value_t event, void*, void*) {
+	const Report* r = g_report;
+	if (!r) return event;
+	try {
+		AddReport(event, r);
+	} catch (...) {
+	}
 	return event;
 }
 
+// This thread is inside Capture (g_lock held): a report raised meanwhile on it (operator new failing inside the SDK
+// or the hook, then std::terminate) is dropped instead of locking g_lock again.
+thread_local bool t_capturing;
+
 // A message event (no dump) or, with `dump`, the dump's own event; under g_lock, so the hook adds this report's parts.
+// False, and nothing sent, when this thread is already capturing.
 bool Capture(Report& r, const std::wstring& dump = {}) {
+	if (t_capturing) return false;
+	struct Capturing {
+		Capturing() { t_capturing = true; }
+		~Capturing() { t_capturing = false; }
+	} capturing;
 	std::lock_guard<std::mutex> lock(g_lock);
 	g_report = &r;
 	sentry_uuid_t id;
@@ -385,6 +406,9 @@ int __cdecl NewHandler(size_t size) {
 	FlushLog();
 	Report r = Current("out of memory", "operator new(" + std::to_string(size) + ") failed");
 	r.level = SENTRY_LEVEL_ERROR;
+	// Only the reserve's 4 MB is free: sfxt.log's tail, not its usual 8 MB, and no xlive.log (the dump has the rest).
+	r.logMax = kOutOfMemoryLogMax;
+	r.xliveLog.clear();
 	SendWithDump(r, crash::kOutOfMemory);
 	return 0;
 }
