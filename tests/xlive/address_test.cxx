@@ -32,12 +32,11 @@ void PendingBeforeSeat() {
 	XNetPeer peer(hub, 0x0009E2E000000001ull, "E2E-1");
 	XNADDR x{};
 	std::memset(&x, 0xCC, sizeof x);
-	const XNADDR untouched = x;
-	// No link yet, then a link with no SEAT delivered: PENDING both times, and the caller's XNADDR is left alone.
+	// No link yet, then a link with no SEAT delivered: PENDING both times, and the caller's XNADDR zeroed (BETA3).
 	CHECK_EQ(peer.As([&] { return api::XNetGetTitleXnAddr(&x); }), kXnAddrPending);
 	peer.Start();
 	CHECK_EQ(peer.As([&] { return api::XNetGetTitleXnAddr(&x); }), kXnAddrPending);
-	CHECK(x == untouched);
+	CHECK(x == XNADDR{});
 	hub.Pump();
 	CHECK_EQ(peer.As([&] { return api::XNetGetTitleXnAddr(&x); }), kTitleXnAddrFlags);
 	CHECK_EQ(kTitleXnAddrFlags, 0x66u);
