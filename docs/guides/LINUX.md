@@ -96,7 +96,7 @@ You only need this when the script could not add the entry.
    STEAM_COMPAT_DATA_PATH="/path/to/steamapps/compatdata/209120" %command% --game "Z:/path/to/steamapps/common/Street Fighter X Tekken"
    ```
 
-   For a Community copy, use only `%command% --game "Z:/home/you/Games/Street Fighter X Tekken"`. Add
+   For a Community copy, use `SFXT_EMBER=1 %command% --game "Z:/home/you/Games/Street Fighter X Tekken"` (keep the variable in front: with `%command%` first, Steam runs the arguments as the command and the game never starts). Add
    `--patch-reference "Z:/path/to/Complete Edition"` after it to name a reference folder.
 
    `Z:` is how Wine sees the Linux root. The launcher runs inside Proton, so it cannot read the Linux Steam libraries
@@ -125,7 +125,7 @@ To get the plain game back, clear the launch options.
 
 Play **SFxT Ember Netplay** from the library, in Desktop Mode or Game Mode. The first start can take a while: the
 launcher checks the game data and builds the patch overlay when files differ. Then the game goes straight to its
-main menu. **F10** opens the room screen (host a room, browse rooms, paste a code and join), as on Windows.
+main menu. The main menu's online item opens the room screen (host a room, browse rooms, paste a code and join); with a keyboard, **F10** opens it too, as on Windows.
 
 - **Room codes:** hold **Steam** and press **X** for the on-screen keyboard. With an external pad, use Guide + X
   (Xbox style) or PS + Square.
