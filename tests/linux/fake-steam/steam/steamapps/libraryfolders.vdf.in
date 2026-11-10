@@ -1,0 +1,21 @@
+"libraryfolders"
+{
+	"0"
+	{
+		"path"		"@STEAM@"
+		"label"		""
+		"apps"
+		{
+			"228980"		"0"
+		}
+	}
+	"1"
+	{
+		"path"		"@LIBRARY@"
+		"label"		"SD card"
+		"apps"
+		{
+			"209120"		"9663676416"
+		}
+	}
+}

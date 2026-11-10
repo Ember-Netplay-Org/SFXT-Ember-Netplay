@@ -1,0 +1,46 @@
+# M1 guest, battle 1 (BUILD_PLAN M1): the game's own online menus to Endless Battle, Search once the host has created
+# its session, the game joins the result by itself (ONLINE_FLOW §2.3: a session makes the menu go to its lobby), one
+# match with bots, and back to EB_Lobby. Masks, `press 0x0` and the path status are as in host-two.flow.
+
+# FLOW (SFXT_AUTO_LOBBY, default on) walks the guest too: LIVE Battle, ONLINE BATTLE, and after the host's
+# `lobby open` line (I8) Search Endless and join result 1. No presses until the lobby.
+wait   sidecar 'fastboot: main menu after'                       90s
+expect sidecar 'online: seat \d+ gen \d+ ina'                    120s
+expect sidecar 'lobby: armed as guest'                            60s
+shot   main-menu
+wait   sidecar 'online: native item \(xlive Ember'                60s
+wait   sidecar 'flow: \w+ Transit Network$'                       30s
+wait   sidecar 'flow: OnlineBattle Launch Init'                   30s
+wait   sidecar 'lobby: Online Battle menu: Search Endless'        5m
+wait   xlive  'XSessionSearchEx proc \d+ results [1-9]'           60s
+wait   sidecar 'lobby: Online Battle menu: joining result 1'      60s
+wait   xlive  'XSessionCreate flags 0x[0-9a-f]{8} public \d+ private \d+ host 0'   60s
+wait   sidecar 'flow: \w+ Transit EndlessBattle'                  60s
+wait   sidecar 'flow: EndlessBattle Launch Init'                  60s
+wait   sidecar 'lobby: in the Endless lobby as guest'             30s
+press  0x0 x16
+shot   lobby
+
+# EB_Lobby: Ready; the lobby moves on once both members are Ready (host-two.flow), then EB_CharaSelect ends at once.
+press  0x40                                                       # Ready
+wait   sidecar 'flow: EB_Lobby '                                  3m
+wait   sidecar 'flow: EB_CharaSelect '                            30s
+press  0x0 x16
+shot   chara-select
+press  0x40 x4                                                    # GUESS: two characters, then their gems
+press  0x0 x8
+press  0x40
+wait   sidecar 'flow: EB_StageSelect '                            2m
+
+# The battle, then the result back to the lobby. The result screen leaves by itself (host-two.flow): no confirm.
+wait   sidecar 'e2e: director slots'                              2m
+wait   sidecar 'e2e: battle 1 start:'                             2m
+shot   battle-1
+wait   sidecar 'e2e: battle 1 over:'                              6m
+wait   sidecar 'e2e: battle 1 summary'                            30s
+wait   sidecar 'flow: EB_Battle '                                 2m
+# The lobby is back at the XSessionModify after the battle's XSessionEnd (host-two.flow says why), then its intro.
+wait   xlive  'XSessionEnd ->'                                    2m
+wait   xlive  'XSessionModify flags'                              2m
+press  0x0 x16
+shot   lobby-after-1
