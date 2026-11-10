@@ -6,16 +6,40 @@
 // pops exactly what the game pushed. The .def needs a plain symbol to export, and a template instantiation has none:
 // the named Ember_<Name> is a naked one-instruction jump to the thunk, which leaves the stack as the caller built it.
 #include "Api.hxx"
+#include "Context.hxx"
+#include "Crash.hxx"
 #include "Dll.hxx"
 
 #include <cstddef>
+#include <cstdint>
 #include <iterator>
+#include <type_traits>
 
 namespace xlive::dll {
 namespace {
 
 constexpr int kOrdinalXCloseHandle = 5251;
 constexpr int kOrdinalXEnumerate = 5256;
+
+// The export's name for its ordinal, for the misuse line.
+const char* OrdinalName(int ordinal) {
+	switch (ordinal) {
+#define XLIVE_ORDINAL(ord, Name, argBytes, cls) \
+	case ord: return #Name;
+#include "Ordinals.inc"
+#undef XLIVE_ORDINAL
+	}
+	return "?";
+}
+
+// Once per export: xlive.log's misuse line and the sidecar's report (BindMisuseSink). The game's last error is kept.
+void ReportMisuse(int ordinal, uint32_t result) {
+	const DWORD error = GetLastError();
+	BindMisuseSink();
+	Context* context = Context::Current();
+	crash::Misuse::Process().Check(context ? &context->log : nullptr, OrdinalName(ordinal), ordinal, result);
+	SetLastError(error);
+}
 
 // What one argument takes on an x86 stack: a whole number of 4-byte slots (WORD and BYTE widen, XNKID and ULONGLONG
 // take two).
@@ -31,7 +55,14 @@ struct Thunk<Ordinal, Api> {
 
 	static R __stdcall Call(A... args) {
 		if constexpr (Ordinal == kOrdinalXCloseHandle || Ordinal == kOrdinalXEnumerate) LoadCompatRoutes();
-		return Api(args...);
+		// CR: a DWORD or HRESULT answer that says the game passed what the export does not take (Crash.hxx).
+		if constexpr (std::is_same_v<R, DWORD> || std::is_same_v<R, HRESULT>) {
+			const R result = Api(args...);
+			if (crash::IsMisuse(static_cast<uint32_t>(result))) ReportMisuse(Ordinal, static_cast<uint32_t>(result));
+			return result;
+		} else {
+			return Api(args...);
+		}
 	}
 };
 

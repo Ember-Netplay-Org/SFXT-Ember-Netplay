@@ -147,6 +147,13 @@ The ticket's addresses (PATH, 2026-11-09): with `--local` the bound 127.0.0.1 so
 
 Bridge stderr (not parsed by the e2e verdict, read by people): `connected: <relay <url>|direct <ip:port>>, max_datagram_size <m>, rtt <r> ms` at connect (`guest connected: ...` on the host), then one `path to <peer>: <old> -> <relay <url>|direct <ip:port>>, rtt <n> ms (paths: <relay <url>|direct <ip:port>> <ms> ms, ...)` for every change of the path a connection sends on (the selected one starred), and `path to <peer>: opened|closed direct <ip:port>` as direct paths come and go (`quic_link::watch_paths`).
 
+Bridge stderr, read by the sidecar (CR, 2026-11-10; the sidecar merges the bridge's stderr into the pipe it reads):
+`PANIC <dump path>|- thread '<name>' at <file>:<line>:<col>: <message>` from the panic hook (`src/panic.rs`), in `main`
+or any task, once its minidump and note are in the reports' pending folder (`SFXT_REPORTS_PENDING`, else
+`<data dir>\reports\pending`; `-` when no dump could be written); the default hook's own lines follow. The sidecar sends
+that dump to Bugsink. `SFXT_CRASH_TEST=bridge-panic|bridge-exit` (I11) makes the bridge panic, or exit with 3, as it
+starts. A non-zero exit the sidecar did not ask for (not after `CODE-ERROR` or a panic) is reported too.
+
 ### I6. EmberNet C API, exported by Ember's xlive.dll (header `src/xlive/include/EmberNet.h`)
 
 The sidecar resolves these with `GetProcAddress(GetModuleHandleW(L"xlive.dll"), ...)`. When they are missing,
@@ -288,7 +295,16 @@ The battle plan (`PL` SlotMap):
     Each part counts its own time only (a resim inside ggpo_idle is the resim's); a part's figure is its whole frame's,
     the two rests are what no part covered in the update and between updates. The first 20 per battle System, then one
     every 2 s. `log: <n> lines dropped (the log's disk did not keep up)` when the log's queue (32 MiB) was full.
-- **xlive** (`<data>\xlive.log`), one line per online-ordinal call: `[<ms>] xlive: <Name> <args> -> <ret>`. The
+  - reports (CR, 2026-11-10; not parsed by the verdict): `reports: crashes and problems go to Bugsink (<release>, commit
+    <c>, run <id>)` | `reports: off (...)` once; `crash: <kind>: <text>` before a report with a dump (pure virtual call,
+    abort, out of memory, ggpo assertion, CRT invalid parameter); `crash: xlive misuse: GetProcAddress(xlive.dll,
+    ordinal <n>|"<name>"): ...`; `reports: <kind>: <text>` for xlive.dll's misuse reports; `reports: sending <kind> from
+    <process> (with its dump|a note)` for what waited in `reports\pending`; `bridge: exited with <code>`; `reports:
+    self-test <kind>` (SFXT_CRASH_TEST).
+- **xlive** (`<data>\xlive.log`, the last run's kept as `xlive.prev.log` for the crash report; CR), one line per
+  online-ordinal call: `[<ms>] xlive: <Name> <args> -> <ret>`. An I or S export that answers an invalid-argument result
+  (87, E_INVALIDARG, E_POINTER) also logs `[<ms>] xlive: misuse <Name> (ordinal <n>) -> 0x<ret>` the first time for that
+  export (CR, `src/xlive/core/Crash.hxx`), and the sidecar reports it. The
   args are fixed for the lines tests wait on:
   - `XSessionCreate flags 0x%08x public %u private %u host %d`
   - `XSessionModify flags 0x%08x public %u private %u`
@@ -329,6 +345,12 @@ The battle plan (`PL` SlotMap):
 | `SFXT_PRESS`, `SFXT_BOT`, `SFXT_DELAY`, `SFXT_PAD_LOG` | as now | press.txt moves to `SFXT_DATA_DIR`; the bot feeds local slots |
 | `SFXT_SOUND_LOG` | unset | sidecar: any value logs every battle-sound Play and Stop (`sound: play real\|stub\|stub-resim\|synced\|dropped ...`; AUDIO) |
 | `SFXT_HITCH_MS` | 50 | sidecar (HITCH): a battle frame or update this long or longer gets a `hitch:` line (I10); `0` turns the timers off |
+| `SFXT_REPORTS` | 1 | sidecar (CR): `0` sends no report (so does a file `sfxt-ember-no-reports.txt` in the data dir or `%APPDATA%\sfxt`) |
+| `SFXT_REPORTS_DSN` | Bugsink project 3 | sidecar (CR): where reports go; the crash tests point it at their local sink |
+| `SFXT_REPORTS_DEBUG` | unset | sidecar: `1` turns on the Sentry SDK's own log (stderr) |
+| `SFXT_REPORTS_PENDING` | set by the sidecar | the bridge's panic hook (CR): the folder its dump and note go to (`<data dir>\reports\pending`); unset, the bridge works it out from `SFXT_DATA_DIR`/`APPDATA` |
+| `SFXT_CRASH_TEST` | unset | CR self-test, one kind per start, each through the path the real problem takes, then the process ends: sidecar `access` (or `1`), `stack`, `purecall`, `invalid-parameter`, `abort`, `terminate`, `oom`, `hang`, `ggpo-assert`, `desync`, `xlive-misuse`, `xlive-ordinal`, `bridge-panic`, `bridge-exit` (it runs the bridge with the kind, which the bridge itself reads), `pending` (sends `reports\pending` only); launcher `launcher`. No expiry check runs with it. `tests/reports` runs every kind against a local sink |
+| `SFXT_CRASH_TEST_BRIDGE` | `sfxt-bridge.exe` beside the sidecar | the bridge kinds' bridge (tests: the build's) |
 
 ---
 
@@ -1169,6 +1191,28 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
   (sidecar, xlive, bridge) and the build/version/game hash.
 - **Tests.** A crash self-test switch (`SFXT_CRASH_TEST=<kind>`) per kind; the report reaches a local
   Bugsink-compatible sink in the test (no network), with a symbolised stack in a manual Bugsink check.
+- **Built (pkg/CR, 2026-11-10).** `Reports.cxx`: crashpad (and `crashpad_wer.dll` for fast-fail) for unhandled
+  exceptions in the game process; its own minidumps (`src/xlive/core/CrashDump.hxx`, header-only, written from a thread
+  of their own) for a pure virtual call (ours and the game's CRT), `abort`/`std::terminate` (SIGABRT), the CRT's invalid
+  parameter (reported, then the call returns EINVAL), `operator new` failing (a 4 MB address-space reserve released
+  first), the hang watchdog (the stuck thread's registers in the dump's exception stream) and GGPO's assertion; a
+  desync's event carries this side's DESYNC block (`extra.desync`, tags `desync_battle`/`desync_frame`; each peer sends
+  its own, `scripts/desync-diff.ps1` takes two event JSONs); xlive misuse (`src/xlive/core/Crash.*`: an I/S export's
+  invalid-argument result, once per export, sent through the sidecar's `SfxtReportProblem` export found by name; an
+  ordinal the game asks `GetProcAddress` for that Ember's xlive.dll lacks, by a hook); the game's own
+  `SetUnhandledExceptionFilter` is kept out once crashpad is in. The launcher writes its crash's dump and note to
+  `<data dir>\reports\pending` (and a note when the game died on an NTSTATUS before the reports were up); the bridge's
+  panic hook writes its own dump there (the 32-bit sidecar cannot dump the 64-bit bridge) and prints `PANIC` (I5); the
+  sidecar sends pending ones at start and at a `PANIC` line, and reports a bridge exit it did not ask for. Every event:
+  tags `kind`, `commit`, `run`, `game_sha`, `game_build`, `lobby` (hooks|flow|player), `room_size`, `xlive`, `instance`;
+  extras `log` (sfxt.log), `xlive_log`, `bridge` (its last 400 lines but RTT), `launcher_log`, `memory`, `stack` (the
+  frames, for a report without a dump). A crash's logs follow at the next start (`last run crashed`, with
+  `crashed_run`). Symbols: `scripts/package.ps1` zips every shipped .exe/.dll with the PDB it names, each pair checked
+  by debug id (`scripts/PdbIdentity.psm1`: the PE's CodeView GUID/age against the PDB's info and DBI streams), and
+  `symbols.json`; `scripts/upload-symbols.ps1` checks them again and runs `sentry-cli debug-files upload`; nightly.yml
+  and release.yml run it with the secret `SFXT_BUGSINK_TOKEN` (the nightly goes on with a warning without it, a release
+  stops). The bridge's release profile has line tables and `/PDBALTPATH`. Tests: `tests/reports` (SfxtCrashReports:
+  every kind to a sink in the test; SfxtXliveMisuse; SfxtPdbIdentity), cargo tests in `panic.rs`.
 
 #### FB: Fast boot (wave 3, after SC1 in the Sidecar/Match chain; spec `FAST_BOOT.md`)
 - **What.** `SFXT_FAST_BOOT` (default on; the launcher writes the player's setting to `sfxt.env`; the

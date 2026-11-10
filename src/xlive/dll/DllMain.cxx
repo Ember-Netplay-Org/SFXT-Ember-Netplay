@@ -8,6 +8,7 @@
 #include "Api.hxx"
 #include "Content.hxx"
 #include "Context.hxx"
+#include "Crash.hxx"
 #include "DataDir.hxx"
 #include "Dll.hxx"
 #include "Handles.hxx"
@@ -26,6 +27,7 @@ namespace {
 
 constexpr const wchar_t* kCompatDll = L"sfxt_xlive_compat.dll";
 constexpr const wchar_t* kLogFile = L"xlive.log";
+constexpr const wchar_t* kPrevLogFile = L"xlive.prev.log";   // the last run's, for the sidecar's crash report (CR)
 constexpr WORD kCompatXCloseHandle = 5251;
 constexpr WORD kCompatXEnumerate = 5256;
 constexpr WORD kCompatPBufferSetDword = 5021;   // the licence buffer the game allocates with the compat stub's 5016
@@ -55,6 +57,14 @@ void OpenLog(Log& log) {
 	const std::wstring dir = DataDirFromEnvironment();   // I11, the sidecar's and the launcher's rule
 	if (dir.empty()) return;
 	const std::wstring path = DataFile(dir, kLogFile);
+	// The last run's survives a relaunch after a crash, as sfxt.prev.log does (the next start reports it with the crash);
+	// not while another instance writes it (it opens the log shared for deleting, so a plain rename would take it away).
+	const HANDLE last = CreateFileW(path.c_str(), GENERIC_READ | DELETE, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+		FILE_ATTRIBUTE_NORMAL, nullptr);
+	if (last != INVALID_HANDLE_VALUE) {
+		CloseHandle(last);
+		MoveFileExW(path.c_str(), DataFile(dir, kPrevLogFile).c_str(), MOVEFILE_REPLACE_EXISTING);
+	}
 	// One run per file, as sfxt.log: the log appends, so start it empty. Another instance that has it open keeps it.
 	const HANDLE fresh = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS,
 		FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -86,8 +96,21 @@ void Start() {
 
 std::once_flag g_started;
 std::once_flag g_compatLoaded;
+volatile LONG g_misuseBound;
 
 } // namespace
+
+void BindMisuseSink() {
+	if (g_misuseBound) return;
+	for (const wchar_t* name : {L"SfxtSidecar.run.dll", L"SfxtSidecar.dll"}) {
+		const HMODULE sidecar = GetModuleHandleW(name);
+		const auto sink = sidecar ? reinterpret_cast<crash::Misuse::Sink>(GetProcAddress(sidecar, "SfxtReportProblem")) : nullptr;
+		if (!sink) continue;
+		crash::Misuse::Process().SetSink(sink);
+		InterlockedExchange(&g_misuseBound, 1);
+		return;
+	}
+}
 
 void LoadCompatRoutes() {
 	std::call_once(g_compatLoaded, [] {
