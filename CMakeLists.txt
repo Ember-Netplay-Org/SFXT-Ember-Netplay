@@ -3,7 +3,7 @@
 # directory when configured with -DSFXT_SOURCE_DIR=<this checkout>, and supplies its UI
 # library (sf4e_ui), Detours, Dear ImGui and GGPO. Configure with -DVCPKG_MANIFEST_DIR=<this
 # checkout> so vcpkg installs this vcpkg.json (Ember's packages and Sentry's); scripts/build.ps1 does.
-set(SFXT_VERSION "0.1.0")
+set(SFXT_VERSION "1.0.0")
 
 # The version, for the log, the crash reports' release and the package names. A nightly build appends a suffix
 # (scripts/build.ps1 -VersionSuffix -nightly.<date>.<commit>); version.txt holds the whole of it for the scripts.
