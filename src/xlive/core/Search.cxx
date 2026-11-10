@@ -4,13 +4,22 @@
 // properties, contexts and string/binary values, every block 8-aligned from the buffer start. A result is the host's
 // session info, slots, contexts and properties, plus the host's XUID (0x20008007) and name (0x40008109), which real
 // LIVE adds and the lobby list reads (XLIVE_API §1.7).
+//
+// A guest in an Ember room searches for its room host's session (FLOW: after the host's `lobby open` line). That line
+// and the host's SESSION_PUT travel apart, so the search may come first: test PC run 20261109-2340-room-battle r7, i1
+// searched 0.7 s after the host's XSessionModify and got 0 (`Could not find a lobby to join`, a dialog that waits for
+// a press). Such a search waits for the room host's record instead of answering 0 at once (XLIVE_API §6.2).
 #include "Api.hxx"
+#include "Log.hxx"
 #include "Overlapped.hxx"
 #include "Session.hxx"
 
 #include <algorithm>
+#include <chrono>
+#include <cstdio>
 #include <cstring>
 #include <iterator>
+#include <string>
 
 namespace xlive {
 namespace {
@@ -120,7 +129,116 @@ void WriteResult(const SearchResultView& view, XSESSION_SEARCHRESULT& out, uint8
 	}
 }
 
+// The first filter a record fails, "" when it passes them all.
+std::string FailedFilter(const SearchQuery& query, const link::SessionRecord& record) {
+	char text[96];
+	for (const link::SessionContext& want : query.contexts) {
+		if (!IsFiltered(kFilterContexts, want.id)) continue;
+		auto have = std::find_if(record.contexts.begin(), record.contexts.end(),
+			[&](const link::SessionContext& c) { return c.id == want.id; });
+		if (have == record.contexts.end()) {
+			std::snprintf(text, sizeof text, "context 0x%08lx missing (asked %lu)", static_cast<unsigned long>(want.id),
+				static_cast<unsigned long>(want.value));
+			return text;
+		}
+		if (have->value != want.value) {
+			std::snprintf(text, sizeof text, "context 0x%08lx is %lu, asked %lu", static_cast<unsigned long>(want.id),
+				static_cast<unsigned long>(have->value), static_cast<unsigned long>(want.value));
+			return text;
+		}
+	}
+	for (const link::SessionProperty& want : query.properties) {
+		if (!IsFiltered(kFilterProperties, want.id)) continue;
+		auto have = std::find_if(record.properties.begin(), record.properties.end(),
+			[&](const link::SessionProperty& p) { return p.id == want.id; });
+		if (have == record.properties.end() || have->type != want.type || have->value != want.value) {
+			std::snprintf(text, sizeof text, "property 0x%08lx differs", static_cast<unsigned long>(want.id));
+			return text;
+		}
+	}
+	return {};
+}
+
 } // namespace
+
+bool SessionModule::HasRoomHostSession() const {
+	return std::any_of(room_.begin(), room_.end(), [](const RemoteSession& r) { return r.hostSeat == kRoomHostSeat; });
+}
+
+bool SessionModule::AwaitsRoomHost() const {
+	// Only inside an Ember room, and not on the room host itself: outside one nothing changes.
+	const std::optional<MemberRecord> self = context_.members.Self();
+	if (!self || self->seat == kRoomHostSeat) return false;
+	std::lock_guard<std::mutex> hold(lock_);
+	return !HasRoomHostSession();
+}
+
+std::string SessionModule::NoResultReason(const SearchQuery& query) const {
+	const std::optional<MemberRecord> self = context_.members.Self();
+	std::vector<RemoteSession> room;
+	{
+		std::lock_guard<std::mutex> hold(lock_);
+		room = room_;
+	}
+	if (room.empty()) return "no session cached from the room";
+	std::string why = std::to_string(room.size()) + " cached:";
+	for (const RemoteSession& r : room) {
+		why += " seat " + std::to_string(r.hostSeat) + " ";
+		if (self && r.hostSeat == self->seat) why += "is ours";
+		else if (query.id && r.record.xnkid != *query.id) why += "has another id";
+		else if (!query.id && (r.record.flags & kSessionHiddenMask)) why += "is closed (0x300)";
+		else if (const std::string f = query.id ? std::string() : FailedFilter(query, r.record); !f.empty()) why += f;
+		else if (!context_.members.BySeat(r.hostSeat)) why += "host not up";
+		else why += "matches (no room in the buffer)";
+		why += ";";
+	}
+	return why;
+}
+
+DWORD SessionModule::SearchForGame(const SearchQuery& query, DWORD* cb, XSESSION_SEARCHRESULT_HEADER* results,
+	PXOVERLAPPED ov, const std::string& what) {
+	const auto finish = [this, query, cb, results, what](DWORD waitedMs, const char* waited) {
+		DWORD count = 0;
+		const DWORD r = Search(query, cb, results, &count);
+		std::string line = what + " results " + std::to_string(count);
+		if (waited) line += " after " + std::to_string(waitedMs) + " ms (" + waited + ")";
+		if (r == ERROR_SUCCESS && !count) line += ": " + NoResultReason(query);
+		return std::make_pair(r, line);
+	};
+	// The size call, or a buffer too short for the header: answered at once (XLIVE_API §3).
+	if (!cb || !results || *cb < sizeof(XSESSION_SEARCHRESULT_HEADER) || !AwaitsRoomHost()) {
+		auto [r, line] = finish(0, nullptr);
+		const DWORD ret = r == ERROR_SUCCESS ? CompleteOverlapped(ov, r) : r;
+		log().Printf("%s -> %u", line.c_str(), ret);
+		return ret;
+	}
+	log().Printf("%s: no session of the room host (seat %u) cached yet: waiting up to %lu ms for it", what.c_str(), kRoomHostSeat,
+		static_cast<unsigned long>(roomHostWaitMs_));
+	const auto wait = [this]() {
+		const auto start = std::chrono::steady_clock::now();
+		std::unique_lock<std::mutex> hold(lock_);
+		const bool came = roomChanged_.wait_for(hold, std::chrono::milliseconds(roomHostWaitMs_),
+			[this] { return stopping_ || HasRoomHostSession(); }) && !stopping_;
+		const auto waited = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
+		return std::make_pair(static_cast<DWORD>(waited.count()), came);
+	};
+	if (!ov) {
+		const auto [ms, came] = wait();
+		auto [r, line] = finish(ms, came ? "the room host's session came" : "none came");
+		log().Printf("%s -> %u", line.c_str(), r);
+		return r;
+	}
+	// Pending until the host's record comes: the game polls InternalLow (Overlapped.hxx), so it is set before return.
+	InterlockedExchange(reinterpret_cast<volatile LONG*>(&ov->InternalLow), static_cast<LONG>(kErrorIoPending));
+	std::lock_guard<std::mutex> hold(lock_);
+	waiters_.emplace_back([this, ov, wait, finish] {
+		const auto [ms, came] = wait();
+		auto [r, line] = finish(ms, came ? "the room host's session came" : "none came");
+		log().Printf("%s -> %u (completed)", line.c_str(), r);
+		CompleteOverlapped(ov, r);
+	});
+	return kErrorIoPending;
+}
 
 std::vector<SearchResultView> SessionModule::Matches(const SearchQuery& query) const {
 	const DWORD limit = query.id ? 1 : (std::min)(query.numResults, kMaxSearchResults);
@@ -197,17 +315,9 @@ DWORD SessionModule::Search(const SearchQuery& query, DWORD* cb, XSESSION_SEARCH
 } // namespace xlive
 
 namespace xlive::api {
-namespace {
 
-// The second call completes like any op; the size call answers 122 at once, without the overlapped (XLIVE_API §3).
-DWORD FinishSearch(SessionModule& m, const SearchQuery& query, DWORD* cb, XSESSION_SEARCHRESULT_HEADER* results,
-	PXOVERLAPPED ov, DWORD* count) {
-	DWORD r = m.Search(query, cb, results, count);
-	return r == ERROR_SUCCESS ? CompleteOverlapped(ov, r) : r;
-}
-
-} // namespace
-
+// The second call completes like any op, or stays pending while a guest in an Ember room waits for its room host's
+// session (SessionModule::SearchForGame); the size call answers 122 at once, without the overlapped (XLIVE_API §3).
 DWORD XSessionSearchEx(DWORD dwProcedureIndex, DWORD dwUserIndex, DWORD dwNumResults, DWORD dwNumUsers,
 	WORD wNumProperties, WORD wNumContexts, XUSER_PROPERTY* pSearchProperties, XUSER_CONTEXT* pSearchContexts,
 	DWORD* pcbResultsBuffer, XSESSION_SEARCHRESULT_HEADER* pSearchResults, PXOVERLAPPED pXOverlapped) {
@@ -224,10 +334,8 @@ DWORD XSessionSearchEx(DWORD dwProcedureIndex, DWORD dwUserIndex, DWORD dwNumRes
 	for (WORD i = 0; i < wNumProperties; ++i) {
 		query.properties.push_back(PropertyFromUserData(pSearchProperties[i].dwPropertyId, pSearchProperties[i].value));
 	}
-	DWORD count = 0;
-	DWORD ret = FinishSearch(*m, query, pcbResultsBuffer, pSearchResults, pXOverlapped, &count);
-	m->log().Printf("XSessionSearchEx proc %u results %u -> %u", dwProcedureIndex, count, ret);
-	return ret;
+	return m->SearchForGame(query, pcbResultsBuffer, pSearchResults, pXOverlapped,
+		"XSessionSearchEx proc " + std::to_string(dwProcedureIndex));
 }
 
 DWORD XSessionSearchByID(XNKID sessionID, DWORD dwUserIndex, DWORD* pcbResultsBuffer,
@@ -238,10 +346,7 @@ DWORD XSessionSearchByID(XNKID sessionID, DWORD dwUserIndex, DWORD* pcbResultsBu
 	SearchQuery query;
 	query.numResults = 1;
 	query.id = sessionID;
-	DWORD count = 0;
-	DWORD ret = FinishSearch(*m, query, pcbResultsBuffer, pSearchResults, pXOverlapped, &count);
-	m->log().Printf("XSessionSearchByID results %u -> %u", count, ret);
-	return ret;
+	return m->SearchForGame(query, pcbResultsBuffer, pSearchResults, pXOverlapped, "XSessionSearchByID");
 }
 
 } // namespace xlive::api

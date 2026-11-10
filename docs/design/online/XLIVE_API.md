@@ -329,6 +329,27 @@ Wrappers accept a return of 0 or 997. Any other return value fails the op.
 | 5320 | `XSessionSearchByID(XNKID (by value, 8 B), dwUserIndex, DWORD* pcb, HEADER*, ov)` | **I.** The same, for one XNKID. This path is used for room codes and invites (section 9). |
 | 5323 | `XSessionMigrateHost(h, dwUserIndex, XSESSION_INFO* pInfo, ov)` | **I.** `dwUserIndex` = local user: we become host. Make a new XNKID/XNKEY with our XNADDR, write `*pInfo`, and take over the advertisement. The game then sends `pInfo` to the peers in its MigrateRequest (`0x7B4BB0`, C:`0x7B4340`). `dwUserIndex` = 254 (XUSER_INDEX_NONE): `pInfo` is the new host's (input); re-point the handle. Complete 0. |
 | 5333 | `XSessionArbitrationRegister(h, dwFlags=0, ULONGLONG qwNonce, DWORD* pcb, XSESSION_REGISTRATION_RESULTS*, ov)` | **S** (ranked only, a later phase). Two-call: return 122 and a size, then complete with every session member as registrant (guess). Until ranked is supported, the Ember UI hides ranked. |
+### 6.2 A guest's search in an Ember room waits for the room host (ROOM-BATTLE, 2026-11-10)
+
+FLOW's guest searches once the room host's sidecar says `lobby open` (BUILD_PLAN I8), but that line and the host's
+`SESSION_PUT` (I2) travel apart, so the search can come before the record. Test PC run
+`D:\sfxt-re\tmp\e2e-runs\20261109-2340-room-battle\r7-testpc-4`, i1: the host's XSessionCreate at `[563897740]`, its
+Modify at `[563899083]`, i1's SearchEx at `[563899819]` answered 0 while the other two guests, searching 2.4 s and 5 s
+later, found it. The game then shows `ID_DLG_NOB_0003` ("Could not find a lobby to join"), which waits for a press, and
+the member never reaches the lobby.
+
+- When this xlive is seated in an Ember room (`Members::Self`), is not the room host (seat 0, I1) and has no SESSION
+  record from seat 0 cached, the second SearchEx/SearchByID call does not answer from the cache at once: with an
+  overlapped it returns 997 with `InternalLow = 997` and completes (results laid out in the caller's buffer, then
+  `InternalLow` last, §3) as soon as a seat-0 record arrives, or after `kRoomHostWaitMs` (10 s, under the game's 12 s
+  search timeout) with what the cache has then; without an overlapped it blocks as long. The size call is unchanged
+  (122 at once).
+- The matching is not loosened: the room host's record still has to pass the GAME_TYPE/GAME_MODE/version filters,
+  and a client outside an Ember room (no seat) or the room host itself answers at once as before.
+- Log: `<call>: no session of the room host (seat 0) cached yet: waiting up to 10000 ms for it`, then
+  `<call> results <n> after <ms> ms (the room host's session came|none came) -> <ret> (completed)`; every answer of 0
+  results says why (`no session cached from the room`, or per cached record: ours, closed, the failing filter, host not
+  up); each new cached record logs `room session from seat <s> flags 0x<f> (cached)`.
 
 ---
 

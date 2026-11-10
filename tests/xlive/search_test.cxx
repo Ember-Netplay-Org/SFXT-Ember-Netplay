@@ -1,9 +1,15 @@
 // XSessionSearchEx and XSessionSearchByID (XLIVE_API §3, §6; D10): a guest finds the room's host sessions on the fake
 // hub; results step by 92 B and carry the host's info, slots, contexts and properties plus 0x20008007 (XUID) and
 // 0x40008109 (name), all inside the caller's buffer; GAME_TYPE, GAME_MODE and the version filter; a closed (0x300)
-// session is hidden; the size call answers 122 synchronously with at least what the second call needs.
+// session is hidden; the size call answers 122 synchronously with at least what the second call needs. A guest in an
+// Ember room whose cache has no session of the room host yet waits for it (pending, at most the room host wait), the
+// filters still apply to it, and the room host or a client outside a room answers at once (XLIVE_API §6.2).
+#include "Overlapped.hxx"
 #include "session_peer.hxx"
 #include "test_support.hxx"
+
+#include <chrono>
+#include <thread>
 
 using namespace xlive;
 using xlive::fake::FakeHub;
@@ -244,7 +250,130 @@ void ShortBufferTakesWholeResults() {
 
 } // namespace
 
+// XLIVE_API §6.2: a guest in an Ember room whose cache has no session of the room host (seat 0) yet waits for it.
+struct EarlyRoom {
+	FakeHub hub;
+	Peer host{hub, 0x00090000E2E00000ull, "host"};   // seat 0: the room host
+	Peer guest{hub, 0x00090000E2E00001ull, "guest"};
+	HANDLE session = nullptr;
+	XSESSION_INFO info{};
+	EarlyRoom() {
+		host.Start();
+		guest.Start();
+		hub.Pump();
+	}
+	void HostCreates(DWORD gameMode = 1) {
+		host.On([&] {
+			test::SetHostContexts(0, gameMode);
+			return api::XSessionCreate(0x2F, 0, 5, 1, nullptr, &info, nullptr, &session);
+		});
+		hub.Pump();
+	}
+};
+
+// The second call with an overlapped, as the finder makes it; the size call first.
+struct Pending {
+	Query q;
+	DWORD cb = 0;
+	std::vector<uint8_t> buffer;
+	XOVERLAPPED ov{};
+	DWORD ret = 0;
+	XSESSION_SEARCHRESULT_HEADER* header() { return reinterpret_cast<XSESSION_SEARCHRESULT_HEADER*>(buffer.data()); }
+	void Start(Peer& peer) {
+		peer.On([&] {
+			CHECK_EQ(api::XSessionSearchEx(kProcEndless, 0, 10, 1, 1, 3, q.properties, q.contexts, &cb, nullptr, &ov), kErrorInsufficientBuffer);
+			buffer.assign(cb, 0);
+			ret = api::XSessionSearchEx(kProcEndless, 0, 10, 1, 1, 3, q.properties, q.contexts, &cb, header(), &ov);
+			return 0;
+		});
+	}
+	// Until the waiter completes it (bounded: the tests' waits are short).
+	bool Done(int spins = 20000) {
+		for (int i = 0; i < spins && OverlappedPending(ov); ++i) std::this_thread::sleep_for(std::chrono::microseconds(100));
+		return !OverlappedPending(ov);
+	}
+};
+
+void GuestWaitsForTheRoomHost() {
+	EarlyRoom room;
+	Pending p;
+	p.Start(room.guest);
+	CHECK_EQ(p.ret, kErrorIoPending);
+	CHECK(OverlappedPending(p.ov));   // the game sees it pending, not "0 results"
+	CHECK(room.guest.HasLine("no session of the room host (seat 0) cached yet: waiting up to 10000 ms"));
+	room.HostCreates();               // the record arrives: the search completes with it
+	CHECK(p.Done());
+	CHECK_EQ(static_cast<DWORD>(p.ov.InternalLow), DWORD{ERROR_SUCCESS});
+	CHECK_EQ(api::XGetOverlappedExtendedError(&p.ov), S_OK);
+	CHECK_EQ(p.header()->dwSearchResults, 1u);
+	CHECK(p.header()->pResults[0].info.sessionID == room.info.sessionID);
+	CHECK(room.guest.HasLine("room session from seat 0"));
+	CHECK(room.guest.HasLine("(the room host's session came) -> 0 (completed)"));
+	// Once it is cached the next search answers at once.
+	Pending again;
+	again.Start(room.guest);
+	CHECK(!OverlappedPending(again.ov));
+	CHECK_EQ(again.header()->dwSearchResults, 1u);
+}
+
+void GuestWaitIsBounded() {
+	EarlyRoom room;
+	room.guest.sessions().SetRoomHostWaitMs(30);
+	Pending p;
+	p.Start(room.guest);
+	CHECK_EQ(p.ret, kErrorIoPending);
+	CHECK(p.Done());
+	CHECK_EQ(static_cast<DWORD>(p.ov.InternalLow), DWORD{ERROR_SUCCESS});
+	CHECK_EQ(p.header()->dwSearchResults, 0u);
+	CHECK(room.guest.HasLine("(none came): no session cached from the room -> 0 (completed)"));
+	CHECK(room.guest.HasLine("results 0 after"));
+	CHECK(room.guest.HasLine("no session cached from the room"));
+	// Without an overlapped it blocks as long, then answers.
+	room.guest.On([&] {
+		Query q;
+		DWORD cb = 0;
+		api::XSessionSearchEx(kProcEndless, 0, 10, 1, 1, 3, q.properties, q.contexts, &cb, nullptr, nullptr);
+		std::vector<uint8_t> buffer(cb);
+		auto* header = reinterpret_cast<XSESSION_SEARCHRESULT_HEADER*>(buffer.data());
+		CHECK_EQ(api::XSessionSearchEx(kProcEndless, 0, 10, 1, 1, 3, q.properties, q.contexts, &cb, header, nullptr), DWORD{ERROR_SUCCESS});
+		CHECK_EQ(header->dwSearchResults, 0u);
+		return 0;
+	});
+}
+
+void HostRecordStillFiltered() {
+	EarlyRoom room;
+	Pending p;
+	p.q.contexts[1].dwValue = 2;      // the guest asks for Scramble
+	p.Start(room.guest);
+	CHECK_EQ(p.ret, kErrorIoPending);
+	room.HostCreates(1);              // the host's Endless session: it arrives, and does not match
+	CHECK(p.Done());
+	CHECK_EQ(p.header()->dwSearchResults, 0u);
+	CHECK(room.guest.HasLine("seat 0 context 0x"));   // the reason names the filter
+}
+
+void NoWaitOutsideARoomOrOnTheHost() {
+	// The room host itself, and a client with no seat in an Ember room, answer at once (nothing cached: 0).
+	EarlyRoom room;
+	Pending host;
+	host.Start(room.host);
+	CHECK(!OverlappedPending(host.ov));
+	CHECK_EQ(host.header()->dwSearchResults, 0u);
+	FakeHub other;
+	Peer alone{other, 0x00090000E2E00009ull, "alone"};   // never started: no seat
+	Pending p;
+	p.Start(alone);
+	CHECK(!OverlappedPending(p.ov));
+	CHECK_EQ(p.header()->dwSearchResults, 0u);
+	CHECK(!alone.HasLine("waiting up to"));
+}
+
 int main() {
+	GuestWaitsForTheRoomHost();
+	GuestWaitIsBounded();
+	HostRecordStillFiltered();
+	NoWaitOutsideARoomOrOnTheHost();
 	GuestFindsTheHosts();
 	FiltersAndHidden();
 	SearchById();
