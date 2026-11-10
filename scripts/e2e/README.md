@@ -10,6 +10,8 @@ scripts\e2e\Invoke-E2e.ps1 -Scenario two-hub                       # newest dist
 scripts\e2e\Invoke-E2e.ps1 -Scenario two-rollback -Cell 100-10-3 -Package dist\sfxt-ember-1.0.0.zip
 scripts\e2e\Invoke-E2e.ps1 -Scenario two-hub -DryRun               # folders and sfxt.env only, nothing starts
 scripts\e2e\Test-E2eVerdict.ps1 -Run out\e2e\<run>                 # judge a run folder again
+scripts\e2e\Invoke-E2e.ps1 -Scenario testpc-2 -Cell hub-seats -Group b   # two games in the test PC's instance group b
+scripts\e2e\Invoke-E2eMatrix.ps1 -Runs testpc-2/clean, testpc-2/hub-seats, testpc-4/clean -DryRun   # the packed plan
 ```
 
 Exit codes: 0 pass, 1 fail, 2 invalid (the run did not exercise what its cell measures), 77 skipped (no
@@ -23,7 +25,8 @@ interactive desktop).
 | `Verdict.psm1`, `Test-E2eVerdict.ps1` | The TEST_PLAN §4.3 verdict, a pure function of the I10 logs. |
 | `GameWindow.psm1` | The game windows by pid: find, tile 2x2, take pictures (PrintWindow, else DXGI desktop duplication, else the screen), type keys. |
 | `ShotAgent.ps1` | The test PC's pictures: one agent per remote instance in the console session takes each `shot` the moment it is asked (TestPc.psm1). |
-| `matrix.json` | The scenarios (§5.1 with D7; all on GGPO), the cells (§4.2), the common env and the preflight steps. |
+| `matrix.json` | The scenarios (§5.1 with D7; all on GGPO), the cells (§4.2) and how many matches each plays, the common env, the preflight steps and guards, the test PC and its instance groups. |
+| `Invoke-E2eMatrix.ps1`, `MatrixRun.psm1` | A list of runs back to back on the test PC: two two-game runs at once (one per instance group), 3-4 game runs alone, a retry per failed run, a summary table. The packing is a pure function (`Select-E2eMatrixNext`). |
 
 ## A run
 
@@ -58,9 +61,21 @@ interactive desktop).
   run without a game, and they keep each file well under the size limit. There is also an extra test
   (`tests/e2e/harness_test.ps1`, ctest `SfxtE2eHarness`) and the expected dry-run listing in `tests/e2e/expected/`.
   Everything stays inside E2H's folders (§5).
-- **Flow steps.** Two steps were added to wait/press/emit/shot:
+- **Flow steps.** Four steps were added to wait/press/emit/shot:
   - `expect`, an order-free wait. The DllMain lines' order is not fixed.
   - `kill`, for the drop and host-quit scenarios. Without it, M2 would have to change the harness.
+  - `guard` (E2E-SPEED), a line that fails the run the moment it comes: a cancelled battle, a room match over as
+    `failed` or `abandoned`. The verdict of such a run was a fail before too; the run now ends minutes sooner.
+  - `stop-after <n>` (E2E-SPEED): a cell with `matches` fewer than the scenario's battles ends its flows there, and
+    `plan.json`'s `battles` (what the verdict's completion check counts) is that number.
+- **Instance groups (E2E-SPEED).** `-Group a|b` runs up to two games on the test PC's slots 0-1 or 2-3: its own game
+  copies, package folders, port bases (`17000 + 100 * slot`), hub link (16900, 16910), task names, tiles, lock
+  (`testpc-a.lock`, `testpc-b.lock`) and ssh master, so two such runs share the machine. A run without it takes the
+  whole machine (`testpc.lock`, marked, then both group locks) and is laid out as before groups.
+- **One tar, one call (E2E-SPEED).** A run's remote copy (packages, tools, save seed, windowed config) is one tar per
+  machine, and its end one call (games closed, shot agents and hub stopped, tasks removed, dumps named, the run folder
+  packed) plus one scp back; game by game took eight calls per game for the copy and six or more for the end. Each
+  falls back to the per-game way when it fails.
 - **Label.** TEST_PLAN §5.7 says `unit`; D16 says `script`. The tests use `script`.
 - **Reports stay on.** TEST_PLAN §5.2 set `SFXT_REPORTS=0`. The owner wants every dump, so e2e instances report
   like a player's build, and the verdict also fails on any `*.dmp` left in the data folder or in

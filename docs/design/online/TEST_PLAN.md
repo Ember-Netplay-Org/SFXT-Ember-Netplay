@@ -523,6 +523,11 @@ cell, game sha), `artifacts.json`, `results.json`.
 Boot ≈ 40 s (the sidecar's own AutoRoom waits 2400 frames past boot), menus ≈ 30 s, a short
 match ≈ 90 s: about 3 min per 2-instance cell; `two-rollback` full row set ≈ 25 min nightly.
 
+Measured on the test PC (alpha matrix, 2026-11-10): fast boot to the main menu 7-10 s and the Endless lobby
+10-20 s later; a room match 3.7-4.9 min, of which the lobby to the battle's start is about 2 min (the game's own
+select screens) and the battle 1.5-3.7 min; the copy to the test PC 40-65 s and the end 75-110 s game by game. §11
+has what E2E-SPEED changed and the estimate for the next round.
+
 ---
 
 ## 6. Changes the plan forces (product side, small)
@@ -667,6 +672,44 @@ What each run must show (beyond the flows' waits, `member-roomchallenger.flow`, 
   four-slot side map (ADDRESSES.md "2V2", a guess for four) is wrong.
 - **Challenger.** `room: match 1 over: side1`, `match 2 is the next online battle: fighters 0,2`, `match 2 over: side2`,
   `match 3 is the next online battle: fighters 1,2`.
+
+## 11. E2E-SPEED: two runs at once and shorter cells (prepared 2026-11-10, not run yet)
+
+The alpha matrix (10 runs on the test PC, one after the other, every cell playing the scenario's matches) takes
+about 2 h 13 min without retries: measured testpc-2 clean 12.0, testpc-2 hub-seats 9.7, testpc-3 clean 13.1,
+testpc-3 hub-seats 12.4 min; estimated testpc-4 clean ~17, testpc-4 hub-seats ~15, testpc-4-2v2 clean ~13 and
+hub-seats ~12.5, testpc-3-challenger ~17.5, testpc-2 hub-1way-100 ~10.5 min (2.8 min a run plus 4.6 a match).
+Package E2E-SPEED (scripts/e2e, tests/e2e) changes how the runs are made, not what they judge:
+
+- **Matches per cell** (matrix.json `cells.<c>.matches`): the delay and loss cells play 1 match; `clean` plays the
+  scenario's own count, which is what covers the room's rotation (testpc-2/3, 2v2: 2; testpc-4, the challenger: 3).
+  `plan.json` `battles` is that number, so the verdict's completion check asks for exactly the battles played.
+- **Two runs at once.** A run of up to two games takes one instance group of the test PC (`-Group a|b`: slots 0-1 or
+  2-3, their copies, ports, hub link, tasks, tiles and lock); `Invoke-E2eMatrix.ps1` packs a list: two-game runs two
+  at a time, 3-4 game runs alone (the whole machine: `testpc.lock` and both group locks), back to back.
+- **Fail fast.** `guard` steps end a run at a cancelled battle or a room match over as `failed`/`abandoned` (the
+  sidecar's 4-minute no-battle limit stays); before, the flow waited out a 4-8 minute timeout first, then failed.
+- **Fewer round trips.** The copy is one tar per machine and the end one call plus one scp (fallback: game by game).
+  Boot needed no change: every boot wait is already on a log line (`fastboot: main menu after`), and the lock retry
+  is 5 s instead of 30 s.
+
+Estimate for the same 10 runs (`Invoke-E2eMatrix.ps1 -DryRun`, 1.5 min a run plus 4.6 a match): 82.5 min packed
+(testpc-2 clean in group a beside testpc-2 hub-seats then hub-1way-100 in group b, 12.2 min; then the seven 3-4 game
+runs, 70.3 min), 93 min one after the other. Without the one-tar copy and one-call end (2.8 min a run) it would be
+about 94 min packed.
+
+```powershell
+scripts\build.ps1; scripts\package.ps1
+$s = Get-Date -Format 'yyyyMMdd-HHmm'
+scripts\e2e\Invoke-E2eMatrix.ps1 -OutDir "D:\sfxt-re\tmp\e2e-runs\$s-alpha2" -Runs testpc-2/clean, testpc-2/hub-seats,
+    testpc-3/clean, testpc-3/hub-seats, testpc-4/clean, testpc-4/hub-seats, testpc-4-2v2/clean, testpc-4-2v2/hub-seats,
+    testpc-3-challenger/clean, testpc-2/hub-1way-100
+```
+
+What to look at first in that round: the two group runs' consoles (`hub on testpc: LINK 16900` and `16910`, windows
+tiled on the top and bottom rows), each run's `one-tar copy failed` or `one-call end failed` line (the fallback ran:
+the run is still judged, the speed-up is lost), and on the test PC after the matrix no `SfxtE2e*` task, no SFTK and
+no `E:\GAMES\sfxt-bin\e2e\<run>` folder.
 
 ## Open questions
 

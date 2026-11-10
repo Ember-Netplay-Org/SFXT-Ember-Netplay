@@ -46,4 +46,6 @@ i1\bin\SfxtSidecar.dll
 i1\bin\xlive.dll
 i1\data\
 plan.json
+battles: 2
+locks: testpc: D:\sfxt-re\tmp\testpc.lock, D:\sfxt-re\tmp\testpc-a.lock, D:\sfxt-re\tmp\testpc-b.lock
 i1: on testpc (fraccie@192.168.0.189) in E:\GAMES\sfxt-bin\e2e\20260101-000000-two-pc\i1, bin E:\GAMES\sfxt-bin\e2e\bin\i1, game E:\GAMES\sfxt-bin\game, lock D:\sfxt-re\tmp\testpc.lock

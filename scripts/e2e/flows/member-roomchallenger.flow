@@ -18,6 +18,8 @@ wait   sidecar 'e2e: battle 1 start:'                             8m
 wait   sidecar 'e2e: battle 1 over:'                              8m
 wait   sidecar 'e2e: battle 1 summary'                            30s
 expect sidecar 'room: match 1 over: side1'                      4m
+# A cell that plays one match (matrix.json cells.<c>.matches: the delay cells) ends here, its result in the room.
+stop-after 1
 # Winner stays: seat 0 keeps P1, the challenger is the line's front, seat 2.
 expect sidecar 'room: match 2 is the next online battle: fighters 0,2' 4m
 shot   curtain-lobby-2
@@ -26,6 +28,8 @@ wait   sidecar 'e2e: battle 2 over:'                              8m
 wait   sidecar 'e2e: battle 2 summary'                            30s
 # The challenger (P2) wins: it stays, seat 0 goes to the back of the line.
 expect sidecar 'room: match 2 over: side2'                      4m
+# A cell that plays two matches ends here.
+stop-after 2
 expect sidecar 'room: match 3 is the next online battle: fighters 1,2' 4m
 shot   curtain-lobby-3
 wait   sidecar 'e2e: battle 3 start:'                             8m
