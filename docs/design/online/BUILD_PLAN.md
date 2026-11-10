@@ -161,7 +161,18 @@ int  __cdecl EmberNet_SendLine(int seat /* -1 = all others */, const char* utf8)
 int  __cdecl EmberNet_PollLine(int* fromSeat, char* buf, int cap);    // 1 = got one, 0 = none
 int  __cdecl EmberNet_PortBase(void);                                 // B
 int  __cdecl EmberNet_SessionStarts(void);                            // XSessionStart count on the current session
+int  __cdecl EmberNet_AcceptRoomInvite(void);                         // HOOKS: 1 posted, 0 not yet, -1 never here
 ```
+
+HOOKS addition (2026-11-10): `EmberNet_AcceptRoomInvite` (ordinal 6008) is optional. The sidecar resolves it apart
+from the seven above, so an older xlive.dll (without it) is still Ember's and the sidecar's guest then enters the
+lobby without an invite (the FLOW walk). A guest seated in an Ember room calls it once the room host said `lobby open`
+(I8): xlive keeps an `XINVITE_INFO` for the newest cached SESSION record of seat 0 (an open one first: invitee = own
+XUID, inviter = seat 0's XUID, title 0x43430FA5, hostInfo = the record's XNKID and XNKEY with seat 0's XNADDR from the
+room, `fFromGameInvite` TRUE) and posts `XN_LIVE_INVITE_ACCEPTED` (0x02000002, param 0) to every listener whose areas
+take LIVE; `XInviteGetAcceptedInfo(0, ...)` then answers it with 0 until the next accept, the host's SESSION_DEL of
+that session, or a new seat or link (else 1, as before). 0 = no record of seat 0 cached yet (or seat 0 not up); -1 =
+no seat, the room host itself, or before XLiveInitializeEx. `EMBERNET_VERSION` stays 1.
 
 ### I7. Impairment model (shared by the C++ proxy and the Rust bridge; golden `tests/data/impair-golden.json`)
 

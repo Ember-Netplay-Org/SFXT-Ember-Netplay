@@ -44,6 +44,8 @@ constexpr DWORD kMaxSearchResults = 25;                       // the game asks f
 constexpr uint8_t kRoomHostSeat = 0;
 // How long a guest's search waits for the room host's SESSION record before it answers what it has (XLIVE_API §6.2).
 constexpr DWORD kRoomHostWaitMs = 10000;
+// XInviteGetAcceptedInfo with no accepted invite: what the compat stub returned (XLIVE_API §4).
+constexpr DWORD kNoAcceptedInvite = ERROR_INVALID_FUNCTION;   // 1
 // An X property id names its XUSER_DATA type in its top nibble (0x1... int32, 0x2... int64, 0x4... UTF-16).
 constexpr unsigned kPropertyTypeShift = 28;
 constexpr BYTE PropertyTypeOf(DWORD propertyId) { return static_cast<BYTE>(propertyId >> kPropertyTypeShift); }
@@ -172,6 +174,16 @@ public:
 	// Why a search found nothing, from the cache now (for the log): every cached record and why it was left out.
 	std::string NoResultReason(const SearchQuery& query) const;
 
+	// --- the room host's invite (Invite.cxx, XLIVE_API §9.1; HOOKS) ---
+	// EmberNet_AcceptRoomInvite: a guest seated in an Ember room accepts an invite to the room host's session (the
+	// newest seat-0 record cached, an open one first). It is kept for XInviteGetAcceptedInfo and
+	// XN_LIVE_INVITE_ACCEPTED (param 0, user 0) is posted, so the game's own invite handler joins it.
+	enum class InviteResult { Posted, NoSeat, RoomHost, NoHostSession };
+	InviteResult AcceptRoomInvite();
+	// XInviteGetAcceptedInfo: the accepted invite for user 0 (ERROR_SUCCESS), else kNoAcceptedInvite. The invite stays
+	// until the next accept, the host's SESSION_DEL of that session, or a new seat or link.
+	DWORD AcceptedInvite(DWORD user, XINVITE_INFO* out) const;
+
 	// --- QoS (Qos.cxx) ---
 	// False when no open host session has this XNKID.
 	bool QosListen(const XNKID& xnkid, const BYTE* data, UINT size, DWORD bitsPerSec, DWORD flags);
@@ -227,6 +239,7 @@ private:
 	std::map<HANDLE, LocalSession> sessions_;
 	HANDLE lastCreated_ = nullptr;
 	std::vector<RemoteSession> room_;
+	std::optional<XINVITE_INFO> invite_;   // AcceptRoomInvite's, until replaced or stale
 	// Signalled whenever room_ changes (and when the module goes): a guest's search waits on it for the room host.
 	std::condition_variable roomChanged_;
 	bool stopping_ = false;
