@@ -540,7 +540,6 @@ void Install(const char* release) {
 	sentry_options_set_environment(options, g_selfTest.empty() ? "test" : "selftest");
 	sentry_options_set_handler_pathw(options, handler.c_str());
 	sentry_options_set_database_pathw(options, (g_dir + L"sfxt-ember-reports").c_str());
-	sentry_options_add_attachmentw(options, (g_dir + L"sfxt.log").c_str()); // read when the report is made
 	sentry_options_set_auto_session_tracking(options, 0);
 	sentry_options_set_before_send(options, BeforeSend, nullptr);
 	// A crash waits for its upload: crashpad's handler ends with the game, which could cut the upload short.
