@@ -58,8 +58,9 @@ void OneAddressPerMember() {
 		vdp[i] = peers[i]->OpenVdp(kPortGame);
 		listener[i] = peers[i]->Listen(kPortGame);
 	}
-	// Every member sends a datagram to every other and dials every other: the full mesh of TRANSPORT §3.5, with the
-	// game's connect steps (XNetXnAddrToInAddr, XNetConnect, CONNECTED, then the socket; TRANSPORT §3.1).
+	// Every member sends a datagram to every other and dials every earlier one: the full mesh of TRANSPORT §3.5 (the
+	// later joiner dials), with the game's connect steps (XNetXnAddrToInAddr, XNetConnect, CONNECTED, then the socket;
+	// TRANSPORT §3.1). Two members that both dial each other get one connection (sockets_test SimultaneousOpen).
 	std::vector<std::vector<SOCKET>> dialled(n, std::vector<SOCKET>(n, INVALID_SOCKET));
 	for (size_t from = 0; from < n; ++from) {
 		for (size_t to = 0; to < n; ++to) {
@@ -76,6 +77,7 @@ void OneAddressPerMember() {
 			CHECK_EQ(sender.As([&] {
 				return api::XSocketSendTo(vdp[from], payload, 1, 0, reinterpret_cast<const sockaddr*>(&addr), sizeof addr);
 			}), 1);
+			if (from < to) continue;
 			SOCKET tcp = sender.Open(SOCK_STREAM, IPPROTO_TCP, kPortGame);
 			CHECK_EQ(sender.As([&] {
 				return api::XSocketConnect(tcp, reinterpret_cast<const sockaddr*>(&addr), sizeof addr);
@@ -100,6 +102,7 @@ void OneAddressPerMember() {
 			CHECK_EQ(fromlen, static_cast<INT>(sizeof from));
 			CHECK_EQ(from.sin_addr.s_addr, peers[sender]->XnAddr().ina.s_addr);
 			CHECK_EQ(ntohs(from.sin_port), kPortGame);
+			if (k + 1 + to >= n) continue;   // only the later members dialled this one
 
 			// The accepted connection's peer name is a member's own XNADDR.ina, and XNetInAddrToXnAddr gives back the
 			// 36 bytes that member's XNetGetTitleXnAddr returns.
@@ -138,8 +141,7 @@ void OneAddressPerMember() {
 
 	// The dialler's side names the member it dialled, at :1000.
 	for (size_t from = 0; from < n; ++from) {
-		for (size_t to = 0; to < n; ++to) {
-			if (from == to) continue;
+		for (size_t to = 0; to < from; ++to) {
 			sockaddr_in named{};
 			INT namedlen = sizeof named;
 			CHECK_EQ(peers[from]->As([&] {

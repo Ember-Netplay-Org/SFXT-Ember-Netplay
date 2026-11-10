@@ -7,6 +7,14 @@
 //   - send never sends part of a buffer and never says WOULDBLOCK: SendBuffer::vf3 (C:0xAF9240) sends once and resets
 //     its buffer whatever the result, so either would lose game data. What xlive holds for a connection is capped
 //     (kMaxTcpBuffered); past it the connection resets, as a stalled real one would.
+//   - Two members that dial each other at once (both bound to :1000, each to the other's :1000) get one connection,
+//     as TCP's simultaneous open gives (SELECT-SYNC, LOBBY_HOOKS §12). The game dials a member it learns of while
+//     that member dials it (a later joiner dials everyone; an earlier member dials the joiner when the host's notice
+//     beats the joiner's INCOMING, which any delay makes likely), and a peer that dialled refuses the accept of the
+//     other (RemotePeer vf10 C:0x7C6120 returns 0 in state 2) without closing it, so each would send on its own dial
+//     and read only that: neither would ever see the other's data. Here the dialled socket takes the crossing
+//     INCOMING as its receive side: each member keeps sending on its own connection and reads the other's, so no
+//     byte is lost or reordered and no tie-break is needed. The listener never sees that INCOMING.
 //   - connect says WOULDBLOCK and the socket turns writable on ACCEPTED; data sent before that is queued. recv says
 //     WOULDBLOCK until data comes, 0 after the peer's FIN, -1 WSAECONNRESET / WSAECONNREFUSED after a reset or a
 //     refusal (RecvBuffer::vf0, C:0xAF9660: 0 bytes = closed, a recv in progress must never say ENOTCONN).
@@ -34,6 +42,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace xlive {
@@ -186,6 +195,12 @@ private:
 		// TCP.
 		TcpState tcp = TcpState::Idle;
 		uint32_t conn = 0;
+		// Simultaneous open: the peer's own dial to this socket's address, which carries the peer's data in (0 =
+		// none). Only a socket that dialled has one; it then never reads conn (the peer never writes there).
+		uint32_t crossedConn = 0;
+		bool dialled = false;       // connect made this socket (an accepted one never crosses)
+		bool receivedOnConn = false;   // the peer wrote on conn: an ordinary connection, too late to cross
+		uint32_t txBytes = 0, rxBytes = 0;   // this connection's share of the traffic counters (the streams line)
 		Endpoint peer;
 		bool connectFailed = false;   // the except set: a connect that was refused
 		int failure = 0;              // WSAECONNRESET or WSAECONNREFUSED once Failed
@@ -214,13 +229,21 @@ private:
 	int RecvStream(Lock& hold, VirtualSocket& socket, uint8_t* buf, size_t cap, size_t& got);
 	int RecvDatagram(Lock& hold, VirtualSocket& socket, uint8_t* buf, size_t cap, size_t& got, Endpoint* from);
 	size_t Unread(const VirtualSocket& socket) const { return socket.received.size() - socket.receivedAt; }
-	// The connection is over with error (WSAECONNRESET or WSAECONNREFUSED); tell the bridge too when it still knows it.
-	void Fail(VirtualSocket& socket, int error, bool tellBridge);
+	// The connection is over with error (WSAECONNRESET or WSAECONNREFUSED); tell the bridge too when it still knows it:
+	// a reset for each of the socket's connections but cameOn, the one the bridge reported the end on.
+	void Fail(VirtualSocket& socket, int error, bool tellBridge, uint32_t cameOn = 0);
+	// A dialled socket to the dialler of incoming (same member, both ends :port): the open it crossed with, or null.
+	SocketPtr CrossedDial(const link::TcpIncoming& incoming, IN_ADDR ina) const;
+	// Takes incoming as socket's receive side (simultaneous open) and accepts it at the bridge.
+	void Cross(VirtualSocket& socket, uint32_t incomingConn, uint8_t seat);
 	void RefuseBacklog(VirtualSocket& listener);
 	// Blocks a call on a blocking socket until done() or the socket closes. WSAEINTR if it closed.
 	template <typename Done>
 	int Wait(Lock& hold, const VirtualSocket& socket, Done done);
 	void LogTrafficIfDue();
+	// Each open TCP connection's peer seat and bytes, one line, when it changed since the last one (SELECT-SYNC: a
+	// stalled select shows which member's stream stopped).
+	void LogStreamsIfChanged();
 	ITransport* Bridge() const;
 
 	Context& context_;
@@ -232,6 +255,7 @@ private:
 	size_t waiting_ = 0;
 	TrafficCounts traffic_;
 	std::optional<uint32_t> lastTrafficLog_;
+	std::string lastStreams_;
 };
 
 } // namespace xlive
