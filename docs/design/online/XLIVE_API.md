@@ -486,7 +486,7 @@ host said `lobby open` (I8), from its pad hook:
 | 5315 | XInviteGetAcceptedInfo | S → I | §9 |
 | 5278 | XUserWriteAchievements | F | |
 | 5280 | XUserCreateAchievementEnumerator | F | |
-| 5345 | XStorageDownloadToMemory | S | Complete with `dwExtendedError = 0x80154004` (XONLINE_E_STORAGE_FILE_NOT_FOUND) and `InternalLow = ERROR_FUNCTION_FAILED`. The game expects that value (`0x7ACA70` checks `== 0x80154004`); XLLN failed the same way (sftk.xoc and validation.dat missing, log l.354/670) and online worked. |
+| 5345 | XStorageDownloadToMemory | S | Complete with `dwExtendedError = 0x8015C004` (XONLINE_E_STORAGE_FILE_NOT_FOUND) and `InternalLow = ERROR_FUNCTION_FAILED`. The game expects that value (`0x7ACA70` checks `== 0x8015C004`, C 0x7AC200 too; any other error aborts the invite join with ID_DLG_NOB_0005, LOBBY_HOOKS §9); XLLN failed the same way (sftk.xoc and validation.dat missing, log l.354/670) and online worked. |
 | 5317 | XSessionWriteStats | S | §6 |
 | 5281 | XUserReadStats | F | Leaderboards stay empty. |
 | 2 | XWSACleanup | I | |
