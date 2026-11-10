@@ -138,4 +138,12 @@ std::array<uint32_t, kCriteriaDwords> EndlessCriteria(const CreateSettings& s, b
 // SFXT_TRACE_CREATE: the 84 bytes in hex and the fields known by their use in the session create (C 0x7B0F30).
 std::string DescribeCriteria(const uint32_t (&c)[kCriteriaDwords]);
 
+// E2E only (I11 SFXT_TEST_ROUNDS, SFXT_TEST_TIMER): the battle's rules come from the session's criteria copy (Session
+// vf5 = session+0x24), C 0xA7A2D0 / 0xA9A2D0 (fix11.i64, E2E-QUICK 2026-11-11): [3] (ctx 4) 0/1/2/3 -> rounds 1/3/5/7
+// (else 3), [2] (ctx 3) 0/1 -> 1800/3600 frames (else 5940, 99 s). A guest decodes both from the found session's
+// contexts 3 and 4 (C 0x7B9880, 0x7B9860), so the host's create sets them for the whole room. Each value is taken up to
+// the next one the game has (rounds 1/3/5/7, timer 30/60/99 s); unset, empty or not a positive number leaves the
+// save's. Returns the log line, empty when nothing was asked.
+std::string ApplyTestRules(std::array<uint32_t, kCriteriaDwords>& c, const char* rounds, const char* timer);
+
 } // namespace sfxt::lobby

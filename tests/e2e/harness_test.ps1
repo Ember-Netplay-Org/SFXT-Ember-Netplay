@@ -180,11 +180,11 @@ Case 'stop-after: a run of n battles ends its flow at stop-after n; a full run k
     Assert (Invoke-E2eFlows -Flows @(, (ConvertFrom-E2eFlow -Text 'stop-after 1')) -Io $io).passed 'a no-op'
 }
 
-Case 'plans: a cell''s matches cut the scenario''s battles, and the room flows stop there' {
+Case 'plans: a cell plays one match unless the scenario keeps more (matchesByCell), and the room flows stop there' {
     $m = Read-E2eMatrix
     $flowDir = Join-Path $root 'scripts\e2e\flows'
-    foreach ($t in @(@('testpc-2', 'clean', 2), @('testpc-2', 'hub-seats', 1), @('testpc-2', 'hub-1way-100', 1), @('testpc-3', 'clean', 2), @('testpc-3', 'hub-seats', 1),
-            @('testpc-4', 'clean', 3), @('testpc-4', 'hub-seats', 1), @('testpc-4-2v2', 'clean', 2), @('testpc-4-2v2', 'hub-seats', 1), @('testpc-3-challenger', 'clean', 3),
+    foreach ($t in @(@('testpc-2', 'clean', 1), @('testpc-2', 'hub-seats', 1), @('testpc-2', 'hub-1way-100', 1), @('testpc-3', 'clean', 2), @('testpc-3', 'hub-seats', 1),
+            @('testpc-4', 'clean', 3), @('testpc-4', 'hub-seats', 1), @('testpc-4-2v2', 'clean', 1), @('testpc-4-2v2', 'hub-seats', 1), @('testpc-3-challenger', 'clean', 3),
             @('m3-2pc-imp', 'loss-2', 1), @('two-pc', 'clean', 2))) {
         $p = Resolve-E2ePlan -Matrix $m -Scenario $t[0] -Cell $t[1] -OutDir 'X:\e2e' -Stamp 's'
         Assert ($p.battles -eq $t[2]) "$($t[0])/$($t[1]): $($p.battles) battles, want $($t[2])"
@@ -194,6 +194,13 @@ Case 'plans: a cell''s matches cut the scenario''s battles, and the room flows s
         $guards = @($flows[0] | Where-Object Kind -EQ 'Guard')
         Assert ($guards.Count -eq 2) "$($t[0])/$($t[1]): $($guards.Count) guards from matrix.json preflight"
     }
+    # One round of at most 30 s per match on every instance (E2E-QUICK, matrix.json env).
+    $p = Resolve-E2ePlan -Matrix $m -Scenario 'testpc-2' -Cell 'clean' -OutDir 'X:\e2e' -Stamp 's'
+    Assert ($p.instances[1].env.SFXT_TEST_ROUNDS -eq '1' -and $p.instances[1].env.SFXT_TEST_TIMER -eq '30') 'the test rules in every instance env'
+    # A cell with no matches plays one; a scenario's matchesByCell keeps its rotation.
+    $m.cells['clean'].Remove('matches')
+    Assert ((Resolve-E2ePlan -Matrix $m -Scenario 'testpc-2' -Cell 'clean' -OutDir 'X:\e2e' -Stamp 's').battles -eq 1) 'no matches: 1'
+    Assert ((Resolve-E2ePlan -Matrix $m -Scenario 'testpc-4' -Cell 'clean' -OutDir 'X:\e2e' -Stamp 's').battles -eq 3) 'matchesByCell: 3'
     $m.cells['hub-seats'].matches = 0
     Assert-Throws { Resolve-E2ePlan -Matrix $m -Scenario 'testpc-2' -Cell 'hub-seats' -OutDir 'X:\e2e' -Stamp 's' } '*matches must be 1 or more*'
 }
@@ -309,11 +316,11 @@ Case 'matrix: two-game runs pack two at a time, 3-4 game runs alone, back to bac
     $m = Read-E2eMatrix
     $jobs = @(New-E2eMatrixJobs -Matrix $m -Runs 'testpc-2/clean', 'testpc-4/hub-seats', 'testpc-2/hub-seats', 'two-pc', 'testpc-2/hub-1way-100', 'lobby-pc' -OverheadMinutes 2 -MatchMinutes 4)
     Assert ((($jobs | ForEach-Object Kind) -join ',') -eq 'group,whole,group,whole,group,group') "kinds: $(($jobs | ForEach-Object Kind) -join ',')"
-    Assert ($jobs[0].EstimateMinutes -eq 10 -and $jobs[2].EstimateMinutes -eq 6 -and $jobs[5].EstimateMinutes -eq 2) 'estimates: 2 + 4 per match'
+    Assert ($jobs[0].EstimateMinutes -eq 6 -and $jobs[3].EstimateMinutes -eq 10 -and $jobs[5].EstimateMinutes -eq 2) 'estimates: 2 + 4 per match (two-pc keeps 2)'
     $s = Get-E2eMatrixSchedule -Jobs $jobs
     $line = @($s | ForEach-Object { '{0}@{1}{2}' -f $_.Job.Number, $_.Start, $(if ($_.Group) { $_.Group } else { '' }) }) -join ' '
-    # 1 (a) and 3 (b) at 0; 3 ends at 6, 5 takes b; 1 ends at 10, 6 takes a; 6 ends at 12 = 5's end; then 2 and 4 alone.
-    Assert ($line -eq '1@0a 3@0b 5@6b 6@10a 2@12 4@18') "schedule: $line"
+    # 1 (a) and 3 (b) at 0, both end at 6; 5 takes a, 6 takes b; 5 ends at 12 (6 at 8); then 2 and 4 alone.
+    Assert ($line -eq '1@0a 3@0b 5@6a 6@6b 2@12 4@18') "schedule: $line"
     foreach ($e in $s) {
         $beside = @($s | Where-Object { $_ -ne $e -and $_.Start -lt $e.End -and $e.Start -lt $_.End })
         if (-not $e.Group) { Assert (-not $beside.Count) "$($e.Job.Label()) shares the machine" }
