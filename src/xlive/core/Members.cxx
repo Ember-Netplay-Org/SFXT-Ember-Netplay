@@ -60,15 +60,12 @@ std::optional<uint64_t> DecodeIdentityXnAddr(const XNADDR& xnaddr) {
 	return xuid;
 }
 
-std::optional<MemberRecord> Members::ByXuid(uint64_t xuid) const {
-	std::lock_guard<std::mutex> hold(lock_);
-	if (!xuid) return std::nullopt;
-	for (const MemberRecord& m : history_)
-		if (m.up && m.xuid == xuid) return m;
-	return std::nullopt;
+XNADDR PublishedXnAddr(uint64_t xuid, const XNADDR& bridgeXnAddr) {
+	return xuid ? IdentityXnAddr(xuid) : bridgeXnAddr;
 }
 
-void Members::OnSeat(const link::Seat& seat) {	std::lock_guard<std::mutex> hold(lock_);
+void Members::OnSeat(const link::Seat& seat, uint64_t selfXuid) {
+	std::lock_guard<std::mutex> hold(lock_);
 	self_ = SeatGen{seat.seat, seat.gen};
 	roomNonce_ = seat.roomNonce;
 	history_.clear();
@@ -78,7 +75,8 @@ void Members::OnSeat(const link::Seat& seat) {	std::lock_guard<std::mutex> hold(
 	self.gen = seat.gen;
 	self.up = true;
 	self.ina = seat.ina;
-	self.xnaddr = seat.xnaddr;
+	self.xuid = selfXuid;
+	self.xnaddr = PublishedXnAddr(selfXuid, seat.xnaddr);
 	history_.push_back(self);
 }
 
@@ -99,7 +97,7 @@ void Members::OnMember(const link::Member& member) {
 	record->gen = member.gen;
 	record->up = member.up;
 	record->ina = member.ina;
-	record->xnaddr = member.xnaddr;
+	record->xnaddr = PublishedXnAddr(member.xuid, member.xnaddr);
 	record->xuid = member.xuid;
 	record->rttMs = member.rttMs;
 	record->name = member.name;
@@ -142,10 +140,16 @@ std::optional<MemberRecord> Members::ByInAddr(IN_ADDR ina) const {
 
 std::optional<MemberRecord> Members::ByXnAddr(const XNADDR& xnaddr) const {
 	std::lock_guard<std::mutex> hold(lock_);
+	// BETA4: one XNADDR per machine, so a rejoin (a new generation, a new IN_ADDR) keeps it: the record up wins, else the
+	// latest one that left.
+	const MemberRecord* found = nullptr;
 	for (const MemberRecord& m : history_) {
-		if (m.xnaddr == xnaddr) return m;
+		if (!(m.xnaddr == xnaddr)) continue;
+		if (m.up) return m;
+		found = &m;
 	}
-	return std::nullopt;
+	if (!found) return std::nullopt;
+	return *found;
 }
 
 MemberState Members::StateOf(IN_ADDR ina) const {

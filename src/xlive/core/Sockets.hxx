@@ -15,6 +15,8 @@
 //     and read only that: neither would ever see the other's data. Here the dialled socket takes the crossing
 //     INCOMING as its receive side: each member keeps sending on its own connection and reads the other's, so no
 //     byte is lost or reordered and no tie-break is needed. The listener never sees that INCOMING.
+//   - One stream per peer and port (BETA4): a second dial to a peer this module has a connection to (same local port,
+//     same peer port) opens nothing; it sends on that stream and reads nothing, so the game's bytes are never split.
 //   - connect says WOULDBLOCK and the socket turns writable on ACCEPTED; data sent before that is queued. recv says
 //     WOULDBLOCK until data comes, 0 after the peer's FIN, -1 WSAECONNRESET / WSAECONNREFUSED after a reset or a
 //     refusal (RecvBuffer::vf0, C:0xAF9660: 0 bytes = closed, a recv in progress must never say ENOTCONN).
@@ -199,6 +201,9 @@ private:
 		// none). Only a socket that dialled has one; it then never reads conn (the peer never writes there).
 		uint32_t crossedConn = 0;
 		bool dialled = false;       // connect made this socket (an accepted one never crosses)
+		// BETA4: a second dial to a peer and port this module already has a stream to: that stream's socket. This one
+		// has no connection (conn 0): it sends on that stream and reads nothing (Connect).
+		std::shared_ptr<VirtualSocket> mergedInto;
 		bool receivedOnConn = false;   // the peer wrote on conn: an ordinary connection, too late to cross
 		uint32_t txBytes = 0, rxBytes = 0;   // this connection's share of the traffic counters (the streams line)
 		Endpoint peer;
@@ -234,6 +239,9 @@ private:
 	void Fail(VirtualSocket& socket, int error, bool tellBridge, uint32_t cameOn = 0);
 	// A dialled socket to the dialler of incoming (same member, both ends :port): the open it crossed with, or null.
 	SocketPtr CrossedDial(const link::TcpIncoming& incoming, IN_ADDR ina) const;
+	// An open stream (dialled or accepted, not itself merged) from dialler's local port to to, or null.
+	SocketPtr SameStream(const VirtualSocket& dialler, Endpoint to) const;
+	Readiness MergedReadyOf(const VirtualSocket& socket) const;
 	// Takes incoming as socket's receive side (simultaneous open) and accepts it at the bridge.
 	void Cross(VirtualSocket& socket, uint32_t incomingConn, uint8_t seat);
 	void RefuseBacklog(VirtualSocket& listener);

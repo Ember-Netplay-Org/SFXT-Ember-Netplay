@@ -56,6 +56,10 @@ int InputDelay();
 // the room runs none (or this machine has not seen it start).
 bool MatchLineup(bool& pairs, std::array<int, 4>& seats);
 
+// BETA4: the curtain's line during the game's select and versus (its screens stay black under the curtain): while
+// the game's "Waiting for player(s)" (ID_DLG_NOB_0405) shows, the match's other machines by name; else the picking.
+std::string SelectStatus(bool waiting);
+
 // The UI side: one frame of Ember's shell over the room, between ImGui's NewFrame and Render.
 void Frame();
 // One frame of the room board over the game's menus: with no input while they are FLOW's (Curtain), with the player's

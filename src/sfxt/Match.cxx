@@ -618,6 +618,8 @@ bool TakeTestPress(DWORD& mask) {
 	return true;
 }
 
+void SelectWaitNow();
+
 void __stdcall PadUpdateHook(BYTE* manager) {
 	g_padUpdate(manager);
 	auto* entry = reinterpret_cast<DWORD*>(manager);
@@ -649,6 +651,7 @@ void __stdcall PadUpdateHook(BYTE* manager) {
 	PollOnlineSeat();
 	LobbyPressNow(entry); // before the room's and the test's presses: it reads the player's own moves first
 	NoticePressNow(entry); // after it: the notice's Confirm or Back is no cursor move of the player's
+	SelectWaitNow();
 	EnterVersusNow(entry);
 	if (pressFrames) {
 		entry[1] |= pressMask;
@@ -696,6 +699,8 @@ notices::Answerer g_notices;
 std::atomic<bool> g_mainMenuTakesInput{false};
 using DialogManagerFn = BYTE*(__cdecl*)();
 DialogManagerFn g_dialogManager;
+std::atomic<uint32_t> g_selectWaitHandle{0}; // the newest ID_DLG_NOB_0405's handle (DialogOpenHook)
+std::atomic<bool> g_selectWaitShown{false};
 
 // The dialog manager's and its MessageBoxWindow's fields (both builds; OnlineBuild.cxx, NOTICES.md §2): the shown
 // window, the manager's step (0 idle, 2 shown), the window's state (3 idle, reading the pads) and its handle.
@@ -903,10 +908,23 @@ uint32_t __fastcall DialogOpenHook(void* self, void* edx, uintptr_t type, const 
 	if (id) Log("dialog: %s", Code(id));
 	const uint32_t handle = g_dialogOpen(self, edx, type, id, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12);
 	if (id) {
+		if (!std::strcmp(Code(id), "ID_DLG_NOB_0405")) g_selectWaitHandle.store(handle);
 		std::lock_guard<std::mutex> hold(g_noticeLock);
 		g_notices.Opened(Code(id), static_cast<uint32_t>(type), handle);
 	}
 	return handle;
+}
+
+// BETA4: whether the select's wait box (the newest NOB_0405) is the one the dialog manager shows, once a pad frame
+// (the game's thread), for the curtain's status line (Present's thread). Nothing is read before a NOB_0405 opened.
+void SelectWaitNow() {
+	const uint32_t handle = g_selectWaitHandle.load();
+	bool shown = false;
+	if (handle && g_dialogManager) {
+		const notices::DialogView view = ReadDialogs();
+		shown = view.busy && view.handle == handle;
+	}
+	if (g_selectWaitShown.exchange(shown) != shown) Log("select: ID_DLG_NOB_0405 %s", shown ? "shown (waiting for player(s))" : "gone");
 }
 
 // The main menu takes input (OnlineBuild::mainMenuReady, usercall: eax the main menu's event, kept for the game).
@@ -1107,6 +1125,8 @@ void ForceMatch(const char* picks, const char* stage, bool allHuman) {
 	g_allHuman = allHuman;
 	Log("match: forcing picks %s, stage %s/%d%s", picks ? picks : "-", *g_stage ? g_stage : "-", g_floor, allHuman ? ", all human" : "");
 }
+
+bool SelectWaitShown() { return g_selectWaitShown.load(); }
 
 void AttachMatchHooks() {
 	g_padLog = getenv("SFXT_PAD_LOG") != nullptr;

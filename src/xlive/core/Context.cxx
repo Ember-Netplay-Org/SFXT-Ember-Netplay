@@ -60,7 +60,7 @@ void Context::OnLinkDown() {
 }
 
 void Context::OnSeat(const link::Seat& seat) {
-	members.OnSeat(seat);
+	members.OnSeat(seat, id.xuid);
 	log.Printf("link seat %u %u", seat.seat, seat.gen);
 	Each([&](ITransportListener& l) { l.OnSeat(seat); });
 }

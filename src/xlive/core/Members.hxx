@@ -1,7 +1,7 @@
 // The room's members as this xlive knows them, and the I1 address rules (BUILD_PLAN §2 I1, frozen).
-// The bridge or hub is the addressing authority: Members stores the IN_ADDR and XNADDR it sends, byte for byte, and
-// never invents one. The functions that compute them from (seat, gen, nonce) are here for the fakes and the tests,
-// which check that the authority followed I1.
+// The bridge or hub is the addressing authority for IN_ADDRs: Members stores the ones it sends, byte for byte, and
+// never invents one. The XNADDR a member publishes is its identity XNADDR (BETA4), from its XUID. The functions that compute the I1
+// addresses from (seat, gen, nonce) are here for the fakes and the tests, which check that the authority followed I1.
 #pragma once
 
 #include "LinkProtocol.hxx"
@@ -30,11 +30,15 @@ std::optional<SeatGen> DecodeMemberInAddr(IN_ADDR ina);
 // I1: ina = inaOnline = MemberInAddr, wPortOnline = htons(1000), abEnet = 'E' 'M' 00 00 g s,
 // abOnline = roomNonce ‖ s ‖ g ‖ 'S' 'F' 'X' 'T' ‖ 00 x6. Identical on every peer.
 XNADDR MemberXnAddr(uint8_t seat, uint8_t gen, const link::RoomNonce& roomNonce);
-// BETA3: this machine's XNADDR before it has a seat (the game reads it at boot, before any room, and keeps it in its
-// session's own member record, C 0x7B92A0): one that names the XUID instead of a seat, so it stays resolvable once
-// the room exists. ina = inaOnline = 0.0.255.255 (never an I1 address: I1's last byte is 1..6), abEnet 'E' 'I' 00 00
-// 00 00, abOnline = 'S' 'F' 'X' 'I' ‖ the XUID (little endian) ‖ 00 x8. A zero XUID gives the zero XNADDR.
+// BETA4: a machine's one XNADDR for its whole process, the only one xlive publishes (XNetGetTitleXnAddr from boot,
+// XNetInAddrToXnAddr, session and search records, member lists): it names the XUID, not a seat, so the record the game
+// keeps from boot (C 0x7B92A0) and the host address the room gives later are the same 36 bytes (two would be two peers
+// and two TCP connections to one machine). ina = inaOnline = 0.0.255.255 (never I1: I1's last byte is 1..6), abEnet
+// 'E' 'I' 00 00 00 00, abOnline = 'S' 'F' 'X' 'I' ‖ the XUID (little endian) ‖ 00 x8. A zero XUID gives the zero XNADDR.
+// The seat's IN_ADDR (I1) stays the routing address: XNetXnAddrToInAddr maps identity -> XUID -> member -> IN_ADDR.
 XNADDR IdentityXnAddr(uint64_t xuid);
+// What Members stores for a member: its identity XNADDR, or the bridge's I1 XNADDR for a member with no XUID (fakes).
+XNADDR PublishedXnAddr(uint64_t xuid, const XNADDR& bridgeXnAddr);
 // The XUID an identity XNADDR names, or nothing for any other XNADDR.
 std::optional<uint64_t> DecodeIdentityXnAddr(const XNADDR& xnaddr);
 struct MemberRecord {
@@ -60,8 +64,9 @@ enum class MemberState : uint8_t {
 // never holds a record the link is changing.
 class Members {
 public:
-	// SEAT: this xlive's own place in the room. A new seat starts a new room view (the link came back).
-	void OnSeat(const link::Seat& seat);
+	// SEAT: this xlive's own place in the room. A new seat starts a new room view (the link came back). selfXuid names
+	// this machine (its record's XNADDR is IdentityXnAddr(selfXuid)).
+	void OnSeat(const link::Seat& seat, uint64_t selfXuid = 0);
 	// MEMBER: a member came up, changed (rtt, name) or went down. A member up on a seat with a new generation ends the
 	// previous generation's record.
 	void OnMember(const link::Member& member);
@@ -74,9 +79,8 @@ public:
 	std::optional<MemberRecord> BySeat(uint8_t seat) const;
 	// Any member this room has had at that address, up or left; self included.
 	std::optional<MemberRecord> ByInAddr(IN_ADDR ina) const;
+	// The member with this XNADDR: the one up, else the latest that left (a rejoin keeps its XNADDR).
 	std::optional<MemberRecord> ByXnAddr(const XNADDR& xnaddr) const;
-	// BETA3: the member up with this XUID, self included (an identity XNADDR's, IdentityXnAddr).
-	std::optional<MemberRecord> ByXuid(uint64_t xuid) const;
 	MemberState StateOf(IN_ADDR ina) const;
 	// The members that are up, self included, by seat.
 	std::vector<MemberRecord> Up() const;
