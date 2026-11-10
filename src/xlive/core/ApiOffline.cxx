@@ -1,15 +1,19 @@
-// The offline LIVE services and the guide (Offline.hxx, XLIVE_API §10b): no overlay, no voice, no friends, no
+// The offline LIVE services and the guide (Offline.hxx, XLIVE_API §10b): no overlay, no voice, no friend list, no
 // achievements, no leaderboards, no marketplace. Each answers as the compat stub did, so the game takes the same
 // "not available" path it took in every test run; the caller that decides is named on each. Game addresses are
 // Community Fix v1.1 SFTK.exe fc1d9604 (Hex-Rays, fix11.i64).
 #include "Api.hxx"
 #include "Context.hxx"
 #include "Offline.hxx"
+#include "Overlapped.hxx"
 
+#include <algorithm>
 #include <cstdarg>
 #include <cstdio>
 #include <mutex>
+#include <optional>
 #include <set>
+#include <vector>
 
 namespace xlive {
 namespace offline {
@@ -120,28 +124,41 @@ DWORD XShowFriendsUI(DWORD dwUserIndex) {   // C 0x5D0770
 	return ERROR_SUCCESS;
 }
 
-// --- Friends and mute: nobody is a friend, nobody is muted. ---
-// The callers (C 0x537640, 0x7B9DB0, 0x7BA250) start from FALSE and keep it: nothing is written, as by the stub.
+// --- Friends and mute: the room's other members are this user's friends; nobody is muted. ---
+// BETA3: a signed-in LIVE user's answers. Beta 1 and 2 answered 1245 (not logged on) for every XUID: the game's
+// session holder (SessionHolder_XLive, C 0x7BA250 for each remote player, 0x7B9DB0, 0x537640) then took every member
+// for a stranger. A real Ember room is joined by its code, as a LIVE friend's invite is: its members are friends.
+// The callers pass no XOVERLAPPED (sync) and read *pfResult only on 0.
 DWORD XUserAreUsersFriends(DWORD dwUserIndex, const XUID* pXuids, DWORD dwXuidCount, BOOL* pfResult,
 	PXOVERLAPPED pOverlapped) {
-	(void)dwUserIndex;
-	(void)pXuids;
-	(void)dwXuidCount;
-	(void)pfResult;
-	(void)pOverlapped;
-	offline::LogFirst(5264, "XUserAreUsersFriends -> %u", offline::kErrorNotLoggedOn);
-	return offline::kErrorNotLoggedOn;
+	if (dwUserIndex != 0) return ERROR_NO_SUCH_USER;
+	if (!pXuids || !dwXuidCount || !pfResult) return ERROR_INVALID_PARAMETER;
+	Context* context = Context::Current();
+	BOOL all = context != nullptr;
+	if (context) {
+		const std::vector<MemberRecord> up = context->members.Up();
+		const std::optional<MemberRecord> self = context->members.Self();
+		for (DWORD i = 0; i < dwXuidCount && all; ++i) {
+			const XUID x = pXuids[i];
+			all = x != 0 && x != context->id.xuid && (!self || x != self->xuid) &&
+			      std::any_of(up.begin(), up.end(), [&](const MemberRecord& m) { return m.xuid == x; });
+		}
+	}
+	*pfResult = all;
+	offline::LogFirst(5264, "XUserAreUsersFriends %u xuid(s) -> 0 (%s)", static_cast<unsigned>(dwXuidCount),
+		all ? "room members: friends" : "not all room members");
+	return CompleteOverlapped(pOverlapped, ERROR_SUCCESS);
 }
 
-// The callers (C 0x536B80, 0x537530) start from FALSE: 0 and nothing written, as by the stub.
+// The callers (C 0x536B80, 0x537530) start from FALSE: nobody is muted, said as LIVE says it.
 DWORD XUserMuteListQuery(DWORD dwUserIndex, XUID XuidRemoteTalker, BOOL* pfOnMuteList) {
-	(void)dwUserIndex;
 	(void)XuidRemoteTalker;
-	(void)pfOnMuteList;
-	offline::LogFirst(5314, "XUserMuteListQuery -> 0");
+	if (dwUserIndex != 0) return ERROR_NO_SUCH_USER;
+	if (!pfOnMuteList) return ERROR_INVALID_PARAMETER;
+	*pfOnMuteList = FALSE;
+	offline::LogFirst(5314, "XUserMuteListQuery -> 0 (not muted)");
 	return ERROR_SUCCESS;
 }
-
 // C 0x7AE7C0: 0 and the handle -1, then XEnumerate(-1) answers 18 (ApiUser.cxx) and the friend list stays empty.
 DWORD XFriendsCreateEnumerator(DWORD dwUserIndex, DWORD dwStartingIndex, DWORD dwFriendsToReturn, DWORD* pcbBuffer,
 	HANDLE* ph) {
