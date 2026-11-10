@@ -105,6 +105,19 @@ Hex-Rays is from `lobby\fix_ob.txt` (LOBBY_HOOKS' range dump of the same build).
 | `formTeam` | 0xAA8F30 | the lobby menu's Form Team: LobbyEvent IListener (vftable 0xE0F9F8) slot 10, thiscall listener (LobbyEvent+0x84), the partner's id; `retn 4`; returns 1 when sent | D, A, R | refuses unless the asker is in the matchup (+0x8E0) with its side alone, the target is not in it, and the target's record has no partner, is not busy and is in the lobby (`v10[1] != -1 \|\| v10[4] \|\| v10[3] != 1`); then `ADD510(model, &own, &target)` (ch05 msg 8 to the host, flags 0), NOB_0207 (1028) with its handle at +0x2C (LobbyEvent+0xB0), the target at +0x34 (LobbyEvent+0xB8), task 0xAA7FD0 (its cancel) |
 | `messageBoxPress` | 0x9DDA90 | a message box button: stdcall(window, button); `retn 8` | D, A | the box's pad poll (MessageBoxWindow vf5 0x9DFBC0, state +0x48 == 3) calls it with 0, 1, 2, 3 for the pad bits 1, 2, 0x40, 0x80: Confirm is 2 (`if (sub_B8EE80(64, -16)) sub_9DDA90(this, 2)`; `push 0; push edi; call` at 0x9DFC0F) |
 | `messageBoxVftable` | 0xE1E3F4 | MessageBoxWindow | R | `??_7MessageBoxWindow@SFTK@XG@@6B@`, slot 5 = 0x9DFBC0 |
+| `messageBoxDecide` (2V2-FIX) | 0x9DF830 | the box's close once a button decided it: stdcall(window); `retn 4` (A: two `retn 4`) | D, A, X | the button handler (vftable slot 14, 0x9DF930) on the UI's choice (event type 5, the element id at +0xC): `id 7 -> [window+54h] = 0`, any other `-> 1` (0x9DFA5D..0x9DFA80), then `push edx; call 0x9DF830` (0x9DFAA1); slot 16 0x9DFAD0 (the other close) sets +0x54 = 1 and calls it too. In state 3 it starts the close (`+0x48 = 4`); slot 10 0x9DF800 (state 5) copies `+0x50 = +0x54`, the result the waiters read |
+
+**2V2-FIX: NOB_0209's default button is No** (D, fix2v2-fix11.i64, 2026-11-10; the runs of the same day). The box
+setup 0x9DFD90 stores 0x9E03A0's third argument (the request's +0x38) at window +0x60, its fourth (+0x3C) at +0x5C and
+the type at +0x58; for a type with bit 1 (the Yes/No pair `ID_DLG_ANS_0000`, `ID_DLG_ANS_0001`) 0x9DDB00 focuses the
+first for +0x60 == 0 and the second for 1. 0xAACA40 opens NOB_0209 as `9E03A0(2057, name, 1, -1, 1, ...)`: focus on
+No, so the pad's Confirm (0x9DDA90 button 2) takes No, +0x54 = 1, and 0xAA9EC0 sends msg 9 with -1 (a refusal); the
+asker's slot 15 0xAA9CB0 (`*a2 == -1 -> 0xAA81D0(1)`) opens NOB_0208. Every testpc-4-2v2 run (4 of 4) shows exactly
+that: each NOB_0207 on a point, one NOB_0209 and one Confirm on its partner, one NOB_0208 back (73 of each per run).
+Most other Yes/No boxes are opened with 1 too (NOB_0204, NRC_0204, NOB_0100 ...; SRG_0102 is type 0x101/0x801 with 0).
+The partner now answers as the Yes element does: +0x54 = 0, then 0x9DF830 (`calls::AnswerYes`); 0xAA9EC0 then sends
+msg 9 with its own id once the box is gone (window +0x64 its handle, +0x50 != -1). Still a **guess** until the run:
+that ANS_0000 is Yes (the element with id 7: the handler's only answer 0).
 
 The request on the asked machine (D): the LobbyEvent SessionListener (vftable 0xE0FA44) slot 14 0xAACA40 `(asker*,
 target*)` shows it (the ch05 msg 8 handler 0xADDC20 re-sends the request from the host, flags 6; which notifier calls
@@ -115,8 +128,8 @@ else `&-1` (a refusal); then +0xB8 = -1. The host's msg 9 handler 0xADDAC0 re-se
 flags 6) and every machine sets both records' partner (+4), clears the pending (+8), gives both a team number (+0x14,
 0xADBE60: the lowest of 0..2 unused) and moves one record beside the other (0x4155D0), then the listener's slot 15
 (0xA9A960) runs the queue fill. The asker's answer handler 0xAA81D0 sets +0xB8 = -1 and closes NOB_0207 (accepted) or opens
-`ID_DLG_NOB_0208` (258, OK; refused) with its handle at +0xB0. Yes is the box's default button: **guess** from the other
-Yes/No boxes (SRG_0102 answered by Confirm in the runs).
+`ID_DLG_NOB_0208` (258, OK; refused) with its handle at +0xB0. ~~Yes is the box's default button~~: wrong, its default
+is No (2V2-FIX below); the partner no longer presses it.
 
 The records (model+0x7F0, 24 bytes; D in 0xBAD270, 0xAA8500, 0xAA8F30, 0xADDAC0, 0xADD970): +0 player id (the id
 Session vf11 finds, Player_XLive +4 = its vf0 0x5873C0 `return this + 4`), +4 partner (-1), +8 pending team request

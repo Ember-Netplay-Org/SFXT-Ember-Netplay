@@ -111,6 +111,10 @@ void Pairing::SetLineup(const std::optional<Lineup>& lineup) {
 	requested_ = teamNoted_ = readyNoted_ = false;
 	box_ = boxSince_ = 0;
 	presses_ = 0;
+	refusals_ = 0;
+	refusedBox_ = 0;
+	answeredAt_.reset();
+	failedNoted_ = false;
 	notedWanted_.reset();
 	notedWhy_.clear();
 	if (lineup_) Note("lobby: pairing: the room's match is " + SeatsText(*lineup_) + (self_ == 0 ? " (this machine pairs it)" : ""));
@@ -197,7 +201,9 @@ PairingAction Pairing::HostNudge(const PairingView& view, uint32_t now) {
 	return {PairingAction::Kind::Requeue, pick};
 }
 
-PairingAction Pairing::Press(const PairingView& view, uint32_t now, const char* why) {
+// One answer to the team box up now (a partner's Yes, a point's OK on a refusal): once it has been idle kBoxSettleMs,
+// again every kBoxRetryMs while the same box stays up, kBoxPresses at most. `what` is the note after the handle.
+PairingAction Pairing::Answer(const PairingView& view, uint32_t now, PairingAction::Kind kind, const std::string& what) {
 	if (box_ != view.requestBox) {
 		box_ = view.requestBox;
 		boxSince_ = now; // box_ (a handle, never 0 here) says it is set
@@ -210,9 +216,42 @@ PairingAction Pairing::Press(const PairingView& view, uint32_t now, const char* 
 	pressedAt_ = now;
 	char handle[16];
 	std::snprintf(handle, sizeof handle, "0x%x", view.requestBox);
-	Note(std::string("lobby: pairing: Confirm on the team box (handle ") + handle + ", press " + std::to_string(presses_) + "): " + why);
-	if (presses_ == kBoxPresses) Note("lobby: pairing: the team box takes no more presses from here: the player's");
-	return {PairingAction::Kind::Confirm, view.requestBox};
+	const bool yes = kind == PairingAction::Kind::Accept;
+	Note(std::string("lobby: pairing: ") + (yes ? "Yes" : "OK") + " on the team box (handle " + handle + ", " + (yes ? "try " : "press ") +
+	     std::to_string(presses_) + "): " + what);
+	if (presses_ == kBoxPresses) Note(std::string("lobby: pairing: the team box (handle ") + handle + ") is still up after " + std::to_string(kBoxPresses) +
+	                                  " tries: left to the player");
+	return {kind, view.requestBox};
+}
+
+// The partner (2V2-FIX): the room's point's request (NOB_0209) answered Yes as its Yes button does, never by the pad's
+// Confirm (the box's default button is No: 0xAACA40 opens it with 1, and the runs of 2026-11-10 saw every Confirm
+// refuse). A Yes with no team after kTeamAfterYesMs says so once.
+PairingAction Pairing::PartnerTeams(const PairingView& view, uint32_t now, const QueueRecord& me, int pointSeat) {
+	const uint32_t point = IdOf(pointSeat);
+	if (point == kNoPlayer) return {};
+	if (me.partner == point) {
+		if (!teamNoted_) Note("lobby: pairing: team with seat " + std::to_string(pointSeat) + " (player " + Hex(point) + ") formed");
+		teamNoted_ = true;
+		answeredAt_.reset();
+		return {};
+	}
+	const bool boxUp = view.requestBox && view.boxTakesInput && view.boxHandle == view.requestBox;
+	if (view.requestWith == point && boxUp) {
+		const std::string defaults = view.boxDefault == 0 ? "Yes" : view.boxDefault == 1 ? "No" : view.boxDefault < 0 ? "unread" : std::to_string(view.boxDefault);
+		PairingAction a = Answer(view, now, PairingAction::Kind::Accept,
+		                         "the room's point (seat " + std::to_string(pointSeat) + ", player " + Hex(point) + ") asks for this team (the box's default: " +
+		                             defaults + ")");
+		if (a.kind != PairingAction::Kind::None && !answeredAt_) answeredAt_ = now;
+		return a;
+	}
+	if (answeredAt_ && !failedNoted_ && now - *answeredAt_ >= kTeamAfterYesMs) {
+		failedNoted_ = true;
+		Note("lobby: pairing: FAILED: Yes to the room's point (seat " + std::to_string(pointSeat) + ", player " + Hex(point) + ") " +
+		     std::to_string(kTeamAfterYesMs / 1000) + " s ago and still no team in the lobby's queue (this record's partner " + Hex(me.partner) +
+		     "): the 2v2 cannot start");
+	}
+	return {};
 }
 
 PairingAction Pairing::Teams(const PairingView& view, uint32_t now) {
@@ -221,13 +260,8 @@ PairingAction Pairing::Teams(const PairingView& view, uint32_t now) {
 	const int index = static_cast<int>(at - lineup_->seats.begin());
 	const QueueRecord* me = Find(view.queue, view.self);
 	if (!me) return {};
+	if (index % 2 == 1) return PartnerTeams(view, now, *me, lineup_->seats[index - 1]);
 	const bool boxUp = view.requestBox && view.boxTakesInput && view.boxHandle == view.requestBox;
-	if (index % 2 == 1) {
-		// The partner: the room's point asks (the lobby's partner request box, NOB_0209): Yes, its default button.
-		const uint32_t point = IdOf(lineup_->seats[index - 1]);
-		if (point != kNoPlayer && view.requestWith == point && boxUp) return Press(view, now, "the room's point asks for this team");
-		return {};
-	}
 	const int partnerSeat = lineup_->seats[index + 1];
 	const uint32_t partnerId = IdOf(partnerSeat);
 	if (partnerId == kNoPlayer) return {};
@@ -237,8 +271,22 @@ PairingAction Pairing::Teams(const PairingView& view, uint32_t now) {
 		requested_ = false;
 		return {};
 	}
-	// A request the partner refused (or that timed out) leaves its box up on the point: OK.
-	if (requested_ && view.requestWith == kNoPlayer && boxUp) return Press(view, now, "the request was not taken");
+	// A request the partner refused leaves its box (NOB_0208, 0xAA81D0) up on the point: counted once per box, then OK.
+	if (requested_ && view.requestWith == kNoPlayer && boxUp) {
+		if (refusedBox_ != view.requestBox) {
+			refusedBox_ = view.requestBox;
+			++refusals_;
+			const std::string who = "seat " + std::to_string(partnerSeat) + " (player " + Hex(partnerId) + ")";
+			Note("lobby: pairing: the team request was refused (ID_DLG_NOB_0208, refusal " + std::to_string(refusals_) + "): " + who +
+			     " answered No or left the lobby");
+			if (refusals_ == kRefusalsFailed)
+				Note("lobby: pairing: FAILED: " + who + " refused the team " + std::to_string(refusals_) +
+				     " times: the 2v2 cannot start until it takes it (a partner on an older build answers its box with the pad's "
+				     "Confirm, which takes the box's default No); asking again every " +
+				     std::to_string(kRequestEveryMs / 1000) + " s");
+		}
+		return Answer(view, now, PairingAction::Kind::Confirm, "the request was not taken");
+	}
 	if (view.requestWith != kNoPlayer || me->pending != kNoPlayer || me->partner != kNoPlayer) return {};
 	// Form Team's own checks (C 0xAA8F30): this machine is in the matchup with its side alone, the partner is not in
 	// it, in the lobby, not busy and in no team.

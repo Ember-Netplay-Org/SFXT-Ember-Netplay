@@ -658,9 +658,11 @@ What each run must show (beyond the flows' waits, `member-roomchallenger.flow`, 
   is fine (a match that changed with no lobby event), one every 5 s for a minute is not. No `queue fill ... stands` once
   every member said its id.
 - **2v2.** On seats 0 and 1 (the points) `Form Team with seat 2|3 ... the room's partner`, `Form Team (LobbyEvent IListener
-  vf10, ...) -> 1` and `team with seat 2|3 ... formed`; on seats 2 and 3 `Confirm on the team box (handle 0x.., press 1):
-  the room's point asks for this team` (a press 2 or 3 says the first was lost; `takes no more presses` means the box's
-  default is not Yes: the main risk); `dialog: ID_DLG_NOB_0209` there and `ID_DLG_NOB_0207` on the points, never
+  vf10, ...) -> 1` and `team with seat 2|3 ... formed`; on seats 2 and 3 `Yes on the team box (handle 0x.., try 1): the room's
+  point (seat 0|1, ...) asks for this team (the box's default: No)`, `Yes on the box (... default button 1): answer +0x54 =
+  0, close C 0x9DF830 (state 4)` and `team with seat 0|1 ... formed` (2V2-FIX; a try 2 or 3 says the first was lost; `still
+  up after 3 tries` or `the team box's Yes (the box is left to the player) not made` means the direct Yes did not take;
+  a `FAILED:` line on any seat is a fail, `Confirm on the team box` on a partner is the old build); `dialog: ID_DLG_NOB_0209` there and `ID_DLG_NOB_0207` on the points, never
   `ID_DLG_NOB_0208` (a refusal); then `the lobby's matchup ... is the room's two teams: Ready` on all four, `e2e:
   director slots 4 types ...` and `e2e: battle 1 start: members 4 machines <the four seats> spectators - ...`, the
   verdict's pass, and `room: match 1 over: side1|side2 (winners 2)`. A `the game paired other teams` failure says the

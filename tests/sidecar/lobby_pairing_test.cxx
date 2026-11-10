@@ -1,7 +1,8 @@
 // The room's pairing of the game's Endless lobby (LobbyPairing.hxx, BUILD_PLAN 2V2): the `lobby player` line, the game's
 // queue fill (C 0xBAD270) as plain code, the room host's matchup in 1v1 and 2v2 (the points alone until the lobby has
 // their teams), its requeue when the lobby's matchup is not the room's, a 2v2 point's Form Team with the room's partner,
-// the partner's Confirm on the request box (and a point's on a refusal), the Ready gate, a watcher's quiet, and
+// the partner's Yes on the request box (never the pad's Confirm: its default is No), a point's OK on a refusal and its
+// count, the Ready gate, a watcher's quiet, and
 // SFXT_BOT_IDLE's battle list (net/BotIdle.hxx).
 #include <cstdint>
 #include <string>
@@ -191,7 +192,12 @@ void TwoVersusTwoTeams() {
 	CHECK(point.Frame(v, 3000).kind == PairingAction::Kind::None);
 	a = point.Frame(v, 3600);
 	CHECK(a.kind == PairingAction::Kind::Confirm && a.id == 0x77u);
-	CHECK(HasNote(point.TakeNotes(), "the request was not taken"));
+	{
+		const std::vector<std::string> notes = point.TakeNotes();
+		CHECK(HasNote(notes, "the team request was refused (ID_DLG_NOB_0208, refusal 1): seat 2 (player 00030003)"));
+		CHECK(HasNote(notes, "OK on the team box (handle 0x77, press 1): the request was not taken"));
+		CHECK(!HasNote(notes, "FAILED"));
+	}
 	// The box gone: Form Team again, but not sooner than 5 s after the last.
 	v.boxTakesInput = false;
 	v.boxHandle = 0;
@@ -232,7 +238,42 @@ void TwoVersusTwoTeams() {
 	CHECK(a.kind == PairingAction::Kind::FormTeam && a.id == kP3);
 }
 
-void PartnerConfirmsItsPointsRequest() {
+// The runs of 2026-11-10 (testpc-4-2v2, all four): every point's NOB_0207 was answered by a NOB_0208 (refused), because
+// the partner pressed Confirm on NOB_0209, whose default button is No. A point says each refusal and, from the third,
+// that the 2v2 cannot start; it keeps asking.
+void PointSaysItsRequestIsRefused() {
+	Pairing point = Seated(0);
+	point.SetLineup(kPairs);
+	point.TakeNotes();
+	PairingView v = Lobby(kP0, Matchup{kP0, kNoPlayer, kP1, kNoPlayer}, {Rec(kP0), Rec(kP1), Rec(kP2), Rec(kP3)});
+	uint32_t t = 1000;
+	uint32_t handle = 0x10;
+	for (int refusal = 1; refusal <= 4; ++refusal) {
+		// Form Team (the host's matchup is the room's: no requeue in between).
+		PairingAction a = point.Frame(v, t);
+		CHECK(a.kind == PairingAction::Kind::FormTeam && a.id == kP2);
+		// Refused: the refusal box up; the same box seen over several frames counts once.
+		v.requestBox = v.boxHandle = handle;
+		v.boxTakesInput = true;
+		CHECK(point.Frame(v, t + 100).kind == PairingAction::Kind::None);
+		CHECK(point.Frame(v, t + 700).kind == PairingAction::Kind::Confirm);
+		CHECK(point.Frame(v, t + 800).kind == PairingAction::Kind::None);
+		const std::vector<std::string> notes = point.TakeNotes();
+		CHECK(HasNote(notes, "refusal " + std::to_string(refusal) + "): seat 2 (player 00030003) answered No or left the lobby"));
+		CHECK(HasNote(notes, "FAILED: seat 2 (player 00030003) refused the team 3 times") == (refusal == Pairing::kRefusalsFailed));
+		// The box closed by the OK: asked again after 5 s.
+		v.requestBox = v.boxHandle = 0;
+		v.boxTakesInput = false;
+		t += Pairing::kRequestEveryMs;
+		handle += 2;
+	}
+	// The team formed after all: no more requests, the count starts again with the next match.
+	v.queue = {Rec(kP0, kP2), Rec(kP2, kP0), Rec(kP1), Rec(kP3)};
+	CHECK(point.Frame(v, t).kind != PairingAction::Kind::FormTeam);
+	CHECK(HasNote(point.TakeNotes(), "team with seat 2 (player 00030003) formed"));
+}
+
+void PartnerAnswersYesToItsPointsRequest() {
 	Pairing partner = Seated(2);
 	partner.SetLineup(kPairs);
 	partner.TakeNotes();
@@ -245,19 +286,61 @@ void PartnerConfirmsItsPointsRequest() {
 	v.boxTakesInput = true;
 	CHECK(partner.Frame(v, 2000).kind == PairingAction::Kind::None);
 	CHECK(partner.Frame(v, 9000).kind == PairingAction::Kind::None);
-	// The room's point asks: its box, once idle for 500 ms, gets Confirm (Yes), again every 1.5 s, three at most.
+	// The room's point asks: its box (default No), once idle for 500 ms, is answered Yes (never a Confirm, which would
+	// take its default), again every 1.5 s while it stays up, three at most.
 	v.requestWith = kP0;
 	v.requestBox = v.boxHandle = 0x43;
+	v.boxDefault = 1;
 	CHECK(partner.Frame(v, 10000).kind == PairingAction::Kind::None);
 	CHECK(partner.Frame(v, 10499).kind == PairingAction::Kind::None);
 	PairingAction a = partner.Frame(v, 10600);
-	CHECK(a.kind == PairingAction::Kind::Confirm && a.id == 0x43u);
-	CHECK(HasNote(partner.TakeNotes(), "Confirm on the team box (handle 0x43, press 1): the room's point asks for this team"));
+	CHECK(a.kind == PairingAction::Kind::Accept && a.id == 0x43u);
+	CHECK(HasNote(partner.TakeNotes(),
+	              "Yes on the team box (handle 0x43, try 1): the room's point (seat 0, player 00010001) asks for this team (the box's default: No)"));
 	CHECK(partner.Frame(v, 11000).kind == PairingAction::Kind::None);
-	CHECK(partner.Frame(v, 12200).kind == PairingAction::Kind::Confirm);
-	CHECK(partner.Frame(v, 13800).kind == PairingAction::Kind::Confirm);
-	CHECK(HasNote(partner.TakeNotes(), "takes no more presses from here"));
-	CHECK(partner.Frame(v, 20000).kind == PairingAction::Kind::None);
+	CHECK(partner.Frame(v, 12200).kind == PairingAction::Kind::Accept);
+	CHECK(partner.Frame(v, 13800).kind == PairingAction::Kind::Accept);
+	CHECK(HasNote(partner.TakeNotes(), "the team box (handle 0x43) is still up after 3 tries: left to the player"));
+	CHECK(partner.Frame(v, 15000).kind == PairingAction::Kind::None);
+	// No Confirm at any time from a partner.
+	for (uint32_t t = 15000; t < 20000; t += 100) CHECK(partner.Frame(v, t).kind != PairingAction::Kind::Confirm);
+	// The box gone and no team 10 s after the first Yes: said once.
+	v.requestWith = kNoPlayer;
+	v.requestBox = v.boxHandle = 0;
+	v.boxTakesInput = false;
+	CHECK(partner.Frame(v, 20599).kind == PairingAction::Kind::None);
+	CHECK(!HasNote(partner.TakeNotes(), "FAILED"));
+	CHECK(partner.Frame(v, 20600).kind == PairingAction::Kind::None);
+	CHECK(HasNote(partner.TakeNotes(), "FAILED: Yes to the room's point (seat 0, player 00010001) 10 s ago and still no team"));
+	CHECK(partner.Frame(v, 30000).kind == PairingAction::Kind::None);
+	CHECK(!HasNote(partner.TakeNotes(), "FAILED"));
+	// The team in the queue: said once, nothing more.
+	v.queue = {Rec(kP0, kP2), Rec(kP2, kP0), Rec(kP1), Rec(kP3)};
+	CHECK(partner.Frame(v, 31000).kind == PairingAction::Kind::None);
+	CHECK(HasNote(partner.TakeNotes(), "team with seat 0 (player 00010001) formed"));
+	v.queue = {Rec(kP0), Rec(kP1), Rec(kP2), Rec(kP3)};
+
+	// A Yes that the lobby takes: the box goes, the team comes, no failure.
+	Pairing quick = Seated(2);
+	quick.SetLineup(kPairs);
+	quick.TakeNotes();
+	PairingView q = Lobby(kP2, Matchup{kP0, kNoPlayer, kP1, kNoPlayer}, {Rec(kP0), Rec(kP1), Rec(kP2), Rec(kP3)});
+	q.requestWith = kP0;
+	q.requestBox = q.boxHandle = 0x50;
+	q.boxTakesInput = true;
+	CHECK(quick.Frame(q, 1000).kind == PairingAction::Kind::None);
+	CHECK(quick.Frame(q, 1600).kind == PairingAction::Kind::Accept);
+	CHECK(HasNote(quick.TakeNotes(), "(the box's default: unread)"));
+	q.requestWith = kNoPlayer;
+	q.requestBox = q.boxHandle = 0;
+	q.boxTakesInput = false;
+	q.queue = {Rec(kP0, kP2), Rec(kP2, kP0), Rec(kP1), Rec(kP3)};
+	for (uint32_t t = 2000; t < 30000; t += 1000) CHECK(quick.Frame(q, t).kind == PairingAction::Kind::None);
+	const std::vector<std::string> notes = quick.TakeNotes();
+	CHECK(HasNote(notes, "team with seat 0 (player 00010001) formed"));
+	CHECK(!HasNote(notes, "FAILED"));
+	v.requestWith = kP0;
+	v.boxTakesInput = true;
 	// Another box that does not read the pads, or a box with another handle: no press.
 	v.requestBox = 0x44;
 	v.boxHandle = 0x45;
@@ -316,7 +399,8 @@ int main() {
 	HostPairsTheRoomsNextPair();
 	HostRequeuesWhenTheMatchupIsStale();
 	TwoVersusTwoTeams();
-	PartnerConfirmsItsPointsRequest();
+	PointSaysItsRequestIsRefused();
+	PartnerAnswersYesToItsPointsRequest();
 	WatcherDoesNothing();
 	BotIdleList();
 	std::puts("SfxtLobbyPairing: all passed");

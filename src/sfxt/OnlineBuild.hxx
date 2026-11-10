@@ -73,8 +73,9 @@ struct OnlineBuild {
 	// locks the event's +0x8F0; the queue at model +0x7F0, 24-byte records), the host's queue fill (ecx the queue, the
 	// matchup u32[4] pushed, cdecl: `add esp, 4` after it), the requeue (usercall edi the model, &id pushed; ret 4), the
 	// lobby menu's Form Team (the LobbyEvent IListener's vf10, thiscall listener, the partner's id; ret 4), the message
-	// box's button press (stdcall window, button: 2 Confirm; ret 8) and MessageBoxWindow's vftable.
-	uintptr_t lobbyModel, queueFill, requeue, formTeam, messageBoxPress, messageBoxVftable;
+	// box's button press (stdcall window, button: 2 Confirm; ret 8), MessageBoxWindow's vftable, and the box's close
+	// once a button decided it (2V2-FIX: stdcall window; ret 4; what its button handler calls after it set the answer).
+	uintptr_t lobbyModel, queueFill, requeue, formTeam, messageBoxPress, messageBoxVftable, messageBoxDecide;
 };
 
 // The row for a Build::name, or null for a build without one (then the sidecar patches nothing for online play).
