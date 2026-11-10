@@ -12,7 +12,7 @@
 //! (its message and, with RUST_BACKTRACE, its backtrace), so a panic still ends as it did.
 //!
 //! The pending folder: `SFXT_REPORTS_PENDING` (the sidecar sets it once its reports are up), else
-//! `<SFXT_DATA_DIR, else %APPDATA%\sfxt>\reports\pending` (I11).
+//! `<SFXT_DATA_DIR, else %APPDATA%\sfxt>\reports\pending` (I11); none with `SFXT_REPORTS=0`.
 //!
 //! `SFXT_CRASH_TEST=bridge-panic|bridge-exit` (I11): the bridge panics, or exits with 3, as it
 //! starts; the crash self-tests use it.
@@ -149,11 +149,14 @@ pub fn install() {
             info.location().map(|l| (l.file(), l.line(), l.column())),
             &message_of(info),
         );
+        // SFXT_REPORTS=0 (I11): no reports, so no dump for one.
+        let off = std::env::var("SFXT_REPORTS").is_ok_and(|v| v.starts_with('0'));
         let dir = pending_dir(
             std::env::var("SFXT_REPORTS_PENDING").ok(),
             std::env::var("SFXT_DATA_DIR").ok(),
             std::env::var("APPDATA").ok(),
-        );
+        )
+        .filter(|_| !off);
         let mut said = String::from("-");
         if let Some(dir) = dir {
             let _ = std::fs::create_dir_all(&dir);
