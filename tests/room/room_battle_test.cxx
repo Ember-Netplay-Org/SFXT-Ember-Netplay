@@ -290,6 +290,22 @@ void LateMemberIsWaitedFor() {
 	CHECK(r.Glue(0).WantsReady());
 }
 
+// A member that never says `lobby here` (a mixed build, I8): the match still fails at the same time, with the same
+// why, and the log names the seat.
+void NoBattleNamesTheMissingSeat() {
+	Room r(2);
+	r.ReadyAndStart();
+	r.Glue(0).OnLobby(true);   // seat 1 never comes
+	r.Glue(0).TakeNotes();
+	r.Glue(0).Tick(r.now + RoomBattle::kBattleWaitMs - 1);
+	CHECK(!r.Glue(0).TakeReport());
+	r.Glue(0).Tick(r.now + RoomBattle::kBattleWaitMs);
+	const std::optional<BattleReport> report = r.Glue(0).TakeReport();
+	CHECK(report && report->outcome == Outcome::Failed && report->why == kWhyNoBattle);
+	const std::vector<std::string> notes = r.Glue(0).TakeNotes();
+	CHECK(std::any_of(notes.begin(), notes.end(), [](const std::string& n) { return n.find("not in the game's lobby: seat 1") != std::string::npos; }));
+}
+
 void NoBattleFails() {
 	Room r(2);
 	r.ReadyAndStart();
@@ -421,6 +437,7 @@ int main() {
 	MemberLeavesMidMatch();
 	WatcherLeavesBeforeTheReady();
 	NoBattleFails();
+	NoBattleNamesTheMissingSeat();
 	LateMemberIsWaitedFor();
 	ReadyHeldUntilTheBattle();
 	DrawAndUnknownSide();
