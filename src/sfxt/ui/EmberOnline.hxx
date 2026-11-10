@@ -40,6 +40,14 @@ std::vector<sf4e::netplay::publicrooms::Room> PublicRoomsOf(const std::vector<ui
 // The rows of Ember's shell SFxT Ember has no use for (ShellView::hiddenRows): Home keeps Online play and Settings,
 // Online play its Create, Join and Public rooms, Create and the tables what SFxT's room plays.
 const std::vector<std::string>& HiddenRows();
+// The player's settings as SFxT's room uses them, for settings loaded from disk: what the port has no use for stays
+// off whatever was saved (chat, SF4 Ember's first-run welcome), and a room holds six (D9).
+sf4e::netplay::PlayerPreferences Ported(sf4e::netplay::PlayerPreferences preferences);
+// The delay `member` plays `match` at, as the sidecar's DELAY takes it (net::ChooseDelay's room choice: 0 Auto, else
+// frames), by the room's delay policy: Auto 0 whatever was chosen; Own its machine's own choice; Shared the highest
+// fixed choice among the match's machines (one on Auto adds no floor: the sidecar's Auto covers its own link), 0 when
+// every one is Auto. 0 for a member that plays no machine of it.
+int MatchDelay(const room::Match& match, int member);
 
 class Online {
 public:
@@ -71,20 +79,37 @@ public:
 	// lobby, so the host starts each next match by itself.
 	void SetAutoReady(bool on) { autoReady_ = on; }
 
-	// The player's settings as the shell last saved them (Settings, the room board's layout).
+	// The player's settings as the shell last saved them (Settings, the room board's layout, the room's delay row).
 	const sf4e::netplay::PlayerPreferences& Preferences() const { return preferences_; }
 	void SetPreferences(const sf4e::netplay::PlayerPreferences& preferences) { preferences_ = preferences; }
+	// The last room code joined (Join, a public room), which Join offers again; SetLastRoom is the saved one at start.
+	const std::string& LastRoom() const { return lastCode_; }
+	void SetLastRoom(std::string code) { lastCode_ = std::move(code); }
+	// One more each time the shell changed the settings or the last room, for the sidecar's save (EmberSettings.hxx).
+	std::uint64_t SettingsRevision() const { return settingsRevision_; }
+	// Why the last save failed (empty once one is written): the shell's Settings say they were not saved.
+	void SetSettingsError(std::string error) { settingsError_ = std::move(error); }
 
 private:
 	void Open(native::Origin origin, const native::Inputs& in);
 	void AnswerIdentity(const sf4e::netplay::IdentityRequest& request);
 	void AnswerPublic(const sf4e::netplay::tournament::Command& command, const native::Inputs& in, std::vector<native::Effect>& out);
 	void CarryRoom(const sf4e::room::Action& action);
+	void Changed() { ++settingsRevision_; }
+	// The room's delay row (ApplyDelay): `selected` is Auto (AutoInputDelayChoice) or frames; a seated member's choice
+	// goes to the room at once, its ready flag kept.
+	void ApplyDelay(int selected);
 
 	native::Room lifecycle_;
 	std::optional<room::Client> client_;
 	sf4e::ui::ShellView view_;
 	sf4e::netplay::PlayerPreferences preferences_;
+	std::string lastCode_, settingsError_;
+	std::uint64_t settingsRevision_ = 0;
+	// Join offers the last room once each time its screen opens (ShellView::pendingJoinLink, not joined by itself).
+	bool joinOffered_ = false;
+	std::string joinOffer_;
+	std::uint64_t joinOffers_ = 0;
 	// Each room this machine opens is a new one to the shell (Generation::room, Snapshot::roomEpoch).
 	std::uint64_t rooms_ = 0;
 	// A public create waits for its seat to list the room.
