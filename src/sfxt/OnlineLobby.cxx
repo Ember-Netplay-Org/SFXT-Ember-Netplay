@@ -418,6 +418,33 @@ bool InEndless() {
 	return g_flow.stage() == Stage::InLobby;
 }
 
+bool OnLobbyScreen() {
+	std::lock_guard<std::mutex> hold(g_lock);
+	return g_flow.OnLobbyScreen();
+}
+
+std::string Progress() {
+	std::lock_guard<std::mutex> hold(g_lock);
+	const bool host = g_flow.role() == Role::Host;
+	switch (g_flow.stage()) {
+	case Stage::WaitSeat: return "Connecting to the room...";
+	case Stage::Direct:
+	case Stage::MainMenu:
+	case Stage::Network:
+	case Stage::Menu: return host ? "Opening the game's online lobby..." : "Waiting for the host's game lobby...";
+	case Stage::Issued: return host ? "Creating the game's online lobby..." : "Looking for the host's game lobby...";
+	case Stage::Joining: return "Joining the host's game lobby...";
+	default: return {};
+	}
+}
+
+std::string GaveUp() {
+	std::lock_guard<std::mutex> hold(g_lock);
+	if (g_flow.stage() != Stage::GaveUp) return {};
+	return std::string(g_flow.role() == Role::Host ? "Could not open the game's online lobby (" : "Could not join the host's game lobby (") +
+	       g_flow.GaveUpWhy() + "). Leave the room and try again.";
+}
+
 bool Walking() {
 	std::lock_guard<std::mutex> hold(g_lock);
 	const Stage stage = g_flow.stage();
@@ -505,6 +532,12 @@ void Pump() {
 		std::lock_guard<std::mutex> hold(g_lock);
 		g_flow.Tick(GetTickCount());
 		closeOverlay = g_flow.ClosesOverlay() && RoomOverlayOpen();
+		// BETA3: a give-up on the way to the lobby is a problem report, once per reason and run (the logs say the rest).
+		static bool reported;
+		if (const bool gaveUp = g_flow.stage() == Stage::GaveUp; gaveUp != reported) {
+			reported = gaveUp;
+			if (gaveUp) reports::Problem(g_flow.role() == Role::Host ? "lobby open failed" : "lobby join failed", g_flow.GaveUpWhy());
+		}
 		// Members four times a second: the host's line for newcomers, and a host gone for a guest.
 		static DWORD lookedAt;
 		if (const DWORD now = GetTickCount(); g_flow.stage() != Stage::Off && (!lookedAt || now - lookedAt >= 250)) {

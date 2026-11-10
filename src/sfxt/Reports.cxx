@@ -1,5 +1,6 @@
 #include "Reports.hxx"
 
+#include <cstring>
 #include <windows.h>
 
 #include <bcrypt.h>
@@ -539,7 +540,10 @@ void AttachHooks() {
 
 void Install(const char* release) {
 	const std::wstring& data = instance::DataDir();
-	if (data.empty()) return;
+	if (data.empty()) {
+		Log("reports: no data dir: crashes and problems are not reported"); // BETA3: said, not silent
+		return;
+	}
 	g_dir = data + L"\\"; // the log's folder (Log.cxx OpenLog)
 	g_release = release;
 	wchar_t appData[MAX_PATH];
@@ -561,7 +565,8 @@ void Install(const char* release) {
 	sentry_options_t* options = sentry_options_new();
 	sentry_options_set_dsn(options, dsn && *dsn ? dsn : kDsn);
 	sentry_options_set_release(options, release);
-	sentry_options_set_environment(options, g_selfTest.empty() ? "test" : "selftest");
+	// BETA3: players' builds by what they are (Beta 1 and 2 said "test" for every build, players' too).
+	sentry_options_set_environment(options, !g_selfTest.empty() ? "selftest" : strstr(release, "-nightly") ? "nightly" : "release");
 	sentry_options_set_handler_pathw(options, handler.c_str());
 	sentry_options_set_database_pathw(options, (g_dir + L"sfxt-ember-reports").c_str());
 	sentry_options_set_auto_session_tracking(options, 0);
