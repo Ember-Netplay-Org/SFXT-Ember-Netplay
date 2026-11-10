@@ -16,13 +16,13 @@ $script:EmitDefaultMs = 60000
 $script:LaunchTimeoutMs = 180000
 $script:Logs = 'sidecar', 'xlive', 'launcher', 'bridge', 'hub'
 
-enum E2eStepKind { Launch; Wait; Expect; Press; Emit; Shot; Kill }
+enum E2eStepKind { Launch; Wait; Expect; Press; Emit; Shot; Kill; Guard; StopAfter }
 
 class E2eStep {
     [E2eStepKind]$Kind
-    [string]$Log          # wait/emit: one of $script:Logs
+    [string]$Log          # wait/emit/expect/guard: one of $script:Logs
     [string]$Pattern      # wait/emit: a .NET regex; ${name} is replaced by an emitted value (escaped)
-    [int]$Count = 1       # wait xN / press xN
+    [int]$Count = 1       # wait xN / press xN / stop-after N
     [int]$TimeoutMs
     [string]$Mask         # press: hex mask as written, so ${name} may stand in for it
     [string]$Name         # emit: the variable; shot: the picture's name
@@ -76,6 +76,8 @@ class E2eFlowState {
     [bool]$Launched
     [bool]$Killed
     [string]$Failure
+    [System.Collections.Generic.List[E2eStep]]$Guards = [System.Collections.Generic.List[E2eStep]]::new()
+    [hashtable]$GuardChecked = @{}        # log -> lines the guards have looked at
 }
 
 # --- parsing -----------------------------------------------------------------------------------------------------
@@ -190,9 +192,22 @@ function New-E2eStepFromTokens([string[]]$t, [string]$source, [string]$text) {
             if ($rest.Count) { throw "kill takes no arguments" }
             $step.Kind = [E2eStepKind]::Kill
         }
-        default { throw "unknown step '$($t[0])' (wait, expect, press, emit, shot, kill)" }
+        'guard' {
+            # guard <log> <regex>: from here on, a matching line (one logged earlier too) fails the run at once
+            if ($rest.Count -ne 2) { throw "guard needs <log> <regex> (no timeout: it holds to the end)" }
+            $step.Kind = [E2eStepKind]::Guard
+            $step.Log = $rest[0]; $step.Pattern = $rest[1]
+            if ($step.Pattern -match '\$\{\w+\}') { throw "a guard's regex takes no `${name}" }
+        }
+        'stop-after' {
+            # stop-after <n>: a run of n battles (matrix.json cell matches) ends its flow here (Select-E2eFlowSteps)
+            if ($rest.Count -ne 1 -or $rest[0] -notmatch '^[1-9]\d*$') { throw "stop-after needs a battle count (1, 2, ...)" }
+            $step.Kind = [E2eStepKind]::StopAfter
+            $step.Count = [int]$rest[0]
+        }
+        default { throw "unknown step '$($t[0])' (wait, expect, press, emit, shot, kill, guard, stop-after)" }
     }
-    if ($step.Kind -in [E2eStepKind]::Wait, [E2eStepKind]::Expect, [E2eStepKind]::Emit) {
+    if ($step.Kind -in [E2eStepKind]::Wait, [E2eStepKind]::Expect, [E2eStepKind]::Emit, [E2eStepKind]::Guard) {
         if ($step.Log -notin $script:Logs) { throw "unknown log '$($step.Log)' (one of: $($script:Logs -join ', '))" }
         $probe = $step.Pattern -replace '\$\{\w+\}', 'x'   # a variable stands for an escaped literal
         try { [void][regex]::new($probe) } catch { throw "bad regex '$($step.Pattern)': $($_.Exception.GetBaseException().Message)" }
@@ -221,6 +236,22 @@ function Read-E2eFlowFile([Parameter(Mandatory)][string]$Path) {
     ConvertFrom-E2eFlow -Text (Get-Content -LiteralPath $Path -Raw) -Source (Split-Path $Path -Leaf)
 }
 
+function Select-E2eFlowSteps {
+    <#
+    One instance's steps for a run of -Battles battles: everything before the first `stop-after <Battles>`, without the
+    stop-after steps. -Full (the scenario plays all the battles its flows have) keeps every step. A shorter run whose
+    flows have no `stop-after <Battles>` throws: its flow would play on past what the verdict judges.
+    #>
+    param([Parameter(Mandatory)][AllowEmptyCollection()][E2eStep[]]$Steps, [Parameter(Mandatory)][int]$Battles, [switch]$Full, [string]$Source = 'the flows')
+    $kept = [System.Collections.Generic.List[E2eStep]]::new()
+    foreach ($s in $Steps) {
+        if ($s.Kind -ne [E2eStepKind]::StopAfter) { $kept.Add($s); continue }
+        if (-not $Full -and $s.Count -eq $Battles) { return , $kept.ToArray() }
+    }
+    if (-not $Full) { throw "$Source have no 'stop-after $Battles' step: a run of $Battles battle(s) would play on" }
+    return , $kept.ToArray()
+}
+
 # --- running -----------------------------------------------------------------------------------------------------
 
 # One run of every instance's flow: what the steps share.
@@ -247,6 +278,7 @@ function New-E2eFlowState([int]$Instance, [E2eStep[]]$Steps) {
     $state = [E2eFlowState]@{ Instance = $Instance; Steps = @($launch) + @($Steps) }
     foreach ($log in $script:Logs) {
         $state.Lines[$log] = [System.Collections.Generic.List[string]]::new(); $state.Cursor[$log] = 0; $state.Floor[$log] = 0; $state.WaitCursor[$log] = 0
+        $state.GuardChecked[$log] = 0
     }
     return $state
 }
@@ -311,6 +343,25 @@ function Get-E2eStaleMatches([E2eFlowState]$s, [E2eStep]$step, [string]$pattern)
     return $n
 }
 
+# The first guard whose regex matches a line its log gained since the last look (or any line, for a new guard):
+# @{ Guard; Line }, else $null.
+function Find-E2eGuardHit([E2eFlowState]$s) {
+    if (-not $s.Guards.Count) { return $null }
+    $hit = $null
+    foreach ($log in @($s.Guards | ForEach-Object Log | Sort-Object -Unique)) {
+        $lines = $s.Lines[$log]
+        $from = $s.GuardChecked[$log]
+        $s.GuardChecked[$log] = $lines.Count
+        if ($hit) { continue }
+        for ($i = $from; $i -lt $lines.Count -and -not $hit; $i++) {
+            foreach ($g in $s.Guards) {
+                if ($g.Log -eq $log -and [regex]::IsMatch($lines[$i], $g.Pattern)) { $hit = @{ Guard = $g; Line = $lines[$i] }; break }
+            }
+        }
+    }
+    return $hit
+}
+
 # Advances one instance by at most one step. Returns $true when something happened (so the loop does not sleep).
 function Step-E2eFlow([E2eFlowState]$s, [E2eFlowRun]$run) {
     if ($s.Failure -or $s.Next -ge $s.Steps.Count) { return $false }
@@ -322,6 +373,9 @@ function Step-E2eFlow([E2eFlowState]$s, [E2eFlowRun]$run) {
 
     if ($s.Launched -and -not $s.Killed) {
         Read-E2eNewLines $s $io
+        # A guard's line decides the run: no step after it can make the verdict pass, so nothing waits for one.
+        $hit = Find-E2eGuardHit $s
+        if ($hit) { Set-E2eStepFailed $s $run $hit.Guard $elapsed "the log has '$($hit.Line)' (while on $step)"; return $true }
         if (-not $io.Alive($s.Instance)) { Set-E2eStepFailed $s $run $step $elapsed 'the game exited'; return $true }
     }
 
@@ -375,6 +429,16 @@ function Step-E2eFlow([E2eFlowState]$s, [E2eFlowRun]$run) {
         ([E2eStepKind]::Kill) {
             $io.Kill($s.Instance)
             $s.Killed = $true
+            $done = $true
+        }
+        ([E2eStepKind]::Guard) {
+            # Held from here to the end of the run; the lines read so far are checked on the next look.
+            $s.Guards.Add($step)
+            $s.GuardChecked[$step.Log] = 0
+            $done = $true
+        }
+        ([E2eStepKind]::StopAfter) {
+            # Left in a full run's steps (Select-E2eFlowSteps -Full drops them): nothing to do.
             $done = $true
         }
     }
@@ -432,4 +496,4 @@ function Invoke-E2eFlows {
     return @{ passed = $true; failure = $null; results = $run.Results.ToArray(); vars = $Vars }
 }
 
-Export-ModuleMember -Function ConvertFrom-E2eFlow, Read-E2eFlowFile, ConvertFrom-E2eDuration, Invoke-E2eFlows
+Export-ModuleMember -Function ConvertFrom-E2eFlow, Read-E2eFlowFile, Select-E2eFlowSteps, ConvertFrom-E2eDuration, Invoke-E2eFlows

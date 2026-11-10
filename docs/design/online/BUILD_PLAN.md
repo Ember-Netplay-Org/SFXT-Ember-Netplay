@@ -125,7 +125,9 @@ int64, double, float, FILETIME), a UTF-16LE string with its NUL, or binary.
 | 7000/7001 | legacy forced room only | unchanged |
 
 E2e: instance n uses B = 17000 + 100n. The hub uses `--link 16900`, and every instance sets
-`SFXT_LINK_PORT=16900`.
+`SFXT_LINK_PORT=16900`. In an instance group of the test PC (E2E-SPEED, matrix.json `machines.testpc.groups`), n is
+the game's slot there and the link is the group's: group a (slots 0, 1) is the same as above, group b (slots 2, 3)
+uses B = 17200 and 17300 with `--link 16910`, so two such rooms run on one machine at once.
 
 ### I5. Bridge CLI and stdout
 

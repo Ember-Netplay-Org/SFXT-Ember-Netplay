@@ -6,6 +6,7 @@
 using module ..\..\scripts\e2e\Flow.psm1
 using module ..\..\scripts\e2e\E2e.psm1
 using module ..\..\scripts\e2e\TestPc.psm1
+using module ..\..\scripts\e2e\MatrixRun.psm1
 param([switch]$Update)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
@@ -129,6 +130,227 @@ Case 'flow syntax errors name the file and line' {
     Assert-Throws { ConvertFrom-E2eFlow -Text "emit t sidecar 'no group' 5s" } "*needs a (group)*"
     Assert-Throws { ConvertFrom-E2eFlow -Text "wait xlive '(' 5s" } "*bad regex*"
     Assert-Throws { ConvertFrom-E2eFlow -Text 'jump 3' } "*unknown step 'jump'*"
+    Assert-Throws { ConvertFrom-E2eFlow -Text "guard sidecar 'x' 30s" } "*guard needs <log> <regex>*"
+    Assert-Throws { ConvertFrom-E2eFlow -Text "guard game 'x'" } "*unknown log 'game'*"
+    Assert-Throws { ConvertFrom-E2eFlow -Text 'guard sidecar ''${t} x''' } "*takes no*"
+    Assert-Throws { ConvertFrom-E2eFlow -Text 'stop-after 0' } "*stop-after needs a battle count*"
+    Assert-Throws { ConvertFrom-E2eFlow -Text 'stop-after' } "*stop-after needs a battle count*"
+}
+
+Case 'guard and stop-after parse' {
+    $steps = ConvertFrom-E2eFlow -Text "guard sidecar '^room: match \d+ over: (failed|abandoned)'`nstop-after 2"
+    Assert ($steps[0].Kind -eq 'Guard' -and $steps[0].Log -eq 'sidecar' -and $steps[0].Pattern -eq '^room: match \d+ over: (failed|abandoned)') 'guard'
+    Assert ($steps[1].Kind -eq 'StopAfter' -and $steps[1].Count -eq 2) 'stop-after'
+}
+
+Case 'a guard fails the run the moment its line comes, and sees lines logged before it was set' {
+    $io = [FakeIo]::new()
+    $io.Script[0] = @((Line 100 sidecar 'net: online battle 1 cancelled (no seat)'), (Line 5000 sidecar 'room: match 1 over: failed (winners 0), no battle came within 4 minutes'))
+    $io.Script[1] = @((Line 100 sidecar 'lobby: in the Endless lobby as guest'))
+    $a = ConvertFrom-E2eFlow -Source a -Text "guard sidecar '^room: match \d+ over: (failed|abandoned)'`nwait sidecar 'e2e: battle 1 start:' 8m"
+    $b = ConvertFrom-E2eFlow -Source b -Text "wait sidecar 'e2e: battle 1 start:' 8m"
+    $r = Invoke-E2eFlows -Flows @($a, $b) -Io $io
+    Assert (-not $r.passed) 'failed'
+    Assert ($r.failure -like "a:1: guard sidecar*-> the log has 'room: match 1 over: failed (winners 0), no battle came within 4 minutes' (while on a:2: wait sidecar*") "failure: $($r.failure)"
+    Assert ($io.Now -ge 5000 -and $io.Now -lt 6000) "the run ended at $($io.Now) ms, not when the line came (5000 ms) or 8 min later"
+    Assert ($io.Events -contains 'i0 shot fail-a_1') 'a picture, named after the guard'
+    # A line from before the guard counts: the guard looks at the whole log.
+    $io = [FakeIo]::new()
+    $io.Script[0] = @((Line 100 sidecar 'net: online battle 1 cancelled (no seat)'), (Line 200 sidecar 'lobby: in the Endless lobby as host'))
+    $r = Invoke-E2eFlows -Flows @(, (ConvertFrom-E2eFlow -Text "wait sidecar 'lobby: in the' 5s`nguard sidecar '^net: online battle \d+ cancelled'`nwait sidecar 'never' 8m")) -Io $io
+    Assert (-not $r.passed -and $r.failure -like "*guard*cancelled (no seat)*" -and $io.Now -lt 2000) "an earlier line: $($r.failure) at $($io.Now)"
+    # No guard line: the flow runs as it would without the guard.
+    $io = [FakeIo]::new()
+    $io.Script[0] = @((Line 100 sidecar 'room: match 1 over: side1 (winners 1)'), (Line 300 sidecar 'e2e: battle 2 start: x'))
+    $r = Invoke-E2eFlows -Flows @(, (ConvertFrom-E2eFlow -Text "guard sidecar '^room: match \d+ over: (failed|abandoned)'`nwait sidecar 'e2e: battle 2 start:' 5s")) -Io $io
+    Assert $r.passed "failed: $($r.failure)"
+}
+
+Case 'stop-after: a run of n battles ends its flow at stop-after n; a full run keeps every step; none to stop at throws' {
+    $steps = ConvertFrom-E2eFlow -Source f -Text "wait sidecar 'battle 1 over' 8m`nstop-after 1`nwait sidecar 'battle 2 over' 8m`nstop-after 2`nwait sidecar 'battle 3 over' 8m"
+    $one = Select-E2eFlowSteps -Steps $steps -Battles 1
+    Assert ($one.Count -eq 1 -and $one[0].Pattern -eq 'battle 1 over') "1: $($one.Text -join ' | ')"
+    $two = Select-E2eFlowSteps -Steps $steps -Battles 2
+    Assert ($two.Count -eq 2 -and $two[1].Pattern -eq 'battle 2 over') "2: $($two.Text -join ' | ')"
+    $all = Select-E2eFlowSteps -Steps $steps -Battles 3 -Full
+    Assert ($all.Count -eq 3 -and -not @($all | Where-Object Kind -EQ 'StopAfter').Count) 'full: every step, no stop-after'
+    Assert-Throws { Select-E2eFlowSteps -Steps $steps -Battles 4 -Source 'f.flow' } "*f.flow have no 'stop-after 4'*"
+    # Left in a run's steps it does nothing.
+    $io = [FakeIo]::new(); $io.Script[0] = @()
+    Assert (Invoke-E2eFlows -Flows @(, (ConvertFrom-E2eFlow -Text 'stop-after 1')) -Io $io).passed 'a no-op'
+}
+
+Case 'plans: a cell''s matches cut the scenario''s battles, and the room flows stop there' {
+    $m = Read-E2eMatrix
+    $flowDir = Join-Path $root 'scripts\e2e\flows'
+    foreach ($t in @(@('testpc-2', 'clean', 2), @('testpc-2', 'hub-seats', 1), @('testpc-2', 'hub-1way-100', 1), @('testpc-3', 'clean', 2), @('testpc-3', 'hub-seats', 1),
+            @('testpc-4', 'clean', 3), @('testpc-4', 'hub-seats', 1), @('testpc-4-2v2', 'clean', 2), @('testpc-4-2v2', 'hub-seats', 1), @('testpc-3-challenger', 'clean', 3),
+            @('m3-2pc-imp', 'loss-2', 1), @('two-pc', 'clean', 2))) {
+        $p = Resolve-E2ePlan -Matrix $m -Scenario $t[0] -Cell $t[1] -OutDir 'X:\e2e' -Stamp 's'
+        Assert ($p.battles -eq $t[2]) "$($t[0])/$($t[1]): $($p.battles) battles, want $($t[2])"
+        $flows = Get-E2eFlows -Matrix $m -Plan $p -FlowDir $flowDir
+        $waits = @($flows[0] | Where-Object { $_.Kind -eq 'Wait' -and $_.Pattern -match '^e2e: battle (\d+) summary' } | ForEach-Object { [int]([regex]::Match($_.Pattern, 'battle (\d+)').Groups[1].Value) })
+        if ($t[0] -like 'testpc-*') { Assert (($waits -join ',') -eq ((1..$t[2]) -join ',')) "$($t[0])/$($t[1]) waits for battles $($waits -join ',')" }
+        $guards = @($flows[0] | Where-Object Kind -EQ 'Guard')
+        Assert ($guards.Count -eq 2) "$($t[0])/$($t[1]): $($guards.Count) guards from matrix.json preflight"
+    }
+    $m.cells['hub-seats'].matches = 0
+    Assert-Throws { Resolve-E2ePlan -Matrix $m -Scenario 'testpc-2' -Cell 'hub-seats' -OutDir 'X:\e2e' -Stamp 's' } '*matches must be 1 or more*'
+}
+
+Case 'plans: -Group b puts a two-game run on the test PC''s slots 2 and 3, with their own ports, hub, tiles, tasks and lock' {
+    $m = Read-E2eMatrix
+    $p = Resolve-E2ePlan -Matrix $m -Scenario 'testpc-2' -Cell 'hub-seats' -OutDir 'X:\e2e' -Stamp 's' -Group 'b'
+    $i = @($p.instances)
+    Assert ($p.group -eq 'b' -and $i[0].remote.slot -eq 2 -and $i[1].remote.slot -eq 3) 'slots 2, 3'
+    Assert ($i[0].portBase -eq 17200 -and $i[1].env.SFXT_BRIDGE_PORT -eq '17300') 'B = 17000 + 100 * slot'
+    Assert ($i[0].env.SFXT_SEAT -eq '0' -and $i[1].env.SFXT_INSTANCE -eq '1' -and $i[1].env.SFXT_NAME -eq 'E2E-1') 'seat, identity and name stay the room''s'
+    Assert ($i[1].env.SFXT_LINK_PORT -eq '16910' -and ($p.hub.args -join ' ') -like 'hub --link 16910 --impair*' -and $p.hub.link -eq 16910) 'group b''s hub link'
+    Assert ($p.hub.remote.task -eq 'SfxtE2eHub-b' -and $p.hub.remote.exe -eq 'E:\GAMES\sfxt-bin\e2e\bin\i2\sfxt-bridge.exe') 'its hub task, from its first slot''s package'
+    Assert ($i[0].remote.bin -eq 'E:\GAMES\sfxt-bin\e2e\bin\i2' -and $i[1].remote.gameDir -eq 'E:\GAMES\sfxt-bin\inst3') 'its package folders and game copies'
+    Assert (($i[0].remote.tile -join ',') -eq '0,720,1280,720' -and ($i[1].remote.tile -join ',') -eq '1280,720,1280,720') 'its row of tiles'
+    Assert ($i[0].remote.data -eq 'E:\GAMES\sfxt-bin\e2e\s-testpc-2-hub-seats\i0\data') 'its data in its own run folder'
+    Assert (@($p.locks).Count -eq 1 -and $p.locks[0].lock -eq 'D:\sfxt-re\tmp\testpc-b.lock' -and $p.locks[0].machineLock -eq 'D:\sfxt-re\tmp\testpc.lock' -and $i[0].remote.lock -eq $p.locks[0].lock) 'its lock'
+    $a = Resolve-E2ePlan -Matrix $m -Scenario 'testpc-2' -OutDir 'X:\e2e' -Stamp 's' -Group 'a'
+    Assert ($a.instances[1].portBase -eq 17100 -and $a.instances[1].env.SFXT_LINK_PORT -eq '16900' -and $a.hub.remote.task -eq 'SfxtE2eHub-a') 'group a: slots 0 and 1, as a whole-machine run'
+    # One game in a group still takes its copy (the other group's game is not in the source install's folder).
+    $l = Resolve-E2ePlan -Matrix $m -Scenario 'lobby-pc' -OutDir 'X:\e2e' -Stamp 's' -Group 'b'
+    Assert ($l.instances[0].remote.gameDir -eq 'E:\GAMES\sfxt-bin\inst2' -and $l.instances[0].env.SFXT_BRIDGE_PORT -eq '17200') 'lobby-pc in group b'
+    # The whole machine: as before groups, plus every group's lock after the machine's.
+    $w = Resolve-E2ePlan -Matrix $m -Scenario 'testpc-4' -OutDir 'X:\e2e' -Stamp 's'
+    Assert (-not $w.group -and $w.hub.remote.task -eq 'SfxtE2eHub' -and $w.instances[3].remote.slot -eq 3 -and $w.instances[3].env.SFXT_LINK_PORT -eq '16900') 'whole machine'
+    Assert (((@($w.locks[0].lock) + @($w.locks[0].groups)) -join ',') -eq 'D:\sfxt-re\tmp\testpc.lock,D:\sfxt-re\tmp\testpc-a.lock,D:\sfxt-re\tmp\testpc-b.lock') "locks: $($w.locks | ConvertTo-Json -Compress)"
+    Assert-Throws { Resolve-E2ePlan -Matrix $m -Scenario 'testpc-3' -OutDir 'X:\e2e' -Stamp 's' -Group 'a' } "*3 games, and group 'a' has 2 slots*"
+    Assert-Throws { Resolve-E2ePlan -Matrix $m -Scenario 'two-pc' -OutDir 'X:\e2e' -Stamp 's' -Group 'a' } '*-Group needs every game on one other machine*'
+    Assert-Throws { Resolve-E2ePlan -Matrix $m -Scenario 'testpc-2' -OutDir 'X:\e2e' -Stamp 's' -Group 'c' } "*no instance group 'c'*"
+}
+
+Case 'group b''s remote names: its tasks, shot agent, bridge stop and preflight are its slots''' {
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) "sfxt-groupb-$PID"
+    try {
+        $m = Read-E2eMatrix
+        $p = Resolve-E2ePlan -Matrix $m -Scenario 'testpc-2' -Cell 'hub-seats' -OutDir $tmp -Stamp 's' -Group 'b'
+        foreach ($i in 0, 1) { New-Item -ItemType Directory -Force (Join-Path $p.run "i$i\data"), (Join-Path $p.run "i$i\bin") | Out-Null }
+        $io = [FakeTwoPcIo]::new($p.run, $p)
+        Assert ($io.Remote[1].Slot -eq 3 -and $io.HubTask() -eq 'SfxtE2eHub-b') 'slot and hub task'
+        $io.Replies.Enqueue("shot agent up`npid 77")
+        Assert ($io.Launch(1, @{})) 'launched'
+        Assert ($io.Scripts[0] -like "*-TaskName 'SfxtE2eShot3'*-TaskName 'SfxtE2e3'*E:\GAMES\sfxt-bin\e2e\bin\i3\sfxt-ember-launcher.exe*") 'its tasks, its package'
+        Assert ($io.Scripts[0] -notlike "*'SfxtE2e1'*") 'not instance 1''s task'
+        $pre = Get-E2ePreflightScript -Matrix $m -Plan $p -Instance $p.instances[1]
+        [void][scriptblock]::Create($pre)
+        Assert ($pre -like "*ExecutablePath -EQ `$exe*" -and $pre -like "*E:\GAMES\sfxt-bin\inst3\SFTK.exe*" -and $pre -like "*17300, 17301*" -and $pre -like "*'I1 '*") 'a group minds only an SFTK from its own copy; its ports; tagged'
+        $pre0 = Get-E2ePreflightScript -Matrix $m -Plan $p -Instance $p.instances[0] -First
+        Assert ($pre0 -like '*16910*' -and $pre0 -like '*"steam "*') 'the first game checks the hub link and Steam'
+        $whole = Resolve-E2ePlan -Matrix $m -Scenario 'testpc-2' -OutDir $tmp -Stamp 's2'
+        Assert ((Get-E2ePreflightScript -Matrix $m -Plan $whole -Instance $whole.instances[0]) -like '*Get-Process SFTK*') 'the whole machine minds any SFTK'
+    } finally {
+        Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+    }
+}
+
+Case 'the one-tar publish and the one-call end: scripts that parse and do what the per-game path did' {
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) "sfxt-onecall-$PID"
+    try {
+        $p = Resolve-E2ePlan -Matrix (Read-E2eMatrix) -Scenario 'testpc-2' -Cell 'hub-seats' -OutDir $tmp -Stamp 's' -Group 'b'
+        $pub = Get-E2ePublishScript -Tar 'E:\GAMES\sfxt-bin\e2e\s\publish-1.tar' -Instances @($p.instances)
+        [void][scriptblock]::Create($pub)
+        foreach ($want in "*tar.exe -xf*", "*Where-Object Path -like 'E:\GAMES\sfxt-bin\e2e\bin\i2\*'*Stop-Process*", "*`$bin = 'E:\GAMES\sfxt-bin\e2e\bin\i3'*Remove-Item -Recurse*",
+            "*'E:\GAMES\sfxt-bin\e2e\s-testpc-2-hub-seats\i1\tools'*", "*Join-Path 'E:\GAMES\sfxt-bin\e2e\s-testpc-2-hub-seats\i1\data' 'documents'*", "*'publish ok'*") {
+            Assert ($pub -like $want) "publish script lacks $want"
+        }
+        foreach ($i in 0, 1) { New-Item -ItemType Directory -Force (Join-Path $p.run "i$i\data") | Out-Null }
+        $io = [FakeTwoPcIo]::new($p.run, $p)
+        $io.Remote[0].GamePid = 41; $io.Remote[0].LauncherPid = 31; $io.Remote[1].GamePid = 42; $io.Remote[1].LauncherPid = 32
+        $end = Get-E2eEndScript -Io $io -Remotes @($io.Remote[0], $io.Remote[1]) -Tar 'E:\x.tar' -Hub
+        [void][scriptblock]::Create($end)
+        $order = 'Stop-Process -Id 41,31,42,32', "'stop'", 'hub.log', "'SfxtE2e2', 'SfxtE2eShot2', 'SfxtE2eStop2', 'SfxtE2e3', 'SfxtE2eShot3', 'SfxtE2eStop3', 'SfxtE2eHub-b'", 'CrashDumps', "'tools'", 'tar.exe -cf'
+        $at = @($order | ForEach-Object { $end.IndexOf($_) })
+        Assert (-not ($at -contains -1)) "end script lacks one of: $(($order | Where-Object { $end.IndexOf($_) -lt 0 }) -join ' | ')"
+        Assert ((($at | Sort-Object) -join ',') -eq ($at -join ',')) "the games close, the agents and the hub stop, the tasks go, then the dumps and the tar: $($at -join ',')"
+        Assert ($end -like "*'dump I1 '*" -and $end -like "*'*.42.dmp'*") 'dumps per instance by its pids'
+        Assert ((Get-E2eEndScript -Io $io -Remotes @($io.Remote[0]) -Tar 'E:\x.tar') -notlike '*hub.log*') 'no hub part without -Hub'
+    } finally {
+        Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+    }
+}
+
+Case 'locks: a whole-machine run takes the machine lock (marked) and every group lock; a group run waits on an unmarked machine lock only' {
+    $dir = Join-Path ([IO.Path]::GetTempPath()) "sfxt-locks-$PID"
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    $pcLock = Join-Path $dir 'pc.lock'; $aLock = Join-Path $dir 'a.lock'; $bLock = Join-Path $dir 'b.lock'
+    try {
+        $held = [System.Collections.Generic.List[string]]::new()
+        Enter-E2eMachineLocks -Plan @{ locks = @(@{ machine = 'testpc'; lock = $pcLock; groups = @($aLock, $bLock) }) } -Owner 'whole' -Held $held
+        Assert (($held -join ',') -eq "$pcLock,$aLock,$bLock") "held: $($held -join ', ')"
+        Assert ((Get-Content $pcLock -Raw) -match '(?m)^groups: ') 'the machine lock says its holder takes the group locks'
+        foreach ($l in $held) { Exit-E2eLock $l }
+        # A machine lock with no groups: line (an older harness, a person): the group run gives its lock back and waits.
+        Set-Content $pcLock 'Invoke-E2e testpc-3 old 2026-11-10'
+        $held = [System.Collections.Generic.List[string]]::new()
+        $groupPlan = @{ locks = @(@{ machine = 'testpc'; group = 'b'; lock = $bLock; machineLock = $pcLock }) }
+        Assert-Throws { Enter-E2eMachineLocks -Plan $groupPlan -Owner 'g' -Held $held -RetrySeconds 0 -MaxMinutes 0 } '*pc.lock is still held*'
+        Assert (-not (Test-Path $bLock) -and -not $held.Count) 'the group lock was given back'
+        # A marked machine lock (a whole-machine run waiting for this group): the group run goes on.
+        Set-Content $pcLock "whole 2026-11-10`ngroups: this run takes every instance group lock too"
+        Enter-E2eMachineLocks -Plan $groupPlan -Owner 'g' -Held $held
+        Assert (($held -join ',') -eq $bLock -and (Get-Content $bLock -Raw) -like 'g (group b) *') 'held under a marked machine lock'
+        Exit-E2eLock $bLock
+        Remove-Item $pcLock
+        $held.Clear()
+        Enter-E2eMachineLocks -Plan $groupPlan -Owner 'g' -Held $held
+        Assert ($held.Count -eq 1) 'no machine lock: held'
+    } finally {
+        Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue
+    }
+}
+
+Case 'matrix: two-game runs pack two at a time, 3-4 game runs alone, back to back' {
+    $m = Read-E2eMatrix
+    $jobs = @(New-E2eMatrixJobs -Matrix $m -Runs 'testpc-2/clean', 'testpc-4/hub-seats', 'testpc-2/hub-seats', 'two-pc', 'testpc-2/hub-1way-100', 'lobby-pc' -OverheadMinutes 2 -MatchMinutes 4)
+    Assert ((($jobs | ForEach-Object Kind) -join ',') -eq 'group,whole,group,whole,group,group') "kinds: $(($jobs | ForEach-Object Kind) -join ',')"
+    Assert ($jobs[0].EstimateMinutes -eq 10 -and $jobs[2].EstimateMinutes -eq 6 -and $jobs[5].EstimateMinutes -eq 2) 'estimates: 2 + 4 per match'
+    $s = Get-E2eMatrixSchedule -Jobs $jobs
+    $line = @($s | ForEach-Object { '{0}@{1}{2}' -f $_.Job.Number, $_.Start, $(if ($_.Group) { $_.Group } else { '' }) }) -join ' '
+    # 1 (a) and 3 (b) at 0; 3 ends at 6, 5 takes b; 1 ends at 10, 6 takes a; 6 ends at 12 = 5's end; then 2 and 4 alone.
+    Assert ($line -eq '1@0a 3@0b 5@6b 6@10a 2@12 4@18') "schedule: $line"
+    foreach ($e in $s) {
+        $beside = @($s | Where-Object { $_ -ne $e -and $_.Start -lt $e.End -and $e.Start -lt $_.End })
+        if (-not $e.Group) { Assert (-not $beside.Count) "$($e.Job.Label()) shares the machine" }
+        else { Assert (-not @($beside | Where-Object { -not $_.Group -or $_.Group -eq $e.Group }).Count) "$($e.Job.Label()) shares its group" }
+    }
+    Assert ($null -eq (Select-E2eMatrixNext -Queue $jobs -Running @(@{ Job = $jobs[1]; Group = '' }))) 'nothing beside a whole-machine run'
+    Assert ((Select-E2eMatrixNext -Queue @($jobs[1], $jobs[2]) -Running @(@{ Job = $jobs[0]; Group = 'a' })).Group -eq 'b') 'a group job passes a whole one while a group runs'
+    Assert ($null -eq (Select-E2eMatrixNext -Queue @($jobs[1]) -Running @(@{ Job = $jobs[0]; Group = 'a' }))) 'a whole job waits for the machine'
+    Assert-Throws { New-E2eMatrixJobs -Matrix $m -Runs 'testpc-2/50-10-1' } "*does not run cell*"
+}
+
+Case 'Invoke-E2eMatrix.ps1 runs the jobs as packed, again after a failure, and ends with the table' {
+    $out = Join-Path ([IO.Path]::GetTempPath()) "sfxt-matrix-$PID"
+    $pkg = Join-Path $out 'package'
+    New-Item -ItemType Directory -Force $pkg | Out-Null
+    try {
+        # -Command, not -File: -ExtraEnv is a hashtable.
+        $q = { param($s) "'" + $s.Replace("'", "''") + "'" }
+        $console = & pwsh -NoProfile -Command ("& $(& $q (Join-Path $root 'scripts\e2e\Invoke-E2eMatrix.ps1')) -Runs 'testpc-2/clean', 'testpc-2/hub-seats', 'testpc-3/clean', 'testpc-2/hub-1way-100' " +
+            "-OutDir $(& $q $out) -Package $(& $q $pkg) -PollSeconds 1 -ExtraEnv @{ SFXT_X = 'y' } -Invoke $(& $q (Join-Path $PSScriptRoot 'fake_invoke_e2e.ps1')); exit `$LASTEXITCODE")
+        Assert ($LASTEXITCODE -eq 0) "exit $LASTEXITCODE (every run passed on its last try)`n$($console -join "`n")"
+        $runs = @(Get-ChildItem $out -Filter 'fake-*.json' | ForEach-Object { Get-Content $_.FullName -Raw | ConvertFrom-Json } | Sort-Object start)
+        Assert ($runs.Count -eq 5) "$($runs.Count) runs, want 5 (one again)"
+        $t2c = $runs | Where-Object { $_.cell -eq 'clean' -and $_.scenario -eq 'testpc-2' }
+        $t2s = $runs | Where-Object { $_.cell -eq 'hub-seats' }
+        $t3 = $runs | Where-Object { $_.scenario -eq 'testpc-3' }
+        Assert ($t2c.group -and $t2s.group -and $t2c.group -ne $t2s.group -and $t2c.start -lt $t2s.end -and $t2s.start -lt $t2c.end) 'the two two-game runs side by side, one per group'
+        Assert (-not $t3.group -and -not @($runs | Where-Object { $_ -ne $t3 -and $_.start -lt $t3.end -and $t3.start -lt $_.end }).Count) 'the three-game run alone, on the whole machine'
+        Assert (@($runs | Where-Object { $_.cell -eq 'hub-1way-100' }).Count -eq 2 -and $runs[0].extra -eq 'y') 'the failed run ran again; -ExtraEnv reached the runs'
+        $table = Get-Content (Join-Path $out 'matrix-summary.txt')
+        Assert ($table[0] -like '#*run*group*try*exit*verdict*minutes*folder' -and $table.Count -eq 7 -and $table[-1] -like 'runs 4, attempts 5, passed 4;*') "table:`n$($table -join "`n")"
+        Assert (@(Get-Content (Join-Path $out 'matrix-summary.json') -Raw | ConvertFrom-Json).Count -eq 5) 'json rows'
+        Assert ((Get-Content (Join-Path $out 'matrix-progress.txt'))[-1] -like '*MATRIX DONE') 'progress file'
+        Assert (@(Get-ChildItem $out -Filter '*-a2.console.txt').Count -eq 1) 'a console per attempt'
+    } finally {
+        Remove-Item -Recurse -Force $out -ErrorAction SilentlyContinue
+    }
 }
 
 # --- the interpreter ---------------------------------------------------------------------------------------------
@@ -664,8 +886,8 @@ Case 'the lobby-after pictures wait for the lobby: XSessionModify after the batt
     }
 }
 
-Case 'Invoke-E2e.ps1 and Test-E2eVerdict.ps1: every command and type they name resolves from their using modules' {
-    foreach ($s in 'Invoke-E2e.ps1', 'Test-E2eVerdict.ps1') {
+Case 'Invoke-E2e.ps1, Test-E2eVerdict.ps1 and Invoke-E2eMatrix.ps1: every command and type they name resolves from their using modules' {
+    foreach ($s in 'Invoke-E2e.ps1', 'Test-E2eVerdict.ps1', 'Invoke-E2eMatrix.ps1') {
         $out = & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'script_names.ps1') -Script (Join-Path $root "scripts\e2e\$s")
         Assert ($LASTEXITCODE -eq 0) "$s`n$($out -join "`n")"
     }
@@ -695,9 +917,13 @@ function Get-ProcessesNaming([string]$Marker) {
 }
 
 # HOOKS: the room scenarios on the test PC run with SFXT_LOBBY=hooks, lobby-pc walks with SFXT_TRACE_CREATE;
-# 2V2: testpc-4-2v2's SFXT_ROOM_MODE, testpc-3-challenger's SFXT_BOT_IDLE per seat (envBySeat).
-foreach ($scenario in 'two-hub', 'two-pc', 'testpc-2', 'testpc-3', 'testpc-4', 'testpc-4-2v2', 'testpc-3-challenger', 'lobby-pc') {
-    Case "Invoke-E2e.ps1 -DryRun $scenario matches tests/e2e/expected/$scenario-dryrun.txt" {
+# 2V2: testpc-4-2v2's SFXT_ROOM_MODE, testpc-3-challenger's SFXT_BOT_IDLE per seat (envBySeat). E2E-SPEED: a delay cell's
+# one match (testpc-4/hub-seats), and a two-game run in instance group b (its slots, ports, hub link, tiles and lock).
+# An entry is scenario[/cell[/group]]; its file is expected\<scenario>[-<cell>][-<group>]-dryrun.txt.
+foreach ($entry in 'two-hub', 'two-pc', 'testpc-2', 'testpc-3', 'testpc-4', 'testpc-4-2v2', 'testpc-3-challenger', 'lobby-pc', 'testpc-4/hub-seats', 'testpc-2/hub-seats/b') {
+    $scenario, $cell, $group = $entry -split '/'
+    $file = (@($scenario, $cell, $group) | Where-Object { $_ }) -join '-'
+    Case "Invoke-E2e.ps1 -DryRun $entry matches tests/e2e/expected/$file-dryrun.txt" {
         # A folder name no other process can carry, so finding it in a process means this dry run started that process.
         $marker = "sfxt-dryrun-$PID-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
         $tmp = Join-Path ([IO.Path]::GetTempPath()) $marker
@@ -720,11 +946,12 @@ foreach ($scenario in 'two-hub', 'two-pc', 'testpc-2', 'testpc-3', 'testpc-4', '
             $pkg = Join-Path $tmp 'package'
             New-Item -ItemType Directory -Force $pkg | Out-Null
             foreach ($f in 'sfxt-ember-launcher.exe', 'SfxtSidecar.dll', 'sfxt-bridge.exe', 'xlive.dll') { Set-Content (Join-Path $pkg $f) $f }
-            $out = & pwsh -NoProfile -File (Join-Path $root 'scripts\e2e\Invoke-E2e.ps1') -Scenario $scenario -DryRun -Package $pkg `
+            $more = @(if ($cell) { '-Cell', $cell }) + @(if ($group) { '-Group', $group })
+            $out = & pwsh -NoProfile -File (Join-Path $root 'scripts\e2e\Invoke-E2e.ps1') -Scenario $scenario @more -DryRun -Package $pkg `
                 -OutDir (Join-Path $tmp 'e2e') -GameDir (Join-Path $tmp 'game') -Stamp 20260101-000000
             Assert ($LASTEXITCODE -eq 0) "exit $LASTEXITCODE`n$($out -join "`n")"
             $listing = @($out | Where-Object { $_ -notlike 'dry run:*' })
-            $expected = Join-Path $PSScriptRoot "expected\$scenario-dryrun.txt"
+            $expected = Join-Path $PSScriptRoot "expected\$file-dryrun.txt"
             if ($Update) { Set-Content $expected $listing; Write-Host "     wrote $expected" }
             $want = @(Get-Content $expected)
             $diff = Compare-Object $want $listing -SyncWindow 0 | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" }
