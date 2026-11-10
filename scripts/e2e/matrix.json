@@ -85,29 +85,30 @@
       "roles": ["host", "guest"], "machines": ["dev", "testpc"], "flows": ["two", "rematch"], "cells": ["clean"]
     },
     "lobby-pc": {
-      "comment": "One game on the test PC, alone, from boot to its own Endless lobby, with pictures at known screens. The pictures are written to i<n>\\data\\shots and checked by hand (a black one does not fail the run). No battle.",
+      "comment": "One game on the test PC, alone, from boot to its own Endless lobby, with pictures at known screens. The pictures are written to i<n>\\data\\shots and checked by hand (a black one does not fail the run). No battle. HOOKS: FLOW walks the menus (SFXT_LOBBY=flow), so the host's Create is the menu's own, and SFXT_TRACE_CREATE=1 logs the 84-byte criteria the menu hands Game_XLive vf2 (LOBBY_HOOKS open question 1).",
       "milestone": 1, "transport": "bridge", "battles": 0,
-      "roles": ["host"], "machines": ["testpc"], "flows": ["lobby"], "cells": ["clean"]
+      "roles": ["host"], "machines": ["testpc"], "flows": ["lobby"], "cells": ["clean"],
+      "env": { "SFXT_LOBBY": "flow", "SFXT_TRACE_CREATE": "1" }
     },
     "testpc-2": {
-      "comment": "ROOM-BATTLE: two games on the test PC alone, each in its own game copy, windowed and tiled, meeting through a hub there (impairment per seat at the hub). The Ember room drives the game's online battle: FLOW walks both to the room host's Endless lobby under Ember's curtain, every seat is Ready in the room (SFXT_ROOM_AUTO_READY), the room's two fighters press the lobby's Ready, play a rollback battle, the result goes back to the room, and a second match follows.",
+      "comment": "ROOM-BATTLE: two games on the test PC alone, each in its own game copy, windowed and tiled, meeting through a hub there (impairment per seat at the hub). The Ember room drives the game's online battle: the direct calls (HOOKS, SFXT_LOBBY=hooks; -ExtraEnv @{SFXT_LOBBY='flow'} compares FLOW's walk) take both to the room host's Endless lobby under Ember's curtain, every seat is Ready in the room (SFXT_ROOM_AUTO_READY), the room's two fighters press the lobby's Ready, play a rollback battle, the result goes back to the room, and a second match follows.",
       "milestone": 3, "transport": "hub", "battles": 2, "windowed": true,
       "roles": ["member", "member"], "machines": ["testpc", "testpc"], "flows": ["roombattle2"],
-      "env": { "SFXT_ROOM_AUTO_READY": "1" },
+      "env": { "SFXT_ROOM_AUTO_READY": "1", "SFXT_LOBBY": "hooks" },
       "cells": ["clean", "hub-1way-100", "hub-seats"]
     },
     "testpc-3": {
       "comment": "ROOM-BATTLE: three games on the test PC through its hub. The room's line picks the fighters (seats 0 and 1 first, seat 2 watches as a GGPO spectator); winner stays, so the waiting seat fights the winner in match 2.",
       "milestone": 3, "transport": "hub", "battles": 2, "windowed": true,
       "roles": ["member", "member", "member"], "machines": ["testpc", "testpc", "testpc"], "flows": ["roombattle2"],
-      "env": { "SFXT_ROOM_AUTO_READY": "1" },
+      "env": { "SFXT_ROOM_AUTO_READY": "1", "SFXT_LOBBY": "hooks" },
       "cells": ["clean", "hub-1way-100", "hub-seats"]
     },
     "testpc-4": {
       "comment": "ROOM-BATTLE: four games on the test PC through its hub. Seats 0 and 1 fight first, 2 and 3 watch; winner stays, and the two waiting seats rotate in, one per match (three matches).",
       "milestone": 3, "transport": "hub", "battles": 3, "windowed": true,
       "roles": ["member", "member", "member", "member"], "machines": ["testpc", "testpc", "testpc", "testpc"], "flows": ["roombattle3"],
-      "env": { "SFXT_ROOM_AUTO_READY": "1" },
+      "env": { "SFXT_ROOM_AUTO_READY": "1", "SFXT_LOBBY": "hooks" },
       "cells": ["clean", "hub-1way-100", "hub-seats"]
     },    "two-bridge": {
       "milestone": 2, "transport": "bridge", "battles": 1,
