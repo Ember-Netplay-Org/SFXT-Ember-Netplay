@@ -3,16 +3,31 @@ param(
 	[Parameter(Mandatory)][string]$Theirs,
 	[int]$MaxRuns = 12 # differing byte runs shown per object
 )
-# Compares the two peers' sfxt.log (or the "log" of their desync reports in Bugsink, saved to a file) at the
+# Compares the two peers' sfxt.log (or their desync reports from Bugsink: each peer sends its own, tagged
+# desync_battle and desync_frame, whose "desync" extra is its DESYNC block; save each event's JSON to a file) at the
 # battle frame whose checksums first differed (Sidecar.cxx Desync): the inputs each side simulated before it,
 # then each object's gameplay state, byte by byte.
 #   scripts\desync-diff.ps1 -Mine host-sfxt.log -Theirs guest-sfxt.log
+#   scripts\desync-diff.ps1 -Mine host-event.json -Theirs guest-event.json
 # Same inputs with different state: the sim is not deterministic there. Different inputs: GGPO's side.
 $ErrorActionPreference = 'Stop'
 
+# A log's lines, or a report event's (JSON): its "desync" extra, else its "log" extra.
+function Read-Lines([string]$path) {
+	$full = (Resolve-Path $path).Path
+	$text = [System.IO.File]::ReadAllText($full)
+	if ($text.TrimStart().StartsWith('{')) {
+		$event = $text | ConvertFrom-Json
+		$extra = if ($event.PSObject.Properties['extra']) { $event.extra } elseif ($event.PSObject.Properties['data']) { $event.data.extra } else { $null }
+		$body = if ($extra -and $extra.PSObject.Properties['desync']) { $extra.desync } elseif ($extra -and $extra.PSObject.Properties['log']) { $extra.log } else { throw "$path is JSON but has no extra.desync or extra.log" }
+		return $body -split "`r?`n"
+	}
+	[System.IO.File]::ReadLines($full)
+}
+
 function Read-Desync([string]$path) {
 	$desync = $null; $inputs = @{}; $states = [System.Collections.Generic.List[object]]::new()
-	foreach ($line in [System.IO.File]::ReadLines((Resolve-Path $path))) {
+	foreach ($line in (Read-Lines $path)) {
 		if ($line -match '^DESYNC: battle (\d+) frame (\d+): mine ([0-9a-f]+), theirs ([0-9a-f]+)(.*)$') {
 			if ($desync) { break } # the first desync of the log only
 			$desync = [pscustomobject]@{ Battle = [int]$Matches[1]; Frame = [int]$Matches[2]; Sum = $Matches[3]; Rest = $Matches[5] }

@@ -4,3 +4,7 @@ build/
 
 # Local secrets (Bugsink tokens)
 .env
+
+# Claude Code agent worktrees
+.claude/worktrees/
+rust/sfxt-bridge/target/

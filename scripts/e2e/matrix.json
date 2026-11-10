@@ -1,0 +1,182 @@
+{
+  "schema": 1,
+  "comment": "The e2e scenarios and cells (TEST_PLAN §4.2, §5.1; BUILD_PLAN D7, I4, I7, I11). Every online battle runs on GGPO (no netcode to choose). Read by scripts/e2e/E2e.psm1 (Resolve-E2ePlan). Flow files are flows/<role>-<flow>.flow; M1/M2/M3 add them.",
+  "game": {
+    "build": "Community Fix v1.1",
+    "dir": "D:\\GAMES\\Street Fighter X Tekken PC Fix v1.1\\Street Fighter X Tekken",
+    "sha256": "fc1d96046498aa8673ce2f9a5b88ed1a279a88288adcaa6ffac8278479a37fba"
+  },
+  "ports": { "base": 17000, "stride": 100, "hubLink": 16900 },
+  "machines": {
+    "testpc": {
+      "comment": "The second Windows PC (skill sfxt-testpc). Its game is the junction copy of the fc1d9604 install; a run takes lock (on DEV) first and deploys under binRoot.",
+      "ssh": "fraccie@192.168.0.189",
+      "user": "fraccie",
+      "binRoot": "E:\\GAMES\\sfxt-bin",
+      "gameDir": "E:\\GAMES\\sfxt-bin\\game",
+      "lock": "D:\\sfxt-re\\tmp\\testpc.lock",
+      "instances": {
+        "comment": "Scenarios with several games on this machine (testpc-<n>) give instance n its own game copy, made from source on the first run (Test-E2eRemotePreflight; never written to source): the links are junctions to its folders, the files copies of its small root files, so each copy keeps its own logs and configs. The tile is each window's place on that desktop (x = column * width, y = row * height); the test PC's screen is 5120x1440.",
+        "source": "F:\\Street Fighter X Tekken Rollback ALPHA\\Street Fighter X Tekken",
+        "gameDir": "E:\\GAMES\\sfxt-bin\\inst{n}",
+        "links": ["archive", "patch", "resource", "stream", "XLiveLessNess\\dlc"],
+        "files": ["SFTK.exe", "SFTK.exe.cfg", "SFTK.exe.cat", "default_input.ini", "GameuxInstallHelper.dll", "GDFSFTK.dll", "xlive.dll", "sfxt_xlive_compat.dll"],
+        "tile": { "width": 1280, "height": 720, "columns": 2 }
+      },
+      "groups": {
+        "comment": "Instance groups: two runs of up to two games at once on this machine (Invoke-E2e.ps1 -Group, Invoke-E2eMatrix.ps1). A group owns the slots it names: their game copies (instances.gameDir), package folders (e2e\\bin\\i<slot>), port bases (ports.base + stride * slot), scheduled task names (SfxtE2e<slot>, SfxtE2eShot<slot>, SfxtE2eStop<slot>, SfxtE2eHub-<group>) and tiles, plus its own hub link port and lock. 'lock' above still means the whole machine: a run without -Group takes it and then every group's lock (3-4 games, the dev+testpc scenarios); a group run takes only its group's lock, and waits while 'lock' is held by someone who does not take the group locks too (an older harness, a person by hand).",
+        "a": { "slots": [0, 1], "lock": "D:\\sfxt-re\\tmp\\testpc-a.lock", "hubLink": 16900 },
+        "b": { "slots": [2, 3], "lock": "D:\\sfxt-re\\tmp\\testpc-b.lock", "hubLink": 16910 }
+      }
+    }
+  },
+  "windowedConfig": {
+    "comment": "The config.ini a windowed scenario puts beside each instance's save (<data>\\documents\\CAPCOM\\SFTK\\config.ini; SAVES.md recipe A step 2): windowed 1280x720, so several games fit one screen and can be tiled.",
+    "file": "config-windowed.ini"
+  },
+  "desktopLock": "D:\\sfxt-re\\tmp\\desktop.lock",
+  "maxInstances": 6,
+  "env": {
+    "SFXT_PRESS": "1",
+    "SFXT_BOT": "1",
+    "SFXT_FAST_BOOT": "1",
+    "SFXT_NATIVE_ONLINE": "1",
+    "SFXT_XLIVE": "ember",
+    "SFXT_SAVE_XUID": "offline",
+    "SFXT_DOCUMENTS": "instance"
+  },
+  "saveSeed": {
+    "comment": "What each instance's Documents folder starts from (SFXT_DOCUMENTS=instance: <SFXT_DATA_DIR>\\documents; SAVES.md recipe A, NOTICES.md): CAPCOM\\SFTK\\savedata\\1000100010001000 (no config.ini: the game's defaults, as on the test PC), a save made by a test instance's first start (scripts\\e2e\\Save-E2eSeed.ps1), past the save question, the tutorial question and every unlock notice. Copied from this PC to every instance, the test PC's too. Invoke-E2e.ps1 -SaveSeed <dir> takes another, -SaveSeed none starts from no save (a first start).",
+    "dir": "D:\\sfxt-re\\tmp\\e2e-seeds\\past-unlock"
+  },
+  "preflight": [
+    "expect sidecar 'sidecar: SFxT Ember .*, Community.* build' 30s",
+    "expect sidecar 'sidecar: multi-instance: built in' 30s",
+    "expect sidecar 'sidecar: documents [A-Za-z]:' 30s",
+    "expect xlive 'xlive: XLiveInitializeEx' 60s",
+    "guard sidecar '^net: online battle \\d+ cancelled'",
+    "guard sidecar '^room: match \\d+ over: (failed|abandoned)'"
+  ],
+  "guardsComment": "The two guards end a run the moment its result is known: a cancelled battle fails the verdict (battle <n> cancelled), and a room match that failed (its fighters' 4-minute 'no battle came' limit, a cancel) or was abandoned fails the room flows' 'match <n> over: (side1|side2|draw)' expect, which used to wait out its own 4 minutes first.",
+  "cells": {
+    "comment": "matches: the most matches a run of the cell plays (the scenario's battles when that is fewer; flows end at their 'stop-after <n>' step). Delay and loss cells play 1: the battle under the impairment is what they measure. Clean cells play the scenario's own count, which covers the room's rotation (winner stays, the waiting seats coming in).",
+    "clean": { "impair": "", "seed": 0 },
+    "50-10-1": { "impair": "*:delay=50,jitter=10,loss=1", "seed": 7, "matches": 1 },
+    "100-10-3": { "impair": "*:delay=100,jitter=10,loss=3", "seed": 7, "matches": 1 },
+    "150-30-3": { "impair": "*:delay=150,jitter=30,loss=3", "seed": 7, "matches": 1 },
+    "250-10-1": { "impair": "*:delay=250,jitter=10,loss=1", "seed": 7, "expectHeld": true, "matches": 1 },
+    "250-10-1-d8": { "impair": "*:delay=250,jitter=10,loss=1", "seed": 7, "env": { "SFXT_DELAY": "8" }, "matches": 1 },
+    "asym-150": {
+      "impair": "",
+      "impairBySeat": { "0": "*:delay=150", "1": "0:delay=150", "2": "0:delay=150", "3": "0:delay=150" },
+      "seed": 7, "matches": 1
+    },
+    "hub-1way-100": {
+      "comment": "The hub delays everything sent to seat 1 by 100 ms (I7 rule per destination seat, applied at the hub): one way, seat 0 -> seat 1.",
+      "impair": "1:delay=100", "seed": 7, "matches": 1
+    },
+    "hub-seats": {
+      "comment": "Every seat but the host's behind its own link: what the hub sends to seat 1, 2, 3 is 50, 100, 150 ms late, with jitter and 1 % loss.",
+      "impair": "1:delay=50,jitter=5,loss=1;2:delay=100,jitter=10,loss=1;3:delay=150,jitter=15,loss=1", "seed": 7, "matches": 1
+    },
+    "jitter-30": { "impair": "*:jitter=30", "seed": 7, "matches": 1 },
+    "loss-2": { "impair": "*:loss=2", "seed": 7, "matches": 1 }
+  },
+  "scenarios": {
+    "two-hub": {
+      "comment": "M1: two instances on this PC over the hub, room -> Endless lobby -> a rollback battle (GGPO on the game's online battle), then a rematch.",
+      "milestone": 1, "transport": "hub", "battles": 2,
+      "roles": ["host", "guest"], "flows": ["two", "rematch"], "cells": ["clean"]
+    },
+    "two-pc": {
+      "comment": "M1 on two PCs (host DEV, guest the test PC): room -> lobby -> a rollback battle and a rematch, unimpaired (was also m3-2pc).",
+      "milestone": 1, "transport": "bridge", "battles": 2,
+      "roles": ["host", "guest"], "machines": ["dev", "testpc"], "flows": ["two", "rematch"], "cells": ["clean"]
+    },
+    "lobby-pc": {
+      "comment": "One game on the test PC, alone, from boot to its own Endless lobby, with pictures at known screens. The pictures are written to i<n>\\data\\shots and checked by hand (a black one does not fail the run). No battle. HOOKS: FLOW walks the menus (SFXT_LOBBY=flow), so the host's Create is the menu's own, and SFXT_TRACE_CREATE=1 logs the 84-byte criteria the menu hands Game_XLive vf2 (LOBBY_HOOKS open question 1).",
+      "milestone": 1, "transport": "bridge", "battles": 0,
+      "roles": ["host"], "machines": ["testpc"], "flows": ["lobby"], "cells": ["clean"],
+      "env": { "SFXT_LOBBY": "flow", "SFXT_TRACE_CREATE": "1" }
+    },
+    "testpc-2": {
+      "comment": "ROOM-BATTLE: two games on the test PC alone, each in its own game copy, windowed and tiled, meeting through a hub there (impairment per seat at the hub). The Ember room drives the game's online battle: the direct calls (HOOKS, SFXT_LOBBY=hooks; -ExtraEnv @{SFXT_LOBBY='flow'} compares FLOW's walk) take both to the room host's Endless lobby under Ember's curtain, every seat is Ready in the room (SFXT_ROOM_AUTO_READY), the room's two fighters press the lobby's Ready, play a rollback battle, the result goes back to the room, and a second match follows.",
+      "milestone": 3, "transport": "hub", "battles": 2, "windowed": true,
+      "roles": ["member", "member"], "machines": ["testpc", "testpc"], "flows": ["roombattle2"],
+      "env": { "SFXT_ROOM_AUTO_READY": "1", "SFXT_LOBBY": "hooks" },
+      "cells": ["clean", "hub-1way-100", "hub-seats"]
+    },
+    "testpc-3": {
+      "comment": "ROOM-BATTLE: three games on the test PC through its hub. The room's line picks the fighters (seats 0 and 1 first, seat 2 watches as a GGPO spectator); winner stays, so the waiting seat fights the winner in match 2.",
+      "milestone": 3, "transport": "hub", "battles": 2, "windowed": true,
+      "roles": ["member", "member", "member"], "machines": ["testpc", "testpc", "testpc"], "flows": ["roombattle2"],
+      "env": { "SFXT_ROOM_AUTO_READY": "1", "SFXT_LOBBY": "hooks" },
+      "cells": ["clean", "hub-1way-100", "hub-seats"]
+    },
+    "testpc-4": {
+      "comment": "ROOM-BATTLE: four games on the test PC through its hub. Seats 0 and 1 fight first, 2 and 3 watch; winner stays, and the two waiting seats rotate in, one per match (three matches).",
+      "milestone": 3, "transport": "hub", "battles": 3, "windowed": true,
+      "roles": ["member", "member", "member", "member"], "machines": ["testpc", "testpc", "testpc", "testpc"], "flows": ["roombattle3"],
+      "env": { "SFXT_ROOM_AUTO_READY": "1", "SFXT_LOBBY": "hooks" },
+      "cells": ["clean", "hub-1way-100", "hub-seats"]
+    },
+    "testpc-4-2v2": {
+      "comment": "2V2: four games on the test PC through its hub, a 2v2 room (SFXT_ROOM_MODE=2v2: seats 0 and 2 against 1 and 3). The room's host pairs the game's Endless lobby as the room says, each side's point forms its team with the room's partner by the lobby's own Form Team (the partner confirms the request), the four press the lobby's Ready once the matchup is the two teams, and the game's team battle runs on GGPO across the four machines, one director slot each. The winning side goes back to the room as a team; a second match follows with the same four.",
+      "milestone": 3, "transport": "hub", "battles": 2, "windowed": true,
+      "roles": ["member", "member", "member", "member"], "machines": ["testpc", "testpc", "testpc", "testpc"], "flows": ["roombattle2v2"],
+      "env": { "SFXT_ROOM_AUTO_READY": "1", "SFXT_LOBBY": "hooks", "SFXT_ROOM_MODE": "2v2" },
+      "cells": ["clean", "hub-1way-100", "hub-seats"]
+    },
+    "testpc-3-challenger": {
+      "comment": "2V2: three games on the test PC through its hub, a 1v1 room whose results are known in advance (envBySeat SFXT_BOT_IDLE: seat 1's bot stands still in its battle 1, seat 0's in its battle 2). The room's host pairs the lobby as the room says. Match 1: seat 0 beats seat 1. Match 2: the challenger seat 2 beats the winner seat 0. Winner stays: match 3 is seat 1 (the line's front, P1) against seat 2.",
+      "milestone": 3, "transport": "hub", "battles": 3, "windowed": true,
+      "roles": ["member", "member", "member"], "machines": ["testpc", "testpc", "testpc"], "flows": ["roomchallenger"],
+      "env": { "SFXT_ROOM_AUTO_READY": "1", "SFXT_LOBBY": "hooks" },
+      "envBySeat": { "0": { "SFXT_BOT_IDLE": "2" }, "1": { "SFXT_BOT_IDLE": "1" } },
+      "cells": ["clean"]
+    },
+    "two-bridge": {
+      "milestone": 2, "transport": "bridge", "battles": 1,
+      "roles": ["host", "guest"], "flows": ["two"], "cells": ["clean"]
+    },
+    "host-quit": {
+      "milestone": 2, "transport": "bridge", "battles": 1,
+      "roles": ["host", "guest", "guest"], "flows": ["hostquit"], "cells": ["clean"],
+      "drop": { "instance": 0, "battle": 2, "lobby": false }
+    },
+    "two-rollback": {
+      "milestone": 3, "transport": "bridge", "battles": 1,
+      "roles": ["host", "guest"], "flows": ["two-rollback"],
+      "cells": ["clean", "50-10-1", "100-10-3", "150-30-3", "250-10-1", "250-10-1-d8", "asym-150"]
+    },
+    "two-rollback-rematch": {
+      "milestone": 3, "transport": "bridge", "battles": 5,
+      "roles": ["host", "guest"], "flows": ["two-rollback", "rematch", "rematch", "rematch", "rematch"], "cells": ["clean"]
+    },
+    "three-rollback-spect": {
+      "milestone": 3, "transport": "bridge", "battles": 1,
+      "roles": ["host", "guest", "spectator"], "flows": ["three-rollback"], "cells": ["clean", "50-10-1", "asym-150"]
+    },
+    "four-rollback": {
+      "milestone": 3, "transport": "bridge", "battles": 1,
+      "roles": ["host", "guest", "guest", "guest"], "flows": ["four-rollback"], "cells": ["clean", "50-10-1", "asym-150"]
+    },
+    "drop-mid-battle": {
+      "milestone": 3, "transport": "bridge", "battles": 1,
+      "roles": ["host", "guest", "leaver"], "flows": ["drop"], "cells": ["clean"],
+      "drop": { "instance": 2, "battle": 1, "lobby": true }
+    },
+
+    "m3-2pc-imp": {
+      "comment": "M3 on two PCs, impaired at the bridges (SFXT_IMPAIR): one battle per cell.",
+      "milestone": 3, "transport": "bridge", "battles": 1,
+      "roles": ["host", "guest"], "machines": ["dev", "testpc"], "flows": ["two"],
+      "cells": ["50-10-1", "100-10-3", "150-30-3", "jitter-30", "loss-2"]
+    },
+    "synctest-online": {
+      "milestone": 3, "transport": "bridge", "battles": 1,
+      "roles": ["host", "guest"], "flows": ["two-rollback"], "cells": ["clean"],
+      "env": { "SFXT_GGPO": "8" }
+    }
+  }
+}

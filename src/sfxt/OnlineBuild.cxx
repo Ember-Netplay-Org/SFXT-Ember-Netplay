@@ -1,0 +1,101 @@
+#include "OnlineBuild.hxx"
+
+#include <cstring>
+
+namespace sfxt {
+namespace {
+
+// Community Fix v1.1 (fc1d9604, same code as retail 1.4 13d70093): every value checked OK by RX2 in fix11.i64
+// (docs/design/online/ADDRESSES.md, verify_online_addresses.py, 2026-11-08), by Hex-Rays and masked byte windows
+// against Steam. Steam unpacked (662b50cd): the sources the Community column was ported from (BATTLE_INPUT, RTTI
+// names in steam.i64); RX2 also checked the Steam patch-site bytes (75 at the jump, 6A 01 at the push) and the
+// vftable's class by RTTI. The single-instance rows sit at the same function offsets in both (+0x1D4/+0x1D9 into
+// C sub_56C480 / S sub_56C930).
+// The fast boot columns (FAST_BOOT.md §3, §5): Community by RTTI (vf38), masked byte windows and capstone in
+// fix11.exe (the countdown window `8B 08 85 C9 7E 08 49 89 08`, DialogOpen's `mov ecx,[ebp+0Ch]` id and `ret 30h`;
+// re-read for FB on 2026-11-08); Steam by Hex-Rays in fb-steam.i64 (the same bytes at 0x9FC83B). FB also ported every
+// fast boot row Community -> Steam with port_addresses.py's masked windows (one match each in the unpacked Steam
+// .text, 32-48 bytes): titlePressWait, dialogOpen, the countdown window, and padDevices (C 0x7C9A40, the getter whose
+// `mov eax, 11CB7FCh` returns the list; S 0x7CE650, `mov eax, 11D1A24h`) and padAssign (C 0x7A5420 / S 0x7A5C90,
+// called by PadPressed C 0x7A5B10 / S 0x7A6380 at C 0x7A5C1A).
+// The room to lobby columns (FLOW, 2026-11-08), Community only, in fix11.i64 (flow-fix11.i64 copy): the poll 0xA84170
+// is the task MenuEvent's enter (0xA86A70, MenuEvent vftable 0xE1147C slot 54) registers under "CHECK", Hex-Rays
+// (its Transit "RankedMatch"/"EndlessBattle"/"JumbleBattle" by session), `retn 4`; the IListener vftable 0xE11574 by
+// RTTI (MenuEvent+0x84), whose slots 3, 4 and 10 are 0xA85780, 0xA864D0 and 0xA83E00 (each `retn 4`; vf4 calls the
+// create 0xA86150 with esi = listener - 0x84); 0xA864D0 reads the save data through 0x4089B0 (`mov ecx, eax`, then
+// 0x542410 copies [ecx+10h]) and copies its argument to the save's +0x7C (0x42D090, the 0x32-byte create settings);
+// 0xA85780 copies its 16 bytes to the save's +0x6C; the save defaults (0xB058F0) set both. 0xAF6960 is RX2's
+// SessionSystem getter (ADDRESSES.md of.ss.get); 0xA83E00 reads the finder's results through [AF6960()+16D0h]->vf7
+// (0x5CDC70 lea eax,[ecx+8]; retn: thiscall, no hidden return pointer; {begin, end} at +0/+4 of its result, 4-byte
+// session pointers; OnlineLobby.cxx kFinderResults, re-read for the FLOW review on 2026-11-09).
+// Steam: not ported (0).
+// The replay recorder columns (REPLAY, 2026-11-09), Hex-Rays in copies of steam.i64 (RTTI names) and fix11.i64. The
+// ReplayIO getter (S 0x80ECD0 / C 0x809AD0) returns the shared_ptr in the global (S 0x11CD638 / C 0x11C7430), made by
+// S 0x80EC40 / C 0x809A40, whose ctor (S 0x80EB40 / C 0x809940) writes the ReplayIO vftable (S 0xE4047C by RTTI /
+// C 0xE3B44C, `??_7ReplayIO@Battle@SFTK@XG@@6B@`) and builds 4 slots x 5 round streams (S 0x572640 / C 0x571EC0), each
+// with a 32-byte codec (S 0xE4AB44 / C 0xE4599C: vf1 reset, vf2 flush, vf3 append, vf4 read; same code in both). The
+// Replay::Director vftable is the MementoTable's (S 0xE3F32C / C 0xE3A2FC, its ctor S 0x822BF0 / C 0x81D9F0). The
+// Community row was run in the lab (Community Fix v1.1, D:\sfxt-re\tmp\e2e-runs\20261109-0650-replay-lab); the Steam
+// row is from static analysis only.
+// The notice columns (UNLOCK, 2026-11-09, NOTICES.md): Steam by Hex-Rays in steam.i64 (RTTI names), Community in
+// fix11.i64, the two compared byte for byte with relocations masked. dialogManager C 0x40C6B0 / S 0x4168A0: the getter
+// every DialogOpen call site calls first, whose object's +0x14 the manager's update (C 0x9E06E0, S 0x9E4FA0) steps
+// 1 asked (DialogOpen), 2 shown, 3 close asked, 4 closing, 5 an older one closing first, and 0 once it is gone, with
+// the MessageBoxWindow (S vftable 0xE2342C) at +0x0C; the window reads the pads only in state 3 (C 0x9DFBC0 / S vf5 0x9E4480) and its +0x64 is the
+// handle DialogOpen returned (the waits C 0x9F2240 / S 0x9F69A0 compare it). mainMenuReady C 0x9F2A30 / S 0x9F7190
+// (`mov ecx, 2; push esi; cmp [eax+48h], ecx`): the main menu's notice chain (C 0x9F2A80 / S 0x9F71E0, the GAM_0100,
+// TU1_DLG and UNL dialogs) ends in it, and the main menu's enter (C 0x9F3380 / S 0x9F7AE0) calls it at once when there
+// is no notice.
+// The online select's decide (ROOM-BATTLE, 2026-11-09), Community only, Hex-Rays in a fix11.i64 copy (sfxt-re,
+// D:\sfxt-re\tmp\re-room-battle): 0xAB1640 is CharaSelectEvent's IListener (vftable 0xE0F63C) vf6, `retn 4`; it reads
+// the slot's Info at [[event+0x88]+8*slot+0x70]+0x38 and sends it (0xAAD3E0, ch6 id 6: costume, colour, code) and
+// the confirm (0xAAD4E0, id 7); the remote machine builds the battle from those bytes. The lobby's main task 0xAAA3F0
+// (LobbyEvent vftable 0xE0F904; chained by 0xAAA500, `retn 4`) runs every frame of the lobby; its IListener (vftable
+// 0xE0F9F8, at +0x84) vf0 0xAA91D0 is the menu's Ready (0xAB4B40 calls it with nothing pushed), which sends the
+// session's Ready (vf26) only when 0xAA8380 finds this machine among the lobby's competitors (+0x8E0). The lobby pairs
+// the first two units of its queue (0xBAD270, member order; the loser is requeued at the back after a battle, 0xA9A790)
+// and a not-Ready side is requeued after a 1500-frame countdown. The select's timer (task at +0xB8, 0xAAE310) ends in
+// its IListener vf14 0xAB0410, which decides the slot under the cursor through 0xAB0380 (usercall, edi the slot, the
+// event pushed); the test PC run 20261109-2340-room-battle r1 never reached vf6 (the timer picked every slot). Static
+// only. Steam: 0.
+// The direct lobby entry's columns (HOOKS, 2026-11-10), Community only, static: Hex-Rays and disassembly in a fix11.i64
+// copy (D:\sfxt-re\tmp\ida-online\hooks-fix11.i64, scripts and dumps beside it; LOBBY_HOOKS.md) and vftables by RTTI
+// (flow\fix11_rtti.json); ADDRESSES.md "HOOKS" has each one with its excerpt. The root: the flow manager's +0xC (copied
+// from +4 by C 0xAF6310, read by the getter 0xBC5560), checked by ProdGameRoot's vftable; its abort 0xBA7B70 and Launch
+// 0xBA7C50 as App_InviteAccepted (0xB36320) calls them, whose out it releases with 0x412D90 (eax = &out); a row lookup
+// miss returns 0x132E360 (the launch has aborted its child by then). Game_XLive's vftable slots 0/2/6 are 0x5395D0
+// (`this[6]`), 0x7BC340 and 0x7BAAA0; Partner_XLive's vf10 is 0x7B8810; Session_XLive's vf12 0x539ED0, vf26 0x7BFC60,
+// Player_XLive's (vftable 0xE41C9C) vf7 0x537940 (`(this[3] >> 1) & 1`). The criteria's fighter index: 0xA864D0 finds the create
+// settings' +0x10 string among the table's 55 codes (0x412EB0, from RYU). Steam: 0.
+// The room's pairing columns (2V2, 2026-11-10), Community only, static: Hex-Rays and disassembly in a fix11.i64 copy
+// (D:\sfxt-re\tmp\ida-online\twov2-fix11.i64, its scripts and dumps in ..\twov2\); ADDRESSES.md "2V2" has each with its
+// excerpt. 0x42A400 (`add ecx, 8F0h; call 0x49B1B0`, `retn 4`) locks LobbyEvent+0x8F0 into the out shared_ptr, as Form
+// Team (0xAA901F, ecx the event) and the menu enables (0xAA8500) take the lobby model; the queue fill 0xBAD270 (`mov
+// edi, ecx`, `retn`; each of its six callers `add esp, 4`) pairs the first two units of model+0x7F0; 0xADCB70 (edi the
+// model, `retn 4`; the Ready countdown's 0xAA89D7 and the battle's loser 0xA9A85C) sends a player to the back; 0xAA8F30
+// is the LobbyEvent IListener's (vftable 0xE0F9F8) slot 10, `retn 4`; 0x9DDA90 (`retn 8`) is what MessageBoxWindow's pad
+// poll (its vf5 0x9DFBC0) calls per button, 2 for the pad's 0x40 (Confirm); MessageBoxWindow's vftable by RTTI.
+// 2V2-FIX (2026-11-10, fix2v2-fix11.i64): 0x9DF830 (`retn 4`, stdcall window) is what the box's button handler (its
+// vf14 0x9DF930, `push edx; call` at 0x9DFAA2) calls once it set the answer at +0x54 (0 for the Yes element, 1 else).
+// Steam: 0.
+constexpr OnlineBuild kOnlineBuilds[] = {
+	{"Steam", 0x56CB04, 0x56CB09, 0x7FE4F9, 0xE3EFEC, 0x828230, 0x8287F0, 0x827900, 0x11C7814, 0x9FBFD0, 0x9FC83F, 0x9E4C60, 0x7CE650,
+	 0x7A5C90, 0, 0, 0, 0, 0x11CD638, 0xE4047C, 0xE4AB44, 0xE3F32C, 0x4168A0, 0x9F7190, 0, 0, 0, 0, 0,
+	 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+	 0, 0, 0, 0, 0, 0, 0},
+	{"Community Fix v1.1", 0x56C654, 0x56C659, 0x7F92F9, 0xE39FBC, 0x823040, 0x823600, 0x822710, 0x11C1614, 0x9F7870, 0x9F80DF,
+	 0x9E03A0, 0x7C9A40, 0x7A5420, 0xA84170, 0xE11574, 0x4089B0, 0xAF6960, 0x11C7430, 0xE3B44C, 0xE4599C, 0xE3A2FC, 0x40C6B0, 0x9F2A30, 0xAB1640, 0xAAA3F0, 0xE0F9F8, 0xAB0380, 0xE0F52C,
+	 0x11C5FDC, 0xE19DE4, 0xBA7B70, 0xBA7C50, 0x412D90, 0x132E360, 0xE4195C, 0x7BC340, 0xE41D2C, 0xE42294, 0x7BFC60, 0xE41C9C, 0xF84CD0,
+	 0x42A400, 0xBAD270, 0xADCB70, 0xAA8F30, 0x9DDA90, 0xE1E3F4, 0x9DF830},
+};
+
+} // namespace
+
+const OnlineBuild* FindOnlineBuild(const char* buildName) {
+	if (!buildName) return nullptr;
+	for (const OnlineBuild& b : kOnlineBuilds)
+		if (!strcmp(b.name, buildName)) return &b;
+	return nullptr;
+}
+
+} // namespace sfxt

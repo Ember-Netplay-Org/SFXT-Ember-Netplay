@@ -31,10 +31,16 @@ const MAX_SEALED_BYTES: usize = 1024;
 const TTL_SECS: u32 = 2 * 60 * 60;
 pub const RENEW: Duration = Duration::from_secs(30 * 60);
 
-/// Why a code could not be stored or opened; only this word is printed.
+
+/// Why a code could not be stored or opened; only this word goes on stdout (`CODE-ERROR <r>`),
+/// what happened goes on stderr (`Failure::detail`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShortError {
+    /// No answer, or one the bridge cannot use (5xx other than 503, 4xx other than 404/429).
     Unavailable,
+    /// The service answered 429 or 503: it holds too many records from this network address
+    /// for now (16 live ones, ember-short's `max_records_per_address`) or too many requests.
+    Busy,
     Unknown,
     Malformed,
 }
@@ -43,10 +49,63 @@ impl ShortError {
     pub fn reason(self) -> &'static str {
         match self {
             Self::Unavailable => "short_unavailable",
+            Self::Busy => "short_busy",
             Self::Unknown => "short_unknown",
             Self::Malformed => "malformed",
         }
     }
+}
+
+/// A store or a lookup that failed: the reason, what happened (for people, on stderr) and
+/// how long the service asked the bridge to wait (its `Retry-After`).
+#[derive(Debug)]
+pub struct Failure {
+    pub error: ShortError,
+    pub detail: String,
+    pub retry_after: Option<Duration>,
+}
+
+impl From<ShortError> for Failure {
+    fn from(error: ShortError) -> Self {
+        Self { error, detail: error.reason().to_owned(), retry_after: None }
+    }
+}
+
+/// The service's host for the detail line (the path holds the locator; it stays out).
+fn host_of(service: &str) -> String {
+    reqwest::Url::parse(service).ok().and_then(|url| url.host_str().map(str::to_owned)).unwrap_or_else(|| service.to_owned())
+}
+
+/// No connection, a timeout, a TLS failure: the error and its causes, without the URL.
+fn unreachable(service: &str, error: reqwest::Error) -> Failure {
+    let error = error.without_url();
+    let mut detail = format!("could not reach the room code service ({}): {error}", host_of(service));
+    let mut source = std::error::Error::source(&error);
+    while let Some(cause) = source {
+        detail.push_str(&format!(": {cause}"));
+        source = cause.source();
+    }
+    Failure { error: ShortError::Unavailable, detail, retry_after: None }
+}
+
+/// An answer that is not the record (or 404, which `resolve` reads as an unknown code).
+fn refused(service: &str, response: &reqwest::Response) -> Failure {
+    let status = response.status();
+    let busy = status == reqwest::StatusCode::TOO_MANY_REQUESTS || status == reqwest::StatusCode::SERVICE_UNAVAILABLE;
+    let retry_after = response
+        .headers()
+        .get(reqwest::header::RETRY_AFTER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .map(Duration::from_secs);
+    let mut detail = format!("the room code service ({}) answered {status}", host_of(service));
+    if let Some(wait) = retry_after {
+        detail.push_str(&format!(", retry after {} s", wait.as_secs()));
+    }
+    if busy {
+        detail.push_str(" (too many codes or requests from this network address for now)");
+    }
+    Failure { error: if busy { ShortError::Busy } else { ShortError::Unavailable }, detail, retry_after }
 }
 
 /// Values derived from one code. No Debug: they open the record.
@@ -137,8 +196,16 @@ fn open(keys: &Keys, sealed: &[u8]) -> Option<Vec<u8>> {
     cipher.decrypt(Nonce::from_slice(&sealed[..NONCE_BYTES]), Payload { msg: &sealed[NONCE_BYTES..], aad: &keys.aad() }).ok()
 }
 
+/// The service's base URL (`SFXT_SHORT_SERVICE`, else DEFAULT_SERVICE).
 fn service() -> String {
-    std::env::var(SERVICE_OVERRIDE).unwrap_or_else(|_| DEFAULT_SERVICE.to_owned())
+    service_from(std::env::var(SERVICE_OVERRIDE).ok())
+}
+
+fn service_from(value: Option<String>) -> String {
+    match value.as_deref().map(str::trim) {
+        Some(value) if !value.is_empty() => value.to_owned(),
+        _ => DEFAULT_SERVICE.to_owned(),
+    }
 }
 
 /// The HTTPS client for this and the room list.
@@ -168,38 +235,150 @@ pub fn client() -> Option<&'static reqwest::Client> {
         .as_ref()
 }
 
-/// Stores `ticket`, sealed, under the code's locator for TTL_SECS.
-pub async fn publish(keys: &Keys, ticket: &str) -> Result<(), ShortError> {
+/// Stores `ticket`, sealed, under the code's locator at `service` for TTL_SECS.
+async fn publish_at(service: &str, keys: &Keys, ticket: &str) -> Result<(), Failure> {
     let sealed = seal(keys, ticket.as_bytes()).ok_or(ShortError::Malformed)?;
     let body = [&[WIRE_VERSION][..], &TTL_SECS.to_le_bytes(), &keys.write, &sealed].concat();
     let response = client()
         .ok_or(ShortError::Unavailable)?
-        .put(format!("{}{}", service(), keys.locator_text()))
+        .put(format!("{service}{}", keys.locator_text()))
         .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
         .body(body)
         .send()
         .await
-        .map_err(|_| ShortError::Unavailable)?;
-    if response.status().is_success() { Ok(()) } else { Err(ShortError::Unavailable) }
+        .map_err(|e| unreachable(service, e))?;
+    if response.status().is_success() { Ok(()) } else { Err(refused(service, &response)) }
 }
 
-/// The ticket stored under `code`.
-pub async fn resolve(code: String) -> Result<String, ShortError> {
-    let keys = derive(code).await?;
+/// The ticket stored under `code` at `service`, asked once.
+async fn resolve_once(service: &str, keys: &Keys) -> Result<String, Failure> {
     let response = client()
         .ok_or(ShortError::Unavailable)?
-        .get(format!("{}{}", service(), keys.locator_text()))
+        .get(format!("{service}{}", keys.locator_text()))
         .send()
         .await
-        .map_err(|_| ShortError::Unavailable)?;
+        .map_err(|e| unreachable(service, e))?;
     match response.status() {
         status if status.is_success() => {}
-        reqwest::StatusCode::NOT_FOUND => return Err(ShortError::Unknown),
-        _ => return Err(ShortError::Unavailable),
+        reqwest::StatusCode::NOT_FOUND => return Err(ShortError::Unknown.into()),
+        _ => return Err(refused(service, &response)),
     }
-    let sealed = response.bytes().await.map_err(|_| ShortError::Unavailable)?;
-    let plaintext = open(&keys, &sealed).ok_or(ShortError::Malformed)?;
-    String::from_utf8(plaintext).map_err(|_| ShortError::Malformed)
+    let sealed = response.bytes().await.map_err(|e| unreachable(service, e))?;
+    let plaintext = open(keys, &sealed).ok_or(ShortError::Malformed)?;
+    String::from_utf8(plaintext).map_err(|_| ShortError::Malformed.into())
+}
+
+/// How many times a guest asks for a code's ticket while the service is busy or unreachable.
+const RESOLVE_TRIES: u32 = 3;
+
+/// The ticket stored under `code`. A busy or unreachable service is asked again, RESOLVE_TRIES
+/// times in all (its `Retry-After`, 1 to 10 s, else 3 s apart); an unknown code is not. Each
+/// failure that is tried again goes to `log`.
+pub async fn resolve(code: String, log: impl Fn(&str)) -> Result<String, Failure> {
+    let keys = derive(code).await?;
+    resolve_at(&service(), &keys, log).await
+}
+
+async fn resolve_at(service: &str, keys: &Keys, log: impl Fn(&str)) -> Result<String, Failure> {
+    let mut tries = 1;
+    loop {
+        match resolve_once(service, keys).await {
+            Err(failure) if tries < RESOLVE_TRIES && matches!(failure.error, ShortError::Busy | ShortError::Unavailable) => {
+                let wait = failure.retry_after.map_or(Duration::from_secs(3), |w| w.clamp(Duration::from_secs(1), Duration::from_secs(10)));
+                log(&format!("room code: {}; asking again in {} s", failure.detail, wait.as_secs()));
+                tokio::time::sleep(wait).await;
+                tries += 1;
+            }
+            result => return result,
+        }
+    }
+}
+
+/// A guest's target that is not a ticket: the ticket its short code stands for. When that
+/// fails, `room code: <detail>` goes to `log`, `CODE-ERROR <reason>` to `emit`, and the reason
+/// comes back (a target that is not a code is `malformed`).
+pub async fn resolve_target(target: &str, emit: impl Fn(&str), log: impl Fn(&str)) -> Result<String, &'static str> {
+    let ticket = match parse(target) {
+        Some(code) => resolve(code, &log).await,
+        None => Err(ShortError::Malformed.into()),
+    };
+    ticket.map_err(|failure| {
+        log(&format!("room code: {}", failure.detail));
+        emit(&format!("CODE-ERROR {}", failure.error.reason()));
+        failure.error.reason()
+    })
+}
+
+/// Before the first store succeeds, the host tries again after this, doubling up to
+/// FIRST_RETRY_MAX (or after the service's `Retry-After` when that is longer, at most RENEW).
+const FIRST_RETRY: Duration = Duration::from_secs(20);
+const FIRST_RETRY_MAX: Duration = Duration::from_secs(5 * 60);
+/// A renewal that fails is tried again after this (the record lives TTL_SECS, four RENEWs).
+const RENEW_RETRY: Duration = Duration::from_secs(2 * 60);
+
+/// The wait before the next store: RENEW after a success, else `backoff` (doubled for the
+/// time after) or the service's `Retry-After` when that is longer. `first` is where the
+/// back-off starts again after a success (FIRST_RETRY).
+fn next_wait(result: &Result<(), Failure>, backoff: &mut Duration, stored: bool, first: Duration) -> Duration {
+    match result {
+        Ok(()) => {
+            *backoff = first;
+            RENEW
+        }
+        Err(failure) => {
+            let base = if stored { RENEW_RETRY } else { *backoff };
+            *backoff = (*backoff * 2).min(FIRST_RETRY_MAX);
+            failure.retry_after.map_or(base, |wait| wait.max(base).min(RENEW))
+        }
+    }
+}
+
+/// Host: a random short code for the ticket, stored again every RENEW while it hosts, each
+/// time with `ticket()` as it is then (the endpoint's direct addresses of the moment).
+/// `CODE <c>` goes to `emit` once the first store succeeds. When it fails first,
+/// `CODE-ERROR <r>` goes out once (the room is shared by its ticket meanwhile) and the store is
+/// tried again until it succeeds, then `CODE` follows. What happened goes to `log`.
+pub async fn host_code(ticket: impl Fn() -> String, slot: Arc<OnceLock<String>>, emit: impl Fn(&str), log: impl Fn(&str)) {
+    host_code_at(&service(), FIRST_RETRY, ticket, slot, emit, log).await
+}
+
+/// `host_code` against `service`, its back-off starting at `first` (FIRST_RETRY; tests go faster).
+async fn host_code_at(
+    service: &str,
+    first: Duration,
+    ticket: impl Fn() -> String,
+    slot: Arc<OnceLock<String>>,
+    emit: impl Fn(&str),
+    log: impl Fn(&str),
+) {
+    let code = random_code();
+    let keys = match derive(code.clone()).await {
+        Ok(keys) => keys,
+        Err(e) => return emit(&format!("CODE-ERROR {}", e.reason())),
+    };
+    let mut told = false;
+    let mut backoff = first;
+    loop {
+        let result = publish_at(service, &keys, &ticket()).await;
+        let stored = slot.get().is_some();
+        let wait = next_wait(&result, &mut backoff, stored, first);
+        match &result {
+            Ok(()) if !stored => {
+                let _ = slot.set(code.clone());
+                emit(&format!("CODE {}", display_code(&code)));
+            }
+            Ok(()) => {}
+            Err(failure) => {
+                let what = if stored { "renewing the code" } else { "no code yet" };
+                log(&format!("room code: {}; {what}, trying again in {} s", failure.detail, wait.as_secs()));
+                if !stored && !told {
+                    told = true;
+                    emit(&format!("CODE-ERROR {}", failure.error.reason()));
+                }
+            }
+        }
+        tokio::time::sleep(wait).await;
+    }
 }
 
 #[cfg(test)]
@@ -235,5 +414,146 @@ mod tests {
         let mut damaged = sealed.clone();
         damaged[NONCE_BYTES] ^= 1;
         assert!(open(&keys, &damaged).is_none());
+    }
+
+    /// A stand-in for ember-short on loopback: answers each request with the next of `script`
+    /// (status line and headers), then 204. Returns its base URL and the requests' methods.
+    async fn stub(script: Vec<&'static str>) -> (String, Arc<std::sync::Mutex<Vec<String>>>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}/s/v1/", listener.local_addr().unwrap());
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let log = seen.clone();
+        tokio::spawn(async move {
+            let mut script = script.into_iter();
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let mut request = Vec::new();
+                let mut buffer = [0u8; 2048];
+                // The head, then as much body as it announces.
+                loop {
+                    let got = socket.read(&mut buffer).await.unwrap_or(0);
+                    request.extend_from_slice(&buffer[..got]);
+                    let text = String::from_utf8_lossy(&request).to_string();
+                    if let Some(end) = text.find("\r\n\r\n") {
+                        let length = text
+                            .lines()
+                            .find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap_or(0)))
+                            .unwrap_or(0);
+                        if request.len() >= end + 4 + length || got == 0 {
+                            break;
+                        }
+                    } else if got == 0 {
+                        break;
+                    }
+                }
+                let text = String::from_utf8_lossy(&request).to_string();
+                log.lock().unwrap().push(text.split(' ').next().unwrap_or_default().to_owned());
+                let head = script.next().unwrap_or("HTTP/1.1 204 No Content");
+                let _ = socket.write_all(format!("{head}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes()).await;
+                let _ = socket.shutdown().await;
+            }
+        });
+        (base, seen)
+    }
+
+    type Lines = Arc<std::sync::Mutex<Vec<String>>>;
+
+    /// Runs the host's code loop against `service`, its back-off starting at `first`, until it
+    /// prints `CODE `, at most `within`.
+    async fn host_until_code(service: &str, first: Duration, within: Duration) -> (Lines, Lines, Arc<OnceLock<String>>) {
+        let (out, err) = (Lines::default(), Lines::default());
+        let slot = Arc::new(OnceLock::new());
+        let done = Arc::new(tokio::sync::Notify::new());
+        let (o, e, d) = (out.clone(), err.clone(), done.clone());
+        let emit = move |line: &str| {
+            o.lock().unwrap().push(line.to_owned());
+            if line.starts_with("CODE ") {
+                d.notify_one();
+            }
+        };
+        let log = move |line: &str| e.lock().unwrap().push(line.to_owned());
+        tokio::select! {
+            _ = host_code_at(service, first, || "node@192.168.0.57:1".to_owned(), slot.clone(), emit, log) => {}
+            _ = done.notified() => {}
+            _ = tokio::time::sleep(within) => {}
+        }
+        (out, err, slot)
+    }
+
+    #[tokio::test]
+    async fn a_busy_service_says_so_once_and_the_code_follows() {
+        let (service, seen) = stub(vec!["HTTP/1.1 429 Too Many Requests\r\nRetry-After: 1"]).await;
+        let (out, err, slot) = host_until_code(&service, Duration::from_secs(1), Duration::from_secs(20)).await;
+        let out = out.lock().unwrap().clone();
+        assert_eq!(out.len(), 2, "{out:?}");
+        assert_eq!(out[0], "CODE-ERROR short_busy");
+        assert!(out[1].starts_with("CODE ") && parse(&out[1][5..]).as_deref() == slot.get().map(String::as_str), "{out:?}");
+        let err = err.lock().unwrap().join("\n");
+        assert!(err.contains("answered 429 Too Many Requests, retry after 1 s") && err.contains("no code yet, trying again in 1 s"), "{err}");
+        assert!(err.contains("(127.0.0.1)") && !err.contains("/s/v1/"), "the host, not the locator: {err}");
+        assert_eq!(*seen.lock().unwrap(), ["PUT", "PUT"]);
+    }
+
+    #[tokio::test]
+    async fn a_service_that_answers_at_once_gives_the_code_and_no_error() {
+        let (service, _) = stub(vec![]).await;
+        let (out, err, _) = host_until_code(&service, FIRST_RETRY, Duration::from_secs(10)).await;
+        let out = out.lock().unwrap().clone();
+        assert!(out.len() == 1 && out[0].starts_with("CODE ") && out[0].len() == 5 + 14, "{out:?}");
+        assert!(err.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn no_service_is_unavailable_and_says_why() {
+        // A port nothing listens on.
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let (out, err, slot) = host_until_code(&format!("http://127.0.0.1:{port}/s/v1/"), FIRST_RETRY, Duration::from_secs(3)).await;
+        assert_eq!(*out.lock().unwrap(), ["CODE-ERROR short_unavailable"]);
+        assert!(slot.get().is_none());
+        let err = err.lock().unwrap().join("\n");
+        assert!(err.contains("could not reach the room code service (127.0.0.1)") && err.contains("trying again in 20 s"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn a_guest_asks_again_while_busy_but_not_for_an_unknown_code() {
+        let keys = derive("7K3M0X1RT9PZ".into()).await.unwrap();
+        let (service, seen) = stub(vec!["HTTP/1.1 503 Service Unavailable\r\nRetry-After: 1", "HTTP/1.1 404 Not Found"]).await;
+        let logged = Lines::default();
+        let l = logged.clone();
+        let failure = resolve_at(&service, &keys, move |line: &str| l.lock().unwrap().push(line.to_owned())).await.unwrap_err();
+        assert_eq!(failure.error, ShortError::Unknown);
+        assert_eq!(*seen.lock().unwrap(), ["GET", "GET"]);
+        assert!(logged.lock().unwrap()[0].contains("answered 503 Service Unavailable, retry after 1 s"), "{:?}", logged.lock().unwrap());
+
+        let (service, seen) = stub(vec!["HTTP/1.1 429 Too Many Requests\r\nRetry-After: 1"; 3]).await;
+        let failure = resolve_at(&service, &keys, |_: &str| {}).await.unwrap_err();
+        assert_eq!((failure.error, seen.lock().unwrap().len()), (ShortError::Busy, RESOLVE_TRIES as usize));
+        assert_eq!(failure.error.reason(), "short_busy");
+    }
+
+    #[test]
+    fn waits_back_off_and_honour_retry_after() {
+        let busy = |retry: Option<u64>| -> Result<(), Failure> {
+            Err(Failure { error: ShortError::Busy, detail: String::new(), retry_after: retry.map(Duration::from_secs) })
+        };
+        let mut backoff = FIRST_RETRY;
+        let firsts: Vec<u64> = (0..6).map(|_| next_wait(&busy(None), &mut backoff, false, FIRST_RETRY).as_secs()).collect();
+        assert_eq!(firsts, [20, 40, 80, 160, 300, 300]);
+        assert_eq!(next_wait(&Ok(()), &mut backoff, false, FIRST_RETRY), RENEW);
+        assert_eq!(backoff, FIRST_RETRY, "a success starts the back-off again");
+        assert_eq!(next_wait(&busy(None), &mut backoff, true, FIRST_RETRY), RENEW_RETRY, "a renewal that fails");
+        // A Retry-After shorter than the back-off waits the back-off; a longer one is honoured.
+        backoff = FIRST_RETRY;
+        assert_eq!(next_wait(&busy(Some(0)), &mut backoff, false, FIRST_RETRY), FIRST_RETRY);
+        assert_eq!(next_wait(&busy(Some(1)), &mut backoff, true, FIRST_RETRY), RENEW_RETRY);
+        assert_eq!(next_wait(&busy(Some(600)), &mut backoff, false, FIRST_RETRY), Duration::from_secs(600));
+        assert_eq!(next_wait(&busy(Some(7200)), &mut backoff, false, FIRST_RETRY), RENEW);
+    }
+
+    #[test]
+    fn the_service_can_be_moved() {
+        assert_eq!(service_from(None), DEFAULT_SERVICE);
+        assert_eq!(service_from(Some(" ".into())), DEFAULT_SERVICE);
+        assert_eq!(service_from(Some(" http://127.0.0.1:9/s/v1/ ".into())), "http://127.0.0.1:9/s/v1/");
     }
 }

@@ -20,6 +20,11 @@ fn service() -> String {
 /// Lists or refreshes the room with `players` in it (the host and its guests). `about` is
 /// the sidecar's "<version> <name>". The bridge takes the room off once every seat is taken.
 pub async fn post(code: &str, token: &str, about: &str, players: usize) -> bool {
+    post_room(code, token, about, players, usize::from(crate::MAX_GUESTS) + 1).await
+}
+
+/// `post` for a room of `capacity` seats (the native room has 6, D9).
+pub async fn post_room(code: &str, token: &str, about: &str, players: usize, capacity: usize) -> bool {
     let (version, name) = about.split_once(' ').unwrap_or((about, ""));
     // The service takes 1..=32 bytes with no control characters.
     let mut name: String = name.chars().filter(|c| !c.is_control()).collect();
@@ -29,7 +34,7 @@ pub async fn post(code: &str, token: &str, about: &str, players: usize) -> bool 
     if name.trim().is_empty() {
         name = "SFxT room".into();
     }
-    let body = serde_json::json!({"code": code, "name": name, "players": players, "capacity": crate::MAX_GUESTS + 1, "version": version, "token": token});
+    let body = serde_json::json!({"code": code, "name": name, "players": players, "capacity": capacity, "version": version, "token": token});
     let Some(client) = client() else { return false };
     let sent = client
         .post(format!("{}rooms", service()))

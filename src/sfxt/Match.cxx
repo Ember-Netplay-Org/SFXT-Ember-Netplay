@@ -21,15 +21,25 @@
 // SFXT_PAD_LOG=1 logs menu pad changes; SFXT_CONFIRM=<hex mask> overrides the confirm bit.
 #include <windows.h>
 
+#include <atomic>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 #include <string>
 #include <vector>
 
 #include <detours/detours.h>
 
+#include "EmberNetClient.hxx"
+#include "FastBoot.hxx"
+#include "Instance.hxx"
+#include "MenuNotices.hxx"
+#include "MenuPad.hxx"
+#include "OnlineLobby.hxx"
 #include "Room.hxx"
+#include "RoomLink.hxx"
 #include "Sfxt.hxx"
 
 namespace sfxt {
@@ -137,9 +147,81 @@ FlowRowFn g_flowRow;
 
 bool Is(const BYTE* s, const char* text) { return !strcmp(Code(s), text); }
 
+// I10 "flow: <state> <kind> <message>" (D17): every mode-flow step the game takes, so the e2e verdict sees where the
+// native online flow is without new RE. A screen that asks again for the same row logs once.
+void LogFlow(const BYTE* message, const BYTE* state, const BYTE* kind) {
+	static std::string last;
+	std::string line = std::string(Code(state)) + " " + Code(kind) + " " + Code(message);
+	if (line == last) return;
+	Log("flow: %s", line.c_str());
+	last = std::move(line);
+}
+
+// Fast boot (FastBoot.hxx, FAST_BOOT.md §6). g_fastBootPress is done from the start when fast boot is off.
+bool g_fastBoot, g_countdownFrozen;
+fastboot::Press g_fastBootPress;
+
+// Seconds since this process was created (the player's wait from the launcher's start).
+double SecondsSinceStart() {
+	FILETIME created, exited, kernel, user, now;
+	if (!GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user)) return 0;
+	GetSystemTimeAsFileTime(&now);
+	auto ticks = [](const FILETIME& t) { return (static_cast<unsigned long long>(t.dwHighDateTime) << 32) | t.dwLowDateTime; };
+	return static_cast<double>(ticks(now) - ticks(created)) / 1e7;
+}
+
+// H1: AutoSave's Next takes Opening's Next row (to Title, with its fades): no logos, no opening movie. Advertise
+// leaving ends the boot's press.
+const void* FastBootRow(const BYTE* message, void* map, const BYTE* state, const BYTE* kind) {
+	if (fastboot::SkipsIntro(Code(state), Code(kind), Code(message))) {
+		static const GameString next(fastboot::kIntroSkip.message), opening(fastboot::kIntroSkip.state), transit(fastboot::kIntroSkip.kind);
+		const void* row = g_flowRow(reinterpret_cast<const BYTE*>(&next), map, reinterpret_cast<const BYTE*>(&opening),
+		                            reinterpret_cast<const BYTE*>(&transit));
+		if (static bool logged; !logged) {
+			logged = true;
+			Log(row ? "fastboot: AutoSave Next -> Title (logos, opening skipped)" : "fastboot: no Opening Next row, the logos run");
+		}
+		return row; // null: the stock row
+	}
+	if (g_fastBootPress.Pending()) switch (fastboot::LeavesAdvertise(Code(state), Code(kind), Code(message))) {
+		case fastboot::Leave::MainMenu:
+			Log("fastboot: main menu after %.1f s (%d Start press%s)", SecondsSinceStart(), g_fastBootPress.Presses(),
+			    g_fastBootPress.Presses() == 1 ? "" : "es");
+			g_fastBootPress.Done();
+			break;
+		case fastboot::Leave::Invitation:
+			Log("fastboot: invitation after %.1f s", SecondsSinceStart());
+			g_fastBootPress.Done();
+			break;
+		case fastboot::Leave::No: break;
+		}
+	return nullptr;
+}
+
+// The flow table the last lookup used (FlowRowExists) and its empty row (OnlineBuild::flowEmptyRow: a miss, rebased).
+std::atomic<void*> g_flowMap{nullptr};
+uintptr_t g_flowEmptyRow;
+
+bool IsMiss(const void* row) { return !row || (g_flowEmptyRow && reinterpret_cast<uintptr_t>(row) == g_flowEmptyRow); }
+
 // Versus Launch (main menu) and Change Character (result screen) take the stage select's
 // Next row instead: on to the VS screen.
 const void* __fastcall FlowRowHook(const BYTE* message, void* map, const BYTE* state, const BYTE* kind) {
+	LogFlow(message, state, kind);
+	g_flowMap.store(map);
+	if (g_fastBoot)
+		if (const void* row = FastBootRow(message, map, state, kind)) return row;
+	// FLOW: on the way to the lobby, NetworkMode's Init takes the invitation entry's row (LobbyFlow.hxx); HOOKS: the
+	// root's Launch Invitation takes the invitation's Transit EndlessBattle (LobbyHooks.hxx).
+	if (const lobby::Row* swap = lobby::SwapRow(Code(state), Code(kind), Code(message))) {
+		// As the game's strings; the lookup copies its keys (C 0xBD2900), so they may live on the stack.
+		const GameString swapMessage(swap->message), swapState(swap->state), swapKind(swap->kind);
+		if (const void* row = g_flowRow(reinterpret_cast<const BYTE*>(&swapMessage), map, reinterpret_cast<const BYTE*>(&swapState),
+		                                reinterpret_cast<const BYTE*>(&swapKind));
+		    !IsMiss(row))
+			return row;
+		Log("lobby: no %s %s %s row: the game's own", swap->state, swap->kind, swap->message);
+	}
 	if (g_forcing && ((Is(state, "VersusMode") && Is(message, "Init")) || (Is(state, "VersusBattle") && Is(message, "CharaSelect")))) {
 		static const GameString next("Next"), stageSelect("VersusStageSelect"), transit("Transit");
 		Log("match: %s %s skips the select screens", Code(state), Code(message));
@@ -420,10 +502,121 @@ void __fastcall GetLastCharaHook(void* setting, void* /*edx*/, unsigned slot, BY
 // frame, [3] released, [4] pressed with key repeat. Confirm (keyboard Enter, pad
 // START/decide) is bit 0x40 (pad log, Community v1.1).
 constexpr size_t kPadEntry = 56, kPadWords = 14;
-constexpr DWORD kConfirm = 0x40;
-constexpr DWORD kStart = 0x4000; // pause (pad log: pressed, then the battle froze)
+constexpr DWORD kConfirm = menupad::kConfirm;
+constexpr DWORD kStart = fastboot::kStartButton; // pause (pad log: pressed, then the battle froze)
 
 void EnterVersusNow(DWORD* entry);
+void LobbyPressNow(DWORD* entry);
+void NoticePressNow(DWORD* entry);
+void Press(DWORD* entry, DWORD mask);
+
+// The pad manager's input devices (OnlineBuild::padDevices / padAssign): a getter of the static device list, and the
+// assign PadPressed uses when an unassigned device presses (eax manager, ecx menu pad, stack device; ret 4).
+// The getter returns a fixed address (C 0x7C9A40 `mov eax,11CB7FCh`, S 0x7CE650 `mov eax,11D1A24h`). The layout below
+// is as mapped at that returned address: first, last, end of the Device* array. It is not asserted to be a stock VC9
+// std::vector (that one can carry an allocator word ahead of _Myfirst); the fields start at the returned pointer.
+struct GameDeviceList {
+	void** first;
+	void** last;
+	void** end;
+};
+using PadDevicesFn = const GameDeviceList*(__cdecl*)();
+PadDevicesFn g_padDevices;
+uintptr_t g_padAssign;
+
+void AssignPad(BYTE* manager, int pad, int device) {
+	uintptr_t fn = g_padAssign;
+	__asm {
+		push device
+		mov eax, manager
+		mov ecx, pad
+		call dword ptr [fn]
+	}
+}
+
+// A device's own status, its vtable slot 7 (thiscall, no arguments): 0 when it can be read, -1 when not. PadDevice
+// (an XInput slot) and DirectInputDevice ask the input manager for their slot (C 0x52E070 / 0x52EA10:
+// `-(mgr->vf9(index) != 1)`, 1 = the last XInputGetState succeeded, C 0x580A00); the keyboards answer 0 (C 0x4BF1F0).
+// Hex-Rays on the RTTI-named vtables of both builds (FAST_BOOT_CHECK.md): Steam S 0x52D7E0 / 0x52E130, keyboards S 0x511580.
+bool DeviceConnected(void* device) {
+	using StatusFn = int(__thiscall*)(void*);
+	return reinterpret_cast<StatusFn>((*reinterpret_cast<void***>(device))[7])(device) == 0;
+}
+
+// Menu pad 0 gets the device the player most likely holds (fastboot::PickDevice); -1 when there is none. Called on
+// every armed title frame, so only the device count is read each frame: the names, the log line and the assign happen
+// once per new count (DirectInput can enumerate after the first title frame; an assign that left pad 0 without a
+// device waits for the count to change rather than retrying every frame).
+int GiveFirstPadADevice(BYTE* manager) {
+	if (!g_padDevices || !g_padAssign) return -1;
+	const GameDeviceList* list = g_padDevices();
+	void* const* begin = list->first;
+	void* const* end = list->last;
+	const size_t count = begin && end > begin ? static_cast<size_t>(end - begin) : 0;
+	static size_t triedCount = SIZE_MAX;
+	if (count == triedCount) return -1;
+	triedCount = count;
+	std::vector<fastboot::Device> devices;
+	for (size_t i = 0; i < count; ++i)
+		devices.push_back({begin[i] ? ClassName(begin[i]) : "", begin[i] && DeviceConnected(begin[i])});
+	const int device = fastboot::PickDevice(devices);
+	std::string all;
+	for (size_t i = 0; i < devices.size(); ++i)
+		all += (i ? ", " : "") + std::to_string(i) + " " + devices[i].className + (devices[i].connected ? "" : " (not connected)");
+	Log("fastboot: no menu pad has a device; pad 0 gets device %d of [%s]", device, all.c_str());
+	if (device >= 0) AssignPad(manager, 0, device);
+	return device;
+}
+
+// H2: the boot's Start, on the first pad with a device, for one frame (held, pressed, repeat), the way a player's
+// press reaches the title. The title's own code then makes that pad the controller and starts the save load. At the
+// first title no pad has a device (the game gives one to the pad a device's Start reaches), so pad 0 gets one first.
+void FastBootPress(BYTE* manager) {
+	if (!g_fastBootPress.Armed()) return;
+	auto* entry = reinterpret_cast<DWORD*>(manager);
+	int devices[4];
+	for (int i = 0; i < 4; ++i) devices[i] = static_cast<int>(entry[i * kPadEntry / 4]);
+	int pad = fastboot::PickPad(devices);
+	if (pad < 0 && GiveFirstPadADevice(manager) >= 0 && static_cast<int>(entry[0]) >= 0) pad = 0;
+	if (pad < 0) return; // no device yet: armed until one shows
+	Press(entry + pad * kPadEntry / 4, fastboot::kStartButton);
+	g_fastBootPress.Taken();
+	Log("fastboot: Start at the title (pad %d, device %d, press %d)", pad, static_cast<int>(entry[pad * kPadEntry / 4]), g_fastBootPress.Presses());
+}
+
+// SFXT_PRESS=1 (unattended tests): <data dir>\press.txt holds a hex button mask (each e2e instance has its own
+// SFXT_DATA_DIR); it is pressed on pad 0 for 6 frames and the file removed. No window focus needed. The file is looked
+// for by a thread of its own, four times a second (HITCH): the pad hook runs on the game thread in battles too, and a
+// file open there can stall. A press read waits until the game thread takes it; the file is read again only then.
+constexpr uint64_t kTestPressPending = 1ull << 32;
+bool TakeTestPress(DWORD& mask) {
+	static std::atomic<uint64_t> pending{0}; // kTestPressPending | mask, 0 when none
+	static const bool polling = [] {
+		const std::wstring path = getenv("SFXT_PRESS") ? instance::DataPath(L"press.txt") : std::wstring();
+		if (path.empty()) return false;
+		CloseHandle(CreateThread(nullptr, 0, [](void* arg) -> DWORD {
+			const std::wstring path = *static_cast<const std::wstring*>(arg);
+			delete static_cast<const std::wstring*>(arg);
+			for (;; Sleep(250)) {
+				if (pending.load()) continue;
+				FILE* f = _wfopen(path.c_str(), L"r");
+				if (!f) continue;
+				DWORD read = 0;
+				const bool ok = fscanf_s(f, "%lx", &read) == 1;
+				fclose(f);
+				DeleteFileW(path.c_str());
+				Log(ok ? "match: test press %08lx" : "match: test press file unreadable (%lx)", read);
+				if (ok) pending = kTestPressPending | read;
+			}
+		}, new std::wstring(path), 0, nullptr));
+		return true;
+	}();
+	if (!polling) return false;
+	const uint64_t taken = pending.exchange(0);
+	if (!taken) return false;
+	mask = static_cast<DWORD>(taken);
+	return true;
+}
 
 void __stdcall PadUpdateHook(BYTE* manager) {
 	g_padUpdate(manager);
@@ -450,22 +643,12 @@ void __stdcall PadUpdateHook(BYTE* manager) {
 	}
 	if (g_holdPads)
 		for (int i = 0; i < 4; ++i) memset(entry + i * kPadEntry / 4 + 1, 0, kPadEntry - 4);
-	// SFXT_PRESS=1 (unattended tests): %APPDATA%\sfxt\press.txt holds a hex button mask;
-	// it is pressed on pad 0 for 6 frames and the file removed. No window focus needed.
-	static const bool pressFile = getenv("SFXT_PRESS") != nullptr;
-	static DWORD pressMask, pressFrames, pollFrame;
-	if (pressFile && !pressFrames && ++pollFrame % 15 == 0) {
-		char path[MAX_PATH];
-		if (GetEnvironmentVariableA("APPDATA", path, MAX_PATH)) {
-			strcat_s(path, "\\sfxt\\press.txt");
-			if (FILE* f = fopen(path, "r")) {
-				if (fscanf_s(f, "%lx", &pressMask) == 1) pressFrames = 6;
-				fclose(f);
-				DeleteFileA(path);
-				Log("match: test press %08lx", pressMask);
-			}
-		}
-	}
+	FastBootPress(manager); // after the hold: the boot's press goes ahead while an early room (SFXT_ROOM) is open
+	static DWORD pressMask, pressFrames;
+	if (!pressFrames && TakeTestPress(pressMask)) pressFrames = 6; // SFXT_PRESS (TakeTestPress)
+	PollOnlineSeat();
+	LobbyPressNow(entry); // before the room's and the test's presses: it reads the player's own moves first
+	NoticePressNow(entry); // after it: the notice's Confirm or Back is no cursor move of the player's
 	EnterVersusNow(entry);
 	if (pressFrames) {
 		entry[1] |= pressMask;
@@ -498,35 +681,102 @@ int g_sceneMgrFrames; // menu frames since it was built
 bool g_enterVersus;
 bool g_cursorOnOnline; // the online item opened the room: the cursor is two below Arcade
 void* g_resultMenu;    // the result screen's menu while it runs
+// Where the main menu's cursor is, for FLOW's press (lobby::Cursor): main menus built so far (the first one starts on
+// Arcade; a later one is put back on the last item), the build the online item opened the room from, and whether
+// the player moved the cursor since the menu was built and since that item was chosen.
+int g_menuBuilds, g_onlineItemBuild;
+bool g_movedSinceBuild, g_movedSinceOnlineItem;
+
+// The game's notices (MenuNotices.hxx, NOTICES.md): every dialog DialogOpen opens, and whether the main menu takes
+// input (its notice chain ended in OnlineBuild::mainMenuReady since the main menu's SceneMgr was built; its dtor
+// clears it). DialogOpen and mainMenuReady may run on another thread than the pad update, so the answerer is behind
+// a lock and the flag is atomic.
+std::mutex g_noticeLock;
+notices::Answerer g_notices;
+std::atomic<bool> g_mainMenuTakesInput{false};
+using DialogManagerFn = BYTE*(__cdecl*)();
+DialogManagerFn g_dialogManager;
+
+// The dialog manager's and its MessageBoxWindow's fields (both builds; OnlineBuild.cxx, NOTICES.md §2): the shown
+// window, the manager's step (0 idle, 2 shown), the window's state (3 idle, reading the pads) and its handle.
+constexpr size_t kManagerWindow = 0x0C, kManagerStep = 0x14, kWindowState = 0x48, kWindowHandle = 0x64;
+constexpr uint32_t kStepShown = 2, kWindowIdle = 3;
+
+// The dialog manager as the game's own waits read it (OnlineBuild::dialogManager). The pad update's thread.
+notices::DialogView ReadDialogs() {
+	notices::DialogView view;
+	BYTE* manager = g_dialogManager ? g_dialogManager() : nullptr;
+	if (!manager) return view;
+	const uint32_t step = *reinterpret_cast<const uint32_t*>(manager + kManagerStep);
+	view.busy = step != 0;
+	if (const BYTE* window = *reinterpret_cast<BYTE* const*>(manager + kManagerWindow)) {
+		view.takesInput = step == kStepShown && *reinterpret_cast<const uint32_t*>(window + kWindowState) == kWindowIdle;
+		view.handle = *reinterpret_cast<const uint32_t*>(window + kWindowHandle);
+	}
+	return view;
+}
+
+void LogNoticeNotes() {
+	for (const std::string& note : g_notices.TakeNotes()) Log("%s", note.c_str());
+}
 
 void* __stdcall SceneMgrCtorHook(void* self, void* a2) {
 	void* result = g_sceneMgrCtor(self, a2);
 	g_sceneMgr = self;
 	g_sceneMgrFrames = 0;
 	g_resultMenu = nullptr;
+	++g_menuBuilds;
+	g_movedSinceBuild = false;
+	// The main menu comes after the save has loaded (its rank included), and before the Online Battle item checks it.
+	// The default rank only with Ember's native online (the online item's own test, less the seat): the game's own xlive
+	// keeps a never benchmarked save as it is.
+	if (const OnlineBuild* online = FindOnlineBuild(g_build->name))
+		instance::PreseedComputerRank(*online, NativeOnlineEnabled(getenv("SFXT_NATIVE_ONLINE"), EmberNetClient::Get().Version()));
 	return result;
 }
 
 void* __fastcall SceneMgrDtorHook(void* self, void* /*edx*/, unsigned flags) {
-	if (self == g_sceneMgr) g_sceneMgr = nullptr;
+	if (self == g_sceneMgr) {
+		g_sceneMgr = nullptr;
+		g_mainMenuTakesInput.store(false); // the next main menu runs its notice chain again
+	}
 	return g_sceneMgrDtor(self, flags);
 }
 
-// The main menu's online item (Games for Windows LIVE sign-in, which the stub xlive fails)
-// opens the room instead: its jump table case runs this, then the handler's normal exit.
+// The main menu's online item (Games for Windows LIVE sign-in): its jump table case runs OnlineItemCase. With Ember's
+// xlive and a seat in an Ember room it goes on to the game's own case (the native online menus, D15); otherwise the
+// room opens instead (the stub xlive fails the sign-in) and the handler takes its normal exit.
 DWORD g_topMenuBusy;
 uintptr_t g_topMenuExit;
-void __cdecl OnlineItem() {
-	Log("room: online item opens the room");
+uintptr_t g_onlineItemNative; // the table's own case 2, read before it is replaced (C 0xB339AB)
+bool __cdecl OnlineItemGoesNative() {
+	EmberNetClient& net = EmberNetClient::Get();
+	const int version = net.Version();
+	EmberNetMember self{};
+	const bool seated = version > 0 && net.Self(self);
+	if (ChooseOnlineItem(getenv("SFXT_NATIVE_ONLINE"), version, seated) == OnlineItem::Native) {
+		Log("online: native item (xlive Ember v%d)", version);
+		return true;
+	}
+	Log("online: room overlay item");
 	g_cursorOnOnline = true;
+	g_onlineItemBuild = g_menuBuilds;
+	g_movedSinceOnlineItem = false;
 	OpenRoomOverlay();
+	return false;
 }
 __declspec(naked) void OnlineItemCase() {
 	__asm {
+		pushad                       ; the game's case runs with the registers the switch left
+		call OnlineItemGoesNative
+		test al, al
+		popad                        ; keeps the flags
+		jnz native
 		mov eax, g_topMenuBusy
 		mov dword ptr [ebx + eax], 0 ; the window takes input again
-		call OnlineItem
 		jmp dword ptr [g_topMenuExit]
+	native:
+		jmp dword ptr [g_onlineItemNative]
 	}
 }
 
@@ -561,7 +811,7 @@ void __fastcall BattleEventHook(void* self, void* /*edx*/, void* a2) {
 	g_battleEvent(self, a2);
 }
 
-constexpr DWORD kUp = 0x1, kDown = 0x2;
+constexpr DWORD kUp = menupad::kUp, kDown = menupad::kDown;
 
 // Pad 0's menu entry gets one press of `mask` this frame.
 void Press(DWORD* entry, DWORD mask) {
@@ -592,7 +842,220 @@ void EnterVersusNow(DWORD* entry) {
 	g_cursorOnOnline = false;
 }
 
+// FLOW (LobbyFlow.hxx): the main menu's press that takes a player in a room on to LIVE Battle. The cursor is on that
+// item when the room was opened from it and nothing moved it since in the same menu; on Arcade in the first main menu
+// since boot (SFXT_ROOM) when nothing moved it; else not known, and the player picks the item.
+void LobbyPressNow(DWORD* entry) {
+	// HOOKS: the direct entry's calls and budgets run every pad frame (past its launch the main menu is gone).
+	if (!g_sceneMgr) return lobby::DirectFrame(false);
+	if (!g_holdPads) {
+		DWORD pressed = 0;
+		for (int i = 0; i < 4; ++i) pressed |= entry[i * kPadEntry / 4 + 2];
+		if (pressed & menupad::kDpad) g_movedSinceBuild = g_movedSinceOnlineItem = true; // up, down, left, right
+	}
+	lobby::Cursor cursor = lobby::Cursor::Unknown;
+	if (g_cursorOnOnline && g_onlineItemBuild == g_menuBuilds && !g_movedSinceOnlineItem) cursor = lobby::Cursor::OnlineItem;
+	else if (g_menuBuilds == 1 && !g_movedSinceBuild) cursor = lobby::Cursor::Arcade;
+	// The menu slides in for 300 frames (as EnterVersusNow waits) and takes no input while the room still holds it,
+	// before its notices are done (an unlock took the presses: NOTICES.md) or while any dialog is up.
+	bool ready = g_sceneMgrFrames >= 300 && !g_holdPads && !g_enterVersus && !g_resultMenu;
+	if (ready && lobby::AnswersNotices()) ready = (!g_dialogManager || g_mainMenuTakesInput.load()) && !ReadDialogs().busy;
+	if (const uint32_t press = lobby::MainMenuPress(ready, cursor)) {
+		Press(entry, press);
+		Log("lobby: main menu press %02x", static_cast<unsigned>(press));
+	}
+	lobby::DirectFrame(ready);
+}
+
+// Advertise::Title vf38 (a user is signed in): it waits for Start as titleWait does, without a countdown.
+using TitleStateFn = void(__fastcall*)(void* title, void* edx, void* slot);
+TitleStateFn g_titlePressWait;
+void __fastcall TitlePressWaitHook(void* title, void* edx, void* slot) {
+	FastBootAtTitle();
+	g_titlePressWait(title, edx, slot);
+}
+
+// The notices on the way to the main menu (MenuNotices.hxx): while FLOW is on its way, the ones it knows are answered
+// as a player would, one button when the box is idle. Nothing is read or pressed the rest of the time.
+void NoticePressNow(DWORD* entry) {
+	if (!g_dialogManager || !lobby::AnswersNotices()) return;
+	const notices::DialogView view = ReadDialogs();
+	uint32_t press = 0;
+	{
+		std::lock_guard<std::mutex> hold(g_noticeLock);
+		press = g_notices.Frame(view);
+		LogNoticeNotes();
+	}
+	if (press) {
+		Press(entry, press);
+		Log("notice: press %02x", static_cast<unsigned>(press));
+	}
+}
+
+// H4: every dialog the game opens, by id (ID_DLG_SRG_0102 "create new save data?", ID_DLG_DLC_0000, ...), for the
+// e2e harness, the first-start checks and the notices. Thiscall on the dialog manager with 12 stack arguments (ret
+// 30h): the dialog's type (its buttons in the low byte), the id, ...; it returns the dialog's handle.
+using DialogOpenFn = uint32_t(__fastcall*)(void* self, void* edx, uintptr_t type, const BYTE* id, uintptr_t a3, uintptr_t a4, uintptr_t a5,
+                                           uintptr_t a6, uintptr_t a7, uintptr_t a8, uintptr_t a9, uintptr_t a10, uintptr_t a11, uintptr_t a12);
+DialogOpenFn g_dialogOpen;
+uint32_t __fastcall DialogOpenHook(void* self, void* edx, uintptr_t type, const BYTE* id, uintptr_t a3, uintptr_t a4, uintptr_t a5,
+                                   uintptr_t a6, uintptr_t a7, uintptr_t a8, uintptr_t a9, uintptr_t a10, uintptr_t a11, uintptr_t a12) {
+	if (id) Log("dialog: %s", Code(id));
+	const uint32_t handle = g_dialogOpen(self, edx, type, id, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12);
+	if (id) {
+		std::lock_guard<std::mutex> hold(g_noticeLock);
+		g_notices.Opened(Code(id), static_cast<uint32_t>(type), handle);
+	}
+	return handle;
+}
+
+// The main menu takes input (OnlineBuild::mainMenuReady, usercall: eax the main menu's event, kept for the game).
+void __cdecl MainMenuTakesInput() {
+	if (g_mainMenuTakesInput.exchange(true)) return;
+	std::string seen;
+	{
+		std::lock_guard<std::mutex> hold(g_noticeLock);
+		seen = g_notices.TakeSeen();
+	}
+	Log("menu: the main menu takes input, %.1f s after the start (dialogs since the last main menu: %s)", SecondsSinceStart(), seen.c_str());
+}
+uintptr_t g_mainMenuReady;
+__declspec(naked) void MainMenuReadyHook() {
+	__asm {
+		pushad
+		pushfd
+		call MainMenuTakesInput
+		popfd
+		popad
+		jmp dword ptr [g_mainMenuReady]
+	}
+}
+
+// The dialog log and the notices: always (not only with fast boot), on a build with their addresses.
+void AttachNotices() {
+	const OnlineBuild* online = FindOnlineBuild(g_build->name);
+	if (!online || !online->dialogOpen) return;
+	g_dialogOpen = reinterpret_cast<DialogOpenFn>(Rebase(online->dialogOpen));
+	DetourAttach(reinterpret_cast<PVOID*>(&g_dialogOpen), reinterpret_cast<PVOID>(DialogOpenHook));
+	if (!online->dialogManager || !online->mainMenuReady) return;
+	g_dialogManager = reinterpret_cast<DialogManagerFn>(Rebase(online->dialogManager));
+	g_mainMenuReady = Rebase(online->mainMenuReady);
+	DetourAttach(reinterpret_cast<PVOID*>(&g_mainMenuReady), reinterpret_cast<PVOID>(MainMenuReadyHook));
+}
+
+// ROOM-BATTLE (EMBER-UI item 4): the online select sends this machine's picks from each slot's Info when it decides
+// the slot (the player's confirm or the screen's timer; OnlineBuild::onlinePickDecide). While this machine fights the
+// Ember room's match, the Info is the match's fighter first (point on the side's first slot, partner on its second),
+// so the game's own message carries the room's pick to every member. A costume or colour of 0 keeps the menu's.
+using OnlinePickFn = void(__fastcall*)(BYTE* listener, void* edx, int slot);
+OnlinePickFn g_onlinePick;
+constexpr size_t kPickEvent = 0x84, kPickSlots = 0x88, kPickSlotStride = 8, kPickSlotEntry = 0x70, kPickSlotInfo = 0x38;
+
+bool LooksLikeCode(const BYTE* info) {
+	const auto size = *reinterpret_cast<const size_t*>(info + kCodeSize);
+	if (size < 1 || size > 7) return false;
+	const char* code = Code(info);
+	for (size_t i = 0; i < size; ++i)
+		if (!((code[i] >= 'A' && code[i] <= 'Z') || (code[i] >= '0' && code[i] <= '9'))) return false;
+	return true;
+}
+
+// The room's pick into one local slot's Info of the online select (event: the CharaSelectEvent).
+void RoomPickInto(BYTE* event, int slot) {
+	const std::vector<room::Fighter> picks = slot >= 0 && slot < 4 ? roomlink::OwnPicks() : std::vector<room::Fighter>{};
+	if (!picks.empty()) {
+		BYTE* slots = *reinterpret_cast<BYTE**>(event + kPickSlots);
+		BYTE* entry = slots ? *reinterpret_cast<BYTE**>(slots + kPickSlotStride * slot + kPickSlotEntry) : nullptr;
+		BYTE* info = entry ? entry + kPickSlotInfo : nullptr;
+		const room::Fighter& f = picks[(slot & 1) < static_cast<int>(picks.size()) ? (slot & 1) : 0];
+		if (!info || !LooksLikeCode(info)) {
+			Log("match: online select slot %d: no pick Info where it was expected, the game's own pick goes", slot);
+		} else {
+			Log("match: online select slot %d %s/%d/%d -> the room's %s/%d/%d", slot, Code(info), *reinterpret_cast<int*>(info + kCostume),
+			    *reinterpret_cast<int*>(info + kColour), f.chara.c_str(), f.costume, f.colour);
+			SetCode(info, f.chara.c_str());
+			if (f.costume) *reinterpret_cast<int*>(info + kCostume) = f.costume;
+			if (f.colour) *reinterpret_cast<int*>(info + kColour) = f.colour;
+		}
+	}
+}
+
+void __fastcall OnlinePickHook(BYTE* listener, void* edx, int slot) {
+	RoomPickInto(listener - kPickEvent, slot);
+	g_onlinePick(listener, edx, slot);
+}
+
+// The timer's decide (OnlineBuild::onlineSlotDecide, usercall: edi the slot, the event pushed): the same, from a thunk
+// that keeps every register for the game's code.
+uintptr_t g_slotDecide;
+void __cdecl SlotDecided(BYTE* event, int slot) {
+	const OnlineBuild* online = FindOnlineBuild(g_build->name);
+	if (!event || *reinterpret_cast<uintptr_t*>(event) != Rebase(online->charaSelectEventVftable)) {
+		static bool logged;
+		if (!logged) Log("match: online select decide: not the expected event (vftable), the game's own pick goes");
+		logged = true;
+		return;
+	}
+	RoomPickInto(event, slot);
+}
+__declspec(naked) void SlotDecideHook() {
+	__asm {
+		pushad
+		pushfd
+		push edi                  ; the slot
+		push dword ptr [esp + 44] ; the event: past pushad (32), pushfd (4), the slot (4) and the return address (4)
+		call SlotDecided
+		add esp, 8
+		popfd
+		popad
+		jmp dword ptr [g_slotDecide]
+	}
+}
+
+void AttachOnlinePicks() {
+	const OnlineBuild* online = FindOnlineBuild(g_build->name);
+	if (!online || !online->onlinePickDecide) return;
+	g_onlinePick = reinterpret_cast<OnlinePickFn>(Rebase(online->onlinePickDecide));
+	DetourAttach(reinterpret_cast<PVOID*>(&g_onlinePick), reinterpret_cast<PVOID>(OnlinePickHook));
+	if (online->onlineSlotDecide && online->charaSelectEventVftable) {
+		g_slotDecide = Rebase(online->onlineSlotDecide);
+		DetourAttach(reinterpret_cast<PVOID*>(&g_slotDecide), reinterpret_cast<PVOID>(SlotDecideHook));
+	}
+}
+
+void AttachFastBoot() {
+	g_fastBoot = fastboot::Enabled(getenv("SFXT_FAST_BOOT"));
+	Log("fastboot: %s", g_fastBoot ? "on" : "off");
+	if (!g_fastBoot) g_fastBootPress.Done();
+	const OnlineBuild* online = FindOnlineBuild(g_build->name);
+	if (!online) {
+		if (g_fastBoot) Log("fastboot: no %s addresses: no signed-in title press, the attract demo stays", g_build->name);
+		return;
+	}
+	if (!g_fastBoot) return;
+	// The dialog log (FAST_BOOT.md H4) is AttachNotices', with or without fast boot.
+	g_padDevices = reinterpret_cast<PadDevicesFn>(Rebase(online->padDevices));
+	g_padAssign = Rebase(online->padAssign);
+	g_titlePressWait = reinterpret_cast<TitleStateFn>(Rebase(online->titlePressWait));
+	DetourAttach(reinterpret_cast<PVOID*>(&g_titlePressWait), reinterpret_cast<PVOID>(TitlePressWaitHook));
+	switch (fastboot::FreezeCountdown(reinterpret_cast<uint8_t*>(Rebase(online->fastBootCountdown)))) {
+	case fastboot::Countdown::Frozen:
+	case fastboot::Countdown::AlreadyFrozen:
+		g_countdownFrozen = true;
+		Log("fastboot: title countdown frozen (no attract demo)");
+		break;
+	case fastboot::Countdown::Unknown: Log("fastboot: countdown bytes differ, demo not disabled"); break;
+	case fastboot::Countdown::PatchFailed: Log("fastboot: countdown patch failed (error %lu), demo not disabled", GetLastError()); break;
+	}
+}
+
 } // namespace
+
+bool FastBootAtTitle() {
+	if (!g_fastBoot) return false;
+	g_fastBootPress.AtTitle();
+	return g_fastBootPress.Pending() && g_countdownFrozen;
+}
 
 void HoldMenuPads(bool hold) {
 	if (hold) g_holdPads = true;
@@ -604,6 +1067,13 @@ unsigned MenuPadHeld() { return g_menuPadHeld; }
 bool MatchResultPending() { return g_resultHeld; }
 
 void EnterVersus() { g_enterVersus = true; }
+
+bool FlowRowExists(const char* state, const char* kind, const char* message) {
+	void* map = g_flowMap.load();
+	if (!map || !g_flowRow) return false;
+	const GameString m(message), s(state), k(kind);
+	return !IsMiss(g_flowRow(reinterpret_cast<const BYTE*>(&m), map, reinterpret_cast<const BYTE*>(&s), reinterpret_cast<const BYTE*>(&k)));
+}
 
 bool TakeForcedBattle() {
 	const bool forced = g_forcedStarted;
@@ -659,7 +1129,12 @@ void AttachMatchHooks() {
 	DetourAttach(reinterpret_cast<PVOID*>(&g_slotInfo), reinterpret_cast<PVOID>(SlotInfoHook));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_finished), reinterpret_cast<PVOID>(FinishedHook));
 	g_flowRow = reinterpret_cast<FlowRowFn>(Rebase(g_build->flowRow));
+	if (const OnlineBuild* online = FindOnlineBuild(g_build->name); online && online->flowEmptyRow) g_flowEmptyRow = Rebase(online->flowEmptyRow);
 	DetourAttach(reinterpret_cast<PVOID*>(&g_flowRow), reinterpret_cast<PVOID>(FlowRowHook));
+	AttachFastBoot();
+	AttachNotices();
+	AttachOnlinePicks();
+	lobby::AttachHooks();
 	g_requestCreate = reinterpret_cast<RequestCreateFn>(Rebase(g_build->versusRequestCreate));
 	g_charaInit = reinterpret_cast<CharaInitFn>(Rebase(g_build->charaInit));
 	g_charaCode = reinterpret_cast<CodeFn>(Rebase(g_build->charaCode));
@@ -686,6 +1161,7 @@ void AttachMatchHooks() {
 	auto* onlineCase = reinterpret_cast<uintptr_t*>(Rebase(g_build->topMenuCases)) + 2;
 	DWORD protect;
 	if (VirtualProtect(onlineCase, sizeof *onlineCase, PAGE_EXECUTE_READWRITE, &protect)) {
+		g_onlineItemNative = *onlineCase; // already relocated by the loader: an absolute address in this image
 		*onlineCase = reinterpret_cast<uintptr_t>(OnlineItemCase);
 		VirtualProtect(onlineCase, sizeof *onlineCase, protect, &protect);
 	}

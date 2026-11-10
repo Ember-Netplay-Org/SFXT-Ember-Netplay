@@ -1,0 +1,198 @@
+{
+  "datagrams": [
+    {
+      "hex": "000000000000",
+      "name": "register"
+    },
+    {
+      "hex": "0102e803e8030e000102030405060708090a0b0c0d0e",
+      "name": "vdp_to_seat"
+    },
+    {
+      "hex": "0101ea03ea03040000000101",
+      "name": "vdp_ping"
+    },
+    {
+      "hex": "02ffe903e903aabb",
+      "name": "udp_broadcast"
+    }
+  ],
+  "frames": [
+    {
+      "direction": "to_bridge",
+      "hex": "1a0000000101003412000002cc4201000000e0e2090007506c6179657231",
+      "name": "hello",
+      "type": "0x01"
+    },
+    {
+      "direction": "to_xlive",
+      "hex": "3300000002010300000302000003020000030203e8e0e1e2e3e4e5a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b30102030405060708",
+      "name": "seat",
+      "type": "0x02"
+    },
+    {
+      "direction": "to_xlive",
+      "hex": "3d0000000302010100000103000001030000010303e8e0e1e2e3e4e5a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b378563412000009002a0006736f6b696565",
+      "name": "member_up",
+      "type": "0x03"
+    },
+    {
+      "direction": "to_xlive",
+      "hex": "3d0000000302010000000103000001030000010303e8e0e1e2e3e4e5a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b37856341200000900ffff06736f6b696565",
+      "name": "member_down",
+      "type": "0x03"
+    },
+    {
+      "direction": "to_xlive",
+      "hex": "020000000401",
+      "name": "deny_full",
+      "type": "0x04"
+    },
+    {
+      "direction": "to_xlive",
+      "hex": "020000000402",
+      "name": "deny_duplicate_xuid",
+      "type": "0x04"
+    },
+    {
+      "direction": "to_xlive",
+      "hex": "020000000403",
+      "name": "deny_version",
+      "type": "0x04"
+    },
+    {
+      "direction": "to_bridge",
+      "hex": "0a000000100700000000c003e803",
+      "name": "tcp_open",
+      "type": "0x10"
+    },
+    {
+      "direction": "to_xlive",
+      "hex": "0b0000001105000080020143d6e803",
+      "name": "tcp_incoming",
+      "type": "0x11"
+    },
+    {
+      "direction": "to_xlive",
+      "hex": "050000001207000000",
+      "name": "tcp_accepted_to_xlive",
+      "type": "0x12"
+    },
+    {
+      "direction": "to_bridge",
+      "hex": "050000001205000080",
+      "name": "tcp_accepted_to_bridge",
+      "type": "0x12"
+    },
+    {
+      "direction": "to_xlive",
+      "hex": "050000001308000000",
+      "name": "tcp_refused_to_xlive",
+      "type": "0x13"
+    },
+    {
+      "direction": "to_bridge",
+      "hex": "050000001306000080",
+      "name": "tcp_refused_to_bridge",
+      "type": "0x13"
+    },
+    {
+      "direction": "to_bridge",
+      "hex": "31010000140700000000070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d",
+      "name": "tcp_data_to_bridge",
+      "type": "0x14"
+    },
+    {
+      "direction": "to_xlive",
+      "hex": "080000001405000080190100",
+      "name": "tcp_data_to_xlive",
+      "type": "0x14"
+    },
+    {
+      "direction": "to_bridge",
+      "hex": "050000001507000000",
+      "name": "tcp_fin_to_bridge",
+      "type": "0x15"
+    },
+    {
+      "direction": "to_xlive",
+      "hex": "050000001505000080",
+      "name": "tcp_fin_to_xlive",
+      "type": "0x15"
+    },
+    {
+      "direction": "to_bridge",
+      "hex": "050000001607000000",
+      "name": "tcp_reset_to_bridge",
+      "type": "0x16"
+    },
+    {
+      "direction": "to_xlive",
+      "hex": "050000001609000000",
+      "name": "tcp_reset_to_xlive",
+      "type": "0x16"
+    },
+    {
+      "direction": "to_bridge",
+      "hex": "85000000208501020304050607404142434445464748494a4b4c4d4e4f2f0000000500000001000000020000000100000006000000010c00000102030405060708090a0b03000a800000010000000b800000030000000200000007000000030001000010010400f16a771a078000200208002143658700000900098100400408004b00610074000000",
+      "name": "session_put",
+      "type": "0x20"
+    },
+    {
+      "direction": "to_bridge",
+      "hex": "380000002000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "name": "session_put_empty",
+      "type": "0x20"
+    },
+    {
+      "direction": "to_xlive",
+      "hex": "8600000021008501020304050607404142434445464748494a4b4c4d4e4f2f0000000500000001000000020000000100000006000000010c00000102030405060708090a0b03000a800000010000000b800000030000000200000007000000030001000010010400f16a771a078000200208002143658700000900098100400408004b00610074000000",
+      "name": "session",
+      "type": "0x21"
+    },
+    {
+      "direction": "to_bridge",
+      "hex": "09000000228501020304050607",
+      "name": "session_del_to_bridge",
+      "type": "0x22"
+    },
+    {
+      "direction": "to_xlive",
+      "hex": "0a00000022048501020304050607",
+      "name": "session_del_to_xlive",
+      "type": "0x22"
+    },
+    {
+      "direction": "to_bridge",
+      "hex": "0c00000030ff62736c6f747320312033",
+      "name": "line_to_bridge_all",
+      "type": "0x30"
+    },
+    {
+      "direction": "to_bridge",
+      "hex": "16000000300273756d20302e3120363030206465616462656566",
+      "name": "line_to_bridge_one",
+      "type": "0x30"
+    },
+    {
+      "direction": "to_xlive",
+      "hex": "08000000300162656e642031",
+      "name": "line_to_xlive",
+      "type": "0x30"
+    },
+    {
+      "direction": "to_xlive",
+      "hex": "020000003003",
+      "name": "line_empty",
+      "type": "0x30"
+    },
+    {
+      "direction": "to_bridge",
+      "hex": "010000003f",
+      "name": "bye",
+      "type": "0x3f"
+    }
+  ],
+  "spec": "BUILD_PLAN.md I2, link protocol version 1",
+  "version": 1
+}

@@ -53,12 +53,31 @@ jobs:
       - name: Package
         if: steps.check.outputs.skip != 'true'
         run: ./scripts/package.ps1 -Installer
+      # Its PDBs to Bugsink (package CR), so its crash reports' dumps get function names: the symbols zip's pairs are
+      # checked by debug id, then sent with the repository secret SFXT_BUGSINK_TOKEN (never printed). A nightly without
+      # it still publishes, with a warning: its reports then have addresses only.
+      - name: Symbols to Bugsink
+        if: steps.check.outputs.skip != 'true'
+        continue-on-error: true
+        env:
+          SFXT_BUGSINK_TOKEN: ${{ secrets.SFXT_BUGSINK_TOKEN }}
+        run: |
+          $version = (Get-Content out/sfxt/generated/version.txt -Raw).Trim()
+          if (-not $env:SFXT_BUGSINK_TOKEN) {
+            "::warning::secret SFXT_BUGSINK_TOKEN is not set: the symbols of $version are not in Bugsink"
+            ./scripts/upload-symbols.ps1 -Zip "dist/sfxt-ember-$version-symbols.zip" -DryRun
+            return
+          }
+          ./scripts/upload-symbols.ps1 -Zip "dist/sfxt-ember-$version-symbols.zip"
       - name: Publish
         if: steps.check.outputs.skip != 'true'
         run: |
           $version = (Get-Content out/sfxt/generated/version.txt -Raw).Trim()
           $name = "sfxt-ember-$version"
-          $files = "dist/$name.zip", "dist/$name-setup.exe", "dist/$name-SHA256SUMS.txt"
+          # The Linux installer's two scripts too (docs/guides/LINUX.md); it reads only the zip and SHA256SUMS by name.
+          # The Deck's install-sfxt-ember.desktop downloads those two from this release (the nightly tag).
+          $files = "dist/$name.zip", "dist/$name-setup.exe", "dist/$name-SHA256SUMS.txt",
+            "scripts/linux/install-linux.sh", "scripts/linux/steam-shortcut.py", "scripts/linux/install-sfxt-ember.desktop"
           $notes = @"
           Nightly build $version. Untested: it can crash or desync. It plays online for 7 days after it was built.
           Crash reports are sent automatically (an empty sfxt-ember-no-reports.txt in %APPDATA%\sfxt turns them off).

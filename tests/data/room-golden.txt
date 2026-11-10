@@ -1,0 +1,13 @@
+# The room's lines (src/sfxt/room/RoomProtocol.hxx), version 1, as SfxtRoomProtocol writes them: "<name> <line>".
+# A change here is a change to the wire: say how mixed builds behave (BUILD_PLAN §2).
+state-lobby room 1 state rev=9 mode=1v1 rounds=3 timer=99 stage=random delay=auto rotation=winner firstto=1 listed=1 phase=lobby matches=0 score=0-0 seats=0,1,-,- line=2 last=- match=- m=0,play,ok,0,0,0,0,0,RYU/0/0,KEN/0/0,Fra%20Ccie m=1,play,ok,1,2,0,0,0,GKI/1/9,JRI/0/3,Akira m=2,play,ok,0,0,0,0,0,KAZ/0/0,JIN/0/0,Kansai%20Ryu m=3,watch,ok,0,0,0,0,0,KAZ/0/0,JIN/0/0,50%25%2C%3Doff m=4,play,differs,0,0,0,0,0,KAZ/0/0,JIN/0/0,Other
+state-singles-match room 1 state rev=7 mode=1v1 rounds=5 timer=0 stage=random delay=own rotation=loser firstto=2 listed=0 phase=playing matches=1 score=0-0 seats=0,1,-,- line=2 last=- match=1,MSR,0:RYU/0/0,0:KEN/0/0,1:KAZ/0/0,1:JIN/0/0,2 m=0,play,ok,1,0,0,0,0,RYU/0/0,KEN/0/0,Host m=1,play,ok,1,4,0,0,0,KAZ/0/0,JIN/0/0,Akira m=2,play,ok,0,0,0,0,0,KAZ/0/0,JIN/0/0,Watcher
+state-pairs-match room 1 state rev=19 mode=2v2 rounds=3 timer=99 stage=ELV delay=shared rotation=both firstto=1 listed=0 phase=playing matches=2 score=0-0 seats=4,1,3,0 line=2 last=1:side2:1.3 match=2,ELV,4:KAZ/0/0,3:NIN/1/0,1:KAZ/0/0,0:RYU/0/0,2 m=0,play,ok,1,1,0,1,0,RYU/0/0,KEN/0/0,Host m=1,play,ok,1,1,1,0,1,KAZ/0/0,JIN/0/0,P1 m=2,play,ok,0,0,0,1,0,CMY/0/1,GUY/0/0,P2 m=3,play,ok,1,1,1,0,1,NIN/1/0,KIN/0/0,P3 m=4,play,ok,1,1,0,0,0,KAZ/0/0,JIN/0/0,P4
+hello room 1 hello patch%3Dsfxt-1%3Bgameplay%3D0011%3Bcontent%3D2233 Fra%20Ccie
+pick room 1 pick RYU/1/2 KEN/0/9
+ready room 1 ready 1 3
+role room 1 role watch
+over room 1 over 12 abandoned
+refuse room 1 refuse version
+state-failed room 1 state rev=6 mode=1v1 rounds=3 timer=99 stage=random delay=auto rotation=winner firstto=1 listed=0 phase=lobby matches=1 score=0-0 seats=0,1,-,- line=- last=1:failed:-:no%20route%3A%2050%25 match=- m=0,play,ok,0,0,0,0,0,RYU/0/0,KEN/0/0,Host m=1,play,ok,0,0,0,0,0,KAZ/0/0,JIN/0/0,Akira
+over-failed room 1 over 12 failed no%20route%3A%2050%25

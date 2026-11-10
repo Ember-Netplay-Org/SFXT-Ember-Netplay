@@ -2,16 +2,34 @@
 // is put in the game's folder. The game is, in order: the path given (an SFTK.exe or its folder,
 // as `--game <folder>` or a bare argument), the SFTK.exe beside this launcher (drop-in use, the
 // Community build), or the Steam library that has app 209120. SfxtSidecar.dll, GGPO.dll and
-// sfxt-bridge.exe sit beside this launcher. Steam must be running and own the game, the same as
-// launching it normally.
+// sfxt-bridge.exe sit beside this launcher. Nothing here waits for Steam: the Community Fix v1.1
+// SFTK.exe (fc1d9604) imports no steam_api.dll and runs without Steam (several instances at once on
+// the test PC, each from its own copy: --game); only Steam's own SFTK.exe needs Steam running and
+// owning the game, the same as launching it normally (the Steam lookup below is used only when no
+// --game and no SFTK.exe beside the launcher name the game).
 //
-// SfxtLauncher.exe [--game <folder>|<SFTK.exe>]
+// Before the start it lines the game data up with the Ember SFxT Patch (patch\manifest.json beside it,
+// docs/design/patch/EMBER_PATCH.md): a quick check, and when files differ, the overlay (patch\overlay)
+// is built from the player's own files and the reference folder named once with --patch-reference. The
+// sidecar serves it; the game folder is never written.
+//
+// The game gets Ember's xlive.dll (beside this launcher) in place of the one in its folder: it is started suspended,
+// its xlive.dll import is pointed at ours (XliveRedirect.hxx), then it runs. SFXT_XLIVE=game keeps the game's own.
+//
+// The log is <data dir>\sfxt-launcher.log (SFXT_DATA_DIR, else %APPDATA%\sfxt, as the sidecar's and xlive's).
+//
+// Fast boot (FAST_BOOT.md, default on): the game goes straight to the main menu. --fast-boot on|off saves the player's
+// choice as SFXT_FAST_BOOT=1|0 in sfxt.env beside the launcher, for this start and the next ones.
+//
+// SfxtLauncher.exe [--game <folder>|<SFTK.exe>] [--patch-reference <folder>] [--no-patch] [--fast-boot on|off]
 #include <windows.h>
 #include <shellapi.h>
 
 #include <share.h>
 
+#include <csignal>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <sstream>
@@ -20,6 +38,13 @@
 
 #include <detours/detours.h>
 
+#include "CrashDump.hxx"
+#include "DataDir.hxx"
+#include "Version.hxx"
+#include "XliveRedirect.hxx"
+#include "FastBoot.hxx"
+#include "patch/Patch.hxx"
+
 namespace {
 
 constexpr const wchar_t* kAppId = L"209120";
@@ -27,6 +52,7 @@ constexpr const wchar_t* kGameExe = L"SFTK.exe";
 constexpr const wchar_t* kGameFolder = L"Street Fighter X Tekken";
 
 FILE* g_log;
+std::wstring g_dataDir;
 
 void Log(const wchar_t* format, ...) {
 	if (!g_log) return;
@@ -96,6 +122,137 @@ std::wstring FindSteamGame() {
 	return {};
 }
 
+// The Ember SFxT Patch: check the game data (as the game will read it, overlay applied) and build what is
+// missing into the overlay. Logged; a game that still differs starts all the same (the room tells).
+void LinePatch(const std::wstring& game, const std::wstring& self, std::wstring reference) {
+	namespace patch = sfxt::patch;
+	const std::wstring package = self + L"patch", overlay = package + L"\\overlay";
+	patch::Manifest m;
+	std::string error;
+	if (!patch::LoadManifest(package + L"\\manifest.json", m, error)) return Log(L"patch: no manifest (%hs)", error.c_str());
+	SetEnvironmentVariableW(L"SFXT_PATCH_OVERLAY", overlay.c_str());
+	if (!reference.empty()) { // remembered for the next starts
+		const std::string r = patch::Narrow(reference) + "\n";
+		patch::WriteFileAtomic(package + L"\\reference.txt", std::vector<uint8_t>(r.begin(), r.end()));
+	} else {
+		std::vector<uint8_t> saved;
+		if (patch::ReadFile(package + L"\\reference.txt", saved)) reference = patch::Widen(std::string(saved.begin(), saved.end()));
+		while (!reference.empty() && (reference.back() == L'\n' || reference.back() == L'\r')) reference.pop_back();
+	}
+	patch::Detection d = patch::Detect(game, overlay, m, true);
+	Log(L"patch: SFTK.exe %hs (%hs), data %hs, %zu/%zu files lined up with %hs %hs", d.exeSha.substr(0, 8).c_str(), d.exeName.c_str(),
+	    d.data.c_str(), d.linedUp, d.files, m.id.c_str(), m.version.c_str());
+	if (d.failing.empty()) return;
+	const patch::BuildResult r = patch::BuildOverlay(game, overlay, reference, package, m, true, true, [](const std::string& s) { Log(L"patch: %hs", s.c_str()); });
+	Log(L"patch: overlay built: game has %zu, kept %zu, copied %zu, patched %zu, from reference %zu, missing %zu", r.have, r.kept, r.copied,
+	    r.patched, r.fromReference, r.missing);
+	if (r.missing) Log(L"patch: %zu files missing (first %hs): start with --patch-reference <a Complete Edition v1.1 folder>", r.missing,
+	                   r.missingPaths.empty() ? "" : r.missingPaths[0].c_str());
+}
+
+std::wstring Environment(const wchar_t* name) {
+	wchar_t value[MAX_PATH];
+	const DWORD n = GetEnvironmentVariableW(name, value, MAX_PATH);
+	return n && n < MAX_PATH ? std::wstring(value, n) : std::wstring();
+}
+
+// sfxt.env beside the launcher: KEY=VALUE lines set before the game starts, for machines where a launch line can't
+// carry them (a Steam shortcut on the Deck, the e2e harness's instances). It is applied first, so it can name the data
+// dir, and so the launcher's own SteamAppId, SteamGameId and SFXT_PATCH_OVERLAY take precedence over it; PATH is
+// prepended to, not replaced.
+void ReadEnvFile(const std::wstring& self) {
+	FILE* f = _wfopen((self + L"sfxt.env").c_str(), L"r");
+	if (!f) return;
+	char line[512];
+	while (fgets(line, sizeof line, f)) {
+		line[strcspn(line, "\r\n")] = 0;
+		if (char* eq = strchr(line, '=')) {
+			*eq = 0;
+			if (*line && *line != '#') SetEnvironmentVariableA(line, eq + 1);
+		}
+	}
+	fclose(f);
+}
+
+// The launcher's log, in the data dir the sidecar and xlive use (BUILD_PLAN I11, DataDir.hxx).
+void OpenLog() {
+	const std::wstring dir = g_dataDir = xlive::DataDirFromEnvironment();
+	if (dir.empty()) return;
+	g_log = _wfsopen(xlive::DataFile(dir, L"sfxt-launcher.log").c_str(), L"w", _SH_DENYWR); // readable while it runs
+}
+
+// CR: the launcher has no crash reporter of its own. Its crash (or a pure virtual call, abort, a CRT invalid
+// parameter) writes a dump and a note in <data dir>\reports\pending (CrashDump.hxx), which the sidecar's next start
+// sends to Bugsink.
+void PendingDump(const char* kind, const std::string& text, DWORD code, EXCEPTION_POINTERS* exception) {
+	static volatile LONG once;
+	if (InterlockedExchange(&once, 1)) return;
+	Log(L"crash: %hs: %hs", kind, text.c_str());
+	const std::wstring dir = xlive::crash::PendingDir(g_dataDir);
+	if (dir.empty()) return;
+	const std::wstring dump = xlive::crash::DumpPath(dir, kind);
+	const bool dumped = xlive::crash::WriteDump(dump, code, exception);
+	xlive::crash::WriteDumpNote(dump, kind, text, "sfxt-ember@" SFXT_EMBER_VERSION);
+	Log(L"crash: %s %s", dumped ? L"dump written to" : L"no dump; note in", dump.c_str());
+}
+
+LONG WINAPI LauncherCrash(EXCEPTION_POINTERS* info) {
+	char text[96];
+	sprintf_s(text, "exception 0x%08lx at %p", info->ExceptionRecord->ExceptionCode, info->ExceptionRecord->ExceptionAddress);
+	PendingDump("launcher", text, info->ExceptionRecord->ExceptionCode, info);
+	return EXCEPTION_EXECUTE_HANDLER; // the process ends, without Windows' dialog
+}
+
+void InstallCrashHandlers() {
+	xlive::crash::DumpWriter(); // dbghelp now, not from a crashing thread
+	SetUnhandledExceptionFilter(LauncherCrash);
+	_set_purecall_handler([] {
+		PendingDump("launcher", "pure virtual call", xlive::crash::kPureCall, nullptr);
+		TerminateProcess(GetCurrentProcess(), 255);
+	});
+	_set_invalid_parameter_handler([](const wchar_t*, const wchar_t*, const wchar_t*, unsigned, uintptr_t) {
+		PendingDump("launcher", "CRT invalid parameter", xlive::crash::kInvalidParameter, nullptr);
+	});
+	signal(SIGABRT, [](int) {
+		PendingDump("launcher", "abort() or std::terminate()", xlive::crash::kAbort, nullptr);
+		TerminateProcess(GetCurrentProcess(), 3);
+	});
+}
+
+// A game that ended on an NTSTATUS error before the sidecar's reports were up (its sfxt.log never said so) had no
+// crash reporter: a note for the next start.
+void NoteGameEnd(DWORD code) {
+	if (code < 0xC0000000u || g_dataDir.empty()) return;
+	const std::string log = ReadText(xlive::DataFile(g_dataDir, L"sfxt.log"));
+	if (log.find("reports: crashes and problems go to Bugsink") != std::string::npos) return; // crashpad had it
+	const std::wstring dir = xlive::crash::PendingDir(g_dataDir);
+	if (dir.empty()) return;
+	char text[128];
+	sprintf_s(text, "the game ended with 0x%08lx before the crash reporter was up", code);
+	xlive::crash::WriteDumpNote(xlive::crash::DumpPath(dir, "game-exit"), "game exit", text, "sfxt-ember@" SFXT_EMBER_VERSION);
+	Log(L"crash: %hs: a note for the next start", text);
+}
+
+// Which xlive.dll the game gets: Ember's beside this launcher, or empty for the game folder's own. Ember's forwards
+// the offline ordinals to sfxt_xlive_compat.dll (BUILD_PLAN D23), which the loader looks for in the game's folder and
+// then on PATH (this folder is first on it); without it the game could not start, so it keeps its own.
+std::wstring ChooseXlive(const std::wstring& game, const std::wstring& self) {
+	if (!_wcsicmp(Environment(L"SFXT_XLIVE").c_str(), L"game")) {
+		Log(L"xlive: the game's own (SFXT_XLIVE=game)");
+		return {};
+	}
+	const std::wstring ember = self + L"xlive.dll";
+	if (!Exists(ember)) {
+		Log(L"xlive: no xlive.dll beside the launcher; the game's own");
+		return {};
+	}
+	if (!Exists(game + L"\\sfxt_xlive_compat.dll") && !Exists(self + L"sfxt_xlive_compat.dll")) {
+		Log(L"xlive: sfxt_xlive_compat.dll is in neither the game's folder nor the launcher's; the game's own xlive.dll");
+		return {};
+	}
+	return ember;
+}
+
 } // namespace
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
@@ -105,17 +262,31 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 	wchar_t self[MAX_PATH];
 	GetModuleFileNameW(nullptr, self, MAX_PATH);
 	*(wcsrchr(self, L'\\') + 1) = L'\0';
-	wchar_t appData[MAX_PATH];
-	if (const DWORD n = GetEnvironmentVariableW(L"APPDATA", appData, MAX_PATH); n && n < MAX_PATH) { // the sidecar's log folder too
-		const std::wstring data = std::wstring(appData) + L"\\sfxt\\";
-		CreateDirectoryW(data.c_str(), nullptr);
-		g_log = _wfsopen((data + L"sfxt-launcher.log").c_str(), L"w", _SH_DENYWR); // readable while it runs
+	ReadEnvFile(self); // first: it may name the data dir
+	OpenLog();
+	InstallCrashHandlers();
+	if (const char* test = getenv("SFXT_CRASH_TEST"); test && !strcmp(test, "launcher")) { // I11: the launcher's crash
+		Log(L"self-test: launcher crash");
+		*static_cast<volatile int*>(nullptr) = 0;
 	}
 
 	std::wstring exe;
 	int argc = 0;
 	wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-	for (int i = 1; i < argc; i++) exe = wcscmp(argv[i], L"--game") ? argv[i] : i + 1 < argc ? argv[++i] : L"";
+	std::wstring reference;
+	bool usePatch = true;
+	const char* fastBoot = nullptr; // --fast-boot: "1" or "0" for sfxt.env
+	for (int i = 1; i < argc; i++) {
+		if (!wcscmp(argv[i], L"--patch-reference")) reference = i + 1 < argc ? argv[++i] : L"";
+		else if (!wcscmp(argv[i], L"--fast-boot")) {
+			const wchar_t* value = i + 1 < argc ? argv[++i] : L"";
+			if (!wcscmp(value, L"on")) fastBoot = "1";
+			else if (!wcscmp(value, L"off")) fastBoot = "0";
+			else Log(L"--fast-boot %s: expected on or off, setting left as it is", value);
+		}
+		else if (!wcscmp(argv[i], L"--no-patch")) usePatch = false;
+		else exe = wcscmp(argv[i], L"--game") ? argv[i] : i + 1 < argc ? argv[++i] : L"";
+	}
 	if (!exe.empty() && GetFileAttributesW(exe.c_str()) & FILE_ATTRIBUTE_DIRECTORY && Exists(exe)) // a folder: its SFTK.exe
 		exe += std::wstring(exe.back() == L'\\' ? L"" : L"\\") + kGameExe;
 	if (exe.empty() && Exists(std::wstring(self) + kGameExe)) exe = std::wstring(self) + kGameExe;
@@ -142,31 +313,39 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 	std::string path = std::string(dll, strrchr(dll, '\\') - dll) + ";";
 	if (const char* old = getenv("PATH")) path += old;
 	SetEnvironmentVariableA("PATH", path.c_str());
+	if (usePatch) LinePatch(dir, self, reference);
 	// Started by us, not by Steam: SteamAPI_Init finds the app this way.
 	SetEnvironmentVariableW(L"SteamAppId", kAppId);
 	SetEnvironmentVariableW(L"SteamGameId", kAppId);
-	// sfxt.env beside the launcher: KEY=VALUE lines set before the game starts, for
-	// machines where a launch line can't carry them (a Steam shortcut on the Deck).
-	std::string env = std::string(dll, strrchr(dll, '\\') + 1 - dll) + "sfxt.env";
-	if (FILE* f = fopen(env.c_str(), "r")) {
-		char line[512];
-		while (fgets(line, sizeof line, f)) {
-			line[strcspn(line, "\r\n")] = 0;
-			if (char* eq = strchr(line, '=')) {
-				*eq = 0;
-				if (*line && *line != '#') SetEnvironmentVariableA(line, eq + 1);
-			}
-		}
-		fclose(f);
+	if (fastBoot) {
+		SetEnvironmentVariableA("SFXT_FAST_BOOT", fastBoot); // sfxt.env was read before the arguments
+		const std::wstring path = std::wstring(self) + L"sfxt.env"; // the same file, by its wide name
+		const std::string text = sfxt::fastboot::SetEnvValue(ReadText(path), "SFXT_FAST_BOOT", fastBoot);
+		if (sfxt::patch::WriteFileAtomic(path, std::vector<uint8_t>(text.begin(), text.end()))) Log(L"fast boot %hs saved in sfxt.env", *fastBoot == '1' ? "on" : "off");
+		else Log(L"fast boot: could not write %s", path.c_str());
 	}
 
+	const std::wstring xlive = ChooseXlive(dir, self);
 	std::wstring cmd = L"\"" + exe + L"\"";
 	STARTUPINFOW si{sizeof(si)};
 	PROCESS_INFORMATION pi{};
-	if (!DetourCreateProcessWithDllsW(exe.c_str(), &cmd[0], nullptr, nullptr, FALSE, CREATE_DEFAULT_ERROR_MODE,
-	                                   nullptr, dir.c_str(), &si, &pi, 1, dlls, nullptr)) {
+	const DWORD flags = CREATE_DEFAULT_ERROR_MODE | (xlive.empty() ? 0 : CREATE_SUSPENDED);
+	if (!DetourCreateProcessWithDllsW(exe.c_str(), &cmd[0], nullptr, nullptr, FALSE, flags, nullptr, dir.c_str(), &si, &pi, 1,
+	                                   dlls, nullptr)) {
 		Fail(L"Could not start the game (error " + std::to_wstring(GetLastError()) + L").");
 		return 1;
+	}
+	if (!xlive.empty()) {
+		std::wstring why;
+		if (!sfxt::launcher::RedirectImport(pi.hProcess, "xlive.dll", xlive, why)) {
+			TerminateProcess(pi.hProcess, 1);
+			CloseHandle(pi.hThread);
+			CloseHandle(pi.hProcess);
+			Fail(L"Could not give the game Ember's xlive.dll: " + why + L". SFXT_XLIVE=game in sfxt.env starts it with its own.");
+			return 1;
+		}
+		Log(L"xlive: Ember's %s", xlive.c_str());
+		ResumeThread(pi.hThread);
 	}
 	Log(L"started %lu", pi.dwProcessId);
 	CloseHandle(pi.hThread);
@@ -175,6 +354,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 	DWORD code = 0;
 	GetExitCodeProcess(pi.hProcess, &code);
 	Log(L"game ended (%lu)", code);
+	NoteGameEnd(code);
 	CloseHandle(pi.hProcess);
 	return static_cast<int>(code);
 }

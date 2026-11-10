@@ -8,3 +8,5 @@
 *.rgba binary
 *.ico binary
 *.png binary
+
+*.edl binary

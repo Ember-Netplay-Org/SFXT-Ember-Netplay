@@ -1,0 +1,196 @@
+// Fast boot's rules (FastBoot.hxx, docs/design/online/FAST_BOOT.md): SFXT_FAST_BOOT, the AutoSave row swap, the end
+// of the boot, the title press and its re-arms, the pad it goes on, the countdown patch on a read-execute page (the
+// game's .text) and the launcher's sfxt.env setting.
+#include <windows.h>
+
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include "FastBoot.hxx"
+#include "test_support.hxx"
+
+using namespace sfxt::fastboot;
+
+namespace {
+
+void Setting() {
+	CHECK(Enabled(nullptr)); // the player's default
+	CHECK(Enabled(""));
+	CHECK(Enabled("1"));
+	CHECK(Enabled("yes"));
+	CHECK(!Enabled("0"));
+}
+
+void Rows() {
+	CHECK(SkipsIntro("AutoSave", "Transit", "Next"));
+	CHECK(!SkipsIntro("AutoSave", "Launch", "Next"));
+	CHECK(!SkipsIntro("LogoCapcom", "Transit", "Next"));
+	CHECK(!SkipsIntro("AutoSave", "Transit", "Cancel"));
+	CHECK(!SkipsIntro(nullptr, "Transit", "Next"));
+	// The swap is the game's own Opening row (Opening,Transit,Next,Title,FadeOut_Black_1,FadeIn_Black_30).
+	CHECK_EQ(std::string(kIntroSkip.state), std::string("Opening"));
+	CHECK_EQ(std::string(kIntroSkip.kind), std::string("Transit"));
+	CHECK_EQ(std::string(kIntroSkip.message), std::string("Next"));
+
+	CHECK(LeavesAdvertise("Advertise", "Transit", "Next") == Leave::MainMenu);
+	CHECK(LeavesAdvertise("Advertise", "Transit", "Invitation") == Leave::Invitation);
+	CHECK(LeavesAdvertise("Advertise", "Launch", "Init") == Leave::No);
+	CHECK(LeavesAdvertise("AdvertiseComeBack", "Launch", "Init") == Leave::No); // main menu Back: the title waits
+	CHECK(LeavesAdvertise("Title", "Transit", "Next") == Leave::No);
+}
+
+void OnePress() {
+	Press p;
+	CHECK(p.Pending() && !p.Armed());
+	p.AtTitle();
+	CHECK(p.Armed());
+	p.AtTitle(); // armed until the pad update takes it
+	CHECK(p.Armed());
+	p.Taken();
+	CHECK(!p.Armed());
+	CHECK_EQ(p.Presses(), 1);
+	p.Taken(); // nothing armed: no count
+	CHECK_EQ(p.Presses(), 1);
+	p.Done();
+	CHECK(!p.Pending());
+	p.AtTitle(); // the title after main menu Back
+	CHECK(!p.Armed());
+}
+
+void Rearms() {
+	Press p;
+	p.AtTitle();
+	p.Taken();
+	// The title still waits (the press was missed): the next one comes after kRearmFrames title frames.
+	for (int i = 1; i < Press::kRearmFrames; ++i) {
+		p.AtTitle();
+		CHECK(!p.Armed());
+	}
+	p.AtTitle();
+	CHECK(p.Armed());
+	p.Taken();
+	CHECK_EQ(p.Presses(), 2);
+	// At most kMaxPresses in all.
+	for (int frame = 0; frame < 1000; ++frame) {
+		p.AtTitle();
+		if (p.Armed()) p.Taken();
+	}
+	CHECK_EQ(p.Presses(), Press::kMaxPresses);
+	CHECK(p.Pending()); // the boot is not over, only the presses
+}
+
+void DoneDisarms() {
+	Press p;
+	p.AtTitle();
+	p.Done(); // fast boot off, or Advertise left before the pad update ran
+	CHECK(!p.Armed());
+	CHECK_EQ(p.Presses(), 0);
+}
+
+void Pads() {
+	const int keyboardAndPad[4] = {0, 1, -1, -1}, padTwo[4] = {-1, -1, 3, -1}, none[4] = {-1, -1, -1, -1};
+	CHECK_EQ(PickPad(keyboardAndPad), 0);
+	CHECK_EQ(PickPad(padTwo), 2); // a gamepad alone on pad 2
+	CHECK_EQ(PickPad(none), -1);
+	CHECK_EQ(kStartButton & 0x4040u, 0x4000u); // StartOrConfirmAnyPad's mask takes it
+}
+
+// The device list as the Community build logs it on this PC: four XInput slots, a DirectInput device, the keyboards.
+void Devices() {
+	const std::string list[8] = {".?AVPadDevice@QLOC@SFTK@XG@@",           ".?AVPadDevice@QLOC@SFTK@XG@@",
+	                             ".?AVPadDevice@QLOC@SFTK@XG@@",           ".?AVPadDevice@QLOC@SFTK@XG@@",
+	                             ".?AVDirectInputDevice@QLOC@SFTK@XG@@",   ".?AVDefaultKeyboardDevice@QLOC@SFTK@XG@@",
+	                             ".?AVVirtualKeyboardDeviceB@QLOC@SFTK@XG@@", ".?AVVirtualKeyboardDeviceA@QLOC@SFTK@XG@@"};
+	auto devices = [&](const bool (&connected)[8]) {
+		std::vector<Device> out;
+		for (int i = 0; i < 8; ++i) out.push_back({list[i], connected[i]});
+		return out;
+	};
+	const bool keyboardsOnly[8] = {false, false, false, false, false, true, true, true};
+	CHECK_EQ(PickDevice(devices(keyboardsOnly)), 5); // empty XInput slots are not picked (empty slot 0 got the Start)
+	const bool padTwo[8] = {false, false, true, false, false, true, true, true};
+	CHECK_EQ(PickDevice(devices(padTwo)), 2); // a connected gamepad wins over the keyboards
+	const bool stick[8] = {false, false, false, false, true, true, true, true};
+	CHECK_EQ(PickDevice(devices(stick)), 4);
+	const bool none[8] = {};
+	CHECK_EQ(PickDevice(devices(none)), -1);
+	CHECK_EQ(PickDevice({}), -1);
+}
+
+// titleWait's countdown as Community 0x9F80DB.. has it, with the jmp to the epilogue after it.
+constexpr uint8_t kStock[] = {0x8B, 0x08, 0x85, 0xC9, 0x7E, 0x08, 0x49, 0x89, 0x08, 0xE9, 0x99, 0x00, 0x00, 0x00};
+constexpr uint8_t kFrozen[] = {0x8B, 0x08, 0x85, 0xC9, 0xEB, 0x03, 0x49, 0x89, 0x08, 0xE9, 0x99, 0x00, 0x00, 0x00};
+
+class CodePage {
+public:
+	explicit CodePage(const uint8_t* bytes, size_t size) {
+		page_ = static_cast<uint8_t*>(VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+		CHECK(page_ != nullptr);
+		memcpy(page_, bytes, size);
+		DWORD old;
+		CHECK(VirtualProtect(page_, 4096, PAGE_EXECUTE_READ, &old));
+	}
+	~CodePage() { VirtualFree(page_, 0, MEM_RELEASE); }
+	uint8_t* Site() { return page_ + kCountdownLead; }
+	bool Equals(const uint8_t* bytes, size_t size) const { return !memcmp(page_, bytes, size); }
+	DWORD Protection() const {
+		MEMORY_BASIC_INFORMATION info{};
+		VirtualQuery(page_, &info, sizeof info);
+		return info.Protect;
+	}
+
+private:
+	uint8_t* page_;
+};
+
+void Countdowns() {
+	CHECK(!memcmp(kStock, kCountdownStock, sizeof kCountdownStock));
+	{
+		CodePage page(kStock, sizeof kStock);
+		CHECK(FreezeCountdown(page.Site()) == Countdown::Frozen);
+		CHECK(page.Equals(kFrozen, sizeof kFrozen));
+		CHECK_EQ(page.Protection(), static_cast<DWORD>(PAGE_EXECUTE_READ)); // put back
+		CHECK(FreezeCountdown(page.Site()) == Countdown::AlreadyFrozen);
+		CHECK(page.Equals(kFrozen, sizeof kFrozen));
+	}
+	// The jmp +3 lands on the existing jmp to the epilogue: past dec/mov (3 bytes after the 2-byte jle).
+	CHECK_EQ(static_cast<int>(kCountdownFrozen[1]), 3);
+	// Another build's bytes are left alone.
+	uint8_t other[sizeof kStock];
+	memcpy(other, kStock, sizeof other);
+	other[6] = 0x90;
+	CodePage page(other, sizeof other);
+	CHECK(FreezeCountdown(page.Site()) == Countdown::Unknown);
+	CHECK(page.Equals(other, sizeof other));
+}
+
+void EnvFile() {
+	CHECK_EQ(SetEnvValue("", "SFXT_FAST_BOOT", "0"), std::string("SFXT_FAST_BOOT=0\n"));
+	CHECK_EQ(SetEnvValue("SFXT_NAME=Ryu\n", "SFXT_FAST_BOOT", "1"), std::string("SFXT_NAME=Ryu\nSFXT_FAST_BOOT=1\n"));
+	CHECK_EQ(SetEnvValue("SFXT_NAME=Ryu", "SFXT_FAST_BOOT", "1"), std::string("SFXT_NAME=Ryu\nSFXT_FAST_BOOT=1\n"));
+	// Replaced in place, CRLF kept; a later duplicate goes (the launcher's last line would win).
+	CHECK_EQ(SetEnvValue("# mine\r\nSFXT_FAST_BOOT=1\r\nSFXT_NAME=Ryu\r\nSFXT_FAST_BOOT=1\r\n", "SFXT_FAST_BOOT", "0"),
+	         std::string("# mine\r\nSFXT_FAST_BOOT=0\r\nSFXT_NAME=Ryu\r\n"));
+	CHECK_EQ(SetEnvValue("SFXT_FAST_BOOT=1", "SFXT_FAST_BOOT", "0"), std::string("SFXT_FAST_BOOT=0"));
+	// Comments, other keys with the same start and a new file with CRLF.
+	CHECK_EQ(SetEnvValue("#SFXT_FAST_BOOT=1\nSFXT_FAST_BOOTX=2\n", "SFXT_FAST_BOOT", "0"),
+	         std::string("#SFXT_FAST_BOOT=1\nSFXT_FAST_BOOTX=2\nSFXT_FAST_BOOT=0\n"));
+	CHECK_EQ(SetEnvValue("A=1\r\n", "SFXT_FAST_BOOT", "1"), std::string("A=1\r\nSFXT_FAST_BOOT=1\r\n"));
+}
+
+} // namespace
+
+int main() {
+	Setting();
+	Rows();
+	OnePress();
+	Rearms();
+	DoneDisarms();
+	Pads();
+	Devices();
+	Countdowns();
+	EnvFile();
+	std::puts("fast boot: ok");
+	return 0;
+}

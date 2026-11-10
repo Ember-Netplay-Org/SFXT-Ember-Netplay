@@ -1,0 +1,140 @@
+sidecar: SFxT Ember 1.0.0-e2e, Community build
+sidecar: multi-instance: built in
+sidecar: save xuid: online (SFXT_SAVE_XUID)
+sidecar: data dir C:\e2e\i1\data
+fastboot: on
+online: native item (xlive Ember v1)
+online: seat 1 gen 1 ina 0.0.1.2
+flow: Title Transit Next
+flow: MainMenu Transit Next
+match: test press 00000040
+e2e: director slots 2 types 0,0,1,1 local 0x2 online 1 spectator 0
+e2e: battle 1 start: members 2 machines 0,1 spectators - delay 0 netcode native
+net: native round 1 frame 10 checksum 8ddfae62
+net: native round 1 frame 20 checksum bc0a6f4c
+net: native round 1 frame 30 checksum ea353036
+net: native round 1 frame 40 checksum 185ff120
+net: native round 1 frame 50 checksum 468ab20a
+net: native round 1 frame 60 checksum 74b572f4
+net: native round 1 frame 70 checksum a2e033de
+net: native round 1 frame 80 checksum d10af4c8
+net: native round 1 frame 90 checksum ff35b5b2
+net: native round 1 frame 100 checksum 2d60769c
+net: native round 1 frame 110 checksum 5b8b3786
+net: native round 1 frame 120 checksum 89b5f870
+net: native round 1 frame 130 checksum b7e0b95a
+net: native round 1 frame 140 checksum e60b7a44
+net: native round 1 frame 150 checksum 14363b2e
+net: native round 1 frame 160 checksum 4260fc18
+net: native round 1 frame 170 checksum 708bbd02
+net: native round 1 frame 180 checksum 9eb67dec
+net: native round 1 frame 190 checksum cce13ed6
+net: native round 1 frame 200 checksum fb0bffc0
+net: native round 2 frame 10 checksum 969309ca
+net: native round 2 frame 20 checksum c4bdcab4
+net: native round 2 frame 30 checksum f2e88b9e
+net: native round 2 frame 40 checksum 21134c88
+net: native round 2 frame 50 checksum 4f3e0d72
+net: native round 2 frame 60 checksum 7d68ce5c
+net: native round 2 frame 70 checksum ab938f46
+net: native round 2 frame 80 checksum d9be5030
+net: native round 2 frame 90 checksum 07e9111a
+net: native round 2 frame 100 checksum 3613d204
+net: native round 2 frame 110 checksum 643e92ee
+net: native round 2 frame 120 checksum 926953d8
+net: native round 2 frame 130 checksum c09414c2
+net: native round 2 frame 140 checksum eebed5ac
+net: native round 2 frame 150 checksum 1ce99696
+net: native round 2 frame 160 checksum 4b145780
+net: native round 2 frame 170 checksum 793f186a
+net: native round 2 frame 180 checksum a769d954
+net: native round 2 frame 190 checksum d5949a3e
+net: native round 2 frame 200 checksum 03bf5b28
+net: native round 3 frame 10 checksum 9f466532
+net: native round 3 frame 20 checksum cd71261c
+net: native round 3 frame 30 checksum fb9be706
+net: native round 3 frame 40 checksum 29c6a7f0
+net: native round 3 frame 50 checksum 57f168da
+net: native round 3 frame 60 checksum 861c29c4
+net: native round 3 frame 70 checksum b446eaae
+net: native round 3 frame 80 checksum e271ab98
+net: native round 3 frame 90 checksum 109c6c82
+net: native round 3 frame 100 checksum 3ec72d6c
+net: native round 3 frame 110 checksum 6cf1ee56
+net: native round 3 frame 120 checksum 9b1caf40
+net: native round 3 frame 130 checksum c947702a
+net: native round 3 frame 140 checksum f7723114
+net: native round 3 frame 150 checksum 259cf1fe
+net: native round 3 frame 160 checksum 53c7b2e8
+net: native round 3 frame 170 checksum 81f273d2
+net: native round 3 frame 180 checksum b01d34bc
+net: native round 3 frame 190 checksum de47f5a6
+net: native round 3 frame 200 checksum 0c72b690
+e2e: battle 1 over: frames 2400 rounds 2-1 winner 1
+e2e: battle 1 summary {"rollbacks":0,"deepest":0,"replayed":0,"held":0,"refused":0,"finals":0,"desync":-1,"slowest_ms":16.9,"ch3_inputs":-1}
+flow: EB_Lobby Transit Next
+e2e: director slots 2 types 0,0,1,1 local 0x2 online 1 spectator 0
+e2e: battle 2 start: members 2 machines 0,1 spectators - delay 0 netcode native
+net: native round 1 frame 10 checksum e4e14072
+net: native round 1 frame 20 checksum 130c015c
+net: native round 1 frame 30 checksum 4136c246
+net: native round 1 frame 40 checksum 6f618330
+net: native round 1 frame 50 checksum 9d8c441a
+net: native round 1 frame 60 checksum cbb70504
+net: native round 1 frame 70 checksum f9e1c5ee
+net: native round 1 frame 80 checksum 280c86d8
+net: native round 1 frame 90 checksum 563747c2
+net: native round 1 frame 100 checksum 846208ac
+net: native round 1 frame 110 checksum b28cc996
+net: native round 1 frame 120 checksum e0b78a80
+net: native round 1 frame 130 checksum 0ee24b6a
+net: native round 1 frame 140 checksum 3d0d0c54
+net: native round 1 frame 150 checksum 6b37cd3e
+net: native round 1 frame 160 checksum 99628e28
+net: native round 1 frame 170 checksum c78d4f12
+net: native round 1 frame 180 checksum f5b80ffc
+net: native round 1 frame 190 checksum 23e2d0e6
+net: native round 1 frame 200 checksum 520d91d0
+net: native round 2 frame 10 checksum ed949bda
+net: native round 2 frame 20 checksum 1bbf5cc4
+net: native round 2 frame 30 checksum 49ea1dae
+net: native round 2 frame 40 checksum 7814de98
+net: native round 2 frame 50 checksum a63f9f82
+net: native round 2 frame 60 checksum d46a606c
+net: native round 2 frame 70 checksum 02952156
+net: native round 2 frame 80 checksum 30bfe240
+net: native round 2 frame 90 checksum 5eeaa32a
+net: native round 2 frame 100 checksum 8d156414
+net: native round 2 frame 110 checksum bb4024fe
+net: native round 2 frame 120 checksum e96ae5e8
+net: native round 2 frame 130 checksum 1795a6d2
+net: native round 2 frame 140 checksum 45c067bc
+net: native round 2 frame 150 checksum 73eb28a6
+net: native round 2 frame 160 checksum a215e990
+net: native round 2 frame 170 checksum d040aa7a
+net: native round 2 frame 180 checksum fe6b6b64
+net: native round 2 frame 190 checksum 2c962c4e
+net: native round 2 frame 200 checksum 5ac0ed38
+net: native round 3 frame 10 checksum f647f742
+net: native round 3 frame 20 checksum 2472b82c
+net: native round 3 frame 30 checksum 529d7916
+net: native round 3 frame 40 checksum 80c83a00
+net: native round 3 frame 50 checksum aef2faea
+net: native round 3 frame 60 checksum dd1dbbd4
+net: native round 3 frame 70 checksum 0b487cbe
+net: native round 3 frame 80 checksum 39733da8
+net: native round 3 frame 90 checksum 679dfe92
+net: native round 3 frame 100 checksum 95c8bf7c
+net: native round 3 frame 110 checksum c3f38066
+net: native round 3 frame 120 checksum f21e4150
+net: native round 3 frame 130 checksum 2049023a
+net: native round 3 frame 140 checksum 4e73c324
+net: native round 3 frame 150 checksum 7c9e840e
+net: native round 3 frame 160 checksum aac944f8
+net: native round 3 frame 170 checksum d8f405e2
+net: native round 3 frame 180 checksum 071ec6cc
+net: native round 3 frame 190 checksum 354987b6
+net: native round 3 frame 200 checksum 637448a0
+e2e: battle 2 over: frames 2400 rounds 2-1 winner 1
+e2e: battle 2 summary {"rollbacks":0,"deepest":0,"replayed":0,"held":0,"refused":0,"finals":0,"desync":-1,"slowest_ms":16.9,"ch3_inputs":-1}
+flow: EB_Lobby Transit Next

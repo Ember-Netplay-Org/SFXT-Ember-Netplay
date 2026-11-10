@@ -1,0 +1,155 @@
+#pragma once
+// SF4 Ember's own Online Play UI for SFxT (PIVOT_SF4_STYLE, clarified 2026-11-09): Ember's shell (ApplicationShell:
+// Online play, Create, Join, Public rooms, the room board with its full-width tables, Settings, the controller and
+// keyboard menus) in SFxT's red, over SFxT's room (src/sfxt/room, BUILD_PLAN I12) and the bridge. This is the glue
+// only: it fills Ember's ShellView from the room and the bridge's facts (native::Inputs) and carries the shell's
+// presses back as room asks and as the sidecar's effects (native::Effect: host, join, leave, list, public).
+// Pure but for ImGui inside the shell: the lab and the unit tests run it on made-up bridges, the overlay
+// (RoomOverlay.cxx) on the real one through RoomLink.hxx. The battle is not here: a match the room starts comes out
+// of TakeEvents for the netcode side (the game's online battle with GGPO, FLOW underneath).
+#include "../NativeRoom.hxx"
+#include "../room/RoomClient.hxx"
+
+#include <ui/ApplicationShell.hxx>
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace sfxt::ember {
+
+// The service the shell's Public rooms list under (its "trusted service"): the bridge's own `!public` list, with no
+// Ember ID behind it.
+constexpr const char* kService = "sfxt";
+// A public create's admission (the shell joins it at once): this machine hosts, then lists its room.
+constexpr const char* kCreatePublic = "sfxt:create-public";
+
+// SFxT's rules as an Ember table's, and a table's back: what SFxT has no value for keeps `current`'s.
+sf4e::room::Rules TableRules(const room::Rules& rules);
+room::Rules RoomRules(const sf4e::room::Rules& table, const room::Rules& current);
+// One machine's room as Ember's room board reads it. Member ids are bridge seats + 1 (Ember's 0 is nobody); the
+// room's one table holds the seats, P3 and P4 as the sides' partners in 2v2 (Table::partners), and the line as its
+// queue; whoever only watches watches it.
+sf4e::room::Snapshot SnapshotOf(const room::State& state, int self);
+// A room whose host has sent no state (not yet, or an Ember without the room lines): its members, nobody seated.
+sf4e::room::Snapshot PresenceOf(const native::Inputs& in, int hostSeat);
+// The bridge's public list as the shell lists it: a room of another version is locked (it cannot be joined).
+std::vector<sf4e::netplay::publicrooms::Room> PublicRoomsOf(const std::vector<ui::ListedRoom>& rooms, const std::string& version);
+// The rows of Ember's shell SFxT Ember has no use for (ShellView::hiddenRows): Home keeps Online play and Settings,
+// Online play its Create, Join and Public rooms, Create and the tables what SFxT's room plays.
+const std::vector<std::string>& HiddenRows();
+// The player's settings as SFxT's room uses them, for settings loaded from disk: what the port has no use for stays
+// off whatever was saved (chat, SF4 Ember's first-run welcome), and a room holds six (D9).
+sf4e::netplay::PlayerPreferences Ported(sf4e::netplay::PlayerPreferences preferences);
+// The delay `member` plays `match` at, as the sidecar's DELAY takes it (net::ChooseDelay's room choice: 0 Auto, else
+// frames), by the room's delay policy: Auto 0 whatever was chosen; Own its machine's own choice; Shared the highest
+// fixed choice among the match's machines (one on Auto adds no floor: the sidecar's Auto covers its own link), 0 when
+// every one is Auto. 0 for a member that plays no machine of it.
+int MatchDelay(const room::Match& match, int member);
+
+class Online {
+public:
+	// `boot` and `bootCode` are SFXT_ROOM's (instance::BootRoom), as native::Room takes them.
+	explicit Online(native::Origin boot = native::Origin::None, std::string bootCode = {});
+
+	// Once a frame, before View: the bridge's members into the room (`nowMs` any steady millisecond tick). The host
+	// starts the match once the table is full and ready, as Ember's tables start on their own.
+	void Pump(std::uint32_t nowMs, const native::Inputs& in);
+	// A line from the bridge (EmberNet_PollLine): false when it is not the room's, for the channel's other readers.
+	bool OnLine(int from, std::string_view line);
+	// The room's lines to send (EmberNet_SendLine), and what happened: a match started (every machine forces it), a
+	// result, the room closed.
+	std::vector<room::Send> TakeSends();
+	std::vector<room::Event> TakeEvents();
+	// This machine's side of the room, null outside one.
+	room::Client* Client() { return client_ ? &*client_ : nullptr; }
+	const room::Client* Client() const { return client_ ? &*client_ : nullptr; }
+
+	// The shell's view this frame.
+	const sf4e::ui::ShellView& View(const native::Inputs& in);
+	// One of the shell's presses: room asks go to the room, the rest come back for the sidecar.
+	std::vector<native::Effect> Carry(const sf4e::ui::ShellAction& action, const native::Inputs& in);
+	// One frame of the shell, between ImGui's NewFrame and Render: View, Draw, Carry. Back past Home closes Ember's
+	// UI (an effect Close); the next frame it opens on Online play again.
+	std::vector<native::Effect> Frame(sf4e::ui::ApplicationShell& shell, const native::Inputs& in);
+
+	// Unattended runs (SFXT_ROOM_AUTO_READY, the e2e harness): this machine's seat is Ready whenever the room is in its
+	// lobby, so the host starts each next match by itself.
+	void SetAutoReady(bool on) { autoReady_ = on; }
+	// SFXT_ROOM_MODE (2V2, the e2e harness's 2v2 room): a boot room (SFXT_ROOM) this machine hosts plays that mode from
+	// its start (a room the player creates takes the Create panel's rules).
+	void SetHostMode(room::Mode mode) { hostMode_ = mode; }
+	// SFXT_ROOM_MEMBERS (2V2-FIX, the e2e harness's boot rooms): the room expects seats 0..n-1 (0: no expectation). As
+	// the host, its first match waits until each of them is up on the bridge and in the room, or kSettleWaitMs after
+	// the room opened; then it starts without the missing ones and says which (TakeNotes).
+	static constexpr std::uint32_t kSettleWaitMs = 60000;
+	void SetExpectedMembers(int members) { expected_ = members; }
+	// "room: ..." lines since the last call (the settling of the room's first match), oldest first.
+	std::vector<std::string> TakeNotes() { return std::exchange(notes_, {}); }
+
+	// The player's settings as the shell last saved them (Settings, the room board's layout, the room's delay row).
+	const sf4e::netplay::PlayerPreferences& Preferences() const { return preferences_; }
+	void SetPreferences(const sf4e::netplay::PlayerPreferences& preferences) { preferences_ = preferences; }
+	// The last room code joined (Join, a public room), which Join offers again; SetLastRoom is the saved one at start.
+	const std::string& LastRoom() const { return lastCode_; }
+	void SetLastRoom(std::string code) { lastCode_ = std::move(code); }
+	// One more each time the shell changed the settings or the last room, for the sidecar's save (EmberSettings.hxx).
+	std::uint64_t SettingsRevision() const { return settingsRevision_; }
+	// Why the last save failed (empty once one is written): the shell's Settings say they were not saved.
+	void SetSettingsError(std::string error) { settingsError_ = std::move(error); }
+
+private:
+	void Open(native::Origin origin, const native::Inputs& in);
+	void AnswerIdentity(const sf4e::netplay::IdentityRequest& request);
+	void AnswerPublic(const sf4e::netplay::tournament::Command& command, const native::Inputs& in, std::vector<native::Effect>& out);
+	void CarryRoom(const sf4e::room::Action& action);
+	void Changed() { ++settingsRevision_; }
+	// The room's delay row (ApplyDelay): `selected` is Auto (AutoInputDelayChoice) or frames; a seated member's choice
+	// goes to the room at once, its ready flag kept.
+	void ApplyDelay(int selected);
+
+	native::Room lifecycle_;
+	std::optional<room::Client> client_;
+	sf4e::ui::ShellView view_;
+	sf4e::netplay::PlayerPreferences preferences_;
+	std::string lastCode_, settingsError_;
+	std::uint64_t settingsRevision_ = 0;
+	// Join offers the last room once each time its screen opens (ShellView::pendingJoinLink, not joined by itself).
+	bool joinOffered_ = false;
+	std::string joinOffer_;
+	std::uint64_t joinOffers_ = 0;
+	// Each room this machine opens is a new one to the shell (Generation::room, Snapshot::roomEpoch).
+	std::uint64_t rooms_ = 0;
+	// A public create waits for its seat to list the room.
+	bool listWhenSeated_ = false;
+	// The public list's refreshes so far: one more each time a fetch the shell asked for ends.
+	bool listPending_ = false;
+	std::uint64_t listed_ = 0;
+	// A ticket or create the public rooms panel asked for, answered on the next View.
+	std::optional<sf4e::netplay::tournament::Command> admission_;
+	// Why the last room ended for this machine (the client closed), shown until another opens.
+	std::string closed_;
+	std::uint32_t now_ = 0;
+	bool opened_ = false;
+	// This machine's seat team went to the room (SeatPick).
+	bool picked_ = false;
+	// The next Frame opens on Online play: the first, and the first after Ember's UI closed.
+	bool showOnline_ = true;
+	bool autoReady_ = false;
+	std::uint32_t readyAskedAt_ = 0;
+	room::Mode hostMode_ = room::Mode::Singles;
+	// The host: since when each other member is up on the bridge (0 not up), for the start's wait for its hello.
+	std::array<std::uint32_t, room::kMaxMembers> upSince_{};
+	// SetExpectedMembers: the room's expected members, since when this machine hosts it (0 not yet), and whether its
+	// first match is past the wait.
+	int expected_ = 0;
+	std::uint32_t hostSince_ = 0;
+	bool settled_ = false;
+	std::vector<std::string> notes_;
+	sf4e::netplay::RoomState lastRoom_ = sf4e::netplay::RoomState::Idle;
+};
+
+} // namespace sfxt::ember

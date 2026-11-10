@@ -1,8 +1,13 @@
 #include <algorithm>
 #include <array>
+#include <cstdio>
 #include <cstring>
+#include <string>
 #include <vector>
 
+#include "Hitch.hxx"
+#include "Instance.hxx"
+#include "OnlineBattleLog.hxx"
 #include "Sfxt.hxx"
 
 namespace sfxt {
@@ -261,5 +266,52 @@ uint32_t System::Checksum(const std::vector<ObjectState>& states) {
 }
 
 uint32_t System::GameplayChecksum() const { return Checksum(GameplayStates()); }
+
+bool FighterComponentRange(const void* fighter, int k, size_t& begin, size_t& end) {
+	if (!g_build || k < 0 || k >= kFighterComponents) return false;
+	const auto vftable = reinterpret_cast<uintptr_t>(Vftable(fighter));
+	if (vftable != Rebase(g_build->charaActorVftable)) return false;
+	auto it = MementoableOffsets().find(vftable);
+	if (it == MementoableOffsets().end()) return false;
+	void* mementoable = const_cast<BYTE*>(static_cast<const BYTE*>(fighter)) + it->second;
+	void** vt = Vftable(mementoable);
+	const size_t size = static_cast<size_t>(reinterpret_cast<SizeFn>(vt[0])(mementoable));
+	if (size < kFighterComponentTable + 4 * kFighterComponents) return false;
+	// The table comes from the construct alone: no record needed.
+	std::vector<BYTE> buffer(size, 0);
+	reinterpret_cast<ConstructFn>(vt[1])(mementoable, buffer.data());
+	std::array<uint32_t, kFighterComponents> table{};
+	memcpy(table.data(), &buffer[kFighterComponentTable], sizeof table);
+	reinterpret_cast<DestroyFn>(vt[2])(mementoable, buffer.data());
+	uint32_t b = 0, e = 0;
+	if (!online::ComponentSpan(table.data(), kFighterComponents, k, static_cast<uint32_t>(reinterpret_cast<uintptr_t>(buffer.data())),
+	                           static_cast<uint32_t>(size), b, e) ||
+	    b < 4)
+		return false;
+	begin = b - 4; // the hashed bytes leave out the memento's vftable
+	end = e - 4;
+	return true;
+}
+
+void WriteStateDump(const wchar_t* name, const std::vector<System::ObjectState>& states) {
+	const hitch::Timer timer(net::FramePart::Dump);
+	std::wstring path = instance::DataPath(name);
+	if (path.empty()) return;
+	// The text here, while the objects (their class names) are alive; the file on the log's thread (HITCH).
+	static const char digits[] = "0123456789abcdef";
+	std::string text;
+	for (const auto& s : states) {
+		text += ClassName(s.object);
+		text += ' ';
+		for (BYTE b : s.bytes) text += digits[b >> 4], text += digits[b & 15];
+		text += '\n';
+	}
+	PostLogJob([path = std::move(path), text = std::move(text)] {
+		if (FILE* f = _wfopen(path.c_str(), L"w")) { // text mode: CRLF on disk, as before
+			fwrite(text.data(), 1, text.size(), f);
+			fclose(f);
+		}
+	});
+}
 
 } // namespace sfxt

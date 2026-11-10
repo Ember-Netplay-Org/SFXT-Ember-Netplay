@@ -1,0 +1,33 @@
+# M1 host, the next match (BUILD_PLAN M1 "a rematch (Start x2 on one handle)"): from EB_Lobby after a battle, Ready
+# again, select, and a second XSessionStart on the same session handle (TRACE_SPEC §2.7: six Starts on one handle).
+# The game has no rematch menu online: Next after EB_Battle is the lobby (ONLINE_FLOW §2.5). Masks and `press 0x0`
+# are as in host-two.flow.
+#
+# Recorded in run 20261109-0256-m1-2pc-run2 (D:\sfxt-re\tmp\e2e-runs): after the result screen the lobby has Ready
+# under the cursor (shot lobby-after-1) and stays there until both members press it; the host's Ready was the second,
+# and `flow: EB_Lobby Transit Next` is the next sidecar line after it. The Ready below therefore does something: no
+# lobby line comes without it. The waits after a press need a line logged after that press (flows/README.md).
+
+press  0x0 x8
+press  0x40                                                       # Ready (the lobby's cursor stays on it)
+wait   sidecar 'flow: EB_Lobby '                                  3m
+wait   sidecar 'flow: EB_CharaSelect '                            30s
+press  0x0 x16
+shot   chara-select-2
+press  0x40 x4                                                    # GUESS: two characters, then their gems
+press  0x0 x8
+press  0x40
+wait   sidecar 'flow: EB_StageSelect '                            2m
+# The xlive cursor is past battle 1's Start, so this is the second one; the session was never deleted in between.
+wait   xlive  'XSessionStart -> 997'                              2m
+wait   sidecar 'e2e: battle 2 start:'                             2m
+shot   battle-2
+wait   sidecar 'e2e: battle 2 over:'                              6m
+wait   sidecar 'e2e: battle 2 summary'                            30s
+# The result screen leaves by itself (host-two.flow): no confirm.
+wait   sidecar 'flow: EB_Battle '                                 2m
+# The lobby is back at the XSessionModify after the battle's XSessionEnd (host-two.flow says why), then its intro.
+wait   xlive  'XSessionEnd ->'                                    2m
+wait   xlive  'XSessionModify flags'                              2m
+press  0x0 x16
+shot   lobby-after-2

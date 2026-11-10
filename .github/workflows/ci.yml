@@ -28,6 +28,19 @@ jobs:
         run: ./scripts/ci/submodule.ps1
       - name: Build
         run: ./scripts/build.ps1
+      # SFxT's unit and GGPO impairment tests (ctest) and the bridge's cargo tests; no game, no network.
+      - name: Test
+        run: ./scripts/test.ps1 -Label unit,ggpo
+      - name: Patch tests
+        # The Ember SFxT Patch core (made-up files) and its tooling/manifest; the integration test needs the game
+        # installs and runs by hand: scripts/patch/tests/Test-EmberPatchIntegration.ps1.
+        run: |
+          ./scripts/patch/Test-EmberPatchNative.ps1
+          Invoke-Pester scripts/patch/tests/EmberPatch.Tests.ps1 -CI
+      - name: Linux install tests
+        # install-linux.sh and steam-shortcut.py on a fake Steam tree (package DECK); a part whose tool is missing on
+        # the runner (Pillow, shellcheck, WSL) is skipped and named.
+        run: ./tests/linux/Invoke-LinuxTests.ps1
       - name: Package
         run: ./scripts/package.ps1
       - uses: actions/upload-artifact@v4

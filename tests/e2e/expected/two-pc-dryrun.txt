@@ -1,0 +1,53 @@
+artifacts.json
+i0\
+i0\bin\
+i0\bin\sfxt-bridge.exe
+i0\bin\sfxt-ember-launcher.exe
+i0\bin\sfxt.env
+    # written by scripts/e2e/Invoke-E2e.ps1: two-pc/clean instance 0
+    SFXT_DATA_DIR=<run>\i0\data
+    SFXT_BRIDGE_LOG=1
+    SFXT_INSTANCE=0
+    SFXT_NAME=E2E-0
+    SFXT_BRIDGE_PORT=17000
+    SFXT_ROOM_MEMBERS=2
+    SFXT_ROOM=host
+    SFXT_SHORT_SERVICE=http://127.0.0.1:9/s/v1/
+    SFXT_BOT=1
+    SFXT_DOCUMENTS=instance
+    SFXT_FAST_BOOT=1
+    SFXT_NATIVE_ONLINE=1
+    SFXT_PRESS=1
+    SFXT_SAVE_XUID=offline
+    SFXT_XLIVE=ember
+i0\bin\SfxtSidecar.dll
+i0\bin\xlive.dll
+i0\data\
+i1\
+i1\bin\
+i1\bin\sfxt-bridge.exe
+i1\bin\sfxt-ember-launcher.exe
+i1\bin\sfxt.env
+    # written by scripts/e2e/Invoke-E2e.ps1: two-pc/clean instance 1
+    SFXT_DATA_DIR=E:\GAMES\sfxt-bin\e2e\20260101-000000-two-pc\i1\data
+    SFXT_BRIDGE_LOG=1
+    SFXT_INSTANCE=1
+    SFXT_NAME=E2E-1
+    SFXT_BRIDGE_PORT=17100
+    SFXT_ROOM_MEMBERS=2
+    SFXT_ROOM=join:${ticket}
+    SFXT_SHORT_SERVICE=http://127.0.0.1:9/s/v1/
+    SFXT_BOT=1
+    SFXT_DOCUMENTS=instance
+    SFXT_FAST_BOOT=1
+    SFXT_NATIVE_ONLINE=1
+    SFXT_PRESS=1
+    SFXT_SAVE_XUID=offline
+    SFXT_XLIVE=ember
+i1\bin\SfxtSidecar.dll
+i1\bin\xlive.dll
+i1\data\
+plan.json
+battles: 2
+locks: testpc: D:\sfxt-re\tmp\testpc.lock, D:\sfxt-re\tmp\testpc-a.lock, D:\sfxt-re\tmp\testpc-b.lock
+i1: on testpc (fraccie@192.168.0.189) in E:\GAMES\sfxt-bin\e2e\20260101-000000-two-pc\i1, bin E:\GAMES\sfxt-bin\e2e\bin\i1, game E:\GAMES\sfxt-bin\game, lock D:\sfxt-re\tmp\testpc.lock
