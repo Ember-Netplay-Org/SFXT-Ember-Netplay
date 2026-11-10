@@ -1,5 +1,5 @@
 name: Release
-# A tag v<x.y.z> on the commit to release (SFXT_VERSION in CMakeLists.txt must be x.y.z): built, packed with the setup
+# A tag v<x.y.z>[-beta.<n>] on the commit to release (SFXT_VERSION and SFXT_PRERELEASE in CMakeLists.txt must match): built, packed with the setup
 # and published as a draft prerelease in the public downloads repository FRaccie/SFXT-Ember by
 # scripts/github-release.ps1, to look over and publish by hand.
 on:
@@ -29,6 +29,8 @@ jobs:
       - name: Tag and version agree
         run: |
           $version = (Select-String CMakeLists.txt -Pattern 'set\(SFXT_VERSION "([0-9.]+)"\)').Matches[0].Groups[1].Value
+          $pre = (Select-String CMakeLists.txt -Pattern 'set\(SFXT_PRERELEASE "([0-9A-Za-z.]*)"\)').Matches[0].Groups[1].Value
+          if ($pre) { $version = "$version-$pre" }
           if ('${{ github.ref_name }}' -ne "v$version") { throw "tag ${{ github.ref_name }} but CMakeLists.txt says $version" }
       - name: Build
         run: ./scripts/build.ps1

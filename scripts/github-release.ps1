@@ -13,13 +13,19 @@ $root = Split-Path $PSScriptRoot -Parent
 $versionFile = "$root\out\sfxt\generated\version.txt"
 $version = if (Test-Path $versionFile) { (Get-Content $versionFile -Raw).Trim() } else { (Select-String -Path "$root\CMakeLists.txt" -Pattern 'set\(SFXT_VERSION "([0-9.]+)"').Matches[0].Groups[1].Value }
 $name = "sfxt-ember-$version"
+# A beta is "Beta <n>" (SFXT_PRERELEASE beta.<n>, one up per bugfix release until 1.0.0 is stable); anything else a test build.
+$what = if ($version -match '^\d+\.\d+\.\d+-beta\.(\d+)$') { "Beta $($Matches[1]) ($version)" } else { "Test build $version" }
+$title = if ($what -like 'Beta *') { "SFxT Ember $what" } else { $what }
+# The version's release notes (docs\release\<version>.md), when there are any, go first.
+$notesFile = "$root\docs\release\$version.md"
+if (-not $Notes -and (Test-Path $notesFile)) { $Notes = Get-Content $notesFile -Raw }
 $files = "$root\dist\$name.zip", "$root\dist\$name-setup.exe", "$root\dist\$name-SHA256SUMS.txt",
     "$root\scripts\linux\install-linux.sh", "$root\scripts\linux\steam-shortcut.py", "$root\scripts\linux\install-sfxt-ember.desktop"
 foreach ($f in $files) { if (-not (Test-Path $f)) { throw "missing ${f}: run scripts\package.ps1 -Installer" } }
 if (git -C $root status --porcelain) { throw 'uncommitted changes: commit before releasing' }
 
 $body = @"
-Test build $version of SFxT Ember Netplay. It can crash or desync; crash reports are sent automatically
+$what of SFxT Ember Netplay. It can crash or desync; crash reports are sent automatically
 (an empty sfxt-ember-no-reports.txt in %APPDATA%\sfxt turns them off).
 
 Install: run the setup, or extract the zip into a folder of your own (not the game's) and start
@@ -31,7 +37,7 @@ in the zip.
 
 $Notes
 "@
-$ghArgs = @("v$version") + $files + @('--title', "Test build $version", '--notes', $body, '--prerelease')
+$ghArgs = @("v$version") + $files + @('--title', $title, '--notes', $body, '--prerelease')
 if ($Repo) { $ghArgs += @('--repo', $Repo) } else { $ghArgs += @('--target', (git -C $root rev-parse HEAD)) }
 if ($Draft) { $ghArgs += '--draft' }
 gh release create @ghArgs
