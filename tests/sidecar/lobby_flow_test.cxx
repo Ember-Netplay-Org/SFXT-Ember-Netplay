@@ -308,9 +308,13 @@ void MainMenuPadStages() {
 void Budgets() {
 	Flow seat;
 	seat.Arm(Role::Host, 100);
-	seat.Tick(100 + kSeatMs);
+	seat.Tick(100 + 3 * kSeatMs); // still booting: no main menu yet, no deadline
 	CHECK(seat.stage() == Stage::WaitSeat);
-	seat.Tick(101 + kSeatMs);
+	seat.Tick(100 + 3 * kSeatMs);
+	CHECK_EQ(seat.MainMenuFrame(false, false, false, Cursor::Arcade), 0u); // the first main menu frame starts it
+	seat.Tick(100 + 4 * kSeatMs);
+	CHECK(seat.stage() == Stage::WaitSeat);
+	seat.Tick(101 + 4 * kSeatMs);
 	CHECK(seat.stage() == Stage::GaveUp);
 	CHECK(HasNote(seat.TakeNotes(), "gave up at waiting for a seat"));
 

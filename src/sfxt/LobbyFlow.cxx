@@ -64,7 +64,7 @@ void Flow::Arm(Role role, uint32_t now) {
 	role_ = role;
 	armedAt_ = now;
 	presses_.clear();
-	planned_ = unknownNoted_ = waitNoted_ = waitReadyNoted_ = menuReadySeen_ = false;
+	planned_ = unknownNoted_ = waitNoted_ = waitReadyNoted_ = menuReadySeen_ = mainMenuSeen_ = false;
 	gap_ = kPressGapFrames - 1;
 	confirmWait_ = -1;
 	confirmsLeft_ = kConfirmTries;
@@ -98,6 +98,12 @@ void Flow::GiveUp(uint32_t now, std::string why) {
 }
 
 uint32_t Flow::MainMenuFrame(bool seated, bool menuReady, bool overlayOpen, Cursor cursor) {
+	// The seat's budget counts from the first main menu frame: a slow boot (four games on one PC: 61.6 s to the main
+	// menu in test PC run 20261109-2340-room-battle r9) is not the seat's wait.
+	if (stage_ == Stage::WaitSeat && !mainMenuSeen_) {
+		mainMenuSeen_ = true;
+		stageAt_ = now_;
+	}
 	if (stage_ == Stage::WaitSeat && seated) Go(Stage::MainMenu, now_, "lobby: seated; closing the room for the lobby");
 	if (stage_ != Stage::MainMenu || overlayOpen || !menuReady) return 0;
 	if (!menuReadySeen_) {
@@ -229,7 +235,7 @@ void Flow::Tick(uint32_t now) {
 	now_ = now;
 	uint32_t budget = 0;
 	switch (stage_) {
-	case Stage::WaitSeat: budget = kSeatMs; break;
+	case Stage::WaitSeat: budget = mainMenuSeen_ ? kSeatMs : 0; break;
 	// Not before the main menu takes input (the title, the save, the notices; one may wait for the player), and not on a
 	// player's own pick.
 	case Stage::MainMenu: budget = unknownNoted_ || !menuReadySeen_ ? 0 : kMainMenuMs; break;

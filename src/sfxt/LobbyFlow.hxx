@@ -86,6 +86,7 @@ constexpr int kConfirmTries = 2;
 constexpr int kSettlePolls = 60;        // ONLINE BATTLE slides in before it takes Create or Search
 constexpr int kResultSettlePolls = 10;  // the results list is drawn before the join
 // kMainMenuMs counts from the main menu's first ready frame (MainMenuFrame).
+// kSeatMs counts from the first main menu frame (the boot before it is not the seat's wait).
 constexpr uint32_t kSeatMs = 60000, kMainMenuMs = 30000, kNetworkMs = 15000, kHostMenuMs = 20000, kGuestMenuMs = 180000,
                    kIssuedMs = 30000, kJoiningMs = 30000;
 
@@ -145,7 +146,7 @@ private:
 	uint32_t lobbyAt_ = 0;
 	// MainMenu: the presses still to make (front first), frames since the last one, Confirms left.
 	std::vector<uint32_t> presses_;
-	bool planned_ = false, unknownNoted_ = false, menuReadySeen_ = false;
+	bool planned_ = false, unknownNoted_ = false, menuReadySeen_ = false, mainMenuSeen_ = false;
 	int gap_ = 0, confirmWait_ = -1, confirmsLeft_ = 0;
 	int settle_ = 0;
 	std::vector<std::string> notes_;
