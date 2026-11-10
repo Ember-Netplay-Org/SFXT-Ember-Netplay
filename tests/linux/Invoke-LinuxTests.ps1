@@ -1,5 +1,5 @@
 param(
-    [switch]$RequireAll   # fail, rather than skip, when Pillow, shellcheck or a Linux shell (WSL) is missing
+    [switch]$RequireAll   # fail, rather than skip, when Python, Pillow, shellcheck or a Linux shell (WSL) is missing
 )
 # Tests for the Linux/Steam Deck install (package DECK), no game and no Steam needed:
 #   1. tests/linux/test_steam_shortcut.py: the Python scripts compile; the VDF models and every Steam file edit, on
@@ -10,7 +10,9 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $python = (Get-Command python3, python -ErrorAction SilentlyContinue | Select-Object -First 1).Source
-if (-not $python) { throw 'python is needed' }
+# Windows' Store stub (WindowsApps\python.exe) is on PATH without a Python behind it: only a Python that runs counts.
+if ($python) { & $python -c 'import sys' 2>$null; if ($LASTEXITCODE) { $python = $null } }
+if (-not $python -and $RequireAll) { throw 'python is needed' }
 $failed = [System.Collections.Generic.List[string]]::new()
 $skipped = [System.Collections.Generic.List[string]]::new()
 
