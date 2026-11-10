@@ -18,9 +18,6 @@
 namespace xlive::api {
 namespace {
 
-// XInviteGetAcceptedInfo's answer while there is no invite path: what the compat stub returned (XLIVE_API §4).
-constexpr DWORD kNoAcceptedInvite = ERROR_INVALID_FUNCTION;   // 1
-
 bool IsPrivilegeGranted(DWORD privilege) {
 	return privilege == kPrivilegeMultiplayerSessions || privilege == kPrivilegeCommunications ||
 		privilege == kPrivilegeCommunicationsFriendsOnly;
@@ -148,12 +145,7 @@ DWORD XUserEstimateRankForRating(DWORD dwNumRatingLookups, const XUSER_RANK_REQU
 	return ret;
 }
 
-DWORD XInviteGetAcceptedInfo(DWORD dwUserIndex, XINVITE_INFO* pInfo) {
-	(void)pInfo;
-	// No invite is ever accepted until the INV package queues XN_LIVE_INVITE_ACCEPTED (XLIVE_API §9).
-	if (SessionModule* m = CurrentSessions()) m->log().Printf("XInviteGetAcceptedInfo %u -> %u", dwUserIndex, kNoAcceptedInvite);
-	return kNoAcceptedInvite;
-}
+// XInviteGetAcceptedInfo is the room host's invite's (Invite.cxx, HOOKS).
 
 HANDLE XNotifyCreateListener(ULONGLONG qwAreas) {
 	SessionModule* m = CurrentSessions();
