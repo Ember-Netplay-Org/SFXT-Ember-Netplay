@@ -171,6 +171,13 @@ void RoomBattle::Tick(std::uint32_t nowMs) {
 	if (!match_ || (stage_ != Stage::Waiting && stage_ != Stage::Readied) || Role() != BattleRole::Fighter) return;
 	if (nowMs - takenAt_ < kBattleWaitMs) return;
 	stage_ = Stage::Done;
+	// Log only (the report's why is unchanged): the members that never said `lobby here`, e.g. a mixed build (I8).
+	std::string missing;
+	for (int member : Members()) {
+		const bool in = member == self_ ? lobbyOpen_ : member >= 0 && member < kMaxMembers && here_[member];
+		if (!in) missing += (missing.empty() ? "" : ",") + std::to_string(member);
+	}
+	Note("room: match " + Id(match_->id) + ": no battle; not in the game's lobby: " + (missing.empty() ? "none (all were)" : "seat " + missing));
 	Report(Outcome::Failed, kWhyNoBattle);
 }
 
