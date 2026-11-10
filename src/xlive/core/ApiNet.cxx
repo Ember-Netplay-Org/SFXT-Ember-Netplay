@@ -38,7 +38,7 @@ DWORD XNetGetTitleXnAddr(XNADDR* pxna) {
 	Net* net = CurrentNet();
 	if (!pxna) return kXnAddrPending;
 	if (!net) {
-		*pxna = XNADDR{};   // pending: no address (Net::TitleXnAddr)
+		*pxna = XNADDR{};   // pending, before XD made the context: no identity yet
 		return kXnAddrPending;
 	}
 	return net->TitleXnAddr(*pxna);

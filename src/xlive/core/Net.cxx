@@ -55,9 +55,11 @@ INT Net::Cleanup() {
 DWORD Net::TitleXnAddr(XNADDR& out) {
 	std::optional<MemberRecord> self = context_.members.Self();
 	DWORD flags = kXnAddrPending;
-	// BETA3: pending writes a zeroed XNADDR (as real XNet's XNET_GET_XNADDR_PENDING leaves no address), never the caller's
-	// stale bytes.
-	out = XNADDR{};
+	// BETA3: before the seat, still PENDING (the game's LocalPeer_XLive, C 0x7C5270, asks again each tick and takes the
+	// seat's address once there is one), with this machine's identity XNADDR written: the game's session also reads it
+	// once at boot and keeps it in its own member record (C 0x7B92A0, result not checked), which the host sends each guest
+	// (C 0x7B49E0). Players boot before any room, so that record must still resolve once the room exists (XnAddrToInAddr).
+	out = IdentityXnAddr(context_.id.xuid);
 	if (self) {
 		out = self->xnaddr;
 		flags = kTitleXnAddrFlags;
@@ -74,6 +76,16 @@ INT Net::XnAddrToInAddr(const XNADDR& xnaddr, IN_ADDR& out) {
 	std::optional<MemberRecord> m = context_.members.ByXnAddr(xnaddr);
 	char quad[kInAddrStringSize];
 	FormatInAddr(xnaddr.ina, quad, sizeof quad);
+	// BETA3: an identity XNADDR (one read before the seat) names a member by its XUID.
+	if (!m)
+		if (const std::optional<uint64_t> xuid = DecodeIdentityXnAddr(xnaddr)) {
+			m = context_.members.ByXuid(*xuid);
+			if (m) {
+				out = m->ina;
+				context_.log.Printf("XNetXnAddrToInAddr %s (xuid 0x%016llx) -> 0", quad, static_cast<unsigned long long>(*xuid));
+				return 0;
+			}
+		}
 	if (!m) {
 		context_.log.Printf("XNetXnAddrToInAddr %s -> %d", quad, WSAEINVAL);
 		return WSAEINVAL;
