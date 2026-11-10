@@ -338,6 +338,66 @@ void SlotSides() {
 	CHECK(r.Now().last->outcome == Outcome::Side1);
 }
 
+// 2V2: four humans, P1 and P3 against P2 and P4. The game's lobby is paired as the room's slots (LobbySeatsOf), each
+// machine plays one slot (the director's slots in the stage select's order, C 0xAA5240), the four fighters press Ready,
+// the battle's winning side maps back to the room's team (both of its members win), the game's sides may be swapped,
+// and a battle whose sides split the room's teams fails.
+void TwoVersusTwo() {
+	Room r(4);
+	Rules rules = r.Now().rules;
+	rules.mode = Mode::Pairs;
+	r[0].SetRules(rules);
+	r[3].SetPick({{"HUG", 0, 0}, {"ROL", 0, 0}}); // side 2's points differ (P2 seat 1 KAZ, P4 seat 3 HUG)
+	r.Run();
+	r.ReadyAndStart();
+	const Match m = *r.Glue(2).Current();
+	CHECK(m.rules.mode == Mode::Pairs);
+	CHECK((LobbySeatsOf(m) == std::array<int, kSlots>{0, 2, 1, 3}));
+	CHECK((Fighters(m) == std::vector<int>{0, 1, 2, 3}));
+	CHECK(m.spectators.empty());
+	CHECK_EQ(m.machines.size(), std::size_t(4));
+	CHECK(m.machines[0].member == 0 && m.machines[0].mask == 0x1);
+	CHECK(m.machines[1].member == 2 && m.machines[1].mask == 0x2);
+	CHECK(m.machines[2].member == 1 && m.machines[2].mask == 0x4);
+	CHECK(m.machines[3].member == 3 && m.machines[3].mask == 0x8);
+	for (int seat = 0; seat < 4; ++seat) CHECK_EQ(r.Glue(seat).OwnPicks().size(), std::size_t(1)); // each plays its point
+	CHECK(r.Glue(3).OwnPicks()[0].chara == "HUG");
+	CHECK((r.AllInLobby() == std::vector<int>{0, 1, 2, 3}));
+	// The room's slots are the game's: its side 1 (slots 2-3) wins, the room's P2 and P4 win.
+	r.Battle(1, {{0, 0x1}, {2, 0x2}, {1, 0x4}, {3, 0x8}}, 1);
+	CHECK(r.Now().last && r.Now().last->outcome == Outcome::Side2);
+	CHECK((r.Now().last->winners == std::vector<int>{1, 3}));
+	CHECK(r.Now().Find(3)->wins == 1 && r.Now().Find(2)->losses == 1);
+	// Winner stays: P2 and P4 keep their seats, P1 and P3 go to the line and sit again (nobody else waits).
+	CHECK_EQ(r.Now().table.seats[1], 1);
+	CHECK_EQ(r.Now().table.seats[3], 3);
+	r.ReadyAndStart();
+	const Match second = *r.Glue(0).Current();
+	CHECK_EQ(second.id, 2u);
+	CHECK((LobbySeatsOf(second) == std::array<int, kSlots>{0, 2, 1, 3}));
+	r.AllInLobby();
+	// The game put the room's side 2 on its side 0 this time: its side 0 winning is the room's side 2 again.
+	r.Battle(2, {{1, 0x1}, {3, 0x2}, {0, 0x4}, {2, 0x8}}, 0);
+	CHECK(r.Now().last->outcome == Outcome::Side2);
+	CHECK((r.Now().last->winners == std::vector<int>{1, 3}));
+	// The game split the teams (P1 with P2 on one side): the match fails, it counts for no one.
+	r.ReadyAndStart();
+	r.AllInLobby();
+	for (int seat = 0; seat < 4; ++seat) r.Glue(seat).OnBattlePlan(3, {{0, 0x1}, {1, 0x2}, {2, 0x4}, {3, 0x8}});
+	const std::optional<BattleReport> split = r.Glue(0).TakeReport();
+	CHECK(split && split->outcome == Outcome::Failed && split->why == kWhyOtherTeams);
+	r.ReportAll();
+	CHECK(r.Now().last->outcome == Outcome::Failed);
+	CHECK_EQ(r.Now().Find(1)->wins, 2);
+}
+
+void LobbySeatsOfSingles() {
+	Room r(3);
+	r.ReadyAndStart();
+	const Match m = *r.Glue(2).Current();
+	CHECK((LobbySeatsOf(m) == std::array<int, kSlots>{0, kNoMember, 1, kNoMember}));
+}
+
 void DrawAndUnknownSide() {
 	Room r(2);
 	r.ReadyAndStart();
@@ -365,6 +425,8 @@ int main() {
 	ReadyHeldUntilTheBattle();
 	DrawAndUnknownSide();
 	SlotSides();
+	TwoVersusTwo();
+	LobbySeatsOfSingles();
 	std::puts("room battle: ok");
 	return 0;
 }

@@ -88,6 +88,55 @@ flag 0x20 in any scene but Boot*, Advertise*, SignOut, SaveError and FileError. 
 NetworkMode ever ran): the code checks only busy, the team rule and state 0 (D); that it succeeds at run time is a
 **guess** until the test PC runs it.
 
+## 2V2: the room pairs the Endless lobby, team formation, the four-slot sides (2026-11-10, static only, nothing run)
+
+Build: **Community Fix v1.1 `SFTK.exe` fc1d9604 (C)** only; the Steam column of `OnlineBuild` is 0 for every 2V2 field.
+Database: the private copy `D:\sfxt-re\tmp\ida-online\twov2-fix11.i64` (copied from `fix11.i64`; scripts `q.py`,
+`rets.py` and the batches `c*.txt` with their dumps `o*.txt` in `D:\sfxt-re\tmp\ida-online\twov2\`); the stage select's
+Hex-Rays is from `lobby\fix_ob.txt` (LOBBY_HOOKS' range dump of the same build). Ver as in "HOOKS" (**D** Hex-Rays,
+**A** disassembly, **R** vftable by RTTI name in the database, **X** xref chain); a **guess** is marked so.
+
+| `OnlineBuild` field | C | What | Ver | Excerpt / how |
+|---|---|---|---|---|
+| `queueFill` | 0xBAD270 | the lobby host's queue fill: ecx = the lobby model's queue (model+0x7F0, `{begin, end}` of 24-byte records), the matchup u32[4] pushed; `retn`, every caller `add esp, 4` | D, A, X | `if (v7[4]) v7 += 6; else { v8 = *v7; v9 = v7[1]; v7 += 6; if (v9 != -1) { ++v5; v10 = v9; v7 += 6; } ++v12; *v13 = v8; v13[1] = v10; }` for the first two units; returns 1 when the matchup changed. Callers: EndlessBattle RootEvent's SessionListener (vftable 0xE104E4) slots 5 0xA9B2E0 (msg 0, a member joined), 6 0xA9C510, 13 0xA9AA10 (msg 7, a requeue), 15 0xA9A960 (msg 9, a team formed), 16 0xA9A880, and 0xA7A6F0 (another root, +0x104); each `mov ecx, [root+360h]; add ecx, 7F0h; push root+0E8h; call; add esp, 4`, then on the host `ADC880(edi = *(root+0x360), &root+0xE8)` = ch05 msg 12 to all (flags 7) |
+| (start check) | 0xBAD380 | usercall eax = the matchup: each side has a player, every listed player exists (`session->vf11`) and is Ready (`player->vf7`) | D | called only by the lobby's idle task 0xAAA3F0 on the host, before `ADC880` and the ch06 start |
+| `lobbyModel` | 0x42A400 | the lobby model from the event: thiscall LobbyEvent (`add ecx, 8F0h`, a weak_ptr), the out shared_ptr pushed; `retn 4`; the caller releases the out (0x412D90) | A, D | `lea eax, [ebp-1Ch]; push eax; add ecx, 8F0h; call 0x49B1B0` (lock); Form Team calls it with `ecx = listener - 0x84` (0xAA9016) |
+| `requeue` | 0xADCB70 | that player to the back of the queue: usercall edi = the model, &id pushed; `retn 4`; sends ch05 msg 7 (0xB59A60) to all (flags 7), handled by 0xADC3D0 (`sub_415560(this+508)`, listener slot 13) | D, A, X | the Ready countdown 0xAA89D7 (`push ebx; mov edi, eax; call`) and the battle's loser 0xA9A85C (`mov edi, [eax+360h]; push esi; call`) |
+| `formTeam` | 0xAA8F30 | the lobby menu's Form Team: LobbyEvent IListener (vftable 0xE0F9F8) slot 10, thiscall listener (LobbyEvent+0x84), the partner's id; `retn 4`; returns 1 when sent | D, A, R | refuses unless the asker is in the matchup (+0x8E0) with its side alone, the target is not in it, and the target's record has no partner, is not busy and is in the lobby (`v10[1] != -1 \|\| v10[4] \|\| v10[3] != 1`); then `ADD510(model, &own, &target)` (ch05 msg 8 to the host, flags 0), NOB_0207 (1028) with its handle at +0x2C (LobbyEvent+0xB0), the target at +0x34 (LobbyEvent+0xB8), task 0xAA7FD0 (its cancel) |
+| `messageBoxPress` | 0x9DDA90 | a message box button: stdcall(window, button); `retn 8` | D, A | the box's pad poll (MessageBoxWindow vf5 0x9DFBC0, state +0x48 == 3) calls it with 0, 1, 2, 3 for the pad bits 1, 2, 0x40, 0x80: Confirm is 2 (`if (sub_B8EE80(64, -16)) sub_9DDA90(this, 2)`; `push 0; push edi; call` at 0x9DFC0F) |
+| `messageBoxVftable` | 0xE1E3F4 | MessageBoxWindow | R | `??_7MessageBoxWindow@SFTK@XG@@6B@`, slot 5 = 0x9DFBC0 |
+
+The request on the asked machine (D): the LobbyEvent SessionListener (vftable 0xE0FA44) slot 14 0xAACA40 `(asker*,
+target*)` shows it (the ch05 msg 8 handler 0xADDC20 re-sends the request from the host, flags 6; which notifier calls
+slot 14 was not traced, **guess**: the request's arrival): when the local player is the target and LobbyEvent+0xB8 is -1 it sets +0xB8 = the asker, opens `ID_DLG_NOB_0209`
+(type 2057 = 0x809, Yes/No with the asker's name), keeps its handle at +0xB0 and runs task 0xAA9EC0, which waits for the
+box's result (window +0x50, -1 none): 0 (Yes) answers `ADD480(model, &own, &asker)` (ch05 msg 9 to the host), anything
+else `&-1` (a refusal); then +0xB8 = -1. The host's msg 9 handler 0xADDAC0 re-sends it to the others (`ADCA50(..., 0)`,
+flags 6) and every machine sets both records' partner (+4), clears the pending (+8), gives both a team number (+0x14,
+0xADBE60: the lowest of 0..2 unused) and moves one record beside the other (0x4155D0), then the listener's slot 15
+(0xA9A960) runs the queue fill. The asker's answer handler 0xAA81D0 sets +0xB8 = -1 and closes NOB_0207 (accepted) or opens
+`ID_DLG_NOB_0208` (258, OK; refused) with its handle at +0xB0. Yes is the box's default button: **guess** from the other
+Yes/No boxes (SRG_0102 answered by Confirm in the runs).
+
+The records (model+0x7F0, 24 bytes; D in 0xBAD270, 0xAA8500, 0xAA8F30, 0xADDAC0, 0xADD970): +0 player id (the id
+Session vf11 finds, Player_XLive +4 = its vf0 0x5873C0 `return this + 4`), +4 partner (-1), +8 pending team request
+(-1), +0xC phase (0 entering, 1 in the lobby, 2 leaving: 0xADD2E0), +0x10 busy (the fill passes it by), +0x14 team
+number (-1). LobbyEvent: +0x84 IListener, +0xB0 the team box's handle, +0xB8 the player of the running request, +0x8E0 the
+matchup (the host's, by msg 12), +0x8F0 the model's weak_ptr.
+
+**The four-slot sides** (D, `lobby\fix_ob.txt`): the host's stage select 0xAA5240 walks the matchup side by side
+(`v27 = this + 556`, two slots each) and gives each listed player the next Battle::Setting player record (96 bytes,
+`*(v37 + v15 + 60) = ...; v15 += 96`); a side with one player skips a record only when its team flag (`v22[1]`, the
+SendTeamInfo data at +0x8C4) or the Setting's +0x18 is set (pair play). So 1v1 has records 0 (side 1) and 1 (side 2),
+the online battle's two slots the runs saw (bslots 1 and 2), and four humans have 0..3 = side 1 point, partner, side 2
+point, partner: side = slot / 2 (`room::SideOfSlot`). That the director's slot i is Setting record i is from BATTLE_INPUT
+§1 (the slot count is the Request's player vector) and the 1v1 runs; for four, a **guess** until testpc-4-2v2.
+
+**The queue rule** (U8, D): the fill pairs the first two units; the battle's loser goes to the back (0xA9A790: the side
+`!= winner` through `ADCB70`); the Ready countdown (0xAA8810, host) runs only while one matched side is not Ready, a
+player outside the matchup waits and no matched record has a request pending, and at 1500 frames requeues the not-Ready
+side. The 2V2 override replaces the fill's result on the room's host; nothing else reads the queue order.
+
 ## U4: the computer rank (encoding, storage, pre-seed)
 
 All of the following was read in Hex-Rays on Steam (with names) and confirmed on Community.

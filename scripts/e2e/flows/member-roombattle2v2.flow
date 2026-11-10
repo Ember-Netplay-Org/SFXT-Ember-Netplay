@@ -1,0 +1,41 @@
+# Every member of a 2v2 room on the test PC (scenario testpc-4-2v2, the hub there; 2V2): four humans, the room host's
+# table is 2v2 (SFXT_ROOM_MODE=2v2), seats 0 and 2 (P1, P3) against 1 and 3 (P2, P4). No presses at all: the direct
+# calls take all four to the room host's Endless lobby, the room's host pairs the lobby as the room says (its queue
+# fill takes the room's matchup), each side's point forms its team with the room's partner (Form Team, and the
+# partner's Confirm on the request), and once the lobby's matchup is the two teams the four press its Ready. The game's
+# team battle runs on GGPO across the four machines, one slot each (director slots 4), its winning side goes back to the
+# room as a team, and a second match follows (winner stays: with nobody waiting the same four sit again).
+#
+# The room's own lines may come before or after the walk's and the battle's, so they are expected (any order).
+
+wait   sidecar 'fastboot: main menu after'                         90s
+expect sidecar 'online: seat \d+ gen \d+ ina'                      120s
+expect sidecar 'lobby: armed as (host|guest): .*\(entry (hooks|flow)\)' 60s
+expect sidecar 'room: SFXT_ROOM_AUTO_READY'                        60s
+expect sidecar 'room: curtain up'                                  3m
+shot   curtain-walk
+expect sidecar 'lobby: in the Endless lobby as (host|guest)'       5m
+# The host waits for every member's hello: the first match has all four in it, nobody left out.
+expect sidecar 'room: match 1 starts \(2v2, 4 machines, 0 watching\)' 6m
+expect sidecar 'room: match 1 is the next online battle: fighters 0,2,1,3' 6m
+expect sidecar 'lobby: pairing: this machine is player [0-9a-f]{8} in the lobby''s session' 6m
+expect sidecar 'lobby: pairing: the room''s match is 2v2 seats 0\+2 vs 1\+3' 6m
+# Both teams formed in the game's lobby: every fighter's Ready waits for them.
+expect sidecar 'lobby: pairing: the lobby''s matchup .* is the room''s two teams: Ready' 6m
+shot   curtain-lobby-1
+# Match 1: the team battle, four machines, one slot each.
+wait   sidecar 'e2e: director slots 4 '                           8m
+wait   sidecar 'e2e: battle 1 start: members 4 machines'          8m
+shot   battle-1
+wait   sidecar 'e2e: battle 1 over:'                              8m
+wait   sidecar 'e2e: battle 1 summary'                            30s
+expect sidecar 'room: match 1 over: (side1|side2|draw)'         4m
+expect sidecar 'room: match 2 is the next online battle: fighters 0,2,1,3' 4m
+shot   curtain-lobby-2
+
+# Match 2: the same four, the teams kept from match 1 (or formed again).
+wait   sidecar 'e2e: battle 2 start: members 4 machines'          8m
+shot   battle-2
+wait   sidecar 'e2e: battle 2 over:'                              8m
+wait   sidecar 'e2e: battle 2 summary'                            30s
+expect sidecar 'room: match 2 over: (side1|side2|draw)'         4m
