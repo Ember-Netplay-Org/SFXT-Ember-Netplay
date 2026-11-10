@@ -58,11 +58,22 @@ namespace {
 // its IListener vf14 0xAB0410, which decides the slot under the cursor through 0xAB0380 (usercall, edi the slot, the
 // event pushed); the test PC run 20261109-2340-room-battle r1 never reached vf6 (the timer picked every slot). Static
 // only. Steam: 0.
+// The direct lobby entry's columns (HOOKS, 2026-11-10), Community only, static: Hex-Rays and disassembly in a fix11.i64
+// copy (D:\sfxt-re\tmp\ida-online\hooks-fix11.i64, scripts and dumps beside it; LOBBY_HOOKS.md) and vftables by RTTI
+// (flow\fix11_rtti.json); ADDRESSES.md "HOOKS" has each one with its excerpt. The root: the flow manager's +0xC (copied
+// from +4 by C 0xAF6310, read by the getter 0xBC5560), checked by ProdGameRoot's vftable; its abort 0xBA7B70 and Launch
+// 0xBA7C50 as App_InviteAccepted (0xB36320) calls them, whose out it releases with 0x412D90 (eax = &out); a row lookup
+// miss returns 0x132E360 (the launch has aborted its child by then). Game_XLive's vftable slots 0/2/6 are 0x5395D0
+// (`this[6]`), 0x7BC340 and 0x7BAAA0; Partner_XLive's vf10 is 0x7B8810; Session_XLive's vf12 0x539ED0, vf26 0x7BFC60,
+// Player_XLive's (vftable 0xE41C9C) vf7 0x537940 (`(this[3] >> 1) & 1`). The criteria's fighter index: 0xA864D0 finds the create
+// settings' +0x10 string among the table's 55 codes (0x412EB0, from RYU). Steam: 0.
 constexpr OnlineBuild kOnlineBuilds[] = {
 	{"Steam", 0x56CB04, 0x56CB09, 0x7FE4F9, 0xE3EFEC, 0x828230, 0x8287F0, 0x827900, 0x11C7814, 0x9FBFD0, 0x9FC83F, 0x9E4C60, 0x7CE650,
-	 0x7A5C90, 0, 0, 0, 0, 0x11CD638, 0xE4047C, 0xE4AB44, 0xE3F32C, 0x4168A0, 0x9F7190, 0, 0, 0, 0, 0},
+	 0x7A5C90, 0, 0, 0, 0, 0x11CD638, 0xE4047C, 0xE4AB44, 0xE3F32C, 0x4168A0, 0x9F7190, 0, 0, 0, 0, 0,
+	 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
 	{"Community Fix v1.1", 0x56C654, 0x56C659, 0x7F92F9, 0xE39FBC, 0x823040, 0x823600, 0x822710, 0x11C1614, 0x9F7870, 0x9F80DF,
-	 0x9E03A0, 0x7C9A40, 0x7A5420, 0xA84170, 0xE11574, 0x4089B0, 0xAF6960, 0x11C7430, 0xE3B44C, 0xE4599C, 0xE3A2FC, 0x40C6B0, 0x9F2A30, 0xAB1640, 0xAAA3F0, 0xE0F9F8, 0xAB0380, 0xE0F52C},
+	 0x9E03A0, 0x7C9A40, 0x7A5420, 0xA84170, 0xE11574, 0x4089B0, 0xAF6960, 0x11C7430, 0xE3B44C, 0xE4599C, 0xE3A2FC, 0x40C6B0, 0x9F2A30, 0xAB1640, 0xAAA3F0, 0xE0F9F8, 0xAB0380, 0xE0F52C,
+	 0x11C5FDC, 0xE19DE4, 0xBA7B70, 0xBA7C50, 0x412D90, 0x132E360, 0xE4195C, 0x7BC340, 0xE41D2C, 0xE42294, 0x7BFC60, 0xE41C9C, 0xF84CD0},
 };
 
 } // namespace

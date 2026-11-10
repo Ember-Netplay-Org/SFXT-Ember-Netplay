@@ -7,6 +7,7 @@
 #include "Api.hxx"
 #include "Session.hxx"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 
@@ -38,13 +39,14 @@ SessionModule::InviteResult SessionModule::AcceptRoomInvite() {
 	{
 		std::lock_guard<std::mutex> hold(lock_);
 		// The newest record of seat 0 (the room keeps them in arrival order), an open one before a closed (0x300) one.
-		for (auto r = room_.rbegin(); r != room_.rend(); ++r) {
-			if (r->hostSeat != kRoomHostSeat) continue;
-			if (found && !(flags & kSessionHiddenMask)) break;
-			if (found && (r->record.flags & kSessionHiddenMask)) continue;
-			info.hostInfo.sessionID = r->record.xnkid;
-			info.hostInfo.keyExchangeKey = r->record.xnkey;
-			flags = r->record.flags;
+		const auto ofHost = [](const RemoteSession& r) { return r.hostSeat == kRoomHostSeat; };
+		auto pick = std::find_if(room_.rbegin(), room_.rend(),
+			[&](const RemoteSession& r) { return ofHost(r) && !(r.record.flags & kSessionHiddenMask); });
+		if (pick == room_.rend()) pick = std::find_if(room_.rbegin(), room_.rend(), ofHost);
+		if (pick != room_.rend()) {
+			info.hostInfo.sessionID = pick->record.xnkid;
+			info.hostInfo.keyExchangeKey = pick->record.xnkey;
+			flags = pick->record.flags;
 			found = true;
 		}
 		if (found && host) {
