@@ -19,6 +19,7 @@
 #include "Identity.hxx"
 #include "LinkTransport.hxx"
 
+#include <cstdlib>
 #include <windows.h>
 
 #include <cwchar>
@@ -85,6 +86,14 @@ void Start() {
 	LinkOptions options;
 	options.linkPort = LinkPortFromEnvironment(&context.log);
 	options.log = &context.log;
+	// I11 SFXT_LINK_DELAY_MS (BETA3, the e2e harness): the room's seat comes that much after boot, as for a player.
+	if (const char* delay = getenv("SFXT_LINK_DELAY_MS"); delay && *delay) {
+		const unsigned long ms = strtoul(delay, nullptr, 10);
+		if (ms > 0 && ms <= 600000) {
+			options.firstAttemptDelayMs = static_cast<uint32_t>(ms);
+			context.log.Printf("link: SFXT_LINK_DELAY_MS=%lu: the first link attempt waits (a player's boot before the room)", ms);
+		}
+	}
 	runtime->link = std::make_unique<LinkTransport>(options);
 	CreateSessionModule(context);
 	CreateSocketModule(context);
