@@ -3,6 +3,7 @@
 // members of a room without its host's state, the public list, and what the shell's presses ask of the room and of
 // the sidecar (host, join by code, public join and create, queue, watch, ready, the table's rules, leave).
 #include "ui/EmberOnline.hxx"
+#include "ui/Cursor.hxx"
 #include "room/RoomProtocol.hxx"
 #include "test_support.hxx"
 
@@ -349,6 +350,19 @@ void HostRulesAndStart() {
 	exchange();
 	CHECK_EQ(guest.Room()->rules.firstTo, 3);
 	CHECK(guest.Room()->rules.rotation == room::Rotation::BothRotate);
+	// BETA2-UI: the host leaves the line as any member does (Ember's Leave seat is an Unqueue) and only watches; Join
+	// queue puts it back. The guest's copy of the room says the same.
+	online.Carry(RoomAsk(E::ActionKind::Unqueue), in);
+	exchange();
+	CHECK(online.Client()->Room()->Find(room::kHostId)->role == room::Role::Watch);
+	CHECK(guest.Room()->SeatOf(room::kHostId) < 0 && guest.Room()->Find(room::kHostId)->role == room::Role::Watch);
+	CHECK(online.View(in).room.members[0].status == E::MemberStatus::Watching);
+	CHECK(online.View(in).room.members[0].host);
+	CHECK(online.Client()->IsHost());
+	online.Carry(RoomAsk(E::ActionKind::Queue), in);
+	exchange();
+	CHECK(online.Client()->Room()->Find(room::kHostId)->role == room::Role::Play);
+	CHECK_EQ(online.Client()->Room()->SeatOf(room::kHostId), 0);
 	// Both ready: the host starts on its own, as Ember's tables do, and the match comes out for the netcode side.
 	online.Carry(Command(np::CommandKind::Ready), in);
 	guest.SetReady(true, 0);
@@ -595,10 +609,27 @@ void SettingsAndOtherAsks() {
 	CHECK_EQ(blocked.error, std::string("This nightly has expired."));
 }
 
+// BETA2-UI: ImGui draws the cursor while an Ember screen is open and stops when it closes; closed, the backend may not
+// touch the Windows cursor (the game's ShowCursor count and SetCursor stay its own). Other config flags are kept.
+void CursorOverEmberScreens() {
+	ImGui::CreateContext();
+	ImGuiIO& io = ImGui::GetIO();
+	io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+	ui::EmberCursor(io, false);
+	CHECK(!io.MouseDrawCursor && (io.ConfigFlags & ImGuiConfigFlags_NoMouseCursorChange));
+	ui::EmberCursor(io, true);
+	CHECK(io.MouseDrawCursor && !(io.ConfigFlags & ImGuiConfigFlags_NoMouseCursorChange));
+	ui::EmberCursor(io, true);
+	CHECK(io.MouseDrawCursor);
+	ui::EmberCursor(io, false);
+	CHECK(!io.MouseDrawCursor && (io.ConfigFlags & ImGuiConfigFlags_NoMouseCursorChange));
+	CHECK(io.ConfigFlags & ImGuiConfigFlags_NavEnableKeyboard);
+	ImGui::DestroyContext();
+}
+
 } // namespace
 
-int main() {
-	RulesBothWays();
+int main() {	RulesBothWays();
 	TwoThreeFourAtOneTable();
 	FourHumansAtTwoVersusTwo();
 	MatchAndRotation();
@@ -611,6 +642,7 @@ int main() {
 	HostModeTwoVersusTwo();
 	PublicJoinAndCreate();
 	SettingsAndOtherAsks();
+	CursorOverEmberScreens();
 	std::puts("SfxtEmberOnline: all passed");
 	return 0;
 }

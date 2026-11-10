@@ -244,7 +244,9 @@ Online::Online(native::Origin boot, std::string bootCode) : lifecycle_(boot, std
 	id.emberId = "sfxt";
 	id.bridges = {{kService, "", "SFxT Ember", true, true}};
 	v.netReport.reported = v.netReport.relayConnected = v.netReport.udp = true;
-	v.netReport.relay = "iroh";
+	// The bridge goes by Iroh's relays, not Ember's regions: "other" is the one code Ember's chip names (an unknown code
+	// reads "Relay · not connected", which Beta 1 players took for a real failure).
+	v.netReport.relay = "other";
 	preferences_.displayName = "Player";
 	// SFxT's portraits are not Ember's: the seats show none, and the room opens on its tables and members.
 	preferences_.roomCharacterPictures = false;

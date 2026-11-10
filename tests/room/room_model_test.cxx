@@ -108,7 +108,10 @@ void DuringTheMatch() {
 	const Match match = *room.Start(0);
 	CHECK(room.SetPick(0, Team("GUY", "CDY")) == Refusal::Playing);
 	CHECK(room.SetReady(1, false, 0) == Refusal::Playing);
-	CHECK(room.SetRole(1, Role::Watch) == Refusal::Playing);
+	// A fighter may step out to watch: it keeps its seat until the match is over (and may change its mind).
+	CHECK(room.SetRole(1, Role::Watch) == Refusal::None);
+	CHECK(Same(Seats(room.Now()), {0, 1, kNoMember, kNoMember}));
+	CHECK(room.SetRole(1, Role::Play) == Refusal::None);
 	CHECK(room.SetRules(Rules{}) == Refusal::Playing);
 	// Those who watch keep changing their own.
 	CHECK(room.SetPick(2, Team("GUY", "CDY")) == Refusal::None);
@@ -287,6 +290,49 @@ void WatchersAndMismatch() {
 	CHECK(Same(Seats(room.Now()), {0, 3, kNoMember, kNoMember}));
 }
 
+// BETA2-UI: the host steps out of the line like any member. In the lobby its seat goes to the line's front at once;
+// stepping out while it fights applies after that match, even when it won (winner stays). The room keeps running
+// matches among the others with the host as a spectator, and the host steps back in at the line's end.
+void HostStepsOutAndBackIn() {
+	Authority lobby = Room(2);
+	CHECK(lobby.SetReady(0, true, 0) == Refusal::None);
+	CHECK(lobby.SetRole(kHostId, Role::Watch) == Refusal::None);
+	CHECK(Same(Seats(lobby.Now()), {2, 1, kNoMember, kNoMember}));
+	CHECK(lobby.Now().table.line.empty());
+	CHECK(!lobby.Now().Find(kHostId)->ready);
+	ReadySeats(lobby);
+	const Match watched = *lobby.Start(0);
+	CHECK(!watched.Fights(kHostId) && watched.Watches(kHostId));
+	CHECK(lobby.Report(1, watched.id, Outcome::Side2) == Refusal::None);
+	CHECK(lobby.SetRole(kHostId, Role::Play) == Refusal::None);
+	CHECK(Same(lobby.Now().table.line, {kHostId}));
+
+	Authority room = Room(2);
+	ReadySeats(room);
+	const Match match = *room.Start(0);
+	CHECK(room.SetRole(kHostId, Role::Watch) == Refusal::None);
+	CHECK(Same(Seats(room.Now()), {0, 1, kNoMember, kNoMember}));
+	CHECK(Same(room.Now().table.line, {2}));
+	CHECK(room.Now().match->Fights(kHostId));
+	// It wins and would stay; it watches instead, and the line's front takes its seat.
+	CHECK(room.Report(1, match.id, Outcome::Side1) == Refusal::None);
+	CHECK(Same(Seats(room.Now()), {2, 1, kNoMember, kNoMember}));
+	CHECK(room.Now().table.line.empty());
+	CHECK_EQ(room.Now().Find(kHostId)->wins, 1);
+	ReadySeats(room);
+	const Match next = *room.Start(0);
+	CHECK(Same(next.spectators, {kHostId}));
+	CHECK(room.Report(2, next.id, Outcome::Side1) == Refusal::None);
+	// Back in: in the line, and seated when the next set's rotation opens a seat.
+	CHECK(room.SetRole(kHostId, Role::Play) == Refusal::None);
+	CHECK(Same(room.Now().table.line, {kHostId}));
+	CHECK(Same(Seats(room.Now()), {2, 1, kNoMember, kNoMember}));
+	ReadySeats(room);
+	CHECK(room.Report(1, room.Start(0)->id, Outcome::Side1) == Refusal::None);
+	CHECK(Same(Seats(room.Now()), {2, kHostId, kNoMember, kNoMember}));
+	CHECK(Same(room.Now().table.line, {1}));
+}
+
 void PicksAreChecked() {
 	Authority room = Room(1);
 	CHECK(room.SetPick(1, Team("RYU", "RYU")) == Refusal::BadPick);
@@ -409,6 +455,7 @@ int main() {
 	SessionFails();
 	LeavingMidMatch();
 	WatchersAndMismatch();
+	HostStepsOutAndBackIn();
 	PicksAreChecked();
 	RulesAreChecked();
 	Pairs();

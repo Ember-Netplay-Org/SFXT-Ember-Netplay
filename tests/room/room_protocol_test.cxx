@@ -130,6 +130,18 @@ void States(const std::map<std::string, std::string>& golden) {
 	CHECK_EQ(m.machines.size(), std::size_t(2));
 	CHECK(m.machines[1] == (Machine{1, 0xC, 4}));
 	CHECK(m.Watches(2));
+	// BETA2-UI: a host that steps out while it fights is a seated watcher until the match is over; the room's version-1
+	// state carries that as it is (no new line, no version bump), and a guest's copy keeps it.
+	Authority room("Host", kData);
+	CHECK(room.Join(1, "Akira", kData) == Refusal::None);
+	CHECK(room.SetReady(0, true, 0) == Refusal::None);
+	CHECK(room.SetReady(1, true, 0) == Refusal::None);
+	CHECK(room.Start(1).has_value());
+	CHECK(room.SetRole(kHostId, Role::Watch) == Refusal::None);
+	const auto stepping = ParseState(FormatState(room.Now()));
+	CHECK(stepping.has_value());
+	Same(*stepping, room.Now());
+	CHECK(stepping->Find(kHostId)->role == Role::Watch && stepping->SeatOf(kHostId) == 0 && stepping->match->Fights(kHostId));
 }
 
 void Asks(const std::map<std::string, std::string>& golden) {
