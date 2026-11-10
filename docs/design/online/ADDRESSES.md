@@ -40,6 +40,54 @@ Two readings change what callers should expect:
 0056c659 jmp     short loc_56C6A1        ; Steam 0056cb09: jnz short loc_56CB51
 ```
 
+## HOOKS: the direct lobby entry (2026-11-10, static only, nothing run)
+
+Build: **Community Fix v1.1 `SFTK.exe` fc1d9604 (C)** only; the Steam column of `OnlineBuild` is 0 for every HOOKS field.
+Database: the private copy `D:\sfxt-re\tmp\ida-online\hooks-fix11.i64` (scripts `q.py`, `hk1.py`, `hk2.py` and their
+dumps `o*.txt`, `hk1.txt`, `hk2.txt` beside it); the RE map is `D:\sfxt-re\docs\LOBBY_HOOKS.md`. Ver: **D** Hex-Rays,
+**A** disassembly, **R** vftable slot by RTTI class (`flow\fix11_rtti.json`), **X** xref chain, **F** flow data. A
+**guess** is marked so; the code checks each object by its vftable before it calls through it.
+
+| `OnlineBuild` field | C | What | Ver | Excerpt / how |
+|---|---|---|---|---|
+| `flowManager` | 0x11C5FDC | global pointer to the flow manager; the running root event at +0xC | D, X | getter 0xBC5560 copies +0xC/+0x10; 0xAF6310 `this[3] = this[1]`; the DialogManager (0x40C6B0) and save (0x4089B0) getters go through it |
+| `rootVftable` | 0xE19DE4 | ProdGameRoot, the check of the +0xC pointer | R | `.?AVProdGameRoot@SFTK@XG@@+0`, 45 slots |
+| `rootAbort` | 0xBA7B70 | abort the root's child: thiscall root, no arguments, `retn` | D, A | `(*(this[1] + 24))(this + 1, &v3); if (v3) (*(*v3 + 36))(v3, 1);` |
+| `rootLaunch` | 0xBA7C50 | Launch: thiscall(root, shared_ptr\<Event\>* out, std::string* msg, int), `retn 0Ch` | D, A | App_InviteAccepted 0xB364E2..0xB36512: `push 1; push &str; push &out; mov ecx, esi; call BA7C50`; `v7 = (*(*this + 112))(this); sub_AF5FB0(v7, a3);` |
+| `sharedRelease` | 0x412D90 | releases the launch's out: usercall eax = &out, `retn` | D, A, X | `v1 = *(result + 4); if (v1 && !_InterlockedExchangeAdd(v1 + 1, -1)) ...`; called right after BA7C50 in 0xB36320 |
+| `flowEmptyRow` | 0x132E360 | what the row lookup C 0xBD2900 returns for a miss | D | 0xAF5E60 reads only row+0 (the target), +0x38 and +0x54 (fades); a miss yields this static empty row, after the launch has aborted its child: `FlowRowExists` checks the swap row first |
+| `gameXliveVftable` | 0xE4195C | Game_XLive, embedded at SessionSystem (static 0x1328938) +0x81C (`ecx = sys+0x81C`, no dereference) | R, D | slots 0 0x5395D0 (`return this[6]`), 2 0x7BC340, 3 0x7BC300, 6 0x7BAAA0 |
+| `gameXliveCreate` | 0x7BC340 | vf2 create: thiscall(criteria84*), `retn 4` (`mov eax, ecx; push 0; push [arg]; call 0x7BC1B0`) | D, A, R | 0x7BC1B0: returns unless not busy and (no team or team leader), starts "GAME_UPDATE", then `session->vf52(criteria)` = 0x7B17B0, which creates only in session state 0 and not busy |
+| `partnerXliveVftable` | 0xE41D2C | Partner_XLive at SessionSystem+0x900; vf10 0x7B8810 = a team of more than one | R, D | `return v3[0] > 1;` (0xA866A8: `lea ecx, [eax+900h]; call [edx+28h]`) |
+| `sessionVftable` | 0xE42294 | Session_XLive; state at +0x18 (vf0 `return this[6]`): 0 reset (0x7C0950), 2 joined, 3 StartLoad | R, D | as RX2 `of.sess.vft`; no write of state 1 found |
+| `sessionReady` | 0x7BFC60 | vf26 Ready: thiscall, no arguments, `retn`; sends one PlayerStateChangeRequest {0, 1} per call when the local player exists | D, R | `result = v2(this); if (result) { ... v9[1] = 1; ... }`; the host's 0x7AFDF0 re-sends one Notify 5 per request (no dedup) |
+| `playerVftable` | 0xE41C9C | Player_XLive, what Session vf12 (0x539ED0, `vf10(this, {-1,-1})`) returns; vf7 0x537940 = ready bit | R, D | `return (this[3] >> 1) & 1;` |
+| `charaCodes` | 0xF84CD0 | 55 `const char*` fighter codes (RYU, KEN, ... UKN), the criteria's [18] index | D | 0xA864D0: `sub_412EB0(&off_F84CD0, &dword_F84DAC, a2 + 8)` (equal length and bytes) |
+
+Offsets used with them (same database): LobbyEvent step +0xA8 (2 running) and LobbyNetwork receive +0x8C0 (1 once
+running), both set by C 0xAAA500 (D); dialog manager step +0x14 (3 = close asked, C 0x9E06E0 takes it to 4 then 0; D),
+which App_InviteAccepted writes before its abort and launch; the save's Endless create settings +0x7C (FLOW).
+
+**The create criteria** (Game_XLive vf2's 84 bytes) are built by `lobby::EndlessCriteria` exactly as C 0xA864D0 builds
+them from the window's settings (D and A, every dword; the jump tables at 0xA865A5, 0xA865CB, 0xA8664F, 0xA8666A):
+`w[n]` = the u16 at settings+2n, range = the u16 at +0x30. [0] 0, [1] 1, [2] w2 1/2/3 -> 0/1/2 else 3, [3] w1 1/2/3 ->
+0/1/2 else 4, [4] w3 != 1, [5] 0, [6] 1, [7] range <=3 1, ==4 0, else 2, [8] 0-2 1, 3-4 0, else 2, [9] 0-1 1, 2-4 0,
+else 2, [10] 0 1, 1-4 0, else 2, [11] 0, [12] 1, [13] 0, [14] w6 != 0, [15] w5, [16] byte +0xF, [17] byte +0xE, [18]
+the +0x10 string's index in `charaCodes` (-1 empty or none), [19] w0 - (w6 == 0), [20] w4 + (Partner vf10). 0xA86150 adds
+only the NET_0300 dialog, a 180-frame timer and its MenuEvent task; no global is set (the mode is read back from the
+session's copy). What each dword means to LIVE is the session create's (C 0x7B0F30: XUserSetContext ids 2..16,
+properties 0x10000003/0x10000019): `SFXT_TRACE_CREATE=1` logs the menu's own bytes for comparison (TEST_PLAN §9).
+
+**Corrected from LOBBY_HOOKS.md:** C 0x7ABAC0 is not the invitation's search: it starts a stats read (0x7AB620 /
+0x7AB7E0, at most 720 frames). The invitation searches the invited session in C 0xAE5B50 (SessionFinder vf1 0x7BE160 ->
+0x7BDD10 -> ordinal 5320 with `hostInfo.sessionID`; the ordinal's name XSessionSearchByID is the import table's). The
+invite path's checks (D): 0x5D07C0 needs 5315 to return 0 and `dwTitleID == dword_11C9718->vf2()[0]` (0x43430FA5 is a
+**guess** from XLIVE_API, not read from the game); 0x5CC790 takes the notification's param as the user index; 0xB36320
+needs that index == `signin->vf12(0)` and neither session already the invited one; the root's per-frame 0xB36BE0 takes
+flag 0x20 in any scene but Boot*, Advertise*, SignOut, SaveError and FileError. Creating from the main menu (before
+NetworkMode ever ran): the code checks only busy, the team rule and state 0 (D); that it succeeds at run time is a
+**guess** until the test PC runs it.
+
 ## U4: the computer rank (encoding, storage, pre-seed)
 
 All of the following was read in Hex-Rays on Steam (with names) and confirmed on Community.

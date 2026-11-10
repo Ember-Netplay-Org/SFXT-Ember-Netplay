@@ -262,7 +262,16 @@ The battle plan (`PL` SlotMap):
     `lobby: NetworkMode Init takes NM_OnlineBattle's row: ...` · `lobby: Online Battle menu: Create Endless lobby ...` |
     `Search Endless ...` | `joining result 1 of <n>` · `lobby: in the Endless lobby as host|guest, <x> s after the room` ·
     `lobby: gave up at <stage>: <why>` · `lobby: the host left the Endless lobby (<state> <kind> <message>): ...`  (the e2e
-    verdict waits for `lobby: in the Endless lobby`)
+    verdict waits for `lobby: in the Endless lobby`). HOOKS: `lobby: armed as ...` ends `(entry hooks|flow)`, and
+    `lobby: entry hooks|flow (SFXT_LOBBY=<value>|unset)` once; the direct entry's `lobby: hooks: host: Create Endless ...`
+    · `lobby: hooks: call Game_XLive vf2 create (C 0x7BC340, this <p>, team <0|1>): <criteria>` · `lobby: hooks:
+    Game_XLive vf2 -> <r> (busy <b>, session state <s>)` · `lobby: hooks: host: session state <a> -> <b>` · `lobby:
+    hooks: host: root launch Invitation (on to EB_Lobby)` · `lobby: hooks: call root abort|Launch ...` · `lobby: hooks:
+    host: Game Launch Invitation takes Invitation Transit EndlessBattle's row` · `lobby: hooks: guest: xlive posted the
+    room host's invite ...` · `lobby: hooks: EmberNet_AcceptRoomInvite -> <1|0|-1|-2>` · `lobby: hooks: guest: the
+    game took the invite (...)` · `lobby: hooks: fallback at <phase>: <why>` and `lobby: hooks: <why>: FLOW walks the
+    menus instead` · `lobby: hooks: gave up at <phase>: <why>` · `lobby: Ready for the room's match (Session_XLive vf26,
+    ask <k>): sent|already ready|the lobby is not running yet|<why>`
   - computer rank (FLOW): `online: computer rank <old> -> <new> (not benchmarked|SFXT_BENCH_RANK)`
   - notices (UNLOCK, `NOTICES.md`): `dialog: <id>` for every dialog the game opens (with or without fast boot) ·
     `menu: the main menu takes input, <x> s after the start (dialogs since the last main menu: <ids>|none)` ·
@@ -309,6 +318,8 @@ The battle plan (`PL` SlotMap):
 | `SFXT_IMPAIR`, `SFXT_IMPAIR_SEED` | unset | passed to the bridge as `--impair`/`--seed` |
 | `SFXT_NATIVE_ONLINE` | 1 with Ember xlive | Match.cxx online item |
 | `SFXT_AUTO_LOBBY` | 1 | FLOW: after a native room is hosted or joined, the sidecar takes the player on to the Endless lobby; `0` leaves the walk to the player (or an e2e flow's presses) |
+| `SFXT_LOBBY` | `hooks` | sidecar (HOOKS, 2026-11-10): how a seated room member enters the room host's Endless lobby once `SFXT_AUTO_LOBBY` takes it there. `hooks` (unset, or any value but `flow`): direct game calls, no menu presses (the host's create and root launch, a guest's invite: `LobbyHooks.hxx`), the room's Ready through the session's own vf26; each falls back to FLOW's walk while the main menu is still up. `flow`: FLOW's walk through the menus and the lobby menu's Ready, as before, for the real runs to compare. A build without the HOOKS addresses walks. To be removed once the runs prove the hooks |
+| `SFXT_TRACE_CREATE` | unset | sidecar (HOOKS): a value other than empty or `0` detours Game_XLive vf2 (C 0x7BC340) and logs every create's 84-byte criteria, hex and the known fields (`lobby: trace: Game_XLive vf2 create (the game's\|hooks, this <p>): <hex> \| ranked .. max <m> private <p>`), the menu's own create included; with `SFXT_LOBBY=flow` (the `lobby-pc` scenario) that settles LOBBY_HOOKS open question 1 |
 | `SFXT_ROOM_AUTO_READY` | unset | sidecar (ROOM-BATTLE): a value other than 0 makes this machine's seat in the Ember room Ready whenever the room waits in its lobby (after each match too), so the room's host starts every next match by itself; the e2e room scenarios (testpc-2/3/4) set it. A player readies on the room board instead |
 | `SFXT_BENCH_RANK` | unset | a rank 1..5 written at the first main menu; unset, a never benchmarked game (rank 0) gets 1 "A" only with Ember's native online (Ember xlive and `SFXT_NATIVE_ONLINE` not 0; FLOW); on the game's own xlive (`SFXT_XLIVE=game`) it keeps 0 |
 | (`SFXT_ONLINE_ROLLBACK`) | removed (ROLLBACK-ONLY, 2026-11-09) | no switch: the director override and GGPO are on for every online battle under Ember's xlive; a battle whose session cannot open is cancelled. The variable is ignored if set |
@@ -1530,6 +1541,49 @@ tournament bindings and terminal receipts, with no 2v2. The glue maps one onto t
   `src/sfxt/OnlineLobby.*` (the room lines first, `Walking`).
 - Not yet: settings are kept for the session only (not written to disk); spectating in the UI (SFxT's room makes
   every non-fighter a spectator, which the board shows as watching, but Ember's watch picture is not wired); chat.
+#### HOOKS: the room enters the Endless lobby by direct game calls (2026-11-10; RE map `D:\sfxt-re\docs\LOBBY_HOOKS.md`)
+
+FLOW pressed through the main menu and the ONLINE BATTLE menu. HOOKS calls what those menus call underneath, from the
+pad hook (C 0x7A5F80, after the game's update, the game thread), so no menu shows and no press is made.
+- **Host (seat 0).** Once the main menu takes input, the game's root and the session system are found and checked by
+  vftable, and the session is idle in its reset state 0: Game_XLive vf2 (C 0x7BC340) with the 84-byte criteria ONLINE
+  BATTLE's Create Endless builds from the save's Endless create settings (`lobby::EndlessCriteria`, C 0xA864D0 dword
+  by dword; ADDRESSES.md "HOOKS"). Then, once the session is in state 2 and idle: the root launch as App_InviteAccepted
+  (C 0xB36320) makes it, with a shown box closed in the same frame (dialog manager step 3), the root's abort (0xBA7B70)
+  and Launch `Invitation` (0xBA7C50). Its row lookup (Game, Launch, Invitation) takes the invitation's own
+  `Invitation Transit EndlessBattle` row (target NM_EndlessBattle; 0xAF5E60 reads only the row's target and fades), so
+  the flow runs NM_EndlessBattle, OB_EndlessBattle, EndlessBattle and EB_Lobby with no menu among them. The launch is
+  refused before the abort when that row is missing (a miss returns the empty row 0x132E360 after the child is gone).
+  `lobby open` (I8) follows as before, at `EndlessBattle Launch Init`.
+- **Guest.** After `lobby open`, `EmberNet_AcceptRoomInvite` (I6 addition; XLIVE_API §9.1): Ember's xlive posts
+  XN_LIVE_INVITE_ACCEPTED and answers XInviteGetAcceptedInfo with the room host's cached session, and the game's own
+  invite handler closes its dialogs, launches `Invitation`, searches the session by id (C 0xAE5B50, ordinal 5320),
+  joins it and Transits to EndlessBattle. Asked again every 500 ms while xlive has no record of seat 0 (at most 15 s).
+  The task's search, vf3 join and root launch fallback is not built: FLOW's walk already does that search and join
+  through the menu, so it is the guest's fallback.
+- **Fallbacks** (`lobby: hooks: fallback at <phase>: <why>`, then `Flow::WalkInstead`: FLOW's presses from the main
+  menu): no root or session system 5 s after the main menu takes input, a session busy for 15 s or not in state 0 or 2,
+  a create not in state 2 within 15 s, a launch refused before its abort (no root, no swap row), xlive without the export
+  or never answering, an invite the game did not launch within 8 s, an invitation that went back (`Invitation Transit
+  MainMenuBackToTop`). Past the launch's abort or the invite's `Invitation` row the main menu is gone, so a timeout there
+  gives up: no `Invitation` row 3 s after the launch, no lobby 30 s after the row (host) or the invitation (guest).
+- **Ready.** The room's fighters' Ready (ROOM-BATTLE's rule: every member of the match in the lobby) is the session's
+  own vf26 (C 0x7BFC60), only once the lobby runs (LobbyEvent +0xA8 == 2, +0x8C0 == 1) and not while the local
+  player's ready bit is set, every 2 s as before. It skips the lobby menu's check that this machine is one of the
+  lobby's next two (0xAA8380), so the bit waits for the pairing. The lobby menu's Ready is the fallback (a vftable not
+  as expected) and the `flow` entry's. Select, stage and battle are as before.
+- **Switch.** `SFXT_LOBBY=hooks|flow` (I11, default hooks); `SFXT_TRACE_CREATE=1` logs every vf2 create's criteria
+  (the menu's own with `flow`). Remove FLOW's walk once the runs prove the hooks.
+- **Files.** `src/sfxt/LobbyHooks.*` (rules, `SfxtLobbyHooks`), `src/sfxt/LobbyCalls.*` (the calls),
+  `cmake/sfxt_28_lobby_hooks.cmake`; `LobbyFlow.*` (the Direct stage, `WalkInstead`), `OnlineLobby.*` (wiring),
+  `OnlineBuild.*` (HOOKS columns, Community only), `Match.cxx` (the pad frame, the per-row swap strings,
+  `FlowRowExists`), `EmberNetClient.*`; xlive `core/Invite.cxx`, `Session.*`, `ApiUser.cxx`, `dll/EmberNet.cxx`,
+  `xlive.def`, `include/EmberNet.h`, `cmake/sfxt_14_xlive_invite.cmake` (`SfxtXliveInvite`); e2e `matrix.json`
+  (testpc-2/3/4 `SFXT_LOBBY=hooks`; lobby-pc FLOW with the trace), the room-battle flows, the dry-run expectations.
+- **Not run:** the game (the test PC was busy, DEV is the owner's). Static only: every address in ADDRESSES.md
+  "HOOKS". Unknown until the runs: that vf2 succeeds from the main menu before NetworkMode ever ran, that the launch's
+  Transit row for a Launch lookup is taken, the title id the invite check compares (0x43430FA5 assumed), and what an
+  early ready bit does to the lobby's queue. The run commands are TEST_PLAN §9.
 ### After the stable alpha (todos)
 - **WIKI**: the install/play guide and wiki (Windows, Steam Deck, the patch/version lining up, rooms,
   troubleshooting), generated from `docs/guides/` and published automatically (CI to the GitHub wiki of

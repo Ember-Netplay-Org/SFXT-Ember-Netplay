@@ -187,6 +187,10 @@ unsigned MenuPadHeld();
 bool MatchResultPending();
 // Enter Versus from the main menu, or take Change Character on the result screen (room start).
 void EnterVersus();
+// HOOKS (LobbyCalls.cxx): the mode flow has a row for (state, kind, message), looked up as the game does in the flow
+// table its last lookup used (Match.cxx FlowRowHook); false for a miss (null or the table's empty row) or before any
+// lookup. The game thread.
+bool FlowRowExists(const char* state, const char* kind, const char* message);
 // The sidecar's room overlay opens (the main menu's online item, the result screen).
 void OpenRoomOverlay();
 void CloseRoomOverlay();

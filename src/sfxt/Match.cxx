@@ -198,18 +198,27 @@ const void* FastBootRow(const BYTE* message, void* map, const BYTE* state, const
 	return nullptr;
 }
 
+// The flow table the last lookup used (FlowRowExists) and its empty row (OnlineBuild::flowEmptyRow: a miss, rebased).
+std::atomic<void*> g_flowMap{nullptr};
+uintptr_t g_flowEmptyRow;
+
+bool IsMiss(const void* row) { return !row || (g_flowEmptyRow && reinterpret_cast<uintptr_t>(row) == g_flowEmptyRow); }
+
 // Versus Launch (main menu) and Change Character (result screen) take the stage select's
 // Next row instead: on to the VS screen.
 const void* __fastcall FlowRowHook(const BYTE* message, void* map, const BYTE* state, const BYTE* kind) {
 	LogFlow(message, state, kind);
+	g_flowMap.store(map);
 	if (g_fastBoot)
 		if (const void* row = FastBootRow(message, map, state, kind)) return row;
-	// FLOW: on the way to the lobby, NetworkMode's Init takes the invitation entry's row (LobbyFlow.hxx).
+	// FLOW: on the way to the lobby, NetworkMode's Init takes the invitation entry's row (LobbyFlow.hxx); HOOKS: the
+	// root's Launch Invitation takes the invitation's Transit EndlessBattle (LobbyHooks.hxx).
 	if (const lobby::Row* swap = lobby::SwapRow(Code(state), Code(kind), Code(message))) {
-		// The one row SwapRow hands out (lobby::kOnlineBattleEntry), as the game's strings.
-		static const GameString entryMessage(swap->message), entryState(swap->state), entryKind(swap->kind);
-		if (const void* row = g_flowRow(reinterpret_cast<const BYTE*>(&entryMessage), map, reinterpret_cast<const BYTE*>(&entryState),
-		                                reinterpret_cast<const BYTE*>(&entryKind)))
+		// As the game's strings; the lookup copies its keys (C 0xBD2900), so they may live on the stack.
+		const GameString swapMessage(swap->message), swapState(swap->state), swapKind(swap->kind);
+		if (const void* row = g_flowRow(reinterpret_cast<const BYTE*>(&swapMessage), map, reinterpret_cast<const BYTE*>(&swapState),
+		                                reinterpret_cast<const BYTE*>(&swapKind));
+		    !IsMiss(row))
 			return row;
 		Log("lobby: no %s %s %s row: the game's own", swap->state, swap->kind, swap->message);
 	}
@@ -837,7 +846,8 @@ void EnterVersusNow(DWORD* entry) {
 // item when the room was opened from it and nothing moved it since in the same menu; on Arcade in the first main menu
 // since boot (SFXT_ROOM) when nothing moved it; else not known, and the player picks the item.
 void LobbyPressNow(DWORD* entry) {
-	if (!g_sceneMgr) return;
+	// HOOKS: the direct entry's calls and budgets run every pad frame (past its launch the main menu is gone).
+	if (!g_sceneMgr) return lobby::DirectFrame(false);
 	if (!g_holdPads) {
 		DWORD pressed = 0;
 		for (int i = 0; i < 4; ++i) pressed |= entry[i * kPadEntry / 4 + 2];
@@ -854,6 +864,7 @@ void LobbyPressNow(DWORD* entry) {
 		Press(entry, press);
 		Log("lobby: main menu press %02x", static_cast<unsigned>(press));
 	}
+	lobby::DirectFrame(ready);
 }
 
 // Advertise::Title vf38 (a user is signed in): it waits for Start as titleWait does, without a countdown.
@@ -1057,6 +1068,13 @@ bool MatchResultPending() { return g_resultHeld; }
 
 void EnterVersus() { g_enterVersus = true; }
 
+bool FlowRowExists(const char* state, const char* kind, const char* message) {
+	void* map = g_flowMap.load();
+	if (!map || !g_flowRow) return false;
+	const GameString m(message), s(state), k(kind);
+	return !IsMiss(g_flowRow(reinterpret_cast<const BYTE*>(&m), map, reinterpret_cast<const BYTE*>(&s), reinterpret_cast<const BYTE*>(&k)));
+}
+
 bool TakeForcedBattle() {
 	const bool forced = g_forcedStarted;
 	g_forcedStarted = false;
@@ -1111,6 +1129,7 @@ void AttachMatchHooks() {
 	DetourAttach(reinterpret_cast<PVOID*>(&g_slotInfo), reinterpret_cast<PVOID>(SlotInfoHook));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_finished), reinterpret_cast<PVOID>(FinishedHook));
 	g_flowRow = reinterpret_cast<FlowRowFn>(Rebase(g_build->flowRow));
+	if (const OnlineBuild* online = FindOnlineBuild(g_build->name); online && online->flowEmptyRow) g_flowEmptyRow = Rebase(online->flowEmptyRow);
 	DetourAttach(reinterpret_cast<PVOID*>(&g_flowRow), reinterpret_cast<PVOID>(FlowRowHook));
 	AttachFastBoot();
 	AttachNotices();

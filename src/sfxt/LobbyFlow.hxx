@@ -21,6 +21,8 @@ namespace sfxt::lobby {
 bool Enabled(const char* env);
 
 enum class Role { None, Host, Guest };
+// How a seated room member enters the lobby (SFXT_LOBBY, LobbyHooks.hxx EntryOf): the direct calls, or FLOW's walk.
+enum class Entry { Hooks, Walk };
 // Where the main menu's cursor is when the room is up: on LIVE Battle (the room was opened from that item), on
 // Arcade (the first main menu since boot, not moved), or not known (the player moved it, or the menu was built again
 // and put it back on the last item).
@@ -29,6 +31,7 @@ enum class Cursor { OnlineItem, Arcade, Unknown };
 enum class Stage {
 	Off,      // no room, or SFXT_AUTO_LOBBY=0
 	WaitSeat, // hosting or joining: until the bridge seats this instance
+	Direct,   // HOOKS (Entry::Hooks): seated: the direct calls (LobbyHooks.hxx) take it to the lobby, until its row
 	MainMenu, // seated: closing the room, then LIVE Battle on the main menu
 	Network,  // MainMenu Transit Network: until NetworkMode asks for its Init row
 	Menu,     // ONLINE BATTLE is opening or open: until it has settled (and, for a guest, the host's lobby is up)
@@ -87,13 +90,18 @@ constexpr int kSettlePolls = 60;        // ONLINE BATTLE slides in before it tak
 constexpr int kResultSettlePolls = 10;  // the results list is drawn before the join
 // kMainMenuMs counts from the main menu's first ready frame (MainMenuFrame).
 // kSeatMs counts from the first main menu frame (the boot before it is not the seat's wait).
+// The Direct stage keeps its own budgets (LobbyHooks.hxx): none before the main menu takes input, as MainMenu's.
 constexpr uint32_t kSeatMs = 60000, kMainMenuMs = 30000, kNetworkMs = 15000, kHostMenuMs = 20000, kGuestMenuMs = 180000,
                    kIssuedMs = 30000, kJoiningMs = 30000;
 
 class Flow {
 public:
-	// A native room was hosted (Host) or joined (Guest); Role::None or a second call while one runs does nothing.
-	void Arm(Role role, uint32_t now);
+	// A native room was hosted (Host) or joined (Guest); Role::None or a second call while one runs does nothing. Once
+	// seated, Entry::Hooks goes to the Direct stage (LobbyHooks.hxx), Entry::Walk to the main menu's presses.
+	void Arm(Role role, uint32_t now, Entry entry = Entry::Walk);
+	// HOOKS: the direct entry fell back while the main menu is still up: FLOW walks the menus from here (MainMenu).
+	void WalkInstead(uint32_t now, const std::string& why);
+	Entry entry() const { return entry_; }
 	// The room was left: off, and the host's lobby is forgotten.
 	void Leave();
 
@@ -102,7 +110,7 @@ public:
 	// at its first ready frame: until then the notices run (NOTICES.md), and one the player must answer has no deadline.
 	uint32_t MainMenuFrame(bool seated, bool menuReady, bool overlayOpen, Cursor cursor);
 	// The room overlay should close now (seated, on the way to the lobby).
-	bool ClosesOverlay() const { return stage_ == Stage::MainMenu; }
+	bool ClosesOverlay() const { return stage_ == Stage::MainMenu || stage_ == Stage::Direct; }
 	// Every mode-flow row lookup: the row to take instead, or null for the game's own.
 	const Row* OnFlowRow(std::string_view state, std::string_view kind, std::string_view message, uint32_t now);
 	// Every ONLINE BATTLE menu poll, after the game's own: what to do on that menu now.
@@ -121,9 +129,9 @@ public:
 	bool Announcing() const { return role_ == Role::Host && stage_ == Stage::InLobby; }
 	// On the way to the lobby (armed, not there yet, not given up): the menu poll and the budgets have work.
 	bool Underway() const;
-	// The main menu's pad frames are the flow's (MainMenuFrame): waiting for the seat or picking LIVE Battle. Lets the
-	// wiring skip its per-frame reads (the seat) the rest of the time.
-	bool WantsMainMenuPad() const { return stage_ == Stage::WaitSeat || stage_ == Stage::MainMenu; }
+	// The main menu's pad frames are the flow's (MainMenuFrame): waiting for the seat, picking LIVE Battle, or the
+	// direct entry's calls (HOOKS). Lets the wiring skip its per-frame reads (the seat) the rest of the time.
+	bool WantsMainMenuPad() const { return stage_ == Stage::WaitSeat || stage_ == Stage::MainMenu || stage_ == Stage::Direct; }
 	// The game's notices on the way to a main menu that takes input are answered for the player (MenuNotices.hxx): the
 	// same stages, from the title (a room asked for at boot arms the flow before it) to LIVE Battle chosen.
 	bool AnswersNotices() const { return WantsMainMenuPad(); }
@@ -138,8 +146,11 @@ public:
 
 private:
 	void Go(Stage stage, uint32_t now, std::string note);
+	// The main menu's presses from the start (Arm, WalkInstead).
+	void ResetWalk();
 
 	Role role_ = Role::None;
+	Entry entry_ = Entry::Walk;
 	Stage stage_ = Stage::Off;
 	uint32_t stageAt_ = 0, armedAt_ = 0, now_ = 0;
 	bool hostLobbyOpen_ = false, waitNoted_ = false, waitReadyNoted_ = false, onLobby_ = false;
