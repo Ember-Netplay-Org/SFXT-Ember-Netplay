@@ -11,6 +11,7 @@
 //   step to <walk.txt>, as Ember's UiLab --walk does. With --shot the walk runs first. Scripted runs use a clipboard
 //   of their own, never the desktop's, and ignore the real pads and mouse.
 // Exit: 0 done, 1 no COM or Direct3D device, 2 a picture not written, 3 a walk step failed.
+#include "../FirstStart.hxx"
 #include "../NativeRoom.hxx"
 #include "../room/RoomClient.hxx"
 #include "../ui/EmberOnline.hxx"
@@ -265,20 +266,46 @@ struct Lab {
 
 // The screens the lab shows, in order (the test names its pictures after them).
 const char* const States[] = {"online", "create", "create-public", "join", "public-rooms", "room-2", "room-3-winner-stays",
-    "room-4-queue", "room-4-2v2", "room-table-options", "room-3-guest-playing", "settings", "settings-room-layout"};
+    "room-4-queue", "room-4-2v2", "room-table-options", "room-3-guest-playing", "settings", "settings-room-layout",
+    "online-no-save", "join-last-room", "settings-input-delay", "room-delay-row"};
 constexpr int kStates = static_cast<int>(std::size(States));
 
-// One screen's lab, with the shell's first push (the screen it opens on after Online play), if any.
-std::unique_ptr<Lab> Show(int state, std::string& push) {
+// One screen's lab, with the shell's first push (the screen it opens on after Online play), if any, and a panel the
+// screen then opens (`then`, a few frames later).
+std::unique_ptr<Lab> Show(int state, std::string& push, std::string& then) {
     auto lab = std::make_unique<Lab>();
     push.clear();
+    then.clear();
     const std::string name = States[state];
     if (name == "create") push = "create";
     else if (name == "create-public") { auto p = lab->online.Preferences(); p.roomPublic = true; lab->online.SetPreferences(p); push = "create"; }
     else if (name == "join") push = "join";
     else if (name == "public-rooms") push = "public-rooms";
     else if (name == "settings") push = "tab-player";
-    else if (name == "settings-room-layout") push = "tab-interface";
+    else if (name == "settings-room-layout") { push = "tab-interface"; then = "tab-interface/room-layout"; }
+    else if (name == "online-no-save") {
+        // A fresh profile: the game has no save yet, so Create, Join and Public rooms wait for its first start.
+        lab->in.blocked = sfxt::firststart::kNoSave;
+    } else if (name == "join-last-room") {
+        // The last room joined, from the settings file: Join opens with its code in the box.
+        lab->online.SetLastRoom("5HB2K8M1QZ0A");
+        push = "join";
+    } else if (name == "settings-input-delay") {
+        // Settings, Matches, Room defaults: the input delay row at a fixed 3 frames, Create's Public on.
+        auto p = lab->online.Preferences();
+        p.autoInputDelay = false; p.inputDelay = 3; p.roomPublic = true;
+        lab->online.SetPreferences(p);
+        push = "tab-matches"; then = "tab-matches/defaults";
+    } else if (name == "room-delay-row") {
+        // The table's options in a room of two: the player's delay row (fixed 2 frames), Akira ready on Auto.
+        auto p = lab->online.Preferences();
+        p.autoInputDelay = false; p.inputDelay = 2;
+        lab->online.SetPreferences(p);
+        lab->Open(2, 0);
+        lab->At(1)->SetReady(true, 0);
+        lab->Settle();
+        push = "room-table";
+    }
     else if (name == "room-2") {
         // Two: the player hosts, Akira joined and is ready.
         lab->Open(2, 0);
@@ -467,12 +494,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 
     std::unique_ptr<ui::ApplicationShell> shell;
     std::unique_ptr<Lab> lab;
-    std::string push;
+    std::string push, then;
     int pushAt = 0;
     const auto show = [&](int next) {
         state = next;
         shell = std::make_unique<ui::ApplicationShell>();
-        lab = Show(state, push);
+        lab = Show(state, push, then);
         pushAt = 3;
     };
     show(state);
@@ -505,8 +532,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 
         // The screen a state opens on, once the shell is on Online play.
         if (pushAt > 0 && --pushAt == 0 && !push.empty()) shell->Navigation().Push(push);
-        if (std::string(States[state]) == "settings-room-layout" && pushAt == 0 && shown == 6)
-            shell->Navigation().Push("tab-interface/room-layout");
+        if (!then.empty() && pushAt == 0 && shown == 6) shell->Navigation().Push(then);
         lab->Settle();
         lab->Do(lab->online.Frame(*shell, lab->in));
 

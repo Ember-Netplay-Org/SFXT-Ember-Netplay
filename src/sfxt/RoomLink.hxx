@@ -45,6 +45,10 @@ void BattleOver(int battle, int winnerSide);
 void BattleCancelled(int battle, const std::string& why);
 // This machine's fighters in the room's running match, in its slot order (empty when it does not fight in one).
 std::vector<room::Fighter> OwnPicks();
+// The delay this machine plays the room's running match at, by the room's delay policy (ember::MatchDelay): 0 for Auto
+// or no match. The sidecar's DELAY takes it as the room choice (Room.cxx RoomInputDelay, net::ChooseDelay), under
+// SFXT_DELAY.
+int InputDelay();
 
 // The UI side: one frame of Ember's shell over the room, between ImGui's NewFrame and Render.
 void Frame();

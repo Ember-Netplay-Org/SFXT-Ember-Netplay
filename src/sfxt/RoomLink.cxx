@@ -5,13 +5,16 @@
 #include "NativeRoom.hxx"
 #include "OnlineLobby.hxx"
 #include "Room.hxx"
+#include "FirstStart.hxx"
 #include "Sfxt.hxx"
 #include "ui/EmberOnline.hxx"
+#include "ui/EmberSettings.hxx"
 
 #include <ui/ApplicationShell.hxx>
 #include <ui/GameMenu.hxx>
 
 #include <windows.h>
+#include <shlobj.h>
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
@@ -51,6 +54,54 @@ std::string UserName() {
 	return out.empty() ? "Player" : out;
 }
 
+// The settings' save, off the drawing thread (EmberSettings.hxx); null without a data dir. Never deleted: it lives as
+// long as the process, and a save cut off at exit leaves the old file (json_file::Publish replaces it in one step).
+ember::settings::Writer* g_writer;
+std::uint64_t g_savedRevision;
+std::string g_saveError;
+
+// The player's settings from the data dir, once: the saved ones, or the defaults with the Windows user name.
+void LoadSettings(ember::Online& o) {
+	ember::settings::Saved defaults;
+	defaults.preferences = o.Preferences();
+	defaults.preferences.displayName = UserName();
+	const std::wstring& dir = instance::DataDir();
+	if (dir.empty()) {
+		o.SetPreferences(defaults.preferences);
+		Log("settings: no data dir, kept for this session only");
+		return;
+	}
+	const ember::settings::Loaded loaded = ember::settings::Load(dir, defaults);
+	const std::string file = instance::Utf8(dir) + "\\" + instance::Utf8(ember::settings::kFileName);
+	switch (loaded.status) {
+	case ember::settings::Loaded::Status::Read: Log("settings: read %s", file.c_str()); break;
+	case ember::settings::Loaded::Status::Missing: Log("settings: none yet (%s), the defaults", file.c_str()); break;
+	case ember::settings::Loaded::Status::Defaults: Log("settings: %s not used: %s; the defaults", file.c_str(), loaded.why.c_str()); break;
+	}
+	o.SetPreferences(ember::Ported(loaded.saved.preferences));
+	o.SetLastRoom(loaded.saved.lastRoom);
+	const auto& p = o.Preferences();
+	Log("settings: name \"%s\", delay %s%s, create %s", p.displayName.c_str(), p.autoInputDelay ? "auto" : std::to_string(p.inputDelay).c_str(),
+	    p.autoInputDelay ? "" : " frames", p.roomPublic ? "public" : "private");
+	g_writer = new ember::settings::Writer(dir);
+	g_savedRevision = o.SettingsRevision();
+}
+
+// The shell changed the settings: queue them; a failed write is logged once and shown in Settings. With g_lock held.
+void SaveSettings(ember::Online& o) {
+	if (!g_writer) return;
+	if (o.SettingsRevision() != g_savedRevision) {
+		g_savedRevision = o.SettingsRevision();
+		g_writer->Queue({o.Preferences(), o.LastRoom()});
+	}
+	const std::string error = g_writer->GetStatus().error;
+	if (error != g_saveError) {
+		g_saveError = error;
+		if (!error.empty()) Log("settings: not saved: %s", error.c_str());
+		o.SetSettingsError(error);
+	}
+}
+
 ember::Online& Room() {
 	static ember::Online online = [] {
 		std::string code;
@@ -61,12 +112,34 @@ ember::Online& Room() {
 			o.SetAutoReady(true);
 			Log("room: SFXT_ROOM_AUTO_READY: this machine's seat is Ready whenever the room waits");
 		}
-		auto prefs = o.Preferences();
-		prefs.displayName = UserName();
-		o.SetPreferences(prefs);
+		LoadSettings(o);
 		return o;
 	}();
 	return online;
+}
+
+// FIRST-START: whether the game has its save yet (FirstStart.hxx), looked at every 2 s until it has, then never again.
+bool HaveSave() {
+	static std::mutex lock;
+	std::lock_guard<std::mutex> hold(lock);
+	static bool have;
+	static DWORD lookedAt;
+	static bool looked;
+	if (have) return true;
+	const DWORD now = GetTickCount();
+	if (looked && now - lookedAt < 2000) return false;
+	looked = true;
+	lookedAt = now;
+	// The game's own answer: with SFXT_DOCUMENTS=instance the sidecar's hook gives the instance's folder (Documents.cxx).
+	wchar_t documents[MAX_PATH]{};
+	if (FAILED(SHGetFolderPathW(nullptr, CSIDL_PERSONAL, nullptr, SHGFP_TYPE_CURRENT, documents))) return have = true; // cannot tell: do not hold
+	const char* xuid = getenv("SFXT_SAVE_XUID");
+	have = firststart::HasSave(documents, !(xuid && !strcmp(xuid, "online")));
+	static bool told;
+	if (have) Log("room: the game's save is there");
+	else if (!told) Log("room: no save yet under %s: rooms wait for the first start", instance::Utf8(documents).c_str());
+	told = true;
+	return have;
 }
 
 sf4e::ui::ApplicationShell& Shell() {
@@ -86,6 +159,7 @@ native::Inputs Inputs() {
 	in.codeNote = NetCodeNote();
 	in.netStatus = NetStatus();
 	if (!expiry::OnlineAllowed()) in.blocked = expiry::Reason();
+	else if (!HaveSave()) in.blocked = firststart::kNoSave;
 	in.warning = expiry::Incompatible();
 	in.version = RoomVersion();
 	in.rooms = ListedRoomsNow(in.listing);
@@ -156,6 +230,7 @@ void PumpLocked(const native::Inputs& in) {
 	}
 	g_battle.Tick(now);
 	FlushBattle();
+	SaveSettings(room);
 	// A room the host listed (Create's Public): the bridge's `!public` words, once seated.
 	static bool listed;
 	const room::State* s = room.Client() ? room.Client()->Room() : nullptr;
@@ -214,6 +289,13 @@ void BattleCancelled(int battle, const std::string& why) {
 	std::lock_guard<std::recursive_mutex> hold(g_lock);
 	g_battle.OnBattleCancelled(battle, why);
 	FlushBattle();
+}
+
+int InputDelay() {
+	std::lock_guard<std::recursive_mutex> hold(g_lock);
+	const room::Client* client = Room().Client();
+	const room::State* s = client ? client->Room() : nullptr;
+	return s && s->phase == room::Phase::Playing && s->match ? ember::MatchDelay(*s->match, client->Self()) : 0;
 }
 
 std::vector<room::Fighter> OwnPicks() {

@@ -11,7 +11,8 @@ $ErrorActionPreference = 'Stop'
 
 # The lab's screens, in order (src/sfxt/lab/SfxtUiLab.cxx States).
 $states = 'online', 'create', 'create-public', 'join', 'public-rooms', 'room-2', 'room-3-winner-stays', 'room-4-queue',
-    'room-4-2v2', 'room-table-options', 'room-3-guest-playing', 'settings', 'settings-room-layout'
+    'room-4-2v2', 'room-table-options', 'room-3-guest-playing', 'settings', 'settings-room-layout', 'online-no-save', 'join-last-room',
+    'settings-input-delay', 'room-delay-row'
 # Every step of the controller walk.
 $steps = 'pad-online-opens', 'pad-down-join', 'pad-down-public', 'pad-select-public-lists', 'pad-back-online', 'key-up-join',
     'key-enter-join', 'key-escape-online', 'key-up-create', 'pad-select-create', 'pad-create-hosts', 'pad-ready-readies',

@@ -29,6 +29,7 @@
 
 #include "Expiry.hxx"
 #include "Reports.hxx"
+#include "RoomLink.hxx"
 #include "Sfxt.hxx"
 #include "patch/Patch.hxx"
 #include "patch/Redirect.hxx"
@@ -574,7 +575,8 @@ bool RoomPeerLost(const char* why, int match) {
 }
 
 bool RoomLeads() { return g_room.Playing() && g_room.players[0] == g_room.me; }
-int RoomInputDelay() { return g_roomDelay; }
+// The legacy room screen's choice, else the Ember room's for its running match (SETTINGS: the player's delay row).
+int RoomInputDelay() { return g_roomDelay ? g_roomDelay : roomlink::InputDelay(); }
 
 void RoomSendOpponent(const std::string& line) {
 	if (!g_room.Playing()) return;
