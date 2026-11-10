@@ -150,6 +150,29 @@ point, partner. ~~side = slot / 2~~ (2V2-FIX, LOBBY_HOOKS §11.1: InitSetting 0x
 player outside the matchup waits and no matched record has a request pending, and at 1500 frames requeues the not-Ready
 side. The 2V2 override replaces the fill's result on the room's host; nothing else reads the queue order.
 
+## SELECT-SYNC: the select's wait and the crossed TCP dials (2026-11-10, static + run logs, nothing run)
+
+Build: **Community Fix v1.1 `SFTK.exe` fc1d9604 (C)** only. Database: the private copy
+`D:\sfxt-re\tmp\ida-online\selsync\selsync-fix11.i64` (from `fix11.i64`; script `dec.py`, dumps `a1..a8.txt`, the +0xD0
+writer scans `d0.txt`, `d0b.txt`). Ver as in "HOOKS". No `OnlineBuild` field: the fix is in xlive (LOBBY_HOOKS §12) and
+patches no game code; these rows are what it rests on.
+
+| C | What | Ver | Excerpt / how |
+|---|---|---|---|
+| 0x7C3A30 | CommSystem_XLive vf17, adopt an accepted socket: the peer with that IN_ADDR (`sub_5304E0`) gets vf10(socket) **whatever its state**, else a free peer vf12; returns the peer | D, X (vftable 0xE41410) | `(*(...)(*v6 + 40))(*v6, a2); return *v6;` |
+| 0x7C6120 | RemotePeer vf10 (vftable 0xE41224 + 0x28): refuses an accepted socket in state 2 | D, X | `if (!vf2() \|\| vf5() \|\| v3 == 2) return 0;` |
+| 0x7C5EE0 | LocalPeer tick: accept, `vf17`, close only on a null peer | D | `if (!(*(dword_11CB7B0 + 68))(&dword_11CB7B0, a3)) xlive_4(a3);` |
+| 0x7C6030 | RemotePeer connecting tick: on `XNetGetConnectStatus == 2` and the initiator bit (+0x1FE8 bit 2) dials (vf3) | D | `if (xlive_66(*v1) == 2) { ...; if (!v5) (*(*a1 + 12))(a1); }` |
+| 0x7C4FF0 | RemotePeer vf3: create, bind 1000, connect peer:1000, state 2 at once | D | `(v2, 1000, 0); ... (v2, 1000, v4); this[2040] = 2;` |
+| 0x7C5D20 | RemotePeer vf13 (connect record): XNetXnAddrToInAddr, XNetConnect, state 1, initiator from rec+0x40 | D | `if (v10[16]) this[2042] \|= 4u;` |
+| 0xAB1BC0 | CharaSelectEvent: NOB_0405 after the local picks, then task 0xAB1860 / 0xAB0F90 | D | `sub_4040B0((int)v23, "ID_DLG_NOB_0405", 0xFu);` |
+| 0xAB0F90 | CharaSelectEvent task: waits for event +0xD0, then `ADD2E0(3)`, task 0xAB0BA0 | D | `if (this[52]) { ...; sub_ADD2E0(3); ...; sub_429EB0(a2, sub_AB0BA0, 0); }` |
+| 0xAB0BA0 | CharaSelectEvent task: holds while a model record's phase (+0xC) is 2 | D | `v6 = *(v3 + 12); if (v6 < 3 && v6 > 1) break;` over `(+2036 - +2032) / 24` |
+| 0xAA5A10 | StageSelectEvent: NOB_0405, then task 0xAA5690 | D | `sub_4040B0((int)v26, "ID_DLG_NOB_0405", 0xFu);` |
+| 0xAA5690 | StageSelectEvent task: holds while a record's phase is 2..4; then 0xAA5240 (host StartLoad) | D | `if (v6 < 5 && (unsigned int)v6 > 1) return result;` |
+| 0xAAF670 / 0xAAFCF0 | NOB_0400/0401/0402 by which slot's state (`event+0x88 -> +0x50 + 4*slot`, 9 decided) lags | D | `v15 = "ID_DLG_NOB_0400"; v16 = "ID_DLG_NOB_0401"; v17 = "ID_DLG_NOB_0402";` |
+| 0xADD2E0 | the local player's phase: usercall edi = model, the phase pushed; sets its record +0xC and sends it (0xADCC80) | D | `if (*v5 == *v7) ...; v7[3] = a2; return sub_ADCC80(v5, a2);` |
+
 ## U4: the computer rank (encoding, storage, pre-seed)
 
 All of the following was read in Hex-Rays on Steam (with names) and confirmed on Community.

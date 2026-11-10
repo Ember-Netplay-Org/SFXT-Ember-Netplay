@@ -379,6 +379,11 @@ source coming in.
   at 1 MB per connection, then RESET.
 - `connect` → -1 WSAEWOULDBLOCK, data sent before ACCEPTED is queued; `recv` before that → WOULDBLOCK;
   REFUSED → error. FIN from remote → recv 0.
+- **Simultaneous open** (SELECT-SYNC): an existing member also dials a joiner once the host tells it of one (§3.5;
+  it dials as soon as XNetGetConnectStatus says CONNECTED), so with any delay two members dial each other from :1000
+  to :1000. A peer that dialled refuses the other's accept (RemotePeer vf10 C 0x7C6120, state 2) and leaves it open
+  and unread, so two connections would be two black holes. As TCP does, the two opens make one connection: the dial
+  takes the crossing INCOMING as its receive side (`Sockets.cxx`; LOBBY_HOOKS §12).
 - `recvfrom` from-address = `{AF_INET, htons(src port), IN_ADDR(src seat)}`; `getpeername` = the same for TCP.
 - `XSocketSelect` with read/write/except sets and timeout (the game uses `{0,0}`); `XWSAFDIsSet`.
 - `XWSAGetLastError` per thread (the QoS threads run beside the main thread); the table is lock-protected.
