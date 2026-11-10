@@ -97,6 +97,30 @@ SocketModule::SocketPtr SocketModule::CrossedDial(const link::TcpIncoming& incom
 	return nullptr;
 }
 
+SocketModule::SocketPtr SocketModule::SameStream(const VirtualSocket& dialler, Endpoint to) const {
+	for (const auto& entry : sockets_) {
+		const VirtualSocket& s = *entry.second;
+		if (&s != &dialler && s.kind == SocketKind::Tcp && !s.mergedInto &&
+			(s.tcp == TcpState::Connecting || s.tcp == TcpState::Connected) && s.port == dialler.port &&
+			s.peer.port == to.port && s.peer.ina.s_addr == to.ina.s_addr) {
+			return entry.second;
+		}
+	}
+	return nullptr;
+}
+
+Readiness SocketModule::MergedReadyOf(const VirtualSocket& socket) const {
+	Readiness r;
+	const VirtualSocket& stream = *socket.mergedInto;
+	if (socket.tcp == TcpState::Failed || stream.closed || stream.tcp == TcpState::Failed) {
+		r.read = true;   // a recv reports the end
+		return r;
+	}
+	r.read = stream.peerFinished;
+	r.write = stream.tcp == TcpState::Connected;
+	return r;
+}
+
 void SocketModule::Cross(VirtualSocket& socket, uint32_t incomingConn, uint8_t seat) {
 	socket.crossedConn = incomingConn;
 	if (ITransport* bridge = Bridge()) bridge->TcpAccept(incomingConn);
@@ -153,6 +177,7 @@ std::optional<uint8_t> SocketModule::SeatOf(IN_ADDR ina) const {
 }
 
 Readiness SocketModule::ReadyOf(const VirtualSocket& socket) const {
+	if (socket.mergedInto) return MergedReadyOf(socket);
 	Readiness r;
 	if (socket.kind != SocketKind::Tcp) {
 		r.read = !socket.inbox.empty();
@@ -237,7 +262,8 @@ void SocketModule::LogStreamsIfChanged() {
 		std::optional<uint8_t> seat = SeatOf(s.peer.ina);
 		char item[96];
 		std::snprintf(item, sizeof item, "%sseat %d%s tx %u rx %u", line.empty() ? "" : ", ", seat ? *seat : -1,
-			s.crossedConn ? " (crossed)" : (s.dialled ? " (dialled)" : " (accepted)"), s.txBytes, s.rxBytes);
+			s.mergedInto ? " (merged)" : (s.crossedConn ? " (crossed)" : (s.dialled ? " (dialled)" : " (accepted)")),
+			s.txBytes, s.rxBytes);
 		line += item;
 	}
 	if (line == lastStreams_) return;
@@ -275,7 +301,7 @@ int SocketModule::Close(SOCKET s) {
 	if (!socket) return WSAENOTSOCK;
 	sockets_.erase(s);
 	socket->closed = true;
-	if (socket->kind == SocketKind::Tcp) {
+	if (socket->kind == SocketKind::Tcp && !socket->mergedInto) {   // a merged socket has no connection of its own
 		ITransport* bridge = Bridge();
 		switch (socket->tcp) {
 		case TcpState::Connected:
@@ -445,6 +471,19 @@ int SocketModule::Connect(SOCKET s, Endpoint to) {
 		Fail(*socket, WSAECONNREFUSED, false);
 		return socket->nonBlocking ? WSAEWOULDBLOCK : WSAECONNREFUSED;
 	}
+	// BETA4: a second dial to the same peer and port, from the same local port, while a connection to it is open
+	// (dialled or accepted) is no second connection: the game took one machine for two peers once (Beta 3's two
+	// XNADDRs), and two streams split its traffic so the select wait never saw the other side. This socket sends on that
+	// stream and reads nothing (its reads end when the stream does), so every byte each way goes through one stream.
+	if (SocketPtr stream = SameStream(*socket, to)) {
+		socket->mergedInto = stream;
+		socket->dialled = true;
+		socket->tcp = TcpState::Connected;
+		changed_.notify_all();
+		context_.log.Printf("XSocket 0x%x merged into 0x%x: one stream to seat %u port %u", static_cast<unsigned>(s),
+			static_cast<unsigned>(stream->handle), *seat, to.port);
+		return socket->nonBlocking ? WSAEWOULDBLOCK : 0;
+	}
 	socket->conn = NextConn();
 	socket->tcp = TcpState::Connecting;
 	socket->dialled = true;
@@ -519,6 +558,11 @@ int SocketModule::SendTo(SOCKET s, const uint8_t* bytes, size_t size, const Endp
 }
 
 int SocketModule::SendStream(VirtualSocket& socket, const uint8_t* bytes, size_t size) {
+	if (socket.mergedInto) {
+		if (socket.tcp == TcpState::Failed) return socket.failure;
+		if (socket.mergedInto->closed) return WSAECONNRESET;
+		return SendStream(*socket.mergedInto, bytes, size);
+	}
 	switch (socket.tcp) {
 	case TcpState::Idle:
 	case TcpState::Listening:
@@ -544,6 +588,20 @@ int SocketModule::SendStream(VirtualSocket& socket, const uint8_t* bytes, size_t
 int SocketModule::RecvStream(Lock& hold, VirtualSocket& socket, uint8_t* buf, size_t cap, size_t& got) {
 	got = 0;
 	if (socket.tcp == TcpState::Idle || socket.tcp == TcpState::Listening) return WSAENOTCONN;
+	if (socket.mergedInto) {
+		// Reads nothing: the stream's own socket reads every byte, so the game's bytes are never split. It ends with it.
+		const VirtualSocket& stream = *socket.mergedInto;
+		auto ended = [&] {
+			return socket.tcp == TcpState::Failed || stream.closed || stream.tcp == TcpState::Failed || stream.peerFinished;
+		};
+		if (!ended()) {
+			if (socket.nonBlocking) return WSAEWOULDBLOCK;
+			if (int error = Wait(hold, socket, ended)) return error;
+		}
+		if (socket.tcp == TcpState::Failed) return socket.failure;
+		if (stream.tcp == TcpState::Failed) return stream.failure;
+		return stream.closed ? WSAECONNRESET : 0;
+	}
 	for (;;) {
 		if (size_t unread = Unread(socket)) {
 			got = (std::min)(cap, unread);

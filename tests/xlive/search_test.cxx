@@ -120,6 +120,10 @@ void GuestFindsTheHosts() {
 	const XSESSION_SEARCHRESULT* r = FindResult(a, room.info.sessionID);
 	CHECK(r != nullptr);
 	CHECK(r->info.hostAddress == room.host.Self().xnaddr);
+	// BETA4: the host address a guest dials is the host's one XNADDR (its identity, what its XNetGetTitleXnAddr gives
+	// from boot, address_test), and the guest's own record of the host member holds the same bytes.
+	CHECK(r->info.hostAddress == IdentityXnAddr(0x00090000E2E00000ull));
+	CHECK(room.guest.context.members.BySeat(room.host.Self().seat)->xnaddr == r->info.hostAddress);
 	CHECK(std::memcmp(&r->info, &room.info, sizeof room.info) == 0);   // exactly what the host's create wrote
 	CHECK_EQ(r->dwOpenPublicSlots, 5u);
 	CHECK_EQ(r->dwOpenPrivateSlots, 0u);   // the host's own user took the private one

@@ -1,5 +1,6 @@
 #include "RoomOverlay.hxx"
 #include "MenuPad.hxx"
+#include "OnlineLobby.hxx"
 #include "Room.hxx"
 #include "RoomLink.hxx"
 #include "Sfxt.hxx"
@@ -99,6 +100,17 @@ void DrawCurtain(bool input) {
     const ImGuiIO& io = ImGui::GetIO();
     ImGui::GetBackgroundDrawList()->AddRectFilled({0, 0}, io.DisplaySize, IM_COL32(16, 10, 10, 255));
     roomlink::FrameCurtain(input);
+    // BETA4: the game's select and versus under the curtain (the Endless lobby's subtree off its lobby screen): its
+    // music plays, its screens do not show, so the curtain says where the game is, and whom its select waits for.
+    if (!input && lobby::InEndless() && !lobby::OnLobbyScreen()) {
+        const std::string status = roomlink::SelectStatus(SelectWaitShown());
+        ImDrawList* draw = ImGui::GetForegroundDrawList();
+        const float size = ImGui::GetFontSize() * 1.4f;
+        const ImVec2 text = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0, status.c_str());
+        const ImVec2 at{(io.DisplaySize.x - text.x) / 2, io.DisplaySize.y * 0.85f};
+        draw->AddRectFilled({at.x - 16, at.y - 8}, {at.x + text.x + 16, at.y + text.y + 8}, IM_COL32(0, 0, 0, 200), 6);
+        draw->AddText(ImGui::GetFont(), size, at, IM_COL32(240, 240, 240, 255), status.c_str());
+    }
 }
 
 void Release() {

@@ -132,6 +132,11 @@ public:
 		std::lock_guard<std::recursive_mutex> hold(lock_);
 		return sessions_.size();
 	}
+	// The TCP connections the hub carries now (opened, not yet closed or reset).
+	size_t ConnCount() const {
+		std::lock_guard<std::recursive_mutex> hold(lock_);
+		return conns_.size();
+	}
 
 private:
 	friend class FakeTransport;

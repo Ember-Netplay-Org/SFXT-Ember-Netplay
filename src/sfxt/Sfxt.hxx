@@ -131,6 +131,9 @@ void OpenLog();
 // Match setup hooks (Match.cxx); call inside the sidecar's Detours transaction. The fast boot ones too (SFXT_FAST_BOOT,
 // docs/design/online/FAST_BOOT.md).
 void AttachMatchHooks();
+// BETA4: the game's select shows "Waiting for player(s)" (ID_DLG_NOB_0405, CharaSelectEvent C 0xAB1BC0) now: the dialog
+// manager's shown box is the newest one with that id (Match.cxx, read on the pad update's thread).
+bool SelectWaitShown();
 // The title waits for Start this frame (its titleWait or vf38 state runs): fast boot arms its press. True while that
 // press is still to come and the attract countdown is frozen; the title then runs although an early room pauses it.
 bool FastBootAtTitle();
