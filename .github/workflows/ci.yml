@@ -1,10 +1,10 @@
 name: Build
-# Every push to main: the sidecar, the launcher and the bridge build, and the zip packs (kept 3 days as an artifact;
-# nightly.yml builds the nightly branch). On the self-hosted Windows runner labelled "sfxt" (scripts/ci/setup-runner.ps1); never on pull_request,
+# Every push to main and nightly: the sidecar, the launcher and the bridge build, and the zip packs (kept 14 days as an
+# artifact). On the self-hosted Windows runner labelled "sfxt" (scripts/ci/setup-runner.ps1); never on pull_request,
 # which would run a stranger's code on that machine. The work folder is kept, so builds after the first are incremental.
 on:
   push:
-    branches: [main]
+    branches: [main, nightly]
   workflow_dispatch:
 permissions:
   contents: read
@@ -49,4 +49,4 @@ jobs:
           path: |
             dist/sfxt-ember-*.zip
             dist/sfxt-ember-*-SHA256SUMS.txt
-          retention-days: 3
+          retention-days: 14
