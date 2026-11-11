@@ -32,7 +32,7 @@ param(
     [string]$Matrix = (Join-Path $PSScriptRoot 'matrix.json'),
     [int]$PollSeconds = 5,
     [double]$OverheadMinutes = 1.5,         # the estimate (MatrixRun.psm1): per run, then per match
-    [double]$MatchMinutes = 4.6,
+    [double]$MatchMinutes = 3.0,
     [switch]$DryRun,
     [string]$Invoke = (Join-Path $PSScriptRoot 'Invoke-E2e.ps1')   # the run script (tests/e2e/harness_test.ps1 passes a stand-in)
 )

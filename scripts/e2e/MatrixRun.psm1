@@ -8,9 +8,11 @@ Set-StrictMode -Version 3.0
 # A run's estimate (minutes): the set-up, boot and end, then each match (its lobby, select screens and battle). From the
 # alpha runs of 2026-11-10: a match took 3.7-4.9 min (the lobby to the battle about 2 min of it, the game's own select
 # screens), the copy and the end 2-3 min game by game (testpc-3: 64 s and 110 s), about 1.5 min with the one-tar copy
-# and the one-call end (not measured yet). A guide for planning, never a limit.
+# and the one-call end (not measured yet). E2E-QUICK (2026-11-11, not measured yet): one round of at most 30 s per match
+# (SFXT_TEST_ROUNDS=1, SFXT_TEST_TIMER=30) leaves the lobby's 2 min and about 1 min of battle, intros and results: 3.0.
+# A guide for planning, never a limit.
 $script:OverheadMinutes = 1.5
-$script:MatchMinutes = 4.6
+$script:MatchMinutes = 3.0
 
 class E2eMatrixJob {
     [int]$Number                 # 1.. in the order given
