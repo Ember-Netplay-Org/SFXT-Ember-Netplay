@@ -1388,7 +1388,7 @@ struct Checkpoint {
 };
 std::array<Checkpoint, 8> g_checkpoints;
 // The inputs each frame simulated with, as last simulated (a resim overwrites a predicted one).
-std::array<std::pair<int, Pads>, 64> g_framePads;
+std::array<std::pair<int, Pads>, 128> g_framePads;
 int g_netBattleNo;  // the room's next match (NetSetBattle): the session opened for it takes it
 int g_sessionMatch; // the running session's match: its sums, and the match a lost opponent ends
 std::map<std::pair<int, int>, unsigned> g_peerSums; // {battle, frame}: theirs, until ours is final
@@ -1410,7 +1410,7 @@ void Desync(const Checkpoint& mine, unsigned theirs, int battle = g_sessionMatch
 	char line[160];
 	sprintf_s(line, "DESYNC: battle %d frame %d: mine %08x, theirs %08x\n", battle, mine.frame, mine.sum, theirs);
 	std::string block = line;
-	for (int f = mine.frame - 30; f < mine.frame; ++f)
+	for (int f = mine.frame - 90; f < mine.frame; ++f)
 		if (const auto& [at, pads] = g_framePads[(f < 0 ? 0 : f) % g_framePads.size()]; f >= 0 && at == f) {
 			Log("desync: inputs frame %d: %08lx %08lx", f, pads[0], pads[1]);
 			sprintf_s(line, "desync: inputs frame %d: %08lx %08lx\n", f, pads[0], pads[1]);
