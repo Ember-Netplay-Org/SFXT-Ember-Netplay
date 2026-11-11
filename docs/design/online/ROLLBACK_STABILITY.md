@@ -113,11 +113,16 @@ Script/outputs: `D:\sfxt-re\analysis\proj_*.py|txt`. A projectile's memento is t
 - **Ruled out:** the saved timer block missing after a restore (no misses); the Time scales (`+0x1B4..`, identical live
   and resim); the unrecorded `Engine::Impl +0x60..+0xC4` (differs in hundreds of benign calls); the Time scales read by
   `sub_B53570` (identical).
-- **Not yet shown:** that the resim camera is the cause (needs the camera float logged at the diverging step, or the live
-  camera forced into the resim and the divergence gone).
-- **Fix options:** (1) make the camera reproducible across a resim (find what it reads that a restore does not give back);
-  (2) take the camera out of the death test: give the projectile bounds that do not depend on it (identical on every
-  peer, a gameplay change of a few pixels at the screen edge).
+- **Fix (option 2):** `PatchProjectileCamera()` (Sidecar.cxx) turns the `jz` after the view struct is fetched in
+  `SuspendState::vf6` into `jmp`, so the death test uses the stage bounds alone, the same on every peer. It is found by its
+  bytes and applied when a netplay battle starts; `SFXT_PROJ_CAMERA=1` keeps the game's own test.
+- **Result:** lab, fireball bots, same build: 3 of 3 control runs (patch off) diverge, 0 of 4 with the patch (900-1400
+  checks each). Two PCs over 90 ms / 15 ms jitter / 1 % loss, Ryu mirror: 2 of 9 runs desynced before, 0 of 8 after
+  (500-1300 rollbacks per side). 8 runs alone would miss a 22 % rate 13 % of the time, so the lab A/B carries the proof.
+- **Camera in the checksum:** still blanked. Gameplay reads it nowhere else that the lab has shown; if another reader
+  turns up, the same dump (`render Director@View` in the lab's first-diff output) shows it.
+- **Other failure seen, not rollback:** 3 of 8 runs ended with 1 of 2 battles over because one machine did not return to
+  the game's lobby within 90 s after match 1 (`room: the match still waits: not in the game's lobby after 90 s`).
 
 ## 5. Frame sync with 2-4 players [verified in code, quality [inferred]]
 
