@@ -13,7 +13,7 @@
 //     lobby Ready (LobbyFrame) once every member of the match is in the lobby (MemberLobby, the members' `lobby here`
 //     lines), its battle's plan, end and cancel come back (BattlePlanned, BattleOver, BattleCancelled), and the result
 //     goes to the room (the winning side, a draw, or Failed and why); the room then rotates and starts the next one;
-//   - the fighter's picks for the game's select are the match's (OwnPicks);
+//   - BETA6: the players pick in the game's own select and stage select (no room picks go in);
 //   - while Curtain, Ember's screens stay over the game's menus (DrawCurtain in RoomOverlay.hxx).
 #include "room/RoomBattle.hxx"
 
@@ -35,8 +35,8 @@ void Report(std::uint32_t match, room::Outcome outcome, const std::string& why =
 // screen itself (BETA3: the room board opens there with its input, ui/Cursor.hxx EmberScreens), nor (BETA5) the room's
 // match in the lobby's select and versus: those show, and the battle is never covered.
 bool Curtain();
-// The game's menus are FLOW's and the room's now, not the player's: the walk (Curtain) and the room's match in the
-// lobby's select and versus (the room's picks go in, RoomPickInto). The caller leaves out the online battle itself.
+// The game's menus are FLOW's and the room's now, not the player's: the walk (Curtain), and for a watcher of the room's
+// match the lobby's select and versus (BETA6: a fighter's are its own). The caller leaves out the online battle itself.
 bool HoldsMenus();
 
 // The game's Endless lobby this frame (the game's thread; open: on its lobby screen): true while this machine should
@@ -49,8 +49,7 @@ void MemberLobby(int seat, bool here);
 void BattlePlanned(int battle, const std::vector<room::PlannedMachine>& machines, int side0Slots);
 void BattleOver(int battle, int winnerSide);
 void BattleCancelled(int battle, const std::string& why);
-// This machine's fighters in the room's running match, in its slot order (empty when it does not fight in one).
-std::vector<room::Fighter> OwnPicks();
+
 // The delay this machine plays the room's running match at, by the room's delay policy (ember::MatchDelay): 0 for Auto
 // or no match. The sidecar's DELAY takes it as the room choice (Room.cxx RoomInputDelay, net::ChooseDelay), under
 // SFXT_DELAY.
