@@ -2982,6 +2982,46 @@ void OpenSession(bool host); // with StartNetplay below
 void __cdecl PurecallLogger();
 bool g_netHost;
 
+// A projectile dies when it leaves the stage bounds, which SuspendState's update (Steam 0x886F90) first narrows to the camera
+// (the view struct's x at +0xA0, +/- twice a screen constant). The camera is not rolled back reproducibly (a resim leaves its
+// floats a few ULP off the live run's: GameplayStates blanks Director@View for that), so a projectile at its bound died one
+// frame sooner or later in a resim, and the peers' projectiles stood a frame apart (frame 880, ROLLBACK_STABILITY.md 4c).
+// With the clamp skipped the bounds are the stage's alone, the same on every peer. `test eax, eax; jz skip` after the view
+// struct is fetched becomes `jmp skip`. Found by its bytes (the absolute addresses are wildcards), once per process.
+// SFXT_PROJ_CAMERA=1 keeps the game's own test (lab A/B).
+void PatchProjectileCamera() {
+	static bool done;
+	if (done || getenv("SFXT_PROJ_CAMERA")) return;
+	done = true;
+	static const short kPattern[] = {0x85, 0xC0, 0x74, 0x42, 0xF3, 0x0F, 0x10, 0x90, 0xA0, 0x00, 0x00, 0x00, 0xA1, -1, -1, -1, -1, 0xF3, 0x0F, 0x10, 0x00, 0xF3, 0x0F, 0x59, 0x05,
+	                                 -1, -1, -1, -1, 0xF3, 0x0F, 0x10, 0x5C, 0x24, 0x14, 0x0F, 0x28, 0xCA, 0xF3, 0x0F, 0x5C, 0xC8, 0x0F, 0x2F, 0xD9, 0x77, 0x06};
+	const BYTE* image = reinterpret_cast<const BYTE*>(GetModuleHandleW(nullptr));
+	const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(image + reinterpret_cast<const IMAGE_DOS_HEADER*>(image)->e_lfanew);
+	const auto* section = IMAGE_FIRST_SECTION(nt);
+	BYTE* found = nullptr;
+	int matches = 0;
+	for (WORD i = 0; i < nt->FileHeader.NumberOfSections; ++i) {
+		if (!(section[i].Characteristics & IMAGE_SCN_MEM_EXECUTE)) continue;
+		const BYTE* begin = image + section[i].VirtualAddress;
+		const size_t size = section[i].Misc.VirtualSize;
+		for (size_t o = 0; o + std::size(kPattern) <= size; ++o) {
+			size_t k = 0;
+			while (k < std::size(kPattern) && (kPattern[k] < 0 || begin[o + k] == kPattern[k])) ++k;
+			if (k == std::size(kPattern) && !matches++) found = const_cast<BYTE*>(begin + o);
+		}
+	}
+	if (matches != 1) {
+		Log("projectile camera test: %d matches, left as the game has it", matches);
+		return;
+	}
+	DWORD old;
+	VirtualProtect(found + 2, 1, PAGE_EXECUTE_READWRITE, &old);
+	found[2] = 0xEB;
+	VirtualProtect(found + 2, 1, old, &old);
+	FlushInstructionCache(GetCurrentProcess(), found + 2, 1);
+	Log("projectile camera test: skipped (patched at %p)", found + 2);
+}
+
 int Update(void* systemPtr) {
 	if (!g_gameThread)
 		DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &g_gameThread, 0, FALSE, DUPLICATE_SAME_ACCESS);
@@ -3012,6 +3052,7 @@ int Update(void* systemPtr) {
 		g_netRound = 0;
 		g_netFought = false;
 		g_netBattle = forced || onlineNew;
+		if (g_netBattle) PatchProjectileCamera();
 		// Both peers enter the room's match with the overlay closed and the menu pads live,
 		// whatever F10 state each player left it in.
 		// Also after the old session timed out: a peer that loads first has already left it.
