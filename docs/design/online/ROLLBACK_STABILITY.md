@@ -85,6 +85,22 @@ Script/outputs: `D:\sfxt-re\analysis\proj_*.py|txt`. A projectile's memento is t
   of the timer block, which the sidecar saves), and check the order of save, restore and the extras in a resim that crosses
   the spawn frame.
 
+## 4c. Frame 880 reproduced [verified, 2026-11-11]
+
+- **Real network (DEV + test PC, 90 ms / 15 ms jitter / 1 % loss, Ryu mirror, bots throwing fireballs in 3 of 4 macros,
+  `SFXT_ROOM_FIREBALLS`):** 2 of 9 runs desynced, both in battle 2: frame 550 and frame 1720. Identical inputs, 1 of 56
+  objects differs: the `Projectile::Actor`, memento `+0x538/+0x53C` counters (`0x20` vs `0x21`, `0x3B` vs `0x38`), actor
+  `+0x60` (position, one step apart), `+0xA0` and the flag `+0x34`. **The peer with more rollbacks has the larger counter**
+  (866 vs 780, 1129 vs 1018): the projectile is stepped once too often per resim, not spawned on the wrong frame.
+- **Single-PC lab (`SFXT_LAB`, Ryu/Ken, same bots):** reproduces in about a minute: first differing resim frame 81, 630,
+  903, 1308. The resim of one frame from a restored state steps one projectile one movement step differently (position
+  `+0x60` off by one step, toggle `+0x88` flipped = an odd number of timer advances).
+- **Ruled out:** the sidecar's saved timer block missing its object after a restore (extras are keyed by address; logged
+  every miss, none occurred).
+- **Open:** why the same Update from the same restored state steps the projectile differently. Candidates: something the
+  projectile reads that is neither in a memento nor in the extras (the Manager is blanked from the checksum, and the pool
+  reuses Actor objects), or an Update call order that differs in a resim.
+
 ## 5. Frame sync with 2-4 players [verified in code, quality [inferred]]
 
 - GGPO players are **machines, not slots** (BATTLE_INPUT.md §7.2): input is `u16 pad[4]`, each machine fills
