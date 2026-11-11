@@ -97,9 +97,27 @@ Script/outputs: `D:\sfxt-re\analysis\proj_*.py|txt`. A projectile's memento is t
   `+0x60` off by one step, toggle `+0x88` flipped = an odd number of timer advances).
 - **Ruled out:** the sidecar's saved timer block missing its object after a restore (extras are keyed by address; logged
   every miss, none occurred).
-- **Open:** why the same Update from the same restored state steps the projectile differently. Candidates: something the
-  projectile reads that is neither in a memento nor in the extras (the Manager is blanked from the checksum, and the pool
-  reuses Actor objects), or an Update call order that differs in a resim.
+- **Mechanism found (lab, `SFXT_PROJLOG=1`, hooks on the base actor's timer step C 0x887DB0 and the projectile
+  ActionComponent update):** the diverging update is the projectile's **last one**. At the same frame the live run steps
+  the projectile's timeline (`ActionComponent` vf7 runs, `Engine::Impl +0x30` advances) and it stays in `SuspendState`;
+  the resim's projectile is already in `DeadState`, so the engine step is skipped (`Projectile::Detail::Actor` update
+  guard `state->vf4() != 4`, Steam sub_B54210). The resim kills the projectile one frame earlier than the live run. Pre-state
+  (actor timers, position, `Engine::Impl`, state object) is identical going in.
+- **Why:** `SuspendState::vf6` (Steam 0x886F90) and `AliveState::vf6` (0x8871D0) are the off-screen death test. They clamp
+  the stage bounds (`sub_88D0A0`, default -10..10) to the camera: `+0xA0` of a view struct (the camera x) +/- twice a screen
+  constant (`off_F8A7B8`), and kill the projectile when it passes them. The camera (`Director@View`) is **read by
+  gameplay**, but `GameplayStates` blanks it as render state ("a resim does not reproduce"): in every first-diff the lab
+  reports 30-34 differing bytes in its floats (`+0xC..+0x40`) after a resim, while the Vfx containers match. A camera
+  that differs by a few ULP moves a projectile that is near its bound across it one frame sooner or later. That is rare,
+  which is why only 2 of 9 two-PC runs hit it, and it is why the peer with more rollbacks has the older projectile.
+- **Ruled out:** the saved timer block missing after a restore (no misses); the Time scales (`+0x1B4..`, identical live
+  and resim); the unrecorded `Engine::Impl +0x60..+0xC4` (differs in hundreds of benign calls); the Time scales read by
+  `sub_B53570` (identical).
+- **Not yet shown:** that the resim camera is the cause (needs the camera float logged at the diverging step, or the live
+  camera forced into the resim and the divergence gone).
+- **Fix options:** (1) make the camera reproducible across a resim (find what it reads that a restore does not give back);
+  (2) take the camera out of the death test: give the projectile bounds that do not depend on it (identical on every
+  peer, a gameplay change of a few pixels at the screen edge).
 
 ## 5. Frame sync with 2-4 players [verified in code, quality [inferred]]
 
