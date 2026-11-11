@@ -105,7 +105,8 @@ function Resolve-E2ePlan {
     Everything a run needs, from matrix.json: instances (role, seat, ports, flows, env), the hub, and what the verdict
     judges against (battles, expect-held, drop, the impairment per origin). Written as plan.json. The run folder is
     <OutDir>\<Stamp>-<scenario>, with -<cell> when the cell is not the scenario's first.
-    battles is the cell's matches when that is fewer than the scenario's (matrix.json cells.<c>.matches).
+    battles is the cell's matches (1 unless matrix.json cells.<c>.matches or scenarios.<s>.matchesByCell say more) when that is
+    fewer than the scenario's.
     -Group runs every game on one machine's instance group (matrix.json machines.<m>.groups): its slots' game copies,
     package folders, ports, task names and tiles, its hub link port and its lock. Without it a run on another machine
     takes that whole machine: its lock, then every group's (locks).
@@ -234,12 +235,12 @@ function Resolve-E2ePlan {
             if ($grp) { [ordered]@{ machine = $name; group = $Group; lock = $grp.lock; machineLock = $mc.lock } }
             else { [ordered]@{ machine = $name; lock = $mc.lock; groups = @((Get-E2eMachineGroups $mc).Values | ForEach-Object { $_.lock }) } }
         })
-    # A cell that plays fewer matches than the scenario: its flows end at their stop-after step (Get-E2eFlows).
-    $battles = [int]$sc.battles
-    if ($c.Contains('matches')) {
-        if ([int]$c.matches -lt 1) { throw "cell '$Cell': matches must be 1 or more" }
-        $battles = [math]::Min($battles, [int]$c.matches)
-    }
+    # A cell plays one match unless it says otherwise (cells.<c>.matches), and a scenario keeps the matches it needs in
+    # a cell (matchesByCell: the room's rotation); a run of fewer than the scenario's ends its flows at their stop-after
+    # step (Get-E2eFlows).
+    $matchCount = if ($sc['matchesByCell'] -and $sc.matchesByCell.Contains($Cell)) { $sc.matchesByCell[$Cell] } elseif ($c.Contains('matches')) { $c.matches } else { 1 }
+    if ([int]$matchCount -lt 1) { throw "scenario '$Scenario' cell '$Cell': matches must be 1 or more" }
+    $battles = [math]::Min([int]$sc.battles, [int]$matchCount)
     $windowed = $null
     if ($sc['windowed']) {
         if (-not $Matrix['windowedConfig']) { throw "scenario '$Scenario' is windowed, and matrix.json has no windowedConfig" }

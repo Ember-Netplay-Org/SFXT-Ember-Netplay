@@ -2,7 +2,8 @@
 # like SF4 Ember's soak_verdict. Reading files is kept apart (Read-E2eRun) so the tests feed it fixture logs.
 #
 # Status: "fail" when a gate check fails; else "invalid" when the run did not measure what the cell is for (an
-# impaired GGPO cell with no rollback); else "pass". Info checks are printed and never decide.
+# impaired GGPO cell with no rollback, unless the measured ping fits the battle's delay); else "pass". Info checks are
+# printed and never decide.
 Set-StrictMode -Version 3.0
 
 # 60 Hz battle frames.
@@ -45,6 +46,7 @@ class E2eBattle {
     [System.Collections.Generic.List[string]]$PlanInvalid = [System.Collections.Generic.List[string]]::new()
     [int]$PlanMissing
     [string]$Cancelled = ''             # "net: online battle <n> cancelled (<why>)": no GGPO session, the battle did not run
+    [int]$PingMs = -1                   # the worst round trip measured: "netplay: online battle <n>: ... worst ping", "net: 15 s: ping a..b ms"
 
     [string] Result() { return "rounds $($this.RoundsA)-$($this.RoundsB) winner $($this.Winner)" }
 
@@ -235,6 +237,11 @@ function ConvertFrom-E2eSidecarLog {
             $current.Desyncs.Add($line)
         } elseif ($line -match '^ggpo: event (\d+)') {
             if ([int]$Matches[1] -eq $script:GgpoDisconnected) { $current.Disconnects++ }
+        } elseif ($line -match '^netplay: online battle (\d+): .*\bworst ping (-?\d+) ms') {
+            # Logged before the battle's start line, at the delay choice: by its number.
+            $b = $inst.Battle([int]$Matches[1]); $b.PingMs = [math]::Max($b.PingMs, [int]$Matches[2])
+        } elseif ($line -match '^net: 15 s: ping -?\d+\.\.(-?\d+) ms') {
+            $current.PingMs = [math]::Max($current.PingMs, [int]$Matches[1])
         } elseif ($line -match '^net: battle plan invalid\s*(.*)') {
             $current.PlanInvalid.Add($Matches[1])
         } elseif ($line -match '^net: member \d+ missing from battle plan') {
@@ -360,6 +367,8 @@ function Get-E2eRollbackChecks([E2eCell]$cell, [E2eInstance[]]$instances) {
     $seats = @($instances | ForEach-Object Seat)
     foreach ($inst in $instances) {
         $needRollbacks = $false
+        $covered = $true        # every battle that needs rollbacks had its measured ping within its delay (GGPO's auto delay)
+        $pings = @()
         $rollbacks = 0
         foreach ($battle in $inst.Battles.Values) {
             $tag = "i$($inst.Index) battle $($battle.Number)"
@@ -383,7 +392,15 @@ function Get-E2eRollbackChecks([E2eCell]$cell, [E2eInstance[]]$instances) {
             New-E2eCheck "$tag rollback depth" $s.Deepest "<= $bound (L $($f.L) J $($f.J) d $d)" ($s.Deepest -le $bound)
             $in = Get-E2eLinkFrames $cell $inst $others -Inbound
             # A spectator plays the host's confirmed frames only (GGPO spectator backend): it never rolls back.
-            if ($in.L + $in.J -gt $d -and -not $inst.Spectates($battle)) { $needRollbacks = $true }
+            if ($in.L + $in.J -gt $d -and -not $inst.Spectates($battle)) {
+                $needRollbacks = $true
+                # The input delay covers a link whose measured one-way time (half the round trip) fits in d frames:
+                # GGPO then has every input before it is needed, and 0 rollbacks is right (the model's L + J is the
+                # impairment's worst case, not what the link measured).
+                $oneWay = if ($battle.PingMs -gt 0) { [int][math]::Ceiling($battle.PingMs / 2 / $script:FrameMs) } else { -1 }
+                if ($oneWay -lt 0 -or $oneWay -gt $d) { $covered = $false }
+                $pings += "ping $($battle.PingMs) ms d $d"
+            }
             $rollbacks += $s.Rollbacks
 
             $heldExpected = $cell.ExpectHeld -or ($f.L + $f.J -gt $d + $script:HeldSlackFrames)
@@ -414,7 +431,11 @@ function Get-E2eRollbackChecks([E2eCell]$cell, [E2eInstance[]]$instances) {
             }
         }
         if ($needRollbacks) {
-            New-E2eCheck "i$($inst.Index) rollbacks exercised" $rollbacks '> 0 (inbound L + J > d)' ($rollbacks -gt 0) 'validity'
+            if ($covered -and $rollbacks -eq 0) {
+                New-E2eCheck "i$($inst.Index) rollbacks exercised" $rollbacks "> 0 (inbound L + J > d; measured $($pings -join ', '): the delay covers it)" $false 'info'
+            } else {
+                New-E2eCheck "i$($inst.Index) rollbacks exercised" $rollbacks '> 0 (inbound L + J > d)' ($rollbacks -gt 0) 'validity'
+            }
         }
         # D21: the sidecar does not see the VDP records and its summary's ch3_inputs stays -1 (BUILD_PLAN SC2, I10),
         # so xlive's count is the only one judged.
