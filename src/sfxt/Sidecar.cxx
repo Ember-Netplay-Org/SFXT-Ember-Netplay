@@ -592,7 +592,19 @@ void __fastcall SoundActorDtorHook(void* actor, void* /*edx*/) {
 	g_soundActorDtor(actor);
 }
 
+// BETA6: one line per netplay battle of what its real sounds did (net/SoundStubs.hxx Counts): many pushed out or
+// stopped, or many starts in one Sync (a burst after a rollback), say where the next "strange voices" come from.
+void LogSoundTally(const char* when) {
+	const net::SoundStubs::Counts& n = g_sounds.Tally();
+	if (n.stubs)
+		Log("sound: %s: %u stub plays (replays included), %u pushed out of a full category (played out), %u real starts (at most %u "
+		    "in one frame), %u real stops, %u taken back by a rollback",
+		    when, n.stubs, n.pushedOut, n.started, n.maxStartsPerSync, n.stopped, n.retaken);
+	g_sounds.ClearTally();
+}
+
 void ResetSounds() {
+	LogSoundTally("the last battle");
 	g_sounds.Reset();
 	g_stubRing.fill({});
 }
@@ -606,6 +618,7 @@ void SyncSounds() {
 // The battle's netplay ended, the rest of it is local: no SyncSounds comes any more, so the real sounds the stubs
 // started are stopped and the stubs forgotten (the sim's stub handles then read as ended sounds).
 void EndNetplaySounds() {
+	LogSoundTally("netplay ended");
 	g_sounds.EndNetplay();
 	g_stubRing.fill({});
 }
@@ -3376,7 +3389,7 @@ void DrawOverlay(IDirect3DDevice9* device) {
 	// ROOM-BATTLE (EMBER-UI items 1 and 3): the Ember room's lines flow every frame, a battle's included (the open
 	// overlay and the curtain pump it as they draw); while FLOW walks the game's menus for the room, or the room's
 	// match is in the game's Endless lobby, select or versus (not its battle), Ember's screens cover the game's with no
-	// input. Inside the lobby's subtree the player's own menu presses are held too (FLOW's and the room's go through).
+	// input. BETA6: in the lobby's select and versus a fighter's own presses go (a watcher's are held, roomlink::HoldsMenus).
 	const bool nativeRoom = NativeRoom();
 	bool battleShows = false;
 	{
