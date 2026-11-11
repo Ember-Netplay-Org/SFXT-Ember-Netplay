@@ -20,7 +20,7 @@ inline void EmberCursor(ImGuiIO& io, bool screenOpen) {
 // drew the curtain (the room board with no input and no cursor) for the whole of the game's Endless lobby once the
 // room's overlay closed for it: players saw a second Ember screen they could not use, and F10 only swapped it for the
 // overlay. Now the curtain covers only FLOW's walk through the game's menus (BETA5: not the lobby's select and versus,
-// which show, with the player's menu presses still held while FLOW picks); on the lobby screen it is the room board itself (the sidecar opens the overlay there, opaque) or nothing
+// which show; BETA6: the fighters pick there with their own pads); on the lobby screen it is the room board itself (the sidecar opens the overlay there, opaque) or nothing
 // once the player closes it. Whatever shows with input draws the cursor; nothing else does.
 enum class Screen { None, Room, Curtain };
 struct Screens {

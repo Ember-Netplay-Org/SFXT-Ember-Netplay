@@ -4,6 +4,13 @@
 // real sounds follow the stubs: one a rollback took back is stopped, one it added starts, one it kept plays on. As in
 // Ember, a stub plays until stopped or pushed out of its category, never ends by itself.
 //
+// BETA6 (voices that "sound strange" online): since stubs never end, a category is always full after a few sounds, so
+// every new one pushed out the oldest stub, and Sync then cut that stub's real sound: a long voice line was cut by the
+// next grunts and hits. The Actor's own Play (C 0x87C6A0, its picker C 0x49C020 / 0x49BCF0, Hex-Rays 2026-11-11) takes
+// a free player first, steals a busy one only when its cue is <= the new one's (-2 never), else fails. So a stub
+// pushed out only by the count lets its real sound play out (it is released, not stopped), and the Actor's real Play
+// in Sync makes the offline choice. A rollback that brings the stub back takes its released sound back too.
+//
 // Outside those frames (menus, offline battles, the sidecar's own checks) every call is the Actor's own, except two
 // cases: a resimulated frame plays nothing (a check that rolls back without GGPO), and a stub handle never reaches the
 // Actor (it is no player of its; render-time code or a battle whose netplay ended can still hold one): it reads as a
@@ -83,6 +90,13 @@ public:
 
 	bool Stubbing() const { return stubbing_; }
 
+	// What happened to the real sounds, for the battle's sound line (the sidecar logs and resets it).
+	struct Counts {
+		unsigned stubs = 0, pushedOut = 0, started = 0, stopped = 0, retaken = 0, maxStartsPerSync = 0;
+	};
+	const Counts& Tally() const { return counts_; }
+	void ClearTally() { counts_ = {}; }
+
 	// The Play hook's answer. capacity: the category's player count (0: none, Play fails as the Actor's would).
 	// resimulating: a frame run again outside a netplay frame (plays nothing).
 	Played Play(const SoundArgs& args, size_t capacity, int frame, bool resimulating) {
@@ -95,9 +109,13 @@ public:
 		// ponytail: the Actor picks its own player (0x49b880), which may cut a different sound; only matters when a
 		// category is full.
 		auto same = [&](const Sound& s) { return s.args.actor == args.actor && s.args.category == args.category; };
-		if (static_cast<size_t>(std::count_if(state_.playing.begin(), state_.playing.end(), same)) >= capacity)
-			StopStub(std::find_if(state_.playing.begin(), state_.playing.end(), same));
+		if (static_cast<size_t>(std::count_if(state_.playing.begin(), state_.playing.end(), same)) >= capacity) {
+			pushed_.push_back(*std::find_if(state_.playing.begin(), state_.playing.end(), same));
+			state_.playing.erase(std::find_if(state_.playing.begin(), state_.playing.end(), same));
+			++counts_.pushedOut;
+		}
 		if (++state_.serial == 0) state_.serial = 1;
+		++counts_.stubs;
 		const uint32_t handle = static_cast<uint32_t>(args.category & 0xFF) | 0xFF00u | static_cast<uint32_t>(state_.serial) << 16;
 		state_.playing.push_back({args, frame, handle});
 		return {handle, How::Stub};
@@ -135,8 +153,19 @@ public:
 			if (real == real_sounds_.end()) continue;
 			real_.Stop(real->args.actor, real->handle);
 			real_sounds_.erase(real);
+			++counts_.stopped;
 		}
 		stopped_.clear();
+		// A stub pushed out of a full category: its real sound plays out (the Actor reuses or steals its player itself).
+		for (const Sound& pushed : pushed_) {
+			auto real = std::find_if(real_sounds_.begin(), real_sounds_.end(),
+				[&](const Sound& r) { return r.args == pushed.args && r.frame == pushed.frame; });
+			if (real == real_sounds_.end()) continue;
+			released_.push_back(*real);
+			real_sounds_.erase(real);
+		}
+		pushed_.clear();
+		if (released_.size() > kReleasedKept) released_.erase(released_.begin(), released_.end() - kReleasedKept);
 		// Each stub keeps its own real sound of the same arguments (a replay may have moved its frame). Real sounds left
 		// over are stopped, then stubs left over start.
 		// kept_ and start_ are members only to reuse their storage; start_ points into state_.playing, valid within this
@@ -147,6 +176,15 @@ public:
 			size_t i = 0;
 			while (i < real_sounds_.size() && (kept_[i] || !(real_sounds_[i].args == stub.args))) ++i;
 			if (i == real_sounds_.size()) {
+				// A rollback brought back a stub that had been pushed out: its released sound is still that sound.
+				auto back = std::find_if(released_.begin(), released_.end(), [&](const Sound& r) { return r.args == stub.args && r.frame == stub.frame; });
+				if (back != released_.end()) {
+					real_sounds_.push_back(*back);
+					released_.erase(back);
+					kept_.push_back(true);
+					++counts_.retaken;
+					continue;
+				}
 				start_.push_back(&stub);
 				continue;
 			}
@@ -156,11 +194,13 @@ public:
 		size_t n = 0;
 		for (size_t i = 0; i < real_sounds_.size(); ++i) {
 			if (kept_[i]) real_sounds_[n++] = real_sounds_[i];
-			else real_.Stop(real_sounds_[i].args.actor, real_sounds_[i].handle);
+			else real_.Stop(real_sounds_[i].args.actor, real_sounds_[i].handle), ++counts_.stopped;
 		}
 		real_sounds_.resize(n);
 		// Kept even when Play fails (handle 0, which Stop ignores), so it is not retried late.
 		for (const Sound* stub : start_) real_sounds_.push_back({stub->args, stub->frame, real_.Play(stub->args)});
+		counts_.started += static_cast<unsigned>(start_.size());
+		counts_.maxStartsPerSync = (std::max)(counts_.maxStartsPerSync, static_cast<unsigned>(start_.size()));
 		start_.clear();
 	}
 
@@ -172,6 +212,8 @@ public:
 		state_ = {};
 		real_sounds_.clear();
 		stopped_.clear();
+		pushed_.clear();
+		released_.clear(); // they play out
 	}
 
 	// The saved and restored part (GGPO save/load).
@@ -183,6 +225,8 @@ public:
 		state_ = {};
 		real_sounds_.clear();
 		stopped_.clear();
+		pushed_.clear();
+		released_.clear();
 	}
 
 	// The Actor is destroyed: forget its sounds (its players went with it).
@@ -190,6 +234,8 @@ public:
 		Forget(state_.playing, actor);
 		Forget(real_sounds_, actor);
 		Forget(stopped_, actor);
+		Forget(pushed_, actor);
+		Forget(released_, actor);
 	}
 	static void Forget(std::vector<Sound>& sounds, void* actor) {
 		sounds.erase(std::remove_if(sounds.begin(), sounds.end(), [actor](const Sound& s) { return s.args.actor == actor; }), sounds.end());
@@ -214,6 +260,10 @@ private:
 	SoundStubState state_;
 	std::vector<Sound> real_sounds_;  // started by Sync
 	std::vector<Sound> stopped_;      // stopped by the sim since the last Sync
+	std::vector<Sound> pushed_;       // pushed out of a full category since the last Sync
+	std::vector<Sound> released_;     // real sounds of pushed-out stubs, playing out (the newest kReleasedKept)
+	static constexpr size_t kReleasedKept = 32;
+	Counts counts_;
 	std::vector<bool> kept_;          // Sync's scratch
 	std::vector<const Sound*> start_; // Sync's scratch
 };

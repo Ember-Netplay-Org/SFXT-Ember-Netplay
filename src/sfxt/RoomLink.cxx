@@ -313,10 +313,17 @@ void Report(std::uint32_t match, room::Outcome outcome, const std::string& why) 
 }
 
 // BETA3: not the lobby screen itself (the room board opens there, with its input); BETA5: only the walk there, not the
-// select and versus (they show; HoldsMenus still keeps the player's presses off them).
+// select and versus (they show).
 bool Curtain() { return lobby::Walking(); }
 
-bool HoldsMenus() { return lobby::Walking() || (lobby::InEndless() && !lobby::OnLobbyScreen()); }
+// BETA6: the fighters' own pads drive the game's online select and stage select (the game syncs the picks between its
+// members); a watcher of the room's match keeps its presses off them, it only watches.
+bool HoldsMenus() {
+	if (lobby::Walking()) return true;
+	if (!lobby::InEndless() || lobby::OnLobbyScreen()) return false;
+	std::lock_guard<std::recursive_mutex> hold(g_lock);
+	return g_battle.Role() == room::BattleRole::Watcher;
+}
 
 bool LobbyFrame(bool open) {
 	std::lock_guard<std::recursive_mutex> hold(g_lock);
@@ -355,10 +362,6 @@ int InputDelay() {
 	return s && s->phase == room::Phase::Playing && s->match ? ember::MatchDelay(*s->match, client->Self()) : 0;
 }
 
-std::vector<room::Fighter> OwnPicks() {
-	std::lock_guard<std::recursive_mutex> hold(g_lock);
-	return g_battle.Role() == room::BattleRole::Fighter ? g_battle.OwnPicks() : std::vector<room::Fighter>{};
-}
 
 bool MatchLineup(bool& pairs, std::array<int, 4>& seats) {
 	std::lock_guard<std::recursive_mutex> hold(g_lock);

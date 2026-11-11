@@ -962,9 +962,8 @@ void AttachNotices() {
 }
 
 // ROOM-BATTLE (EMBER-UI item 4): the online select sends this machine's picks from each slot's Info when it decides
-// the slot (the player's confirm or the screen's timer; OnlineBuild::onlinePickDecide). While this machine fights the
-// Ember room's match, the Info is the match's fighter first (point on the side's first slot, partner on its second),
-// so the game's own message carries the room's pick to every member. A costume or colour of 0 keeps the menu's.
+// the slot (the player's confirm or the screen's timer; OnlineBuild::onlinePickDecide). BETA6: the players pick (Beta 5
+// wrote the room's picks into the Info here); the hooks only log what each slot decided, for the problem report.
 using OnlinePickFn = void(__fastcall*)(BYTE* listener, void* edx, int slot);
 OnlinePickFn g_onlinePick;
 constexpr size_t kPickEvent = 0x84, kPickSlots = 0x88, kPickSlotStride = 8, kPickSlotEntry = 0x70, kPickSlotInfo = 0x38;
@@ -978,28 +977,17 @@ bool LooksLikeCode(const BYTE* info) {
 	return true;
 }
 
-// The room's pick into one local slot's Info of the online select (event: the CharaSelectEvent).
-void RoomPickInto(BYTE* event, int slot) {
-	const std::vector<room::Fighter> picks = slot >= 0 && slot < 4 ? roomlink::OwnPicks() : std::vector<room::Fighter>{};
-	if (!picks.empty()) {
-		BYTE* slots = *reinterpret_cast<BYTE**>(event + kPickSlots);
-		BYTE* entry = slots ? *reinterpret_cast<BYTE**>(slots + kPickSlotStride * slot + kPickSlotEntry) : nullptr;
-		BYTE* info = entry ? entry + kPickSlotInfo : nullptr;
-		const room::Fighter& f = picks[(slot & 1) < static_cast<int>(picks.size()) ? (slot & 1) : 0];
-		if (!info || !LooksLikeCode(info)) {
-			Log("match: online select slot %d: no pick Info where it was expected, the game's own pick goes", slot);
-		} else {
-			Log("match: online select slot %d %s/%d/%d -> the room's %s/%d/%d", slot, Code(info), *reinterpret_cast<int*>(info + kCostume),
-			    *reinterpret_cast<int*>(info + kColour), f.chara.c_str(), f.costume, f.colour);
-			SetCode(info, f.chara.c_str());
-			if (f.costume) *reinterpret_cast<int*>(info + kCostume) = f.costume;
-			if (f.colour) *reinterpret_cast<int*>(info + kColour) = f.colour;
-		}
-	}
+// One local slot's pick in the online select (event: the CharaSelectEvent), read only.
+void LogPick(BYTE* event, int slot) {
+	if (slot < 0 || slot >= 4) return;
+	BYTE* slots = *reinterpret_cast<BYTE**>(event + kPickSlots);
+	BYTE* entry = slots ? *reinterpret_cast<BYTE**>(slots + kPickSlotStride * slot + kPickSlotEntry) : nullptr;
+	BYTE* info = entry ? entry + kPickSlotInfo : nullptr;
+	if (info && LooksLikeCode(info))
+		Log("match: online select slot %d picked %s/%d/%d", slot, Code(info), *reinterpret_cast<int*>(info + kCostume), *reinterpret_cast<int*>(info + kColour));
 }
-
 void __fastcall OnlinePickHook(BYTE* listener, void* edx, int slot) {
-	RoomPickInto(listener - kPickEvent, slot);
+	LogPick(listener - kPickEvent, slot);
 	g_onlinePick(listener, edx, slot);
 }
 
@@ -1010,11 +998,11 @@ void __cdecl SlotDecided(BYTE* event, int slot) {
 	const OnlineBuild* online = FindOnlineBuild(g_build->name);
 	if (!event || *reinterpret_cast<uintptr_t*>(event) != Rebase(online->charaSelectEventVftable)) {
 		static bool logged;
-		if (!logged) Log("match: online select decide: not the expected event (vftable), the game's own pick goes");
+		if (!logged) Log("match: online select decide: not the expected event (vftable), its pick is not logged");
 		logged = true;
 		return;
 	}
-	RoomPickInto(event, slot);
+	LogPick(event, slot);
 }
 __declspec(naked) void SlotDecideHook() {
 	__asm {
