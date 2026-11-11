@@ -312,8 +312,11 @@ void Report(std::uint32_t match, room::Outcome outcome, const std::string& why) 
 	if (room::Client* client = Room().Client()) client->Report(match, outcome, why);
 }
 
-// BETA3: not the lobby screen itself (the room board opens there, with its input): the walk there, the select, the versus.
-bool Curtain() { return lobby::Walking() || (lobby::InEndless() && !lobby::OnLobbyScreen()); }
+// BETA3: not the lobby screen itself (the room board opens there, with its input); BETA5: only the walk there, not the
+// select and versus (they show; HoldsMenus still keeps the player's presses off them).
+bool Curtain() { return lobby::Walking(); }
+
+bool HoldsMenus() { return lobby::Walking() || (lobby::InEndless() && !lobby::OnLobbyScreen()); }
 
 bool LobbyFrame(bool open) {
 	std::lock_guard<std::recursive_mutex> hold(g_lock);

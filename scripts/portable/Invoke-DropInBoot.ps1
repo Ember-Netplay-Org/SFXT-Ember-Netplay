@@ -67,7 +67,7 @@ foreach (`$f in @($(($files | ForEach-Object { Q $_ }) -join ', '))) { Copy-Item
 Expand-Archive -LiteralPath (Join-Path `$root 'ember.zip') -DestinationPath `$ember
 Set-Content -LiteralPath (Join-Path `$ember 'sfxt.env') -Value 'SFXT_DOCUMENTS=instance'
 New-Item -ItemType Directory -Force (Join-Path `$ember 'data\documents') | Out-Null
-tar.exe -xf (Join-Path `$root 'seed.tar') -C (Join-Path `$ember 'data\documents')
+& C:\Windows\System32\tar.exe -xf (Join-Path `$root 'seed.tar') -C (Join-Path `$ember 'data\documents')
 & (Join-Path `$ember 'SfxtPatch.exe') build --game `$game
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path `$ember 'Install-DropIn.ps1') -Root `$root -Force
 if (`$LASTEXITCODE) { "problem Install-DropIn exit `$LASTEXITCODE"; return }
@@ -109,7 +109,7 @@ try {
     $out = & wsl -e scp -o BatchMode=yes (ConvertTo-E2eWslPath $Zip) "${Ssh}:$(($RemoteRoot -replace '\\', '/'))/ember.zip" 2>&1
     if ($LASTEXITCODE) { throw "scp of the zip failed: $out" }
     $tar = Join-Path ([IO.Path]::GetTempPath()) "dropin-seed-$PID.tar"
-    & tar.exe -cf $tar -C $SaveSeed .
+    & C:\Windows\System32\tar.exe -cf $tar -C $SaveSeed .
     $out = & wsl -e scp -o BatchMode=yes (ConvertTo-E2eWslPath $tar) "${Ssh}:$(($RemoteRoot -replace '\\', '/'))/seed.tar" 2>&1
     Remove-Item $tar -Force
     if ($LASTEXITCODE) { throw "scp of the save seed failed: $out" }

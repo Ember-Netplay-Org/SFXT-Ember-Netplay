@@ -93,6 +93,32 @@ Case 'an impaired run with 0 rollbacks is invalid, not passed' {
     Assert ((Get-Check $v 'i0 rollbacks exercised').Kind -eq 'validity') 'a validity check'
 }
 
+Case 'no rollbacks when the measured ping fits the delay is info, not invalid' {
+    # Ping up to 112 ms: 56 ms one way, 4 frames. At delay 4 GGPO's input delay covers the link.
+    $insts = [E2eInstance[]]@(for ($i = 0; $i -lt 2; $i++) {
+            $lines = Get-Content (Join-Path $fixtures "no-rollbacks.i$i.sfxt.log") | ForEach-Object { $_ -replace '^(e2e: battle 1 start: .*) delay 3 ', '$1 delay 4 ' }
+            $inst = ConvertFrom-E2eSidecarLog -Index $i -Lines $lines
+            Add-E2eXliveLog $inst (Get-Content (Join-Path $fixtures "no-rollbacks.i$i.xlive.log"))
+            $inst
+        })
+    $v = Get-E2eVerdict -Cell (New-Cell '*:delay=100,jitter=10,loss=3') -Instances $insts -BridgeStats (Hub 'no-rollbacks')
+    Assert-Status $v 'pass'
+    $c = Get-Check $v 'i0 rollbacks exercised'
+    Assert ($c.Kind -eq 'info' -and $c.Limit -match 'ping 112 ms d 4') "info with the measured ping: $($c.Kind) $($c.Limit)"
+}
+
+Case 'a time-over battle (one round, no KO, a draw) counts as finished' {
+    $insts = [E2eInstance[]]@(for ($i = 0; $i -lt 2; $i++) {
+            $lines = Get-Content (Join-Path $fixtures "clean.i$i.sfxt.log") | ForEach-Object { $_ -replace '^(e2e: battle 1 over: frames \d+) rounds \d+-\d+ winner -?\d+', '$1 rounds 0-0 winner -1' }
+            $inst = ConvertFrom-E2eSidecarLog -Index $i -Lines $lines
+            Add-E2eXliveLog $inst (Get-Content (Join-Path $fixtures "clean.i$i.xlive.log"))
+            $inst
+        })
+    $v = Get-E2eVerdict -Cell (New-Cell $impaired) -Instances $insts -BridgeStats (Hub 'clean')
+    Assert-Status $v 'pass'
+    Assert ((Get-Check $v 'battle 1 same result').Measured -eq 'rounds 0-0 winner -1') 'the draw is the result'
+}
+
 Case 'final checksums that differ across logs fail, with no DESYNC line' {
     $v = Get-E2eVerdict -Cell (New-Cell $impaired) -Instances (Read-Case 'finals-mismatch') -BridgeStats (Hub 'clean')
     Assert-Status $v 'fail'

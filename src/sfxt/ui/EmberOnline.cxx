@@ -198,6 +198,11 @@ const std::vector<std::string>& HiddenRows() {
 		"room-wired-only",
 		// The delay row stays (the player's choice, SETTINGS); SFxT's room runs no connection check to recommend one.
 		"check-connection",
+		// BETA5: the controller rows. SFxT's game reads its pads and keeps its own button config (its Options), and this
+		// port carries none of these rows' requests (Online::Carry drops padAction and inputAction, and no pad is in the
+		// view), so a binding set there was never applied or saved. The button prompts row stays: it is saved. (Not "controls":
+		// that id is also Settings' Player panel.)
+		"controllers", "capture", "keyboard", "game-buttons",
 	};
 	return rows;
 }
