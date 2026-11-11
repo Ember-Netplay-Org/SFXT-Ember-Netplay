@@ -69,6 +69,22 @@ Both peers' dumps (issue `b796063a`, events `4d647041` and `05b70579`):
 - **[open]** The cause. Hypothesis: a projectile spawned or advanced during a resimulated frame gets a different
   first-tick age than on the first pass (spawn frame off by one, or one extra update).
 
+## 4b. Projectile memento audit, first pass [verified, IDA on fix11.i64 (Community)]
+
+Script/outputs: `D:\sfxt-re\analysis\proj_*.py|txt`. A projectile's memento is three records laid end to end
+(`Detail::Actor` vf0_o84 = 240 B + `ActionComponent` 1072 B + the nested object at its `+0x414` + `VisualComponent` 16 B).
+
+- `Detail::Actor` record (C 0xB53910) adds to the base actor's `+0x0C..+0x50`: `+0xB4`, `+0xC0..+0x100`, `+0x100..+0x110`,
+  three words behind the state pointer at `+0x110`, `+0x118..+0x12C`. The sidecar adds `+0x60..+0xA4` (ActorTimers).
+- **Not recorded and not saved by the sidecar** (candidates): actor `+0x50..+0x60`, `+0xA4..+0xB4`, `+0xB8`, `+0xBC`.
+  `+0x130..+0x144` is the `GameMementoKey` ring itself (the registry), not sim state.
+- The Beta 6 dump difference (memento offset ~1342, age counters `0x2F` vs `0x30`) lies past the 240 B actor record
+  and past the 1072 B component record: it is in the **nested object's record, which is recorded and restored**. So the
+  counters are not a missing memento; they advance on a different frame on one peer.
+- **Next:** name the nested class (`ActionComponent +0x414`), find what steps its age (it follows the `+0x78` expired flag
+  of the timer block, which the sidecar saves), and check the order of save, restore and the extras in a resim that crosses
+  the spawn frame.
+
 ## 5. Frame sync with 2-4 players [verified in code, quality [inferred]]
 
 - GGPO players are **machines, not slots** (BATTLE_INPUT.md §7.2): input is `u16 pad[4]`, each machine fills
