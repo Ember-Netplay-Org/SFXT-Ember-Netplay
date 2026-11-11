@@ -48,6 +48,7 @@
 #include "Reports.hxx"
 #include "Room.hxx"
 #include "Version.hxx"
+#include "net/ActorTimers.hxx"
 #include "net/BattleNet.hxx"
 #include "net/BotIdle.hxx"
 #include "net/DelayChoice.hxx"
@@ -125,6 +126,8 @@ std::vector<size_t> g_inputAtFrame; // g_inputs index when frame f's update bega
 //   Action that a restore leaves live (kMotionAction): a raw copy of it freed an Action
 //   still in use (the Deck's R6025 pure virtual call). The game's memento restores the
 //   current Action itself (ActionComponent +0x580).
+// - Each projectile's and fighter's actor timers (+0x60..+0xA4, net/ActorTimers.hxx): they gate a projectile's
+//   movement, and left live they desynced a beta 4 match.
 // ponytail: fixed windows, raw copy, pruned to a short ring; widen if a desync shows more.
 bool g_extra;
 constexpr size_t kExtraBegin = 0x1C30, kExtraEnd = 0x3720;
@@ -251,10 +254,14 @@ template <class F> void ForEachReplayExtra(F&& f) {
 template <class F> void ForEachExtra(System& system, F&& f) {
 	if (BYTE* pause = *reinterpret_cast<BYTE**>(static_cast<BYTE*>(g_system) + kPauseObject)) f(pause + kPauseMasks, 8);
 	ForEachReplayExtra(f);
-	static uintptr_t matchDirector;
+	static uintptr_t matchDirector, projectileActor;
 	system.ForEachObject([&](void* object) {
 		const auto vftable = reinterpret_cast<uintptr_t>(*static_cast<void**>(object));
 		if (!matchDirector && strstr(ClassName(object), "?AVDirector@Match@Battle")) matchDirector = vftable;
+		if (!projectileActor && strstr(ClassName(object), "?AVActor@Detail@Projectile@Battle")) projectileActor = vftable;
+		// Every projectile's and fighter's actor timers, which no memento holds (net/ActorTimers.hxx).
+		if (vftable == projectileActor || vftable == Rebase(g_build->charaActorVftable))
+			f(static_cast<BYTE*>(object) + net::kActorTimersBegin, net::kActorTimersEnd - net::kActorTimersBegin);
 		if (vftable == matchDirector) {
 			f(static_cast<BYTE*>(object) + kFreezeLatch, 4);
 			return;
@@ -1377,15 +1384,18 @@ DWORD g_desyncAt;
 
 void RecordFramePads(int frame, const Pads& pads) { g_framePads[frame % g_framePads.size()] = {frame, pads}; }
 
-void Desync(const Checkpoint& mine, unsigned theirs) {
+// `battle`: the number both peers give the battle. An online battle's is its sum key's (the GGPO host's battle counter,
+// the same on every member); this process's own count (g_sessionMatch) also counts battles of rooms played before
+// (beta 4: the guest called the host's battle 2 its battle 3, and the two Bugsink reports did not pair).
+void Desync(const Checkpoint& mine, unsigned theirs, int battle = g_sessionMatch) {
 	if (g_desyncFrame >= 0) return;
 	g_desyncFrame = mine.frame;
 	g_desyncAt = GetTickCount();
-	Log("DESYNC: battle %d frame %d: mine %08x, theirs %08x (%d rollbacks, %d refused, delay %d)", g_sessionMatch, mine.frame, mine.sum,
+	Log("DESYNC: battle %d frame %d: mine %08x, theirs %08x (%d rollbacks, %d refused, delay %d)", battle, mine.frame, mine.sum,
 	    theirs, g_ggpoCounts.loads, g_netRefused, g_netDelay);
 	// The report carries the same lines (CR): each peer's event has its side of the frame, for scripts/desync-diff.ps1.
 	char line[160];
-	sprintf_s(line, "DESYNC: battle %d frame %d: mine %08x, theirs %08x\n", g_sessionMatch, mine.frame, mine.sum, theirs);
+	sprintf_s(line, "DESYNC: battle %d frame %d: mine %08x, theirs %08x\n", battle, mine.frame, mine.sum, theirs);
 	std::string block = line;
 	for (int f = mine.frame - 30; f < mine.frame; ++f)
 		if (const auto& [at, pads] = g_framePads[(f < 0 ? 0 : f) % g_framePads.size()]; f >= 0 && at == f) {
@@ -1404,7 +1414,7 @@ void Desync(const Checkpoint& mine, unsigned theirs) {
 		Log("desync: state %s %s", ClassName(s.object), hex.c_str());
 		block.append("desync: state ").append(ClassName(s.object)).append(" ").append(hex).append("\n");
 	}
-	reports::Desync(g_sessionMatch, mine.frame, std::move(block));   // up to 6 MB: moved, not copied
+	reports::Desync(battle, mine.frame, std::move(block));   // up to 6 MB: moved, not copied
 }
 
 // The online battle's sums (I8): final ones go to every other member as `sum <hostSeat>.<n> <frame> <checksum>`, and
@@ -1420,12 +1430,12 @@ void FinalizeOnlineChecksums(int now) {
 	if (!m) return;
 	Log("net: desync with seat %d at battle %s frame %u", m->seat, net::FormatSumKey(m->key).c_str(), m->frame);
 	for (const Checkpoint& c : g_checkpoints)
-		if (c.frame == static_cast<int>(m->frame)) return Desync(c, m->theirs);
+		if (c.frame == static_cast<int>(m->frame)) return Desync(c, m->theirs, static_cast<int>(m->key.battle));
 	Checkpoint gone; // its state is no longer kept: the line and the report still go out
 	gone.frame = static_cast<int>(m->frame);
 	gone.sum = m->mine;
 	gone.final = true;
-	Desync(gone, m->theirs);
+	Desync(gone, m->theirs, static_cast<int>(m->key.battle));
 }
 
 // Each final checksum, once: log it, send it, compare it with the peer's if that has come.
@@ -2518,6 +2528,36 @@ std::vector<std::pair<const char*, BYTE*>> LabComponents(const System& system) {
 	return out;
 }
 
+// Lab: each projectile's and fighter's actor timer block (net/ActorTimers.hxx), the regions ForEachExtra saves for
+// them, to compare a replay with the live run (the gameplay checksum does not hash them).
+using LabTimers = std::vector<std::pair<void*, std::vector<BYTE>>>;
+LabTimers LabActorTimers(System& system) {
+	LabTimers out;
+	system.ForEachObject([&](void* object) {
+		const char* name = ClassName(object);
+		if (!strstr(name, "?AVActor@Detail@Projectile@Battle") && !strstr(name, "?AVActor@Detail@Chara@Battle")) return;
+		const BYTE* p = static_cast<BYTE*>(object);
+		out.push_back({object, {p + net::kActorTimersBegin, p + net::kActorTimersEnd}});
+	});
+	return out;
+}
+
+std::string LabTimerDiff(const LabTimers& live, const LabTimers& replayed) {
+	std::string out;
+	for (size_t i = 0; i < live.size() && i < replayed.size(); ++i) {
+		if (live[i].first != replayed[i].first || live[i].second == replayed[i].second) continue;
+		out += std::string(" ") + ClassName(live[i].first);
+		for (size_t o = 0; o + 4 <= live[i].second.size(); o += 4)
+			if (memcmp(&live[i].second[o], &replayed[i].second[o], 4)) {
+				char word[48];
+				sprintf_s(word, " +%zx %08lx/%08lx", net::kActorTimersBegin + o, *reinterpret_cast<const DWORD*>(&live[i].second[o]),
+				          *reinterpret_cast<const DWORD*>(&replayed[i].second[o]));
+				out += word;
+			}
+	}
+	return out;
+}
+
 using LabInputs = std::array<std::array<DWORD, 2>, 128>;      // the lab's pads by frame
 using LabStates = std::array<std::vector<System::ObjectState>, 64>; // its live state after each frame's update
 
@@ -2770,7 +2810,27 @@ int LabFrameStep(void* systemPtr, int depth) {
 		const unsigned liveSum = system.GameplayChecksum();
 		auto expected = system.SaveStates();
 		const std::string liveRecorder = ReplayRecorderState(system);
+		const auto liveTimers = LabActorTimers(system);
 		RestoreFrame(static_cast<DWORD>(start));
+		// SFXT_LAB_MISPREDICT=1: as GGPO does, the frames first run on a prediction (P2's last input held), then are
+		// rolled back again and run on the real inputs; the result must still be the live run's. With SFXT_BOT's
+		// specials this rolls back across projectiles the way a two-machine match does.
+		static const bool mispredict = getenv("SFXT_LAB_MISPREDICT") != nullptr;
+		if (mispredict) {
+			const DWORD held = inputs[(start - 1 + inputs.size()) % inputs.size()][1];
+			int differ = 0;
+			for (int f = start; f <= frame; ++f) {
+				if (f != start) save(f);
+				differ += inputs[f % inputs.size()][1] != held;
+				g_ggpoPads = {inputs[f % inputs.size()][0], held, 0, 0};
+				g_ggpoInject = g_resimulating = true;
+				NetSimUpdate(systemPtr);
+				g_ggpoInject = g_resimulating = false;
+			}
+			static int mispredicted;
+			if (differ && ++mispredicted % 100 == 0) Log("lab: %d checks ran on a misprediction first", mispredicted);
+			RestoreFrame(static_cast<DWORD>(start));
+		}
 		if (getenv("SFXT_LAB_CLOCK") && data.size() == dataSize + kSystemSize) // experiment: the clock's tail past its memento window
 			memcpy(clock + 0x1F4, &data[dataSize + 0x1F4], kSystemSize - 0x1F4);
 		if (const char* only = getenv("SFXT_LAB_RESTORE")) // experiment: put these components back as the restored frame had them
@@ -2870,6 +2930,10 @@ int LabFrameStep(void* systemPtr, int depth) {
 			}
 		}
 		++checks;
+		// Every projectile's and fighter's actor timers after the replay must be the live run's (net/ActorTimers.hxx).
+		static int timerDiffs;
+		if (const std::string diff = LabTimerDiff(liveTimers, LabActorTimers(system)); !diff.empty())
+			Log("lab: frame %d: actor timers after the replay differ (%d):%s", frame, ++timerDiffs, diff.c_str());
 		// The recorder after the replay must be where the live run left it (each slot's state, round and frames).
 		static int recorderDiffs;
 		if (const std::string resimRecorder = ReplayRecorderState(system); resimRecorder != liveRecorder)
@@ -3326,11 +3390,17 @@ void DrawOverlay(IDirect3DDevice9* device) {
 	if (sfxt::ui::OpensRoomBoard(onLobbyScreen, lobbyScreen) && !g_roomOpen) {
 		OpenRoom();
 		Log("room: the room board opens on the game's lobby screen");
+	} else if (g_roomOpen && nativeRoom && sfxt::ui::ClosesRoomBoard(onLobbyScreen, lobbyScreen, battleShows)) {
+		// BETA5: the room's match leaves the lobby screen (or a battle shows): the board goes, select and versus show.
+		g_roomOpen = false;
+		HoldMenuPads(MatchResultPending());
+		Log("room: overlay closed for the match (%s)", battleShows ? "battle" : "select");
 	}
 	onLobbyScreen = lobbyScreen;
 	const bool curtain = nativeRoom && !g_roomOpen && !battleShows && roomlink::Curtain();
+	const bool holdMenus = nativeRoom && !g_roomOpen && !battleShows && roomlink::HoldsMenus();
 	static bool curtainHeld;
-	if (const bool hold = curtain && lobby::InEndless(); hold) {
+	if (const bool hold = holdMenus && lobby::InEndless(); hold) {
 		HoldMenuPads(true);
 		curtainHeld = true;
 	} else if (curtainHeld) {

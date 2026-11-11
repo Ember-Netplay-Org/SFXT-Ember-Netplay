@@ -19,8 +19,8 @@ inline void EmberCursor(ImGuiIO& io, bool screenOpen) {
 // BETA3: which one Ember screen shows this frame, and whether it owns the mouse, the keyboard and the cursor. Beta 2
 // drew the curtain (the room board with no input and no cursor) for the whole of the game's Endless lobby once the
 // room's overlay closed for it: players saw a second Ember screen they could not use, and F10 only swapped it for the
-// overlay. Now the curtain covers only what FLOW drives (the walk through the game's menus, the lobby's select and
-// versus); on the lobby screen it is the room board itself (the sidecar opens the overlay there, opaque) or nothing
+// overlay. Now the curtain covers only FLOW's walk through the game's menus (BETA5: not the lobby's select and versus,
+// which show, with the player's menu presses still held while FLOW picks); on the lobby screen it is the room board itself (the sidecar opens the overlay there, opaque) or nothing
 // once the player closes it. Whatever shows with input draws the cursor; nothing else does.
 enum class Screen { None, Room, Curtain };
 struct Screens {
@@ -38,5 +38,10 @@ inline Screens EmberScreens(bool menuOpen, bool roomOpen, bool curtain, bool inL
 }
 // The room board opens by itself on arriving at the game's lobby screen (and on each way back to it after a battle).
 inline bool OpensRoomBoard(bool wasOnLobbyScreen, bool onLobbyScreen) { return onLobbyScreen && !wasOnLobbyScreen; }
+// BETA5: and closes by itself when the room's match leaves the lobby screen (its select, versus) and whenever an online
+// battle shows. Beta 4 left the board, opaque, over the select and into the versus; F10 then swapped it for the curtain.
+inline bool ClosesRoomBoard(bool wasOnLobbyScreen, bool onLobbyScreen, bool battleShows) {
+	return battleShows || (wasOnLobbyScreen && !onLobbyScreen);
+}
 
 } // namespace sfxt::ui

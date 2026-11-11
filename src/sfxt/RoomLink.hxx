@@ -31,10 +31,13 @@ bool OnLine(int from, const std::string& line);
 void Pump();
 // How this machine's battle of `match` ended (the glue below calls it; a fighter's report is the room's).
 void Report(std::uint32_t match, room::Outcome outcome, const std::string& why = {});
-// FLOW is taking this machine through the game's menus for its room, or it is in the game's Endless lobby's select or
-// versus for the room (the caller leaves out the online battle itself): Ember's screens should cover them. Not the
-// lobby screen itself (BETA3): the room board opens there with its input (ui/Cursor.hxx EmberScreens).
+// FLOW is taking this machine through the game's menus for its room: Ember's screens should cover them. Not the lobby
+// screen itself (BETA3: the room board opens there with its input, ui/Cursor.hxx EmberScreens), nor (BETA5) the room's
+// match in the lobby's select and versus: those show, and the battle is never covered.
 bool Curtain();
+// The game's menus are FLOW's and the room's now, not the player's: the walk (Curtain) and the room's match in the
+// lobby's select and versus (the room's picks go in, RoomPickInto). The caller leaves out the online battle itself.
+bool HoldsMenus();
 
 // The game's Endless lobby this frame (the game's thread; open: on its lobby screen): true while this machine should
 // be Ready there (RoomBattle::WantsReady).

@@ -247,6 +247,9 @@ void HostThenLeave() {
 	CHECK(idle.canOpenRoom && idle.canEditPreferences && idle.tableTeams);
 	CHECK(idle.Hides("training") && idle.Hides("edition") && idle.Hides("ultra") && !idle.FighterSelect());
 	CHECK(!idle.Hides("settings") && !idle.Hides("public-rooms") && !idle.Hides("ready") && !idle.Hides("options") && !idle.Hides("teams"));
+	// BETA5: no controller rows whose bindings would be dropped; the prompts row (saved) stays.
+	CHECK(idle.Hides("capture") && idle.Hides("keyboard") && idle.Hides("game-buttons") && idle.Hides("controllers"));
+	CHECK(!idle.Hides("button-prompts") && !idle.Hides("controls"));
 	ShellAction host = Command(np::CommandKind::HostRoom);
 	host.preferences.tableRules.format = E::SetFormat::Ft2;
 	auto fx = online.Carry(host, home);
@@ -649,6 +652,11 @@ void OneEmberScreen() {
 	CHECK(ui::OpensRoomBoard(false, true));
 	CHECK(!ui::OpensRoomBoard(true, true));  // F10 closed it: it stays closed on the same lobby screen
 	CHECK(!ui::OpensRoomBoard(true, false));
+	// BETA5: the room's match leaving the lobby screen (select) closes it, as any battle does; F10 on the lobby keeps it.
+	CHECK(ui::ClosesRoomBoard(true, false, false));
+	CHECK(ui::ClosesRoomBoard(false, false, true));
+	CHECK(!ui::ClosesRoomBoard(true, true, false));
+	CHECK(!ui::ClosesRoomBoard(false, false, false)); // F10 opened it in the select: the player's own choice
 	// The cursor follows the input: drawn over the board in fullscreen too (pixels in the back buffer), never over the curtain.
 	ImGui::CreateContext();
 	ImGuiIO& io = ImGui::GetIO();
