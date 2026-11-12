@@ -4,6 +4,7 @@
 
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include "EmberNetClient.hxx"
 #include "Instance.hxx"
@@ -120,7 +121,28 @@ void NoEmberXlive() {
 
 } // namespace
 
+void RenderingThreadCall() {
+	std::vector<uint8_t> code(64, 0xCC);
+	const uint8_t site[] = {0xB9, 0x78, 0x56, 0x34, 0x12, 0x8D, 0x97, 0xD0, 0, 0, 0, 0xE8, 1, 2, 3, 4,
+	                        0xB9, 9, 9, 9, 9, 0x8D, 0x97, 0xD0, 0, 0, 0, 0x89, 0x87, 0x20, 0x01, 0, 0};
+	CHECK_EQ(FindRenderingThreadCall(code.data(), code.size(), nullptr), -1L);
+	memcpy(&code[10], site, sizeof site);
+	uint32_t text = 0;
+	CHECK_EQ(FindRenderingThreadCall(code.data(), code.size(), &text), 21L);
+	CHECK_EQ(text, 0x12345678u);
+	CHECK(PatchRenderingThreadCall(&code[21]));
+	const uint8_t patched[] = {0x31, 0xC0, 0x90, 0x90, 0x90};
+	CHECK(!memcmp(&code[21], patched, sizeof patched));
+	CHECK(!PatchRenderingThreadCall(&code[21])); // already patched: not a call any more
+	CHECK_EQ(FindRenderingThreadCall(code.data(), code.size(), nullptr), -1L);
+	std::vector<uint8_t> twice(100, 0xCC);
+	memcpy(&twice[0], site, sizeof site);
+	memcpy(&twice[50], site, sizeof site);
+	CHECK_EQ(FindRenderingThreadCall(twice.data(), twice.size(), nullptr), -1L); // ambiguous: left alone
+}
+
 int main() {
+	RenderingThreadCall();
 	DataDirs();
 	RoomSpecs();
 	PortBases();

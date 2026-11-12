@@ -193,6 +193,69 @@ private:
 	const char* scene_ = nullptr;
 };
 
+// The battle's frames in aggregate, always on: one `profile:` line per kWindowFrames updates (and when a battle System
+// ends), so a run says what a frame and a rollback cost without a slow frame having to happen. A rollback frame is one
+// that replayed frames; its update is the burst a rollback adds to the frame it lands on.
+//   profile: battle <b> frames <n> (<r> rolled back, <m> frames replayed): update mean <x> max <y> ms, over 16.7 ms <a>,
+//   over 33.3 ms <c>, frame mean <x> max <y> ms, late (frame time) over 20 ms <d>, over 25 ms <e>; per frame: sim .. dump <ms>; between: overlay present limiter <ms>; rollback frames: update mean
+//   <x> max <y> ms, <z> ms per replayed frame (resim + its saves), load <w> ms
+class FrameStats {
+public:
+	static constexpr int kWindowFrames = 600;
+
+	void Add(const FrameSample& s) {
+		++frames_;
+		updateSum_ += s.updateMs;
+		updateMax_ = (std::max)(updateMax_, s.updateMs);
+		frameSum_ += s.frameMs;
+		frameMax_ = (std::max)(frameMax_, s.frameMs);
+		if (s.updateMs > 1000.0 / 60) ++over16_;
+		if (s.updateMs > 2000.0 / 60) ++over33_;
+		if (s.frameMs > 20) ++late20_;
+		if (s.frameMs > 25) ++late25_;
+		for (size_t i = 0; i < kFrameParts; ++i) partSum_[i] += s.partMs[i];
+		if (!battle_) battle_ = s.battle;
+		if (s.resimFrames > 0) {
+			++rolled_;
+			replayed_ += s.resimFrames;
+			rollUpdateSum_ += s.updateMs;
+			rollUpdateMax_ = (std::max)(rollUpdateMax_, s.updateMs);
+			rollResimSum_ += s.partMs[static_cast<size_t>(FramePart::Resim)];
+			rollLoadSum_ += s.partMs[static_cast<size_t>(FramePart::Load)];
+		}
+	}
+	bool Due() const { return frames_ >= kWindowFrames; }
+	bool Empty() const { return frames_ == 0; }
+
+	std::string Line() const {
+		std::string out;
+		char b[400];
+		const auto add = [&](const char* format, auto... args) {
+			std::snprintf(b, sizeof b, format, args...);
+			out += b;
+		};
+		const double n = frames_ > 0 ? frames_ : 1;
+		const auto mean = [&](FramePart p) { return partSum_[static_cast<size_t>(p)] / n; };
+		add("profile: battle %d frames %d (%d rolled back, %d frames replayed): update mean %.2f max %.1f ms, over 16.7 ms %d, over 33.3 ms %d, frame mean %.2f max %.1f ms, late over 20 ms %d, over 25 ms %d; per frame:",
+		    battle_, frames_, rolled_, replayed_, updateSum_ / n, updateMax_, over16_, over33_, frameSum_ / n, frameMax_, late20_, late25_);
+		for (FramePart p : {FramePart::Sim, FramePart::Resim, FramePart::Save, FramePart::Load, FramePart::GgpoIdle, FramePart::GgpoInput,
+		                    FramePart::Sound, FramePart::Link, FramePart::Log, FramePart::Dump})
+			add(" %s %.2f", FramePartName(p), mean(p));
+		add("; between:");
+		for (FramePart p : {FramePart::Overlay, FramePart::Present, FramePart::Limiter}) add(" %s %.2f", FramePartName(p), mean(p));
+		if (rolled_ > 0)
+			add("; rollback frames: update mean %.2f max %.1f ms, resim %.2f ms per replayed frame, load %.2f ms", rollUpdateSum_ / rolled_,
+			    rollUpdateMax_, replayed_ > 0 ? rollResimSum_ / replayed_ : 0.0, rollLoadSum_ / rolled_);
+		return out;
+	}
+
+private:
+	int frames_ = 0, over16_ = 0, over33_ = 0, late20_ = 0, late25_ = 0, rolled_ = 0, replayed_ = 0, battle_ = 0;
+	double updateSum_ = 0, updateMax_ = 0, frameSum_ = 0, frameMax_ = 0;
+	double rollUpdateSum_ = 0, rollUpdateMax_ = 0, rollResimSum_ = 0, rollLoadSum_ = 0;
+	std::array<double, kFrameParts> partSum_{};
+};
+
 // Which slow frames get a line: every one up to kBurst per battle System, then one per kEveryTicks, so a battle that
 // runs slow throughout (a machine far too slow, a threshold set low) logs a line every few seconds, not 60 a second.
 // The lines left out are counted on the next one.
