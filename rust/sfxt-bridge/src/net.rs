@@ -70,7 +70,9 @@ pub const HOST_SEAT: u8 = 0;
 const HOST_GONE_EXIT: Duration = Duration::from_secs(2);
 /// How long closes get to go out before the process exits.
 const CLOSE_GRACE: Duration = Duration::from_millis(300);
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+/// A guest dials its host for this long in all (guest.rs join), in attempts of CONNECT_ATTEMPT.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(50);
+const CONNECT_ATTEMPT: Duration = Duration::from_secs(15);
 /// Guest control links are numbered from here, below them are the host's own xlive links.
 const GUEST_CLIENTS: ClientId = 1 << 32;
 
