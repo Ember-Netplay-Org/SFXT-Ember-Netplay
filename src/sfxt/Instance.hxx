@@ -39,6 +39,17 @@ enum class SaveXuid {
 // `push` points at the 6A (OnlineBuild::saveXuidPush - 1).
 SaveXuid PatchSaveXuid(uint8_t* push, bool keepOnline);
 
+// The game reads SYSTEM/RenderingThread once at boot (sub_57C560: `mov ecx, "$Afx/RenderingThread"; lea edx,[edi+0D0h];
+// call <get flag>`, then `mov [edi+120h], eax`). ON runs a second render thread and shows the picture a frame late, which
+// adds latency and stutter to a rollback game. Ember forces it off from its launcher and leaves the player's file alone;
+// so does this: the call becomes `xor eax, eax; nop x3`, so the flag reads 0 and config.ini keeps its value.
+constexpr size_t kRenderingThreadCallSize = 5;
+// Offset of that call in [code, code+size) when the byte pattern occurs exactly once, else -1 (none or ambiguous).
+// `*stringAddress` gets the address the `mov ecx` loads, for the caller to check it names the setting.
+long FindRenderingThreadCall(const uint8_t* code, size_t size, uint32_t* stringAddress);
+// Rewrites a found call; false if it is not the stock call (already patched, other bytes).
+bool PatchRenderingThreadCall(uint8_t* call);
+
 // SFXT_DATA_DIR when set (no trailing slash), else %APPDATA%\sfxt; empty when neither is known. The one I11 rule, which
 // the launcher and xlive.dll use too (src/xlive/core/DataDir.hxx).
 using xlive::ResolveDataDir;
@@ -90,6 +101,8 @@ std::wstring Wide(const std::string& utf8);
 
 // DllMain, once the build is known: both boot patches, with their I10 lines.
 void Apply(const OnlineBuild& build);
+// Boot patch, any build (found by bytes): the game's render thread off. SFXT_RENDER_THREAD=1 keeps the player's setting.
+void DisableRenderingThread();
 
 // From the environment, read once: the port base (an unusable SFXT_BRIDGE_PORT is logged and gives the default) and
 // the boot room.

@@ -275,6 +275,7 @@ struct Node {
 	uint64_t decidedDigest = 0; // the digest at the decided frame, final at the stop
 	Clock::time_point stoppedAt{}, closedAt{};
 	int goneAfterResult = 0; // GGPO disconnects after its stop (not a peer lost)
+int policyDrops = 0;     // spectators this host let go (SpectatorPolicy: too slow to synchronize, or a growing backlog)
 	Clock::time_point stallUntil{}; // --stall: steps nothing (silent: no idle either) until then
 	bool stalled = false;
 };
@@ -373,6 +374,7 @@ bool __cdecl OnAdvance(int) {
 }
 
 bool __cdecl OnEvent(GGPOEvent* e) {
+	g_active->session.OnEvent(*e, GetTickCount64()); // as the sidecar: the spectator policy hears the session
 	if (e->code == GGPO_EVENTCODE_RUNNING) g_active->running = true;
 	// As the sidecar: whether GGPO still hears each member, for the teardown's wait.
 	if (e->code == GGPO_EVENTCODE_CONNECTION_INTERRUPTED)
@@ -669,6 +671,18 @@ Played Play(Bridges& bridges, std::vector<Node>& nodes) {
 			if (g_options.stallSilent && n.stallUntil > Clock::now()) continue; // its game thread is held: no idle
 			g_active = &n;
 			CHECK(ggpo_idle(n.session.Session(), 0) == GGPO_OK);
+			// As the sidecar, every update (also before RUNNING): the host lets a spectator go that holds the fighters up.
+			if (!n.spectator)
+				for (const int seat : n.session.DropSlowSpectators(GetTickCount64())) {
+					++n.policyDrops;
+					for (Node& s : nodes)
+						if (s.spectator && s.seat == seat && !s.dropped) {
+							g_active = &s;
+							s.session.Close(); // it is let go: its GGPO ends with the link
+							s.dropped = true;
+						}
+					g_active = &n;
+				}
 		}
 	};
 	auto live = [](const Node& n) { return !n.dropped; };
@@ -710,11 +724,11 @@ Played Play(Bridges& bridges, std::vector<Node>& nodes) {
 	};
 	Played played;
 	auto deadline = Clock::now() + std::chrono::seconds(20);
-	while (Clock::now() < deadline && !std::all_of(nodes.begin(), nodes.end(), [](const Node& n) { return n.running; })) {
+	while (Clock::now() < deadline && !std::all_of(nodes.begin(), nodes.end(), [](const Node& n) { return n.running || n.dropped; })) {
 		poll();
 		Sleep(1);
 	}
-	played.synchronised = std::all_of(nodes.begin(), nodes.end(), [](const Node& n) { return n.running; });
+	played.synchronised = std::all_of(nodes.begin(), nodes.end(), [](const Node& n) { return n.running || n.dropped; });
 	if (!played.synchronised) return played;
 	bridges.Arm();
 	// The intro: the sidecar opens the session at the battle's plan and idles it through the intro, which runs locally, so
@@ -881,7 +895,7 @@ nlohmann::json Judge(const std::vector<Node>& nodes, const Played& played, const
 		report.push_back({{"node", n.index}, {"seat", n.seat}, {"base", n.base}, {"mask", n.mask}, {"spectator", n.spectator},
 		                  {"frames", n.state.frame}, {"digest", std::to_string(n.state.digest)}, {"loads", n.loads},
 		                  {"replayed", n.replayed}, {"depth", n.depth}, {"stalls", n.stalls}, {"rift_samples", n.riftSamples},
-		                  {"worst_ping_ms", n.worstPing}, {"lost", n.lost.size()}, {"dropped", n.dropped}, {"stop_frame", n.stopFrame},
+		                  {"worst_ping_ms", n.worstPing}, {"lost", n.lost.size()}, {"policy_drops", n.policyDrops}, {"dropped", n.dropped}, {"stop_frame", n.stopFrame},
 		                  {"stopped_ms", n.finished ? std::chrono::duration_cast<std::chrono::milliseconds>(n.stoppedAt - played.started).count() : -1},
 		                  {"closed_ms", n.closed ? std::chrono::duration_cast<std::chrono::milliseconds>(n.closedAt - played.started).count() : -1},
 		                  {"close", n.closeWhy ? net::CloseWhyName(*n.closeWhy) : "none"},
@@ -958,6 +972,10 @@ nlohmann::json Judge(const std::vector<Node>& nodes, const Played& played, const
 			fail(who + " saw a disconnect");
 		}
 	}
+	int policyDrops = 0;
+	for (const Node& n : nodes) policyDrops += n.policyDrops;
+	// Every row's spectators keep up (queues of a few frames against the policy's 32): none may be let go.
+	if (policyDrops > 0) fail("the spectator policy let a spectator go that kept up");
 	if (g_options.expectRollbacks && loads == 0) fail("impaired beyond the delay but no rollback ran");
 	if (const int links = g_options.machines * (g_options.machines - 1); g_options.dropFirstInput && bridges.FirstInputsDropped() != links)
 		fail("dropped " + std::to_string(bridges.FirstInputsDropped()) + " first inputs, not one on each of the " + std::to_string(links) + " fighter links");

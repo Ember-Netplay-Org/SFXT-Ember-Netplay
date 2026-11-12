@@ -720,16 +720,38 @@ int Compare(const std::vector<System::ObjectState>& expected, const std::vector<
 		const auto& a = expected[i].bytes;
 		const auto& b = actual[i].bytes;
 		bool fighter = reinterpret_cast<uintptr_t>(*static_cast<void**>(actual[i].object)) == Rebase(g_build->charaActorVftable);
-		char diff[256] = "";
+		char diff[1100] = "";
 		int bytes = 0;
 		for (size_t o = 0; o < a.size() && o < b.size(); ++o) {
 			if (a[o] == b[o]) continue;
 			if (!g_checkAll && fighter && FighterRenderByte(o)) continue;
-			if (++bytes <= 8) sprintf_s(diff + strlen(diff), sizeof(diff) - strlen(diff), " +%zx:%02x>%02x", o, a[o], b[o]);
+			if (++bytes <= 40) sprintf_s(diff + strlen(diff), sizeof(diff) - strlen(diff), " +%zx:%02x>%02x", o, a[o], b[o]);
 		}
 		if (!bytes && expected[i].object == actual[i].object && a.size() == b.size()) continue;
 		++mismatches;
 		if (mismatches <= 4) Log("  desync %s @%p size %zu, %d bytes:%s", ClassName(actual[i].object), actual[i].object, a.size(), bytes, diff);
+		// Lab: where does a projectile's differing timeline value (memento +0x538, 16.16) live? The actor's Action::Component
+		// and the object it holds at +0x414 are searched for the resim's value (they hold it now) and the live one.
+		if (mismatches <= 4 && strstr(ClassName(actual[i].object), "?AVActor@Detail@Projectile@Battle") && a.size() > 0x540) {
+			void* component[2] = {};
+			reinterpret_cast<void*(__stdcall*)(void**, void*)>(Rebase(g_build->actionComponent))(component, actual[i].object);
+			const BYTE* action = static_cast<const BYTE*>(component[0]);
+			const BYTE* nested = action ? *reinterpret_cast<const BYTE* const*>(action + 0x430) : nullptr;
+			Log("  projectile component %p, nested %p (vftable %p, class %s)", action, nested, nested ? *reinterpret_cast<void* const*>(nested) : nullptr,
+			    nested ? ClassName(nested) : "-");
+			for (int which = 0; which < 2; ++which) {
+				DWORD value;
+				memcpy(&value, (which ? a : b).data() + 0x538, 4);
+				char hits[400] = "";
+				auto scan = [&](const char* tag, const BYTE* base, size_t size) {
+					for (size_t o = 0; base && o + 4 <= size; o += 4)
+						if (*reinterpret_cast<const DWORD*>(base + o) == value && strlen(hits) < 350) sprintf_s(hits + strlen(hits), sizeof(hits) - strlen(hits), " %s+%zx", tag, o);
+				};
+				scan("comp", action, 0x460);
+				scan("nested", nested, 0x200);
+				Log("  timeline %s value %08lx found at:%s", which ? "live" : "resim", value, hits);
+			}
+		}
 	}
 	if (expected.size() != actual.size()) Log("  object count %zu -> %zu", expected.size(), actual.size());
 	return mismatches;
@@ -797,6 +819,132 @@ bool g_tracing;
 DWORD g_watchAddr[4];
 struct TraceWrite { DWORD slot, eip, value, origin, world, originPtr; DWORD d14[4], en[4]; }; // origin/world: the y operands when the writer is actor+0x60 = world - origin
 std::vector<TraceWrite> g_trace;
+
+
+// Lab (SFXT_PROJLOG=1): every advance of a projectile's timer block, live and resim. The advance is the base actor's
+// timer step (Steam sub_88CF90, Community 0x887DB0: eax = actor, step on the stack, ret 4; net/ActorTimers.hxx), which
+// the projectile's update calls once per update. It holds no calls or addresses, so it is found by its bytes in the
+// exe's code, and is logged with the actor's position (+0x60), elapsed (+0x70) and toggle (+0x88) before the step.
+void* g_advOrig;
+void* g_projVftable;
+DWORD g_projFrame;
+bool g_projMispredict;
+int g_projLines;
+void __cdecl AdvanceLog(const BYTE* actor, int step) {
+	if (*reinterpret_cast<void* const*>(actor) != g_projVftable || g_projLines >= 30000) return;
+	++g_projLines;
+	// The action engine's Impl (Engine at the component +0x430, Impl at the Engine +4; net/ActorTimers.hxx): its memento
+	// records +0x18..+0x60 only, so hash that part and the unrecorded +0x60..+0xC4 apart.
+	DWORD recorded = 2166136261u, tail = 2166136261u;
+	const BYTE* impl = nullptr;
+	if (void* component[2] = {}; g_build->actionComponent) {
+		reinterpret_cast<void*(__stdcall*)(void**, void*)>(Rebase(g_build->actionComponent))(component, const_cast<BYTE*>(actor));
+		if (const BYTE* c = static_cast<const BYTE*>(component[0]))
+			if (const BYTE* engine = *reinterpret_cast<const BYTE* const*>(c + 0x430)) impl = *reinterpret_cast<const BYTE* const*>(engine + 4);
+	}
+	for (size_t o = 0x18; impl && o < 0xC4; o += 4) (o < 0x60 ? recorded : tail) = ((o < 0x60 ? recorded : tail) ^ *reinterpret_cast<const DWORD*>(impl + o)) * 16777619u;
+	// Hashes of the regions a projectile's update could read: the actor, its component, the engine, the state object
+	// behind actor +0x110 and the Time state, to find the first one that differs before a diverging update.
+	auto fnv = [](const BYTE* p, size_t n, size_t skip0 = 0, size_t skipN = 0) {
+		DWORD h = 2166136261u;
+		for (size_t o = 0; p && o + 4 <= n; o += 4) h = (h ^ (o >= skip0 && o < skip0 + skipN ? 0 : *reinterpret_cast<const DWORD*>(p + o))) * 16777619u;
+		return h;
+	};
+	const BYTE* comp = nullptr;
+	const BYTE* engineObj = nullptr;
+	if (void* component[2] = {}; g_build->actionComponent) {
+		reinterpret_cast<void*(__stdcall*)(void**, void*)>(Rebase(g_build->actionComponent))(component, const_cast<BYTE*>(actor));
+		comp = static_cast<const BYTE*>(component[0]);
+		if (comp) engineObj = *reinterpret_cast<const BYTE* const*>(comp + 0x430);
+	}
+	const BYTE* state = *reinterpret_cast<const BYTE* const*>(actor + 0x110);
+	// The projectile's state object (actor +0x110 -> +8): Born, Alive, Suspend or Dead (Dead stops the engine step, Steam sub_B54210).
+	const BYTE* stateHolder = *reinterpret_cast<const BYTE* const*>(actor + 0x110);
+	const BYTE* stateObj = stateHolder ? *reinterpret_cast<const BYTE* const*>(stateHolder + 8) : nullptr;
+	const char* stateName = stateObj ? ClassName(stateObj) : "none";
+	if (const char* at = strstr(stateName, "?AV")) stateName = at + 3;
+	char stateShort[16] = "";
+	strncpy_s(stateShort, stateName, 12);
+	char scales[200];
+	sprintf_s(scales, "actor %08lx comp %08lx eng %08lx impl %08lx state %08lx time %08lx st %s", fnv(actor, 0x130), fnv(comp, 0x460), fnv(engineObj, 0x40), fnv(impl, 0xC4), fnv(state, 0x40),
+	          fnv(g_timeState, 0x520), stateShort);
+	Log("pu: f=%lu %c obj=%p step %d ela %lu/%lu exp %lu tog %lu x %g impl %p rec %08lx tail %08lx t30 %08lx sc %s", g_projFrame, g_projMispredict ? 'M' : g_resimulating ? 'R' : 'L', actor, step,
+	    *reinterpret_cast<const DWORD*>(actor + 0x70), *reinterpret_cast<const DWORD*>(actor + 0x74), *reinterpret_cast<const DWORD*>(actor + 0x78),
+	    *reinterpret_cast<const DWORD*>(actor + 0x88), *reinterpret_cast<const float*>(actor + 0x60), impl, recorded, tail, impl ? *reinterpret_cast<const DWORD*>(impl + 0x30) : 0, scales);
+}
+__declspec(naked) void AdvanceHook() {
+	__asm {
+		pushad
+		mov ecx, [esp + 36] // the step: 32 bytes of registers, then the return address
+		push ecx
+		push eax
+		call AdvanceLog
+		add esp, 8
+		popad
+		jmp g_advOrig
+	}
+}
+
+// Lab: the projectile's ActionComponent update (vtable slot 7, Steam sub_B54210 calls it with the step dt), logged with
+// the timeline (Impl +0x30) before and after.
+using CompUpdateFn = void*(__thiscall*)(void*, int);
+CompUpdateFn g_compUpdate;
+void* g_projCompVftable;
+void* __fastcall CompUpdateHook(void* self, void*, int dt) {
+	if (*reinterpret_cast<void**>(self) != g_projCompVftable || g_projLines >= 30000) return g_compUpdate(self, dt);
+	auto timeline = [self]() -> DWORD {
+		const BYTE* engine = *reinterpret_cast<const BYTE* const*>(static_cast<const BYTE*>(self) + 0x430);
+		const BYTE* impl = engine ? *reinterpret_cast<const BYTE* const*>(engine + 4) : nullptr;
+		return impl ? *reinterpret_cast<const DWORD*>(impl + 0x30) : 0;
+	};
+	const DWORD before = timeline();
+	void* result = g_compUpdate(self, dt);
+	++g_projLines;
+	Log("cu: f=%lu %c comp=%p dt %d t30 %08lx>%08lx", g_projFrame, g_projMispredict ? 'M' : g_resimulating ? 'R' : 'L', self, dt, before, timeline());
+	return result;
+}
+
+void InstallProjLog(System& system) {
+	static bool done;
+	if (done || !getenv("SFXT_PROJLOG")) return;
+	system.ForEachObject([&](void* object) {
+		if (done || !strstr(ClassName(object), "?AVActor@Detail@Projectile@Battle")) return;
+		done = true;
+		g_projVftable = *reinterpret_cast<void**>(object);
+		static const BYTE kAdvance[] = {0x55, 0x8B, 0xEC, 0x56, 0x8B, 0x75, 0x08, 0x85, 0xF6, 0x7E, 0x6C, 0x01, 0x70, 0x70, 0x8B, 0x50, 0x70, 0x8B, 0x48, 0x74,
+		                                0x57, 0xBF, 0x01, 0x00, 0x00, 0x00, 0x3B, 0xD1, 0x7C, 0x08, 0x89, 0x48, 0x70, 0x89, 0x78, 0x78, 0xEB, 0x0B, 0x85, 0xD2};
+		const BYTE* image = reinterpret_cast<const BYTE*>(GetModuleHandleW(nullptr));
+		const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(image + reinterpret_cast<const IMAGE_DOS_HEADER*>(image)->e_lfanew);
+		const auto* section = IMAGE_FIRST_SECTION(nt);
+		void* found = nullptr;
+		for (WORD i = 0; i < nt->FileHeader.NumberOfSections && !found; ++i) {
+			if (!(section[i].Characteristics & IMAGE_SCN_MEM_EXECUTE)) continue;
+			const BYTE* begin = image + section[i].VirtualAddress;
+			const size_t size = section[i].Misc.VirtualSize;
+			for (size_t o = 0; o + sizeof(kAdvance) <= size; ++o) {
+				if (begin[o] == kAdvance[0] && !memcmp(begin + o, kAdvance, sizeof(kAdvance))) { found = const_cast<BYTE*>(begin + o); break; }
+			}
+		}
+		if (!found) { Log("lab: projectile timer step not found"); return; }
+		g_advOrig = found;
+		DetourTransactionBegin();
+		DetourUpdateThread(GetCurrentThread());
+		const LONG attached = DetourAttach(&g_advOrig, reinterpret_cast<void*>(&AdvanceHook));
+		const LONG committed = DetourTransactionCommit();
+		Log("lab: projectile timer step at %p hooked (attach %ld, commit %ld)", found, attached, committed);
+		void* component[2] = {};
+		reinterpret_cast<void*(__stdcall*)(void**, void*)>(Rebase(g_build->actionComponent))(component, object);
+		if (component[0]) {
+			g_projCompVftable = *static_cast<void**>(component[0]);
+			g_compUpdate = reinterpret_cast<CompUpdateFn>(static_cast<void**>(g_projCompVftable)[7]);
+			DetourTransactionBegin();
+			DetourUpdateThread(GetCurrentThread());
+			const LONG a2 = DetourAttach(reinterpret_cast<void**>(&g_compUpdate), reinterpret_cast<void*>(&CompUpdateHook));
+			const LONG c2 = DetourTransactionCommit();
+			Log("lab: projectile component update %p hooked (attach %ld, commit %ld)", reinterpret_cast<void*>(g_compUpdate), a2, c2);
+		}
+	});
+}
 
 LONG CALLBACK WatchHandler(EXCEPTION_POINTERS* e) {
 	CONTEXT& c = *e->ContextRecord;
@@ -887,6 +1035,45 @@ int g_pings[16], g_pingCount; // round trips to this peer, one a second (Auto's 
 // and the other peer none. Whole held frames (the first fix) showed as hitches.
 // Only the side ahead slows (shortening a frame risks the limiter's own lag catch-up), so
 // it repays the whole excess: twice Ember's per-side gain.
+// On screen (F8, or SFXT_STATS=1 from the start): the last second in one line, to judge a connection by eye. Rendered
+// fps with the slowest frame and the frames over 20 ms, rollbacks with the deepest and the frames they replayed, held
+// frames, ping and delay. Fed by every simulated frame (NetSimUpdate: live or replayed) and every Present.
+struct ScreenStats {
+	bool shown = getenv("SFXT_STATS") != nullptr;
+	LARGE_INTEGER last{}, since{};
+	int frames = 0, late = 0, rollbacks = 0, resims = 0, deepest = 0, run = 0, heldAt = 0, delay = 0;
+	double worstMs = 0;
+	char line[160] = "stats: waiting for a second of play";
+	void Simulated(bool replayed) {
+		if (!replayed) { run = 0; return; }
+		if (!run) ++rollbacks;
+		deepest = (std::max)(deepest, ++run);
+		++resims;
+	}
+	void Presented(int held, int ping) {
+		LARGE_INTEGER now, hz;
+		QueryPerformanceCounter(&now);
+		QueryPerformanceFrequency(&hz);
+		if (last.QuadPart) {
+			const double ms = (now.QuadPart - last.QuadPart) * 1000.0 / hz.QuadPart;
+			++frames;
+			worstMs = (std::max)(worstMs, ms);
+			late += ms > 20;
+		} else {
+			since = now;
+		}
+		last = now;
+		if (now.QuadPart - since.QuadPart < hz.QuadPart) return;
+		const double seconds = (now.QuadPart - since.QuadPart) / static_cast<double>(hz.QuadPart);
+		sprintf_s(line, "%.0f fps (slowest %.0f ms, %d late) | %d rollbacks (deepest %d, %d frames replayed) | %d held | ping %d ms, delay %d", frames / seconds, worstMs, late, rollbacks,
+		          deepest, resims, held - heldAt, ping, delay);
+		since = now;
+		frames = late = rollbacks = resims = deepest = 0;
+		worstMs = 0;
+		heldAt = held;
+	}
+} g_screen;
+
 sf4e::pacing::PacingController g_pacer;
 double g_paceShiftMs;   // lengthen the next frame by this much (FrameLimitHook)
 double g_paceAppliedMs; // what the hook really lengthened since the last battle frame
@@ -1388,7 +1575,7 @@ struct Checkpoint {
 };
 std::array<Checkpoint, 8> g_checkpoints;
 // The inputs each frame simulated with, as last simulated (a resim overwrites a predicted one).
-std::array<std::pair<int, Pads>, 64> g_framePads;
+std::array<std::pair<int, Pads>, 128> g_framePads;
 int g_netBattleNo;  // the room's next match (NetSetBattle): the session opened for it takes it
 int g_sessionMatch; // the running session's match: its sums, and the match a lost opponent ends
 std::map<std::pair<int, int>, unsigned> g_peerSums; // {battle, frame}: theirs, until ours is final
@@ -1410,7 +1597,7 @@ void Desync(const Checkpoint& mine, unsigned theirs, int battle = g_sessionMatch
 	char line[160];
 	sprintf_s(line, "DESYNC: battle %d frame %d: mine %08x, theirs %08x\n", battle, mine.frame, mine.sum, theirs);
 	std::string block = line;
-	for (int f = mine.frame - 30; f < mine.frame; ++f)
+	for (int f = mine.frame - 90; f < mine.frame; ++f)
 		if (const auto& [at, pads] = g_framePads[(f < 0 ? 0 : f) % g_framePads.size()]; f >= 0 && at == f) {
 			Log("desync: inputs frame %d: %08lx %08lx", f, pads[0], pads[1]);
 			sprintf_s(line, "desync: inputs frame %d: %08lx %08lx\n", f, pads[0], pads[1]);
@@ -1565,6 +1752,7 @@ constexpr unsigned short kSimFpuControl = 0x027F; // x87: 53-bit precision, roun
 constexpr unsigned kSimMxcsr = 0x1F80;            // SSE: round to nearest, all masked, no FTZ/DAZ
 
 int NetSimUpdate(void* systemPtr) {
+	g_screen.Simulated(g_resimulating);
 	System system(systemPtr);
 	// Outside a running round (intro, KO, win pose) the stream is held at one seed, so
 	// every round starts from the same value on both peers. Decided from the sim's own
@@ -1827,6 +2015,7 @@ bool __cdecl GgpoAdvance(int /*flags*/) {
 
 bool __cdecl GgpoEvent(GGPOEvent* e) {
 	if (!e) return true;
+	if (g_online.Open()) g_online.session.OnEvent(*e, GetTickCount64());
 	// Whether GGPO still hears each member: the teardown waits for a lagging member it hears (BattleTeardown::PollClose).
 	if (g_online.Open()) {
 		if (e->code == GGPO_EVENTCODE_CONNECTION_INTERRUPTED)
@@ -1989,7 +2178,8 @@ DWORD BotPads(int slot = 0) {
 		const DWORD p = std::array<DWORD, 3>{0x10, 0x20, 0x400}[rng() % 3], k = std::array<DWORD, 3>{0x40, 0x80, 0x800}[rng() % 3];
 		std::vector<DWORD> steps;
 		static const bool supers = getenv("SFXT_BOT_SUPERS") != nullptr; // lab: half the macros are supers
-		g_botMacro[slot] = supers && rng() % 2 ? 3 : rng() % 8;
+		static const bool fireballs = getenv("SFXT_ROOM_FIREBALLS") != nullptr; // e2e: a fireball war, a fireball in 3 of 4 macros
+		g_botMacro[slot] = fireballs && rng() % 4 ? 0 : supers && rng() % 2 ? 3 : rng() % 8;
 		g_botMacroAt[slot] = g_botCalls[slot];
 		switch (g_botMacro[slot]) {
 		case 0: steps = {d, d | f, f | p}; break;                             // fireball
@@ -2342,7 +2532,7 @@ std::optional<net::CancelReason> OpenOnlineSession(const net::BattlePlan& plan) 
 	g_online.rift.Reset();
 	GGPOSessionCallbacks cb = SidecarCallbacks();
 	NetSession::Options options;
-	options.delay = d.frames;
+	options.delay = g_screen.delay = d.frames;
 	options.disconnectTimeoutMs = net::kDisconnectTimeoutMs; // loading screens may not Present (no idle)
 	std::string why;
 	if (g_online.session.Open(layout, cb, options, &why) != GGPO_OK) {
@@ -2478,6 +2668,9 @@ int OnlineNetUpdate(void* systemPtr, System& system) {
 			Log("net: seat %d (the GGPO host) sent no frame for %u ms", lost->seat, g_online.session.HostSilenceMs());
 			if (!g_peerLost) g_peerLost = "the match you watch was cut off";
 		}
+	// The GGPO host lets a spectator go that is slow to synchronize or whose backlog keeps growing (SpectatorPolicy); the fighters never wait on a watcher.
+	if (g_online.session.IsOpen())
+		for (const int seat : g_online.session.DropSlowSpectators(GetTickCount64())) Log("net: seat %d (a spectator) is too slow, let go", seat);
 	ReportOnlineTotals();
 	// No netplay for it (no seat, no plan, no session, or a fighter lost): the rest of the battle is this machine's.
 	if (g_online.failed || !g_netBattle) return GameUpdate(systemPtr);
@@ -2797,7 +2990,9 @@ int LabFrameStep(void* systemPtr, int depth) {
 	g_ggpoInject = true;
 	g_trace.clear();
 	g_tracing = true;
+	g_projFrame = static_cast<DWORD>(frame);
 	int result = NetSimUpdate(systemPtr);
+	InstallProjLog(system);
 	g_tracing = false;
 	liveTrace[frame % live.size()] = g_trace;
 	liveOrigin[frame % live.size()] = origin();
@@ -2837,7 +3032,10 @@ int LabFrameStep(void* systemPtr, int depth) {
 				differ += inputs[f % inputs.size()][1] != held;
 				g_ggpoPads = {inputs[f % inputs.size()][0], held, 0, 0};
 				g_ggpoInject = g_resimulating = true;
+				g_projFrame = static_cast<DWORD>(f);
+				g_projMispredict = true;
 				NetSimUpdate(systemPtr);
+				g_projMispredict = false;
 				g_ggpoInject = g_resimulating = false;
 			}
 			static int mispredicted;
@@ -2868,6 +3066,7 @@ int LabFrameStep(void* systemPtr, int depth) {
 			g_ggpoInject = g_resimulating = true;
 			g_trace.clear();
 			g_tracing = true;
+			g_projFrame = static_cast<DWORD>(f);
 			NetSimUpdate(systemPtr);
 			g_tracing = false;
 			g_ggpoInject = g_resimulating = false;
@@ -2933,6 +3132,22 @@ int LabFrameStep(void* systemPtr, int depth) {
 								Log("  pose %s %p: %d bytes differ (first +%x)", ClassName(now[i].object), now[i].object, n, firstAt);
 							}
 						}
+						{
+							// The checksum blanks the camera and the Vfx containers (render state), but a projectile's off-screen death test
+							// reads the camera: does a resim leave them different from the live run's?
+							const auto now = system.SaveStates();
+							const auto& was = liveRaw[f % live.size()];
+							for (size_t i = 0; i < now.size() && i < was.size(); ++i) {
+								const char* name = ClassName(now[i].object);
+								if (!strstr(name, "Director@View") && !strstr(name, "Container@Impl@Vfx") && !strstr(name, "Camera")) continue;
+								if (now[i].bytes.size() != was[i].bytes.size()) { Log("  render %s: size %zu -> %zu", name, was[i].bytes.size(), now[i].bytes.size()); continue; }
+								int n = 0;
+								char at[400] = "";
+								for (size_t o = 0; o < now[i].bytes.size(); ++o)
+									if (now[i].bytes[o] != was[i].bytes[o] && ++n <= 24) sprintf_s(at + strlen(at), sizeof(at) - strlen(at), " +%zx:%02x>%02x", o, was[i].bytes[o], now[i].bytes[o]);
+								Log("  render %s (%zu bytes): %d differ%s", name, now[i].bytes.size(), n, at);
+							}
+						}
 						Log("  origin inputs live :%s", liveInputs[f % live.size()].c_str());
 						Log("  origin inputs resim:%s", originInputs().c_str());
 						Log("  +0x10 writes live (%zu):%s", lt.size(), a.c_str());
@@ -2982,6 +3197,121 @@ void OpenSession(bool host); // with StartNetplay below
 void __cdecl PurecallLogger();
 bool g_netHost;
 
+
+// The first place the exe's code matches the pattern (-1: any byte), and how many places do: a patch wants exactly one.
+BYTE* FindCode(const short* pattern, size_t n, int& matches) {
+	const BYTE* image = reinterpret_cast<const BYTE*>(GetModuleHandleW(nullptr));
+	const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(image + reinterpret_cast<const IMAGE_DOS_HEADER*>(image)->e_lfanew);
+	const auto* section = IMAGE_FIRST_SECTION(nt);
+	BYTE* found = nullptr;
+	matches = 0;
+	for (WORD i = 0; i < nt->FileHeader.NumberOfSections; ++i) {
+		if (!(section[i].Characteristics & IMAGE_SCN_MEM_EXECUTE)) continue;
+		const BYTE* begin = image + section[i].VirtualAddress;
+		const size_t size = section[i].Misc.VirtualSize;
+		for (size_t o = 0; o + n <= size; ++o) {
+			size_t k = 0;
+			while (k < n && (pattern[k] < 0 || begin[o + k] == pattern[k])) ++k;
+			if (k == n && !matches++) found = const_cast<BYTE*>(begin + o);
+		}
+	}
+	return found;
+}
+
+// A projectile dies when it leaves the stage bounds, which SuspendState's update (Steam 0x886F90) first narrows to the camera
+// (the view struct's x at +0xA0, +/- twice a screen constant). The camera is not rolled back reproducibly (a resim leaves its
+// floats a few ULP off the live run's: GameplayStates blanks Director@View for that), so a projectile at its bound died one
+// frame sooner or later in a resim, and the peers' projectiles stood a frame apart (frame 880, ROLLBACK_STABILITY.md 4c).
+// With the clamp skipped the bounds are the stage's alone, the same on every peer. `test eax, eax; jz skip` after the view
+// struct is fetched becomes `jmp skip`. Found by its bytes (the absolute addresses are wildcards), once per process.
+// SFXT_PROJ_CAMERA=1 keeps the game's own test (lab A/B).
+void PatchProjectileCamera() {
+	static bool done;
+	if (done || getenv("SFXT_PROJ_CAMERA")) return;
+	done = true;
+	static const short kPattern[] = {0x85, 0xC0, 0x74, 0x42, 0xF3, 0x0F, 0x10, 0x90, 0xA0, 0x00, 0x00, 0x00, 0xA1, -1, -1, -1, -1, 0xF3, 0x0F, 0x10, 0x00, 0xF3, 0x0F, 0x59, 0x05,
+	                                 -1, -1, -1, -1, 0xF3, 0x0F, 0x10, 0x5C, 0x24, 0x14, 0x0F, 0x28, 0xCA, 0xF3, 0x0F, 0x5C, 0xC8, 0x0F, 0x2F, 0xD9, 0x77, 0x06};
+	int matches = 0;
+	BYTE* found = FindCode(kPattern, std::size(kPattern), matches);
+	if (matches != 1) {
+		Log("projectile camera test: %d matches, left as the game has it", matches);
+		return;
+	}
+	DWORD old;
+	VirtualProtect(found + 2, 1, PAGE_EXECUTE_READWRITE, &old);
+	found[2] = 0xEB;
+	VirtualProtect(found + 2, 1, old, &old);
+	FlushInstructionCache(GetCurrentProcess(), found + 2, 1);
+	Log("projectile camera test: skipped (patched at %p)", found + 2);
+}
+
+// The stage's and the fighters' Eva effects (sparks, dust, auras, the crowd) are ticked by the sim: every update sets each
+// effect's transform and steps its emitters (Steam sub_767930, the Eva effect manager's update, from Vfx's and DecorFx's
+// particle components), and nothing of that is in a memento. A rollback's resim updates ticked them again, so with
+// rollbacks on most frames (150 ms and up) the effects ran several times too fast: hit sparks vanished, the background
+// raced (the depth-7 lab shows it at 15x). A resim now skips the tick; the frames it replays were ticked live already,
+// and the next live frame moves the effect on. SFXT_EFFECT_RESIM=1 keeps the game's own behaviour (A/B).
+void(__stdcall* g_effectTick)(void* effect, void* transform);
+void __stdcall EffectTickHook(void* effect, void* transform) {
+	if (!g_resimulating) g_effectTick(effect, transform);
+}
+void PatchEffectTick() {
+	static bool done;
+	if (done || getenv("SFXT_EFFECT_RESIM")) return;
+	done = true;
+	static const short kPattern[] = {0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF0, 0x6A, 0xFF, 0x68, -1, -1, -1, -1, 0x64, 0xA1, 0x00, 0x00, 0x00, 0x00, 0x50, 0x81, 0xEC, 0x58, 0x01, 0x00, 0x00,
+	                                 0x53, 0x56, 0x57, 0xA1, -1, -1, -1, -1, 0x33, 0xC4, 0x50, 0x8D, 0x84, 0x24, 0x68, 0x01, 0x00, 0x00, 0x64, 0xA3};
+	int matches = 0;
+	BYTE* found = FindCode(kPattern, std::size(kPattern), matches);
+	if (matches != 1) {
+		Log("effect tick: %d matches, resims tick the effects as the game does", matches);
+		return;
+	}
+	g_effectTick = reinterpret_cast<decltype(g_effectTick)>(found);
+	DetourTransactionBegin();
+	DetourUpdateThread(GetCurrentThread());
+	const LONG attached = DetourAttach(reinterpret_cast<void**>(&g_effectTick), reinterpret_cast<void*>(&EffectTickHook));
+	const LONG committed = DetourTransactionCommit();
+	Log("effect tick: resims skip it (hooked at %p, attach %ld, commit %ld)", found, attached, committed);
+}
+
+// The stage's decor (Battle::Decor: the crowd, the scenery's motions and material scrolls, their reactions to the
+// fighters; Battle::DecorFx: its effects) is updated by the sim with every other actor, and has no memento: a resim
+// updated it again for every frame it replayed, so under constant rollbacks the background ran several times too
+// fast (the depth-7 lab: ~5x). Every actor's components are updated through one shared XG::SFTK::Actor::vf1(dt); a
+// resim now skips it for the decor actors only. They never enter the gameplay state (not in any memento or checksum),
+// so sync is unchanged, which the lab's checks verify. SFXT_DECOR_RESIM=1 keeps the game's behaviour (A/B).
+int(__fastcall* g_actorUpdate)(void* actor, void*, float dt);
+int __fastcall ActorUpdateHook(void* actor, void* edx, float dt) {
+	if (g_resimulating) {
+		static std::unordered_map<void*, bool> decor; // by vftable: the sim thread's only
+		void* vftable = *static_cast<void**>(actor);
+		auto it = decor.find(vftable);
+		if (it == decor.end()) it = decor.emplace(vftable, strstr(ClassName(actor), "Decor") && strstr(ClassName(actor), "@Battle@SFTK")).first;
+		if (it->second) return 0;
+	}
+	return g_actorUpdate(actor, edx, dt);
+}
+void PatchDecorResim() {
+	static bool done;
+	if (done || getenv("SFXT_DECOR_RESIM")) return;
+	done = true;
+	static const short kPattern[] = {0x55, 0x8B, 0xEC, 0x53, 0x56, 0x57, 0x8B, 0xD9, 0x8B, 0x7B, 0x3C, 0x2B, 0x7B, 0x38, 0x33, 0xF6, 0xC1, 0xFF, 0x03, 0x85, 0xFF, 0x74, 0x1D, 0x8B, 0x43, 0x38,
+	                                 0x8B, 0x0C, 0xF0, 0x8B, 0x11, 0xF3, 0x0F, 0x10, 0x45, 0x08, 0x8B, 0x42, 0x0C, 0x51, 0xF3, 0x0F, 0x11, 0x04, 0x24, 0xFF, 0xD0, 0x46, 0x3B, 0xF7, 0x72, 0xE3};
+	int matches = 0;
+	BYTE* found = FindCode(kPattern, std::size(kPattern), matches);
+	if (matches != 1) {
+		Log("decor resim: %d matches, resims update the decor as the game does", matches);
+		return;
+	}
+	g_actorUpdate = reinterpret_cast<decltype(g_actorUpdate)>(found);
+	DetourTransactionBegin();
+	DetourUpdateThread(GetCurrentThread());
+	const LONG attached = DetourAttach(reinterpret_cast<void**>(&g_actorUpdate), reinterpret_cast<void*>(&ActorUpdateHook));
+	const LONG committed = DetourTransactionCommit();
+	Log("decor resim: skipped (actor update hooked at %p, attach %ld, commit %ld)", found, attached, committed);
+}
+
 int Update(void* systemPtr) {
 	if (!g_gameThread)
 		DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &g_gameThread, 0, FALSE, DUPLICATE_SAME_ACCESS);
@@ -3012,6 +3342,7 @@ int Update(void* systemPtr) {
 		g_netRound = 0;
 		g_netFought = false;
 		g_netBattle = forced || onlineNew;
+		if (g_netBattle) PatchProjectileCamera();
 		// Both peers enter the room's match with the overlay closed and the menu pads live,
 		// whatever F10 state each player left it in.
 		// Also after the old session timed out: a peer that loads first has already left it.
@@ -3133,6 +3464,7 @@ void OpenRoom() {
 
 LRESULT CALLBACK WndProcHook(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
 	if (msg == WM_KEYDOWN && w == VK_F9) g_menuOpen = !g_menuOpen;
+	if (msg == WM_KEYDOWN && w == VK_F8 && !(l & 0x40000000)) g_screen.shown = !g_screen.shown;
 	// The game's menus see no buttons while the room is open.
 	// F10 is a system key (WM_SYSKEYDOWN, the menu-bar key): swallow it so Windows
 	// does not enter menu mode.
@@ -3474,7 +3806,6 @@ void DrawOverlay(IDirect3DDevice9* device) {
 	if (FAILED(device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &backBuffer))) return;
 	D3DSURFACE_DESC desc;
 	backBuffer->GetDesc(&desc);
-	backBuffer->Release();
 	ImGuiIO& io = ImGui::GetIO();
 	io.DisplaySize = {static_cast<float>(desc.Width), static_cast<float>(desc.Height)};
 	io.DeltaTime = 1.0f / 60;
@@ -3489,6 +3820,14 @@ void DrawOverlay(IDirect3DDevice9* device) {
 	ImGui_ImplDX9_NewFrame();
 	ImGui_ImplWin32_NewFrame();
 	ImGui::NewFrame();
+	g_screen.Presented(g_netStalls, g_lastPing);
+	if (g_screen.shown) {
+		ImGui::SetNextWindowPos({8, 8});
+		ImGui::SetNextWindowBgAlpha(0.6f);
+		ImGui::Begin("stats", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoSavedSettings);
+		ImGui::TextUnformatted(g_screen.line);
+		ImGui::End();
+	}
 	if (g_menuOpen) DrawNetplayMenu();
 	// The stats: bottom centre, clear of the health bars, the F9 menu and the timer; hidden while the room is open.
 	// In a netplay battle, Ember's three cells (ping, deepest rollback of the last second, input delay) and why
@@ -3558,10 +3897,28 @@ void DrawOverlay(IDirect3DDevice9* device) {
 	if (g_roomOpen) NativeRoom() ? (screens.opaque ? overlay::DrawCurtain(true) : overlay::DrawNative()) : RoomHandle(overlay::Draw(RoomViewNow(), RoomStages()));
 	else if (curtain) overlay::DrawCurtain(false);
 	ImGui::Render();
+	// Draw on the back buffer whatever the game left bound at Present (its offscreen target in some display modes:
+	// an overlay drawn there is never shown), and put the game's target back.
+	IDirect3DSurface9 *target = nullptr, *depth = nullptr;
+	device->GetRenderTarget(0, &target);
+	const bool retarget = target && target != backBuffer;
+	if (retarget) {
+		if (static bool logged; !logged) logged = true, Log("overlay: the game presents with another render target bound; drawing on the back buffer");
+		device->GetDepthStencilSurface(&depth); // the game's may be smaller than the back buffer; ImGui needs none
+		device->SetDepthStencilSurface(nullptr);
+		device->SetRenderTarget(0, backBuffer);
+	}
 	if (SUCCEEDED(device->BeginScene())) {
 		ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());
 		device->EndScene();
 	}
+	if (retarget) {
+		device->SetRenderTarget(0, target);
+		device->SetDepthStencilSurface(depth);
+	}
+	if (depth) depth->Release();
+	if (target) target->Release();
+	backBuffer->Release();
 }
 
 // Netplay pacing (Pace) lengthens frames here. The limiter waits until one period after its
@@ -3595,13 +3952,34 @@ int __fastcall FrameEndHook(void* self, void* /*edx*/, float a) {
 	return result;
 }
 
+unsigned g_presents; // the device's Present calls (ChainPresentHook)
+
 HRESULT STDMETHODCALLTYPE PresentHook(IDirect3DDevice9* device, const RECT* src, const RECT* dst, HWND window, const RGNDATA* dirty) {
+	++g_presents;
 	{
 		const hitch::Timer timer(net::FramePart::Overlay);
 		DrawOverlay(device);
 	}
 	const hitch::Timer timer(net::FramePart::Present);
 	return g_present(device, src, dst, window, dirty);
+}
+
+// A frame shown through the swap chain's own Present never passes the device's (the overlay's usual place): the
+// overlay draws here instead, only while the device's Present stays uncalled between two of these.
+using ChainPresentFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DSwapChain9*, const RECT*, const RECT*, HWND, const RGNDATA*, DWORD);
+ChainPresentFn g_chainPresent;
+
+HRESULT STDMETHODCALLTYPE ChainPresentHook(IDirect3DSwapChain9* chain, const RECT* src, const RECT* dst, HWND window, const RGNDATA* dirty, DWORD flags) {
+	static unsigned seen;
+	if (seen == g_presents) {
+		if (static bool logged; !logged) logged = true, Log("overlay: the game presents its swap chain itself; drawing there");
+		if (IDirect3DDevice9* device; SUCCEEDED(chain->GetDevice(&device))) {
+			DrawOverlay(device);
+			device->Release();
+		}
+	}
+	seen = g_presents;
+	return g_chainPresent(chain, src, dst, window, dirty, flags);
 }
 
 // The backend's buffers live in the default pool: free them before a Reset;
@@ -3631,6 +4009,15 @@ HRESULT STDMETHODCALLTYPE CreateDeviceHook(IDirect3D9* d3d, UINT adapter, D3DDEV
 		g_reset = reinterpret_cast<ResetFn>(vt[16]);
 		Attach(g_present, PresentHook, "Present");
 		Attach(g_reset, ResetHook, "Reset");
+		if (IDirect3DSwapChain9* chain; SUCCEEDED((*device)->GetSwapChain(0, &chain))) {
+			g_chainPresent = reinterpret_cast<ChainPresentFn>((*reinterpret_cast<void***>(chain))[3]);
+			Attach(g_chainPresent, ChainPresentHook, "SwapChain::Present");
+			chain->Release();
+		}
+		char d3d9[MAX_PATH] = "?";
+		GetModuleFileNameA(GetModuleHandleA("d3d9.dll"), d3d9, MAX_PATH);
+		Log("overlay: device %ux%u %s, multisample %d, swap effect %d, d3d9 %s", params->BackBufferWidth, params->BackBufferHeight,
+		    params->Windowed ? "windowed" : "full screen", static_cast<int>(params->MultiSampleType), static_cast<int>(params->SwapEffect), d3d9);
 	}
 	return hr;
 }
@@ -3964,11 +4351,15 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
 		return TRUE;
 	}
 	Log("sidecar: SFxT Ember %s, %s build", SFXT_EMBER_VERSION, g_build->name);
+	instance::DisableRenderingThread();
 	if (const OnlineBuild* online = FindOnlineBuild(g_build->name)) instance::Apply(*online);
 	else Log("sidecar: no online addresses for the %s build; multi-instance and save xuid left as they are", g_build->name);
 	// The data fingerprint reads every gameplay file once: off the render thread (the room screen asks for it),
 	// through the file hooks now attached. It runs once DllMain has returned.
 	CloseHandle(CreateThread(nullptr, 0, [](void*) -> DWORD { return WarmRoomVersion(), 0; }, nullptr, 0, nullptr));
+	// Both are no-ops outside a resim, so they go in at boot: a DetourAttach suspends the threads, which mid-match is a hitch.
+	PatchEffectTick();
+	PatchDecorResim();
 	g_update = reinterpret_cast<UpdateFn>(Rebase(g_build->systemUpdate));
 	DetourTransactionBegin();
 	DetourUpdateThread(GetCurrentThread());

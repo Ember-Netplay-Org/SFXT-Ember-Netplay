@@ -32,6 +32,7 @@ constexpr double kEveryMs = 2000;
 struct State {
 	net::FrameProfile profile{TicksPerMs()};
 	net::HitchGate gate{static_cast<int64_t>(kEveryMs * TicksPerMs())};
+	net::FrameStats stats; // this System's frames since the last profile line
 	const void* system = nullptr;
 };
 
@@ -70,8 +71,17 @@ void UpdateBegin(const void* system) {
 	const int64_t now = Now();
 	const std::optional<net::FrameSample> frame = s.profile.UpdateBegin(now, system);
 	if (system != s.system) {
+		if (!s.stats.Empty()) Log("%s", s.stats.Line().c_str()); // the System that ended: the rest of its frames
+		s.stats = {};
 		s.system = system;
 		s.gate.Reset();
+	}
+	if (frame && frame->battle) {
+		s.stats.Add(*frame);
+		if (s.stats.Due()) {
+			Log("%s", s.stats.Line().c_str());
+			s.stats = {};
+		}
 	}
 	if (!frame || !net::IsHitch(*frame, kThresholdMs) || !s.gate.Allow(now)) return;
 	Log("%s", net::HitchLine(*frame, s.gate.TakeSkipped()).c_str());

@@ -7,6 +7,15 @@
 #include <string>
 #include <vector>
 
+// windows.h's min/max macros break the header's std::max.
+#pragma push_macro("min")
+#pragma push_macro("max")
+#undef min
+#undef max
+#include <common/SpectatorPolicy.hxx>
+#pragma pop_macro("max")
+#pragma pop_macro("min")
+
 #include "net/DelayChoice.hxx"
 #include "net/PadPack.hxx"
 #include "net/SessionLayout.hxx"
@@ -82,6 +91,16 @@ public:
 	// The seat of a remote handle (an event's player), -1 when it is none of this session's.
 	int SeatOf(GGPOPlayerHandle handle) const;
 
+	// GGPO host: feeds the spectator policy (Ember's SpectatorPolicy) with a session event: which handles have synchronized,
+	// and that the session runs. Call it from the event callback; it only notes.
+	void OnEvent(const GGPOEvent& event, uint64_t nowMs);
+	// GGPO host: the spectators to let go now (one that has not synchronized in time after the fighters did, or whose
+	// unacknowledged backlog keeps growing), disconnected here. Returns their seats. Call it from the frame loop, never
+	// from a GGPO callback; the DISCONNECTED_FROM_PEER event then follows as for any lost spectator. A slow watcher must
+	// never hold the fighters: GGPO withholds RUNNING until every spectator has synchronized and gives up only at 63
+	// frames queued.
+	std::vector<int> DropSlowSpectators(uint64_t nowMs);
+
 	// Which member a DISCONNECTED_FROM_PEER event's handle is. A fighter's handle is marked lost (no longer live).
 	Lost OnDisconnected(GGPOPlayerHandle handle);
 	// Spectator: GGPO's spectator backend has no disconnect timeout (ggpo_set_disconnect_timeout is unsupported there),
@@ -106,6 +125,8 @@ private:
 	bool played_ = false;       // a spectator has played a frame
 	uint32_t playedAtMs_ = 0;   // GetTickCount of its newest one
 	bool silenceReported_ = false;
+	sf4e::SpectatorPolicy spectatorPolicy_; // GGPO host only
+
 };
 
 } // namespace sfxt
