@@ -1299,6 +1299,12 @@ void ReadBridge(HANDLE out, int gen, HANDLE proc) {
 		g_netStatus = "bridge too old for the native room";
 		Log("online: the bridge ended before its LINK line: too old for the native room");
 	}
+	// A join whose bridge ended before a seat (an unknown code, a host that did not answer): there is no room, so no
+	// lobby to walk to; else the guest's flow waits its full seat budget (LobbyFlow kSeatMs) and reports it.
+	if (!g_bridgeHost && !g_bridgeConnected && NativeRoom()) {
+		Log("lobby: the join's bridge ended before a seat: nothing to wait for");
+		lobby::RoomLeft();
+	}
 	g_bridgeConnected = false;
 	QueuePeerLine(0, "!left"); // the bridge ended: a guest's host is gone, a host's room with it
 }
