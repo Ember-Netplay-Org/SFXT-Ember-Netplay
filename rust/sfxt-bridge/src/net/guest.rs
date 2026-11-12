@@ -598,9 +598,26 @@ pub(super) async fn join(args: NetArgs) -> Result<(), Box<dyn Error>> {
         target.ip_addrs().count()
     ));
     let endpoint = quic_link::endpoint(args.local).await?;
-    let conn = tokio::time::timeout(CONNECT_TIMEOUT, endpoint.connect(target, quic_link::ALPN))
-        .await
-        .map_err(|_| "the host did not answer")??;
+    // A dial right after the host made its room can find nothing yet (its address lookup record
+    // is not out, its relay not known) and times out; the next one gets through. So dial again
+    // until CONNECT_TIMEOUT is spent, which stays inside the sidecar's seat wait (LobbyFlow kSeatMs).
+    let deadline = tokio::time::Instant::now() + CONNECT_TIMEOUT;
+    let mut attempt = 0;
+    let conn = loop {
+        attempt += 1;
+        let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+        let why = match tokio::time::timeout(left.min(CONNECT_ATTEMPT), endpoint.connect(target.clone(), quic_link::ALPN)).await {
+            Ok(Ok(conn)) => break conn,
+            Ok(Err(error)) => format!("{error:#}"),
+            Err(_) => format!("no answer in {} s", left.min(CONNECT_ATTEMPT).as_secs()),
+        };
+        if tokio::time::Instant::now() + Duration::from_secs(2) >= deadline {
+            log(&format!("dial {attempt}: {why}"));
+            return Err("the host did not answer".into());
+        }
+        log(&format!("dial {attempt}: {why}; again"));
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    };
     log(&format!("connected: {}", quic_link::describe(&conn)));
     quic_link::watch_paths(conn.clone(), "the host".to_owned(), log);
     let (local, tcp) = Local::bind(args.link, args.base).await?;
