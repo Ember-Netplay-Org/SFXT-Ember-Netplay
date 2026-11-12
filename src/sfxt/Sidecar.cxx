@@ -3928,9 +3928,68 @@ void DrawOverlay(IDirect3DDevice9* device) {
 		device->SetDepthStencilSurface(nullptr);
 		device->SetRenderTarget(0, backBuffer);
 	}
-	if (SUCCEEDED(device->BeginScene())) {
-		ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());
-		device->EndScene();
+	// The ImGui backend sets the states it draws with, but not every one the game may leave at Present that makes its
+	// draw invisible: the colour write mask, user clip planes, vertex blending, a texture coordinate transform, sRGB
+	// output, stream 0's instancing frequency, the mip range. These are set plain for the draw, and a state block puts
+	// the game's back after (the game caches its states: a changed one behind its back breaks its next frame). What
+	// the game left is logged the first times the overlay draws over it: a player whose overlay never shows, this line.
+	struct DrawState {
+		DWORD colourWrite, clipPlanes, vertexBlend, indexedBlend, srgbWrite, texTransform, texCoord, maxMip, srgbTexture;
+		UINT streamFreq;
+		void Get(IDirect3DDevice9* d) {
+			d->GetRenderState(D3DRS_COLORWRITEENABLE, &colourWrite);
+			d->GetRenderState(D3DRS_CLIPPLANEENABLE, &clipPlanes);
+			d->GetRenderState(D3DRS_VERTEXBLEND, &vertexBlend);
+			d->GetRenderState(D3DRS_INDEXEDVERTEXBLENDENABLE, &indexedBlend);
+			d->GetRenderState(D3DRS_SRGBWRITEENABLE, &srgbWrite);
+			d->GetTextureStageState(0, D3DTSS_TEXTURETRANSFORMFLAGS, &texTransform);
+			d->GetTextureStageState(0, D3DTSS_TEXCOORDINDEX, &texCoord);
+			d->GetSamplerState(0, D3DSAMP_MAXMIPLEVEL, &maxMip);
+			d->GetSamplerState(0, D3DSAMP_SRGBTEXTURE, &srgbTexture);
+			d->GetStreamSourceFreq(0, &streamFreq);
+		}
+		void Set(IDirect3DDevice9* d) const {
+			d->SetRenderState(D3DRS_COLORWRITEENABLE, colourWrite);
+			d->SetRenderState(D3DRS_CLIPPLANEENABLE, clipPlanes);
+			d->SetRenderState(D3DRS_VERTEXBLEND, vertexBlend);
+			d->SetRenderState(D3DRS_INDEXEDVERTEXBLENDENABLE, indexedBlend);
+			d->SetRenderState(D3DRS_SRGBWRITEENABLE, srgbWrite);
+			d->SetTextureStageState(0, D3DTSS_TEXTURETRANSFORMFLAGS, texTransform);
+			d->SetTextureStageState(0, D3DTSS_TEXCOORDINDEX, texCoord);
+			d->SetSamplerState(0, D3DSAMP_MAXMIPLEVEL, maxMip);
+			d->SetSamplerState(0, D3DSAMP_SRGBTEXTURE, srgbTexture);
+			d->SetStreamSourceFreq(0, streamFreq);
+		}
+	};
+	static constexpr DrawState kPlain{0xF, 0, D3DVBF_DISABLE, FALSE, FALSE, D3DTTFF_DISABLE, 0, 0, FALSE, 1};
+	if (const ImDrawData* draw = ImGui::GetDrawData(); draw && draw->TotalVtxCount > 0) {
+		static int logged;
+		if ((g_roomOpen || curtain) && logged < 4) {
+			D3DDEVICE_CREATION_PARAMETERS made{};
+			DrawState left{};
+			if (SUCCEEDED(device->GetCreationParameters(&made)) && !(made.BehaviorFlags & D3DCREATE_PUREDEVICE)) left.Get(device);
+			if (memcmp(&left, &kPlain, sizeof left) != 0) {
+				++logged;
+				Log("overlay: at Present the game leaves colour write 0x%lx, clip planes 0x%lx, vertex blend %lu/%lu, srgb write %lu, texture transform %lu, "
+				    "texcoord %lu, max mip %lu, srgb texture %lu, stream 0 frequency 0x%x; the overlay draws with plain ones",
+				    left.colourWrite, left.clipPlanes, left.vertexBlend, left.indexedBlend, left.srgbWrite, left.texTransform, left.texCoord, left.maxMip,
+				    left.srgbTexture, left.streamFreq);
+			}
+		}
+		IDirect3DStateBlock9* kept = nullptr;
+		device->CreateStateBlock(D3DSBT_ALL, &kept);
+		kPlain.Set(device);
+		if (const HRESULT hr = device->BeginScene(); SUCCEEDED(hr)) {
+			ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());
+			device->EndScene();
+		} else if (static bool told; !told) {
+			told = true;
+			Log("overlay: BeginScene failed (0x%08lx): nothing of the overlay is drawn", hr);
+		}
+		if (kept) {
+			kept->Apply();
+			kept->Release();
+		}
 	}
 	if (retarget) {
 		device->SetRenderTarget(0, target);
