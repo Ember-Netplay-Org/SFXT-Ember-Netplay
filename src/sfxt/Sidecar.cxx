@@ -478,6 +478,7 @@ void __fastcall TitleDemoWaitHook(void* title, void* edx, void* slot) {
 	if (!TitlePaused()) g_titleDemoWait(title, edx, slot);
 }
 
+
 // The game checks each character's regulation files (path in eax, character code std::string
 // in esi, extension in edi) by hashing a fresh read against a table that has no entries for
 // the PS3/Vita characters whose files ship anyway: BLC (Kuro), CMG (Cole), WHC (Toro). Any
@@ -1298,6 +1299,12 @@ void ReadBridge(HANDLE out, int gen, HANDLE proc) {
 	if (g_bridgeNative && !g_bridgeLinked && !saidWhy) {
 		g_netStatus = "bridge too old for the native room";
 		Log("online: the bridge ended before its LINK line: too old for the native room");
+	}
+	// A join whose bridge ended before a seat (an unknown code, a host that did not answer): there is no room, so no
+	// lobby to walk to; else the guest's flow waits its full seat budget (LobbyFlow kSeatMs) and reports it.
+	if (!g_bridgeHost && !g_bridgeConnected && NativeRoom()) {
+		Log("lobby: the join's bridge ended before a seat: nothing to wait for");
+		lobby::RoomLeft();
 	}
 	g_bridgeConnected = false;
 	QueuePeerLine(0, "!left"); // the bridge ended: a guest's host is gone, a host's room with it
@@ -2410,6 +2417,32 @@ void DropOnlineSession() {
 // The battle's result is final here, at the same frame on every member (net::BattleTeardown): no frame of the battle is
 // simulated under GGPO any more, the outro runs locally, and the other members hear `bdone`. The session stays open, on zero input (OnlineNetUpdate), for
 // those still before this frame or stepping their outro on GGPO (an older build) until CloseAfterResult.
+// The game saves the online result and replay (SaveDataControllerImplWin32 vf6, from the mode's handler) as soon as its
+// match counter moves: 12 frames before that frame is final here. Its save thread then serialises the battle's records
+// while a rollback across the final KO replays them on this thread, and now and then the write fails (its result 7, two
+// frames after it starts), which brings up the game's SaveError screen and tears the battle down (TEARDOWN3). The
+// request waits until the result is final (StopAtResult: nothing is replayed from then on) or the battle's session ends.
+using SaveRequestFn = int(__fastcall*)(DWORD* impl, void* edx, char flag);
+SaveRequestFn g_saveRequest;
+struct {
+	DWORD* impl = nullptr;
+	char flag = 0;
+} g_heldSave;
+int __fastcall SaveRequestHook(DWORD* impl, void* edx, char flag) {
+	if (!g_online.active || g_online.Finished()) {
+		Log("save: the game saves (frame %d)", g_simFrame);
+		return g_saveRequest(impl, edx, flag);
+	}
+	Log("save: the game's save waits for the final result (frame %d)", g_simFrame);
+	g_heldSave = {impl, flag};
+	return 0;
+}
+void StartHeldSave() {
+	if (!g_heldSave.impl) return;
+	Log("save: the held save starts (frame %d)", g_simFrame);
+	g_saveRequest(std::exchange(g_heldSave.impl, nullptr), nullptr, g_heldSave.flag);
+}
+
 void StopAtResult(const net::BattleTeardown::Stop& stop) {
 	ReportOnlineTotals();
 	g_netMode = g_netStalled = false;
@@ -2419,6 +2452,7 @@ void StopAtResult(const net::BattleTeardown::Stop& stop) {
 	EmberNetClient::Get().SendLine(-1, line.c_str());
 	Log("net: online battle %d: result final at frame %u, GGPO stops at frame %u: %s (the outro runs locally)", g_online.number, stop.decided,
 	    stop.frame, line.c_str());
+	StartHeldSave();
 }
 
 // Why the session closed after the result, for its log line.
@@ -2499,6 +2533,7 @@ void BeginOnlineNet(const online::RollbackBattle& b) {
 // The battle's System is gone (or the next battle began): say bend, close its session.
 void EndOnlineNet(const char* why) {
 	if (!g_online.active) return;
+	StartHeldSave();
 	ReportOnlineTotals();
 	if (g_online.Finished() && g_online.session.IsOpen())
 		Log("net: online battle %d: GGPO session closed with the battle, before every member passed the result (members %s)", g_online.number,
@@ -3928,9 +3963,68 @@ void DrawOverlay(IDirect3DDevice9* device) {
 		device->SetDepthStencilSurface(nullptr);
 		device->SetRenderTarget(0, backBuffer);
 	}
-	if (SUCCEEDED(device->BeginScene())) {
-		ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());
-		device->EndScene();
+	// The ImGui backend sets the states it draws with, but not every one the game may leave at Present that makes its
+	// draw invisible: the colour write mask, user clip planes, vertex blending, a texture coordinate transform, sRGB
+	// output, stream 0's instancing frequency, the mip range. These are set plain for the draw, and a state block puts
+	// the game's back after (the game caches its states: a changed one behind its back breaks its next frame). What
+	// the game left is logged the first times the overlay draws over it: a player whose overlay never shows, this line.
+	struct DrawState {
+		DWORD colourWrite, clipPlanes, vertexBlend, indexedBlend, srgbWrite, texTransform, texCoord, maxMip, srgbTexture;
+		UINT streamFreq;
+		void Get(IDirect3DDevice9* d) {
+			d->GetRenderState(D3DRS_COLORWRITEENABLE, &colourWrite);
+			d->GetRenderState(D3DRS_CLIPPLANEENABLE, &clipPlanes);
+			d->GetRenderState(D3DRS_VERTEXBLEND, &vertexBlend);
+			d->GetRenderState(D3DRS_INDEXEDVERTEXBLENDENABLE, &indexedBlend);
+			d->GetRenderState(D3DRS_SRGBWRITEENABLE, &srgbWrite);
+			d->GetTextureStageState(0, D3DTSS_TEXTURETRANSFORMFLAGS, &texTransform);
+			d->GetTextureStageState(0, D3DTSS_TEXCOORDINDEX, &texCoord);
+			d->GetSamplerState(0, D3DSAMP_MAXMIPLEVEL, &maxMip);
+			d->GetSamplerState(0, D3DSAMP_SRGBTEXTURE, &srgbTexture);
+			d->GetStreamSourceFreq(0, &streamFreq);
+		}
+		void Set(IDirect3DDevice9* d) const {
+			d->SetRenderState(D3DRS_COLORWRITEENABLE, colourWrite);
+			d->SetRenderState(D3DRS_CLIPPLANEENABLE, clipPlanes);
+			d->SetRenderState(D3DRS_VERTEXBLEND, vertexBlend);
+			d->SetRenderState(D3DRS_INDEXEDVERTEXBLENDENABLE, indexedBlend);
+			d->SetRenderState(D3DRS_SRGBWRITEENABLE, srgbWrite);
+			d->SetTextureStageState(0, D3DTSS_TEXTURETRANSFORMFLAGS, texTransform);
+			d->SetTextureStageState(0, D3DTSS_TEXCOORDINDEX, texCoord);
+			d->SetSamplerState(0, D3DSAMP_MAXMIPLEVEL, maxMip);
+			d->SetSamplerState(0, D3DSAMP_SRGBTEXTURE, srgbTexture);
+			d->SetStreamSourceFreq(0, streamFreq);
+		}
+	};
+	static constexpr DrawState kPlain{0xF, 0, D3DVBF_DISABLE, FALSE, FALSE, D3DTTFF_DISABLE, 0, 0, FALSE, 1};
+	if (const ImDrawData* draw = ImGui::GetDrawData(); draw && draw->TotalVtxCount > 0) {
+		static int logged;
+		if ((g_roomOpen || curtain) && logged < 4) {
+			D3DDEVICE_CREATION_PARAMETERS made{};
+			DrawState left{};
+			if (SUCCEEDED(device->GetCreationParameters(&made)) && !(made.BehaviorFlags & D3DCREATE_PUREDEVICE)) left.Get(device);
+			if (memcmp(&left, &kPlain, sizeof left) != 0) {
+				++logged;
+				Log("overlay: at Present the game leaves colour write 0x%lx, clip planes 0x%lx, vertex blend %lu/%lu, srgb write %lu, texture transform %lu, "
+				    "texcoord %lu, max mip %lu, srgb texture %lu, stream 0 frequency 0x%x; the overlay draws with plain ones",
+				    left.colourWrite, left.clipPlanes, left.vertexBlend, left.indexedBlend, left.srgbWrite, left.texTransform, left.texCoord, left.maxMip,
+				    left.srgbTexture, left.streamFreq);
+			}
+		}
+		IDirect3DStateBlock9* kept = nullptr;
+		device->CreateStateBlock(D3DSBT_ALL, &kept);
+		kPlain.Set(device);
+		if (const HRESULT hr = device->BeginScene(); SUCCEEDED(hr)) {
+			ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());
+			device->EndScene();
+		} else if (static bool told; !told) {
+			told = true;
+			Log("overlay: BeginScene failed (0x%08lx): nothing of the overlay is drawn", hr);
+		}
+		if (kept) {
+			kept->Apply();
+			kept->Release();
+		}
 	}
 	if (retarget) {
 		device->SetRenderTarget(0, target);
@@ -4411,6 +4505,8 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
 	DetourAttach(reinterpret_cast<PVOID*>(&g_titleDemoWait), reinterpret_cast<PVOID>(TitleDemoWaitHook));
 	g_integrity = Rebase(g_build->integrityCheck);
 	DetourAttach(reinterpret_cast<PVOID*>(&g_integrity), reinterpret_cast<PVOID>(IntegrityHook));
+	g_saveRequest = reinterpret_cast<SaveRequestFn>(Rebase(g_build->saveRequest));
+	DetourAttach(reinterpret_cast<PVOID*>(&g_saveRequest), reinterpret_cast<PVOID>(SaveRequestHook));
 	g_frameEnd = reinterpret_cast<FrameEndFn>(Rebase(g_build->frameEnd));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_frameEnd), reinterpret_cast<PVOID>(FrameEndHook));
 	AttachMatchHooks();
