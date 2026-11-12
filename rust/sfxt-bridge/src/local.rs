@@ -62,6 +62,24 @@ pub fn fine_timers() {
 #[cfg(not(windows))]
 pub fn fine_timers() {}
 
+/// A process started by one that ignores Ctrl+C (SetConsoleCtrlHandler(NULL, TRUE)) inherits that,
+/// and then never sees the Ctrl+C the harness sends to make it print STATS and leave. Clearing the
+/// flag first makes `tokio::signal::ctrl_c` work however the bridge was started.
+#[cfg(windows)]
+pub fn accept_ctrl_c() {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn SetConsoleCtrlHandler(handler: *const std::ffi::c_void, add: i32) -> i32;
+    }
+    // SAFETY: a null handler with add = 0 only clears this process's "ignore Ctrl+C" flag.
+    unsafe {
+        SetConsoleCtrlHandler(std::ptr::null(), 0);
+    }
+}
+
+#[cfg(not(windows))]
+pub fn accept_ctrl_c() {}
+
 pub fn bind_udp(port: u16) -> io::Result<UdpSocket> {
     let socket = std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, port))?;
     socket.set_nonblocking(true)?;
