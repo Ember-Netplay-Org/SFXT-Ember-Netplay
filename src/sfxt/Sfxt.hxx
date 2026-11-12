@@ -112,6 +112,8 @@ struct Build {
 	// The frame's end (thiscall, a float): Present, then MT Framework's limiter on this - 0x5D8,
 	// which spins until its period (+0x5F8, float seconds) after its last exit (+0x5F0, QPC).
 	uintptr_t frameEnd;
+	// SaveDataControllerImplWin32's save request (thiscall impl, flag): the device select and write.
+	uintptr_t saveRequest;
 };
 
 // <data dir>\\sfxt.log (SFXT_DATA_DIR, else %APPDATA%\\sfxt: instance::DataDir), one line per call (Log.cxx). The
