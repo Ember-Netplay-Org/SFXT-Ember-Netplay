@@ -78,6 +78,8 @@ only the NET_0300 dialog, a 180-frame timer and its MenuEvent task; no global is
 session's copy). What each dword means to LIVE is the session create's (C 0x7B0F30: XUserSetContext ids 2..16,
 properties 0x10000003/0x10000019): `SFXT_TRACE_CREATE=1` logs the menu's own bytes for comparison (TEST_PLAN §9).
 
+**The battle's rules from the criteria** (E2E-QUICK 2026-11-11, D in a copy `quick-fix11.i64` of fix11.i64, static only): the online battle request builders C 0xA7A2D0 and 0xA9A2D0 take Session vf5 (C 0x539610, `return this + 36`: the criteria copy at session+0x24, from 0x7B0F30's `qmemcpy(a1 + 9, a2, 0x4C)`) and set the rules' rounds from [3] (`switch (*(v7 + 12))`: 0 -> 1, 2 -> 5, 3 -> 7, else 3) and the timer from [2] (`*(v7 + 8)`: 0 -> 1800, 1 -> 3600, else 5940 frames). So ctx 3 is the timer (30/60/99 s) and ctx 4 the rounds; the default save's `ctx3 2 ctx4 1` is 99 s and 3 rounds. A guest's copy comes from the found session's contexts 3 and 4 through the inverse tables (C 0x7B9880, 0x7B9860, the 0xF7E488/0xF7E4A8 pairs; called from 0x7AF8FA/0x7AF91E). `SFXT_TEST_ROUNDS`/`SFXT_TEST_TIMER` (I11) override [3] and [2] in the host's direct create.
+
 **Corrected from LOBBY_HOOKS.md:** C 0x7ABAC0 is not the invitation's search: it starts a stats read (0x7AB620 /
 0x7AB7E0, at most 720 frames). The invitation searches the invited session in C 0xAE5B50 (SessionFinder vf1 0x7BE160 ->
 0x7BDD10 -> ordinal 5320 with `hostInfo.sessionID`; the ordinal's name XSessionSearchByID is the import table's). The
@@ -149,6 +151,29 @@ point, partner. ~~side = slot / 2~~ (2V2-FIX, LOBBY_HOOKS §11.1: InitSetting 0x
 `!= winner` through `ADCB70`); the Ready countdown (0xAA8810, host) runs only while one matched side is not Ready, a
 player outside the matchup waits and no matched record has a request pending, and at 1500 frames requeues the not-Ready
 side. The 2V2 override replaces the fill's result on the room's host; nothing else reads the queue order.
+
+## SELECT-SYNC: the select's wait and the crossed TCP dials (2026-11-10, static + run logs, nothing run)
+
+Build: **Community Fix v1.1 `SFTK.exe` fc1d9604 (C)** only. Database: the private copy
+`D:\sfxt-re\tmp\ida-online\selsync\selsync-fix11.i64` (from `fix11.i64`; script `dec.py`, dumps `a1..a8.txt`, the +0xD0
+writer scans `d0.txt`, `d0b.txt`). Ver as in "HOOKS". No `OnlineBuild` field: the fix is in xlive (LOBBY_HOOKS §12) and
+patches no game code; these rows are what it rests on.
+
+| C | What | Ver | Excerpt / how |
+|---|---|---|---|
+| 0x7C3A30 | CommSystem_XLive vf17, adopt an accepted socket: the peer with that IN_ADDR (`sub_5304E0`) gets vf10(socket) **whatever its state**, else a free peer vf12; returns the peer | D, X (vftable 0xE41410) | `(*(...)(*v6 + 40))(*v6, a2); return *v6;` |
+| 0x7C6120 | RemotePeer vf10 (vftable 0xE41224 + 0x28): refuses an accepted socket in state 2 | D, X | `if (!vf2() \|\| vf5() \|\| v3 == 2) return 0;` |
+| 0x7C5EE0 | LocalPeer tick: accept, `vf17`, close only on a null peer | D | `if (!(*(dword_11CB7B0 + 68))(&dword_11CB7B0, a3)) xlive_4(a3);` |
+| 0x7C6030 | RemotePeer connecting tick: on `XNetGetConnectStatus == 2` and the initiator bit (+0x1FE8 bit 2) dials (vf3) | D | `if (xlive_66(*v1) == 2) { ...; if (!v5) (*(*a1 + 12))(a1); }` |
+| 0x7C4FF0 | RemotePeer vf3: create, bind 1000, connect peer:1000, state 2 at once | D | `(v2, 1000, 0); ... (v2, 1000, v4); this[2040] = 2;` |
+| 0x7C5D20 | RemotePeer vf13 (connect record): XNetXnAddrToInAddr, XNetConnect, state 1, initiator from rec+0x40 | D | `if (v10[16]) this[2042] \|= 4u;` |
+| 0xAB1BC0 | CharaSelectEvent: NOB_0405 after the local picks, then task 0xAB1860 / 0xAB0F90 | D | `sub_4040B0((int)v23, "ID_DLG_NOB_0405", 0xFu);` |
+| 0xAB0F90 | CharaSelectEvent task: waits for event +0xD0, then `ADD2E0(3)`, task 0xAB0BA0 | D | `if (this[52]) { ...; sub_ADD2E0(3); ...; sub_429EB0(a2, sub_AB0BA0, 0); }` |
+| 0xAB0BA0 | CharaSelectEvent task: holds while a model record's phase (+0xC) is 2 | D | `v6 = *(v3 + 12); if (v6 < 3 && v6 > 1) break;` over `(+2036 - +2032) / 24` |
+| 0xAA5A10 | StageSelectEvent: NOB_0405, then task 0xAA5690 | D | `sub_4040B0((int)v26, "ID_DLG_NOB_0405", 0xFu);` |
+| 0xAA5690 | StageSelectEvent task: holds while a record's phase is 2..4; then 0xAA5240 (host StartLoad) | D | `if (v6 < 5 && (unsigned int)v6 > 1) return result;` |
+| 0xAAF670 / 0xAAFCF0 | NOB_0400/0401/0402 by which slot's state (`event+0x88 -> +0x50 + 4*slot`, 9 decided) lags | D | `v15 = "ID_DLG_NOB_0400"; v16 = "ID_DLG_NOB_0401"; v17 = "ID_DLG_NOB_0402";` |
+| 0xADD2E0 | the local player's phase: usercall edi = model, the phase pushed; sets its record +0xC and sends it (0xADCC80) | D | `if (*v5 == *v7) ...; v7[3] = a2; return sub_ADCC80(v5, a2);` |
 
 ## U4: the computer rank (encoding, storage, pre-seed)
 

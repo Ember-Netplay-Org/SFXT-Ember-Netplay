@@ -13,7 +13,7 @@
 //     lobby Ready (LobbyFrame) once every member of the match is in the lobby (MemberLobby, the members' `lobby here`
 //     lines), its battle's plan, end and cancel come back (BattlePlanned, BattleOver, BattleCancelled), and the result
 //     goes to the room (the winning side, a draw, or Failed and why); the room then rotates and starts the next one;
-//   - the fighter's picks for the game's select are the match's (OwnPicks);
+//   - BETA6: the players pick in the game's own select and stage select (no room picks go in);
 //   - while Curtain, Ember's screens stay over the game's menus (DrawCurtain in RoomOverlay.hxx).
 #include "room/RoomBattle.hxx"
 
@@ -31,9 +31,13 @@ bool OnLine(int from, const std::string& line);
 void Pump();
 // How this machine's battle of `match` ended (the glue below calls it; a fighter's report is the room's).
 void Report(std::uint32_t match, room::Outcome outcome, const std::string& why = {});
-// FLOW is taking this machine through the game's menus for its room, or it is in the game's Endless lobby, its select
-// or its versus for the room (the caller leaves out the online battle itself): Ember's screens should cover them.
+// FLOW is taking this machine through the game's menus for its room: Ember's screens should cover them. Not the lobby
+// screen itself (BETA3: the room board opens there with its input, ui/Cursor.hxx EmberScreens), nor (BETA5) the room's
+// match in the lobby's select and versus: those show, and the battle is never covered.
 bool Curtain();
+// The game's menus are FLOW's and the room's now, not the player's: the walk (Curtain), and for a watcher of the room's
+// match the lobby's select and versus (BETA6: a fighter's are its own). The caller leaves out the online battle itself.
+bool HoldsMenus();
 
 // The game's Endless lobby this frame (the game's thread; open: on its lobby screen): true while this machine should
 // be Ready there (RoomBattle::WantsReady).
@@ -45,19 +49,25 @@ void MemberLobby(int seat, bool here);
 void BattlePlanned(int battle, const std::vector<room::PlannedMachine>& machines, int side0Slots);
 void BattleOver(int battle, int winnerSide);
 void BattleCancelled(int battle, const std::string& why);
-// This machine's fighters in the room's running match, in its slot order (empty when it does not fight in one).
-std::vector<room::Fighter> OwnPicks();
+
 // The delay this machine plays the room's running match at, by the room's delay policy (ember::MatchDelay): 0 for Auto
 // or no match. The sidecar's DELAY takes it as the room choice (Room.cxx RoomInputDelay, net::ChooseDelay), under
 // SFXT_DELAY.
 int InputDelay();
+// The player's Settings > interface scale (1 to 1.5), over the picture's own scale (RoomOverlay.cxx Prepare).
+float InterfaceScale();
 // 2V2: the room's running match as the game's lobby should pair it (room::LobbySeatsOf; LobbyPairing.hxx): false when
 // the room runs none (or this machine has not seen it start).
 bool MatchLineup(bool& pairs, std::array<int, 4>& seats);
 
+// BETA4: the curtain's line during the game's select and versus (its screens stay black under the curtain): while
+// the game's "Waiting for player(s)" (ID_DLG_NOB_0405) shows, the match's other machines by name; else the picking.
+std::string SelectStatus(bool waiting);
+
 // The UI side: one frame of Ember's shell over the room, between ImGui's NewFrame and Render.
 void Frame();
-// One frame of the room board with no input, over the game's menus while FLOW walks them (Curtain).
-void FrameCurtain();
+// One frame of the room board over the game's menus: with no input while they are FLOW's (Curtain), with the player's
+// (`input`, BETA3: the room board open over the game's Endless lobby) as Frame.
+void FrameCurtain(bool input);
 
 } // namespace sfxt::roomlink

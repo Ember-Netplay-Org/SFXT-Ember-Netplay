@@ -91,8 +91,8 @@ constexpr int kResultSettlePolls = 10;  // the results list is drawn before the 
 // kMainMenuMs counts from the main menu's first ready frame (MainMenuFrame).
 // kSeatMs counts from the first main menu frame (the boot before it is not the seat's wait).
 // The Direct stage keeps its own budgets (LobbyHooks.hxx): none before the main menu takes input, as MainMenu's.
-constexpr uint32_t kSeatMs = 60000, kMainMenuMs = 30000, kNetworkMs = 15000, kHostMenuMs = 20000, kGuestMenuMs = 180000,
-                   kIssuedMs = 30000, kJoiningMs = 30000;
+constexpr uint32_t kSeatMs = 60000, kMainMenuMs = 30000, kNetworkMs = 30000, kHostMenuMs = 30000, kGuestMenuMs = 180000,
+                   kIssuedMs = 60000, kJoiningMs = 90000; // BETA3: relay-sized (LobbyHooks.hxx)
 
 class Flow {
 public:
@@ -141,11 +141,15 @@ public:
 	uint32_t LobbyScreenSince() const { return lobbyAt_; }
 	// Something outside the rules failed (the game's objects are not as expected): the rest is the player's.
 	void GiveUp(uint32_t now, std::string why);
+	// BETA3: why the flow last gave up (the stage and the reason), for the room board's status and the problem report;
+	// empty once it is armed again or left.
+	const std::string& GaveUpWhy() const { return gaveUpWhy_; }
 	// The log lines of what changed since the last call ("lobby: ..."), oldest first.
 	std::vector<std::string> TakeNotes();
 
 private:
 	void Go(Stage stage, uint32_t now, std::string note);
+	std::string gaveUpWhy_;
 	// The main menu's presses from the start (Arm, WalkInstead).
 	void ResetWalk();
 

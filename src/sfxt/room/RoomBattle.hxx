@@ -89,6 +89,8 @@ public:
 	void OnLobby(bool open);
 	// A member's `lobby here` / `lobby away` line, and a member whose seat went down.
 	void OnMemberLobby(int seat, bool here);
+	// BETA3: another member said it is on the game's lobby screen (its last `lobby here` / `lobby away`).
+	bool MemberInLobby(int seat) const { return seat >= 0 && seat < kMaxMembers && here_[seat]; }
 	void OnMemberGone(int seat);
 	// The online battle: its plan decided (a ready plan's machines, and side 0's slot count, Side0Slots; 0 unknown), its
 	// end (the rounds-won side as OnlineBattleLog's Winner, -1 a draw), or its cancel (why, as the HUD says it).

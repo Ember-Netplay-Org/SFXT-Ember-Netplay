@@ -2,5 +2,5 @@
 LIBRARY xlive
 EXPORTS
     ProbeVersion = ProbeDecoyVersion @6001 NONAME
-    ProbeForwarded = ProbeDecoyForwarded @5331 NONAME
+    ProbeOffline = ProbeDecoyOffline @5002 NONAME
     ProbeInjected @1 NONAME

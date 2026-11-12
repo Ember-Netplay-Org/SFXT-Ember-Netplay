@@ -38,6 +38,9 @@ $script:SyncStaleMs = 15000
 $script:LogFiles = 'sfxt.log', 'xlive.log', 'sfxt-launcher.log', 'bridge.log'
 # The scheduled task's launcher must appear within this long, as Start-E2eViaTask allows on DEV.
 $script:TaskStartSeconds = 15
+# Windows' own tar (bsdtar) on both machines: Git's GNU tar, first on some PATHs, reads C:\... as a remote host:file and
+# breaks the one-tar copy.
+$script:TarExe = 'C:\Windows\System32\tar.exe'
 
 # --- plan side (pure) --------------------------------------------------------------------------------------------
 
@@ -87,20 +90,28 @@ function Copy-E2eFromRemote {
     if ($LASTEXITCODE) { throw "scp from $Ssh`:$Remote failed: $($out -join "`n")" }
 }
 
+# A remote folder for a transfer tar: scp hands its remote path to the remote shell, which splits it at a space (the
+# drop-in's 'SFxT Ember'), so the first folder above -Remote whose path has none.
+function Get-E2eRemoteTarDir([string]$Remote) {
+    $dir = Split-Path $Remote
+    while ($dir.Contains(' ')) { $dir = Split-Path $dir }
+    $dir
+}
+
 function Copy-E2eFolderToRemote {
     <# A local folder's contents into a remote folder as one tar file (the save seed: 602 files); Copy-E2eToRemote when tar fails. #>
     param([Parameter(Mandatory)][string]$Ssh, [Parameter(Mandatory)][string]$Local, [Parameter(Mandatory)][string]$Remote)
     $tarName = 'e2e-seed-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.tar'
     $localTar = Join-Path ([IO.Path]::GetTempPath()) $tarName
     try {
-        & tar.exe -cf $localTar -C $Local . 2>&1 | Out-Null
+        & $script:TarExe -cf $localTar -C $Local . 2>&1 | Out-Null
         if (-not $LASTEXITCODE) {
             [void](Invoke-E2eRemote $Ssh "New-Item -ItemType Directory -Force $(ConvertTo-E2eLiteral $Remote) | Out-Null")
-            $remoteTar = Join-Path (Split-Path $Remote) $tarName
+            $remoteTar = Join-Path (Get-E2eRemoteTarDir $Remote) $tarName
             $o = & wsl @script:Scp $(ConvertTo-E2eWslPath $localTar) "${Ssh}:$($remoteTar -replace '\\', '/')" 2>&1
             if (-not $LASTEXITCODE) {
                 $out = Invoke-E2eRemote $Ssh @"
-& tar.exe -xf $(ConvertTo-E2eLiteral $remoteTar) -C $(ConvertTo-E2eLiteral $Remote) 2>&1 | Out-Null
+& $script:TarExe -xf $(ConvertTo-E2eLiteral $remoteTar) -C $(ConvertTo-E2eLiteral $Remote) 2>&1 | Out-Null
 `$code = `$LASTEXITCODE
 Remove-Item -LiteralPath $(ConvertTo-E2eLiteral $remoteTar) -Force -ErrorAction SilentlyContinue
 if (`$code) { 'untar failed' } else { 'untar ok' }
@@ -123,11 +134,11 @@ function Copy-E2eFolderFromRemote {
     param([Parameter(Mandatory)][string]$Ssh, [Parameter(Mandatory)][string]$Remote, [Parameter(Mandatory)][string]$Local)
     New-Item -ItemType Directory -Force $Local | Out-Null
     $tarName = 'e2e-data-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.tar'
-    $remoteTar = Join-Path (Split-Path $Remote) $tarName
+    $remoteTar = Join-Path (Get-E2eRemoteTarDir $Remote) $tarName
     $out = Invoke-E2eRemote $Ssh @"
 `$dir = $(ConvertTo-E2eLiteral $Remote)
 if (-not (Test-Path -LiteralPath `$dir)) { 'none'; return }
-& tar.exe -cf $(ConvertTo-E2eLiteral $remoteTar) -C `$dir . 2>&1 | Out-Null
+& $script:TarExe -cf $(ConvertTo-E2eLiteral $remoteTar) -C `$dir . 2>&1 | Out-Null
 if (`$LASTEXITCODE) { 'tar failed' } else { 'tar ok' }
 "@
     if ($out -contains 'none') { return }
@@ -135,7 +146,7 @@ if (`$LASTEXITCODE) { 'tar failed' } else { 'tar ok' }
     $ok = $false
     if ($out -contains 'tar ok') {
         $o = & wsl @script:Scp -p "${Ssh}:$($remoteTar -replace '\\', '/')" "$(ConvertTo-E2eWslPath $Local)/" 2>&1
-        if (-not $LASTEXITCODE) { & tar.exe -xf $localTar -C $Local 2>&1 | Out-Null; $ok = -not $LASTEXITCODE }
+        if (-not $LASTEXITCODE) { & $script:TarExe -xf $localTar -C $Local 2>&1 | Out-Null; $ok = -not $LASTEXITCODE }
         Remove-Item -LiteralPath $localTar -Force -ErrorAction SilentlyContinue
         [void](Invoke-E2eRemote $Ssh "Remove-Item -LiteralPath $(ConvertTo-E2eLiteral $remoteTar) -Force -ErrorAction SilentlyContinue")
     }
@@ -244,11 +255,14 @@ function Get-E2eGameCopyScript {
     with a junction to each of the source's links (archive, patch, resource, stream, XLiveLessNess\dlc) and a copy of
     each of its small root files. The source is only read. An existing copy is kept: a missing link or file is added,
     a link that points elsewhere or a file whose size differs is a problem (printed 'problem <what>'), not replaced.
-    Prints 'copy made <dir>' or 'copy kept <dir>'.
+    Each of -Absent (matrix.json 'absent': the old compat stub) is removed from the copy if it is a plain file there
+    (printed 'removed <file>'); the source is never touched. Prints 'copy made <dir>' or 'copy kept <dir>'.
     #>
-    param([Parameter(Mandatory)][string]$Source, [Parameter(Mandatory)][string]$GameDir, [Parameter(Mandatory)][string[]]$Links, [Parameter(Mandatory)][string[]]$Files)
+    param([Parameter(Mandatory)][string]$Source, [Parameter(Mandatory)][string]$GameDir, [Parameter(Mandatory)][string[]]$Links, [Parameter(Mandatory)][string[]]$Files,
+        [string[]]$Absent = @())
     $linkList = ($Links | ForEach-Object { ConvertTo-E2eLiteral $_ }) -join ', '
     $fileList = ($Files | ForEach-Object { ConvertTo-E2eLiteral $_ }) -join ', '
+    $absentList = (@($Absent) | ForEach-Object { ConvertTo-E2eLiteral $_ }) -join ', '
     @"
 `$source = $(ConvertTo-E2eLiteral $Source)
 `$dir = $(ConvertTo-E2eLiteral $GameDir)
@@ -271,6 +285,12 @@ foreach (`$file in @($fileList)) {
     if (-not (Test-Path -LiteralPath `$from)) { "problem the source has no `$file"; continue }
     if (-not (Test-Path -LiteralPath `$path)) { Copy-Item -LiteralPath `$from `$path; `$made = `$true }
     elseif ((Get-Item -LiteralPath `$path).Length -ne (Get-Item -LiteralPath `$from).Length) { "problem `$path differs from the source's" }
+}
+foreach (`$file in @($absentList)) {
+    `$path = Join-Path `$dir `$file
+    `$item = Get-Item -LiteralPath `$path -Force -ErrorAction SilentlyContinue
+    if (`$item -and -not `$item.PSIsContainer -and -not `$item.LinkType) { Remove-Item -LiteralPath `$path -Force; "removed `$file" }
+    elseif (`$item) { "problem `$path is not a plain file of the copy" }
 }
 if (`$made) { "copy made `$dir" } else { "copy kept `$dir" }
 "@
@@ -327,7 +347,7 @@ function Get-E2ePreflightScript {
     $copy = ''
     if ($r['gameSource']) {
         $ic = $Matrix.machines[$r.machine].instances
-        $copy = Get-E2eGameCopyScript -Source $r.gameSource -GameDir $r.gameDir -Links @($ic.links) -Files @($ic.files)
+        $copy = Get-E2eGameCopyScript -Source $r.gameSource -GameDir $r.gameDir -Links @($ic.links) -Files @($ic.files) -Absent @($ic.absent | Where-Object { $_ })
     }
     $exe = Join-Path $r.gameDir 'SFTK.exe'
     $ports = @($Instance.portBase..($Instance.portBase + 15))
@@ -399,7 +419,7 @@ if (Test-Path -LiteralPath (Join-Path `$from 'documents')) { Move-Item -LiteralP
 `$stage = `$tar + '.d'
 try {
     New-Item -ItemType Directory -Force `$stage | Out-Null
-    & tar.exe -xf `$tar -C `$stage 2>&1 | Out-Null
+    & $script:TarExe -xf `$tar -C `$stage 2>&1 | Out-Null
     if (`$LASTEXITCODE) { throw "untar exit `$LASTEXITCODE" }
 $($parts -join "`n")
     'publish ok'
@@ -428,7 +448,7 @@ function Publish-E2eRemoteTar {
             if ($SaveSeed) { Copy-E2eSaveSeed -Seed $SaveSeed -Data $dir }
             if ($Plan['windowedConfig']) { Copy-E2eWindowedConfig -Config $Plan.windowedConfig -Data $dir }
         }
-        & tar.exe -cf $localTar -C $stage . 2>&1 | Out-Null
+        & $script:TarExe -cf $localTar -C $stage . 2>&1 | Out-Null
         if ($LASTEXITCODE) { throw "tar exit $LASTEXITCODE" }
         $remoteTar = Join-Path $r0.run $tarName
         [void](Invoke-E2eRemote $r0.ssh "New-Item -ItemType Directory -Force $(ConvertTo-E2eLiteral $r0.run) | Out-Null")
@@ -933,7 +953,7 @@ $hubPart
 $($dumps -join "`n")
     Get-ChildItem -LiteralPath `$run -Directory -ErrorAction SilentlyContinue | ForEach-Object { Join-Path `$_.FullName 'tools' } |
         Where-Object { Test-Path -LiteralPath `$_ } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-    & tar.exe -cf `$tar -C `$run . 2>&1 | Out-Null
+    & $script:TarExe -cf `$tar -C `$run . 2>&1 | Out-Null
     if (`$LASTEXITCODE) { 'end failed tar exit ' + `$LASTEXITCODE } else { 'end ok' }
 } catch {
     'end failed ' + `$_.Exception.Message
@@ -963,7 +983,7 @@ function Complete-E2eRemoteTar {
         $o = & wsl @script:Scp -p "$($r0.ssh):$($remoteTar -replace '\\', '/')" "$(ConvertTo-E2eWslPath $Io.Run)/" 2>&1
         if ($LASTEXITCODE) { throw "scp: $(($o -join ' ') -replace "`0", '')" }
         # Into the run folder as it is laid out there: i<n>\data over the mirrors, hub.log and hub.log.run beside them.
-        & tar.exe -xf $localTar -C $Io.Run 2>&1 | Out-Null
+        & $script:TarExe -xf $localTar -C $Io.Run 2>&1 | Out-Null
         if ($LASTEXITCODE) { throw "untar exit $LASTEXITCODE" }
     } catch {
         # The per-game end takes over from the run folder, which is still there; the tar beside it is not its to remove.

@@ -3,7 +3,8 @@
 //   - 5297 opens <SFXT_DATA_DIR>\xlive.log, builds the identity and settings from the environment (I1, I11) and links
 //     to 127.0.0.1:SFXT_LINK_PORT with that HELLO;
 //   - EmberNet (I6): Self and Members follow SEAT and MEMBER, lines go both ways, SessionStarts counts XSessionStart;
-//   - foreign handles in XCloseHandle and XEnumerate reach the compat stub's 5251/5256.
+//   - Ember answers every ordinal itself: foreign handles are refused (5251) or empty (5256), and no compat stub is
+//     loaded even with one on the DLL search path (BUILD_PLAN D23).
 #include "LinkProtocol.hxx"
 #include "Members.hxx"
 #include "XliveTypes.hxx"
@@ -94,7 +95,7 @@ int main() {
 	SetEnvironmentVariableW(L"SFXT_NAME", L"Probe");
 	SetEnvironmentVariableW(L"SFXT_SEAT", L"2");
 	SetEnvironmentVariableW(L"SFXT_XUID", nullptr);
-	// LoadLibrary("sfxt_xlive_compat.dll") from xlive.dll finds the stand-in stub here.
+	// A stray sfxt_xlive_compat.dll on the search path: Ember's xlive.dll must not load it.
 	CHECK(SetDllDirectoryW(L"" SFXT_PROBE_COMPAT_DIR));
 
 	HMODULE xlive = LoadLibraryW(L"" SFXT_XLIVE_DLL);
@@ -202,18 +203,20 @@ int main() {
 	CHECK_EQ(sessionStarts(), 0);
 	CHECK(closeHandle(session));
 
-	// Handles that are not Ember's go to the compat stub (the stand-in answers 0x1234 and 5 items).
-	CHECK(closeHandle(reinterpret_cast<HANDLE>(0x1234)));
-	CHECK(!closeHandle(reinterpret_cast<HANDLE>(0x1235)));
-	DWORD items = 0;
-	CHECK_EQ(enumerate(reinterpret_cast<HANDLE>(0x77), nullptr, 0, &items, nullptr), DWORD{0x5256});
-	CHECK_EQ(items, DWORD{5});
+	// Handles that are not Ember's: refused, and enumerated as empty (an offline enumerator's -1, §10b).
+	CHECK(!closeHandle(reinterpret_cast<HANDLE>(0x1234)));
+	CHECK(!closeHandle(INVALID_HANDLE_VALUE));
+	DWORD items = 5;
+	CHECK_EQ(enumerate(INVALID_HANDLE_VALUE, nullptr, 0, &items, nullptr), DWORD{ERROR_NO_MORE_FILES});
+	CHECK_EQ(items, DWORD{0});
+	CHECK(GetModuleHandleW(L"sfxt_xlive_compat.dll") == nullptr);
 
 	const std::string log = ReadAll(data + L"\\xlive.log");
 	CHECK(log.find("xlive: XLiveInitializeEx -> 0") != std::string::npos);
 	CHECK(log.find("xlive: XUserGetSigninState 0 -> 2") != std::string::npos);
 	CHECK(log.find("xlive: link seat 2 1") != std::string::npos);
-	CHECK(log.find("xlive: compat sfxt_xlive_compat.dll close 1 enumerate 1") != std::string::npos);
+	CHECK(log.find("xlive: ordinals: all 114 Ember's own (no compat stub, no XLiveLessNess)") != std::string::npos);
+	CHECK(log.find("compat sfxt_xlive_compat.dll") == std::string::npos);
 	std::puts("SfxtXliveDll: ok");
 	// xlive.dll stays loaded with its link running, as in the game: the process ends it.
 	return 0;

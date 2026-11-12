@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdio>
 #include <cstring>
 
 namespace xlive {
@@ -70,14 +71,62 @@ SocketModule::SocketPtr SocketModule::Find(SOCKET s) const {
 }
 
 // The tables hold a handful of sockets (four title sockets plus one per peer connection), so a scan beats an index.
+// A crossed socket answers for both its connections.
 SocketModule::SocketPtr SocketModule::ByConn(uint32_t conn) const {
 	for (const auto& entry : sockets_) {
 		const VirtualSocket& s = *entry.second;
-		if (s.kind == SocketKind::Tcp && s.conn == conn && s.tcp != TcpState::Idle && s.tcp != TcpState::Listening) {
+		if (s.kind == SocketKind::Tcp && (s.conn == conn || (s.crossedConn && s.crossedConn == conn)) &&
+			s.tcp != TcpState::Idle && s.tcp != TcpState::Listening) {
 			return entry.second;
 		}
 	}
 	return nullptr;
+}
+
+SocketModule::SocketPtr SocketModule::CrossedDial(const link::TcpIncoming& incoming, IN_ADDR ina) const {
+	for (const auto& entry : sockets_) {
+		const VirtualSocket& s = *entry.second;
+		// A dial the peer has not written on yet: once it has, the peer took it as its connection (accepted it), and a
+		// new dial from it is a second connection, for the listener.
+		if (s.kind == SocketKind::Tcp && s.dialled && !s.crossedConn && !s.receivedOnConn &&
+			(s.tcp == TcpState::Connecting || s.tcp == TcpState::Connected) && s.port == incoming.dstPort &&
+			s.peer.port == incoming.srcPort && s.peer.ina.s_addr == ina.s_addr) {
+			return entry.second;
+		}
+	}
+	return nullptr;
+}
+
+SocketModule::SocketPtr SocketModule::SameStream(const VirtualSocket& dialler, Endpoint to) const {
+	for (const auto& entry : sockets_) {
+		const VirtualSocket& s = *entry.second;
+		if (&s != &dialler && s.kind == SocketKind::Tcp && !s.mergedInto &&
+			(s.tcp == TcpState::Connecting || s.tcp == TcpState::Connected) && s.port == dialler.port &&
+			s.peer.port == to.port && s.peer.ina.s_addr == to.ina.s_addr) {
+			return entry.second;
+		}
+	}
+	return nullptr;
+}
+
+Readiness SocketModule::MergedReadyOf(const VirtualSocket& socket) const {
+	Readiness r;
+	const VirtualSocket& stream = *socket.mergedInto;
+	if (socket.tcp == TcpState::Failed || stream.closed || stream.tcp == TcpState::Failed) {
+		r.read = true;   // a recv reports the end
+		return r;
+	}
+	r.read = stream.peerFinished;
+	r.write = stream.tcp == TcpState::Connected;
+	return r;
+}
+
+void SocketModule::Cross(VirtualSocket& socket, uint32_t incomingConn, uint8_t seat) {
+	socket.crossedConn = incomingConn;
+	if (ITransport* bridge = Bridge()) bridge->TcpAccept(incomingConn);
+	changed_.notify_all();
+	context_.log.Printf("XSocket 0x%x and seat %u dialled each other: one connection (simultaneous open), sent on its "
+		"own dial, read from seat %u's", static_cast<unsigned>(socket.handle), seat, seat);
 }
 
 SocketModule::SocketPtr SocketModule::Listener(uint16_t port) const {
@@ -128,6 +177,7 @@ std::optional<uint8_t> SocketModule::SeatOf(IN_ADDR ina) const {
 }
 
 Readiness SocketModule::ReadyOf(const VirtualSocket& socket) const {
+	if (socket.mergedInto) return MergedReadyOf(socket);
 	Readiness r;
 	if (socket.kind != SocketKind::Tcp) {
 		r.read = !socket.inbox.empty();
@@ -136,7 +186,10 @@ Readiness SocketModule::ReadyOf(const VirtualSocket& socket) const {
 	}
 	switch (socket.tcp) {
 	case TcpState::Idle:
+		break;
 	case TcpState::Connecting:
+		// Only a crossed dial holds data this early (the peer's own dial came in before this one's ACCEPTED).
+		r.read = Unread(socket) > 0;
 		break;
 	case TcpState::Listening:
 		r.read = !socket.backlog.empty();
@@ -155,9 +208,11 @@ Readiness SocketModule::ReadyOf(const VirtualSocket& socket) const {
 	return r;
 }
 
-void SocketModule::Fail(VirtualSocket& socket, int error, bool tellBridge) {
-	if (tellBridge && socket.conn) {
-		if (ITransport* bridge = Bridge()) bridge->TcpReset(socket.conn);
+void SocketModule::Fail(VirtualSocket& socket, int error, bool tellBridge, uint32_t cameOn) {
+	if (ITransport* bridge = Bridge(); bridge && tellBridge) {
+		for (uint32_t conn : {socket.conn, socket.crossedConn}) {
+			if (conn && conn != cameOn) bridge->TcpReset(conn);
+		}
 	}
 	socket.tcp = TcpState::Failed;
 	socket.failure = error;
@@ -196,6 +251,24 @@ void SocketModule::LogTrafficIfDue() {
 	lastTrafficLog_ = now;
 	context_.log.Printf("traffic tcp_tx %u tcp_rx %u vdp_tx %u vdp_rx %u ch3_inputs %u", traffic_.tcpTx, traffic_.tcpRx,
 		traffic_.vdpTx, traffic_.vdpRx, traffic_.ch3Inputs);
+	LogStreamsIfChanged();
+}
+
+void SocketModule::LogStreamsIfChanged() {
+	std::string line;
+	for (const auto& entry : sockets_) {
+		const VirtualSocket& s = *entry.second;
+		if (s.kind != SocketKind::Tcp || (s.tcp != TcpState::Connecting && s.tcp != TcpState::Connected)) continue;
+		std::optional<uint8_t> seat = SeatOf(s.peer.ina);
+		char item[96];
+		std::snprintf(item, sizeof item, "%sseat %d%s tx %u rx %u", line.empty() ? "" : ", ", seat ? *seat : -1,
+			s.mergedInto ? " (merged)" : (s.crossedConn ? " (crossed)" : (s.dialled ? " (dialled)" : " (accepted)")),
+			s.txBytes, s.rxBytes);
+		line += item;
+	}
+	if (line == lastStreams_) return;
+	lastStreams_ = line;
+	context_.log.Printf("tcp streams: %s", line.empty() ? "none" : line.c_str());
 }
 
 int SocketModule::Create(int af, int type, int protocol, SOCKET& out) {
@@ -228,16 +301,23 @@ int SocketModule::Close(SOCKET s) {
 	if (!socket) return WSAENOTSOCK;
 	sockets_.erase(s);
 	socket->closed = true;
-	if (socket->kind == SocketKind::Tcp) {
+	if (socket->kind == SocketKind::Tcp && !socket->mergedInto) {   // a merged socket has no connection of its own
 		ITransport* bridge = Bridge();
 		switch (socket->tcp) {
 		case TcpState::Connected:
-			// An orderly end: the peer's recv returns 0 and the game logs "lost connection" (XLIVE_API §8).
-			if (bridge) bridge->TcpFin(socket->conn);
+			// An orderly end: the peer's recv returns 0 and the game logs "lost connection" (XLIVE_API §8). A crossed
+			// socket ends both halves: the peer reads this side's dial and writes its own.
+			if (bridge) {
+				bridge->TcpFin(socket->conn);
+				if (socket->crossedConn) bridge->TcpFin(socket->crossedConn);
+			}
 			break;
 		case TcpState::Connecting:
 			// No stream to finish yet: abort the open, so a late ACCEPTED has nothing to reach.
-			if (bridge) bridge->TcpReset(socket->conn);
+			if (bridge) {
+				bridge->TcpReset(socket->conn);
+				if (socket->crossedConn) bridge->TcpReset(socket->crossedConn);
+			}
 			break;
 		case TcpState::Listening:
 			RefuseBacklog(*socket);
@@ -391,9 +471,38 @@ int SocketModule::Connect(SOCKET s, Endpoint to) {
 		Fail(*socket, WSAECONNREFUSED, false);
 		return socket->nonBlocking ? WSAEWOULDBLOCK : WSAECONNREFUSED;
 	}
+	// BETA4: a second dial to the same peer and port, from the same local port, while a connection to it is open
+	// (dialled or accepted) is no second connection: the game took one machine for two peers once (Beta 3's two
+	// XNADDRs), and two streams split its traffic so the select wait never saw the other side. This socket sends on that
+	// stream and reads nothing (its reads end when the stream does), so every byte each way goes through one stream.
+	if (SocketPtr stream = SameStream(*socket, to)) {
+		socket->mergedInto = stream;
+		socket->dialled = true;
+		socket->tcp = TcpState::Connected;
+		changed_.notify_all();
+		context_.log.Printf("XSocket 0x%x merged into 0x%x: one stream to seat %u port %u", static_cast<unsigned>(s),
+			static_cast<unsigned>(stream->handle), *seat, to.port);
+		return socket->nonBlocking ? WSAEWOULDBLOCK : 0;
+	}
 	socket->conn = NextConn();
 	socket->tcp = TcpState::Connecting;
+	socket->dialled = true;
 	bridge->TcpOpen(link::TcpOpen{socket->conn, socket->port, *seat, to.port});
+	// The peer's dial to this one may already wait in the backlog, unaccepted: then the two opens crossed, and the
+	// game would accept that one only to drop it (Sockets.hxx). It becomes this socket's receive side instead; the peer
+	// does the same with this dial when it comes in, since it dialled too.
+	if (SocketPtr listener = Listener(socket->port)) {
+		auto& backlog = listener->backlog;
+		auto crossed = std::find_if(backlog.begin(), backlog.end(), [&](const PendingAccept& p) {
+			return p.incoming.srcSeat == *seat && p.ina.s_addr == to.ina.s_addr && p.incoming.srcPort == to.port &&
+				p.incoming.dstPort == socket->port;
+		});
+		if (crossed != backlog.end()) {
+			const uint32_t incomingConn = crossed->incoming.conn;
+			backlog.erase(crossed);
+			Cross(*socket, incomingConn, *seat);
+		}
+	}
 	if (socket->nonBlocking) return WSAEWOULDBLOCK;
 	if (int error = Wait(hold, *socket, [&] { return socket->tcp != TcpState::Connecting; })) return error;
 	return socket->tcp == TcpState::Failed ? socket->failure : 0;
@@ -449,6 +558,11 @@ int SocketModule::SendTo(SOCKET s, const uint8_t* bytes, size_t size, const Endp
 }
 
 int SocketModule::SendStream(VirtualSocket& socket, const uint8_t* bytes, size_t size) {
+	if (socket.mergedInto) {
+		if (socket.tcp == TcpState::Failed) return socket.failure;
+		if (socket.mergedInto->closed) return WSAECONNRESET;
+		return SendStream(*socket.mergedInto, bytes, size);
+	}
 	switch (socket.tcp) {
 	case TcpState::Idle:
 	case TcpState::Listening:
@@ -467,12 +581,27 @@ int SocketModule::SendStream(VirtualSocket& socket, const uint8_t* bytes, size_t
 		break;
 	}
 	traffic_.tcpTx += static_cast<uint32_t>(size);
+	socket.txBytes += static_cast<uint32_t>(size);
 	return 0;
 }
 
 int SocketModule::RecvStream(Lock& hold, VirtualSocket& socket, uint8_t* buf, size_t cap, size_t& got) {
 	got = 0;
 	if (socket.tcp == TcpState::Idle || socket.tcp == TcpState::Listening) return WSAENOTCONN;
+	if (socket.mergedInto) {
+		// Reads nothing: the stream's own socket reads every byte, so the game's bytes are never split. It ends with it.
+		const VirtualSocket& stream = *socket.mergedInto;
+		auto ended = [&] {
+			return socket.tcp == TcpState::Failed || stream.closed || stream.tcp == TcpState::Failed || stream.peerFinished;
+		};
+		if (!ended()) {
+			if (socket.nonBlocking) return WSAEWOULDBLOCK;
+			if (int error = Wait(hold, socket, ended)) return error;
+		}
+		if (socket.tcp == TcpState::Failed) return socket.failure;
+		if (stream.tcp == TcpState::Failed) return stream.failure;
+		return stream.closed ? WSAECONNRESET : 0;
+	}
 	for (;;) {
 		if (size_t unread = Unread(socket)) {
 			got = (std::min)(cap, unread);
@@ -607,6 +736,13 @@ void SocketModule::OnTcpIncoming(const link::TcpIncoming& incoming) {
 	// an unknown one is a member that already left: refuse rather than invent its address.
 	std::optional<MemberRecord> member = context_.members.BySeat(incoming.srcSeat);
 	const bool known = member && member->gen == incoming.srcGen;
+	// The dialler's open crossed this side's own dial to it (Sockets.hxx): one connection, not a second for the game.
+	if (known) {
+		if (SocketPtr dial = CrossedDial(incoming, member->ina)) {
+			Cross(*dial, incoming.conn, incoming.srcSeat);
+			return;
+		}
+	}
 	if (!listener || !known || listener->backlog.size() >= static_cast<size_t>(listener->backlogMax)) {
 		if (bridge) bridge->TcpRefuse(incoming.conn);
 		return;
@@ -619,7 +755,7 @@ void SocketModule::OnTcpAccepted(uint32_t conn) {
 	Lock hold(lock_);
 	SocketPtr socket = ByConn(conn);
 	// Nothing to do for a socket closed while connecting: its close already reset the open.
-	if (!socket || socket->tcp != TcpState::Connecting) return;
+	if (!socket || socket->conn != conn || socket->tcp != TcpState::Connecting) return;
 	socket->tcp = TcpState::Connected;
 	if (!socket->unsent.empty()) {
 		if (ITransport* bridge = Bridge()) bridge->TcpData(conn, socket->unsent.data(), socket->unsent.size());
@@ -632,15 +768,20 @@ void SocketModule::OnTcpAccepted(uint32_t conn) {
 void SocketModule::OnTcpRefused(uint32_t conn) {
 	Lock hold(lock_);
 	SocketPtr socket = ByConn(conn);
-	if (socket && socket->tcp == TcpState::Connecting) Fail(*socket, WSAECONNREFUSED, false);
+	if (socket && socket->conn == conn && socket->tcp == TcpState::Connecting) Fail(*socket, WSAECONNREFUSED, true, conn);
 }
 
 void SocketModule::OnTcpData(uint32_t conn, const uint8_t* bytes, size_t size) {
 	Lock hold(lock_);
 	SocketPtr socket = ByConn(conn);
-	if (!socket || socket->tcp != TcpState::Connected) return;
+	if (!socket) return;
+	// A crossed dial reads the peer's dial, which may carry data before this dial's own ACCEPTED came back.
+	const bool crossedIn = socket->crossedConn == conn;
+	if (socket->tcp != TcpState::Connected && !(crossedIn && socket->tcp == TcpState::Connecting)) return;
+	if (!crossedIn) socket->receivedOnConn = true;
 	socket->received.insert(socket->received.end(), bytes, bytes + size);
 	traffic_.tcpRx += static_cast<uint32_t>(size);
+	socket->rxBytes += static_cast<uint32_t>(size);
 	if (Unread(*socket) > kMaxTcpBuffered) {
 		Fail(*socket, WSAECONNRESET, true);
 		return;
@@ -651,7 +792,11 @@ void SocketModule::OnTcpData(uint32_t conn, const uint8_t* bytes, size_t size) {
 void SocketModule::OnTcpFin(uint32_t conn) {
 	Lock hold(lock_);
 	SocketPtr socket = ByConn(conn);
-	if (!socket || socket->tcp != TcpState::Connected) return;
+	if (!socket) return;
+	// The peer is done writing where it writes: its own dial when the two crossed.
+	const uint32_t inbound = socket->crossedConn ? socket->crossedConn : socket->conn;
+	if (conn != inbound) return;
+	if (socket->tcp != TcpState::Connected && !(socket->crossedConn && socket->tcp == TcpState::Connecting)) return;
 	socket->peerFinished = true;
 	changed_.notify_all();
 }
@@ -659,8 +804,9 @@ void SocketModule::OnTcpFin(uint32_t conn) {
 void SocketModule::OnTcpReset(uint32_t conn) {
 	Lock hold(lock_);
 	if (SocketPtr socket = ByConn(conn)) {
-		if (socket->tcp == TcpState::Connecting) Fail(*socket, WSAECONNREFUSED, false);
-		else if (socket->tcp == TcpState::Connected) Fail(*socket, WSAECONNRESET, false);
+		// A crossed socket's other half goes too.
+		if (socket->tcp == TcpState::Connecting) Fail(*socket, WSAECONNREFUSED, true, conn);
+		else if (socket->tcp == TcpState::Connected) Fail(*socket, WSAECONNRESET, true, conn);
 		return;
 	}
 	// A dialler that gave up before the game accepted it.

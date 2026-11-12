@@ -23,6 +23,12 @@ void RoomLeft();
 bool Walking();
 // In the game's Endless lobby's subtree for the room (the lobby, its select, versus and battle): RoomLink's Curtain.
 bool InEndless();
+// BETA3: on the Endless lobby's own screen for the room (what this machine's `lobby here` says), for the room's start.
+bool OnLobbyScreen();
+// BETA3: the room board's status for the way to the lobby: what this machine waits for now (empty when nothing), and
+// why it gave up (empty unless it did; logged, and sent once as a problem report by Pump).
+std::string Progress();
+std::string GaveUp();
 // ROOM-BATTLE: the lobby's Ready for the room's match goes no sooner than this after the lobby screen opened (its
 // slide-in; after a battle, the result's way back), and again this often while the room wants it (RoomLink LobbyFrame).
 constexpr uint32_t kLobbySettleMs = 3000, kLobbyReadyEveryMs = 2000;

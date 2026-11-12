@@ -618,6 +618,8 @@ bool TakeTestPress(DWORD& mask) {
 	return true;
 }
 
+void SelectWaitNow();
+
 void __stdcall PadUpdateHook(BYTE* manager) {
 	g_padUpdate(manager);
 	auto* entry = reinterpret_cast<DWORD*>(manager);
@@ -649,6 +651,7 @@ void __stdcall PadUpdateHook(BYTE* manager) {
 	PollOnlineSeat();
 	LobbyPressNow(entry); // before the room's and the test's presses: it reads the player's own moves first
 	NoticePressNow(entry); // after it: the notice's Confirm or Back is no cursor move of the player's
+	SelectWaitNow();
 	EnterVersusNow(entry);
 	if (pressFrames) {
 		entry[1] |= pressMask;
@@ -696,6 +699,8 @@ notices::Answerer g_notices;
 std::atomic<bool> g_mainMenuTakesInput{false};
 using DialogManagerFn = BYTE*(__cdecl*)();
 DialogManagerFn g_dialogManager;
+std::atomic<uint32_t> g_selectWaitHandle{0}; // the newest ID_DLG_NOB_0405's handle (DialogOpenHook)
+std::atomic<bool> g_selectWaitShown{false};
 
 // The dialog manager's and its MessageBoxWindow's fields (both builds; OnlineBuild.cxx, NOTICES.md §2): the shown
 // window, the manager's step (0 idle, 2 shown), the window's state (3 idle, reading the pads) and its handle.
@@ -903,10 +908,23 @@ uint32_t __fastcall DialogOpenHook(void* self, void* edx, uintptr_t type, const 
 	if (id) Log("dialog: %s", Code(id));
 	const uint32_t handle = g_dialogOpen(self, edx, type, id, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12);
 	if (id) {
+		if (!std::strcmp(Code(id), "ID_DLG_NOB_0405")) g_selectWaitHandle.store(handle);
 		std::lock_guard<std::mutex> hold(g_noticeLock);
 		g_notices.Opened(Code(id), static_cast<uint32_t>(type), handle);
 	}
 	return handle;
+}
+
+// BETA4: whether the select's wait box (the newest NOB_0405) is the one the dialog manager shows, once a pad frame
+// (the game's thread), for the curtain's status line (Present's thread). Nothing is read before a NOB_0405 opened.
+void SelectWaitNow() {
+	const uint32_t handle = g_selectWaitHandle.load();
+	bool shown = false;
+	if (handle && g_dialogManager) {
+		const notices::DialogView view = ReadDialogs();
+		shown = view.busy && view.handle == handle;
+	}
+	if (g_selectWaitShown.exchange(shown) != shown) Log("select: ID_DLG_NOB_0405 %s", shown ? "shown (waiting for player(s))" : "gone");
 }
 
 // The main menu takes input (OnlineBuild::mainMenuReady, usercall: eax the main menu's event, kept for the game).
@@ -944,9 +962,8 @@ void AttachNotices() {
 }
 
 // ROOM-BATTLE (EMBER-UI item 4): the online select sends this machine's picks from each slot's Info when it decides
-// the slot (the player's confirm or the screen's timer; OnlineBuild::onlinePickDecide). While this machine fights the
-// Ember room's match, the Info is the match's fighter first (point on the side's first slot, partner on its second),
-// so the game's own message carries the room's pick to every member. A costume or colour of 0 keeps the menu's.
+// the slot (the player's confirm or the screen's timer; OnlineBuild::onlinePickDecide). BETA6: the players pick (Beta 5
+// wrote the room's picks into the Info here); the hooks only log what each slot decided, for the problem report.
 using OnlinePickFn = void(__fastcall*)(BYTE* listener, void* edx, int slot);
 OnlinePickFn g_onlinePick;
 constexpr size_t kPickEvent = 0x84, kPickSlots = 0x88, kPickSlotStride = 8, kPickSlotEntry = 0x70, kPickSlotInfo = 0x38;
@@ -960,28 +977,17 @@ bool LooksLikeCode(const BYTE* info) {
 	return true;
 }
 
-// The room's pick into one local slot's Info of the online select (event: the CharaSelectEvent).
-void RoomPickInto(BYTE* event, int slot) {
-	const std::vector<room::Fighter> picks = slot >= 0 && slot < 4 ? roomlink::OwnPicks() : std::vector<room::Fighter>{};
-	if (!picks.empty()) {
-		BYTE* slots = *reinterpret_cast<BYTE**>(event + kPickSlots);
-		BYTE* entry = slots ? *reinterpret_cast<BYTE**>(slots + kPickSlotStride * slot + kPickSlotEntry) : nullptr;
-		BYTE* info = entry ? entry + kPickSlotInfo : nullptr;
-		const room::Fighter& f = picks[(slot & 1) < static_cast<int>(picks.size()) ? (slot & 1) : 0];
-		if (!info || !LooksLikeCode(info)) {
-			Log("match: online select slot %d: no pick Info where it was expected, the game's own pick goes", slot);
-		} else {
-			Log("match: online select slot %d %s/%d/%d -> the room's %s/%d/%d", slot, Code(info), *reinterpret_cast<int*>(info + kCostume),
-			    *reinterpret_cast<int*>(info + kColour), f.chara.c_str(), f.costume, f.colour);
-			SetCode(info, f.chara.c_str());
-			if (f.costume) *reinterpret_cast<int*>(info + kCostume) = f.costume;
-			if (f.colour) *reinterpret_cast<int*>(info + kColour) = f.colour;
-		}
-	}
+// One local slot's pick in the online select (event: the CharaSelectEvent), read only.
+void LogPick(BYTE* event, int slot) {
+	if (slot < 0 || slot >= 4) return;
+	BYTE* slots = *reinterpret_cast<BYTE**>(event + kPickSlots);
+	BYTE* entry = slots ? *reinterpret_cast<BYTE**>(slots + kPickSlotStride * slot + kPickSlotEntry) : nullptr;
+	BYTE* info = entry ? entry + kPickSlotInfo : nullptr;
+	if (info && LooksLikeCode(info))
+		Log("match: online select slot %d picked %s/%d/%d", slot, Code(info), *reinterpret_cast<int*>(info + kCostume), *reinterpret_cast<int*>(info + kColour));
 }
-
 void __fastcall OnlinePickHook(BYTE* listener, void* edx, int slot) {
-	RoomPickInto(listener - kPickEvent, slot);
+	LogPick(listener - kPickEvent, slot);
 	g_onlinePick(listener, edx, slot);
 }
 
@@ -992,11 +998,11 @@ void __cdecl SlotDecided(BYTE* event, int slot) {
 	const OnlineBuild* online = FindOnlineBuild(g_build->name);
 	if (!event || *reinterpret_cast<uintptr_t*>(event) != Rebase(online->charaSelectEventVftable)) {
 		static bool logged;
-		if (!logged) Log("match: online select decide: not the expected event (vftable), the game's own pick goes");
+		if (!logged) Log("match: online select decide: not the expected event (vftable), its pick is not logged");
 		logged = true;
 		return;
 	}
-	RoomPickInto(event, slot);
+	LogPick(event, slot);
 }
 __declspec(naked) void SlotDecideHook() {
 	__asm {
@@ -1107,6 +1113,8 @@ void ForceMatch(const char* picks, const char* stage, bool allHuman) {
 	g_allHuman = allHuman;
 	Log("match: forcing picks %s, stage %s/%d%s", picks ? picks : "-", *g_stage ? g_stage : "-", g_floor, allHuman ? ", all human" : "");
 }
+
+bool SelectWaitShown() { return g_selectWaitShown.load(); }
 
 void AttachMatchHooks() {
 	g_padLog = getenv("SFXT_PAD_LOG") != nullptr;

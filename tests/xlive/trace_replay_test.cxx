@@ -1,7 +1,7 @@
 // SfxtXliveTraceReplay (BUILD_PLAN §3 M1): the host's call order from the XLLN trace (TRACE_SPEC §2), kept as an
 // I10 xlive.log in data/host-sequence.txt, replayed against the xlive core on the fake hub. Each `xlive:` line is one
 // call the host's game makes, with its arguments and the answer the trace saw; the core must answer the same and log
-// exactly that line, stamp included (the fake clock is moved to each line's ms first). `link` and `traffic` lines are
+// exactly that line, stamp included (the fake clock is moved to each line's ms first). `link`, `traffic` and `tcp streams` lines are
 // only expected, since nothing calls them. `trace:` lines are what the trace shows but xlive.log does not: the
 // guest's side of the room, and the host's socket reads and writes, which I10 only counts in `traffic`.
 //
@@ -164,7 +164,7 @@ public:
 			} else {
 				CHECK_EQ(std::string(kind), std::string("xlive"));
 				const std::string name = Words(step.text).at(0);
-				step.expectedOnly = name == "link" || name == "traffic";
+				step.expectedOnly = name == "link" || name == "traffic" || name == "tcp";
 				step.expected = expected_.size();
 				expected_.push_back(line);
 			}
@@ -185,7 +185,7 @@ public:
 			}
 			hub_.Pump();
 			Compare();
-			// A call logs its own line; a `link` or `traffic` line only has to come in order, from a later step.
+			// A call logs its own line; a `link`, `traffic` or `tcp streams` line only has to come in order, from a later step.
 			if (!step.trace && !step.expectedOnly && consumed_ <= step.expected) Fail("the host logged no line for this step");
 			// A session op (and a QoS listen) sends the record; a context set in between waits for the next one.
 			if (step.text.rfind("XSession", 0) == 0 || step.text.rfind("XNetQosListen", 0) == 0) CheckRoomSeesTheAdvert();

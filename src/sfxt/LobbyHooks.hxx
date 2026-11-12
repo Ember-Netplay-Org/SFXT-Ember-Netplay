@@ -55,14 +55,15 @@ const char* CallName(Call call);
 // EmberNet_AcceptRoomInvite's answers (1, 0, -1), and the export missing.
 constexpr int kInvitePosted = 1, kInviteNotYet = 0, kInviteNever = -1, kInviteMissing = -2;
 
-// Budgets in milliseconds.
+// Budgets in milliseconds. BETA3: the game's create, search and join over Iroh's relay (100 to 350 ms a round trip,
+// the game's session join many of them) take longer than on a LAN: the waits for the network are relay-sized.
 constexpr uint32_t kObjectsMs = 5000;   // the main menu takes input, the game's root or session system still unknown
-constexpr uint32_t kCreateMs = 15000;   // Create to the session's state 2; also the longest busy wait before it
+constexpr uint32_t kCreateMs = 30000;   // Create to the session's state 2; also the longest busy wait before it
 constexpr uint32_t kLaunchRowMs = 3000; // the launch to its `Invitation` row
-constexpr uint32_t kEnterMs = 30000;    // the row to `EndlessBattle Launch Init`
-constexpr uint32_t kInviteRetryMs = 500, kInviteMs = 15000; // asking xlive again while it has no host session
-constexpr uint32_t kInviteTakenMs = 8000; // the invite posted to the game's `Invitation` launch
-constexpr uint32_t kJoinMs = 30000;       // the invitation's search and join to the lobby
+constexpr uint32_t kEnterMs = 60000;    // the row to `EndlessBattle Launch Init`
+constexpr uint32_t kInviteRetryMs = 500, kInviteMs = 30000; // asking xlive again while it has no host session
+constexpr uint32_t kInviteTakenMs = 20000; // the invite posted to the game's `Invitation` launch
+constexpr uint32_t kJoinMs = 90000;       // the invitation's search and join to the lobby
 
 class Direct {
 public:
@@ -136,5 +137,13 @@ CreateSettings CreateSettingsOf(const uint8_t (&raw)[kCreateSettingsSize], int c
 std::array<uint32_t, kCriteriaDwords> EndlessCriteria(const CreateSettings& s, bool partnered);
 // SFXT_TRACE_CREATE: the 84 bytes in hex and the fields known by their use in the session create (C 0x7B0F30).
 std::string DescribeCriteria(const uint32_t (&c)[kCriteriaDwords]);
+
+// E2E only (I11 SFXT_TEST_ROUNDS, SFXT_TEST_TIMER): the battle's rules come from the session's criteria copy (Session
+// vf5 = session+0x24), C 0xA7A2D0 / 0xA9A2D0 (fix11.i64, E2E-QUICK 2026-11-11): [3] (ctx 4) 0/1/2/3 -> rounds 1/3/5/7
+// (else 3), [2] (ctx 3) 0/1 -> 1800/3600 frames (else 5940, 99 s). A guest decodes both from the found session's
+// contexts 3 and 4 (C 0x7B9880, 0x7B9860), so the host's create sets them for the whole room. Each value is taken up to
+// the next one the game has (rounds 1/3/5/7, timer 30/60/99 s); unset, empty or not a positive number leaves the
+// save's. Returns the log line, empty when nothing was asked.
+std::string ApplyTestRules(std::array<uint32_t, kCriteriaDwords>& c, const char* rounds, const char* timer);
 
 } // namespace sfxt::lobby

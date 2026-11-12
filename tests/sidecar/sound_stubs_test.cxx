@@ -239,11 +239,44 @@ void AFullCategoryPushesOutItsOldestStub() {
 	}
 	sounds.Sync();
 	CHECK_EQ(sounds.State().playing.size(), size_t{1});
-	CHECK_EQ(actor.stops.size(), size_t{1});
+	// BETA6: the pushed-out stub's real sound plays out (the Actor's own Play picks or steals its player), not cut.
+	CHECK(actor.stops.empty());
 	CHECK_EQ(actor.plays.size(), size_t{2});
+	CHECK_EQ(sounds.Tally().pushedOut, 1u);
 	// No player at all: Play fails as the Actor's would.
 	const SoundStubs::Frame frame(sounds);
 	CHECK_EQ(sounds.Play(kVoice, 0, 3, false).handle, 0u);
+}
+
+// A long voice line in a category of two keeps playing through the grunts after it (Beta 5 cut it at the second one),
+// and a rollback that undoes the push takes the same real sound back instead of starting it again.
+void AVoicePushedOutPlaysOnAndARollbackTakesItBack() {
+	FakeActor actor;
+	SoundStubs sounds(actor);
+	const SoundArgs grunt{kActor, 10, 3, 0, 0, 0};
+	{
+		const SoundStubs::Frame frame(sounds);
+		sounds.Play(kVoice, 2, 1, false);
+		sounds.Play(grunt, 2, 1, false);
+	}
+	sounds.Sync();
+	const SoundStubState before = sounds.State();
+	{
+		const SoundStubs::Frame frame(sounds);
+		sounds.Play(grunt, 2, 2, false);   // pushes the voice's stub out
+	}
+	sounds.Sync();
+	CHECK(actor.stops.empty());
+	CHECK_EQ(actor.plays.size(), size_t{3});
+	{
+		const SoundStubs::Frame frame(sounds);
+		sounds.Restore(before);   // the remote's input: no second grunt
+	}
+	sounds.Sync();
+	CHECK_EQ(actor.plays.size(), size_t{3});   // the voice is not started again
+	CHECK_EQ(actor.stops.size(), size_t{1});   // only the second grunt the rollback took back
+	CHECK_EQ(sounds.RealSounds().size(), size_t{2});
+	CHECK_EQ(sounds.Tally().retaken, 1u);
 }
 
 void AGoneActorAndANewBattleForgetEverything() {
@@ -280,6 +313,7 @@ int main() {
 	AStubHandleOutsideAFrameNeverReachesTheActor();
 	EndingTheNetplayStopsTheRealSoundsAndForgetsTheStubs();
 	AFullCategoryPushesOutItsOldestStub();
+	AVoicePushedOutPlaysOnAndARollbackTakesItBack();
 	AGoneActorAndANewBattleForgetEverything();
 	return 0;
 }

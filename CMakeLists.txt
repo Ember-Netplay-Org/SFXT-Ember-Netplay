@@ -4,11 +4,17 @@
 # library (sf4e_ui), Detours, Dear ImGui and GGPO. Configure with -DVCPKG_MANIFEST_DIR=<this
 # checkout> so vcpkg installs this vcpkg.json (Ember's packages and Sentry's); scripts/build.ps1 does.
 set(SFXT_VERSION "1.0.0")
+# The beta until 1.0.0 is stable: beta.<n>, one up for each bugfix release (shown as "Beta <n>"); empty for a stable.
+set(SFXT_PRERELEASE "beta.7")
 
 # The version, for the log, the crash reports' release and the package names. A nightly build appends a suffix
 # (scripts/build.ps1 -VersionSuffix -nightly.<date>.<commit>); version.txt holds the whole of it for the scripts.
 set(SFXT_VERSION_SUFFIX "" CACHE STRING "appended to the version: -nightly.<date>.<commit> for a nightly build")
-set(SFXT_EMBER_VERSION "${SFXT_VERSION}${SFXT_VERSION_SUFFIX}")
+if(SFXT_PRERELEASE)
+    set(SFXT_EMBER_VERSION "${SFXT_VERSION}-${SFXT_PRERELEASE}${SFXT_VERSION_SUFFIX}")
+else()
+    set(SFXT_EMBER_VERSION "${SFXT_VERSION}${SFXT_VERSION_SUFFIX}")
+endif()
 # A nightly is a test build: it stops playing online 7 days after it was built, by our server's clock (Expiry.cxx).
 string(TIMESTAMP SFXT_EMBER_BUILT_AT "%s" UTC)
 if(SFXT_BUILT_AT)   # tests only: a build time to test the expiry with (-DSFXT_BUILT_AT=<seconds since 1970>)

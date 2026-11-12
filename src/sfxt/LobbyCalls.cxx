@@ -303,7 +303,9 @@ bool Create(std::string& why) {
 	memcpy(raw, settings, sizeof raw);
 	const int chara = CharaIndex(settings + kSettingsChara);
 	const bool team = ThisCall<int>(partner, kPartnerTeam) != 0;
-	const std::array<uint32_t, kCriteriaDwords> c = EndlessCriteria(CreateSettingsOf(raw, chara), team);
+	std::array<uint32_t, kCriteriaDwords> c = EndlessCriteria(CreateSettingsOf(raw, chara), team);
+	if (const std::string rules = ApplyTestRules(c, getenv("SFXT_TEST_ROUNDS"), getenv("SFXT_TEST_TIMER")); !rules.empty())
+		Log("%s", rules.c_str());
 	std::copy(c.begin(), c.end(), g_criteria);
 	Log("lobby: hooks: call Game_XLive vf2 create (C 0x%X, this %p, team %d): %s", static_cast<unsigned>(g_b->gameXliveCreate), game,
 	    team ? 1 : 0, DescribeCriteria(g_criteria).c_str());

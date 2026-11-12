@@ -37,7 +37,34 @@ XNADDR MemberXnAddr(uint8_t seat, uint8_t gen, const link::RoomNonce& roomNonce)
 	return x;
 }
 
-void Members::OnSeat(const link::Seat& seat) {
+namespace {
+constexpr BYTE kIdentityTag[4] = {'S', 'F', 'X', 'I'};
+}
+
+XNADDR IdentityXnAddr(uint64_t xuid) {
+	XNADDR x{};
+	if (!xuid) return x;
+	x.ina.S_un.S_addr = htonl(0x0000FFFFu);
+	x.inaOnline = x.ina;
+	x.abEnet[0] = 'E';
+	x.abEnet[1] = 'I';
+	std::memcpy(x.abOnline, kIdentityTag, sizeof kIdentityTag);
+	for (int i = 0; i < 8; ++i) x.abOnline[sizeof kIdentityTag + i] = static_cast<BYTE>(xuid >> (8 * i));
+	return x;
+}
+
+std::optional<uint64_t> DecodeIdentityXnAddr(const XNADDR& xnaddr) {
+	uint64_t xuid = 0;
+	for (int i = 0; i < 8; ++i) xuid |= static_cast<uint64_t>(xnaddr.abOnline[sizeof kIdentityTag + i]) << (8 * i);
+	if (!xuid || !(IdentityXnAddr(xuid) == xnaddr)) return std::nullopt;
+	return xuid;
+}
+
+XNADDR PublishedXnAddr(uint64_t xuid, const XNADDR& bridgeXnAddr) {
+	return xuid ? IdentityXnAddr(xuid) : bridgeXnAddr;
+}
+
+void Members::OnSeat(const link::Seat& seat, uint64_t selfXuid) {
 	std::lock_guard<std::mutex> hold(lock_);
 	self_ = SeatGen{seat.seat, seat.gen};
 	roomNonce_ = seat.roomNonce;
@@ -48,7 +75,8 @@ void Members::OnSeat(const link::Seat& seat) {
 	self.gen = seat.gen;
 	self.up = true;
 	self.ina = seat.ina;
-	self.xnaddr = seat.xnaddr;
+	self.xuid = selfXuid;
+	self.xnaddr = PublishedXnAddr(selfXuid, seat.xnaddr);
 	history_.push_back(self);
 }
 
@@ -69,7 +97,7 @@ void Members::OnMember(const link::Member& member) {
 	record->gen = member.gen;
 	record->up = member.up;
 	record->ina = member.ina;
-	record->xnaddr = member.xnaddr;
+	record->xnaddr = PublishedXnAddr(member.xuid, member.xnaddr);
 	record->xuid = member.xuid;
 	record->rttMs = member.rttMs;
 	record->name = member.name;
@@ -112,10 +140,16 @@ std::optional<MemberRecord> Members::ByInAddr(IN_ADDR ina) const {
 
 std::optional<MemberRecord> Members::ByXnAddr(const XNADDR& xnaddr) const {
 	std::lock_guard<std::mutex> hold(lock_);
+	// BETA4: one XNADDR per machine, so a rejoin (a new generation, a new IN_ADDR) keeps it: the record up wins, else the
+	// latest one that left.
+	const MemberRecord* found = nullptr;
 	for (const MemberRecord& m : history_) {
-		if (m.xnaddr == xnaddr) return m;
+		if (!(m.xnaddr == xnaddr)) continue;
+		if (m.up) return m;
+		found = &m;
 	}
-	return std::nullopt;
+	if (!found) return std::nullopt;
+	return *found;
 }
 
 MemberState Members::StateOf(IN_ADDR ina) const {

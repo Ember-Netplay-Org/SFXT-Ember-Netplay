@@ -276,7 +276,7 @@ loss/delay, manual clock) in `tests/xlive/fake_transport.hxx`.
 
 | ctest | Cases (from TRACE_SPEC.md §2-§4) |
 |---|---|
-| `SfxtXliveExports` | `LoadLibrary(out\…\xlive.dll)`; `GetProcAddress(MAKEINTRESOURCE(ord))` non-null for all 114; no extra unnamed ordinals; offline ordinals forward to the compat stub (a call returns the stub's value) |
+| `SfxtXliveExports` | `LoadLibrary(out\…\xlive.dll)`; `GetProcAddress(MAKEINTRESOURCE(ord))` non-null for all 114; no extra unnamed ordinals; no forwarders (COMPAT: Ember answers the offline ordinals itself, each popping its arguments); `SfxtXliveCompatDiff` (DEV) compares them with the old stub |
 | `SfxtXliveSession` | Create(flags 0x2F, 5 public, 1 private) → JoinLocal(private) → Modify(same flags) → Start → (End) → Modify → Start, **6 starts on one handle** without an explicit End (the trace never logged one: tolerate, log once); JoinRemote public/private decrement the right pool; the 7th member → full error (exact HRESULT: open); LeaveRemote frees a slot; Delete closes; calls on a deleted session fail; XNKID unique per session, stable for its life; XSessionSearchEx / XEnumerate return the room's session with the host's XNADDR and free slots |
 | `SfxtXliveAddress` | XNetGetTitleXnAddr stable and returns `XNET_GET_XNADDR_ETHERNET`-style flags (exact flags: open); member m's IN_ADDR is **the same on every peer** (the game puts IN_ADDRs in its payloads: the 1002 ping echoes `<our IN_ADDR>`); XnAddr↔InAddr round-trip; unknown → error; XNetUnregisterInAddr; a member that rejoins gets a **new** IN_ADDR and the old one stops routing (sokiee's 3 instance ids) |
 | `SfxtXliveSockets` | VDP = type 2 / proto 17 socket bound to 1000 and 1002; UDP SO_BROADCAST on 1001; TCP listen/accept on 1000; sendto(member:1000) arrives on that member's socket bound to 1000 with source `<sender IN_ADDR>:1000`; VDP leading u16 game-data length checked; non-blocking recv → `WSAEWOULDBLOCK` through XSocketWSAGetLastError; FIONBIO, TCP_NODELAY accepted; XSocketSelect/XWSAFDIsSet readiness for read/write; TCP: guest connect → host Accept returns a socket, GetPeerName = guest's IN_ADDR and an ephemeral port, then the 281-byte join request arrives whole even when the fake transport splits it, ordered with no loss under 5 % datagram loss (reliable channel), a member leaving gives `WSAECONNRESET` on recv ("TCP lost connection"), close sends the peer an orderly end |
@@ -346,7 +346,7 @@ peer's frame delay, `lossBump = 1 if loss > 0 else 0`.
 | Desync | **zero**: no `DESYNC:`, no `ggpo: CHECKSUM MISMATCH`; offline, every frame whose `net: final sum` (or `net: final frame`) checksum appears in ≥ 2 logs has one value; ≥ 95 % of the battle's Fight-scene frames/10 (from its `scene:` lines; all frames/10 without them) have a final checksum in every fighting peer's log (a battle with no such frame fails, unless a drop cut it: drop scenario or GGPO disconnect, then info); spectators' checksums equal the players' |
 | Completion | every instance logs the match over (§5.6) for every match; same winner and round score in every log; wall time ≤ 1.5x the unimpaired run's (≤ 2.5x when `held` is expected) |
 | Rollback depth | max `deepest` ≤ min(8, max(0, L + J − d) + 2 + lossBump), over the whole battle, its first frames included (see the start below) |
-| Rollback exercised | if L + J > d: total rollbacks > 0 (else the run is invalid, not passed) |
+| Rollback exercised | if L + J > d: total rollbacks > 0 (else the run is invalid, not passed); info instead when every such battle's measured worst ping (`netplay: online battle <n>: ... worst ping`, `net: 15 s: ping a..b ms`) is within d one way, ceil(ping / 2 / 16.7 ms) <= d: GGPO's auto delay covers the link and 0 rollbacks is right (E2E-QUICK) |
 | Held frames (stalls) | if L + J ≤ d + 6: held ≤ 0.5 % of battle frames after the first 120 battle frames; else "expect held": held > 0 allowed, no `DISCONNECTED` event, completion bound above |
 | Refused rollbacks | 0 (`g_netRefused`; guess: treat any as a correctness hole until shown otherwise) |
 | Disconnects | none, except in the disconnect scenarios, where the remaining members must return to the lobby (xlive log `XSessionModify` after the drop) and keep playing |
@@ -473,9 +473,7 @@ files; the plan does not guess them further.
 
 `SFXT_BOT=1` puts the bot on this peer's pad in battle (specials, supers, throws, charge;
 seeded per process, `Sidecar.cxx` l.1518). Online, the bot must feed the **local player's**
-device only (pad 0), and only in battle, so it never fights the menu driver. Round settings
-(1 round / short timer) are set from the host's flow if the lobby offers them (guess), to
-bound a match to about 1-2 minutes.
+device only (pad 0), and only in battle, so it never fights the menu driver. +bound a match to about 1-2 minutes.
 
 ### 5.5 Impairment
 
@@ -735,3 +733,29 @@ no `E:\GAMES\sfxt-bin\e2e\<run>` folder.
 10. Auto delay is capped at 4 frames, so links over ~200 ms one-way always hold frames; raise
     the cap (Ember allows 10) or accept it: a product decision the matrix will inform.
 11. `g_netRefused` semantics: confirm that any refused rollback is a failure.
+
+## 12. E2E-QUICK: one match, one round, 30 s (prepared 2026-11-11, not run yet)
+
+For releasing while players test. Package E2E-QUICK (src/sfxt LobbyHooks/LobbyCalls, scripts/e2e, tests) makes each
+match short and plays one per cell, without changing what is judged:
+
+- **One round, 30 s.** `SFXT_TEST_ROUNDS=1`, `SFXT_TEST_TIMER=30` in matrix.json `env` (I11): the host's direct create
+  sets the criteria's rounds and timer, which every member's battle reads from its session copy (§5.4).
+- **One match per cell.** A cell plays `matches` (default 1); a scenario keeps more where it needs the rotation
+  (`matchesByCell`: testpc-3 clean 2, testpc-4 and testpc-3-challenger clean 3; the M1 two-hub/two-pc rematch 2).
+- **Rollbacks exercised** is info, not validity, when the measured ping fits the delay (§4.3).
+- tar is `C:\Windows\System32\tar.exe` on both machines (Git's tar broke the one-tar copy); a remote tar never sits in
+  a path with a space (the drop-in's `SFxT Ember`, whose logs did not come back).
+
+Estimate (`Invoke-E2eMatrix.ps1 -DryRun`: 1.5 min a run plus 3.0 a match, a guess until measured: the lobby's 2 min
+plus about 1 min of battle, intros and results): testpc-2 one cell 4.5 min. The quick release set
+(`-ExtraEnv @{ SFXT_LINK_DELAY_MS = '30000' }`, about 0.5 min more a run): testpc-2/hub-1way-100 then testpc-4/hub-seats
+(the four-game run takes the whole machine, so they go one after the other), about 10 min.
+
+```powershell
+$s = Get-Date -Format 'yyyyMMdd-HHmm'
+scripts\e2e\Invoke-E2eMatrix.ps1 -OutDir "D:\sfxt-re\tmp\e2e-runs\$s-quick" -Runs testpc-2/hub-1way-100, testpc-4/hub-seats -ExtraEnv @{ SFXT_LINK_DELAY_MS = '30000' }
+```
+
+What to look at first: the host's `lobby: test rules (SFXT_TEST_ROUNDS/SFXT_TEST_TIMER): rounds 1 ... timer 30 s` line, and
+every `e2e: battle 1 over` with at most one round won (`rounds 1-0`, `0-1` or `0-0`).

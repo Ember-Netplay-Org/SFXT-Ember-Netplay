@@ -17,6 +17,7 @@
 #include <windows.h>
 #include <shlobj.h>
 #include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
@@ -206,21 +207,45 @@ const char* OutcomeToken(room::Outcome outcome) {
 	return "?";
 }
 
-// The glue's notes and its report to the room; with g_lock held.
+// BETA3: the last failed match's why for the room board (Online::SetStatus), until the next match starts.
+std::string g_battleProblem;
+
+// The way to the game's lobby as the room board and the room's start read it (OnlineLobby.hxx), read before g_lock:
+// the lobby's own lock is taken before this one on its side (SayLobbyOpen's MemberLobby).
+struct LobbyFacts {
+	bool onScreen = false;
+	std::string progress, gaveUp;
+};
+LobbyFacts ReadLobby() { return {lobby::OnLobbyScreen(), lobby::Progress(), lobby::GaveUp()}; }
+
+// The glue's notes and its report to the room; with g_lock held. A failed match (no battle within the limit, the game
+// paired others, the session did not open) is said on the room board and sent once as a problem report (CR).
 void FlushBattle() {
 	for (const std::string& note : g_battle.TakeNotes()) Log("%s", note.c_str());
-	if (const std::optional<room::BattleReport> r = g_battle.TakeReport())
+	if (const std::optional<room::BattleReport> r = g_battle.TakeReport()) {
+		if (r->outcome == room::Outcome::Failed) {
+			g_battleProblem = "Match " + std::to_string(r->match) + " failed: " + r->why + ". Ready again to retry.";
+			reports::Problem("room match failed", r->why);
+		}
 		if (room::Client* client = Room().Client()) {
 			client->Report(r->match, r->outcome, r->why);
 			Log("room: match %u result %s%s%s sent to the room", r->match, OutcomeToken(r->outcome), r->why.empty() ? "" : ": ",
 			    r->why.c_str());
 		}
+	}
 }
 
-void PumpLocked(const native::Inputs& in) {
+void PumpLocked(const native::Inputs& in, const LobbyFacts& lobbyFacts) {
 	ember::Online& room = Room();
 	const DWORD now = GetTickCount();
+	// BETA3: the room's start waits until its fighters are on the game's lobby screen; the board says what is waited for.
+	std::array<bool, room::kMaxMembers> inLobby{};
+	for (int seat = 0; seat < room::kMaxMembers; ++seat) inLobby[seat] = g_battle.MemberInLobby(seat);
+	if (in.seated && in.self.seat >= 0 && in.self.seat < room::kMaxMembers) inLobby[in.self.seat] = lobbyFacts.onScreen;
+	room.SetLobbySeats(inLobby);
+	room.SetStatus(lobbyFacts.progress, !lobbyFacts.gaveUp.empty() ? lobbyFacts.gaveUp : g_battleProblem);
 	room.Pump(now, in);
+	for (const std::string& problem : room.TakeProblems()) reports::Problem("room lobby wait", problem);
 	EmberNetClient& net = EmberNetClient::Get();
 	for (const room::Send& send : room.TakeSends()) net.SendLine(send.to, send.line.c_str());
 	if (const room::Client* client = room.Client()) {
@@ -239,6 +264,7 @@ void PumpLocked(const native::Inputs& in) {
 			    e.match.rules.mode == room::Mode::Pairs ? "2v2" : "1v1", e.match.machines.size(), e.match.spectators.size(),
 			    fighters.empty() ? "-" : fighters.c_str(), watchers.empty() ? "-" : watchers.c_str());
 			g_battle.OnMatch(e.match, now);
+			g_battleProblem.clear();
 		} else if (e.kind == room::Event::Kind::Result) {
 			Log("room: match %u over: %s (winners %zu)%s%s", e.result.match, OutcomeToken(e.result.outcome), e.result.winners.size(),
 			    e.result.why.empty() ? "" : ", ", e.result.why.c_str());
@@ -276,8 +302,9 @@ bool OnLine(int from, const std::string& line) {
 
 void Pump() {
 	const native::Inputs in = Inputs();
+	const LobbyFacts facts = ReadLobby();
 	std::lock_guard<std::recursive_mutex> hold(g_lock);
-	PumpLocked(in);
+	PumpLocked(in, facts);
 }
 
 void Report(std::uint32_t match, room::Outcome outcome, const std::string& why) {
@@ -285,7 +312,18 @@ void Report(std::uint32_t match, room::Outcome outcome, const std::string& why) 
 	if (room::Client* client = Room().Client()) client->Report(match, outcome, why);
 }
 
-bool Curtain() { return lobby::Walking() || lobby::InEndless(); }
+// BETA3: not the lobby screen itself (the room board opens there, with its input); BETA5: only the walk there, not the
+// select and versus (they show).
+bool Curtain() { return lobby::Walking(); }
+
+// BETA6: the fighters' own pads drive the game's online select and stage select (the game syncs the picks between its
+// members); a watcher of the room's match keeps its presses off them, it only watches.
+bool HoldsMenus() {
+	if (lobby::Walking()) return true;
+	if (!lobby::InEndless() || lobby::OnLobbyScreen()) return false;
+	std::lock_guard<std::recursive_mutex> hold(g_lock);
+	return g_battle.Role() == room::BattleRole::Watcher;
+}
 
 bool LobbyFrame(bool open) {
 	std::lock_guard<std::recursive_mutex> hold(g_lock);
@@ -317,6 +355,11 @@ void BattleCancelled(int battle, const std::string& why) {
 	FlushBattle();
 }
 
+float InterfaceScale() {
+	std::lock_guard<std::recursive_mutex> hold(g_lock);
+	return Room().Preferences().interfaceScale;
+}
+
 int InputDelay() {
 	std::lock_guard<std::recursive_mutex> hold(g_lock);
 	const room::Client* client = Room().Client();
@@ -324,10 +367,6 @@ int InputDelay() {
 	return s && s->phase == room::Phase::Playing && s->match ? ember::MatchDelay(*s->match, client->Self()) : 0;
 }
 
-std::vector<room::Fighter> OwnPicks() {
-	std::lock_guard<std::recursive_mutex> hold(g_lock);
-	return g_battle.Role() == room::BattleRole::Fighter ? g_battle.OwnPicks() : std::vector<room::Fighter>{};
-}
 
 bool MatchLineup(bool& pairs, std::array<int, 4>& seats) {
 	std::lock_guard<std::recursive_mutex> hold(g_lock);
@@ -338,21 +377,43 @@ bool MatchLineup(bool& pairs, std::array<int, 4>& seats) {
 	return true;
 }
 
+std::string SelectStatus(bool waiting) {
+	if (!waiting) return "Character select: picking characters...";
+	std::lock_guard<std::recursive_mutex> hold(g_lock);
+	const room::Client* client = Room().Client();
+	const room::State* s = client ? client->Room() : nullptr;
+	const std::optional<room::Match>& match = g_battle.Current();
+	std::string names;
+	if (s && match) {
+		for (const room::Machine& m : match->machines) {
+			if (m.member == client->Self()) continue;
+			const room::Member* member = s->Find(m.member);
+			if (!names.empty()) names += ", ";
+			names += member && !member->name.empty() ? member->name : "member " + std::to_string(m.member);
+		}
+	}
+	return "Character select: waiting for " + (names.empty() ? std::string("the other players") : names);
+}
+
 void Frame() {
 	const native::Inputs in = Inputs();
+	const LobbyFacts facts = ReadLobby();
 	std::vector<native::Effect> effects;
 	{
 		std::lock_guard<std::recursive_mutex> hold(g_lock);
-		PumpLocked(in);
+		PumpLocked(in, facts);
 		effects = Room().Frame(Shell(), in);
 	}
 	for (const native::Effect& e : effects) Do(e);
 }
 
-void FrameCurtain() {
+void FrameCurtain(bool input) {
+	// Over the game's lobby (input): the room board as the overlay draws it, its presses carried out.
+	if (input) return Frame();
 	const native::Inputs in = Inputs();
+	const LobbyFacts facts = ReadLobby();
 	std::lock_guard<std::recursive_mutex> hold(g_lock);
-	PumpLocked(in);
+	PumpLocked(in, facts);
 	// The game's menus are FLOW's now: Ember's screens show, and take no press.
 	sf4e::ui::SetMenuInput({});
 	Room().Frame(Shell(), in);

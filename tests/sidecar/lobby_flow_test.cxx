@@ -317,7 +317,17 @@ void Budgets() {
 	seat.Tick(101 + 4 * kSeatMs);
 	CHECK(seat.stage() == Stage::GaveUp);
 	CHECK(HasNote(seat.TakeNotes(), "gave up at waiting for a seat"));
+	CHECK(seat.GaveUpWhy().find("waiting for a seat: no progress in") == 0); // BETA3: the board's reason
 
+	// BETA3: the hooks entry calls the game's create (or takes the invite) only from Direct, which comes only once this
+	// machine is seated: then Ember's xlive has its XNADDR (Net::TitleXnAddr answers from the same seat), so the game's
+	// session never starts on a pending address. Unseated frames keep it waiting, however many.
+	Flow hooks;
+	hooks.Arm(Role::Host, 100, Entry::Hooks);
+	for (uint32_t t = 0; t < 50; ++t) CHECK_EQ(hooks.MainMenuFrame(false, true, false, Cursor::OnlineItem), 0u);
+	CHECK(hooks.stage() == Stage::WaitSeat);
+	hooks.MainMenuFrame(true, true, false, Cursor::OnlineItem);
+	CHECK(hooks.stage() == Stage::Direct);
 	Flow host = AtOnlineBattle(Role::Host); // Menu since 2100
 	host.Tick(2101 + kHostMenuMs);
 	CHECK(host.stage() == Stage::GaveUp);

@@ -104,7 +104,9 @@ void EveryPeerSeesTheSameRoom() {
 			// What the hub sent is what I1 computes, on every peer.
 			IN_ADDR ina = MemberInAddr(m.seat, m.gen);
 			CHECK_EQ(m.ina.s_addr, ina.s_addr);
-			CHECK(m.xnaddr == MemberXnAddr(m.seat, m.gen, hub.roomNonce()));
+			// BETA4: the XNADDR it publishes is its identity XNADDR (its XUID), never the seat's I1 one.
+			CHECK(m.xnaddr == IdentityXnAddr(m.xuid));
+			CHECK(!members.ByXnAddr(MemberXnAddr(m.seat, m.gen, hub.roomNonce())));
 			CHECK_EQ(m.xuid, 0x0009E2E000000000ull | m.seat);
 			CHECK_EQ(m.name, "Player" + std::to_string(m.seat));
 			// IN_ADDR and XNADDR find each other.
@@ -168,12 +170,13 @@ void RejoinIsANewAddress() {
 	CHECK_EQ(after->seat, 2);   // the lowest free seat again
 	CHECK_EQ(after->gen, 2);    // its second handout
 	CHECK(after->ina.s_addr != before.s_addr);
-	CHECK(after->xnaddr != beforeXna);
+	CHECK(after->xnaddr == beforeXna);   // BETA4: one XNADDR per machine; the IN_ADDR is what a rejoin renews
 	for (int i = 0; i < 2; ++i) {
 		const Members& members = peers[i]->context.members;
 		CHECK_EQ(members.StateOf(before), MemberState::Left);   // a stale peer of the old address never matches
 		CHECK_EQ(members.StateOf(after->ina), MemberState::Up);
 		CHECK(members.BySeat(2)->xnaddr == after->xnaddr);
+		CHECK_EQ(members.ByXnAddr(beforeXna)->ina.s_addr, after->ina.s_addr);   // the member up wins
 		CHECK(!members.ByInAddr(before)->up);
 		CHECK_EQ(members.Up().size(), 3u);
 	}

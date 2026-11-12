@@ -62,6 +62,7 @@ const char* StageName(Stage stage) {
 void Flow::Arm(Role role, uint32_t now, Entry entry) {
 	now_ = now;
 	if (role == Role::None || Underway()) return;
+	gaveUpWhy_.clear();
 	role_ = role;
 	entry_ = entry;
 	armedAt_ = now;
@@ -92,6 +93,7 @@ void Flow::Leave() {
 	if (stage_ != Stage::Off) notes_.push_back(std::string("lobby: the room was left (") + StageName(stage_) + ")");
 	role_ = Role::None;
 	stage_ = Stage::Off;
+	gaveUpWhy_.clear();
 	hostLobbyOpen_ = onLobby_ = false;
 	presses_.clear();
 }
@@ -109,6 +111,7 @@ void Flow::Go(Stage stage, uint32_t now, std::string note) {
 }
 
 void Flow::GiveUp(uint32_t now, std::string why) {
+	gaveUpWhy_ = std::string(StageName(stage_)) + ": " + why;
 	Go(Stage::GaveUp, now, std::string("lobby: gave up at ") + StageName(stage_) + ": " + why);
 	presses_.clear();
 }

@@ -42,6 +42,9 @@ struct LinkOptions {
 	uint16_t linkPort = kDefaultBridgePort;   // L
 	uint32_t retryMs = 500;                    // between connection attempts (I2 client rule)
 	uint32_t registerMs = 1000;                // between REGISTER datagrams until the echo (I2)
+	// BETA3 (I11 SFXT_LINK_DELAY_MS, tests only): the first connection attempt waits this long, so a game seated in a boot
+	// room reads its XNADDR before the seat, as a player's game does (it boots, then opens a room).
+	uint32_t firstAttemptDelayMs = 0;
 	// The frames queued for a bridge that is not reading. Far above anything the game sends (XSockets caps each TCP
 	// connection at 1 MiB in flight), so passing it means the bridge is wedged, not slow.
 	size_t maxQueuedBytes = 16u << 20;

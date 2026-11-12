@@ -177,7 +177,7 @@ void LinkTransport::Start(const link::Hello& hello, ITransportListener* listener
 	datagramIn_.resize(kMaxUdpDatagram);
 
 	state_ = State::Waiting;
-	nextAttemptMs_ = NowMs();
+	nextAttemptMs_ = NowMs() + options_.firstAttemptDelayMs;
 	thread_ = std::thread([this] { Run(); });
 }
 

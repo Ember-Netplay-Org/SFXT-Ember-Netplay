@@ -53,12 +53,13 @@ INT Net::Cleanup() {
 }
 
 DWORD Net::TitleXnAddr(XNADDR& out) {
-	std::optional<MemberRecord> self = context_.members.Self();
-	DWORD flags = kXnAddrPending;
-	if (self) {
-		out = self->xnaddr;
-		flags = kTitleXnAddrFlags;
-	}
+	// BETA4: one XNADDR for the whole process, from boot: this machine's identity XNADDR (its XUID), before the seat and
+	// after it alike. The game keeps the one it reads at boot in its session's own member record (C 0x7B92A0, result not
+	// checked), which a host sends each guest (C 0x7B49E0); the session's host address (XSESSION_INFO) is the same bytes,
+	// so the guest sees one peer per machine and opens one TCP connection to it (Beta 3's seat address after the seat
+	// made the host two peers: two connections, the select wait split between them).
+	out = IdentityXnAddr(context_.id.xuid);
+	const DWORD flags = context_.id.xuid ? kTitleXnAddrFlags : kXnAddrPending;
 	std::lock_guard<std::mutex> hold(lock_);
 	if (flags != lastTitleFlags_) {
 		lastTitleFlags_ = flags;
@@ -68,6 +69,7 @@ DWORD Net::TitleXnAddr(XNADDR& out) {
 }
 
 INT Net::XnAddrToInAddr(const XNADDR& xnaddr, IN_ADDR& out) {
+	// identity XNADDR -> XUID -> member (Members stores each one's identity XNADDR) -> its seat's IN_ADDR (I1).
 	std::optional<MemberRecord> m = context_.members.ByXnAddr(xnaddr);
 	char quad[kInAddrStringSize];
 	FormatInAddr(xnaddr.ina, quad, sizeof quad);
@@ -76,10 +78,11 @@ INT Net::XnAddrToInAddr(const XNADDR& xnaddr, IN_ADDR& out) {
 		return WSAEINVAL;
 	}
 	out = m->ina;
-	context_.log.Printf("XNetXnAddrToInAddr %s -> 0", quad);
+	char to[kInAddrStringSize];
+	FormatInAddr(m->ina, to, sizeof to);
+	context_.log.Printf("XNetXnAddrToInAddr %s (xuid 0x%016llx) -> 0 %s", quad, static_cast<unsigned long long>(m->xuid), to);
 	return 0;
 }
-
 INT Net::InAddrToXnAddr(IN_ADDR ina, XNADDR& out) {
 	std::optional<MemberRecord> m = context_.members.ByInAddr(ina);
 	char quad[kInAddrStringSize];
