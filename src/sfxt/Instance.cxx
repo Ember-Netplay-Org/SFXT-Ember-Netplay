@@ -44,6 +44,57 @@ SaveXuid PatchSaveXuid(uint8_t* push, bool keepOnline) {
 }
 
 
+namespace {
+// B9 <str> / 8D 97 D0 00 00 00 / E8 <rel32> / B9 <flag> / 8D 97 D0 00 00 00 / 89 87 20 01 00 00 ; -1 = any byte.
+constexpr short kRenderingThreadPattern[] = {0xB9, -1, -1, -1, -1, 0x8D, 0x97, 0xD0, 0, 0, 0, 0xE8, -1, -1, -1, -1,
+                                             0xB9, -1, -1, -1, -1, 0x8D, 0x97, 0xD0, 0, 0, 0, 0x89, 0x87, 0x20, 0x01, 0, 0};
+constexpr size_t kPatternSize = sizeof kRenderingThreadPattern / sizeof *kRenderingThreadPattern;
+constexpr size_t kCallAt = 11;
+} // namespace
+
+long FindRenderingThreadCall(const uint8_t* code, size_t size, uint32_t* stringAddress) {
+	long found = -1;
+	int matches = 0;
+	for (size_t o = 0; o + kPatternSize <= size; ++o) {
+		size_t k = 0;
+		while (k < kPatternSize && (kRenderingThreadPattern[k] < 0 || code[o + k] == kRenderingThreadPattern[k])) ++k;
+		if (k != kPatternSize || matches++) continue;
+		found = static_cast<long>(o + kCallAt);
+		if (stringAddress) memcpy(stringAddress, code + o + 1, sizeof *stringAddress);
+	}
+	return matches == 1 ? found : -1;
+}
+
+bool PatchRenderingThreadCall(uint8_t* call) {
+	if (call[0] != 0xE8) return false;
+	static const uint8_t kXorEax[kRenderingThreadCallSize] = {0x31, 0xC0, 0x90, 0x90, 0x90};
+	DWORD protect;
+	if (!VirtualProtect(call, sizeof kXorEax, PAGE_EXECUTE_READWRITE, &protect)) return false;
+	memcpy(call, kXorEax, sizeof kXorEax);
+	VirtualProtect(call, sizeof kXorEax, protect, &protect);
+	FlushInstructionCache(GetCurrentProcess(), call, sizeof kXorEax);
+	return true;
+}
+
+void DisableRenderingThread() {
+	if (const char* keep = getenv("SFXT_RENDER_THREAD"); keep && *keep == '1') return Log("sidecar: render thread left as the game's setting (SFXT_RENDER_THREAD=1)");
+	const auto* image = reinterpret_cast<const uint8_t*>(GetModuleHandleW(nullptr));
+	const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(image + reinterpret_cast<const IMAGE_DOS_HEADER*>(image)->e_lfanew);
+	const auto* section = IMAGE_FIRST_SECTION(nt);
+	for (WORD i = 0; i < nt->FileHeader.NumberOfSections; ++i) {
+		if (!(section[i].Characteristics & IMAGE_SCN_MEM_EXECUTE)) continue;
+		uint32_t text = 0;
+		const long at = FindRenderingThreadCall(image + section[i].VirtualAddress, section[i].Misc.VirtualSize, &text);
+		if (at < 0) continue;
+		const char* name = reinterpret_cast<const char*>(text);
+		if (IsBadReadPtr(name, 21) || strcmp(name, "$Afx/RenderingThread")) return Log("sidecar: render thread: pattern found but the setting name differs, left alone");
+		Log(PatchRenderingThreadCall(const_cast<uint8_t*>(image + section[i].VirtualAddress + at)) ? "sidecar: render thread: forced off (player's file value kept)"
+		                                                                                        : "sidecar: render thread: patch failed");
+		return;
+	}
+	Log("sidecar: render thread: call site not found (or ambiguous), left as the game has it");
+}
+
 RoomSpec ParseRoomSpec(const char* text) {
 	if (!text || !*text) return {};
 	if (!strcmp(text, "host")) return {RoomKind::Host, {}};
