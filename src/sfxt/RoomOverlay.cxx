@@ -79,6 +79,7 @@ void Prepare(IDirect3DDevice9* device, float height) {
         Release();
         g_art = std::make_unique<sf4e::ui::SelectionArt>(device, L"", AssetRoot());
         sf4e::ui::SetMenuArt(g_art.get());
+        sf4e::ui::SetAtlasBuildLog([](const char* line) { Log("overlay: %s", line); });
         ui::UseLook();
         g_device = device;
     }
