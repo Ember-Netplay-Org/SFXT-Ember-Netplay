@@ -355,6 +355,11 @@ void BattleCancelled(int battle, const std::string& why) {
 	FlushBattle();
 }
 
+float InterfaceScale() {
+	std::lock_guard<std::recursive_mutex> hold(g_lock);
+	return Room().Preferences().interfaceScale;
+}
+
 int InputDelay() {
 	std::lock_guard<std::recursive_mutex> hold(g_lock);
 	const room::Client* client = Room().Client();
