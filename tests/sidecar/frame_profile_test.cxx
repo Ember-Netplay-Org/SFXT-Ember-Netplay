@@ -196,6 +196,33 @@ void TheGateLetsABurstThenOneEveryPeriod() {
 	CHECK_EQ(gate.TakeSkipped(), 0);
 }
 
+void TheStatsSumAWindowAndNameTheRollbackCost() {
+	FrameStats stats;
+	CHECK(stats.Empty());
+	FrameSample plain;
+	plain.battle = 1;
+	plain.updateMs = 4;
+	plain.frameMs = 16.7;
+	plain.partMs[static_cast<size_t>(FramePart::Sim)] = 3;
+	FrameSample rolled = plain;
+	rolled.updateMs = 20;
+	rolled.frameMs = 26; // a late frame
+	rolled.resimFrames = 4;
+	rolled.partMs[static_cast<size_t>(FramePart::Resim)] = 8; // 2 ms per replayed frame
+	rolled.partMs[static_cast<size_t>(FramePart::Load)] = 1;
+	for (int i = 0; i < FrameStats::kWindowFrames - 1; ++i) stats.Add(plain);
+	CHECK(!stats.Due());
+	stats.Add(rolled);
+	CHECK(stats.Due());
+	const std::string line = stats.Line();
+	CHECK(line.find("battle 1 frames 600 (1 rolled back, 4 frames replayed)") != std::string::npos);
+	CHECK(line.find("over 16.7 ms 1, over 33.3 ms 0") != std::string::npos);
+	CHECK(line.find("resim 2.00 ms per replayed frame, load 1.00 ms") != std::string::npos);
+	CHECK(line.find("late over 20 ms 1, over 25 ms 1") != std::string::npos);
+	CHECK(line.find("limiter") != std::string::npos);
+	CHECK(FrameStats{}.Line().find("rollback frames") == std::string::npos); // nothing rolled back: no such part
+}
+
 } // namespace
 
 int main() {
@@ -210,6 +237,7 @@ int main() {
 	TheLineNamesEveryPart();
 	MostlyTakesTheRestsToo();
 	TheGateLetsABurstThenOneEveryPeriod();
+	TheStatsSumAWindowAndNameTheRollbackCost();
 	std::puts("SfxtFrameProfile: ok");
 	return 0;
 }

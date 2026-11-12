@@ -68,6 +68,7 @@ GGPOErrorCode NetSession::Open(const net::SessionLayout& layout, GGPOSessionCall
 			else remotes_[handle] = {p.seat, false, false};
 		}
 		// Spectators only before the session synchronises (GGPO takes them only then), so right here.
+		std::vector<int> spectatorHandles;
 		int extra = static_cast<int>(layout.players.size());
 		for (const net::LayoutSpectator& s : layout.spectators) {
 			GGPOPlayer player{};
@@ -79,7 +80,9 @@ GGPOErrorCode NetSession::Open(const net::SessionLayout& layout, GGPOSessionCall
 			GGPOPlayerHandle handle = GGPO_INVALID_HANDLE;
 			if (!GGPO_SUCCEEDED(r = ggpo_add_player(session_, &player, &handle))) return fail(Failed("ggpo_add_player (spectator)", r), r);
 			remotes_[handle] = {s.seat, true, false};
+			spectatorHandles.push_back(handle);
 		}
+		spectatorPolicy_.Start(GetTickCount64(), spectatorHandles, sf4e::SpectatorPolicy::SyncDeadlineMs);
 		if (local_ == GGPO_INVALID_HANDLE) return fail("the layout has no local player", GGPO_ERRORCODE_INVALID_REQUEST);
 		const int delay = (std::max)(options.delay, 0);
 		if (!GGPO_SUCCEEDED(r = ggpo_set_frame_delay(session_, local_, delay))) return fail(Failed("ggpo_set_frame_delay", r), r);
@@ -99,6 +102,7 @@ void NetSession::Close() {
 	layout_ = {};
 	local_ = GGPO_INVALID_HANDLE;
 	remotes_.clear();
+	spectatorPolicy_ = {};
 	disconnectTimeoutMs_ = 0;
 	played_ = silenceReported_ = false;
 	playedAtMs_ = 0;
@@ -198,10 +202,43 @@ NetSession::Lost NetSession::OnDisconnected(GGPOPlayerHandle handle) {
 	const auto it = remotes_.find(handle);
 	if (it == remotes_.end()) return lost;
 	it->second.lost = true;
+	spectatorPolicy_.OnDisconnected(handle);
 	lost.seat = it->second.seat;
 	lost.spectator = it->second.spectator;
 	lost.fighter = !it->second.spectator;
 	return lost;
+}
+
+void NetSession::OnEvent(const GGPOEvent& event, uint64_t nowMs) {
+	if (!session_ || Spectating()) return;
+	if (event.code == GGPO_EVENTCODE_SYNCHRONIZED_WITH_PEER) {
+		const auto it = remotes_.find(event.u.synchronized.player);
+		if (it == remotes_.end()) return;
+		if (it->second.spectator) spectatorPolicy_.OnSynchronized(event.u.synchronized.player);
+		else spectatorPolicy_.OnFighterSynchronized(nowMs);
+	} else if (event.code == GGPO_EVENTCODE_RUNNING) {
+		spectatorPolicy_.OnRunning(nowMs);
+	}
+}
+
+std::vector<int> NetSession::DropSlowSpectators(uint64_t nowMs) {
+	std::vector<int> seats;
+	if (!session_ || Spectating()) return seats;
+	std::vector<int> drop = spectatorPolicy_.SyncOverdue(nowMs);
+	if (spectatorPolicy_.SampleDue(nowMs)) {
+		for (int handle : spectatorPolicy_.Handles()) {
+			GGPONetworkStats stats{};
+			if (GGPO_SUCCEEDED(ggpo_get_network_stats(session_, handle, &stats)) &&
+			    spectatorPolicy_.Sample(handle, stats.network.send_queue_len, stats.network.ping))
+				drop.push_back(handle);
+		}
+	}
+	for (int handle : drop) {
+		ggpo_disconnect_player(session_, handle);
+		const auto it = remotes_.find(handle);
+		if (it != remotes_.end()) seats.push_back(it->second.seat);
+	}
+	return seats;
 }
 
 } // namespace sfxt
