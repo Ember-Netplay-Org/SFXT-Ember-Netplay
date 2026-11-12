@@ -478,6 +478,7 @@ void __fastcall TitleDemoWaitHook(void* title, void* edx, void* slot) {
 	if (!TitlePaused()) g_titleDemoWait(title, edx, slot);
 }
 
+
 // The game checks each character's regulation files (path in eax, character code std::string
 // in esi, extension in edi) by hashing a fresh read against a table that has no entries for
 // the PS3/Vita characters whose files ship anyway: BLC (Kuro), CMG (Cole), WHC (Toro). Any
@@ -2410,6 +2411,32 @@ void DropOnlineSession() {
 // The battle's result is final here, at the same frame on every member (net::BattleTeardown): no frame of the battle is
 // simulated under GGPO any more, the outro runs locally, and the other members hear `bdone`. The session stays open, on zero input (OnlineNetUpdate), for
 // those still before this frame or stepping their outro on GGPO (an older build) until CloseAfterResult.
+// The game saves the online result and replay (SaveDataControllerImplWin32 vf6, from the mode's handler) as soon as its
+// match counter moves: 12 frames before that frame is final here. Its save thread then serialises the battle's records
+// while a rollback across the final KO replays them on this thread, and now and then the write fails (its result 7, two
+// frames after it starts), which brings up the game's SaveError screen and tears the battle down (TEARDOWN3). The
+// request waits until the result is final (StopAtResult: nothing is replayed from then on) or the battle's session ends.
+using SaveRequestFn = int(__fastcall*)(DWORD* impl, void* edx, char flag);
+SaveRequestFn g_saveRequest;
+struct {
+	DWORD* impl = nullptr;
+	char flag = 0;
+} g_heldSave;
+int __fastcall SaveRequestHook(DWORD* impl, void* edx, char flag) {
+	if (!g_online.active || g_online.Finished()) {
+		Log("save: the game saves (frame %d)", g_simFrame);
+		return g_saveRequest(impl, edx, flag);
+	}
+	Log("save: the game's save waits for the final result (frame %d)", g_simFrame);
+	g_heldSave = {impl, flag};
+	return 0;
+}
+void StartHeldSave() {
+	if (!g_heldSave.impl) return;
+	Log("save: the held save starts (frame %d)", g_simFrame);
+	g_saveRequest(std::exchange(g_heldSave.impl, nullptr), nullptr, g_heldSave.flag);
+}
+
 void StopAtResult(const net::BattleTeardown::Stop& stop) {
 	ReportOnlineTotals();
 	g_netMode = g_netStalled = false;
@@ -2419,6 +2446,7 @@ void StopAtResult(const net::BattleTeardown::Stop& stop) {
 	EmberNetClient::Get().SendLine(-1, line.c_str());
 	Log("net: online battle %d: result final at frame %u, GGPO stops at frame %u: %s (the outro runs locally)", g_online.number, stop.decided,
 	    stop.frame, line.c_str());
+	StartHeldSave();
 }
 
 // Why the session closed after the result, for its log line.
@@ -2499,6 +2527,7 @@ void BeginOnlineNet(const online::RollbackBattle& b) {
 // The battle's System is gone (or the next battle began): say bend, close its session.
 void EndOnlineNet(const char* why) {
 	if (!g_online.active) return;
+	StartHeldSave();
 	ReportOnlineTotals();
 	if (g_online.Finished() && g_online.session.IsOpen())
 		Log("net: online battle %d: GGPO session closed with the battle, before every member passed the result (members %s)", g_online.number,
@@ -4411,6 +4440,8 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
 	DetourAttach(reinterpret_cast<PVOID*>(&g_titleDemoWait), reinterpret_cast<PVOID>(TitleDemoWaitHook));
 	g_integrity = Rebase(g_build->integrityCheck);
 	DetourAttach(reinterpret_cast<PVOID*>(&g_integrity), reinterpret_cast<PVOID>(IntegrityHook));
+	g_saveRequest = reinterpret_cast<SaveRequestFn>(Rebase(g_build->saveRequest));
+	DetourAttach(reinterpret_cast<PVOID*>(&g_saveRequest), reinterpret_cast<PVOID>(SaveRequestHook));
 	g_frameEnd = reinterpret_cast<FrameEndFn>(Rebase(g_build->frameEnd));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_frameEnd), reinterpret_cast<PVOID>(FrameEndHook));
 	AttachMatchHooks();
