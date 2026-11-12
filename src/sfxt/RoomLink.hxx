@@ -54,6 +54,8 @@ void BattleCancelled(int battle, const std::string& why);
 // or no match. The sidecar's DELAY takes it as the room choice (Room.cxx RoomInputDelay, net::ChooseDelay), under
 // SFXT_DELAY.
 int InputDelay();
+// The player's Settings > interface scale (1 to 1.5), over the picture's own scale (RoomOverlay.cxx Prepare).
+float InterfaceScale();
 // 2V2: the room's running match as the game's lobby should pair it (room::LobbySeatsOf; LobbyPairing.hxx): false when
 // the room runs none (or this machine has not seen it start).
 bool MatchLineup(bool& pairs, std::array<int, 4>& seats);
