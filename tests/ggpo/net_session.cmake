@@ -5,7 +5,7 @@
 sfxt_add_unit_test(NAME SfxtNetSessionMesh LABELS ggpo
     SOURCES net_session_mesh_test.cxx "${SFXT_ROOT}/src/sfxt/NetSession.cxx"
     LIBS ggpo::GGPO ws2_32 winmm nlohmann_json::nlohmann_json STD 17 TIMEOUT 90 LOCKS loopback_udp_ports)
-target_include_directories(SfxtNetSessionMeshTest PRIVATE "${SFXT_ROOT}/src/sfxt")
+target_include_directories(SfxtNetSessionMeshTest PRIVATE "${SFXT_ROOT}/src/sfxt" "${SFXT_ROOT}/ember/src") # ember/src: common/SpectatorPolicy.hxx
 # The run without arguments (SfxtNetSessionMesh) is 2 machines on clean links.
 
 #   sfxt_net_session_mesh(<row> <args...>): registers SfxtNetSession<row>.
