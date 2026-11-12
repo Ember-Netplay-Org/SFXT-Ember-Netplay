@@ -3809,15 +3809,35 @@ void DrawOverlay(IDirect3DDevice9* device) {
 	ImGuiIO& io = ImGui::GetIO();
 	io.DisplaySize = {static_cast<float>(desc.Width), static_cast<float>(desc.Height)};
 	io.DeltaTime = 1.0f / 60;
-	io.FontGlobalScale = desc.Height > 720 ? desc.Height / 720.0f : 1.0f;
-	// The room's theme sizes its own fonts.
-	if (g_roomOpen || curtain) { sfxt::overlay::Prepare(device, static_cast<float>(desc.Height)); io.FontGlobalScale = 1; }
+	// The room's theme sizes its own fonts and sets io.FontGlobalScale; a different value makes it rebuild its atlas
+	// (2048x2048 rasterised and uploaded again every frame, from 800 lines up, until Beta 7). Before the theme is in,
+	// ImGui's default font is scaled for the picture.
+	if (g_roomOpen || curtain) sfxt::overlay::Prepare(device, static_cast<float>(desc.Height));
+	else if (io.Fonts->Fonts.Size != 3) io.FontGlobalScale = desc.Height > 720 ? desc.Height / 720.0f : 1.0f;
 
 	// One Ember screen at most (the room's overlay, else the curtain), and the cursor while one takes the mouse (ui/Cursor.hxx:
 	// ImGui draws it, the game's own is left alone).
 	const sfxt::ui::Screens screens = sfxt::ui::EmberScreens(g_menuOpen, g_roomOpen, curtain, nativeRoom && lobby::InEndless());
 	sfxt::ui::EmberCursor(io, screens.input);
 	ImGui_ImplDX9_NewFrame();
+	// No font texture after NewFrame means the backend could not create it (a dynamic A8R8G8B8 texture of the atlas's
+	// size in the default pool): it then draws nothing at all, without a word. Said once per device, with what the
+	// device allows, for the "overlay never shows" reports.
+	if (static IDirect3DDevice9* checked; checked != device && (g_roomOpen || curtain)) {
+		checked = device;
+		if (!io.Fonts->TexID) {
+			D3DCAPS9 caps{};
+			device->GetDeviceCaps(&caps);
+			IDirect3DTexture9* trial = nullptr;
+			const HRESULT dynamic = device->CreateTexture(io.Fonts->TexWidth, io.Fonts->TexHeight, 1, D3DUSAGE_DYNAMIC, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &trial, nullptr);
+			if (trial) trial->Release(), trial = nullptr;
+			const HRESULT managed = device->CreateTexture(io.Fonts->TexWidth, io.Fonts->TexHeight, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &trial, nullptr);
+			if (trial) trial->Release();
+			Log("overlay: no font texture: atlas %dx%d, device max %lux%lu, dynamic textures %s, pow2 %s, dynamic default %lx, managed %lx",
+			    io.Fonts->TexWidth, io.Fonts->TexHeight, caps.MaxTextureWidth, caps.MaxTextureHeight, caps.Caps2 & D3DCAPS2_DYNAMICTEXTURES ? "yes" : "NO",
+			    caps.TextureCaps & D3DPTEXTURECAPS_POW2 ? "required" : "free", static_cast<unsigned long>(dynamic), static_cast<unsigned long>(managed));
+		}
+	}
 	ImGui_ImplWin32_NewFrame();
 	ImGui::NewFrame();
 	g_screen.Presented(g_netStalls, g_lastPing);
