@@ -2443,6 +2443,17 @@ void StartHeldSave() {
 	g_saveRequest(std::exchange(g_heldSave.impl, nullptr), nullptr, g_heldSave.flag);
 }
 
+// Battle::ItemActor (Cody's knife, Vega's claw and mask) is built on malloc'd memory and its constructor sets a few
+// fields, while its memento (IMementoable vf3) copies bytes 12..316 whatever they hold: until the item spawns, every
+// machine sums its own heap leftovers (2V2: a room's fourth battle desynced at frame 0 on four machines, the knife the
+// only object apart). The memory starts zeroed; the constructor keeps what it sets.
+using ItemActorCtorFn = void*(__stdcall*)(void* item);
+ItemActorCtorFn g_itemActorCtor;
+void* __stdcall ItemActorCtorHook(void* item) {
+	memset(item, 0, 0x1C0); // the constructor's last field is at 0x1BC; the smallest item object is 0x1D0
+	return g_itemActorCtor(item);
+}
+
 void StopAtResult(const net::BattleTeardown::Stop& stop) {
 	ReportOnlineTotals();
 	g_netMode = g_netStalled = false;
@@ -3480,6 +3491,9 @@ CreateDeviceFn g_createDevice;
 PresentFn g_present;
 ResetFn g_reset;
 IDirect3DDevice9* g_overlayDevice;
+IDirect3DDevice9* g_device; // the game's newest device, a reference held (FrameEndHook draws on it when Present passes us by)
+void* g_presentEntry;       // d3d9's Present as found, before the detour: its first bytes say who hooks it now
+unsigned g_presents;        // the device's Present calls through PresentHook
 
 // Netplay menu (F9 toggles it). A room is a direct GGPO match for rollback
 // testing; the transport (direct UDP now, the sf4-net Iroh bridge later) only
@@ -3507,7 +3521,7 @@ LRESULT CALLBACK WndProcHook(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
 		if (msg == WM_SYSKEYDOWN && !(l & 0x40000000)) {
 			g_roomOpen = !g_roomOpen;
 			HoldMenuPads(g_roomOpen || MatchResultPending());
-			Log("room: overlay %s (F10)", g_roomOpen ? "open" : "closed");
+			Log("room: overlay %s (F10), %u presents so far", g_roomOpen ? "open" : "closed", g_presents);
 		}
 		return 0;
 	}
@@ -3838,7 +3852,10 @@ void DrawOverlay(IDirect3DDevice9* device) {
 		g_overlayDevice = device;
 	}
 	IDirect3DSurface9* backBuffer;
-	if (FAILED(device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &backBuffer))) return;
+	if (const HRESULT hr = device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &backBuffer); FAILED(hr)) {
+		if (static bool told; !told) told = true, Log("overlay: GetBackBuffer failed (0x%08lx): nothing of the overlay is drawn", hr);
+		return;
+	}
 	D3DSURFACE_DESC desc;
 	backBuffer->GetDesc(&desc);
 	ImGuiIO& io = ImGui::GetIO();
@@ -3952,6 +3969,13 @@ void DrawOverlay(IDirect3DDevice9* device) {
 	if (g_roomOpen) NativeRoom() ? (screens.opaque ? overlay::DrawCurtain(true) : overlay::DrawNative()) : RoomHandle(overlay::Draw(RoomViewNow(), RoomStages()));
 	else if (curtain) overlay::DrawCurtain(false);
 	ImGui::Render();
+	// The first frame with an Ember screen on it, for the "overlay never shows" reports: no line means Present never
+	// came this far while one was open.
+	if (static bool first; !first && (g_roomOpen || curtain)) {
+		first = true;
+		const ImDrawData* d = ImGui::GetDrawData();
+		Log("overlay: the first Ember frame: present %u, back buffer %ux%u, %d vertices", g_presents, desc.Width, desc.Height, d ? d->TotalVtxCount : -1);
+	}
 	// Draw on the back buffer whatever the game left bound at Present (its offscreen target in some display modes:
 	// an overlay drawn there is never shown), and put the game's target back.
 	IDirect3DSurface9 *target = nullptr, *depth = nullptr;
@@ -4040,8 +4064,29 @@ void DrawOverlay(IDirect3DDevice9* device) {
 // itself is lengthened for one frame (Ember's fD3D::LimitPacedFrame).
 using FrameEndFn = int(__thiscall*)(void* self, float a);
 FrameEndFn g_frameEnd;
+void Where(uintptr_t address, char* out, size_t size);
 
 int __fastcall FrameEndHook(void* self, void* /*edx*/, float a) {
+	// The game presents inside its frame's end. On some machines the device's Present passes PresentHook once and then
+	// never again while the game runs on (lariat_tubman, Beta 9: another overlay's hook, or something that restores
+	// d3d9's bytes, takes the entry after us), so no Ember screen was ever drawn and the open board held the pads. Two
+	// frame ends without a Present through our hook, on a device that is not lost: the overlay draws here, on the
+	// finished frame the game presents next; said once, with what sits at Present's entry now.
+	static unsigned presented, since;
+	since = g_presents == presented ? since + 1 : 0;
+	presented = g_presents;
+	if (since >= 2 && g_device && g_device->TestCooperativeLevel() == D3D_OK) {
+		if (static bool told; !told) {
+			told = true;
+			const BYTE* entry = static_cast<const BYTE*>(g_presentEntry);
+			char target[MAX_PATH] = "no jump";
+			if (entry[0] == 0xE9) Where(reinterpret_cast<uintptr_t>(entry + 5) + *reinterpret_cast<const int32_t*>(entry + 1), target, sizeof target);
+			Log("overlay: Present no longer passes our hook (%u did): its entry is %02x %02x %02x %02x %02x (%s); the overlay draws at the frame's end",
+			    g_presents, entry[0], entry[1], entry[2], entry[3], entry[4], target);
+		}
+		const hitch::Timer overlay(net::FramePart::Overlay);
+		DrawOverlay(g_device);
+	}
 	const hitch::Timer timer(net::FramePart::Limiter);
 	online::Tick();
 	const double shiftMs = g_paceShiftMs;
@@ -4065,8 +4110,6 @@ int __fastcall FrameEndHook(void* self, void* /*edx*/, float a) {
 	if (exit != lastExit) g_paceAppliedMs += sf4e::pacing::AppliedShiftMs(saved * 1000.0, (exit - lastExit) * tickMs, shiftMs);
 	return result;
 }
-
-unsigned g_presents; // the device's Present calls (ChainPresentHook)
 
 HRESULT STDMETHODCALLTYPE PresentHook(IDirect3DDevice9* device, const RECT* src, const RECT* dst, HWND window, const RGNDATA* dirty) {
 	++g_presents;
@@ -4116,12 +4159,18 @@ HRESULT STDMETHODCALLTYPE CreateDeviceHook(IDirect3D9* d3d, UINT adapter, D3DDEV
                                            D3DPRESENT_PARAMETERS* params, IDirect3DDevice9** device) {
 	NoVSync(params);
 	HRESULT hr = g_createDevice(d3d, adapter, type, window, flags, params, device);
+	if (SUCCEEDED(hr)) {
+		if (g_device) g_device->Release();
+		(g_device = *device)->AddRef();
+	}
 	if (SUCCEEDED(hr) && !g_present) {
 		// Every device shares d3d9.dll's code, so hooking the first one's vftable covers all.
 		void** vt = *reinterpret_cast<void***>(*device);
+		g_presentEntry = vt[17];
 		g_present = reinterpret_cast<PresentFn>(vt[17]);
 		g_reset = reinterpret_cast<ResetFn>(vt[16]);
-		Attach(g_present, PresentHook, "Present");
+		// SFXT_PRESENT_HOOK=0 leaves Present alone: the lab's way to the frame's end draw (FrameEndHook).
+		if (const char* hook = getenv("SFXT_PRESENT_HOOK"); !hook || atoi(hook)) Attach(g_present, PresentHook, "Present");
 		Attach(g_reset, ResetHook, "Reset");
 		if (IDirect3DSwapChain9* chain; SUCCEEDED((*device)->GetSwapChain(0, &chain))) {
 			g_chainPresent = reinterpret_cast<ChainPresentFn>((*reinterpret_cast<void***>(chain))[3]);
@@ -4507,7 +4556,9 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
 	DetourAttach(reinterpret_cast<PVOID*>(&g_integrity), reinterpret_cast<PVOID>(IntegrityHook));
 	g_saveRequest = reinterpret_cast<SaveRequestFn>(Rebase(g_build->saveRequest));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_saveRequest), reinterpret_cast<PVOID>(SaveRequestHook));
-	g_frameEnd = reinterpret_cast<FrameEndFn>(Rebase(g_build->frameEnd));
+	g_itemActorCtor = reinterpret_cast<ItemActorCtorFn>(Rebase(g_build->itemActorCtor));
+	DetourAttach(reinterpret_cast<PVOID*>(&g_itemActorCtor), reinterpret_cast<PVOID>(ItemActorCtorHook));
+	g_frameEnd =reinterpret_cast<FrameEndFn>(Rebase(g_build->frameEnd));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_frameEnd), reinterpret_cast<PVOID>(FrameEndHook));
 	AttachMatchHooks();
 	online::AttachDirectorHooks(); // SC2, I9: always; each call checks the online flag and EmberNet (no switch)

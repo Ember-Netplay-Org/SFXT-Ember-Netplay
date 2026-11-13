@@ -114,6 +114,8 @@ struct Build {
 	uintptr_t frameEnd;
 	// SaveDataControllerImplWin32's save request (thiscall impl, flag): the device select and write.
 	uintptr_t saveRequest;
+	// Battle::ItemActor's constructor (stdcall, the malloc'd object), under Cody's knife, Vega's claw and mask.
+	uintptr_t itemActorCtor;
 };
 
 // <data dir>\\sfxt.log (SFXT_DATA_DIR, else %APPDATA%\\sfxt: instance::DataDir), one line per call (Log.cxx). The
