@@ -3480,7 +3480,9 @@ CreateDeviceFn g_createDevice;
 PresentFn g_present;
 ResetFn g_reset;
 IDirect3DDevice9* g_overlayDevice;
-unsigned g_presents; // the device's Present calls (ChainPresentHook, and the "overlay never shows" lines)
+IDirect3DDevice9* g_device; // the game's newest device, a reference held (FrameEndHook draws on it when Present passes us by)
+void* g_presentEntry;       // d3d9's Present as found, before the detour: its first bytes say who hooks it now
+unsigned g_presents;        // the device's Present calls through PresentHook
 
 // Netplay menu (F9 toggles it). A room is a direct GGPO match for rollback
 // testing; the transport (direct UDP now, the sf4-net Iroh bridge later) only
@@ -4051,8 +4053,29 @@ void DrawOverlay(IDirect3DDevice9* device) {
 // itself is lengthened for one frame (Ember's fD3D::LimitPacedFrame).
 using FrameEndFn = int(__thiscall*)(void* self, float a);
 FrameEndFn g_frameEnd;
+void Where(uintptr_t address, char* out, size_t size);
 
 int __fastcall FrameEndHook(void* self, void* /*edx*/, float a) {
+	// The game presents inside its frame's end. On some machines the device's Present passes PresentHook once and then
+	// never again while the game runs on (lariat_tubman, Beta 9: another overlay's hook, or something that restores
+	// d3d9's bytes, takes the entry after us), so no Ember screen was ever drawn and the open board held the pads. Two
+	// frame ends without a Present through our hook, on a device that is not lost: the overlay draws here, on the
+	// finished frame the game presents next; said once, with what sits at Present's entry now.
+	static unsigned presented, since;
+	since = g_presents == presented ? since + 1 : 0;
+	presented = g_presents;
+	if (since >= 2 && g_device && g_device->TestCooperativeLevel() == D3D_OK) {
+		if (static bool told; !told) {
+			told = true;
+			const BYTE* entry = static_cast<const BYTE*>(g_presentEntry);
+			char target[MAX_PATH] = "no jump";
+			if (entry[0] == 0xE9) Where(reinterpret_cast<uintptr_t>(entry + 5) + *reinterpret_cast<const int32_t*>(entry + 1), target, sizeof target);
+			Log("overlay: Present no longer passes our hook (%u did): its entry is %02x %02x %02x %02x %02x (%s); the overlay draws at the frame's end",
+			    g_presents, entry[0], entry[1], entry[2], entry[3], entry[4], target);
+		}
+		const hitch::Timer overlay(net::FramePart::Overlay);
+		DrawOverlay(g_device);
+	}
 	const hitch::Timer timer(net::FramePart::Limiter);
 	online::Tick();
 	const double shiftMs = g_paceShiftMs;
@@ -4125,12 +4148,18 @@ HRESULT STDMETHODCALLTYPE CreateDeviceHook(IDirect3D9* d3d, UINT adapter, D3DDEV
                                            D3DPRESENT_PARAMETERS* params, IDirect3DDevice9** device) {
 	NoVSync(params);
 	HRESULT hr = g_createDevice(d3d, adapter, type, window, flags, params, device);
+	if (SUCCEEDED(hr)) {
+		if (g_device) g_device->Release();
+		(g_device = *device)->AddRef();
+	}
 	if (SUCCEEDED(hr) && !g_present) {
 		// Every device shares d3d9.dll's code, so hooking the first one's vftable covers all.
 		void** vt = *reinterpret_cast<void***>(*device);
+		g_presentEntry = vt[17];
 		g_present = reinterpret_cast<PresentFn>(vt[17]);
 		g_reset = reinterpret_cast<ResetFn>(vt[16]);
-		Attach(g_present, PresentHook, "Present");
+		// SFXT_PRESENT_HOOK=0 leaves Present alone: the lab's way to the frame's end draw (FrameEndHook).
+		if (const char* hook = getenv("SFXT_PRESENT_HOOK"); !hook || atoi(hook)) Attach(g_present, PresentHook, "Present");
 		Attach(g_reset, ResetHook, "Reset");
 		if (IDirect3DSwapChain9* chain; SUCCEEDED((*device)->GetSwapChain(0, &chain))) {
 			g_chainPresent = reinterpret_cast<ChainPresentFn>((*reinterpret_cast<void***>(chain))[3]);
