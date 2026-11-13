@@ -2443,6 +2443,17 @@ void StartHeldSave() {
 	g_saveRequest(std::exchange(g_heldSave.impl, nullptr), nullptr, g_heldSave.flag);
 }
 
+// Battle::ItemActor (Cody's knife, Vega's claw and mask) is built on malloc'd memory and its constructor sets a few
+// fields, while its memento (IMementoable vf3) copies bytes 12..316 whatever they hold: until the item spawns, every
+// machine sums its own heap leftovers (2V2: a room's fourth battle desynced at frame 0 on four machines, the knife the
+// only object apart). The memory starts zeroed; the constructor keeps what it sets.
+using ItemActorCtorFn = void*(__stdcall*)(void* item);
+ItemActorCtorFn g_itemActorCtor;
+void* __stdcall ItemActorCtorHook(void* item) {
+	memset(item, 0, 0x1C0); // the constructor's last field is at 0x1BC; the smallest item object is 0x1D0
+	return g_itemActorCtor(item);
+}
+
 void StopAtResult(const net::BattleTeardown::Stop& stop) {
 	ReportOnlineTotals();
 	g_netMode = g_netStalled = false;
@@ -4507,7 +4518,9 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
 	DetourAttach(reinterpret_cast<PVOID*>(&g_integrity), reinterpret_cast<PVOID>(IntegrityHook));
 	g_saveRequest = reinterpret_cast<SaveRequestFn>(Rebase(g_build->saveRequest));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_saveRequest), reinterpret_cast<PVOID>(SaveRequestHook));
-	g_frameEnd = reinterpret_cast<FrameEndFn>(Rebase(g_build->frameEnd));
+	g_itemActorCtor = reinterpret_cast<ItemActorCtorFn>(Rebase(g_build->itemActorCtor));
+	DetourAttach(reinterpret_cast<PVOID*>(&g_itemActorCtor), reinterpret_cast<PVOID>(ItemActorCtorHook));
+	g_frameEnd =reinterpret_cast<FrameEndFn>(Rebase(g_build->frameEnd));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_frameEnd), reinterpret_cast<PVOID>(FrameEndHook));
 	AttachMatchHooks();
 	online::AttachDirectorHooks(); // SC2, I9: always; each call checks the online flag and EmberNet (no switch)
