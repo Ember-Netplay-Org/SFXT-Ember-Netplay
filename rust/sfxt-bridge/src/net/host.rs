@@ -613,10 +613,14 @@ pub(super) async fn host(args: NetArgs) -> Result<(), Box<dyn Error>> {
 
 fn host_command(host: &Arc<Host>, line: &str) {
     let mut st = host.lock();
+    // I5: the taken listing command is acknowledged on stdout (`PUBLIC <about>` / `PRIVATE`), so a room that never
+    // lists shows in the sidecar's log where it stopped (the command, or the announce: LISTED/UNLISTED).
     if let Some(about) = line.strip_prefix("!public ") {
         st.public = Some(about.to_owned());
+        emit(&format!("PUBLIC {about}"));
     } else if line == "!private" {
         st.public = None;
+        emit("PRIVATE");
     } else {
         impair_command(&mut st.shaper, line);
     }
@@ -664,17 +668,29 @@ impl Ticker for Lister {
             let st = self.host.lock();
             (st.public.clone(), st.router.member_count())
         };
-        match public.filter(|_| players < MAX_MEMBERS) {
+        // Announced with the capacity the deployed list service accepts (rooms::LISTED_CAPACITY), not the
+        // native room's MAX_MEMBERS: the service refused every announce of 6 with a 400 that post_room did
+        // not report, so no native room was ever listed. A room with no seat under that cap is unlisted,
+        // as it was under MAX_MEMBERS.
+        match public.filter(|_| players < rooms::LISTED_CAPACITY) {
             Some(about)
                 if self.listed != Some(players) || self.posted.elapsed() >= rooms::REFRESH =>
             {
-                let ok = rooms::post_room(code, &self.token, &about, players, MAX_MEMBERS).await;
+                let ok = rooms::post_room(code, &self.token, &about, players, rooms::LISTED_CAPACITY).await;
+                let was = self.listed.is_some();
                 self.listed = ok.then_some(players);
                 self.posted = Instant::now();
+                // I5: `LISTED <players>/<capacity>` once the service has the room, `UNLISTED` when it stops taking it.
+                if ok && !was {
+                    emit(&format!("LISTED {players}/{}", rooms::LISTED_CAPACITY));
+                } else if !ok && was {
+                    emit("UNLISTED");
+                }
             }
             None if self.listed.is_some() => {
                 rooms::delete(code, &self.token).await;
                 self.listed = None;
+                emit("UNLISTED");
             }
             _ => {}
         }

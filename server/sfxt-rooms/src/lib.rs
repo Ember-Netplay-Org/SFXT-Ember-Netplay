@@ -37,6 +37,9 @@ use subtle::ConstantTimeEq;
 pub const CODE_ALPHABET: &[u8] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 pub const CODE_LEN: usize = 12;
 pub const TOKEN_LEN: usize = 32;
+/// The most seats a room may announce: the native room's six (BUILD_PLAN D9). The deployed service took 2..=4
+/// until this change, so the bridge announces `LISTED_CAPACITY` (4) until it is redeployed.
+pub const MAX_CAPACITY: u8 = 6;
 pub const MAX_NAME_BYTES: usize = 32;
 pub const MAX_VERSION_BYTES: usize = 40;
 pub const MAX_BODY_BYTES: usize = 1024;
@@ -253,7 +256,7 @@ fn validate(announce: &mut Announce) -> Option<[u8; TOKEN_LEN]> {
     let ok = valid_code(&announce.code)
         && (1..=MAX_NAME_BYTES).contains(&announce.name.len())
         && !announce.name.chars().any(char::is_control)
-        && (2..=4).contains(&announce.capacity)
+        && (2..=MAX_CAPACITY).contains(&announce.capacity)
         && announce.players <= announce.capacity
         && announce.version.len() <= MAX_VERSION_BYTES
         && announce
@@ -591,7 +594,7 @@ mod tests {
             ("players", json!(3)),
             ("players", json!(-1)),
             ("capacity", json!(1)),
-            ("capacity", json!(5)),
+            ("capacity", json!(MAX_CAPACITY + 1)),
             ("capacity", json!(300)),
             ("version", json!("v".repeat(MAX_VERSION_BYTES + 1))),
             ("version", json!("caf\u{e9}")),

@@ -583,6 +583,40 @@ void PublicJoinAndCreate() {
 	CHECK(online.Client()->Room()->listed);
 }
 
+// SFXT-ROOMS FIX: create public -> leave -> create public must re-send !public. The host's listing was gated by a
+// process-static edge-detector in RoomLink that went stale across rooms, so the second public room never registered
+// and never appeared in Public rooms (seen live 2026-11-16, worst on the Deck where a code is painful to type).
+void PublicListReSentAfterRecreate() {
+	Online online;
+	Inputs home = Bridge(-1, {});
+	const Inputs seated = Bridge(0, {"FRaccie"});
+	// First public room: once hosting + listed + seated, !public carries the version and name.
+	online.Carry(Public(np::tournament::Command::Op::RoomCreate, {}, 10), home);
+	online.Carry(Command(np::CommandKind::JoinInvite, ember::kCreatePublic), home);
+	CHECK(online.Client()->Room()->listed);
+	online.Pump(10, seated);
+	auto first = online.TakePublicListing(seated);
+	CHECK(first.has_value());
+	CHECK(first->rfind(std::string(kVersion) + " ", 0) == 0); // "<ver> <name>"
+	CHECK(!online.TakePublicListing(seated).has_value());      // steady state: no repeat
+	// Leave, then create a SECOND public room (the exact repro).
+	online.Carry(Command(np::CommandKind::LeaveRoom), seated);
+	CHECK(!online.Client());
+	online.Carry(Public(np::tournament::Command::Op::RoomCreate, {}, 11), home);
+	online.Carry(Command(np::CommandKind::JoinInvite, ember::kCreatePublic), home);
+	CHECK(online.Client()->Room()->listed);
+	online.Pump(20, seated);
+	auto second = online.TakePublicListing(seated);
+	CHECK(second.has_value()); // THE BUG: with the old static this was nullopt -> room never listed
+	CHECK(second->rfind(std::string(kVersion) + " ", 0) == 0);
+	// Going private sends the empty !public exactly once.
+	online.Client()->SetListed(false);
+	online.Pump(30, seated);
+	auto unlist = online.TakePublicListing(seated);
+	CHECK(unlist.has_value() && unlist->empty());
+	CHECK(!online.TakePublicListing(seated).has_value());
+}
+
 void SettingsAndOtherAsks() {
 	Online online;
 	Inputs home = Bridge(-1, {});
@@ -731,6 +765,7 @@ int main() {	RulesBothWays();
 	HostWaitsForExpectedMembers();
 	HostModeTwoVersusTwo();
 	PublicJoinAndCreate();
+	PublicListReSentAfterRecreate();
 	SettingsAndOtherAsks();
 	CursorOverEmberScreens();
 	OneEmberScreen();
