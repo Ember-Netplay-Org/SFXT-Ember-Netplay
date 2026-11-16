@@ -138,6 +138,15 @@ E2e: instance n uses B = 17000 + 100n. The hub uses `--link 16900`, and every in
 the game's slot there and the link is the group's: group a (slots 0, 1) is the same as above, group b (slots 2, 3)
 uses B = 17200 and 17300 with `--link 16910`, so two such rooms run on one machine at once.
 
+Default-base probe (BETA, 2026-11-16): B's default (17000) is probed for usability at the sidecar's startup, before
+xlive reads it. When `SFXT_BRIDGE_PORT` is unset (or not a usable base), the sidecar binds-tests TCP listen + UDP on
+`127.0.0.1:B` — the same two sockets the bridge's link server binds (rust/sfxt-bridge `LinkServer::bind`) — and, if they
+do not bind (a port the OS reserves, e.g. 17000/17100 on some machines), steps B up by 1000 within the
+`kMinPortBase..kMaxPortBase` window to the first base that binds, then exports it (`SetEnvironmentVariableW` +
+`_wputenv_s` `SFXT_BRIDGE_PORT`) so the sidecar's `--base` and xlive's `PortBaseFromEnvironment` agree on one base. A set
+`SFXT_BRIDGE_PORT` still pins B unprobed. The chosen base can therefore differ from 17000 without the player setting
+anything; the Create-time port-busy retry remains for a transient clash from a just-left bridge.
+
 ### I5. Bridge CLI and stdout
 
 ```
@@ -366,6 +375,7 @@ The battle plan (`PL` SlotMap):
 | `SFXT_NATIVE_ONLINE` | 1 with Ember xlive | Match.cxx online item |
 | `SFXT_AUTO_LOBBY` | 1 | FLOW: after a native room is hosted or joined, the sidecar takes the player on to the Endless lobby; `0` leaves the walk to the player (or an e2e flow's presses) |
 | `SFXT_LOBBY` | `hooks` | sidecar (HOOKS, 2026-11-10): how a seated room member enters the room host's Endless lobby once `SFXT_AUTO_LOBBY` takes it there. `hooks` (unset, or any value but `flow`): direct game calls, no menu presses (the host's create and root launch, a guest's invite: `LobbyHooks.hxx`), the room's Ready through the session's own vf26; each falls back to FLOW's walk while the main menu is still up. `flow`: FLOW's walk through the menus and the lobby menu's Ready, as before, for the real runs to compare. A build without the HOOKS addresses walks. To be removed once the runs prove the hooks |
+| `SFXT_SHELL` | `sf4` | sidecar (SFXT-SHELL, 2026-11-15): which interface `RoomOverlay::DrawNative` draws on the V2 kit. `sf4`: SF4 Ember's ApplicationShell through the EMBER-UI glue, as shipped. `sfxt`: SFxT's own screens (`src/sfxt/ui/shell/`). Default flips to `sfxt` at parity; the variable and the glue are removed once the runs prove the custom shell |
 | `SFXT_TRACE_CREATE` | unset | sidecar (HOOKS): a value other than empty or `0` detours Game_XLive vf2 (C 0x7BC340) and logs every create's 84-byte criteria, hex and the known fields (`lobby: trace: Game_XLive vf2 create (the game's\|hooks, this <p>): <hex> \| ranked .. max <m> private <p>`), the menu's own create included; with `SFXT_LOBBY=flow` (the `lobby-pc` scenario) that settles LOBBY_HOOKS open question 1 |
 | `SFXT_ROOM_AUTO_READY` | unset | sidecar (ROOM-BATTLE): a value other than 0 makes this machine's seat in the Ember room Ready whenever the room waits in its lobby (after each match too), so the room's host starts every next match by itself; the e2e room scenarios (testpc-2/3/4) set it. A player readies on the room board instead |
 | `SFXT_ROOM_MEMBERS` | unset | sidecar (2V2-FIX, 2026-11-10): `<n>` (2..kMaxMembers): a boot room this machine hosts starts its first match only once seats 0..n-1 are up on the bridge and in the room, or 60 s after it opened (then without the missing ones, logged). The e2e harness sets it to the instance count. Unset: as before (only members already up are waited for) |
@@ -1876,6 +1886,71 @@ the game's folder nor the launcher's; the game's own xlive.dll`.
   (that it loads the game folder's native xlive.dll, has `_wputenv_s` reach the sidecar's `getenv`, and supports
   `LOAD_WITH_ALTERED_SEARCH_PATH`; the entry patch itself does not depend on Wine's loader), the real game's boot to
   the main menu this way, and the Steam build (its SteamStub entry is patched the same way; not tried).
+#### SFXT-SHELL: SFxT's own interface on the V2 kit, in place of SF4 Ember's shell (owner, 2026-11-15; design ROOM_CONNECT_UX.md §5)
+
+'Like SF4 Ember' means the look, not the shell (PIVOT_SF4_STYLE, clarified 2026-11-15): the V2 kit in SFxT red
+stays, and the screens become SFxT's own, designed around the game's built-in online mode. EMBER-UI's reuse of
+`ApplicationShell` (hidden rows, `ember::SnapshotOf` mapping SFxT's one room onto SF4's multi-table snapshot,
+`Ported` preferences) is superseded by this package; its **netcode contract is not** (the four obligations —
+`roomlink::Pump` every frame, `TakeMatch`/`Report`, the curtain call, `SetPick` — and I6, I8, I12 are unchanged).
+- **Kept from the submodule** (pin back to plain `sfxt-v2`; the local `sfxt-v2-ui` shell commit is retired with the
+  shell): `v2::*`, `Theme.*`, panels, tags, hint bar, fonts, toasts, the on-screen keyboard, `MenuNavigation`,
+  `ControllerNavigation`, `v2::SetPalette`, and the settings panels that are kit-level (name, delay, controller
+  prompts, layouts, speech). `ember-settings.json` and SETTINGS' helpers unchanged.
+- **New screens** (`src/sfxt/ui/shell/`), drawn from `room::State` + `native::Inputs` + the sidecar's flow facts,
+  with no sf4e view-model translation: Online play (entry: Create, Join, Public rooms, Settings, facts pane),
+  Create (only what the native mode takes: mode, rotation, rounds/timer into the Endless criteria, visibility),
+  Join (code box, last room, live connect line, plain-words errors), Public rooms (cards, quick join), the Room
+  board (member rows with a per-member **stage chip** — joining lobby / in lobby / in select / fighting / watching
+  / result — fed by flow rows and `lobby here`; the line or the 2v2 team slots with Form Team progress; the current
+  match strip; Ready as the one primary action; host's table options; blockers as designed banners: no save,
+  expiry, fingerprint, bridge gone), and the handoff as a board state (stage chips move while HOOKS/FLOW walks;
+  Ember's UI closes when this player's match starts). ROOM_CONNECT_UX.md §5.3 is the screen list of record.
+- **Migration.** Lab first (`SfxtUiLab` keeps its state names, `--shot`/`--walk`, so the interfaces compare shot
+  for shot); `SFXT_SHELL=sfxt|sf4` (I11 addition, default `sf4` until parity, then `sfxt`; remove with the glue)
+  swaps `RoomOverlay::DrawNative`; then delete `EmberOnline`'s mapping layer (`SnapshotOf`, `PresenceOf`,
+  `TableRules`, `Ported`, `HiddenRows`) and keep `Online`'s room/lifecycle logic under the new views.
+- **Files.** `src/sfxt/ui/shell/*` (views and a `BoardView` model), `src/sfxt/ui/EmberOnline.*` (trimmed),
+  `RoomOverlay.cxx` (the switch), `RoomLink.*` (FrameSfxt: the UI side's one entry the switch draws through; no
+  netcode-side change), `lab/SfxtUiLab.cxx` (same states, both shells during bring-up),
+  `cmake/sfxt_32_shell.cmake`, `NativeRoom.*` (`native::NetFault`, `Inputs::netFault`: NetStatus's failures by name,
+  so the screens never match its prose) with `Sidecar.cxx` saying those failures in `NetFaultWords` (same words, no
+  other change); tests `tests/ui/sfxt_shell_test.cxx` (`SfxtShell`, unit: every screen's view from
+  made-up rooms, the stage chips from fed lines, blockers), `tests/ui/ui_lab_test.ps1` (both shells' shots).
+- **Not run:** the game until the swap; the lab and unit tests carry the bring-up.
+#### SKIP-LOBBY-UI: skip the built-in lobby's UI, keep its functionality (owner, 2026-11-16; design SKIP_LOBBY.md)
+
+After the beta's field data. Skip the Endless lobby's **UI** (plate screen, queue, the player-pressed Ready, the
+on-screen countdown) so the room's paired machines go straight to the game's character select; **keep the lobby's
+functionality** — the shared XSession, the matchup (C 0xBAD270), readiness, the start (`XSessionStart`), and the
+`Battle::Setting` records in matchup order (C 0xAA5240). Not a replacement of the lobby (that is the forced-Versus
+path that desynced, SFXT_ONLINE.md "Why"): this finishes what the curtain already does. Today HOOKS/2V2/ROOM-BATTLE
+already force the lobby's matchup, press its Ready (session vf26) and let its countdown start the battle, all under
+Ember's board.
+- **The one new piece.** Fire the lobby's own start — the `XSessionStart` + `EB_Lobby → CharaSelect` transit the
+  countdown (C 0xBAD380) performs — from code (the HOOKS way, a direct call to the countdown's start unit), the
+  instant the room's matchup is set and every matched machine is present and room-ready, with **no on-screen
+  countdown waited on or shown**. Run the whole start, not just the transit: forcing the transit without the
+  `XSessionStart`/StartLoad (C 0x7B25F0) would let select read an unstarted session and desync.
+- **Depends on.** SFXT-SHELL (the room board replaces the lobby screen entirely in the common path; the "joining
+  lobby / in lobby" stage chips collapse to room → character select), HOOKS and 2V2 (the matchup/Ready drive this
+  package reuses). ROLLBACK-ONLY unchanged. No I2/I3 wire, room-model, or GGPO change.
+- **Unknown until the runs (the §5 experiment, two PCs).** That the countdown's start is a callable unit the host
+  can invoke early with the matchup set, and that it leaves the `Battle::Setting` records (0xAA5240) byte-identical
+  to a normal countdown start on every machine; that select/stage/battle play to result with no DESYNC. Fail → the
+  countdown does more setup than start+transit; replicate that too (still the lobby's own calls). RE map to come in
+  `D:\sfxt-re\docs\LOBBY_HOOKS.md` ("SKIP-LOBBY-UI").
+- **Next (separate package).** Multiple simultaneous matches in a room (disjoint machine sets, each machine in one
+  battle System): the RE of whether the one lobby session holds two matchups or each concurrent pair needs its own
+  Endless session (SKIP_LOBBY.md §4). Settled after this package lands.
+- **Files (planned).** `src/sfxt/LobbyCalls.*` (the early start call), `src/sfxt/LobbyHooks.*` / `OnlineLobby.cxx`
+  (fire it when the room's match is ready, in place of waiting on the plate countdown), `src/sfxt/room/RoomBattle.*`
+  (the "matched and room-ready → start now" gate), `OnlineBuild.*` (Community addresses), a `SFXT_SKIP_LOBBY_UI`
+  switch (I11 addition, default off until the two-PC proof); tests `tests/sidecar/*` (the gate), e2e flows (the
+  room reaches select without a lobby countdown). RE addresses in ADDRESSES.md "SKIP-LOBBY-UI".
+- **Not run:** the game (two-PC desync proof is the acceptance test; lab/unit carry bring-up). It does not block or
+  change the beta.
+
 ### After the stable alpha (todos)
 - **WIKI**: the install/play guide and wiki (Windows, Steam Deck, the patch/version lining up, rooms,
   troubleshooting), generated from `docs/guides/` and published automatically (CI to the GitHub wiki of
@@ -1899,7 +1974,7 @@ the game's folder nor the launcher's; the game's own xlive.dll`.
 
 | Id | Package | Deps | Game |
 |---|---|---|---|
-| T3 | Two PCs and the Steam Deck: `scripts/e2e/{Invoke-TestPc.ps1, testpc-agent.ps1}` (TEST_PLAN §7) to `fraccie@192.168.0.189` and `deck@192.168.0.178` (Proton). LAN, then `--relay-only`, then impaired. Replaces `lab/sfxt-testpc.sh` | M3 | yes |
+| T3 | Two PCs and the Steam Deck: `scripts/e2e/{Invoke-TestPc.ps1, testpc-agent.ps1}` (TEST_PLAN §7) to `fraccie@192.168.0.189` and `deck@192.168.0.112` (Proton; address updated 2026-11-15). LAN, then `--relay-only`, then impaired. Replaces `lab/sfxt-testpc.sh` | M3 | yes |
 | INV | Invite join: queue `XN_LIVE_INVITE_ACCEPTED` + answer 5315 with the host's XSESSION_INFO (XLIVE_API §9, ONLINE_FLOW §6); a UI "Join" that skips the menus | M1 | yes |
 | R5 | Retire the forced Versus: Match.cxx forcing hooks, Room.cxx, the `!pair` legacy path in the bridge, SpawnBridge legacy args | M3 | yes (regression) |
 | UI2 | HUD in red, toasts, settings (EMBER_PORT C; the third Ember commit decision) | UI1 | no |

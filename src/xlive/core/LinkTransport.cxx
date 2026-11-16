@@ -11,6 +11,7 @@
 #include <climits>
 #include <cstdlib>
 #include <iterator>
+#include <mutex>
 #include <optional>
 #include <utility>
 
@@ -72,9 +73,27 @@ std::optional<uint16_t> PortFromVariable(const char* name) {
 	return static_cast<uint16_t>(port);
 }
 
+// The sidecar<->xlive barrier (Ports.hxx kPortReadyEventName): wait, once per process, for the sidecar's default-base
+// probe to publish SFXT_BRIDGE_PORT before any read of it, so this DLL never resolves 17000 while the probe is settling
+// on a different base. Only the first caller waits; later reads see the already-signaled event at once. No sidecar (the
+// game's own xlive, a unit test) means no event to open, or an event nobody will set: either way the bounded wait lets
+// boot proceed on the pre-probe default. OpenEventW, not CreateEventW: xlive never owns this event, it only observes it.
+void WaitForPortReady(Log* log) {
+	static std::once_flag once;
+	std::call_once(once, [log] {
+		const HANDLE ready = OpenEventW(SYNCHRONIZE, FALSE, kPortReadyEventName);
+		if (!ready) return;   // no sidecar in this process: nothing to wait for
+		const DWORD r = WaitForSingleObject(ready, kPortReadyWaitMs);
+		if (log && r == WAIT_TIMEOUT)
+			log->Printf("link: SFXT_BRIDGE_PORT not published within %lums; reading it as-is", kPortReadyWaitMs);
+		CloseHandle(ready);
+	});
+}
+
 } // namespace
 
 uint16_t PortBaseFromEnvironment(Log* log) {
+	WaitForPortReady(log);   // the sidecar's probe publishes SFXT_BRIDGE_PORT before we read it (F-probe-1)
 	char value[16];
 	DWORD n = GetEnvironmentVariableA("SFXT_BRIDGE_PORT", value, sizeof value);
 	if (n == 0) return kDefaultBridgePort;

@@ -4,7 +4,8 @@
 // the battle is the netcode side's: the game's online battle with GGPO on its online hooks (SC2), FLOW walking the
 // game's menus underneath. This header is the small interface between the two, and says what each side calls.
 //
-// The UI side (RoomOverlay.cxx) calls Frame while the overlay is open, FrameCurtain while it covers the game's menus.
+// The UI side (RoomOverlay.cxx) calls Frame while the overlay is open, FrameCurtain while it covers the game's menus,
+// and FrameSfxt in place of both for SFXT_SHELL=sfxt.
 // The netcode side (ROOM-BATTLE: Sidecar.cxx, OnlineLobby.cxx, OnlineBattle.cxx; BUILD_PLAN "EMBER-UI" items 1-4):
 //   - every line EmberNet_PollLine returns goes to OnLine first (lobby::OnLine passes them on, so both of the
 //     sidecar's line pumps do already); a line it takes is the room's alone;
@@ -69,5 +70,9 @@ void Frame();
 // One frame of the room board over the game's menus: with no input while they are FLOW's (Curtain), with the player's
 // (`input`, BETA3: the room board open over the game's Endless lobby) as Frame.
 void FrameCurtain(bool input);
+// SFXT-SHELL (I11 SFXT_SHELL=sfxt): one frame of SFxT's own screens (src/sfxt/ui/shell) over the same room and pump;
+// `input` false while the game's menus are FLOW's, as FrameCurtain. The netcode side above is the same whichever shell
+// draws.
+void FrameSfxt(bool input);
 
 } // namespace sfxt::roomlink

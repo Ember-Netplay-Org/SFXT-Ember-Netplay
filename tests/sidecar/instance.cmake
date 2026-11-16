@@ -3,10 +3,12 @@
 set(SFXT_SIDECAR_SRC "${SFXT_ROOT}/src/sfxt")
 sfxt_add_unit_test(NAME SfxtMultiInstancePatch LABELS unit
     SOURCES multi_instance_test.cxx log_stub.cxx "${SFXT_SIDECAR_SRC}/Instance.cxx" "${SFXT_SIDECAR_SRC}/OnlineBuild.cxx"
+    LIBS ws2_32 # Instance.cxx's default-base probe (BindableBase) references winsock
     STD 17 TIMEOUT 15)
 sfxt_add_unit_test(NAME SfxtSidecarInstance LABELS unit
     SOURCES instance_test.cxx log_stub.cxx "${SFXT_SIDECAR_SRC}/Instance.cxx" "${SFXT_SIDECAR_SRC}/OnlineBuild.cxx"
         "${SFXT_SIDECAR_SRC}/EmberNetClient.cxx" "${SFXT_SIDECAR_SRC}/Hitch.cxx" # EmberNet's calls are timed (HITCH)
+    LIBS ws2_32 # the default-base probe test binds a loopback port and runs the real BindableBase against it
     STD 17 TIMEOUT 15)
 # OnlineBuild's rows field by name: a column shift in the positional table fails here.
 sfxt_add_unit_test(NAME SfxtOnlineBuildRows LABELS unit

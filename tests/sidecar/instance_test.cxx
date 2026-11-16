@@ -1,8 +1,12 @@
 // The sidecar's instance environment (BUILD_PLAN I11) and online item rule (D15): the data folder, SFXT_ROOM, the
 // port base, the native bridge's command line (I5), SFXT_BENCH_RANK, and EmberNet with no Ember xlive.dll loaded.
+#include <winsock2.h>
+#include <ws2tcpip.h>
 #include <windows.h>
 
+#include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -43,6 +47,164 @@ void PortBases() {
 	CHECK_EQ(ParsePortBase("17100"), 17100);
 	CHECK_EQ(ParsePortBase("65520"), 65520); // B+15 = 65535, the last one that fits
 	for (const char* bad : {"65521", "1023", "-1", "17000x", "x", "99999999999"}) CHECK_EQ(ParsePortBase(bad), 0);
+}
+
+// The default-base probe (BETA, I4 note), with a fake bind predicate so it needs no OS-reserved ports.
+void PortProbe() {
+	// Explicit set pins the configured base even when the predicate says it is busy.
+	CHECK_EQ(ProbeUsablePortBase(17000, true, [](int) { return false; }), 17000);
+	CHECK_EQ(ProbeUsablePortBase(25000, true, [](int) { return false; }), 25000);
+	// Default base busy at 17000 and 18000, first free at 19000: step 1000 upward.
+	const auto busyBelow19000 = [](int base) { return base >= 19000; };
+	CHECK_EQ(ProbeUsablePortBase(17000, false, busyBelow19000), 19000);
+	// Default base free: returned unchanged, no stepping.
+	CHECK_EQ(ProbeUsablePortBase(17000, false, [](int) { return true; }), 17000);
+	// Nothing in the window binds: fall back to the configured base (the retry/report path handles it as before).
+	CHECK_EQ(ProbeUsablePortBase(17000, false, [](int) { return false; }), 17000);
+	// Window boundary: a candidate whose B+kPortsPerInstance-1 would exceed 65535 is never offered. From a base that
+	// only the out-of-window 65521 would satisfy, the probe gives up (returns the configured base) rather than offer it.
+	CHECK_EQ(ProbeUsablePortBase(65000, false, [](int base) { return base == 65521; }), 65000);
+	// The highest in-window base (65520, B+15 = 65535) is still offered when it binds.
+	CHECK_EQ(ProbeUsablePortBase(65520, false, [](int base) { return base == 65520; }), 65520);
+}
+
+// ResolveConfiguredBase: the one place the SFXT_BRIDGE_PORT rule lives (F-probe-4). Unset/empty/garbage -> default and
+// explicitSet false; a usable value -> itself and explicitSet true.
+void ConfiguredBase() {
+	bool explicitSet = true;
+	_putenv_s("SFXT_BRIDGE_PORT", "");   // getenv "" counts as unset
+	CHECK_EQ(ResolveConfiguredBase(&explicitSet), kDefaultPortBase);
+	CHECK(!explicitSet);
+	_putenv_s("SFXT_BRIDGE_PORT", "25000");
+	explicitSet = false;
+	CHECK_EQ(ResolveConfiguredBase(&explicitSet), 25000);
+	CHECK(explicitSet);
+	_putenv_s("SFXT_BRIDGE_PORT", "nonsense");   // garbage parses to 0 -> default, not explicitly set
+	explicitSet = true;
+	CHECK_EQ(ResolveConfiguredBase(&explicitSet), kDefaultPortBase);
+	CHECK(!explicitSet);
+	_putenv_s("SFXT_BRIDGE_PORT", "");   // leave the environment as the other tests expect
+	CHECK(ResolveConfiguredBase(nullptr) == kDefaultPortBase);   // null explicitSet is allowed
+}
+
+// BindableUdpPort and BindableInstance (F-probe-2): the GGPO/seat sentinels are UDP-only, and a reserved UDP port at
+// B+9 or B+10 must fail the instance probe even when the link base B binds.
+void UdpProbe() {
+	// A free ephemeral UDP port binds.
+	const int free = [] {
+		const SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+		sockaddr_in a{};
+		a.sin_family = AF_INET;
+		a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+		a.sin_port = 0;
+		bind(s, reinterpret_cast<sockaddr*>(&a), sizeof a);
+		int n = sizeof a;
+		getsockname(s, reinterpret_cast<sockaddr*>(&a), &n);
+		const int port = ntohs(a.sin_port);
+		closesocket(s);
+		return port;
+	}();
+	CHECK(BindableUdpPort(free));
+
+	// A UDP socket already on the port makes BindableUdpPort fail.
+	sockaddr_in a{};
+	a.sin_family = AF_INET;
+	a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	a.sin_port = htons(static_cast<uint16_t>(free));
+	const SOCKET udp = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+	CHECK(bind(udp, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0);
+	CHECK(!BindableUdpPort(free));
+
+	// A TCP listener on the port does NOT make BindableUdpPort fail (it is UDP-only): bind a fresh free port's TCP leg
+	// and prove the UDP probe of that same port still succeeds.
+	closesocket(udp);
+	const int udpFree = [] {
+		const SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+		sockaddr_in b{};
+		b.sin_family = AF_INET;
+		b.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+		b.sin_port = 0;
+		bind(s, reinterpret_cast<sockaddr*>(&b), sizeof b);
+		int n = sizeof b;
+		getsockname(s, reinterpret_cast<sockaddr*>(&b), &n);
+		const int port = ntohs(b.sin_port);
+		closesocket(s);
+		return port;
+	}();
+	sockaddr_in t{};
+	t.sin_family = AF_INET;
+	t.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	t.sin_port = htons(static_cast<uint16_t>(udpFree));
+	const SOCKET tcp = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+	CHECK(bind(tcp, reinterpret_cast<sockaddr*>(&t), sizeof t) == 0);
+	CHECK(listen(tcp, 1) == 0);
+	CHECK(BindableUdpPort(udpFree));   // a TCP user on the sentinel does not reject the UDP sentinel
+	closesocket(tcp);
+
+	// BindableInstance: a reserved GGPO-local sentinel (base+9) fails the instance probe though base itself is free.
+	// Pick a base whose link legs and base+10 are free but hold base+9 with a UDP socket.
+	const int base = [] {
+		const SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+		sockaddr_in b{};
+		b.sin_family = AF_INET;
+		b.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+		b.sin_port = 0;
+		bind(s, reinterpret_cast<sockaddr*>(&b), sizeof b);
+		int n = sizeof b;
+		getsockname(s, reinterpret_cast<sockaddr*>(&b), &n);
+		const int port = ntohs(b.sin_port);
+		closesocket(s);
+		return port - kGgpoLocalOffset;   // so base+9 == the (now free) ephemeral port
+	}();
+	if (base >= 1024 && base + kPortsPerInstance - 1 <= 65535) {
+		sockaddr_in g{};
+		g.sin_family = AF_INET;
+		g.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+		g.sin_port = htons(static_cast<uint16_t>(base + kGgpoLocalOffset));
+		const SOCKET hold = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+		if (bind(hold, reinterpret_cast<sockaddr*>(&g), sizeof g) == 0) {
+			CHECK(!BindableInstance(base));   // base+9 is taken: the whole instance is unusable
+			CHECK(BindableUdpPort(base + kGgpoRemoteOffset));   // but base+10 was free
+		}
+		closesocket(hold);
+	}
+}
+
+// The real BindableBase, against actually-bound loopback ports, to prove it tests the same socket types the bridge binds.
+void BindProbe() {
+	// A free ephemeral port binds both legs.
+	const int free = [] {
+		const SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+		sockaddr_in a{};
+		a.sin_family = AF_INET;
+		a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+		a.sin_port = 0;
+		bind(s, reinterpret_cast<sockaddr*>(&a), sizeof a);
+		int n = sizeof a;
+		getsockname(s, reinterpret_cast<sockaddr*>(&a), &n);
+		const int port = ntohs(a.sin_port);
+		closesocket(s);
+		return port;
+	}();
+	CHECK(BindableBase(free));
+
+	sockaddr_in a{};
+	a.sin_family = AF_INET;
+	a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	a.sin_port = htons(static_cast<uint16_t>(free));
+
+	// TCP leg: a listener already on the port makes the probe fail (no SO_REUSEADDR, as the bridge binds).
+	const SOCKET tcp = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+	CHECK(bind(tcp, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0);
+	CHECK(listen(tcp, 1) == 0);
+	CHECK(!BindableBase(free));
+	closesocket(tcp);
+
+	// UDP leg: the TCP listen now succeeds but a socket already on the UDP port makes the probe fail.
+	const SOCKET udp = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+	CHECK(bind(udp, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0);
+	CHECK(!BindableBase(free));
+	closesocket(udp);
 }
 
 void BridgeCommandLines() {
@@ -142,15 +304,22 @@ void RenderingThreadCall() {
 }
 
 int main() {
+	WSADATA wsa;
+	CHECK_EQ(WSAStartup(MAKEWORD(2, 2), &wsa), 0); // the bind probe test (BindProbe) uses loopback sockets
 	RenderingThreadCall();
 	DataDirs();
 	RoomSpecs();
 	PortBases();
+	PortProbe();
+	ConfiguredBase();
+	UdpProbe();
+	BindProbe();
 	BridgeCommandLines();
 	BenchRanks();
 	OnlineItems();
 	Addresses();
 	NoEmberXlive();
+	WSACleanup();
 	std::puts("Sidecar instance passed");
 	return 0;
 }
