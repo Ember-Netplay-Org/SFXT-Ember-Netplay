@@ -89,6 +89,13 @@ std::vector<kit::MenuEntry> BoardRows(const Board& b) {
 	                      seated && lobby && b.selfCompatible);
 	ready.hint = b.selfReady ? "Not ready" : "Ready";
 	rows.push_back(std::move(ready));
+	// The code to share, right after Ready: the short code, or the ticket while the code service has not answered.
+	if (!b.code.empty()) {
+		auto copy = kit::Row("copy", b.code.size() <= ui::kShortCodeMax ? "Copy code" : "Copy ticket",
+		                     "Puts it on the clipboard, to send to the players you want in the room.");
+		copy.hint = "Copy";
+		rows.push_back(std::move(copy));
+	}
 	rows.push_back(kit::Value("delay", "Your input delay", DelayWord(b.selfDelay),
 	                          "Auto, or the frames added to your own inputs. It goes to the room at once, your Ready kept.",
 	                          b.selfIn && !b.selfFights && b.selfCompatible));
@@ -140,9 +147,15 @@ void Shell::BoardScreen(const Model& m, bool input, Effects& out) {
 		if (r.host) title = r.name + "'s room";
 	kit::NoteUserText(title);
 
-	// The hint bar's status: what Ready does, or what the table waits for; never the game lobby's own Ready.
+	// The hint bar's status: a copy just made, what Ready does, or what the table waits for; never the game lobby's own
+	// Ready.
 	std::string status;
-	if (!m.in.seated && !board.hub) status = m.nv.status;
+	if (copiedUntil_ && ImGui::GetTime() >= copiedUntil_) {
+		notice_.clear();
+		copiedUntil_ = 0;
+	}
+	if (!notice_.empty()) status = notice_;
+	else if (!m.in.seated && !board.hub) status = m.nv.status;
 	else if (board.phase == room::Phase::Playing)
 		status = board.selfFights           ? "Your match is on: the game's own screens take it from here."
 		         : board.strip.watchingHere ? "Watching match " + std::to_string(board.strip.id) + " live."
@@ -160,7 +173,12 @@ void Shell::BoardScreen(const Model& m, bool input, Effects& out) {
 	if (!input || Closed(m, a, out) || !m.client) return;
 	if (a.kind == kit::MenuAction::Activate) {
 		if (a.id == "ready" && board.selfIn) m.client->SetReady(!board.selfReady, ember::settings::RoomDelay(p));
-		else if (a.id == "options") menu_.navigation.Push(kRoomOptions);
+		else if (a.id == "copy" && !board.code.empty()) {
+			ImGui::SetClipboardText(board.code.c_str());
+			notice_ = board.code.size() <= ui::kShortCodeMax ? "Code copied: send it to the players you want in the room."
+			                                                  : "Ticket copied: send it to the players you want in the room.";
+			copiedUntil_ = ImGui::GetTime() + 3;
+		} else if (a.id == "options") menu_.navigation.Push(kRoomOptions);
 		else if (a.id == "leave") Lifecycle(m, {ui::NativeAction::Kind::Leave}, out);
 	} else if (a.kind == kit::MenuAction::Adjust) {
 		if (a.id == "delay") {

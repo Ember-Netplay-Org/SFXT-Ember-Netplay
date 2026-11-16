@@ -12,6 +12,10 @@ use crate::short::client;
 const DEFAULT_SERVICE: &str = "https://ember.fraccie.be/sfxt/v1/";
 const SERVICE_OVERRIDE: &str = "SFXT_ROOMS_SERVICE";
 pub const REFRESH: Duration = Duration::from_secs(30);
+/// The largest `capacity` the deployed service accepts (server/sfxt-rooms `validate`: 2..=4). The native room
+/// seats MAX_MEMBERS (6, D9); until the deployed service is updated to take 6, a native host announces this
+/// and counts a room with this many members as having no open seat.
+pub const LISTED_CAPACITY: usize = 4;
 
 fn service() -> String {
     std::env::var(SERVICE_OVERRIDE).unwrap_or_else(|_| DEFAULT_SERVICE.to_owned())
@@ -42,7 +46,23 @@ pub async fn post_room(code: &str, token: &str, about: &str, players: usize, cap
         .body(body.to_string())
         .send()
         .await;
-    sent.is_ok_and(|response| response.status().is_success())
+    // A refused or failed announce is said once per outcome change, so a room that silently never lists cannot
+    // happen again (the 400 for capacity 6 went unreported for every native room).
+    static LAST: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+    let outcome = match &sent {
+        Ok(response) if response.status().is_success() => None,
+        Ok(response) => Some(format!("room list: announce refused: {}", response.status())),
+        Err(e) => Some(format!("room list: announce failed: {e}")),
+    };
+    if let Ok(mut last) = LAST.lock() {
+        if *last != outcome {
+            if let Some(line) = &outcome {
+                eprintln!("{line}");
+            }
+            *last = outcome.clone();
+        }
+    }
+    outcome.is_none()
 }
 
 pub async fn delete(code: &str, token: &str) {
@@ -53,11 +73,17 @@ pub async fn delete(code: &str, token: &str) {
 
 /// The list as "ROOM <code> <players>/<capacity> <age> <version> <name>" lines.
 pub async fn list() -> Option<Vec<String>> {
-    let response = client()?.get(format!("{}rooms", service())).send().await.ok()?;
+    let Some(c) = client() else { eprintln!("room list: no http client (tls build failed)"); return None };
+    let response = match c.get(format!("{}rooms", service())).send().await {
+        Ok(r) => r,
+        Err(e) => { eprintln!("room list: request failed: {e}"); return None }
+    };
     if !response.status().is_success() {
+        eprintln!("room list: service answered {}", response.status());
         return None;
     }
-    let list: serde_json::Value = serde_json::from_slice(&response.bytes().await.ok()?).ok()?;
+    let bytes = response.bytes().await.ok()?;
+    let list: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
     Some(list["rooms"].as_array()?.iter().filter_map(line).collect())
 }
 

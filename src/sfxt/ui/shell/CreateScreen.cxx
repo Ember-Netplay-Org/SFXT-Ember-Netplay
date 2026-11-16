@@ -69,7 +69,8 @@ void Shell::CreateScreen(const Model& m, bool input, Effects& out) {
 	const std::size_t before = out.size();
 	Lifecycle(m, {ui::NativeAction::Kind::Host}, out);
 	if (out.size() == before) return;
-	// The room exists from here (Online::Lifecycle opened the host's side); RoomLink lists it once the bridge seats it.
+	// The room exists from here (Online::Lifecycle opened the host's side); listed at once, RoomLink says the bridge's
+	// `!public` words once the bridge seats this host.
 	if (room::Client* c = m.online.Client(); c && c->IsHost()) {
 		c->SetRules(rules);
 		c->SetListed(wantPublic_);

@@ -410,6 +410,19 @@ std::vector<room::Event> Online::TakeEvents() {
 	return events;
 }
 
+std::optional<std::string> Online::TakePublicListing(const native::Inputs& in) {
+	const room::Client* c = Client();
+	const room::State* s = c ? c->Room() : nullptr;
+	const bool wants = s && s->listed && c->IsHost() && in.seated;
+	// Reset the edge on a new room (rooms_ advanced since we last spoke) so a freshly created public room re-sends.
+	if (publicEpoch_ != rooms_) { publicEpoch_ = rooms_; publicListed_ = false; }
+	if (wants == publicListed_) return std::nullopt;
+	publicListed_ = wants;
+	// Unlist exactly once on the first seated frame too (matches the old `wants || in.seated` guard).
+	if (!wants && !in.seated) return std::nullopt;
+	return wants ? in.version + " " + preferences_.displayName : std::string();
+}
+
 const sf4e::ui::ShellView& Online::View(const native::Inputs& in) {
 	auto& v = view_;
 	const ui::NativeRoomView life = lifecycle_.View(in);
