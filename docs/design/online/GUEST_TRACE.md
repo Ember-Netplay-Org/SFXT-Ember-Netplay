@@ -203,8 +203,8 @@ controller, or a virtual XInput pad such as ViGEm, on pad 0.
 | U1 (guest call order, SearchEx proc and filters, join Create flags) | **open** | Only the shared prefix is known (§3.1-3.2). Rerun with a working menu; `xtrace.js` already decodes SearchEx and completes its results. |
 | U2 (`XUserSetContext` per Endless/Scramble option) | **open** | Boot contexts only: `0x8001=0`, `0=1`, `1=1`, `0=0`, and after the menu `0=1`. |
 | U3 (cursor paths, tab key, back mask, default rows) | **partly** | Main menu rows on this build: Arcade, Versus, **LIVE Battle** (row 2, as ONLINE_FLOW), Training, Challenge, Customize, Player Data, Options, Store, LIVE, Quit (`shots/f1-02.png`). Default cursor: Arcade. The title needs Start (0x4000) within a few seconds of `Title Transit Cancel`. The paths inside LIVE Battle are not reached. |
-| U7 (Scramble 4-human 2v2, Form Team) | **open** | |
-| U8 (Endless queue rule) | **open** | |
+| U7 (Scramble 4-human 2v2, Form Team) | **settled elsewhere** (2026-11-10) | Static RE (BUILD_PLAN U7, package 2V2): Form Team is the lobby model's team request (ch05 msg 8/9); 2v2 is the Endless lobby's team battle, not Scramble. |
+| U8 (Endless queue rule) | **settled elsewhere** (2026-11-10) | Static RE (BUILD_PLAN U8): C 0xBAD270 pairs the first two units in queue order; the loser goes to the back (0xA9A790). |
 | U9 (rejoin within 45 s) | **open** | |
 | U15 (shots on D3D9) | **answered for one PC** | `PrintWindow(…, PW_RENDERFULLCONTENT)` gives the full game frame with no focus (every shot in the run folders). |
 

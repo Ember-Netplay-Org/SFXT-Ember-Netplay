@@ -1,5 +1,13 @@
 # SFxT room: pick in the room, play the match
 
+**Superseded (2026-11-08, owner; banner added 2026-11-15).** This is the forced-local-Versus
+design: the room picked the teams and Ember started a local Versus match with them on every PC.
+It was built, desynced across machines with identical inputs, and needed a workaround for every
+native behaviour; `SFXT_ONLINE.md` replaced it with the game's native online flow, and
+`online/PIVOT_SF4_STYLE.md` records the decision. Kept as history: the fingerprint idea,
+winner-stays line and bridge star live on in the native design (BUILD_PLAN I12). The remaining
+forced-Versus code is removed by package R5 (BUILD_PLAN Wave 6).
+
 Status: design, 2026-10-23. Nothing below is implemented or tested in the game.
 RE references: `D:\sfxt-re\docs\FINDINGS.md`, section "Match setup".
 

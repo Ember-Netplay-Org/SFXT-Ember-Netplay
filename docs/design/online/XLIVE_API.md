@@ -211,7 +211,7 @@ Callers:
 | 5264 | `XUserAreUsersFriends` | I (BETA3: 0, `*pfResult` TRUE when every XUID is another member of the room; overlapped completes at once) | As a signed-in LIVE user answers; Beta 1/2 answered `0x4DD` (not logged on), as the stub. |
 | 5314 | `XUserMuteListQuery` | I (BETA3: 0, `*pfOnMuteList` FALSE written) | Nobody is muted. |
 | 5312 | `XFriendsCreateEnumerator` | I (§10b) | Handle −1 and 0, as the stub; XEnumerate(−1) then answers 18. Friend lists are empty. |
-| 5315 | `XInviteGetAcceptedInfo(u, XINVITE_INFO*)` | **S** now (forward = `1`, failure). **I later**: an Ember room join can arrive as an invite (section 9). | `0x5D0CA0` (C:`0x5D07C0`) needs a return of 0, `dwTitleID == 0x43430FA5` and `hostInfo`. |
+| 5315 | `XInviteGetAcceptedInfo(u, XINVITE_INFO*)` | **I** (HOOKS, 2026-11-10; was S): answers the room invite `EmberNet_AcceptRoomInvite` queued (the room host's cached session, §9.1, BUILD_PLAN I6) with 0 until the next accept, the host's SESSION_DEL of that session, or a new seat or link; else `1` as before (`core/Invite.cxx`). | `0x5D0CA0` (C:`0x5D07C0`) needs a return of 0, `dwTitleID == 0x43430FA5` and `hostInfo`. |
 | 5331 | `XUserReadProfileSettings` | I (§10b) | Region 0x10040005 reads as 0 under the stub, under XLLN (file missing) and under Ember (the id with a zero int32). Region is then property 0x10000002 = table miss = 0, on every peer. |
 | 5377 | `XUserFindUsers` | **S**: return `ERROR_FUNCTION_FAILED` and clean 0x1C (7 args). | Called from `0x7A8320` (ranking names). The compat stub corrupts the stack. |
 
@@ -491,7 +491,7 @@ host said `lobby open` (I8), from its pad hook:
 | 5216 | XShowKeyboardUI | I | |
 | 5275 | XShowFriendsUI | I | |
 | 5206 | XShowMessagesUI | I | |
-| 5315 | XInviteGetAcceptedInfo | S → I | §9 |
+| 5315 | XInviteGetAcceptedInfo | I (HOOKS, 2026-11-10; was S) | §9 |
 | 5278 | XUserWriteAchievements | I | |
 | 5280 | XUserCreateAchievementEnumerator | I | |
 | 5345 | XStorageDownloadToMemory | S | Complete with `dwExtendedError = 0x8015C004` (XONLINE_E_STORAGE_FILE_NOT_FOUND) and `InternalLow = ERROR_FUNCTION_FAILED`. The game expects that value (`0x7ACA70` checks `== 0x8015C004`, C 0x7AC200 too; any other error aborts the invite join with ID_DLG_NOB_0005, LOBBY_HOOKS §9); XLLN failed the same way (sftk.xoc and validation.dat missing, log l.354/670) and online worked. |
@@ -570,7 +570,7 @@ host said `lobby open` (I8), from its pad hook:
 | 5284 | XUserCreateStatsEnumeratorByRank | I | |
 
 Totals: **F 44** (one of them, XEnumerate, routed by handle), **I 58** (XCloseHandle
-routed), **S 11** (5315 is counted as S for now). 113 in all.
+routed), **S 11** (5315 counted as S here; it became I with HOOKS, 2026-11-10). 113 in all.
 
 Since AUDIO (2026-11-09): **F 41**, **I 61**, **S 11**. The three content ordinals moved from F to I (§10a), so the .def
 had 40 forwarders (XEnumerate was routed in code).
