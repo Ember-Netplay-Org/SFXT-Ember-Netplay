@@ -16,4 +16,13 @@ constexpr uint32_t kMaxPortBase = 65536 - kPortsPerInstance;   // 65520
 
 constexpr bool UsablePortBase(unsigned long base) { return base >= kMinPortBase && base <= kMaxPortBase; }
 
+// The sidecar<->xlive barrier that orders the sidecar's default-base probe write before this DLL reads SFXT_BRIDGE_PORT
+// (the probe runs on a detached sidecar thread; without this xlive could dial 17000 while the probe is resolving a
+// different base). D24 keeps this DLL free of any sidecar import, so the two agree on this Win32 named-event name by a
+// hand-kept copy, like the SFXT_BRIDGE_PORT window above. The sidecar's copy is src/sfxt/Instance.hxx
+// (kPortReadyEventName); change both together. kPortReadyWaitMs bounds the wait so a run with no sidecar (the probe
+// never signals, e.g. the game's own xlive or a unit test) still proceeds, just with the pre-probe default.
+constexpr wchar_t kPortReadyEventName[] = L"Local\\SfxtBridgePortReady";
+constexpr unsigned long kPortReadyWaitMs = 5000;
+
 } // namespace xlive

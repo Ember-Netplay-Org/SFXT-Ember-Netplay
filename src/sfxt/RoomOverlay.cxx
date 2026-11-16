@@ -14,6 +14,8 @@
 #include <windows.h>
 #include <xinput.h>
 #include <algorithm>
+#include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <memory>
 #include <utility>
@@ -72,6 +74,18 @@ void FeedPad() {
     sf4e::ui::SetMenuGlyphs(held && XInputButtons() ? sf4e::input::PadXInput : sf4e::input::PadKeyboard, sf4e::input::MenuButtons{});
 }
 
+// I11 SFXT_SHELL (SFXT-SHELL): which interface the overlay draws on the V2 kit. `sfxt` is SFxT's own screens
+// (src/sfxt/ui/shell); anything else SF4 Ember's shell, the default until parity.
+bool SfxtShellWanted() {
+    static const bool wanted = [] {
+        const char* shell = getenv("SFXT_SHELL");
+        const bool on = shell && !strcmp(shell, "sfxt");
+        if (on) Log("room: SFXT_SHELL=sfxt: SFxT's own screens draw the room");
+        return on;
+    }();
+    return wanted;
+}
+
 }
 
 void Prepare(IDirect3DDevice9* device, float height) {
@@ -93,14 +107,19 @@ std::vector<ui::Action> Draw(const ui::RoomView& view, const std::vector<std::st
     return g_screen.Draw(view, ui::DefaultRoster(), stages);
 }
 
-void DrawNative() { roomlink::Frame(); }
+void DrawNative() {
+    if (SfxtShellWanted()) roomlink::FrameSfxt(true);
+    else roomlink::Frame();
+}
 
 // A curtain is opaque: the game's online menus under it (the Endless lobby, its select) never show through Ember's
 // translucent panels. With `input` it is the room board open over the lobby (ui/Cursor.hxx EmberScreens).
 void DrawCurtain(bool input) {
     const ImGuiIO& io = ImGui::GetIO();
     ImGui::GetBackgroundDrawList()->AddRectFilled({0, 0}, io.DisplaySize, IM_COL32(16, 10, 10, 255));
-    roomlink::FrameCurtain(input);
+    // SFxT's board stays up while FLOW walks (the handoff is a board state, ROOM_CONNECT_UX §5.3.6).
+    if (SfxtShellWanted()) roomlink::FrameSfxt(input);
+    else roomlink::FrameCurtain(input);
     // BETA4: the game's select and versus under the curtain (the Endless lobby's subtree off its lobby screen): its
     // music plays, its screens do not show, so the curtain says where the game is, and whom its select waits for.
     if (!input && lobby::InEndless() && !lobby::OnLobbyScreen()) {

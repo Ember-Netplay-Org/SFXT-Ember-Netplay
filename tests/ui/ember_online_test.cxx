@@ -572,12 +572,13 @@ void PublicJoinAndCreate() {
 	// Another version's room is refused as locked.
 	online.Carry(Public(np::tournament::Command::Op::RoomTicket, "BBB", 9), home);
 	CHECK_EQ(online.View(home).publicRooms.failure, std::string("room_locked"));
-	// Creating a public room: host, and list it once seated.
+	// Creating a public room: host, and the room is listed at once (RoomLink says the bridge's `!public` words once the
+	// bridge seats this host); seated, it stays listed.
 	online.Carry(Public(np::tournament::Command::Op::RoomCreate, {}, 10), home);
 	CHECK_EQ(online.View(home).publicRooms.admission.invitation, std::string(ember::kCreatePublic));
 	fx = online.Carry(Command(np::CommandKind::JoinInvite, ember::kCreatePublic), home);
 	CHECK(fx.size() == 1 && fx[0].kind == Effect::Kind::Host);
-	CHECK(!online.Client()->Room()->listed);
+	CHECK(online.Client()->Room()->listed);
 	online.Pump(40, Bridge(0, {"FRaccie"}));
 	CHECK(online.Client()->Room()->listed);
 }

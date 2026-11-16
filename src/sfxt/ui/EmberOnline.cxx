@@ -39,11 +39,13 @@ bool Offered(const int (&values)[4], int value) { return std::find(std::begin(va
 // (PlayerPreferences::roomDelayPolicy, Own unless the player chose Shared), so each player's delay row counts.
 room::Rules HostRules(const E::Rules& table, const room::Rules& current, E::DelayPolicy policy) {
 	room::Rules r = RoomRules(table, current);
-	r.delay = policy == E::DelayPolicy::Shared ? room::DelayPolicy::Shared : room::DelayPolicy::Own;
+	r.delay = DelayPolicyOf(policy);
 	return r;
 }
 
 } // namespace
+
+room::DelayPolicy DelayPolicyOf(E::DelayPolicy policy) { return policy == E::DelayPolicy::Shared ? room::DelayPolicy::Shared : room::DelayPolicy::Own; }
 
 E::Rules TableRules(const room::Rules& rules) {
 	E::Rules t;
@@ -358,10 +360,6 @@ void Online::Pump(std::uint32_t nowMs, const native::Inputs& in) {
 		lobbyWaiting_.clear();
 		lobbyProblem_.clear();
 	}
-	if (listWhenSeated_ && in.seated && client_->IsHost()) {
-		listWhenSeated_ = false;
-		client_->SetListed(true);
-	}
 }
 
 bool Online::LobbyReady(const room::State& s, std::uint32_t nowMs) {
@@ -553,7 +551,10 @@ void Online::ApplyDelay(int selected) {
 	} else return;
 	Changed();
 	if (!client_) return;
-	// The room refuses a fighter's change while it plays (RoomModel.cxx SetReady); the next Ready carries it then.
+	// The room refuses a fighter's change while it plays (RoomModel.cxx SetReady); the next Ready carries it then. Seated
+	// members only, on purpose: in this shell a member in the line or watching carries its choice on its Ready once
+	// seated. (SFxT's own shell sends it for any member not fighting, shell::Model::DelayMember; this one keeps its
+	// behaviour until the glue goes.)
 	if (const room::State* s = client_->Room())
 		if (const room::Member* me = s->Find(client_->Self()); me && s->SeatOf(me->id) >= 0)
 			client_->SetReady(me->ready, settings::RoomDelay(preferences_));
@@ -573,48 +574,32 @@ std::vector<native::Effect> Online::Carry(const ShellAction& a, const native::In
 		return out; // the game's own, or Ember's services: nothing SFxT's room does
 	using K = net::CommandKind;
 	switch (a.command.kind) {
+	// Host, join and leave are the native room's lifecycle (Lifecycle: it opens or ends this machine's side of the room);
+	// the shell's own extras go around it.
 	case K::HostRoom: {
 		preferences_ = a.preferences;
 		Changed();
-		const native::Effect e = lifecycle_.Apply({ui::NativeAction::Kind::Host}, in);
-		if (e.kind == native::Effect::Kind::Host) {
-			Open(native::Origin::Host, in);
+		const native::Effect e = Lifecycle({ui::NativeAction::Kind::Host}, in);
+		if (e.kind == native::Effect::Kind::Host)
 			client_->SetRules(HostRules(a.preferences.tableRules, client_->Room() ? client_->Room()->rules : room::Rules{}, a.preferences.roomDelayPolicy));
-		}
 		effect(e);
 		return out;
 	}
 	case K::JoinInvite: {
 		if (a.command.invitation == kCreatePublic) {
-			const native::Effect e = lifecycle_.Apply({ui::NativeAction::Kind::Host}, in);
+			const native::Effect e = Lifecycle({ui::NativeAction::Kind::Host}, in);
 			if (e.kind == native::Effect::Kind::Host) {
-				Open(native::Origin::Host, in);
 				client_->SetRules(HostRules(a.preferences.publicTableRules, room::Rules{}, a.preferences.roomDelayPolicy));
-				listWhenSeated_ = true;
+				// Listed at once: RoomLink says the bridge's `!public` words once the bridge seats this host.
+				client_->SetListed(true);
 			}
 			effect(e);
 			return out;
 		}
-		ui::NativeAction join{ui::NativeAction::Kind::Join, a.command.invitation};
-		const native::Effect e = lifecycle_.Apply(join, in);
-		if (e.kind == native::Effect::Kind::Join) {
-			Open(native::Origin::Join, in);
-			// The code as the room took it (NativeRoom trims it), for Join next time.
-			if (e.text.size() <= settings::kMaxRoomCode && e.text != lastCode_) {
-				lastCode_ = e.text;
-				Changed();
-			}
-		}
-		effect(e);
+		effect(Lifecycle({ui::NativeAction::Kind::Join, a.command.invitation}, in));
 		return out;
 	}
-	case K::LeaveRoom: {
-		const native::Effect e = lifecycle_.Apply({ui::NativeAction::Kind::Leave}, in);
-		if (e.kind == native::Effect::Kind::Leave) client_.reset();
-		listWhenSeated_ = false;
-		effect(e);
-		return out;
-	}
+	case K::LeaveRoom: effect(Lifecycle({ui::NativeAction::Kind::Leave}, in)); return out;
 	case K::Ready:
 	case K::Rematch:
 		// Ready carries the player's delay choice (Settings, or the room's delay row): Auto, or its frames.
@@ -625,6 +610,25 @@ std::vector<native::Effect> Online::Carry(const ShellAction& a, const native::In
 	case K::SavePreferences: preferences_ = a.preferences; Changed(); return out;
 	default: return out;
 	}
+}
+
+native::Effect Online::Lifecycle(const ui::NativeAction& action, const native::Inputs& in) {
+	const native::Effect e = lifecycle_.Apply(action, in);
+	switch (e.kind) {
+	case native::Effect::Kind::Host: Open(native::Origin::Host, in); break;
+	case native::Effect::Kind::Join:
+		Open(native::Origin::Join, in);
+		// The code as the room took it (NativeRoom trims it), for Join next time.
+		if (e.text.size() <= settings::kMaxRoomCode && e.text != lastCode_) {
+			lastCode_ = e.text;
+			Changed();
+		}
+		break;
+	case native::Effect::Kind::Leave: client_.reset(); break;
+	case native::Effect::Kind::List: listPending_ = true; break;
+	default: break;
+	}
+	return e;
 }
 
 std::vector<native::Effect> Online::Frame(sf4e::ui::ApplicationShell& shell, const native::Inputs& in) {
