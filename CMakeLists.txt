@@ -5,7 +5,7 @@
 # checkout> so vcpkg installs this vcpkg.json (Ember's packages and Sentry's); scripts/build.ps1 does.
 set(SFXT_VERSION "1.0.0")
 # The beta until 1.0.0 is stable: beta.<n>, one up for each bugfix release (shown as "Beta <n>"); empty for a stable.
-set(SFXT_PRERELEASE "beta.10")
+set(SFXT_PRERELEASE "beta.12")
 
 # The version, for the log, the crash reports' release and the package names. A nightly build appends a suffix
 # (scripts/build.ps1 -VersionSuffix -nightly.<date>.<commit>); version.txt holds the whole of it for the scripts.

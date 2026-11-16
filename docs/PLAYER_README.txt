@@ -35,15 +35,18 @@ icon and pictures. linux/LINUX.md has the details and the manual steps.
 PLAY
 ----
 Start "SFxT Ember Netplay" (the launcher), with Steam running; it starts the game. Starting the game from Steam starts
-it without Ember. F10 opens and closes the room screen.
+it without Ember. The main menu's online item opens Ember's screens; F10 opens and closes them anywhere.
 
-  Host a room          - your room's code goes on screen; "Copy code" puts it on your clipboard. Send it to the
-                         players you want to play. A host can list the room publicly.
-  Browse rooms         - the public rooms; pick one to join.
-  Paste code and join  - copy a host's code, then press this.
-  Ready                - pick your team (point and partner, costume, colour), then Ready. The first two in line
-                         play: when both are ready, the match starts by itself. The winner stays and plays the
-                         next in line; the loser goes to the back. While you wait, you can change your team.
+Under "Online play":
+  Create        - opens a room and shows its code. Send the code to the players you want; a room can also be
+                  listed publicly. Rooms hold up to four players; others can watch.
+  Join          - type or paste a host's code. The last room you joined is offered again.
+  Public rooms  - the open rooms; pick one to join.
+
+In the room: the game's own online lobby opens by itself, and the room board shows who is in and whose turn it is.
+Press Ready when you want to play. 1v1 rooms run a line: the first two play, the winner stays, the loser goes to the
+back. 2v2 rooms play four humans as the game's team battle. You pick your characters on the game's own select screen,
+each player their own side. Your input delay is in Settings; a change applies at the next Ready.
 
 A test build plays online for 7 days after it was built; then get the latest one from
     https://github.com/FRaccie/SFXT-Ember/releases

@@ -1,11 +1,14 @@
 // This game instance: data folder, the two boot patches (D5, the save user) and the boot room (I11).
 #include "Instance.hxx"
 
+#include <winsock2.h>
+#include <ws2tcpip.h>
 #include <windows.h>
 
 #include <cerrno>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 
 #include "Sfxt.hxx"
 
@@ -117,6 +120,72 @@ int ParsePortBase(const char* text) {
 	return static_cast<int>(base);
 }
 
+bool BindableBase(int base) {
+	// The same pair the bridge's link server binds (rust/sfxt-bridge LinkServer::bind): a TCP listen and a UDP bind on
+	// 127.0.0.1:base, no SO_REUSEADDR (the bridge sets none, so the probe sees the same AddrInUse it would). Winsock must
+	// be up already (the caller's Winsock(), off the loader lock); we do not WSAStartup here.
+	sockaddr_in addr{};
+	addr.sin_family = AF_INET;
+	addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	addr.sin_port = htons(static_cast<uint16_t>(base));
+	bool ok = false;
+	const SOCKET tcp = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+	if (tcp != INVALID_SOCKET) {
+		if (bind(tcp, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0 && listen(tcp, 1) == 0) {
+			const SOCKET udp = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+			if (udp != INVALID_SOCKET) {
+				ok = bind(udp, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0;
+				closesocket(udp);
+			}
+		}
+		closesocket(tcp);
+	}
+	return ok;
+}
+
+bool BindableUdpPort(int port) {
+	// One UDP bind on 127.0.0.1:port, no SO_REUSEADDR (as the bridge's bind_udp). The GGPO/seat ports have no TCP leg, so
+	// unlike BindableBase this never opens a listener: a benign TCP user on the sentinel must not reject the base.
+	sockaddr_in addr{};
+	addr.sin_family = AF_INET;
+	addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	addr.sin_port = htons(static_cast<uint16_t>(port));
+	const SOCKET udp = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+	if (udp == INVALID_SOCKET) return false;
+	const bool ok = bind(udp, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0;
+	closesocket(udp);
+	return ok;
+}
+
+bool BindableInstance(int base) {
+	// The whole footprint an instance needs, not just the link: a base whose B binds but whose B+9/B+10 fall in an
+	// OS-reserved range would pass the link test yet fail the bridge's GGPO/seat binds later (F-probe-2). B+9 and B+10
+	// are UDP-only, so they go through BindableUdpPort.
+	return BindableBase(base) && BindableUdpPort(base + kGgpoLocalOffset) && BindableUdpPort(base + kGgpoRemoteOffset);
+}
+
+bool BridgePortWasSet() {
+	const char* text = getenv("SFXT_BRIDGE_PORT");
+	// Set but garbage (ParsePortBase 0) is treated as unset/default, so it is still probed.
+	return text && *text && ParsePortBase(text) != 0;
+}
+
+int ResolveConfiguredBase(bool* explicitSet) {
+	// The one place the SFXT_BRIDGE_PORT rule lives: unset or garbage -> the default, a usable value -> itself, and
+	// whether it was explicitly set (so it pins B unprobed). PortBase() and the sidecar's probe both derive from this.
+	const char* text = getenv("SFXT_BRIDGE_PORT");
+	if (explicitSet) *explicitSet = text && *text && ParsePortBase(text) != 0;
+	const int parsed = ParsePortBase(text);
+	return parsed ? parsed : kDefaultPortBase;
+}
+
+int ProbeUsablePortBase(int configured, bool explicitSet, const std::function<bool(int)>& bindable) {
+	if (explicitSet) return configured; // an explicit SFXT_BRIDGE_PORT pins B (I4)
+	for (int base = configured; base >= 1024 && base + kPortsPerInstance - 1 <= 65535; base += kPortBaseProbeStep)
+		if (bindable(base)) return base;
+	return configured; // nothing in the window binds: leave the default for the Create-time retry / bridge report
+}
+
 int ParseBenchRank(const char* text) {
 	if (!text || !*text) return 0;
 	char* end = nullptr;
@@ -186,12 +255,15 @@ void Apply(const OnlineBuild& build) {
 
 int PortBase() {
 	static const int base = [] {
+		bool explicitSet = false;
+		const int resolved = ResolveConfiguredBase(&explicitSet);
+		// Resolved is the default when the value was unset, empty or garbage; only a set non-empty garbage value is worth
+		// a line (ParsePortBase 0), as the pre-fold code logged. Unset and empty are the silent default.
 		const char* text = getenv("SFXT_BRIDGE_PORT");
-		const int parsed = ParsePortBase(text);
-		if (parsed) return parsed;
-		Log("sidecar: SFXT_BRIDGE_PORT %s is not a usable port base (1024..%d), using %d", text, 65536 - kPortsPerInstance,
-		    kDefaultPortBase);
-		return kDefaultPortBase;
+		if (!explicitSet && text && *text && ParsePortBase(text) == 0)
+			Log("sidecar: SFXT_BRIDGE_PORT %s is not a usable port base (1024..%d), using %d", text,
+			    65536 - kPortsPerInstance, kDefaultPortBase);
+		return resolved;
 	}();
 	return base;
 }

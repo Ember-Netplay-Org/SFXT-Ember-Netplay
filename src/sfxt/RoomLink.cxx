@@ -10,6 +10,7 @@
 #include "Sfxt.hxx"
 #include "ui/EmberOnline.hxx"
 #include "ui/EmberSettings.hxx"
+#include "ui/shell/SfxtShell.hxx"
 
 #include <ui/ApplicationShell.hxx>
 #include <ui/GameMenu.hxx>
@@ -22,6 +23,7 @@
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <optional>
 
 namespace sfxt::roomlink {
 namespace {
@@ -163,6 +165,11 @@ sf4e::ui::ApplicationShell& Shell() {
 	return shell;
 }
 
+shell::Shell& SfxtShell() {
+	static shell::Shell screens;
+	return screens;
+}
+
 // EmberNet and the bridge this frame, as the native room read them.
 native::Inputs Inputs() {
 	native::Inputs in;
@@ -174,6 +181,7 @@ native::Inputs Inputs() {
 	in.ticket = NetTicket();
 	in.codeNote = NetCodeNote();
 	in.netStatus = NetStatus();
+	in.netFault = native::NetFaultOf(in.netStatus);
 	if (!expiry::OnlineAllowed()) in.blocked = expiry::Reason();
 	else if (!HaveSave()) in.blocked = firststart::kNoSave;
 	in.warning = expiry::Incompatible();
@@ -283,14 +291,9 @@ void PumpLocked(const native::Inputs& in, const LobbyFacts& lobbyFacts) {
 	g_battle.Tick(now);
 	FlushBattle();
 	SaveSettings(room);
-	// A room the host listed (Create's Public): the bridge's `!public` words, once seated.
-	static bool listed;
-	const room::State* s = room.Client() ? room.Client()->Room() : nullptr;
-	const bool wants = s && s->listed && room.Client()->IsHost() && in.seated;
-	if (wants != listed) {
-		listed = wants;
-		if (wants || in.seated) NetPublic(wants ? in.version + " " + room.Preferences().displayName : std::string());
-	}
+	// A room the host listed (Create's Public): the bridge's `!public` words, once per transition, per room (Online keys
+	// this on the room epoch so a re-created public room re-lists; the old function-local static went stale across rooms).
+	if (std::optional<std::string> pub = room.TakePublicListing(in)) NetPublic(*pub);
 }
 
 } // namespace
@@ -395,28 +398,56 @@ std::string SelectStatus(bool waiting) {
 	return "Character select: waiting for " + (names.empty() ? std::string("the other players") : names);
 }
 
-void Frame() {
+namespace {
+
+// One frame of a shell over the room: the facts read before g_lock, then under it the pump and `draw(in, facts)` (the
+// shell's frame, returning its effects). With `input` the effects are carried out after g_lock; without it (the game's
+// menus are FLOW's now) the screens show, take no press, and their effects are dropped.
+template <class Draw> void PumpAndDraw(bool input, Draw draw) {
 	const native::Inputs in = Inputs();
 	const LobbyFacts facts = ReadLobby();
 	std::vector<native::Effect> effects;
 	{
 		std::lock_guard<std::recursive_mutex> hold(g_lock);
 		PumpLocked(in, facts);
-		effects = Room().Frame(Shell(), in);
+		if (!input) sf4e::ui::SetMenuInput({});
+		effects = draw(in, facts);
 	}
-	for (const native::Effect& e : effects) Do(e);
+	if (input)
+		for (const native::Effect& e : effects) Do(e);
 }
 
-void FrameCurtain(bool input) {
-	// Over the game's lobby (input): the room board as the overlay draws it, its presses carried out.
-	if (input) return Frame();
-	const native::Inputs in = Inputs();
-	const LobbyFacts facts = ReadLobby();
-	std::lock_guard<std::recursive_mutex> hold(g_lock);
-	PumpLocked(in, facts);
-	// The game's menus are FLOW's now: Ember's screens show, and take no press.
-	sf4e::ui::SetMenuInput({});
-	Room().Frame(Shell(), in);
+std::vector<native::Effect> DrawEmber(const native::Inputs& in, const LobbyFacts&) { return Room().Frame(Shell(), in); }
+
+} // namespace
+
+void Frame() { PumpAndDraw(true, DrawEmber); }
+
+// Over the game's lobby (input): the room board as the overlay draws it, its presses carried out.
+void FrameCurtain(bool input) { PumpAndDraw(input, DrawEmber); }
+
+namespace {
+
+// The board's flow facts, with g_lock held after PumpLocked: the same the room was just fed (its lobby seats, its
+// status), and the battle glue's.
+shell::StageFacts StageFactsLocked(const LobbyFacts& lobbyFacts, const native::Inputs& in) {
+	shell::StageFacts f;
+	for (int seat = 0; seat < room::kMaxMembers; ++seat) f.inLobby[seat] = g_battle.MemberInLobby(seat);
+	if (in.seated && in.self.seat >= 0 && in.self.seat < room::kMaxMembers) f.inLobby[in.self.seat] = lobbyFacts.onScreen;
+	f.progress = lobbyFacts.progress;
+	f.problem = !lobbyFacts.gaveUp.empty() ? lobbyFacts.gaveUp : g_battleProblem;
+	f.battleLive = g_battle.InBattle();
+	f.closed = Room().ClosedWhy();
+	// formTeam stays None: the pairing's progress is below the presentation layer (LobbyPairing), not read here yet.
+	return f;
+}
+
+} // namespace
+
+void FrameSfxt(bool input) {
+	PumpAndDraw(input, [input](const native::Inputs& in, const LobbyFacts& facts) {
+		return SfxtShell().Frame(Room(), in, StageFactsLocked(facts, in), input);
+	});
 }
 
 } // namespace sfxt::roomlink

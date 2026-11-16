@@ -6,6 +6,7 @@
 #include "EmberNet.h"
 #include "ui/RoomScreen.hxx"
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace sfxt::native {
@@ -19,6 +20,25 @@ constexpr int kRttUnknown = 0xFFFF;
 // e2e hub, which runs outside the game.
 enum class Origin { None, Host, Join, Hub };
 
+// SFXT-SHELL: the failures NetStatus can say, by name, so the screens tell them apart without matching its prose. The
+// sidecar says each in NetFaultWords' words (Sidecar.cxx: SpawnBridge, the bridge's reader, CodeErrorText's joiner
+// lines), and NetFaultOf reads a status back: a status that starts with a fault's words is that fault.
+enum class NetFault { None, NoBridge, OldBridge, BridgePortBusy, UnknownCode, NotACode, CodeBusy, CodeUnreachable };
+constexpr const char* NetFaultWords(NetFault fault) {
+	switch (fault) {
+	case NetFault::None: break;
+	case NetFault::NoBridge: return "bridge.exe not found";
+	case NetFault::OldBridge: return "bridge too old for the native room";
+	case NetFault::BridgePortBusy: return "the netplay bridge could not take its port (something else is using it); try again";
+	case NetFault::UnknownCode: return "no room with that code";
+	case NetFault::NotACode: return "that is not a room code";
+	case NetFault::CodeBusy: return "the room code service is busy, try again in a minute";
+	case NetFault::CodeUnreachable: return "the room code service cannot be reached";
+	}
+	return "";
+}
+NetFault NetFaultOf(std::string_view status);
+
 // What the sidecar knows this frame.
 struct Inputs {
 	bool seated = false;              // EmberNet_Self
@@ -27,6 +47,7 @@ struct Inputs {
 	std::string ticket;               // NetTicket: the host's room code once stored, else its ticket
 	std::string codeNote;             // NetCodeNote: why a host's ticket is not a code yet, "" otherwise
 	std::string netStatus;            // NetStatus
+	NetFault netFault = NetFault::None; // NetFaultOf(netStatus)
 	std::string blocked;              // why rooms may not be made or joined now (expiry), "" when they may
 	std::string warning;              // our server no longer serves this build (it still tries)
 	std::vector<ui::ListedRoom> rooms; // the public list (ListedRoomsNow)

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstring>
+#include <initializer_list>
 #include <utility>
 
 namespace sfxt::native {
@@ -40,12 +41,42 @@ std::string NameOf(const EmberNetMember& m) {
 
 bool SameSeat(const EmberNetMember& a, int seat, int gen) { return a.seat == seat && a.gen == gen; }
 
+// NetFaultOf keys a status back to its fault by prefix (NativeRoom.hxx: "a status that starts with a fault's words is
+// that fault"), so the mapping is sound only while every NetFaultWords value is non-empty and no value is a leading
+// prefix of another -- otherwise an edit to one string would silently steer a status to the wrong fault or to None, in
+// every TU that round-trips through the sidecar's status. These checks hold that invariant at build time, next to the
+// words, so a careless edit breaks the build instead of a match. (A NetFault carried alongside the status would remove
+// the parse entirely; this keeps the current string wire and the frozen Inputs::netStatus field.)
+constexpr bool IsPrefixOf(std::string_view a, std::string_view b) {
+	return a.size() <= b.size() && b.substr(0, a.size()) == a;
+}
+constexpr bool NetFaultWordsAreUnambiguous() {
+	constexpr NetFault kFaults[] = {NetFault::NoBridge, NetFault::OldBridge, NetFault::BridgePortBusy, NetFault::UnknownCode,
+	                                NetFault::NotACode, NetFault::CodeBusy, NetFault::CodeUnreachable};
+	for (NetFault a : kFaults) {
+		const std::string_view wa = NetFaultWords(a);
+		if (wa.empty()) return false; // an empty words string would match every status
+		for (NetFault b : kFaults)
+			if (a != b && IsPrefixOf(NetFaultWords(a), NetFaultWords(b))) return false; // a shadows b in the loop
+	}
+	return true;
+}
+static_assert(NetFaultWordsAreUnambiguous(),
+              "NetFaultWords: each value must be non-empty and no value a prefix of another, or NetFaultOf misclassifies");
+
 } // namespace
 
 ui::PingBand PingOf(const EmberNetMember& member, bool self) {
 	if (self || !member.up) return ui::PingBand::None;
 	if (member.rttMs < 0 || member.rttMs >= kRttUnknown) return ui::PingBand::Measuring;
 	return member.rttMs < 80 ? ui::PingBand::Good : member.rttMs < 150 ? ui::PingBand::Fair : ui::PingBand::Poor;
+}
+
+NetFault NetFaultOf(std::string_view status) {
+	for (NetFault fault : {NetFault::NoBridge, NetFault::OldBridge, NetFault::BridgePortBusy, NetFault::UnknownCode, NetFault::NotACode,
+	                       NetFault::CodeBusy, NetFault::CodeUnreachable})
+		if (status.rfind(NetFaultWords(fault), 0) == 0) return fault;
+	return NetFault::None;
 }
 
 Room::Room(Origin boot, std::string bootCode) : origin_(boot), code_(boot == Origin::Join ? std::move(bootCode) : std::string()) {}

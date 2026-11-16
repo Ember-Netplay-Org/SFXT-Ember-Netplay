@@ -9,6 +9,11 @@ use sfxt_bridge::{hub, legacy, local, net, panic};
 async fn main() -> Result<(), Box<dyn Error>> {
     // CR: a panic's dump and its PANIC line for the sidecar (panic.rs); SFXT_CRASH_TEST's bridge kinds.
     panic::install();
+    // Install ring as rustls' process-wide default crypto provider (as SF4 Ember's sf4-net does,
+    // tournament/client.rs). The room-list/short-code HTTP client passes it explicitly, but reqwest/rustls
+    // also reach for the process default on some paths; without it those fail under Proton/Wine (the room
+    // list came back "unavailable" and a public room never registered), while native Windows had a fallback.
+    let _ = rustls::crypto::ring::default_provider().install_default();
     local::accept_ctrl_c();
     panic::self_test(std::env::var("SFXT_CRASH_TEST").ok());
     let args: Vec<String> = std::env::args().skip(1).collect();

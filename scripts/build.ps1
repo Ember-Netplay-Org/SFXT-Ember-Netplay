@@ -75,7 +75,10 @@ try {
 } finally {
     $env:RUSTFLAGS = $rustFlags
 }
+# The sidecar spawns sfxt-bridge.exe from beside itself (the shipped zip lays them side by side). Copy it into
+# out\sfxt\ so a DEV launch from the build tree matches that layout; otherwise a room create reports "bridge not found".
+Copy-Item "$build\bridge\release\sfxt-bridge.exe" "$build\sfxt\sfxt-bridge.exe" -Force
 Write-Host "built $build\sfxt\SfxtSidecar.dll"
 Write-Host "built $build\sfxt\SfxtLauncher.exe"
 Write-Host "built $build\sfxt\xlive.dll"
-Write-Host "built $build\bridge\release\sfxt-bridge.exe"
+Write-Host "built $build\bridge\release\sfxt-bridge.exe (copied to $build\sfxt\sfxt-bridge.exe)"
