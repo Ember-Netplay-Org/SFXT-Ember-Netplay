@@ -73,6 +73,9 @@ private:
 	std::string joinDraft_;
 	// What the native room said when an action did nothing ("Copy a room code first"), until the next one.
 	std::string notice_;
+	// The board's "copied" notice ends at this ImGui time (0: none): an acknowledgement, not an error, so it must not
+	// hide the board's live status for the room's life as the other screens' notices rightly do until the next action.
+	double copiedUntil_ = 0;
 	// The board's focus last frame (a focus that just changed scrolls into view).
 	std::string boardFocus_;
 	int settingsTab_ = 0;

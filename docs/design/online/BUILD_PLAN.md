@@ -156,9 +156,24 @@ sfxt-bridge join <ticket|code> --base <B> [--local] [--impair <cfg>] [--seed <n>
 sfxt-bridge host <udp_port> | join <t> <udp_port> | list          (legacy, unchanged)
 stdout: LINK <L> · TICKET <node-id>[@<ip:port>,...] · CODE <c> · CODE-ERROR <r> · FULL ·
         SEAT <s> <g> · MEMBER <s> up <name> · MEMBER <s> down · RTT <s> <ms> (host/join, once a second per member
-        measured: I3 PROBE) · STATS sent <n> dropped <n> delayed_ms_mean <x> (at exit; probes are not counted)
+        measured: I3 PROBE) · PUBLIC <version> <name> · PRIVATE (the host took that stdin command; PUBLIC-ROOMS,
+        2026-11-16) · LISTED <players>/<capacity> · UNLISTED (the list service has the room / stopped having it) ·
+        STATS sent <n> dropped <n> delayed_ms_mean <x> (at exit; probes are not counted)
 stdin:  !public <version> <name> · !private · !impair <cfg> · close = leave
 ```
+PUBLIC-ROOMS (2026-11-16): a native host announces `rooms::LISTED_CAPACITY` = 4 seats to the list service, not
+`MAX_MEMBERS` (6): the deployed `sfxt-rooms` accepts `capacity` 2..=4 (`validate`), answered every native announce of
+6 with 400, and `post_room` reported nothing, so no native room was ever listed (the legacy bridge announced 4, which is
+why public rooms worked before the native room). A room with 4 members counts as having no open seat. `post_room` now
+says a refused or failed announce on stderr once per change (`room list: announce refused: <status>`), the host prints
+the lines above, and `server/sfxt-rooms` takes `MAX_CAPACITY` = 6 from this change on; once the deployed service is
+updated, `LISTED_CAPACITY` goes back to `MAX_MEMBERS`. Deferred from the Beta 12 review (2026-11-16; none
+changes behaviour on the wire or in a frame): the Lister re-announces every 1 s while the service refuses (as the
+legacy path always did) and its failure-log dedupe is a process static — retry at a named 5 s (not REFRESH: a 30 s
+cadence would let a listing lapse past the service's 90 s expiry) with the state on the Lister; `rooms::list` still
+says nothing for a 2xx with a bad body; `Online::publicEpoch_` duplicates the per-room reset `Open()` already does
+(reset `publicListed_` there instead). Also: `net.rs` awaits the Lister's tick inline in the `select!`, so an
+unreachable service (8 s client timeout) stalls the host's stdin handling for that long.
 `SEAT` names the bridge's own xlive (the host's is always seat 0); the hub, which serves every member, prints one per member.
 
 The ticket's addresses (PATH, 2026-11-09): with `--local` the bound 127.0.0.1 sockets; otherwise the host's loopback and private interface addresses (10/8, 172.16/12, 192.168/16, fc00::/7), at most 8 (the sidecar's 511-character buffer), never a public one. Their order (TICKET, 2026-11-09): the IPv4 then the IPv6 addresses of real interfaces, the one holding the default route first, then those of virtual adapters (WSL, Hyper-V, VMware, VirtualBox, Docker switches without the default route; tunnels and VPNs even with it) and loopback, IPv4 first; past 8, the virtual ones are what falls off. A short code stores the same ticket, renewed with the addresses of the moment. A guest dials them and runs Iroh's address lookup as well (the relay), so a ticket from another network costs nothing.
@@ -375,7 +390,7 @@ The battle plan (`PL` SlotMap):
 | `SFXT_NATIVE_ONLINE` | 1 with Ember xlive | Match.cxx online item |
 | `SFXT_AUTO_LOBBY` | 1 | FLOW: after a native room is hosted or joined, the sidecar takes the player on to the Endless lobby; `0` leaves the walk to the player (or an e2e flow's presses) |
 | `SFXT_LOBBY` | `hooks` | sidecar (HOOKS, 2026-11-10): how a seated room member enters the room host's Endless lobby once `SFXT_AUTO_LOBBY` takes it there. `hooks` (unset, or any value but `flow`): direct game calls, no menu presses (the host's create and root launch, a guest's invite: `LobbyHooks.hxx`), the room's Ready through the session's own vf26; each falls back to FLOW's walk while the main menu is still up. `flow`: FLOW's walk through the menus and the lobby menu's Ready, as before, for the real runs to compare. A build without the HOOKS addresses walks. To be removed once the runs prove the hooks |
-| `SFXT_SHELL` | `sf4` | sidecar (SFXT-SHELL, 2026-11-15): which interface `RoomOverlay::DrawNative` draws on the V2 kit. `sf4`: SF4 Ember's ApplicationShell through the EMBER-UI glue, as shipped. `sfxt`: SFxT's own screens (`src/sfxt/ui/shell/`). Default flips to `sfxt` at parity; the variable and the glue are removed once the runs prove the custom shell |
+| `SFXT_SHELL` | `sfxt` | sidecar (SFXT-SHELL, 2026-11-15): which interface `RoomOverlay::DrawNative` draws on the V2 kit. `sfxt` (unset, or any value but `sf4`): SFxT's own screens (`src/sfxt/ui/shell/`), the default since Beta 12 (owner's parity call after the DEV–Deck public-room runs, 2026-11-16). `sf4`: SF4 Ember's ApplicationShell through the EMBER-UI glue, the way back. The variable and the glue are removed once the field runs prove the custom shell |
 | `SFXT_TRACE_CREATE` | unset | sidecar (HOOKS): a value other than empty or `0` detours Game_XLive vf2 (C 0x7BC340) and logs every create's 84-byte criteria, hex and the known fields (`lobby: trace: Game_XLive vf2 create (the game's\|hooks, this <p>): <hex> \| ranked .. max <m> private <p>`), the menu's own create included; with `SFXT_LOBBY=flow` (the `lobby-pc` scenario) that settles LOBBY_HOOKS open question 1 |
 | `SFXT_ROOM_AUTO_READY` | unset | sidecar (ROOM-BATTLE): a value other than 0 makes this machine's seat in the Ember room Ready whenever the room waits in its lobby (after each match too), so the room's host starts every next match by itself; the e2e room scenarios (testpc-2/3/4) set it. A player readies on the room board instead |
 | `SFXT_ROOM_MEMBERS` | unset | sidecar (2V2-FIX, 2026-11-10): `<n>` (2..kMaxMembers): a boot room this machine hosts starts its first match only once seats 0..n-1 are up on the bridge and in the room, or 60 s after it opened (then without the missing ones, logged). The e2e harness sets it to the instance count. Unset: as before (only members already up are waited for) |

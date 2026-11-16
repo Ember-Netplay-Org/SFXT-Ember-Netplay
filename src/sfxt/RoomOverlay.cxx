@@ -74,13 +74,15 @@ void FeedPad() {
     sf4e::ui::SetMenuGlyphs(held && XInputButtons() ? sf4e::input::PadXInput : sf4e::input::PadKeyboard, sf4e::input::MenuButtons{});
 }
 
-// I11 SFXT_SHELL (SFXT-SHELL): which interface the overlay draws on the V2 kit. `sfxt` is SFxT's own screens
-// (src/sfxt/ui/shell); anything else SF4 Ember's shell, the default until parity.
+// I11 SFXT_SHELL (SFXT-SHELL): which interface the overlay draws on the V2 kit. SFxT's own screens
+// (src/sfxt/ui/shell) are the default since Beta 12 (the owner's parity call, 2026-11-16); `sf4` is SF4 Ember's
+// shell through the EMBER-UI glue, the way back.
 bool SfxtShellWanted() {
     static const bool wanted = [] {
         const char* shell = getenv("SFXT_SHELL");
-        const bool on = shell && !strcmp(shell, "sfxt");
-        if (on) Log("room: SFXT_SHELL=sfxt: SFxT's own screens draw the room");
+        const bool on = !(shell && !strcmp(shell, "sf4"));
+        Log("room: %s", on ? "SFxT's own screens draw the room (SFXT_SHELL=sf4 for SF4 Ember's shell)"
+                           : "SFXT_SHELL=sf4: SF4 Ember's shell draws the room");
         return on;
     }();
     return wanted;

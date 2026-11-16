@@ -196,6 +196,10 @@ Custom (the **interface**): every screen, drawn from SFxT's own state (`room::St
    - **Ready** as the one primary action. The hint bar says what Ready does ("Ready —
      the match starts when everyone in it is ready"); the game lobby's own Ready prompt
      is pressed underneath and never shown as the player's job.
+   - **Copy code** right under Ready (2026-11-16: it was missing from the first board): the
+     short code to the clipboard, or **Copy ticket** while the code service has not answered
+     yet; the hint bar confirms the copy. Sharing the room is the host's first act, so it
+     sits beside the primary action, not in a panel.
    - Host extras: table options (the Create rules again), list publicly, close room.
    - Blockers as designed banners, not improvised text: no save yet (finish the game's
      first start), build expired, a member on different game data (named file), the
