@@ -23,6 +23,7 @@
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <optional>
 
 namespace sfxt::roomlink {
 namespace {
@@ -290,14 +291,9 @@ void PumpLocked(const native::Inputs& in, const LobbyFacts& lobbyFacts) {
 	g_battle.Tick(now);
 	FlushBattle();
 	SaveSettings(room);
-	// A room the host listed (Create's Public): the bridge's `!public` words, once seated.
-	static bool listed;
-	const room::State* s = room.Client() ? room.Client()->Room() : nullptr;
-	const bool wants = s && s->listed && room.Client()->IsHost() && in.seated;
-	if (wants != listed) {
-		listed = wants;
-		if (wants || in.seated) NetPublic(wants ? in.version + " " + room.Preferences().displayName : std::string());
-	}
+	// A room the host listed (Create's Public): the bridge's `!public` words, once per transition, per room (Online keys
+	// this on the room epoch so a re-created public room re-lists; the old function-local static went stale across rooms).
+	if (std::optional<std::string> pub = room.TakePublicListing(in)) NetPublic(*pub);
 }
 
 } // namespace

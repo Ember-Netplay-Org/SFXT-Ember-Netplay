@@ -68,6 +68,9 @@ public:
 	// result, the room closed.
 	std::vector<room::Send> TakeSends();
 	std::vector<room::Event> TakeEvents();
+	// RoomLink: the bridge's `!public <ver> <name>` (to list) or `!public` empty (to unlist) to send this frame, once per
+	// transition for the current room; nullopt when nothing changed. Mirrors the old RoomLink static, now per-room.
+	std::optional<std::string> TakePublicListing(const native::Inputs& in);
 	// This machine's side of the room, null outside one.
 	room::Client* Client() { return client_ ? &*client_ : nullptr; }
 	const room::Client* Client() const { return client_ ? &*client_ : nullptr; }
@@ -159,6 +162,11 @@ private:
 	std::uint64_t joinOffers_ = 0;
 	// Each room this machine opens is a new one to the shell (Generation::room, Snapshot::roomEpoch).
 	std::uint64_t rooms_ = 0;
+	// The public-listing edge (TakePublicListing), keyed on the room epoch: the last epoch a !public/!private was emitted
+	// for, and the listed state then. Reset by construction when rooms_ advances (a new create), so a re-created public
+	// room re-lists (the old RoomLink function-local static went stale across rooms and never re-sent the host's !public).
+	std::uint64_t publicEpoch_ = 0;   // 0 = never emitted
+	bool publicListed_ = false;
 	// The public list's refreshes so far: one more each time a fetch the shell asked for ends.
 	bool listPending_ = false;
 	std::uint64_t listed_ = 0;

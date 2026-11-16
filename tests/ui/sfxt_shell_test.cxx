@@ -424,9 +424,16 @@ void Rows() {
 	const native::Inputs host = Bridge(0, 2), guest = Bridge(1, 2);
 	const Board mine = BuildBoard(a.Now(), 0, View(0, host), host, {});
 	const Board theirs = BuildBoard(a.Now(), 1, View(1, guest), guest, {});
-	CHECK(Ids(BoardRows(mine)) == (std::vector<std::string>{"ready", "delay", "role", "options", "public", "leave"}));
-	CHECK(Ids(BoardRows(theirs)) == (std::vector<std::string>{"ready", "delay", "role", "leave"}));
+	CHECK(Ids(BoardRows(mine)) == (std::vector<std::string>{"ready", "copy", "delay", "role", "options", "public", "leave"}));
+	CHECK(Ids(BoardRows(theirs)) == (std::vector<std::string>{"ready", "copy", "delay", "role", "leave"}));
 	CHECK(BoardRows(mine)[0].enabled && BoardRows(mine)[0].label == "Ready");
+	// The code to share sits right after Ready: a short code, or the ticket while there is no code; none without either.
+	CHECK(BoardRows(mine)[1].label == "Copy code" && BoardRows(mine)[1].enabled);
+	Board shared = mine;
+	shared.code = std::string(60, 'a');
+	CHECK(BoardRows(shared)[1].label == "Copy ticket");
+	shared.code.clear();
+	CHECK(Ids(BoardRows(shared))[1] == "delay");
 	CHECK(BoardRows(mine).back().confirm && BoardRows(mine).back().label == "Close room");
 	CHECK(BoardRows(theirs).back().label == "Leave room");
 	// Ready is for the table: the line's member has it, disabled.
