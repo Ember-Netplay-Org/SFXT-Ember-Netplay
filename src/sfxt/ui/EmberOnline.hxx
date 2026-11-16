@@ -28,6 +28,9 @@ constexpr const char* kService = "sfxt";
 // A public create's admission (the shell joins it at once): this machine hosts, then lists its room.
 constexpr const char* kCreatePublic = "sfxt:create-public";
 
+// Whose delay the fighters of a room this machine creates play at, as Create's defaults say
+// (PlayerPreferences::roomDelayPolicy): Own unless the player chose Shared. Both shells' Create take it.
+room::DelayPolicy DelayPolicyOf(sf4e::room::DelayPolicy policy);
 // SFxT's rules as an Ember table's, and a table's back: what SFxT has no value for keeps `current`'s.
 sf4e::room::Rules TableRules(const room::Rules& rules);
 room::Rules RoomRules(const sf4e::room::Rules& table, const room::Rules& current);
@@ -120,6 +123,18 @@ public:
 	// Why the last save failed (empty once one is written): the shell's Settings say they were not saved.
 	void SetSettingsError(std::string error) { settingsError_ = std::move(error); }
 
+	// SFXT-SHELL: SFxT's own screens (src/sfxt/ui/shell, SFXT_SHELL=sfxt) read what the view above is built from and
+	// drive the same native-room lifecycle Carry does. Additive; the mapping layer above stays until parity (BUILD_PLAN
+	// "SFXT-SHELL", Migration).
+	const std::string& ClosedWhy() const { return closed_; }
+	ui::NativeRoomView NativeView(const native::Inputs& in) const { return lifecycle_.View(in); }
+	// The native room's action and its bookkeeping (Carry's host, join and leave go through it too): Host and Join open
+	// this machine's side of the room (a join keeps its code for Join next time), Leave ends it, Browse marks a list
+	// asked for.
+	native::Effect Lifecycle(const ui::NativeAction& action, const native::Inputs& in);
+	// The shell changed the settings or the last room: one more revision, so the sidecar's save queues a write.
+	void NoteSettingsChanged() { Changed(); }
+
 private:
 	void Open(native::Origin origin, const native::Inputs& in);
 	void AnswerIdentity(const sf4e::netplay::IdentityRequest& request);
@@ -144,8 +159,6 @@ private:
 	std::uint64_t joinOffers_ = 0;
 	// Each room this machine opens is a new one to the shell (Generation::room, Snapshot::roomEpoch).
 	std::uint64_t rooms_ = 0;
-	// A public create waits for its seat to list the room.
-	bool listWhenSeated_ = false;
 	// The public list's refreshes so far: one more each time a fetch the shell asked for ends.
 	bool listPending_ = false;
 	std::uint64_t listed_ = 0;

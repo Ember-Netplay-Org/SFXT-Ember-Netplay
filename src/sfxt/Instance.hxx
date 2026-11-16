@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 
 #include "DataDir.hxx"
@@ -68,6 +69,47 @@ constexpr int kDefaultPortBase = 17000, kPortsPerInstance = 16;
 // This window (1024..65520) is the single I4/I11 rule for SFXT_BRIDGE_PORT; xlive applies the same one in
 // src/xlive/core/Ports.hxx (UsablePortBase). D24 keeps xlive.dll free of sidecar imports, so change both together.
 int ParsePortBase(const char* text);
+
+// Startup default-base probe (BETA, I4 note): only the DEFAULT base is probed. An explicitly set SFXT_BRIDGE_PORT
+// pins B unprobed. When the default is unbindable (a machine that reserves 17000/17100), the sidecar steps B up by
+// this much to the first base whose link sockets bind, then exports it so its own --base and xlive's
+// PortBaseFromEnvironment agree on one B.
+constexpr int kPortBaseProbeStep = 1000;
+// The sentinel ports within a base's B..B+15 window that the probe binds before accepting the base. The link's base B
+// (TCP listen + UDP) is the bridge's LinkServer::bind; B+9 is the sidecar's GGPO local (UDP) and B+10 the first remote
+// seat (UDP) -- the rust bridge binds these with bind_udp (local.rs GGPO_LOCAL_OFFSET/GGPO_REMOTE_OFFSET), no TCP. A
+// base whose B binds but whose B+9/B+10 fall in an OS-reserved range would otherwise pass the probe yet fail the
+// bridge's ggpo_bind/seat binds, so the GGPO offsets are probed UDP-only (F-probe-2).
+constexpr int kGgpoLocalOffset = 9, kGgpoRemoteOffset = 10;
+// Can a bridge's link server bind base's link leg? Tests the same two sockets rust/sfxt-bridge LinkServer::bind opens: a
+// TCP listen and a UDP bind on 127.0.0.1:base, no SO_REUSEADDR, both closed at once. The caller guarantees winsock is up
+// (Sidecar's Winsock()); like that helper's note, this must not run under the loader lock (it does not call WSAStartup).
+bool BindableBase(int base);
+// Can a UDP datagram socket bind 127.0.0.1:port (no SO_REUSEADDR, closed at once)? The GGPO/seat ports are UDP-only (the
+// bridge's bind_udp), so they are tested with this rather than BindableBase's TCP+UDP pair -- a benign TCP user on the
+// sentinel must not reject an otherwise usable base. Same winsock/loader-lock contract as BindableBase.
+bool BindableUdpPort(int port);
+// Can an instance based at `base` take its whole footprint? BindableBase(base) for the link, then BindableUdpPort for
+// the GGPO local (base+kGgpoLocalOffset) and first remote seat (base+kGgpoRemoteOffset). This is the probe's accept test.
+bool BindableInstance(int base);
+// Whether SFXT_BRIDGE_PORT names a usable base (set, and ParsePortBase != 0): then the base is pinned, not probed.
+bool BridgePortWasSet();
+// The configured base and whether SFXT_BRIDGE_PORT was explicitly set to a usable value, read once from the environment:
+// the single place the unset->default / garbage->0->default rule lives (F-probe-4). `*explicitSet` is BridgePortWasSet().
+int ResolveConfiguredBase(bool* explicitSet);
+// The usable base to host on: configured when it is explicitly set (pin), else configured stepped up by
+// kPortBaseProbeStep within the window to the first bindable base, else configured (the Create-time retry and the
+// bridge's own AddrInUse report handle a base that nothing binds, as before). `bindable` is the bind test, BindableInstance
+// in production (the whole B..B+10 footprint); the unit test passes a fake so it needs no OS-reserved ports.
+int ProbeUsablePortBase(int configured, bool explicitSet, const std::function<bool(int)>& bindable = BindableInstance);
+
+// The sidecar<->xlive barrier that orders the probe's SFXT_BRIDGE_PORT write before xlive reads it (F-probe-1). xlive
+// (another module, D24: no sidecar import) cannot share a symbol, so the two agree on this Win32 named-event name by a
+// hand-kept copy, like the SFXT_BRIDGE_PORT window itself. The sidecar creates it non-signaled in DllMain (before the
+// probe thread or any xlive read could run), signals it once the probe has published B (or at once when B is pinned or
+// the probe is a no-op), and xlive waits on it (bounded) before PortBaseFromEnvironment. xlive's copy of this literal is
+// in src/xlive/core/Ports.hxx (kPortReadyEventName); change both together.
+inline constexpr wchar_t kPortReadyEventName[] = L"Local\\SfxtBridgePortReady";
 
 // The native bridge's command line (I5): `host --base B` or `join "<ticket>" --base B`, then SFXT_BRIDGE_ARGS
 // as given, then `--impair "<cfg>"` and `--seed <n>` from SFXT_IMPAIR / SFXT_IMPAIR_SEED. Null or empty parts are left

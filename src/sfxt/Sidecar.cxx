@@ -20,6 +20,7 @@
 #include <array>
 #include <chrono>
 #include <deque>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -44,6 +45,7 @@
 #include "Expiry.hxx"
 #include "Hitch.hxx"
 #include "Instance.hxx"
+#include "NativeRoom.hxx"
 #include "NetSession.hxx"
 #include "Reports.hxx"
 #include "Room.hxx"
@@ -1135,10 +1137,12 @@ const char* CodeErrorText(const std::string& line, bool host) {
 		return busy          ? "No room code yet: the code service is busy. Share this ticket; a code replaces it once the service takes one."
 		       : unavailable ? "No room code yet: the code service cannot be reached. Share this ticket; a code replaces it once it answers."
 		                     : "No room code: share this ticket.";
-	return busy                                                ? "the room code service is busy, try again in a minute"
-	       : unavailable                                       ? "the room code service cannot be reached"
-	       : line.find("short_unknown") != std::string::npos ? "no room with that code"
-	                                                           : "that is not a room code";
+	// The joiner's words are native::NetFault's (NativeRoom.hxx), which SFxT's screens tell apart by name.
+	using native::NetFault;
+	return native::NetFaultWords(busy                                                ? NetFault::CodeBusy
+	                             : unavailable                                       ? NetFault::CodeUnreachable
+	                             : line.find("short_unknown") != std::string::npos ? NetFault::UnknownCode
+	                                                                                 : NetFault::NotACode);
 }
 // The bridge's stdin: room lines to the peer, written by a thread of its own (HITCH), so a bridge that stops reading
 // holds no frame. Swapped with atomic_load/atomic_exchange: PeerSend may run on another thread than SpawnBridge.
@@ -1155,6 +1159,9 @@ bool g_bridgeHost; // the running bridge hosts
 bool g_bridgeNative; // the running bridge is the native form (it prints its ticket on its own, later)
 // The running native bridge printed "LINK ": it took its command line. One that exits before that is too old for it.
 std::atomic<bool> g_bridgeLinked;
+// The last native host bridge's stderr said bind/address-in-use (10048 / AddrInUse) before it LINKed: a port clash, not
+// an old bridge. PumpNativeHostRetry reads it to respawn past a port that a just-left bridge has not freed yet.
+std::atomic<bool> g_bridgePortBusy;
 
 // The native form (BUILD_PLAN I5): with Ember's xlive.dll the bridge serves xlive's local link on the port base and
 // carries the game's own online flow; GGPO on it comes with SC2. The legacy form tunnels one GGPO pair on 7000.
@@ -1226,9 +1233,10 @@ void ReadBridge(HANDLE out, int gen, HANDLE proc) {
 	static thread_local bool native;
 	static thread_local bool saidWhy; // it printed CODE-ERROR: why it ends, if it ends before LINK
 	static thread_local bool panicked; // its panic hook's PANIC line (stderr): reported with its dump
+	static thread_local bool portBusy; // its stderr said bind/address-in-use (10048 / AddrInUse): a port clash, not an old bridge
 	mine = gen;
 	native = g_bridgeNative; // SpawnBridge set it before it started this reader
-	saidWhy = panicked = false;
+	saidWhy = panicked = portBusy = false;
 	ReadPipeLines(out, [](std::string& line) {
 		// Before the generation check: a bridge that was told to close prints its STATS line after that.
 		if (native) AppendBridgeLog(line);
@@ -1273,6 +1281,13 @@ void ReadBridge(HANDLE out, int gen, HANDLE proc) {
 			Log("bridge: %s", line.c_str());
 		} else if (!line.empty()) {
 			if (!g_bridgeNative && line.find("connected") != std::string::npos) g_bridgeConnected = true; // native: SEAT only
+			// The Rust bridge's stderr (merged into this pipe, RunBridge's si.hStdError) prints a bind failure as
+			// `Error: Os { code: 10048, kind: AddrInUse, ... }` when its port is taken: a port clash, not an old bridge.
+			// portBusy is our inference from that line, not saidWhy (which means the bridge printed its own CODE-ERROR reason).
+			if (line.find("AddrInUse") != std::string::npos || line.find("10048") != std::string::npos) {
+				portBusy = true;
+				g_bridgePortBusy = true; // the retry loop reads it; same gen guard as the rest of this branch (g_bridgeGen == mine)
+			}
 			// Host: share the ticket meanwhile (the bridge tries again; a CODE line follows). Join: the bridge gives up.
 			if (line.rfind("CODE-ERROR", 0) == 0) {
 				saidWhy = true;
@@ -1297,8 +1312,13 @@ void ReadBridge(HANDLE out, int gen, HANDLE proc) {
 	}
 	if (g_bridgeGen != gen) return;
 	if (g_bridgeNative && !g_bridgeLinked && !saidWhy) {
-		g_netStatus = "bridge too old for the native room";
-		Log("online: the bridge ended before its LINK line: too old for the native room");
+		if (portBusy) {
+			g_netStatus = native::NetFaultWords(native::NetFault::BridgePortBusy);
+			Log("online: the bridge could not bind its port (address in use)");
+		} else {
+			g_netStatus = native::NetFaultWords(native::NetFault::OldBridge);
+			Log("online: the bridge ended before its LINK line: too old for the native room");
+		}
 	}
 	// A join whose bridge ended before a seat (an unknown code, a host that did not answer): there is no room, so no
 	// lobby to walk to; else the guest's flow waits its full seat budget (LobbyFlow kSeatMs) and reports it.
@@ -1462,13 +1482,14 @@ bool SpawnBridge(bool host) {
 	HANDLE readPipe = nullptr, inWrite = nullptr;
 	g_bridgeProc = RunBridge(args.c_str(), readPipe, inWrite);
 	if (!g_bridgeProc) {
-		g_netStatus = "bridge.exe not found";
+		g_netStatus = native::NetFaultWords(native::NetFault::NoBridge);
 		return false;
 	}
 	std::shared_ptr<AsyncWriter> in = AsyncWriter::ForHandle(inWrite, kBridgeInMax);
 	if (!in) CloseHandle(inWrite);
 	if (const std::shared_ptr<AsyncWriter> old = std::atomic_exchange(&g_bridgeIn, std::move(in))) old->Close();
 	g_bridgeConnected = g_hasCode = g_bridgeLinked = false;
+	g_bridgePortBusy = false; // this bridge's reader sets it only if its stderr says AddrInUse
 	g_codeNote = "";
 	g_bridgeHost = host;
 	g_bridgeNative = native;
@@ -1507,6 +1528,82 @@ void StopBridge() {
 	g_hasCode = false;
 	g_codeNote = "";
 	++g_bridgeGen; // its reader's last lines are for no room
+}
+
+// Native host-create, event-driven off the detached ReadBridge thread's signals, so it never blocks the render thread.
+//
+// The primary fix for an unusable default base is now the startup probe (the off-lock thread in DllMain, which picks a
+// bindable B before xlive and the first SpawnBridge): this retry is the second line of defence, for a transient clash
+// from a just-left bridge.
+//
+// A host whose bridge binds the port base B (17000): a create right after a leave can lose the bind because StopBridge
+// returns before the OS frees the old bridge's socket. SpawnBridge returns as soon as CreateProcessW succeeds (it does
+// not wait for the native bridge's LINK line), so the AddrInUse is discovered later, on the detached ReadBridge thread,
+// which sets g_bridgeLinked (success) or g_bridgePortBusy (the port clash). We watch those two flags across render-thread
+// frames (PumpNativeHostRetry, below) instead of spin-waiting for them inside the create call: a slow or failed LINK
+// otherwise stalls Present for seconds. Only the native host hits this race; join and legacy never take this path.
+//
+// All bridge-process mutation here (SpawnBridge, StopBridge, g_bridgeGen) stays on the render thread -- the create
+// (StartNativeRoom <- Do, under RoomLink g_lock) and the pump (PumpEmberNet) both run from the overlay's Present pass --
+// so g_bridgeProc needs no cross-thread serialisation on this path; the only writer from another thread is ReadBridge,
+// which touches the atomics (g_bridgeLinked/g_bridgePortBusy/g_bridgeGen), never g_bridgeProc.
+struct NativeHostRetry {
+	bool active = false;   // a host-create is waiting for its bridge to LINK or to clash
+	int attempt = 0;       // 0..2: how many respawns are left before we give up
+	DWORD deadline = 0;    // GetTickCount() by which this spawn must LINK, else we let ReadBridge report it
+	DWORD backoffAt = 0;   // when non-zero, the tick at which the next respawn may start (OS port-release backoff)
+} g_nativeHostRetry;
+constexpr DWORD kNativeHostLinkMs = 1500; // how long one spawn gets to LINK before we stop waiting on a clash
+constexpr DWORD kNativeHostBackoffMs = 250; // let the OS free the port base between respawns
+
+// Begin (or restart) the host-create for the current frame's spawn: SpawnBridge already ran. Arms the wait window.
+void ArmNativeHostWait() {
+	g_nativeHostRetry.deadline = GetTickCount() + kNativeHostLinkMs;
+	g_nativeHostRetry.backoffAt = 0;
+}
+
+// Called once the host's room is up (LINK seen, or the spawn held without a port clash): the same success the blocking
+// loop used to return true for. StartNativeRoom passed this as a closure so it can arm the lobby walk (FLOW).
+std::function<void()> g_nativeHostOnOpen;
+
+void FinishNativeHostOpen() {
+	g_nativeHostRetry.active = false;
+	std::function<void()> onOpen;
+	g_nativeHostOnOpen.swap(onOpen);
+	if (onOpen) onOpen();
+}
+
+// One render-thread turn of the host-create retry. No-op unless a create is in flight. Mirrors the old loop's three
+// exits: LINK -> open; deadline passed with no clash -> open (let ReadBridge report whatever it is); clash -> respawn up
+// to three times, then the truthful BridgePortBusy status.
+void PumpNativeHostRetry() {
+	if (!g_nativeHostRetry.active) return;
+	if (g_bridgeLinked) { FinishNativeHostOpen(); return; } // up: the common path
+	const DWORD now = GetTickCount();
+	if (g_nativeHostRetry.backoffAt) { // between respawns: wait out the OS port-release backoff, then respawn
+		if (now - g_nativeHostRetry.backoffAt < kNativeHostBackoffMs) return; // unsigned diff: correct across a tick wrap
+		if (!SpawnBridge(true)) { g_nativeHostRetry.active = false; g_nativeHostOnOpen = nullptr; return; } // SpawnBridge set the status
+		ArmNativeHostWait();
+		return;
+	}
+	if (!g_bridgePortBusy) {
+		// LINK not seen yet. Keep waiting until the deadline, then treat it as open and let ReadBridge report whatever it is.
+		if (static_cast<long>(now - g_nativeHostRetry.deadline) < 0) return;
+		FinishNativeHostOpen();
+		return;
+	}
+	// Port clash: tear the failed bridge down and respawn, bounded.
+	if (g_nativeHostRetry.attempt + 1 >= 3) {
+		g_netStatus = native::NetFaultWords(native::NetFault::BridgePortBusy);
+		Log("online: bridge port still busy after 3 tries");
+		g_nativeHostRetry.active = false;
+		g_nativeHostOnOpen = nullptr;
+		return;
+	}
+	Log("online: bridge port busy, retry %d of 3 after releasing", g_nativeHostRetry.attempt + 1);
+	++g_nativeHostRetry.attempt;
+	StopBridge();                          // tear the failed one down before the next bind
+	g_nativeHostRetry.backoffAt = GetTickCount(); // the next PumpNativeHostRetry respawns after the backoff
 }
 
 struct GgpoCounts { int saves, loads, resims; } g_ggpoCounts;
@@ -2361,6 +2458,8 @@ void PumpEmberNet() {
 	EmberNetClient& ember = EmberNetClient::Get();
 	if (!ember.Present()) return;
 	std::lock_guard<std::recursive_mutex> lock(g_onlineLock);
+	// A host-create started on this (render) thread waits for its bridge to LINK here, not in a blocking loop.
+	PumpNativeHostRetry();
 	// The member list changes on joins and leaves only: four times a second is enough for the plan and the pings.
 	constexpr DWORD kMembersEveryMs = 250;
 	static DWORD membersAt;
@@ -3627,14 +3726,27 @@ void DrawNetplayMenu() {
 // The native room: only the bridge. xlive links to it on its own, the game's online flow runs the lobby and the match,
 // and no legacy GGPO pair is opened on 7000 (SC2 puts GGPO on the native battle). A joiner's ticket is in g_ticket.
 void StartNativeRoom(bool host) {
+	// Serialise the host-create's retry state with the render thread's PumpNativeHostRetry: StartNativeRoom runs on the
+	// render thread (overlay Host/Join -> Do) but also on the boot thread (StartBootRoom, SFXT_ROOM), so the two may
+	// touch g_nativeHostRetry/g_nativeHostOnOpen at once. g_onlineLock is recursive and is not held across this call.
+	std::lock_guard<std::recursive_mutex> lock(g_onlineLock);
 	StopBridge();
+	g_nativeHostRetry = {}; // a previous host-create's wait, if any, is abandoned with its bridge
+	g_nativeHostOnOpen = nullptr;
 	if (host) strcpy_s(g_ticket, ""); // the bridge prints it once its endpoint is up (ReadBridge)
-	if (SpawnBridge(host)) {
-		g_netStatus = host ? "room open" : "joining the room";
-		// Room to lobby (FLOW): armed here, where every native room starts (the overlay's Host and Join, SFXT_ROOM at
-		// boot), and only once its bridge runs; a direct room or a failed spawn has no lobby to walk to.
-		lobby::RoomStarted(host);
+	// Room to lobby (FLOW): armed where every native room starts (the overlay's Host and Join, SFXT_ROOM at boot), and
+	// only once its bridge runs; a direct room or a failed spawn has no lobby to walk to. For the host the walk waits on
+	// the bridge's LINK (PumpNativeHostRetry, event-driven off ReadBridge) so Present never blocks on the create.
+	if (!host) {
+		if (SpawnBridge(host)) { g_netStatus = "joining the room"; lobby::RoomStarted(host); }
+		return;
 	}
+	if (!SpawnBridge(true)) return; // NoBridge etc.: SpawnBridge set the status; do not retry
+	g_netStatus = "room open";
+	g_nativeHostRetry.active = true;
+	g_nativeHostRetry.attempt = 0;
+	ArmNativeHostWait();
+	g_nativeHostOnOpen = [] { lobby::RoomStarted(true); };
 }
 
 // SFXT_ROOM (I11): the room this instance opens or joins at boot, so an e2e instance is in the room before the game's
@@ -4443,6 +4555,21 @@ int NetMatchWinner() {
 	return p1 == p2 ? -1 : p1 > p2 ? 0 : 1;
 }
 
+// The probe<->xlive barrier (F-probe-1, instance::kPortReadyEventName). Created in DllMain, set once the probe has
+// published the final base. xlive opens it by name and waits before PortBaseFromEnvironment.
+HANDLE g_portReady;
+
+// Publish the chosen base to the one name both xlive and the bridge resolve B from. The two writes are the process
+// environment block (what xlive's GetEnvironmentVariableA and an inherited bridge child read) and the CRT copy (what the
+// sidecar's getenv-based PortBase() reads): one authoritative place so the two representations can never diverge
+// (F-probe-3). The barrier, not this call's ordering, is what makes xlive read after the write.
+void PublishPortBase(int base) {
+	wchar_t w[8];
+	_snwprintf_s(w, _TRUNCATE, L"%d", base);
+	SetEnvironmentVariableW(L"SFXT_BRIDGE_PORT", w);   // process block: xlive's GetEnvironmentVariableA + inherited child
+	_wputenv_s(L"SFXT_BRIDGE_PORT", w);                // CRT copy: the sidecar's getenv-based PortBase()
+}
+
 } // namespace sfxt
 
 // Detours needs an export to accept the DLL for injection.
@@ -4468,9 +4595,28 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
 	reports::AttachHooks();
 	if (const LONG error = DetourTransactionCommit()) Log("reports: hooks FAILED (%ld)", error);
 	CloseHandle(CreateThread(nullptr, 0, HangWatchdog, nullptr, 0, nullptr));
+	// The probe<->xlive barrier (F-probe-1): created non-signaled here, under the loader lock, so it exists before either
+	// the probe thread below or xlive's XLiveInitializeEx can run. CreateEventW loads no DLL, so it is safe here. The
+	// probe thread sets it once B is published; xlive waits on it (bounded) before it reads SFXT_BRIDGE_PORT, so it can
+	// never dial 17000 while the probe is still resolving a different base. Not closed: it lives for the process.
+	g_portReady = CreateEventW(nullptr, TRUE /*manual-reset*/, FALSE, instance::kPortReadyEventName);
 	// Reports and the expiry check start a process and threads: not under the loader lock, so from a thread of their
 	// own (it runs once DllMain has returned). Not from the battle step: menus never run it.
 	CloseHandle(CreateThread(nullptr, 0, [](void*) -> DWORD {
+		// Default-base probe (BETA, I4 note): off the loader lock, before xlive's XLiveInitializeEx read (which waits on
+		// g_portReady) and before the first SpawnBridge/PortBase(), pick a host base whose whole B..B+10 footprint binds
+		// when the default (17000) is OS-reserved. Winsock() here is the off-lock WSAStartup; an explicit
+		// SFXT_BRIDGE_PORT is pinned and the probe is a no-op for it.
+		Winsock();
+		bool explicitSet = false;
+		const int configured = instance::ResolveConfiguredBase(&explicitSet);
+		const int chosen = instance::ProbeUsablePortBase(configured, explicitSet);
+		if (chosen != configured) {
+			PublishPortBase(chosen);
+			Log("online: bridge base %d is unusable, using %d", configured, chosen);
+		}
+		// Whether B moved or not, the base is now final: release xlive's read (it may have been waiting since boot).
+		if (g_portReady) SetEvent(g_portReady);
 		reports::Install("sfxt-ember@" SFXT_EMBER_VERSION);
 		if (reports::SelfTest()) return 0; // SFXT_CRASH_TEST=<kind> (I11): its report, then the process ends
 		expiry::Start();

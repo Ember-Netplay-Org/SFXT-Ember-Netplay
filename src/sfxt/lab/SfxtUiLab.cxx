@@ -4,18 +4,21 @@
 // player on ember::Online as the overlay does, the others on their own; the bridge's facts are made up.
 //
 // 1..9, 0, F1.. the screens · F9 next size · F12 screenshot (sfxt-uilab-<frame>.png)
-// SfxtUiLab.exe [--size WxH] [--state N] [--shot <dir>] [--walk <walk.txt>]
+// SfxtUiLab.exe [--size WxH] [--state N] [--shot <dir>] [--walk <walk.txt>] [--shell sf4|sfxt]
 //   --shot writes <dir>\<n>-<screen>-<W>x<H>.png for every screen and exits (the guides' pictures come from here).
 //   --walk plays the controller walk (pad and keyboard: Online play, Join, Public rooms, Create to a room, Ready,
 //   Leave, Settings and its tabs, Back past Home) by the presses a player makes, and writes a PASS or FAIL line per
 //   step to <walk.txt>, as Ember's UiLab --walk does. With --shot the walk runs first. Scripted runs use a clipboard
 //   of their own, never the desktop's, and ignore the real pads and mouse.
+//   --shell sfxt draws SFxT's own screens (SFXT-SHELL, src/sfxt/ui/shell) over the same states, for the shot-for-shot
+//   comparison; the default is SFXT_SHELL's, else sf4. The walk's steps are the sf4 shell's: --walk runs with it only.
 // Exit: 0 done, 1 no COM or Direct3D device, 2 a picture not written, 3 a walk step failed.
 #include "../FirstStart.hxx"
 #include "../NativeRoom.hxx"
 #include "../room/RoomClient.hxx"
 #include "../ui/EmberOnline.hxx"
 #include "../ui/RoomScreen.hxx"
+#include "../ui/shell/SfxtShell.hxx"
 #include <ui/ApplicationShell.hxx>
 #include <ui/ControllerNavigation.hxx>
 #include <ui/GameMenu.hxx>
@@ -169,6 +172,9 @@ struct Lab {
     std::map<int, room::Client> others;
     int self = -1, seats = 0;
     native::Inputs in;
+    // The sidecar's flow facts for SFxT's own board (made up, as the bridge's are): every member on the game's lobby
+    // screen unless a state says otherwise.
+    sfxt::shell::StageFacts facts;
     std::uint32_t now = 1000;
     // What the shell asked of the sidecar since the walk's last press: "host", "join:<code>", "leave", "list", "close".
     std::vector<std::string> effects;
@@ -220,6 +226,7 @@ struct Lab {
     // come in after it, as the bridge seats them.
     void Open(int count, int seat) {
         self = seat; seats = count;
+        for (int s = 0; s < count; ++s) facts.inLobby[s] = true;
         native::Inputs home = in;
         auto prefs = online.Preferences();
         prefs.displayName = kNames[seat];
@@ -246,6 +253,7 @@ struct Lab {
                 // Hosted from the walk's Create: Akira joins by the code a moment later.
                 effects.push_back("host"); self = 0; seats = 2;
                 others.emplace(1, room::Client::Guest(kNames[1], kVersion));
+                facts.inLobby[0] = facts.inLobby[1] = true;
 
                 Members();
                 break;
@@ -320,6 +328,8 @@ std::unique_ptr<Lab> Show(int state, std::string& push, std::string& then) {
         lab->Settle();
         lab->At(2)->SetReady(true, 0);
         lab->Settle();
+        // SFxT's board: the player walks back through the game's result screen (chip: result).
+        lab->facts.inLobby[0] = false;
     } else if (name == "room-4-queue") {
         // Four at a 1v1 table: the player and Akira seated, Kazuya and Chun-Li in the line.
         lab->Open(4, 0);
@@ -336,6 +346,8 @@ std::unique_ptr<Lab> Show(int state, std::string& push, std::string& then) {
         lab->Settle();
         lab->At(1)->SetReady(true, 0); lab->At(3)->SetReady(true, 0);
         lab->Settle();
+        // SFxT's board: the game's lobby has asked for the partner pairing (Form Team).
+        lab->facts.formTeam = sfxt::shell::FormTeam::Asked;
     } else if (name == "room-3-guest-playing") {
         // A guest's view of a match: Akira (host) against Kazuya on the game's online battle, the player in the line.
         lab->Open(3, 2);
@@ -344,8 +356,19 @@ std::unique_ptr<Lab> Show(int state, std::string& push, std::string& then) {
         lab->At(2)->SetRole(room::Role::Play);
         lab->At(0)->SetReady(true, 0); lab->At(1)->SetReady(true, 0);
         lab->Settle();
+        // SFxT's board: the fighters are past select, in their battle (chips: fighting, watching).
+        lab->facts.inLobby[0] = lab->facts.inLobby[1] = false;
+        lab->facts.battleLive = true;
     }
     return lab;
+}
+
+// A state's push as SFxT's own screens name it: the table's options, and Settings for any of its tabs or panels (the
+// tab itself is chosen with Shell::ShowTab). The state list and its pushes stay the sf4 shell's.
+std::string SfxtPush(const std::string& push) {
+    if (push == "room-table") return sfxt::shell::kRoomOptions;
+    if (push.rfind("tab-", 0) == 0 || push.find('/') != std::string::npos) return sfxt::shell::kSettings;
+    return push;
 }
 
 // What a walk step checks, the frame after its press settled.
@@ -452,16 +475,19 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     for (int i = 1; i < argc; ++i) { std::wstring a = wide[i]; args.emplace_back(a.begin(), a.end()); }
     int width = 1280, height = 720, state = 0;
     std::string shotDir, walkFile;
+    const char* shellEnv = std::getenv("SFXT_SHELL");
+    bool sfxtShell = shellEnv && !std::strcmp(shellEnv, "sfxt");
     for (std::size_t i = 0; i + 1 < args.size(); ++i) {
         if (args[i] == "--size") std::sscanf(args[++i].c_str(), "%dx%d", &width, &height);
         else if (args[i] == "--state") state = std::atoi(args[++i].c_str());
         else if (args[i] == "--shot") shotDir = args[++i];
         else if (args[i] == "--walk") walkFile = args[++i];
+        else if (args[i] == "--shell") sfxtShell = args[++i] == "sfxt";
     }
     state = (std::max)(0, (std::min)(state, kStates - 1));
     const bool shots = !shotDir.empty();
     std::ofstream walkLog;
-    if (!walkFile.empty()) walkLog.open(walkFile, std::ios::trunc);
+    if (!walkFile.empty() && !sfxtShell) walkLog.open(walkFile, std::ios::trunc);
     bool walking = walkLog.is_open();
     const bool scripted = shots || walking;
     if (scripted) state = 0;
@@ -493,14 +519,22 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     sfxt::ui::UseLook();
 
     std::unique_ptr<ui::ApplicationShell> shell;
+    std::unique_ptr<sfxt::shell::Shell> custom;
     std::unique_ptr<Lab> lab;
     std::string push, then;
     int pushAt = 0;
     const auto show = [&](int next) {
         state = next;
-        shell = std::make_unique<ui::ApplicationShell>();
+        if (sfxtShell) custom = std::make_unique<sfxt::shell::Shell>();
+        else shell = std::make_unique<ui::ApplicationShell>();
         lab = Show(state, push, then);
         pushAt = 3;
+    };
+    // A state's pushes, onto whichever shell draws.
+    const auto pushScreen = [&](const std::string& screen) {
+        if (!sfxtShell) return shell->Navigation().Push(screen);
+        custom->Navigation().Push(SfxtPush(screen));
+        if (screen.rfind("tab-", 0) == 0) custom->ShowTab(screen.substr(0, screen.find('/')));
     };
     show(state);
     Walk walk;
@@ -531,10 +565,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         const bool snap = !scripted && ImGui::IsKeyPressed(ImGuiKey_F12);
 
         // The screen a state opens on, once the shell is on Online play.
-        if (pushAt > 0 && --pushAt == 0 && !push.empty()) shell->Navigation().Push(push);
-        if (!then.empty() && pushAt == 0 && shown == 6) shell->Navigation().Push(then);
+        if (pushAt > 0 && --pushAt == 0 && !push.empty()) pushScreen(push);
+        if (!then.empty() && pushAt == 0 && shown == 6) pushScreen(then);
         lab->Settle();
-        lab->Do(lab->online.Frame(*shell, lab->in));
+        if (sfxtShell) lab->Do(custom->Frame(lab->online, lab->in, lab->facts, true));
+        else lab->Do(lab->online.Frame(*shell, lab->in));
 
         ImGui::EndFrame();
         device->Clear(0, nullptr, D3DCLEAR_TARGET, D3DCOLOR_XRGB(20, 19, 18), 1.f, 0);

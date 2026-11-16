@@ -1,8 +1,11 @@
 # SFxT Ember Netplay
 
-Rollback netplay and rooms for **Street Fighter X Tekken** (PC, 32-bit): an injected sidecar (GGPO rollback over the
-game's own mementos, in-game room screen), its launcher, and `sfxt-bridge`, which carries the match over Iroh (no port
-forwarding) or direct IP. Test builds only for now; rooms of up to four, winner stays (1v1 matches).
+Rollback netplay and rooms for **Street Fighter X Tekken** (PC, 32-bit), built on the game's own online mode: Ember's
+`xlive.dll` answers the Games for Windows LIVE calls the native online flow makes, an injected sidecar replaces the
+online battle's lockstep input exchange with GGPO rollback (over the game's own mementos), and `sfxt-bridge` carries it
+all over Iroh (no port forwarding). The room UI is SF4 Ember's V2 look in SFxT red (today through SF4 Ember's shell;
+being replaced by SFxT's own screens built for the native online flow, BUILD_PLAN "SFXT-SHELL"). Test builds only for
+now; rooms of up to four players plus spectators: 1v1 with a winner-stays line, or 2v2 with four humans.
 
 - **Builds**: the Steam `SFTK.exe` and the community Fix v1.1 build, each with its own address table (`Sfxt.hxx`). Both
   peers must run the same one.
@@ -18,10 +21,12 @@ Player instructions: [docs/PLAYER_README.txt](docs/PLAYER_README.txt).
 
 | Path | What |
 |---|---|
-| `src/sfxt/` | Launcher, sidecar, room protocol and room screen, expiry and reports |
+| `src/sfxt/` | Launcher, sidecar (GGPO, lobby hooks, room model and Ember UI glue), expiry and reports |
+| `src/xlive/` | Ember's `xlive.dll`: all 114 GFWL ordinals, sessions, sockets, invites, EmberNet C API |
 | `rust/sfxt-bridge/` | The Iroh bridge |
 | `server/sfxt-rooms/` | The public room list service |
-| `docs/design/SFXT_ROOM.md` | The room design |
+| `docs/design/SFXT_ONLINE.md` | The online design (plan: `docs/design/online/`, BUILD_PLAN.md §2 is binding) |
+| `docs/design/online/ROOM_CONNECT_UX.md` | The player journey: Ember connects the room, the game plays the match |
 | `ember/` | [SF4 Ember Netplay](https://github.com/FRaccie/SF4-Ember-Netplay) (submodule, branch `sfxt-host`): its UI library, build and dependencies |
 | `installer/` | Inno Setup script |
 | `scripts/` | Build, package, release; `ci/` for the runner |

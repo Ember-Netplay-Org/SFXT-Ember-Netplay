@@ -31,7 +31,7 @@ if(SFXT_PWSH)
         COMMAND ${SFXT_PWSH} -NoProfile -ExecutionPolicy Bypass -File "${CMAKE_CURRENT_LIST_DIR}/ui_lab_test.ps1"
             -Lab "$<TARGET_FILE:SfxtUiLab>" -Out "${CMAKE_CURRENT_BINARY_DIR}/ui-lab")
     sfxt_test_labels(SfxtUiLabShots ui)
-    set_tests_properties(SfxtUiLabShots PROPERTIES TIMEOUT 240)
+    set_tests_properties(SfxtUiLabShots PROPERTIES TIMEOUT 480)
 else()
     message(STATUS "SfxtUiLabShots: pwsh not found, test not registered")
 endif()

@@ -1,6 +1,13 @@
 # SFxT Ember Online: native online flow, Ember transport, rollback
 
-Status: plan (2026-11-08). Replaces the forced-Versus room (`SFXT_ROOM.md`) as the
+Status: built and shipping (status updated 2026-11-15; written as the plan of 2026-11-08).
+Milestones 1-4 below are in the Beta releases (1.0.0-beta.1 through beta.11): rollback matches
+with 2, 3 and 4 players, 2v2, spectators, and SF4 Ember's Online Play shell in SFxT red
+(BUILD_PLAN "EMBER-UI"). Milestone 5 (retire the forced Versus code) is still open: package R5,
+BUILD_PLAN Wave 6. The player journey and why this path was chosen over the forced Versus:
+`online/ROOM_CONNECT_UX.md`.
+
+Replaces the forced-Versus room (`SFXT_ROOM.md`, kept as history) as the
 way SFxT plays online. First focus: online rollback play with 2, 3 and 4 players.
 
 ## Goal
@@ -99,7 +106,7 @@ constrains the build: the launcher's suspended start and import redirect, Ember'
 xlive.dll, the sidecar and sfxt-bridge.exe all run inside the same Proton prefix
 (Wine: Winsock, named pipes, job objects and the D3D9 overlay via DXVK behave a little
 differently); paths are under steamapps / compatdata. A Deck run is part of the e2e
-matrix (Deck to this PC, Deck to the test PC). Deck: deck@192.168.0.178, existing copy
+matrix (Deck to this PC, Deck to the test PC). Deck: deck@192.168.0.112 (was .178; address updated 2026-11-15, see the `sfxt-deck` skill), existing copy
 ~/Games/sfxt-community-bin, Steam shortcut "SFxT Community (sidecar)".
 
 Install and deploy on the Deck/Linux as SF4 Ember does (its `src-linux` line:
