@@ -12,3 +12,5 @@ target_sources(sfxt_xlive_core PRIVATE
     "${SFXT_XLIVE_DIR}/core/ApiSession.cxx")
 # Identity reads the user name (GetUserNameW) and the MachineGuid (RegGetValueA).
 target_link_libraries(sfxt_xlive_core PUBLIC advapi32)
+# NAME: Identity reads the saved player name from ember-settings.json (header-only).
+target_link_libraries(sfxt_xlive_core PRIVATE nlohmann_json::nlohmann_json)

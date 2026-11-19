@@ -12,3 +12,4 @@ EXPORTS
     EmberNet_PortBase       @6006
     EmberNet_SessionStarts  @6007
     EmberNet_AcceptRoomInvite @6008
+    EmberNet_SetName        @6009

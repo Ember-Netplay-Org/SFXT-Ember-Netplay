@@ -31,6 +31,9 @@ public:
 	// HOOKS: EmberNet_AcceptRoomInvite (1 posted, 0 not yet, -1 never here), or -2 when this xlive.dll has no such export
 	// (optional, I6: an older Ember xlive is still Ember's).
 	int AcceptRoomInvite();
+	// NAME: EmberNet_SetName (1 the name now, 0 kept for SFXT_NAME, -1 xlive not up yet), or -2 when this xlive.dll has
+	// no such export (optional, I6).
+	int SetName(const std::string& name);
 
 private:
 	EmberNetClient() = default;
@@ -47,6 +50,7 @@ private:
 	EmberNet_PortBaseFn portBase_ = nullptr;
 	EmberNet_SessionStartsFn sessionStarts_ = nullptr;
 	EmberNet_AcceptRoomInviteFn acceptRoomInvite_ = nullptr; // optional: null on an older Ember xlive
+	EmberNet_SetNameFn setName_ = nullptr;                   // optional: null on an older Ember xlive
 };
 
 // SFXT_NATIVE_ONLINE (D15): on by default when Ember's xlive answers (version > 0); "0" turns it off.

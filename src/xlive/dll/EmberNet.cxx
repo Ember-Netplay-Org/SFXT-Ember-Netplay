@@ -143,6 +143,9 @@ extern "C" int __cdecl EmberNet_SessionStarts(void) {
 	return s && !s->deleted ? static_cast<int>(s->startCount) : 0;
 }
 
+// NAME: Settings' player name (Dll.hxx RenameSelf).
+extern "C" int __cdecl EmberNet_SetName(const char* name) { return xlive::dll::RenameSelf(name); }
+
 // HOOKS: the room host's invite (Session.hxx AcceptRoomInvite, XLIVE_API §9.1).
 extern "C" int __cdecl EmberNet_AcceptRoomInvite(void) {
 	Context* context = Context::Current();

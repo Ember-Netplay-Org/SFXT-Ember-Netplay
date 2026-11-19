@@ -29,6 +29,10 @@ int __cdecl EmberNet_SessionStarts(void);                                 /* XSe
  * room host's session. 1 = posted (XN_LIVE_INVITE_ACCEPTED), 0 = not yet (no session of seat 0 cached: ask again),
  * -1 = never here (no seat, or this is the room host). */
 int __cdecl EmberNet_AcceptRoomInvite(void);
+/* NAME (I6 addition, optional like HOOKS): the player name from Settings, for the game's sign-in answers (XUserGetName)
+ * and the HELLO of the next room's bridge; the XUID stays (I1). Printable ASCII, cut to 15. 1 = the name now, 0 = kept
+ * (SFXT_NAME holds it), -1 = before XLiveInitializeEx (ask again). */
+int __cdecl EmberNet_SetName(const char* name);
 
 /* The same functions as the sidecar holds them after GetProcAddress. */
 typedef int(__cdecl* EmberNet_VersionFn)(void);
@@ -39,6 +43,7 @@ typedef int(__cdecl* EmberNet_PollLineFn)(int* fromSeat, char* buf, int cap);
 typedef int(__cdecl* EmberNet_PortBaseFn)(void);
 typedef int(__cdecl* EmberNet_SessionStartsFn)(void);
 typedef int(__cdecl* EmberNet_AcceptRoomInviteFn)(void);
+typedef int(__cdecl* EmberNet_SetNameFn)(const char* name);
 
 #ifdef __cplusplus
 }

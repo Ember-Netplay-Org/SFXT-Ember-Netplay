@@ -32,6 +32,16 @@ void Context::RemoveListener(ITransportListener* listener) {
 	listeners_.erase(std::remove(listeners_.begin(), listeners_.end(), listener), listeners_.end());
 }
 
+std::string Context::Name() const {
+	std::lock_guard<std::mutex> hold(nameLock_);
+	return id.name;
+}
+
+void Context::SetName(const std::string& name) {
+	std::lock_guard<std::mutex> hold(nameLock_);
+	id.name = name;
+}
+
 void Context::Start(ITransport& bridge) {
 	transport = &bridge;
 	log.SetClock([&bridge] { return bridge.NowMs(); });
@@ -40,7 +50,7 @@ void Context::Start(ITransport& bridge) {
 	hello.requestedSeat = settings.requestedSeat;
 	hello.portBase = settings.portBase;
 	hello.xuid = id.xuid;
-	hello.name = id.name;
+	hello.name = Name();
 	bridge.Start(hello, this);
 }
 
