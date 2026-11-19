@@ -27,6 +27,7 @@ struct Identity {
 	uint64_t xuid = 0;                // the online XUID, 0x0009 << 48 | ...
 	std::string name = "Player";      // ASCII, at most kMaxUserName characters; read it with Context::Name once started
 	bool nameFixed = false;           // SFXT_NAME set it: Settings never renames (the e2e harness's names stay)
+	std::string fallbackName = "Player";   // NAME: the Windows user's display name, for a rename to nothing usable
 	uint64_t offlineXuid = kOfflineXuid;
 };
 

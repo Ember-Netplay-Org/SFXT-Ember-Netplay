@@ -68,9 +68,10 @@ each one. §5 covers the file ownership rules that keep the worktrees conflict-f
   user name; ASCII, at most 15 characters; else "Player". The offline XUID stays `0x1000100010001000` (flag 2).
 - Player name (NAME, 2026-11-19): the name xlive signs in with and puts in HELLO is `SFXT_NAME`, else Settings' player
   name (`player.displayName` of `ember-settings.json` version 1 in the I11 data folder, when it has a printable
-  character), else the Windows user name, cleaned as above. The XUID hash keeps `SFXT_NAME`, else the Windows user name:
-  a rename never changes the XUID. While the game runs the sidecar passes a new name with `EmberNet_SetName` (I6); it
-  is the sign-in name from then on and the HELLO of every later connect (a room's bridge is new per room, and Settings
+  character), else the Windows user name, each cleaned as the room cleans names (printable ASCII without the spaces
+  around it, at most 15; `room::CleanName`), else "Player". The XUID hash keeps `SFXT_NAME`, else the Windows user name,
+  cleaned as above (unchanged): a rename never changes the XUID. While the game runs the sidecar passes a new name with `EmberNet_SetName` (I6); it
+  is the sign-in name from then on (the game itself asks once, at its start: its own screens show a rename from the next start; checked 2026-11-19, two-PC run) and the HELLO of every later connect (a room's bridge is new per room, and Settings
   locks the name inside a room). With `SFXT_NAME` set the name never changes (the e2e harness).
 - A duplicate XUID in one room is refused (hub/bridge answer `0x13`-style close, see I2 `0x04 DENY`).
 
@@ -214,7 +215,8 @@ int  __cdecl EmberNet_SetName(const char* name);                      // NAME: 1
 ```
 
 NAME addition (2026-11-19): `EmberNet_SetName` (ordinal 6009) is optional the same way: an xlive.dll without it is
-still Ember's, and the room then keeps the start-up name (I1) until the next launch.
+still Ember's, and the room then keeps the start-up name (I1) until the next launch. It answers -1 until xlive's link has
+its HELLO (the sidecar asks again), and a name with nothing usable is the Windows user's, as at startup.
 
 HOOKS addition (2026-11-10): `EmberNet_AcceptRoomInvite` (ordinal 6008) is optional. The sidecar resolves it apart
 from the seven above, so an older xlive.dll (without it) is still Ember's and the sidecar's guest then enters the

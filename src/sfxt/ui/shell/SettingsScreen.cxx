@@ -22,11 +22,13 @@ namespace {
 
 std::string OnOff(bool on) { return sf4e::loc::T(on ? "common.on" : "common.off"); }
 
-// NAME: the game's sign-in name and the room's are printable ASCII (BUILD_PLAN I1, room::CleanName), so Settings takes
-// no other: a name with accents would be shown cut.
-bool AsciiName(const std::string& name) {
-	return std::all_of(name.begin(), name.end(), [](unsigned char c) { return c >= 32 && c < 127; }) &&
-	       std::any_of(name.begin(), name.end(), [](unsigned char c) { return c != ' '; });
+// NAME: the game's sign-in name and the room's are printable ASCII without the spaces around it (BUILD_PLAN I1,
+// room::CleanName), so Settings keeps the name that way and takes no other byte: a name with accents would show cut.
+// Empty when the name cannot be used.
+std::string AsciiName(const std::string& name) {
+	if (!std::all_of(name.begin(), name.end(), [](unsigned char c) { return c >= 32 && c < 127; })) return {};
+	const std::size_t first = name.find_first_not_of(' ');
+	return first == std::string::npos ? std::string() : name.substr(first, name.find_last_not_of(' ') - first + 1);
 }
 
 std::string ScaleText(float scale) {
@@ -60,7 +62,7 @@ std::vector<kit::MenuEntry> SettingsRows(int tab, const PlayerPreferences& p, bo
 		// The room's limit (room::CleanName), not SF4 Ember's 31.
 		auto name = kit::TextRow("name", "Player name", p.displayName, room::kMaxNameBytes, !inRoom);
 		name.detail = inRoom ? "Leave the room to change it: the room keeps the name you joined with."
-		                     : "The name the others see in rooms and in the game's online screens.";
+		                     : "The name the others see: in rooms at once, in the game's own screens from its next start.";
 		rows.push_back(std::move(name));
 		rows.push_back(kit::Value("button-prompts", "Button prompts", kit::ButtonPromptValue(p.buttonPrompts), "Which buttons Ember's menus show."));
 		rows.push_back(kit::InfoRow("controllers", "Controllers", "The game's",
@@ -120,9 +122,9 @@ void Shell::SettingsScreen(const Model& m, bool input, Effects& out) {
 		return;
 	}
 	PlayerPreferences next = p;
-	if (a.kind == kit::MenuAction::TextAccepted && a.id == "name") next.displayName = a.text;
+	if (a.kind == kit::MenuAction::TextAccepted && a.id == "name") next.displayName = AsciiName(a.text);
 	else if (a.kind != kit::MenuAction::Adjust || !AdjustSettings(next, a.id, a.delta)) return;
-	if (!next.Valid() || (a.id == "name" && !AsciiName(next.displayName))) {
+	if (!next.Valid()) {   // an empty name too (AsciiName refused it)
 		notice_ = a.id == "name" ? "That name cannot be used: plain letters, digits and symbols (no accents), one at least." : "That value cannot be used.";
 		return;
 	}

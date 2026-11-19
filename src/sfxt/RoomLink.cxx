@@ -46,16 +46,21 @@ native::Origin BootOrigin(std::string& code) {
 	return native::Origin::None;
 }
 
-// The player's name as xlive gives it to the bridge (BUILD_PLAN I1: the Windows user name, ASCII, at most 15
-// characters, else "Player"), so the room and Settings start from the name the others see.
+// The Windows user's name as xlive shows it without a saved one (BUILD_PLAN I1, xlive's DisplayName: the ASCII of
+// GetUserNameW, printable, without the spaces around it, at most 15), else "Player": Settings starts from the name the
+// others see, and the first push to xlive changes nothing.
 std::string UserName() {
-	char name[64]{};
-	DWORD size = sizeof name;
+	wchar_t name[257]{};
+	DWORD size = static_cast<DWORD>(std::size(name));
 	std::string out;
-	if (GetUserNameA(name, &size))
-		for (const char* c = name; *c && out.size() < room::kMaxNameBytes; ++c)
-			if (*c > 32 && *c < 127) out += *c;
-	return out.empty() ? "Player" : out;
+	if (GetUserNameW(name, &size))
+		for (const wchar_t* c = name; *c; ++c)
+			if (*c >= 0x20 && *c < 0x7F) out += static_cast<char>(*c);
+	const std::size_t first = out.find_first_not_of(' ');
+	if (first == std::string::npos) return "Player";
+	out = out.substr(first, out.find_last_not_of(' ') - first + 1);
+	if (out.size() > room::kMaxNameBytes) out.resize(room::kMaxNameBytes);
+	return out;
 }
 
 // The settings' save, off the drawing thread (EmberSettings.hxx); null without a data dir. Never deleted: it lives as
@@ -100,9 +105,8 @@ void PushName(const ember::Online& o) {
 	const int r = EmberNetClient::Get().SetName(name);
 	if (r == -1) return;
 	pushed = name;
-	Log(r == 1 ? "settings: name \"%s\" to xlive" : r == 0 ? "settings: name \"%s\" not to xlive: SFXT_NAME holds it"
-	                                                      : "settings: name \"%s\" not to xlive: it has no EmberNet_SetName",
-	    name.c_str());
+	const char* why = r == 1 ? "" : r == 0 ? ": SFXT_NAME holds it" : EmberNetClient::Get().Present() ? ": it has no EmberNet_SetName" : ": it is not Ember's";
+	Log("settings: name \"%s\" %s xlive%s", name.c_str(), r == 1 ? "to" : "not to", why);
 }
 
 // The shell changed the settings: queue them; a failed write is logged once and shown in Settings. With g_lock held.

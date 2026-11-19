@@ -19,6 +19,7 @@
 #include "Identity.hxx"
 #include "LinkTransport.hxx"
 
+#include <atomic>
 #include <cstdlib>
 #include <windows.h>
 
@@ -42,6 +43,9 @@ struct Runtime {
 };
 
 Runtime* g_runtime = nullptr;
+// NAME: set once Context::Start has handed the HELLO to the link; RenameSelf waits for it (-1, the sidecar asks again),
+// so a rename never races Start's own copy of the name.
+std::atomic<bool> g_linkStarted{false};
 
 std::wstring Environment(const wchar_t* name) {
 	wchar_t value[MAX_PATH];
@@ -98,12 +102,13 @@ void Start() {
 	CreateSessionModule(context);
 	CreateSocketModule(context);
 	context.AddListener(&LineInbox());
-	g_runtime = runtime;   // before SetProcess: RenameSelf finds it once Context::Current() does (its release store)
+	g_runtime = runtime;   // before SetProcess and g_linkStarted (release stores): EmberNet's readers find it set
 	Context::SetProcess(&context);
 	context.log.Printf("ordinals: all 114 Ember's own (no compat stub, no XLiveLessNess)");
-	context.log.Printf("link to 127.0.0.1:%u as %s (xuid 0x%016llx, base %u)", options.linkPort, context.id.name.c_str(),
+	context.log.Printf("link to 127.0.0.1:%u as %s (xuid 0x%016llx, base %u)", options.linkPort, context.Name().c_str(),
 		context.id.xuid, context.settings.portBase);
 	context.Start(*runtime->link);
+	g_linkStarted.store(true, std::memory_order_release);
 }
 
 std::once_flag g_started;
@@ -113,10 +118,11 @@ volatile LONG g_misuseBound;
 } // namespace
 
 int RenameSelf(const char* name) {
-	if (!Context::Current() || !g_runtime) return -1;
+	if (!g_linkStarted.load(std::memory_order_acquire)) return -1;
 	Context& context = g_runtime->context;
 	if (context.id.nameFixed) return 0;
-	const std::string clean = CleanUserName(name ? name : "");
+	// Startup's rule (Identity.hxx DisplayName); nothing usable is the Windows user's name, as at startup.
+	const std::string clean = DisplayName(name ? name : "").value_or(context.id.fallbackName);
 	if (clean == context.Name()) return 1;
 	context.SetName(clean);
 	g_runtime->link->SetHelloName(clean);
