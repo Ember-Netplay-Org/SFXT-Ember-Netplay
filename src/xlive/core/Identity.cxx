@@ -74,12 +74,6 @@ std::optional<std::string> SavedName() {
 	return SavedDisplayName(text.str());
 }
 
-bool HasPrintable(const std::string& name) {
-	for (char c : name)
-		if (c > 0x20 && c <= 0x7E) return true;
-	return false;
-}
-
 } // namespace
 
 std::optional<std::string> SavedDisplayName(const std::string& json) {
@@ -91,7 +85,12 @@ std::optional<std::string> SavedDisplayName(const std::string& json) {
 	if (player == document.end() || !player->is_object()) return std::nullopt;
 	const auto name = player->find("displayName");
 	if (name == player->end() || !name->is_string()) return std::nullopt;
-	return name->get<std::string>();
+	// PlayerPreferences::Valid's name rule: a file with another name is one the sidecar does not load.
+	const std::string text = name->get<std::string>();
+	if (text.empty() || text.size() >= 32) return std::nullopt;
+	for (unsigned char c : text)
+		if (c < 32 || c == 127) return std::nullopt;
+	return text;
 }
 
 uint64_t Fnv1a64(const std::string& bytes) {
@@ -111,12 +110,23 @@ std::string CleanUserName(const std::string& name) {
 	return out.empty() ? kDefaultUserName : out;
 }
 
+std::optional<std::string> DisplayName(const std::string& name) {
+	std::string out;
+	for (char c : name)
+		if (c >= 0x20 && c <= 0x7E) out.push_back(c);
+	const size_t first = out.find_first_not_of(' ');
+	if (first == std::string::npos) return std::nullopt;
+	out = out.substr(first, out.find_last_not_of(' ') - first + 1);
+	if (out.size() > kMaxUserName) out.resize(kMaxUserName);
+	return out;
+}
+
 Identity MakeIdentity(const IdentitySources& sources) {
 	Identity id;
-	// The saved name only when something of it is left (an all-accents name falls to the Windows user, not "Player").
-	const bool saved = !sources.name && sources.savedName && HasPrintable(*sources.savedName);
 	const std::string hashName = CleanUserName(sources.name ? *sources.name : sources.windowsUser);
-	id.name = saved ? CleanUserName(*sources.savedName) : hashName;
+	id.fallbackName = DisplayName(sources.windowsUser).value_or(kDefaultUserName);
+	const std::optional<std::string> saved = sources.savedName ? DisplayName(*sources.savedName) : std::nullopt;
+	id.name = sources.name ? hashName : saved.value_or(id.fallbackName);
 	id.nameFixed = sources.name.has_value();
 	id.offlineXuid = kOfflineXuid;
 	std::optional<uint64_t> fixed = sources.xuidHex ? ParseUnsigned(*sources.xuidHex, 16) : std::nullopt;

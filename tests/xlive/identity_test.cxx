@@ -92,6 +92,14 @@ void SavedNameRules() {
 	CHECK_EQ(MakeIdentity(s).name, std::string("winuser"));
 	s.savedName = "   ";
 	CHECK_EQ(MakeIdentity(s).name, std::string("winuser"));
+	s.savedName = "  Bob  ";   // the room's rule: no spaces around it
+	CHECK_EQ(MakeIdentity(s).name, std::string("Bob"));
+	CHECK_EQ(MakeIdentity(s).fallbackName, std::string("winuser"));
+	s.windowsUser = " John Smith ";   // spaces inside a Windows user stay; the XUID hash keeps the name as it was
+	s.savedName.reset();
+	CHECK_EQ(MakeIdentity(s).name, std::string("John Smith"));
+	CHECK_EQ(MakeIdentity(s).xuid, kXuidOnlinePrefix | (Fnv1a64(s.machineGuid + " John Smith ") & kXuidHashMask));
+	s.windowsUser = "winuser";
 	s.savedName = "Sokiee";
 	s.name = "fromenv";
 	CHECK_EQ(MakeIdentity(s).name, std::string("fromenv"));
@@ -102,6 +110,14 @@ void SavedNameRules() {
 	CHECK(!SavedDisplayName(R"({"player":{"displayName":"Sokiee"}})"));
 	CHECK(!SavedDisplayName(R"({"version":1,"player":{"displayName":7}})"));
 	CHECK(!SavedDisplayName(R"({"version":1,"player":{}})"));
+	CHECK(!SavedDisplayName(R"({"version":1,"player":{"displayName":""}})"));   // names the sidecar does not load
+	CHECK(!SavedDisplayName(R"({"version":1,"player":{"displayName":"tab	here"}})"));
+	CHECK(!SavedDisplayName(R"({"version":1,"player":{"displayName":"0123456789012345678901234567890123"}})"));
+
+	CHECK(DisplayName("  Bob  ") == std::optional<std::string>("Bob"));
+	CHECK(DisplayName("\xC3\x8Bmber") == std::optional<std::string>("mber"));
+	CHECK(!DisplayName("   "));
+	CHECK(!DisplayName(""));
 	CHECK(!SavedDisplayName(R"({"version":1,"player":"Sokiee"})"));
 	CHECK(!SavedDisplayName("[1,2]"));
 	CHECK(!SavedDisplayName("{not json"));
