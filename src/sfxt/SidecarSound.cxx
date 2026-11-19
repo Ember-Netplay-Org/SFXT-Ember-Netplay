@@ -187,6 +187,8 @@ void RunVoiceChain(BYTE* voice) {
 	ReleaseShared(&owner);
 }
 
+bool g_voiceNoLengthLogged; // this battle's first voice without a length was logged
+
 // The Actor's own Play and Stop, for the real sounds SyncSounds starts and stops.
 struct GameSounds final : net::SoundBackend {
 	uint32_t Play(const net::SoundArgs& s) override {
@@ -222,6 +224,11 @@ struct GameSounds final : net::SoundBackend {
 	uint32_t LengthFrames(const net::SoundArgs& s) override {
 		const uint32_t ms = CueLengthMs(s.a, s.b);
 		if (g_soundLog) Log("sound: length sheet %d cue %d: %lu ms", s.a, s.b, static_cast<unsigned long>(ms));
+		// A voice (categories 9-12) with no length never ends: once per battle, as its sheet may still have been loading.
+		if (!ms && s.category >= 9 && s.category <= 12 && !g_voiceNoLengthLogged) {
+			g_voiceNoLengthLogged = true;
+			Log("sound: voice cat %d sheet %d cue %d has no length (0 ms): its stub never ends", s.category, s.a, s.b);
+		}
 		return ms ? (ms * 60 + 999) / 1000 : 0;
 	}
 	void ChainEnded(const net::Sound& stub) override {
@@ -388,6 +395,7 @@ void ResetSounds() {
 	g_sounds.Reset();
 	g_stubRing.fill({});
 	g_introSoundFrames = 0;
+	g_voiceNoLengthLogged = false;
 }
 
 // After a netplay frame and any rollback before it: make the real sounds follow the stubs.

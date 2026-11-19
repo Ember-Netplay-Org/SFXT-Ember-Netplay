@@ -28,6 +28,7 @@
 #include <sstream>
 
 #include "Expiry.hxx"
+#include "net/VoiceLanguage.hxx"
 #include "Reports.hxx"
 #include "RoomLink.hxx"
 #include "Sfxt.hxx"
@@ -110,7 +111,26 @@ unsigned long long HashFile(const char* path) {
 // "patch=<id>-<version>;gameplay=<hash>;content=<hash>" from patch\manifest.json beside the sidecar
 // (docs/design/patch/EMBER_PATCH.md). Without a manifest, the three lua tables as before:
 // "const.lua=<hash>;const00.lua=<hash>;arcade_const.lua=<hash>". The game build is not part of it: every
-// listed build runs the same 2013 gameplay code (docs/design/patch/VERSIONS.md).
+// listed build runs the same 2013 gameplay code (docs/design/patch/VERSIONS.md). Then ";voice=jpn" or ";voice=other":
+// the voice language is part of the sim (net/VoiceLanguage.hxx), so peers with different voices are refused too.
+std::string VoicePart(const std::wstring& game) {
+	char cfg[4] = {};
+	bool haveCfg = false;
+	if (FILE* f = _wfopen((game + L"\\language.cfg").c_str(), L"rb")) {
+		haveCfg = fread(cfg, 1, 3, f) == 3;
+		fclose(f);
+	}
+	char registry[256] = {};
+	bool haveRegistry = false;
+	HKEY key = nullptr;
+	if (!RegOpenKeyExA(HKEY_LOCAL_MACHINE, "SOFTWARE\\CAPCOM\\Street Fighter X Tekken", 0, KEY_QUERY_VALUE, &key)) {
+		DWORD type = 0, size = sizeof registry - 1;
+		haveRegistry = !RegQueryValueExA(key, "Language", nullptr, &type, reinterpret_cast<BYTE*>(registry), &size);
+		RegCloseKey(key);
+	}
+	return net::JapaneseVoices(haveCfg ? cfg : nullptr, haveRegistry ? registry : nullptr) ? ";voice=jpn" : ";voice=other";
+}
+
 const std::string& Fingerprint() {
 	static std::string fingerprint = [] {
 		HMODULE self = nullptr;
@@ -121,14 +141,14 @@ const std::string& Fingerprint() {
 		if (wchar_t* slash = wcsrchr(sidecar, L'\\')) slash[1] = 0;
 		const std::wstring game = patch::GameFolder();
 		std::string out = patch::DataFingerprint(std::wstring(sidecar) + L"patch\\manifest.json", game);
-		if (!out.empty()) return out;
+		if (!out.empty()) return out + VoicePart(game);
 		for (const char* file : {"const.lua", "const00.lua", "arcade_const.lua"}) { // fopen is hooked too: the overlay's when served
 			char part[64];
 			const std::string path = patch::Narrow(game + L"\\patch\\CMN\\boot\\game\\" + patch::Widen(file));
 			sprintf_s(part, "%s%s=%016llx", out.empty() ? "" : ";", file, HashFile(path.c_str()));
 			out += part;
 		}
-		return out;
+		return out + VoicePart(game);
 	}();
 	return fingerprint;
 }
@@ -151,9 +171,13 @@ std::string Mismatch(const std::string& theirs) {
 	if (theirs.empty() || theirs == Fingerprint()) return {};
 	if (theirs.rfind("protocol-", 0) == 0) return "Different Ember version: update both";
 	std::string files;
+	bool voices = false;
 	std::istringstream mine(Fingerprint()), other(theirs);
 	for (std::string a, b; std::getline(mine, a, ';') && std::getline(other, b, ';');)
-		if (a != b) files += (files.empty() ? "" : ", ") + a.substr(0, a.find('='));
+		if (a != b && a.rfind("voice=", 0) == 0) voices = true;
+		else if (a != b) files += (files.empty() ? "" : ", ") + a.substr(0, a.find('='));
+	if (voices && files.empty()) return "Different voice language (Japanese or not): set the same in both games";
+	if (voices) files += ", voice language";
 	return "Different game data: " + (files.empty() ? std::string("unknown") : files);
 }
 
