@@ -680,6 +680,44 @@ void TheChainFiresInsideTheFrameWhereItsStubEnds() {
 	CHECK_EQ(actor.plays.size(), plays + 1);   // the reply starts after the frame
 }
 
+// F-snd2-2: a rollback across a chain stub's end gives the stub back, and the replay ends it again and runs the chain
+// again, inside the replayed frame (the sidecar restores the voice components' +0x170/+0x174 with the frame, so the
+// replayed chain sees the next event the live one saw).
+void ARollbackAcrossAChainEndRunsTheChainAgain() {
+	FakeActor actor;
+	actor.lengths = {2};
+	SoundStubs sounds(actor);
+	actor.stubs = &sounds;
+	sounds.SwapCallback(kVoiceChain, kVoicePan);
+	uint32_t stub = 0;
+	{
+		const SoundStubs::Frame frame(sounds); // tick 1
+		sounds.BeginFrame();
+		stub = sounds.Play({kActor, 11, 16, 0, 5, 0}, 4, 1, false).handle;
+		sounds.SetCallback(kActor, stub, {kVoiceChain, kComponent});
+	}
+	sounds.Sync();
+	const SoundStubState saved = sounds.State();
+	for (int tick = 2; tick <= 4; ++tick) {
+		const SoundStubs::Frame frame(sounds);
+		sounds.BeginFrame();
+	}
+	sounds.Sync();
+	CHECK_EQ(actor.chains.size(), size_t{1}); // live: ended on tick 3
+	sounds.Restore(saved);                    // back to tick 1
+	CHECK_EQ(sounds.State().playing.size(), size_t{1});
+	CHECK(sounds.State().playing[0].chain);
+	for (int tick = 2; tick <= 4; ++tick) {
+		const SoundStubs::Frame frame(sounds);
+		sounds.BeginFrame();
+		CHECK_EQ(actor.chains.size(), static_cast<size_t>(tick >= 3 ? 2 : 1));
+	}
+	sounds.Sync();
+	CHECK(actor.chains[1].insideAFrame);
+	CHECK_EQ(actor.chains[1].stub.handle, stub);
+	CHECK_EQ(actor.plays.size(), size_t{1}); // the line's real sound started once, and was not started again
+}
+
 int main() {
 	OutsideAFrameEveryPlayIsReal();
 	StubsOnlyWhileAFrameIsOpen();
@@ -704,5 +742,6 @@ int main() {
 	TheEndIsSavedAndRestoredWithTheFrame();
 	AnUnknownOrLoopingLengthNeverEnds();
 	TheChainFiresInsideTheFrameWhereItsStubEnds();
+	ARollbackAcrossAChainEndRunsTheChainAgain();
 	return 0;
 }
