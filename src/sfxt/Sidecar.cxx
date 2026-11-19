@@ -1637,6 +1637,7 @@ struct Checkpoint {
 	unsigned sum = 0;
 	bool final = false;
 	std::vector<System::ObjectState> states;
+	DWORD simRng = 0; // the sim stream the sum hashed (WithSimRng): a mismatch with equal states is the stream's
 };
 std::array<Checkpoint, 8> g_checkpoints;
 // The inputs each frame simulated with, as last simulated (a resim overwrites a predicted one).
@@ -1656,11 +1657,12 @@ void Desync(const Checkpoint& mine, unsigned theirs, int battle = g_sessionMatch
 	if (g_desyncFrame >= 0) return;
 	g_desyncFrame = mine.frame;
 	g_desyncAt = GetTickCount();
-	Log("DESYNC: battle %d frame %d: mine %08x, theirs %08x (%d rollbacks, %d refused, delay %d)", battle, mine.frame, mine.sum,
-	    theirs, g_ggpoCounts.loads, g_netRefused, g_netDelay);
+	Log("DESYNC: battle %d frame %d: mine %08x, theirs %08x (sim stream %08lx; %d rollbacks, %d refused, delay %d)", battle, mine.frame,
+	    mine.sum, theirs, mine.simRng, g_ggpoCounts.loads, g_netRefused, g_netDelay);
 	// The report carries the same lines (CR): each peer's event has its side of the frame, for scripts/desync-diff.ps1.
 	char line[160];
-	sprintf_s(line, "DESYNC: battle %d frame %d: mine %08x, theirs %08x\n", battle, mine.frame, mine.sum, theirs);
+	sprintf_s(line, "DESYNC: battle %d frame %d: mine %08x, theirs %08x, sim stream %08lx\n", battle, mine.frame, mine.sum, theirs,
+	          mine.simRng);
 	std::string block = line;
 	for (int f = mine.frame - 90; f < mine.frame; ++f)
 		if (const auto& [at, pads] = g_framePads[(f < 0 ? 0 : f) % g_framePads.size()]; f >= 0 && at == f) {
@@ -1892,11 +1894,33 @@ void RecordResult(int frame) {
 		g_battleNet.Teardown().Record(static_cast<uint32_t>(frame), static_cast<uint32_t>(results.matchesPlayed[0]));
 }
 
+// A gameplay checksum with the sim's random number stream folded in (FNV-1a over its seed), on a build whose
+// voices are part of the sim (VoicesInSim: Community). Elsewhere (Steam, the F9 test match path) the voice draws
+// still differ per machine, so hashing them would report desyncs.
+unsigned WithSimRng(unsigned sum) {
+	if (!VoicesInSim()) return sum;
+	for (int shift = 0; shift < 32; shift += 8) sum = (sum ^ ((g_simRng >> shift) & 0xFF)) * 16777619u;
+	return sum;
+}
+
+// A final-able checkpoint of this frame: its gameplay states, their sum with the sim stream, the N-way check's record
+// (the last one saved is kept until final: a resimulation saves it again) and the F9 menu's. GgpoSave's on a player,
+// SpectatorCheckpoint's on a spectator: both sums go to every member, so both hash the same things.
+unsigned TakeCheckpoint(System& system, int frame) {
+	Checkpoint& c = g_checkpoints[frame / kSumEvery % g_checkpoints.size()];
+	c = {frame, 0, false, system.GameplayStates(), g_simRng};
+	c.sum = WithSimRng(System::Checksum(c.states));
+	if (g_online.Open()) g_battleNet.Sums().Record(static_cast<uint32_t>(frame), c.sum);
+	g_netLastChecksum = c.sum;
+	return c.sum;
+}
+
 // ponytail: the memento rings append on every record, so a resim's re-saves use slots too.
 // HasId (System.cxx) checks only the Time director's ring, 50 slots; others can be shorter
 // (the Replay director's is made with 20 or 50, S 0x8229E0 / C 0x81D7E0, so its counters
 // are also in the extras). Rollbacks deeper than ~6 frames every frame can evict the target
 // frame (logged as "rollback ... refused (ring reset)"); grow the rings if so.
+
 bool __cdecl GgpoSave(unsigned char** buffer, int* len, int* checksum, int frame) {
 	const hitch::Timer timer(net::FramePart::Save);
 	auto handleOnly = [&] {
@@ -1937,8 +1961,9 @@ bool __cdecl GgpoSave(unsigned char** buffer, int* len, int* checksum, int frame
 			if (g_inFightRing[frame % g_inFightRing.size()] && !*reinterpret_cast<const DWORD*>(machine + 0x38))
 				std::copy_n(machine + 0x74, g_fightRequest.size(), g_fightRequest.begin());
 		}
-		// ponytail: the sim stream is not hashed: its draws were seen a frame apart on the
-		// two peers while every gameplay byte matched (cosmetic draws, presumably).
+		// The sim stream is hashed with the gameplay states (below): a draw one machine makes and the
+		// other does not (the first-attack voice was one, before its stubs ended on their own) shows as
+		// a desync on the frame of the draw instead of a later, unexplained one.
 		g_simRngRing[frame % g_simRngRing.size()] = g_simRng;
 		if (g_hud) {
 			std::copy_n(HudCache(), 4, g_hudRing[frame % g_hudRing.size()].begin());
@@ -1953,13 +1978,9 @@ bool __cdecl GgpoSave(unsigned char** buffer, int* len, int* checksum, int frame
 	const bool hashed = sumIt && !g_netSkipSave && g_inFightRing[frame % g_inFightRing.size()];
 	unsigned sum = 0;
 	if (hashed && g_netMode) { // kept until final (FinalizeChecksums)
-		Checkpoint& c = g_checkpoints[frame / kSumEvery % g_checkpoints.size()];
-		c = {frame, 0, false, system.GameplayStates()};
-		sum = c.sum = System::Checksum(c.states);
-		// The N-way check keeps the last one saved (a resimulation saves it again) until it is final.
-		if (g_online.Open()) g_battleNet.Sums().Record(static_cast<uint32_t>(frame), sum);
+		sum = TakeCheckpoint(system, frame);
 	} else if (hashed) {
-		sum = system.GameplayChecksum();
+		sum = WithSimRng(system.GameplayChecksum());
 	}
 	*checksum = static_cast<int>(sum);
 	if (g_netMode) {
@@ -2292,11 +2313,7 @@ void SpectatorCheckpoint(void* systemPtr) {
 	RecordResult(frame);
 	if (frame % kSumEvery || !InFight(systemPtr)) return;
 	System system(systemPtr);
-	Checkpoint& c = g_checkpoints[frame / kSumEvery % g_checkpoints.size()];
-	c = {frame, 0, false, system.GameplayStates()};
-	c.sum = System::Checksum(c.states);
-	g_netLastChecksum = c.sum;
-	g_battleNet.Sums().Record(static_cast<uint32_t>(frame), c.sum);
+	TakeCheckpoint(system, frame);
 }
 
 // Once per battle frame, as Ember's StepPacing: books what the limiter applied, samples the
