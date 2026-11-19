@@ -12,14 +12,25 @@ namespace {
 
 // The Actor: hands out real handles (category | player << 8 | serial << 16, player 0) and records every call.
 struct FakeActor final : SoundBackend {
+	struct Followed {
+		Sound real;
+		bool started, insideAFrame;
+	};
 	std::vector<SoundArgs> plays;
 	std::vector<uint32_t> stops;
+	std::vector<Followed> follows;
+	const SoundStubs* stubs = nullptr; // to see whether a Follow comes inside a frame
+	uint32_t stoppingCallback = 0;      // a callback that returns 0 (the tick then stops its sound)
 	uint32_t serial = 0;
 	uint32_t Play(const SoundArgs& args) override {
 		plays.push_back(args);
 		return static_cast<uint32_t>(args.category) | ++serial << 16;
 	}
 	void Stop(void*, uint32_t handle) override { stops.push_back(handle); }
+	void Follow(const Sound& real, bool started) override {
+		follows.push_back({real, started, stubs && stubs->Stubbing()});
+		if (stoppingCallback && real.callback.fn == stoppingCallback) Stop(real.args.actor, real.handle);
+	}
 };
 
 int g_actorObject;
@@ -300,6 +311,194 @@ void AGoneActorAndANewBattleForgetEverything() {
 	CHECK_EQ(actor.plays.size(), size_t{1});   // the stub before Reset never started
 }
 
+// BETA13: the voice's callback (Pan, PDR_EFX) and the position the game sets right after Play reach its real sound,
+// after the frame: at its start and once per Sync while it plays, never inside a frame.
+constexpr uint32_t kVoicePan = 0x8AA010, kVoiceChain = 0x8AB680, kComponent = 0x2000;
+void ACallbackAndPositionFollowTheRealSoundAfterTheFrame() {
+	FakeActor actor;
+	SoundStubs sounds(actor);
+	actor.stubs = &sounds;
+	const float at[4] = {1, 2, 3, 0};
+	uint32_t stub = 0;
+	{
+		const SoundStubs::Frame frame(sounds);
+		stub = sounds.Play(kVoice, 4, 1, false).handle;
+		CHECK(sounds.SetCallback(kActor, stub, {kVoicePan, kComponent}));
+		CHECK(sounds.SetPosition(kActor, stub, at));
+		CHECK(actor.follows.empty());   // nothing of the game's runs in the frame
+	}
+	sounds.Sync();
+	CHECK_EQ(actor.plays.size(), size_t{1});
+	CHECK_EQ(actor.follows.size(), size_t{1});
+	CHECK(actor.follows[0].started);
+	CHECK(!actor.follows[0].insideAFrame);
+	CHECK_EQ(actor.follows[0].real.handle, sounds.RealSounds()[0].handle);
+	CHECK(actor.follows[0].real.callback == (SoundCallback{kVoicePan, kComponent}));
+	CHECK(actor.follows[0].real.position.set);
+	CHECK_EQ(actor.follows[0].real.position.xyzw[2], 3.0f);
+	{
+		const SoundStubs::Frame frame(sounds);   // the next frame
+	}
+	sounds.Sync();
+	CHECK_EQ(actor.follows.size(), size_t{2});
+	CHECK(!actor.follows[1].started);
+	CHECK(!actor.follows[1].insideAFrame);
+	// Real handles go to the Actor; a stub outside a frame changes nothing.
+	CHECK(!sounds.SetCallback(kActor, actor.follows[0].real.handle, {kVoicePan, kComponent}));
+	CHECK(sounds.SetCallback(kActor, stub, {0x1234, kComponent}));
+	sounds.Sync();
+	CHECK(actor.follows.back().real.callback == (SoundCallback{kVoicePan, kComponent}));
+	for (const auto& f : actor.follows) CHECK(!f.insideAFrame);
+}
+
+// The callback and position are the sim's: a rollback restores them with the stub, and the real sound follows the
+// restored ones.
+void ARollbackRestoresTheCallback() {
+	FakeActor actor;
+	SoundStubs sounds(actor);
+	uint32_t stub = 0;
+	{
+		const SoundStubs::Frame frame(sounds);
+		stub = sounds.Play(kHit, 4, 1, false).handle;
+		sounds.SetCallback(kActor, stub, {0xBA6B30, kComponent});
+	}
+	sounds.Sync();
+	const SoundStubState saved = sounds.State();
+	{
+		const SoundStubs::Frame frame(sounds);
+		sounds.SetCallback(kActor, stub, {0xBA6B50, kComponent});   // a predicted frame
+	}
+	sounds.Sync();
+	CHECK_EQ(actor.follows.back().real.callback.fn, 0xBA6B50u);
+	{
+		const SoundStubs::Frame frame(sounds);
+		sounds.Restore(saved);   // GgpoLoad
+	}
+	sounds.Sync();
+	CHECK_EQ(actor.plays.size(), size_t{1});   // the same real sound
+	CHECK_EQ(actor.follows.back().real.callback.fn, 0xBA6B30u);
+	CHECK_EQ(sounds.State().playing[0].callback.fn, 0xBA6B30u);
+}
+
+// DETERMINISM: the voice chain (0x8AB680) fires the next voice event when the real sound ends, which differs per
+// machine. It never reaches a real sound: its tail (0x8AA010, Pan and PDR_EFX) does. And whatever the real sound does
+// (a callback that stops it, as the tick would), the sim's answers stay the stub's.
+void TheVoiceChainNeverReachesARealSound() {
+	FakeActor actor;
+	SoundStubs sounds(actor);
+	sounds.SwapCallback(kVoiceChain, kVoicePan);
+	actor.stoppingCallback = kVoicePan;
+	const SoundArgs line{kActor, 9, 3, 38, 2, 0};
+	uint32_t stub = 0;
+	{
+		const SoundStubs::Frame frame(sounds);
+		stub = sounds.Play(line, 4, 1, false).handle;
+		sounds.SetCallback(kActor, stub, {kVoiceChain, kComponent});
+	}
+	sounds.Sync();
+	CHECK_EQ(sounds.Tally().swapped, 1u);
+	CHECK_EQ(sounds.State().playing[0].callback.fn, kVoicePan);
+	for (const auto& f : actor.follows) CHECK(f.real.callback.fn != kVoiceChain);
+	CHECK_EQ(actor.stops.size(), size_t{1});   // the real sound "ended" at once
+	{
+		const SoundStubs::Frame frame(sounds);
+		CHECK_EQ(sounds.Playing(kActor, stub).value_or(-1), 1);   // the sim still sees its stub
+		CHECK_EQ(sounds.Cue(kActor, stub).value_or(-2), 2);
+	}
+	sounds.Sync();
+	CHECK_EQ(actor.plays.size(), size_t{1});   // and the real sound is not started again
+}
+
+// The CRI player lookups of a stub go to its real sound's, once there is one, inside a frame.
+void ALookupOfAStubFindsItsRealSound() {
+	FakeActor actor;
+	SoundStubs sounds(actor);
+	uint32_t stub = 0;
+	{
+		const SoundStubs::Frame frame(sounds);
+		stub = sounds.Play(kVoice, 4, 1, false).handle;
+		CHECK_EQ(sounds.RealHandle(kActor, stub).value_or(9), 0u);   // not started yet: none
+	}
+	sounds.Sync();
+	const uint32_t real = sounds.RealSounds()[0].handle;
+	CHECK(!sounds.RealHandle(kActor, real).has_value());   // a real handle: the Actor's
+	CHECK_EQ(sounds.RealHandle(kActor, stub).value_or(9), 0u);   // outside a frame a stub has ended
+	{
+		const SoundStubs::Frame frame(sounds);
+		CHECK_EQ(sounds.RealHandle(kActor, stub).value_or(9), real);
+		sounds.Stop(kActor, stub);
+		CHECK_EQ(sounds.RealHandle(kActor, stub).value_or(9), 0u);
+	}
+}
+
+// BETA13 ("17 taken back by a rollback" with no rollback): before FIGHT the frame number stood still, and a pushed-out
+// stub's released sound was taken back for a new play of the same sound in the "same" frame, which never started.
+void TwoPlaysOfOneSoundAreTwoSoundsEvenInOneFrame() {
+	FakeActor actor;
+	SoundStubs sounds(actor);
+	{
+		const SoundStubs::Frame frame(sounds);
+		sounds.Play(kVoice, 1, 7, false);
+	}
+	sounds.Sync();
+	{
+		const SoundStubs::Frame frame(sounds);
+		sounds.Play(kVoice, 1, 7, false);   // the same arguments and frame: pushes the first out
+	}
+	sounds.Sync();
+	CHECK_EQ(actor.plays.size(), size_t{2});
+	CHECK_EQ(sounds.Tally().retaken, 0u);
+	CHECK_EQ(sounds.RealSounds().size(), size_t{1});
+	CHECK_EQ(sounds.Released().size(), size_t{1});
+	// A stop names its own instance: stopping the second does not cut the first, playing out.
+	{
+		const SoundStubs::Frame frame(sounds);
+		sounds.Stop(kActor, sounds.State().playing[0].handle);
+	}
+	sounds.Sync();
+	CHECK_EQ(actor.stops.size(), size_t{1});
+	CHECK_EQ(actor.stops[0], uint32_t{10 | 2u << 16});   // the second real sound
+	CHECK_EQ(sounds.Released().size(), size_t{1});
+}
+
+// RoundStart / MatchStart (0x87D9D0 -> 0x49BE30 for categories 1, 2, 5-8, 9-12): the stubs of those stop with the
+// real players, so the sim no longer counts them as playing; category 4 (loops) plays on.
+void ARoundStartStopsTheStubsOfItsCategories() {
+	FakeActor actor;
+	SoundStubs sounds(actor);
+	CHECK(!sounds.StopCategories(kActor, 1, 2));   // outside a frame: the Actor's own
+	uint32_t voice = 0, loop = 0, grunt = 0;
+	{
+		const SoundStubs::Frame frame(sounds);
+		voice = sounds.Play({kActor, 9, 1, 0, 0, 0}, 1, 1, false).handle;
+		sounds.Play({kActor, 5, 2, 0, 0, 0}, 1, 1, false);
+		loop = sounds.Play({kActor, 4, 3, 0, 0, 0}, 1, 1, false).handle;
+	}
+	sounds.Sync();
+	{
+		const SoundStubs::Frame frame(sounds);
+		grunt = sounds.Play({kActor, 5, 4, 0, 0, 0}, 1, 2, false).handle;   // pushes the first hit out: it plays out
+	}
+	sounds.Sync();
+	CHECK_EQ(sounds.Released().size(), size_t{1});
+	CHECK_EQ(actor.plays.size(), size_t{4});
+	{
+		const SoundStubs::Frame frame(sounds);
+		CHECK(sounds.StopCategories(kActor, 1, 2));
+		CHECK(sounds.StopCategories(kActor, 2, 3));
+		CHECK(sounds.StopCategories(kActor, 5, 9));
+		CHECK(sounds.StopCategories(kActor, 9, 13));
+		CHECK_EQ(sounds.Playing(kActor, voice).value_or(-1), 0);
+		CHECK_EQ(sounds.Playing(kActor, grunt).value_or(-1), 0);
+		CHECK_EQ(sounds.Playing(kActor, loop).value_or(-1), 1);
+	}
+	sounds.Sync();
+	CHECK_EQ(actor.stops.size(), size_t{3});   // the voice, the grunt and the hit playing out
+	CHECK(sounds.Released().empty());
+	CHECK_EQ(sounds.RealSounds().size(), size_t{1});   // the loop
+	CHECK_EQ(sounds.Tally().categoryStops, 4u);
+}
+
 } // namespace
 
 int main() {
@@ -315,5 +514,11 @@ int main() {
 	AFullCategoryPushesOutItsOldestStub();
 	AVoicePushedOutPlaysOnAndARollbackTakesItBack();
 	AGoneActorAndANewBattleForgetEverything();
+	ACallbackAndPositionFollowTheRealSoundAfterTheFrame();
+	ARollbackRestoresTheCallback();
+	TheVoiceChainNeverReachesARealSound();
+	ALookupOfAStubFindsItsRealSound();
+	TwoPlaysOfOneSoundAreTwoSoundsEvenInOneFrame();
+	ARoundStartStopsTheStubsOfItsCategories();
 	return 0;
 }

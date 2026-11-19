@@ -78,15 +78,27 @@ namespace {
 // 2V2-FIX (2026-11-10, fix2v2-fix11.i64): 0x9DF830 (`retn 4`, stdcall window) is what the box's button handler (its
 // vf14 0x9DF930, `push edx; call` at 0x9DFAA2) calls once it set the answer at +0x54 (0 for the Yes element, 1 else).
 // Steam: 0.
+// The sound columns (BETA13, 2026-11-19), Community only, static: Hex-Rays (sfxt-re, D:\sfxt-re\tmp\ida-audio2\fixq.exe.i64)
+// and objdump disassembly of the same fixq.exe (D:\sfxt-re\tmp\ida-sndcb). The Actor's vftable 0xE34D9C (RTTI) slots
+// +0x3C/+0x40/+0x44/+0x48 hold 0x87B360, 0x87B480, 0x87B050, 0x87AFE0 (read from the file); each starts `push ebp; mov
+// ebp, esp` and ends `ret 8` (`ret 18h` for 0x87B050, which copies the functor to the player's +0x18 with 0x4AD180 and
+// then calls the argument's +4 on its +0xC). 0x49BE30 (`ret 8`) is what 0x87D9D0's MatchStart/RoundStart/MatchRestart
+// branch calls four times (`mov ecx, 1/2/5/9; push ebx; push -1/-1/9/0Dh`): it sets each player's +0x38 to -1. 0x489460
+// builds the functor {0xE318C0, release 0x4D4270, clone 0x52DCA0, storage, invoke 0x4987B0} (0x498750: storage
+// {fn, adjust, object, adjust}; 0x4987B0 calls fn with ecx = adjust + object). 0x8AB800 (`mov ecx, 8AA010h` /
+// `mov ecx, 8AB680h`, `mov edx, esi`) passes the voice callbacks, 0xBA6B90 / 0xBA6E90 the effect ones (0xBA6B50 /
+// 0xBA6B30). Steam: 0.
 constexpr OnlineBuild kOnlineBuilds[] = {
 	{"Steam", 0x56CB04, 0x56CB09, 0x7FE4F9, 0xE3EFEC, 0x828230, 0x8287F0, 0x827900, 0x11C7814, 0x9FBFD0, 0x9FC83F, 0x9E4C60, 0x7CE650,
 	 0x7A5C90, 0, 0, 0, 0, 0x11CD638, 0xE4047C, 0xE4AB44, 0xE3F32C, 0x4168A0, 0x9F7190, 0, 0, 0, 0, 0,
 	 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-	 0, 0, 0, 0, 0, 0, 0},
+	 0, 0, 0, 0, 0, 0, 0,
+	 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
 	{"Community Fix v1.1", 0x56C654, 0x56C659, 0x7F92F9, 0xE39FBC, 0x823040, 0x823600, 0x822710, 0x11C1614, 0x9F7870, 0x9F80DF,
 	 0x9E03A0, 0x7C9A40, 0x7A5420, 0xA84170, 0xE11574, 0x4089B0, 0xAF6960, 0x11C7430, 0xE3B44C, 0xE4599C, 0xE3A2FC, 0x40C6B0, 0x9F2A30, 0xAB1640, 0xAAA3F0, 0xE0F9F8, 0xAB0380, 0xE0F52C,
 	 0x11C5FDC, 0xE19DE4, 0xBA7B70, 0xBA7C50, 0x412D90, 0x132E360, 0xE4195C, 0x7BC340, 0xE41D2C, 0xE42294, 0x7BFC60, 0xE41C9C, 0xF84CD0,
-	 0x42A400, 0xBAD270, 0xADCB70, 0xAA8F30, 0x9DDA90, 0xE1E3F4, 0x9DF830},
+	 0x42A400, 0xBAD270, 0xADCB70, 0xAA8F30, 0x9DDA90, 0xE1E3F4, 0x9DF830,
+	 0x87B360, 0x87B480, 0x87B050, 0x87AFE0, 0x49BE30, 0x4987B0, 0x8AB680, 0x8AA010, 0xBA6B30, 0xBA6B50},
 };
 
 } // namespace
