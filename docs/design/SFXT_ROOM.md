@@ -85,7 +85,13 @@ A peer may only sit in a playing seat when its fingerprint equals the host's:
 
 - game code build: the sidecar's build table entry (Steam / SteamStub removed /
   Community). Builds of the same 2013-04-05 code are compatible with each
-  other; the entry records that.
+  other; the entry records that. Since beta 13 the voice lines run in the sim
+  on a build whose online row has the voice columns (Community only so far), so
+  the fingerprint ends `;sim=voices` or `;sim=stock` and Steam / Community
+  cross-play is refused ("Different game build") until Steam has the columns.
+- voice language (`;voice=jpn` / `;voice=other`, as the game reads
+  `language.cfg` and its registry key): it changes the voice lines and their
+  lengths, which are part of the sim.
 - SHA-256 of gameplay data: `patch\CMN\boot\game\const.lua`, `const00.lua`,
   `arcade_const.lua` (canonical: Fix v1.1 costume-fix) and the other gameplay
   files once identified.

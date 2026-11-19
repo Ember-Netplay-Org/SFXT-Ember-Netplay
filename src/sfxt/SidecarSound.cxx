@@ -337,6 +337,14 @@ void LogSoundTally(const char* when) {
 }
 } // namespace
 
+bool VoicesInSim() {
+	static const bool on = [] {
+		const OnlineBuild* online = g_build ? FindOnlineBuild(g_build->name) : nullptr;
+		return online && online->voiceHumanTest && online->cueSheets;
+	}();
+	return on;
+}
+
 void ResetSounds() {
 	LogSoundTally("the last battle");
 	g_sounds.Reset();
