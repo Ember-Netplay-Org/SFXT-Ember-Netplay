@@ -88,7 +88,7 @@ A peer may only sit in a playing seat when its fingerprint equals the host's:
   other; the entry records that. Since beta 13 the voice lines run in the sim
   on a build whose online row has the voice columns (Community only so far), so
   the fingerprint ends `;sim=voices` or `;sim=stock` and Steam / Community
-  cross-play is refused ("Different game build") until Steam has the columns.
+  cross-play is refused until Steam has the columns.
 - voice language (`;voice=jpn` / `;voice=other`, as the game reads
   `language.cfg` and its registry key): it changes the voice lines and their
   lengths, which are part of the sim.
@@ -99,8 +99,14 @@ A peer may only sit in a playing seat when its fingerprint equals the host's:
   `scripts\*.asi` plugin): listed, and a mismatch is shown.
 - sidecar protocol version.
 
-The room shows a mismatch per seat ("different game data: const.lua") instead
-of letting the match start and desync.
+The room refuses the seat instead of letting the match start and desync. The
+native room (the default) compares the whole fingerprint as one hash
+(`RoomVersion()`, `"<protocol>-<fnv32>"`), so it can only say that it differs:
+"other version" in the room list, "different game data" on the board. The
+specific reasons ("Different Ember version", "Different game build (Steam /
+Community)", "Different voice language (Japanese or not)", "different game data:
+const.lua") come from `Mismatch()` and appear only in the legacy room
+(`SFXT_NATIVE_ONLINE=0`).
 
 ## Pick
 
