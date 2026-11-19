@@ -1,4 +1,4 @@
-// OnlineBuild's rows, field by name (review F-NAT-6). kOnlineBuilds is a positional aggregate of 58 addresses per row:
+// OnlineBuild's rows, field by name (review F-NAT-6). kOnlineBuilds is a positional aggregate of 56 addresses per row:
 // a column added in the wrong place shifts every value after it and still compiles. Each value below is the one
 // OnlineBuild.cxx's verification notes (and ADDRESSES.md) give for that field, so a shifted row fails here.
 #include <cstdio>
@@ -11,7 +11,7 @@ using namespace sfxt;
 namespace {
 
 // A new column fails this first: add it to both rows below with its verified value.
-static_assert(sizeof(OnlineBuild) == sizeof(const char*) + 58 * sizeof(uintptr_t), "OnlineBuild gained a column");
+static_assert(sizeof(OnlineBuild) == sizeof(const char*) + 56 * sizeof(uintptr_t), "OnlineBuild gained a column");
 
 void CommunityRow() {
 	const OnlineBuild* b = FindOnlineBuild("Community Fix v1.1");
@@ -74,8 +74,6 @@ void CommunityRow() {
 	CHECK_EQ(b->messageBoxVftable, uintptr_t{0xE1E3F4});
 	CHECK_EQ(b->messageBoxDecide, uintptr_t{0x9DF830});
 	// BETA13 sounds.
-	CHECK_EQ(b->soundCriPlayer, uintptr_t{0x87B360});
-	CHECK_EQ(b->soundCriPlayerWeak, uintptr_t{0x87B480});
 	CHECK_EQ(b->soundSetCallback, uintptr_t{0x87B050});
 	CHECK_EQ(b->soundSetPosition, uintptr_t{0x87AFE0});
 	CHECK_EQ(b->soundStopCategories, uintptr_t{0x49BE30});
@@ -118,8 +116,8 @@ void SteamRow() {
 		b->charaSelectEventVftable, b->flowManager, b->rootVftable, b->rootAbort, b->rootLaunch, b->sharedRelease,
 		b->flowEmptyRow, b->gameXliveVftable, b->gameXliveCreate, b->partnerXliveVftable, b->sessionVftable,
 		b->sessionReady, b->playerVftable, b->charaCodes, b->lobbyModel, b->queueFill, b->requeue, b->formTeam,
-		b->messageBoxPress, b->messageBoxVftable, b->messageBoxDecide, b->soundCriPlayer, b->soundCriPlayerWeak,
-		b->soundSetCallback, b->soundSetPosition, b->soundStopCategories, b->binderInvoke, b->voiceChainCallback,
+		b->messageBoxPress, b->messageBoxVftable, b->messageBoxDecide, b->soundSetCallback,
+		 b->soundSetPosition, b->soundStopCategories, b->binderInvoke, b->voiceChainCallback,
 		b->voiceCallback, b->effectCallback, b->effectTrackedCallback};
 	for (uintptr_t v : notPorted) CHECK_EQ(v, uintptr_t{0});
 }

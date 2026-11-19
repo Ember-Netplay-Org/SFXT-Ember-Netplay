@@ -409,26 +409,40 @@ void TheVoiceChainNeverReachesARealSound() {
 	CHECK_EQ(actor.plays.size(), size_t{1});   // and the real sound is not started again
 }
 
-// The CRI player lookups of a stub go to its real sound's, once there is one, inside a frame.
-void ALookupOfAStubFindsItsRealSound() {
+// F-snd-2: a pushed-out sound plays out without its callback (its object may be freed by the sim once no stub of it is
+// left), and a rollback that takes it back gives it the stub's callback again.
+void APushedOutSoundIsNeverFollowedWithItsCallback() {
 	FakeActor actor;
 	SoundStubs sounds(actor);
-	uint32_t stub = 0;
+	uint32_t hit = 0;
 	{
 		const SoundStubs::Frame frame(sounds);
-		stub = sounds.Play(kVoice, 4, 1, false).handle;
-		CHECK_EQ(sounds.RealHandle(kActor, stub).value_or(9), 0u);   // not started yet: none
+		hit = sounds.Play(kHit, 1, 1, false).handle;
+		sounds.SetCallback(kActor, hit, {0xBA6B30, kComponent});
 	}
 	sounds.Sync();
-	const uint32_t real = sounds.RealSounds()[0].handle;
-	CHECK(!sounds.RealHandle(kActor, real).has_value());   // a real handle: the Actor's
-	CHECK_EQ(sounds.RealHandle(kActor, stub).value_or(9), 0u);   // outside a frame a stub has ended
+	const SoundStubState before = sounds.State();
 	{
 		const SoundStubs::Frame frame(sounds);
-		CHECK_EQ(sounds.RealHandle(kActor, stub).value_or(9), real);
-		sounds.Stop(kActor, stub);
-		CHECK_EQ(sounds.RealHandle(kActor, stub).value_or(9), 0u);
+		sounds.Play({kActor, 5, 7, 1, 0, 0}, 1, 2, false);   // pushes the hit out
 	}
+	const size_t followed = actor.follows.size();
+	sounds.Sync();
+	{
+		const SoundStubs::Frame frame(sounds);
+	}
+	sounds.Sync();
+	CHECK_EQ(sounds.Released().size(), size_t{1});
+	CHECK(!sounds.Released()[0].callback.fn);
+	for (size_t i = followed; i < actor.follows.size(); ++i) CHECK(actor.follows[i].real.stub != hit);
+	{
+		const SoundStubs::Frame frame(sounds);
+		sounds.Restore(before);   // the remote's input: no second hit
+	}
+	sounds.Sync();
+	CHECK_EQ(sounds.Tally().retaken, 1u);
+	CHECK_EQ(actor.follows.back().real.stub, hit);
+	CHECK_EQ(actor.follows.back().real.callback.fn, 0xBA6B30u);
 }
 
 // BETA13 ("17 taken back by a rollback" with no rollback): before FIGHT the frame number stood still, and a pushed-out
@@ -517,7 +531,7 @@ int main() {
 	ACallbackAndPositionFollowTheRealSoundAfterTheFrame();
 	ARollbackRestoresTheCallback();
 	TheVoiceChainNeverReachesARealSound();
-	ALookupOfAStubFindsItsRealSound();
+	APushedOutSoundIsNeverFollowedWithItsCallback();
 	TwoPlaysOfOneSoundAreTwoSoundsEvenInOneFrame();
 	ARoundStartStopsTheStubsOfItsCategories();
 	return 0;
