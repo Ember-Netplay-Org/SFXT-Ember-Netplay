@@ -1741,12 +1741,13 @@ struct NetWindow {
 bool g_netFought; // this battle's first FIGHT has come: GGPO steps every frame from here
 DWORD g_netRound;  // round count this match (shown in the F9 menu)
 
-// The battle-global RNG seeds are also drawn by code that runs per rendered frame
-// (HUD, effects), so between two sim frames they advance differently on each peer.
-// The sim gets its own stream: swapped into the globals for each sim update, saved
-// and restored with the GGPO frame, and the outside stream is put back after.
-std::array<DWORD, 2> g_simRng;
-std::array<std::array<DWORD, 2>, 128> g_simRngRing;
+// The battle-global RNG seed is also drawn by code that runs per rendered frame
+// (HUD), so between two sim frames it advances differently on each peer. The sim
+// gets its own stream: swapped into the global for each sim update, saved and
+// restored with the GGPO frame, and the outside stream is put back after. Only the
+// EmRandom singleton's seed: EmEffect's is drawn by another thread too (System.cxx).
+DWORD g_simRng;
+std::array<DWORD, 128> g_simRngRing;
 
 // The round runs (FIGHT has started): Director@Match +0x9C bit 16, set from the first
 // frame its round clock (+0x94) counts. Mapped from raw dumps against its memento.
@@ -1812,7 +1813,7 @@ int NetSimUpdate(void* systemPtr) {
 	// state, which a rollback restores, never from a speculative frame.
 	// ponytail: every round starts from the same seed; add the round number from
 	// Director@Match if rounds must differ.
-	if (!RoundRunning(system)) g_simRng = {0x5F3759DF, 0x5F3759DF ^ 0xA5A5A5A5u};
+	if (!RoundRunning(system)) g_simRng = 0x5F3759DF;
 	if (!InFight(systemPtr)) g_ggpoPads = {};
 	const auto outside = system.PeekGlobalRng();
 	system.PokeGlobalRng(g_simRng);
@@ -2980,8 +2981,13 @@ int LabFrameStep(void* systemPtr, int depth) {
 	// The sim stream after each live frame: the two-PC sums hash it (WithSimRng), the gameplay checksum below does not,
 	// so a replay whose stream differs from the live run's is checked on its own. Captured at the same point as the
 	// replay's (right after NetSimUpdate); both start from the stream GgpoSave kept for the frame (before its update).
-	static std::array<std::array<DWORD, 2>, 64> liveRngs;
+	static std::array<DWORD, 64> liveRngs;
 	static int rngFailed;
+	// Info only: EmEffect's seed (not in the sim stream, drawn by another thread too), as the live run and the replay
+	// leave it.
+	static std::array<DWORD, 64> liveEffect;
+	static int effectDiffers;
+	const DWORD* effectSeed = reinterpret_cast<const DWORD*>(Rebase(g_build->globalRngSeeds[1]));
 	if (g_frame == 0) frame = 0; // a new battle
 	g_frame = 1;
 	auto save = [](int f) {
@@ -3110,6 +3116,7 @@ int LabFrameStep(void* systemPtr, int depth) {
 	live[frame % live.size()] = system.GameplayStates();
 	liveSums[frame % live.size()] = system.GameplayChecksum();
 	liveRngs[frame % live.size()] = g_simRng;
+	liveEffect[frame % live.size()] = *effectSeed;
 	LabKoProbe(system, systemPtr, frame, depth, fightBefore, inputs, live);
 	auto scene = [&] {
 		auto* machine = *reinterpret_cast<BYTE**>(static_cast<BYTE*>(systemPtr) + 0x24);
@@ -3170,6 +3177,7 @@ int LabFrameStep(void* systemPtr, int depth) {
 				if (now[o] != data[o]) dataDiff.push_back(o);
 		int first = -1; // the first resim frame whose state differs from the live one
 		int rngFirst = -1; // the first whose sim stream differs
+		int effectFirst = -1; // info: the first whose EmEffect seed differs
 		for (int f = start; f <= frame; ++f) {
 			if (f != start) save(f);
 			g_ggpoPads = {inputs[f % inputs.size()][0], inputs[f % inputs.size()][1], 0, 0};
@@ -3180,11 +3188,11 @@ int LabFrameStep(void* systemPtr, int depth) {
 			NetSimUpdate(systemPtr);
 			g_tracing = false;
 			g_ggpoInject = g_resimulating = false;
+			if (effectFirst < 0 && *effectSeed != liveEffect[f % live.size()]) effectFirst = f;
 			if (rngFirst < 0 && g_simRng != liveRngs[f % live.size()]) {
 				rngFirst = f;
-				const auto& was = liveRngs[f % live.size()];
-				Log("lab: frame %d: the sim stream after the replay differs (%d of %d checks), first at %d (restored %d): live %08lx %08lx, "
-				    "replayed %08lx %08lx", frame, ++rngFailed, checks + 1, f, start, was[0], was[1], g_simRng[0], g_simRng[1]);
+				Log("lab: frame %d: the sim stream after the replay differs (%d of %d checks), first at %d (restored %d): live %08lx, "
+				    "replayed %08lx", frame, ++rngFailed, checks + 1, f, start, liveRngs[f % live.size()], g_simRng);
 				if (g_watchRng && rngFailed <= 40) {
 					auto line = [](const std::vector<TraceWrite>& t) {
 						std::string out;
@@ -3287,6 +3295,7 @@ int LabFrameStep(void* systemPtr, int depth) {
 			}
 		}
 		++checks;
+		if (effectFirst >= 0) ++effectDiffers;
 		// Every projectile's and fighter's actor timers after the replay must be the live run's (net/ActorTimers.hxx).
 		static int timerDiffs;
 		if (const std::string diff = LabTimerDiff(liveTimers, LabActorTimers(system)); !diff.empty())
@@ -3308,7 +3317,8 @@ int LabFrameStep(void* systemPtr, int depth) {
 		if (system.GameplayChecksum() != liveSum) {
 			Log("lab: frame %d resim of %d frames differs (%d of %d checks)", frame, depth, ++failed, checks);
 		} else if (checks % 100 == 0) {
-			Log("lab: frame %d, %d checks, %d differ, %d sim streams differ", frame, checks, failed, rngFailed);
+			Log("lab: frame %d, %d checks, %d differ, %d sim streams differ (info: %d EmEffect seeds differ)", frame, checks, failed, rngFailed,
+			    effectDiffers);
 			if (g_watchRng) {
 				std::string off;
 				char w[32];
