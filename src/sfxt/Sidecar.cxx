@@ -2165,7 +2165,9 @@ int GgpoFrameStep(void* systemPtr) {
 	if (!trace("synchronize_input", ggpo_synchronize_input(g_ggpo, pads, sizeof(pads), &disconnect))) return GameUpdate(systemPtr);
 	g_ggpoPads = {pads[0], pads[1], 0, 0};
 	g_ggpoInject = true;
-	int result = GameUpdate(systemPtr);
+	// The live frame is simulated as its replays are (GgpoAdvance's NetSimUpdate): the sim's random numbers, the FPU
+	// state and the sound tick, or each replay of it would differ from it and assert.
+	int result = NetSimUpdate(systemPtr);
 	g_ggpoInject = false;
 	GgpoAdvanceFrame(g_ggpo);
 	static DWORD n;
@@ -2175,7 +2177,7 @@ int GgpoFrameStep(void* systemPtr) {
 
 // The sync test's frame: its live update and its replays are netplay frames for the sounds (stubs, then synced), or a
 // replay would cut every sound the live update started. The scope covers the whole step, not only NetSimUpdate's
-// (which its replays nest in): the live update and both fallbacks call g_update directly.
+// (which the live update and its replays nest in): both fallbacks call GameUpdate directly.
 int GgpoFrame(void* systemPtr) {
 	int result;
 	{
