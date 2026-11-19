@@ -14,6 +14,7 @@
 
 #include "Hitch.hxx"
 #include "OnlineBuild.hxx"
+#include "PatchCode.hxx"
 #include "Sfxt.hxx"
 
 namespace sfxt {
@@ -366,13 +367,7 @@ void EndNetplaySounds() {
 // the same lines, as an offline two-human battle does.
 void PatchVoiceHumanTest(uintptr_t at) {
 	static constexpr BYTE kTest[] = {0x85, 0xC0}, kHuman[] = {0xD1, 0xE8};
-	BYTE* code = reinterpret_cast<BYTE*>(at);
-	if (memcmp(code, kTest, sizeof kTest)) return Log("sound: voice human test at %p is not `test eax, eax`, left as is", code);
-	DWORD protect;
-	if (!VirtualProtect(code, sizeof kHuman, PAGE_EXECUTE_READWRITE, &protect)) return Log("sound: voice human test: no write");
-	memcpy(code, kHuman, sizeof kHuman);
-	VirtualProtect(code, sizeof kHuman, protect, &protect);
-	FlushInstructionCache(GetCurrentProcess(), code, sizeof kHuman);
+	if (!PatchCode(reinterpret_cast<void*>(at), kTest, kHuman)) Log("sound: voice human test at %08lx not patched", static_cast<unsigned long>(at));
 }
 
 // The Actor's sound calls, inside the sidecar's Detours transaction (the BETA13 ones only on a build with the columns).
