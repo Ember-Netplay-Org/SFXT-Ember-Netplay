@@ -9,6 +9,7 @@
 #include <array>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <optional>
 
 #include "Hitch.hxx"
@@ -400,6 +401,23 @@ void EndNetplaySounds() {
 	g_stubRing.fill({});
 }
 
+// THE LOCAL SEAT (BETA13): 0x8AAFE0 gave the first-attack line (and the events 1, 4-6, partner lines of 11/12) only to
+// a character whose player is this machine's human (0x8AA650: type == 0), so in an online battle each machine played
+// it for its own seat only, and the voice's next event, its stub, and the chain after it differed (run
+// 20261119-0608-voice-diag: same frame, every other gate equal, DEV -> 1, the test PC -> 0). Every human counts now
+// (type 0 or 1, `shr eax, 1` for `test eax, eax`): offline nothing changes (no type 1 there), online both machines pick
+// the same lines, as an offline two-human battle does.
+void PatchVoiceHumanTest(uintptr_t at) {
+	static constexpr BYTE kTest[] = {0x85, 0xC0}, kHuman[] = {0xD1, 0xE8};
+	BYTE* code = reinterpret_cast<BYTE*>(at);
+	if (memcmp(code, kTest, sizeof kTest)) return Log("sound: voice human test at %p is not `test eax, eax`, left as is", code);
+	DWORD protect;
+	if (!VirtualProtect(code, sizeof kHuman, PAGE_EXECUTE_READWRITE, &protect)) return Log("sound: voice human test: no write");
+	memcpy(code, kHuman, sizeof kHuman);
+	VirtualProtect(code, sizeof kHuman, protect, &protect);
+	FlushInstructionCache(GetCurrentProcess(), code, sizeof kHuman);
+}
+
 // The Actor's sound calls, inside the sidecar's Detours transaction (the BETA13 ones only on a build with the columns).
 void AttachSounds() {
 	g_soundPlay = reinterpret_cast<SoundPlayFn>(Rebase(g_build->soundPlay));
@@ -430,6 +448,7 @@ void AttachSounds() {
 		g_voicePartner = Rebase(online->voicePartner);
 		g_voiceComponent = Rebase(online->voiceComponent);
 		g_sharedRelease = Rebase(online->sharedRelease);
+		if (online->voiceHumanTest) PatchVoiceHumanTest(Rebase(online->voiceHumanTest));
 		if (g_soundLog) {
 			DetourAttach(reinterpret_cast<PVOID*>(&g_voiceEvent), reinterpret_cast<PVOID>(VoiceEventHook));
 			g_soundControlPlay = reinterpret_cast<SoundControlPlayFn>(Rebase(online->soundControlPlay));
