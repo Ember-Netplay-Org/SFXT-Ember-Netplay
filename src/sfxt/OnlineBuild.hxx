@@ -76,14 +76,13 @@ struct OnlineBuild {
 	// box's button press (stdcall window, button: 2 Confirm; ret 8), MessageBoxWindow's vftable, and the box's close
 	// once a button decided it (2V2-FIX: stdcall window; ret 4; what its button handler calls after it set the answer).
 	uintptr_t lobbyModel, queueFill, requeue, formTeam, messageBoxPress, messageBoxVftable, messageBoxDecide;
-	// BETA13 sounds (net/SoundStubs.hxx): Battle::Sound::Detail::Actor's (thiscall) CRI player lookups vf15 / vf16
-	// (out shared_ptr*, handle; ret 8: the player's +0x10/+0x14, {0, 0} for none), SetCallback vf17 (handle, functor by
+	// BETA13 sounds (net/SoundStubs.hxx): Battle::Sound::Detail::Actor's (thiscall) SetCallback vf17 (handle, functor by
 	// value, 5 dwords, which it destroys; ret 0x18) and SetPosition vf18 (handle, const float[4]*; ret 8); its stop of
 	// whole categories (fastcall: ecx first, stack actor, last or -1 for first + 1; ret 8), what RoundStart runs; the
 	// member binder's invoke (the functor's +0x10 when its storage is {fn, adjust, object, adjust}); and the battle
 	// callbacks: the voice chain (fires the next voice event when its real sound ends), the voice's Pan/PDR_EFX (the
 	// chain's own tail), and the two sound effect Pans. 0 = not ported: stubs keep only Play/Stop, as before.
-	uintptr_t soundCriPlayer, soundCriPlayerWeak, soundSetCallback, soundSetPosition, soundStopCategories, binderInvoke,
+	uintptr_t soundSetCallback, soundSetPosition, soundStopCategories, binderInvoke,
 		voiceChainCallback, voiceCallback, effectCallback, effectTrackedCallback;
 };
 
