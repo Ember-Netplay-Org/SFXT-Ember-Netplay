@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstdlib>
 #include <optional>
 
 #include "Hitch.hxx"
@@ -87,6 +88,101 @@ BYTE* SoundPlayer(void* actor, DWORD handle) {
 	return player && *reinterpret_cast<const WORD*>(player + kPlayerSerial) == (handle >> 16) ? player : nullptr;
 }
 
+using VoiceEventFn = int(__stdcall*)(BYTE* component, int event, int flag);
+using SoundControlPlayFn = int(__thiscall*)(BYTE* component, int type, int category, int cue, int priority, int delay, int position);
+VoiceEventFn g_voiceEvent;      // the voice event (its trampoline once the SFXT_SOUND_LOG hook is on)
+VoiceEventFn g_voiceEventEntry; // its entry (through that hook, for the chain's own call)
+SoundControlPlayFn g_soundControlPlay;
+
+// The object of the weak_ptr {object, counter} at `at` while a strong reference is left, else null (none taken).
+BYTE* Alive(const BYTE* at) {
+	if (!at) return nullptr;
+	BYTE* object = *reinterpret_cast<BYTE* const*>(at);
+	const BYTE* counter = *reinterpret_cast<BYTE* const*>(at + 4);
+	return object && counter && *reinterpret_cast<const LONG*>(counter + 4) > 0 ? object : nullptr;
+}
+template <typename T> T Read(const BYTE* object, size_t offset) { return object ? *reinterpret_cast<const T*>(object + offset) : T(-1); }
+
+// THE END (net/SoundStubs.hxx): a cue's length from its ACB's CueTable, as the CRI calls the game links read it (see
+// OnlineBuild.cxx's stub-end notes): the registry entry `sheet` (under the registry's lock, as 0x79E760), its
+// CriAtomExAcbHn, the CueTable row `cue`, its Length column (big-endian ms). 0: no such sheet, cue or column, or a
+// looping cue (no length). The ACB files are the game's, the same on every machine.
+uintptr_t g_cueSheets; // the variable holding the registry
+uint32_t CueLengthMs(int sheet, int cue) {
+	BYTE* registry = g_cueSheets ? *reinterpret_cast<BYTE**>(g_cueSheets) : nullptr;
+	if (!registry || sheet < 0 || cue < 0) return 0;
+	auto* lock = reinterpret_cast<CRITICAL_SECTION*>(registry + 40);
+	EnterCriticalSection(lock);
+	uint32_t ms = 0;
+	BYTE* const* entries = reinterpret_cast<BYTE* const*>(registry + 8);
+	if (static_cast<size_t>(sheet) < static_cast<size_t>(entries[1] - entries[0]) / 8)
+		if (BYTE* object = Alive(entries[0] + 8 * sheet))
+			if (BYTE* inner = *reinterpret_cast<BYTE**>(object))
+				if (BYTE* acb = *reinterpret_cast<BYTE**>(inner + 28))
+					if (BYTE* tables = *reinterpret_cast<BYTE**>(acb + 0xC)) {
+						BYTE* reader = tables + 276;
+						const BYTE* table = *reinterpret_cast<BYTE**>(reader);
+						if (table && static_cast<uint32_t>(cue) < *reinterpret_cast<const uint32_t*>(reader + 40) &&
+						    *reinterpret_cast<const WORD*>(table + 20) > 6) {
+							const BYTE* row = *reinterpret_cast<BYTE* const*>(table + 4) + cue * *reinterpret_cast<const uint32_t*>(table + 16);
+							const WORD* columns = *reinterpret_cast<const WORD* const*>(table + 32);
+							ms = _byteswap_ulong(*reinterpret_cast<const uint32_t*>(row + columns[6]));
+						}
+					}
+	LeaveCriticalSection(lock);
+	return ms >= 0x7FFFFFFF ? 0 : ms;
+}
+
+// The voice chain's chain part (C 0x8AB680 at 0x8AB6DC-0x8AB774), for the voice component whose line ended: unless its
+// next event (+0x174) is none, the owner's partner's voice component plays that event (0x8AAFE0, flag 0), except event 3
+// while the partner neither answers its vf+0xA0 nor is clear of flags 0x180 at +0x94; the next event is then none. Run
+// inside the frame where the stub ended, so 0x8AAFE0's plays are stubs and its random numbers the sim's.
+uintptr_t g_voiceOwner, g_voicePartner, g_voiceComponent, g_sharedRelease;
+struct GameShared {
+	void* object;
+	void* counter;
+};
+void ReleaseShared(GameShared* shared) {
+	const uintptr_t release = g_sharedRelease;
+	__asm {
+		mov eax, shared
+		call release
+	}
+}
+void RunVoiceChain(BYTE* voice) {
+	if (!voice || !g_voiceOwner || !g_voiceEventEntry || *reinterpret_cast<const int*>(voice + 0x174) == -1) return;
+	GameShared owner{}, partner{}, partnerVoice{};
+	GameShared* ownerAt = &owner;
+	GameShared* partnerAt = &partner;
+	const uintptr_t ownerOf = g_voiceOwner, partnerOf = g_voicePartner;
+	__asm {
+		mov ecx, voice
+		mov esi, ownerAt
+		call ownerOf
+	}
+	if (owner.object) {
+		__asm {
+			mov esi, ownerAt
+			mov edi, partnerAt
+			call partnerOf
+		}
+		if (BYTE* other = static_cast<BYTE*>(partner.object)) {
+			reinterpret_cast<void(__stdcall*)(GameShared*, GameShared*)>(g_voiceComponent)(&partnerVoice, &partner);
+			if (partnerVoice.object) {
+				const int event = *reinterpret_cast<const int*>(voice + 0x174);
+				if (g_soundLog) Log("sound: voice chain: voice %p ends, partner voice %p plays event %d", voice, partnerVoice.object, event);
+				if (event != 3 || reinterpret_cast<int(__thiscall*)(BYTE*)>((*reinterpret_cast<void***>(other))[0xA0 / 4])(other) ||
+				    !(*reinterpret_cast<const DWORD*>(other + 0x94) & 0x180))
+					g_voiceEventEntry(static_cast<BYTE*>(partnerVoice.object), event, 0);
+				*reinterpret_cast<int*>(voice + 0x174) = -1;
+			}
+			ReleaseShared(&partnerVoice);
+		}
+		ReleaseShared(&partner);
+	}
+	ReleaseShared(&owner);
+}
+
 // The Actor's own Play and Stop, for the real sounds SyncSounds starts and stops.
 struct GameSounds final : net::SoundBackend {
 	uint32_t Play(const net::SoundArgs& s) override {
@@ -117,6 +213,16 @@ struct GameSounds final : net::SoundBackend {
 			if (g_soundLog) Log("sound: callback stops actor %p handle %08lx", real.args.actor, static_cast<unsigned long>(real.handle));
 			g_soundStop(real.args.actor, real.handle);
 		}
+	}
+	// THE END: the Actor's Play is (category, sheet a, cue index b, priority, delay e): the cue's length in frames.
+	uint32_t LengthFrames(const net::SoundArgs& s) override {
+		const uint32_t ms = CueLengthMs(s.a, s.b);
+		if (g_soundLog) Log("sound: length sheet %d cue %d: %lu ms", s.a, s.b, static_cast<unsigned long>(ms));
+		return ms ? (ms * 60 + 999) / 1000 : 0;
+	}
+	void ChainEnded(const net::Sound& stub) override {
+		if (g_soundLog) Log("sound: chain stub %08lx ends (tick %lu)", static_cast<unsigned long>(stub.handle), static_cast<unsigned long>(stub.end));
+		RunVoiceChain(reinterpret_cast<BYTE*>(static_cast<uintptr_t>(stub.callback.object)));
 	}
 } g_gameSounds;
 } // namespace
@@ -217,21 +323,8 @@ void __fastcall SoundActorDtorHook(void* actor, void* /*edx*/) {
 // 0x8AAFE0 checks owner vf+116 (Chara::Detail::Actor: +0x1BCC) and, for event 0, X[0] (0x8AA7B0 / 0x8AA710); the
 // Coordinator (0x8B9340) checks owner +0x1B34 before it; 0xBA6B90 refuses when X+500 bit 3, X+60 == 2 with X+64
 // (0xB92900) and mediator vf+88 all hold, for a type >= 16, an unbound cue sheet or a type bound to another category.
-using VoiceEventFn = int(__stdcall*)(BYTE* component, int event, int flag);
-using SoundControlPlayFn = int(__thiscall*)(BYTE* component, int type, int category, int cue, int priority, int delay, int position);
-VoiceEventFn g_voiceEvent;
-SoundControlPlayFn g_soundControlPlay;
-
 bool VoiceDiag() { return g_soundLog && g_sounds.Stubbing() && SoundNetplayOpen(); }
 
-// The object of the weak_ptr {object, counter} at `at` while a strong reference is left, else null (none taken).
-BYTE* Alive(const BYTE* at) {
-	if (!at) return nullptr;
-	BYTE* object = *reinterpret_cast<BYTE* const*>(at);
-	const BYTE* counter = *reinterpret_cast<BYTE* const*>(at + 4);
-	return object && counter && *reinterpret_cast<const LONG*>(counter + 4) > 0 ? object : nullptr;
-}
-template <typename T> T Read(const BYTE* object, size_t offset) { return object ? *reinterpret_cast<const T*>(object + offset) : T(-1); }
 
 int __stdcall VoiceEventHook(BYTE* component, int event, int flag) {
 	if (!VoiceDiag()) return g_voiceEvent(component, event, flag);
@@ -279,8 +372,9 @@ void LogSoundTally(const char* when) {
 	if (n.stubs)
 		Log("sound: %s: %u stub plays (replays included), %u pushed out of a full category (played out), %u real starts (at most %u "
 		    "in one frame), %u real stops, %u taken back by a rollback; %u callbacks (%u voice chains cut to their tail), %u positions, "
-		    "%u category stops",
-		    when, n.stubs, n.pushedOut, n.started, n.maxStartsPerSync, n.stopped, n.retaken, n.callbacks, n.swapped, n.positions, n.categoryStops);
+		    "%u category stops, %u ended on their length (%u voice chains run)",
+		    when, n.stubs, n.pushedOut, n.started, n.maxStartsPerSync, n.stopped, n.retaken, n.callbacks, n.swapped, n.positions, n.categoryStops,
+		    n.ended, n.chained);
 	g_sounds.ClearTally();
 }
 } // namespace
@@ -329,11 +423,18 @@ void AttachSounds() {
 		g_followedCallbacks = {Rebase(online->voiceCallback), Rebase(online->effectCallback), Rebase(online->effectTrackedCallback)};
 		g_sounds.SwapCallback(static_cast<uint32_t>(Rebase(online->voiceChainCallback)), static_cast<uint32_t>(Rebase(online->voiceCallback)));
 	}
-	if (const OnlineBuild* online = FindOnlineBuild(g_build->name); online && online->voiceEvent && g_soundLog) {
-		g_voiceEvent = reinterpret_cast<VoiceEventFn>(Rebase(online->voiceEvent));
-		DetourAttach(reinterpret_cast<PVOID*>(&g_voiceEvent), reinterpret_cast<PVOID>(VoiceEventHook));
-		g_soundControlPlay = reinterpret_cast<SoundControlPlayFn>(Rebase(online->soundControlPlay));
-		DetourAttach(reinterpret_cast<PVOID*>(&g_soundControlPlay), reinterpret_cast<PVOID>(SoundControlPlayHook));
+	if (const OnlineBuild* online = FindOnlineBuild(g_build->name); online && online->voiceEvent) {
+		g_voiceEvent = g_voiceEventEntry = reinterpret_cast<VoiceEventFn>(Rebase(online->voiceEvent));
+		g_cueSheets = Rebase(online->cueSheets);
+		g_voiceOwner = Rebase(online->voiceOwner);
+		g_voicePartner = Rebase(online->voicePartner);
+		g_voiceComponent = Rebase(online->voiceComponent);
+		g_sharedRelease = Rebase(online->sharedRelease);
+		if (g_soundLog) {
+			DetourAttach(reinterpret_cast<PVOID*>(&g_voiceEvent), reinterpret_cast<PVOID>(VoiceEventHook));
+			g_soundControlPlay = reinterpret_cast<SoundControlPlayFn>(Rebase(online->soundControlPlay));
+			DetourAttach(reinterpret_cast<PVOID*>(&g_soundControlPlay), reinterpret_cast<PVOID>(SoundControlPlayHook));
+		}
 	}
 }
 
