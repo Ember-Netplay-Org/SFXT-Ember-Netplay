@@ -37,8 +37,10 @@
 namespace sfxt {
 namespace {
 
-// 2: the star room. Not expiry::kBuild: that names what our server (room list, codes) serves.
-constexpr int kProtocol = 2;
+// 2: the star room. 3 (beta 13): the battle sounds are part of the sim (voice stubs end on their cue length, the voice
+// chain and every human's voice lines run in it), so a beta 12 peer would desync. Not expiry::kBuild: that names what
+// our server (room list, codes) serves.
+constexpr int kProtocol = 3;
 constexpr int kMembers = 4; // the host and the bridge's three guests
 
 struct Member {

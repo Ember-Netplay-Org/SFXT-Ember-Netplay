@@ -9,7 +9,9 @@
 
 namespace sfxt::expiry {
 
-constexpr const char* kBuild = "sfxt-ember-1";   // the room protocol (Room.cxx kProtocol) as compatibility.json names it
+// The room builds as compatibility.json names them: what our server (room list, codes) serves. Not Room.cxx kProtocol,
+// the peers' own protocol, which changes without it (a peer of another protocol is refused in the room).
+constexpr const char* kBuild = "sfxt-ember-1";
 
 void Start();                 // first frame: asks our server (again every 30 s until it answers, then hourly)
 bool OnlineAllowed();         // any thread: rooms may be made and joined
