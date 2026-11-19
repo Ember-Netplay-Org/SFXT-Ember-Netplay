@@ -139,6 +139,12 @@ constexpr size_t kMotionBegin = 0x5C0, kMotionEnd = 0xEB0, kMotionAction = 0x8B4
 // Keyed by the address copied from: the fighter tail or its motion controller.
 std::unordered_map<BYTE*, std::unordered_map<DWORD, std::vector<BYTE>>> g_extraState;
 std::unordered_map<void*, BYTE*> g_actionComponents; // fighter -> its ActionComponent, Time director -> its time state, per battle
+// BETA13: each fighter's voice component's last voice handle (+0x170, written by 0x8AB800) and next event (+0x174:
+// 0x8AAFE0 sets 1/3/5/6, the voice chain -1), which no memento holds: the voice chain now runs in the sim (a stub's end),
+// so a rollback across that end must give it back its +0x174, and the partner's, which the chain's own 0x8AAFE0 writes.
+// Not hashed, not sent.
+std::unordered_map<void*, BYTE*> g_voiceComponents; // fighter -> its voice component, per battle
+constexpr size_t kVoiceHandle = 0x170, kVoiceStateEnd = 0x178;
 constexpr size_t kFinishReason = 0x4D8; // time state: why the round ended (KO, time out), 0 while it runs; past its memento
 // Time state past its memento (+0x184..+0x1F4): the KO frame records the round there
 // (rounds played, the round history, the match result, the current round with its finish
@@ -301,6 +307,21 @@ template <class F> void ForEachExtra(System& system, F&& f) {
 			action = static_cast<BYTE*>(component[0]);
 		}
 		if (action) f(action + kMotionBegin, kMotionEnd - kMotionBegin, ExtraKind::Motion);
+		static const uintptr_t voiceComponentOf = [] {
+			const OnlineBuild* online = FindOnlineBuild(g_build->name);
+			return online && online->voiceComponent ? Rebase(online->voiceComponent) : 0;
+		}();
+		if (voiceComponentOf) {
+			BYTE*& voice = g_voiceComponents[object];
+			if (!voice) {
+				void* component[2] = {};
+				void* fighter[2] = {object, nullptr}; // 0x4FC680 reads only the object of the shared_ptr it is given
+				// ponytail: keeps one reference per fighter until the battle ends, as the ActionComponent above.
+				reinterpret_cast<void*(__stdcall*)(void**, void**)>(voiceComponentOf)(component, fighter);
+				voice = static_cast<BYTE*>(component[0]);
+			}
+			if (voice) f(voice + kVoiceHandle, kVoiceStateEnd - kVoiceHandle);
+		}
 	});
 }
 
@@ -3378,6 +3399,7 @@ int Update(void* systemPtr) {
 		g_inputs.clear();
 		g_extraState.clear();
 		g_actionComponents.clear();
+		g_voiceComponents.clear();
 		g_timeState = nullptr;
 		g_teamStartTaken = false;
 		g_hud = nullptr;
