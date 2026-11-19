@@ -91,6 +91,20 @@ void LoadSettings(ember::Online& o) {
 	g_savedRevision = o.SettingsRevision();
 }
 
+// NAME: Settings' player name to xlive, for the game's sign-in name and the next room's HELLO (a room keeps the name
+// it was joined with: Settings locks the row there). Retried each pass until xlive is up; -2 is an older xlive.dll.
+void PushName(const ember::Online& o) {
+	static std::string pushed;
+	const std::string& name = o.Preferences().displayName;
+	if (name == pushed) return;
+	const int r = EmberNetClient::Get().SetName(name);
+	if (r == -1) return;
+	pushed = name;
+	Log(r == 1 ? "settings: name \"%s\" to xlive" : r == 0 ? "settings: name \"%s\" not to xlive: SFXT_NAME holds it"
+	                                                      : "settings: name \"%s\" not to xlive: it has no EmberNet_SetName",
+	    name.c_str());
+}
+
 // The shell changed the settings: queue them; a failed write is logged once and shown in Settings. With g_lock held.
 void SaveSettings(ember::Online& o) {
 	if (!g_writer) return;
@@ -291,6 +305,7 @@ void PumpLocked(const native::Inputs& in, const LobbyFacts& lobbyFacts) {
 	g_battle.Tick(now);
 	FlushBattle();
 	SaveSettings(room);
+	PushName(room);
 	// A room the host listed (Create's Public): the bridge's `!public` words, once per transition, per room (Online keys
 	// this on the room epoch so a re-created public room re-lists; the old function-local static went stale across rooms).
 	if (std::optional<std::string> pub = room.TakePublicListing(in)) NetPublic(*pub);

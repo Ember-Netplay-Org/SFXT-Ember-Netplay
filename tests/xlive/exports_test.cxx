@@ -39,7 +39,7 @@ const std::map<unsigned, Row>& Table() {
 }
 
 const char* const kEmberNet[] = {"EmberNet_Version", "EmberNet_Self", "EmberNet_Members", "EmberNet_SendLine",
-	"EmberNet_PollLine", "EmberNet_PortBase", "EmberNet_SessionStarts", "EmberNet_AcceptRoomInvite"};
+	"EmberNet_PollLine", "EmberNet_PortBase", "EmberNet_SessionStarts", "EmberNet_AcceptRoomInvite", "EmberNet_SetName"};
 
 template <typename T>
 const T* At(HMODULE module, DWORD rva) {

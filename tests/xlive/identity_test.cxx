@@ -67,11 +67,45 @@ void NameRules() {
 	IdentitySources s;
 	s.windowsUser = "winuser";
 	CHECK_EQ(MakeIdentity(s).name, std::string("winuser"));
+	CHECK(!MakeIdentity(s).nameFixed);
 	s.name = "fromenv";
 	CHECK_EQ(MakeIdentity(s).name, std::string("fromenv"));
+	CHECK(MakeIdentity(s).nameFixed);
 	s.name = "";
 	s.windowsUser = "";
 	CHECK_EQ(MakeIdentity(s).name, std::string("Player"));
+}
+
+// NAME: Settings' saved name beats the Windows user, SFXT_NAME beats both, and the XUID never follows the saved name.
+void SavedNameRules() {
+	IdentitySources s;
+	s.machineGuid = "6f1f2a3c-0000-4000-8000-123456789abc";
+	s.windowsUser = "winuser";
+	const uint64_t xuid = MakeIdentity(s).xuid;
+	s.savedName = "Sokiee";
+	CHECK_EQ(MakeIdentity(s).name, std::string("Sokiee"));
+	CHECK(!MakeIdentity(s).nameFixed);
+	CHECK_EQ(MakeIdentity(s).xuid, xuid);   // a rename keeps the XUID
+	s.savedName = "A Very Long Gamertag Indeed";
+	CHECK_EQ(MakeIdentity(s).name, std::string("A Very Long Gam"));
+	s.savedName = "\xC3\x8B\xC3\x8B";   // nothing printable left: the Windows user, not "Player"
+	CHECK_EQ(MakeIdentity(s).name, std::string("winuser"));
+	s.savedName = "   ";
+	CHECK_EQ(MakeIdentity(s).name, std::string("winuser"));
+	s.savedName = "Sokiee";
+	s.name = "fromenv";
+	CHECK_EQ(MakeIdentity(s).name, std::string("fromenv"));
+	CHECK_EQ(MakeIdentity(s).xuid, kXuidOnlinePrefix | (Fnv1a64(s.machineGuid + "fromenv") & kXuidHashMask));
+
+	CHECK(SavedDisplayName(R"({"version":1,"player":{"displayName":"Sokiee","inputDelay":2}})") == std::optional<std::string>("Sokiee"));
+	CHECK(!SavedDisplayName(R"({"version":2,"player":{"displayName":"Sokiee"}})"));   // another build's file
+	CHECK(!SavedDisplayName(R"({"player":{"displayName":"Sokiee"}})"));
+	CHECK(!SavedDisplayName(R"({"version":1,"player":{"displayName":7}})"));
+	CHECK(!SavedDisplayName(R"({"version":1,"player":{}})"));
+	CHECK(!SavedDisplayName(R"({"version":1,"player":"Sokiee"})"));
+	CHECK(!SavedDisplayName("[1,2]"));
+	CHECK(!SavedDisplayName("{not json"));
+	CHECK(!SavedDisplayName(""));
 }
 
 void EnvironmentIsRead() {
@@ -142,6 +176,14 @@ void SigninAnswersWithTheIdentity() {
 		CHECK(!granted);
 		CHECK_EQ(api::XUserCheckPrivilege(1, kPrivilegeMultiplayerSessions, &granted), kErrorNotSignedIn);
 		CHECK(!granted);
+
+		// NAME: a rename from Settings is the sign-in's name from then on; the XUID stays.
+		peer.context.SetName("Renamed");
+		CHECK_EQ(api::XUserGetName(0, name, sizeof name), DWORD{ERROR_SUCCESS});
+		CHECK_EQ(std::string(name), std::string("Renamed"));
+		CHECK_EQ(api::XUserGetSigninInfo(0, kSigninInfoOnlineXuidOnly, &info), DWORD{ERROR_SUCCESS});
+		CHECK_EQ(std::string(info.szUserName), std::string("Renamed"));
+		CHECK_EQ(info.xuid, 0x00090000E2E00001ull);
 		return 0;
 	});
 	// 100 polls, one line per user: the log stays readable (I10's XD check waits on this line).
@@ -155,6 +197,7 @@ int main() {
 	HashIsFnv1a64();
 	XuidRulesInOrder();
 	NameRules();
+	SavedNameRules();
 	EnvironmentIsRead();
 	SigninAnswersWithTheIdentity();
 	std::puts("SfxtXliveIdentity: ok");

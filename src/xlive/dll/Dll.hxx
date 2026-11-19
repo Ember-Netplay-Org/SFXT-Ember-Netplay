@@ -18,4 +18,8 @@ void BindMisuseSink();
 // the process Context from XLiveInitializeEx on.
 ITransportListener& LineInbox();
 
+// NAME (EmberNet_SetName): the player's new name for the game's sign-in answers and the next room's HELLO, cleaned as
+// I1 says. 1 = the name now, 0 = SFXT_NAME holds it, -1 = before XLiveInitializeEx.
+int RenameSelf(const char* name);
+
 } // namespace xlive::dll

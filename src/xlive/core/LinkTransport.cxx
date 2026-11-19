@@ -368,6 +368,11 @@ void LinkTransport::BeginConnect(uint32_t now) {
 	}
 }
 
+void LinkTransport::SetHelloName(const std::string& name) {
+	std::lock_guard<std::mutex> hold(lock_);
+	hello_.name = name;
+}
+
 void LinkTransport::OnConnected() {
 	state_ = State::Up;
 	writeBlocked_ = false;

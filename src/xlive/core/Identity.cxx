@@ -1,10 +1,15 @@
 #include "Identity.hxx"
 
+#include "DataDir.hxx"
+
+#include <nlohmann/json.hpp>
 #include <windows.h>
 
 #include <cerrno>
 #include <cstdlib>
+#include <fstream>
 #include <iterator>
+#include <sstream>
 
 namespace xlive {
 namespace {
@@ -55,7 +60,39 @@ std::string MachineGuid() {
 	return buffer;
 }
 
+// The sidecar's settings file (EmberSettings.hxx kFileName and kVersion: xlive links no sidecar code, D24).
+constexpr const wchar_t* kSettingsFile = L"ember-settings.json";
+constexpr int kSettingsVersion = 1;
+
+std::optional<std::string> SavedName() {
+	const std::wstring dir = DataDirFromEnvironment();
+	if (dir.empty()) return std::nullopt;
+	std::ifstream file(DataFile(dir, kSettingsFile), std::ios::binary);
+	if (!file) return std::nullopt;
+	std::ostringstream text;
+	text << file.rdbuf();
+	return SavedDisplayName(text.str());
+}
+
+bool HasPrintable(const std::string& name) {
+	for (char c : name)
+		if (c > 0x20 && c <= 0x7E) return true;
+	return false;
+}
+
 } // namespace
+
+std::optional<std::string> SavedDisplayName(const std::string& json) {
+	const nlohmann::json document = nlohmann::json::parse(json, nullptr, false);
+	if (!document.is_object()) return std::nullopt;
+	const auto version = document.find("version");
+	if (version == document.end() || !version->is_number_integer() || version->get<int64_t>() != kSettingsVersion) return std::nullopt;
+	const auto player = document.find("player");
+	if (player == document.end() || !player->is_object()) return std::nullopt;
+	const auto name = player->find("displayName");
+	if (name == player->end() || !name->is_string()) return std::nullopt;
+	return name->get<std::string>();
+}
 
 uint64_t Fnv1a64(const std::string& bytes) {
 	uint64_t hash = kFnvOffsetBasis;
@@ -76,7 +113,11 @@ std::string CleanUserName(const std::string& name) {
 
 Identity MakeIdentity(const IdentitySources& sources) {
 	Identity id;
-	id.name = CleanUserName(sources.name ? *sources.name : sources.windowsUser);
+	// The saved name only when something of it is left (an all-accents name falls to the Windows user, not "Player").
+	const bool saved = !sources.name && sources.savedName && HasPrintable(*sources.savedName);
+	const std::string hashName = CleanUserName(sources.name ? *sources.name : sources.windowsUser);
+	id.name = saved ? CleanUserName(*sources.savedName) : hashName;
+	id.nameFixed = sources.name.has_value();
 	id.offlineXuid = kOfflineXuid;
 	std::optional<uint64_t> fixed = sources.xuidHex ? ParseUnsigned(*sources.xuidHex, 16) : std::nullopt;
 	std::optional<uint64_t> instance = sources.instance ? ParseUnsigned(*sources.instance, 10) : std::nullopt;
@@ -85,7 +126,7 @@ Identity MakeIdentity(const IdentitySources& sources) {
 	} else if (instance) {
 		id.xuid = kXuidInstanceBase | (*instance & kXuidInstanceMask);
 	} else {
-		id.xuid = kXuidOnlinePrefix | (Fnv1a64(sources.machineGuid + id.name) & kXuidHashMask);
+		id.xuid = kXuidOnlinePrefix | (Fnv1a64(sources.machineGuid + hashName) & kXuidHashMask);
 	}
 	return id;
 }
@@ -95,6 +136,7 @@ IdentitySources ReadIdentitySources() {
 	sources.xuidHex = Env("SFXT_XUID");
 	sources.instance = Env("SFXT_INSTANCE");
 	sources.name = Env("SFXT_NAME");
+	if (!sources.name) sources.savedName = SavedName();
 	sources.windowsUser = WindowsUser();
 	sources.machineGuid = MachineGuid();
 	return sources;
