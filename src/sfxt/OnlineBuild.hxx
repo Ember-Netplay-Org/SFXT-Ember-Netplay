@@ -90,8 +90,8 @@ struct OnlineBuild {
 	uintptr_t voiceEvent, soundControlPlay;
 	// BETA13 stub ends: the cue sheet registry (the variable holding it; entry n = the Actor Play's `a`, a weak_ptr to
 	// the sheet, whose CriAtomExAcb's CueTable gives each cue's Length in ms), and what the voice chain's chain part
-	// calls: a component's owner (usercall ecx component, esi out shared_ptr), the owner's partner (esi owner shared_ptr,
-	// edi out), the partner's voice component (stdcall out, partner shared_ptr; ret 8).
+	// calls: a component's owner (usercall ecx component, esi out shared_ptr), the owner's partner (esi the owner object,
+	// edi out shared_ptr), the partner's voice component (stdcall out, partner shared_ptr; ret 8).
 	uintptr_t cueSheets, voiceOwner, voicePartner, voiceComponent;
 	// BETA13 voices: the `test eax, eax` (85 C0) in 0x8AA650 that makes a character's voice lines (the first attack, the
 	// events 1 and 4-6, 11/12's partner lines) the local human's only (player type == 0); patched to `shr eax, 1` (D1 E8),

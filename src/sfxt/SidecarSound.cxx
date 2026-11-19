@@ -155,15 +155,18 @@ void RunVoiceChain(BYTE* voice) {
 	GameShared owner{}, partner{}, partnerVoice{};
 	GameShared* ownerAt = &owner;
 	GameShared* partnerAt = &partner;
+	// As 0x8AB6DC-0x8AB76F: 0x8A9FF0 ecx component, esi the out shared_ptr; 0x47CEB0 esi the owner OBJECT (it calls its
+	// vf+0x68 with ecx = esi), edi the out shared_ptr; 0x4FC680 stdcall (out, &partner shared_ptr); the releases (0x412D90,
+	// eax the shared_ptr, null-safe) in the game's order: partner voice, partner, owner.
 	const uintptr_t ownerOf = g_voiceOwner, partnerOf = g_voicePartner;
 	__asm {
 		mov ecx, voice
 		mov esi, ownerAt
 		call ownerOf
 	}
-	if (owner.object) {
+	if (void* ownerObject = owner.object) {
 		__asm {
-			mov esi, ownerAt
+			mov esi, ownerObject
 			mov edi, partnerAt
 			call partnerOf
 		}
