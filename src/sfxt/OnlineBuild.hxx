@@ -93,6 +93,10 @@ struct OnlineBuild {
 	// calls: a component's owner (usercall ecx component, esi out shared_ptr), the owner's partner (esi owner shared_ptr,
 	// edi out), the partner's voice component (stdcall out, partner shared_ptr; ret 8).
 	uintptr_t cueSheets, voiceOwner, voicePartner, voiceComponent;
+	// BETA13 voices: the `test eax, eax` (85 C0) in 0x8AA650 that makes a character's voice lines (the first attack, the
+	// events 1 and 4-6, 11/12's partner lines) the local human's only (player type == 0); patched to `shr eax, 1` (D1 E8),
+	// type 0 or 1, every human, so both machines of an online battle pick the same lines.
+	uintptr_t voiceHumanTest;
 };
 
 // The row for a Build::name, or null for a build without one (then the sidecar patches nothing for online play).
