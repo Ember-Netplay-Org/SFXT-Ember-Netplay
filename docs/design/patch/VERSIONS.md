@@ -193,7 +193,10 @@ subobject offsets) and the same hooks at ported addresses (`src/sfxt/System.cxx`
 Limits: non-virtual functions are compared only through the virtual ones that call them (call targets are
 masked, so a changed non-virtual callee would not show); data in `.rdata` (float tables) was not compared.
 The netplay desync check (`net: final frame` checksums between a Steam and a Community player) is the
-runtime test of the rest.
+runtime test of the rest. Since beta 13 the sidecar itself makes the two sims differ: the voice lines run in the
+sim (voice stubs end on their cue length, the voice chain and every human's lines) only on a build whose online
+row (`OnlineBuild.cxx`) has the voice columns, which only Community has so far. The room fingerprint names that
+(`;sim=voices` / `;sim=stock`), and Steam / Community cross-play is refused until Steam has the columns.
 
 `fc1d9604` vs `13d70093`: two bytes, the XLLN quick patch (`XLiveLessNess\xlln-quick-patch\
 xlln-street-fighter-x-tekken.json`): file offset 0x16BA59 `75`→`EB` (allow several instances) and 0x42249D

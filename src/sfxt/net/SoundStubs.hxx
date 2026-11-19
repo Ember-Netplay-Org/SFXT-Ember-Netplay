@@ -1,8 +1,9 @@
 // Battle sounds in netplay, as Ember's "pure sounds". Inside a netplay simulated frame the sound Actor plays nothing:
 // each Play becomes a stub (its arguments and frame), and the stubs are saved and restored with the GGPO frame, so a
 // replay gets the same handles and IsPlaying answers as the first pass, on every peer. After each frame Sync makes the
-// real sounds follow the stubs: one a rollback took back is stopped, one it added starts, one it kept plays on. As in
-// Ember, a stub plays until stopped or pushed out of its category, never ends by itself.
+// real sounds follow the stubs: one a rollback took back is stopped, one it added starts, one it kept plays on. In
+// Ember a stub plays until stopped or pushed out of its category; here (BETA13) it also ends on the frame its cue's length
+// says, below.
 //
 // BETA6 (voices that "sound strange" online): since stubs never end, a category is always full after a few sounds, so
 // every new one pushed out the oldest stub, and Sync then cut that stub's real sound: a long voice line was cut by the
@@ -16,10 +17,37 @@
 // Actor (it is no player of its; render-time code or a battle whose netplay ended can still hold one): it reads as a
 // sound that has ended, and stopping it changes nothing.
 //
+// BETA13 ("evil", metallic voices online): the game sets up each sound right after its Play, through the handle: the
+// Actor's SetCallback (vf +0x44, C 0x87B050) and SetPosition (vf +0x48, C 0x87AFE0). On a stub both were lost, so every
+// voice played without its per-frame callback (C 0x8AA010: AISAC Pan and PDR_EFX) and every hit at the default position.
+// Now a stub keeps its callback and position (saved and restored with the frame), and each Sync applies them to the real
+// sound. The CRI player lookups of a stub (vf +0x3C / +0x40) still find nothing, as in beta 12: their answer would come
+// from the real sounds, which no rollback restores, and their callers change their own components only when it is not
+// null (C 0xB52EB0, 0x890FF0).
+// DETERMINISM: the callback never runs inside a simulated frame. The real player keeps the Actor's default callback (its
+// Play resets it, C 0xB0F540 -> 0x49C5D0), so its tick (the Actor's update task C 0x87D560 -> 0x87C9C0 -> 0xB0F490, in the
+// battle's task list, so inside the sim) runs nothing of the game's for it, as in beta 12; Sync runs the stub's callback
+// once per frame instead, after the frame, through the backend (Follow), only while the real player plays. And the one
+// callback with an effect on the sim, the voice chain's (C 0x8AB680: when the real sound ends it fires the next voice
+// event, C 0x8AAFE0, which plays, writes the voice component and draws the sim's random numbers), is never run: the
+// sidecar swaps it for its own tail, the Pan/PDR_EFX part (C 0x8AA010), when it is set (SetCallback's swap). Real-audio
+// timing differs per machine, so a voice chained on the end of the one before it cannot be part of the sim's audio
+// timing; it is part of the sim's own frames instead (the end below).
+// THE END (BETA13, "a character says nothing more after a chained line"): a stub that never ends kept answering its cue to
+// the voice's priority check (C 0x8AB800: a new line plays only when Cue(the last one) <= its priority), so after one
+// high priority line that character was silent for the rest of the round, on each machine after a different line. Now a
+// stub ends on a sim frame: the backend gives the cue's length in frames at Play (the sidecar's: the cue's Length in its
+// ACB's CueTable, the same file on every machine; 0 for an unknown or looping one, which never ends), the stub keeps
+// end = its tick + the length, plus delay + 1 for a Play with a delay (the player starts on its tick after it), and each simulated frame (the tick, saved and restored with the stubs)
+// first ends the stubs whose end it reached: they read as ended sounds, their real sounds play out (released, as a
+// push-out), and a voice chain's stub runs the chain (the backend's ChainEnded, the part of C 0x8AB680 that fires the
+// next voice event) inside that frame, so its plays are stubs and its random numbers the sim's.
+// The take-back match (BETA13): a stop, a push-out or a take-back by a rollback names one instance, the stub's handle
+// (category | 0xFF00 | serial << 16, saved with the frame), not its arguments and frame: before FIGHT the frame number
+// did not advance, so two plays of one sound matched each other ("17 taken back by a rollback" with no rollback).
+//
 // Header-only and free of Windows and game includes: the sidecar (Sidecar.cxx, over the Actor's Play/Stop) and the unit
 // tests share it.
-// ponytail: volume/fade calls on a stub handle are dropped (Ember copies them over); add if a sound the sim fades keeps
-// playing at full volume.
 #pragma once
 
 #include <algorithm>
@@ -38,22 +66,48 @@ struct SoundArgs {
 	}
 };
 
+// What the game's SetCallback set: a member function and its object (the {fn, object} the binder C 0x489460 builds).
+struct SoundCallback {
+	uint32_t fn = 0, object = 0;
+	bool operator==(const SoundCallback& o) const { return fn == o.fn && object == o.object; }
+};
+
+// SetPosition's vec4 (the Actor's player +0x50).
+struct SoundPosition {
+	float xyzw[4] = {};
+	bool set = false;
+};
+
 struct Sound {
 	SoundArgs args;
-	int frame = 0;        // the frame that played it
+	int frame = 0;        // the frame that played it (for the log)
 	uint32_t handle = 0;  // a stub's: what the sim got; a real one's: the Actor's
+	uint32_t stub = 0;    // a real one's: the handle of the stub it follows (or followed, once released)
+	SoundCallback callback;
+	SoundPosition position;
+	uint32_t end = 0;     // a stub's: the tick it ends on (0: never)
+	bool chain = false;   // a stub's: its callback was the voice chain (cut to its tail), whose chain part runs at the end
 };
 
 // What a rollback saves and restores with the frame.
 struct SoundStubState {
 	std::vector<Sound> playing;
 	uint16_t serial = 0;
+	uint32_t tick = 0; // simulated frames so far (each Frame scope is one)
 };
 
 // The Actor's own Play and Stop (the sidecar's are the game's, a test's records the calls).
 struct SoundBackend {
 	virtual uint32_t Play(const SoundArgs& args) = 0;
 	virtual void Stop(void* actor, uint32_t handle) = 0;
+	// Once per Sync (never inside a frame), for a real sound whose stub has a callback or a position: set the position
+	// and run the callback once, as the Actor's tick would, while the real player still plays (the sidecar's checks the
+	// player; a callback that returns 0 stops it, as in the tick). started: its first, right after its Play.
+	virtual void Follow(const Sound& real, bool started) = 0;
+	// At a stub's Play: its cue's length in frames (0: unknown or looping, the stub never ends). The same on every machine.
+	virtual uint32_t LengthFrames(const SoundArgs& args) = 0;
+	// Inside a frame, for a voice chain's stub that ended in it: run the chain (the stub's callback object is the voice).
+	virtual void ChainEnded(const Sound& stub) = 0;
 
 protected:
 	~SoundBackend() = default;
@@ -72,6 +126,11 @@ public:
 	};
 
 	explicit SoundStubs(SoundBackend& real) : real_(real) {}
+
+	// SetCallback stores `to` for a callback of `from` (the sidecar: 0x8AB680, the voice chain, -> 0x8AA010, its own tail
+	// without the chain; see the top). 0: none.
+	void SwapCallback(uint32_t from, uint32_t to) { swap_ = Swap{from, to}; }
+	uint32_t SwapFrom() const { return swap_.from; }
 
 	// While one is open, the thread is inside a netplay simulated frame: Play makes stubs. An RAII scope around the
 	// simulated update (the sidecar's NetSimUpdate, which only netplay and lab battles run, and the sync test's frame),
@@ -92,10 +151,33 @@ public:
 
 	// What happened to the real sounds, for the battle's sound line (the sidecar logs and resets it).
 	struct Counts {
-		unsigned stubs = 0, pushedOut = 0, started = 0, stopped = 0, retaken = 0, maxStartsPerSync = 0;
+		unsigned stubs = 0, pushedOut = 0, started = 0, stopped = 0, retaken = 0, maxStartsPerSync = 0, callbacks = 0,
+			 positions = 0, swapped = 0, categoryStops = 0, ended = 0, chained = 0;
 	};
 	const Counts& Tally() const { return counts_; }
 	void ClearTally() { counts_ = {}; }
+
+	// A simulated frame begins, inside its Frame scope (NetSimUpdate, after its random number and FPU swap, live and
+	// replayed alike; the sync test's outer scope does not tick): its tick, then the stubs whose end it reached end, their
+	// real sounds play out, and a voice chain's runs its chain inside this frame (its plays are stubs, after the scan).
+	void BeginFrame() {
+		if (!stubbing_) return;
+		++state_.tick;
+		ended_.clear();
+		for (auto stub = state_.playing.begin(); stub != state_.playing.end();)
+			if (stub->end && stub->end <= state_.tick) {
+				ended_.push_back(*stub);
+				pushed_.push_back(*stub);
+				stub = state_.playing.erase(stub);
+				++counts_.ended;
+			} else ++stub;
+		for (const Sound& stub : ended_)
+			if (stub.chain) {
+				++counts_.chained;
+				real_.ChainEnded(stub);
+			}
+		ended_.clear();
+	}
 
 	// The Play hook's answer. capacity: the category's player count (0: none, Play fails as the Actor's would).
 	// resimulating: a frame run again outside a netplay frame (plays nothing).
@@ -117,8 +199,55 @@ public:
 		if (++state_.serial == 0) state_.serial = 1;
 		++counts_.stubs;
 		const uint32_t handle = static_cast<uint32_t>(args.category & 0xFF) | 0xFF00u | static_cast<uint32_t>(state_.serial) << 16;
-		state_.playing.push_back({args, frame, handle});
+		// The Actor's player starts a delayed sound (e frames) on its tick after them (C 0xB0F490), then it plays its length.
+		const uint32_t length = real_.LengthFrames(args);
+		const uint32_t end = length ? state_.tick + (args.e > 0 ? static_cast<uint32_t>(args.e) + 1 : 0) + length : 0;
+		state_.playing.push_back({args, frame, handle, 0, {}, {}, end, false});
 		return {handle, How::Stub};
+	}
+
+	// The Actor's SetCallback and SetPosition on a stub handle (false: a real handle, the Actor's own runs). Inside a frame
+	// they are kept with the stub (so a rollback restores them); outside it the stub reads as ended and nothing changes.
+	bool SetCallback(void* actor, uint32_t handle, SoundCallback callback) {
+		if (!IsStubHandle(handle)) return false;
+		const bool chain = callback.fn && callback.fn == swap_.from;
+		if (chain) {
+			callback.fn = swap_.to;
+			++counts_.swapped;
+		}
+		if (stubbing_)
+			if (auto stub = FindStub(actor, handle); stub != state_.playing.end()) {
+				stub->callback = callback;
+				stub->chain = chain;
+				++counts_.callbacks;
+			}
+		return true;
+	}
+	bool SetPosition(void* actor, uint32_t handle, const float (&xyzw)[4]) {
+		if (!IsStubHandle(handle)) return false;
+		if (stubbing_)
+			if (auto stub = FindStub(actor, handle); stub != state_.playing.end()) {
+				std::copy(xyzw, xyzw + 4, stub->position.xyzw);
+				stub->position.set = true;
+				++counts_.positions;
+			}
+		return true;
+	}
+
+	// RoundStart / MatchStart / MatchRestart (the Actor's message handler C 0x87D9D0) stop every player of categories
+	// [first, last) at once (C 0x49BE30, without Stop). Inside a frame that is the sim's stop of their stubs: Sync stops
+	// their real sounds and those pushed out and playing out (the Actor's own stop of the real players is not run inside a
+	// frame, or a replay of the round start would cut the real sounds of the stubs it plays again). Returns true when
+	// answered here; outside a frame the Actor's own runs.
+	bool StopCategories(void* actor, int first, int last) {
+		if (!stubbing_) return false;
+		auto in = [&](const Sound& s) { return s.args.actor == actor && s.args.category >= first && s.args.category < last; };
+		for (auto stub = state_.playing.begin(); stub != state_.playing.end();)
+			if (in(*stub)) stub = StopStubAt(stub);
+			else ++stub;
+		cut_.push_back({actor, first, last});
+		++counts_.categoryStops;
+		return true;
 	}
 
 	// True when answered here; false when the Actor's own Stop should run (a real handle).
@@ -126,7 +255,7 @@ public:
 		if (!IsStubHandle(handle)) return false;
 		// Outside a frame the stubs are the sim's state, which only the sim changes: a stub handle stops nothing there.
 		if (stubbing_)
-			if (auto stub = FindStub(actor, handle); stub != state_.playing.end()) StopStub(stub);
+			if (auto stub = FindStub(actor, handle); stub != state_.playing.end()) StopStubAt(stub);
 		return true;
 	}
 
@@ -144,52 +273,81 @@ public:
 
 	// After a netplay frame and any rollback before it: make the real sounds follow the stubs.
 	void Sync() {
-		// A stop the sim made is for one instance: the real sound started for that stub (same arguments and frame). One
-		// already stopped (before a rollback replayed the same stop) matches nothing, rather than cutting a newer copy
-		// of the same sound.
+		// A stop the sim made is for one instance: the real sound started for that stub (its handle). One already
+		// stopped (before a rollback replayed the same stop) matches nothing, rather than cutting a newer copy.
 		for (const Sound& stopped : stopped_) {
-			auto real = std::find_if(real_sounds_.begin(), real_sounds_.end(),
-				[&](const Sound& r) { return r.args == stopped.args && r.frame == stopped.frame; });
+			auto real = std::find_if(real_sounds_.begin(), real_sounds_.end(), [&](const Sound& r) { return Follows(r, stopped); });
 			if (real == real_sounds_.end()) continue;
 			real_.Stop(real->args.actor, real->handle);
 			real_sounds_.erase(real);
 			++counts_.stopped;
 		}
 		stopped_.clear();
-		// A stub pushed out of a full category: its real sound plays out (the Actor reuses or steals its player itself).
+		// A stub pushed out of a full category: its real sound plays out (the Actor reuses or steals its player itself),
+		// without its callback: the callback's object (a SoundControlComponent, a voice component) belongs to the sim,
+		// which may free it once no stub of it is left (its destructor, C 0x47E100, stops no sound). Only a real sound
+		// whose stub is alive this Sync runs its callback; a take-back by a rollback gets it again from the stub.
 		for (const Sound& pushed : pushed_) {
-			auto real = std::find_if(real_sounds_.begin(), real_sounds_.end(),
-				[&](const Sound& r) { return r.args == pushed.args && r.frame == pushed.frame; });
+			auto real = std::find_if(real_sounds_.begin(), real_sounds_.end(), [&](const Sound& r) { return Follows(r, pushed); });
 			if (real == real_sounds_.end()) continue;
 			released_.push_back(*real);
+			released_.back().callback = {};
 			real_sounds_.erase(real);
 		}
 		pushed_.clear();
+		// A round start cut its categories: the sounds playing out in them stop too.
+		for (const Cut& cut : cut_)
+			for (auto r = released_.begin(); r != released_.end();)
+				if (r->args.actor == cut.actor && r->args.category >= cut.first && r->args.category < cut.last) {
+					real_.Stop(r->args.actor, r->handle);
+					++counts_.stopped;
+					r = released_.erase(r);
+				} else ++r;
+		cut_.clear();
 		if (released_.size() > kReleasedKept) released_.erase(released_.begin(), released_.end() - kReleasedKept);
-		// Each stub keeps its own real sound of the same arguments (a replay may have moved its frame). Real sounds left
-		// over are stopped, then stubs left over start.
-		// kept_ and start_ are members only to reuse their storage; start_ points into state_.playing, valid within this
-		// call (Sync does not re-enter: the backend's Play is the Actor's own, not the hook).
+		// Each stub keeps its own real sound: first the one started for its handle, then (a replay that played other
+		// sounds before it moved its serial) any left over of the same arguments. Real sounds left over are stopped, then
+		// stubs left over start.
+		// kept_, matched_ and start_ are members only to reuse their storage; start_ points into state_.playing, valid
+		// within this call (Sync does not re-enter: the backend's Play is the Actor's own, not the hook).
 		kept_.assign(real_sounds_.size(), false);
+		matched_.assign(state_.playing.size(), false);
 		start_.clear();
-		for (const Sound& stub : state_.playing) {
+		auto keep = [&](size_t i, const Sound& stub) {
+			kept_[i] = true;
+			Sound& real = real_sounds_[i];
+			real.frame = stub.frame;
+			real.stub = stub.handle;
+			real.callback = stub.callback;
+			real.position = stub.position;
+		};
+		for (size_t s = 0; s < state_.playing.size(); ++s)
+			for (size_t i = 0; i < real_sounds_.size(); ++i)
+				if (!kept_[i] && Follows(real_sounds_[i], state_.playing[s])) {
+					keep(i, state_.playing[s]);
+					matched_[s] = true;
+					break;
+				}
+		for (size_t s = 0; s < state_.playing.size(); ++s) {
+			if (matched_[s]) continue;
+			const Sound& stub = state_.playing[s];
 			size_t i = 0;
 			while (i < real_sounds_.size() && (kept_[i] || !(real_sounds_[i].args == stub.args))) ++i;
-			if (i == real_sounds_.size()) {
-				// A rollback brought back a stub that had been pushed out: its released sound is still that sound.
-				auto back = std::find_if(released_.begin(), released_.end(), [&](const Sound& r) { return r.args == stub.args && r.frame == stub.frame; });
-				if (back != released_.end()) {
-					real_sounds_.push_back(*back);
-					released_.erase(back);
-					kept_.push_back(true);
-					++counts_.retaken;
-					continue;
-				}
-				start_.push_back(&stub);
+			if (i < real_sounds_.size()) {
+				keep(i, stub);
 				continue;
 			}
-			kept_[i] = true;
-			real_sounds_[i].frame = stub.frame;
+			// A rollback brought back a stub that had been pushed out: its released sound is still that sound.
+			auto back = std::find_if(released_.begin(), released_.end(), [&](const Sound& r) { return Follows(r, stub); });
+			if (back != released_.end()) {
+				real_sounds_.push_back(*back);
+				released_.erase(back);
+				kept_.push_back(true);
+				keep(real_sounds_.size() - 1, stub);
+				++counts_.retaken;
+				continue;
+			}
+			start_.push_back(&stub);
 		}
 		size_t n = 0;
 		for (size_t i = 0; i < real_sounds_.size(); ++i) {
@@ -197,8 +355,15 @@ public:
 			else real_.Stop(real_sounds_[i].args.actor, real_sounds_[i].handle), ++counts_.stopped;
 		}
 		real_sounds_.resize(n);
+		// The kept go on with their callbacks, once per frame (the new ones below, right at their start); each follows a
+		// stub alive now. The released are not followed (see the push-out above).
+		for (const Sound& real : real_sounds_)
+			if (Followed(real)) real_.Follow(real, false);
 		// Kept even when Play fails (handle 0, which Stop ignores), so it is not retried late.
-		for (const Sound* stub : start_) real_sounds_.push_back({stub->args, stub->frame, real_.Play(stub->args)});
+		for (const Sound* stub : start_) {
+			real_sounds_.push_back({stub->args, stub->frame, real_.Play(stub->args), stub->handle, stub->callback, stub->position});
+			if (Followed(real_sounds_.back())) real_.Follow(real_sounds_.back(), true);
+		}
 		counts_.started += static_cast<unsigned>(start_.size());
 		counts_.maxStartsPerSync = (std::max)(counts_.maxStartsPerSync, static_cast<unsigned>(start_.size()));
 		start_.clear();
@@ -213,6 +378,7 @@ public:
 		real_sounds_.clear();
 		stopped_.clear();
 		pushed_.clear();
+		cut_.clear();
 		released_.clear(); // they play out
 	}
 
@@ -226,6 +392,7 @@ public:
 		real_sounds_.clear();
 		stopped_.clear();
 		pushed_.clear();
+		cut_.clear();
 		released_.clear();
 	}
 
@@ -236,12 +403,14 @@ public:
 		Forget(stopped_, actor);
 		Forget(pushed_, actor);
 		Forget(released_, actor);
+		cut_.erase(std::remove_if(cut_.begin(), cut_.end(), [actor](const Cut& c) { return c.actor == actor; }), cut_.end());
 	}
 	static void Forget(std::vector<Sound>& sounds, void* actor) {
 		sounds.erase(std::remove_if(sounds.begin(), sounds.end(), [actor](const Sound& s) { return s.args.actor == actor; }), sounds.end());
 	}
 
 	const std::vector<Sound>& RealSounds() const { return real_sounds_; }
+	const std::vector<Sound>& Released() const { return released_; }
 
 private:
 	std::vector<Sound>::const_iterator FindStub(void* actor, uint32_t handle) const {
@@ -250,21 +419,35 @@ private:
 	std::vector<Sound>::iterator FindStub(void* actor, uint32_t handle) {
 		return std::find_if(state_.playing.begin(), state_.playing.end(), [&](const Sound& s) { return s.args.actor == actor && s.handle == handle; });
 	}
-	void StopStub(std::vector<Sound>::iterator stub) {
+	std::vector<Sound>::iterator StopStubAt(std::vector<Sound>::iterator stub) {
 		stopped_.push_back(*stub);
-		state_.playing.erase(stub);
+		return state_.playing.erase(stub);
 	}
+	// The real sound started for this stub (its handle; the arguments too, as a replay can give one handle to another
+	// sound).
+	static bool Follows(const Sound& real, const Sound& stub) { return real.stub == stub.handle && real.args == stub.args; }
+	static bool Followed(const Sound& real) { return real.handle && (real.callback.fn || real.position.set); }
+
+	struct Cut {
+		void* actor;
+		int first, last;
+	};
 
 	SoundBackend& real_;
 	bool stubbing_ = false;
 	SoundStubState state_;
 	std::vector<Sound> real_sounds_;  // started by Sync
 	std::vector<Sound> stopped_;      // stopped by the sim since the last Sync
-	std::vector<Sound> pushed_;       // pushed out of a full category since the last Sync
+	std::vector<Sound> pushed_;       // pushed out of a full category, or ended, since the last Sync
+	std::vector<Sound> ended_;        // BeginFrame's scratch
 	std::vector<Sound> released_;     // real sounds of pushed-out stubs, playing out (the newest kReleasedKept)
+	std::vector<Cut> cut_;            // categories a round start cut since the last Sync
+	struct Swap {
+		uint32_t from = 0, to = 0;
+	} swap_;
 	static constexpr size_t kReleasedKept = 32;
 	Counts counts_;
-	std::vector<bool> kept_;          // Sync's scratch
+	std::vector<bool> kept_, matched_; // Sync's scratch
 	std::vector<const Sound*> start_; // Sync's scratch
 };
 

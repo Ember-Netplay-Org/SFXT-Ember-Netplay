@@ -48,6 +48,7 @@
 #include "NativeRoom.hxx"
 #include "NetSession.hxx"
 #include "Reports.hxx"
+#include "SidecarSound.hxx"
 #include "Room.hxx"
 #include "Version.hxx"
 #include "net/ActorTimers.hxx"
@@ -71,6 +72,8 @@ extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg
 
 namespace sfxt {
 
+bool g_resimulating; // a rollback replays frames (also read by SidecarSound.cxx)
+
 namespace {
 
 using UpdateFn = int(__thiscall*)(void* system);
@@ -81,7 +84,6 @@ void* g_system;
 volatile LONG g_updates;   // System::Update calls, for the hang watchdog
 volatile LONG g_inUpdate;  // the game thread is inside one (the watchdog only looks then)
 HANDLE g_gameThread;       // the thread that runs them
-bool g_resimulating;
 
 // The game's own battle update: every call of it from a battle update goes through here, timed for the hitch lines as
 // the sim, or the resim while a rollback replays (HITCH).
@@ -137,6 +139,12 @@ constexpr size_t kMotionBegin = 0x5C0, kMotionEnd = 0xEB0, kMotionAction = 0x8B4
 // Keyed by the address copied from: the fighter tail or its motion controller.
 std::unordered_map<BYTE*, std::unordered_map<DWORD, std::vector<BYTE>>> g_extraState;
 std::unordered_map<void*, BYTE*> g_actionComponents; // fighter -> its ActionComponent, Time director -> its time state, per battle
+// BETA13: each fighter's voice component's last voice handle (+0x170, written by 0x8AB800) and next event (+0x174:
+// 0x8AAFE0 sets 1/3/5/6, the voice chain -1), which no memento holds: the voice chain now runs in the sim (a stub's end),
+// so a rollback across that end must give it back its +0x174, and the partner's, which the chain's own 0x8AAFE0 writes.
+// Not hashed, not sent.
+std::unordered_map<void*, BYTE*> g_voiceComponents; // fighter -> its voice component, per battle
+constexpr size_t kVoiceHandle = 0x170, kVoiceStateEnd = 0x178;
 constexpr size_t kFinishReason = 0x4D8; // time state: why the round ended (KO, time out), 0 while it runs; past its memento
 // Time state past its memento (+0x184..+0x1F4): the KO frame records the round there
 // (rounds played, the round history, the match result, the current round with its finish
@@ -299,6 +307,21 @@ template <class F> void ForEachExtra(System& system, F&& f) {
 			action = static_cast<BYTE*>(component[0]);
 		}
 		if (action) f(action + kMotionBegin, kMotionEnd - kMotionBegin, ExtraKind::Motion);
+		static const uintptr_t voiceComponentOf = [] {
+			const OnlineBuild* online = FindOnlineBuild(g_build->name);
+			return online && online->voiceComponent ? Rebase(online->voiceComponent) : 0;
+		}();
+		if (voiceComponentOf) {
+			BYTE*& voice = g_voiceComponents[object];
+			if (!voice) {
+				void* component[2] = {};
+				void* fighter[2] = {object, nullptr}; // 0x4FC680 reads only the object of the shared_ptr it is given
+				// ponytail: keeps one reference per fighter until the battle ends, as the ActionComponent above.
+				reinterpret_cast<void*(__stdcall*)(void**, void**)>(voiceComponentOf)(component, fighter);
+				voice = static_cast<BYTE*>(component[0]);
+			}
+			if (voice) f(voice + kVoiceHandle, kVoiceStateEnd - kVoiceHandle);
+		}
 	});
 }
 
@@ -518,113 +541,7 @@ __declspec(naked) void IntegrityHook() {
 	}
 }
 
-// Battle sounds in netplay (net/SoundStubs.hxx): stubs inside a netplay simulated frame, the Actor's own sounds
-// everywhere else. The stubs are on in an RAII SoundFrame around the simulated update (NetSimUpdate, which only netplay
-// and lab battles run, and the sync test's GgpoFrame), not decided from game state; each frame driver calls SyncSounds
-// after it, and EndNetplaySounds where a netplay battle turns local. Nothing else turns the stubs on.
-using SoundPlayFn = DWORD(__thiscall*)(void* actor, int category, int a, int b, int cue, int e);
-using SoundHandleFn = int(__thiscall*)(void* actor, DWORD handle);
-using SoundActorDtorFn = void(__thiscall*)(void* actor);
-SoundPlayFn g_soundPlay;
-SoundHandleFn g_soundStop, g_soundPlaying, g_soundCue;
-SoundActorDtorFn g_soundActorDtor;
 int g_simFrame;   // the GGPO frame being simulated (the last saved or loaded)
-
-// SFXT_SOUND_LOG=1: one line per Play (what the game asked, what it got and how) and per Stop, for the AUDIO runs.
-bool g_soundLog;
-void LogSoundPlay(const char* how, const net::SoundArgs& s, DWORD handle) {
-	if (g_soundLog) Log("sound: play %s actor %p cat %d a %d b %d cue %d e %d -> %08lx", how, s.actor, s.category, s.a, s.b, s.cue, s.e, handle);
-}
-
-// The Actor's own Play and Stop, for the real sounds SyncSounds starts and stops.
-struct GameSounds final : net::SoundBackend {
-	uint32_t Play(const net::SoundArgs& s) override {
-		const DWORD handle = g_soundPlay(s.actor, s.category, s.a, s.b, s.cue, s.e);
-		LogSoundPlay("synced", s, handle);
-		return handle;
-	}
-	void Stop(void* actor, uint32_t handle) override {
-		if (g_soundLog) Log("sound: stop synced actor %p handle %08lx", actor, static_cast<unsigned long>(handle));
-		g_soundStop(actor, handle);
-	}
-} g_gameSounds;
-net::SoundStubs g_sounds(g_gameSounds);
-std::array<net::SoundStubState, 128> g_stubRing;
-using SoundFrame = net::SoundStubs::Frame;
-
-DWORD __fastcall SoundPlayHook(void* actor, void* /*edx*/, int category, int a, int b, int cue, int e) {
-	const net::SoundArgs args{actor, category, a, b, cue, e};
-	if (!g_sounds.Stubbing()) {
-		if (g_resimulating) {
-			LogSoundPlay("dropped", args, 0);
-			return 0;
-		}
-		const DWORD handle = g_soundPlay(actor, category, a, b, cue, e);
-		LogSoundPlay("real", args, handle);
-		return handle;
-	}
-	BYTE* self = static_cast<BYTE*>(actor);
-	if (*reinterpret_cast<int*>(self + 0x1F8) || category < 0 || category > 12) return 0; // as Play
-	BYTE* const* players = reinterpret_cast<BYTE* const*>(self + 0x54 + category * 0x10);
-	const size_t capacity = (players[1] - players[0]) / 8;
-	const net::SoundStubs::Played played = g_sounds.Play(args, capacity, g_simFrame, g_resimulating);
-	LogSoundPlay(g_resimulating ? "stub-resim" : "stub", args, played.handle);
-	return played.handle;
-}
-
-int __fastcall SoundStopHook(void* actor, void* /*edx*/, DWORD handle) {
-	if (g_soundLog)
-		Log("sound: stop %s actor %p handle %08lx", !net::IsStubHandle(handle) ? "real" : g_sounds.Stubbing() ? "stub" : "stub-outside", actor, handle);
-	if (g_sounds.Stop(actor, handle)) return 0;
-	return g_soundStop(actor, handle);
-}
-
-int __fastcall SoundPlayingHook(void* actor, void* /*edx*/, DWORD handle) {
-	if (const std::optional<int> stub = g_sounds.Playing(actor, handle)) return *stub;
-	return g_soundPlaying(actor, handle);
-}
-
-int __fastcall SoundCueHook(void* actor, void* /*edx*/, DWORD handle) {
-	if (const std::optional<int> stub = g_sounds.Cue(actor, handle)) return *stub;
-	return g_soundCue(actor, handle);
-}
-
-void __fastcall SoundActorDtorHook(void* actor, void* /*edx*/) {
-	g_sounds.ActorGone(actor);
-	for (net::SoundStubState& saved : g_stubRing) net::SoundStubs::Forget(saved.playing, actor);
-	g_soundActorDtor(actor);
-}
-
-// BETA6: one line per netplay battle of what its real sounds did (net/SoundStubs.hxx Counts): many pushed out or
-// stopped, or many starts in one Sync (a burst after a rollback), say where the next "strange voices" come from.
-void LogSoundTally(const char* when) {
-	const net::SoundStubs::Counts& n = g_sounds.Tally();
-	if (n.stubs)
-		Log("sound: %s: %u stub plays (replays included), %u pushed out of a full category (played out), %u real starts (at most %u "
-		    "in one frame), %u real stops, %u taken back by a rollback",
-		    when, n.stubs, n.pushedOut, n.started, n.maxStartsPerSync, n.stopped, n.retaken);
-	g_sounds.ClearTally();
-}
-
-void ResetSounds() {
-	LogSoundTally("the last battle");
-	g_sounds.Reset();
-	g_stubRing.fill({});
-}
-
-// After a netplay frame and any rollback before it: make the real sounds follow the stubs.
-void SyncSounds() {
-	const hitch::Timer timer(net::FramePart::Sound);
-	g_sounds.Sync();
-}
-
-// The battle's netplay ended, the rest of it is local: no SyncSounds comes any more, so the real sounds the stubs
-// started are stopped and the stubs forgotten (the sim's stub handles then read as ended sounds).
-void EndNetplaySounds() {
-	LogSoundTally("netplay ended");
-	g_sounds.EndNetplay();
-	g_stubRing.fill({});
-}
 
 // The HUD swaps a team's life bars on the sim's tag message, but only while its cached
 // point index still names the character tagging out, and that cache is in no memento:
@@ -820,8 +737,16 @@ std::set<DWORD> g_writers;
 // Lab tracing: every write to the watched addresses as {slot, next instruction, new value}.
 bool g_tracing;
 DWORD g_watchAddr[4];
-struct TraceWrite { DWORD slot, eip, value, origin, world, originPtr; DWORD d14[4], en[4]; }; // origin/world: the y operands when the writer is actor+0x60 = world - origin
+struct TraceWrite { DWORD slot, eip, value, origin, world, originPtr; DWORD callers[4], en[4]; }; // origin/world: the y operands when the writer is actor+0x60 = world - origin
 std::vector<TraceWrite> g_trace;
+// SFXT_LAB_WATCH_RNG: the lab watches the two battle-global EmRandom seeds instead (slot 0 and 1), and records for
+// each write on the sim thread its next instruction, the new value and the first three code addresses on the stack
+// (callers[0..2]); a write from another thread is counted with its next instruction and thread (g_offThread). Only the
+// threads alive when the battle's watch was set are watched (WatchAddresses sets each one's debug registers).
+bool g_watchRng;
+DWORD g_labThread;
+volatile LONG g_offThreadWrites, g_offThreadTracing;
+DWORD g_offThreadEip[64], g_offThreadId[64];
 
 
 // Lab (SFXT_PROJLOG=1): every advance of a projectile's timer block, live and resim. The advance is the base actor's
@@ -956,6 +881,35 @@ LONG CALLBACK WatchHandler(EXCEPTION_POINTERS* e) {
 	c.Dr6 = 0;
 	// Data breakpoints trap after the write: Eip is the next instruction.
 	DWORD next = c.Eip - static_cast<DWORD>(Rebase(0x400000)) + 0x400000;
+	if (g_watchRng) {
+		if (GetCurrentThreadId() != g_labThread) {
+			const LONG n = InterlockedIncrement(&g_offThreadWrites) - 1;
+			if (g_tracing) InterlockedIncrement(&g_offThreadTracing);
+			if (n < 64) g_offThreadEip[n] = next, g_offThreadId[n] = GetCurrentThreadId();
+			return EXCEPTION_CONTINUE_EXECUTION;
+		}
+		if (!g_tracing || g_trace.size() >= 4096) return EXCEPTION_CONTINUE_EXECUTION;
+		TraceWrite w{};
+		w.slot = hit & 1 ? 0 : 1;
+		w.eip = next;
+		w.value = *reinterpret_cast<DWORD*>(g_watchAddr[w.slot]);
+		static const std::pair<DWORD, DWORD> text = [] {
+			auto* base = reinterpret_cast<BYTE*>(GetModuleHandleA(nullptr));
+			auto* nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew);
+			auto* sec = IMAGE_FIRST_SECTION(nt);
+			for (int i = 0; i < nt->FileHeader.NumberOfSections; ++i)
+				if (!memcmp(sec[i].Name, ".text", 6))
+					return std::pair<DWORD, DWORD>{reinterpret_cast<DWORD>(base) + sec[i].VirtualAddress,
+					                               reinterpret_cast<DWORD>(base) + sec[i].VirtualAddress + sec[i].Misc.VirtualSize};
+			return std::pair<DWORD, DWORD>{};
+		}();
+		const DWORD textBegin = text.first, textEnd = text.second;
+		const DWORD* stack = reinterpret_cast<const DWORD*>(c.Esp);
+		for (int k = 0, n = 0; k < 48 && n < 3; ++k)
+			if (stack[k] >= textBegin && stack[k] < textEnd) w.callers[n++] = stack[k] - static_cast<DWORD>(Rebase(0x400000)) + 0x400000;
+		g_trace.push_back(w);
+		return EXCEPTION_CONTINUE_EXECUTION;
+	}
 	if (g_tracing) {
 		for (DWORD i = 0; i < 4; ++i)
 			if (hit & (1 << i) && g_trace.size() < 4096 && !(i && g_watchAddr[i] == g_watchAddr[0]))
@@ -965,7 +919,7 @@ LONG CALLBACK WatchHandler(EXCEPTION_POINTERS* e) {
 					BYTE** list = *reinterpret_cast<BYTE***>(g_watchAddr[0] - 0x94 + 0x78);
 					BYTE** end = *reinterpret_cast<BYTE***>(g_watchAddr[0] - 0x94 + 0x7C);
 					auto* actor = list && list + 2 * k < end ? list[2 * k] : nullptr;
-					g_trace.back().d14[k] = actor ? *reinterpret_cast<DWORD*>(actor + 0xD14) : 0xDEAD;
+					g_trace.back().callers[k] = actor ? *reinterpret_cast<DWORD*>(actor + 0xD14) : 0xDEAD;
 					g_trace.back().en[k] = *reinterpret_cast<DWORD*>(c.Ebp - 0x24 + 4 * k);
 				}
 		return EXCEPTION_CONTINUE_EXECUTION;
@@ -984,7 +938,8 @@ void WatchAddresses(const DWORD (&addresses)[4]) {
 		*dr[i] = g_watchAddr[i] = addresses[i];
 		c.Dr7 |= (1 << (i * 2)) | (0xD << (16 + i * 4)); // local enable, write, 4 bytes
 	}
-	AddVectoredExceptionHandler(1, WatchHandler);
+	static const bool handled = AddVectoredExceptionHandler(1, WatchHandler) != nullptr; // once per process
+	(void)handled;
 	HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
 	THREADENTRY32 te{sizeof(te)};
 	for (BOOL ok = Thread32First(snapshot, &te); ok; ok = Thread32Next(snapshot, &te)) {
@@ -1655,6 +1610,12 @@ struct OnlineNet {
 		updateGap = {};
 	}
 } g_online;
+
+} // namespace
+
+bool SoundNetplayOpen() { return g_online.Open() || (g_netMode && g_ggpo && g_netBattle); }
+
+namespace {
 int g_onlineEnded; // the newest online battle whose netplay ended: it does not begin again (a room left mid-battle)
 // The newest cancelled battle's notice for the HUD (net::CancelNotice), shown for a while after g_cancelAt.
 const char* g_cancelShown;
@@ -1676,6 +1637,7 @@ struct Checkpoint {
 	unsigned sum = 0;
 	bool final = false;
 	std::vector<System::ObjectState> states;
+	DWORD simRng = 0; // the sim stream the sum hashed (WithSimRng): a mismatch with equal states is the stream's
 };
 std::array<Checkpoint, 8> g_checkpoints;
 // The inputs each frame simulated with, as last simulated (a resim overwrites a predicted one).
@@ -1695,11 +1657,12 @@ void Desync(const Checkpoint& mine, unsigned theirs, int battle = g_sessionMatch
 	if (g_desyncFrame >= 0) return;
 	g_desyncFrame = mine.frame;
 	g_desyncAt = GetTickCount();
-	Log("DESYNC: battle %d frame %d: mine %08x, theirs %08x (%d rollbacks, %d refused, delay %d)", battle, mine.frame, mine.sum,
-	    theirs, g_ggpoCounts.loads, g_netRefused, g_netDelay);
+	Log("DESYNC: battle %d frame %d: mine %08x, theirs %08x (sim stream %08lx; %d rollbacks, %d refused, delay %d)", battle, mine.frame,
+	    mine.sum, theirs, mine.simRng, g_ggpoCounts.loads, g_netRefused, g_netDelay);
 	// The report carries the same lines (CR): each peer's event has its side of the frame, for scripts/desync-diff.ps1.
 	char line[160];
-	sprintf_s(line, "DESYNC: battle %d frame %d: mine %08x, theirs %08x\n", battle, mine.frame, mine.sum, theirs);
+	sprintf_s(line, "DESYNC: battle %d frame %d: mine %08x, theirs %08x, sim stream %08lx\n", battle, mine.frame, mine.sum, theirs,
+	          mine.simRng);
 	std::string block = line;
 	for (int f = mine.frame - 90; f < mine.frame; ++f)
 		if (const auto& [at, pads] = g_framePads[(f < 0 ? 0 : f) % g_framePads.size()]; f >= 0 && at == f) {
@@ -1792,12 +1755,13 @@ struct NetWindow {
 bool g_netFought; // this battle's first FIGHT has come: GGPO steps every frame from here
 DWORD g_netRound;  // round count this match (shown in the F9 menu)
 
-// The battle-global RNG seeds are also drawn by code that runs per rendered frame
-// (HUD, effects), so between two sim frames they advance differently on each peer.
-// The sim gets its own stream: swapped into the globals for each sim update, saved
-// and restored with the GGPO frame, and the outside stream is put back after.
-std::array<DWORD, 2> g_simRng;
-std::array<std::array<DWORD, 2>, 128> g_simRngRing;
+// The battle-global RNG seed is also drawn by code that runs per rendered frame
+// (HUD), so between two sim frames it advances differently on each peer. The sim
+// gets its own stream: swapped into the global for each sim update, saved and
+// restored with the GGPO frame, and the outside stream is put back after. Only the
+// EmRandom singleton's seed: EmEffect's is drawn by another thread too (System.cxx).
+DWORD g_simRng;
+std::array<DWORD, 128> g_simRngRing;
 
 // The round runs (FIGHT has started): Director@Match +0x9C bit 16, set from the first
 // frame its round clock (+0x94) counts. Mapped from raw dumps against its memento.
@@ -1863,7 +1827,7 @@ int NetSimUpdate(void* systemPtr) {
 	// state, which a rollback restores, never from a speculative frame.
 	// ponytail: every round starts from the same seed; add the round number from
 	// Director@Match if rounds must differ.
-	if (!RoundRunning(system)) g_simRng = {0x5F3759DF, 0x5F3759DF ^ 0xA5A5A5A5u};
+	if (!RoundRunning(system)) g_simRng = 0x5F3759DF;
 	if (!InFight(systemPtr)) g_ggpoPads = {};
 	const auto outside = system.PeekGlobalRng();
 	system.PokeGlobalRng(g_simRng);
@@ -1878,8 +1842,10 @@ int NetSimUpdate(void* systemPtr) {
 	const unsigned outsideCsr = _mm_getcsr();
 	_mm_setcsr(kSimMxcsr);
 	int result;
+	g_soundFrame = g_netFought ? g_simFrame : ++g_introSoundFrames;
 	{
 		const SoundFrame sounds(g_sounds); // a simulated frame: its sounds are stubs, synced by the frame driver
+		g_sounds.BeginFrame();             // its stubs that reached their end end (and run their voice chain) here
 		result = GameUpdate(systemPtr);
 	}
 	_mm_setcsr(outsideCsr);
@@ -1928,11 +1894,33 @@ void RecordResult(int frame) {
 		g_battleNet.Teardown().Record(static_cast<uint32_t>(frame), static_cast<uint32_t>(results.matchesPlayed[0]));
 }
 
+// A gameplay checksum with the sim's random number stream folded in (FNV-1a over its seed), on a build whose
+// voices are part of the sim (VoicesInSim: Community). Elsewhere (Steam, the F9 test match path) the voice draws
+// still differ per machine, so hashing them would report desyncs.
+unsigned WithSimRng(unsigned sum) {
+	if (!VoicesInSim()) return sum;
+	for (int shift = 0; shift < 32; shift += 8) sum = (sum ^ ((g_simRng >> shift) & 0xFF)) * 16777619u;
+	return sum;
+}
+
+// A final-able checkpoint of this frame: its gameplay states, their sum with the sim stream, the N-way check's record
+// (the last one saved is kept until final: a resimulation saves it again) and the F9 menu's. GgpoSave's on a player,
+// SpectatorCheckpoint's on a spectator: both sums go to every member, so both hash the same things.
+unsigned TakeCheckpoint(System& system, int frame) {
+	Checkpoint& c = g_checkpoints[frame / kSumEvery % g_checkpoints.size()];
+	c = {frame, 0, false, system.GameplayStates(), g_simRng};
+	c.sum = WithSimRng(System::Checksum(c.states));
+	if (g_online.Open()) g_battleNet.Sums().Record(static_cast<uint32_t>(frame), c.sum);
+	g_netLastChecksum = c.sum;
+	return c.sum;
+}
+
 // ponytail: the memento rings append on every record, so a resim's re-saves use slots too.
 // HasId (System.cxx) checks only the Time director's ring, 50 slots; others can be shorter
 // (the Replay director's is made with 20 or 50, S 0x8229E0 / C 0x81D7E0, so its counters
 // are also in the extras). Rollbacks deeper than ~6 frames every frame can evict the target
 // frame (logged as "rollback ... refused (ring reset)"); grow the rings if so.
+
 bool __cdecl GgpoSave(unsigned char** buffer, int* len, int* checksum, int frame) {
 	const hitch::Timer timer(net::FramePart::Save);
 	auto handleOnly = [&] {
@@ -1973,8 +1961,9 @@ bool __cdecl GgpoSave(unsigned char** buffer, int* len, int* checksum, int frame
 			if (g_inFightRing[frame % g_inFightRing.size()] && !*reinterpret_cast<const DWORD*>(machine + 0x38))
 				std::copy_n(machine + 0x74, g_fightRequest.size(), g_fightRequest.begin());
 		}
-		// ponytail: the sim stream is not hashed: its draws were seen a frame apart on the
-		// two peers while every gameplay byte matched (cosmetic draws, presumably).
+		// The sim stream is hashed with the gameplay states (below): a draw one machine makes and the
+		// other does not (the first-attack voice was one, before its stubs ended on their own) shows as
+		// a desync on the frame of the draw instead of a later, unexplained one.
 		g_simRngRing[frame % g_simRngRing.size()] = g_simRng;
 		if (g_hud) {
 			std::copy_n(HudCache(), 4, g_hudRing[frame % g_hudRing.size()].begin());
@@ -1989,13 +1978,9 @@ bool __cdecl GgpoSave(unsigned char** buffer, int* len, int* checksum, int frame
 	const bool hashed = sumIt && !g_netSkipSave && g_inFightRing[frame % g_inFightRing.size()];
 	unsigned sum = 0;
 	if (hashed && g_netMode) { // kept until final (FinalizeChecksums)
-		Checkpoint& c = g_checkpoints[frame / kSumEvery % g_checkpoints.size()];
-		c = {frame, 0, false, system.GameplayStates()};
-		sum = c.sum = System::Checksum(c.states);
-		// The N-way check keeps the last one saved (a resimulation saves it again) until it is final.
-		if (g_online.Open()) g_battleNet.Sums().Record(static_cast<uint32_t>(frame), sum);
+		sum = TakeCheckpoint(system, frame);
 	} else if (hashed) {
-		sum = system.GameplayChecksum();
+		sum = WithSimRng(system.GameplayChecksum());
 	}
 	*checksum = static_cast<int>(sum);
 	if (g_netMode) {
@@ -2239,7 +2224,9 @@ int GgpoFrameStep(void* systemPtr) {
 	if (!trace("synchronize_input", ggpo_synchronize_input(g_ggpo, pads, sizeof(pads), &disconnect))) return GameUpdate(systemPtr);
 	g_ggpoPads = {pads[0], pads[1], 0, 0};
 	g_ggpoInject = true;
-	int result = GameUpdate(systemPtr);
+	// The live frame is simulated as its replays are (GgpoAdvance's NetSimUpdate): the sim's random numbers, the FPU
+	// state and the sound tick, or each replay of it would differ from it and assert.
+	int result = NetSimUpdate(systemPtr);
 	g_ggpoInject = false;
 	GgpoAdvanceFrame(g_ggpo);
 	static DWORD n;
@@ -2249,7 +2236,7 @@ int GgpoFrameStep(void* systemPtr) {
 
 // The sync test's frame: its live update and its replays are netplay frames for the sounds (stubs, then synced), or a
 // replay would cut every sound the live update started. The scope covers the whole step, not only NetSimUpdate's
-// (which its replays nest in): the live update and both fallbacks call g_update directly.
+// (which the live update and its replays nest in): both fallbacks call GameUpdate directly.
 int GgpoFrame(void* systemPtr) {
 	int result;
 	{
@@ -2326,11 +2313,7 @@ void SpectatorCheckpoint(void* systemPtr) {
 	RecordResult(frame);
 	if (frame % kSumEvery || !InFight(systemPtr)) return;
 	System system(systemPtr);
-	Checkpoint& c = g_checkpoints[frame / kSumEvery % g_checkpoints.size()];
-	c = {frame, 0, false, system.GameplayStates()};
-	c.sum = System::Checksum(c.states);
-	g_netLastChecksum = c.sum;
-	g_battleNet.Sums().Record(static_cast<uint32_t>(frame), c.sum);
+	TakeCheckpoint(system, frame);
 }
 
 // Once per battle frame, as Ember's StepPacing: books what the limiter applied, samples the
@@ -3024,6 +3007,16 @@ int LabFrameStep(void* systemPtr, int depth) {
 	static LabInputs inputs;
 	static LabStates live; // state after each frame's update
 	static std::array<unsigned, 64> liveSums;
+	// The sim stream after each live frame: the two-PC sums hash it (WithSimRng), the gameplay checksum below does not,
+	// so a replay whose stream differs from the live run's is checked on its own. Captured at the same point as the
+	// replay's (right after NetSimUpdate); both start from the stream GgpoSave kept for the frame (before its update).
+	static std::array<DWORD, 64> liveRngs;
+	static int rngFailed;
+	// Info only: EmEffect's seed (not in the sim stream, drawn by another thread too), as the live run and the replay
+	// leave it.
+	static std::array<DWORD, 64> liveEffect;
+	static int effectDiffers;
+	const DWORD* effectSeed = reinterpret_cast<const DWORD*>(Rebase(g_build->globalRngSeeds[1]));
 	if (g_frame == 0) frame = 0; // a new battle
 	g_frame = 1;
 	auto save = [](int f) {
@@ -3086,7 +3079,11 @@ int LabFrameStep(void* systemPtr, int depth) {
 			}
 		});
 		addresses[1] = addresses[2] = addresses[3] = addresses[0];
-		AddVectoredExceptionHandler(1, WatchHandler);
+		if ((g_watchRng = getenv("SFXT_LAB_WATCH_RNG") != nullptr)) {
+			g_labThread = GetCurrentThreadId();
+			addresses[0] = static_cast<DWORD>(Rebase(g_build->globalRngSeeds[0]));
+			addresses[1] = addresses[2] = addresses[3] = static_cast<DWORD>(Rebase(g_build->globalRngSeeds[1]));
+		}
 		WatchAddresses(addresses);
 		Log("lab: tracing writes to fighters +watch: %08lx %08lx %08lx %08lx", addresses[0], addresses[1], addresses[2], addresses[3]);
 	}
@@ -3146,6 +3143,8 @@ int LabFrameStep(void* systemPtr, int depth) {
 	g_ggpoInject = false;
 	live[frame % live.size()] = system.GameplayStates();
 	liveSums[frame % live.size()] = system.GameplayChecksum();
+	liveRngs[frame % live.size()] = g_simRng;
+	liveEffect[frame % live.size()] = *effectSeed;
 	LabKoProbe(system, systemPtr, frame, depth, fightBefore, inputs, live);
 	auto scene = [&] {
 		auto* machine = *reinterpret_cast<BYTE**>(static_cast<BYTE*>(systemPtr) + 0x24);
@@ -3205,6 +3204,8 @@ int LabFrameStep(void* systemPtr, int depth) {
 			for (size_t o = 0; o < now.size(); ++o)
 				if (now[o] != data[o]) dataDiff.push_back(o);
 		int first = -1; // the first resim frame whose state differs from the live one
+		int rngFirst = -1; // the first whose sim stream differs
+		int effectFirst = -1; // info: the first whose EmEffect seed differs
 		for (int f = start; f <= frame; ++f) {
 			if (f != start) save(f);
 			g_ggpoPads = {inputs[f % inputs.size()][0], inputs[f % inputs.size()][1], 0, 0};
@@ -3215,6 +3216,26 @@ int LabFrameStep(void* systemPtr, int depth) {
 			NetSimUpdate(systemPtr);
 			g_tracing = false;
 			g_ggpoInject = g_resimulating = false;
+			if (effectFirst < 0 && *effectSeed != liveEffect[f % live.size()]) effectFirst = f;
+			if (rngFirst < 0 && g_simRng != liveRngs[f % live.size()]) {
+				rngFirst = f;
+				Log("lab: frame %d: the sim stream after the replay differs (%d of %d checks), first at %d (restored %d): live %08lx, "
+				    "replayed %08lx", frame, ++rngFailed, checks + 1, f, start, liveRngs[f % live.size()], g_simRng);
+				if (g_watchRng && rngFailed <= 40) {
+					auto line = [](const std::vector<TraceWrite>& t) {
+						std::string out;
+						char w[64];
+						for (size_t k = 0; k < t.size() && k < 48; ++k)
+							sprintf_s(w, " %lu:%06lx=%08lx<%06lx,%06lx,%06lx", t[k].slot, t[k].eip, t[k].value, t[k].callers[0], t[k].callers[1], t[k].callers[2]), out += w;
+						return out + (t.size() > 48 ? " ..." : "");
+					};
+					const auto& lt = liveTrace[f % live.size()];
+					Log("  rng writes live (%zu):%s", lt.size(), line(lt).c_str());
+					Log("  rng writes replayed (%zu):%s", g_trace.size(), line(g_trace).c_str());
+					Log("  rng writes from other threads (those alive at the battle's start): %ld (%ld while tracing)", g_offThreadWrites,
+					    g_offThreadTracing);
+				}
+			}
 			if (first < 0) {
 				const bool same = system.GameplayChecksum() == liveSums[f % live.size()];
 				if (!same) {
@@ -3303,6 +3324,7 @@ int LabFrameStep(void* systemPtr, int depth) {
 			}
 		}
 		++checks;
+		if (effectFirst >= 0) ++effectDiffers;
 		// Every projectile's and fighter's actor timers after the replay must be the live run's (net/ActorTimers.hxx).
 		static int timerDiffs;
 		if (const std::string diff = LabTimerDiff(liveTimers, LabActorTimers(system)); !diff.empty())
@@ -3324,7 +3346,15 @@ int LabFrameStep(void* systemPtr, int depth) {
 		if (system.GameplayChecksum() != liveSum) {
 			Log("lab: frame %d resim of %d frames differs (%d of %d checks)", frame, depth, ++failed, checks);
 		} else if (checks % 100 == 0) {
-			Log("lab: frame %d, %d checks, %d differ", frame, checks, failed);
+			Log("lab: frame %d, %d checks, %d differ, %d sim streams differ (info: %d EmEffect seeds differ)", frame, checks, failed, rngFailed,
+			    effectDiffers);
+			if (g_watchRng) {
+				std::string off;
+				char w[32];
+				for (LONG k = 0; k < g_offThreadWrites && k < 64; ++k) sprintf_s(w, " %06lx@%lu", g_offThreadEip[k], g_offThreadId[k]), off += w;
+				Log("lab: rng writes from other threads (those alive at the battle's start): %ld (%ld while tracing):%s", g_offThreadWrites,
+				    g_offThreadTracing, off.c_str());
+			}
 		}
 	}
 	++frame;
@@ -3473,6 +3503,7 @@ int Update(void* systemPtr) {
 		g_inputs.clear();
 		g_extraState.clear();
 		g_actionComponents.clear();
+		g_voiceComponents.clear();
 		g_timeState = nullptr;
 		g_teamStartTaken = false;
 		g_hud = nullptr;
@@ -4676,16 +4707,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
 	DetourAttach(reinterpret_cast<PVOID*>(&g_update), reinterpret_cast<PVOID>(UpdateHook));
 	g_readPads = reinterpret_cast<ReadPadsFn>(Rebase(g_build->readPads));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_readPads), reinterpret_cast<PVOID>(ReadPadsHook));
-	g_soundPlay = reinterpret_cast<SoundPlayFn>(Rebase(g_build->soundPlay));
-	DetourAttach(reinterpret_cast<PVOID*>(&g_soundPlay), reinterpret_cast<PVOID>(SoundPlayHook));
-	g_soundStop = reinterpret_cast<SoundHandleFn>(Rebase(g_build->soundStop));
-	DetourAttach(reinterpret_cast<PVOID*>(&g_soundStop), reinterpret_cast<PVOID>(SoundStopHook));
-	g_soundPlaying = reinterpret_cast<SoundHandleFn>(Rebase(g_build->soundPlaying));
-	DetourAttach(reinterpret_cast<PVOID*>(&g_soundPlaying), reinterpret_cast<PVOID>(SoundPlayingHook));
-	g_soundCue = reinterpret_cast<SoundHandleFn>(Rebase(g_build->soundCue));
-	DetourAttach(reinterpret_cast<PVOID*>(&g_soundCue), reinterpret_cast<PVOID>(SoundCueHook));
-	g_soundActorDtor = reinterpret_cast<SoundActorDtorFn>(Rebase(g_build->soundActorDtor));
-	DetourAttach(reinterpret_cast<PVOID*>(&g_soundActorDtor), reinterpret_cast<PVOID>(SoundActorDtorHook));
+	AttachSounds(); // SidecarSound.cxx: the Actor's sound calls
 	g_hudChange = reinterpret_cast<HudChangeFn>(Rebase(g_build->hudChange));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_hudChange), reinterpret_cast<PVOID>(HudChangeHook));
 	g_hudCancelSwaps = reinterpret_cast<HudCancelSwapsFn>(Rebase(g_build->hudCancelSwaps));
