@@ -558,45 +558,6 @@ std::array<DWORD, 2> g_hudShown; // the point index the bars show, per side
 bool g_hudDirty;                 // a rollback touched the cache
 DWORD* HudCache() { return reinterpret_cast<DWORD*>(g_hud + 8); } // cur, prev of side 0, then side 1
 
-// The battle-global RNG seeds are also drawn by code that runs per rendered frame
-// (HUD, effects), so between two sim frames they advance differently on each peer.
-// The sim gets its own stream: swapped into the globals for each sim update, saved
-// and restored with the GGPO frame, and the outside stream is put back after.
-std::array<DWORD, 2> g_simRng;
-std::array<std::array<DWORD, 2>, 128> g_simRngRing;
-// BETA13 (run 20261119-0721, the sums with the sim stream: DESYNC under rollbacks with every gameplay byte equal): the
-// sim updates that only live frames run (the Eva effect tick and the decor actors' update, which a resim skips, and
-// the HUD's bar swaps, which a resim only records) drew from the sim stream on live frames only, so a machine that
-// rolled back drew less from it than one that did not. While NetSimUpdate has the sim stream in (g_simRngIn), such an
-// update draws from the outside stream (CosmeticRng), on both machines and in both kinds of frame: the sim stream
-// then only moves with what every frame, live or replayed, runs. SFXT_COSMETIC_RNG=sim keeps the old draws (A/B).
-std::array<DWORD, 2> g_outsideRng;
-bool g_simRngIn;
-bool CosmeticRngKept() {
-	static const bool kept = getenv("SFXT_COSMETIC_RNG") != nullptr;
-	return kept;
-}
-struct CosmeticRng {
-	const bool swap = g_simRngIn && !CosmeticRngKept();
-	std::array<DWORD, 2> sim{};
-	CosmeticRng() {
-		if (!swap) return;
-		const System system(g_system);
-		sim = system.PeekGlobalRng();
-		system.PokeGlobalRng(g_outsideRng);
-		g_simRngIn = false; // nested ones (an effect inside a decor update) draw from it too
-	}
-	~CosmeticRng() {
-		if (!swap) return;
-		const System system(g_system);
-		g_outsideRng = system.PeekGlobalRng();
-		system.PokeGlobalRng(sim);
-		g_simRngIn = true;
-	}
-	CosmeticRng(const CosmeticRng&) = delete;
-	CosmeticRng& operator=(const CosmeticRng&) = delete;
-};
-
 void __fastcall HudChangeHook(DWORD index, BYTE* data, int side) {
 	if (!g_hud) {
 		g_hud = data;
@@ -611,7 +572,6 @@ void __fastcall HudChangeHook(DWORD index, BYTE* data, int side) {
 		HudCache()[2 * side] = index;
 		return;
 	}
-	const CosmeticRng cosmetic; // a live frame's only: off the sim stream
 	g_hudChange(index, data, side);
 	g_hudShown[side] = index;
 }
@@ -1755,6 +1715,13 @@ struct NetWindow {
 bool g_netFought; // this battle's first FIGHT has come: GGPO steps every frame from here
 DWORD g_netRound;  // round count this match (shown in the F9 menu)
 
+// The battle-global RNG seeds are also drawn by code that runs per rendered frame
+// (HUD, effects), so between two sim frames they advance differently on each peer.
+// The sim gets its own stream: swapped into the globals for each sim update, saved
+// and restored with the GGPO frame, and the outside stream is put back after.
+std::array<DWORD, 2> g_simRng;
+std::array<std::array<DWORD, 2>, 128> g_simRngRing;
+
 // The round runs (FIGHT has started): Director@Match +0x9C bit 16, set from the first
 // frame its round clock (+0x94) counts. Mapped from raw dumps against its memento.
 bool RoundRunning(System& system) {
@@ -1821,9 +1788,8 @@ int NetSimUpdate(void* systemPtr) {
 	// Director@Match if rounds must differ.
 	if (!RoundRunning(system)) g_simRng = {0x5F3759DF, 0x5F3759DF ^ 0xA5A5A5A5u};
 	if (!InFight(systemPtr)) g_ggpoPads = {};
-	g_outsideRng = system.PeekGlobalRng();
+	const auto outside = system.PeekGlobalRng();
 	system.PokeGlobalRng(g_simRng);
-	g_simRngIn = true;
 	// The sim does part of its math on x87 (e.g. the fighters' origin, a sum times 1/n),
 	// so its precision must be the same on every run and every machine. D3D9 leaves
 	// 24-bit, and the sound code switches to 53-bit mid-frame, but only on live frames
@@ -1843,9 +1809,8 @@ int NetSimUpdate(void* systemPtr) {
 	}
 	_mm_setcsr(outsideCsr);
 	__asm fldcw outsideCw;
-	g_simRngIn = false;
 	g_simRng = system.PeekGlobalRng();
-	system.PokeGlobalRng(g_outsideRng);
+	system.PokeGlobalRng(outside);
 	return result;
 }
 
@@ -2986,10 +2951,6 @@ int LabFrameStep(void* systemPtr, int depth) {
 	static LabInputs inputs;
 	static LabStates live; // state after each frame's update
 	static std::array<unsigned, 64> liveSums;
-	// The sim stream after each live frame: the two-PC sums hash it (WithSimRng), the gameplay checksum below does not,
-	// so a replay that draws differently from the live run is checked on its own.
-	static std::array<std::array<DWORD, 2>, 64> liveRngs;
-	static int rngFailed;
 	if (g_frame == 0) frame = 0; // a new battle
 	g_frame = 1;
 	auto save = [](int f) {
@@ -3112,7 +3073,6 @@ int LabFrameStep(void* systemPtr, int depth) {
 	g_ggpoInject = false;
 	live[frame % live.size()] = system.GameplayStates();
 	liveSums[frame % live.size()] = system.GameplayChecksum();
-	liveRngs[frame % live.size()] = g_simRng;
 	LabKoProbe(system, systemPtr, frame, depth, fightBefore, inputs, live);
 	auto scene = [&] {
 		auto* machine = *reinterpret_cast<BYTE**>(static_cast<BYTE*>(systemPtr) + 0x24);
@@ -3172,7 +3132,6 @@ int LabFrameStep(void* systemPtr, int depth) {
 			for (size_t o = 0; o < now.size(); ++o)
 				if (now[o] != data[o]) dataDiff.push_back(o);
 		int first = -1; // the first resim frame whose state differs from the live one
-		int rngFirst = -1; // the first whose sim stream differs
 		for (int f = start; f <= frame; ++f) {
 			if (f != start) save(f);
 			g_ggpoPads = {inputs[f % inputs.size()][0], inputs[f % inputs.size()][1], 0, 0};
@@ -3183,12 +3142,6 @@ int LabFrameStep(void* systemPtr, int depth) {
 			NetSimUpdate(systemPtr);
 			g_tracing = false;
 			g_ggpoInject = g_resimulating = false;
-			if (rngFirst < 0 && g_simRng != liveRngs[f % live.size()]) {
-				rngFirst = f;
-				const auto& was = liveRngs[f % live.size()];
-				Log("lab: frame %d: the sim stream after the replay differs (%d of %d checks), first at %d (restored %d): live %08lx %08lx, "
-				    "replayed %08lx %08lx", frame, ++rngFailed, checks + 1, f, start, was[0], was[1], g_simRng[0], g_simRng[1]);
-			}
 			if (first < 0) {
 				const bool same = system.GameplayChecksum() == liveSums[f % live.size()];
 				if (!same) {
@@ -3298,7 +3251,7 @@ int LabFrameStep(void* systemPtr, int depth) {
 		if (system.GameplayChecksum() != liveSum) {
 			Log("lab: frame %d resim of %d frames differs (%d of %d checks)", frame, depth, ++failed, checks);
 		} else if (checks % 100 == 0) {
-			Log("lab: frame %d, %d checks, %d differ, %d sim streams differ", frame, checks, failed, rngFailed);
+			Log("lab: frame %d, %d checks, %d differ", frame, checks, failed);
 		}
 	}
 	++frame;
@@ -3372,9 +3325,7 @@ void PatchProjectileCamera() {
 // and the next live frame moves the effect on. SFXT_EFFECT_RESIM=1 keeps the game's own behaviour (A/B).
 void(__stdcall* g_effectTick)(void* effect, void* transform);
 void __stdcall EffectTickHook(void* effect, void* transform) {
-	if (g_resimulating) return;
-	const CosmeticRng cosmetic; // a live frame's only: off the sim stream
-	g_effectTick(effect, transform);
+	if (!g_resimulating) g_effectTick(effect, transform);
 }
 void PatchEffectTick() {
 	static bool done;
@@ -3404,16 +3355,12 @@ void PatchEffectTick() {
 // so sync is unchanged, which the lab's checks verify. SFXT_DECOR_RESIM=1 keeps the game's behaviour (A/B).
 int(__fastcall* g_actorUpdate)(void* actor, void*, float dt);
 int __fastcall ActorUpdateHook(void* actor, void* edx, float dt) {
-	if (g_resimulating || g_simRngIn) {
+	if (g_resimulating) {
 		static std::unordered_map<void*, bool> decor; // by vftable: the sim thread's only
 		void* vftable = *static_cast<void**>(actor);
 		auto it = decor.find(vftable);
 		if (it == decor.end()) it = decor.emplace(vftable, strstr(ClassName(actor), "Decor") && strstr(ClassName(actor), "@Battle@SFTK")).first;
-		if (it->second) {
-			if (g_resimulating) return 0;
-			const CosmeticRng cosmetic; // a live frame's only: off the sim stream
-			return g_actorUpdate(actor, edx, dt);
-		}
+		if (it->second) return 0;
 	}
 	return g_actorUpdate(actor, edx, dt);
 }
