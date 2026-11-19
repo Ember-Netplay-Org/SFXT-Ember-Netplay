@@ -400,7 +400,8 @@ void TestDatagrams() {
 }
 
 // The bridge exits and comes back on the same port: OnLinkDown, calls while down are dropped, then a new
-// connection with HELLO first and a new SEAT (a new identity, the core's business).
+// connection with HELLO first and a new SEAT (a new identity, the core's business). NAME: a name set while down is the
+// new HELLO's.
 void TestReconnect() {
 	Seated s;
 	LinkTransport& t = *s.transport;
@@ -413,6 +414,7 @@ void TestReconnect() {
 	uint8_t byte = 1;
 	t.SendDatagram(link::DatagramKind::Vdp, 0, 1000, 1000, &byte, 1);
 	std::this_thread::sleep_for(std::chrono::milliseconds(700));   // a retry or two against nothing
+	t.SetHelloName("Renamed");
 	s.bridge.Up();
 
 	CHECK(s.bridge.WaitClients(2, kWaitMs));
@@ -422,6 +424,8 @@ void TestReconnect() {
 	auto frames = s.bridge.Frames(1);
 	CHECK_EQ(frames.size(), 1u);   // HELLO only: nothing queued while down came through
 	CHECK(std::holds_alternative<link::Hello>(frames[0]));
+	CHECK_EQ(std::get<link::Hello>(frames[0]).name, std::string("Renamed"));
+	CHECK(std::get<link::Hello>(s.bridge.Frames(0)[0]).name != "Renamed");
 	CHECK_EQ(t.connects(), 2u);
 
 	CHECK(s.bridge.Send(1, link::Frame{SampleSeat(2, 2)}));
