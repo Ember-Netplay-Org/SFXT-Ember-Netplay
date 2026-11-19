@@ -737,11 +737,12 @@ std::set<DWORD> g_writers;
 // Lab tracing: every write to the watched addresses as {slot, next instruction, new value}.
 bool g_tracing;
 DWORD g_watchAddr[4];
-struct TraceWrite { DWORD slot, eip, value, origin, world, originPtr; DWORD d14[4], en[4]; }; // origin/world: the y operands when the writer is actor+0x60 = world - origin
+struct TraceWrite { DWORD slot, eip, value, origin, world, originPtr; DWORD callers[4], en[4]; }; // origin/world: the y operands when the writer is actor+0x60 = world - origin
 std::vector<TraceWrite> g_trace;
-// SFXT_LAB_WATCH_RNG=1: the lab watches the two battle-global EmRandom seeds instead (slot 0 and 1), and records for
+// SFXT_LAB_WATCH_RNG: the lab watches the two battle-global EmRandom seeds instead (slot 0 and 1), and records for
 // each write on the sim thread its next instruction, the new value and the first three code addresses on the stack
-// (d14[0..2], the callers); a write from another thread is counted with its next instruction and thread (g_offThread).
+// (callers[0..2]); a write from another thread is counted with its next instruction and thread (g_offThread). Only the
+// threads alive when the battle's watch was set are watched (WatchAddresses sets each one's debug registers).
 bool g_watchRng;
 DWORD g_labThread;
 volatile LONG g_offThreadWrites, g_offThreadTracing;
@@ -892,10 +893,20 @@ LONG CALLBACK WatchHandler(EXCEPTION_POINTERS* e) {
 		w.slot = hit & 1 ? 0 : 1;
 		w.eip = next;
 		w.value = *reinterpret_cast<DWORD*>(g_watchAddr[w.slot]);
-		const DWORD textBegin = static_cast<DWORD>(Rebase(0x401000)), textEnd = static_cast<DWORD>(Rebase(0xD00000));
+		static const std::pair<DWORD, DWORD> text = [] {
+			auto* base = reinterpret_cast<BYTE*>(GetModuleHandleA(nullptr));
+			auto* nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew);
+			auto* sec = IMAGE_FIRST_SECTION(nt);
+			for (int i = 0; i < nt->FileHeader.NumberOfSections; ++i)
+				if (!memcmp(sec[i].Name, ".text", 6))
+					return std::pair<DWORD, DWORD>{reinterpret_cast<DWORD>(base) + sec[i].VirtualAddress,
+					                               reinterpret_cast<DWORD>(base) + sec[i].VirtualAddress + sec[i].Misc.VirtualSize};
+			return std::pair<DWORD, DWORD>{};
+		}();
+		const DWORD textBegin = text.first, textEnd = text.second;
 		const DWORD* stack = reinterpret_cast<const DWORD*>(c.Esp);
 		for (int k = 0, n = 0; k < 48 && n < 3; ++k)
-			if (stack[k] >= textBegin && stack[k] < textEnd) w.d14[n++] = stack[k] - static_cast<DWORD>(Rebase(0x400000)) + 0x400000;
+			if (stack[k] >= textBegin && stack[k] < textEnd) w.callers[n++] = stack[k] - static_cast<DWORD>(Rebase(0x400000)) + 0x400000;
 		g_trace.push_back(w);
 		return EXCEPTION_CONTINUE_EXECUTION;
 	}
@@ -908,7 +919,7 @@ LONG CALLBACK WatchHandler(EXCEPTION_POINTERS* e) {
 					BYTE** list = *reinterpret_cast<BYTE***>(g_watchAddr[0] - 0x94 + 0x78);
 					BYTE** end = *reinterpret_cast<BYTE***>(g_watchAddr[0] - 0x94 + 0x7C);
 					auto* actor = list && list + 2 * k < end ? list[2 * k] : nullptr;
-					g_trace.back().d14[k] = actor ? *reinterpret_cast<DWORD*>(actor + 0xD14) : 0xDEAD;
+					g_trace.back().callers[k] = actor ? *reinterpret_cast<DWORD*>(actor + 0xD14) : 0xDEAD;
 					g_trace.back().en[k] = *reinterpret_cast<DWORD*>(c.Ebp - 0x24 + 4 * k);
 				}
 		return EXCEPTION_CONTINUE_EXECUTION;
@@ -927,7 +938,8 @@ void WatchAddresses(const DWORD (&addresses)[4]) {
 		*dr[i] = g_watchAddr[i] = addresses[i];
 		c.Dr7 |= (1 << (i * 2)) | (0xD << (16 + i * 4)); // local enable, write, 4 bytes
 	}
-	AddVectoredExceptionHandler(1, WatchHandler);
+	static const bool handled = AddVectoredExceptionHandler(1, WatchHandler) != nullptr; // once per process
+	(void)handled;
 	HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
 	THREADENTRY32 te{sizeof(te)};
 	for (BOOL ok = Thread32First(snapshot, &te); ok; ok = Thread32Next(snapshot, &te)) {
@@ -3055,7 +3067,6 @@ int LabFrameStep(void* systemPtr, int depth) {
 			addresses[0] = static_cast<DWORD>(Rebase(g_build->globalRngSeeds[0]));
 			addresses[1] = addresses[2] = addresses[3] = static_cast<DWORD>(Rebase(g_build->globalRngSeeds[1]));
 		}
-		AddVectoredExceptionHandler(1, WatchHandler);
 		WatchAddresses(addresses);
 		Log("lab: tracing writes to fighters +watch: %08lx %08lx %08lx %08lx", addresses[0], addresses[1], addresses[2], addresses[3]);
 	}
@@ -3198,13 +3209,14 @@ int LabFrameStep(void* systemPtr, int depth) {
 						std::string out;
 						char w[64];
 						for (size_t k = 0; k < t.size() && k < 48; ++k)
-							sprintf_s(w, " %lu:%06lx=%08lx<%06lx,%06lx,%06lx", t[k].slot, t[k].eip, t[k].value, t[k].d14[0], t[k].d14[1], t[k].d14[2]), out += w;
+							sprintf_s(w, " %lu:%06lx=%08lx<%06lx,%06lx,%06lx", t[k].slot, t[k].eip, t[k].value, t[k].callers[0], t[k].callers[1], t[k].callers[2]), out += w;
 						return out + (t.size() > 48 ? " ..." : "");
 					};
 					const auto& lt = liveTrace[f % live.size()];
 					Log("  rng writes live (%zu):%s", lt.size(), line(lt).c_str());
 					Log("  rng writes replayed (%zu):%s", g_trace.size(), line(g_trace).c_str());
-					Log("  rng writes from other threads: %ld (%ld while tracing)", g_offThreadWrites, g_offThreadTracing);
+					Log("  rng writes from other threads (those alive at the battle's start): %ld (%ld while tracing)", g_offThreadWrites,
+					    g_offThreadTracing);
 				}
 			}
 			if (first < 0) {
@@ -3323,7 +3335,8 @@ int LabFrameStep(void* systemPtr, int depth) {
 				std::string off;
 				char w[32];
 				for (LONG k = 0; k < g_offThreadWrites && k < 64; ++k) sprintf_s(w, " %06lx@%lu", g_offThreadEip[k], g_offThreadId[k]), off += w;
-				Log("lab: rng writes from other threads: %ld (%ld while tracing):%s", g_offThreadWrites, g_offThreadTracing, off.c_str());
+				Log("lab: rng writes from other threads (those alive at the battle's start): %ld (%ld while tracing):%s", g_offThreadWrites,
+				    g_offThreadTracing, off.c_str());
 			}
 		}
 	}
