@@ -1555,6 +1555,7 @@ struct OnlineNet {
 } // namespace
 
 bool SoundNetplayOpen() { return g_online.Open() || (g_netMode && g_ggpo && g_netBattle); }
+int SoundLocalSeat() { return g_online.selfSeat; }
 
 namespace {
 int g_onlineEnded; // the newest online battle whose netplay ended: it does not begin again (a room left mid-battle)
