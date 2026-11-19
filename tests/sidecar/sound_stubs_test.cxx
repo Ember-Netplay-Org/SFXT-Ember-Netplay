@@ -31,6 +31,26 @@ struct FakeActor final : SoundBackend {
 		follows.push_back({real, started, stubs && stubs->Stubbing()});
 		if (stoppingCallback && real.callback.fn == stoppingCallback) Stop(real.args.actor, real.handle);
 	}
+	// The cue lengths (0: unknown or looping), by cue index (args.b).
+	std::vector<uint32_t> lengths;
+	uint32_t LengthFrames(const SoundArgs& args) override {
+		return args.b >= 0 && static_cast<size_t>(args.b) < lengths.size() ? lengths[static_cast<size_t>(args.b)] : 0;
+	}
+	// The chains run: the stub, whether inside a frame, and what the chained voice event played (a SoundArgs to play
+	// through the stubs, as the game's 0x8AAFE0 would through the Play hook).
+	struct Chained {
+		Sound stub;
+		bool insideAFrame;
+		SoundStubs::Played played;
+	};
+	std::vector<Chained> chains;
+	SoundStubs* playing = nullptr;
+	SoundArgs reply{};
+	void ChainEnded(const Sound& stub) override {
+		Chained c{stub, stubs && stubs->Stubbing(), {0, SoundStubs::How::Dropped}};
+		if (playing) c.played = playing->Play(reply, 4, 0, false);
+		chains.push_back(c);
+	}
 };
 
 int g_actorObject;
@@ -515,6 +535,151 @@ void ARoundStartStopsTheStubsOfItsCategories() {
 
 } // namespace
 
+// THE END (BETA13): a stub ends on the tick its cue's length says, the same on every machine: Playing and Cue then read
+// an ended sound (so the voice's priority check lets the next line play), and its real sound plays out.
+void AStubEndsOnItsEndFrame() {
+	FakeActor actor;
+	actor.lengths = {0, 3};
+	SoundStubs sounds(actor);
+	const SoundArgs line{kActor, 11, 15, 1, 5, 0};
+	uint32_t stub = 0;
+	{
+		const SoundStubs::Frame frame(sounds); // tick 1
+		sounds.BeginFrame();
+		stub = sounds.Play(line, 4, 1, false).handle;
+		CHECK_EQ(sounds.State().playing[0].end, 4u);
+	}
+	sounds.Sync();
+	CHECK_EQ(actor.plays.size(), size_t{1});
+	for (int tick = 2; tick <= 3; ++tick) {
+		const SoundStubs::Frame frame(sounds);
+		sounds.BeginFrame();
+		CHECK_EQ(sounds.Playing(kActor, stub).value_or(-1), 1);
+		CHECK_EQ(sounds.Cue(kActor, stub).value_or(-2), 5);
+	}
+	sounds.Sync();
+	{
+		const SoundStubs::Frame frame(sounds); // tick 4: it ended as the frame began
+		sounds.BeginFrame();
+		CHECK_EQ(sounds.Playing(kActor, stub).value_or(-1), 0);
+		CHECK_EQ(sounds.Cue(kActor, stub).value_or(-2), -1);
+	}
+	sounds.Sync();
+	CHECK(actor.stops.empty());   // played out, not cut
+	CHECK_EQ(sounds.Released().size(), size_t{1});
+	CHECK_EQ(sounds.Tally().ended, 1u);
+	CHECK(actor.chains.empty());  // no chain on it
+}
+
+// A delayed Play (e frames) starts after them, then plays its length.
+void ADelayedStubEndsAfterItsDelay() {
+	FakeActor actor;
+	actor.lengths = {0, 3};
+	SoundStubs sounds(actor);
+	{
+		const SoundStubs::Frame frame(sounds); // tick 1
+		sounds.BeginFrame();
+		sounds.Play({kActor, 11, 15, 1, 5, 2}, 4, 1, false);
+	}
+	CHECK_EQ(sounds.State().playing[0].end, 1u + 3u + 3u);
+}
+
+// The end and the tick are sim state: a rollback restores both, and the replay ends the stub on the same tick.
+void TheEndIsSavedAndRestoredWithTheFrame() {
+	FakeActor actor;
+	actor.lengths = {0, 2};
+	SoundStubs sounds(actor);
+	const SoundArgs line{kActor, 11, 15, 1, 5, 0};
+	uint32_t stub = 0;
+	{
+		const SoundStubs::Frame frame(sounds); // tick 1
+		sounds.BeginFrame();
+		stub = sounds.Play(line, 4, 1, false).handle;
+	}
+	const SoundStubState saved = sounds.State();
+	sounds.Sync();
+	{ const SoundStubs::Frame frame(sounds); sounds.BeginFrame(); } // tick 2
+	{ const SoundStubs::Frame frame(sounds); sounds.BeginFrame(); } // tick 3: ended
+	sounds.Sync();
+	CHECK(sounds.State().playing.empty());
+	sounds.Restore(saved); // back to tick 1
+	CHECK_EQ(sounds.State().tick, 1u);
+	{
+		const SoundStubs::Frame frame(sounds); // tick 2 again
+		sounds.BeginFrame();
+		CHECK_EQ(sounds.Playing(kActor, stub).value_or(-1), 1);
+	}
+	sounds.Sync();
+	CHECK_EQ(actor.plays.size(), size_t{1});   // its released sound is taken back, not started again
+	CHECK_EQ(sounds.RealSounds().size(), size_t{1});
+	{
+		const SoundStubs::Frame frame(sounds); // tick 3 again: ends again
+		sounds.BeginFrame();
+		CHECK_EQ(sounds.Playing(kActor, stub).value_or(-1), 0);
+	}
+}
+
+// An unknown or looping cue (length 0) never ends, as before.
+void AnUnknownOrLoopingLengthNeverEnds() {
+	FakeActor actor;
+	SoundStubs sounds(actor);
+	uint32_t stub = 0;
+	{
+		const SoundStubs::Frame frame(sounds);
+		sounds.BeginFrame();
+		stub = sounds.Play({kActor, 3, 2, 7, 0, 0}, 4, 1, false).handle;
+	}
+	CHECK_EQ(sounds.State().playing[0].end, 0u);
+	sounds.BeginFrame(); // outside a frame: no tick
+	CHECK_EQ(sounds.State().tick, 1u);
+	for (int i = 0; i < 1000; ++i) { const SoundStubs::Frame frame(sounds); sounds.BeginFrame(); }
+	const SoundStubs::Frame frame(sounds);
+	sounds.BeginFrame();
+	CHECK_EQ(sounds.Playing(kActor, stub).value_or(-1), 1);
+	CHECK_EQ(sounds.Tally().ended, 0u);
+}
+
+// A voice chain's stub runs the chain inside the frame where it ends: the reply it plays is a stub of that frame (and,
+// in the sidecar, draws the sim's random numbers: the frame is inside NetSimUpdate's RNG swap). A stopped chain stub
+// (Stop, a push-out, a round start) runs none, as the game's (its callback sees the sound end only by itself).
+void TheChainFiresInsideTheFrameWhereItsStubEnds() {
+	FakeActor actor;
+	actor.lengths = {2};
+	SoundStubs sounds(actor);
+	actor.stubs = &sounds;
+	actor.playing = &sounds;
+	actor.reply = {kActor, 12, 20, 4, 1, 0}; // the partner's reply
+	sounds.SwapCallback(kVoiceChain, kVoicePan);
+	uint32_t stub = 0, stopped = 0;
+	{
+		const SoundStubs::Frame frame(sounds); // tick 1
+		sounds.BeginFrame();
+		stub = sounds.Play({kActor, 11, 16, 0, 5, 0}, 4, 1, false).handle;
+		sounds.SetCallback(kActor, stub, {kVoiceChain, kComponent});
+		stopped = sounds.Play({kActor, 9, 16, 0, 5, 0}, 4, 1, false).handle;
+		sounds.SetCallback(kActor, stopped, {kVoiceChain, kComponent});
+		sounds.Stop(kActor, stopped);
+	}
+	CHECK(sounds.State().playing[0].chain);
+	sounds.Sync();
+	{ const SoundStubs::Frame frame(sounds); sounds.BeginFrame(); } // tick 2
+	CHECK(actor.chains.empty());
+	sounds.Sync();
+	{ const SoundStubs::Frame frame(sounds); sounds.BeginFrame(); } // tick 3: the line ends, its chain runs
+	CHECK_EQ(actor.chains.size(), size_t{1});
+	CHECK_EQ(actor.chains[0].stub.handle, stub);
+	CHECK_EQ(actor.chains[0].stub.callback.object, kComponent);
+	CHECK(actor.chains[0].insideAFrame);
+	CHECK(actor.chains[0].played.how == SoundStubs::How::Stub);
+	CHECK(IsStubHandle(actor.chains[0].played.handle));
+	CHECK_EQ(sounds.State().playing.size(), size_t{1});   // the reply's stub
+	CHECK(sounds.State().playing[0].args == actor.reply);
+	CHECK_EQ(sounds.Tally().chained, 1u);
+	const size_t plays = actor.plays.size();
+	sounds.Sync();
+	CHECK_EQ(actor.plays.size(), plays + 1);   // the reply starts after the frame
+}
+
 int main() {
 	OutsideAFrameEveryPlayIsReal();
 	StubsOnlyWhileAFrameIsOpen();
@@ -534,5 +699,10 @@ int main() {
 	APushedOutSoundIsNeverFollowedWithItsCallback();
 	TwoPlaysOfOneSoundAreTwoSoundsEvenInOneFrame();
 	ARoundStartStopsTheStubsOfItsCategories();
+	AStubEndsOnItsEndFrame();
+	ADelayedStubEndsAfterItsDelay();
+	TheEndIsSavedAndRestoredWithTheFrame();
+	AnUnknownOrLoopingLengthNeverEnds();
+	TheChainFiresInsideTheFrameWhereItsStubEnds();
 	return 0;
 }

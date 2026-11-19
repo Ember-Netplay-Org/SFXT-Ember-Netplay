@@ -88,6 +88,11 @@ struct OnlineBuild {
 	// what the chain and the Coordinator's FirstAttack call) and SoundControlComponent's play (thiscall type, category,
 	// cue index, priority, delay, position; ret 0x18: 0 when it refuses).
 	uintptr_t voiceEvent, soundControlPlay;
+	// BETA13 stub ends: the cue sheet registry (the variable holding it; entry n = the Actor Play's `a`, a weak_ptr to
+	// the sheet, whose CriAtomExAcb's CueTable gives each cue's Length in ms), and what the voice chain's chain part
+	// calls: a component's owner (usercall ecx component, esi out shared_ptr), the owner's partner (esi owner shared_ptr,
+	// edi out), the partner's voice component (stdcall out, partner shared_ptr; ret 8).
+	uintptr_t cueSheets, voiceOwner, voicePartner, voiceComponent;
 };
 
 // The row for a Build::name, or null for a build without one (then the sidecar patches nothing for online play).

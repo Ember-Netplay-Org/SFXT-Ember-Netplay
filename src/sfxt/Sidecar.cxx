@@ -1784,6 +1784,7 @@ int NetSimUpdate(void* systemPtr) {
 	g_soundFrame = g_netFought ? g_simFrame : ++g_introSoundFrames;
 	{
 		const SoundFrame sounds(g_sounds); // a simulated frame: its sounds are stubs, synced by the frame driver
+		g_sounds.BeginFrame();             // its stubs that reached their end end (and run their voice chain) here
 		result = GameUpdate(systemPtr);
 	}
 	_mm_setcsr(outsideCsr);
