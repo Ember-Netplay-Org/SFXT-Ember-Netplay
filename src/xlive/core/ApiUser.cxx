@@ -48,7 +48,7 @@ DWORD XUserGetSigninInfo(DWORD dwUserIndex, DWORD dwFlags, XUSER_SIGNIN_INFO* pS
 		pSigninInfo->xuid = offline ? id.offlineXuid : id.xuid;
 		pSigninInfo->dwInfoFlags = kUserInfoLiveEnabled;
 		pSigninInfo->UserSigninState = kSigninToLive;
-		strncpy_s(pSigninInfo->szUserName, id.name.c_str(), _TRUNCATE);
+		strncpy_s(pSigninInfo->szUserName, m->context().Name().c_str(), _TRUNCATE);
 		ret = ERROR_SUCCESS;
 	}
 	if (m->PollChanged(PollKey::SigninInfo, dwUserIndex, (static_cast<uint64_t>(dwFlags) << 32) | ret)) {
@@ -76,7 +76,7 @@ DWORD XUserGetName(DWORD dwUserIndex, LPSTR szUserName, DWORD cchUserName) {
 	szUserName[0] = 0;
 	DWORD ret = kErrorNotSignedIn;
 	if (dwUserIndex == 0) {
-		strncpy_s(szUserName, cchUserName, m->context().id.name.c_str(), _TRUNCATE);
+		strncpy_s(szUserName, cchUserName, m->context().Name().c_str(), _TRUNCATE);
 		ret = ERROR_SUCCESS;
 	}
 	if (m->PollChanged(PollKey::Name, dwUserIndex, ret)) {

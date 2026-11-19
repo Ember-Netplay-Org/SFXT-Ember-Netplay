@@ -98,8 +98,8 @@ void Start() {
 	CreateSessionModule(context);
 	CreateSocketModule(context);
 	context.AddListener(&LineInbox());
+	g_runtime = runtime;   // before SetProcess: RenameSelf finds it once Context::Current() does (its release store)
 	Context::SetProcess(&context);
-	g_runtime = runtime;
 	context.log.Printf("ordinals: all 114 Ember's own (no compat stub, no XLiveLessNess)");
 	context.log.Printf("link to 127.0.0.1:%u as %s (xuid 0x%016llx, base %u)", options.linkPort, context.id.name.c_str(),
 		context.id.xuid, context.settings.portBase);
@@ -111,6 +111,18 @@ std::once_flag g_started;
 volatile LONG g_misuseBound;
 
 } // namespace
+
+int RenameSelf(const char* name) {
+	if (!Context::Current() || !g_runtime) return -1;
+	Context& context = g_runtime->context;
+	if (context.id.nameFixed) return 0;
+	const std::string clean = CleanUserName(name ? name : "");
+	if (clean == context.Name()) return 1;
+	context.SetName(clean);
+	g_runtime->link->SetHelloName(clean);
+	context.log.Printf("name: %s (the next room's HELLO)", clean.c_str());
+	return 1;
+}
 
 void BindMisuseSink() {
 	if (g_misuseBound) return;

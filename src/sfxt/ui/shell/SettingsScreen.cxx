@@ -22,6 +22,13 @@ namespace {
 
 std::string OnOff(bool on) { return sf4e::loc::T(on ? "common.on" : "common.off"); }
 
+// NAME: the game's sign-in name and the room's are printable ASCII (BUILD_PLAN I1, room::CleanName), so Settings takes
+// no other: a name with accents would be shown cut.
+bool AsciiName(const std::string& name) {
+	return std::all_of(name.begin(), name.end(), [](unsigned char c) { return c >= 32 && c < 127; }) &&
+	       std::any_of(name.begin(), name.end(), [](unsigned char c) { return c != ' '; });
+}
+
 std::string ScaleText(float scale) {
 	char text[16];
 	std::snprintf(text, sizeof text, "%.2fx", scale);
@@ -52,7 +59,8 @@ std::vector<kit::MenuEntry> SettingsRows(int tab, const PlayerPreferences& p, bo
 	if (tab == 0) {
 		// The room's limit (room::CleanName), not SF4 Ember's 31.
 		auto name = kit::TextRow("name", "Player name", p.displayName, room::kMaxNameBytes, !inRoom);
-		name.detail = inRoom ? "Leave the room to change it: the room keeps the name you joined with." : "The name the others see in rooms.";
+		name.detail = inRoom ? "Leave the room to change it: the room keeps the name you joined with."
+		                     : "The name the others see in rooms and in the game's online screens.";
 		rows.push_back(std::move(name));
 		rows.push_back(kit::Value("button-prompts", "Button prompts", kit::ButtonPromptValue(p.buttonPrompts), "Which buttons Ember's menus show."));
 		rows.push_back(kit::InfoRow("controllers", "Controllers", "The game's",
@@ -114,8 +122,8 @@ void Shell::SettingsScreen(const Model& m, bool input, Effects& out) {
 	PlayerPreferences next = p;
 	if (a.kind == kit::MenuAction::TextAccepted && a.id == "name") next.displayName = a.text;
 	else if (a.kind != kit::MenuAction::Adjust || !AdjustSettings(next, a.id, a.delta)) return;
-	if (!next.Valid()) {
-		notice_ = a.id == "name" ? "That name cannot be used: printable letters, one at least." : "That value cannot be used.";
+	if (!next.Valid() || (a.id == "name" && !AsciiName(next.displayName))) {
+		notice_ = a.id == "name" ? "That name cannot be used: plain letters, digits and symbols (no accents), one at least." : "That value cannot be used.";
 		return;
 	}
 	notice_.clear();
