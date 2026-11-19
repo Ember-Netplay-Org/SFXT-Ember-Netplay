@@ -111,7 +111,13 @@ namespace {
 // resim needs them at the rolled-back value, yet the live game must keep its own
 // progression, so a check sets them for the resim and puts the live values back
 // after (PeekGlobalRng/PokeGlobalRng), never rewinding them for good.
-constexpr size_t kGlobalRngCount = sizeof(Build::globalRngSeeds) / sizeof(uintptr_t);
+// BETA13: only the first, the EmRandom singleton's (C 0x132B768, drawn through 0x7D2540: the voice lines among
+// others). The second is the global XG::Eva::EmEffect's own EmRandom (C 0x11C9FF4, made by 0x780580, the only code
+// that names it), drawn only by EmEffect's effect spawn (vf 0x7806B0 at 0x780763: each new effect instance's seed,
+// under its critical section, from the decor's DecorFx factory 0xB51720 among others) and from a thread outside the
+// battle as well (lab run 20261119-0844: every other-thread write, all inside the swapped window). Swapped in, that
+// thread's draws landed in the sim stream at a time no machine shares, so the stream could never match; nothing
+// gameplay reads it, so it stays the process's own.
 
 size_t MementoSize(void* object) {
 	auto it = MementoableOffsets().find(reinterpret_cast<uintptr_t>(Vftable(object)));
@@ -163,15 +169,9 @@ void System::RestoreRng(DWORD id) const {
 	for (auto& [seed, value] : it->second) *seed = value;
 }
 
-std::array<DWORD, 2> System::PeekGlobalRng() const {
-	std::array<DWORD, 2> seeds{};
-	for (size_t i = 0; i < kGlobalRngCount; ++i) seeds[i] = *reinterpret_cast<DWORD*>(Rebase(g_build->globalRngSeeds[i]));
-	return seeds;
-}
+DWORD System::PeekGlobalRng() const { return *reinterpret_cast<DWORD*>(Rebase(g_build->globalRngSeeds[0])); }
 
-void System::PokeGlobalRng(const std::array<DWORD, 2>& seeds) const {
-	for (size_t i = 0; i < kGlobalRngCount; ++i) *reinterpret_cast<DWORD*>(Rebase(g_build->globalRngSeeds[i])) = seeds[i];
-}
+void System::PokeGlobalRng(DWORD seed) const { *reinterpret_cast<DWORD*>(Rebase(g_build->globalRngSeeds[0])) = seed; }
 
 DWORD System::RingValidCount() const {
 	DWORD count = 0;
