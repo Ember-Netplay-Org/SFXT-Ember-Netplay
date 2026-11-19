@@ -90,8 +90,7 @@ namespace {
 // 0xBA6B30). Steam: 0.
 // The voice columns (BETA13, 2026-11-19, fix11.exe.i64 Hex-Rays): 0x8AAFE0 ends `retn 0Ch` (stdcall component, event,
 // flag), called by 0x8AB680 (the chain, event = component +0x174) and by Chara::Detail::Coordinator's message handler
-// 0x8B9340 (its second vftable, 0xE2F05C) for Match::FirstAttackMessage (event 0); 0xBA6B90 is
-// SoundControlComponent@Detail@Chara's vf5 (`retn 18h`), what 0x8AB800 plays a voice through. Steam: 0.
+// 0x8B9340 (its second vftable, 0xE2F05C) for Match::FirstAttackMessage (event 0). Steam: 0.
 // The stub-end columns (BETA13, 2026-11-19, fix11.exe.i64): 0x79DD80 (the player's start) looks the sheet up as
 // 0x79EE50(&0x11CAE58, a) -> 0x79E760 (EnterCriticalSection(registry + 40), entry a of the vector at registry +8, 8 bytes
 // each), then sheet->[0]->+28 is the CriAtomExAcbHn, whose +0xC object's +276 is the CueTable reader (0x5EE789 ->
@@ -108,13 +107,13 @@ constexpr OnlineBuild kOnlineBuilds[] = {
 	 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 	 0, 0, 0, 0, 0, 0, 0,
 	 0, 0, 0, 0, 0, 0, 0, 0,
-	 0, 0, 0, 0, 0, 0, 0},
+	 0, 0, 0, 0, 0, 0},
 	{"Community Fix v1.1", 0x56C654, 0x56C659, 0x7F92F9, 0xE39FBC, 0x823040, 0x823600, 0x822710, 0x11C1614, 0x9F7870, 0x9F80DF,
 	 0x9E03A0, 0x7C9A40, 0x7A5420, 0xA84170, 0xE11574, 0x4089B0, 0xAF6960, 0x11C7430, 0xE3B44C, 0xE4599C, 0xE3A2FC, 0x40C6B0, 0x9F2A30, 0xAB1640, 0xAAA3F0, 0xE0F9F8, 0xAB0380, 0xE0F52C,
 	 0x11C5FDC, 0xE19DE4, 0xBA7B70, 0xBA7C50, 0x412D90, 0x132E360, 0xE4195C, 0x7BC340, 0xE41D2C, 0xE42294, 0x7BFC60, 0xE41C9C, 0xF84CD0,
 	 0x42A400, 0xBAD270, 0xADCB70, 0xAA8F30, 0x9DDA90, 0xE1E3F4, 0x9DF830,
 	 0x87B050, 0x87AFE0, 0x49BE30, 0x4987B0, 0x8AB680, 0x8AA010, 0xBA6B30, 0xBA6B50,
-	 0x8AAFE0, 0xBA6B90, 0x11CAE58, 0x8A9FF0, 0x47CEB0, 0x4FC680, 0x8AA6B1},
+	 0x8AAFE0, 0x11CAE58, 0x8A9FF0, 0x47CEB0, 0x4FC680, 0x8AA6B1},
 };
 
 } // namespace

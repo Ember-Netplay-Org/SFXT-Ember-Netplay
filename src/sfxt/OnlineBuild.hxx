@@ -85,9 +85,8 @@ struct OnlineBuild {
 	uintptr_t soundSetCallback, soundSetPosition, soundStopCategories, binderInvoke,
 		voiceChainCallback, voiceCallback, effectCallback, effectTrackedCallback;
 	// BETA13 voices: the voice event (stdcall voice component, event, flag; ret 0xC: picks and plays a character's line,
-	// what the chain and the Coordinator's FirstAttack call) and SoundControlComponent's play (thiscall type, category,
-	// cue index, priority, delay, position; ret 0x18: 0 when it refuses).
-	uintptr_t voiceEvent, soundControlPlay;
+	// what the chain and the Coordinator's FirstAttack call).
+	uintptr_t voiceEvent;
 	// BETA13 stub ends: the cue sheet registry (the variable holding it; entry n = the Actor Play's `a`, a weak_ptr to
 	// the sheet, whose CriAtomExAcb's CueTable gives each cue's Length in ms), and what the voice chain's chain part
 	// calls: a component's owner (usercall ecx component, esi out shared_ptr), the owner's partner (esi the owner object,
