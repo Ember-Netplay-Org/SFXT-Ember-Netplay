@@ -38,7 +38,7 @@
 // high priority line that character was silent for the rest of the round, on each machine after a different line. Now a
 // stub ends on a sim frame: the backend gives the cue's length in frames at Play (the sidecar's: the cue's Length in its
 // ACB's CueTable, the same file on every machine; 0 for an unknown or looping one, which never ends), the stub keeps
-// end = its tick + the Play's delay + the length, and each simulated frame (the tick, saved and restored with the stubs)
+// end = its tick + the length, plus delay + 1 for a Play with a delay (the player starts on its tick after it), and each simulated frame (the tick, saved and restored with the stubs)
 // first ends the stubs whose end it reached: they read as ended sounds, their real sounds play out (released, as a
 // push-out), and a voice chain's stub runs the chain (the backend's ChainEnded, the part of C 0x8AB680 that fires the
 // next voice event) inside that frame, so its plays are stubs and its random numbers the sim's.
