@@ -46,16 +46,21 @@ native::Origin BootOrigin(std::string& code) {
 	return native::Origin::None;
 }
 
-// The player's name as xlive gives it to the bridge (BUILD_PLAN I1: the Windows user name, ASCII, at most 15
-// characters, else "Player"), so the room and Settings start from the name the others see.
+// The Windows user's name as xlive shows it without a saved one (BUILD_PLAN I1, xlive's DisplayName: the ASCII of
+// GetUserNameW, printable, without the spaces around it, at most 15), else "Player": Settings starts from the name the
+// others see, and the first push to xlive changes nothing.
 std::string UserName() {
-	char name[64]{};
-	DWORD size = sizeof name;
+	wchar_t name[257]{};
+	DWORD size = static_cast<DWORD>(std::size(name));
 	std::string out;
-	if (GetUserNameA(name, &size))
-		for (const char* c = name; *c && out.size() < room::kMaxNameBytes; ++c)
-			if (*c > 32 && *c < 127) out += *c;
-	return out.empty() ? "Player" : out;
+	if (GetUserNameW(name, &size))
+		for (const wchar_t* c = name; *c; ++c)
+			if (*c >= 0x20 && *c < 0x7F) out += static_cast<char>(*c);
+	const std::size_t first = out.find_first_not_of(' ');
+	if (first == std::string::npos) return "Player";
+	out = out.substr(first, out.find_last_not_of(' ') - first + 1);
+	if (out.size() > room::kMaxNameBytes) out.resize(room::kMaxNameBytes);
+	return out;
 }
 
 // The settings' save, off the drawing thread (EmberSettings.hxx); null without a data dir. Never deleted: it lives as
@@ -89,6 +94,19 @@ void LoadSettings(ember::Online& o) {
 	    p.autoInputDelay ? "" : " frames", p.roomPublic ? "public" : "private");
 	g_writer = new ember::settings::Writer(dir);
 	g_savedRevision = o.SettingsRevision();
+}
+
+// NAME: Settings' player name to xlive, for the game's sign-in name and the next room's HELLO (a room keeps the name
+// it was joined with: Settings locks the row there). Retried each pass until xlive is up; -2 is an older xlive.dll.
+void PushName(const ember::Online& o) {
+	static std::string pushed;
+	const std::string& name = o.Preferences().displayName;
+	if (name == pushed) return;
+	const int r = EmberNetClient::Get().SetName(name);
+	if (r == -1) return;
+	pushed = name;
+	const char* why = r == 1 ? "" : r == 0 ? ": SFXT_NAME holds it" : EmberNetClient::Get().Present() ? ": it has no EmberNet_SetName" : ": it is not Ember's";
+	Log("settings: name \"%s\" %s xlive%s", name.c_str(), r == 1 ? "to" : "not to", why);
 }
 
 // The shell changed the settings: queue them; a failed write is logged once and shown in Settings. With g_lock held.
@@ -291,6 +309,7 @@ void PumpLocked(const native::Inputs& in, const LobbyFacts& lobbyFacts) {
 	g_battle.Tick(now);
 	FlushBattle();
 	SaveSettings(room);
+	PushName(room);
 	// A room the host listed (Create's Public): the bridge's `!public` words, once per transition, per room (Online keys
 	// this on the room epoch so a re-created public room re-lists; the old function-local static went stale across rooms).
 	if (std::optional<std::string> pub = room.TakePublicListing(in)) NetPublic(*pub);

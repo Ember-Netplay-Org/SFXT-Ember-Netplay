@@ -76,6 +76,26 @@ struct OnlineBuild {
 	// box's button press (stdcall window, button: 2 Confirm; ret 8), MessageBoxWindow's vftable, and the box's close
 	// once a button decided it (2V2-FIX: stdcall window; ret 4; what its button handler calls after it set the answer).
 	uintptr_t lobbyModel, queueFill, requeue, formTeam, messageBoxPress, messageBoxVftable, messageBoxDecide;
+	// BETA13 sounds (net/SoundStubs.hxx): Battle::Sound::Detail::Actor's (thiscall) SetCallback vf17 (handle, functor by
+	// value, 5 dwords, which it destroys; ret 0x18) and SetPosition vf18 (handle, const float[4]*; ret 8); its stop of
+	// whole categories (fastcall: ecx first, stack actor, last or -1 for first + 1; ret 8), what RoundStart runs; the
+	// member binder's invoke (the functor's +0x10 when its storage is {fn, adjust, object, adjust}); and the battle
+	// callbacks: the voice chain (fires the next voice event when its real sound ends), the voice's Pan/PDR_EFX (the
+	// chain's own tail), and the two sound effect Pans. 0 = not ported: stubs keep only Play/Stop, as before.
+	uintptr_t soundSetCallback, soundSetPosition, soundStopCategories, binderInvoke,
+		voiceChainCallback, voiceCallback, effectCallback, effectTrackedCallback;
+	// BETA13 voices: the voice event (stdcall voice component, event, flag; ret 0xC: picks and plays a character's line,
+	// what the chain and the Coordinator's FirstAttack call).
+	uintptr_t voiceEvent;
+	// BETA13 stub ends: the cue sheet registry (the variable holding it; entry n = the Actor Play's `a`, a weak_ptr to
+	// the sheet, whose CriAtomExAcb's CueTable gives each cue's Length in ms), and what the voice chain's chain part
+	// calls: a component's owner (usercall ecx component, esi out shared_ptr), the owner's partner (esi the owner object,
+	// edi out shared_ptr), the partner's voice component (stdcall out, partner shared_ptr; ret 8).
+	uintptr_t cueSheets, voiceOwner, voicePartner, voiceComponent;
+	// BETA13 voices: the `test eax, eax` (85 C0) in 0x8AA650 that makes a character's voice lines (the first attack, the
+	// events 1 and 4-6, 11/12's partner lines) the local human's only (player type == 0); patched to `shr eax, 1` (D1 E8),
+	// type 0 or 1, every human, so both machines of an online battle pick the same lines.
+	uintptr_t voiceHumanTest;
 };
 
 // The row for a Build::name, or null for a build without one (then the sidecar patches nothing for online play).

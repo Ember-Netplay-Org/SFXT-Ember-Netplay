@@ -105,7 +105,7 @@ struct Build {
 	// Primary vftables: Battle::Time::Director (memento key at +0x58),
 	// Battle::Chara::Detail::Actor (one per fighter, two per team), Eva::EmRandom.
 	uintptr_t timeDirectorVftable, charaActorVftable, emRandomVftable;
-	// The battle-global EmRandom seeds (see System.cxx).
+	// The battle-global EmRandom seeds (see System.cxx): [0] the EmRandom singleton's, [1] EmEffect's (not swapped).
 	uintptr_t globalRngSeeds[2];
 	const MementoEntry* mementos;
 	size_t mementoCount;
@@ -280,10 +280,10 @@ public:
 	// scanning each object for the EmRandom vftable; offsets per type are cached.
 	void SnapshotRng(DWORD id);
 	void RestoreRng(DWORD id) const;
-	// The process-wide battle RNG seeds: netplay swaps its own sim stream in around
-	// each sim update so per-render draws (HUD, effects) never touch it.
-	std::array<DWORD, 2> PeekGlobalRng() const;
-	void PokeGlobalRng(const std::array<DWORD, 2>& seeds) const;
+	// The process-wide battle RNG seed (globalRngSeeds[0]): netplay swaps its own sim
+	// stream in around each sim update so per-render draws (HUD) never touch it.
+	DWORD PeekGlobalRng() const;
+	void PokeGlobalRng(DWORD seed) const;
 
 	// FNV-1a over every mementoable object's gameplay state, for GGPO's checksum.
 	// Skips the render state that the game's own netplay does not sync either:

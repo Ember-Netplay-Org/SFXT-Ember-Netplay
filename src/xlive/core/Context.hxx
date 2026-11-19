@@ -12,6 +12,7 @@
 #include "Ports.hxx"
 
 #include <cstdint>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -24,7 +25,9 @@ struct SocketModule;
 // tests set it directly.
 struct Identity {
 	uint64_t xuid = 0;                // the online XUID, 0x0009 << 48 | ...
-	std::string name = "Player";      // ASCII, at most kMaxUserName characters
+	std::string name = "Player";      // ASCII, at most kMaxUserName characters; read it with Context::Name once started
+	bool nameFixed = false;           // SFXT_NAME set it: Settings never renames (the e2e harness's names stay)
+	std::string fallbackName = "Player";   // NAME: the Windows user's display name, for a rename to nothing usable
 	uint64_t offlineXuid = kOfflineXuid;
 };
 
@@ -65,6 +68,11 @@ struct Context : ITransportListener {
 	void AddListener(ITransportListener* listener);
 	void RemoveListener(ITransportListener* listener);
 
+	// The name the game and the next HELLO get (NAME): the sidecar may change it while the game runs, so id.name is
+	// read and written under a lock once the context is started.
+	std::string Name() const;
+	void SetName(const std::string& name);
+
 	// Starts the transport with a HELLO from id and settings, with this context as its listener.
 	void Start(ITransport& bridge);
 	void Stop();
@@ -94,6 +102,7 @@ private:
 	}
 
 	std::vector<ITransportListener*> listeners_;
+	mutable std::mutex nameLock_;
 };
 
 // Implemented by XC1 (Session.cxx) and XC2 (Sockets.cxx).

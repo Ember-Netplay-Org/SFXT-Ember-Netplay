@@ -90,6 +90,8 @@ public:
 	void SendDatagram(link::DatagramKind kind, uint8_t dstSeat, uint16_t srcPort, uint16_t dstPort,
 		const uint8_t* payload, size_t size) override;
 	uint32_t NowMs() const override;
+	// NAME: the name the HELLO of every later connect carries (a new room's bridge); the link up now keeps its own.
+	void SetHelloName(const std::string& name);
 
 	// For tests and diagnostics.
 	bool linkUp() const { return datagramsUp_.load(std::memory_order_acquire); }
@@ -124,7 +126,7 @@ private:
 
 	const LinkOptions options_;
 	const sockaddr_in bridge_;   // 127.0.0.1:L, for TCP and datagrams
-	link::Hello hello_;
+	link::Hello hello_;   // its name under lock_ once started (SetHelloName)
 	ITransportListener* listener_ = nullptr;
 	std::thread thread_;
 
