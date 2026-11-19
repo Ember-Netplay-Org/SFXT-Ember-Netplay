@@ -739,6 +739,13 @@ bool g_tracing;
 DWORD g_watchAddr[4];
 struct TraceWrite { DWORD slot, eip, value, origin, world, originPtr; DWORD d14[4], en[4]; }; // origin/world: the y operands when the writer is actor+0x60 = world - origin
 std::vector<TraceWrite> g_trace;
+// SFXT_LAB_WATCH_RNG=1: the lab watches the two battle-global EmRandom seeds instead (slot 0 and 1), and records for
+// each write on the sim thread its next instruction, the new value and the first three code addresses on the stack
+// (d14[0..2], the callers); a write from another thread is counted with its next instruction and thread (g_offThread).
+bool g_watchRng;
+DWORD g_labThread;
+volatile LONG g_offThreadWrites, g_offThreadTracing;
+DWORD g_offThreadEip[64], g_offThreadId[64];
 
 
 // Lab (SFXT_PROJLOG=1): every advance of a projectile's timer block, live and resim. The advance is the base actor's
@@ -873,6 +880,25 @@ LONG CALLBACK WatchHandler(EXCEPTION_POINTERS* e) {
 	c.Dr6 = 0;
 	// Data breakpoints trap after the write: Eip is the next instruction.
 	DWORD next = c.Eip - static_cast<DWORD>(Rebase(0x400000)) + 0x400000;
+	if (g_watchRng) {
+		if (GetCurrentThreadId() != g_labThread) {
+			const LONG n = InterlockedIncrement(&g_offThreadWrites) - 1;
+			if (g_tracing) InterlockedIncrement(&g_offThreadTracing);
+			if (n < 64) g_offThreadEip[n] = next, g_offThreadId[n] = GetCurrentThreadId();
+			return EXCEPTION_CONTINUE_EXECUTION;
+		}
+		if (!g_tracing || g_trace.size() >= 4096) return EXCEPTION_CONTINUE_EXECUTION;
+		TraceWrite w{};
+		w.slot = hit & 1 ? 0 : 1;
+		w.eip = next;
+		w.value = *reinterpret_cast<DWORD*>(g_watchAddr[w.slot]);
+		const DWORD textBegin = static_cast<DWORD>(Rebase(0x401000)), textEnd = static_cast<DWORD>(Rebase(0xD00000));
+		const DWORD* stack = reinterpret_cast<const DWORD*>(c.Esp);
+		for (int k = 0, n = 0; k < 48 && n < 3; ++k)
+			if (stack[k] >= textBegin && stack[k] < textEnd) w.d14[n++] = stack[k] - static_cast<DWORD>(Rebase(0x400000)) + 0x400000;
+		g_trace.push_back(w);
+		return EXCEPTION_CONTINUE_EXECUTION;
+	}
 	if (g_tracing) {
 		for (DWORD i = 0; i < 4; ++i)
 			if (hit & (1 << i) && g_trace.size() < 4096 && !(i && g_watchAddr[i] == g_watchAddr[0]))
@@ -2951,6 +2977,11 @@ int LabFrameStep(void* systemPtr, int depth) {
 	static LabInputs inputs;
 	static LabStates live; // state after each frame's update
 	static std::array<unsigned, 64> liveSums;
+	// The sim stream after each live frame: the two-PC sums hash it (WithSimRng), the gameplay checksum below does not,
+	// so a replay whose stream differs from the live run's is checked on its own. Captured at the same point as the
+	// replay's (right after NetSimUpdate); both start from the stream GgpoSave kept for the frame (before its update).
+	static std::array<std::array<DWORD, 2>, 64> liveRngs;
+	static int rngFailed;
 	if (g_frame == 0) frame = 0; // a new battle
 	g_frame = 1;
 	auto save = [](int f) {
@@ -3013,6 +3044,11 @@ int LabFrameStep(void* systemPtr, int depth) {
 			}
 		});
 		addresses[1] = addresses[2] = addresses[3] = addresses[0];
+		if ((g_watchRng = getenv("SFXT_LAB_WATCH_RNG") != nullptr)) {
+			g_labThread = GetCurrentThreadId();
+			addresses[0] = static_cast<DWORD>(Rebase(g_build->globalRngSeeds[0]));
+			addresses[1] = addresses[2] = addresses[3] = static_cast<DWORD>(Rebase(g_build->globalRngSeeds[1]));
+		}
 		AddVectoredExceptionHandler(1, WatchHandler);
 		WatchAddresses(addresses);
 		Log("lab: tracing writes to fighters +watch: %08lx %08lx %08lx %08lx", addresses[0], addresses[1], addresses[2], addresses[3]);
@@ -3073,6 +3109,7 @@ int LabFrameStep(void* systemPtr, int depth) {
 	g_ggpoInject = false;
 	live[frame % live.size()] = system.GameplayStates();
 	liveSums[frame % live.size()] = system.GameplayChecksum();
+	liveRngs[frame % live.size()] = g_simRng;
 	LabKoProbe(system, systemPtr, frame, depth, fightBefore, inputs, live);
 	auto scene = [&] {
 		auto* machine = *reinterpret_cast<BYTE**>(static_cast<BYTE*>(systemPtr) + 0x24);
@@ -3132,6 +3169,7 @@ int LabFrameStep(void* systemPtr, int depth) {
 			for (size_t o = 0; o < now.size(); ++o)
 				if (now[o] != data[o]) dataDiff.push_back(o);
 		int first = -1; // the first resim frame whose state differs from the live one
+		int rngFirst = -1; // the first whose sim stream differs
 		for (int f = start; f <= frame; ++f) {
 			if (f != start) save(f);
 			g_ggpoPads = {inputs[f % inputs.size()][0], inputs[f % inputs.size()][1], 0, 0};
@@ -3142,6 +3180,25 @@ int LabFrameStep(void* systemPtr, int depth) {
 			NetSimUpdate(systemPtr);
 			g_tracing = false;
 			g_ggpoInject = g_resimulating = false;
+			if (rngFirst < 0 && g_simRng != liveRngs[f % live.size()]) {
+				rngFirst = f;
+				const auto& was = liveRngs[f % live.size()];
+				Log("lab: frame %d: the sim stream after the replay differs (%d of %d checks), first at %d (restored %d): live %08lx %08lx, "
+				    "replayed %08lx %08lx", frame, ++rngFailed, checks + 1, f, start, was[0], was[1], g_simRng[0], g_simRng[1]);
+				if (g_watchRng && rngFailed <= 40) {
+					auto line = [](const std::vector<TraceWrite>& t) {
+						std::string out;
+						char w[64];
+						for (size_t k = 0; k < t.size() && k < 48; ++k)
+							sprintf_s(w, " %lu:%06lx=%08lx<%06lx,%06lx,%06lx", t[k].slot, t[k].eip, t[k].value, t[k].d14[0], t[k].d14[1], t[k].d14[2]), out += w;
+						return out + (t.size() > 48 ? " ..." : "");
+					};
+					const auto& lt = liveTrace[f % live.size()];
+					Log("  rng writes live (%zu):%s", lt.size(), line(lt).c_str());
+					Log("  rng writes replayed (%zu):%s", g_trace.size(), line(g_trace).c_str());
+					Log("  rng writes from other threads: %ld (%ld while tracing)", g_offThreadWrites, g_offThreadTracing);
+				}
+			}
 			if (first < 0) {
 				const bool same = system.GameplayChecksum() == liveSums[f % live.size()];
 				if (!same) {
@@ -3251,7 +3308,13 @@ int LabFrameStep(void* systemPtr, int depth) {
 		if (system.GameplayChecksum() != liveSum) {
 			Log("lab: frame %d resim of %d frames differs (%d of %d checks)", frame, depth, ++failed, checks);
 		} else if (checks % 100 == 0) {
-			Log("lab: frame %d, %d checks, %d differ", frame, checks, failed);
+			Log("lab: frame %d, %d checks, %d differ, %d sim streams differ", frame, checks, failed, rngFailed);
+			if (g_watchRng) {
+				std::string off;
+				char w[32];
+				for (LONG k = 0; k < g_offThreadWrites && k < 64; ++k) sprintf_s(w, " %06lx@%lu", g_offThreadEip[k], g_offThreadId[k]), off += w;
+				Log("lab: rng writes from other threads: %ld (%ld while tracing):%s", g_offThreadWrites, g_offThreadTracing, off.c_str());
+			}
 		}
 	}
 	++frame;
