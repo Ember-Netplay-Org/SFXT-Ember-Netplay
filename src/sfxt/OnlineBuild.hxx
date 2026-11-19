@@ -84,6 +84,10 @@ struct OnlineBuild {
 	// chain's own tail), and the two sound effect Pans. 0 = not ported: stubs keep only Play/Stop, as before.
 	uintptr_t soundSetCallback, soundSetPosition, soundStopCategories, binderInvoke,
 		voiceChainCallback, voiceCallback, effectCallback, effectTrackedCallback;
+	// BETA13 voices: the voice event (stdcall voice component, event, flag; ret 0xC: picks and plays a character's line,
+	// what the chain and the Coordinator's FirstAttack call) and SoundControlComponent's play (thiscall type, category,
+	// cue index, priority, delay, position; ret 0x18: 0 when it refuses).
+	uintptr_t voiceEvent, soundControlPlay;
 };
 
 // The row for a Build::name, or null for a build without one (then the sidecar patches nothing for online play).
