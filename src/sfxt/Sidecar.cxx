@@ -48,6 +48,7 @@
 #include "NativeRoom.hxx"
 #include "NetSession.hxx"
 #include "Reports.hxx"
+#include "SidecarSound.hxx"
 #include "Room.hxx"
 #include "Version.hxx"
 #include "net/ActorTimers.hxx"
@@ -71,6 +72,8 @@ extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg
 
 namespace sfxt {
 
+bool g_resimulating; // a rollback replays frames (also read by SidecarSound.cxx)
+
 namespace {
 
 using UpdateFn = int(__thiscall*)(void* system);
@@ -81,7 +84,6 @@ void* g_system;
 volatile LONG g_updates;   // System::Update calls, for the hang watchdog
 volatile LONG g_inUpdate;  // the game thread is inside one (the watchdog only looks then)
 HANDLE g_gameThread;       // the thread that runs them
-bool g_resimulating;
 
 // The game's own battle update: every call of it from a battle update goes through here, timed for the hitch lines as
 // the sim, or the resim while a rollback replays (HITCH).
@@ -518,224 +520,7 @@ __declspec(naked) void IntegrityHook() {
 	}
 }
 
-// Battle sounds in netplay (net/SoundStubs.hxx): stubs inside a netplay simulated frame, the Actor's own sounds
-// everywhere else. The stubs are on in an RAII SoundFrame around the simulated update (NetSimUpdate, which only netplay
-// and lab battles run, and the sync test's GgpoFrame), not decided from game state; each frame driver calls SyncSounds
-// after it, and EndNetplaySounds where a netplay battle turns local. Nothing else turns the stubs on.
-using SoundPlayFn = DWORD(__thiscall*)(void* actor, int category, int a, int b, int cue, int e);
-using SoundHandleFn = int(__thiscall*)(void* actor, DWORD handle);
-using SoundActorDtorFn = void(__thiscall*)(void* actor);
-SoundPlayFn g_soundPlay;
-SoundHandleFn g_soundStop, g_soundPlaying, g_soundCue;
-SoundActorDtorFn g_soundActorDtor;
 int g_simFrame;   // the GGPO frame being simulated (the last saved or loaded)
-// The frame number a stub records (the log's): the GGPO frame once it steps, before the first FIGHT the netplay frames
-// run so far (no GGPO frame moves there; NetSimUpdate counts them).
-int g_soundFrame, g_introSoundFrames;
-
-// BETA13 (net/SoundStubs.hxx): the Actor's SetCallback and SetPosition (OnlineBuild sound columns; null on a build
-// without them, where a stub keeps only Play and Stop). The game's functor, as SetCallback takes it by
-// value (0x489460's: 0xE318C0, release, clone, storage, invoke; the callee destroys it with release(storage)).
-struct GameFunctor {
-	uintptr_t vftable, release, clone;
-	uint32_t* storage;
-	uintptr_t invoke;
-};
-using SoundSetCallbackFn = int(__thiscall*)(void* actor, DWORD handle, GameFunctor functor);
-using SoundSetPositionFn = int(__thiscall*)(void* actor, DWORD handle, const float* xyzw);
-using SoundStopCategoriesFn = void(__fastcall*)(int first, void* edx, void* actor, int last);
-SoundSetCallbackFn g_soundSetCallback;
-SoundSetPositionFn g_soundSetPosition;
-SoundStopCategoriesFn g_soundStopCategories;
-uintptr_t g_binderInvoke;
-std::array<uintptr_t, 3> g_followedCallbacks; // the render-side callbacks Sync runs (any other is not kept on a stub)
-bool SoundNetplayOpen(); // a netplay battle or an online session is open (below, with g_online)
-
-// The Actor's players (C 0x87AE70 / 0x87AF40 at 0x87AE91-0x87AEBF, the same walk in 0x49BE30): category c's are a
-// vector of 8-byte {player*, control} at actor + 0x54 + 0x10 * c (13 categories), and a handle's serial (handle >> 16) is
-// the player's u16 at +0x3C. The tick (C 0xB0F490) reads the player's cue at +0x38 (-1: ended), its CRI player at +0x10
-// and its position at +0x50.
-constexpr size_t kActorPlayers = 0x54, kCategoryPlayers = 0x10, kPlayerEntry = 8, kPlayerSerial = 0x3C, kPlayerCue = 0x38,
-                 kPlayerCri = 0x10, kPlayerPosition = 0x50;
-constexpr unsigned kSoundCategories = 13;
-struct CategoryPlayers {
-	BYTE* const* vector; // {begin, end}
-	size_t Count() const { return static_cast<size_t>(vector[1] - vector[0]) / kPlayerEntry; }
-	BYTE* At(size_t i) const { return *reinterpret_cast<BYTE* const*>(vector[0] + kPlayerEntry * i); }
-};
-CategoryPlayers PlayersOf(void* actor, unsigned category) {
-	return {reinterpret_cast<BYTE* const*>(static_cast<BYTE*>(actor) + kActorPlayers + category * kCategoryPlayers)};
-}
-
-// SFXT_SOUND_LOG=1: one line per Play (what the game asked, what it got and how) and per Stop, for the AUDIO runs.
-bool g_soundLog;
-void LogSoundPlay(const char* how, const net::SoundArgs& s, DWORD handle) {
-	if (g_soundLog) Log("sound: play %s actor %p cat %d a %d b %d cue %d e %d -> %08lx", how, s.actor, s.category, s.a, s.b, s.cue, s.e, handle);
-}
-
-// The Actor's player of a handle, as its lookups find it (category, index, serial), or null.
-BYTE* SoundPlayer(void* actor, DWORD handle) {
-	const unsigned category = handle & 0xFF, index = (handle >> 8) & 0xFF;
-	if (!handle || category >= kSoundCategories) return nullptr;
-	const CategoryPlayers players = PlayersOf(actor, category);
-	if (index >= players.Count()) return nullptr;
-	BYTE* player = players.At(index);
-	return player && *reinterpret_cast<const WORD*>(player + kPlayerSerial) == (handle >> 16) ? player : nullptr;
-}
-
-// The Actor's own Play and Stop, for the real sounds SyncSounds starts and stops.
-struct GameSounds final : net::SoundBackend {
-	uint32_t Play(const net::SoundArgs& s) override {
-		const DWORD handle = g_soundPlay(s.actor, s.category, s.a, s.b, s.cue, s.e);
-		LogSoundPlay("synced", s, handle);
-		return handle;
-	}
-	void Stop(void* actor, uint32_t handle) override {
-		if (g_soundLog) Log("sound: stop synced actor %p handle %08lx", actor, static_cast<unsigned long>(handle));
-		g_soundStop(actor, handle);
-	}
-	// The stub's position and callback on its real sound, after the frame (never inside one: the real player keeps the
-	// Actor's default callback, so its tick in the sim runs none of the game's). As the tick (C 0xB0F490): only while the
-	// player plays (+0x38 is -1 once it ended), fn(object, &player+0x10 (its CRI player), &player+0x50 (the position)),
-	// and a 0 stops the sound.
-	void Follow(const net::Sound& real, bool started) override {
-		BYTE* player = SoundPlayer(real.args.actor, real.handle);
-		if (!player || *reinterpret_cast<const int*>(player + kPlayerCue) == -1) return;
-		if (real.position.set && g_soundSetPosition) g_soundSetPosition(real.args.actor, real.handle, real.position.xyzw);
-		if (started && g_soundLog)
-			Log("sound: follow actor %p handle %08lx (stub %08lx): callback %08lx object %08lx, position %s%.1f %.1f %.1f", real.args.actor,
-			    static_cast<unsigned long>(real.handle), static_cast<unsigned long>(real.stub), static_cast<unsigned long>(real.callback.fn),
-			    static_cast<unsigned long>(real.callback.object), real.position.set ? "" : "(none) ", real.position.xyzw[0],
-			    real.position.xyzw[1], real.position.xyzw[2]);
-		if (!real.callback.fn) return;
-		using MemberCallback = int(__thiscall*)(uint32_t object, BYTE* cri, BYTE* position);
-		if (!reinterpret_cast<MemberCallback>(real.callback.fn)(real.callback.object, player + kPlayerCri, player + kPlayerPosition)) {
-			if (g_soundLog) Log("sound: callback stops actor %p handle %08lx", real.args.actor, static_cast<unsigned long>(real.handle));
-			g_soundStop(real.args.actor, real.handle);
-		}
-	}
-} g_gameSounds;
-net::SoundStubs g_sounds(g_gameSounds);
-std::array<net::SoundStubState, 128> g_stubRing;
-using SoundFrame = net::SoundStubs::Frame;
-
-DWORD __fastcall SoundPlayHook(void* actor, void* /*edx*/, int category, int a, int b, int cue, int e) {
-	const net::SoundArgs args{actor, category, a, b, cue, e};
-	if (!g_sounds.Stubbing()) {
-		if (g_resimulating) {
-			LogSoundPlay("dropped", args, 0);
-			return 0;
-		}
-		const DWORD handle = g_soundPlay(actor, category, a, b, cue, e);
-		LogSoundPlay("real", args, handle);
-		return handle;
-	}
-	if (*reinterpret_cast<int*>(static_cast<BYTE*>(actor) + 0x1F8) || category < 0 || category >= static_cast<int>(kSoundCategories))
-		return 0; // as Play
-	const size_t capacity = PlayersOf(actor, static_cast<unsigned>(category)).Count();
-	const net::SoundStubs::Played played = g_sounds.Play(args, capacity, g_soundFrame, g_resimulating);
-	LogSoundPlay(g_resimulating ? "stub-resim" : "stub", args, played.handle);
-	return played.handle;
-}
-
-int __fastcall SoundStopHook(void* actor, void* /*edx*/, DWORD handle) {
-	if (g_soundLog)
-		Log("sound: stop %s actor %p handle %08lx", !net::IsStubHandle(handle) ? "real" : g_sounds.Stubbing() ? "stub" : "stub-outside", actor, handle);
-	if (g_sounds.Stop(actor, handle)) return 0;
-	return g_soundStop(actor, handle);
-}
-
-int __fastcall SoundPlayingHook(void* actor, void* /*edx*/, DWORD handle) {
-	if (const std::optional<int> stub = g_sounds.Playing(actor, handle)) return *stub;
-	return g_soundPlaying(actor, handle);
-}
-
-int __fastcall SoundCueHook(void* actor, void* /*edx*/, DWORD handle) {
-	if (const std::optional<int> stub = g_sounds.Cue(actor, handle)) return *stub;
-	return g_soundCue(actor, handle);
-}
-
-// SetCallback on a stub: the binder's {fn, object} is kept with the stub when Sync may run it (one of the render-side
-// callbacks; the voice chain becomes its tail, see SoundStubs), else dropped as before; the functor is destroyed as the
-// Actor's own does with its by-value argument.
-int __fastcall SoundSetCallbackHook(void* actor, void* /*edx*/, DWORD handle, GameFunctor functor) {
-	net::SoundCallback callback{};
-	if (functor.invoke == g_binderInvoke && functor.storage) callback = {functor.storage[0], functor.storage[1] + functor.storage[2]};
-	if (!net::IsStubHandle(handle)) {
-		// F-snd-5: a real voice in a netplay battle with the chain would run 0x8AB680 in the tick, inside the sim, on
-		// this machine's audio timing. Not seen so far; logged once (whatever SFXT_SOUND_LOG) to learn whether it happens.
-		if (callback.fn && callback.fn == g_sounds.SwapFrom() && SoundNetplayOpen())
-			if (static bool logged; !logged) {
-				logged = true;
-				Log("sound: real voice chain in netplay: actor %p handle %08lx object %08lx (%s)", actor, handle,
-				    static_cast<unsigned long>(callback.object), g_sounds.Stubbing() ? "in a frame" : "outside a frame");
-			}
-		return g_soundSetCallback(actor, handle, functor);
-	}
-	const uint32_t asked = callback.fn;
-	const bool chain = callback.fn && callback.fn == g_sounds.SwapFrom();
-	if (!chain && std::find(g_followedCallbacks.begin(), g_followedCallbacks.end(), callback.fn) == g_followedCallbacks.end()) callback = {};
-	if (g_soundLog)
-		Log("sound: callback %s actor %p handle %08lx fn %08lx object %08lx%s", g_sounds.Stubbing() ? "stub" : "stub-outside", actor, handle,
-		    static_cast<unsigned long>(asked), static_cast<unsigned long>(callback.object), chain ? " (voice chain: its tail only)" : callback.fn ? "" : " (dropped)");
-	g_sounds.SetCallback(actor, handle, callback);
-	return functor.release ? reinterpret_cast<int(__cdecl*)(uint32_t*)>(functor.release)(functor.storage) : 0;
-}
-
-int __fastcall SoundSetPositionHook(void* actor, void* /*edx*/, DWORD handle, const float* xyzw) {
-	if (!net::IsStubHandle(handle)) return g_soundSetPosition(actor, handle, xyzw);
-	float position[4];
-	std::copy_n(xyzw, 4, position);
-	g_sounds.SetPosition(actor, handle, position);
-	return 0;
-}
-
-// A round start's stop of whole categories: inside a netplay frame the stubs' (SoundStubs::StopCategories), outside the
-// Actor's own.
-void __fastcall SoundStopCategoriesHook(int first, void* edx, void* actor, int last) {
-	const int end = last == -1 ? first + 1 : last;
-	if (g_soundLog) Log("sound: stop categories %d..%d actor %p %s", first, end - 1, actor, g_sounds.Stubbing() ? "stub" : "real");
-	if (!g_sounds.StopCategories(actor, first, end)) g_soundStopCategories(first, edx, actor, last);
-}
-
-void __fastcall SoundActorDtorHook(void* actor, void* /*edx*/) {
-	g_sounds.ActorGone(actor);
-	for (net::SoundStubState& saved : g_stubRing) net::SoundStubs::Forget(saved.playing, actor);
-	g_soundActorDtor(actor);
-}
-
-// BETA6: one line per netplay battle of what its real sounds did (net/SoundStubs.hxx Counts): many pushed out or
-// stopped, or many starts in one Sync (a burst after a rollback), say where the next "strange voices" come from.
-void LogSoundTally(const char* when) {
-	const net::SoundStubs::Counts& n = g_sounds.Tally();
-	if (n.stubs)
-		Log("sound: %s: %u stub plays (replays included), %u pushed out of a full category (played out), %u real starts (at most %u "
-		    "in one frame), %u real stops, %u taken back by a rollback; %u callbacks (%u voice chains cut to their tail), %u positions, "
-		    "%u category stops",
-		    when, n.stubs, n.pushedOut, n.started, n.maxStartsPerSync, n.stopped, n.retaken, n.callbacks, n.swapped, n.positions, n.categoryStops);
-	g_sounds.ClearTally();
-}
-
-void ResetSounds() {
-	LogSoundTally("the last battle");
-	g_sounds.Reset();
-	g_stubRing.fill({});
-	g_introSoundFrames = 0;
-}
-
-// After a netplay frame and any rollback before it: make the real sounds follow the stubs.
-void SyncSounds() {
-	const hitch::Timer timer(net::FramePart::Sound);
-	g_sounds.Sync();
-}
-
-// The battle's netplay ended, the rest of it is local: no SyncSounds comes any more, so the real sounds the stubs
-// started are stopped and the stubs forgotten (the sim's stub handles then read as ended sounds).
-void EndNetplaySounds() {
-	LogSoundTally("netplay ended");
-	g_sounds.EndNetplay();
-	g_stubRing.fill({});
-}
 
 // The HUD swaps a team's life bars on the sim's tag message, but only while its cached
 // point index still names the character tagging out, and that cache is in no memento:
@@ -1767,7 +1552,11 @@ struct OnlineNet {
 	}
 } g_online;
 
+} // namespace
+
 bool SoundNetplayOpen() { return g_online.Open() || (g_netMode && g_ggpo && g_netBattle); }
+
+namespace {
 int g_onlineEnded; // the newest online battle whose netplay ended: it does not begin again (a room left mid-battle)
 // The newest cancelled battle's notice for the HUD (net::CancelNotice), shown for a while after g_cancelAt.
 const char* g_cancelShown;
@@ -4790,27 +4579,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
 	DetourAttach(reinterpret_cast<PVOID*>(&g_update), reinterpret_cast<PVOID>(UpdateHook));
 	g_readPads = reinterpret_cast<ReadPadsFn>(Rebase(g_build->readPads));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_readPads), reinterpret_cast<PVOID>(ReadPadsHook));
-	g_soundPlay = reinterpret_cast<SoundPlayFn>(Rebase(g_build->soundPlay));
-	DetourAttach(reinterpret_cast<PVOID*>(&g_soundPlay), reinterpret_cast<PVOID>(SoundPlayHook));
-	g_soundStop = reinterpret_cast<SoundHandleFn>(Rebase(g_build->soundStop));
-	DetourAttach(reinterpret_cast<PVOID*>(&g_soundStop), reinterpret_cast<PVOID>(SoundStopHook));
-	g_soundPlaying = reinterpret_cast<SoundHandleFn>(Rebase(g_build->soundPlaying));
-	DetourAttach(reinterpret_cast<PVOID*>(&g_soundPlaying), reinterpret_cast<PVOID>(SoundPlayingHook));
-	g_soundCue = reinterpret_cast<SoundHandleFn>(Rebase(g_build->soundCue));
-	DetourAttach(reinterpret_cast<PVOID*>(&g_soundCue), reinterpret_cast<PVOID>(SoundCueHook));
-	g_soundActorDtor = reinterpret_cast<SoundActorDtorFn>(Rebase(g_build->soundActorDtor));
-	DetourAttach(reinterpret_cast<PVOID*>(&g_soundActorDtor), reinterpret_cast<PVOID>(SoundActorDtorHook));
-	if (const OnlineBuild* online = FindOnlineBuild(g_build->name); online && online->soundSetCallback) {
-		g_soundSetCallback = reinterpret_cast<SoundSetCallbackFn>(Rebase(online->soundSetCallback));
-		DetourAttach(reinterpret_cast<PVOID*>(&g_soundSetCallback), reinterpret_cast<PVOID>(SoundSetCallbackHook));
-		g_soundSetPosition = reinterpret_cast<SoundSetPositionFn>(Rebase(online->soundSetPosition));
-		DetourAttach(reinterpret_cast<PVOID*>(&g_soundSetPosition), reinterpret_cast<PVOID>(SoundSetPositionHook));
-		g_soundStopCategories = reinterpret_cast<SoundStopCategoriesFn>(Rebase(online->soundStopCategories));
-		DetourAttach(reinterpret_cast<PVOID*>(&g_soundStopCategories), reinterpret_cast<PVOID>(SoundStopCategoriesHook));
-		g_binderInvoke = Rebase(online->binderInvoke);
-		g_followedCallbacks = {Rebase(online->voiceCallback), Rebase(online->effectCallback), Rebase(online->effectTrackedCallback)};
-		g_sounds.SwapCallback(static_cast<uint32_t>(Rebase(online->voiceChainCallback)), static_cast<uint32_t>(Rebase(online->voiceCallback)));
-	}
+	AttachSounds(); // SidecarSound.cxx: the Actor's sound calls
 	g_hudChange = reinterpret_cast<HudChangeFn>(Rebase(g_build->hudChange));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_hudChange), reinterpret_cast<PVOID>(HudChangeHook));
 	g_hudCancelSwaps = reinterpret_cast<HudCancelSwapsFn>(Rebase(g_build->hudCancelSwaps));
