@@ -18,6 +18,9 @@ extern net::SoundStubs g_sounds;
 extern std::array<net::SoundStubState, 128> g_stubRing; // the stubs' state saved with each GGPO frame
 using SoundFrame = net::SoundStubs::Frame;
 
+// This build's voices are part of the sim (the voice human test and the cue sheets ported: Community; Steam not yet):
+// its sim then differs from a build's without them, so the room fingerprint names it and the sums hash the voice draws.
+bool VoicesInSim();
 void AttachSounds();      // inside the sidecar's Detours transaction
 void ResetSounds();       // a new battle
 void SyncSounds();        // after a netplay frame and any rollback before it
