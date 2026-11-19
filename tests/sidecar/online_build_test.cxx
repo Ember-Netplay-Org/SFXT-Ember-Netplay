@@ -1,4 +1,4 @@
-// OnlineBuild's rows, field by name (review F-NAT-6). kOnlineBuilds is a positional aggregate of 63 addresses per row:
+// OnlineBuild's rows, field by name (review F-NAT-6). kOnlineBuilds is a positional aggregate of 62 addresses per row:
 // a column added in the wrong place shifts every value after it and still compiles. Each value below is the one
 // OnlineBuild.cxx's verification notes (and ADDRESSES.md) give for that field, so a shifted row fails here.
 #include <cstdio>
@@ -11,7 +11,7 @@ using namespace sfxt;
 namespace {
 
 // A new column fails this first: add it to both rows below with its verified value.
-static_assert(sizeof(OnlineBuild) == sizeof(const char*) + 63 * sizeof(uintptr_t), "OnlineBuild gained a column");
+static_assert(sizeof(OnlineBuild) == sizeof(const char*) + 62 * sizeof(uintptr_t), "OnlineBuild gained a column");
 
 void CommunityRow() {
 	const OnlineBuild* b = FindOnlineBuild("Community Fix v1.1");
@@ -83,7 +83,6 @@ void CommunityRow() {
 	CHECK_EQ(b->effectCallback, uintptr_t{0xBA6B30});
 	CHECK_EQ(b->effectTrackedCallback, uintptr_t{0xBA6B50});
 	CHECK_EQ(b->voiceEvent, uintptr_t{0x8AAFE0});
-	CHECK_EQ(b->soundControlPlay, uintptr_t{0xBA6B90});
 	CHECK_EQ(b->cueSheets, uintptr_t{0x11CAE58});
 	CHECK_EQ(b->voiceOwner, uintptr_t{0x8A9FF0});
 	CHECK_EQ(b->voicePartner, uintptr_t{0x47CEB0});
@@ -125,7 +124,7 @@ void SteamRow() {
 		b->sessionReady, b->playerVftable, b->charaCodes, b->lobbyModel, b->queueFill, b->requeue, b->formTeam,
 		b->messageBoxPress, b->messageBoxVftable, b->messageBoxDecide, b->soundSetCallback,
 		 b->soundSetPosition, b->soundStopCategories, b->binderInvoke, b->voiceChainCallback,
-		b->voiceCallback, b->effectCallback, b->effectTrackedCallback, b->voiceEvent, b->soundControlPlay,
+		b->voiceCallback, b->effectCallback, b->effectTrackedCallback, b->voiceEvent,
 		b->cueSheets, b->voiceOwner, b->voicePartner, b->voiceComponent, b->voiceHumanTest};
 	for (uintptr_t v : notPorted) CHECK_EQ(v, uintptr_t{0});
 }

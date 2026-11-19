@@ -11,7 +11,6 @@ namespace sfxt {
 
 extern bool g_resimulating; // Sidecar.cxx: a rollback replays frames
 bool SoundNetplayOpen();    // Sidecar.cxx: a netplay battle or an online session is open
-int SoundLocalSeat();      // Sidecar.cxx: this machine's seat in the online battle (the log's)
 
 extern bool g_soundLog;                        // SFXT_SOUND_LOG
 extern int g_soundFrame, g_introSoundFrames;   // the frame number a stub records (NetSimUpdate sets it)

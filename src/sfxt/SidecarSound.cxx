@@ -90,10 +90,7 @@ BYTE* SoundPlayer(void* actor, DWORD handle) {
 }
 
 using VoiceEventFn = int(__stdcall*)(BYTE* component, int event, int flag);
-using SoundControlPlayFn = int(__thiscall*)(BYTE* component, int type, int category, int cue, int priority, int delay, int position);
-VoiceEventFn g_voiceEvent;      // the voice event (its trampoline once the SFXT_SOUND_LOG hook is on)
-VoiceEventFn g_voiceEventEntry; // its entry (through that hook, for the chain's own call)
-SoundControlPlayFn g_soundControlPlay;
+VoiceEventFn g_voiceEvent; // the voice event the chain calls
 
 // The object of the weak_ptr {object, counter} at `at` while a strong reference is left, else null (none taken).
 BYTE* Alive(const BYTE* at) {
@@ -102,7 +99,6 @@ BYTE* Alive(const BYTE* at) {
 	const BYTE* counter = *reinterpret_cast<BYTE* const*>(at + 4);
 	return object && counter && *reinterpret_cast<const LONG*>(counter + 4) > 0 ? object : nullptr;
 }
-template <typename T> T Read(const BYTE* object, size_t offset) { return object ? *reinterpret_cast<const T*>(object + offset) : T(-1); }
 
 // THE END (net/SoundStubs.hxx): a cue's length from its ACB's CueTable, as the CRI calls the game links read it (see
 // OnlineBuild.cxx's stub-end notes): the registry entry `sheet` (under the registry's lock, as 0x79E760), its
@@ -151,7 +147,7 @@ void ReleaseShared(GameShared* shared) {
 	}
 }
 void RunVoiceChain(BYTE* voice) {
-	if (!voice || !g_voiceOwner || !g_voiceEventEntry || *reinterpret_cast<const int*>(voice + 0x174) == -1) return;
+	if (!voice || !g_voiceOwner || !g_voiceEvent || *reinterpret_cast<const int*>(voice + 0x174) == -1) return;
 	GameShared owner{}, partner{}, partnerVoice{};
 	GameShared* ownerAt = &owner;
 	GameShared* partnerAt = &partner;
@@ -177,7 +173,7 @@ void RunVoiceChain(BYTE* voice) {
 				if (g_soundLog) Log("sound: voice chain: voice %p ends, partner voice %p plays event %d", voice, partnerVoice.object, event);
 				if (event != 3 || reinterpret_cast<int(__thiscall*)(BYTE*)>((*reinterpret_cast<void***>(other))[0xA0 / 4])(other) ||
 				    !(*reinterpret_cast<const DWORD*>(other + 0x94) & 0x180))
-					g_voiceEventEntry(static_cast<BYTE*>(partnerVoice.object), event, 0);
+					g_voiceEvent(static_cast<BYTE*>(partnerVoice.object), event, 0);
 				*reinterpret_cast<int*>(voice + 0x174) = -1;
 			}
 			ReleaseShared(&partnerVoice);
@@ -326,56 +322,6 @@ void __fastcall SoundActorDtorHook(void* actor, void* /*edx*/) {
 	g_soundActorDtor(actor);
 }
 
-// DIAG (first-attack voice, 2026-11-19): in a two-PC battle each machine played the FirstAttack line (event 0, prio 5)
-// only for its own seat's character, so a gate on the way reads per-machine state. These lines show the gates' inputs,
-// with SFXT_SOUND_LOG, inside a netplay frame only; they read memory and call only the getters the game itself calls
-// there. Offsets (fix11.exe.i64): a component's owner is the weak_ptr at +0xC (0x48A510), the owner's mediator the one at
-// +0x4C (0x4EAA30), the mediator's battle settings X the one at its +0xC (ActorMediator vf0 0xB5E5F0 -> 0x4E4A70);
-// 0x8AAFE0 checks owner vf+116 (Chara::Detail::Actor: +0x1BCC) and, for event 0, X[0] (0x8AA7B0 / 0x8AA710); the
-// Coordinator (0x8B9340) checks owner +0x1B34 before it; 0xBA6B90 refuses when X+500 bit 3, X+60 == 2 with X+64
-// (0xB92900) and mediator vf+88 all hold, for a type >= 16, an unbound cue sheet or a type bound to another category.
-bool VoiceDiag() { return g_soundLog && g_sounds.Stubbing() && SoundNetplayOpen(); }
-
-
-int __stdcall VoiceEventHook(BYTE* component, int event, int flag) {
-	if (!VoiceDiag()) return g_voiceEvent(component, event, flag);
-	BYTE* owner = Alive(component + 0xC);
-	BYTE* mediator = Alive(owner ? owner + 0x4C : nullptr);
-	BYTE* x = Alive(mediator ? mediator + 0xC : nullptr);
-	const int active = owner ? reinterpret_cast<int(__thiscall*)(BYTE*)>((*reinterpret_cast<void***>(owner))[29])(owner) : -1;
-	const int category = Read<int>(component, 0x1C) + 9;
-	const int result = g_voiceEvent(component, event, flag);
-	Log("sound: voice event %d flag %d frame %d component %p cat %d side %d (local seat %d) owner %p +1B34 %d +1BCC %d vf116 %d "
-	    "X %p X[0] %d voice %08lx next %d -> %d",
-	    event, flag, g_soundFrame, component, category, (category - 9) / 2, SoundLocalSeat(), owner, Read<int>(owner, 0x1B34),
-	    Read<int>(owner, 0x1BCC), active, x, Read<int>(x, 0), static_cast<unsigned long>(Read<DWORD>(component, 0x170)),
-	    Read<int>(component, 0x174), result);
-	return result;
-}
-
-int __fastcall SoundControlPlayHook(BYTE* component, void* /*edx*/, int type, int category, int cue, int priority, int delay, int position) {
-	const int played = g_soundControlPlay(component, type, category, cue, priority, delay, position);
-	if (played || !VoiceDiag()) return played;
-	BYTE* owner = Alive(component + 0xC);
-	BYTE* mediator = Alive(owner ? owner + 0x4C : nullptr);
-	BYTE* x = Alive(mediator ? mediator + 0xC : nullptr);
-	const int flags = Read<int>(x, 500), mode = Read<int>(x, 60), modeOn = Read<int>(x, 64);
-	const int muted = mediator ? reinterpret_cast<int(__thiscall*)(BYTE*)>((*reinterpret_cast<void***>(mediator))[22])(mediator) : -1;
-	const bool silent = x && mode == 2 && modeOn && (flags & 8) && muted;
-	const int* slots = reinterpret_cast<const int*>(component);
-	const char* why = silent ? "muted (X+500 bit 3, X+60 == 2 with X+64, mediator vf+88)"
-	    : type < 0 || type >= 16 ? "type >= 16"
-	    : slots[2 * type + 9] == -1 ? "no cue sheet"
-	    : slots[2 * type + 8] != category ? "type bound to another category"
-	    : "the Actor's play failed";
-	Log("sound: voice play refused: %s; component %p type %d cat %d cue %d prio %d frame %d side %d (local seat %d) mediator %p "
-	    "(vftable %p) X %p X+500 %08x X+60 %d X+64 %d vf88 %d sheet %d bound cat %d",
-	    why, component, type, category, cue, priority, g_soundFrame, (category - 9) / 2, SoundLocalSeat(), mediator,
-	    mediator ? *reinterpret_cast<void**>(mediator) : nullptr, x, flags, mode, modeOn, muted,
-	    type >= 0 && type < 16 ? slots[2 * type + 9] : -1, type >= 0 && type < 16 ? slots[2 * type + 8] : -1);
-	return played;
-}
-
 // BETA6: one line per netplay battle of what its real sounds did (net/SoundStubs.hxx Counts): many pushed out or
 // stopped, or many starts in one Sync (a burst after a rollback), say where the next "strange voices" come from.
 void LogSoundTally(const char* when) {
@@ -453,18 +399,13 @@ void AttachSounds() {
 		g_sounds.SwapCallback(static_cast<uint32_t>(Rebase(online->voiceChainCallback)), static_cast<uint32_t>(Rebase(online->voiceCallback)));
 	}
 	if (const OnlineBuild* online = FindOnlineBuild(g_build->name); online && online->voiceEvent) {
-		g_voiceEvent = g_voiceEventEntry = reinterpret_cast<VoiceEventFn>(Rebase(online->voiceEvent));
+		g_voiceEvent = reinterpret_cast<VoiceEventFn>(Rebase(online->voiceEvent));
 		g_cueSheets = Rebase(online->cueSheets);
 		g_voiceOwner = Rebase(online->voiceOwner);
 		g_voicePartner = Rebase(online->voicePartner);
 		g_voiceComponent = Rebase(online->voiceComponent);
 		g_sharedRelease = Rebase(online->sharedRelease);
 		if (online->voiceHumanTest) PatchVoiceHumanTest(Rebase(online->voiceHumanTest));
-		if (g_soundLog) {
-			DetourAttach(reinterpret_cast<PVOID*>(&g_voiceEvent), reinterpret_cast<PVOID>(VoiceEventHook));
-			g_soundControlPlay = reinterpret_cast<SoundControlPlayFn>(Rebase(online->soundControlPlay));
-			DetourAttach(reinterpret_cast<PVOID*>(&g_soundControlPlay), reinterpret_cast<PVOID>(SoundControlPlayHook));
-		}
 	}
 }
 
