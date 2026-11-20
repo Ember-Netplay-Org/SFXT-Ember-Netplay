@@ -63,6 +63,7 @@ std::string UserName() {
 // The settings' save, off the drawing thread (EmberSettings.hxx); null without a data dir. Never deleted: it lives as
 // long as the process, and a save cut off at exit leaves the old file (json_file::Publish replaces it in one step).
 ember::settings::Writer* g_writer;
+std::string g_fileName; // with SFXT_NAME: the file's own player name, which the saves keep
 std::uint64_t g_savedRevision;
 std::string g_saveError;
 
@@ -72,8 +73,18 @@ void LoadSettings(ember::Online& o) {
 	defaults.preferences = o.Preferences();
 	defaults.preferences.displayName = UserName();
 	const std::wstring& dir = instance::DataDir();
+	// SFXT_NAME wins (xlive signs in with it and keeps it): the shell, the board and the list show it too. The file keeps
+	// its own name (SaveSettings).
+	const auto pinName = [&o] {
+		const char* fixed = getenv("SFXT_NAME");
+		if (!fixed) return;
+		g_fileName = o.Preferences().displayName;
+		o.SetFixedName(room::FixedPlayerName(fixed));
+		Log("settings: name \"%s\" from SFXT_NAME for this session", o.FixedName().c_str());
+	};
 	if (dir.empty()) {
 		o.SetPreferences(defaults.preferences);
+		pinName();
 		Log("settings: no data dir, kept for this session only");
 		return;
 	}
@@ -95,6 +106,7 @@ void LoadSettings(ember::Online& o) {
 		preferences.displayName = clean.empty() ? UserName() : clean;
 	}
 	o.SetPreferences(preferences);
+	pinName();
 	o.SetLastRoom(loaded.saved.lastRoom);
 	o.SetHostedRooms(loaded.saved.hostedRooms);
 	const auto& p = o.Preferences();
@@ -122,7 +134,9 @@ void SaveSettings(ember::Online& o) {
 	if (!g_writer) return;
 	if (o.SettingsRevision() != g_savedRevision) {
 		g_savedRevision = o.SettingsRevision();
-		g_writer->Queue({o.Preferences(), o.LastRoom(), o.HostedRooms()});
+		auto preferences = o.Preferences();
+		if (!o.FixedName().empty()) preferences.displayName = g_fileName; // SFXT_NAME is for the session, not the file
+		g_writer->Queue({preferences, o.LastRoom(), o.HostedRooms()});
 	}
 	const std::string error = g_writer->GetStatus().error;
 	if (error != g_saveError) {

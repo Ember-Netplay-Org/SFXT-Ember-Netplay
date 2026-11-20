@@ -722,6 +722,28 @@ void DeadCodes() {
 	CHECK(later.HostedRooms() == (std::vector<std::string>{"C3", "D4", "E5", "localonlyticket"}));
 }
 
+// Beta 14 two-PC: with SFXT_NAME=TESTPC the board and the shell showed Settings' "FRaccie" while the bridge and the
+// game showed TESTPC. The fixed name wins everywhere: Settings' row, the room this machine opens, the public list.
+void FixedNameWins() {
+	CHECK_EQ(room::FixedPlayerName(" TESTPC"), std::string(" TESTPC")); // xlive's rule: not trimmed
+	CHECK_EQ(room::FixedPlayerName("\x01"), std::string("Player"));
+	Online online;
+	sf4e::netplay::PlayerPreferences p = online.Preferences();
+	p.displayName = "FRaccie";
+	online.SetPreferences(p);
+	online.SetFixedName("TESTPC");
+	CHECK_EQ(online.Preferences().displayName, std::string("TESTPC"));
+	ShellAction save = Command(np::CommandKind::SavePreferences);
+	save.preferences = online.Preferences();
+	save.preferences.displayName = "Edited";
+	online.Carry(save, Bridge(-1, {}));
+	CHECK_EQ(online.Preferences().displayName, std::string("TESTPC"));
+	online.Carry(Public(np::tournament::Command::Op::RoomCreate, {}, 10), Bridge(-1, {}));
+	online.Carry(Command(np::CommandKind::JoinInvite, ember::kCreatePublic), Bridge(-1, {}));
+	CHECK(online.Client() && online.Client()->Room());
+	CHECK_EQ(online.Client()->Room()->Find(room::kHostId)->name, std::string("TESTPC"));
+}
+
 void SettingsAndOtherAsks() {
 	Online online;
 	Inputs home = Bridge(-1, {});
@@ -873,6 +895,7 @@ int main() {	RulesBothWays();
 	PublicJoinAndCreate();
 	PublicListReSentAfterRecreate();
 	DeadCodes();
+	FixedNameWins();
 	SettingsAndOtherAsks();
 	CursorOverEmberScreens();
 	OneEmberScreen();

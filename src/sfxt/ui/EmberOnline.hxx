@@ -120,7 +120,11 @@ public:
 
 	// The player's settings as the shell last saved them (Settings, the room board's layout, the room's delay row).
 	const sf4e::netplay::PlayerPreferences& Preferences() const { return preferences_; }
-	void SetPreferences(const sf4e::netplay::PlayerPreferences& preferences) { preferences_ = preferences; }
+	void SetPreferences(const sf4e::netplay::PlayerPreferences& preferences) { preferences_ = preferences; PinName(); }
+	// SFXT_NAME (xlive signs in with it and keeps it, I1): the name everywhere this session, over Settings' (the shell,
+	// the room, the list); room::FixedPlayerName cleans it as xlive does. "" (the default): Settings' name.
+	void SetFixedName(std::string name) { fixedName_ = std::move(name); PinName(); }
+	const std::string& FixedName() const { return fixedName_; }
 	// The last room code joined (Join, a public room), which Join offers again; SetLastRoom is the saved one at start.
 	// B165: forgotten once it is dead: its join found nobody (HostUnreachable), no such code (UnknownCode, NotACode),
 	// or its room closed for this guest (the host left), so Join never offers a code that cannot work.
@@ -214,6 +218,8 @@ private:
 	std::string fingerprintParts_;
 	void NoteRefusals(const room::State& s);
 	std::string SelfName(const native::Inputs& in) const;
+	std::string fixedName_;
+	void PinName() { if (!fixedName_.empty()) preferences_.displayName = fixedName_; }
 	// SetLobbySeats, SetStatus and the lobby wait (LobbyReady): since when a full, Ready table waits (0 not), its lines.
 	bool lobbyGate_ = false, lobbyWaitTold_ = false;
 	std::array<bool, room::kMaxMembers> inLobby_{};
