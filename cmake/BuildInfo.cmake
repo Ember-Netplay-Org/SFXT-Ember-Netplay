@@ -10,7 +10,8 @@ if(GIT_EXECUTABLE)
     if(result EQUAL 0 AND head)
         set(commit "${head}")
     endif()
-    execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${SFXT_ROOT}" status --porcelain --untracked-files=no
+    # --no-optional-locks: a build never takes index.lock, so a git commit run beside it does not fail.
+    execute_process(COMMAND "${GIT_EXECUTABLE}" --no-optional-locks -C "${SFXT_ROOT}" status --porcelain --untracked-files=no
         OUTPUT_VARIABLE dirty OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
 endif()
 if(dirty)
