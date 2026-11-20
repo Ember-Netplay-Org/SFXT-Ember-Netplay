@@ -304,7 +304,7 @@ template <class F> void ForEachExtra(System& system, F&& f) {
 		if (!action) {
 			void* component[2] = {};
 			reinterpret_cast<void*(__stdcall*)(void**, void*)>(Rebase(g_build->actionComponent))(component, object);
-			action = SharedObject(component); // the raw pointer, the reference given back (SidecarSound.hxx)
+			action = SharedObject(component, "an ActionComponent"); // the raw pointer (SidecarSound.hxx)
 		}
 		if (action) f(action + kMotionBegin, kMotionEnd - kMotionBegin, ExtraKind::Motion);
 		BYTE*& voice = g_voiceComponents[object];
