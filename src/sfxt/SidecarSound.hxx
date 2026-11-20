@@ -26,10 +26,9 @@ bool VoicesInSim();
 bool VoicePatchFailed();
 void AttachSounds();      // inside the sidecar's Detours transaction
 // A game shared_ptr {object, counter} a getter filled: its object, with the reference given back at once where this
-// build has the release (Community) and another reference holds it (use count > 1); else kept, as Beta 13 did (Steam
-// always), and the battle's first such one logged (`sound: kept the only reference to <what> at <ptr>`). The caller
-// caches the raw pointer for the battle.
-unsigned char* SharedObject(void* (&shared)[2], const char* what); // unsigned char: BYTE
+// build has the release (Community; Steam keeps it, as before, until the battle ends). The fighter's own reference
+// keeps its components alive while it lives; the caller caches the raw pointer for the battle.
+unsigned char* SharedObject(void* (&shared)[2]); // unsigned char: BYTE
 // The fighter's voice component (0x4FC680, Community; nullptr on a build without it), by SharedObject.
 unsigned char* VoiceComponentOf(void* fighter);
 void ResetSounds();       // a new battle
