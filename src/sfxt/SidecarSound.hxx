@@ -22,6 +22,12 @@ using SoundFrame = net::SoundStubs::Frame;
 // its sim then differs from a build's without them, so the room fingerprint names it and the sums hash the voice draws.
 bool VoicesInSim();
 void AttachSounds();      // inside the sidecar's Detours transaction
+// A game shared_ptr {object, counter} a getter filled: its object, with the reference given back at once where this
+// build has the release (Community; Steam keeps it, as before, until the battle ends). The fighter's own reference
+// keeps its components alive while it lives; the caller caches the raw pointer for the battle.
+unsigned char* SharedObject(void* (&shared)[2]); // unsigned char: BYTE
+// The fighter's voice component (0x4FC680, Community; nullptr on a build without it), by SharedObject.
+unsigned char* VoiceComponentOf(void* fighter);
 void ResetSounds();       // a new battle
 void SyncSounds();        // after a netplay frame and any rollback before it
 void EndNetplaySounds();  // the battle's netplay ended, the rest of it is local
