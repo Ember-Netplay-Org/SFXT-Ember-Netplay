@@ -89,6 +89,7 @@ void LoadSettings(ember::Online& o) {
 	}
 	o.SetPreferences(ember::Ported(loaded.saved.preferences));
 	o.SetLastRoom(loaded.saved.lastRoom);
+	o.SetHostedRooms(loaded.saved.hostedRooms);
 	const auto& p = o.Preferences();
 	Log("settings: name \"%s\", delay %s%s, create %s", p.displayName.c_str(), p.autoInputDelay ? "auto" : std::to_string(p.inputDelay).c_str(),
 	    p.autoInputDelay ? "" : " frames", p.roomPublic ? "public" : "private");
@@ -114,7 +115,7 @@ void SaveSettings(ember::Online& o) {
 	if (!g_writer) return;
 	if (o.SettingsRevision() != g_savedRevision) {
 		g_savedRevision = o.SettingsRevision();
-		g_writer->Queue({o.Preferences(), o.LastRoom()});
+		g_writer->Queue({o.Preferences(), o.LastRoom(), o.HostedRooms()});
 	}
 	const std::string error = g_writer->GetStatus().error;
 	if (error != g_saveError) {
@@ -313,6 +314,8 @@ void PumpLocked(const native::Inputs& in, const LobbyFacts& lobbyFacts) {
 	// A room the host listed (Create's Public): the bridge's `!public` words, once per transition, per room (Online keys
 	// this on the room epoch so a re-created public room re-lists; the old function-local static went stale across rooms).
 	if (std::optional<std::string> pub = room.TakePublicListing(in)) NetPublic(*pub);
+	// B165: a public room that could not be joined: the list again, so the dead entry goes.
+	if (room.TakeListRefresh()) NetListRooms();
 }
 
 } // namespace

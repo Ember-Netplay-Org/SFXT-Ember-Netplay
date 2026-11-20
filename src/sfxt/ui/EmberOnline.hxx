@@ -119,8 +119,16 @@ public:
 	const sf4e::netplay::PlayerPreferences& Preferences() const { return preferences_; }
 	void SetPreferences(const sf4e::netplay::PlayerPreferences& preferences) { preferences_ = preferences; }
 	// The last room code joined (Join, a public room), which Join offers again; SetLastRoom is the saved one at start.
+	// B165: forgotten once it is dead: its join found nobody (HostUnreachable), no such code (UnknownCode, NotACode),
+	// or its room closed for this guest (the host left), so Join never offers a code that cannot work.
 	const std::string& LastRoom() const { return lastCode_; }
 	void SetLastRoom(std::string code) { lastCode_ = std::move(code); }
+	// B165: the codes this PC hosted lately (native::Room::Hosted), saved with the settings; Join warns about them.
+	const std::vector<std::string>& HostedRooms() const { return lifecycle_.Hosted(); }
+	void SetHostedRooms(std::vector<std::string> codes) { lifecycle_.SetHosted(std::move(codes)); }
+	// B165: a room picked from the public list could not be joined (its code is dead): RoomLink fetches the list again.
+	// True once per such failure.
+	bool TakeListRefresh() { return std::exchange(listRefresh_, false); }
 	// One more each time the shell changed the settings or the last room, for the sidecar's save (EmberSettings.hxx).
 	std::uint64_t SettingsRevision() const { return settingsRevision_; }
 	// Why the last save failed (empty once one is written): the shell's Settings say they were not saved.
@@ -155,6 +163,10 @@ private:
 	sf4e::ui::ShellView view_;
 	sf4e::netplay::PlayerPreferences preferences_;
 	std::string lastCode_, settingsError_;
+	// B165: the code of the join under way until it is seated or fails (Pump), and whether it came from the public list.
+	std::string joining_;
+	bool joinFromList_ = false, listRefresh_ = false;
+	void JoinEnded(bool dead);
 	std::uint64_t settingsRevision_ = 0;
 	// Join offers the last room once each time its screen opens (ShellView::pendingJoinLink, not joined by itself).
 	bool joinOffered_ = false;

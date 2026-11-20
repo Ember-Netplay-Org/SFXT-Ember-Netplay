@@ -1678,7 +1678,10 @@ tournament bindings and terminal receipts, with no 2v2. The glue maps one onto t
 #### SETTINGS: Ember UI settings on disk, the delay row on DELAY, the last room, no save yet (2026-11-10)
 
 - **File.** `<data dir>\ember-settings.json` (I11 `SFXT_DATA_DIR`, `%APPDATA%\sfxt` by default: one per Windows user),
-  `{"version": 1, "player": {...}, "lastRoom": "<code>"}`. `player` is SF4 Ember's `PlayerPreferences` under SF4
+  `{"version": 1, "player": {...}, "lastRoom": "<code>", "hostedRooms": ["<code>", ...]}` (B165, Beta 14:
+  `hostedRooms` is optional, the last 4 codes this PC hosted, which Join warns about once; `lastRoom` is dropped once
+  its join found nobody or no such code, or its room closed for this guest, so Join offers no dead code; a public room
+  that could not be joined fetches the list again; the version stays 1, Beta 13 ignores the new key). `player` is SF4 Ember's `PlayerPreferences` under SF4
   Ember's own keys, written and read with SF4 Ember's helpers from the submodule (`netplay/*Json.hxx`,
   `RoomPreferences.hxx`, `ButtonLayoutJson.hxx`, `ControllerMappings.hxx`, `InputDelayPreference.hxx`): the display
   name, the input delay (Auto or frames, Auto's style), Create's Public and room defaults, the controller interface's

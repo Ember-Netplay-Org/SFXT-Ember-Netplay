@@ -617,6 +617,53 @@ void PublicListReSentAfterRecreate() {
 	CHECK(!online.TakePublicListing(seated).has_value());
 }
 
+// B165: Join never offers a dead code (nobody answered, or its room closed for this guest), warns once about a room
+// this PC hosted, and a public pick that cannot be joined fetches the list again.
+void DeadCodes() {
+	using Kind = ui::NativeAction::Kind;
+	Online online;
+	Inputs home = Bridge(-1, {});
+	home.rooms = {{"5VEPMZT8HFVW", "Akira", kVersion, 1, 4}};
+	// A pick from the list (typed differently) whose host never answers: forgotten, the list once more.
+	CHECK(online.Lifecycle({Kind::Join, "5vep-mzt8-hfvw"}, home).kind == Effect::Kind::Join);
+	CHECK_EQ(online.LastRoom(), std::string("5vep-mzt8-hfvw"));
+	Inputs failed = home;
+	failed.netStatus = native::NetFaultWords(native::NetFault::HostUnreachable);
+	failed.netFault = native::NetFaultOf(failed.netStatus);
+	online.Pump(10, failed);
+	CHECK(online.LastRoom().empty());
+	CHECK(online.TakeListRefresh() && !online.TakeListRefresh());
+	CHECK(online.Lifecycle({Kind::Leave}, failed).kind == Effect::Kind::Leave);
+	// A typed code that is seated stays offered (and asks for no list) until its host leaves.
+	CHECK(online.Lifecycle({Kind::Join, "QW3R7Y9P0ZXC"}, home).kind == Effect::Kind::Join);
+	Inputs seated = Bridge(1, {"Akira", "FRaccie"});
+	online.Pump(20, seated);
+	online.TakeEvents();
+	CHECK_EQ(online.LastRoom(), std::string("QW3R7Y9P0ZXC"));
+	CHECK(!online.TakeListRefresh());
+	seated.members[0].up = 0;
+	online.Pump(30, seated);
+	online.TakeEvents();
+	CHECK(online.LastRoom().empty() && !online.ClosedWhy().empty());
+	CHECK(online.Lifecycle({Kind::Leave}, seated).kind == Effect::Kind::Leave);
+	// This PC hosts a room with a code; later a Join of that code warns once, the next Join goes ahead.
+	CHECK(online.Lifecycle({Kind::Host}, home).kind == Effect::Kind::Host);
+	Inputs hosting = Bridge(0, {"FRaccie"});
+	hosting.ticket = "R6Q4-NSP0-RYZN";
+	online.Pump(40, hosting);
+	CHECK(online.HostedRooms() == std::vector<std::string>{"R6Q4-NSP0-RYZN"});
+	CHECK(online.Lifecycle({Kind::Leave}, hosting).kind == Effect::Kind::Leave);
+	CHECK(online.Lifecycle({Kind::Join, "r6q4nsp0ryzn"}, home).kind == Effect::Kind::None);
+	CHECK_EQ(online.NativeView(home).status, std::string(native::kOwnRoomNotice));
+	CHECK(online.Lifecycle({Kind::Join, "r6q4nsp0ryzn"}, home).kind == Effect::Kind::Join);
+	CHECK(online.Lifecycle({Kind::Leave}, home).kind == Effect::Kind::Leave);
+	// Saved and loaded with the settings; the newest kHostedKept only.
+	Online later;
+	later.SetHostedRooms({"A1", "B2", "C3", "D4", "E5"});
+	CHECK(later.HostedRooms() == (std::vector<std::string>{"B2", "C3", "D4", "E5"}));
+	CHECK(later.Lifecycle({Kind::Join, "e5"}, home).kind == Effect::Kind::None);
+}
+
 void SettingsAndOtherAsks() {
 	Online online;
 	Inputs home = Bridge(-1, {});
@@ -766,6 +813,7 @@ int main() {	RulesBothWays();
 	HostModeTwoVersusTwo();
 	PublicJoinAndCreate();
 	PublicListReSentAfterRecreate();
+	DeadCodes();
 	SettingsAndOtherAsks();
 	CursorOverEmberScreens();
 	OneEmberScreen();

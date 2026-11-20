@@ -72,6 +72,12 @@ struct Effect {
 
 // Ember's bands (LatencyMark.hxx: under 80 ms, under 150 ms, above); none for yourself or a member gone.
 ui::PingBand PingOf(const EmberNetMember& member, bool self);
+// A code as two spellings of it compare: its letters (upper case) and digits only, so "5vep-mzt8-hfvw" (typed) and
+// "5VEPMZT85HFVW" (the public list's) are one code.
+std::string CodeKey(std::string_view code);
+// What Join says, once, for a code this PC hosted (B165: players joined their own closed room and waited 50 s).
+constexpr const char* kOwnRoomNotice =
+	"That is the code of a room this PC hosted, closed now: ask the host for theirs. Join again to try it anyway.";
 
 class Room {
 public:
@@ -79,6 +85,14 @@ public:
 	explicit Room(Origin boot = Origin::None, std::string bootCode = {});
 	ui::NativeRoomView View(const Inputs& in) const;
 	Effect Apply(const ui::NativeAction& action, const Inputs& in);
+	bool Hosting() const { return origin_ == Origin::Host; }
+
+	// B165: the codes this PC hosted lately, newest last (kHostedKept at most; saved with the settings). A Join of one
+	// is refused once with kOwnRoomNotice; the next Join of the same code goes ahead. NoteHosted: true when it is new.
+	static constexpr std::size_t kHostedKept = 4;
+	bool NoteHosted(const std::string& code);
+	const std::vector<std::string>& Hosted() const { return hosted_; }
+	void SetHosted(std::vector<std::string> codes);
 
 private:
 	bool Seated(const Inputs& in) const;
@@ -91,6 +105,8 @@ private:
 	// The seat xlive held when the player left: its link drops a moment after the bridge stops, and until then
 	// EmberNet may still report it.
 	int leftSeat_ = -1, leftGen_ = -1;
+	std::vector<std::string> hosted_;
+	std::string warned_; // the CodeKey kOwnRoomNotice was said for, until another Join
 };
 
 } // namespace sfxt::native
