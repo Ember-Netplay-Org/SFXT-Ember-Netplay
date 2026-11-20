@@ -20,8 +20,9 @@ Both players need the same game files: the Steam version as Steam installs it, o
 The room tells you when the other player's files differ.
 
 Portable folder (an option): with the game folder and Ember's folder side by side, Install-DropIn.ps1 (in the zip)
-puts Ember's xlive.dll in the game folder in place of XLiveLessNess's, and starting SFTK.exe itself then starts Ember.
-PORTABLE.md (in the zip) explains it, and what the game data must be first.
+puts Ember's xlive.dll in the game folder and keeps XLiveLessNess's as xlive.xlln.dll, and starting SFTK.exe itself
+then starts Ember. Uninstalling puts XLiveLessNess back. PORTABLE.md (in the zip) explains it, and what the game data
+must be first.
 
 Antivirus programs can flag unsigned mods. If the game will not start, add an exception for Ember's folder.
 
