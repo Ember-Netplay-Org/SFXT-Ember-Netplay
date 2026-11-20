@@ -390,14 +390,15 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 		return 2;
 	}
 	std::wstring dir = exe.substr(0, exe.find_last_of(L"\\/"));
-	if (sfxt::patch::Inside(dir, self)) {
+	const bool inside = sfxt::patch::Inside(dir, self);
+	if (inside) {
 		const std::wstring text = L"SFxT Ember is inside the game folder (" + std::wstring(self) + L"). Move the SFxT Ember folder out of "
 		                          L"the game folder, to a folder of its own, and start it from there: inside it, the Ember SFxT Patch "
 		                          L"cannot line up the game data (data unknown, DLC locked). The game starts now as it is.";
 		Log(L"left-overs: %s", text.c_str());
 		MessageBoxW(nullptr, text.c_str(), L"SFxT Ember", MB_ICONWARNING | MB_OK);
 	}
-	if (!sfxt::patch::Inside(self, dir)) MoveLeftOvers(dir);
+	if (!inside && !sfxt::patch::Inside(self, dir)) MoveLeftOvers(dir); // "starts as it is": nothing moves then
 	char built[MAX_PATH];
 	strcpy_s(built, dll);
 	strcat_s(built, "SfxtSidecar.dll");
