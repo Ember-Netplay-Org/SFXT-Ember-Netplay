@@ -116,7 +116,8 @@ unsigned long long HashFile(const char* path) {
 // listed build runs the same 2013 gameplay code (docs/design/patch/VERSIONS.md). Then ";voice=jpn" or ";voice=other":
 // the voice language is part of the sim (net/VoiceLanguage.hxx), so peers with different voices are refused too. Last
 // ";sim=voices" or ";sim=stock": whether this build runs the voices in the sim (VoicesInSim: Community, not yet Steam),
-// so the two builds, whose sims now differ, are refused as different game builds.
+// so the two builds, whose sims now differ, are refused as different game builds; ";sim=unpatched" for a Community
+// game whose voice human test did not patch (VoicePatchFailed), whose sim is neither.
 std::string VoicePart(const std::wstring& game) {
 	char cfg[4] = {};
 	bool haveCfg = false;
@@ -145,7 +146,7 @@ const std::string& Fingerprint() {
 		if (wchar_t* slash = wcsrchr(sidecar, L'\\')) slash[1] = 0;
 		const std::wstring game = patch::GameFolder();
 		std::string out = patch::DataFingerprint(std::wstring(sidecar) + L"patch\\manifest.json", game);
-		const std::string sim = VoicesInSim() ? ";sim=voices" : ";sim=stock";
+		const std::string sim = VoicesInSim() ? ";sim=voices" : VoicePatchFailed() ? ";sim=unpatched" : ";sim=stock";
 		if (!out.empty()) return out + VoicePart(game) + sim;
 		for (const char* file : {"const.lua", "const00.lua", "arcade_const.lua"}) { // fopen is hooked too: the overlay's when served
 			char part[64];
@@ -176,12 +177,15 @@ std::string Mismatch(const std::string& theirs) {
 	if (theirs.empty() || theirs == Fingerprint()) return {};
 	if (theirs.rfind("protocol-", 0) == 0) return "Different Ember version: update both";
 	std::string files;
-	bool voices = false, builds = false;
+	bool voices = false, builds = false, unpatched = false;
 	std::istringstream mine(Fingerprint()), other(theirs);
 	for (std::string a, b; std::getline(mine, a, ';') && std::getline(other, b, ';');)
 		if (a != b && a.rfind("voice=", 0) == 0) voices = true;
-		else if (a != b && a.rfind("sim=", 0) == 0) builds = true;
-		else if (a != b) files += (files.empty() ? "" : ", ") + a.substr(0, a.find('='));
+		else if (a != b && a.rfind("sim=", 0) == 0) {
+			builds = true;
+			unpatched = a == "sim=unpatched" || b == "sim=unpatched";
+		} else if (a != b) files += (files.empty() ? "" : ", ") + a.substr(0, a.find('='));
+	if (unpatched) return "Ember's voice patch failed in one game (its sfxt.log says so): restart that game";
 	if (builds) return "Different game build (Steam / Community): play on the same one";
 	if (voices && files.empty()) return "Different voice language (Japanese or not): set the same in both games";
 	if (voices) files += ", voice language";

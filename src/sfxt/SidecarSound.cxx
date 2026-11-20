@@ -370,6 +370,8 @@ bool g_voiceHumanPatched; // AttachSounds: PatchVoiceHumanTest took (DllMain, be
 
 bool VoicesInSim() { return g_voiceHumanPatched && g_cueSheets; }
 
+bool VoicePatchFailed() { return g_cueSheets && !g_voiceHumanPatched; }
+
 void ResetSounds() {
 	LogSoundTally("the last battle");
 	g_sounds.Reset();
