@@ -301,7 +301,7 @@ void JoinByCodeAndAsk() {
 	const auto& v = online.View(in);
 	CHECK(v.session.room == np::RoomState::Joined && !v.session.isHost);
 	CHECK_EQ(v.room.tables[0].p2, E::MemberId(2));
-	CHECK_EQ(v.invitation, std::string("QW3R7Y9P0ZXC"));
+	CHECK_EQ(v.invitation, std::string("QW3R-7Y9P-0ZXC")); // the joined code as the board shows it
 	// Ready, then the host's table rules: 2v2 and first to 3.
 	ShellAction ready = Command(np::CommandKind::Ready);
 	ready.selectedDelay = 3;

@@ -76,6 +76,9 @@ ui::PingBand PingOf(const EmberNetMember& member, bool self);
 // A code as two spellings of it compare: its letters (upper case) and digits only, so "5vep-mzt8-hfvw" (typed) and
 // "5VEPMZT85HFVW" (the public list's) are one code.
 std::string CodeKey(std::string_view code);
+// A short code as the board shows it: XXXX-XXXX-XXXX from any spelling of it (the public list's has no dashes); any
+// other text (a ticket) as it is.
+std::string ShownCode(std::string_view code);
 // What Join says, once, for a code this PC hosted (B165: players joined their own closed room and waited 50 s).
 constexpr const char* kOwnRoomNotice =
 	"That is the code of a room this PC hosted, closed now: ask the host for theirs. Join again to try it anyway.";
