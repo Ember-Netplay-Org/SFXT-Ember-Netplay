@@ -168,6 +168,7 @@ stdout: LINK <L> · TICKET <node-id>[@<ip:port>,...] · CODE <c> · CODE-ERROR <
         STATS sent <n> dropped <n> delayed_ms_mean <x> (at exit; probes are not counted)
 stdin:  !public <version> <name> · !private · !impair <cfg> · close = leave
 ```
+B165 (Beta 14): a native host lists its room only while its endpoint has a home relay (`quic_link::home_relay`: a relay it is connected to), so the list never offers a host that no guest off its LAN can reach; it logs `home relay: <url>|none` on stderr at its first look (once a second, with the Lister's tick) and on every change, and a relay lost while listed unlists it (`UNLISTED`) until one is back.
 PUBLIC-ROOMS (2026-11-16): a native host announces `rooms::LISTED_CAPACITY` = 4 seats to the list service, not
 `MAX_MEMBERS` (6): the deployed `sfxt-rooms` accepts `capacity` 2..=4 (`validate`), answered every native announce of
 6 with 400, and `post_room` reported nothing, so no native room was ever listed (the legacy bridge announced 4, which is
