@@ -4725,9 +4725,6 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
 	instance::DisableRenderingThread();
 	if (const OnlineBuild* online = FindOnlineBuild(g_build->name)) instance::Apply(*online);
 	else Log("sidecar: no online addresses for the %s build; multi-instance and save xuid left as they are", g_build->name);
-	// The data fingerprint reads every gameplay file once: off the render thread (the room screen asks for it),
-	// through the file hooks now attached. It runs once DllMain has returned.
-	CloseHandle(CreateThread(nullptr, 0, [](void*) -> DWORD { return WarmRoomVersion(), 0; }, nullptr, 0, nullptr));
 	// Both are no-ops outside a resim, so they go in at boot: a DetourAttach suspends the threads, which mid-match is a hitch.
 	PatchEffectTick();
 	PatchDecorResim();
@@ -4767,6 +4764,10 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
 		if (g_create9) DetourAttach(reinterpret_cast<PVOID*>(&g_create9), reinterpret_cast<PVOID>(Create9Hook));
 	}
 	LONG error = DetourTransactionCommit();
+	// The data fingerprint reads every gameplay file once: off the render thread (the room screen asks for it), through
+	// the file hooks attached above. Started after AttachSounds, whose results (VoicesInSim) it hashes, whatever the
+	// commit gave; it runs once DllMain has returned.
+	CloseHandle(CreateThread(nullptr, 0, [](void*) -> DWORD { return WarmRoomVersion(), 0; }, nullptr, 0, nullptr));
 	Log("sidecar loaded: image %p, stress %d, overlay %s, hook %s", GetModuleHandleW(nullptr), g_stress, g_create9 ? "on" : "off",
 	    error ? "FAILED" : "ok");
 	return TRUE;
