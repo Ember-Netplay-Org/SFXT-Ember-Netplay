@@ -303,26 +303,13 @@ template <class F> void ForEachExtra(System& system, F&& f) {
 		BYTE*& action = g_actionComponents[object];
 		if (!action) {
 			void* component[2] = {};
-			// ponytail: keeps one reference per fighter until the battle ends.
 			reinterpret_cast<void*(__stdcall*)(void**, void*)>(Rebase(g_build->actionComponent))(component, object);
-			action = static_cast<BYTE*>(component[0]);
+			action = SharedObject(component); // the raw pointer, the reference given back (SidecarSound.hxx)
 		}
 		if (action) f(action + kMotionBegin, kMotionEnd - kMotionBegin, ExtraKind::Motion);
-		static const uintptr_t voiceComponentOf = [] {
-			const OnlineBuild* online = FindOnlineBuild(g_build->name);
-			return online && online->voiceComponent ? Rebase(online->voiceComponent) : 0;
-		}();
-		if (voiceComponentOf) {
-			BYTE*& voice = g_voiceComponents[object];
-			if (!voice) {
-				void* component[2] = {};
-				void* fighter[2] = {object, nullptr}; // 0x4FC680 reads only the object of the shared_ptr it is given
-				// ponytail: keeps one reference per fighter until the battle ends, as the ActionComponent above.
-				reinterpret_cast<void*(__stdcall*)(void**, void**)>(voiceComponentOf)(component, fighter);
-				voice = static_cast<BYTE*>(component[0]);
-			}
-			if (voice) f(voice + kVoiceHandle, kVoiceStateEnd - kVoiceHandle);
-		}
+		BYTE*& voice = g_voiceComponents[object];
+		if (!voice) voice = VoiceComponentOf(object);
+		if (voice) f(voice + kVoiceHandle, kVoiceStateEnd - kVoiceHandle);
 	});
 }
 
