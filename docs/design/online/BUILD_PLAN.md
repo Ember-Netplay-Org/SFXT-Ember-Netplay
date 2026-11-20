@@ -1893,6 +1893,9 @@ the game's folder nor the launcher's; the game's own xlive.dll`.
   `docs/guides/PORTABLE.md`, README; tests `tests/xlive/dropin.cmake`, `dropin_test.cxx`, `dropin_start_test.cxx`,
   `probe/probe_dropin_game.cxx`, `probe/probe_sidecar.cxx`, `probe/probe_sidecar_dep.cxx`,
   `tests/portable/install_dropin_test.ps1`.
+  B163 (hotfix): the launcher moves Ember's files left in a game folder away (`src/sfxt/LeftOvers.hxx`,
+  `cmake/sfxt_34_left_overs.cmake`, which also builds `DropInCore.cxx` into the launcher to read a drop-in's
+  `ember.ini`; tests `tests/launcher/left_overs.cmake`, `left_overs_test.cxx`).
 - **Tests.** `SfxtXliveDropIn` (unit): ember.ini (BOM, comments, sections, quotes, casing, UTF-8, notes for what it
   does not understand), EmberDir resolution, sfxt.env, the environment plan and its precedence, the JMP bytes, the
   patch and its restore on a function of the test, the import check. `SfxtXliveDropInStart` (unit): the build's

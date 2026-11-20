@@ -17,8 +17,9 @@ Two mistakes to avoid:
 - Never put Ember inside the game folder. There the game data cannot be lined up (data shows unknown, DLC stays
   locked). The launcher tells you when it runs from there: move Ember's folder out and start it again.
 - Remove an older Ember from the game folder (its xlive.dll, ember.ini, SfxtSidecar.dll, sfxt-bridge.exe, ...;
-  a portable drop-in, below, keeps its xlive.dll and ember.ini). Started, an old copy cannot join the current rooms. The launcher moves Ember's files it finds there into
-  ember-old-<date> in the game folder; delete that folder once the game runs.
+  a portable drop-in, below, keeps its xlive.dll and ember.ini). Started, an old copy cannot join the current
+  rooms. The launcher moves Ember's files it finds there into ember-old-<date and time> in the game folder;
+  delete that folder once the game runs.
 
 Updating: install the new version over the old one, the same way (the new setup.exe, or the new zip extracted over
 your Ember folder), or let the launcher that installed Ember update it. Never copy a new version into the game folder.
