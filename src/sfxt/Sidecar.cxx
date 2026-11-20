@@ -303,10 +303,13 @@ template <class F> void ForEachExtra(System& system, F&& f) {
 		BYTE*& action = g_actionComponents[object];
 		if (!action) {
 			void* component[2] = {};
-			// Kept on purpose (Beta 14): releasing it lets the ActionComponent die at battle exit while the motion memento
-			// raw-copies its +0x5C0..+0xEB0 track shared_ptrs (B14 crash SFTK+0x84740, a weak release on a freed control
-			// block in CommandSequencer::Detail's dtor 0x4846F0). Re-land the release only with a per-element restore of
-			// those tracks or proof that they never change in a battle. The voice component's reference below likewise.
+			// The getter's reference is never released: one leak per fighter per battle, on purpose (Beta 14). The real
+			// hazard is the motion memento's raw restore of +0x5C0..+0xEB0, which holds the ActionComponent's 80 track
+			// shared_ptrs (released by 0x479790): if a track changes during a battle, a restore puts back a pointer whose
+			// count was not taken. The kept reference only keeps the component alive past battle exit, which hid that;
+			// releasing it crashed (B14, SFTK+0x84740, a weak release on a freed control block in CommandSequencer::Detail's
+			// dtor 0x4846F0). Re-land the release only with a per-element restore of the tracks, or a lab proof that they
+			// never change (a read-only check, off by default, kept out of the desync hash).
 			reinterpret_cast<void*(__stdcall*)(void**, void*)>(Rebase(g_build->actionComponent))(component, object);
 			action = static_cast<BYTE*>(component[0]);
 		}
@@ -320,7 +323,8 @@ template <class F> void ForEachExtra(System& system, F&& f) {
 			if (!voice) {
 				void* component[2] = {};
 				void* fighter[2] = {object, nullptr}; // 0x4FC680 reads only the object of the shared_ptr it is given
-				// ponytail: keeps one reference per fighter until the battle ends, as the ActionComponent above.
+				// Never released either (one leak per fighter per battle), out of caution only: no hazard is known for the
+				// voice component's few bytes; it follows the ActionComponent above until that one is settled.
 				reinterpret_cast<void*(__stdcall*)(void**, void**)>(voiceComponentOf)(component, fighter);
 				voice = static_cast<BYTE*>(component[0]);
 			}
