@@ -336,12 +336,12 @@ void MoveLeftOvers(const std::wstring& game) {
 	bool sharedKept = false; // a shared-name DLL stayed: so does the sidecar that marks it Ember's
 	auto keep = [&](const std::wstring& name, const std::wstring& why) {
 		Log(L"left-overs: Ember's %s stays in the game folder (%s)", name.c_str(), why.c_str());
-		kept += L"\n    " + name;
+		kept += L"\n    " + name + L" (" + why + L")";
 		sharedKept |= lo::IsShared(name);
 	};
 	auto move = [&](const std::wstring& name) {
 		const DWORD why = error ? error : MoveFileExW((game + L"\\" + name).c_str(), (backup + L"\\" + name).c_str(), 0) ? 0 : GetLastError();
-		if (why) return keep(name, L"not moved to " + backup + L", error " + std::to_wstring(why));
+		if (why) return keep(name, L"error " + std::to_wstring(why));
 		Log(L"left-overs: Ember's %s moved from the game folder to %s", name.c_str(), backup.c_str());
 		moved += L"\n    " + name;
 	};
@@ -350,6 +350,7 @@ void MoveLeftOvers(const std::wstring& game) {
 		if (sharedKept) keep(name, L"kept, as a DLL it ships with could not be moved");
 		else move(name);
 	}
+	if (moved.empty()) RemoveDirectoryW(backup.c_str()); // nothing went in (an older one of the same second keeps its files)
 	std::wstring text = L"The game folder had files of an older SFxT Ember (" + game + L"). Started, they run the old version, which "
 	                    L"cannot join the current rooms.";
 	if (!moved.empty()) text += L"\n\nMoved to " + backup + L":" + moved;
