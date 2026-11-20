@@ -161,7 +161,7 @@ sfxt-bridge hub  --link <L> [--impair <cfg>] [--seed <n>]
 sfxt-bridge host --base <B> [--local] [--impair <cfg>] [--seed <n>]
 sfxt-bridge join <ticket|code> --base <B> [--local] [--impair <cfg>] [--seed <n>]
 sfxt-bridge host <udp_port> | join <t> <udp_port> | list          (legacy, unchanged)
-stdout: LINK <L> · TICKET <node-id>[@<ip:port>,...] · CODE <c> · CODE-ERROR <r> · FULL ·
+stdout: LINK <L> · TICKET <node-id>[@<ip:port>,...] · CODE <c> · CODE-ERROR <r> · JOIN-ERROR unreachable · FULL ·
         SEAT <s> <g> · MEMBER <s> up <name> · MEMBER <s> down · RTT <s> <ms> (host/join, once a second per member
         measured: I3 PROBE) · PUBLIC <version> <name> · PRIVATE (the host took that stdin command; PUBLIC-ROOMS,
         2026-11-16) · LISTED <players>/<capacity> · UNLISTED (the list service has the room / stopped having it) ·
@@ -185,6 +185,8 @@ unreachable service (8 s client timeout) stalls the host's stdin handling for th
 
 The ticket's addresses (PATH, 2026-11-09): with `--local` the bound 127.0.0.1 sockets; otherwise the host's loopback and private interface addresses (10/8, 172.16/12, 192.168/16, fc00::/7), at most 8 (the sidecar's 511-character buffer), never a public one. Their order (TICKET, 2026-11-09): the IPv4 then the IPv6 addresses of real interfaces, the one holding the default route first, then those of virtual adapters (WSL, Hyper-V, VMware, VirtualBox, Docker switches without the default route; tunnels and VPNs even with it) and loopback, IPv4 first; past 8, the virtual ones are what falls off. A short code stores the same ticket, renewed with the addresses of the moment. A guest dials them and runs Iroh's address lookup as well (the relay), so a ticket from another network costs nothing.
 
+`JOIN-ERROR unreachable` (B165, Beta 14): a guest whose dials all went unanswered for `CONNECT_TIMEOUT` (50 s) prints it, then exits with 1. A closed room and an offline or cut-off host look the same from the guest. The sidecar reads it as `NetFault::HostUnreachable` ("the room is closed or its host went offline: ask for a fresh code") and does not report the exit. A guest bridge that ends before `LINK` without CODE-ERROR, JOIN-ERROR or a port clash is `NetFault::BridgeStopped`, not an old bridge (a guest prints LINK only once it reached its host); a host's silent end before LINK stays `OldBridge`.
+
 `CODE-ERROR <r>` (TICKET, 2026-11-09): `short_busy` (the service answered 429 or 503: too many live codes, 16, or requests from this network address), `short_unavailable` (no usable answer), `short_unknown` (a guest's code has no record), `malformed`. A host prints it at most once and keeps storing (after 20 s, doubling to 5 min, or the service's `Retry-After`), then prints `CODE <c>` when a store succeeds; meanwhile it is shared by its ticket. A guest asks 3 times while the service is busy or unreachable, then prints it and exits. What happened (the HTTP status, or why it could not connect) goes to stderr as `room code: ...`.
 
 Bridge stderr (not parsed by the e2e verdict, read by people): `connected: <relay <url>|direct <ip:port>>, max_datagram_size <m>, rtt <r> ms` at connect (`guest connected: ...` on the host), then one `path to <peer>: <old> -> <relay <url>|direct <ip:port>>, rtt <n> ms (paths: <relay <url>|direct <ip:port>> <ms> ms, ...)` for every change of the path a connection sends on (the selected one starred), and `path to <peer>: opened|closed direct <ip:port>` as direct paths come and go (`quic_link::watch_paths`).
@@ -194,7 +196,7 @@ Bridge stderr, read by the sidecar (CR, 2026-11-10; the sidecar merges the bridg
 or any task, once its minidump and note are in the reports' pending folder (`SFXT_REPORTS_PENDING`, else
 `<data dir>\reports\pending`; `-` when no dump could be written); the default hook's own lines follow. The sidecar sends
 that dump to Bugsink. `SFXT_CRASH_TEST=bridge-panic|bridge-exit` (I11) makes the bridge panic, or exit with 3, as it
-starts. A non-zero exit the sidecar did not ask for (not after `CODE-ERROR` or a panic) is reported too.
+starts. A non-zero exit the sidecar did not ask for (not after `CODE-ERROR`, `JOIN-ERROR` or a panic) is reported too.
 
 ### I6. EmberNet C API, exported by Ember's xlive.dll (header `src/xlive/include/EmberNet.h`)
 

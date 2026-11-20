@@ -51,8 +51,8 @@ constexpr bool IsPrefixOf(std::string_view a, std::string_view b) {
 	return a.size() <= b.size() && b.substr(0, a.size()) == a;
 }
 constexpr bool NetFaultWordsAreUnambiguous() {
-	constexpr NetFault kFaults[] = {NetFault::NoBridge, NetFault::OldBridge, NetFault::BridgePortBusy, NetFault::UnknownCode,
-	                                NetFault::NotACode, NetFault::CodeBusy, NetFault::CodeUnreachable};
+	constexpr NetFault kFaults[] = {NetFault::NoBridge, NetFault::OldBridge, NetFault::BridgePortBusy, NetFault::UnknownCode, NetFault::NotACode,
+	                                NetFault::CodeBusy, NetFault::CodeUnreachable, NetFault::HostUnreachable, NetFault::BridgeStopped};
 	for (NetFault a : kFaults) {
 		const std::string_view wa = NetFaultWords(a);
 		if (wa.empty()) return false; // an empty words string would match every status
@@ -74,7 +74,7 @@ ui::PingBand PingOf(const EmberNetMember& member, bool self) {
 
 NetFault NetFaultOf(std::string_view status) {
 	for (NetFault fault : {NetFault::NoBridge, NetFault::OldBridge, NetFault::BridgePortBusy, NetFault::UnknownCode, NetFault::NotACode,
-	                       NetFault::CodeBusy, NetFault::CodeUnreachable})
+	                       NetFault::CodeBusy, NetFault::CodeUnreachable, NetFault::HostUnreachable, NetFault::BridgeStopped})
 		if (status.rfind(NetFaultWords(fault), 0) == 0) return fault;
 	return NetFault::None;
 }

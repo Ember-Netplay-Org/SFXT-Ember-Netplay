@@ -23,7 +23,12 @@ enum class Origin { None, Host, Join, Hub };
 // SFXT-SHELL: the failures NetStatus can say, by name, so the screens tell them apart without matching its prose. The
 // sidecar says each in NetFaultWords' words (Sidecar.cxx: SpawnBridge, the bridge's reader, CodeErrorText's joiner
 // lines), and NetFaultOf reads a status back: a status that starts with a fault's words is that fault.
-enum class NetFault { None, NoBridge, OldBridge, BridgePortBusy, UnknownCode, NotACode, CodeBusy, CodeUnreachable };
+// HostUnreachable: the guest's bridge dialled the whole window and nobody answered (its `JOIN-ERROR unreachable`, I5).
+// BridgeStopped: a guest's bridge ended before it reached the room without saying why (a guest prints LINK only once
+// it reached the host, so that is not an old bridge; a host's silent end before LINK is OldBridge).
+enum class NetFault {
+	None, NoBridge, OldBridge, BridgePortBusy, UnknownCode, NotACode, CodeBusy, CodeUnreachable, HostUnreachable, BridgeStopped
+};
 constexpr const char* NetFaultWords(NetFault fault) {
 	switch (fault) {
 	case NetFault::None: break;
@@ -34,6 +39,8 @@ constexpr const char* NetFaultWords(NetFault fault) {
 	case NetFault::NotACode: return "that is not a room code";
 	case NetFault::CodeBusy: return "the room code service is busy, try again in a minute";
 	case NetFault::CodeUnreachable: return "the room code service cannot be reached";
+	case NetFault::HostUnreachable: return "the room is closed or its host went offline: ask for a fresh code";
+	case NetFault::BridgeStopped: return "the netplay bridge stopped before it reached the room";
 	}
 	return "";
 }
