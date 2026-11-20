@@ -323,8 +323,8 @@ void MoveLeftOvers(const std::wstring& game) {
 		dropIn = !ember.empty() && !sfxt::patch::Inside(game, ember) && Exists(ember + L"\\" + lo::kSidecar);
 		if (dropIn) Log(L"left-overs: ember.ini names %s (the portable drop-in start): its xlive.dll and ember.ini stay", ember.c_str());
 	}
-	const std::vector<std::wstring> names = lo::ToMove(files, dropIn);
-	if (names.empty()) return;
+	const lo::Moves moves = lo::ToMove(files, dropIn);
+	if (moves.files.empty() && moves.sidecars.empty()) return;
 	SYSTEMTIME t;
 	GetLocalTime(&t);
 	wchar_t folder[48];
@@ -333,11 +333,22 @@ void MoveLeftOvers(const std::wstring& game) {
 	DWORD error = CreateDirectoryW(backup.c_str(), nullptr) ? 0 : GetLastError();
 	if (error == ERROR_ALREADY_EXISTS) error = 0;
 	std::wstring moved, kept;
-	for (const std::wstring& name : names) {
+	bool sharedKept = false; // a shared-name DLL stayed: so does the sidecar that marks it Ember's
+	auto keep = [&](const std::wstring& name, const std::wstring& why) {
+		Log(L"left-overs: Ember's %s stays in the game folder (%s)", name.c_str(), why.c_str());
+		kept += L"\n    " + name;
+		sharedKept |= lo::IsShared(name);
+	};
+	auto move = [&](const std::wstring& name) {
 		const DWORD why = error ? error : MoveFileExW((game + L"\\" + name).c_str(), (backup + L"\\" + name).c_str(), 0) ? 0 : GetLastError();
-		if (why) Log(L"left-overs: Ember's %s in the game folder could not be moved to %s (error %lu)", name.c_str(), backup.c_str(), why);
-		else Log(L"left-overs: Ember's %s moved from the game folder to %s", name.c_str(), backup.c_str());
-		(why ? kept : moved) += L"\n    " + name;
+		if (why) return keep(name, L"not moved to " + backup + L", error " + std::to_wstring(why));
+		Log(L"left-overs: Ember's %s moved from the game folder to %s", name.c_str(), backup.c_str());
+		moved += L"\n    " + name;
+	};
+	for (const std::wstring& name : moves.files) move(name);
+	for (const std::wstring& name : moves.sidecars) {
+		if (sharedKept) keep(name, L"kept, as a DLL it ships with could not be moved");
+		else move(name);
 	}
 	std::wstring text = L"The game folder had files of an older SFxT Ember (" + game + L"). Started, they run the old version, which "
 	                    L"cannot join the current rooms.";

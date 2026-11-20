@@ -24,6 +24,7 @@ constexpr const wchar_t* kProduct = L"SFxT Ember"; // the ProductName of Ember's
 constexpr const wchar_t* kXlive = L"xlive.dll";
 constexpr const wchar_t* kIni = L"ember.ini";
 constexpr const wchar_t* kSidecar = L"SfxtSidecar.dll";
+constexpr const wchar_t* kSidecarCopy = L"SfxtSidecar.run.dll"; // the launcher's injected copy
 
 // Names no one but Ember uses (every release's launcher, sidecar and its injected copy, bridge and patch tool, sfxt.env).
 // Not sfxt_xlive_compat.dll: that offline stub is a third party's, and an install's own xlive.dll may need it.
@@ -54,18 +55,37 @@ inline bool IsEmber(const File& f) {
 	return f.product == kProduct || OneOf(f.name, kEmberNames);
 }
 
+// A name other software uses too: Ember's only beside Ember's sidecar.
+inline bool IsShared(const std::wstring& name) { return OneOf(name, kShippedNames); }
+
+// Ember's sidecar, which makes the shared names beside it Ember's: SfxtSidecar.dll, or its injected copy with Ember's
+// version resource.
+inline bool IsSidecar(const File& f) {
+	return (SameName(f.name, kSidecar) && IsEmber(f)) || (SameName(f.name, kSidecarCopy) && f.product == kProduct);
+}
+
+// What to move away, in order: `files` first, then `sidecars`, and those only when every shared name of `files` moved
+// (a sidecar left behind keeps the DLLs left beside it Ember's for the next start).
+struct Moves {
+	std::vector<std::wstring> files;
+	std::vector<std::wstring> sidecars;
+};
+
 // The files of `files` (the game folder's root) to move away. `dropIn`: ember.ini there names an Ember folder outside the
 // game folder (the portable drop-in start, PORTABLE.md), whose xlive.dll and ember.ini stay where they are.
-inline std::vector<std::wstring> ToMove(const std::vector<File>& files, bool dropIn) {
+inline Moves ToMove(const std::vector<File>& files, bool dropIn) {
 	bool sidecar = false;
-	for (const File& f : files) sidecar |= SameName(f.name, kSidecar) && IsEmber(f);
-	std::vector<std::wstring> out;
+	for (const File& f : files) sidecar |= IsSidecar(f);
+	Moves out;
 	for (const File& f : files) {
 		bool move;
+		// ember.ini goes with the rest (even beside XLiveLessNess's xlive.dll): read by no one but an Ember xlive.dll,
+		// it would make the next drop-in installed there point at the old folder.
 		if (SameName(f.name, kIni)) move = !dropIn;
 		else if (SameName(f.name, kXlive)) move = !dropIn && IsEmber(f);
-		else move = IsEmber(f) || (sidecar && OneOf(f.name, kShippedNames));
-		if (move) out.push_back(f.name);
+		else move = IsEmber(f) || (sidecar && IsShared(f.name));
+		if (!move) continue;
+		(SameName(f.name, kSidecar) || SameName(f.name, kSidecarCopy) ? out.sidecars : out.files).push_back(f.name);
 	}
 	return out;
 }
