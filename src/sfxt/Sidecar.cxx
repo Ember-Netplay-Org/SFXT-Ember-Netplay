@@ -4524,6 +4524,11 @@ void NetLeave() {
 	// Outside g_onlineLock (EndOnlineNet's hold has ended): the lobby's lock nests only inside it (PumpEmberNet's lines).
 	lobby::RoomLeft();
 }
+void NetEndFailedJoin() {
+	const char* why = g_netStatus;
+	NetLeave();
+	g_netStatus = why;
+}
 void NetJoin(const char* ticket) {
 	strncpy_s(g_ticket, ticket, _TRUNCATE);
 	Winsock();

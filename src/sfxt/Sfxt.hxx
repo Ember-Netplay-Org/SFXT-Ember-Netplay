@@ -146,6 +146,8 @@ void NetHost();
 void NetJoin(const char* ticket);
 // Ends the session and the bridge (the room is left).
 void NetLeave();
+// A join that failed: NetLeave, keeping the status that says why (the Join screen shows it).
+void NetEndFailedJoin();
 // The room is the native one (BUILD_PLAN I5, D15): Ember's xlive.dll is loaded, SFXT_NATIVE_ONLINE allows it and the
 // bridge is on (the F9 menu's Portable). NetHost and NetJoin then start the native bridge and the overlay draws the
 // native room (RoomOverlay DrawNative); otherwise the forced room.

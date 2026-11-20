@@ -282,6 +282,10 @@ void PumpLocked(const native::Inputs& in, const LobbyFacts& lobbyFacts) {
 	room.SetLobbySeats(inLobby);
 	room.SetStatus(lobbyFacts.progress, !lobbyFacts.gaveUp.empty() ? lobbyFacts.gaveUp : g_battleProblem);
 	room.Pump(now, in);
+	if (room.TakeFailedJoin()) {
+		Log("room: the join ended: %s", in.netStatus.c_str());
+		NetEndFailedJoin();
+	}
 	for (const std::string& problem : room.TakeProblems()) reports::Problem("room lobby wait", problem);
 	EmberNetClient& net = EmberNetClient::Get();
 	for (const room::Send& send : room.TakeSends()) net.SendLine(send.to, send.line.c_str());

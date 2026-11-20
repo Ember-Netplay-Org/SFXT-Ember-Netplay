@@ -300,11 +300,17 @@ void Online::Pump(std::uint32_t nowMs, const native::Inputs& in) {
 	}
 	// B165: the code this PC hosts, kept (and saved) so a later Join of it warns.
 	if (lifecycle_.Hosting() && !in.ticket.empty() && lifecycle_.NoteHosted(in.ticket)) Changed();
-	// B165: the join under way ends seated, or with a dead code (nobody answered, no such code).
+	// B165: the join under way ends seated, or with a fault: a dead code (nobody answered, no such code) is forgotten,
+	// and any failed join leaves the room itself (TakeFailedJoin), or it stayed open behind the Join screen's Back.
 	if (!joining_.empty()) {
 		using F = native::NetFault;
 		if (in.seated) JoinEnded(false);
-		else if (in.netFault == F::HostUnreachable || in.netFault == F::UnknownCode || in.netFault == F::NotACode) JoinEnded(true);
+		else if (in.netFault != F::None) {
+			JoinEnded(in.netFault == F::HostUnreachable || in.netFault == F::UnknownCode || in.netFault == F::NotACode);
+			lifecycle_.Apply({ui::NativeAction::Kind::Leave}, in);
+			client_.reset();
+			failedJoin_ = true;
+		}
 	}
 	if (!client_) return;
 	std::vector<room::Peer> peers;
