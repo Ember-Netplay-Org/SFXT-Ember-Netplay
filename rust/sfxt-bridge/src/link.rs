@@ -13,6 +13,7 @@
 use std::fmt;
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
+use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::net::{TcpListener, UdpSocket};
@@ -773,13 +774,41 @@ pub struct LinkServer {
     pub port: u16,
 }
 
+/// How long a busy link port is waited for (B165): a bridge that was just told to leave still holds L for up to
+/// about 1.3 s while it closes (net.rs `finish`), and the next one (a host after this PC's guest, a respawn) binds L
+/// at once. No SO_REUSEADDR: on Windows it would let this bridge take a port in active use, xlive's live link.
+pub const BIND_WAIT: Duration = Duration::from_secs(3);
+const BIND_RETRY: Duration = Duration::from_millis(100);
+
 impl LinkServer {
-    /// Binds 127.0.0.1:port for TCP and UDP. Port 0 picks a free one for both (tests).
+    /// Binds 127.0.0.1:port for TCP and UDP, waiting up to BIND_WAIT while the port is in use. Port 0 picks a free
+    /// one for both (tests).
     pub async fn bind(port: u16) -> io::Result<Self> {
+        Self::bind_within(port, BIND_WAIT).await
+    }
+
+    /// `bind` with its wait for a busy port (tests use a short one).
+    pub async fn bind_within(port: u16, wait: Duration) -> io::Result<Self> {
         if port != 0 {
-            let tcp = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await?;
-            let udp = UdpSocket::bind((Ipv4Addr::LOCALHOST, port)).await?;
-            return Ok(Self { tcp, udp, port });
+            let deadline = tokio::time::Instant::now() + wait;
+            let mut said = false;
+            loop {
+                let error = match TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await {
+                    Ok(tcp) => match UdpSocket::bind((Ipv4Addr::LOCALHOST, port)).await {
+                        Ok(udp) => return Ok(Self { tcp, udp, port }),
+                        Err(e) => e,
+                    },
+                    Err(e) => e,
+                };
+                if error.kind() != io::ErrorKind::AddrInUse || tokio::time::Instant::now() + BIND_RETRY > deadline {
+                    return Err(error);
+                }
+                if !said {
+                    said = true;
+                    eprintln!("sfxt-bridge: link port {port} is in use; waiting up to {} s for it", wait.as_secs());
+                }
+                tokio::time::sleep(BIND_RETRY).await;
+            }
         }
         // A free TCP port may be taken for UDP: try a few.
         let mut last = io::Error::new(io::ErrorKind::AddrInUse, "no free link port");

@@ -1518,7 +1518,9 @@ struct NativeHostRetry {
 	DWORD deadline = 0;    // GetTickCount() by which this spawn must LINK, else we let ReadBridge report it
 	DWORD backoffAt = 0;   // when non-zero, the tick at which the next respawn may start (OS port-release backoff)
 } g_nativeHostRetry;
-constexpr DWORD kNativeHostLinkMs = 1500; // how long one spawn gets to LINK before we stop waiting on a clash
+// How long one spawn gets to LINK before we stop waiting on a clash: past the bridge's own wait for a busy link port
+// (link.rs BIND_WAIT, 3 s, B165), so a port still busy after it is respawned here rather than taken as open.
+constexpr DWORD kNativeHostLinkMs = 4500;
 constexpr DWORD kNativeHostBackoffMs = 250; // let the OS free the port base between respawns
 
 // Begin (or restart) the host-create for the current frame's spawn: SpawnBridge already ran. Arms the wait window.
@@ -3726,11 +3728,19 @@ void DrawRoomDebug() {
 	RoomHandle(actions);
 }
 
-void DrawNetplayMenu() {
-	ImGui::SetNextWindowPos({40, 40}, ImGuiCond_FirstUseEver);
-	ImGui::SetNextWindowSize({320, 0}, ImGuiCond_FirstUseEver);
-	ImGui::Begin("SFxT Netplay (F9)", &g_menuOpen, ImGuiWindowFlags_NoCollapse);
-	ImGui::TextUnformatted("GGPO rollback test match");
+// B165: the F9 window's own Host and Join start a bridge beside the room's (a seated player drops out of the room, a
+// new host can lose the port race to this PC's guest bridge) and skip the room's build check, so they are a developer's
+// test only: I11 SFXT_NET_WINDOW=1 turns them on. Without it the window shows the match's figures alone.
+bool NetWindowTests() {
+	static const bool on = [] {
+		const char* v = getenv("SFXT_NET_WINDOW");
+		return v && !strcmp(v, "1");
+	}();
+	return on;
+}
+
+// The test match's own controls (NetWindowTests).
+void DrawNetplayTests() {
 	ImGui::Checkbox("Portable (Iroh, no port forwarding)", &g_useBridge);
 	ImGui::Separator();
 	if (g_useBridge) {
@@ -3747,6 +3757,17 @@ void DrawNetplayMenu() {
 		ImGui::SameLine();
 		if (ImGui::Button("Join (P2)", {140, 0})) StartNetplay(false);
 	}
+}
+
+void DrawNetplayMenu() {
+	ImGui::SetNextWindowPos({40, 40}, ImGuiCond_FirstUseEver);
+	ImGui::SetNextWindowSize({320, 0}, ImGuiCond_FirstUseEver);
+	ImGui::Begin("SFxT Netplay (F9)", &g_menuOpen, ImGuiWindowFlags_NoCollapse);
+	ImGui::TextUnformatted("GGPO rollback test match");
+	if (NetWindowTests()) DrawNetplayTests();
+	else
+		ImGui::TextWrapped("Play online in a room (F10): it checks that both games match. This window's test match is for "
+		                   "development (SFXT_NET_WINDOW=1).");
 	ImGui::Spacing();
 	ImGui::Text("status: %s", g_netStatus);
 	if (g_netMode) {
@@ -3756,8 +3777,10 @@ void DrawNetplayMenu() {
 		ImGui::Text("rollbacks %d, resim frames %d", g_ggpoCounts.loads, g_ggpoCounts.resims);
 		ImGui::Text("held frames %d, refused rollbacks %d", g_netStalls, g_netRefused);
 	}
-	ImGui::TextDisabled("Both pick the same VS match, then play.");
-	DrawRoomDebug();
+	if (NetWindowTests()) {
+		ImGui::TextDisabled("Both pick the same VS match, then play.");
+		DrawRoomDebug();
+	}
 	ImGui::End();
 }
 
