@@ -150,20 +150,9 @@ void ReleaseShared(GameShared* shared) {
 }
 } // namespace
 
-bool g_keptLogged; // this battle's first kept reference was logged (ResetSounds clears it)
-
-BYTE* SharedObject(void* (&shared)[2], const char* what) {
+BYTE* SharedObject(void* (&shared)[2]) {
 	BYTE* const object = static_cast<BYTE*>(shared[0]);
-	if (!g_sharedRelease || !object) return object;
-	// The use count (the counter's +4, as 0x412D90 decrements it): given back only while someone else holds one too, so
-	// the release never frees what the cache points at. The count is in no saved range (no memento, no sum).
-	const BYTE* counter = static_cast<const BYTE*>(shared[1]);
-	if (counter && *reinterpret_cast<const volatile long*>(counter + 4) > 1) {
-		ReleaseShared(reinterpret_cast<GameShared*>(shared));
-	} else if (!g_keptLogged) {
-		g_keptLogged = true;
-		Log("sound: kept the only reference to %s at %p", what, object);
-	}
+	if (g_sharedRelease) ReleaseShared(reinterpret_cast<GameShared*>(shared));
 	return object;
 }
 
@@ -172,7 +161,7 @@ BYTE* VoiceComponentOf(void* fighter) {
 	void* component[2] = {};
 	void* owner[2] = {fighter, nullptr}; // 0x4FC680 reads only the object of the shared_ptr it is given
 	reinterpret_cast<void(__stdcall*)(void**, void**)>(g_voiceComponent)(component, owner);
-	return SharedObject(component, "a voice component");
+	return SharedObject(component);
 }
 
 namespace {
@@ -378,7 +367,6 @@ void ResetSounds() {
 	g_stubRing.fill({});
 	g_introSoundFrames = 0;
 	g_voiceNoLengthLogged = false;
-	g_keptLogged = false;
 }
 
 // After a netplay frame and any rollback before it: make the real sounds follow the stubs.
