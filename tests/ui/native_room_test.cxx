@@ -128,8 +128,11 @@ void JoinByCode() {
 	in.ticket.clear();
 	v = room.View(in);
 	CHECK(v.phase == NativePhase::InRoom);
-	CHECK_EQ(v.code, std::string("7K3M0X1RT9PZ"));
+	CHECK_EQ(v.code, std::string("7K3M-0X1R-T9PZ")); // dashed, as the host's board shows it (a public pick has none)
 	CHECK(v.members[0].host);
+	CHECK_EQ(native::ShownCode("b3qym2eqrwsv"), std::string("B3QY-M2EQ-RWSV"));
+	CHECK_EQ(native::ShownCode("B3QY-M2EQ-RWSV"), std::string("B3QY-M2EQ-RWSV"));
+	CHECK_EQ(native::ShownCode("endpointabc123ticket"), std::string("endpointabc123ticket")); // a ticket as it is
 	CHECK(!v.members[2].host);
 	// A joiner cannot list the room.
 	CHECK(room.Apply({NativeAction::Kind::SetPublic, {}, true}, in).kind == Effect::Kind::None);
@@ -203,7 +206,7 @@ void BootRooms() {
 	ui::NativeRoomView v = joined.View(in);
 	CHECK(v.phase == NativePhase::Joining);
 	CHECK(v.canLeave);
-	CHECK_EQ(v.code, std::string("QW3R7Y9P0ZXC"));
+	CHECK_EQ(v.code, std::string("QW3R-7Y9P-0ZXC"));
 	// SFXT_ROOM=hub: the hub is external, so no leave, no code, no host mark and no public list toggle.
 	native::Room hub(Origin::Hub);
 	v = hub.View(in);

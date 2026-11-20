@@ -91,6 +91,12 @@ std::string CodeKey(std::string_view code) {
 	return key;
 }
 
+std::string ShownCode(std::string_view code) {
+	const std::string key = CodeKey(code);
+	if (key.size() != 12 || code.size() > ui::kShortCodeMax) return std::string(code);
+	return key.substr(0, 4) + "-" + key.substr(4, 4) + "-" + key.substr(8, 4);
+}
+
 NetFault NetFaultOf(std::string_view status) {
 	for (NetFault fault : kAllFaults)
 		if (status.rfind(NetFaultWords(fault), 0) == 0) return fault;
@@ -112,7 +118,7 @@ ui::NativeRoomView Room::View(const Inputs& in) const {
 	v.isPublic = v.isHost && public_;
 	v.canOpen = in.blocked.empty();
 	v.canLeave = origin_ == Origin::Host || origin_ == Origin::Join;
-	v.code = v.isHost ? in.ticket : origin_ == Origin::Join ? code_ : std::string();
+	v.code = v.isHost ? in.ticket : origin_ == Origin::Join ? ShownCode(code_) : std::string();
 	if (v.isHost && !v.code.empty()) v.codeNote = in.codeNote;
 	v.rooms = in.rooms;
 	v.listing = in.listing;
