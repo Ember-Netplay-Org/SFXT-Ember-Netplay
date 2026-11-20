@@ -667,7 +667,20 @@ void DeadCodes() {
 	online.Pump(10, failed);
 	CHECK(online.LastRoom().empty());
 	CHECK(online.TakeListRefresh() && !online.TakeListRefresh());
-	CHECK(online.Lifecycle({Kind::Leave}, failed).kind == Effect::Kind::Leave);
+	// The failed join left the room itself (Beta 14 two-PC: Back kept it open, public rows Unavailable, joins blocked
+	// until Stop joining): nothing to leave, no room side, and a new join goes ahead at once.
+	CHECK(online.TakeFailedJoin() && !online.TakeFailedJoin());
+	CHECK(!online.Client());
+	CHECK(online.Lifecycle({Kind::Leave}, failed).kind == Effect::Kind::None);
+	// Any join fault, not only a dead code: the bridge stopped before the room. The code stays offered for a retry.
+	CHECK(online.Lifecycle({Kind::Join, "MZT8HFVW5VEP"}, home).kind == Effect::Kind::Join);
+	Inputs stopped = home;
+	stopped.netStatus = native::NetFaultWords(native::NetFault::BridgeStopped);
+	stopped.netFault = native::NetFaultOf(stopped.netStatus);
+	online.Pump(15, stopped);
+	CHECK(online.TakeFailedJoin() && !online.Client());
+	CHECK_EQ(online.LastRoom(), std::string("MZT8HFVW5VEP"));
+	CHECK(online.Lifecycle({Kind::Leave}, stopped).kind == Effect::Kind::None);
 	// A typed code that is seated stays offered (and asks for no list) until its host leaves.
 	CHECK(online.Lifecycle({Kind::Join, "QW3R7Y9P0ZXC"}, home).kind == Effect::Kind::Join);
 	Inputs seated = Bridge(1, {"Akira", "FRaccie"});

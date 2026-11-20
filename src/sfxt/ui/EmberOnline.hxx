@@ -132,6 +132,9 @@ public:
 	// B165: a room picked from the public list could not be joined (its code is dead): RoomLink fetches the list again.
 	// True once per such failure.
 	bool TakeListRefresh() { return std::exchange(listRefresh_, false); }
+	// A join that failed (its bridge gave a fault before the seat) ended itself in Pump: the room is left here, so Back
+	// leaves a clean Join screen; true once, for the sidecar to end the bridge and keep the fault's words.
+	bool TakeFailedJoin() { return std::exchange(failedJoin_, false); }
 	// One more each time the shell changed the settings or the last room, for the sidecar's save (EmberSettings.hxx).
 	std::uint64_t SettingsRevision() const { return settingsRevision_; }
 	// Why the last save failed (empty once one is written): the shell's Settings say they were not saved.
@@ -168,7 +171,7 @@ private:
 	std::string lastCode_, settingsError_;
 	// B165: the code of the join under way until it is seated or fails (Pump), and whether it came from the public list.
 	std::string joining_;
-	bool joinFromList_ = false, listRefresh_ = false;
+	bool joinFromList_ = false, listRefresh_ = false, failedJoin_ = false;
 	void JoinEnded(bool dead);
 	std::uint64_t settingsRevision_ = 0;
 	// Join offers the last room once each time its screen opens (ShellView::pendingJoinLink, not joined by itself).
