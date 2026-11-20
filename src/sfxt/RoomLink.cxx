@@ -385,6 +385,14 @@ bool LobbyFrame(bool open) {
 	return g_battle.WantsReady();
 }
 
+void LeftHere(const char* why) {
+	std::lock_guard<std::recursive_mutex> hold(g_lock);
+	ember::Online& room = Room();
+	if (!room.Client()) return;
+	Log("room: this machine left: %s", why);
+	room.Lifecycle({ui::NativeAction::Kind::Leave}, native::Inputs{}); // its Leave effect is the caller's bridge
+}
+
 void MemberLobby(int seat, bool here) {
 	std::lock_guard<std::recursive_mutex> hold(g_lock);
 	g_battle.OnMemberLobby(seat, here);
