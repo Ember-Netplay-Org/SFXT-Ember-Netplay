@@ -72,6 +72,13 @@ ui::PingBand PingOf(const EmberNetMember& member, bool self) {
 	return member.rttMs < 80 ? ui::PingBand::Good : member.rttMs < 150 ? ui::PingBand::Fair : ui::PingBand::Poor;
 }
 
+std::string CodeKey(std::string_view code) {
+	std::string key;
+	for (const char c : code)
+		if (std::isalnum(static_cast<unsigned char>(c))) key += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+	return key;
+}
+
 NetFault NetFaultOf(std::string_view status) {
 	for (NetFault fault : {NetFault::NoBridge, NetFault::OldBridge, NetFault::BridgePortBusy, NetFault::UnknownCode, NetFault::NotACode,
 	                       NetFault::CodeBusy, NetFault::CodeUnreachable, NetFault::HostUnreachable, NetFault::BridgeStopped})
@@ -159,6 +166,14 @@ Effect Room::Apply(const ui::NativeAction& action, const Inputs& in) {
 		if (code.empty()) notice_ = "Copy a room code first: Join pastes it.";
 		else if (code.size() > kMaxCode || LooksLikeIpv4(code)) notice_ = "That is not a room code.";
 		if (!notice_.empty()) return {};
+		const std::string key = CodeKey(code);
+		const bool own = std::any_of(hosted_.begin(), hosted_.end(), [&](const std::string& h) { return CodeKey(h) == key; });
+		if (own && warned_ != key) {
+			warned_ = key;
+			notice_ = kOwnRoomNotice;
+			return {};
+		}
+		warned_.clear();
 		origin_ = Origin::Join;
 		code_ = code;
 		return {Effect::Kind::Join, code};
@@ -179,6 +194,19 @@ Effect Room::Apply(const ui::NativeAction& action, const Inputs& in) {
 	case Kind::Close: return {Effect::Kind::Close};
 	}
 	return {};
+}
+
+bool Room::NoteHosted(const std::string& code) {
+	const std::string key = CodeKey(code);
+	if (key.empty() || std::any_of(hosted_.begin(), hosted_.end(), [&](const std::string& h) { return CodeKey(h) == key; })) return false;
+	hosted_.push_back(code);
+	if (hosted_.size() > kHostedKept) hosted_.erase(hosted_.begin());
+	return true;
+}
+
+void Room::SetHosted(std::vector<std::string> codes) {
+	hosted_.clear();
+	for (const std::string& code : codes) NoteHosted(code);
 }
 
 } // namespace sfxt::native

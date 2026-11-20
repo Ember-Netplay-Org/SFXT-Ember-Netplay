@@ -108,11 +108,12 @@ bool ReadPlayer(const Json& j, net::PlayerPreferences& p, std::string& why) {
 
 } // namespace
 
-bool Saved::operator==(const Saved& o) const { return lastRoom == o.lastRoom && ToJson(*this) == ToJson(o); }
+bool Saved::operator==(const Saved& o) const { return lastRoom == o.lastRoom && hostedRooms == o.hostedRooms && ToJson(*this) == ToJson(o); }
 
 Json ToJson(const Saved& saved) {
 	Json j{{"version", kVersion}, {"player", PlayerJson(saved.preferences)}};
 	if (!saved.lastRoom.empty()) j["lastRoom"] = saved.lastRoom;
+	if (!saved.hostedRooms.empty()) j["hostedRooms"] = saved.hostedRooms;
 	return j;
 }
 
@@ -130,6 +131,11 @@ std::optional<Saved> FromJson(const Json& document, const Saved& defaults, std::
 	if (const auto room = document.find("lastRoom"); room != document.end()) {
 		if (!room->is_string() || room->get<std::string>().size() > kMaxRoomCode) { why = "lastRoom is not a room code"; return std::nullopt; }
 		out.lastRoom = room->get<std::string>();
+	}
+	if (const auto hosted = document.find("hostedRooms"); hosted != document.end()) {
+		const auto code = [](const Json& c) { return c.is_string() && c.get<std::string>().size() <= kMaxRoomCode; };
+		if (!hosted->is_array() || !std::all_of(hosted->begin(), hosted->end(), code)) { why = "hostedRooms is not a list of room codes"; return std::nullopt; }
+		out.hostedRooms = hosted->get<std::vector<std::string>>();
 	}
 	return out;
 }

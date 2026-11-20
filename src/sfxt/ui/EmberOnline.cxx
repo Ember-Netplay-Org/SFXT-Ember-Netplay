@@ -297,6 +297,14 @@ void Online::Pump(std::uint32_t nowMs, const native::Inputs& in) {
 		else if (in.seated) Open(in.self.seat == room::kHostId ? native::Origin::Host : native::Origin::Join, in);
 		if (!phase.hub || in.seated) opened_ = false;
 	}
+	// B165: the code this PC hosts, kept (and saved) so a later Join of it warns.
+	if (lifecycle_.Hosting() && !in.ticket.empty() && lifecycle_.NoteHosted(in.ticket)) Changed();
+	// B165: the join under way ends seated, or with a dead code (nobody answered, no such code).
+	if (!joining_.empty()) {
+		using F = native::NetFault;
+		if (in.seated) JoinEnded(false);
+		else if (in.netFault == F::HostUnreachable || in.netFault == F::UnknownCode || in.netFault == F::NotACode) JoinEnded(true);
+	}
 	if (!client_) return;
 	std::vector<room::Peer> peers;
 	for (const EmberNetMember& m : in.members) peers.push_back({m.seat, m.gen, m.up != 0, m.rttMs, NameOf(m)});
@@ -406,8 +414,27 @@ std::vector<room::Event> Online::TakeEvents() {
 	if (!client_) return {};
 	std::vector<room::Event> events = client_->TakeEvents();
 	for (const room::Event& e : events)
-		if (e.kind == room::Event::Kind::Closed) closed_ = e.why;
+		if (e.kind == room::Event::Kind::Closed) {
+			closed_ = e.why;
+			// B165: a guest's room closed (the host left, another version): its code is dead, seated or not.
+			if (client_->IsHost()) continue;
+			JoinEnded(true);
+			if (!lastCode_.empty()) {
+				lastCode_.clear();
+				Changed();
+			}
+		}
 	return events;
+}
+
+void Online::JoinEnded(bool dead) {
+	if (dead && !joining_.empty() && lastCode_ == joining_) {
+		lastCode_.clear();
+		Changed();
+	}
+	listRefresh_ = listRefresh_ || (dead && joinFromList_);
+	joining_.clear();
+	joinFromList_ = false;
 }
 
 std::optional<std::string> Online::TakePublicListing(const native::Inputs& in) {
@@ -628,16 +655,20 @@ std::vector<native::Effect> Online::Carry(const ShellAction& a, const native::In
 native::Effect Online::Lifecycle(const ui::NativeAction& action, const native::Inputs& in) {
 	const native::Effect e = lifecycle_.Apply(action, in);
 	switch (e.kind) {
-	case native::Effect::Kind::Host: Open(native::Origin::Host, in); break;
-	case native::Effect::Kind::Join:
+	case native::Effect::Kind::Join: {
 		Open(native::Origin::Join, in);
 		// The code as the room took it (NativeRoom trims it), for Join next time.
 		if (e.text.size() <= settings::kMaxRoomCode && e.text != lastCode_) {
 			lastCode_ = e.text;
 			Changed();
 		}
+		joining_ = e.text;
+		const std::string key = native::CodeKey(e.text);
+		joinFromList_ = std::any_of(in.rooms.begin(), in.rooms.end(), [&](const ui::ListedRoom& r) { return native::CodeKey(r.code) == key; });
 		break;
-	case native::Effect::Kind::Leave: client_.reset(); break;
+	}
+	case native::Effect::Kind::Host: Open(native::Origin::Host, in); JoinEnded(false); break;
+	case native::Effect::Kind::Leave: client_.reset(); JoinEnded(false); break;
 	case native::Effect::Kind::List: listPending_ = true; break;
 	default: break;
 	}

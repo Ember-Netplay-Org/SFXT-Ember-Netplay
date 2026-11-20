@@ -5,7 +5,7 @@
 // room board layout) and the last room code joined, in one file under the data dir the launcher sets (I11
 // SFXT_DATA_DIR, %APPDATA%\sfxt by default, so one per Windows user):
 //
-//   <data dir>\ember-settings.json   {"version": 1, "player": {...}, "lastRoom": "<code>"}
+//   <data dir>\ember-settings.json   {"version": 1, "player": {...}, "lastRoom": "<code>", "hostedRooms": ["<code>", ...]}
 //
 // "player" holds SF4 Ember's own keys, written and read with SF4 Ember's helpers (netplay/*Json.hxx,
 // RoomPreferences.hxx, ButtonLayoutJson.hxx; the same names as SF4 Ember's settings.json), so a key means what it
@@ -28,6 +28,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace sfxt::ember::settings {
 
@@ -41,6 +42,9 @@ struct Saved {
 	sf4e::netplay::PlayerPreferences preferences;
 	// The last room this player joined by code (Join, a public room's code), offered again on Join; empty for none.
 	std::string lastRoom;
+	// B165: the codes of the last rooms this PC hosted (native::Room::kHostedKept), which Join warns about. Optional in
+	// the file: a file without it (Beta 13) reads as none, and Beta 13 ignores it.
+	std::vector<std::string> hostedRooms;
 	bool operator==(const Saved& o) const;
 	bool operator!=(const Saved& o) const { return !(*this == o); }
 };

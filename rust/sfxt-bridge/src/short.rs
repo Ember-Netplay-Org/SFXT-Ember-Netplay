@@ -27,9 +27,11 @@ const WIRE_VERSION: u8 = 1;
 const NONCE_BYTES: usize = 12;
 const TAG_BYTES: usize = 16;
 const MAX_SEALED_BYTES: usize = 1024;
-/// The record lives this long; the host stores it again every RENEW while it hosts.
-const TTL_SECS: u32 = 2 * 60 * 60;
-pub const RENEW: Duration = Duration::from_secs(30 * 60);
+/// The record lives this long; the host stores it again every RENEW while it hosts. B165 (Beta 14): 10 min, not 2 h,
+/// so the code of a room whose host is gone (game closed or crashed: no clean end) stops resolving within minutes
+/// instead of sending guests into 50 s of dials for two hours. ember-short takes 60 s to 2 h (MIN/MAX_TTL_SECS).
+const TTL_SECS: u32 = 10 * 60;
+pub const RENEW: Duration = Duration::from_secs(3 * 60);
 
 
 /// Why a code could not be stored or opened; only this word goes on stdout (`CODE-ERROR <r>`),
@@ -313,8 +315,10 @@ pub async fn resolve_target(target: &str, emit: impl Fn(&str), log: impl Fn(&str
 /// FIRST_RETRY_MAX (or after the service's `Retry-After` when that is longer, at most RENEW).
 const FIRST_RETRY: Duration = Duration::from_secs(20);
 const FIRST_RETRY_MAX: Duration = Duration::from_secs(5 * 60);
-/// A renewal that fails is tried again after this (the record lives TTL_SECS, four RENEWs).
+/// A renewal that fails is tried again after this (the record lives TTL_SECS, three RENEWs and a bit).
 const RENEW_RETRY: Duration = Duration::from_secs(2 * 60);
+// A failed renewal is tried again well inside the record's life, so a live room keeps its code.
+const _: () = assert!(RENEW.as_secs() + RENEW_RETRY.as_secs() < TTL_SECS as u64);
 
 /// The wait before the next store: RENEW after a success, else `backoff` (doubled for the
 /// time after) or the service's `Retry-After` when that is longer. `first` is where the
@@ -546,7 +550,7 @@ mod tests {
         backoff = FIRST_RETRY;
         assert_eq!(next_wait(&busy(Some(0)), &mut backoff, false, FIRST_RETRY), FIRST_RETRY);
         assert_eq!(next_wait(&busy(Some(1)), &mut backoff, true, FIRST_RETRY), RENEW_RETRY);
-        assert_eq!(next_wait(&busy(Some(600)), &mut backoff, false, FIRST_RETRY), Duration::from_secs(600));
+        assert_eq!(next_wait(&busy(Some(150)), &mut backoff, false, FIRST_RETRY), Duration::from_secs(150));
         assert_eq!(next_wait(&busy(Some(7200)), &mut backoff, false, FIRST_RETRY), RENEW);
     }
 

@@ -75,6 +75,7 @@ st::Saved Edited() {
 	s.preferences.roomColumn = 44;
 	s.preferences.tableRules.roundCount = 5;
 	s.lastRoom = "7K3M0X1RT9PZ";
+	s.hostedRooms = {"R6Q4-NSP0-RYZN", "5VEP-MZT8-HFVW"};
 	return s;
 }
 
@@ -99,6 +100,7 @@ void SavedReadsBack() {
 	CHECK(doc["player"]["autoInputDelay"] == false && doc["player"]["inputDelay"] == 3);
 	CHECK(doc["player"]["roomDefaults"]["public"] == true);
 	CHECK_EQ(doc["lastRoom"].get<std::string>(), std::string("7K3M0X1RT9PZ"));
+	CHECK(doc["hostedRooms"] == nlohmann::json({"R6Q4-NSP0-RYZN", "5VEP-MZT8-HFVW"}));
 
 	const st::Loaded back = st::Load(dir, defaults);
 	CHECK(back.status == st::Loaded::Status::Read);
@@ -111,6 +113,7 @@ void SavedReadsBack() {
 	CHECK(p.controllerMappings == edited.preferences.controllerMappings);
 	CHECK(p.buttonLayouts.size() == 1 && p.buttonLayouts[0] == edited.preferences.buttonLayouts[0]);
 	CHECK_EQ(back.saved.lastRoom, std::string("7K3M0X1RT9PZ"));
+	CHECK(back.saved.hostedRooms == edited.hostedRooms);
 
 	// Saved again over the old one: the newer reads back.
 	st::Saved again = edited;
@@ -137,6 +140,8 @@ void BadFilesGiveTheDefaults() {
 	    {"bool-not-bool", R"({"version": 1, "player": {"tvMode": "yes"}})"},
 	    {"room-defaults-bad", R"({"version": 1, "player": {"roomDefaults": {"public": "yes"}}})"},
 	    {"last-room-not-text", R"({"version": 1, "lastRoom": 7})"},
+	    {"hosted-not-list", R"({"version": 1, "hostedRooms": "R6Q4"})"},
+	    {"hosted-not-text", R"({"version": 1, "hostedRooms": ["R6Q4", 7]})"},
 	};
 	for (const Case& c : cases) {
 		const fs::path dir = Folder(c.name);
