@@ -16,6 +16,10 @@
 // The game gets Ember's xlive.dll (beside this launcher) in place of the one in its folder: it is started suspended,
 // its xlive.dll import is pointed at ours (XliveRedirect.hxx), then it runs. SFXT_XLIVE=game keeps the game's own.
 //
+// Ember belongs in a folder of its own. Started from inside the game folder it says so; started from elsewhere, it moves
+// Ember's files it finds in the game folder (an old drop-in or an Ember unpacked there, LeftOvers.hxx) into
+// <game>\ember-old-<date>\, so the old copy cannot start again or lend the game its DLLs (B163).
+//
 // The log is <data dir>\sfxt-launcher.log (SFXT_DATA_DIR, else %APPDATA%\sfxt, as the sidecar's and xlive's).
 //
 // Fast boot (FAST_BOOT.md, default on): the game goes straight to the main menu. --fast-boot on|off saves the player's
@@ -28,6 +32,7 @@
 
 #include <share.h>
 
+#include <algorithm>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -47,7 +52,9 @@
 #include "FastBoot.hxx"
 #include "Documents.hxx"
 #include "FirstStart.hxx"
+#include "LeftOvers.hxx"
 #include "patch/Patch.hxx"
+#include "DropInCore.hxx"
 
 namespace {
 
@@ -280,6 +287,96 @@ void CarryOverSave() {
 			ec.message().c_str());
 }
 
+// A file's version resource ProductName, empty when it has none.
+std::wstring ProductName(const std::wstring& path) {
+	DWORD handle = 0;
+	const DWORD size = GetFileVersionInfoSizeW(path.c_str(), &handle);
+	std::vector<BYTE> info(size);
+	if (!size || !GetFileVersionInfoW(path.c_str(), 0, size, info.data())) return {};
+	const WORD* translation = nullptr;
+	UINT length = 0;
+	if (!VerQueryValueW(info.data(), L"\\VarFileInfo\\Translation", (void**)&translation, &length) || length < 4) return {};
+	wchar_t key[64];
+	swprintf_s(key, L"\\StringFileInfo\\%04x%04x\\ProductName", translation[0], translation[1]);
+	const wchar_t* value = nullptr;
+	if (!VerQueryValueW(info.data(), key, (void**)&value, &length) || !length) return {};
+	return value;
+}
+
+// Ember's files at the game folder's root (LeftOvers.hxx) go into <game>\ember-old-<date>\: the same volume, so a
+// rename, and the player can take them back. A portable drop-in (ember.ini naming an Ember folder outside the game
+// folder) keeps its xlive.dll and ember.ini. Only files move; folders (XLiveLessNess\dlc, an Ember patch or dlc folder)
+// stay as they are.
+void MoveLeftOvers(const std::wstring& game) {
+	namespace lo = sfxt::leftovers;
+	std::vector<lo::File> files;
+	std::error_code ec;
+	for (std::filesystem::directory_iterator it(game, ec), end; !ec && it != end; it.increment(ec)) {
+		if (!it->is_regular_file(ec)) continue;
+		lo::File f{it->path().filename().wstring(), ProductName(it->path().wstring())};
+		if (lo::SameName(f.name, lo::kXlive)) f.emberNetExport = ReadText(it->path().wstring()).find("EmberNet_Version") != std::string::npos;
+		files.push_back(f);
+	}
+	bool dropIn = false;
+	const std::wstring ini = game + L"\\" + lo::kIni;
+	if (Exists(ini)) {
+		const std::wstring ember = xlive::dropin::ResolveEmberDir(game, xlive::dropin::ParseIni(ReadText(ini)).emberDir);
+		dropIn = !ember.empty() && !sfxt::patch::Inside(game, ember) && Exists(ember + L"\\" + lo::kSidecar);
+		if (dropIn) Log(L"left-overs: ember.ini names %s (the portable drop-in start): its xlive.dll and ember.ini stay", ember.c_str());
+	}
+	const lo::Moves moves = lo::ToMove(files, dropIn);
+	if (moves.files.empty() && moves.sidecars.empty()) return;
+	SYSTEMTIME t;
+	GetLocalTime(&t);
+	wchar_t folder[48];
+	swprintf_s(folder, L"ember-old-%04u%02u%02u-%02u%02u%02u", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+	const std::wstring backup = game + L"\\" + folder;
+	DWORD error = CreateDirectoryW(backup.c_str(), nullptr) ? 0 : GetLastError();
+	if (error == ERROR_ALREADY_EXISTS) error = 0;
+	std::wstring moved, kept;
+	std::vector<std::wstring> root; // the names left at the root
+	for (const lo::File& f : files) root.push_back(f.name);
+	bool xliveMoved = false;
+	bool sharedKept = false; // a shared-name DLL stayed: so does the sidecar that marks it Ember's
+	auto keep = [&](const std::wstring& name, const std::wstring& why) {
+		Log(L"left-overs: Ember's %s stays in the game folder (%s)", name.c_str(), why.c_str());
+		kept += L"\n    " + name + L" (" + why + L")";
+		sharedKept |= lo::IsShared(name);
+	};
+	auto move = [&](const std::wstring& name) {
+		const DWORD why = error ? error : MoveFileExW((game + L"\\" + name).c_str(), (backup + L"\\" + name).c_str(), 0) ? 0 : GetLastError();
+		if (why) return keep(name, L"error " + std::to_wstring(why));
+		Log(L"left-overs: Ember's %s moved from the game folder to %s", name.c_str(), backup.c_str());
+		moved += L"\n    " + name;
+		root.erase(std::find(root.begin(), root.end(), name));
+		xliveMoved |= lo::SameName(name, lo::kXlive);
+	};
+	for (const std::wstring& name : moves.files) move(name);
+	for (const std::wstring& name : moves.sidecars) {
+		if (sharedKept) keep(name, L"kept, as a DLL it ships with could not be moved");
+		else move(name);
+	}
+	if (moved.empty()) RemoveDirectoryW(backup.c_str()); // nothing went in (an older one of the same second keeps its files)
+	// SFTK.exe started by itself (Steam's Play) needs an xlive.dll: the install's own goes back, as -Uninstall does.
+	std::wstring restored;
+	if (const std::wstring own = lo::XliveToRestore(root, xliveMoved); !own.empty()) {
+		const bool ok = MoveFileExW((game + L"\\" + own).c_str(), (game + L"\\" + lo::kXlive).c_str(), 0);
+		Log(ok ? L"left-overs: %s renamed back to xlive.dll" : L"left-overs: %s could not be renamed back to xlive.dll (error %lu)", own.c_str(),
+		    GetLastError());
+		if (ok) restored = own;
+	}
+	const bool noXlive = xliveMoved && restored.empty();
+	std::wstring text = L"The game folder had files of an older SFxT Ember (" + game + L"). Started, they run the old version, which "
+	                    L"cannot join the current rooms.";
+	if (!moved.empty()) text += L"\n\nMoved to " + backup + L":" + moved;
+	if (!kept.empty()) text += L"\n\nCould not be moved; close the game and delete them by hand:" + kept;
+	if (!restored.empty()) text += L"\n\nThe game's own xlive.dll, kept as " + restored + L", is xlive.dll again.";
+	if (noXlive) text += L"\n\nThe game folder has no xlive.dll now, and the game needs one to start by itself: start it through SFxT "
+	                     L"Ember, or reinstall XLiveLessNess from its own package to play without Ember.";
+	text += L"\n\nFrom now on start the game with this SFxT Ember only, and never copy Ember into the game folder.";
+	MessageBoxW(nullptr, text.c_str(), L"SFxT Ember", (kept.empty() ? MB_ICONINFORMATION : MB_ICONWARNING) | MB_OK);
+}
+
 } // namespace
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
@@ -323,6 +420,15 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 		return 2;
 	}
 	std::wstring dir = exe.substr(0, exe.find_last_of(L"\\/"));
+	const bool inside = sfxt::patch::Inside(dir, self);
+	if (inside) {
+		const std::wstring text = L"SFxT Ember is inside the game folder (" + std::wstring(self) + L"). Move the SFxT Ember folder out of "
+		                          L"the game folder, to a folder of its own, and start it from there: inside it, the Ember SFxT Patch "
+		                          L"cannot line up the game data (data unknown, DLC locked). The game starts now as it is.";
+		Log(L"left-overs: %s", text.c_str());
+		MessageBoxW(nullptr, text.c_str(), L"SFxT Ember", MB_ICONWARNING | MB_OK);
+	}
+	if (!inside && !sfxt::patch::Inside(self, dir)) MoveLeftOvers(dir); // "starts as it is": nothing moves then
 	char built[MAX_PATH];
 	strcpy_s(built, dll);
 	strcat_s(built, "SfxtSidecar.dll");

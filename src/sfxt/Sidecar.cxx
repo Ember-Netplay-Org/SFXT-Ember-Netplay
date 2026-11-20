@@ -56,6 +56,7 @@
 #include "net/BotIdle.hxx"
 #include "net/DelayChoice.hxx"
 #include "net/DirectorOverride.hxx"
+#include "net/HudFollow.hxx"
 #include "net/SoundStubs.hxx"
 #include "net/StartGate.hxx"
 #include "OnlineBattle.hxx"
@@ -556,17 +557,20 @@ std::array<std::array<DWORD, 4>, 128> g_hudRing;
 std::bitset<128> g_hudSaved;
 std::array<DWORD, 2> g_hudShown; // the point index the bars show, per side
 bool g_hudDirty;                 // a rollback touched the cache
+bool g_hudStepped;               // the sidecar steps this battle (Update), so the HUD follows its cockpit (B162)
 DWORD* HudCache() { return reinterpret_cast<DWORD*>(g_hud + 8); } // cur, prev of side 0, then side 1
 
 void __fastcall HudChangeHook(DWORD index, BYTE* data, int side) {
-	if (!g_hud) {
-		g_hud = data;
+	const net::HudSwap swap = net::ClassifyHudSwap(g_hud, data, g_hudStepped);
+	if (swap == net::HudSwap::Adopt) {
 		std::copy_n(HudCache(), 4, g_hudBase.begin());
 		g_hudShown = {HudCache()[0], HudCache()[2]};
 	}
-	if (static int logged; logged++ < 64) // lab: which swaps reach the bars
-		Log("hud: change side %d to %lu (cur %lu %lu, shown %lu %lu)%s", side, index, HudCache()[0], HudCache()[2], g_hudShown[0], g_hudShown[1], g_resimulating ? " in a resim" : "");
-	if (data != g_hud || side < 0 || side > 1) return g_hudChange(index, data, side);
+	if (static int logged; logged++ < 64) { // lab: which swaps reach the bars (the swapped cockpit's cache: g_hud may be another)
+		const DWORD* cache = reinterpret_cast<const DWORD*>(data + 8);
+		Log("hud: change side %d to %lu (cur %lu %lu, shown %lu %lu)%s", side, index, cache[0], cache[2], g_hudShown[0], g_hudShown[1], g_resimulating ? " in a resim" : "");
+	}
+	if (swap == net::HudSwap::Pass || side < 0 || side > 1) return g_hudChange(index, data, side);
 	if (g_resimulating) {
 		HudCache()[2 * side + 1] = HudCache()[2 * side];
 		HudCache()[2 * side] = index;
@@ -3505,7 +3509,14 @@ int Update(void* systemPtr) {
 	InterlockedIncrement(&g_updates);
 	static const bool lab = getenv("SFXT_LAB") != nullptr;
 	const bool onlineNew = OnlineBattleStep(systemPtr); // SC2: an online battle under the override began its netplay
-	if (!g_stress && !g_watch && !g_ggpoWindow && !g_netMode && !g_ggpo && !lab && !g_online.active) return GameUpdate(systemPtr);
+	g_hudStepped = g_stress || g_watch || g_ggpoWindow || g_netMode || g_ggpo || lab || g_online.active;
+	if (!g_hudStepped) {
+		if (g_hud) { // the stepped battle's cockpit goes with it; its next battle may be one the sidecar does not step
+			g_hud = nullptr;
+			g_hudSaved.reset();
+		}
+		return GameUpdate(systemPtr);
+	}
 	System system(systemPtr);
 	const bool forced = TakeForcedBattle();
 	// A rematch runs on the same System: a new online battle starts over as a new System does.
