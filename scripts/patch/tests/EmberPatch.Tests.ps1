@@ -19,6 +19,10 @@ Describe 'paths and classes' {
         Get-SfxtFileClass 'resource\CMN\battle\chara\RYU\RYU.bac' | Should -Be 'gameplay'
         Get-SfxtFileClass 'patch\CMN\battle\regulation\latest\MGM\MGM.bcm' | Should -Be 'gameplay'
         Get-SfxtFileClass 'resource\CMN\battle\chara\RYU\RYU_03.obj.emb' | Should -Be 'content'
+        Get-SfxtFileClass 'resource\CMN\battle\chara\RYU\sound\RYU_CV_J.acb' | Should -Be 'gameplay'
+        Get-SfxtFileClass 'resource\CMN\battle\chara\BLC\sound\BLC_CV2_E.acb' | Should -Be 'gameplay'
+        Get-SfxtFileClass 'resource\CMN\battle\chara\RYU\sound\RYU_SE.acb' | Should -Be 'content'
+        Get-SfxtFileClass 'resource\CMN\battle\chara\RYU\sound\RYU_CAL_KEN_E.acb' | Should -Be 'content'
         Get-SfxtFileClass 'stream\CMN\movie\opening\xop_01_low.wmv' | Should -Be 'media'
     }
 }
@@ -133,7 +137,11 @@ Describe 'the committed manifest' {
         $keys = @($Real.files | Where-Object class -eq 'gameplay' | ForEach-Object { ConvertTo-SfxtKey $_.path })
         $keys | Should -Contain 'patch\cmn\boot\game\const.lua'
         $keys | Should -Contain 'patch\cmn\battle\regulation\latest\mgm\mgm.bac'
-        $keys.Count | Should -BeGreaterThan 400
+        $keys | Should -Contain 'resource\cmn\battle\chara\ryu\sound\ryu_cv_e.acb'
+        $keys | Should -Contain 'resource\cmn\battle\chara\blc\sound\blc_cv2_j.acb'
+        $keys.Count | Should -BeGreaterThan 700
+        # Every file the class rule calls gameplay is listed as gameplay (a rebuild from the census gives the same).
+        foreach ($f in $Real.files) { $f.class | Should -Be $(if ((Get-SfxtFileClass $f.path) -eq 'gameplay') { 'gameplay' } else { $f.class }) }
     }
     It 'points every delta at a file in patch\deltas' {
         foreach ($f in $Real.files | Where-Object { $_.Contains('delta') }) {

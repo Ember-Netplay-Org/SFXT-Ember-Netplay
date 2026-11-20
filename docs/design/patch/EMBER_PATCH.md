@@ -287,6 +287,11 @@ scripts\patch\New-EmberPatchPackage.ps1        # dist\ember-sfxt-patch-E1.zip
    desync. The test that settles it: frame-step one move with a modified `.ema` and compare the hitbox
    positions with the unmodified run (or the SF4 Ember BAC evidence for the same engine). Only if it affects the
    sim, reclass them as gameplay (a new fingerprint, fine before release; about 60 MB more hashing).
+   Done for the battle voice cue sheets (Beta 14, F-b13-2): every character's `<CHR>_CV_E/J.acb` and
+   `<CHR>_CV2_E/J.acb` (222 files, 212 MB; not the AWBs, which hold only the audio) are class `gameplay`, because
+   their CueTables time the voice stubs in the sim (Beta 13). The 202 base-roster ones were added with the Steam
+   install's hashes, which equal the Fix v1.1 zip's (checked file by file; Community patch 1.2 changes no sound
+   file); the 20 new-character ones were `content` before. Room protocol 4.
 6. **Game fixes to prototype next** (COMMUNITY.md): a "default gems" room rule, a borderless window, pad
    remapping for Select/Start. Spectating in Ember instead of GFWL's.
 

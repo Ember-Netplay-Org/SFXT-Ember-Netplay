@@ -40,9 +40,10 @@ namespace sfxt {
 namespace {
 
 // 2: the star room. 3 (beta 13): the battle sounds are part of the sim (voice stubs end on their cue length, the voice
-// chain and every human's voice lines run in it), so a beta 12 peer would desync. Not expiry::kBuild: that names what
-// our server (room list, codes) serves.
-constexpr int kProtocol = 3;
+// chain and every human's voice lines run in it), so a beta 12 peer would desync. 4 (beta 14): the battle voice ACBs
+// are gameplay files of the fingerprint (patch/manifest.json), so every fingerprint changed. Not expiry::kBuild: that
+// names what our server (room list, codes) serves.
+constexpr int kProtocol = 4;
 constexpr int kMembers = 4; // the host and the bridge's three guests
 
 struct Member {
@@ -557,7 +558,12 @@ void AutoRoom() {
 
 } // namespace
 
-void WarmRoomVersion() { Version(); }
+void WarmRoomVersion() {
+	const DWORD start = GetTickCount();
+	Version();
+	// Once per run: what this game sends as its room version, the parts it comes from, and what hashing them cost.
+	Log("room: version %s, fingerprint %s (%lu ms)", Version().c_str(), Fingerprint().c_str(), GetTickCount() - start);
+}
 
 void RoomMatchOver() {
 	if (!g_room.open || !g_room.Playing()) return;
