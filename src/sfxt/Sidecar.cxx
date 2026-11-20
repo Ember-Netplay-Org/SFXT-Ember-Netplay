@@ -3498,7 +3498,13 @@ int Update(void* systemPtr) {
 	static const bool lab = getenv("SFXT_LAB") != nullptr;
 	const bool onlineNew = OnlineBattleStep(systemPtr); // SC2: an online battle under the override began its netplay
 	g_hudStepped = g_stress || g_watch || g_ggpoWindow || g_netMode || g_ggpo || lab || g_online.active;
-	if (!g_hudStepped) return GameUpdate(systemPtr);
+	if (!g_hudStepped) {
+		if (g_hud) { // the stepped battle's cockpit goes with it; its next battle may be one the sidecar does not step
+			g_hud = nullptr;
+			g_hudSaved.reset();
+		}
+		return GameUpdate(systemPtr);
+	}
 	System system(systemPtr);
 	const bool forced = TakeForcedBattle();
 	// A rematch runs on the same System: a new online battle starts over as a new System does.
