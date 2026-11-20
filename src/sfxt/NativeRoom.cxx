@@ -160,6 +160,7 @@ Effect Room::Apply(const ui::NativeAction& action, const Inputs& in) {
 		if (action.kind == Kind::Host) {
 			origin_ = Origin::Host;
 			public_ = false;
+			sessionNoted_ = false;
 			return {Effect::Kind::Host};
 		}
 		const std::string code = Trim(action.text);
@@ -199,6 +200,11 @@ Effect Room::Apply(const ui::NativeAction& action, const Inputs& in) {
 bool Room::NoteHosted(const std::string& code) {
 	const std::string key = CodeKey(code);
 	if (key.empty() || std::any_of(hosted_.begin(), hosted_.end(), [&](const std::string& h) { return CodeKey(h) == key; })) return false;
+	if (sessionNoted_ && !hosted_.empty()) {
+		hosted_.back() = code; // the session's code after its ticket
+		return true;
+	}
+	sessionNoted_ = true;
 	hosted_.push_back(code);
 	if (hosted_.size() > kHostedKept) hosted_.erase(hosted_.begin());
 	return true;
@@ -206,7 +212,13 @@ bool Room::NoteHosted(const std::string& code) {
 
 void Room::SetHosted(std::vector<std::string> codes) {
 	hosted_.clear();
-	for (const std::string& code : codes) NoteHosted(code);
+	for (const std::string& code : codes) {
+		const std::string key = CodeKey(code);
+		if (key.empty() || std::any_of(hosted_.begin(), hosted_.end(), [&](const std::string& h) { return CodeKey(h) == key; })) continue;
+		hosted_.push_back(code);
+		if (hosted_.size() > kHostedKept) hosted_.erase(hosted_.begin());
+	}
+	sessionNoted_ = false;
 }
 
 } // namespace sfxt::native

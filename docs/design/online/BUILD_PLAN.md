@@ -1697,7 +1697,8 @@ tournament bindings and terminal receipts, with no 2v2. The glue maps one onto t
 
 - **File.** `<data dir>\ember-settings.json` (I11 `SFXT_DATA_DIR`, `%APPDATA%\sfxt` by default: one per Windows user),
   `{"version": 1, "player": {...}, "lastRoom": "<code>", "hostedRooms": ["<code>", ...]}` (B165, Beta 14:
-  `hostedRooms` is optional, the last 4 codes this PC hosted, which Join warns about once; `lastRoom` is dropped once
+  `hostedRooms` is optional, the last 4 rooms this PC hosted, one per hosting session (its short code, or its ticket
+  when it never got one), which Join warns about once; `lastRoom` is dropped once
   its join found nobody or no such code, or its room closed for this guest, so Join offers no dead code; a public room
   that could not be joined fetches the list again; the version stays 1, Beta 13 ignores the new key). `player` is SF4 Ember's `PlayerPreferences` under SF4
   Ember's own keys, written and read with SF4 Ember's helpers from the submodule (`netplay/*Json.hxx`,

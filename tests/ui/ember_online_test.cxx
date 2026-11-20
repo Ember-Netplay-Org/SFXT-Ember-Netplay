@@ -683,6 +683,10 @@ void DeadCodes() {
 	// This PC hosts a room with a code; later a Join of that code warns once, the next Join goes ahead.
 	CHECK(online.Lifecycle({Kind::Host}, home).kind == Effect::Kind::Host);
 	Inputs hosting = Bridge(0, {"FRaccie"});
+	// Its ticket first (TICKET), then the short code (CODE): one slot for the session, the code in it.
+	hosting.ticket = "endpointabc123ticketlongerthanacode";
+	online.Pump(35, hosting);
+	CHECK(online.HostedRooms() == std::vector<std::string>{"endpointabc123ticketlongerthanacode"});
 	hosting.ticket = "R6Q4-NSP0-RYZN";
 	online.Pump(40, hosting);
 	CHECK(online.HostedRooms() == std::vector<std::string>{"R6Q4-NSP0-RYZN"});
@@ -696,6 +700,13 @@ void DeadCodes() {
 	later.SetHostedRooms({"A1", "B2", "C3", "D4", "E5"});
 	CHECK(later.HostedRooms() == (std::vector<std::string>{"B2", "C3", "D4", "E5"}));
 	CHECK(later.Lifecycle({Kind::Join, "e5"}, home).kind == Effect::Kind::None);
+	// A new hosting session takes a slot of its own; a room that never gets a code keeps its ticket.
+	CHECK(later.Lifecycle({Kind::Leave}, home).kind == Effect::Kind::None);
+	CHECK(later.Lifecycle({Kind::Host}, home).kind == Effect::Kind::Host);
+	Inputs local = Bridge(0, {"FRaccie"});
+	local.ticket = "localonlyticket";
+	later.Pump(50, local);
+	CHECK(later.HostedRooms() == (std::vector<std::string>{"C3", "D4", "E5", "localonlyticket"}));
 }
 
 void SettingsAndOtherAsks() {
