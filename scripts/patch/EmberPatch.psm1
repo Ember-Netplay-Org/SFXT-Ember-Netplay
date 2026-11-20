@@ -120,6 +120,9 @@ function Get-SfxtVersion {
 function Get-SfxtFileClass([string]$Path) {
     $k = ConvertTo-SfxtKey $Path
     if ($k -match '\.(bac|bcm)$' -or $k -match '^(patch|resource)\\cmn\\boot\\game\\') { return 'gameplay' }
+    # The battle voice cue sheets (<CHR>_CV_E/J, <CHR>_CV2_E/J.acb; not the AWBs): their CueTables time the voice stubs
+    # in the sim (Beta 13, net/SoundStubs.hxx), so two machines with other voice files desync (Beta 14, F-b13-2).
+    if ($k -match '^resource\\cmn\\battle\\chara\\[^\\]+\\sound\\[^\\]+_cv2?_[ej]\.acb$') { return 'gameplay' }
     if ($k -match '\.wmv$' -or $k -match '\\movie\\') { return 'media' }
     'content'
 }

@@ -104,7 +104,8 @@ BYTE* Alive(const BYTE* at) {
 // THE END (net/SoundStubs.hxx): a cue's length from its ACB's CueTable, as the CRI calls the game links read it (see
 // OnlineBuild.cxx's stub-end notes): the registry entry `sheet` (under the registry's lock, as 0x79E760), its
 // CriAtomExAcbHn, the CueTable row `cue`, its Length column (big-endian ms). 0: no such sheet, cue or column, or a
-// looping cue (no length). The ACB files are the game's, the same on every machine.
+// looping cue (no length). The lengths are part of the sim, so the battle voice ACBs (<CHR>_CV*_E/J.acb) are gameplay
+// files of the room's fingerprint (patch/manifest.json): two machines in one room read the same CueTables.
 uintptr_t g_cueSheets; // the variable holding the registry
 uint32_t CueLengthMs(int sheet, int cue) {
 	BYTE* registry = g_cueSheets ? *reinterpret_cast<BYTE**>(g_cueSheets) : nullptr;
