@@ -4,6 +4,7 @@
 
 #include <atomic>
 #include <cstdarg>
+#include <cstdint>
 #include <cstdio>
 #include <memory>
 #include <string>
@@ -11,6 +12,7 @@
 #include "AsyncWriter.hxx"
 #include "Hitch.hxx"
 #include "Instance.hxx"
+#include "LogStamp.hxx"
 #include "Sfxt.hxx"
 
 namespace sfxt {
@@ -20,6 +22,7 @@ namespace {
 // stalls holds no battle frame. Set once in DllMain, before any other thread of the sidecar runs.
 std::shared_ptr<AsyncWriter> g_log;
 std::atomic<unsigned> g_logDropped; // lines refused since the last note (the queue was full: the disk is stuck)
+std::atomic<std::uint64_t> g_stampedAt; // GetTickCount64 of the last `time:` line (LogStamp.hxx), 0 none yet
 constexpr size_t kLogQueueMax = 32u << 20;
 } // namespace
 
@@ -52,6 +55,13 @@ void Log(const char* fmt, ...) {
 		line += *c;
 	}
 	line += "\r\n";
+	// The wall clock before this line once a second has passed (one thread wins the stamp; the others write on).
+	const std::uint64_t now = GetTickCount64();
+	if (std::uint64_t last = g_stampedAt.load(std::memory_order_relaxed); logstamp::Due(now, last) && g_stampedAt.compare_exchange_strong(last, now)) {
+		SYSTEMTIME utc;
+		GetSystemTime(&utc);
+		if (!log->Write(logstamp::Line(utc.wYear, utc.wMonth, utc.wDay, utc.wHour, utc.wMinute, utc.wSecond, utc.wMilliseconds))) ++g_logDropped;
+	}
 	if (const unsigned dropped = g_logDropped.exchange(0)) {
 		char note[96];
 		sprintf_s(note, "log: %u lines dropped (the log's disk did not keep up)\r\n", dropped);

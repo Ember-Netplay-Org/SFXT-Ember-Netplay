@@ -292,6 +292,10 @@ The battle plan (`PL` SlotMap):
 ### I10. Log contract (the e2e verdict parses these; formats are exact)
 
 - **sidecar**
+  - wall clock (B165, Beta 14; `LogStamp.hxx`): `time: <yyyy-mm-dd hh:mm:ss.mmm> UTC`, a line of its own before the next
+    line once a second or more has passed since the last stamp (the first line gets one). The other lines keep their
+    exact formats (the verdict and the scripts anchor them at the line's start); a host's and a guest's logs line up
+    by the stamps.
   - DllMain:
     - `sidecar: multi-instance: built in|patched (13d7)|unknown bytes, not patched`
     - `sidecar: save xuid: offline (patched)|online (SFXT_SAVE_XUID)|unknown bytes`
