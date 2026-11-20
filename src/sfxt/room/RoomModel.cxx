@@ -105,8 +105,10 @@ std::string Printable(const std::string& text, std::size_t most) {
 
 } // namespace
 
+std::string PlayerName(const std::string& name) { return Printable(name, kMaxNameBytes); }
+
 std::string CleanName(const std::string& name, int id) {
-	const std::string out = Printable(name, kMaxNameBytes);
+	const std::string out = PlayerName(name);
 	return out.empty() ? "Player " + std::to_string(id + 1) : out;
 }
 

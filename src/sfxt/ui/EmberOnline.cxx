@@ -264,7 +264,7 @@ Online::Online(native::Origin boot, std::string bootCode) : lifecycle_(boot, std
 }
 
 void Online::Open(native::Origin origin, const native::Inputs& in) {
-	const std::string name = in.seated ? NameOf(in.self) : preferences_.displayName;
+	const std::string name = SelfName(in);
 	if (origin == native::Origin::Host) client_.emplace(room::Client::Host(name, in.version));
 	else client_.emplace(room::Client::Guest(name, in.version));
 	// SFXT_ROOM_MODE (the e2e harness's 2v2 room): the host's table plays that mode from the start.
@@ -461,6 +461,10 @@ void Online::JoinEnded(bool dead) {
 	joinFromList_ = false;
 }
 
+// The one name (B3): the bridge's, as xlive cleaned it, once seated; Settings' before. The room, the public list and the
+// create screen all show it.
+std::string Online::SelfName(const native::Inputs& in) const { return in.seated ? NameOf(in.self) : preferences_.displayName; }
+
 std::optional<std::string> Online::TakePublicListing(const native::Inputs& in) {
 	const room::Client* c = Client();
 	const room::State* s = c ? c->Room() : nullptr;
@@ -471,7 +475,7 @@ std::optional<std::string> Online::TakePublicListing(const native::Inputs& in) {
 	publicListed_ = wants;
 	// Unlist exactly once on the first seated frame too (matches the old `wants || in.seated` guard).
 	if (!wants && !in.seated) return std::nullopt;
-	return wants ? in.version + " " + preferences_.displayName : std::string();
+	return wants ? in.version + " " + SelfName(in) : std::string();
 }
 
 const sf4e::ui::ShellView& Online::View(const native::Inputs& in) {
@@ -547,7 +551,7 @@ const sf4e::ui::ShellView& Online::View(const native::Inputs& in) {
 		list.admission = {};
 		if (asked.op == net::tournament::Command::Op::RoomCreate) {
 			list.admission.invitation = kCreatePublic;
-			list.admission.room.name = preferences_.displayName + "'s room";
+			list.admission.room.name = SelfName(in) + "'s room";
 		} else {
 			const auto room = std::find_if(list.rooms.begin(), list.rooms.end(), [&](const auto& r) { return r.id == asked.roomId; });
 			if (room == list.rooms.end()) list.failure = "room_closed";
