@@ -389,6 +389,18 @@ void JoinLines() {
 	CHECK(line.tone == Tone::Error && line.text == "The host runs room version 3, this game 4: update both to the same Ember.");
 	line = JoinStatus(in, {});
 	CHECK(line.tone == Tone::Neutral && line.text == "connected");
+
+	// Beta 14 retest: the failed join ends in the same step as its fault; the screen keeps the reason after it.
+	JoinOutcome outcome;
+	CHECK(!outcome.Step(true, {"Looking for the host", Tone::Neutral}) && outcome.failure.empty());
+	const JoinLine gone{"The room is closed or its host went offline: ask for a fresh code.", Tone::Error};
+	CHECK(outcome.Step(false, gone));
+	CHECK_EQ(outcome.failure, gone.text);
+	CHECK(!outcome.Step(false, gone) && outcome.failure == gone.text); // kept while the player looks
+	outcome.Clear();                                                  // edited the code, or joined again
+	CHECK(outcome.failure.empty());
+	CHECK(outcome.Step(true, gone) == false && outcome.failure.empty());
+	CHECK(outcome.Step(false, {"idle", Tone::Neutral}) && outcome.failure.empty()); // seated and left: no error
 }
 
 // 10. The screens' rows: their ids, what is enabled, and the rule steps.

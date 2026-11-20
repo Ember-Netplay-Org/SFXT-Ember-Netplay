@@ -163,4 +163,20 @@ struct JoinLine {
 };
 JoinLine JoinStatus(const native::Inputs& in, const std::string& closedWhy);
 
+// Join's last failure (Beta 14 retest): a failed join ends itself in the same step as its fault (Online::Pump), so the
+// screen keeps the error line it had while joining, shown until the player edits the code or joins again (Clear).
+struct JoinOutcome {
+	bool joining = false; // the last Step's
+	std::string failure;
+	// One Join frame: true when a join just ended (the code box then takes the room's last code, "" for a dead one).
+	bool Step(bool joiningNow, const JoinLine& line) {
+		const bool ended = joining && !joiningNow;
+		if (joiningNow) failure.clear();
+		else if (ended && line.tone == Tone::Error) failure = line.text;
+		joining = joiningNow;
+		return ended;
+	}
+	void Clear() { failure.clear(); }
+};
+
 } // namespace sfxt::shell
