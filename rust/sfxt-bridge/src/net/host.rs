@@ -600,7 +600,7 @@ pub(super) async fn host(args: NetArgs) -> Result<(), Box<dyn Error>> {
     });
     spawn_probes(host.clone(), Host::probe_tick, Host::measure);
 
-    let lister = Lister::new(host.clone(), code);
+    let lister = Lister::new(host.clone(), code, (!args.local).then(|| endpoint.clone()));
     control_loop(|line| host_command(&host, line), lister).await;
 
     let conns: Vec<Connection> = host.lock().conns.values().map(|g| g.conn.clone()).collect();
@@ -643,24 +643,50 @@ struct Lister {
     token: String,
     listed: Option<usize>,
     posted: Instant,
+    /// Its home relay (`quic_link::home_relay`); None with `--local`. `relay` is the one last logged.
+    endpoint: Option<Endpoint>,
+    relay: Option<Option<String>>,
 }
 
 impl Lister {
-    fn new(host: Arc<Host>, code: Arc<OnceLock<String>>) -> Self {
+    fn new(host: Arc<Host>, code: Arc<OnceLock<String>>, endpoint: Option<Endpoint>) -> Self {
         Self {
             host,
             code,
             token: format!("{:032x}", rand::random::<u128>()),
             listed: None,
             posted: Instant::now(),
+            endpoint,
+            relay: None,
         }
     }
+
+    /// Whether the room has a home relay now, logged at the first look and on every change (`home relay: <url>|none`).
+    fn reachable(&mut self) -> bool {
+        let Some(endpoint) = &self.endpoint else {
+            return false;
+        };
+        let relay = quic_link::home_relay(endpoint);
+        if self.relay.as_ref() != Some(&relay) {
+            log(&format!("home relay: {}", relay.as_deref().unwrap_or("none")));
+            self.relay = Some(relay.clone());
+        }
+        relay.is_some()
+    }
+}
+
+/// What the room is listed with now: its `!public` words while it is public, has an open seat under the list's
+/// capacity and a home relay (B165: a host without one is unreachable for every guest off its LAN, and a list entry
+/// for it only sends them into 50 s of dials); None takes it off the list.
+fn listing(public: Option<String>, players: usize, relay: bool) -> Option<String> {
+    public.filter(|_| players < rooms::LISTED_CAPACITY && relay)
 }
 
 impl Ticker for Lister {
     /// Lists the room while it is public and has an open seat, refreshed every REFRESH and on
     /// a change of player count; takes it off otherwise.
     async fn tick(&mut self) {
+        let relay = self.reachable();
         let Some(code) = self.code.get() else {
             return;
         };
@@ -672,7 +698,7 @@ impl Ticker for Lister {
         // native room's MAX_MEMBERS: the service refused every announce of 6 with a 400 that post_room did
         // not report, so no native room was ever listed. A room with no seat under that cap is unlisted,
         // as it was under MAX_MEMBERS.
-        match public.filter(|_| players < rooms::LISTED_CAPACITY) {
+        match listing(public, players, relay) {
             Some(about)
                 if self.listed != Some(players) || self.posted.elapsed() >= rooms::REFRESH =>
             {
@@ -700,5 +726,19 @@ impl Ticker for Lister {
         if let (Some(code), Some(_)) = (self.code.get(), self.listed) {
             rooms::delete(code, &self.token).await;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn listed_only_public_with_a_seat_and_a_home_relay() {
+        let about = || Some("4-0badf00d Akira".to_owned());
+        assert_eq!(listing(about(), 1, true), about());
+        assert_eq!(listing(about(), 1, false), None, "no home relay: no guest off its LAN can reach it");
+        assert_eq!(listing(about(), rooms::LISTED_CAPACITY, true), None, "full");
+        assert_eq!(listing(None, 1, true), None, "private");
     }
 }
