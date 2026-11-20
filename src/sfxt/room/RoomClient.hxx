@@ -66,6 +66,11 @@ public:
 	const Peer* PeerAt(int seat) const;
 	// Host: the seat's member runs another room version and was refused.
 	bool Refused(int seat) const;
+	// Host: the game data fingerprint the seat's last hello carried ("" for none), so a member on other game data can
+	// be logged with what it runs.
+	const std::string& HelloFingerprint(int seat) const;
+	// This machine's own fingerprint, as its hello says it (a guest) or the room compares against (the host).
+	const std::string& Fingerprint() const { return fingerprint_; }
 	// Guest: its hello has had no answer for kHelloWaitMs (as of the last OnMembers).
 	bool HostSilent() const;
 
@@ -113,6 +118,7 @@ private:
 	// whether it was refused for another version.
 	std::array<int, kMaxMembers> joined_{-1, -1, -1, -1, -1, -1};
 	std::array<bool, kMaxMembers> refused_{};
+	std::array<std::string, kMaxMembers> hellos_; // the fingerprint of each seat's last hello
 	// Guest: the host generation it said hello to, its own seat's generation then (0 while the bridge had not listed
 	// it), and when it last said hello; the tick of the last OnMembers.
 	int helloGen_ = -1, selfGen_ = 0;

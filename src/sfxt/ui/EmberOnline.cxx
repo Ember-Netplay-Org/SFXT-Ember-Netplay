@@ -281,6 +281,7 @@ void Online::Open(native::Origin origin, const native::Inputs& in) {
 	lobbyWaitTold_ = false;
 	lobbyWaiting_.clear();
 	lobbyProblem_.clear();
+	refusalTold_.fill(false);
 	++rooms_;
 	closed_.clear();
 	picked_ = false;
@@ -309,6 +310,7 @@ void Online::Pump(std::uint32_t nowMs, const native::Inputs& in) {
 	std::vector<room::Peer> peers;
 	for (const EmberNetMember& m : in.members) peers.push_back({m.seat, m.gen, m.up != 0, m.rttMs, NameOf(m)});
 	client_->OnMembers(nowMs, in.seated ? in.self.seat : -1, peers);
+	if (const room::State* s = client_->Room()) NoteRefusals(*s);
 	if (const room::State* s = client_->Room(); !picked_ && s && s->Find(client_->Self())) {
 		client_->SetPick(SeatPick(client_->Self()));
 		picked_ = true;
@@ -425,6 +427,28 @@ std::vector<room::Event> Online::TakeEvents() {
 			}
 		}
 	return events;
+}
+
+// B2: a member on other game data, once, in the log, with what this machine knows of it: the host has the fingerprint
+// its hello carried; every machine has its own (and its parts). The room board says it to the player.
+void Online::NoteRefusals(const room::State& s) {
+	std::array<bool, room::kMaxMembers> differs{};
+	for (const room::Member& m : s.members)
+		if (m.id >= 0 && m.id < room::kMaxMembers && !m.compatible) differs[m.id] = true;
+	for (int id = 0; id < room::kMaxMembers; ++id) {
+		if (differs[id] && !refusalTold_[id]) {
+			const room::Member* m = s.Find(id);
+			const bool self = id == client_->Self();
+			const std::string theirs = client_->IsHost() ? client_->HelloFingerprint(id) : std::string();
+			std::string note = "room: seat " + std::to_string(id) + " (" + (m ? m->name : std::string("?")) + (self ? ", this machine" : "") +
+			                   ") refused: different game data: ";
+			note += self ? "the host's is not this game's " + client_->Fingerprint()
+			             : "theirs " + (theirs.empty() ? std::string("not known here") : theirs) + ", this game's " + client_->Fingerprint();
+			if (!fingerprintParts_.empty()) note += " (" + fingerprintParts_ + ")";
+			notes_.push_back(std::move(note));
+		}
+		refusalTold_[id] = differs[id];
+	}
 }
 
 void Online::JoinEnded(bool dead) {

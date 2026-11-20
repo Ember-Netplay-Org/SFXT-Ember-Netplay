@@ -27,6 +27,8 @@ ui::RoomView RoomViewNow();
 std::vector<ui::ListedRoom> ListedRoomsNow(bool& listing);
 // The version on the public room list (the room protocol and the game data), as RoomViewNow's.
 const std::string& RoomVersion();
+// The parts RoomVersion is hashed from (the game data, the voice language, the sim class), for the log.
+const std::string& RoomFingerprint();
 // What the room screen asked for (RoomScreen::Draw's result).
 void RoomHandle(const std::vector<ui::Action>& actions);
 // Computes the room version (the data fingerprint: the manifest, every gameplay file's bytes) so the room

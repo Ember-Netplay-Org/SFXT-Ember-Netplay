@@ -112,6 +112,9 @@ public:
 		progress_ = std::move(progress);
 		problem_ = std::move(problem);
 	}
+	// B2: this game's fingerprint parts (Room.cxx RoomFingerprint: the game data, the voice language, the sim class),
+	// which the note for a member on other game data names (TakeNotes: `room: seat <s> (<name>) refused: ...`).
+	void SetFingerprintParts(std::string parts) { fingerprintParts_ = std::move(parts); }
 	// Problem reports' texts since the last call (the lobby wait's), for the sidecar's Bugsink report.
 	std::vector<std::string> TakeProblems() { return std::exchange(problems_, {}); }
 
@@ -203,6 +206,10 @@ private:
 	std::uint32_t hostSince_ = 0;
 	bool settled_ = false;
 	std::vector<std::string> notes_;
+	// B2: the members a refusal note was said for (by member id), until they leave or the room ends.
+	std::array<bool, room::kMaxMembers> refusalTold_{};
+	std::string fingerprintParts_;
+	void NoteRefusals(const room::State& s);
 	// SetLobbySeats, SetStatus and the lobby wait (LobbyReady): since when a full, Ready table waits (0 not), its lines.
 	bool lobbyGate_ = false, lobbyWaitTold_ = false;
 	std::array<bool, room::kMaxMembers> inLobby_{};
