@@ -132,10 +132,15 @@ std::optional<Saved> FromJson(const Json& document, const Saved& defaults, std::
 		if (!room->is_string() || room->get<std::string>().size() > kMaxRoomCode) { why = "lastRoom is not a room code"; return std::nullopt; }
 		out.lastRoom = room->get<std::string>();
 	}
+	// Advisory (Join's warning only): what is not a room code is skipped and said in `why`, never the file refused.
 	if (const auto hosted = document.find("hostedRooms"); hosted != document.end()) {
-		const auto code = [](const Json& c) { return c.is_string() && c.get<std::string>().size() <= kMaxRoomCode; };
-		if (!hosted->is_array() || !std::all_of(hosted->begin(), hosted->end(), code)) { why = "hostedRooms is not a list of room codes"; return std::nullopt; }
-		out.hostedRooms = hosted->get<std::vector<std::string>>();
+		std::size_t skipped = 0;
+		if (!hosted->is_array()) why = "hostedRooms ignored: not a list";
+		else
+			for (const Json& c : *hosted)
+				if (c.is_string() && c.get<std::string>().size() <= kMaxRoomCode) out.hostedRooms.push_back(c.get<std::string>());
+				else ++skipped;
+		if (skipped) why = "hostedRooms ignored: " + std::to_string(skipped) + " of " + std::to_string(hosted->size()) + " not room codes";
 	}
 	return out;
 }

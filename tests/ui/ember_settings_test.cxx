@@ -20,6 +20,7 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <tuple>
 #include <vector>
 
 using namespace sfxt;
@@ -149,8 +150,6 @@ void BadFilesGiveTheDefaults() {
 	    {"bool-not-bool", R"({"version": 1, "player": {"tvMode": "yes"}})"},
 	    {"room-defaults-bad", R"({"version": 1, "player": {"roomDefaults": {"public": "yes"}}})"},
 	    {"last-room-not-text", R"({"version": 1, "lastRoom": 7})"},
-	    {"hosted-not-list", R"({"version": 1, "hostedRooms": "R6Q4"})"},
-	    {"hosted-not-text", R"({"version": 1, "hostedRooms": ["R6Q4", 7]})"},
 	};
 	for (const Case& c : cases) {
 		const fs::path dir = Folder(c.name);
@@ -163,6 +162,20 @@ void BadFilesGiveTheDefaults() {
 		// Kept aside for the player, so the next save does not lose it unseen.
 		CHECK(!fs::exists(dir / st::kFileName));
 		CHECK_EQ(Read(dir / st::kBadFileName), c.text);
+	}
+	// hostedRooms is advisory: a bad entry, or a bad key, is skipped and said; the rest of the file is read.
+	for (const auto& [name, text, kept] : {std::tuple{"hosted-not-text", R"({"version": 1, "lastRoom": "QW3R", "hostedRooms": ["R6Q4", 7]})",
+	                                                  std::vector<std::string>{"R6Q4"}},
+	                                       std::tuple{"hosted-not-list", R"({"version": 1, "lastRoom": "QW3R", "hostedRooms": "R6Q4"})",
+	                                                  std::vector<std::string>{}}}) {
+		const fs::path dir = Folder(name);
+		Write(dir / st::kFileName, text);
+		const st::Loaded loaded = st::Load(dir, defaults);
+		CHECK(loaded.status == st::Loaded::Status::Read);
+		CHECK(loaded.why.rfind("hostedRooms ignored: ", 0) == 0);
+		CHECK_EQ(loaded.saved.lastRoom, std::string("QW3R"));
+		CHECK(loaded.saved.hostedRooms == kept);
+		CHECK(fs::exists(dir / st::kFileName) && !fs::exists(dir / st::kBadFileName));
 	}
 	// An older bad file is replaced by the newer one.
 	const fs::path dir = Folder("bad-twice");

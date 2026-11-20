@@ -57,7 +57,7 @@ std::optional<Saved> FromJson(const nlohmann::json& document, const Saved& defau
 struct Loaded {
 	enum class Status { Read, Missing, Defaults } status = Status::Missing;
 	Saved saved;
-	// Defaults only: why the file was not used, for the log.
+	// Defaults: why the file was not used; Read: what of it was skipped (hostedRooms), else empty. For the log.
 	std::string why;
 };
 // The file in `directory` over `defaults`. Missing is a first start (no file yet); Defaults is a file that could not
