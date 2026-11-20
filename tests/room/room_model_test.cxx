@@ -440,6 +440,11 @@ void Names() {
 	CHECK_EQ(CleanName("  Ryu  main ", 0), std::string("Ryu  main"));
 	CHECK_EQ(CleanName("\t\n", 2), std::string("Player 3"));
 	CHECK_EQ(CleanName("Caf\xC3\xA9", 1), std::string("Caf"));
+	// B3: the one name rule, as xlive's DisplayName: trimmed, printable ASCII, at most 15; "" when nothing is left.
+	CHECK_EQ(PlayerName("  Ryu  main "), std::string("Ryu  main"));
+	CHECK_EQ(PlayerName("\t \n"), std::string());
+	CHECK_EQ(PlayerName("A twenty letter name"), std::string("A twenty letter"));
+	CHECK_EQ(PlayerName(" \xC3\xA9" "Chun-Li\x7F "), std::string("Chun-Li"));
 }
 
 } // namespace

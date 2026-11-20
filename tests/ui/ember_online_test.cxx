@@ -631,6 +631,7 @@ void PublicListReSentAfterRecreate() {
 	auto first = online.TakePublicListing(seated);
 	CHECK(first.has_value());
 	CHECK(first->rfind(std::string(kVersion) + " ", 0) == 0); // "<ver> <name>"
+	CHECK_EQ(*first, std::string(kVersion) + " FRaccie");      // B3: the name the room shows (the bridge's), not Settings' "Player"
 	CHECK(!online.TakePublicListing(seated).has_value());      // steady state: no repeat
 	// Leave, then create a SECOND public room (the exact repro).
 	online.Carry(Command(np::CommandKind::LeaveRoom), seated);

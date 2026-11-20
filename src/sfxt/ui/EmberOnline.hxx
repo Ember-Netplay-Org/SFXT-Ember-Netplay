@@ -210,6 +210,7 @@ private:
 	std::array<bool, room::kMaxMembers> refusalTold_{};
 	std::string fingerprintParts_;
 	void NoteRefusals(const room::State& s);
+	std::string SelfName(const native::Inputs& in) const;
 	// SetLobbySeats, SetStatus and the lobby wait (LobbyReady): since when a full, Ready table waits (0 not), its lines.
 	bool lobbyGate_ = false, lobbyWaitTold_ = false;
 	std::array<bool, room::kMaxMembers> inLobby_{};

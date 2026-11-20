@@ -73,6 +73,10 @@ each one. §5 covers the file ownership rules that keep the worktrees conflict-f
   cleaned as above (unchanged): a rename never changes the XUID. While the game runs the sidecar passes a new name with `EmberNet_SetName` (I6); it
   is the sign-in name from then on (the game itself asks once, at its start: its own screens show a rename from the next start; checked 2026-11-19, two-PC run) and the HELLO of every later connect (a room's bridge is new per room, and Settings
   locks the name inside a room). With `SFXT_NAME` set the name never changes (the e2e harness).
+  The one rule (Beta 14): `room::PlayerName` is that cleaning on the sidecar's side (`CleanName` adds the "Player <n>"
+  fallback); the sidecar cleans a loaded `displayName` and the Windows user name with it (else the Windows user name,
+  else "Player"), and the public list's name and a created room's name are the seated member's (the bridge's, as xlive
+  cleaned it), Settings' only before the seat.
 - A duplicate XUID in one room is refused (hub/bridge answer `0x13`-style close, see I2 `0x04 DENY`).
 
 ### I2. Local link protocol (xlive.dll ⇄ bridge or hub), version 1

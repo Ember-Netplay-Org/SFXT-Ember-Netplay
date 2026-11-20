@@ -52,15 +52,12 @@ native::Origin BootOrigin(std::string& code) {
 std::string UserName() {
 	wchar_t name[257]{};
 	DWORD size = static_cast<DWORD>(std::size(name));
-	std::string out;
+	std::string ascii;
 	if (GetUserNameW(name, &size))
 		for (const wchar_t* c = name; *c; ++c)
-			if (*c >= 0x20 && *c < 0x7F) out += static_cast<char>(*c);
-	const std::size_t first = out.find_first_not_of(' ');
-	if (first == std::string::npos) return "Player";
-	out = out.substr(first, out.find_last_not_of(' ') - first + 1);
-	if (out.size() > room::kMaxNameBytes) out.resize(room::kMaxNameBytes);
-	return out;
+			if (*c < 0x80) ascii += static_cast<char>(*c);
+	const std::string out = room::PlayerName(ascii);
+	return out.empty() ? "Player" : out;
 }
 
 // The settings' save, off the drawing thread (EmberSettings.hxx); null without a data dir. Never deleted: it lives as
@@ -87,7 +84,14 @@ void LoadSettings(ember::Online& o) {
 	case ember::settings::Loaded::Status::Missing: Log("settings: none yet (%s), the defaults", file.c_str()); break;
 	case ember::settings::Loaded::Status::Defaults: Log("settings: %s not used: %s; the defaults", file.c_str(), loaded.why.c_str()); break;
 	}
-	o.SetPreferences(ember::Ported(loaded.saved.preferences));
+	// The one name rule (room::PlayerName, xlive's): a saved name the room would change (a hand-edited file, one saved
+	// before the rule) is cleaned here, so Settings, the room list and the board show the name the others see.
+	auto preferences = ember::Ported(loaded.saved.preferences);
+	if (const std::string clean = room::PlayerName(preferences.displayName); clean != preferences.displayName) {
+		Log("settings: name \"%s\" is \"%s\" by the name rule", preferences.displayName.c_str(), clean.empty() ? UserName().c_str() : clean.c_str());
+		preferences.displayName = clean.empty() ? UserName() : clean;
+	}
+	o.SetPreferences(preferences);
 	o.SetLastRoom(loaded.saved.lastRoom);
 	o.SetHostedRooms(loaded.saved.hostedRooms);
 	const auto& p = o.Preferences();
