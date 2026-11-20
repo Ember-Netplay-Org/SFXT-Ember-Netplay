@@ -1,4 +1,5 @@
 #include "Identity.hxx"
+#include "SettingsFile.hxx"
 
 #include "DataDir.hxx"
 
@@ -60,9 +61,6 @@ std::string MachineGuid() {
 	return buffer;
 }
 
-// The sidecar's settings file (EmberSettings.hxx kFileName and kVersion: xlive links no sidecar code, D24).
-constexpr const wchar_t* kSettingsFile = L"ember-settings.json";
-constexpr int kSettingsVersion = 1;
 
 std::optional<std::string> SavedName() {
 	const std::wstring dir = DataDirFromEnvironment();
