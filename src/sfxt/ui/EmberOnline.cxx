@@ -652,6 +652,7 @@ std::vector<native::Effect> Online::Carry(const ShellAction& a, const native::In
 	// the shell's own extras go around it.
 	case K::HostRoom: {
 		preferences_ = a.preferences;
+		PinName();
 		Changed();
 		const native::Effect e = Lifecycle({ui::NativeAction::Kind::Host}, in);
 		if (e.kind == native::Effect::Kind::Host)
@@ -681,7 +682,7 @@ std::vector<native::Effect> Online::Carry(const ShellAction& a, const native::In
 		return out;
 	case K::ApplyDelay: ApplyDelay(a.selectedDelay); return out;
 	case K::RoomAction: CarryRoom(a.roomAction); return out;
-	case K::SavePreferences: preferences_ = a.preferences; Changed(); return out;
+	case K::SavePreferences: preferences_ = a.preferences; PinName(); Changed(); return out;
 	default: return out;
 	}
 }

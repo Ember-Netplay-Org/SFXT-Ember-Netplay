@@ -107,6 +107,13 @@ std::string Printable(const std::string& text, std::size_t most) {
 
 std::string PlayerName(const std::string& name) { return Printable(name, kMaxNameBytes); }
 
+std::string FixedPlayerName(const std::string& name) {
+	std::string out;
+	for (const char c : name)
+		if (c >= 0x20 && c < 0x7F && out.size() < kMaxNameBytes) out += c;
+	return out.empty() ? "Player" : out;
+}
+
 std::string CleanName(const std::string& name, int id) {
 	const std::string out = PlayerName(name);
 	return out.empty() ? "Player " + std::to_string(id + 1) : out;
