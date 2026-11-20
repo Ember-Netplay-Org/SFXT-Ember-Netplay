@@ -4,6 +4,8 @@
 # stand-ins (tests/xlive/dropin.cmake): Ember's xlive.dll and sidecar (SfxtProbeSidecar: Ember's version resource, no
 # forwarders), a sidecar of another version, and an XLiveLessNess xlive.dll (its version resource). The build's own
 # xlive.dll is checked for the compat forwarders: refused while it has them (BUILD_PLAN D23), installed once it has none.
+# XLiveLessNess stays: its xlive.dll becomes xlive.xlln.dll and its folder is not touched; the repair moves DLC packs an
+# older drop-in put in <Ember>\dlc back to XLiveLessNess\dlc.
 # Each run of the script is a child process, as a player's; one runs under Windows PowerShell 5.1 too.
 param(
     [Parameter(Mandatory)][string]$Xlive,
@@ -77,14 +79,14 @@ $xllnSha = Get-Sha $FakeXlln
 # A dry run lists everything and changes nothing.
 $l = New-Layout 'dry'
 $before = Get-Snapshot $l.Root
+$gameBefore = Get-Snapshot $l.Game
+$xllnBefore = Get-Snapshot "$($l.Game)\XLiveLessNess"
 $r = Invoke-Install $l
 Check ($r.Code -eq 0) "dry run exit $($r.Code): $($r.Text)"
-foreach ($line in "remove XLiveLessNess's xlive.dll", "remove XLiveLessNess's xlive.lib", "remove XLiveLessNess's xlive.pdb",
-    "remove XLiveLessNess's XLiveLessNess\modules\", "remove XLiveLessNess's XLiveLessNess\logs\",
-    "remove XLiveLessNess's XLiveLessNess\xlln-config-1.ini", "copy Ember's xlive.dll", 'write ember.ini (EmberDir=..\SFxT Ember)', 'a dry run') {
+foreach ($line in "keep XLiveLessNess's xlive.dll as xlive.xlln.dll", "copy Ember's xlive.dll", 'write ember.ini (EmberDir=..\SFxT Ember)', 'a dry run') {
     Check (Has $r $line) "dry run does not say '$line': $($r.Text)"
 }
-Check (Has $r 'move the DLC packs from XLiveLessNess\dlc\') "dry run does not move the DLC packs: $($r.Text)"
+foreach ($line in 'remove', 'move the DLC packs', 'repair') { Check (-not (Has $r $line)) "dry run says '$line': $($r.Text)" }
 Check ((Get-Snapshot $l.Root) -eq $before) 'dry run changed files'
 
 # Run from the Ember folder (as the release zip ships it), -Root is that folder's parent.
@@ -93,16 +95,17 @@ Copy-Item $script "$($from.Ember)\Install-DropIn.ps1"
 $out = & pwsh -NoProfile -ExecutionPolicy Bypass -File "$($from.Ember)\Install-DropIn.ps1" -PatchTool "$($from.Ember)\verify.cmd" 2>&1 | Out-String
 Check ($LASTEXITCODE -eq 0 -and $out.Contains("install in $($from.Game)") -and $out.Contains('a dry run')) "from the Ember folder: $out"
 
-# -Force: XLiveLessNess out, its DLC packs moved to <Ember>\dlc, Ember's xlive.dll and ember.ini in, the game untouched. Again: nothing.
+# -Force: XLiveLessNess's xlive.dll kept as xlive.xlln.dll, its folder and other files untouched, Ember's xlive.dll and
+# ember.ini in, the game untouched. Again: nothing.
 $gameSha = Get-Sha "$($l.Game)\SFTK.exe"
 $r = Invoke-Install $l @('-Force')
 Check ($r.Code -eq 0) "install exit $($r.Code): $($r.Text)"
 Check ((Get-Sha "$($l.Game)\xlive.dll") -eq $emberSha) "install: xlive.dll is not Ember's"
+Check ((Get-Sha "$($l.Game)\xlive.xlln.dll") -eq $xllnSha) "install: xlive.xlln.dll is not XLiveLessNess's"
 Check ((Get-Content "$($l.Game)\ember.ini") -contains 'EmberDir=..\SFxT Ember') 'install: ember.ini has no EmberDir=..\SFxT Ember'
-Check ((Test-Path "$($l.Root)\SFxT Ember\dlc\43430FA5\Pack_000-099\content.xbx") -and -not (Test-Path "$($l.Game)\XLiveLessNess")) 'install did not move the DLC packs to the Ember folder, or left XLiveLessNess'
-foreach ($gone in 'xlive.lib', 'xlive.pdb', 'XLiveLessNess\modules', 'XLiveLessNess\logs', 'XLiveLessNess\xlln-config-1.ini', 'xlive.xlln.dll') {
-    Check (-not (Test-Path "$($l.Game)\$gone")) "install left $gone"
-}
+Check ((Get-Snapshot "$($l.Game)\XLiveLessNess") -eq $xllnBefore) 'install changed the XLiveLessNess folder'
+Check (-not (Test-Path "$($l.Ember)\dlc")) 'install made an Ember dlc folder'
+foreach ($kept in 'xlive.lib', 'xlive.pdb') { Check (Test-Path "$($l.Game)\$kept") "install removed $kept" }
 Check ((Get-Sha "$($l.Game)\SFTK.exe") -eq $gameSha) 'install changed SFTK.exe'
 Check (Has $r 'stand-in SfxtPatch verify --game') "install did not run SfxtPatch verify: $($r.Text)"
 $installed = Get-Snapshot $l.Root
@@ -119,18 +122,19 @@ Check ($r.Code -eq 0 -and (Has $r "update Ember's xlive.dll") -and (Has $r 'embe
 Check ((Get-Sha "$($l.Game)\xlive.dll") -eq (Get-Sha $FakeEmberOld)) 'update: xlive.dll not replaced'
 Check ((Get-Content "$($l.Game)\ember.ini") -contains 'Portable=0') 'update rewrote ember.ini'
 
-# Uninstall: Ember's files only, and it says XLiveLessNess must come from its own package. Again: nothing.
+# Uninstall: Ember's files out, xlive.xlln.dll back to xlive.dll: the game folder exactly as before. Again: nothing.
 $r = Invoke-Install $l @('-Uninstall')
 Check ($r.Code -eq 0 -and (Has $r 'a dry run') -and (Test-Path "$($l.Game)\ember.ini")) "uninstall dry run: $($r.Text)"
 $r = Invoke-Install $l @('-Uninstall', '-Force')
-Check ($r.Code -eq 0) "uninstall exit $($r.Code): $($r.Text)"
-Check (-not (Test-Path "$($l.Game)\ember.ini") -and -not (Test-Path "$($l.Game)\xlive.dll")) 'uninstall left ember.ini or xlive.dll'
-Check (Has $r 'reinstall it from its own package') "uninstall does not say how to get XLiveLessNess back: $($r.Text)"
-Check (Test-Path "$($l.Root)\SFxT Ember\dlc\43430FA5") 'uninstall removed the DLC packs'
+Check ($r.Code -eq 0 -and (Has $r 'rename xlive.xlln.dll back to xlive.dll')) "uninstall exit $($r.Code): $($r.Text)"
+Check ((Get-Sha "$($l.Game)\xlive.dll") -eq $xllnSha -and -not (Test-Path "$($l.Game)\xlive.xlln.dll")) "uninstall: xlive.dll is not XLiveLessNess's again"
+Check ((Get-Snapshot $l.Game) -eq $gameBefore) 'uninstall did not restore the game folder exactly'
+Check (-not (Has $r 'reinstall it from its own package')) "uninstall says XLiveLessNess is gone: $($r.Text)"
 $r = Invoke-Install $l @('-Uninstall', '-Force')
 Check ($r.Code -eq 0 -and (Has $r 'Nothing to do')) "second uninstall: $($r.Text)"
 
-# -KeepXlln: XLiveLessNess kept as xlive.xlln.dll with its folder; uninstall puts it back exactly. Windows PowerShell 5.1.
+# -KeepXlln (the old opt-in, now what always happens) is still accepted; uninstall puts it back exactly. Windows
+# PowerShell 5.1.
 $l = New-Layout 'keep'
 $before = Get-Snapshot $l.Root
 $r = Invoke-Install $l @('-KeepXlln', '-Force') 'powershell'
@@ -141,13 +145,69 @@ $r = Invoke-Install $l @('-Uninstall', '-Force') 'powershell'
 Check ($r.Code -eq 0) "keep uninstall exit $($r.Code): $($r.Text)"
 Check ((Get-Snapshot $l.Root) -eq $before) "keep: uninstall did not restore the folder exactly"
 
+# Repair: a game folder an older drop-in left (Ember's xlive.dll and ember.ini, no XLiveLessNess, the DLC packs in
+# <Ember>\dlc). A dry run changes nothing; install moves the packs back to XLiveLessNess\dlc; uninstall then says
+# XLiveLessNess must come from its own package. Windows PowerShell 5.1 for the move too.
+function New-OldDropIn([string]$Name) {
+    $l = New-Layout $Name
+    Move-Item "$($l.Game)\XLiveLessNess\dlc" "$($l.Ember)\dlc"
+    Remove-Item "$($l.Game)\XLiveLessNess", "$($l.Game)\xlive.lib", "$($l.Game)\xlive.pdb" -Recurse -Force
+    Copy-Item $FakeEmber "$($l.Game)\xlive.dll" -Force
+    [IO.File]::WriteAllText("$($l.Game)\ember.ini", "EmberDir=..\SFxT Ember`r`nPortable=1`r`nEnabled=1`r`n")
+    $l
+}
+$pack = 'dlc\43430FA5\Pack_000-099\content.xbx'
+$l = New-OldDropIn 'repair'
+$before = Get-Snapshot $l.Root
+$r = Invoke-Install $l
+Check ($r.Code -eq 0 -and (Has $r 'repair: move the DLC packs back') -and (Get-Snapshot $l.Root) -eq $before) "repair dry run: $($r.Text)"
+$r = Invoke-Install $l @('-Force') 'powershell'
+Check ($r.Code -eq 0 -and (Has $r 'done: repair: move the DLC packs back')) "repair exit $($r.Code): $($r.Text)"
+Check ((Test-Path "$($l.Game)\XLiveLessNess\$pack") -and -not (Test-Path "$($l.Ember)\dlc")) 'repair did not move the DLC packs back'
+$r = Invoke-Install $l @('-Force')
+Check ($r.Code -eq 0 -and (Has $r 'Nothing to do')) "install after the repair: $($r.Text)"
+$r = Invoke-Install $l @('-Uninstall', '-Force')
+Check ($r.Code -eq 0 -and (Has $r 'reinstall it from its own package') -and (Test-Path "$($l.Game)\XLiveLessNess\$pack")) "repaired uninstall: $($r.Text)"
+
+# Uninstall repairs too: the packs go back where XLiveLessNess reads them.
+$l = New-OldDropIn 'repair-uninstall'
+$r = Invoke-Install $l @('-Uninstall', '-Force')
+Check ($r.Code -eq 0 -and (Has $r 'done: repair: move the DLC packs back')) "uninstall repair: $($r.Text)"
+Check ((Test-Path "$($l.Game)\XLiveLessNess\$pack") -and -not (Test-Path "$($l.Ember)\dlc")) 'uninstall did not move the DLC packs back'
+
+# The Ember folder inside the game folder (EmberDir=SFxT Ember), as an older drop-in left it: run from that folder, it
+# finds the game folder and repairs; a fresh one gets EmberDir=SFxT Ember.
+function New-Nested([string]$Name) {
+    $l = New-OldDropIn $Name
+    $inside = Join-Path $l.Game 'SFxT Ember'
+    Move-Item $l.Ember $inside
+    Copy-Item $script "$inside\Install-DropIn.ps1"
+    [pscustomobject]@{ Root = $l.Root; Game = $l.Game; Ember = $inside }
+}
+$l = New-Nested 'nested'
+[IO.File]::WriteAllText("$($l.Game)\ember.ini", "EmberDir=SFxT Ember`r`nPortable=1`r`nEnabled=1`r`n")
+$out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$($l.Ember)\Install-DropIn.ps1" -PatchTool "$($l.Ember)\verify.cmd" -Force 2>&1 | Out-String
+Check ($LASTEXITCODE -eq 0 -and $out.Contains("install in $($l.Game)") -and $out.Contains('done: repair: move the DLC packs back')) "nested: $out"
+Check ((Test-Path "$($l.Game)\XLiveLessNess\$pack") -and -not (Test-Path "$($l.Ember)\dlc")) 'nested: the DLC packs not moved back'
+$l = New-Nested 'nested-fresh'
+Remove-Item "$($l.Game)\ember.ini"
+$out = & pwsh -NoProfile -ExecutionPolicy Bypass -File "$($l.Ember)\Install-DropIn.ps1" -PatchTool "$($l.Ember)\verify.cmd" -Force 2>&1 | Out-String
+Check ($LASTEXITCODE -eq 0 -and (Get-Content "$($l.Game)\ember.ini") -contains 'EmberDir=SFxT Ember') "nested, no ember.ini: $out"
+
+# Both dlc folders: both kept, and it says so.
+$l = New-Layout 'both-dlc'
+Copy-Item "$($l.Game)\XLiveLessNess\dlc" "$($l.Ember)\dlc" -Recurse
+$r = Invoke-Install $l @('-Force')
+Check ($r.Code -eq 0 -and (Has $r 'both are kept') -and -not (Has $r 'repair')) "both dlc folders: $($r.Text)"
+Check ((Test-Path "$($l.Game)\XLiveLessNess\$pack") -and (Test-Path "$($l.Ember)\$pack")) 'both dlc folders: one was removed'
+
 # An xlive.dll that is neither Ember's nor XLiveLessNess's is kept as xlive.pre-ember.dll and put back by uninstall.
 $l = New-Layout 'other'
 Copy-Item "$env:SystemRoot\SysWOW64\version.dll" "$($l.Game)\xlive.dll" -Force
 $before = Get-Snapshot $l.Game
 $r = Invoke-Install $l @('-Force')
 Check ($r.Code -eq 0 -and (Test-Path "$($l.Game)\xlive.pre-ember.dll")) "other: $($r.Text)"
-Check (-not (Test-Path "$($l.Game)\xlive.pdb") -and (Test-Path "$($l.Root)\SFxT Ember\dlc\43430FA5")) 'other: XLiveLessNess leftovers not removed, or the DLC removed'
+Check ((Test-Path "$($l.Game)\xlive.pdb") -and (Test-Path "$($l.Game)\XLiveLessNess\dlc\43430FA5")) 'other: XLiveLessNess files removed'
 $r = Invoke-Install $l @('-Uninstall', '-Force')
 Check ($r.Code -eq 0 -and (Get-Sha "$($l.Game)\xlive.dll") -eq (Get-Sha "$env:SystemRoot\SysWOW64\version.dll")) "other uninstall: $($r.Text)"
 

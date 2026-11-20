@@ -10,10 +10,15 @@ The portable layout (docs/guides/PORTABLE.md):
   <Root>\SFxT Ember\                         the release zip (SfxtSidecar.dll, GGPO.dll, sfxt-bridge.exe, ...)
   <Root>\SFxT Ember\data\                    logs and settings
 
-Ember replaces XLiveLessNess there: its xlive.dll, xlive.lib and xlive.pdb in the game folder and its XLiveLessNess\
-folder are removed; its dlc folder (the DLC licence packs Ember's xlive.dll serves) moves to <Ember folder>\dlc. -KeepXlln keeps them
-instead (xlive.dll renamed to xlive.xlln.dll). An xlive.dll that is neither Ember's nor XLiveLessNess's is kept as
-xlive.pre-ember.dll. An older "stub" install (a small SFTK.exe that started SFTK.game.exe) is undone first.
+XLiveLessNess stays: its xlive.dll is renamed to xlive.xlln.dll, and nothing in its XLiveLessNess\ folder is touched
+(Ember's xlive.dll reads the DLC packs from XLiveLessNess\dlc). -Uninstall renames xlive.xlln.dll back, so the game runs
+on XLiveLessNess again. An xlive.dll that is neither Ember's nor XLiveLessNess's is kept as xlive.pre-ember.dll. An
+older "stub" install (a small SFTK.exe that started SFTK.game.exe) is undone first.
+
+Repair: drop-ins up to 1.0.0-beta.13 moved XLiveLessNess\dlc to <Ember folder>\dlc and deleted the rest of
+XLiveLessNess\. Install and -Uninstall move <Ember folder>\dlc back to XLiveLessNess\dlc when that is missing. The
+other XLiveLessNess files those versions deleted do not come back: reinstall XLiveLessNess from its own package to
+play without Ember.
 
 Before changing anything it checks that the game's SFTK.exe is a build Ember supports (patch\manifest.json), that the
 Ember folder's xlive.dll and SfxtSidecar.dll are one release, that this xlive.dll no longer needs
@@ -22,7 +27,8 @@ sfxt_xlive_compat.dll, and (SfxtPatch verify) that the game data lines up with t
 Without -Force (or -Confirm) it only prints what it would do. Run it again to update after replacing the Ember
 folder's files with a newer release: it replaces the game folder's xlive.dll and keeps ember.ini.
 
-From the Ember folder, -Root defaults to its parent and -EmberFolder to its name.
+From the Ember folder, -Root defaults to its parent and -EmberFolder to its name. An Ember folder inside the game
+folder (<game>\SFxT Ember, ember.ini EmberDir=SFxT Ember) is found too.
 
 .EXAMPLE
 .\Install-DropIn.ps1
@@ -35,7 +41,7 @@ From the Ember folder, -Root defaults to its parent and -EmberFolder to its name
 param(
     [string]$Root = '',            # default: run from the Ember folder, its parent
     [switch]$Uninstall,
-    [switch]$KeepXlln,
+    [switch]$KeepXlln,             # no effect: XLiveLessNess is always kept now (it was the opt-in before)
     [switch]$Force,
     [string]$GameFolder = 'Street Fighter X Tekken',
     [string]$EmberFolder = 'SFxT Ember',
@@ -50,6 +56,13 @@ if (-not $Root) {
     if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'SfxtSidecar.dll'))) { Write-Host 'refused: pass -Root <the folder that holds the game folder and the Ember folder>'; exit 1 }
     $Root = Split-Path $PSScriptRoot -Parent
     if (-not $PSBoundParameters.ContainsKey('EmberFolder')) { $EmberFolder = Split-Path $PSScriptRoot -Leaf }
+    # The Ember folder inside the game folder: <game>\<EmberFolder>\Install-DropIn.ps1.
+    if (-not $PSBoundParameters.ContainsKey('GameFolder') -and -not $EmberDir -and
+        ((Test-Path -LiteralPath (Join-Path $Root 'SFTK.exe')) -or (Test-Path -LiteralPath (Join-Path $Root 'SFTK.game.exe')))) {
+        $GameFolder = Split-Path $Root -Leaf
+        $Root = Split-Path $Root -Parent
+        $EmberDir = $PSScriptRoot
+    }
 }
 $game = Join-Path $Root $GameFolder
 $ember = if ($EmberDir) { $EmberDir.TrimEnd('\') } else { Join-Path $Root $EmberFolder }
@@ -64,11 +77,6 @@ function Stop-DropIn([string]$Why) {
 function Add-Step([string]$Text, [scriptblock]$Do) { [void]$plan.Add(@{ Text = $Text; Do = $Do }) }
 
 function Get-Sha256([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant() }
-
-function Test-Contains([string]$Path, [string]$Text) {
-    $bytes = [IO.File]::ReadAllBytes($Path)
-    [Text.Encoding]::ASCII.GetString($bytes).IndexOf($Text, [StringComparison]::OrdinalIgnoreCase) -ge 0
-}
 
 # The export table of a PE file: its exported names and its forwarders ("dll.#ordinal" or "dll.name").
 function Get-PeExports([string]$Path) {
@@ -134,6 +142,28 @@ function Get-KnownExes {
 
 function Format-Size([long]$Bytes) { if ($Bytes -ge 1MB) { '{0:N1} MB' -f ($Bytes / 1MB) } else { '{0:N0} KB' -f ($Bytes / 1KB) } }
 
+# Repair: an older drop-in moved XLiveLessNess\dlc to <Ember folder>\dlc. Plans the move back when only the Ember copy
+# exists; says so and leaves both when both do.
+function Add-DlcRepair {
+    $xllnDlc = Join-Path $game 'XLiveLessNess\dlc'
+    $emberDlc = Join-Path $ember 'dlc'
+    if (-not (Test-Path -LiteralPath $emberDlc -PathType Container)) { return }
+    if (Test-Path -LiteralPath $xllnDlc) {
+        Write-Host "Both $xllnDlc and $emberDlc exist: both are kept. Ember reads XLiveLessNess\dlc; the copy in the Ember folder can be deleted."
+        return
+    }
+    Add-Step "repair: move the DLC packs back from $emberDlc to XLiveLessNess\dlc (an older drop-in moved them)" {
+        New-Item -ItemType Directory -Force (Split-Path $xllnDlc -Parent) | Out-Null
+        if ([IO.Path]::GetPathRoot($emberDlc) -eq [IO.Path]::GetPathRoot($xllnDlc)) {
+            Move-Item -LiteralPath $emberDlc $xllnDlc
+        } else {
+            # Move-Item cannot move a folder to another drive.
+            Copy-Item -LiteralPath $emberDlc $xllnDlc -Recurse
+            Remove-Item -LiteralPath $emberDlc -Recurse -Force
+        }
+    }.GetNewClosure()
+}
+
 # Prints the plan, then runs it with -Force, or with -Confirm once the user says yes. Returns 'none' (nothing to do),
 # 'dry' (printed only) or 'done'.
 function Invoke-Plan([string]$What) {
@@ -179,10 +209,11 @@ if ($Uninstall) {
         $from = Join-Path $game $kept
         Add-Step "rename $kept back to xlive.dll" { Rename-Item -LiteralPath $from 'xlive.dll' }.GetNewClosure()
     }
+    Add-DlcRepair
     $result = Invoke-Plan 'uninstall'
     if ($result -ne 'dry' -and -not (Test-Path -LiteralPath $gameXlive)) {
-        Write-Host 'The game folder has no xlive.dll now, and the game needs one to start. XLiveLessNess was removed when the'
-        Write-Host 'drop-in was installed: reinstall it from its own package to play without Ember, or install the drop-in again.'
+        Write-Host 'The game folder has no xlive.dll now, and the game needs one to start. An older drop-in (up to 1.0.0-beta.13)'
+        Write-Host 'removed XLiveLessNess: reinstall it from its own package to play without Ember, or install the drop-in again.'
     }
     exit 0
 }
@@ -264,15 +295,12 @@ if ($undoStub) {
     Add-Step 'check the game data with SfxtPatch verify' $verify
 }
 
+# XLiveLessNess's xlive.dll is kept as xlive.xlln.dll (-Uninstall puts it back); its other files and its
+# XLiveLessNess\ folder are not touched.
 $kind = if (Test-Path -LiteralPath $gameXlive) { Get-XliveKind $gameXlive } else { 'none' }
-$xlln = @()   # XLiveLessNess's files and folders to remove (full paths)
 if ($kind -eq 'xlln') {
-    if ($KeepXlln) {
-        if (Test-Path -LiteralPath (Join-Path $game 'xlive.xlln.dll')) { Stop-DropIn 'xlive.xlln.dll exists already; remove or rename it first' }
-        Add-Step "keep XLiveLessNess's xlive.dll as xlive.xlln.dll (-KeepXlln)" { Rename-Item -LiteralPath $gameXlive 'xlive.xlln.dll' }
-    } else {
-        $xlln += $gameXlive
-    }
+    if (Test-Path -LiteralPath (Join-Path $game 'xlive.xlln.dll')) { Stop-DropIn 'xlive.xlln.dll exists already; remove or rename it first' }
+    Add-Step "keep XLiveLessNess's xlive.dll as xlive.xlln.dll" { Rename-Item -LiteralPath $gameXlive 'xlive.xlln.dll' }
 } elseif ($kind -eq 'other') {
     if (Test-Path -LiteralPath (Join-Path $game 'xlive.pre-ember.dll')) { Stop-DropIn 'xlive.pre-ember.dll exists already; remove or rename it first' }
     $what = (Get-Item -LiteralPath $gameXlive).VersionInfo.FileDescription
@@ -280,34 +308,7 @@ if ($kind -eq 'xlln') {
         Rename-Item -LiteralPath $gameXlive 'xlive.pre-ember.dll'
     }
 }
-if (-not $KeepXlln) {
-    # XLiveLessNess's other files: its import library and symbols, xlln* files, and its folder but for the DLC packs
-    # Ember's xlive.dll reads from XLiveLessNess\dlc.
-    foreach ($name in 'xlive.lib', 'xlive.pdb') {
-        $f = Join-Path $game $name
-        if ((Test-Path -LiteralPath $f) -and (Test-Contains $f 'XLLN')) { $xlln += $f }
-    }
-    $xlln += @(Get-ChildItem -LiteralPath $game -File -Filter 'xlln*' | ForEach-Object FullName)
-    $folder = Join-Path $game 'XLiveLessNess'
-    if (Test-Path -LiteralPath $folder) { $xlln += @(Get-ChildItem -LiteralPath $folder -Force | Where-Object Name -NE 'dlc' | ForEach-Object FullName) }
-}
-foreach ($path in $xlln) {
-    $item = Get-Item -LiteralPath $path -Force
-    $size = if ($item.PSIsContainer) { (Get-ChildItem -LiteralPath $path -Recurse -File -Force | Measure-Object Length -Sum).Sum } else { $item.Length }
-    $label = $path.Substring($game.Length + 1) + $(if ($item.PSIsContainer) { '\' } else { '' })
-    Add-Step "remove XLiveLessNess's $label ($(Format-Size $size))" { Remove-Item -LiteralPath $path -Recurse -Force }.GetNewClosure()
-}
-# The DLC licence packs move into the Ember folder (<ember>\dlc, SFXT_DLC_DIR), and the XLiveLessNess folder goes. An
-# Ember dlc folder that already has the packs wins; the game folder's copy is then removed.
-$xllnDlc = Join-Path $game 'XLiveLessNess\dlc'
-if (-not $KeepXlln -and (Test-Path -LiteralPath $xllnDlc)) {
-    $emberDlc = Join-Path $ember 'dlc'
-    if (-not (Test-Path -LiteralPath $emberDlc)) {
-        Add-Step "move the DLC packs from XLiveLessNess\dlc\ to $emberDlc" { Move-Item -LiteralPath $xllnDlc $emberDlc }.GetNewClosure()
-    }
-    $xllnFolder = Join-Path $game 'XLiveLessNess'
-    Add-Step "remove the XLiveLessNess\ folder" { Remove-Item -LiteralPath $xllnFolder -Recurse -Force }.GetNewClosure()
-}
+Add-DlcRepair
 
 if ($kind -ne 'ember' -or (Get-Sha256 $gameXlive) -ne (Get-Sha256 $sourceXlive)) {
     $verb = if ($kind -eq 'ember') { 'update' } else { 'copy' }
@@ -316,7 +317,10 @@ if ($kind -ne 'ember' -or (Get-Sha256 $gameXlive) -ne (Get-Sha256 $sourceXlive))
 if (Test-Path -LiteralPath $ini) {
     Write-Host "ember.ini is kept as it is: $((Get-Content -LiteralPath $ini | Where-Object { $_ -match '^\s*EmberDir\s*=' }) -join ' ')"
 } else {
-    $relative = if ((Split-Path $ember -Parent).TrimEnd('\') -eq (Split-Path $game -Parent).TrimEnd('\')) { "..\$EmberFolder" } else { (Resolve-Path -LiteralPath $ember).Path }
+    $emberParent = (Split-Path $ember -Parent).TrimEnd('\')
+    $relative = if ($emberParent -eq (Split-Path $game -Parent).TrimEnd('\')) { "..\$(Split-Path $ember -Leaf)" }
+        elseif ($emberParent -eq $game.TrimEnd('\')) { Split-Path $ember -Leaf }
+        else { (Resolve-Path -LiteralPath $ember).Path }
     $text = "# SFxT Ember drop-in start (docs/guides/PORTABLE.md), read by Ember's xlive.dll beside it.`r`n" +
         "# EmberDir: the Ember folder, relative to this folder. Portable=1: logs and settings in <EmberDir>\data.`r`n" +
         "# Enabled=0: the game on Ember's xlive.dll without the rest of Ember.`r`n" +
