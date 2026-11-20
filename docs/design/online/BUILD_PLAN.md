@@ -77,6 +77,12 @@ each one. §5 covers the file ownership rules that keep the worktrees conflict-f
   fallback); the sidecar cleans a loaded `displayName` and the Windows user name with it (else the Windows user name,
   else "Player"), and the public list's name and a created room's name are the seated member's (the bridge's, as xlive
   cleaned it), Settings' only before the seat.
+  xlive reads the file by `xlive::kSettingsFile` / `kSettingsVersion` (`src/xlive/core/SettingsFile.hxx`, no sidecar
+  code linked); SfxtEmberSettings asserts at compile time that they equal `ember::settings::kFileName` / `kVersion`.
+  One difference stays: xlive takes a saved name only when it is 1..31 bytes without control bytes, while the sidecar
+  loads any text and cleans it. For a saved name xlive refuses, xlive signs in for that session with the Windows user
+  name. The sidecar pushes its cleaned name at once (`EmberNet_SetName`, rooms use it), but the game's own screens show
+  the Windows user name until a start after Settings has saved the cleaned name.
 - A duplicate XUID in one room is refused (hub/bridge answer `0x13`-style close, see I2 `0x04 DENY`).
 
 ### I2. Local link protocol (xlive.dll ⇄ bridge or hub), version 1

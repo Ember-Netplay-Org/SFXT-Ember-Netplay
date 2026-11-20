@@ -9,6 +9,7 @@
 #include "ui/EmberOnline.hxx"
 #include "ui/EmberSettings.hxx"
 #include "test_support.hxx"
+#include "../../src/xlive/core/SettingsFile.hxx" // header only: no xlive code is linked here
 
 #include <common/InputDelay.hxx>
 
@@ -33,6 +34,14 @@ using sf4e::ui::ShellAction;
 namespace {
 
 const char* const kVersion = "1-0badf00d";
+
+// xlive reads the file the sidecar writes (I1 NAME): the same name and version, or a saved name is never signed in with.
+constexpr bool SameText(const wchar_t* a, const wchar_t* b) {
+	for (; *a && *a == *b; ++a, ++b) {}
+	return *a == *b;
+}
+static_assert(SameText(xlive::kSettingsFile, ember::settings::kFileName), "xlive reads another settings file than the sidecar writes");
+static_assert(xlive::kSettingsVersion == ember::settings::kVersion, "xlive reads another settings version than the sidecar writes");
 
 // A new empty folder under %TEMP% for one case.
 fs::path Folder(const char* name) {
