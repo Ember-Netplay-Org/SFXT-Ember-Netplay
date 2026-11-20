@@ -22,6 +22,13 @@ bool Has(const std::vector<std::wstring>& names, const wchar_t* name) {
 	return std::any_of(names.begin(), names.end(), [&](const std::wstring& n) { return SameName(n, name); });
 }
 
+// Every file ToMove names, in its order (files, then sidecars).
+std::vector<std::wstring> All(const Moves& m) {
+	std::vector<std::wstring> out = m.files;
+	out.insert(out.end(), m.sidecars.begin(), m.sidecars.end());
+	return out;
+}
+
 void XliveIsEmbersOnlyByItsResourceOrExport() {
 	CHECK(IsEmber(kEmberXlive));
 	CHECK(IsEmber(kOldEmberXlive));
@@ -47,7 +54,7 @@ void UnpackedReleaseMovesWhole() {
 	                                  File{L"SfxtLauncher.exe"}, File{L"sfxt-bridge.exe"}, File{L"GGPO.dll"}, File{L"fmt.dll"},
 	                                  File{L"spdlog.dll", L"spdlog"}, kZlib, File{L"sentry.dll", L"Sentry Native SDK"},
 	                                  File{L"crashpad_handler.exe"}, File{L"crashpad_wer.dll"}, File{L"ember.ini"}};
-	const std::vector<std::wstring> move = ToMove(folder, false);
+	const std::vector<std::wstring> move = All(ToMove(folder, false));
 	CHECK_EQ(move.size(), folder.size() - 2); // all but the game's two files
 	CHECK(!Has(move, L"SFTK.exe"));
 	CHECK(!Has(move, L"GDFSFTK.dll"));
@@ -55,9 +62,9 @@ void UnpackedReleaseMovesWhole() {
 
 // The DLLs other software ships too stay unless Ember's sidecar is beside them.
 void SharedNamesNeedTheSidecar() {
-	const std::vector<std::wstring> move = ToMove({kGame, kXlln, kZlib, File{L"GGPO.dll"}, File{L"fmt.dll"}}, false);
+	const std::vector<std::wstring> move = All(ToMove({kGame, kXlln, kZlib, File{L"GGPO.dll"}, File{L"fmt.dll"}}, false));
 	CHECK(move.empty());
-	const std::vector<std::wstring> withOld = ToMove({kOldSidecar, File{L"GGPO.dll"}, File{L"sfxt-bridge.exe"}}, false);
+	const std::vector<std::wstring> withOld = All(ToMove({kOldSidecar, File{L"GGPO.dll"}, File{L"sfxt-bridge.exe"}}, false));
 	CHECK_EQ(withOld.size(), size_t{3}); // an early beta's sidecar (no resource) counts by its name
 }
 
@@ -65,7 +72,7 @@ void SharedNamesNeedTheSidecar() {
 // test PC's reference install has) stays beside an Ember left there; folders are never listed (files only).
 void TheInstallsXliveStays() {
 	const std::vector<std::wstring> move =
-		ToMove({kGame, kXlln, File{L"sfxt_xlive_compat.dll"}, File{L"SfxtLauncher.exe"}, kOldSidecar, File{L"GGPO.dll"}}, false);
+		All(ToMove({kGame, kXlln, File{L"sfxt_xlive_compat.dll"}, File{L"SfxtLauncher.exe"}, kOldSidecar, File{L"GGPO.dll"}}, false));
 	CHECK_EQ(move.size(), size_t{3});
 	CHECK(!Has(move, L"xlive.dll"));
 	CHECK(!Has(move, L"sfxt_xlive_compat.dll"));
@@ -76,19 +83,37 @@ void TheInstallsXliveStays() {
 // portable drop-in (ember.ini naming an Ember folder elsewhere) keeps both.
 void DropIn() {
 	const std::vector<File> folder = {kGame, kOldEmberXlive, File{L"ember.ini"}};
-	const std::vector<std::wstring> stale = ToMove(folder, false);
+	const std::vector<std::wstring> stale = All(ToMove(folder, false));
 	CHECK_EQ(stale.size(), size_t{2});
 	CHECK(Has(stale, L"xlive.dll"));
 	CHECK(Has(stale, L"ember.ini"));
-	CHECK(ToMove(folder, true).empty());
-	const std::vector<std::wstring> mixed = ToMove({kEmberXlive, File{L"ember.ini"}, kSidecar, File{L"GGPO.dll"}}, true);
+	CHECK(All(ToMove(folder, true)).empty());
+	const std::vector<std::wstring> mixed = All(ToMove({kEmberXlive, File{L"ember.ini"}, kSidecar, File{L"GGPO.dll"}}, true));
 	CHECK_EQ(mixed.size(), size_t{2}); // a sidecar unpacked there still moves, with its GGPO
 	CHECK(!Has(mixed, L"xlive.dll"));
 }
 
 void CleanFolderMovesNothing() {
-	CHECK(ToMove({}, false).empty());
-	CHECK(ToMove({kGame, kGdf, kXlln, File{L"GameuxInstallHelper.dll", L"Game Explorer Install Helper DLL"}}, false).empty());
+	CHECK(All(ToMove({}, false)).empty());
+	CHECK(All(ToMove({kGame, kGdf, kXlln, File{L"GameuxInstallHelper.dll", L"Game Explorer Install Helper DLL"}}, false)).empty());
+}
+
+// The sidecar moves last, so the launcher can keep it while a DLL it marks as Ember's could not move; its injected
+// copy with Ember's resource marks them as well.
+void SidecarsMoveLast() {
+	const Moves m = ToMove({File{L"SfxtSidecar.run.dll", L"SFxT Ember"}, kSidecar, File{L"GGPO.dll"}, kZlib, File{L"sfxt-bridge.exe"}}, false);
+	CHECK_EQ(m.files.size(), size_t{3});
+	CHECK(!Has(m.files, L"SfxtSidecar.dll"));
+	CHECK_EQ(m.sidecars.size(), size_t{2});
+	CHECK(Has(m.sidecars, L"SfxtSidecar.dll"));
+	CHECK(Has(m.sidecars, L"SfxtSidecar.run.dll"));
+	CHECK(IsShared(L"ggpo.DLL"));
+	CHECK(!IsShared(L"sfxt-bridge.exe"));
+	const Moves copyOnly = ToMove({File{L"SfxtSidecar.run.dll", L"SFxT Ember"}, File{L"fmt.dll"}}, false);
+	CHECK(Has(copyOnly.files, L"fmt.dll"));
+	CHECK(IsSidecar(File{L"SfxtSidecar.run.dll", L"SFxT Ember"}));
+	CHECK(!IsSidecar(File{L"SfxtSidecar.run.dll"})); // an unmarked copy moves by its name, but marks nothing
+	CHECK(All(ToMove({File{L"SfxtSidecar.run.dll"}, File{L"fmt.dll"}}, false)).size() == 1);
 }
 
 } // namespace
@@ -101,5 +126,6 @@ int main() {
 	TheInstallsXliveStays();
 	DropIn();
 	CleanFolderMovesNothing();
+	SidecarsMoveLast();
 	return 0;
 }
