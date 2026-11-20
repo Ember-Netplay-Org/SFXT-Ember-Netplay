@@ -116,6 +116,15 @@ void SidecarsMoveLast() {
 	CHECK(All(ToMove({File{L"SfxtSidecar.run.dll"}, File{L"fmt.dll"}}, false)).size() == 1);
 }
 
+// After Ember's xlive.dll moved, the install's own goes back as -Uninstall puts it: xlive.xlln.dll first.
+void KeptXliveGoesBack() {
+	CHECK(XliveToRestore({L"SFTK.exe", L"xlive.pre-ember.dll", L"xlive.xlln.dll"}, true) == L"xlive.xlln.dll");
+	CHECK(XliveToRestore({L"SFTK.exe", L"XLIVE.PRE-EMBER.DLL"}, true) == L"XLIVE.PRE-EMBER.DLL");
+	CHECK(XliveToRestore({L"SFTK.exe"}, true).empty());                            // none kept: the dialog says so
+	CHECK(XliveToRestore({L"SFTK.exe", L"xlive.xlln.dll"}, false).empty());        // Ember's did not move (or was not there)
+	CHECK(XliveToRestore({L"xlive.dll", L"xlive.xlln.dll"}, true).empty());        // an xlive.dll is still there
+}
+
 } // namespace
 
 int main() {
@@ -127,5 +136,6 @@ int main() {
 	DropIn();
 	CleanFolderMovesNothing();
 	SidecarsMoveLast();
+	KeptXliveGoesBack();
 	return 0;
 }

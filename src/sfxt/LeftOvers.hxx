@@ -2,7 +2,8 @@
 // drop-in there, has two Embers: starting the old one runs an old protocol that cannot join the current rooms, and the
 // game resolves the sidecar's DLLs (GGPO, fmt, spdlog, zlib1, sentry) from its own folder before the launcher's. The
 // launcher moves those files into a backup folder in the game folder (Launcher.cxx MoveLeftOvers) when it runs from
-// another folder. These rules say which files are Ember's: only those move, nothing else in the game folder is touched.
+// another folder. These rules say which files are Ember's: only those move. The one other file touched is the install's
+// own xlive.dll that Install-DropIn.ps1 kept under another name, renamed back once Ember's has moved (XliveToRestore).
 // Header-only, no Windows includes (the unit test includes it alone).
 #pragma once
 
@@ -88,6 +89,22 @@ inline Moves ToMove(const std::vector<File>& files, bool dropIn) {
 		(SameName(f.name, kSidecar) || SameName(f.name, kSidecarCopy) ? out.sidecars : out.files).push_back(f.name);
 	}
 	return out;
+}
+
+// The names Install-DropIn.ps1 keeps the install's own xlive.dll under, in the order its -Uninstall puts one back.
+constexpr const wchar_t* kKeptXlives[] = {L"xlive.xlln.dll", L"xlive.pre-ember.dll"};
+
+// The kept xlive.dll to rename back to xlive.dll after the moves, so SFTK.exe still starts by itself: the first of
+// kKeptXlives in `root` (the names left at the game folder's root), and only when Ember's xlive.dll moved and no xlive.dll
+// is left. Empty otherwise.
+inline std::wstring XliveToRestore(const std::vector<std::wstring>& root, bool emberXliveMoved) {
+	if (!emberXliveMoved) return {};
+	for (const std::wstring& name : root)
+		if (SameName(name, kXlive)) return {};
+	for (const wchar_t* kept : kKeptXlives)
+		for (const std::wstring& name : root)
+			if (SameName(name, kept)) return name;
+	return {};
 }
 
 } // namespace sfxt::leftovers

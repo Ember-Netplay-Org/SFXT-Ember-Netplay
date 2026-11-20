@@ -32,6 +32,7 @@
 
 #include <share.h>
 
+#include <algorithm>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -333,6 +334,9 @@ void MoveLeftOvers(const std::wstring& game) {
 	DWORD error = CreateDirectoryW(backup.c_str(), nullptr) ? 0 : GetLastError();
 	if (error == ERROR_ALREADY_EXISTS) error = 0;
 	std::wstring moved, kept;
+	std::vector<std::wstring> root; // the names left at the root
+	for (const lo::File& f : files) root.push_back(f.name);
+	bool xliveMoved = false;
 	bool sharedKept = false; // a shared-name DLL stayed: so does the sidecar that marks it Ember's
 	auto keep = [&](const std::wstring& name, const std::wstring& why) {
 		Log(L"left-overs: Ember's %s stays in the game folder (%s)", name.c_str(), why.c_str());
@@ -344,6 +348,8 @@ void MoveLeftOvers(const std::wstring& game) {
 		if (why) return keep(name, L"error " + std::to_wstring(why));
 		Log(L"left-overs: Ember's %s moved from the game folder to %s", name.c_str(), backup.c_str());
 		moved += L"\n    " + name;
+		root.erase(std::find(root.begin(), root.end(), name));
+		xliveMoved |= lo::SameName(name, lo::kXlive);
 	};
 	for (const std::wstring& name : moves.files) move(name);
 	for (const std::wstring& name : moves.sidecars) {
@@ -351,10 +357,22 @@ void MoveLeftOvers(const std::wstring& game) {
 		else move(name);
 	}
 	if (moved.empty()) RemoveDirectoryW(backup.c_str()); // nothing went in (an older one of the same second keeps its files)
+	// SFTK.exe started by itself (Steam's Play) needs an xlive.dll: the install's own goes back, as -Uninstall does.
+	std::wstring restored;
+	if (const std::wstring own = lo::XliveToRestore(root, xliveMoved); !own.empty()) {
+		const bool ok = MoveFileExW((game + L"\\" + own).c_str(), (game + L"\\" + lo::kXlive).c_str(), 0);
+		Log(ok ? L"left-overs: %s renamed back to xlive.dll" : L"left-overs: %s could not be renamed back to xlive.dll (error %lu)", own.c_str(),
+		    GetLastError());
+		if (ok) restored = own;
+	}
+	const bool noXlive = xliveMoved && restored.empty();
 	std::wstring text = L"The game folder had files of an older SFxT Ember (" + game + L"). Started, they run the old version, which "
 	                    L"cannot join the current rooms.";
 	if (!moved.empty()) text += L"\n\nMoved to " + backup + L":" + moved;
 	if (!kept.empty()) text += L"\n\nCould not be moved; close the game and delete them by hand:" + kept;
+	if (!restored.empty()) text += L"\n\nThe game's own xlive.dll, kept as " + restored + L", is xlive.dll again.";
+	if (noXlive) text += L"\n\nThe game folder has no xlive.dll now, and the game needs one to start by itself: start it through SFxT "
+	                     L"Ember, or reinstall XLiveLessNess from its own package to play without Ember.";
 	text += L"\n\nFrom now on start the game with this SFxT Ember only, and never copy Ember into the game folder.";
 	MessageBoxW(nullptr, text.c_str(), L"SFxT Ember", (kept.empty() ? MB_ICONINFORMATION : MB_ICONWARNING) | MB_OK);
 }
