@@ -4,6 +4,7 @@
 #include <cctype>
 #include <cstring>
 #include <initializer_list>
+#include <iterator>
 #include <utility>
 
 namespace sfxt::native {
@@ -47,16 +48,27 @@ bool SameSeat(const EmberNetMember& a, int seat, int gen) { return a.seat == sea
 // every TU that round-trips through the sidecar's status. These checks hold that invariant at build time, next to the
 // words, so a careless edit breaks the build instead of a match. (A NetFault carried alongside the status would remove
 // the parse entirely; this keeps the current string wire and the frozen Inputs::netStatus field.)
+// Every fault but None, in enum order: the one list the check below and NetFaultOf use. The size and order checks tie
+// it to the enum, whose last fault is BridgeStopped (NativeRoom.hxx): a new fault goes before it in both places.
+constexpr NetFault kAllFaults[] = {NetFault::NoBridge,        NetFault::OldBridge, NetFault::BridgePortBusy,  NetFault::UnknownCode,
+                                   NetFault::NotACode,        NetFault::CodeBusy,  NetFault::CodeUnreachable, NetFault::HostUnreachable,
+                                   NetFault::BridgeStopped};
+static_assert(std::size(kAllFaults) == static_cast<std::size_t>(NetFault::BridgeStopped), "kAllFaults: one entry per NetFault but None");
+constexpr bool InEnumOrder() {
+	for (std::size_t i = 0; i < std::size(kAllFaults); ++i)
+		if (kAllFaults[i] != static_cast<NetFault>(i + 1)) return false;
+	return true;
+}
+static_assert(InEnumOrder(), "kAllFaults: every NetFault but None, in enum order");
+
 constexpr bool IsPrefixOf(std::string_view a, std::string_view b) {
 	return a.size() <= b.size() && b.substr(0, a.size()) == a;
 }
 constexpr bool NetFaultWordsAreUnambiguous() {
-	constexpr NetFault kFaults[] = {NetFault::NoBridge, NetFault::OldBridge, NetFault::BridgePortBusy, NetFault::UnknownCode, NetFault::NotACode,
-	                                NetFault::CodeBusy, NetFault::CodeUnreachable, NetFault::HostUnreachable, NetFault::BridgeStopped};
-	for (NetFault a : kFaults) {
+	for (NetFault a : kAllFaults) {
 		const std::string_view wa = NetFaultWords(a);
 		if (wa.empty()) return false; // an empty words string would match every status
-		for (NetFault b : kFaults)
+		for (NetFault b : kAllFaults)
 			if (a != b && IsPrefixOf(NetFaultWords(a), NetFaultWords(b))) return false; // a shadows b in the loop
 	}
 	return true;
@@ -80,8 +92,7 @@ std::string CodeKey(std::string_view code) {
 }
 
 NetFault NetFaultOf(std::string_view status) {
-	for (NetFault fault : {NetFault::NoBridge, NetFault::OldBridge, NetFault::BridgePortBusy, NetFault::UnknownCode, NetFault::NotACode,
-	                       NetFault::CodeBusy, NetFault::CodeUnreachable, NetFault::HostUnreachable, NetFault::BridgeStopped})
+	for (NetFault fault : kAllFaults)
 		if (status.rfind(NetFaultWords(fault), 0) == 0) return fault;
 	return NetFault::None;
 }

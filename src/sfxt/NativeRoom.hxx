@@ -26,6 +26,7 @@ enum class Origin { None, Host, Join, Hub };
 // HostUnreachable: the guest's bridge dialled the whole window and nobody answered (its `JOIN-ERROR unreachable`, I5).
 // BridgeStopped: a guest's bridge ended before it reached the room without saying why (a guest prints LINK only once
 // it reached the host, so that is not an old bridge; a host's silent end before LINK is OldBridge).
+// BridgeStopped stays last: NativeRoom.cxx kAllFaults lists every fault and checks its size against it.
 enum class NetFault {
 	None, NoBridge, OldBridge, BridgePortBusy, UnknownCode, NotACode, CodeBusy, CodeUnreachable, HostUnreachable, BridgeStopped
 };
