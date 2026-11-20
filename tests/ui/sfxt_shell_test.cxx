@@ -370,6 +370,14 @@ void JoinLines() {
 	CHECK(line.tone == Tone::Error && line.text == "The room code service is busy, try again in a minute.");
 	Say(in, native::NetFault::CodeUnreachable);
 	CHECK(JoinStatus(in, {}).tone == Tone::Error);
+	// B165: nobody answered at the code (the bridge's JOIN-ERROR): a closed room, not an old bridge.
+	Say(in, native::NetFault::HostUnreachable);
+	line = JoinStatus(in, {});
+	CHECK(line.tone == Tone::Error && line.text == "The room is closed or its host went offline: ask for a fresh code.");
+	CHECK(!Has(line.text, "too old"));
+	Say(in, native::NetFault::BridgeStopped);
+	line = JoinStatus(in, {});
+	CHECK(line.tone == Tone::Error && Has(line.text, "stopped before it reached the room") && !Has(line.text, "too old"));
 	// A status that says more after a fault's words is that fault; any other status is none.
 	CHECK(native::NetFaultOf(std::string(native::NetFaultWords(native::NetFault::CodeUnreachable)) + " (relay.example)") ==
 	      native::NetFault::CodeUnreachable);

@@ -613,6 +613,8 @@ pub(super) async fn join(args: NetArgs) -> Result<(), Box<dyn Error>> {
         };
         if tokio::time::Instant::now() + Duration::from_secs(2) >= deadline {
             log(&format!("dial {attempt}: {why}"));
+            // I5: why this join ends, for the sidecar (a closed room or an offline host look the same from here).
+            emit(JOIN_UNREACHABLE);
             return Err("the host did not answer".into());
         }
         log(&format!("dial {attempt}: {why}; again"));

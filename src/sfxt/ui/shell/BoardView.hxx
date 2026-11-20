@@ -154,8 +154,9 @@ std::string EntryBlocker(const native::Inputs& in);
 
 // Join's line under the code box: the sidecar's NetStatus in plain words, told apart by its fault (in.netFault, never
 // by the prose). The bridge did not start (with the Defender fix), the bridge too old, the code service's refusals (no
-// room with that code, not a code, busy, unreachable), the room closing (closedWhy: the host left, another room
-// version) are errors; anything else is the connect line as it goes (neutral).
+// room with that code, not a code, busy, unreachable), nobody answering at the code (a closed room or an offline host),
+// a join's bridge that stopped without a reason, the room closing (closedWhy: the host left, another room version) are
+// errors; anything else is the connect line as it goes (neutral).
 struct JoinLine {
 	std::string text;
 	Tone tone = Tone::Neutral;

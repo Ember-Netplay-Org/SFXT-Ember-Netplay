@@ -1186,7 +1186,7 @@ void AppendBridgeLog(const std::string& line) {
 void ReadBridge(HANDLE out, int gen, HANDLE proc) {
 	static thread_local int mine;
 	static thread_local bool native;
-	static thread_local bool saidWhy; // it printed CODE-ERROR: why it ends, if it ends before LINK
+	static thread_local bool saidWhy; // it printed CODE-ERROR or JOIN-ERROR: why it ends, if it ends before LINK
 	static thread_local bool panicked; // its panic hook's PANIC line (stderr): reported with its dump
 	static thread_local bool portBusy; // its stderr said bind/address-in-use (10048 / AddrInUse): a port clash, not an old bridge
 	mine = gen;
@@ -1243,6 +1243,12 @@ void ReadBridge(HANDLE out, int gen, HANDLE proc) {
 				portBusy = true;
 				g_bridgePortBusy = true; // the retry loop reads it; same gen guard as the rest of this branch (g_bridgeGen == mine)
 			}
+			// I5: a guest's dials all went unanswered (a closed room, an offline host): said, so not reported, and not
+			// an old bridge.
+			if (!g_bridgeHost && line.rfind("JOIN-ERROR", 0) == 0) {
+				saidWhy = true;
+				g_netStatus = native::NetFaultWords(native::NetFault::HostUnreachable);
+			}
 			// Host: share the ticket meanwhile (the bridge tries again; a CODE line follows). Join: the bridge gives up.
 			if (line.rfind("CODE-ERROR", 0) == 0) {
 				saidWhy = true;
@@ -1270,9 +1276,13 @@ void ReadBridge(HANDLE out, int gen, HANDLE proc) {
 		if (portBusy) {
 			g_netStatus = native::NetFaultWords(native::NetFault::BridgePortBusy);
 			Log("online: the bridge could not bind its port (address in use)");
-		} else {
+		} else if (g_bridgeHost) {
 			g_netStatus = native::NetFaultWords(native::NetFault::OldBridge);
 			Log("online: the bridge ended before its LINK line: too old for the native room");
+		} else {
+			// A guest prints LINK only once it reached its host: ending before it says nothing of the bridge's age.
+			g_netStatus = native::NetFaultWords(native::NetFault::BridgeStopped);
+			Log("online: the join's bridge ended before its LINK line without a reason (its lines above)");
 		}
 	}
 	// A join whose bridge ended before a seat (an unknown code, a host that did not answer): there is no room, so no

@@ -105,7 +105,8 @@ std::vector<Banner> BannersOf(const room::State* s, int self, const native::Inpu
 				out.push_back({BlockerKind::Fingerprint,
 				               m.name + " is on different game data: they can neither play nor watch until their game matches the host's.",
 				               Tone::Error});
-	const bool bridgeFailed = in.netFault == NetFault::NoBridge || in.netFault == NetFault::OldBridge || in.netFault == NetFault::BridgePortBusy;
+	const bool bridgeFailed = in.netFault == NetFault::NoBridge || in.netFault == NetFault::OldBridge || in.netFault == NetFault::BridgePortBusy ||
+	                          in.netFault == NetFault::BridgeStopped;
 	const bool reached = s && (self != room::kHostId || s->members.size() > 1);
 	if (!in.seated && in.members.empty() && (reached || bridgeFailed)) {
 		std::string text = "The connection to the room is gone: Ember's bridge stopped.";
@@ -254,6 +255,9 @@ JoinLine JoinStatus(const native::Inputs& in, const std::string& closedWhy) {
 	// The service's own words, as the sidecar has them (anything said after them included).
 	case NetFault::CodeBusy:
 	case NetFault::CodeUnreachable: return {Capitalised(in.netStatus) + ".", Tone::Error};
+	case NetFault::HostUnreachable: return {Capitalised(native::NetFaultWords(NetFault::HostUnreachable)) + ".", Tone::Error};
+	case NetFault::BridgeStopped:
+		return {"Ember's netplay bridge stopped before it reached the room (sfxt.log has its lines). Try again.", Tone::Error};
 	case NetFault::None: break;
 	}
 	if (!closedWhy.empty()) return {Capitalised(closedWhy) + ".", Tone::Error};
