@@ -278,3 +278,26 @@ async fn reader_splits_a_stream() {
     cut.next().await.unwrap();
     assert!(matches!(cut.next().await, Err(LinkError::Truncated)));
 }
+
+/// B165: a busy link port is waited for, then taken once its holder lets it go; one held past the wait fails as in use.
+#[tokio::test]
+async fn bind_waits_for_a_busy_port() {
+    use std::time::{Duration, Instant};
+    let held = LinkServer::bind(0).await.unwrap();
+    let port = held.port;
+    let release = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        drop(held);
+    });
+    let started = Instant::now();
+    let taken = LinkServer::bind_within(port, Duration::from_secs(3)).await.unwrap();
+    assert_eq!(taken.port, port);
+    assert!(started.elapsed() >= Duration::from_millis(300), "it waited for the holder");
+    release.await.unwrap();
+
+    let started = Instant::now();
+    let error = LinkServer::bind_within(port, Duration::from_millis(500)).await.err().expect("still held");
+    assert_eq!(error.kind(), std::io::ErrorKind::AddrInUse);
+    assert!(started.elapsed() >= Duration::from_millis(350) && started.elapsed() < Duration::from_secs(3));
+    drop(taken);
+}
