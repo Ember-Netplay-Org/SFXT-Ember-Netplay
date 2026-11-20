@@ -338,13 +338,9 @@ void LogSoundTally(const char* when) {
 }
 } // namespace
 
-bool VoicesInSim() {
-	static const bool on = [] {
-		const OnlineBuild* online = g_build ? FindOnlineBuild(g_build->name) : nullptr;
-		return online && online->voiceHumanTest && online->cueSheets;
-	}();
-	return on;
-}
+bool g_voiceHumanPatched; // AttachSounds: PatchVoiceHumanTest took (DllMain, before any reader's thread runs)
+
+bool VoicesInSim() { return g_voiceHumanPatched && g_cueSheets; }
 
 void ResetSounds() {
 	LogSoundTally("the last battle");
@@ -374,9 +370,13 @@ void EndNetplaySounds() {
 // 20261119-0608-voice-diag: same frame, every other gate equal, DEV -> 1, the test PC -> 0). Every human counts now
 // (type 0 or 1, `shr eax, 1` for `test eax, eax`): offline nothing changes (no type 1 there), online both machines pick
 // the same lines, as an offline two-human battle does.
-void PatchVoiceHumanTest(uintptr_t at) {
+// False when the bytes there were not the expected ones: the voices then stay out of the sim (VoicesInSim), and the
+// fingerprint says so (";sim=stock"), so such a game is not put in a room with ones that patched it.
+bool PatchVoiceHumanTest(uintptr_t at) {
 	static constexpr BYTE kTest[] = {0x85, 0xC0}, kHuman[] = {0xD1, 0xE8};
-	if (!PatchCode(reinterpret_cast<void*>(at), kTest, kHuman)) Log("sound: voice human test at %08lx not patched", static_cast<unsigned long>(at));
+	if (PatchCode(reinterpret_cast<void*>(at), kTest, kHuman)) return true;
+	Log("sound: voice human test at %08lx not patched; the voices stay out of the sim", static_cast<unsigned long>(at));
+	return false;
 }
 
 // The Actor's sound calls, inside the sidecar's Detours transaction (the BETA13 ones only on a build with the columns).
@@ -409,7 +409,7 @@ void AttachSounds() {
 		g_voicePartner = Rebase(online->voicePartner);
 		g_voiceComponent = Rebase(online->voiceComponent);
 		g_sharedRelease = Rebase(online->sharedRelease);
-		if (online->voiceHumanTest) PatchVoiceHumanTest(Rebase(online->voiceHumanTest));
+		g_voiceHumanPatched = online->voiceHumanTest && PatchVoiceHumanTest(Rebase(online->voiceHumanTest));
 	}
 }
 
