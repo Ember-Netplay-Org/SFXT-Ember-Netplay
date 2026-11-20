@@ -80,7 +80,10 @@ void LoadSettings(ember::Online& o) {
 	const ember::settings::Loaded loaded = ember::settings::Load(dir, defaults);
 	const std::string file = instance::Utf8(dir) + "\\" + instance::Utf8(ember::settings::kFileName);
 	switch (loaded.status) {
-	case ember::settings::Loaded::Status::Read: Log("settings: read %s", file.c_str()); break;
+	case ember::settings::Loaded::Status::Read:
+		Log("settings: read %s", file.c_str());
+		if (!loaded.why.empty()) Log("settings: %s", loaded.why.c_str());
+		break;
 	case ember::settings::Loaded::Status::Missing: Log("settings: none yet (%s), the defaults", file.c_str()); break;
 	case ember::settings::Loaded::Status::Defaults: Log("settings: %s not used: %s; the defaults", file.c_str(), loaded.why.c_str()); break;
 	}
