@@ -3754,22 +3754,29 @@ bool NetWindowTests() {
 }
 
 // The test match's own controls (NetWindowTests).
+// The F9 test match takes the bridge over: a room this machine was in ends here, said as this machine leaving (its
+// room otherwise read the bridge's end as "the host left").
+void StartTestMatch(bool host) {
+	roomlink::LeftHere("the F9 window started its own test match");
+	StartNetplay(host);
+}
+
 void DrawNetplayTests() {
 	ImGui::Checkbox("Portable (Iroh, no port forwarding)", &g_useBridge);
 	ImGui::Separator();
 	if (g_useBridge) {
-		if (ImGui::Button("Host (P1)", {140, 0})) StartNetplay(true);
+		if (ImGui::Button("Host (P1)", {140, 0})) StartTestMatch(true);
 		ImGui::SameLine();
-		if (ImGui::Button("Join (P2)", {140, 0})) StartNetplay(false);
+		if (ImGui::Button("Join (P2)", {140, 0})) StartTestMatch(false);
 		ImGui::TextUnformatted("Host: share this ticket. Join: paste it, then Join.");
 		ImGui::InputText("ticket", g_ticket, sizeof(g_ticket));
 	} else {
 		ImGui::InputText("remote IP", g_remoteIp, sizeof(g_remoteIp));
 		ImGui::InputInt("local port", &g_localPort);
 		ImGui::InputInt("remote port", &g_remotePort);
-		if (ImGui::Button("Host (P1)", {140, 0})) StartNetplay(true);
+		if (ImGui::Button("Host (P1)", {140, 0})) StartTestMatch(true);
 		ImGui::SameLine();
-		if (ImGui::Button("Join (P2)", {140, 0})) StartNetplay(false);
+		if (ImGui::Button("Join (P2)", {140, 0})) StartTestMatch(false);
 	}
 }
 
