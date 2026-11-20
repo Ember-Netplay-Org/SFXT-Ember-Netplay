@@ -719,6 +719,7 @@ std::vector<ui::ListedRoom> ListedRoomsNow(bool& listing) {
 }
 
 const std::string& RoomVersion() { return Version(); }
+const std::string& RoomFingerprint() { return Fingerprint(); }
 
 void RoomHandle(const std::vector<ui::Action>& actions) {
 	for (const ui::Action& a : actions) {

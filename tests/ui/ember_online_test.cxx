@@ -455,6 +455,39 @@ bool HasText(const std::vector<std::string>& notes, const std::string& part) {
 	return false;
 }
 
+// B2: a member on other game data is logged once, with what this machine knows: the host has the fingerprint its hello
+// carried, and both name their own and its parts.
+void RefusedSeatsAreLogged() {
+	Online host;
+	host.SetFingerprintParts("patch=E1;gameplay=53be8367");
+	host.Carry(Command(np::CommandKind::HostRoom), Bridge(-1, {}));
+	Inputs in = Bridge(0, {"FRaccie", "Akira"});
+	room::Client guest = room::Client::Guest("Akira", "4-deadbeef");
+	const std::vector<room::Peer> peers = {{0, 1, true, 40, "FRaccie"}, {1, 1, true, 40, "Akira"}};
+	std::vector<std::string> notes;
+	const auto exchange = [&](std::uint32_t now) {
+		for (int i = 0; i < 4; ++i) {
+			guest.OnMembers(now, 1, peers);
+			host.Pump(now, in);
+			for (const room::Send& s : host.TakeSends())
+				if (s.to < 0 || s.to == 1) guest.OnLine(0, s.line);
+			for (const room::Send& s : guest.TakeSends()) host.OnLine(1, s.line);
+			for (std::string& n : host.TakeNotes()) notes.push_back(std::move(n));
+		}
+	};
+	exchange(1000);
+	exchange(2000);
+	int told = 0;
+	for (const std::string& n : notes)
+		if (n.find("refused") != std::string::npos) {
+			++told;
+			CHECK(n == std::string("room: seat 1 (Akira) refused: different game data: theirs 4-deadbeef, this game's ") + kVersion +
+			               " (patch=E1;gameplay=53be8367)");
+		}
+	CHECK(told == 1);
+	CHECK(guest.Room() && !guest.Room()->Find(1)->compatible);
+}
+
 void HostWaitsForExpectedMembers() {
 	for (const bool comes : {true, false}) {
 		Online online;
@@ -810,6 +843,7 @@ int main() {	RulesBothWays();
 	HostRulesAndStart();
 	HostWaitsForArrivingMembers();
 	HostWaitsForExpectedMembers();
+	RefusedSeatsAreLogged();
 	HostModeTwoVersusTwo();
 	PublicJoinAndCreate();
 	PublicListReSentAfterRecreate();

@@ -264,6 +264,9 @@ void FlushBattle() {
 
 void PumpLocked(const native::Inputs& in, const LobbyFacts& lobbyFacts) {
 	ember::Online& room = Room();
+	// B2: the parts of this game's fingerprint for the refusal notes; in.version (Inputs) has hashed them already.
+	static const bool partsSet = (room.SetFingerprintParts(RoomFingerprint()), true);
+	(void)partsSet;
 	const DWORD now = GetTickCount();
 	// BETA3: the room's start waits until its fighters are on the game's lobby screen; the board says what is waited for.
 	std::array<bool, room::kMaxMembers> inLobby{};
