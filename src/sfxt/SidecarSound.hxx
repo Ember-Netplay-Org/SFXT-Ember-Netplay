@@ -21,6 +21,9 @@ using SoundFrame = net::SoundStubs::Frame;
 // This build's voices are part of the sim (the voice human test and the cue sheets ported: Community; Steam not yet):
 // its sim then differs from a build's without them, so the room fingerprint names it and the sums hash the voice draws.
 bool VoicesInSim();
+// A build with the voice columns whose human test did not patch: its stub ends and voice chain still run, so its sim is
+// neither a stock one's nor a patched one's (the fingerprint says ";sim=unpatched").
+bool VoicePatchFailed();
 void AttachSounds();      // inside the sidecar's Detours transaction
 // A game shared_ptr {object, counter} a getter filled: its object, with the reference given back at once where this
 // build has the release (Community) and another reference holds it (use count > 1); else kept, as Beta 13 did (Steam
