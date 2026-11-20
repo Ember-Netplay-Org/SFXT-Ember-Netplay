@@ -148,33 +148,14 @@ void ReleaseShared(GameShared* shared) {
 		call release
 	}
 }
-} // namespace
-
-BYTE* SharedObject(void* (&shared)[2]) {
-	BYTE* const object = static_cast<BYTE*>(shared[0]);
-	if (g_sharedRelease) ReleaseShared(reinterpret_cast<GameShared*>(shared));
-	return object;
-}
-
-BYTE* VoiceComponentOf(void* fighter) {
-	if (!g_voiceComponent || !fighter) return nullptr;
-	void* component[2] = {};
-	void* owner[2] = {fighter, nullptr}; // 0x4FC680 reads only the object of the shared_ptr it is given
-	reinterpret_cast<void(__stdcall*)(void**, void**)>(g_voiceComponent)(component, owner);
-	return SharedObject(component);
-}
-
-namespace {
-
 void RunVoiceChain(BYTE* voice) {
 	if (!voice || !g_voiceOwner || !g_voiceEvent || *reinterpret_cast<const int*>(voice + 0x174) == -1) return;
-	GameShared owner{}, partner{};
+	GameShared owner{}, partner{}, partnerVoice{};
 	GameShared* ownerAt = &owner;
 	GameShared* partnerAt = &partner;
 	// As 0x8AB6DC-0x8AB76F: 0x8A9FF0 ecx component, esi the out shared_ptr; 0x47CEB0 esi the owner OBJECT (it calls its
-	// vf+0x68 with ecx = esi), edi the out shared_ptr; 0x4FC680 stdcall (out, &partner shared_ptr) by VoiceComponentOf,
-	// whose reference goes back at once (the partner holds its component); the releases (0x412D90, eax the shared_ptr,
-	// null-safe) then in the game's order: partner, owner.
+	// vf+0x68 with ecx = esi), edi the out shared_ptr; 0x4FC680 stdcall (out, &partner shared_ptr); the releases (0x412D90,
+	// eax the shared_ptr, null-safe) in the game's order: partner voice, partner, owner.
 	const uintptr_t ownerOf = g_voiceOwner, partnerOf = g_voicePartner;
 	__asm {
 		mov ecx, voice
@@ -188,14 +169,16 @@ void RunVoiceChain(BYTE* voice) {
 			call partnerOf
 		}
 		if (BYTE* other = static_cast<BYTE*>(partner.object)) {
-			if (BYTE* partnerVoice = VoiceComponentOf(other)) {
+			reinterpret_cast<void(__stdcall*)(GameShared*, GameShared*)>(g_voiceComponent)(&partnerVoice, &partner);
+			if (partnerVoice.object) {
 				const int event = *reinterpret_cast<const int*>(voice + 0x174);
-				if (g_soundLog) Log("sound: voice chain: voice %p ends, partner voice %p plays event %d", voice, partnerVoice, event);
+				if (g_soundLog) Log("sound: voice chain: voice %p ends, partner voice %p plays event %d", voice, partnerVoice.object, event);
 				if (event != 3 || reinterpret_cast<int(__thiscall*)(BYTE*)>((*reinterpret_cast<void***>(other))[0xA0 / 4])(other) ||
 				    !(*reinterpret_cast<const DWORD*>(other + 0x94) & 0x180))
-					g_voiceEvent(partnerVoice, event, 0);
+					g_voiceEvent(static_cast<BYTE*>(partnerVoice.object), event, 0);
 				*reinterpret_cast<int*>(voice + 0x174) = -1;
 			}
+			ReleaseShared(&partnerVoice);
 		}
 		ReleaseShared(&partner);
 	}
