@@ -87,8 +87,10 @@ public:
 	Effect Apply(const ui::NativeAction& action, const Inputs& in);
 	bool Hosting() const { return origin_ == Origin::Host; }
 
-	// B165: the codes this PC hosted lately, newest last (kHostedKept at most; saved with the settings). A Join of one
-	// is refused once with kOwnRoomNotice; the next Join of the same code goes ahead. NoteHosted: true when it is new.
+	// B165: the rooms this PC hosted lately, newest last, one per hosting session (kHostedKept at most; saved with the
+	// settings): the session's ticket, replaced by its short code when that comes (a room that never gets one keeps the
+	// ticket). A Join of one is refused once with kOwnRoomNotice; the next Join of the same code goes ahead.
+	// NoteHosted: true when the list changed.
 	static constexpr std::size_t kHostedKept = 4;
 	bool NoteHosted(const std::string& code);
 	const std::vector<std::string>& Hosted() const { return hosted_; }
@@ -106,6 +108,7 @@ private:
 	// EmberNet may still report it.
 	int leftSeat_ = -1, leftGen_ = -1;
 	std::vector<std::string> hosted_;
+	bool sessionNoted_ = false; // hosted_.back() is this hosting session's slot (Apply(Host) opens a new one)
 	std::string warned_; // the CodeKey kOwnRoomNotice was said for, until another Join
 };
 
