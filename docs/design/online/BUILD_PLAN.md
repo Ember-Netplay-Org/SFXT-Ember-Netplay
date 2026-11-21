@@ -308,6 +308,8 @@ The battle plan (`PL` SlotMap):
     by the stamps.
   - DllMain:
     - `sidecar: multi-instance: built in|patched (13d7)|unknown bytes, not patched`
+    - `sidecar: spectator round fix: built in|patched (13d7)|unknown bytes, not patched` (Community only; Beta 14,
+      for the Complete PC Fix's unpacked 13d70093)
     - `sidecar: save xuid: offline (patched)|online (SFXT_SAVE_XUID)|unknown bytes`
     - `sidecar: data dir <path>`
   - online item and room:
@@ -822,7 +824,7 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
     - start through the launcher; tile the windows;
     - the flow interpreter (`wait <log> <regex> <timeout>`, `press <mask>`, `emit`, `shot`), with the
       press.txt-deletion handshake;
-    - preflight: the exe sha, `multi-instance: built in`, `XLiveInitializeEx`;
+    - preflight: the exe sha, `multi-instance: built in` (or `patched (13d7)`, and the same for `spectator round fix`, Beta 14), `XLiveInitializeEx`;
     - kill only the pids it started;
     - `provenance.json`/`artifacts.json`/`results.json`;
     - the RX3 save/rank recipe as a hook (`-SaveRecipe` script block, filled by M1).

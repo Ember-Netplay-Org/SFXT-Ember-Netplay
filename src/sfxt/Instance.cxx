@@ -39,6 +39,13 @@ MultiInstance PatchMultiInstance(uint8_t* site) {
 	return WriteCodeByte(&jump, kJmpShort) ? MultiInstance::Patched : MultiInstance::PatchFailed;
 }
 
+SpectatorRound PatchSpectatorRound(uint8_t* site) {
+	if (site[1] != kSpectatorRoundSkip) return SpectatorRound::Unknown;
+	if (site[0] == kJmpShort) return SpectatorRound::BuiltIn;
+	if (site[0] != kJzShort) return SpectatorRound::Unknown;
+	return WriteCodeByte(site, kJmpShort) ? SpectatorRound::Patched : SpectatorRound::PatchFailed;
+}
+
 SaveXuid PatchSaveXuid(uint8_t* push, bool keepOnline) {
 	if (push[0] != kPushImm8 || (push[1] != kSaveSignedInUser && push[1] != kSaveOfflineUser)) return SaveXuid::Unknown;
 	if (push[1] == kSaveOfflineUser) return SaveXuid::Offline; // an exe someone patched already: it cannot go online
@@ -242,6 +249,14 @@ void Apply(const OnlineBuild& build) {
 	case MultiInstance::Patched: Log("sidecar: multi-instance: patched (13d7)"); break;
 	case MultiInstance::Unknown: Log("sidecar: multi-instance: unknown bytes, not patched"); break;
 	case MultiInstance::PatchFailed: Log("sidecar: multi-instance: patch failed (error %lu)", GetLastError()); break;
+	}
+	if (build.spectatorRoundJump) {
+		switch (PatchSpectatorRound(reinterpret_cast<uint8_t*>(Rebase(build.spectatorRoundJump)))) {
+		case SpectatorRound::BuiltIn: Log("sidecar: spectator round fix: built in"); break;
+		case SpectatorRound::Patched: Log("sidecar: spectator round fix: patched (13d7)"); break;
+		case SpectatorRound::Unknown: Log("sidecar: spectator round fix: unknown bytes, not patched"); break;
+		case SpectatorRound::PatchFailed: Log("sidecar: spectator round fix: patch failed (error %lu)", GetLastError()); break;
+		}
 	}
 	const char* saveXuid = getenv("SFXT_SAVE_XUID");
 	const bool keepOnline = saveXuid && !strcmp(saveXuid, "online");

@@ -96,6 +96,12 @@ struct OnlineBuild {
 	// events 1 and 4-6, 11/12's partner lines) the local human's only (player type == 0); patched to `shr eax, 1` (D1 E8),
 	// type 0 or 1, every human, so both machines of an online battle pick the same lines.
 	uintptr_t voiceHumanTest;
+	// The spectator round-2 fix (TEST_PLAN §1.1, ADDRESSES.md `spect.fix`): in Input::Director's round reset, the
+	// `jz short +5` (74 05) that XLLN's quick patch makes `jmp short +5` (EB 05), so a spectator's director restarts its
+	// input frames at each round as the players' do. fc1d9604 has it in the file; the Complete PC Fix's unpacked
+	// 13d70093 gets it in memory (Instance.cxx), so every Community game runs the bytes the e2e runs ran. 0 = left as
+	// the build has it (Steam).
+	uintptr_t spectatorRoundJump;
 };
 
 // The row for a Build::name, or null for a build without one (then the sidecar patches nothing for online play).
