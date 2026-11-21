@@ -8,6 +8,14 @@ Rooms hold up to four players, winner stays: two play, the others wait their tur
 
 INSTALL
 -------
+The game: this Ember needs the Community "Complete PC Fix" v1.2 (Community Fix v1.2 / PC Complete Edition v1.2).
+Only v1.2 plays online. Players on v1.1 update the game: get v1.2 from the Community Fix links, unpack it to a
+folder of its own and start Ember with that folder (--game, below). The launcher says when it finds v1.1
+("Complete PC Fix v1.1 found: Ember needs v1.2"); v1.1 still starts for offline play, and rooms refuse it.
+What v1.2 changes: Cole's Pandora effects are as on PS3 and Mega Man's charged shot has its fire-ring effect. The
+extra console colours v1.2 adds come from the fix's own XLiveLessNess module, which Ember does not load: under Ember
+those colours are not available yet.
+
 Installer: run sfxt-ember-<version>-setup.exe. It installs into its own folder (no administrator needed) and adds
 "SFxT Ember Netplay" to the Start menu. Nothing is put in the game's folder.
 
@@ -27,8 +35,8 @@ your Ember folder), or let the launcher that installed Ember update it. Never co
 The launcher finds the game through Steam. If it does not, start it with the game's folder:
     sfxt-ember-launcher.exe --game "D:\SteamLibrary\steamapps\common\Street Fighter X Tekken"
 
-Both players need the same game files: the Steam version as Steam installs it, or both the same patched copy.
-The room tells you when the other player's files differ.
+Every player needs the same game files: the Complete PC Fix v1.2 (a Steam copy is lined up to it with
+--patch-reference "<your Complete PC Fix v1.2 folder>"). The room tells you when another player's files differ.
 
 Portable folder (an option): with the game folder and Ember's folder side by side, Install-DropIn.ps1 (in the zip)
 puts Ember's xlive.dll in the game folder in place of XLiveLessNess's, and starting SFTK.exe itself then starts Ember.

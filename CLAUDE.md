@@ -14,8 +14,11 @@ battle's lockstep input exchange, for 2 to 4 players and spectators. Plan:
 - Use PowerShell for commands (the user's rule). Remote machines: see the skills below.
 
 ## Targets
-- Game build: Community Fix v1.1 `SFTK.exe` sha `fc1d9604` (same code as retail 1.4 `13d70093`).
-  Test install: `D:\GAMES\Street Fighter X Tekken PC Fix v1.1\Street Fighter X Tekken` (never modify it).
+- Game data: the Community "Complete PC Fix" v1.2 (manifest E2, target `fix12`; v1.1 is refused online, owner
+  2026-11-21). Its `SFTK.exe` is retail 1.4 `13d70093`, the same as v1.1's (the build is still called "Community
+  Fix v1.1"; our older test installs carry `fc1d9604`, the same exe with the XLLN quick-patch bytes on disk).
+  Test install: `F:\Games\Street Fighter X Tekken PC Fix v1.2\Street Fighter X Tekken` (never modify it; the v1.1
+  one, `F:\Games\Street Fighter X Tekken PC Fix v1.1\Street Fighter X Tekken`, is for refusal tests).
 - Must work on Windows and on the Steam Deck (Proton).
 
 ## Agents and skills (in `.claude/`)
