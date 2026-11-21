@@ -9,7 +9,31 @@ Every Ember player should run the same gameplay data, whatever copy of SFxT they
 Background: [VERSIONS.md](VERSIONS.md) (what each copy holds) and [COMMUNITY.md](COMMUNITY.md) (what players use
 and want).
 
-## Decision: Ember SFxT Patch E1 = the Community Fix v1.1 data
+## Decision: Ember SFxT Patch E2 = the Complete PC Fix v1.2 data (Beta 14 on)
+
+The owner's decision (2026-11-21): the Community "Complete PC Fix" v1.2 (Psychoblue, Community Fix v1.2 / PC Complete
+Edition v1.2, target `fix12`) is the only download, and from Beta 14 on the only game data Ember plays online.
+
+- **What v1.2 changes against v1.1** (research `sfxt-pcfix12-2026-11-21`): the same `SFTK.exe` (13d70093) and the same
+  gameplay files; four effect files: Cole's `resource\...\CMG\CMG.vfx.bvs` (same size) and `CMG.vfx.emz` (2 bytes
+  smaller), Pandora as on PS3; Mega Man's new `patch\...\MGM\MGM.vfx.bvs` and `.emz` (charged-shot fire ring); and the
+  opening movie renamed `xop_01_low.wmv` -> `xop_01.wmv` (the same bytes; E2 lists `xop_01.wmv` with a copy recipe from
+  v1.1's name). The extra console colours come from the fix's own XLiveLessNess module, which Ember does not load.
+- **v1.1 (`fix11`) is a known source, marked `outdated`**: the launcher names it ("Complete PC Fix v1.1 found: Ember
+  needs v1.2 ...") and builds no overlay over it (the game plays its own data offline); rooms refuse it.
+- **The four effect files are `hashed`** (manifest field, set by `New-EmberManifest -Hashed fix11` on every content file
+  whose v1.1 state is not the target's): the quick check hashes them, and their bytes count in `content=`, so a v1.1
+  file never passes for v1.2 on its size. They stay class `content`, not `gameplay`: they select and draw effects and
+  are not proven to be in the sim (research §5), and a refusal should say "content", not "gameplay". `gameplay=` is
+  therefore the same for v1.1 and v1.2 (`d6fc72ac7b9d00da`), and `content=` tells them apart
+  (v1.2 `40d7b35f8a023e16`, v1.1 `b69bceafc7852572`; `SfxtPatch fingerprint` on the two installs, 2026-11-21).
+- **A reference folder is used only when it holds the target's release** (`Release()`: the hashed files): a v1.1
+  folder is ignored with a log line, so an overlay never mixes releases.
+- 3,287 files: 721 gameplay, 2,552 content (4 hashed), 14 media.
+
+The section below is E1's decision, kept for its reasons (they hold for v1.2, a superset of v1.1).
+
+## E1 (Beta 1 to 13) = the Community Fix v1.1 data
 
 E1 is the game data (`patch\`, `resource\`, `stream\`) of the Community Fix v1.1 / PC Complete Edition v1.1, the
 `fix11` folder of the census. Reasons:
@@ -31,8 +55,8 @@ E1 is the game data (`patch\`, `resource\`, `stream\`) of the Community Fix v1.1
    - Community patch 1.2 is a subset that E1 corrects (the costume fix, the new vitality values).
    - Retail 1.0 is pre-v2013, and the sidecar does not support it.
 
-Version naming: `E1` is the first Ember data target. If the community ships a Complete Edition v1.2, E2 gets a
-new manifest. The room shows any mismatch through the fingerprint.
+Version naming: `E1` was the first Ember data target; the Complete PC Fix v1.2 is E2, with a new manifest. The room
+shows any mismatch through the fingerprint.
 
 ## What "lined up" means
 
@@ -52,8 +76,8 @@ For each file, the manifest also records:
 - optional delta recipes.
 
 A game is **lined up** when every gameplay and content file, read the way the game reads it (overlay first),
-has the target hash. The room's fingerprint is `patch=ember-sfxt-patch-E1;gameplay=<FNV of every gameplay
-file>;content=<FNV of every content file's size>`. In tests it is the same for a patched Steam install, a
+has the target hash. The room's fingerprint is `patch=ember-sfxt-patch-E2;gameplay=<FNV of every gameplay
+file>;content=<FNV of every content file's size, and a hashed file's SHA-256>`. In tests it is the same for a patched Steam install, a
 patched 1.2 install and Fix v1.1 itself (below).
 
 ## Mechanism: an overlay the sidecar serves (chosen)
@@ -152,7 +176,7 @@ differs (the owner's "Roster and unlocks" decisions, `docs/design/SFXT_ONLINE.md
 
 ## The shareable package: no game files
 
-`scripts/patch/New-EmberPatchPackage.ps1` builds `dist/ember-sfxt-patch-E1.zip` (345 KB). It also stages the
+`scripts/patch/New-EmberPatchPackage.ps1` builds `dist/ember-sfxt-patch-<version>.zip` (E1: 345 KB). It also stages the
 same files into the Ember zip from `scripts/package.ps1`. Contents:
 
 | File | What it is | Why it is not game data |
@@ -261,12 +285,12 @@ The real Steam game started with the overlay and read the overlay's `const.lua` 
 
 ```powershell
 Import-Module scripts\patch\EmberPatch.psm1
-Get-SfxtInventory -Root '<install>' | Export-Csv D:\sfxt-re\tmp\ember-patch\census\<id>.csv   # per install
-scripts\patch\Build-EmberManifest.ps1          # patch\manifest.json
+Get-SfxtInventory -Root '<install>' | Export-Csv F:\sfxt-re\tmp\ember-patch\census\<id>.csv   # per install
+scripts\patch\Build-EmberManifest.ps1          # patch\manifest.json (E2: steam, cp12, fix11, fix12.csv)
 scripts\patch\New-EmberDeltas.ps1              # patch\deltas (review the printed added bytes)
 scripts\patch\Test-EmberPatchNative.ps1; Invoke-Pester scripts\patch\tests\EmberPatch.Tests.ps1
 scripts\patch\tests\Test-EmberPatchIntegration.ps1
-scripts\patch\New-EmberPatchPackage.ps1        # dist\ember-sfxt-patch-E1.zip
+scripts\patch\New-EmberPatchPackage.ps1        # dist\ember-sfxt-patch-E2.zip
 ```
 
 ## Open items

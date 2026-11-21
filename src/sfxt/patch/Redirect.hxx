@@ -19,8 +19,15 @@ std::wstring GameFolder();
 // The netplay fingerprint of the game data as the game reads it, from the manifest: each file is read at its
 // path in game, through the hooked file API, so it is the overlay's copy exactly when the hooks serve it.
 // "patch=<id>-<version>;gameplay=<hash of every gameplay file's bytes>;content=<hash of every content file's
-// size>". Two players with the same string run the same gameplay data. Empty when the manifest cannot be read.
+// size, and a hashed one's bytes>". Two players with the same string run the same gameplay data. Empty when the manifest cannot be read.
 std::string DataFingerprint(const std::wstring& manifest, const std::wstring& game);
+// What the room says about game data, from the same manifest: the target's name ("Complete PC Fix v1.2") and, when the
+// game reads an outdated release's data (Release, through the hooked file API), how to fix it ("This game is Complete
+// PC Fix v1.1: update it to v1.2"; empty otherwise). Both empty when the manifest cannot be read.
+struct DataNames {
+	std::string target, update;
+};
+DataNames GameDataNames(const std::wstring& manifest, const std::wstring& game);
 // For tests: the overlay path that would be served for a full or relative path, or empty.
 std::wstring Redirected(const std::wstring& path);
 // For tests: sets up the lookup (game folder, overlay, overlay-relative paths) without hooking anything.

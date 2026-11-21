@@ -144,11 +144,11 @@ std::wstring FullPath(const std::wstring& path) {
 }
 
 // The file has the target's bytes. quick: a content/media file whose size no other known state of it has is
-// taken on its size alone (the launcher's check at every start); gameplay files are always hashed.
+// taken on its size alone (the launcher's check at every start); gameplay and hashed files are always hashed.
 bool Matches(const std::wstring& path, const File& f, bool quick) {
 	const int64_t size = FileSize(path);
 	if (size != f.size) return false;
-	if (quick && f.cls != "gameplay") {
+	if (quick && f.cls != "gameplay" && !f.hashed) {
 		bool ambiguous = false;
 		for (const auto& [name, s] : f.states) ambiguous |= s.kind == State::Other && s.size == f.size;
 		if (!ambiguous) return true;
@@ -366,6 +366,11 @@ const File* Manifest::Find(const std::string& path) const {
 	return it == index.end() ? nullptr : &files[it->second];
 }
 
+std::string Manifest::Name(const std::string& source) const {
+	auto it = names.find(source);
+	return it == names.end() || it->second.empty() ? source : it->second;
+}
+
 const Exe* Manifest::FindExe(const std::string& sha256) const {
 	for (const Exe& e : executables)
 		if (e.sha256 == sha256) return &e;
@@ -382,7 +387,12 @@ bool ParseManifest(const std::string& text, Manifest& m, std::string& error) {
 		m.version = j.value("version", "");
 		m.title = j.value("title", "");
 		m.target = j.value("target", "");
-		for (const json& s : j.value("sources", json::array())) m.sources.push_back(s.value("id", ""));
+		for (const json& s : j.value("sources", json::array())) {
+			const std::string id = s.value("id", "");
+			m.sources.push_back(id);
+			if (s.contains("name")) m.names[id] = s.value("name", "");
+			if (s.value("outdated", false)) m.outdated.insert(id);
+		}
 		for (const json& e : j.value("executables", json::array())) {
 			Exe x;
 			x.sha256 = e.value("sha256", "");
@@ -398,6 +408,7 @@ bool ParseManifest(const std::string& text, Manifest& m, std::string& error) {
 			f.size = e.at("size").get<int64_t>();
 			f.sha256 = e.at("sha256").get<std::string>();
 			f.cls = e.value("class", "content");
+			f.hashed = e.value("hashed", false);
 			const json states = e.value("states", json::object());
 			for (const auto& [name, s] : states.items()) {
 				State st;
@@ -471,7 +482,7 @@ Detection Detect(const std::wstring& game, const std::wstring& overlay, const Ma
 			if (size == f.size) sameSize.insert(f.sha256);
 			for (const auto& [name, s] : f.states)
 				if (s.kind == State::Other && s.size == size) sameSize.insert(s.sha256);
-			if (quick && f.cls != "gameplay" && sameSize.size() == 1) state = *sameSize.begin();
+			if (quick && f.cls != "gameplay" && !f.hashed && sameSize.size() == 1) state = *sameSize.begin();
 			else if (quick && sameSize.empty()) state = "size:" + std::to_string(size);
 			else state = Sha256File(path);
 		}
@@ -499,9 +510,18 @@ Detection Detect(const std::wstring& game, const std::wstring& overlay, const Ma
 	return d;
 }
 
-BuildResult BuildOverlay(const std::wstring& game, const std::wstring& overlay, const std::wstring& reference,
+BuildResult BuildOverlay(const std::wstring& game, const std::wstring& overlay, const std::wstring& givenReference,
                          const std::wstring& package, const Manifest& m, bool skipMedia, bool quick, const Logger& log) {
 	BuildResult r;
+	std::wstring reference = givenReference;
+	if (!reference.empty()) { // never across releases: a reference folder of another release (Complete PC Fix v1.1) lends nothing
+		const std::string release = Release(m, FolderResolver(reference));
+		if (release != m.target) {
+			log("reference folder " + Narrow(reference) + " holds " + (release.empty() ? std::string("unknown") : m.Name(release)) + " data, not " +
+			    m.Name(m.target) + ": ignored");
+			reference.clear();
+		}
+	}
 	if (overlay.empty() || Inside(game, overlay) || Inside(overlay, game)) {
 		log("refused: the overlay must be a folder of its own, outside the game folder");
 		r.missing = m.files.size();
@@ -593,11 +613,72 @@ std::string Fingerprint(const Manifest& m, const std::function<std::wstring(cons
 			const int64_t size = FileSize(path);
 			mix(content, key.data(), key.size() + 1);
 			mix(content, &size, sizeof size);
+			if (!f.hashed || size < 0) continue;
+			const std::string sha = Sha256File(path); // its size does not tell two releases apart: its bytes do
+			mix(content, sha.data(), sha.size());
 		}
 	}
 	char text[200];
 	snprintf(text, sizeof text, "patch=%s-%s;gameplay=%016llx;content=%016llx", m.id.c_str(), m.version.c_str(), gameplay, content);
 	return text;
+}
+
+std::string Release(const Manifest& m, const std::function<std::wstring(const std::string&)>& effective) {
+	std::vector<std::string> candidates{m.target};
+	for (const std::string& s : m.sources)
+		if (s != m.target) candidates.push_back(s);
+	std::vector<bool> fits(candidates.size(), true);
+	for (const File& f : m.files) {
+		if (!f.hashed) continue;
+		const std::wstring path = effective(f.path);
+		const int64_t size = FileSize(path);
+		std::string sha; // read once, only when a candidate's size says it could be that one
+		for (size_t i = 0; i < candidates.size(); ++i) {
+			if (!fits[i]) continue;
+			State want{State::Target};
+			if (i) {
+				auto it = f.states.find(candidates[i]);
+				want = it == f.states.end() ? State{} : it->second;
+			}
+			if (want.kind == State::Absent) {
+				fits[i] = size < 0;
+				continue;
+			}
+			const int64_t wantSize = want.kind == State::Target ? f.size : want.size;
+			if (size != wantSize) {
+				fits[i] = false;
+				continue;
+			}
+			if (sha.empty()) sha = Sha256File(path);
+			fits[i] = sha == (want.kind == State::Target ? f.sha256 : want.sha256);
+		}
+	}
+	for (size_t i = 0; i < candidates.size(); ++i)
+		if (fits[i]) return candidates[i];
+	return {};
+}
+
+namespace {
+// "v1.1" for "Complete PC Fix v1.1" against "Complete PC Fix v1.2" (the words after their common start), else the name.
+std::string Short(const std::string& name, const std::string& other) {
+	const size_t space = name.find_last_of(' ');
+	if (space == std::string::npos || other.size() <= space || other.compare(0, space + 1, name, 0, space + 1)) return name;
+	return name.substr(space + 1);
+}
+} // namespace
+
+std::string OutdatedNote(const Manifest& m, const std::string& source) {
+	const std::string name = m.Name(source), target = m.Name(m.target);
+	return name + " found: Ember needs " + Short(target, name) + " (get it from the Community Fix links); online rooms refuse " + Short(name, target);
+}
+
+std::string UpdateNote(const Manifest& m, const std::string& source) {
+	const std::string name = m.Name(source), target = m.Name(m.target);
+	return "This game is " + name + ": update it to " + Short(target, name);
+}
+
+std::function<std::wstring(const std::string&)> FolderResolver(const std::wstring& folder) {
+	return [folder](const std::string& relative) { return Join(folder, relative); };
 }
 
 std::function<std::wstring(const std::string&)> OverlayResolver(const std::wstring& game, const std::wstring& overlay) {

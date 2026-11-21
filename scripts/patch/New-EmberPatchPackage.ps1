@@ -7,7 +7,7 @@ param(
 # PATCH_README.txt. No game file is in it: the check below hashes every file of the package (and the bytes each
 # delta adds) against the census of every known install and refuses to pack if one matches or a delta adds
 # any bytes of its own.
-#   scripts\patch\New-EmberPatchPackage.ps1                  -> dist\ember-sfxt-patch-E1.zip
+#   scripts\patch\New-EmberPatchPackage.ps1                  -> dist\ember-sfxt-patch-E2.zip
 #   scripts\patch\New-EmberPatchPackage.ps1 -Stage <folder>  (scripts\package.ps1: into the Ember zip)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
