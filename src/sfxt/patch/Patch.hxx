@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -46,6 +47,8 @@ struct CopyFrom {     // the target bytes exist in a source at another path
 struct File {
 	std::string path, sha256, cls; // cls: gameplay, content, media
 	int64_t size = 0;
+	bool hashed = false; // a content file whose size does not tell the target from an earlier release (the
+	                     // manifest's "hashed"): checked by hash in quick mode too, and its bytes count in content=
 	std::map<std::string, State> states;
 	std::vector<CopyFrom> copy;
 	std::string deltaBase, deltaFile, deltaBasePath; // optional: the base's sha256, the delta in the package, the
@@ -59,11 +62,15 @@ struct Exe {
 struct Manifest {
 	std::string id, version, title, target;
 	std::vector<std::string> sources;
+	std::map<std::string, std::string> names; // source id -> what messages call it ("Complete PC Fix v1.1")
+	std::set<std::string> outdated;           // earlier releases of the target: their players update the game
 	std::vector<Exe> executables;
 	std::vector<File> files;
 	std::map<std::string, size_t> index; // Key(path) -> files[i]
 	const File* Find(const std::string& path) const;
 	const Exe* FindExe(const std::string& sha256) const;
+	std::string Name(const std::string& source) const; // its name, else the id
+	bool Outdated(const std::string& source) const { return outdated.count(source) != 0; }
 };
 bool LoadManifest(const std::wstring& path, Manifest& out, std::string& error);
 bool ParseManifest(const std::string& json, Manifest& out, std::string& error);
@@ -93,7 +100,8 @@ struct BuildResult {
 // Fills the overlay with every target file (media too unless skipMedia) the game does not already have:
 // a matching overlay file is kept, else a copy recipe from the player's own install, else a package delta
 // against the player's file, else the reference folder (any folder holding target files, e.g. the player's
-// own Complete Edition copy). Every file is hash-checked before it goes in. Refuses an overlay inside the game
+// own Complete PC Fix v1.2 copy; one whose Release() is not the target is ignored, logged, so an overlay never mixes
+// releases). Every file is hash-checked before it goes in. Refuses an overlay inside the game
 // folder. Never writes to the game folder or the reference. quick: a kept overlay file is checked as Detect's
 // quick mode checks it (gameplay files by hash, the rest by size when that settles it); the launcher runs this
 // on every start while a file fails, so it does not rehash the whole overlay; build and verify pass false.
@@ -101,9 +109,20 @@ BuildResult BuildOverlay(const std::wstring& game, const std::wstring& overlay, 
                          const std::wstring& package, const Manifest& m, bool skipMedia, bool quick, const Logger& log);
 
 // The netplay fingerprint of the game data: "patch=<id>-<version>;gameplay=<FNV of every gameplay file's
-// path and bytes>;content=<FNV of every content file's path and size>", each file read where effective()
+// path and bytes>;content=<FNV of every content file's path and size, and a hashed one's bytes>", each file read where effective()
 // says the game reads it (the overlay's copy or the game's). Media files are left out.
 std::string Fingerprint(const Manifest& m, const std::function<std::wstring(const std::string&)>& effective);
+// Which known release a folder's data is, from the files that tell releases apart (the manifest's hashed files, read
+// where effective() says): the target when every one has the target's bytes, else the first source whose state every
+// one is in, else "". A manifest without hashed files has nothing to tell: the target.
+std::string Release(const Manifest& m, const std::function<std::wstring(const std::string&)>& effective);
+// What the launcher says about an outdated release found ("Complete PC Fix v1.1 found: Ember needs v1.2 (get it from
+// the Community Fix links); online rooms refuse v1.1"), and what the room says about this game being one ("This game
+// is Complete PC Fix v1.1: update it to v1.2").
+std::string OutdatedNote(const Manifest& m, const std::string& source);
+std::string UpdateNote(const Manifest& m, const std::string& source);
+// effective() for a folder alone (no overlay).
+std::function<std::wstring(const std::string&)> FolderResolver(const std::wstring& folder);
 // effective() for a game folder and an overlay folder (its overlay.txt).
 std::function<std::wstring(const std::string&)> OverlayResolver(const std::wstring& game, const std::wstring& overlay);
 

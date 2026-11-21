@@ -211,6 +211,67 @@ void TestRedirect(Fixture& f) {
 	CHECK(Redirected(f.game + L"\\patch\\CMN\\boot\\game\\const.lua").empty());
 }
 
+// Two releases of the target (E2): v1.2 is the target, v1.1 an outdated source whose effect file has another
+// same-size version (CMG.vfx.bvs) and lacks a new one (MGM.vfx.emz); both are "hashed". Steam has neither.
+void TestReleases() {
+	const std::vector<uint8_t> vfx12 = Random(3000, 7), vfx11 = Random(3000, 8), mgm = Random(2000, 9), ui = Random(1000, 10);
+	const std::wstring v12 = TempDir(L"v12"), v11 = TempDir(L"v11"), mixed = TempDir(L"mixed"), swapped = TempDir(L"swapped"),
+	                   steam = TempDir(L"steam"), package = TempDir(L"package12"), overlay = TempDir(L"overlay12");
+	const char* bvs = "resource\\CMN\\battle\\chara\\CMG\\CMG.vfx.bvs";
+	const char* emz = "patch\\CMN\\battle\\chara\\MGM\\MGM.vfx.emz";
+	const char* tex = "resource\\CMN\\ui\\face.tex";
+	for (const std::wstring& d : {v12, v11, mixed, swapped}) Put(d, tex, ui);
+	Put(v12, bvs, vfx12);
+	Put(v12, emz, mgm);
+	Put(v11, bvs, vfx11);
+	Put(mixed, bvs, vfx12);          // v1.2's bvs, v1.1's lack of the Mega Man file
+	Put(swapped, bvs, vfx11);        // every size v1.2's, one file v1.1's bytes
+	Put(swapped, emz, mgm);
+	const std::string json = R"({"format":1,"id":"test","version":"E2","target":"fix12",
+  "sources":[{"id":"steam","name":"the Steam game"},{"id":"fix11","name":"Complete PC Fix v1.1","outdated":true},{"id":"fix12","name":"Complete PC Fix v1.2"}],
+  "files":[
+    {"path":"patch\\CMN\\battle\\chara\\MGM\\MGM.vfx.emz","size":2000,"sha256":")" + Sha(mgm) + R"(","class":"content","hashed":true,"states":{"fix11":"absent","steam":"absent"}},
+    {"path":"resource\\CMN\\battle\\chara\\CMG\\CMG.vfx.bvs","size":3000,"sha256":")" + Sha(vfx12) + R"(","class":"content","hashed":true,
+     "states":{"fix11":{"size":3000,"sha256":")" + Sha(vfx11) + R"("},"steam":"absent"}},
+    {"path":"resource\\CMN\\ui\\face.tex","size":1000,"sha256":")" + Sha(ui) + R"(","class":"content","states":{"fix11":"target","steam":"absent"}}
+  ]})";
+	Put(package, "manifest.json", Bytes(json));
+	Manifest m;
+	std::string error;
+	CHECK(ParseManifest(json, m, error));
+	CHECK(m.files[0].hashed && m.files[1].hashed && !m.files[2].hashed);
+	CHECK(m.Name("fix11") == "Complete PC Fix v1.1" && m.Name("cp12") == "cp12" && m.Outdated("fix11") && !m.Outdated("fix12"));
+	// The quick check hashes a hashed file even where no state shares its size: v1.1 is named, never the target.
+	CHECK(Detect(v12, L"", m, true).data == "fix12");
+	const Detection d11 = Detect(v11, L"", m, true);
+	CHECK(d11.data == "fix11" && d11.linedUp == 1 && d11.failing.size() == 2);
+	CHECK(Detect(swapped, L"", m, true).failing.size() == 1);
+	// Which release a folder holds.
+	CHECK(Release(m, FolderResolver(v12)) == "fix12");
+	CHECK(Release(m, FolderResolver(v11)) == "fix11");
+	CHECK(Release(m, FolderResolver(mixed)).empty() && Release(m, FolderResolver(swapped)).empty());
+	CHECK(Release(m, FolderResolver(steam)) == "steam");
+	// The fingerprint tells v1.1 from v1.2 by the bytes of a same-size file, not only by sizes.
+	const std::string f12 = Fingerprint(m, FolderResolver(v12)), f11 = Fingerprint(m, FolderResolver(v11));
+	CHECK(f12 != f11 && Fingerprint(m, FolderResolver(swapped)) != f12);
+	CHECK(f12.substr(0, f12.find(";content=")) == f11.substr(0, f11.find(";content="))); // gameplay= the same
+	// What the launcher and the room say.
+	CHECK(OutdatedNote(m, "fix11") == "Complete PC Fix v1.1 found: Ember needs v1.2 (get it from the Community Fix links); online rooms refuse v1.1");
+	CHECK(UpdateNote(m, "fix11") == "This game is Complete PC Fix v1.1: update it to v1.2");
+	CHECK(GameDataNames(package + L"\\manifest.json", v11).update == "This game is Complete PC Fix v1.1: update it to v1.2");
+	const DataNames n12 = GameDataNames(package + L"\\manifest.json", v12);
+	CHECK(n12.target == "Complete PC Fix v1.2" && n12.update.empty());
+	CHECK(GameDataNames(package + L"\\nothing.json", v12).target.empty());
+	// Never an overlay across releases: a v1.1 reference lends nothing (logged), a v1.2 one lines a Steam game up.
+	std::vector<std::string> log;
+	const Logger keep = [&](const std::string& s) { log.push_back(s); };
+	BuildResult r = BuildOverlay(steam, overlay, v11, package, m, true, false, keep);
+	CHECK(r.fromReference == 0 && r.missing == 3);
+	CHECK(!log.empty() && log[0] == "reference folder " + Narrow(v11) + " holds Complete PC Fix v1.1 data, not Complete PC Fix v1.2: ignored");
+	r = BuildOverlay(steam, overlay, v12, package, m, true, false, keep);
+	CHECK(r.fromReference == 3 && r.missing == 0 && Release(m, OverlayResolver(steam, overlay)) == "fix12");
+}
+
 } // namespace
 
 int main() {
@@ -226,6 +287,8 @@ int main() {
 	TestBuild(f);
 	puts("redirect");
 	TestRedirect(f);
+	puts("releases");
+	TestReleases();
 	printf("%d passed, %d failed\n", g_passed, g_failed);
 	return g_failed ? 1 : 0;
 }

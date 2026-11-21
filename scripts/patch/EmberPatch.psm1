@@ -93,7 +93,7 @@ function Get-SfxtVersion {
             $sameSize = [System.Collections.Generic.HashSet[string]]::new()
             if ([long]$f.size -eq $len) { [void]$sameSize.Add($f.sha256) }
             foreach ($s in $sources) { $st = $f.states[$s]; if ($st -is [System.Collections.IDictionary] -and [long]$st.size -eq $len) { [void]$sameSize.Add($st.sha256) } }
-            $hash = if ($Quick -and $sameSize.Count -eq 1 -and $f.class -ne 'gameplay') { @($sameSize)[0] } elseif ($Quick -and $sameSize.Count -eq 0) { "size:$len" } else { Get-SfxtFileHash $full }
+            $hash = if ($Quick -and $sameSize.Count -eq 1 -and $f.class -ne 'gameplay' -and -not $f.hashed) { @($sameSize)[0] } elseif ($Quick -and $sameSize.Count -eq 0) { "size:$len" } else { Get-SfxtFileHash $full }
         }
         if ($hash -eq $f.sha256) { $linedUp++ } else { $differs.Add($f.path) }
         foreach ($s in $sources) { if ((Get-StateHash $f $f.states[$s]) -eq $hash) { $score[$s]++ } }
@@ -133,8 +133,12 @@ function New-EmberManifest {
        already have, plus every gameplay file (so the fingerprint covers them all). Per file: its class, each
        source's state (target / absent / {size, sha256}) and copy recipes (a source file elsewhere with the
        target's bytes, so it can be taken from the player's own install). Overlays: a source given as
-       @{ rows = ...; over = 'steam' } is that base with these files on top (Community patch 1.2 on Steam). #>
+       @{ rows = ...; over = 'steam' } is that base with these files on top (Community patch 1.2 on Steam).
+       Hashed: sources (earlier releases of the target) whose differing content files are marked "hashed": the
+       quick check hashes them and their bytes count in the fingerprint's content=, so that release never passes
+       for the target on size alone (Patch.cxx Matches, Fingerprint). #>
     param([Parameter(Mandatory)][hashtable]$Inventories, [Parameter(Mandatory)][string]$Target, [Parameter(Mandatory)][System.Collections.IDictionary]$Header,
+        [string[]]$Hashed = @(),
         [string[]]$Trees = @('patch', 'resource', 'stream'),
         [string[]]$Exclude = @('\.bak', '_backup\.', '\.compressed$', '\.log$', 'xop_01_low1\.wmv$', ' - kopia'))
     $maps = @{}
@@ -169,7 +173,9 @@ function New-EmberManifest {
             } else { $states[$name] = 'absent'; $allHave = $false }
         }
         if ($allHave -and $class -ne 'gameplay') { continue }
-        $entry = [ordered]@{ path = $row.path; size = [long]$row.size; sha256 = $row.sha256; class = $class; states = $states }
+        $entry = [ordered]@{ path = $row.path; size = [long]$row.size; sha256 = $row.sha256; class = $class }
+        if ($class -eq 'content' -and ($Hashed | Where-Object { $states[$_] -isnot [string] -or $states[$_] -ne 'target' })) { $entry.hashed = $true }
+        $entry.states = $states
         if (-not $allHave -and $byHash.ContainsKey($row.sha256)) {
             $copy = @($byHash[$row.sha256].GetEnumerator() | Where-Object { (ConvertTo-SfxtKey $_.Value) -ne $key } | Group-Object { ConvertTo-SfxtKey $_.Value } |
                 ForEach-Object { [ordered]@{ source = $_.Group[0].Key; path = $_.Group[0].Value } })
