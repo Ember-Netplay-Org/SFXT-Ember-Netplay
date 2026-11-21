@@ -1,7 +1,7 @@
 param(
     [string]$Tool = (Join-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) 'out-patch\SfxtPatch.exe'),   # or out\sfxt\SfxtPatch.exe
     [string]$Stage,                       # a staging folder to add the patch to (scripts\package.ps1 passes its own); else a zip of its own
-    [string]$Census = 'D:\sfxt-re\tmp\ember-patch\census'   # inventories of the reference installs, for the no-game-files check
+    [string]$Census = 'F:\sfxt-re\tmp\ember-patch\census'   # inventories of the reference installs, for the no-game-files check
 )
 # The shareable Ember SFxT Patch: SfxtPatch.exe, sfxt_patch.py, patch\manifest.json, patch\deltas\*.edl and
 # PATCH_README.txt. No game file is in it: the check below hashes every file of the package (and the bytes each

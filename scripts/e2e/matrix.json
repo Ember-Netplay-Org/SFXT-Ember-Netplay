@@ -2,14 +2,15 @@
   "schema": 1,
   "comment": "The e2e scenarios and cells (TEST_PLAN §4.2, §5.1; BUILD_PLAN D7, I4, I7, I11). Every online battle runs on GGPO (no netcode to choose). Read by scripts/e2e/E2e.psm1 (Resolve-E2ePlan). Flow files are flows/<role>-<flow>.flow; M1/M2/M3 add them.",
   "game": {
+    "comment": "The Complete PC Fix v1.2 as it unpacks (manifest E2's target; Beta 14 on): SFTK.exe is retail 1.4 13d70093, whose multi-instance jump and spectator round fix the sidecar patches in memory. The build is still called Community Fix v1.1 (System.cxx).",
     "build": "Community Fix v1.1",
-    "dir": "D:\\GAMES\\Street Fighter X Tekken PC Fix v1.1\\Street Fighter X Tekken",
-    "sha256": "fc1d96046498aa8673ce2f9a5b88ed1a279a88288adcaa6ffac8278479a37fba"
+    "dir": "F:\\Games\\Street Fighter X Tekken PC Fix v1.2\\Street Fighter X Tekken",
+    "sha256": "13d700930fc09cea337be979dcbf43d65653cb6750eb393d00c05a855b53e560"
   },
   "ports": { "base": 17000, "stride": 100, "hubLink": 16900 },
   "machines": {
     "testpc": {
-      "comment": "The second Windows PC. Its game is the junction copy of the fc1d9604 install; a run takes lock (on DEV) first and deploys under binRoot.",
+      "comment": "The second Windows PC. Its game is the junction copy of the Complete PC Fix v1.2 install (F:\\Street Fighter X Tekken PC Fix v1.2, SFTK.exe 13d70093; gameDir must point there); a run takes lock (on DEV) first and deploys under binRoot.",
       "ssh": "fraccie@192.168.0.189",
       "user": "fraccie",
       "binRoot": "E:\\GAMES\\sfxt-bin",
@@ -17,7 +18,7 @@
       "lock": "D:\\sfxt-re\\tmp\\testpc.lock",
       "instances": {
         "comment": "Scenarios with several games on this machine (testpc-<n>) give instance n its own game copy, made from source on the first run (Test-E2eRemotePreflight; never written to source): the links are junctions to its folders, the files copies of its small root files, so each copy keeps its own logs and configs. absent: files a copy must not have, removed from the copy (never from source): Ember's xlive.dll answers every ordinal itself (BUILD_PLAN D23), so no copy keeps the old compat stub. The tile is each window's place on that desktop (x = column * width, y = row * height); the test PC's screen is 5120x1440.",
-        "source": "F:\\Street Fighter X Tekken Rollback ALPHA\\Street Fighter X Tekken",
+        "source": "F:\\Street Fighter X Tekken PC Fix v1.2\\Street Fighter X Tekken",
         "gameDir": "E:\\GAMES\\sfxt-bin\\inst{n}",
         "links": ["archive", "patch", "resource", "stream", "XLiveLessNess\\dlc"],
         "files": ["SFTK.exe", "SFTK.exe.cfg", "SFTK.exe.cat", "default_input.ini", "GameuxInstallHelper.dll", "GDFSFTK.dll", "xlive.dll"],
@@ -55,7 +56,8 @@
   },
   "preflight": [
     "expect sidecar 'sidecar: SFxT Ember .*, Community.* build' 30s",
-    "expect sidecar 'sidecar: multi-instance: built in' 30s",
+    "expect sidecar 'sidecar: multi-instance: (built in|patched \\(13d7\\))' 30s",
+    "expect sidecar 'sidecar: spectator round fix: (built in|patched \\(13d7\\))' 30s",
     "expect sidecar 'sidecar: documents [A-Za-z]:' 30s",
     "expect xlive 'xlive: XLiveInitializeEx' 60s",
     "guard sidecar '^net: online battle \\d+ cancelled'",
