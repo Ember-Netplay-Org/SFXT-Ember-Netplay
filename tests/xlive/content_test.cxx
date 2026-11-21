@@ -190,10 +190,10 @@ void NoPacksIsNoMoreFiles() {
 	CHECK(en == nullptr);
 }
 
-// The install the AUDIO runs used: the Community Fix v1.1 package keeps ten licence packs (VERSIONS.md, "DLC").
+// The test install: the Complete PC Fix v1.2 keeps v1.1's ten licence packs unchanged (VERSIONS.md, "DLC").
 void TheInstallListsItsTenPacks() {
 	const std::wstring install =
-		L"D:\\GAMES\\Street Fighter X Tekken PC Fix v1.1\\Street Fighter X Tekken\\XLiveLessNess\\dlc\\43430FA5";
+		L"F:\\Games\\Street Fighter X Tekken PC Fix v1.2\\Street Fighter X Tekken\\XLiveLessNess\\dlc\\43430FA5";
 	if (GetFileAttributesW(install.c_str()) == INVALID_FILE_ATTRIBUTES) {
 		std::printf("the install is not on this PC: its ten packs are not checked\n");
 		return;

@@ -482,7 +482,7 @@ std::wstring StubPath() {
 	wchar_t value[MAX_PATH];
 	const DWORD n = GetEnvironmentVariableW(L"SFXT_COMPAT_STUB", value, MAX_PATH);
 	if (n && n < MAX_PATH) return std::wstring(value, n);
-	return L"D:\\GAMES\\Street Fighter X Tekken PC Fix v1.1\\Street Fighter X Tekken\\sfxt_xlive_compat.dll";
+	return L"F:\\Games\\Street Fighter X Tekken PC Fix v1.1\\Street Fighter X Tekken\\sfxt_xlive_compat.dll"; // a lab stub, not game data
 }
 
 const char* VerdictText(Verdict v) {

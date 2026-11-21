@@ -7,10 +7,10 @@
 #                                            installs that package unless a version or --zip is given.
 #
 #   --zip FILE        install this package instead of downloading one (its SHA256SUMS beside it is checked if present)
-#   --game-dir DIR    the game folder with SFTK.exe that is not Steam's (the Community Fix v1.1 copy). Without it: the
+#   --game-dir DIR    the game folder with SFTK.exe that is not Steam's (the Complete PC Fix v1.2 copy). Without it: the
 #                     Steam game (209120), else the one Community copy found under ~/Games, ~ or a memory card
 #   --patch-reference DIR
-#                     a Complete Edition / Community Fix v1.1 folder the launcher takes the data a Steam copy lacks
+#                     a Complete PC Fix v1.2 folder the launcher takes the data a Steam copy lacks
 #                     from (the Ember SFxT Patch); read only, never written
 #   --entry KIND      shortcut (default): a non-Steam entry "SFxT Ember Netplay" with Proton and the pictures
 #                     game: the game's own Steam entry starts Ember (Steam game only) · none: no Steam entry
@@ -31,7 +31,7 @@ APPID=209120                     # Street Fighter X Tekken on Steam
 LAUNCHER=sfxt-ember-launcher.exe # the package's entry point (scripts/package.ps1)
 HERE=$(dirname "$(realpath "$0")")
 # SFTK.exe builds by the first 8 hex digits of their SHA-256 (docs/design/patch/VERSIONS.md).
-declare -A BUILDS=([fc1d9604]="Community Fix v1.1" [13d70093]="GFWL retail 1.4 (Community patch 1.2)"
+declare -A BUILDS=([fc1d9604]="Complete PC Fix with the XLLN quick patch" [13d70093]="Complete PC Fix v1.2 / v1.1 (retail 1.4)"
 	[e1b987b6]="Steam" [cfd1fe88]="retail 1.0")
 UNSUPPORTED_BUILD=cfd1fe88      # pre-v2013; the sidecar has no addresses for it
 STEAM_CLOSE_WAIT=${STEAM_CLOSE_WAIT:-60} # seconds to wait for Steam to exit
@@ -163,9 +163,9 @@ else
 fi
 GAME_SHA=$(sha256sum "$GAME_DIR/SFTK.exe" | cut -c1-8)
 [ "$GAME_SHA" != "$UNSUPPORTED_BUILD" ] ||
-	die "SFTK.exe is ${BUILDS[$GAME_SHA]} ($GAME_SHA), which SFxT Ember does not support; use the Steam game or Community Fix v1.1"
+	die "SFTK.exe is ${BUILDS[$GAME_SHA]} ($GAME_SHA), which SFxT Ember does not support; use the Complete PC Fix v1.2"
 say "SFTK.exe: ${BUILDS[$GAME_SHA]:-a build SFxT Ember does not know} ($GAME_SHA)"
-[ -n "${BUILDS[$GAME_SHA]:-}" ] || say "  SFxT Ember is made for Community Fix v1.1 and the Steam game; the launcher's log says what it found."
+[ -n "${BUILDS[$GAME_SHA]:-}" ] || say "  SFxT Ember is made for the Complete PC Fix v1.2; the launcher's log says what it found."
 DEST=$(realpath -m "$DEST")
 # Every path ends up in a Steam launch line; characters that would need shell quoting there are refused.
 case $GAME_DIR$DEST$REFERENCE in *[\"\'\`\$\\\&!]*) die "move the game, --dest and --patch-reference to paths without quotes, \$, \\, & or !" ;; esac
