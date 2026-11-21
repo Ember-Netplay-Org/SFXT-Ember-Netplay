@@ -61,7 +61,17 @@ struct Inputs {
 	std::vector<ui::ListedRoom> rooms; // the public list (ListedRoomsNow)
 	bool listing = false;
 	std::string version;
+	std::string dataTarget;           // the game data every player needs (RoomDataTarget: "Complete PC Fix v1.2")
+	std::string dataUpdate;           // RoomDataUpdate: "This game is Complete PC Fix v1.1: update it to v1.2", or ""
 };
+
+// What to do when this game's data differs from a room's (B169: the same Ember, other data): the local cause when it is
+// known (`update`), else what every player needs (`target`, "" without a manifest).
+inline std::string DataAdvice(const std::string& target, const std::string& update) {
+	if (!update.empty()) return update;
+	return "Different game data (game version, files or voice language): everyone needs " + (target.empty() ? std::string("the same game data") : target) +
+	       " and the same Ember";
+}
 
 // What an action asks of the sidecar.
 struct Effect {

@@ -333,14 +333,23 @@ void Blockers() {
 // 8. The public list's cards: the lab's four rooms, one of an old build locked with the update-both words.
 void PublicRoomCards() {
 	const std::vector<ui::ListedRoom> rooms = {{"QW3R7Y9P0ZXC", "Akira", kVersion, 3, 6}, {"5HB2K8M1QZ0A", "Kazuya", kVersion, 1, 6},
-	                                           {"Z9X8C7V6B5N4", "Chun-Li", kVersion, 6, 6}, {"P0O9I8U7Y6T5", "Old build", "1-feedface", 2, 6}};
-	const std::vector<RoomCard> cards = BuildRoomCards(rooms, kVersion);
+	                                           {"Z9X8C7V6B5N4", "Chun-Li", kVersion, 6, 6}, {"P0O9I8U7Y6T5", "Old build", "0-feedface", 2, 6}};
+	const std::string general = native::DataAdvice("Complete PC Fix v1.2", "");
+	const std::vector<RoomCard> cards = BuildRoomCards(rooms, kVersion, general);
 	CHECK_EQ(cards.size(), std::size_t{4});
 	int joinable = 0;
 	for (const RoomCard& c : cards) joinable += c.joinable;
 	CHECK_EQ(joinable, 3);
 	CHECK(!cards[3].joinable);
-	CHECK(Has(cards[3].lockNote, "1-feedface") && Has(cards[3].lockNote, kVersion) && Has(cards[3].lockNote, "update both"));
+	CHECK(Has(cards[3].lockNote, "0-feedface") && Has(cards[3].lockNote, kVersion) && Has(cards[3].lockNote, "update both"));
+	// B169: the same room protocol on other game data names the data, not an Ember update; this game's own cause when known.
+	const std::vector<ui::ListedRoom> other = {{"QW3R7Y9P0ZXC", "Akira", "1-2b01bf9c", 3, 6}};
+	const std::string generalNote = BuildRoomCards(other, kVersion, general)[0].lockNote;
+	CHECK_EQ(generalNote, std::string("Different game data (game version, files or voice language): everyone needs Complete PC Fix v1.2 and the same Ember."));
+	const std::string localNote =
+		BuildRoomCards(other, kVersion, native::DataAdvice("Complete PC Fix v1.2", "This game is Complete PC Fix v1.1: update it to v1.2"))[0].lockNote;
+	CHECK_EQ(localNote, std::string("This game is Complete PC Fix v1.1: update it to v1.2."));
+	CHECK(Has(native::DataAdvice("", ""), "the same game data"));
 	CHECK(cards[2].full && cards[2].joinable && !cards[0].full);
 	CHECK(cards[0].players == 3 && cards[0].capacity == 6 && cards[0].name == "Akira");
 	const auto rows = PublicRoomRows(cards, false);

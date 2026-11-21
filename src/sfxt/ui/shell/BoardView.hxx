@@ -145,9 +145,10 @@ struct RoomCard {
 	int players = 0, capacity = 2;
 	bool joinable = true; // its version is this game's
 	bool full = false;
-	std::string lockNote; // "the host runs room version <theirs>, this game <ours>: update both"
+	std::string lockNote; // another protocol: "the host runs room version <theirs>, this game <ours>: update both"; the
+	                      // same protocol on other data: dataAdvice (native::DataAdvice)
 };
-std::vector<RoomCard> BuildRoomCards(const std::vector<ui::ListedRoom>& rooms, const std::string& version);
+std::vector<RoomCard> BuildRoomCards(const std::vector<ui::ListedRoom>& rooms, const std::string& version, const std::string& dataAdvice);
 
 // Why Online play's Create, Join and Public rooms are closed now (in.blocked), "" when they are open.
 std::string EntryBlocker(const native::Inputs& in);
