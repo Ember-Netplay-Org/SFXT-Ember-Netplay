@@ -133,8 +133,26 @@ std::wstring FindSteamGame() {
 	return {};
 }
 
+// The box about an outdated release, once per game folder and manifest version (patch\outdated-warned.txt): every
+// start still logs it, and the room refuses the game online.
+void WarnOutdatedOnce(const std::wstring& game, const std::wstring& package, const sfxt::patch::Manifest& m, const std::string& release) {
+	namespace patch = sfxt::patch;
+	const std::wstring file = package + L"\\outdated-warned.txt";
+	const std::string stamp = m.version + " " + patch::Narrow(game) + "\n";
+	std::vector<uint8_t> saved;
+	if (patch::ReadFile(file, saved) && std::string(saved.begin(), saved.end()) == stamp) return;
+	patch::WriteFileAtomic(file, std::vector<uint8_t>(stamp.begin(), stamp.end()));
+	const std::wstring text = Widen(patch::OutdatedNote(m, release)) + L".\n\nThis game (" + game + L") has " + Widen(m.Name(release)) +
+	                          L" data. Every SFxT Ember player needs " + Widen(m.Name(m.target)) + L": download it from the Community "
+	                          L"Fix links, unpack it to a folder of its own and start SFxT Ember with that game. The game starts now "
+	                          L"for offline play.";
+	MessageBoxW(nullptr, text.c_str(), L"SFxT Ember", MB_ICONWARNING | MB_OK);
+}
+
 // The Ember SFxT Patch: check the game data (as the game will read it, overlay applied) and build what is
-// missing into the overlay. Logged; a game that still differs starts all the same (the room tells).
+// missing into the overlay. Logged; a game that still differs starts all the same (the room tells). An earlier
+// release of the target (Complete PC Fix v1.1, the manifest's outdated sources) gets no overlay: it plays its own data
+// offline, its player is told once per game folder to update the game, and rooms refuse it.
 void LinePatch(const std::wstring& game, const std::wstring& self, std::wstring reference) {
 	namespace patch = sfxt::patch;
 	const std::wstring package = self + L"patch", overlay = package + L"\\overlay";
@@ -142,9 +160,16 @@ void LinePatch(const std::wstring& game, const std::wstring& self, std::wstring 
 	std::string error;
 	if (!patch::LoadManifest(package + L"\\manifest.json", m, error)) return Log(L"patch: no manifest (%hs)", error.c_str());
 	SetEnvironmentVariableW(L"SFXT_PATCH_OVERLAY", overlay.c_str());
-	if (!reference.empty()) { // remembered for the next starts
-		const std::string r = patch::Narrow(reference) + "\n";
-		patch::WriteFileAtomic(package + L"\\reference.txt", std::vector<uint8_t>(r.begin(), r.end()));
+	const std::string target = m.Name(m.target);
+	if (!reference.empty()) { // remembered for the next starts, when it holds the target's data
+		const std::string release = patch::Release(m, patch::FolderResolver(reference));
+		if (release == m.target) {
+			const std::string r = patch::Narrow(reference) + "\n";
+			patch::WriteFileAtomic(package + L"\\reference.txt", std::vector<uint8_t>(r.begin(), r.end()));
+		} else {
+			Log(L"patch: --patch-reference %s holds %hs data, not %hs: not remembered", reference.c_str(),
+			    release.empty() ? "unknown" : m.Name(release).c_str(), target.c_str());
+		}
 	} else {
 		std::vector<uint8_t> saved;
 		if (patch::ReadFile(package + L"\\reference.txt", saved)) reference = patch::Widen(std::string(saved.begin(), saved.end()));
@@ -153,12 +178,20 @@ void LinePatch(const std::wstring& game, const std::wstring& self, std::wstring 
 	patch::Detection d = patch::Detect(game, overlay, m, true);
 	Log(L"patch: SFTK.exe %hs (%hs), data %hs, %zu/%zu files lined up with %hs %hs", d.exeSha.substr(0, 8).c_str(), d.exeName.c_str(),
 	    d.data.c_str(), d.linedUp, d.files, m.id.c_str(), m.version.c_str());
-	if (d.failing.empty()) return;
+	if (const std::string release = patch::Release(m, patch::FolderResolver(game)); m.Outdated(release)) {
+		const std::string note = patch::OutdatedNote(m, release);
+		Log(L"patch: %hs", note.c_str());
+		patch::WriteOverlayIndex(overlay, m, {}); // nothing served: the game reads its own files
+		WarnOutdatedOnce(game, package, m, release);
+		return;
+	}
+	if (d.failing.empty()) return Log(L"patch: %hs: %zu/%zu files lined up", target.c_str(), d.linedUp, d.files);
 	const patch::BuildResult r = patch::BuildOverlay(game, overlay, reference, package, m, true, true, [](const std::string& s) { Log(L"patch: %hs", s.c_str()); });
 	Log(L"patch: overlay built: game has %zu, kept %zu, copied %zu, patched %zu, from reference %zu, missing %zu", r.have, r.kept, r.copied,
 	    r.patched, r.fromReference, r.missing);
-	if (r.missing) Log(L"patch: %zu files missing (first %hs): start with --patch-reference <a Complete Edition v1.1 folder>", r.missing,
-	                   r.missingPaths.empty() ? "" : r.missingPaths[0].c_str());
+	if (r.missing) Log(L"patch: %zu files missing (first %hs): start with --patch-reference <a %hs folder>", r.missing,
+	                   r.missingPaths.empty() ? "" : r.missingPaths[0].c_str(), target.c_str());
+	else Log(L"patch: %hs: lined up with the overlay", target.c_str());
 }
 
 std::wstring Environment(const wchar_t* name) {
