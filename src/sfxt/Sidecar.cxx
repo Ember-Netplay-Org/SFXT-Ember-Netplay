@@ -3688,7 +3688,10 @@ LRESULT CALLBACK WndProcHook(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
 	// Feed ImGui only while the menu or the room is open, so normal play keeps every input.
 	const bool open = g_menuOpen || g_roomOpen;
 	if (open && ::ImGui_ImplWin32_WndProcHandler(hwnd, msg, w, l)) return 1;
-	if (open && (msg == WM_KEYDOWN || msg == WM_KEYUP || msg == WM_CHAR || (msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST))) return 0;
+	// B164: key-ups reach the game even while open. Its keyboard is fed by these messages: an Enter that opened the room
+	// would otherwise stay held in the game after the overlay closed, and HoldMenuPads then holds the menus until every
+	// pad is released (a dead keyboard). A key-up only releases; ImGui has had it above.
+	if (open && (msg == WM_KEYDOWN || msg == WM_CHAR || (msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST))) return 0;
 	return CallWindowProcW(g_origWndProc, hwnd, msg, w, l);
 }
 
