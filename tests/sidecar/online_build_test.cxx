@@ -11,7 +11,7 @@ using namespace sfxt;
 namespace {
 
 // A new column fails this first: add it to both rows below with its verified value.
-static_assert(sizeof(OnlineBuild) == sizeof(const char*) + 62 * sizeof(uintptr_t), "OnlineBuild gained a column");
+static_assert(sizeof(OnlineBuild) == sizeof(const char*) + 63 * sizeof(uintptr_t), "OnlineBuild gained a column");
 
 void CommunityRow() {
 	const OnlineBuild* b = FindOnlineBuild("Community Fix v1.1");
@@ -88,6 +88,7 @@ void CommunityRow() {
 	CHECK_EQ(b->voicePartner, uintptr_t{0x47CEB0});
 	CHECK_EQ(b->voiceComponent, uintptr_t{0x4FC680});
 	CHECK_EQ(b->voiceHumanTest, uintptr_t{0x8AA6B1});
+	CHECK_EQ(b->spectatorRoundJump, uintptr_t{0x82309D});
 }
 
 void SteamRow() {
@@ -125,7 +126,7 @@ void SteamRow() {
 		b->messageBoxPress, b->messageBoxVftable, b->messageBoxDecide, b->soundSetCallback,
 		 b->soundSetPosition, b->soundStopCategories, b->binderInvoke, b->voiceChainCallback,
 		b->voiceCallback, b->effectCallback, b->effectTrackedCallback, b->voiceEvent,
-		b->cueSheets, b->voiceOwner, b->voicePartner, b->voiceComponent, b->voiceHumanTest};
+		b->cueSheets, b->voiceOwner, b->voicePartner, b->voiceComponent, b->voiceHumanTest, b->spectatorRoundJump};
 	for (uintptr_t v : notPorted) CHECK_EQ(v, uintptr_t{0});
 }
 
