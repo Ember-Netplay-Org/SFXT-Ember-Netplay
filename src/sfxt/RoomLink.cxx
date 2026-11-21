@@ -226,6 +226,8 @@ native::Inputs Inputs() {
 	else if (!HaveSave()) in.blocked = firststart::kNoSave;
 	in.warning = expiry::Incompatible();
 	in.version = RoomVersion();
+	in.dataTarget = RoomDataTarget();
+	in.dataUpdate = RoomDataUpdate();
 	in.rooms = ListedRoomsNow(in.listing);
 	return in;
 }

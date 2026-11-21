@@ -29,6 +29,10 @@ std::vector<ui::ListedRoom> ListedRoomsNow(bool& listing);
 const std::string& RoomVersion();
 // The parts RoomVersion is hashed from (the game data, the voice language, the sim class), for the log.
 const std::string& RoomFingerprint();
+// The game data the rooms want ("Complete PC Fix v1.2") and, when this game is an outdated release of it, how to fix
+// that ("This game is Complete PC Fix v1.1: update it to v1.2", else ""): patch::GameDataNames, once, as the fingerprint.
+const std::string& RoomDataTarget();
+const std::string& RoomDataUpdate();
 // What the room screen asked for (RoomScreen::Draw's result).
 void RoomHandle(const std::vector<ui::Action>& actions);
 // Computes the room version (the data fingerprint: the manifest, every gameplay file's bytes) so the room

@@ -103,7 +103,11 @@ std::vector<Banner> BannersOf(const room::State* s, int self, const native::Inpu
 		for (const room::Member& m : s->members)
 			if (!m.compatible)
 				out.push_back({BlockerKind::Fingerprint,
-				               m.name + " is on different game data: they can neither play nor watch until their game matches the host's.",
+				               m.id == self ? "Your game data differs from the host's, so you can neither play nor watch: " +
+				                                  native::DataAdvice(in.dataTarget, in.dataUpdate) + "."
+				                            : m.name + " is on different game data: they can neither play nor watch until their game matches the "
+				                                       "host's (everyone needs " +
+				                                  (in.dataTarget.empty() ? std::string("the same game data") : in.dataTarget) + " and the same Ember).",
 				               Tone::Error});
 	const bool bridgeFailed = in.netFault == NetFault::NoBridge || in.netFault == NetFault::OldBridge || in.netFault == NetFault::BridgePortBusy ||
 	                          in.netFault == NetFault::BridgeStopped;
@@ -226,7 +230,10 @@ std::string RotationWord(room::Rotation rotation) {
 
 std::string TimerWord(int timer) { return timer == 0 ? "No limit" : std::to_string(timer); }
 
-std::vector<RoomCard> BuildRoomCards(const std::vector<ui::ListedRoom>& rooms, const std::string& version) {
+std::vector<RoomCard> BuildRoomCards(const std::vector<ui::ListedRoom>& rooms, const std::string& version, const std::string& dataAdvice) {
+	// A room version is "<protocol>-<data hash>" (Room.cxx Version): the same protocol with another hash is the same
+	// room code on other game data (B169), which no Ember update fixes.
+	const auto protocol = [](const std::string& v) { return v.substr(0, v.find('-')); };
 	std::vector<RoomCard> out;
 	for (const ui::ListedRoom& r : rooms) {
 		RoomCard card;
@@ -237,7 +244,10 @@ std::vector<RoomCard> BuildRoomCards(const std::vector<ui::ListedRoom>& rooms, c
 		card.capacity = (std::max)(r.capacity, 1);
 		card.full = card.players >= card.capacity;
 		card.joinable = r.version == version;
-		if (!card.joinable) card.lockNote = "The host runs room version " + r.version + ", this game " + version + ": update both to the same SFxT Ember.";
+		const bool otherData = r.version.find('-') != std::string::npos && protocol(r.version) == protocol(version);
+		if (!card.joinable)
+			card.lockNote = otherData ? dataAdvice + "."
+			                          : "The host runs room version " + r.version + ", this game " + version + ": update both to the same SFxT Ember.";
 		out.push_back(std::move(card));
 	}
 	return out;
