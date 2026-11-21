@@ -273,6 +273,19 @@ void LobbyScreen() {
 	f.OnFlowRow("EB_Battle", "Transit", "Next", 9500);
 	f.OnFlowRow("OnlineBattle", "Launch", "Init", 9600); // out of the lobby
 	CHECK(!f.OnLobbyScreen());
+	// B171: watchers dropped during the select; the game shows ID_DLG_NOB_0219 and opens its lobby again from Init.
+	Flow thrown = InLobbyAs(Role::Host);
+	thrown.OnFlowRow("EB_Lobby", "Transit", "Next", 5100);
+	thrown.OnFlowRow("EB_CharaSelect", "Transit", "Next", 5200);
+	CHECK(!thrown.OnLobbyScreen());
+	thrown.OnFlowRow("EndlessBattle", "Launch", "Init", 7000);
+	CHECK(thrown.OnLobbyScreen());
+	CHECK_EQ(thrown.LobbyScreenSince(), 7000u);
+	CHECK(thrown.stage() == Stage::InLobby);
+	thrown.OnFlowRow("EndlessBattle", "Launch", "Init", 7500); // asked again while on it: the same since
+	CHECK_EQ(thrown.LobbyScreenSince(), 7000u);
+	thrown.OnFlowRow("EB_Lobby", "Transit", "Next", 8000);     // the next select: off it again
+	CHECK(!thrown.OnLobbyScreen());
 	Flow host = InLobbyAs(Role::Host);
 	CHECK(host.OnLobbyScreen());
 	host.OnFlowRow("EndlessBattle", "Transit", "Prev", 6000);

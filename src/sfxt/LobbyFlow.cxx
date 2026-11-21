@@ -193,6 +193,10 @@ const Row* Flow::OnFlowRow(std::string_view state, std::string_view kind, std::s
 	if (stage_ == Stage::InLobby) {
 		if (state == "EB_Lobby" && kind == "Transit") onLobby_ = false;
 		else if (Row3(state, kind, message, "EB_Battle", "Transit", "Next")) onLobby_ = true, lobbyAt_ = now;
+		// B171: the game threw its lobby back to its start (members dropped during the select: ID_DLG_NOB_0219, then
+		// the lobby's Launch Init): that is the lobby screen again. It is only ever the lobby's entry, never a step of
+		// a select, a versus or a battle.
+		else if (Row3(state, kind, message, "EndlessBattle", "Launch", "Init") && !onLobby_) onLobby_ = true, lobbyAt_ = now;
 		else if (LeavesLobby(state, kind, message)) onLobby_ = false;
 	}
 	// The host left its lobby: it stops saying it is open (a guest's view of its own host is kept as it is).
