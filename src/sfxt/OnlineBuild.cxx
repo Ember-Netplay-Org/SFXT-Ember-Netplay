@@ -101,19 +101,30 @@ namespace {
 // only by 0x8AAFE0 and 0x8AAA00) reads the owner's Request player (0x485FE0: +0x84 vector, 96 B each) +0x1C, the player
 // type (0 local human, 1 remote human, 2/3 CPU; BATTLE_INPUT.md), and at 0x8AA6B1 `85 C0 / ... / 0F 94 C3` answers
 // type == 0. The other readers of that type (0x8B3650, 0x8BBF00-0x8BCFD0, 0x8D3AD0, 0x8D56C0, 0x8DF1F0) test 2 or 3 only.
+// The console colour columns (COLOURS, 2026-11-21), Community only: Hex-Rays and disassembly in a fix11.exe copy
+// (F:\sfxt-re\tmp\colours\colours-fix11.i64, dumps in out\sftk\), every byte also read from both 13d70093 and fc1d9604
+// (identical at each site). 0x620B0B (`push ebp; mov ebp, esp; mov eax, [ebp+8]`) stores its five arguments and adds
+// 64 entries through 0x620A11 (rgba to arg2 +16*i; mode 1 kind 0 and extra4, mode 2 kind 1 and extra3), entries 10-13,
+// 22-25, 34-37 and 54-57 all zero; its one caller 0x801281 (in 0x801240, called once from 0x40294F) passes
+// 0xFC0310/0xFC0A20/0xFC0E20/0xFC0620/0xFC0318. The table 0xF3EA58 is read only by 0x622C00 (one reference to each
+// field in the whole exe): `cmp [ebp-160h], 28h` (imm8 at 0x622D5F), then `mov ax, [eax+0F3EA5Ch]` (0x622D7B), `mov
+// ecx, [eax+0F3EA60h]` (0x622DA8), `mov eax, [eax+0F3EA64h]` (0x622DB4), `mov eax, [eax+0F3EA58h]` (0x622DC9).
+// Steam: 0 (its sites are matched by pattern only, docs/design/patch/EMBER_PATCH.md).
 constexpr OnlineBuild kOnlineBuilds[] = {
 	{"Steam", 0x56CB04, 0x56CB09, 0x7FE4F9, 0xE3EFEC, 0x828230, 0x8287F0, 0x827900, 0x11C7814, 0x9FBFD0, 0x9FC83F, 0x9E4C60, 0x7CE650,
 	 0x7A5C90, 0, 0, 0, 0, 0x11CD638, 0xE4047C, 0xE4AB44, 0xE3F32C, 0x4168A0, 0x9F7190, 0, 0, 0, 0, 0,
 	 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 	 0, 0, 0, 0, 0, 0, 0,
 	 0, 0, 0, 0, 0, 0, 0, 0,
+	 0, 0, 0, 0, 0, 0, 0,
 	 0, 0, 0, 0, 0, 0, 0},
 	{"Community Fix v1.1", 0x56C654, 0x56C659, 0x7F92F9, 0xE39FBC, 0x823040, 0x823600, 0x822710, 0x11C1614, 0x9F7870, 0x9F80DF,
 	 0x9E03A0, 0x7C9A40, 0x7A5420, 0xA84170, 0xE11574, 0x4089B0, 0xAF6960, 0x11C7430, 0xE3B44C, 0xE4599C, 0xE3A2FC, 0x40C6B0, 0x9F2A30, 0xAB1640, 0xAAA3F0, 0xE0F9F8, 0xAB0380, 0xE0F52C,
 	 0x11C5FDC, 0xE19DE4, 0xBA7B70, 0xBA7C50, 0x412D90, 0x132E360, 0xE4195C, 0x7BC340, 0xE41D2C, 0xE42294, 0x7BFC60, 0xE41C9C, 0xF84CD0,
 	 0x42A400, 0xBAD270, 0xADCB70, 0xAA8F30, 0x9DDA90, 0xE1E3F4, 0x9DF830,
 	 0x87B050, 0x87AFE0, 0x49BE30, 0x4987B0, 0x8AB680, 0x8AA010, 0xBA6B30, 0xBA6B50,
-	 0x8AAFE0, 0x11CAE58, 0x8A9FF0, 0x47CEB0, 0x4FC680, 0x8AA6B1, 0x82309D},
+	 0x8AAFE0, 0x11CAE58, 0x8A9FF0, 0x47CEB0, 0x4FC680, 0x8AA6B1, 0x82309D,
+	 0x620B0B, 0xF3EA58, 0x622D5F, 0x622DC9, 0x622D7B, 0x622DA8, 0x622DB4},
 };
 
 } // namespace

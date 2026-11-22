@@ -1,4 +1,4 @@
-// OnlineBuild's rows, field by name (review F-NAT-6). kOnlineBuilds is a positional aggregate of 62 addresses per row:
+// OnlineBuild's rows, field by name (review F-NAT-6). kOnlineBuilds is a positional aggregate of 70 addresses per row:
 // a column added in the wrong place shifts every value after it and still compiles. Each value below is the one
 // OnlineBuild.cxx's verification notes (and ADDRESSES.md) give for that field, so a shifted row fails here.
 #include <cstdio>
@@ -11,7 +11,7 @@ using namespace sfxt;
 namespace {
 
 // A new column fails this first: add it to both rows below with its verified value.
-static_assert(sizeof(OnlineBuild) == sizeof(const char*) + 63 * sizeof(uintptr_t), "OnlineBuild gained a column");
+static_assert(sizeof(OnlineBuild) == sizeof(const char*) + 70 * sizeof(uintptr_t), "OnlineBuild gained a column");
 
 void CommunityRow() {
 	const OnlineBuild* b = FindOnlineBuild("Community Fix v1.1");
@@ -89,6 +89,14 @@ void CommunityRow() {
 	CHECK_EQ(b->voiceComponent, uintptr_t{0x4FC680});
 	CHECK_EQ(b->voiceHumanTest, uintptr_t{0x8AA6B1});
 	CHECK_EQ(b->spectatorRoundJump, uintptr_t{0x82309D});
+	// COLOURS.
+	CHECK_EQ(b->colourPalette, uintptr_t{0x620B0B});
+	CHECK_EQ(b->colourTable, uintptr_t{0xF3EA58});
+	CHECK_EQ(b->colourTableBound, uintptr_t{0x622D5F});
+	CHECK_EQ(b->colourItemRef, uintptr_t{0x622DC9});
+	CHECK_EQ(b->colourIdRef, uintptr_t{0x622D7B});
+	CHECK_EQ(b->colourOfferRef, uintptr_t{0x622DA8});
+	CHECK_EQ(b->colourTitleRef, uintptr_t{0x622DB4});
 }
 
 void SteamRow() {
@@ -126,7 +134,9 @@ void SteamRow() {
 		b->messageBoxPress, b->messageBoxVftable, b->messageBoxDecide, b->soundSetCallback,
 		 b->soundSetPosition, b->soundStopCategories, b->binderInvoke, b->voiceChainCallback,
 		b->voiceCallback, b->effectCallback, b->effectTrackedCallback, b->voiceEvent,
-		b->cueSheets, b->voiceOwner, b->voicePartner, b->voiceComponent, b->voiceHumanTest, b->spectatorRoundJump};
+		b->cueSheets, b->voiceOwner, b->voicePartner, b->voiceComponent, b->voiceHumanTest, b->spectatorRoundJump,
+		b->colourPalette, b->colourTable, b->colourTableBound, b->colourItemRef, b->colourIdRef, b->colourOfferRef,
+		b->colourTitleRef};
 	for (uintptr_t v : notPorted) CHECK_EQ(v, uintptr_t{0});
 }
 
