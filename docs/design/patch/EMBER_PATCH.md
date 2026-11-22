@@ -27,8 +27,9 @@ Edition v1.2, target `fix12`) is the only download, and from Beta 14 on the only
   reads its data, is an outdated release (`GameDataNames().update` not empty, so `RoomDataUpdate()`), the sidecar sets
   the room's `in.blocked` (RoomLink `Inputs()`, between the expiry and the save checks) to "This game is Complete PC Fix
   v1.1: update it to v1.2. Online rooms are closed to it until then; it still plays offline." That closes Create, Join,
-  create-public and joining a listed room in both shells (the banner has its own kind, `GameData`); browsing the list
-  still works. The legacy room's `Open` and its status text, and `SFXT_ROOM=host|join` at boot ("online: SFXT_ROOM
+  create-public, joining a listed room and the Public rooms list itself in both shells (the banner has its own kind,
+  `GameData`; the Public rooms screen shows "Unavailable", so the list cannot be browsed either: game round on
+  a2050de6). Online rooms are closed to v1.1 entirely; offline play works. The legacy room's `Open` and its status text, and `SFXT_ROOM=host|join` at boot ("online: SFXT_ROOM
   refused: ..."), apply the same rule. Ready is not gated (no outdated game can hold a seat). A manifest that does not
   load gives no `update`, so rooms stay open then (as the fingerprint falls back). Exempt, as lab paths: the F9 test
   match (`SFXT_NET_WINDOW=1`) and `SFXT_ROOM=hub` (the external hub seats xlive itself).
