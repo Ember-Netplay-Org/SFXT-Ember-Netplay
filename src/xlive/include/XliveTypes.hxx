@@ -260,6 +260,21 @@ struct XUSER_READ_PROFILE_SETTING_RESULT {
 };
 static_assert(sizeof(XUSER_READ_PROFILE_SETTING_RESULT) == 8, "XUSER_READ_PROFILE_SETTING_RESULT");
 
+// XUserFindUsers (5377), as the game's gamertag cache uses it (replay names, research 2026-11-22): the driver
+// (C 0x7A7AB0) asks with up to 100 {xuid, name} entries; the poll (C 0x7A7E90) reads the count at +0 and the entry
+// pointer at +4, entries of 24 bytes with the name at +8, and keeps those with a nonzero XUID and a non-empty name.
+struct FIND_USER_INFO {
+	XUID qwUserId;
+	CHAR szGamerTag[16];
+};
+static_assert(sizeof(FIND_USER_INFO) == 24 && offsetof(FIND_USER_INFO, szGamerTag) == 8, "the poll's 24-byte entry");
+struct FIND_USERS_RESPONSE {
+	DWORD dwResults;
+	FIND_USER_INFO* pUsers;
+};
+static_assert(sizeof(void*) != 4 || (sizeof(FIND_USERS_RESPONSE) == 8 && offsetof(FIND_USERS_RESPONSE, pUsers) == 4),
+	"the poll reads the count at +0 and the pointer at +4");
+
 // Passed through by calls Ember answers with a fixed result and never reads (XLIVE_API §10 "S"): opaque on purpose,
 // so no code can start depending on a layout nobody verified.
 struct XLIVE_INITIALIZE_INFO;
@@ -268,8 +283,6 @@ struct XUSER_ACHIEVEMENT;
 struct XUSER_STATS_SPEC;
 struct XUSER_STATS_READ_RESULTS;
 struct XOFFERING_CONTENTAVAILABLE_RESULT;
-struct FIND_USER_INFO;
-struct FIND_USERS_RESPONSE;
 struct XUSER_RANK_REQUEST;
 struct XUSER_ESTIMATE_RANK_RESULTS;
 struct XSTORAGE_DOWNLOAD_TO_MEMORY_RESULTS;

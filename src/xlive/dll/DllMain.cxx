@@ -18,6 +18,7 @@
 #include "Handles.hxx"
 #include "Identity.hxx"
 #include "LinkTransport.hxx"
+#include "Session.hxx"
 
 #include <atomic>
 #include <cstdlib>
@@ -100,6 +101,8 @@ void Start() {
 	}
 	runtime->link = std::make_unique<LinkTransport>(options);
 	CreateSessionModule(context);
+	// Replay names (XUserFindUsers): the players met before, kept in the data folder (local only).
+	if (const std::wstring dir = DataDirFromEnvironment(); !dir.empty()) context.sessions->names().Open(DataFile(dir, L"names.tsv"));
 	CreateSocketModule(context);
 	context.AddListener(&LineInbox());
 	g_runtime = runtime;   // before SetProcess and g_linkStarted (release stores): EmberNet's readers find it set

@@ -9,6 +9,7 @@
 #include "ui/EmberOnline.hxx"
 #include "ui/EmberSettings.hxx"
 #include "test_support.hxx"
+#include "../../src/xlive/core/SettingsFile.hxx" // header only: no xlive code is linked here
 
 #include <common/InputDelay.hxx>
 
@@ -19,6 +20,7 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <tuple>
 #include <vector>
 
 using namespace sfxt;
@@ -33,6 +35,14 @@ using sf4e::ui::ShellAction;
 namespace {
 
 const char* const kVersion = "1-0badf00d";
+
+// xlive reads the file the sidecar writes (I1 NAME): the same name and version, or a saved name is never signed in with.
+constexpr bool SameText(const wchar_t* a, const wchar_t* b) {
+	for (; *a && *a == *b; ++a, ++b) {}
+	return *a == *b;
+}
+static_assert(SameText(xlive::kSettingsFile, ember::settings::kFileName), "xlive reads another settings file than the sidecar writes");
+static_assert(xlive::kSettingsVersion == ember::settings::kVersion, "xlive reads another settings version than the sidecar writes");
 
 // A new empty folder under %TEMP% for one case.
 fs::path Folder(const char* name) {
@@ -75,6 +85,7 @@ st::Saved Edited() {
 	s.preferences.roomColumn = 44;
 	s.preferences.tableRules.roundCount = 5;
 	s.lastRoom = "7K3M0X1RT9PZ";
+	s.hostedRooms = {"R6Q4-NSP0-RYZN", "5VEP-MZT8-HFVW"};
 	return s;
 }
 
@@ -99,6 +110,7 @@ void SavedReadsBack() {
 	CHECK(doc["player"]["autoInputDelay"] == false && doc["player"]["inputDelay"] == 3);
 	CHECK(doc["player"]["roomDefaults"]["public"] == true);
 	CHECK_EQ(doc["lastRoom"].get<std::string>(), std::string("7K3M0X1RT9PZ"));
+	CHECK(doc["hostedRooms"] == nlohmann::json({"R6Q4-NSP0-RYZN", "5VEP-MZT8-HFVW"}));
 
 	const st::Loaded back = st::Load(dir, defaults);
 	CHECK(back.status == st::Loaded::Status::Read);
@@ -111,6 +123,7 @@ void SavedReadsBack() {
 	CHECK(p.controllerMappings == edited.preferences.controllerMappings);
 	CHECK(p.buttonLayouts.size() == 1 && p.buttonLayouts[0] == edited.preferences.buttonLayouts[0]);
 	CHECK_EQ(back.saved.lastRoom, std::string("7K3M0X1RT9PZ"));
+	CHECK(back.saved.hostedRooms == edited.hostedRooms);
 
 	// Saved again over the old one: the newer reads back.
 	st::Saved again = edited;
@@ -149,6 +162,20 @@ void BadFilesGiveTheDefaults() {
 		// Kept aside for the player, so the next save does not lose it unseen.
 		CHECK(!fs::exists(dir / st::kFileName));
 		CHECK_EQ(Read(dir / st::kBadFileName), c.text);
+	}
+	// hostedRooms is advisory: a bad entry, or a bad key, is skipped and said; the rest of the file is read.
+	for (const auto& [name, text, kept] : {std::tuple{"hosted-not-text", R"({"version": 1, "lastRoom": "QW3R", "hostedRooms": ["R6Q4", 7]})",
+	                                                  std::vector<std::string>{"R6Q4"}},
+	                                       std::tuple{"hosted-not-list", R"({"version": 1, "lastRoom": "QW3R", "hostedRooms": "R6Q4"})",
+	                                                  std::vector<std::string>{}}}) {
+		const fs::path dir = Folder(name);
+		Write(dir / st::kFileName, text);
+		const st::Loaded loaded = st::Load(dir, defaults);
+		CHECK(loaded.status == st::Loaded::Status::Read);
+		CHECK(loaded.why.rfind("hostedRooms ignored: ", 0) == 0);
+		CHECK_EQ(loaded.saved.lastRoom, std::string("QW3R"));
+		CHECK(loaded.saved.hostedRooms == kept);
+		CHECK(fs::exists(dir / st::kFileName) && !fs::exists(dir / st::kBadFileName));
 	}
 	// An older bad file is replaced by the newer one.
 	const fs::path dir = Folder("bad-twice");

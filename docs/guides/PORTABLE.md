@@ -18,7 +18,7 @@ In this layout Ember replaces XLiveLessNess completely. Without the rest of Embe
 
 ## Before you install
 
-- **The game exe:** a build Ember supports (the Community Fix v1.1 `SFTK.exe`, or the GFWL retail 1.4 one; the
+- **The game exe:** a build Ember supports (the Complete PC Fix v1.2 `SFTK.exe`, which is GFWL retail 1.4; the
   installer checks it against `patch\manifest.json`).
 - **The game data lined up** with the Ember SFxT Patch. The launcher lines it up at every start; the drop-in start has
   no launcher, so it must be lined up once beforehand. The installer runs `SfxtPatch verify` and refuses when it is
@@ -26,7 +26,7 @@ In this layout Ember replaces XLiveLessNess completely. Without the rest of Embe
   ```
   SfxtPatch.exe build --game "<root>\Street Fighter X Tekken"
   ```
-  (add `--reference "<a Complete Edition v1.1 folder>"` when it reports files missing), or start the game once with
+  (add `--reference "<a Complete PC Fix v1.2 folder>"` when it reports files missing), or start the game once with
   `sfxt-ember-launcher.exe --game "<root>\Street Fighter X Tekken"`. The overlay goes to `SFxT Ember\patch\overlay`;
   the game folder is not written. Do it again after changing the game's files.
 - **One release:** the Ember folder's `xlive.dll` and `SfxtSidecar.dll` must come from the same release (the installer

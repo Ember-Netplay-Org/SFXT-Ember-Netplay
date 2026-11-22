@@ -272,6 +272,19 @@ void Blockers() {
 	b = BuildBoard(two.Now(), 0, View(0, in), in, {});
 	CHECK(Kinds(b) == (std::vector<BlockerKind>{BlockerKind::Expired}));
 	CHECK(b.banners[0].tone == Tone::Error && b.banners[0].text == in.blocked);
+	// An outdated release (Complete PC Fix v1.1): its own kind, with the owner's words; no update, no block.
+	CHECK(native::DataBlock("").empty());
+	in.dataUpdate = "This game is Complete PC Fix v1.1: update it to v1.2";
+	in.blocked = native::DataBlock(in.dataUpdate);
+	CHECK_EQ(in.blocked, std::string("This game is Complete PC Fix v1.1: update it to v1.2. Online rooms are closed to it until then; "
+	                                 "it still plays offline."));
+	b = BuildBoard(two.Now(), 0, View(0, in), in, {});
+	CHECK(Kinds(b) == (std::vector<BlockerKind>{BlockerKind::GameData}));
+	CHECK(b.banners[0].tone == Tone::Error && b.banners[0].text == in.blocked);
+	in.blocked = "This build of SFxT Ember expired: update it."; // expiry wins over the data in Inputs; still Expired here
+	b = BuildBoard(two.Now(), 0, View(0, in), in, {});
+	CHECK(Kinds(b) == (std::vector<BlockerKind>{BlockerKind::Expired}));
+	in.dataUpdate.clear();
 
 	// The bridge gone from a room with others in it: with the Defender fix when its exe was not found.
 	in = Bridge(-1, 0);
@@ -333,14 +346,24 @@ void Blockers() {
 // 8. The public list's cards: the lab's four rooms, one of an old build locked with the update-both words.
 void PublicRoomCards() {
 	const std::vector<ui::ListedRoom> rooms = {{"QW3R7Y9P0ZXC", "Akira", kVersion, 3, 6}, {"5HB2K8M1QZ0A", "Kazuya", kVersion, 1, 6},
-	                                           {"Z9X8C7V6B5N4", "Chun-Li", kVersion, 6, 6}, {"P0O9I8U7Y6T5", "Old build", "1-feedface", 2, 6}};
-	const std::vector<RoomCard> cards = BuildRoomCards(rooms, kVersion);
+	                                           {"Z9X8C7V6B5N4", "Chun-Li", kVersion, 6, 6}, {"P0O9I8U7Y6T5", "Old build", "0-feedface", 2, 6}};
+	const std::string general = native::DataAdvice("Complete PC Fix v1.2", "");
+	const std::vector<RoomCard> cards = BuildRoomCards(rooms, kVersion, general);
 	CHECK_EQ(cards.size(), std::size_t{4});
 	int joinable = 0;
 	for (const RoomCard& c : cards) joinable += c.joinable;
 	CHECK_EQ(joinable, 3);
 	CHECK(!cards[3].joinable);
-	CHECK(Has(cards[3].lockNote, "1-feedface") && Has(cards[3].lockNote, kVersion) && Has(cards[3].lockNote, "update both"));
+	CHECK(Has(cards[3].lockNote, "0-feedface") && Has(cards[3].lockNote, kVersion) && Has(cards[3].lockNote, "update both"));
+	// B169: the same room protocol on other game data names the data, not an Ember update; this game's own cause when known.
+	const std::vector<ui::ListedRoom> other = {{"QW3R7Y9P0ZXC", "Akira", "1-2b01bf9c", 3, 6}};
+	const std::string generalNote = BuildRoomCards(other, kVersion, general)[0].lockNote;
+	CHECK_EQ(generalNote, std::string("Different game data or Ember settings (game version, files, voice language or guest characters): everyone needs "
+	                                    "Complete PC Fix v1.2 and the same Ember."));
+	const std::string localNote =
+		BuildRoomCards(other, kVersion, native::DataAdvice("Complete PC Fix v1.2", "This game is Complete PC Fix v1.1: update it to v1.2"))[0].lockNote;
+	CHECK_EQ(localNote, std::string("This game is Complete PC Fix v1.1: update it to v1.2."));
+	CHECK(Has(native::DataAdvice("", ""), "the same game data"));
 	CHECK(cards[2].full && cards[2].joinable && !cards[0].full);
 	CHECK(cards[0].players == 3 && cards[0].capacity == 6 && cards[0].name == "Akira");
 	const auto rows = PublicRoomRows(cards, false);
@@ -370,6 +393,14 @@ void JoinLines() {
 	CHECK(line.tone == Tone::Error && line.text == "The room code service is busy, try again in a minute.");
 	Say(in, native::NetFault::CodeUnreachable);
 	CHECK(JoinStatus(in, {}).tone == Tone::Error);
+	// B165: nobody answered at the code (the bridge's JOIN-ERROR): a closed room, not an old bridge.
+	Say(in, native::NetFault::HostUnreachable);
+	line = JoinStatus(in, {});
+	CHECK(line.tone == Tone::Error && line.text == "The room is closed or its host went offline: ask for a fresh code.");
+	CHECK(!Has(line.text, "too old"));
+	Say(in, native::NetFault::BridgeStopped);
+	line = JoinStatus(in, {});
+	CHECK(line.tone == Tone::Error && Has(line.text, "stopped before it reached the room") && !Has(line.text, "too old"));
 	// A status that says more after a fault's words is that fault; any other status is none.
 	CHECK(native::NetFaultOf(std::string(native::NetFaultWords(native::NetFault::CodeUnreachable)) + " (relay.example)") ==
 	      native::NetFault::CodeUnreachable);
@@ -381,6 +412,18 @@ void JoinLines() {
 	CHECK(line.tone == Tone::Error && line.text == "The host runs room version 3, this game 4: update both to the same Ember.");
 	line = JoinStatus(in, {});
 	CHECK(line.tone == Tone::Neutral && line.text == "connected");
+
+	// Beta 14 retest: the failed join ends in the same step as its fault; the screen keeps the reason after it.
+	JoinOutcome outcome;
+	CHECK(!outcome.Step(true, {"Looking for the host", Tone::Neutral}) && outcome.failure.empty());
+	const JoinLine gone{"The room is closed or its host went offline: ask for a fresh code.", Tone::Error};
+	CHECK(outcome.Step(false, gone));
+	CHECK_EQ(outcome.failure, gone.text);
+	CHECK(!outcome.Step(false, gone) && outcome.failure == gone.text); // kept while the player looks
+	outcome.Clear();                                                  // edited the code, or joined again
+	CHECK(outcome.failure.empty());
+	CHECK(outcome.Step(true, gone) == false && outcome.failure.empty());
+	CHECK(outcome.Step(false, {"idle", Tone::Neutral}) && outcome.failure.empty()); // seated and left: no error
 }
 
 // 10. The screens' rows: their ids, what is enabled, and the rule steps.

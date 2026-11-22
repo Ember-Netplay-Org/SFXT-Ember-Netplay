@@ -27,7 +27,7 @@ std::vector<kit::MenuEntry> PublicRoomRows(const std::vector<RoomCard>& cards, b
 void Shell::PublicRoomsScreen(const Model& m, bool input, Effects& out) {
 	if (lastScreen_ != kPublic && input) Lifecycle(m, {ui::NativeAction::Kind::Browse}, out);
 	const std::string blocked = EntryBlocker(m.in);
-	const std::vector<RoomCard> cards = BuildRoomCards(m.in.rooms, m.in.version);
+	const std::vector<RoomCard> cards = BuildRoomCards(m.in.rooms, m.in.version, native::DataAdvice(m.in.dataTarget, m.in.dataUpdate));
 	const std::vector<kit::MenuEntry> rows = PublicRoomRows(cards, m.in.listing, blocked.empty() && !m.client);
 	for (const RoomCard& card : cards) kit::NoteUserText(card.name);
 	std::string status;

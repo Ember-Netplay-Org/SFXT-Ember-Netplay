@@ -52,20 +52,18 @@ native::Origin BootOrigin(std::string& code) {
 std::string UserName() {
 	wchar_t name[257]{};
 	DWORD size = static_cast<DWORD>(std::size(name));
-	std::string out;
+	std::string ascii;
 	if (GetUserNameW(name, &size))
 		for (const wchar_t* c = name; *c; ++c)
-			if (*c >= 0x20 && *c < 0x7F) out += static_cast<char>(*c);
-	const std::size_t first = out.find_first_not_of(' ');
-	if (first == std::string::npos) return "Player";
-	out = out.substr(first, out.find_last_not_of(' ') - first + 1);
-	if (out.size() > room::kMaxNameBytes) out.resize(room::kMaxNameBytes);
-	return out;
+			if (*c < 0x80) ascii += static_cast<char>(*c);
+	const std::string out = room::PlayerName(ascii);
+	return out.empty() ? "Player" : out;
 }
 
 // The settings' save, off the drawing thread (EmberSettings.hxx); null without a data dir. Never deleted: it lives as
 // long as the process, and a save cut off at exit leaves the old file (json_file::Publish replaces it in one step).
 ember::settings::Writer* g_writer;
+std::string g_fileName; // with SFXT_NAME: the file's own player name, which the saves keep
 std::uint64_t g_savedRevision;
 std::string g_saveError;
 
@@ -75,20 +73,42 @@ void LoadSettings(ember::Online& o) {
 	defaults.preferences = o.Preferences();
 	defaults.preferences.displayName = UserName();
 	const std::wstring& dir = instance::DataDir();
+	// SFXT_NAME wins (xlive signs in with it and keeps it): the shell, the board and the list show it too. The file keeps
+	// its own name (SaveSettings).
+	const auto pinName = [&o] {
+		const char* fixed = getenv("SFXT_NAME");
+		if (!fixed) return;
+		g_fileName = o.Preferences().displayName;
+		o.SetFixedName(room::FixedPlayerName(fixed));
+		Log("settings: name \"%s\" from SFXT_NAME for this session", o.FixedName().c_str());
+	};
 	if (dir.empty()) {
 		o.SetPreferences(defaults.preferences);
+		pinName();
 		Log("settings: no data dir, kept for this session only");
 		return;
 	}
 	const ember::settings::Loaded loaded = ember::settings::Load(dir, defaults);
 	const std::string file = instance::Utf8(dir) + "\\" + instance::Utf8(ember::settings::kFileName);
 	switch (loaded.status) {
-	case ember::settings::Loaded::Status::Read: Log("settings: read %s", file.c_str()); break;
+	case ember::settings::Loaded::Status::Read:
+		Log("settings: read %s", file.c_str());
+		if (!loaded.why.empty()) Log("settings: %s", loaded.why.c_str());
+		break;
 	case ember::settings::Loaded::Status::Missing: Log("settings: none yet (%s), the defaults", file.c_str()); break;
 	case ember::settings::Loaded::Status::Defaults: Log("settings: %s not used: %s; the defaults", file.c_str(), loaded.why.c_str()); break;
 	}
-	o.SetPreferences(ember::Ported(loaded.saved.preferences));
+	// The one name rule (room::PlayerName, xlive's): a saved name the room would change (a hand-edited file, one saved
+	// before the rule) is cleaned here, so Settings, the room list and the board show the name the others see.
+	auto preferences = ember::Ported(loaded.saved.preferences);
+	if (const std::string clean = room::PlayerName(preferences.displayName); clean != preferences.displayName) {
+		Log("settings: name \"%s\" is \"%s\" by the name rule", preferences.displayName.c_str(), clean.empty() ? UserName().c_str() : clean.c_str());
+		preferences.displayName = clean.empty() ? UserName() : clean;
+	}
+	o.SetPreferences(preferences);
+	pinName();
 	o.SetLastRoom(loaded.saved.lastRoom);
+	o.SetHostedRooms(loaded.saved.hostedRooms);
 	const auto& p = o.Preferences();
 	Log("settings: name \"%s\", delay %s%s, create %s", p.displayName.c_str(), p.autoInputDelay ? "auto" : std::to_string(p.inputDelay).c_str(),
 	    p.autoInputDelay ? "" : " frames", p.roomPublic ? "public" : "private");
@@ -114,7 +134,9 @@ void SaveSettings(ember::Online& o) {
 	if (!g_writer) return;
 	if (o.SettingsRevision() != g_savedRevision) {
 		g_savedRevision = o.SettingsRevision();
-		g_writer->Queue({o.Preferences(), o.LastRoom()});
+		auto preferences = o.Preferences();
+		if (!o.FixedName().empty()) preferences.displayName = g_fileName; // SFXT_NAME is for the session, not the file
+		g_writer->Queue({preferences, o.LastRoom(), o.HostedRooms()});
 	}
 	const std::string error = g_writer->GetStatus().error;
 	if (error != g_saveError) {
@@ -200,7 +222,11 @@ native::Inputs Inputs() {
 	in.codeNote = NetCodeNote();
 	in.netStatus = NetStatus();
 	in.netFault = native::NetFaultOf(in.netStatus);
+	in.dataTarget = RoomDataTarget();
+	in.dataUpdate = RoomDataUpdate();
+	// The data before the save: it is the lasting cause. Browsing the list stays allowed (List is not an entry).
 	if (!expiry::OnlineAllowed()) in.blocked = expiry::Reason();
+	else if (const std::string data = native::DataBlock(in.dataUpdate); !data.empty()) in.blocked = data;
 	else if (!HaveSave()) in.blocked = firststart::kNoSave;
 	in.warning = expiry::Incompatible();
 	in.version = RoomVersion();
@@ -263,6 +289,9 @@ void FlushBattle() {
 
 void PumpLocked(const native::Inputs& in, const LobbyFacts& lobbyFacts) {
 	ember::Online& room = Room();
+	// B2: the parts of this game's fingerprint for the refusal notes; in.version (Inputs) has hashed them already.
+	static const bool partsSet = (room.SetFingerprintParts(RoomFingerprint()), true);
+	(void)partsSet;
 	const DWORD now = GetTickCount();
 	// BETA3: the room's start waits until its fighters are on the game's lobby screen; the board says what is waited for.
 	std::array<bool, room::kMaxMembers> inLobby{};
@@ -271,6 +300,10 @@ void PumpLocked(const native::Inputs& in, const LobbyFacts& lobbyFacts) {
 	room.SetLobbySeats(inLobby);
 	room.SetStatus(lobbyFacts.progress, !lobbyFacts.gaveUp.empty() ? lobbyFacts.gaveUp : g_battleProblem);
 	room.Pump(now, in);
+	if (room.TakeFailedJoin()) {
+		Log("room: the join ended: %s", in.netStatus.c_str());
+		NetEndFailedJoin();
+	}
 	for (const std::string& problem : room.TakeProblems()) reports::Problem("room lobby wait", problem);
 	EmberNetClient& net = EmberNetClient::Get();
 	for (const room::Send& send : room.TakeSends()) net.SendLine(send.to, send.line.c_str());
@@ -313,6 +346,8 @@ void PumpLocked(const native::Inputs& in, const LobbyFacts& lobbyFacts) {
 	// A room the host listed (Create's Public): the bridge's `!public` words, once per transition, per room (Online keys
 	// this on the room epoch so a re-created public room re-lists; the old function-local static went stale across rooms).
 	if (std::optional<std::string> pub = room.TakePublicListing(in)) NetPublic(*pub);
+	// B165: a public room that could not be joined: the list again, so the dead entry goes.
+	if (room.TakeListRefresh()) NetListRooms();
 }
 
 } // namespace
@@ -352,6 +387,14 @@ bool LobbyFrame(bool open) {
 	g_battle.OnLobby(open);
 	FlushBattle();
 	return g_battle.WantsReady();
+}
+
+void LeftHere(const char* why) {
+	std::lock_guard<std::recursive_mutex> hold(g_lock);
+	ember::Online& room = Room();
+	if (!room.Client()) return;
+	Log("room: this machine left: %s", why);
+	room.Lifecycle({ui::NativeAction::Kind::Leave}, native::Inputs{}); // its Leave effect is the caller's bridge
 }
 
 void MemberLobby(int seat, bool here) {

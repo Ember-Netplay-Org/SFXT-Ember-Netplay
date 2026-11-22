@@ -130,7 +130,7 @@ def state_hash(f, s):
 def matches(path, f, quick):
     if not path or not os.path.isfile(path) or os.path.getsize(path) != f['size']:
         return False
-    if quick and f.get('class') != 'gameplay':
+    if quick and f.get('class') != 'gameplay' and not f.get('hashed'):
         if not any(isinstance(s, dict) and s.get('size') == f['size'] for s in f.get('states', {}).values()):
             return True
     return sha256_file(path) == f['sha256']
@@ -177,7 +177,7 @@ def detect(game, overlay, m, quick):
             size = os.path.getsize(path)
             same = {f['sha256']} if size == f['size'] else set()
             same |= {s['sha256'] for s in f.get('states', {}).values() if isinstance(s, dict) and s.get('size') == size}
-            if quick and f.get('class') != 'gameplay' and len(same) == 1:
+            if quick and f.get('class') != 'gameplay' and not f.get('hashed') and len(same) == 1:
                 state = next(iter(same))
             elif quick and not same:
                 state = 'size:%d' % size
@@ -222,10 +222,46 @@ def copy_verified(src, dest, sha):
     return True
 
 
+def source_name(m, source):
+    return next((s.get('name') or s['id'] for s in m['sources'] if s['id'] == source), source)
+
+
+def release(folder, m):
+    """Which known release a folder's data is (Patch.cxx Release): from the hashed files, the target when all have its
+    bytes, else the first source whose state they all are in, else ''."""
+    g = Folder(folder)
+    candidates = [m['target']] + [s['id'] for s in m['sources'] if s['id'] != m['target']]
+    fits = dict.fromkeys(candidates, True)
+    for f in m['files']:
+        if not f.get('hashed'):
+            continue
+        path = g.find(f['path'])
+        size = os.path.getsize(path) if path else -1
+        sha = None
+        for c in candidates:
+            if not fits[c]:
+                continue
+            want = 'target' if c == m['target'] else f.get('states', {}).get(c, 'absent')
+            if want == 'absent':
+                fits[c] = size < 0
+                continue
+            want_size, want_sha = (f['size'], f['sha256']) if want == 'target' else (want['size'], want['sha256'])
+            if size != want_size:
+                fits[c] = False
+                continue
+            sha = sha or sha256_file(path)
+            fits[c] = sha == want_sha
+    return next((c for c in candidates if fits[c]), '')
+
+
 def build(game, overlay, reference, package, m, skip_media, log):
     if not overlay or inside(game, overlay) or inside(overlay, game) or (reference and inside(reference, overlay)):
         log('refused: the overlay must be a folder of its own, outside the game and reference folders')
         return None
+    if reference and release(reference, m) != m['target']:  # never across releases
+        r = release(reference, m)
+        log('reference folder %s holds %s data, not %s: ignored' % (reference, source_name(m, r) if r else 'unknown', source_name(m, m['target'])))
+        reference = None
     g, ov = Folder(game), Folder(overlay)
     ref = Folder(reference) if reference else None
     r = dict(have=0, kept=0, copied=0, patched=0, fromReference=0, missing=0)

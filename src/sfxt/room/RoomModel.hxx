@@ -244,7 +244,13 @@ private:
 Refusal StartBlocker(const State& state);
 // The match's machines from its slots and the members' delay choices (by lowest slot, as I8 orders GGPO's players).
 std::vector<Machine> MachinesOf(const std::array<SlotPlay, kSlots>& slots, const std::vector<Member>& members);
-// A name as the room keeps it: printable ASCII, at most kMaxNameBytes, else "Player <id + 1>".
+// The one name rule (xlive's DisplayName, I1 NAME): printable ASCII without the spaces around it, at most
+// kMaxNameBytes; "" when nothing is left.
+std::string PlayerName(const std::string& name);
+// SFXT_NAME as xlive signs in with it (xlive::CleanUserName, I1: the XUID hash's rule, never changed): printable ASCII,
+// at most kMaxNameBytes, not trimmed; "Player" when nothing is left.
+std::string FixedPlayerName(const std::string& name);
+// A name as the room keeps it: PlayerName, else "Player <id + 1>".
 std::string CleanName(const std::string& name, int id);
 // A Failed match's reason as the room keeps it: printable ASCII, at most kMaxWhyBytes, never empty.
 std::string CleanWhy(const std::string& why);

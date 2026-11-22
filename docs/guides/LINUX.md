@@ -5,7 +5,8 @@ SFxT Ember runs under Proton, in the same Wine prefix as Street Fighter X Tekken
 Proton, nothing else. The game can be:
 
 - **the Steam version** (app 209120), or
-- **the Community Fix v1.1 copy** (the PC Complete Edition v1.1), a folder with `SFTK.exe` that is not Steam's.
+- **the Complete PC Fix v1.2 copy** (Community Fix v1.2 / PC Complete Edition v1.2), a folder with `SFTK.exe` that is
+  not Steam's. Only v1.2 plays online from Beta 14 on; a v1.1 copy starts offline and the launcher says to update it.
 
 Ember never changes the game's files. It goes into a folder of its own, gives the game its own `xlive.dll` at start
 (the game's own, XLLN on a Community copy, stays where it is), and lines the game data up with the Ember SFxT Patch
@@ -44,7 +45,8 @@ The script works through these steps:
 1. It finds Steam: a native install, Flatpak or Snap. You can also set `STEAM_ROOT=/path/to/Steam`.
 2. It finds the game: the Steam library that holds app 209120 and its Proton prefix, else the one Community copy
    under `~/Games`, your home folder or a memory card. With several copies it lists them and asks for `--game-dir`.
-   It names the `SFTK.exe` it found (Community Fix v1.1 `fc1d9604`, Steam `e1b987b6`) and refuses retail 1.0.
+   It names the `SFTK.exe` it found (Complete PC Fix `13d70093`, or `fc1d9604` with the XLLN quick patch; Steam
+   `e1b987b6`) and refuses retail 1.0.
 3. It downloads the newest numbered build (the nightly only when there is none yet) and checks it against the
    published SHA-256. A nightly stops playing online 7 days after it was built; a numbered build does not.
 4. It extracts the build:
@@ -62,7 +64,7 @@ It needs `python3` and `curl`. A Steam Deck has both. The game must not be runni
 | `nightly`, `1.0.0` | installs that build instead of the default: the newest numbered build, else the nightly |
 | `--zip FILE` | installs a zip you already downloaded (it checks the `-SHA256SUMS.txt` next to the zip) |
 | `--game-dir DIR` | the game folder to use: a Community copy (it gets the entry's own Proton prefix) |
-| `--patch-reference DIR` | a Complete Edition v1.1 folder: a Steam copy lacks part of the data the Ember SFxT Patch lines up (the five extra characters, costume 03), and the launcher takes it from there. Read only |
+| `--patch-reference DIR` | a Complete PC Fix v1.2 folder (a v1.1 one is ignored): a Steam copy lacks part of the data the Ember SFxT Patch lines up (the five extra characters, costume 03), and the launcher takes it from there. Read only |
 | `--entry game` | no new entry: the game's own Steam entry starts SFxT Ember (see the variant below) |
 | `--entry none` | no Steam entry, only the files |
 | `--name NAME`, `--proton TOOL` | the entry's name; the compatibility tool, such as `proton_9` |

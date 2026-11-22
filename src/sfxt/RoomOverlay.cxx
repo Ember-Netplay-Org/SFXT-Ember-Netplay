@@ -1,4 +1,5 @@
 #include "RoomOverlay.hxx"
+#include "Guests.hxx"
 #include "MenuPad.hxx"
 #include "OnlineLobby.hxx"
 #include "Room.hxx"
@@ -106,7 +107,7 @@ void Prepare(IDirect3DDevice9* device, float height) {
 }
 
 std::vector<ui::Action> Draw(const ui::RoomView& view, const std::vector<std::string>& stages) {
-    return g_screen.Draw(view, ui::DefaultRoster(), stages);
+    return g_screen.Draw(view, ui::RosterWith(guests::Playable()), stages);
 }
 
 void DrawNative() {

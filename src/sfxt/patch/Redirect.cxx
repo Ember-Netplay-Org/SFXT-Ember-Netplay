@@ -171,6 +171,14 @@ std::string DataFingerprint(const std::wstring& manifest, const std::wstring& ga
 	});
 }
 
+DataNames GameDataNames(const std::wstring& manifest, const std::wstring& game) {
+	Manifest m;
+	std::string error;
+	if (!LoadManifest(manifest, m, error)) return {};
+	const std::string release = Release(m, FolderResolver(game)); // the hooks serve the overlay's copies, as above
+	return {m.Name(m.target), m.Outdated(release) ? UpdateNote(m, release) : std::string()};
+}
+
 void ClearRedirect() { g_served.clear(); }
 
 size_t AttachRedirect(const std::wstring& game, const std::wstring& overlay) {

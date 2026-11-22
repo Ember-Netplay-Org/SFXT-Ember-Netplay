@@ -29,6 +29,17 @@ enum class MultiInstance {
 // opcode changes.
 MultiInstance PatchMultiInstance(uint8_t* site);
 
+// The spectator round-2 fix's site (OnlineBuild::spectatorRoundJump): `jz short +5` stock, `jmp short +5` fixed.
+constexpr uint8_t kJzShort = 0x74, kSpectatorRoundSkip = 0x05;
+enum class SpectatorRound {
+	BuiltIn,     // `jmp short +5`: fc1d9604, the XLLN quick patch on disk
+	Patched,     // was `jz short +5` (13d70093 as the Complete PC Fix unpacks it): rewritten to `jmp short`
+	Unknown,     // other bytes: not touched
+	PatchFailed,
+};
+// Reads the two bytes at the site and rewrites the opcode when it is the stock one.
+SpectatorRound PatchSpectatorRound(uint8_t* site);
+
 // The save user's `push imm8`: 6A 01 stock (the signed-in XUID's save), 6A 02 offline.
 constexpr uint8_t kPushImm8 = 0x6A, kSaveSignedInUser = 1, kSaveOfflineUser = 2;
 enum class SaveXuid {

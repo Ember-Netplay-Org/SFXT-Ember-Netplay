@@ -73,6 +73,9 @@ const CLOSE_GRACE: Duration = Duration::from_millis(300);
 /// A guest dials its host for this long in all (guest.rs join), in attempts of CONNECT_ATTEMPT.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(50);
 const CONNECT_ATTEMPT: Duration = Duration::from_secs(15);
+/// I5: a guest prints this when no dial reached the host in CONNECT_TIMEOUT, then exits with 1: the room is closed
+/// or its host is offline (a dead host and an unreachable one look the same from here).
+pub const JOIN_UNREACHABLE: &str = "JOIN-ERROR unreachable";
 /// Guest control links are numbered from here, below them are the host's own xlive links.
 const GUEST_CLIENTS: ClientId = 1 << 32;
 

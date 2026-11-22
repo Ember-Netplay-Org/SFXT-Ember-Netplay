@@ -40,9 +40,11 @@
 #include <common/sf4e__PacingController.hxx>
 
 #include "AsyncWriter.hxx"
+#include "ConsoleColours.hxx"
 #include "Documents.hxx"
 #include "EmberNetClient.hxx"
 #include "Expiry.hxx"
+#include "Guests.hxx"
 #include "Hitch.hxx"
 #include "Instance.hxx"
 #include "NativeRoom.hxx"
@@ -52,10 +54,13 @@
 #include "Room.hxx"
 #include "Version.hxx"
 #include "net/ActorTimers.hxx"
+#include "net/FighterTail.hxx"
+#include "net/MotionTracks.hxx"
 #include "net/BattleNet.hxx"
 #include "net/BotIdle.hxx"
 #include "net/DelayChoice.hxx"
 #include "net/DirectorOverride.hxx"
+#include "net/HudFollow.hxx"
 #include "net/SoundStubs.hxx"
 #include "net/StartGate.hxx"
 #include "OnlineBattle.hxx"
@@ -120,7 +125,8 @@ std::vector<size_t> g_inputAtFrame; // g_inputs index when frame f's update bega
 
 // State the native mementos miss, snapshotted per frame and written back on
 // rollback. On in netplay, else SFXT_EXTRA=1.
-// - Each fighter's tail (actor +0x1C30..): the box transforms and the input history.
+// - Each fighter's tail (actor +0x1C30..): the box transforms and the input history. Its heap-holding words (the hit
+//   vector and three others, net/FighterTail.hxx) stay live: putting back an older hit vector freed its buffer twice.
 // - Each fighter's ActionComponent motion controller (+0x5C0, 0x8F0 bytes): the
 //   animation tracks and blend ring the pose is evaluated from. The game's memento
 //   skips it and only marks every track dirty on restore, so the first resimulated
@@ -134,11 +140,12 @@ std::vector<size_t> g_inputAtFrame; // g_inputs index when frame f's update bega
 //   movement, and left live they desynced a beta 4 match.
 // ponytail: fixed windows, raw copy, pruned to a short ring; widen if a desync shows more.
 bool g_extra;
-constexpr size_t kExtraBegin = 0x1C30, kExtraEnd = 0x3720;
+constexpr size_t kExtraBegin = net::kFighterTailBegin, kExtraEnd = net::kFighterTailEnd; // its heap words stay live
 constexpr size_t kMotionBegin = 0x5C0, kMotionEnd = 0xEB0, kMotionAction = 0x8B4;
 // Keyed by the address copied from: the fighter tail or its motion controller.
 std::unordered_map<BYTE*, std::unordered_map<DWORD, std::vector<BYTE>>> g_extraState;
 std::unordered_map<void*, BYTE*> g_actionComponents; // fighter -> its ActionComponent, Time director -> its time state, per battle
+std::vector<void*> g_fighterOrder; // the fighters in the order the first save met them, per battle (the lab's numbers)
 // BETA13: each fighter's voice component's last voice handle (+0x170, written by 0x8AB800) and next event (+0x174:
 // 0x8AAFE0 sets 1/3/5/6, the voice chain -1), which no memento holds: the voice chain now runs in the sim (a stub's end),
 // so a rollback across that end must give it back its +0x174, and the partner's, which the chain's own 0x8AAFE0 writes.
@@ -221,7 +228,7 @@ constexpr size_t kReplayCodecState = 4, kReplayCodecStateEnd = 0x20, kReplayCode
                  kReplayCodecLastPad = 0x18, kReplayCodecRepeat = 0x1C, kReplayCounters = 0x58, kReplayCountersSize = 0x10;
 
 // What a ForEachExtra region is, for the restores that treat one specially (the callback's third argument).
-enum class ExtraKind { Plain, Motion, ReplaySlot, ReplayCodec };
+enum class ExtraKind { Plain, Motion, FighterTail, ReplaySlot, ReplayCodec };
 
 const OnlineBuild* ReplayBuild() {
 	static const OnlineBuild* online = [] {
@@ -298,13 +305,20 @@ template <class F> void ForEachExtra(System& system, F&& f) {
 		}
 		if (vftable != Rebase(g_build->charaActorVftable)) return;
 		auto* p = static_cast<BYTE*>(object);
-		f(p + kExtraBegin, kExtraEnd - kExtraBegin);
+		f(p + kExtraBegin, kExtraEnd - kExtraBegin, ExtraKind::FighterTail);
 		BYTE*& action = g_actionComponents[object];
 		if (!action) {
 			void* component[2] = {};
-			// ponytail: keeps one reference per fighter until the battle ends.
+			// The getter's reference is never released: one leak per fighter per battle, on purpose (Beta 14). The real
+			// hazard is the motion memento's raw restore of +0x5C0..+0xEB0, which holds the ActionComponent's 80 track
+			// shared_ptrs (released by 0x479790): if a track changes during a battle, a restore puts back a pointer whose
+			// count was not taken. The kept reference only keeps the component alive past battle exit, which hid that;
+			// releasing it crashed (B14, SFTK+0x84740, a weak release on a freed control block in CommandSequencer::Detail's
+			// dtor 0x4846F0). Re-land the release only with a per-element restore of the tracks, or a lab proof that they
+			// never change (a read-only check, off by default, kept out of the desync hash).
 			reinterpret_cast<void*(__stdcall*)(void**, void*)>(Rebase(g_build->actionComponent))(component, object);
 			action = static_cast<BYTE*>(component[0]);
+			g_fighterOrder.push_back(object);
 		}
 		if (action) f(action + kMotionBegin, kMotionEnd - kMotionBegin, ExtraKind::Motion);
 		static const uintptr_t voiceComponentOf = [] {
@@ -316,7 +330,8 @@ template <class F> void ForEachExtra(System& system, F&& f) {
 			if (!voice) {
 				void* component[2] = {};
 				void* fighter[2] = {object, nullptr}; // 0x4FC680 reads only the object of the shared_ptr it is given
-				// ponytail: keeps one reference per fighter until the battle ends, as the ActionComponent above.
+				// Never released either (one leak per fighter per battle), out of caution only: no hazard is known for the
+				// voice component's few bytes; it follows the ActionComponent above until that one is settled.
 				reinterpret_cast<void*(__stdcall*)(void**, void**)>(voiceComponentOf)(component, fighter);
 				voice = static_cast<BYTE*>(component[0]);
 			}
@@ -389,6 +404,31 @@ bool ReplayPointersMoved(const BYTE* live, const BYTE* saved, ExtraKind kind) {
 	return false;
 }
 
+// Lab only (SFXT_LAB), read-only: the check the ForEachExtra comment asks for. Before a restore writes a fighter's motion
+// block back, its 80 track shared_ptrs (net/MotionTracks.hxx) are compared with the copy it writes; one line per
+// fighter and track the first time they differ (the raw copy would put back a pointer whose count was not taken).
+// The fighter number is the order the first save met the fighters; its code is the forced pick of that number, which
+// assumes that order is the slots' (not verified: compare the motion pointer with the "chara %p" lines).
+// Nothing is changed and nothing reaches the checksums.
+void CheckMotionTracks(const BYTE* live, const BYTE* saved, DWORD id) {
+	static const bool lab = getenv("SFXT_LAB") != nullptr;
+	if (!lab) return;
+	int fighter = -1;
+	for (const auto& [object, action] : g_actionComponents)
+		if (action && action + kMotionBegin == live) {
+			const auto at = std::find(g_fighterOrder.begin(), g_fighterOrder.end(), object);
+			if (at != g_fighterOrder.end()) fighter = static_cast<int>(at - g_fighterOrder.begin());
+		}
+	static std::set<std::pair<const BYTE*, size_t>> told; // per motion block and track, for the process
+	net::TrackChanges(saved, live, [&](size_t slot, net::TrackWords was, net::TrackWords now) {
+		if (!told.insert({live, slot}).second) return;
+		const char* code = ForcedPickCode(fighter);
+		// saved -> live: what the save held, what is there now (and the restore is about to overwrite)
+		Log("lab: tracks: fighter %d slot %zu changed %08x -> %08x (chara %s; control %08x -> %08x; restore of frame %lu, motion %p)",
+		    fighter, slot, was.object, now.object, *code ? code : "?", was.control, now.control, id, live);
+	});
+}
+
 void RestoreExtra(System& system, DWORD id) {
 	if (!g_extra) return;
 	ForEachExtra(system, [&](BYTE* p, size_t n, ExtraKind kind = ExtraKind::Plain) {
@@ -404,8 +444,18 @@ void RestoreExtra(System& system, DWORD id) {
 			}
 			return;
 		}
+		if (kind == ExtraKind::FighterTail) {
+			// The tail's heap-holding words (the hit vector, ...) stay live: a raw copy put back freed buffers.
+			net::RestoreFighterTail(p, jt->second.data(), n, [&](const net::LiveWords& w) {
+				static std::set<std::pair<const BYTE*, size_t>> told;
+				if (told.size() < 64 && told.insert({p, w.begin}).second)
+					Log("extra: fighter %p tail +0x%zx..+0x%zx moved since frame %lu: left live", p - kExtraBegin, w.begin, w.end, id);
+			});
+			return;
+		}
 		const bool motion = kind == ExtraKind::Motion;
 		BYTE action[8];
+		if (motion) CheckMotionTracks(p, jt->second.data(), id);
 		if (motion) std::copy_n(p + kMotionAction, 8, action);
 		std::copy(jt->second.begin(), jt->second.end(), p);
 		if (motion) std::copy_n(action, 8, p + kMotionAction);
@@ -480,6 +530,7 @@ void __stdcall MatchSeedHook(BYTE* director) {
 		}
 	}
 	g_matchSeed(director);
+	guests::ResetCaches(); // every mode: offline battles never reach the stepped reset
 }
 
 // The room blanks the game's menu pads, so the title would count down to the attract demo
@@ -509,14 +560,19 @@ void __fastcall TitleDemoWaitHook(void* title, void* edx, void* slot) {
 // the PS3/Vita characters whose files ship anyway: BLC (Kuro), CMG (Cole), WHC (Toro). Any
 // load of them (the attract demo picks at random) failed the check and the game quit
 // ("Error when loading assets"). The real load reads the file separately afterwards.
+// MGM (Mega Man) and PCM (Pac-Man) have entries, with the PC data's checksums; GUESTS lets them
+// through too rather than list the Complete PC Fix's: the room's fingerprint hashes every guest
+// file already (manifest class gameplay), and a data update would change those checksums.
 uintptr_t g_integrity;
 
 bool __stdcall Unlisted(const BYTE* code) {
 	const size_t size = *reinterpret_cast<const size_t*>(code + 0x10), capacity = *reinterpret_cast<const size_t*>(code + 0x14);
 	const char* chars = capacity < 16 ? reinterpret_cast<const char*>(code) : *reinterpret_cast<const char* const*>(code);
-	for (const char* unlisted : {"BLC", "CMG", "WHC"})
+	for (const char* unlisted : {"BLC", "CMG", "WHC", "MGM", "PCM"})
 		if (size == 3 && !memcmp(chars, unlisted, 3)) {
-			if (static int logged; logged++ < 8) Log("assets: %s has no integrity entry (PS3/Vita character), allowed", unlisted);
+			if (static int logged; logged++ < 8)
+				Log("assets: %s %s (PS3/Vita character), allowed", unlisted,
+				    unlisted[0] == 'M' || unlisted[0] == 'P' ? "not checked against the PC data's integrity entries" : "has no integrity entry");
 			return true;
 		}
 	return false;
@@ -556,17 +612,20 @@ std::array<std::array<DWORD, 4>, 128> g_hudRing;
 std::bitset<128> g_hudSaved;
 std::array<DWORD, 2> g_hudShown; // the point index the bars show, per side
 bool g_hudDirty;                 // a rollback touched the cache
+bool g_hudStepped;               // the sidecar steps this battle (Update), so the HUD follows its cockpit (B162)
 DWORD* HudCache() { return reinterpret_cast<DWORD*>(g_hud + 8); } // cur, prev of side 0, then side 1
 
 void __fastcall HudChangeHook(DWORD index, BYTE* data, int side) {
-	if (!g_hud) {
-		g_hud = data;
+	const net::HudSwap swap = net::ClassifyHudSwap(g_hud, data, g_hudStepped);
+	if (swap == net::HudSwap::Adopt) {
 		std::copy_n(HudCache(), 4, g_hudBase.begin());
 		g_hudShown = {HudCache()[0], HudCache()[2]};
 	}
-	if (static int logged; logged++ < 64) // lab: which swaps reach the bars
-		Log("hud: change side %d to %lu (cur %lu %lu, shown %lu %lu)%s", side, index, HudCache()[0], HudCache()[2], g_hudShown[0], g_hudShown[1], g_resimulating ? " in a resim" : "");
-	if (data != g_hud || side < 0 || side > 1) return g_hudChange(index, data, side);
+	if (static int logged; logged++ < 64) { // lab: which swaps reach the bars (the swapped cockpit's cache: g_hud may be another)
+		const DWORD* cache = reinterpret_cast<const DWORD*>(data + 8);
+		Log("hud: change side %d to %lu (cur %lu %lu, shown %lu %lu)%s", side, index, cache[0], cache[2], g_hudShown[0], g_hudShown[1], g_resimulating ? " in a resim" : "");
+	}
+	if (swap == net::HudSwap::Pass || side < 0 || side > 1) return g_hudChange(index, data, side);
 	if (g_resimulating) {
 		HudCache()[2 * side + 1] = HudCache()[2 * side];
 		HudCache()[2 * side] = index;
@@ -1186,7 +1245,7 @@ void AppendBridgeLog(const std::string& line) {
 void ReadBridge(HANDLE out, int gen, HANDLE proc) {
 	static thread_local int mine;
 	static thread_local bool native;
-	static thread_local bool saidWhy; // it printed CODE-ERROR: why it ends, if it ends before LINK
+	static thread_local bool saidWhy; // it printed CODE-ERROR or JOIN-ERROR: why it ends, if it ends before LINK
 	static thread_local bool panicked; // its panic hook's PANIC line (stderr): reported with its dump
 	static thread_local bool portBusy; // its stderr said bind/address-in-use (10048 / AddrInUse): a port clash, not an old bridge
 	mine = gen;
@@ -1243,6 +1302,12 @@ void ReadBridge(HANDLE out, int gen, HANDLE proc) {
 				portBusy = true;
 				g_bridgePortBusy = true; // the retry loop reads it; same gen guard as the rest of this branch (g_bridgeGen == mine)
 			}
+			// I5: a guest's dials all went unanswered (a closed room, an offline host): said, so not reported, and not
+			// an old bridge.
+			if (!g_bridgeHost && line.rfind("JOIN-ERROR", 0) == 0) {
+				saidWhy = true;
+				g_netStatus = native::NetFaultWords(native::NetFault::HostUnreachable);
+			}
 			// Host: share the ticket meanwhile (the bridge tries again; a CODE line follows). Join: the bridge gives up.
 			if (line.rfind("CODE-ERROR", 0) == 0) {
 				saidWhy = true;
@@ -1270,9 +1335,13 @@ void ReadBridge(HANDLE out, int gen, HANDLE proc) {
 		if (portBusy) {
 			g_netStatus = native::NetFaultWords(native::NetFault::BridgePortBusy);
 			Log("online: the bridge could not bind its port (address in use)");
-		} else {
+		} else if (g_bridgeHost) {
 			g_netStatus = native::NetFaultWords(native::NetFault::OldBridge);
 			Log("online: the bridge ended before its LINK line: too old for the native room");
+		} else {
+			// A guest prints LINK only once it reached its host: ending before it says nothing of the bridge's age.
+			g_netStatus = native::NetFaultWords(native::NetFault::BridgeStopped);
+			Log("online: the join's bridge ended before its LINK line without a reason (its lines above)");
 		}
 	}
 	// A join whose bridge ended before a seat (an unknown code, a host that did not answer): there is no room, so no
@@ -1508,7 +1577,9 @@ struct NativeHostRetry {
 	DWORD deadline = 0;    // GetTickCount() by which this spawn must LINK, else we let ReadBridge report it
 	DWORD backoffAt = 0;   // when non-zero, the tick at which the next respawn may start (OS port-release backoff)
 } g_nativeHostRetry;
-constexpr DWORD kNativeHostLinkMs = 1500; // how long one spawn gets to LINK before we stop waiting on a clash
+// How long one spawn gets to LINK before we stop waiting on a clash: past the bridge's own wait for a busy link port
+// (link.rs BIND_WAIT, 3 s, B165), so a port still busy after it is respawned here rather than taken as open.
+constexpr DWORD kNativeHostLinkMs = 4500;
 constexpr DWORD kNativeHostBackoffMs = 250; // let the OS free the port base between respawns
 
 // Begin (or restart) the host-create for the current frame's spawn: SpawnBridge already ran. Arms the wait window.
@@ -2541,6 +2612,7 @@ void StopAtResult(const net::BattleTeardown::Stop& stop) {
 	g_netMode = g_netStalled = false;
 	g_netStatus = "match over";
 	EndNetplaySounds();
+	guests::LogBoneCost();
 	const std::string line = net::FormatLine(g_battleNet.Teardown().DoneLine());
 	EmberNetClient::Get().SendLine(-1, line.c_str());
 	Log("net: online battle %d: result final at frame %u, GGPO stops at frame %u: %s (the outro runs locally)", g_online.number, stop.decided,
@@ -3493,7 +3565,14 @@ int Update(void* systemPtr) {
 	InterlockedIncrement(&g_updates);
 	static const bool lab = getenv("SFXT_LAB") != nullptr;
 	const bool onlineNew = OnlineBattleStep(systemPtr); // SC2: an online battle under the override began its netplay
-	if (!g_stress && !g_watch && !g_ggpoWindow && !g_netMode && !g_ggpo && !lab && !g_online.active) return GameUpdate(systemPtr);
+	g_hudStepped = g_stress || g_watch || g_ggpoWindow || g_netMode || g_ggpo || lab || g_online.active;
+	if (!g_hudStepped) {
+		if (g_hud) { // the stepped battle's cockpit goes with it; its next battle may be one the sidecar does not step
+			g_hud = nullptr;
+			g_hudSaved.reset();
+		}
+		return GameUpdate(systemPtr);
+	}
 	System system(systemPtr);
 	const bool forced = TakeForcedBattle();
 	// A rematch runs on the same System: a new online battle starts over as a new System does.
@@ -3503,7 +3582,9 @@ int Update(void* systemPtr) {
 		g_inputs.clear();
 		g_extraState.clear();
 		g_actionComponents.clear();
+		g_fighterOrder.clear();
 		g_voiceComponents.clear();
+		guests::BattleReset();
 		g_timeState = nullptr;
 		g_teamStartTaken = false;
 		g_hud = nullptr;
@@ -3658,7 +3739,10 @@ LRESULT CALLBACK WndProcHook(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
 	// Feed ImGui only while the menu or the room is open, so normal play keeps every input.
 	const bool open = g_menuOpen || g_roomOpen;
 	if (open && ::ImGui_ImplWin32_WndProcHandler(hwnd, msg, w, l)) return 1;
-	if (open && (msg == WM_KEYDOWN || msg == WM_KEYUP || msg == WM_CHAR || (msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST))) return 0;
+	// B164: key-ups reach the game even while open. Its keyboard is fed by these messages: an Enter that opened the room
+	// would otherwise stay held in the game after the overlay closed, and HoldMenuPads then holds the menus until every
+	// pad is released (a dead keyboard). A key-up only releases; ImGui has had it above.
+	if (open && (msg == WM_KEYDOWN || msg == WM_CHAR || (msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST))) return 0;
 	return CallWindowProcW(g_origWndProc, hwnd, msg, w, l);
 }
 
@@ -3716,27 +3800,53 @@ void DrawRoomDebug() {
 	RoomHandle(actions);
 }
 
-void DrawNetplayMenu() {
-	ImGui::SetNextWindowPos({40, 40}, ImGuiCond_FirstUseEver);
-	ImGui::SetNextWindowSize({320, 0}, ImGuiCond_FirstUseEver);
-	ImGui::Begin("SFxT Netplay (F9)", &g_menuOpen, ImGuiWindowFlags_NoCollapse);
-	ImGui::TextUnformatted("GGPO rollback test match");
+// B165: the F9 window's own Host and Join start a bridge beside the room's (a seated player drops out of the room, a
+// new host can lose the port race to this PC's guest bridge) and skip the room's build check, so they are a developer's
+// test only: I11 SFXT_NET_WINDOW=1 turns them on. Without it the window shows the match's figures alone.
+bool NetWindowTests() {
+	static const bool on = [] {
+		const char* v = getenv("SFXT_NET_WINDOW");
+		return v && !strcmp(v, "1");
+	}();
+	return on;
+}
+
+// The test match's own controls (NetWindowTests).
+// The F9 test match takes the bridge over: a room this machine was in ends here, said as this machine leaving (its
+// room otherwise read the bridge's end as "the host left").
+void StartTestMatch(bool host) {
+	roomlink::LeftHere("the F9 window started its own test match");
+	StartNetplay(host);
+}
+
+void DrawNetplayTests() {
 	ImGui::Checkbox("Portable (Iroh, no port forwarding)", &g_useBridge);
 	ImGui::Separator();
 	if (g_useBridge) {
-		if (ImGui::Button("Host (P1)", {140, 0})) StartNetplay(true);
+		if (ImGui::Button("Host (P1)", {140, 0})) StartTestMatch(true);
 		ImGui::SameLine();
-		if (ImGui::Button("Join (P2)", {140, 0})) StartNetplay(false);
+		if (ImGui::Button("Join (P2)", {140, 0})) StartTestMatch(false);
 		ImGui::TextUnformatted("Host: share this ticket. Join: paste it, then Join.");
 		ImGui::InputText("ticket", g_ticket, sizeof(g_ticket));
 	} else {
 		ImGui::InputText("remote IP", g_remoteIp, sizeof(g_remoteIp));
 		ImGui::InputInt("local port", &g_localPort);
 		ImGui::InputInt("remote port", &g_remotePort);
-		if (ImGui::Button("Host (P1)", {140, 0})) StartNetplay(true);
+		if (ImGui::Button("Host (P1)", {140, 0})) StartTestMatch(true);
 		ImGui::SameLine();
-		if (ImGui::Button("Join (P2)", {140, 0})) StartNetplay(false);
+		if (ImGui::Button("Join (P2)", {140, 0})) StartTestMatch(false);
 	}
+}
+
+void DrawNetplayMenu() {
+	ImGui::SetNextWindowPos({40, 40}, ImGuiCond_FirstUseEver);
+	ImGui::SetNextWindowSize({320, 0}, ImGuiCond_FirstUseEver);
+	ImGui::Begin("SFxT Netplay (F9)", &g_menuOpen, ImGuiWindowFlags_NoCollapse);
+	ImGui::TextUnformatted("GGPO rollback test match");
+	if (NetWindowTests()) DrawNetplayTests();
+	else
+		ImGui::TextWrapped("Play online in a room (F10): it checks that both games match. This window's test match is for "
+		                   "development (SFXT_NET_WINDOW=1).");
 	ImGui::Spacing();
 	ImGui::Text("status: %s", g_netStatus);
 	if (g_netMode) {
@@ -3746,8 +3856,10 @@ void DrawNetplayMenu() {
 		ImGui::Text("rollbacks %d, resim frames %d", g_ggpoCounts.loads, g_ggpoCounts.resims);
 		ImGui::Text("held frames %d, refused rollbacks %d", g_netStalls, g_netRefused);
 	}
-	ImGui::TextDisabled("Both pick the same VS match, then play.");
-	DrawRoomDebug();
+	if (NetWindowTests()) {
+		ImGui::TextDisabled("Both pick the same VS match, then play.");
+		DrawRoomDebug();
+	}
 	ImGui::End();
 }
 
@@ -3801,6 +3913,12 @@ void StartBootRoom() {
 	}
 	case instance::RoomKind::Host:
 	case instance::RoomKind::Join: break;
+	}
+	// The same rule as the room screens' (RoomLink Inputs): an outdated release opens and joins no room. The hub above
+	// and the F9 test match (SFXT_NET_WINDOW=1) are lab paths and stay open (EMBER_PATCH.md "Outdated releases").
+	if (const std::string data = native::DataBlock(RoomDataUpdate()); !data.empty()) {
+		Log("online: SFXT_ROOM refused: %s", data.c_str());
+		return;
 	}
 	if (!NativeRoom()) {
 		Log("online: SFXT_ROOM needs Ember's xlive.dll (EmberNet) and the portable transport; no room at boot");
@@ -4477,6 +4595,11 @@ void NetLeave() {
 	// Outside g_onlineLock (EndOnlineNet's hold has ended): the lobby's lock nests only inside it (PumpEmberNet's lines).
 	lobby::RoomLeft();
 }
+void NetEndFailedJoin() {
+	const char* why = g_netStatus;
+	NetLeave();
+	g_netStatus = why;
+}
 void NetJoin(const char* ticket) {
 	strncpy_s(g_ticket, ticket, _TRUNCATE);
 	Winsock();
@@ -4606,10 +4729,11 @@ void PublishPortBase(int base) {
 // Detours needs an export to accept the DLL for injection.
 extern "C" __declspec(dllexport) void SfxtSidecar() {}
 
-BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
+BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {
 	using namespace sfxt;
 	// The process ends: the lines still queued, unless the log's thread (ended by now) was writing when it stopped.
 	if (reason == DLL_PROCESS_DETACH) {
+		if (!reserved) guests::Restore(); // unloaded (FreeLibrary), not the process's end: the game's own bytes back
 		FlushLog(false, false);
 		return TRUE;
 	}
@@ -4692,11 +4816,12 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
 	}
 	Log("sidecar: SFxT Ember %s, %s build", SFXT_EMBER_VERSION, g_build->name);
 	instance::DisableRenderingThread();
-	if (const OnlineBuild* online = FindOnlineBuild(g_build->name)) instance::Apply(*online);
+	if (const OnlineBuild* online = FindOnlineBuild(g_build->name)) {
+		instance::Apply(*online);
+		colours::Apply(*online); // before the exe's entry point builds the palette and the DLC colour map
+		guests::Apply(*online);  // after the overlay's hooks (the gate files), before the title reads const.lua
+	}
 	else Log("sidecar: no online addresses for the %s build; multi-instance and save xuid left as they are", g_build->name);
-	// The data fingerprint reads every gameplay file once: off the render thread (the room screen asks for it),
-	// through the file hooks now attached. It runs once DllMain has returned.
-	CloseHandle(CreateThread(nullptr, 0, [](void*) -> DWORD { return WarmRoomVersion(), 0; }, nullptr, 0, nullptr));
 	// Both are no-ops outside a resim, so they go in at boot: a DetourAttach suspends the threads, which mid-match is a hitch.
 	PatchEffectTick();
 	PatchDecorResim();
@@ -4736,6 +4861,13 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
 		if (g_create9) DetourAttach(reinterpret_cast<PVOID*>(&g_create9), reinterpret_cast<PVOID>(Create9Hook));
 	}
 	LONG error = DetourTransactionCommit();
+	// The guests' Mega Man and Pac-Man load through IntegrityHook: without the hooks, no guest (I10), before the
+	// fingerprint below reads the state.
+	if (error) guests::Withdraw("the sidecar's hooks did not go in");
+	// The data fingerprint reads every gameplay file once: off the render thread (the room screen asks for it), through
+	// the file hooks attached above. Started after AttachSounds, whose results (VoicesInSim) it hashes, whatever the
+	// commit gave; it runs once DllMain has returned.
+	CloseHandle(CreateThread(nullptr, 0, [](void*) -> DWORD { return WarmRoomVersion(), 0; }, nullptr, 0, nullptr));
 	Log("sidecar loaded: image %p, stress %d, overlay %s, hook %s", GetModuleHandleW(nullptr), g_stress, g_create9 ? "on" : "off",
 	    error ? "FAILED" : "ok");
 	return TRUE;

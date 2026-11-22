@@ -19,6 +19,10 @@ Describe 'paths and classes' {
         Get-SfxtFileClass 'resource\CMN\battle\chara\RYU\RYU.bac' | Should -Be 'gameplay'
         Get-SfxtFileClass 'patch\CMN\battle\regulation\latest\MGM\MGM.bcm' | Should -Be 'gameplay'
         Get-SfxtFileClass 'resource\CMN\battle\chara\RYU\RYU_03.obj.emb' | Should -Be 'content'
+        Get-SfxtFileClass 'resource\CMN\battle\chara\RYU\sound\RYU_CV_J.acb' | Should -Be 'gameplay'
+        Get-SfxtFileClass 'resource\CMN\battle\chara\BLC\sound\BLC_CV2_E.acb' | Should -Be 'gameplay'
+        Get-SfxtFileClass 'resource\CMN\battle\chara\RYU\sound\RYU_SE.acb' | Should -Be 'content'
+        Get-SfxtFileClass 'resource\CMN\battle\chara\RYU\sound\RYU_CAL_KEN_E.acb' | Should -Be 'content'
         Get-SfxtFileClass 'stream\CMN\movie\opening\xop_01_low.wmv' | Should -Be 'media'
     }
 }
@@ -64,6 +68,15 @@ Describe 'New-EmberManifest' {
         $copy.Count | Should -Be 1
         $copy[0].path | Should -Be 'resource\CMN\ui\face_old.tex'
         $ByPath['resource\CMN\chara\MGM\MGM.emo'].Contains('copy') | Should -BeFalse
+    }
+    It 'marks the content files an earlier release of the target has otherwise as hashed' {
+        $v12 = @((New-Row 'resource\CMN\x\CMG.vfx.bvs' 'pandora v12'), (New-Row 'patch\CMN\x\MGM.vfx.emz' 'buster'), (New-Row 'resource\CMN\ui\face.tex' 'face'),
+            (New-Row 'resource\CMN\x\RYU.bac' 'ryu moves'))
+        $v11 = @((New-Row 'resource\CMN\x\CMG.vfx.bvs' 'pandora v11'), (New-Row 'resource\CMN\ui\face.tex' 'face'), (New-Row 'resource\CMN\x\RYU.bac' 'ryu moves'))
+        $e2 = New-EmberManifest -Inventories @{ steam = @(); fix11 = $v11; fix12 = $v12 } -Target 'fix12' -Header ([ordered]@{ format = 1; id = 't'; version = 'E2'; target = 'fix12' }) -Hashed 'fix11'
+        $hashed = @($e2.files | Where-Object { $_.Contains('hashed') } | ForEach-Object path | Sort-Object)
+        $hashed | Should -Be @('patch\CMN\x\MGM.vfx.emz', 'resource\CMN\x\CMG.vfx.bvs')
+        @($e2.files | Where-Object path -eq 'resource\CMN\ui\face.tex')[0].states.fix11 | Should -Be 'target'
     }
     It 'round-trips through Write-EmberManifest and Read-EmberManifest' {
         $path = Join-Path $TestDrive 'manifest.json'
@@ -114,10 +127,25 @@ Describe 'Get-SfxtVersion' {
 
 Describe 'the committed manifest' {
     BeforeAll { $script:Real = Read-EmberManifest -Path (Join-Path $Root 'patch\manifest.json') }
-    It 'is format 1 with the Fix v1.1 target' {
+    It 'is E2, format 1, with the Complete PC Fix v1.2 target and v1.1 an outdated source' {
         $Real.format | Should -Be 1
-        $Real.target | Should -Be 'fix11'
-        @($Real.sources | ForEach-Object id) | Should -Be @('steam', 'cp12', 'fix11')
+        $Real.version | Should -Be 'E2'
+        $Real.target | Should -Be 'fix12'
+        @($Real.sources | ForEach-Object id) | Should -Be @('steam', 'cp12', 'fix11', 'fix12')
+        $fix11 = @($Real.sources | Where-Object id -eq 'fix11')[0]
+        $fix11.outdated | Should -BeTrue
+        $fix11.name | Should -Be 'Complete PC Fix v1.1'
+        # The Ember Games Launcher names the target by its title before ' (' (its Game data page).
+        @($Real.sources | Where-Object id -eq 'fix12')[0].title | Should -Match '^Community Fix v1\.2 / PC Complete Edition v1\.2 \('
+    }
+    It 'hashes the four effect files v1.2 changed or added, and lists the movie by its v1.2 name' {
+        @($Real.files | Where-Object { $_.Contains('hashed') } | ForEach-Object { ConvertTo-SfxtKey $_.path } | Sort-Object) | Should -Be @(
+            'patch\cmn\battle\chara\mgm\mgm.vfx.bvs', 'patch\cmn\battle\chara\mgm\mgm.vfx.emz',
+            'resource\cmn\battle\chara\cmg\cmg.vfx.bvs', 'resource\cmn\battle\chara\cmg\cmg.vfx.emz')
+        $movie = $Real.Index['stream\cmn\movie\opening\xop_01.wmv']
+        $movie.class | Should -Be 'media'
+        $movie.copy[0].path | Should -Be 'stream\CMN\movie\opening\xop_01_low.wmv'
+        $Real.Index.ContainsKey('stream\cmn\movie\opening\xop_01_low.wmv') | Should -BeFalse
     }
     It 'has unique paths, SHA-256 hashes, known classes and every source state' {
         $paths = @($Real.files | ForEach-Object { ConvertTo-SfxtKey $_.path })
@@ -126,14 +154,18 @@ Describe 'the committed manifest' {
             $f.sha256 | Should -Match '^[0-9a-f]{64}$'
             $f.class | Should -BeIn @('gameplay', 'content', 'media')
             $f.path | Should -Match '^(patch|resource|stream)\\'
-            foreach ($s in 'steam', 'cp12') { $f.states.Contains($s) | Should -BeTrue }
+            foreach ($s in 'steam', 'cp12', 'fix11') { $f.states.Contains($s) | Should -BeTrue }
         }
     }
     It 'keeps the gameplay data the netplay fingerprint needs' {
         $keys = @($Real.files | Where-Object class -eq 'gameplay' | ForEach-Object { ConvertTo-SfxtKey $_.path })
         $keys | Should -Contain 'patch\cmn\boot\game\const.lua'
         $keys | Should -Contain 'patch\cmn\battle\regulation\latest\mgm\mgm.bac'
-        $keys.Count | Should -BeGreaterThan 400
+        $keys | Should -Contain 'resource\cmn\battle\chara\ryu\sound\ryu_cv_e.acb'
+        $keys | Should -Contain 'resource\cmn\battle\chara\blc\sound\blc_cv2_j.acb'
+        $keys.Count | Should -BeGreaterThan 700
+        # Every file the class rule calls gameplay is listed as gameplay (a rebuild from the census gives the same).
+        foreach ($f in $Real.files) { $f.class | Should -Be $(if ((Get-SfxtFileClass $f.path) -eq 'gameplay') { 'gameplay' } else { $f.class }) }
     }
     It 'points every delta at a file in patch\deltas' {
         foreach ($f in $Real.files | Where-Object { $_.Contains('delta') }) {
