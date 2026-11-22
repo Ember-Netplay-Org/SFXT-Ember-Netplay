@@ -110,6 +110,26 @@ namespace {
 // field in the whole exe): `cmp [ebp-160h], 28h` (imm8 at 0x622D5F), then `mov ax, [eax+0F3EA5Ch]` (0x622D7B), `mov
 // ecx, [eax+0F3EA60h]` (0x622DA8), `mov eax, [eax+0F3EA64h]` (0x622DB4), `mov eax, [eax+0F3EA58h]` (0x622DC9).
 // Steam: 0 (its sites are matched by pattern only, docs/design/patch/EMBER_PATCH.md).
+// The guest columns (GUESTS, 2026-11-22), Community only: the sites the Complete PC Fix's XLiveLessNess module patches
+// for the five PS3/Vita characters (research sfxt-ps3chars-2026-11-22.md, F1-F8), Hex-Rays and disassembly in a fix11.exe
+// copy (F:\sfxt-re\tmp\ps3chars\ps3-fix11.i64, dumps in out\a1.txt-a3.txt), every original byte read from both
+// 13d70093 and fc1d9604 (identical at each site, and what the module checks before it writes). The code table 0xF84CD0
+// holds 0xE0BC08 ("UKN") at 19, 45 and 52-54, the exe's code strings sit at the VAs below (each read as the 3 letters
+// and a 0). select: 0x9BE42C/474/4B8 are `jnb +5` of the `code == "WHC"|"BLC"|"CMG"` compares in the select roster
+// builder 0x9BDA80 (`+0` makes "equal" impossible, so the slot keeps its code), 0x9BECDC/0x9BED01/0x9BED19 the jumps of
+// "is selectable" 0x9BEBD0 that return 0 for them (`jnz` -> `jmp`; `jz -44h`/`jz -5Ch` -> `jz +0`).
+constexpr guests::Site kCommunityGuestSelect[] = {
+	{0x9BE42C, guests::kWHC, 1, {0x05}, {0x00}},
+	{0x9BE474, guests::kBLC, 1, {0x05}, {0x00}},
+	{0x9BE4B8, guests::kCMG, 1, {0x05}, {0x00}},
+	{0x9BECDC, guests::kWHC, 1, {0x75}, {0xEB}},
+	{0x9BED01, guests::kBLC, 1, {0xBC}, {0x00}},
+	{0x9BED19, guests::kCMG, 1, {0xA4}, {0x00}},
+};
+constexpr guests::Sites kCommunityGuests = {
+	0xF84CD0, 0xE0BC08, {0xE1EBF0, 0xE1530C, 0xE0D2BC, 0xE0D2C0, 0xE0D2B8}, {19, 45, 52, 53, 54},
+	kCommunityGuestSelect, sizeof kCommunityGuestSelect / sizeof *kCommunityGuestSelect,
+};
 constexpr OnlineBuild kOnlineBuilds[] = {
 	{"Steam", 0x56CB04, 0x56CB09, 0x7FE4F9, 0xE3EFEC, 0x828230, 0x8287F0, 0x827900, 0x11C7814, 0x9FBFD0, 0x9FC83F, 0x9E4C60, 0x7CE650,
 	 0x7A5C90, 0, 0, 0, 0, 0x11CD638, 0xE4047C, 0xE4AB44, 0xE3F32C, 0x4168A0, 0x9F7190, 0, 0, 0, 0, 0,
@@ -117,14 +137,16 @@ constexpr OnlineBuild kOnlineBuilds[] = {
 	 0, 0, 0, 0, 0, 0, 0,
 	 0, 0, 0, 0, 0, 0, 0, 0,
 	 0, 0, 0, 0, 0, 0, 0,
-	 0, 0, 0, 0, 0, 0, 0},
+	 0, 0, 0, 0, 0, 0, 0,
+	 nullptr},
 	{"Community Fix v1.1", 0x56C654, 0x56C659, 0x7F92F9, 0xE39FBC, 0x823040, 0x823600, 0x822710, 0x11C1614, 0x9F7870, 0x9F80DF,
 	 0x9E03A0, 0x7C9A40, 0x7A5420, 0xA84170, 0xE11574, 0x4089B0, 0xAF6960, 0x11C7430, 0xE3B44C, 0xE4599C, 0xE3A2FC, 0x40C6B0, 0x9F2A30, 0xAB1640, 0xAAA3F0, 0xE0F9F8, 0xAB0380, 0xE0F52C,
 	 0x11C5FDC, 0xE19DE4, 0xBA7B70, 0xBA7C50, 0x412D90, 0x132E360, 0xE4195C, 0x7BC340, 0xE41D2C, 0xE42294, 0x7BFC60, 0xE41C9C, 0xF84CD0,
 	 0x42A400, 0xBAD270, 0xADCB70, 0xAA8F30, 0x9DDA90, 0xE1E3F4, 0x9DF830,
 	 0x87B050, 0x87AFE0, 0x49BE30, 0x4987B0, 0x8AB680, 0x8AA010, 0xBA6B30, 0xBA6B50,
 	 0x8AAFE0, 0x11CAE58, 0x8A9FF0, 0x47CEB0, 0x4FC680, 0x8AA6B1, 0x82309D,
-	 0x620B0B, 0xF3EA58, 0x622D5F, 0x622DC9, 0x622D7B, 0x622DA8, 0x622DB4},
+	 0x620B0B, 0xF3EA58, 0x622D5F, 0x622DC9, 0x622D7B, 0x622DA8, 0x622DB4,
+	 &kCommunityGuests},
 };
 
 } // namespace

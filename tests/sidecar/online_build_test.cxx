@@ -11,7 +11,8 @@ using namespace sfxt;
 namespace {
 
 // A new column fails this first: add it to both rows below with its verified value.
-static_assert(sizeof(OnlineBuild) == sizeof(const char*) + 70 * sizeof(uintptr_t), "OnlineBuild gained a column");
+static_assert(sizeof(OnlineBuild) == sizeof(const char*) + 70 * sizeof(uintptr_t) + sizeof(const guests::Sites*),
+              "OnlineBuild gained a column");
 
 void CommunityRow() {
 	const OnlineBuild* b = FindOnlineBuild("Community Fix v1.1");
@@ -97,6 +98,9 @@ void CommunityRow() {
 	CHECK_EQ(b->colourIdRef, uintptr_t{0x622D7B});
 	CHECK_EQ(b->colourOfferRef, uintptr_t{0x622DA8});
 	CHECK_EQ(b->colourTitleRef, uintptr_t{0x622DB4});
+	// GUESTS: the sites' own table (its rows are checked by SfxtGuests); the code table is the HOOKS column's.
+	CHECK(b->guests != nullptr);
+	CHECK_EQ(b->guests->codeTable, b->charaCodes);
 }
 
 void SteamRow() {
@@ -138,6 +142,7 @@ void SteamRow() {
 		b->colourPalette, b->colourTable, b->colourTableBound, b->colourItemRef, b->colourIdRef, b->colourOfferRef,
 		b->colourTitleRef};
 	for (uintptr_t v : notPorted) CHECK_EQ(v, uintptr_t{0});
+	CHECK(b->guests == nullptr);
 }
 
 void UnknownBuild() {
