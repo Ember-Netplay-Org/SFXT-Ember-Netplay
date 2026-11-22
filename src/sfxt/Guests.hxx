@@ -16,7 +16,7 @@
 // part-way puts back what it wrote). One I10 line per feature: `sidecar: guests: <feature> on|off (why)`.
 // Netplay: what the features change runs before the battle (the lists, the select, the online index) or picks which
 // classes a fighter is built of, so both machines of a match must run the same set: the room's fingerprint says
-// `;guests=on|off|failed` (State).
+// `;guests=on|off` (State). A feature that does not go in takes every other one out with it: all guests or none.
 // The rules are plain functions on byte arrays, so the unit tests run them; Apply patches the running game.
 namespace sfxt::guests {
 
@@ -131,14 +131,15 @@ std::vector<Write> SiteWrites(const Site* sites, size_t count, uint8_t mask, uin
 // that string. Empty when a string is not what it should be.
 std::vector<Write> CodeWrites(const Sites& sites, uint8_t mask, uintptr_t base);
 
-// What the room's fingerprint says (`;guests=<Name(state)>`): every feature for the present guests went in, none
-// is ported or wanted on this build (or no guest's data is there), or one met other bytes or could not write.
+// What the room's fingerprint says (`;guests=<Name(state)>`): every feature for the present guests went in, or none
+// is in (not ported or wanted on this build, no guest's data, or one feature met other bytes or could not write, and
+// Apply put the others back).
 // `on-nobones`: every feature but Pac-Man's bone fill-in (SFXT_GUEST_BONES=0, for the lab's off/on run: a peer with
 // it on is refused, in case the bones reach the sim).
-enum class State { Off, On, Failed, OnNoBones };
+enum class State { Off, On, OnNoBones };
 const char* Name(State state);
 State CurrentState();
-// The guests the patches made playable (a Guest mask; 0 unless CurrentState() is On or OnNoBones).
+// The guests the patches made playable (a Guest mask; 0 when CurrentState() is Off).
 uint8_t Playable();
 // A guest's code ("MGM"...): the guests have one costume (their data has no second), so a room or a forced pick
 // clamps theirs to the first.

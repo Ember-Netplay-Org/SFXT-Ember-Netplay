@@ -413,8 +413,13 @@ void Apply(const OnlineBuild& build) {
 		}
 		ok &= Install("arcade", std::move(arcade), two, base);
 	}
-	g_state = !ok ? State::Failed : bones ? State::On : State::OnNoBones;
-	g_playable = ok ? mask : 0;
+	if (!ok) {
+		// All or none: a peer with some of the features would build other fighters than one with all or none.
+		Restore();
+		return Log("sidecar: guests: off (a feature above did not go in: every guest feature is put back)");
+	}
+	g_state = bones ? State::On : State::OnNoBones;
+	g_playable = mask;
 }
 
 void Restore() {

@@ -422,7 +422,6 @@ void GuestsHaveOneCostume() {
 void StateNames() {
 	CHECK_EQ(std::string(Name(State::On)), std::string("on"));
 	CHECK_EQ(std::string(Name(State::Off)), std::string("off"));
-	CHECK_EQ(std::string(Name(State::Failed)), std::string("failed"));
 	CHECK_EQ(std::string(Name(State::OnNoBones)), std::string("on-nobones"));
 }
 
