@@ -56,6 +56,7 @@
 #include "net/ActorTimers.hxx"
 #include "net/FighterTail.hxx"
 #include "net/MotionTracks.hxx"
+#include "net/SoundQueueMap.hxx"
 #include "net/BattleNet.hxx"
 #include "net/BotIdle.hxx"
 #include "net/DelayChoice.hxx"
@@ -1890,6 +1891,8 @@ void ReturnToFight(void* systemPtr) {
 constexpr unsigned short kSimFpuControl = 0x027F; // x87: 53-bit precision, round to nearest, all masked
 constexpr unsigned kSimMxcsr = 0x1F80;            // SSE: round to nearest, all masked, no FTZ/DAZ
 
+void CheckSoundQueues(const char* phase); // the lab's sound queue check, below
+
 int NetSimUpdate(void* systemPtr) {
 	g_screen.Simulated(g_resimulating);
 	System system(systemPtr);
@@ -1917,7 +1920,9 @@ int NetSimUpdate(void* systemPtr) {
 	{
 		const SoundFrame sounds(g_sounds); // a simulated frame: its sounds are stubs, synced by the frame driver
 		g_sounds.BeginFrame();             // its stubs that reached their end end (and run their voice chain) here
+		CheckSoundQueues(g_resimulating ? "the stubs' frame start (resim)" : "the stubs' frame start");
 		result = GameUpdate(systemPtr);
+		CheckSoundQueues(g_resimulating ? "a resimulated frame" : "a simulated frame");
 	}
 	_mm_setcsr(outsideCsr);
 	__asm fldcw outsideCw;
@@ -2069,9 +2074,85 @@ bool __cdecl GgpoSave(unsigned char** buffer, int* len, int* checksum, int frame
 	return handleOnly();
 }
 
+// Lab only (SFXT_LAB), read-only: the sound command queues the game pushed to (every deque 0x548CC0 saw, noted by its
+// entry stub) are checked after each phase of a restore and around each simulated frame; the first phase after which
+// one holds a bad map slot is logged once per queue (net/SoundQueueMap.hxx). Community only (the push's bytes checked).
+constexpr uintptr_t kSoundQueuePush = 0x548CC0;
+uintptr_t g_soundQueuePush;
+const BYTE* g_soundQueues[64];
+LONG g_soundQueueCount;
+bool g_soundQueueCheck;
+
+void __cdecl NoteSoundQueue(const BYTE* deque) {
+	const LONG n = g_soundQueueCount;
+	for (LONG i = 0; i < n; ++i)
+		if (g_soundQueues[i] == deque) return;
+	if (n < static_cast<LONG>(std::size(g_soundQueues))) g_soundQueues[InterlockedIncrement(&g_soundQueueCount) - 1] = deque;
+}
+
+__declspec(naked) void SoundQueuePushStub() {
+	__asm {
+		pushad
+		pushfd
+		push esi // the deque
+		call NoteSoundQueue
+		add esp, 4
+		popfd
+		popad
+		jmp dword ptr [g_soundQueuePush]
+	}
+}
+
+bool LabReadable(const void* at, size_t n) {
+	MEMORY_BASIC_INFORMATION info;
+	if (!at || VirtualQuery(at, &info, sizeof info) != sizeof info || info.State != MEM_COMMIT || (info.Protect & PAGE_GUARD) ||
+	    !(info.Protect & (PAGE_READONLY | PAGE_READWRITE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE)))
+		return false;
+	return static_cast<const BYTE*>(at) + n <= static_cast<const BYTE*>(info.BaseAddress) + info.RegionSize;
+}
+
+void CheckSoundQueues(const char* phase) {
+	if (!g_soundQueueCheck) return;
+	static std::set<const BYTE*> told;
+	const LONG n = (std::min)(g_soundQueueCount, static_cast<LONG>(std::size(g_soundQueues)));
+	for (LONG i = 0; i < n; ++i) {
+		const BYTE* deque = g_soundQueues[i];
+		if (!deque || told.count(deque) || !LabReadable(deque, 0x14)) continue;
+		const auto* map = *reinterpret_cast<const uint32_t* const*>(deque + net::kDequeMap);
+		const uint32_t size = *reinterpret_cast<const uint32_t*>(deque + net::kDequeMapSize);
+		const uint32_t category = LabReadable(deque - 0xC, 4) ? *reinterpret_cast<const uint32_t*>(deque - 0xC) : 0; // player +4
+		long bad = -1;
+		uint32_t value = 0;
+		if (size > net::kMaxDequeMap) bad = -2;
+		else if (map && size && !LabReadable(map, 4 * size)) bad = -3;
+		else if (map && (bad = net::BadMapSlot(map, size)) >= 0) value = map[bad];
+		if (bad == -1) continue;
+		told.insert(deque);
+		Log("lab: sound queue %p (player %p, category word %08x) bad after %s (sim frame %d): map %p size %u, %s %ld = %08x, offset %u count %u",
+		    deque, deque - 0x10, category, phase, g_simFrame, map, size, bad >= 0 ? "slot" : bad == -2 ? "size bad" : "map unreadable", bad, value,
+		    *reinterpret_cast<const uint32_t*>(deque + net::kDequeOffset), *reinterpret_cast<const uint32_t*>(deque + net::kDequeCount));
+	}
+}
+
+void AttachSoundQueueCheck() {
+	const OnlineBuild* online = FindOnlineBuild(g_build->name);
+	if (!getenv("SFXT_LAB") || !online || !online->guests) return; // the lab on the Community build
+	static const BYTE kEntry[] = {0x55, 0x8B, 0xEC, 0x8B, 0x46, 0x10};
+	if (memcmp(reinterpret_cast<const void*>(Rebase(kSoundQueuePush)), kEntry, sizeof kEntry)) {
+		Log("lab: sound queue check off (0x548CC0 holds other bytes)");
+		return;
+	}
+	g_soundQueuePush = Rebase(kSoundQueuePush);
+	DetourAttach(reinterpret_cast<PVOID*>(&g_soundQueuePush), reinterpret_cast<PVOID>(SoundQueuePushStub));
+	g_soundQueueCheck = true;
+	Log("lab: sound queue check on (each restore phase and simulated frame)");
+}
+
 void RestoreFrame(DWORD frame) {
+	CheckSoundQueues("the frame before a restore");
 	if (g_inFightRing[frame % g_inFightRing.size()]) {
 		ReturnToFight(g_system);
+		CheckSoundQueues("ReturnToFight");
 		const auto& request = g_requestRing[frame % g_requestRing.size()];
 		BYTE* machine = *reinterpret_cast<BYTE**>(static_cast<BYTE*>(g_system) + 0x24);
 		std::copy_n(request.begin(), 4, machine + 0x38);
@@ -2079,11 +2160,14 @@ void RestoreFrame(DWORD frame) {
 	}
 	System system(g_system);
 	system.RestoreAll(frame);
+	CheckSoundQueues("RestoreAll (the mementos)");
 	RestoreExtra(system, frame);
+	CheckSoundQueues("RestoreExtra");
 	if (g_padInput) std::copy(g_padRing[frame % g_padRing.size()].begin(), g_padRing[frame % g_padRing.size()].end(), g_padInput + kPadStateBegin);
 	system.RestoreRng(frame);
 	g_simRng = g_simRngRing[frame % g_simRngRing.size()];
 	g_sounds.Restore(g_stubRing[frame % g_stubRing.size()]);
+	CheckSoundQueues("the sound stubs' restore");
 	if (g_hud) {
 		std::copy_n(g_hudSaved[frame % g_hudRing.size()] ? g_hudRing[frame % g_hudRing.size()].begin() : g_hudBase.begin(), 4, HudCache());
 		g_hudDirty = true;
@@ -4839,6 +4923,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {
 	DetourAttach(reinterpret_cast<PVOID*>(&g_hudCancelSwaps), reinterpret_cast<PVOID>(HudCancelSwapsHook));
 	g_hudCancelEvents = reinterpret_cast<HudCancelEventsFn>(Rebase(g_build->hudCancelEvents));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_hudCancelEvents), reinterpret_cast<PVOID>(HudCancelEventsHook));
+	AttachSoundQueueCheck();
 	g_matchSeed = reinterpret_cast<MatchSeedFn>(Rebase(g_build->matchSeed));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_matchSeed), reinterpret_cast<PVOID>(MatchSeedHook));
 	g_titleWait = reinterpret_cast<TitleStateFn>(Rebase(g_build->titleWait));
