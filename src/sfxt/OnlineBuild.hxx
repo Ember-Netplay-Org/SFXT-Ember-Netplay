@@ -102,6 +102,12 @@ struct OnlineBuild {
 	// 13d70093 gets it in memory (Instance.cxx), so every Community game runs the bytes the e2e runs ran. 0 = left as
 	// the build has it (Steam).
 	uintptr_t spectatorRoundJump;
+	// The console colour customs (COLOURS, Colours.hxx; ADDRESSES.md "COLOURS"): the Customize palette's builder (cdecl
+	// count*, rgba float[64][4], kind int32[64], extra4 float[64][4], extra3 float[64][3]; its one caller, 0x801281 in the
+	// boot step 0x801240, passes the globals), the DLC colour table (40 rows {item, colour id, offer, title} of 16 bytes)
+	// and, in the DLC manager's table fill, the imm8 of that table's loop bound (40) and the four imm32s that address the
+	// rows' fields (+0 item, +4 colour id, +8 offer, +0xC title). 0 = not ported (Steam): no console colours.
+	uintptr_t colourPalette, colourTable, colourTableBound, colourItemRef, colourIdRef, colourOfferRef, colourTitleRef;
 };
 
 // The row for a Build::name, or null for a build without one (then the sidecar patches nothing for online play).

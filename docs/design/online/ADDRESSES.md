@@ -175,6 +175,28 @@ patches no game code; these rows are what it rests on.
 | 0xAAF670 / 0xAAFCF0 | NOB_0400/0401/0402 by which slot's state (`event+0x88 -> +0x50 + 4*slot`, 9 decided) lags | D | `v15 = "ID_DLG_NOB_0400"; v16 = "ID_DLG_NOB_0401"; v17 = "ID_DLG_NOB_0402";` |
 | 0xADD2E0 | the local player's phase: usercall edi = model, the phase pushed; sets its record +0xC and sends it (0xADCC80) | D | `if (*v5 == *v7) ...; v7[3] = a2; return sub_ADCC80(v5, a2);` |
 
+## COLOURS: the console colour customs (2026-11-21, static, nothing run)
+
+Builds: **Community 13d70093 (the Complete PC Fix v1.1 and v1.2 as unpacked) and fc1d9604 (C)**, the same bytes at
+every site below (both exes read directly; the XLLN quick patch's two bytes are elsewhere). Database: the private copy
+`F:\sfxt-re\tmp\colours\colours-fix11.i64` (dumps `out\sftk\f_00620b0b.c`, `f_00622c00.c`, `sites.txt`, `pal.txt`);
+research `sfxt-colours-2026-11-21`. `OnlineBuild` fields `colourPalette` .. `colourTitleRef`; Steam 0 (its palette
+0x62100D and table 0xF44A58 are pattern matches only, and offers 0x0ECF0085-88 have no Steam DLC). Ver as in "HOOKS".
+
+| C | What | Ver | Excerpt / how |
+|---|---|---|---|
+| 0x620B0B | the Customize palette's builder (cdecl count*, rgba float[64][4], kind int32[64], extra4 float[64][4], extra3 float[64][3]); 64 entries through 0x620A11, of which 10-13, 22-25, 34-37 and 54-57 are all zero; first bytes `55 8B EC 8B 45 08` | D, B | `sub_620A11(0.0, 0.0, 0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0);` x16 |
+| 0x620A11 | adds one entry: rgba at arg2 + 16i; mode 1 kind 0 + extra4, mode 2 kind 1 + extra3, mode 0 leaves kind -1 | D | `else if ( a5 == 2 ) { *(...)sub_5011D0(dword_FBEA24, ...) = 1;` |
+| 0x801281 | the builder's one caller, in 0x801240 (one caller 0x40294F, boot; memset of kind to 0xFF first, then the builder once) | D, B (`E8 85 F8 E1 FF`) | `sub_620B0B(&dword_FC0310, dword_FC0A20, dword_FC0E20, dword_FC0620, &qword_FC0318)` |
+| 0xF3EA58 | the DLC colour table: 40 rows {item, colour id, offer low, title 0x43430FA5}, ten packs of four (items 0x70-0x76, 0x7B-0x7D) | B | row 0 `{0x70, 4, 0x0ECF0001, 0x43430FA5}`; row 40 is another table's (`0x12C`) |
+| 0x622D5F | imm8 of the fill's loop bound in 0x622C00 (callers 0x7E2E9D, 0x7E4338: the DLC manager's construction) | D, B (`83 BD A0 FE FF FF 28`) | `for ( j = 0; j < 0x28; ++j )` |
+| 0x622D7B / 0x622DA8 / 0x622DB4 / 0x622DC9 | imm32s of the rows' colour id (+4), offer (+8), title (+0xC) and item (+0); the only references to the table in the exe | D, B (`66 8B 80` / `8B 88` / `8B 80` / `8B 80` then the address) | `v18 = word_F3EA5C[8 * j]; v9 = dword_F3EA60[4 * j]; ...` |
+
+Ember (ConsoleColours.cxx) copies the 40 rows into its own 56-row table, adds items 0x77 (ids 12-15, offer 0x0ECF0085),
+0x78 (24-27, 0x86), 0x79 (36-39, 0x87) and 0x7E (56-59, 0x88), points the four imm32s at it and raises the bound to 56;
+it hooks 0x620B0B and fills the 16 blank entries (palette index = colour id - 2) after the game's builder has run. Both
+are in at DllMain, before the exe's entry point runs 0x801240 or builds the DLC manager.
+
 ## U4: the computer rank (encoding, storage, pre-seed)
 
 All of the following was read in Hex-Rays on Steam (with names) and confirmed on Community.
