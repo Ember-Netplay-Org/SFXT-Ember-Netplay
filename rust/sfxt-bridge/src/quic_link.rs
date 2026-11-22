@@ -24,7 +24,7 @@ use futures_core::Stream;
 use iroh::endpoint::{
     presets, Connection, PathEvent, QuicTransportConfig, ReadError, RecvStream, SendStream, VarInt,
 };
-use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMode, TransportAddr};
+use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMode, TransportAddr, Watcher};
 use tokio::sync::mpsc;
 
 use crate::link::MAX_TCP_CHUNK;
@@ -184,6 +184,12 @@ pub async fn endpoint(local: bool) -> Result<Endpoint, Box<dyn Error>> {
         let _ = endpoint.online().await;
     }
     Ok(endpoint)
+}
+
+/// The relay the endpoint is connected to as its home (B165): a guest off the host's LAN reaches it only there, by
+/// the address lookup's record. None while it has none (no relay connection, `--local`).
+pub fn home_relay(endpoint: &Endpoint) -> Option<String> {
+    endpoint.home_relay_status().get().iter().find(|r| r.is_connected()).map(|r| r.url().to_string())
 }
 
 /// At most this many addresses go in a ticket: it must fit the sidecar's 511-character buffer

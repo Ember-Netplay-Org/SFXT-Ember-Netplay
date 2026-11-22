@@ -1,6 +1,7 @@
 #include "Session.hxx"
 
 #include <algorithm>
+#include <ctime>
 #include <cstring>
 
 namespace xlive {
@@ -304,7 +305,14 @@ std::vector<RemoteSession> SessionModule::RoomSessions() const {
 	return room_;
 }
 
+void SessionModule::OnMember(const link::Member& member) {
+	// The bridge's names are already the room's NAME rule (printable ASCII, 15 at most); the book checks again. No log
+	// line: the MEMBER line already names the player, and the replayed traces hold the sequence of lines.
+	if (member.up) names_.Note(member.xuid, member.name, static_cast<int64_t>(time(nullptr)));
+}
+
 void SessionModule::OnSeat(const link::Seat&) {
+	names_.Note(context_.id.xuid, context_.Name(), static_cast<int64_t>(time(nullptr)));
 	// A new seat is a new room view (the link came back): the old room's advertisements are gone with it.
 	{
 		std::lock_guard<std::mutex> hold(lock_);

@@ -213,7 +213,7 @@ Callers:
 | 5312 | `XFriendsCreateEnumerator` | I (§10b) | Handle −1 and 0, as the stub; XEnumerate(−1) then answers 18. Friend lists are empty. |
 | 5315 | `XInviteGetAcceptedInfo(u, XINVITE_INFO*)` | **I** (HOOKS, 2026-11-10; was S): answers the room invite `EmberNet_AcceptRoomInvite` queued (the room host's cached session, §9.1, BUILD_PLAN I6) with 0 until the next accept, the host's SESSION_DEL of that session, or a new seat or link; else `1` as before (`core/Invite.cxx`). | `0x5D0CA0` (C:`0x5D07C0`) needs a return of 0, `dwTitleID == 0x43430FA5` and `hostInfo`. |
 | 5331 | `XUserReadProfileSettings` | I (§10b) | Region 0x10040005 reads as 0 under the stub, under XLLN (file missing) and under Ember (the id with a zero int32). Region is then property 0x10000002 = table miss = 0, on every peer. |
-| 5377 | `XUserFindUsers` | **S**: return `ERROR_FUNCTION_FAILED` and clean 0x1C (7 args). | Called from `0x7A8320` (ranking names). The compat stub corrupts the stack. |
+| 5377 | `XUserFindUsers` | **I** (Beta 14, replay names): each asked XUID from this PC's own identity, then the room's members (left ones included), then the local name book `names.tsv` in the data folder (`core/NameBook.hxx`, fed by every member with a name, at most 1000, local only); XUID 0 with a name asks the reverse. Reply: +0 the count, +4 a pointer to the found 24-byte `{xuid, name[16]}` entries right after the header (`core/FindUsers.hxx`); `ERROR_INSUFFICIENT_BUFFER` below 8 + 24 n; the overlapped completes at once. Cleans 0x1C (7 args). | The game's XUID -> gamertag cache (C driver `0x7A7AB0`, poll `0x7A7E90`; S `0x7A8320`): replay names in Battle Log and My Collection, gamertag search, ranking. Replays store XUIDs only. The compat stub corrupts the stack. |
 
 ---
 
@@ -464,7 +464,7 @@ host said `lobby open` (I8), from its pad hook:
 | 52 | XNetCleanup | I | |
 | 1 | XWSAStartup | I | |
 | 71 | XNetQosServiceLookup | S | §7 |
-| 5377 | XUserFindUsers | S | §4, the compat stub's stack cleanup is wrong |
+| 5377 | XUserFindUsers | I | §4 (Beta 14: names from the room and the name book), the compat stub's stack cleanup is wrong |
 | 5003 | XLiveUninitialize | I | |
 | 5030 | XLivePreTranslateMessage | I | |
 | 5297 | XLiveInitializeEx | I | Start the sidecar (decision 8), return S_OK. |

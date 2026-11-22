@@ -19,6 +19,7 @@
 
 #include "Context.hxx"
 #include "Handles.hxx"
+#include "NameBook.hxx"
 #include "Notify.hxx"
 
 #include <array>
@@ -205,7 +206,11 @@ public:
 	std::optional<link::SessionRecord> AdvertOf(HANDLE h) const;
 	std::vector<RemoteSession> RoomSessions() const;
 
-	// ITransportListener: the room's advertisements.
+	// The players this PC has met, for XUserFindUsers (NameBook.hxx): fed by every member with a name.
+	NameBook& names() { return names_; }
+
+	// ITransportListener: the room's advertisements, and the members' names for the book.
+	void OnMember(const link::Member& member) override;
 	void OnSeat(const link::Seat&) override;
 	void OnLinkDown() override;
 	void OnSession(uint8_t hostSeat, const link::SessionRecord& record) override;
@@ -241,6 +246,7 @@ private:
 	const RemoteSession* FindRemote(uint8_t hostSeat, const XNKID* xnkid) const;
 
 	Context& context_;
+	NameBook names_;
 	HandleTable handles_;
 	Notifications notifications_;
 

@@ -1,6 +1,6 @@
 param(
     [string]$Steam = 'D:\SteamLibrary\steamapps\common\Street Fighter X Tekken',
-    [string]$Fix = 'D:\GAMES\Street Fighter X Tekken PC Fix v1.1\Street Fighter X Tekken',             # the target
+    [string]$Fix = 'F:\Games\Street Fighter X Tekken PC Fix v1.2\Street Fighter X Tekken',             # the target (E2; its lua tables are v1.1's)
     [string]$Tool = (Join-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) 'out-patch\SfxtPatch.exe'),
     [string]$Out = (Join-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) 'patch\deltas')
 )

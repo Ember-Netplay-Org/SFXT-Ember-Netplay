@@ -9,7 +9,47 @@ Every Ember player should run the same gameplay data, whatever copy of SFxT they
 Background: [VERSIONS.md](VERSIONS.md) (what each copy holds) and [COMMUNITY.md](COMMUNITY.md) (what players use
 and want).
 
-## Decision: Ember SFxT Patch E1 = the Community Fix v1.1 data
+## Decision: Ember SFxT Patch E2 = the Complete PC Fix v1.2 data (Beta 14 on)
+
+The owner's decision (2026-11-21): the Community "Complete PC Fix" v1.2 (Psychoblue, Community Fix v1.2 / PC Complete
+Edition v1.2, target `fix12`) is the only download, and from Beta 14 on the only game data Ember plays online.
+
+- **What v1.2 changes against v1.1** (research `sfxt-pcfix12-2026-11-21`): the same `SFTK.exe` (13d70093) and the same
+  gameplay files; four effect files: Cole's `resource\...\CMG\CMG.vfx.bvs` (same size) and `CMG.vfx.emz` (2 bytes
+  smaller), Pandora as on PS3; Mega Man's new `patch\...\MGM\MGM.vfx.bvs` and `.emz` (charged-shot fire ring); and the
+  opening movie renamed `xop_01_low.wmv` -> `xop_01.wmv` (the same bytes; E2 lists `xop_01.wmv` with a copy recipe from
+  v1.1's name). The extra console colours come from the fix's own XLiveLessNess module, which Ember does not load:
+  the sidecar adds them itself from Beta 14 (no data file; `ConsoleColours.cxx`, ADDRESSES.md "COLOURS"), so they are
+  not part of the manifest.
+- **v1.1 (`fix11`) is a known source, marked `outdated`**: the launcher names it ("Complete PC Fix v1.1 found: Ember
+  needs v1.2 ...") and builds no overlay over it (the game plays its own data offline); online rooms are closed to it.
+- **Outdated releases: where the refusal sits.** Local, not on the wire: when the manifest loaded and the game, as it
+  reads its data, is an outdated release (`GameDataNames().update` not empty, so `RoomDataUpdate()`), the sidecar sets
+  the room's `in.blocked` (RoomLink `Inputs()`, between the expiry and the save checks) to "This game is Complete PC Fix
+  v1.1: update it to v1.2. Online rooms are closed to it until then; it still plays offline." That closes Create, Join,
+  create-public, joining a listed room and the Public rooms list itself in both shells (the banner has its own kind,
+  `GameData`; the Public rooms screen shows "Unavailable", so the list cannot be browsed either: game round on
+  a2050de6). Online rooms are closed to v1.1 entirely; offline play works. The legacy room's `Open` and its status text, and `SFXT_ROOM=host|join` at boot ("online: SFXT_ROOM
+  refused: ..."), apply the same rule. Ready is not gated (no outdated game can hold a seat). A manifest that does not
+  load gives no `update`, so rooms stay open then (as the fingerprint falls back). Exempt, as lab paths: the F9 test
+  match (`SFXT_NET_WINDOW=1`) and `SFXT_ROOM=hub` (the external hub seats xlive itself).
+- **A remembered reference that holds v1.1** (an E1 `patch\reference.txt`) is forgotten at the launcher's next start,
+  with a log line and a box once ("Your --patch-reference folder (...) has Complete PC Fix v1.1 data. Ember needs v1.2:
+  start SFxT Ember once with --patch-reference <a Complete PC Fix v1.2 folder>."). A remembered folder that cannot be
+  read (an unplugged drive) is kept.
+- **The four effect files are `hashed`** (manifest field, set by `New-EmberManifest -Hashed fix11` on every content file
+  whose v1.1 state is not the target's): the quick check hashes them, and their bytes count in `content=`, so a v1.1
+  file never passes for v1.2 on its size. They stay class `content`, not `gameplay`: they select and draw effects and
+  are not proven to be in the sim (research §5), and a refusal should say "content", not "gameplay". `gameplay=` is
+  therefore the same for v1.1 and v1.2 (`d6fc72ac7b9d00da`), and `content=` tells them apart
+  (v1.2 `40d7b35f8a023e16`, v1.1 `b69bceafc7852572`; `SfxtPatch fingerprint` on the two installs, 2026-11-21).
+- **A reference folder is used only when it holds the target's release** (`Release()`: the hashed files): a v1.1
+  folder is ignored with a log line, so an overlay never mixes releases.
+- 3,287 files: 721 gameplay, 2,552 content (4 hashed), 14 media.
+
+The section below is E1's decision, kept for its reasons (they hold for v1.2, a superset of v1.1).
+
+## E1 (Beta 1 to 13) = the Community Fix v1.1 data
 
 E1 is the game data (`patch\`, `resource\`, `stream\`) of the Community Fix v1.1 / PC Complete Edition v1.1, the
 `fix11` folder of the census. Reasons:
@@ -31,8 +71,8 @@ E1 is the game data (`patch\`, `resource\`, `stream\`) of the Community Fix v1.1
    - Community patch 1.2 is a subset that E1 corrects (the costume fix, the new vitality values).
    - Retail 1.0 is pre-v2013, and the sidecar does not support it.
 
-Version naming: `E1` is the first Ember data target. If the community ships a Complete Edition v1.2, E2 gets a
-new manifest. The room shows any mismatch through the fingerprint.
+Version naming: `E1` was the first Ember data target; the Complete PC Fix v1.2 is E2, with a new manifest. The room
+shows any mismatch through the fingerprint.
 
 ## What "lined up" means
 
@@ -52,9 +92,9 @@ For each file, the manifest also records:
 - optional delta recipes.
 
 A game is **lined up** when every gameplay and content file, read the way the game reads it (overlay first),
-has the target hash. The room's fingerprint is `patch=ember-sfxt-patch-E1;gameplay=<FNV of every gameplay
-file>;content=<FNV of every content file's size>`. In tests it is the same for a patched Steam install, a
-patched 1.2 install and Fix v1.1 itself (below).
+has the target hash. The room's fingerprint is `patch=ember-sfxt-patch-E2;gameplay=<FNV of every gameplay
+file>;content=<FNV of every content file's size, and a hashed file's SHA-256>`. It is the same for a patched Steam install and a
+Complete PC Fix v1.2 install; Fix v1.1 has the same `gameplay=` but another `content=` (its four effect files, above).
 
 ## Mechanism: an overlay the sidecar serves (chosen)
 
@@ -152,7 +192,7 @@ differs (the owner's "Roster and unlocks" decisions, `docs/design/SFXT_ONLINE.md
 
 ## The shareable package: no game files
 
-`scripts/patch/New-EmberPatchPackage.ps1` builds `dist/ember-sfxt-patch-E1.zip` (345 KB). It also stages the
+`scripts/patch/New-EmberPatchPackage.ps1` builds `dist/ember-sfxt-patch-<version>.zip` (E1: 345 KB). It also stages the
 same files into the Ember zip from `scripts/package.ps1`. Contents:
 
 | File | What it is | Why it is not game data |
@@ -261,12 +301,12 @@ The real Steam game started with the overlay and read the overlay's `const.lua` 
 
 ```powershell
 Import-Module scripts\patch\EmberPatch.psm1
-Get-SfxtInventory -Root '<install>' | Export-Csv D:\sfxt-re\tmp\ember-patch\census\<id>.csv   # per install
-scripts\patch\Build-EmberManifest.ps1          # patch\manifest.json
+Get-SfxtInventory -Root '<install>' | Export-Csv F:\sfxt-re\tmp\ember-patch\census\<id>.csv   # per install
+scripts\patch\Build-EmberManifest.ps1          # patch\manifest.json (E2: steam, cp12, fix11, fix12.csv)
 scripts\patch\New-EmberDeltas.ps1              # patch\deltas (review the printed added bytes)
 scripts\patch\Test-EmberPatchNative.ps1; Invoke-Pester scripts\patch\tests\EmberPatch.Tests.ps1
 scripts\patch\tests\Test-EmberPatchIntegration.ps1
-scripts\patch\New-EmberPatchPackage.ps1        # dist\ember-sfxt-patch-E1.zip
+scripts\patch\New-EmberPatchPackage.ps1        # dist\ember-sfxt-patch-E2.zip
 ```
 
 ## Open items
@@ -287,6 +327,11 @@ scripts\patch\New-EmberPatchPackage.ps1        # dist\ember-sfxt-patch-E1.zip
    desync. The test that settles it: frame-step one move with a modified `.ema` and compare the hitbox
    positions with the unmodified run (or the SF4 Ember BAC evidence for the same engine). Only if it affects the
    sim, reclass them as gameplay (a new fingerprint, fine before release; about 60 MB more hashing).
+   Done for the battle voice cue sheets (Beta 14, F-b13-2): every character's `<CHR>_CV_E/J.acb` and
+   `<CHR>_CV2_E/J.acb` (222 files, 212 MB; not the AWBs, which hold only the audio) are class `gameplay`, because
+   their CueTables time the voice stubs in the sim (Beta 13). The 202 base-roster ones were added with the Steam
+   install's hashes, which equal the Fix v1.1 zip's (checked file by file; Community patch 1.2 changes no sound
+   file); the 20 new-character ones were `content` before. Room protocol 4.
 6. **Game fixes to prototype next** (COMMUNITY.md): a "default gems" room rule, a borderless window, pad
    remapping for Select/Start. Spectating in Ember instead of GFWL's.
 

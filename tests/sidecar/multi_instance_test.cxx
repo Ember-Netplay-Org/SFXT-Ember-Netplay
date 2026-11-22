@@ -70,6 +70,29 @@ void GarbageIsUnknown() {
 	}
 }
 
+// 0x82309D (C, ADDRESSES.md spect.fix): fc1d `jmp short +5`, 13d7 `jz short +5`.
+void SpectatorRoundFix() {
+	const uint8_t stock[] = {0x74, 0x05}, fixed[] = {0xEB, 0x05};
+	{
+		CodePage site(fixed, sizeof fixed);
+		CHECK(PatchSpectatorRound(site.data()) == SpectatorRound::BuiltIn);
+		CHECK(site.Equals(fixed));
+	}
+	{
+		CodePage site(stock, sizeof stock);
+		CHECK(PatchSpectatorRound(site.data()) == SpectatorRound::Patched);
+		CHECK(site.Equals(fixed));
+		CHECK_EQ(site.Protection(), static_cast<DWORD>(PAGE_EXECUTE_READ));
+		CHECK(PatchSpectatorRound(site.data()) == SpectatorRound::BuiltIn);
+	}
+	const uint8_t garbage[][2] = {{0x74, 0x06}, {0x75, 0x05}, {0x90, 0x90}};
+	for (const auto& bytes : garbage) {
+		CodePage site(bytes, sizeof bytes);
+		CHECK(PatchSpectatorRound(site.data()) == SpectatorRound::Unknown);
+		CHECK(site.Equals(bytes));
+	}
+}
+
 // 0x7F92F8 (C) / 0x7FE4F8 (S): push 1, the signed-in user's save.
 void SaveUserGoesOffline() {
 	const uint8_t stock[] = {0x6A, 0x01}, offline[] = {0x6A, 0x02};
@@ -159,6 +182,7 @@ int main() {
 	CommunityIsBuiltIn();
 	RetailIsPatched();
 	GarbageIsUnknown();
+	SpectatorRoundFix();
 	SaveUserGoesOffline();
 	TableRows();
 	std::puts("Multi-instance patch passed");

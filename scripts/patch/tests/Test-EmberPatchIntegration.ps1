@@ -1,17 +1,19 @@
 param(
     [string]$Steam = 'D:\SteamLibrary\steamapps\common\Street Fighter X Tekken',
     [string]$Cp12 = 'D:\sfxt-re\extract\community-patch-1.2\app',
-    [string]$Fix = 'D:\GAMES\Street Fighter X Tekken PC Fix v1.1\Street Fighter X Tekken',
-    [string]$Work = 'D:\sfxt-re\tmp\ember-patch\it',
+    [string]$Fix = 'F:\Games\Street Fighter X Tekken PC Fix v1.2\Street Fighter X Tekken',     # the target (E2)
+    [string]$Fix11 = 'F:\Games\Street Fighter X Tekken PC Fix v1.1\Street Fighter X Tekken',   # the outdated release
+    [string]$Work = 'F:\sfxt-re\tmp\ember-patch\it',
     [string]$Tool = (Join-Path (Split-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) -Parent) 'out-patch\SfxtPatch.exe'),
     [switch]$Keep    # keep the copies for another run
 )
 # Integration test of the Ember SFxT Patch against copies of the local installs (the installs themselves are
-# only read): Steam, Community patch 1.2 on Steam, and Community Fix v1.1. Each copy holds SFTK.exe and every
+# only read): Steam, Community patch 1.2 on Steam, Complete PC Fix v1.2 (the target) and v1.1. Each copy holds SFTK.exe and every
 # file the manifest names (plus the player-side files its copy/delta recipes read). Checks:
 #   detection of each version; the overlay built from the player's own files and the committed deltas alone;
-#   then with the Fix v1.1 copy as the reference; every target file lined up by hash (SfxtPatch verify and
-#   sfxt_patch.py verify); one netplay fingerprint for all three; and no copy's files changed by any of it.
+#   then with the v1.2 copy as the reference (a v1.1 one is ignored); every target file lined up by hash (SfxtPatch
+#   verify and sfxt_patch.py verify); one netplay fingerprint for the three lined-up games, another for v1.1; and no
+#   copy's files changed by any of it.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) -Parent
 $package = Join-Path $Work 'package'   # a copy: build --reference remembers the reference in <package>\reference.txt
@@ -53,7 +55,7 @@ function Copy-Subset([string]$From, [string]$To) {
 if (Test-Path $Work) { Remove-Item -Recurse -Force $Work }
 New-Item -ItemType Directory -Force $Work | Out-Null
 Copy-Item -Recurse (Join-Path $root 'patch') $package
-$games = [ordered]@{ steam = "$Work\games\steam\Street Fighter X Tekken"; cp12 = "$Work\games\cp12\Street Fighter X Tekken"; fix11 = "$Work\games\fix11\Street Fighter X Tekken" }
+$games = [ordered]@{ steam = "$Work\games\steam\Street Fighter X Tekken"; cp12 = "$Work\games\cp12\Street Fighter X Tekken"; fix12 = "$Work\games\fix12\Street Fighter X Tekken"; fix11 = "$Work\games\fix11\Street Fighter X Tekken" }
 Write-Host '== copies'
 Copy-Subset $Steam $games.steam
 Copy-Subset $Steam $games.cp12
@@ -62,14 +64,15 @@ Get-ChildItem -LiteralPath $Cp12 -Recurse -File | ForEach-Object {   # Community
     New-Item -ItemType Directory -Force (Split-Path $dest -Parent) | Out-Null
     Copy-Item -LiteralPath $_.FullName -Destination $dest -Force
 }
-Copy-Subset $Fix $games.fix11
+Copy-Subset $Fix $games.fix12
+Copy-Subset $Fix11 $games.fix11
 $before = @{}
 foreach ($k in $games.Keys) { $before[$k] = Snapshot $games[$k] }
 $sources = @{}
-foreach ($k in 'steam', 'fix11') { $sources[$k] = @{ exe = (Get-SfxtFileHash "$(if ($k -eq 'steam') { $Steam } else { $Fix })\SFTK.exe") } }
+foreach ($k in 'steam', 'fix12') { $sources[$k] = @{ exe = (Get-SfxtFileHash "$(if ($k -eq 'steam') { $Steam } else { $Fix })\SFTK.exe") } }
 
 Write-Host '== detection'
-$want = @{ steam = @('steam', 'Steam'); cp12 = @('cp12', 'Community Fix v1.1'); fix11 = @('fix11', 'Community Fix v1.1') }
+$want = @{ steam = @('steam', 'Steam'); cp12 = @('cp12', 'Community Fix v1.1'); fix12 = @('fix12', 'Community Fix v1.1'); fix11 = @('fix11', 'Community Fix v1.1') }
 foreach ($k in $games.Keys) {
     $d = (Tool detect --game $games[$k] --package $package --overlay "$Work\none" --json).text | ConvertFrom-Json
     Check "detect $k" ($d.data -eq $want[$k][0] -and $d.build -eq $want[$k][1]) "data $($d.data), build $($d.build), $($d.linedUp)/$($d.files)"
@@ -79,7 +82,9 @@ foreach ($k in $games.Keys) {
 
 Write-Host '== overlays'
 $prints = @{}
+$prints.fix12 = (Tool fingerprint --game $games.fix12 --package $package --overlay "$Work\none").text
 $prints.fix11 = (Tool fingerprint --game $games.fix11 --package $package --overlay "$Work\none").text
+Check 'fingerprint of v1.1 differs from v1.2 (content= only)' ($prints.fix11 -ne $prints.fix12 -and ($prints.fix11 -split ';content=')[0] -eq ($prints.fix12 -split ';content=')[0]) $prints.fix11
 foreach ($k in 'steam', 'cp12') {
     $ov = "$Work\overlays\$k"
     $r = Tool build --game $games[$k] --overlay $ov --package $package
@@ -89,6 +94,9 @@ foreach ($k in 'steam', 'cp12') {
     Check "own files only, $k" ($patched -ge 1 -and $copied -ge 1 -and $missing -gt 0) "copied $copied, patched $patched, still missing $missing (new content)"
     $r = Tool build --game $games[$k] --overlay $ov --package $package --reference $games.fix11
     Remove-Item "$package\reference.txt"
+    Check "a v1.1 reference is ignored, $k" ($r.text -match 'holds Complete PC Fix v1.1 data, not Complete PC Fix v1.2: ignored') ($r.text -split "`n" | Select-Object -First 1)
+    $r = Tool build --game $games[$k] --overlay $ov --package $package --reference $games.fix12
+    Remove-Item "$package\reference.txt"
     $r.text -match 'missing (\d+)' | Out-Null
     Check "with reference, $k" ([int]$Matches[1] -eq 0) ($r.text -split "`n" | Where-Object { $_ -like 'overlay *' })
     $v = Tool verify --game $games[$k] --overlay $ov --package $package
@@ -96,19 +104,19 @@ foreach ($k in 'steam', 'cp12') {
     $pv = Py verify --game $games[$k] --overlay $ov --package $package
     Check "verify by hash, $k (python)" ($pv.text -match 'ready') (($pv.text -split "`n" | Where-Object { $_ -like 'patch *' }) -join '')
     $prints[$k] = (Tool fingerprint --game $games[$k] --overlay $ov --package $package).text
-    Check "fingerprint $k = fix11" ($prints[$k] -eq $prints.fix11) $prints[$k]
+    Check "fingerprint $k = fix12" ($prints[$k] -eq $prints.fix12) $prints[$k]
 }
 $bare = (Tool fingerprint --game $games.steam --overlay "$Work\none" --package $package).text
-Check 'fingerprint of unpatched steam differs' ($bare -ne $prints.fix11) $bare
-# The Python builder makes the same overlay (Steam copy, reference = the Fix v1.1 copy); checked by the C++ verify.
+Check 'fingerprint of unpatched steam differs' ($bare -ne $prints.fix12) $bare
+# The Python builder makes the same overlay (Steam copy, reference = the v1.2 copy); checked by the C++ verify.
 $pyOv = "$Work\overlays\steam-python"
-$pb = Py build --game $games.steam --overlay $pyOv --package $package --reference $games.fix11
+$pb = Py build --game $games.steam --overlay $pyOv --package $package --reference $games.fix12
 Remove-Item "$package\reference.txt"
 $v = Tool verify --game $games.steam --overlay $pyOv --package $package
 Check 'python-built overlay verifies in SfxtPatch' ($v.text -match 'ready') (($pb.text -split "`n" | Where-Object { $_ -like 'overlay *' }) -join '')
-$r = Tool build --game $games.fix11 --overlay "$Work\overlays\fix11" --package $package
+$r = Tool build --game $games.fix12 --overlay "$Work\overlays\fix12" --package $package
 $r.text -match 'game has (\d+)' | Out-Null
-Check 'fix11 needs no overlay' ($r.text -match 'copied 0, patched 0, from reference 0, missing 0') ($r.text -split "`n" | Where-Object { $_ -like 'overlay *' })
+Check 'fix12 needs no overlay' ($r.text -match 'copied 0, patched 0, from reference 0, missing 0') ($r.text -split "`n" | Where-Object { $_ -like 'overlay *' })
 $r = Tool build --game $games.steam --overlay "$($games.steam)\ember-overlay" --package $package
 Check 'an overlay inside the game folder is refused' ($r.text -match 'refused' -and -not (Test-Path "$($games.steam)\ember-overlay\overlay.txt"))
 
@@ -117,7 +125,7 @@ foreach ($k in $games.Keys) {
     $now = Snapshot $games[$k]
     Check "copy of $k unchanged" (Same $before[$k] $now) "$($now.Count) files"
 }
-Check 'the installs themselves unchanged' ((Get-SfxtFileHash "$Steam\SFTK.exe") -eq $sources.steam.exe -and (Get-SfxtFileHash "$Fix\SFTK.exe") -eq $sources.fix11.exe)
+Check 'the installs themselves unchanged' ((Get-SfxtFileHash "$Steam\SFTK.exe") -eq $sources.steam.exe -and (Get-SfxtFileHash "$Fix\SFTK.exe") -eq $sources.fix12.exe)
 
 $results | ConvertTo-Json | Set-Content "$Work\results.json"
 $failed = @($results | Where-Object { -not $_.ok }).Count

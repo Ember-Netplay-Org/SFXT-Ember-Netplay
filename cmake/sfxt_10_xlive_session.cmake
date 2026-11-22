@@ -2,6 +2,7 @@
 # XLIVE_API §3-§7), added to S0's static library.
 target_sources(sfxt_xlive_core PRIVATE
     "${SFXT_XLIVE_DIR}/core/Identity.cxx"
+    "${SFXT_XLIVE_DIR}/core/NameBook.cxx"
     "${SFXT_XLIVE_DIR}/core/Overlapped.cxx"
     "${SFXT_XLIVE_DIR}/core/Notify.cxx"
     "${SFXT_XLIVE_DIR}/core/Handles.cxx"
@@ -12,3 +13,5 @@ target_sources(sfxt_xlive_core PRIVATE
     "${SFXT_XLIVE_DIR}/core/ApiSession.cxx")
 # Identity reads the user name (GetUserNameW) and the MachineGuid (RegGetValueA).
 target_link_libraries(sfxt_xlive_core PUBLIC advapi32)
+# NAME: Identity reads the saved player name from ember-settings.json (header-only).
+target_link_libraries(sfxt_xlive_core PRIVATE nlohmann_json::nlohmann_json)

@@ -77,7 +77,7 @@ struct MatchStrip {
 	bool watchingHere = false;
 };
 
-enum class BlockerKind { Closed, NoSave, Expired, Warning, Fingerprint, BridgeGone, Handoff, Problem };
+enum class BlockerKind { Closed, NoSave, GameData, Expired, Warning, Fingerprint, BridgeGone, Handoff, Problem };
 struct Banner {
 	BlockerKind kind = BlockerKind::Problem;
 	std::string text;
@@ -145,21 +145,39 @@ struct RoomCard {
 	int players = 0, capacity = 2;
 	bool joinable = true; // its version is this game's
 	bool full = false;
-	std::string lockNote; // "the host runs room version <theirs>, this game <ours>: update both"
+	std::string lockNote; // another protocol: "the host runs room version <theirs>, this game <ours>: update both"; the
+	                      // same protocol on other data: dataAdvice (native::DataAdvice)
 };
-std::vector<RoomCard> BuildRoomCards(const std::vector<ui::ListedRoom>& rooms, const std::string& version);
+std::vector<RoomCard> BuildRoomCards(const std::vector<ui::ListedRoom>& rooms, const std::string& version, const std::string& dataAdvice);
 
 // Why Online play's Create, Join and Public rooms are closed now (in.blocked), "" when they are open.
 std::string EntryBlocker(const native::Inputs& in);
 
 // Join's line under the code box: the sidecar's NetStatus in plain words, told apart by its fault (in.netFault, never
 // by the prose). The bridge did not start (with the Defender fix), the bridge too old, the code service's refusals (no
-// room with that code, not a code, busy, unreachable), the room closing (closedWhy: the host left, another room
-// version) are errors; anything else is the connect line as it goes (neutral).
+// room with that code, not a code, busy, unreachable), nobody answering at the code (a closed room or an offline host),
+// a join's bridge that stopped without a reason, the room closing (closedWhy: the host left, another room version) are
+// errors; anything else is the connect line as it goes (neutral).
 struct JoinLine {
 	std::string text;
 	Tone tone = Tone::Neutral;
 };
 JoinLine JoinStatus(const native::Inputs& in, const std::string& closedWhy);
+
+// Join's last failure (Beta 14 retest): a failed join ends itself in the same step as its fault (Online::Pump), so the
+// screen keeps the error line it had while joining, shown until the player edits the code or joins again (Clear).
+struct JoinOutcome {
+	bool joining = false; // the last Step's
+	std::string failure;
+	// One Join frame: true when a join just ended (the code box then takes the room's last code, "" for a dead one).
+	bool Step(bool joiningNow, const JoinLine& line) {
+		const bool ended = joining && !joiningNow;
+		if (joiningNow) failure.clear();
+		else if (ended && line.tone == Tone::Error) failure = line.text;
+		joining = joiningNow;
+		return ended;
+	}
+	void Clear() { failure.clear(); }
+};
 
 } // namespace sfxt::shell

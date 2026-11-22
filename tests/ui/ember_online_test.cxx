@@ -301,7 +301,7 @@ void JoinByCodeAndAsk() {
 	const auto& v = online.View(in);
 	CHECK(v.session.room == np::RoomState::Joined && !v.session.isHost);
 	CHECK_EQ(v.room.tables[0].p2, E::MemberId(2));
-	CHECK_EQ(v.invitation, std::string("QW3R7Y9P0ZXC"));
+	CHECK_EQ(v.invitation, std::string("QW3R-7Y9P-0ZXC")); // the joined code as the board shows it
 	// Ready, then the host's table rules: 2v2 and first to 3.
 	ShellAction ready = Command(np::CommandKind::Ready);
 	ready.selectedDelay = 3;
@@ -455,6 +455,39 @@ bool HasText(const std::vector<std::string>& notes, const std::string& part) {
 	return false;
 }
 
+// B2: a member on other game data is logged once, with what this machine knows: the host has the fingerprint its hello
+// carried, and both name their own and its parts.
+void RefusedSeatsAreLogged() {
+	Online host;
+	host.SetFingerprintParts("patch=E1;gameplay=53be8367");
+	host.Carry(Command(np::CommandKind::HostRoom), Bridge(-1, {}));
+	Inputs in = Bridge(0, {"FRaccie", "Akira"});
+	room::Client guest = room::Client::Guest("Akira", "4-deadbeef");
+	const std::vector<room::Peer> peers = {{0, 1, true, 40, "FRaccie"}, {1, 1, true, 40, "Akira"}};
+	std::vector<std::string> notes;
+	const auto exchange = [&](std::uint32_t now) {
+		for (int i = 0; i < 4; ++i) {
+			guest.OnMembers(now, 1, peers);
+			host.Pump(now, in);
+			for (const room::Send& s : host.TakeSends())
+				if (s.to < 0 || s.to == 1) guest.OnLine(0, s.line);
+			for (const room::Send& s : guest.TakeSends()) host.OnLine(1, s.line);
+			for (std::string& n : host.TakeNotes()) notes.push_back(std::move(n));
+		}
+	};
+	exchange(1000);
+	exchange(2000);
+	int told = 0;
+	for (const std::string& n : notes)
+		if (n.find("refused") != std::string::npos) {
+			++told;
+			CHECK(n == std::string("room: seat 1 (Akira) refused: different game data: theirs 4-deadbeef, this game's ") + kVersion +
+			               " (patch=E1;gameplay=53be8367)");
+		}
+	CHECK(told == 1);
+	CHECK(guest.Room() && !guest.Room()->Find(1)->compatible);
+}
+
 void HostWaitsForExpectedMembers() {
 	for (const bool comes : {true, false}) {
 		Online online;
@@ -598,6 +631,7 @@ void PublicListReSentAfterRecreate() {
 	auto first = online.TakePublicListing(seated);
 	CHECK(first.has_value());
 	CHECK(first->rfind(std::string(kVersion) + " ", 0) == 0); // "<ver> <name>"
+	CHECK_EQ(*first, std::string(kVersion) + " FRaccie");      // B3: the name the room shows (the bridge's), not Settings' "Player"
 	CHECK(!online.TakePublicListing(seated).has_value());      // steady state: no repeat
 	// Leave, then create a SECOND public room (the exact repro).
 	online.Carry(Command(np::CommandKind::LeaveRoom), seated);
@@ -615,6 +649,99 @@ void PublicListReSentAfterRecreate() {
 	auto unlist = online.TakePublicListing(seated);
 	CHECK(unlist.has_value() && unlist->empty());
 	CHECK(!online.TakePublicListing(seated).has_value());
+}
+
+// B165: Join never offers a dead code (nobody answered, or its room closed for this guest), warns once about a room
+// this PC hosted, and a public pick that cannot be joined fetches the list again.
+void DeadCodes() {
+	using Kind = ui::NativeAction::Kind;
+	Online online;
+	Inputs home = Bridge(-1, {});
+	home.rooms = {{"5VEPMZT8HFVW", "Akira", kVersion, 1, 4}};
+	// A pick from the list (typed differently) whose host never answers: forgotten, the list once more.
+	CHECK(online.Lifecycle({Kind::Join, "5vep-mzt8-hfvw"}, home).kind == Effect::Kind::Join);
+	CHECK_EQ(online.LastRoom(), std::string("5vep-mzt8-hfvw"));
+	Inputs failed = home;
+	failed.netStatus = native::NetFaultWords(native::NetFault::HostUnreachable);
+	failed.netFault = native::NetFaultOf(failed.netStatus);
+	online.Pump(10, failed);
+	CHECK(online.LastRoom().empty());
+	CHECK(online.TakeListRefresh() && !online.TakeListRefresh());
+	// The failed join left the room itself (Beta 14 two-PC: Back kept it open, public rows Unavailable, joins blocked
+	// until Stop joining): nothing to leave, no room side, and a new join goes ahead at once.
+	CHECK(online.TakeFailedJoin() && !online.TakeFailedJoin());
+	CHECK(!online.Client());
+	CHECK(online.Lifecycle({Kind::Leave}, failed).kind == Effect::Kind::None);
+	// Any join fault, not only a dead code: the bridge stopped before the room. The code stays offered for a retry.
+	CHECK(online.Lifecycle({Kind::Join, "MZT8HFVW5VEP"}, home).kind == Effect::Kind::Join);
+	Inputs stopped = home;
+	stopped.netStatus = native::NetFaultWords(native::NetFault::BridgeStopped);
+	stopped.netFault = native::NetFaultOf(stopped.netStatus);
+	online.Pump(15, stopped);
+	CHECK(online.TakeFailedJoin() && !online.Client());
+	CHECK_EQ(online.LastRoom(), std::string("MZT8HFVW5VEP"));
+	CHECK(online.Lifecycle({Kind::Leave}, stopped).kind == Effect::Kind::None);
+	// A typed code that is seated stays offered (and asks for no list) until its host leaves.
+	CHECK(online.Lifecycle({Kind::Join, "QW3R7Y9P0ZXC"}, home).kind == Effect::Kind::Join);
+	Inputs seated = Bridge(1, {"Akira", "FRaccie"});
+	online.Pump(20, seated);
+	online.TakeEvents();
+	CHECK_EQ(online.LastRoom(), std::string("QW3R7Y9P0ZXC"));
+	CHECK(!online.TakeListRefresh());
+	seated.members[0].up = 0;
+	online.Pump(30, seated);
+	online.TakeEvents();
+	CHECK(online.LastRoom().empty() && !online.ClosedWhy().empty());
+	CHECK(online.Lifecycle({Kind::Leave}, seated).kind == Effect::Kind::Leave);
+	// This PC hosts a room with a code; later a Join of that code warns once, the next Join goes ahead.
+	CHECK(online.Lifecycle({Kind::Host}, home).kind == Effect::Kind::Host);
+	Inputs hosting = Bridge(0, {"FRaccie"});
+	// Its ticket first (TICKET), then the short code (CODE): one slot for the session, the code in it.
+	hosting.ticket = "endpointabc123ticketlongerthanacode";
+	online.Pump(35, hosting);
+	CHECK(online.HostedRooms() == std::vector<std::string>{"endpointabc123ticketlongerthanacode"});
+	hosting.ticket = "R6Q4-NSP0-RYZN";
+	online.Pump(40, hosting);
+	CHECK(online.HostedRooms() == std::vector<std::string>{"R6Q4-NSP0-RYZN"});
+	CHECK(online.Lifecycle({Kind::Leave}, hosting).kind == Effect::Kind::Leave);
+	CHECK(online.Lifecycle({Kind::Join, "r6q4nsp0ryzn"}, home).kind == Effect::Kind::None);
+	CHECK_EQ(online.NativeView(home).status, std::string(native::kOwnRoomNotice));
+	CHECK(online.Lifecycle({Kind::Join, "r6q4nsp0ryzn"}, home).kind == Effect::Kind::Join);
+	CHECK(online.Lifecycle({Kind::Leave}, home).kind == Effect::Kind::Leave);
+	// Saved and loaded with the settings; the newest kHostedKept only.
+	Online later;
+	later.SetHostedRooms({"A1", "B2", "C3", "D4", "E5"});
+	CHECK(later.HostedRooms() == (std::vector<std::string>{"B2", "C3", "D4", "E5"}));
+	CHECK(later.Lifecycle({Kind::Join, "e5"}, home).kind == Effect::Kind::None);
+	// A new hosting session takes a slot of its own; a room that never gets a code keeps its ticket.
+	CHECK(later.Lifecycle({Kind::Leave}, home).kind == Effect::Kind::None);
+	CHECK(later.Lifecycle({Kind::Host}, home).kind == Effect::Kind::Host);
+	Inputs local = Bridge(0, {"FRaccie"});
+	local.ticket = "localonlyticket";
+	later.Pump(50, local);
+	CHECK(later.HostedRooms() == (std::vector<std::string>{"C3", "D4", "E5", "localonlyticket"}));
+}
+
+// Beta 14 two-PC: with SFXT_NAME=TESTPC the board and the shell showed Settings' "FRaccie" while the bridge and the
+// game showed TESTPC. The fixed name wins everywhere: Settings' row, the room this machine opens, the public list.
+void FixedNameWins() {
+	CHECK_EQ(room::FixedPlayerName(" TESTPC"), std::string(" TESTPC")); // xlive's rule: not trimmed
+	CHECK_EQ(room::FixedPlayerName("\x01"), std::string("Player"));
+	Online online;
+	sf4e::netplay::PlayerPreferences p = online.Preferences();
+	p.displayName = "FRaccie";
+	online.SetPreferences(p);
+	online.SetFixedName("TESTPC");
+	CHECK_EQ(online.Preferences().displayName, std::string("TESTPC"));
+	ShellAction save = Command(np::CommandKind::SavePreferences);
+	save.preferences = online.Preferences();
+	save.preferences.displayName = "Edited";
+	online.Carry(save, Bridge(-1, {}));
+	CHECK_EQ(online.Preferences().displayName, std::string("TESTPC"));
+	online.Carry(Public(np::tournament::Command::Op::RoomCreate, {}, 10), Bridge(-1, {}));
+	online.Carry(Command(np::CommandKind::JoinInvite, ember::kCreatePublic), Bridge(-1, {}));
+	CHECK(online.Client() && online.Client()->Room());
+	CHECK_EQ(online.Client()->Room()->Find(room::kHostId)->name, std::string("TESTPC"));
 }
 
 void SettingsAndOtherAsks() {
@@ -763,9 +890,12 @@ int main() {	RulesBothWays();
 	HostRulesAndStart();
 	HostWaitsForArrivingMembers();
 	HostWaitsForExpectedMembers();
+	RefusedSeatsAreLogged();
 	HostModeTwoVersusTwo();
 	PublicJoinAndCreate();
 	PublicListReSentAfterRecreate();
+	DeadCodes();
+	FixedNameWins();
 	SettingsAndOtherAsks();
 	CursorOverEmberScreens();
 	OneEmberScreen();

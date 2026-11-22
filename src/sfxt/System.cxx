@@ -3,11 +3,14 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "Hitch.hxx"
 #include "Instance.hxx"
 #include "OnlineBattleLog.hxx"
+#include "net/ProjectileFacing.hxx"
+#include "net/RngSeeds.hxx"
 #include "Sfxt.hxx"
 
 namespace sfxt {
@@ -25,10 +28,16 @@ void** Vftable(const void* object) {
 	return *reinterpret_cast<void** const*>(object);
 }
 
+std::vector<std::pair<uintptr_t, size_t>>& AddedMementoables() {
+	static std::vector<std::pair<uintptr_t, size_t>> added;
+	return added;
+}
+
 const std::unordered_map<uintptr_t, size_t>& MementoableOffsets() {
 	static const std::unordered_map<uintptr_t, size_t> offsets = [] {
 		std::unordered_map<uintptr_t, size_t> m;
 		for (size_t i = 0; i < g_build->mementoCount; ++i) m[Rebase(g_build->mementos[i].vftable)] = g_build->mementos[i].offset;
+		for (const auto& [vftable, offset] : AddedMementoables()) m[vftable] = offset;
 		return m;
 	}();
 	return offsets;
@@ -64,6 +73,10 @@ const Build* DetectBuild() {
 		if (b.linkTime == nt->FileHeader.TimeDateStamp && !memcmp(reinterpret_cast<void*>(Rebase(b.systemUpdate)), kPrologue, sizeof(kPrologue))) return &b;
 	}
 	return nullptr;
+}
+
+void AddMementoable(uintptr_t vftable, size_t offset) {
+	AddedMementoables().emplace_back(vftable, offset);
 }
 
 const char* ClassName(const void* object) {
@@ -111,7 +124,13 @@ namespace {
 // resim needs them at the rolled-back value, yet the live game must keep its own
 // progression, so a check sets them for the resim and puts the live values back
 // after (PeekGlobalRng/PokeGlobalRng), never rewinding them for good.
-constexpr size_t kGlobalRngCount = sizeof(Build::globalRngSeeds) / sizeof(uintptr_t);
+// BETA13: only the first, the EmRandom singleton's (C 0x132B768, drawn through 0x7D2540: the voice lines among
+// others). The second is the global XG::Eva::EmEffect's own EmRandom (C 0x11C9FF4, made by 0x780580, the only code
+// that names it), drawn only by EmEffect's effect spawn (vf 0x7806B0 at 0x780763: each new effect instance's seed,
+// under its critical section, from the decor's DecorFx factory 0xB51720 among others) and from a thread outside the
+// battle as well (lab run 20261119-0844: every other-thread write, all inside the swapped window). Swapped in, that
+// thread's draws landed in the sim stream at a time no machine shares, so the stream could never match; nothing
+// gameplay reads it, so it stays the process's own.
 
 size_t MementoSize(void* object) {
 	auto it = MementoableOffsets().find(reinterpret_cast<uintptr_t>(Vftable(object)));
@@ -135,9 +154,9 @@ const std::vector<size_t>& RngOffsets(void* object) {
 	return byVftable.emplace(vftable, std::move(offsets)).first->second;
 }
 
-// Saved seeds, by frame id: the absolute address of each seed and its value.
-// Addresses are stable for a battle; pruned to a short window.
-std::unordered_map<DWORD, std::vector<std::pair<DWORD*, DWORD>>> g_rngRing;
+// Saved seeds, by frame id: the absolute address of each seed and its value; pruned to a short window. An address
+// is not stable for a battle (a projectile goes, its block is reused): net/RngSeeds.hxx.
+std::unordered_map<DWORD, std::vector<net::SavedSeed>> g_rngRing;
 // The battle-global seeds by frame id (parallel to g_rngRing).
 
 } // namespace
@@ -145,10 +164,11 @@ std::unordered_map<DWORD, std::vector<std::pair<DWORD*, DWORD>>> g_rngRing;
 void System::SnapshotRng(DWORD id) {
 	auto& saved = g_rngRing[id];
 	saved.clear();
+	const auto emRandom = static_cast<std::uint32_t>(Rebase(g_build->emRandomVftable));
 	ForEachObject([&](void* object) {
 		for (size_t off : RngOffsets(object)) {
-			DWORD* seed = reinterpret_cast<DWORD*>(static_cast<BYTE*>(object) + off);
-			saved.push_back({seed, *seed});
+			auto* seed = reinterpret_cast<std::uint32_t*>(static_cast<BYTE*>(object) + off);
+			if (net::IsSeed(seed, emRandom)) saved.push_back({seed, *seed}); // net/RngSeeds.hxx: this instance's word
 		}
 	});
 	for (auto it = g_rngRing.begin(); it != g_rngRing.end();) {
@@ -160,18 +180,13 @@ void System::SnapshotRng(DWORD id) {
 void System::RestoreRng(DWORD id) const {
 	auto it = g_rngRing.find(id);
 	if (it == g_rngRing.end()) return;
-	for (auto& [seed, value] : it->second) *seed = value;
+	// Only where an EmRandom still is: its object may have gone since the save and its memory been reused.
+	net::RestoreSeeds(it->second, static_cast<std::uint32_t>(Rebase(g_build->emRandomVftable)));
 }
 
-std::array<DWORD, 2> System::PeekGlobalRng() const {
-	std::array<DWORD, 2> seeds{};
-	for (size_t i = 0; i < kGlobalRngCount; ++i) seeds[i] = *reinterpret_cast<DWORD*>(Rebase(g_build->globalRngSeeds[i]));
-	return seeds;
-}
+DWORD System::PeekGlobalRng() const { return *reinterpret_cast<DWORD*>(Rebase(g_build->globalRngSeeds[0])); }
 
-void System::PokeGlobalRng(const std::array<DWORD, 2>& seeds) const {
-	for (size_t i = 0; i < kGlobalRngCount; ++i) *reinterpret_cast<DWORD*>(Rebase(g_build->globalRngSeeds[i])) = seeds[i];
-}
+void System::PokeGlobalRng(DWORD seed) const { *reinterpret_cast<DWORD*>(Rebase(g_build->globalRngSeeds[0])) = seed; }
 
 DWORD System::RingValidCount() const {
 	DWORD count = 0;
@@ -249,6 +264,9 @@ std::vector<System::ObjectState> System::GameplayStates() const {
 		bool fighter = reinterpret_cast<uintptr_t>(Vftable(s.object)) == Rebase(g_build->charaActorVftable);
 		const std::vector<size_t>* skip = nullptr;
 		for (const auto& p : kPerMachine) if (strstr(name, p.cls) && !strstr(name, "Coordinator")) skip = &p.offsets;
+		// A projectile facing the camera: its matrix rows are the camera's render product (net/ProjectileFacing.hxx).
+		if (strstr(name, "Actor@Detail@Projectile"))
+			net::SkipCameraRows(s.bytes.data(), s.bytes.size(), static_cast<const BYTE*>(s.object)[net::kProjectileFacing]);
 		for (size_t o = 0; o < s.bytes.size(); ++o) {
 			if ((fighter && o >= kPoseBegin && o < kPoseEnd) || (skip && std::find(skip->begin(), skip->end(), o & ~size_t{3}) != skip->end())) {
 				s.bytes[o] = 0;

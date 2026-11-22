@@ -22,6 +22,11 @@ const State* Client::Room() const { return IsHost() ? &authority_->Now() : state
 
 bool Client::Refused(int seat) const { return seat >= 0 && seat < kMaxMembers && refused_[seat]; }
 
+const std::string& Client::HelloFingerprint(int seat) const {
+	static const std::string none;
+	return seat >= 0 && seat < kMaxMembers ? hellos_[seat] : none;
+}
+
 bool Client::HostSilent() const { return !IsHost() && closed_.empty() && helloGen_ >= 0 && !state_ && now_ - helloAt_ >= kHelloWaitMs; }
 
 const Peer* Client::PeerAt(int seat) const {
@@ -101,6 +106,7 @@ bool Client::OnLine(int from, std::string_view line) {
 	}
 	const wire::Ask ask = wire::ParseAsk(line);
 	if (const auto* hello = std::get_if<wire::Hello>(&ask)) {
+		hellos_[from] = hello->fingerprint;
 		const Peer* peer = PeerAt(from);
 		if (joined_[from] < 0 && (!peer || peer->up) && authority_->Join(from, hello->name, hello->fingerprint) == Refusal::None)
 			joined_[from] = peer ? peer->gen : 0;

@@ -228,7 +228,7 @@ if ($compat.Count) {
 
 if (-not $PatchTool) { $PatchTool = Join-Path $ember 'SfxtPatch.exe' }
 if (-not (Test-Path -LiteralPath $PatchTool)) { Stop-DropIn "$PatchTool is missing (unpack the whole SFxT Ember release zip)" }
-$buildHint = "Line it up first: `"$PatchTool`" build --game `"$game`" (add --reference <a Complete Edition v1.1 folder> for files the game " +
+$buildHint = "Line it up first: `"$PatchTool`" build --game `"$game`" (add --reference <a Complete PC Fix v1.2 folder> for files the game " +
     "lacks), or start the game once with sfxt-ember-launcher.exe --game `"$game`", which builds the overlay; then run this again."
 # The drop-in start has no launcher to line the data up at each start, so it must be lined up already: the overlay
 # (<Ember folder>\patch\overlay) is what the sidecar serves and what SfxtPatch verify checks. With a stub install the

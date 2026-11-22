@@ -71,6 +71,7 @@ private:
 	bool wantPublic_ = false;
 	// Join's box, filled with the last room once each time Join opens.
 	std::string joinDraft_;
+	JoinOutcome joinOutcome_;
 	// What the native room said when an action did nothing ("Copy a room code first"), until the next one.
 	std::string notice_;
 	// The board's "copied" notice ends at this ImGui time (0: none): an acknowledgement, not an error, so it must not

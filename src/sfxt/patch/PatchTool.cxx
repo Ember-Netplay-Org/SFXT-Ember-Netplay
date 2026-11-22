@@ -109,7 +109,7 @@ int wmain(int argc, wchar_t** argv) {
 		    std::to_string(r.copied) + ", patched " + std::to_string(r.patched) + ", from reference " + std::to_string(r.fromReference) +
 		    ", missing " + std::to_string(r.missing));
 		for (size_t i = 0; i < r.missingPaths.size() && i < 20; ++i) Out("  missing " + r.missingPaths[i]);
-		if (r.missingPaths.size() > 20) Out("  ... and " + std::to_string(r.missingPaths.size() - 20) + " more (they need --reference <a Complete Edition v1.1 folder>)");
+		if (r.missingPaths.size() > 20) Out("  ... and " + std::to_string(r.missingPaths.size() - 20) + " more (they need --reference <a " + m.Name(m.target) + " folder>)");
 		full = false; // then report as detect does
 	}
 	const Detection d = Detect(game, overlay, m, !(full || command == L"verify"));
@@ -129,6 +129,7 @@ int wmain(int argc, wchar_t** argv) {
 		Out("SFTK.exe " + d.exeSha.substr(0, 16) + " " + d.exeName + (d.exeBuild.empty() ? "" : " [" + d.exeBuild + " build]") +
 		    (d.exeSupported ? "" : " (not supported by Ember)"));
 		Out("data     " + d.data);
+		if (const std::string release = Release(m, FolderResolver(game)); m.Outdated(release)) Out("note     " + OutdatedNote(m, release));
 		Out("patch    " + m.id + " " + m.version + ": " + std::to_string(d.linedUp) + "/" + std::to_string(d.files) + " files lined up (gameplay " +
 		    std::to_string(d.gameplayLinedUp) + "/" + std::to_string(d.gameplayFiles) + ")" + (ok ? ", ready" : ""));
 		for (size_t i = 0; i < d.failing.size() && i < 10; ++i) Out("  differs " + d.failing[i]);

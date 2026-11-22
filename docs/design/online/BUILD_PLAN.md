@@ -66,6 +66,23 @@ each one. §5 covers the file ownership rules that keep the worktrees conflict-f
 - XUID: `SFXT_XUID` (hex) if set; else `0x0009_0000_E2E0_0000 | SFXT_INSTANCE` if `SFXT_INSTANCE` is set; else
   `0x0009 << 48 | (FNV1a64(MachineGuid ‖ name) & 0xFFFF_FFFF_FFFF)`. The name is `SFXT_NAME`, else the Windows
   user name; ASCII, at most 15 characters; else "Player". The offline XUID stays `0x1000100010001000` (flag 2).
+- Player name (NAME, 2026-11-19): the name xlive signs in with and puts in HELLO is `SFXT_NAME`, else Settings' player
+  name (`player.displayName` of `ember-settings.json` version 1 in the I11 data folder, when it has a printable
+  character), else the Windows user name, each cleaned as the room cleans names (printable ASCII without the spaces
+  around it, at most 15; `room::CleanName`), else "Player". The XUID hash keeps `SFXT_NAME`, else the Windows user name,
+  cleaned as above (unchanged): a rename never changes the XUID. While the game runs the sidecar passes a new name with `EmberNet_SetName` (I6); it
+  is the sign-in name from then on (the game itself asks once, at its start: its own screens show a rename from the next start; checked 2026-11-19, two-PC run) and the HELLO of every later connect (a room's bridge is new per room, and Settings
+  locks the name inside a room). With `SFXT_NAME` set the name never changes (the e2e harness).
+  The one rule (Beta 14): `room::PlayerName` is that cleaning on the sidecar's side (`CleanName` adds the "Player <n>"
+  fallback); the sidecar cleans a loaded `displayName` and the Windows user name with it (else the Windows user name,
+  else "Player"), and the public list's name and a created room's name are the seated member's (the bridge's, as xlive
+  cleaned it), Settings' only before the seat.
+  xlive reads the file by `xlive::kSettingsFile` / `kSettingsVersion` (`src/xlive/core/SettingsFile.hxx`, no sidecar
+  code linked); SfxtEmberSettings asserts at compile time that they equal `ember::settings::kFileName` / `kVersion`.
+  One difference stays: xlive takes a saved name only when it is 1..31 bytes without control bytes, while the sidecar
+  loads any text and cleans it. For a saved name xlive refuses, xlive signs in for that session with the Windows user
+  name. The sidecar pushes its cleaned name at once (`EmberNet_SetName`, rooms use it), but the game's own screens show
+  the Windows user name until a start after Settings has saved the cleaned name.
 - A duplicate XUID in one room is refused (hub/bridge answer `0x13`-style close, see I2 `0x04 DENY`).
 
 ### I2. Local link protocol (xlive.dll ⇄ bridge or hub), version 1
@@ -154,13 +171,14 @@ sfxt-bridge hub  --link <L> [--impair <cfg>] [--seed <n>]
 sfxt-bridge host --base <B> [--local] [--impair <cfg>] [--seed <n>]
 sfxt-bridge join <ticket|code> --base <B> [--local] [--impair <cfg>] [--seed <n>]
 sfxt-bridge host <udp_port> | join <t> <udp_port> | list          (legacy, unchanged)
-stdout: LINK <L> · TICKET <node-id>[@<ip:port>,...] · CODE <c> · CODE-ERROR <r> · FULL ·
+stdout: LINK <L> · TICKET <node-id>[@<ip:port>,...] · CODE <c> · CODE-ERROR <r> · JOIN-ERROR unreachable · FULL ·
         SEAT <s> <g> · MEMBER <s> up <name> · MEMBER <s> down · RTT <s> <ms> (host/join, once a second per member
         measured: I3 PROBE) · PUBLIC <version> <name> · PRIVATE (the host took that stdin command; PUBLIC-ROOMS,
         2026-11-16) · LISTED <players>/<capacity> · UNLISTED (the list service has the room / stopped having it) ·
         STATS sent <n> dropped <n> delayed_ms_mean <x> (at exit; probes are not counted)
 stdin:  !public <version> <name> · !private · !impair <cfg> · close = leave
 ```
+B165 (Beta 14): a native host lists its room only while its endpoint has a home relay (`quic_link::home_relay`: a relay it is connected to), so the list never offers a host that no guest off its LAN can reach; it logs `home relay: <url>|none` on stderr at its first look (once a second, with the Lister's tick) and on every change, and a relay lost while listed unlists it (`UNLISTED`) until one is back.
 PUBLIC-ROOMS (2026-11-16): a native host announces `rooms::LISTED_CAPACITY` = 4 seats to the list service, not
 `MAX_MEMBERS` (6): the deployed `sfxt-rooms` accepts `capacity` 2..=4 (`validate`), answered every native announce of
 6 with 400, and `post_room` reported nothing, so no native room was ever listed (the legacy bridge announced 4, which is
@@ -178,6 +196,10 @@ unreachable service (8 s client timeout) stalls the host's stdin handling for th
 
 The ticket's addresses (PATH, 2026-11-09): with `--local` the bound 127.0.0.1 sockets; otherwise the host's loopback and private interface addresses (10/8, 172.16/12, 192.168/16, fc00::/7), at most 8 (the sidecar's 511-character buffer), never a public one. Their order (TICKET, 2026-11-09): the IPv4 then the IPv6 addresses of real interfaces, the one holding the default route first, then those of virtual adapters (WSL, Hyper-V, VMware, VirtualBox, Docker switches without the default route; tunnels and VPNs even with it) and loopback, IPv4 first; past 8, the virtual ones are what falls off. A short code stores the same ticket, renewed with the addresses of the moment. A guest dials them and runs Iroh's address lookup as well (the relay), so a ticket from another network costs nothing.
 
+The link port (B165, Beta 14): `LinkServer::bind` waits up to `link::BIND_WAIT` (3 s) while 127.0.0.1:L is in use (host, guest, hub and every respawn), saying `link port <L> is in use; waiting up to 3 s for it` on stderr once, then fails with AddrInUse as before. A bridge told to leave holds L for up to about 1.3 s while it closes, and the next one binds L at once (a host spawned while this PC's guest bridge was still seated: SFXT-9 AddrInUse). No SO_REUSEADDR (on Windows it would let a bridge take xlive's live link). The sidecar's host-create waits `kNativeHostLinkMs` (4.5 s) for LINK before it takes the spawn as open.
+
+`JOIN-ERROR unreachable` (B165, Beta 14): a guest whose dials all went unanswered for `CONNECT_TIMEOUT` (50 s) prints it, then exits with 1. A closed room and an offline or cut-off host look the same from the guest. The sidecar reads it as `NetFault::HostUnreachable` ("the room is closed or its host went offline: ask for a fresh code") and does not report the exit. A guest bridge that ends before `LINK` without CODE-ERROR, JOIN-ERROR or a port clash is `NetFault::BridgeStopped`, not an old bridge (a guest prints LINK only once it reached its host); a host's silent end before LINK stays `OldBridge`.
+
 `CODE-ERROR <r>` (TICKET, 2026-11-09): `short_busy` (the service answered 429 or 503: too many live codes, 16, or requests from this network address), `short_unavailable` (no usable answer), `short_unknown` (a guest's code has no record), `malformed`. A host prints it at most once and keeps storing (after 20 s, doubling to 5 min, or the service's `Retry-After`), then prints `CODE <c>` when a store succeeds; meanwhile it is shared by its ticket. A guest asks 3 times while the service is busy or unreachable, then prints it and exits. What happened (the HTTP status, or why it could not connect) goes to stderr as `room code: ...`.
 
 Bridge stderr (not parsed by the e2e verdict, read by people): `connected: <relay <url>|direct <ip:port>>, max_datagram_size <m>, rtt <r> ms` at connect (`guest connected: ...` on the host), then one `path to <peer>: <old> -> <relay <url>|direct <ip:port>>, rtt <n> ms (paths: <relay <url>|direct <ip:port>> <ms> ms, ...)` for every change of the path a connection sends on (the selected one starred), and `path to <peer>: opened|closed direct <ip:port>` as direct paths come and go (`quic_link::watch_paths`).
@@ -187,7 +209,7 @@ Bridge stderr, read by the sidecar (CR, 2026-11-10; the sidecar merges the bridg
 or any task, once its minidump and note are in the reports' pending folder (`SFXT_REPORTS_PENDING`, else
 `<data dir>\reports\pending`; `-` when no dump could be written); the default hook's own lines follow. The sidecar sends
 that dump to Bugsink. `SFXT_CRASH_TEST=bridge-panic|bridge-exit` (I11) makes the bridge panic, or exit with 3, as it
-starts. A non-zero exit the sidecar did not ask for (not after `CODE-ERROR` or a panic) is reported too.
+starts. A non-zero exit the sidecar did not ask for (not after `CODE-ERROR`, `JOIN-ERROR` or a panic) is reported too.
 
 ### I6. EmberNet C API, exported by Ember's xlive.dll (header `src/xlive/include/EmberNet.h`)
 
@@ -204,7 +226,12 @@ int  __cdecl EmberNet_PollLine(int* fromSeat, char* buf, int cap);    // 1 = got
 int  __cdecl EmberNet_PortBase(void);                                 // B
 int  __cdecl EmberNet_SessionStarts(void);                            // XSessionStart count on the current session
 int  __cdecl EmberNet_AcceptRoomInvite(void);                         // HOOKS: 1 posted, 0 not yet, -1 never here
+int  __cdecl EmberNet_SetName(const char* name);                      // NAME: 1 the name now, 0 kept (SFXT_NAME), -1 not up
 ```
+
+NAME addition (2026-11-19): `EmberNet_SetName` (ordinal 6009) is optional the same way: an xlive.dll without it is
+still Ember's, and the room then keeps the start-up name (I1) until the next launch. It answers -1 until xlive's link has
+its HELLO (the sidecar asks again), and a name with nothing usable is the Windows user's, as at startup.
 
 HOOKS addition (2026-11-10): `EmberNet_AcceptRoomInvite` (ordinal 6008) is optional. The sidecar resolves it apart
 from the seven above, so an older xlive.dll (without it) is still Ember's and the sidecar's guest then enters the
@@ -275,8 +302,27 @@ The battle plan (`PL` SlotMap):
 ### I10. Log contract (the e2e verdict parses these; formats are exact)
 
 - **sidecar**
+  - wall clock (B165, Beta 14; `LogStamp.hxx`): `time: <yyyy-mm-dd hh:mm:ss.mmm> UTC`, a line of its own before the next
+    line once a second or more has passed since the last stamp (the first line gets one). The other lines keep their
+    exact formats (the verdict and the scripts anchor them at the line's start); a host's and a guest's logs line up
+    by the stamps.
   - DllMain:
     - `sidecar: multi-instance: built in|patched (13d7)|unknown bytes, not patched`
+    - `sidecar: spectator round fix: built in|patched (13d7)|unknown bytes, not patched` (Community only; Beta 14,
+      for the Complete PC Fix's unpacked 13d70093)
+    - `sidecar: console colours: added 16 (table 56 rows)`, or why not (`not ported to the Steam build`, `... holds
+      other bytes: none added`, ...) (Community only; Beta 14, ADDRESSES.md "COLOURS")
+    - the PS3/Vita guest characters (GUESTS, Beta 14, `Guests.hxx`), one line per feature: `sidecar: guests: <feature>
+      on (<codes>, <n> sites)` or `sidecar: guests: <feature> off (0x<va> holds other bytes: nothing written|0x<va> could
+      not be made writable: put back|...)`; or once `sidecar: guests: off (not ported to the <build> build|SFXT_GUESTS=0|no
+      guest's data in the game folder or the patch|the sidecar's hooks did not go in: every guest feature is put back|...)`
+      (Community only; the last one when the sidecar's main hook commit fails after Apply, `guests::Withdraw`, because
+      Mega Man's and Pac-Man's files load through its IntegrityHook). The room fingerprint ends in
+      `;guests=on|off` (off too when a feature did not go in: Apply puts every other one back; `on-nobones` under the lab's `SFXT_GUEST_BONES=0`); it is part of the room
+      version, so peers that differ there are refused like any other data difference (the boards' text, DataAdvice:
+      "Different game data or Ember settings (game version, files, voice language or guest characters): ..."; only the
+      legacy room, which sees the whole fingerprint, says "Different Ember build: guest characters"). The room protocol stays 4. Lab switches:
+      `SFXT_GUEST_BONES=0` (no Pac-Man bone fill-in), `SFXT_GUEST_CACHE=0` (no resource cache bytes)
     - `sidecar: save xuid: offline (patched)|online (SFXT_SAVE_XUID)|unknown bytes`
     - `sidecar: data dir <path>`
   - online item and room:
@@ -401,11 +447,13 @@ The battle plan (`PL` SlotMap):
 | `SFXT_BOT_IDLE` | unset | sidecar (2V2, e2e): a comma list of this machine's online battle numbers in which its bot (SFXT_BOT) stands still, so its fighter loses them (`net/BotIdle.hxx`); the scenario testpc-3-challenger sets it per seat (matrix `envBySeat`) |
 | `SFXT_BENCH_RANK` | unset | a rank 1..5 written at the first main menu; unset, a never benchmarked game (rank 0) gets 1 "A" only with Ember's native online (Ember xlive and `SFXT_NATIVE_ONLINE` not 0; FLOW); on the game's own xlive (`SFXT_XLIVE=game`) it keeps 0 |
 | (`SFXT_ONLINE_ROLLBACK`) | removed (ROLLBACK-ONLY, 2026-11-09) | no switch: the director override and GGPO are on for every online battle under Ember's xlive; a battle whose session cannot open is cancelled. The variable is ignored if set |
+| `SFXT_GUESTS` | 1 | sidecar (GUESTS, Beta 14): `0` leaves the PS3/Vita guest characters as the exe has them (no patch, `sidecar: guests: off (SFXT_GUESTS=0)`): the `guests=off` peer of the tests. Any other value or unset: Community builds make the guests whose data is there playable (`Guests.hxx`) |
 | `SFXT_SAVE_XUID` | `offline` | `online` leaves 0x7F92F9 unpatched (separate save per XUID; e2e instances before UNLOCK) |
 | `SFXT_DOCUMENTS` | unset | sidecar (UNLOCK): `instance` answers SHGetFolderPath(CSIDL_PERSONAL) with `<SFXT_DATA_DIR>\documents`, the game's save, config.ini and input.ini root (SAVES.md recipe A); the e2e harness sets it and seeds the folder |
 | `SFXT_XLIVE` | `ember` | launcher: `game` = do not redirect the import (load the game folder's xlive.dll) |
 | `SFXT_LAUNCHED` | set by the launcher (`1`) | xlive (DROPIN, 2026-11-10): the launcher sets it for the game it starts, whose sidecar it injects; Ember's xlive.dll then ignores an `ember.ini` beside it (no drop-in start). Unset with an `ember.ini` beside xlive.dll, the drop-in start loads `<EmberDir>\SfxtSidecar.dll` itself (`docs/guides/PORTABLE.md`) |
 | `SFXT_PRESS`, `SFXT_BOT`, `SFXT_DELAY`, `SFXT_PAD_LOG` | as now | press.txt moves to `SFXT_DATA_DIR`; the bot feeds local slots |
+| `SFXT_NET_WINDOW` | unset | sidecar (B165, Beta 14): `1` shows the F9 "SFxT Netplay" window's own test match controls (Portable, Host, Join, the phase-1 room). Unset, the window shows the match's figures only: its Host and Join started a bridge beside the room's (a seated player dropped out of the room, a host spawn lost the port race to this PC's guest bridge: SFXT-9 AddrInUse) and skipped the room's build check |
 | `SFXT_SOUND_LOG` | unset | sidecar: any value logs every battle-sound Play and Stop (`sound: play real\|stub\|stub-resim\|synced\|dropped ...`; AUDIO) |
 | `SFXT_HITCH_MS` | 50 | sidecar (HITCH): a battle frame or update this long or longer gets a `hitch:` line (I10); `0` turns the timers off |
 | `SFXT_REPORTS` | 1 | sidecar (CR): `0` sends no report (so does a file `sfxt-ember-no-reports.txt` in the data dir or `%APPDATA%\sfxt`) |
@@ -790,7 +838,7 @@ merges. C++ is x86 (the game is 32-bit). Tests are registered via `tests/<area>/
     - start through the launcher; tile the windows;
     - the flow interpreter (`wait <log> <regex> <timeout>`, `press <mask>`, `emit`, `shot`), with the
       press.txt-deletion handshake;
-    - preflight: the exe sha, `multi-instance: built in`, `XLiveInitializeEx`;
+    - preflight: the exe sha, `multi-instance: built in` (or `patched (13d7)`, and the same for `spectator round fix`, Beta 14), `XLiveInitializeEx`;
     - kill only the pids it started;
     - `provenance.json`/`artifacts.json`/`results.json`;
     - the RX3 save/rank recipe as a hook (`-SaveRecipe` script block, filled by M1).
@@ -1664,7 +1712,12 @@ tournament bindings and terminal receipts, with no 2v2. The glue maps one onto t
 #### SETTINGS: Ember UI settings on disk, the delay row on DELAY, the last room, no save yet (2026-11-10)
 
 - **File.** `<data dir>\ember-settings.json` (I11 `SFXT_DATA_DIR`, `%APPDATA%\sfxt` by default: one per Windows user),
-  `{"version": 1, "player": {...}, "lastRoom": "<code>"}`. `player` is SF4 Ember's `PlayerPreferences` under SF4
+  `{"version": 1, "player": {...}, "lastRoom": "<code>", "hostedRooms": ["<code>", ...]}` (B165, Beta 14:
+  `hostedRooms` is optional, the last 4 rooms this PC hosted, one per hosting session (its short code, or its ticket
+  when it never got one), which Join warns about once; an entry that is not a room code (or a key that is not a list)
+  is skipped with a `settings: hostedRooms ignored: ...` line, the rest of the file is read (`lastRoom` stays strict); `lastRoom` is dropped once
+  its join found nobody or no such code, or its room closed for this guest, so Join offers no dead code; a public room
+  that could not be joined fetches the list again; the version stays 1, Beta 13 ignores the new key). `player` is SF4 Ember's `PlayerPreferences` under SF4
   Ember's own keys, written and read with SF4 Ember's helpers from the submodule (`netplay/*Json.hxx`,
   `RoomPreferences.hxx`, `ButtonLayoutJson.hxx`, `ControllerMappings.hxx`, `InputDelayPreference.hxx`): the display
   name, the input delay (Auto or frames, Auto's style), Create's Public and room defaults, the controller interface's
@@ -1881,6 +1934,9 @@ the game's folder nor the launcher's; the game's own xlive.dll`.
   `docs/guides/PORTABLE.md`, README; tests `tests/xlive/dropin.cmake`, `dropin_test.cxx`, `dropin_start_test.cxx`,
   `probe/probe_dropin_game.cxx`, `probe/probe_sidecar.cxx`, `probe/probe_sidecar_dep.cxx`,
   `tests/portable/install_dropin_test.ps1`.
+  B163 (hotfix): the launcher moves Ember's files left in a game folder away (`src/sfxt/LeftOvers.hxx`,
+  `cmake/sfxt_34_left_overs.cmake`, which also builds `DropInCore.cxx` into the launcher to read a drop-in's
+  `ember.ini`; tests `tests/launcher/left_overs.cmake`, `left_overs_test.cxx`).
 - **Tests.** `SfxtXliveDropIn` (unit): ember.ini (BOM, comments, sections, quotes, casing, UTF-8, notes for what it
   does not understand), EmberDir resolution, sfxt.env, the environment plan and its precedence, the JMP bytes, the
   patch and its restore on a function of the test, the import check. `SfxtXliveDropInStart` (unit): the build's

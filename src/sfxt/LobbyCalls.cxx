@@ -13,6 +13,7 @@
 #include <cstring>
 #include <string_view>
 
+#include "MenuPad.hxx"
 #include "OnlineBuild.hxx"
 #include "Sfxt.hxx"
 
@@ -178,6 +179,11 @@ constexpr int kBoxConfirm = 2; // 0x9DFBC0: the pad's 0x40 is button 2
 // player; else a refusal). +0x58 the box's type (bit 1: the Yes/No pair ID_DLG_ANS_0000/0001, setup 0x9DDB00), +0x60
 // its default button (0x9E03A0's third argument; 0x9DDB00 focuses ANS_0000 for 0, ANS_0001 for 1; NOB_0209 has 1).
 constexpr size_t kWindowAnswer = 0x54, kWindowType = 0x58, kWindowDefault = 0x60;
+// The pad a box reads (+0x5C, 0x9E03A0's fourth argument): its poll 0x9DFBC0 reads that pad's entry (0xB8EB90), or for
+// -1 every input device's own state (0xB8EE80 -> 0x7A5AA0, the devices' vf9), not a pad entry (NRC_0105, Battle Log's
+// "save to My Collection?", has -1).
+constexpr size_t kWindowPad = 0x5C;
+constexpr int kAnyPad = -1;
 constexpr uint32_t kBoxYesNo = 0x1, kNoAnswer = 0xFFFFFFFFu, kAnswerYes = 0;
 constexpr size_t kMaxQueue = 32;
 
@@ -447,6 +453,24 @@ bool AnswerYes(uint32_t handle, std::string& why) {
 	    *reinterpret_cast<const int*>(window + kWindowDefault), static_cast<unsigned>(g_b->messageBoxDecide),
 	    *reinterpret_cast<const uint32_t*>(window + kWindowState));
 	return true;
+}
+
+bool PressAnyPadBox(uint32_t mask, std::string& why) {
+	if (!g_b || !g_b->messageBoxPress || !g_b->messageBoxVftable) return Refuse(why, "not ported");
+	BYTE* dialogs = DialogManager();
+	if (!dialogs || *reinterpret_cast<const uint32_t*>(dialogs + kDialogStep) != kStepShown) return Refuse(why, "no box shown");
+	BYTE* window = *reinterpret_cast<BYTE**>(dialogs + kDialogWindow);
+	if (!IsA(window, g_b->messageBoxVftable)) return Refuse(why, "the shown box is not a MessageBoxWindow (vftable)");
+	if (*reinterpret_cast<const int*>(window + kWindowPad) != kAnyPad) return Refuse(why, "the box reads a pad entry");
+	if (*reinterpret_cast<const uint32_t*>(window + kWindowState) != kWindowIdle) return Refuse(why, "the box does not read the pads yet");
+	using PressFn = void(__stdcall*)(void* window, int button);
+	bool pressed = false;
+	for (uint32_t bit = 1; bit; bit <<= 1)
+		if (const int button = menupad::BoxButton(bit); (mask & bit) && button >= 0) {
+			reinterpret_cast<PressFn>(Rebase(g_b->messageBoxPress))(window, button);
+			pressed = true;
+		}
+	return pressed || Refuse(why, "no box button in the press");
 }
 
 bool Requeue(void* lobbyEvent, uint32_t player, std::string& why) {

@@ -264,7 +264,7 @@ Online::Online(native::Origin boot, std::string bootCode) : lifecycle_(boot, std
 }
 
 void Online::Open(native::Origin origin, const native::Inputs& in) {
-	const std::string name = in.seated ? NameOf(in.self) : preferences_.displayName;
+	const std::string name = SelfName(in);
 	if (origin == native::Origin::Host) client_.emplace(room::Client::Host(name, in.version));
 	else client_.emplace(room::Client::Guest(name, in.version));
 	// SFXT_ROOM_MODE (the e2e harness's 2v2 room): the host's table plays that mode from the start.
@@ -281,6 +281,7 @@ void Online::Open(native::Origin origin, const native::Inputs& in) {
 	lobbyWaitTold_ = false;
 	lobbyWaiting_.clear();
 	lobbyProblem_.clear();
+	refusalTold_.fill(false);
 	++rooms_;
 	closed_.clear();
 	picked_ = false;
@@ -297,10 +298,25 @@ void Online::Pump(std::uint32_t nowMs, const native::Inputs& in) {
 		else if (in.seated) Open(in.self.seat == room::kHostId ? native::Origin::Host : native::Origin::Join, in);
 		if (!phase.hub || in.seated) opened_ = false;
 	}
+	// B165: the code this PC hosts, kept (and saved) so a later Join of it warns.
+	if (lifecycle_.Hosting() && !in.ticket.empty() && lifecycle_.NoteHosted(in.ticket)) Changed();
+	// B165: the join under way ends seated, or with a fault: a dead code (nobody answered, no such code) is forgotten,
+	// and any failed join leaves the room itself (TakeFailedJoin), or it stayed open behind the Join screen's Back.
+	if (!joining_.empty()) {
+		using F = native::NetFault;
+		if (in.seated) JoinEnded(false);
+		else if (in.netFault != F::None) {
+			JoinEnded(in.netFault == F::HostUnreachable || in.netFault == F::UnknownCode || in.netFault == F::NotACode);
+			lifecycle_.Apply({ui::NativeAction::Kind::Leave}, in);
+			client_.reset();
+			failedJoin_ = true;
+		}
+	}
 	if (!client_) return;
 	std::vector<room::Peer> peers;
 	for (const EmberNetMember& m : in.members) peers.push_back({m.seat, m.gen, m.up != 0, m.rttMs, NameOf(m)});
 	client_->OnMembers(nowMs, in.seated ? in.self.seat : -1, peers);
+	if (const room::State* s = client_->Room()) NoteRefusals(*s);
 	if (const room::State* s = client_->Room(); !picked_ && s && s->Find(client_->Self())) {
 		client_->SetPick(SeatPick(client_->Self()));
 		picked_ = true;
@@ -406,9 +422,54 @@ std::vector<room::Event> Online::TakeEvents() {
 	if (!client_) return {};
 	std::vector<room::Event> events = client_->TakeEvents();
 	for (const room::Event& e : events)
-		if (e.kind == room::Event::Kind::Closed) closed_ = e.why;
+		if (e.kind == room::Event::Kind::Closed) {
+			closed_ = e.why;
+			// B165: a guest's room closed (the host left, another version): its code is dead, seated or not.
+			if (client_->IsHost()) continue;
+			JoinEnded(true);
+			if (!lastCode_.empty()) {
+				lastCode_.clear();
+				Changed();
+			}
+		}
 	return events;
 }
+
+// B2: a member on other game data, once, in the log, with what this machine knows of it: the host has the fingerprint
+// its hello carried; every machine has its own (and its parts). The room board says it to the player.
+void Online::NoteRefusals(const room::State& s) {
+	std::array<bool, room::kMaxMembers> differs{};
+	for (const room::Member& m : s.members)
+		if (m.id >= 0 && m.id < room::kMaxMembers && !m.compatible) differs[m.id] = true;
+	for (int id = 0; id < room::kMaxMembers; ++id) {
+		if (differs[id] && !refusalTold_[id]) {
+			const room::Member* m = s.Find(id);
+			const bool self = id == client_->Self();
+			const std::string theirs = client_->IsHost() ? client_->HelloFingerprint(id) : std::string();
+			std::string note = "room: seat " + std::to_string(id) + " (" + (m ? m->name : std::string("?")) + (self ? ", this machine" : "") +
+			                   ") refused: different game data: ";
+			note += self ? "the host's is not this game's " + client_->Fingerprint()
+			             : "theirs " + (theirs.empty() ? std::string("not known here") : theirs) + ", this game's " + client_->Fingerprint();
+			if (!fingerprintParts_.empty()) note += " (" + fingerprintParts_ + ")";
+			notes_.push_back(std::move(note));
+		}
+		refusalTold_[id] = differs[id];
+	}
+}
+
+void Online::JoinEnded(bool dead) {
+	if (dead && !joining_.empty() && lastCode_ == joining_) {
+		lastCode_.clear();
+		Changed();
+	}
+	listRefresh_ = listRefresh_ || (dead && joinFromList_);
+	joining_.clear();
+	joinFromList_ = false;
+}
+
+// The one name (B3): the bridge's, as xlive cleaned it, once seated; Settings' before. The room, the public list and the
+// create screen all show it.
+std::string Online::SelfName(const native::Inputs& in) const { return in.seated ? NameOf(in.self) : preferences_.displayName; }
 
 std::optional<std::string> Online::TakePublicListing(const native::Inputs& in) {
 	const room::Client* c = Client();
@@ -420,7 +481,7 @@ std::optional<std::string> Online::TakePublicListing(const native::Inputs& in) {
 	publicListed_ = wants;
 	// Unlist exactly once on the first seated frame too (matches the old `wants || in.seated` guard).
 	if (!wants && !in.seated) return std::nullopt;
-	return wants ? in.version + " " + preferences_.displayName : std::string();
+	return wants ? in.version + " " + SelfName(in) : std::string();
 }
 
 const sf4e::ui::ShellView& Online::View(const native::Inputs& in) {
@@ -496,7 +557,7 @@ const sf4e::ui::ShellView& Online::View(const native::Inputs& in) {
 		list.admission = {};
 		if (asked.op == net::tournament::Command::Op::RoomCreate) {
 			list.admission.invitation = kCreatePublic;
-			list.admission.room.name = preferences_.displayName + "'s room";
+			list.admission.room.name = SelfName(in) + "'s room";
 		} else {
 			const auto room = std::find_if(list.rooms.begin(), list.rooms.end(), [&](const auto& r) { return r.id == asked.roomId; });
 			if (room == list.rooms.end()) list.failure = "room_closed";
@@ -591,6 +652,7 @@ std::vector<native::Effect> Online::Carry(const ShellAction& a, const native::In
 	// the shell's own extras go around it.
 	case K::HostRoom: {
 		preferences_ = a.preferences;
+		PinName();
 		Changed();
 		const native::Effect e = Lifecycle({ui::NativeAction::Kind::Host}, in);
 		if (e.kind == native::Effect::Kind::Host)
@@ -620,7 +682,7 @@ std::vector<native::Effect> Online::Carry(const ShellAction& a, const native::In
 		return out;
 	case K::ApplyDelay: ApplyDelay(a.selectedDelay); return out;
 	case K::RoomAction: CarryRoom(a.roomAction); return out;
-	case K::SavePreferences: preferences_ = a.preferences; Changed(); return out;
+	case K::SavePreferences: preferences_ = a.preferences; PinName(); Changed(); return out;
 	default: return out;
 	}
 }
@@ -628,16 +690,20 @@ std::vector<native::Effect> Online::Carry(const ShellAction& a, const native::In
 native::Effect Online::Lifecycle(const ui::NativeAction& action, const native::Inputs& in) {
 	const native::Effect e = lifecycle_.Apply(action, in);
 	switch (e.kind) {
-	case native::Effect::Kind::Host: Open(native::Origin::Host, in); break;
-	case native::Effect::Kind::Join:
+	case native::Effect::Kind::Join: {
 		Open(native::Origin::Join, in);
 		// The code as the room took it (NativeRoom trims it), for Join next time.
 		if (e.text.size() <= settings::kMaxRoomCode && e.text != lastCode_) {
 			lastCode_ = e.text;
 			Changed();
 		}
+		joining_ = e.text;
+		const std::string key = native::CodeKey(e.text);
+		joinFromList_ = std::any_of(in.rooms.begin(), in.rooms.end(), [&](const ui::ListedRoom& r) { return native::CodeKey(r.code) == key; });
 		break;
-	case native::Effect::Kind::Leave: client_.reset(); break;
+	}
+	case native::Effect::Kind::Host: Open(native::Origin::Host, in); JoinEnded(false); break;
+	case native::Effect::Kind::Leave: client_.reset(); JoinEnded(false); break;
 	case native::Effect::Kind::List: listPending_ = true; break;
 	default: break;
 	}

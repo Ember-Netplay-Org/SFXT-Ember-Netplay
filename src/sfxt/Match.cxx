@@ -34,7 +34,9 @@
 
 #include "EmberNetClient.hxx"
 #include "FastBoot.hxx"
+#include "Guests.hxx"
 #include "Instance.hxx"
+#include "LobbyCalls.hxx"
 #include "MenuNotices.hxx"
 #include "MenuPad.hxx"
 #include "OnlineLobby.hxx"
@@ -655,7 +657,11 @@ void __stdcall PadUpdateHook(BYTE* manager) {
 	EnterVersusNow(entry);
 	if (pressFrames) {
 		entry[1] |= pressMask;
-		if (pressFrames == 6) entry[2] |= pressMask, entry[4] |= pressMask;
+		if (pressFrames == 6) {
+			entry[2] |= pressMask, entry[4] |= pressMask;
+			// A box that reads every input device and no pad entry (Battle Log's NRC_0105) gets the press as its buttons.
+			if (std::string why; lobby::calls::PressAnyPadBox(pressMask, why)) Log("match: test press %08lx to the shown box (it reads no pad)", pressMask);
+		}
 		--pressFrames;
 	}
 	// One press every 20 frames: enough for each panel to open before the next.
@@ -1104,6 +1110,7 @@ void ForceMatch(const char* picks, const char* stage, bool allHuman) {
 	for (char* item = strtok_s(list, ",", &next); item && slot < 4; item = strtok_s(nullptr, ",", &next), ++slot) {
 		Pick& p = g_force[slot];
 		sscanf_s(item, "%7[^/]/%d/%d", p.code, static_cast<unsigned>(sizeof(p.code)), &p.costume, &p.colour);
+		if (guests::IsGuest(p.code) && p.costume > 1) p.costume = 1; // their only costume
 	}
 	g_forcing = slot > 0;
 	if (!g_forcing) g_resultHeld = false;
@@ -1112,6 +1119,10 @@ void ForceMatch(const char* picks, const char* stage, bool allHuman) {
 	if (stage) sscanf_s(stage, "%7[^/]/%d", g_stage, static_cast<unsigned>(sizeof(g_stage)), &g_floor);
 	g_allHuman = allHuman;
 	Log("match: forcing picks %s, stage %s/%d%s", picks ? picks : "-", *g_stage ? g_stage : "-", g_floor, allHuman ? ", all human" : "");
+}
+
+const char* ForcedPickCode(int slot) {
+	return slot >= 0 && slot < 4 ? g_force[slot].code : "";
 }
 
 bool SelectWaitShown() { return g_selectWaitShown.load(); }

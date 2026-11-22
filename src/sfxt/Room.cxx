@@ -28,7 +28,11 @@
 #include <sstream>
 
 #include "Expiry.hxx"
+#include "Guests.hxx"
+#include "NativeRoom.hxx"
+#include "net/VoiceLanguage.hxx"
 #include "Reports.hxx"
+#include "SidecarSound.hxx"
 #include "RoomLink.hxx"
 #include "Sfxt.hxx"
 #include "patch/Patch.hxx"
@@ -37,8 +41,11 @@
 namespace sfxt {
 namespace {
 
-// 2: the star room. Not expiry::kBuild: that names what our server (room list, codes) serves.
-constexpr int kProtocol = 2;
+// 2: the star room. 3 (beta 13): the battle sounds are part of the sim (voice stubs end on their cue length, the voice
+// chain and every human's voice lines run in it), so a beta 12 peer would desync. 4 (beta 14): the battle voice ACBs
+// are gameplay files of the fingerprint (patch/manifest.json), so every fingerprint changed. Not expiry::kBuild: that
+// names what our server (room list, codes) serves.
+constexpr int kProtocol = 4;
 constexpr int kMembers = 4; // the host and the bridge's three guests
 
 struct Member {
@@ -108,7 +115,29 @@ unsigned long long HashFile(const char* path) {
 // "patch=<id>-<version>;gameplay=<hash>;content=<hash>" from patch\manifest.json beside the sidecar
 // (docs/design/patch/EMBER_PATCH.md). Without a manifest, the three lua tables as before:
 // "const.lua=<hash>;const00.lua=<hash>;arcade_const.lua=<hash>". The game build is not part of it: every
-// listed build runs the same 2013 gameplay code (docs/design/patch/VERSIONS.md).
+// listed build runs the same 2013 gameplay code (docs/design/patch/VERSIONS.md). Then ";voice=jpn" or ";voice=other":
+// the voice language is part of the sim (net/VoiceLanguage.hxx), so peers with different voices are refused too. Last
+// ";sim=voices" or ";sim=stock": whether this build runs the voices in the sim (VoicesInSim: Community, not yet Steam),
+// so the two builds, whose sims now differ, are refused as different game builds; ";sim=unpatched" for a Community
+// game whose voice human test did not patch (VoicePatchFailed), whose sim is neither.
+std::string VoicePart(const std::wstring& game) {
+	char cfg[4] = {};
+	bool haveCfg = false;
+	if (FILE* f = _wfopen((game + L"\\language.cfg").c_str(), L"rb")) {
+		haveCfg = fread(cfg, 1, 3, f) == 3;
+		fclose(f);
+	}
+	char registry[256] = {};
+	bool haveRegistry = false;
+	HKEY key = nullptr;
+	if (!RegOpenKeyExA(HKEY_LOCAL_MACHINE, "SOFTWARE\\CAPCOM\\Street Fighter X Tekken", 0, KEY_QUERY_VALUE, &key)) {
+		DWORD type = 0, size = sizeof registry - 1;
+		haveRegistry = !RegQueryValueExA(key, "Language", nullptr, &type, reinterpret_cast<BYTE*>(registry), &size);
+		RegCloseKey(key);
+	}
+	return net::JapaneseVoices(haveCfg ? cfg : nullptr, haveRegistry ? registry : nullptr) ? ";voice=jpn" : ";voice=other";
+}
+
 const std::string& Fingerprint() {
 	static std::string fingerprint = [] {
 		HMODULE self = nullptr;
@@ -119,16 +148,33 @@ const std::string& Fingerprint() {
 		if (wchar_t* slash = wcsrchr(sidecar, L'\\')) slash[1] = 0;
 		const std::wstring game = patch::GameFolder();
 		std::string out = patch::DataFingerprint(std::wstring(sidecar) + L"patch\\manifest.json", game);
-		if (!out.empty()) return out;
+		// The guests' patches (Guests.hxx State): a peer whose guests differ would load other characters' data.
+		const std::string sim = std::string(VoicesInSim() ? ";sim=voices" : VoicePatchFailed() ? ";sim=unpatched" : ";sim=stock") +
+		                        ";guests=" + guests::Name(guests::CurrentState());
+		if (!out.empty()) return out + VoicePart(game) + sim;
 		for (const char* file : {"const.lua", "const00.lua", "arcade_const.lua"}) { // fopen is hooked too: the overlay's when served
 			char part[64];
 			const std::string path = patch::Narrow(game + L"\\patch\\CMN\\boot\\game\\" + patch::Widen(file));
 			sprintf_s(part, "%s%s=%016llx", out.empty() ? "" : ";", file, HashFile(path.c_str()));
 			out += part;
 		}
-		return out;
+		return out + VoicePart(game) + sim;
 	}();
 	return fingerprint;
+}
+
+// The manifest's names for the room's data texts (patch::GameDataNames), read once like the fingerprint.
+const patch::DataNames& Names() {
+	static const patch::DataNames names = [] {
+		HMODULE self = nullptr;
+		GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+		                   reinterpret_cast<LPCWSTR>(&Names), &self);
+		wchar_t sidecar[MAX_PATH];
+		GetModuleFileNameW(self, sidecar, MAX_PATH);
+		if (wchar_t* slash = wcsrchr(sidecar, L'\\')) slash[1] = 0;
+		return patch::GameDataNames(std::wstring(sidecar) + L"patch\\manifest.json", patch::GameFolder());
+	}();
+	return names;
 }
 
 // The version on the public room list: the room protocol and the game data, so the
@@ -149,10 +195,26 @@ std::string Mismatch(const std::string& theirs) {
 	if (theirs.empty() || theirs == Fingerprint()) return {};
 	if (theirs.rfind("protocol-", 0) == 0) return "Different Ember version: update both";
 	std::string files;
+	bool voices = false, builds = false, unpatched = false, patches = false, guests = false;
 	std::istringstream mine(Fingerprint()), other(theirs);
 	for (std::string a, b; std::getline(mine, a, ';') && std::getline(other, b, ';');)
-		if (a != b) files += (files.empty() ? "" : ", ") + a.substr(0, a.find('='));
-	return "Different game data: " + (files.empty() ? std::string("unknown") : files);
+		if (a != b && a.rfind("voice=", 0) == 0) voices = true;
+		else if (a != b && a.rfind("sim=", 0) == 0) {
+			builds = true;
+			unpatched = a == "sim=unpatched" || b == "sim=unpatched";
+		} else if (a != b && a.rfind("guests=", 0) == 0) guests = true;
+		else if (a != b && a.rfind("patch=", 0) == 0) patches = true;
+		else if (a != b) files += (files.empty() ? "" : ", ") + a.substr(0, a.find('='));
+	if (unpatched) return "Ember's voice patch failed in one game (its sfxt.log says so): restart that game";
+	if (builds) return "Different game build (Steam / Community): play on the same one";
+	if (guests && files.empty()) return "Different Ember build: guest characters (update both to the same SFxT Ember)";
+	if (voices && files.empty()) return "Different voice language (Japanese or not): set the same in both games";
+	if (patches) return "Different Ember SFxT Patch (another SFxT Ember): update both to the same SFxT Ember";
+	// B169: the same Ember on other data; this game's own cause when it knows it (an outdated release), else what is needed.
+	if (!Names().update.empty()) return Names().update;
+	if (voices) files += ", voice language";
+	return "Different game data (" + (files.empty() ? std::string("unknown") : files) + "): everyone needs " +
+	       (Names().target.empty() ? std::string("the same game data") : Names().target) + " and the same Ember";
 }
 
 std::string FighterText(const ui::Fighter& f) {
@@ -471,6 +533,10 @@ void Open(bool host, const std::string& ticket) {
 		Log("room: not opened: %s", expiry::Reason().c_str());
 		return;
 	}
+	if (const std::string data = native::DataBlock(RoomDataUpdate()); !data.empty()) { // an outdated release (EMBER_PATCH.md)
+		Log("room: not opened: %s", data.c_str());
+		return;
+	}
 	g_room = {};
 	g_closed.clear();
 	g_room.open = true;
@@ -525,7 +591,13 @@ void AutoRoom() {
 
 } // namespace
 
-void WarmRoomVersion() { Version(); }
+void WarmRoomVersion() {
+	const DWORD start = GetTickCount();
+	Version();
+	Names();
+	// Once per run: what this game sends as its room version, the parts it comes from, and what hashing them cost.
+	Log("room: version %s, fingerprint %s (%lu ms)", Version().c_str(), Fingerprint().c_str(), GetTickCount() - start);
+}
 
 void RoomMatchOver() {
 	if (!g_room.open || !g_room.Playing()) return;
@@ -627,7 +699,8 @@ ui::RoomView RoomViewNow() {
 	view.phase = r.Playing() ? ui::Phase::Starting : ui::Phase::Lobby;
 	const auto [a, b] = r.Front();
 	const int place = r.me >= 0 ? r.Place(r.me) : -1;
-	const std::string notice = !expiry::Reason().empty() ? expiry::Reason() : expiry::Incompatible();
+	const std::string data = native::DataBlock(RoomDataUpdate());
+	const std::string notice = !expiry::Reason().empty() ? expiry::Reason() : !data.empty() ? data : expiry::Incompatible();
 	const std::string vs = NameOf(a) + " vs " + NameOf(b);
 	const std::string wait = place >= 2 ? (place == 2 ? " You play the winner." : " You're #" + std::to_string(place - 1) + " in line.") : "";
 	view.status = !r.open && !notice.empty()      ? notice
@@ -681,6 +754,9 @@ std::vector<ui::ListedRoom> ListedRoomsNow(bool& listing) {
 }
 
 const std::string& RoomVersion() { return Version(); }
+const std::string& RoomFingerprint() { return Fingerprint(); }
+const std::string& RoomDataTarget() { return Names().target; }
+const std::string& RoomDataUpdate() { return Names().update; }
 
 void RoomHandle(const std::vector<ui::Action>& actions) {
 	for (const ui::Action& a : actions) {
