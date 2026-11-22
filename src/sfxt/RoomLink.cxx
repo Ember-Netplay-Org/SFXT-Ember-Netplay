@@ -222,12 +222,14 @@ native::Inputs Inputs() {
 	in.codeNote = NetCodeNote();
 	in.netStatus = NetStatus();
 	in.netFault = native::NetFaultOf(in.netStatus);
+	in.dataTarget = RoomDataTarget();
+	in.dataUpdate = RoomDataUpdate();
+	// The data before the save: it is the lasting cause. Browsing the list stays allowed (List is not an entry).
 	if (!expiry::OnlineAllowed()) in.blocked = expiry::Reason();
+	else if (const std::string data = native::DataBlock(in.dataUpdate); !data.empty()) in.blocked = data;
 	else if (!HaveSave()) in.blocked = firststart::kNoSave;
 	in.warning = expiry::Incompatible();
 	in.version = RoomVersion();
-	in.dataTarget = RoomDataTarget();
-	in.dataUpdate = RoomDataUpdate();
 	in.rooms = ListedRoomsNow(in.listing);
 	return in;
 }

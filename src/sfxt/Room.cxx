@@ -28,6 +28,7 @@
 #include <sstream>
 
 #include "Expiry.hxx"
+#include "NativeRoom.hxx"
 #include "net/VoiceLanguage.hxx"
 #include "Reports.hxx"
 #include "SidecarSound.hxx"
@@ -527,6 +528,10 @@ void Open(bool host, const std::string& ticket) {
 		Log("room: not opened: %s", expiry::Reason().c_str());
 		return;
 	}
+	if (const std::string data = native::DataBlock(RoomDataUpdate()); !data.empty()) { // an outdated release (EMBER_PATCH.md)
+		Log("room: not opened: %s", data.c_str());
+		return;
+	}
 	g_room = {};
 	g_closed.clear();
 	g_room.open = true;
@@ -689,7 +694,8 @@ ui::RoomView RoomViewNow() {
 	view.phase = r.Playing() ? ui::Phase::Starting : ui::Phase::Lobby;
 	const auto [a, b] = r.Front();
 	const int place = r.me >= 0 ? r.Place(r.me) : -1;
-	const std::string notice = !expiry::Reason().empty() ? expiry::Reason() : expiry::Incompatible();
+	const std::string data = native::DataBlock(RoomDataUpdate());
+	const std::string notice = !expiry::Reason().empty() ? expiry::Reason() : !data.empty() ? data : expiry::Incompatible();
 	const std::string vs = NameOf(a) + " vs " + NameOf(b);
 	const std::string wait = place >= 2 ? (place == 2 ? " You play the winner." : " You're #" + std::to_string(place - 1) + " in line.") : "";
 	view.status = !r.open && !notice.empty()      ? notice

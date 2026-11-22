@@ -97,6 +97,7 @@ std::vector<Banner> BannersOf(const room::State* s, int self, const native::Inpu
 	std::vector<Banner> out;
 	if (!facts.closed.empty()) out.push_back({BlockerKind::Closed, "The room is over: " + facts.closed + ".", Tone::Error});
 	if (in.blocked == firststart::kNoSave) out.push_back({BlockerKind::NoSave, in.blocked, Tone::Pending});
+	else if (!in.dataUpdate.empty() && in.blocked == native::DataBlock(in.dataUpdate)) out.push_back({BlockerKind::GameData, in.blocked, Tone::Error});
 	else if (!in.blocked.empty()) out.push_back({BlockerKind::Expired, in.blocked, Tone::Error});
 	if (!in.warning.empty()) out.push_back({BlockerKind::Warning, in.warning, Tone::Pending});
 	if (s)
