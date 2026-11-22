@@ -10,6 +10,7 @@
 #include "Instance.hxx"
 #include "OnlineBattleLog.hxx"
 #include "net/ProjectileFacing.hxx"
+#include "net/RngSeeds.hxx"
 #include "Sfxt.hxx"
 
 namespace sfxt {
@@ -153,9 +154,9 @@ const std::vector<size_t>& RngOffsets(void* object) {
 	return byVftable.emplace(vftable, std::move(offsets)).first->second;
 }
 
-// Saved seeds, by frame id: the absolute address of each seed and its value.
-// Addresses are stable for a battle; pruned to a short window.
-std::unordered_map<DWORD, std::vector<std::pair<DWORD*, DWORD>>> g_rngRing;
+// Saved seeds, by frame id: the absolute address of each seed and its value; pruned to a short window. An address
+// is not stable for a battle (a projectile goes, its block is reused): net/RngSeeds.hxx.
+std::unordered_map<DWORD, std::vector<net::SavedSeed>> g_rngRing;
 // The battle-global seeds by frame id (parallel to g_rngRing).
 
 } // namespace
@@ -163,10 +164,11 @@ std::unordered_map<DWORD, std::vector<std::pair<DWORD*, DWORD>>> g_rngRing;
 void System::SnapshotRng(DWORD id) {
 	auto& saved = g_rngRing[id];
 	saved.clear();
+	const auto emRandom = static_cast<std::uint32_t>(Rebase(g_build->emRandomVftable));
 	ForEachObject([&](void* object) {
 		for (size_t off : RngOffsets(object)) {
-			DWORD* seed = reinterpret_cast<DWORD*>(static_cast<BYTE*>(object) + off);
-			saved.push_back({seed, *seed});
+			auto* seed = reinterpret_cast<std::uint32_t*>(static_cast<BYTE*>(object) + off);
+			if (net::IsSeed(seed, emRandom)) saved.push_back({seed, *seed}); // net/RngSeeds.hxx: this instance's word
 		}
 	});
 	for (auto it = g_rngRing.begin(); it != g_rngRing.end();) {
@@ -178,7 +180,8 @@ void System::SnapshotRng(DWORD id) {
 void System::RestoreRng(DWORD id) const {
 	auto it = g_rngRing.find(id);
 	if (it == g_rngRing.end()) return;
-	for (auto& [seed, value] : it->second) *seed = value;
+	// Only where an EmRandom still is: its object may have gone since the save and its memory been reused.
+	net::RestoreSeeds(it->second, static_cast<std::uint32_t>(Rebase(g_build->emRandomVftable)));
 }
 
 DWORD System::PeekGlobalRng() const { return *reinterpret_cast<DWORD*>(Rebase(g_build->globalRngSeeds[0])); }
