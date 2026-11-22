@@ -2,15 +2,21 @@
 // +0x1C30..+0x3720), which a restore must leave as they are (Community fc1d9604, IDA guestcrash-fix11.i64 and the
 // lab's c0000374 dump, 2026-11-22; each is freed or released by the actor's dtor 0x8D7F80):
 //
-// - +0x3698..+0x36A3: the hit vector {begin, end, capacity}. The fighter's hit job (0x8D35E0, on a job worker,
-//   created by the fighter update 0x8DF1F0) clears it and fills it with 120-byte hit records (0x480F70, a weak
-//   reference at +4) through 0x47EA00, growing it with 0x47F310 -> 0x47F390, which frees the old buffer. A restore
-//   that put back an older {begin, end, capacity} pointed it at a freed buffer: the next job wrote records into freed
-//   memory and the next growth freed it again (the lab's RtlFreeHeap fail-fast on a worker, L1 try 2). It is rebuilt
-//   at the start of every hit job, so leaving it live loses nothing.
-// - +0x3690..+0x3697: a shared_ptr {object, control block} (the dtor releases +0x3694).
-// - +0x1C3C..+0x1C47: a vector the dtor frees.
-// - +0x3704..+0x371B: a container the dtor frees through 0x4786A0.
+// - +0x3698..+0x36A3: the hit vector {begin, end, capacity}. The fighter's hit job (PostAttackDetection 0x8D35E0, on
+//   a job worker; registered once by the actor's setup vf3 0x8DF1F0) erases it and fills it with 120-byte hit records
+//   (0x480F70, each holding a weak reference at +4 to the hit actor's control block, released by the erase 0x480CE0)
+//   through 0x47EA00, growing it with 0x47F310 -> 0x47F390, which frees the old buffer. A raw restore of older words
+//   did two kinds of harm: after a growth it pointed the vector at a freed buffer (the next job wrote records into
+//   freed memory, the next growth freed it again: the lab's RtlFreeHeap fail-fast on a worker, L1 try 2); with a
+//   larger saved `end` on the same buffer it made the next erase release the stale records' weak references a second
+//   time (an actor's control block freed early), and a smaller one leaked them. Every reader (AttackReaction 0x8B9740,
+//   the state handlers) runs after the job in the same frame, so the contents are per frame: leaving it live loses
+//   nothing.
+// - +0x3690..+0x3697: the Chara::Detail::StateMachine shared_ptr {object, control block}, set by vf3; its state is in
+//   the native memento.
+// - +0x1C3C..+0x1C47: vf3's int list (read by vf24 0x47CBB0 / vf25 0x47CBC0), set once.
+// - +0x3704..+0x371B: the fighter's native memento ring (0x47E800; the cursor +0x3718 is set by the game's own restore
+//   0x47E900), freed by the dtor through 0x4786A0.
 //
 // The raw copy never rolled back what these hold (their elements are on the heap, outside the copy), only the
 // pointers and sizes, which cannot be put back safely. Kept live as the motion block's Action pointer is
@@ -28,10 +34,10 @@ struct LiveWords {
 	std::size_t begin, end; // actor offsets
 };
 constexpr LiveWords kFighterTailLive[] = {
-	{0x1C3C, 0x1C48}, // a vector
-	{0x3690, 0x3698}, // a shared_ptr
+	{0x1C3C, 0x1C48}, // vf3's int list
+	{0x3690, 0x3698}, // the StateMachine shared_ptr
 	{0x3698, 0x36A4}, // the hit vector
-	{0x3704, 0x371C}, // a container
+	{0x3704, 0x371C}, // the native memento ring
 };
 
 // Writes a saved copy of the tail (block, `size` bytes from actor + kFighterTailBegin) back, leaving the live words;
