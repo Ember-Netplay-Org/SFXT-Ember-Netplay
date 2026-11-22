@@ -316,7 +316,7 @@ The battle plan (`PL` SlotMap):
       on (<codes>, <n> sites)` or `sidecar: guests: <feature> off (0x<va> holds other bytes: nothing written|0x<va> could
       not be made writable: put back|...)`; or once `sidecar: guests: off (not ported to the <build> build|SFXT_GUESTS=0|no
       guest's data in the game folder or the patch|...)` (Community only). The room fingerprint ends in
-      `;guests=on|off|failed` (`on-nobones` under the lab's `SFXT_GUEST_BONES=0`); peers that differ there only are
+      `;guests=on|off` (off too when a feature did not go in: Apply puts every other one back; `on-nobones` under the lab's `SFXT_GUEST_BONES=0`); peers that differ there only are
       refused with "Different Ember build: guest characters". The room protocol stays 4. Lab switches:
       `SFXT_GUEST_BONES=0` (no Pac-Man bone fill-in), `SFXT_GUEST_CACHE=0` (no resource cache bytes)
     - `sidecar: save xuid: offline (patched)|online (SFXT_SAVE_XUID)|unknown bytes`

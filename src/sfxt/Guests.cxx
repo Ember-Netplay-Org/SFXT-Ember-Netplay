@@ -242,7 +242,7 @@ bool IsGuest(const char* code) {
 }
 
 const char* Name(State state) {
-	return state == State::On ? "on" : state == State::Failed ? "failed" : state == State::OnNoBones ? "on-nobones" : "off";
+	return state == State::On ? "on" : state == State::OnNoBones ? "on-nobones" : "off";
 }
 
 } // namespace sfxt::guests
