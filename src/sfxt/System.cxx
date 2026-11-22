@@ -9,6 +9,7 @@
 #include "Hitch.hxx"
 #include "Instance.hxx"
 #include "OnlineBattleLog.hxx"
+#include "net/ProjectileFacing.hxx"
 #include "Sfxt.hxx"
 
 namespace sfxt {
@@ -260,6 +261,9 @@ std::vector<System::ObjectState> System::GameplayStates() const {
 		bool fighter = reinterpret_cast<uintptr_t>(Vftable(s.object)) == Rebase(g_build->charaActorVftable);
 		const std::vector<size_t>* skip = nullptr;
 		for (const auto& p : kPerMachine) if (strstr(name, p.cls) && !strstr(name, "Coordinator")) skip = &p.offsets;
+		// A projectile facing the camera: its matrix rows are the camera's render product (net/ProjectileFacing.hxx).
+		if (strstr(name, "Actor@Detail@Projectile"))
+			net::SkipCameraRows(s.bytes.data(), s.bytes.size(), static_cast<const BYTE*>(s.object)[net::kProjectileFacing]);
 		for (size_t o = 0; o < s.bytes.size(); ++o) {
 			if ((fighter && o >= kPoseBegin && o < kPoseEnd) || (skip && std::find(skip->begin(), skip->end(), o & ~size_t{3}) != skip->end())) {
 				s.bytes[o] = 0;
