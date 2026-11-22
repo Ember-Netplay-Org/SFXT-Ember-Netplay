@@ -531,7 +531,7 @@ bool __stdcall Unlisted(const BYTE* code) {
 		if (size == 3 && !memcmp(chars, unlisted, 3)) {
 			if (static int logged; logged++ < 8)
 				Log("assets: %s %s (PS3/Vita character), allowed", unlisted,
-				    unlisted[0] == 'M' || unlisted[0] == 'P' ? "has only the PC data's integrity entries" : "has no integrity entry");
+				    unlisted[0] == 'M' || unlisted[0] == 'P' ? "not checked against the PC data's integrity entries" : "has no integrity entry");
 			return true;
 		}
 	return false;
