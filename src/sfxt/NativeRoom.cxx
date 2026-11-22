@@ -4,6 +4,7 @@
 #include <cctype>
 #include <cstring>
 #include <initializer_list>
+#include <iterator>
 #include <utility>
 
 namespace sfxt::native {
@@ -47,16 +48,27 @@ bool SameSeat(const EmberNetMember& a, int seat, int gen) { return a.seat == sea
 // every TU that round-trips through the sidecar's status. These checks hold that invariant at build time, next to the
 // words, so a careless edit breaks the build instead of a match. (A NetFault carried alongside the status would remove
 // the parse entirely; this keeps the current string wire and the frozen Inputs::netStatus field.)
+// Every fault but None, in enum order: the one list the check below and NetFaultOf use. The size and order checks tie
+// it to the enum, whose last fault is BridgeStopped (NativeRoom.hxx): a new fault goes before it in both places.
+constexpr NetFault kAllFaults[] = {NetFault::NoBridge,        NetFault::OldBridge, NetFault::BridgePortBusy,  NetFault::UnknownCode,
+                                   NetFault::NotACode,        NetFault::CodeBusy,  NetFault::CodeUnreachable, NetFault::HostUnreachable,
+                                   NetFault::BridgeStopped};
+static_assert(std::size(kAllFaults) == static_cast<std::size_t>(NetFault::BridgeStopped), "kAllFaults: one entry per NetFault but None");
+constexpr bool InEnumOrder() {
+	for (std::size_t i = 0; i < std::size(kAllFaults); ++i)
+		if (kAllFaults[i] != static_cast<NetFault>(i + 1)) return false;
+	return true;
+}
+static_assert(InEnumOrder(), "kAllFaults: every NetFault but None, in enum order");
+
 constexpr bool IsPrefixOf(std::string_view a, std::string_view b) {
 	return a.size() <= b.size() && b.substr(0, a.size()) == a;
 }
 constexpr bool NetFaultWordsAreUnambiguous() {
-	constexpr NetFault kFaults[] = {NetFault::NoBridge, NetFault::OldBridge, NetFault::BridgePortBusy, NetFault::UnknownCode,
-	                                NetFault::NotACode, NetFault::CodeBusy, NetFault::CodeUnreachable};
-	for (NetFault a : kFaults) {
+	for (NetFault a : kAllFaults) {
 		const std::string_view wa = NetFaultWords(a);
 		if (wa.empty()) return false; // an empty words string would match every status
-		for (NetFault b : kFaults)
+		for (NetFault b : kAllFaults)
 			if (a != b && IsPrefixOf(NetFaultWords(a), NetFaultWords(b))) return false; // a shadows b in the loop
 	}
 	return true;
@@ -72,9 +84,21 @@ ui::PingBand PingOf(const EmberNetMember& member, bool self) {
 	return member.rttMs < 80 ? ui::PingBand::Good : member.rttMs < 150 ? ui::PingBand::Fair : ui::PingBand::Poor;
 }
 
+std::string CodeKey(std::string_view code) {
+	std::string key;
+	for (const char c : code)
+		if (std::isalnum(static_cast<unsigned char>(c))) key += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+	return key;
+}
+
+std::string ShownCode(std::string_view code) {
+	const std::string key = CodeKey(code);
+	if (key.size() != 12 || code.size() > ui::kShortCodeMax) return std::string(code);
+	return key.substr(0, 4) + "-" + key.substr(4, 4) + "-" + key.substr(8, 4);
+}
+
 NetFault NetFaultOf(std::string_view status) {
-	for (NetFault fault : {NetFault::NoBridge, NetFault::OldBridge, NetFault::BridgePortBusy, NetFault::UnknownCode, NetFault::NotACode,
-	                       NetFault::CodeBusy, NetFault::CodeUnreachable})
+	for (NetFault fault : kAllFaults)
 		if (status.rfind(NetFaultWords(fault), 0) == 0) return fault;
 	return NetFault::None;
 }
@@ -94,7 +118,7 @@ ui::NativeRoomView Room::View(const Inputs& in) const {
 	v.isPublic = v.isHost && public_;
 	v.canOpen = in.blocked.empty();
 	v.canLeave = origin_ == Origin::Host || origin_ == Origin::Join;
-	v.code = v.isHost ? in.ticket : origin_ == Origin::Join ? code_ : std::string();
+	v.code = v.isHost ? in.ticket : origin_ == Origin::Join ? ShownCode(code_) : std::string();
 	if (v.isHost && !v.code.empty()) v.codeNote = in.codeNote;
 	v.rooms = in.rooms;
 	v.listing = in.listing;
@@ -153,12 +177,21 @@ Effect Room::Apply(const ui::NativeAction& action, const Inputs& in) {
 		if (action.kind == Kind::Host) {
 			origin_ = Origin::Host;
 			public_ = false;
+			sessionNoted_ = false;
 			return {Effect::Kind::Host};
 		}
 		const std::string code = Trim(action.text);
 		if (code.empty()) notice_ = "Copy a room code first: Join pastes it.";
 		else if (code.size() > kMaxCode || LooksLikeIpv4(code)) notice_ = "That is not a room code.";
 		if (!notice_.empty()) return {};
+		const std::string key = CodeKey(code);
+		const bool own = std::any_of(hosted_.begin(), hosted_.end(), [&](const std::string& h) { return CodeKey(h) == key; });
+		if (own && warned_ != key) {
+			warned_ = key;
+			notice_ = kOwnRoomNotice;
+			return {};
+		}
+		warned_.clear();
 		origin_ = Origin::Join;
 		code_ = code;
 		return {Effect::Kind::Join, code};
@@ -179,6 +212,30 @@ Effect Room::Apply(const ui::NativeAction& action, const Inputs& in) {
 	case Kind::Close: return {Effect::Kind::Close};
 	}
 	return {};
+}
+
+bool Room::NoteHosted(const std::string& code) {
+	const std::string key = CodeKey(code);
+	if (key.empty() || std::any_of(hosted_.begin(), hosted_.end(), [&](const std::string& h) { return CodeKey(h) == key; })) return false;
+	if (sessionNoted_ && !hosted_.empty()) {
+		hosted_.back() = code; // the session's code after its ticket
+		return true;
+	}
+	sessionNoted_ = true;
+	hosted_.push_back(code);
+	if (hosted_.size() > kHostedKept) hosted_.erase(hosted_.begin());
+	return true;
+}
+
+void Room::SetHosted(std::vector<std::string> codes) {
+	hosted_.clear();
+	for (const std::string& code : codes) {
+		const std::string key = CodeKey(code);
+		if (key.empty() || std::any_of(hosted_.begin(), hosted_.end(), [&](const std::string& h) { return CodeKey(h) == key; })) continue;
+		hosted_.push_back(code);
+		if (hosted_.size() > kHostedKept) hosted_.erase(hosted_.begin());
+	}
+	sessionNoted_ = false;
 }
 
 } // namespace sfxt::native

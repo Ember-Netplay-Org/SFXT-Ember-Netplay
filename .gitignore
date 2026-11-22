@@ -5,8 +5,9 @@ build/
 # Local secrets (Bugsink tokens)
 .env
 
-# Claude Code agent worktrees
-.claude/worktrees/
+# local tool files (not part of the project)
+.claude/
+CLAUDE.md
 rust/sfxt-bridge/target/
 
 # Pester 5's -CI report (CI's patch tests); the release script needs a clean checkout

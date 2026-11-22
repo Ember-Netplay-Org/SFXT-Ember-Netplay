@@ -146,6 +146,8 @@ void NetHost();
 void NetJoin(const char* ticket);
 // Ends the session and the bridge (the room is left).
 void NetLeave();
+// A join that failed: NetLeave, keeping the status that says why (the Join screen shows it).
+void NetEndFailedJoin();
 // The room is the native one (BUILD_PLAN I5, D15): Ember's xlive.dll is loaded, SFXT_NATIVE_ONLINE allows it and the
 // bridge is on (the F9 menu's Portable). NetHost and NetJoin then start the native bridge and the overlay draws the
 // native room (RoomOverlay DrawNative); otherwise the forced room.
@@ -184,6 +186,8 @@ int NetBattleMatch();
 // The next Versus match: picks "RYU/1/1,KEN,KAZ,JIN" (slots 0..3), stage "ELV/0",
 // and whether every player is human (netplay). Null picks clears it.
 void ForceMatch(const char* picks, const char* stage, bool allHuman);
+// The forced pick's code of a slot (0..3), "" when none is forced (the lab's names for its fighters).
+const char* ForcedPickCode(int slot);
 // While an overlay (the room) has the controls, the game's menus read no buttons.
 void HoldMenuPads(bool hold);
 // The game's four menu pads' held buttons this frame, read before HoldMenuPads blanks them
@@ -332,6 +336,9 @@ private:
 
 // RTTI class name of a polymorphic object (".?AV...").
 const char* ClassName(const void* object);
+// A vftable Ember made (a copy of a mementoable class's, GUESTS) with the offset of its IMementoable subobject, so the
+// memento walkers treat its objects as the class it copies. DllMain only: the table is read once, at the first walk.
+void AddMementoable(uintptr_t vftable, size_t offset);
 
 // A fighter's (Chara::Detail::Actor) memento ends in its components' mementos, one after the other; the memento's
 // dwords 1790..1795 (bytes 0x1BF8..0x1C0F) hold where each one starts. The construct (Steam vf1_o84 0x8D4060,

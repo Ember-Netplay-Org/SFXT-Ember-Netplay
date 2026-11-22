@@ -2,6 +2,8 @@
 
 #include <cstdint>
 
+#include "GuestSites.hxx"
+
 // Addresses the native online flow needs, per SFTK.exe build (BUILD_PLAN §3 SC1). A table keyed by Build::name, so
 // System.cxx's positional Build table stays as it is; SC2 reads it, and RX2's corrections land here. VAs at the
 // preferred base 0x400000 (Rebase them). No Windows or game includes: the unit tests read it as plain data.
@@ -96,6 +98,21 @@ struct OnlineBuild {
 	// events 1 and 4-6, 11/12's partner lines) the local human's only (player type == 0); patched to `shr eax, 1` (D1 E8),
 	// type 0 or 1, every human, so both machines of an online battle pick the same lines.
 	uintptr_t voiceHumanTest;
+	// The spectator round-2 fix (TEST_PLAN §1.1, ADDRESSES.md `spect.fix`): in Input::Director's round reset, the
+	// `jz short +5` (74 05) that XLLN's quick patch makes `jmp short +5` (EB 05), so a spectator's director restarts its
+	// input frames at each round as the players' do. fc1d9604 has it in the file; the Complete PC Fix's unpacked
+	// 13d70093 gets it in memory (Instance.cxx), so every Community game runs the bytes the e2e runs ran. 0 = left as
+	// the build has it (Steam).
+	uintptr_t spectatorRoundJump;
+	// The console colour customs (COLOURS, Colours.hxx; ADDRESSES.md "COLOURS"): the Customize palette's builder (cdecl
+	// count*, rgba float[64][4], kind int32[64], extra4 float[64][4], extra3 float[64][3]; its one caller, 0x801281 in the
+	// boot step 0x801240, passes the globals), the DLC colour table (40 rows {item, colour id, offer, title} of 16 bytes)
+	// and, in the DLC manager's table fill, the imm8 of that table's loop bound (40) and the four imm32s that address the
+	// rows' fields (+0 item, +4 colour id, +8 offer, +0xC title). 0 = not ported (Steam): no console colours.
+	uintptr_t colourPalette, colourTable, colourTableBound, colourItemRef, colourIdRef, colourOfferRef, colourTitleRef;
+	// The PS3/Vita guest characters (GUESTS, Guests.hxx; GuestSites.hxx has the fields). Null = not ported (Steam):
+	// the guests stay as the build has them.
+	const guests::Sites* guests;
 };
 
 // The row for a Build::name, or null for a build without one (then the sidecar patches nothing for online play).

@@ -2,24 +2,15 @@
 # check, and crashpad's handler and WER module beside the sidecar, where Reports.cxx looks for them (the build folder
 # runs like the package: the crash self-tests use it).
 
-# The commit, for every report's tags: read at configure time (scripts/build.ps1 configures each build).
+# The commit, for every report's tags: read on every build (cmake/BuildInfo.cmake, rewritten only when it changed), and
+# once at configure so the file is there before the first build.
 find_package(Git QUIET)
-set(SFXT_EMBER_COMMIT "unknown")
-set(SFXT_DIRTY "")
-if(GIT_EXECUTABLE)
-    execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${SFXT_ROOT}" rev-parse --short=12 HEAD
-        OUTPUT_VARIABLE SFXT_COMMIT OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET RESULT_VARIABLE SFXT_COMMIT_RESULT)
-    if(SFXT_COMMIT_RESULT EQUAL 0 AND SFXT_COMMIT)
-        set(SFXT_EMBER_COMMIT "${SFXT_COMMIT}")
-    endif()
-    execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${SFXT_ROOT}" status --porcelain --untracked-files=no
-        OUTPUT_VARIABLE SFXT_DIRTY OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
-endif()
-if(SFXT_DIRTY)
-    string(APPEND SFXT_EMBER_COMMIT "-dirty")
-endif()
-file(WRITE "${SFXT_GENERATED}/BuildInfo.hxx.in" "#pragma once\n#define SFXT_EMBER_COMMIT \"@SFXT_EMBER_COMMIT@\"\n")
-configure_file("${SFXT_GENERATED}/BuildInfo.hxx.in" "${SFXT_GENERATED}/BuildInfo.hxx" @ONLY)
+set(SFXT_BUILD_INFO_ARGS -DGIT_EXECUTABLE=${GIT_EXECUTABLE} -DSFXT_ROOT=${SFXT_ROOT} -DOUT=${SFXT_GENERATED}/BuildInfo.hxx
+    -P "${SFXT_ROOT}/cmake/BuildInfo.cmake")
+execute_process(COMMAND "${CMAKE_COMMAND}" ${SFXT_BUILD_INFO_ARGS})
+add_custom_target(SfxtBuildInfo COMMAND "${CMAKE_COMMAND}" ${SFXT_BUILD_INFO_ARGS}
+    BYPRODUCTS "${SFXT_GENERATED}/BuildInfo.hxx" COMMENT "BuildInfo.hxx: the commit" VERBATIM)
+add_dependencies(SfxtSidecar SfxtBuildInfo)
 
 # xlive's misuse check (src/xlive/core/Crash.cxx); CrashDump.hxx is header-only (the launcher and the sidecar include it).
 target_sources(sfxt_xlive_core PRIVATE "${SFXT_XLIVE_DIR}/core/Crash.cxx")

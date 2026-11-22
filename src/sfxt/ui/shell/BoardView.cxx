@@ -97,15 +97,21 @@ std::vector<Banner> BannersOf(const room::State* s, int self, const native::Inpu
 	std::vector<Banner> out;
 	if (!facts.closed.empty()) out.push_back({BlockerKind::Closed, "The room is over: " + facts.closed + ".", Tone::Error});
 	if (in.blocked == firststart::kNoSave) out.push_back({BlockerKind::NoSave, in.blocked, Tone::Pending});
+	else if (!in.dataUpdate.empty() && in.blocked == native::DataBlock(in.dataUpdate)) out.push_back({BlockerKind::GameData, in.blocked, Tone::Error});
 	else if (!in.blocked.empty()) out.push_back({BlockerKind::Expired, in.blocked, Tone::Error});
 	if (!in.warning.empty()) out.push_back({BlockerKind::Warning, in.warning, Tone::Pending});
 	if (s)
 		for (const room::Member& m : s->members)
 			if (!m.compatible)
 				out.push_back({BlockerKind::Fingerprint,
-				               m.name + " is on different game data: they can neither play nor watch until their game matches the host's.",
+				               m.id == self ? "Your game data differs from the host's, so you can neither play nor watch: " +
+				                                  native::DataAdvice(in.dataTarget, in.dataUpdate) + "."
+				                            : m.name + " is on different game data: they can neither play nor watch until their game matches the "
+				                                       "host's (everyone needs " +
+				                                  (in.dataTarget.empty() ? std::string("the same game data") : in.dataTarget) + " and the same Ember).",
 				               Tone::Error});
-	const bool bridgeFailed = in.netFault == NetFault::NoBridge || in.netFault == NetFault::OldBridge || in.netFault == NetFault::BridgePortBusy;
+	const bool bridgeFailed = in.netFault == NetFault::NoBridge || in.netFault == NetFault::OldBridge || in.netFault == NetFault::BridgePortBusy ||
+	                          in.netFault == NetFault::BridgeStopped;
 	const bool reached = s && (self != room::kHostId || s->members.size() > 1);
 	if (!in.seated && in.members.empty() && (reached || bridgeFailed)) {
 		std::string text = "The connection to the room is gone: Ember's bridge stopped.";
@@ -225,7 +231,10 @@ std::string RotationWord(room::Rotation rotation) {
 
 std::string TimerWord(int timer) { return timer == 0 ? "No limit" : std::to_string(timer); }
 
-std::vector<RoomCard> BuildRoomCards(const std::vector<ui::ListedRoom>& rooms, const std::string& version) {
+std::vector<RoomCard> BuildRoomCards(const std::vector<ui::ListedRoom>& rooms, const std::string& version, const std::string& dataAdvice) {
+	// A room version is "<protocol>-<data hash>" (Room.cxx Version): the same protocol with another hash is the same
+	// room code on other game data (B169), which no Ember update fixes.
+	const auto protocol = [](const std::string& v) { return v.substr(0, v.find('-')); };
 	std::vector<RoomCard> out;
 	for (const ui::ListedRoom& r : rooms) {
 		RoomCard card;
@@ -236,7 +245,10 @@ std::vector<RoomCard> BuildRoomCards(const std::vector<ui::ListedRoom>& rooms, c
 		card.capacity = (std::max)(r.capacity, 1);
 		card.full = card.players >= card.capacity;
 		card.joinable = r.version == version;
-		if (!card.joinable) card.lockNote = "The host runs room version " + r.version + ", this game " + version + ": update both to the same SFxT Ember.";
+		const bool otherData = r.version.find('-') != std::string::npos && protocol(r.version) == protocol(version);
+		if (!card.joinable)
+			card.lockNote = otherData ? dataAdvice + "."
+			                          : "The host runs room version " + r.version + ", this game " + version + ": update both to the same SFxT Ember.";
 		out.push_back(std::move(card));
 	}
 	return out;
@@ -254,6 +266,9 @@ JoinLine JoinStatus(const native::Inputs& in, const std::string& closedWhy) {
 	// The service's own words, as the sidecar has them (anything said after them included).
 	case NetFault::CodeBusy:
 	case NetFault::CodeUnreachable: return {Capitalised(in.netStatus) + ".", Tone::Error};
+	case NetFault::HostUnreachable: return {Capitalised(native::NetFaultWords(NetFault::HostUnreachable)) + ".", Tone::Error};
+	case NetFault::BridgeStopped:
+		return {"Ember's netplay bridge stopped before it reached the room (sfxt.log has its lines). Try again.", Tone::Error};
 	case NetFault::None: break;
 	}
 	if (!closedWhy.empty()) return {Capitalised(closedWhy) + ".", Tone::Error};

@@ -611,7 +611,7 @@ Case 'plans: testpc-4 runs four games and the hub on the test PC, each game in i
     $p = Resolve-E2ePlan -Matrix $m -Scenario 'testpc-4' -Cell 'hub-seats' -OutDir 'X:\e2e' -Stamp 's'
     Assert (@($p.instances | Where-Object { $_.machine -eq 'testpc' -and $_.remote }).Count -eq 4) 'four games on the test PC'
     Assert (($p.instances | ForEach-Object { $_.remote.gameDir }) -join '|' -eq 'E:\GAMES\sfxt-bin\inst0|E:\GAMES\sfxt-bin\inst1|E:\GAMES\sfxt-bin\inst2|E:\GAMES\sfxt-bin\inst3') 'a game copy each'
-    Assert ($p.instances[3].remote.gameSource -like 'F:\*Rollback ALPHA*') 'copies of the Fix v1.1 full install'
+    Assert ($p.instances[3].remote.gameSource -like 'F:\*PC Fix v1.2*') 'copies of the Complete PC Fix v1.2 install'
     Assert (($p.instances[3].remote.tile -join ',') -eq '1280,720,1280,720' -and ($p.instances[1].remote.tile -join ',') -eq '1280,0,1280,720') 'tiles 2x2'
     Assert ($p.instances[2].env.SFXT_ROOM -eq 'hub' -and $p.instances[2].env.SFXT_SEAT -eq '2' -and -not $p.instances[2].env.Contains('SFXT_ONLINE_ROLLBACK')) 'hub seat, no rollback switch (always on)'
     Assert (-not $p.instances[1].env.Contains('SFXT_IMPAIR')) 'the hub impairs, not the games'

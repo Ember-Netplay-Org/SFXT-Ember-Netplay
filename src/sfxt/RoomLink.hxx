@@ -30,6 +30,9 @@ namespace sfxt::roomlink {
 bool OnLine(int from, const std::string& line);
 // The bridge's members into the room, the room's lines out, its matches into the battle glue.
 void Pump();
+// This machine left its room outside the room's own Leave (the F9 window's test match takes the bridge over): the room
+// side ends now, logged as `room: this machine left: <why>`, not later as "the host left". The caller runs the bridge.
+void LeftHere(const char* why);
 // How this machine's battle of `match` ended (the glue below calls it; a fighter's report is the room's).
 void Report(std::uint32_t match, room::Outcome outcome, const std::string& why = {});
 // FLOW is taking this machine through the game's menus for its room: Ember's screens should cover them. Not the lobby

@@ -6,11 +6,13 @@
 // for the ones below.
 #include "Api.hxx"
 #include "Content.hxx"
+#include "FindUsers.hxx"
 #include "Overlapped.hxx"
 #include "Session.hxx"
 
 #include <algorithm>
 #include <cstring>
+#include <ctime>
 #include <cwchar>
 #include <iterator>
 #include <string>
@@ -125,14 +127,27 @@ DWORD XUserSetProperty(DWORD dwUserIndex, DWORD dwPropertyId, DWORD cbValue, con
 DWORD XUserFindUsers(XUID xuidIssuer, DWORD dwNumFindUsers, const FIND_USER_INFO* pFindUsers, DWORD cbResults,
 	FIND_USERS_RESPONSE* pResults, PXOVERLAPPED pXOverlapped) {
 	(void)xuidIssuer;
-	(void)pFindUsers;
-	(void)cbResults;
-	(void)pResults;
-	(void)pXOverlapped;
-	// Ranking names (Steam 0x7A8320): no LIVE directory to ask. Ember's export pops all 7 arguments, unlike the compat
-	// one.
-	if (SessionModule* m = CurrentSessions()) m->log().Printf("XUserFindUsers count %u -> %u", dwNumFindUsers, kErrorFunctionFailed);
-	return kErrorFunctionFailed;
+	// The game's gamertag cache (replay names: Battle Log, My Collection, gamertag search): this PC's own name, then the
+	// room's members (those who left included), then the name book (NameBook.hxx). Ember's export pops all 7 arguments,
+	// unlike the compat one.
+	SessionModule* m = CurrentSessions();
+	if (!m) return CompleteOverlapped(pXOverlapped, kErrorNotInitialised);
+	Context& context = m->context();
+	const std::string self = context.Name();
+	m->names().Note(context.id.xuid, self, static_cast<int64_t>(time(nullptr)));
+	const auto nameOf = [&](uint64_t xuid) -> std::optional<std::string> {
+		if (xuid == context.id.xuid) return self;
+		if (auto name = context.members.NameOf(xuid)) return name;
+		return m->names().Find(xuid);
+	};
+	const auto xuidOf = [&](const std::string& name) -> std::optional<uint64_t> {
+		if (_stricmp(name.c_str(), self.c_str()) == 0) return context.id.xuid;
+		return m->names().FindByName(name);
+	};
+	const DWORD win32 = AnswerFindUsers(dwNumFindUsers, pFindUsers, cbResults, pResults, nameOf, xuidOf);
+	const DWORD ret = CompleteOverlapped(pXOverlapped, win32);
+	m->log().Printf("XUserFindUsers count %u -> found %u, %u", dwNumFindUsers, win32 == ERROR_SUCCESS ? pResults->dwResults : 0, ret);
+	return ret;
 }
 
 DWORD XUserEstimateRankForRating(DWORD dwNumRatingLookups, const XUSER_RANK_REQUEST* pRatingLookups, DWORD cbResults,

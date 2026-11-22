@@ -108,11 +108,12 @@ bool ReadPlayer(const Json& j, net::PlayerPreferences& p, std::string& why) {
 
 } // namespace
 
-bool Saved::operator==(const Saved& o) const { return lastRoom == o.lastRoom && ToJson(*this) == ToJson(o); }
+bool Saved::operator==(const Saved& o) const { return lastRoom == o.lastRoom && hostedRooms == o.hostedRooms && ToJson(*this) == ToJson(o); }
 
 Json ToJson(const Saved& saved) {
 	Json j{{"version", kVersion}, {"player", PlayerJson(saved.preferences)}};
 	if (!saved.lastRoom.empty()) j["lastRoom"] = saved.lastRoom;
+	if (!saved.hostedRooms.empty()) j["hostedRooms"] = saved.hostedRooms;
 	return j;
 }
 
@@ -130,6 +131,16 @@ std::optional<Saved> FromJson(const Json& document, const Saved& defaults, std::
 	if (const auto room = document.find("lastRoom"); room != document.end()) {
 		if (!room->is_string() || room->get<std::string>().size() > kMaxRoomCode) { why = "lastRoom is not a room code"; return std::nullopt; }
 		out.lastRoom = room->get<std::string>();
+	}
+	// Advisory (Join's warning only): what is not a room code is skipped and said in `why`, never the file refused.
+	if (const auto hosted = document.find("hostedRooms"); hosted != document.end()) {
+		std::size_t skipped = 0;
+		if (!hosted->is_array()) why = "hostedRooms ignored: not a list";
+		else
+			for (const Json& c : *hosted)
+				if (c.is_string() && c.get<std::string>().size() <= kMaxRoomCode) out.hostedRooms.push_back(c.get<std::string>());
+				else ++skipped;
+		if (skipped) why = "hostedRooms ignored: " + std::to_string(skipped) + " of " + std::to_string(hosted->size()) + " not room codes";
 	}
 	return out;
 }

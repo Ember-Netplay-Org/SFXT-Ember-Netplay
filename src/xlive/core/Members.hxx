@@ -82,6 +82,8 @@ public:
 	// The member with this XNADDR: the one up, else the latest that left (a rejoin keeps its XNADDR).
 	std::optional<MemberRecord> ByXnAddr(const XNADDR& xnaddr) const;
 	MemberState StateOf(IN_ADDR ina) const;
+	// The name of the latest member this room view has had with this XUID, up or left (XUserFindUsers).
+	std::optional<std::string> NameOf(uint64_t xuid) const;
 	// The members that are up, self included, by seat.
 	std::vector<MemberRecord> Up() const;
 

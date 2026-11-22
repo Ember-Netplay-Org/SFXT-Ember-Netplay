@@ -112,15 +112,33 @@ public:
 		progress_ = std::move(progress);
 		problem_ = std::move(problem);
 	}
+	// B2: this game's fingerprint parts (Room.cxx RoomFingerprint: the game data, the voice language, the sim class),
+	// which the note for a member on other game data names (TakeNotes: `room: seat <s> (<name>) refused: ...`).
+	void SetFingerprintParts(std::string parts) { fingerprintParts_ = std::move(parts); }
 	// Problem reports' texts since the last call (the lobby wait's), for the sidecar's Bugsink report.
 	std::vector<std::string> TakeProblems() { return std::exchange(problems_, {}); }
 
 	// The player's settings as the shell last saved them (Settings, the room board's layout, the room's delay row).
 	const sf4e::netplay::PlayerPreferences& Preferences() const { return preferences_; }
-	void SetPreferences(const sf4e::netplay::PlayerPreferences& preferences) { preferences_ = preferences; }
+	void SetPreferences(const sf4e::netplay::PlayerPreferences& preferences) { preferences_ = preferences; PinName(); }
+	// SFXT_NAME (xlive signs in with it and keeps it, I1): the name everywhere this session, over Settings' (the shell,
+	// the room, the list); room::FixedPlayerName cleans it as xlive does. "" (the default): Settings' name.
+	void SetFixedName(std::string name) { fixedName_ = std::move(name); PinName(); }
+	const std::string& FixedName() const { return fixedName_; }
 	// The last room code joined (Join, a public room), which Join offers again; SetLastRoom is the saved one at start.
+	// B165: forgotten once it is dead: its join found nobody (HostUnreachable), no such code (UnknownCode, NotACode),
+	// or its room closed for this guest (the host left), so Join never offers a code that cannot work.
 	const std::string& LastRoom() const { return lastCode_; }
 	void SetLastRoom(std::string code) { lastCode_ = std::move(code); }
+	// B165: the codes this PC hosted lately (native::Room::Hosted), saved with the settings; Join warns about them.
+	const std::vector<std::string>& HostedRooms() const { return lifecycle_.Hosted(); }
+	void SetHostedRooms(std::vector<std::string> codes) { lifecycle_.SetHosted(std::move(codes)); }
+	// B165: a room picked from the public list could not be joined (its code is dead): RoomLink fetches the list again.
+	// True once per such failure.
+	bool TakeListRefresh() { return std::exchange(listRefresh_, false); }
+	// A join that failed (its bridge gave a fault before the seat) ended itself in Pump: the room is left here, so Back
+	// leaves a clean Join screen; true once, for the sidecar to end the bridge and keep the fault's words.
+	bool TakeFailedJoin() { return std::exchange(failedJoin_, false); }
 	// One more each time the shell changed the settings or the last room, for the sidecar's save (EmberSettings.hxx).
 	std::uint64_t SettingsRevision() const { return settingsRevision_; }
 	// Why the last save failed (empty once one is written): the shell's Settings say they were not saved.
@@ -155,6 +173,10 @@ private:
 	sf4e::ui::ShellView view_;
 	sf4e::netplay::PlayerPreferences preferences_;
 	std::string lastCode_, settingsError_;
+	// B165: the code of the join under way until it is seated or fails (Pump), and whether it came from the public list.
+	std::string joining_;
+	bool joinFromList_ = false, listRefresh_ = false, failedJoin_ = false;
+	void JoinEnded(bool dead);
 	std::uint64_t settingsRevision_ = 0;
 	// Join offers the last room once each time its screen opens (ShellView::pendingJoinLink, not joined by itself).
 	bool joinOffered_ = false;
@@ -191,6 +213,13 @@ private:
 	std::uint32_t hostSince_ = 0;
 	bool settled_ = false;
 	std::vector<std::string> notes_;
+	// B2: the members a refusal note was said for (by member id), until they leave or the room ends.
+	std::array<bool, room::kMaxMembers> refusalTold_{};
+	std::string fingerprintParts_;
+	void NoteRefusals(const room::State& s);
+	std::string SelfName(const native::Inputs& in) const;
+	std::string fixedName_;
+	void PinName() { if (!fixedName_.empty()) preferences_.displayName = fixedName_; }
 	// SetLobbySeats, SetStatus and the lobby wait (LobbyReady): since when a full, Ready table waits (0 not), its lines.
 	bool lobbyGate_ = false, lobbyWaitTold_ = false;
 	std::array<bool, room::kMaxMembers> inLobby_{};

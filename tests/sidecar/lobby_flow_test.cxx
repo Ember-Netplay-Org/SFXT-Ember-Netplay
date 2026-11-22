@@ -273,6 +273,19 @@ void LobbyScreen() {
 	f.OnFlowRow("EB_Battle", "Transit", "Next", 9500);
 	f.OnFlowRow("OnlineBattle", "Launch", "Init", 9600); // out of the lobby
 	CHECK(!f.OnLobbyScreen());
+	// B171: watchers dropped during the select; the game shows ID_DLG_NOB_0219 and opens its lobby again from Init.
+	Flow thrown = InLobbyAs(Role::Host);
+	thrown.OnFlowRow("EB_Lobby", "Transit", "Next", 5100);
+	thrown.OnFlowRow("EB_CharaSelect", "Transit", "Next", 5200);
+	CHECK(!thrown.OnLobbyScreen());
+	thrown.OnFlowRow("EndlessBattle", "Launch", "Init", 7000);
+	CHECK(thrown.OnLobbyScreen());
+	CHECK_EQ(thrown.LobbyScreenSince(), 7000u);
+	CHECK(thrown.stage() == Stage::InLobby);
+	thrown.OnFlowRow("EndlessBattle", "Launch", "Init", 7500); // asked again while on it: the same since
+	CHECK_EQ(thrown.LobbyScreenSince(), 7000u);
+	thrown.OnFlowRow("EB_Lobby", "Transit", "Next", 8000);     // the next select: off it again
+	CHECK(!thrown.OnLobbyScreen());
 	Flow host = InLobbyAs(Role::Host);
 	CHECK(host.OnLobbyScreen());
 	host.OnFlowRow("EndlessBattle", "Transit", "Prev", 6000);
@@ -303,6 +316,14 @@ void MainMenuPadStages() {
 	CHECK_EQ(kDown, uint32_t{0x2});
 	CHECK_EQ(sfxt::menupad::kDpad & kDown, kDown);
 	CHECK_EQ(sfxt::menupad::kDpad & kConfirm, 0u);
+	// A message box's buttons for those bits, as its pad poll (C 0x9DFBC0) presses them: Confirm is button 2.
+	using sfxt::menupad::BoxButton;
+	CHECK_EQ(BoxButton(sfxt::menupad::kUp), 0);
+	CHECK_EQ(BoxButton(kDown), 1);
+	CHECK_EQ(BoxButton(kConfirm), 2);
+	CHECK_EQ(BoxButton(sfxt::menupad::kBack), 3);
+	CHECK_EQ(BoxButton(0x4), -1);
+	CHECK_EQ(BoxButton(0x4000), -1);
 }
 
 void Budgets() {

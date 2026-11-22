@@ -105,7 +105,7 @@ Hex-Rays is from `lobby\fix_ob.txt` (LOBBY_HOOKS' range dump of the same build).
 | `lobbyModel` | 0x42A400 | the lobby model from the event: thiscall LobbyEvent (`add ecx, 8F0h`, a weak_ptr), the out shared_ptr pushed; `retn 4`; the caller releases the out (0x412D90) | A, D | `lea eax, [ebp-1Ch]; push eax; add ecx, 8F0h; call 0x49B1B0` (lock); Form Team calls it with `ecx = listener - 0x84` (0xAA9016) |
 | `requeue` | 0xADCB70 | that player to the back of the queue: usercall edi = the model, &id pushed; `retn 4`; sends ch05 msg 7 (0xB59A60) to all (flags 7), handled by 0xADC3D0 (`sub_415560(this+508)`, listener slot 13) | D, A, X | the Ready countdown 0xAA89D7 (`push ebx; mov edi, eax; call`) and the battle's loser 0xA9A85C (`mov edi, [eax+360h]; push esi; call`) |
 | `formTeam` | 0xAA8F30 | the lobby menu's Form Team: LobbyEvent IListener (vftable 0xE0F9F8) slot 10, thiscall listener (LobbyEvent+0x84), the partner's id; `retn 4`; returns 1 when sent | D, A, R | refuses unless the asker is in the matchup (+0x8E0) with its side alone, the target is not in it, and the target's record has no partner, is not busy and is in the lobby (`v10[1] != -1 \|\| v10[4] \|\| v10[3] != 1`); then `ADD510(model, &own, &target)` (ch05 msg 8 to the host, flags 0), NOB_0207 (1028) with its handle at +0x2C (LobbyEvent+0xB0), the target at +0x34 (LobbyEvent+0xB8), task 0xAA7FD0 (its cancel) |
-| `messageBoxPress` | 0x9DDA90 | a message box button: stdcall(window, button); `retn 8` | D, A | the box's pad poll (MessageBoxWindow vf5 0x9DFBC0, state +0x48 == 3) calls it with 0, 1, 2, 3 for the pad bits 1, 2, 0x40, 0x80: Confirm is 2 (`if (sub_B8EE80(64, -16)) sub_9DDA90(this, 2)`; `push 0; push edi; call` at 0x9DFC0F) |
+| `messageBoxPress` | 0x9DDA90 | a message box button: stdcall(window, button); `retn 8` | D, A | the box's pad poll (MessageBoxWindow vf5 0x9DFBC0, state +0x48 == 3) calls it with 0, 1, 2, 3 for the pad bits 1, 2, 0x40, 0x80: Confirm is 2 (`if (sub_B8EE80(64, -16)) sub_9DDA90(this, 2)`; `push 0; push edi; call` at 0x9DFC0F). The box's pad is +0x5C (0x9E03A0's fourth argument): for -1 (NRC_0105, Battle Log's "save to My Collection?") the poll reads every input device's own state (0xB8EE80 -> 0x7A5AA0) and no pad entry, so an SFXT_PRESS test press reaches it only through this call (`PressAnyPadBox`; dump of the 80751455 F8 run: box state 3, pad -1, input level 0xFFFFFFF0, no lock) |
 | `messageBoxVftable` | 0xE1E3F4 | MessageBoxWindow | R | `??_7MessageBoxWindow@SFTK@XG@@6B@`, slot 5 = 0x9DFBC0 |
 | `messageBoxDecide` (2V2-FIX) | 0x9DF830 | the box's close once a button decided it: stdcall(window); `retn 4` (A: two `retn 4`) | D, A, X | the button handler (vftable slot 14, 0x9DF930) on the UI's choice (event type 5, the element id at +0xC): `id 7 -> [window+54h] = 0`, any other `-> 1` (0x9DFA5D..0x9DFA80), then `push edx; call 0x9DF830` (0x9DFAA1); slot 16 0x9DFAD0 (the other close) sets +0x54 = 1 and calls it too. In state 3 it starts the close (`+0x48 = 4`); slot 10 0x9DF800 (state 5) copies `+0x50 = +0x54`, the result the waiters read |
 
@@ -174,6 +174,28 @@ patches no game code; these rows are what it rests on.
 | 0xAA5690 | StageSelectEvent task: holds while a record's phase is 2..4; then 0xAA5240 (host StartLoad) | D | `if (v6 < 5 && (unsigned int)v6 > 1) return result;` |
 | 0xAAF670 / 0xAAFCF0 | NOB_0400/0401/0402 by which slot's state (`event+0x88 -> +0x50 + 4*slot`, 9 decided) lags | D | `v15 = "ID_DLG_NOB_0400"; v16 = "ID_DLG_NOB_0401"; v17 = "ID_DLG_NOB_0402";` |
 | 0xADD2E0 | the local player's phase: usercall edi = model, the phase pushed; sets its record +0xC and sends it (0xADCC80) | D | `if (*v5 == *v7) ...; v7[3] = a2; return sub_ADCC80(v5, a2);` |
+
+## COLOURS: the console colour customs (2026-11-21, static, nothing run)
+
+Builds: **Community 13d70093 (the Complete PC Fix v1.1 and v1.2 as unpacked) and fc1d9604 (C)**, the same bytes at
+every site below (both exes read directly; the XLLN quick patch's two bytes are elsewhere). Database: the private copy
+`F:\sfxt-re\tmp\colours\colours-fix11.i64` (dumps `out\sftk\f_00620b0b.c`, `f_00622c00.c`, `sites.txt`, `pal.txt`);
+research `sfxt-colours-2026-11-21`. `OnlineBuild` fields `colourPalette` .. `colourTitleRef`; Steam 0 (its palette
+0x62100D and table 0xF44A58 are pattern matches only, and offers 0x0ECF0085-88 have no Steam DLC). Ver as in "HOOKS".
+
+| C | What | Ver | Excerpt / how |
+|---|---|---|---|
+| 0x620B0B | the Customize palette's builder (cdecl count*, rgba float[64][4], kind int32[64], extra4 float[64][4], extra3 float[64][3]); 64 entries through 0x620A11, of which 10-13, 22-25, 34-37 and 54-57 are all zero; first bytes `55 8B EC 8B 45 08` | D, B | `sub_620A11(0.0, 0.0, 0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0);` x16 |
+| 0x620A11 | adds one entry: rgba at arg2 + 16i; mode 1 kind 0 + extra4, mode 2 kind 1 + extra3, mode 0 leaves kind -1 | D | `else if ( a5 == 2 ) { *(...)sub_5011D0(dword_FBEA24, ...) = 1;` |
+| 0x801281 | the builder's one caller, in 0x801240 (one caller 0x40294F, boot; memset of kind to 0xFF first, then the builder once) | D, B (`E8 85 F8 E1 FF`) | `sub_620B0B(&dword_FC0310, dword_FC0A20, dword_FC0E20, dword_FC0620, &qword_FC0318)` |
+| 0xF3EA58 | the DLC colour table: 40 rows {item, colour id, offer low, title 0x43430FA5}, ten packs of four (items 0x70-0x76, 0x7B-0x7D) | B | row 0 `{0x70, 4, 0x0ECF0001, 0x43430FA5}`; row 40 is another table's (`0x12C`) |
+| 0x622D5F | imm8 of the fill's loop bound in 0x622C00 (callers 0x7E2E9D, 0x7E4338: the DLC manager's construction) | D, B (`83 BD A0 FE FF FF 28`) | `for ( j = 0; j < 0x28; ++j )` |
+| 0x622D7B / 0x622DA8 / 0x622DB4 / 0x622DC9 | imm32s of the rows' colour id (+4), offer (+8), title (+0xC) and item (+0); the only references to the table in the exe | D, B (`66 8B 80` / `8B 88` / `8B 80` / `8B 80` then the address) | `v18 = word_F3EA5C[8 * j]; v9 = dword_F3EA60[4 * j]; ...` |
+
+Ember (ConsoleColours.cxx) copies the 40 rows into its own 56-row table, adds items 0x77 (ids 12-15, offer 0x0ECF0085),
+0x78 (24-27, 0x86), 0x79 (36-39, 0x87) and 0x7E (56-59, 0x88), points the four imm32s at it and raises the bound to 56;
+it hooks 0x620B0B and fills the 16 blank entries (palette index = colour id - 2) after the game's builder has run. Both
+are in at DllMain, before the exe's entry point runs 0x801240 or builds the DLC manager.
 
 ## U4: the computer rank (encoding, storage, pre-seed)
 

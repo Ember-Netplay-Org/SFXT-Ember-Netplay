@@ -100,6 +100,8 @@ struct RosterEntry { std::string code, name; };
 // SFxT's 50 PC fighters by the game's table codes (the strings next to its
 // character table 0x1346F70). The game's own table replaces it at runtime later.
 const std::vector<RosterEntry>& DefaultRoster();
+// DefaultRoster with the guests of `guests` (a guests::Guest mask, those the sidecar made playable) at the end.
+const std::vector<RosterEntry>& RosterWith(std::uint8_t guests);
 // Ember's V2 look in SFxT's red; once, before the first frame.
 void UseLook();
 
