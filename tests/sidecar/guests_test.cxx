@@ -350,6 +350,65 @@ void PosesArePerFighter() {
 	CHECK(store.Last() == nullptr);
 }
 
+// A fake VirtualQuery over two regions of a buffer, counting its calls.
+uint8_t g_memory[0x3000];
+int g_queriesMade;
+bool FakeQuery(const void* at, const void** begin, const void** end) {
+	++g_queriesMade;
+	const uint8_t* a = static_cast<const uint8_t*>(at);
+	if (a >= g_memory && a < g_memory + 0x1000) return *begin = g_memory, *end = g_memory + 0x1000, true;
+	if (a >= g_memory + 0x2000 && a < g_memory + 0x3000) return *begin = g_memory + 0x2000, *end = g_memory + 0x3000, true;
+	return false; // the gap is not readable
+}
+
+void ChecksQueryOncePerRegion() {
+	ReadableRanges ranges;
+	g_queriesMade = 0;
+	// A Pac-Man battle's worth of bone checks in one region: one query.
+	for (int frame = 0; frame < 600; ++frame)
+		for (int bone = 0; bone < 46; ++bone) CHECK(CachedReadable(ranges, g_memory + 0x100 + 16 * bone, 64, FakeQuery));
+	CHECK_EQ(g_queriesMade, 1);
+	CHECK(CachedReadable(ranges, g_memory + 0x2100, 8, FakeQuery));
+	CHECK_EQ(g_queriesMade, 2);
+	CHECK(CachedReadable(ranges, g_memory + 0x2200, 8, FakeQuery));
+	CHECK_EQ(g_queriesMade, 2);
+	// Bytes past a region's end, the gap and null are never readable; the gap is asked each time (never cached).
+	CHECK(!CachedReadable(ranges, g_memory + 0xFF0, 64, FakeQuery));
+	CHECK(!CachedReadable(ranges, g_memory + 0x1800, 4, FakeQuery));
+	CHECK(!CachedReadable(ranges, g_memory + 0x1800, 4, FakeQuery));
+	CHECK(!CachedReadable(ranges, nullptr, 4, FakeQuery));
+	CHECK(ranges.Covers(g_memory + 0xFC0, 64));
+	CHECK(!ranges.Covers(g_memory + 0xFC1, 64));
+	// A new battle forgets the regions.
+	ranges.Clear();
+	CHECK(!ranges.Covers(g_memory + 0x100, 4));
+	// Full: the oldest region goes, the cache stays bounded.
+	static uint8_t many[ReadableRanges::kRanges + 4][16];
+	for (auto& m : many) ranges.Add(m, m + 16);
+	CHECK(ranges.Covers(many[ReadableRanges::kRanges + 3], 16));
+	CHECK(!ranges.Covers(many[0], 16));
+}
+
+void VerdictsArePerPointer() {
+	Verdicts v;
+	int motion, other, skeleton;
+	bool verdict = true;
+	CHECK(!v.Find(&motion, verdict));
+	v.Set(&motion, true);
+	v.Set(&other, false);
+	CHECK(v.Find(&motion, verdict) && verdict);
+	CHECK(v.Find(&other, verdict) && !verdict);
+	CHECK(!v.Find(&skeleton, verdict));
+	CHECK(!v.Find(nullptr, verdict));
+	v.Set(&other, true);
+	CHECK(v.Find(&other, verdict) && verdict);
+	v.Clear();
+	CHECK(!v.Find(&motion, verdict));
+	int keys[Verdicts::kSlots + 3];
+	for (int& k : keys) v.Set(&k, true);
+	CHECK(v.Find(&keys[Verdicts::kSlots + 2], verdict));
+}
+
 void AliasesAreTheOgresThenPacMan() {
 	static uint8_t list[kAliases][kAliasEntry];
 	BuildAliases(list);
@@ -441,6 +500,8 @@ int main() {
 	PosesArePerFighter();
 	AliasesAreTheOgresThenPacMan();
 	StoryTeamsAddTheTwo();
+	ChecksQueryOncePerRegion();
+	VerdictsArePerPointer();
 	PresentationSites();
 	GuestsHaveOneCostume();
 	ColeGlowScales();

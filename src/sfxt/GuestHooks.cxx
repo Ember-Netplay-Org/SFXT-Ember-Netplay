@@ -162,17 +162,20 @@ __declspec(naked) void MenuGunStub() {
 PoseStore g_poses;
 SRWLOCK g_posesLock = SRWLOCK_INIT;
 uintptr_t g_poseBlend, g_bonesBack;
-const void* g_pacManSkeleton; // the last skeleton whose names were checked as Pac-Man's
+// The checks' per-battle caches (Guests.hxx ReadableRanges, Verdicts), under one lock, emptied by BattleReset: the
+// regions found readable, which motions are Pac-Man's, which skeletons are.
+SRWLOCK g_cacheLock = SRWLOCK_INIT;
+ReadableRanges g_readable;
+Verdicts g_pacManMotions, g_pacManSkeletons;
 
-// What the checks cost this battle (review F-guests-3, measured before anything is cached): VirtualQuery calls and
-// the time in them, logged once per battle by LogBoneCost.
+// What the checks cost this battle (review F-guests-3): VirtualQuery calls and the time in them, logged once per
+// battle by LogBoneCost.
 std::atomic<uint32_t> g_queries;
 std::atomic<uint64_t> g_queryTicks;
 
-// The module's checks: committed, readable, n bytes inside the region.
-bool Readable(const void* at, size_t n) {
+// The module's check: committed, readable, not a guard page.
+bool QueryRegion(const void* at, const void** begin, const void** end) {
 	MEMORY_BASIC_INFORMATION info;
-	if (!at) return false;
 	LARGE_INTEGER t0, t1;
 	QueryPerformanceCounter(&t0);
 	const SIZE_T got = VirtualQuery(at, &info, sizeof info);
@@ -183,7 +186,28 @@ bool Readable(const void* at, size_t n) {
 	    !(info.Protect & (PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE |
 	                      PAGE_EXECUTE_WRITECOPY)))
 		return false;
-	return static_cast<const uint8_t*>(at) + n <= static_cast<const uint8_t*>(info.BaseAddress) + info.RegionSize;
+	*begin = info.BaseAddress;
+	*end = static_cast<const uint8_t*>(info.BaseAddress) + info.RegionSize;
+	return true;
+}
+
+// n bytes at `at` readable: once per region per battle.
+bool Readable(const void* at, size_t n) {
+	AcquireSRWLockExclusive(&g_cacheLock);
+	const bool readable = CachedReadable(g_readable, at, n, QueryRegion);
+	ReleaseSRWLockExclusive(&g_cacheLock);
+	return readable;
+}
+bool Verdict(Verdicts& verdicts, const void* key, bool& verdict) {
+	AcquireSRWLockExclusive(&g_cacheLock);
+	const bool known = verdicts.Find(key, verdict);
+	ReleaseSRWLockExclusive(&g_cacheLock);
+	return known;
+}
+void Keep(Verdicts& verdicts, const void* key, bool verdict) {
+	AcquireSRWLockExclusive(&g_cacheLock);
+	verdicts.Set(key, verdict);
+	ReleaseSRWLockExclusive(&g_cacheLock);
 }
 template <class T> T At(const void* base, size_t offset) {
 	T v;
@@ -197,17 +221,24 @@ const uint8_t* LayerPose(const uint8_t* motion, size_t offset) {
 }
 
 void __cdecl Remember(const uint8_t* motion) {
+	// Another fighter's motion, once found so: nothing to note, no check.
+	bool known;
+	if (Verdict(g_pacManMotions, motion, known) && !known) return;
 	const uint8_t* body = LayerPose(motion, 0x820);
 	const uint8_t* aux = LayerPose(motion, 0x854);
 	bool pacMan = false;
-	if (body && aux && Readable(aux, 0x48) && At<int>(aux, 0x44) == kPacManAuxBones)
-		// One of the motion's 40 pose record pairs has Pac-Man's body pose.
-		for (size_t k = 0; k < 40 && !pacMan; ++k)
-			for (size_t j = 0; j < 2 && !pacMan; ++j) {
-				const auto* pose = At<const uint8_t*>(motion, 52 * k + 20 * j);
-				pacMan = reinterpret_cast<uintptr_t>(pose) >= 0x10000 && !(reinterpret_cast<uintptr_t>(pose) & 3) && Readable(pose, 0x48) &&
-				         At<int>(pose, 0x44) == kPacManBodyBones;
-			}
+	if (body && aux && Readable(aux, 0x48)) {
+		if (At<int>(aux, 0x44) != kPacManAuxBones) Keep(g_pacManMotions, motion, false); // an aux pose of another size
+		else
+			// One of the motion's 40 pose record pairs has Pac-Man's body pose.
+			for (size_t k = 0; k < 40 && !pacMan; ++k)
+				for (size_t j = 0; j < 2 && !pacMan; ++j) {
+					const auto* pose = At<const uint8_t*>(motion, 52 * k + 20 * j);
+					pacMan = reinterpret_cast<uintptr_t>(pose) >= 0x10000 && !(reinterpret_cast<uintptr_t>(pose) & 3) && Readable(pose, 0x48) &&
+					         At<int>(pose, 0x44) == kPacManBodyBones;
+				}
+	}
+	if (pacMan) Keep(g_pacManMotions, motion, true);
 	if (!body) return;
 	AcquireSRWLockExclusive(&g_posesLock);
 	g_poses.Set(body, pacMan ? aux : nullptr);
@@ -239,19 +270,22 @@ bool BoneNamed(const uint8_t* skeleton, int bone, const char* name) {
 void __cdecl FillBone(const uint8_t* model, uint8_t* matrix, const void* body) {
 	static bool keyMissed;
 	do {
-		const auto* resource = At<const uint8_t*>(model, 0x10);
-		if (!Readable(resource, 8)) break;
-		const auto* skeleton = At<const uint8_t*>(resource, 4);
-		if (skeleton != g_pacManSkeleton) {
-			if (!Readable(skeleton, 64) || !BoneNamed(skeleton, kPacManArmBone, "PLArm1") ||
-			    !BoneNamed(skeleton, kPacManWaistBone, "PCM_waist"))
-				break;
-			g_pacManSkeleton = skeleton;
-		}
+		// The bone first (the model is the game's, in use by this copy): a bone the map has no source for, most of a
+		// 238-bone model's, takes the game's zeros with no check at all.
 		const auto* matrices = At<const uint8_t*>(model, 0x20);
 		if (!matrices || matrix < matrices) break;
 		const int source = BoneSource(static_cast<int>((matrix - matrices) >> 6));
 		if (source < 0) break;
+		const auto* resource = At<const uint8_t*>(model, 0x10);
+		if (!Readable(resource, 8)) break;
+		const auto* skeleton = At<const uint8_t*>(resource, 4);
+		bool pacMan;
+		if (!Verdict(g_pacManSkeletons, skeleton, pacMan)) {
+			if (!Readable(skeleton, 64)) break;
+			pacMan = BoneNamed(skeleton, kPacManArmBone, "PLArm1") && BoneNamed(skeleton, kPacManWaistBone, "PCM_waist");
+			Keep(g_pacManSkeletons, skeleton, pacMan); // another 238-bone model's skeleton is not checked again
+		}
+		if (!pacMan) break;
 		AcquireSRWLockShared(&g_posesLock);
 		const auto* aux = static_cast<const uint8_t*>(g_poses.Find(body));
 		if (!aux && (aux = static_cast<const uint8_t*>(g_poses.Last())) && !keyMissed) {
@@ -378,6 +412,11 @@ void BattleReset() {
 	AcquireSRWLockExclusive(&g_posesLock);
 	g_poses.Clear();
 	ReleaseSRWLockExclusive(&g_posesLock);
+	AcquireSRWLockExclusive(&g_cacheLock);
+	g_readable.Clear();
+	g_pacManMotions.Clear();
+	g_pacManSkeletons.Clear();
+	ReleaseSRWLockExclusive(&g_cacheLock);
 }
 
 void Apply(const OnlineBuild& build) {
