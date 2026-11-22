@@ -36,6 +36,7 @@
 #include "FastBoot.hxx"
 #include "Guests.hxx"
 #include "Instance.hxx"
+#include "LobbyCalls.hxx"
 #include "MenuNotices.hxx"
 #include "MenuPad.hxx"
 #include "OnlineLobby.hxx"
@@ -656,7 +657,11 @@ void __stdcall PadUpdateHook(BYTE* manager) {
 	EnterVersusNow(entry);
 	if (pressFrames) {
 		entry[1] |= pressMask;
-		if (pressFrames == 6) entry[2] |= pressMask, entry[4] |= pressMask;
+		if (pressFrames == 6) {
+			entry[2] |= pressMask, entry[4] |= pressMask;
+			// A box that reads every input device and no pad entry (Battle Log's NRC_0105) gets the press as its buttons.
+			if (std::string why; lobby::calls::PressAnyPadBox(pressMask, why)) Log("match: test press %08lx to the shown box (it reads no pad)", pressMask);
+		}
 		--pressFrames;
 	}
 	// One press every 20 frames: enough for each panel to open before the next.
