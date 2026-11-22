@@ -155,7 +155,8 @@ __declspec(naked) void MenuGunStub() {
 // F7, Pac-Man's bones. The motion update's blend call (BlendStub, ebx the motion M) first notes M's aux pose under
 // its body pose (Remember); the bone copy that follows in the same fighter step fills each bone the body pose leaves
 // out from that aux pose (BoneStub -> FillBone). The store holds pointers the game owns for the whole battle and is
-// rewritten for each fighter right before its copy reads it, every frame and every resimulated frame.
+// rewritten for each fighter right before its copy reads it, every frame and every resimulated frame; BattleReset
+// empties it, so no pointer of a battle (freed with it) is read in the next.
 PoseStore g_poses;
 SRWLOCK g_posesLock = SRWLOCK_INIT;
 uintptr_t g_poseBlend, g_bonesBack;
@@ -348,6 +349,12 @@ uint8_t Playable() {
 	return g_playable;
 }
 
+void BattleReset() {
+	AcquireSRWLockExclusive(&g_posesLock);
+	g_poses.Clear();
+	ReleaseSRWLockExclusive(&g_posesLock);
+}
+
 void Apply(const OnlineBuild& build) {
 	if (!build.guests) return Log("sidecar: guests: off (not ported to the %s build)", build.name);
 	if (const char* env = getenv("SFXT_GUESTS"); env && !atoi(env))
@@ -385,7 +392,7 @@ void Apply(const OnlineBuild& build) {
 			Log("sidecar: guests: bones off (SFXT_GUEST_BONES=0: the fingerprint says on-nobones)");
 		} else {
 			g_poseBlend = Rebase(sites.poseBlend);
-			g_bonesBack = Rebase(sites.bonesMissing.va + sites.bonesMissing.size);
+			g_bonesBack = Rebase(sites.bonesMissingDone); // both exits: the branch's own jump, past the found copy
 			// The blend call's target is the blend: checked with the call's bytes.
 			ok &= Install("bones", {HookWrite(sites.bonesBlendCall, base, reinterpret_cast<const void*>(BlendStub), true),
 			                        HookWrite(sites.bonesMissing, base, reinterpret_cast<const void*>(BoneStub))},

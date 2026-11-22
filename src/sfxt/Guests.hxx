@@ -84,8 +84,9 @@ int BoneSource(int modelBone);
 constexpr int kBonePairs = 46;
 // Each fighter's aux pose, keyed by the body pose its bone copy reads (one fighter, one key: a Pac-Man mirror match
 // keeps two). The motion update sets it right before that fighter's bone copy runs, on every frame and resimulated
-// frame, so it never carries anything from one frame to the next that the copy reads: an entry is only read by the
-// copy of the frame that set it. `last` is the module's single pose, for a copy whose key was never set.
+// frame, so an entry is only read by the copy of the frame that set it. `last` is the module's single pose, for a copy
+// whose key was never set: it does outlive a frame, within one battle; Clear (at each battle's reset) empties both,
+// so nothing points into a battle that is gone.
 class PoseStore {
 public:
 	static constexpr size_t kSlots = 8;
@@ -94,6 +95,7 @@ public:
 	// The aux pose for a body pose, or null.
 	const void* Find(const void* body) const;
 	const void* Last() const { return last_; }
+	void Clear() { *this = PoseStore(); }
 
 private:
 	struct Slot {
@@ -147,5 +149,7 @@ bool IsGuest(const char* code);
 void Apply(const OnlineBuild& build);
 // DLL unload (not process exit): every feature's bytes back.
 void Restore();
+// A battle starts (the sidecar's reset of its per-battle state): forgets the last battle's poses.
+void BattleReset();
 
 } // namespace sfxt::guests
