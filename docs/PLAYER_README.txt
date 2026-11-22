@@ -13,8 +13,7 @@ Only v1.2 plays online. Players on v1.1 update the game: get v1.2 from the Commu
 folder of its own and start Ember with that folder (--game, below). The launcher says when it finds v1.1
 ("Complete PC Fix v1.1 found: Ember needs v1.2"); v1.1 still starts for offline play, and rooms refuse it.
 What v1.2 changes: Cole's Pandora effects are as on PS3 and Mega Man's charged shot has its fire-ring effect. The
-extra console colours v1.2 adds come from the fix's own XLiveLessNess module, which Ember does not load: under Ember
-those colours are not available yet.
+16 extra console colours under Customize -> Color are added by Ember itself (on the Complete PC Fix, not on Steam).
 
 Installer: run sfxt-ember-<version>-setup.exe. It installs into its own folder (no administrator needed) and adds
 "SFxT Ember Netplay" to the Start menu. Nothing is put in the game's folder.
