@@ -2,6 +2,7 @@
 // room's fingerprint reads.
 #include <windows.h>
 
+#include <atomic>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -163,10 +164,22 @@ SRWLOCK g_posesLock = SRWLOCK_INIT;
 uintptr_t g_poseBlend, g_bonesBack;
 const void* g_pacManSkeleton; // the last skeleton whose names were checked as Pac-Man's
 
+// What the checks cost this battle (review F-guests-3, measured before anything is cached): VirtualQuery calls and
+// the time in them, logged once per battle by LogBoneCost.
+std::atomic<uint32_t> g_queries;
+std::atomic<uint64_t> g_queryTicks;
+
 // The module's checks: committed, readable, n bytes inside the region.
 bool Readable(const void* at, size_t n) {
 	MEMORY_BASIC_INFORMATION info;
-	if (!at || VirtualQuery(at, &info, sizeof info) != sizeof info || info.State != MEM_COMMIT || (info.Protect & PAGE_GUARD) ||
+	if (!at) return false;
+	LARGE_INTEGER t0, t1;
+	QueryPerformanceCounter(&t0);
+	const SIZE_T got = VirtualQuery(at, &info, sizeof info);
+	QueryPerformanceCounter(&t1);
+	g_queries.fetch_add(1, std::memory_order_relaxed);
+	g_queryTicks.fetch_add(static_cast<uint64_t>(t1.QuadPart - t0.QuadPart), std::memory_order_relaxed);
+	if (got != sizeof info || info.State != MEM_COMMIT || (info.Protect & PAGE_GUARD) ||
 	    !(info.Protect & (PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE |
 	                      PAGE_EXECUTE_WRITECOPY)))
 		return false;
@@ -350,7 +363,18 @@ uint8_t Playable() {
 	return g_playable;
 }
 
+void LogBoneCost() {
+	const uint32_t queries = g_queries.exchange(0);
+	const uint64_t ticks = g_queryTicks.exchange(0);
+	if (!queries) return;
+	LARGE_INTEGER frequency;
+	QueryPerformanceFrequency(&frequency);
+	Log("sidecar: guests: bones: %u queries, %llu us", queries,
+	    static_cast<unsigned long long>(ticks * 1000000 / static_cast<uint64_t>(frequency.QuadPart)));
+}
+
 void BattleReset() {
+	LogBoneCost(); // the battle before, when its result did not log it
 	AcquireSRWLockExclusive(&g_posesLock);
 	g_poses.Clear();
 	ReleaseSRWLockExclusive(&g_posesLock);

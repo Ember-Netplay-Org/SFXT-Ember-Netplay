@@ -2571,6 +2571,7 @@ void StopAtResult(const net::BattleTeardown::Stop& stop) {
 	g_netMode = g_netStalled = false;
 	g_netStatus = "match over";
 	EndNetplaySounds();
+	guests::LogBoneCost();
 	const std::string line = net::FormatLine(g_battleNet.Teardown().DoneLine());
 	EmberNetClient::Get().SendLine(-1, line.c_str());
 	Log("net: online battle %d: result final at frame %u, GGPO stops at frame %u: %s (the outro runs locally)", g_online.number, stop.decided,

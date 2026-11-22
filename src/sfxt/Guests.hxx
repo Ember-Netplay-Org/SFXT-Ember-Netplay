@@ -150,7 +150,11 @@ bool IsGuest(const char* code);
 void Apply(const OnlineBuild& build);
 // DLL unload (not process exit): every feature's bytes back.
 void Restore();
-// A battle starts (the sidecar's reset of its per-battle state): forgets the last battle's poses.
+// A battle starts (the sidecar's reset of its per-battle state): forgets the last battle's poses (and logs the battle
+// before's bone cost if nothing did).
 void BattleReset();
+// Once per battle, at its result: `sidecar: guests: bones: <n> queries, <x> us`, the VirtualQuery calls of Pac-Man's
+// bone checks and the time in them since the last line (nothing when there were none).
+void LogBoneCost();
 
 } // namespace sfxt::guests
