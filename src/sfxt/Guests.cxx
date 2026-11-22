@@ -47,6 +47,19 @@ void UndoAll(const std::vector<Write>& writes) {
 		if (!memcmp(writes[i].at, writes[i].to, writes[i].size)) Put(writes[i].at, writes[i].from, writes[i].size);
 }
 
+void PutBack(std::vector<Feature>& features) {
+	for (size_t i = features.size(); i--;) UndoAll(features[i].writes);
+	features.clear();
+}
+
+bool Withdraw(std::vector<Feature>& features, State& state, uint8_t& playable) {
+	if (state == State::Off) return false;
+	PutBack(features);
+	state = State::Off;
+	playable = 0;
+	return true;
+}
+
 Write ByteWrite(const Site& site, uintptr_t base) {
 	Write w{reinterpret_cast<uint8_t*>(base + (site.va - kImageBase)), site.size, {}, {}};
 	memcpy(w.from, site.orig, site.size);

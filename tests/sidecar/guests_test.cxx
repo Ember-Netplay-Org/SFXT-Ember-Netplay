@@ -503,6 +503,30 @@ void StateNames() {
 
 } // namespace
 
+// F-6: a failed main hook commit withdraws the guests that went in: every feature's bytes back (the last first), off,
+// nothing playable; a second withdraw, or one when Apply left them off, does nothing.
+void WithdrawPutsEveryFeatureBack() {
+	const Sites& s = Community();
+	Image image;
+	const uint8_t mask = 1 << kWHC | 1 << kBLC | 1 << kCMG;
+	std::vector<Feature> features;
+	features.push_back({"select", SiteWrites(s.select, s.selectCount, mask, image.Base())});
+	features.push_back({"codes", CodeWrites(s, mask, image.Base())});
+	for (const Feature& f : features) CHECK(WriteAll(f.writes) == Outcome::On);
+	State state = State::On;
+	uint8_t playable = mask;
+	CHECK(Withdraw(features, state, playable));
+	CHECK(state == State::Off);
+	CHECK_EQ(playable, uint8_t{0});
+	CHECK(features.empty());
+	for (size_t i = 0; i < s.selectCount; ++i) CHECK(!memcmp(image.At(s.select[i].va), s.select[i].orig, s.select[i].size));
+	CHECK_EQ(image.Read(s.codeTable + 4 * 52), image.Rebased(s.unknownCode));
+	CHECK(!Withdraw(features, state, playable)); // off already: nothing to do (and no second log line)
+	State onNoBones = State::OnNoBones;
+	CHECK(Withdraw(features, onNoBones, playable));
+	CHECK(onNoBones == State::Off);
+}
+
 int main() {
 	SiteTableIsSound();
 	GateFilesPickTheGuests();
@@ -524,6 +548,7 @@ int main() {
 	GuestsHaveOneCostume();
 	ColeGlowScales();
 	StateNames();
+	WithdrawPutsEveryFeatureBack();
 	std::puts("SfxtGuests: ok");
 	return 0;
 }

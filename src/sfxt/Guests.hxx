@@ -37,6 +37,13 @@ enum class Outcome {
 Outcome WriteAll(const std::vector<Write>& writes, size_t* bad = nullptr);
 // Puts each write's `from` back where it holds `to` (the last first).
 void UndoAll(const std::vector<Write>& writes);
+// A feature that went in, with its writes, for putting it back.
+struct Feature {
+	const char* name;
+	std::vector<Write> writes;
+};
+// Every feature's bytes back (the last in first), and the list emptied.
+void PutBack(std::vector<Feature>& features);
 
 // A byte site of the table, rebased: its orig and patched bytes at `base + (va - 0x400000)`.
 Write ByteWrite(const Site& site, uintptr_t base);
@@ -191,6 +198,13 @@ bool IsGuest(const char* code);
 void Apply(const OnlineBuild& build);
 // DLL unload (not process exit): every feature's bytes back.
 void Restore();
+// After Apply, something the guests rely on did not go in (the sidecar's main hook commit, whose IntegrityHook lets
+// Mega Man's and Pac-Man's files through): every guest feature is put back and the state is off, so the fingerprint
+// (read later, on the room's thread) says `guests=off` and the peer plays without them. Logs why, once.
+void Withdraw(const char* why);
+// Withdraw's rule on its parts (the tests): nothing when the guests are off already; else every feature back, the state
+// off, nothing playable. True when it withdrew.
+bool Withdraw(std::vector<Feature>& features, State& state, uint8_t& playable);
 // A match starts, in every mode (MatchStart, Sidecar.cxx MatchSeedHook): forgets the poses, the readable regions and
 // the verdicts of the match before, whose objects may be gone. Offline battles have no other reset.
 void ResetCaches();
