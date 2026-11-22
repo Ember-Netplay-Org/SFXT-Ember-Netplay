@@ -317,22 +317,35 @@ const FIRST_RETRY: Duration = Duration::from_secs(20);
 const FIRST_RETRY_MAX: Duration = Duration::from_secs(5 * 60);
 /// A renewal that fails is tried again after this (the record lives TTL_SECS, three RENEWs and a bit).
 const RENEW_RETRY: Duration = Duration::from_secs(2 * 60);
+/// A renewal retry lands at least this long before the record would expire (review F-4, Beta 14).
+const RENEW_MARGIN: Duration = Duration::from_secs(60);
 // A failed renewal is tried again well inside the record's life, so a live room keeps its code.
 const _: () = assert!(RENEW.as_secs() + RENEW_RETRY.as_secs() < TTL_SECS as u64);
+const _: () = assert!(RENEW.as_secs() + RENEW_MARGIN.as_secs() < TTL_SECS as u64);
 
 /// The wait before the next store: RENEW after a success, else `backoff` (doubled for the
 /// time after) or the service's `Retry-After` when that is longer. `first` is where the
-/// back-off starts again after a success (FIRST_RETRY).
-fn next_wait(result: &Result<(), Failure>, backoff: &mut Duration, stored: bool, first: Duration) -> Duration {
+/// back-off starts again after a success (FIRST_RETRY). `since_stored` is the time since the
+/// last successful store, none before the first: a renewal retry never waits past the
+/// record's life less RENEW_MARGIN, whatever the service's `Retry-After` says, so it takes
+/// three refused renewals in a row to lose a live room's code, not two and a long wait. Once
+/// that point has passed (the record is gone or about to be), the usual waits apply: the
+/// next store makes the record again.
+fn next_wait(result: &Result<(), Failure>, backoff: &mut Duration, since_stored: Option<Duration>, first: Duration) -> Duration {
     match result {
         Ok(()) => {
             *backoff = first;
             RENEW
         }
         Err(failure) => {
-            let base = if stored { RENEW_RETRY } else { *backoff };
+            let base = if since_stored.is_some() { RENEW_RETRY } else { *backoff };
             *backoff = (*backoff * 2).min(FIRST_RETRY_MAX);
-            failure.retry_after.map_or(base, |wait| wait.max(base).min(RENEW))
+            let wait = failure.retry_after.map_or(base, |wait| wait.max(base).min(RENEW));
+            let life = Duration::from_secs(TTL_SECS.into()).saturating_sub(RENEW_MARGIN);
+            match since_stored {
+                Some(since) if since < life => wait.min(life - since),
+                _ => wait,
+            }
         }
     }
 }
@@ -362,10 +375,14 @@ async fn host_code_at(
     };
     let mut told = false;
     let mut backoff = first;
+    let mut last_stored: Option<tokio::time::Instant> = None;
     loop {
         let result = publish_at(service, &keys, &ticket()).await;
         let stored = slot.get().is_some();
-        let wait = next_wait(&result, &mut backoff, stored, first);
+        if result.is_ok() {
+            last_stored = Some(tokio::time::Instant::now());
+        }
+        let wait = next_wait(&result, &mut backoff, last_stored.map(|at| at.elapsed()), first);
         match &result {
             Ok(()) if !stored => {
                 let _ = slot.set(code.clone());
@@ -541,17 +558,53 @@ mod tests {
             Err(Failure { error: ShortError::Busy, detail: String::new(), retry_after: retry.map(Duration::from_secs) })
         };
         let mut backoff = FIRST_RETRY;
-        let firsts: Vec<u64> = (0..6).map(|_| next_wait(&busy(None), &mut backoff, false, FIRST_RETRY).as_secs()).collect();
+        let firsts: Vec<u64> = (0..6).map(|_| next_wait(&busy(None), &mut backoff, None, FIRST_RETRY).as_secs()).collect();
         assert_eq!(firsts, [20, 40, 80, 160, 300, 300]);
-        assert_eq!(next_wait(&Ok(()), &mut backoff, false, FIRST_RETRY), RENEW);
+        assert_eq!(next_wait(&Ok(()), &mut backoff, None, FIRST_RETRY), RENEW);
         assert_eq!(backoff, FIRST_RETRY, "a success starts the back-off again");
-        assert_eq!(next_wait(&busy(None), &mut backoff, true, FIRST_RETRY), RENEW_RETRY, "a renewal that fails");
+        let renewal = Some(RENEW); // the first renewal, RENEW after the store
+        assert_eq!(next_wait(&busy(None), &mut backoff, renewal, FIRST_RETRY), RENEW_RETRY, "a renewal that fails");
         // A Retry-After shorter than the back-off waits the back-off; a longer one is honoured.
         backoff = FIRST_RETRY;
-        assert_eq!(next_wait(&busy(Some(0)), &mut backoff, false, FIRST_RETRY), FIRST_RETRY);
-        assert_eq!(next_wait(&busy(Some(1)), &mut backoff, true, FIRST_RETRY), RENEW_RETRY);
-        assert_eq!(next_wait(&busy(Some(150)), &mut backoff, false, FIRST_RETRY), Duration::from_secs(150));
-        assert_eq!(next_wait(&busy(Some(7200)), &mut backoff, false, FIRST_RETRY), RENEW);
+        assert_eq!(next_wait(&busy(Some(0)), &mut backoff, None, FIRST_RETRY), FIRST_RETRY);
+        assert_eq!(next_wait(&busy(Some(1)), &mut backoff, renewal, FIRST_RETRY), RENEW_RETRY);
+        assert_eq!(next_wait(&busy(Some(150)), &mut backoff, None, FIRST_RETRY), Duration::from_secs(150));
+        assert_eq!(next_wait(&busy(Some(7200)), &mut backoff, None, FIRST_RETRY), RENEW);
+    }
+
+    #[test]
+    fn a_renewal_retry_never_waits_past_the_codes_life() {
+        let busy = |retry: Option<u64>| -> Result<(), Failure> {
+            Err(Failure { error: ShortError::Busy, detail: String::new(), retry_after: retry.map(Duration::from_secs) })
+        };
+        let secs = |s: u64| Duration::from_secs(s);
+        let life = TTL_SECS as u64 - RENEW_MARGIN.as_secs(); // 540: a retry lands by then
+        let mut backoff = FIRST_RETRY;
+        // Refused at 420 s with Retry-After 180: before, the retry came at 600, as the record expired. Now at 540.
+        assert_eq!(next_wait(&busy(Some(180)), &mut backoff, Some(secs(420)), FIRST_RETRY), secs(120));
+        // Where it does not bind, nothing changes.
+        assert_eq!(next_wait(&busy(Some(180)), &mut backoff, Some(secs(300)), FIRST_RETRY), secs(180));
+        assert_eq!(next_wait(&busy(None), &mut backoff, Some(secs(180)), FIRST_RETRY), RENEW_RETRY);
+        // Past that point the record is gone or nearly: the usual waits (the next store makes it again).
+        assert_eq!(next_wait(&busy(None), &mut backoff, Some(secs(life)), FIRST_RETRY), RENEW_RETRY);
+        assert_eq!(next_wait(&busy(Some(180)), &mut backoff, Some(secs(700)), FIRST_RETRY), RENEW);
+        // Every renewal retry inside the record's life lands by `life`, whatever the service asks.
+        for since in 0..life {
+            for retry in [None, Some(0), Some(1), Some(119), Some(150), Some(180), Some(600), Some(7200)] {
+                let wait = next_wait(&busy(retry), &mut backoff, Some(secs(since)), FIRST_RETRY);
+                assert!(since + wait.as_secs() <= life, "since {since} retry {retry:?}: waits {wait:?}");
+                assert!(!wait.is_zero(), "since {since}: a retry always waits");
+            }
+        }
+        // The code is lost only after three refused renewals in a row: success at 0, refused at 180, 360 and 540 (each
+        // waiting the most the service can ask, RENEW), then the record expires at 600 before the next store.
+        let mut at = RENEW.as_secs();
+        let mut refusals = 0;
+        while at < TTL_SECS as u64 {
+            refusals += 1;
+            at += next_wait(&busy(Some(7200)), &mut backoff, Some(secs(at)), FIRST_RETRY).as_secs();
+        }
+        assert_eq!(refusals, 3);
     }
 
     #[test]
