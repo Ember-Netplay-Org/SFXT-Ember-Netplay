@@ -136,8 +136,11 @@ std::vector<Write> CodeWrites(const Sites& sites, uint8_t mask, uintptr_t base);
 enum class State { Off, On, Failed, OnNoBones };
 const char* Name(State state);
 State CurrentState();
-// The guests the patches made playable (a Guest mask; 0 unless CurrentState() is On).
+// The guests the patches made playable (a Guest mask; 0 unless CurrentState() is On or OnNoBones).
 uint8_t Playable();
+// A guest's code ("MGM"...): the guests have one costume (their data has no second), so a room or a forced pick
+// clamps theirs to the first.
+bool IsGuest(const char* code);
 
 // DllMain, once the build is known and the patch overlay's hooks are in (the gate files are read through them):
 // every feature, each with its I10 line. SFXT_GUESTS=0 leaves the game as it is (the `guests=off` peer of the tests).

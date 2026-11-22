@@ -28,6 +28,7 @@
 #include <sstream>
 
 #include "Expiry.hxx"
+#include "Guests.hxx"
 #include "NativeRoom.hxx"
 #include "net/VoiceLanguage.hxx"
 #include "Reports.hxx"
@@ -147,7 +148,9 @@ const std::string& Fingerprint() {
 		if (wchar_t* slash = wcsrchr(sidecar, L'\\')) slash[1] = 0;
 		const std::wstring game = patch::GameFolder();
 		std::string out = patch::DataFingerprint(std::wstring(sidecar) + L"patch\\manifest.json", game);
-		const std::string sim = VoicesInSim() ? ";sim=voices" : VoicePatchFailed() ? ";sim=unpatched" : ";sim=stock";
+		// The guests' patches (Guests.hxx State): a peer whose guests differ would load other characters' data.
+		const std::string sim = std::string(VoicesInSim() ? ";sim=voices" : VoicePatchFailed() ? ";sim=unpatched" : ";sim=stock") +
+		                        ";guests=" + guests::Name(guests::CurrentState());
 		if (!out.empty()) return out + VoicePart(game) + sim;
 		for (const char* file : {"const.lua", "const00.lua", "arcade_const.lua"}) { // fopen is hooked too: the overlay's when served
 			char part[64];
@@ -192,17 +195,19 @@ std::string Mismatch(const std::string& theirs) {
 	if (theirs.empty() || theirs == Fingerprint()) return {};
 	if (theirs.rfind("protocol-", 0) == 0) return "Different Ember version: update both";
 	std::string files;
-	bool voices = false, builds = false, unpatched = false, patches = false;
+	bool voices = false, builds = false, unpatched = false, patches = false, guests = false;
 	std::istringstream mine(Fingerprint()), other(theirs);
 	for (std::string a, b; std::getline(mine, a, ';') && std::getline(other, b, ';');)
 		if (a != b && a.rfind("voice=", 0) == 0) voices = true;
 		else if (a != b && a.rfind("sim=", 0) == 0) {
 			builds = true;
 			unpatched = a == "sim=unpatched" || b == "sim=unpatched";
-		} else if (a != b && a.rfind("patch=", 0) == 0) patches = true;
+		} else if (a != b && a.rfind("guests=", 0) == 0) guests = true;
+		else if (a != b && a.rfind("patch=", 0) == 0) patches = true;
 		else if (a != b) files += (files.empty() ? "" : ", ") + a.substr(0, a.find('='));
 	if (unpatched) return "Ember's voice patch failed in one game (its sfxt.log says so): restart that game";
 	if (builds) return "Different game build (Steam / Community): play on the same one";
+	if (guests && files.empty()) return "Different Ember build: guest characters (update both to the same SFxT Ember)";
 	if (voices && files.empty()) return "Different voice language (Japanese or not): set the same in both games";
 	if (patches) return "Different Ember SFxT Patch (another SFxT Ember): update both to the same SFxT Ember";
 	// B169: the same Ember on other data; this game's own cause when it knows it (an outdated release), else what is needed.

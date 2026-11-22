@@ -403,6 +403,14 @@ void PresentationSites() {
 	CHECK_EQ(std::string(kVsMusic[1]), std::string("/ui/sound/BGM_VS_PCM.acb"));
 }
 
+void GuestsHaveOneCostume() {
+	for (const char* code : kCodes) CHECK(IsGuest(code));
+	CHECK(!IsGuest("RYU"));
+	CHECK(!IsGuest("MG"));
+	CHECK(!IsGuest(""));
+	CHECK(!IsGuest(nullptr));
+}
+
 void StateNames() {
 	CHECK_EQ(std::string(Name(State::On)), std::string("on"));
 	CHECK_EQ(std::string(Name(State::Off)), std::string("off"));
@@ -427,6 +435,7 @@ int main() {
 	AliasesAreTheOgresThenPacMan();
 	StoryTeamsAddTheTwo();
 	PresentationSites();
+	GuestsHaveOneCostume();
 	ColeGlowScales();
 	StateNames();
 	std::puts("SfxtGuests: ok");

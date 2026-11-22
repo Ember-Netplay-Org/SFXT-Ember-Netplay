@@ -130,6 +130,26 @@ const std::vector<RosterEntry>& DefaultRoster() {
     return roster;
 }
 
+const std::vector<RosterEntry>& RosterWith(std::uint8_t guests) {
+    // The PS3/Vita guests (Complete PC Fix v1.2's data, the sidecar's patches), in guests::Guest order.
+    static const RosterEntry kGuests[] = {{"MGM", "Mega Man"}, {"PCM", "Pac-Man"}, {"WHC", "Toro"}, {"BLC", "Kuro"}, {"CMG", "Cole"}};
+    static std::uint8_t built = 0;
+    static std::vector<RosterEntry> roster = DefaultRoster();
+    if (built != guests) {
+        roster = DefaultRoster();
+        for (int g = 0; g < 5; ++g)
+            if (guests >> g & 1) roster.push_back(kGuests[g]);
+        built = guests;
+    }
+    return roster;
+}
+
+bool OneCostume(const std::string& code) {
+    for (const char* g : {"MGM", "PCM", "WHC", "BLC", "CMG"})
+        if (code == g) return true;
+    return false;
+}
+
 void UseLook() {
     // Ember's palette with red for its orange: the accent, its light, and the grounds it tints (hue turned, lightness kept).
     auto red = v2::Colors();
@@ -619,7 +639,8 @@ void RoomScreen::DrawPicker(const RoomView& view, const std::vector<RosterEntry>
     Hints(bar, nav_, rows, action, "Cancel", "Saved when you press Done", c.muted);
 
     if (action.kind == MenuAction::Adjust) {
-        if (action.id == "costume") f.costume = ((f.costume + action.delta) % Costumes + Costumes) % Costumes;
+        // The guests have one costume.
+        if (action.id == "costume") f.costume = OneCostume(f.chara) ? 0 : ((f.costume + action.delta) % Costumes + Costumes) % Costumes;
         if (action.id == "colour") f.colour = ((f.colour + action.delta) % Colours + Colours) % Colours;
         if (action.id.compare(0, 4, "gem-") == 0) {
             // ponytail: ids are not checked against the player's gems yet; None sits below 0.
@@ -632,6 +653,7 @@ void RoomScreen::DrawPicker(const RoomView& view, const std::vector<RosterEntry>
     if (action.id == "slot-0" || action.id == "slot-1") slot_ = action.id[5] - '0';
     else if (action.id.compare(0, 6, "chara-") == 0) {
         f.chara = roster[std::stoi(action.id.substr(6))].code;
+        if (OneCostume(f.chara)) f.costume = 0;
         // Point picked: the partner is next.
         if (slot_ == 0) { slot_ = 1; nav_.Focus("slot-1", rows); }
     } else if (action.id == "done") {
