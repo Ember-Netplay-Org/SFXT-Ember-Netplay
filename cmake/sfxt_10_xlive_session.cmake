@@ -2,6 +2,7 @@
 # XLIVE_API §3-§7), added to S0's static library.
 target_sources(sfxt_xlive_core PRIVATE
     "${SFXT_XLIVE_DIR}/core/Identity.cxx"
+    "${SFXT_XLIVE_DIR}/core/NameBook.cxx"
     "${SFXT_XLIVE_DIR}/core/Overlapped.cxx"
     "${SFXT_XLIVE_DIR}/core/Notify.cxx"
     "${SFXT_XLIVE_DIR}/core/Handles.cxx"

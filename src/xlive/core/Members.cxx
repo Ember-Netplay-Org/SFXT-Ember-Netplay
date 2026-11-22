@@ -109,6 +109,14 @@ void Members::OnLinkDown() {
 	for (MemberRecord& m : history_) m.up = false;
 }
 
+std::optional<std::string> Members::NameOf(uint64_t xuid) const {
+	std::lock_guard<std::mutex> hold(lock_);
+	for (auto it = history_.rbegin(); xuid && it != history_.rend(); ++it) {
+		if (it->xuid == xuid && !it->name.empty()) return it->name;
+	}
+	return std::nullopt;
+}
+
 std::optional<MemberRecord> Members::Self() const {
 	std::lock_guard<std::mutex> hold(lock_);
 	if (!self_) return std::nullopt;
