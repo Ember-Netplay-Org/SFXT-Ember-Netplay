@@ -137,7 +137,10 @@ namespace {
 // ebx, and its `jns` at 0x787FA2 skips 0x787FA4..0x787FB2 for a bone the pose maps. The alias list's local array is
 // built with 0x4DC140 26 times right before 0xB0AB0F, which pushes its end and begin for the call after 0xB0AB1F.
 // cache: 0x78815C (0x7880F0's key match, `jz +37h`), 0xB8D925/9E9/A79 in TextureResource vf0 0xB8D8E0, 0x44DA94
-// (0x44DA60's `mov al, 1`, the VS model preload list's "same entry").
+// (0x44DA60's `mov al, 1`, the VS model preload list's "same entry"). Arcade: 0xBD9527/0xBD9571 the imm8 ids that
+// 0xBD8C40 maps "MGM"/"PCM" to (`push 1`); 0x7D32E6 `call 0x4685D0` (ret 0Ch) in 0x7D2CD0 with the "JAC_BRY"/"CHR_LEI"
+// ranges; 0xB98ADA/0xB98914 the imm32 of `mov edx, 0E0A6ACh` after `mov edx, 0E39100h|0E39110h` ("demo_JAC.emz|gfx")
+// in 0xB98A00/0xB98860; the VS music table 0xF7E708 (read by 0xB48560) holds 0xE3E110 "/ui/sound/BGM_VS.acb" at 1 and 2.
 constexpr guests::Site kCommunityGuestSelect[] = {
 	{0x9BE42C, guests::kWHC, 1, {0x05}, {0x00}},
 	{0x9BE474, guests::kBLC, 1, {0x05}, {0x00}},
@@ -174,6 +177,10 @@ constexpr guests::Site kCommunityGuestCache[] = {
 	{0xB8DA79, guests::kPCM, 2, {0x75, 0x35}, {0x75, 0x00}},
 	{0x44DA94, guests::kPCM, 2, {0xB0, 0x01}, {0xB0, 0x00}},
 };
+constexpr guests::Site kCommunityGuestStory[] = {
+	{0xBD9527, guests::kMGM, 1, {0x01}, {0x0B}},
+	{0xBD9571, guests::kPCM, 1, {0x01}, {0x19}},
+};
 constexpr guests::Sites kCommunityGuests = {
 	0xF84CD0, 0xE0BC08, {0xE1EBF0, 0xE1530C, 0xE0D2BC, 0xE0D2C0, 0xE0D2B8}, {19, 45, 52, 53, 54},
 	kCommunityGuestSelect, sizeof kCommunityGuestSelect / sizeof *kCommunityGuestSelect,
@@ -187,6 +194,11 @@ constexpr guests::Sites kCommunityGuests = {
 	{0xB0AB0F, guests::kPCM, 16, {0x8D, 0x94, 0x24, 0x84, 0x06, 0x00, 0x00, 0x52, 0x8D, 0x84, 0x24, 0xD8, 0x00, 0x00, 0x00, 0x50}},
 	0x773680,
 	kCommunityGuestCache, sizeof kCommunityGuestCache / sizeof *kCommunityGuestCache,
+	kCommunityGuestStory, sizeof kCommunityGuestStory / sizeof *kCommunityGuestStory,
+	{0x7D32E6, guests::kAnyGuest, 5, {0xE8, 0xE5, 0x52, 0xC9, 0xFF}},
+	0x4685D0,
+	{0xB98ADA, 0xB98914}, 0xE0A6AC,
+	{0xF7E70C, 0xF7E710}, 0xE3E110,
 };
 constexpr OnlineBuild kOnlineBuilds[] = {
 	{"Steam", 0x56CB04, 0x56CB09, 0x7FE4F9, 0xE3EFEC, 0x828230, 0x8287F0, 0x827900, 0x11C7814, 0x9FBFD0, 0x9FC83F, 0x9E4C60, 0x7CE650,

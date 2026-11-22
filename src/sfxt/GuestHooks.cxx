@@ -292,6 +292,18 @@ __declspec(naked) void AliasStub() {
 	}
 }
 
+// F8, the story teams: the game's range with Mega Man's and Pac-Man's entries added, built from a copy on the stack
+// (the map copies what it keeps).
+using StoryBuildFn = void*(__stdcall*)(void* map, const uint8_t* begin, const uint8_t* end);
+StoryBuildFn g_storyBuild;
+uint8_t g_storyGuests;
+void* __stdcall StoryTeamsHook(void* map, const uint8_t* begin, const uint8_t* end) {
+	uint8_t entries[kMaxStoryEntries][kStoryEntry];
+	if (const size_t n = StoryTeams(begin, end, entries, g_storyGuests))
+		return g_storyBuild(map, entries[0], entries[0] + n * kStoryEntry);
+	return g_storyBuild(map, begin, end);
+}
+
 constexpr size_t kPlaceSlot = 18, kGlowSlot = 30, kGlowingSlot = 37;
 
 bool InstallProps(const Sites& sites, uint8_t mask, uintptr_t base) {
@@ -379,6 +391,20 @@ void Apply(const OnlineBuild& build) {
 			                        HookWrite(sites.bonesMissing, base, reinterpret_cast<const void*>(BoneStub))},
 			              pacMan, base);
 		}
+	}
+	if (const uint8_t two = mask & (1 << kMGM | 1 << kPCM)) {
+		ok &= Install("story", SiteWrites(sites.story, sites.storyCount, two, base), two, base);
+		g_storyBuild = reinterpret_cast<StoryBuildFn>(Rebase(sites.storyTeamsBuild));
+		g_storyGuests = two;
+		std::vector<Write> arcade{HookWrite(sites.storyTeamsCall, base, reinterpret_cast<const void*>(StoryTeamsHook), true)};
+		const auto pointer = [](uintptr_t at, uintptr_t from, const char* to) {
+			return PointerWrite(Rebase(at), static_cast<uint32_t>(Rebase(from)), static_cast<uint32_t>(reinterpret_cast<uintptr_t>(to)));
+		};
+		for (int i = 0; i < 2; ++i) {
+			if (two >> kPCM & 1) arcade.push_back(pointer(sites.demoOverlay[i], sites.emptyString, kDemoOverlay[i]));
+			if (two >> (i ? kPCM : kMGM) & 1) arcade.push_back(pointer(sites.vsMusic[i], sites.vsMusicDefault, kVsMusic[i]));
+		}
+		ok &= Install("arcade", std::move(arcade), two, base);
 	}
 	g_state = !ok ? State::Failed : bones ? State::On : State::OnNoBones;
 	g_playable = ok ? mask : 0;

@@ -88,8 +88,13 @@ void SiteTableIsSound() {
 	byteSites(s.select, s.selectCount);
 	byteSites(s.load, s.loadCount);
 	byteSites(s.cache, s.cacheCount);
+	byteSites(s.story, s.storyCount);
+	CHECK_EQ(s.storyCount, size_t{2});
+	CHECK_EQ(s.story[0].patched[0], uint8_t(kMegaManTeam));
+	CHECK_EQ(s.story[1].patched[0], uint8_t(kPacManTeam));
 	CHECK_EQ(s.cacheCount, size_t{5});
-	for (const Site* hook : {&s.propRemap, &s.propCtorCall, &s.menuGun, &s.bonesBlendCall, &s.bonesMissing, &s.textureAliases}) {
+	for (const Site* hook : {&s.propRemap, &s.propCtorCall, &s.menuGun, &s.bonesBlendCall, &s.bonesMissing, &s.textureAliases,
+	                         &s.storyTeamsCall}) {
 		CHECK(hook->size >= 5 && hook->size <= kMaxSiteBytes);
 		for (uint8_t k = 0; k < hook->size; ++k) CHECK(bytes.insert(hook->va + k).second);
 	}
@@ -265,6 +270,8 @@ void PropSitesAndTheirCopies() {
 	memcpy(&rel, s.bonesBlendCall.orig + 1, 4);
 	CHECK_EQ(s.bonesBlendCall.va + 5 + rel, s.poseBlend); // the blend call calls the blend
 	CHECK_EQ(s.bonesMissing.size, uint8_t{15});
+	memcpy(&rel, s.storyTeamsCall.orig + 1, 4);
+	CHECK_EQ(s.storyTeamsCall.va + 5 + rel, s.storyTeamsBuild);
 	CHECK_EQ(s.textureAliases.size, uint8_t{16});
 	Image image;
 	static int target;
@@ -357,6 +364,45 @@ void AliasesAreTheOgresThenPacMan() {
 	CHECK_EQ(sizeof list, size_t{46 * 56});
 }
 
+void StoryTeamsAddTheTwo() {
+	uint8_t game[2][kStoryEntry]{};
+	const uint32_t jac = 27, chr = 28, size = 7, capacity = 15;
+	memcpy(game[0], &jac, 4);
+	memcpy(game[0] + 4, "JAC_BRY", 8);
+	memcpy(game[1], &chr, 4);
+	memcpy(game[1] + 4, "CHR_LEI", 8);
+	for (auto& e : game) {
+		memcpy(e + 20, &size, 4);
+		memcpy(e + 24, &capacity, 4);
+	}
+	static uint8_t out[kMaxStoryEntries][kStoryEntry];
+	CHECK_EQ(StoryTeams(game[0], game[0] + sizeof game, out, kAll), size_t{4});
+	CHECK(!memcmp(out, game, sizeof game));
+	CHECK_EQ(At(out[2], 0), kMegaManTeam);
+	CHECK_EQ(std::string(reinterpret_cast<const char*>(out[2] + 4)), std::string("MGM"));
+	CHECK_EQ(At(out[2], 20), uint32_t{3});
+	CHECK_EQ(At(out[2], 24), uint32_t{15});
+	CHECK_EQ(At(out[3], 0), kPacManTeam);
+	CHECK_EQ(std::string(reinterpret_cast<const char*>(out[3] + 4)), std::string("PCM"));
+	CHECK_EQ(StoryTeams(game[0], game[0] + sizeof game, out, 1 << kPCM), size_t{3});
+	CHECK_EQ(At(out[2], 0), kPacManTeam);
+	// Not a list of 32-byte entries, or too long to add two: the game's own range.
+	CHECK_EQ(StoryTeams(game[0], game[0] + 33, out, kAll), size_t{0});
+	CHECK_EQ(StoryTeams(game[0], game[0], out, kAll), size_t{0});
+	static uint8_t many[31][kStoryEntry];
+	CHECK_EQ(StoryTeams(many[0], many[0] + sizeof many, out, kAll), size_t{0});
+	CHECK_EQ(StoryTeams(many[0], many[0] + 30 * kStoryEntry, out, kAll), size_t{32});
+}
+
+void PresentationSites() {
+	const Sites& s = Community();
+	CHECK_EQ(s.demoOverlay[0], uintptr_t{0xB98ADA});
+	CHECK_EQ(s.demoOverlay[1], uintptr_t{0xB98914});
+	CHECK_EQ(s.vsMusic[1] - s.vsMusic[0], uintptr_t{4});
+	CHECK_EQ(std::string(kDemoOverlay[0]), std::string("demo_PCM.emz"));
+	CHECK_EQ(std::string(kVsMusic[1]), std::string("/ui/sound/BGM_VS_PCM.acb"));
+}
+
 void StateNames() {
 	CHECK_EQ(std::string(Name(State::On)), std::string("on"));
 	CHECK_EQ(std::string(Name(State::Off)), std::string("off"));
@@ -379,6 +425,8 @@ int main() {
 	BoneMapIsTheModules();
 	PosesArePerFighter();
 	AliasesAreTheOgresThenPacMan();
+	StoryTeamsAddTheTwo();
+	PresentationSites();
 	ColeGlowScales();
 	StateNames();
 	std::puts("SfxtGuests: ok");

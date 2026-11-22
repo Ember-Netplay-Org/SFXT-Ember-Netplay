@@ -60,6 +60,17 @@ struct Sites {
 	uintptr_t poseBlend;
 	const Site* cache;
 	size_t cacheCount;
+	// F8, arcade and presentation (Mega Man, Pac-Man). story: the story team ids of the code -> id map 0xBD8C40 (11 and
+	// 25 in place of 1). storyTeamsCall: in the story code 0x7D2CD0, the call of the map build storyTeamsBuild (stdcall
+	// map, begin, end of 32-byte {id, std::string code} entries; 5 bytes). demoOverlay: the imm32s of the arcade demo
+	// overlay's file names (ActorFactory@DemoOverlay@HUD vf1 the .emz, vf5 the .gfx) for overlay 2, `""` (emptyString);
+	// vsMusic: the VS music table's entries 1 (Mega Man) and 2 (Pac-Man), both vsMusicDefault.
+	const Site* story;
+	size_t storyCount;
+	Site storyTeamsCall;
+	uintptr_t storyTeamsBuild;
+	uintptr_t demoOverlay[2], emptyString;
+	uintptr_t vsMusic[2], vsMusicDefault;
 };
 
 } // namespace sfxt::guests
