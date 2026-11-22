@@ -34,6 +34,14 @@ struct Sites {
 	// that hides the guests.
 	const Site* select;
 	size_t selectCount;
+	// F5, the props (battle load): in the fighter factory 0x8C6560, the two instructions after its local copy of the
+	// fighter code (a std::string at [ebp-34h]) is made, before the class compares (propRemap, 7 bytes: `mov byte
+	// [ebp-4], 1Fh; mov esi, [ebp-24h]`), and its call of CDY's UniqueControlComponent constructor (propCtorCall,
+	// `call cdyCtor`, stdcall memory -> object). CDY's component vftable, and its slots 18 (cdyVf18, which places the
+	// prop item through optionPlace, thiscall this, a2, bone, float4*, float4*), 30 (glowVf30, thiscall this, a2 ->
+	// a2) and 37 (glowVf37, returns 0), checked before the copies replace them.
+	Site propRemap, propCtorCall;
+	uintptr_t cdyCtor, cdyVftable, cdyVf18, optionPlace, glowVf30, glowVf37;
 };
 
 } // namespace sfxt::guests

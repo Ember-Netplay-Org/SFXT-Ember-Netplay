@@ -61,6 +61,58 @@ Write PointerWrite(uintptr_t at, uint32_t from, uint32_t to) {
 	return w;
 }
 
+Write HookWrite(const Site& site, uintptr_t base, const void* target, bool call) {
+	Write w{reinterpret_cast<uint8_t*>(base + (site.va - kImageBase)), site.size, {}, {}};
+	memcpy(w.from, site.orig, site.size);
+	memset(w.to, 0x90, site.size);
+	w.to[0] = call ? 0xE8 : 0xE9;
+	const int32_t rel = static_cast<int32_t>(reinterpret_cast<uintptr_t>(target) - (reinterpret_cast<uintptr_t>(w.at) + 5));
+	memcpy(w.to + 1, &rel, 4);
+	return w;
+}
+
+namespace {
+
+// Each guest's borrowed class (the module's own pairs: Mega Man's gun is Yoshimitsu's component's, Pac-Man has no prop
+// of his own and gets Cody's plain one).
+constexpr struct {
+	Guest guest;
+	char as[4];
+	PropFlags flags;
+} kProps[] = {
+	{kCMG, "CDY", {false, true}},
+	{kMGM, "YOS", {false, false}},
+	{kWHC, "CDY", {true, false}},
+	{kBLC, "CDY", {true, false}},
+	{kPCM, "CDY", {false, false}},
+};
+
+} // namespace
+
+const float kUnflipped[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+
+PropFlags RemapCode(uint8_t* code, uint8_t mask) {
+	uint32_t size, capacity;
+	memcpy(&size, code + 16, 4);
+	memcpy(&capacity, code + 20, 4);
+	if (size != 3 || capacity >= 16) return {};
+	for (const auto& p : kProps)
+		if ((mask >> p.guest & 1) && !memcmp(code, kCodes[p.guest], 3)) {
+			memcpy(code, p.as, 3);
+			return p.flags;
+		}
+	return {};
+}
+
+float ColeGlow(float pulse) {
+	// The module's constants, bit for bit (0.05 is 0x3D4CCCCC there).
+	return pulse <= 0.0f ? 0.0f : (pulse - 0.01f) / 0.049999997f * 0.3f + 0.1f;
+}
+
+void CopyVftable(const void* const* vftable, const void* (&copy)[kVftableCopy]) {
+	memcpy(copy, vftable - 1, sizeof copy);
+}
+
 uint8_t PresentGuests(bool (*exists)(const char* relative)) {
 	uint8_t mask = 0;
 	for (uint8_t g = 0; g < kGuestCount; ++g) {

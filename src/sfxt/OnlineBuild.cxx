@@ -117,7 +117,12 @@ namespace {
 // holds 0xE0BC08 ("UKN") at 19, 45 and 52-54, the exe's code strings sit at the VAs below (each read as the 3 letters
 // and a 0). select: 0x9BE42C/474/4B8 are `jnb +5` of the `code == "WHC"|"BLC"|"CMG"` compares in the select roster
 // builder 0x9BDA80 (`+0` makes "equal" impossible, so the slot keeps its code), 0x9BECDC/0x9BED01/0x9BED19 the jumps of
-// "is selectable" 0x9BEBD0 that return 0 for them (`jnz` -> `jmp`; `jz -44h`/`jz -5Ch` -> `jz +0`).
+// "is selectable" 0x9BEBD0 that return 0 for them (`jnz` -> `jmp`; `jz -44h`/`jz -5Ch` -> `jz +0`). props: the
+// factory 0x8C6560 (ActorFactory@Chara vf6) fills its code copy with 0x403DC0 (`lea ecx, [ebp-34h]`, size [ebp-24h],
+// capacity [ebp-20h] = 15 before it) right before 0x8C7493, and calls 0x8C2FB0 at 0x8C7679 (`push eax; call`, its
+// result in ecx after); 0x8C2FB0 (`__stdcall`) writes the vftable 0xE30B94 (RTTI CDY::UniqueControlComponent, COL at
+// -4), the second one at +0x18 and 22 at +0x1C; that vftable's slots 18/30/37 hold 0x8C1F90 (`0x89F2B0(this, a2, 22,
+// &E30690, &E30690)`, E30690 = 1,-1,-1,1), 0x89F5A0 and 0x4BF1F0 (read from both files).
 constexpr guests::Site kCommunityGuestSelect[] = {
 	{0x9BE42C, guests::kWHC, 1, {0x05}, {0x00}},
 	{0x9BE474, guests::kBLC, 1, {0x05}, {0x00}},
@@ -129,6 +134,9 @@ constexpr guests::Site kCommunityGuestSelect[] = {
 constexpr guests::Sites kCommunityGuests = {
 	0xF84CD0, 0xE0BC08, {0xE1EBF0, 0xE1530C, 0xE0D2BC, 0xE0D2C0, 0xE0D2B8}, {19, 45, 52, 53, 54},
 	kCommunityGuestSelect, sizeof kCommunityGuestSelect / sizeof *kCommunityGuestSelect,
+	{0x8C7493, guests::kAnyGuest, 7, {0xC6, 0x45, 0xFC, 0x1F, 0x8B, 0x75, 0xDC}},
+	{0x8C7679, guests::kAnyGuest, 5, {0xE8, 0x32, 0xB9, 0xFF, 0xFF}},
+	0x8C2FB0, 0xE30B94, 0x8C1F90, 0x89F2B0, 0x89F5A0, 0x4BF1F0,
 };
 constexpr OnlineBuild kOnlineBuilds[] = {
 	{"Steam", 0x56CB04, 0x56CB09, 0x7FE4F9, 0xE3EFEC, 0x828230, 0x8287F0, 0x827900, 0x11C7814, 0x9FBFD0, 0x9FC83F, 0x9E4C60, 0x7CE650,

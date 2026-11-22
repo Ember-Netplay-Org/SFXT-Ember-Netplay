@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "Hitch.hxx"
@@ -25,10 +26,16 @@ void** Vftable(const void* object) {
 	return *reinterpret_cast<void** const*>(object);
 }
 
+std::vector<std::pair<uintptr_t, size_t>>& AddedMementoables() {
+	static std::vector<std::pair<uintptr_t, size_t>> added;
+	return added;
+}
+
 const std::unordered_map<uintptr_t, size_t>& MementoableOffsets() {
 	static const std::unordered_map<uintptr_t, size_t> offsets = [] {
 		std::unordered_map<uintptr_t, size_t> m;
 		for (size_t i = 0; i < g_build->mementoCount; ++i) m[Rebase(g_build->mementos[i].vftable)] = g_build->mementos[i].offset;
+		for (const auto& [vftable, offset] : AddedMementoables()) m[vftable] = offset;
 		return m;
 	}();
 	return offsets;
@@ -64,6 +71,10 @@ const Build* DetectBuild() {
 		if (b.linkTime == nt->FileHeader.TimeDateStamp && !memcmp(reinterpret_cast<void*>(Rebase(b.systemUpdate)), kPrologue, sizeof(kPrologue))) return &b;
 	}
 	return nullptr;
+}
+
+void AddMementoable(uintptr_t vftable, size_t offset) {
+	AddedMementoables().emplace_back(vftable, offset);
 }
 
 const char* ClassName(const void* object) {

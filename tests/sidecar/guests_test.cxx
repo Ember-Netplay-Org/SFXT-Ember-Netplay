@@ -162,6 +162,81 @@ void CodesPointAtTheExeStrings() {
 	CHECK_EQ(CodeWrites(s, 1 << kWHC, image.Base()).size(), size_t{1});
 }
 
+// An MSVC std::string as the factory's copy holds it: chars inline, size at +16, capacity at +20.
+struct Code {
+	uint8_t bytes[24]{};
+	explicit Code(const char* text, uint32_t capacity = 15) {
+		const uint32_t size = static_cast<uint32_t>(strlen(text));
+		memcpy(bytes, text, size + 1);
+		memcpy(bytes + 16, &size, 4);
+		memcpy(bytes + 20, &capacity, 4);
+	}
+	std::string Text() const { return reinterpret_cast<const char*>(bytes); }
+};
+
+void PropsRemapTheFactoryCopy() {
+	const struct {
+		const char* code;
+		const char* as;
+		bool unflipped, cole;
+	} rows[] = {{"WHC", "CDY", true, false}, {"BLC", "CDY", true, false}, {"CMG", "CDY", false, true},
+		{"MGM", "YOS", false, false}, {"PCM", "CDY", false, false}};
+	for (const auto& r : rows) {
+		Code code(r.code);
+		const PropFlags flags = RemapCode(code.bytes, kAll);
+		CHECK_EQ(code.Text(), std::string(r.as));
+		CHECK_EQ(flags.unflipped, r.unflipped);
+		CHECK_EQ(flags.cole, r.cole);
+	}
+	// The base characters, a guest not in the mask, and any other string: untouched, no flags.
+	for (const char* other : {"CDY", "RYU", "YOS", "WH", "WHCX"}) {
+		Code code(other);
+		const PropFlags flags = RemapCode(code.bytes, kAll);
+		CHECK_EQ(code.Text(), std::string(other));
+		CHECK(!flags.unflipped && !flags.cole);
+	}
+	Code kuro("BLC");
+	CHECK(!RemapCode(kuro.bytes, 1 << kWHC).unflipped);
+	CHECK_EQ(kuro.Text(), std::string("BLC"));
+	Code heap("WHC", 31); // capacity 16 or more: the chars are on the heap, not read
+	CHECK(!RemapCode(heap.bytes, kAll).unflipped);
+}
+
+void PropSitesAndTheirCopies() {
+	const Sites& s = Community();
+	// The factory's call at 0x8C7679 is the call of the constructor the copies are built behind.
+	int32_t rel;
+	memcpy(&rel, s.propCtorCall.orig + 1, 4);
+	CHECK_EQ(s.propCtorCall.orig[0], uint8_t{0xE8});
+	CHECK_EQ(s.propCtorCall.va + 5 + rel, s.cdyCtor);
+	CHECK_EQ(s.propRemap.size, uint8_t{7});
+	Image image;
+	static int target;
+	const Write jump = HookWrite(s.propRemap, image.Base(), &target);
+	CHECK_EQ(jump.to[0], uint8_t{0xE9});
+	memcpy(&rel, jump.to + 1, 4);
+	CHECK_EQ(reinterpret_cast<uintptr_t>(jump.at) + 5 + rel, reinterpret_cast<uintptr_t>(&target));
+	CHECK(jump.to[5] == 0x90 && jump.to[6] == 0x90);
+	CHECK(!memcmp(jump.from, s.propRemap.orig, 7));
+	const Write call = HookWrite(s.propCtorCall, image.Base(), &target, true);
+	CHECK_EQ(call.to[0], uint8_t{0xE8});
+	CHECK_EQ(call.size, uint8_t{5});
+	// A vftable copy keeps the RTTI locator in front.
+	const void* vftable[kVftableCopy];
+	for (size_t i = 0; i < kVftableCopy; ++i) vftable[i] = reinterpret_cast<const void*>(0x1000 + i);
+	const void* copy[kVftableCopy];
+	CopyVftable(vftable + 1, copy);
+	CHECK(!memcmp(copy, vftable, sizeof copy));
+}
+
+void ColeGlowScales() {
+	CHECK_EQ(ColeGlow(0.0f), 0.0f);
+	CHECK_EQ(ColeGlow(-1.0f), 0.0f);
+	const float g = ColeGlow(0.06f);
+	CHECK(g > 0.3999f && g < 0.4001f);
+	CHECK_EQ(kUnflipped[0] * kUnflipped[1] * kUnflipped[2] * kUnflipped[3], 1.0f);
+}
+
 void StateNames() {
 	CHECK_EQ(std::string(Name(State::On)), std::string("on"));
 	CHECK_EQ(std::string(Name(State::Off)), std::string("off"));
@@ -177,6 +252,9 @@ int main() {
 	FeatureGoesInWhole();
 	OtherBytesWriteNothing();
 	CodesPointAtTheExeStrings();
+	PropsRemapTheFactoryCopy();
+	PropSitesAndTheirCopies();
+	ColeGlowScales();
 	StateNames();
 	std::puts("SfxtGuests: ok");
 	return 0;
