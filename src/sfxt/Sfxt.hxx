@@ -186,6 +186,8 @@ int NetBattleMatch();
 // The next Versus match: picks "RYU/1/1,KEN,KAZ,JIN" (slots 0..3), stage "ELV/0",
 // and whether every player is human (netplay). Null picks clears it.
 void ForceMatch(const char* picks, const char* stage, bool allHuman);
+// The forced pick's code of a slot (0..3), "" when none is forced (the lab's names for its fighters).
+const char* ForcedPickCode(int slot);
 // While an overlay (the room) has the controls, the game's menus read no buttons.
 void HoldMenuPads(bool hold);
 // The game's four menu pads' held buttons this frame, read before HoldMenuPads blanks them

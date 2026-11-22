@@ -1116,6 +1116,10 @@ void ForceMatch(const char* picks, const char* stage, bool allHuman) {
 	Log("match: forcing picks %s, stage %s/%d%s", picks ? picks : "-", *g_stage ? g_stage : "-", g_floor, allHuman ? ", all human" : "");
 }
 
+const char* ForcedPickCode(int slot) {
+	return slot >= 0 && slot < 4 ? g_force[slot].code : "";
+}
+
 bool SelectWaitShown() { return g_selectWaitShown.load(); }
 
 void AttachMatchHooks() {
