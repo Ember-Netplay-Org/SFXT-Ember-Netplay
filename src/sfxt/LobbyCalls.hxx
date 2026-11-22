@@ -58,6 +58,10 @@ bool ConfirmBox(uint32_t handle, std::string& why);
 // whatever its default button is, only when the box with this handle is up, reads the pads and has no answer yet. A
 // team request box (NOB_0209) defaults to No, so the pad's Confirm refuses the team.
 bool AnswerYes(uint32_t handle, std::string& why);
+// A test press (SFXT_PRESS) for the shown message box when it reads every input device instead of a pad entry (its pad
+// -1, as NRC_0105 "save to My Collection?"): the box's buttons for the press's bits (menupad::BoxButton), as its poll
+// presses them. Such a box never sees a press written into a pad entry. False with why when no such box takes input.
+bool PressAnyPadBox(uint32_t mask, std::string& why);
 // The host: that player to the back of the lobby's queue (C 0xADCB70, as the Ready countdown sends it).
 bool Requeue(void* lobbyEvent, uint32_t player, std::string& why);
 

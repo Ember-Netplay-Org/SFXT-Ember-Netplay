@@ -316,6 +316,14 @@ void MainMenuPadStages() {
 	CHECK_EQ(kDown, uint32_t{0x2});
 	CHECK_EQ(sfxt::menupad::kDpad & kDown, kDown);
 	CHECK_EQ(sfxt::menupad::kDpad & kConfirm, 0u);
+	// A message box's buttons for those bits, as its pad poll (C 0x9DFBC0) presses them: Confirm is button 2.
+	using sfxt::menupad::BoxButton;
+	CHECK_EQ(BoxButton(sfxt::menupad::kUp), 0);
+	CHECK_EQ(BoxButton(kDown), 1);
+	CHECK_EQ(BoxButton(kConfirm), 2);
+	CHECK_EQ(BoxButton(sfxt::menupad::kBack), 3);
+	CHECK_EQ(BoxButton(0x4), -1);
+	CHECK_EQ(BoxButton(0x4000), -1);
 }
 
 void Budgets() {
