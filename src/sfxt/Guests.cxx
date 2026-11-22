@@ -130,6 +130,54 @@ int BoneSource(int modelBone) {
 	return -1;
 }
 
+bool ReadableRanges::Covers(const void* at, size_t n) const {
+	const uintptr_t a = reinterpret_cast<uintptr_t>(at);
+	for (size_t i = 0; i < count_; ++i)
+		if (a >= ranges_[i].begin && a <= ranges_[i].end && n <= ranges_[i].end - a) return true;
+	return false;
+}
+
+void ReadableRanges::Add(const void* begin, const void* end) {
+	const Range r{reinterpret_cast<uintptr_t>(begin), reinterpret_cast<uintptr_t>(end)};
+	if (r.end <= r.begin) return;
+	if (count_ < kRanges) ranges_[count_++] = r;
+	else ranges_[next_++ % kRanges] = r;
+}
+
+bool CachedReadable(ReadableRanges& ranges, const void* at, size_t n, RegionQuery query) {
+	if (!at) return false;
+	if (ranges.Covers(at, n)) return true;
+	const void *begin, *end;
+	if (!query(at, &begin, &end)) return false;
+	ranges.Add(begin, end);
+	return static_cast<size_t>(static_cast<const uint8_t*>(end) - static_cast<const uint8_t*>(at)) >= n;
+}
+
+bool Verdicts::Find(const void* key, bool& verdict) const {
+	if (!key) return false;
+	for (const Slot& s : slots_)
+		if (s.key == key) {
+			verdict = s.verdict;
+			return true;
+		}
+	return false;
+}
+
+void Verdicts::Set(const void* key, bool verdict) {
+	if (!key) return;
+	for (Slot& s : slots_)
+		if (s.key == key) {
+			s.verdict = verdict;
+			return;
+		}
+	for (Slot& s : slots_)
+		if (!s.key) {
+			s = {key, verdict};
+			return;
+		}
+	slots_[next_++ % kSlots] = {key, verdict};
+}
+
 void PoseStore::Set(const void* body, const void* aux) {
 	if (aux) last_ = aux;
 	for (Slot& s : slots_)

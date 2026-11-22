@@ -82,6 +82,44 @@ constexpr int kPacManArmBone = 69, kPacManWaistBone = 66;
 // 48..50).
 int BoneSource(int modelBone);
 constexpr int kBonePairs = 46;
+// The bone checks' caches, emptied at each battle's reset (review F-guests-3: a VirtualQuery per pointer per bone per
+// frame cost 10-20 s a battle in a rolled-back Pac-Man match). Within a battle the game's objects the checks read stay
+// where they are, so a pointer is queried once.
+// - ReadableRanges: the readable regions VirtualQuery has returned (up to kRanges, the oldest replaced).
+// - Verdicts: what the checks found for a pointer (a motion is Pac-Man's or not, a skeleton is Pac-Man's or not).
+class ReadableRanges {
+public:
+	static constexpr size_t kRanges = 32;
+	// [at, at + n) inside one remembered region.
+	bool Covers(const void* at, size_t n) const;
+	void Add(const void* begin, const void* end);
+	void Clear() { *this = ReadableRanges(); }
+
+private:
+	struct Range {
+		uintptr_t begin, end;
+	} ranges_[kRanges]{};
+	size_t count_ = 0, next_ = 0;
+};
+// A VirtualQuery-like test: true and the region's bounds when `at` is committed, readable and not a guard page.
+using RegionQuery = bool (*)(const void* at, const void** begin, const void** end);
+// Readable through the cache: a query only when no remembered region covers the bytes.
+bool CachedReadable(ReadableRanges& ranges, const void* at, size_t n, RegionQuery query);
+class Verdicts {
+public:
+	static constexpr size_t kSlots = 16;
+	// The verdict for a pointer, if one is kept.
+	bool Find(const void* key, bool& verdict) const;
+	void Set(const void* key, bool verdict);
+	void Clear() { *this = Verdicts(); }
+
+private:
+	struct Slot {
+		const void* key;
+		bool verdict;
+	} slots_[kSlots]{};
+	size_t next_ = 0;
+};
 // Each fighter's aux pose, keyed by the body pose its bone copy reads (one fighter, one key: a Pac-Man mirror match
 // keeps two). The motion update sets it right before that fighter's bone copy runs, on every frame and resimulated
 // frame, so an entry is only read by the copy of the frame that set it. `last` is the module's single pose, for a copy
