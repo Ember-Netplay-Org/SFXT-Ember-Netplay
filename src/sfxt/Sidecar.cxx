@@ -54,6 +54,7 @@
 #include "Room.hxx"
 #include "Version.hxx"
 #include "net/ActorTimers.hxx"
+#include "net/FighterTail.hxx"
 #include "net/MotionTracks.hxx"
 #include "net/BattleNet.hxx"
 #include "net/BotIdle.hxx"
@@ -124,7 +125,8 @@ std::vector<size_t> g_inputAtFrame; // g_inputs index when frame f's update bega
 
 // State the native mementos miss, snapshotted per frame and written back on
 // rollback. On in netplay, else SFXT_EXTRA=1.
-// - Each fighter's tail (actor +0x1C30..): the box transforms and the input history.
+// - Each fighter's tail (actor +0x1C30..): the box transforms and the input history. Its heap-holding words (the hit
+//   vector and three others, net/FighterTail.hxx) stay live: putting back an older hit vector freed its buffer twice.
 // - Each fighter's ActionComponent motion controller (+0x5C0, 0x8F0 bytes): the
 //   animation tracks and blend ring the pose is evaluated from. The game's memento
 //   skips it and only marks every track dirty on restore, so the first resimulated
@@ -138,7 +140,7 @@ std::vector<size_t> g_inputAtFrame; // g_inputs index when frame f's update bega
 //   movement, and left live they desynced a beta 4 match.
 // ponytail: fixed windows, raw copy, pruned to a short ring; widen if a desync shows more.
 bool g_extra;
-constexpr size_t kExtraBegin = 0x1C30, kExtraEnd = 0x3720;
+constexpr size_t kExtraBegin = net::kFighterTailBegin, kExtraEnd = net::kFighterTailEnd; // its heap words stay live
 constexpr size_t kMotionBegin = 0x5C0, kMotionEnd = 0xEB0, kMotionAction = 0x8B4;
 // Keyed by the address copied from: the fighter tail or its motion controller.
 std::unordered_map<BYTE*, std::unordered_map<DWORD, std::vector<BYTE>>> g_extraState;
@@ -226,7 +228,7 @@ constexpr size_t kReplayCodecState = 4, kReplayCodecStateEnd = 0x20, kReplayCode
                  kReplayCodecLastPad = 0x18, kReplayCodecRepeat = 0x1C, kReplayCounters = 0x58, kReplayCountersSize = 0x10;
 
 // What a ForEachExtra region is, for the restores that treat one specially (the callback's third argument).
-enum class ExtraKind { Plain, Motion, ReplaySlot, ReplayCodec };
+enum class ExtraKind { Plain, Motion, FighterTail, ReplaySlot, ReplayCodec };
 
 const OnlineBuild* ReplayBuild() {
 	static const OnlineBuild* online = [] {
@@ -303,7 +305,7 @@ template <class F> void ForEachExtra(System& system, F&& f) {
 		}
 		if (vftable != Rebase(g_build->charaActorVftable)) return;
 		auto* p = static_cast<BYTE*>(object);
-		f(p + kExtraBegin, kExtraEnd - kExtraBegin);
+		f(p + kExtraBegin, kExtraEnd - kExtraBegin, ExtraKind::FighterTail);
 		BYTE*& action = g_actionComponents[object];
 		if (!action) {
 			void* component[2] = {};
@@ -440,6 +442,15 @@ void RestoreExtra(System& system, DWORD id) {
 				logged = true;
 				Log("replay: %s buffer moved since frame %lu, restore skipped", kind == ExtraKind::ReplaySlot ? "slot" : "codec", id);
 			}
+			return;
+		}
+		if (kind == ExtraKind::FighterTail) {
+			// The tail's heap-holding words (the hit vector, ...) stay live: a raw copy put back freed buffers.
+			net::RestoreFighterTail(p, jt->second.data(), n, [&](const net::LiveWords& w) {
+				static std::set<std::pair<const BYTE*, size_t>> told;
+				if (told.size() < 64 && told.insert({p, w.begin}).second)
+					Log("extra: fighter %p tail +0x%zx..+0x%zx moved since frame %lu: left live", p - kExtraBegin, w.begin, w.end, id);
+			});
 			return;
 		}
 		const bool motion = kind == ExtraKind::Motion;
