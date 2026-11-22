@@ -2,6 +2,8 @@
 
 #include <cstdint>
 
+#include "GuestSites.hxx"
+
 // Addresses the native online flow needs, per SFTK.exe build (BUILD_PLAN §3 SC1). A table keyed by Build::name, so
 // System.cxx's positional Build table stays as it is; SC2 reads it, and RX2's corrections land here. VAs at the
 // preferred base 0x400000 (Rebase them). No Windows or game includes: the unit tests read it as plain data.
@@ -108,6 +110,9 @@ struct OnlineBuild {
 	// and, in the DLC manager's table fill, the imm8 of that table's loop bound (40) and the four imm32s that address the
 	// rows' fields (+0 item, +4 colour id, +8 offer, +0xC title). 0 = not ported (Steam): no console colours.
 	uintptr_t colourPalette, colourTable, colourTableBound, colourItemRef, colourIdRef, colourOfferRef, colourTitleRef;
+	// The PS3/Vita guest characters (GUESTS, Guests.hxx; GuestSites.hxx has the fields). Null = not ported (Steam):
+	// the guests stay as the build has them.
+	const guests::Sites* guests;
 };
 
 // The row for a Build::name, or null for a build without one (then the sidecar patches nothing for online play).

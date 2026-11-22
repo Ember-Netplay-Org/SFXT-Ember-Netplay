@@ -44,6 +44,7 @@
 #include "Documents.hxx"
 #include "EmberNetClient.hxx"
 #include "Expiry.hxx"
+#include "Guests.hxx"
 #include "Hitch.hxx"
 #include "Instance.hxx"
 #include "NativeRoom.hxx"
@@ -4679,10 +4680,11 @@ void PublishPortBase(int base) {
 // Detours needs an export to accept the DLL for injection.
 extern "C" __declspec(dllexport) void SfxtSidecar() {}
 
-BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
+BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {
 	using namespace sfxt;
 	// The process ends: the lines still queued, unless the log's thread (ended by now) was writing when it stopped.
 	if (reason == DLL_PROCESS_DETACH) {
+		if (!reserved) guests::Restore(); // unloaded (FreeLibrary), not the process's end: the game's own bytes back
 		FlushLog(false, false);
 		return TRUE;
 	}
@@ -4768,6 +4770,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
 	if (const OnlineBuild* online = FindOnlineBuild(g_build->name)) {
 		instance::Apply(*online);
 		colours::Apply(*online); // before the exe's entry point builds the palette and the DLC colour map
+		guests::Apply(*online);  // after the overlay's hooks (the gate files), before the title reads const.lua
 	}
 	else Log("sidecar: no online addresses for the %s build; multi-instance and save xuid left as they are", g_build->name);
 	// Both are no-ops outside a resim, so they go in at boot: a DetourAttach suspends the threads, which mid-match is a hitch.

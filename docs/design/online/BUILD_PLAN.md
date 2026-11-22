@@ -312,6 +312,10 @@ The battle plan (`PL` SlotMap):
       for the Complete PC Fix's unpacked 13d70093)
     - `sidecar: console colours: added 16 (table 56 rows)`, or why not (`not ported to the Steam build`, `... holds
       other bytes: none added`, ...) (Community only; Beta 14, ADDRESSES.md "COLOURS")
+    - the PS3/Vita guest characters (GUESTS, Beta 15, `Guests.hxx`), one line per feature: `sidecar: guests: <feature>
+      on (<codes>, <n> sites)` or `sidecar: guests: <feature> off (0x<va> holds other bytes: nothing written|0x<va> could
+      not be made writable: put back|...)`; or once `sidecar: guests: off (not ported to the <build> build|SFXT_GUESTS=0|no
+      guest's data in the game folder or the patch|...)` (Community only)
     - `sidecar: save xuid: offline (patched)|online (SFXT_SAVE_XUID)|unknown bytes`
     - `sidecar: data dir <path>`
   - online item and room:
@@ -436,6 +440,7 @@ The battle plan (`PL` SlotMap):
 | `SFXT_BOT_IDLE` | unset | sidecar (2V2, e2e): a comma list of this machine's online battle numbers in which its bot (SFXT_BOT) stands still, so its fighter loses them (`net/BotIdle.hxx`); the scenario testpc-3-challenger sets it per seat (matrix `envBySeat`) |
 | `SFXT_BENCH_RANK` | unset | a rank 1..5 written at the first main menu; unset, a never benchmarked game (rank 0) gets 1 "A" only with Ember's native online (Ember xlive and `SFXT_NATIVE_ONLINE` not 0; FLOW); on the game's own xlive (`SFXT_XLIVE=game`) it keeps 0 |
 | (`SFXT_ONLINE_ROLLBACK`) | removed (ROLLBACK-ONLY, 2026-11-09) | no switch: the director override and GGPO are on for every online battle under Ember's xlive; a battle whose session cannot open is cancelled. The variable is ignored if set |
+| `SFXT_GUESTS` | 1 | sidecar (GUESTS, Beta 15): `0` leaves the PS3/Vita guest characters as the exe has them (no patch, `sidecar: guests: off (SFXT_GUESTS=0)`): the `guests=off` peer of the tests. Any other value or unset: Community builds make the guests whose data is there playable (`Guests.hxx`) |
 | `SFXT_SAVE_XUID` | `offline` | `online` leaves 0x7F92F9 unpatched (separate save per XUID; e2e instances before UNLOCK) |
 | `SFXT_DOCUMENTS` | unset | sidecar (UNLOCK): `instance` answers SHGetFolderPath(CSIDL_PERSONAL) with `<SFXT_DATA_DIR>\documents`, the game's save, config.ini and input.ini root (SAVES.md recipe A); the e2e harness sets it and seeds the folder |
 | `SFXT_XLIVE` | `ember` | launcher: `game` = do not redirect the import (load the game folder's xlive.dll) |
