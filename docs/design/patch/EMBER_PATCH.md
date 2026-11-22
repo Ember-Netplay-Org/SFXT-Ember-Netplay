@@ -22,7 +22,20 @@ Edition v1.2, target `fix12`) is the only download, and from Beta 14 on the only
   the sidecar adds them itself from Beta 14 (no data file; `ConsoleColours.cxx`, ADDRESSES.md "COLOURS"), so they are
   not part of the manifest.
 - **v1.1 (`fix11`) is a known source, marked `outdated`**: the launcher names it ("Complete PC Fix v1.1 found: Ember
-  needs v1.2 ...") and builds no overlay over it (the game plays its own data offline); rooms refuse it.
+  needs v1.2 ...") and builds no overlay over it (the game plays its own data offline); online rooms are closed to it.
+- **Outdated releases: where the refusal sits.** Local, not on the wire: when the manifest loaded and the game, as it
+  reads its data, is an outdated release (`GameDataNames().update` not empty, so `RoomDataUpdate()`), the sidecar sets
+  the room's `in.blocked` (RoomLink `Inputs()`, between the expiry and the save checks) to "This game is Complete PC Fix
+  v1.1: update it to v1.2. Online rooms are closed to it until then; it still plays offline." That closes Create, Join,
+  create-public and joining a listed room in both shells (the banner has its own kind, `GameData`); browsing the list
+  still works. The legacy room's `Open` and its status text, and `SFXT_ROOM=host|join` at boot ("online: SFXT_ROOM
+  refused: ..."), apply the same rule. Ready is not gated (no outdated game can hold a seat). A manifest that does not
+  load gives no `update`, so rooms stay open then (as the fingerprint falls back). Exempt, as lab paths: the F9 test
+  match (`SFXT_NET_WINDOW=1`) and `SFXT_ROOM=hub` (the external hub seats xlive itself).
+- **A remembered reference that holds v1.1** (an E1 `patch\reference.txt`) is forgotten at the launcher's next start,
+  with a log line and a box once ("Your --patch-reference folder (...) has Complete PC Fix v1.1 data. Ember needs v1.2:
+  start SFxT Ember once with --patch-reference <a Complete PC Fix v1.2 folder>."). A remembered folder that cannot be
+  read (an unplugged drive) is kept.
 - **The four effect files are `hashed`** (manifest field, set by `New-EmberManifest -Hashed fix11` on every content file
   whose v1.1 state is not the target's): the quick check hashes them, and their bytes count in `content=`, so a v1.1
   file never passes for v1.2 on its size. They stay class `content`, not `gameplay`: they select and draw effects and
@@ -79,8 +92,8 @@ For each file, the manifest also records:
 
 A game is **lined up** when every gameplay and content file, read the way the game reads it (overlay first),
 has the target hash. The room's fingerprint is `patch=ember-sfxt-patch-E2;gameplay=<FNV of every gameplay
-file>;content=<FNV of every content file's size, and a hashed file's SHA-256>`. In tests it is the same for a patched Steam install, a
-patched 1.2 install and Fix v1.1 itself (below).
+file>;content=<FNV of every content file's size, and a hashed file's SHA-256>`. It is the same for a patched Steam install and a
+Complete PC Fix v1.2 install; Fix v1.1 has the same `gameplay=` but another `content=` (its four effect files, above).
 
 ## Mechanism: an overlay the sidecar serves (chosen)
 

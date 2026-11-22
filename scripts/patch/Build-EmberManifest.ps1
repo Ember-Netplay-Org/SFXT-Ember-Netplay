@@ -21,7 +21,7 @@ $inv = @{
     fix12 = Import-Csv (Join-Path $Census 'fix12.csv')
 }
 # name: what the launcher and the room call a source in their messages. outdated: an earlier release of the target that
-# its players update themselves (the launcher builds no overlay over it and says so; rooms refuse it).
+# its players update themselves (the launcher builds no overlay over it and says so; online rooms are closed to it).
 $header = [ordered]@{
     format      = 1
     id          = 'ember-sfxt-patch'
