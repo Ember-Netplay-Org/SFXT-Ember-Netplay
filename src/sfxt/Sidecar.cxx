@@ -40,6 +40,7 @@
 #include <common/sf4e__PacingController.hxx>
 
 #include "AsyncWriter.hxx"
+#include "ConsoleColours.hxx"
 #include "Documents.hxx"
 #include "EmberNetClient.hxx"
 #include "Expiry.hxx"
@@ -4758,7 +4759,10 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
 	}
 	Log("sidecar: SFxT Ember %s, %s build", SFXT_EMBER_VERSION, g_build->name);
 	instance::DisableRenderingThread();
-	if (const OnlineBuild* online = FindOnlineBuild(g_build->name)) instance::Apply(*online);
+	if (const OnlineBuild* online = FindOnlineBuild(g_build->name)) {
+		instance::Apply(*online);
+		colours::Apply(*online); // before the exe's entry point builds the palette and the DLC colour map
+	}
 	else Log("sidecar: no online addresses for the %s build; multi-instance and save xuid left as they are", g_build->name);
 	// Both are no-ops outside a resim, so they go in at boot: a DetourAttach suspends the threads, which mid-match is a hitch.
 	PatchEffectTick();
