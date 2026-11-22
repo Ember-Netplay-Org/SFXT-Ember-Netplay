@@ -315,7 +315,9 @@ The battle plan (`PL` SlotMap):
     - the PS3/Vita guest characters (GUESTS, Beta 14, `Guests.hxx`), one line per feature: `sidecar: guests: <feature>
       on (<codes>, <n> sites)` or `sidecar: guests: <feature> off (0x<va> holds other bytes: nothing written|0x<va> could
       not be made writable: put back|...)`; or once `sidecar: guests: off (not ported to the <build> build|SFXT_GUESTS=0|no
-      guest's data in the game folder or the patch|...)` (Community only). The room fingerprint ends in
+      guest's data in the game folder or the patch|the sidecar's hooks did not go in: every guest feature is put back|...)`
+      (Community only; the last one when the sidecar's main hook commit fails after Apply, `guests::Withdraw`, because
+      Mega Man's and Pac-Man's files load through its IntegrityHook). The room fingerprint ends in
       `;guests=on|off` (off too when a feature did not go in: Apply puts every other one back; `on-nobones` under the lab's `SFXT_GUEST_BONES=0`); it is part of the room
       version, so peers that differ there are refused like any other data difference (the boards' text, DataAdvice:
       "Different game data or Ember settings (game version, files, voice language or guest characters): ..."; only the

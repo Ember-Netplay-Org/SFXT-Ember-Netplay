@@ -17,10 +17,6 @@ namespace {
 // The guests whose every feature this build of the sidecar makes.
 constexpr uint8_t kSupported = 1 << kMGM | 1 << kPCM | 1 << kWHC | 1 << kBLC | 1 << kCMG;
 
-struct Feature {
-	const char* name;
-	std::vector<Write> writes;
-};
 std::vector<Feature> g_features; // the ones that went in, for Restore
 State g_state = State::Off;
 uint8_t g_playable;
@@ -490,8 +486,13 @@ void Apply(const OnlineBuild& build) {
 }
 
 void Restore() {
-	for (size_t i = g_features.size(); i--;) UndoAll(g_features[i].writes);
-	g_features.clear();
+	PutBack(g_features);
+}
+
+void Withdraw(const char* why) {
+	// DllMain's thread, before the room's fingerprint thread starts: nothing reads the state meanwhile. The mementoables
+	// Apply registered stay, as on Apply's own put-back: unused without the guests' fighters.
+	if (Withdraw(g_features, g_state, g_playable)) Log("sidecar: guests: off (%s: every guest feature is put back)", why);
 }
 
 } // namespace sfxt::guests

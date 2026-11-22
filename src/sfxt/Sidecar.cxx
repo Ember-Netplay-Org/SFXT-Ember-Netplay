@@ -4861,6 +4861,9 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {
 		if (g_create9) DetourAttach(reinterpret_cast<PVOID*>(&g_create9), reinterpret_cast<PVOID>(Create9Hook));
 	}
 	LONG error = DetourTransactionCommit();
+	// The guests' Mega Man and Pac-Man load through IntegrityHook: without the hooks, no guest (I10), before the
+	// fingerprint below reads the state.
+	if (error) guests::Withdraw("the sidecar's hooks did not go in");
 	// The data fingerprint reads every gameplay file once: off the render thread (the room screen asks for it), through
 	// the file hooks attached above. Started after AttachSounds, whose results (VoicesInSim) it hashes, whatever the
 	// commit gave; it runs once DllMain has returned.
