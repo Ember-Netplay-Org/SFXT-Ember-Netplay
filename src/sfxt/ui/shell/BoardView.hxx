@@ -77,7 +77,7 @@ struct MatchStrip {
 	bool watchingHere = false;
 };
 
-enum class BlockerKind { Closed, NoSave, Expired, Warning, Fingerprint, BridgeGone, Handoff, Problem };
+enum class BlockerKind { Closed, NoSave, GameData, Expired, Warning, Fingerprint, BridgeGone, Handoff, Problem };
 struct Banner {
 	BlockerKind kind = BlockerKind::Problem;
 	std::string text;

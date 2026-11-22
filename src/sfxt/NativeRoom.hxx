@@ -56,7 +56,7 @@ struct Inputs {
 	std::string codeNote;             // NetCodeNote: why a host's ticket is not a code yet, "" otherwise
 	std::string netStatus;            // NetStatus
 	NetFault netFault = NetFault::None; // NetFaultOf(netStatus)
-	std::string blocked;              // why rooms may not be made or joined now (expiry), "" when they may
+	std::string blocked;              // why rooms may not be made or joined now (expiry, no save, DataBlock), "" when they may
 	std::string warning;              // our server no longer serves this build (it still tries)
 	std::vector<ui::ListedRoom> rooms; // the public list (ListedRoomsNow)
 	bool listing = false;
@@ -71,6 +71,13 @@ inline std::string DataAdvice(const std::string& target, const std::string& upda
 	if (!update.empty()) return update;
 	return "Different game data (game version, files or voice language): everyone needs " + (target.empty() ? std::string("the same game data") : target) +
 	       " and the same Ember";
+}
+
+// Why this game may not make or join rooms because of its data (an outdated release, `update` from RoomDataUpdate: the
+// owner's rule, Beta 14, "v1.1 must not play online"), or "" when it may. Local only: nothing on the wire changes, and a
+// manifest that did not load gives an empty `update`, so rooms stay open then (EMBER_PATCH.md "Outdated releases").
+inline std::string DataBlock(const std::string& update) {
+	return update.empty() ? std::string() : update + ". Online rooms are closed to it until then; it still plays offline.";
 }
 
 // What an action asks of the sidecar.

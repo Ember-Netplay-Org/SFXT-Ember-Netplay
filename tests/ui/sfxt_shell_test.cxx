@@ -272,6 +272,19 @@ void Blockers() {
 	b = BuildBoard(two.Now(), 0, View(0, in), in, {});
 	CHECK(Kinds(b) == (std::vector<BlockerKind>{BlockerKind::Expired}));
 	CHECK(b.banners[0].tone == Tone::Error && b.banners[0].text == in.blocked);
+	// An outdated release (Complete PC Fix v1.1): its own kind, with the owner's words; no update, no block.
+	CHECK(native::DataBlock("").empty());
+	in.dataUpdate = "This game is Complete PC Fix v1.1: update it to v1.2";
+	in.blocked = native::DataBlock(in.dataUpdate);
+	CHECK_EQ(in.blocked, std::string("This game is Complete PC Fix v1.1: update it to v1.2. Online rooms are closed to it until then; "
+	                                 "it still plays offline."));
+	b = BuildBoard(two.Now(), 0, View(0, in), in, {});
+	CHECK(Kinds(b) == (std::vector<BlockerKind>{BlockerKind::GameData}));
+	CHECK(b.banners[0].tone == Tone::Error && b.banners[0].text == in.blocked);
+	in.blocked = "This build of SFxT Ember expired: update it."; // expiry wins over the data in Inputs; still Expired here
+	b = BuildBoard(two.Now(), 0, View(0, in), in, {});
+	CHECK(Kinds(b) == (std::vector<BlockerKind>{BlockerKind::Expired}));
+	in.dataUpdate.clear();
 
 	// The bridge gone from a room with others in it: with the Defender fix when its exe was not found.
 	in = Bridge(-1, 0);

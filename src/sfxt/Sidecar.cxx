@@ -3864,6 +3864,12 @@ void StartBootRoom() {
 	case instance::RoomKind::Host:
 	case instance::RoomKind::Join: break;
 	}
+	// The same rule as the room screens' (RoomLink Inputs): an outdated release opens and joins no room. The hub above
+	// and the F9 test match (SFXT_NET_WINDOW=1) are lab paths and stay open (EMBER_PATCH.md "Outdated releases").
+	if (const std::string data = native::DataBlock(RoomDataUpdate()); !data.empty()) {
+		Log("online: SFXT_ROOM refused: %s", data.c_str());
+		return;
+	}
 	if (!NativeRoom()) {
 		Log("online: SFXT_ROOM needs Ember's xlive.dll (EmberNet) and the portable transport; no room at boot");
 		return;
