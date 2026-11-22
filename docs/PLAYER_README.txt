@@ -11,7 +11,7 @@ INSTALL
 The game: this Ember needs the Community "Complete PC Fix" v1.2 (Community Fix v1.2 / PC Complete Edition v1.2).
 Only v1.2 plays online. Players on v1.1 update the game: get v1.2 from the Community Fix links, unpack it to a
 folder of its own and start Ember with that folder (--game, below). The launcher says when it finds v1.1
-("Complete PC Fix v1.1 found: Ember needs v1.2"); v1.1 still starts for offline play, and rooms refuse it.
+("Complete PC Fix v1.1 found: Ember needs v1.2"); v1.1 still starts for offline play, and online rooms are closed to it.
 What v1.2 changes: Cole's Pandora effects are as on PS3 and Mega Man's charged shot has its fire-ring effect. The
 16 extra console colours under Customize -> Color are added by Ember itself (on the Complete PC Fix, not on Steam).
 
