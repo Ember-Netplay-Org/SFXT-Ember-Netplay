@@ -18,7 +18,9 @@ Edition v1.2, target `fix12`) is the only download, and from Beta 14 on the only
   gameplay files; four effect files: Cole's `resource\...\CMG\CMG.vfx.bvs` (same size) and `CMG.vfx.emz` (2 bytes
   smaller), Pandora as on PS3; Mega Man's new `patch\...\MGM\MGM.vfx.bvs` and `.emz` (charged-shot fire ring); and the
   opening movie renamed `xop_01_low.wmv` -> `xop_01.wmv` (the same bytes; E2 lists `xop_01.wmv` with a copy recipe from
-  v1.1's name). The extra console colours come from the fix's own XLiveLessNess module, which Ember does not load.
+  v1.1's name). The extra console colours come from the fix's own XLiveLessNess module, which Ember does not load:
+  the sidecar adds them itself from Beta 14 (no data file; `ConsoleColours.cxx`, ADDRESSES.md "COLOURS"), so they are
+  not part of the manifest.
 - **v1.1 (`fix11`) is a known source, marked `outdated`**: the launcher names it ("Complete PC Fix v1.1 found: Ember
   needs v1.2 ...") and builds no overlay over it (the game plays its own data offline); rooms refuse it.
 - **The four effect files are `hashed`** (manifest field, set by `New-EmberManifest -Hashed fix11` on every content file
