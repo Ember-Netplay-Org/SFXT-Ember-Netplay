@@ -3541,6 +3541,7 @@ int Update(void* systemPtr) {
 		g_extraState.clear();
 		g_actionComponents.clear();
 		g_voiceComponents.clear();
+		guests::BattleReset();
 		g_timeState = nullptr;
 		g_teamStartTaken = false;
 		g_hud = nullptr;

@@ -270,6 +270,10 @@ void PropSitesAndTheirCopies() {
 	memcpy(&rel, s.bonesBlendCall.orig + 1, 4);
 	CHECK_EQ(s.bonesBlendCall.va + 5 + rel, s.poseBlend); // the blend call calls the blend
 	CHECK_EQ(s.bonesMissing.size, uint8_t{15});
+	// The stub goes where the branch's own short jump does, not to va + size (the found bone's memcpy).
+	CHECK_EQ(s.bonesMissing.orig[s.bonesMissing.size - 2], uint8_t{0xEB});
+	CHECK_EQ(s.bonesMissingDone, s.bonesMissing.va + s.bonesMissing.size + static_cast<int8_t>(s.bonesMissing.orig[s.bonesMissing.size - 1]));
+	CHECK(s.bonesMissingDone != s.bonesMissing.va + s.bonesMissing.size);
 	memcpy(&rel, s.storyTeamsCall.orig + 1, 4);
 	CHECK_EQ(s.storyTeamsCall.va + 5 + rel, s.storyTeamsBuild);
 	CHECK_EQ(s.textureAliases.size, uint8_t{16});
@@ -340,6 +344,10 @@ void PosesArePerFighter() {
 	int found = 0;
 	for (int& b : bodies) found += store.Find(&b) != nullptr;
 	CHECK_EQ(found, static_cast<int>(PoseStore::kSlots));
+	// A new battle: nothing of the old one, not even the last pose.
+	store.Clear();
+	CHECK(store.Find(&bodies[PoseStore::kSlots + 1]) == nullptr);
+	CHECK(store.Last() == nullptr);
 }
 
 void AliasesAreTheOgresThenPacMan() {
