@@ -64,8 +64,9 @@ bool Install(const char* name, std::vector<Write> writes, uint8_t mask, uintptr_
 // the flags it leaves are taken by CDY's constructor call of the same factory run (CdyComponent), which gives a guest's
 // component one of the two copies of CDY's vftable. Nothing here outlives that one call: the flags are cleared by the
 // next remap and by the constructor, and the copies are constants once Apply made them, before any battle (a fighter
-// built with one keeps it, so GGPO's saves never see one change).
-PropFlags g_props;
+// built with one keeps it, so GGPO's saves never see one change). The factory's threads are not traced: the remap and
+// the constructor call are one run of one function, so per-thread flags make that not matter.
+thread_local PropFlags g_props;
 uint8_t g_propGuests;
 uintptr_t g_remapBack;
 using CtorFn = void*(__stdcall*)(void* memory);
