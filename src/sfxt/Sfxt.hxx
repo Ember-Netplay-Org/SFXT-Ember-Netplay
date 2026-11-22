@@ -334,6 +334,9 @@ private:
 
 // RTTI class name of a polymorphic object (".?AV...").
 const char* ClassName(const void* object);
+// A vftable Ember made (a copy of a mementoable class's, GUESTS) with the offset of its IMementoable subobject, so the
+// memento walkers treat its objects as the class it copies. DllMain only: the table is read once, at the first walk.
+void AddMementoable(uintptr_t vftable, size_t offset);
 
 // A fighter's (Chara::Detail::Actor) memento ends in its components' mementos, one after the other; the memento's
 // dwords 1790..1795 (bytes 0x1BF8..0x1C0F) hold where each one starts. The construct (Steam vf1_o84 0x8D4060,

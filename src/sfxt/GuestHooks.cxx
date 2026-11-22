@@ -12,7 +12,7 @@
 namespace sfxt::guests {
 namespace {
 
-// The guests whose every feature this build of the sidecar makes: Toro, Kuro and Cole (selectable, no props yet).
+// The guests whose every feature this build of the sidecar makes: Toro, Kuro and Cole.
 constexpr uint8_t kSupported = 1 << kWHC | 1 << kBLC | 1 << kCMG;
 
 struct Feature {
@@ -59,6 +59,107 @@ bool Install(const char* name, std::vector<Write> writes, uint8_t mask, uintptr_
 	return true;
 }
 
+// F5, the props. The factory's code copy is remapped right before its class compares (Remap, from PropRemapStub);
+// the flags it leaves are taken by CDY's constructor call of the same factory run (CdyComponent), which gives a guest's
+// component one of the two copies of CDY's vftable. Nothing here outlives that one call: the flags are cleared by the
+// next remap and by the constructor, and the copies are constants once Apply made them, before any battle (a fighter
+// built with one keeps it, so GGPO's saves never see one change).
+PropFlags g_props;
+uint8_t g_propGuests;
+uintptr_t g_remapBack;
+using CtorFn = void*(__stdcall*)(void* memory);
+CtorFn g_cdyCtor;
+using PlaceFn = void(__thiscall*)(void* self, void* a2, int bone, const float* axis, const float* axis2);
+PlaceFn g_optionPlace;
+using GlowFn = void*(__thiscall*)(void* self, uint8_t* a2);
+GlowFn g_glow;
+const void* g_unflippedVftable[kVftableCopy];
+const void* g_coleVftable[kVftableCopy];
+
+void __cdecl Remap(uint8_t* code) {
+	g_props = RemapCode(code, g_propGuests);
+}
+
+__declspec(naked) void PropRemapStub() {
+	__asm {
+		pushad
+		pushfd
+		lea eax, [ebp-34h] // the factory's copy of the fighter code
+		push eax
+		call Remap
+		add esp, 4
+		popfd
+		popad
+		mov byte ptr [ebp-4], 1Fh // the two instructions the jump replaced
+		mov esi, [ebp-24h]
+		jmp dword ptr [g_remapBack]
+	}
+}
+
+void* __stdcall CdyComponent(void* memory) {
+	void** object = static_cast<void**>(g_cdyCtor(memory));
+	if (object && g_props.cole) *object = &g_coleVftable[1];
+	else if (object && g_props.unflipped) *object = &g_unflippedVftable[1];
+	g_props = {};
+	return object;
+}
+
+// The fan and the bat: CDY's vf18 places the item on option bone 22 with its axis flip; these keep it as drawn.
+void __fastcall UnflippedPlace(void* self, void*, void* a2) {
+	g_optionPlace(self, a2, kPropBone, kUnflipped, kUnflipped);
+}
+
+// Cole's amp: CDY's vf30 pulse first, then the glow while the component's timer (+0x58) runs; vf37 says it runs.
+// Both read the component and write only a2's parameters, as the module's do.
+void* __fastcall ColeGlowHook(void* self, void*, uint8_t* a2) {
+	const int timer = *reinterpret_cast<const int*>(static_cast<const uint8_t*>(self) + 0x58);
+	void* result = g_glow(self, a2);
+	if (timer > 0) {
+		float* glow = reinterpret_cast<float*>(a2 + 0x3C0);
+		glow[0] = ColeGlow(glow[0]);
+		glow[1] = kColeGlowY;
+		glow[2] = kColeGlowZ;
+	}
+	return result;
+}
+int __fastcall ColeGlowing(void* self, void*) {
+	return *reinterpret_cast<const int*>(static_cast<const uint8_t*>(self) + 0x58) > 0;
+}
+
+constexpr size_t kPlaceSlot = 18, kGlowSlot = 30, kGlowingSlot = 37;
+
+bool InstallProps(const Sites& sites, uint8_t mask, uintptr_t base) {
+	const auto* cdy = reinterpret_cast<const void* const*>(Rebase(sites.cdyVftable));
+	const struct {
+		size_t slot;
+		uintptr_t va;
+	} slots[] = {{kPlaceSlot, sites.cdyVf18}, {kGlowSlot, sites.glowVf30}, {kGlowingSlot, sites.glowVf37}};
+	for (const auto& s : slots)
+		if (reinterpret_cast<uintptr_t>(cdy[s.slot]) != Rebase(s.va)) {
+			Log("sidecar: guests: props off (CDY's component vftable slot %zu is not 0x%X)", s.slot, static_cast<unsigned>(s.va));
+			return false;
+		}
+	CopyVftable(cdy, g_unflippedVftable);
+	g_unflippedVftable[1 + kPlaceSlot] = reinterpret_cast<const void*>(UnflippedPlace);
+	CopyVftable(cdy, g_coleVftable);
+	g_coleVftable[1 + kGlowSlot] = reinterpret_cast<const void*>(ColeGlowHook);
+	g_coleVftable[1 + kGlowingSlot] = reinterpret_cast<const void*>(ColeGlowing);
+	g_cdyCtor = reinterpret_cast<CtorFn>(Rebase(sites.cdyCtor));
+	g_optionPlace = reinterpret_cast<PlaceFn>(Rebase(sites.optionPlace));
+	g_glow = reinterpret_cast<GlowFn>(Rebase(sites.glowVf30));
+	g_remapBack = Rebase(sites.propRemap.va + sites.propRemap.size);
+	g_propGuests = mask;
+	// Both or neither: the remap's flags are only taken by the constructor call.
+	if (!Install("props", {HookWrite(sites.propRemap, base, reinterpret_cast<const void*>(PropRemapStub)),
+	                       HookWrite(sites.propCtorCall, base, reinterpret_cast<const void*>(CdyComponent), true)},
+	             mask, base))
+		return false;
+	// The component's IMementoable is its +0x18 (the second vftable, which the copies leave alone), as CDY's.
+	AddMementoable(reinterpret_cast<uintptr_t>(&g_unflippedVftable[1]), 0x18);
+	AddMementoable(reinterpret_cast<uintptr_t>(&g_coleVftable[1]), 0x18);
+	return true;
+}
+
 } // namespace
 
 State CurrentState() {
@@ -81,6 +182,7 @@ void Apply(const OnlineBuild& build) {
 	if (!mask) return Log("sidecar: guests: off (data only for %s, which this Ember does not make playable)", Codes(present).c_str());
 	bool ok = Install("codes", CodeWrites(sites, mask, base), mask, base);
 	ok &= Install("select", SiteWrites(sites.select, sites.selectCount, mask, base), mask, base);
+	ok &= InstallProps(sites, mask, base);
 	g_state = ok ? State::On : State::Failed;
 	g_playable = ok ? mask : 0;
 }
