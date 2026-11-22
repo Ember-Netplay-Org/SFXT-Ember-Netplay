@@ -358,7 +358,8 @@ void PublicRoomCards() {
 	// B169: the same room protocol on other game data names the data, not an Ember update; this game's own cause when known.
 	const std::vector<ui::ListedRoom> other = {{"QW3R7Y9P0ZXC", "Akira", "1-2b01bf9c", 3, 6}};
 	const std::string generalNote = BuildRoomCards(other, kVersion, general)[0].lockNote;
-	CHECK_EQ(generalNote, std::string("Different game data (game version, files or voice language): everyone needs Complete PC Fix v1.2 and the same Ember."));
+	CHECK_EQ(generalNote, std::string("Different game data or Ember settings (game version, files, voice language or guest characters): everyone needs "
+	                                    "Complete PC Fix v1.2 and the same Ember."));
 	const std::string localNote =
 		BuildRoomCards(other, kVersion, native::DataAdvice("Complete PC Fix v1.2", "This game is Complete PC Fix v1.1: update it to v1.2"))[0].lockNote;
 	CHECK_EQ(localNote, std::string("This game is Complete PC Fix v1.1: update it to v1.2."));

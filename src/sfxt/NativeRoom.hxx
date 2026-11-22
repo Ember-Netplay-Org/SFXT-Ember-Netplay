@@ -66,11 +66,12 @@ struct Inputs {
 };
 
 // What to do when this game's data differs from a room's (B169: the same Ember, other data): the local cause when it is
-// known (`update`), else what every player needs (`target`, "" without a manifest).
+// known (`update`), else what every player needs (`target`, "" without a manifest). The peers compare only the room
+// version (a hash of the fingerprint), so the text names every part of it, the guest characters (`;guests=`) included.
 inline std::string DataAdvice(const std::string& target, const std::string& update) {
 	if (!update.empty()) return update;
-	return "Different game data (game version, files or voice language): everyone needs " + (target.empty() ? std::string("the same game data") : target) +
-	       " and the same Ember";
+	return "Different game data or Ember settings (game version, files, voice language or guest characters): everyone needs " +
+	       (target.empty() ? std::string("the same game data") : target) + " and the same Ember";
 }
 
 // Why this game may not make or join rooms because of its data (an outdated release, `update` from RoomDataUpdate: the
