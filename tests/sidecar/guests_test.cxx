@@ -389,6 +389,23 @@ void ChecksQueryOncePerRegion() {
 	CHECK(!ranges.Covers(many[0], 16));
 }
 
+void MatchStartEmptiesEveryCache() {
+	ReadableRanges readable;
+	Verdicts motions, skeletons, otherAux;
+	int motion, skeleton, aux;
+	static uint8_t region[64];
+	readable.Add(region, region + sizeof region);
+	motions.Set(&motion, true);
+	skeletons.Set(&skeleton, true);
+	otherAux.Set(&aux, false);
+	ClearBoneCaches(readable, motions, skeletons, otherAux);
+	bool verdict;
+	CHECK(!readable.Covers(region, 4));
+	CHECK(!motions.Find(&motion, verdict));
+	CHECK(!skeletons.Find(&skeleton, verdict));
+	CHECK(!otherAux.Find(&aux, verdict));
+}
+
 void VerdictsArePerPointer() {
 	Verdicts v;
 	int motion, other, skeleton;
@@ -502,6 +519,7 @@ int main() {
 	StoryTeamsAddTheTwo();
 	ChecksQueryOncePerRegion();
 	VerdictsArePerPointer();
+	MatchStartEmptiesEveryCache();
 	PresentationSites();
 	GuestsHaveOneCostume();
 	ColeGlowScales();

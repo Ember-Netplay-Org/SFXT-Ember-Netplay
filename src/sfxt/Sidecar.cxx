@@ -530,6 +530,7 @@ void __stdcall MatchSeedHook(BYTE* director) {
 		}
 	}
 	g_matchSeed(director);
+	guests::ResetCaches(); // every mode: offline battles never reach the stepped reset
 }
 
 // The room blanks the game's menu pads, so the title would count down to the attract demo

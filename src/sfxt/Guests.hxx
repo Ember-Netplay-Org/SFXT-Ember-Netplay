@@ -105,6 +105,9 @@ private:
 using RegionQuery = bool (*)(const void* at, const void** begin, const void** end);
 // Readable through the cache: a query only when no remembered region covers the bytes.
 bool CachedReadable(ReadableRanges& ranges, const void* at, size_t n, RegionQuery query);
+class Verdicts;
+// Empties every bone-check cache (ResetCaches' pure part).
+void ClearBoneCaches(ReadableRanges& readable, Verdicts& motions, Verdicts& skeletons, Verdicts& otherAux);
 class Verdicts {
 public:
 	static constexpr size_t kSlots = 16;
@@ -188,8 +191,11 @@ bool IsGuest(const char* code);
 void Apply(const OnlineBuild& build);
 // DLL unload (not process exit): every feature's bytes back.
 void Restore();
-// A battle starts (the sidecar's reset of its per-battle state): forgets the last battle's poses (and logs the battle
-// before's bone cost if nothing did).
+// A match starts, in every mode (MatchStart, Sidecar.cxx MatchSeedHook): forgets the poses, the readable regions and
+// the verdicts of the match before, whose objects may be gone. Offline battles have no other reset.
+void ResetCaches();
+// A stepped battle starts (netplay, the lab: the sidecar's reset of its per-battle state): ResetCaches, and logs the
+// battle before's bone cost if nothing did.
 void BattleReset();
 // Once per battle, at its result: `sidecar: guests: bones: <n> queries, <x> us`, the VirtualQuery calls of Pac-Man's
 // bone checks and the time in them since the last line (nothing when there were none).
