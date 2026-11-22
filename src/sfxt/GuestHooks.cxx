@@ -166,7 +166,7 @@ uintptr_t g_poseBlend, g_bonesBack;
 // regions found readable, which motions are Pac-Man's, which skeletons are.
 SRWLOCK g_cacheLock = SRWLOCK_INIT;
 ReadableRanges g_readable;
-Verdicts g_pacManMotions, g_pacManSkeletons;
+Verdicts g_pacManMotions, g_pacManSkeletons, g_otherAux; // motions found Pac-Man's; skeletons; aux poses found another's
 
 // What the checks cost this battle (review F-guests-3): VirtualQuery calls and the time in them, logged once per
 // battle by LogBoneCost.
@@ -221,15 +221,15 @@ const uint8_t* LayerPose(const uint8_t* motion, size_t offset) {
 }
 
 void __cdecl Remember(const uint8_t* motion) {
-	// Another fighter's motion, once found so: nothing to note, no check.
-	bool known;
-	if (Verdict(g_pacManMotions, motion, known) && !known) return;
 	const uint8_t* body = LayerPose(motion, 0x820);
 	const uint8_t* aux = LayerPose(motion, 0x854);
-	bool pacMan = false;
-	if (body && aux && Readable(aux, 0x48)) {
-		if (At<int>(aux, 0x44) != kPacManAuxBones) Keep(g_pacManMotions, motion, false); // an aux pose of another size
-		else
+	bool pacMan = false, known;
+	// An aux pose found to be of another size is passed over (keyed by the pose measured, not the motion: a motion's
+	// aux layer can change pose with the animation).
+	if (body && aux && !(Verdict(g_otherAux, aux, known) && !known) && Readable(aux, 0x48)) {
+		if (At<int>(aux, 0x44) != kPacManAuxBones) Keep(g_otherAux, aux, false);
+		else if (Verdict(g_pacManMotions, motion, known) && known) pacMan = true;
+		else {
 			// One of the motion's 40 pose record pairs has Pac-Man's body pose.
 			for (size_t k = 0; k < 40 && !pacMan; ++k)
 				for (size_t j = 0; j < 2 && !pacMan; ++j) {
@@ -237,8 +237,9 @@ void __cdecl Remember(const uint8_t* motion) {
 					pacMan = reinterpret_cast<uintptr_t>(pose) >= 0x10000 && !(reinterpret_cast<uintptr_t>(pose) & 3) && Readable(pose, 0x48) &&
 					         At<int>(pose, 0x44) == kPacManBodyBones;
 				}
+			if (pacMan) Keep(g_pacManMotions, motion, true);
+		}
 	}
-	if (pacMan) Keep(g_pacManMotions, motion, true);
 	if (!body) return;
 	AcquireSRWLockExclusive(&g_posesLock);
 	g_poses.Set(body, pacMan ? aux : nullptr);
@@ -407,16 +408,18 @@ void LogBoneCost() {
 	    static_cast<unsigned long long>(ticks * 1000000 / static_cast<uint64_t>(frequency.QuadPart)));
 }
 
-void BattleReset() {
-	LogBoneCost(); // the battle before, when its result did not log it
+void ResetCaches() {
 	AcquireSRWLockExclusive(&g_posesLock);
 	g_poses.Clear();
 	ReleaseSRWLockExclusive(&g_posesLock);
 	AcquireSRWLockExclusive(&g_cacheLock);
-	g_readable.Clear();
-	g_pacManMotions.Clear();
-	g_pacManSkeletons.Clear();
+	ClearBoneCaches(g_readable, g_pacManMotions, g_pacManSkeletons, g_otherAux);
 	ReleaseSRWLockExclusive(&g_cacheLock);
+}
+
+void BattleReset() {
+	LogBoneCost(); // the battle before, when its result did not log it
+	ResetCaches();
 }
 
 void Apply(const OnlineBuild& build) {

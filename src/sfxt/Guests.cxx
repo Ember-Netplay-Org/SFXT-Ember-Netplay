@@ -178,6 +178,13 @@ void Verdicts::Set(const void* key, bool verdict) {
 	slots_[next_++ % kSlots] = {key, verdict};
 }
 
+void ClearBoneCaches(ReadableRanges& readable, Verdicts& motions, Verdicts& skeletons, Verdicts& otherAux) {
+	readable.Clear();
+	motions.Clear();
+	skeletons.Clear();
+	otherAux.Clear();
+}
+
 void PoseStore::Set(const void* body, const void* aux) {
 	if (aux) last_ = aux;
 	for (Slot& s : slots_)
