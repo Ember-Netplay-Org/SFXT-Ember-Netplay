@@ -34,6 +34,7 @@
 
 #include "EmberNetClient.hxx"
 #include "FastBoot.hxx"
+#include "Guests.hxx"
 #include "Instance.hxx"
 #include "MenuNotices.hxx"
 #include "MenuPad.hxx"
@@ -1104,6 +1105,7 @@ void ForceMatch(const char* picks, const char* stage, bool allHuman) {
 	for (char* item = strtok_s(list, ",", &next); item && slot < 4; item = strtok_s(nullptr, ",", &next), ++slot) {
 		Pick& p = g_force[slot];
 		sscanf_s(item, "%7[^/]/%d/%d", p.code, static_cast<unsigned>(sizeof(p.code)), &p.costume, &p.colour);
+		if (guests::IsGuest(p.code) && p.costume > 1) p.costume = 1; // their only costume
 	}
 	g_forcing = slot > 0;
 	if (!g_forcing) g_resultHeld = false;

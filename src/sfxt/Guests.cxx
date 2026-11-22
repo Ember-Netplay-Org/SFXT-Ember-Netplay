@@ -235,6 +235,12 @@ std::vector<Write> CodeWrites(const Sites& sites, uint8_t mask, uintptr_t base) 
 	return writes;
 }
 
+bool IsGuest(const char* code) {
+	for (const char* c : kCodes)
+		if (code && !strcmp(code, c)) return true;
+	return false;
+}
+
 const char* Name(State state) {
 	return state == State::On ? "on" : state == State::Failed ? "failed" : state == State::OnNoBones ? "on-nobones" : "off";
 }
