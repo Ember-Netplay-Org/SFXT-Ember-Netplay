@@ -256,7 +256,12 @@ void TestReleases() {
 	CHECK(f12 != f11 && Fingerprint(m, FolderResolver(swapped)) != f12);
 	CHECK(f12.substr(0, f12.find(";content=")) == f11.substr(0, f11.find(";content="))); // gameplay= the same
 	// What the launcher and the room say.
-	CHECK(OutdatedNote(m, "fix11") == "Complete PC Fix v1.1 found: Ember needs v1.2 (get it from the Community Fix links); online rooms refuse v1.1");
+	CHECK(OutdatedNote(m, "fix11") == "Complete PC Fix v1.1 found: Ember needs v1.2 (get it from the Community Fix links); online rooms are closed to v1.1");
+	// A remembered reference is forgotten only when it holds v1.1's data: never for v1.2, Steam or a folder that is gone.
+	CHECK(StaleReferenceNote(m, v11) == "Your --patch-reference folder (" + Narrow(v11) + ") has Complete PC Fix v1.1 data. Ember needs "
+	                                    "v1.2: start SFxT Ember once with --patch-reference <a Complete PC Fix v1.2 folder>");
+	CHECK(StaleReferenceNote(m, v12).empty() && StaleReferenceNote(m, steam).empty());
+	CHECK(StaleReferenceNote(m, v12 + L"\\gone").empty());
 	CHECK(UpdateNote(m, "fix11") == "This game is Complete PC Fix v1.1: update it to v1.2");
 	CHECK(GameDataNames(package + L"\\manifest.json", v11).update == "This game is Complete PC Fix v1.1: update it to v1.2");
 	const DataNames n12 = GameDataNames(package + L"\\manifest.json", v12);

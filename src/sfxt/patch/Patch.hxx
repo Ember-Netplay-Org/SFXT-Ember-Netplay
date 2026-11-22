@@ -117,10 +117,15 @@ std::string Fingerprint(const Manifest& m, const std::function<std::wstring(cons
 // one is in, else "". A manifest without hashed files has nothing to tell: the target.
 std::string Release(const Manifest& m, const std::function<std::wstring(const std::string&)>& effective);
 // What the launcher says about an outdated release found ("Complete PC Fix v1.1 found: Ember needs v1.2 (get it from
-// the Community Fix links); online rooms refuse v1.1"), and what the room says about this game being one ("This game
+// the Community Fix links); online rooms are closed to v1.1"), and what the room says about this game being one ("This game
 // is Complete PC Fix v1.1: update it to v1.2").
 std::string OutdatedNote(const Manifest& m, const std::string& source);
 std::string UpdateNote(const Manifest& m, const std::string& source);
+// For a remembered --patch-reference folder (reference.txt): what to tell the player when the folder holds an outdated
+// release ("Your --patch-reference folder (<path>) has Complete PC Fix v1.1 data. Ember needs v1.2: start SFxT Ember once
+// with --patch-reference <a Complete PC Fix v1.2 folder>"), else "". An unreachable folder reads as no release's
+// outdated data ("" or `steam`), so a v1.2 folder on an unplugged drive is never forgotten.
+std::string StaleReferenceNote(const Manifest& m, const std::wstring& reference);
 // effective() for a folder alone (no overlay).
 std::function<std::wstring(const std::string&)> FolderResolver(const std::wstring& folder);
 // effective() for a game folder and an overlay folder (its overlay.txt).

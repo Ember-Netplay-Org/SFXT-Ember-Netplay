@@ -152,7 +152,7 @@ void WarnOutdatedOnce(const std::wstring& game, const std::wstring& package, con
 // The Ember SFxT Patch: check the game data (as the game will read it, overlay applied) and build what is
 // missing into the overlay. Logged; a game that still differs starts all the same (the room tells). An earlier
 // release of the target (Complete PC Fix v1.1, the manifest's outdated sources) gets no overlay: it plays its own data
-// offline, its player is told once per game folder to update the game, and rooms refuse it.
+// offline, its player is told once per game folder to update the game, and online rooms are closed to it.
 void LinePatch(const std::wstring& game, const std::wstring& self, std::wstring reference) {
 	namespace patch = sfxt::patch;
 	const std::wstring package = self + L"patch", overlay = package + L"\\overlay";
@@ -174,6 +174,15 @@ void LinePatch(const std::wstring& game, const std::wstring& self, std::wstring 
 		std::vector<uint8_t> saved;
 		if (patch::ReadFile(package + L"\\reference.txt", saved)) reference = patch::Widen(std::string(saved.begin(), saved.end()));
 		while (!reference.empty() && (reference.back() == L'\n' || reference.back() == L'\r')) reference.pop_back();
+		// An E1 reference (a Complete PC Fix v1.1 folder) lends nothing under E2: forgotten, and the player told once (the
+		// file is gone after). Any other result keeps it: a v1.2 folder on a drive that is not there now reads as no data.
+		if (const std::string note = reference.empty() ? std::string() : patch::StaleReferenceNote(m, reference); !note.empty()) {
+			Log(L"patch: remembered reference %s holds %hs data: forgotten", reference.c_str(),
+			    m.Name(patch::Release(m, patch::FolderResolver(reference))).c_str());
+			DeleteFileW((package + L"\\reference.txt").c_str());
+			MessageBoxW(nullptr, (Widen(note) + L".").c_str(), L"SFxT Ember", MB_ICONWARNING | MB_OK);
+			reference.clear();
+		}
 	}
 	patch::Detection d = patch::Detect(game, overlay, m, true);
 	Log(L"patch: SFTK.exe %hs (%hs), data %hs, %zu/%zu files lined up with %hs %hs", d.exeSha.substr(0, 8).c_str(), d.exeName.c_str(),

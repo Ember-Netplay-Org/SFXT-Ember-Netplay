@@ -669,12 +669,20 @@ std::string Short(const std::string& name, const std::string& other) {
 
 std::string OutdatedNote(const Manifest& m, const std::string& source) {
 	const std::string name = m.Name(source), target = m.Name(m.target);
-	return name + " found: Ember needs " + Short(target, name) + " (get it from the Community Fix links); online rooms refuse " + Short(name, target);
+	return name + " found: Ember needs " + Short(target, name) + " (get it from the Community Fix links); online rooms are closed to " + Short(name, target);
 }
 
 std::string UpdateNote(const Manifest& m, const std::string& source) {
 	const std::string name = m.Name(source), target = m.Name(m.target);
 	return "This game is " + name + ": update it to " + Short(target, name);
+}
+
+std::string StaleReferenceNote(const Manifest& m, const std::wstring& reference) {
+	const std::string release = Release(m, FolderResolver(reference));
+	if (!m.Outdated(release)) return {};
+	const std::string name = m.Name(release), target = m.Name(m.target);
+	return "Your --patch-reference folder (" + Narrow(reference) + ") has " + name + " data. Ember needs " + Short(target, name) +
+	       ": start SFxT Ember once with --patch-reference <a " + target + " folder>";
 }
 
 std::function<std::wstring(const std::string&)> FolderResolver(const std::wstring& folder) {
