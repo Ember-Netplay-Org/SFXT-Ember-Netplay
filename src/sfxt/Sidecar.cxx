@@ -54,6 +54,7 @@
 #include "Room.hxx"
 #include "Version.hxx"
 #include "net/ActorTimers.hxx"
+#include "net/MotionTracks.hxx"
 #include "net/BattleNet.hxx"
 #include "net/BotIdle.hxx"
 #include "net/DelayChoice.hxx"
@@ -142,6 +143,7 @@ constexpr size_t kMotionBegin = 0x5C0, kMotionEnd = 0xEB0, kMotionAction = 0x8B4
 // Keyed by the address copied from: the fighter tail or its motion controller.
 std::unordered_map<BYTE*, std::unordered_map<DWORD, std::vector<BYTE>>> g_extraState;
 std::unordered_map<void*, BYTE*> g_actionComponents; // fighter -> its ActionComponent, Time director -> its time state, per battle
+std::vector<void*> g_fighterOrder; // the fighters in the order the first save met them, per battle (the lab's numbers)
 // BETA13: each fighter's voice component's last voice handle (+0x170, written by 0x8AB800) and next event (+0x174:
 // 0x8AAFE0 sets 1/3/5/6, the voice chain -1), which no memento holds: the voice chain now runs in the sim (a stub's end),
 // so a rollback across that end must give it back its +0x174, and the partner's, which the chain's own 0x8AAFE0 writes.
@@ -314,6 +316,7 @@ template <class F> void ForEachExtra(System& system, F&& f) {
 			// never change (a read-only check, off by default, kept out of the desync hash).
 			reinterpret_cast<void*(__stdcall*)(void**, void*)>(Rebase(g_build->actionComponent))(component, object);
 			action = static_cast<BYTE*>(component[0]);
+			g_fighterOrder.push_back(object);
 		}
 		if (action) f(action + kMotionBegin, kMotionEnd - kMotionBegin, ExtraKind::Motion);
 		static const uintptr_t voiceComponentOf = [] {
@@ -399,6 +402,31 @@ bool ReplayPointersMoved(const BYTE* live, const BYTE* saved, ExtraKind kind) {
 	return false;
 }
 
+// Lab only (SFXT_LAB), read-only: the check the ForEachExtra comment asks for. Before a restore writes a fighter's motion
+// block back, its 80 track shared_ptrs (net/MotionTracks.hxx) are compared with the copy it writes; one line per
+// fighter and track the first time they differ (the raw copy would put back a pointer whose count was not taken).
+// The fighter number is the order the first save met the fighters; its code is the forced pick of that number, which
+// assumes that order is the slots' (not verified: compare the motion pointer with the "chara %p" lines).
+// Nothing is changed and nothing reaches the checksums.
+void CheckMotionTracks(const BYTE* live, const BYTE* saved, DWORD id) {
+	static const bool lab = getenv("SFXT_LAB") != nullptr;
+	if (!lab) return;
+	int fighter = -1;
+	for (const auto& [object, action] : g_actionComponents)
+		if (action && action + kMotionBegin == live) {
+			const auto at = std::find(g_fighterOrder.begin(), g_fighterOrder.end(), object);
+			if (at != g_fighterOrder.end()) fighter = static_cast<int>(at - g_fighterOrder.begin());
+		}
+	static std::set<std::pair<const BYTE*, size_t>> told; // per motion block and track, for the process
+	net::TrackChanges(saved, live, [&](size_t slot, net::TrackWords was, net::TrackWords now) {
+		if (!told.insert({live, slot}).second) return;
+		const char* code = ForcedPickCode(fighter);
+		// saved -> live: what the save held, what is there now (and the restore is about to overwrite)
+		Log("lab: tracks: fighter %d slot %zu changed %08x -> %08x (chara %s; control %08x -> %08x; restore of frame %lu, motion %p)",
+		    fighter, slot, was.object, now.object, *code ? code : "?", was.control, now.control, id, live);
+	});
+}
+
 void RestoreExtra(System& system, DWORD id) {
 	if (!g_extra) return;
 	ForEachExtra(system, [&](BYTE* p, size_t n, ExtraKind kind = ExtraKind::Plain) {
@@ -416,6 +444,7 @@ void RestoreExtra(System& system, DWORD id) {
 		}
 		const bool motion = kind == ExtraKind::Motion;
 		BYTE action[8];
+		if (motion) CheckMotionTracks(p, jt->second.data(), id);
 		if (motion) std::copy_n(p + kMotionAction, 8, action);
 		std::copy(jt->second.begin(), jt->second.end(), p);
 		if (motion) std::copy_n(action, 8, p + kMotionAction);
@@ -3541,6 +3570,7 @@ int Update(void* systemPtr) {
 		g_inputs.clear();
 		g_extraState.clear();
 		g_actionComponents.clear();
+		g_fighterOrder.clear();
 		g_voiceComponents.clear();
 		guests::BattleReset();
 		g_timeState = nullptr;
