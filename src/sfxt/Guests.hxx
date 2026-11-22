@@ -109,6 +109,17 @@ private:
 constexpr size_t kAliasEntry = 56, kOgreAliases = 26, kPacManAliases = 20, kAliases = kOgreAliases + kPacManAliases;
 void BuildAliases(uint8_t (&list)[kAliases][kAliasEntry]);
 
+// The arcade's story teams (J): the map build's entries are {id, MSVC std::string code at +4 (size +20, capacity +24),
+// padding}; Mega Man's team is 11, Pac-Man's 25. Copies the game's range into `out` and adds an entry for each guest
+// in `mask` (MGM, then PCM). The number of entries, or 0 when the range is not a short list of those entries (then the
+// game's own range is built, unchanged).
+constexpr size_t kStoryEntry = 32, kMaxStoryEntries = 32;
+constexpr uint32_t kMegaManTeam = 11, kPacManTeam = 25;
+size_t StoryTeams(const uint8_t* begin, const uint8_t* end, uint8_t (&out)[kMaxStoryEntries][kStoryEntry], uint8_t mask);
+// The names the arcade's presentation gets for the two (C): Pac-Man's demo overlay files, the VS music of each.
+constexpr const char* kDemoOverlay[2] = {"demo_PCM.emz", "demo_PCM.gfx"};
+constexpr const char* kVsMusic[2] = {"/ui/sound/BGM_VS_MGM.acb", "/ui/sound/BGM_VS_PCM.acb"};
+
 // The guests whose gate files exist (the Complete PC Fix's own check, v1.2): bit g for `resource\CMN\battle\chara\
 // <C>\<C>.bac` and `<C>_01.obj.emo`, both files (not folders). `exists` answers for a path relative to the game folder.
 uint8_t PresentGuests(bool (*exists)(const char* relative));

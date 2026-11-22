@@ -182,6 +182,29 @@ void BuildAliases(uint8_t (&list)[kAliases][kAliasEntry]) {
 	}
 }
 
+size_t StoryTeams(const uint8_t* begin, const uint8_t* end, uint8_t (&out)[kMaxStoryEntries][kStoryEntry], uint8_t mask) {
+	if (!begin || end <= begin || (end - begin) % kStoryEntry) return 0;
+	const size_t n = (end - begin) / kStoryEntry;
+	const struct {
+		Guest guest;
+		uint32_t team;
+	} added[] = {{kMGM, kMegaManTeam}, {kPCM, kPacManTeam}};
+	if (n + 2 > kMaxStoryEntries) return 0;
+	memcpy(out, begin, n * kStoryEntry); // the game's entries as they are (the build copies them)
+	size_t count = n;
+	for (const auto& a : added) {
+		if (!(mask >> a.guest & 1)) continue;
+		uint8_t* e = out[count++];
+		memset(e, 0, kStoryEntry);
+		const uint32_t size = 3, capacity = 15;
+		memcpy(e, &a.team, 4);
+		memcpy(e + 4, kCodes[a.guest], 4);
+		memcpy(e + 20, &size, 4);
+		memcpy(e + 24, &capacity, 4);
+	}
+	return count;
+}
+
 uint8_t PresentGuests(bool (*exists)(const char* relative)) {
 	uint8_t mask = 0;
 	for (uint8_t g = 0; g < kGuestCount; ++g) {
