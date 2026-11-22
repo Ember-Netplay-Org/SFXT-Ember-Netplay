@@ -46,7 +46,7 @@ them with no explanation. The fix is to surface and guide, not to add new patch 
 
 ## 4. What cannot be done, and why
 
-- **We never ship the files.** They are Capcom's game data; CLAUDE.md and EMBER_PATCH.md forbid Ember shipping any
+- **We never ship the files.** They are Capcom's game data; EMBER_PATCH.md forbids Ember shipping any
   Capcom file. The whole patch design (deltas + reference, never assets) exists to avoid distributing them. Putting
   the 99 files in the package is off the table by rule, not difficulty.
 - **The DLC flags are not the blocker.** The 12 DLC unlock flags in `const.lua` are config E1 sets, and Ember's xlive
