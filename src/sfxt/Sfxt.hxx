@@ -188,6 +188,9 @@ int NetBattleMatch();
 void ForceMatch(const char* picks, const char* stage, bool allHuman);
 // The forced pick's code of a slot (0..3), "" when none is forced (the lab's names for its fighters).
 const char* ForcedPickCode(int slot);
+// Info only, at an online battle's start: one `battle: fighter N ...` line per fighter of the battle's Setting (gem
+// ids, custom colour words; the gem unit where this machine's select chose it). Community only.
+void LogBattleLoadouts(void* system);
 // While an overlay (the room) has the controls, the game's menus read no buttons.
 void HoldMenuPads(bool hold);
 // The game's four menu pads' held buttons this frame, read before HoldMenuPads blanks them

@@ -3683,6 +3683,7 @@ int Update(void* systemPtr) {
 		g_netRound = 0;
 		g_netFought = false;
 		g_netBattle = forced || onlineNew;
+		if (g_netBattle) LogBattleLoadouts(systemPtr);
 		if (g_netBattle) PatchProjectileCamera();
 		// Both peers enter the room's match with the overlay closed and the menu pads live,
 		// whatever F10 state each player left it in.

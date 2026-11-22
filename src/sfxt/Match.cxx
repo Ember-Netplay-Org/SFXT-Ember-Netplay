@@ -35,6 +35,7 @@
 #include "EmberNetClient.hxx"
 #include "FastBoot.hxx"
 #include "Guests.hxx"
+#include "net/FighterLoadout.hxx"
 #include "Instance.hxx"
 #include "MenuNotices.hxx"
 #include "MenuPad.hxx"
@@ -978,13 +979,19 @@ bool LooksLikeCode(const BYTE* info) {
 	return true;
 }
 
-// One local slot's pick in the online select (event: the CharaSelectEvent), read only.
-void LogPick(BYTE* event, int slot) {
-	if (slot < 0 || slot >= 4) return;
+// A local slot's select info in the online select (event: the CharaSelectEvent), or null.
+BYTE* SlotInfoOf(BYTE* event, int slot) {
+	if (slot < 0 || slot >= 4) return nullptr;
 	BYTE* slots = *reinterpret_cast<BYTE**>(event + kPickSlots);
 	BYTE* entry = slots ? *reinterpret_cast<BYTE**>(slots + kPickSlotStride * slot + kPickSlotEntry) : nullptr;
 	BYTE* info = entry ? entry + kPickSlotInfo : nullptr;
-	if (info && LooksLikeCode(info))
+	return info && LooksLikeCode(info) ? info : nullptr;
+}
+
+// One local slot's pick in the online select, read only.
+void LogPick(BYTE* event, int slot) {
+	BYTE* info = SlotInfoOf(event, slot);
+	if (info)
 		Log("match: online select slot %d picked %s/%d/%d", slot, Code(info), *reinterpret_cast<int*>(info + kCostume), *reinterpret_cast<int*>(info + kColour));
 }
 void __fastcall OnlinePickHook(BYTE* listener, void* edx, int slot) {
@@ -1019,9 +1026,36 @@ __declspec(naked) void SlotDecideHook() {
 	}
 }
 
+// Info only (research sfxt-gems-colours-select 2026-11-22): the gem unit this machine's player chose in the online
+// select's gem window (GemSettingWnd: the unit, never gem by gem, in the online mode 5). Its decide calls the online
+// select's listener vf9 0xAAFEC0 (Community fc1d9604: thiscall listener = event + 0x84, slot; retn 4), which resolves
+// the unit's 5 gem ids and sends them; the unit is the slot info's +0x50 (written by 0x9C7EE0 just before).
+constexpr uintptr_t kGemUnitDecided = 0xAAFEC0;
+constexpr size_t kSlotGemUnit = 0x50;
+using GemUnitDecidedFn = void(__fastcall*)(BYTE* listener, void* edx, int slot);
+GemUnitDecidedFn g_gemUnitDecided;
+struct SentUnit { char code[8]; int unit; };
+SentUnit g_sentUnit[4] = {{"", -1}, {"", -1}, {"", -1}, {"", -1}};
+void __fastcall GemUnitDecidedHook(BYTE* listener, void* edx, int slot) {
+	if (BYTE* info = SlotInfoOf(listener - kPickEvent, slot)) {
+		SentUnit& sent = g_sentUnit[slot];
+		strncpy_s(sent.code, Code(info), _TRUNCATE);
+		sent.unit = info[kSlotGemUnit];
+		Log("battle: select slot %d %s gem unit %d (this machine's player, sent)", slot, sent.code, sent.unit);
+	}
+	g_gemUnitDecided(listener, edx, slot);
+}
+
 void AttachOnlinePicks() {
 	const OnlineBuild* online = FindOnlineBuild(g_build->name);
 	if (!online || !online->onlinePickDecide) return;
+	if (online->guests) { // Community only (the guests' column marks it); the prologue checked
+		static const BYTE kEntry[] = {0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF8};
+		if (!memcmp(reinterpret_cast<const void*>(Rebase(kGemUnitDecided)), kEntry, sizeof kEntry)) {
+			g_gemUnitDecided = reinterpret_cast<GemUnitDecidedFn>(Rebase(kGemUnitDecided));
+			DetourAttach(reinterpret_cast<PVOID*>(&g_gemUnitDecided), reinterpret_cast<PVOID>(GemUnitDecidedHook));
+		} else Log("battle: gem unit probe off (0x%X holds other bytes)", static_cast<unsigned>(kGemUnitDecided));
+	}
 	g_onlinePick = reinterpret_cast<OnlinePickFn>(Rebase(online->onlinePickDecide));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_onlinePick), reinterpret_cast<PVOID>(OnlinePickHook));
 	if (online->onlineSlotDecide && online->charaSelectEventVftable) {
@@ -1057,6 +1091,29 @@ void AttachFastBoot() {
 }
 
 } // namespace
+
+void LogBattleLoadouts(void* system) {
+	// Battle::Detail::System +4: its Battle::Setting (the constructor 0x82C300 stores the shared copy 0x812F10 made of
+	// the Request's); the chara records at +0x94 (0xB0 bytes): +0 the character definition, its code the std::string
+	// at definition +4 (net/FighterLoadout.hxx for the rest). Community only, read only.
+	const OnlineBuild* online = FindOnlineBuild(g_build->name);
+	if (!online || !online->guests || !system) return;
+	const BYTE* setting = *reinterpret_cast<BYTE* const*>(static_cast<BYTE*>(system) + 4);
+	if (!setting) return;
+	const BYTE* begin = *reinterpret_cast<BYTE* const*>(setting + 0x94);
+	const BYTE* end = *reinterpret_cast<BYTE* const*>(setting + 0x98);
+	if (!begin || end < begin || (end - begin) % 0xB0 || end - begin > 8 * 0xB0) return;
+	int n = 0;
+	for (const BYTE* record = begin; record < end; record += 0xB0, ++n) {
+		const BYTE* definition = *reinterpret_cast<BYTE* const*>(record);
+		const char* code = definition && LooksLikeCode(definition + 4) ? Code(definition + 4) : "";
+		int unit = -1; // the unit this machine chose for that character, when one of its slots picked it
+		for (const SentUnit& sent : g_sentUnit)
+			if (*code && !strcmp(sent.code, code)) unit = sent.unit;
+		Log("%s", net::LoadoutLine(n, code, net::ReadLoadout(record, unit)).c_str());
+	}
+	for (SentUnit& sent : g_sentUnit) sent = {"", -1}; // the next battle's select chooses again
+}
 
 bool FastBootAtTitle() {
 	if (!g_fastBoot) return false;
