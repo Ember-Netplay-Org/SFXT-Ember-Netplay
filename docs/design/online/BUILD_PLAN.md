@@ -310,6 +310,8 @@ The battle plan (`PL` SlotMap):
     - `sidecar: multi-instance: built in|patched (13d7)|unknown bytes, not patched`
     - `sidecar: spectator round fix: built in|patched (13d7)|unknown bytes, not patched` (Community only; Beta 14,
       for the Complete PC Fix's unpacked 13d70093)
+    - `sidecar: console colours: added 16 (table 56 rows)`, or why not (`not ported to the Steam build`, `... holds
+      other bytes: none added`, ...) (Community only; Beta 14, ADDRESSES.md "COLOURS")
     - `sidecar: save xuid: offline (patched)|online (SFXT_SAVE_XUID)|unknown bytes`
     - `sidecar: data dir <path>`
   - online item and room:
