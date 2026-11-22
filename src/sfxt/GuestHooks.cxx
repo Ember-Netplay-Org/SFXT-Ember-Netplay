@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <cstdlib>
+#include <cstring>
 #include <string>
 
 #include "Guests.hxx"
@@ -151,6 +152,146 @@ __declspec(naked) void MenuGunStub() {
 	}
 }
 
+// F7, Pac-Man's bones. The motion update's blend call (BlendStub, ebx the motion M) first notes M's aux pose under
+// its body pose (Remember); the bone copy that follows in the same fighter step fills each bone the body pose leaves
+// out from that aux pose (BoneStub -> FillBone). The store holds pointers the game owns for the whole battle and is
+// rewritten for each fighter right before its copy reads it, every frame and every resimulated frame.
+PoseStore g_poses;
+SRWLOCK g_posesLock = SRWLOCK_INIT;
+uintptr_t g_poseBlend, g_bonesBack;
+const void* g_pacManSkeleton; // the last skeleton whose names were checked as Pac-Man's
+
+// The module's checks: committed, readable, n bytes inside the region.
+bool Readable(const void* at, size_t n) {
+	MEMORY_BASIC_INFORMATION info;
+	if (!at || VirtualQuery(at, &info, sizeof info) != sizeof info || info.State != MEM_COMMIT || (info.Protect & PAGE_GUARD) ||
+	    !(info.Protect & (PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE |
+	                      PAGE_EXECUTE_WRITECOPY)))
+		return false;
+	return static_cast<const uint8_t*>(at) + n <= static_cast<const uint8_t*>(info.BaseAddress) + info.RegionSize;
+}
+template <class T> T At(const void* base, size_t offset) {
+	T v;
+	memcpy(&v, static_cast<const uint8_t*>(base) + offset, sizeof v);
+	return v;
+}
+// A pose record's pose: *(*(motion + offset)) for the layer lists, *(motion + offset) for the records inside it.
+const uint8_t* LayerPose(const uint8_t* motion, size_t offset) {
+	const auto* record = At<const uint8_t*>(motion, offset);
+	return Readable(record, 4) ? At<const uint8_t*>(record, 0) : nullptr;
+}
+
+void __cdecl Remember(const uint8_t* motion) {
+	const uint8_t* body = LayerPose(motion, 0x820);
+	const uint8_t* aux = LayerPose(motion, 0x854);
+	bool pacMan = false;
+	if (body && aux && Readable(aux, 0x48) && At<int>(aux, 0x44) == kPacManAuxBones)
+		// One of the motion's 40 pose record pairs has Pac-Man's body pose.
+		for (size_t k = 0; k < 40 && !pacMan; ++k)
+			for (size_t j = 0; j < 2 && !pacMan; ++j) {
+				const auto* pose = At<const uint8_t*>(motion, 52 * k + 20 * j);
+				pacMan = reinterpret_cast<uintptr_t>(pose) >= 0x10000 && !(reinterpret_cast<uintptr_t>(pose) & 3) && Readable(pose, 0x48) &&
+				         At<int>(pose, 0x44) == kPacManBodyBones;
+			}
+	if (!body) return;
+	AcquireSRWLockExclusive(&g_posesLock);
+	g_poses.Set(body, pacMan ? aux : nullptr);
+	ReleaseSRWLockExclusive(&g_posesLock);
+}
+
+__declspec(naked) void BlendStub() {
+	__asm {
+		pushad
+		pushfd
+		push ebx // the motion
+		call Remember
+		add esp, 4
+		popfd
+		popad
+		jmp dword ptr [g_poseBlend] // the blend itself, returning to the update
+	}
+}
+
+// Bone i of a skeleton is named at S + *(S + *(S + 0xC) + 4i).
+bool BoneNamed(const uint8_t* skeleton, int bone, const char* name) {
+	const uint32_t table = At<uint32_t>(skeleton, 0xC);
+	if (!table || table > 0x400000 || !Readable(skeleton + table + 4 * bone, 4)) return false;
+	const uint32_t offset = At<uint32_t>(skeleton + table, 4 * bone);
+	const size_t n = strlen(name) + 1;
+	return offset && Readable(skeleton + offset, n) && !memcmp(skeleton + offset, name, n);
+}
+
+void __cdecl FillBone(const uint8_t* model, uint8_t* matrix, const void* body) {
+	static bool keyMissed;
+	do {
+		const auto* resource = At<const uint8_t*>(model, 0x10);
+		if (!Readable(resource, 8)) break;
+		const auto* skeleton = At<const uint8_t*>(resource, 4);
+		if (skeleton != g_pacManSkeleton) {
+			if (!Readable(skeleton, 64) || !BoneNamed(skeleton, kPacManArmBone, "PLArm1") ||
+			    !BoneNamed(skeleton, kPacManWaistBone, "PCM_waist"))
+				break;
+			g_pacManSkeleton = skeleton;
+		}
+		const auto* matrices = At<const uint8_t*>(model, 0x20);
+		if (!matrices || matrix < matrices) break;
+		const int source = BoneSource(static_cast<int>((matrix - matrices) >> 6));
+		if (source < 0) break;
+		AcquireSRWLockShared(&g_posesLock);
+		const auto* aux = static_cast<const uint8_t*>(g_poses.Find(body));
+		if (!aux && (aux = static_cast<const uint8_t*>(g_poses.Last())) && !keyMissed) {
+			keyMissed = true;
+			Log("sidecar: guests: bones: a Pac-Man model's pose was not one a motion update noted: the last Pac-Man pose fills it");
+		}
+		ReleaseSRWLockShared(&g_posesLock);
+		if (!aux || !Readable(aux, 0x48) || At<int>(aux, 0x44) != kPacManAuxBones) break;
+		const auto* table = At<const uint8_t*>(aux, 0x2C); // {base, count, stride}
+		if (!Readable(table, 12)) break;
+		const auto* rows = At<const uint8_t*>(table, 0);
+		const int count = At<int>(table, 4), stride = At<int>(table, 8);
+		if (!rows || source >= count || stride < 4) break;
+		const uint8_t* from = rows + 16 * source * stride;
+		if (!Readable(from, 64)) break;
+		memcpy(matrix, from, 64);
+		return;
+	} while (false);
+	memset(matrix, 0, 8); // what the game's branch writes
+}
+
+__declspec(naked) void BoneStub() {
+	__asm {
+		cmp dword ptr [edi+44h], 0EEh // only a 238-bone model can be Pac-Man's
+		jne stock
+		pushad
+		pushfd
+		push dword ptr [ebp-10h] // the pose being copied
+		push ebx                 // the bone's matrix
+		push edi                 // the model
+		call FillBone
+		add esp, 12
+		popfd
+		popad
+		jmp dword ptr [g_bonesBack]
+	stock:
+		mov dword ptr [ebx], 0
+		mov dword ptr [ebx+4], 0
+		jmp dword ptr [g_bonesBack]
+	}
+}
+
+// F7, the alias list: Ember's 46 entries in place of the function's local 26 (which it still builds and destroys).
+uint8_t g_aliases[kAliases][kAliasEntry];
+const uint8_t* g_aliasesBegin = g_aliases[0];
+const uint8_t* g_aliasesEnd = g_aliases[kAliases];
+uintptr_t g_aliasesBack;
+__declspec(naked) void AliasStub() {
+	__asm {
+		push dword ptr [g_aliasesEnd] // the end, then the begin, as the two pushes did
+		push dword ptr [g_aliasesBegin]
+		jmp dword ptr [g_aliasesBack]
+	}
+}
+
 constexpr size_t kPlaceSlot = 18, kGlowSlot = 30, kGlowingSlot = 37;
 
 bool InstallProps(const Sites& sites, uint8_t mask, uintptr_t base) {
@@ -217,7 +358,29 @@ void Apply(const OnlineBuild& build) {
 		g_menuGunBack = Rebase(sites.menuGun.va + sites.menuGun.size);
 		ok &= Install("menu gun", {HookWrite(sites.menuGun, base, reinterpret_cast<const void*>(MenuGunStub))}, 1 << kMGM, base);
 	}
-	g_state = ok ? State::On : State::Failed;
+	bool bones = true;
+	if (mask >> kPCM & 1) {
+		constexpr uint8_t pacMan = 1 << kPCM;
+		BuildAliases(g_aliases);
+		g_aliasesBack = Rebase(sites.textureAliases.va + sites.textureAliases.size);
+		ok &= Install("textures", {HookWrite(sites.textureAliases, base, reinterpret_cast<const void*>(AliasStub))}, pacMan, base);
+		// The resource cache's reuse (load time only): research §7 guesses Pac-Man's aliases and a second instance of
+		// a guest's model need their own copies. SFXT_GUEST_CACHE=0 leaves it, for the A/B of step 4.
+		if (const char* env = getenv("SFXT_GUEST_CACHE"); env && !atoi(env)) Log("sidecar: guests: cache off (SFXT_GUEST_CACHE=0)");
+		else ok &= Install("cache", SiteWrites(sites.cache, sites.cacheCount, pacMan, base), pacMan, base);
+		if (const char* env = getenv("SFXT_GUEST_BONES"); env && !atoi(env)) {
+			bones = false;
+			Log("sidecar: guests: bones off (SFXT_GUEST_BONES=0: the fingerprint says on-nobones)");
+		} else {
+			g_poseBlend = Rebase(sites.poseBlend);
+			g_bonesBack = Rebase(sites.bonesMissing.va + sites.bonesMissing.size);
+			// The blend call's target is the blend: checked with the call's bytes.
+			ok &= Install("bones", {HookWrite(sites.bonesBlendCall, base, reinterpret_cast<const void*>(BlendStub), true),
+			                        HookWrite(sites.bonesMissing, base, reinterpret_cast<const void*>(BoneStub))},
+			              pacMan, base);
+		}
+	}
+	g_state = !ok ? State::Failed : bones ? State::On : State::OnNoBones;
 	g_playable = ok ? mask : 0;
 }
 

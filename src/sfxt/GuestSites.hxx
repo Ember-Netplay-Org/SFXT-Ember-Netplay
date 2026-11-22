@@ -50,6 +50,16 @@ struct Sites {
 	// its code copy (a std::string at [ebp-2Ch]) is made (menuGun, 9 bytes: `push 3; mov byte [ebp-4], 0Dh; mov eax,
 	// [ebp-1Ch]`).
 	Site menuGun;
+	// F7, Pac-Man's model. bonesBlendCall: in the fighter's motion update 0x8E1BA0 (ebx = its ActionComponent + 0x5C0,
+	// "the motion"), the call of the pose blend poseBlend (5 bytes, `call poseBlend`); bonesMissing: in the pose to
+	// bone-matrix copy 0x787F20 (edi the model instance, ebx the 64-byte matrix, [ebp-10h] the source pose), the
+	// "bone not found" branch (15 bytes: `mov dword [ebx], 0; mov dword [ebx+4], 0; jmp +12h`). textureAliases: in the
+	// model's texture alias list 0xB0AB0F (16 bytes: `lea edx, [esp+684h]; push edx; lea eax, [esp+0D8h]; push eax`),
+	// the pushes of the local array's end and begin. cache: the resource cache's reuse tests.
+	Site bonesBlendCall, bonesMissing, textureAliases;
+	uintptr_t poseBlend;
+	const Site* cache;
+	size_t cacheCount;
 };
 
 } // namespace sfxt::guests

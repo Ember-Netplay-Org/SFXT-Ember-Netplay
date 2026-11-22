@@ -32,6 +32,7 @@ public:
 		const Sites& s = Community();
 		for (size_t i = 0; i < s.selectCount; ++i) memcpy(At(s.select[i].va), s.select[i].orig, s.select[i].size);
 		for (size_t i = 0; i < s.loadCount; ++i) memcpy(At(s.load[i].va), s.load[i].orig, s.load[i].size);
+		for (size_t i = 0; i < s.cacheCount; ++i) memcpy(At(s.cache[i].va), s.cache[i].orig, s.cache[i].size);
 		for (uint8_t g = 0; g < kGuestCount; ++g) memcpy(At(s.codeStrings[g]), kCodes[g], 4);
 		memcpy(At(s.unknownCode), "UKN", 4);
 		for (int i = 0; i < 55; ++i) Pointer(s.codeTable + 4 * i, i == 19 || i == 45 || i >= 52 ? s.unknownCode : 0xE00000 + 4 * i);
@@ -66,6 +67,12 @@ private:
 
 constexpr uint8_t kAll = (1 << kGuestCount) - 1;
 
+uint32_t At(const uint8_t* p, size_t offset) {
+	uint32_t v;
+	memcpy(&v, p + offset, 4);
+	return v;
+}
+
 void SiteTableIsSound() {
 	const Sites& s = Community();
 	std::set<uintptr_t> bytes;
@@ -80,7 +87,9 @@ void SiteTableIsSound() {
 	};
 	byteSites(s.select, s.selectCount);
 	byteSites(s.load, s.loadCount);
-	for (const Site* hook : {&s.propRemap, &s.propCtorCall, &s.menuGun}) {
+	byteSites(s.cache, s.cacheCount);
+	CHECK_EQ(s.cacheCount, size_t{5});
+	for (const Site* hook : {&s.propRemap, &s.propCtorCall, &s.menuGun, &s.bonesBlendCall, &s.bonesMissing, &s.textureAliases}) {
 		CHECK(hook->size >= 5 && hook->size <= kMaxSiteBytes);
 		for (uint8_t k = 0; k < hook->size; ++k) CHECK(bytes.insert(hook->va + k).second);
 	}
@@ -253,6 +262,10 @@ void PropSitesAndTheirCopies() {
 	CHECK_EQ(s.propCtorCall.orig[0], uint8_t{0xE8});
 	CHECK_EQ(s.propCtorCall.va + 5 + rel, s.cdyCtor);
 	CHECK_EQ(s.propRemap.size, uint8_t{7});
+	memcpy(&rel, s.bonesBlendCall.orig + 1, 4);
+	CHECK_EQ(s.bonesBlendCall.va + 5 + rel, s.poseBlend); // the blend call calls the blend
+	CHECK_EQ(s.bonesMissing.size, uint8_t{15});
+	CHECK_EQ(s.textureAliases.size, uint8_t{16});
 	Image image;
 	static int target;
 	const Write jump = HookWrite(s.propRemap, image.Base(), &target);
@@ -280,10 +293,75 @@ void ColeGlowScales() {
 	CHECK_EQ(kUnflipped[0] * kUnflipped[1] * kUnflipped[2] * kUnflipped[3], 1.0f);
 }
 
+void BoneMapIsTheModules() {
+	int pairs = 0;
+	for (int bone = 0; bone < kPacManModelBones; ++bone)
+		if (BoneSource(bone) >= 0) ++pairs;
+	CHECK_EQ(pairs, kBonePairs);
+	CHECK_EQ(BoneSource(66), 1);
+	CHECK_EQ(BoneSource(67), 7);
+	CHECK_EQ(BoneSource(103), 43);
+	CHECK_EQ(BoneSource(104), 2);
+	CHECK_EQ(BoneSource(108), 6);
+	CHECK_EQ(BoneSource(196), 48);
+	CHECK_EQ(BoneSource(198), 50);
+	CHECK_EQ(BoneSource(65), -1);
+	CHECK_EQ(BoneSource(109), -1);
+	CHECK_EQ(BoneSource(199), -1);
+	for (int bone = 0; bone < kPacManModelBones; ++bone) CHECK(BoneSource(bone) < kPacManAuxBones);
+}
+
+void PosesArePerFighter() {
+	PoseStore store;
+	int body1, body2, aux1, aux2;
+	CHECK(store.Find(&body1) == nullptr);
+	// A mirror match: two Pac-Men, each motion noted before its own copy, both copies after both notes.
+	store.Set(&body1, &aux1);
+	store.Set(&body2, &aux2);
+	CHECK(store.Find(&body1) == &aux1);
+	CHECK(store.Find(&body2) == &aux2);
+	CHECK(store.Last() == &aux2);
+	// A fighter that is no longer Pac-Man's pose drops its entry; the other keeps its own.
+	store.Set(&body1, nullptr);
+	CHECK(store.Find(&body1) == nullptr);
+	CHECK(store.Find(&body2) == &aux2);
+	CHECK(store.Find(nullptr) == nullptr);
+	// Full: the oldest slot is reused, never an unbounded list.
+	int bodies[PoseStore::kSlots + 2], aux;
+	for (int& b : bodies) store.Set(&b, &aux);
+	CHECK(store.Find(&bodies[PoseStore::kSlots + 1]) == &aux);
+	int found = 0;
+	for (int& b : bodies) found += store.Find(&b) != nullptr;
+	CHECK_EQ(found, static_cast<int>(PoseStore::kSlots));
+}
+
+void AliasesAreTheOgresThenPacMan() {
+	static uint8_t list[kAliases][kAliasEntry];
+	BuildAliases(list);
+	const auto text = [](const uint8_t* s) { return std::string(reinterpret_cast<const char*>(s)); };
+	const auto size = [](const uint8_t* s) { uint32_t v; memcpy(&v, s + 16, 4); return v; };
+	const auto capacity = [](const uint8_t* s) { uint32_t v; memcpy(&v, s + 20, 4); return v; };
+	CHECK_EQ(text(list[0]), std::string("ogre_A.dds"));
+	CHECK_EQ(text(list[0] + 28), std::string("ORG_A"));
+	CHECK_EQ(text(list[25]), std::string("ogre_Z.dds"));
+	CHECK_EQ(text(list[26]), std::string("packman_0.dds"));
+	CHECK_EQ(text(list[26] + 28), std::string("PCM_0"));
+	CHECK_EQ(text(list[45]), std::string("packman_19.dds"));
+	CHECK_EQ(text(list[45] + 28), std::string("PCM_19"));
+	for (const auto& e : list) {
+		CHECK_EQ(size(e), static_cast<uint32_t>(text(e).size()));
+		CHECK_EQ(size(e + 28), static_cast<uint32_t>(text(e + 28).size()));
+		CHECK(size(e) < 16 && capacity(e) == 15 && capacity(e + 28) == 15);
+		CHECK(At(e, 24) == 0 && At(e, 52) == 0);
+	}
+	CHECK_EQ(sizeof list, size_t{46 * 56});
+}
+
 void StateNames() {
 	CHECK_EQ(std::string(Name(State::On)), std::string("on"));
 	CHECK_EQ(std::string(Name(State::Off)), std::string("off"));
 	CHECK_EQ(std::string(Name(State::Failed)), std::string("failed"));
+	CHECK_EQ(std::string(Name(State::OnNoBones)), std::string("on-nobones"));
 }
 
 } // namespace
@@ -298,6 +376,9 @@ int main() {
 	PropsRemapTheFactoryCopy();
 	PropSitesAndTheirCopies();
 	MenuGunIsYoshimitsus();
+	BoneMapIsTheModules();
+	PosesArePerFighter();
+	AliasesAreTheOgresThenPacMan();
 	ColeGlowScales();
 	StateNames();
 	std::puts("SfxtGuests: ok");

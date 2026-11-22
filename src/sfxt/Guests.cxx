@@ -122,6 +122,66 @@ void CopyVftable(const void* const* vftable, const void* (&copy)[kVftableCopy]) 
 	memcpy(copy, vftable - 1, sizeof copy);
 }
 
+int BoneSource(int modelBone) {
+	if (modelBone == 66) return 1;
+	if (modelBone >= 67 && modelBone <= 103) return modelBone - 60;
+	if (modelBone >= 104 && modelBone <= 108) return modelBone - 102;
+	if (modelBone >= 196 && modelBone <= 198) return modelBone - 148;
+	return -1;
+}
+
+void PoseStore::Set(const void* body, const void* aux) {
+	if (aux) last_ = aux;
+	for (Slot& s : slots_)
+		if (s.body == body) {
+			s.aux = aux;
+			if (!aux) s.body = nullptr;
+			return;
+		}
+	if (!aux || !body) return;
+	for (Slot& s : slots_)
+		if (!s.body) {
+			s = {body, aux};
+			return;
+		}
+	slots_[next_++ % kSlots] = {body, aux};
+}
+
+const void* PoseStore::Find(const void* body) const {
+	if (!body) return nullptr;
+	for (const Slot& s : slots_)
+		if (s.body == body) return s.aux;
+	return nullptr;
+}
+
+namespace {
+
+void PutString(uint8_t* at, const char* text) {
+	const uint32_t size = static_cast<uint32_t>(strlen(text)), capacity = 15;
+	memset(at, 0, 24);
+	memcpy(at, text, size);
+	memcpy(at + 16, &size, 4);
+	memcpy(at + 20, &capacity, 4);
+}
+
+} // namespace
+
+void BuildAliases(uint8_t (&list)[kAliases][kAliasEntry]) {
+	memset(list, 0, sizeof list);
+	char from[16], to[16];
+	for (size_t i = 0; i < kAliases; ++i) {
+		if (i < kOgreAliases) {
+			sprintf_s(from, "ogre_%c.dds", static_cast<char>('A' + i));
+			sprintf_s(to, "ORG_%c", static_cast<char>('A' + i));
+		} else {
+			sprintf_s(from, "packman_%zu.dds", i - kOgreAliases);
+			sprintf_s(to, "PCM_%zu", i - kOgreAliases);
+		}
+		PutString(list[i], from);
+		PutString(list[i] + 28, to);
+	}
+}
+
 uint8_t PresentGuests(bool (*exists)(const char* relative)) {
 	uint8_t mask = 0;
 	for (uint8_t g = 0; g < kGuestCount; ++g) {
@@ -153,7 +213,7 @@ std::vector<Write> CodeWrites(const Sites& sites, uint8_t mask, uintptr_t base) 
 }
 
 const char* Name(State state) {
-	return state == State::On ? "on" : state == State::Failed ? "failed" : "off";
+	return state == State::On ? "on" : state == State::Failed ? "failed" : state == State::OnNoBones ? "on-nobones" : "off";
 }
 
 } // namespace sfxt::guests
