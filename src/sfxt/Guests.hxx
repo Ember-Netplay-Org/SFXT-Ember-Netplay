@@ -57,6 +57,9 @@ struct PropFlags {
 // Rewrites the factory's copy of a fighter code (an MSVC std::string: 16 bytes of chars inline below capacity 16,
 // size at +16, capacity at +20) when it is a guest's in `mask`, and says which of CDY's component copies it gets.
 PropFlags RemapCode(uint8_t* code, uint8_t mask);
+// Mega Man's menu model (F6): the customize preview's copy of his code (the same std::string layout) becomes YOS, whose
+// menu component carries the gun. True when it did (Mega Man in `mask`).
+bool MenuGunCode(uint8_t* code, uint8_t mask);
 // The guests' item placement (CDY's vf18 places its knife with the axis vector 1,-1,-1,1 on both): 1,1,1,1, on option
 // bone 22.
 constexpr int kPropBone = 22;

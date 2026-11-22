@@ -31,6 +31,7 @@ public:
 		CHECK(base_ != nullptr);
 		const Sites& s = Community();
 		for (size_t i = 0; i < s.selectCount; ++i) memcpy(At(s.select[i].va), s.select[i].orig, s.select[i].size);
+		for (size_t i = 0; i < s.loadCount; ++i) memcpy(At(s.load[i].va), s.load[i].orig, s.load[i].size);
 		for (uint8_t g = 0; g < kGuestCount; ++g) memcpy(At(s.codeStrings[g]), kCodes[g], 4);
 		memcpy(At(s.unknownCode), "UKN", 4);
 		for (int i = 0; i < 55; ++i) Pointer(s.codeTable + 4 * i, i == 19 || i == 45 || i >= 52 ? s.unknownCode : 0xE00000 + 4 * i);
@@ -68,13 +69,31 @@ constexpr uint8_t kAll = (1 << kGuestCount) - 1;
 void SiteTableIsSound() {
 	const Sites& s = Community();
 	std::set<uintptr_t> bytes;
-	for (size_t i = 0; i < s.selectCount; ++i) {
-		const Site& site = s.select[i];
-		CHECK(site.size >= 1 && site.size <= kMaxSiteBytes);
-		CHECK(site.guest < kGuestCount || site.guest == kAnyGuest);
-		CHECK(memcmp(site.orig, site.patched, site.size) != 0);
-		for (uint8_t k = 0; k < site.size; ++k) CHECK(bytes.insert(site.va + k).second); // no two sites overlap
+	const auto byteSites = [&](const Site* sites, size_t count) {
+		for (size_t i = 0; i < count; ++i) {
+			const Site& site = sites[i];
+			CHECK(site.size >= 1 && site.size <= kMaxSiteBytes);
+			CHECK(site.guest < kGuestCount || site.guest == kAnyGuest);
+			CHECK(memcmp(site.orig, site.patched, site.size) != 0);
+			for (uint8_t k = 0; k < site.size; ++k) CHECK(bytes.insert(site.va + k).second); // no two sites overlap
+		}
+	};
+	byteSites(s.select, s.selectCount);
+	byteSites(s.load, s.loadCount);
+	for (const Site* hook : {&s.propRemap, &s.propCtorCall, &s.menuGun}) {
+		CHECK(hook->size >= 5 && hook->size <= kMaxSiteBytes);
+		for (uint8_t k = 0; k < hook->size; ++k) CHECK(bytes.insert(hook->va + k).second);
 	}
+	CHECK_EQ(s.selectCount, size_t{17});
+	CHECK_EQ(s.loadCount, size_t{8});
+	// The two six-byte rows: `jnz rel32` becomes `jmp rel32` to the same target.
+	for (size_t i = 0; i < s.selectCount; ++i)
+		if (s.select[i].size == 6) {
+			int32_t jnz, jmp;
+			memcpy(&jnz, s.select[i].orig + 2, 4);
+			memcpy(&jmp, s.select[i].patched + 1, 4);
+			CHECK_EQ(s.select[i].va + 6 + jnz, s.select[i].va + 5 + jmp);
+		}
 	CHECK_EQ(s.codeIndex[kMGM], uint8_t{19});
 	CHECK_EQ(s.codeIndex[kPCM], uint8_t{45});
 	CHECK_EQ(s.codeIndex[kWHC], uint8_t{52});
@@ -106,6 +125,14 @@ void SelectSitesForTheMask() {
 	Image image;
 	const auto writes = SiteWrites(s.select, s.selectCount, 1 << kBLC, image.Base());
 	CHECK_EQ(writes.size(), size_t{2}); // the roster builder's and "is selectable"'s
+	CHECK_EQ(SiteWrites(s.select, s.selectCount, 1 << kMGM, image.Base()).size(), size_t{5});
+	CHECK_EQ(SiteWrites(s.select, s.selectCount, 1 << kPCM, image.Base()).size(), size_t{6});
+	CHECK_EQ(SiteWrites(s.load, s.loadCount, 1 << kPCM, image.Base()).size(), size_t{4});
+	auto load = SiteWrites(s.load, s.loadCount, kAll, image.Base());
+	CHECK(WriteAll(load) == Outcome::On);
+	CHECK_EQ(*image.At(0x8C614B), uint8_t{0xEB});
+	UndoAll(load);
+	CHECK_EQ(*image.At(0x8C614B), uint8_t{0x74});
 	CHECK(SiteWrites(s.select, s.selectCount, 0, image.Base()).empty());
 	CHECK_EQ(SiteWrites(s.select, s.selectCount, kAll, image.Base()).size(), s.selectCount);
 }
@@ -115,8 +142,10 @@ void FeatureGoesInWhole() {
 	Image image;
 	const uint8_t mask = 1 << kWHC | 1 << kBLC | 1 << kCMG;
 	auto writes = SiteWrites(s.select, s.selectCount, mask, image.Base());
+	CHECK_EQ(writes.size(), size_t{6});
 	CHECK(WriteAll(writes) == Outcome::On);
-	for (size_t i = 0; i < s.selectCount; ++i) CHECK(!memcmp(image.At(s.select[i].va), s.select[i].patched, s.select[i].size));
+	for (const Write& w : writes) CHECK(!memcmp(w.at, w.to, w.size));
+	CHECK_EQ(*image.At(0x7E0274), uint8_t{0x05}); // Mega Man's: not asked for
 	CHECK_EQ(image.Protection(s.select[0].va), static_cast<DWORD>(PAGE_EXECUTE_READ));
 	// Again: the bytes are the patched ones now, so nothing is written.
 	size_t bad = 99;
@@ -202,6 +231,20 @@ void PropsRemapTheFactoryCopy() {
 	CHECK(!RemapCode(heap.bytes, kAll).unflipped);
 }
 
+void MenuGunIsYoshimitsus() {
+	Code megaMan("MGM");
+	CHECK(MenuGunCode(megaMan.bytes, kAll));
+	CHECK_EQ(megaMan.Text(), std::string("YOS"));
+	for (const char* other : {"CMG", "PCM", "YOS", "RYU"}) {
+		Code code(other);
+		CHECK(!MenuGunCode(code.bytes, kAll));
+		CHECK_EQ(code.Text(), std::string(other));
+	}
+	Code off("MGM");
+	CHECK(!MenuGunCode(off.bytes, 1 << kPCM));
+	CHECK_EQ(off.Text(), std::string("MGM"));
+}
+
 void PropSitesAndTheirCopies() {
 	const Sites& s = Community();
 	// The factory's call at 0x8C7679 is the call of the constructor the copies are built behind.
@@ -254,6 +297,7 @@ int main() {
 	CodesPointAtTheExeStrings();
 	PropsRemapTheFactoryCopy();
 	PropSitesAndTheirCopies();
+	MenuGunIsYoshimitsus();
 	ColeGlowScales();
 	StateNames();
 	std::puts("SfxtGuests: ok");

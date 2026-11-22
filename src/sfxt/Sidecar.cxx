@@ -519,14 +519,19 @@ void __fastcall TitleDemoWaitHook(void* title, void* edx, void* slot) {
 // the PS3/Vita characters whose files ship anyway: BLC (Kuro), CMG (Cole), WHC (Toro). Any
 // load of them (the attract demo picks at random) failed the check and the game quit
 // ("Error when loading assets"). The real load reads the file separately afterwards.
+// MGM (Mega Man) and PCM (Pac-Man) have entries, with the PC data's checksums; GUESTS lets them
+// through too rather than list the Complete PC Fix's: the room's fingerprint hashes every guest
+// file already (manifest class gameplay), and a data update would change those checksums.
 uintptr_t g_integrity;
 
 bool __stdcall Unlisted(const BYTE* code) {
 	const size_t size = *reinterpret_cast<const size_t*>(code + 0x10), capacity = *reinterpret_cast<const size_t*>(code + 0x14);
 	const char* chars = capacity < 16 ? reinterpret_cast<const char*>(code) : *reinterpret_cast<const char* const*>(code);
-	for (const char* unlisted : {"BLC", "CMG", "WHC"})
+	for (const char* unlisted : {"BLC", "CMG", "WHC", "MGM", "PCM"})
 		if (size == 3 && !memcmp(chars, unlisted, 3)) {
-			if (static int logged; logged++ < 8) Log("assets: %s has no integrity entry (PS3/Vita character), allowed", unlisted);
+			if (static int logged; logged++ < 8)
+				Log("assets: %s %s (PS3/Vita character), allowed", unlisted,
+				    unlisted[0] == 'M' || unlisted[0] == 'P' ? "has only the PC data's integrity entries" : "has no integrity entry");
 			return true;
 		}
 	return false;
