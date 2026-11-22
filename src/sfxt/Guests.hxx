@@ -72,6 +72,43 @@ constexpr float kColeGlowY = 0.01f, kColeGlowZ = 0.005f;
 constexpr size_t kVftableCopy = 49;
 void CopyVftable(const void* const* vftable, const void* (&copy)[kVftableCopy]);
 
+// Pac-Man's model (F7). His model has 238 bones, but the motion's body pose maps fewer of them: the copy into the bone
+// matrices leaves the rest zero ("bone not found"). The fill-in takes those from the 51-bone pose of the same motion
+// (its aux layer 1), by a fixed bone map. Tags: the counts that mark Pac-Man's poses and model, and his skeleton's
+// names at two bones (69 "PLArm1", 66 "PCM_waist").
+constexpr int kPacManModelBones = 238, kPacManBodyBones = 207, kPacManAuxBones = 51;
+constexpr int kPacManArmBone = 69, kPacManWaistBone = 66;
+// The aux pose's bone for a model bone, or -1 (the 46 pairs: 66->1, 67..103 -> 7..43, 104..108 -> 2..6, 196..198 ->
+// 48..50).
+int BoneSource(int modelBone);
+constexpr int kBonePairs = 46;
+// Each fighter's aux pose, keyed by the body pose its bone copy reads (one fighter, one key: a Pac-Man mirror match
+// keeps two). The motion update sets it right before that fighter's bone copy runs, on every frame and resimulated
+// frame, so it never carries anything from one frame to the next that the copy reads: an entry is only read by the
+// copy of the frame that set it. `last` is the module's single pose, for a copy whose key was never set.
+class PoseStore {
+public:
+	static constexpr size_t kSlots = 8;
+	// Sets (or with aux null, drops) the aux pose for a body pose.
+	void Set(const void* body, const void* aux);
+	// The aux pose for a body pose, or null.
+	const void* Find(const void* body) const;
+	const void* Last() const { return last_; }
+
+private:
+	struct Slot {
+		const void* body;
+		const void* aux;
+	} slots_[kSlots]{};
+	size_t next_ = 0;
+	const void* last_ = nullptr;
+};
+// The model texture alias list (K): the game's 26 Onimusha ogre entries, then Pac-Man's 20 (`packman_<n>.dds` ->
+// `PCM_<n>`). Each entry as the list's builder 0x4DC140 lays it out: the file's name (an MSVC std::string, chars inline,
+// size at +16, capacity 15 at +20), 4 bytes of padding, the alias (the same at +28), padding.
+constexpr size_t kAliasEntry = 56, kOgreAliases = 26, kPacManAliases = 20, kAliases = kOgreAliases + kPacManAliases;
+void BuildAliases(uint8_t (&list)[kAliases][kAliasEntry]);
+
 // The guests whose gate files exist (the Complete PC Fix's own check, v1.2): bit g for `resource\CMN\battle\chara\
 // <C>\<C>.bac` and `<C>_01.obj.emo`, both files (not folders). `exists` answers for a path relative to the game folder.
 uint8_t PresentGuests(bool (*exists)(const char* relative));
@@ -83,7 +120,9 @@ std::vector<Write> CodeWrites(const Sites& sites, uint8_t mask, uintptr_t base);
 
 // What the room's fingerprint says (`;guests=<Name(state)>`): every feature for the present guests went in, none
 // is ported or wanted on this build (or no guest's data is there), or one met other bytes or could not write.
-enum class State { Off, On, Failed };
+// `on-nobones`: every feature but Pac-Man's bone fill-in (SFXT_GUEST_BONES=0, for the lab's off/on run: a peer with
+// it on is refused, in case the bones reach the sim).
+enum class State { Off, On, Failed, OnNoBones };
 const char* Name(State state);
 State CurrentState();
 // The guests the patches made playable (a Guest mask; 0 unless CurrentState() is On).

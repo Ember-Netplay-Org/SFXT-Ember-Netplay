@@ -129,7 +129,15 @@ namespace {
 // 0xB088CA/ACF (`jnz rel32` -> `jmp rel32`, the same target) in 0xB08870; 0xA46BD8 the replay list's PCM. load: the
 // factory 0x8C6010's blanking (0x8C6136 `jnz +16h` -> `+0`, 0x8C614B `jz` -> `jmp`), and 0x8BF940's "required" for
 // each guest .bac/.bcm/.eff.bac (`jnz` -> `jmp`). menuGun: 0xB08E00 fills [ebp-2Ch] with 0x403DC0 right before
-// 0xB091E7 (size [ebp-1Ch], capacity [ebp-18h]) and then compares it with BLR, IBK, PSN, RLN and YOS.
+// 0xB091E7 (size [ebp-1Ch], capacity [ebp-18h]) and then compares it with BLR, IBK, PSN, RLN and YOS. Pac-Man's
+// model (GUESTS step 4, re-g\g.i64 copy of the db, o1-o17.txt): ActionComponent@Chara vf68 0x8E74E0 calls 0x8E1BA0
+// with this + 0x5C0 (ebx there), whose 0x8E1D7F calls 0x773680; Chara PostMain 0x8D6B70 -> 0x8D53D0 runs that vf68
+// and then 0x787FF0 (`push edi; mov eax, esi; call 0x787F20`), so each fighter's blend comes right before its own
+// bone copy; 0x787F20 pushes ebp, ecx, ebx, esi, edi (the pose: [ebp-10h]), keeps the model in edi and the matrix in
+// ebx, and its `jns` at 0x787FA2 skips 0x787FA4..0x787FB2 for a bone the pose maps. The alias list's local array is
+// built with 0x4DC140 26 times right before 0xB0AB0F, which pushes its end and begin for the call after 0xB0AB1F.
+// cache: 0x78815C (0x7880F0's key match, `jz +37h`), 0xB8D925/9E9/A79 in TextureResource vf0 0xB8D8E0, 0x44DA94
+// (0x44DA60's `mov al, 1`, the VS model preload list's "same entry").
 constexpr guests::Site kCommunityGuestSelect[] = {
 	{0x9BE42C, guests::kWHC, 1, {0x05}, {0x00}},
 	{0x9BE474, guests::kBLC, 1, {0x05}, {0x00}},
@@ -159,6 +167,13 @@ constexpr guests::Site kCommunityGuestLoad[] = {
 	{0x8C0B0A, guests::kPCM, 1, {0x75}, {0xEB}},
 	{0x8C0B3C, guests::kPCM, 1, {0x75}, {0xEB}},
 };
+constexpr guests::Site kCommunityGuestCache[] = {
+	{0x78815C, guests::kPCM, 2, {0x74, 0x37}, {0x74, 0x00}},
+	{0xB8D925, guests::kPCM, 2, {0x3B, 0xC6}, {0x39, 0xC0}},
+	{0xB8D9E9, guests::kPCM, 2, {0x74, 0x2B}, {0xEB, 0x2B}},
+	{0xB8DA79, guests::kPCM, 2, {0x75, 0x35}, {0x75, 0x00}},
+	{0x44DA94, guests::kPCM, 2, {0xB0, 0x01}, {0xB0, 0x00}},
+};
 constexpr guests::Sites kCommunityGuests = {
 	0xF84CD0, 0xE0BC08, {0xE1EBF0, 0xE1530C, 0xE0D2BC, 0xE0D2C0, 0xE0D2B8}, {19, 45, 52, 53, 54},
 	kCommunityGuestSelect, sizeof kCommunityGuestSelect / sizeof *kCommunityGuestSelect,
@@ -167,6 +182,11 @@ constexpr guests::Sites kCommunityGuests = {
 	0x8C2FB0, 0xE30B94, 0x8C1F90, 0x89F2B0, 0x89F5A0, 0x4BF1F0,
 	kCommunityGuestLoad, sizeof kCommunityGuestLoad / sizeof *kCommunityGuestLoad,
 	{0xB091E7, guests::kMGM, 9, {0x6A, 0x03, 0xC6, 0x45, 0xFC, 0x0D, 0x8B, 0x45, 0xE4}},
+	{0x8E1D7F, guests::kPCM, 5, {0xE8, 0xFC, 0x18, 0xE9, 0xFF}},
+	{0x787FA4, guests::kPCM, 15, {0xC7, 0x03, 0, 0, 0, 0, 0xC7, 0x43, 0x04, 0, 0, 0, 0, 0xEB, 0x12}},
+	{0xB0AB0F, guests::kPCM, 16, {0x8D, 0x94, 0x24, 0x84, 0x06, 0x00, 0x00, 0x52, 0x8D, 0x84, 0x24, 0xD8, 0x00, 0x00, 0x00, 0x50}},
+	0x773680,
+	kCommunityGuestCache, sizeof kCommunityGuestCache / sizeof *kCommunityGuestCache,
 };
 constexpr OnlineBuild kOnlineBuilds[] = {
 	{"Steam", 0x56CB04, 0x56CB09, 0x7FE4F9, 0xE3EFEC, 0x828230, 0x8287F0, 0x827900, 0x11C7814, 0x9FBFD0, 0x9FC83F, 0x9E4C60, 0x7CE650,
