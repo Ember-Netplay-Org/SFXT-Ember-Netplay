@@ -104,6 +104,15 @@ PropFlags RemapCode(uint8_t* code, uint8_t mask) {
 	return {};
 }
 
+bool MenuGunCode(uint8_t* code, uint8_t mask) {
+	uint32_t size, capacity;
+	memcpy(&size, code + 16, 4);
+	memcpy(&capacity, code + 20, 4);
+	if (!(mask >> kMGM & 1) || size != 3 || capacity >= 16 || memcmp(code, kCodes[kMGM], 3)) return false;
+	memcpy(code, "YOS", 3);
+	return true;
+}
+
 float ColeGlow(float pulse) {
 	// The module's constants, bit for bit (0.05 is 0x3D4CCCCC there).
 	return pulse <= 0.0f ? 0.0f : (pulse - 0.01f) / 0.049999997f * 0.3f + 0.1f;

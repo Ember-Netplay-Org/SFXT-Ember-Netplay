@@ -12,8 +12,8 @@
 namespace sfxt::guests {
 namespace {
 
-// The guests whose every feature this build of the sidecar makes: Toro, Kuro and Cole.
-constexpr uint8_t kSupported = 1 << kWHC | 1 << kBLC | 1 << kCMG;
+// The guests whose every feature this build of the sidecar makes.
+constexpr uint8_t kSupported = 1 << kMGM | 1 << kPCM | 1 << kWHC | 1 << kBLC | 1 << kCMG;
 
 struct Feature {
 	const char* name;
@@ -126,6 +126,31 @@ int __fastcall ColeGlowing(void* self, void*) {
 	return *reinterpret_cast<const int*>(static_cast<const uint8_t*>(self) + 0x58) > 0;
 }
 
+// F6, Mega Man's gun on his menu model: the customize preview's code copy, as the props' remap.
+uint8_t g_menuGuests;
+uintptr_t g_menuGunBack;
+
+void __cdecl MenuGun(uint8_t* code) {
+	MenuGunCode(code, g_menuGuests);
+}
+
+__declspec(naked) void MenuGunStub() {
+	__asm {
+		pushad
+		pushfd
+		lea eax, [ebp-2Ch] // the preview's copy of the fighter code
+		push eax
+		call MenuGun
+		add esp, 4
+		popfd
+		popad
+		push 3 // the three instructions the jump replaced
+		mov byte ptr [ebp-4], 0Dh
+		mov eax, [ebp-1Ch]
+		jmp dword ptr [g_menuGunBack]
+	}
+}
+
 constexpr size_t kPlaceSlot = 18, kGlowSlot = 30, kGlowingSlot = 37;
 
 bool InstallProps(const Sites& sites, uint8_t mask, uintptr_t base) {
@@ -183,6 +208,15 @@ void Apply(const OnlineBuild& build) {
 	bool ok = Install("codes", CodeWrites(sites, mask, base), mask, base);
 	ok &= Install("select", SiteWrites(sites.select, sites.selectCount, mask, base), mask, base);
 	ok &= InstallProps(sites, mask, base);
+	// Mega Man and Pac-Man load only with the factory's blanking and the "Missing:" check off; their integrity entries
+	// (the PC data's checksums) are Sidecar.cxx's IntegrityHook's, which lets every guest's files through.
+	if (mask & (1 << kMGM | 1 << kPCM))
+		ok &= Install("load", SiteWrites(sites.load, sites.loadCount, mask, base), mask & (1 << kMGM | 1 << kPCM), base);
+	if (mask >> kMGM & 1) {
+		g_menuGuests = mask;
+		g_menuGunBack = Rebase(sites.menuGun.va + sites.menuGun.size);
+		ok &= Install("menu gun", {HookWrite(sites.menuGun, base, reinterpret_cast<const void*>(MenuGunStub))}, 1 << kMGM, base);
+	}
 	g_state = ok ? State::On : State::Failed;
 	g_playable = ok ? mask : 0;
 }

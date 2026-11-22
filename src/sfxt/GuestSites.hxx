@@ -42,6 +42,14 @@ struct Sites {
 	// a2) and 37 (glowVf37, returns 0), checked before the copies replace them.
 	Site propRemap, propCtorCall;
 	uintptr_t cdyCtor, cdyVftable, cdyVf18, optionPlace, glowVf30, glowVf37;
+	// F3, the battle load: the fighter factory's blanking of Mega Man's and Pac-Man's codes, and the regulation file
+	// check's "required" for their .bac/.bcm/.eff.bac.
+	const Site* load;
+	size_t loadCount;
+	// F6, Mega Man's gun in the menus: in the customize preview's component pick 0xB08E00, the three instructions after
+	// its code copy (a std::string at [ebp-2Ch]) is made (menuGun, 9 bytes: `push 3; mov byte [ebp-4], 0Dh; mov eax,
+	// [ebp-1Ch]`).
+	Site menuGun;
 };
 
 } // namespace sfxt::guests

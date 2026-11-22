@@ -122,7 +122,14 @@ namespace {
 // capacity [ebp-20h] = 15 before it) right before 0x8C7493, and calls 0x8C2FB0 at 0x8C7679 (`push eax; call`, its
 // result in ecx after); 0x8C2FB0 (`__stdcall`) writes the vftable 0xE30B94 (RTTI CDY::UniqueControlComponent, COL at
 // -4), the second one at +0x18 and 22 at +0x1C; that vftable's slots 18/30/37 hold 0x8C1F90 (`0x89F2B0(this, a2, 22,
-// &E30690, &E30690)`, E30690 = 1,-1,-1,1), 0x89F5A0 and 0x4BF1F0 (read from both files).
+// &E30690, &E30690)`, E30690 = 1,-1,-1,1), 0x89F5A0 and 0x4BF1F0 (read from both files). Mega Man and Pac-Man
+// (MGM/PCM, each site's compare names its string, a1.txt): 0x7E0274/0x7E02B9 the `jnb +5` of the skip in const.lua's
+// character table reader 0x7E0050; 0x9BE6AD/6F3 the roster builder's blanking; 0x9C06EC/731 the online select's
+// random/lock check 0x9C02B0; 0xBAA162/1B8 (`jnz` -> `jmp`) the select info 0xBAA080 that shows them as RYU/KEN;
+// 0xB088CA/ACF (`jnz rel32` -> `jmp rel32`, the same target) in 0xB08870; 0xA46BD8 the replay list's PCM. load: the
+// factory 0x8C6010's blanking (0x8C6136 `jnz +16h` -> `+0`, 0x8C614B `jz` -> `jmp`), and 0x8BF940's "required" for
+// each guest .bac/.bcm/.eff.bac (`jnz` -> `jmp`). menuGun: 0xB08E00 fills [ebp-2Ch] with 0x403DC0 right before
+// 0xB091E7 (size [ebp-1Ch], capacity [ebp-18h]) and then compares it with BLR, IBK, PSN, RLN and YOS.
 constexpr guests::Site kCommunityGuestSelect[] = {
 	{0x9BE42C, guests::kWHC, 1, {0x05}, {0x00}},
 	{0x9BE474, guests::kBLC, 1, {0x05}, {0x00}},
@@ -130,6 +137,27 @@ constexpr guests::Site kCommunityGuestSelect[] = {
 	{0x9BECDC, guests::kWHC, 1, {0x75}, {0xEB}},
 	{0x9BED01, guests::kBLC, 1, {0xBC}, {0x00}},
 	{0x9BED19, guests::kCMG, 1, {0xA4}, {0x00}},
+	{0x7E0274, guests::kMGM, 1, {0x05}, {0x00}},
+	{0x7E02B9, guests::kPCM, 1, {0x05}, {0x00}},
+	{0x9BE6AD, guests::kMGM, 1, {0x05}, {0x00}},
+	{0x9BE6F3, guests::kPCM, 1, {0x05}, {0x00}},
+	{0x9C06EC, guests::kMGM, 1, {0x05}, {0x00}},
+	{0x9C0731, guests::kPCM, 1, {0x05}, {0x00}},
+	{0xBAA162, guests::kMGM, 1, {0x75}, {0xEB}},
+	{0xBAA1B8, guests::kPCM, 1, {0x75}, {0xEB}},
+	{0xB088CA, guests::kMGM, 6, {0x0F, 0x85, 0xEB, 0x01, 0x00, 0x00}, {0xE9, 0xEC, 0x01, 0x00, 0x00, 0x90}},
+	{0xB08ACF, guests::kPCM, 6, {0x0F, 0x85, 0xFC, 0x01, 0x00, 0x00}, {0xE9, 0xFD, 0x01, 0x00, 0x00, 0x90}},
+	{0xA46BD8, guests::kPCM, 1, {0x05}, {0x00}},
+};
+constexpr guests::Site kCommunityGuestLoad[] = {
+	{0x8C6136, guests::kMGM, 1, {0x16}, {0x00}},
+	{0x8C614B, guests::kPCM, 1, {0x74}, {0xEB}},
+	{0x8C0913, guests::kMGM, 1, {0x75}, {0xEB}},
+	{0x8C0945, guests::kMGM, 1, {0x75}, {0xEB}},
+	{0x8C0977, guests::kMGM, 1, {0x75}, {0xEB}},
+	{0x8C0AD8, guests::kPCM, 1, {0x75}, {0xEB}},
+	{0x8C0B0A, guests::kPCM, 1, {0x75}, {0xEB}},
+	{0x8C0B3C, guests::kPCM, 1, {0x75}, {0xEB}},
 };
 constexpr guests::Sites kCommunityGuests = {
 	0xF84CD0, 0xE0BC08, {0xE1EBF0, 0xE1530C, 0xE0D2BC, 0xE0D2C0, 0xE0D2B8}, {19, 45, 52, 53, 54},
@@ -137,6 +165,8 @@ constexpr guests::Sites kCommunityGuests = {
 	{0x8C7493, guests::kAnyGuest, 7, {0xC6, 0x45, 0xFC, 0x1F, 0x8B, 0x75, 0xDC}},
 	{0x8C7679, guests::kAnyGuest, 5, {0xE8, 0x32, 0xB9, 0xFF, 0xFF}},
 	0x8C2FB0, 0xE30B94, 0x8C1F90, 0x89F2B0, 0x89F5A0, 0x4BF1F0,
+	kCommunityGuestLoad, sizeof kCommunityGuestLoad / sizeof *kCommunityGuestLoad,
+	{0xB091E7, guests::kMGM, 9, {0x6A, 0x03, 0xC6, 0x45, 0xFC, 0x0D, 0x8B, 0x45, 0xE4}},
 };
 constexpr OnlineBuild kOnlineBuilds[] = {
 	{"Steam", 0x56CB04, 0x56CB09, 0x7FE4F9, 0xE3EFEC, 0x828230, 0x8287F0, 0x827900, 0x11C7814, 0x9FBFD0, 0x9FC83F, 0x9E4C60, 0x7CE650,
