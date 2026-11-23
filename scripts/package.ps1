@@ -25,6 +25,9 @@ $versionFile = "$build\sfxt\generated\version.txt"
 $version = if (Test-Path $versionFile) { (Get-Content $versionFile -Raw).Trim() } else { (Select-String -Path "$root\CMakeLists.txt" -Pattern 'set\(SFXT_VERSION "([0-9.]+)"\)').Matches[0].Groups[1].Value }
 $name = "sfxt-ember-$version"
 $stage = Join-Path $dist $name
+# Earlier packages go first: CI keeps its work folder, and its artifact globs (dist\sfxt-ember-*) would otherwise
+# carry every older zip and symbols zip along with this one.
+if (Test-Path $dist) { Get-ChildItem $dist -Filter 'sfxt-ember-*' | Remove-Item -Recurse -Force }
 
 $out = "$build\sfxt"
 $sidecar = Get-Item "$out\SfxtSidecar.dll" -ErrorAction SilentlyContinue
