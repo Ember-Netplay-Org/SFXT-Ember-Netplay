@@ -16,6 +16,8 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -32,7 +34,8 @@ struct ReceivedDatagram {
 
 class MockBridge {
 public:
-	// Listens on 127.0.0.1:port for TCP and UDP; port 0 picks one that is free for both.
+	// Listens on 127.0.0.1:port for TCP and UDP; port 0 picks one that is free for both. Exits the test (code 1) when no
+	// port binds both.
 	explicit MockBridge(uint16_t port = 0) {
 		WSADATA wsa;
 		WSAStartup(MAKEWORD(2, 2), &wsa);
@@ -64,11 +67,33 @@ public:
 
 	// The bridge comes back on the same port.
 	void Up() {
-		for (int attempt = 0; attempt < 50 && !Bind(); ++attempt) {
-			if (port_) std::this_thread::sleep_for(std::chrono::milliseconds(20));   // a fixed port: wait for it
+		bool bound = false;
+		for (int attempt = 0; attempt < kBindTries && !bound; ++attempt) {
+			bound = Bind(attempt);
+			if (!bound && port_) std::this_thread::sleep_for(std::chrono::milliseconds(20));   // a fixed port: wait for it
+		}
+		if (!bound) {
+			// Going on with port 0 would only show up later as a transport that never connects.
+			std::fprintf(stderr, "mock bridge: no loopback port binds both TCP and UDP (port %u, error %d)\n",
+				static_cast<unsigned>(port_), WSAGetLastError());
+			std::exit(1);
 		}
 		running_ = true;
 		thread_ = std::thread([this] { Run(); });
+	}
+
+	// A loopback port free for both TCP and UDP a moment ago, released again (for a real bridge to bind).
+	static uint16_t FreePort() {
+		for (int attempt = 0; attempt < kBindTries; ++attempt) {
+			SOCKET tcp = INVALID_SOCKET;
+			SOCKET udp = INVALID_SOCKET;
+			uint16_t port = BindPair(0, attempt, tcp, udp);
+			if (!port) continue;
+			closesocket(tcp);
+			closesocket(udp);
+			return port;
+		}
+		return 0;
 	}
 
 	void Restart() {
@@ -189,6 +214,8 @@ public:
 	}
 
 private:
+	static constexpr int kBindTries = 50;
+
 	// The predicate runs under the lock and reads the members directly.
 	template <typename Predicate>
 	bool WaitUntil(Predicate predicate, uint32_t timeoutMs) const {
@@ -222,29 +249,48 @@ private:
 		return client < clients_.size() ? clients_[client]->socket : INVALID_SOCKET;
 	}
 
-	bool Bind() {
+	// Binds TCP (listening) and UDP on 127.0.0.1:port and returns the port, or 0 with nothing bound. Port 0 picks one:
+	// the OS hands out an ephemeral port for one protocol and the other must take the same number. Windows reserves
+	// port blocks per protocol (`netsh int ipv4 show excludedportrange protocol=udp`, often 100 or more ports inside the
+	// ephemeral range, e.g. for Hyper-V), and ephemeral ports are handed out nearly in sequence: while the TCP pick is
+	// inside a block reserved for UDP only, every TCP-first attempt fails its UDP bind (and the other way round), however
+	// often it is retried. So the attempts alternate which protocol picks the port.
+	static uint16_t BindPair(uint16_t port, int attempt, SOCKET& tcpOut, SOCKET& udpOut, int receiveBuffer = 0) {
 		SOCKET tcp = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
 		SOCKET udp = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
 		BOOL exclusive = TRUE;
 		setsockopt(tcp, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char*>(&exclusive), sizeof exclusive);
-		if (receiveBuffer_ > 0) {
-			int size = receiveBuffer_;
-			setsockopt(tcp, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&size), sizeof size);
+		if (receiveBuffer > 0) {
+			setsockopt(tcp, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&receiveBuffer), sizeof receiveBuffer);
 		}
-		sockaddr_in at = Loopback(port_);
+		SOCKET first = attempt % 2 == 0 ? tcp : udp;
+		SOCKET second = first == tcp ? udp : tcp;
+		sockaddr_in at = Loopback(port);
 		int size = sizeof at;
-		bool ok = bind(tcp, reinterpret_cast<const sockaddr*>(&at), sizeof at) == 0 &&
-			getsockname(tcp, reinterpret_cast<sockaddr*>(&at), &size) == 0 &&
-			bind(udp, reinterpret_cast<const sockaddr*>(&at), sizeof at) == 0 && listen(tcp, 8) == 0;
+		bool ok = bind(first, reinterpret_cast<const sockaddr*>(&at), sizeof at) == 0 &&
+			getsockname(first, reinterpret_cast<sockaddr*>(&at), &size) == 0 &&
+			bind(second, reinterpret_cast<const sockaddr*>(&at), sizeof at) == 0 && listen(tcp, 8) == 0;
 		if (!ok) {
+			int error = WSAGetLastError();
 			closesocket(tcp);
 			closesocket(udp);
-			return false;
+			WSASetLastError(error);
+			return 0;
 		}
+		tcpOut = tcp;
+		udpOut = udp;
+		return ntohs(at.sin_port);
+	}
+
+	bool Bind(int attempt) {
+		SOCKET tcp = INVALID_SOCKET;
+		SOCKET udp = INVALID_SOCKET;
+		uint16_t port = BindPair(port_, attempt, tcp, udp, receiveBuffer_);
+		if (!port) return false;
 		u_long nonblocking = 1;
 		ioctlsocket(udp, FIONBIO, &nonblocking);
 		std::lock_guard<std::mutex> hold(lock_);
-		port_ = ntohs(at.sin_port);
+		port_ = port;
 		listener_ = tcp;
 		udp_ = udp;
 		return true;
