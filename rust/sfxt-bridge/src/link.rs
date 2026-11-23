@@ -810,13 +810,23 @@ impl LinkServer {
                 tokio::time::sleep(BIND_RETRY).await;
             }
         }
-        // A free TCP port may be taken for UDP: try a few.
+        // A port free for one protocol may be taken or reserved for the other. Windows reserves port blocks per
+        // protocol inside the ephemeral range (`netsh int ipv4 show excludedportrange`) and hands ephemeral ports out
+        // nearly in sequence, so while a TCP pick sits in a block reserved for UDP only every TCP-first try fails (and
+        // the other way round): alternate which protocol picks the port.
         let mut last = io::Error::new(io::ErrorKind::AddrInUse, "no free link port");
-        for _ in 0..16 {
-            let tcp = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
-            let port = tcp.local_addr()?.port();
-            match UdpSocket::bind((Ipv4Addr::LOCALHOST, port)).await {
-                Ok(udp) => return Ok(Self { tcp, udp, port }),
+        for attempt in 0..16 {
+            let pair = if attempt % 2 == 0 {
+                let tcp = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
+                let port = tcp.local_addr()?.port();
+                UdpSocket::bind((Ipv4Addr::LOCALHOST, port)).await.map(|udp| (tcp, udp, port))
+            } else {
+                let udp = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await?;
+                let port = udp.local_addr()?.port();
+                TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await.map(|tcp| (tcp, udp, port))
+            };
+            match pair {
+                Ok((tcp, udp, port)) => return Ok(Self { tcp, udp, port }),
                 Err(e) => last = e,
             }
         }
