@@ -87,124 +87,103 @@ void ConfiguredBase() {
 	CHECK(ResolveConfiguredBase(nullptr) == kDefaultPortBase);   // null explicitSet is allowed
 }
 
-// BindableUdpPort and BindableInstance (F-probe-2): the GGPO/seat sentinels are UDP-only, and a reserved UDP port at
-// B+9 or B+10 must fail the instance probe even when the link base B binds.
-void UdpProbe() {
-	// A free ephemeral UDP port binds.
-	const int free = [] {
-		const SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-		sockaddr_in a{};
-		a.sin_family = AF_INET;
-		a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-		a.sin_port = 0;
-		bind(s, reinterpret_cast<sockaddr*>(&a), sizeof a);
-		int n = sizeof a;
-		getsockname(s, reinterpret_cast<sockaddr*>(&a), &n);
-		const int port = ntohs(a.sin_port);
-		closesocket(s);
-		return port;
-	}();
-	CHECK(BindableUdpPort(free));
+// The probes below run on real loopback ports, so a port the OS just handed out can be unusable for the other protocol:
+// Windows reserves port blocks per protocol inside the ephemeral range (`netsh int ipv4 show excludedportrange`), and
+// ctest's other tests bind ephemeral ports at the same time. A check that a free port binds therefore tries fresh
+// ports until one is free for it, alternating which protocol picks the port (a TCP pick inside a block reserved for UDP
+// only fails for UDP however often it is repeated); a check that a port this test holds fails is exact.
+constexpr int kPortTries = 20;
 
-	// A UDP socket already on the port makes BindableUdpPort fail.
+// A loopback socket of `type` on `port` (0: an ephemeral one), or INVALID_SOCKET; TCP ones listen.
+SOCKET Hold(int type, int port) {
+	const SOCKET s = socket(AF_INET, type, type == SOCK_STREAM ? IPPROTO_TCP : IPPROTO_UDP);
 	sockaddr_in a{};
 	a.sin_family = AF_INET;
 	a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-	a.sin_port = htons(static_cast<uint16_t>(free));
-	const SOCKET udp = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-	CHECK(bind(udp, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0);
-	CHECK(!BindableUdpPort(free));
+	a.sin_port = htons(static_cast<uint16_t>(port));
+	if (s == INVALID_SOCKET) return s;
+	if (bind(s, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0 && (type != SOCK_STREAM || listen(s, 1) == 0)) return s;
+	closesocket(s);
+	return INVALID_SOCKET;
+}
 
-	// A TCP listener on the port does NOT make BindableUdpPort fail (it is UDP-only): bind a fresh free port's TCP leg
-	// and prove the UDP probe of that same port still succeeds.
-	closesocket(udp);
-	const int udpFree = [] {
-		const SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-		sockaddr_in b{};
-		b.sin_family = AF_INET;
-		b.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-		b.sin_port = 0;
-		bind(s, reinterpret_cast<sockaddr*>(&b), sizeof b);
-		int n = sizeof b;
-		getsockname(s, reinterpret_cast<sockaddr*>(&b), &n);
-		const int port = ntohs(b.sin_port);
-		closesocket(s);
-		return port;
-	}();
-	sockaddr_in t{};
-	t.sin_family = AF_INET;
-	t.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-	t.sin_port = htons(static_cast<uint16_t>(udpFree));
-	const SOCKET tcp = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-	CHECK(bind(tcp, reinterpret_cast<sockaddr*>(&t), sizeof t) == 0);
-	CHECK(listen(tcp, 1) == 0);
-	CHECK(BindableUdpPort(udpFree));   // a TCP user on the sentinel does not reject the UDP sentinel
-	closesocket(tcp);
+// An ephemeral port of `type` the OS just handed out and this test released again.
+int FreedPort(int type) {
+	const SOCKET s = Hold(type, 0);
+	CHECK(s != INVALID_SOCKET);
+	sockaddr_in a{};
+	int n = sizeof a;
+	CHECK(getsockname(s, reinterpret_cast<sockaddr*>(&a), &n) == 0);
+	closesocket(s);
+	return ntohs(a.sin_port);
+}
+
+// Runs attempt(port) on freshly freed ports, picked by TCP and UDP in turn, until it returns true (the port stayed
+// free for it).
+template <typename Attempt>
+bool OnAFreePort(Attempt attempt) {
+	for (int i = 0; i < kPortTries; ++i) {
+		if (attempt(FreedPort(i % 2 == 0 ? SOCK_STREAM : SOCK_DGRAM))) return true;
+	}
+	return false;
+}
+
+// BindableUdpPort and BindableInstance (F-probe-2): the GGPO/seat sentinels are UDP-only, and a reserved UDP port at
+// B+9 or B+10 must fail the instance probe even when the link base B binds.
+void UdpProbe() {
+	// A free port binds for UDP; a UDP socket already on it makes BindableUdpPort fail.
+	CHECK(OnAFreePort([](int port) {
+		if (!BindableUdpPort(port)) return false;
+		const SOCKET udp = Hold(SOCK_DGRAM, port);
+		if (udp == INVALID_SOCKET) return false;
+		CHECK(!BindableUdpPort(port));
+		closesocket(udp);
+		return true;
+	}));
+
+	// A TCP listener on the port does NOT make BindableUdpPort fail (it is UDP-only): hold a TCP listener on a free
+	// port and probe the same port's UDP.
+	CHECK(OnAFreePort([](int port) {
+		const SOCKET tcp = Hold(SOCK_STREAM, port);
+		if (tcp == INVALID_SOCKET) return false;
+		const bool ignored = BindableUdpPort(port);   // a TCP user on the sentinel does not reject the UDP sentinel
+		closesocket(tcp);
+		return ignored;
+	}));
 
 	// BindableInstance: a reserved GGPO-local sentinel (base+9) fails the instance probe though base itself is free.
-	// Pick a base whose link legs and base+10 are free but hold base+9 with a UDP socket.
-	const int base = [] {
-		const SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-		sockaddr_in b{};
-		b.sin_family = AF_INET;
-		b.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-		b.sin_port = 0;
-		bind(s, reinterpret_cast<sockaddr*>(&b), sizeof b);
-		int n = sizeof b;
-		getsockname(s, reinterpret_cast<sockaddr*>(&b), &n);
-		const int port = ntohs(b.sin_port);
-		closesocket(s);
-		return port - kGgpoLocalOffset;   // so base+9 == the (now free) ephemeral port
-	}();
-	if (base >= 1024 && base + kPortsPerInstance - 1 <= 65535) {
-		sockaddr_in g{};
-		g.sin_family = AF_INET;
-		g.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-		g.sin_port = htons(static_cast<uint16_t>(base + kGgpoLocalOffset));
-		const SOCKET hold = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-		if (bind(hold, reinterpret_cast<sockaddr*>(&g), sizeof g) == 0) {
-			CHECK(!BindableInstance(base));   // base+9 is taken: the whole instance is unusable
-			CHECK(BindableUdpPort(base + kGgpoRemoteOffset));   // but base+10 was free
-		}
+	// Pick a base whose base+9 is a free port, hold base+9 with a UDP socket, and see base+10 still binds.
+	CHECK(OnAFreePort([](int sentinel) {
+		const int base = sentinel - kGgpoLocalOffset;
+		if (base < 1024 || base + kPortsPerInstance - 1 > 65535) return false;
+		const SOCKET hold = Hold(SOCK_DGRAM, sentinel);
+		if (hold == INVALID_SOCKET) return false;
+		CHECK(!BindableInstance(base));   // base+9 is taken: the whole instance is unusable
+		const bool remoteFree = BindableUdpPort(base + kGgpoRemoteOffset);   // but base+10 was free
 		closesocket(hold);
-	}
+		return remoteFree;
+	}));
 }
 
 // The real BindableBase, against actually-bound loopback ports, to prove it tests the same socket types the bridge binds.
 void BindProbe() {
-	// A free ephemeral port binds both legs.
-	const int free = [] {
-		const SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-		sockaddr_in a{};
-		a.sin_family = AF_INET;
-		a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-		a.sin_port = 0;
-		bind(s, reinterpret_cast<sockaddr*>(&a), sizeof a);
-		int n = sizeof a;
-		getsockname(s, reinterpret_cast<sockaddr*>(&a), &n);
-		const int port = ntohs(a.sin_port);
-		closesocket(s);
-		return port;
-	}();
-	CHECK(BindableBase(free));
+	CHECK(OnAFreePort([](int port) {
+		// A free port binds both legs.
+		if (!BindableBase(port)) return false;
 
-	sockaddr_in a{};
-	a.sin_family = AF_INET;
-	a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-	a.sin_port = htons(static_cast<uint16_t>(free));
+		// TCP leg: a listener already on the port makes the probe fail (no SO_REUSEADDR, as the bridge binds).
+		const SOCKET tcp = Hold(SOCK_STREAM, port);
+		if (tcp == INVALID_SOCKET) return false;
+		CHECK(!BindableBase(port));
+		closesocket(tcp);
 
-	// TCP leg: a listener already on the port makes the probe fail (no SO_REUSEADDR, as the bridge binds).
-	const SOCKET tcp = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-	CHECK(bind(tcp, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0);
-	CHECK(listen(tcp, 1) == 0);
-	CHECK(!BindableBase(free));
-	closesocket(tcp);
-
-	// UDP leg: the TCP listen now succeeds but a socket already on the UDP port makes the probe fail.
-	const SOCKET udp = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-	CHECK(bind(udp, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0);
-	CHECK(!BindableBase(free));
-	closesocket(udp);
+		// UDP leg: the TCP listen now succeeds but a socket already on the UDP port makes the probe fail.
+		const SOCKET udp = Hold(SOCK_DGRAM, port);
+		if (udp == INVALID_SOCKET) return false;
+		CHECK(!BindableBase(port));
+		closesocket(udp);
+		return true;
+	}));
 }
 
 void BridgeCommandLines() {
