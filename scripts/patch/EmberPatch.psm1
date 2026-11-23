@@ -93,7 +93,7 @@ function Get-SfxtVersion {
             $sameSize = [System.Collections.Generic.HashSet[string]]::new()
             if ([long]$f.size -eq $len) { [void]$sameSize.Add($f.sha256) }
             foreach ($s in $sources) { $st = $f.states[$s]; if ($st -is [System.Collections.IDictionary] -and [long]$st.size -eq $len) { [void]$sameSize.Add($st.sha256) } }
-            $hash = if ($Quick -and $sameSize.Count -eq 1 -and $f.class -ne 'gameplay' -and -not $f.hashed) { @($sameSize)[0] } elseif ($Quick -and $sameSize.Count -eq 0) { "size:$len" } else { Get-SfxtFileHash $full }
+            $hash = if ($Quick -and $sameSize.Count -eq 1 -and $f.class -ne 'gameplay' -and -not $f['hashed']) { @($sameSize)[0] } elseif ($Quick -and $sameSize.Count -eq 0) { "size:$len" } else { Get-SfxtFileHash $full }
         }
         if ($hash -eq $f.sha256) { $linedUp++ } else { $differs.Add($f.path) }
         foreach ($s in $sources) { if ((Get-StateHash $f $f.states[$s]) -eq $hash) { $score[$s]++ } }
