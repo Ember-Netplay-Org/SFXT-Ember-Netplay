@@ -636,16 +636,8 @@ void TestFrameQueue() {
 	CHECK(!queue.Take(out));
 }
 
-// A free loopback port for the hub (bound and released; the hub binds it a moment later).
-uint16_t FreePort() {
-	SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-	sockaddr_in at = MockBridge::Loopback(0);
-	int size = sizeof at;
-	bind(s, reinterpret_cast<const sockaddr*>(&at), sizeof at);
-	getsockname(s, reinterpret_cast<sockaddr*>(&at), &size);
-	closesocket(s);
-	return ntohs(at.sin_port);
-}
+// A free loopback port for the hub, TCP and UDP (bound and released; the hub binds both a moment later).
+uint16_t FreePort() { return MockBridge::FreePort(); }
 
 bool WaitRegistered(const LinkTransport& t) {
 	auto start = std::chrono::steady_clock::now();
