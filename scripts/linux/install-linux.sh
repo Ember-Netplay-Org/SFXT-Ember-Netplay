@@ -185,12 +185,13 @@ WORK=$(mktemp -d)
 # On every exit: a Steam closed here is started again, whatever happened in between.
 trap 'start_steam; rm -rf "$WORK"' EXIT
 release_assets() {
-	# Prints "<zip url> <sums url>" for the release asked for. Every build is a prerelease, so "latest" is the newest
-	# one GitHub lists (its /releases/latest skips prereleases) other than the nightly, which CI recreates every night
-	# (so it is nearly always first) and stops playing online 7 days after it was built. Only a repo with nothing else gets the nightly.
+	# Prints "<zip url> <sums url>" for the release asked for. Every build is a prerelease, so "latest" is the highest
+	# numbered release (its /releases/latest skips prereleases), picked by version: GitHub's list is not in version
+	# order (it put beta.9 before beta.14). The nightly, which CI recreates every night and which stops playing online
+	# 7 days after it was built, only for a repo with nothing else.
 	local api=https://api.github.com/repos/$REPO/releases
 	case $VERSION in
-		latest) curl -fsSL "$api?per_page=10" ;;
+		latest) curl -fsSL "$api?per_page=100" ;;
 		nightly) curl -fsSL "$api/tags/nightly" ;;
 		*) curl -fsSL "$api/tags/v${VERSION#v}" ;;
 	esac | python3 -I -c '
@@ -198,7 +199,13 @@ import json, re, sys
 data = json.load(sys.stdin)
 if isinstance(data, list):
     built = [r for r in data if not r.get("draft")]
-    release = next((r for r in built if r.get("tag_name") != "nightly"), built[0] if built else None)
+    def version(r):  # v1.2.3 > v1.2.3-beta.14 > v1.2.3-beta.9; None for the nightly and other tags
+        m = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?", r.get("tag_name", ""))
+        if not m: return None
+        major, minor, patch, beta = m.groups()
+        return (int(major), int(minor), int(patch), 1 if beta is None else 0, int(beta or 0))
+    numbered = [r for r in built if version(r)]
+    release = max(numbered, key=version) if numbered else next((r for r in built if r.get("tag_name") == "nightly"), None)
 else:
     release = data
 assets = {a["name"]: a["browser_download_url"] for a in (release or {}).get("assets", [])}
