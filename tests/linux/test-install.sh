@@ -241,6 +241,16 @@ printf '[%s, %s, %s]' "$(release nightly false https://x/nightly.zip)" "$(releas
 R=$(tree)
 check "latest: dry run exits 0" run "$R" "$TMP/bin-gh" --dry-run
 check "latest skips the nightly and the draft" grep -q "would download https://x/v1.0.0.zip$" "$R/out.txt"
+# GitHub's own order (Beta 14 era): beta.9 listed before beta.14, and a stable release beats its betas.
+printf '[%s, %s, %s]' "$(release v1.0.0-beta.9 false https://x/b9.zip)" "$(release v1.0.0-beta.14 false https://x/b14.zip)" \
+	"$(release v1.0.0-beta.13 false https://x/b13.zip)" >"$FAKE_RELEASES"
+R=$(tree)
+check "latest by version: dry run exits 0" run "$R" "$TMP/bin-gh" --dry-run
+check "latest picks beta.14 over beta.9" grep -q "would download https://x/b14.zip$" "$R/out.txt"
+printf '[%s, %s]' "$(release v1.0.0-beta.14 false https://x/b14.zip)" "$(release v1.0.0 false https://x/v100.zip)" >"$FAKE_RELEASES"
+R=$(tree)
+check "latest stable: dry run exits 0" run "$R" "$TMP/bin-gh" --dry-run
+check "latest picks 1.0.0 over its betas" grep -q "would download https://x/v100.zip$" "$R/out.txt"
 printf '[%s]' "$(release nightly false https://x/nightly.zip)" >"$FAKE_RELEASES"
 R=$(tree)
 check "latest with only a nightly: dry run exits 0" run "$R" "$TMP/bin-gh" --dry-run
