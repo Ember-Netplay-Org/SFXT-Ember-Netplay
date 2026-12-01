@@ -34,7 +34,8 @@ void Flush(); // waits up to 2 s for reports in flight, before the process exits
 
 // A problem that ends the process next, with a minidump at the caller (or at `exception`) under `code`
 // (CrashDump.hxx). Synchronous: the report is sent (up to 5 s) before it returns. Once per process.
-void Fatal(const char* kind, const std::string& text, unsigned long code, EXCEPTION_POINTERS* exception = nullptr);
+// threadId: the thread `exception` is of, when it is not the caller's.
+void Fatal(const char* kind, const std::string& text, unsigned long code, EXCEPTION_POINTERS* exception = nullptr, unsigned long threadId = 0);
 // The hang watchdog (its own thread): the game thread `threadId` stuck at `at` with the registers it had. At most
 // three dumps per run.
 void Hang(DWORD threadId, const CONTEXT& context, const std::string& at);
