@@ -2,11 +2,13 @@
 // names, sfxt.env, the environment the start sets, the import check, and the 5-byte entry-point patch on a function of
 // this test.
 #include "DropInCore.hxx"
+#include "OneGame.hxx"
 #include "test_support.hxx"
 
 #include <windows.h>
 
 #include <cstring>
+#include <cwctype>
 #include <map>
 #include <string>
 
@@ -162,6 +164,32 @@ void TestImage() {
 	CHECK_EQ(ImageEntryPoint(nullptr), uintptr_t{0});
 }
 
+// One game per player (src/xlive/core/OneGame.hxx): this test process stands in for the game.
+void TestOneGame() {
+	CHECK(!xlive::SeveralGamesMeant(nullptr));
+	CHECK(!xlive::SeveralGamesMeant(L""));
+	CHECK(xlive::SeveralGamesMeant(L"0"));   // the e2e harness's first instance
+	wchar_t path[MAX_PATH];
+	CHECK(GetModuleFileNameW(nullptr, path, MAX_PATH) != 0);
+	std::wstring name = wcsrchr(path, L'\\') + 1;
+	const DWORD self = GetCurrentProcessId();
+	CHECK(xlive::OtherProcessNamed(name.c_str(), self) != self);  // never itself (another worktree's run may be up)
+	CHECK_EQ(xlive::OtherProcessNamed(name.c_str(), 0), self);    // seen from any other process, this one is found
+	for (wchar_t& c : name) c = static_cast<wchar_t>(towupper(c));
+	CHECK_EQ(xlive::OtherProcessNamed(name.c_str(), 0), self);    // whatever the name's case
+	CHECK_EQ(xlive::OtherProcessNamed(L"sfxt-no-such-game.exe", 0), 0u);
+	CHECK(xlive::AlreadyRunningText(L"SFTK.exe", 1234).find(L"process 1234") != std::wstring::npos);
+	CHECK(xlive::AlreadyRunningText(L"Game.exe", 1234).find(L"end Game.exe") != std::wstring::npos);
+	CHECK(xlive::AlreadyRunningText(L"SFTK.exe", 0).find(L"SfxtLauncher.exe") != std::wstring::npos);   // no game yet: another start
+	// The claim, on a name of this run's own: the first start has it, every later one does not, and the game's hold
+	// (the sidecar's) refuses nobody.
+	const std::wstring claim = L"Local\\SfxtEmberOneGameTest-" + std::to_wstring(self);
+	CHECK(xlive::ClaimOneGame(claim.c_str()));
+	CHECK(!xlive::ClaimOneGame(claim.c_str()));
+	xlive::HoldOneGame(claim.c_str());
+	CHECK(!xlive::ClaimOneGame(claim.c_str()));
+}
+
 } // namespace
 
 int main() {
@@ -171,6 +199,7 @@ int main() {
 	TestPlan();
 	TestPatch();
 	TestImage();
+	TestOneGame();
 	std::puts("SfxtXliveDropIn: ok");
 	return 0;
 }

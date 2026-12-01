@@ -425,7 +425,7 @@ The battle plan (`PL` SlotMap):
 | Var | Default | Read by |
 |---|---|---|
 | `SFXT_DATA_DIR` | `%APPDATA%\sfxt` | sidecar, launcher, xlive (logs, press.txt, state dumps) |
-| `SFXT_INSTANCE`, `SFXT_NAME`, `SFXT_XUID` | unset | xlive identity (I1) |
+| `SFXT_INSTANCE`, `SFXT_NAME`, `SFXT_XUID` | unset | xlive identity (I1). `SFXT_INSTANCE` set also means several games on this PC are meant (the e2e harness); unset, the launcher and the drop-in start no second game while one is starting or running (`src/xlive/core/OneGame.hxx`, the session mutex `Local\SfxtEmberOneGame`, held by the start and by the sidecar: a player's games share the data folder and port base, and the wrong one's xlive takes the room's bridge) |
 | `SFXT_BRIDGE_PORT` (B), `SFXT_LINK_PORT` (L) | 17000, B | xlive, sidecar, bridge args |
 | `SFXT_ROOM` | unset | sidecar at boot: `host`, `join:<ticket\|code>`, `hub` (spawn nothing; hub is external) |
 | `SFXT_BRIDGE_ARGS` | unset | extra args for the spawned bridge (`--local`) |

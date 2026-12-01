@@ -57,7 +57,9 @@ struct Run {
 	std::wstring text;
 };
 
-// The test's environment without SFXT_* and PROBE_*, plus `extra`: what a player's shortcut would give the game.
+// The test's environment without SFXT_* and PROBE_*, plus `extra`: what a player's shortcut would give the game, but
+// for SFXT_INSTANCE: the stand-in game is one of several by design (another worktree's run, a real game on this PC), so
+// the one-game rule (OneGame.hxx) must not refuse it and leave its message box up.
 std::vector<wchar_t> Environment(const std::map<std::wstring, std::wstring>& extra) {
 	std::vector<wchar_t> block;
 	wchar_t* all = GetEnvironmentStringsW();
@@ -68,6 +70,9 @@ std::vector<wchar_t> Environment(const std::map<std::wstring, std::wstring>& ext
 		block.push_back(0);
 	}
 	FreeEnvironmentStringsW(all);
+	const std::wstring instance = L"SFXT_INSTANCE=" + std::to_wstring(GetCurrentProcessId());
+	block.insert(block.end(), instance.begin(), instance.end());
+	block.push_back(0);
 	for (const auto& [k, v] : extra) {
 		const std::wstring entry = k + L"=" + v;
 		block.insert(block.end(), entry.begin(), entry.end());
