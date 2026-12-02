@@ -174,9 +174,9 @@ void TestOneGame() {
 	std::wstring name = wcsrchr(path, L'\\') + 1;
 	const DWORD self = GetCurrentProcessId();
 	CHECK(xlive::OtherProcessNamed(name.c_str(), self) != self);  // never itself (another worktree's run may be up)
-	CHECK_EQ(xlive::OtherProcessNamed(name.c_str(), 0), self);    // seen from any other process, this one is found
+	CHECK(xlive::OtherProcessNamed(name.c_str(), 0) != 0);        // seen from any other process, one of that name is found
 	for (wchar_t& c : name) c = static_cast<wchar_t>(towupper(c));
-	CHECK_EQ(xlive::OtherProcessNamed(name.c_str(), 0), self);    // whatever the name's case
+	CHECK(xlive::OtherProcessNamed(name.c_str(), 0) != 0);        // whatever the name's case
 	CHECK_EQ(xlive::OtherProcessNamed(L"sfxt-no-such-game.exe", 0), 0u);
 	CHECK(xlive::AlreadyRunningText(L"SFTK.exe", 1234).find(L"process 1234") != std::wstring::npos);
 	CHECK(xlive::AlreadyRunningText(L"Game.exe", 1234).find(L"end Game.exe") != std::wstring::npos);
