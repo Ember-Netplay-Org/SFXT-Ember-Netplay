@@ -1687,6 +1687,10 @@ struct OnlineNet {
 
 bool SoundNetplayOpen() { return g_online.Open() || (g_netMode && g_ggpo && g_netBattle); }
 
+bool online::ResultCanRollBack(int number) {
+	return g_online.active && g_online.number == number && g_online.session.IsOpen() && !g_online.Finished();
+}
+
 namespace {
 int g_onlineEnded; // the newest online battle whose netplay ended: it does not begin again (a room left mid-battle)
 // The newest cancelled battle's notice for the HUD (net::CancelNotice), shown for a while after g_cancelAt.
@@ -2542,7 +2546,7 @@ std::optional<int> OnlineFighterRttMs() {
 	return g_battleNet.WorstFighterRttMs();
 }
 
-// The battle's figures for its summary line (OnlineBattle.cxx logs it when the match is counted).
+// The battle's figures for its summary line (OnlineBattle.cxx logs it with the battle's over line: at the final result, or when the session is gone).
 void ReportOnlineTotals() {
 	if (!g_online.active) return;
 	online::GgpoTotals t;
