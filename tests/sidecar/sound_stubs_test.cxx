@@ -28,7 +28,7 @@ struct FakeActor final : SoundBackend {
 	}
 	void Stop(void*, uint32_t handle) override { stops.push_back(handle); }
 	std::vector<uint32_t> late; // StartLate's frames, one per call
-	void StartLate(const Sound&, uint32_t frames) override { late.push_back(frames); }
+	bool StartLate(const Sound&, uint32_t frames) override { return late.push_back(frames), true; }
 	void Follow(const Sound& real, bool started) override {
 		follows.push_back({real, started, stubs && stubs->Stubbing()});
 		if (stoppingCallback && real.callback.fn == stoppingCallback) Stop(real.args.actor, real.handle);
@@ -99,9 +99,41 @@ void ASoundFoundLateStartsThatFarIn() {
 	frame(nullptr);
 	sounds.Sync();
 	CHECK_EQ(actor.plays.size(), size_t{3});
-	CHECK_EQ(actor.late.size(), size_t{1}); // the voice; the delayed one's delay is not over
+	CHECK_EQ(actor.late.size(), size_t{2}); // the delayed one too: the Actor counts its delay from the late Play
 	CHECK_EQ(actor.late[0], 2u);
-	CHECK_EQ(sounds.Tally().startedLate, 1u);
+	CHECK_EQ(actor.late[1], 1u);
+	CHECK_EQ(sounds.Tally().startedLate, 2u);
+}
+
+// Held sounds: a stub starts only once its frame is confirmed, that far into its cue; one stopped before that is
+// never started.
+void AHeldSoundWaitsForItsFrame() {
+	FakeActor actor;
+	SoundStubs sounds(actor);
+	uint32_t stopped = 0;
+	auto frame = [&](int number, const SoundArgs* play, bool stop) {
+		const SoundStubs::Frame scope(sounds);
+		sounds.BeginFrame();
+		if (play) {
+			const uint32_t handle = sounds.Play(*play, 4, number, false).handle;
+			if (play == &kHit) stopped = handle;
+		}
+		if (stop) sounds.Stop(kActor, stopped);
+	};
+	frame(10, &kVoice, false);
+	sounds.Sync(9);
+	CHECK(actor.plays.empty()); // frame 10 can still be taken back
+	frame(11, &kHit, false);
+	sounds.Sync(9);
+	frame(12, nullptr, true); // the sim stops the hit before its frame is confirmed
+	sounds.Sync(10);
+	CHECK_EQ(actor.plays.size(), size_t{1}); // the voice, two frames in
+	CHECK(actor.plays[0] == kVoice);
+	CHECK_EQ(actor.late.size(), size_t{1});
+	CHECK_EQ(actor.late[0], 2u);
+	sounds.Sync(12);
+	CHECK_EQ(actor.plays.size(), size_t{1}); // the stopped hit never starts
+	CHECK(actor.stops.empty());
 }
 
 void StubsOnlyWhileAFrameIsOpen() {
@@ -854,6 +886,7 @@ int main() {
 	OutsideAFrameEveryPlayIsReal();
 	StubsOnlyWhileAFrameIsOpen();
 	ASoundFoundLateStartsThatFarIn();
+	AHeldSoundWaitsForItsFrame();
 	ANestedFrameKeepsTheOuterOneOn();
 	AReplayOutsideAFrameDropsThePlay();
 	ARollbackThatReplaysASoundKeepsIt();

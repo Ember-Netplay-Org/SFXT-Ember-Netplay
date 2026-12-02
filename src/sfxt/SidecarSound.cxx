@@ -108,13 +108,14 @@ BYTE* SoundPlayer(void* actor, DWORD handle) {
 // the CRI player's start time in ms at its +0x48: the field criAtomExPlayer_SetStartTime sets, which the game itself
 // never writes (0 from the player's creation). The CRI player of an Actor's player P: P+0x10 is a shared_ptr to the
 // game's Sound::Player, whose first field is its implementation, whose first field is the CRI handle. Community Fix
-// v1.1 fc1d9604, by disassembly (2026-12-02); run on the Complete PC Fix v1.2 (13d70093, the same code but for two bytes). The value stays on the player, so once one was set every later Play of
+// v1.1 fc1d9604, by disassembly (2026-12-02); run on the Complete PC Fix v1.2 (13d70093, the same code but for
+// two bytes). Steam: not ported (OnlineBuild::criStartMs is 0 there). The value stays on the player, so once one was set every later Play of
 // ours sets its own (0 unless late).
-constexpr size_t kCriStartMs = 0x48;
+size_t g_criStartMs; // OnlineBuild::criStartMs; 0: the build's layout is not verified, nothing is written
 bool g_startTimesSet;
 unsigned g_startTimeMisses;
-void SetStartMs(void* actor, DWORD handle, int ms) {
-	if (!ms && !g_startTimesSet) return;
+bool SetStartMs(void* actor, DWORD handle, int ms) {
+	if (!g_criStartMs || (!ms && !g_startTimesSet)) return false;
 	const BYTE* player = SoundPlayer(actor, handle);
 	BYTE* cri = nullptr;
 	if (player)
@@ -122,10 +123,11 @@ void SetStartMs(void* actor, DWORD handle, int ms) {
 			if (const BYTE* impl = *shared) cri = *reinterpret_cast<BYTE* const*>(impl);
 	if (!cri) {
 		++g_startTimeMisses;
-		return;
+		return false;
 	}
-	*reinterpret_cast<int*>(cri + kCriStartMs) = ms;
+	*reinterpret_cast<int*>(cri + g_criStartMs) = ms;
 	if (ms) g_startTimesSet = true;
+	return true;
 }
 // SFXT_SOUND_START_MS (a test's): every sound of an offline battle starts this far into its cue, the proof that the
 // start time works (with SFXT_SOUND_LOG=baseline the native lines show each sound that much shorter).
@@ -236,12 +238,15 @@ struct GameSounds final : net::SoundBackend {
 		if (handle) SetStartMs(s.actor, handle, 0);
 		return handle;
 	}
-	void StartLate(const net::Sound& real, uint32_t frames) override {
-		// Not past the cue's end (a sound that late has nothing left to play), and not one without a length (a loop).
+	bool StartLate(const net::Sound& real, uint32_t frames) override {
+		// Not a sound without a length (a loop, or a sheet not read), and not past the cue's end (nothing left to play).
+		// Not category 0 either: the Actor starts that category's players itself too (its crossfades, C 0x87C570 and
+		// 0x87C460), past the Play hook, where a start time left on the player would stay.
 		const unsigned long ms = frames * 1000ul / 60, length = CueLengthMs(real.args.a, real.args.b);
-		if (ms >= length) return;
-		SetStartMs(real.args.actor, real.handle, static_cast<int>(ms));
+		if (!length || ms >= length || real.args.category == 0) return false;
+		if (!SetStartMs(real.args.actor, real.handle, static_cast<int>(ms))) return false;
 		if (g_soundLog) Log("sound: start %08lx %lu ms in (%u frames late)", static_cast<unsigned long>(real.handle), ms, frames);
+		return true;
 	}
 	void Stop(void* actor, uint32_t handle) override {
 		if (g_soundLog) Log("sound: stop synced actor %p handle %08lx", actor, static_cast<unsigned long>(handle));
@@ -568,6 +573,7 @@ void AttachSounds() {
 	DetourAttach(reinterpret_cast<PVOID*>(&g_soundCue), reinterpret_cast<PVOID>(SoundCueHook));
 	g_soundActorDtor = reinterpret_cast<SoundActorDtorFn>(Rebase(g_build->soundActorDtor));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_soundActorDtor), reinterpret_cast<PVOID>(SoundActorDtorHook));
+	if (const OnlineBuild* online = FindOnlineBuild(g_build->name)) g_criStartMs = online->criStartMs;
 	if (const OnlineBuild* online = FindOnlineBuild(g_build->name); online && online->soundSetCallback) {
 		g_soundSetCallback = reinterpret_cast<SoundSetCallbackFn>(Rebase(online->soundSetCallback));
 		DetourAttach(reinterpret_cast<PVOID*>(&g_soundSetCallback), reinterpret_cast<PVOID>(SoundSetCallbackHook));

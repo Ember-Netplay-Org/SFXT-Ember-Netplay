@@ -11,7 +11,7 @@ using namespace sfxt;
 namespace {
 
 // A new column fails this first: add it to both rows below with its verified value.
-static_assert(sizeof(OnlineBuild) == sizeof(const char*) + 70 * sizeof(uintptr_t) + sizeof(const guests::Sites*),
+static_assert(sizeof(OnlineBuild) == sizeof(const char*) + 71 * sizeof(uintptr_t) + sizeof(const guests::Sites*),
               "OnlineBuild gained a column");
 
 void CommunityRow() {
@@ -88,6 +88,7 @@ void CommunityRow() {
 	CHECK_EQ(b->voiceOwner, uintptr_t{0x8A9FF0});
 	CHECK_EQ(b->voicePartner, uintptr_t{0x47CEB0});
 	CHECK_EQ(b->voiceComponent, uintptr_t{0x4FC680});
+	CHECK_EQ(b->criStartMs, uintptr_t{0x48}); // start-time.md, 2026-12-02 (fc1d9604 disassembly, run on 13d70093)
 	CHECK_EQ(b->voiceHumanTest, uintptr_t{0x8AA6B1});
 	CHECK_EQ(b->spectatorRoundJump, uintptr_t{0x82309D});
 	// COLOURS.
@@ -138,7 +139,7 @@ void SteamRow() {
 		b->messageBoxPress, b->messageBoxVftable, b->messageBoxDecide, b->soundSetCallback,
 		 b->soundSetPosition, b->soundStopCategories, b->binderInvoke, b->voiceChainCallback,
 		b->voiceCallback, b->effectCallback, b->effectTrackedCallback, b->voiceEvent,
-		b->cueSheets, b->voiceOwner, b->voicePartner, b->voiceComponent, b->voiceHumanTest, b->spectatorRoundJump,
+		b->cueSheets, b->voiceOwner, b->voicePartner, b->voiceComponent, b->criStartMs, b->voiceHumanTest, b->spectatorRoundJump,
 		b->colourPalette, b->colourTable, b->colourTableBound, b->colourItemRef, b->colourIdRef, b->colourOfferRef,
 		b->colourTitleRef};
 	for (uintptr_t v : notPorted) CHECK_EQ(v, uintptr_t{0});

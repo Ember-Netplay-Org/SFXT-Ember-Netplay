@@ -83,7 +83,7 @@ struct SoundPosition {
 
 struct Sound {
 	SoundArgs args;
-	int frame = 0;        // the frame that played it (for the log)
+	int frame = 0;        // the frame that played it (for the log; a held sound waits for it to be confirmed)
 	uint32_t handle = 0;  // a stub's: what the sim got; a real one's: the Actor's
 	uint32_t stub = 0;    // a real one's: the handle of the stub it follows (or followed, once released)
 	SoundCallback callback;
@@ -112,10 +112,11 @@ struct SoundBackend {
 	virtual uint32_t LengthFrames(const SoundArgs& args) = 0;
 	// Inside a frame, for a voice chain's stub that ended in it: run the chain (the stub's callback object is the voice).
 	virtual void ChainEnded(const Sound& stub) = 0;
-	// Right after Sync's Play of a stub that a rollback brought up rames simulated frames after its own (the sim had
+	// Right after Sync's Play of a stub that a rollback brought up `frames` simulated frames after its own (the sim had
 	// not played it when its frame was first shown): the real sound starts that far into its cue, in time with the
 	// picture, instead of from its beginning that late.
-	virtual void StartLate(const Sound& /*real*/, uint32_t /*frames*/) {}
+	// False: it starts from its beginning after all (no length known, or the build has no start time).
+	virtual bool StartLate(const Sound& /*real*/, uint32_t /*frames*/) { return false; }
 
 protected:
 	~SoundBackend() = default;
@@ -375,12 +376,10 @@ public:
 			uint32_t handle = real_.Play(stub->args);
 			if (!handle) handle = PlayOverEnded(stub->args);
 			real_sounds_.push_back({stub->args, stub->frame, handle, stub->handle, stub->callback, stub->position});
-			// The delay of a delayed Play is the Actor's to count (in real frames, from now); only what is past it is late.
-			const uint32_t wait = stub->args.e > 0 ? static_cast<uint32_t>(stub->args.e) + 1 : 0;
-			if (handle && state_.tick > stub->start + wait) {
-				real_.StartLate(real_sounds_.back(), state_.tick - stub->start - wait);
+			// A delayed Play is late by the same frames: the Actor counts its whole delay again from this Play, where the
+			// stub's began at its own tick.
+			if (handle && state_.tick > stub->start && real_.StartLate(real_sounds_.back(), state_.tick - stub->start))
 				++counts_.startedLate;
-			}
 			if (Followed(real_sounds_.back())) real_.Follow(real_sounds_.back(), true);
 		}
 		counts_.started += static_cast<unsigned>(start_.size());
