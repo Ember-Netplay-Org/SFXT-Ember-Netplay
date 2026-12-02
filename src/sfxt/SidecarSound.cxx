@@ -12,6 +12,7 @@
 #include <cstring>
 #include <optional>
 #include <unordered_map>
+#include <vector>
 
 #include "Hitch.hxx"
 #include "OnlineBuild.hxx"
@@ -251,6 +252,30 @@ net::SoundStubs g_sounds(g_gameSounds);
 std::array<net::SoundStubState, 128> g_stubRing;
 
 namespace {
+// SFXT_SOUND_LOG, a battle the sidecar does not step (offline): how long the game's own sounds play, the baseline the
+// netplay lines ("real ... stopped playing after N frames") are read against.
+struct NativeSound {
+	net::SoundArgs args;
+	DWORD handle;
+	int since;
+};
+std::vector<NativeSound> g_nativeSounds;
+int g_nativeFrames;
+} // namespace
+
+void AuditNativeSounds() {
+	++g_nativeFrames;
+	const auto ended = std::remove_if(g_nativeSounds.begin(), g_nativeSounds.end(), [](const NativeSound& sound) {
+		const BYTE* player = SoundPlayer(sound.args.actor, sound.handle);
+		if (player && *reinterpret_cast<const int*>(player + kPlayerCue) != -1) return false;
+		Log("sound: native %08lx (cat %d a %d b %d) stopped playing after %d frames of %lu ms", sound.handle, sound.args.category, sound.args.a,
+		    sound.args.b, g_nativeFrames - sound.since, static_cast<unsigned long>(CueLengthMs(sound.args.a, sound.args.b)));
+		return true;
+	});
+	g_nativeSounds.erase(ended, g_nativeSounds.end());
+}
+
+namespace {
 DWORD __fastcall SoundPlayHook(void* actor, void* /*edx*/, int category, int a, int b, int cue, int e) {
 	const net::SoundArgs args{actor, category, a, b, cue, e};
 	if (!g_sounds.Stubbing()) {
@@ -260,6 +285,7 @@ DWORD __fastcall SoundPlayHook(void* actor, void* /*edx*/, int category, int a, 
 		}
 		const DWORD handle = g_soundPlay(actor, category, a, b, cue, e);
 		LogSoundPlay("real", args, handle);
+		if (g_soundLog && handle && !SoundNetplayOpen()) g_nativeSounds.push_back({args, handle, g_nativeFrames});
 		return handle;
 	}
 	if (*reinterpret_cast<int*>(static_cast<BYTE*>(actor) + 0x1F8) || category < 0 || category >= static_cast<int>(kSoundCategories))
@@ -338,6 +364,8 @@ void __fastcall SoundStopCategoriesHook(int first, void* edx, void* actor, int l
 
 void __fastcall SoundActorDtorHook(void* actor, void* /*edx*/) {
 	g_sounds.ActorGone(actor);
+	g_nativeSounds.erase(std::remove_if(g_nativeSounds.begin(), g_nativeSounds.end(), [&](const NativeSound& sound) { return sound.args.actor == actor; }),
+	                     g_nativeSounds.end());
 	for (net::SoundStubState& saved : g_stubRing) net::SoundStubs::Forget(saved.playing, actor);
 	g_soundActorDtor(actor);
 }

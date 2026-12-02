@@ -3573,7 +3573,17 @@ int Update(void* systemPtr) {
 			g_hud = nullptr;
 			g_hudSaved.reset();
 		}
-		return GameUpdate(systemPtr);
+		// SFXT_SOUND_LOG with SFXT_BOT: the sound baseline, an offline battle the game runs alone with the bot on both pads.
+		static const bool soundBots = g_soundLog && getenv("SFXT_BOT") != nullptr;
+		if (soundBots) {
+			const bool running = RoundRunning(System(systemPtr));
+			g_ggpoPads = {running ? BotPads(0) : 0, running ? BotPads(1) : 0, 0, 0};
+			g_ggpoInject = true;
+		}
+		const int result = GameUpdate(systemPtr);
+		g_ggpoInject = false;
+		if (g_soundLog) AuditNativeSounds();
+		return result;
 	}
 	System system(systemPtr);
 	const bool forced = TakeForcedBattle();
