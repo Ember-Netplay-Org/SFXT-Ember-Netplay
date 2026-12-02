@@ -27,6 +27,8 @@ struct FakeActor final : SoundBackend {
 		return static_cast<uint32_t>(args.category) | ++serial << 16;
 	}
 	void Stop(void*, uint32_t handle) override { stops.push_back(handle); }
+	std::vector<uint32_t> late; // StartLate's frames, one per call
+	void StartLate(const Sound&, uint32_t frames) override { late.push_back(frames); }
 	void Follow(const Sound& real, bool started) override {
 		follows.push_back({real, started, stubs && stubs->Stubbing()});
 		if (stoppingCallback && real.callback.fn == stoppingCallback) Stop(real.args.actor, real.handle);
@@ -75,6 +77,31 @@ void OutsideAFrameEveryPlayIsReal() {
 	sounds.Sync();
 	CHECK_EQ(actor.plays.size(), size_t{1});
 	CHECK(actor.stops.empty());
+}
+
+// A sound a rollback's replay brought up frames after its own starts that far into its cue; one synced right after its
+// frame, and a delayed one still inside its delay, start from the beginning.
+void ASoundFoundLateStartsThatFarIn() {
+	FakeActor actor;
+	SoundStubs sounds(actor);
+	const SoundArgs delayed{kActor, 5, 6, 1, 0, 1}; // a delay of 1: the Actor starts it 2 frames on
+	auto frame = [&](const SoundArgs* play) {
+		const SoundStubs::Frame scope(sounds);
+		sounds.BeginFrame();
+		if (play) sounds.Play(*play, 4, 0, false);
+	};
+	frame(&kHit);
+	sounds.Sync();
+	CHECK(actor.late.empty()); // on its frame
+	// A replay of three frames, synced once after them: the first frame's sounds are two frames late.
+	frame(&kVoice);
+	frame(&delayed);
+	frame(nullptr);
+	sounds.Sync();
+	CHECK_EQ(actor.plays.size(), size_t{3});
+	CHECK_EQ(actor.late.size(), size_t{1}); // the voice; the delayed one's delay is not over
+	CHECK_EQ(actor.late[0], 2u);
+	CHECK_EQ(sounds.Tally().startedLate, 1u);
 }
 
 void StubsOnlyWhileAFrameIsOpen() {
@@ -826,6 +853,7 @@ void ARollbackAcrossAChainEndRunsTheChainAgain() {
 int main() {
 	OutsideAFrameEveryPlayIsReal();
 	StubsOnlyWhileAFrameIsOpen();
+	ASoundFoundLateStartsThatFarIn();
 	ANestedFrameKeepsTheOuterOneOn();
 	AReplayOutsideAFrameDropsThePlay();
 	ARollbackThatReplaysASoundKeepsIt();

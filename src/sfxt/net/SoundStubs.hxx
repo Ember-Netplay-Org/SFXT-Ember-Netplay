@@ -89,6 +89,7 @@ struct Sound {
 	SoundPosition position;
 	uint32_t end = 0;     // a stub's: the tick it ends on (0: never); a released real one's: its stub's, when it ended on it
 	bool chain = false;   // a stub's: its callback was the voice chain (cut to its tail), whose chain part runs at the end
+	uint32_t start = 0;   // a stub's: the tick of its Play
 };
 
 // What a rollback saves and restores with the frame.
@@ -110,6 +111,10 @@ struct SoundBackend {
 	virtual uint32_t LengthFrames(const SoundArgs& args) = 0;
 	// Inside a frame, for a voice chain's stub that ended in it: run the chain (the stub's callback object is the voice).
 	virtual void ChainEnded(const Sound& stub) = 0;
+	// Right after Sync's Play of a stub that a rollback brought up rames simulated frames after its own (the sim had
+	// not played it when its frame was first shown): the real sound starts that far into its cue, in time with the
+	// picture, instead of from its beginning that late.
+	virtual void StartLate(const Sound& /*real*/, uint32_t /*frames*/) {}
 
 protected:
 	~SoundBackend() = default;
@@ -154,7 +159,7 @@ public:
 	// What happened to the real sounds, for the battle's sound line (the sidecar logs and resets it).
 	struct Counts {
 		unsigned stubs = 0, pushedOut = 0, started = 0, stopped = 0, retaken = 0, maxStartsPerSync = 0, callbacks = 0,
-			 positions = 0, swapped = 0, categoryStops = 0, ended = 0, chained = 0, madeRoom = 0;
+			 positions = 0, swapped = 0, categoryStops = 0, ended = 0, chained = 0, madeRoom = 0, startedLate = 0;
 	};
 	const Counts& Tally() const { return counts_; }
 	void ClearTally() { counts_ = {}; }
@@ -204,7 +209,7 @@ public:
 		// The Actor's player starts a delayed sound (e frames) on its tick after them (C 0xB0F490), then it plays its length.
 		const uint32_t length = real_.LengthFrames(args);
 		const uint32_t end = length ? state_.tick + (args.e > 0 ? static_cast<uint32_t>(args.e) + 1 : 0) + length : 0;
-		state_.playing.push_back({args, frame, handle, 0, {}, {}, end, false});
+		state_.playing.push_back({args, frame, handle, 0, {}, {}, end, false, state_.tick});
 		return {handle, How::Stub};
 	}
 
@@ -367,6 +372,12 @@ public:
 			uint32_t handle = real_.Play(stub->args);
 			if (!handle) handle = PlayOverEnded(stub->args);
 			real_sounds_.push_back({stub->args, stub->frame, handle, stub->handle, stub->callback, stub->position});
+			// The delay of a delayed Play is the Actor's to count (in real frames, from now); only what is past it is late.
+			const uint32_t wait = stub->args.e > 0 ? static_cast<uint32_t>(stub->args.e) + 1 : 0;
+			if (handle && state_.tick > stub->start + wait) {
+				real_.StartLate(real_sounds_.back(), state_.tick - stub->start - wait);
+				++counts_.startedLate;
+			}
 			if (Followed(real_sounds_.back())) real_.Follow(real_sounds_.back(), true);
 		}
 		counts_.started += static_cast<unsigned>(start_.size());

@@ -103,6 +103,34 @@ BYTE* SoundPlayer(void* actor, DWORD handle) {
 	return player && *reinterpret_cast<const WORD*>(player + kPlayerSerial) == (handle >> 16) ? player : nullptr;
 }
 
+// A sound's start time. The Actor's Play only queues the start; the game's sound phase (C 0x79F060, once a frame) runs it
+// (C 0x79DC90: CRI SetCueIndex and Start, the one Start call in the exe, C 0x79DD2C), and the start (C 0x5F1840) reads
+// the CRI player's start time in ms at its +0x48: the field criAtomExPlayer_SetStartTime sets, which the game itself
+// never writes (0 from the player's creation). The CRI player of an Actor's player P: P+0x10 is a shared_ptr to the
+// game's Sound::Player, whose first field is its implementation, whose first field is the CRI handle. Community Fix
+// v1.1 fc1d9604, by disassembly (2026-12-02). The value stays on the player, so once one was set every later Play of
+// ours sets its own (0 unless late).
+constexpr size_t kCriStartMs = 0x48;
+bool g_startTimesSet;
+unsigned g_startTimeMisses;
+void SetStartMs(void* actor, DWORD handle, int ms) {
+	if (!ms && !g_startTimesSet) return;
+	const BYTE* player = SoundPlayer(actor, handle);
+	BYTE* cri = nullptr;
+	if (player)
+		if (const BYTE* const* shared = *reinterpret_cast<const BYTE* const* const*>(player + kPlayerCri))
+			if (const BYTE* impl = *shared) cri = *reinterpret_cast<BYTE* const*>(impl);
+	if (!cri) {
+		++g_startTimeMisses;
+		return;
+	}
+	*reinterpret_cast<int*>(cri + kCriStartMs) = ms;
+	if (ms) g_startTimesSet = true;
+}
+// SFXT_SOUND_START_MS (a test's): every sound of an offline battle starts this far into its cue, the proof that the
+// start time works (with SFXT_SOUND_LOG=baseline the native lines show each sound that much shorter).
+int g_testStartMs;
+
 using VoiceEventFn = int(__stdcall*)(BYTE* component, int event, int flag);
 VoiceEventFn g_voiceEvent; // the voice event the chain calls
 
@@ -205,7 +233,15 @@ struct GameSounds final : net::SoundBackend {
 	uint32_t Play(const net::SoundArgs& s) override {
 		const DWORD handle = g_soundPlay(s.actor, s.category, s.a, s.b, s.cue, s.e);
 		LogSoundPlay("synced", s, handle);
+		if (handle) SetStartMs(s.actor, handle, 0);
 		return handle;
+	}
+	void StartLate(const net::Sound& real, uint32_t frames) override {
+		// Not past the cue's end (a sound that late has nothing left to play), and not one without a length (a loop).
+		const unsigned long ms = frames * 1000ul / 60, length = CueLengthMs(real.args.a, real.args.b);
+		if (ms >= length) return;
+		SetStartMs(real.args.actor, real.handle, static_cast<int>(ms));
+		if (g_soundLog) Log("sound: start %08lx %lu ms in (%u frames late)", static_cast<unsigned long>(real.handle), ms, frames);
 	}
 	void Stop(void* actor, uint32_t handle) override {
 		if (g_soundLog) Log("sound: stop synced actor %p handle %08lx", actor, static_cast<unsigned long>(handle));
@@ -315,6 +351,7 @@ DWORD __fastcall SoundPlayHook(void* actor, void* /*edx*/, int category, int a, 
 			}
 		const DWORD handle = g_soundPlay(actor, category, a, b, cue, e);
 		LogSoundPlay("real", args, handle);
+		if (handle) SetStartMs(actor, handle, netplay ? 0 : g_testStartMs);
 		if (netplay && handle && g_soundFight) g_outsideCalls[g_outsideCallsNext++ % g_outsideCalls.size()] = {args, handle, g_soundFrame};
 		if (g_soundLog && handle && !netplay) g_nativeSounds.push_back({args, handle, g_nativeFrames});
 		return handle;
@@ -410,9 +447,10 @@ void LogSoundTally(const char* when) {
 	if (n.stubs)
 		Log("sound: %s: %u stub plays (replays included), %u pushed out of a full category (played out), %u real starts (at most %u "
 		    "in one frame), %u real stops, %u taken back by a rollback; %u callbacks (%u voice chains cut to their tail), %u positions, "
-		    "%u category stops, %u ended on their length (%u voice chains run), %u sounds played over an ended one's tail",
+		    "%u category stops, %u ended on their length (%u voice chains run), %u sounds played over an ended one's tail, %u started late into their cue (%u without a CRI player)",
 		    when, n.stubs, n.pushedOut, n.started, n.maxStartsPerSync, n.stopped, n.retaken, n.callbacks, n.swapped, n.positions, n.categoryStops,
-		    n.ended, n.chained, n.madeRoom);
+		    n.ended, n.chained, n.madeRoom, n.startedLate, g_startTimeMisses);
+	g_startTimeMisses = 0;
 	g_sounds.ClearTally();
 }
 } // namespace
@@ -519,6 +557,7 @@ bool PatchVoiceHumanTest(uintptr_t at) {
 
 // The Actor's sound calls, inside the sidecar's Detours transaction (the BETA13 ones only on a build with the columns).
 void AttachSounds() {
+	if (const char* ms = getenv("SFXT_SOUND_START_MS")) g_testStartMs = atoi(ms);
 	g_soundPlay = reinterpret_cast<SoundPlayFn>(Rebase(g_build->soundPlay));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_soundPlay), reinterpret_cast<PVOID>(SoundPlayHook));
 	g_soundStop = reinterpret_cast<SoundHandleFn>(Rebase(g_build->soundStop));
