@@ -30,6 +30,9 @@ void ResetSounds();       // a new battle
 void SyncSounds();        // after a netplay frame and any rollback before it
 void EndNetplaySounds();  // the battle's netplay ended, the rest of it is local
 void SoundsRestored(int frame); // a rollback restored this frame: the outside calls made in it or after it are undone
-void AuditNativeSounds(); // SFXT_SOUND_LOG: after a frame the sidecar does not step
+void AuditNativeSounds();
+// Sidecar.cxx. SFXT_SOUND_HOLD=1: the newest frame whose inputs GGPO has from every player (a sound of a later frame
+// waits for it); INT_MAX when sounds are not held, or the session cannot tell (a spectator's).
+int HeldSoundFrame(); // SFXT_SOUND_LOG: after a frame the sidecar does not step
 
 } // namespace sfxt

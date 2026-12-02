@@ -526,7 +526,7 @@ void ResetSounds() {
 // After a netplay frame and any rollback before it: make the real sounds follow the stubs.
 void SyncSounds() {
 	const hitch::Timer timer(net::FramePart::Sound);
-	g_sounds.Sync();
+	g_sounds.Sync(g_soundFight ? HeldSoundFrame() : (std::numeric_limits<int>::max)());
 	if (g_soundLog) AuditSounds();
 }
 

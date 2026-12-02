@@ -56,6 +56,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <limits>
 #include <vector>
 
 namespace sfxt::net {
@@ -278,8 +279,10 @@ public:
 		return stubbing_ && stub != state_.playing.end() ? stub->args.cue : -1;
 	}
 
-	// After a netplay frame and any rollback before it: make the real sounds follow the stubs.
-	void Sync() {
+	// After a netplay frame and any rollback before it: make the real sounds follow the stubs. confirmed: the last frame
+	// no rollback can reach any more, when sounds are held for it: a stub of a later frame gets no real sound yet (a
+	// rollback may still take it back), and starts late into its cue once its frame is confirmed.
+	void Sync(int confirmed = (std::numeric_limits<int>::max)()) {
 		// A stop the sim made is for one instance: the real sound started for that stub (its handle). One already
 		// stopped (before a rollback replayed the same stop) matches nothing, rather than cutting a newer copy.
 		for (const Sound& stopped : stopped_) {
@@ -355,7 +358,7 @@ public:
 				++counts_.retaken;
 				continue;
 			}
-			start_.push_back(&stub);
+			if (stub.frame <= confirmed) start_.push_back(&stub);
 		}
 		size_t n = 0;
 		for (size_t i = 0; i < real_sounds_.size(); ++i) {

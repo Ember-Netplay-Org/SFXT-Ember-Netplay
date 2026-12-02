@@ -1686,6 +1686,12 @@ struct OnlineNet {
 
 bool SoundNetplayOpen() { return g_online.Open() || (g_netMode && g_ggpo && g_netBattle); }
 
+int HeldSoundFrame() {
+	static const bool hold = getenv("SFXT_SOUND_HOLD") != nullptr;
+	int frame = 0;
+	return hold && g_ggpo && GGPO_SUCCEEDED(ggpo_get_last_confirmed_frame(g_ggpo, &frame)) ? frame : INT_MAX;
+}
+
 namespace {
 int g_onlineEnded; // the newest online battle whose netplay ended: it does not begin again (a room left mid-battle)
 // The newest cancelled battle's notice for the HUD (net::CancelNotice), shown for a while after g_cancelAt.
