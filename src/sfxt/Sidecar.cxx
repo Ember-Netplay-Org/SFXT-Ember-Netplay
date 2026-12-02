@@ -47,6 +47,7 @@
 #include "Guests.hxx"
 #include "Hitch.hxx"
 #include "Instance.hxx"
+#include "OneGame.hxx"
 #include "NativeRoom.hxx"
 #include "NetSession.hxx"
 #include "Reports.hxx"
@@ -4760,6 +4761,9 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {
 	// probe thread sets it once B is published; xlive waits on it (bounded) before it reads SFXT_BRIDGE_PORT, so it can
 	// never dial 17000 while the probe is still resolving a different base. Not closed: it lives for the process.
 	g_portReady = CreateEventW(nullptr, TRUE /*manual-reset*/, FALSE, instance::kPortReadyEventName);
+	// One game per player (OneGame.hxx): the game keeps the claim its start made, so it outlives the launcher. No DLL is
+	// loaded by it either.
+	if (wchar_t several[2]; !GetEnvironmentVariableW(L"SFXT_INSTANCE", several, 2)) xlive::HoldOneGame(); // unset or empty
 	// Reports and the expiry check start a process and threads: not under the loader lock, so from a thread of their
 	// own (it runs once DllMain has returned). Not from the battle step: menus never run it.
 	CloseHandle(CreateThread(nullptr, 0, [](void*) -> DWORD {
