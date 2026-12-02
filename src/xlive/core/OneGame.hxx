@@ -26,10 +26,11 @@ constexpr const wchar_t* kOneGameMutex = L"Local\\SfxtEmberOneGame";
 inline bool SeveralGamesMeant(const wchar_t* instanceEnv) { return instanceEnv && *instanceEnv; }
 
 // True when this process is the one that starts the game: it created the mutex, which it keeps until it ends (never
-// closed). False when another start has it. A mutex that cannot be made at all refuses nobody.
+// closed). False when another start has it, also one this process may not open (a start run elevated, or by another
+// user: access denied means the mutex exists). A mutex that cannot be made for any other reason refuses nobody.
 inline bool ClaimOneGame(const wchar_t* name = kOneGameMutex) {
 	const HANDLE mutex = CreateMutexW(nullptr, FALSE, name);
-	if (!mutex) return true;
+	if (!mutex) return GetLastError() != ERROR_ACCESS_DENIED;
 	if (GetLastError() != ERROR_ALREADY_EXISTS) return true;
 	CloseHandle(mutex);
 	return false;
