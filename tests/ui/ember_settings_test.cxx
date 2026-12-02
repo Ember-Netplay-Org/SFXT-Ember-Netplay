@@ -193,6 +193,26 @@ void BadFilesGiveTheDefaults() {
 	CHECK(partial.saved.preferences.roomColumn == defaults.preferences.roomColumn);
 }
 
+// What DllMain reads before the game starts (Sidecar.cxx): the saved Faster display, else on; never moves a file aside.
+void FasterDisplayAtBoot() {
+	CHECK(st::ReadFasterDisplay(Folder("faster-missing")));
+	st::Saved off;
+	off.preferences.fasterDisplay = false;
+	const fs::path saved = Folder("faster-off");
+	std::string error;
+	CHECK(st::Save(saved, off, error));
+	CHECK(!st::ReadFasterDisplay(saved));
+	off.preferences.fasterDisplay = true;
+	CHECK(st::Save(saved, off, error));
+	CHECK(st::ReadFasterDisplay(saved));
+	for (const auto& [name, text] : {std::pair{"faster-bad", "{"}, std::pair{"faster-newer", R"({"version": 2, "player": {"fasterDisplay": false}})"}}) {
+		const fs::path dir = Folder(name);
+		Write(dir / st::kFileName, text);
+		CHECK(st::ReadFasterDisplay(dir));
+		CHECK(fs::exists(dir / st::kFileName) && !fs::exists(dir / st::kBadFileName));
+	}
+}
+
 void WriterKeepsTheNewest() {
 	const fs::path dir = Folder("writer") / "data";
 	{
@@ -352,6 +372,7 @@ void NoSaveYet() {
 int main() {
 	SavedReadsBack();
 	BadFilesGiveTheDefaults();
+	FasterDisplayAtBoot();
 	WriterKeepsTheNewest();
 	DelayChoices();
 	GlueCarriesTheSettings();
