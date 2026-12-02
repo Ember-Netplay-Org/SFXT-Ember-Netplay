@@ -329,7 +329,6 @@ private:
 		}
 	}
 
-	void CallAll(MementoSlot slot, DWORD id);
 
 	BYTE* system_;
 };

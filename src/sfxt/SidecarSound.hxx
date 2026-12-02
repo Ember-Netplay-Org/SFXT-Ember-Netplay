@@ -14,6 +14,7 @@ bool SoundNetplayOpen();    // Sidecar.cxx: a netplay battle or an online sessio
 
 extern bool g_soundLog;                        // SFXT_SOUND_LOG
 extern int g_soundFrame, g_introSoundFrames;   // the frame number a stub records (NetSimUpdate sets it)
+extern bool g_soundFight;                      // g_soundFrame is a GGPO frame (else a count of the frames before FIGHT)
 extern net::SoundStubs g_sounds;
 extern std::array<net::SoundStubState, 128> g_stubRing; // the stubs' state saved with each GGPO frame
 using SoundFrame = net::SoundStubs::Frame;

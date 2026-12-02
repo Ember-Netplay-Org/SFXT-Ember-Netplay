@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <optional>
+#include <unordered_map>
 
 #include "Hitch.hxx"
 #include "OnlineBuild.hxx"
@@ -34,6 +35,7 @@ SoundActorDtorFn g_soundActorDtor;
 // The frame number a stub records (the log's): the GGPO frame once it steps, before the first FIGHT the netplay frames
 // run so far (no GGPO frame moves there; NetSimUpdate counts them).
 int g_soundFrame, g_introSoundFrames;
+bool g_soundFight;
 
 namespace {
 
@@ -77,7 +79,17 @@ bool g_soundLog;
 
 namespace {
 void LogSoundPlay(const char* how, const net::SoundArgs& s, DWORD handle) {
-	if (g_soundLog) Log("sound: play %s actor %p cat %d a %d b %d cue %d e %d -> %08lx", how, s.actor, s.category, s.a, s.b, s.cue, s.e, handle);
+	// The tag is the last simulated netplay frame: the play's own inside a frame, the one before it outside.
+	if (g_soundLog)
+		Log("sound: play %s actor %p cat %d a %d b %d cue %d e %d -> %08lx %s %d", how, s.actor, s.category, s.a, s.b, s.cue, s.e, handle,
+		    g_soundFight ? "frame" : "intro", g_soundFrame);
+}
+
+// SFXT_SOUND_LOG: by-handle calls with a real handle inside a simulated frame. Such a sound was started outside the
+// frames (an announcer call), so its answer is this machine's: a battle's line with none says no frame read one.
+unsigned g_realInFrame;
+void CountRealInFrame(DWORD handle) {
+	if (g_soundLog && handle && !net::IsStubHandle(handle) && g_sounds.Stubbing()) ++g_realInFrame;
 }
 
 // The Actor's player of a handle, as its lookups find it (category, index, serial), or null.
@@ -260,17 +272,21 @@ DWORD __fastcall SoundPlayHook(void* actor, void* /*edx*/, int category, int a, 
 
 int __fastcall SoundStopHook(void* actor, void* /*edx*/, DWORD handle) {
 	if (g_soundLog)
-		Log("sound: stop %s actor %p handle %08lx", !net::IsStubHandle(handle) ? "real" : g_sounds.Stubbing() ? "stub" : "stub-outside", actor, handle);
+		Log("sound: stop %s%s actor %p handle %08lx %s %d", !net::IsStubHandle(handle) ? "real" : "stub", g_sounds.Stubbing() ? "" : "-outside", actor,
+		    handle, g_soundFight ? "frame" : "intro", g_soundFrame);
+	CountRealInFrame(handle);
 	if (g_sounds.Stop(actor, handle)) return 0;
 	return g_soundStop(actor, handle);
 }
 
 int __fastcall SoundPlayingHook(void* actor, void* /*edx*/, DWORD handle) {
+	CountRealInFrame(handle);
 	if (const std::optional<int> stub = g_sounds.Playing(actor, handle)) return *stub;
 	return g_soundPlaying(actor, handle);
 }
 
 int __fastcall SoundCueHook(void* actor, void* /*edx*/, DWORD handle) {
+	CountRealInFrame(handle);
 	if (const std::optional<int> stub = g_sounds.Cue(actor, handle)) return *stub;
 	return g_soundCue(actor, handle);
 }
@@ -281,6 +297,7 @@ int __fastcall SoundCueHook(void* actor, void* /*edx*/, DWORD handle) {
 int __fastcall SoundSetCallbackHook(void* actor, void* /*edx*/, DWORD handle, GameFunctor functor) {
 	net::SoundCallback callback{};
 	if (functor.invoke == g_binderInvoke && functor.storage) callback = {functor.storage[0], functor.storage[1] + functor.storage[2]};
+	CountRealInFrame(handle);
 	if (!net::IsStubHandle(handle)) {
 		// F-snd-5: a real voice in a netplay battle with the chain would run 0x8AB680 in the tick, inside the sim, on
 		// this machine's audio timing. Not seen so far; logged once (whatever SFXT_SOUND_LOG) to learn whether it happens.
@@ -303,6 +320,7 @@ int __fastcall SoundSetCallbackHook(void* actor, void* /*edx*/, DWORD handle, Ga
 }
 
 int __fastcall SoundSetPositionHook(void* actor, void* /*edx*/, DWORD handle, const float* xyzw) {
+	CountRealInFrame(handle);
 	if (!net::IsStubHandle(handle)) return g_soundSetPosition(actor, handle, xyzw);
 	float position[4];
 	std::copy_n(xyzw, 4, position);
@@ -344,8 +362,56 @@ bool VoicesInSim() { return g_voiceHumanPatched && g_cueSheets; }
 
 bool VoicePatchFailed() { return g_cueSheets && !g_voiceHumanPatched; }
 
+namespace {
+// SFXT_SOUND_LOG: what each real sound did, one line when it starts to follow a stub (or another one, after a rollback)
+// and one when its player stops playing it, so a run's log says which of the final frames' sounds were heard, how late,
+// and which were heard without having happened.
+struct Heard {
+	uint32_t stub;
+	int stubFrame, since, startFrame; // since: the Sync it started in (held frames count); startFrame: the netplay frame
+	bool startFight, playing, seen;
+};
+std::unordered_map<uint32_t, Heard> g_heard; // by the real sound's handle
+int g_syncs;
+
+void AuditSounds() {
+	++g_syncs;
+	for (auto& entry : g_heard) entry.second.seen = false;
+	auto look = [](const net::Sound& real, const char* state) {
+		if (!real.handle) return;
+		const auto [at, fresh] = g_heard.try_emplace(real.handle, Heard{0, 0, g_syncs, g_soundFrame, g_soundFight, true, true});
+		Heard& heard = at->second;
+		heard.seen = true;
+		if (fresh || heard.stub != real.stub || heard.stubFrame != real.frame) {
+			Log("sound: real %08lx follows stub %08lx of frame %d (cat %d a %d b %d), started at %s %d", static_cast<unsigned long>(real.handle),
+			    static_cast<unsigned long>(real.stub), real.frame, real.args.category, real.args.a, real.args.b, heard.startFight ? "frame" : "intro",
+			    heard.startFrame);
+			heard.stub = real.stub;
+			heard.stubFrame = real.frame;
+		}
+		if (!heard.playing) return;
+		// The player's own end, a stop and a steal all leave the handle without its player (the serial is cleared or new).
+		const BYTE* player = SoundPlayer(real.args.actor, real.handle);
+		if (player && *reinterpret_cast<const int*>(player + kPlayerCue) != -1) return;
+		heard.playing = false;
+		Log("sound: real %08lx stopped playing after %d frames (%s)", static_cast<unsigned long>(real.handle), g_syncs - heard.since, state);
+	};
+	for (const net::Sound& real : g_sounds.RealSounds()) look(real, "followed");
+	for (const net::Sound& real : g_sounds.Released()) look(real, "playing out");
+	for (auto entry = g_heard.begin(); entry != g_heard.end();)
+		if (entry->second.seen) ++entry;
+		else {
+			if (entry->second.playing)
+				Log("sound: real %08lx let go after %d frames", static_cast<unsigned long>(entry->first), g_syncs - entry->second.since);
+			entry = g_heard.erase(entry);
+		}
+}
+} // namespace
+
 void ResetSounds() {
 	LogSoundTally("the last battle");
+	if (g_soundLog) Log("sound: battle");
+	g_heard.clear();
 	g_sounds.Reset();
 	g_stubRing.fill({});
 	g_introSoundFrames = 0;
@@ -356,12 +422,15 @@ void ResetSounds() {
 void SyncSounds() {
 	const hitch::Timer timer(net::FramePart::Sound);
 	g_sounds.Sync();
+	if (g_soundLog) AuditSounds();
 }
 
 // The battle's netplay ended, the rest of it is local: no SyncSounds comes any more, so the real sounds the stubs
 // started are stopped and the stubs forgotten (the sim's stub handles then read as ended sounds).
 void EndNetplaySounds() {
 	LogSoundTally("netplay ended");
+	if (g_soundLog) Log("sound: netplay over: %u by-handle calls with a real handle inside a frame", g_realInFrame);
+	g_realInFrame = 0;
 	g_sounds.EndNetplay();
 	g_stubRing.fill({});
 }

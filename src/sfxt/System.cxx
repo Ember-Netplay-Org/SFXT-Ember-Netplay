@@ -85,19 +85,42 @@ const char* ClassName(const void* object) {
 	return reinterpret_cast<const char*>(typeDescriptor + 8);
 }
 
-void System::CallAll(MementoSlot slot, DWORD id) {
-	MementoId mementoId{id, 0};
-	ForEachObject([&](void* object) {
-		reinterpret_cast<SlotFn>(Vftable(object)[slot])(object, &mementoId);
-	});
-}
-
 void System::RecordAll(DWORD id) {
-	CallAll(RecordSlot, id);
+	MementoId mementoId{id, 0};
+	ForEachObject([&](void* object) { reinterpret_cast<SlotFn>(Vftable(object)[RecordSlot])(object, &mementoId); });
 }
 
+namespace {
+// Battle::Sound::Detail::Actor, by its class name once and by its vftable after.
+bool IsSoundActor(const void* object) {
+	static uintptr_t soundActorVftable;
+	const auto vftable = reinterpret_cast<uintptr_t>(Vftable(object));
+	if (!soundActorVftable && strstr(ClassName(object), "?AVActor@Detail@Sound@Battle")) soundActorVftable = vftable;
+	return vftable == soundActorVftable;
+}
+} // namespace
+
+// Every object's restore but the sound Actor's. That one saves nothing (its record is a bare return) and its restore
+// (C 0x87C100, S 0x8812D0, the same code; disassembled 2026-12-01) stops every busy player of categories 1, 2 and 5..12
+// started after the frame in the id's second word (0 here: every one), for the game's own rollback, which plays them
+// again in its replay. Here the sounds of a simulated frame are stubs (net/SoundStubs.hxx) and a replay starts no real
+// sound, so that stop cut every real sound at each rollback and none came back (run 20261201-222723: 218 of 227 lost
+// their player in the frame after a restore). The restore writes only the real players (cue, serial, age and their CRI
+// player), which a simulated frame reads through a real handle alone: a sound started outside the frames. Its answer
+// was this machine's before too (it changed at this machine's own rollbacks); SFXT_SOUND_LOG counts such calls.
+// StressCheck (no stubs: a replay's plays are dropped) used to end the first pass's real sounds here as well; they now
+// play on, and a replayed frame that asks about one hears what the first pass heard.
 void System::RestoreAll(DWORD id) {
-	CallAll(RestoreSlot, id);
+	MementoId mementoId{id, 0};
+	bool soundActor = false;
+	ForEachObject([&](void* object) {
+		if (IsSoundActor(object)) soundActor = true;
+		else reinterpret_cast<SlotFn>(Vftable(object)[RestoreSlot])(object, &mementoId);
+	});
+	if (static bool logged; !soundActor && !logged) {
+		logged = true;
+		Log("sound: a restore met no sound Actor (logged once): if one exists under another name, rollbacks cut its sounds");
+	}
 }
 
 bool System::HasId(DWORD id) const {
