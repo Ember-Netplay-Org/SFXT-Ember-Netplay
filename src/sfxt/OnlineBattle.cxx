@@ -339,8 +339,11 @@ void AfterUpdate(void* system) {
 	LogLines(lines);
 	if (!b.haveResults) return;
 	ReadTeamResults(b.time, b.latest);
-	// The match's result is in once both teams count it as played; the outro still runs on this System.
-	if (b.latest.matchesPlayed[0] > b.start.matchesPlayed[0]) {
+	// The match's result is in once both teams count it as played; the outro still runs on this System. Under GGPO the
+	// count first moves in a predicted frame, some 12 frames before that frame is final: a rollback can still take the KO
+	// back (the last hit blocked by an input that came late), and the battle then goes on. Until no rollback can reach it
+	// the count is only read again each update, so the room hears the result of the frames every member agrees on.
+	if (b.latest.matchesPlayed[0] > b.start.matchesPlayed[0] && !(b.online && ResultCanRollBack(b.number))) {
 		Close(b, "match counted");
 		b.state = Battle::State::Done;
 		b.doneKey = after.key;

@@ -51,9 +51,14 @@ bool EndBattleNoContest(void* system);
 
 // The netplay's side of a GGPO battle's I10 lines: its start line once the plan is decided (before that the members'
 // roles are not known; a battle whose plan never opens a session logs it with what is known at its end), and the
-// figures its summary line takes (sent as they change: the summary is logged when the match is counted, which may be
-// before the netplay ends).
+// figures its summary line takes (sent as they change: the summary is logged with the battle's over line, once its
+// result is final or its session is gone).
 void LogGgpoStart(int number, int members, const std::vector<int>& machines, const std::vector<int>& spectators, int delay);
 void ReportGgpo(int number, const GgpoTotals& totals);
+// Sidecar.cxx: this online battle's frames still run under GGPO, so a rollback can still take back what the last frame
+// showed. False once the frame that decided its result is final (net::BattleTeardown's stop), or its session is gone
+// and the rest of the battle is local. Game thread, called with OnlineBattle's lock held: it takes no lock itself (the
+// sidecar's online lock is taken before that one elsewhere).
+bool ResultCanRollBack(int number);
 
 } // namespace sfxt::online
