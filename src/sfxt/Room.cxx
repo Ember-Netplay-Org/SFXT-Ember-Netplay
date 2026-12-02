@@ -172,7 +172,10 @@ const patch::DataNames& Names() {
 		wchar_t sidecar[MAX_PATH];
 		GetModuleFileNameW(self, sidecar, MAX_PATH);
 		if (wchar_t* slash = wcsrchr(sidecar, L'\\')) slash[1] = 0;
-		return patch::GameDataNames(std::wstring(sidecar) + L"patch\\manifest.json", patch::GameFolder());
+		patch::DataNames names = patch::GameDataNames(std::wstring(sidecar) + L"patch\\manifest.json", patch::GameFolder());
+		// The build line names the exe's code ("Community Fix v1.1" for every release of it); this one names the release.
+		if (!names.target.empty()) Log("sidecar: game data: %s", names.update.empty() ? names.target.c_str() : names.update.c_str());
+		return names;
 	}();
 	return names;
 }

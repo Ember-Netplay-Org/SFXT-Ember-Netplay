@@ -1692,6 +1692,12 @@ bool online::ResultCanRollBack(int number) {
 	return g_online.active && g_online.number == number && g_online.session.IsOpen() && !g_online.Finished();
 }
 
+int HeldSoundFrame() {
+	static const bool hold = getenv("SFXT_SOUND_HOLD") != nullptr;
+	int frame = 0;
+	return hold && g_ggpo && GGPO_SUCCEEDED(ggpo_get_last_confirmed_frame(g_ggpo, &frame)) ? frame : INT_MAX;
+}
+
 namespace {
 int g_onlineEnded; // the newest online battle whose netplay ended: it does not begin again (a room left mid-battle)
 // The newest cancelled battle's notice for the HUD (net::CancelNotice), shown for a while after g_cancelAt.
@@ -1919,6 +1925,7 @@ int NetSimUpdate(void* systemPtr) {
 	const unsigned outsideCsr = _mm_getcsr();
 	_mm_setcsr(kSimMxcsr);
 	int result;
+	g_soundFight = g_netFought;
 	g_soundFrame = g_netFought ? g_simFrame : ++g_introSoundFrames;
 	{
 		const SoundFrame sounds(g_sounds); // a simulated frame: its sounds are stubs, synced by the frame driver
@@ -2090,6 +2097,8 @@ void RestoreFrame(DWORD frame) {
 	system.RestoreRng(frame);
 	g_simRng = g_simRngRing[frame % g_simRngRing.size()];
 	g_sounds.Restore(g_stubRing[frame % g_stubRing.size()]);
+	SoundsRestored(static_cast<int>(frame));
+	if (g_soundLog) Log("sound: restore frame %lu", frame);
 	if (g_hud) {
 		std::copy_n(g_hudSaved[frame % g_hudRing.size()] ? g_hudRing[frame % g_hudRing.size()].begin() : g_hudBase.begin(), 4, HudCache());
 		g_hudDirty = true;
@@ -3577,7 +3586,18 @@ int Update(void* systemPtr) {
 			g_hud = nullptr;
 			g_hudSaved.reset();
 		}
-		return GameUpdate(systemPtr);
+		// SFXT_SOUND_LOG=baseline: the sound baseline, an offline battle the game runs alone with the bot on both pads.
+		static const bool soundBots = g_soundLog && !strcmp(getenv("SFXT_SOUND_LOG"), "baseline");
+		if (soundBots) {
+			System offline(systemPtr);
+			const bool running = RoundRunning(offline);
+			g_ggpoPads = {running ? BotPads(0) : 0, running ? BotPads(1) : 0, 0, 0};
+			g_ggpoInject = true;
+		}
+		const int result = GameUpdate(systemPtr);
+		g_ggpoInject = false;
+		if (g_soundLog) AuditNativeSounds();
+		return result;
 	}
 	System system(systemPtr);
 	const bool forced = TakeForcedBattle();
