@@ -205,6 +205,10 @@ const std::vector<std::string>& HiddenRows() {
 		// view), so a binding set there was never applied or saved. The button prompts row stays: it is saved. (Not "controls":
 		// that id is also Settings' Player panel.)
 		"controllers", "capture", "keyboard", "game-buttons",
+		// SF4 Ember's game options on the Player panel that SFxT's sidecar never reads, so a change there did nothing: its
+		// lag edits are USF4 code edits, borderless and background play are its window, and the game reads its own pads.
+		// Faster display stays: the sidecar reads it at the game's start (Instance.hxx DisableRenderingThread).
+		"background-play", "lower-input-lag", "lower-keyboard-lag", "borderless", "game-reads-pads",
 	};
 	return rows;
 }

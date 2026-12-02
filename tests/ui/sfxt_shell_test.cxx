@@ -503,6 +503,10 @@ void Rows() {
 	CHECK(Find(player, "name")->text && Find(player, "name")->textLimit == room::kMaxNameBytes && Find(player, "name")->enabled);
 	CHECK(!Find(SettingsRows(0, p, true), "name")->enabled);
 	CHECK(Find(player, "button-prompts") && Find(player, "speech") && Find(player, "controllers")->info);
+	// Faster display: SF4 Ember's row, on by default, saved like the others.
+	CHECK(p.fasterDisplay && Find(player, "faster-display") && Find(player, "faster-display")->enabled);
+	CHECK(AdjustSettings(p, "faster-display", -1) && !p.fasterDisplay);
+	CHECK(AdjustSettings(p, "faster-display", 1) && p.fasterDisplay);
 	CHECK(Ids(SettingsRows(1, p, false)) == (std::vector<std::string>{"delay", "auto-style", "room-public"}));
 	CHECK(Ids(SettingsRows(2, p, false)) == (std::vector<std::string>{"scale"}));
 	// The delay row: Auto, then 0 to the largest; Auto before the smallest.

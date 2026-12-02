@@ -71,6 +71,7 @@
 #include "RoomLink.hxx"
 #include "RoomOverlay.hxx"
 #include "ui/Cursor.hxx"
+#include "ui/EmberSettings.hxx"
 
 // imgui_impl_win32.h declares this only under #if 0; forward-declare at global scope.
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -4815,7 +4816,8 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {
 		return TRUE;
 	}
 	Log("sidecar: SFxT Ember %s, %s build", SFXT_EMBER_VERSION, g_build->name);
-	instance::DisableRenderingThread();
+	// Before the exe's entry point: the game reads its render-thread flag once, at its start (Instance.hxx).
+	instance::DisableRenderingThread(ember::settings::ReadFasterDisplay(instance::DataDir()));
 	if (const OnlineBuild* online = FindOnlineBuild(g_build->name)) {
 		instance::Apply(*online);
 		colours::Apply(*online); // before the exe's entry point builds the palette and the DLC colour map

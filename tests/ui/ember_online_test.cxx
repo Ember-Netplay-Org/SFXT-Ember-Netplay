@@ -250,6 +250,9 @@ void HostThenLeave() {
 	// BETA5: no controller rows whose bindings would be dropped; the prompts row (saved) stays.
 	CHECK(idle.Hides("capture") && idle.Hides("keyboard") && idle.Hides("game-buttons") && idle.Hides("controllers"));
 	CHECK(!idle.Hides("button-prompts") && !idle.Hides("controls"));
+	// SF4 Ember's game options SFxT never reads are hidden; Faster display, which the sidecar reads at boot, stays.
+	for (const char* id : {"background-play", "lower-input-lag", "lower-keyboard-lag", "borderless", "game-reads-pads"}) CHECK(idle.Hides(id));
+	CHECK(!idle.Hides("faster-display"));
 	ShellAction host = Command(np::CommandKind::HostRoom);
 	host.preferences.tableRules.format = E::SetFormat::Ft2;
 	auto fx = online.Carry(host, home);

@@ -86,8 +86,9 @@ bool PatchRenderingThreadCall(uint8_t* call) {
 	return true;
 }
 
-void DisableRenderingThread() {
+void DisableRenderingThread(bool fasterDisplay) {
 	if (const char* keep = getenv("SFXT_RENDER_THREAD"); keep && *keep == '1') return Log("sidecar: render thread left as the game's setting (SFXT_RENDER_THREAD=1)");
+	if (!fasterDisplay) return Log("sidecar: render thread left as the game's setting (Faster display off in Settings)");
 	const auto* image = reinterpret_cast<const uint8_t*>(GetModuleHandleW(nullptr));
 	const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(image + reinterpret_cast<const IMAGE_DOS_HEADER*>(image)->e_lfanew);
 	const auto* section = IMAGE_FIRST_SECTION(nt);
@@ -98,7 +99,7 @@ void DisableRenderingThread() {
 		if (at < 0) continue;
 		const char* name = reinterpret_cast<const char*>(text);
 		if (IsBadReadPtr(name, 21) || strcmp(name, "$Afx/RenderingThread")) return Log("sidecar: render thread: pattern found but the setting name differs, left alone");
-		Log(PatchRenderingThreadCall(const_cast<uint8_t*>(image + section[i].VirtualAddress + at)) ? "sidecar: render thread: forced off (player's file value kept)"
+		Log(PatchRenderingThreadCall(const_cast<uint8_t*>(image + section[i].VirtualAddress + at)) ? "sidecar: render thread: forced off (Faster display on; config.ini's value kept)"
 		                                                                                        : "sidecar: render thread: patch failed");
 		return;
 	}
