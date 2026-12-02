@@ -196,6 +196,7 @@ void BadFilesGiveTheDefaults() {
 // What DllMain reads before the game starts (Sidecar.cxx): the saved Faster display, else on; never moves a file aside.
 void FasterDisplayAtBoot() {
 	CHECK(st::ReadFasterDisplay(Folder("faster-missing")));
+	CHECK(st::ReadFasterDisplay(fs::path())); // no data dir
 	st::Saved off;
 	off.preferences.fasterDisplay = false;
 	const fs::path saved = Folder("faster-off");

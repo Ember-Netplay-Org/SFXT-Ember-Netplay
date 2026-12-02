@@ -4817,7 +4817,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {
 	}
 	Log("sidecar: SFxT Ember %s, %s build", SFXT_EMBER_VERSION, g_build->name);
 	// Before the exe's entry point: the game reads its render-thread flag once, at its start (Instance.hxx).
-	instance::DisableRenderingThread(instance::DataDir().empty() || ember::settings::ReadFasterDisplay(instance::DataDir()));
+	instance::DisableRenderingThread(ember::settings::ReadFasterDisplay(instance::DataDir()));
 	if (const OnlineBuild* online = FindOnlineBuild(g_build->name)) {
 		instance::Apply(*online);
 		colours::Apply(*online); // before the exe's entry point builds the palette and the DLC colour map
