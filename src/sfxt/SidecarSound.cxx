@@ -276,6 +276,30 @@ void AuditNativeSounds() {
 }
 
 namespace {
+// A netplay battle's sounds from outside the frames are the scene flow's announcer calls (round, FIGHT, K.O.), real ones.
+// A rollback across a KO puts the scene back to Fight, the replay reaches the KO again and the Finish scene calls "K.O."
+// a second time over the first (heard twice, some 0.1 s apart). A call is tagged with the last simulated frame; a
+// rollback to that frame or before it (SoundsRestored) has undone the scene switch that made it, so the same call again
+// while the first still plays is that one: its handle is the answer and nothing new starts. A call no rollback reached
+// is the game's own when it comes again (the result screen calls one cue twice in a frame). Calls before the first
+// FIGHT are not kept: no rollback runs there, and their tag is not a GGPO frame.
+struct OutsideCall {
+	net::SoundArgs args;
+	DWORD handle = 0;
+	int frame = 0;
+	bool rolledBack = false; // stays set: a second rollback across the same KO is answered the same way
+};
+std::array<OutsideCall, 4> g_outsideCalls;
+size_t g_outsideCallsNext;
+DWORD PlayingOutsideCall(const net::SoundArgs& args) {
+	for (const OutsideCall& call : g_outsideCalls) {
+		if (!call.handle || !call.rolledBack || !(call.args == args)) continue;
+		const BYTE* player = SoundPlayer(args.actor, call.handle);
+		if (player && *reinterpret_cast<const int*>(player + kPlayerCue) != -1) return call.handle;
+	}
+	return 0;
+}
+
 DWORD __fastcall SoundPlayHook(void* actor, void* /*edx*/, int category, int a, int b, int cue, int e) {
 	const net::SoundArgs args{actor, category, a, b, cue, e};
 	if (!g_sounds.Stubbing()) {
@@ -283,9 +307,16 @@ DWORD __fastcall SoundPlayHook(void* actor, void* /*edx*/, int category, int a, 
 			LogSoundPlay("dropped", args, 0);
 			return 0;
 		}
+		const bool netplay = SoundNetplayOpen();
+		if (netplay)
+			if (const DWORD again = PlayingOutsideCall(args)) {
+				LogSoundPlay("kept", args, again);
+				return again;
+			}
 		const DWORD handle = g_soundPlay(actor, category, a, b, cue, e);
 		LogSoundPlay("real", args, handle);
-		if (g_soundLog && handle && !SoundNetplayOpen()) g_nativeSounds.push_back({args, handle, g_nativeFrames});
+		if (netplay && handle && g_soundFight) g_outsideCalls[g_outsideCallsNext++ % g_outsideCalls.size()] = {args, handle, g_soundFrame};
+		if (g_soundLog && handle && !netplay) g_nativeSounds.push_back({args, handle, g_nativeFrames});
 		return handle;
 	}
 	if (*reinterpret_cast<int*>(static_cast<BYTE*>(actor) + 0x1F8) || category < 0 || category >= static_cast<int>(kSoundCategories))
@@ -364,6 +395,8 @@ void __fastcall SoundStopCategoriesHook(int first, void* edx, void* actor, int l
 
 void __fastcall SoundActorDtorHook(void* actor, void* /*edx*/) {
 	g_sounds.ActorGone(actor);
+	for (OutsideCall& call : g_outsideCalls)
+		if (call.args.actor == actor) call = {};
 	g_nativeSounds.erase(std::remove_if(g_nativeSounds.begin(), g_nativeSounds.end(), [&](const NativeSound& sound) { return sound.args.actor == actor; }),
 	                     g_nativeSounds.end());
 	for (net::SoundStubState& saved : g_stubRing) net::SoundStubs::Forget(saved.playing, actor);
@@ -377,9 +410,9 @@ void LogSoundTally(const char* when) {
 	if (n.stubs)
 		Log("sound: %s: %u stub plays (replays included), %u pushed out of a full category (played out), %u real starts (at most %u "
 		    "in one frame), %u real stops, %u taken back by a rollback; %u callbacks (%u voice chains cut to their tail), %u positions, "
-		    "%u category stops, %u ended on their length (%u voice chains run)",
+		    "%u category stops, %u ended on their length (%u voice chains run), %u sounds played over an ended one's tail",
 		    when, n.stubs, n.pushedOut, n.started, n.maxStartsPerSync, n.stopped, n.retaken, n.callbacks, n.swapped, n.positions, n.categoryStops,
-		    n.ended, n.chained);
+		    n.ended, n.chained, n.madeRoom);
 	g_sounds.ClearTally();
 }
 } // namespace
@@ -436,10 +469,16 @@ void AuditSounds() {
 }
 } // namespace
 
+void SoundsRestored(int frame) {
+	for (OutsideCall& call : g_outsideCalls)
+		if (call.handle && call.frame >= frame) call.rolledBack = true;
+}
+
 void ResetSounds() {
 	LogSoundTally("the last battle");
 	if (g_soundLog) Log("sound: battle");
 	g_heard.clear();
+	g_outsideCalls = {};
 	g_sounds.Reset();
 	g_stubRing.fill({});
 	g_introSoundFrames = 0;

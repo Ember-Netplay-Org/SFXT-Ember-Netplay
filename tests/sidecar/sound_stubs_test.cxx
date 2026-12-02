@@ -571,6 +571,111 @@ void AStubEndsOnItsEndFrame() {
 	CHECK(actor.chains.empty());  // no chain on it
 }
 
+// A real sound runs a few frames past its cue's length. Its stub has ended, so the sim lets the next line play, but the
+// Actor refuses it while the tail's priority is above its own: the tail makes room. A sound pushed out by the count
+// (its end not reached) is left alone.
+void AnEndedSoundsTailMakesRoomForTheNextLine() {
+	struct BusyActor final : SoundBackend {
+		std::vector<uint32_t> busy, stops; // the one player's sound, if any
+		uint32_t serial = 0, refused = 0;
+		uint32_t Play(const SoundArgs& args) override {
+			if (!busy.empty()) return ++refused, 0;
+			busy.push_back(static_cast<uint32_t>(args.category) | ++serial << 16);
+			return busy.back();
+		}
+		void Stop(void*, uint32_t handle) override {
+			stops.push_back(handle);
+			busy.erase(std::remove(busy.begin(), busy.end(), handle), busy.end());
+		}
+		void Follow(const Sound&, bool) override {}
+		uint32_t LengthFrames(const SoundArgs& args) override { return args.b == 1 ? 3 : 0; }
+		void ChainEnded(const Sound&) override {}
+	} actor;
+	SoundStubs sounds(actor);
+	// {actor, category, sheet, cue index, priority, delay}: loud has a length (cue index 1) and priority 1.
+	const SoundArgs loud{kActor, 11, 15, 1, 1, 0}, quiet{kActor, 11, 15, 2, 0, 0}, louder{kActor, 11, 15, 2, 1, 0};
+	{
+		const SoundStubs::Frame frame(sounds); // tick 1
+		sounds.BeginFrame();
+		sounds.Play(loud, 1, 1, false);
+	}
+	sounds.Sync();
+	const uint32_t tail = actor.busy.at(0);
+	for (int tick = 2; tick <= 4; ++tick) { // tick 4: the stub ended, its real sound still plays
+		const SoundStubs::Frame frame(sounds);
+		sounds.BeginFrame();
+		if (tick == 4) sounds.Play(quiet, 1, 4, false);
+	}
+	sounds.Sync();
+	CHECK_EQ(actor.refused, 1u);
+	CHECK_EQ(actor.stops.size(), size_t{1});
+	CHECK_EQ(actor.stops.at(0), tail);
+	CHECK_EQ(sounds.RealSounds().size(), size_t{1});
+	CHECK(sounds.RealSounds().at(0).handle != 0 && sounds.RealSounds().at(0).handle != tail);
+	CHECK(sounds.Released().empty());
+	CHECK_EQ(sounds.Tally().madeRoom, 1u);
+
+	// Pushed out by the count while it plays: the Actor's refusal stands.
+	{
+		const SoundStubs::Frame frame(sounds); // tick 5: quiet (no length) is pushed out by the next one
+		sounds.BeginFrame();
+		sounds.Play(quiet, 1, 5, false);
+	}
+	sounds.Sync();
+	CHECK_EQ(actor.refused, 2u);
+	CHECK_EQ(actor.stops.size(), size_t{1});
+	CHECK_EQ(sounds.RealSounds().at(0).handle, 0u);
+	CHECK_EQ(sounds.Released().size(), size_t{1});
+
+	// One that ended long ago has stopped by itself: it is not the sound in the way, and is not stopped again.
+	BusyActor late;
+	SoundStubs later(late);
+	for (int tick = 1; tick <= 40; ++tick) {
+		const SoundStubs::Frame frame(later);
+		later.BeginFrame();
+		if (tick == 1) later.Play(loud, 1, 1, false); // ends at tick 4
+		if (tick == 40) later.Play(quiet, 1, 40, false);
+		if (tick == 1 || tick == 4) {
+			later.Sync();
+		}
+	}
+	later.Sync();
+	CHECK_EQ(late.refused, 1u); // the fake's player is still busy: the refusal stands
+	CHECK(late.stops.empty());
+
+	// The window's edge: 29 ticks after the end it still makes room, 30 ticks after it no more.
+	for (const int at : {33, 34}) {
+		BusyActor edge;
+		SoundStubs edged(edge);
+		for (int tick = 1; tick <= at; ++tick) {
+			const SoundStubs::Frame frame(edged);
+			edged.BeginFrame();
+			if (tick == 1) edged.Play(loud, 1, 1, false); // ends at tick 4
+			if (tick == at) edged.Play(quiet, 1, at, false);
+			if (tick == 1 || tick == 4) edged.Sync();
+		}
+		edged.Sync();
+		CHECK_EQ(edge.stops.size(), size_t{at == 33 ? 1u : 0u});
+		CHECK_EQ(edged.Tally().madeRoom, at == 33 ? 1u : 0u);
+	}
+
+	// A tail the Actor would have stolen itself (its priority is not above the new one's) is not what refused the Play:
+	// it is left alone, and nothing counts as room made.
+	BusyActor same;
+	SoundStubs equal(same);
+	for (int tick = 1; tick <= 4; ++tick) {
+		const SoundStubs::Frame frame(equal);
+		equal.BeginFrame();
+		if (tick == 1) equal.Play(loud, 1, 1, false);
+		if (tick == 4) equal.Play(louder, 1, 4, false);
+		if (tick == 1) equal.Sync();
+	}
+	equal.Sync();
+	CHECK_EQ(same.refused, 1u);
+	CHECK(same.stops.empty());
+	CHECK_EQ(equal.Tally().madeRoom, 0u);
+}
+
 // A delayed Play (e frames) starts after them, then plays its length.
 void ADelayedStubEndsAfterItsDelay() {
 	FakeActor actor;
@@ -738,6 +843,7 @@ int main() {
 	TwoPlaysOfOneSoundAreTwoSoundsEvenInOneFrame();
 	ARoundStartStopsTheStubsOfItsCategories();
 	AStubEndsOnItsEndFrame();
+	AnEndedSoundsTailMakesRoomForTheNextLine();
 	ADelayedStubEndsAfterItsDelay();
 	TheEndIsSavedAndRestoredWithTheFrame();
 	AnUnknownOrLoopingLengthNeverEnds();

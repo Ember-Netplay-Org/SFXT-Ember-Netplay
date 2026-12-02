@@ -29,6 +29,7 @@ void AttachSounds();      // inside the sidecar's Detours transaction
 void ResetSounds();       // a new battle
 void SyncSounds();        // after a netplay frame and any rollback before it
 void EndNetplaySounds();  // the battle's netplay ended, the rest of it is local
+void SoundsRestored(int frame); // a rollback restored this frame: the outside calls made in it or after it are undone
 void AuditNativeSounds(); // SFXT_SOUND_LOG: after a frame the sidecar does not step
 
 } // namespace sfxt

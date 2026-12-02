@@ -2085,6 +2085,7 @@ void RestoreFrame(DWORD frame) {
 	system.RestoreRng(frame);
 	g_simRng = g_simRngRing[frame % g_simRngRing.size()];
 	g_sounds.Restore(g_stubRing[frame % g_stubRing.size()]);
+	SoundsRestored(static_cast<int>(frame));
 	if (g_soundLog) Log("sound: restore frame %lu", frame);
 	if (g_hud) {
 		std::copy_n(g_hudSaved[frame % g_hudRing.size()] ? g_hudRing[frame % g_hudRing.size()].begin() : g_hudBase.begin(), 4, HudCache());
@@ -3573,10 +3574,11 @@ int Update(void* systemPtr) {
 			g_hud = nullptr;
 			g_hudSaved.reset();
 		}
-		// SFXT_SOUND_LOG with SFXT_BOT: the sound baseline, an offline battle the game runs alone with the bot on both pads.
-		static const bool soundBots = g_soundLog && getenv("SFXT_BOT") != nullptr;
+		// SFXT_SOUND_LOG=baseline: the sound baseline, an offline battle the game runs alone with the bot on both pads.
+		static const bool soundBots = g_soundLog && !strcmp(getenv("SFXT_SOUND_LOG"), "baseline");
 		if (soundBots) {
-			const bool running = RoundRunning(System(systemPtr));
+			System offline(systemPtr);
+			const bool running = RoundRunning(offline);
 			g_ggpoPads = {running ? BotPads(0) : 0, running ? BotPads(1) : 0, 0, 0};
 			g_ggpoInject = true;
 		}
