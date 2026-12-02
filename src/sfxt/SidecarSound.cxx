@@ -108,7 +108,7 @@ BYTE* SoundPlayer(void* actor, DWORD handle) {
 // the CRI player's start time in ms at its +0x48: the field criAtomExPlayer_SetStartTime sets, which the game itself
 // never writes (0 from the player's creation). The CRI player of an Actor's player P: P+0x10 is a shared_ptr to the
 // game's Sound::Player, whose first field is its implementation, whose first field is the CRI handle. Community Fix
-// v1.1 fc1d9604, by disassembly (2026-12-02). The value stays on the player, so once one was set every later Play of
+// v1.1 fc1d9604, by disassembly (2026-12-02); run on the Complete PC Fix v1.2 (13d70093, the same code but for two bytes). The value stays on the player, so once one was set every later Play of
 // ours sets its own (0 unless late).
 constexpr size_t kCriStartMs = 0x48;
 bool g_startTimesSet;
