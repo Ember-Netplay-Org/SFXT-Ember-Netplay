@@ -49,6 +49,7 @@ namespace crash = xlive::crash;
 constexpr const char* kDsn = "https://93f5a04189d041f0b712eb4ca52f9b72@bugsink.fraccie.be/3";
 
 volatile LONG g_on;
+volatile LONG g_fatal; // Fatal has run: the first is the cause; what follows from it (abort after a pure call) is not reported
 std::mutex g_lock;            // the SDK's captures and what the before_send hook adds to them
 std::set<std::string> g_sent; // one report of each kind and text per run
 std::wstring g_dir;           // <data dir>\ (the logs, reports\ and the SDK's database)
@@ -232,6 +233,30 @@ sentry_value_t BeforeSend(sentry_value_t event, void*, void*) {
 	return event;
 }
 
+// on_crash: the SDK's handler has an unhandled exception of any kind (the sidecar's own crash line is for access
+// violations only). The log names it before crashpad's process takes over, so the next start's "last run crashed"
+// report says what the crash was even when no dump arrives. Not for a stack overflow: the line costs more stack than
+// such a thread may have left, and a second fault here would lose the dump (under Wine the overflow never comes here,
+// see WatchStackOverflow).
+sentry_value_t OnCrash(const sentry_ucontext_t* context, sentry_value_t event, void*) {
+	static LONG logged;
+	const EXCEPTION_RECORD* record = context ? context->exception_ptrs.ExceptionRecord : nullptr;
+	if (!record || record->ExceptionCode == EXCEPTION_STACK_OVERFLOW || InterlockedExchange(&logged, 1)) return event;
+	char path[MAX_PATH] = "?";
+	HMODULE module = nullptr;
+	if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+	                       static_cast<LPCWSTR>(record->ExceptionAddress), &module) && module) {
+		const DWORD n = GetModuleFileNameA(module, path, MAX_PATH);
+		if (!n || n >= MAX_PATH) strcpy_s(path, "?");
+	}
+	const char* slash = strrchr(path, '\\');
+	Log("crash: unhandled exception %08lx at %s+%lx, thread %lu; the crash reporter has it", record->ExceptionCode, slash ? slash + 1 : path,
+	    static_cast<unsigned long>(reinterpret_cast<uintptr_t>(record->ExceptionAddress) - reinterpret_cast<uintptr_t>(module)),
+	    GetCurrentThreadId());
+	FlushLog();
+	return event;
+}
+
 // This thread is inside Capture (g_lock held): a report raised meanwhile on it (operator new failing inside the SDK
 // or the hook, then std::terminate) is dropped instead of locking g_lock again.
 thread_local bool t_capturing;
@@ -310,6 +335,53 @@ bool SendWithDump(Report& r, DWORD code, EXCEPTION_POINTERS* exception = nullptr
 	const bool flushed = sentry_flush(5000) == 0;
 	if (dumped && flushed) DeleteFileW(path.c_str());
 	return sent;
+}
+
+// --- stack overflow under Wine ---
+// On Windows the SDK's handler takes a stack overflow like any crash. Under Wine it never got there (Proton,
+// 2026-12-01: the thread faulted again and again, the game stayed up at full load and nothing was reported). So under
+// Wine the overflow is handed to a thread that waits with a stack of its own: it writes the log line and the report
+// with the faulting thread's dump, and ends the process, reports on or off. The faulting thread only signals and
+// sleeps; it ends the process itself should the reporter not have (it may hold a lock the reporter needs).
+// The first overflow is taken, before any frame's own handler: code that recovers from one on purpose (none of ours
+// does) would lose that under Wine. Waiting for a second is not an option: nothing shows a repeat arrives here.
+constexpr DWORD kOverflowReportMs = 45000; // the dump, the upload and the log; then the process ends anyway
+HANDLE g_overflowSeen;
+EXCEPTION_POINTERS* g_overflow;
+DWORD g_overflowThread;
+
+DWORD WINAPI OverflowReporter(void*) {
+	WaitForSingleObject(g_overflowSeen, INFINITE);
+	char text[96];
+	sprintf_s(text, "a thread ran out of stack at %p (thread %lu)", g_overflow->ExceptionRecord->ExceptionAddress, g_overflowThread);
+	Fatal("stack overflow", text, EXCEPTION_STACK_OVERFLOW, g_overflow, g_overflowThread);
+	FlushLog();
+	TerminateProcess(GetCurrentProcess(), EXCEPTION_STACK_OVERFLOW);
+	return 0;
+}
+
+LONG CALLBACK OverflowHandler(EXCEPTION_POINTERS* info) {
+	if (info->ExceptionRecord->ExceptionCode != EXCEPTION_STACK_OVERFLOW) return EXCEPTION_CONTINUE_SEARCH;
+	static volatile LONG once;
+	if (!InterlockedExchange(&once, 1)) {
+		g_overflow = info;
+		g_overflowThread = GetCurrentThreadId();
+		SetEvent(g_overflowSeen);
+	}
+	Sleep(kOverflowReportMs); // the reporter ends the process
+	TerminateProcess(GetCurrentProcess(), EXCEPTION_STACK_OVERFLOW);
+	return EXCEPTION_CONTINUE_SEARCH;
+}
+
+void WatchStackOverflow() {
+	const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+	if (!ntdll || !GetProcAddress(ntdll, "wine_get_version")) return;
+	g_overflowSeen = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+	const HANDLE reporter = g_overflowSeen ? CreateThread(nullptr, 0, OverflowReporter, nullptr, 0, nullptr) : nullptr;
+	if (!reporter) return;
+	CloseHandle(reporter);
+	AddVectoredExceptionHandler(1, OverflowHandler);
+	Log("reports: Wine: a stack overflow is reported by a thread of its own");
 }
 
 void ApplyTag(const std::string& key, const std::string& value) {
@@ -529,6 +601,7 @@ void InstallHandlers() {
 	_set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT); // no dialog, no fast fail, should Abort return
 	_set_new_handler(NewHandler);
 	g_reserve = VirtualAlloc(nullptr, kReserveBytes, MEM_RESERVE, PAGE_NOACCESS);
+	WatchStackOverflow(); // after the sidecar's own vectored handler, so first in line
 }
 
 void AttachHooks() {
@@ -571,6 +644,7 @@ void Install(const char* release) {
 	sentry_options_set_database_pathw(options, (g_dir + L"sfxt-ember-reports").c_str());
 	sentry_options_set_auto_session_tracking(options, 0);
 	sentry_options_set_before_send(options, BeforeSend, nullptr);
+	sentry_options_set_on_crash(options, OnCrash, nullptr);
 	// A crash waits for its upload: crashpad's handler ends with the game, which could cut the upload short.
 	sentry_options_set_crashpad_wait_for_upload(options, 1);
 	if (const char* debug = getenv("SFXT_REPORTS_DEBUG"); debug && debug[0] == '1') sentry_options_set_debug(options, 1);
@@ -671,20 +745,19 @@ void Flush() {
 	if (g_on) sentry_flush(2000);
 }
 
-void Fatal(const char* kind, const std::string& text, unsigned long code, EXCEPTION_POINTERS* exception) {
-	static volatile LONG once; // the first is the cause; what follows from it (abort after a pure call) is not reported
-	if (InterlockedExchange(&once, 1)) return;
+void Fatal(const char* kind, const std::string& text, unsigned long code, EXCEPTION_POINTERS* exception, unsigned long threadId) {
+	if (InterlockedExchange(&g_fatal, 1)) return;
 	Log("crash: %s: %s", kind, text.c_str());
 	FlushLog();
 	ReleaseReserve();
 	Report r = Current(kind, text);
 	r.level = SENTRY_LEVEL_FATAL;
-	SendWithDump(r, code, exception);
+	SendWithDump(r, code, exception, nullptr, threadId);
 }
 
 void Hang(DWORD threadId, const CONTEXT& context, const std::string& at) {
 	const std::string text = "the game thread is stuck at " + at;
-	if (!g_on || !FirstTime("hang", text)) return;
+	if (!g_on || g_fatal || !FirstTime("hang", text)) return; // a crash being reported stalls the game thread too
 	static int dumps;
 	Report r = Current("hang", text);
 	r.level = SENTRY_LEVEL_ERROR;
