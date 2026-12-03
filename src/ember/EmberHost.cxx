@@ -1,6 +1,7 @@
 // Ember's runtime hosted in SFxT, and the shell side's composition (EmberHost.hxx).
 #include "ember/EmberHost.hxx"
 
+#include "ember/DevRoom.hxx"
 #include "ember/RoomBattle.hxx"
 #include "ember/SfxtGame.hxx"
 #include "ember/SfxtOverlay.hxx"
@@ -142,7 +143,10 @@ void Frame(IDirect3DDevice9* device)
 	if (s_layer.framePump) s_layer.framePump();
 	const HostState state = s_state;
 	if ((state == HostState::WaitingForMenu || state == HostState::WaitingForGameData) && sfxt::game::MainMenuInFront()) TryStart();
-	if (s_state == HostState::Running) ember::Tick(s_tick);
+	if (s_state == HostState::Running) {
+		ember::Tick(s_tick);
+		TickDevRoom();
+	}
 	overlay::Frame(device);
 }
 

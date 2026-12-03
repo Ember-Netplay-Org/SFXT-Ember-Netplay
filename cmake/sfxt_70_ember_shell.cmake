@@ -18,6 +18,7 @@ target_link_libraries(sfxt_ember_product PRIVATE sfxt_ember_headers)
 sf4e_embed_brand_mark(sfxt_ember_product "${SFXT_ROOT}/assets/brand/sfxt-ember-mark.rgba")
 
 add_library(sfxt_ember STATIC
+    "${SFXT_EMBER_DIR}/DevRoom.cxx"
     "${SFXT_EMBER_DIR}/EmberHost.cxx"
     "${SFXT_EMBER_DIR}/SfxtGame.cxx"
     "${SFXT_EMBER_DIR}/SfxtLinkSeams.cxx"
