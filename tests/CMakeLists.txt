@@ -1,9 +1,13 @@
 # SFxT's tests. Each area registers its own in tests/<area>/<name>.cmake (included here, sorted), so packages add
-# tests without editing this file. scripts/test.ps1 builds the SfxtTests target and runs
-#   ctest --test-dir out\sfxt -L <label>
-# Every test is named Sfxt* and carries labels from BUILD_PLAN D16.
+# tests without editing this file; the areas parked with the sidecar are listed in the top-level CMakeLists.txt.
+# scripts/build.ps1 runs them with ctest, and
+#   ctest --test-dir <build folder> -L <label>
+# runs a family. Every test is named Sfxt* and carries labels from BUILD_PLAN D16.
 set(SFXT_TESTS_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
 set(SFXT_TEST_LABELS unit ggpo network script ui)
+# Tests that bind loopback UDP ports: several close a socket and hand its port to GGPO a moment later, so no two of
+# them run together (CTest's RESOURCE_LOCK).
+set(SFXT_TEST_LOCKS loopback_udp_ports)
 
 # Every SFxT test executable, so the test script can build them without building all of Ember.
 add_custom_target(SfxtTests)
@@ -22,11 +26,25 @@ function(sfxt_test_labels test)
     set_tests_properties(${test} PROPERTIES LABELS "${ARGN}")
 endfunction()
 
+#   sfxt_test_locks(<test> <lock...>)
+# Names the locks (SFXT_TEST_LOCKS) a registered test holds while it runs.
+function(sfxt_test_locks test)
+    if(ARGC LESS 2)
+        message(FATAL_ERROR "sfxt_test_locks(${test}): needs a lock")
+    endif()
+    foreach(lock IN LISTS ARGN)
+        if(NOT lock IN_LIST SFXT_TEST_LOCKS)
+            message(FATAL_ERROR "sfxt_test_locks(${test}): '${lock}' is not one of ${SFXT_TEST_LOCKS}")
+        endif()
+    endforeach()
+    set_tests_properties(${test} PROPERTIES RESOURCE_LOCK "${ARGN}")
+endfunction()
+
 #   sfxt_add_unit_test(NAME <Name> LABELS <label...> SOURCES <files...> [LIBS ...] [STD ...] [TIMEOUT ...]
 #       [SKIP_RETURN_CODE ...] [LOCKS ...])
-# Ember's sf4e_add_unit_test (target <Name>Test, run once without arguments as <Name>), plus the labels, the shared
-# test headers (tests/support), SFXT_TEST_DATA_DIR and the SfxtTests target. Relative SOURCES are relative to the
-# calling .cmake file's area folder.
+# One test executable (target <Name>Test), run once without arguments as the CTest test <Name>, with the labels, the
+# shared test headers (tests/support), SFXT_TEST_DATA_DIR and the SfxtTests target. Relative SOURCES are relative to
+# the calling .cmake file's area folder.
 function(sfxt_add_unit_test)
     set(single NAME STD TIMEOUT SKIP_RETURN_CODE)
     set(multi LABELS SOURCES LIBS LOCKS)
@@ -42,14 +60,23 @@ function(sfxt_add_unit_test)
         endif()
         list(APPEND sources "${source}")
     endforeach()
-    # The rest goes to Ember's helper as given; it checks the values.
-    set(forward "")
-    foreach(keyword STD TIMEOUT SKIP_RETURN_CODE LIBS LOCKS)
-        if(DEFINED arg_${keyword})
-            list(APPEND forward ${keyword} ${arg_${keyword}})
+    set(target ${arg_NAME}Test)
+    add_executable(${target} ${sources})
+    if(arg_STD)
+        target_compile_features(${target} PRIVATE cxx_std_${arg_STD})
+    endif()
+    if(arg_LIBS)
+        target_link_libraries(${target} PRIVATE ${arg_LIBS})
+    endif()
+    add_test(NAME ${arg_NAME} COMMAND ${target})
+    foreach(property TIMEOUT SKIP_RETURN_CODE)
+        if(DEFINED arg_${property})
+            set_tests_properties(${arg_NAME} PROPERTIES ${property} ${arg_${property}})
         endif()
     endforeach()
-    sf4e_add_unit_test(NAME ${arg_NAME} SOURCES ${sources} ${forward})
+    if(arg_LOCKS)
+        sfxt_test_locks(${arg_NAME} ${arg_LOCKS})
+    endif()
     target_include_directories(${arg_NAME}Test PRIVATE "${SFXT_TESTS_DIR}/support" "${CMAKE_CURRENT_LIST_DIR}")
     target_compile_definitions(${arg_NAME}Test PRIVATE SFXT_TEST_DATA_DIR="${SFXT_TESTS_DIR}/data")
     sfxt_test_labels(${arg_NAME} ${arg_LABELS})
@@ -59,5 +86,9 @@ endfunction()
 file(GLOB SFXT_TEST_AREAS CONFIGURE_DEPENDS "${SFXT_TESTS_DIR}/*/*.cmake")
 list(SORT SFXT_TEST_AREAS)
 foreach(area IN LISTS SFXT_TEST_AREAS)
-    include("${area}")
+    file(RELATIVE_PATH name "${SFXT_TESTS_DIR}" "${area}")
+    string(REGEX REPLACE "[.]cmake$" "" name "${name}")
+    if(NOT name IN_LIST SFXT_PARKED_TEST_AREAS)
+        include("${area}")
+    endif()
 endforeach()

@@ -1,4 +1,0 @@
-[submodule "ember"]
-	path = ember
-	url = https://github.com/FRaccie/SF4-Ember-Netplay.git
-	branch = sfxt-v2-ui

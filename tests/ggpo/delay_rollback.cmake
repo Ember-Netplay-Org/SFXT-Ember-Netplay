@@ -1,7 +1,7 @@
 # Ember's GGPO tests, built from Ember's sources against the GGPO SFxT links (the same overlay port): a cheap guard that
 # the fork behaves as Ember's (TEST_PLAN §2). Ember's own registration lives behind its BUILD_TESTING, which SFxT keeps
 # off, so they are registered here under SfxtGgpo* names with Ember's arguments, timeouts and pass markers.
-set(SFXT_EMBER_TESTS "${CMAKE_SOURCE_DIR}/src/tests")
+set(SFXT_EMBER_TESTS "${SFXT_EMBER_ROOT}/src/tests")
 
 # Rollback correctness under zero and unequal delays. The arguments are P1 delay, P2 delay, one-way ms, jitter ms, drop
 # every N, frames, input hold frames and the corrupt-restore control (Ember's cmake/sf4e_test_targets.cmake).
@@ -14,7 +14,7 @@ foreach(row IN ITEMS "ZeroZero;0 0 20 0 0 300 8" "ZeroOne;0 1 40 30 17 300 1" "F
     separate_arguments(args)
     add_test(NAME SfxtGgpoDelayRollback${name} COMMAND SfxtGgpoDelayRollbackTest ${args})
     set_tests_properties(SfxtGgpoDelayRollback${name} PROPERTIES TIMEOUT 50)
-    sf4e_test_locks(SfxtGgpoDelayRollback${name} loopback_udp_ports)
+    sfxt_test_locks(SfxtGgpoDelayRollback${name} loopback_udp_ports)
     sfxt_test_labels(SfxtGgpoDelayRollback${name} ggpo)
 endforeach()
 

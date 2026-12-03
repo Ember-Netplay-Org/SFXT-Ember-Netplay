@@ -10,6 +10,7 @@
       "name": "detours",
       "version>=": "4.0.1#7"
     },
+    "doctest",
     {
       "name": "ggpo",
       "version>=": "1.0.0#5"
@@ -39,9 +40,7 @@
         "wchar"
       ]
     },
-    "wil",
-    "zlib",
-    "sentry-native"
+    "zlib"
   ],
   "builtin-baseline": "fafcc0e93bfba303e5e48790def745d27e6d449b"
 }

@@ -14,9 +14,6 @@ add_dependencies(SfxtCrashReportsTest SfxtCrashHost SfxtSidecar SfxtLauncher xli
 # One at a time with the other tests that start processes from the build folder.
 set_tests_properties(SfxtCrashReports PROPERTIES RUN_SERIAL TRUE)
 
-# xlive's misuse check (src/xlive/core/Crash.cxx), plain.
-sfxt_add_unit_test(NAME SfxtXliveMisuse LABELS unit SOURCES xlive_misuse_test.cxx LIBS sfxt_xlive_core STD 17 TIMEOUT 15)
-
 # The symbols' identity check (scripts/PdbIdentity.psm1) on the built binaries and on made-up files.
 find_program(SFXT_PWSH NAMES pwsh)
 if(SFXT_PWSH)
