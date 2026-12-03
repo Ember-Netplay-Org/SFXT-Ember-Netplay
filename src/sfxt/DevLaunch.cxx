@@ -25,13 +25,14 @@ std::array<char, 4> Code(const char* text) {
 	return code;
 }
 
-// "RYU/1/1": costume and colour from 1, as the menus count them; Ember's launch counts from 0.
+// "RYU/1/1": costume and colour file from 1, as the game's request counts them; Ember's launch counts from 0. A fourth
+// number is the palette value painted on every cluster of the custom colour (file 2): "RYU/1/2/5".
 game::LaunchFighter Fighter(const char* item) {
 	char code[8] = {};
-	int costume = 1, colour = 1;
-	sscanf_s(item, "%7[^/]/%d/%d", code, static_cast<unsigned>(sizeof code), &costume, &colour);
+	int costume = 1, colour = 1, paint = 0;
+	sscanf_s(item, "%7[^/]/%d/%d/%d", code, static_cast<unsigned>(sizeof code), &costume, &colour, &paint);
 	if (guests::IsGuest(code)) costume = 1; // their only costume
-	return {Code(code), costume - 1, colour - 1};
+	return {Code(code), costume - 1, colour - 1, paint};
 }
 
 } // namespace

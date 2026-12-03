@@ -17,10 +17,9 @@ not yet verified. Code: `src/ember/SfxtPick.*` (the only codec),
 | `edition` | always 14 (the library default; SFxT has none) |
 | `size` | always 0 |
 
-Costumes and colours count from 0 in the pick. The game numbers both from 1
-(`Match.cxx` FillRequest: `field[1] = p.costume ? p.costume : 1`, same for the
-colour, and 0 means "keep the menu's"), so the code that fills the game's
-request adds 1. The library catalog wants costumes numbered from 0
+Costumes and colours count from 0 in the pick. The game numbers costumes and colour
+files from 1 (`Match.cxx` FillRequest, and 0 means "keep the menu's"), so the code that
+fills the game's request adds 1; a colour is a file and a paint (section "Colours"). The library catalog wants costumes numbered from 0
 (`GameCatalog::costumeCount`) and a default pick of all zeros, which is why the
 pick is zero-based.
 
@@ -51,6 +50,29 @@ or colour the first, a partner equal to the point the next fighter).
 - Gems and voice are filled by the game's own fallback in forced matches
   (`Match.cxx` FillRequest: "no gems, voice 0").
 
+## Colours: what the game draws (verified 2026-12-03, laptop, Rolento costume 3)
+
+The request's chara info (0xB0 bytes) has the colour at +8 and, at +0x28, a customisation block of **ten 32-bit
+palette ids (40 bytes), one per cluster of the costume**: `<CODE>_<costume>.color_cluster.lua` lists the clusters
+(Rolento: SKIN1, SKIN2, HAIR, CLOTH1, CLOTH2, PARTS1 to PARTS5); 127 of the 158 costume files list ten, the others 1 to 9, and
+the block is always ten ids (the rest are not read). The loader
+(IDA, exe `sub_8CB200` for a chara info, `sub_B0D440` for the block, `sub_B0C340` for the file) reads `<CODE>/<CODE>_<costume
+2 digits>_<colour 2 digits>.obj.emm`; the data has the colours 1 to 6 for every costume of the 50 regular fighters and the
+guests (checked by `extract_roster.py`).
+
+| Request colour | What the game draws (seen) |
+|---|---|
+| 1 | the costume's own colours (orange overalls for Rolento's costume 3) |
+| 2 | the custom colour: the ten block ids paint the clusters; an id of 0 is made 1 (teal), ids 2 to 64 draw as the palette says (2 black, 3 silver, 4 red, 5 blue, 8 red, 10 green, 12 and 36 console colours, 59 to 64 shaded or bright) |
+| 3 to 6 | custom slots: **all white** with an empty block (this was the defect: the old model sent colours 1 to 59 as the colour field, so most picks were files 3 to 6, or a file that does not exist) |
+| 7 and above | no file: the game stops with "Failed to load game" (seen for 7, 12 and 59) |
+
+So the DLC colour ids 4 to 59 are palette entries, not whole-fighter colours. A pick's colour index is therefore: 0 =
+colour 1 (own colours), 1 to 58 = colour 2 with the block set to palette id `index + 1` on all ten clusters
+(`roster::ColourFileOf`, `PaintOf`; `LaunchFighter::paint`). Nothing depends on the local save. Real custom colours
+(a different id per cluster) would have to travel with the pick: ten ids of one byte each (10 bytes) per fighter, 20
+for a team.
+
 ## Rule: no fighter twice on one team
 
 Source: `docs/design/online/BUILD_PLAN.md` I12 ("a 2v2 side never has one
@@ -61,12 +83,11 @@ mirror each other (not restricted here).
 
 ## Not verified
 
-1. **Colours.** const.lua holds no colour data. `kColours = 59` is the highest
-   colour id in the DLC colour table (40 exe rows plus the 16 `ConsoleColours.cxx`
-   adds, ids 4 to 59, `ADDRESSES.md` "COLOURS") plus the three free colours
-   1 to 3, for every fighter and costume alike. Whether each costume, and each
-   guest, offers all 59 is not verified; the pick space is one constant to
-   correct.
+1. **Colours of the other costumes' presets.** The game's colour files 3 to 6 (`<CODE>_<costume>_03..06.obj.emm`)
+   are not offered: a request that names one without a customisation block is drawn all white, and where their block
+   comes from (the player's save, most likely) is not read. Palette ids 60 to 65 draw (id 60 and 64 seen) but are in
+   no colour table, so they are not offered. What `ConsoleColours.cxx` fills is Community-build only; Ember has no
+   other build.
 2. **Gems.** The game's gem model (`GemControlComponent`, the Request's gem
    fields) is not mapped; the codec accepts only 0. Raising it means defining the
    gem set's size and a codec rule, then `ValidTeam`.

@@ -234,7 +234,7 @@ TEST_CASE("the other slot's fighter is a taken tile: Select swaps the two, each 
 {
 	PlayerPick pick = Team("RYU", "KEN");
 	pick.team.point.costume = 1;
-	pick.team.partner.colour = 9;
+	pick.team.partner.colour = 3;
 	const std::vector<sf4e::ui::MenuEntry> entries = BoardEntries(GameBoard(), pick, Slot::Point, {});
 	CHECK(EntryOf(entries, Card("KEN"))->hint == words::kSwap);
 	CHECK(EntryOf(entries, Card("KEN"))->detail == words::kSwaps);
@@ -243,7 +243,7 @@ TEST_CASE("the other slot's fighter is a taken tile: Select swaps the two, each 
 	CHECK(std::string(BadgeOf(Card("KEN"), pick)) == "PARTNER");
 	CHECK(BadgeOf(Card("GUL"), pick) == nullptr);
 	const PlayerPick swapped = WithFighter(pick, Slot::Point, Id("KEN"), {});
-	CHECK(swapped.team.point == picks::SfxtFighter{Id("KEN"), 0, 9});
+	CHECK(swapped.team.point == picks::SfxtFighter{Id("KEN"), 0, 3});
 	CHECK(swapped.team.partner == picks::SfxtFighter{Id("RYU"), 1, 0});
 	CHECK(WithFighter(pick, Slot::Partner, Id("RYU"), {}).team == swapped.team);
 }
@@ -426,16 +426,16 @@ TEST_CASE("the pick file keeps the team, Random, the stage and every fighter's l
 	StoredPicks stored;
 	stored.pick = Team("KAZ", "NIN");
 	stored.pick.team.point.costume = 2;
-	stored.pick.team.point.colour = 17;
+	stored.pick.team.point.colour = 3;
 	stored.pick.random = true;
 	stored.pick.stage = roster::StageChoice(roster::StageIdOf("JUR"), 1);
-	stored.looks = {{Id("KAZ"), {Id("KAZ"), 2, 17}}, {Id("GUL"), {Id("GUL"), 1, 30}}};
+	stored.looks = {{Id("KAZ"), {Id("KAZ"), 2, 3}}, {Id("GUL"), {Id("GUL"), 1, 4}}};
 	const std::string text = PickJson(stored);
 	CHECK(text.find("\"GUL\"") != std::string::npos);
 	const StoredPicks back = PickFromJson(text);
 	CHECK(back.pick == stored.pick);
 	CHECK(back.looks == stored.looks);
-	CHECK(LookIn(back.looks, Id("GUL")) == picks::SfxtFighter{Id("GUL"), 1, 30});
+	CHECK(LookIn(back.looks, Id("GUL")) == picks::SfxtFighter{Id("GUL"), 1, 4});
 	CHECK(LookIn(back.looks, Id("RYU")) == picks::SfxtFighter{Id("RYU"), 0, 0});
 	stored.pick.stage = catalog::kRandomStage;
 	CHECK(PickFromJson(PickJson(stored)).pick.stage == catalog::kRandomStage);

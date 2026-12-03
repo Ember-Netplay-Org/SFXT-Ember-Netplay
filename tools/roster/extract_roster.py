@@ -29,11 +29,15 @@ REPO = Path(__file__).resolve().parent.parent.parent
 JSON_OUT = REPO / "data" / "pick-space.json"
 INC_OUT = REPO / "src" / "ember" / "SfxtRosterData.inc"
 
-# Colour ids the game's picks can name, 1-based as the game numbers them: the
-# three free colours (1-3) and the DLC colour table's ids 4-59 (the 40 rows of
-# the exe plus the 16 that ConsoleColours.cxx adds). Not read from const.lua;
-# docs/design/EMBER_PICKS.md lists what is not verified.
+# The colours a pick offers: index 0 is the costume's own colours (colour file 1),
+# index 1 to 58 the custom colour (file 2) painted with palette id 2 to 59 (the two
+# free colours, the DLC colour table's ids 4-59: the 40 rows of the exe plus the
+# 16 that ConsoleColours.cxx adds). The game loads <CODE>_<costume>_<file>.obj.emm
+# for the request's colour file; check_colour_files checks the data has files 1
+# and 2 for every costume. Not read from const.lua; docs/design/EMBER_PICKS.md
+# has the evidence and what is not verified.
 COLOUR_COUNT = 59
+COLOUR_FILES = (1, 2)
 
 # The fighters the PC exe hides and the Complete PC Fix's data carries
 # (src/sfxt/Guests.hxx): their picks have one costume.
@@ -256,6 +260,17 @@ def pick_space(lua_bytes):
     }
 
 
+def check_colour_files(game_folder, fighters):
+    """Every costume of every fighter has the colour files a pick can name."""
+    chara = Path(game_folder) / "resource/CMN/battle/chara"
+    for f in fighters:
+        for costume in range(1, f["costumes"] + 1):
+            for colour in COLOUR_FILES:
+                name = f"{f['code']}_{costume:02d}_{colour:02d}.obj.emm"
+                if not (chara / f["code"] / name).is_file():
+                    raise LuaError(f"{chara / f['code'] / name} is missing: colour {colour} of {f['code']} costume {costume}")
+
+
 def to_json(space):
     return json.dumps(space, indent=1, sort_keys=True, ensure_ascii=True) + "\n"
 
@@ -302,6 +317,7 @@ def main(argv):
         raise SystemExit(f"{path} not found")
     try:
         space = pick_space(path.read_bytes())
+        check_colour_files(args[0], space["fighters"])
         check = "--check" in argv
         write_or_check(JSON_OUT, to_json(space), check)
         write_or_check(INC_OUT, to_inc(space), check)

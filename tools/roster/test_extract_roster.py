@@ -122,6 +122,20 @@ class PickSpaceTests(unittest.TestCase):
         self.assertIn('{"AAA", "Alpha", 3, false},', er.to_inc(first))
         self.assertIn('{"ONE", "First", 2, StageKind::Normal, true},', er.to_inc(first))
 
+    def test_the_data_must_have_every_colour_file_of_every_costume(self):
+        import tempfile
+        fighters = [{"code": "AAA", "costumes": 2}]
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root) / "resource/CMN/battle/chara/AAA"
+            folder.mkdir(parents=True)
+            for costume in (1, 2):
+                for colour in er.COLOUR_FILES:
+                    (folder / f"AAA_{costume:02d}_{colour:02d}.obj.emm").write_bytes(b"")
+            er.check_colour_files(root, fighters)
+            (folder / "AAA_02_02.obj.emm").unlink()
+            with self.assertRaises(er.LuaError):
+                er.check_colour_files(root, fighters)
+
 
 if __name__ == "__main__":
     unittest.main()

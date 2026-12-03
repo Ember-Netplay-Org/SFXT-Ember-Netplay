@@ -132,16 +132,16 @@ TEST_CASE("the default team is valid and maps to the default pick")
 TEST_CASE("the pick fields carry the team as the mapping table says")
 {
 	SfxtTeam team;
-	team.point = {7, 2, 40};
-	team.partner = {30, 1, 58};
+	team.point = {7, 2, 4};
+	team.partner = {30, 1, 3};
 	team.gems = kGemsOff;
 	const Pick pick = ToPick(team);
 	CHECK(pick.fighter == 7);
 	CHECK(pick.costume == 2);
-	CHECK(pick.color == 40);
+	CHECK(pick.color == 4);
 	CHECK(pick.ultra == 30);
 	CHECK(pick.personalAction == 1);
-	CHECK(pick.winQuote == 58);
+	CHECK(pick.winQuote == 3);
 	CHECK(pick.handicap == 0);
 }
 
@@ -219,7 +219,7 @@ TEST_CASE("fitting a team repairs each part and leaves a valid team alone")
 {
 	SfxtTeam team = Team(3, 8);
 	team.point.costume = 1;
-	team.point.colour = 20;
+	team.point.colour = 3;
 	CHECK(Fitted(team) == team);
 
 	SfxtTeam bad = Team(999, -4);
@@ -294,11 +294,11 @@ TEST_CASE("the library's default pick is not a team until it is fitted")
 TEST_CASE("a random team asks the source in a fixed order and is always valid")
 {
 	Script script;
-	// point id 4, costume 2, colour 30; the partner is the 4th of the other fighters (3), costume 1, colour 10.
-	script.answers = {4, 2, 30, 3, 1, 10};
+	// point id 4, costume 2, colour 3; the partner is the 4th of the other fighters (3), costume 1, colour 4.
+	script.answers = {4, 2, 3, 3, 1, 4};
 	const SfxtTeam team = RandomTeam(script.Source());
-	CHECK(team.point == SfxtFighter{4, 2, 30});
-	CHECK(team.partner == SfxtFighter{3, 1, 10});
+	CHECK(team.point == SfxtFighter{4, 2, 3});
+	CHECK(team.partner == SfxtFighter{3, 1, 4});
 	CHECK(team.gems == kGemsOff);
 	CHECK(script.bounds == std::vector<unsigned>{55, unsigned(roster::FighterAt(4)->costumes), unsigned(roster::kColours), 54,
 		unsigned(roster::FighterAt(3)->costumes), unsigned(roster::kColours)});
