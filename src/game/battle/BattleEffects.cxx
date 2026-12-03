@@ -91,9 +91,9 @@ void BattleEffects::InstallInto(HookSet& hooks, const BattleAddresses& a, const 
 	const auto& e = a.effects;
 	auto slot = [image](Vtable v, std::size_t index) { return reinterpret_cast<void**>(Resolve(v.va, image)) + index; };
 	auto detour = [](auto fn) { return reinterpret_cast<void*>(fn); };
-	hooks.AttachSlot(slot(e.container, kReclaimSlot), detour(&ReclaimShim), &reclaim_original_, "effects.containerReclaim",
+	hooks.AttachSlot(slot(a.objects.vfxContainer, kReclaimSlot), detour(&ReclaimShim), &reclaim_original_, "effects.containerReclaim",
 	                 Resolve(e.containerReclaim.va, image));
-	hooks.AttachSlot(slot(e.actor, kAliveSlot), detour(&AliveShim), &alive_original_, "effects.actorAlive",
+	hooks.AttachSlot(slot(a.objects.vfxActor, kAliveSlot), detour(&AliveShim), &alive_original_, "effects.actorAlive",
 	                 Resolve(e.actorAlive.va, image));
 	actorUpdate_ = Resolve(e.actorUpdate.va, image);
 	hooks.Attach(&actorUpdate_, detour(&ActorUpdateShim), "effects.actorUpdate", e.actorUpdate.prologue);

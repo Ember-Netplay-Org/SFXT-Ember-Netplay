@@ -7,6 +7,8 @@
 //   DATA(group, field, steam VA, community VA)                a global in the image's data section
 //   OFFSET(group, field, steam, community)                    a field offset inside an engine object, read in the
 //                                                             disassembly; no exe can check it (0: not verified there)
+//   RING(group, field, key offset)                            the memento ring of VTABLE row group.field's class (one
+//                                                             offset for both builds; see the RING rows)
 //
 // VAs are at the preferred base 0x400000. 0 = absent in that build. Sources are cited per group; where the design
 // document and the exe disagree the exe wins and the group says so.
@@ -43,9 +45,61 @@ VTABLE(objects, soundActor, 0xE39DCC, 0xE34D9C, ".?AVActor@Detail@Sound@Battle@S
 VTABLE(objects, decorActor, 0xE38C64, 0xE33C34, ".?AVActor@Detail@Decor@Battle@SFTK@XG@@")
 VTABLE(objects, decorFxActor, 0xE3BCBC, 0xE36C8C, ".?AVActor@Detail@DecorFx@Battle@SFTK@XG@@")
 
+// The recording classes the RING rows below need (package B3): the memento tables' vftables of every class whose slot 6
+// records into a ring of its own, named here so a RING row can name its class.
+VTABLE(objects, charaCoordinator, 0xE3401C, 0xE2EFEC, ".?AVCoordinator@Detail@Chara@Battle@SFTK@XG@@")
+VTABLE(objects, projectileCoordinator, 0xE38E98, 0xE33E68, ".?AVCoordinator@Detail@Projectile@Battle@SFTK@XG@@")
+VTABLE(objects, projectileManager, 0xE3944C, 0xE3441C, ".?AVManager@Detail@Projectile@Battle@SFTK@XG@@")
+VTABLE(objects, vfxActor, 0xE39F34, 0xE34F04, ".?AVActor@Impl@Vfx@Battle@SFTK@XG@@")
+VTABLE(objects, vfxContainer, 0xE3A3EC, 0xE353BC, ".?AVContainer@Impl@Vfx@Battle@SFTK@XG@@")
+VTABLE(objects, postEffectActor, 0xE3A948, 0xE35918, ".?AVPostEffectActor@Vfx@Battle@SFTK@XG@@")
+VTABLE(objects, teamActor, 0xE3BA6C, 0xE36A3C, ".?AVActor@Detail@Team@Battle@SFTK@XG@@")
+VTABLE(objects, aiActor, 0xE3C2E0, 0xE372B0, ".?AVActor@Detail@AI@Battle@SFTK@XG@@")
+VTABLE(objects, itemActor, 0xE3C0A4, 0xE37074, ".?AVItemActor@Battle@SFTK@XG@@")
+VTABLE(objects, itemBlrMask, 0xE3BDB4, 0xE36D84, ".?AVItemActor_BLR_Mask@Battle@SFTK@XG@@")
+VTABLE(objects, itemBlrClaw, 0xE3BE74, 0xE36E44, ".?AVItemActor_BLR_Claw@Battle@SFTK@XG@@")
+VTABLE(objects, itemCdyKnife, 0xE3BFCC, 0xE36F9C, ".?AVItemActor_CDY_Knife@Battle@SFTK@XG@@")
+
 // GameMementoKey: EMBER_ROLLBACK_CORE.md section 10 ([IDA], signatures of 24 and 16 bytes). Checks and audit only.
 CODE(mementoKey, findById, 0x47E2E0, 0x47E900, "55 8B EC 51 53 57 8B 7E 08 B9 01 00 00 00 3B F9 72 3C 8B 45 08 8B 50 04")
 CODE(mementoKey, initialize, 0x47E1E0, 0x47E800, "55 8B EC 83 E4 F8 83 EC 0C 53 8B 5D 08 56 57 8B F8 E8 ?? ?? FF FF 85 DB")
+// The input director's ring (package B3): Input::Director slot 6 hands the id to this record of its Detail::Director
+// (the 19th caller of Initialize), which skips mode 2 (+0x88 == 2) and keeps the key at +0x2012C (the signature's
+// 2C 01 02 00), always 50 deep. MementoStore reaches it through Input::Director +0x54.
+CODE(mementoKey, inputRecord, 0x828D70, 0x823B80, "55 8B EC 53 8B 5D 08 83 BB 88 00 00 00 02 74 61 83 BB 2C 01 02 00 00 56")
+
+// The memento rings (package B3; MementoStore.hxx, "THE RINGS, PER CLASS"):
+//
+//   RING(group, field, key offset)   the class whose vftable is row group.field records into the GameMementoKey at
+//                                    object + key offset. tools/check_addresses.py reads the class's slot 6 (through a
+//                                    one-jump thunk) in each exe: it must be the record template, `cmp dword ptr
+//                                    [ebx+key], 0; lea edi, [ebx+key]` at +0x32 with a call of mementoKey.initialize;
+//                                    and every call of Initialize in the exe must lie in one of these records or in
+//                                    inputRecord, so no class records into a ring this table does not list.
+//
+// Read in the Steam database (each class's vf6) and confirmed in both exe files by the tool; the offsets are the same in
+// both exes. The directors' are the ones package B2 read from their slot 4.
+RING(objects, timeDirector, 0x58)
+RING(objects, matchDirector, 0x1CC)
+RING(objects, rankDirector, 0x118)
+RING(objects, replayDirector, 0x68)
+RING(objects, trainingDirector, 0x1DC)
+RING(objects, viewDirector, 0x11C)
+RING(objects, blackOutDirector, 0x80)
+RING(objects, charaActor, 0x3704)
+RING(objects, charaCoordinator, 0xC0)
+RING(objects, projectileActor, 0x130)
+RING(objects, projectileCoordinator, 0x78)
+RING(objects, projectileManager, 0xB4)
+RING(objects, vfxActor, 0x70)
+RING(objects, vfxContainer, 0x8C0)
+RING(objects, postEffectActor, 0x58)
+RING(objects, teamActor, 0x64)
+RING(objects, aiActor, 0x21C)
+RING(objects, itemActor, 0x1A8)
+RING(objects, itemBlrMask, 0x1A8)
+RING(objects, itemBlrClaw, 0x1A8)
+RING(objects, itemCdyKnife, 0x1A8)
 
 // Battle Flow scene machine: exit and enter are kBuilds.
 CODE(flow, sceneExit, 0x832570, 0x82D380, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 14 53")
@@ -120,15 +174,13 @@ CODE(patches, suspendStateUpdate, 0x886F90, 0x881DC0, "55 8B EC 83 E4 F8 6A FF 6
 CODE(patches, matchSeed, 0x8B8270, 0x8B3090, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 18 53 56 57 A1")
 
 // Effects under rollback (EMBER_EFFECTS_ROLLBACK.md 6.2, 8.c, 8.d, 8.g, 9.4), moved here from the effects module's own
-// EffectBuild table (package C5): the XG::Eva::EmEffect manager object and its vftable; the Vfx container and object
-// vftables whose slots 14 (reclaim, the "VfxDelete" task) and 15 (alive getter) VfxReclaim hooks, with the functions
-// those slots hold; XG::SFTK::Actor::vf1, the update every actor shares (slot 1 of the container's and both decor
-// vftables), which PresentationActors detours; Lua_Effect_Create and DecorFx_EcbDeleter, the only paths that make or
-// free a stage effect, which the DecorFx guard watches.
+// EffectBuild table (package C5): the XG::Eva::EmEffect manager object and its vftable; the functions the Vfx container's
+// slot 14 (reclaim, the "VfxDelete" task) and a Vfx object's slot 15 (alive getter) hold, which VfxReclaim hooks in the
+// vftables objects.vfxContainer and objects.vfxActor; XG::SFTK::Actor::vf1, the update every actor shares (slot 1 of the
+// container's and both decor vftables), which PresentationActors detours; Lua_Effect_Create and DecorFx_EcbDeleter, the
+// only paths that make or free a stage effect, which the DecorFx guard watches.
 DATA(effects, manager, 0x11D0158, 0x11C9F58)
 VTABLE(effects, managerVtable, 0xE4CA24, 0xE47884, ".?AVEmEffect@Eva@XG@@")
-VTABLE(effects, container, 0xE3A3EC, 0xE353BC, ".?AVContainer@Impl@Vfx@Battle@SFTK@XG@@")
-VTABLE(effects, actor, 0xE39F34, 0xE34F04, ".?AVActor@Impl@Vfx@Battle@SFTK@XG@@")
 CODE(effects, containerReclaim, 0x87B720, 0x876550, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 20 53")
 CODE(effects, actorAlive, 0x49BE40, 0x49C650, "8B 41 5C 8B 00 C3")
 CODE(effects, actorUpdate, 0x4779C0, 0x478150, "55 8B EC 53 56 57 8B D9 8B 7B 3C 2B 7B 38 33 F6 C1 FF 03 85 FF 74 1D 8B")

@@ -1079,6 +1079,29 @@ public:
 - `FlowState(EngineCalls&)`, `Bind(s, slots) -> FlowBind`, `BeforeRestore -> FlowRestore` (NotSaved, NotAFightFrame,
   NoFightScene, SwitchFailed), `Restore -> bool` (false: a request string on the heap, never copied).
 
+**As built (B3), hashing.** Departures from the block above, each for a reason:
+
+- **The rings share one template** [IDA, both exes]: `GameMementoKey::Initialize` has exactly 19 callers per exe, 18 of
+  them the slot 6 of the classes that record into a ring of their own (`cmp [ebx+key], 0; lea edi, [ebx+key]` at +0x32,
+  `Initialize(key, this + 0x54, online ? 20 : 50)`, the item subclasses jumping to ItemActor's), the 19th the input
+  director's (key +0x2012C on its Detail::Director, 50 deep, nothing in mode 2). Only the key offset differs, the same in
+  both exes: 21 `RING(group, field, key)` rows in `BattleAddresses.inc`, which `tools/check_addresses.py` verifies in each
+  exe (the template, the key, and that every call of Initialize lies in a listed record). The buffer is
+  `capacity * (Size() + 12)` bytes (`GameMementoKey::bytes`), so an entry's size needs no game call. The components and
+  the other memento classes have no key: their owner's memento holds them.
+- `ForEachRecorded(s, key, f)` is a free function in `MementoStore.hxx`, `f(const RecordedEntry&)` with a status (Entry,
+  Stale, Unknown); it reads the entry just before the cursor (`GameMementoKey::JustRecorded`), never `FindById`. `RingOf`
+  serves it, `FindDirectorKeys` and the audit; B2's own director offset list is gone.
+- `HashMasks`: `ClassMasks(const BattleAddresses&)` (22 rows: every ring class, checked against both exes' rings by
+  `hash_masks_test`), `RegionMasks()` (the fighter tail's live words, the motion block's Action pointer and its 80 track
+  pointers), groups with a scope (Both, PeersOnly) and a reason. Offsets are memento offsets: FRaccie's lists were
+  `memento - 4`.
+- `GameplayHash(a).Hash(s, SavedState{key, extras.Image(slot), simStream}, HashScope)` replaces `HashRecorded`; it keeps
+  the classes it met without a mask or ring row (`Gaps()`, each once). The value is a 64-bit word hash (FNV-1a's step over
+  8-byte words plus an xor-shift), summed per class and folded in ring class order: no object address or map order
+  reaches it. game/ has its own `HashScope`; battle/ maps netplay's onto it. The pointer words inside mementos are
+  owed to `lab/CoverageAudit`'s discovery run (X6), which the first in-game lab session runs (`CoverageAudit.hxx`).
+
 **As built (C1, `BattleSound`).** Where the code departs from the signatures above, and why:
 
 - `InstallInto(hooks, a, extras, image = MainImage())` takes a `SoundExtraAddresses` (`game/battle/SoundExtraAddresses.hxx`)

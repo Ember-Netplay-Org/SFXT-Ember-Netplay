@@ -24,6 +24,13 @@ const MementoRingEntry* GameMementoKey::Newest(MementoId id) const {
 	return nullptr;
 }
 
+std::span<const std::uint8_t> GameMementoKey::JustRecorded(MementoId id) const {
+	if (!Initialised()) return {};
+	const MementoRingEntry& last = metadata[(next + capacity - 1) % capacity];
+	if (last.lo != id.lo || last.hi != id.hi) return {};
+	return {static_cast<const std::uint8_t*>(last.memento), MementoSize()};
+}
+
 BattleSystem::BattleSystem(void* system, const BattleAddresses& addresses, const void* image)
 	: system_(static_cast<std::uint8_t*>(system)), addresses_(&addresses), image_(image) {}
 
@@ -63,8 +70,12 @@ std::uint8_t* BattleSystem::Control() const {
 }
 
 std::uint8_t* BattleSystem::InputDetail() const {
-	const auto* director = static_cast<const std::uint8_t*>(Find(addresses_->input.director));
-	return director ? At<std::uint8_t*>(director, kInputDetail) : nullptr;
+	const void* director = Find(addresses_->input.director);
+	return director ? InputDetailOf(director) : nullptr;
+}
+
+std::uint8_t* BattleSystem::InputDetailOf(const void* inputDirector) {
+	return At<std::uint8_t*>(static_cast<const std::uint8_t*>(inputDirector), kInputDetail);
 }
 
 std::int32_t BattleSystem::SpawnClock() const {

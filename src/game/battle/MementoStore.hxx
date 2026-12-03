@@ -84,8 +84,18 @@ RingCheck CheckMementoRings(const BattleSystem& s);
 // Every director's ring still holds `key` (a read-only scan: no cursor moves). False after a round restart.
 bool MementosHold(const BattleSystem& s, FrameKey key);
 
-// The ring of every director that keeps one (its RingOf), the input director's Detail::Director's among them. A battle has
-// one director of each class.
+// The ring of every director that keeps one (its RingOf below), the input director's Detail::Director's among them. A
+// battle has one director of each class.
+struct DirectorKey {
+	const void* director; // the object the key is in
+	const GameMementoKey* key;
+};
+struct DirectorKeys {
+	std::array<DirectorKey, 8> items{};
+	std::size_t count = 0;
+	const DirectorKey* begin() const { return items.data(); }
+	const DirectorKey* end() const { return items.data() + count; }
+};
 DirectorKeys FindDirectorKeys(const BattleSystem& s);
 
 // THE RINGS, PER CLASS (package B3, from the code: the Steam database, and both exes through tools/check_addresses.py's

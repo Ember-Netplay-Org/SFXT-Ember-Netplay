@@ -24,11 +24,13 @@ template <std::size_t N> constexpr std::array<short, N / 3> Sig(const char (&tex
 #define VTABLE(group, field, steam, community, name)
 #define DATA(group, field, steam, community)
 #define OFFSET(group, field, steam, community)
+#define RING(group, field, key)
 #include "BattleAddresses.inc"
 #undef CODE
 #undef VTABLE
 #undef DATA
 #undef OFFSET
+#undef RING
 
 constexpr MementoEntry kSteamMementos[] = {
 #include "MementoTable.inc"
@@ -48,11 +50,13 @@ constexpr BattleAddresses Make(ExeBuild build) {
 #define VTABLE(group, field, s, c, name) a.group.field = Vtable{Pick(steam, s, c)};
 #define DATA(group, field, s, c) a.group.field = Global{Pick(steam, s, c)};
 #define OFFSET(group, field, s, c) a.group.field = Pick(steam, s, c);
+#define RING(group, field, key) a.rings.Add(a.group.field, key);
 #include "BattleAddresses.inc"
 #undef CODE
 #undef VTABLE
 #undef DATA
 #undef OFFSET
+#undef RING
 	a.objects.mementos = steam ? kSteamMementos : kCommunityMementos;
 	a.objects.mementoCount = steam ? std::size(kSteamMementos) : std::size(kCommunityMementos);
 	return a;
