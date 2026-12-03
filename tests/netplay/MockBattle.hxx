@@ -1,0 +1,153 @@
+#pragma once
+
+// A small deterministic two-fighter battle that implements BattleGame, so the
+// rollback session, the synctest and the checkpoints are tested without SFxT
+// (ported from SFV Ember's testbed/MockFighter).
+//
+// Its state is three regions, as the game's is many: "world" (the fight,
+// hashed), "flow" (the round flow's KO latch, hashed) and "presentation" (an
+// animation clock: saved and restored, never hashed). Like SFxT's battle it
+// has an intro and a break after each KO whose frames ignore the players'
+// inputs (InputsIgnored), and a round flow that reacts to a KO two frames late.
+//
+// Its bugs can be switched on, one per class of real problem a game's save
+// can have:
+//
+// * StateOutsideSave: a value the simulation reads and writes that no save
+//   holds (the sidecar's input director counters).
+// * ReadsNonInput: the simulation reads something that is neither state nor
+//   input (a per-process call count).
+// * UnmaskedPointer: a heap address kept in the state and hashed, so two
+//   processes hash differently while playing identically.
+// * FlowOutsideSave: the round flow is not saved (FlowState's E10), so a KO
+//   on guessed inputs stays latched after the rollback that undoes it.
+// * UnmaskedClock: a per-process clock kept in the state and hashed for peers:
+//   one process replays it exactly, so only peers see it differ.
+//
+// Failure injection drives the session's abort paths: a refused save, a
+// failed load, an abort from inside a frame (OnAdvance).
+
+#include "netplay/BattleGame.hxx"
+
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <vector>
+
+namespace sfxt::netplay::testbed {
+
+enum MockBug : unsigned {
+	kBugNone = 0,
+	kBugStateOutsideSave = 1u << 0,
+	kBugReadsNonInput = 1u << 1,
+	kBugUnmaskedPointer = 1u << 2,
+	kBugFlowOutsideSave = 1u << 3,
+	kBugUnmaskedClock = 1u << 4,
+};
+
+// The pad bits the mock reads.
+enum MockPad : std::uint16_t {
+	kBack = 1u << 0,    // away from the opponent
+	kForward = 1u << 1, // toward the opponent
+	kUp = 1u << 2,
+	kPunch = 1u << 3,
+};
+
+class MockBattle final : public BattleGame {
+public:
+	static constexpr int kIntroFrames = 45;      // a round's frames before its fight reads inputs
+	static constexpr int kKoBreakFrames = 90;    // from a KO to the next round's intro
+	static constexpr const char* kSaveRefused = "the mock refused a save";
+	static constexpr const char* kLoadFailed = "the mock could not restore a save";
+
+	explicit MockBattle(unsigned bugs = kBugNone);
+
+	// BattleGame
+	std::string_view BuildId() const override { return "mockbattle-1"; }
+	bool PrepareSlots(int slots, std::string* why) override;
+	bool Save(int slot, int frame) override;
+	bool Load(int slot) override;
+	void Advance(const FrameInputs& inputs, FramePass pass) override;
+	bool InputsIgnored() const override { return world_.frame < world_.fightFrom || world_.koAt >= 0; }
+	std::uint64_t HashSlot(int slot, HashScope scope) const override;
+	void AfterFrame() override { ++calls_.afterFrames; }
+	const char* StateFailure() const override { return stateFailure_; }
+	void KeepImage(int slot, int tag) override { kept_[tag] = slots_.at(static_cast<std::size_t>(slot)); }
+	std::string DescribeDifference(int tagA, int tagB) const override;
+
+	// From battle frame `frame` on, this copy's P1 loses a point of health a
+	// frame: a real desync, which only peers can see.
+	void DesyncFrom(int frame) { desyncFrom_ = frame; }
+	// The save of state frame `frame` is refused (StateFailure latches).
+	void RefuseSaveOf(int frame) { refuseSaveOf_ = frame; }
+	// The first restore once the live battle has passed `frame` fails.
+	void FailLoadAfter(int frame) { failLoadAfter_ = frame; }
+	// Called at the start of every Advance with the battle frame and the pass.
+	void OnAdvance(std::function<void(int frame, FramePass pass)> hook) { onAdvance_ = std::move(hook); }
+
+	struct Calls {
+		int saves = 0, loads = 0, advances = 0, resimulated = 0, afterFrames = 0;
+	};
+	const Calls& CallCount() const { return calls_; }
+	int Frame() const { return world_.frame; }
+	int Health(int player) const { return world_.fighters[player].health; }
+	int RoundsWon(int player) const { return world_.roundsWon[player]; }
+	// Frames that were handed pads while their inputs are ignored, or prompt
+	// bits at all: what GameInputs exists to prevent.
+	int InputViolations() const { return inputViolations_; }
+	// The live state's hash, as a save of it would hash.
+	std::uint64_t LiveHash(HashScope scope) const;
+
+private:
+	struct Fighter {
+		std::int32_t x, y, vx, vy;
+		std::int32_t health;
+		std::int32_t attackFrames;
+		std::int32_t hitstun;
+		std::int32_t facing;
+	};
+	struct World {
+		std::int32_t frame;
+		std::uint32_t rng;
+		Fighter fighters[kMaxMachines];
+		std::uint64_t owner;        // a heap address: differs between processes
+		std::int32_t roundTimer;
+		std::int32_t koAt;          // the battle frame of this round's KO, -1 before
+		std::int32_t clock;         // read once, at construction: differs between two copies
+		std::int32_t fightFrom;     // the first frame of this round that reads inputs
+		std::int32_t roundsWon[kMaxMachines];
+	};
+	static_assert(sizeof(World) == 104, "no padding in the world: every byte is hashed");
+	struct Presentation {
+		float animationClock; // advances with frames; restored, never hashed
+	};
+	// One save, or one kept image: every region.
+	struct Image {
+		World world{};
+		std::int32_t flowKoFrame = -1;
+		Presentation presentation{};
+	};
+
+	Image Capture() const;
+	std::uint64_t Hash(const Image& image, HashScope scope) const;
+	void Simulate(const FrameInputs& inputs);
+	void StartRound();
+
+	unsigned bugs_;
+	World world_{};
+	std::int32_t flowKoFrame_ = -1; // the round flow, outside the save with kBugFlowOutsideSave
+	Presentation presentation_{};
+	std::int32_t comboCounter_ = 0; // outside every save (kBugStateOutsideSave)
+	std::int32_t callsSinceStart_ = 0; // never state (kBugReadsNonInput)
+	std::unique_ptr<int> heapMarker_;
+	std::vector<Image> slots_;
+	std::map<int, Image> kept_;
+	Calls calls_;
+	int inputViolations_ = 0;
+	int desyncFrom_ = -1, refuseSaveOf_ = -1, failLoadAfter_ = -1;
+	std::function<void(int, FramePass)> onAdvance_;
+	const char* stateFailure_ = nullptr;
+};
+
+} // namespace sfxt::netplay::testbed

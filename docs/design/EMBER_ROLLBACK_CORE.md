@@ -766,6 +766,15 @@ public:
 };
 ```
 
+**As built (A1).** Where the code departs from the signatures above, and why:
+
+- `SfxtInput.hxx`: `kGgpoInputBytes = 8` names the room's input size beside the `static_assert` (this layer may not
+  include `session/`; `ember/RoomBattle.cxx` asserts the two equal). `GameInputs(synced, ignored)` is the one rule for
+  what a frame gives the game (prompt bits cleared always, pads too on an ignored frame), used by every pass.
+- `SavePool`: `Owns` became `Classify(buffer)` (`Held`, `Inert`, `Free`, `Foreign`) plus `Held(buffer)`, and `Release`
+  returns the kind, so a bad free is reported by what it was instead of a bool. The inert token is the pool's own
+  member, not a static. The bodies live in `SavePool.cxx` (the target's first compiled file).
+
 `RollbackSession` rules (SF4 `NETPLAY_INVARIANTS.md`, SFV `RollbackSession.hxx`): one `GgpoGateModel` (startup gate until
 `RUNNING`, prediction stall per frame, fatal latches, connection warnings never block); one `AbortLatch`, every callback
 body inside its scope, `DrainPendingAbort` after each GGPO call; callbacks become inert once fatal (save returns the
