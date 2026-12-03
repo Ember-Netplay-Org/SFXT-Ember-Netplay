@@ -48,16 +48,17 @@ struct PartSum {
 	std::uint64_t sum = 0;
 };
 // One entry's own hash, as an `e` line lists it.
+// Where a gap region lies: its owner's vftable (a VA at the preferred base; 0 for the System's control struct) and its
+// offset in the owner, listed as `@<vftable>+<offset>` (E9's scan finds seeds by value: this names whose they are).
+struct RegionOwner {
+	std::uintptr_t vtable = 0;
+	std::uint32_t offset = 0;
+};
 struct EntryHash {
 	const char* what;
 	std::uint32_t ordinal;
 	std::uint64_t hash;
-	// A gap region's owner: its object's vftable (a VA at the preferred base; 0 for the System's control struct) and the
-	// region's offset in it, listed as `@<vftable>+<offset>` (which object a region belongs to: E9's scan finds seeds by
-	// value). A memento entry leaves both 0 and lists none.
-	std::uintptr_t ownerVtable = 0;
-	std::uint32_t ownerOffset = 0;
-	bool region = false;
+	std::optional<RegionOwner> owner; // a gap region's; none for a memento entry
 };
 // What an `f` line says.
 struct FrameFacts {

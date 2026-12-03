@@ -55,7 +55,7 @@ std::string EntriesLine(int frame, char scope, std::span<const EntryHash> entrie
 		out += ' ';
 		AppendName(out, e.what);
 		Appendf(out, "#%u", e.ordinal);
-		if (e.region) Appendf(out, "@%X+%X", static_cast<unsigned>(e.ownerVtable), e.ownerOffset);
+		if (e.owner) Appendf(out, "@%X+%X", static_cast<unsigned>(e.owner->vtable), e.owner->offset);
 		Appendf(out, "=%016" PRIx64, e.hash);
 	}
 	out += '\n';
@@ -92,11 +92,10 @@ private:
 	void Region(const game::ExtraRegion& region, std::uint64_t hash, std::span<const std::uint8_t> bytes,
 	            std::span<const game::ByteRange> hashed) override {
 		Add(game::Describe(region.part), hash, false, bytes, hashed);
-		EntryHash& entry = entries.back();
-		entry.region = true;
+		RegionOwner& owner = entries.back().owner.emplace();
 		if (!region.owner) return;
-		entry.ownerVtable = region.ownerVtable - reinterpret_cast<std::uintptr_t>(game::MainImage()) + game::kPreferredBase;
-		entry.ownerOffset = static_cast<std::uint32_t>(region.at - static_cast<const std::uint8_t*>(region.owner));
+		owner.vtable = region.ownerVtable - reinterpret_cast<std::uintptr_t>(game::MainImage()) + game::kPreferredBase;
+		owner.offset = static_cast<std::uint32_t>(region.at - static_cast<const std::uint8_t*>(region.owner));
 	}
 	void Add(const char* what, std::uint64_t hash, bool stale, std::span<const std::uint8_t> bytes,
 	         std::span<const game::ByteRange> hashed) {
