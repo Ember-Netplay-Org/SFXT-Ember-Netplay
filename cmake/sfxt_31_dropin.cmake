@@ -1,7 +1,8 @@
 # DROPIN: SFTK.exe started by itself brings SFxT Ember up (src/xlive/dll/DropIn.hxx, docs/guides/PORTABLE.md). Ember's
 # xlive.dll gets the drop-in start (its DllMain arms it when ember.ini is beside it), and xlive.dll and the sidecar get a
-# version resource whose ProductVersion is SFXT_EMBER_VERSION: the drop-in start loads only a sidecar of its own
-# version, and scripts/portable/Install-DropIn.ps1 checks the pair the same way.
+# version resource whose ProductVersion is SFXT_EMBER_VERSION: the drop-in start loads only a sidecar of its own version,
+# and scripts/portable/Install-DropIn.ps1 checks the pair the same way. The sidecar's resource is in
+# sfxt_31_dropin_sidecar.cmake (parked, see CMakeLists.txt).
 
 # A VERSIONINFO for <target>, its numbers from SFXT_VERSION, its ProductVersion the whole SFXT_EMBER_VERSION.
 #   sfxt_version_resource(<target> <description> <file name> [PRODUCT <name>] [VERSION <version>])
