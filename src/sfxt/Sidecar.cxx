@@ -3051,7 +3051,7 @@ void StartRollbackLab() {
 		return;
 	}
 	const auto log = [](std::string_view line) { Log("%.*s", static_cast<int>(line.size()), line.data()); };
-	if (!lab::InstallSyncTestLab(*options, log, &TakeForcedBattle, instance::DataDir(), &why))
+	if (!lab::InstallSyncTestLab(*options, log, &TakeForcedBattle, &guests::ResetCaches, instance::DataDir(), &why))
 		Log("lab: not installed (%s): battles run the game's own update", why.c_str());
 }
 #else

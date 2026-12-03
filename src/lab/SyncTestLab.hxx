@@ -51,7 +51,7 @@ class SyncTestLab final : public game::BattleDriver {
 public:
 	// InstallSyncTestLab (lab/LabInstall.hxx): the lab, hooked, or null.
 	static SyncTestLab* Install(const LabOptions& options, netplay::LogSink log, TakeLabBattle takeLabBattle,
-	                            std::filesystem::path dataDir, std::string* why);
+	                            MatchStarted matchStarted, std::filesystem::path dataDir, std::string* why);
 
 	int Update(game::BattleUpdate& update) override;
 	void BattleGone(void* system) override;
@@ -59,7 +59,7 @@ public:
 private:
 	SyncTestLab(const LabOptions& options, netplay::LogSink log, TakeLabBattle takeLabBattle, std::filesystem::path dataDir,
 	            const game::BattleAddresses& addresses);
-	bool Hook(std::string* why);
+	bool Hook(MatchStarted matchStarted, std::string* why);
 	void Begin(void* system);
 	void End(const char* why);
 	void Summary() const;

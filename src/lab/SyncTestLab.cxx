@@ -74,7 +74,7 @@ constexpr auto kShotWait = std::chrono::seconds(8);
 } // namespace
 
 SyncTestLab* SyncTestLab::Install(const LabOptions& options, netplay::LogSink log, TakeLabBattle takeLabBattle,
-                                  std::filesystem::path dataDir, std::string* why) {
+                                  MatchStarted matchStarted, std::filesystem::path dataDir, std::string* why) {
 	const game::DetectResult build = game::Detect(game::MainImage());
 	if (const game::DetectError* error = std::get_if<game::DetectError>(&build)) {
 		*why = game::Describe(*error);
@@ -88,13 +88,13 @@ SyncTestLab* SyncTestLab::Install(const LabOptions& options, netplay::LogSink lo
 	netplay::Logf(log, "lab: %s exe", game::Name(std::get<game::ExeBuild>(build)));
 	NoErrorDialogs();
 	std::unique_ptr<SyncTestLab> lab(new SyncTestLab(options, std::move(log), takeLabBattle, std::move(dataDir), *addresses));
-	if (!lab->Hook(why)) return nullptr;
+	if (!lab->Hook(matchStarted, why)) return nullptr;
 	return lab.release();
 }
 
-bool InstallSyncTestLab(const LabOptions& options, netplay::LogSink log, TakeLabBattle takeLabBattle, std::filesystem::path dataDir,
-                        std::string* why) {
-	return SyncTestLab::Install(options, std::move(log), takeLabBattle, std::move(dataDir), why) != nullptr;
+bool InstallSyncTestLab(const LabOptions& options, netplay::LogSink log, TakeLabBattle takeLabBattle, MatchStarted matchStarted,
+                        std::filesystem::path dataDir, std::string* why) {
+	return SyncTestLab::Install(options, std::move(log), takeLabBattle, matchStarted, std::move(dataDir), why) != nullptr;
 }
 
 SyncTestLab::SyncTestLab(const LabOptions& options, netplay::LogSink log, TakeLabBattle takeLabBattle,
@@ -103,7 +103,7 @@ SyncTestLab::SyncTestLab(const LabOptions& options, netplay::LogSink log, TakeLa
 
 // The composition, in the order of EMBER_ROLLBACK_INGAME.md section 0: every hook collected, verified and committed in one
 // transaction, then the battle's objects over them.
-bool SyncTestLab::Hook(std::string* why) {
+bool SyncTestLab::Hook(MatchStarted matchStarted, std::string* why) {
 	const game::BattleAddresses& a = *addresses_;
 	game::InstallBattleDriver(hooks_, a);
 	pads_.InstallInto(hooks_, a);
@@ -111,6 +111,7 @@ bool SyncTestLab::Hook(std::string* why) {
 	hud_.InstallInto(hooks_, a);
 	effects_.InstallInto(hooks_, a);
 	const bool camera = patches_.InstallInto(hooks_, a);
+	patches_.SetMatchStarted(matchStarted);
 	const game::HookResult hooked = hooks_.Commit();
 	if (!hooked) {
 		*why = std::string("hooks not installed: ") + Describe(hooked.status) + " at " + hooked.hook + " (detours " +
