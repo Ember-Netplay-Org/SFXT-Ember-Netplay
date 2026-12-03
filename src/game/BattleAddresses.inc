@@ -24,12 +24,17 @@ CODE(input, readPads, 0x828520, 0x823330, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 0
 VTABLE(input, director, 0xE3EFEC, 0xE39FBC, ".?AVDirector@Input@Battle@SFTK@XG@@")
 VTABLE(input, detailDirector, 0xE3F034, 0xE3A004, ".?AVDirector@Detail@Input@Battle@SFTK@XG@@")
 
-// Object vftables: time director, chara actor in kBuilds; match director, replay director, projectile actor in the memento
-// tables and OnlineBuild (replayDirectorVftable); sound actor and decor actors from EMBER_EFFECTS_ROLLBACK.md 8.g and the
+// Object vftables: time director, chara actor in kBuilds; match, replay, rank, training, view and black-out directors and
+// the projectile actor in the memento tables (the four directors added by package B2 for the memento key checks) and
+// OnlineBuild (replayDirectorVftable); sound actor and decor actors from EMBER_EFFECTS_ROLLBACK.md 8.g and the
 // RTTI walk (the sidecar found them by class name). All by RTTI name in tools/check_addresses.py.
 VTABLE(objects, timeDirector, 0xE3F2C0, 0xE3A290, ".?AVDirector@Time@Battle@SFTK@XG@@")
 VTABLE(objects, matchDirector, 0xE3F494, 0xE3A464, ".?AVDirector@Match@Battle@SFTK@XG@@")
 VTABLE(objects, replayDirector, 0xE3F32C, 0xE3A2FC, ".?AVDirector@Replay@Battle@SFTK@XG@@")
+VTABLE(objects, rankDirector, 0xE3F398, 0xE3A368, ".?AVDirector@Rank@Battle@SFTK@XG@@")
+VTABLE(objects, trainingDirector, 0xE3F254, 0xE3A224, ".?AVDirector@Training@Battle@SFTK@XG@@")
+VTABLE(objects, viewDirector, 0xE3EF78, 0xE39F48, ".?AVDirector@View@Battle@SFTK@XG@@")
+VTABLE(objects, blackOutDirector, 0xE3EF0C, 0xE39EDC, ".?AVDirector@BlackOut@Battle@SFTK@XG@@")
 VTABLE(objects, charaActor, 0xE3512C, 0xE300FC, ".?AVActor@Detail@Chara@Battle@SFTK@XG@@")
 VTABLE(objects, projectileActor, 0xE3915C, 0xE3412C, ".?AVActor@Detail@Projectile@Battle@SFTK@XG@@")
 VTABLE(objects, soundActor, 0xE39DCC, 0xE34D9C, ".?AVActor@Detail@Sound@Battle@SFTK@XG@@")
@@ -40,9 +45,12 @@ VTABLE(objects, decorFxActor, 0xE3BCBC, 0xE36C8C, ".?AVActor@Detail@DecorFx@Batt
 CODE(mementoKey, findById, 0x47E2E0, 0x47E900, "55 8B EC 51 53 57 8B 7E 08 B9 01 00 00 00 3B F9 72 3C 8B 45 08 8B 50 04")
 CODE(mementoKey, initialize, 0x47E1E0, 0x47E800, "55 8B EC 83 E4 F8 83 EC 0C 53 8B 5D 08 56 57 8B F8 E8 ?? ?? FF FF 85 DB")
 
-// Battle Flow scene machine: kBuilds.
+// Battle Flow scene machine: exit and enter are kBuilds.
 CODE(flow, sceneExit, 0x832570, 0x82D380, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 14 53")
 CODE(flow, sceneEnter, 0x832390, 0x82D1A0, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 3C A1 ?? ?? ??")
+// The Fight scene's vftable (FlowState::InFight; the sidecar matched its RTTI name): IDA, the type descriptor's complete
+// object locator in both databases (package B2).
+VTABLE(flow, fightScene, 0xE3E4AC, 0xE3947C, ".?AVFight@Main@Flow@Battle@SFTK@XG@@")
 
 // Components: the fighter ActionComponent getter is in kBuilds. The voice component getter (a thunk) is OnlineBuild
 // (Community only): its bytes match six places in the Steam file, so Steam stays absent (0).

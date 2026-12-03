@@ -53,12 +53,13 @@ struct BattleAddresses {
 	struct { Code update, destructor; Vtable vtable; } system;     // destructor: the deleting one, vtable slot 20
 	struct { Code readPads; Vtable director, detailDirector; } input;
 	struct {
-		Vtable timeDirector, matchDirector, replayDirector, charaActor, projectileActor, soundActor, decorActor, decorFxActor;
+		Vtable timeDirector, matchDirector, replayDirector, rankDirector, trainingDirector, viewDirector, blackOutDirector;
+		Vtable charaActor, projectileActor, soundActor, decorActor, decorFxActor;
 		const MementoEntry* mementos = nullptr;
 		std::size_t mementoCount = 0;
 	} objects;
 	struct { Code findById, initialize; } mementoKey;              // checks and audit only, never called by netplay
-	struct { Code sceneExit, sceneEnter; } flow;
+	struct { Code sceneExit, sceneEnter; Vtable fightScene; } flow;
 	struct { Code actionComponent, voiceComponent; } components;
 	struct { Global emRandomSingleton, emEffectSeed; Vtable emRandom; } rng;
 	struct { Code frameEnd, wait; } limiter;
