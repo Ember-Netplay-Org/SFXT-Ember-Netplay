@@ -20,14 +20,12 @@ Player instructions: [docs/PLAYER_README.txt](docs/PLAYER_README.txt).
 |---|---|
 | `src/sfxt/` | Launcher and sidecar: GGPO rollback on the game's mementos, the forced Versus match, fast boot, the F9 developer pair and the lab |
 | `src/xlive/` | Ember's `xlive.dll`: all 114 GFWL ordinals answered offline (no network, no LIVE session) |
-| `rust/sfxt-bridge/` | The Iroh bridge of the native online flow (not built, not used by the sidecar) |
-| `server/sfxt-rooms/` | The public room list service of the native online flow (not used) |
 | `docs/design/SFXT_ONLINE.md` | The native online design, kept as the reverse-engineering record (plan: `docs/design/online/`) |
 | `docs/design/online/ROOM_CONNECT_UX.md` | The native online player journey (history) |
 | `src/ember/` | SFxT's adapter for the Ember library: the roster and the pick codec (`SfxtRoster`, `SfxtPick`) |
 | `cmake/`, `tests/` | The build's modules (`sfxt_<NN>_<name>.cmake`) and SFxT's tests, one `.cmake` per area; the one area the build PC cannot run is parked in `CMakeLists.txt` |
 | `installer/` | Inno Setup script |
-| `scripts/` | Build, package, release; `ci/` for the runner |
+| `scripts/` | Build, the drop-in installer, the Linux installer, the patch tools |
 
 ## Build
 
@@ -43,9 +41,8 @@ scripts\build.ps1 -EmberRoot C:\path\to\ember-library -Vcpkg C:\path\to\vcpkg   
 
 What builds: `SfxtSidecar.dll` (it needs `GGPO.dll` beside it), `xlive.dll` (and its core), `SfxtLauncher.exe`,
 `SfxtPatch.exe`, the SFxT adapter and the tests; the Linux install test is parked (it needs WSL). There is no Rust bridge
-in the build. `scripts/package.ps1`, `scripts/test.ps1` and the CI workflows still assume the old layout (the bridge,
-crashpad). The version is `SFXT_VERSION` in
-`CMakeLists.txt`; Ember's service for this product is `https://sfxt-bridge.embernetplay.link` (not deployed yet).
+in the build, and no packaging script or CI workflow: packaging will be rebuilt on the Ember library's launcher and updater.
+The version is `SFXT_VERSION` in `CMakeLists.txt`; Ember's service for this product is `https://sfxt-bridge.embernetplay.link` (not deployed yet).
 
 ## Portable / drop-in
 
@@ -54,15 +51,6 @@ Ember's `xlive.dll` replaces XLiveLessNess's in the game folder, an `ember.ini` 
 (`EmberDir=..\SFxT Ember`), and its `DllMain` points the exe's entry point at a stub that loads the sidecar before any
 game code (`src/xlive/dll/DropIn.hxx`). `Install-DropIn.ps1` (in the zip; `scripts/portable/`) checks the game exe, the
 release and the patch data, then sets it up or removes it. Guide: [docs/guides/PORTABLE.md](docs/guides/PORTABLE.md).
-
-## CI
-
-On the self-hosted Windows runner labelled `sfxt` (`scripts/ci/setup-runner.ps1`):
-
-- `ci.yml`: every push to `main` and `nightly` builds and packs.
-- `nightly.yml`: the `nightly` branch as `<version>-nightly.<date>.<commit>`, published as the prerelease `nightly` here
-  and in FRaccie/SFXT-Ember (secret `PUBLIC_RELEASES_TOKEN`, a token that can write only there).
-- `release.yml`: a tag `v<version>` drafts a release in FRaccie/SFXT-Ember.
 
 ## Credits
 
