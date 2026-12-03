@@ -12,6 +12,10 @@ src/game/MementoTable.inc or MementoTable.Community.inc. Each row says what to v
           locator at vftable - 4) has the row's name, and its first two slots point into code
   DATA    the global lies in a writable section
   memento the same as VTABLE, the RTTI name made from the table's class comment
+  RING    the class of VTABLE row group.field records into a GameMementoKey at the row's key offset: its slot 6 (or the
+          function a one-jump thunk there goes to) is the record template, `cmp dword ptr [ebx+key], 0` and
+          `lea edi, [ebx+key]` at +0x32 and a call of mementoKey.initialize in it. And every call of Initialize in the
+          exe is one of these records or mementoKey.inputRecord: no class records into a ring the table does not list.
 
 A row whose VA for the build is 0 is absent there and only counted. The exe must be unpacked (a packed exe's code is
 encrypted: the signatures fail). Exit code 0 when every present row passes, 1 otherwise. Standard library only.
@@ -27,6 +31,9 @@ SLOTS_IN_CODE = 2
 SRC_GAME = Path(__file__).resolve().parent.parent / "src" / "game"
 ROW = re.compile(r'^(CODE|VTABLE|DATA)\((\w+), (\w+), (0x[0-9A-Fa-f]+), (0x[0-9A-Fa-f]+)(?:, "([^"]*)")?\)\s*$')
 MEMENTO = re.compile(r'^\s*\{(0x[0-9A-Fa-f]+), 0x[0-9A-Fa-f]+\},\s*// (.+)$')
+RING = re.compile(r'^RING\((\w+), (\w+), (0x[0-9A-Fa-f]+)\)\s*$')
+RECORD_SLOT, RECORD_KEY_AT, RECORD_SPAN = 6, 0x32, 0x160
+THUNK = bytes.fromhex("55 8B EC 5D E9")  # push ebp; mov ebp, esp; pop ebp; jmp rel32
 
 
 class Image:
@@ -104,6 +111,65 @@ def check_data(image, va):
     return None if section is not None and section[5] & WRITE else "not in a writable section"
 
 
+def rel32_target(image, at):
+    """The target of the call or jmp rel32 whose opcode is at `at`."""
+    return at + 5 + struct.unpack("<i", image.read(at + 1, 4))[0]
+
+
+def record_of(image, vftable):
+    """A class's record: its vftable's slot 6, or where a one-jump thunk there goes."""
+    slot = image.dword(vftable + 4 * RECORD_SLOT)
+    if slot is None or not image.in_code(slot):
+        return None
+    return rel32_target(image, slot + 4) if image.read(slot, 5) == THUNK else slot
+
+
+def record_key(body):
+    """The key offset the record template compares and takes (disp32 or disp8 form), or None."""
+    at = RECORD_KEY_AT
+    if body[at:at + 2] == bytes([0x83, 0xBB]) and body[at + 6] == 0 and body[at + 7:at + 9] == bytes([0x8D, 0xBB]):
+        key = struct.unpack_from("<I", body, at + 2)[0]
+        return key if struct.unpack_from("<I", body, at + 9)[0] == key else None
+    if body[at:at + 2] == bytes([0x83, 0x7B]) and body[at + 3] == 0 and body[at + 4:at + 6] == bytes([0x8D, 0x7B]):
+        return body[at + 2] if body[at + 6] == body[at + 2] else None
+    return None
+
+
+def calls_to(image, target):
+    """Every `call rel32` to target in the exe's executable sections."""
+    sites = []
+    for _, rva, _, raw, rsize, flags in image.sections:
+        if not flags & EXEC:
+            continue
+        code = image.data[raw:raw + rsize]
+        for m in re.finditer(re.escape(bytes([0xE8])), code):
+            i = m.start()
+            if i + 5 <= len(code) and image.base + rva + i + 5 + struct.unpack_from("<i", code, i + 1)[0] == target:
+                sites.append(image.base + rva + i)
+    return sites
+
+
+def check_ring(image, vftable, key):
+    record = record_of(image, vftable)
+    if record is None:
+        return None, "slot 6 does not point into code"
+    body = image.read(record, RECORD_SPAN)
+    found = record_key(body) if body else None
+    if found != key:
+        return record, f"record {record:#x} is not the template with key {key:#x} (found {found and hex(found)})"
+    return record, None
+
+
+def check_ring_callers(image, initialize, records):
+    """Every call of Initialize lies in one of `records` (each one RECORD_SPAN long) and each record calls it."""
+    sites = calls_to(image, initialize)
+    stray = [s for s in sites if not any(r <= s < r + RECORD_SPAN for r in records)]
+    silent = [r for r in records if not any(r <= s < r + RECORD_SPAN for s in sites)]
+    problems = [f"a call of Initialize at {s:#x} is in no listed record" for s in stray]
+    problems += [f"record {r:#x} calls no Initialize" for r in silent]
+    return len(sites), problems
+
+
 def class_to_rtti(cpp_name):
     return ".?AV" + "@".join(reversed(cpp_name.split("::"))) + "@@"
 
@@ -116,6 +182,11 @@ def table_rows(column):
         if m:
             kind, group, field, steam, community, verify = m.groups()
             rows.append((f"{group}.{field}", kind, int((steam, community)[column], 16), verify))
+        m = RING.match(line)
+        if m:
+            group, field, key = m.groups()
+            vftable = next(va for label, kind, va, _ in rows if label == f"{group}.{field}" and kind == "VTABLE")
+            rows.append((f"ring {group}.{field}", "RING", vftable, int(key, 16)))
     memento_file = ("MementoTable.inc", "MementoTable.Community.inc")[column]
     for line in (SRC_GAME / memento_file).read_text().splitlines():
         m = MEMENTO.match(line)
@@ -134,6 +205,7 @@ def main(argv):
     image = Image(argv[1])
     column = list(LINK_TIMES).index(build)
     failures, checked, absent = [], 0, 0
+    records = set()
     if image.link_time != LINK_TIMES[build]:
         failures.append(("exe", f"link time is {image.link_time:#x}, the {build} build is {LINK_TIMES[build]:#x}"))
     for label, kind, va, verify in table_rows(column):
@@ -145,12 +217,22 @@ def main(argv):
             problem = check_code(image, va, verify)
         elif kind == "DATA":
             problem = check_data(image, va)
+        elif kind == "RING":
+            record, problem = check_ring(image, va, verify)
+            records.add(record)
         elif verify is None:  # the template row: only that it is a vftable at all
             problem = check_vtable(image, va, image.rtti_name(va)) if image.rtti_name(va) else "no RTTI"
         else:
             problem = check_vtable(image, va, verify)
         if problem:
             failures.append((f"{label} {va:#x}", problem))
+    code = {label: va for label, kind, va, _ in table_rows(column) if kind == "CODE"}
+    if records:
+        records.add(code["mementoKey.inputRecord"])
+        sites, problems = check_ring_callers(image, code["mementoKey.initialize"], records - {None})
+        checked += 1
+        failures += [("Initialize callers", p) for p in problems]
+        print(f"{build}: {sites} calls of GameMementoKey::Initialize, in {len(records - {None})} records")
     for what, problem in failures:
         print(f"FAIL {what}: {problem}")
     print(f"{build}: checked {checked}, passed {checked - len([f for f in failures if f[0] != 'exe'])}, "
