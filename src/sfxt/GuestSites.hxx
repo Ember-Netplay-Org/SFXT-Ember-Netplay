@@ -25,7 +25,7 @@ struct Site {
 };
 
 struct Sites {
-	// F1, the online index: the fighter code table (55 const char*, OnlineBuild::charaCodes) holds the "UKN" string
+	// F1, the online index: the fighter code table (55 const char*, Sites::codeTable) holds the "UKN" string
 	// at each guest's index; the patch points the entry at the exe's own string for that code.
 	uintptr_t codeTable, unknownCode;
 	uintptr_t codeStrings[kGuestCount];

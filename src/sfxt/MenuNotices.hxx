@@ -12,7 +12,7 @@
 // question, the patch notes, every unlock). While one is up the main menu takes no input, so a press meant for the
 // menu answers the notice instead (the 2-PC M1 run of 2026-11-09: ID_DLG_UNL_0011 took FLOW's Down, Down, Confirm and
 // the host landed on Versus). The rules here are plain code on the dialog ids and a view of the dialog manager;
-// Match.cxx wires them to the game. FLOW (LobbyFlow.hxx) answers them while it takes the player to the lobby.
+// Match.cxx logs every dialog the game opens with them; nothing presses the answers yet.
 namespace sfxt::notices {
 
 // How a notice is answered.
@@ -45,8 +45,7 @@ struct DialogView {
 	uint32_t handle = 0;     // the shown dialog's handle (window +0x64): DialogOpen's return
 };
 
-// Answers the notices it knows, one press at a time. Its caller asks only while answering is wanted (FLOW on its way,
-// Flow::AnswersNotices).
+// Answers the notices it knows, one press at a time, for a caller that takes the player through the menus.
 class Answerer {
 public:
 	// The first press comes once the box has been idle kSettleFrames frames: on its first idle frames it lets a press

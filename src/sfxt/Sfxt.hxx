@@ -71,10 +71,8 @@ struct Build {
 	// The cockpit's own rewind of its newest n swap / other events (stdcall: cockpit data
 	// +0x44, n; thiscall on cockpit data +0x100, n).
 	uintptr_t hudCancelSwaps, hudCancelEvents;
-	// Main menu: SceneMgr constructor (stdcall this, a2) and deleting destructor (thiscall),
-	// the top window's item jump table (11 cases, case 2 = the online item), the selection
-	// handler's exit, and its busy flag offset.
-	uintptr_t sceneMgrCtor, sceneMgrDtor, topMenuCases, topMenuExit, topMenuBusy;
+	// Main menu: SceneMgr constructor (stdcall this, a2) and deleting destructor (thiscall).
+	uintptr_t sceneMgrCtor, sceneMgrDtor;
 	// VersusMode::BattleEvent (thiscall, a2): runs the result screen menu after a match.
 	uintptr_t versusBattleEvent;
 	// Mode flow row lookup (fastcall msg, map; stdcall state, kind; all std::string*): the
@@ -93,15 +91,11 @@ struct Build {
 	uintptr_t versusCreated, gameMalloc, charaListInit, sharedReset, charaListAdd, slotNode, slotInsert;
 	// MatchStart fighter seeding (stdcall director, see Sidecar.cxx).
 	uintptr_t matchSeed;
-	// The native online StartLoad message (Battle::Setting at +0xC): ctor (stdcall msg),
-	// serialize / deserialize (thiscall msg; stream), and Battle::Setting assign (stdcall to,
-	// from) and dtor (stdcall setting).
-	uintptr_t startLoadCtor, startLoadWrite, startLoadRead, settingAssign, settingDtor;
 	// The CRT's encoded _purecall handler (R6025): set to log the caller before the game quits.
 	uintptr_t purecallHandler;
-	// Advertise::Title's two waiting states (thiscall title, slot): each counts down to the
-	// attract demo (180 + 420 frames) unless Start or confirm is pressed.
-	uintptr_t titleWait, titleDemoWait;
+	// Advertise::Title's first waiting state (thiscall title, slot): it counts down to the
+	// attract demo (180 frames) unless Start or confirm is pressed.
+	uintptr_t titleWait;
 	// Primary vftables: Battle::Time::Director (memento key at +0x58),
 	// Battle::Chara::Detail::Actor (one per fighter, two per team), Eva::EmRandom.
 	uintptr_t timeDirectorVftable, charaActorVftable, emRandomVftable;
@@ -112,8 +106,6 @@ struct Build {
 	// The frame's end (thiscall, a float): Present, then MT Framework's limiter on this - 0x5D8,
 	// which spins until its period (+0x5F8, float seconds) after its last exit (+0x5F0, QPC).
 	uintptr_t frameEnd;
-	// SaveDataControllerImplWin32's save request (thiscall impl, flag): the device select and write.
-	uintptr_t saveRequest;
 	// Battle::ItemActor's constructor (stdcall, the malloc'd object), under Cody's knife, Vega's claw and mask.
 	uintptr_t itemActorCtor;
 };
@@ -122,11 +114,11 @@ struct Build {
 // line is queued; the log's own thread writes it (HITCH), so a call never waits on the disk.
 void Log(const char* fmt, ...);
 // Writes what is queued now on the calling thread: before a crash or an exit, whose lines must be on disk. jobs: the
-// PostLogJob jobs queued among them run here too (GGPO's assertion: its report before the exit). wait false gives up
+// PostLogJob jobs queued among them run here too. wait false gives up
 // when the log's thread is writing just then (a process going down: that thread may be gone).
 void FlushLog(bool jobs = false, bool wait = true);
 // Runs job on the log's thread once every line logged before it is written: file work that must not hold the game
-// thread (a report reads the log, a state dump writes a file).
+// thread (a state dump writes a file).
 void PostLogJob(std::function<void()> job);
 // Opens the log (Log.cxx): the last run's moves to sfxt.prev.log. DllMain calls it once, before any other thread of
 // the sidecar runs; without a data dir the lines go nowhere.
@@ -135,104 +127,21 @@ void OpenLog();
 // Match setup hooks (Match.cxx); call inside the sidecar's Detours transaction. The fast boot ones too (SFXT_FAST_BOOT,
 // docs/design/online/FAST_BOOT.md).
 void AttachMatchHooks();
-// BETA4: the game's select shows "Waiting for player(s)" (ID_DLG_NOB_0405, CharaSelectEvent C 0xAB1BC0) now: the dialog
-// manager's shown box is the newest one with that id (Match.cxx, read on the pad update's thread).
-bool SelectWaitShown();
 // The title waits for Start this frame (its titleWait or vf38 state runs): fast boot arms its press. True while that
-// press is still to come and the attract countdown is frozen; the title then runs although an early room pauses it.
+// press is still to come and the attract countdown is frozen.
 bool FastBootAtTitle();
-// Netplay over the Iroh bridge (Sidecar.cxx). Host prints a ticket, Join takes one.
-void NetHost();
-void NetJoin(const char* ticket);
-// Ends the session and the bridge (the room is left).
-void NetLeave();
-// A join that failed: NetLeave, keeping the status that says why (the Join screen shows it).
-void NetEndFailedJoin();
-// The room is the native one (BUILD_PLAN I5, D15): Ember's xlive.dll is loaded, SFXT_NATIVE_ONLINE allows it and the
-// bridge is on (the F9 menu's Portable). NetHost and NetJoin then start the native bridge and the overlay draws the
-// native room (RoomOverlay DrawNative); otherwise the forced room.
-bool NativeRoom();
-// The host's short room code once the code service has it, else its ticket.
-const char* NetTicket();
-// Host: why NetTicket is the long ticket and not a code (the code service refused or did not answer); "" otherwise.
-const char* NetCodeNote();
-// Host: "<version> <name>" lists the room publicly while it has an open seat; empty unlists it.
-void NetPublic(const std::string& about);
-// The public room list: List starts a fetch, RoomList copies the last one's
-// "<code> <players>/<capacity> <age> <version> <name>" lines (false while one runs).
-void NetListRooms();
-bool NetRoomList(std::vector<std::string>& rooms);
-const char* NetStatus();
-bool NetConnected();
-// The peer's final checksum of a battle frame ("sum" room line): compared with this side's.
-void NetPeerChecksum(int battle, int frame, unsigned sum);
-// Room lines over the bridge's reliable streams. A host's line goes to every guest, or with
-// "@<id> " to that one; a guest's to the host. Received lines carry who sent them: a guest's id
-// (1..3) on the host, 0 (the host) on a guest. "!joined"/"!left" are the bridge's: a guest came
-// or went, or (from 0) the bridge itself ended.
-void PeerSend(const std::string& line);
-bool PeerReceive(int& from, std::string& line);
-// Host: GGPO goes between members a and b of the room (0 is the host), or no one (-1).
-void NetPair(int a, int b);
-// This player's side in the room's next match (P1 or P2): a fresh session for it if it changed.
-void NetSetSide(bool p1);
-// The room's match number, which tags the desync check's sums (both players of a match share it).
-void NetSetBattle(int match);
-// At a room match's result screen: the side that won it (0 P1, 1 P2), -1 when unknown.
-int NetMatchWinner();
-// The room match whose battle runs now (its session's), -1 when none.
-int NetBattleMatch();
-
-// The next Versus match: picks "RYU/1/1,KEN,KAZ,JIN" (slots 0..3), stage "ELV/0",
-// and whether every player is human (netplay). Null picks clears it.
-void ForceMatch(const char* picks, const char* stage, bool allHuman);
 // The forced pick's code of a slot (0..3), "" when none is forced (the lab's names for its fighters).
 const char* ForcedPickCode(int slot);
-// While an overlay (the room) has the controls, the game's menus read no buttons.
+// While an overlay has the controls, the game's menus read no buttons; after it lets go they stay held until every button
+// is up, so the press that closed it is not also the menu's.
 void HoldMenuPads(bool hold);
-// The game's four menu pads' held buttons this frame, read before HoldMenuPads blanks them
-// (up 1, down 2, left 4, right 8, confirm 0x40, back 0x80): the room's menus read these.
-unsigned MenuPadHeld();
-// A room match is on its result screen, whose menu must not take this player's input (a
-// Rematch there restarts the battle on one side only): the menu pads stay held for it.
-bool MatchResultPending();
-// Enter Versus from the main menu, or take Change Character on the result screen (room start).
-void EnterVersus();
-// HOOKS (LobbyCalls.cxx): the mode flow has a row for (state, kind, message), looked up as the game does in the flow
-// table its last lookup used (Match.cxx FlowRowHook); false for a miss (null or the table's empty row) or before any
-// lookup. The game thread.
-bool FlowRowExists(const char* state, const char* kind, const char* message);
-// The sidecar's room overlay opens (the main menu's online item, the result screen).
-void OpenRoomOverlay();
-void CloseRoomOverlay();
-// The room overlay is open (it has the controls).
-bool RoomOverlayOpen();
-// A room match reached its result screen: the room takes over again (Room.cxx).
-void RoomMatchOver();
-// The opponent of room match match is gone (its session disconnected, or the peer never loaded it):
-// that match ends, if it is this player's current one. True when the room goes on (its other members
-// are still there), false when it closed and the caller ends the session (NetLeave).
-bool RoomPeerLost(const char* why, int match);
-// A line for this match's opponent (the host passes a guest's on to the other guest).
-void RoomSendOpponent(const std::string& line);
 // This battle is a netplay match in progress (Sidecar.cxx): Start does not pause it.
 bool NetplayBattle();
 // Battle input ran (a fight is on): stop driving the select screens.
 void MatchBattleStarted();
-// True once per Versus battle the room forced (VersusEvent::Started ran with forced
-// picks): only that battle is a netplay match, never the title screen's demo.
+// True once per forced Versus battle (VersusEvent::Started ran with forced picks): only that battle is a netplay match,
+// never the title screen's demo.
 bool TakeForcedBattle();
-
-// A battle's time state (Battle::Time::Director +0x4C -> vf13), which holds the round history and each team's result
-// counters. The sidecar keeps the one reference vf13 hands out, so the state outlives its System (Sidecar.cxx).
-BYTE* TimeStateOf(void* timeDirector);
-// Each team's counters in a time state: matches played (+0x44 of its counters) and rounds won (+0x50). False when
-// the state has fewer than two teams.
-struct TeamResults {
-	int matchesPlayed[2];
-	int roundsWon[2];
-};
-bool ReadTeamResults(const BYTE* timeState, TeamResults& out);
 
 // The running SFTK.exe's build, or null for one not listed or still SteamStub-packed
 // (its code is encrypted until it runs); then the sidecar hooks nothing.
