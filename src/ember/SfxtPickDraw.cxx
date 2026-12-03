@@ -108,23 +108,26 @@ void RandomMark(ImDrawList* draw, v2::Box box, float share, ImU32 colour)
 		colour, "?");
 }
 
-// A fighter's face in `box`: the game's picture, the name where the game has none, the ground alone while it loads.
-void DrawFace(ImDrawList* draw, v2::Box box, int fighter)
+// What a picture the game lacks leaves in its place: the name, where nothing beside the picture says it (a board tile),
+// or the ground alone, where the words beside it do (a slot, a stage card's caption).
+enum class Missing { Name, Ground };
+
+// A fighter's face in `box`: the game's picture, the ground alone while it loads.
+void DrawFace(ImDrawList* draw, v2::Box box, int fighter, Missing missing)
 {
 	const sf4e::ui::SelectionImage face = overlay::Pictures().Face(fighter);
-	if (!DrawImage(draw, face, box) && face.missing)
+	if (!DrawImage(draw, face, box) && face.missing && missing == Missing::Name)
 		CentredName(draw, box, roster::FighterAt(fighter)->name, (std::min)(ImGui::GetFontSize(), 13 * S()), v2::Colors().muted);
 }
 
-// A stage's picture in `box`, or the game's Random mark (`stage` < 0), or the stage's name where the game has neither.
+// A stage's picture in `box` (its name is always beside it), or the game's Random mark (`stage` < 0); the ink ground
+// while it loads or where the game has none.
 void DrawStagePicture(ImDrawList* draw, v2::Box box, int stage)
 {
 	const auto& colours = v2::Colors();
 	draw->AddRectFilled(box.min, box.max, colours.ink);
 	if (stage >= 0) {
-		const sf4e::ui::SelectionImage picture = overlay::Pictures().Stage(stage);
-		if (!DrawImage(draw, picture, box) && picture.missing)
-			CentredName(draw, box, roster::StageAt(stage)->name, (std::min)(ImGui::GetFontSize(), 15 * S()), colours.muted);
+		DrawImage(draw, overlay::Pictures().Stage(stage), box);
 		return;
 	}
 	const sf4e::ui::SelectionImage mark = overlay::Pictures().RandomStage();
@@ -166,7 +169,7 @@ void DrawSlot(ImDrawList* draw, v2::Box b, const SlotView& slot, bool focused, b
 	const v2::Box portrait{ImVec2(b.min.x + pad + edge, b.min.y + pad), ImVec2(b.min.x + pad + edge + side, b.max.y - pad)};
 	draw->AddRectFilled(portrait.min, portrait.max, colours.ink);
 	if (slot.random) RandomMark(draw, portrait, .6f, colours.accent);
-	else DrawFace(draw, portrait, slot.member.id);
+	else DrawFace(draw, portrait, slot.member.id, Missing::Ground);
 	const roster::Fighter& fighter = *roster::FighterAt(slot.member.id);
 	const float x = portrait.max.x + 14 * s, room = b.max.x - x - pad, foot = b.max.y - pad;
 	const float title = std::floor((std::min)(20 * s, side * .22f)), note = std::floor((std::min)(14 * s, side * .16f));
@@ -242,7 +245,7 @@ void DrawTile(ImDrawList* draw, const MenuEntry& e, v2::Box b, bool focused, boo
 	v2::CardGround(draw, b, focused, hovered, e.id == pickpages::CardOf(view.pick, view.marked));
 	const v2::Box inside = v2::Inset(b, kFaceInset * s, kFaceInset * s);
 	if (e.id == pickpages::kRandomCard) RandomMark(draw, inside, .7f, view.pick.random ? colours.accent : e.enabled ? colours.text : colours.muted);
-	else DrawFace(draw, inside, static_cast<int>(e.key));
+	else DrawFace(draw, inside, static_cast<int>(e.key), Missing::Name);
 	if (!view.editable) draw->AddRectFilled(b.min, b.max, v2::color::Alpha(colours.ink, kLockedShade));
 	if (const char* badge = pickpages::BadgeOf(e.id, view.pick)) {
 		const float tall = ImGui::GetFontSize() + 2 * s;

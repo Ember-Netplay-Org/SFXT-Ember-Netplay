@@ -2,8 +2,9 @@
 
 // SFxT's picker drawn (SfxtSelectionScreen): the board's tiles in the game's own cells, the team pane beside them, the
 // team page's pane and the stage cards. What each page lists and does is SfxtPickPages. Every colour is the product's
-// theme (v2::Colors), every size logical pixels times the UI scale; a picture still loading shows its ground alone, and
-// one the game lacks shows the fighter's or stage's name in its place (docs/design/EMBER_PICKER.md, 2.9).
+// theme (v2::Colors), every size logical pixels times the UI scale. A picture still loading shows its ground alone; one
+// the game lacks shows a board tile's fighter by name, and elsewhere, where the name is already beside it, the ground
+// alone (docs/design/EMBER_PICKER.md, 2.9).
 //
 // Game thread, inside the shell's menu frame.
 
