@@ -12,8 +12,6 @@ namespace {
 
 // E1: the input director's window past its pointers (+0x4..+0xC), up to its rings (+0xB4, the memento).
 constexpr std::size_t kInputWindowBegin = 0x10, kInputWindowEnd = 0x100;
-// E3: the motion controller inside a fighter's ActionComponent, and the Action shared_ptr a restore leaves live.
-constexpr std::size_t kMotionBegin = 0x5C0, kMotionEnd = 0xEB0, kMotionAction = 0x8B4, kMotionActionSize = 8;
 // E5: the time state's round record past its memento, and each team's result counters.
 struct Range {
 	std::size_t begin, end;
@@ -246,6 +244,10 @@ ExtrasRestore BattleExtras::Restore(int slotIndex, const BattleSystem& s) {
 std::span<const ExtraRegion> BattleExtras::Saved(int slot) const {
 	const Slot& s = slots_.at(static_cast<std::size_t>(slot));
 	return s.complete ? std::span<const ExtraRegion>(s.regions) : std::span<const ExtraRegion>();
+}
+
+ExtrasImage BattleExtras::Image(int slot) const {
+	return ExtrasImage{Saved(slot), slots_.at(static_cast<std::size_t>(slot)).bytes};
 }
 
 std::span<const std::uint8_t> BattleExtras::SavedBytes(int slot, const ExtraRegion& region) const {

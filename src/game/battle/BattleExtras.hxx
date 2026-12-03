@@ -34,6 +34,10 @@
 
 namespace sfxt::game {
 
+// E3's block, the motion controller inside a fighter's ActionComponent, and the Action shared_ptr in it that a restore
+// leaves live (ActionComponent offsets).
+constexpr std::size_t kMotionBegin = 0x5C0, kMotionEnd = 0xEB0, kMotionAction = 0x8B4, kMotionActionSize = 8;
+
 enum class RegionKind : std::uint8_t {
 	Plain,        // copied back as it was saved
 	FighterTail,  // copied back except its live words
@@ -48,6 +52,12 @@ struct ExtraRegion {
 	std::uint8_t* at;
 	std::uint32_t size;
 	std::uint32_t offset;      // of its saved bytes in the slot
+};
+
+// One slot's save as the hash and dumps read it: the regions Saved(slot) lists and the bytes their offsets index.
+struct ExtrasImage {
+	std::span<const ExtraRegion> regions;
+	std::span<const std::uint8_t> bytes;
 };
 
 enum class ExtrasBind {
@@ -92,6 +102,7 @@ public:
 	// What Save(slot) wrote, in order, and each region's bytes (hashing in the Local scope, dumps).
 	std::span<const ExtraRegion> Saved(int slot) const;
 	std::span<const std::uint8_t> SavedBytes(int slot, const ExtraRegion& region) const;
+	ExtrasImage Image(int slot) const;
 
 	// E1's owner, for PadIo.
 	std::uint8_t* InputDetail() const { return inputDetail_; }

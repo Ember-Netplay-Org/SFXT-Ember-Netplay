@@ -5,6 +5,7 @@
 // appears outside it and the two memento tables. VAs are at the preferred base 0x400000: Resolve them against the
 // loaded image. Includes: the standard library only; no Windows types.
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -49,16 +50,32 @@ struct MementoEntry {
 	std::size_t offset;
 };
 
+// A class that records into a memento ring of its own (a RING row of BattleAddresses.inc): its primary vftable and the
+// offset of its GameMementoKey in the object.
+struct MementoRing {
+	Vtable vtable;
+	std::uint32_t key = 0;
+};
+
 struct BattleAddresses {
 	struct { Code update, destructor; Vtable vtable; } system;     // destructor: the deleting one, vtable slot 20
 	struct { Code readPads; Vtable director, detailDirector; } input;
 	struct {
 		Vtable timeDirector, matchDirector, replayDirector, rankDirector, trainingDirector, viewDirector, blackOutDirector;
 		Vtable charaActor, projectileActor, soundActor, decorActor, decorFxActor;
+		Vtable charaCoordinator, projectileCoordinator, projectileManager, vfxActor, vfxContainer, postEffectActor, teamActor,
+			aiActor, itemActor, itemBlrMask, itemBlrClaw, itemCdyKnife;
 		const MementoEntry* mementos = nullptr;
 		std::size_t mementoCount = 0;
 	} objects;
-	struct { Code findById, initialize; } mementoKey;              // checks and audit only, never called by netplay
+	struct { Code findById, initialize, inputRecord; } mementoKey; // checks and audit only, never called by netplay
+	struct MementoRings {                                          // the RING rows, in the file's order
+		static constexpr std::size_t kCapacity = 24;
+		std::array<MementoRing, kCapacity> items{};
+		std::size_t count = 0;
+		constexpr void Add(Vtable vtable, std::uint32_t key) { items[count++] = MementoRing{vtable, key}; }
+		std::span<const MementoRing> All() const { return {items.data(), count}; }
+	} rings;
 	struct { Code sceneExit, sceneEnter; Vtable fightScene; } flow;
 	struct { Code actionComponent, voiceComponent; } components;
 	struct { Global emRandomSingleton, emEffectSeed; Vtable emRandom; } rng;
