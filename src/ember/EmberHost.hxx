@@ -25,9 +25,9 @@ struct SidecarLayer {
 	bool (*developer)() = nullptr;
 };
 
-// Inside DllMain's Detours transaction, once. `hookD3D9` false (SFXT_OVERLAY=0) hooks no Direct3D and so runs nothing of
-// Ember; `presentHook` false (SFXT_PRESENT_HOOK=0) draws at the frame's end (game::D3D9Frames). False when Direct3D 9
-// could not be hooked.
+// Inside DllMain's Detours transaction, once. `hookD3D9` false (SFXT_OVERLAY=0) installs nothing of Ember (the game keeps
+// its menu pads and its LIVE Battle item); `presentHook` false (SFXT_PRESENT_HOOK=0) draws at the frame's end
+// (game::D3D9Frames). False when Direct3D 9 could not be hooked.
 bool InstallEmber(const SidecarLayer& layer, bool hookD3D9, bool presentHook);
 
 // The runtime has started. Any thread.

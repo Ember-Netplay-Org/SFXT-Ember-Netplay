@@ -5,7 +5,9 @@
 #include "ember/SfxtOverlay.hxx"
 #include "ember/SfxtShell.hxx"
 #include "game/D3D9Hooks.hxx"
+#include "game/MainMenuItems.hxx"
 #include "game/MenuPadHold.hxx"
+#include "game/ModulePlace.hxx"
 #include "sfxt/Sfxt.hxx"
 
 #include "common/GameCatalog.hxx"
@@ -25,6 +27,7 @@
 #include <atomic>
 #include <cstring>
 #include <memory>
+#include <variant>
 #include <string>
 
 namespace sfxte {
@@ -68,17 +71,6 @@ void RouteRuntimeLog()
 	spdlog::set_default_logger(std::move(logger));
 }
 
-std::wstring ModuleFolder()
-{
-	HMODULE self = nullptr;
-	GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-		reinterpret_cast<LPCWSTR>(&ModuleFolder), &self);
-	wchar_t path[MAX_PATH] = {};
-	GetModuleFileNameW(self, path, MAX_PATH);
-	const std::wstring file(path);
-	return file.substr(0, file.find_last_of(L"\\/"));
-}
-
 // The name this copy plays under: a test copy's own (SFXT_NAME, the two-copy rig's player1 and player2), else the
 // profile's saved one; empty plays as "Player". The launcher does not give a first start a name of its own yet.
 std::string PlayerName()
@@ -96,7 +88,7 @@ std::string PlayerName()
 void StartHelper()
 {
 	s_helper = new sf4e::platform::HelperProcess();
-	const std::wstring exe = ModuleFolder() + L"\\sf4-net.exe";
+	const std::wstring exe = sfxt::game::SidecarFolder() + L"\\sf4-net.exe";
 	if (s_helper->Start(exe, GetCurrentProcessId())) {
 		facade::ConfigureHelper(s_helper->Bootstrap(), 0);
 		sfxt::Log("ember: started sf4-net.exe (pid %lu)", s_helper->Bootstrap().helperPid);
@@ -182,13 +174,19 @@ bool EmberRuntimeRunning()
 
 bool InstallEmber(const SidecarLayer& layer, bool hookD3D9, bool presentHook)
 {
+	if (!hookD3D9) return true;
 	s_layer = layer;
 	sfxt::game::SetMenuPadOwner(&HoldsMenuPads);
+	// The game's LIVE Battle item leads into its own online menus, which Ember's offline xlive leaves searching forever:
+	// Ember takes it (game/MainMenuItems).
+	const sfxt::game::DetectResult build = sfxt::game::Detect(sfxt::game::MainImage());
+	const auto* exe = std::get_if<sfxt::game::ExeBuild>(&build);
+	const bool routed = exe && sfxt::game::RouteLiveBattleItem(sfxt::game::MainMenuTableFor(*exe), &TakeMainMenuItem);
+	sfxt::Log("ember: the main menu's LIVE Battle item %s", routed ? "opens Online play" : "could not be taken: it stays the game's");
 	overlay::OverlayUi ui = ShellUi();
 	ui.developer = layer.developer;
 	ui.closing = &Exit;
 	overlay::SetOverlayUi(std::move(ui));
-	if (!hookD3D9) return true;
 	sfxt::game::D3D9Frames frames;
 	frames.created = &overlay::DeviceCreated;
 	frames.present = &Frame;

@@ -2,6 +2,7 @@
 #include "ember/SfxtOverlay.hxx"
 
 #include "game/D3D9Hooks.hxx"
+#include "game/ModulePlace.hxx"
 #include "sfxt/Sfxt.hxx"
 
 #include "ui/GameMenu.hxx"
@@ -39,23 +40,6 @@ sf4e::ui::OverlayLifecycle s_lifecycle;
 IDirect3DDevice9* s_device;
 unsigned s_deviceGeneration;
 std::unique_ptr<sf4e::ui::SelectionArt> s_art;
-
-// The folder of a module: the game's exe (null) or this sidecar.
-std::wstring FolderOf(HMODULE module)
-{
-	wchar_t path[MAX_PATH] = {};
-	GetModuleFileNameW(module, path, MAX_PATH);
-	const std::wstring file(path);
-	return file.substr(0, file.find_last_of(L"\\/"));
-}
-
-HMODULE SidecarModule()
-{
-	HMODULE self = nullptr;
-	GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-		reinterpret_cast<LPCWSTR>(&SidecarModule), &self);
-	return self;
-}
 
 LRESULT CALLBACK OverlayWndProc(HWND window, UINT message, WPARAM w, LPARAM l)
 {
@@ -104,8 +88,8 @@ void TakeDevice(IDirect3DDevice9* device)
 	s_art.reset();
 	if (s_device) ImGui_ImplDX9_Shutdown();
 	ImGui_ImplDX9_Init(device);
-	s_art = std::make_unique<sf4e::ui::SelectionArt>(sf4e::ui::D3D9TextureUploader(device), FolderOf(nullptr),
-		FolderOf(SidecarModule()) + L"\\assets\\selection", [](const std::string& line) { sfxt::Log("art: %s", line.c_str()); });
+	s_art = std::make_unique<sf4e::ui::SelectionArt>(sf4e::ui::D3D9TextureUploader(device), sfxt::game::FolderOf(nullptr),
+		sfxt::game::SidecarFolder() + L"\\assets\\selection", [](const std::string& line) { sfxt::Log("art: %s", line.c_str()); });
 	sf4e::ui::SetMenuArt(s_art.get());
 	s_device = device;
 	++s_deviceGeneration;

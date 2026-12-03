@@ -1,6 +1,7 @@
 // The game's Direct3D 9 device for the overlay (D3D9Hooks.hxx). Moved from the sidecar (Sidecar.cxx's overlay hooks),
 // whose drawing became Ember's overlay host (src/ember/SfxtOverlay).
 #include "D3D9Hooks.hxx"
+#include "ModulePlace.hxx"
 
 #include <detours/detours.h>
 
@@ -145,25 +146,6 @@ IDirect3D9* WINAPI Create9Hook(UINT version)
 	return d3d;
 }
 
-// "module+offset" of where a jump at Present's entry leads, for the one line that says Present was taken over.
-void JumpTarget(const BYTE* entry, char* out, size_t size)
-{
-	if (entry[0] != 0xE9) {
-		std::snprintf(out, size, "no jump");
-		return;
-	}
-	const auto target = reinterpret_cast<uintptr_t>(entry + 5) + *reinterpret_cast<const int32_t*>(entry + 1);
-	HMODULE module = nullptr;
-	char name[MAX_PATH] = "?";
-	if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-			reinterpret_cast<LPCSTR>(target), &module))
-		GetModuleFileNameA(module, name, MAX_PATH);
-	const char* file = name;
-	for (const char* c = name; *c; ++c)
-		if (*c == '\\' || *c == '/') file = c + 1;
-	std::snprintf(out, size, "%s+%lx", file, static_cast<unsigned long>(target - reinterpret_cast<uintptr_t>(module)));
-}
-
 } // namespace
 
 bool AttachD3D9(const D3D9Frames& frames, bool presentHook)
@@ -184,9 +166,9 @@ void FrameEnded()
 	static bool told;
 	if (!told) {
 		told = true;
-		char target[MAX_PATH + 16];
+		char target[MAX_PATH + 16] = "no jump";
 		const BYTE* entry = static_cast<const BYTE*>(s_presentEntry);
-		JumpTarget(entry, target, sizeof target);
+		if (entry[0] == 0xE9) Where(reinterpret_cast<std::uintptr_t>(entry + 5) + *reinterpret_cast<const std::int32_t*>(entry + 1), target, sizeof target);
 		Note("overlay: Present no longer passes our hook (%u did): its entry is %02x %02x %02x %02x %02x (%s); the overlay "
 			"draws at the frame's end", s_presents, entry[0], entry[1], entry[2], entry[3], entry[4], target);
 	}

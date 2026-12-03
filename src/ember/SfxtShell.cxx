@@ -110,12 +110,29 @@ void BeginFrame()
 	}
 	shell.host.Summon(snapshot, presentation.Available(), [&](const char* why) { presentation.Open(why); });
 	shell.openRequest = s_menuPads.Take();
-	if (shell.openRequest.kind == sf4e::ui::MenuPads::Kind::Controls) {
+	// The game's LIVE Battle item opens Online play (TakeMainMenuItem); Start's request opens or closes the shell.
+	switch (shell.openRequest.kind) {
+	case sf4e::ui::MenuPads::Kind::Play:
+		if (presentation.Available()) {
+			presentation.Open("the LIVE Battle item");
+			// Online play out of a room (the shell's "online" screen), the room in one.
+			if (snapshot.session.room == sf4e::netplay::RoomState::Idle) {
+				shell.host.Shell().Navigation().Home();
+				shell.host.Shell().Navigation().Push("online");
+			} else {
+				shell.host.Shell().ShowPlay();
+			}
+		}
+		break;
+	case sf4e::ui::MenuPads::Kind::Controls:
 		switch (input::AnswerStart(presentation.Visible(), snapshot.menuContext, shell.host.Shell().TextEntryOpen())) {
 		case input::StartAnswer::Open: presentation.Open("Start"); break;
 		case input::StartAnswer::Close: presentation.Close("Start"); break;
 		case input::StartAnswer::None: break;
 		}
+		break;
+	case sf4e::ui::MenuPads::Kind::None:
+	case sf4e::ui::MenuPads::Kind::Training: break;
 	}
 	// The shell navigates by its own rows, not ImGui's spatial navigation.
 	ImGui::GetIO().ConfigFlags &= ~(ImGuiConfigFlags_NavEnableGamepad | ImGuiConfigFlags_NavEnableKeyboard);
@@ -180,6 +197,13 @@ bool HoldsMenuPads()
 			s_menuPads.Request(sf4e::ui::MenuPads::Kind::Controls);
 	}
 	return s_menuPads.Holds() || NativeMenuLocked(*snapshot);
+}
+
+bool TakeMainMenuItem(int item)
+{
+	sfxt::Log("shell: the game's main menu item %d opens Online play", item);
+	s_menuPads.Request(sf4e::ui::MenuPads::Kind::Play);
+	return true;
 }
 
 namespace {

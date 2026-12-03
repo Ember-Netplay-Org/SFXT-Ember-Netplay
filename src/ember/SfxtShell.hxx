@@ -29,6 +29,10 @@ overlay::OverlayUi ShellUi();
 // too. Game thread.
 bool HoldsMenuPads();
 
+// The game's main menu item that leads into its own online menus (game/MainMenuItems: LIVE Battle) was chosen: it is
+// Ember's, and opens the shell on Online play; the game's own case never runs. Game thread.
+bool TakeMainMenuItem(int item);
+
 // The shell holds the pads now, or takes them where Start opens it (Input::MenuTakesPads). Any thread.
 bool ShellTakesPads();
 

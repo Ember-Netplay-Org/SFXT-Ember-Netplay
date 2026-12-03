@@ -48,10 +48,13 @@
 #include "patch/Redirect.hxx"
 #include "ember/EmberHost.hxx"
 #include "game/D3D9Hooks.hxx"
+#include "game/ModulePlace.hxx"
 
 namespace sfxt {
 
 bool g_resimulating; // a rollback replays frames (also read by SidecarSound.cxx)
+
+using game::Where; // "module+offset" for the crash log (game/ModulePlace.hxx)
 
 namespace {
 
@@ -2682,17 +2685,6 @@ int __fastcall FrameEndHook(void* self, void* /*edx*/, float a) {
 	const LONGLONG exit = *reinterpret_cast<LONGLONG*>(limiter + 0x5F0);
 	if (exit != lastExit) g_paceAppliedMs += sf4e::pacing::AppliedShiftMs(saved * 1000.0, (exit - lastExit) * tickMs, shiftMs);
 	return result;
-}
-
-// "module+offset" for a code address, for the crash log.
-void Where(uintptr_t address, char* out, size_t size) {
-	HMODULE module = nullptr;
-	char path[MAX_PATH] = "?";
-	if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-	                       reinterpret_cast<LPCSTR>(address), &module))
-		GetModuleFileNameA(module, path, MAX_PATH);
-	const char* name = strrchr(path, '\\');
-	sprintf_s(out, size, "%s+%lx", name ? name + 1 : path, static_cast<unsigned long>(address - reinterpret_cast<uintptr_t>(module)));
 }
 
 // Access violations (first chance, so also ones the game handles) with the module

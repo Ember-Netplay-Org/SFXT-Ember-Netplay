@@ -27,6 +27,13 @@ is refused for now, with the runtime's own notice. M3 starts the battle from it.
   states and puts back the game's states and target. It includes Windows, Direct3D 9 and Detours, nothing more.
 - `src/game/MenuPadHold`: the hold on the menu pad entries, moved from `Match.cxx`. It asks one owner per pad update and
   keeps buttons hidden after a release until all of them are up.
+- `src/game/MainMenuItems`: the main menu's LIVE Battle item, entry 2 of its item jump table (the table's addresses
+  came back from FRaccie's build table). It is Ember's item: choosing it opens the shell on Online play (`SfxtShell`
+  `TakeMainMenuItem`), and the game's case, which leads into its own online menus where the offline xlive searches
+  forever, never runs. The LIVE item (entry 9, the Games for Windows LIVE guide) opens no online menu and stays the
+  game's.
+- `src/game/ModulePlace`: where code and files are, as "module+offset" for a log line and as a module's folder (the
+  sidecar's crash log, the D3D9 hooks' Present line, the patch manifest, the helper and the assets).
 - `src/ember/SfxtOverlay`: the D3D9 ImGui host. It has one context for the process, the DX9 and Win32 backends, Ember's
   input bridge and `OverlayLifecycle`, `SelectionArt` on the device, and the window procedure.
 - `src/ember/SfxtShell`: presentation, `MenuPads`, the shell's frame and `ShellGame`. It also owns the menu pads.
@@ -127,6 +134,10 @@ Room on screen: ImGui lays out in the game's backbuffer pixels (`ImGui_ImplWin32
     result), `SfxtVerification`, and `GameTick::PollBattle`.
 - The developer pair (F9) still runs on the sidecar's globals beside the shell. It goes when `RollbackSession` takes the
   battle.
+- Leaving at the game's exit: `EmberHost` leaves the room and stops the helper on `WM_CLOSE`, but SFxT ends through
+  its own Quit (ExitProcess), and the compositor's close request does not reach the game as `WM_CLOSE` under Proton. A
+  room is therefore not told this copy left when the game quits from its menu; the helper still ends with the game
+  (its job). The game's exit path needs a hook of its own.
 - The launcher: `ember::launch::*` (`src/launcher/SfxtLaunch.cxx`) once the library's launcher replaces `SfxtLauncher`.
   That brings the helper started by the launcher, a first-start player name and the update check. The package script
   (`scripts/package.ps1`) must then ship `sf4-net.exe` (from `scripts/build-helper.ps1`) and `assets\input` and

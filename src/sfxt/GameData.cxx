@@ -10,6 +10,7 @@
 #include "Guests.hxx"
 #include "SidecarSound.hxx"
 #include "Sfxt.hxx"
+#include "game/ModulePlace.hxx"
 #include "net/VoiceLanguage.hxx"
 #include "patch/Patch.hxx"
 #include "patch/Redirect.hxx"
@@ -57,17 +58,6 @@ std::string VoicePart(const std::wstring& game) {
 	return net::JapaneseVoices(haveCfg ? cfg : nullptr, haveRegistry ? registry : nullptr) ? ";voice=jpn" : ";voice=other";
 }
 
-// The folder this module was loaded from, with its trailing backslash: patch\manifest.json sits there.
-std::wstring SidecarFolder() {
-	HMODULE self = nullptr;
-	GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-	                   reinterpret_cast<LPCWSTR>(&SidecarFolder), &self);
-	wchar_t folder[MAX_PATH];
-	GetModuleFileNameW(self, folder, MAX_PATH);
-	if (wchar_t* slash = wcsrchr(folder, L'\\')) slash[1] = 0;
-	return folder;
-}
-
 std::string Fingerprint(const std::wstring& manifest, const std::wstring& game) {
 	std::string out = patch::DataFingerprint(manifest, game);
 	// The guests' patches (Guests.hxx State): a copy whose guests differ would load other characters' data.
@@ -91,7 +81,8 @@ std::atomic<bool> s_read{false};
 
 void LogGameData() {
 	const DWORD start = GetTickCount();
-	const std::wstring manifest = SidecarFolder() + L"patch\\manifest.json", game = patch::GameFolder();
+	// patch\manifest.json is beside the sidecar.
+	const std::wstring manifest = game::SidecarFolder() + L"\\patch\\manifest.json", game = patch::GameFolder();
 	const std::string fingerprint = Fingerprint(manifest, game);
 	// The build line names the exe's code ("Community Fix v1.1" for every release of it); this one names the release.
 	const patch::DataNames names = patch::GameDataNames(manifest, game);
