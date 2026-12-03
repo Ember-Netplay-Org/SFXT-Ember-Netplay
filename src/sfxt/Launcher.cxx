@@ -1,8 +1,8 @@
 // SFxT netplay launcher: starts SFTK.exe with SfxtSidecar.dll injected from this folder, so nothing
 // is put in the game's folder. The game is, in order: the path given (an SFTK.exe or its folder,
 // as `--game <folder>` or a bare argument), the SFTK.exe beside this launcher (drop-in use, the
-// Community build), or the Steam library that has app 209120. SfxtSidecar.dll, GGPO.dll and
-// sfxt-bridge.exe sit beside this launcher. Nothing here waits for Steam: the Community Fix v1.1
+// Community build), or the Steam library that has app 209120. SfxtSidecar.dll and GGPO.dll sit
+// beside this launcher. Nothing here waits for Steam: the Community Fix v1.1
 // SFTK.exe (fc1d9604) imports no steam_api.dll and runs without Steam (several instances at once on
 // the test PC, each from its own copy: --game); only Steam's own SFTK.exe needs Steam running and
 // owning the game, the same as launching it normally (the Steam lookup below is used only when no
@@ -33,7 +33,6 @@
 #include <share.h>
 
 #include <algorithm>
-#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -45,10 +44,8 @@
 
 #include <detours/detours.h>
 
-#include "CrashDump.hxx"
 #include "DataDir.hxx"
 #include "OneGame.hxx"
-#include "Version.hxx"
 #include "XliveRedirect.hxx"
 #include "FastBoot.hxx"
 #include "Documents.hxx"
@@ -235,58 +232,6 @@ void OpenLog() {
 	g_log = _wfsopen(xlive::DataFile(dir, L"sfxt-launcher.log").c_str(), L"w", _SH_DENYWR); // readable while it runs
 }
 
-// CR: the launcher has no crash reporter of its own. Its crash (or a pure virtual call, abort, a CRT invalid
-// parameter) writes a dump and a note in <data dir>\reports\pending (CrashDump.hxx), which the sidecar's next start
-// sends to Bugsink.
-void PendingDump(const char* kind, const std::string& text, DWORD code, EXCEPTION_POINTERS* exception) {
-	static volatile LONG once;
-	if (InterlockedExchange(&once, 1)) return;
-	Log(L"crash: %hs: %hs", kind, text.c_str());
-	const std::wstring dir = xlive::crash::PendingDir(g_dataDir);
-	if (dir.empty()) return;
-	const std::wstring dump = xlive::crash::DumpPath(dir, kind);
-	const bool dumped = xlive::crash::WriteDump(dump, code, exception);
-	xlive::crash::WriteDumpNote(dump, kind, text, "sfxt-ember@" SFXT_EMBER_VERSION);
-	Log(L"crash: %s %s", dumped ? L"dump written to" : L"no dump; note in", dump.c_str());
-}
-
-LONG WINAPI LauncherCrash(EXCEPTION_POINTERS* info) {
-	char text[96];
-	sprintf_s(text, "exception 0x%08lx at %p", info->ExceptionRecord->ExceptionCode, info->ExceptionRecord->ExceptionAddress);
-	PendingDump("launcher", text, info->ExceptionRecord->ExceptionCode, info);
-	return EXCEPTION_EXECUTE_HANDLER; // the process ends, without Windows' dialog
-}
-
-void InstallCrashHandlers() {
-	xlive::crash::DumpWriter(); // dbghelp now, not from a crashing thread
-	SetUnhandledExceptionFilter(LauncherCrash);
-	_set_purecall_handler([] {
-		PendingDump("launcher", "pure virtual call", xlive::crash::kPureCall, nullptr);
-		TerminateProcess(GetCurrentProcess(), 255);
-	});
-	_set_invalid_parameter_handler([](const wchar_t*, const wchar_t*, const wchar_t*, unsigned, uintptr_t) {
-		PendingDump("launcher", "CRT invalid parameter", xlive::crash::kInvalidParameter, nullptr);
-	});
-	signal(SIGABRT, [](int) {
-		PendingDump("launcher", "abort() or std::terminate()", xlive::crash::kAbort, nullptr);
-		TerminateProcess(GetCurrentProcess(), 3);
-	});
-}
-
-// A game that ended on an NTSTATUS error before the sidecar's reports were up (its sfxt.log never said so) had no
-// crash reporter: a note for the next start.
-void NoteGameEnd(DWORD code) {
-	if (code < 0xC0000000u || g_dataDir.empty()) return;
-	const std::string log = ReadText(xlive::DataFile(g_dataDir, L"sfxt.log"));
-	if (log.find("reports: crashes and problems go to Bugsink") != std::string::npos) return; // crashpad had it
-	const std::wstring dir = xlive::crash::PendingDir(g_dataDir);
-	if (dir.empty()) return;
-	char text[128];
-	sprintf_s(text, "the game ended with 0x%08lx before the crash reporter was up", code);
-	xlive::crash::WriteDumpNote(xlive::crash::DumpPath(dir, "game-exit"), "game exit", text, "sfxt-ember@" SFXT_EMBER_VERSION);
-	Log(L"crash: %hs: a note for the next start", text);
-}
-
 // Which xlive.dll the game gets: Ember's beside this launcher, or empty for the game folder's own. Ember's answers all
 // 114 ordinals itself and loads no other DLL (BUILD_PLAN D23, COMPAT), so the game folder needs nothing of ours and its
 // own xlive.dll (XLiveLessNess on the Community Fix) is never loaded. SFXT_XLIVE=game is the way back to it.
@@ -431,11 +376,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 	*(wcsrchr(self, L'\\') + 1) = L'\0';
 	ReadEnvFile(self); // first: it may name the data dir
 	OpenLog();
-	InstallCrashHandlers();
-	if (const char* test = getenv("SFXT_CRASH_TEST"); test && !strcmp(test, "launcher")) { // I11: the launcher's crash
-		Log(L"self-test: launcher crash");
-		*static_cast<volatile int*>(nullptr) = 0;
-	}
 
 	std::wstring exe;
 	int argc = 0;
@@ -543,7 +483,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 	DWORD code = 0;
 	GetExitCodeProcess(pi.hProcess, &code);
 	Log(L"game ended (%lu)", code);
-	NoteGameEnd(code);
 	CloseHandle(pi.hProcess);
 	return static_cast<int>(code);
 }
