@@ -51,7 +51,8 @@ constexpr ember::ProductIdentity kSfxtEmber = {
 		kRed,
 		sf4e::ui::brand::Pixels,
 		sf4e::ui::brand::Size,
-		// Not packaged yet: until it is, the shell stands on its own ground over the game's main menu.
+		// Ember's ink landscape in SFxT's red (assets/brand, scripts/brand/build-sfxt-brand.py), beside the sidecar: the shell
+		// is a surface of its own, the game's menu never shows through it.
 		L"brand/sfxt-ember-menu-background.png",
 		&kTheme,
 		// SFxT's battle HUD is measured with the match strip (M4); until then USF4's.

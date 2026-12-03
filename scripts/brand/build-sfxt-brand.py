@@ -3,7 +3,8 @@
 Ember's mark (src/ui/ember.png) and menu background (assets/brand/ember-menu-background.png) are recoloured the way
 the room screen recolours Ember's palette (src/sfxt/ui/RoomScreen.cxx UseLook): Ember's orange becomes SFxT's red,
 hue turned and lightness kept, while the cream and ink greys stay. Then they are laid out at the sizes Steam uses
-for a non-Steam shortcut and in a 16-256 .ico for Windows. Same structure as Ember's scripts/build-ember-brand.py:
+for a non-Steam shortcut and in a 16-256 .ico for Windows; the recoloured background is also the shell's own menu
+backdrop (ProductIdentity's menuBackdrop, sfxt-ember-menu-background.png, which the build puts beside the sidecar). Same structure as Ember's scripts/build-ember-brand.py:
 normal builds use the checked-in files and need neither Python nor Pillow.
 
   python scripts/brand/build-sfxt-brand.py            rewrite assets/brand/
@@ -39,6 +40,8 @@ MIN_SATURATION = 0.35
 WIDE = (920, 430)
 PORTRAIT = (600, 900)
 HERO = (1920, 620)
+# The shell's menu backdrop: Ember's background at its own size (SF4 and SFV Ember's are 2048 x 1152 too).
+MENU_BACKGROUND = (2048, 1152)
 # The logo is cropped to its content: Steam scales it to a percent of the hero, so margins would only shrink it.
 LOGO_HEIGHT = 400
 ICON = 256
@@ -169,12 +172,14 @@ def build():
 
     logo = lockup(mark, LOGO_HEIGHT)
     png("sfxt-ember-logo.png", logo)
+
+    png("sfxt-ember-menu-background.png", cover(background, MENU_BACKGROUND).convert("RGB"))
     return files
 
 
 EXPECTED_SIZES = {
     "sfxt-ember-icon.png": (ICON, ICON), "sfxt-ember-wide.png": WIDE, "sfxt-ember-portrait.png": PORTRAIT,
-    "sfxt-ember-hero.png": HERO,
+    "sfxt-ember-hero.png": HERO, "sfxt-ember-menu-background.png": MENU_BACKGROUND,
 }
 
 
