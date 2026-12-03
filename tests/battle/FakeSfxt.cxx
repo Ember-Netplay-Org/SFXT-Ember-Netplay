@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cstdlib>
-#include <functional>
 
 namespace sfxt_test {
 namespace {
@@ -59,12 +58,6 @@ template <class T> void Write(std::uint8_t* at, T value) {
 }
 
 } // namespace
-
-struct FakeProcess::Driver final : BattleDriver {
-	std::function<int(BattleUpdate&)> onUpdate;
-	int Update(BattleUpdate& update) override { return onUpdate ? onUpdate(update) : update.RunOriginal(); }
-	void BattleGone(void*) override {}
-};
 
 FakeProcess& FakeProcess::Get() {
 	static FakeProcess process;
@@ -248,7 +241,11 @@ int FakeSfxt::Update() {
 	} else {
 		const int pause = Read<int>(state + kBreak) + 1;
 		Write<int>(state + kBreak, pause);
-		if (pause == kBreakFrames && MatchesPlayed(0) == 0) RestartRound(); // after the match the result screen stays
+		if (pause == kBreakFrames) {
+			if (RoundsWon(0) == 2 || RoundsWon(1) == 2) // the match is over: the next one starts (winner stays)
+				for (int side = 0; side < 2; ++side) teams_.Set<int>(side * kTeamSize + kRoundsWon, 0);
+			RestartRound();
+		}
 	}
 	return 0;
 }

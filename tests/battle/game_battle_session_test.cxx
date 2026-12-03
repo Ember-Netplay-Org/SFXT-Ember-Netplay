@@ -7,6 +7,7 @@
 
 #include <winsock2.h>
 #include <windows.h>
+#include <mmsystem.h>
 
 #include <chrono>
 #include <cstdio>
@@ -22,6 +23,7 @@
 
 using namespace sfxt_test;
 using namespace sfxt::netplay;
+using sfxt::netplay::testbed::ImpairedLink;
 using sfxt::battle::BattleResult;
 using sfxt::battle::BattleStep;
 

@@ -175,6 +175,7 @@ void TheResultIsTakenOnlyFromAConfirmedFrame() {
 	CHECK_EQ(result->roundsWon[0], b.RoundsWon(0));
 	CHECK_EQ(result->roundsWon[1], b.RoundsWon(1));
 	CHECK_EQ(result->winnerSide, b.RoundsWon(0) > b.RoundsWon(1) ? 0 : 1);
+	CHECK(result->roundsWon[result->winnerSide] == 2);
 	CHECK(!game.TakeConfirmedResult(decided + 100)); // once
 	std::printf("result: frame %d, rounds %d-%d\n", decided, result->roundsWon[0], result->roundsWon[1]);
 	game.Unbind();
@@ -210,8 +211,8 @@ void TheSyncTestFindsNothingAtEveryDistance() {
 		SyncTester::Config config;
 		config.distance = distance;
 		config.scheduleSeed = 0x1000u + static_cast<std::uint32_t>(distance);
-		CHECK(RunSyncTest(b, config, 2500).verdict == SyncTester::Verdict::Clean);
-		CHECK(b.MatchesPlayed(0) == 1); // every round, its KO, the restarts and the match end were crossed
+		CHECK(RunSyncTest(b, config, 10000).verdict == SyncTester::Verdict::Clean);
+		CHECK(b.MatchesPlayed(0) >= 3); // rounds, KOs, restarts and match ends, crossed again and again
 		CHECK(!b.soundRestored);
 	}
 	FakeSfxt b;
@@ -219,7 +220,7 @@ void TheSyncTestFindsNothingAtEveryDistance() {
 	config.mispredict = true;
 	config.scheduleSeed = 77;
 	config.compareImages = true;
-	CHECK(RunSyncTest(b, config, 2500).verdict == SyncTester::Verdict::Clean);
+	CHECK(RunSyncTest(b, config, 10000).verdict == SyncTester::Verdict::Clean);
 }
 
 // A store that forgets one extra: the voice getter hands out nothing, so E8 is never saved though a hit reads it.

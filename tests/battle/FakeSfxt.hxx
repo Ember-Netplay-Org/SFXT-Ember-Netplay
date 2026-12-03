@@ -9,7 +9,8 @@
 // The fight: two fighters close in and punch on the pads the input director read the frame before (its one-frame lag);
 // a hit's damage draws on the sim stream and on the hitter's voice counter; a round has an intro (inputs ignored), runs
 // until a KO or a time-out, freezes (pause mask, freeze countdown), breaks in the Finish scene and restarts (every ring
-// invalidated, the clock back at 0); two rounds won is the match, counted in both teams' results at its last KO. Where each piece lives:
+// invalidated, the clock back at 0); two rounds won is the match, counted in both teams' results at its last KO, and
+// the next match starts after its break. Where each piece lives:
 //
 //   input director  +0x2C pads, +0x3C used pads, +0x58 clock (E1); its memento: +0xB4 the punches pressed
 //   fighter p       memento: +0x100 health; +0x70 hitstun (E4); +0x2000 x (E2); action +0x600 attack (E3);
@@ -25,6 +26,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -114,7 +116,13 @@ public:
 	// The vftables of the fake's classes.
 	Vtable fighter, match, time, inputOuter, inputDetail, sound, fightScene, finishScene;
 
-	struct Driver;
+	// The battle driver every update of the process goes to: onUpdate when set (a test's lab or session loop), else the
+	// game's own update.
+	struct Driver final : BattleDriver {
+		std::function<int(BattleUpdate&)> onUpdate;
+		int Update(BattleUpdate& update) override { return onUpdate ? onUpdate(update) : update.RunOriginal(); }
+		void BattleGone(void*) override {}
+	};
 	Driver& Drive();
 
 private:
