@@ -1,6 +1,8 @@
 # Ember effects under rollback: reverse engineering and design
 
-Status: static reverse engineering only, 2026-12-03. Nothing here was run in the game. Every claim is either backed
+Status: static reverse engineering only, 2026-12-03, two passes (sections 0 to 7, then 8; the modules of section 9 are
+unit-tested, not wired). Nothing here was run in the game. Where section 8 answers an open point of sections 1 to 6, 8
+wins. Every claim is either backed
 by a Hex-Rays decompile or disassembly in the Steam database (summarised under each question), by the sidecar's
 own source, or marked **inference** / **not verified**. Sibling document: `EMBER_VERSUS_RE.md` (same conventions).
 
@@ -585,3 +587,360 @@ An `EffectBuild` table in `EffectState.cxx`, keyed like `OnlineBuild` (by build 
 | `DecorFx::Detail::Actor::vf13` | 0x85F570 | 0x85A390 | cmp 1.00/1.00 (sig ambiguous; C 0x85A2A0 rejected at 1.00/0.50) |
 | DecorFx factory / effect deleter | 0xB562D0 / 0xB55C70 | 0xB51720 / 0xB510C0 | sig 64 / cmp 1.00/1.00 |
 | `Decor::ReactionComponent::vf3` | 0x890090 | not ported | (reading only) |
+
+## 8. Resolved after the first pass
+
+Second static pass, 2026-12-03, same Steam database, same lock rule (taken, opened without auto-analysis, closed with
+save, deleted; twice). Names added: `Lua_Effect_Create` (0xB562D0), `Lua_RegisterEffectModule` (0xB56BA0),
+`Field_RegisterLuaModules` (0x8984A0), `VfxContainer_DeleteTask` (0x5304B0), `VfxActor_KillBody` (0x876720),
+`DecorFx_EcbDeleter` (0xB55C70), `Afx_RenderThreadLoop` (0x57AC50), `Afx_RenderThreadFrame` (0x56CFD0),
+`Afx_MainThreadFrame` (0x56CD20), `InputDirector_RollbackRequest` (0x82A440), `EmEffectNode_SimpleSprite_ctor`
+(0x595400); comments at 0x87BB64, 0xB63B40, 0xB5F9E0, 0x830EE0, 0x56CD20. Confidence is given per answer: **high**
+(read in the code end to end), **medium** (read, one step inferred), **low** (inference; the lab decides).
+
+### 8.a Threads: who creates, ticks, draws and destroys Eva effects
+
+**The frame.** The app object's main-thread frame `Afx_MainThreadFrame` (S 0x56CD20) pumps messages, sets the render
+thread's "go" event (app +0x18), runs the update (`sub_57B2E0` -> `EvaApp::vf2` S 0xAF5B70 -> `GameApp::vf2` -> the
+current phase's slot 5), and then waits for the render thread's "done" event (+0x1C). `EvaApp::vf2`, after the phase
+update, hands the Eva draw context's command block (S 0x13359E0 = context 0x1334FB0 + 0xA30) to the graphics engine.
+The render thread exists only when `$Afx/RenderingThread` is 1 (`sub_57C920` creates "Afx Rendering" running
+`Afx_RenderThreadLoop`, which calls app slot 7 = `Afx_RenderThreadFrame` S 0x56CFD0): it waits for "go", runs
+`sub_57B720` (the graphics engine executes the submitted command lists: GE +0x20 object slots 4 and 5, then GE slot 6)
+and the phase's slot 6, sets "done". In a battle the phase is `App::GamePhase` (vftable S 0xE0F5E0 / C 0xE0A5C0): slot
+5 (S 0x403720 / C 0x4037E0) is the whole game update, slot 6 is the shared no-op (S 0x449850 / C 0x478330). **So the
+render thread runs no game code during a fight: it executes command lists only** (high).
+
+**Every creator.** The 30 references to the manager (section 1.2) plus `EmEffect_GetInstance`'s single caller give
+exactly two code paths to `EmEffect::vf5`, the only drawer of the manager seed:
+
+| Path | Reached from | Thread |
+|---|---|---|
+| `ParticleVisualComponent::vf5` | `Container::vf11` spawn (under the container's +0x898 lock), battle update | game (main) |
+| `Lua_Effect_Create` (S 0xB562D0 / C 0xB51720), the Lua function `Effect.Create` | Lua states made by `Field::ActorFactory::vf1` (S 0xB187A0 / C 0xB13BD0, stage build, via S 0xBD5290 -> 0xBD4F90) and by `Field::Detail::Actor::vf25` (S 0x89E700 / C 0x899520: make a Lua state with `Field_RegisterLuaModules`, run a script file and a string, close it) | game (main), see 8.c |
+
+Ticks (`ParticleVisualComponent::vf15`, `DecorFx::ParticleComponent::vf3`), stops and destroys (8.d) are all reached
+from the battle update's task maps; draws from the battle draw (8.b). All on the main thread (high).
+
+**The three critical sections.** +0xD8 guards the effect pool and the live list (`EmEffect::vf5` takes it around pop,
+`EmEffectEcb_ctor`, `InitFromResource` and the sorted insert; `vf6` around unlink and free); +0x6C guards the node pool
+(`EmEffectPools_CreateNode` S 0x7669E0 takes allocator +8 = manager +0x6C; the tick frees finished nodes under it);
++0x84 the element pool. Nested order on every path: +0xD8, then +0x6C, then +0x84 (high).
+
+**Other threads that exist** (every `_beginthreadex` caller): "Afx Rendering", "AE Stream" (XAudio, S 0x57F510), CRI
+audio (S 0x5CA830..0x5CAAB0), the pad thread (S 0x7A51F0), "Resource Manager" (`ResourceProcessor`, S 0x7A01A0: a job
+queue whose jobs run `job->vf0()` and `vf1()` on that thread), "GameBootPhase" (boot only), and two Eva thread objects
+(S 0x7C4F90). None of them reaches `EmEffect` through a direct call. The off-thread seed draw of the BETA13 lab run is
+**not explained statically**: the only way left is a Resource Manager job that ends in a Vfx spawn or a Lua
+`Effect.Create`, which no static path shows (low). Experiment 1 stays the gate.
+
+**Is a pool restore safe?** It runs inside the battle update on the main thread (GGPO's load is called from there), the
+same thread that ticks, spawns, reclaims and records draws, so it never interleaves with them.
+(i) Render thread off ("Faster display", the default): safe; nothing else touches the pools. (ii) Render thread on:
+equally safe for the pools, because the render thread reads only command lists (8.b). In both cases hold the three Eva
+critical sections, in the order above, around `Save` and `Restore` (`src/game/EvaLocks.hxx`): free when uncontended,
+and it excludes the one unexplained creator if it exists. No thread needs to be quiesced (medium: high for the render
+thread, low for the unexplained creator).
+
+### 8.b Draw recording
+
+`System::vf4` (S 0x830EE0 / C 0x82BCF0) is the battle draw; it calls the render manager (System +0x34) with the draw
+mask unless control word [12] is set (8.h). `ParticleVisualComponent::vf4` (S 0x870290) and `DecorFx::VisualComponent::vf4`
+call `EmEffect::vf12` -> `EmEffectEcb_Draw` (S 0x767DE0), which walks the Ecb's nodes and calls each node's draw: the
+particle draws (`EmEffectSpriteParticle::vf17` S 0x75D3B0 and siblings) **copy** positions, UVs and colours out of the
+elements into vertex records, and the emitters write values into the context's command buffer (+0xA30 cursor). No
+command holds a pointer into a pool. The context is the single global 0x1334FB0 and its block is submitted by
+`EvaApp::vf2` after the phase update, so recording happens on the main thread, inside the frame, after the update.
+A restore runs before the draw of the same frame on the same thread: no frame can tear (high).
+
+### 8.c DecorFx: when stage effects are made, and which actors tick
+
+`Effect.Create` is a Lua binding (module "Effect": Create, Release, ReleaseGroup, Kill, KillGroup, Search, SetTranslate,
+SetRotate, Hold, SetResetType, SetGroup, SetMoveAll; `Lua_RegisterEffectModule` S 0xB56BA0 / C 0xB51FF0). The module is
+put only into Lua states built by `Field_RegisterLuaModules` (S 0x8984A0 / C 0x8932C0), whose two callers are the stage
+build (`Field::ActorFactory::vf1`, load time) and `Field::Detail::Actor::vf25` (a one-shot script runner, vftable slot 25
+at S 0xE37828). The callers of slot 25 are virtual and were not resolved. So: stage effects are made at stage load
+(high), and **a stage script run during a fight could make or release one** (not excluded, low). Release frees the Ecb
+through `DecorFx_EcbDeleter` (S 0xB55C70 / C 0xB510C0 = `EmEffect::vf6`) when the DecorFx actor's shared pointer dies;
+Kill only stops emission (DecorFx actor slot 13 -> S 0xB11B40). The design's guard stands: hook `Lua_Effect_Create` and
+`DecorFx_EcbDeleter`; a call during a fight frame calls `EffectState::DisableForBattle()` (one log line).
+
+Actor classes sharing the update `XG::SFTK::Actor::vf1` (S 0x4779C0 / C 0x478150), the decor test's two matches:
+`Decor::Detail::Actor` (vftable S 0xE38C64 / C 0xE33C34) is presentation, runs on live frames only;
+`DecorFx::Detail::Actor` (S 0xE3BCBC / C 0xE36C8C) holds pool state and **must tick in a resim**. `Field::Detail::Actor`
+does not match the old test and is not touched. `src/game/PresentationActors` classifies by these vftables (high for
+the identities; medium that decor models write nothing gameplay reads, as in 4.5).
+
+### 8.d Every path that frees a Vfx object or an Eva effect
+
+| Path | What it frees | Deferral |
+|---|---|---|
+| `Container::vf14` reclaim (S 0x87B720 / C 0x876550), run every frame as the task **"VfxDelete"**: `VfxContainer_DeleteTask` (S 0x5304B0 / C 0x5306B0) is `this->vf14()`, registered by `Container::vf3` (S 0x87D030 / C 0x877E60) at order 0x04A00001. So "VfxDelete" is not a message handler: it is the reclaim | dead objects: `vf11(0)` kill, unlink, slot back; also prunes the 48-byte group records (+0x8B0) by the same getter | **deferred** (VfxReclaim) |
+| `Vfx::Impl::Actor::vf11` kill (S 0x87E7C0 / C 0x8795F0) -> `VfxActor_KillBody` (S 0x876720 / C 0x871550) | resets the actor and calls the visual component's slot 17 (`ParticleVisualComponent::vf17`, `EmEffect::vf6`) **confirmed** | the callee of every row |
+| `Container::vf7` restore (S 0x87BAE0 / C 0x876910) | objects born after the restored id (8.i), `vf11(1)` | intended: they did not exist |
+| `Container::vf23(1)` (S 0x87C5A0 / C 0x8773D0) kill all; `vf23(0)` stops the pending vector under +0x898 | every listed object | battle end: `VfxReclaim::Clear()` |
+| `Container::vf5` reset (S 0x87C3D0 / C 0x877200) | every slot object's slot 5, lists and slot stack reset | round reset: `Clear()` |
+| `Container::vf13` (S 0x87C880 / C 0x8776B0) | stops objects flagged at +0xB8 (`sub_876A60(1)`) | not a free |
+| `ParticleVisualComponent::vf5` respawn | the slot's previous Ecb before creating the new one | inside spawn: born-after rule |
+| `DecorFx_EcbDeleter` | a stage effect, when its DecorFx actor dies (Lua Release/ReleaseGroup S 0xB55E10 / 0xB55D60, field teardown) | guard of 8.c |
+| `EmEffectEcb_Tick` | finished nodes and dead particles (pool memory only) | part of the snapshot |
+| `EvaApp::vf10` | the pools, at exit | n/a |
+
+`Container::vf7` does not use the alive getter (it compares spawn ids), the update tasks VfxPre0/Post0/Pre1/Post1
+(`Container` slots 15, 18, 16, 19; S 0x87CC10 / 0x87D3B0 / 0x87CBE0 / 0x87D380, C 0x877A40 / 0x8781E0 / 0x877A10 /
+0x8781B0) read the alive word themselves, so a deferred dead object is neither updated nor ticked (high).
+
+### 8.e Re-initialisation of a reused entry
+
+- **Nodes:** each concrete node's construct (`EmEffectNode_SimpleSprite_ctor` S 0x595400 / C 0x5951E0, reached from the
+  pool pop in S 0x595190 and its eight siblings) writes every dword of the 0x50 bytes (high for the one read, medium for
+  the eight siblings of the same shape).
+- **Effects:** `EmEffectEcb_ctor` writes +0x00..+0x1C, the matrix +0x30..+0x70, +0x70..+0x9C, +0xD0..+0xE4 and the
+  vectors its `sub_44C120` calls return into; `InitFromResource` then writes the resource, seed and node list. Only
+  padding is left (medium).
+- **Elements:** written field by field by the emitter's init (`EmEffectOmniEmitter::vf14` S 0x75F360 writes +0x0C, +0x10,
+  +0x14, +0x30..+0x40, +0x80..+0x88 of its state block, and the particles' emit paths their own fields). Not every byte.
+
+So "save only live slots" restores every byte any live entry has, and a reused element can hold bytes of an earlier
+owner in fields its new owner has not written yet. Those bytes are the same in a first run and its resim only if the
+free slot's bytes are; they are not restored. Whether any element field is read before it is written is **not
+verified** (low risk: the visible fields are written at init). Zeroing dead slots would not help: the first run read
+the stale bytes, not zeros. The rule: live-only, dead slots left as they are; experiment 7 (hashes of the live bytes
+at depth 0 and depth 7) catches a dependence, and the fix if it shows is a full copy of the element pool only.
+
+### 8.f What in an entry is not plain data, and the rule
+
+Read in `EmEffect::vf5`, `EmEffectEcb_ctor`, `InitFromResource`, `EmEffectPools_CreateNode`, the node constructs and the
+sprite draw: an entry holds vftables, pool addresses (list and child links, the node's element, the Ecb's `EmRandom`
+pointer), manager addresses (the list sentinel, the allocator +0x64), and raw pointers into effect resource data (Ecb
++0x14 the resource, +0x18 resource+0x10; node +0x20 the resource node). **No reference count is taken anywhere on those
+paths (no interlocked operation), no COM pointer, no sound handle, no task or callback registration.** Textures are
+reached at draw time through the global texture manager by index. The only reference-counted object near an Ecb is
+`ParticleVisualComponent`'s `shared_ptr` at +0x10C, whose deleter is the no-op S 0x449850: it owns nothing.
+
+The resources an Ecb points at are owned by the Vfx objects' resource tables (`ParticleVisualComponent` +0xF4, a
+vector of `shared_ptr`s, set at spawn) and by the stage, and are released only when those objects are torn down at
+battle end, not within a fight (medium).
+
+**The rule:** Save and Restore copy bytes and run no game code: no constructor, destructor, allocator or deleter.
+Both directions balance by construction. An effect created after the saved frame owns nothing outside the pools, so
+writing the free stack and counts back is its whole release; its owner (a Vfx object born after the frame) was killed
+by `Container::vf7` before the pool restore, and its other owner kind (DecorFx) cannot appear mid-fight without
+tripping the guard. An effect destroyed after the frame comes back with pointers into resources that are still loaded,
+because no resource is released inside a fight, and its owner object is still in its container because VfxReclaim held
+it. What must hold for this: the order (container restore first, then pools), the deferral, and the DecorFx guard.
+
+### 8.g Community addresses
+
+Matched with `port_by_signature.py` (sig N) or `compare_at.py` at the neighbours' delta (cmp a/b), vftables by the
+slot functions' pointers in `.rdata` (slot).
+
+| What | S | C | Match |
+|---|---|---|---|
+| `Lua_Effect_Create` / `Lua_RegisterEffectModule` | 0xB562D0 / 0xB56BA0 | 0xB51720 / 0xB51FF0 | sig 64 / cmp 1.00/1.00 |
+| Lua Kill / Release / ReleaseGroup / KillGroup | 0xB55770 / 0xB55E10 / 0xB55D60 / 0xB55CB0 | 0xB50BC0 / 0xB51260 / 0xB511B0 / 0xB51100 | cmp / sig 32 / cmp / cmp, all 1.00/1.00 |
+| `Field_RegisterLuaModules` / `Field::Detail::Actor::vf25` | 0x8984A0 / 0x89E700 | 0x8932C0 / 0x899520 | sig 24 / sig 64 |
+| `Field::ActorFactory::vf1` | 0xB187A0 | 0xB13BD0 | cmp 1.00/1.00 |
+| `Container::vf3` / `vf5` / `vf7` / `vf13` / `vf23` | 0x87D030 / 0x87C3D0 / 0x87BAE0 / 0x87C880 / 0x87C5A0 | 0x877E60 / 0x877200 / 0x876910 / 0x8776B0 / 0x8773D0 | sig 64 / 48 / 128 / 48 / 64 |
+| `Container` slots 15, 16, 18, 19 | 0x87CC10 / 0x87CBE0 / 0x87D3B0 / 0x87D380 | 0x877A40 / 0x877A10 / 0x8781E0 / 0x8781B0 | sig 24 |
+| `VfxContainer_DeleteTask` | 0x5304B0 | 0x5306B0 | sig 16 |
+| `Vfx::Impl::Actor::vf11` / `VfxActor_KillBody` | 0x87E7C0 / 0x876720 | 0x8795F0 / 0x871550 | sig 64 |
+| `XG::SFTK::Actor::vf1` (shared actor update) | 0x4779C0 | 0x478150 | sig 16; slot 1 of both decor vftables |
+| `Decor::Detail::Actor` vftable | 0xE38C64 | 0xE33C34 | slot 3 (S 0x891090 -> C 0x88BEB0, sig 96) |
+| `DecorFx::Detail::Actor` vftable | 0xE3BCBC | 0xE36C8C | slot 3 (S 0x85F770 -> C 0x85A590, sig 96) |
+| `App::GamePhase` vftable / slot 5 | 0xE0F5E0 / 0x403720 | 0xE0A5C0 / 0x4037E0 | slot / cmp 1.00/1.00 |
+| `Afx_MainThreadFrame` / `Afx_RenderThreadFrame` / `Afx_RenderThreadLoop` | 0x56CD20 / 0x56CFD0 / 0x57AC50 | 0x56C870 / 0x56CB20 / 0x57A980 | cmp 0.95/1.00 / sig 16 / sig 16 |
+| Render thread creation (`sub_57C920`) / `EvaApp::vf2` | 0x57C920 / 0xAF5B70 | 0x57C680 / 0xAF14B0 | sig 16 / sig 48 |
+| `System::vf4` (battle draw) / `System::Update` | 0x830EE0 / 0x831140 | 0x82BCF0 / 0x82BF50 | sig 16 (Update matches BATTLE_INPUT) |
+| `DirectorMediator` slots 27, 28, 30, 31, 32 | 0xB616E0 / 0xB5FBC0 / 0xB5FA60 / 0xB5F9E0 / 0xB5F8F0 | 0xB5CAC0 / 0xB5AFA0 / 0xB5AE40 / 0xB5ADC0 / 0xB5ACD0 | sig 64 / 32 / 32 / 16 / 256 |
+| `InputDirector_RollbackRequest` | 0x82A440 | 0x825250 | cmp 1.00/1.00 (as BATTLE_INPUT) |
+| `ActorMediator` slot 19 (the spawn clock, 8.i) | 0xB63B40 | 0xB5EF20 | cmp 1.00/1.00 at the `DirectorMediator` delta (two siblings also score 1.00: confirm by the "Input" immediate) |
+| `EmEffectNode_SimpleSprite_ctor` | 0x595400 | 0x5951E0 | sig 512 |
+
+### 8.h The game's native replay, and whether it masks presentation
+
+The online input director's pre-update check `InputDirector_RollbackRequest` (S 0x82A440 / C 0x825250) passes a pending
+request to the battle's `DirectorMediator` (the object every director reaches through its weak pointer at +0x4C;
+vftable S 0xE3EBAC) slot 31 (S 0xB5F9E0 / C 0xB5ADC0) with `{lo = key, hi = from}` and `count`, then sets D+0x58 =
+from + 1. Slot 31:
+
+1. calls slot 27 (S 0xB616E0 / C 0xB5CAC0) = **restore every director** (S 0xB61AF0: each director's slot 7 with the id)
+   **and every object of the actor map** (S 0x833660: each object's slot 7), i.e. the engine's own `RestoreAll`;
+2. writes the System control struct (System +0x54, reached through mediator +0x3C): [9] = count, [11] = 1.
+
+The next `System::Update` (S 0x831140) then runs `count` substeps in one call. A substep is the same work as a live
+frame: the second task map's slot 9, the first map's slot 8, the jobs (System +0x2C), the second map's slot 10 (the Vfx
+tasks VfxDelete/VfxPre/VfxPost, the Eva tick, the decor and DecorFx updates, fighters, projectiles, sound actors all
+live in these maps). The once-per-update tail (first map's slot 9, jobs' slot 1) runs once after the substeps unless
+control [10] is set. Afterwards [8..11] are reset to 1, 1, 0, 0. Slot 30 (S 0xB5FA60) is the same speed-up without the
+restore (catch-up when 30 frames behind, `count = 2`); slot 28 (S 0xB5FBC0) sets [8] = n, [10] = [12] = 1: n frames
+per update **with the battle draw skipped** (`System::vf4` returns while [12]), used for the replay channel's
+fast-forward; slot 32 (S 0xB5F8F0) reads [11].
+
+**Readers of a "replaying" state:** [11] is read by `System::Update`'s gate and slot 32; [12] by `System::vf4` only.
+A scan of every `+0x80` slot load in the battle, Vfx (S 0x86E000..0x87FFFF), Eva (0x750000..0x790000), Decor, DecorFx
+and Battle::Sound code finds no caller of slot 32 there; none of the effect functions decompiled for this document
+(spawn, age, tick, stop, release, reclaim, the Vfx tasks, the DecorFx tick, the Eva tick) reads the control struct.
+**The native rollback masks nothing per subsystem: it restores the mementos and re-runs every substep blindly**;
+effects, decor and sounds re-run (the Eva state of effects born before the target is re-ticked, as section 2.3 found),
+and only the draw happens once per displayed frame because it is outside the substep loop. The Battle::Sound actor's
+restore (S 0x8812D0) is the one presentation-aware piece: it stops real sounds started after the id's high word, for
+the replay to start them again (the sidecar's comment in `System.cxx`). That matches Capcom's 2012 sound complaints.
+Consequence: there is no native flag to borrow; the pool restore is needed whichever loop drives the resim, and
+`PresentationActors` must key on our own "this update re-simulates" state, which the core owns (high for the control
+struct and slot 31, medium for "no reader": a scan, not a proof).
+
+### 8.i The memento id's high word and the spawn clock (the rollback core's R13 / X1)
+
+- `Container::vf7` keeps an object iff `spawnId <= (int)id.hi`, a **signed** compare (`cmp eax,[ecx+4]; jle`, S 0x87BB64):
+  the **high** word, as the core says (high).
+- The spawn id is set once at spawn: `Container::vf11` calls the actor mediator's slot 19 (the container's weak pointer
+  at +0x4C is an `ActorMediator`) and passes it to the object's slot 12. `ActorMediator::vf19` (S 0xB63B40 / C 0xB5EF20)
+  finds the director named "Input" and returns `Input::Detail::Director` **+0x58, the current input frame**, or -1 when
+  there is none (high).
+- That clock is 0 after every RoundStart (BATTLE_INPUT §3/§6), incremented by the input director's slot 10 **once per
+  substep** of `System::Update`, after the actors' updates of that substep. A substep runs only when no pause bit is set
+  (System +0x54 [5] without [6]): the stall bit 0x10, the offline pause and the KO freeze stop it (high). Hitstop is per
+  fighter and does not stop the substep loop, so the clock runs through it (medium); super freeze was not traced (low,
+  X1). It is per round, not per battle and not per container. It is in the input director's own memento offline, so a
+  restore rewinds it with everything else (medium: the director memento's size covers +0x58, its body was not read).
+- **The sidecar's `{frame, 0}`** therefore keeps only objects with spawn id <= 0: every Vfx object spawned after the
+  round's first input frame is killed by every restore and never re-spawned unless its spawn falls inside the replayed
+  span. Hit sparks that survive one frame and every fireball trail disappear at the first rollback after their spawn.
+  **This alone produces "hit effects end right away" and "fireballs lose their trail"**, independently of the Eva tick
+  (high for the mechanism, the lab confirms the size of it).
+- **Which high word is right.** An object spawned in the update after save S carries the clock value that S already
+  holds (the increment comes at the end of a substep). With `hi = clock at the save`, that object survives a restore to
+  S: an off-by-one. The native request uses `hi = from` and leaves the clock at `from + 1`, i.e. **hi = clock - 1**. So
+  the key should be `{GGPO frame, clock read after the update - 1}` (signed; -1 at a round's first frame kills
+  everything, which is right). With a stopped clock (a paused update that still spawns, e.g. from the flow scene),
+  born-after cannot be told from the clock at all; whether anything spawns while paused is X1's to measure.
+
+**Where this document and EMBER_ROLLBACK_CORE.md (d99426d3) disagree:**
+
+1. Frame key: the core takes `hi = slot19()` read right after the frame's update; 8.i says `slot19() - 1` (native rule).
+2. Effects interface: the core (5.2) quotes this document's first-pass outline: `std::optional<EffectState>
+   Open(const EffectBuild&)`, `void Save(DWORD)`, `VfxReclaim::AfterRestore()`. The module as built is
+   `std::variant<EffectState, OpenError> Open(GameMemory, const EffectBuild&)` (one per-build table, `EffectBuild.hxx`,
+   shared with `PresentationActors`), `SaveResult Save(frame)`, `RestoreResult Restore(frame)`,
+   `VfxReclaim::BeginUpdate(frame)` before each update and `VfxReclaim::Restored(frame)` after a restore (the frame is
+   needed: deaths noted at or after it are forgotten), `EffectState::DisableForBattle()` for the DecorFx guard. Section
+   9 is written against the module.
+3. The core files the modules under `game/battle/`; this branch has them in `src/game/` (PORT_DESIGN's layout). Moving
+   them is one rename when the core lands.
+
+The order agrees: effects save is the last step of Save, effects restore the last step of Load, after every object
+memento and the gap regions; both key by the GGPO frame.
+
+## 9. Wiring plan
+
+The modules are in `src/game/` (`EffectState`, `EvaLocks.hxx`, `VfxReclaim`, `PresentationActors`) with their tests in
+`tests/game/` (`SfxtEffectState`), built as the static library `sfxt_game_effects` (`cmake/sfxt_35_game_effects.cmake`).
+Nothing calls them yet. This section is written against `src/sfxt/Sidecar.cxx` at
+f0683502 (the parked sidecar) so the follow-up is mechanical; if the rollback core (EMBER_ROLLBACK_CORE.md 2.3 and 4.8)
+lands first, the same calls go into `GameBattle::Save` step 6 and `GameBattle::Load` step 7, in the same order.
+
+### 9.1 Precondition: the memento key (8.i)
+
+The pool restore is only as right as `Container::vf7`'s born-after kill. Today's `{frame, 0}` over-kills (every Vfx
+object spawned after the round's first frame dies at every restore): safe for the pools (their Ecbs are released by
+the game before the pools are written) but it throws the effects away, so the visible fix needs the key's high word to
+be the spawn clock. The high word must be **`ActorMediator` slot 19 read after the frame's update, minus 1** (8.i). A
+high word one too large keeps an object born after the frame, whose Ecb the pool restore then frees under it: a
+dangling pointer, not a cosmetic error. So: ship the pool restore only together with the key fix, and keep experiment
+5's dangling check (9.5) on in the lab until X1 has measured the clock through hitstop, KO freeze and supers.
+
+### 9.2 Ownership and battle life
+
+One `EffectsRollback` value owned by the sidecar's battle state (PORT_DESIGN "BattleState"; in the parked sidecar a
+`std::optional` next to `g_extraState`):
+
+```cpp
+struct EffectsRollback {
+	game::EffectBuild build;                  // kSteamEffectBuild or kCommunityEffectBuild, .Rebased(imageDelta)
+	std::optional<game::EffectState> pools;   // Open once per process (the pools live for the process)
+	game::VfxReclaim reclaim;
+};
+```
+
+- At DLL attach, after the build is known: `BindVfxReclaimHooks(reclaim, originalReclaim, originalAlive)` and
+  `BindPresentationHooks(build, originalActorUpdate)`, then install the hooks (9.4).
+- In `Update` when a new System is seen (the place that resets `g_extraState`): `Open` if not yet open
+  (`GameMemory{}`, `build`; a failure logs
+  `effects: open failed (%s): the battle runs with the game's own effect tick` and leaves `pools` empty), else
+  `pools->Reset()`; `reclaim.Clear()`.
+- At a round reset (where the sidecar logs "ring reset" and refuses rollbacks; `Container::vf5` runs there):
+  `reclaim.Clear()`. Held objects are reclaimed by the next frame's VfxDelete as usual.
+
+### 9.3 Call sites in `Sidecar.cxx`
+
+Order rule (4.2, 4.8 of the core): the effects step is the **last** step of a save and the **last** step of a restore,
+after `RestoreAll` (whose `Container::vf7` kills the objects born after the frame) and after `RestoreExtra`.
+
+1. **Save.** `GgpoSave` (line 2008), inside `if (!g_netSkipSave)`, after the HUD ring copy (last statement of the block):
+   ```cpp
+   if (effects.pools) { game::EvaLockGuard lock({}, effects.build.evaManager); NoteSave(effects.pools->Save(frame)); }
+   ```
+   The live record in `UpdateHook` (line 3691: `system.RecordAll(++g_frame)` then `RecordExtra`) gets the same line, so
+   the lab's live frames are saved like netplay's. Better: one `RecordFrame(System&, DWORD)` used by both, which is the
+   sidecar's own todo (no second sequence).
+2. **Restore.** `RestoreFrame` (line 2085), after its last statement (the HUD cache):
+   ```cpp
+   if (effects.pools) { game::EvaLockGuard lock({}, effects.build.evaManager); NoteRestore(effects.pools->Restore(frame)); }
+   effects.reclaim.Restored(frame);
+   ```
+   `reclaim.Restored` runs even when the pools are off: the container's arena restore made the objects alive again.
+3. **Lab paths.** `StressCheck` (line 742) restores with its own copy of the sequence (`RestoreAll`, `RestoreRng`,
+   `RestoreExtra`, twice); replace both copies with `RestoreFrame(from)` and its per-frame `RecordAll` with
+   `RecordFrame`. The lab paths at lines 3008, 3253, 3274 already use `RestoreFrame`.
+4. **The reclaim frame.** Before every battle update, live or re-simulated (`GameUpdate` in `UpdateHook`, `NetSimUpdate`
+   in `GgpoAdvance` line 2183 and the lab loops): `effects.reclaim.BeginUpdate(<the frame whose save this update
+   starts from>)` (`g_simFrame` in GGPO terms: GGPO saved frame F, the update now runs from F). Where
+   `g_resimulating` is set and cleared around a re-simulated update, call `game::SetResimulating(true/false)` too
+   (or replace the global with it).
+5. **Logging.** `NoteSave` / `NoteRestore` log the first result other than `Saved` / `Restored` per battle with the frame
+   (`effects: frame %lu over budget (%zu KiB live): restore will leave the pools live`, `effects: restore of %lu: %s`)
+   and count the rest; the battle's end line: `effects: saves %u restores %u over-budget %u corrupt %u peak %zu KiB
+   held %zu reclaim-overflow %u`. None of these is fatal: effects are presentation.
+
+### 9.4 Hooks: what is installed, what is deleted
+
+| Install | Where | Steam | Community |
+|---|---|---|---|
+| `ReclaimShim` | `Vfx::Impl::Container` vftable slot 14 (a slot write; the original goes to `BindVfxReclaimHooks`) | 0xE3A424 (-> 0x87B720) | 0xE353F4 (-> 0x876550) |
+| `AliveShim` | `Vfx::Impl::Actor` vftable slot 15 (original to `BindVfxReclaimHooks`) | 0xE39F70 (-> 0x49BE40) | 0xE34F40 (-> 0x49C650) |
+| `ActorUpdateShim` | detour of `XG::SFTK::Actor::vf1`, the function `PatchDecorResim` already finds by its bytes | 0x4779C0 | 0x478150 |
+| DecorFx guard | detours of `Lua_Effect_Create` and `DecorFx_EcbDeleter`: during a fight frame, `pools->DisableForBattle()` and one log line | 0xB562D0, 0xB55C70 | 0xB51720, 0xB510C0 |
+
+Slot writes check the slot's current value against the table before writing (a mismatch logs and installs nothing).
+
+Deleted from `Sidecar.cxx`: `g_effectTick`, `EffectTickHook`, `PatchEffectTick` (lines 3510-3540) and its call (line
+4856); `ActorUpdateHook`'s RTTI test and the `std::unordered_map` (lines 3541-3575) become `PatchDecorResim`'s detour
+pointing at `game::ActorUpdateShim` (or the function moves to the frame driver with the rest); the switches
+`SFXT_EFFECT_RESIM` and `SFXT_DECOR_RESIM` go (`SFXT_EFFECTS=0`, read once into the dev options, is the one A/B switch:
+it skips `Open`, which leaves the game's own re-tick).
+
+No render-thread hold is needed (8.a, 8.b): the render thread executes command lists only. `EvaLockGuard` is the only
+synchronisation.
+
+If the new core drives re-simulation through the engine's native replay (`DirectorMediator` slot 31, 8.h) instead of
+calling `System::Update` once per frame, the call sites stay the same (save after every simulated frame's state, the
+restore inside the load); `SetResimulating(true)` then has to cover the substeps of that one update, which the core
+owns.
+
+### 9.5 Acceptance in the game
+
+All runs on the laptop under its guard lock; display runs need `~/ai/model-mode.sh off` first.
+
+1. **Lab depth 7** (`SFXT_LAB=7`, fireball bots): a hit spark plays its whole life: the `eva: ecb` lines of experiment 3
+   show `ticks == vfx` for every Ecb, and the histogram of (ticks, vfx) equals a depth-0 run of the same script.
+2. **Background once per frame:** experiment 4's `eva: decor net steps/frame 1.00` over 600 frames at depth 7, with
+   decor models on live frames only (`PresentationActors`).
+3. **Consistency after every restore** (experiment 5, lab only): free stacks without duplicates, live list count equal to
+   the walked count, every Vfx particle visual's Ecb (+0x108) live in the pools (**dangling 0**), orphans 0.
+4. **Two copies, delay 0** (Proton, direct pair, Ryu mirror fireballs, 10 matches): the full fireball trail and the
+   sparks' tails on the rolling copy (recorded window, frames stepped around a hit), and the `net: final frame N
+   checksum` lines equal on both copies.
+5. **No pool leak over 10 matches:** the three pools' `used` (+0x20, +0x38, +0x50 of the manager) logged at every
+   battle end return to the post-load baseline, and the reclaim's `held` and `reclaim-overflow` stay at 0 between
+   battles.
