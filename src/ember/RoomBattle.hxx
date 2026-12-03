@@ -22,6 +22,7 @@
 
 #include "battle/BattleStack.hxx"
 #include "battle/NetplayBattle.hxx"
+#include "ember/RoomBattleInstall.hxx"
 
 #include "common/MatchResult.hxx"
 #include "common/MatchTelemetry.hxx"
@@ -35,10 +36,9 @@ namespace sfxte {
 
 class RoomBattle final : public ember::game::Battle {
 public:
-	// The battle stack hooked, NetplayBattle the battle driver and the frame end's client, GGPO's assertion handler set;
-	// `pads` (null: this machine's controller) plays this machine's side. False (logged) when the stack could not be
-	// installed.
-	bool Install(sfxt::battle::PadSource* pads);
+	// The battle stack hooked, NetplayBattle the battle driver and the frame end's client, GGPO's assertion handler set,
+	// the lab's lendings in. False (logged) when the stack could not be installed. `matchStarted`: BattleStack::Install's.
+	bool Install(sfxt::game::BattlePatches::MatchStarted matchStarted, const NetplayDevelopment& development);
 	// Every outer tick (EmberHost's GameTick::PollBattle).
 	void Poll();
 	// The netplay battle, for the desync check; null before Install.

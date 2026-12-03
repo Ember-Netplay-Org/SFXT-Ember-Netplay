@@ -1,0 +1,273 @@
+// A developer's private room with no hands on the copy (DevRoom.hxx).
+#include "ember/DevRoom.hxx"
+
+#include "ember/SfxtShell.hxx"
+#include "sfxt/Sfxt.hxx"
+
+#include "sf4e/sf4e__NetplayFacade.hxx"
+
+#include <windows.h>
+
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+
+namespace sfxte {
+
+namespace {
+
+namespace facade = sf4e::NetplayFacade;
+namespace commands = sf4e::commands;
+using Snapshot = facade::RuntimeSnapshot;
+using sf4e::netplay::MatchState;
+using sf4e::netplay::RoomState;
+
+enum class Side { Host, Guest };
+enum class Stage { Setup, Join, Opening, Seat, Play, Done, Stopped };
+
+// What the switches ask, read once.
+struct Plan {
+	Side side = Side::Host;
+	int matches = 1;
+	std::wstring inviteFile;
+	int delay = 2;
+	int rounds = 1, roundSeconds = 30;
+};
+
+std::optional<Plan> ReadPlan() {
+	const char* room = std::getenv("SFXT_DEV_ROOM");
+	if (!room || !*room) return std::nullopt;
+	Plan plan;
+	char side[16] = {};
+	int matches = 1;
+	if (std::sscanf(room, "%15[a-z],%d", side, &matches) < 1 || matches < 1) {
+		sfxt::Log("dev room: SFXT_DEV_ROOM=%s is not host|guest[,<matches>]: off", room);
+		return std::nullopt;
+	}
+	if (std::string(side) == "host") plan.side = Side::Host;
+	else if (std::string(side) == "guest") plan.side = Side::Guest;
+	else {
+		sfxt::Log("dev room: SFXT_DEV_ROOM side \"%s\" is not host or guest: off", side);
+		return std::nullopt;
+	}
+	plan.matches = matches;
+	wchar_t file[MAX_PATH] = {};
+	const DWORD length = GetEnvironmentVariableW(L"SFXT_DEV_INVITE", file, MAX_PATH);
+	if (!length || length >= MAX_PATH) {
+		sfxt::Log("dev room: SFXT_DEV_INVITE names no file: off");
+		return std::nullopt;
+	}
+	plan.inviteFile = file;
+	if (const char* delay = std::getenv("SFXT_DEV_DELAY")) plan.delay = std::atoi(delay);
+	if (const char* rules = std::getenv("SFXT_DEV_RULES")) std::sscanf(rules, "%d/%d", &plan.rounds, &plan.roundSeconds);
+	return plan;
+}
+
+std::string ReadLine(const std::wstring& path) {
+	std::ifstream in(path);
+	std::string line;
+	std::getline(in, line);
+	while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+	return line;
+}
+
+// Whole or not at all (a temp file and a rename), so the other copy never reads half a line.
+bool WriteLine(const std::wstring& path, const std::string& line) {
+	const std::wstring temp = path + L".tmp";
+	{
+		std::ofstream out(temp, std::ios::trunc);
+		out << line << '\n';
+		out.flush();
+		if (!out) return false;
+	}
+	return MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+}
+
+class DevRoom {
+public:
+	explicit DevRoom(Plan plan) : plan_(std::move(plan)) {
+		sfxt::Log("dev room: %s for %d match(es), delay %d, %d round(s) of %d s", plan_.side == Side::Host ? "host" : "guest",
+		          plan_.matches, plan_.delay, plan_.rounds, plan_.roundSeconds);
+		if (plan_.side == Side::Host) DeleteFileW(plan_.inviteFile.c_str()); // a stale invitation from an earlier run
+		Enter(Stage::Setup);
+	}
+
+	void Tick() {
+		const std::shared_ptr<const Snapshot> now = facade::GetRuntimeSnapshotShared();
+		switch (stage_) {
+		case Stage::Setup: Setup(*now); break;
+		case Stage::Join: Join(*now); break;
+		case Stage::Opening: Opening(*now); break;
+		case Stage::Seat: Seat(*now); break;
+		case Stage::Play: Play(*now); break;
+		case Stage::Done:
+		case Stage::Stopped: break;
+		}
+	}
+
+private:
+	int SeatIndex() const { return plan_.side == Side::Host ? 0 : 1; }
+
+	void Enter(Stage stage) {
+		stage_ = stage;
+		enteredMs_ = lastSentMs_ = GetTickCount64();
+		sentOnce_ = false;
+	}
+	bool Late(unsigned seconds) const { return GetTickCount64() - enteredMs_ > seconds * 1000ull; }
+	// Once at once, then every `seconds`: a command sent while the room settles may be dropped.
+	bool Every(unsigned seconds) {
+		const ULONGLONG now = GetTickCount64();
+		if (sentOnce_ && now - lastSentMs_ < seconds * 1000ull) return false;
+		sentOnce_ = true;
+		lastSentMs_ = now;
+		return true;
+	}
+	void Stop(const char* step, const std::string& why) {
+		sfxt::Log("dev room: stopped at %s: %s", step, why.c_str());
+		Enter(Stage::Stopped);
+	}
+
+	sf4e::netplay::PlayerPreferences Preferences(const Snapshot& now) const {
+		sf4e::netplay::PlayerPreferences preferences = now.preferences;
+		preferences.autoInputDelay = false;
+		preferences.inputDelay = plan_.delay;
+		preferences.tableRules.roundCount = static_cast<std::uint8_t>(plan_.rounds);
+		preferences.tableRules.roundTime = static_cast<std::uint16_t>(plan_.roundSeconds);
+		preferences.lobby.roundCount = plan_.rounds;
+		preferences.lobby.roundTime = plan_.roundSeconds;
+		return preferences;
+	}
+
+	// A controller (the keyboard, when none is kept: a room needs one) and the helper.
+	void Setup(const Snapshot& now) {
+		if (!now.controllerReady) {
+			if (Every(3)) facade::SubmitRuntimeCommand(commands::Input{now.session.generation, sf4e::input::Action::UseKeyboard});
+			if (Late(20)) Stop("setup", "no controller could be assigned");
+			return;
+		}
+		if (!now.helperReady || !now.canOpenRoom) {
+			if (Late(90)) Stop("setup", "rooms never became available: " + now.helperError);
+			return;
+		}
+		if (plan_.side == Side::Host) {
+			commands::HostRoom host;
+			host.generation = now.session.generation;
+			host.preferences = Preferences(now);
+			facade::SubmitRuntimeCommand(std::move(host));
+			sfxt::Log("dev room: opening a private room");
+			Enter(Stage::Opening);
+		} else {
+			facade::SubmitRuntimeCommand(commands::SavePreferences{now.session.generation, Preferences(now)});
+			Enter(Stage::Join);
+		}
+	}
+
+	void Join(const Snapshot& now) {
+		const std::string invitation = ReadLine(plan_.inviteFile);
+		if (invitation.empty()) {
+			if (Late(300)) Stop("join", "no invitation arrived");
+			return;
+		}
+		if (now.preferences.inputDelay != plan_.delay || now.preferences.autoInputDelay) {
+			if (Late(30)) Stop("join", "this copy's settings were not taken");
+			return;
+		}
+		commands::JoinRoom join;
+		join.generation = now.session.generation;
+		join.invitation = invitation;
+		facade::SubmitRuntimeCommand(std::move(join));
+		sfxt::Log("dev room: joining by the invitation in the file");
+		Enter(Stage::Opening);
+	}
+
+	void Opening(const Snapshot& now) {
+		const bool host = plan_.side == Side::Host;
+		if (now.session.room == RoomState::Joined && (!host || !now.invitation.empty())) {
+			if (host && !WriteLine(plan_.inviteFile, now.invitation)) return Stop("room", "the invitation could not be written");
+			sfxt::Log("dev room: in the room%s", host ? "; the invitation is in the file" : "");
+			Enter(Stage::Seat);
+		} else if (!now.session.error.empty()) {
+			Stop("room", now.session.error);
+		} else if (Late(90)) {
+			Stop("room", "never joined");
+		}
+	}
+
+	void Seat(const Snapshot& now) {
+		if (now.localSlot == SeatIndex()) {
+			sfxt::Log("dev room: seated as P%d", SeatIndex() + 1);
+			Enter(Stage::Play);
+			return;
+		}
+		if (Every(3)) {
+			commands::RoomAction take;
+			take.generation = now.session.generation;
+			const auto& room = now.Room();
+			take.roomAction.kind = sf4e::room::ActionKind::Queue;
+			take.roomAction.table = 0;
+			take.roomAction.roomEpoch = room.roomEpoch;
+			take.roomAction.revision = room.revision;
+			take.roomAction.tableRevision = room.tables[0].revision;
+			take.roomAction.seat = static_cast<std::int8_t>(SeatIndex());
+			facade::SubmitRuntimeCommand(std::move(take));
+		}
+		if (Late(60)) Stop("seat", now.helperError.empty() ? "never taken" : now.helperError);
+	}
+
+	// Ready with the picker's pick once both seats are filled and no game is on, again after each game, until the set
+	// is played. A match counts once its game is Playing.
+	void Play(const Snapshot& now) {
+		const MatchState match = now.session.match;
+		if (match == MatchState::Playing && lastMatch_ != MatchState::Playing) {
+			++played_;
+			sfxt::Log("dev room: match %d of %d live", played_, plan_.matches);
+		}
+		lastMatch_ = match;
+		if (match != MatchState::None) {
+			Enter(Stage::Play); // the Ready's clock starts again once the game is over
+			return;
+		}
+		if (played_ >= plan_.matches) {
+			sfxt::Log("dev room: done: %d match(es) played", played_);
+			Enter(Stage::Done);
+			return;
+		}
+		const auto& table = now.Room().tables[0];
+		if (!table.p1 || !table.p2 || now.session.readyPending) return;
+		if (Every(5)) {
+			commands::Ready ready;
+			ready.generation = now.session.generation;
+			AddShellPick(ready);
+			facade::SubmitRuntimeCommand(std::move(ready));
+		}
+		if (Late(180)) Stop("ready", now.readyFailure.empty() ? "no game started" : now.readyFailure);
+	}
+
+	Plan plan_;
+	Stage stage_ = Stage::Setup;
+	ULONGLONG enteredMs_ = 0, lastSentMs_ = 0;
+	bool sentOnce_ = false;
+	int played_ = 0;
+	MatchState lastMatch_ = MatchState::None;
+};
+
+std::optional<DevRoom>& TheDevRoom() {
+	static std::optional<DevRoom> room = [] {
+		std::optional<DevRoom> made;
+		if (std::optional<Plan> plan = ReadPlan()) made.emplace(std::move(*plan));
+		return made;
+	}();
+	return room;
+}
+
+} // namespace
+
+void TickDevRoom() {
+	if (std::optional<DevRoom>& room = TheDevRoom()) room->Tick();
+}
+
+} // namespace sfxte

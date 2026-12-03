@@ -20,6 +20,10 @@
 //                                            path ends the process with no dialog (a run script's check)
 //   SFXT_LAB_VFX=1                           a line whenever the battle's live Vfx objects grow by 3 or more in a frame
 //                                            (hits, fireballs: where to point SFXT_LAB_SHOTS)
+//   SFXT_LAB_FRAMES=1|2                      the frame record (lab/FrameRecord.hxx): every frame's hashes per scope and
+//                                            part, its inputs and RNG stream to <data dir>rames-<battle>.txt, for
+//                                            tools/refdiff.py; 2 adds every entry's own hash
+//   SFXT_LAB_FRAME_DUMPS=<a>-<b>[,...]       with the record: both scopes' hashed bytes of these frames as state dumps
 //
 // Includes: the standard library only (tested on its own).
 
@@ -49,6 +53,8 @@ struct LabOptions {
 	bool soundLines = false;
 	bool vfxLines = false;
 	int crashAt = -1;                               // SFXT_LAB_CRASH: a deliberate crash before this frame
+	int frameRecord = 0;                            // SFXT_LAB_FRAMES: 0 off, 1 sums, 2 sums and entries
+	std::vector<std::pair<int, int>> frameDumps;    // battle frame ranges, inclusive
 
 	bool Shoots(int frame) const;
 };
@@ -60,5 +66,8 @@ using Environment = std::function<const char*(const char* name)>;
 bool SyncTestRequested(const Environment& env);
 // The options, or the reason a switch was not understood.
 std::optional<LabOptions> ReadLabOptions(const Environment& env, std::string* why);
+// SFXT_LAB_FRAMES and SFXT_LAB_FRAME_DUMPS (the frame record's), for the lab and for a room's match
+// (lab/NetplayRecord). False: the reason in *why.
+bool ReadFrameRecordSwitches(const Environment& env, int& detail, std::vector<std::pair<int, int>>& dumps, std::string* why);
 
 } // namespace sfxt::lab

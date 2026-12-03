@@ -230,6 +230,11 @@ bool ShellTakesPads()
 	return s_menuPads.Takes();
 }
 
+void AddShellPick(sf4e::commands::Ready& ready)
+{
+	TheShell().game.AddPick(ready);
+}
+
 overlay::OverlayUi ShellUi()
 {
 	overlay::OverlayUi ui;

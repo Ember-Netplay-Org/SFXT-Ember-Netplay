@@ -14,11 +14,13 @@ namespace sfxt::lab {
 
 // True once for each battle the lab is to own (the caller's forced Versus).
 using TakeLabBattle = bool (*)();
+// The port base's per-match reset (the guests' caches), called after every match's start (BattlePatches).
+using MatchStarted = void (*)();
 
 // The lab installed for this process: its hooks verified and committed in one transaction, the battle driver registered;
 // it lives for the process. False when the exe is not one we know or the hooks did not go in (the reason in *why; the
 // game then runs unhooked by the core). `dataDir` takes the state dumps and the screenshot handshake.
-bool InstallSyncTestLab(const LabOptions& options, netplay::LogSink log, TakeLabBattle takeLabBattle,
+bool InstallSyncTestLab(const LabOptions& options, netplay::LogSink log, TakeLabBattle takeLabBattle, MatchStarted matchStarted,
                         std::filesystem::path dataDir, std::string* why);
 
 } // namespace sfxt::lab

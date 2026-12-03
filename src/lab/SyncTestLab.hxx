@@ -2,11 +2,9 @@
 
 // lab/SyncTestLab: the rollback core's in-game lab (docs/design/EMBER_ROLLBACK_CORE.md sections 4.10, 5.4 and 7, rung R2;
 // docs/design/EMBER_ROLLBACK_INGAME.md). Under SFXT_SYNCTEST (lab/LabOptions.hxx) it is the process's battle driver and
-// the composition root of everything a battle under our core needs, made once per process in this order:
-//
-//   one HookSet: the battle driver (System::Update and its destructor), PadIo, BattleSound, HudResync, BattleEffects,
-//   BattlePatches; committed in ONE transaction after the port base's (the sidecar's own netcode hooks are not installed
-//   in this process: src/sfxt/Sidecar.cxx, ChooseBattleOwner); then GameEngineCalls, GameBattle over them, the probe.
+// builds on the process's battle stack (battle/BattleStack: the one composition of the core's hooks and GameBattle, the
+// product's too), committed in ONE transaction after the port base's (the sidecar's own netcode hooks are not installed
+// in this process: src/sfxt/Sidecar.cxx, ChooseBattleOwner); then its own probe, clock and record over GameBattle.
 //
 // A lab battle is the one the caller's predicate claims (the forced Versus of SFXT_FORCE_PICKS: the sidecar's
 // TakeForcedBattle, true once per started battle, a rematch included). On its first update the lab binds GameBattle to
@@ -28,15 +26,10 @@
 #include <optional>
 #include <string>
 
+#include "battle/BattleStack.hxx"
 #include "battle/GameBattle.hxx"
 #include "game/BattleDriver.hxx"
-#include "game/HookSet.hxx"
-#include "game/battle/BattleEffects.hxx"
-#include "game/battle/BattlePatches.hxx"
-#include "game/battle/BattleSound.hxx"
-#include "game/battle/EngineCalls.hxx"
-#include "game/battle/HudResync.hxx"
-#include "game/battle/PadIo.hxx"
+#include "lab/FrameRecord.hxx"
 #include "lab/LabBot.hxx"
 #include "lab/LabClock.hxx"
 #include "lab/LabInstall.hxx"
@@ -51,15 +44,14 @@ class SyncTestLab final : public game::BattleDriver {
 public:
 	// InstallSyncTestLab (lab/LabInstall.hxx): the lab, hooked, or null.
 	static SyncTestLab* Install(const LabOptions& options, netplay::LogSink log, TakeLabBattle takeLabBattle,
-	                            std::filesystem::path dataDir, std::string* why);
+	                            MatchStarted matchStarted, std::filesystem::path dataDir, std::string* why);
 
 	int Update(game::BattleUpdate& update) override;
 	void BattleGone(void* system) override;
 
 private:
 	SyncTestLab(const LabOptions& options, netplay::LogSink log, TakeLabBattle takeLabBattle, std::filesystem::path dataDir,
-	            const game::BattleAddresses& addresses);
-	bool Hook(std::string* why);
+	            std::unique_ptr<battle::BattleStack> stack);
 	void Begin(void* system);
 	void End(const char* why);
 	void Summary() const;
@@ -77,18 +69,13 @@ private:
 	netplay::LogSink log_;
 	TakeLabBattle takeLabBattle_;
 	std::filesystem::path dataDir_;
+	std::unique_ptr<battle::BattleStack> stack_;
 	const game::BattleAddresses* addresses_;
-
-	game::HookSet hooks_;
-	game::PadIo pads_;
-	game::BattleSound sound_;
-	game::HudResync hud_;
-	game::BattleEffects effects_;
-	game::BattlePatches patches_;
-	std::optional<game::GameEngineCalls> engine_;
-	std::optional<battle::GameBattle> game_;
+	game::BattleEffects& effects_;
+	battle::GameBattle* game_;
 	LabClock clock_;
 	std::optional<LabProbe> probe_;
+	std::optional<FrameRecord> record_; // SFXT_LAB_FRAMES
 
 	// The battle the lab plays now (null: none).
 	void* system_ = nullptr;
@@ -99,8 +86,6 @@ private:
 	std::size_t nextDiscovery_ = 0;
 	std::uint32_t control_[2] = {};
 	std::array<std::uint8_t, 0x1C> request_{}; // the scene machine's request (+0x74), as last logged
-	game::BattleEffects::Trace effectsTrace_{};
-	std::size_t deadCallersLogged_ = 0;
 	int vfxListed_ = 0;      // SFXT_LAB_VFX: the live Vfx objects after the last frame
 	std::vector<std::uintptr_t> vfxClasses_; // the Vfx object classes met in the containers' lists (logged once each)
 	unsigned battles_ = 0, mismatches_ = 0, hitches_ = 0;

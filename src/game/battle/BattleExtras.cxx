@@ -17,8 +17,12 @@ struct Range {
 };
 constexpr Range kTimeState[] = {{0x1F4, 0x1F8}, {0x200, 0x204}, {0x208, 0x3CC}, {0x4C8, 0x504}};
 constexpr Range kTeam = {0x40, 0x80};
-// E6, E7, E8.
+// E6, E7, E8. The update control's slow motion (IDA, Steam System::Update 0x831140): every update ends with
+// `if (++c[13] > c[14]) c[13] = 0` and the substep runs only while `!c[13] || c[11]`; DirectorMediator slot 36
+// (S 0xB5F890) sets the divider c[14], slots 38/39 (S 0xB5F730 / 0xB5F640) its flag bits in c[15]. A KO's slow motion
+// is battle state a replay across it must find as it was.
 constexpr Range kPauseMasks = {0x14, 0x1C};
+constexpr Range kSlowMotion = {0x34, 0x40};
 constexpr Range kFreezeLatch = {0x1E4, 0x1E8};
 constexpr Range kVoiceState = {0x170, 0x178};
 // E11: Battle::ReplayIO's four slots ({+0x10 + 0x94 i}, state +0x8C: 0 idle, 1 record, 2 play).
@@ -54,6 +58,7 @@ const char* Describe(ExtraPart part) {
 	case ExtraPart::ActorTimers: return "E4 actor timers";
 	case ExtraPart::TimeState: return "E5 time state";
 	case ExtraPart::PauseMasks: return "E6 pause masks";
+	case ExtraPart::SlowMotion: return "E6 slow motion";
 	case ExtraPart::FreezeLatch: return "E7 freeze latch";
 	case ExtraPart::Voice: return "E8 voice";
 	case ExtraPart::Seed: return "E9 embedded seed";
@@ -123,6 +128,7 @@ ExtrasBind BattleExtras::FindOwners(const BattleSystem& s) {
 
 	AddFixed(ExtraPart::InputWindow, RegionKind::Plain, input, inputDetail_ + kInputWindowBegin, kInputWindowEnd - kInputWindowBegin);
 	AddFixed(ExtraPart::PauseMasks, RegionKind::Plain, nullptr, s.Control() + kPauseMasks.begin, kPauseMasks.end - kPauseMasks.begin);
+	AddFixed(ExtraPart::SlowMotion, RegionKind::Plain, nullptr, s.Control() + kSlowMotion.begin, kSlowMotion.end - kSlowMotion.begin);
 	AddFixed(ExtraPart::FreezeLatch, RegionKind::Plain, match, Bytes(match) + kFreezeLatch.begin, kFreezeLatch.end - kFreezeLatch.begin);
 	for (const Range& r : kTimeState) AddFixed(ExtraPart::TimeState, RegionKind::Plain, time, timeState + r.begin, r.end - r.begin);
 	auto* const* teams = reinterpret_cast<std::uint8_t* const*>(timeState + kTeams);
@@ -201,18 +207,32 @@ bool BattleExtras::AppendSeeds(Slot& slot, const BattleSystem& s, void* object) 
 }
 
 // The seed offsets of a memento class, found once per battle by scanning its first instance for the EmRandom vftable
-// within its memento's size. Another instance may hold no seed at an offset: the IsSeed check decides per word.
+// within its memento's size, kept where every instance has one. An instance may lose one later: the IsSeed check decides
+// per word at every save and restore.
 const BattleExtras::SeedClass& BattleExtras::SeedsOf(const BattleSystem& s, void* object, const MementoClass& memento) {
 	SeedClass& seeds = seedClasses_.at(memento.index);
 	if (seeds.scanned) return seeds;
 	seeds.scanned = true;
 	const auto emRandom = static_cast<std::uint32_t>(s.Resolved(s.Addresses().rng.emRandom));
 	const std::size_t size = std::min<std::size_t>(MementoSize(object, memento.offset), 0xFFFF); // offsets are 16-bit
-	for (std::size_t o = 0; o + 8 <= size && seeds.count < kSeedsPerClass; o += 4) {
+	const auto precededByEmRandom = [&](void* instance, std::size_t seed) {
 		std::uint32_t word;
-		std::memcpy(&word, Bytes(object) + o, sizeof word);
-		if (word == emRandom) seeds.offsets[seeds.count++] = static_cast<std::uint16_t>(o + 4);
+		std::memcpy(&word, Bytes(instance) + seed - 4, sizeof word);
+		return word == emRandom;
+	};
+	for (std::size_t o = 0; o + 8 <= size && seeds.count < kSeedsPerClass; o += 4) {
+		if (precededByEmRandom(object, o + 4)) seeds.offsets[seeds.count++] = static_cast<std::uint16_t>(o + 4);
 	}
+	// An offset is the class's only if every instance has the EmRandom there: the scan reaches past the object (a memento
+	// can be larger than its object) into heap blocks whose leftovers differ per process (a desktop run found stale
+	// EmRandom vftables after 7 of 16 projectiles, which became seeds no copy shared: EMBER_DETERMINISM.md C6).
+	s.ForEachObject([&](void* instance) {
+		const std::optional<MementoClass> other = s.MementoClassOf(instance);
+		if (!other || other->index != memento.index) return;
+		const auto kept = std::remove_if(seeds.offsets.begin(), seeds.offsets.begin() + seeds.count,
+		                                 [&](std::uint16_t seed) { return !precededByEmRandom(instance, seed); });
+		seeds.count = static_cast<std::uint8_t>(kept - seeds.offsets.begin());
+	});
 	return seeds;
 }
 

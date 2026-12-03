@@ -32,3 +32,6 @@ foreach(case match failure)
     sfxt_test_locks(${test} loopback_udp_ports)
     sfxt_test_labels(${test} ggpo)
 endforeach()
+
+# FrameTimes: the hitch lines that name a netplay frame's parts.
+sfxt_add_unit_test(NAME SfxtBattleFrameTimes LABELS unit SOURCES frame_times_test.cxx LIBS sfxt_battle_fake STD 20 TIMEOUT 15)

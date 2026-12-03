@@ -23,6 +23,9 @@
 //                  a failure before the result) the match flow is asked to leave every update
 // The System's destructor (BattleGone) ends the match: Idle again, with its Ending to take.
 //
+// Every frame's time by part (FrameTimes): GameBattle's steps, the session's Step and poll, the frame's whole work; a
+// frame over the budget gets a "hitch:" line naming its parts.
+//
 // This machine's pad is the director's slot 0 as the game reads it: the launch gives slot 0 the first device on every
 // machine (VersusLaunch kLaunchDeviceSlots), and GGPO then hands it to the side this machine plays (GameBattle::PadsFor:
 // GGPO player p is director slot p).
@@ -34,7 +37,9 @@
 #include <vector>
 
 #include "battle/BattleResult.hxx"
+#include "battle/FrameTimes.hxx"
 #include "battle/GameBattle.hxx"
+#include "battle/SessionGame.hxx"
 #include "game/BattleDriver.hxx"
 #include "game/FrameLimiter.hxx"
 #include "game/MenuFlow.hxx"
@@ -105,6 +110,8 @@ public:
 
 	// Null: this machine's controller (the director's slot 0 as the game reads it).
 	void SetPadSource(PadSource* source) { padSource_ = source; }
+	// A developer's view of the session's saves (lab builds; null: none).
+	void SetSaveWatch(SaveWatch* watch) { stepped_.SetWatch(watch); } // before any session starts
 
 	BattlePhase Phase() const { return phase_; }
 	const netplay::RollbackSession& Session() const { return session_; }
@@ -132,11 +139,14 @@ private:
 	// The battle goes on without a session (Alone); with `leave`, it is asked to leave every update.
 	void GoAlone(std::optional<game::LeaveReason> leave, const char* why);
 	void End(Ending::Kind kind);
+	void CloseSession();
 	void LogPacing(const char* when) const;
 
 	GameBattle& game_;
 	MatchFlow flow_;
 	netplay::LogSink log_;
+	FrameTimes times_;
+	SessionGame stepped_; // what the session drives: game_, watched in lab builds
 	netplay::RollbackSession session_;
 	netplay::FramePacer pacer_;
 	PadSource* padSource_ = nullptr;
@@ -154,6 +164,8 @@ private:
 	std::optional<Ending> ending_;           // not yet handed over
 	std::vector<netplay::Checkpoint> checkpoints_;
 	int nextPaceLine_ = 0;
+	unsigned sessions_ = 0;                  // sessions started by this process (the save watch's battle number)
+	bool watching_ = false;                  // the save watch has begun this session's battle
 };
 
 } // namespace sfxt::battle

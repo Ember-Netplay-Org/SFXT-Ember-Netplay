@@ -98,6 +98,32 @@ TEST_CASE("the catalog's rules are the codec's")
 	CHECK_FALSE(catalog.availablePick(gems, false, {}, nullptr));
 }
 
+TEST_CASE("the lineup Ember's seats show is the team: the point, then the partner, each in its own look")
+{
+	const ember::GameCatalog& catalog = ember::Catalog();
+	REQUIRE(catalog.lineup != nullptr);
+	for (int point = 0; point < catalog.fighterCount; ++point)
+		for (int partner = 0; partner < catalog.fighterCount; ++partner) {
+			if (point == partner) continue;
+			picks::SfxtTeam team = Team(point, partner);
+			team.point.costume = roster::FighterAt(point)->costumes - 1;
+			team.partner.colour = (partner * 3) % roster::kColours;
+			const ember::Lineup shown = ember::LineupOf(picks::ToPick(team));
+			REQUIRE(shown.size == 2);
+			REQUIRE(shown.fighters[0].fighter == point);
+			REQUIRE(shown.fighters[0].costume == team.point.costume);
+			REQUIRE(shown.fighters[1].fighter == partner);
+			REQUIRE(shown.fighters[1].color == team.partner.colour);
+		}
+	// A room that has only the point shares the Ultra as -1; a pick naming the point twice names no partner.
+	Pick pointOnly = picks::ToPick(Team(7, 8));
+	pointOnly.ultra = -1;
+	CHECK(ember::LineupOf(pointOnly).size == 2);
+	CHECK(ember::LineupOf(pointOnly).fighters[1].fighter == -1);
+	CHECK(ember::LineupOf(picks::ToPick(Team(7, 7))).fighters[1].fighter == -1);
+	CHECK(ember::LineupOf(picks::ToPick(Team(7, 55))).fighters[1].fighter == -1);
+}
+
 TEST_CASE("Versus stages are packed with their floors")
 {
 	const ember::GameCatalog& catalog = ember::Catalog();

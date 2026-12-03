@@ -19,6 +19,10 @@
 
 #include "ember/SfxtOverlay.hxx"
 
+namespace sf4e::commands {
+struct Ready;
+}
+
 namespace sfxte {
 
 // The shell as the overlay draws it: its frame, its keys and the interface size (EmberHost adds the rest).
@@ -35,5 +39,9 @@ bool TakeMainMenuItem(int item);
 
 // The shell holds the pads now, or takes them where Start opens it (Input::MenuTakesPads). Any thread.
 bool ShellTakesPads();
+
+// The pick a Ready carries, as the shell's own Ready gets it (ShellGame::AddPick: the picker's team and stage). Game
+// thread.
+void AddShellPick(sf4e::commands::Ready& ready);
 
 } // namespace sfxte

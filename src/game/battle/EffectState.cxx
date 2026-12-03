@@ -59,7 +59,7 @@ const char* Describe(SaveResult result) {
 	case SaveResult::Saved: return "saved";
 	case SaveResult::OverBudget: return "over the budget: a restore to it leaves the pools live";
 	case SaveResult::Corrupt: return "the pools are corrupt";
-	case SaveResult::Disabled: return "the pools are off for the battle";
+	case SaveResult::Disabled: return "the battle has no pool snapshot";
 	}
 	return "";
 }
@@ -70,7 +70,7 @@ const char* Describe(RestoreResult result) {
 	case RestoreResult::NotInRing: return "the frame is not in the ring";
 	case RestoreResult::OverBudget: return "the frame was over the budget";
 	case RestoreResult::Corrupt: return "the pools are corrupt";
-	case RestoreResult::Disabled: return "the pools are off for the battle";
+	case RestoreResult::Disabled: return "the battle has no pool snapshot";
 	}
 	return "";
 }
@@ -127,7 +127,6 @@ SaveResult EffectState::Save(std::uint32_t frame) {
 
 // Validates all three pools, then decides the budget, then copies: a frame is saved whole or not at all.
 SaveResult EffectState::Capture(Frame& saved) {
-	if (disabled_) return SaveResult::Disabled;
 	if (!LayoutUnchanged()) return SaveResult::Corrupt;
 	std::size_t payload = 0;
 	for (std::size_t i = 0; i < eva::kPoolCount; ++i) {
@@ -154,7 +153,6 @@ SaveResult EffectState::Capture(Frame& saved) {
 
 RestoreResult EffectState::Restore(std::uint32_t frame) {
 	Frame& saved = SlotFor(frame);
-	if (disabled_) return RestoreResult::Disabled;
 	if (saved.frame != frame || saved.kind == Kind::Empty) return RestoreResult::NotInRing;
 	if (saved.kind == Kind::OverBudget) return RestoreResult::OverBudget;
 	const RestoreResult result = Apply(saved);
@@ -183,10 +181,13 @@ RestoreResult EffectState::Apply(Frame& saved) {
 	return RestoreResult::Restored;
 }
 
-void EffectState::Reset() {
+void EffectState::ForgetSavedFrames() {
 	for (Frame& frame : ring_) frame.kind = Kind::Empty;
+}
+
+void EffectState::Reset() {
+	ForgetSavedFrames();
 	stats_ = {};
-	disabled_ = false;
 }
 
 } // namespace sfxt::game

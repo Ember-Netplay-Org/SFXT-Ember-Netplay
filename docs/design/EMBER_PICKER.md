@@ -262,13 +262,16 @@ Back: STAGE -> TEAM -> BOARD -> room
 
 ### 2.8 The team on a room table
 
-- **Now, no library change:** a seat shows one face, the point's (`Portrait`: the board face; `Character`: the seat
-  portrait facing the other seat, `Seat1P` on the left and `Seat2P` on the right). The caption names both fighters:
-  SFxT's `UltraLabel(partner)` and `ShortUltraLabel(partner)` return the partner's name, `UltraBadge` none, and SFxT's
-  locale overlay reorders `room.seat_look` (positional `{0} · {1} · {2}` in every catalog) to `{0} & {2} · {1}`:
-  "Ryu & Ken · Costume 1". The table page's Ultra row reads "Partner" and steps the partner, skipping the point.
-- **Requested (L1):** two faces per seat. The partner's face at 60 % of the point's, overlapping its lower inner
-  corner (the way the game's own cockpit stacks the partner behind the point); the caption unchanged.
+- **Built (L1, the library's team seat, its `docs/design/TEAM_SEAT.md`):** wherever Ember shows a player's pick (a
+  table seat, an Arcade cabinet, a Members row, a post-match row) it shows the team as two equal faces side by side,
+  each player's point at their own edge of the card (the left seat [point][partner], the right seat
+  [partner][point]), the table card widened for them (its least versus card 740 px, from 632). SFxT supplies the
+  team through the catalog (`GameCatalog::lineup`, `SfxtCatalog.cxx` `ShownTeam`, from the codec); the pictures are
+  the picker's faces (`SelectionArt::Character`, `overlay::Pictures()`). The library names the team itself:
+  "Ryu & Ken · Costume 1" (`room.lineup_names`, `room.lineup_look`, in every language), "Ryu & Ken" where the seat is
+  narrow; the English overlay's reordered `room.seat_look` is gone. The table page's Ultra row reads "Partner" and
+  steps the partner, skipping the point.
+- Before it: one face per seat (the point's) and the caption alone carried the partner.
 
 ### 2.9 Empty and missing states
 
@@ -407,9 +410,11 @@ board as the game's layout places the faces), `fighter-face.png`, `fighter-seat-
 
 ### 5.1 To the library's owner (requests, not edits)
 
-- **L1, two faces per seat.** `common/GameCatalog.hxx`: `std::function<int(const selection::Pick&)> partnerOf`
-  (empty for SF4 and SFV); `ui/RoomPanelTables.cxx` `FaceOf`/`SeatLook` carry the partner's `FighterPicture`;
-  `ui/RoomTableCards.cxx` draws it at 60 % over the point's lower inner corner. The caption stays the game's.
+- **L1, two faces per seat. Resolved** (library `sfxt/lib`, `docs/design/TEAM_SEAT.md`): `GameCatalog::lineup` (a
+  game says which fighters a pick shows; null for SF4 and SFV), `ui/Lineup` (`SeatLook::lineup`,
+  `FaceSquare`, `DrawLineupPortraits`, `LineupName`), `DrawSeatScreen` for a lineup and `TableCardShape`'s faces. The
+  maintainer chose two equal faces side by side over the partner inset in the point's corner first built; the library
+  names the team.
 - **L2, a plain #EMB.** `ui/SelectionArt.cxx` `ReadImage`: a file starting "#EMB" goes to `EmbImage` as an expanded
   #EMZ does. SFxT's faces archive is one; without this the faces do not decode in game. A few lines.
 - **L3, Random for more than `pick.fighter`.** `common/RandomFighter.hxx` `RolledPick` and
@@ -426,8 +431,7 @@ board as the game's layout places the faces), `fighter-face.png`, `fighter-seat-
 
 - `SfxtShell` (`ShellGame`): `DrawSelection` calls the picker; `StepSelection` steps the partner for `Ultra` and the
   point's colour for `Appearance`; `AddPick` writes `picks::ToPick(team)`; `FillView` fills the summary from the team.
-- `SfxtProduct`: the `ShellTheme` the picker draws with (no colours of its own), `roomFacesArePicks = true`, and the
-  locale overlay line for `room.seat_look` (2.8).
+- `SfxtProduct`: the `ShellTheme` the picker draws with (no colours of its own) and `roomFacesArePicks = true`.
 - The overlay host: a `SelectionArt` with a D3D9 uploader (L4) and the game's folder as `gameRoot`; `ArtIndex::Read`
   on SelectionArt's worker or at the overlay's start, off the game thread.
 - The game's 64 colour swatches once built (2.6), if the colour chips are wanted.
@@ -479,8 +483,7 @@ device, the warming, on game folders the test builds), `SfxtDdsTests.cxx`.
   and nothing to read as the focus moves over the board. The HUD portraits stay indexed (`ArtIndex`) for L1.
 - **A seat shows the face for Portrait and Character alike**: `Character` cannot know the seat's side, and the face looks
   ahead. The product's pictures are faces (`PictureShapes{128, 128, portraitIsFace}`), so no frame enlarges one past
-  twice its pixels. The caption is "Ryu & Ken · Costume 1" (`room.seat_look` reordered); the brief one names the
-  partner whole too.
+  twice its pixels. The partner's face stands beside it (L1, 2.8); the library's caption names the team.
 - **The pane is always shown**, `min(380·s, 0.4·body)`: it holds the slots and Team and stage, which a narrow window
   would otherwise lose.
 - **Stage cards are as large as fit** (`FitGallery`: 4 across at both sizes, about 200 px wide at 1280x720), in the game's
@@ -511,8 +514,8 @@ resetting it after `SetEmbeddedReturn`, and prefer Ready only when it was opened
 
 ### What the requests would change
 
-- **L1, two faces per seat**: the partner's face over the point's corner; `SfxtPictures` would answer a second face per
-  seat (the faces are already decoded), and the HUD portraits could face each seat's way.
+- **L1, two faces per seat** (done, 2.8): the point and the partner side by side, from the faces `SfxtPictures`
+  already decodes. The HUD portraits (`Seat1P`/`Seat2P`) could still face each seat's way; the faces look ahead.
 - **L2, plain #EMB** (landed on the library branch): with it and WIC's DDS decoding under Proton, `SfxtPictures` could
   become `SelectionArt` requests, if the stage cards' memory (a whole picture each) is acceptable there.
 - **L3, Random for more than the fighter**: the partner's Random card would become choosable, and `NoteRandom` would

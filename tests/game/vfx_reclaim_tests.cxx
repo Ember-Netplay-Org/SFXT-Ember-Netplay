@@ -10,11 +10,12 @@ using namespace sfxt::game;
 
 namespace {
 constexpr VfxObject kSpark = 0x2000, kTrail = 0x3000;
+constexpr VfxContainer kContainer = 0x9000, kOtherContainer = 0xA000;
 
 // One reclaim's question in the update of `frame`.
 bool Keep(VfxReclaim& reclaim, VfxObject object, bool alive, std::uint32_t frame) {
 	reclaim.BeginUpdate(frame);
-	return reclaim.KeepAlive(object, alive);
+	return reclaim.KeepAlive(kContainer, object, alive);
 }
 } // namespace
 
@@ -93,26 +94,28 @@ TEST_CASE("a restore to the reclaim's update or before makes the replay of that 
 	std::vector<VfxObject> killed;
 	const auto kill = [&](VfxObject o) { killed.push_back(o); };
 	reclaim.BeginUpdate(reclaimed);
-	reclaim.TakeOwedKills(kill);
+	reclaim.TakeOwedKills(kContainer, kill);
 	CHECK(killed.empty()); // the first play's own reclaim: nothing owed
 	reclaim.Restored(reclaimed - 2); // back before it: the object's slice is dead again, and off the list
 	for (std::uint32_t frame = reclaimed - 2; frame < reclaimed; ++frame) {
 		reclaim.BeginUpdate(frame);
-		reclaim.TakeOwedKills(kill);
+		reclaim.TakeOwedKills(kContainer, kill);
 	}
 	CHECK(killed.empty());
 	reclaim.BeginUpdate(reclaimed);
-	reclaim.TakeOwedKills(kill);
-	reclaim.TakeOwedKills(kill); // a second container's reclaim in the same update
+	reclaim.TakeOwedKills(kOtherContainer, kill); // another container's reclaim: not its object
+	CHECK(killed.empty());
+	reclaim.TakeOwedKills(kContainer, kill);
+	reclaim.TakeOwedKills(kContainer, kill); // once only
 	CHECK(killed == std::vector<VfxObject>{kSpark});
 	CHECK(reclaim.KillsRepeated() == 1);
 	reclaim.Restored(reclaimed + 1); // a restore after the reclaim owes nothing
 	reclaim.BeginUpdate(reclaimed);
-	reclaim.TakeOwedKills(kill);
+	reclaim.TakeOwedKills(kContainer, kill);
 	CHECK(killed.size() == 1);
 	reclaim.Clear();
 	reclaim.Restored(0);
 	reclaim.BeginUpdate(reclaimed);
-	reclaim.TakeOwedKills(kill);
+	reclaim.TakeOwedKills(kContainer, kill);
 	CHECK(killed.size() == 1); // a cleared battle owes nothing
 }

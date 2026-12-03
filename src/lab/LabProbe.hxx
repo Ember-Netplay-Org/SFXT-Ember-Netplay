@@ -10,25 +10,64 @@
 // Reads the game, never writes it. Game thread only.
 
 #include <array>
+#include <vector>
 #include <cstdint>
+#include <mutex>
 #include <string>
 
 #include "battle/GameBattle.hxx"
+#include "lab/FrameRecord.hxx"
 #include "lab/LabClock.hxx"
 #include "netplay/BattleGame.hxx"
 #include "netplay/NetplayLog.hxx"
 
 namespace sfxt::lab {
 
+// The effects' events no battle acts on (BattleEffects::Trace), from any thread: the Vfx reclaims run outside a frame or
+// off the update's thread, and the getter's "dead" answers outside a reclaim with their callers (the hunt for a reclaim
+// path the hold misses: EMBER_ROLLBACK_INGAME.md Results, 2026-12-03).
+class VfxTraceLog final : public game::BattleEffects::Trace {
+public:
+	struct Counts {
+		std::uint32_t reclaimsOutsideFrames = 0, reclaimsOffThread = 0, deadOutsideReclaims = 0;
+		bool operator==(const Counts&) const = default;
+	};
+	struct Caller {
+		std::uintptr_t returnAddress = 0;
+		bool inUpdate = false, gameThread = false;
+	};
+	static constexpr std::size_t kCallers = 8;
+
+	void DeadOutsideReclaim(std::uintptr_t returnAddress, bool inUpdate, bool gameThread) override;
+	void Reclaim(bool inUpdate, bool gameThread) override;
+	Counts Read() const;
+	// The callers met since the last call (each distinct one once).
+	std::vector<Caller> TakeNewCallers();
+
+private:
+	mutable std::mutex lock_;
+	Counts counts_;
+	std::array<Caller, kCallers> callers_{};
+	std::size_t callerCount_ = 0, callersTaken_ = 0;
+};
+
 class LabProbe final : public netplay::BattleGame {
 public:
 	LabProbe(battle::GameBattle& game, game::BattleEffects& effects, LabClock& clock, netplay::LogSink log, bool x1);
+	~LabProbe();
+	LabProbe(const LabProbe&) = delete;
+	LabProbe& operator=(const LabProbe&) = delete;
 
 	// A battle on `system` is bound (GameBattle::Bind succeeded): what the probe remembers starts over.
 	void Begin(void* system, const game::BattleAddresses& addresses);
 	// The key of the live save before the newest one (a round restart's check: once the clock is back at 0 it must no
 	// longer be held).
 	game::FrameKey PreviousLiveKey() const { return liveKeys_[0]; }
+	// With X1 on, after each outer frame: the effects' trace when it moved (counts, reclaims through the hold, new
+	// callers), attributed to `frame`.
+	void LogEffectsTrace(int frame);
+	// SFXT_LAB_FRAMES: every frame's first save and the inputs fed before it go to the record too (null: none).
+	void SetRecord(FrameRecord* record) { record_ = record; }
 
 	// netplay::BattleGame
 	std::string_view BuildId() const override { return game_.BuildId(); }
@@ -51,11 +90,15 @@ private:
 	LabClock& clock_;
 	netplay::LogSink log_;
 	bool x1_;
+	FrameRecord* record_ = nullptr;
 	void* system_ = nullptr;
 	const game::BattleAddresses* addresses_ = nullptr;
 	bool liveFrame_ = false;                   // the last frame played was a live one (its save is the live save)
 	std::array<game::FrameKey, 2> liveKeys_{}; // the last two live saves' keys, newest last
 	unsigned danglingLogged_ = 0;
+	VfxTraceLog trace_;
+	VfxTraceLog::Counts traceLogged_{};
+	std::uint32_t reclaimsLogged_ = 0;
 	bool unreadableLogged_ = false;
 };
 

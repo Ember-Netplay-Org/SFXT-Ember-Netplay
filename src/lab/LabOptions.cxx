@@ -66,15 +66,16 @@ bool ReadDiscover(std::string_view value, LabOptions& o, std::string* why) {
 	return true;
 }
 
-bool ReadShots(std::string_view value, LabOptions& o, std::string* why) {
+// Frame ranges `<a>-<b>` (or one frame), comma-separated.
+bool ReadRanges(const char* name, std::string_view value, std::vector<std::pair<int, int>>& out, std::string* why) {
 	for (const std::string_view field : Fields(value)) {
 		const std::size_t dash = field.find('-');
 		const std::string_view head = field.substr(0, dash);
 		const std::string_view tail = dash == std::string_view::npos ? head : field.substr(dash + 1);
 		int first = 0, last = 0;
 		if (!Number(head, first) || !Number(tail, last) || last < first)
-			return Fail(why, "SFXT_LAB_SHOTS: frame ranges <a>-<b>, comma-separated");
-		o.shots.emplace_back(first, last);
+			return Fail(why, std::string(name) + ": frame ranges <a>-<b>, comma-separated");
+		out.emplace_back(first, last);
 	}
 	return true;
 }
@@ -83,6 +84,16 @@ bool ReadShots(std::string_view value, LabOptions& o, std::string* why) {
 
 bool LabOptions::Shoots(int frame) const {
 	return std::any_of(shots.begin(), shots.end(), [&](const auto& r) { return frame >= r.first && frame <= r.second; });
+}
+
+bool ReadFrameRecordSwitches(const Environment& env, int& detail, std::vector<std::pair<int, int>>& dumps, std::string* why) {
+	if (const char* frames = env("SFXT_LAB_FRAMES"); frames && *frames) {
+		if (!Number(std::string_view(frames), detail) || detail < 0 || detail > 2)
+			return Fail(why, "SFXT_LAB_FRAMES: 0, 1 (hashes per part) or 2 (and per entry)");
+	}
+	if (const char* ranges = env("SFXT_LAB_FRAME_DUMPS"); ranges && !ReadRanges("SFXT_LAB_FRAME_DUMPS", ranges, dumps, why)) return false;
+	if (!dumps.empty() && !detail) return Fail(why, "SFXT_LAB_FRAME_DUMPS: needs SFXT_LAB_FRAMES");
+	return true;
 }
 
 bool SyncTestRequested(const Environment& env) {
@@ -103,7 +114,8 @@ std::optional<LabOptions> ReadLabOptions(const Environment& env, std::string* wh
 		return std::nullopt;
 	}
 	if (const char* discover = env("SFXT_LAB_DISCOVER"); discover && !ReadDiscover(discover, o, why)) return std::nullopt;
-	if (const char* shots = env("SFXT_LAB_SHOTS"); shots && !ReadShots(shots, o, why)) return std::nullopt;
+	if (const char* shots = env("SFXT_LAB_SHOTS"); shots && !ReadRanges("SFXT_LAB_SHOTS", shots, o.shots, why)) return std::nullopt;
+	if (!ReadFrameRecordSwitches(env, o.frameRecord, o.frameDumps, why)) return std::nullopt;
 	if (const char* hitch = env("SFXT_LAB_HITCH_MS")) {
 		int ms = 0;
 		if (!Number(std::string_view(hitch), ms) || ms <= 0) {

@@ -107,6 +107,7 @@ void __stdcall BattlePatches::MatchSeedDetour(std::uint8_t* director) {
 		}
 	}
 	reinterpret_cast<MatchSeedFn>(self.matchSeed_)(director);
+	if (self.matchStarted_) self.matchStarted_();
 }
 
 } // namespace sfxt::game

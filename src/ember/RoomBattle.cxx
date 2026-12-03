@@ -68,19 +68,22 @@ const sfxt::battle::MatchFlow kGameFlow = {&sfxt::game::TakeLaunchedBattle, &sfx
 
 } // namespace
 
-bool RoomBattle::Install(sfxt::battle::PadSource* pads) {
+bool RoomBattle::Install(sfxt::game::BattlePatches::MatchStarted matchStarted, const NetplayDevelopment& development) {
 	std::string why;
-	stack_ = sfxt::battle::BattleStack::Install(&NetplayLine, &why);
+	stack_ = sfxt::battle::BattleStack::Install(&NetplayLine, matchStarted, &why);
 	if (!stack_) {
 		sfxt::Log("netplay: the rollback core is not installed (%s): room matches are refused", why.c_str());
 		return false;
 	}
 	netplay_.emplace(stack_->Game(), kGameFlow, &NetplayLine);
-	netplay_->SetPadSource(pads);
+	netplay_->SetPadSource(development.pads);
+	sfxt::battle::SaveWatch* watch = development.watchSaves ? development.watchSaves(stack_->Game()) : nullptr;
+	netplay_->SetSaveWatch(watch);
 	sfxt::game::SetBattleDriver(&*netplay_);
 	sfxt::game::SetFrameEndClient(&*netplay_);
 	ggpo_set_assert_handler(&OnGgpoAssertion);
-	sfxt::Log("netplay: the rollback core plays room matches%s", pads ? " (this machine's side: a bot)" : "");
+	sfxt::Log("netplay: the rollback core plays room matches%s%s", development.pads ? " (this machine's side: a bot)" : "",
+	          watch ? " (saves recorded: SFXT_LAB_FRAMES)" : "");
 	return true;
 }
 
@@ -292,8 +295,8 @@ RoomBattle& RoomBattles() {
 	return battle;
 }
 
-bool InstallRoomBattles(sfxt::battle::PadSource* pads) {
-	return RoomBattles().Install(pads);
+bool InstallRoomBattles(void (*matchStarted)(), const NetplayDevelopment& development) {
+	return RoomBattles().Install(matchStarted, development);
 }
 
 } // namespace sfxte
