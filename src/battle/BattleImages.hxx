@@ -8,9 +8,9 @@
 // the sim stream. The parts are exactly what the Local hash reads, masks and all, so a render-only byte a replay may
 // change is never named.
 //
-// With bytes kept (the lab's hunting mode, KeepBytes before Prepare) every part also keeps the bytes the hash read, so
-// two kept images name the differing byte ranges inside a part (DescribeBytes) and the lab can write them out
-// (lab/StateDump). That costs a copy of every hashed byte per save, so it is off unless the lab asks.
+// With bytes kept (the lab's hunting mode, KeepBytes before Prepare) every part also keeps the bytes the hash read, which
+// the lab compares and writes out (Parts; lab/StateDump). That costs a copy of every hashed byte per save, so it is off
+// unless the lab asks.
 //
 // Fixed storage per slot, reserved at Prepare: nothing allocates per frame. Game thread only.
 
@@ -46,8 +46,6 @@ public:
 	void Keep(int slot, int tag);
 	// The parts whose hashes differ between two kept images (at most a few named, then a count), or empty.
 	std::string Describe(int tagA, int tagB) const;
-	// With bytes kept: for each differing part (at most a few), its first differing byte ranges and the values there.
-	std::string DescribeBytes(int tagA, int tagB) const;
 	// The parts of a kept image, in the order hashed (empty without one).
 	std::vector<ImagePart> Parts(int tag) const;
 

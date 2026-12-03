@@ -2,7 +2,7 @@
 // order, a failing step latched with no game call after it, the ignored-input frames, the result taken from a confirmed
 // frame only; and the synctest (netplay::SyncTester, distances 1 to 8, random schedules and mispredictions) over the
 // whole stack, clean on a correct battle, and catching and naming a store that forgets one extra (with the lab's kept
-// bytes, its byte ranges too).
+// bytes, the bytes too).
 
 #include <algorithm>
 #include <cstdio>
@@ -237,20 +237,29 @@ void AForgottenExtraIsCaughtAndNamed() {
 	CHECK(report.detail.find("Chara::Detail::Actor") != std::string::npos);
 }
 
-// The lab's hunting mode: with the bytes kept, the same miss names the fighter's differing byte ranges and both values.
-void ItsBytesAreNamedWhenKept() {
+// The lab's hunting mode: with the bytes kept, the two images of the same miss hold the fighter's bytes, and they differ.
+void ItsBytesAreKeptWhenAsked() {
 	FakeSfxt b;
 	b.Engine().forgetVoice = true;
 	b.Game().KeepImageBytes(true);
 	SyncTester::Config config;
 	config.distance = 1;
 	CHECK(RunSyncTest(b, config, 2500).verdict == SyncTester::Verdict::ReplayMismatch);
-	const std::string bytes = b.Game().Images().DescribeBytes(SyncTester::kSavedTag, SyncTester::kReplayedTag);
-	std::printf("bytes: %s\n", bytes.c_str());
-	CHECK(bytes.find("Chara::Detail::Actor #") != std::string::npos);
-	CHECK(bytes.find(": +0x") != std::string::npos && bytes.find('/') != std::string::npos);
-	const std::vector<sfxt::battle::ImagePart> parts = b.Game().Images().Parts(SyncTester::kReplayedTag);
-	CHECK(!parts.empty() && !parts.back().bytes.empty());
+	const std::vector<sfxt::battle::ImagePart> first = b.Game().Images().Parts(SyncTester::kSavedTag);
+	const std::vector<sfxt::battle::ImagePart> replayed = b.Game().Images().Parts(SyncTester::kReplayedTag);
+	CHECK(!first.empty() && first.size() == replayed.size());
+	bool differing = false;
+	for (std::size_t i = 0; i < first.size(); ++i) {
+		CHECK(first[i].what == replayed[i].what && !first[i].bytes.empty());
+		if (first[i].hash == replayed[i].hash) {
+			CHECK(std::equal(first[i].bytes.begin(), first[i].bytes.end(), replayed[i].bytes.begin(), replayed[i].bytes.end()));
+			continue;
+		}
+		differing = true;
+		CHECK(std::string(first[i].what) == "Chara::Detail::Actor");
+		CHECK(!std::equal(first[i].bytes.begin(), first[i].bytes.end(), replayed[i].bytes.begin(), replayed[i].bytes.end()));
+	}
+	CHECK(differing);
 }
 
 } // namespace
@@ -263,7 +272,7 @@ int main() {
 	TheResultIsTakenOnlyFromAConfirmedFrame();
 	TheSyncTestFindsNothingAtEveryDistance();
 	AForgottenExtraIsCaughtAndNamed();
-	ItsBytesAreNamedWhenKept();
+	ItsBytesAreKeptWhenAsked();
 	std::puts("game_battle_test: ok");
 	return 0;
 }

@@ -14,6 +14,8 @@
 // report gives the frame, how far back the check went, and the game's own
 // account of the differing regions (BattleGame::DescribeDifference).
 //
+// Distance 0 checks nothing: every frame is played and saved, none restored
+// (the in-game lab's reference run, the frames a checked run must equal).
 // Checks come every `distance` frames and go back `distance` frames, or, with
 // a schedule seed, as a network's rollbacks do: each 1..distance frames after
 // the last, 1..distance frames deep, so every depth starts on every kind of
@@ -47,6 +49,7 @@
 
 #include "BattleGame.hxx"
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -63,7 +66,7 @@ public:
 	static constexpr int kReplayedTag = 1;
 
 	struct Config {
-		int distance = kMaxDistance;      // 1..kMaxDistance; outside it is clamped
+		int distance = kMaxDistance;      // 0 (no checks) .. kMaxDistance; outside it is clamped
 		std::uint32_t scheduleSeed = 0;   // 0: a check every `distance` frames; else random spacing and depth
 		bool mispredict = false;          // replay once with perturbed inputs before each true replay
 		std::uint32_t perturbSeed = 1;    // which wrong inputs the perturbed replay plays
@@ -88,6 +91,7 @@ public:
 		int checks = 0;                 // rollbacks run
 		std::uint64_t compared = 0;     // replayed frames compared, restores included
 		int deepest = 0;                // the deepest check run
+		std::array<int, kMaxDistance + 1> checksAt{}; // checks per depth (a mispredicted check counts once)
 	};
 
 	// Prepares the game's slots; a refusal is reported at once (Step returns false).

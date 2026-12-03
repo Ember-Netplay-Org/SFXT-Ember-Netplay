@@ -5,17 +5,29 @@
 
 namespace sfxt::lab {
 
+// A window holds kWindow frames: one frame sample each, up to 8 saves and loads each (a depth-8 check), and each step
+// up to 16 times. Only frames, saves and loads are kept for the battle's line.
 LabClock::LabClock() {
-	for (Series* s : {&frames_, &saves_, &loads_}) {
-		s->window.reserve(8 * kWindow);
-		s->battle.reserve(kMaxSamples);
-	}
-	for (Series& s : steps_) s.window.reserve(16 * kWindow);
+	frames_.Limit(kWindow, kMaxSamples);
+	for (Series* s : {&saves_, &loads_}) s->Limit(8 * kWindow, kMaxSamples);
+	for (Series& s : steps_) s.Limit(16 * kWindow, 0);
+}
+
+void LabClock::Series::Limit(std::size_t windowLimit, std::size_t battleLimit) {
+	windowMax = windowLimit;
+	battleMax = battleLimit;
+	window.reserve(windowMax);
+	battle.reserve(battleMax);
 }
 
 void LabClock::Series::Add(double ms) {
-	if (window.size() < window.capacity()) window.push_back(static_cast<float>(ms));
-	if (battle.size() < battle.capacity()) battle.push_back(static_cast<float>(ms));
+	if (window.size() < windowMax) window.push_back(static_cast<float>(ms));
+	if (battle.size() < battleMax) battle.push_back(static_cast<float>(ms));
+}
+
+void LabClock::Series::Clear() {
+	window.clear();
+	battle.clear();
 }
 
 void LabClock::Timed(battle::BattleStep step, double ms) {
@@ -85,8 +97,8 @@ std::string LabClock::BattleLine() const {
 }
 
 void LabClock::Reset() {
-	for (Series* s : {&frames_, &saves_, &loads_}) s->window.clear(), s->battle.clear();
-	for (Series& s : steps_) s.window.clear();
+	for (Series* s : {&frames_, &saves_, &loads_}) s->Clear();
+	for (Series& s : steps_) s.Clear();
 	thisFrame_ = {};
 	windowFrames_ = 0;
 }

@@ -44,9 +44,7 @@ double MsSince(std::chrono::steady_clock::time_point start) {
 }
 
 constexpr unsigned kHitchLinesAtMost = 200;
-constexpr int kReferenceSlots = 4;
 constexpr auto kShotWait = std::chrono::seconds(8);
-constexpr std::size_t kControl8 = 8 * 4, kControl9 = 9 * 4; // System +0x54 words [8] and [9] (X8: substeps per update)
 
 } // namespace
 
@@ -136,39 +134,37 @@ void SyncTestLab::Begin(void* system) {
 	nextDiscovery_ = 0;
 	resultTaken_ = false;
 	bot_.emplace(options_.bot, options_.botSeed);
-	lastClock_ = View().SpawnClock();
 	control_[0] = control_[1] = 0xFFFFFFFFu;
 	WatchControl();
-	if (options_.distance > 0) {
-		tester_.emplace(*probe_, netplay::SyncTester::Config{options_.distance, options_.scheduleSeed, options_.mispredict, 1, false});
-		if (tester_->FirstMismatch().verdict != netplay::SyncTester::Verdict::Clean) return Mismatch();
-	} else if (!probe_->PrepareSlots(kReferenceSlots, &why) || !probe_->Save(0, 0)) {
-		netplay::Logf(log_, "lab: the reference run cannot save (%s)", why.c_str());
-		return End("no reference saves");
-	}
+	// Depth 0 is the reference run: every frame played and saved, none restored.
+	tester_.emplace(*probe_, netplay::SyncTester::Config{options_.distance, options_.scheduleSeed, options_.mispredict, 1, false});
+	if (tester_->FirstMismatch().verdict != netplay::SyncTester::Verdict::Clean) return Mismatch();
 	netplay::Logf(log_, "lab: battle %u bound (System %p): %s", battles_, system, options_.distance ? "synctest" : "reference run");
 }
 
 void SyncTestLab::End(const char* why) {
 	if (!system_) return;
-	netplay::Logf(log_, "lab: battle %u ends (%s) after %d frames, %d of them fight frames; %u mismatches so far, %u hitches",
-	              battles_, why, frame_, fightFrames_, mismatches_, hitches_);
-	if (tester_) {
-		const netplay::SyncTester::Stats& st = tester_->Statistics();
-		netplay::Logf(log_, "lab: synctest checks %d, compared %llu, deepest %d, loads %llu", st.checks,
-		              static_cast<unsigned long long>(st.compared), st.deepest, static_cast<unsigned long long>(probe_->Loads()));
-	}
-	const auto& depths = probe_->Depths();
-	for (std::size_t d = 0; d < depths.size(); ++d) {
-		if (depths[d].checks)
-			netplay::Logf(log_, "lab: depth %zu: %llu checks, %llu frames replayed", d, static_cast<unsigned long long>(depths[d].checks),
-			              static_cast<unsigned long long>(depths[d].frames));
-	}
-	netplay::Logf(log_, "%s", clock_.BattleLine().c_str());
+	netplay::Logf(log_, "lab: battle %u ends (%s)", battles_, why);
+	Summary();
 	tester_.reset();
 	bot_.reset();
 	system_ = nullptr;
 	game_->Unbind();
+}
+
+// The battle so far: at its end, and once its result is final (the match is decided; the lab run may stop there).
+void SyncTestLab::Summary() const {
+	netplay::Logf(log_, "lab: battle %u: %d frames, %d of them fight frames; %u mismatches so far, %u hitches", battles_, frame_,
+	              fightFrames_, mismatches_, hitches_);
+	const netplay::SyncTester::Stats& st = tester_->Statistics();
+	netplay::Logf(log_, "lab: synctest checks %d, frames compared %llu, deepest %d", st.checks, static_cast<unsigned long long>(st.compared),
+	              st.deepest);
+	for (std::size_t depth = 1; depth < st.checksAt.size(); ++depth) {
+		if (st.checksAt[depth])
+			netplay::Logf(log_, "lab: depth %zu: %d checks, %zu frames replayed", depth, st.checksAt[depth],
+			              depth * static_cast<std::size_t>(st.checksAt[depth]));
+	}
+	netplay::Logf(log_, "%s", clock_.BattleLine().c_str());
 }
 
 int SyncTestLab::Frame() {
@@ -179,20 +175,18 @@ int SyncTestLab::Frame() {
 	netplay::FrameInputs inputs{};
 	for (std::size_t slot = 0; slot < pads.size(); ++slot) inputs.machine[slot].pad[0] = pads[slot];
 	const bool fight = !probe_->InputsIgnored();
-	if (tester_) {
-		if (!tester_->Step(inputs)) {
-			const int result = game_->LastUpdateResult();
-			Mismatch();
-			return result;
-		}
-	} else {
-		probe_->Advance(netplay::GameInputs(inputs, !fight), netplay::FramePass::Live);
-		probe_->Save((frame_ + 1) % kReferenceSlots, frame_ + 1);
+	if (!tester_->Step(inputs)) {
+		const int result = game_->LastUpdateResult();
+		Mismatch();
+		return result;
 	}
 	++frame_;
 	fightFrames_ += fight ? 1 : 0;
 	probe_->AfterFrame();
-	if (!resultTaken_) resultTaken_ = game_->TakeConfirmedResult(frame_ - 1).has_value();
+	if (!resultTaken_ && game_->TakeConfirmedResult(frame_ - 1)) {
+		resultTaken_ = true;
+		Summary();
+	}
 	const int result = game_->LastUpdateResult();
 	AfterFrame(clockBefore, MsSince(start));
 	return result;
@@ -223,15 +217,12 @@ void SyncTestLab::WatchClock(std::int32_t before, std::int32_t after) {
 	} else if (after - before > 1) {
 		netplay::Logf(log_, "x1: the clock moved %d in one update at frame %d (more than one substep)", after - before, frame_ - 1);
 	}
-	lastClock_ = after;
 }
 
 // X8: System +0x54 words [8] and [9] (1 and 1 when an update runs one substep), at the bind and whenever they change.
 void SyncTestLab::WatchControl() {
-	const std::uint8_t* control = View().Control();
-	if (!control) return;
-	const std::uint32_t w8 = *reinterpret_cast<const std::uint32_t*>(control + kControl8);
-	const std::uint32_t w9 = *reinterpret_cast<const std::uint32_t*>(control + kControl9);
+	const game::BattleSystem s = View();
+	const std::uint32_t w8 = s.ControlWord(8), w9 = s.ControlWord(9);
 	if (w8 == control_[0] && w9 == control_[1]) return;
 	control_[0] = w8;
 	control_[1] = w9;
@@ -242,7 +233,9 @@ void SyncTestLab::Discover() {
 	const Discovery d = DiscoverChangingWords(View());
 	netplay::Logf(log_, "coverage: discovery at fight frame %d (frame %d): %zu classes, %d unknown rings, %d unreadable", fightFrames_,
 	              frame_, d.classes.size(), d.unknownRings, d.unreadable);
-	for (const ClassDiscovery& c : d.classes) netplay::Logf(log_, "%s", Describe(c).c_str());
+	for (const ClassDiscovery& c : d.classes) {
+		for (const std::string& line : Describe(c)) netplay::Logf(log_, "%s", line.c_str());
+	}
 }
 
 void SyncTestLab::Mismatch() {
@@ -250,14 +243,13 @@ void SyncTestLab::Mismatch() {
 	const netplay::SyncTester::Report& r = tester_->FirstMismatch();
 	netplay::Logf(log_, "lab: MISMATCH (%s) at frame %d, depth %d, %d fight frames in: %s", Describe(r.verdict), r.frame, r.depth,
 	              fightFrames_, r.detail.c_str());
-	const battle::BattleImages& images = game_->Images();
 	if (options_.keepBytes && r.verdict != netplay::SyncTester::Verdict::GameFailure) {
-		netplay::Logf(log_, "lab: bytes: %s",
-		              images.DescribeBytes(netplay::SyncTester::kSavedTag, netplay::SyncTester::kReplayedTag).c_str());
-		for (const auto& [tag, label] : {std::pair{netplay::SyncTester::kSavedTag, "first"}, std::pair{netplay::SyncTester::kReplayedTag, "replayed"}}) {
+		const std::vector<battle::ImagePart> first = game_->Images().Parts(netplay::SyncTester::kSavedTag);
+		const std::vector<battle::ImagePart> other = game_->Images().Parts(netplay::SyncTester::kReplayedTag);
+		netplay::Logf(log_, "lab: bytes: %s", DescribeByteDifferences(first, other).c_str());
+		for (const auto& [parts, label] : {std::pair{&first, "first"}, std::pair{&other, "replayed"}}) {
 			const std::filesystem::path path = dataDir_ / ("state-" + std::to_string(r.frame) + "-" + label + ".txt");
-			const std::vector<battle::ImagePart> parts = images.Parts(tag);
-			const bool written = WriteStateDump(path, FormatStateDump(r.frame, label, parts));
+			const bool written = WriteTextFile(path, FormatStateDump(r.frame, label, *parts));
 			netplay::Logf(log_, "lab: state dump %s %s", path.filename().string().c_str(), written ? "written" : "NOT written");
 		}
 	}
@@ -268,7 +260,7 @@ void SyncTestLab::Mismatch() {
 // before it). The handshake is a file the lab writes and the script deletes.
 void SyncTestLab::WaitForShot() {
 	const std::filesystem::path request = dataDir_ / "shot-request.txt";
-	if (!WriteStateDump(request, std::to_string(frame_) + "\n")) return;
+	if (!WriteTextFile(request, std::to_string(frame_) + "\n")) return;
 	const auto until = std::chrono::steady_clock::now() + kShotWait;
 	std::error_code error;
 	while (std::filesystem::exists(request, error) && std::chrono::steady_clock::now() < until)

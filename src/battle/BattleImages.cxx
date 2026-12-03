@@ -7,62 +7,6 @@ namespace sfxt::battle {
 namespace {
 
 constexpr std::size_t kNamedAtMost = 6;
-constexpr std::size_t kRunsPerPart = 4;   // differing byte runs named per part
-constexpr std::size_t kRunGap = 4;        // runs closer than this are one run
-constexpr std::size_t kShownBytes = 8;    // bytes of each side shown per run
-
-void AppendHex(std::string& out, std::span<const std::uint8_t> bytes) {
-	static constexpr char kDigits[] = "0123456789abcdef";
-	for (const std::uint8_t b : bytes) {
-		out += kDigits[b >> 4];
-		out += kDigits[b & 15];
-	}
-}
-
-// Offset in the part of the n-th kept byte.
-std::uint32_t OffsetOf(std::span<const game::ByteRange> ranges, std::size_t n) {
-	for (const game::ByteRange& r : ranges) {
-		const std::size_t size = r.end - r.begin;
-		if (n < size) return r.begin + static_cast<std::uint32_t>(n);
-		n -= size;
-	}
-	return 0xFFFFFFFFu;
-}
-
-// " +0xB..+0xE: <first>/<other>" for the first differing runs of two parts' kept bytes.
-std::string ByteRuns(const ImagePart& a, const ImagePart& b) {
-	if (a.bytes.size() != b.bytes.size() || !std::equal(a.ranges.begin(), a.ranges.end(), b.ranges.begin(), b.ranges.end(),
-	                                                      [](const auto& x, const auto& y) { return x.begin == y.begin && x.end == y.end; }))
-		return " (the hashed ranges differ: sizes " + std::to_string(a.bytes.size()) + " and " + std::to_string(b.bytes.size()) + ")";
-	std::string out;
-	std::size_t runs = 0, i = 0;
-	const std::size_t n = a.bytes.size();
-	while (i < n && runs < kRunsPerPart) {
-		if (a.bytes[i] == b.bytes[i]) {
-			++i;
-			continue;
-		}
-		std::size_t end = i + 1, same = 0;
-		for (std::size_t j = end; j < n && same < kRunGap; ++j) {
-			if (a.bytes[j] != b.bytes[j]) {
-				end = j + 1;
-				same = 0;
-			} else {
-				++same;
-			}
-		}
-		char head[48];
-		std::snprintf(head, sizeof head, " +0x%X..+0x%X:", OffsetOf(a.ranges, i), OffsetOf(a.ranges, end - 1) + 1);
-		out += head;
-		const std::size_t shown = std::min(end - i, kShownBytes);
-		AppendHex(out, a.bytes.subspan(i, shown));
-		out += '/';
-		AppendHex(out, b.bytes.subspan(i, shown));
-		++runs;
-		i = end;
-	}
-	return out;
-}
 
 } // namespace
 
@@ -172,24 +116,6 @@ std::string BattleImages::Describe(int tagA, int tagB) const {
 		out += line;
 	});
 	if (differing > kNamedAtMost) out += " and " + std::to_string(differing - kNamedAtMost) + " more";
-	return out;
-}
-
-std::string BattleImages::DescribeBytes(int tagA, int tagB) const {
-	const Image* a = Kept(tagA);
-	const Image* b = Kept(tagB);
-	if (!a || !b) return {};
-	std::string out;
-	std::size_t named = 0;
-	Pair(*a, *b, [&](const Part* first, const Part* other) {
-		if (!first || !other || first->hash == other->hash || named >= kNamedAtMost) return;
-		++named;
-		char head[160];
-		std::snprintf(head, sizeof head, "%s%s #%u:", out.empty() ? "" : "; ", first->what, first->ordinal);
-		out += head;
-		const ImagePart x = View(*a, *first), y = View(*b, *other);
-		out += x.bytes.empty() || y.bytes.empty() ? std::string(" (no bytes kept)") : ByteRuns(x, y);
-	});
 	return out;
 }
 

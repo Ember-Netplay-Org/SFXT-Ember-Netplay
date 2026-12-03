@@ -69,6 +69,11 @@ std::uint8_t* BattleSystem::Control() const {
 	return At<std::uint8_t*>(system_, kControl);
 }
 
+std::uint32_t BattleSystem::ControlWord(std::size_t index) const {
+	const std::uint8_t* control = Control();
+	return control ? At<std::uint32_t>(control, index * sizeof(std::uint32_t)) : 0;
+}
+
 std::uint8_t* BattleSystem::InputDetail() const {
 	const void* director = Find(addresses_->input.director);
 	return director ? InputDetailOf(director) : nullptr;

@@ -4,6 +4,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "FakeMementos.hxx"
 #include "lab/CoverageAudit.hxx"
@@ -66,10 +67,22 @@ void ThePointerAndTheCounterAreListedForTheirClass() {
 	CHECK(pointy.words[1].offset == 0x14 && pointy.words[1].change == sfxt::lab::WordChange::PerRecord);
 	CHECK(d.classes[1].words.empty() && d.classes[1].objects == 1);
 
-	char head[128];
-	std::snprintf(head, sizeof head, "coverage: 0x%08X memento 0x80 x2: own-buffer +0x10; per-record +0x14",
-	              static_cast<unsigned>(b->a.objects.charaActor.va));
-	CHECK_EQ(sfxt::lab::Describe(pointy), std::string(head));
+	char head[64];
+	std::snprintf(head, sizeof head, "coverage: 0x%08X memento 0x80 x2:", static_cast<unsigned>(b->a.objects.charaActor.va));
+	const std::vector<std::string> lines = sfxt::lab::Describe(pointy);
+	CHECK_EQ(lines.size(), std::size_t(2));
+	CHECK_EQ(lines[0], std::string(head) + " own-buffer +0x10; ring-buffer; per-record +0x14");
+	CHECK(lines[1].rfind(std::string(head) + " values +0x14 ", 0) == 0);
+	// Runs of words read as ranges, and a long line goes on.
+	sfxt::lab::ClassDiscovery many;
+	many.vtable = 0x1234;
+	for (std::uint32_t o = 0; o < 0x400; o += 8) many.words.push_back({o, sfxt::lab::WordChange::OwnBuffer});
+	many.words.push_back({0x400, sfxt::lab::WordChange::OwnBuffer});
+	many.words.push_back({0x404, sfxt::lab::WordChange::OwnBuffer});
+	const std::vector<std::string> wrapped = sfxt::lab::Describe(many, 200);
+	CHECK(wrapped.size() > 1);
+	for (const std::string& line : wrapped) CHECK(line.size() <= 200 + 16);
+	CHECK(wrapped.back().find(" +0x3F8 +0x400..+0x408") != std::string::npos);
 }
 
 void TheScratchRecordsAreNoSave() {

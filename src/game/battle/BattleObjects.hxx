@@ -93,6 +93,9 @@ public:
 
 	std::uint8_t* FlowMachine() const;
 	std::uint8_t* Control() const;
+	// Word `index` of the update control struct (System +0x54): [5]/[6] the pause mask and release, [8]..[11] the
+	// substep count and the replay's words (EMBER_EFFECTS_ROLLBACK.md 8.h); 0 without a control struct.
+	std::uint32_t ControlWord(std::size_t index) const;
 	// Input::Detail::Director (the input director's own state: pads, frames, the rings), reached from Input::Director
 	// +0x54; null without an input director.
 	std::uint8_t* InputDetail() const;

@@ -8,5 +8,6 @@ target_sources(sfxt_game PRIVATE
     "${SFXT_GAME_BATTLE_DIR}/MementoStore.cxx"
     "${SFXT_GAME_BATTLE_DIR}/EngineCalls.cxx"
     "${SFXT_GAME_BATTLE_DIR}/BattleExtras.cxx"
-    "${SFXT_GAME_BATTLE_DIR}/FlowState.cxx")
+    "${SFXT_GAME_BATTLE_DIR}/FlowState.cxx"
+    "${SFXT_GAME_BATTLE_DIR}/VfxCensus.cxx")
 target_include_directories(sfxt_game PRIVATE "${SFXT_ROOT}/src")

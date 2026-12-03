@@ -1,6 +1,6 @@
 // lab/StateDump (src/lab/StateDump.hxx): a kept image as `<part> #<ordinal> +<offset> <hex>` lines, one per hashed range
-// (masked bytes left out, a long range split at kBytesPerLine), under a header naming the frame; and battle/BattleImages'
-// byte mode, which keeps those bytes and names the differing ranges of two images.
+// (masked bytes left out, a long range split at kBytesPerLine), under a header naming the frame; and the byte diff of two
+// images: the differing parts named with their differing runs at their offsets in the part, both values shown.
 
 #include <string>
 #include <vector>
@@ -36,9 +36,22 @@ void TheFormatIsOneLinePerRange() {
 	CHECK_EQ(text, expected);
 }
 
+void TheDifferingRunsAreNamedAtTheirOffsets() {
+	const std::uint8_t a[] = {1, 2, 3, 4, 5, 6, 7, 8};
+	const std::uint8_t b[] = {1, 9, 3, 4, 5, 6, 7, 9};
+	const ByteRange ranges[] = {{0x10, 0x14}, {0x40, 0x44}};
+	const ImagePart first[] = {{"stream", 0, 7, {}, {}}, {"Chara::Detail::Actor", 0, 1, ranges, a}};
+	const ImagePart other[] = {{"stream", 0, 7, {}, {}}, {"Chara::Detail::Actor", 0, 2, ranges, b}};
+	CHECK_EQ(sfxt::lab::DescribeByteDifferences(first, other),
+	         std::string("Chara::Detail::Actor #0: +0x11..+0x12: 02/09 +0x43..+0x44: 08/09"));
+	const ImagePart unkept[] = {{"stream", 0, 7, {}, {}}, {"Chara::Detail::Actor", 0, 2, {}, {}}};
+	CHECK_EQ(sfxt::lab::DescribeByteDifferences(first, unkept), std::string("Chara::Detail::Actor #0: (no bytes kept)"));
+}
+
 } // namespace
 
 int main() {
 	TheFormatIsOneLinePerRange();
+	TheDifferingRunsAreNamedAtTheirOffsets();
 	return 0;
 }

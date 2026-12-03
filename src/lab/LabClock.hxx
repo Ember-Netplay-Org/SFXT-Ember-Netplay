@@ -37,9 +37,13 @@ public:
 	void Reset();
 
 private:
+	// Samples of one quantity: this window's and the battle's, each up to its limit (0: not kept).
 	struct Series {
+		std::size_t windowMax = 0, battleMax = 0;
 		std::vector<float> window, battle;
+		void Limit(std::size_t windowLimit, std::size_t battleLimit);
 		void Add(double ms);
+		void Clear();
 	};
 	static std::string Summary(const char* name, std::vector<float> samples);
 

@@ -1,5 +1,6 @@
 # The developer lab (src/lab, docs/design/EMBER_ROLLBACK_CORE.md section 4.1): tools that run inside a lab battle and
-# never in a player build. Its files may include battle/, game/ and netplay/. CoverageAudit's discovery mode (package B3)
+# never in a player build (nothing a player runs links sfxt_lab: cmake/sfxt_80_lab_sidecar.cmake). Its files may include
+# battle/, game/ and netplay/. CoverageAudit's discovery mode (package B3)
 # and the synctest lab (package C3's lab half: SyncTestLab, the battle driver and composition root under SFXT_SYNCTEST;
 # LabBot; LabProbe and LabClock, its measurements; StateDump; LabOptions, its switches). sfxt_battle is defined later
 # (sfxt_70): a link by name resolves at generation.

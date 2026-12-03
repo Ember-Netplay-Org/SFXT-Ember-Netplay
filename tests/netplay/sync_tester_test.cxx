@@ -115,9 +115,25 @@ void CorrectGamePassesEveryDistance()
 		CHECK(tester.FirstMismatch().verdict == SyncTester::Verdict::Clean);
 		CHECK_EQ(tester.Statistics().deepest, distance);
 		CHECK(tester.Statistics().compared >= static_cast<std::uint64_t>(kFrames / 4)); // the fighting frames are checked
+		int counted = 0;
+		for (const int checks : tester.Statistics().checksAt) counted += checks;
+		CHECK_EQ(counted, tester.Statistics().checks);
+		CHECK(tester.Statistics().checksAt[static_cast<std::size_t>(distance)] > 0);
 		CHECK_EQ(mock.InputViolations(), 0);
 		CHECK(mock.RoundsWon(0) + mock.RoundsWon(1) >= 3); // the run reached KOs and later rounds
 	}
+}
+
+// Distance 0, the lab's reference run: every frame played and saved, nothing restored.
+void DistanceZeroChecksNothing()
+{
+	MockBattle mock;
+	SyncTester tester(mock, {.distance = 0});
+	CHECK_EQ(Play(tester, kFrames), kFrames);
+	CHECK(tester.FirstMismatch().verdict == SyncTester::Verdict::Clean);
+	CHECK_EQ(tester.Statistics().checks, 0);
+	CHECK_EQ(tester.Statistics().compared, std::uint64_t{0});
+	CHECK(mock.RoundsWon(0) + mock.RoundsWon(1) >= 3);
 }
 
 // Rollbacks come at random spacing and depth, as a network's do, and the correct mock still never differs, with and
@@ -254,6 +270,7 @@ void StopsWithTheGamesReasonWhenItFails()
 int main()
 {
 	CorrectGamePassesEveryDistance();
+	DistanceZeroChecksNothing();
 	CorrectGamePassesRandomSchedules();
 	ScheduleRepeatsWithItsSeed();
 	FindsStateOutsideTheSaveAtDistanceOne();

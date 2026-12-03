@@ -10,9 +10,9 @@
 //
 // A lab battle is the one the caller's predicate claims (the forced Versus of SFXT_FORCE_PICKS: the sidecar's
 // TakeForcedBattle, true once per started battle, a rematch included). On its first update the lab binds GameBattle to
-// it (the room seed: SFXT_LAB_SEED) and plays it frame by frame: LabBot's pads for both slots; with a depth, the
-// SyncTester (each frame played, saved and, when a check is due, restored and replayed with the same inputs, compared
-// by the Local hash); with depth 0 the reference run (every frame played and saved, none restored). After each outer
+// it (the room seed: SFXT_LAB_SEED) and plays it frame by frame through the SyncTester with LabBot's pads for both
+// slots: each frame played, saved and, when a check is due, restored and replayed with the same inputs, compared by the
+// Local hash; at depth 0 the reference run (every frame played and saved, none restored). After each outer
 // frame GameBattle's AfterFrame (sounds, HUD) and the confirmed result (every input is confirmed in one process).
 // Every other battle, and the rest of a lab battle after a mismatch, runs the game's own update.
 //
@@ -62,6 +62,7 @@ private:
 	bool Hook(std::string* why);
 	void Begin(void* system);
 	void End(const char* why);
+	void Summary() const;
 	int Frame();
 	void Mismatch();
 	void AfterFrame(std::int32_t clockBefore, double ms);
@@ -94,10 +95,7 @@ private:
 	std::optional<LabBot> bot_;
 	int frame_ = 0;          // outer frames played in this battle (the synctest's and the reference's frame)
 	int fightFrames_ = 0;    // of them, frames that read the players' inputs
-	int referenceSlots_ = 0; // the reference run's save ring
 	std::size_t nextDiscovery_ = 0;
-	std::int32_t lastClock_ = 0;
-	game::FrameKey lastKey_{};
 	std::uint32_t control_[2] = {};
 	unsigned battles_ = 0, mismatches_ = 0, hitches_ = 0;
 	bool resultTaken_ = false;
