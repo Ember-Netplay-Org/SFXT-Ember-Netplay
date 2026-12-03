@@ -52,6 +52,12 @@ struct EntryHash {
 	const char* what;
 	std::uint32_t ordinal;
 	std::uint64_t hash;
+	// A gap region's owner: its object's vftable (a VA at the preferred base; 0 for the System's control struct) and the
+	// region's offset in it, listed as `@<vftable>+<offset>` (which object a region belongs to: E9's scan finds seeds by
+	// value). A memento entry leaves both 0 and lists none.
+	std::uintptr_t ownerVtable = 0;
+	std::uint32_t ownerOffset = 0;
+	bool region = false;
 };
 // What an `f` line says.
 struct FrameFacts {

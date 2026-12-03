@@ -54,7 +54,9 @@ std::string EntriesLine(int frame, char scope, std::span<const EntryHash> entrie
 	for (const EntryHash& e : entries) {
 		out += ' ';
 		AppendName(out, e.what);
-		Appendf(out, "#%u=%016" PRIx64, e.ordinal, e.hash);
+		Appendf(out, "#%u", e.ordinal);
+		if (e.region) Appendf(out, "@%X+%X", static_cast<unsigned>(e.ownerVtable), e.ownerOffset);
+		Appendf(out, "=%016" PRIx64, e.hash);
 	}
 	out += '\n';
 	return out;
@@ -90,6 +92,11 @@ private:
 	void Region(const game::ExtraRegion& region, std::uint64_t hash, std::span<const std::uint8_t> bytes,
 	            std::span<const game::ByteRange> hashed) override {
 		Add(game::Describe(region.part), hash, false, bytes, hashed);
+		EntryHash& entry = entries.back();
+		entry.region = true;
+		if (!region.owner) return;
+		entry.ownerVtable = region.ownerVtable - reinterpret_cast<std::uintptr_t>(game::MainImage()) + game::kPreferredBase;
+		entry.ownerOffset = static_cast<std::uint32_t>(region.at - static_cast<const std::uint8_t*>(region.owner));
 	}
 	void Add(const char* what, std::uint64_t hash, bool stale, std::span<const std::uint8_t> bytes,
 	         std::span<const game::ByteRange> hashed) {
@@ -158,6 +165,7 @@ void FrameRecord::Saved(int slot, int frame) {
 		line_ += EntriesLine(frame, 'P', peers.entries);
 	}
 	file_.write(line_.data(), static_cast<std::streamsize>(line_.size()));
+	file_.flush(); // a lab process is ended from outside: every recorded frame is on disk
 	if (dump) {
 		Dump(frame, "local", local);
 		Dump(frame, "peers", peers);

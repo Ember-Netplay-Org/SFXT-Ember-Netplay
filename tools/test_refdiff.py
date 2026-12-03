@@ -131,6 +131,12 @@ class RefDiffTest(unittest.TestCase):
         self.assertIn("peers dump, first differing frame 0 of 0..0: 1 parts", out)
         self.assertIn("Chara::Detail::Actor #1: +0x5..+0x6: 02/ff", out)
 
+    def test_a_record_cut_mid_line_ends_there(self):
+        text = HEADER + "".join(frame(n) for n in range(3))
+        code, out = self.run_diff(self.write("a/frames-1.txt", text + "e 3 P AI::Detail::Actor#0=5e98"),
+                                  self.write("b/frames-1.txt", text))
+        self.assertEqual(code, 0, out)
+
     def test_bad_usage_and_bad_lines(self):
         self.assertEqual(self.run_diff()[0], 2)
         bad = self.write("x/frames-1.txt", HEADER + "f 0 1 -\n")

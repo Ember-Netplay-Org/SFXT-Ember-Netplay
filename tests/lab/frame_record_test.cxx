@@ -39,9 +39,13 @@ void ThePartsLineSumsEachPartAsOneToken() {
 }
 
 void TheEntriesLineKeepsTheOrderMet() {
-	const EntryHash entries[] = {{"Team::Detail::Actor", 0, 1}, {"Team::Detail::Actor", 1, 0xFFull}};
+	const EntryHash entries[] = {{"Team::Detail::Actor", 0, 1},
+	                             {"Team::Detail::Actor", 1, 0xFFull},
+	                             {"E9 embedded seed", 0, 2, 0xE3512C, 0x1C2C, true},
+	                             {"E7 freeze latch", 0, 3, 0, 0, true}};
 	CHECK_EQ(sfxt::lab::EntriesLine(7, 'L', entries),
-	         std::string("e 7 L Team::Detail::Actor#0=0000000000000001 Team::Detail::Actor#1=00000000000000ff\n"));
+	         std::string("e 7 L Team::Detail::Actor#0=0000000000000001 Team::Detail::Actor#1=00000000000000ff "
+	                     "E9_embedded_seed#0@E3512C+1C2C=0000000000000002 E7_freeze_latch#0@0+0=0000000000000003\n"));
 }
 
 } // namespace

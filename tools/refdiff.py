@@ -24,7 +24,7 @@ import re
 import sys
 
 RECORD = re.compile(r"^frames-(\d+)\.txt$")
-DUMP_LINE = re.compile(r"^(\S+) #(\d+) \+0x([0-9A-Fa-f]+) ([0-9a-f]*)$")
+DUMP_LINE = re.compile(r"^(.+?) #(\d+) \+0x([0-9A-Fa-f]+) ([0-9a-f]*)$")  # part names may hold spaces
 SIM_FIELDS = ("ignored", "stream", "clock")
 
 
@@ -49,6 +49,8 @@ def parse_record(path):
     frames = {}
     with open(path, encoding="utf-8", errors="replace") as f:
         for number, raw in enumerate(f, 1):
+            if not raw.endswith("\n"):
+                break  # the last line of a record cut by the process's end
             line = raw.rstrip("\r\n")
             if not line or line.startswith("#"):
                 continue
@@ -80,9 +82,10 @@ def parse_record(path):
 
 
 def _entry(token):
+    """(part, ordinal, hash) of `part#ordinal[@owner+offset]=hash`."""
     name, value = token.rsplit("=", 1)
     part, ordinal = name.rsplit("#", 1)
-    return part, int(ordinal), int(value, 16)
+    return part, int(ordinal.split("@", 1)[0]), int(value, 16)
 
 
 def records(path):
