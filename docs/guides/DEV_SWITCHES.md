@@ -57,3 +57,4 @@ starts). Players need none of them. Ember's `xlive.dll` reads a few more of its 
 | `SFXT_SOUND_LOG=1` | Logs every battle sound call; `baseline` also puts the bot on both pads in an offline battle. |
 | `SFXT_SOUND_HOLD=1` | Real sounds follow GGPO's confirmed frame. |
 | `SFXT_SOUND_START_MS=N` | Every sound of an offline battle starts N ms into its cue. |
+| `SFXT_SYNCTEST=<N>[,seed][,mispredict]` | Lab builds (`SFXT_LAB=ON`): the rollback core owns the forced Versus (none of the sidecar's netcode is hooked) and runs its synctest at depth N (0: the reference run, no rollback). `src/lab/LabOptions.hxx` lists the lab's own switches: `SFXT_LAB_BOT`, `SFXT_LAB_SEED`, `SFXT_LAB_X1`, `SFXT_LAB_DISCOVER`, `SFXT_LAB_BYTES`, `SFXT_LAB_SHOTS`, `SFXT_LAB_HITCH_MS`, `SFXT_LAB_SOUND`. |

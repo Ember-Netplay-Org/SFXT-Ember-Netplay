@@ -1254,6 +1254,25 @@ and keeps driving the battle (neutral input) until `BattleGone`.
 - `lab/LabBot`: `BotPads` macros (fireball, DP, hurricane, super, charge, throw, mash), seeded per slot, plus the
   scripted variants R2 needs (idle for time-outs, low-health Pandora, Cross Assault, tag cancels).
 
+**As built (C3, the lab half, 2026-12-03).** Departures from the list above, each for a reason:
+
+- **Who owns battles** is decided once per process, in the sidecar's `ChooseBattleOwner` (src/sfxt/Sidecar.cxx): under
+  `SFXT_SYNCTEST` (a lab build, `SFXT_LAB=ON`) none of the sidecar's netcode hooks go in and `lab::InstallSyncTestLab`
+  (`lab/LabInstall.hxx`, the one header the sidecar sees: it has its own copies of some core headers) installs the
+  core's hooks in one transaction after the port base's. The lab battle is the forced Versus (`TakeForcedBattle`).
+- **`SyncTestLab`** is the battle driver and the composition root (section 0 of EMBER_ROLLBACK_INGAME.md, as written):
+  every frame `SyncTester::Step` with `LabBot`'s pads for both slots, then `AfterFrame`, the confirmed result, X1/X8
+  lines, discovery and screenshot pauses; a mismatch ends the lab's hold of the battle (the game's own update after).
+  Depth 0 is `SyncTester`'s own no-check mode (the reference run): one frame path.
+- **`LabProbe`** is the `BattleGame` the tester drives (forwarding to `GameBattle`): whole save and load times and the
+  X1 census (`game/battle/VfxCensus`, an engine view). **`LabClock`** (a `StepClock`): medians every 600 frames and per
+  battle, hitch lines with their parts. **`LabOptions`**: every switch read once (docs/guides/DEV_SWITCHES.md).
+- **`StateDump`** also names the differing byte runs of two kept images (`DescribeByteDifferences`); the images keep
+  their hashed bytes only in the hunting mode (`SFXT_LAB_BYTES`, `GameBattle::KeepImageBytes`, `BattleImages::Parts`).
+- **`CoverageAudit`** tells pointers into the ring's buffer from other per-record words and logs their values, as
+  ranges over as many lines as needed (the log cuts a line at 512 bytes).
+- `DevPair` is package A3's; nothing of it here.
+
 ---
 
 ## 6. What we take verbatim, re-implement, drop (Q4)

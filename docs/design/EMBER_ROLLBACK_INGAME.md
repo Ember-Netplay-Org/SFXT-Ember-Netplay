@@ -83,3 +83,31 @@ The battle's `effects:` end line must show `held 0 reclaim-overflow 0` between b
   `game.TakeConfirmedResult(tester.Frame() - 1)` after each step: in one process every input is confirmed).
 
 Report each step's numbers in `notes/sfxt/STATUS.md` and the open questions answered in EMBER_ROLLBACK_CORE.md section 9.
+
+## Results (the running log: date, commit, run, numbers)
+
+All runs on the laptop, Community exe (`fix12` v1.2), one copy, `~/sf4/bin/sfxt-lab-run.sh` (rig
+`~/sf4/scratch/sfxt/lab`, source `laptop-setup/linux/sfxt-lab-run.sh`), lab build `sfxt-lab-build.sh` (tree
+`/mnt/games/sfxt-build-game`, `SFXT_LAB=ON`). Logs are kept as `~/sf4/scratch/sfxt/lab/runs/<name>.log`.
+
+### 2026-12-03, 41188fbb..32301b80: boot, first light, discovery
+
+- **Boot (step 0).** `lab: Community exe`, `lab: 22 hooks verified and committed in one transaction` (every prologue and
+  slot checked by HookSet), `sidecar loaded: ... battles driven by the rollback core's lab`. No sidecar netcode hook in
+  the process (ChooseBattleOwner). `game: battle bound, seed 5eed0000` on the forced Versus' first update.
+- **First light (d1-ryu, reference run, Ryu/Guile v Ken/Dhalsim, bot supers):** GameBattle drove a whole match frame by
+  frame (save every frame, no restore): three rounds, two round restarts, `game: result final at frame 11607
+  (confirmed input 11606): winner side 1, rounds 1-2`. Frame median 1.4 ms (the game's update 1.35 ms), save median
+  0.08 ms (mementos 0.065, extras 0.010), two frames over 12 ms (19.6 and 15.4 ms, both inside the game's own update at
+  a round's end). X8: `control [8] 1 [9] 1` for the whole battle (one substep per update).
+- **Finding: the stage effect guard.** `effects: a stage effect was made or freed inside a frame at 96` (the intro):
+  the pools were off for every battle. Fixed in 32301b80 (the guard trips only in frames a load can still reach behind).
+- **Finding: X3's timing.** At each round restart the clock goes back (`clock 3433 -> 1`: reset and one substep in the
+  same update), but the live key saved just before it is still held by every director's ring (`x1: round restart ...
+  STILL HELD`): the rings are not invalidated in that update. Harmless while no load targets a frame that ignores the
+  inputs (R34: the many KO and intro frames lie between), but X3's "rings invalidated with the clock" is not exact.
+- **Finding (IDA, Steam 0x831140): the update control struct's slow-motion divider is state no save covers.** Every
+  update ends with `if (++c[13] > c[14]) c[13] = 0` (System +0x54 words [13] +0x34, [14] +0x38), and the substep runs
+  only while `!c[13] || c[11]`: with c[14] > 0 the battle runs one substep every c[14] + 1 updates. E6 saves only
+  [5] and [6] (+0x14..+0x1C). [8]..[11] are rewritten to 1, 1, 0, 0 at the end of every update (no carried state);
+  [12] (draw skip) and [13] are cleared by a round reset. Expected to show as a replay across a slow motion (a KO).
