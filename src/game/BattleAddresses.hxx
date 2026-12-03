@@ -66,6 +66,15 @@ struct BattleAddresses {
 	struct { Code change, refresh, cancelSwaps, cancelEvents; } hud;
 	struct { Code itemActorCtor, saveRequest, suspendStateUpdate; } patches;
 	struct { Global io; Vtable ioVtable; } replay;                 // the idle assertion only
+	struct {                                                       // VersusLaunch: a Versus Request without menus
+		Code requestCreate, charaInit, charaCode, setChara, begin, commit, stageLookup, stageBgm, created, started;
+		Code malloc, charaListInit, sharedReset, charaListAdd, slotNode, slotInsert, deviceSlots, saveDataManager;
+		Global settingDefaults;
+	} versus;
+	struct {                                                       // MenuFlow: the main menu, entering and leaving Versus
+		Code flowRow, sceneMgrCtor, sceneMgrDtor, sceneMgrOnMenu, mainMenuReady, battleUpdateTask;
+		Vtable pauseMenu;
+	} menu;
 };
 
 const BattleAddresses* BattleAddressesFor(ExeBuild build);
