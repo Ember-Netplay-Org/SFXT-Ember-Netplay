@@ -77,7 +77,7 @@ int SimFrame::Run(BattleUpdate& update, const SimStep& step) {
 	const StreamScope stream(*seed_, stream_);
 	const BattleSound::FrameScope sounds(sound_);
 	sound_.BeginFrame({step.frame, step.fought});
-	const BattleEffects::UpdateScope effects(effects_, static_cast<std::uint32_t>(step.frame), replaying_);
+	const BattleEffects::UpdateScope effects(effects_, static_cast<std::uint32_t>(step.frame), replaying_, step.rewindable);
 	const PadIo::InjectScope pads(pads_, step.inputDirector, step.pads);
 	return update.RunOriginal(); // the scopes close in reverse order after it
 }

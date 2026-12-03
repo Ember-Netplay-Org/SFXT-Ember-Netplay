@@ -126,14 +126,16 @@ EffectsReport BattleEffects::EndBattle() {
 	return report;
 }
 
-BattleEffects::UpdateScope::UpdateScope(BattleEffects& effects, std::uint32_t frame, bool replaying) : effects_(effects) {
+BattleEffects::UpdateScope::UpdateScope(BattleEffects& effects, std::uint32_t frame, bool replaying, bool rewindable)
+	: effects_(effects) {
 	effects_.reclaim_.BeginUpdate(frame);
 	effects_.updating_ = true;
 	effects_.replaying_ = replaying;
+	effects_.rewindable_ = rewindable;
 }
 
 BattleEffects::UpdateScope::~UpdateScope() {
-	effects_.updating_ = effects_.replaying_ = false;
+	effects_.updating_ = effects_.replaying_ = effects_.rewindable_ = false;
 }
 
 SaveResult BattleEffects::Save(std::uint32_t frame) {
@@ -153,10 +155,14 @@ bool BattleEffects::TakeGuardTrip() {
 	return std::exchange(guardUnreported_, false);
 }
 
-// A stage effect made or freed inside a frame: no pool restore is safe for the rest of the battle (design 8.c). Outside
-// a frame (stage load, battle teardown) it is the game's own business.
+// A stage effect made or freed inside a frame a load may still go back before: no pool restore is safe for the rest of
+// the battle (design 8.c: its DecorFx actor is in no memento, so a restore would free its effect under it or a replay
+// make it twice). Outside a frame (stage load, battle teardown), and in frames no load can reach behind (the intro
+// before the first fight frame, the stretch between rounds past a rollback's reach), it is the game's own business:
+// every snapshot a load can still restore was taken after it. (First in-game light, 2026-12-03: the stage made one at
+// frame 96 of the intro, which turned the pools off for every battle.)
 void BattleEffects::OnStageEffect() {
-	if (!updating_ || guardTripped_) return;
+	if (!updating_ || !rewindable_ || guardTripped_) return;
 	guardTripped_ = guardUnreported_ = true;
 	if (pools_) pools_->DisableForBattle();
 }

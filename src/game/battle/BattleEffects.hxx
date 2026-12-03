@@ -59,7 +59,8 @@ public:
 	// Around every simulated update, live or replayed: `frame` is the GGPO frame whose saved state it starts from.
 	class UpdateScope {
 	public:
-		UpdateScope(BattleEffects& effects, std::uint32_t frame, bool replaying);
+		// `rewindable`: a load may still put the battle back before this frame (SimStep::rewindable).
+		UpdateScope(BattleEffects& effects, std::uint32_t frame, bool replaying, bool rewindable = true);
 		~UpdateScope();
 		UpdateScope(const UpdateScope&) = delete;
 		UpdateScope& operator=(const UpdateScope&) = delete;
@@ -89,6 +90,7 @@ private:
 	std::optional<EffectState> pools_;
 	VfxReclaim reclaim_;
 	bool updating_ = false;                // inside an UpdateScope
+	bool rewindable_ = false;              // and a load may still put the battle back before it
 	bool replaying_ = false;               // and the frame replays
 	bool reclaiming_ = false;              // inside the containers' reclaim, inside a frame
 	bool guardTripped_ = false, guardUnreported_ = false;

@@ -116,6 +116,7 @@ bool GameBattle::Bind(void* system, std::uint32_t seed, std::string* why) {
 	system_ = system;
 	slots_ = {};
 	held_ = 0;
+	lastRestorable_ = -kRollbackReach - 1;
 	fought_ = ringsChecked_ = false;
 	failure_.reset();
 	counts_ = {};
@@ -267,8 +268,11 @@ void GameBattle::Advance(const netplay::FrameInputs& inputs, netplay::FramePass 
 	if (failure_) return;
 	AssertGameThread();
 	if (!system_) return static_cast<void>(Fail(GameFailure::NotBound));
-	fought_ = fought_ || !InputsIgnored();
-	const SimStep step{extras_.InputDetail(), held_, fought_, PadsFor(inputs), PassOf(pass)};
+	const bool readsInputs = !InputsIgnored();
+	fought_ = fought_ || readsInputs;
+	if (readsInputs) lastRestorable_ = held_;
+	const bool rewindable = held_ - lastRestorable_ <= kRollbackReach;
+	const SimStep step{extras_.InputDetail(), held_, fought_, PadsFor(inputs), PassOf(pass), rewindable};
 	game::BattleUpdate update(system_); // the game's own update, inside the detour's call or from GGPO's poll alike
 	lastUpdate_ = Step(BattleStep::Update, [&] { return sim_.Run(update, step); });
 	++held_;
