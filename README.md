@@ -19,7 +19,7 @@ Player instructions: [docs/PLAYER_README.txt](docs/PLAYER_README.txt).
 | Path | What |
 |---|---|
 | `src/sfxt/` | Launcher and sidecar: GGPO rollback on the game's mementos, the forced Versus match, fast boot, the F9 developer pair and the lab |
-| `src/xlive/` | Ember's `xlive.dll`: all 114 GFWL ordinals, sessions, sockets, invites, EmberNet C API |
+| `src/xlive/` | Ember's `xlive.dll`: all 114 GFWL ordinals answered offline (no network, no LIVE session) |
 | `rust/sfxt-bridge/` | The Iroh bridge of the native online flow (not built, not used by the sidecar) |
 | `server/sfxt-rooms/` | The public room list service of the native online flow (not used) |
 | `docs/design/SFXT_ONLINE.md` | The native online design, kept as the reverse-engineering record (plan: `docs/design/online/`) |
