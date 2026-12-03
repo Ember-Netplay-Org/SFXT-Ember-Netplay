@@ -9,10 +9,14 @@ namespace {
 constexpr std::size_t kScene = 0x20, kPending = 0x38, kRequest = 0x74;
 constexpr std::size_t kRoundFlags = 0x9C;
 constexpr std::uint32_t kRoundRunning = 0x10000;
-// The request is an MSVC std::string of that era: allocator word, the text inline at +4 while the capacity (+0x18) is
-// 15, else a heap pointer there. Scene names are short, so the text is always inline; a heap one is never copied.
-constexpr std::size_t kRequestCapacity = 0x18;
+// The request is an MSVC std::string: its 16-byte buffer at +0 (the text while the capacity is under 16, else a heap
+// pointer in its first word), its size at +0x10, its capacity at +0x14 (read off the game, 2026-12-03: the first
+// version placed an allocator word first, as an older MSVC did, read the capacity from the next field and so took every
+// request for a heap string). The saved 0x1C bytes run four past it. Its raw bytes are copied only while both strings
+// are inline (a heap pointer saved is a buffer the string may have freed since).
+constexpr std::size_t kRequestText = 0, kRequestLength = 0x10, kRequestCapacity = 0x14;
 constexpr std::uint32_t kInlineCapacity = 15;
+constexpr std::uint32_t kMostText = 255; // past it the size word is not a scene name's
 
 template <class T> T Read(const std::uint8_t* at) {
 	T value;
@@ -21,7 +25,7 @@ template <class T> T Read(const std::uint8_t* at) {
 }
 
 bool Inline(const std::uint8_t* request) {
-	return Read<std::uint32_t>(request + kRequestCapacity) == kInlineCapacity;
+	return Read<std::uint32_t>(request + kRequestCapacity) <= kInlineCapacity;
 }
 
 } // namespace
@@ -80,9 +84,11 @@ void FlowState::Save(int slot) {
 	saved.valid = true;
 	saved.inFight = InFight();
 	saved.pending = Read<std::uint32_t>(machine_ + kPending);
-	std::memcpy(saved.request.data(), machine_ + kRequest, kRequestSize);
-	if (saved.inFight && saved.pending == 0 && Inline(saved.request.data())) {
+	std::memcpy(saved.request.data(), machine_ + kRequest, sizeof saved.request);
+	saved.text = TextOf(machine_ + kRequest);
+	if (saved.inFight && saved.pending == 0) {
 		fightRequest_ = saved.request;
+		fightText_ = saved.text;
 		fightRequestSeen_ = true;
 	}
 }
@@ -94,7 +100,7 @@ FlowRestore FlowState::BeforeRestore(int slot) {
 	if (InFight()) return FlowRestore::Restored;
 	if (!fightRequestSeen_) return FlowRestore::NoFightScene;
 	engine_->ExitScene(machine_);
-	PutRequest(fightRequest_); // whether it took shows in InFight below
+	PutRequest(fightRequest_, fightText_); // whether it took shows in InFight below
 	const std::uint32_t none = 0;
 	std::memcpy(machine_ + kPending, &none, sizeof none);
 	engine_->EnterScene(machine_);
@@ -105,13 +111,24 @@ bool FlowState::Restore(int slot) {
 	const Saved& saved = slots_.at(static_cast<std::size_t>(slot));
 	if (!saved.valid) return false;
 	std::memcpy(machine_ + kPending, &saved.pending, sizeof saved.pending);
-	return PutRequest(saved.request);
+	return PutRequest(saved.request, saved.text);
 }
 
-bool FlowState::PutRequest(const Request& request) {
+FlowState::RequestText FlowState::TextOf(const std::uint8_t* request) {
+	RequestText text;
+	text.size = Read<std::uint32_t>(request + kRequestLength);
+	if (text.size > kMostText) return text;
+	const char* chars = Inline(request) ? reinterpret_cast<const char*>(request + kRequestText)
+	                                    : Read<const char*>(request + kRequestText);
+	if (chars) std::memcpy(text.chars.data(), chars, std::min<std::size_t>(text.size, kTextMax));
+	return text;
+}
+
+bool FlowState::PutRequest(const Request& request, const RequestText& text) {
 	std::uint8_t* live = machine_ + kRequest;
+	if (TextOf(live) == text) return true; // the live string already says it
 	if (!Inline(live) || !Inline(request.data())) return false;
-	std::memcpy(live, request.data(), kRequestSize);
+	std::memcpy(live, request.data(), request.size());
 	return true;
 }
 

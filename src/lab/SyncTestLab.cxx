@@ -3,6 +3,8 @@
 #include <windows.h>
 
 #include <chrono>
+#include <cstdio>
+#include <cstring>
 #include <thread>
 #include <utility>
 #include <variant>
@@ -225,6 +227,7 @@ void SyncTestLab::AfterFrame(std::int32_t clockBefore, double ms) {
 	if (options_.x1) netplay::Logf(log_, "x1: clock %d before %d after %d", frame_ - 1, clockBefore, clockAfter);
 	WatchClock(clockBefore, clockAfter);
 	WatchControl();
+	WatchRequest();
 	if (options_.vfxLines) {
 		const int listed = game::CountVfx(View(), 0).listed;
 		if (listed >= vfxListed_ + 3) netplay::Logf(log_, "vfx: frame %d listed %d (+%d)", frame_ - 1, listed, listed - vfxListed_);
@@ -260,6 +263,20 @@ void SyncTestLab::WatchControl() {
 	control_[0] = w8;
 	control_[1] = w9;
 	netplay::Logf(log_, "x8: control [8] %u [9] %u at frame %d", w8, w9, frame_);
+}
+
+// The scene machine's request (Battle::Flow, System +0x24, +0x74; FlowState saves and restores it): its bytes whenever
+// they change, with the printable ones, to read the string's layout off the game.
+void SyncTestLab::WatchRequest() {
+	const std::uint8_t* machine = View().FlowMachine();
+	if (!machine || std::memcmp(machine + 0x74, request_.data(), request_.size()) == 0) return;
+	std::memcpy(request_.data(), machine + 0x74, request_.size());
+	char hex[3 * 0x1C + 1] = {}, text[0x1C + 1] = {};
+	for (std::size_t i = 0; i < request_.size(); ++i) {
+		std::snprintf(hex + 3 * i, 4, "%02x ", request_[i]);
+		text[i] = request_[i] >= 0x20 && request_[i] < 0x7F ? static_cast<char>(request_[i]) : '.';
+	}
+	netplay::Logf(log_, "flow: request at frame %d: %s|%s|", frame_, hex, text);
 }
 
 void SyncTestLab::Discover() {

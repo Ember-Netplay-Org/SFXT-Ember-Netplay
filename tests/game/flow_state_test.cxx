@@ -16,16 +16,24 @@ namespace {
 
 constexpr std::size_t kScene = 0x20, kPending = 0x38, kRequest = 0x74;
 
-// An MSVC 2008 std::string in place: allocator word, the text inline at +4 while the capacity (+0x18) is 15.
-void PutName(FakeObject<0x100>& machine, std::string_view name, std::uint32_t capacity = 15) {
+// The game's std::string in place: the text inline at +0 while the capacity (+0x14) is 15, its size at +0x10.
+void PutName(FakeObject<0x100>& machine, std::string_view name) {
 	std::uint8_t text[16] = {};
 	std::memcpy(text, name.data(), name.size());
-	std::memcpy(machine.bytes.data() + kRequest + 4, text, sizeof text);
-	machine.Set<std::uint32_t>(kRequest + 0x14, static_cast<std::uint32_t>(name.size()));
-	machine.Set<std::uint32_t>(kRequest + 0x18, capacity);
+	std::memcpy(machine.bytes.data() + kRequest, text, sizeof text);
+	machine.Set<std::uint32_t>(kRequest + 0x10, static_cast<std::uint32_t>(name.size()));
+	machine.Set<std::uint32_t>(kRequest + 0x14, 15u);
+}
+// The same string with its text on the heap: capacity past 15, the buffer's address in the first word.
+void PutHeapName(FakeObject<0x100>& machine, char* buffer, std::string_view name) {
+	std::memcpy(buffer, name.data(), name.size());
+	buffer[name.size()] = 0;
+	std::memcpy(machine.bytes.data() + kRequest, &buffer, sizeof buffer);
+	machine.Set<std::uint32_t>(kRequest + 0x10, static_cast<std::uint32_t>(name.size()));
+	machine.Set<std::uint32_t>(kRequest + 0x14, 31u);
 }
 std::string_view NameOf(const FakeObject<0x100>& machine) {
-	return reinterpret_cast<const char*>(machine.bytes.data() + kRequest + 4);
+	return reinterpret_cast<const char*>(machine.bytes.data() + kRequest);
 }
 
 struct Battle;
@@ -134,16 +142,32 @@ void NoFightRequestSeenOrASwitchThatDoesNotTake() {
 	CHECK(*Describe(FlowRestore::SwitchFailed) != '\0');
 }
 
-// A request whose text is on the heap (capacity past 15) holds a pointer: it is never copied either way.
+// The same request held on the heap (capacity past 15): the live string already says it, so nothing is written and the
+// restore holds (the Fight scene's request is such a string in the game).
+void AHeapRequestWithTheSavedTextStands() {
+	auto b = std::make_unique<Battle>();
+	static char heapText[32];
+	PutHeapName(b->machine, heapText, "Battle Flow Main Fight Scene");
+	FlowState flow(b->engine);
+	CHECK(flow.Bind(b->View(), 1) == FlowBind::Bound);
+	flow.Save(0);
+	b->machine.Set<std::uint32_t>(kPending, 1);
+	CHECK(flow.Restore(0));
+	CHECK_EQ(b->machine.Get<std::uint32_t>(kPending), 0u);
+	CHECK_EQ(b->machine.Get<std::uint32_t>(kRequest + 0x14), 31u);
+}
+
+// A request whose text is on the heap (capacity past 15) and differs holds a pointer: it is never copied either way.
 void AHeapRequestIsLeftLive() {
 	auto b = std::make_unique<Battle>();
 	FlowState flow(b->engine);
 	CHECK(flow.Bind(b->View(), 1) == FlowBind::Bound);
 	flow.Save(0);
-	PutName(b->machine, "Elsewhere", 31);
+	static char heapText[32];
+	PutHeapName(b->machine, heapText, "Elsewhere, far from Fight");
 	b->machine.Set<std::uint32_t>(kPending, 1);
 	CHECK(!flow.Restore(0));
-	CHECK_EQ(b->machine.Get<std::uint32_t>(kRequest + 0x18), 31u);
+	CHECK_EQ(b->machine.Get<std::uint32_t>(kRequest + 0x14), 31u);
 	CHECK_EQ(b->machine.Get<std::uint32_t>(kPending), 0u); // the pending word is plain and still comes back
 }
 
@@ -166,6 +190,7 @@ int main() {
 	ARestoreAcrossAKoReturnsToFight();
 	FramesOutsideFightAreRefused();
 	NoFightRequestSeenOrASwitchThatDoesNotTake();
+	AHeapRequestWithTheSavedTextStands();
 	AHeapRequestIsLeftLive();
 	RoundRunningIsTheMatchDirectorsBit();
 	return 0;

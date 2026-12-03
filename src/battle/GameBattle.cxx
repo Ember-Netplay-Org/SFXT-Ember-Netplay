@@ -65,7 +65,7 @@ const char* Describe(GameFailure failure) {
 	case GameFailure::NoFightScene: return "out of Fight with no Fight request to switch back with";
 	case GameFailure::SceneSwitchFailed: return "the scene machine did not return to Fight";
 	case GameFailure::ExtrasNotSaved: return "the gap list's slot holds no complete save";
-	case GameFailure::RequestOnHeap: return "the scene request is a heap string, which a restore cannot put back";
+	case GameFailure::RequestOnHeap: return "the scene request differs from the save and is a heap string, which a restore cannot put back";
 	}
 	return "";
 }
