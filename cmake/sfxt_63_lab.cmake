@@ -3,7 +3,7 @@
 # battle/, game/ and netplay/. CoverageAudit's discovery mode (package B3)
 # and the synctest lab (package C3's lab half: SyncTestLab, the battle driver and composition root under SFXT_SYNCTEST;
 # LabBot; LabProbe and LabClock, its measurements; StateDump; LabOptions, its switches; FrameRecord, the reference
-# run's per-frame record). sfxt_battle is defined later
+# run's per-frame record, and SeedAudit, its check of E9's table). sfxt_battle is defined later
 # (sfxt_70): a link by name resolves at generation.
 if(NOT TARGET sfxt_lab)
     add_library(sfxt_lab STATIC)
@@ -20,6 +20,7 @@ target_sources(sfxt_lab PRIVATE
     "${SFXT_LAB_DIR}/LabOptions.cxx"
     "${SFXT_LAB_DIR}/LabClock.cxx"
     "${SFXT_LAB_DIR}/LabProbe.cxx"
+    "${SFXT_LAB_DIR}/SeedAudit.cxx"
     "${SFXT_LAB_DIR}/StateDump.cxx"
     "${SFXT_LAB_DIR}/SyncTestLab.cxx")
 target_link_libraries(sfxt_lab PUBLIC sfxt_battle)

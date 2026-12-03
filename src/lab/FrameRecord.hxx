@@ -22,6 +22,9 @@
 // SFXT_LAB_FRAME_DUMPS=<a>-<b>[,...] also writes both scopes' hashed bytes of each saved frame in those ranges as state
 // dumps (lab/StateDump): `<data dir>/ref-<battle>-<frame>-local.txt` and `-peers.txt`.
 //
+// Every kSeedAuditEvery-th recorded frame the record also checks E9's table against a scan of the live objects
+// (lab/SeedAudit), its findings in the log.
+//
 // The file is `<data dir>/frames-<battle>.txt`, one per lab battle of the process. The record hashes each recorded save
 // twice more (both scopes, with parts): lab only. Game thread only.
 
@@ -36,6 +39,7 @@
 #include <vector>
 
 #include "battle/GameBattle.hxx"
+#include "lab/SeedAudit.hxx"
 #include "netplay/NetplayLog.hxx"
 #include "netplay/SfxtInput.hxx"
 
@@ -67,6 +71,7 @@ void SumParts(std::span<const battle::ImagePart> entries, std::vector<PartSum>& 
 
 class FrameRecord {
 public:
+	static constexpr int kSeedAuditEvery = 10;
 
 	// detail 1: f and p lines; 2: e lines too. `dumps`: battle frame ranges, inclusive.
 	FrameRecord(battle::GameBattle& game, std::filesystem::path dataDir, int detail, std::vector<std::pair<int, int>> dumps,
@@ -104,6 +109,7 @@ private:
 	std::optional<netplay::FrameInputs> fed_;
 	std::string line_;
 	Scope local_, peers_;
+	SeedAudit seeds_;
 };
 
 } // namespace sfxt::lab

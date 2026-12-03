@@ -78,8 +78,8 @@ void SumParts(std::span<const battle::ImagePart> entries, std::vector<PartSum>& 
 
 FrameRecord::FrameRecord(battle::GameBattle& game, std::filesystem::path dataDir, int detail,
                          std::vector<std::pair<int, int>> dumps, netplay::LogSink log)
-	: game_(game), dataDir_(std::move(dataDir)), detail_(detail), dumps_(std::move(dumps)), log_(std::move(log)),
-	  local_{game.NewImage(), {}, {}}, peers_{game.NewImage(), {}, {}} {
+	: game_(game), dataDir_(std::move(dataDir)), detail_(detail), dumps_(std::move(dumps)), log_(log),
+	  local_{game.NewImage(), {}, {}}, peers_{game.NewImage(), {}, {}}, seeds_(std::move(log)) {
 	local_.image.Reserve(!dumps_.empty());
 	peers_.image.Reserve(!dumps_.empty());
 }
@@ -89,6 +89,7 @@ void FrameRecord::Begin(unsigned battle, const std::string& header) {
 	battle_ = battle;
 	recorded_ = -1;
 	fed_.reset();
+	seeds_.Begin();
 	path_ = dataDir_ / ("frames-" + std::to_string(battle) + ".txt");
 	file_.open(path_, std::ios::binary | std::ios::trunc);
 	if (!file_) {
@@ -136,6 +137,7 @@ void FrameRecord::Saved(int slot, int frame) {
 		Dump(frame, "local", local_);
 		Dump(frame, "peers", peers_);
 	}
+	if (frame % kSeedAuditEvery == 0) seeds_.Audit(game_.View(), frame);
 }
 
 void FrameRecord::Dump(int frame, const char* label, const Scope& scope) const {
@@ -147,6 +149,7 @@ void FrameRecord::Dump(int frame, const char* label, const Scope& scope) const {
 
 void FrameRecord::End() {
 	if (!file_.is_open()) return;
+	seeds_.End();
 	file_.close();
 	netplay::Logf(log_, "lab: frame record %s: frames 0..%d", path_.filename().string().c_str(), recorded_);
 }
