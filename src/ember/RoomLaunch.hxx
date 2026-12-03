@@ -1,0 +1,40 @@
+#pragma once
+
+// A room's match as the game's Versus launch (docs/design/EMBER_MATCH_FLOW.md): the one place a room's match data
+// becomes a game::BattleLaunch, for whichever battle plays it (the developer's local battle now, NetplayBattle later).
+// Both teams decode through the pick codec (SfxtPick), the stage choice through the roster (stage * 4 + floor), and the
+// rules and seed are the room's. Every copy in the room builds the same launch from the same data. Pure: the adapter
+// (SfxtBattle) reads the room's match from the session client.
+
+#include "common/SelectionPick.hxx"
+#include "game/VersusLaunch.hxx"
+#include "sf4e/sf4e__GameAdapter.hxx"
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <variant>
+
+namespace sfxte {
+
+// The room's match as the session client holds it: the two seats' picks (P1 first), the stage choice, the rules and
+// the seed.
+struct RoomMatch {
+	std::array<sf4e::selection::Pick, 2> picks{};
+	std::int64_t stage = -1;
+	int rounds = 3;
+	int roundSeconds = 99;
+	std::uint32_t seed = 0;
+};
+
+// A match the game cannot play, with the runtime's reason and the log's.
+struct LaunchRefused {
+	ember::game::EntryRefusal reason;
+	std::string why;
+};
+using RoomLaunch = std::variant<sfxt::game::BattleLaunch, LaunchRefused>;
+
+RoomLaunch BattleLaunchFromRoom(const RoomMatch& match);
+
+} // namespace sfxte

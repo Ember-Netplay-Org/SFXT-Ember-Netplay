@@ -48,7 +48,9 @@
 #include "patch/Redirect.hxx"
 #include "ember/EmberHost.hxx"
 #include "game/D3D9Hooks.hxx"
+#include "game/MenuFlow.hxx"
 #include "game/ModulePlace.hxx"
+#include "game/VersusLaunch.hxx"
 
 namespace sfxt {
 
@@ -358,7 +360,7 @@ bool ReplayPointersMoved(const BYTE* live, const BYTE* saved, ExtraKind kind) {
 // Lab only (SFXT_LAB), read-only: the check the ForEachExtra comment asks for. Before a restore writes a fighter's motion
 // block back, its 80 track shared_ptrs (net/MotionTracks.hxx) are compared with the copy it writes; one line per
 // fighter and track the first time they differ (the raw copy would put back a pointer whose count was not taken).
-// The fighter number is the order the first save met the fighters; its code is the forced pick of that number, which
+// The fighter number is the order the first save met the fighters; its code is the launch's fighter of that number, which
 // assumes that order is the slots' (not verified: compare the motion pointer with the "chara %p" lines).
 // Nothing is changed and nothing reaches the checksums.
 void CheckMotionTracks(const BYTE* live, const BYTE* saved, DWORD id) {
@@ -373,7 +375,7 @@ void CheckMotionTracks(const BYTE* live, const BYTE* saved, DWORD id) {
 	static std::set<std::pair<const BYTE*, size_t>> told; // per motion block and track, for the process
 	net::TrackChanges(saved, live, [&](size_t slot, net::TrackWords was, net::TrackWords now) {
 		if (!told.insert({live, slot}).second) return;
-		const char* code = ForcedPickCode(fighter);
+		const char* code = game::LaunchedFighterCode(fighter);
 		// saved -> live: what the save held, what is there now (and the restore is about to overwrite)
 		Log("lab: tracks: fighter %d slot %zu changed %08x -> %08x (chara %s; control %08x -> %08x; restore of frame %lu, motion %p)",
 		    fighter, slot, was.object, now.object, *code ? code : "?", was.control, now.control, id, live);
@@ -435,7 +437,6 @@ std::array<std::array<BYTE, kPadStateEnd - kPadStateBegin>, 128> g_padRing;
 int __fastcall ReadPadsHook(BYTE* input, void* /*edx*/) {
 	g_padInput = input;
 	int result = g_readPads(input);
-	MatchBattleStarted();
 	auto* pads = reinterpret_cast<DWORD*>(input + kPadButtons);
 	std::copy_n(pads, kPadSlots, g_livePads.begin());
 	if (g_ggpoInject) {
@@ -463,21 +464,11 @@ DWORD LivePad() {
 }
 
 // On MatchStart (stdcall director) the game seeds each fighter's EmRandom (Chara actor
-// +0x1C28) with X+0x70 + its index, X from the director's [+0x4C]->vf0 (out shared_ptr).
-// That base differs per machine, so in netplay both peers set the same one first.
+// +0x1C28) with X+0x70 + its index, X the battle's copy of its Setting. A launched battle's Setting carries the launch's
+// seed there (game/VersusLaunch), the same on every machine.
 using MatchSeedFn = void(__stdcall*)(BYTE* director);
 MatchSeedFn g_matchSeed;
-extern GGPOSession* g_ggpo;
 void __stdcall MatchSeedHook(BYTE* director) {
-	if (BYTE* holder = g_ggpo ? *reinterpret_cast<BYTE**>(director + 0x4C) : nullptr) {
-		BYTE* x[2] = {};
-		// ponytail: keeps the one reference vf0 hands out, per match.
-		reinterpret_cast<void(__thiscall*)(BYTE*, BYTE**)>((*reinterpret_cast<void***>(holder))[0])(holder, x);
-		if (x[0]) {
-			Log("match: fighter seed base %08lx -> 5eed0000", *reinterpret_cast<DWORD*>(x[0] + 0x70)); // X has no vftable
-			*reinterpret_cast<DWORD*>(x[0] + 0x70) = 0x5EED0000;
-		}
-	}
 	g_matchSeed(director);
 	guests::ResetCaches(); // every mode: offline battles never reach the stepped reset
 }
@@ -969,7 +960,7 @@ int g_ggpoWindow;
 
 // Netplay (p2p over direct UDP): a real two-peer GGPO session started from the menu.
 bool g_netMode;
-// The current battle is the forced Versus match (TakeForcedBattle), not the attract demo or a local fight.
+// The current battle is a launched Versus match (game::TakeLaunchedBattle), not the attract demo or a local fight.
 bool g_netBattle;
 GGPOPlayerHandle g_netLocalHandle, g_netRemoteHandle;
 int g_netDelay; // the local input delay set on the session
@@ -2333,8 +2324,10 @@ int Update(void* systemPtr) {
 			g_hudSaved.reset();
 		}
 		// SFXT_SOUND_LOG=baseline: the sound baseline, an offline battle the game runs alone with the bot on both pads.
+		// SFXT_BOT with a launched battle and no netplay (SFXT_LOCAL_MATCH, the developer launch): the bot on both pads too.
 		static const bool soundBots = g_soundLog && !strcmp(getenv("SFXT_SOUND_LOG"), "baseline");
-		if (soundBots) {
+		static const bool launchBots = getenv("SFXT_BOT") != nullptr;
+		if (soundBots || (launchBots && game::EmberBattleOn())) {
 			System offline(systemPtr);
 			const bool running = RoundRunning(offline);
 			g_ggpoPads = {running ? BotPads(0) : 0, running ? BotPads(1) : 0, 0, 0};
@@ -2346,7 +2339,7 @@ int Update(void* systemPtr) {
 		return result;
 	}
 	System system(systemPtr);
-	const bool forced = TakeForcedBattle();
+	const bool forced = game::TakeLaunchedBattle();
 	// A rematch runs on the same System: a new forced battle starts over as a new System does.
 	if (systemPtr != g_system || forced) {
 		g_system = systemPtr;
@@ -2872,7 +2865,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {
 	DetourAttach(reinterpret_cast<PVOID*>(&g_itemActorCtor), reinterpret_cast<PVOID>(ItemActorCtorHook));
 	g_frameEnd =reinterpret_cast<FrameEndFn>(Rebase(g_build->frameEnd));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_frameEnd), reinterpret_cast<PVOID>(FrameEndHook));
-	AttachMatchHooks();
+	AttachMenuHooks();
 	// Ember's shell over the game (src/ember/EmberHost): its overlay on the game's Direct3D 9 device, unless SFXT_OVERLAY=0, with
 	// this sidecar's frame pump and developer windows. SFXT_PRESENT_HOOK=0 leaves Present alone: the lab's way to the
 	// frame-end draw (FrameEndHook).
@@ -2881,6 +2874,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {
 	const bool overlay = !overlayEnv || atoi(overlayEnv);
 	const bool hooked = sfxte::InstallEmber({&NetplayFramePump, &DrawDeveloperWindows}, overlay, !presentEnv || atoi(presentEnv));
 	LONG error = DetourTransactionCommit();
+	InstallGameMenuHooks(); // game/MenuFlow and game/VersusLaunch: a transaction of their own, after the sidecar's
 	// The guests' Mega Man and Pac-Man load through IntegrityHook: without the hooks, no guest (I10), before the
 	// fingerprint below reads the state.
 	if (error) guests::Withdraw("the sidecar's hooks did not go in");

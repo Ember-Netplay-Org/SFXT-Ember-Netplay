@@ -124,23 +124,17 @@ void PostLogJob(std::function<void()> job);
 // the sidecar runs; without a data dir the lines go nowhere.
 void OpenLog();
 
-// Match setup hooks (Match.cxx); call inside the sidecar's Detours transaction. The fast boot ones too (SFXT_FAST_BOOT,
-// docs/design/online/FAST_BOOT.md).
-void AttachMatchHooks();
+// The sidecar's menu-side hooks (Match.cxx): fast boot (SFXT_FAST_BOOT, docs/design/online/FAST_BOOT.md), the menu
+// pads' update, the dialog log; inside the sidecar's Detours transaction.
+void AttachMenuHooks();
+// The game layer's menu hooks (game/MenuFlow, game/VersusLaunch) in a HookSet of their own: once, after the sidecar's
+// Detours transaction has committed.
+void InstallGameMenuHooks();
 // The title waits for Start this frame (its titleWait or vf38 state runs): fast boot arms its press. True while that
 // press is still to come and the attract countdown is frozen.
 bool FastBootAtTitle();
-// The forced pick's code of a slot (0..3), "" when none is forced (the lab's names for its fighters).
-const char* ForcedPickCode(int slot);
-// The game's main menu is up and takes input (its notice chain ended since its SceneMgr was built). Any thread.
-bool MainMenuTakesInputNow();
-// This battle is a netplay match in progress (Sidecar.cxx): Start does not pause it, and its sounds are stubs.
+// This battle is a netplay match in progress (Sidecar.cxx): its sounds are stubs.
 bool NetplayBattle();
-// Battle input ran (a fight is on): stop driving the select screens.
-void MatchBattleStarted();
-// True once per forced Versus battle (VersusEvent::Started ran with forced picks): only that battle is a netplay match,
-// never the title screen's demo.
-bool TakeForcedBattle();
 
 // The running SFTK.exe's build, or null for one not listed or still SteamStub-packed
 // (its code is encrypted until it runs); then the sidecar hooks nothing.

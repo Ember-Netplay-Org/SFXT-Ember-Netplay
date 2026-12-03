@@ -1,11 +1,13 @@
 // Ember's runtime hosted in SFxT, and the shell side's composition (EmberHost.hxx).
 #include "ember/EmberHost.hxx"
 
+#include "ember/SfxtBattle.hxx"
 #include "ember/SfxtGame.hxx"
 #include "ember/SfxtOverlay.hxx"
 #include "ember/SfxtShell.hxx"
 #include "game/D3D9Hooks.hxx"
 #include "game/MainMenuItems.hxx"
+#include "game/MenuFlow.hxx"
 #include "game/MenuPadHold.hxx"
 #include "game/ModulePlace.hxx"
 #include "sfxt/Sfxt.hxx"
@@ -21,6 +23,8 @@
 #include <nlohmann/json.hpp>
 #include <spdlog/sinks/callback_sink.h>
 #include <spdlog/spdlog.h>
+
+#include <detours/detours.h>
 
 #include <windows.h>
 
@@ -44,11 +48,14 @@ SidecarLayer s_layer;
 sf4e::platform::HelperProcess* s_helper;
 // How long the exit waits for the room to hear this copy leave.
 constexpr ULONGLONG kLeaveWaitMs = 2000;
+// The thread that presents the game's frames (the game thread: the sidecar turns the render thread off), the one Ember's
+// tick runs on.
+std::atomic<DWORD> s_gameThread{0};
 
-// The game's own update runs by itself, and SFxT's battle is not Ember's yet (M3): Ember's tick only polls the runtime.
+// The game's own update runs by itself: Ember's tick polls the runtime and the room's battle (SfxtBattle).
 class SfxtTick final : public ember::GameTick {
 public:
-	void PollBattle() override {}
+	void PollBattle() override { sfxte::PollBattle(); }
 	void UpdateGame() override {}
 };
 SfxtTick s_tick;
@@ -131,9 +138,10 @@ void TryStart()
 
 void Frame(IDirect3DDevice9* device)
 {
+	s_gameThread = GetCurrentThreadId();
 	if (s_layer.framePump) s_layer.framePump();
 	const HostState state = s_state;
-	if ((state == HostState::WaitingForMenu || state == HostState::WaitingForGameData) && sfxt::MainMenuTakesInputNow()) TryStart();
+	if ((state == HostState::WaitingForMenu || state == HostState::WaitingForGameData) && sfxt::game::MainMenuInFront()) TryStart();
 	if (s_state == HostState::Running) ember::Tick(s_tick);
 	overlay::Frame(device);
 }
@@ -143,16 +151,18 @@ sf4e::netplay::RoomState RoomNow()
 	return facade::GetRuntimeSnapshotShared()->session.room;
 }
 
-// The game's window closes (WM_CLOSE, on the game thread): the player leaves the room as Leave room does, so the other
-// members see this copy leave rather than lose it, with the tick run until the room has heard it; then, as SF4's
-// fMain::Destroy does, the session ends, the helper stops and the settings still queued are written.
+// The game ends (its window's WM_CLOSE, or its own Quit, which ends in ExitProcess): the player leaves the room as Leave
+// room does, so the other members see this copy leave rather than lose it, with the tick run until the room has heard
+// it (by this thread when it is the game thread, else by the game thread's own frames); then, as SF4's fMain::Destroy
+// does, the session ends, the helper stops and the settings still queued are written.
 void Exit()
 {
 	if (s_state != HostState::Running) return;
 	if (RoomNow() != sf4e::netplay::RoomState::Idle) {
+		const bool gameThread = GetCurrentThreadId() == s_gameThread;
 		facade::SubmitRuntimeCommand(sf4e::commands::LeaveRoom{facade::GetRuntimeSnapshotShared()->session.generation});
 		for (const ULONGLONG since = GetTickCount64(); RoomNow() != sf4e::netplay::RoomState::Idle && GetTickCount64() - since < kLeaveWaitMs;) {
-			ember::Tick(s_tick);
+			if (gameThread) ember::Tick(s_tick);
 			Sleep(16);
 		}
 	}
@@ -163,6 +173,17 @@ void Exit()
 	StopPreferences();
 	sfxt::Log("ember: %s, stopped the helper and saved the settings for the game's exit",
 		left ? "out of any room" : "the room was not left in time");
+}
+
+// The game's own Quit (and a process end after its window closed) goes through ExitProcess; the room is left first.
+using ExitProcessFn = void(WINAPI*)(UINT code);
+ExitProcessFn s_exitProcess;
+void WINAPI ExitProcessDetour(UINT code)
+{
+	sfxt::Log("ember: the game exits (ExitProcess %u on the %s thread)", code, GetCurrentThreadId() == s_gameThread ? "game" : "another");
+	Exit();
+	sfxt::FlushLog();
+	s_exitProcess(code);
 }
 
 } // namespace
@@ -183,6 +204,9 @@ bool InstallEmber(const SidecarLayer& layer, bool hookD3D9, bool presentHook)
 	const auto* exe = std::get_if<sfxt::game::ExeBuild>(&build);
 	const bool routed = exe && sfxt::game::RouteLiveBattleItem(sfxt::game::MainMenuTableFor(*exe), &TakeMainMenuItem);
 	sfxt::Log("ember: the main menu's LIVE Battle item %s", routed ? "opens Online play" : "could not be taken: it stays the game's");
+	s_exitProcess = reinterpret_cast<ExitProcessFn>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "ExitProcess"));
+	if (!s_exitProcess || DetourAttach(reinterpret_cast<PVOID*>(&s_exitProcess), reinterpret_cast<PVOID>(&ExitProcessDetour)) != NO_ERROR)
+		sfxt::Log("ember: ExitProcess could not be hooked: the game's Quit does not leave the room");
 	overlay::OverlayUi ui = ShellUi();
 	ui.developer = layer.developer;
 	ui.closing = &Exit;

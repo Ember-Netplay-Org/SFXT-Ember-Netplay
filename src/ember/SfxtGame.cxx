@@ -3,9 +3,12 @@
 #include "ember/SfxtGame.hxx"
 
 #include "ember/SfxtOverlay.hxx"
+#include "ember/SfxtBattle.hxx"
 #include "ember/SfxtPads.hxx"
 #include "ember/SfxtRoster.hxx"
 #include "ember/SfxtShell.hxx"
+#include "game/MenuFlow.hxx"
+#include "game/VersusLaunch.hxx"
 #include "sfxt/GameData.hxx"
 #include "sfxt/Sfxt.hxx"
 #include "Version.hxx"
@@ -44,7 +47,7 @@ std::uint64_t Hash(const std::string& text)
 class SfxtGameState final : public GameState {
 public:
 	const std::string& BuildId() const override { return *ReadBuildId(); }
-	bool MainMenuInFront() const override { return sfxt::MainMenuTakesInputNow(); }
+	bool MainMenuInFront() const override { return sfxt::game::MainMenuInFront(); }
 	std::string ForegroundScreen() const override { return MainMenuInFront() ? "MainMenu" : ""; }
 	// Not read from the game yet: Automatic follows Windows.
 	std::string Language() const override { return {}; }
@@ -70,42 +73,6 @@ public:
 	{
 		if (const HWND window = overlay::GameWindow()) PostMessageW(window, WM_CLOSE, 0, 0);
 	}
-};
-
-// No battle yet (M3 starts it from the room's match, EMBER_SHELL.md): a match is refused, with the runtime's own notice,
-// and nothing is ever live.
-class SfxtBattle final : public Battle {
-public:
-	Entry Enter() override
-	{
-		sfxt::Log("ember: the room's match cannot start here yet: SFxT Ember does not start a battle from a room in this build");
-		return Entry::Rejected(EntryRefusal::UnsupportedMatch);
-	}
-	void OnSessionSynced() override {}
-	void DropNextBattle() override {}
-	bool Live() const override { return false; }
-	void Retire(const char*) override {}
-	void Abort(const char*, sf4e::NoticeSeverity, bool) override {}
-	void Fail() override {}
-	bool ResultHeld() const override { return false; }
-	bool ResultScreenShown() const override { return false; }
-	sf4e::room::MatchResult GameResult() const override { return sf4e::room::MatchResult::Abort; }
-	unsigned RematchChoices() const override { return 0; }
-	unsigned RematchDeclines() const override { return 0; }
-	unsigned GamesPlayedInPlace() const override { return 0; }
-	LinkSample Sample() const override { return {}; }
-	int DisconnectCountdownMs() const override { return -1; }
-	unsigned RecentRollbackFrames() const override { return 0; }
-	sf4e::GamePing::Summary PingSummary() const override { return {}; }
-	sf4e::RollbackHud::Totals RollbackTotals() const override { return {}; }
-	void PollTelemetry() override {}
-	void ResetPacing() override {}
-	std::size_t SpectatorStreams() const override { return 0; }
-	bool DrainingSpectators() const override { return false; }
-	void SetDrainingSpectators(bool) override {}
-	bool SpectatorBacklog(int&) const override { return false; }
-	int VerificationHeldAt() const override { return -1; }
-	void ClearVerification() override {}
 };
 
 input::Device Keyboard()
@@ -255,7 +222,6 @@ Capabilities SfxtCapabilities()
 constexpr sf4e::InputDelayBands kSfxtDelayBands = {100, 33};
 
 SfxtGameState s_state;
-SfxtBattle s_battle;
 SfxtInput s_input;
 SfxtPreferences s_preferences;
 SfxtServices s_services;
@@ -263,7 +229,7 @@ NoTraining s_training;
 NoReplays s_replays;
 NoThemes s_themes;
 NoMusic s_music;
-const Adapter s_game = {SfxtCapabilities(), kSfxtDelayBands, s_state, s_battle, s_input, s_preferences, s_services, s_training,
+const Adapter s_game = {SfxtCapabilities(), kSfxtDelayBands, s_state, RoomBattleSide(), s_input, s_preferences, s_services, s_training,
 	s_replays, s_themes, s_music};
 
 } // namespace
@@ -277,12 +243,15 @@ const std::string* ReadBuildId()
 	const std::string* data = sfxt::ReadDataFingerprint();
 	if (!data) return nullptr;
 	std::call_once(made, [data] {
-		const std::string parts = std::string(sfxt::g_build->name) + "|" + *data + "|" + roster::Fingerprint();
+		// The game data's fingerprint carries the voice language, voices in the sim and the guests (EMBER_VERSUS_RE Q7); the
+		// Versus Setting's forced fields are named by their version, or "none" when this build cannot launch a battle.
+		const char* setting = sfxt::game::VersusLaunchAvailable() ? sfxt::game::kVersusSettingFormat : "versus-setting/none";
+		const std::string parts = std::string(sfxt::g_build->name) + "|" + *data + "|" + roster::Fingerprint() + "|" + setting;
 		char hash[17];
 		std::snprintf(hash, sizeof hash, "%016llx", static_cast<unsigned long long>(Hash(parts)));
 		id = std::string("sfxt/") + SFXT_EMBER_VERSION + "/" + hash;
-		sfxt::Log("ember: build id %s (exe %s, game data %s, roster %s)", id.c_str(), sfxt::g_build->name, data->c_str(),
-			roster::Fingerprint());
+		sfxt::Log("ember: build id %s (exe %s, game data %s, roster %s, %s)", id.c_str(), sfxt::g_build->name, data->c_str(),
+			roster::Fingerprint(), setting);
 		ready.store(true, std::memory_order_release);
 	});
 	return &id;
