@@ -3,18 +3,20 @@
 An option next to the launcher, not the default install: in a portable folder, starting `SFTK.exe` the usual way
 (Explorer, a shortcut, Steam's non-Steam game entry) starts SFxT Ember, as XLiveLessNess did. There is no launcher and
 no renamed exe. Ember's `xlive.dll` sits in the game folder in place of XLiveLessNess's and brings Ember up by itself.
+XLiveLessNess stays installed beside it.
 
 ```
 <root>\Street Fighter X Tekken\SFTK.exe      the game, unchanged
-<root>\Street Fighter X Tekken\xlive.dll     Ember's (XLiveLessNess removed)
+<root>\Street Fighter X Tekken\xlive.dll     Ember's
+<root>\Street Fighter X Tekken\xlive.xlln.dll  XLiveLessNess's, kept (uninstall puts it back)
 <root>\Street Fighter X Tekken\ember.ini      EmberDir=..\SFxT Ember
-<root>\Street Fighter X Tekken\XLiveLessNess\dlc\   kept: the DLC licence packs Ember's xlive.dll serves
+<root>\Street Fighter X Tekken\XLiveLessNess\  untouched; Ember's xlive.dll reads the DLC packs from its dlc folder
 <root>\SFxT Ember\                           the release zip (SfxtSidecar.dll, GGPO.dll, sfxt-bridge.exe, ...)
 <root>\SFxT Ember\data\                      logs and Ember's settings (Portable=1)
 ```
 
-In this layout Ember replaces XLiveLessNess completely. Without the rest of Ember the game runs on Ember's own
-`xlive.dll` (`Enabled=0` in `ember.ini`), not on XLiveLessNess.
+With `Enabled=0` in `ember.ini` the game runs on Ember's own `xlive.dll` without the rest of Ember. To play on
+XLiveLessNess again, uninstall the drop-in (below).
 
 ## Before you install
 
@@ -50,16 +52,24 @@ It (each step printed first):
 - undoes an older "stub" install (a 67 KB `SFTK.exe` that started `SFTK.game.exe`): deletes the stub and
   `SFTK.game.exe.cfg`, renames `SFTK.game.exe` back to `SFTK.exe`, once `SFTK.game.exe` is a game exe the manifest
   knows;
-- removes XLiveLessNess: its `xlive.dll` (told by its version information), its `xlive.lib` and `xlive.pdb`, `xlln*`
-  files, and the `XLiveLessNess\` folder **except `XLiveLessNess\dlc`** (the DLC packs Ember's xlive serves; without them
-  the DLC characters stay locked). `-KeepXlln` keeps them instead: `xlive.dll` becomes `xlive.xlln.dll`. An `xlive.dll`
-  that is neither Ember's nor XLiveLessNess's is kept as `xlive.pre-ember.dll`;
+- renames XLiveLessNess's `xlive.dll` (told by its version information) to `xlive.xlln.dll`. Nothing else of
+  XLiveLessNess is touched: not its `XLiveLessNess\` folder, not its other files. An `xlive.dll` that is neither Ember's
+  nor XLiveLessNess's is kept as `xlive.pre-ember.dll`;
 - copies Ember's `xlive.dll` into the game folder and writes `ember.ini`.
 
 Run it again after unpacking a newer release over the Ember folder (keep `data`): it updates the game folder's
 `xlive.dll` and keeps `ember.ini`. `-Uninstall -Force` removes Ember's files from the game folder (`xlive.dll`,
-`ember.ini`) and puts a kept `xlive.xlln.dll` or `xlive.pre-ember.dll` back. With XLiveLessNess removed, the game then
-has no `xlive.dll`: reinstall XLiveLessNess from its own package to play without Ember.
+`ember.ini`) and renames `xlive.xlln.dll` (or `xlive.pre-ember.dll`) back to `xlive.dll`: the game runs on
+XLiveLessNess again.
+
+### Repair after an older drop-in
+
+Drop-ins up to 1.0.0-beta.13 removed XLiveLessNess: they deleted its `xlive.dll` and the `XLiveLessNess\` folder, and
+moved the DLC packs to `SFxT Ember\dlc`. Install and uninstall now move `SFxT Ember\dlc` back to
+`XLiveLessNess\dlc` when that folder is missing (the step says `repair:`). When both exist, both are kept and it says
+so; Ember reads `XLiveLessNess\dlc`. Run it from the Ember folder as above; an Ember folder inside the game folder
+(`EmberDir=SFxT Ember`) is found too. The other deleted XLiveLessNess files do not come back: to play without Ember,
+reinstall XLiveLessNess from its own package (keep the `dlc` folder).
 
 ## ember.ini
 
