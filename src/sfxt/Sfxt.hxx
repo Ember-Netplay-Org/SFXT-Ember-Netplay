@@ -132,9 +132,8 @@ void AttachMatchHooks();
 bool FastBootAtTitle();
 // The forced pick's code of a slot (0..3), "" when none is forced (the lab's names for its fighters).
 const char* ForcedPickCode(int slot);
-// While an overlay has the controls, the game's menus read no buttons; after it lets go they stay held until every button
-// is up, so the press that closed it is not also the menu's.
-void HoldMenuPads(bool hold);
+// The game's main menu is up and takes input (its notice chain ended since its SceneMgr was built). Any thread.
+bool MainMenuTakesInputNow();
 // This battle is a netplay match in progress (Sidecar.cxx): Start does not pause it, and its sounds are stubs.
 bool NetplayBattle();
 // Battle input ran (a fight is on): stop driving the select screens.

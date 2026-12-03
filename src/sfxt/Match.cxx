@@ -38,6 +38,7 @@
 #include "MenuNotices.hxx"
 #include "MenuPad.hxx"
 #include "Sfxt.hxx"
+#include "game/MenuPadHold.hxx"
 
 namespace sfxt {
 namespace {
@@ -66,7 +67,7 @@ StageLookupFn g_stageLookup;
 FinishedFn g_stageFinished;
 GetLastCharaFn g_getLastChara;
 PadUpdateFn g_padUpdate;
-bool g_driving, g_padLog, g_holdPads, g_releasePads;
+bool g_driving, g_padLog;
 DWORD g_confirm, g_padFrame;
 SlotInfoFn g_slotInfo;
 FinishedFn g_finished;
@@ -538,16 +539,7 @@ void __stdcall PadUpdateHook(BYTE* manager) {
 			    e[6], e[7]);
 		}
 	}
-	// An overlay has the controls: the game's menus see no buttons (device kept). After it
-	// closes they stay held until every button is up, so the Back that closed it is not
-	// also the menu's Back.
-	if (g_releasePads) {
-		bool up = true;
-		for (int i = 0; i < 4; ++i) up = up && !entry[i * kPadEntry / 4 + 1];
-		if (up) g_holdPads = g_releasePads = false;
-	}
-	if (g_holdPads)
-		for (int i = 0; i < 4; ++i) memset(entry + i * kPadEntry / 4 + 1, 0, kPadEntry - 4);
+	game::ApplyMenuPadHold(reinterpret_cast<uint32_t*>(entry)); // Ember's menu, or a main menu a room locks
 	FastBootPress(manager); // after the hold: the boot's press goes ahead while an overlay is open
 	static DWORD pressMask, pressFrames;
 	if (!pressFrames && TakeTestPress(pressMask)) pressFrames = 6; // SFXT_PRESS (TakeTestPress)
@@ -735,9 +727,8 @@ bool FastBootAtTitle() {
 	return g_fastBootPress.Pending() && g_countdownFrozen;
 }
 
-void HoldMenuPads(bool hold) {
-	if (hold) g_holdPads = true;
-	g_releasePads = !hold && g_holdPads;
+bool MainMenuTakesInputNow() {
+	return g_mainMenuTakesInput.load();
 }
 
 bool TakeForcedBattle() {

@@ -5,7 +5,6 @@
 // results on screen (SFXT_OVERLAY=0 turns it off).
 #include <winsock2.h>
 #include <windows.h>
-#include <d3d9.h>
 
 #include <algorithm>
 #include <bitset>
@@ -27,8 +26,6 @@
 
 #include <detours/detours.h>
 #include <imgui.h>
-#include <imgui_impl_dx9.h>
-#include <imgui_impl_win32.h>
 #include <ggponet.h>
 #include <common/sf4e__PacingController.hxx>
 
@@ -49,9 +46,8 @@
 #include "net/SoundStubs.hxx"
 #include "Sfxt.hxx"
 #include "patch/Redirect.hxx"
-
-// imgui_impl_win32.h declares this only under #if 0; forward-declare at global scope.
-extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
+#include "ember/EmberHost.hxx"
+#include "game/D3D9Hooks.hxx"
 
 namespace sfxt {
 
@@ -1031,7 +1027,7 @@ sf4e::pacing::PacingController g_pacer;
 double g_paceShiftMs;   // lengthen the next frame by this much (FrameLimitHook)
 double g_paceAppliedMs; // what the hook really lengthened since the last battle frame
 bool g_netStalled;      // the last battle frame was held for the peer
-// The opponent is gone: why, for DrawOverlay to end the netplay (outside GGPO's callbacks).
+// The opponent is gone: why, for NetplayFramePump to end the netplay (outside GGPO's callbacks).
 const char* g_peerLost;
 const char* g_peerLostShown; // the same, on the HUD for a while after (g_peerLostAt)
 DWORD g_peerLostAt;
@@ -2453,38 +2449,8 @@ int __fastcall UpdateHook(void* systemPtr, void* /*edx*/) {
 	return result;
 }
 
-// Overlay: Direct3DCreate9 -> IDirect3D9::CreateDevice -> the device's Present
-// (draws the stats with ImGui just before the frame is shown) and Reset.
-using Create9Fn = IDirect3D9*(WINAPI*)(UINT);
-using CreateDeviceFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3D9*, UINT, D3DDEVTYPE, HWND, DWORD, D3DPRESENT_PARAMETERS*,
-                                                  IDirect3DDevice9**);
-using PresentFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, const RECT*, const RECT*, HWND, const RGNDATA*);
-using ResetFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, D3DPRESENT_PARAMETERS*);
-Create9Fn g_create9;
-CreateDeviceFn g_createDevice;
-PresentFn g_present;
-ResetFn g_reset;
-IDirect3DDevice9* g_overlayDevice;
-IDirect3DDevice9* g_device; // the game's newest device, a reference held (FrameEndHook draws on it when Present passes us by)
-void* g_presentEntry;       // d3d9's Present as found, before the detour: its first bytes say who hooks it now
-unsigned g_presents;        // the device's Present calls through PresentHook
-
-// Netplay menu (F9 toggles it): a direct GGPO match between two copies for rollback testing. (ImGui_ImplWin32_WndProcHandler
-// is declared at global scope by imgui_impl_win32.h.)
-HWND g_gameWindow;
-WNDPROC g_origWndProc;
+// The F9 window: a direct GGPO match between two copies for rollback testing (DrawDeveloperWindows).
 bool g_menuOpen;
-
-LRESULT CALLBACK WndProcHook(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
-	if (msg == WM_KEYDOWN && w == VK_F9) g_menuOpen = !g_menuOpen;
-	if (msg == WM_KEYDOWN && w == VK_F8 && !(l & 0x40000000)) g_screen.shown = !g_screen.shown;
-	// Feed ImGui only while the menu is open, so normal play keeps every input.
-	if (g_menuOpen && ::ImGui_ImplWin32_WndProcHandler(hwnd, msg, w, l)) return 1;
-	// B164: key-ups reach the game even while open. Its keyboard is fed by these messages: an Enter that opened the menu
-	// would otherwise stay held in the game after it closed. A key-up only releases; ImGui has had it above.
-	if (g_menuOpen && (msg == WM_KEYDOWN || msg == WM_CHAR || (msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST))) return 0;
-	return CallWindowProcW(g_origWndProc, hwnd, msg, w, l);
-}
 
 void StartNetplay(bool host); // defined with the GGPO session below
 
@@ -2593,14 +2559,9 @@ void OpenSession(bool host) {
 	    g_remotePort, g_netDelay, kDelaySources[static_cast<int>(d.source)], g_lastPing);
 }
 
-template <class F> void Attach(F& real, F hook, const char* name) {
-	DetourTransactionBegin();
-	DetourUpdateThread(GetCurrentThread());
-	DetourAttach(reinterpret_cast<PVOID*>(&real), reinterpret_cast<PVOID>(hook));
-	if (DetourTransactionCommit()) Log("overlay: hooking %s FAILED", name);
-}
-
-void DrawOverlay(IDirect3DDevice9* device) {
+// Each presented frame, before Ember's tick (sfxte::SidecarLayer::framePump): the legacy pair's network and the F8 line's
+// frame times.
+void NetplayFramePump() {
 	// Pump the network every frame so the connect/sync handshake runs even before a battle.
 	// (Only while no netplay frame steps: that one idles itself, and keeps rollbacks there.
 	// Not after the session's battle either: a late rollback would save a freed System.)
@@ -2624,42 +2585,15 @@ void DrawOverlay(IDirect3DDevice9* device) {
 		g_netWindow.Ping(g_lastPing);
 		if (static DWORD sampledAt; GetTickCount() - sampledAt >= 1000) sampledAt = GetTickCount(), g_pings[g_pingCount++ % 16] = g_lastPing;
 	}
-	if (device != g_overlayDevice) {
-		if (g_overlayDevice) {
-			ImGui_ImplDX9_Shutdown();
-		} else {
-			ImGui::CreateContext();
-			ImGui::GetIO().IniFilename = nullptr;
-			D3DDEVICE_CREATION_PARAMETERS params{};
-			device->GetCreationParameters(&params);
-			g_gameWindow = params.hFocusWindow ? params.hFocusWindow : GetForegroundWindow();
-			ImGui_ImplWin32_Init(g_gameWindow);
-			g_origWndProc = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(g_gameWindow, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(WndProcHook)));
-		}
-		ImGui_ImplDX9_Init(device);
-		g_overlayDevice = device;
-	}
-	IDirect3DSurface9* backBuffer;
-	if (const HRESULT hr = device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &backBuffer); FAILED(hr)) {
-		if (static bool told; !told) told = true, Log("overlay: GetBackBuffer failed (0x%08lx): nothing of the overlay is drawn", hr);
-		return;
-	}
-	D3DSURFACE_DESC desc;
-	backBuffer->GetDesc(&desc);
-	ImGuiIO& io = ImGui::GetIO();
-	io.DisplaySize = {static_cast<float>(desc.Width), static_cast<float>(desc.Height)};
-	io.DeltaTime = 1.0f / 60;
-	io.FontGlobalScale = desc.Height > 720 ? desc.Height / 720.0f : 1.0f; // ImGui's default font, scaled for the picture
-	// The game hides the Windows cursor: while the menu is open ImGui draws its own into the frame (it shows in every
-	// display mode and under Proton), and its Win32 backend sets the Windows one to none. Otherwise the backend leaves the
-	// game's cursor alone.
-	io.MouseDrawCursor = g_menuOpen;
-	if (g_menuOpen) io.ConfigFlags &= ~ImGuiConfigFlags_NoMouseCursorChange;
-	else io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
-	ImGui_ImplDX9_NewFrame();
-	ImGui_ImplWin32_NewFrame();
-	ImGui::NewFrame();
 	g_screen.Presented(g_netStalls, g_lastPing);
+}
+
+// Inside the overlay's ImGui frame, over Ember's shell (sfxte::SidecarLayer::developer): F8's stats line, F9's window and
+// the legacy pair's HUD. True while the F9 window is open: it takes the keys and the mouse then.
+bool DrawDeveloperWindows() {
+	if (ImGui::IsKeyPressed(ImGuiKey_F9, false)) g_menuOpen = !g_menuOpen;
+	if (ImGui::IsKeyPressed(ImGuiKey_F8, false)) g_screen.shown = !g_screen.shown;
+	const ImGuiIO& io = ImGui::GetIO();
 	if (g_screen.shown) {
 		ImGui::SetNextWindowPos({8, 8});
 		ImGui::SetNextWindowBgAlpha(0.6f);
@@ -2714,62 +2648,7 @@ void DrawOverlay(IDirect3DDevice9* device) {
 		}
 		ImGui::End();
 	}
-	ImGui::Render();
-	// Draw on the back buffer whatever the game left bound at Present (its offscreen target in some display modes:
-	// an overlay drawn there is never shown), and put the game's target back.
-	IDirect3DSurface9 *target = nullptr, *depth = nullptr;
-	device->GetRenderTarget(0, &target);
-	const bool retarget = target && target != backBuffer;
-	if (retarget) {
-		if (static bool logged; !logged) logged = true, Log("overlay: the game presents with another render target bound; drawing on the back buffer");
-		device->GetDepthStencilSurface(&depth); // the game's may be smaller than the back buffer; ImGui needs none
-		device->SetDepthStencilSurface(nullptr);
-		device->SetRenderTarget(0, backBuffer);
-	}
-	// The ImGui backend sets the states it draws with, but not every one the game may leave at Present that makes its
-	// draw invisible: the colour write mask, user clip planes, vertex blending, a texture coordinate transform, sRGB
-	// output, stream 0's instancing frequency, the mip range. These are set plain for the draw, and a state block puts
-	// the game's back after (the game caches its states: a changed one behind its back breaks its next frame).
-	struct DrawState {
-		DWORD colourWrite, clipPlanes, vertexBlend, indexedBlend, srgbWrite, texTransform, texCoord, maxMip, srgbTexture;
-		UINT streamFreq;
-		void Set(IDirect3DDevice9* d) const {
-			d->SetRenderState(D3DRS_COLORWRITEENABLE, colourWrite);
-			d->SetRenderState(D3DRS_CLIPPLANEENABLE, clipPlanes);
-			d->SetRenderState(D3DRS_VERTEXBLEND, vertexBlend);
-			d->SetRenderState(D3DRS_INDEXEDVERTEXBLENDENABLE, indexedBlend);
-			d->SetRenderState(D3DRS_SRGBWRITEENABLE, srgbWrite);
-			d->SetTextureStageState(0, D3DTSS_TEXTURETRANSFORMFLAGS, texTransform);
-			d->SetTextureStageState(0, D3DTSS_TEXCOORDINDEX, texCoord);
-			d->SetSamplerState(0, D3DSAMP_MAXMIPLEVEL, maxMip);
-			d->SetSamplerState(0, D3DSAMP_SRGBTEXTURE, srgbTexture);
-			d->SetStreamSourceFreq(0, streamFreq);
-		}
-	};
-	static constexpr DrawState kPlain{0xF, 0, D3DVBF_DISABLE, FALSE, FALSE, D3DTTFF_DISABLE, 0, 0, FALSE, 1};
-	if (const ImDrawData* draw = ImGui::GetDrawData(); draw && draw->TotalVtxCount > 0) {
-		IDirect3DStateBlock9* kept = nullptr;
-		device->CreateStateBlock(D3DSBT_ALL, &kept);
-		kPlain.Set(device);
-		if (const HRESULT hr = device->BeginScene(); SUCCEEDED(hr)) {
-			ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());
-			device->EndScene();
-		} else if (static bool told; !told) {
-			told = true;
-			Log("overlay: BeginScene failed (0x%08lx): nothing of the overlay is drawn", hr);
-		}
-		if (kept) {
-			kept->Apply();
-			kept->Release();
-		}
-	}
-	if (retarget) {
-		device->SetRenderTarget(0, target);
-		device->SetDepthStencilSurface(depth);
-	}
-	if (depth) depth->Release();
-	if (target) target->Release();
-	backBuffer->Release();
+	return g_menuOpen;
 }
 
 // Netplay pacing (Pace) lengthens frames here. The limiter waits until one period after its
@@ -2777,29 +2656,11 @@ void DrawOverlay(IDirect3DDevice9* device) {
 // itself is lengthened for one frame (Ember's fD3D::LimitPacedFrame).
 using FrameEndFn = int(__thiscall*)(void* self, float a);
 FrameEndFn g_frameEnd;
-void Where(uintptr_t address, char* out, size_t size);
 
 int __fastcall FrameEndHook(void* self, void* /*edx*/, float a) {
-	// The game presents inside its frame's end. On some machines the device's Present passes PresentHook once and then
-	// never again while the game runs on (lariat_tubman, Beta 9: another overlay's hook, or something that restores
-	// d3d9's bytes, takes the entry after us), so no Ember screen was ever drawn and the open board held the pads. Two
-	// frame ends without a Present through our hook, on a device that is not lost: the overlay draws here, on the
-	// finished frame the game presents next; said once, with what sits at Present's entry now.
-	static unsigned presented, since;
-	since = g_presents == presented ? since + 1 : 0;
-	presented = g_presents;
-	if (since >= 2 && g_device && g_device->TestCooperativeLevel() == D3D_OK) {
-		if (static bool told; !told) {
-			told = true;
-			const BYTE* entry = static_cast<const BYTE*>(g_presentEntry);
-			char target[MAX_PATH] = "no jump";
-			if (entry[0] == 0xE9) Where(reinterpret_cast<uintptr_t>(entry + 5) + *reinterpret_cast<const int32_t*>(entry + 1), target, sizeof target);
-			Log("overlay: Present no longer passes our hook (%u did): its entry is %02x %02x %02x %02x %02x (%s); the overlay draws at the frame's end",
-			    g_presents, entry[0], entry[1], entry[2], entry[3], entry[4], target);
-		}
-		const hitch::Timer overlay(net::FramePart::Overlay);
-		DrawOverlay(g_device);
-	}
+	// The game presents inside its frame's end: when Present stopped passing the overlay's hook, the overlay draws here
+	// (game/D3D9Hooks.hxx, lariat_tubman's Beta 9 case).
+	sfxt::game::FrameEnded();
 	const hitch::Timer timer(net::FramePart::Limiter);
 	const double shiftMs = g_paceShiftMs;
 	g_paceShiftMs = 0;
@@ -2821,89 +2682,6 @@ int __fastcall FrameEndHook(void* self, void* /*edx*/, float a) {
 	const LONGLONG exit = *reinterpret_cast<LONGLONG*>(limiter + 0x5F0);
 	if (exit != lastExit) g_paceAppliedMs += sf4e::pacing::AppliedShiftMs(saved * 1000.0, (exit - lastExit) * tickMs, shiftMs);
 	return result;
-}
-
-HRESULT STDMETHODCALLTYPE PresentHook(IDirect3DDevice9* device, const RECT* src, const RECT* dst, HWND window, const RGNDATA* dirty) {
-	++g_presents;
-	{
-		const hitch::Timer timer(net::FramePart::Overlay);
-		DrawOverlay(device);
-	}
-	const hitch::Timer timer(net::FramePart::Present);
-	return g_present(device, src, dst, window, dirty);
-}
-
-// A frame shown through the swap chain's own Present never passes the device's (the overlay's usual place): the
-// overlay draws here instead, only while the device's Present stays uncalled between two of these.
-using ChainPresentFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DSwapChain9*, const RECT*, const RECT*, HWND, const RGNDATA*, DWORD);
-ChainPresentFn g_chainPresent;
-
-HRESULT STDMETHODCALLTYPE ChainPresentHook(IDirect3DSwapChain9* chain, const RECT* src, const RECT* dst, HWND window, const RGNDATA* dirty, DWORD flags) {
-	static unsigned seen;
-	if (seen == g_presents) {
-		if (static bool logged; !logged) logged = true, Log("overlay: the game presents its swap chain itself; drawing there");
-		if (IDirect3DDevice9* device; SUCCEEDED(chain->GetDevice(&device))) {
-			DrawOverlay(device);
-			device->Release();
-		}
-	}
-	seen = g_presents;
-	return g_chainPresent(chain, src, dst, window, dirty, flags);
-}
-
-// The backend's buffers live in the default pool: free them before a Reset;
-// the next NewFrame makes them again.
-// VSync off, as Ember's fD3D::BuildPresentParameters: with it on, Present waits for a vblank,
-// so a pacing shift of a few milliseconds costs a whole refresh. The limiter keeps 60 fps.
-void NoVSync(D3DPRESENT_PARAMETERS* params) {
-	if (!params || params->PresentationInterval == D3DPRESENT_INTERVAL_IMMEDIATE) return;
-	Log("overlay: vsync off (present interval was %lx)", params->PresentationInterval);
-	params->PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
-}
-
-HRESULT STDMETHODCALLTYPE ResetHook(IDirect3DDevice9* device, D3DPRESENT_PARAMETERS* params) {
-	if (device == g_overlayDevice) ImGui_ImplDX9_InvalidateDeviceObjects();
-	NoVSync(params);
-	return g_reset(device, params);
-}
-
-HRESULT STDMETHODCALLTYPE CreateDeviceHook(IDirect3D9* d3d, UINT adapter, D3DDEVTYPE type, HWND window, DWORD flags,
-                                           D3DPRESENT_PARAMETERS* params, IDirect3DDevice9** device) {
-	NoVSync(params);
-	HRESULT hr = g_createDevice(d3d, adapter, type, window, flags, params, device);
-	if (SUCCEEDED(hr)) {
-		if (g_device) g_device->Release();
-		(g_device = *device)->AddRef();
-	}
-	if (SUCCEEDED(hr) && !g_present) {
-		// Every device shares d3d9.dll's code, so hooking the first one's vftable covers all.
-		void** vt = *reinterpret_cast<void***>(*device);
-		g_presentEntry = vt[17];
-		g_present = reinterpret_cast<PresentFn>(vt[17]);
-		g_reset = reinterpret_cast<ResetFn>(vt[16]);
-		// SFXT_PRESENT_HOOK=0 leaves Present alone: the lab's way to the frame's end draw (FrameEndHook).
-		if (const char* hook = getenv("SFXT_PRESENT_HOOK"); !hook || atoi(hook)) Attach(g_present, PresentHook, "Present");
-		Attach(g_reset, ResetHook, "Reset");
-		if (IDirect3DSwapChain9* chain; SUCCEEDED((*device)->GetSwapChain(0, &chain))) {
-			g_chainPresent = reinterpret_cast<ChainPresentFn>((*reinterpret_cast<void***>(chain))[3]);
-			Attach(g_chainPresent, ChainPresentHook, "SwapChain::Present");
-			chain->Release();
-		}
-		char d3d9[MAX_PATH] = "?";
-		GetModuleFileNameA(GetModuleHandleA("d3d9.dll"), d3d9, MAX_PATH);
-		Log("overlay: device %ux%u %s, multisample %d, swap effect %d, d3d9 %s", params->BackBufferWidth, params->BackBufferHeight,
-		    params->Windowed ? "windowed" : "full screen", static_cast<int>(params->MultiSampleType), static_cast<int>(params->SwapEffect), d3d9);
-	}
-	return hr;
-}
-
-IDirect3D9* WINAPI Create9Hook(UINT version) {
-	IDirect3D9* d3d = g_create9(version);
-	if (d3d && !g_createDevice) {
-		g_createDevice = reinterpret_cast<CreateDeviceFn>((*reinterpret_cast<void***>(d3d))[16]);
-		Attach(g_createDevice, CreateDeviceHook, "CreateDevice");
-	}
-	return d3d;
 }
 
 // "module+offset" for a code address, for the crash log.
@@ -3103,11 +2881,13 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {
 	g_frameEnd =reinterpret_cast<FrameEndFn>(Rebase(g_build->frameEnd));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_frameEnd), reinterpret_cast<PVOID>(FrameEndHook));
 	AttachMatchHooks();
-	const char* overlay = getenv("SFXT_OVERLAY");
-	if (!overlay || atoi(overlay)) {
-		g_create9 = reinterpret_cast<Create9Fn>(DetourFindFunction("d3d9.dll", "Direct3DCreate9"));
-		if (g_create9) DetourAttach(reinterpret_cast<PVOID*>(&g_create9), reinterpret_cast<PVOID>(Create9Hook));
-	}
+	// Ember's shell over the game (src/ember/EmberHost): its overlay on the game's Direct3D 9 device, unless SFXT_OVERLAY=0, with
+	// this sidecar's frame pump and developer windows. SFXT_PRESENT_HOOK=0 leaves Present alone: the lab's way to the
+	// frame-end draw (FrameEndHook).
+	const char* overlayEnv = getenv("SFXT_OVERLAY");
+	const char* presentEnv = getenv("SFXT_PRESENT_HOOK");
+	const bool overlay = !overlayEnv || atoi(overlayEnv);
+	const bool hooked = sfxte::InstallEmber({&NetplayFramePump, &DrawDeveloperWindows}, overlay, !presentEnv || atoi(presentEnv));
 	LONG error = DetourTransactionCommit();
 	// The guests' Mega Man and Pac-Man load through IntegrityHook: without the hooks, no guest (I10), before the
 	// fingerprint below reads the state.
@@ -3116,7 +2896,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {
 	// Started after AttachSounds, whose results (VoicesInSim) it hashes, whatever the commit gave; it runs once DllMain has
 	// returned.
 	CloseHandle(CreateThread(nullptr, 0, [](void*) -> DWORD { return LogGameData(), 0; }, nullptr, 0, nullptr));
-	Log("sidecar loaded: image %p, stress %d, overlay %s, hook %s", GetModuleHandleW(nullptr), g_stress, g_create9 ? "on" : "off",
+	Log("sidecar loaded: image %p, stress %d, overlay %s, hook %s", GetModuleHandleW(nullptr), g_stress, !overlay ? "off" : hooked ? "on" : "FAILED",
 	    error ? "FAILED" : "ok");
 	return TRUE;
 }
