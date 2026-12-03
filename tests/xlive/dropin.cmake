@@ -52,7 +52,9 @@ target_compile_definitions(SfxtXliveDropInStartTest PRIVATE SFXT_XLIVE_DLL="$<TA
 add_dependencies(SfxtXliveDropInStartTest xlive SfxtProbeDropInGame SfxtProbeSidecar SfxtProbeSidecarOld SfxtProbeSidecarDep)
 
 find_program(SFXT_PWSH NAMES pwsh)
-if(SFXT_PWSH)
+if(CMAKE_CROSSCOMPILING)
+    message(STATUS "SfxtDropInInstall: a cross build, test not registered (the script is for Windows paths and Windows PowerShell)")
+elseif(SFXT_PWSH)
     add_test(NAME SfxtDropInInstall
         COMMAND ${SFXT_PWSH} -NoProfile -ExecutionPolicy Bypass -File "${SFXT_TESTS_DIR}/portable/install_dropin_test.ps1"
             -Xlive "$<TARGET_FILE:xlive>" -FakeEmber "$<TARGET_FILE:SfxtProbeSidecar>"

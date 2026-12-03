@@ -114,7 +114,7 @@ set(SFXT_PARKED_MODULES
     sfxt_24_lobby_flow sfxt_25_notices sfxt_26_hitch sfxt_27_room sfxt_28_lobby_hooks sfxt_29_lobby_pairing
     sfxt_29_settings sfxt_31_dropin_sidecar sfxt_32_shell sfxt_33_sidecar_sound sfxt_40_reports_sidecar)
 set(SFXT_PARKED_TEST_AREAS
-    bridge/bridge e2e/verdict linux/linux reports/reports ui/shell ui/settings ui/ui)
+    bridge/bridge e2e/verdict ggpo/impair_rust linux/linux reports/reports ui/shell ui/settings ui/ui)
 
 # Each work package adds its targets and sources in its own cmake/sfxt_<NN>_<name>.cmake, included here in NN order,
 # so packages built in parallel never edit this file (docs/design/online/BUILD_PLAN.md §5).
