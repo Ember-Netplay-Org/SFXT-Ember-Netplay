@@ -1,7 +1,7 @@
 # tools
 
 Test tools for the rollback netcode rungs R3 and R4 (`docs/design/EMBER_ROLLBACK_CORE.md`, section 7). They run on
-the Linux laptop with no root and start no game.
+the Linux laptop with no root and start no game, but for `determinism-check.py`, which drives the rigs' lab runs.
 
 | File | What it is |
 |---|---|
@@ -9,7 +9,7 @@ the Linux laptop with no root and start no game.
 | `checkpoints.py` | Compares the `checkpoint:` (and `net: final frame`) lines of two game logs, per battle. Exit 0 only if something was compared and all of it is equal. |
 | `rollback-run.sh` | Wrapper: starts the proxy and prints how to launch each copy, then checks the two logs. It never starts a game. |
 | `refdiff.py` | Aligns two reference runs' frame records (`SFXT_LAB_FRAMES`, `src/lab/FrameRecord.hxx`) by battle frame and names the first difference per scope, per part, down to byte ranges with dumps. Exit 0 equal, 1 different, 3 not the same battle. `docs/design/EMBER_DETERMINISM.md`. |
-
+| `determinism-check.py` | Runs reference pairs (desktop twice; desktop and laptop at once) of the claimed battle sets through the rigs' `sfxt-det-run` scripts (it starts lab runs) and fails on any Peers-scope or simulation difference. |
 | `test_udp_impair.py`, `test_checkpoints.py`, `test_refdiff.py` | Self-tests (unittest). |
 
 ## Wiring
