@@ -17,13 +17,25 @@ bool VfxReclaim::KeepAlive(VfxObject object, bool alive) {
 	if (!death) {
 		if (count_ == kMaxHeld) {
 			++overflows_;
-			return false;
+			return Reclaimed(object);
 		}
 		held_[count_++] = {object, frame_};
 		return true;
 	}
 	if (frame_ - death->frame < kHoldFrames) return true;
 	Erase(death);
+	return Reclaimed(object);
+}
+
+// Remembered while a restore can reach the update (older ones drop out first); always false: the game reclaims it.
+bool VfxReclaim::Reclaimed(VfxObject object) {
+	++reclaimsTotal_;
+	std::size_t kept = 0;
+	for (std::size_t i = 0; i < reclaimCount_; ++i) {
+		if (frame_ - reclaims_[i].frame < kHoldFrames && reclaims_[i].object != object) reclaims_[kept++] = reclaims_[i];
+	}
+	reclaimCount_ = kept;
+	if (reclaimCount_ < kMaxReclaims) reclaims_[reclaimCount_++] = {object, frame_, false};
 	return false;
 }
 
@@ -31,6 +43,9 @@ void VfxReclaim::Restored(std::uint32_t frame) {
 	for (std::size_t i = 0; i < count_;) {
 		if (held_[i].frame >= frame) Erase(&held_[i]);
 		else ++i;
+	}
+	for (std::size_t i = 0; i < reclaimCount_; ++i) {
+		if (reclaims_[i].frame >= frame) reclaims_[i].owed = true;
 	}
 }
 

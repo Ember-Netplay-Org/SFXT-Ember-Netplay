@@ -22,7 +22,7 @@ namespace sfxt::lab {
 
 class LabProbe final : public netplay::BattleGame {
 public:
-	LabProbe(battle::GameBattle& game, LabClock& clock, netplay::LogSink log, bool x1);
+	LabProbe(battle::GameBattle& game, game::BattleEffects& effects, LabClock& clock, netplay::LogSink log, bool x1);
 
 	// A battle on `system` is bound (GameBattle::Bind succeeded): what the probe remembers starts over.
 	void Begin(void* system, const game::BattleAddresses& addresses);
@@ -47,6 +47,7 @@ private:
 	game::BattleSystem View() const { return game::BattleSystem(system_, *addresses_); }
 
 	battle::GameBattle& game_;
+	game::BattleEffects& effects_;
 	LabClock& clock_;
 	netplay::LogSink log_;
 	bool x1_;

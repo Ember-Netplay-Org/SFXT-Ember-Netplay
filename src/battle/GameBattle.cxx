@@ -143,9 +143,9 @@ void GameBattle::Unbind() {
 	              counts_.saves, counts_.loads, counts_.frames, counts_.ownersGone, counts_.liveWordsKept, counts_.seedsMoved,
 	              patches.cameraPatched ? "on" : "off", patches.itemsZeroed, patches.saveHeld ? "held" : "not held",
 	              patches.seedWritten ? "written" : "not written");
-	netplay::Logf(log_, "effects: saves %u restores %u over-budget %u corrupt %u peak %zu KiB held %zu reclaim-overflow %u%s",
+	netplay::Logf(log_, "effects: saves %u restores %u over-budget %u corrupt %u peak %zu KiB held %zu reclaim-overflow %u kills repeated %u%s",
 	              effects.pools.saves, effects.pools.restores, effects.pools.overBudget, effects.pools.corrupt,
-	              effects.pools.peakPayload / 1024, effects.held, effects.reclaimOverflows,
+	              effects.pools.peakPayload / 1024, effects.held, effects.reclaimOverflows, effects.killsRepeated,
 	              effects.guardTripped ? " (stage effect guard tripped)" : "");
 	extras_.Unbind();
 	flow_.Unbind();

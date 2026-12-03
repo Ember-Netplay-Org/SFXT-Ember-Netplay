@@ -4,6 +4,8 @@
 
 #include "game/battle/VfxReclaim.hxx"
 
+#include <vector>
+
 using namespace sfxt::game;
 
 namespace {
@@ -81,4 +83,36 @@ TEST_CASE("past kMaxHeld a death is reclaimed at once and counted") {
 	reclaim.Clear();
 	CHECK(reclaim.Held() == 0);
 	CHECK(Keep(reclaim, kSpark, false, 2));
+}
+
+TEST_CASE("a restore to the reclaim's update or before makes the replay of that update kill the object again, once") {
+	VfxReclaim reclaim;
+	CHECK(Keep(reclaim, kSpark, false, 100));
+	const std::uint32_t reclaimed = 100 + VfxReclaim::kHoldFrames;
+	CHECK_FALSE(Keep(reclaim, kSpark, false, reclaimed)); // killed and unlinked in this update
+	std::vector<VfxObject> killed;
+	const auto kill = [&](VfxObject o) { killed.push_back(o); };
+	reclaim.BeginUpdate(reclaimed);
+	reclaim.TakeOwedKills(kill);
+	CHECK(killed.empty()); // the first play's own reclaim: nothing owed
+	reclaim.Restored(reclaimed - 2); // back before it: the object's slice is dead again, and off the list
+	for (std::uint32_t frame = reclaimed - 2; frame < reclaimed; ++frame) {
+		reclaim.BeginUpdate(frame);
+		reclaim.TakeOwedKills(kill);
+	}
+	CHECK(killed.empty());
+	reclaim.BeginUpdate(reclaimed);
+	reclaim.TakeOwedKills(kill);
+	reclaim.TakeOwedKills(kill); // a second container's reclaim in the same update
+	CHECK(killed == std::vector<VfxObject>{kSpark});
+	CHECK(reclaim.KillsRepeated() == 1);
+	reclaim.Restored(reclaimed + 1); // a restore after the reclaim owes nothing
+	reclaim.BeginUpdate(reclaimed);
+	reclaim.TakeOwedKills(kill);
+	CHECK(killed.size() == 1);
+	reclaim.Clear();
+	reclaim.Restored(0);
+	reclaim.BeginUpdate(reclaimed);
+	reclaim.TakeOwedKills(kill);
+	CHECK(killed.size() == 1); // a cleared battle owes nothing
 }

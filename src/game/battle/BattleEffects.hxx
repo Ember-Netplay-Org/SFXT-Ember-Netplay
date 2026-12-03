@@ -35,6 +35,7 @@ struct EffectsReport {
 	EffectStateStats pools;        // zero without pools
 	std::size_t held = 0;          // deaths the reclaim still holds
 	std::uint32_t reclaimOverflows = 0;
+	std::uint32_t killsRepeated = 0;  // reclaims a restore undid whose kill the replay made again (VfxReclaim)
 	bool guardTripped = false;     // a stage effect was made or freed inside a frame: pools off for the battle
 };
 
@@ -76,6 +77,14 @@ public:
 
 	// Once per trip: a stage effect was made or freed inside a frame since the last call.
 	bool TakeGuardTrip();
+	// Diagnostics (the lab): the reclaims the game made through the getter so far, the deaths held now, and the
+	// container reclaims run outside a simulated frame and the dead objects the getter reported there (unheld).
+	struct Trace {
+		std::uint32_t reclaims = 0, reclaimsOutsideFrames = 0, deadOutsideReclaims = 0;
+		bool operator==(const Trace&) const = default;
+	};
+	Trace Traced() const { return {reclaim_.Reclaims(), reclaimsOutside_, deadOutside_}; }
+	std::size_t Held() const { return reclaim_.Held(); }
 
 private:
 	static BattleEffects* s_owner;
@@ -94,6 +103,7 @@ private:
 	bool replaying_ = false;               // and the frame replays
 	bool reclaiming_ = false;              // inside the containers' reclaim, inside a frame
 	bool guardTripped_ = false, guardUnreported_ = false;
+	std::uint32_t reclaimsOutside_ = 0, deadOutside_ = 0;
 
 	// The originals: the two slots' entries and the three detours' trampolines (each starts as the function's address).
 	void* reclaim_original_ = nullptr;

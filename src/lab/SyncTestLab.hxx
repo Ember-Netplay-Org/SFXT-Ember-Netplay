@@ -99,7 +99,9 @@ private:
 	std::size_t nextDiscovery_ = 0;
 	std::uint32_t control_[2] = {};
 	std::array<std::uint8_t, 0x1C> request_{}; // the scene machine's request (+0x74), as last logged
+	game::BattleEffects::Trace effectsTrace_{};
 	int vfxListed_ = 0;      // SFXT_LAB_VFX: the live Vfx objects after the last frame
+	std::vector<std::uintptr_t> vfxClasses_; // the Vfx object classes met in the containers' lists (logged once each)
 	unsigned battles_ = 0, mismatches_ = 0, hitches_ = 0;
 	bool resultTaken_ = false;
 };

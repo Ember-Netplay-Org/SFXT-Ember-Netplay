@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -124,7 +125,7 @@ bool SyncTestLab::Hook(std::string* why) {
 	game_.emplace(a, battle::GameModules{*engine_, pads_, sound_, hud_, effects_, patches_}, log_);
 	game_->SetStepClock(&clock_);
 	game_->KeepImageBytes(options_.keepBytes);
-	probe_.emplace(*game_, clock_, log_, options_.x1);
+	probe_.emplace(*game_, effects_, clock_, log_, options_.x1);
 	game::SetBattleDriver(this);
 	netplay::Logf(log_, "lab: the rollback core owns lab battles: synctest depth %d%s%s, bot %s seed %u, battle seed %08x",
 	              options_.distance, options_.scheduleSeed ? " random schedule" : "", options_.mispredict ? " mispredict" : "",
@@ -228,10 +229,25 @@ void SyncTestLab::AfterFrame(std::int32_t clockBefore, double ms) {
 	WatchClock(clockBefore, clockAfter);
 	WatchControl();
 	WatchRequest();
-	if (options_.vfxLines) {
-		const int listed = game::CountVfx(View(), 0).listed;
-		if (listed >= vfxListed_ + 3) netplay::Logf(log_, "vfx: frame %d listed %d (+%d)", frame_ - 1, listed, listed - vfxListed_);
-		vfxListed_ = listed;
+	if (options_.x1 && !(effects_.Traced() == effectsTrace_)) {
+		const game::BattleEffects::Trace t = effects_.Traced();
+		netplay::Logf(log_, "x1: effects trace at frame %d: reclaimed through the hold %u, container reclaims outside a frame %u, "
+		              "dead answered outside a reclaim %u", frame_ - 1, t.reclaims, t.reclaimsOutsideFrames, t.deadOutsideReclaims);
+		effectsTrace_ = t;
+	}
+	if (options_.vfxLines || options_.x1) {
+		const game::VfxCensus census = game::CountVfx(View(), 0);
+		if (options_.vfxLines && census.listed >= vfxListed_ + 3)
+			netplay::Logf(log_, "vfx: frame %d listed %d (+%d)", frame_ - 1, census.listed, census.listed - vfxListed_);
+		vfxListed_ = census.listed;
+		for (std::size_t i = 0; i < census.classCount; ++i) {
+			const std::uintptr_t vtable = census.classes[i];
+			if (std::find(vfxClasses_.begin(), vfxClasses_.end(), vtable) != vfxClasses_.end()) continue;
+			vfxClasses_.push_back(vtable);
+			const std::uintptr_t va = vtable - reinterpret_cast<std::uintptr_t>(game::MainImage()) + game::kPreferredBase;
+			netplay::Logf(log_, "vfx: an object of vftable %08X listed at frame %d (%s)", static_cast<unsigned>(va), frame_ - 1,
+			              va == addresses_->objects.vfxActor.va ? "Vfx::Impl::Actor" : "another class: BattleEffects hooks only Actor's slot 15");
+		}
 	}
 	if (nextDiscovery_ < options_.discoverAt.size() && fightFrames_ >= options_.discoverAt[nextDiscovery_]) {
 		++nextDiscovery_;

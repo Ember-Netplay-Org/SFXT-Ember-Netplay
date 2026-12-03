@@ -1,5 +1,7 @@
 #include "game/battle/VfxCensus.hxx"
 
+#include <algorithm>
+
 namespace sfxt::game {
 namespace {
 
@@ -9,7 +11,10 @@ namespace {
 constexpr std::size_t kLiveLists[] = {0x87C, 0x888};
 constexpr std::size_t kListHead = 0, kListSize = 4, kNodeNext = 0, kNodePrev = 4, kNodeObject = 8;
 constexpr std::uint32_t kMostListed = 1024; // a container holds at most 128; more is not a list
-constexpr int kSpawnIdSlot = 13;              // Vfx::Impl::Actor slot 13: the spawn id
+constexpr int kSpawnIdSlot = 13;
+// The pending vector of shared_ptr<Object> (8 bytes each) at +0x86C {first, last}, which slot 17 (S 0x87D590) empties
+// into the live lists (or kills, for an object already dead), and slot 7's restore clears.
+constexpr std::size_t kPending = 0x86C, kPendingEntry = 8;              // Vfx::Impl::Actor slot 13: the spawn id
 
 template <class T> T At(const void* base, std::size_t offset) {
 	return *reinterpret_cast<const T*>(static_cast<const std::uint8_t*>(base) + offset);
@@ -30,6 +35,9 @@ bool CountList(const void* list, std::int32_t hi, VfxCensus& c) {
 		if (!node || walked > size || At<const std::uint8_t*>(At<const std::uint8_t*>(node, kNodeNext), kNodePrev) != node) return false;
 		if (void* object = At<void*>(node, kNodeObject)) {
 			++c.listed;
+			const std::uintptr_t vtable = BattleSystem::VtableOf(object);
+			const auto end = c.classes.begin() + static_cast<std::ptrdiff_t>(c.classCount);
+			if (std::find(c.classes.begin(), end, vtable) == end && c.classCount < c.classes.size()) c.classes[c.classCount++] = vtable;
 			c.above += SpawnId(object) > hi ? 1 : 0;
 		}
 		++walked;
@@ -45,6 +53,8 @@ VfxCensus CountVfx(const BattleSystem& s, std::int32_t hi) {
 		if (!s.Is(object, s.Addresses().objects.vfxContainer)) return;
 		++c.containers;
 		for (const std::size_t list : kLiveLists) c.readable = CountList(static_cast<std::uint8_t*>(object) + list, hi, c) && c.readable;
+		const auto first = At<std::uintptr_t>(object, kPending), last = At<std::uintptr_t>(object, kPending + 4);
+		if (last >= first && last - first <= kMostListed * kPendingEntry) c.pending += static_cast<int>((last - first) / kPendingEntry);
 	});
 	return c;
 }
