@@ -254,7 +254,8 @@ void TestHelloAndSeat() {
 		const link::Seat& seat = recorder.seats[0];
 		CHECK_EQ(seat.seat, 3);
 		CHECK_EQ(seat.gen, 7);
-		CHECK(std::memcmp(&seat.xnaddr, &SampleSeat(3, 7).xnaddr, sizeof seat.xnaddr) == 0);
+		const link::Seat expected = SampleSeat(3, 7);   // clang takes no address of a temporary's member
+		CHECK(std::memcmp(&seat.xnaddr, &expected.xnaddr, sizeof seat.xnaddr) == 0);
 		CHECK(seat.roomNonce == SampleNonce());
 		CHECK_EQ(recorder.members[0].name, std::string("Host"));
 		CHECK_EQ(recorder.members[0].rttMs, 12);
