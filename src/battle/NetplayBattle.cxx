@@ -1,5 +1,6 @@
 #include "battle/NetplayBattle.hxx"
 
+#include <chrono>
 #include <utility>
 
 namespace sfxt::battle {
@@ -14,6 +15,10 @@ constexpr int kPaceLineFrames = 900;
 // After the result, the other machine has left its battle once GGPO has held this one this many updates in a row (half a
 // second; a lagging link's stalls are a few frames): the outro then plays on alone.
 constexpr int kOutroStallFrames = 30;
+
+double MsSince(std::chrono::steady_clock::time_point start) {
+	return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+}
 
 game::LeaveReason LeaveFor(RollbackSession::Failure failure) {
 	switch (failure) {
@@ -49,11 +54,21 @@ const char* Name(Ending::Kind kind) {
 }
 
 NetplayBattle::NetplayBattle(GameBattle& game, MatchFlow flow, netplay::LogSink log)
-	: game_(game), flow_(flow), log_(std::move(log)), session_(game) {}
+	: game_(game), flow_(flow), log_(std::move(log)), times_(log_), stepped_(game), session_(stepped_) {
+	game_.SetStepClock(&times_);
+}
 
 NetplayBattle::~NetplayBattle() {
-	session_.Close();
+	CloseSession();
+	game_.SetStepClock(nullptr);
 	if (game_.Bound()) game_.Unbind();
+}
+
+// The session closes, and a save watch's battle with it.
+void NetplayBattle::CloseSession() {
+	if (watching_) stepped_.Watch()->End();
+	watching_ = false;
+	session_.Close();
 }
 
 bool NetplayBattle::Arm(std::uint32_t seed) {
@@ -85,7 +100,12 @@ bool NetplayBattle::StartSession(const SessionPlan& plan, std::string* why) {
 	config.remotes[static_cast<std::size_t>(1 - plan.localSide)] = plan.remote;
 	config.inputDelay = plan.inputDelay;
 	config.log = log_;
-	if (!session_.Start(config, why)) return false;
+	watching_ = stepped_.Watch() != nullptr;
+	if (watching_) stepped_.Watch()->Begin(++sessions_, plan.localSide);
+	if (!session_.Start(config, why)) {
+		CloseSession();
+		return false;
+	}
 	sessionStarted_ = true;
 	localSide_ = plan.localSide;
 	pacer_.Reset();
@@ -151,6 +171,7 @@ void NetplayBattle::Begin(void* system) {
 	phase_ = BattlePhase::Loaded;
 	fought_ = false;
 	checkpoints_.clear();
+	times_.Begin();
 	nextPaceLine_ = kPaceLineFrames;
 	// "battle System" starts a battle for tools/checkpoints.py.
 	netplay::Logf(log_, "battle System %p: netplay, seed %08x; held until every member's battle has loaded", system, seed_);
@@ -161,7 +182,9 @@ int NetplayBattle::Step() {
 	local.pad[0] = padSource_ ? padSource_->Next(localSide_) : game_.ReadLocalPad(kLocalPadSlot);
 	const int frame = session_.Frame();
 	const bool fightFrame = !game_.InputsIgnored();
+	const auto started = std::chrono::steady_clock::now();
 	const StepResult step = session_.Step(local);
+	times_.Stepped(MsSince(started));
 	if (step == StepResult::Advanced) {
 		if (phase_ == BattlePhase::Synchronizing) {
 			phase_ = BattlePhase::Running;
@@ -206,7 +229,7 @@ void NetplayBattle::AfterGgpoCalls() {
 }
 
 void NetplayBattle::GoAlone(std::optional<game::LeaveReason> leave, const char* why) {
-	if (session_.Live()) session_.Close();
+	CloseSession();
 	if (game_.Bound()) game_.Unbind();
 	pacer_.Reset();
 	phase_ = BattlePhase::Alone;
@@ -222,7 +245,8 @@ void NetplayBattle::BattleGone(void* system) {
 	netplay::Logf(log_, "netplay: battle over: %llu frames, %llu rollbacks (deepest %d, %llu replayed), %llu held, %zu checkpoints",
 	              static_cast<unsigned long long>(stats.advanced), static_cast<unsigned long long>(stats.rollbacks), stats.deepest,
 	              static_cast<unsigned long long>(stats.resimulated), static_cast<unsigned long long>(stats.stalls), checkpoints_.size());
-	session_.Close();
+	times_.LogBattle();
+	CloseSession();
 	if (game_.Bound()) game_.Unbind();
 	End(endKind_.value_or(Ending::Kind::Left));
 }
@@ -239,11 +263,14 @@ void NetplayBattle::End(Ending::Kind kind) {
 
 void NetplayBattle::BeforeLimiter() {
 	if (!session_.Live()) return;
+	const auto started = std::chrono::steady_clock::now();
 	session_.Poll();
+	times_.Polled(MsSince(started));
 	AfterGgpoCalls();
 }
 
 double NetplayBattle::LimiterPeriodMs(double periodMs, double elapsedMs) {
+	if (session_.Live()) times_.FrameWorked(session_.Frame(), periodMs, elapsedMs);
 	return pacer_.LimiterPeriodMs(periodMs, elapsedMs);
 }
 

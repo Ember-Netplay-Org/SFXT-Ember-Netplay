@@ -28,6 +28,7 @@
 #if SFXT_WITH_LAB
 #include "lab/LabInstall.hxx"
 #include "lab/NetplayBot.hxx"
+#include "lab/NetplayRecord.hxx"
 #endif
 #include <imgui.h>
 #include <ggponet.h>
@@ -2832,17 +2833,26 @@ void StartRollbackLab() {
 		Log("lab: not installed (%s): battles run the game's own update", why.c_str());
 }
 
-// SFXT_NETPLAY_BOT (lab builds): this machine's side of a room's match played by a bot.
-battle::PadSource* NetplayBot() {
+// What a lab build lends a room's match: SFXT_NETPLAY_BOT, this machine's side played by a bot; SFXT_LAB_FRAMES, the
+// session's saves recorded.
+battle::SaveWatch* NetplayRecord(battle::GameBattle& game) {
+	std::string why;
+	const auto log = [](std::string_view line) { Log("%.*s", static_cast<int>(line.size()), line.data()); };
+	battle::SaveWatch* watch = lab::NetplayRecordFromSwitches(game, instance::DataDir(), log, &why);
+	if (!why.empty()) Log("netplay: no frame record (%s)", why.c_str());
+	return watch;
+}
+
+sfxte::NetplayDevelopment NetplayDevelopment() {
 	std::string why;
 	battle::PadSource* bot = lab::NetplayBotFromSwitch(getenv("SFXT_NETPLAY_BOT"), &why);
 	if (!why.empty()) Log("netplay: no bot (%s)", why.c_str());
-	return bot;
+	return {bot, &NetplayRecord};
 }
 #else
 void StartRollbackLab() {}
-battle::PadSource* NetplayBot() {
-	return nullptr;
+sfxte::NetplayDevelopment NetplayDevelopment() {
+	return {};
 }
 #endif
 
@@ -2944,7 +2954,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {
 	    !overlay ? "off" : hooked ? "on" : "FAILED", error ? "FAILED" : "ok", Describe(owner));
 	// The core's hooks go in a transaction of their own, after the port base's.
 	switch (owner) {
-	case BattleOwner::RollbackCore: sfxte::InstallRoomBattles(NetplayBot()); break;
+	case BattleOwner::RollbackCore: sfxte::InstallRoomBattles(&guests::ResetCaches, NetplayDevelopment()); break;
 	case BattleOwner::RollbackLab: StartRollbackLab(); break;
 	case BattleOwner::Sidecar: game::SetFrameEndClient(&g_legacyPacing); break;
 	}

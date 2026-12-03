@@ -5,13 +5,21 @@
 // names), as lab/LabInstall.hxx is for the lab.
 
 namespace sfxt::battle {
+class GameBattle;
 class PadSource;
-}
+class SaveWatch;
+} // namespace sfxt::battle
 
 namespace sfxte {
 
-// RoomBattle::Install on the process's RoomBattle: room matches play under the rollback core from now on. `pads` (null:
-// this machine's controller) plays this machine's side.
-bool InstallRoomBattles(sfxt::battle::PadSource* pads);
+// What a lab build lends a room's match (lab/NetplayBot, lab/NetplayRecord); a player build lends nothing.
+struct NetplayDevelopment {
+	sfxt::battle::PadSource* pads = nullptr;                                       // null: this machine's controller
+	sfxt::battle::SaveWatch* (*watchSaves)(sfxt::battle::GameBattle& game) = nullptr; // null, or null back: no watch
+};
+
+// RoomBattle::Install on the process's RoomBattle: room matches play under the rollback core from now on.
+// `matchStarted` is told every match's start (the port base's guests' caches).
+bool InstallRoomBattles(void (*matchStarted)(), const NetplayDevelopment& development);
 
 } // namespace sfxte

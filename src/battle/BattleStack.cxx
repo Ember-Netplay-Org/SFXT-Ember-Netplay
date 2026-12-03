@@ -9,7 +9,7 @@ namespace sfxt::battle {
 
 namespace {
 
-// As the lab words it (lab/SyncTestLab.cxx); HookSet has no wording of its own.
+// HookSet has no wording of its own.
 const char* Describe(game::HookStatus status) {
 	switch (status) {
 	case game::HookStatus::Ok: return "ok";
@@ -24,7 +24,8 @@ const char* Describe(game::HookStatus status) {
 
 } // namespace
 
-std::unique_ptr<BattleStack> BattleStack::Install(netplay::LogSink log, std::string* why) {
+std::unique_ptr<BattleStack> BattleStack::Install(netplay::LogSink log, game::BattlePatches::MatchStarted matchStarted,
+                                                  std::string* why) {
 	const game::DetectResult build = game::Detect(game::MainImage());
 	if (const game::DetectError* error = std::get_if<game::DetectError>(&build)) {
 		*why = game::Describe(*error);
@@ -35,12 +36,13 @@ std::unique_ptr<BattleStack> BattleStack::Install(netplay::LogSink log, std::str
 		*why = "no address table for this exe build";
 		return nullptr;
 	}
+	netplay::Logf(log, "battle: %s exe", game::Name(std::get<game::ExeBuild>(build)));
 	std::unique_ptr<BattleStack> stack(new BattleStack(*addresses));
-	if (!stack->Hook(std::move(log), why)) return nullptr;
+	if (!stack->Hook(std::move(log), matchStarted, why)) return nullptr;
 	return stack;
 }
 
-bool BattleStack::Hook(netplay::LogSink log, std::string* why) {
+bool BattleStack::Hook(netplay::LogSink log, game::BattlePatches::MatchStarted matchStarted, std::string* why) {
 	const game::BattleAddresses& a = addresses_;
 	game::InstallBattleDriver(hooks_, a);
 	pads_.InstallInto(hooks_, a);
@@ -48,6 +50,7 @@ bool BattleStack::Hook(netplay::LogSink log, std::string* why) {
 	hud_.InstallInto(hooks_, a);
 	effects_.InstallInto(hooks_, a);
 	const bool camera = patches_.InstallInto(hooks_, a);
+	patches_.SetMatchStarted(matchStarted);
 	const game::HookResult hooked = hooks_.Commit();
 	if (!hooked) {
 		*why = std::string("hooks not installed: ") + Describe(hooked.status) + " at " + hooked.hook + " (detours " +

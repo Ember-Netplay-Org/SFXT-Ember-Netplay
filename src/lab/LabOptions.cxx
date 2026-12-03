@@ -86,6 +86,16 @@ bool LabOptions::Shoots(int frame) const {
 	return std::any_of(shots.begin(), shots.end(), [&](const auto& r) { return frame >= r.first && frame <= r.second; });
 }
 
+bool ReadFrameRecordSwitches(const Environment& env, int& detail, std::vector<std::pair<int, int>>& dumps, std::string* why) {
+	if (const char* frames = env("SFXT_LAB_FRAMES"); frames && *frames) {
+		if (!Number(std::string_view(frames), detail) || detail < 0 || detail > 2)
+			return Fail(why, "SFXT_LAB_FRAMES: 0, 1 (hashes per part) or 2 (and per entry)");
+	}
+	if (const char* ranges = env("SFXT_LAB_FRAME_DUMPS"); ranges && !ReadRanges("SFXT_LAB_FRAME_DUMPS", ranges, dumps, why)) return false;
+	if (!dumps.empty() && !detail) return Fail(why, "SFXT_LAB_FRAME_DUMPS: needs SFXT_LAB_FRAMES");
+	return true;
+}
+
 bool SyncTestRequested(const Environment& env) {
 	return env("SFXT_SYNCTEST") != nullptr;
 }
@@ -105,18 +115,7 @@ std::optional<LabOptions> ReadLabOptions(const Environment& env, std::string* wh
 	}
 	if (const char* discover = env("SFXT_LAB_DISCOVER"); discover && !ReadDiscover(discover, o, why)) return std::nullopt;
 	if (const char* shots = env("SFXT_LAB_SHOTS"); shots && !ReadRanges("SFXT_LAB_SHOTS", shots, o.shots, why)) return std::nullopt;
-	if (const char* frames = env("SFXT_LAB_FRAMES"); frames && *frames) {
-		if (!Number(std::string_view(frames), o.frameRecord) || o.frameRecord < 0 || o.frameRecord > 2) {
-			Fail(why, "SFXT_LAB_FRAMES: 0, 1 (hashes per part) or 2 (and per entry)");
-			return std::nullopt;
-		}
-	}
-	if (const char* dumps = env("SFXT_LAB_FRAME_DUMPS"); dumps && !ReadRanges("SFXT_LAB_FRAME_DUMPS", dumps, o.frameDumps, why))
-		return std::nullopt;
-	if (!o.frameDumps.empty() && !o.frameRecord) {
-		Fail(why, "SFXT_LAB_FRAME_DUMPS: needs SFXT_LAB_FRAMES");
-		return std::nullopt;
-	}
+	if (!ReadFrameRecordSwitches(env, o.frameRecord, o.frameDumps, why)) return std::nullopt;
 	if (const char* hitch = env("SFXT_LAB_HITCH_MS")) {
 		int ms = 0;
 		if (!Number(std::string_view(hitch), ms) || ms <= 0) {
