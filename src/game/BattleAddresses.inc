@@ -177,6 +177,12 @@ CODE(patches, saveRequest, 0x8029E0, 0x7FD7E0, "55 8B EC 83 E4 F8 6A FF 68 ?? ??
 CODE(patches, suspendStateUpdate, 0x886F90, 0x881DC0, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 30 53")
 // MatchStart's fighter seeding (stdcall director): kBuilds matchSeed (the 41st address column of src/sfxt/System.cxx).
 CODE(patches, matchSeed, 0x8B8270, 0x8B3090, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 18 53 56 57 A1")
+// Action::AttackHolder's constructor (stdcall holder, returns it; the fighters' and projectiles' ActionComponent +0x90):
+// it zeroes +0x18..+0x98 and never writes +0x98, the attack flags word the holder's per-frame reset (vf3, S 0x88CC50 /
+// C 0x887A70: `mov [ecx+98h], 0C000h`) and its full reset (vf1) set and vf8 ORs an attack's bits 14..17 into. The
+// fighter's memento copies +0x18..+0x9C (EMBER_DETERMINISM.md cause C5). [IDA] S, Community by names-community.tsv
+// (method hash); the signature runs to the holder's vftable store.
+CODE(patches, attackHolderCtor, 0x478900, 0x478D00, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 53 56 57 A1 ?? ?? ?? ?? 33 C5 50 8D 45 F4 64 A3 00 00 00 00 8B 7D 08 8D 4F 04 33 F6 C7 07")
 
 // Effects under rollback (EMBER_EFFECTS_ROLLBACK.md 6.2, 8.c, 8.d, 8.g, 9.4), moved here from the effects module's own
 // EffectBuild table (package C5): the XG::Eva::EmEffect manager object and its vftable; the functions the Vfx container's
