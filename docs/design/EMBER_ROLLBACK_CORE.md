@@ -774,6 +774,25 @@ public:
 - `SavePool`: `Owns` became `Classify(buffer)` (`Held`, `Inert`, `Free`, `Foreign`) plus `Held(buffer)`, and `Release`
   returns the kind, so a bad free is reported by what it was instead of a bool. The inert token is the pool's own
   member, not a static. The bodies live in `SavePool.cxx` (the target's first compiled file).
+- `RollbackSession`: why a session ended is typed, `Failure GetFailure()` (`PeerLeft`, `CannotSend`, `GgpoRefused`,
+  `StateLost`, `Aborted`) beside `FailureReason()`, so `NetplayBattle` picks the notice without parsing text.
+  `StepResult` gains `Skipped` (GGPO's `IN_ROLLBACK` / `INPUT_DROPPED`, the gate's `POLICY_SKIP_OTHER`). `ReadRift()` and
+  `TakeConfirmedCheckpoint()` return `std::optional`. `Config` gains `log`, a `LogSink` (`NetplayLog.hxx`): this layer
+  has no logger of its own. `Frame()` is the GGPO frame whose state the game holds (`GgpoTimeline::Held`), kept after
+  `Close` with the failure and the totals; everything a session keeps is one `Run` value that `Start` replaces whole.
+- **No assertion handler.** `Start` does not call `ggpo_set_assert_handler`: it is process-wide, and the host's crash
+  path owns it (SF4's `CrashDiagnostics`, SFV's `CrashRecord`); `ember/` sets it with the rest of the crash channel. The
+  tests set their own, which fails the test.
+- `Checkpoint` is `CheckpointLog.hxx`'s type (`RollbackSession::Checkpoint` would make the two headers include each
+  other); `Take()` returns `std::optional`. `Confirm` runs only between GGPO calls (after each `Step` and `Poll`):
+  inside one, a rollback may be about to save a confirmed frame again. Storage is fixed: 2 pending checkpoints (the
+  prediction window plus the largest delay is under one cadence) and a 64-entry outbox whose overflow drops the oldest,
+  counted in the close line.
+- `Mode::GgpoSyncTest` hands GGPO the save's `Local` hash as its checksum and keeps no checkpoints (the synctest backend
+  has no confirmed frame); it has no ignored inputs either, which `GameInputs` makes harmless.
+- CMake: `sfxt_netplay` also links the library's `ember_neutral`, as `$<LINK_ONLY:...>`, for the definitions behind
+  two `common/` headers (`sf4e__GgpoGate.cxx`'s result policy, `sf4e__RollbackDiagnostics.cxx`); no include folder of it
+  reaches the target.
 
 `RollbackSession` rules (SF4 `NETPLAY_INVARIANTS.md`, SFV `RollbackSession.hxx`): one `GgpoGateModel` (startup gate until
 `RUNNING`, prediction stall per frame, fatal latches, connection warnings never block); one `AbortLatch`, every callback
@@ -1120,6 +1139,14 @@ effects module.
 | **R3** two copies, loopback | `DevPair` host/join on 127.0.0.1, delays 0 and 2, `LabBot` on each side's own slot, effects restore on | 20 matches per delay | **frame-0 peer hash equal** in every match; **every** confirmed checkpoint equal (about 600 per match); both report the same `BattleResult` on the same state frame; both reach the main menu; sound measure: real sounds cut before 60 % of length within 5 points of the offline baseline; no sound for a taken-back frame lasts over 3 frames; screenshots around 10 hits per match: full spark animation, projectile trails survive a mispredicted hit (effects experiment 8); HUD bars follow every tag |
 | **R4** impaired link | as R3, with `ggpo.network.delay=60`, `ggpo.oop.percent=5` on both, then `udp_impair.py` 90 ms ± 15, loss 1 %, reorder 3 | 10 matches each; plus fault cases | 0 checkpoint mismatches; deepest rollback ≤ 8; held frames < 2 % of frames; no disconnect; a 6.5 s outage (`udp_impair.py --outage 6.5`) resumes; a 9 s outage ends the match on both within 8.5 s with the disconnect notice and both leave to the main menu; `kill -9` of one copy: the other leaves within 9 s, no crash for 60 s after |
 | **R5** pacing | two copies, `SFXT_LIMITER_SKEW_PPM=+5000` on one (a developer switch that lengthens its limiter period 0.5 %), delay 2, 20 ms each way | 3 matches, then the same with the skew on the other copy | rift EMA under 1 frame within 20 s and stays under 1.5; **both** copies log `slowedMs > 0` and `spedUpMs > 0`; the faster copy's applied shifts are negative (shortening works); rollback frames per side within 40:60 over the run; no frame ever runs past the period + 1 % because of a shift (limiter lateness stays 0) |
+
+**As built (R1, A1/A2).** GGPO's clocks are real (handshake retries, quality reports, the disconnect timer), so the
+session tests run in real time but tick every 4 ms, four times the game's rate: a 25 ms link is then about 6 frames
+away, which keeps rollbacks frequent and 3,000 frames near 13 s. (b) runs twice, both machines at delay 0, then both at
+2. A control case (`desync`) makes one copy drift from frame 1,000 and requires the checkpoints to differ from 1,020
+on, so (b)'s equality is not vacuous. (c) is one test of three matches (a refused save, a failed load, an `Abort` from a
+replayed frame); "no callback after close" is checked as "the game is never called again". (d) also checks the HUD's
+reading 3 s into the silence (warning on, countdown between 3 and 6.5 s). Tests: `tests/netplay/netplay.cmake`, `SfxtNetplay*`.
 
 Order: R1 needs no game. R2 before any two-copy run (it finds missing state in minutes and has the best diagnostics).
 R3 at delay 0 is the first two-copy gate (rollbacks every frame). R4 and R5 after.
