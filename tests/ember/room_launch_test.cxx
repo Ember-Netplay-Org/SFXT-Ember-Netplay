@@ -45,13 +45,13 @@ void TheRoomsMatchIsTheLaunch() {
 	// A pick's colour 3 is the custom colour file (1, counted from 0) painted with palette id 4; colour 0 is the
 	// costume's own colours (file 0, no paint).
 	CHECK_EQ(launch.teams[0].point.colour, 1);
-	CHECK_EQ(launch.teams[0].point.paint, 4);
+	CHECK_EQ(launch.teams[0].point.palette[0], 4);
 	CHECK_EQ(launch.teams[0].partner.colour, 0);
-	CHECK_EQ(launch.teams[0].partner.paint, 0);
+	CHECK_EQ(launch.teams[0].partner.palette[0], 0);
 	CHECK_EQ(Text(launch.teams[0].partner.code), std::string("MGM"));
 	CHECK_EQ(Text(launch.teams[1].point.code), std::string("KAZ"));
 	CHECK_EQ(launch.teams[1].point.costume, 2);
-	CHECK_EQ(launch.teams[1].point.paint, 5);
+	CHECK_EQ(launch.teams[1].point.palette[0], 5);
 	CHECK_EQ(Text(launch.teams[1].partner.code), std::string("JIN"));
 	CHECK_EQ(Text(launch.stage), std::string("MSR"));
 	CHECK_EQ(launch.floor, 2);
@@ -108,10 +108,10 @@ void EveryOfferedLookIsOneTheGameDraws() {
 				CHECK_EQ(look.costume, costume);
 				if (colour == 0) {
 					CHECK_EQ(look.colour, 0);
-					CHECK_EQ(look.paint, 0);
+					CHECK_EQ(look.palette[0], 0);
 				} else {
 					CHECK_EQ(look.colour, 1);
-					CHECK(look.paint >= kFirstPaint && look.paint <= kLastPaint);
+					CHECK(look.palette[0] >= kFirstPaint && look.palette[0] <= kLastPaint);
 				}
 				++looks;
 			}

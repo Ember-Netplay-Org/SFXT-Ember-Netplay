@@ -27,15 +27,19 @@
 namespace sfxt::game {
 
 // A fighter as the game names it: its three letters (const.lua `charas`), its costume and colour counted from 0 as
-// Ember's pick counts them (the game counts both from 1: EMBER_PICKS.md). `colour` is the game's colour file (<CODE>_<costume>_<colour>.obj.emm)
-// from 0: file 0 is the costume's own colours. File 1 is the custom colour, which paints the ten clusters of the
-// costume (skin, hair, cloth, ...) from the request's customisation block: `paint` is the palette value written to
-// every cluster of it (0: the block stays empty, which the game draws all white for every file but the first two).
+// Ember's pick counts them (the game counts both from 1: EMBER_PICKS.md). `colour` is the game's colour file
+// (<CODE>_<costume>_<colour>.obj.emm) from 0: the material the fighter is drawn with. `palette` is the request's
+// customisation block (chara info +0x28): one palette id per colour cluster of the costume (skin, hair, cloth, ...), as
+// the game's own select copies a save slot's ten ids into it. Id 0 draws the cluster in colour file 1's colour, id 1 in
+// file 2's, an id N of 2 and above in the Customize palette's entry N - 2 (docs/design/EMBER_COSTUMES.md).
+constexpr std::size_t kPaletteClusters = 10;
+constexpr int kMaxPaletteId = 63; // the save's own bound (CharaCustomizeData vf6)
+using LaunchPalette = std::array<std::uint8_t, kPaletteClusters>;
 struct LaunchFighter {
 	std::array<char, 4> code{}; // "RYU" and its end
 	int costume = 0;
 	int colour = 0;
-	int paint = 0;
+	LaunchPalette palette{};
 };
 struct LaunchTeam {
 	LaunchFighter point, partner;
@@ -58,7 +62,7 @@ enum class LaunchRefusal {
 	AlreadyArmed,  // a launch waits for its battle
 	BadRounds,     // not 1, 3, 5 or 7
 	BadRoundTime,  // not 30, 60 or 99 s
-	BadFighter,    // a code that is not three letters, a costume, colour or paint below 0
+	BadFighter,    // a code that is not three letters, a costume or colour below 0, a palette id above kMaxPaletteId
 	BadStage,      // a stage code that is not three letters, a floor below 0
 };
 const char* Describe(LaunchRefusal refusal);

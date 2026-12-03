@@ -26,13 +26,23 @@ std::array<char, 4> Code(const char* text) {
 }
 
 // "RYU/1/1": costume and colour file from 1, as the game's request counts them; Ember's launch counts from 0. A fourth
-// number is the palette value painted on every cluster of the custom colour (file 2): "RYU/1/2/5".
+// field is the customisation block: one palette id for every cluster ("RYU/1/2/5"), or the ten ids of a save slot
+// separated by dots ("RYU/1/1/4.4.2.3.0.0.0.0.0.0").
 game::LaunchFighter Fighter(const char* item) {
-	char code[8] = {};
-	int costume = 1, colour = 1, paint = 0;
-	sscanf_s(item, "%7[^/]/%d/%d/%d", code, static_cast<unsigned>(sizeof code), &costume, &colour, &paint);
+	char code[8] = {}, block[64] = {};
+	int costume = 1, colour = 1;
+	sscanf_s(item, "%7[^/]/%d/%d/%63s", code, static_cast<unsigned>(sizeof code), &costume, &colour, block,
+		static_cast<unsigned>(sizeof block));
 	if (guests::IsGuest(code)) costume = 1; // their only costume
-	return {Code(code), costume - 1, colour - 1, paint};
+	game::LaunchFighter fighter{Code(code), costume - 1, colour - 1, {}};
+	int ids[game::kPaletteClusters] = {};
+	const int read = sscanf_s(block, "%d.%d.%d.%d.%d.%d.%d.%d.%d.%d", &ids[0], &ids[1], &ids[2], &ids[3], &ids[4], &ids[5],
+		&ids[6], &ids[7], &ids[8], &ids[9]);
+	for (std::size_t cluster = 0; cluster < game::kPaletteClusters; ++cluster) {
+		const int id = read == 1 ? ids[0] : ids[cluster]; // one id paints every cluster
+		fighter.palette[cluster] = static_cast<std::uint8_t>(id < 0 || id > game::kMaxPaletteId ? 0xFF : id); // 0xFF: refused
+	}
+	return fighter;
 }
 
 } // namespace

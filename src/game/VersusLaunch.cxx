@@ -40,6 +40,8 @@
 // (+0xB4) are written by the game's own functions from the launch (Fill), as FRaccie's FillRequest did.
 #include "VersusLaunch.hxx"
 
+#include <algorithm>
+
 #include <windows.h>
 
 #include <cstdio>
@@ -70,7 +72,8 @@ bool ThreeLetters(const std::array<char, 4>& code) {
 	return code[0] && code[1] && code[2] && !code[3];
 }
 bool ValidFighter(const LaunchFighter& f) {
-	return ThreeLetters(f.code) && f.costume >= 0 && f.colour >= 0 && f.paint >= 0;
+	return ThreeLetters(f.code) && f.costume >= 0 && f.colour >= 0 &&
+		std::all_of(f.palette.begin(), f.palette.end(), [](std::uint8_t id) { return id <= kMaxPaletteId; });
 }
 
 template <class T> T& At(std::uint8_t* p, std::size_t offset) {
@@ -171,8 +174,6 @@ constexpr std::size_t kModeRequest = 0xD0, kModeCharaList = 0xD8;
 // Chara info (0xB0, as the Request's chara group takes it): costume, colour, +0x0C, the partner flag; the costume
 // customisation block the VS screen's list takes (+0x28).
 constexpr std::size_t kCharaInfo = 0x100, kCharaCustom = 0x28;
-// The customisation block holds one palette value per cluster of the costume (color_cluster.lua lists ten).
-constexpr std::size_t kClusters = 10;
 // The save manager's game options (+0x08) and their Versus team mode index (+0x40).
 constexpr std::size_t kSaveOptions = 0x08, kOptionTeamMode = 0x40;
 // The Request's data groups, written between a begin and a commit: 0 rules, 4 characters, 5 stage, 6 BGM, 7 screen.
@@ -335,7 +336,7 @@ void Fill(std::uint8_t* mode, const BattleLaunch& launch) {
 		auto* field = reinterpret_cast<int*>(info[slot]);
 		field[1] = fighter.costume + 1; // the game counts costumes and colours from 1
 		field[2] = fighter.colour + 1;
-		for (std::size_t cluster = 0; cluster < kClusters; ++cluster) field[kCharaCustom / sizeof(int) + cluster] = fighter.paint;
+		for (std::size_t cluster = 0; cluster < kPaletteClusters; ++cluster) field[kCharaCustom / sizeof(int) + cluster] = fighter.palette[cluster];
 		field[3] = 1;
 		reinterpret_cast<CodeFn>(s_launcher.charaCode)(info[slot], CodeOf(fighter.code));
 		field[7] = slot & 1; // the partner
