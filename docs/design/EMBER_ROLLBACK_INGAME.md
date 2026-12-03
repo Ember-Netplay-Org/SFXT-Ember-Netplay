@@ -240,8 +240,15 @@ Desktop runs unless said; Community exe; ELV/0; Ryu/Guile v Ken/Dhalsim; bot sup
   discovery for the item users and the Tekken/guest matchups must be rerun with the picks really applied (the
   determinism engineer found d2-items and d2-tekken played Ryu/Guile v Ken/Dhalsim).
 
+- **Desktop n1-elv-h (557dee54, the tip):** 495 fight frames, 496 checks, then the first gameplay-side finding:
+  `E8 voice #2` +0x2 (0x77 first, 0x75 replayed): the third fighter's voice component (+0x170..+0x178, the last voice
+  handle and next event) differs after a replay. The voice chain runs in the sim (R48, `BattleSound`); what feeds it
+  that a restore does not put back is the question (a stub's end frame, or a real-sound handle read inside the frame).
+  Frame median 1.0 ms, save 0.068, load 0.121; 98 owed kills repeated; 8 stage effects (pairs as above); free-slot stacks
+  not put back 2 of 492 restores (a saved free object no longer in its stack: the pending vector, which vf7 clears).
+
 **Where it stands and the exact next step.** The synctest at N = 1 on ELV/0 passes 300 to 500 fight frames and stops on
-Vfx container bookkeeping or memento vectors' per-record words, one class of finding per run. Next, in order: (1) read
+Vfx container bookkeeping or memento vectors' per-record words, one class of finding per run. Next, in order: (0) the E8 voice finding above (n1-elv-h, frame 1384); (1) read
 the Vfx container's group records (+0x8B0, 48 bytes: a ring of four {object, control} and a count the reclaim prunes by
 the getter) and the list toggle (+0x86A) and save them as VfxSlots does the free stack (they decide the per-object
 index bytes that differ at 1383/1006); (2) rerun N = 1 to the first KO and through the match (proves E6's slow motion);
