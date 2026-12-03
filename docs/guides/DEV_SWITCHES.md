@@ -20,7 +20,8 @@ starts). Players need none of them. Ember's `xlive.dll` reads a few more of its 
 | `SFXT_XLIVE=game` | The launcher gives the game the game folder's own `xlive.dll`. |
 | `SFXT_DLC_DIR` | The DLC folder `xlive.dll` reads (the launcher sets its own `dlc` folder unless this is set). |
 | `SFXT_LAUNCHED` | Set by the launcher for `xlive.dll`: the game was started by the launcher. |
-| `SFXT_OVERLAY=0` | No Direct3D hooks: no overlay at all. |
+| `SFXT_OVERLAY=0` | No Direct3D hooks: no overlay at all, so neither Ember's shell nor its runtime (docs/design/EMBER_SHELL.md). |
+| `SFXT_NAME` | A test copy's name in Ember's rooms (the two-copy rig's `player1`, `player2`), never saved in its settings. |
 | `SFXT_PRESENT_HOOK=0` | The overlay draws at the frame's end instead of in Present. |
 | `SFXT_STATS=1` | The F8 stats line from the start. |
 | `SFXT_NET_WINDOW=1` | The F9 window's test pair: the other copy's IP and both UDP ports, then Host on one copy and Join on the other. |
