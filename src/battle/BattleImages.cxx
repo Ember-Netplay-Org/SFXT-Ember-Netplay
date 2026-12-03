@@ -10,71 +10,72 @@ constexpr std::size_t kNamedAtMost = 6;
 
 } // namespace
 
-void BattleImages::Prepare(int slots) {
-	slots_.resize(static_cast<std::size_t>(std::max(slots, 0)));
-	for (Image& image : slots_) {
-		image.parts.reserve(kMaxParts);
-		image.parts.clear();
-		image.ranges.clear();
-		image.bytes.clear();
-		if (keepBytes_) {
-			image.ranges.reserve(kMaxRanges);
-			image.bytes.reserve(kMaxBytes);
-		}
-		image.recorded = image.bytesCut = false;
+void SaveImage::Reserve(bool keepBytes) {
+	parts_.reserve(kMaxParts);
+	reservedBytes_ = keepBytes;
+	if (keepBytes) {
+		ranges_.reserve(kMaxRanges);
+		bytes_.reserve(kMaxBytes);
 	}
-	recording_ = nullptr;
 }
 
-game::HashPartSink& BattleImages::Record(int slot, std::uint32_t stream) {
-	recording_ = &slots_.at(static_cast<std::size_t>(slot));
-	recording_->parts.clear();
-	recording_->ranges.clear();
-	recording_->bytes.clear();
-	recording_->recorded = true;
-	recording_->bytesCut = false;
+void SaveImage::Begin(bool keepBytes) {
+	parts_.clear();
+	ranges_.clear();
+	bytes_.clear();
+	keepBytes_ = keepBytes && reservedBytes_;
+	recorded_ = true;
+	bytesCut_ = false;
+}
+
+void SaveImage::AddStream(std::uint32_t stream) {
 	const std::uint8_t* streamBytes = reinterpret_cast<const std::uint8_t*>(&stream);
 	const game::ByteRange whole{0, sizeof stream};
-	Add("sim stream", stream, {streamBytes, sizeof stream}, {&whole, 1});
-	return *this;
+	Add("sim stream", stream, false, std::nullopt, {streamBytes, sizeof stream}, {&whole, 1});
 }
 
-void BattleImages::Add(const char* what, std::uint64_t hash, std::span<const std::uint8_t> bytes,
-                       std::span<const game::ByteRange> hashed) {
-	Image& image = *recording_;
-	if (image.parts.size() == kMaxParts) return; // past it nothing more is named (never seen: a battle has ~100 parts)
+void SaveImage::Add(const char* what, std::uint64_t hash, bool stale, std::optional<RegionOwner> owner,
+                    std::span<const std::uint8_t> bytes, std::span<const game::ByteRange> hashed) {
+	if (parts_.size() == kMaxParts) return; // past it nothing more is named (never seen: a battle has ~100 parts)
 	std::uint32_t ordinal = 0;
-	for (const Part& part : image.parts) ordinal += part.what == what ? 1u : 0u;
-	Part part{what, ordinal, hash, static_cast<std::uint32_t>(image.ranges.size()), 0, static_cast<std::uint32_t>(image.bytes.size())};
-	if (keepBytes_ && !image.bytesCut && !bytes.empty()) {
+	for (const Entry& part : parts_) ordinal += part.what == what ? 1u : 0u;
+	Entry part{what, ordinal, hash, stale, owner, static_cast<std::uint32_t>(ranges_.size()), 0,
+	           static_cast<std::uint32_t>(bytes_.size())};
+	if (keepBytes_ && !bytesCut_ && !bytes.empty()) {
 		std::size_t size = 0;
 		for (const game::ByteRange& r : hashed) size += r.end - r.begin;
-		if (image.ranges.size() + hashed.size() > kMaxRanges || image.bytes.size() + size > kMaxBytes) {
-			image.bytesCut = true;
+		if (ranges_.size() + hashed.size() > kMaxRanges || bytes_.size() + size > kMaxBytes) {
+			bytesCut_ = true;
 		} else {
 			for (const game::ByteRange& r : hashed) {
-				image.ranges.push_back(r);
-				image.bytes.insert(image.bytes.end(), bytes.begin() + r.begin, bytes.begin() + r.end);
+				ranges_.push_back(r);
+				bytes_.insert(bytes_.end(), bytes.begin() + r.begin, bytes.begin() + r.end);
 			}
 			part.rangeCount = static_cast<std::uint32_t>(hashed.size());
 		}
 	}
-	image.parts.push_back(part);
+	parts_.push_back(part);
 }
 
-void BattleImages::Memento(std::size_t ringClass, std::uint64_t hash, std::span<const std::uint8_t> bytes,
-                           std::span<const game::ByteRange> hashed) {
+// A stale entry (its ring's last record had another key) comes with no bytes and hash 0.
+void SaveImage::Memento(std::size_t ringClass, std::uint64_t hash, std::span<const std::uint8_t> bytes,
+                        std::span<const game::ByteRange> hashed) {
 	const char* name = hash_->RingClassName(ringClass);
-	Add(name ? name : "memento of a class with no mask row", hash, bytes, hashed);
+	Add(name ? name : "memento of a class with no mask row", hash, bytes.empty(), std::nullopt, bytes, hashed);
 }
 
-void BattleImages::Region(const game::ExtraRegion& region, std::uint64_t hash, std::span<const std::uint8_t> bytes,
-                          std::span<const game::ByteRange> hashed) {
-	Add(game::Describe(region.part), hash, bytes, hashed);
+void SaveImage::Region(const game::ExtraRegion& region, std::uint64_t hash, std::span<const std::uint8_t> bytes,
+                       std::span<const game::ByteRange> hashed) {
+	RegionOwner owner;
+	if (region.owner) {
+		owner.vtable = region.ownerVtable - reinterpret_cast<std::uintptr_t>(image_) + game::kPreferredBase;
+		owner.offset = static_cast<std::uint32_t>(region.at - static_cast<const std::uint8_t*>(region.owner));
+	}
+	Add(game::Describe(region.part), hash, false, owner, bytes, hashed);
 }
 
-void BattleImages::Contents(std::size_t ringClass, std::uint64_t hash, std::span<const game::VectorDigest> vectors,
-                           std::span<const std::span<const std::uint8_t>> elements) {
+void SaveImage::Contents(std::size_t ringClass, std::uint64_t hash, std::span<const game::VectorDigest> vectors,
+                         std::span<const std::span<const std::uint8_t>> elements) {
 	const char* name = hash_->RingClassVectorsName(ringClass);
 	const auto* digests = reinterpret_cast<const std::uint8_t*>(vectors.data());
 	contents_.assign(digests, digests + vectors.size_bytes());
@@ -82,62 +83,82 @@ void BattleImages::Contents(std::size_t ringClass, std::uint64_t hash, std::span
 		for (const std::span<const std::uint8_t> e : elements) contents_.insert(contents_.end(), e.begin(), e.end());
 	}
 	const game::ByteRange whole{0, static_cast<std::uint32_t>(contents_.size())};
-	Add(name ? name : "vectors of a class with no mask row", hash, contents_, {&whole, 1});
+	Add(name ? name : "vectors of a class with no mask row", hash, false, std::nullopt, contents_, {&whole, 1});
+}
+
+ImagePart SaveImage::Part(std::size_t i) const {
+	const Entry& part = parts_.at(i);
+	const std::span<const game::ByteRange> ranges = std::span(ranges_).subspan(part.firstRange, part.rangeCount);
+	std::size_t size = 0;
+	for (const game::ByteRange& r : ranges) size += r.end - r.begin;
+	return ImagePart{part.what, part.ordinal, part.hash, ranges, std::span(bytes_).subspan(part.firstByte, size), part.stale,
+	                 part.owner};
+}
+
+std::vector<ImagePart> SaveImage::Parts() const {
+	std::vector<ImagePart> parts;
+	parts.reserve(parts_.size());
+	for (std::size_t i = 0; i < parts_.size(); ++i) parts.push_back(Part(i));
+	return parts;
+}
+
+void BattleImages::Prepare(int slots) {
+	slots_.assign(static_cast<std::size_t>(std::max(slots, 0)), SaveImage(*hash_, image_));
+	for (SaveImage& image : slots_) image.Reserve(keepBytes_);
+}
+
+game::HashPartSink& BattleImages::Record(int slot, std::uint32_t stream) {
+	SaveImage& image = slots_.at(static_cast<std::size_t>(slot));
+	image.Begin(keepBytes_);
+	image.AddStream(stream);
+	return image;
 }
 
 void BattleImages::Keep(int slot, int tag) {
-	kept_[tag] = slots_.at(static_cast<std::size_t>(slot));
+	kept_.insert_or_assign(tag, slots_.at(static_cast<std::size_t>(slot)));
 }
 
-const BattleImages::Image* BattleImages::Kept(int tag) const {
+const SaveImage* BattleImages::Kept(int tag) const {
 	const auto at = kept_.find(tag);
-	return at == kept_.end() || !at->second.recorded ? nullptr : &at->second;
-}
-
-ImagePart BattleImages::View(const Image& image, const Part& part) const {
-	const std::span<const game::ByteRange> ranges = std::span(image.ranges).subspan(part.firstRange, part.rangeCount);
-	std::size_t size = 0;
-	for (const game::ByteRange& r : ranges) size += r.end - r.begin;
-	return ImagePart{part.what, part.ordinal, part.hash, ranges, std::span(image.bytes).subspan(part.firstByte, size)};
-}
-
-template <class F> void BattleImages::Pair(const Image& a, const Image& b, F&& f) {
-	const auto find = [](const Image& in, const Part& part) -> const Part* {
-		const auto at = std::find_if(in.parts.begin(), in.parts.end(),
-		                             [&](const Part& o) { return o.what == part.what && o.ordinal == part.ordinal; });
-		return at == in.parts.end() ? nullptr : &*at;
-	};
-	for (const Part& part : a.parts) f(&part, find(b, part));
-	for (const Part& part : b.parts) {
-		if (!find(a, part)) f(static_cast<const Part*>(nullptr), &part);
-	}
+	return at == kept_.end() || !at->second.Recorded() ? nullptr : &at->second;
 }
 
 std::string BattleImages::Describe(int tagA, int tagB) const {
-	const Image* a = Kept(tagA);
-	const Image* b = Kept(tagB);
+	const SaveImage* a = Kept(tagA);
+	const SaveImage* b = Kept(tagB);
 	if (!a || !b) return {};
+	// Every part of a paired with b's part of the same name and ordinal, then b's parts a lacks.
+	const auto find = [](const SaveImage& in, const ImagePart& part) -> std::optional<ImagePart> {
+		for (std::size_t i = 0; i < in.Count(); ++i) {
+			const ImagePart other = in.Part(i);
+			if (other.what == part.what && other.ordinal == part.ordinal) return other;
+		}
+		return std::nullopt;
+	};
 	std::string out;
 	std::size_t differing = 0;
-	Pair(*a, *b, [&](const Part* first, const Part* other) {
-		if (first && other && first->hash == other->hash) return;
+	const auto note = [&](const ImagePart& part) {
 		if (differing++ >= kNamedAtMost) return;
-		const Part& part = first ? *first : *other;
 		char line[160];
 		std::snprintf(line, sizeof line, "%s%s #%u", out.empty() ? "" : ", ", part.what, part.ordinal);
 		out += line;
-	});
+	};
+	for (std::size_t i = 0; i < a->Count(); ++i) {
+		const ImagePart part = a->Part(i);
+		const std::optional<ImagePart> other = find(*b, part);
+		if (!other || other->hash != part.hash) note(part);
+	}
+	for (std::size_t i = 0; i < b->Count(); ++i) {
+		const ImagePart part = b->Part(i);
+		if (!find(*a, part)) note(part);
+	}
 	if (differing > kNamedAtMost) out += " and " + std::to_string(differing - kNamedAtMost) + " more";
 	return out;
 }
 
 std::vector<ImagePart> BattleImages::Parts(int tag) const {
-	std::vector<ImagePart> parts;
-	if (const Image* image = Kept(tag)) {
-		parts.reserve(image->parts.size());
-		for (const Part& part : image->parts) parts.push_back(View(*image, part));
-	}
-	return parts;
+	const SaveImage* image = Kept(tag);
+	return image ? image->Parts() : std::vector<ImagePart>();
 }
 
 } // namespace sfxt::battle
