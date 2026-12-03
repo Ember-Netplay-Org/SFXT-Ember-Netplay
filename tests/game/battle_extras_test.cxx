@@ -123,6 +123,8 @@ void EveryRegionComesBack() {
 	b->input.SetClock(41);
 	b->match.Set<std::uint32_t>(0x1E4, 0x1234);
 	b->system.control.Set<std::uint32_t>(0x14, 0x10);
+	b->system.control.Set<std::uint32_t>(0x34, 1); // slow motion: counter 1 of divider 3
+	b->system.control.Set<std::uint32_t>(0x38, 3);
 	b->timeState.Set<std::uint32_t>(0x200, 2);
 	b->teams.Set<std::uint32_t>(0x304 + 0x50, 1); // team 2's rounds won
 	b->fighter[1].Set<std::uint32_t>(0x2000, 0xF1);
@@ -136,6 +138,8 @@ void EveryRegionComesBack() {
 	b->input.SetClock(99);
 	b->match.Set<std::uint32_t>(0x1E4, 0);
 	b->system.control.Set<std::uint32_t>(0x14, 0);
+	b->system.control.Set<std::uint32_t>(0x34, 0);
+	b->system.control.Set<std::uint32_t>(0x38, 0);
 	b->timeState.Set<std::uint32_t>(0x200, 3);
 	b->teams.Set<std::uint32_t>(0x304 + 0x50, 2);
 	b->fighter[1].Set<std::uint32_t>(0x2000, 0);
@@ -153,6 +157,8 @@ void EveryRegionComesBack() {
 	CHECK_EQ(b->input.Clock(), 41);
 	CHECK_EQ(b->match.Get<std::uint32_t>(0x1E4), 0x1234u);
 	CHECK_EQ(b->system.control.Get<std::uint32_t>(0x14), 0x10u);
+	CHECK_EQ(b->system.control.Get<std::uint32_t>(0x34), 1u);
+	CHECK_EQ(b->system.control.Get<std::uint32_t>(0x38), 3u);
 	CHECK_EQ(b->timeState.Get<std::uint32_t>(0x200), 2u);
 	CHECK_EQ(b->teams.Get<std::uint32_t>(0x304 + 0x50), 1u);
 	CHECK_EQ(b->fighter[1].Get<std::uint32_t>(0x2000), 0xF1u);
@@ -163,10 +169,10 @@ void EveryRegionComesBack() {
 	CHECK_EQ(b->seedHolder.Get<std::uint32_t>(kSeed), 0x5EEDu);
 	CHECK_EQ(b->fighter[0].Get<std::uint32_t>(0x50), 0xBADu);
 
-	// 1 input window, 1 pause masks, 1 latch, 4 time state ranges, 2 teams, per fighter tail + timers + motion + voice,
+	// 1 input window, 1 pause masks, 1 slow motion, 1 latch, 4 time state ranges, 2 teams, per fighter tail + timers + motion + voice,
 	// 2 projectiles' timers, 1 seed.
-	CHECK_EQ(extras.Saved(1).size(), std::size_t(1 + 1 + 1 + 4 + 2 + 2 * 4 + 2 + 1));
-	CHECK_EQ(r.regions, 20);
+	CHECK_EQ(extras.Saved(1).size(), std::size_t(1 + 1 + 1 + 1 + 4 + 2 + 2 * 4 + 2 + 1));
+	CHECK_EQ(r.regions, 21);
 	const auto saved = extras.Saved(1);
 	const auto seed = std::find_if(saved.begin(), saved.end(), [](const ExtraRegion& r) { return r.kind == RegionKind::EmbeddedSeed; });
 	CHECK(seed != saved.end() && seed->owner == b->seedHolder.Ptr());
@@ -295,7 +301,7 @@ void NoVoiceComponentIsNoRegion() {
 	BattleSystem s = b->View();
 	CHECK(extras.Bind(s, 1) == ExtrasBind::Bound);
 	CHECK(extras.Save(0, s) == ExtrasSave::Saved);
-	CHECK_EQ(extras.Saved(0).size(), std::size_t(1 + 1 + 1 + 4 + 2 + 2 * 3 + 2 + 1));
+	CHECK_EQ(extras.Saved(0).size(), std::size_t(1 + 1 + 1 + 1 + 4 + 2 + 2 * 3 + 2 + 1));
 }
 
 } // namespace
