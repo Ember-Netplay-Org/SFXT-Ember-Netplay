@@ -85,7 +85,16 @@ Expected: every pair `RESULT EQUAL` (Peers hash, stream, clock and ignored flag 
 reach the result), and `DETERMINISM CHECK PASS`. A run that does not reach the result makes the pair INCOMPLETE (exit
 3); a difference fails it (exit 1). The laptop run waits for the shared display claim (up to 90 minutes).
 
-CHECK_RESULTS
+**Result, 2026-12-03, bdafd0fc (all fixes in), check1:**
+
+| Set | Pair | Frames compared | Verdict |
+|---|---|---|---|
+| projectiles (Ryu/Guile v Ken/Dhalsim, ELV/0) | same (desktop twice) | 10,982 | **EQUAL** on every frame, frame 0 included |
+| projectiles | cross (desktop, Proton) | 10,932 | equal on every frame but frame 0: Chara::Detail::Actor (C5) only |
+| items, tekken, floors | same and cross | - | not run: the desktop's free commit fell to 16 GB (another process took 17 GB), under the 20 GB floor for a run; the check refused and was stopped |
+
+Before the E9 fix, with the other masks in (937b2d9f): items and tekken desktop pairs (7,124 and 10,873 frames) differed
+in E9 only, as projectiles did; so with e96aeabe they are expected EQUAL, not yet shown.
 
 ## 5. What remains
 
