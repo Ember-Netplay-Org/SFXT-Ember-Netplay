@@ -841,6 +841,12 @@ memento and the gap regions; both key by the GGPO frame.
 
 ## 9. Wiring plan
 
+**As built (package C5, 2026-12-03).** The plan below is carried out in the rollback core, not the sidecar: the modules
+are in `src/game/battle/` inside `sfxt_game`, `EffectBuild` is resolved from `BattleAddresses.inc`, and
+`game::BattleEffects` owns the pools, the reclaim and the five hooks of 9.4; `battle::GameBattle` calls its `Save` last in
+a save and its `Restore` last in a load (EMBER_ROLLBACK_CORE.md 5.3, "As built (B4/C5)"). The sidecar call sites of 9.3
+are not wired. The in-game experiments are listed in order in `docs/design/EMBER_ROLLBACK_INGAME.md`.
+
 The modules are in `src/game/` (`EffectState`, `EvaLocks.hxx`, `VfxReclaim`, `PresentationActors`) with their tests in
 `tests/game/` (`SfxtEffectState`), built as the static library `sfxt_game_effects` (`cmake/sfxt_35_game_effects.cmake`).
 Nothing calls them yet. This section is written against `src/sfxt/Sidecar.cxx` at

@@ -1187,6 +1187,56 @@ Leaving a battle (normally after the result, or `Orphaned` after an abort) is th
 `game::MenuFlow::RequestLeaveBattle(LeaveReason)` (EMBER_VERSUS_RE Q4/Q5, PauseMenu +0x44 = 2); `NetplayBattle` calls it
 and keeps driving the battle (neutral input) until `BattleGone`.
 
+**As built (B4/C5), the step and `GameBattle`.** Departures from 2.3, 4.5, 4.8, 5.2 and 5.3, each for a reason:
+
+- **The order** is the state-graft engineer's, each step a `BattleStep` timed for an optional `StepClock` (X12's per-part
+  costs): Save = `Mementos` (the key kept in the slot), `Rings` (once per battle), `Extras`, `Flow`, `Stream`, `Sound`,
+  `Hud`, `Effects`; Load = `Hold` (`MementosHold`), `FlowBefore`, `RestoreMementos`, `RestoreExtras`, `RestoreFlow`,
+  `RestoreStream`, `RestoreSound`, `RestoreHud`, `RestoreEffects`; `Update` per frame, `AfterFrame` per outer frame. A
+  load never reads the spawn clock (E1 puts it back). A failing step latches a typed `GameFailure`; after it no call
+  reaches the game. A heap-string scene request (`FlowState::Restore` false) is a failure, not a warning.
+- **No `SetUpdate`.** GGPO replays frames inside `ggpo_idle` too, which the frame end's poll calls outside any detour, so
+  `game::BattleUpdate` has a public constructor and `GameBattle::Advance` runs `BattleUpdate(system).RunOriginal()` itself;
+  `LastUpdateResult()` is what the detour returns.
+- **`GameBattle(addresses, GameModules{engine, pads, sound, hud, effects, patches}, LogSink, image)`**: the hook-holding
+  modules live for the process and are lent. `Bind(system, seed, why)` binds extras and flow at `kMaxSlots` (16, HudResync's
+  count) because the session prepares its slots after the bind; `PrepareSlots(n)` then only checks `n` and sizes the
+  sound slots and the images. Bind begins the modules' battles and `BattlePatches::BeginNetplayBattle(seed)`; Unbind ends
+  them with one `game:` and one `effects:` end line. `ReadLocalPad(slot)` is `PadIo::ReadLocal`; `PadsFor` maps GGPO player
+  p to director slot p. The result is `TakeConfirmedResult(lastConfirmedInput)` (`battle/BattleResult.hxx`, `ResultWatch`):
+  decided by the first saved frame whose teams count the match (TeamResults, +0x44 over the battle's start), taken once
+  `IsConfirmedCheckpoint` holds, undone by a load to before it; taking it releases the held save (R39). The winner is the
+  side with more rounds won since the battle began (+0x50; the "wins" word +0x48 is not used: unverified).
+- **One replaying state, owned by `SimFrame`** and handed to the modules (no static probe): `BattleSound::SetReplaying`
+  and `HudResync::SetReplaying` from a load until the next live frame, `BattleEffects::UpdateScope(frame, replaying)` per
+  frame. `SimPass` is game/'s own (`game/` may not include netplay/). `SimStep` carries the input director, the frame,
+  whether the battle has fought (the sounds' numbering), the pads and the pass.
+- **`PadIo`** binds nothing: `ReadLocal(director, slot)` reads through the trampoline and puts the whole E1 window back
+  (stricter than FRaccie's `LivePad`, which left the pad words written); `InjectScope(director, pads)` per frame.
+- **`BattlePatches`**: R22 item zeroing is always on (items are built before the first update); R25 is found inside
+  `patches.suspendStateUpdate` (+0x10A, both exes) and applied per netplay battle; R39 holds the save until
+  `ResultFinal` or the battle's end; **R19 stays a hook** (`patches.matchSeed`, writing the room's seed) until VersusLaunch
+  writes the Setting; the integrity hook is not here (guests, R63, needed offline too).
+- **Hashing**: `HashSlot` is `GameplayHash` over the slot's key, `extras.Image(slot)` and stream; in the Local scope it
+  passes a `HashPartSink` (`GameplayHash::Hash`'s optional argument) so `BattleImages` keeps every part's hash for
+  `KeepImage`/`DescribeDifference`: memento entries named by class (`RingClassName`), gap regions by their row
+  (`ExtraPart`, E1-E9, now on `ExtraRegion`).
+- **C5**: the effects files live in `game/battle/` inside `sfxt_game`; `EffectBuild` comes from the address table
+  (`EffectBuildFor`); `BattleEffects` owns the pools, `VfxReclaim` and the five hooks (slots 14/15 of
+  `objects.vfxContainer`/`objects.vfxActor`, the shared actor update, and register-preserving shims on
+  `Lua_Effect_Create` and `DecorFx_EcbDeleter`, whose two trampolines are statics: a naked shim can only jump through
+  one). The reclaim holds and the guard trips only inside a simulated frame, so offline battles keep the game's own
+  behaviour. `VfxReclaim::BeginUpdate` is `UpdateScope`; `Restored` runs inside `BattleEffects::Restore`, pools or not.
+- **Addresses**: the sound module's extra rows (Community only) and the effects module's are in `BattleAddresses.inc`,
+  plus an `OFFSET` row kind for the CRI start-time offset; `SoundExtraAddresses` is gone.
+- **Tests** (rung R1 extended to the whole stack, no game): `tests/battle/FakeSfxt` is a fight whose `System::Update` and
+  `readPads` are hooked functions of a fake exe image. `SfxtBattleGameBattle`: the order, the latch, ignored inputs, the
+  confirmed result, `SyncTester` at distances 1..8 (10,000 frames each, random schedules, 16 matches each) and in
+  mispredict mode clean, a forgotten extra (E8) caught at distance 1 and named (`Chara::Detail::Actor #0`).
+  `SfxtBattleSession` (delays 0 and 2): two sessions over GameBattle through the impaired link, 1,800 frames, every
+  confirmed checkpoint equal, the same result, `AfterFrame` once per advanced frame. The in-game order of work is
+  `docs/design/EMBER_ROLLBACK_INGAME.md`.
+
 ### 5.4 `ember/` and `lab/`
 
 - `ember/RoomBattle`: implements `BattleCallbacks` over `sf4e::NetplayFacade` (RuntimeEvents); builds `MatchPlan` from
