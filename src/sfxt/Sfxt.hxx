@@ -135,7 +135,7 @@ const char* ForcedPickCode(int slot);
 // While an overlay has the controls, the game's menus read no buttons; after it lets go they stay held until every button
 // is up, so the press that closed it is not also the menu's.
 void HoldMenuPads(bool hold);
-// This battle is a netplay match in progress (Sidecar.cxx): Start does not pause it.
+// This battle is a netplay match in progress (Sidecar.cxx): Start does not pause it, and its sounds are stubs.
 bool NetplayBattle();
 // Battle input ran (a fight is on): stop driving the select screens.
 void MatchBattleStarted();

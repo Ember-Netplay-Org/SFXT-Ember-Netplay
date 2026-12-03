@@ -1,5 +1,5 @@
 // The guest characters in the running game (Guests.hxx): each feature's writes, its I10 line, and the state the
-// room's fingerprint reads.
+// game data fingerprint (GameData.cxx) reads.
 #include <windows.h>
 
 #include <atomic>
@@ -490,7 +490,7 @@ void Restore() {
 }
 
 void Withdraw(const char* why) {
-	// DllMain's thread, before the room's fingerprint thread starts: nothing reads the state meanwhile. The mementoables
+	// DllMain's thread, before the game data fingerprint's thread starts: nothing reads the state meanwhile. The mementoables
 	// Apply registered stay, as on Apply's own put-back: unused without the guests' fighters.
 	if (Withdraw(g_features, g_state, g_playable)) Log("sidecar: guests: off (%s: every guest feature is put back)", why);
 }

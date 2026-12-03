@@ -1,4 +1,4 @@
-// The game's voice language, as SFTK.exe decides it, for the room fingerprint (Room.cxx): it is per machine and part
+// The game's voice language, as SFTK.exe decides it, for the game data fingerprint (GameData.cxx): it is per machine and part
 // of the sim (0x8AAFE0 picks some lines by it, through 0x795AB0 at 0x8AB3B8, and the cue lengths a voice stub ends on
 // differ by language: RYU cue 0 2396 ms Japanese, 2479 ms English), so peers with different voices would desync.
 // C 0x7956E0 (fix11.exe.i64; cached in 0x132EAD4 by 0x795AB0, which 0x8AAFE0 tests against 0, Japanese): the first 3

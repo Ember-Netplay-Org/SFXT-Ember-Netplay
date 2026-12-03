@@ -10,6 +10,7 @@
 #include "Sfxt.hxx"
 #include "net/VoiceLanguage.hxx"
 #include "patch/Patch.hxx"
+#include "patch/Redirect.hxx"
 
 namespace sfxt {
 namespace {

@@ -1,6 +1,6 @@
 // A file or pipe written by a thread of its own (HITCH): the game thread only appends to a queue, so a disk that
-// stalls (a log flush, a state dump) or a bridge that stops reading its stdin cannot hold a battle frame. The bytes
-// and the jobs go out in the order they were queued.
+// stalls (a log flush, a state dump) cannot hold a battle frame. The bytes and the jobs go out in the order they were
+// queued.
 #pragma once
 
 #include <atomic>

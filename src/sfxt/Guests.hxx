@@ -15,7 +15,7 @@
 // Each feature checks every original byte before it writes any, and goes in whole or not at all (a write that fails
 // part-way puts back what it wrote). One I10 line per feature: `sidecar: guests: <feature> on|off (why)`.
 // Netplay: what the features change runs before the battle (the lists, the select, the online index) or picks which
-// classes a fighter is built of, so both machines of a match must run the same set: the room's fingerprint says
+// classes a fighter is built of, so both machines of a match must run the same set: the game data fingerprint says
 // `;guests=on|off` (State). A feature that does not go in takes every other one out with it: all guests or none.
 // The rules are plain functions on byte arrays, so the unit tests run them; Apply patches the running game.
 namespace sfxt::guests {
@@ -179,7 +179,7 @@ std::vector<Write> SiteWrites(const Site* sites, size_t count, uint8_t mask, uin
 // that string. Empty when a string is not what it should be.
 std::vector<Write> CodeWrites(const Sites& sites, uint8_t mask, uintptr_t base);
 
-// What the room's fingerprint says (`;guests=<Name(state)>`): every feature for the present guests went in, or none
+// What the game data fingerprint says (GameData.cxx, `;guests=<Name(state)>`): every feature for the present guests went in, or none
 // is in (not ported or wanted on this build, no guest's data, or one feature met other bytes or could not write, and
 // Apply put the others back).
 // `on-nobones`: every feature but Pac-Man's bone fill-in (SFXT_GUEST_BONES=0, for the lab's off/on run: a peer with
@@ -200,7 +200,7 @@ void Apply(const OnlineBuild& build);
 void Restore();
 // After Apply, something the guests rely on did not go in (the sidecar's main hook commit, whose IntegrityHook lets
 // Mega Man's and Pac-Man's files through): every guest feature is put back and the state is off, so the fingerprint
-// (read later, on the room's thread) says `guests=off` and the peer plays without them. Logs why, once.
+// (read later, on GameData's thread) says `guests=off` and the peer plays without them. Logs why, once.
 void Withdraw(const char* why);
 // Withdraw's rule on its parts (the tests): nothing when the guests are off already; else every feature back, the state
 // off, nothing playable. True when it withdrew.

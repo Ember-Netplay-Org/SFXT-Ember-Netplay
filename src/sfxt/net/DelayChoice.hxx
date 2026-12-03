@@ -4,7 +4,7 @@
 // over the median of the last pings (the sidecar keeps 16 a peer). With several fighters it takes the worst link: the
 // largest median round trip to any other fighting machine, since every machine's delay must cover the slowest input
 // it waits for. Fighters with no ping yet do not count; with none at all the delay is 2.
-// The order of precedence, as today: SFXT_DELAY, then the player's room choice (0 = Auto), then Auto.
+// The order of precedence: SFXT_DELAY, then Auto.
 // Header-only, no Windows or game includes.
 #pragma once
 
@@ -54,14 +54,13 @@ inline std::optional<int> ParseDelayOverride(const char* text) {
 
 struct DelayInputs {
 	std::optional<int> override;          // ParseDelayOverride(getenv("SFXT_DELAY"))
-	int roomChoice = 0;                   // the player's room setting in frames, 0 = Auto
 	std::vector<std::vector<int>> pings;  // per other fighting machine, its round trips in ms, oldest first
 };
 
 struct DelayChoice {
 	int frames = kDelayBeforeAnyPing;
 	std::optional<int> worstMedianMs; // the link Auto used, if any
-	enum class Source { Override, Room, Auto, NoPing } source = Source::NoPing;
+	enum class Source { Override, Auto, NoPing } source = Source::NoPing;
 };
 
 inline DelayChoice ChooseDelay(const DelayInputs& in) {
@@ -72,9 +71,6 @@ inline DelayChoice ChooseDelay(const DelayInputs& in) {
 	if (in.override) {
 		choice.frames = *in.override;
 		choice.source = DelayChoice::Source::Override;
-	} else if (in.roomChoice > 0) {
-		choice.frames = in.roomChoice;
-		choice.source = DelayChoice::Source::Room;
 	} else if (choice.worstMedianMs) {
 		choice.frames = AutoDelayForRttMs(*choice.worstMedianMs);
 		choice.source = DelayChoice::Source::Auto;

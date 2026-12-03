@@ -1,5 +1,5 @@
 // The input delay for 2-4 machines (TEST_PLAN §3.5, D20): SFxT's formula over the worst fighter's median round trip,
-// 2..4 frames, the room choice, and the SFXT_DELAY override.
+// 2..4 frames, and the SFXT_DELAY override.
 #include "net/DelayChoice.hxx"
 #include "test_support.hxx"
 
@@ -68,19 +68,9 @@ void PeersWithoutPingsAreSkipped() {
 	CHECK_EQ(ChooseDelay({}).frames, 2);
 }
 
-void RoomChoiceBeatsAuto() {
-	DelayInputs in;
-	in.roomChoice = 1;
-	in.pings = {{200}};
-	const DelayChoice c = ChooseDelay(in);
-	CHECK_EQ(c.frames, 1);
-	CHECK(c.source == DelayChoice::Source::Room);
-}
-
 void OverrideBeatsEverything() {
 	DelayInputs in;
 	in.override = ParseDelayOverride("0");
-	in.roomChoice = 3;
 	in.pings = {{200}};
 	const DelayChoice c = ChooseDelay(in);
 	CHECK_EQ(c.frames, 0);
@@ -108,7 +98,6 @@ int main() {
 	TwoMachinesUseTheirLink();
 	FourMachinesUseTheWorstLink();
 	PeersWithoutPingsAreSkipped();
-	RoomChoiceBeatsAuto();
 	OverrideBeatsEverything();
 	OverrideParsing();
 	return 0;

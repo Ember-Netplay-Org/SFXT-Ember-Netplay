@@ -1063,8 +1063,6 @@ struct GgpoCounts { int saves, loads, resims; } g_ggpoCounts;
 
 } // namespace
 
-bool SoundNetplayOpen() { return g_netMode && g_ggpo && g_netBattle; }
-
 int HeldSoundFrame() {
 	static const bool hold = getenv("SFXT_SOUND_HOLD") != nullptr;
 	int frame = 0;
@@ -2527,7 +2525,7 @@ void DrawNetplayMenu() {
 		ImGui::Text("rollbacks %d, resim frames %d", g_ggpoCounts.loads, g_ggpoCounts.resims);
 		ImGui::Text("held frames %d, refused rollbacks %d", g_netStalls, g_netRefused);
 	}
-	if (NetWindowTests()) ImGui::TextDisabled("Both copies force the same Versus match (SFXT_FORCE_PICKS), then play.");
+	if (NetWindowTests()) ImGui::TextDisabled("Both force the same match, then play.");
 	ImGui::End();
 }
 
@@ -2590,7 +2588,7 @@ void OpenSession(bool host) {
 	ggpo_set_disconnect_timeout(g_ggpo, 10000); // loading screens may not Present (no idle)
 	g_netMode = g_extra = true; // a rollback must restore the fighters' tail too
 	g_netStatus = host ? "hosting, waiting for P2..." : "joining, connecting...";
-	static constexpr const char* kDelaySources[] = {"SFXT_DELAY", "room", "auto", "no ping"};
+	static constexpr const char* kDelaySources[] = {"SFXT_DELAY", "auto", "no ping"};
 	Log("netplay: %s, local port %d, remote %s:%d, delay %d (%s, ping %d ms)", host ? "host P1" : "join P2", g_localPort, g_remoteIp,
 	    g_remotePort, g_netDelay, kDelaySources[static_cast<int>(d.source)], g_lastPing);
 }

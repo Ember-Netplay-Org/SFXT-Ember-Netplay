@@ -348,7 +348,7 @@ DWORD __fastcall SoundPlayHook(void* actor, void* /*edx*/, int category, int a, 
 			LogSoundPlay("dropped", args, 0);
 			return 0;
 		}
-		const bool netplay = SoundNetplayOpen();
+		const bool netplay = NetplayBattle();
 		if (netplay)
 			if (const DWORD again = PlayingOutsideCall(args)) {
 				LogSoundPlay("kept", args, again);
@@ -400,7 +400,7 @@ int __fastcall SoundSetCallbackHook(void* actor, void* /*edx*/, DWORD handle, Ga
 	if (!net::IsStubHandle(handle)) {
 		// F-snd-5: a real voice in a netplay battle with the chain would run 0x8AB680 in the tick, inside the sim, on
 		// this machine's audio timing. Not seen so far; logged once (whatever SFXT_SOUND_LOG) to learn whether it happens.
-		if (callback.fn && callback.fn == g_sounds.SwapFrom() && SoundNetplayOpen())
+		if (callback.fn && callback.fn == g_sounds.SwapFrom() && NetplayBattle())
 			if (static bool logged; !logged) {
 				logged = true;
 				Log("sound: real voice chain in netplay: actor %p handle %08lx object %08lx (%s)", actor, handle,

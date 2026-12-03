@@ -5,7 +5,7 @@
 #
 # -EmberRoot (or SFXT_EMBER_ROOT) names the Ember library checkout (the maintainer's, branch sfxt/lib): the project adds its
 # cmake/ember-library, and its vcpkg-overlays give the packages the GGPO patched for Ember and the triplet with the
-# wide file names the library's log sinks open. No Rust bridge is built.
+# wide file names the library's log sinks open.
 #
 # Windows: Visual Studio 2022 or newer with the C++ workload (CMake and Ninja come with it), vcpkg. The build tree is out\
 # unless -BuildDir says otherwise; -VcpkgCache keeps vcpkg's binary cache, buildtrees and downloads on another drive

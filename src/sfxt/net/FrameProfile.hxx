@@ -32,7 +32,6 @@ enum class FramePart : uint8_t {
 	GgpoIdle,  // ggpo_idle: GGPO's socket poll, sends and timers
 	GgpoInput, // add_local_input, synchronize_input, advance_frame
 	Sound,     // the sound sync after a frame
-	Link,      // EmberNet (xlive's room lines and members) and the bridge's stdin
 	Log,       // the sidecar's Log on the game thread
 	Dump,      // state dumps (SFXT_STATE_DUMP)
 	// between two updates
@@ -44,8 +43,8 @@ enum class FramePart : uint8_t {
 constexpr size_t kFrameParts = static_cast<size_t>(FramePart::Count);
 
 inline const char* FramePartName(FramePart part) {
-	static constexpr const char* kNames[kFrameParts] = {"sim",  "resim", "save", "load",    "ggpo-idle", "ggpo-input", "sound",
-	                                                    "link", "log",   "dump", "overlay", "present",   "limiter"};
+	static constexpr const char* kNames[kFrameParts] = {"sim", "resim", "save",    "load",    "ggpo-idle", "ggpo-input",
+	                                                    "sound", "log", "dump", "overlay", "present", "limiter"};
 	return kNames[static_cast<size_t>(part)];
 }
 
@@ -239,7 +238,7 @@ public:
 		add("profile: battle %d frames %d (%d rolled back, %d frames replayed): update mean %.2f max %.1f ms, over 16.7 ms %d, over 33.3 ms %d, frame mean %.2f max %.1f ms, late over 20 ms %d, over 25 ms %d; per frame:",
 		    battle_, frames_, rolled_, replayed_, updateSum_ / n, updateMax_, over16_, over33_, frameSum_ / n, frameMax_, late20_, late25_);
 		for (FramePart p : {FramePart::Sim, FramePart::Resim, FramePart::Save, FramePart::Load, FramePart::GgpoIdle, FramePart::GgpoInput,
-		                    FramePart::Sound, FramePart::Link, FramePart::Log, FramePart::Dump})
+		                    FramePart::Sound, FramePart::Log, FramePart::Dump})
 			add(" %s %.2f", FramePartName(p), mean(p));
 		add("; between:");
 		for (FramePart p : {FramePart::Overlay, FramePart::Present, FramePart::Limiter}) add(" %s %.2f", FramePartName(p), mean(p));
