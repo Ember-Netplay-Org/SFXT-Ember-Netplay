@@ -5,4 +5,5 @@
 target_sources(sfxt_game PRIVATE
     "${SFXT_GAME_DIR}/battle/EffectState.cxx"
     "${SFXT_GAME_DIR}/battle/VfxReclaim.cxx"
+    "${SFXT_GAME_DIR}/battle/VfxSlots.cxx"
     "${SFXT_GAME_DIR}/battle/BattleEffects.cxx")

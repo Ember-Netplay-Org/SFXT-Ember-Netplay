@@ -143,10 +143,12 @@ void GameBattle::Unbind() {
 	              counts_.saves, counts_.loads, counts_.frames, counts_.ownersGone, counts_.liveWordsKept, counts_.seedsMoved,
 	              patches.cameraPatched ? "on" : "off", patches.itemsZeroed, patches.saveHeld ? "held" : "not held",
 	              patches.seedWritten ? "written" : "not written");
-	netplay::Logf(log_, "effects: saves %u restores %u over-budget %u corrupt %u peak %zu KiB held %zu reclaim-overflow %u kills repeated %u%s",
+	netplay::Logf(log_,
+	              "effects: saves %u restores %u over-budget %u corrupt %u peak %zu KiB held %zu reclaim-overflow %u kills repeated %u "
+	              "stage effects %u slots unknown %u",
 	              effects.pools.saves, effects.pools.restores, effects.pools.overBudget, effects.pools.corrupt,
 	              effects.pools.peakPayload / 1024, effects.held, effects.reclaimOverflows, effects.killsRepeated,
-	              effects.guardTripped ? " (stage effect guard tripped)" : "");
+	              effects.stageEffects, effects.slotsUnknown);
 	extras_.Unbind();
 	flow_.Unbind();
 	system_ = nullptr;
@@ -225,7 +227,7 @@ bool GameBattle::Save(int slotIndex, int frame) {
 	slot->stream = Step(S::Stream, [&] { return sim_.Stream(); });
 	Step(S::Sound, [&] { modules_.sound.Save(slotIndex); });
 	Step(S::Hud, [&] { modules_.hud.Save(slotIndex); });
-	NoteEffects(Step(S::Effects, [&] { return modules_.effects.Save(static_cast<std::uint32_t>(frame)); }));
+	NoteEffects(Step(S::Effects, [&] { return modules_.effects.Save(static_cast<std::uint32_t>(frame), s); }));
 	slot->frame = held_ = frame;
 	slot->saved = true;
 	result_.Saved(frame, ReadTeamResults(extras_.TimeState()));
@@ -303,8 +305,10 @@ void GameBattle::AfterFrame() {
 		modules_.sound.Sync(BattleSound::kAllConfirmed);
 		modules_.hud.AfterFrame();
 	});
-	if (modules_.effects.TakeGuardTrip())
-		netplay::Logf(log_, "effects: a stage effect was made or freed inside a frame at %d: pools off for the battle", held_);
+	while (const std::optional<game::StageEffect> stage = modules_.effects.TakeStageEffect())
+		netplay::Logf(log_, "effects: a stage effect was %s in the %s update of frame %u: the pools' earlier frames forgotten",
+		              stage->change == game::StageEffectChange::Made ? "made" : "freed", stage->replaying ? "replayed" : "live",
+		              stage->frame);
 	const std::span<const ClassGap> gaps = hash_.Gaps();
 	for (; counts_.hashGapsLogged < gaps.size(); ++counts_.hashGapsLogged) {
 		const ClassGap& gap = gaps[counts_.hashGapsLogged];

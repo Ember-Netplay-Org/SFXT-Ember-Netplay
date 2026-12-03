@@ -17,6 +17,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <variant>
@@ -25,6 +26,7 @@
 #include "game/HookSet.hxx"
 #include "game/battle/EffectState.hxx"
 #include "game/battle/VfxReclaim.hxx"
+#include "game/battle/VfxSlots.hxx"
 
 namespace sfxt::game {
 
@@ -32,13 +34,23 @@ namespace sfxt::game {
 enum class EffectsOff { NotInstalled, WrongVftable, PoolsNotMade, PoolLayout, FreeStackCorrupt };
 const char* Describe(EffectsOff why);
 
+// A stage (DecorFx) effect made (Lua Effect.Create) or freed (DecorFx_EcbDeleter) inside a frame a load can reach behind:
+// which, in which update (the frame its saved state starts from), and whether that update replayed.
+enum class StageEffectChange : std::uint8_t { Made, Freed };
+struct StageEffect {
+	StageEffectChange change;
+	std::uint32_t frame;
+	bool replaying;
+};
+
 // What a battle's effects did, for its end line.
 struct EffectsReport {
 	EffectStateStats pools;        // zero without pools
 	std::size_t held = 0;          // deaths the reclaim still holds
 	std::uint32_t reclaimOverflows = 0;
 	std::uint32_t killsRepeated = 0;  // reclaims a restore undid whose kill the replay made again (VfxReclaim)
-	bool guardTripped = false;     // a stage effect was made or freed inside a frame: pools off for the battle
+	std::uint32_t slotsUnknown = 0;   // container free-slot stacks a restore could not put back (VfxSlots)
+	std::uint32_t stageEffects = 0; // stage effects made or freed inside frames: each forgot the pools' saved frames
 };
 
 class BattleEffects {
@@ -72,26 +84,31 @@ public:
 		BattleEffects& effects_;
 	};
 
-	// The frame's pools (under the manager's locks), and the frame's pools back followed by the reclaim forgetting the
-	// deaths the restore undid (that runs with or without pools: the containers' own restore revived the objects).
-	SaveResult Save(std::uint32_t frame);
+	// The frame's pools (under the manager's locks) and the containers' free slots (VfxSlots); the frame's pools and
+	// free slots back, and the reclaim forgetting the deaths the restore undid (that runs with or without pools: the
+	// containers' own restore revived the objects).
+	SaveResult Save(std::uint32_t frame, const BattleSystem& s);
 	RestoreResult Restore(std::uint32_t frame);
 
-	// Once per trip: a stage effect was made or freed inside a frame since the last call.
-	bool TakeGuardTrip();
+	// The stage effects made or freed inside frames since the last call, oldest first, one per call (the first
+	// kStageEffectsReported of a battle; EndBattle counts them all).
+	std::optional<StageEffect> TakeStageEffect();
+	static constexpr std::size_t kStageEffectsReported = 8;
 	// Diagnostics (the lab): the reclaims the game made through the getter so far, the deaths held now, and the
 	// container reclaims run outside a simulated frame and the dead objects the getter reported there (unheld).
+	// Of the reclaims inside frames, those a job worker ran (not the game thread).
 	struct Trace {
-		std::uint32_t reclaims = 0, reclaimsOutsideFrames = 0, deadOutsideReclaims = 0;
+		std::uint32_t reclaims = 0, reclaimsOutsideFrames = 0, deadOutsideReclaims = 0, reclaimsOffThread = 0;
 		bool operator==(const Trace&) const = default;
 	};
-	Trace Traced() const { return {reclaim_.Reclaims(), reclaimsOutside_, deadOutside_}; }
-	std::size_t Held() const { return reclaim_.Held(); }
+	Trace Traced() const;
+	std::size_t Held() const;
 	// Where the getter's "dead" answers outside a reclaim came from (the lab's hunt for a reclaim path the hold misses):
 	// each distinct return address once, and whether the call came inside a simulated update.
 	struct DeadCaller {
 		std::uintptr_t returnAddress = 0;
 		bool inUpdate = false;
+		bool gameThread = false;
 	};
 	static constexpr std::size_t kDeadCallers = 8;
 	std::span<const DeadCaller> DeadCallers() const { return {deadCallers_.data(), deadCallerCount_}; }
@@ -101,19 +118,27 @@ private:
 	static int __fastcall ReclaimShim(void* container, void* edx);
 	static int __fastcall AliveShim(void* actor, void* edx);
 	static int __fastcall ActorUpdateShim(void* actor, void* edx, float dt);
-	friend void __cdecl NoteStageEffect();
-	void OnStageEffect();
+	friend void __cdecl NoteStageEffectMade();
+	friend void __cdecl NoteStageEffectFreed();
+	void OnStageEffect(StageEffectChange change);
 
 	std::optional<EffectBuild> build_;     // set by InstallInto
 	GameMemory memory_;                    // the address space the pools were opened in
 	std::optional<EffectState> pools_;
 	VfxReclaim reclaim_;
+	VfxSlots slots_;
+	std::uint32_t slotsUnknown_ = 0;
 	bool updating_ = false;                // inside an UpdateScope
 	bool rewindable_ = false;              // and a load may still put the battle back before it
 	bool replaying_ = false;               // and the frame replays
-	bool reclaiming_ = false;              // inside the containers' reclaim, inside a frame
-	bool guardTripped_ = false, guardUnreported_ = false;
-	std::uint32_t reclaimsOutside_ = 0, deadOutside_ = 0;
+	std::array<StageEffect, kStageEffectsReported> stageEffects_{};
+	std::uint32_t stageEffectCount_ = 0, stageEffectsTaken_ = 0;
+	std::uint32_t frame_ = 0;              // the frame the current update starts from
+	// The containers' reclaims run on the job manager's workers, several at once (VfxReclaim.hxx): every member below and
+	// reclaim_ are under lock_; which container a thread is reclaiming is the thread's own (BattleEffects.cxx).
+	mutable std::mutex lock_;
+	unsigned long gameThread_ = 0;         // the thread that opened the current UpdateScope
+	std::uint32_t reclaimsOutside_ = 0, deadOutside_ = 0, reclaimsOffThread_ = 0;
 	std::array<DeadCaller, kDeadCallers> deadCallers_{};
 	std::size_t deadCallerCount_ = 0;
 	void NoteDeadCaller(std::uintptr_t returnAddress);
