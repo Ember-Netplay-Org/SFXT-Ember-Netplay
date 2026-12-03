@@ -2,6 +2,8 @@
 #include "ember/RoomBattle.hxx"
 #include "ember/RoomBattleInstall.hxx"
 
+#include "ember/DevRoom.hxx"
+
 #include "ember/RoomLaunch.hxx"
 #include "game/MenuFlow.hxx"
 #include "game/VersusLaunch.hxx"
@@ -153,6 +155,7 @@ void RoomBattle::OnSessionSynced() {
 	facade::ReportGgpoTransport(plan.remote.host.c_str(), plan.remote.port);
 	// The room's match session holds the local port until GGPO takes it.
 	facade::ReleaseRuntimePortToGgpo();
+	RouteThroughDevProxy(plan);
 	std::string why;
 	if (!netplay_->StartSession(plan, &why)) {
 		facade::PushAlert(sf4e::loc::T("runtime.authorized_connection_unavailable"));

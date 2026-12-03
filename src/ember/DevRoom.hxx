@@ -14,10 +14,22 @@
 //
 // Every step logs one "dev room:" line; a step that does not happen in time logs why and the copy stays where it is.
 // Off unless SFXT_DEV_ROOM is set. Game thread (Ember's tick).
+//
+// SFXT_DEV_GGPO_PROXY=<file> moves a room match's GGPO socket beside the room's ports, so a user-space proxy
+// (tools/udp_impair.py) can sit between this copy's GGPO and its helper, which carries the datagrams to the other copy:
+// GGPO binds the room's port + 2000 and sends to the room's port + 2001, and the file gets one line
+//   <room port> <helper port> <GGPO port> <GGPO's remote>
+// for `udp_impair.py --b-listen <room port> --a-target 127.0.0.1:<helper port> --b-target 127.0.0.1:<GGPO port>
+// --a-listen <GGPO's remote>`: the helper still hears this copy on the room's port and GGPO the other on its remote.
+
+#include "battle/NetplayBattle.hxx"
 
 namespace sfxte {
 
 // Every Ember tick once the runtime runs (EmberHost).
 void TickDevRoom();
+
+// The session's plan, moved for SFXT_DEV_GGPO_PROXY when it is set (RoomBattle, before the session starts).
+void RouteThroughDevProxy(sfxt::battle::SessionPlan& plan);
 
 } // namespace sfxte
