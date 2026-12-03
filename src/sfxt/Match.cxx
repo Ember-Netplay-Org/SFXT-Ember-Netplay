@@ -28,6 +28,7 @@
 #include <cstring>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <detours/detours.h>
@@ -35,7 +36,6 @@
 #include "FastBoot.hxx"
 #include "Guests.hxx"
 #include "Instance.hxx"
-#include "MenuNotices.hxx"
 #include "MenuPad.hxx"
 #include "Sfxt.hxx"
 
@@ -576,12 +576,12 @@ SceneMgrCtorFn g_sceneMgrCtor;
 SceneMgrDtorFn g_sceneMgrDtor;
 void* g_sceneMgr;
 
-// The game's notices (MenuNotices.hxx, NOTICES.md): every dialog DialogOpen opens, and whether the main menu takes
-// input (its notice chain ended in OnlineBuild::mainMenuReady since the main menu's SceneMgr was built; its dtor
-// clears it). DialogOpen and mainMenuReady may run on another thread than the pad update, so the notices are behind
-// a lock and the flag is atomic.
+// The game's notices (NOTICES.md): the id of every dialog DialogOpen opens since the last main menu line, and whether
+// the main menu takes input (its notice chain ended in OnlineBuild::mainMenuReady since the main menu's SceneMgr was
+// built; its dtor clears it). DialogOpen and mainMenuReady may run on another thread than the pad update, so the ids
+// are behind a lock and the flag is atomic.
 std::mutex g_noticeLock;
-notices::Answerer g_notices;
+std::string g_dialogsSeen;
 std::atomic<bool> g_mainMenuTakesInput{false};
 
 void* __stdcall SceneMgrCtorHook(void* self, void* a2) {
@@ -642,7 +642,8 @@ uint32_t __fastcall DialogOpenHook(void* self, void* edx, uintptr_t type, const 
 	const uint32_t handle = g_dialogOpen(self, edx, type, id, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12);
 	if (id) {
 		std::lock_guard<std::mutex> hold(g_noticeLock);
-		g_notices.Opened(Code(id), static_cast<uint32_t>(type), handle);
+		if (!g_dialogsSeen.empty()) g_dialogsSeen += ", ";
+		g_dialogsSeen += Code(id);
 	}
 	return handle;
 }
@@ -653,7 +654,8 @@ void __cdecl MainMenuTakesInput() {
 	std::string seen;
 	{
 		std::lock_guard<std::mutex> hold(g_noticeLock);
-		seen = g_notices.TakeSeen();
+		seen = g_dialogsSeen.empty() ? "none" : std::move(g_dialogsSeen);
+		g_dialogsSeen.clear();
 	}
 	Log("menu: the main menu takes input, %.1f s after the start (dialogs since the last main menu: %s)", SecondsSinceStart(), seen.c_str());
 }
