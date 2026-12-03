@@ -127,3 +127,48 @@ All runs on the laptop, Community exe (`fix12` v1.2), one copy, `~/sf4/bin/sfxt-
 - **Finding: stage effects mid-fight.** Every battle on Training Stage (UWZ/0) trips the guard right after FIGHT
   (frames 889, 947, 956: within the first 70 fight frames): a stage script makes or frees a DecorFx effect inside the
   rollback window, so the pool snapshot is off for those battles. Open (part D): DecorFx actors are in no memento.
+
+### 2026-12-03, e0152b8d..379fc8ea: the synctest at N = 1 (Windows desktop from here: `laptop-setup\windows\sfxt-lab-run.ps1`)
+
+From here the synctest ladder runs on the Windows desktop (native Windows, Community Fix v1.1 exe at `D:\sfxt-test\lab`,
+logs `D:\sfxt-test\lab\runs`), pictures on the laptop. Each line says which machine.
+
+- **Desktop, x1-n1 #1: crash in the lab.** The first save's X1 census walked a Vfx container's list with the head read
+  from +4 (`a list did not walk`, then an access violation in VfxCensus.cxx). Container slot 14 (S 0x87B720) reads
+  the list as {head, size}. Fixed (e0152b8d). The crash also showed a Windows error box: a lab process now turns
+  the system's error boxes off and ends itself (exit C0DE0C4A) on an access violation in its own module;
+  `SFXT_LAB_CRASH=300` proves it (exit C0DE0C4A, no WerFault, no box). Not seen on the laptop: no census had run there.
+- **Desktop, x1-n1 #2/#3: the scene request's layout.** The first load (frame 888, the first fight frame) was refused
+  ("heap string"), then a text compare crashed reading "leSt" of "RoundStart" as a pointer. The `flow: request` lines
+  read the layout off the game: MSVC 2010's std::string (text +0, size +0x10, capacity +0x14, allocator +0x18);
+  requests "RoundStart" (frame 723), "Ready" (738), "Fight" (888). Fixed (b46e9f3b).
+- **Desktop, x1-n1 #4: the vectors' allocator words.** RestoreMismatch at 888, depth 1, in all 16 projectiles, bytes
+  +0x208 only (the allocator padding of an empty std::vector, which no record writes). Whole vectors masked
+  (379fc8ea).
+- **Desktop, x1-n1 #5: the Vfx container's padding.** A replay at frame 927 "differed" in Vfx::Impl::Container #3
+  +0xC: the record (S 0x87B640) copies the arena to a 16-aligned address inside the entry, +0x10; +0x8..+0x10 is
+  padding no record writes. Masked.
+- **Desktop and stage: the stage effect guard.** On Training Stage (UWZ/0) the guard trips right after FIGHT on Windows
+  too (frame 911), so the pools are off and the effects are re-ticked by every replay. The synctest runs from here use
+  ELV/0 (no trip: 62 pool restores, 0 errors in 62 fight frames).
+- **OPEN (the next step): a listed Vfx object leaves its container outside the reclaim the hold covers.** Desktop,
+  x1-n1 #6..#9 (UWZ and ELV, N = 1, bot supers seed 3): a replay at frames 928..956 (it moves from run to run: see
+  below) differs in Vfx::Impl::Container #3's arena +0x12..+0x17 (the first object slice: zero after the first play's
+  kill, `2c 00 11 00 02` in the replay). The trace: in the live update the containers' live lists lose one object
+  (`vfx 2` -> `vfx 1`), VfxReclaim notes no reclaim (`0 reclaimed through the hold`), and the alive getter answered
+  "dead" once **outside** the VfxDelete reclaim (`1 dead objects answered outside a reclaim`). The replay of that update
+  after a restore does not remove it again (the object is off the list, so nothing processes it), so its arena slice
+  keeps the restored bytes. Ruled out: the pending vector (+0x86C, slot 17 S 0x87D590: empty at every save), slot 13
+  (no unlink), slots 15/18 (no unlink), the hook placement (the object's class is Vfx::Impl::Actor, whose slot 15 is
+  hooked; VfxDelete calls slot 14 virtually). Next: find the getter's other caller that unlinks (an xref scan of
+  `call [reg+3Ch]` near list unlinks in 0x86E000..0x880000, or a one-shot return-address log in AliveShim when it
+  answers dead outside a reclaim: the lab has the hook), then either hold that path too (VfxReclaim) or let the replay
+  repeat its kill (VfxReclaim's owed kills, 9fce7a03: built for the reclaim path, never triggered yet: `kills repeated 0`).
+- **The mismatch frame moves between runs of the same seed** (928, 929, 931, 950, 951, 956 across builds and stages;
+  the same build and stage twice: 950 and 951). Same bot, same seed, same first fight frame (888): something in the
+  battle is not a function of the inputs across processes (an effect lifetime in real time, a pool's free order, or the
+  object census itself). The synctest compares within one process and is unaffected; the two-copy rung (R3) is not.
+  To measure: two reference runs (N = 0) with SFXT_LAB_VFX and the hash per frame, diffed.
+- **Measured so far (desktop, N = 1, up to 67 fight frames):** frame median 0.70 ms, save median 0.065 ms, load median
+  0.105..0.167 ms (p99 0.25), X1 clean: `stamped-after 0`, `dangling 0` on every save and restore, the clock +1 per
+  running update, round restarts `clock N -> 1` with the previous key still held by the rings for that update (X3).
