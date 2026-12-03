@@ -1,7 +1,7 @@
 # Configures, builds and tests SFxT Ember (x86): the launcher, the command-line patch tool, Ember's xlive.dll and the
 # tests, on the Ember library.
 #   scripts\build.ps1 -EmberRoot <library checkout> [-Vcpkg <vcpkg root>] [-BuildDir <folder>] [-Config RelWithDebInfo|Debug|Release]
-#       [-Target <cmake target>...] [-VersionSuffix -nightly.<date>.<commit>] [-Clean] [-SkipTests] [-NoCompilerCache]
+#       [-Target <cmake target>...] [-VersionSuffix -nightly.<date>.<commit>] [-Clean] [-SkipTests] [-KeepGoing] [-NoCompilerCache]
 #
 # -EmberRoot (or SFXT_EMBER_ROOT) names the Ember library checkout (the maintainer's, branch sfxt/lib): the project adds its
 # cmake/ember-library, and its vcpkg-overlays give the packages the GGPO patched for Ember and the triplet with the
@@ -29,6 +29,7 @@ param(
     [string[]]$Target = @(),                   # CMake targets; all of them when empty
     [switch]$Clean,
     [switch]$SkipTests,
+    [switch]$KeepGoing,                        # report every failed compile, not the first
     [switch]$NoCompilerCache,                  # compiles go through ccache (Windows) or sccache (Linux) unless this is given
     [string]$TestEmulator = $env:SFXT_TEST_EMULATOR   # Linux only: the program that runs a Windows test (Wine)
 )
@@ -181,7 +182,7 @@ if ($IsWindows) {
 if ($LASTEXITCODE) { throw "configure failed ($LASTEXITCODE)" }
 
 Write-Host "== build $(if ($Target) { $Target -join ' ' } else { '(all targets)' })"
-& $cmake --build $BuildDir $(if ($Target) { '--target'; $Target })
+& $cmake --build $BuildDir $(if ($Target) { '--target'; $Target }) $(if ($KeepGoing) { '--'; '-k'; '0' })
 if ($LASTEXITCODE) { throw "build failed ($LASTEXITCODE)" }
 if (!$SkipTests) {
     Write-Host '== tests'
