@@ -2,23 +2,25 @@
 """The cross-process determinism check (docs/design/EMBER_DETERMINISM.md section 4): runs reference pairs of the same lab
 battle and fails on any Peers-scope or simulation difference between the two runs of a pair (tools/refdiff.py).
 
-Each run is one reference run (synctest depth 0, the frame record on, MATCHES=n battles in one process) started by a
-rig's run script, as instance 1 or 2 of its machine (two copies per machine at once):
+Each run is one reference run (synctest depth 0, the frame record on, one match) started by a rig's run script, as
+instance 1 or 2 of its machine (two copies per machine at once):
   desktop  laptop-setup\\windows\\sfxt-det-run.ps1 run <name> <seconds> INSTANCE=i PICKS=... STAGE=...
   laptop   ~/sf4/bin/sfxt-det-run.sh run <name> <seconds> INSTANCE=i PICKS=... STAGE=... over ssh (fetched with scp)
 The two runs of a pair start at the same time:
   same    two desktop copies                     cross   a desktop copy and a laptop (Proton) copy
   laptop  two laptop copies (the later window has the focus, the other not: each run's focus.txt says which)
   menu    two desktop copies, the second walking another menu (PRE=...) before the Versus
-Pairs whose machine slots are free run at the same time. Besides battle against battle, every pair compares the first
-run's second battle with the second run's first (a battle after a whole other battle in the process: `rematch`).
+Pairs whose machine slots are free run at the same time; --repeat N plays each pair N times (N matches per set).
+
+One match per run: a rematch is not a new lab battle (the game keeps its System, so the lab's record runs on through it),
+and the run script's confirm presses on the result screen and the winner's outro land on different frames in two
+processes (they are timed by the clock), so a record's frames after its first result do not line up with the other's.
 
 Every run's log must show the forced match really applied: `match: forcing picks <PICKS>, stage <STAGE>` and, for
-the first battle, `match: request filled without the select screens` (a battle reached through the select screens plays
-the menu's own picks; a rematch keeps the first battle's). A run that fails it, or does not reach all its results, makes
-its pair INCOMPLETE.
+the battle, `match: request filled without the select screens` (a battle reached through the select screens plays the
+menu's own picks). A run that fails it, or does not reach its result, makes its pair INCOMPLETE.
 
-Usage: determinism-check.py --out DIR [--sets a,b] [--pairs same,cross,laptop,menu] [--matches N] [--seconds S]
+Usage: determinism-check.py --out DIR [--sets a,b] [--pairs same,cross,laptop,menu] [--repeat N] [--seconds S]
 Exit: 0 every comparison equal; 1 one differs; 3 a run failed (not comparable); 2 bad usage.
 """
 import argparse
@@ -93,7 +95,7 @@ def run(machine, name, seconds, switches, out):
     return done, folder, log_text
 
 
-def forced_problems(log_text, picks, stage, matches):
+def forced_problems(log_text, picks, stage):
     """Why a run's battles may not be the forced match (empty: they are)."""
     problems = []
     forced = re.findall(r"^match: forcing picks (\S+), stage (\S+?)(?:, all human)?$", log_text, re.M)
@@ -101,9 +103,8 @@ def forced_problems(log_text, picks, stage, matches):
         problems.append(f"the log forces {forced or 'nothing'}, not {picks} on {stage}")
     if not re.search(r"^match: request filled without the select screens", log_text, re.M):
         problems.append("no battle took the forced request (the select screens' picks were played)")
-    finals = len(re.findall(r"^game: result final", log_text, re.M))
-    if finals < matches:
-        problems.append(f"{finals} of {matches} results")
+    if not re.search(r"^game: result final", log_text, re.M):
+        problems.append("no result")
     return problems
 
 
@@ -117,7 +118,7 @@ def refdiff(a, b, out, label):
 def pair(kind, set_name, rep, args, slots, out, stamp, rows, lock):
     picks, stage = SETS[set_name]
     machine_a, machine_b, extra_b = PAIRS[kind]
-    base = [f"PICKS={picks}", f"STAGE={stage}", f"MATCHES={args.matches}"] + args.switch
+    base = [f"PICKS={picks}", f"STAGE={stage}"] + args.switch
     names = (f"chk-{stamp}-{set_name}-{kind}{rep}-a", f"chk-{stamp}-{set_name}-{kind}{rep}-b")
     machines = [machine_a, machine_b]
     instances = slots.take(machines)
@@ -133,21 +134,15 @@ def pair(kind, set_name, rep, args, slots, out, stamp, rows, lock):
     finally:
         slots.give(machines, instances)
     (done_a, folder_a, log_a), (done_b, folder_b, log_b) = results
-    problems = [f"{n}: {p}" for n, log in zip(names, (log_a, log_b)) for p in forced_problems(log, picks, stage, args.matches)]
-    comparisons = [("battles", folder_a, folder_b)]
-    if args.matches >= 2:
-        comparisons.append(("rematch", folder_a / "frames-2.txt", folder_b / "frames-1.txt"))
-    codes = []
-    for what, a, b in comparisons:
-        code, verdict = refdiff(a, b, out, f"{set_name}-{kind}{rep}-{what}")
-        if problems:
-            code = max(code, 3) if code == 0 else code
-            verdict += " (" + "; ".join(problems) + ")"
-        codes.append(code)
-        with lock:
-            rows.append(f"| {set_name} | {kind} | {what} | {names[0]} ({machine_a}) / {names[1]} ({machine_b}) | {verdict} |")
-            print(rows[-1], flush=True)
-    return codes
+    problems = [f"{n}: {p}" for n, log in zip(names, (log_a, log_b)) for p in forced_problems(log, picks, stage)]
+    code, verdict = refdiff(folder_a, folder_b, out, f"{set_name}-{kind}{rep}")
+    if problems:
+        code = 3 if code == 0 else code
+        verdict += " (" + "; ".join(problems) + ")"
+    with lock:
+        rows.append(f"| {set_name} | {kind} | {names[0]} ({machine_a}) / {names[1]} ({machine_b}) | {verdict} |")
+        print(rows[-1], flush=True)
+    return [code]
 
 
 def main(argv):
@@ -156,8 +151,7 @@ def main(argv):
     ap.add_argument("--sets", default=",".join(SETS))
     ap.add_argument("--pairs", default="same,cross")
     ap.add_argument("--repeat", type=int, default=1)
-    ap.add_argument("--matches", type=int, default=5)
-    ap.add_argument("--seconds", type=int, default=1800)
+    ap.add_argument("--seconds", type=int, default=900)
     ap.add_argument("--switch", action="append", default=[], help="an extra VAR=value for every run")
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
@@ -172,8 +166,8 @@ def main(argv):
             print(f"pair {kind}: {a} and {b} {' '.join(extra)}")
         return 0
     sets, kinds = args.sets.split(","), args.pairs.split(",")
-    if not args.out or any(s not in SETS for s in sets) or any(k not in PAIRS for k in kinds) or args.matches < 1:
-        print("determinism-check.py: --out DIR, --sets and --pairs from --list, --matches >= 1", file=sys.stderr)
+    if not args.out or any(s not in SETS for s in sets) or any(k not in PAIRS for k in kinds):
+        print("determinism-check.py: --out DIR, --sets and --pairs from --list", file=sys.stderr)
         return 2
     out = pathlib.Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -182,7 +176,7 @@ def main(argv):
     if args.dry_run:
         for k, s, r in jobs:
             print(f"would run {k} {s} #{r}: {PAIRS[k][0]} and {PAIRS[k][1]}, PICKS={SETS[s][0]} STAGE={SETS[s][1]} "
-                  f"MATCHES={args.matches} {' '.join(PAIRS[k][2] + args.switch)}")
+                  f"{' '.join(PAIRS[k][2] + args.switch)}")
         return 0
     slots, rows, lock, codes = Slots(), [], threading.Lock(), []
     threads = [threading.Thread(target=lambda j=j: codes.extend(pair(*j, args, slots, out, stamp, rows, lock))) for j in jobs]
@@ -191,7 +185,7 @@ def main(argv):
     for t in threads:
         t.join()
     worst = max(codes, key=lambda c: {0: 0, 3: 1}.get(c, 2), default=3)  # a difference outranks a failed run
-    print("| Set | Pair | Compared | Runs | Verdict |\n|---|---|---|---|---|\n" + "\n".join(rows))
+    print("| Set | Pair | Runs | Verdict |\n|---|---|---|---|\n" + "\n".join(rows))
     print("DETERMINISM CHECK " + {0: "PASS", 1: "FAIL (a pair differs)", 3: "INCOMPLETE (a run failed)"}.get(worst, str(worst)))
     return worst
 
