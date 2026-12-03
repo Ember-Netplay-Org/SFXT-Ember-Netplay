@@ -5,6 +5,8 @@
 //                                                             between the builds or is relocated
 //   VTABLE(group, field, steam VA, community VA, "RTTI name") a primary vftable, named by its RTTI type descriptor
 //   DATA(group, field, steam VA, community VA)                a global in the image's data section
+//   OFFSET(group, field, steam, community)                    a field offset inside an engine object, read in the
+//                                                             disassembly; no exe can check it (0: not verified there)
 //
 // VAs are at the preferred base 0x400000. 0 = absent in that build. Sources are cited per group; where the design
 // document and the exe disagree the exe wins and the group says so.
@@ -83,6 +85,25 @@ CODE(sound, stopCategories, 0x49B690, 0x49BE30, "55 8B EC 6A FF 68 ?? ?? ?? ?? 6
 CODE(sound, actorDtor, 0x49B0C0, 0x49B7D0, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 51 56 A1 ?? ?? ?? ??")
 DATA(sound, cueSheets, 0x11D1058, 0x11CAE58)
 
+// The stub callbacks and the voice chain: OnlineBuild's sound and voice columns (src/sfxt/OnlineBuild.cxx, BETA13, the
+// Community Fix v1.1 database), moved here from the sound module's own table (package B4). Community only: Steam has
+// none of them, which keeps its voices out of the simulation (BattleSound::Voices). The callbacks: the member binder's
+// invoke (what a SetCallback functor carries), the voice chain callback and the voice's own Pan/PDR_EFX tail it is cut
+// to, and the two effect Pans. The chain: the voice event (stdcall component, event, flag), a component's owner, the
+// owner's partner, and the shared_ptr release the chain's parts end with.
+CODE(soundCallbacks, binderInvoke, 0x0, 0x4987B0, "55 8B EC 8B 4D 10 8B 45 08 8B 10 51 8B 4D 0C 51 8B 48 04 03 48 08 FF D2")
+CODE(soundCallbacks, voiceChain, 0x0, 0x8AB680, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 20 53")
+CODE(soundCallbacks, voice, 0x0, 0x8AA010, "55 8B EC 83 E4 F0 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 38 53")
+CODE(soundCallbacks, effect, 0x0, 0xBA6B30, "55 8B EC 8B 45 0C 8B 55 08 50 52 E8 ?? ?? ?? ?? B8 01 00 00 00 5D C2 08")
+CODE(soundCallbacks, effectTracked, 0x0, 0xBA6B50, "55 8B EC 83 E4 F0 83 EC 1C 56 8D 44 24 10 50 8B F1 E8 ?? ?? ?? ?? 85 C0")
+CODE(voiceChain, event, 0x0, 0x8AAFE0, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 20 53 56 57 A1")
+CODE(voiceChain, owner, 0x0, 0x8A9FF0, "55 8B EC 83 EC 08 56 C7 45 FC 00 00 00 00 E8 ?? ?? ?? ?? 8B C6 8B E5 5D")
+CODE(voiceChain, partner, 0x0, 0x47CEB0, "55 8B EC 83 EC 08 8B 06 8B 50 68 8B CE C7 45 FC 00 00 00 00 FF D2 50 57")
+CODE(voiceChain, sharedRelease, 0x0, 0x412D90, "56 8B 70 04 85 F6 74 2B 8D 4E 04 83 CA FF F0 0F C1 11 75 1F 8B 06 8B 50")
+// Where the CRI player keeps its start time in ms (BattleSoundGame.cxx SetStartMs: Community by disassembly, run on the
+// Complete PC Fix v1.2; Steam not ported, so a start time is never written there).
+OFFSET(criPlayer, startMs, 0x0, 0x48)
+
 // HUD cockpit: kBuilds.
 CODE(hud, change, 0xBB9440, 0xBB4820, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 30 53 56 57 A1")
 CODE(hud, refresh, 0xBB7230, 0xBB2610, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 30 53 56 57 A1")
@@ -95,6 +116,24 @@ CODE(hud, cancelEvents, 0xBB8110, 0xBB34F0, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ??
 CODE(patches, itemActorCtor, 0x85BD00, 0x856B20, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 53 56 57 A1 ?? ?? ??")
 CODE(patches, saveRequest, 0x8029E0, 0x7FD7E0, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 34 56")
 CODE(patches, suspendStateUpdate, 0x886F90, 0x881DC0, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 30 53")
+// MatchStart's fighter seeding (stdcall director): kBuilds matchSeed (the 41st address column of src/sfxt/System.cxx).
+CODE(patches, matchSeed, 0x8B8270, 0x8B3090, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 18 53 56 57 A1")
+
+// Effects under rollback (EMBER_EFFECTS_ROLLBACK.md 6.2, 8.c, 8.d, 8.g, 9.4), moved here from the effects module's own
+// EffectBuild table (package C5): the XG::Eva::EmEffect manager object and its vftable; the Vfx container and object
+// vftables whose slots 14 (reclaim, the "VfxDelete" task) and 15 (alive getter) VfxReclaim hooks, with the functions
+// those slots hold; XG::SFTK::Actor::vf1, the update every actor shares (slot 1 of the container's and both decor
+// vftables), which PresentationActors detours; Lua_Effect_Create and DecorFx_EcbDeleter, the only paths that make or
+// free a stage effect, which the DecorFx guard watches.
+DATA(effects, manager, 0x11D0158, 0x11C9F58)
+VTABLE(effects, managerVtable, 0xE4CA24, 0xE47884, ".?AVEmEffect@Eva@XG@@")
+VTABLE(effects, container, 0xE3A3EC, 0xE353BC, ".?AVContainer@Impl@Vfx@Battle@SFTK@XG@@")
+VTABLE(effects, actor, 0xE39F34, 0xE34F04, ".?AVActor@Impl@Vfx@Battle@SFTK@XG@@")
+CODE(effects, containerReclaim, 0x87B720, 0x876550, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 20 53")
+CODE(effects, actorAlive, 0x49BE40, 0x49C650, "8B 41 5C 8B 00 C3")
+CODE(effects, actorUpdate, 0x4779C0, 0x478150, "55 8B EC 53 56 57 8B D9 8B 7B 3C 2B 7B 38 33 F6 C1 FF 03 85 FF 74 1D 8B")
+CODE(effects, luaEffectCreate, 0xB562D0, 0xB51720, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 70 A1")
+CODE(effects, decorFxDeleter, 0xB55C70, 0xB510C0, "55 8B EC B8 01 00 00 00 84 05 ?? ?? ?? ?? 75 18 09 05 ?? ?? ?? ?? E8 ??")
 
 // Battle::ReplayIO singleton global and its vftable (idle assertion only): OnlineBuild (BATTLE_INPUT.md).
 DATA(replay, io, 0x11CD638, 0x11C7430)

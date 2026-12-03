@@ -39,8 +39,8 @@ void BattleSound::Bind(SoundGame& game) {
 	audit_ = std::make_unique<SoundAudit>(game, log_);
 }
 
-void BattleSound::InstallInto(HookSet& hooks, const BattleAddresses& addresses, const SoundExtraAddresses& extras, const void* image) {
-	owned_ = std::make_unique<GameSound>(hooks, *this, addresses, extras, image);
+void BattleSound::InstallInto(HookSet& hooks, const BattleAddresses& addresses, const void* image) {
+	owned_ = std::make_unique<GameSound>(hooks, *this, addresses, image);
 	Bind(*owned_);
 }
 

@@ -38,6 +38,15 @@ BYTE* SoundPlayer(const void* actor, std::uint32_t handle) {
 	return player && *reinterpret_cast<const WORD*>(player + kPlayerSerial) == (handle >> 16) ? player : nullptr;
 }
 
+// 0x8AA650 (cdecl(owner shared_ptr*), called only by the voice event 0x8AAFE0 and 0x8AAA00) answers `player type == 0` at
+// 0x8AA6B1 (`85 C0 / c7 45 fc ff ff ff ff / 8b 75 ec / 0f 94 c3`): only this machine's human got a character's first-attack
+// line and its partner lines, so the two machines of an online battle picked different ones. `shr eax, 1` (D1 E8) counts
+// type 1, the remote human, too. The pattern is the bytes from the `jz +5` before it to the `sete bl`, unique in the
+// Community exe (fix11 and the retail 1.4 have the same ones); the patch is the two bytes ten into it. A pattern, not an
+// address row: CodePatch finds it, and only on a build whose voices are in the simulation (the voice chain rows).
+constexpr std::uint8_t kVoiceHumanBytes[] = {0xD1, 0xE8};
+constexpr std::size_t kVoiceHumanOffset = 10;
+
 // The voice chain: a voice component's next event (+0x174, -1: none), and what event 3 asks of the partner: the vftable
 // slot 0xA0 / 4 answering, or its flags at +0x94 clear of 0x180.
 constexpr std::size_t kVoiceNextEvent = 0x174, kPartnerFlags = 0x94, kPartnerAnswers = 0xA0 / 4;
@@ -135,34 +144,36 @@ bool GameSound::IsPlaying(void* actor, std::uint32_t handle) const {
 	return PlayerPlays(SoundPlayer(actor, handle));
 }
 
-GameSound::GameSound(HookSet& hooks, BattleSound& sound, const BattleAddresses& a, const SoundExtraAddresses& x, const void* image)
-	: sound_(sound) {
+GameSound::GameSound(HookSet& hooks, BattleSound& sound, const BattleAddresses& a, const void* image) : sound_(sound) {
 	s_owner = this;
-	auto at = [image](std::uintptr_t va) { return reinterpret_cast<std::uintptr_t>(Resolve(va, image)); };
+	auto at = [image](const Code& code) { return reinterpret_cast<std::uintptr_t>(Resolve(code.va, image)); };
 	play_ = Resolve(a.sound.play.va, image);
 	stop_ = Resolve(a.sound.stop.va, image);
 	playing_ = Resolve(a.sound.playing.va, image);
 	cue_ = Resolve(a.sound.cue.va, image);
 	actorDtor_ = Resolve(a.sound.actorDtor.va, image);
-	if (x.HasCallbacks() && a.sound.setCallback.Present() && a.sound.setPosition.Present() && a.sound.stopCategories.Present()) {
+	const auto& c = a.soundCallbacks;
+	if (c.binderInvoke.Present() && a.sound.setCallback.Present() && a.sound.setPosition.Present() && a.sound.stopCategories.Present()) {
 		setCallback_ = Resolve(a.sound.setCallback.va, image);
 		setPosition_ = Resolve(a.sound.setPosition.va, image);
 		stopCategories_ = Resolve(a.sound.stopCategories.va, image);
-		binderInvoke_ = at(x.binderInvoke);
-		callbacks_ = {static_cast<std::uint32_t>(at(x.voiceChainCallback)), static_cast<std::uint32_t>(at(x.voiceCallback)),
-		              static_cast<std::uint32_t>(at(x.effectCallback)), static_cast<std::uint32_t>(at(x.effectTrackedCallback))};
+		binderInvoke_ = at(c.binderInvoke);
+		callbacks_ = {static_cast<std::uint32_t>(at(c.voiceChain)), static_cast<std::uint32_t>(at(c.voice)),
+		              static_cast<std::uint32_t>(at(c.effect)), static_cast<std::uint32_t>(at(c.effectTracked))};
 	}
-	criStartMs_ = x.criStartMs;
+	criStartMs_ = a.criPlayer.startMs;
 	// Voices are part of the simulation only on a build that has every address of them (Steam has no voice component
 	// getter): a missing one leaves the cue sheets unread, so no stub ends, and no voice chain runs.
-	if (x.HasVoices() && a.components.voiceComponent.Present() && a.sound.cueSheets.Present()) {
-		cueSheets_ = at(a.sound.cueSheets.va);
-		voiceComponent_ = at(a.components.voiceComponent.va);
-		voiceEvent_ = at(x.voiceEvent);
-		voiceOwner_ = at(x.voiceOwner);
-		voicePartner_ = at(x.voicePartner);
-		sharedRelease_ = at(x.sharedRelease);
-		ApplyVoicePatch(x, image);
+	const auto& v = a.voiceChain;
+	if (v.event.Present() && v.owner.Present() && v.partner.Present() && v.sharedRelease.Present() &&
+	    a.components.voiceComponent.Present() && a.sound.cueSheets.Present()) {
+		cueSheets_ = reinterpret_cast<std::uintptr_t>(Resolve(a.sound.cueSheets.va, image));
+		voiceComponent_ = at(a.components.voiceComponent);
+		voiceEvent_ = at(v.event);
+		voiceOwner_ = at(v.owner);
+		voicePartner_ = at(v.partner);
+		sharedRelease_ = at(v.sharedRelease);
+		ApplyVoicePatch(image);
 	}
 	AttachHooks(hooks, a);
 }
@@ -192,9 +203,8 @@ void GameSound::AttachHooks(HookSet& hooks, const BattleAddresses& a) {
 // (no type 1 there), online both machines pick the same lines, as an offline two-human battle does. When the bytes there
 // are not the expected ones the voices stay out of the sim's agreement (VoiceSim::PatchFailed), and the fingerprint says
 // so, so such a game is not put in a room with ones that patched it.
-void GameSound::ApplyVoicePatch(const SoundExtraAddresses& x, const void* image) {
-	if (x.voiceHumanPattern.empty()) return;
-	humanPatch_.emplace("voice.humanTest", x.voiceHumanPattern, x.voiceHumanOffset, x.voiceHumanBytes);
+void GameSound::ApplyVoicePatch(const void* image) {
+	humanPatch_.emplace("voice.humanTest", kVoiceHumanPattern, kVoiceHumanOffset, kVoiceHumanBytes);
 	humanPatched_ = humanPatch_->FindInImage(image) == CodePatch::Found::Found && humanPatch_->Apply() == CodePatch::Applied::Ok;
 }
 

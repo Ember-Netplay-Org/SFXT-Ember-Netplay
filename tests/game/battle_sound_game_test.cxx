@@ -8,7 +8,6 @@
 
 #include "game/battle/BattleSound.hxx"
 #include "game/battle/BattleSoundGame.hxx"
-#include "game/battle/SoundExtraAddresses.hxx"
 
 #include "FakeImage.hxx"
 #include "test_support.hxx"
@@ -62,7 +61,10 @@ void PutActor(FakeImage& image) {
 	PutCode(image, kRelease, Asm({0x55, 0x8B, 0xEC, 0xFF, 0x05}, Address(&g_release), {0x33, 0xC0, 0x5D, 0xC3}));
 }
 
-BattleAddresses Table(bool voices) {
+// Which of the Community-only rows a table has: none (Steam), the stub callbacks, or those and the voice chain.
+enum class Extras { None, Callbacks, Voices };
+
+BattleAddresses Table(bool voiceGetter, Extras extras = Extras::None) {
 	BattleAddresses a;
 	auto at = [](std::size_t offset) { return Code{kPreferredBase + offset, kPrologue}; };
 	a.sound.play = at(kPlay);
@@ -74,27 +76,21 @@ BattleAddresses Table(bool voices) {
 	a.sound.setPosition = at(kSetPosition);
 	a.sound.stopCategories = at(kStopCategories);
 	a.sound.cueSheets = Global{kPreferredBase + kCueSheets};
-	if (voices) a.components.voiceComponent = Code{kPreferredBase + kVoiceComponent, {}};
+	if (voiceGetter) a.components.voiceComponent = Code{kPreferredBase + kVoiceComponent, {}};
+	if (extras != Extras::None) {
+		a.soundCallbacks.binderInvoke = at(kBinder);
+		a.soundCallbacks.voiceChain = at(0x6900);
+		a.soundCallbacks.voice = at(0x6A00);
+		a.soundCallbacks.effect = at(0x6B00);
+		a.soundCallbacks.effectTracked = at(0x6C00);
+	}
+	if (extras == Extras::Voices) {
+		a.voiceChain.event = at(kVoiceEvent);
+		a.voiceChain.owner = at(kOwner);
+		a.voiceChain.partner = at(kPartner);
+		a.voiceChain.sharedRelease = at(kSharedRelease);
+	}
 	return a;
-}
-
-SoundExtraAddresses Callbacks() {
-	SoundExtraAddresses x;
-	x.binderInvoke = kPreferredBase + kBinder;
-	x.voiceChainCallback = kPreferredBase + 0x6900;
-	x.voiceCallback = kPreferredBase + 0x6A00;
-	x.effectCallback = kPreferredBase + 0x6B00;
-	x.effectTrackedCallback = kPreferredBase + 0x6C00;
-	return x;
-}
-
-SoundExtraAddresses Voices() {
-	SoundExtraAddresses x = Callbacks();
-	x.voiceEvent = kPreferredBase + kVoiceEvent;
-	x.voiceOwner = kPreferredBase + kOwner;
-	x.voicePartner = kPreferredBase + kPartner;
-	x.sharedRelease = kPreferredBase + kSharedRelease;
-	return x;
 }
 
 // An Actor's memory: category 4 has four players, category 5 one (with a CRI player behind it), the others none.
@@ -159,7 +155,7 @@ void WithoutTheCallbackColumnsTheActorsCallbacksAreLeftAlone() { // Steam: no bi
 	FakeActor actor;
 	BattleSound sound;
 	HookSet hooks;
-	sound.InstallInto(hooks, Table(false), SoundExtraAddresses{}, image.At(0));
+	sound.InstallInto(hooks, Table(false), image.At(0));
 	CHECK(hooks.Commit());
 	CHECK(sound.Voices() == VoiceSim::Absent);
 	CHECK_EQ(*image.At(kPlay), 0xE9);        // hooked: Detours' jump
@@ -207,7 +203,7 @@ void WithTheCallbackColumnsASubstitutedCallbackStaysWithItsStub() {
 	FakeActor actor;
 	BattleSound sound;
 	HookSet hooks;
-	sound.InstallInto(hooks, Table(false), Callbacks(), image.At(0));
+	sound.InstallInto(hooks, Table(false, Extras::Callbacks), image.At(0));
 	CHECK(hooks.Commit());
 	CHECK_EQ(*image.At(kSetCallback), 0xE9);
 	CHECK_EQ(*image.At(kSetPosition), 0xE9);
@@ -246,28 +242,20 @@ void WithTheCallbackColumnsASubstitutedCallbackStaysWithItsStub() {
 void TheVoicePatchIsAppliedOnceFoundAndRevertedWithTheObject() {
 	FakeImage image(0);
 	PutActor(image);
-	const SoundExtraAddresses community = SoundExtraAddressesFor(ExeBuild::Community);
-	const SoundExtraAddresses withPattern = [&] {
-		SoundExtraAddresses x = Voices();
-		x.voiceHumanPattern = community.voiceHumanPattern;
-		x.voiceHumanOffset = community.voiceHumanOffset;
-		x.voiceHumanBytes = community.voiceHumanBytes;
-		return x;
-	}();
 	{
 		BattleSound sound;
 		HookSet hooks;
-		sound.InstallInto(hooks, Table(true), withPattern, image.At(0));
+		sound.InstallInto(hooks, Table(true, Extras::Voices), image.At(0));
 		CHECK(sound.Voices() == VoiceSim::PatchFailed); // the pattern is not in the image
 		CHECK(hooks.Commit());
 	}
 	Bytes site;
-	for (short b : community.voiceHumanPattern) site.push_back(static_cast<std::uint8_t>(b));
+	for (short b : kVoiceHumanPattern) site.push_back(static_cast<std::uint8_t>(b));
 	PutCode(image, kPatchSite, site);
 	{
 		BattleSound sound;
 		HookSet hooks;
-		sound.InstallInto(hooks, Table(true), withPattern, image.At(0));
+		sound.InstallInto(hooks, Table(true, Extras::Voices), image.At(0));
 		CHECK(sound.Voices() == VoiceSim::Patched);
 		CHECK_EQ(image.At(kPatchSite)[10], 0xD1); // `test eax, eax` is `shr eax, 1`
 		CHECK_EQ(image.At(kPatchSite)[11], 0xE8);
@@ -278,7 +266,7 @@ void TheVoicePatchIsAppliedOnceFoundAndRevertedWithTheObject() {
 	{
 		BattleSound sound;
 		HookSet hooks;
-		sound.InstallInto(hooks, Table(false), withPattern, image.At(0)); // no voice component getter on this build
+		sound.InstallInto(hooks, Table(false, Extras::Voices), image.At(0)); // no voice component getter on this build
 		CHECK(sound.Voices() == VoiceSim::Absent);
 		CHECK_EQ(image.At(kPatchSite)[10], 0x85); // so the human test is left alone
 	}
@@ -332,7 +320,7 @@ void TheVoiceChainRunsThroughTheGamesRegisterConventions() {
 	PutCode(image, kAnswer, Asm({0x33, 0xC0, 0xC3})); // the partner's vf+0xA0: no
 	BattleSound sound;
 	HookSet hooks;
-	GameSound game(hooks, sound, Table(true), Voices(), image.At(0));
+	GameSound game(hooks, sound, Table(true, Extras::Voices), image.At(0));
 
 	*reinterpret_cast<int*>(voice + 0x174) = 5;
 	const std::uint32_t voiceAddress = static_cast<std::uint32_t>(Address(voice));
@@ -401,7 +389,7 @@ void ACueLengthIsReadFromItsSheetsCueTable() {
 
 	BattleSound sound;
 	HookSet hooks;
-	GameSound game(hooks, sound, Table(true), Voices(), image.At(0));
+	GameSound game(hooks, sound, Table(true, Extras::Voices), image.At(0));
 	CHECK_EQ(game.CueLengthMs(1, 1), 2396u);
 	CHECK_EQ(game.CueLengthMs(1, 0), 0u);  // a cue with no length
 	CHECK_EQ(game.CueLengthMs(1, 2), 0u);  // a looping one
@@ -410,7 +398,7 @@ void ACueLengthIsReadFromItsSheetsCueTable() {
 	CHECK_EQ(game.CueLengthMs(2, 1), 0u);  // past the registry
 	CHECK_EQ(game.CueLengthMs(-1, 1), 0u);
 	CHECK_EQ(game.CueLengthMs(1, -1), 0u);
-	GameSound without(hooks, sound, Table(false), SoundExtraAddresses{}, image.At(0)); // Steam: the sheets are not read
+	GameSound without(hooks, sound, Table(false), image.At(0)); // Steam: the sheets are not read
 	CHECK_EQ(without.CueLengthMs(1, 1), 0u);
 	CHECK(without.Voices() == VoiceSim::Absent);
 	DeleteCriticalSection(reinterpret_cast<CRITICAL_SECTION*>(registry + 40));
@@ -423,11 +411,11 @@ void AStartTimeIsWrittenToTheCriPlayerBehindTheActorsPlayer() {
 	PutCode(image, kCallbackStops, Asm({0x33, 0xC0, 0xC2, 0x08, 0x00}));             // thiscall (object, cri, position): 0
 	PutCode(image, kCallbackRuns, Asm({0xB8, 0x01, 0x00, 0x00, 0x00, 0xC2, 0x08, 0x00})); // 1
 	FakeActor actor;
-	SoundExtraAddresses x = Callbacks();
-	x.criStartMs = 0x48;
+	BattleAddresses x = Table(false, Extras::Callbacks);
+	x.criPlayer.startMs = 0x48;
 	BattleSound sound;
 	HookSet hooks;
-	GameSound game(hooks, sound, Table(false), x, image.At(0));
+	GameSound game(hooks, sound, x, image.At(0));
 	const int* start = reinterpret_cast<const int*>(actor.cri + 0x48);
 	CHECK(!game.SetStartMs(&actor, FakeActor::kHandle, 0)); // no start time was ever set: nothing to put back
 	CHECK(game.SetStartMs(&actor, FakeActor::kHandle, 50));

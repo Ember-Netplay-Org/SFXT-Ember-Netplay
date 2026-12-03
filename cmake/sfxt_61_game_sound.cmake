@@ -4,5 +4,4 @@
 target_sources(sfxt_game PRIVATE
     "${SFXT_GAME_DIR}/battle/BattleSound.cxx"
     "${SFXT_GAME_DIR}/battle/BattleSoundAudit.cxx"
-    "${SFXT_GAME_DIR}/battle/BattleSoundGame.cxx"
-    "${SFXT_GAME_DIR}/battle/SoundExtraAddresses.cxx")
+    "${SFXT_GAME_DIR}/battle/BattleSoundGame.cxx")

@@ -64,8 +64,19 @@ struct BattleAddresses {
 	struct { Global emRandomSingleton, emEffectSeed; Vtable emRandom; } rng;
 	struct { Code frameEnd, wait; } limiter;
 	struct { Code play, stop, playing, cue, setCallback, setPosition, stopCategories, actorDtor; Global cueSheets; } sound;
+	// What a stub keeps for Sync to run on its real sound, and the voice chain's calls (Community only).
+	struct { Code binderInvoke, voiceChain, voice, effect, effectTracked; } soundCallbacks;
+	struct { Code event, owner, partner, sharedRelease; } voiceChain;
+	struct { std::size_t startMs = 0; } criPlayer;                // an offset in the CRI player, 0: not verified
 	struct { Code change, refresh, cancelSwaps, cancelEvents; } hud;
-	struct { Code itemActorCtor, saveRequest, suspendStateUpdate; } patches;
+	struct { Code itemActorCtor, saveRequest, suspendStateUpdate, matchSeed; } patches;
+	// The Eva effect manager, the Vfx container's reclaim and an object's alive getter (their vftable slots 14 and 15),
+	// the update every actor shares, and the two calls that make or free a stage effect.
+	struct {
+		Global manager;
+		Vtable managerVtable, container, actor;
+		Code containerReclaim, actorAlive, actorUpdate, luaEffectCreate, decorFxDeleter;
+	} effects;
 	struct { Global io; Vtable ioVtable; } replay;                 // the idle assertion only
 };
 

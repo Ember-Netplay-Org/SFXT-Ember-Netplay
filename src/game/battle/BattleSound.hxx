@@ -26,8 +26,6 @@
 
 namespace sfxt::game {
 
-struct SoundExtraAddresses;
-
 constexpr unsigned kSoundCategories = 13; // the Actor's categories
 
 // The callbacks a stub keeps for Sync to run on its real sound. 0: none (the build has no such callback).
@@ -103,9 +101,10 @@ public:
 	BattleSound& operator=(const BattleSound&) = delete;
 
 	// Adds the Actor's hooks to `hooks` and applies the voice patch, for the exe image loaded at `image`. The SetCallback,
-	// SetPosition and StopCategories hooks only on a build with the stub callbacks; the voice chain and stub ends only on
-	// one with the voice addresses. One installation per process: the hooks reach this object through one static.
-	void InstallInto(HookSet& hooks, const BattleAddresses& addresses, const SoundExtraAddresses& extras, const void* image = MainImage());
+	// SetPosition and StopCategories hooks only on a build with the stub callbacks (addresses.soundCallbacks); the voice
+	// chain and stub ends only on one with the voice addresses (addresses.voiceChain). One installation per process: the
+	// hooks reach this object through one static.
+	void InstallInto(HookSet& hooks, const BattleAddresses& addresses, const void* image = MainImage());
 	VoiceSim Voices() const;
 
 	void SetLog(SoundLog::Sink sink, bool detail);

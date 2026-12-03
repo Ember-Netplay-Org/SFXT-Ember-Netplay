@@ -11,6 +11,7 @@ src/game/MementoTable.inc or MementoTable.Community.inc. Each row says what to v
   VTABLE  the vftable sits in read-only initialized data, its RTTI type descriptor (through the complete object
           locator at vftable - 4) has the row's name, and its first two slots point into code
   DATA    the global lies in a writable section
+  OFFSET  a field offset inside an engine object: no exe can show it, so it is only counted (layout)
   memento the same as VTABLE, the RTTI name made from the table's class comment
 
 A row whose VA for the build is 0 is absent there and only counted. The exe must be unpacked (a packed exe's code is
@@ -25,7 +26,7 @@ EXEC, WRITE, DISCARD = 0x20000000, 0x80000000, 0x02000000
 LINK_TIMES = {"steam": 0x515E967B, "community": 0x515E88D7}
 SLOTS_IN_CODE = 2
 SRC_GAME = Path(__file__).resolve().parent.parent / "src" / "game"
-ROW = re.compile(r'^(CODE|VTABLE|DATA)\((\w+), (\w+), (0x[0-9A-Fa-f]+), (0x[0-9A-Fa-f]+)(?:, "([^"]*)")?\)\s*$')
+ROW = re.compile(r'^(CODE|VTABLE|DATA|OFFSET)\((\w+), (\w+), (0x[0-9A-Fa-f]+), (0x[0-9A-Fa-f]+)(?:, "([^"]*)")?\)\s*$')
 MEMENTO = re.compile(r'^\s*\{(0x[0-9A-Fa-f]+), 0x[0-9A-Fa-f]+\},\s*// (.+)$')
 
 
@@ -133,12 +134,15 @@ def main(argv):
     build = argv[2].lower()
     image = Image(argv[1])
     column = list(LINK_TIMES).index(build)
-    failures, checked, absent = [], 0, 0
+    failures, checked, absent, layout = [], 0, 0, 0
     if image.link_time != LINK_TIMES[build]:
         failures.append(("exe", f"link time is {image.link_time:#x}, the {build} build is {LINK_TIMES[build]:#x}"))
     for label, kind, va, verify in table_rows(column):
         if va == 0:
             absent += 1
+            continue
+        if kind == "OFFSET":
+            layout += 1
             continue
         checked += 1
         if kind == "CODE":
@@ -154,7 +158,7 @@ def main(argv):
     for what, problem in failures:
         print(f"FAIL {what}: {problem}")
     print(f"{build}: checked {checked}, passed {checked - len([f for f in failures if f[0] != 'exe'])}, "
-          f"failed {len(failures)}, absent {absent}")
+          f"failed {len(failures)}, absent {absent}, layout offsets (unchecked) {layout}")
     return 1 if failures else 0
 
 

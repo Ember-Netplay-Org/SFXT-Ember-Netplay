@@ -8,7 +8,6 @@
 
 #include "../CodePatch.hxx"
 #include "BattleSound.hxx"
-#include "SoundExtraAddresses.hxx"
 
 namespace sfxt::game {
 
@@ -19,6 +18,10 @@ struct GameFunctor {
 	std::uint32_t* storage;
 	std::uintptr_t invoke;
 };
+
+// The voice human test's bytes in the Community exe (BattleSoundGame.cxx says why it is patched), for the tests to plant.
+inline constexpr short kVoiceHumanPattern[] = {0x74, 0x05, 0x8B, 0x40, 0x1C, 0xEB, 0x03, 0x83, 0xC8, 0xFF, 0x85, 0xC0, 0xC7,
+                                               0x45, 0xFC, 0xFF, 0xFF, 0xFF, 0xFF, 0x8B, 0x75, 0xEC, 0x0F, 0x94, 0xC3};
 
 // A game shared_ptr {object, counter}.
 struct GameShared {
@@ -31,7 +34,7 @@ struct GameShared {
 // so it must outlive them (destroy the HookSet first). One per process.
 class GameSound final : public SoundGame {
 public:
-	GameSound(HookSet& hooks, BattleSound& sound, const BattleAddresses& a, const SoundExtraAddresses& x, const void* image);
+	GameSound(HookSet& hooks, BattleSound& sound, const BattleAddresses& a, const void* image);
 	~GameSound() override;
 
 	std::uint32_t PlayReal(const net::SoundArgs& args) override;
@@ -64,7 +67,7 @@ private:
 	static void __fastcall ActorDtorDetour(void* actor, void*);
 
 	void AttachHooks(HookSet& hooks, const BattleAddresses& a);
-	void ApplyVoicePatch(const SoundExtraAddresses& x, const void* image);
+	void ApplyVoicePatch(const void* image);
 
 	BattleSound& sound_;
 	// Each trampoline starts as the function's address and becomes the trampoline when the HookSet commits.
