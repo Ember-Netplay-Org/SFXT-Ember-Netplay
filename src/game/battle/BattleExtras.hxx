@@ -106,6 +106,8 @@ public:
 
 	// E1's owner, for PadIo.
 	std::uint8_t* InputDetail() const { return inputDetail_; }
+	// E5's owner, the battle's time state (its teams' result counters: TeamResults.hxx); null while unbound.
+	const std::uint8_t* TimeState() const { return timeState_; }
 
 private:
 	struct Slot {
@@ -131,6 +133,7 @@ private:
 	std::vector<Slot> slots_;
 	std::vector<SeedClass> seedClasses_; // per row of the memento table
 	std::uint8_t* inputDetail_ = nullptr;
+	const std::uint8_t* timeState_ = nullptr;
 };
 
 } // namespace sfxt::game

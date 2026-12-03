@@ -1,0 +1,86 @@
+#pragma once
+
+// THE simulation step (docs/design/EMBER_ROLLBACK_CORE.md section 4.5; R16, R17, R28, R44): the one function that runs
+// one frame of the battle, the same for the live frame, a rollback's replayed frames and the synctest's checks. There is
+// no second path: two of the sidecar's bugs were its three paths disagreeing (R28).
+//
+// Around exactly one call of the game's own System::Update (BattleDriver's trampoline, never the detour), in order:
+//   1. x87 control word 0x027F and MXCSR 0x1F80 (R16: D3D9 leaves 24-bit precision and the sound code switches to
+//      53-bit on live frames only; same inputs, 1 ULP apart, a desync);
+//   2. the EmRandom singleton's seed swapped with the sim stream (R17: per-render code such as the HUD draws the same
+//      seed between two simulated frames, differently on each machine). EmEffect's seed is not touched (R18: the effect
+//      pools restore it);
+//   3. the sounds stubbed for the frame (BattleSound::FrameScope, BeginFrame: R44-R48);
+//   4. the effects' frame (BattleEffects::UpdateScope: the reclaim's frame, the stage effect guard);
+//   5. the frame's pads injected into the input director's read (PadIo::InjectScope);
+// and everything put back in reverse order, the stream kept. The stream starts from the room's seed (StartBattle) and is
+// saved and restored with the frame by the caller (Stream, SetStream); nothing holds it at a constant.
+//
+// THE REPLAYING STATE. From a load (Rewound) until the next live frame starts the battle replays: the sounds play nothing
+// outside a frame (BattleSound::SetReplaying: a load's scene switch back into Fight must not call FIGHT again). Inside a
+// replayed or checked frame the probe the HUD and the effects read from the game's update, Replaying(), answers true. A
+// live frame clears both. Game thread only.
+
+#include <cstdint>
+
+#include "game/BattleAddresses.hxx"
+#include "game/BattleDriver.hxx"
+#include "game/battle/BattleEffects.hxx"
+#include "game/battle/BattleSound.hxx"
+#include "game/battle/PadIo.hxx"
+
+namespace sfxt::game {
+
+enum class SimPass {
+	Live,  // the newest frame, as the players see it
+	Resim, // a frame a rollback replays
+	Check, // a frame the synctest replays to compare
+};
+
+// One frame to run: the battle's input director (BattleExtras::InputDetail), the GGPO frame whose state it starts from,
+// whether the battle has fought yet (the sounds' frame numbering: BattleSound::FrameInfo), the pads every director slot
+// reads, and the pass.
+struct SimStep {
+	std::uint8_t* inputDirector = nullptr;
+	int frame = 0;
+	bool fought = false;
+	SlotPads pads;
+	SimPass pass = SimPass::Live;
+};
+
+class SimFrame {
+public:
+	// `image` is the loaded exe the EmRandom singleton's seed resolves in.
+	SimFrame(const BattleAddresses& addresses, PadIo& pads, BattleSound& sound, BattleEffects& effects, const void* image = MainImage());
+	SimFrame(const SimFrame&) = delete;
+	SimFrame& operator=(const SimFrame&) = delete;
+
+	// A netplay battle starts: the stream from the room's seed, nothing replaying.
+	void StartBattle(std::uint32_t seed);
+
+	// The frame: one call of update.RunOriginal() inside the scopes above. Returns the game's result.
+	int Run(BattleUpdate& update, const SimStep& step);
+
+	// A load put the battle back: it replays until the next live frame.
+	void Rewound();
+
+	std::uint32_t Stream() const { return stream_; }
+	void SetStream(std::uint32_t stream) { stream_ = stream; }
+
+	// The probe the HUD and the effects read, from inside the game's update: the frame running replays. False outside Run.
+	static bool Replaying();
+
+private:
+	static const SimFrame* s_running; // the SimFrame inside Run (one frame at a time per process), for the probe
+
+	void SetReplaying(bool replaying);
+
+	PadIo& pads_;
+	BattleSound& sound_;
+	BattleEffects& effects_;
+	std::uint32_t* seed_;     // the EmRandom singleton's seed
+	std::uint32_t stream_ = 0;
+	bool replaying_ = false;
+};
+
+} // namespace sfxt::game

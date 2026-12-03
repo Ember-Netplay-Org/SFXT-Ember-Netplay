@@ -90,6 +90,7 @@ void BattleExtras::Unbind() {
 	slots_.clear();
 	seedClasses_.clear();
 	inputDetail_ = nullptr;
+	timeState_ = nullptr;
 }
 
 ExtrasBind BattleExtras::FindOwners(const BattleSystem& s) {
@@ -104,6 +105,7 @@ ExtrasBind BattleExtras::FindOwners(const BattleSystem& s) {
 	if (!time) return ExtrasBind::NoTimeDirector;
 	std::uint8_t* timeState = engine_->TimeState(time);
 	if (!timeState) return ExtrasBind::NoTimeState;
+	timeState_ = timeState;
 	if (ReplayRecording(engine_->ReplayRecorder())) return ExtrasBind::ReplayRecording;
 
 	AddFixed(RegionKind::Plain, input, inputDetail_ + kInputWindowBegin, kInputWindowEnd - kInputWindowBegin);
