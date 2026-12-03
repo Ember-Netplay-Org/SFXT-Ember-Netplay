@@ -46,6 +46,7 @@ int main() {
 	CHECK(Has(lines[0], "load 1x 1.7"));
 	CHECK(Has(lines[0], "hash 1x 0.3"));
 	CHECK(Has(lines[0], "restore mementos 1.5"));
+	CHECK(Has(lines[0], "; ggpo: idle 0.0, add 0.0, sync 0.0, advance 0.0 (save 0.0, load 0.0, replay 0.0)"));
 
 	// A late frame whose battle work is small: a hitch outside the battle; the earlier frame's parts are gone.
 	times.Stepped(2.0);

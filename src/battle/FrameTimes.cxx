@@ -24,11 +24,24 @@ double SaveMs(const std::array<double, FrameTimes::kSteps>& ms) {
 
 } // namespace
 
+FrameTimes::FrameTimes(netplay::LogSink log) : log_(std::move(log)) {
+	sf4e::diag::SetEnabled(true);
+}
+
+FrameTimes::Ggpo FrameTimes::ReadGgpo() {
+	namespace diag = sf4e::diag;
+	const auto total = [](diag::TimedOp op) { return diag::G().ops[op].totalMs; };
+	return {total(diag::OP_GGPO_IDLE_PRE_SIM) + total(diag::OP_GGPO_IDLE), total(diag::OP_ADD_LOCAL_INPUT),
+	        total(diag::OP_SYNC_INPUT), total(diag::OP_ADVANCE_FRAME_API), total(diag::OP_SAVE_TOTAL),
+	        total(diag::OP_LOAD_TOTAL), total(diag::OP_ROLLBACK_CALLBACK)};
+}
+
 void FrameTimes::Begin() {
 	parts_ = {};
 	stepMs_ = pollMs_ = 0;
 	frames_ = hitches_ = outsideHitches_ = 0;
 	worstWorkMs_ = worstBattleMs_ = 0;
+	ggpoAtStart_ = ReadGgpo();
 }
 
 void FrameTimes::Timed(BattleStep step, double ms) {
@@ -63,13 +76,18 @@ void FrameTimes::FrameWorked(int frame, double periodMs, double workMs) {
 				std::snprintf(part, sizeof part, "%s%s %.1f", named.empty() ? "" : ", ", Name(static_cast<BattleStep>(i)), ms[i]);
 				named += part;
 			}
+			const Ggpo now = ReadGgpo(), &was = ggpoAtStart_;
 			netplay::Logf(log_,
 			              "hitch: frame %d: work %.1f ms (step %.1f, poll %.1f, outside the battle %.1f); update %ux %.1f, save %ux %.1f, "
-			              "load %ux %.1f, hash %ux %.1f; %s",
+			              "load %ux %.1f, hash %ux %.1f; %s; ggpo: idle %.1f, add %.1f, sync %.1f, advance %.1f (save %.1f, load %.1f, "
+			              "replay %.1f)",
 			              frame, workMs, stepMs_, pollMs_, (std::max)(0.0, workMs - battleMs), update.count, update.ms, save.count,
-			              SaveMs(ms), load.count, loadMs, hash.count, hash.ms, named.c_str());
+			              SaveMs(ms), load.count, loadMs, hash.count, hash.ms, named.c_str(), now.idle - was.idle, now.add - was.add,
+			              now.sync - was.sync, now.advance - was.advance, now.save - was.save, now.load - was.load,
+			              now.replay - was.replay);
 		}
 	}
+	ggpoAtStart_ = ReadGgpo();
 	parts_ = {};
 	stepMs_ = pollMs_ = 0;
 }
