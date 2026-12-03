@@ -1,7 +1,7 @@
 // Drop-in start (package DROPIN): the parts of it that need no game and no loader, so the unit test links them alone.
 //
 // In the portable layout the game folder holds Ember's xlive.dll and an ember.ini beside it that names the Ember folder
-// (the release zip: SfxtSidecar.dll, GGPO.dll, sfxt-bridge.exe, ...). SFTK.exe is started as is; xlive.dll's DllMain
+// (the release zip: SfxtSidecar.dll, GGPO.dll, ...). SFTK.exe is started as is; xlive.dll's DllMain
 // points the exe's entry point at a stub of its own (DropIn.hxx), and the stub, once every DLL's DllMain has run and
 // before any game code, applies the launcher's environment and loads the sidecar from that folder.
 //

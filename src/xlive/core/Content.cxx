@@ -88,14 +88,12 @@ bool ParseContentId(const std::wstring& hex, std::array<BYTE, kContentIdSize>& i
 ULONGLONG ParseNumber(const std::wstring* text) { return text ? std::wcstoull(text->c_str(), nullptr, 0) : 0; }
 
 void Logf(const char* format, ...) {
-	Context* context = Context::Current();
-	if (!context) return;
 	char line[512];
 	va_list args;
 	va_start(args, format);
 	vsnprintf(line, sizeof line, format, args);
 	va_end(args);
-	context->log.Printf("%s", line);
+	Context::Process().log.Printf("%s", line);
 }
 
 std::string Narrow(const std::wstring& s) {

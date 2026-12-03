@@ -4,8 +4,8 @@
 // like DataDir.hxx: the launcher and the sidecar link no xlive code (D24), and each compiles this in.
 //
 // A dump that is not sent at once waits in <data dir>\reports\pending as <kind>.<pid>.<tick>.dmp with a .json beside
-// it ({"kind","text","release","process"}); the sidecar's next start sends them (Reports.cxx). The bridge writes the
-// same pair from its panic hook (rust/sfxt-bridge/src/panic.rs).
+// it ({"kind","text","release","process"}); the sidecar's next start sends them (Reports.cxx;
+// nothing in xlive uploads).
 #pragma once
 
 #include <windows.h>
@@ -29,7 +29,6 @@ enum Code : DWORD {
 	kHang = 0xE5F00005,
 	kGgpoAssertion = 0xE5F00006,
 	kSelfTest = 0xE5F00007,
-	kBridgePanic = 0xE5F00008,
 };
 
 // Small, with what a stack walk needs: every thread's stack and registers, the modules (with their debug ids), and

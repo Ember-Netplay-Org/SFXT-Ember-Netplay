@@ -1,5 +1,5 @@
 // A stand-in for SFTK.exe in the drop-in tests (tests/xlive/dropin_start_test.cxx): it imports xlive.dll by ordinal
-// only (6001, EmberNet_Version in Ember's; the decoy's import library, as SfxtProbeGame), and its entry point is its
+// only (75, XNetGetEthernetLinkStatus: 0x0B in Ember's; the decoy's import library, as SfxtProbeGame), and its entry point is its
 // own (ProbeEntry, /ENTRY), which looks for the sidecar before anything else runs, the C runtime's start included.
 //   SfxtProbeDropInGame.exe <report file>
 // The report, one "key value" per line:
@@ -7,14 +7,14 @@
 //   sidecar 1    it is loaded now
 //   seen <text>  what the sidecar saw in its DllMain (SfxtProbeSidecar: PROBE_SIDECAR_SEEN)
 //   restored 1   the entry point's first bytes are the exe file's again
-// Exit code: EmberNet_Version() (1 with Ember's xlive.dll), 100 when the report cannot be written.
+// Exit code: 75's answer (0x0B with Ember's xlive.dll), 100 when the report cannot be written.
 #include <windows.h>
 
 #include <cstdio>
 #include <cstring>
 #include <vector>
 
-extern "C" __declspec(dllimport) int __cdecl ProbeVersion(void);   // ordinal 6001
+extern "C" __declspec(dllimport) int __cdecl ProbeLink(void);   // ordinal 75
 extern "C" int __cdecl wmainCRTStartup(void*);
 
 namespace {
@@ -50,8 +50,8 @@ extern "C" int __cdecl ProbeEntry(void* peb) {
 }
 
 int wmain(int argc, wchar_t** argv) {
-	const int version = ProbeVersion();
-	if (argc < 2) return version;
+	const int link = ProbeLink();
+	if (argc < 2) return link;
 	FILE* report = _wfopen(argv[1], L"w");
 	if (!report) return 100;
 	wchar_t seen[2048] = {};
@@ -59,5 +59,5 @@ int wmain(int argc, wchar_t** argv) {
 	std::fwprintf(report, L"entry %d\nsidecar %d\nseen %s\nrestored %d\n", g_sidecarAtEntry ? 1 : 0,
 		GetModuleHandleW(L"SfxtSidecar.dll") ? 1 : 0, seen, EntryRestored() ? 1 : 0);
 	std::fclose(report);
-	return version;
+	return link;
 }
