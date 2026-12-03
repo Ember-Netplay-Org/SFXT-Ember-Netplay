@@ -1,0 +1,100 @@
+#pragma once
+
+// Which of the game's pictures shows each fighter and stage in Ember's picker: the file (found through the layers,
+// SfxtArtFiles), the entry inside it and the part of it to show. Pixels are not read here; Ember's SelectionArt
+// decodes an entry it is named. The roles and their evidence are in docs/design/EMBER_PICKER.md, "Art":
+//
+//   Fighter Face      CMN/ui/common/chara_face/chara_face.emz   ws_face<NN>_<CODE>.dds   128x128 DXT5, the face
+//                     cut out with a soft edge, looking ahead: the board's tiles
+//   Fighter Seat1P/2P CMN/battle/chara/<CODE>/<CODE>.hud.emz    ch_face_1p.dds, _2p      128x128 BGRA, the battle
+//                     HUD's portrait turned toward the other side (1P looks right): the team pane and a table's seats
+//   Stage             CMN/ui/pre_battle/stage_select/stage_image_<NN>_<FILE>.emz, its one entry, 1024x1024 DXT1: the
+//                     painted vista inside a brush stroke, shown as its 16:9 core (kStageCard)
+//   Random stage      CMN/ui/pre_battle/stage_select/stage_select_selector.emz   stage_icon_RND_fg.dds, the game's own
+//                     flaming question mark, 128x128 BGRA
+//
+// <NN> is the game's own numbering of its pictures, which is not Ember's fighter id, so a face is found by its code in
+// the archive's names, never by number. <FILE> is the stage's code in the picture files: the Cosmic Elevator is ELV in
+// const.lua and GOE in its pictures (StageFileCode). The game has no larger picture of a fighter than these 128-pixel
+// ones, and none per costume or colour: its select screen shows 3D models.
+//
+// No library ui headers and no roster: the standard library and SfxtArchive/SfxtArtFiles. No exceptions leave this
+// module.
+
+#include "ember/SfxtArchive.hxx"
+#include "ember/SfxtArtFiles.hxx"
+
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace sfxte::art {
+
+// The files, relative to a layer.
+namespace files {
+constexpr std::string_view kFaces = "CMN/ui/common/chara_face/chara_face.emz";
+constexpr std::string_view kStageFolder = "CMN/ui/pre_battle/stage_select";
+constexpr std::string_view kStageIcons = "CMN/ui/pre_battle/stage_select/stage_select_selector.emz";
+constexpr std::string_view kFighterLayout = "CMN/ui/pre_battle/chara_select/selector_layout.emz";
+constexpr std::string_view kStageLayout = "CMN/ui/pre_battle/stage_select/selector_layout.emz";
+// CMN/battle/chara/<CODE>/<CODE>.hud.emz
+std::string HudArchive(std::string_view code);
+} // namespace files
+
+enum class FighterArt { Face, Seat1P, Seat2P };
+
+// A part of a picture in fractions of its width and height, as Ember's SelectionImage takes it (uvMin, uvMax), so it
+// holds at any size the picture is decoded to.
+struct UvRect {
+	float u0 = 0, v0 = 0, u1 = 1, v1 = 1;
+};
+// Every stage picture paints the same brush-stroke shape (x 288-1024, y 164-872 of its 1024x1024); the largest 16:9
+// part of it that is opaque in all eleven is x 400-1024, y 296-648, which a stage card shows.
+constexpr UvRect kStageCard{400 / 1024.f, 296 / 1024.f, 1.f, 648 / 1024.f};
+
+// A picture: the file, the entry in it, and the part of it to show.
+struct ArtRef {
+	GameFile file;
+	std::string entry;
+	UvRect area;
+};
+
+// The stage's code in the game's picture files.
+std::string_view StageFileCode(std::string_view code);
+
+// The name of the numbered picture of `code` among `names`: "<prefix><two digits>_<code><suffix>", the first such in
+// their order. ("ws_face", "SGT", ".dds") finds "ws_face07_SGT.dds".
+std::optional<std::string> NumberedName(const std::vector<std::string>& names, std::string_view prefix,
+	std::string_view code, std::string_view suffix);
+
+// Every picture of a roster's fighters and stages in one game folder. The roster is the caller's (SfxtRoster's codes
+// in id order), so this module and its tests need no roster of their own.
+class ArtIndex {
+public:
+	// Reads the face archive's names and the stage folder's file names, and finds each fighter's HUD archive and the
+	// stage-icon archive. Archives found by their file alone are not opened: one without the entry shows as a
+	// picture that does not decode. A face archive that cannot be read leaves the faces out and is named in Problems().
+	// `fighterCodes` and `stageCodes` are the game's codes ("RYU", "ELV") in id order.
+	static ArtIndex Read(const std::filesystem::path& gameRoot, const std::vector<std::string>& fighterCodes,
+		const std::vector<std::string>& stageCodes);
+
+	// Null for an id past the codes given to Read, or a picture the game lacks.
+	const ArtRef* Fighter(int fighter, FighterArt art) const;
+	const ArtRef* Stage(int stage) const;
+	const ArtRef* RandomStage() const;
+	// "<relative path>: <ArchiveError>" for each archive that exists and could not be read.
+	const std::vector<std::string>& Problems() const { return problems_; }
+
+private:
+	struct FighterPictures {
+		std::optional<ArtRef> face, seat1P, seat2P;
+	};
+	std::vector<FighterPictures> fighters_;
+	std::vector<std::optional<ArtRef>> stages_;
+	std::optional<ArtRef> randomStage_;
+	std::vector<std::string> problems_;
+};
+
+} // namespace sfxte::art
