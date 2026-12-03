@@ -1,0 +1,248 @@
+// The game's Direct3D 9 device for the overlay (D3D9Hooks.hxx). Moved from the sidecar (Sidecar.cxx's overlay hooks),
+// whose drawing became Ember's overlay host (src/ember/SfxtOverlay).
+#include "D3D9Hooks.hxx"
+
+#include <detours/detours.h>
+
+#include <cstdint>
+#include <cstdio>
+
+namespace sfxt::game {
+
+namespace {
+
+using Create9Fn = IDirect3D9*(WINAPI*)(UINT);
+using CreateDeviceFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3D9*, UINT, D3DDEVTYPE, HWND, DWORD, D3DPRESENT_PARAMETERS*,
+	IDirect3DDevice9**);
+using PresentFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, const RECT*, const RECT*, HWND, const RGNDATA*);
+using ResetFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, D3DPRESENT_PARAMETERS*);
+using ChainPresentFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DSwapChain9*, const RECT*, const RECT*, HWND, const RGNDATA*, DWORD);
+
+// IDirect3D9's CreateDevice, IDirect3DDevice9's Reset and Present, IDirect3DSwapChain9's Present.
+constexpr int kCreateDeviceSlot = 16, kResetSlot = 16, kPresentSlot = 17, kChainPresentSlot = 3;
+
+D3D9Frames s_frames;
+bool s_presentHook = true;
+Create9Fn s_create9;
+CreateDeviceFn s_createDevice;
+PresentFn s_present;
+ResetFn s_reset;
+ChainPresentFn s_chainPresent;
+IDirect3DDevice9* s_device;  // the game's newest device, a reference held: the frame end presents through it
+void* s_presentEntry;        // d3d9's Present as found, before the detour: its first bytes say who hooks it now
+unsigned s_presents;         // the device's Present calls through the hook
+
+template <class... Args> void Note(const char* format, Args... args)
+{
+	if (!s_frames.note) return;
+	char line[384];
+	std::snprintf(line, sizeof line, format, args...);
+	s_frames.note(line);
+}
+
+void Present(IDirect3DDevice9* device)
+{
+	if (s_frames.present) s_frames.present(device);
+}
+
+// One function's detour in a transaction of its own: the device's functions are found only once the game has one.
+template <class F> void AttachNow(F& real, F hook, const char* name)
+{
+	DetourTransactionBegin();
+	DetourUpdateThread(GetCurrentThread());
+	DetourAttach(reinterpret_cast<PVOID*>(&real), reinterpret_cast<PVOID>(hook));
+	if (const LONG error = DetourTransactionCommit()) Note("overlay: hooking %s FAILED (%ld)", name, error);
+}
+
+void NoVSync(D3DPRESENT_PARAMETERS* params)
+{
+	if (!params || params->PresentationInterval == D3DPRESENT_INTERVAL_IMMEDIATE) return;
+	Note("overlay: vsync off (present interval was %lx)", params->PresentationInterval);
+	params->PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
+}
+
+HRESULT STDMETHODCALLTYPE PresentHook(IDirect3DDevice9* device, const RECT* src, const RECT* dst, HWND window, const RGNDATA* dirty)
+{
+	++s_presents;
+	Present(device);
+	return s_present(device, src, dst, window, dirty);
+}
+
+// A frame shown through the swap chain's own Present never passes the device's: the overlay draws here instead, only
+// while the device's Present stays uncalled between two of these.
+HRESULT STDMETHODCALLTYPE ChainPresentHook(IDirect3DSwapChain9* chain, const RECT* src, const RECT* dst, HWND window,
+	const RGNDATA* dirty, DWORD flags)
+{
+	static unsigned seen;
+	if (seen == s_presents) {
+		static bool logged;
+		if (!logged) logged = true, Note("overlay: the game presents its swap chain itself; drawing there");
+		if (IDirect3DDevice9* device; SUCCEEDED(chain->GetDevice(&device))) {
+			Present(device);
+			device->Release();
+		}
+	}
+	seen = s_presents;
+	return s_chainPresent(chain, src, dst, window, dirty, flags);
+}
+
+HRESULT STDMETHODCALLTYPE ResetHook(IDirect3DDevice9* device, D3DPRESENT_PARAMETERS* params)
+{
+	if (s_frames.beforeReset) s_frames.beforeReset(device);
+	NoVSync(params);
+	const HRESULT result = s_reset(device, params);
+	if (params)
+		Note("overlay: device reset to %ux%u %s: 0x%08lx", params->BackBufferWidth, params->BackBufferHeight,
+			params->Windowed ? "windowed" : "full screen", static_cast<unsigned long>(result));
+	if (s_frames.afterReset) s_frames.afterReset(device, result);
+	return result;
+}
+
+// Every device shares d3d9.dll's code, so hooking the first one's vtable covers all.
+void HookDevice(IDirect3DDevice9* device)
+{
+	void** vtable = *reinterpret_cast<void***>(device);
+	s_presentEntry = vtable[kPresentSlot];
+	s_present = reinterpret_cast<PresentFn>(vtable[kPresentSlot]);
+	s_reset = reinterpret_cast<ResetFn>(vtable[kResetSlot]);
+	if (s_presentHook) AttachNow(s_present, PresentHook, "Present");
+	AttachNow(s_reset, ResetHook, "Reset");
+	if (IDirect3DSwapChain9* chain; SUCCEEDED(device->GetSwapChain(0, &chain))) {
+		s_chainPresent = reinterpret_cast<ChainPresentFn>((*reinterpret_cast<void***>(chain))[kChainPresentSlot]);
+		AttachNow(s_chainPresent, ChainPresentHook, "SwapChain::Present");
+		chain->Release();
+	}
+}
+
+HRESULT STDMETHODCALLTYPE CreateDeviceHook(IDirect3D9* d3d, UINT adapter, D3DDEVTYPE type, HWND window, DWORD flags,
+	D3DPRESENT_PARAMETERS* params, IDirect3DDevice9** device)
+{
+	NoVSync(params);
+	const HRESULT result = s_createDevice(d3d, adapter, type, window, flags, params, device);
+	if (FAILED(result)) return result;
+	if (s_device) s_device->Release();
+	(s_device = *device)->AddRef();
+	if (!s_present) {
+		HookDevice(*device);
+		char d3d9[MAX_PATH] = "?";
+		GetModuleFileNameA(GetModuleHandleA("d3d9.dll"), d3d9, MAX_PATH);
+		Note("overlay: device %ux%u %s, multisample %d, swap effect %d, d3d9 %s", params->BackBufferWidth,
+			params->BackBufferHeight, params->Windowed ? "windowed" : "full screen", static_cast<int>(params->MultiSampleType),
+			static_cast<int>(params->SwapEffect), d3d9);
+	}
+	// The focus window takes the input; a device made without one draws on its device window.
+	if (s_frames.created) s_frames.created(*device, window ? window : params ? params->hDeviceWindow : nullptr);
+	return result;
+}
+
+IDirect3D9* WINAPI Create9Hook(UINT version)
+{
+	IDirect3D9* d3d = s_create9(version);
+	if (d3d && !s_createDevice) {
+		s_createDevice = reinterpret_cast<CreateDeviceFn>((*reinterpret_cast<void***>(d3d))[kCreateDeviceSlot]);
+		AttachNow(s_createDevice, CreateDeviceHook, "CreateDevice");
+	}
+	return d3d;
+}
+
+// "module+offset" of where a jump at Present's entry leads, for the one line that says Present was taken over.
+void JumpTarget(const BYTE* entry, char* out, size_t size)
+{
+	if (entry[0] != 0xE9) {
+		std::snprintf(out, size, "no jump");
+		return;
+	}
+	const auto target = reinterpret_cast<uintptr_t>(entry + 5) + *reinterpret_cast<const int32_t*>(entry + 1);
+	HMODULE module = nullptr;
+	char name[MAX_PATH] = "?";
+	if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+			reinterpret_cast<LPCSTR>(target), &module))
+		GetModuleFileNameA(module, name, MAX_PATH);
+	const char* file = name;
+	for (const char* c = name; *c; ++c)
+		if (*c == '\\' || *c == '/') file = c + 1;
+	std::snprintf(out, size, "%s+%lx", file, static_cast<unsigned long>(target - reinterpret_cast<uintptr_t>(module)));
+}
+
+} // namespace
+
+bool AttachD3D9(const D3D9Frames& frames, bool presentHook)
+{
+	s_frames = frames;
+	s_presentHook = presentHook;
+	s_create9 = reinterpret_cast<Create9Fn>(DetourFindFunction("d3d9.dll", "Direct3DCreate9"));
+	if (!s_create9) return false;
+	return DetourAttach(reinterpret_cast<PVOID*>(&s_create9), reinterpret_cast<PVOID>(Create9Hook)) == NO_ERROR;
+}
+
+void FrameEnded()
+{
+	static unsigned presented, since;
+	since = s_presents == presented ? since + 1 : 0;
+	presented = s_presents;
+	if (since < 2 || !s_device || s_device->TestCooperativeLevel() != D3D_OK) return;
+	static bool told;
+	if (!told) {
+		told = true;
+		char target[MAX_PATH + 16];
+		const BYTE* entry = static_cast<const BYTE*>(s_presentEntry);
+		JumpTarget(entry, target, sizeof target);
+		Note("overlay: Present no longer passes our hook (%u did): its entry is %02x %02x %02x %02x %02x (%s); the overlay "
+			"draws at the frame's end", s_presents, entry[0], entry[1], entry[2], entry[3], entry[4], target);
+	}
+	Present(s_device);
+}
+
+bool DrawOnBackBuffer(IDirect3DDevice9* device, void (*draw)(void* context), void* context)
+{
+	IDirect3DSurface9* backBuffer = nullptr;
+	if (const HRESULT hr = device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &backBuffer); FAILED(hr)) {
+		static bool told;
+		if (!told) told = true, Note("overlay: GetBackBuffer failed (0x%08lx): nothing of the overlay is drawn", hr);
+		return false;
+	}
+	IDirect3DSurface9 *target = nullptr, *depth = nullptr;
+	device->GetRenderTarget(0, &target);
+	const bool retarget = target && target != backBuffer;
+	if (retarget) {
+		static bool logged;
+		if (!logged) logged = true, Note("overlay: the game presents with another render target bound; drawing on the back buffer");
+		device->GetDepthStencilSurface(&depth); // the game's may be smaller than the back buffer; the overlay needs none
+		device->SetDepthStencilSurface(nullptr);
+		device->SetRenderTarget(0, backBuffer);
+	}
+	IDirect3DStateBlock9* kept = nullptr;
+	device->CreateStateBlock(D3DSBT_ALL, &kept);
+	device->SetRenderState(D3DRS_COLORWRITEENABLE, 0xF);
+	device->SetRenderState(D3DRS_CLIPPLANEENABLE, 0);
+	device->SetRenderState(D3DRS_VERTEXBLEND, D3DVBF_DISABLE);
+	device->SetRenderState(D3DRS_INDEXEDVERTEXBLENDENABLE, FALSE);
+	device->SetRenderState(D3DRS_SRGBWRITEENABLE, FALSE);
+	device->SetTextureStageState(0, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_DISABLE);
+	device->SetTextureStageState(0, D3DTSS_TEXCOORDINDEX, 0);
+	device->SetSamplerState(0, D3DSAMP_MAXMIPLEVEL, 0);
+	device->SetSamplerState(0, D3DSAMP_SRGBTEXTURE, FALSE);
+	device->SetStreamSourceFreq(0, 1);
+	const HRESULT began = device->BeginScene();
+	if (SUCCEEDED(began)) {
+		draw(context);
+		device->EndScene();
+	} else {
+		static bool told;
+		if (!told) told = true, Note("overlay: BeginScene failed (0x%08lx): nothing of the overlay is drawn", began);
+	}
+	if (kept) {
+		kept->Apply();
+		kept->Release();
+	}
+	if (retarget) {
+		device->SetRenderTarget(0, target);
+		device->SetDepthStencilSurface(depth);
+	}
+	if (depth) depth->Release();
+	if (target) target->Release();
+	backBuffer->Release();
+	return SUCCEEDED(began);
+}
+
+} // namespace sfxt::game
