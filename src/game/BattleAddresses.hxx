@@ -1,0 +1,78 @@
+#pragma once
+
+// The typed address table of the SFxT battle, one per exe build (docs/design/EMBER_ROLLBACK_CORE.md section 4.11). The
+// values are in BattleAddresses.inc, the one file tools/check_addresses.py checks against the exes; no literal address
+// appears outside it and the two memento tables. VAs are at the preferred base 0x400000: Resolve them against the
+// loaded image. Includes: the standard library only; no Windows types.
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <variant>
+
+namespace sfxt::game {
+
+constexpr std::uintptr_t kPreferredBase = 0x400000;
+
+enum class ExeBuild { Steam, Community };
+const char* Name(ExeBuild build);
+
+// Why an exe is not one of the two: not a PE image at all, a PE image of no build we know, or a known build whose code is
+// not there to read (SteamStub keeps it encrypted until it runs).
+enum class DetectError { NotAnImage, UnknownBuild, Packed };
+const char* Describe(DetectError error);
+using DetectResult = std::variant<ExeBuild, DetectError>;
+
+// The build of the PE image loaded at `image` (the module's base): its link time, then the first bytes of
+// System::Update, which only an unpacked exe has in place.
+DetectResult Detect(const void* image);
+// The running exe's image.
+const void* MainImage();
+
+struct Code { // a function, with the first bytes it must start with (-1: any byte); va 0 = absent in this build
+	std::uintptr_t va = 0;
+	std::span<const short> prologue;
+	bool Present() const { return va != 0; }
+};
+struct Vtable { // a primary vftable
+	std::uintptr_t va = 0;
+	bool Present() const { return va != 0; }
+};
+struct Global { // a data address
+	std::uintptr_t va = 0;
+	bool Present() const { return va != 0; }
+};
+
+// The memento classes of the game (MementoTable*.inc): a primary vftable and the offset of its IMementoable subobject.
+struct MementoEntry {
+	std::uintptr_t vftable;
+	std::size_t offset;
+};
+
+struct BattleAddresses {
+	struct { Code update, destructor; Vtable vtable; } system;     // destructor: the deleting one, vtable slot 20
+	struct { Code readPads; Vtable director, detailDirector; } input;
+	struct {
+		Vtable timeDirector, matchDirector, replayDirector, charaActor, projectileActor, soundActor, decorActor, decorFxActor;
+		const MementoEntry* mementos = nullptr;
+		std::size_t mementoCount = 0;
+	} objects;
+	struct { Code findById, initialize; } mementoKey;              // checks and audit only, never called by netplay
+	struct { Code sceneExit, sceneEnter; } flow;
+	struct { Code actionComponent, voiceComponent; } components;
+	struct { Global emRandomSingleton, emEffectSeed; Vtable emRandom; } rng;
+	struct { Code frameEnd, wait; } limiter;
+	struct { Code play, stop, playing, cue, setCallback, setPosition, stopCategories, actorDtor; Global cueSheets; } sound;
+	struct { Code change, refresh, cancelSwaps, cancelEvents; } hud;
+	struct { Code itemActorCtor, saveRequest, suspendStateUpdate; } patches;
+	struct { Global io; Vtable ioVtable; } replay;                 // the idle assertion only
+};
+
+const BattleAddresses* BattleAddressesFor(ExeBuild build);
+
+// The address of a table entry in the image loaded at `image`.
+inline std::uint8_t* Resolve(std::uintptr_t va, const void* image) {
+	return const_cast<std::uint8_t*>(static_cast<const std::uint8_t*>(image)) + (va - kPreferredBase);
+}
+
+} // namespace sfxt::game
