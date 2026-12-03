@@ -177,7 +177,7 @@ void EveryRegionComesBack() {
 }
 
 // Pointer-holding words survive a restore as they are live: the fighter tail's hit vector (FighterTail.hxx) and the
-// motion block's Action shared_ptr (+0x8B4). Putting older ones back freed buffers twice (bb4f622c, the Deck's R6025).
+// motion block's Action shared_ptr (block +0x8B4, kMotionAction). Putting older ones back freed buffers twice (bb4f622c, the Deck's R6025).
 void LiveWordsStayLive() {
 	auto b = std::make_unique<Battle>();
 	BattleExtras extras(b->engine);
@@ -186,20 +186,20 @@ void LiveWordsStayLive() {
 	b->fighter[0].Set<std::uint32_t>(0x3698, 0x1000); // hit vector {begin, end, capacity}
 	b->fighter[0].Set<std::uint32_t>(0x36A0, 0x1078);
 	b->fighter[0].Set<std::uint32_t>(0x3600, 7);      // a plain tail word
-	b->action[1].Set<std::uint32_t>(0x8B4, 0xA0);     // the current Action
+	b->action[1].Set<std::uint32_t>(kMotionAction, 0xA0);     // the current Action
 	b->action[1].Set<std::uint32_t>(0x8C0, 1);
 	CHECK(extras.Save(0, s) == ExtrasSave::Saved);
 	b->fighter[0].Set<std::uint32_t>(0x3698, 0x2000); // grown: a new buffer
 	b->fighter[0].Set<std::uint32_t>(0x36A0, 0x20F0);
 	b->fighter[0].Set<std::uint32_t>(0x3600, 8);
-	b->action[1].Set<std::uint32_t>(0x8B4, 0xB0);
+	b->action[1].Set<std::uint32_t>(kMotionAction, 0xB0);
 	b->action[1].Set<std::uint32_t>(0x8C0, 2);
 	const ExtrasRestore r = extras.Restore(0, s);
 	CHECK_EQ(r.liveWordsKept, 1);
 	CHECK_EQ(b->fighter[0].Get<std::uint32_t>(0x3698), 0x2000u);
 	CHECK_EQ(b->fighter[0].Get<std::uint32_t>(0x36A0), 0x20F0u);
 	CHECK_EQ(b->fighter[0].Get<std::uint32_t>(0x3600), 7u);
-	CHECK_EQ(b->action[1].Get<std::uint32_t>(0x8B4), 0xB0u);
+	CHECK_EQ(b->action[1].Get<std::uint32_t>(kMotionAction), 0xB0u);
 	CHECK_EQ(b->action[1].Get<std::uint32_t>(0x8C0), 1u);
 }
 
