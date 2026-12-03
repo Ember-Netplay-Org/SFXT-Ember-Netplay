@@ -4,9 +4,12 @@
 // overlay calls the row Partner, SfxtLocale.inc). Costumes and colours are numbered as the game's select screen numbers
 // them, from 1.
 //
-// No picture of the game's is read yet (fighters, stages): every one is missing, which the shared screens draw as their
-// "?" card and plain names, the same at every size. Ember's own pictures (input prompts, flags) load as in every game.
+// The game's pictures are the picker's (SfxtPictures): a fighter is their face from the game's select screen, for the
+// portrait and the figure alike (the game has no picture of a whole fighter, nor of a costume or a colour), the partner
+// is theirs, and a stage its picture's card. Ember's own pictures (input prompts, flags) load as in every game.
 #include "ember/SfxtCatalog.hxx"
+#include "ember/SfxtOverlay.hxx"
+#include "ember/SfxtPictures.hxx"
 #include "ember/SfxtRoster.hxx"
 
 #include "common/GameCatalog.hxx"
@@ -20,6 +23,7 @@ namespace sf4e::ui {
 
 std::string StageLabel(int stageId, const selection::InstalledContent*)
 {
+	if (stageId == sfxte::catalog::kRandomStage) return loc::T("selection.random");
 	const std::string name = sfxte::catalog::StageName(stageId);
 	return name.empty() ? std::to_string(stageId) : name;
 }
@@ -45,10 +49,10 @@ const char* UltraLabel(int ultra)
 	return ember::FighterNameOr(ultra, "?");
 }
 
+// A table's brief caption names the partner whole too ("Ryu & Ken · Costume 1"): a code would read as a typo.
 const char* ShortUltraLabel(int ultra)
 {
-	const sfxte::roster::Fighter* partner = sfxte::roster::FighterAt(ultra);
-	return partner ? partner->code : "?";
+	return UltraLabel(ultra);
 }
 
 // No badge: the partner's name says it.
@@ -76,12 +80,16 @@ SelectionImage Missing()
 }
 } // namespace
 
-SelectionImage SelectionArt::Portrait(int, bool) { return Missing(); }
-SelectionImage SelectionArt::Character(int, int, int, bool) { return Missing(); }
+SelectionImage SelectionArt::Portrait(int fighter, bool) { return sfxte::overlay::Pictures().Face(fighter); }
+SelectionImage SelectionArt::Character(int fighter, int, int, bool) { return sfxte::overlay::Pictures().Face(fighter); }
 SelectionImage SelectionArt::Appearance(int, int, int) { return Missing(); }
-SelectionImage SelectionArt::Ultra(int, int) { return Missing(); }
+SelectionImage SelectionArt::Ultra(int, int ultra) { return sfxte::overlay::Pictures().Face(ultra); }
 SelectionImage SelectionArt::UltraIcon(int) { return Missing(); }
-SelectionImage SelectionArt::Stage(int) { return Missing(); }
+SelectionImage SelectionArt::Stage(int choice)
+{
+	if (const auto place = sfxte::roster::VersusStageOf(choice)) return sfxte::overlay::Pictures().Stage(place->stage);
+	return choice == sfxte::catalog::kRandomStage ? sfxte::overlay::Pictures().RandomStage() : Missing();
+}
 SelectionImage SelectionArt::RankingEmblem(const std::string&) { return Missing(); }
 // No digits or lettering of the game's: points in Ember's font.
 SelectionArt::GameSheet SelectionArt::PointDigitFiles() const { return {}; }

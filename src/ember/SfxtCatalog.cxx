@@ -7,12 +7,27 @@
 
 #include "common/GameCatalog.hxx"
 #include "common/SelectionPick.hxx"
+#include "common/StageCatalog.hxx"
 
 #include <array>
 #include <iterator>
 #include <optional>
 
 namespace sfxte::catalog {
+
+static_assert(kRandomStage == sf4e::selection::RandomStageId, "SFxT's Random stage is the library's");
+
+// The stages Versus offers, by id.
+const std::vector<int>& VersusStages()
+{
+	static const std::vector<int> stages = [] {
+		std::vector<int> ids;
+		for (int stage = 0; stage < roster::StageCount(); ++stage)
+			if (roster::StageAt(stage)->versus) ids.push_back(stage);
+		return ids;
+	}();
+	return stages;
+}
 
 namespace {
 
@@ -49,10 +64,17 @@ bool NormalizePick(Pick& pick, bool, const sf4e::selection::Availability*, const
 	return picks::FitPick(pick);
 }
 
-// No Random stage: a valid choice stays, any other is the first Versus stage.
-int ResolveStage(int choice, std::uint32_t, const sf4e::selection::RandomPool&, const sf4e::selection::InstalledContent*,
+// Random is a Versus stage drawn by `roll`, each as likely, then one of its floors; a valid choice stays, any other is
+// the first Versus stage. Every copy has every stage, so nothing is left out (`unavailable` is always empty).
+int ResolveStage(int choice, std::uint32_t roll, const sf4e::selection::RandomPool&, const sf4e::selection::InstalledContent*,
 	const std::vector<std::int64_t>&)
 {
+	if (choice == kRandomStage) {
+		const std::vector<int>& stages = VersusStages();
+		const auto count = static_cast<std::uint32_t>(stages.size());
+		const int stage = stages[roll % count];
+		return static_cast<int>(roster::StageChoice(stage, static_cast<int>(roll / count % roster::StageAt(stage)->floors)));
+	}
 	return static_cast<int>(ValidStage(choice) ? choice : VersusStageChoices().front());
 }
 
@@ -88,7 +110,7 @@ ember::GameCatalog MakeCatalog()
 		// The partner rides in `ultra`: every fighter is an Ultra choice.
 		roster::FighterCount(), &ValidPick, &ValidStage,
 		{roster::FighterIdOf("RYU"), roster::FighterIdOf("KAZ"), roster::FighterIdOf("CNL"), roster::FighterIdOf("NIN")},
-		-1, &FighterLocked, &AvailablePick, &NormalizePick, &ResolveStage, &FighterName, &CostumeCount, RosterOrder().data(),
+		static_cast<int>(kRandomStage), &FighterLocked, &AvailablePick, &NormalizePick, &ResolveStage, &FighterName, &CostumeCount, RosterOrder().data(),
 		kRoundCounts, static_cast<int>(std::size(kRoundCounts)), kRoundTimes, static_cast<int>(std::size(kRoundTimes)),
 		false, false, false};
 }
@@ -99,11 +121,8 @@ const std::vector<std::int64_t>& VersusStageChoices()
 {
 	static const std::vector<std::int64_t> choices = [] {
 		std::vector<std::int64_t> all;
-		for (int stage = 0; stage < roster::StageCount(); ++stage) {
-			const roster::Stage* entry = roster::StageAt(stage);
-			if (!entry->versus) continue;
-			for (int floor = 0; floor < entry->floors; ++floor) all.push_back(roster::StageChoice(stage, floor));
-		}
+		for (const int stage : VersusStages())
+			for (int floor = 0; floor < roster::StageAt(stage)->floors; ++floor) all.push_back(roster::StageChoice(stage, floor));
 		return all;
 	}();
 	return choices;

@@ -1,6 +1,7 @@
 // Ember's interface over SFxT's Direct3D 9 frames (SfxtOverlay.hxx).
 #include "ember/SfxtOverlay.hxx"
 
+#include "ember/SfxtPictures.hxx"
 #include "game/D3D9Hooks.hxx"
 #include "game/ModulePlace.hxx"
 #include "sfxt/Sfxt.hxx"
@@ -19,6 +20,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <filesystem>
 #include <memory>
 #include <string>
 
@@ -190,6 +192,28 @@ IDirect3DDevice9* Device()
 unsigned DeviceGeneration()
 {
 	return s_deviceGeneration;
+}
+
+namespace {
+
+// Where the game's pictures are read: the game's folder, or for a test the folder SFXT_ART_ROOT names (an empty one shows
+// the picker with none of them).
+std::filesystem::path ArtRoot()
+{
+	wchar_t root[MAX_PATH];
+	const DWORD length = GetEnvironmentVariableW(L"SFXT_ART_ROOT", root, MAX_PATH);
+	return length && length < MAX_PATH ? std::filesystem::path(root) : std::filesystem::path(sfxt::game::FolderOf(nullptr));
+}
+
+} // namespace
+
+PictureStore& Pictures()
+{
+	// Never destroyed: the process ends in the game's own exit, where neither its device nor the store's reading thread
+	// may be waited on.
+	static PictureStore* store = new PictureStore(ArtRoot(), [](const std::string& line) { sfxt::Log("%s", line.c_str()); });
+	store->BeginFrame(ImGui::GetFrameCount(), s_deviceGeneration, [] { return sf4e::ui::D3D9TextureUploader(s_device); });
+	return *store;
 }
 
 } // namespace sfxte::overlay
