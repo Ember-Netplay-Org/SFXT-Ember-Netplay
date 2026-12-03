@@ -790,6 +790,9 @@ public:
   counted in the close line.
 - `Mode::GgpoSyncTest` hands GGPO the save's `Local` hash as its checksum and keeps no checkpoints (the synctest backend
   has no confirmed frame); it has no ignored inputs either, which `GameInputs` makes harmless.
+- `FramePacer::Sample` has a second form, `Sample(const PaceSample&)` (`Gated`, `Stalled`, `Measured` with the rift):
+  `Sample(session)` only reads the session into one, and the R1 (e) test drives the pacer on simulated time with it.
+  `Reset` touches only the pacing side; a limiter call in flight is fenced by the mailbox's generation.
 - CMake: `sfxt_netplay` also links the library's `ember_neutral`, as `$<LINK_ONLY:...>`, for the definitions behind
   two `common/` headers (`sf4e__GgpoGate.cxx`'s result policy, `sf4e__RollbackDiagnostics.cxx`); no include folder of it
   reaches the target.
@@ -1146,7 +1149,8 @@ away, which keeps rollbacks frequent and 3,000 frames near 13 s. (b) runs twice,
 2. A control case (`desync`) makes one copy drift from frame 1,000 and requires the checkpoints to differ from 1,020
 on, so (b)'s equality is not vacuous. (c) is one test of three matches (a refused save, a failed load, an `Abort` from a
 replayed frame); "no callback after close" is checked as "the game is never called again". (d) also checks the HUD's
-reading 3 s into the silence (warning on, countdown between 3 and 6.5 s). Tests: `tests/netplay/netplay.cmake`, `SfxtNetplay*`.
+reading 3 s into the silence (warning on, countdown between 3 and 6.5 s). (e) runs on simulated time with a 40 ms-old
+view of the other side's advantage. Tests: `tests/netplay/netplay.cmake`, `SfxtNetplay*`.
 
 Order: R1 needs no game. R2 before any two-copy run (it finds missing state in minutes and has the best diagnostics).
 R3 at delay 0 is the first two-copy gate (rollbacks every frame). R4 and R5 after.

@@ -8,6 +8,8 @@ target_link_libraries(sfxt_netplay_mock PUBLIC sfxt_netplay)
 sfxt_add_unit_test(NAME SfxtNetplaySavePool LABELS unit SOURCES save_pool_test.cxx LIBS sfxt_netplay STD 20 TIMEOUT 15)
 sfxt_add_unit_test(NAME SfxtNetplayCheckpointLog LABELS unit SOURCES checkpoint_log_test.cxx LIBS sfxt_netplay STD 20
     TIMEOUT 15)
+# Two-way rift pacing on simulated time (R1 e): no clock, no sockets.
+sfxt_add_unit_test(NAME SfxtNetplayFramePacer LABELS unit SOURCES frame_pacer_test.cxx LIBS sfxt_netplay STD 20 TIMEOUT 15)
 
 # Two sessions in one process over an impaired loopback link (R1 b, c, d). One executable; each case is a test of its
 # own, named by its argument (rollback_session_test.cxx says what each checks). Run without one, it plays GGPO's synctest.
