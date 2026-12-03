@@ -17,6 +17,8 @@ src/game/MementoTable.inc or MementoTable.Community.inc. Each row says what to v
           function a one-jump thunk there goes to) is the record template, `cmp dword ptr [ebx+key], 0` and
           `lea edi, [ebx+key]` at +0x32 and a call of mementoKey.initialize in it. And every call of Initialize in the
           exe is one of these records or mementoKey.inputRecord: no class records into a ring the table does not list.
+  SEED    the class of VTABLE row group.field embeds an EmRandom at the row's offset: the row's constructor (up to its
+          first `ret` before int3 padding) stores the class's vftable at [reg] and rng.emRandom's at [reg + offset].
 
 A row whose VA for the build is 0 is absent there and only counted. The exe must be unpacked (a packed exe's code is
 encrypted: the signatures fail). Exit code 0 when every present row passes, 1 otherwise. Standard library only.
@@ -33,8 +35,10 @@ SRC_GAME = Path(__file__).resolve().parent.parent / "src" / "game"
 ROW = re.compile(r'^(CODE|VTABLE|DATA|OFFSET)\((\w+), (\w+), (0x[0-9A-Fa-f]+), (0x[0-9A-Fa-f]+)(?:, "([^"]*)")?\)\s*$')
 MEMENTO = re.compile(r'^\s*\{(0x[0-9A-Fa-f]+), 0x[0-9A-Fa-f]+\},\s*// (.+)$')
 RING = re.compile(r'^RING\((\w+), (\w+), (0x[0-9A-Fa-f]+)\)\s*$')
+SEED = re.compile(r'^SEED\((\w+), (\w+), (0x[0-9A-Fa-f]+), (0x[0-9A-Fa-f]+), (0x[0-9A-Fa-f]+)\)\s*$')
 RECORD_SLOT, RECORD_KEY_AT, RECORD_SPAN = 6, 0x32, 0x160
 THUNK = bytes.fromhex("55 8B EC 5D E9")  # push ebp; mov ebp, esp; pop ebp; jmp rel32
+CTOR_SPAN = 0x1000  # the longest constructor a SEED row may name
 
 
 class Image:
@@ -171,6 +175,40 @@ def check_ring_callers(image, initialize, records):
     return len(sites), problems
 
 
+def function_body(image, va):
+    """The bytes from va up to its first ret (C3, or C2 imm16) followed by int3 padding, or None."""
+    body = image.read(va, CTOR_SPAN)
+    if body is None:
+        return None
+    m = re.search(rb"\xC3\xCC|\xC2..\xCC", body, re.S)
+    return body[:m.end() - 1] if m else None
+
+
+def stores_immediate(body, disp, value):
+    """Whether body has `mov dword ptr [reg + disp], value` (disp 0: [reg]; no SIB, no absolute address)."""
+    imm = struct.pack("<I", value)
+    if disp == 0:
+        forms = [bytes([0xC7, r]) + imm for r in range(8) if r not in (4, 5)]
+    elif disp < 0x80:
+        forms = [bytes([0xC7, 0x40 | r, disp]) + imm for r in range(8) if r != 4]
+    else:
+        forms = [bytes([0xC7, 0x80 | r]) + struct.pack("<I", disp) + imm for r in range(8) if r != 4]
+    return any(form in body for form in forms)
+
+
+def check_seed(image, ctor, vftable, emrandom, offset):
+    if not image.in_code(ctor):
+        return "the constructor is not in an executable section"
+    body = function_body(image, ctor)
+    if body is None:
+        return "the constructor has no ret before int3 padding within %#x bytes" % CTOR_SPAN
+    if not stores_immediate(body, 0, vftable):
+        return f"the constructor {ctor:#x} does not store the class's vftable {vftable:#x} at [reg]"
+    if not stores_immediate(body, offset, emrandom):
+        return f"the constructor {ctor:#x} does not store the EmRandom vftable {emrandom:#x} at [reg + {offset:#x}]"
+    return None
+
+
 def class_to_rtti(cpp_name):
     return ".?AV" + "@".join(reversed(cpp_name.split("::"))) + "@@"
 
@@ -188,6 +226,12 @@ def table_rows(column):
             group, field, key = m.groups()
             vftable = next(va for label, kind, va, _ in rows if label == f"{group}.{field}" and kind == "VTABLE")
             rows.append((f"ring {group}.{field}", "RING", vftable, int(key, 16)))
+        m = SEED.match(line)
+        if m:
+            group, field, steam, community, offset = m.groups()
+            vftable = next(va for label, kind, va, _ in rows if label == f"{group}.{field}" and kind == "VTABLE")
+            emrandom = next(va for label, kind, va, _ in rows if label == "rng.emRandom")
+            rows.append((f"seed {group}.{field}", "SEED", int((steam, community)[column], 16), (vftable, emrandom, int(offset, 16))))
     memento_file = ("MementoTable.inc", "MementoTable.Community.inc")[column]
     for line in (SRC_GAME / memento_file).read_text().splitlines():
         m = MEMENTO.match(line)
@@ -225,6 +269,8 @@ def main(argv):
         elif kind == "RING":
             record, problem = check_ring(image, va, verify)
             records.add(record)
+        elif kind == "SEED":
+            problem = check_seed(image, va, *verify)
         elif verify is None:  # the template row: only that it is a vftable at all
             problem = check_vtable(image, va, image.rtti_name(va)) if image.rtti_name(va) else "no RTTI"
         else:
