@@ -50,6 +50,8 @@ public:
 	// Puts every hook back (the destructor does): detours detached in one transaction, slots restored.
 	void DetachAll();
 	bool Committed() const { return committed_; }
+	// The hooks collected (detours and slots).
+	std::size_t Size() const { return detours_.size() + slots_.size(); }
 
 private:
 	struct Detour {

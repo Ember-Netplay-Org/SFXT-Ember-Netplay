@@ -107,7 +107,7 @@ HashedSave GameplayHash::Hash(const BattleSystem& s, const SavedState& save, Has
 		if (e.status == Recorded::Stale) {
 			++result.stale;
 			++c.stale;
-			if (sink) sink->Memento(e.ring.ringClass, 0);
+			if (sink) sink->Memento(e.ring.ringClass, 0, {}, {});
 			return;
 		}
 		const ClassMask* mask = maskOf_[e.ring.ringClass];
@@ -117,7 +117,7 @@ HashedSave GameplayHash::Hash(const BattleSystem& s, const SavedState& save, Has
 		const ByteRange entry{kMementoVtable.end, static_cast<std::uint32_t>(e.memento.size())};
 		const std::size_t n = HashedParts(groups, scope, facesCamera, entry, parts);
 		const std::uint64_t hash = HashParts(e.memento, std::span(parts).first(n), e.ring.ringClass);
-		if (sink) sink->Memento(e.ring.ringClass, hash);
+		if (sink) sink->Memento(e.ring.ringClass, hash, e.memento, std::span(parts).first(n));
 		c.sum += hash;
 		++c.entries;
 		++result.entries;
@@ -126,9 +126,9 @@ HashedSave GameplayHash::Hash(const BattleSystem& s, const SavedState& save, Has
 	Contribution regions;
 	for (const ExtraRegion& r : save.extras.regions) {
 		const std::size_t n = HashedParts(RegionGroups(r.kind), scope, false, {0, r.size}, parts);
-		const std::uint64_t hash =
-			HashParts(save.extras.bytes.subspan(r.offset, r.size), std::span(parts).first(n), static_cast<std::uint64_t>(r.kind));
-		if (sink) sink->Region(r, hash);
+		const std::span<const std::uint8_t> bytes = save.extras.bytes.subspan(r.offset, r.size);
+		const std::uint64_t hash = HashParts(bytes, std::span(parts).first(n), static_cast<std::uint64_t>(r.kind));
+		if (sink) sink->Region(r, hash, bytes, std::span(parts).first(n));
 		regions.sum += hash;
 		++regions.entries;
 	}

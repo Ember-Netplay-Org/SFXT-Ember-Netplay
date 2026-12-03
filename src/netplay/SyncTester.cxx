@@ -7,10 +7,6 @@ namespace sfxt::netplay {
 
 namespace {
 
-// The tags the tester keeps the two images under for BattleGame::DescribeDifference.
-constexpr int kTagSaved = 0;
-constexpr int kTagReplayed = 1;
-
 constexpr const char* kNoRegionDetail = "the hashes differ; the game names no region";
 
 int ClampedDistance(int distance)
@@ -165,9 +161,9 @@ bool SyncTester::CheckReplay(int from, int now)
 // The game's account of how the first-played image and the replayed one differ.
 std::string SyncTester::Differences(int firstSlot, int otherSlot)
 {
-	game_.KeepImage(firstSlot, kTagSaved);
-	game_.KeepImage(otherSlot, kTagReplayed);
-	return game_.DescribeDifference(kTagSaved, kTagReplayed);
+	game_.KeepImage(firstSlot, kSavedTag);
+	game_.KeepImage(otherSlot, kReplayedTag);
+	return game_.DescribeDifference(kSavedTag, kReplayedTag);
 }
 
 // Records the first failure only. Always returns false, so callers `return Fail(...)`.

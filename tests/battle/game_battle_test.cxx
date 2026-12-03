@@ -1,7 +1,8 @@
 // GameBattle (src/battle/GameBattle.hxx) over the fake SFxT battle (FakeSfxt.hxx): the save and load steps in the fixed
 // order, a failing step latched with no game call after it, the ignored-input frames, the result taken from a confirmed
 // frame only; and the synctest (netplay::SyncTester, distances 1 to 8, random schedules and mispredictions) over the
-// whole stack, clean on a correct battle, and catching and naming a store that forgets one extra.
+// whole stack, clean on a correct battle, and catching and naming a store that forgets one extra (with the lab's kept
+// bytes, its byte ranges too).
 
 #include <algorithm>
 #include <cstdio>
@@ -236,6 +237,22 @@ void AForgottenExtraIsCaughtAndNamed() {
 	CHECK(report.detail.find("Chara::Detail::Actor") != std::string::npos);
 }
 
+// The lab's hunting mode: with the bytes kept, the same miss names the fighter's differing byte ranges and both values.
+void ItsBytesAreNamedWhenKept() {
+	FakeSfxt b;
+	b.Engine().forgetVoice = true;
+	b.Game().KeepImageBytes(true);
+	SyncTester::Config config;
+	config.distance = 1;
+	CHECK(RunSyncTest(b, config, 2500).verdict == SyncTester::Verdict::ReplayMismatch);
+	const std::string bytes = b.Game().Images().DescribeBytes(SyncTester::kSavedTag, SyncTester::kReplayedTag);
+	std::printf("bytes: %s\n", bytes.c_str());
+	CHECK(bytes.find("Chara::Detail::Actor #") != std::string::npos);
+	CHECK(bytes.find(": +0x") != std::string::npos && bytes.find('/') != std::string::npos);
+	const std::vector<sfxt::battle::ImagePart> parts = b.Game().Images().Parts(SyncTester::kReplayedTag);
+	CHECK(!parts.empty() && !parts.back().bytes.empty());
+}
+
 } // namespace
 
 int main() {
@@ -246,6 +263,7 @@ int main() {
 	TheResultIsTakenOnlyFromAConfirmedFrame();
 	TheSyncTestFindsNothingAtEveryDistance();
 	AForgottenExtraIsCaughtAndNamed();
+	ItsBytesAreNamedWhenKept();
 	std::puts("game_battle_test: ok");
 	return 0;
 }

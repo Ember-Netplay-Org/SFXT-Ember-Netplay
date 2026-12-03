@@ -57,6 +57,10 @@ class SyncTester {
 public:
 	// GGPO predicts at most 8 frames ahead.
 	static constexpr int kMaxDistance = 8;
+	// The tags the two images of a mismatch are kept under (BattleGame::KeepImage): the first play's and the other one
+	// (the replay's, or the restored state's).
+	static constexpr int kSavedTag = 0;
+	static constexpr int kReplayedTag = 1;
 
 	struct Config {
 		int distance = kMaxDistance;      // 1..kMaxDistance; outside it is clamped

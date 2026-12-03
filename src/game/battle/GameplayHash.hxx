@@ -47,11 +47,15 @@ struct ClassGap {
 };
 
 // Each part's own hash as Hash folds it in: what a synctest names when two saves differ (battle/BattleImages). A part is
-// one object's memento entry (its ring class; a stale entry reports 0) or one gap region.
+// one object's memento entry (its ring class; a stale entry reports 0 and no bytes) or one gap region. `bytes` is the
+// whole entry or region, `hashed` the ranges of it the scope's masks leave (what the hash read): the lab's byte diffs and
+// state dumps (lab/StateDump) keep exactly those. Both spans are valid only during the call.
 class HashPartSink {
 public:
-	virtual void Memento(std::size_t ringClass, std::uint64_t hash) = 0;
-	virtual void Region(const ExtraRegion& region, std::uint64_t hash) = 0;
+	virtual void Memento(std::size_t ringClass, std::uint64_t hash, std::span<const std::uint8_t> bytes,
+	                     std::span<const ByteRange> hashed) = 0;
+	virtual void Region(const ExtraRegion& region, std::uint64_t hash, std::span<const std::uint8_t> bytes,
+	                    std::span<const ByteRange> hashed) = 0;
 
 protected:
 	~HashPartSink() = default;

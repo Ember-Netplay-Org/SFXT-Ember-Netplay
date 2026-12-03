@@ -112,6 +112,12 @@ public:
 	void SetStepClock(StepClock* clock) { clock_ = clock; }
 	std::optional<GameFailure> Failure() const { return failure_; }
 
+	// The lab's view (lab/): the key a slot's save recorded its mementos under, the kept images (with their bytes when
+	// asked for before the session prepares its slots: the hunting mode, a copy of every hashed byte per save).
+	game::FrameKey SavedKey(int slot) const { return slots_.at(static_cast<std::size_t>(slot)).key; }
+	void KeepImageBytes(bool keep) { images_.KeepBytes(keep); }
+	const BattleImages& Images() const { return images_; }
+
 	// netplay::BattleGame
 	std::string_view BuildId() const override;
 	bool PrepareSlots(int slots, std::string* why) override;
