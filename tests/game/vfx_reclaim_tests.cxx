@@ -1,0 +1,84 @@
+// VfxReclaim (src/game/VfxReclaim): a dead Vfx object is held until its death leaves the effect ring, in death order,
+// and a restore forgets the deaths it undoes.
+#include <doctest/doctest.h>
+
+#include "game/VfxReclaim.hxx"
+
+using namespace sfxt::game;
+
+namespace {
+constexpr VfxObject kSpark = 0x2000, kTrail = 0x3000;
+
+// One reclaim's question in the update of `frame`.
+bool Keep(VfxReclaim& reclaim, VfxObject object, bool alive, std::uint32_t frame) {
+	reclaim.BeginUpdate(frame);
+	return reclaim.KeepAlive(object, alive);
+}
+} // namespace
+
+TEST_CASE("a dead object is kept until its death leaves the ring, then reclaimed once") {
+	VfxReclaim reclaim;
+	CHECK(Keep(reclaim, kSpark, true, 99));
+	CHECK(reclaim.Held() == 0);
+	CHECK(Keep(reclaim, kSpark, false, 100)); // dies in the update after frame 100's save
+	for (std::uint32_t frame = 101; frame < 100 + VfxReclaim::kHoldFrames; ++frame) CHECK(Keep(reclaim, kSpark, false, frame));
+	CHECK(reclaim.Held() == 1);
+	CHECK_FALSE(Keep(reclaim, kSpark, false, 100 + VfxReclaim::kHoldFrames)); // frame 100 left the ring
+	CHECK(reclaim.Held() == 0);
+}
+
+TEST_CASE("asked twice in one reclaim (list and group), a death is noted once") {
+	VfxReclaim reclaim;
+	CHECK(Keep(reclaim, kSpark, false, 5));
+	CHECK(Keep(reclaim, kSpark, false, 5));
+	CHECK(reclaim.Held() == 1);
+	CHECK_FALSE(Keep(reclaim, kSpark, false, 5 + VfxReclaim::kHoldFrames));
+}
+
+TEST_CASE("deaths are reclaimed in the order they happened") {
+	VfxReclaim reclaim;
+	Keep(reclaim, kTrail, false, 10);
+	Keep(reclaim, kSpark, false, 12);
+	const std::uint32_t first = 10 + VfxReclaim::kHoldFrames;
+	CHECK_FALSE(Keep(reclaim, kTrail, false, first));
+	CHECK(Keep(reclaim, kSpark, false, first));
+	CHECK(Keep(reclaim, kSpark, false, first + 1));
+	CHECK_FALSE(Keep(reclaim, kSpark, false, first + 2));
+}
+
+TEST_CASE("a restore to the death's frame or before undoes it; the corrected timeline's death counts afresh") {
+	VfxReclaim reclaim;
+	Keep(reclaim, kTrail, false, 20); // the mispredicted hit killed the fireball's trail
+	reclaim.Restored(20); // back to the state saved before that update: the trail was alive
+	CHECK(reclaim.Held() == 0);
+	CHECK(Keep(reclaim, kTrail, true, 20)); // the arena copy made it alive again
+	CHECK(Keep(reclaim, kTrail, false, 30)); // it dies later on the corrected timeline
+	CHECK(Keep(reclaim, kTrail, false, 29 + VfxReclaim::kHoldFrames));
+	CHECK_FALSE(Keep(reclaim, kTrail, false, 30 + VfxReclaim::kHoldFrames));
+}
+
+TEST_CASE("a restore after the death keeps holding it") {
+	VfxReclaim reclaim;
+	Keep(reclaim, kSpark, false, 20);
+	reclaim.Restored(21);
+	CHECK(reclaim.Held() == 1);
+	CHECK_FALSE(Keep(reclaim, kSpark, false, 20 + VfxReclaim::kHoldFrames));
+}
+
+TEST_CASE("an object reported alive again is no longer held") {
+	VfxReclaim reclaim;
+	Keep(reclaim, kSpark, false, 3);
+	CHECK(Keep(reclaim, kSpark, true, 4));
+	CHECK(reclaim.Held() == 0);
+}
+
+TEST_CASE("past kMaxHeld a death is reclaimed at once and counted") {
+	VfxReclaim reclaim;
+	for (VfxObject i = 0; i < VfxReclaim::kMaxHeld; ++i) CHECK(Keep(reclaim, 0x10000 + i * 0x100, false, 1));
+	CHECK_FALSE(Keep(reclaim, kSpark, false, 1));
+	CHECK(reclaim.Overflows() == 1);
+	CHECK(reclaim.Held() == VfxReclaim::kMaxHeld);
+	reclaim.Clear();
+	CHECK(reclaim.Held() == 0);
+	CHECK(Keep(reclaim, kSpark, false, 2));
+}
