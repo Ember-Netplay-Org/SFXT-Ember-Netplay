@@ -110,6 +110,7 @@ void SeedAudit::Audit(const game::BattleSystem& s, int frame) {
 		Note(*first, finding, in, of, frame);
 		first = last;
 	}
+	if (counts_.audits % kSummaryEvery == 1) Summary();
 }
 
 void SeedAudit::Note(const Hit& hit, SeedFinding finding, unsigned in, unsigned of, int frame) {
@@ -123,7 +124,10 @@ void SeedAudit::Note(const Hit& hit, SeedFinding finding, unsigned in, unsigned 
 }
 
 void SeedAudit::End() {
-	if (!counts_.audits) return;
+	if (counts_.audits) Summary();
+}
+
+void SeedAudit::Summary() const {
 	const SeedCounts& c = counts_;
 	netplay::Logf(log_,
 	              "seeds: %u audits of %u objects: %u EmRandoms where the SEED rows say, %u absent, %u unlisted, %u stray "

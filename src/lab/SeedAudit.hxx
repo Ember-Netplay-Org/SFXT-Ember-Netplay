@@ -43,7 +43,9 @@ public:
 	void Begin();
 	// One audit of every live memento object of `s`, at `frame`.
 	void Audit(const game::BattleSystem& s, int frame);
-	// The battle's counts (also logged by End).
+	// The battle's counts, logged after the first audit, every kSummaryEvery audits and by End (a lab run is often
+	// stopped before its battle ends).
+	static constexpr unsigned kSummaryEvery = 60;
 	const SeedCounts& Counts() const { return counts_; }
 	void End();
 
@@ -59,6 +61,7 @@ private:
 		SeedFinding finding;
 	};
 	void Note(const Hit& hit, SeedFinding finding, unsigned in, unsigned of, int frame);
+	void Summary() const;
 
 	netplay::LogSink log_;
 	SeedCounts counts_;

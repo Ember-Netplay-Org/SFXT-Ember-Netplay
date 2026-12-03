@@ -72,16 +72,17 @@ void TheTableAndTheScanAreCompared() {
 	want.unlisted = 2;
 	want.stray = 1;
 	CHECK(audit.Counts() == want);
-	CHECK_EQ(lines.size(), std::size_t(2)); // the unlisted offset and the stray one, once each
+	CHECK_EQ(lines.size(), std::size_t(3)); // the unlisted offset and the stray one, once each, and the first summary
 	CHECK(lines[0].find("+0x30, 2 of 2 objects") != std::string::npos && lines[0].find("unlisted") != std::string::npos);
 	CHECK(lines[1].find("+0x40, 1 of 2 objects") != std::string::npos && lines[1].find("stray") != std::string::npos);
+	CHECK(lines[2].find("1 audits of 6 objects") != std::string::npos);
 
 	b->holder[1].Set<std::uint32_t>(kListedAt, 0); // the row's EmRandom gone from one holder
 	audit.Audit(b->View(), 10);
 	CHECK_EQ(audit.Counts().absent, 1u);
 	CHECK_EQ(audit.Counts().listed, 3u);
-	CHECK_EQ(lines.size(), std::size_t(3)); // only the new finding is logged
-	CHECK(lines[2].find("absent") != std::string::npos);
+	CHECK_EQ(lines.size(), std::size_t(4)); // only the new finding is logged
+	CHECK(lines[3].find("absent") != std::string::npos);
 	audit.End();
 	CHECK(lines.back().find("THE TABLE AND THE SCAN DISAGREE") != std::string::npos);
 }
@@ -96,8 +97,8 @@ void ATableThatCoversEveryEmRandomAgrees() {
 	audit.Audit(b->View(), 0);
 	audit.End();
 	CHECK_EQ(audit.Counts().listed, 4u);
-	CHECK_EQ(lines.size(), std::size_t(1));
-	CHECK(lines[0].find("the table and the scan agree") != std::string::npos);
+	CHECK_EQ(lines.size(), std::size_t(2)); // the first summary and End's
+	CHECK(lines[1].find("the table and the scan agree") != std::string::npos);
 }
 
 } // namespace
