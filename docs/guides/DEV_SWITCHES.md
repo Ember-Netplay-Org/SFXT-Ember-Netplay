@@ -26,14 +26,16 @@ starts). Players need none of them. Ember's `xlive.dll` reads a few more of its 
 | `SFXT_STATS=1` | The F8 stats line from the start. |
 | `SFXT_NET_WINDOW=1` | The F9 window's test pair: the other copy's IP and both UDP ports, then Host on one copy and Join on the other. |
 | `SFXT_DELAY=N` | The pair's input delay, 0 to 8 frames (default Auto from the last ping, 2 before one). |
-| `SFXT_FORCE_PICKS` | The next Versus is this match, select screens skipped: `RYU/1/1,KEN,KAZ,JIN` (side 1 point, partner, side 2 point, partner; costume and colour optional). |
-| `SFXT_FORCE_STAGE` | That match's stage and floor, `UWZ/0`. |
-| `SFXT_ALL_HUMAN=1` | Every player of the forced match is human (netplay feeds both sides). |
-| `SFXT_BOT=1` | This copy's netplay pad, and both pads in the lab, come from a bot that mashes and plays specials. |
+| `SFXT_FORCE_PICKS` | The developer's Versus (`src/sfxt/DevLaunch.cxx`, a `BattleLaunch` through `game/VersusLaunch`): `RYU/1/1,KEN,KAZ,JIN` (side 1 point, partner, side 2 point, partner; costume and colour from 1, optional). Armed whenever the main menu is in front: the next Versus, entered from the menu or by `command.txt`, is this match, select screens skipped, every player human, back at the main menu when it ends. |
+| `SFXT_FORCE_STAGE` | That match's stage and floor (from 0), `MSR/2`; default `UWZ/0`. |
+| `SFXT_FORCE_RULES` | That match's rounds and round seconds, `1/30`; default `3/99`. |
+| `SFXT_FORCE_SEED` | That match's fighter seed base, hex; default `5eed0000`. |
+| `command.txt` | With `SFXT_FORCE_PICKS`: a harness writes `versus` to `<data dir>\command.txt` to enter Versus from the main menu with no pad press, `leave` to leave the battle for the main menu. |
+| `SFXT_LOCAL_MATCH=1` | A room's match that both seats readied starts a LOCAL offline Versus on each copy from the room's data (no netplay: each copy plays its own battle, with `SFXT_BOT` bots on both sides), and back at the main menu the room hears its result (`src/ember/LocalMatch`, docs/design/EMBER_MATCH_FLOW.md). Without it a room's match is refused. |
+| `SFXT_BOT=1` | This copy's netplay pad, both pads in the lab, and both pads of a launched battle without netplay (the developer's Versus, `SFXT_LOCAL_MATCH`), come from a bot that mashes and plays specials. In a launched battle without netplay the bot starts from the launch's seed, so two copies of one room match play the same battle. |
 | `SFXT_BOT_SUPERS=1` | Half the bot's moves are supers. |
 | `SFXT_ROOM_FIREBALLS=1` | The bot throws a fireball in 3 of 4 moves. |
 | `SFXT_PRESS=1` | A hex button mask written to `<data dir>\press.txt` is pressed on pad 0 for 6 frames (unattended runs). |
-| `SFXT_CONFIRM=<hex>` | The button pressed while the forced picks drive a select screen (default `40`). |
 | `SFXT_PAD_LOG=1` | Logs every change of the menu pads. |
 | `SFXT_HITCH_MS=N` | Logs a battle frame slower than N ms with its parts (default 50, `0` off). |
 | `SFXT_STATE_DUMP=1` | In netplay, every 10th frame's hashed state to `<data dir>\state-<session>-<frame>.txt`. |
