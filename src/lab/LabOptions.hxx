@@ -1,0 +1,58 @@
+#pragma once
+
+// The in-game lab's switches (docs/design/EMBER_ROLLBACK_CORE.md sections 4.10 and 7, rung R2; docs/guides/DEV_SWITCHES.md),
+// read once when the process starts. SFXT_SYNCTEST is the one that matters: with it set, the rollback core owns every
+// lab battle of this process and the sidecar's own netcode is not installed (src/sfxt/Sidecar.cxx, ChooseBattleOwner).
+//
+//   SFXT_SYNCTEST=<N>[,<seed>][,mispredict]  N 1..8: the synctest's depth (a check every N frames, N deep; with a seed,
+//                                            random spacing and depth 1..N); 0: the reference run, every frame saved and
+//                                            none restored (same bot, same seed: the frames a synctest run must equal)
+//   SFXT_LAB_BOT=<style>[,<seed>]            LabBot's style (mix, fireballs, supers, idle, pandora, assault, tags), seed
+//   SFXT_LAB_SEED=<hex>                      the battle's seed (sim stream, fighters' seed base), default 5EED0000
+//   SFXT_LAB_X1=1                            the frame key's lines (x1: clock, save, restore), a Vfx census per save/load
+//   SFXT_LAB_DISCOVER=<f>,<f>...             CoverageAudit's discovery after these fight frames (coverage: lines)
+//   SFXT_LAB_BYTES=1                         every save keeps its hashed bytes: a mismatch names byte ranges and dumps
+//   SFXT_LAB_SHOTS=<a>-<b>[,<c>-<d>...]      before each of these battle frames the lab waits for a screenshot
+//                                            (<data dir>\shot-request.txt holds the frame; the run script deletes it)
+//   SFXT_LAB_HITCH_MS=<ms>                   a frame slower than this is logged with its parts (default 12)
+//   SFXT_LAB_SOUND=1                         the sound module's lines (sound:), measure lines included
+//
+// Includes: the standard library only (tested on its own).
+
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "lab/LabBot.hxx"
+
+namespace sfxt::lab {
+
+struct LabOptions {
+	int distance = 0;               // 0: reference run
+	std::uint32_t scheduleSeed = 0; // 0: a check every `distance` frames
+	bool mispredict = false;
+	BotStyle bot = BotStyle::Mix;
+	std::uint32_t botSeed = 1;
+	std::uint32_t battleSeed = 0x5EED0000u;
+	bool x1 = false;
+	std::vector<int> discoverAt;                    // fight frames, ascending
+	bool keepBytes = false;
+	std::vector<std::pair<int, int>> shots;         // battle frame ranges, inclusive
+	double hitchMs = 12.0;
+	bool soundLines = false;
+
+	bool Shoots(int frame) const;
+};
+
+// A switch's value, or null when it is not set.
+using Environment = std::function<const char*(const char* name)>;
+
+// Whether this process runs the lab at all (SFXT_SYNCTEST set).
+bool SyncTestRequested(const Environment& env);
+// The options, or the reason a switch was not understood.
+std::optional<LabOptions> ReadLabOptions(const Environment& env, std::string* why);
+
+} // namespace sfxt::lab

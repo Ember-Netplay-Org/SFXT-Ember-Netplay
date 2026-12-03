@@ -1,7 +1,8 @@
 # The developer lab (src/lab, docs/design/EMBER_ROLLBACK_CORE.md section 4.1): tools that run inside a lab battle and
-# never in a player build, so nothing a player runs links sfxt_lab. Its files may include battle/, game/ and netplay/.
-# Each lab package adds its files here with target_sources(sfxt_lab PRIVATE ...) from its own cmake file; this one makes
-# the target if no earlier file did, and adds CoverageAudit's discovery mode (package B3).
+# never in a player build. Its files may include battle/, game/ and netplay/. CoverageAudit's discovery mode (package B3)
+# and the synctest lab (package C3's lab half: SyncTestLab, the battle driver and composition root under SFXT_SYNCTEST;
+# LabBot; LabProbe and LabClock, its measurements; StateDump; LabOptions, its switches). sfxt_battle is defined later
+# (sfxt_70): a link by name resolves at generation.
 if(NOT TARGET sfxt_lab)
     add_library(sfxt_lab STATIC)
     target_include_directories(sfxt_lab PUBLIC "${SFXT_ROOT}/src")
@@ -9,4 +10,13 @@ if(NOT TARGET sfxt_lab)
     target_compile_options(sfxt_lab PRIVATE /W4 /WX /permissive- "/d1trimfile:${SFXT_SOURCE_ROOT}")
     target_link_libraries(sfxt_lab PUBLIC sfxt_game)
 endif()
-target_sources(sfxt_lab PRIVATE "${SFXT_ROOT}/src/lab/CoverageAudit.cxx")
+set(SFXT_LAB_DIR "${SFXT_ROOT}/src/lab")
+target_sources(sfxt_lab PRIVATE
+    "${SFXT_LAB_DIR}/CoverageAudit.cxx"
+    "${SFXT_LAB_DIR}/LabBot.cxx"
+    "${SFXT_LAB_DIR}/LabOptions.cxx"
+    "${SFXT_LAB_DIR}/LabClock.cxx"
+    "${SFXT_LAB_DIR}/LabProbe.cxx"
+    "${SFXT_LAB_DIR}/StateDump.cxx"
+    "${SFXT_LAB_DIR}/SyncTestLab.cxx")
+target_link_libraries(sfxt_lab PUBLIC sfxt_battle)

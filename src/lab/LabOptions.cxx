@@ -1,0 +1,121 @@
+#include "lab/LabOptions.hxx"
+
+#include <algorithm>
+#include <charconv>
+#include <string_view>
+
+namespace sfxt::lab {
+namespace {
+
+// The comma-separated fields of a switch.
+std::vector<std::string_view> Fields(std::string_view value) {
+	std::vector<std::string_view> fields;
+	while (!value.empty()) {
+		const std::size_t comma = value.find(',');
+		fields.push_back(value.substr(0, comma));
+		if (comma == std::string_view::npos) break;
+		value.remove_prefix(comma + 1);
+	}
+	return fields;
+}
+
+template <class T> bool Number(std::string_view text, T& out, int base = 10) {
+	if (base == 16 && (text.starts_with("0x") || text.starts_with("0X"))) text.remove_prefix(2);
+	const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), out, base);
+	return error == std::errc() && end == text.data() + text.size();
+}
+
+bool On(const Environment& env, const char* name) {
+	const char* value = env(name);
+	return value && *value && std::string_view(value) != "0";
+}
+
+bool Fail(std::string* why, std::string reason) {
+	if (why) *why = std::move(reason);
+	return false;
+}
+
+bool ReadSyncTest(std::string_view value, LabOptions& o, std::string* why) {
+	const std::vector<std::string_view> f = Fields(value);
+	if (f.empty() || !Number(f[0], o.distance) || o.distance < 0 || o.distance > 8)
+		return Fail(why, "SFXT_SYNCTEST: the depth is 0 (reference) or 1..8");
+	for (std::size_t i = 1; i < f.size(); ++i) {
+		if (f[i] == "mispredict") o.mispredict = true;
+		else if (!Number(f[i], o.scheduleSeed)) return Fail(why, "SFXT_SYNCTEST: a schedule seed (a number) or mispredict");
+	}
+	if (o.mispredict && o.distance == 0) return Fail(why, "SFXT_SYNCTEST: mispredict needs a depth");
+	return true;
+}
+
+bool ReadBot(std::string_view value, LabOptions& o, std::string* why) {
+	const std::vector<std::string_view> f = Fields(value);
+	const std::optional<BotStyle> style = f.empty() ? std::nullopt : ParseBotStyle(f[0]);
+	if (!style) return Fail(why, "SFXT_LAB_BOT: mix, fireballs, supers, idle, pandora, assault or tags");
+	o.bot = *style;
+	if (f.size() > 1 && !Number(f[1], o.botSeed)) return Fail(why, "SFXT_LAB_BOT: the seed is a number");
+	return true;
+}
+
+bool ReadDiscover(std::string_view value, LabOptions& o, std::string* why) {
+	for (const std::string_view field : Fields(value)) {
+		int frame = 0;
+		if (!Number(field, frame) || frame < 0) return Fail(why, "SFXT_LAB_DISCOVER: fight frames, comma-separated");
+		o.discoverAt.push_back(frame);
+	}
+	std::sort(o.discoverAt.begin(), o.discoverAt.end());
+	return true;
+}
+
+bool ReadShots(std::string_view value, LabOptions& o, std::string* why) {
+	for (const std::string_view field : Fields(value)) {
+		const std::size_t dash = field.find('-');
+		const std::string_view head = field.substr(0, dash);
+		const std::string_view tail = dash == std::string_view::npos ? head : field.substr(dash + 1);
+		int first = 0, last = 0;
+		if (!Number(head, first) || !Number(tail, last) || last < first)
+			return Fail(why, "SFXT_LAB_SHOTS: frame ranges <a>-<b>, comma-separated");
+		o.shots.emplace_back(first, last);
+	}
+	return true;
+}
+
+} // namespace
+
+bool LabOptions::Shoots(int frame) const {
+	return std::any_of(shots.begin(), shots.end(), [&](const auto& r) { return frame >= r.first && frame <= r.second; });
+}
+
+bool SyncTestRequested(const Environment& env) {
+	return env("SFXT_SYNCTEST") != nullptr;
+}
+
+std::optional<LabOptions> ReadLabOptions(const Environment& env, std::string* why) {
+	LabOptions o;
+	const char* synctest = env("SFXT_SYNCTEST");
+	if (!synctest) {
+		Fail(why, "SFXT_SYNCTEST is not set");
+		return std::nullopt;
+	}
+	if (!ReadSyncTest(synctest, o, why)) return std::nullopt;
+	if (const char* bot = env("SFXT_LAB_BOT"); bot && !ReadBot(bot, o, why)) return std::nullopt;
+	if (const char* seed = env("SFXT_LAB_SEED"); seed && !Number(std::string_view(seed), o.battleSeed, 16)) {
+		Fail(why, "SFXT_LAB_SEED: a hex number");
+		return std::nullopt;
+	}
+	if (const char* discover = env("SFXT_LAB_DISCOVER"); discover && !ReadDiscover(discover, o, why)) return std::nullopt;
+	if (const char* shots = env("SFXT_LAB_SHOTS"); shots && !ReadShots(shots, o, why)) return std::nullopt;
+	if (const char* hitch = env("SFXT_LAB_HITCH_MS")) {
+		int ms = 0;
+		if (!Number(std::string_view(hitch), ms) || ms <= 0) {
+			Fail(why, "SFXT_LAB_HITCH_MS: a whole number of ms above 0");
+			return std::nullopt;
+		}
+		o.hitchMs = ms;
+	}
+	o.x1 = On(env, "SFXT_LAB_X1");
+	o.keepBytes = On(env, "SFXT_LAB_BYTES");
+	o.soundLines = On(env, "SFXT_LAB_SOUND");
+	return o;
+}
+
+} // namespace sfxt::lab
