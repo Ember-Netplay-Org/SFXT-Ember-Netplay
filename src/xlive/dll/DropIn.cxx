@@ -1,6 +1,7 @@
 #include "DropIn.hxx"
 
 #include "DropInCore.hxx"
+#include "OneGame.hxx"
 #include "Version.hxx"
 
 #include <windows.h>
@@ -18,6 +19,8 @@ namespace {
 std::vector<std::string>* g_lines;
 std::wstring* g_folder;   // this DLL's folder: ember.ini's
 CodePatch g_entry;
+// The process's exit codes when the drop-in ends it before the game runs.
+constexpr UINT kEntryNotRestoredExit = 0xE0D50001, kAlreadyRunningExit = 0xE0D50002;
 
 void Note(const std::string& line) {
 	if (!g_lines) g_lines = new std::vector<std::string>;   // never freed: the process's
@@ -139,6 +142,17 @@ void Start() {
 		Note(name == L"PATH" ? "PATH: " + Narrow(ember) + " first" : "set " + Narrow(name) + "=" + Narrow(value));
 	}
 
+	// One game per player (OneGame.hxx), once sfxt.env has had its say on SFXT_INSTANCE. Nothing of the game has run.
+	std::wstring instance;
+	Environment(L"SFXT_INSTANCE", instance);
+	if (!SeveralGamesMeant(instance.c_str()) && !ClaimOneGame()) {
+		const std::wstring exe = FileName(ModulePath(GetModuleHandleW(nullptr)));
+		const DWORD other = OtherProcessNamed(exe.c_str(), GetCurrentProcessId());
+		OutputDebugStringA(Format("xlive: drop-in: %s is running already (process %lu): this one ends\n", Narrow(exe).c_str(), other).c_str());
+		MessageBoxW(nullptr, AlreadyRunningText(exe, other).c_str(), L"SFxT Ember", MB_ICONWARNING | MB_OK);
+		ExitProcess(kAlreadyRunningExit);
+	}
+
 	const std::wstring sidecar = ember + L"\\" + kSidecarFile;
 	if (!IsFile(sidecar)) return Note(Narrow(sidecar) + " is missing: no sidecar");
 	const std::string version = ProductVersion(sidecar);
@@ -162,7 +176,7 @@ uintptr_t __stdcall Resume() {
 	if (!Restore(g_entry)) {
 		// The JMP is still there: going on would come back here. Nothing of the game has run yet.
 		OutputDebugStringA("xlive: drop-in: the entry point's bytes could not be put back\n");
-		ExitProcess(0xE0D50001);
+		ExitProcess(kEntryNotRestoredExit);
 	}
 	__try {
 		Start();

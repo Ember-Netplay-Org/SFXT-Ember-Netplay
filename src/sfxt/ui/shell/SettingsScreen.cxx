@@ -67,6 +67,8 @@ std::vector<kit::MenuEntry> SettingsRows(int tab, const PlayerPreferences& p, bo
 		rows.push_back(kit::Value("button-prompts", "Button prompts", kit::ButtonPromptValue(p.buttonPrompts), "Which buttons Ember's menus show."));
 		rows.push_back(kit::InfoRow("controllers", "Controllers", "The game's",
 		                            "The game reads your pads and keeps its own button config (its Options); Ember's menus follow its menu buttons."));
+		// SF4 Ember's row and words (ControllersScreen): the sidecar reads it once, at the game's start (Instance.hxx).
+		rows.push_back(kit::Value("faster-display", sf4e::loc::T("player.faster_display"), OnOff(p.fasterDisplay), sf4e::loc::T("player.faster_display_detail")));
 		for (kit::MenuEntry& e : SpeechSettingsRows(p.speech, true)) rows.push_back(std::move(e));
 	} else if (tab == 1) {
 		const std::string delay = p.autoInputDelay ? "Auto" : std::to_string(p.inputDelay) + (p.inputDelay == 1 ? " frame" : " frames");
@@ -92,6 +94,7 @@ bool AdjustSettings(PlayerPreferences& p, const std::string& id, int delta) {
 	} else if (id == "auto-style") step(p.autoDelayStyle, 0, sf4e::AutoDelayStyles - 1, 1);
 	else if (id == "button-prompts") kit::Step(p.buttonPrompts, {0, 1, 2, 3}, delta);
 	else if (id == "room-public") p.roomPublic = delta > 0;
+	else if (id == "faster-display") p.fasterDisplay = delta > 0;
 	else if (id == "scale") p.interfaceScale = (std::max)(1.f, (std::min)(1.5f, p.interfaceScale + .05f * delta));
 	else if (id == "speech") speech.enabled = delta > 0;
 	else if (id == "speech-rate") step(speech.rate, -10, 10, 1);

@@ -43,7 +43,7 @@ add_dependencies(SfxtTests SfxtProbeXlln)
 
 sfxt_add_unit_test(NAME SfxtXliveDropIn LABELS unit SOURCES dropin_test.cxx "${SFXT_XLIVE_DLL_DIR}/DropInCore.cxx" STD 17
     TIMEOUT 30)
-target_include_directories(SfxtXliveDropInTest PRIVATE "${SFXT_XLIVE_DLL_DIR}")
+target_include_directories(SfxtXliveDropInTest PRIVATE "${SFXT_XLIVE_DLL_DIR}" "${SFXT_XLIVE_DIR}/core")   # OneGame.hxx
 
 sfxt_add_unit_test(NAME SfxtXliveDropInStart LABELS unit SOURCES dropin_start_test.cxx STD 17 TIMEOUT 60)
 target_compile_definitions(SfxtXliveDropInStartTest PRIVATE SFXT_XLIVE_DLL="$<TARGET_FILE:xlive>"

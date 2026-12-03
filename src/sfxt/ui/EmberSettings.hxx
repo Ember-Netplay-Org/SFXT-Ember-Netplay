@@ -65,6 +65,11 @@ struct Loaded {
 Loaded Load(const std::filesystem::path& directory, const Saved& defaults);
 // Writes the file in one step; false and `error` when it could not.
 bool Save(const std::filesystem::path& directory, const Saved& saved, std::string& error);
+// The player's Faster display (PlayerPreferences::fasterDisplay) as the file in `directory` has it: DllMain asks before
+// the game reads its render-thread flag, long before LoadSettings. Read only: a file that cannot be used is left where
+// it is (Load moves it aside later and logs why) and gives the default, on, as does a missing one or an empty
+// `directory` (no data dir). Never throws: DllMain calls it.
+bool ReadFasterDisplay(const std::filesystem::path& directory) noexcept;
 
 // What the room plays this player's choice at (I12 `ready <delay>`): 0 for Auto, else the chosen frames. The room's
 // smallest fixed delay is 1 (its 0 is Auto), so SF4 Ember's fixed 0 plays at 1; its largest (5) fits the room's 8.

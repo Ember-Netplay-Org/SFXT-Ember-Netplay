@@ -47,6 +47,7 @@
 
 #include "CrashDump.hxx"
 #include "DataDir.hxx"
+#include "OneGame.hxx"
 #include "Version.hxx"
 #include "XliveRedirect.hxx"
 #include "FastBoot.hxx"
@@ -462,6 +463,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 		return 2;
 	}
 	std::wstring dir = exe.substr(0, exe.find_last_of(L"\\/"));
+	// One game per player (OneGame.hxx): before anything of the game folder is touched.
+	if (!xlive::SeveralGamesMeant(Environment(L"SFXT_INSTANCE").c_str()) && !xlive::ClaimOneGame()) {
+		const std::wstring name = std::filesystem::path(exe).filename().wstring();
+		const DWORD other = xlive::OtherProcessNamed(name.c_str(), GetCurrentProcessId());
+		Log(L"already running: %s (process %lu, 0: still being started); not started again", exe.c_str(), other);
+		MessageBoxW(nullptr, xlive::AlreadyRunningText(name, other).c_str(), L"SFxT Ember", MB_ICONWARNING | MB_OK);
+		return 1;
+	}
 	const bool inside = sfxt::patch::Inside(dir, self);
 	if (inside) {
 		const std::wstring text = L"SFxT Ember is inside the game folder (" + std::wstring(self) + L"). Move the SFxT Ember folder out of "

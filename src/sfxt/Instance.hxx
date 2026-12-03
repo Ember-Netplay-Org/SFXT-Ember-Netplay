@@ -154,8 +154,9 @@ std::wstring Wide(const std::string& utf8);
 
 // DllMain, once the build is known: both boot patches, with their I10 lines.
 void Apply(const OnlineBuild& build);
-// Boot patch, any build (found by bytes): the game's render thread off. SFXT_RENDER_THREAD=1 keeps the player's setting.
-void DisableRenderingThread();
+// Boot patch, any build (found by bytes): the game's render thread off when the player's Faster display is on (Settings,
+// SF4 Ember's PlayerPreferences::fasterDisplay, on by default). Off, or SFXT_RENDER_THREAD=1, keeps config.ini's setting.
+void DisableRenderingThread(bool fasterDisplay);
 
 // From the environment, read once: the port base (an unusable SFXT_BRIDGE_PORT is logged and gives the default) and
 // the boot room.

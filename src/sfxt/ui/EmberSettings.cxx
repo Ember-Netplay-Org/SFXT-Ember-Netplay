@@ -183,6 +183,22 @@ bool Save(const std::filesystem::path& directory, const Saved& saved, std::strin
 	return net::json_file::Publish(directory, kFileName, ToJson(saved), error);
 }
 
+bool ReadFasterDisplay(const std::filesystem::path& directory) noexcept {
+	const bool fallback = net::PlayerPreferences{}.fasterDisplay;
+	if (directory.empty()) return fallback; // no data dir: never a file beside the game
+	try {
+		std::string bytes, error, why;
+		bool missing = false;
+		Json document;
+		if (!net::json_file::ReadBytes(directory / kFileName, bytes, missing, error) || missing || !net::json_file::Parse(bytes, document, error))
+			return fallback;
+		const std::optional<Saved> saved = FromJson(document, Saved{}, why);
+		return saved ? saved->preferences.fasterDisplay : fallback;
+	} catch (...) {
+		return fallback; // DllMain: nothing may escape; LoadSettings sees the file later
+	}
+}
+
 int RoomDelay(const net::PlayerPreferences& preferences) {
 	if (preferences.autoInputDelay) return 0;
 	return std::clamp(preferences.inputDelay, 1, room::kMaxDelay);

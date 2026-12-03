@@ -47,6 +47,7 @@
 #include "Guests.hxx"
 #include "Hitch.hxx"
 #include "Instance.hxx"
+#include "OneGame.hxx"
 #include "NativeRoom.hxx"
 #include "NetSession.hxx"
 #include "Reports.hxx"
@@ -71,6 +72,7 @@
 #include "RoomLink.hxx"
 #include "RoomOverlay.hxx"
 #include "ui/Cursor.hxx"
+#include "ui/EmberSettings.hxx"
 
 // imgui_impl_win32.h declares this only under #if 0; forward-declare at global scope.
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -1686,6 +1688,16 @@ struct OnlineNet {
 
 bool SoundNetplayOpen() { return g_online.Open() || (g_netMode && g_ggpo && g_netBattle); }
 
+bool online::ResultCanRollBack(int number) {
+	return g_online.active && g_online.number == number && g_online.session.IsOpen() && !g_online.Finished();
+}
+
+int HeldSoundFrame() {
+	static const bool hold = getenv("SFXT_SOUND_HOLD") != nullptr;
+	int frame = 0;
+	return hold && g_ggpo && GGPO_SUCCEEDED(ggpo_get_last_confirmed_frame(g_ggpo, &frame)) ? frame : INT_MAX;
+}
+
 namespace {
 int g_onlineEnded; // the newest online battle whose netplay ended: it does not begin again (a room left mid-battle)
 // The newest cancelled battle's notice for the HUD (net::CancelNotice), shown for a while after g_cancelAt.
@@ -1913,6 +1925,7 @@ int NetSimUpdate(void* systemPtr) {
 	const unsigned outsideCsr = _mm_getcsr();
 	_mm_setcsr(kSimMxcsr);
 	int result;
+	g_soundFight = g_netFought;
 	g_soundFrame = g_netFought ? g_simFrame : ++g_introSoundFrames;
 	{
 		const SoundFrame sounds(g_sounds); // a simulated frame: its sounds are stubs, synced by the frame driver
@@ -2084,6 +2097,8 @@ void RestoreFrame(DWORD frame) {
 	system.RestoreRng(frame);
 	g_simRng = g_simRngRing[frame % g_simRngRing.size()];
 	g_sounds.Restore(g_stubRing[frame % g_stubRing.size()]);
+	SoundsRestored(static_cast<int>(frame));
+	if (g_soundLog) Log("sound: restore frame %lu", frame);
 	if (g_hud) {
 		std::copy_n(g_hudSaved[frame % g_hudRing.size()] ? g_hudRing[frame % g_hudRing.size()].begin() : g_hudBase.begin(), 4, HudCache());
 		g_hudDirty = true;
@@ -2541,7 +2556,7 @@ std::optional<int> OnlineFighterRttMs() {
 	return g_battleNet.WorstFighterRttMs();
 }
 
-// The battle's figures for its summary line (OnlineBattle.cxx logs it when the match is counted).
+// The battle's figures for its summary line (OnlineBattle.cxx logs it with the battle's over line: at the final result, or when the session is gone).
 void ReportOnlineTotals() {
 	if (!g_online.active) return;
 	online::GgpoTotals t;
@@ -3571,7 +3586,18 @@ int Update(void* systemPtr) {
 			g_hud = nullptr;
 			g_hudSaved.reset();
 		}
-		return GameUpdate(systemPtr);
+		// SFXT_SOUND_LOG=baseline: the sound baseline, an offline battle the game runs alone with the bot on both pads.
+		static const bool soundBots = g_soundLog && !strcmp(getenv("SFXT_SOUND_LOG"), "baseline");
+		if (soundBots) {
+			System offline(systemPtr);
+			const bool running = RoundRunning(offline);
+			g_ggpoPads = {running ? BotPads(0) : 0, running ? BotPads(1) : 0, 0, 0};
+			g_ggpoInject = true;
+		}
+		const int result = GameUpdate(systemPtr);
+		g_ggpoInject = false;
+		if (g_soundLog) AuditNativeSounds();
+		return result;
 	}
 	System system(systemPtr);
 	const bool forced = TakeForcedBattle();
@@ -4755,6 +4781,9 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {
 	// probe thread sets it once B is published; xlive waits on it (bounded) before it reads SFXT_BRIDGE_PORT, so it can
 	// never dial 17000 while the probe is still resolving a different base. Not closed: it lives for the process.
 	g_portReady = CreateEventW(nullptr, TRUE /*manual-reset*/, FALSE, instance::kPortReadyEventName);
+	// One game per player (OneGame.hxx): the game keeps the claim its start made, so it outlives the launcher. No DLL is
+	// loaded by it either.
+	if (wchar_t several[2]; !GetEnvironmentVariableW(L"SFXT_INSTANCE", several, 2)) xlive::HoldOneGame(); // unset or empty
 	// Reports and the expiry check start a process and threads: not under the loader lock, so from a thread of their
 	// own (it runs once DllMain has returned). Not from the battle step: menus never run it.
 	CloseHandle(CreateThread(nullptr, 0, [](void*) -> DWORD {
@@ -4815,7 +4844,8 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {
 		return TRUE;
 	}
 	Log("sidecar: SFxT Ember %s, %s build", SFXT_EMBER_VERSION, g_build->name);
-	instance::DisableRenderingThread();
+	// Before the exe's entry point: the game reads its render-thread flag once, at its start (Instance.hxx).
+	instance::DisableRenderingThread(ember::settings::ReadFasterDisplay(instance::DataDir()));
 	if (const OnlineBuild* online = FindOnlineBuild(g_build->name)) {
 		instance::Apply(*online);
 		colours::Apply(*online); // before the exe's entry point builds the palette and the DLC colour map
