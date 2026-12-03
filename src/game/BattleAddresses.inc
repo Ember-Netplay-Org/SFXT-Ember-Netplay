@@ -119,6 +119,11 @@ DATA(rng, emRandomSingleton, 0x1331994, 0x132B76C)
 DATA(rng, emEffectSeed, 0x11D01F8, 0x11C9FF8)
 VTABLE(rng, emRandom, 0xE34F84, 0xE2FF54, ".?AVEmRandom@Eva@XG@@")
 
+// The job scheduler singleton (XG::SFTK::JobScheduler, made by S 0x7A53F0; [IDA] S, Community by the bytes of
+// JobManager_RunList's call, `mov edi, offset scheduler; call JobList_RunWithWorkers`, one match). Its +0x40 says whether
+// job lists go to the worker threads (SimFrame runs simulated updates with it cleared).
+DATA(jobs, scheduler, 0x11D1060, 0x11CAE60)
+
 // Frame end is kBuilds; the limiter it runs is EMBER_ROLLBACK_CORE.md section 10 ([IDA] S, sig 16 for C), re-ported in
 // reverse with port_by_signature.py (C 0x56BEF0 -> S 0x56C380 at window 16).
 CODE(limiter, frameEnd, 0x577510, 0x577000, "55 8B EC 57 8B F9 8B 87 10 01 00 00 50 E8 ?? ?? 00 00 F3 0F 10 47 28 0F")

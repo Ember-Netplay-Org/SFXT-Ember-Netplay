@@ -79,6 +79,7 @@ struct BattleAddresses {
 	struct { Code sceneExit, sceneEnter; Vtable fightScene; } flow;
 	struct { Code actionComponent, voiceComponent; } components;
 	struct { Global emRandomSingleton, emEffectSeed; Vtable emRandom; } rng;
+	struct { Global scheduler; } jobs;
 	struct { Code frameEnd, wait; } limiter;
 	struct { Code play, stop, playing, cue, setCallback, setPosition, stopCategories, actorDtor; Global cueSheets; } sound;
 	// What a stub keeps for Sync to run on its real sound, and the voice chain's calls (Community only).
