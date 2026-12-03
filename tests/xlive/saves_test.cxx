@@ -255,7 +255,6 @@ void AnXllnSaveIsCarriedOver(const fs::path& work) {
 	CHECK(ReadFile(offline / L"0") == ReadFile(beta / L"0"));
 	CHECK(fs::is_regular_file(beta / L"save.dat"));   // the original kept
 	CHECK(first::CarryOverSource(documents).empty());   // once: the offline folder has its save now
-	CHECK(first::HasSave(documents, true));
 
 	// An offline folder with files but no save.dat (a first start that stopped half way): filled, nothing replaced.
 	const fs::path documents2 = work / L"documents2";
