@@ -799,18 +799,25 @@ struct and slot 31, medium for "no reader": a scan, not a proof).
   finds the director named "Input" and returns `Input::Detail::Director` **+0x58, the current input frame**, or -1 when
   there is none (high).
 - That clock is 0 after every RoundStart (BATTLE_INPUT §3/§6), incremented by the input director's slot 10 **once per
-  substep** of `System::Update`, after the actors' updates of that substep. A substep runs only when no pause bit is set
+  substep** of `System::Update`, after the actors' updates of that substep **and after the pre job list** (VfxDelete,
+  VfxPre). The post job list (VfxPost) and the actors' slot 9 run **after** the increment, in the same update: their
+  spawns carry the next frame's stamp (corrected by the state-graft engineer, EMBER_ROLLBACK_CORE.md 2.2 "As built";
+  the first version of this bullet said only "after the actors' updates"). A substep runs only when no pause bit is set
   (System +0x54 [5] without [6]): the stall bit 0x10, the offline pause and the KO freeze stop it (high). Hitstop is per
   fighter and does not stop the substep loop, so the clock runs through it (medium); super freeze was not traced (low,
-  X1). It is per round, not per battle and not per container. It is in the input director's own memento offline, so a
-  restore rewinds it with everything else (medium: the director memento's size covers +0x58, its body was not read).
+  X1). It is per round, not per battle and not per container. **It is not in the input director's memento**: that
+  memento is the rings at +0xB4 on (Input::Detail::Director slots 3/4 copy +0xB4, 0x20020 B). The clock lives in the
+  input window extra (E1, Input::Detail::Director +0x10..+0x100, `BattleExtras`), which every load writes back, so a
+  restore rewinds it all the same (high: corrected by the state-graft engineer; the first version of this bullet placed
+  it in the memento).
 - **The sidecar's `{frame, 0}`** therefore keeps only objects with spawn id <= 0: every Vfx object spawned after the
   round's first input frame is killed by every restore and never re-spawned unless its spawn falls inside the replayed
   span. Hit sparks that survive one frame and every fireball trail disappear at the first rollback after their spawn.
   **This alone produces "hit effects end right away" and "fireballs lose their trail"**, independently of the Eva tick
   (high for the mechanism, the lab confirms the size of it).
 - **Which high word is right.** An object spawned in the update after save S carries the clock value that S already
-  holds (the increment comes at the end of a substep). With `hi = clock at the save`, that object survives a restore to
+  holds (the increment comes near the end of a substep; VfxPost and the actors' slot 9 come after it and so err the
+  other way: a restore to their own frame kills them, an effect lost, never a dangling one). With `hi = clock at the save`, that object survives a restore to
   S: an off-by-one. The native request uses `hi = from` and leaves the clock at `from + 1`, i.e. **hi = clock - 1**. So
   the key should be `{GGPO frame, clock read after the update - 1}` (signed; -1 at a round's first frame kills
   everything, which is right). With a stopped clock (a paused update that still spawns, e.g. from the flow scene),
