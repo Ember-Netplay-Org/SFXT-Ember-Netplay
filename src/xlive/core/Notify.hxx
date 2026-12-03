@@ -1,12 +1,12 @@
 // Notification listeners (XLIVE_API §5). The game makes two (areas 0xEF at XLive init, never polled, and 0xA7, drained
-// every frame by 0x5CCB80 / C 0x5CC9D0) and reacts to a few ids in vf22. Nothing in the online flow waits on one:
-// sign-in is polled. Ember still sends what XLLN sent, SIGNINCHANGED and LIVE_CONNECTIONCHANGED, once, on the first
-// XNotifyGetNext (D14), and keeps a queue per listener so the invite path (package INV) can post into it.
+// every frame by 0x5CCB80 / C 0x5CC9D0) and reacts to a few ids in vf22. Nothing waits on one: sign-in is polled. Ember
+// still sends what XLLN sent, SIGNINCHANGED and LIVE_CONNECTIONCHANGED, once, on the first XNotifyGetNext (D14), and
+// keeps a queue per listener (the two startup messages are all that is ever posted). Listener handles carry the tag 0xE3000000 | n.
 #pragma once
 
 #include "XliveTypes.hxx"
 
-#include <cstddef>
+#include <cstdint>
 #include <deque>
 #include <map>
 #include <mutex>
@@ -18,16 +18,18 @@ constexpr ULONG_PTR kSigninChangedUser0 = 1;
 // LIVE_CONNECTIONCHANGED's parameter: XONLINE_S_LOGON_CONNECTION_ESTABLISHED in the GFWL SDK. The game's handler
 // ignores the id (XLIVE_API §5), so the value only has to look like a real logon.
 constexpr ULONG_PTR kLiveConnectionEstablished = 0x001510F0;
-// A listener nobody drains (the 0xEF one) must not grow without bound; the oldest message goes first.
-constexpr size_t kMaxQueuedNotifications = 64;
+
+inline bool IsEmberHandle(HANDLE h) {
+	return (static_cast<DWORD>(reinterpret_cast<uintptr_t>(h)) & kHandleTagMask) == kHandleTag;
+}
 
 class Notifications {
 public:
-	void AddListener(HANDLE h, ULONGLONG areas);
+	// A tagged handle; n runs 1..0xFFFFFF and wraps, skipping any still open.
+	HANDLE AddListener(ULONGLONG areas);
+	// False for a handle that is not open.
 	bool RemoveListener(HANDLE h);
 
-	// Queues the message on every listener whose areas include its area.
-	void Post(DWORD id, ULONG_PTR param);
 	// Pops the listener's oldest message (filter 0) or its oldest with that id. The first call on any listener posts
 	// the startup messages first. False for an unknown handle or an empty queue.
 	bool Next(HANDLE h, DWORD filter, DWORD* id, ULONG_PTR* param);
@@ -42,10 +44,13 @@ private:
 		std::deque<Message> queue;
 	};
 
-	void PostLocked(DWORD id, ULONG_PTR param);
+	static constexpr uint32_t kMaxIndex = ~kHandleTagMask;
+
+	void Post(DWORD id, ULONG_PTR param);
 
 	std::mutex lock_;
-	std::map<HANDLE, Listener> listeners_;
+	uint32_t next_ = 1;
+	std::map<uint32_t, Listener> listeners_;
 	bool startupSent_ = false;
 };
 

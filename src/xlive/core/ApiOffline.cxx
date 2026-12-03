@@ -7,21 +7,19 @@
 #include "Offline.hxx"
 #include "Overlapped.hxx"
 
-#include <algorithm>
 #include <cstdarg>
 #include <cstdio>
+#include <cstring>
 #include <mutex>
-#include <optional>
 #include <set>
-#include <vector>
 
 namespace xlive {
 namespace offline {
 
 void LogFirst(int key, const char* format, ...) {
 	// Before XLiveInitializeEx there is no log, and the first call with one is still the first line.
-	Context* context = Context::Current();
-	if (!context) return;
+	Log& log = Context::Process().log;
+	if (!log.Active()) return;
 	static std::mutex lock;
 	static std::set<int> logged;
 	{
@@ -33,7 +31,7 @@ void LogFirst(int key, const char* format, ...) {
 	va_start(args, format);
 	vsnprintf(line, sizeof line, format, args);
 	va_end(args);
-	context->log.Printf("%s (offline, first call)", line);
+	log.Printf("%s (offline, first call)", line);
 }
 
 } // namespace offline
@@ -45,11 +43,35 @@ namespace api {
 u_short XSocketNTOHS(u_short netshort) { return static_cast<u_short>((netshort >> 8) | (netshort << 8)); }
 u_short XSocketHTONS(u_short hostshort) { return static_cast<u_short>((hostshort >> 8) | (hostshort << 8)); }
 
+// --- The two network helpers that take no network: the game formats peer names and logs with 62 and tests its own
+// fd_sets with 34 (__WSAFDIsSet), many times a frame. ---
+INT XNetInAddrToString(const IN_ADDR ina, char* pchBuf, INT cchBuf) {
+	if (!pchBuf || cchBuf <= 0) return WSAEFAULT;
+	const auto& b = ina.S_un.S_un_b;
+	char quad[16];   // "255.255.255.255" and its NUL
+	const int n = std::snprintf(quad, sizeof quad, "%u.%u.%u.%u", b.s_b1, b.s_b2, b.s_b3, b.s_b4);
+	if (n >= cchBuf) {
+		pchBuf[0] = '\0';
+		return WSAEMSGSIZE;
+	}
+	std::memcpy(pchBuf, quad, static_cast<size_t>(n) + 1);
+	return 0;
+}
+
+INT XWSAFDIsSet(SOCKET fd, fd_set* set) {
+	if (!set) return 0;
+	const u_int count = set->fd_count > FD_SETSIZE ? FD_SETSIZE : set->fd_count;
+	for (u_int i = 0; i < count; ++i) {
+		if (set->fd_array[i] == fd) return 1;
+	}
+	return 0;
+}
+
 // --- The guide's hooks into the game's window and device: nothing to draw, no message to take. ---
 HRESULT XLiveRender() { return S_OK; }   // every frame (C 0x576D80)
 
 HRESULT XLiveUninitialize() {
-	// At exit (C 0x56C7D0), after XOnlineCleanup. The link and the log stay up to process exit (DllMain.cxx).
+	// At exit (C 0x56C7D0), after XOnlineCleanup. The log stays up to process exit (DllMain.cxx).
 	offline::LogFirst(5003, "XLiveUninitialize -> 0");
 	return S_OK;
 }
@@ -124,29 +146,16 @@ DWORD XShowFriendsUI(DWORD dwUserIndex) {   // C 0x5D0770
 	return ERROR_SUCCESS;
 }
 
-// --- Friends and mute: the room's other members are this user's friends; nobody is muted. ---
-// BETA3: a signed-in LIVE user's answers. Beta 1 and 2 answered 1245 (not logged on) for every XUID: the game's
-// session holder (SessionHolder_XLive, C 0x7BA250 for each remote player, 0x7B9DB0, 0x537640) then took every member
-// for a stranger. A real Ember room is joined by its code, as a LIVE friend's invite is: its members are friends.
-// The callers pass no XOVERLAPPED (sync) and read *pfResult only on 0.
+// --- Friends and mute: nobody is this user's friend; nobody is muted. ---
+// A signed-in LIVE user's answers, not the stub's 1245 (not logged on): the game's session holder (SessionHolder_XLive,
+// C 0x7BA250 for each remote player, 0x7B9DB0, 0x537640) asks about the players of a session, and with no session it
+// never asks. The callers pass no XOVERLAPPED (sync) and read *pfResult only on 0.
 DWORD XUserAreUsersFriends(DWORD dwUserIndex, const XUID* pXuids, DWORD dwXuidCount, BOOL* pfResult,
 	PXOVERLAPPED pOverlapped) {
 	if (dwUserIndex != 0) return ERROR_NO_SUCH_USER;
 	if (!pXuids || !dwXuidCount || !pfResult) return ERROR_INVALID_PARAMETER;
-	Context* context = Context::Current();
-	BOOL all = context != nullptr;
-	if (context) {
-		const std::vector<MemberRecord> up = context->members.Up();
-		const std::optional<MemberRecord> self = context->members.Self();
-		for (DWORD i = 0; i < dwXuidCount && all; ++i) {
-			const XUID x = pXuids[i];
-			all = x != 0 && x != context->id.xuid && (!self || x != self->xuid) &&
-			      std::any_of(up.begin(), up.end(), [&](const MemberRecord& m) { return m.xuid == x; });
-		}
-	}
-	*pfResult = all;
-	offline::LogFirst(5264, "XUserAreUsersFriends %u xuid(s) -> 0 (%s)", static_cast<unsigned>(dwXuidCount),
-		all ? "room members: friends" : "not all room members");
+	*pfResult = FALSE;
+	offline::LogFirst(5264, "XUserAreUsersFriends %u xuid(s) -> 0 (no friends)", static_cast<unsigned>(dwXuidCount));
 	return CompleteOverlapped(pOverlapped, ERROR_SUCCESS);
 }
 

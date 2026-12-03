@@ -17,7 +17,6 @@
 namespace xlive::dll {
 namespace {
 
-
 // The export's name for its ordinal, for the misuse line.
 const char* OrdinalName(int ordinal) {
 	switch (ordinal) {
@@ -33,8 +32,7 @@ const char* OrdinalName(int ordinal) {
 void ReportMisuse(int ordinal, uint32_t result) {
 	const DWORD error = GetLastError();
 	BindMisuseSink();
-	Context* context = Context::Current();
-	crash::Misuse::Process().Check(context ? &context->log : nullptr, OrdinalName(ordinal), ordinal, result);
+	crash::Misuse::Process().Check(&Context::Process().log, OrdinalName(ordinal), ordinal, result);
 	SetLastError(error);
 }
 
@@ -51,7 +49,6 @@ struct Thunk<Ordinal, Api> {
 	static constexpr size_t kArgBytes = (size_t{0} + ... + kStackBytes<A>);
 
 	static R __stdcall Call(A... args) {
-
 		// CR: a DWORD or HRESULT answer that says the game passed what the export does not take (Crash.hxx).
 		if constexpr (std::is_same_v<R, DWORD> || std::is_same_v<R, HRESULT>) {
 			const R result = Api(args...);
@@ -63,15 +60,10 @@ struct Thunk<Ordinal, Api> {
 	}
 };
 
-// Compile-time checks over the whole table: 114 rows (113 imports plus ordinal 8, D22), none forwarded, sorted by
-// ordinal with no repeats.
+// Compile-time checks over the whole table: 114 rows (113 imports plus ordinal 8, D22), sorted by ordinal with no
+// repeats. A class other than I, S or N has no XLIVE_ROW_ macro below, so it does not compile.
 #define XLIVE_ORDINAL(ord, Name, argBytes, cls) +1
 constexpr int kRows = 0
-#include "Ordinals.inc"
-	;
-#undef XLIVE_ORDINAL
-#define XLIVE_ORDINAL(ord, Name, argBytes, cls) +(#cls[0] == 'F' ? 1 : 0)
-constexpr int kForwarded = 0
 #include "Ordinals.inc"
 	;
 #undef XLIVE_ORDINAL
@@ -89,7 +81,6 @@ constexpr bool StrictlyAscending() {
 }
 
 static_assert(kRows == 114, "Ordinals.inc: the game imports 113 ordinals, and ordinal 8 is exported too (D22)");
-static_assert(kForwarded == 0, "Ordinals.inc: Ember answers every ordinal itself, no F rows (BUILD_PLAN D23)");
 static_assert(StrictlyAscending(), "Ordinals.inc: rows sorted by ordinal, each ordinal once");
 
 } // namespace
@@ -100,6 +91,7 @@ namespace xlive::api {
 // Every row: the thunk, its byte count checked against the row, and the export the .def names.
 #define XLIVE_ORDINAL(ord, Name, argBytes, cls) XLIVE_ROW_##cls(ord, Name, argBytes)
 #define XLIVE_ROW_S(ord, Name, argBytes) XLIVE_ROW_I(ord, Name, argBytes)
+#define XLIVE_ROW_N(ord, Name, argBytes) XLIVE_ROW_I(ord, Name, argBytes)
 #define XLIVE_ROW_I(ord, Name, argBytes)                                                                       \
 	static_assert(::xlive::dll::Thunk<ord, &Name>::kArgBytes == (argBytes),                                    \
 		"Ordinals.inc: " #Name " (" #ord ") does not take " #argBytes " bytes of arguments");                   \
@@ -107,6 +99,7 @@ namespace xlive::api {
 	extern "C" __declspec(naked) void Ember_##Name() { __asm { __asm jmp dword ptr [kThunk##Name] } }
 #include "Ordinals.inc"
 #undef XLIVE_ROW_I
+#undef XLIVE_ROW_N
 #undef XLIVE_ROW_S
 #undef XLIVE_ORDINAL
 

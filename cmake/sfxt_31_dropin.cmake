@@ -55,7 +55,7 @@ END
     target_sources(${target} PRIVATE "${rc}")
 endfunction()
 
-sfxt_version_resource(xlive "SFxT Ember xlive.dll (Games for Windows LIVE for Ember rooms)" xlive.dll)
+sfxt_version_resource(xlive "SFxT Ember xlive.dll (Games for Windows LIVE for offline play)" xlive.dll)
 
 target_sources(xlive PRIVATE "${SFXT_XLIVE_DLL_DIR}/DropIn.cxx" "${SFXT_XLIVE_DLL_DIR}/DropInCore.cxx")
 target_include_directories(xlive PRIVATE "${SFXT_GENERATED}")

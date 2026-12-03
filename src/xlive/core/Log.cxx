@@ -13,12 +13,9 @@ constexpr size_t kMaxLine = 1024;
 
 } // namespace
 
-Log::~Log() { CloseFile(); }
+Log::Log() : startMs_(GetTickCount()) {}
 
-void Log::SetClock(Clock clock) {
-	std::lock_guard<std::mutex> hold(lock_);
-	clock_ = std::move(clock);
-}
+Log::~Log() { CloseFile(); }
 
 bool Log::OpenFile(const std::wstring& path) {
 	HANDLE file = CreateFileW(path.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
@@ -31,6 +28,11 @@ bool Log::OpenFile(const std::wstring& path) {
 	return true;
 }
 
+bool Log::Active() {
+	std::lock_guard<std::mutex> hold(lock_);
+	return file_ || sink_;
+}
+
 void Log::SetSink(Sink sink) {
 	std::lock_guard<std::mutex> hold(lock_);
 	CloseFile();
@@ -41,7 +43,7 @@ void Log::Printf(const char* format, ...) {
 	std::lock_guard<std::mutex> hold(lock_);
 	if (!file_ && !sink_) return;
 	char line[kMaxLine + 2];   // room for the newline and the NUL
-	int at = std::snprintf(line, kMaxLine, "[%u] xlive: ", clock_ ? clock_() : 0u);
+	int at = std::snprintf(line, kMaxLine, "[%u] xlive: ", GetTickCount() - startMs_);
 	va_list args;
 	va_start(args, format);
 	int n = std::vsnprintf(line + at, kMaxLine - at, format, args);

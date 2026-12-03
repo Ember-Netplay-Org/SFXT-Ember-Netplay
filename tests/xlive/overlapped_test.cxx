@@ -2,16 +2,15 @@
 // written last (a watcher thread that sees it change sees the other fields final), the result reads back through
 // 1083 without ever giving 996, the extended error is 0 on success and the HRESULT on failure, Cancel leaves a done
 // op alone, and the event is set.
+#include "Api.hxx"
 #include "Overlapped.hxx"
-#include "session_peer.hxx"
 #include "test_support.hxx"
 
 #include <atomic>
+#include <cstring>
 #include <thread>
 
 using namespace xlive;
-using xlive::fake::FakeHub;
-using xlive::test::Peer;
 
 namespace {
 
@@ -113,55 +112,38 @@ void PendingOpsSomeoneElseLeft() {
 }
 
 void RealOpsCompleteBeforeTheyReturn() {
-	FakeHub hub;
-	Peer peer(hub, 0x00090000E2E00001ull, "host");
-	peer.Start();
-	hub.Pump();
-	peer.On([&] {
-		// The game's pattern (0x7B7CD0): memset the struct, call, then poll InternalLow each frame.
-		HANDLE event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-		XOVERLAPPED ov{};
-		ov.hEvent = event;
-		XSESSION_INFO info{};
-		ULONGLONG nonce = 0;
-		HANDLE session = nullptr;
-		CHECK_EQ(api::XSessionCreate(0x2F, 0, 5, 1, &nonce, &info, &ov, &session), kErrorIoPending);
-		CHECK(!OverlappedPending(ov));
-		CHECK_EQ(WaitForSingleObject(event, 0), DWORD{WAIT_OBJECT_0});
-		CloseHandle(event);
-		DWORD result = kStale;
-		CHECK_EQ(api::XGetOverlappedResult(&ov, &result, FALSE), DWORD{ERROR_SUCCESS});
-		CHECK_EQ(result, 0u);   // the create completion fails only on a negative result (0x7B1310)
-		CHECK_EQ(api::XGetOverlappedExtendedError(&ov), S_OK);
+	// The game's pattern (0x7B7CD0): memset the struct, call, then poll InternalLow each frame.
+	HANDLE event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+	XOVERLAPPED ov{};
+	ov.hEvent = event;
+	HANDLE session = nullptr;
+	CHECK_EQ(api::XSessionCreate(0x2F, 0, 5, 1, nullptr, nullptr, &ov, &session), kErrorIoPending);
+	CHECK(!OverlappedPending(ov));
+	CHECK_EQ(WaitForSingleObject(event, 0), DWORD{WAIT_OBJECT_0});
+	CloseHandle(event);
+	// LIVE is not available: the failure is in the struct, as the game reads it.
+	DWORD result = kStale;
+	CHECK_EQ(api::XGetOverlappedResult(&ov, &result, FALSE), kErrorNotLoggedOn);
+	CHECK_EQ(api::XGetOverlappedExtendedError(&ov), HRESULT_FROM_WIN32(kErrorNotLoggedOn));
 
-		const auto pollUntilDone = [](PXOVERLAPPED o) {
-			// Never 996: every op is done at return, so the first poll already has the answer.
-			DWORD r = api::XGetOverlappedResult(o, nullptr, FALSE);
-			CHECK(r != kErrorIoIncomplete);
-			return r;
-		};
-		for (int i = 0; i < 3; ++i) {
-			std::memset(&ov, 0, sizeof ov);
-			CHECK_EQ(api::XSessionStart(session, 0, &ov), kErrorIoPending);
-			CHECK_EQ(pollUntilDone(&ov), DWORD{ERROR_SUCCESS});
-		}
+	// Never 996: every op is done at return, so the first poll already has the answer.
+	for (int i = 0; i < 3; ++i) {
 		std::memset(&ov, 0, sizeof ov);
-		CHECK_EQ(api::XSessionDelete(session, &ov), kErrorIoPending);
-		CHECK_EQ(pollUntilDone(&ov), DWORD{ERROR_SUCCESS});
+		CHECK_EQ(api::XSessionStart(session, 0, &ov), kErrorIoPending);
+		CHECK(api::XGetOverlappedResult(&ov, nullptr, FALSE) != kErrorIoIncomplete);
+	}
 
-		// The fixed failures complete through the overlapped with the HRESULT the game checks.
-		std::memset(&ov, 0, sizeof ov);
-		CHECK_EQ(api::XStorageDownloadToMemory(0, L"ember:/x/sftk.xoc", 0, nullptr, 0, nullptr, &ov), kErrorIoPending);
-		CHECK_EQ(static_cast<DWORD>(ov.InternalLow), kErrorFunctionFailed);
-		CHECK_EQ(api::XGetOverlappedExtendedError(&ov), kXOnlineStorageFileNotFound);
-		std::memset(&ov, 0, sizeof ov);
-		CHECK_EQ(api::XUserEstimateRankForRating(1, nullptr, 0, nullptr, &ov), kErrorIoPending);
-		CHECK_EQ(api::XGetOverlappedExtendedError(&ov), E_FAIL);
-		std::memset(&ov, 0, sizeof ov);
-		CHECK_EQ(api::XStorageUploadFromMemory(0, L"x", 0, nullptr, &ov), kErrorIoPending);
-		CHECK_EQ(api::XGetOverlappedExtendedError(&ov), S_OK);
-		return 0;
-	});
+	// The fixed failures complete through the overlapped with the HRESULT the game checks.
+	std::memset(&ov, 0, sizeof ov);
+	CHECK_EQ(api::XStorageDownloadToMemory(0, L"ember:/x/sftk.xoc", 0, nullptr, 0, nullptr, &ov), kErrorIoPending);
+	CHECK_EQ(static_cast<DWORD>(ov.InternalLow), kErrorFunctionFailed);
+	CHECK_EQ(api::XGetOverlappedExtendedError(&ov), kXOnlineStorageFileNotFound);
+	std::memset(&ov, 0, sizeof ov);
+	CHECK_EQ(api::XUserEstimateRankForRating(1, nullptr, 0, nullptr, &ov), kErrorIoPending);
+	CHECK_EQ(api::XGetOverlappedExtendedError(&ov), E_FAIL);
+	std::memset(&ov, 0, sizeof ov);
+	CHECK_EQ(api::XStorageUploadFromMemory(0, L"x", 0, nullptr, &ov), kErrorIoPending);
+	CHECK_EQ(api::XGetOverlappedExtendedError(&ov), S_OK);
 }
 
 } // namespace

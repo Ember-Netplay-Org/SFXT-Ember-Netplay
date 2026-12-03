@@ -16,7 +16,6 @@
 //     file, the original kept, an existing offline save never replaced; the copied seed still loads.
 #include "Api.hxx"
 #include "FirstStart.hxx"
-#include "session_peer.hxx"
 #include "test_support.hxx"
 
 #include <windows.h>
@@ -277,15 +276,10 @@ void AnXllnSaveIsCarriedOver(const fs::path& work) {
 } // namespace
 
 int main() {
-	fake::FakeHub hub;
-	test::Peer peer(hub, 0x00090000E2E00001ull, "saves");   // signed in online, as in the game: online XUID nonzero
 	const fs::path work = TempRoot(L"test");
-	peer.On([&] {
-		MadeUpEnvelopes();
-		ANewProfileGetsTheOfflineFolder();
-		TheSeedSaveLoadsTheSame(work);
-		return 0;
-	});
+	MadeUpEnvelopes();   // the user is signed in online, as in the game: its online XUID is nonzero
+	ANewProfileGetsTheOfflineFolder();
+	TheSeedSaveLoadsTheSame(work);
 	AnXllnSaveIsCarriedOver(work);
 	std::error_code ec;
 	fs::remove_all(work, ec);

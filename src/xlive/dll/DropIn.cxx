@@ -117,7 +117,7 @@ std::string ProductVersion(const std::wstring& path) {
 	return {};
 }
 
-// One variable for the OS environment (what the bridge the sidecar starts inherits, and GetEnvironmentVariable) and
+// One variable for the OS environment (what a process the sidecar starts inherits, and GetEnvironmentVariable) and
 // for the C runtime's copy (getenv): the CRT read the environment when it started, before this stub, and the sidecar
 // shares this DLL's CRT (both /MD), so SetEnvironmentVariable alone would leave getenv on the old values.
 void Apply(const std::wstring& name, const std::wstring& value) {

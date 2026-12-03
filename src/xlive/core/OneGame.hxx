@@ -1,10 +1,7 @@
 // One game per player. Several games can run on one PC (Instance.hxx: the multi-instance boot patch, built into the
-// Community exe) for the e2e harness, whose instances each have their own data folder and port base. A player's games
-// have neither: they share %APPDATA%\sfxt and port base 17000, so the xlive of every one dials the bridge of whichever
-// hosts a room, the bridge serves the first and refuses the rest twice a second each, and the host can be the one
-// refused (Bugsink SFXT-EMBER-NETPLAY-14, 2026-11-28: three games, "waiting for a seat: no progress in 60.0 s"). So
-// both of Ember's starts, the launcher and the drop-in, refuse a second game unless SFXT_INSTANCE says the run means
-// several.
+// Community exe) for tests, whose instances each have their own data folder. A player's games share one data folder
+// (%APPDATA%\sfxt: logs, settings), so both of Ember's starts, the launcher and the drop-in, refuse a second game unless
+// SFXT_INSTANCE says the run means several.
 // The rule is a named mutex, not a look at the process list: the launcher starts the game only after its own checks
 // and boxes, so a second launcher in that time would see no game yet, and two games started together would each see
 // the other. Whoever creates the mutex starts; the sidecar holds it too (HoldOneGame), so it lives as long as the game
@@ -19,7 +16,7 @@
 
 namespace xlive {
 
-// Per session, as the bridge's port-ready event (Instance.hxx).
+// Per session: a game of another Windows session is another player's.
 constexpr const wchar_t* kOneGameMutex = L"Local\\SfxtEmberOneGame";
 
 // SFXT_INSTANCE set (I11: the e2e harness sets it for every instance): several games on this PC are meant.
