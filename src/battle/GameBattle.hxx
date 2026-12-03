@@ -51,7 +51,7 @@ namespace sfxt::battle {
 enum class BattleStep : std::uint8_t {
 	Mementos, Rings, Extras, Flow, Stream, Sound, Hud, Effects,
 	Hold, FlowBefore, RestoreMementos, RestoreExtras, RestoreFlow, RestoreStream, RestoreSound, RestoreHud, RestoreEffects,
-	Update, AfterFrame,
+	Update, Hash, AfterFrame,
 };
 const char* Name(BattleStep step);
 

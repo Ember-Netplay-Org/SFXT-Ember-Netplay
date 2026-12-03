@@ -47,7 +47,8 @@ SimPass PassOf(netplay::FramePass pass) {
 const char* Name(BattleStep step) {
 	static constexpr const char* kNames[] = {
 		"mementos", "rings", "extras", "flow", "stream", "sound", "hud", "effects", "hold", "flow before", "restore mementos",
-		"restore extras", "restore flow", "restore stream", "restore sound", "restore hud", "restore effects", "update", "after frame"};
+		"restore extras", "restore flow", "restore stream", "restore sound", "restore hud", "restore effects", "update", "hash",
+		"after frame"};
 	return kNames[static_cast<std::size_t>(step)];
 }
 
@@ -293,6 +294,7 @@ std::uint64_t GameBattle::HashSlot(int slotIndex, netplay::HashScope scope) cons
 	const SavedState saved{slot.key, extras_.Image(slotIndex), slot.stream};
 	const bool local = scope == netplay::HashScope::Local;
 	// The synctest's scope: the parts that will name a difference are kept now, while the rings still hold the save.
+	const Timed timed(*this, BattleStep::Hash);
 	HashPartSink* parts = local ? &images_.Record(slotIndex, slot.stream) : nullptr;
 	return hash_.Hash(s, saved, local ? HashScope::Local : HashScope::Peers, parts).value;
 }
