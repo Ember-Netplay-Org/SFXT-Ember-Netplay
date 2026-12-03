@@ -1,0 +1,324 @@
+// SFxT's roster and pick codec (src/ember/SfxtRoster, SfxtPick): lookups, the
+// round trip of every team through the shared pick, what is rejected and how a
+// pick is fitted, and the random team. Pure code: no game, no library but the
+// pick header.
+#include <doctest/doctest.h>
+
+#include "ember/SfxtPick.hxx"
+#include "ember/SfxtRoster.hxx"
+
+#include <array>
+#include <set>
+#include <string>
+#include <vector>
+
+using namespace sfxte;
+using namespace sfxte::picks;
+using sf4e::selection::Pick;
+
+namespace {
+
+// A source of numbers that answers from a script, then 0.
+struct Script {
+	std::vector<unsigned> answers;
+	std::vector<unsigned> bounds;
+	size_t next = 0;
+	Random Source()
+	{
+		return [this](unsigned bound) {
+			bounds.push_back(bound);
+			return next < answers.size() ? answers[next++] : 0u;
+		};
+	}
+};
+
+SfxtTeam Team(int point, int partner)
+{
+	SfxtTeam team;
+	team.point.id = point;
+	team.partner.id = partner;
+	return team;
+}
+
+} // namespace
+
+TEST_CASE("the roster is the game's: 55 fighters, 11 stages, one fingerprint")
+{
+	CHECK(roster::FighterCount() == 55);
+	CHECK(roster::StageCount() == 11);
+	CHECK(std::string(roster::Fingerprint()).rfind("sfxt-picks/", 0) == 0);
+	CHECK(std::string(roster::SourceSha256()).size() == 64);
+	CHECK(std::string(roster::Fingerprint()) == "sfxt-picks/" + std::string(roster::SourceSha256()).substr(0, 16));
+}
+
+TEST_CASE("fighters are found by id and by code, and every id has a distinct code and name")
+{
+	std::set<std::string> codes, names;
+	int guests = 0;
+	for (int id = 0; id < roster::FighterCount(); ++id) {
+		const roster::Fighter* fighter = roster::FighterAt(id);
+		REQUIRE(fighter);
+		CHECK(roster::FighterIdOf(fighter->code) == id);
+		CHECK(std::string(fighter->code).size() == 3);
+		CHECK(fighter->costumes >= 1);
+		CHECK(fighter->costumes <= roster::kMaxCostumes);
+		CHECK(fighter->guest == (fighter->costumes == 1));
+		guests += fighter->guest;
+		codes.insert(fighter->code);
+		names.insert(fighter->name);
+	}
+	CHECK(codes.size() == 55);
+	CHECK(names.size() == 55);
+	CHECK(guests == 5);
+	CHECK(std::string(roster::FighterAt(0)->name) == "Ryu");
+	CHECK(roster::FighterIdOf("KAZ") >= 0);
+	CHECK(roster::FighterIdOf("ZZZ") == -1);
+	CHECK(roster::FighterIdOf("") == -1);
+	CHECK(roster::FighterIdOf(nullptr) == -1);
+	CHECK(roster::FighterAt(-1) == nullptr);
+	CHECK(roster::FighterAt(55) == nullptr);
+}
+
+TEST_CASE("stages are found by id and code; Versus offers all but the Training stage")
+{
+	for (int id = 0; id < roster::StageCount(); ++id) {
+		const roster::Stage* stage = roster::StageAt(id);
+		REQUIRE(stage);
+		CHECK(roster::StageIdOf(stage->code) == id);
+		CHECK(stage->floors >= 1);
+		CHECK(stage->versus == (stage->kind != roster::StageKind::Training));
+	}
+	CHECK(roster::StageIdOf("MSR") >= 0);
+	CHECK(roster::StageAt(roster::StageIdOf("MSR"))->floors == 3);
+	CHECK(roster::StageIdOf("nope") == -1);
+	CHECK(roster::StageAt(roster::StageCount()) == nullptr);
+}
+
+TEST_CASE("a stage choice names a stage and one of its floors, and Versus refuses the rest")
+{
+	const int elevator = roster::StageIdOf("ELV"), mishima = roster::StageIdOf("MSR"), training = roster::StageIdOf("TRN");
+	CHECK(roster::StageChoice(elevator, 0) == elevator * roster::kFloorSlots);
+	CHECK(roster::StageChoice(elevator, 1) == -1);
+	CHECK(roster::StageChoice(mishima, 2) == mishima * roster::kFloorSlots + 2);
+	CHECK(roster::StageChoice(-1, 0) == -1);
+	CHECK(roster::StageChoice(roster::StageCount(), 0) == -1);
+	const auto found = roster::VersusStageOf(roster::StageChoice(mishima, 2));
+	REQUIRE(found);
+	CHECK(found->stage == mishima);
+	CHECK(found->floor == 2);
+	CHECK_FALSE(roster::VersusStageOf(roster::StageChoice(mishima, 0) + 3)); // floor 3 of 3
+	CHECK_FALSE(roster::VersusStageOf(roster::StageChoice(training, 0)));
+	CHECK_FALSE(roster::VersusStageOf(-1));
+	CHECK_FALSE(roster::VersusStageOf(std::int64_t(roster::StageCount()) * roster::kFloorSlots));
+	CHECK_FALSE(roster::VersusStageOf(std::int64_t(1) << 40));
+	int offered = 0;
+	for (std::int64_t choice = 0; choice < std::int64_t(roster::StageCount()) * roster::kFloorSlots; ++choice)
+		offered += roster::VersusStageOf(choice).has_value();
+	CHECK(offered == 14); // eight normal stages with 1+2+1+1+2+1+1+3 floors, and two bosses of 1
+}
+
+TEST_CASE("the default team is valid and maps to the default pick")
+{
+	const SfxtTeam team;
+	CHECK(ValidTeam(team));
+	const Pick pick = ToPick(team);
+	CHECK(pick.fighter == 0);
+	CHECK(pick.ultra == 1);
+	CHECK(pick.edition == kEdition);
+	CHECK(pick.size == 0);
+	CHECK(ValidPick(pick));
+}
+
+TEST_CASE("the pick fields carry the team as the mapping table says")
+{
+	SfxtTeam team;
+	team.point = {7, 2, 40};
+	team.partner = {30, 1, 58};
+	team.gems = kGemsOff;
+	const Pick pick = ToPick(team);
+	CHECK(pick.fighter == 7);
+	CHECK(pick.costume == 2);
+	CHECK(pick.color == 40);
+	CHECK(pick.ultra == 30);
+	CHECK(pick.personalAction == 1);
+	CHECK(pick.winQuote == 58);
+	CHECK(pick.handicap == 0);
+}
+
+TEST_CASE("every valid team of the roster round-trips through the pick")
+{
+	int teams = 0;
+	for (int point = 0; point < roster::FighterCount(); ++point)
+		for (int partner = 0; partner < roster::FighterCount(); ++partner) {
+			if (point == partner) continue;
+			SfxtTeam team = Team(point, partner);
+			team.point.costume = roster::FighterAt(point)->costumes - 1;
+			team.partner.costume = roster::FighterAt(partner)->costumes - 1;
+			team.point.colour = (point * 7) % roster::kColours;
+			team.partner.colour = roster::kColours - 1 - (partner * 5) % roster::kColours;
+			REQUIRE(ValidTeam(team));
+			const Pick pick = ToPick(team);
+			REQUIRE(ValidPick(pick));
+			REQUIRE(FromPick(pick) == team);
+			Pick fitted = pick;
+			REQUIRE_FALSE(FitPick(fitted));
+			++teams;
+		}
+	CHECK(teams == 55 * 54);
+}
+
+TEST_CASE("every costume and colour of every fighter is valid, and the next one is not")
+{
+	for (int id = 0; id < roster::FighterCount(); ++id) {
+		const int costumes = roster::FighterAt(id)->costumes;
+		CHECK(ValidFighter({id, costumes - 1, roster::kColours - 1}));
+		CHECK_FALSE(ValidFighter({id, costumes, 0}));
+		CHECK_FALSE(ValidFighter({id, 0, roster::kColours}));
+		CHECK_FALSE(ValidFighter({id, -1, 0}));
+		CHECK_FALSE(ValidFighter({id, 0, -1}));
+	}
+	CHECK_FALSE(ValidFighter({-1, 0, 0}));
+	CHECK_FALSE(ValidFighter({roster::FighterCount(), 0, 0}));
+}
+
+TEST_CASE("a team with one fighter twice, or with gems, is not valid")
+{
+	CHECK_FALSE(ValidTeam(Team(4, 4)));
+	SfxtTeam gems = Team(4, 5);
+	gems.gems = 1;
+	CHECK_FALSE(ValidTeam(gems));
+	CHECK_FALSE(ValidTeam(Team(4, roster::FighterCount())));
+	CHECK_FALSE(ValidTeam(Team(-1, 5)));
+}
+
+TEST_CASE("a pick with another edition or size, or numbers the game lacks, is not valid")
+{
+	const Pick good = ToPick(Team(2, 9));
+	REQUIRE(ValidPick(good));
+	Pick pick = good;
+	pick.edition = 0;
+	CHECK_FALSE(ValidPick(pick));
+	pick = good;
+	pick.size = 1;
+	CHECK_FALSE(ValidPick(pick));
+	pick = good;
+	pick.color = 1000;
+	CHECK_FALSE(ValidPick(pick));
+	pick = good;
+	pick.winQuote = -3;
+	CHECK_FALSE(ValidPick(pick));
+	pick = good;
+	pick.ultra = 255;
+	CHECK_FALSE(ValidPick(pick));
+	pick = good;
+	pick.handicap = 9;
+	CHECK_FALSE(ValidPick(pick));
+}
+
+TEST_CASE("fitting a team repairs each part and leaves a valid team alone")
+{
+	SfxtTeam team = Team(3, 8);
+	team.point.costume = 1;
+	team.point.colour = 20;
+	CHECK(Fitted(team) == team);
+
+	SfxtTeam bad = Team(999, -4);
+	bad.point.costume = 5;
+	bad.gems = 3;
+	CHECK(Fitted(bad) == Team(0, 1)); // unknown fighters become the first, the partner then differs
+
+	SfxtTeam looks = Team(3, 8);
+	looks.point.costume = roster::FighterAt(3)->costumes;
+	looks.point.colour = roster::kColours;
+	looks.partner.costume = -1;
+	looks.partner.colour = -1;
+	CHECK(Fitted(looks) == Team(3, 8)); // costume and colour go back to the first
+
+	CHECK(Fitted(Team(12, 12)) == Team(12, 13));
+	const int last = roster::FighterCount() - 1;
+	CHECK(Fitted(Team(last, last)) == Team(last, 0));
+	SfxtTeam twin = Team(6, 6);
+	twin.partner.costume = 2;
+	twin.partner.colour = 30;
+	CHECK(Fitted(twin) == Team(6, 7)); // a new partner brings no look of the old one
+}
+
+TEST_CASE("a guest keeps no costume the game does not give it")
+{
+	const int guest = roster::FighterIdOf("PCM");
+	REQUIRE(guest >= 0);
+	REQUIRE(roster::FighterAt(guest)->guest);
+	SfxtTeam team = Team(0, guest);
+	team.partner.costume = 2;
+	CHECK_FALSE(ValidTeam(team));
+	CHECK(Fitted(team).partner.costume == 0);
+}
+
+TEST_CASE("fitting a pick reports a change, sets the fixed fields and is repeatable")
+{
+	Pick pick = ToPick(Team(5, 9));
+	CHECK_FALSE(FitPick(pick));
+
+	pick.edition = 3;
+	pick.size = 1;
+	CHECK(FitPick(pick));
+	CHECK(pick.edition == kEdition);
+	CHECK(pick.size == 0);
+	CHECK(ValidPick(pick));
+
+	Pick wild;
+	wild.fighter = 300;
+	wild.costume = 77;
+	wild.color = -1;
+	wild.ultra = 300;
+	wild.personalAction = 9;
+	wild.winQuote = 99999;
+	wild.handicap = 12;
+	CHECK(FitPick(wild));
+	CHECK(ValidPick(wild));
+	Pick again = wild;
+	CHECK_FALSE(FitPick(again));
+	CHECK(again.fighter == wild.fighter);
+	CHECK(again.ultra == wild.ultra);
+}
+
+TEST_CASE("the library's default pick is not a team until it is fitted")
+{
+	Pick pick;
+	CHECK_FALSE(ValidPick(pick)); // point and partner are both fighter 0
+	CHECK(FitPick(pick));
+	CHECK(pick.fighter == 0);
+	CHECK(pick.ultra == 1);
+}
+
+TEST_CASE("a random team asks the source in a fixed order and is always valid")
+{
+	Script script;
+	// point id 4, costume 2, colour 30; the partner is the 4th of the other fighters (3), costume 1, colour 10.
+	script.answers = {4, 2, 30, 3, 1, 10};
+	const SfxtTeam team = RandomTeam(script.Source());
+	CHECK(team.point == SfxtFighter{4, 2, 30});
+	CHECK(team.partner == SfxtFighter{3, 1, 10});
+	CHECK(team.gems == kGemsOff);
+	CHECK(script.bounds == std::vector<unsigned>{55, unsigned(roster::FighterAt(4)->costumes), unsigned(roster::kColours), 54,
+		unsigned(roster::FighterAt(3)->costumes), unsigned(roster::kColours)});
+
+	Script skip;
+	skip.answers = {4, 0, 0, 4, 0, 0}; // the fifth of the others is fighter 5, past the point
+	CHECK(RandomTeam(skip.Source()).partner.id == 5);
+}
+
+TEST_CASE("every answer of the source gives a valid team, and a wild answer is reduced")
+{
+	for (unsigned a = 0; a < 55; ++a)
+		for (unsigned b = 0; b < 54; ++b) {
+			Script script;
+			script.answers = {a, 1, 2, b, 1, 2};
+			const SfxtTeam team = RandomTeam(script.Source());
+			REQUIRE(ValidTeam(team));
+			REQUIRE(team.point.id == int(a));
+		}
+	Script wild;
+	wild.answers = {4000000000u, 4000000001u, 4000000002u, 4000000003u, 4000000004u, 4000000005u};
+	CHECK(ValidTeam(RandomTeam(wild.Source())));
+}

@@ -1,0 +1,486 @@
+{
+ "colours": 59,
+ "fighters": [
+  {
+   "code": "RYU",
+   "costumes": 3,
+   "guest": false,
+   "id": 0,
+   "name": "Ryu"
+  },
+  {
+   "code": "KEN",
+   "costumes": 3,
+   "guest": false,
+   "id": 1,
+   "name": "Ken"
+  },
+  {
+   "code": "CNL",
+   "costumes": 3,
+   "guest": false,
+   "id": 2,
+   "name": "Chun-Li"
+  },
+  {
+   "code": "CMY",
+   "costumes": 3,
+   "guest": false,
+   "id": 3,
+   "name": "Cammy"
+  },
+  {
+   "code": "GUL",
+   "costumes": 3,
+   "guest": false,
+   "id": 4,
+   "name": "Guile"
+  },
+  {
+   "code": "ABL",
+   "costumes": 3,
+   "guest": false,
+   "id": 5,
+   "name": "Abel"
+  },
+  {
+   "code": "DSM",
+   "costumes": 3,
+   "guest": false,
+   "id": 6,
+   "name": "Dhalsim"
+  },
+  {
+   "code": "SGT",
+   "costumes": 3,
+   "guest": false,
+   "id": 7,
+   "name": "Sagat"
+  },
+  {
+   "code": "RLN",
+   "costumes": 3,
+   "guest": false,
+   "id": 8,
+   "name": "Rolento"
+  },
+  {
+   "code": "IBK",
+   "costumes": 3,
+   "guest": false,
+   "id": 9,
+   "name": "Ibuki"
+  },
+  {
+   "code": "PSN",
+   "costumes": 3,
+   "guest": false,
+   "id": 10,
+   "name": "Poison"
+  },
+  {
+   "code": "HUG",
+   "costumes": 3,
+   "guest": false,
+   "id": 11,
+   "name": "Hugo"
+  },
+  {
+   "code": "RFS",
+   "costumes": 3,
+   "guest": false,
+   "id": 12,
+   "name": "Rufus"
+  },
+  {
+   "code": "ZGF",
+   "costumes": 3,
+   "guest": false,
+   "id": 13,
+   "name": "Zangief"
+  },
+  {
+   "code": "VEG",
+   "costumes": 3,
+   "guest": false,
+   "id": 14,
+   "name": "Vega"
+  },
+  {
+   "code": "JRI",
+   "costumes": 3,
+   "guest": false,
+   "id": 15,
+   "name": "Juri"
+  },
+  {
+   "code": "GKI",
+   "costumes": 3,
+   "guest": false,
+   "id": 16,
+   "name": "Akuma"
+  },
+  {
+   "code": "SKR",
+   "costumes": 3,
+   "guest": false,
+   "id": 17,
+   "name": "Sakura"
+  },
+  {
+   "code": "BLK",
+   "costumes": 3,
+   "guest": false,
+   "id": 18,
+   "name": "Blanka"
+  },
+  {
+   "code": "BLR",
+   "costumes": 3,
+   "guest": false,
+   "id": 19,
+   "name": "Balrog"
+  },
+  {
+   "code": "BSN",
+   "costumes": 3,
+   "guest": false,
+   "id": 20,
+   "name": "M. Bison"
+  },
+  {
+   "code": "GUY",
+   "costumes": 3,
+   "guest": false,
+   "id": 21,
+   "name": "Guy"
+  },
+  {
+   "code": "CDY",
+   "costumes": 3,
+   "guest": false,
+   "id": 22,
+   "name": "Cody"
+  },
+  {
+   "code": "ELN",
+   "costumes": 3,
+   "guest": false,
+   "id": 23,
+   "name": "Elena"
+  },
+  {
+   "code": "DDL",
+   "costumes": 3,
+   "guest": false,
+   "id": 24,
+   "name": "Dudley"
+  },
+  {
+   "code": "KAZ",
+   "costumes": 3,
+   "guest": false,
+   "id": 25,
+   "name": "Kazuya"
+  },
+  {
+   "code": "NIN",
+   "costumes": 3,
+   "guest": false,
+   "id": 26,
+   "name": "Nina"
+  },
+  {
+   "code": "ASK",
+   "costumes": 3,
+   "guest": false,
+   "id": 27,
+   "name": "Asuka"
+  },
+  {
+   "code": "LIL",
+   "costumes": 3,
+   "guest": false,
+   "id": 28,
+   "name": "Lili"
+  },
+  {
+   "code": "HEI",
+   "costumes": 3,
+   "guest": false,
+   "id": 29,
+   "name": "Heihachi"
+  },
+  {
+   "code": "KUM",
+   "costumes": 3,
+   "guest": false,
+   "id": 30,
+   "name": "Kuma"
+  },
+  {
+   "code": "PAU",
+   "costumes": 3,
+   "guest": false,
+   "id": 31,
+   "name": "Paul"
+  },
+  {
+   "code": "LAW",
+   "costumes": 3,
+   "guest": false,
+   "id": 32,
+   "name": "Law"
+  },
+  {
+   "code": "KIN",
+   "costumes": 3,
+   "guest": false,
+   "id": 33,
+   "name": "King"
+  },
+  {
+   "code": "MAR",
+   "costumes": 3,
+   "guest": false,
+   "id": 34,
+   "name": "Marduk"
+  },
+  {
+   "code": "HWO",
+   "costumes": 3,
+   "guest": false,
+   "id": 35,
+   "name": "Hwoarang"
+  },
+  {
+   "code": "STE",
+   "costumes": 3,
+   "guest": false,
+   "id": 36,
+   "name": "Steve"
+  },
+  {
+   "code": "BOB",
+   "costumes": 3,
+   "guest": false,
+   "id": 37,
+   "name": "Bob"
+  },
+  {
+   "code": "JUL",
+   "costumes": 3,
+   "guest": false,
+   "id": 38,
+   "name": "Julia"
+  },
+  {
+   "code": "JIN",
+   "costumes": 3,
+   "guest": false,
+   "id": 39,
+   "name": "Jin"
+  },
+  {
+   "code": "XIA",
+   "costumes": 3,
+   "guest": false,
+   "id": 40,
+   "name": "Xiaoyu"
+  },
+  {
+   "code": "OGR",
+   "costumes": 3,
+   "guest": false,
+   "id": 41,
+   "name": "Ogre"
+  },
+  {
+   "code": "LRS",
+   "costumes": 3,
+   "guest": false,
+   "id": 42,
+   "name": "Lars"
+  },
+  {
+   "code": "ALS",
+   "costumes": 3,
+   "guest": false,
+   "id": 43,
+   "name": "Alisa"
+  },
+  {
+   "code": "YOS",
+   "costumes": 3,
+   "guest": false,
+   "id": 44,
+   "name": "Yoshimitsu"
+  },
+  {
+   "code": "RAV",
+   "costumes": 3,
+   "guest": false,
+   "id": 45,
+   "name": "Raven"
+  },
+  {
+   "code": "JAC",
+   "costumes": 3,
+   "guest": false,
+   "id": 46,
+   "name": "Jack-X"
+  },
+  {
+   "code": "BRY",
+   "costumes": 3,
+   "guest": false,
+   "id": 47,
+   "name": "Bryan"
+  },
+  {
+   "code": "CHR",
+   "costumes": 3,
+   "guest": false,
+   "id": 48,
+   "name": "Christie"
+  },
+  {
+   "code": "LEI",
+   "costumes": 3,
+   "guest": false,
+   "id": 49,
+   "name": "Lei"
+  },
+  {
+   "code": "MGM",
+   "costumes": 1,
+   "guest": true,
+   "id": 50,
+   "name": "Mega Man"
+  },
+  {
+   "code": "PCM",
+   "costumes": 1,
+   "guest": true,
+   "id": 51,
+   "name": "Pac-Man"
+  },
+  {
+   "code": "WHC",
+   "costumes": 1,
+   "guest": true,
+   "id": 52,
+   "name": "Toro"
+  },
+  {
+   "code": "CMG",
+   "costumes": 1,
+   "guest": true,
+   "id": 53,
+   "name": "Cole"
+  },
+  {
+   "code": "BLC",
+   "costumes": 1,
+   "guest": true,
+   "id": 54,
+   "name": "Kuro"
+  }
+ ],
+ "fingerprint": "sfxt-picks/9afa2c715e02f61d",
+ "game": "sfxt",
+ "source": {
+  "file": "patch/CMN/boot/game/const.lua",
+  "sha256": "9afa2c715e02f61d6292bf151e5e8033e0f051d4efcd5aabaf8489c739c0b7ae"
+ },
+ "stages": [
+  {
+   "code": "TRN",
+   "floors": 1,
+   "id": 0,
+   "kind": "TRAINING",
+   "name": "Training Stage",
+   "versus": false
+  },
+  {
+   "code": "UWZ",
+   "floors": 1,
+   "id": 1,
+   "kind": "NORMAL",
+   "name": "Urban War Zone",
+   "versus": true
+  },
+  {
+   "code": "JUR",
+   "floors": 2,
+   "id": 2,
+   "kind": "NORMAL",
+   "name": "Jurassic Era Research Facility",
+   "versus": true
+  },
+  {
+   "code": "ELV",
+   "floors": 1,
+   "id": 3,
+   "kind": "NORMAL",
+   "name": "Cosmic Elevator",
+   "versus": true
+  },
+  {
+   "code": "DET",
+   "floors": 1,
+   "id": 4,
+   "kind": "NORMAL",
+   "name": "The Pitstop 109",
+   "versus": true
+  },
+  {
+   "code": "HFP",
+   "floors": 2,
+   "id": 5,
+   "kind": "NORMAL",
+   "name": "The Half Pipe",
+   "versus": true
+  },
+  {
+   "code": "BFU",
+   "floors": 1,
+   "id": 6,
+   "kind": "NORMAL",
+   "name": "Blast Furnace",
+   "versus": true
+  },
+  {
+   "code": "MAD",
+   "floors": 1,
+   "id": 7,
+   "kind": "NORMAL",
+   "name": "Mad Gear Hideout",
+   "versus": true
+  },
+  {
+   "code": "MSR",
+   "floors": 3,
+   "id": 8,
+   "kind": "NORMAL",
+   "name": "Mishima Estate",
+   "versus": true
+  },
+  {
+   "code": "ANT",
+   "floors": 1,
+   "id": 9,
+   "kind": "MBOSS",
+   "name": "Antarctica",
+   "versus": true
+  },
+  {
+   "code": "PDB",
+   "floors": 1,
+   "id": 10,
+   "kind": "LBOSS",
+   "name": "Pandora's Box",
+   "versus": true
+  }
+ ]
+}
