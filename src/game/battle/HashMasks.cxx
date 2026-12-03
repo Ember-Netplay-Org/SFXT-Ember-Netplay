@@ -80,8 +80,13 @@ constexpr ByteRange kFighterOwnBuffer[] = {{0x1BF8, 0x1C10}, {0x21C4, 0x21CC}};
 // element: a known gap for kind 0's second box, which only a typed reading by kind would hash.
 constexpr ByteRange kFighterBoxPointers[] = {{0x38, 0x48}};
 constexpr std::array<HashedVector, 1> kFighterBoxes = {{{0x1EA0, 0x50, kFighterBoxPointers}}};
+// The vector at +0x1FF8: 0x34-byte elements, a box's four floats and its flags, then five heap words from +0x20 (the
+// desktop synctest after the merge, 2026-12-03, frame 1205: +0x24 differed between a frame's first play and its replay,
+// 0x018FF590 and 0x018FF510): masked per element.
+constexpr ByteRange kFighterBoxRefs[] = {{0x20, 0x34}};
+constexpr std::array<HashedVector, 1> kFighterBoxRef = {{{0x1FF8, 0x34, kFighterBoxRefs}}};
 constexpr auto kFighterVectors = Join(VectorsAt<1>(0x1C94), VectorsAt<6>(0x1D2C), kFighterBoxes, VectorsAt<12>(0x1F34),
-                                      VectorsAt<2>(0x1FF8), VectorsAt<3>(0x204C), VectorsAt<1>(0x2564));
+                                      kFighterBoxRef, VectorsAt<1>(0x2008), VectorsAt<3>(0x204C), VectorsAt<1>(0x2564));
 // A vector of pointers each entry allocates anew (a record clones what they point at: the desktop synctest, 2026-12-03,
 // the first restore of frame 888: four words 0x50 apart in the heap, other ones after the restore's record, in every
 // fighter). Its elements are entry-owned like the triple; what they point at (a component sub-memento's own clones) is
