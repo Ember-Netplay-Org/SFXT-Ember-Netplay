@@ -27,12 +27,18 @@
 // (TakeOwedKills): the object is killed again as the first play killed it (its slice reset, its effect released), and
 // left unlinked, as it is.
 //
+// The containers' reclaims run as tasks of the battle's job lists, on the job manager's worker threads, several at once
+// (the first in-game synctest, desktop, 2026-12-03: a reclaim's own getter call answered "dead" while another container's
+// reclaim had just ended). VfxReclaim itself is single-threaded: its owner serialises every call (BattleEffects), and an
+// owed kill is handed only to the reclaim of the container the object is listed in.
+//
 // Frames are the saved states' numbers: the update that runs from the state saved for frame F is "the update of F", and
 // a death noted in it was alive in that state. VfxReclaim is the policy alone (no game memory), so the tests drive it
 // directly; BattleEffects writes the two vftable slots that ask it (design 9.4).
 namespace sfxt::game {
 
-using VfxObject = std::uintptr_t; // a Vfx::Impl::Actor's address
+using VfxObject = std::uintptr_t;    // a Vfx::Impl::Actor's address
+using VfxContainer = std::uintptr_t; // a Vfx::Impl::Container's address
 
 class VfxReclaim {
 public:
@@ -43,17 +49,17 @@ public:
 
 	// Before every battle update, live or re-simulated: the frame whose saved state it starts from.
 	void BeginUpdate(std::uint32_t frame) { frame_ = frame; }
-	// The getter's answer while the container reclaims: true keeps the object (reported alive).
-	bool KeepAlive(VfxObject object, bool alive);
+	// The getter's answer while `container` reclaims: true keeps the object (reported alive).
+	bool KeepAlive(VfxContainer container, VfxObject object, bool alive);
 	// A restore of the state saved for `frame`: the deaths noted in that frame's update or later did not happen, and the
 	// reclaims of those updates owe their kills again.
 	void Restored(std::uint32_t frame);
-	// Inside the update BeginUpdate named, before its first reclaim: kill(object) for every reclaim of this update a
-	// restore made owed, each once.
-	template <class F> void TakeOwedKills(F&& kill) {
+	// Inside the update BeginUpdate named, before `container`'s reclaim: kill(object) for every reclaim of this update by
+	// that container a restore made owed, each once.
+	template <class F> void TakeOwedKills(VfxContainer container, F&& kill) {
 		for (std::size_t i = 0; i < reclaimCount_; ++i) {
 			Reclaim& r = reclaims_[i];
-			if (!r.owed || r.frame != frame_) continue;
+			if (!r.owed || r.frame != frame_ || r.container != container) continue;
 			r.owed = false;
 			++killsRepeated_;
 			kill(r.object);
@@ -75,6 +81,7 @@ private:
 	};
 	// One reclaim of the window: the update it happened in, and whether a restore made its kill owed again.
 	struct Reclaim {
+		VfxContainer container;
 		VfxObject object;
 		std::uint32_t frame;
 		bool owed;
@@ -84,7 +91,7 @@ private:
 	Death* Find(VfxObject object);
 	void Erase(Death* death) { *death = held_[--count_]; }
 	// The game reclaims the object now (the getter answered "dead"): remembered for the window.
-	bool Reclaimed(VfxObject object);
+	bool Reclaimed(VfxContainer container, VfxObject object);
 
 	std::array<Death, kMaxHeld> held_{};
 	std::size_t count_ = 0;

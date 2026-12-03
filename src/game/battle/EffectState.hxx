@@ -84,7 +84,7 @@ enum class SaveResult {
 	Saved,
 	OverBudget, // the live slots exceed kFramePayloadBudget: see there
 	Corrupt,    // a pool header changed since Open or a free stack is invalid: nothing was saved
-	Disabled
+	Disabled    // the battle has no pool snapshot (BattleEffects: the pools did not open)
 };
 
 enum class RestoreResult {
@@ -92,7 +92,7 @@ enum class RestoreResult {
 	NotInRing,  // the frame was never saved, was not saved whole, or left the ring
 	OverBudget, // the frame was over the budget: the pools were left live (the game's own re-tick)
 	Corrupt,    // a pool header changed since Open or the saved free stack is invalid: nothing was written
-	Disabled
+	Disabled    // the battle has no pool snapshot
 };
 
 const char* Describe(SaveResult result);
@@ -111,10 +111,11 @@ public:
 
 	SaveResult Save(std::uint32_t frame);
 	RestoreResult Restore(std::uint32_t frame);
-	// A fight frame created or freed a stage (DecorFx) effect: no restore is safe for the rest of the battle (design
-	// 8.c). Every later Save and Restore answers Disabled; the battle runs with the game's own effect behaviour.
-	void DisableForBattle() { disabled_ = true; }
-	// A new battle: forgets every saved frame and re-enables.
+	// A frame made or freed a stage (DecorFx) effect, whose owner no memento holds: every frame saved before it is
+	// forgotten (a restore of one answers NotInRing and leaves the pools live), the frames saved from now on are restored
+	// as usual.
+	void ForgetSavedFrames();
+	// A new battle: forgets every saved frame and the counts.
 	void Reset();
 	const EffectStateStats& Stats() const { return stats_; }
 
@@ -146,7 +147,6 @@ private:
 	std::array<Pool, eva::kPoolCount> pools_;
 	std::vector<Frame> ring_;
 	EffectStateStats stats_;
-	bool disabled_ = false;
 };
 
 } // namespace sfxt::game

@@ -16,8 +16,12 @@
 //        The design moves this into VersusLaunch's Setting write; until that exists the hook does it, in netplay battles
 //        only.
 //
+// And every match's start, offline ones included, told to the composition's listener (the guests' caches, R63: the
+// guests module lives with the port base, which game/ does not include; the sidecar's MatchSeedHook called it until the
+// core took the hook).
+//
 // Not here: PatchEffectTick and PatchDecorResim (replaced by BattleEffects), the asset integrity hook (guests, R63: the
-// offline path needs it too, so it is the port base's), MatchSeedHook's guests::ResetCaches (the guests module's).
+// offline path needs it too, so it is the port base's).
 // Game thread only. Includes: Windows and Detours through HookSet and CodePatch.
 //
 // Re-implemented from FRaccie's src/sfxt/Sidecar.cxx (ItemActorCtorHook, PatchProjectileCamera, SaveRequestHook,
@@ -52,6 +56,10 @@ public:
 	// caller, never fatal). One owner per process: the hooks reach it through one static.
 	bool InstallInto(HookSet& hooks, const BattleAddresses& addresses, const void* image = MainImage());
 
+	// Called after the game's MatchStart of every match, netplay or not (set once, before the first battle).
+	using MatchStarted = void (*)();
+	void SetMatchStarted(MatchStarted listener) { matchStarted_ = listener; }
+
 	// A netplay battle starts on the room's `seed`: camera patched, saves held, the seed base armed.
 	void BeginNetplayBattle(std::uint32_t seed);
 	// Its result is final (nothing will be replayed): a held save starts, later ones pass.
@@ -70,6 +78,7 @@ private:
 	void* itemActorCtor_ = nullptr; // the trampolines once HookSet commits
 	void* saveRequest_ = nullptr;
 	void* matchSeed_ = nullptr;
+	MatchStarted matchStarted_ = nullptr;
 
 	// The netplay battle in progress: its room seed, and whether its result is final (the game's saves then pass).
 	struct Netplay {

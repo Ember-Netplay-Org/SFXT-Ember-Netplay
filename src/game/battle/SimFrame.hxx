@@ -13,6 +13,11 @@
 //   3. the sounds stubbed for the frame (BattleSound::FrameScope, BeginFrame: R44-R48);
 //   4. the effects' frame (BattleEffects::UpdateScope: the reclaim's frame, the stage effect guard);
 //   5. the frame's pads injected into the input director's read (PadIo::InjectScope);
+//   6. the battle's job lists run on this thread, in list order (the job scheduler's worker switch, +0x40, cleared):
+//      the game hands each list's jobs of one order key to its worker threads and runs them at once (IDA, Steam
+//      JobList_RunWithWorkers 0x7A4EF0), so their order is a race between threads (the in-game synctest, 2026-12-03:
+//      two Vfx objects spawned in one update took each other's slots in a replay), and under Wine every hand-off is a
+//      PulseEvent and a Sleep(0) spin;
 // and everything put back in reverse order, the stream kept. The stream starts from the room's seed (StartBattle) and is
 // saved and restored with the frame by the caller (Stream, SetStream); nothing holds it at a constant.
 //
@@ -80,6 +85,7 @@ private:
 	HudResync& hud_;
 	BattleEffects& effects_;
 	std::uint32_t* seed_;     // the EmRandom singleton's seed
+	std::uint32_t* workers_;  // the job scheduler's worker switch (+0x40); null where the table has no scheduler
 	std::uint32_t stream_ = 0;
 	bool replaying_ = false;
 };

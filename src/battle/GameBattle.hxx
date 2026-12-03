@@ -51,7 +51,7 @@ namespace sfxt::battle {
 enum class BattleStep : std::uint8_t {
 	Mementos, Rings, Extras, Flow, Stream, Sound, Hud, Effects,
 	Hold, FlowBefore, RestoreMementos, RestoreExtras, RestoreFlow, RestoreStream, RestoreSound, RestoreHud, RestoreEffects,
-	Update, AfterFrame,
+	Update, Hash, AfterFrame,
 };
 const char* Name(BattleStep step);
 
@@ -117,6 +117,12 @@ public:
 	game::FrameKey SavedKey(int slot) const { return slots_.at(static_cast<std::size_t>(slot)).key; }
 	void KeepImageBytes(bool keep) { images_.KeepBytes(keep); }
 	const BattleImages& Images() const { return images_; }
+	// The lab's reference record (lab/FrameRecord): a slot's sim stream, and its save hashed as HashSlot hashes it in
+	// `scope`, every part told to `parts` when given (a memento part named by RingClassName). Right after the Save.
+	std::uint32_t SavedStream(int slot) const { return slots_.at(static_cast<std::size_t>(slot)).stream; }
+	std::uint64_t HashSlotParts(int slot, netplay::HashScope scope, game::HashPartSink* parts) const;
+	const char* RingClassName(std::size_t ringClass) const { return hash_.RingClassName(ringClass); }
+	const char* RingClassVectorsName(std::size_t ringClass) const { return hash_.RingClassVectorsName(ringClass); }
 
 	// netplay::BattleGame
 	std::string_view BuildId() const override;

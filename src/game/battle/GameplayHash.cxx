@@ -51,6 +51,54 @@ std::uint64_t HashParts(std::span<const std::uint8_t> bytes, std::span<const Byt
 	return h.Finish();
 }
 
+// The vectors of one memento entry, read by value from the buffers the entry owns (a record copies each vector of the object
+// into the entry's own), each hashed with its offset; their fold. A triple that is not a plausible vector (a reversed
+// range, elements behind a null first, or more than kMaxVectorBytes) is hashed as such and never read through.
+constexpr std::uint32_t kMaxVectorBytes = 1u << 20;
+// One vector's elements: every byte, or element by element without the element masks (a partial last element whole).
+void HashElements(WordHash& h, std::span<const std::uint8_t> elements, const HashedVector& vector) {
+	if (vector.elementSize == 0 || vector.elementMasks.empty()) return h.Bytes(elements.data(), elements.size());
+	const MaskGroup masks[] = {{MaskScope::Both, MaskWhen::Always, vector.elementMasks, "element words"}};
+	std::array<ByteRange, kMaxHashedParts> parts;
+	const std::size_t n = HashedParts(masks, HashScope::Local, false, {0, vector.elementSize}, parts);
+	std::size_t at = 0;
+	for (; at + vector.elementSize <= elements.size(); at += vector.elementSize) {
+		for (std::size_t i = 0; i < n; ++i) h.Bytes(elements.data() + at + parts[i].begin, parts[i].end - parts[i].begin);
+	}
+	h.Bytes(elements.data() + at, elements.size() - at);
+}
+
+std::uint64_t DigestVectors(std::span<const std::uint8_t> memento, std::span<const HashedVector> vectors,
+                            std::span<VectorDigest, kMaxHashedVectors> digests,
+                            std::span<std::span<const std::uint8_t>, kMaxHashedVectors> elements) {
+	assert(vectors.size() <= kMaxHashedVectors);
+	WordHash all;
+	for (std::size_t i = 0; i < vectors.size() && i < kMaxHashedVectors; ++i) {
+		VectorDigest& d = digests[i];
+		const std::uint32_t offset = vectors[i].offset;
+		d = {offset, 0, 0};
+		elements[i] = {};
+		std::uint32_t first = 0, last = 0;
+		if (offset + 2 * sizeof first <= memento.size()) {
+			std::memcpy(&first, memento.data() + offset, sizeof first);
+			std::memcpy(&last, memento.data() + offset + sizeof first, sizeof last);
+		}
+		// Empty is empty, with a buffer or without (the desktop synctest, 2026-12-03, frame 976: a team's vector null in
+		// the first save, an empty buffer after the restore).
+		const bool plausible = last >= first && last - first <= kMaxVectorBytes && (first != 0 || last == 0);
+		WordHash h;
+		h.Word(std::uint64_t{offset} << 32 | (plausible ? last - first : 0xFFFFFFFFu));
+		if (plausible) {
+			d.bytes = last - first;
+			elements[i] = {reinterpret_cast<const std::uint8_t*>(static_cast<std::uintptr_t>(first)), d.bytes};
+			HashElements(h, elements[i], vectors[i]);
+		}
+		d.hash = h.Finish();
+		all.Word(d.hash);
+	}
+	return all.Finish();
+}
+
 bool HasFacesCamera(std::span<const MaskGroup> groups) {
 	return std::any_of(groups.begin(), groups.end(), [](const MaskGroup& g) { return g.when == MaskWhen::FacesCamera; });
 }
@@ -96,6 +144,8 @@ HashedSave GameplayHash::Hash(const BattleSystem& s, const SavedState& save, Has
 	HashedSave result;
 	std::array<Contribution, kMaxRingClasses> classes{};
 	std::array<ByteRange, kMaxHashedParts> parts;
+	std::array<VectorDigest, kMaxHashedVectors> digests;
+	std::array<std::span<const std::uint8_t>, kMaxHashedVectors> elements;
 
 	ForEachRecorded(s, save.key, [&](const RecordedEntry& e) {
 		if (e.status == Recorded::Unknown) {
@@ -116,8 +166,21 @@ HashedSave GameplayHash::Hash(const BattleSystem& s, const SavedState& save, Has
 		const bool facesCamera = HasFacesCamera(groups) && FacesCamera(e.object);
 		const ByteRange entry{kMementoVtable.end, static_cast<std::uint32_t>(e.memento.size())};
 		const std::size_t n = HashedParts(groups, scope, facesCamera, entry, parts);
-		const std::uint64_t hash = HashParts(e.memento, std::span(parts).first(n), e.ring.ringClass);
+		std::uint64_t hash = HashParts(e.memento, std::span(parts).first(n), e.ring.ringClass);
+		const std::span<const HashedVector> vectors =
+			mask && scope == HashScope::Local ? mask->vectors.first(std::min(mask->vectors.size(), kMaxHashedVectors))
+			                                  : std::span<const HashedVector>();
+		std::uint64_t contents = 0;
+		if (!vectors.empty()) {
+			contents = DigestVectors(e.memento, vectors, digests, elements);
+			WordHash both;
+			both.Word(hash);
+			both.Word(contents);
+			hash = both.Finish();
+		}
 		if (sink) sink->Memento(e.ring.ringClass, hash, e.memento, std::span(parts).first(n));
+		if (sink && !vectors.empty())
+			sink->Contents(e.ring.ringClass, contents, std::span(digests).first(vectors.size()), std::span(elements).first(vectors.size()));
 		c.sum += hash;
 		++c.entries;
 		++result.entries;

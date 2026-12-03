@@ -172,3 +172,95 @@ logs `D:\sfxt-test\lab\runs`), pictures on the laptop. Each line says which mach
 - **Measured so far (desktop, N = 1, up to 67 fight frames):** frame median 0.70 ms, save median 0.065 ms, load median
   0.105..0.167 ms (p99 0.25), X1 clean: `stamped-after 0`, `dangling 0` on every save and restore, the clock +1 per
   running update, round restarts `clock N -> 1` with the previous key still held by the rings for that update (X3).
+
+### 2026-12-03 (second engineer), 1c986f48..f5298d78: the Vfx containers, slow motion, stage effects, vector contents
+
+Desktop runs unless said; Community exe; ELV/0; Ryu/Guile v Ken/Dhalsim; bot supers 3; seed 5eed0000. Logs
+`D:\sfxt-test\lab\runs\<name>.log`.
+
+- **The open Vfx finding was a race (fixed, acbfd591).** The lab named the callers of the getter's "dead" answers outside
+  a reclaim (x1-n1-callers): Community 0x8765D1, the getter call inside `Container::vf14` itself, inside a simulated
+  update. Every container's VfxDelete task is in the battle's pre job list, and the job list runs one order key's jobs on
+  the job manager's worker threads and the calling thread at once (IDA, Steam `JobList_RunWithWorkers` 0x7A4EF0,
+  PulseEvent to the workers): x1-n1-threads counted 8 to 9 reclaims per update on a worker. `BattleEffects` kept "inside
+  a reclaim" in one member; a reclaim that ended cleared it while another container's reclaim was still asking. Now the
+  reclaiming container is thread_local, VfxReclaim runs under one mutex, and owed kills belong to their container. After
+  it: no "dead" answer inside an update outside a reclaim (the only caller left is 0x879B24, outside every update, on the
+  game thread: the draw), 116 deaths reclaimed through the hold and 98 owed kills repeated by replays in n1-elv-g.
+- **Free-slot order (fixed, acbfd591).** n1-elv-e stopped at 977 on two swapped words of `Vfx::Impl::Container #0`: the
+  containers' free-slot stacks (entries at +0x464, next free index +0x864, capacity +0x868; IDA S 0x87C960) are in no
+  memento, and `Container::vf7` gives born-after objects' slots back in list (spawn) order, reversed on the stack. New
+  `game/battle/VfxSlots`: each save keeps every container's free region, each restore puts it back by permuting entries
+  (no control-block count changes); an owed reclaim's object leaves the free region and its replay gives it back.
+- **Stage effects (changed, acbfd591).** A stage effect made or freed inside a frame now forgets the pools' frames saved
+  before it (a restore of one leaves the pools live for that one load) instead of turning the pools off for the battle.
+  n1-elv-g met eight on ELV/0 (frames 1280..1370), in pairs: "made in the replayed update of 1280" then "made in the live
+  update of 1281", "freed live 1298" and "freed replayed 1298", "made replayed 1320" then "made live 1321". So the stage's
+  script reacts to something a restore does not put back (a decor or field actor that runs on live frames only is the
+  likeliest): a replay can make a stage effect the first play made one frame later, i.e. **two** effects. OPEN: read the
+  caller (Lua `Effect.Create` from `Field::Detail::Actor::vf25`; its trigger) and decide whether DecorFx and its trigger
+  are state (saved and replayed) or presentation (made on live frames only, like decor).
+- **Slow motion (b15228ef).** E6 now saves control words [13]..[15] (+0x34..+0x40) beside the pause mask. Not yet proven
+  across a KO: no synctest run has reached a KO (next step below).
+- **Vector contents (a264e8e1).** The mementos' std::vectors are hashed by value in the Local scope. What it found at
+  once: the fighter's vector at +0x2030 holds four pointers each record allocates anew (excluded: entry-owned; the
+  clones behind them are a known gap); the fighter's boxes at +0x1EA0 (0x50-byte elements) carry a 16-byte payload whose
+  meaning follows a kind word (kind 1: floats in one history, two heap words and the floats moved on by 8 in the
+  replay, frame 1125): masked per element; a team's empty vector is null in one save and an empty buffer in the next
+  (empty is empty). The Peers scope does not hash contents until the two-copy runs list per-machine element words.
+- **Guests' caches (f5298d78).** `BattlePatches` calls a match-start listener after every MatchStart; the sidecar passes
+  `guests::ResetCaches` to the lab (the integration branch's `BattleStack` must pass it too).
+- **The synctest at N = 1 (n1-elv-g):** 494 fight frames, 495 checks, 0 mismatches until frame 1383, which differs in
+  `Vfx::Impl::Container #3` arena +0x36 and +0x7E (one byte each, 03/02 swapped between two objects' slices, 0x48
+  apart). Not yet read; the next container bookkeeping no memento holds is the likeliest: the list toggle at +0x86A
+  (which of the two live lists a new object joins) and the 48-byte group records at +0x8B0 (rings of four objects whose
+  positions the getter prunes).
+- **Performance (desktop, native Windows).** N = 1: frame median 0.87 ms, save median 0.068 ms (p99 0.11), load median
+  0.116 ms (p99 0.20). N = 8 (n8-elv-perf, 24 checks before a Vfx mismatch at 1075): a depth-8 frame 6.0 to 6.5 ms =
+  9 updates 4.5 to 5.0 ms + 9 Local hashes 0.70 to 0.83 ms (lab only: netplay hashes every 30th frame in the Peers scope)
+  + 9 saves 0.31 to 0.40 ms + the load 0.08 to 0.16 ms; the slowest frame of the run 7.5 ms (an intro frame's own
+  update). The core is inside the 12 ms budget at depth 8 on this machine. The integration runs' 135 to 269 ms rollback
+  steps under Proton (4 to 17 ms per frame without rollbacks there, 0.55 ms per update here) point at the update itself
+  under Wine: every update hands its job lists to the worker threads with PulseEvent and spins with Sleep(0) until they
+  finish (`JobList_RunWithWorkers`), and a depth-8 step runs nine updates. `BattleStep::Hash` (f4dd93d1) now times the
+  hash; the laptop run of the same N = 8 under Proton (queued for the shared display) measures the update part there.
+- **Job lists on the game thread (51fec81d).** The swapped byte at 1383 was two spawns of one update into one container
+  taking each other's slots: the jobs of one order key run on the job scheduler's worker threads at once, so their order
+  is a race. `SimFrame` now clears the scheduler's worker switch (+0x40 of the singleton, S 0x11D1060 / C 0x11CAE60)
+  around every simulated update; the jobs run on the game thread in list order. The determinism engineer's "the Vfx
+  mismatch frame moves between runs" (EMBER_DETERMINISM.md: pool slot order per process) has the same root.
+- **Proton (laptop, one copy).** n8-proton (workers on, before 51fec81d): depth-8 frames 9 to 11 ms (9 updates 7.3 to 9.4,
+  hash 0.85, saves 0.35, load 0.1), frame median 1.28 ms, save 0.098, load 0.154: inside 12 ms. So the integration runs'
+  135 to 269 ms steps are not the core's own cost in one copy: what differs there is two copies and the shell on one
+  laptop (CPU contention with the workers' Sleep(0) spin, which 51fec81d removes from simulated updates) or a part
+  outside the step; the next two-copy run should be split with `BattleStep` (now including `Hash`) and the shell's tick.
+  n1-serial-proton (after 51fec81d): frame median 0.96 ms, 117 fight frames, stopped on a Vfx container byte (1006).
+- **After the merge of `ember/determinism` (794d12d9), desktop n1-elv-merged:** 316 fight frames, then a fighter vector
+  at +0x1FF8 (0x34-byte box elements, heap words from +0x20) differed: masked per element (next commit). The X6
+  discovery for the item users and the Tekken/guest matchups must be rerun with the picks really applied (the
+  determinism engineer found d2-items and d2-tekken played Ryu/Guile v Ken/Dhalsim).
+
+- **Desktop n1-elv-h (557dee54, the tip):** 495 fight frames, 496 checks, then the first gameplay-side finding:
+  `E8 voice #2` +0x2 (0x77 first, 0x75 replayed): the third fighter's voice component (+0x170..+0x178, the last voice
+  handle and next event) differs after a replay. The voice chain runs in the sim (R48, `BattleSound`); what feeds it
+  that a restore does not put back is the question (a stub's end frame, or a real-sound handle read inside the frame).
+  Frame median 1.0 ms, save 0.068, load 0.121; 98 owed kills repeated; 8 stage effects (pairs as above); free-slot stacks
+  not put back 2 of 492 restores (a saved free object no longer in its stack: the pending vector, which vf7 clears).
+
+- **Three concurrent copies on the desktop (tip 422814e1; `sfxt-lab-run.ps1 run <name> <s> INSTANCE=n ...`: own data
+  folder, instance id and launcher tree per run; free memory above 8 GB checked at each start; about 12.6 GB free with
+  all three up):** p3-n1-elv (instance 1, the n1-elv-h configuration) stopped at exactly the same frame (1384), part and
+  bytes (`E8 voice #2` +0x2, 77/75) as alone: the synctest is not sensitive to timing or to other copies. p3-n1-uwz
+  (instance 2, Training Stage): 284 fight frames, pools on throughout (75 stage effects, now in pairs inside one update
+  as well: made twice in the replayed update of 896, twice in the live update of 897), then `Vfx::Impl::Container #3`
+  +0x6C 01/00. p3-n1-items (instance 3, Cody/Vega v Pac-Man/Mega Man, bot mix 5, picks applied): 287 fight frames, then
+  `Vfx::Impl::Container #0` two words swapped (the free-slot/group order class of 977/1383). Both container findings
+  are the bookkeeping of step (1) below.
+
+**Where it stands and the exact next step.** The synctest at N = 1 on ELV/0 passes 300 to 500 fight frames and stops on
+Vfx container bookkeeping or memento vectors' per-record words, one class of finding per run. Next, in order: (0) the E8 voice finding above (n1-elv-h, frame 1384); (1) read
+the Vfx container's group records (+0x8B0, 48 bytes: a ring of four {object, control} and a count the reclaim prunes by
+the getter) and the list toggle (+0x86A) and save them as VfxSlots does the free stack (they decide the per-object
+index bytes that differ at 1383/1006); (2) rerun N = 1 to the first KO and through the match (proves E6's slow motion);
+(3) N = 2, 4, 8, the random schedule, mispredict; (4) the R2 matrix and the picture checks (none run yet). The stage
+effects' trigger (made by a replay one frame before the live frame makes it again) is open.

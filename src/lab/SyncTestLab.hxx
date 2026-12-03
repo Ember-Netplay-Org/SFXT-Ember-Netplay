@@ -37,6 +37,7 @@
 #include "game/battle/EngineCalls.hxx"
 #include "game/battle/HudResync.hxx"
 #include "game/battle/PadIo.hxx"
+#include "lab/FrameRecord.hxx"
 #include "lab/LabBot.hxx"
 #include "lab/LabClock.hxx"
 #include "lab/LabInstall.hxx"
@@ -51,7 +52,7 @@ class SyncTestLab final : public game::BattleDriver {
 public:
 	// InstallSyncTestLab (lab/LabInstall.hxx): the lab, hooked, or null.
 	static SyncTestLab* Install(const LabOptions& options, netplay::LogSink log, TakeLabBattle takeLabBattle,
-	                            std::filesystem::path dataDir, std::string* why);
+	                            MatchStarted matchStarted, std::filesystem::path dataDir, std::string* why);
 
 	int Update(game::BattleUpdate& update) override;
 	void BattleGone(void* system) override;
@@ -59,7 +60,7 @@ public:
 private:
 	SyncTestLab(const LabOptions& options, netplay::LogSink log, TakeLabBattle takeLabBattle, std::filesystem::path dataDir,
 	            const game::BattleAddresses& addresses);
-	bool Hook(std::string* why);
+	bool Hook(MatchStarted matchStarted, std::string* why);
 	void Begin(void* system);
 	void End(const char* why);
 	void Summary() const;
@@ -89,6 +90,7 @@ private:
 	std::optional<battle::GameBattle> game_;
 	LabClock clock_;
 	std::optional<LabProbe> probe_;
+	std::optional<FrameRecord> record_; // SFXT_LAB_FRAMES
 
 	// The battle the lab plays now (null: none).
 	void* system_ = nullptr;
@@ -99,8 +101,6 @@ private:
 	std::size_t nextDiscovery_ = 0;
 	std::uint32_t control_[2] = {};
 	std::array<std::uint8_t, 0x1C> request_{}; // the scene machine's request (+0x74), as last logged
-	game::BattleEffects::Trace effectsTrace_{};
-	std::size_t deadCallersLogged_ = 0;
 	int vfxListed_ = 0;      // SFXT_LAB_VFX: the live Vfx objects after the last frame
 	std::vector<std::uintptr_t> vfxClasses_; // the Vfx object classes met in the containers' lists (logged once each)
 	unsigned battles_ = 0, mismatches_ = 0, hitches_ = 0;

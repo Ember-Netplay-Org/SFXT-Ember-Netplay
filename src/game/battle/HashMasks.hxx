@@ -47,11 +47,23 @@ struct MaskGroup {
 	const char* reason;
 };
 
-// A recording class's row. An empty group list hashes the whole memento.
+// A std::vector inside a memento whose elements the Local hash reads by value from the buffer the entry owns: the offset
+// of its {first, last, end} triple (which an entry-owned mask group hides), and, where some element words are not
+// state (a pointer to something each record allocates), the element size and those words, masked in every element.
+struct HashedVector {
+	std::uint32_t offset;
+	std::uint32_t elementSize = 0; // 0: every byte is hashed
+	std::span<const ByteRange> elementMasks = {};
+};
+
+// A recording class's row. An empty group list hashes the whole memento. `vectors`: the memento's vectors hashed by value,
+// in the row's order; `vectorsName` names those contents in reports.
 struct ClassMask {
 	Vtable vtable;
 	const char* name; // its C++ class, for reports
 	std::span<const MaskGroup> groups;
+	std::span<const HashedVector> vectors = {};
+	const char* vectorsName = nullptr;
 };
 
 // A gap region kind's row (BattleExtras.hxx); kinds without a row are hashed whole.

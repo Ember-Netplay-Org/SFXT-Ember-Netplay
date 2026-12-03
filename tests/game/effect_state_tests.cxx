@@ -155,17 +155,20 @@ TEST_CASE("the ring keeps the last 16 frames") {
 	CHECK(fake.Load<std::uint32_t>(fake.Manager() + eva::kSeed) == seeds[20]);
 }
 
-TEST_CASE("a battle switched off answers Disabled until the next battle") {
+TEST_CASE("a stage effect forgets the frames saved before it; the frames saved after it restore") {
 	FakeEva fake;
 	EffectState state = Opened(fake);
 	REQUIRE(state.Save(1) == SaveResult::Saved);
-	state.DisableForBattle();
-	CHECK(state.Save(2) == SaveResult::Disabled);
-	CHECK(state.Restore(1) == RestoreResult::Disabled);
-	state.Reset();
+	REQUIRE(state.Save(2) == SaveResult::Saved);
+	state.ForgetSavedFrames();
 	CHECK(state.Restore(1) == RestoreResult::NotInRing);
-	CHECK(state.Save(1) == SaveResult::Saved);
-	CHECK(state.Restore(1) == RestoreResult::Restored);
+	CHECK(state.Restore(2) == RestoreResult::NotInRing);
+	CHECK(state.Save(3) == SaveResult::Saved);
+	CHECK(state.Restore(3) == RestoreResult::Restored);
+	CHECK(state.Stats().saves == 3); // the battle's counts are kept
+	state.Reset();
+	CHECK(state.Restore(3) == RestoreResult::NotInRing);
+	CHECK(state.Stats().saves == 0);
 }
 
 TEST_CASE("a pool header that moved after Open makes the frame unusable instead of writing through it") {

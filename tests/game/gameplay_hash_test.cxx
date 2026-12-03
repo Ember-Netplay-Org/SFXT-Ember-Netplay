@@ -85,6 +85,12 @@ struct Battle {
 			fighter[0].Set<std::uint32_t>(o, 0x1000 + static_cast<std::uint32_t>(o));
 			fighter[1].Set<std::uint32_t>(o, 0x2000 + static_cast<std::uint32_t>(o));
 		}
+		// The fighters' std::vectors empty (a null first): their contents are read through the triple (ClassMask::vectors).
+		for (const HashedVector& v : ClassMasks(a)[0].vectors) {
+			for (Fighter& f : fighter) {
+				for (std::uint32_t w = 0; w < 16; w += 4) f.Set<std::uint32_t>(v.offset + w, 0);
+			}
+		}
 		projectile[0].Set<std::uint32_t>(0x40, 0xAAAA);
 		projectile[1].Set<std::uint32_t>(0x40, 0xBBBB);
 		Seat(false);
@@ -156,7 +162,12 @@ void AMaskedByteNeverCountsAndAnUnmaskedOneAlwaysDoes() {
 		CHECK(!read[0x130] && !read[0x1BF8]);                  // pose, component table: never
 		CHECK(read[0x12C] == (scope == HashScope::Local));     // a per-machine word: Local only
 		const std::uint64_t base = Save(*b, hash, scope).value;
+		const auto vectors = ClassMasks(b->a)[0].vectors;
+		const auto inTriple = [&](std::size_t o) { // first and last: the Local scope reads the elements through them
+			return std::any_of(vectors.begin(), vectors.end(), [&](const HashedVector& v) { return o >= v.offset && o < v.offset + 8; });
+		};
 		for (std::size_t o = kMementoVtable.end; o < 0x2910; ++o) {
+			if (scope == HashScope::Local && inTriple(o)) continue;
 			b->fighter[0].bytes[o] ^= 0x5A;
 			CHECK((Save(*b, hash, scope).value != base) == read[o]);
 			b->fighter[0].bytes[o] ^= 0x5A;
@@ -244,6 +255,45 @@ void TheRegionsAndTheStreamCount() {
 	}
 }
 
+// A vector's elements count in the Local scope (the synctest's) and not between peers; its pointers never do.
+void AVectorsContentsCountLocallyByValue() {
+	auto b = std::make_unique<Battle>();
+	GameplayHash hash(b->a);
+	const std::uint32_t vector = ClassMasks(b->a)[0].vectors[3].offset;
+	std::array<std::uint32_t, 4> elements = {1, 2, 3, 4}, copy = elements;
+	const auto point = [&](std::array<std::uint32_t, 4>& buffer) {
+		b->fighter[0].Set<std::uint32_t>(vector, static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(buffer.data())));
+		b->fighter[0].Set<std::uint32_t>(vector + 4, static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(buffer.data() + 4)));
+	};
+	point(elements);
+	const std::uint64_t local = Save(*b, hash, HashScope::Local).value, peers = Save(*b, hash, HashScope::Peers).value;
+	point(copy); // the same elements elsewhere: another entry's buffer
+	CHECK_EQ(Save(*b, hash, HashScope::Local).value, local);
+	copy[2] = 30;
+	CHECK(Save(*b, hash, HashScope::Local).value != local);
+	CHECK_EQ(Save(*b, hash, HashScope::Peers).value, peers);
+}
+
+// A vector with element masks: those words of every element never count, the others always do.
+void AVectorsMaskedElementWordsNeverCount() {
+	auto b = std::make_unique<Battle>();
+	GameplayHash hash(b->a);
+	const auto vectors = ClassMasks(b->a)[0].vectors;
+	const auto boxes = std::find_if(vectors.begin(), vectors.end(), [](const HashedVector& v) { return !v.elementMasks.empty(); });
+	CHECK(boxes != vectors.end());
+	if (boxes == vectors.end()) return;
+	std::vector<std::uint8_t> elements(2 * boxes->elementSize, 0x11);
+	b->fighter[0].Set<std::uint32_t>(boxes->offset, static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(elements.data())));
+	b->fighter[0].Set<std::uint32_t>(boxes->offset + 4,
+	                                 static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(elements.data() + elements.size())));
+	const std::uint64_t base = Save(*b, hash, HashScope::Local).value;
+	const ByteRange masked = boxes->elementMasks[0];
+	elements[boxes->elementSize + masked.begin] ^= 0x5A; // the second element's masked word
+	CHECK_EQ(Save(*b, hash, HashScope::Local).value, base);
+	elements[boxes->elementSize + masked.end] ^= 0x5A; // the byte right after it
+	CHECK(Save(*b, hash, HashScope::Local).value != base);
+}
+
 void NothingAllocatesPerHash() {
 	auto b = std::make_unique<Battle>();
 	GameplayHash hash(b->a);
@@ -318,6 +368,8 @@ int main() {
 	NeitherMapOrderNorAddressesCount();
 	AClassWithoutARowIsHashedWholeAndReportedOnce();
 	TheRegionsAndTheStreamCount();
+	AVectorsContentsCountLocallyByValue();
+	AVectorsMaskedElementWordsNeverCount();
 	NothingAllocatesPerHash();
 	TheCostOfOneHash();
 	return 0;

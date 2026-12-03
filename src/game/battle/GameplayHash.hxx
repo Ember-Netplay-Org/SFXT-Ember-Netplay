@@ -46,6 +46,15 @@ struct ClassGap {
 	std::uintptr_t vtable; // the class's vftable VA at the preferred base, as the tables list it
 };
 
+// One std::vector inside a memento entry, its elements read by value (the Local scope; HashMasks.hxx ClassMask::vectors):
+// its offset in the memento, its element bytes and their hash. A triple that is not a plausible vector counts 0 bytes and
+// is never read through.
+struct VectorDigest {
+	std::uint32_t offset = 0, bytes = 0;
+	std::uint64_t hash = 0;
+};
+constexpr std::size_t kMaxHashedVectors = 32;
+
 // Each part's own hash as Hash folds it in: what a synctest names when two saves differ (battle/BattleImages). A part is
 // one object's memento entry (its ring class; a stale entry reports 0 and no bytes) or one gap region. `bytes` is the
 // whole entry or region, `hashed` the ranges of it the scope's masks leave (what the hash read): the lab's byte diffs and
@@ -56,6 +65,10 @@ public:
 	                     std::span<const ByteRange> hashed) = 0;
 	virtual void Region(const ExtraRegion& region, std::uint64_t hash, std::span<const std::uint8_t> bytes,
 	                    std::span<const ByteRange> hashed) = 0;
+	// Right after the Memento call of an entry whose vectors' contents were hashed: each vector's digest (their fold is
+	// already in that entry's hash) and its elements, valid only during the call.
+	virtual void Contents(std::size_t ringClass, std::uint64_t hash, std::span<const VectorDigest> vectors,
+	                      std::span<const std::span<const std::uint8_t>> elements) = 0;
 
 protected:
 	~HashPartSink() = default;
@@ -72,6 +85,10 @@ public:
 
 	// A ring class's C++ name from the mask table, or null without a row.
 	const char* RingClassName(std::size_t ringClass) const { return maskOf_[ringClass] ? maskOf_[ringClass]->name : nullptr; }
+	// Its vectors' contents, the same way.
+	const char* RingClassVectorsName(std::size_t ringClass) const {
+		return maskOf_[ringClass] ? maskOf_[ringClass]->vectorsName : nullptr;
+	}
 
 	// Every class hashed against the table's intent so far, each once, in the order met (the caller logs new ones).
 	std::span<const ClassGap> Gaps() const { return {gaps_.data(), gapCount_}; }

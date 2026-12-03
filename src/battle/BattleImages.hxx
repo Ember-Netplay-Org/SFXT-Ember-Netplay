@@ -72,6 +72,10 @@ private:
 	             std::span<const game::ByteRange> hashed) override;
 	void Region(const game::ExtraRegion& region, std::uint64_t hash, std::span<const std::uint8_t> bytes,
 	            std::span<const game::ByteRange> hashed) override;
+	// A vectors part's bytes are its digests ({offset, bytes, hash} per vector, so a byte diff names the vector that
+	// differs), then with bytes kept every vector's elements in turn.
+	void Contents(std::size_t ringClass, std::uint64_t hash, std::span<const game::VectorDigest> vectors,
+	              std::span<const std::span<const std::uint8_t>> elements) override;
 	void Add(const char* what, std::uint64_t hash, std::span<const std::uint8_t> bytes, std::span<const game::ByteRange> hashed);
 	const Image* Kept(int tag) const;
 	ImagePart View(const Image& image, const Part& part) const;
@@ -83,6 +87,7 @@ private:
 	std::vector<Image> slots_;
 	Image* recording_ = nullptr;
 	std::map<int, Image> kept_; // diagnostics only: a kept image allocates
+	std::vector<std::uint8_t> contents_; // one vectors part being assembled (grows to the largest, then stays)
 };
 
 } // namespace sfxt::battle

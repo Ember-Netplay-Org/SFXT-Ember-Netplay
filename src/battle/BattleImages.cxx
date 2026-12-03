@@ -73,6 +73,18 @@ void BattleImages::Region(const game::ExtraRegion& region, std::uint64_t hash, s
 	Add(game::Describe(region.part), hash, bytes, hashed);
 }
 
+void BattleImages::Contents(std::size_t ringClass, std::uint64_t hash, std::span<const game::VectorDigest> vectors,
+                           std::span<const std::span<const std::uint8_t>> elements) {
+	const char* name = hash_->RingClassVectorsName(ringClass);
+	const auto* digests = reinterpret_cast<const std::uint8_t*>(vectors.data());
+	contents_.assign(digests, digests + vectors.size_bytes());
+	if (keepBytes_) {
+		for (const std::span<const std::uint8_t> e : elements) contents_.insert(contents_.end(), e.begin(), e.end());
+	}
+	const game::ByteRange whole{0, static_cast<std::uint32_t>(contents_.size())};
+	Add(name ? name : "vectors of a class with no mask row", hash, contents_, {&whole, 1});
+}
+
 void BattleImages::Keep(int slot, int tag) {
 	kept_[tag] = slots_.at(static_cast<std::size_t>(slot));
 }
