@@ -2,7 +2,9 @@
 
 What happens between a room's Ready and the room again, in SFxT Ember, and which code does it. The reverse engineering
 behind it is docs/design/EMBER_VERSUS_RE.md (Q1 to Q7, with the corrections the runs below made). The rollback core
-(docs/design/EMBER_ROLLBACK_CORE.md, another branch) takes this over at one seam, named at the end.
+(docs/design/EMBER_ROLLBACK_CORE.md) takes this over at one seam, named at the end; since package A3 it plays every room
+match (`src/ember/RoomBattle`, `src/battle/NetplayBattle`), and the developer's local battle (`SFXT_LOCAL_MATCH`) that
+proved this flow first is gone.
 
 ## The pieces
 
@@ -14,8 +16,7 @@ behind it is docs/design/EMBER_VERSUS_RE.md (Q1 to Q7, with the corrections the 
 | `src/sfxt/Match.cxx` | fast boot, the menu pads' update (pad log, Ember's hold, the boot's Start, harness presses), the dialog log and the main menu's ready line; puts the game layer's menu hooks together (`InstallGameMenuHooks`) | the sidecar's own transaction: pad update, title wait, dialog open |
 | `src/sfxt/DevLaunch` | the developer's Versus: `SFXT_FORCE_*` as a `BattleLaunch`, armed at every main menu; `command.txt` (`versus`, `leave`) | |
 | `src/ember/RoomLaunch` | a room's match data as a `BattleLaunch` (`BattleLaunchFromRoom`): the seam | |
-| `src/ember/SfxtBattle` | the library's `Battle`: `Enter` refuses (`UnsupportedMatch`) or hands the launch to the local battle | |
-| `src/ember/LocalMatch` | the developer's local battle (`SFXT_LOCAL_MATCH=1`): what the runtime hears | |
+| `src/ember/RoomBattle` | the library's `Battle`: the launch armed, the netplay battle (`src/battle/NetplayBattle`), what the runtime hears | |
 | `src/ember/EmberHost` | the game's exit: `ExitProcess` leaves the room and stops the helper | `ExitProcess` (kernel32), in the sidecar's transaction |
 
 Every address is a row of `src/game/BattleAddresses.inc` (groups `versus` and `menu`), checked against both exes by
@@ -26,12 +27,12 @@ build id says `versus-setting/none`.
 ## One match, in order
 
 1. **Ready.** Both seats ready; the room grants the match. The runtime calls `Battle::Enter` (game thread, outer tick).
-2. **The launch.** `SfxtBattle::Enter` reads the room's match (`RoomMatchNow`: both picks, the stage choice, the rounds,
+2. **The launch.** `RoomBattle::Enter` reads the room's match (`RoomMatchNow`: both picks, the stage choice, the rounds,
    the round time, the seed) and builds the `BattleLaunch` in one function, `BattleLaunchFromRoom`: each team through
    the pick codec (`SfxtPick`), the fighters by their const.lua codes, costumes and colours counted from 0, the stage
    choice `stage * 4 + floor` through the roster. A team or stage the game cannot play is `Rejected` with its reason;
-   not at the main menu, `Deferred`. Without `SFXT_LOCAL_MATCH=1` every match is `Rejected(UnsupportedMatch)`.
-3. **Armed.** `LocalMatch::Enter` arms it (`game::ArmLaunch`) and asks the main menu for Versus (`game::EnterVersus`;
+   not at the main menu, `Deferred`. Without the rollback core installed every match is `Rejected(UnsupportedMatch)`.
+3. **Armed.** `RoomBattle::Enter` arms it (`game::ArmLaunch`) and asks the main menu for Versus (`game::EnterVersus`;
    refused with a typed `EnterRefusal` unless the main menu takes input and its SceneMgr has a mode listener).
 4. **Into Versus.** On the next pad update (the game thread, before the menus read their pads) MenuFlow calls the main
    menu's `SceneMgr::OnMenu(8, -1, -1)` then `OnMenu(3, 14, 2)`: what the Versus window's confirm calls. The listener
@@ -47,14 +48,15 @@ build id says `versus-setting/none`.
    checked (a different count leaves the battle: `LaunchFault`), the Setting logged (`setting:` lines), MenuFlow told
    (`BattleLoading`). The battle copies the Setting; its fighters are seeded from the launch's seed (+0x70).
 8. **It runs.** The BattleEvent's UPDATE task ticks: `BattleRunning`. Start is masked on the menu pads (held, pressed,
-   repeat) for as long as the battle is Ember's; a pause item chosen anyway is a Leave. LocalMatch tells the runtime
-   the battle has loaded (`NotifyRuntimeBattleLoaded`); once every member's has (`OnSessionSynced`) it is `Live` with
-   the GGPO phase `Running`, which stands in for the rollback session the runtime's start window waits for.
+   repeat) for as long as the battle is Ember's; a pause item chosen anyway is a Leave. NetplayBattle binds the battle
+   and holds it at its first frame; RoomBattle tells the runtime it has loaded (`NotifyRuntimeBattleLoaded`); once every
+   member's has (`OnSessionSynced`) the rollback session starts on the runtime's endpoints and the battle steps.
 9. **The result.** The battle's `vf9` reports its end after the win pose. On that UPDATE tick, before the game's own
    check, MenuFlow reads the result from the battle's progress (`vf19`: both team records, rounds won at +0x50) and
    writes 2 (Main Menu) into the pause menu's decided choice (+0x44): the task transits `Terminal` at once and never
-   makes the result menu. `BattleFinished`. LocalMatch reports `NotifyRuntimeMatchResult`.
-10. **Back.** VersusMode ends, the main menu is built (`MainMenuLoading`) and takes input (`MainMenu`). LocalMatch
+   makes the result menu. `BattleFinished`. RoomBattle reported `NotifyRuntimeMatchResult` earlier, when the result was
+   taken on a confirmed frame (after the KO).
+10. **Back.** VersusMode ends, the main menu is built (`MainMenuLoading`) and takes input (`MainMenu`). RoomBattle
     tells the runtime the match has ended (`NotifyMatchEnded`); the shell, hidden while the match was played, opens
     over the main menu again.
 
@@ -71,14 +73,14 @@ seconds, on the game thread), stops the helper and writes the settings, then exi
 | Core (EMBER_ROLLBACK_CORE.md) | This package |
 |---|---|
 | `ember/RoomBattle`: `Battle::Enter(room match) -> VersusLaunch.Arm(BattleLaunch)` | `sfxte::BattleLaunchFromRoom(RoomMatchNow())`, then `game::ArmLaunch(launch)` and `game::EnterVersus()` |
-| `NetplayBattle::Arm(MatchPlan)` with `MatchPlan::seed` | the same seed is `BattleLaunch::seed` (Setting +0x70) |
+| `NetplayBattle::Arm(seed)` | the same seed is `BattleLaunch::seed` (Setting +0x70) |
 | first `System::Update` of the Versus battle | `game::TakeLaunchedBattle()` is true once for it; `game::CurrentScreen()` is `BattleLoading`, then `BattleRunning` |
 | "MenuFlow sees ResultFinal and leaves the battle by its own route" | MenuFlow leaves when the battle reports its end (`vf9`, after the win pose); the core may call `RequestLeaveBattle(ResultFinal)` earlier |
 | abort: `MenuFlow::RequestLeaveBattle(reason)` every update until the battle is gone | `game::RequestLeaveBattle(LeaveReason::PeerLost / Aborted)`; repeated calls answer `AlreadyRequested` / `AlreadyLeaving` |
-| `SfxtBattleLink`'s `Live`, `Retire`, `Abort`, `Fail`, `GameResult` | `src/ember/SfxtBattle.cxx` with `LocalMatch` in `NetplayBattle`'s place: replacing it touches `SfxtBattle.cxx` alone |
+| `SfxtBattleLink`'s `Live`, `Retire`, `Abort`, `Fail`, `GameResult` | `src/ember/RoomBattle.cxx` (the adapter's Battle and the room's side in one class) |
 | R31 (Start masked in a netplay battle) | `game::MenuPadsUpdated`, for every Ember battle |
 
-## Verified on the laptop (2026-12-03)
+## Verified on the laptop (2026-12-03, before package A3: the local battle stood in for NetplayBattle)
 
 Community v1.2 under Proton, the clang cross build of this branch, rig `~/sf4/scratch/sfxt/m3`. Grabs in
 `notes/sfxt/m3-flow-shots` (outside the repository).

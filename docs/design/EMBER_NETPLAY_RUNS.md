@@ -25,3 +25,58 @@ Commits: `6e39b40b` (picker-ui), `67d67539` (port), `bee638c2` (game), `29cd6404
   the first restore: `MISMATCH (the game failed) ... the scene request is a heap string, which a restore cannot put back`
   (FlowState::PutRequest: the Battle Flow machine's request string at +0x74 has a heap buffer by then). The lab's runs so
   far were reference runs (depth 0, no restore), so this is the first restore of a launched battle seen anywhere.
+- The lab found and fixed the same request layout in parallel (`b46e9f3b`: MSVC 2010's string, text +0, size +0x10,
+  capacity +0x14); merged in `a15e5582`. The synctest then got past the first restore (frame 888) to the next finding
+  (projectile vector padding, also the lab's, `379fc8ea`).
+
+## 2026-12-03, Part 2: package A3 (`21b04c14`)
+
+`battle/NetplayBattle`, `battle/BattleStack`, `game/FrameLimiter`, `ember/RoomBattle`, `ember/SfxtVerification`,
+`lab/NetplayBot`; SfxtBattle, LocalMatch and `SFXT_LOCAL_MATCH` deleted. Build: 93 tests, 92 passed, 1 skipped
+(`SfxtXliveCompatDiff`). New tests: `SfxtNetplayBattle` (phases), `SfxtNetplayBattle_match` (a whole match on two
+machines at delay 2 over the impaired link: the same result from the same confirmed frame, every checkpoint equal),
+`SfxtNetplayBattle_failure` (a state failure latches, the battle leaves alone), `SfxtGameFrameLimiter`.
+
+## 2026-12-03, Part 3: rung R3 through a private room (build `a15e5582`)
+
+Rig: `~/sf4/scratch/sfxt/int/int-r3.sh` on m3 (`room <delay>`, `match <n>`, `keep <name>`); each copy's side played by
+LabBot (`SFXT_NETPLAY_BOT=mix,11` on A, `mix,22` on B); the seat delay fixed in each copy's settings (auto off); a
+private room of 1 round of 30 s by copied invitation; picks from the picker (A Rolento & Guile, B Ryu & Ken); stage
+from the room (Jurassic, JUR/0). Logs `~/sf4/scratch/sfxt/int/runs/r3-*-{a,b}.log`.
+
+**The way from the room to the session works end to end.** Both copies: `armed`, `battle System ...: netplay`, the
+room heard the load, the session started on the runtime's endpoints (`session: started as P1, port 35010 ->
+127.0.0.1:40425, delay 2`; P2 likewise), synchronized, ran; the result taken on a confirmed frame on both, the same
+frame and winner; back at the main menu the room heard the end and the table showed the score (`1 - 0`, "player1 won
+a game at table 1"); `Ready for rematch` started the next match from the room on both.
+
+| Run | Delay | Result (both copies) | First fight frame (X4) | Rollbacks A / B (deepest) | Held A / B | Pacing A / B (ms, process totals) |
+|---|---|---|---|---|---|---|
+| r3-d2-m1b | 2 | frame 3028, side 1, 1-0 | 1228 / 1228 | 0 / 0 | 0 / 23 | sped up 61.6 / slowed 46.3 |
+| r3-d2-m2 (rematch) | 2 | frame 3028, side 2, 0-1 | 1228 / 1228 | 0 / 0 | 0 / 20 | sped up 132.7 / slowed 87.2 |
+| r3-d0-m1 | 0 | frame 3028, side 1, 1-0 | 1228 / 1228 | 270 (6) / 78 (6) | 0 / 28 | slowed 240.1, sped up 120.4 / slowed 57.7, sped up 198.3 |
+| r3-d0-m2 (rematch) | 0 | frame 3028, side 1, 1-0 | 1228 / 1228 | 0 / 435 (1) | 0 / 21 | sped up +63.4 / slowed +48.9 |
+
+- **Checkpoints: every compared checkpoint differs**, from the first (frame 30, in the intro): 146 + 140 at delay 2,
+  147 + 146 at delay 0. Attributed (a diagnostic build that kept each part's Peers-scope hash and bytes at frames 0 and
+  30, `runs/r3-d2-diag4-bytes-{a,b}.txt`): at frame 30 only **E2 fighter tail #0..#3** and **E3 motion #0..#3** differ.
+  E3 motion holds heap pointers (A `8011b413`, `e00fb413`, `70609613` against B `f0762e0f`, `50752e0f`, `10c9a413` at
+  +0x808..+0x8b4) and bytes no one wrote (+0x8d4: `6f70466c 61677300` = "opFlags", `55555555` against floats); E2
+  fighter tail #1 +0x1a74 "MN_M" against 1.0f, #1/#2 +0x1aec 2 and 0 on A, 0 and 2 on B, #2 +0x18 a pointer on B only.
+  At frame 0 Chara::Detail::Actor #0..#3 also differ (+0x1d24, garbage floats), equal again by frame 30. Not a start
+  difference: the Settings are byte-equal outside 24 pointer words, the seed and the first fight frame are the same,
+  and the results agree. These are hash-mask gaps in the Peers scope of the E2 and E3 gap regions (the lab's).
+- **X4 answered: yes.** Both copies reach the first fight frame on the same GGPO frame (1228) in every match: no start
+  gate needed.
+- **Rollbacks at delay 0 are lopsided**: 270:78, then 0:435 (deepest 1). The rift stays between 0.5 and 1 frame, inside
+  the pacer's dead zone (0.75 frames), so the copy ahead predicts the other's latest input every frame and rolls back one
+  frame at each change. Pacing applies both signs across the copies (one shortens, the other lengthens) and on one copy
+  both in the first delay-0 match. X10 (the gain) and the dead zone need R5's runs; not tuned here.
+- **Slowest step 135..269 ms** in the 15 s windows that had rollbacks at delay 0 (4..17 ms in windows without): a
+  rollback frame costs far more than the lab's medians suggest. For the lab.
+- **The other machine gone mid-fight** (r3-d0-kill, `kill -9` of B 40 s into match 3): A warned ("Connection unstable"),
+  failed 6.5 + 1.5 s later ("the other machine stopped answering"), left the battle, the notice "Opponent disconnected",
+  `the match ends: failed`, the room heard the end.
+- The desync check works: at the first differing checkpoint both copies logged `desync: checkpoint 30 ...`, showed the
+  notice and left (the runs above used an uncommitted diagnostic patch that logs the desync and plays on, to measure
+  everything after it).

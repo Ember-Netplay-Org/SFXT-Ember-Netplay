@@ -1273,6 +1273,37 @@ and keeps driving the battle (neutral input) until `BattleGone`.
   ranges over as many lines as needed (the log cuts a line at 512 bytes).
 - `DevPair` is package A3's; nothing of it here.
 
+**As built (A3, 2026-12-03).** Departures from 5.3 and 5.4, each for a reason:
+
+- **`NetplayBattle` reports, the room asks.** No `BattleCallbacks`: the battle owns no library call. `ember/RoomBattle`
+  arms it (`Arm(seed)`), hands it a `SessionPlan` (side, delay, local port, the other fighter's endpoint) in
+  `OnSessionSynced` (`StartSession`), and each outer tick reads its typed `Phase()` (Idle, Armed, Loaded,
+  Synchronizing, Running, Finished, Alone), `TakeResult()` and `TakeEnding()` (Finished, Failed, Left, NotPlayed, and
+  whether a session started), which it turns into the runtime's events. The match flow (`TakeLaunchedBattle`,
+  `RequestLeaveBattle`) is a `MatchFlow` of two function pointers, the game's in the product and a test's in
+  `tests/battle/netplay_battle_test.cxx`. `MatchPlan` is just the seed: the ports and the side exist only once every
+  member's battle has loaded.
+- **Orphaned is `Alone`**: no session, GameBattle unbound, the game's own update until the System is gone, the match flow
+  asked to leave once. After the result the outro steps on under the session; if GGPO holds the battle 30 updates in a
+  row, or drops the peer, the other machine has left first and the outro plays on alone (its frames read no input).
+- **This machine's pad** is the director's slot 0 as the game reads it on every machine (the launch gives slot 0 the
+  first device); GGPO hands it to the side the machine plays. `PadSource` (lab builds: `SFXT_NETPLAY_BOT`, LabBot)
+  replaces it for the R3 runs.
+- **`battle/BattleStack`** composes the battle hooks and GameBattle once per process as the lab does (the lab keeps its
+  own composition for now). **`game/FrameLimiter`** is the frame end's one owner for every battle owner (the overlay's
+  fallback draw first); it has no `LimiterSleepMs` (the game layer may not include the library's pacing header): the
+  game's own spin waits.
+- **`ember/SfxtBattleLink.cxx` is `ember/RoomBattle.cxx`**: the adapter's Battle and the room's side are one class (a
+  separate link would forward every member). `SfxtVerification` publishes `NetplayBattle::Checkpoints()` as
+  `BattleHashV2` and compares the other player's on confirmed frames; a mismatch ends the fight (`Battle::Fail`).
+  Spectators stay off (`caps.spectators` false), no rematch in place.
+- **GGPO's assertion handler** is set by `RoomBattle::Install`, into the sidecar's crash channel (`crash: GGPO
+  assertion`).
+- **`lab/DevPair` is not built**: rooms carry R3 (the private room by copied invitation is scriptable). It is wanted for
+  R4's `udp_impair.py` cases, which need a link the tool can sit in; build it with R4.
+- **Who drives battles** (`ChooseBattleOwner`): the rollback core by default; `SFXT_SYNCTEST` (lab builds) the lab;
+  `SFXT_OLD_NETCODE=1` the sidecar's old netcode until the switch-over deletes it.
+
 ---
 
 ## 6. What we take verbatim, re-implement, drop (Q4)

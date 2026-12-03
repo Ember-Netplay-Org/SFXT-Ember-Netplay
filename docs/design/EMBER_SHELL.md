@@ -12,7 +12,7 @@ is refused for now, with the runtime's own notice. M3 starts the battle from it.
 |---|---|---|
 | `ember::Product()` (`common/ProductIdentity.hxx`) | `src/ember/SfxtProduct.cxx` | "SFxT Ember", red theme, settings beside the sidecar (`SFxTEmber\`), `roomGame` `sfxt`. No repositories, short-link page, links, Discord or Steam game. English overlay `SfxtLocale.inc` (Ultra reads Partner). |
 | `ember::Catalog()` (`common/GameCatalog.hxx`) | `src/ember/SfxtCatalog.cxx` | 55 fighters. The codec (`SfxtPick`) for `validPick`/`normalizePick`. Every fighter is an Ultra choice (the partner). Versus stages packed `stage * 4 + floor`; Random (255) resolved by P1's roll to a stage, then a floor. Rounds {1,3,5,7} of {30,60,99} s. No editions, no rematch in place. |
-| `ember::game::Game()` (`sf4e/sf4e__GameAdapter.hxx`) | `src/ember/SfxtGame.cxx` | Every capability off but the shortcut hint. `NoTraining`, `NoReplays`, `NoThemes`, `NoMusic`. `Battle` is `src/ember/SfxtBattle.cxx` (M3, docs/design/EMBER_MATCH_FLOW.md): `Enter` returns `Rejected(UnsupportedMatch)` unless the developer's local battle is on (`SFXT_LOCAL_MATCH=1`). Input is XInput (`SfxtPads`) plus the keyboard. Preferences use the library's `SettingsWriter`. |
+| `ember::game::Game()` (`sf4e/sf4e__GameAdapter.hxx`) | `src/ember/SfxtGame.cxx` | Every capability off but the shortcut hint. `NoTraining`, `NoReplays`, `NoThemes`, `NoMusic`. `Battle` is `src/ember/RoomBattle.cxx` (docs/design/EMBER_MATCH_FLOW.md, EMBER_ROLLBACK_CORE.md 5.4): a room's match is a netplay battle under the rollback core. Input is XInput (`SfxtPads`) plus the keyboard. Preferences use the library's `SettingsWriter`. |
 | `GameState::BuildId` | `SfxtGame.cxx` `ReadBuildId` | `sfxt/<version>/<hash>`, where the hash covers the exe build, the game data fingerprint (`sfxt/GameData`: the patch, the voice language, voices in the sim, the guests), the roster fingerprint and the version of the Versus Setting's forced fields (`game/VersusLaunch` `kVersusSettingFormat`, `versus-setting/none` when this build cannot launch a battle). |
 | `ember::ShellGame` (`sf4e/sf4e__ShellHost.hxx`) | `src/ember/SfxtShell.cxx`, forwarding the pick to `SfxtPicker` (`src/ember/SfxtSelectionScreen.cxx`) | `FillView` (build, Ready at the main menu; the pick's fields are the picker's), `StepSelection` (Ultra steps the partner, Color the point's colour), `AddPick`, `DrawSelection`. |
 | `ember::GameTick` (`sf4e/sf4e__RuntimeTick.hxx`) | `src/ember/EmberHost.cxx` | Nothing yet. The game updates itself. |
@@ -127,10 +127,9 @@ Room on screen: ImGui lays out in the game's backbuffer pixels (`ImGui_ImplWin32
 
 ## What M3 and later must connect
 
-- `Battle::Enter` reads the room's match and builds its `BattleLaunch` (`src/ember/RoomLaunch`, done in M3 W3); the
-  developer's `LocalMatch` plays it offline on each copy (docs/design/EMBER_MATCH_FLOW.md). The rollback core replaces
-  `LocalMatch` with `NetplayBattle`: `Sample` and the telemetry, `RoomBattle` (endpoints, `BindRuntimeInput`,
-  `ReleaseRuntimePortToGgpo`, the result on a confirmed frame) and `SfxtVerification`.
+- `Battle::Enter` reads the room's match and builds its `BattleLaunch` (`src/ember/RoomLaunch`, M3 W3); since package A3
+  `RoomBattle` plays it as a netplay battle (`NetplayBattle`: endpoints, `BindRuntimeInput`, `ReleaseRuntimePortToGgpo`,
+  the result on a confirmed frame, `Sample` and the telemetry) and `SfxtVerification` compares the checkpoints.
 - The developer pair (F9) still runs on the sidecar's globals beside the shell. It goes when `RollbackSession` takes the
   battle.
 - Leaving at the game's exit (M3 W3): `EmberHost` leaves the room and stops the helper on `WM_CLOSE` and in a detour of
