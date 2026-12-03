@@ -189,14 +189,14 @@ bool FakeSfxt::InFight() const {
 void FakeSfxt::Request(const char* scene) {
 	std::uint8_t* request = machine_.bytes.data() + kRequest;
 	std::memset(request, 0, 0x1C);
-	std::memcpy(request + 4, scene, std::strlen(scene));
-	Write<std::uint32_t>(request + 0x14, static_cast<std::uint32_t>(std::strlen(scene)));
-	Write<std::uint32_t>(request + 0x18, 15); // an MSVC 2008 std::string's inline capacity
+	std::memcpy(request, scene, std::strlen(scene)); // the game's std::string: text inline at +0, size +0x10, capacity +0x14
+	Write<std::uint32_t>(request + 0x10, static_cast<std::uint32_t>(std::strlen(scene)));
+	Write<std::uint32_t>(request + 0x14, 15);
 	machine_.Set<std::uint32_t>(kPending, 1);
 }
 
 bool FakeSfxt::Requested(const char* scene) const {
-	return std::strncmp(reinterpret_cast<const char*>(machine_.bytes.data() + kRequest + 4), scene, 16) == 0;
+	return std::strncmp(reinterpret_cast<const char*>(machine_.bytes.data() + kRequest), scene, 16) == 0;
 }
 
 void FakeSfxt::ResetFighters() {

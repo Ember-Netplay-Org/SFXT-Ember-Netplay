@@ -15,8 +15,8 @@ double MsSince(std::chrono::steady_clock::time_point start) {
 
 } // namespace
 
-LabProbe::LabProbe(battle::GameBattle& game, LabClock& clock, netplay::LogSink log, bool x1)
-	: game_(game), clock_(clock), log_(std::move(log)), x1_(x1) {}
+LabProbe::LabProbe(battle::GameBattle& game, game::BattleEffects& effects, LabClock& clock, netplay::LogSink log, bool x1)
+	: game_(game), effects_(effects), clock_(clock), log_(std::move(log)), x1_(x1) {}
 
 void LabProbe::Begin(void* system, const game::BattleAddresses& addresses) {
 	system_ = system;
@@ -37,8 +37,8 @@ bool LabProbe::Save(int slot, int frame) {
 	liveFrame_ = false;
 	if (x1_) {
 		const game::VfxCensus c = game::CountVfx(View(), static_cast<std::int32_t>(key.hi));
-		netplay::Logf(log_, "x1: save %d key {%u,%d} vfx %d stamped-after %d%s", frame, key.lo, static_cast<std::int32_t>(key.hi),
-		              c.listed, c.above, c.readable ? "" : " (a list did not walk)");
+		netplay::Logf(log_, "x1: save %d key {%u,%d} vfx %d stamped-after %d pending %d%s", frame, key.lo,
+		              static_cast<std::int32_t>(key.hi), c.listed, c.above, c.pending, c.readable ? "" : " (a list did not walk)");
 	}
 	return true;
 }
@@ -64,7 +64,14 @@ bool LabProbe::Load(int slot) {
 
 void LabProbe::Advance(const netplay::FrameInputs& inputs, netplay::FramePass pass) {
 	liveFrame_ = pass == netplay::FramePass::Live;
+	const game::BattleEffects::Trace before = effects_.Traced();
 	game_.Advance(inputs, pass);
+	const game::BattleEffects::Trace after = effects_.Traced();
+	if (x1_ && !(after == before))
+		netplay::Logf(log_, "x1: %s update: %u reclaimed through the hold, %u container reclaims outside a frame, %u dead objects "
+		              "answered outside a reclaim; %zu deaths held", liveFrame_ ? "a live" : "a replayed", after.reclaims - before.reclaims,
+		              after.reclaimsOutsideFrames - before.reclaimsOutsideFrames,
+		              after.deadOutsideReclaims - before.deadOutsideReclaims, effects_.Held());
 }
 
 } // namespace sfxt::lab

@@ -37,10 +37,16 @@ constexpr const char* kEntryOwned =
 	"the heap buffers of containers each memento entry owns (std::vector first/last/end; X6 discovery): another entry, "
 	"other addresses";
 
-// std::vector triples every 16 bytes (each after its allocator word): `count` of them from `first`.
-template <std::size_t N> constexpr std::array<ByteRange, N> Triples(std::uint32_t first) {
+// The game's std::vector (MSVC 2010, as the scene request's std::string shows: its text at +0, size +0x10, capacity
+// +0x14, the allocator +0x18): 16 bytes, {first, last, end, allocator}. `count` vectors back to back from `first`.
+// Whole vectors are masked: the allocator word holds no state, and its padding bytes are whatever the entry's memory
+// held when the memento was built (no record writes them), so they differ between entries even in an empty vector,
+// whose pointers X6 cannot see differ (the first in-game synctest, Windows desktop, 2026-12-03: a restore of frame 888
+// "differed" in Projectile::Detail::Actor +0x208 in all 16 projectiles: the allocator of an empty vector at +0x1FC,
+// the first of the array whose other six X6 found at +0x20C).
+template <std::size_t N> constexpr std::array<ByteRange, N> Vectors(std::uint32_t first) {
 	std::array<ByteRange, N> r{};
-	for (std::size_t i = 0; i < N; ++i) r[i] = {first + static_cast<std::uint32_t>(16 * i), first + static_cast<std::uint32_t>(16 * i) + 12};
+	for (std::size_t i = 0; i < N; ++i) r[i] = {first + static_cast<std::uint32_t>(16 * i), first + 16 + static_cast<std::uint32_t>(16 * i)};
 	return r;
 }
 template <std::size_t... N> constexpr auto Join(const std::array<ByteRange, N>&... parts) {
@@ -58,9 +64,8 @@ constexpr ByteRange kFighterPose[] = {HisRange(0x12C, 0x1A2C)};
 // The component table's six words (src/sfxt/Sfxt.hxx kFighterComponentTable) and two more own-buffer words (X6).
 constexpr ByteRange kFighterOwnBuffer[] = {{0x1BF8, 0x1C10}, {0x21C4, 0x21CC}};
 constexpr auto kFighterEntryOwned =
-	Join(Range(0x1C94, 0x1CA0), Triples<6>(0x1D2C), Range(0x1EA0, 0x1EAC), Triples<12>(0x1F34), Triples<2>(0x1FF8),
-	     Range(0x2030, 0x203C), Triples<3>(0x204C), Range(0x2564, 0x2570), Range(0x2770, 0x2774), Range(0x277C, 0x2780),
-	     Range(0x28D4, 0x28D8));
+	Join(Vectors<1>(0x1C94), Vectors<6>(0x1D2C), Vectors<1>(0x1EA0), Vectors<12>(0x1F34), Vectors<2>(0x1FF8), Vectors<1>(0x2030),
+	     Vectors<3>(0x204C), Vectors<1>(0x2564), Range(0x2770, 0x2774), Range(0x277C, 0x2780), Range(0x28D4, 0x28D8));
 constexpr ByteRange kFighterPerMachine[] = {
 	HisWord(0x128),  HisWord(0x1B00), HisWord(0x1B20), HisWord(0x1B40), HisWord(0x1BD4), HisWord(0x1BDC), HisWord(0x1BE0),
 	HisWord(0x1C0C), HisWord(0x1C84), HisWord(0x1C88), HisWord(0x1C8C), HisWord(0x1E98), HisWord(0x1FF0), HisWord(0x203C),
@@ -84,8 +89,8 @@ constexpr ByteRange kProjectilePerMachine[] = {
 	HisWord(0x204), HisWord(0x378), HisWord(0x4D0), HisWord(0x51C), HisWord(0x520), HisWord(0x56C),
 };
 constexpr ByteRange kProjectileOwnBuffer[] = {{0xE4, 0xEC}, {0x510, 0x514}};
-constexpr auto kProjectileEntryOwned = Join(Range(0x174, 0x180), Triples<6>(0x20C), Range(0x380, 0x38C), Triples<12>(0x414),
-                                            Triples<2>(0x4D8));
+constexpr auto kProjectileEntryOwned = Join(Vectors<1>(0x174), Vectors<7>(0x1FC), Vectors<1>(0x380), Vectors<12>(0x414),
+                                            Vectors<2>(0x4D8));
 constexpr MaskGroup kProjectile[] = {
 	{MaskScope::Both, MaskWhen::Always, kProjectileOwnBuffer, kOwnBuffer},
 	{MaskScope::Both, MaskWhen::Always, kProjectileEntryOwned, kEntryOwned},
@@ -98,7 +103,7 @@ constexpr MaskGroup kProjectile[] = {
 // rows), and what X6 found.
 constexpr ByteRange kHisWordC[] = {HisWord(0xC)};
 constexpr ByteRange kTeamOwnBuffer[] = {{0xC, 0x10}};
-constexpr ByteRange kTeamEntryOwned[] = {{0x64, 0x70}};
+constexpr auto kTeamEntryOwned = Vectors<1>(0x64);
 constexpr MaskGroup kTeam[] = {
 	{MaskScope::Both, MaskWhen::Always, kTeamOwnBuffer, kOwnBuffer},
 	{MaskScope::Both, MaskWhen::Always, kTeamEntryOwned, kEntryOwned},
@@ -111,9 +116,9 @@ constexpr MaskGroup kPostEffect[] = {
 	{MaskScope::PeersOnly, MaskWhen::Always, kHisWordC, kPerMachine}};
 
 // The coordinators, the blackout and the projectile manager: entry-owned words only (X6).
-constexpr ByteRange kCharaCoordinatorEntryOwned[] = {{0x4, 0x10}, {0x14, 0x20}};
+constexpr auto kCharaCoordinatorEntryOwned = Vectors<2>(0x4);
 constexpr MaskGroup kCharaCoordinator[] = {{MaskScope::Both, MaskWhen::Always, kCharaCoordinatorEntryOwned, kEntryOwned}};
-constexpr ByteRange kProjectileCoordinatorEntryOwned[] = {{0x4, 0x10}};
+constexpr auto kProjectileCoordinatorEntryOwned = Vectors<1>(0x4);
 constexpr MaskGroup kProjectileCoordinator[] = {{MaskScope::Both, MaskWhen::Always, kProjectileCoordinatorEntryOwned, kEntryOwned}};
 constexpr ByteRange kBlackOutEntryOwned[] = {{0x10, 0x14}};
 constexpr MaskGroup kBlackOut[] = {{MaskScope::Both, MaskWhen::Always, kBlackOutEntryOwned, kEntryOwned}};
@@ -128,7 +133,8 @@ constexpr MaskGroup kAi[] = {{MaskScope::Both, MaskWhen::Always, kAiOwnBuffer, k
 // Four std::strings (28 bytes each from +0x0: allocator word, 16-byte buffer, size, capacity). X6's values: a long
 // string's buffer holds its heap pointer (each entry its own, 0x80 apart) and garbage after it; a short one keeps an
 // older record's bytes past its end (0xE/0xF, 6/0xF in an unchanged director). The sizes stay hashed.
-constexpr ByteRange kTrainingStringBuffers[] = {{0x4, 0x14}, {0x20, 0x30}, {0x3C, 0x4C}, {0x58, 0x68}};
+// With each string's allocator word (+0x18 of it), as the vectors' (see Vectors).
+constexpr ByteRange kTrainingStringBuffers[] = {{0x4, 0x14}, {0x1C, 0x30}, {0x38, 0x4C}, {0x54, 0x68}, {0x70, 0x74}};
 constexpr MaskGroup kTraining[] = {
 	{MaskScope::Both, MaskWhen::Always, kTrainingStringBuffers,
 	 "the buffers of four std::strings: an entry's own heap pointer, or an older record's bytes past the end (X6)"},
@@ -138,8 +144,14 @@ constexpr MaskGroup kProjectileManager[] = {
 	{MaskScope::Both, MaskWhen::Always, kProjectileManagerEntryOwned, kEntryOwned},
 	{MaskScope::PeersOnly, MaskWhen::Always, kWhole,
 	 "R66: hashed in one process; between peers once package B5 lists its per-machine words"}};
+// The container's memento (record S 0x87B640, size S 0x87B6A0 = (arena + 23) & ~15): +4 points at the arena's copy,
+// 16-aligned inside the entry, so +0x10 in an entry that starts aligned; +0x8..+0x10 is padding no record writes (the
+// desktop synctest, 2026-12-03: a replay at frame 927 "differed" there, Vfx::Impl::Container #3 +0xC, 01/00).
+constexpr ByteRange kVfxContainerPadding[] = {{0x8, 0x10}};
 constexpr MaskGroup kVfxContainer[] = {
 	{MaskScope::Both, MaskWhen::Always, kWord4, kOwnBuffer},
+	{MaskScope::Both, MaskWhen::Always, kVfxContainerPadding,
+	 "the padding before the arena's 16-aligned copy: bytes no record writes (an older record's)"},
 	{MaskScope::PeersOnly, MaskWhen::Always, kWhole,
 	 "its arena of pooled effects holds heap pointers (FRaccie blanked it); hashed in one process, where R13's kills show"}};
 constexpr MaskGroup kInputRings[] = {

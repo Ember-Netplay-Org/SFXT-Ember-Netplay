@@ -1,10 +1,16 @@
 #include "lab/SyncTestLab.hxx"
 
+#include <windows.h>
+
+#include <algorithm>
 #include <chrono>
+#include <cstdio>
+#include <cstring>
 #include <thread>
 #include <utility>
 #include <variant>
 
+#include "game/battle/VfxCensus.hxx"
 #include "lab/CoverageAudit.hxx"
 #include "lab/StateDump.hxx"
 
@@ -39,6 +45,25 @@ const char* Describe(netplay::SyncTester::Verdict verdict) {
 	return "?";
 }
 
+// A lab process never shows the maintainer an error box: the system's dialogs are off for it, and an access violation in
+// the module that holds the lab (ours: no code of it handles one) ends the process at once, after the sidecar's own
+// vectored handler (registered first, so called first) has logged and flushed the crash line.
+constexpr UINT kLabCrashExit = 0xC0DE0C4A;
+LONG CALLBACK EndOnOwnCrash(EXCEPTION_POINTERS* info) {
+	if (info->ExceptionRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION) return EXCEPTION_CONTINUE_SEARCH;
+	HMODULE faulting = nullptr, ours = nullptr;
+	const DWORD flags = GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT;
+	GetModuleHandleExA(flags, static_cast<LPCSTR>(info->ExceptionRecord->ExceptionAddress), &faulting);
+	GetModuleHandleExA(flags, reinterpret_cast<LPCSTR>(&EndOnOwnCrash), &ours);
+	if (faulting && faulting == ours) TerminateProcess(GetCurrentProcess(), kLabCrashExit);
+	return EXCEPTION_CONTINUE_SEARCH;
+}
+
+void NoErrorDialogs() {
+	SetErrorMode(SetErrorMode(0) | SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
+	AddVectoredExceptionHandler(0, EndOnOwnCrash);
+}
+
 double MsSince(std::chrono::steady_clock::time_point start) {
 	return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 }
@@ -61,6 +86,7 @@ SyncTestLab* SyncTestLab::Install(const LabOptions& options, netplay::LogSink lo
 		return nullptr;
 	}
 	netplay::Logf(log, "lab: %s exe", game::Name(std::get<game::ExeBuild>(build)));
+	NoErrorDialogs();
 	std::unique_ptr<SyncTestLab> lab(new SyncTestLab(options, std::move(log), takeLabBattle, std::move(dataDir), *addresses));
 	if (!lab->Hook(why)) return nullptr;
 	return lab.release();
@@ -99,7 +125,7 @@ bool SyncTestLab::Hook(std::string* why) {
 	game_.emplace(a, battle::GameModules{*engine_, pads_, sound_, hud_, effects_, patches_}, log_);
 	game_->SetStepClock(&clock_);
 	game_->KeepImageBytes(options_.keepBytes);
-	probe_.emplace(*game_, clock_, log_, options_.x1);
+	probe_.emplace(*game_, effects_, clock_, log_, options_.x1);
 	game::SetBattleDriver(this);
 	netplay::Logf(log_, "lab: the rollback core owns lab battles: synctest depth %d%s%s, bot %s seed %u, battle seed %08x",
 	              options_.distance, options_.scheduleSeed ? " random schedule" : "", options_.mispredict ? " mispredict" : "",
@@ -169,6 +195,11 @@ void SyncTestLab::Summary() const {
 
 int SyncTestLab::Frame() {
 	if (options_.Shoots(frame_)) WaitForShot();
+	if (frame_ == options_.crashAt) {
+		netplay::Logf(log_, "lab: a deliberate crash before frame %d (SFXT_LAB_CRASH)", frame_);
+		volatile std::uintptr_t nowhere = 0x10;
+		*reinterpret_cast<volatile int*>(nowhere) = 0;
+	}
 	const auto start = std::chrono::steady_clock::now();
 	const std::int32_t clockBefore = View().SpawnClock();
 	const std::array<std::uint16_t, LabBot::kSlots> pads = bot_->Next();
@@ -197,6 +228,34 @@ void SyncTestLab::AfterFrame(std::int32_t clockBefore, double ms) {
 	if (options_.x1) netplay::Logf(log_, "x1: clock %d before %d after %d", frame_ - 1, clockBefore, clockAfter);
 	WatchClock(clockBefore, clockAfter);
 	WatchControl();
+	WatchRequest();
+	if (options_.x1 && !(effects_.Traced() == effectsTrace_)) {
+		const game::BattleEffects::Trace t = effects_.Traced();
+		netplay::Logf(log_, "x1: effects trace at frame %d: reclaimed through the hold %u, container reclaims outside a frame %u, "
+		              "dead answered outside a reclaim %u", frame_ - 1, t.reclaims, t.reclaimsOutsideFrames, t.deadOutsideReclaims);
+		effectsTrace_ = t;
+		for (std::size_t i = deadCallersLogged_; i < effects_.DeadCallers().size(); ++i) {
+			const game::BattleEffects::DeadCaller& c = effects_.DeadCallers()[i];
+			netplay::Logf(log_, "x1: dead answered outside a reclaim, called from %08X (%s)",
+			              static_cast<unsigned>(c.returnAddress - reinterpret_cast<std::uintptr_t>(game::MainImage()) + game::kPreferredBase),
+			              c.inUpdate ? "inside a simulated update" : "outside any update");
+		}
+		deadCallersLogged_ = effects_.DeadCallers().size();
+	}
+	if (options_.vfxLines || options_.x1) {
+		const game::VfxCensus census = game::CountVfx(View(), 0);
+		if (options_.vfxLines && census.listed >= vfxListed_ + 3)
+			netplay::Logf(log_, "vfx: frame %d listed %d (+%d)", frame_ - 1, census.listed, census.listed - vfxListed_);
+		vfxListed_ = census.listed;
+		for (std::size_t i = 0; i < census.classCount; ++i) {
+			const std::uintptr_t vtable = census.classes[i];
+			if (std::find(vfxClasses_.begin(), vfxClasses_.end(), vtable) != vfxClasses_.end()) continue;
+			vfxClasses_.push_back(vtable);
+			const std::uintptr_t va = vtable - reinterpret_cast<std::uintptr_t>(game::MainImage()) + game::kPreferredBase;
+			netplay::Logf(log_, "vfx: an object of vftable %08X listed at frame %d (%s)", static_cast<unsigned>(va), frame_ - 1,
+			              va == addresses_->objects.vfxActor.va ? "Vfx::Impl::Actor" : "another class: BattleEffects hooks only Actor's slot 15");
+		}
+	}
 	if (nextDiscovery_ < options_.discoverAt.size() && fightFrames_ >= options_.discoverAt[nextDiscovery_]) {
 		++nextDiscovery_;
 		Discover();
@@ -227,6 +286,20 @@ void SyncTestLab::WatchControl() {
 	control_[0] = w8;
 	control_[1] = w9;
 	netplay::Logf(log_, "x8: control [8] %u [9] %u at frame %d", w8, w9, frame_);
+}
+
+// The scene machine's request (Battle::Flow, System +0x24, +0x74; FlowState saves and restores it): its bytes whenever
+// they change, with the printable ones, to read the string's layout off the game.
+void SyncTestLab::WatchRequest() {
+	const std::uint8_t* machine = View().FlowMachine();
+	if (!machine || std::memcmp(machine + 0x74, request_.data(), request_.size()) == 0) return;
+	std::memcpy(request_.data(), machine + 0x74, request_.size());
+	char hex[3 * 0x1C + 1] = {}, text[0x1C + 1] = {};
+	for (std::size_t i = 0; i < request_.size(); ++i) {
+		std::snprintf(hex + 3 * i, 4, "%02x ", request_[i]);
+		text[i] = request_[i] >= 0x20 && request_[i] < 0x7F ? static_cast<char>(request_[i]) : '.';
+	}
+	netplay::Logf(log_, "flow: request at frame %d: %s|%s|", frame_, hex, text);
 }
 
 void SyncTestLab::Discover() {

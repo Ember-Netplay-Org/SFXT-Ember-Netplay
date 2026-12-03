@@ -49,28 +49,40 @@ public:
 	void Save(int slot);
 	// Before the mementos: the slot must be a Fight frame; puts the machine back into Fight if a KO left it.
 	FlowRestore BeforeRestore(int slot);
-	// After the mementos and the extras: the pending switch and the request as the save had them. False when a request
-	// was a heap string (never seen: scene names are short), which is then left live.
+	// After the mementos and the extras: the pending switch and the request as the save had them. A request whose text
+	// is already the saved one is left as it is (a heap string among them: the Fight scene's own request is one, seen in
+	// the first in-game synctest, 2026-12-03); another text is put back only when both strings are inline. False when a
+	// differing request is a heap string, which is then left live.
 	bool Restore(int slot);
 
 private:
 	static constexpr std::size_t kRequestSize = 0x1C;
+	static constexpr std::size_t kTextMax = 64;
 	using Request = std::array<std::uint8_t, kRequestSize>;
+	// A request's characters, read where the string keeps them (inline, or through its heap pointer).
+	struct RequestText {
+		std::array<char, kTextMax> chars{};
+		std::uint32_t size = 0;
+		bool operator==(const RequestText&) const = default;
+	};
 	struct Saved {
 		bool valid = false;
 		bool inFight = false;
 		std::uint32_t pending = 0;
 		Request request{};
+		RequestText text;
 	};
 
-	bool PutRequest(const Request& request);
+	static RequestText TextOf(const std::uint8_t* request);
+	bool PutRequest(const Request& request, const RequestText& text);
 
 	EngineCalls* engine_;
 	std::uint8_t* machine_ = nullptr;
 	const std::uint8_t* match_ = nullptr;
 	std::uintptr_t fightScene_ = 0;
 	std::vector<Saved> slots_;
-	Request fightRequest_{}; // the request while in Fight with no switch pending: "Fight"
+	Request fightRequest_{}; // the request while in Fight with no switch pending
+	RequestText fightText_;
 	bool fightRequestSeen_ = false;
 };
 

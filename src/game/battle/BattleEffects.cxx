@@ -1,5 +1,8 @@
 #include "game/battle/BattleEffects.hxx"
 
+#include <intrin.h>
+
+#include <algorithm>
 #include <cassert>
 #include <cstring>
 #include <utility>
@@ -12,7 +15,7 @@ namespace {
 
 // The vftable slots VfxReclaim answers for (EMBER_EFFECTS_ROLLBACK.md 8.d): the container's reclaim, the "VfxDelete"
 // task, and the object's alive getter, which the reclaim asks.
-constexpr std::size_t kReclaimSlot = 14, kAliveSlot = 15;
+constexpr std::size_t kReclaimSlot = 14, kAliveSlot = 15, kKillSlot = 11;
 
 using ReclaimFn = int(__thiscall*)(void* container);
 using AliveFn = int(__thiscall*)(void* actor);
@@ -121,6 +124,7 @@ EffectsReport BattleEffects::EndBattle() {
 	if (pools_) report.pools = pools_->Stats();
 	report.held = reclaim_.Held();
 	report.reclaimOverflows = reclaim_.Overflows();
+	report.killsRepeated = reclaim_.KillsRepeated();
 	report.guardTripped = guardTripped_;
 	reclaim_.Clear();
 	return report;
@@ -167,9 +171,23 @@ void BattleEffects::OnStageEffect() {
 	if (pools_) pools_->DisableForBattle();
 }
 
-// The game's reclaim; inside a frame, the alive getter answers for VfxReclaim while it runs.
+// A Vfx object's kill (Vfx::Impl::Actor slot 11 with 0, as the reclaim calls it: the actor reset, its effect released).
+static void KillVfxObject(VfxObject object) {
+	using Kill = void(__thiscall*)(void* actor, int how);
+	void* actor = reinterpret_cast<void*>(object);
+	reinterpret_cast<Kill>((*static_cast<void***>(actor))[kKillSlot])(actor, 0);
+}
+
+// The game's reclaim; inside a frame, the alive getter answers for VfxReclaim while it runs (and first, the kills a
+// restore made owed for this update).
 int __fastcall BattleEffects::ReclaimShim(void* container, void*) {
 	BattleEffects& self = *s_owner;
+	// An owed kill applies only to the dead object the first play killed: its slot may hold a new, live spawn by now.
+	if (self.updating_)
+		self.reclaim_.TakeOwedKills([&self](VfxObject object) {
+			if (!reinterpret_cast<AliveFn>(self.alive_original_)(reinterpret_cast<void*>(object))) KillVfxObject(object);
+		});
+	else ++self.reclaimsOutside_;
 	self.reclaiming_ = self.updating_;
 	const int result = reinterpret_cast<ReclaimFn>(self.reclaim_original_)(container);
 	self.reclaiming_ = false;
@@ -179,8 +197,22 @@ int __fastcall BattleEffects::ReclaimShim(void* container, void*) {
 int __fastcall BattleEffects::AliveShim(void* actor, void*) {
 	BattleEffects& self = *s_owner;
 	const int alive = reinterpret_cast<AliveFn>(self.alive_original_)(actor);
-	if (!self.reclaiming_) return alive;
+	if (!self.reclaiming_) {
+		if (!alive) {
+			++self.deadOutside_;
+			self.NoteDeadCaller(reinterpret_cast<std::uintptr_t>(_ReturnAddress()));
+		}
+		return alive;
+	}
 	return self.reclaim_.KeepAlive(reinterpret_cast<VfxObject>(actor), alive != 0) ? 1 : 0;
+}
+
+void BattleEffects::NoteDeadCaller(std::uintptr_t returnAddress) {
+	const auto end = deadCallers_.begin() + static_cast<std::ptrdiff_t>(deadCallerCount_);
+	const bool known = std::any_of(deadCallers_.begin(), end, [&](const DeadCaller& c) {
+		return c.returnAddress == returnAddress && c.inUpdate == updating_;
+	});
+	if (!known && deadCallerCount_ < deadCallers_.size()) deadCallers_[deadCallerCount_++] = {returnAddress, updating_};
 }
 
 // A replayed frame skips the pure decor models (PresentationActors); every other actor updates as the game has it.
