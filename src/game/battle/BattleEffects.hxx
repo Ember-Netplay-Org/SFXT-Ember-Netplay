@@ -19,7 +19,6 @@
 #include <cstdint>
 #include <mutex>
 #include <optional>
-#include <span>
 #include <variant>
 
 #include "game/BattleAddresses.hxx"
@@ -94,24 +93,22 @@ public:
 	// kStageEffectsReported of a battle; EndBattle counts them all).
 	std::optional<StageEffect> TakeStageEffect();
 	static constexpr std::size_t kStageEffectsReported = 8;
-	// Diagnostics (the lab): the reclaims the game made through the getter so far, the deaths held now, and the
-	// container reclaims run outside a simulated frame and the dead objects the getter reported there (unheld).
-	// Of the reclaims inside frames, those a job worker ran (not the game thread).
-	struct Trace {
-		std::uint32_t reclaims = 0, reclaimsOutsideFrames = 0, deadOutsideReclaims = 0, reclaimsOffThread = 0;
-		bool operator==(const Trace&) const = default;
-	};
-	Trace Traced() const;
+	// Diagnostics (the lab): the reclaims made through the hold so far and the deaths held now; and an observer of the
+	// events no battle acts on (null in player builds; called from whichever thread meets them).
+	std::uint32_t Reclaims() const;
 	std::size_t Held() const;
-	// Where the getter's "dead" answers outside a reclaim came from (the lab's hunt for a reclaim path the hold misses):
-	// each distinct return address once, and whether the call came inside a simulated update.
-	struct DeadCaller {
-		std::uintptr_t returnAddress = 0;
-		bool inUpdate = false;
-		bool gameThread = false;
+	class Trace {
+	public:
+		// The getter answered "dead" outside a reclaim: from `returnAddress`, inside a simulated update or not, on the
+		// thread that runs the updates or another.
+		virtual void DeadOutsideReclaim(std::uintptr_t returnAddress, bool inUpdate, bool gameThread) = 0;
+		// A container's reclaim ran outside every simulated update, or inside one on another thread than the update's.
+		virtual void Reclaim(bool inUpdate, bool gameThread) = 0;
+
+	protected:
+		~Trace() = default;
 	};
-	static constexpr std::size_t kDeadCallers = 8;
-	std::span<const DeadCaller> DeadCallers() const { return {deadCallers_.data(), deadCallerCount_}; }
+	void SetTrace(Trace* trace) { trace_ = trace; }
 
 private:
 	static BattleEffects* s_owner;
@@ -128,20 +125,22 @@ private:
 	VfxReclaim reclaim_;
 	VfxSlots slots_;
 	std::uint32_t slotsUnknown_ = 0;
-	bool updating_ = false;                // inside an UpdateScope
-	bool rewindable_ = false;              // and a load may still put the battle back before it
-	bool replaying_ = false;               // and the frame replays
+	// The simulated update in progress (UpdateScope): set on the game thread before the update hands any job to a worker,
+	// fixed while it runs, so the workers read it without the lock.
+	struct UpdateFrame {
+		std::uint32_t frame;      // the frame whose saved state it starts from
+		bool replaying;           // the frame replays
+		bool rewindable;          // a load may still put the battle back before it
+		unsigned long gameThread; // the thread running it
+	};
+	std::optional<UpdateFrame> update_;
 	std::array<StageEffect, kStageEffectsReported> stageEffects_{};
 	std::uint32_t stageEffectCount_ = 0, stageEffectsTaken_ = 0;
-	std::uint32_t frame_ = 0;              // the frame the current update starts from
-	// The containers' reclaims run on the job manager's workers, several at once (VfxReclaim.hxx): every member below and
-	// reclaim_ are under lock_; which container a thread is reclaiming is the thread's own (BattleEffects.cxx).
+	// A container's reclaim can run on a job worker (VfxReclaim.hxx; SimFrame runs simulated updates' job lists on the
+	// game thread, but nothing else is assumed): reclaim_, slots_ and the stage effects are under lock_, and which
+	// container a thread is reclaiming is the thread's own (BattleEffects.cxx).
 	mutable std::mutex lock_;
-	unsigned long gameThread_ = 0;         // the thread that opened the current UpdateScope
-	std::uint32_t reclaimsOutside_ = 0, deadOutside_ = 0, reclaimsOffThread_ = 0;
-	std::array<DeadCaller, kDeadCallers> deadCallers_{};
-	std::size_t deadCallerCount_ = 0;
-	void NoteDeadCaller(std::uintptr_t returnAddress);
+	Trace* trace_ = nullptr;
 
 	// The originals: the two slots' entries and the three detours' trampolines (each starts as the function's address).
 	void* reclaim_original_ = nullptr;

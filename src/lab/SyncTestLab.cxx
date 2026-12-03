@@ -230,20 +230,7 @@ void SyncTestLab::AfterFrame(std::int32_t clockBefore, double ms) {
 	WatchClock(clockBefore, clockAfter);
 	WatchControl();
 	WatchRequest();
-	if (options_.x1 && !(effects_.Traced() == effectsTrace_)) {
-		const game::BattleEffects::Trace t = effects_.Traced();
-		netplay::Logf(log_, "x1: effects trace at frame %d: reclaimed through the hold %u, container reclaims outside a frame %u, "
-		              "dead answered outside a reclaim %u, reclaims on a worker thread %u", frame_ - 1, t.reclaims,
-		              t.reclaimsOutsideFrames, t.deadOutsideReclaims, t.reclaimsOffThread);
-		effectsTrace_ = t;
-		for (std::size_t i = deadCallersLogged_; i < effects_.DeadCallers().size(); ++i) {
-			const game::BattleEffects::DeadCaller& c = effects_.DeadCallers()[i];
-			netplay::Logf(log_, "x1: dead answered outside a reclaim, called from %08X (%s, %s)",
-			              static_cast<unsigned>(c.returnAddress - reinterpret_cast<std::uintptr_t>(game::MainImage()) + game::kPreferredBase),
-			              c.inUpdate ? "inside a simulated update" : "outside any update", c.gameThread ? "game thread" : "another thread");
-		}
-		deadCallersLogged_ = effects_.DeadCallers().size();
-	}
+	probe_->LogEffectsTrace(frame_ - 1);
 	if (options_.vfxLines || options_.x1) {
 		const game::VfxCensus census = game::CountVfx(View(), 0);
 		if (options_.vfxLines && census.listed >= vfxListed_ + 3)

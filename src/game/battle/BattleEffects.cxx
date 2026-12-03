@@ -152,16 +152,13 @@ EffectsReport BattleEffects::EndBattle() {
 
 BattleEffects::UpdateScope::UpdateScope(BattleEffects& effects, std::uint32_t frame, bool replaying, bool rewindable)
 	: effects_(effects) {
+	const std::lock_guard<std::mutex> held(effects_.lock_);
 	effects_.reclaim_.BeginUpdate(frame);
-	effects_.frame_ = frame;
-	effects_.gameThread_ = GetCurrentThreadId();
-	effects_.updating_ = true;
-	effects_.replaying_ = replaying;
-	effects_.rewindable_ = rewindable;
+	effects_.update_ = UpdateFrame{frame, replaying, rewindable, GetCurrentThreadId()};
 }
 
 BattleEffects::UpdateScope::~UpdateScope() {
-	effects_.updating_ = effects_.replaying_ = effects_.rewindable_ = false;
+	effects_.update_.reset();
 }
 
 SaveResult BattleEffects::Save(std::uint32_t frame, const BattleSystem& s) {
@@ -188,9 +185,9 @@ std::optional<StageEffect> BattleEffects::TakeStageEffect() {
 	return stageEffects_[stageEffectsTaken_++];
 }
 
-BattleEffects::Trace BattleEffects::Traced() const {
+std::uint32_t BattleEffects::Reclaims() const {
 	const std::lock_guard<std::mutex> held(lock_);
-	return {reclaim_.Reclaims(), reclaimsOutside_, deadOutside_, reclaimsOffThread_};
+	return reclaim_.Reclaims();
 }
 
 std::size_t BattleEffects::Held() const {
@@ -207,8 +204,8 @@ std::size_t BattleEffects::Held() const {
 // frame 96 of the intro; Training Stage makes or frees one right after every FIGHT.)
 void BattleEffects::OnStageEffect(StageEffectChange change) {
 	const std::lock_guard<std::mutex> held(lock_);
-	if (!updating_ || !rewindable_) return;
-	if (stageEffectCount_ < kStageEffectsReported) stageEffects_[stageEffectCount_] = {change, frame_, replaying_};
+	if (!update_ || !update_->rewindable) return;
+	if (stageEffectCount_ < kStageEffectsReported) stageEffects_[stageEffectCount_] = {change, update_->frame, update_->replaying};
 	++stageEffectCount_;
 	if (pools_) pools_->ForgetSavedFrames();
 }
@@ -225,26 +222,27 @@ static void KillVfxObject(VfxObject object) {
 // (outside the lock: a kill reaches game code that may ask the getter again).
 int __fastcall BattleEffects::ReclaimShim(void* container, void*) {
 	BattleEffects& self = *s_owner;
+	const std::optional<UpdateFrame> update = self.update_;
+	const bool gameThread = update && GetCurrentThreadId() == update->gameThread;
+	if (self.trace_ && !(update && gameThread)) self.trace_->Reclaim(update.has_value(), gameThread);
+	if (!update) return reinterpret_cast<ReclaimFn>(self.reclaim_original_)(container);
 	const VfxContainer at = reinterpret_cast<VfxContainer>(container);
 	std::array<VfxObject, kOwedKillsAtMost> owed;
 	std::size_t owedCount = 0;
 	{
 		const std::lock_guard<std::mutex> held(self.lock_);
-		if (!self.updating_) ++self.reclaimsOutside_;
-		else {
-			self.reclaimsOffThread_ += GetCurrentThreadId() != self.gameThread_ ? 1u : 0u;
-			self.reclaim_.TakeOwedKills(at, [&](VfxObject object) {
-				if (owedCount < owed.size()) owed[owedCount++] = object;
-			});
-		}
+		self.reclaim_.TakeOwedKills(at, [&](VfxObject object) {
+			if (owedCount < owed.size()) owed[owedCount++] = object;
+		});
 	}
 	// An owed kill applies only to the dead object the first play killed: its slot may hold a new, live spawn by now.
 	for (std::size_t i = 0; i < owedCount; ++i) {
 		if (reinterpret_cast<AliveFn>(self.alive_original_)(reinterpret_cast<void*>(owed[i]))) continue;
 		KillVfxObject(owed[i]);
+		const std::lock_guard<std::mutex> held(self.lock_);
 		self.slots_.GiveBack(at, owed[i]); // as the first play's reclaim gave its slot back
 	}
-	t_reclaiming = self.updating_ ? at : 0;
+	t_reclaiming = at;
 	const int result = reinterpret_cast<ReclaimFn>(self.reclaim_original_)(container);
 	t_reclaiming = 0;
 	return result;
@@ -253,30 +251,22 @@ int __fastcall BattleEffects::ReclaimShim(void* container, void*) {
 int __fastcall BattleEffects::AliveShim(void* actor, void*) {
 	BattleEffects& self = *s_owner;
 	const int alive = reinterpret_cast<AliveFn>(self.alive_original_)(actor);
-	const std::lock_guard<std::mutex> held(self.lock_);
 	if (!t_reclaiming) {
-		if (!alive) {
-			++self.deadOutside_;
-			self.NoteDeadCaller(reinterpret_cast<std::uintptr_t>(_ReturnAddress()));
+		if (!alive && self.trace_) {
+			const std::optional<UpdateFrame> update = self.update_;
+			self.trace_->DeadOutsideReclaim(reinterpret_cast<std::uintptr_t>(_ReturnAddress()), update.has_value(),
+			                                update && GetCurrentThreadId() == update->gameThread);
 		}
 		return alive;
 	}
+	const std::lock_guard<std::mutex> held(self.lock_);
 	return self.reclaim_.KeepAlive(t_reclaiming, reinterpret_cast<VfxObject>(actor), alive != 0) ? 1 : 0;
-}
-
-void BattleEffects::NoteDeadCaller(std::uintptr_t returnAddress) {
-	const DeadCaller caller{returnAddress, updating_, GetCurrentThreadId() == gameThread_};
-	const auto end = deadCallers_.begin() + static_cast<std::ptrdiff_t>(deadCallerCount_);
-	const bool known = std::any_of(deadCallers_.begin(), end, [&](const DeadCaller& c) {
-		return c.returnAddress == caller.returnAddress && c.inUpdate == caller.inUpdate && c.gameThread == caller.gameThread;
-	});
-	if (!known && deadCallerCount_ < deadCallers_.size()) deadCallers_[deadCallerCount_++] = caller;
 }
 
 // A replayed frame skips the pure decor models (PresentationActors); every other actor updates as the game has it.
 int __fastcall BattleEffects::ActorUpdateShim(void* actor, void*, float dt) {
 	BattleEffects& self = *s_owner;
-	if (self.replaying_) {
+	if (self.update_ && self.update_->replaying) {
 		GameAddress vftable;
 		std::memcpy(&vftable, actor, sizeof vftable);
 		if (RoleOf(vftable, *self.build_) == ResimRole::LiveFramesOnly) return 0;

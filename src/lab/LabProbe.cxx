@@ -15,8 +15,61 @@ double MsSince(std::chrono::steady_clock::time_point start) {
 
 } // namespace
 
+void VfxTraceLog::DeadOutsideReclaim(std::uintptr_t returnAddress, bool inUpdate, bool gameThread) {
+	const std::lock_guard<std::mutex> held(lock_);
+	++counts_.deadOutsideReclaims;
+	const Caller caller{returnAddress, inUpdate, gameThread};
+	for (std::size_t i = 0; i < callerCount_; ++i) {
+		const Caller& c = callers_[i];
+		if (c.returnAddress == returnAddress && c.inUpdate == inUpdate && c.gameThread == gameThread) return;
+	}
+	if (callerCount_ < callers_.size()) callers_[callerCount_++] = caller;
+}
+
+void VfxTraceLog::Reclaim(bool inUpdate, bool gameThread) {
+	const std::lock_guard<std::mutex> held(lock_);
+	if (!inUpdate) ++counts_.reclaimsOutsideFrames;
+	else if (!gameThread) ++counts_.reclaimsOffThread;
+}
+
+VfxTraceLog::Counts VfxTraceLog::Read() const {
+	const std::lock_guard<std::mutex> held(lock_);
+	return counts_;
+}
+
+std::vector<VfxTraceLog::Caller> VfxTraceLog::TakeNewCallers() {
+	const std::lock_guard<std::mutex> held(lock_);
+	std::vector<Caller> fresh(callers_.begin() + static_cast<std::ptrdiff_t>(callersTaken_),
+	                          callers_.begin() + static_cast<std::ptrdiff_t>(callerCount_));
+	callersTaken_ = callerCount_;
+	return fresh;
+}
+
 LabProbe::LabProbe(battle::GameBattle& game, game::BattleEffects& effects, LabClock& clock, netplay::LogSink log, bool x1)
-	: game_(game), effects_(effects), clock_(clock), log_(std::move(log)), x1_(x1) {}
+	: game_(game), effects_(effects), clock_(clock), log_(std::move(log)), x1_(x1) {
+	if (x1_) effects_.SetTrace(&trace_);
+}
+
+LabProbe::~LabProbe() {
+	effects_.SetTrace(nullptr);
+}
+
+void LabProbe::LogEffectsTrace(int frame) {
+	if (!x1_) return;
+	const VfxTraceLog::Counts counts = trace_.Read();
+	const std::uint32_t reclaims = effects_.Reclaims();
+	if (counts == traceLogged_ && reclaims == reclaimsLogged_) return;
+	traceLogged_ = counts;
+	reclaimsLogged_ = reclaims;
+	netplay::Logf(log_, "x1: effects trace at frame %d: reclaimed through the hold %u, container reclaims outside a frame %u, "
+	              "dead answered outside a reclaim %u, reclaims off the update's thread %u", frame, reclaims,
+	              counts.reclaimsOutsideFrames, counts.deadOutsideReclaims, counts.reclaimsOffThread);
+	for (const VfxTraceLog::Caller& c : trace_.TakeNewCallers()) {
+		netplay::Logf(log_, "x1: dead answered outside a reclaim, called from %08X (%s, %s)",
+		              static_cast<unsigned>(c.returnAddress - reinterpret_cast<std::uintptr_t>(game::MainImage()) + game::kPreferredBase),
+		              c.inUpdate ? "inside a simulated update" : "outside any update", c.gameThread ? "game thread" : "another thread");
+	}
+}
 
 void LabProbe::Begin(void* system, const game::BattleAddresses& addresses) {
 	system_ = system;
@@ -64,13 +117,14 @@ bool LabProbe::Load(int slot) {
 
 void LabProbe::Advance(const netplay::FrameInputs& inputs, netplay::FramePass pass) {
 	liveFrame_ = pass == netplay::FramePass::Live;
-	const game::BattleEffects::Trace before = effects_.Traced();
+	const VfxTraceLog::Counts before = trace_.Read();
+	const std::uint32_t reclaimsBefore = effects_.Reclaims();
 	game_.Advance(inputs, pass);
-	const game::BattleEffects::Trace after = effects_.Traced();
-	if (x1_ && !(after == before))
-		netplay::Logf(log_, "x1: %s update: %u reclaimed through the hold, %u container reclaims outside a frame, %u dead objects "
-		              "answered outside a reclaim; %zu deaths held", liveFrame_ ? "a live" : "a replayed", after.reclaims - before.reclaims,
-		              after.reclaimsOutsideFrames - before.reclaimsOutsideFrames,
+	const VfxTraceLog::Counts after = trace_.Read();
+	const std::uint32_t reclaimsAfter = effects_.Reclaims();
+	if (x1_ && (!(after == before) || reclaimsAfter != reclaimsBefore))
+		netplay::Logf(log_, "x1: %s update: %u reclaimed through the hold, %u dead objects answered outside a reclaim; %zu deaths held",
+		              liveFrame_ ? "a live" : "a replayed", reclaimsAfter - reclaimsBefore,
 		              after.deadOutsideReclaims - before.deadOutsideReclaims, effects_.Held());
 }
 
