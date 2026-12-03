@@ -191,26 +191,45 @@ void ReleaseShared(GameShared* shared) {
 		call release
 	}
 }
+// The chain part's two usercalls, as functions of a convention the compiler knows (fastcall: ecx, edx), so no value it
+// keeps in a register lives across the game's code: an __asm block that calls out tells clang-cl only of the registers
+// it names, and the clang build kept &partner in edx across these calls. 0x8A9FF0: ecx the component, esi the out
+// shared_ptr. 0x47CEB0: esi the owner OBJECT (it calls its vf+0x68 with ecx = esi), edi the out shared_ptr. Each thunk
+// keeps every register the compiler may hold (ebx, esi, edi) whatever the game's code does with them.
+__declspec(naked) void __fastcall VoiceOwnerOf(BYTE* /*component*/, GameShared* /*out*/) {
+	__asm {
+		push ebx
+		push esi
+		mov esi, edx
+		call dword ptr [g_voiceOwner]
+		pop esi
+		pop ebx
+		ret
+	}
+}
+__declspec(naked) void __fastcall VoicePartnerOf(void* /*owner*/, GameShared* /*out*/) {
+	__asm {
+		push ebx
+		push esi
+		push edi
+		mov esi, ecx
+		mov edi, edx
+		call dword ptr [g_voicePartner]
+		pop edi
+		pop esi
+		pop ebx
+		ret
+	}
+}
 void RunVoiceChain(BYTE* voice) {
 	if (!voice || !g_voiceOwner || !g_voiceEvent || *reinterpret_cast<const int*>(voice + 0x174) == -1) return;
 	GameShared owner{}, partner{}, partnerVoice{};
-	GameShared* ownerAt = &owner;
-	GameShared* partnerAt = &partner;
-	// As 0x8AB6DC-0x8AB76F: 0x8A9FF0 ecx component, esi the out shared_ptr; 0x47CEB0 esi the owner OBJECT (it calls its
-	// vf+0x68 with ecx = esi), edi the out shared_ptr; 0x4FC680 stdcall (out, &partner shared_ptr); the releases (0x412D90,
-	// eax the shared_ptr, null-safe) in the game's order: partner voice, partner, owner.
-	const uintptr_t ownerOf = g_voiceOwner, partnerOf = g_voicePartner;
-	__asm {
-		mov ecx, voice
-		mov esi, ownerAt
-		call ownerOf
-	}
+	// As 0x8AB6DC-0x8AB76F: the owner, its partner, the partner's voice component (0x4FC680 stdcall (out, &partner
+	// shared_ptr)), and the releases (0x412D90, eax the shared_ptr, null-safe) in the game's order: partner voice,
+	// partner, owner.
+	VoiceOwnerOf(voice, &owner);
 	if (void* ownerObject = owner.object) {
-		__asm {
-			mov esi, ownerObject
-			mov edi, partnerAt
-			call partnerOf
-		}
+		VoicePartnerOf(ownerObject, &partner);
 		if (BYTE* other = static_cast<BYTE*>(partner.object)) {
 			reinterpret_cast<void(__stdcall*)(GameShared*, GameShared*)>(g_voiceComponent)(&partnerVoice, &partner);
 			if (partnerVoice.object) {
