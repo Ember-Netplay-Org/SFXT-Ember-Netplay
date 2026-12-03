@@ -208,7 +208,8 @@ def main(argv):
     records = set()
     if image.link_time != LINK_TIMES[build]:
         failures.append(("exe", f"link time is {image.link_time:#x}, the {build} build is {LINK_TIMES[build]:#x}"))
-    for label, kind, va, verify in table_rows(column):
+    rows = table_rows(column)
+    for label, kind, va, verify in rows:
         if va == 0:
             absent += 1
             continue
@@ -226,7 +227,7 @@ def main(argv):
             problem = check_vtable(image, va, verify)
         if problem:
             failures.append((f"{label} {va:#x}", problem))
-    code = {label: va for label, kind, va, _ in table_rows(column) if kind == "CODE"}
+    code = {label: va for label, kind, va, _ in rows if kind == "CODE"}
     if records:
         records.add(code["mementoKey.inputRecord"])
         sites, problems = check_ring_callers(image, code["mementoKey.initialize"], records - {None})
