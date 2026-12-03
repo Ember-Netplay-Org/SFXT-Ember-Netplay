@@ -1,29 +1,29 @@
 #pragma once
 
 // SFxT's picker for Ember's shell: everything of the player's pick that the shell's seams ask of the game
-// (ember::ShellGame's FillView, StepSelection, AddPick and DrawSelection), behind one class, so that a later package can
-// replace it whole with Ember's full picker (a board with the game's pictures, as SF4 and SFV Ember have it) without
-// touching the shell. This one is the smallest that lets a player choose: value rows on the library's GameMenu.
-//
-// The pick is a team (SfxtPick.hxx): two headings, Point and Partner, each with its fighter, costume and colour; then
-// Gems (Off, not offered yet), the stage and Done. Left and Right step a row and keep the change at once; Select lists a
-// row's every value. A team never has one fighter twice: the fighter the other row holds is listed but cannot be chosen,
-// and stepping skips it. Only P1 chooses the stage in a room. Every change is the stored pick at once (SfxtPickStore).
-// The shell opens the screen as an embedded page: Back and Done hand Close to it (GameMenu's EmbeddedReturn), and a page
-// it opens for one change starts on that change's row.
+// (ember::ShellGame's FillView, StepSelection, AddPick and DrawSelection), behind one class, so the shell (SfxtShell)
+// only forwards to it. Its pages are SF4 and SFV Ember's, for a team of two (docs/design/EMBER_PICKER.md): the game's own
+// select board with the team pane beside it, the team page's value rows, and the stage cards. What each page lists and
+// does is SfxtPickPages, its drawing SfxtPickDraw, its pictures SfxtPictures; this class wires them to the shell's menu,
+// the stored pick (SfxtPickStore) and the runtime's Random.
 //
 // Game thread (the overlay draws there), inside the shell's frame.
 
+#include "ember/SfxtPickPages.hxx"
+
 #include "sf4e/sf4e__ShellHost.hxx"
 #include "ui/GameMenu.hxx"
+
+#include <cstdint>
 
 namespace sfxte {
 
 class SfxtPicker {
 public:
 	using Snapshot = ember::ShellGame::RuntimeSnapshot;
-	// The pick's part of the shell's view: the team's names and look, the partner as the table page's Ultra row, the stage.
-	void FillView(const Snapshot& snapshot, sf4e::ui::ShellView& view) const;
+	// The pick's part of the shell's view (the team's names and look, the partner as the table page's Ultra row, the
+	// stage). It also tells the runtime whether the point is Random, and takes the runtime's new roll into the team.
+	void FillView(const Snapshot& snapshot, sf4e::ui::ShellView& view);
 	// The table page's Ultra (the partner) and Appearance (the point's colour) steps; false when the pick cannot change.
 	bool Step(const sf4e::ui::SelectionStep& step, const Snapshot& snapshot) const;
 	// The team and stage a Ready carries.
@@ -32,7 +32,14 @@ public:
 	void Draw(bool dummy, const Snapshot& snapshot);
 
 private:
+	// A new roll of the runtime's for a Random point becomes the team's point (once per roll, in its remembered look), and
+	// the runtime hears whether the point is Random and the team each roll would make.
+	void FollowRandom(const Snapshot& snapshot);
+
 	sf4e::ui::GameMenu menu_;
+	pickpages::PickerState state_;
+	// The runtime's last roll taken into the team (RuntimeSnapshot::randomRoll); 0 for none.
+	std::uint64_t rollTaken_ = 0;
 };
 
 } // namespace sfxte

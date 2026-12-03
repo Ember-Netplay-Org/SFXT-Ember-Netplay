@@ -1,0 +1,173 @@
+#pragma once
+
+// What SFxT's picker (SfxtSelectionScreen) shows and does, apart from drawing: each page's entries, what Select, Left and
+// Right do to the team, which slot the board fills, and where the picker opens. Free functions over the library's
+// MenuNavigation and the stored pick, with no ImGui call, so a journey through the picker can be walked without a frame
+// (tests/ember/SfxtPickerTests.cxx). The pages (docs/design/EMBER_PICKER.md, section 2):
+//
+//   board ("home")  the game's own select board, Street Fighter left and Tekken right, Random where the game has it;
+//                   beside it the team pane: the Point slot over the Partner slot, and "Team and stage". The board
+//                   fills the marked slot. Saving the point marks the partner; saving the partner opens the team page
+//                   (or closes the picker, opened for the room's Fighter). The fighter the other slot holds is a taken
+//                   tile: Select swaps the two, each in their own look. Random fills the point only.
+//   team            value rows: each fighter (Select: the board, that slot marked), their costume and colour (Left and
+//                   Right), Gems (Off), the stage (Select: the stage page), its floor where it has more than one, Done.
+//   stage           Random first, then the game's stages in its own stage-select order; Select stores one and goes
+//                   back. Only the seat that owns the stage chooses (out of a room, or P1 in one); the other sees why.
+//
+// Every change is stored at once (SfxtPickStore), as in SF4 and SFV Ember: there is nothing to confirm.
+
+#include "ember/SfxtPickStore.hxx"
+#include "ember/SfxtSelectLayout.hxx"
+
+#include "ui/GameMenu.hxx"
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace sfxte::pickpages {
+
+using sf4e::ui::MenuAction;
+using sf4e::ui::MenuEntry;
+using sf4e::ui::MenuNavigation;
+
+constexpr const char* kBoard = "home";
+constexpr const char* kTeam = "team";
+constexpr const char* kStagePage = "stage";
+
+// The board's entries.
+constexpr const char* kFighterCard = "fighter-"; // and the fighter's id
+constexpr const char* kRandomCard = "random-fighter";
+constexpr const char* kTeamButton = "team-and-stage";
+// The team page's rows that are not a slot's.
+constexpr const char* kGems = "gems";
+constexpr const char* kStage = "stage";
+constexpr const char* kFloor = "floor";
+constexpr const char* kDone = "done";
+// The stage page's cards.
+constexpr const char* kStageCard = "stage-"; // and the stage's id
+constexpr const char* kRandomStageCard = "random-stage";
+
+// SFxT's own words, which the shared catalog has no msgid for (an overlay may only replace shared ones): English, as the
+// product's overlay is for now.
+namespace words {
+constexpr const char* kTeam = "Team";
+constexpr const char* kTeamAndStage = "Team and stage";
+constexpr const char* kTeamAndStageDetail = "Each fighter's costume and color, and the stage.";
+constexpr const char* kSavePoint = "Save point";
+constexpr const char* kSavePartner = "Save partner";
+constexpr const char* kSwap = "Swap";
+constexpr const char* kSavesPoint = "Select saves your point fighter.";
+constexpr const char* kSavesPartner = "Select saves your partner.";
+constexpr const char* kSwaps = "Select swaps Point and Partner.";
+constexpr const char* kKeeps = "Select keeps this fighter and goes on.";
+constexpr const char* kRandomPoint = "Random picks your point for each game.";
+constexpr const char* kRandomPointOnly = "Random picks the point fighter.";
+constexpr const char* kMarksSlot = "Select chooses this fighter on the board.";
+constexpr const char* kGems = "Gems";
+constexpr const char* kMatch = "Match";
+constexpr const char* kGemsDetail = "Gems are off in Ember for now.";
+constexpr const char* kFloor = "Floor";
+constexpr const char* kFloors = "floors";
+constexpr const char* kRandomStage = "A stage and floor drawn for each game.";
+constexpr const char* kOpensBoard = "Select chooses another fighter on the board.";
+constexpr const char* kOpensStages = "Select shows every stage.";
+} // namespace words
+
+enum class Slot { Point, Partner };
+// A slot of the team: its pane card on the board, its rows on the team page, its words and its badge on the board.
+struct SlotRows {
+	Slot slot;
+	const char* card;
+	const char* fighter;
+	const char* costume;
+	const char* colour;
+	picks::SfxtFighter picks::SfxtTeam::*member;
+	const char* name;
+	const char* badge;
+};
+inline constexpr SlotRows kSlots[] = {
+	{Slot::Point, "slot-point", "point", "point-costume", "point-colour", &picks::SfxtTeam::point, "Point", "POINT"},
+	{Slot::Partner, "slot-partner", "partner", "partner-costume", "partner-colour", &picks::SfxtTeam::partner, "Partner", "PARTNER"},
+};
+const SlotRows& RowsOf(Slot slot);
+
+// What may change this frame: the pick (the runtime's canEditSelection) and the stage (out of a room, or as P1 in one).
+struct Rights {
+	bool editable = true;
+	bool stageMine = true;
+};
+
+// What the picker keeps beside its navigation's pages.
+struct PickerState {
+	Slot marked = Slot::Point;
+	// The page it was opened on for one change: Back from it closes the picker. Empty when opened on the board.
+	std::string startPage;
+	// The change it was opened for closes it once made: the partner saved (the room's Fighter, the table's Partner), or
+	// the stage chosen.
+	bool closesOnChoice = false;
+};
+
+// --- The board ---
+
+// The board with Random's cell where the layout has it, else after its last cell (SF4 Ember's board ends on Random).
+art::Board WithRandom(art::Board board);
+// The board's card of a fighter id, or of kRandomCell.
+std::string CardOf(int boardId);
+// What the slot holds on the board: its fighter's id, or kRandomCell for a Random point (the point is then the last
+// roll, which no card stands for).
+int BoardIdOf(const PlayerPick& pick, Slot slot);
+// The board's card of the slot's fighter: Random's for a Random point.
+std::string CardOf(const PlayerPick& pick, Slot slot);
+// The slot's fighter by name: "Random · Ryu" for a Random point.
+std::string NameOf(const PlayerPick& pick, Slot slot);
+// The board's entries: a card per cell in the board's order (key: the fighter's id), then the pane's two slots and
+// "Team and stage". Each entry's detail is what Select does on it, for the status line.
+std::vector<MenuEntry> BoardEntries(const art::Board& board, const PlayerPick& pick, Slot marked, const Rights& rights);
+// Where the board's tiles stand in an area of `width` by `height` from (x, y): square, as large as the area lets them be,
+// `gap` apart, the board centred in it. At 1280x720 the shipped board's 8 by 8 cells are 64-pixel tiles 70 apart.
+struct BoardGeometry {
+	float left = 0, top = 0, pitch = 0, tile = 0;
+	sf4e::ui::MenuRect Tile(const art::BoardCell& cell) const;
+};
+BoardGeometry FitBoard(const art::Board& board, float x, float y, float width, float height, float gap);
+// "POINT" or "PARTNER" on the card of a member of the team (Random's card for a Random point); null on any other.
+const char* BadgeOf(const std::string& card, const PlayerPick& pick);
+
+// --- The team and stage pages ---
+
+// Whether the row `id` may change now: every row while the pick may (`editable`), the floor only where the stage is this
+// player's too.
+bool Changes(std::string_view id, const Rights& rights);
+
+std::vector<MenuEntry> TeamRows(const PlayerPick& pick, const Rights& rights);
+// The Versus stages in the order of the game's stage-select board, then any it does not place.
+std::vector<int> StageOrder(const art::Board& stageBoard);
+// Random's card, then a card per stage of `order` (key: the stage's id).
+std::vector<MenuEntry> StageCards(const std::vector<int>& order, const Rights& rights);
+// The stage page's card of the stage choice.
+std::string StageCardOf(std::int64_t choice);
+// The stage a choice names, or -1 for Random.
+int StageOf(std::int64_t choice);
+
+// --- What the player does ---
+
+// The team with `fighter` in `slot`, in the look last worn (`looks`); the fighter already in the other slot swaps
+// places, each keeping their own look. The point chosen by hand is no longer Random.
+PlayerPick WithFighter(PlayerPick pick, Slot slot, int fighter, const Looks& looks);
+
+// What a frame's action did: the pick to store, and whether the picker closes.
+struct Outcome {
+	std::optional<PlayerPick> store;
+	bool close = false;
+};
+// The action the menu returned on page `screen` (the page drawn), with the pages of `nav` and `state` moved on.
+Outcome Answer(const MenuAction& action, const std::string& screen, MenuNavigation& nav, PickerState& state,
+	const PlayerPick& pick, const Rights& rights, const Looks& looks);
+// Where the picker opens for each way the shell opens it (SelectionStart): its pages, focus and state.
+void Open(sf4e::ui::SelectionStart start, const PlayerPick& pick, MenuNavigation& nav, PickerState& state);
+
+} // namespace sfxte::pickpages

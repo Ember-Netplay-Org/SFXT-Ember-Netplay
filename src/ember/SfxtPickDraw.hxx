@@ -1,0 +1,48 @@
+#pragma once
+
+// SFxT's picker drawn (SfxtSelectionScreen): the board's tiles in the game's own cells, the team pane beside them, the
+// team page's pane and the stage cards. What each page lists and does is SfxtPickPages. Every colour is the product's
+// theme (v2::Colors), every size logical pixels times the UI scale; a picture still loading shows its ground alone, and
+// one the game lacks shows the fighter's or stage's name in its place (docs/design/EMBER_PICKER.md, 2.9).
+//
+// Game thread, inside the shell's menu frame.
+
+#include "ember/SfxtPickPages.hxx"
+#include "ember/SfxtPickStore.hxx"
+#include "ember/SfxtSelectLayout.hxx"
+
+#include "ui/GameMenu.hxx"
+
+#include <vector>
+
+namespace sfxte::pickdraw {
+
+using sf4e::ui::MenuAction;
+using sf4e::ui::MenuEntry;
+using sf4e::ui::MenuNavigation;
+
+// The pane beside the board, the team page's rows and the stage cards, as SFV Ember's: as wide as SFV's banner (unscaled),
+// at most 0.4 of the body.
+constexpr float kPaneWidth = 380;
+
+// What the board page shows besides its entries.
+struct BoardView {
+	const art::Board& board; // with Random's cell (pickpages::WithRandom)
+	const PlayerPick& pick;
+	pickpages::Slot marked;
+	const Looks& looks;
+	bool editable;
+};
+// The board, and the team pane on its right: the two slots (the marked one shows the focused card's fighter while the
+// board has the focus) and "Team and stage". The pad moves by where each entry is drawn (PressEntry places it).
+void DrawBoard(const std::vector<MenuEntry>& entries, MenuNavigation& nav, MenuAction& action, float height, const BoardView& view);
+
+// The team page's pane, from the cursor in the room the menu's detail pane gives: the team, then the stage's card.
+void DrawTeamPane(const PlayerPick& pick);
+
+// The stage page: a picture card per entry, as large as all of them fit, the stored stage marked, and the focused stage
+// larger in the pane beside them with its floors.
+void DrawStageCards(const std::vector<MenuEntry>& entries, MenuNavigation& nav, MenuAction& action, float height,
+	const PlayerPick& pick);
+
+} // namespace sfxte::pickdraw

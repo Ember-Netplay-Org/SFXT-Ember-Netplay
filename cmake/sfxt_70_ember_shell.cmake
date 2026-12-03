@@ -23,6 +23,8 @@ add_library(sfxt_ember STATIC
     "${SFXT_EMBER_DIR}/SfxtLinkSeams.cxx"
     "${SFXT_EMBER_DIR}/SfxtOverlay.cxx"
     "${SFXT_EMBER_DIR}/SfxtPads.cxx"
+    "${SFXT_EMBER_DIR}/SfxtPickDraw.cxx"
+    "${SFXT_EMBER_DIR}/SfxtPickPages.cxx"
     "${SFXT_EMBER_DIR}/SfxtPickStore.cxx"
     "${SFXT_EMBER_DIR}/SfxtPictures.cxx"
     "${SFXT_EMBER_DIR}/SfxtSelection.cxx"
