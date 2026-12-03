@@ -3,7 +3,9 @@
 
 #include <windows.h>
 
+#include <atomic>
 #include <cstdio>
+#include <string>
 
 #include "Guests.hxx"
 #include "SidecarSound.hxx"
@@ -81,6 +83,10 @@ std::string Fingerprint(const std::wstring& manifest, const std::wstring& game) 
 	return out + VoicePart(game) + sim;
 }
 
+// Written once by LogGameData, before s_read is set.
+std::string s_fingerprint;
+std::atomic<bool> s_read{false};
+
 } // namespace
 
 void LogGameData() {
@@ -91,6 +97,12 @@ void LogGameData() {
 	const patch::DataNames names = patch::GameDataNames(manifest, game);
 	if (!names.target.empty()) Log("sidecar: game data: %s", names.update.empty() ? names.target.c_str() : names.update.c_str());
 	Log("game data: fingerprint %s (%lu ms)", fingerprint.c_str(), GetTickCount() - start);
+	s_fingerprint = fingerprint;
+	s_read.store(true, std::memory_order_release);
+}
+
+const std::string* ReadDataFingerprint() {
+	return s_read.load(std::memory_order_acquire) ? &s_fingerprint : nullptr;
 }
 
 } // namespace sfxt

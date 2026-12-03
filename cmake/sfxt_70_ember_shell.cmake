@@ -1,0 +1,50 @@
+# M2: Ember's shell in the game (docs/design/EMBER_SHELL.md). The game-facing half joins sfxt_game under its rule (Windows,
+# Direct3D 9 and Detours only): the device's hooks and the menu pads' owner. The library glue is src/ember, the only code
+# that includes the library's ui/, session/ and sf4e/ headers: SFxT Ember's identity with its embedded mark, its catalog
+# (in the adapter, beside the pick codec it hands on), and the runtime's host, the game adapter, the shell and the D3D9
+# overlay, which the sidecar links (CMakeLists.txt).
+target_sources(sfxt_game PRIVATE "${SFXT_GAME_DIR}/D3D9Hooks.cxx" "${SFXT_GAME_DIR}/MenuPadHold.cxx")
+target_link_libraries(sfxt_game PUBLIC d3d9)
+
+set(SFXT_EMBER_DIR "${SFXT_ROOT}/src/ember")
+target_sources(sfxt_ember_adapter PRIVATE "${SFXT_EMBER_DIR}/SfxtCatalog.cxx")
+
+# The identity (ember::Product()), in a library of its own so the sidecar and the tests link the one definition.
+include("${SFXT_EMBER_ROOT}/cmake/sf4e_embed.cmake")
+add_library(sfxt_ember_product STATIC "${SFXT_EMBER_DIR}/SfxtProduct.cxx")
+target_link_libraries(sfxt_ember_product PRIVATE sfxt_ember_headers)
+sf4e_embed_brand_mark(sfxt_ember_product "${SFXT_ROOT}/assets/brand/sfxt-ember-mark.rgba")
+
+add_library(sfxt_ember STATIC
+    "${SFXT_EMBER_DIR}/EmberHost.cxx"
+    "${SFXT_EMBER_DIR}/SfxtGame.cxx"
+    "${SFXT_EMBER_DIR}/SfxtLinkSeams.cxx"
+    "${SFXT_EMBER_DIR}/SfxtOverlay.cxx"
+    "${SFXT_EMBER_DIR}/SfxtPads.cxx"
+    "${SFXT_EMBER_DIR}/SfxtPickStore.cxx"
+    "${SFXT_EMBER_DIR}/SfxtSelection.cxx"
+    "${SFXT_EMBER_DIR}/SfxtSelectionScreen.cxx"
+    "${SFXT_EMBER_DIR}/SfxtShell.cxx"
+    # The library's DX9 uploader for SelectionArt: built into its launcher's library only, so compiled here.
+    "${SFXT_EMBER_ROOT}/src/ui/SelectionArtD3D9.cxx")
+# The sidecar's generated Version.hxx (the build id names the version).
+target_include_directories(sfxt_ember PRIVATE "${SFXT_GENERATED}")
+# The library first, its neutral set named before Dear ImGui: it carries Ember's Win32 backend for Dear ImGui (ui/backends),
+# whose definitions must be the ones linked, ahead of the package's own imgui_impl_win32.
+target_link_libraries(sfxt_ember PUBLIC ember_runtime ember_neutral sfxt_ember_adapter sfxt_ember_product sfxt_game sfxt_ember_headers
+    imgui::imgui nlohmann_json::nlohmann_json spdlog::spdlog d3d9 xinput9_1_0 bcrypt)
+target_compile_options(sfxt_ember PRIVATE /W4 /WX /permissive- "/d1trimfile:${SFXT_SOURCE_ROOT}")
+# clang-cl's warnings that the library's own headers raise under /W4, which the library turns off on its targets
+# (cmake/ember-library), turned off here too.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    target_compile_options(sfxt_ember PRIVATE -Wno-missing-field-initializers -Wno-sign-compare -Wno-unused-private-field
+        -Wno-reorder-ctor -Wno-missing-braces -Wno-logical-op-parentheses -Wno-unused-function)
+endif()
+
+# Ember's own pictures the shell draws (its input prompts and the country flags), beside the sidecar as the package lays
+# them out: the overlay's SelectionArt reads <sidecar folder>\assets\input and assets\flags. The helper (sf4-net.exe) is
+# built apart, by scripts/build-helper.ps1.
+add_custom_target(SfxtShellAssets ALL
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory "${SFXT_EMBER_ROOT}/assets/input" "${CMAKE_BINARY_DIR}/sfxt/assets/input"
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory "${SFXT_EMBER_ROOT}/assets/flags" "${CMAKE_BINARY_DIR}/sfxt/assets/flags"
+    VERBATIM)
