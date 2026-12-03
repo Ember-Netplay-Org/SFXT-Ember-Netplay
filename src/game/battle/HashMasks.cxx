@@ -31,26 +31,35 @@ constexpr ByteRange kWhole[] = {kWholeEntry};
 //   entry-owned: the heap buffers each entry's own containers hold, std::vector {first, last, end} triples (the logged
 //   values: first == last or a few elements on, end at the capacity, all in the heap), and words a record leaves as an
 //   older record of that entry wrote them (the unused tail of a std::string's 16-byte inline buffer).
-// The contents of those vectors are not hashed (the hash reads the entry, not what it points at): a known gap.
+// The vectors' contents are hashed by value in the Local scope (ClassMask::vectors, GameplayHash): their elements are the
+// saved state itself (a record copies the object's vector into the entry's own), so a replay must reproduce them.
+// Between peers they wait for the two-copy run (R3) to list any element words that are per-machine pointers.
 constexpr const char* kOwnBuffer = "pointers into the memento's own entry (X6 discovery: an entry's own address)";
 constexpr const char* kEntryOwned =
 	"the heap buffers of containers each memento entry owns (std::vector first/last/end; X6 discovery): another entry, "
 	"other addresses";
 
 // The game's std::vector (MSVC 2010, as the scene request's std::string shows: its text at +0, size +0x10, capacity
-// +0x14, the allocator +0x18): 16 bytes, {first, last, end, allocator}. `count` vectors back to back from `first`.
+// +0x14, the allocator +0x18): 16 bytes, {first, last, end, allocator}. `N` vectors back to back from `first`: their
+// offsets (VectorsAt), and their whole 16 bytes as masks (Whole).
 // Whole vectors are masked: the allocator word holds no state, and its padding bytes are whatever the entry's memory
 // held when the memento was built (no record writes them), so they differ between entries even in an empty vector,
 // whose pointers X6 cannot see differ (the first in-game synctest, Windows desktop, 2026-12-03: a restore of frame 888
 // "differed" in Projectile::Detail::Actor +0x208 in all 16 projectiles: the allocator of an empty vector at +0x1FC,
 // the first of the array whose other six X6 found at +0x20C).
-template <std::size_t N> constexpr std::array<ByteRange, N> Vectors(std::uint32_t first) {
-	std::array<ByteRange, N> r{};
-	for (std::size_t i = 0; i < N; ++i) r[i] = {first + static_cast<std::uint32_t>(16 * i), first + 16 + static_cast<std::uint32_t>(16 * i)};
+constexpr std::uint32_t kVectorSize = 16;
+template <std::size_t N> constexpr std::array<HashedVector, N> VectorsAt(std::uint32_t first) {
+	std::array<HashedVector, N> r{};
+	for (std::size_t i = 0; i < N; ++i) r[i] = {first + kVectorSize * static_cast<std::uint32_t>(i)};
 	return r;
 }
-template <std::size_t... N> constexpr auto Join(const std::array<ByteRange, N>&... parts) {
-	std::array<ByteRange, (N + ...)> all{};
+template <std::size_t N> constexpr std::array<ByteRange, N> Whole(const std::array<HashedVector, N>& vectors) {
+	std::array<ByteRange, N> r{};
+	for (std::size_t i = 0; i < N; ++i) r[i] = {vectors[i].offset, vectors[i].offset + kVectorSize};
+	return r;
+}
+template <class T, std::size_t... N> constexpr auto Join(const std::array<T, N>&... parts) {
+	std::array<T, (N + ...)> all{};
 	std::size_t at = 0;
 	((std::copy(parts.begin(), parts.end(), all.begin() + static_cast<std::ptrdiff_t>(at)), at += N), ...);
 	return all;
@@ -63,9 +72,23 @@ constexpr std::array<ByteRange, 1> Range(std::uint32_t begin, std::uint32_t end)
 constexpr ByteRange kFighterPose[] = {HisRange(0x12C, 0x1A2C)};
 // The component table's six words (src/sfxt/Sfxt.hxx kFighterComponentTable) and two more own-buffer words (X6).
 constexpr ByteRange kFighterOwnBuffer[] = {{0x1BF8, 0x1C10}, {0x21C4, 0x21CC}};
-constexpr auto kFighterEntryOwned =
-	Join(Vectors<1>(0x1C94), Vectors<6>(0x1D2C), Vectors<1>(0x1EA0), Vectors<12>(0x1F34), Vectors<2>(0x1FF8), Vectors<1>(0x2030),
-	     Vectors<3>(0x204C), Vectors<1>(0x2564), Range(0x2770, 0x2774), Range(0x277C, 0x2780), Range(0x28D4, 0x28D8));
+// The vector at +0x1EA0: 0x50-byte elements (a box's four floats, then flags and indices, a kind word at +0x30, a word
+// equal everywhere at +0x34, then a 16-byte payload). The payload's meaning follows the kind: for kind 0 four more
+// floats, for kind 1 either floats or two heap words and the floats moved on by 8, varying between a frame's first play
+// and its replay (the desktop synctest, 2026-12-03: frames 898 and 927, +0x3C/+0x40 heap words that differ; frame 1125,
+// kind-1 elements with {-1.48, 0, 0, 1.0} first and {heap, heap, -1.48, 0} replayed). The payload is masked in every
+// element: a known gap for kind 0's second box, which only a typed reading by kind would hash.
+constexpr ByteRange kFighterBoxPointers[] = {{0x38, 0x48}};
+constexpr std::array<HashedVector, 1> kFighterBoxes = {{{0x1EA0, 0x50, kFighterBoxPointers}}};
+constexpr auto kFighterVectors = Join(VectorsAt<1>(0x1C94), VectorsAt<6>(0x1D2C), kFighterBoxes, VectorsAt<12>(0x1F34),
+                                      VectorsAt<2>(0x1FF8), VectorsAt<3>(0x204C), VectorsAt<1>(0x2564));
+// A vector of pointers each entry allocates anew (a record clones what they point at: the desktop synctest, 2026-12-03,
+// the first restore of frame 888: four words 0x50 apart in the heap, other ones after the restore's record, in every
+// fighter). Its elements are entry-owned like the triple; what they point at (a component sub-memento's own clones) is
+// not hashed: a known gap, the next layer down.
+constexpr auto kFighterPointerVectors = VectorsAt<1>(0x2030);
+constexpr auto kFighterEntryOwned = Join(Whole(kFighterVectors), Whole(kFighterPointerVectors), Range(0x2770, 0x2774),
+                                         Range(0x277C, 0x2780), Range(0x28D4, 0x28D8));
 constexpr ByteRange kFighterPerMachine[] = {
 	HisWord(0x128),  HisWord(0x1B00), HisWord(0x1B20), HisWord(0x1B40), HisWord(0x1BD4), HisWord(0x1BDC), HisWord(0x1BE0),
 	HisWord(0x1C0C), HisWord(0x1C84), HisWord(0x1C88), HisWord(0x1C8C), HisWord(0x1E98), HisWord(0x1FF0), HisWord(0x203C),
@@ -89,8 +112,9 @@ constexpr ByteRange kProjectilePerMachine[] = {
 	HisWord(0x204), HisWord(0x378), HisWord(0x4D0), HisWord(0x51C), HisWord(0x520), HisWord(0x56C),
 };
 constexpr ByteRange kProjectileOwnBuffer[] = {{0xE4, 0xEC}, {0x510, 0x514}};
-constexpr auto kProjectileEntryOwned = Join(Vectors<1>(0x174), Vectors<7>(0x1FC), Vectors<1>(0x380), Vectors<12>(0x414),
-                                            Vectors<2>(0x4D8));
+constexpr auto kProjectileVectors =
+	Join(VectorsAt<1>(0x174), VectorsAt<7>(0x1FC), VectorsAt<1>(0x380), VectorsAt<12>(0x414), VectorsAt<2>(0x4D8));
+constexpr auto kProjectileEntryOwned = Whole(kProjectileVectors);
 constexpr MaskGroup kProjectile[] = {
 	{MaskScope::Both, MaskWhen::Always, kProjectileOwnBuffer, kOwnBuffer},
 	{MaskScope::Both, MaskWhen::Always, kProjectileEntryOwned, kEntryOwned},
@@ -103,7 +127,8 @@ constexpr MaskGroup kProjectile[] = {
 // rows), and what X6 found.
 constexpr ByteRange kHisWordC[] = {HisWord(0xC)};
 constexpr ByteRange kTeamOwnBuffer[] = {{0xC, 0x10}};
-constexpr auto kTeamEntryOwned = Vectors<1>(0x64);
+constexpr auto kTeamVectors = VectorsAt<1>(0x64);
+constexpr auto kTeamEntryOwned = Whole(kTeamVectors);
 constexpr MaskGroup kTeam[] = {
 	{MaskScope::Both, MaskWhen::Always, kTeamOwnBuffer, kOwnBuffer},
 	{MaskScope::Both, MaskWhen::Always, kTeamEntryOwned, kEntryOwned},
@@ -116,9 +141,11 @@ constexpr MaskGroup kPostEffect[] = {
 	{MaskScope::PeersOnly, MaskWhen::Always, kHisWordC, kPerMachine}};
 
 // The coordinators, the blackout and the projectile manager: entry-owned words only (X6).
-constexpr auto kCharaCoordinatorEntryOwned = Vectors<2>(0x4);
+constexpr auto kCharaCoordinatorVectors = VectorsAt<2>(0x4);
+constexpr auto kCharaCoordinatorEntryOwned = Whole(kCharaCoordinatorVectors);
 constexpr MaskGroup kCharaCoordinator[] = {{MaskScope::Both, MaskWhen::Always, kCharaCoordinatorEntryOwned, kEntryOwned}};
-constexpr auto kProjectileCoordinatorEntryOwned = Vectors<1>(0x4);
+constexpr auto kProjectileCoordinatorVectors = VectorsAt<1>(0x4);
+constexpr auto kProjectileCoordinatorEntryOwned = Whole(kProjectileCoordinatorVectors);
 constexpr MaskGroup kProjectileCoordinator[] = {{MaskScope::Both, MaskWhen::Always, kProjectileCoordinatorEntryOwned, kEntryOwned}};
 constexpr ByteRange kBlackOutEntryOwned[] = {{0x10, 0x14}};
 constexpr MaskGroup kBlackOut[] = {{MaskScope::Both, MaskWhen::Always, kBlackOutEntryOwned, kEntryOwned}};
@@ -191,9 +218,9 @@ constexpr RegionMask kRegions[] = {{RegionKind::FighterTail, kTailGroups}, {Regi
 std::array<ClassMask, kMaskedClasses> ClassMasks(const BattleAddresses& a) {
 	const auto& o = a.objects;
 	return {{
-		{o.charaActor, "Chara::Detail::Actor", kFighter},
-		{o.projectileActor, "Projectile::Detail::Actor", kProjectile},
-		{o.teamActor, "Team::Detail::Actor", kTeam},
+		{o.charaActor, "Chara::Detail::Actor", kFighter, kFighterVectors, "Chara::Detail::Actor vectors"},
+		{o.projectileActor, "Projectile::Detail::Actor", kProjectile, kProjectileVectors, "Projectile::Detail::Actor vectors"},
+		{o.teamActor, "Team::Detail::Actor", kTeam, kTeamVectors, "Team::Detail::Actor vectors"},
 		{o.postEffectActor, "Vfx::PostEffectActor", kPostEffect},
 		{o.viewDirector, "View::Director", kCamera},
 		{o.aiActor, "AI::Detail::Actor", kAi},
@@ -201,8 +228,10 @@ std::array<ClassMask, kMaskedClasses> ClassMasks(const BattleAddresses& a) {
 		{o.projectileManager, "Projectile::Detail::Manager", kProjectileManager},
 		{o.vfxContainer, "Vfx::Impl::Container", kVfxContainer},
 		{a.input.detailDirector, "Input::Detail::Director", kInputRings},
-		{o.charaCoordinator, "Chara::Detail::Coordinator", kCharaCoordinator},
-		{o.projectileCoordinator, "Projectile::Detail::Coordinator", kProjectileCoordinator},
+		{o.charaCoordinator, "Chara::Detail::Coordinator", kCharaCoordinator, kCharaCoordinatorVectors,
+		 "Chara::Detail::Coordinator vectors"},
+		{o.projectileCoordinator, "Projectile::Detail::Coordinator", kProjectileCoordinator, kProjectileCoordinatorVectors,
+		 "Projectile::Detail::Coordinator vectors"},
 		{o.blackOutDirector, "BlackOut::Director", kBlackOut},
 		// Hashed whole in both scopes, as FRaccie's sum hashed them (X6 found no word of theirs that differs per entry).
 		{o.vfxActor, "Vfx::Impl::Actor", {}},
