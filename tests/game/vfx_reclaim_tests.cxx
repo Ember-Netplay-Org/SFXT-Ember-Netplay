@@ -2,7 +2,7 @@
 // and a restore forgets the deaths it undoes.
 #include <doctest/doctest.h>
 
-#include "game/VfxReclaim.hxx"
+#include "game/battle/VfxReclaim.hxx"
 
 using namespace sfxt::game;
 

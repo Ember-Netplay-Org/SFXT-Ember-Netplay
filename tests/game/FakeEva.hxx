@@ -6,7 +6,8 @@
 
 #include <doctest/doctest.h>
 
-#include "game/EffectState.hxx"
+#include "game/BattleAddresses.hxx"
+#include "game/battle/EffectState.hxx"
 
 #include <array>
 #include <cstddef>
@@ -17,6 +18,13 @@
 #include <vector>
 
 namespace sfxt::game::test {
+
+// The two builds' effect addresses as the game has them at its preferred base (BattleAddresses.inc).
+inline EffectBuild BuildAt(ExeBuild build, std::intptr_t imageDelta = 0) {
+	return EffectBuildFor(*BattleAddressesFor(build), reinterpret_cast<const void*>(kPreferredBase + static_cast<std::uintptr_t>(imageDelta)));
+}
+inline const EffectBuild kSteamEffectBuild = BuildAt(ExeBuild::Steam);
+inline const EffectBuild kCommunityEffectBuild = BuildAt(ExeBuild::Community);
 
 // The manager's pools, in its order (eva::kPoolSpecs).
 enum class Pool : std::size_t { Effects, Nodes, Elements };

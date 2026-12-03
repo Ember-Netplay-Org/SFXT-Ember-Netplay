@@ -54,9 +54,9 @@ std::byte* CopyLiveSlots(GameMemory memory, const eva::PoolSpec& spec, GameAddre
 
 } // namespace
 
-std::variant<EffectState, OpenError> EffectState::Open(GameMemory memory, const EffectBuild& rebased) {
-	const GameAddress manager = rebased.evaManager;
-	if (memory.Load<GameAddress>(manager + eva::kVftable) != rebased.evaManagerVftable) return OpenError::WrongVftable;
+std::variant<EffectState, OpenError> EffectState::Open(GameMemory memory, const EffectBuild& build) {
+	const GameAddress manager = build.evaManager;
+	if (memory.Load<GameAddress>(manager + eva::kVftable) != build.evaManagerVftable) return OpenError::WrongVftable;
 	Headers headers{};
 	for (std::size_t i = 0; i < eva::kPoolCount; ++i) {
 		const eva::PoolSpec spec = eva::kPoolSpecs[i];

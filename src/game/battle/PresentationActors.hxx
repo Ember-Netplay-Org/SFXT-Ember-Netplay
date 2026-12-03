@@ -12,7 +12,8 @@
 //   - DecorFx::Detail::Actor: the stage's Eva effects. Their state is in the restored pools, so a re-simulated frame
 //     must tick them like any other effect, or every rollback would rewind them and they would stand still.
 // The class is told by the object's vftable from the build table (EffectBuild), one compare per update: no RTTI strings.
-// The game's native replay sets no flag presentation code reads (design 8.h), so "re-simulated" is the frame driver's.
+// The game's native replay sets no flag presentation code reads (design 8.h), so "re-simulated" is the frame driver's
+// (SimFrame::Replaying); BattleEffects detours the shared update and asks RoleOf.
 namespace sfxt::game {
 
 enum class ResimRole {
@@ -20,18 +21,8 @@ enum class ResimRole {
 	LiveFramesOnly  // pure presentation with no rollback state: skipped while a frame is re-simulated
 };
 
-constexpr ResimRole RoleOf(GameAddress vftable, const EffectBuild& rebased) {
-	return vftable == rebased.decorActorVftable ? ResimRole::LiveFramesOnly : ResimRole::Simulate;
+constexpr ResimRole RoleOf(GameAddress vftable, const EffectBuild& build) {
+	return vftable == build.decorActorVftable ? ResimRole::LiveFramesOnly : ResimRole::Simulate;
 }
-
-#if defined(_WIN32) && defined(_M_IX86)
-using ActorUpdate = int(__thiscall*)(void* actor, float dt);
-// Gives the shim the rebased build and the game's XG::SFTK::Actor::vf1 (not null), before the detour is installed.
-void BindPresentationHooks(const EffectBuild& rebased, ActorUpdate update);
-// Set by the frame driver around every re-simulated update (and cleared after it).
-void SetResimulating(bool resimulating);
-// XG::SFTK::Actor::vf1's replacement (a detour: the function is shared by every actor class, not a vftable slot).
-int __fastcall ActorUpdateShim(void* actor, void* edx, float dt);
-#endif
 
 } // namespace sfxt::game

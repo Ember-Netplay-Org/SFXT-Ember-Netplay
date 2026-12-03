@@ -2,9 +2,11 @@
 // effect actors (DecorFx) and every other actor simulate.
 #include <doctest/doctest.h>
 
-#include "game/PresentationActors.hxx"
+#include "FakeEva.hxx"
+#include "game/battle/PresentationActors.hxx"
 
 using namespace sfxt::game;
+using namespace sfxt::game::test;
 
 namespace {
 // DecorFx::Detail::Actor's vftables (design 8.g): they must simulate.
@@ -26,7 +28,7 @@ TEST_CASE("stage effect actors and everything else simulate") {
 }
 
 TEST_CASE("a relocated image moves the table with it") {
-	const EffectBuild moved = kSteamEffectBuild.Rebased(0x10000);
+	const EffectBuild moved = BuildAt(ExeBuild::Steam, 0x10000);
 	CHECK(RoleOf(0xE38C64 + 0x10000, moved) == ResimRole::LiveFramesOnly);
 	CHECK(RoleOf(0xE38C64, moved) == ResimRole::Simulate);
 }

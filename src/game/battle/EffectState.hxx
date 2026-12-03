@@ -104,7 +104,7 @@ struct EffectStateStats {
 class EffectState {
 public:
 	// Checks the manager (vftable, counts, each pool's layout and free stack), then reserves the whole ring.
-	static std::variant<EffectState, OpenError> Open(GameMemory memory, const EffectBuild& rebased);
+	static std::variant<EffectState, OpenError> Open(GameMemory memory, const EffectBuild& build);
 
 	SaveResult Save(std::uint32_t frame);
 	RestoreResult Restore(std::uint32_t frame);

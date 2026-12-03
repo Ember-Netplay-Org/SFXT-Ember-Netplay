@@ -20,7 +20,7 @@
 //
 // Frames are the saved states' numbers: the update that runs from the state saved for frame F is "the update of F", and
 // a death noted in it was alive in that state. VfxReclaim is the policy alone (no game memory), so the tests drive it
-// directly; the two shims below are what the follow-up writes into the two vftable slots (design 9.4).
+// directly; BattleEffects writes the two vftable slots that ask it (design 9.4).
 namespace sfxt::game {
 
 using VfxObject = std::uintptr_t; // a Vfx::Impl::Actor's address
@@ -58,15 +58,5 @@ private:
 	std::uint32_t overflows_ = 0;
 };
 
-#if defined(_WIN32) && defined(_M_IX86)
-using ContainerReclaim = int(__thiscall*)(void* container);
-using VfxAliveGetter = int(__thiscall*)(void* actor);
-// Gives the shims the policy and the game's two originals (none null), before the slots are written.
-void BindVfxReclaimHooks(VfxReclaim& policy, ContainerReclaim reclaim, VfxAliveGetter alive);
-// Container::vf14's replacement (container vftable slot 14): the game's reclaim, with the getter answering for the policy.
-int __fastcall ReclaimShim(void* container, void* edx);
-// Vfx::Impl::Actor::vf15's replacement (actor vftable slot 15): the game's own answer outside a reclaim.
-int __fastcall AliveShim(void* actor, void* edx);
-#endif
 
 } // namespace sfxt::game
