@@ -104,6 +104,16 @@ const std::array<int, ember::MaxFighters>& RosterOrder()
 	return order;
 }
 
+// The team as Ember's screens show it (TEAM_SEAT.md in the library): the point, then the partner, each in the costume and
+// colour the pick carries. A partner the pick does not name (no fighter of the roster, or the point again: a room
+// that has the point alone shares the Ultra as -1) is none.
+ember::Lineup ShownTeam(const Pick& pick)
+{
+	const picks::SfxtTeam team = picks::FromPick(pick);
+	const bool named = roster::FighterAt(team.partner.id) && team.partner.id != team.point.id;
+	return {{{team.point.id, team.point.costume, team.point.colour}, {named ? team.partner.id : -1, team.partner.costume, team.partner.colour}}, 2};
+}
+
 ember::GameCatalog MakeCatalog()
 {
 	return {roster::FighterCount(), roster::kMaxCostumes, roster::kColours,
@@ -112,7 +122,7 @@ ember::GameCatalog MakeCatalog()
 		{roster::FighterIdOf("RYU"), roster::FighterIdOf("KAZ"), roster::FighterIdOf("CNL"), roster::FighterIdOf("NIN")},
 		static_cast<int>(kRandomStage), &FighterLocked, &AvailablePick, &NormalizePick, &ResolveStage, &FighterName, &CostumeCount, RosterOrder().data(),
 		kRoundCounts, static_cast<int>(std::size(kRoundCounts)), kRoundTimes, static_cast<int>(std::size(kRoundTimes)),
-		false, false, false};
+		false, false, false, &ShownTeam};
 }
 
 } // namespace

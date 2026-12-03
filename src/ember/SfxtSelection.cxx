@@ -49,7 +49,8 @@ const char* UltraLabel(int ultra)
 	return ember::FighterNameOr(ultra, "?");
 }
 
-// A table's brief caption names the partner whole too ("Ryu & Ken · Costume 1"): a code would read as a typo.
+// A narrow place names the partner whole too: a code would read as a typo. (A seat names the whole team itself, "Ryu &
+// Ken · Costume 1", from the catalog's lineup, SfxtCatalog.cxx ShownTeam.)
 const char* ShortUltraLabel(int ultra)
 {
 	return UltraLabel(ultra);
