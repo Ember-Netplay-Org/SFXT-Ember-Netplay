@@ -240,6 +240,10 @@ void MainMenuTakesInput() {
 	Log("menu: the main menu takes input, %.1f s after the start (dialogs since the last main menu: %s)", SecondsSinceStart(), seen.c_str());
 }
 
+// The exe's build as game/BattleAddresses detects it: read before the sidecar's transaction commits (System::Update,
+// which detection reads, is one of its detours).
+game::DetectResult g_exe = game::DetectError::UnknownBuild;
+
 void AttachFastBoot(const OnlineBuild* online) {
 	g_fastBoot = fastboot::Enabled(getenv("SFXT_FAST_BOOT"));
 	Log("fastboot: %s", g_fastBoot ? "on" : "off");
@@ -273,6 +277,7 @@ bool FastBootAtTitle() {
 }
 
 void AttachMenuHooks() {
+	g_exe = game::Detect(game::MainImage());
 	g_padLog = getenv("SFXT_PAD_LOG") != nullptr;
 	g_padUpdate = reinterpret_cast<PadUpdateFn>(Rebase(g_build->padUpdate));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_padUpdate), reinterpret_cast<PVOID>(PadUpdateHook));
@@ -288,10 +293,9 @@ void AttachMenuHooks() {
 
 void InstallGameMenuHooks() {
 	game::SetGameLog([](const char* line) { Log("%s", line); });
-	const game::DetectResult build = game::Detect(game::MainImage());
-	const auto* exe = std::get_if<game::ExeBuild>(&build);
+	const auto* exe = std::get_if<game::ExeBuild>(&g_exe);
 	if (!exe) {
-		Log("menu: no game menu hooks: %s", game::Describe(std::get<game::DetectError>(build)));
+		Log("menu: no game menu hooks: %s", game::Describe(std::get<game::DetectError>(g_exe)));
 		return;
 	}
 	static game::HookSet hooks;

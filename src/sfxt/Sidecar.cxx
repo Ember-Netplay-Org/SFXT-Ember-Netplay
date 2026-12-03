@@ -375,7 +375,9 @@ void CheckMotionTracks(const BYTE* live, const BYTE* saved, DWORD id) {
 	static std::set<std::pair<const BYTE*, size_t>> told; // per motion block and track, for the process
 	net::TrackChanges(saved, live, [&](size_t slot, net::TrackWords was, net::TrackWords now) {
 		if (!told.insert({live, slot}).second) return;
-		const char* code = game::LaunchedFighterCode(fighter);
+		const game::BattleLaunch* launch = game::LaunchedBattle();
+		const char* code = !launch || fighter < 0 || fighter > 3 ? "" : fighter % 2 ? launch->teams[fighter / 2].partner.code.data()
+		                                                                           : launch->teams[fighter / 2].point.code.data();
 		// saved -> live: what the save held, what is there now (and the restore is about to overwrite)
 		Log("lab: tracks: fighter %d slot %zu changed %08x -> %08x (chara %s; control %08x -> %08x; restore of frame %lu, motion %p)",
 		    fighter, slot, was.object, now.object, *code ? code : "?", was.control, now.control, id, live);
@@ -1541,12 +1543,20 @@ int GgpoFrame(void* systemPtr) {
 // punches, 0x40/0x80/0x800 kicks; 0x100/0x200 are mashed too. Seeded per process.
 // Lab: the macro each bot slot started last, and when (BotPads call count).
 int g_botMacro[2], g_botMacroAt[2], g_botCalls[2];
+std::minstd_rand g_botRngs[2] = {std::minstd_rand(GetCurrentProcessId() ^ GetTickCount()), std::minstd_rand(GetTickCount() * 31)};
+std::deque<DWORD> g_botQueues[2];
+
+// A launched battle without netplay plays its bots from its seed: two copies of one room match play the same battle.
+void SeedBots(uint32_t seed) {
+	for (int slot = 0; slot < 2; ++slot) {
+		g_botRngs[slot].seed(seed + slot + 1);
+		g_botQueues[slot].clear();
+	}
+}
 
 DWORD BotPads(int slot = 0) {
-	static std::minstd_rand rngs[2] = {std::minstd_rand(GetCurrentProcessId() ^ GetTickCount()), std::minstd_rand(GetTickCount() * 31)};
-	static std::deque<DWORD> queues[2];
-	std::minstd_rand& rng = rngs[slot];
-	std::deque<DWORD>& queue = queues[slot];
+	std::minstd_rand& rng = g_botRngs[slot];
+	std::deque<DWORD>& queue = g_botQueues[slot];
 	if (queue.empty()) {
 		const DWORD f = rng() % 2 ? 0x8 : 0x4, b = f ^ 0xC, d = 0x2;
 		const DWORD p = std::array<DWORD, 3>{0x10, 0x20, 0x400}[rng() % 3], k = std::array<DWORD, 3>{0x40, 0x80, 0x800}[rng() % 3];
@@ -2327,6 +2337,7 @@ int Update(void* systemPtr) {
 		// SFXT_BOT with a launched battle and no netplay (SFXT_LOCAL_MATCH, the developer launch): the bot on both pads too.
 		static const bool soundBots = g_soundLog && !strcmp(getenv("SFXT_SOUND_LOG"), "baseline");
 		static const bool launchBots = getenv("SFXT_BOT") != nullptr;
+		if (launchBots && game::TakeLaunchedBattle()) SeedBots(game::LaunchedBattle()->seed);
 		if (soundBots || (launchBots && game::EmberBattleOn())) {
 			System offline(systemPtr);
 			const bool running = RoundRunning(offline);

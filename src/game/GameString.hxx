@@ -11,12 +11,20 @@
 
 namespace sfxt::game {
 
-// One the game reads: a name of at most 15 characters, inline. Passed by pointer, or by value (the callee's destructor
-// frees nothing for an inline one).
+// One the game reads. Up to 15 characters inline; a longer one points at `text`'s characters, which must outlive it
+// (string literals), and such a one may only be passed by pointer (a callee that takes it by value frees its buffer).
 struct GameString {
 	char chars[16] = {};
 	std::size_t size = 0, capacity = 15, unused = 0;
-	explicit GameString(std::string_view text) : size(text.size() < 16 ? text.size() : 15) { std::memcpy(chars, text.data(), size); }
+	explicit GameString(std::string_view text) : size(text.size()) {
+		if (size < 16) {
+			std::memcpy(chars, text.data(), size);
+			return;
+		}
+		const char* outside = text.data();
+		std::memcpy(chars, &outside, sizeof outside);
+		capacity = size;
+	}
 };
 static_assert(sizeof(GameString) == 28, "the game's std::string");
 

@@ -107,8 +107,7 @@ bool LaunchArmed();
 // True once per launched battle, on the first call after VersusEvent::Started took the launch (the sidecar's per-battle
 // reset and its developer pair's session).
 bool TakeLaunchedBattle();
-// The code of the running (or last) launched battle's fighter n (0..3: side 1 point, partner, side 2 point, partner),
-// "" without one (the lab's names for its fighters).
-const char* LaunchedFighterCode(int fighter);
+// The launch the running (or last) launched battle was built from; null before one.
+const BattleLaunch* LaunchedBattle();
 
 } // namespace sfxt::game

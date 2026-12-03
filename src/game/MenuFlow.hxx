@@ -74,11 +74,7 @@ struct MenuCall {
 	int value;
 	int transit;
 };
-// The calls of one entry step, made on the pad update `frame` frames after the entry was asked for.
-struct EnterStep {
-	int frame;
-	std::array<MenuCall, 2> calls;
-};
+using EnterCalls = std::array<MenuCall, 2>;
 
 // The Versus battle's result as its progress counts it: each side's rounds won, and the winner (-1: a draw, or not
 // known). `known` false when the progress could not be read.
@@ -91,9 +87,10 @@ struct BattleOutcome {
 // The pure state machine behind the hooks, testable without the game. Every call is one event.
 class MenuFlowMachine {
 public:
-	// The entry's steps, the Versus window's confirm as the main menu makes it, then how long the main menu may stay up
-	// after the last step before the entry counts as failed.
-	static constexpr std::array<EnterStep, 1> kEnterSteps{{EnterStep{0, {{{8, -1, -1}, {3, 14, 2}}}}}};
+	// The entry: the Versus window's confirm, made from the main menu's top window on the first pad update after the
+	// entry was asked for (no Versus window needed: the runs of 2026-12-03); then how long the main menu may stay up
+	// before the entry counts as failed.
+	static constexpr EnterCalls kEnterCalls{{{8, -1, -1}, {3, 14, 2}}};
 	static constexpr int kEnterTimeoutFrames = 600;
 
 	Screen Now() const { return screen_; }
@@ -105,11 +102,11 @@ public:
 	// True when this made the main menu the one in front (the first ready step since it was built).
 	bool MainMenuTakesInput();
 
-	// The main menu is to enter Versus: the steps go out on the next pad updates. `listener`: the SceneMgr has one.
+	// The main menu is to enter Versus: the calls go out on the next pad update. `listener`: the SceneMgr has one.
 	std::optional<EnterRefusal> RequestEnterVersus(bool listener);
-	// One pad update: the entry step due now, if any. Counts the entry's frames and gives it up after its timeout
-	// (EnterFailed then says so once).
-	const EnterStep* PadFrame();
+	// One pad update: the entry's calls when they are due now. Counts the entry's frames and gives it up after its
+	// timeout (TakeEnterFailed then says so once).
+	const EnterCalls* PadFrame();
 	// True once after an entry was given up (the main menu stayed up past the timeout).
 	bool TakeEnterFailed();
 
@@ -125,7 +122,6 @@ public:
 private:
 	Screen screen_ = Screen::Elsewhere;
 	int enterFrame_ = 0;
-	std::size_t nextStep_ = 0;
 	bool menuLeft_ = false; // the main menu's SceneMgr went during the entry: Versus is on its way
 	bool enterFailed_ = false;
 	std::optional<LeaveReason> pendingLeave_;
@@ -166,7 +162,7 @@ std::optional<LeaveReason> LastLeave();
 void LaunchedBattleStarting();
 
 // The pad manager has updated its four menu pad entries (game/MenuPadHold.hxx layout), before any menu reads them:
-// the entry's steps go out here, and Start leaves an Ember battle's entries.
+// the entry's calls go out here, and Start leaves an Ember battle's entries.
 void MenuPadsUpdated(std::uint32_t* entries);
 
 } // namespace sfxt::game

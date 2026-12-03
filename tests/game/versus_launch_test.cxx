@@ -85,6 +85,7 @@ void AddPlayer(std::vector<std::uint8_t>& players, std::uint8_t junk, int type, 
 	std::memset(record.data() + 1, junk, 15);
 	Put<std::uint32_t>(record.data(), 0x14, 15);  // the name's capacity (size 0 at +0x10)
 	Put<std::uint32_t>(record.data(), 0x18, junk * 0x01010101u);
+	Put<std::uint32_t>(record.data(), 0x5C, junk * 0x01010101u);
 	Put<int>(record.data(), 0x1C, type);
 	Put<int>(record.data(), 0x20, device);
 	Put<int>(record.data(), 0x24, cpu);
@@ -153,8 +154,11 @@ FakeSetting BuildOn(const Machine& m, bool launched) {
 	s.teams.assign(2 * setting::kTeamRecord, 0);
 	for (std::size_t side = 0; side < 2; ++side) {
 		std::uint8_t* record = s.teams.data() + side * setting::kTeamRecord;
+		std::memset(record + 1, m.junk, 15); // an empty name, its unused bytes the stack's
+		Put<std::uint32_t>(record, 0x14, 15);
 		Put<std::uint32_t>(record, 0x18, m.junk * 0x01010101u);
 		std::memset(record + 0x34, m.junk ? 3 : 0, 0x4C);
+		Put<std::uint32_t>(record, 0x2F0, m.junk * 0x01010101u);
 		Put<std::uint32_t>(record, 0x300, m.junk * 0x01010101u);
 	}
 	CreatePlayers(s.players, launched ? kLaunchDeviceSlots : m.devices, teamMode, kCpu[m.cpuIndex], m.junk);
@@ -219,7 +223,7 @@ void RefusesWhatTheGameDoesNotTake() {
 	CHECK(ArmLaunch(Launch()) == LaunchRefusal::NotInstalled);
 	CHECK(!LaunchArmed());
 	CHECK(!TakeLaunchedBattle());
-	CHECK_EQ(std::string(LaunchedFighterCode(0)), std::string());
+	CHECK(!LaunchedBattle());
 }
 
 void WritesEveryForcedField() {
@@ -240,8 +244,10 @@ void WritesEveryForcedField() {
 	CHECK(!std::memcmp(d + setting::kScreenDefaults, defaults.data(), defaults.size()));
 	for (std::size_t side = 0; side < 2; ++side) {
 		const std::uint8_t* record = s.teams.data() + side * setting::kTeamRecord;
+		for (std::size_t i = 0; i < 16; ++i) CHECK_EQ(record[i], std::uint8_t{0});
 		CHECK_EQ(Get<std::uint32_t>(record, 0x18), 0u);
 		for (std::size_t i = 0x34; i < 0x80; ++i) CHECK_EQ(record[i], std::uint8_t{0});
+		CHECK_EQ(Get<std::uint32_t>(record, 0x2F0), 0u);
 		CHECK_EQ(Get<std::uint32_t>(record, 0x300), 0u);
 	}
 	CHECK_EQ(PlayerRecords(d), kLaunchPlayers);
@@ -249,6 +255,7 @@ void WritesEveryForcedField() {
 		const std::uint8_t* player = s.players.data() + static_cast<std::size_t>(index) * setting::kPlayerRecord;
 		for (std::size_t i = 0; i < 16; ++i) CHECK_EQ(player[i], std::uint8_t{0});
 		CHECK_EQ(Get<std::uint32_t>(player, 0x18), 0u);
+		CHECK_EQ(Get<std::uint32_t>(player, 0x5C), 0u);
 		CHECK_EQ(Get<int>(player, 0x1C), 0);
 		CHECK_EQ(Get<int>(player, 0x20), index);
 		CHECK_EQ(Get<int>(player, 0x24), -1);

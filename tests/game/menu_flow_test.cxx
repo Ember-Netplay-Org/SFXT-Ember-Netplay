@@ -2,10 +2,12 @@
 // out after its result and on request (twice, and while it loads), and Start's mask on the menu pads.
 
 #include "game/MenuFlow.hxx"
+#include "game/GameString.hxx"
 
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <string>
 
 #include "test_support.hxx"
 
@@ -21,9 +23,9 @@ MenuFlowMachine AtMainMenu() {
 	return m;
 }
 
-// Pad frames until every entry step is out.
+// The pad update that makes the entry's calls.
 void SendSteps(MenuFlowMachine& m) {
-	for (int frame = 0; frame <= MenuFlowMachine::kEnterSteps.back().frame; ++frame) m.PadFrame();
+	CHECK(m.PadFrame());
 }
 
 // The steps go out, the main menu goes, and the launched battle starts and ticks.
@@ -66,19 +68,20 @@ void EnteringIsRefusedWithAReason() {
 	CHECK(!m.EmberBattle());
 }
 
-void TheStepsGoOutOnTheirFrames() {
+void TheCallsGoOutOnTheFirstPadUpdate() {
 	MenuFlowMachine m = AtMainMenu();
 	CHECK(!m.PadFrame()); // nothing asked
 	CHECK(!m.RequestEnterVersus(true));
 	int frame = 0, steps = 0;
 	for (; frame < 200; ++frame)
-		if (const EnterStep* step = m.PadFrame()) {
-			CHECK_EQ(step->frame, frame);
+		if (m.PadFrame()) {
+			CHECK_EQ(frame, 0);
 			++steps;
 		}
-	CHECK_EQ(steps, static_cast<int>(MenuFlowMachine::kEnterSteps.size()));
-	// The last step is the Versus window's confirm: kind 3, window 14, transit 2 ("Versus").
-	const MenuCall& last = MenuFlowMachine::kEnterSteps.back().calls.back();
+	CHECK_EQ(steps, 1);
+	// The Versus window's confirm: kind 8 (close), then kind 3, window 14, transit 2 ("Versus").
+	CHECK_EQ(MenuFlowMachine::kEnterCalls.front().kind, 8);
+	const MenuCall& last = MenuFlowMachine::kEnterCalls.back();
 	CHECK_EQ(last.kind, 3);
 	CHECK_EQ(last.value, 14);
 	CHECK_EQ(last.transit, 2);
@@ -87,7 +90,7 @@ void TheStepsGoOutOnTheirFrames() {
 void AnEntryTheMainMenuNeverLeavesFails() {
 	MenuFlowMachine m = AtMainMenu();
 	CHECK(!m.RequestEnterVersus(true));
-	for (int frame = 0; frame < MenuFlowMachine::kEnterSteps.back().frame + MenuFlowMachine::kEnterTimeoutFrames + 2; ++frame) m.PadFrame();
+	for (int frame = 0; frame < MenuFlowMachine::kEnterTimeoutFrames + 2; ++frame) m.PadFrame();
 	CHECK(m.Now() == Screen::MainMenu);
 	CHECK(m.TakeEnterFailed());
 	CHECK(!m.TakeEnterFailed());
@@ -160,6 +163,14 @@ void AMainMenuEndsWhateverWasUnderWay() {
 	CHECK(m.Now() == Screen::BattleRunning);
 }
 
+// The redirects hand the game's row lookup names of any length: "VersusStageSelect" (17) is the select skip's.
+void GameStringsKeepLongNames() {
+	for (const char* name : {"Next", "Transit", "VersusStageSelect", "ExactlySixteen16"}) {
+		const GameString s(name);
+		CHECK_EQ(std::string(ViewOf(reinterpret_cast<const std::uint8_t*>(&s))), std::string(name));
+	}
+}
+
 void NothingMovesWithoutTheHooks() {
 	CHECK(EnterVersus() == EnterRefusal::NotInstalled);
 	CHECK(RequestLeaveBattle(LeaveReason::Developer) == LeaveAnswer::NoBattle);
@@ -177,13 +188,14 @@ void NothingMovesWithoutTheHooks() {
 int main() {
 	TheMainMenuIsInFrontOnceItsNoticesAreDone();
 	EnteringIsRefusedWithAReason();
-	TheStepsGoOutOnTheirFrames();
+	TheCallsGoOutOnTheFirstPadUpdate();
 	AnEntryTheMainMenuNeverLeavesFails();
 	AFinishedBattleLeavesWithItsResult();
 	LeaveRequestedTwiceKeepsTheFirstReason();
 	LeaveDuringLoadingWaitsForTheFirstTick();
 	APauseItemChosenIsALeave();
 	AMainMenuEndsWhateverWasUnderWay();
+	GameStringsKeepLongNames();
 	NothingMovesWithoutTheHooks();
 	std::puts("menu_flow_test: ok");
 	return 0;

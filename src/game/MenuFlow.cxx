@@ -89,23 +89,17 @@ std::optional<EnterRefusal> MenuFlowMachine::RequestEnterVersus(bool listener) {
 	if (!listener) return EnterRefusal::NoMenuListener;
 	screen_ = Screen::EnteringVersus;
 	enterFrame_ = 0;
-	nextStep_ = 0;
 	menuLeft_ = false;
 	return std::nullopt;
 }
 
-const EnterStep* MenuFlowMachine::PadFrame() {
+const EnterCalls* MenuFlowMachine::PadFrame() {
 	if (screen_ != Screen::EnteringVersus) return nullptr;
 	const int frame = enterFrame_++;
-	if (nextStep_ < kEnterSteps.size()) {
-		const EnterStep& step = kEnterSteps[nextStep_];
-		if (frame < step.frame) return nullptr;
-		++nextStep_;
-		return &step;
-	}
-	// The steps are out; the main menu's SceneMgr goes once Versus starts (MainMenuGone leaves this state as it is: the
+	if (frame == 0) return &kEnterCalls;
+	// The calls are out; the main menu's SceneMgr goes once Versus starts (MainMenuGone leaves this state as it is: the
 	// battle's own start moves it on). Still at the main menu this long after: the entry failed.
-	if (!menuLeft_ && frame - kEnterSteps.back().frame > kEnterTimeoutFrames) {
+	if (!menuLeft_ && frame > kEnterTimeoutFrames) {
 		screen_ = Screen::MainMenu;
 		enterFailed_ = true;
 	}
@@ -236,7 +230,8 @@ BattleOutcome ReadOutcome(void* battle) {
 				outcome.roundsWon[side] = *reinterpret_cast<const int*>(teams[0] + side * kTeamRecord + kTeamRoundsWon);
 			if (outcome.roundsWon[0] != outcome.roundsWon[1]) outcome.winnerSide = outcome.roundsWon[0] > outcome.roundsWon[1] ? 0 : 1;
 		}
-		GameLog("menu: battle %s, progress %s: %s, rounds won %d-%d", ClassOf(battle), ClassOf(progress[0]),
+		// The progress has no vftable (the battle's own data): only the battle is named.
+		GameLog("menu: battle %s, progress %p: %s, rounds won %d-%d", ClassOf(battle), progress[0],
 			outcome.known ? "read" : "no two team records", outcome.roundsWon[0], outcome.roundsWon[1]);
 	}
 	Release(progress[1]);
@@ -437,15 +432,15 @@ void MenuPadsUpdated(std::uint32_t* entries) {
 	if (!Committed(f)) return;
 	std::unique_lock<std::mutex> hold(f.lock);
 	const bool entering = f.machine.Now() == Screen::EnteringVersus;
-	const EnterStep* step = f.machine.PadFrame();
+	const EnterCalls* calls = f.machine.PadFrame();
 	const bool listener = f.sceneMgr && Word(f.sceneMgr, kSceneMgrListener);
 	const bool ember = f.machine.EmberBattle();
 	if (entering && f.machine.Now() == Screen::MainMenu) GameLog("menu: Versus did not start: the main menu is still up");
 	// OnMenu may end the main menu's SceneMgr on the spot (its detour takes the lock): called without it.
 	hold.unlock();
-	if (step && listener)
-		for (const MenuCall& call : step->calls) CallOnMenu(f, call);
-	else if (step) GameLog("menu: the main menu has no mode listener at its Versus step");
+	if (calls && listener)
+		for (const MenuCall& call : *calls) CallOnMenu(f, call);
+	else if (calls) GameLog("menu: the main menu has no mode listener when Versus is entered");
 	// Start pauses Versus on this machine alone: in a netplay battle the other kept playing and the two never matched
 	// again (a frozen checksum in a player's log). Held, pressed and repeat.
 	if (!ember) return;

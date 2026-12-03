@@ -11,8 +11,12 @@
 //   +0x0C round time, frames       Versus options +0x38                            launch.roundSeconds * 60     the room's rule (30/60/99 s)
 //   +0x18 two humans per side      Versus options +0x40 (team mode)                0                            1v1 of two-fighter teams
 //   +0x70 fighters' seed base      UI EmRandom seeded by the clock (Setting ctor)  launch.seed                  the room's seed
+//   +0x74 side records +0x00..0F   an empty name's unused inline bytes             0                            stack bytes differ per machine
+//                                                                                                               (two copies' second match, 2026-12-03)
 //   +0x74 side records +0x18       heap, never written                             0                            heap bytes differ per machine
 //   +0x74 side records +0x34..7F   ModeEvent's carry-over (Rematch, Change Chara)  0                            every launch is a fresh VersusMode's first battle
+//   +0x74 side records +0x2F0      the word before its second vector, never        0                            (the F9 pair's dumps, 2026-12-03)
+//                                  written
 //   +0x74 side records +0x300      heap, never written                             0                            heap bytes differ per machine
 //   +0x84 player records: count    device-per-slot list + team mode option         2: the list reads            one player per side
 //                                                                                  kLaunchDeviceSlots and the
@@ -22,7 +26,8 @@
 //   +0x84 players +0x20 device     the device-per-slot list                        the player's index           the same on both machines
 //   +0x84 players +0x24 CPU level  Versus options +0x3C for a CPU player           -1, a human's                every player is human
 //   +0x84 players +0x00..+0x0F,    the name string's unused inline bytes and its   0                            stack bytes differ per machine
-//          +0x18                   last word (create-request's stack record)
+//          +0x18, +0x5C            last word, the record's last word               (two copies' dumps, 2026-12-03:
+//                                  (create-request's stack record)                  +0x5C 0x0F on one, 0 on the other)
 //   +0x94 charas +0x18 voice       the game's select: local sound option           0                            local option
 //   +0x94 charas +0x50..+0x59 gems the game's select: local gem set                five 0xFFFF words            gems off
 //   +0x94 charas +0x5A, +0x68      chara info ctor leaves them (stack bytes)       0                            stack bytes differ per machine
@@ -79,6 +84,12 @@ template <class F> void Each(std::uint8_t* data, std::size_t vector, std::size_t
 	for (std::uint8_t* e = begin; e && e + size <= end; e += size) f(e, index++);
 }
 
+// A side or player record starts with its name, an MSVC std::string (size +0x10, capacity +0x14): an empty inline one
+// keeps whatever bytes the stack record it was copied from held.
+void ClearEmptyName(std::uint8_t* record) {
+	if (At<std::uint32_t>(record, 0x10) == 0 && At<std::uint32_t>(record, 0x14) < 16) std::memset(record, 0, 16);
+}
+
 } // namespace
 
 std::optional<LaunchRefusal> CheckLaunch(const BattleLaunch& launch) {
@@ -105,8 +116,10 @@ void ForceSetting(std::uint8_t* data, const BattleLaunch& launch, std::span<cons
 	At<int>(data, 0xC4) = 0;
 	std::memcpy(data + kScreenDefaults, defaults.data(), defaults.size());
 	Each(data, kTeams, kTeamRecord, [](std::uint8_t* side, int) {
+		ClearEmptyName(side);
 		At<std::uint32_t>(side, 0x18) = 0;
 		std::memset(side + 0x34, 0, 0x80 - 0x34);
+		At<std::uint32_t>(side, 0x2F0) = 0;
 		At<std::uint32_t>(side, 0x300) = 0;
 	});
 	Each(data, kCharas, kCharaRecord, [](std::uint8_t* chara, int) {
@@ -116,10 +129,9 @@ void ForceSetting(std::uint8_t* data, const BattleLaunch& launch, std::span<cons
 		At<std::uint32_t>(chara, 0x68) = 0;
 	});
 	Each(data, kPlayers, kPlayerRecord, [](std::uint8_t* player, int index) {
-		// The name: an MSVC std::string (size +0x10, capacity +0x14, then a word nobody writes); an empty inline one keeps
-		// create-request's stack bytes.
-		if (At<std::uint32_t>(player, 0x10) == 0 && At<std::uint32_t>(player, 0x14) < 16) std::memset(player, 0, 16);
+		ClearEmptyName(player);
 		At<std::uint32_t>(player, 0x18) = 0;
+		At<std::uint32_t>(player, 0x5C) = 0;
 		At<int>(player, 0x1C) = 0;
 		At<int>(player, 0x20) = index;
 		At<int>(player, 0x24) = -1;
@@ -460,9 +472,8 @@ bool TakeLaunchedBattle() {
 	return started;
 }
 
-const char* LaunchedFighterCode(int fighter) {
-	if (!s_launcher.battle || fighter < 0 || fighter >= 4) return "";
-	return FighterCode(*s_launcher.battle, fighter).data();
+const BattleLaunch* LaunchedBattle() {
+	return s_launcher.battle ? &*s_launcher.battle : nullptr;
 }
 
 } // namespace sfxt::game
