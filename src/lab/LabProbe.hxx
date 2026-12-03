@@ -1,0 +1,61 @@
+#pragma once
+
+// lab/LabProbe: the lab's view of every save and load the synctest makes (docs/design/EMBER_ROLLBACK_CORE.md sections
+// 2.2 "X1 in the first in-game synctest", 4.10 and 7). It is the BattleGame the SyncTester drives: each call goes to
+// GameBattle unchanged, and the probe measures around the two it watches:
+//   - the whole save and the whole load, timed (LabClock), beside GameBattle's per-step times;
+//   - with X1 on, the frame key's lines (the state-graft engineer's list): per save `x1: save F key {lo,hi} vfx N
+//     stamped-after K` (K: live Vfx objects with a spawn id above hi), per load `x1: restore F killed K kept M dangling D`
+//     (D: live Vfx objects with a spawn id above the restored key's hi, which must stay 0), from game::CountVfx.
+// Reads the game, never writes it. Game thread only.
+
+#include <array>
+#include <cstdint>
+#include <string>
+
+#include "battle/GameBattle.hxx"
+#include "lab/LabClock.hxx"
+#include "netplay/BattleGame.hxx"
+#include "netplay/NetplayLog.hxx"
+
+namespace sfxt::lab {
+
+class LabProbe final : public netplay::BattleGame {
+public:
+	LabProbe(battle::GameBattle& game, LabClock& clock, netplay::LogSink log, bool x1);
+
+	// A battle on `system` is bound (GameBattle::Bind succeeded): what the probe remembers starts over.
+	void Begin(void* system, const game::BattleAddresses& addresses);
+	// The key of the live save before the newest one (a round restart's check: once the clock is back at 0 it must no
+	// longer be held).
+	game::FrameKey PreviousLiveKey() const { return liveKeys_[0]; }
+
+	// netplay::BattleGame
+	std::string_view BuildId() const override { return game_.BuildId(); }
+	bool PrepareSlots(int slots, std::string* why) override { return game_.PrepareSlots(slots, why); }
+	bool Save(int slot, int frame) override;
+	bool Load(int slot) override;
+	void Advance(const netplay::FrameInputs& inputs, netplay::FramePass pass) override;
+	bool InputsIgnored() const override { return game_.InputsIgnored(); }
+	std::uint64_t HashSlot(int slot, netplay::HashScope scope) const override { return game_.HashSlot(slot, scope); }
+	void AfterFrame() override { game_.AfterFrame(); }
+	const char* StateFailure() const override { return game_.StateFailure(); }
+	void KeepImage(int slot, int tag) override { game_.KeepImage(slot, tag); }
+	std::string DescribeDifference(int tagA, int tagB) const override { return game_.DescribeDifference(tagA, tagB); }
+
+private:
+	game::BattleSystem View() const { return game::BattleSystem(system_, *addresses_); }
+
+	battle::GameBattle& game_;
+	LabClock& clock_;
+	netplay::LogSink log_;
+	bool x1_;
+	void* system_ = nullptr;
+	const game::BattleAddresses* addresses_ = nullptr;
+	bool liveFrame_ = false;                   // the last frame played was a live one (its save is the live save)
+	std::array<game::FrameKey, 2> liveKeys_{}; // the last two live saves' keys, newest last
+	unsigned danglingLogged_ = 0;
+	bool unreadableLogged_ = false;
+};
+
+} // namespace sfxt::lab

@@ -1,0 +1,184 @@
+#pragma once
+
+// SFxT's side of the rollback seam (docs/design/EMBER_ROLLBACK_CORE.md sections 2.3, 4.4, 4.8 and 5.3; package B4):
+// netplay::BattleGame over one bound battle System, composed of the state graft (the engine's memento rings, the gap
+// list, the flow), the simulation step, and the presentation modules that follow a rollback (sounds, HUD, effects).
+//
+// THE ORDER (the state-graft engineer's, design 2.3 and 4.8), each step timed for a StepClock:
+//   Save(slot, frame)  Mementos (the key kept in the slot), Rings (once per battle), Extras, Flow, Stream, Sound, Hud,
+//                      Effects (last)
+//   Load(slot)         Hold (every director's ring still has the key), FlowBefore (back into Fight across a KO),
+//                      RestoreMementos, RestoreExtras, RestoreFlow, RestoreStream, RestoreSound, RestoreHud,
+//                      RestoreEffects (last: after the containers' restore killed what was born after the frame)
+//   Advance            Update: SimFrame::Run, one call of the game's update
+//   AfterFrame         AfterFrame: once per outer frame, the sounds and the HUD catch up
+// A load never reads the spawn clock again: the extras put it back (E1). Any failing step latches a typed failure; from
+// then on no call reaches the game (Save and Load answer false, Advance does nothing) and the session aborts. Effects,
+// sounds and the HUD never fail a step: they are presentation, their results are counted and logged.
+//
+// Ownership: the modules that hold hooks (PadIo, BattleSound, HudResync, BattleEffects, BattlePatches) and the engine
+// calls live for the process and are lent here; the graft (BattleExtras, FlowState), the step (SimFrame), the hash and
+// the slot records are this object's, sized at Bind and kept across battles. No allocation per frame. Game thread only
+// (asserted in debug builds).
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <thread>
+
+#include "battle/BattleImages.hxx"
+#include "battle/BattleResult.hxx"
+#include "game/BattleAddresses.hxx"
+#include "game/BattleDriver.hxx"
+#include "game/battle/BattleEffects.hxx"
+#include "game/battle/BattleExtras.hxx"
+#include "game/battle/BattlePatches.hxx"
+#include "game/battle/BattleSound.hxx"
+#include "game/battle/EngineCalls.hxx"
+#include "game/battle/FlowState.hxx"
+#include "game/battle/GameplayHash.hxx"
+#include "game/battle/HudResync.hxx"
+#include "game/battle/MementoStore.hxx"
+#include "game/battle/PadIo.hxx"
+#include "game/battle/SimFrame.hxx"
+#include "netplay/BattleGame.hxx"
+#include "netplay/NetplayLog.hxx"
+
+namespace sfxt::battle {
+
+enum class BattleStep : std::uint8_t {
+	Mementos, Rings, Extras, Flow, Stream, Sound, Hud, Effects,
+	Hold, FlowBefore, RestoreMementos, RestoreExtras, RestoreFlow, RestoreStream, RestoreSound, RestoreHud, RestoreEffects,
+	Update, AfterFrame,
+};
+const char* Name(BattleStep step);
+
+// Where each step's time goes (design X12: the per-part costs of a save, a load and a frame).
+class StepClock {
+public:
+	virtual ~StepClock() = default;
+	virtual void Timed(BattleStep step, double ms) = 0;
+};
+
+// Why the battle can no longer follow GGPO's timeline, latched for the rest of the battle.
+enum class GameFailure : std::uint8_t {
+	NotBound, BadSlot,
+	NoDirectorRings, RingUninitialised, RingTooShallow, ExtrasTooMany,
+	NotSaved, RingLostFrame, NotAFightFrame, NoFightScene, SceneSwitchFailed, ExtrasNotSaved, RequestOnHeap,
+};
+const char* Describe(GameFailure failure);
+
+// The process's hook-holding modules, installed by the composition root and lent to every battle.
+struct GameModules {
+	game::EngineCalls& engine;
+	game::PadIo& pads;
+	game::BattleSound& sound;
+	game::HudResync& hud;
+	game::BattleEffects& effects;
+	game::BattlePatches& patches;
+};
+
+class GameBattle final : public netplay::BattleGame {
+public:
+	// The save slots any session may ask for (GGPO's 10, the synctest's distance + 2): HudResync's fixed count.
+	static constexpr int kMaxSlots = game::HudResync::kSlots;
+
+	GameBattle(const game::BattleAddresses& addresses, GameModules modules, netplay::LogSink log, const void* image = game::MainImage());
+	~GameBattle() override;
+	GameBattle(const GameBattle&) = delete;
+	GameBattle& operator=(const GameBattle&) = delete;
+
+	// A netplay battle on `system` with the room's `seed`: the graft bound, the modules' battles begun, the patches on.
+	// False refuses netplay for this battle (the reason in *why; nothing stays bound). A second Bind ends the first.
+	bool Bind(void* system, std::uint32_t seed, std::string* why);
+	// Its netplay ends (the session closed, or the System went): patches off, the modules' battles ended, its end line.
+	void Unbind();
+	bool Bound() const { return system_ != nullptr; }
+
+	// The game's result of the last frame Advance ran (what the update detour returns for an outer frame).
+	int LastUpdateResult() const { return lastUpdate_; }
+
+	// This machine's pad for director slot `slot`, read before the frame (PadIo::ReadLocal). 0 unbound.
+	std::uint16_t ReadLocalPad(int slot);
+	// The battle's pads for a frame's inputs: GGPO player p plays director slot p (this slice: 1v1).
+	static game::SlotPads PadsFor(const netplay::FrameInputs& inputs);
+
+	// The match's result once the frame that decided it is confirmed (GGPO's last confirmed input), once. Taking it lets
+	// the game's held save start (R39).
+	std::optional<BattleResult> TakeConfirmedResult(int lastConfirmedInput);
+
+	void SetStepClock(StepClock* clock) { clock_ = clock; }
+	std::optional<GameFailure> Failure() const { return failure_; }
+
+	// The lab's view (lab/): the key a slot's save recorded its mementos under, the kept images (with their bytes when
+	// asked for before the session prepares its slots: the hunting mode, a copy of every hashed byte per save).
+	game::FrameKey SavedKey(int slot) const { return slots_.at(static_cast<std::size_t>(slot)).key; }
+	void KeepImageBytes(bool keep) { images_.KeepBytes(keep); }
+	const BattleImages& Images() const { return images_; }
+
+	// netplay::BattleGame
+	std::string_view BuildId() const override;
+	bool PrepareSlots(int slots, std::string* why) override;
+	bool Save(int slot, int frame) override;
+	bool Load(int slot) override;
+	void Advance(const netplay::FrameInputs& inputs, netplay::FramePass pass) override;
+	bool InputsIgnored() const override;
+	std::uint64_t HashSlot(int slot, netplay::HashScope scope) const override;
+	void AfterFrame() override;
+	const char* StateFailure() const override;
+	void KeepImage(int slot, int tag) override;
+	std::string DescribeDifference(int tagA, int tagB) const override;
+
+private:
+	struct Slot {
+		game::FrameKey key{};
+		int frame = -1;
+		std::uint32_t stream = 0;
+		bool saved = false;
+	};
+	class Timed;
+	template <class F> decltype(auto) Step(BattleStep step, F&& run);
+
+	game::BattleSystem View() const { return game::BattleSystem(system_, *addresses_, image_); }
+	bool Fail(GameFailure failure);
+	Slot* SlotAt(int slot);
+	void NoteEffects(game::SaveResult result);
+	void NoteEffects(game::RestoreResult result);
+	void AssertGameThread() const;
+
+	const game::BattleAddresses* addresses_;
+	GameModules modules_;
+	netplay::LogSink log_;
+	const void* image_;
+	game::BattleExtras extras_;
+	game::FlowState flow_;
+	game::SimFrame sim_;
+	mutable game::GameplayHash hash_; // its gap list grows as classes are met: hashing a const save still notes them
+	mutable BattleImages images_;     // HashSlot (Local) keeps the parts of the save it hashes, for DescribeDifference
+	ResultWatch result_;
+
+	void* system_ = nullptr;
+	std::array<Slot, kMaxSlots> slots_{};
+	int slotCount_ = 0;
+	// How far back a load can reach: GGPO's MAX_PREDICTION_FRAMES (8) and one.
+	static constexpr int kRollbackReach = 9;
+	int held_ = 0;                 // the GGPO frame whose state the battle holds
+	int lastRestorable_ = 0;       // the newest frame played that reads the players' inputs (a load may target it)
+	bool fought_ = false;          // a frame with the players' inputs has run (the sounds' frame numbering)
+	bool ringsChecked_ = false;
+	int lastUpdate_ = 0;
+	std::optional<GameFailure> failure_;
+	StepClock* clock_ = nullptr;
+	std::thread::id thread_;
+
+	// Counted for the battle's end line; the first of each kind is logged at once.
+	struct Counts {
+		unsigned saves = 0, loads = 0, frames = 0, ownersGone = 0, liveWordsKept = 0, seedsMoved = 0;
+		unsigned effectsNotSaved = 0, effectsNotRestored = 0, noSoundActor = 0;
+		std::size_t hashGapsLogged = 0;
+	} counts_;
+};
+
+} // namespace sfxt::battle

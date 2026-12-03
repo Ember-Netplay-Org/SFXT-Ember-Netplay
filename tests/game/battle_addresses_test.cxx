@@ -83,12 +83,14 @@ void TheVftablesAgreeWithTheMementoTable() {
 	for (ExeBuild build : {ExeBuild::Steam, ExeBuild::Community}) {
 		const BattleAddresses& a = *BattleAddressesFor(build);
 		CHECK_EQ(a.objects.mementoCount, std::size_t(52));
-		for (Vtable v : {a.objects.timeDirector, a.objects.matchDirector, a.objects.replayDirector, a.objects.charaActor,
+		for (Vtable v : {a.objects.timeDirector, a.objects.matchDirector, a.objects.replayDirector, a.objects.rankDirector,
+		                 a.objects.trainingDirector, a.objects.viewDirector, a.objects.blackOutDirector, a.objects.charaActor,
 		                 a.objects.projectileActor, a.input.detailDirector}) {
 			CHECK(v.Present());
 			CHECK(InMementoTable(a, v));
 		}
 		CHECK(!InMementoTable(a, a.objects.soundActor)); // the sound Actor records nothing
+		CHECK(a.flow.fightScene.Present() && !InMementoTable(a, a.flow.fightScene)); // a scene, not a memento class
 	}
 }
 

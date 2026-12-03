@@ -5,6 +5,7 @@
 // appears outside it and the two memento tables. VAs are at the preferred base 0x400000: Resolve them against the
 // loaded image. Includes: the standard library only; no Windows types.
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -49,22 +50,59 @@ struct MementoEntry {
 	std::size_t offset;
 };
 
+// A class that records into a memento ring of its own (a RING row of BattleAddresses.inc): its primary vftable and the
+// offset of its GameMementoKey in the object.
+struct MementoRing {
+	Vtable vtable;
+	std::uint32_t key = 0;
+};
+
 struct BattleAddresses {
 	struct { Code update, destructor; Vtable vtable; } system;     // destructor: the deleting one, vtable slot 20
 	struct { Code readPads; Vtable director, detailDirector; } input;
 	struct {
-		Vtable timeDirector, matchDirector, replayDirector, charaActor, projectileActor, soundActor, decorActor, decorFxActor;
+		Vtable timeDirector, matchDirector, replayDirector, rankDirector, trainingDirector, viewDirector, blackOutDirector;
+		Vtable charaActor, projectileActor, soundActor, decorActor, decorFxActor;
+		Vtable charaCoordinator, projectileCoordinator, projectileManager, vfxActor, vfxContainer, postEffectActor, teamActor,
+			aiActor, itemActor, itemBlrMask, itemBlrClaw, itemCdyKnife;
 		const MementoEntry* mementos = nullptr;
 		std::size_t mementoCount = 0;
 	} objects;
-	struct { Code findById, initialize; } mementoKey;              // checks and audit only, never called by netplay
-	struct { Code sceneExit, sceneEnter; } flow;
+	struct { Code findById, initialize, inputRecord; } mementoKey; // checks and audit only, never called by netplay
+	struct MementoRings {                                          // the RING rows, in the file's order
+		static constexpr std::size_t kCapacity = 24;
+		std::array<MementoRing, kCapacity> items{};
+		std::size_t count = 0;
+		constexpr void Add(Vtable vtable, std::uint32_t key) { items[count++] = MementoRing{vtable, key}; }
+		std::span<const MementoRing> All() const { return {items.data(), count}; }
+	} rings;
+	struct { Code sceneExit, sceneEnter; Vtable fightScene; } flow;
 	struct { Code actionComponent, voiceComponent; } components;
 	struct { Global emRandomSingleton, emEffectSeed; Vtable emRandom; } rng;
 	struct { Code frameEnd, wait; } limiter;
 	struct { Code play, stop, playing, cue, setCallback, setPosition, stopCategories, actorDtor; Global cueSheets; } sound;
+	// What a stub keeps for Sync to run on its real sound, and the voice chain's calls (Community only).
+	struct {
+		Code binderInvoke, voiceChain, voice, effect, effectTracked;
+		bool Complete() const {
+			return binderInvoke.Present() && voiceChain.Present() && voice.Present() && effect.Present() && effectTracked.Present();
+		}
+	} soundCallbacks;
+	struct {
+		Code event, owner, partner, sharedRelease;
+		bool Complete() const { return event.Present() && owner.Present() && partner.Present() && sharedRelease.Present(); }
+	} voiceChain;
+	struct { std::size_t startMs = 0; } criPlayer;                // an offset in the CRI player, 0: not verified
 	struct { Code change, refresh, cancelSwaps, cancelEvents; } hud;
-	struct { Code itemActorCtor, saveRequest, suspendStateUpdate; } patches;
+	struct { Code itemActorCtor, saveRequest, suspendStateUpdate, matchSeed; } patches;
+	// The Eva effect manager, the Vfx container's reclaim and a Vfx object's alive getter (slots 14 and 15 of
+	// objects.vfxContainer and objects.vfxActor), the update every actor shares, and the two calls that make or free a
+	// stage effect.
+	struct {
+		Global manager;
+		Vtable managerVtable;
+		Code containerReclaim, actorAlive, actorUpdate, luaEffectCreate, decorFxDeleter;
+	} effects;
 	struct { Global io; Vtable ioVtable; } replay;                 // the idle assertion only
 	struct {                                                       // VersusLaunch: a Versus Request without menus
 		Code requestCreate, charaInit, charaCode, setChara, begin, commit, stageLookup, stageBgm, created, started;

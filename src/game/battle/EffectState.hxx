@@ -1,0 +1,152 @@
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <variant>
+#include <vector>
+
+#include "EffectBuild.hxx"
+#include "GameMemory.hxx"
+
+// The Eva effect state as part of the rollback state (docs/design/EMBER_EFFECTS_ROLLBACK.md 4.2, 8 and 9): the three
+// pools of SFxT's one XG::Eva::EmEffect manager (effects, nodes, elements), their free stacks and counts, the live-effect
+// list header and the manager's random seed, saved with every frame and written back on a restore. USF4 Ember gets the
+// same from the game's own effect mementos; SFxT has none (section 2.3), so this copies the pools' memory.
+//
+// Why a byte copy is exact (section 8.f): a pool entry holds pool addresses, manager addresses, vftables and raw
+// pointers into effect resource data that stays loaded for the whole battle. It holds no reference count, no COM or
+// sound handle and no registration, so an effect born after the saved frame vanishes on a restore without anything to
+// release, and an effect that died after it comes back with every pointer still valid. Nothing is created, destroyed or
+// retained by Save or Restore; the Vfx objects that own effects are kept consistent by the game's container memento
+// (which must run first) and by VfxReclaim.
+//
+// No allocation after Open; no Win32. The caller holds the manager's three critical sections around Save and Restore
+// (EvaLocks.hxx).
+namespace sfxt::game {
+
+// The manager's layout (EmEffect ctor, vf2, vf5, vf6; design section 1.1).
+namespace eva {
+constexpr GameAddress kVftable = 0x00;
+constexpr GameAddress kPoolCounts = 0x04; // three dwords, copied from EvaApp::vf9's {256, 1024, 2048}
+constexpr GameAddress kPools = 0x10;      // three PoolHeaders: effects, nodes, elements
+constexpr GameAddress kLiveList = 0x58;   // ListHeader
+constexpr GameAddress kNodeLock = 0x6C, kElementLock = 0x84, kEffectLock = 0xD8; // CRITICAL_SECTIONs (EvaLocks.hxx)
+constexpr GameAddress kSeed = 0xA0;       // the manager's EmRandom (+0x9C) seed: each new effect's seed
+
+// A pool as the game keeps it: one heap block of capacity entries, then capacity free-stack addresses. Alloc pops
+// freeStack[used++], free pushes freeStack[--used], so the free entries are freeStack[used, capacity) and the live
+// ones number `used`.
+struct PoolHeader {
+	GameAddress heap;
+	GameAddress elements;
+	GameAddress freeStack;
+	std::uint32_t capacity;
+	std::uint32_t used;
+	std::uint32_t peak;
+};
+static_assert(sizeof(PoolHeader) == 0x18);
+
+// The live-effect list's sentinel: next, prev (self-referencing when empty) and count.
+struct ListHeader {
+	GameAddress next;
+	GameAddress prev;
+	std::uint32_t count;
+};
+static_assert(sizeof(ListHeader) == 12);
+
+struct PoolSpec {
+	std::uint32_t entrySize;
+	std::uint32_t capacity;
+};
+constexpr std::size_t kPoolCount = 3;
+// In manager order: EmEffectEcb 0xF0 x 256, node 0x50 x 1024, element 0x120 x 2048 (EmEffectPool_Init*, EvaApp::vf9).
+constexpr std::array<PoolSpec, kPoolCount> kPoolSpecs{{{0xF0, 256}, {0x50, 1024}, {0x120, 2048}}};
+
+constexpr GameAddress HeaderAt(GameAddress manager, std::size_t pool) {
+	return manager + kPools + static_cast<GameAddress>(pool * sizeof(PoolHeader));
+}
+} // namespace eva
+
+// Live-slot bytes one frame may hold. A busy frame (64 effects, 400 nodes, 1,500 particles) is about 481 KiB and the
+// full pools 729 KiB (design 4.2), so 512 KiB keeps the ring at 8.2 MiB while covering every frame short of nearly full
+// pools. A frame past it is not saved and its restore leaves the pools as they are (RestoreResult::OverBudget).
+constexpr std::size_t kFramePayloadBudget = 512 * 1024;
+
+enum class OpenError {
+	WrongVftable,    // not the build's EmEffect
+	PoolsNotMade,    // counts differ from {256, 1024, 2048}: EvaApp::vf9 has not run, or another layout
+	PoolLayout,      // a pool's capacity or free-stack placement differs from elements + capacity * size
+	FreeStackCorrupt // a free entry outside its pool, misaligned or twice on the stack
+};
+
+enum class SaveResult {
+	Saved,
+	OverBudget, // the live slots exceed kFramePayloadBudget: see there
+	Corrupt,    // a pool header changed since Open or a free stack is invalid: nothing was saved
+	Disabled
+};
+
+enum class RestoreResult {
+	Restored,
+	NotInRing,  // the frame was never saved, was not saved whole, or left the ring
+	OverBudget, // the frame was over the budget: the pools were left live (the game's own re-tick)
+	Corrupt,    // a pool header changed since Open or the saved free stack is invalid: nothing was written
+	Disabled
+};
+
+const char* Describe(SaveResult result);
+const char* Describe(RestoreResult result);
+
+// Counters for the battle's end-of-battle line.
+struct EffectStateStats {
+	std::uint32_t saves = 0, restores = 0, overBudget = 0, corrupt = 0;
+	std::size_t peakPayload = 0; // largest frame's live-slot bytes
+};
+
+class EffectState {
+public:
+	// Checks the manager (vftable, counts, each pool's layout and free stack), then reserves the whole ring.
+	static std::variant<EffectState, OpenError> Open(GameMemory memory, const EffectBuild& build);
+
+	SaveResult Save(std::uint32_t frame);
+	RestoreResult Restore(std::uint32_t frame);
+	// A fight frame created or freed a stage (DecorFx) effect: no restore is safe for the rest of the battle (design
+	// 8.c). Every later Save and Restore answers Disabled; the battle runs with the game's own effect behaviour.
+	void DisableForBattle() { disabled_ = true; }
+	// A new battle: forgets every saved frame and re-enables.
+	void Reset();
+	const EffectStateStats& Stats() const { return stats_; }
+
+private:
+	struct Pool {
+		eva::PoolSpec spec;
+		eva::PoolHeader header;          // as Open found it; the layout fields are never written after boot
+		std::vector<std::uint8_t> isFree; // scratch, one flag per slot
+	};
+	enum class Kind : std::uint8_t { Empty, Saved, OverBudget };
+	struct Frame {
+		std::uint32_t frame = 0;
+		Kind kind = Kind::Empty;
+		std::array<std::uint32_t, eva::kPoolCount> used{}, peak{};
+		std::array<std::vector<GameAddress>, eva::kPoolCount> freeStacks; // all capacity entries
+		eva::ListHeader liveList{};
+		std::uint32_t seed = 0;
+		std::vector<std::byte> payload; // kFramePayloadBudget, live slots in pool then slot order
+	};
+
+	EffectState(GameMemory memory, GameAddress manager, const std::array<eva::PoolHeader, eva::kPoolCount>& headers);
+	bool LayoutUnchanged() const;
+	SaveResult Capture(Frame& saved);
+	RestoreResult Apply(Frame& saved);
+	Frame& SlotFor(std::uint32_t frame) { return ring_[frame % kRollbackWindowFrames]; }
+
+	GameMemory memory_;
+	GameAddress manager_;
+	std::array<Pool, eva::kPoolCount> pools_;
+	std::vector<Frame> ring_;
+	EffectStateStats stats_;
+	bool disabled_ = false;
+};
+
+} // namespace sfxt::game

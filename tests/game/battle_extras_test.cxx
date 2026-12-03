@@ -1,0 +1,313 @@
+// BattleExtras (src/game/battle/BattleExtras.hxx) over a synthetic battle: every region of the gap list saved and written
+// back, the fighter tail's and the motion block's live words left live, projectiles and seed holders that leave the maps
+// between the save and the load, seeds whose EmRandom went away, the slot's room, the replay recorder's idle check,
+// and no allocation on the save and load path once bound.
+
+#include <algorithm>
+#include <cstdlib>
+#include <memory>
+#include <new>
+
+#include "FakeBattle.hxx"
+#include "game/battle/BattleExtras.hxx"
+
+using namespace sfxt_test;
+
+namespace {
+
+std::size_t g_allocations = 0;
+
+} // namespace
+
+void* operator new(std::size_t size) {
+	++g_allocations;
+	if (void* p = std::malloc(size ? size : 1)) return p;
+	throw std::bad_alloc();
+}
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete(void* p, std::size_t) noexcept { std::free(p); }
+
+namespace {
+
+using Object = FakeObject<0x200>;
+using Fighter = FakeObject<0x4000>;
+
+struct Engine final : EngineCalls {
+	std::uint8_t* actions[2] = {};
+	std::uint8_t* voices[2] = {};
+	void* fighters[2] = {};
+	std::uint8_t* timeState = nullptr;
+	const std::uint8_t* recorder = nullptr;
+	std::uint8_t* ActionComponent(void* f) override { return f == fighters[0] ? actions[0] : f == fighters[1] ? actions[1] : nullptr; }
+	std::uint8_t* VoiceComponent(void* f) override { return f == fighters[0] ? voices[0] : f == fighters[1] ? voices[1] : nullptr; }
+	std::uint8_t* TimeState(void*) override { return timeState; }
+	const std::uint8_t* ReplayRecorder() override { return recorder; }
+	void ExitScene(std::uint8_t*) override {}
+	void EnterScene(std::uint8_t*) override {}
+};
+
+// A memento class with an embedded EmRandom (vftable word, then the seed) at +0x20; its IMementoable subobject at +0x40
+// says its memento is 0x60 bytes, which bounds the seed scan.
+constexpr std::size_t kSeed = 0x24, kSeedHolderMemento = 0x40;
+int __fastcall SeedHolderMementoSize(void*, void*) { return 0x60; }
+
+struct Battle {
+	FakeVtables image;
+	BattleAddresses a;
+	MementoEntry mementoRows[1]{};
+	FakeSystem system;
+	FakeInput input;
+	Object match, time, seedHolder;
+	FakeObject<0x600> timeState;
+	FakeObject<0x304 * 2> teams;
+	Fighter fighter[2];
+	FakeObject<0x1000> action[2];
+	Object voice[2], recorder;
+	std::vector<std::unique_ptr<Object>> projectiles;
+	Engine engine;
+	std::uint32_t emRandom = 0;
+
+	Battle() {
+		a.input.director = FakeInput::MakeVtable(image);
+		a.objects.matchDirector = image.Add({nullptr});
+		a.objects.timeDirector = image.Add({nullptr});
+		a.objects.charaActor = image.Add({nullptr});
+		a.objects.projectileActor = image.Add({nullptr});
+		a.rng.emRandom = image.Add({nullptr});
+		const Vtable holder = image.Add({nullptr});
+		const Vtable holderMementoable = image.Add({reinterpret_cast<const void*>(&SeedHolderMementoSize)});
+		mementoRows[0] = {holder.va, kSeedHolderMemento};
+		a.objects.mementos = mementoRows;
+		a.objects.mementoCount = 1;
+		emRandom = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(Resolve(a.rng.emRandom.va, image.Image())));
+
+		input.outer.SetVtable(a.input.director, image);
+		match.SetVtable(a.objects.matchDirector, image);
+		time.SetVtable(a.objects.timeDirector, image);
+		seedHolder.SetVtable(holder, image);
+		seedHolder.Set(kSeedHolderMemento, reinterpret_cast<std::uintptr_t>(Resolve(holderMementoable.va, image.Image())));
+		seedHolder.Set(kSeed - 4, emRandom);
+		timeState.Set(0x74, teams.Ptr());
+		timeState.Set(0x78, teams.bytes.data() + teams.bytes.size());
+		for (int i = 0; i < 2; ++i) {
+			fighter[i].SetVtable(a.objects.charaActor, image);
+			engine.fighters[i] = fighter[i].Ptr();
+			engine.actions[i] = action[i].bytes.data();
+			engine.voices[i] = voice[i].bytes.data();
+		}
+		engine.timeState = timeState.bytes.data();
+		AddProjectiles(2);
+	}
+	void AddProjectiles(int n) {
+		while (n-- > 0) {
+			projectiles.push_back(std::make_unique<Object>());
+			projectiles.back()->SetVtable(a.objects.projectileActor, image);
+		}
+		Reseat();
+	}
+	void Reseat() {
+		std::vector<void*> actors = {fighter[0].Ptr(), fighter[1].Ptr(), seedHolder.Ptr()};
+		for (auto& p : projectiles) actors.push_back(p->Ptr());
+		system.actors.Set(actors);
+		system.directors.Set({input.outer.Ptr(), match.Ptr(), time.Ptr()});
+	}
+	BattleSystem View() { return system.View(a, image); }
+};
+
+void EveryRegionComesBack() {
+	auto b = std::make_unique<Battle>();
+	BattleExtras extras(b->engine);
+	BattleSystem s = b->View();
+	CHECK(extras.Bind(s, 3) == ExtrasBind::Bound);
+	CHECK(extras.InputDetail() == b->input.detail.bytes.data());
+	b->input.SetClock(41);
+	b->match.Set<std::uint32_t>(0x1E4, 0x1234);
+	b->system.control.Set<std::uint32_t>(0x14, 0x10);
+	b->timeState.Set<std::uint32_t>(0x200, 2);
+	b->teams.Set<std::uint32_t>(0x304 + 0x50, 1); // team 2's rounds won
+	b->fighter[1].Set<std::uint32_t>(0x2000, 0xF1);
+	b->fighter[0].Set<std::uint32_t>(0x70, 5);
+	b->action[0].Set<std::uint32_t>(0x600, 0xAC);
+	b->voice[1].Set<std::uint32_t>(0x174, 3);
+	b->projectiles[1]->Set<std::uint32_t>(0x78, 1);
+	b->seedHolder.Set<std::uint32_t>(kSeed, 0x5EED);
+	CHECK(extras.Save(1, s) == ExtrasSave::Saved);
+
+	b->input.SetClock(99);
+	b->match.Set<std::uint32_t>(0x1E4, 0);
+	b->system.control.Set<std::uint32_t>(0x14, 0);
+	b->timeState.Set<std::uint32_t>(0x200, 3);
+	b->teams.Set<std::uint32_t>(0x304 + 0x50, 2);
+	b->fighter[1].Set<std::uint32_t>(0x2000, 0);
+	b->fighter[0].Set<std::uint32_t>(0x70, 9);
+	b->action[0].Set<std::uint32_t>(0x600, 0);
+	b->voice[1].Set<std::uint32_t>(0x174, 0);
+	b->projectiles[1]->Set<std::uint32_t>(0x78, 0);
+	b->seedHolder.Set<std::uint32_t>(kSeed, 0);
+	b->fighter[0].Set<std::uint32_t>(0x50, 0xBAD); // outside every region: the restore leaves it
+
+	const ExtrasRestore r = extras.Restore(1, s);
+	CHECK(r.saved);
+	CHECK_EQ(r.ownersGone, 0);
+	CHECK_EQ(r.seedsMoved, 0);
+	CHECK_EQ(b->input.Clock(), 41);
+	CHECK_EQ(b->match.Get<std::uint32_t>(0x1E4), 0x1234u);
+	CHECK_EQ(b->system.control.Get<std::uint32_t>(0x14), 0x10u);
+	CHECK_EQ(b->timeState.Get<std::uint32_t>(0x200), 2u);
+	CHECK_EQ(b->teams.Get<std::uint32_t>(0x304 + 0x50), 1u);
+	CHECK_EQ(b->fighter[1].Get<std::uint32_t>(0x2000), 0xF1u);
+	CHECK_EQ(b->fighter[0].Get<std::uint32_t>(0x70), 5u);
+	CHECK_EQ(b->action[0].Get<std::uint32_t>(0x600), 0xACu);
+	CHECK_EQ(b->voice[1].Get<std::uint32_t>(0x174), 3u);
+	CHECK_EQ(b->projectiles[1]->Get<std::uint32_t>(0x78), 1u);
+	CHECK_EQ(b->seedHolder.Get<std::uint32_t>(kSeed), 0x5EEDu);
+	CHECK_EQ(b->fighter[0].Get<std::uint32_t>(0x50), 0xBADu);
+
+	// 1 input window, 1 pause masks, 1 latch, 4 time state ranges, 2 teams, per fighter tail + timers + motion + voice,
+	// 2 projectiles' timers, 1 seed.
+	CHECK_EQ(extras.Saved(1).size(), std::size_t(1 + 1 + 1 + 4 + 2 + 2 * 4 + 2 + 1));
+	CHECK_EQ(r.regions, 20);
+	const auto saved = extras.Saved(1);
+	const auto seed = std::find_if(saved.begin(), saved.end(), [](const ExtraRegion& r) { return r.kind == RegionKind::EmbeddedSeed; });
+	CHECK(seed != saved.end() && seed->owner == b->seedHolder.Ptr());
+	CHECK_EQ(extras.SavedBytes(1, *seed).size(), std::size_t(4));
+	CHECK_EQ(extras.SavedBytes(1, *seed)[0], std::uint8_t(0xED));
+	CHECK(extras.Saved(0).empty()); // never saved
+	CHECK(!extras.Restore(0, s).saved);
+}
+
+// Pointer-holding words survive a restore as they are live: the fighter tail's hit vector (FighterTail.hxx) and the
+// motion block's Action shared_ptr (+0x8B4). Putting older ones back freed buffers twice (bb4f622c, the Deck's R6025).
+void LiveWordsStayLive() {
+	auto b = std::make_unique<Battle>();
+	BattleExtras extras(b->engine);
+	BattleSystem s = b->View();
+	CHECK(extras.Bind(s, 1) == ExtrasBind::Bound);
+	b->fighter[0].Set<std::uint32_t>(0x3698, 0x1000); // hit vector {begin, end, capacity}
+	b->fighter[0].Set<std::uint32_t>(0x36A0, 0x1078);
+	b->fighter[0].Set<std::uint32_t>(0x3600, 7);      // a plain tail word
+	b->action[1].Set<std::uint32_t>(0x8B4, 0xA0);     // the current Action
+	b->action[1].Set<std::uint32_t>(0x8C0, 1);
+	CHECK(extras.Save(0, s) == ExtrasSave::Saved);
+	b->fighter[0].Set<std::uint32_t>(0x3698, 0x2000); // grown: a new buffer
+	b->fighter[0].Set<std::uint32_t>(0x36A0, 0x20F0);
+	b->fighter[0].Set<std::uint32_t>(0x3600, 8);
+	b->action[1].Set<std::uint32_t>(0x8B4, 0xB0);
+	b->action[1].Set<std::uint32_t>(0x8C0, 2);
+	const ExtrasRestore r = extras.Restore(0, s);
+	CHECK_EQ(r.liveWordsKept, 1);
+	CHECK_EQ(b->fighter[0].Get<std::uint32_t>(0x3698), 0x2000u);
+	CHECK_EQ(b->fighter[0].Get<std::uint32_t>(0x36A0), 0x20F0u);
+	CHECK_EQ(b->fighter[0].Get<std::uint32_t>(0x3600), 7u);
+	CHECK_EQ(b->action[1].Get<std::uint32_t>(0x8B4), 0xB0u);
+	CHECK_EQ(b->action[1].Get<std::uint32_t>(0x8C0), 1u);
+}
+
+// A projectile that died after the save (its block maybe reused) and a seed holder replaced by another object at the same
+// address are skipped and counted; a projectile born after the save is not touched.
+void OwnersThatLeftAreSkipped() {
+	auto b = std::make_unique<Battle>();
+	BattleExtras extras(b->engine);
+	BattleSystem s = b->View();
+	CHECK(extras.Bind(s, 1) == ExtrasBind::Bound);
+	b->projectiles[0]->Set<std::uint32_t>(0x70, 3);
+	CHECK(extras.Save(0, s) == ExtrasSave::Saved);
+	b->projectiles[0]->Set<std::uint32_t>(0x70, 0x77);
+	// Both die (their memory kept here, so the new one cannot take an old address: a reused address with the same
+	// vftable is taken for the same projectile, as the sidecar's address-keyed rings did).
+	auto gone = std::move(b->projectiles[0]);
+	auto other = std::move(b->projectiles[1]);
+	b->projectiles.clear();
+	b->AddProjectiles(1); // a new one
+	b->projectiles[0]->Set<std::uint32_t>(0x70, 0x55);
+	b->seedHolder.SetVtable(b->a.objects.timeDirector, b->image); // another class now lives at the holder's address
+	const ExtrasRestore r = extras.Restore(0, s);
+	CHECK_EQ(r.ownersGone, 3);
+	CHECK_EQ(other->Get<std::uint32_t>(0x70), 0u);
+	CHECK_EQ(gone->Get<std::uint32_t>(0x70), 0x77u);
+	CHECK_EQ(b->projectiles[0]->Get<std::uint32_t>(0x70), 0x55u);
+}
+
+// A seed is written back only where the EmRandom vftable still precedes it (RngSeeds.hxx, 653c1889).
+void ASeedWithoutItsEmRandomIsLeftAlone() {
+	auto b = std::make_unique<Battle>();
+	BattleExtras extras(b->engine);
+	BattleSystem s = b->View();
+	CHECK(extras.Bind(s, 1) == ExtrasBind::Bound);
+	b->seedHolder.Set<std::uint32_t>(kSeed, 0x5EED);
+	CHECK(extras.Save(0, s) == ExtrasSave::Saved);
+	b->seedHolder.Set<std::uint32_t>(kSeed - 4, 0);
+	b->seedHolder.Set<std::uint32_t>(kSeed, 0x99);
+	CHECK_EQ(extras.Restore(0, s).seedsMoved, 1);
+	CHECK_EQ(b->seedHolder.Get<std::uint32_t>(kSeed), 0x99u);
+}
+
+void NothingAllocatesOnceBound() {
+	auto b = std::make_unique<Battle>();
+	BattleExtras extras(b->engine);
+	BattleSystem s = b->View();
+	CHECK(extras.Bind(s, 10) == ExtrasBind::Bound);
+	CHECK(extras.Save(0, s) == ExtrasSave::Saved); // the seed classes are scanned at the first save
+	const std::size_t before = g_allocations;
+	for (int frame = 0; frame < 200; ++frame) {
+		CHECK(extras.Save(frame % 10, s) == ExtrasSave::Saved);
+		CHECK(extras.Restore(frame % 10, s).saved);
+	}
+	CHECK_EQ(g_allocations, before);
+}
+
+void TooManyRegionsFailTheSave() {
+	auto b = std::make_unique<Battle>();
+	BattleExtras extras(b->engine);
+	BattleSystem s = b->View();
+	CHECK(extras.Bind(s, 1) == ExtrasBind::Bound);
+	b->AddProjectiles(static_cast<int>(BattleExtras::kMaxFoundRegions)); // with the seed, one past the room
+	CHECK(extras.Save(0, s) == ExtrasSave::TooManyRegions);
+	CHECK(!extras.Restore(0, s).saved);
+	CHECK(extras.Saved(0).empty());
+}
+
+void BindRefusesWhatItCannotSave() {
+	auto b = std::make_unique<Battle>();
+	BattleExtras extras(b->engine);
+	b->recorder.Set<std::uint32_t>(0x10 + 0x94 * 2 + 0x8C, 1); // slot 2 records
+	b->engine.recorder = b->recorder.bytes.data();
+	CHECK(extras.Bind(b->View(), 1) == ExtrasBind::ReplayRecording);
+	b->recorder.Set<std::uint32_t>(0x10 + 0x94 * 2 + 0x8C, 0);
+	CHECK(extras.Bind(b->View(), 1) == ExtrasBind::Bound);
+	b->engine.timeState = nullptr;
+	CHECK(extras.Bind(b->View(), 1) == ExtrasBind::NoTimeState);
+	b->engine.timeState = b->timeState.bytes.data();
+	b->engine.actions[1] = nullptr;
+	CHECK(extras.Bind(b->View(), 1) == ExtrasBind::NoActionComponent);
+	b->engine.actions[1] = b->action[1].bytes.data();
+	b->system.directors.Set({b->match.Ptr(), b->time.Ptr()});
+	CHECK(extras.Bind(b->View(), 1) == ExtrasBind::NoInputDirector);
+	CHECK(extras.InputDetail() == nullptr);
+	CHECK(*Describe(ExtrasBind::ReplayRecording) != '\0');
+}
+
+// Steam has no voice getter: the battle binds without E8.
+void NoVoiceComponentIsNoRegion() {
+	auto b = std::make_unique<Battle>();
+	b->engine.voices[0] = b->engine.voices[1] = nullptr;
+	BattleExtras extras(b->engine);
+	BattleSystem s = b->View();
+	CHECK(extras.Bind(s, 1) == ExtrasBind::Bound);
+	CHECK(extras.Save(0, s) == ExtrasSave::Saved);
+	CHECK_EQ(extras.Saved(0).size(), std::size_t(1 + 1 + 1 + 4 + 2 + 2 * 3 + 2 + 1));
+}
+
+} // namespace
+
+int main() {
+	EveryRegionComesBack();
+	LiveWordsStayLive();
+	OwnersThatLeftAreSkipped();
+	ASeedWithoutItsEmRandomIsLeftAlone();
+	NothingAllocatesOnceBound();
+	TooManyRegionsFailTheSave();
+	BindRefusesWhatItCannotSave();
+	NoVoiceComponentIsNoRegion();
+	return 0;
+}

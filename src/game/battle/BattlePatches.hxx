@@ -1,0 +1,88 @@
+#pragma once
+
+// The determinism fixes the battle's code itself needs under rollback (docs/design/EMBER_ROLLBACK_CORE.md sections 3.2,
+// 3.3 and 5.2), each found the hard way by FRaccie, each tied to its requirement:
+//
+//   R22  ItemActor memory zeroed before its constructor (Cody's knife, Vega's claw and mask): their memento copies bytes
+//        the constructor never sets. Always on: the items are built with the battle, before its first update, and fresh
+//        memory that starts zeroed changes nothing a constructor reads.
+//   R25  the projectile camera clamp skipped (a CodePatch in Projectile SuspendState's update): a resim leaves the camera
+//        a few ULP off, so a projectile at its bound died a frame apart on two machines. Applied for a netplay battle and
+//        reverted after it, so offline battles keep the game's own rule.
+//   R39  the game's end-of-battle save held while frames can still be replayed (its save thread serialised records a
+//        rollback was rewriting: SaveError, the battle torn down), started once the result is final or the battle's
+//        netplay ends.
+//   R19  the fighters' seed base (MatchStart's director +0x4C -> slot 0 -> +0x70) set to the room's seed on both machines.
+//        The design moves this into VersusLaunch's Setting write; until that exists the hook does it, in netplay battles
+//        only.
+//
+// Not here: PatchEffectTick and PatchDecorResim (replaced by BattleEffects), the asset integrity hook (guests, R63: the
+// offline path needs it too, so it is the port base's), MatchSeedHook's guests::ResetCaches (the guests module's).
+// Game thread only. Includes: Windows and Detours through HookSet and CodePatch.
+//
+// Re-implemented from FRaccie's src/sfxt/Sidecar.cxx (ItemActorCtorHook, PatchProjectileCamera, SaveRequestHook,
+// MatchSeedHook; MIT, see LICENSE).
+
+#include <cstdint>
+#include <optional>
+
+#include "game/BattleAddresses.hxx"
+#include "game/CodePatch.hxx"
+#include "game/HookSet.hxx"
+
+namespace sfxt::game {
+
+// What the patches did in one netplay battle, for its end line.
+struct PatchesReport {
+	bool cameraPatched = false;     // R25 took (false: its site was not found, or the bytes there were not the game's)
+	unsigned itemsZeroed = 0;       // R22, since the battle began
+	bool saveHeld = false;          // R39: the game asked to save while the result was open
+	bool seedWritten = false;       // R19
+};
+
+class BattlePatches {
+public:
+	BattlePatches();
+	~BattlePatches();
+	BattlePatches(const BattlePatches&) = delete;
+	BattlePatches& operator=(const BattlePatches&) = delete;
+
+	// The three hooks (item constructor, save request, match seed) and the camera site, for the exe image at `image`.
+	// False when the camera site is not found once in its function (the battle then keeps the game's clamp: logged by the
+	// caller, never fatal). One owner per process: the hooks reach it through one static.
+	bool InstallInto(HookSet& hooks, const BattleAddresses& addresses, const void* image = MainImage());
+
+	// A netplay battle starts on the room's `seed`: camera patched, saves held, the seed base armed.
+	void BeginNetplayBattle(std::uint32_t seed);
+	// Its result is final (nothing will be replayed): a held save starts, later ones pass.
+	void ResultFinal();
+	// Its netplay ends: the camera patch reverted, a held save started.
+	PatchesReport EndNetplayBattle();
+
+private:
+	static BattlePatches* s_owner;
+	static void* __stdcall ItemActorCtorDetour(void* item);
+	static int __fastcall SaveRequestDetour(void* impl, void* edx, char flag);
+	static void __stdcall MatchSeedDetour(std::uint8_t* director);
+	void StartHeldSave();
+
+	std::optional<CodePatch> camera_;
+	void* itemActorCtor_ = nullptr; // the trampolines once HookSet commits
+	void* saveRequest_ = nullptr;
+	void* matchSeed_ = nullptr;
+
+	// The netplay battle in progress: its room seed, and whether its result is final (the game's saves then pass).
+	struct Netplay {
+		std::uint32_t seed;
+		bool resultFinal = false;
+	};
+	std::optional<Netplay> netplay_;
+	struct HeldSave {
+		void* impl;
+		char flag;
+	};
+	std::optional<HeldSave> held_;
+	PatchesReport report_;
+};
+
+} // namespace sfxt::game

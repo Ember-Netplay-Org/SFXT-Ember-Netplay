@@ -1,0 +1,238 @@
+#include "game/battle/HashMasks.hxx"
+
+#include <algorithm>
+#include <cassert>
+
+#include "game/battle/FighterTail.hxx"
+#include "game/battle/MotionTracks.hxx"
+#include "game/battle/ProjectileFacing.hxx"
+
+namespace sfxt::game {
+namespace {
+
+// FRaccie's GameplayStates numbered a memento's bytes from its +4 (he dropped its vftable word); one word of his list.
+constexpr ByteRange HisWord(std::uint32_t his) {
+	return {his + 4, his + 8};
+}
+constexpr ByteRange HisRange(std::uint32_t begin, std::uint32_t end) {
+	return {begin + 4, end + 4};
+}
+
+constexpr const char* kPerMachine =
+	"heap and image pointers and fields left uninitialised: equal in one process, never between two (FRaccie's PC/Deck "
+	"frame-0 diff)";
+constexpr ByteRange kWhole[] = {kWholeEntry};
+
+// THE DISCOVERY RUNS (lab/CoverageAudit, X6; EMBER_ROLLBACK_INGAME.md "Results", 2026-12-03, Community exe, three battles:
+// Ryu/Guile v Ken/Dhalsim, Cody/Vega v Pac-Man/Cole, Kazuya/Heihachi v Mega Man/Raven): every object recorded twice
+// into two ring entries, its two mementos compared word by word. Two kinds of words differ, both of the ENTRY, not of
+// the state, so a replayed save (written to another entry) differs there too and both scopes mask them:
+//   own-buffer: pointers into the entry itself (its component table, sub-memento pointers);
+//   entry-owned: the heap buffers each entry's own containers hold, std::vector {first, last, end} triples (the logged
+//   values: first == last or a few elements on, end at the capacity, all in the heap), and words a record leaves as an
+//   older record of that entry wrote them (the unused tail of a std::string's 16-byte inline buffer).
+// The contents of those vectors are not hashed (the hash reads the entry, not what it points at): a known gap.
+constexpr const char* kOwnBuffer = "pointers into the memento's own entry (X6 discovery: an entry's own address)";
+constexpr const char* kEntryOwned =
+	"the heap buffers of containers each memento entry owns (std::vector first/last/end; X6 discovery): another entry, "
+	"other addresses";
+
+// std::vector triples every 16 bytes (each after its allocator word): `count` of them from `first`.
+template <std::size_t N> constexpr std::array<ByteRange, N> Triples(std::uint32_t first) {
+	std::array<ByteRange, N> r{};
+	for (std::size_t i = 0; i < N; ++i) r[i] = {first + static_cast<std::uint32_t>(16 * i), first + static_cast<std::uint32_t>(16 * i) + 12};
+	return r;
+}
+template <std::size_t... N> constexpr auto Join(const std::array<ByteRange, N>&... parts) {
+	std::array<ByteRange, (N + ...)> all{};
+	std::size_t at = 0;
+	((std::copy(parts.begin(), parts.end(), all.begin() + static_cast<std::ptrdiff_t>(at)), at += N), ...);
+	return all;
+}
+constexpr std::array<ByteRange, 1> Range(std::uint32_t begin, std::uint32_t end) {
+	return {{{begin, end}}};
+}
+
+// Chara::Detail::Actor, the fighter (his "Chara@Battle@SFTK@XG@@" rows; the coordinator was excluded from them).
+constexpr ByteRange kFighterPose[] = {HisRange(0x12C, 0x1A2C)};
+// The component table's six words (src/sfxt/Sfxt.hxx kFighterComponentTable) and two more own-buffer words (X6).
+constexpr ByteRange kFighterOwnBuffer[] = {{0x1BF8, 0x1C10}, {0x21C4, 0x21CC}};
+constexpr auto kFighterEntryOwned =
+	Join(Range(0x1C94, 0x1CA0), Triples<6>(0x1D2C), Range(0x1EA0, 0x1EAC), Triples<12>(0x1F34), Triples<2>(0x1FF8),
+	     Range(0x2030, 0x203C), Triples<3>(0x204C), Range(0x2564, 0x2570), Range(0x2770, 0x2774), Range(0x277C, 0x2780),
+	     Range(0x28D4, 0x28D8));
+constexpr ByteRange kFighterPerMachine[] = {
+	HisWord(0x128),  HisWord(0x1B00), HisWord(0x1B20), HisWord(0x1B40), HisWord(0x1BD4), HisWord(0x1BDC), HisWord(0x1BE0),
+	HisWord(0x1C0C), HisWord(0x1C84), HisWord(0x1C88), HisWord(0x1C8C), HisWord(0x1E98), HisWord(0x1FF0), HisWord(0x203C),
+	HisWord(0x2040), HisWord(0x2044), HisWord(0x207C), HisWord(0x2080), HisWord(0x20CC), HisWord(0x20D0), HisWord(0x211C),
+	HisWord(0x2120), HisWord(0x216C), HisWord(0x2170), HisWord(0x21BC), HisWord(0x21CC), HisWord(0x257C), HisWord(0x2580),
+	HisWord(0x25AC), HisWord(0x260C), HisWord(0x263C), HisWord(0x28CC),
+};
+constexpr MaskGroup kFighter[] = {
+	{MaskScope::Both, MaskWhen::Always, kFighterPose,
+	 "the animation pose and bone matrices: render state a resimulation does not reproduce and gameplay does not read "
+	 "(FRaccie: 12000 frames, 21 rollbacks; also 1 ULP apart between Windows and Proton)"},
+	{MaskScope::Both, MaskWhen::Always, kFighterOwnBuffer, kOwnBuffer},
+	{MaskScope::Both, MaskWhen::Always, kFighterEntryOwned, kEntryOwned},
+	{MaskScope::PeersOnly, MaskWhen::Always, kFighterPerMachine, kPerMachine},
+};
+
+// Projectile::Detail::Actor (his "Actor@Detail@Projectile" rows, and SkipCameraRows).
+constexpr ByteRange kProjectileCameraRows[] = {HisRange(net::kProjectileRowsBegin, net::kProjectileRowsEnd)};
+constexpr ByteRange kProjectilePerMachine[] = {
+	HisWord(0xBC),  HisWord(0xC0),  HisWord(0xEC),  HisWord(0x164), HisWord(0x168), HisWord(0x16C),
+	HisWord(0x204), HisWord(0x378), HisWord(0x4D0), HisWord(0x51C), HisWord(0x520), HisWord(0x56C),
+};
+constexpr ByteRange kProjectileOwnBuffer[] = {{0xE4, 0xEC}, {0x510, 0x514}};
+constexpr auto kProjectileEntryOwned = Join(Range(0x174, 0x180), Triples<6>(0x20C), Range(0x380, 0x38C), Triples<12>(0x414),
+                                            Triples<2>(0x4D8));
+constexpr MaskGroup kProjectile[] = {
+	{MaskScope::Both, MaskWhen::Always, kProjectileOwnBuffer, kOwnBuffer},
+	{MaskScope::Both, MaskWhen::Always, kProjectileEntryOwned, kEntryOwned},
+	{MaskScope::Both, MaskWhen::FacesCamera, kProjectileCameraRows,
+	 "matrix rows 0..2 of a projectile facing the camera: the camera's render product (R26, ProjectileFacing.hxx)"},
+	{MaskScope::PeersOnly, MaskWhen::Always, kProjectilePerMachine, kPerMachine},
+};
+
+// Team::Detail::Actor and Vfx::PostEffectActor: one word each between peers (his "Team@Battle" and "PostEffectActor@Vfx"
+// rows), and what X6 found.
+constexpr ByteRange kHisWordC[] = {HisWord(0xC)};
+constexpr ByteRange kTeamOwnBuffer[] = {{0xC, 0x10}};
+constexpr ByteRange kTeamEntryOwned[] = {{0x64, 0x70}};
+constexpr MaskGroup kTeam[] = {
+	{MaskScope::Both, MaskWhen::Always, kTeamOwnBuffer, kOwnBuffer},
+	{MaskScope::Both, MaskWhen::Always, kTeamEntryOwned, kEntryOwned},
+	{MaskScope::PeersOnly, MaskWhen::Always, kHisWordC, kPerMachine}};
+constexpr ByteRange kWord4[] = {{0x4, 0x8}};
+constexpr ByteRange kPostEffectEntryOwned[] = {{0x14, 0x18}};
+constexpr MaskGroup kPostEffect[] = {
+	{MaskScope::Both, MaskWhen::Always, kWord4, kOwnBuffer},
+	{MaskScope::Both, MaskWhen::Always, kPostEffectEntryOwned, kEntryOwned},
+	{MaskScope::PeersOnly, MaskWhen::Always, kHisWordC, kPerMachine}};
+
+// The coordinators, the blackout and the projectile manager: entry-owned words only (X6).
+constexpr ByteRange kCharaCoordinatorEntryOwned[] = {{0x4, 0x10}, {0x14, 0x20}};
+constexpr MaskGroup kCharaCoordinator[] = {{MaskScope::Both, MaskWhen::Always, kCharaCoordinatorEntryOwned, kEntryOwned}};
+constexpr ByteRange kProjectileCoordinatorEntryOwned[] = {{0x4, 0x10}};
+constexpr MaskGroup kProjectileCoordinator[] = {{MaskScope::Both, MaskWhen::Always, kProjectileCoordinatorEntryOwned, kEntryOwned}};
+constexpr ByteRange kBlackOutEntryOwned[] = {{0x10, 0x14}};
+constexpr MaskGroup kBlackOut[] = {{MaskScope::Both, MaskWhen::Always, kBlackOutEntryOwned, kEntryOwned}};
+
+// Whole classes (his blanked classes, R66, and the input director he never reached).
+constexpr MaskGroup kCamera[] = {{MaskScope::Both, MaskWhen::Always, kWhole,
+                                  "the camera: render state a resimulation leaves a few ULP off (ROLLBACK_STABILITY 4c)"}};
+constexpr ByteRange kAiOwnBuffer[] = {{0x1A4, 0x1A8}};
+constexpr MaskGroup kAi[] = {{MaskScope::Both, MaskWhen::Always, kAiOwnBuffer, kOwnBuffer},
+                             {MaskScope::PeersOnly, MaskWhen::Always, kWhole,
+                              "the CPU player's own state, each machine's (FRaccie blanked it between peers)"}};
+// Four std::strings (28 bytes each from +0x0: allocator word, 16-byte buffer, size, capacity). X6's values: a long
+// string's buffer holds its heap pointer (each entry its own, 0x80 apart) and garbage after it; a short one keeps an
+// older record's bytes past its end (0xE/0xF, 6/0xF in an unchanged director). The sizes stay hashed.
+constexpr ByteRange kTrainingStringBuffers[] = {{0x4, 0x14}, {0x20, 0x30}, {0x3C, 0x4C}, {0x58, 0x68}};
+constexpr MaskGroup kTraining[] = {
+	{MaskScope::Both, MaskWhen::Always, kTrainingStringBuffers,
+	 "the buffers of four std::strings: an entry's own heap pointer, or an older record's bytes past the end (X6)"},
+	{MaskScope::PeersOnly, MaskWhen::Always, kWhole, "the training options, each machine's own (FRaccie blanked it between peers)"}};
+constexpr ByteRange kProjectileManagerEntryOwned[] = {{0x28, 0x2C}};
+constexpr MaskGroup kProjectileManager[] = {
+	{MaskScope::Both, MaskWhen::Always, kProjectileManagerEntryOwned, kEntryOwned},
+	{MaskScope::PeersOnly, MaskWhen::Always, kWhole,
+	 "R66: hashed in one process; between peers once package B5 lists its per-machine words"}};
+constexpr MaskGroup kVfxContainer[] = {
+	{MaskScope::Both, MaskWhen::Always, kWord4, kOwnBuffer},
+	{MaskScope::PeersOnly, MaskWhen::Always, kWhole,
+	 "its arena of pooled effects holds heap pointers (FRaccie blanked it); hashed in one process, where R13's kills show"}};
+constexpr MaskGroup kInputRings[] = {
+	{MaskScope::PeersOnly, MaskWhen::Always, kWhole,
+	 "its pad rings were never in FRaccie's proven peer sum (his walk did not reach them): unproven between peers"}};
+
+// The gap regions (BattleExtras.hxx), in their saved bytes.
+constexpr auto kTailLive = [] {
+	std::array<ByteRange, std::size(net::kFighterTailLive)> live{};
+	for (std::size_t i = 0; i < live.size(); ++i) {
+		live[i] = {static_cast<std::uint32_t>(net::kFighterTailLive[i].begin - net::kFighterTailBegin),
+		           static_cast<std::uint32_t>(net::kFighterTailLive[i].end - net::kFighterTailBegin)};
+	}
+	return live;
+}();
+constexpr ByteRange kMotionActionWords[] = {{static_cast<std::uint32_t>(kMotionAction - kMotionBegin),
+                                             static_cast<std::uint32_t>(kMotionAction - kMotionBegin + kMotionActionSize)}};
+constexpr auto kTrackWords = [] {
+	std::array<ByteRange, net::kMotionTracks> tracks{};
+	for (std::size_t i = 0; i < tracks.size(); ++i) {
+		const auto at = static_cast<std::uint32_t>(net::MotionTrackOffset(i));
+		tracks[i] = {at, at + static_cast<std::uint32_t>(sizeof(net::TrackWords))};
+	}
+	return tracks;
+}();
+constexpr MaskGroup kTailGroups[] = {
+	{MaskScope::Both, MaskWhen::Always, kTailLive,
+	 "the live words no restore writes (FighterTail.hxx: vf3's list, the state machine, the hit vector, the memento ring)"}};
+constexpr MaskGroup kMotionGroups[] = {
+	{MaskScope::Both, MaskWhen::Always, kMotionActionWords, "the current Action shared_ptr, which no restore writes"},
+	{MaskScope::PeersOnly, MaskWhen::Always, kTrackWords,
+	 "the 80 track shared_ptrs: heap pointers set once per battle (MotionTracks.hxx)"}};
+constexpr RegionMask kRegions[] = {{RegionKind::FighterTail, kTailGroups}, {RegionKind::Motion, kMotionGroups}};
+
+} // namespace
+
+std::array<ClassMask, kMaskedClasses> ClassMasks(const BattleAddresses& a) {
+	const auto& o = a.objects;
+	return {{
+		{o.charaActor, "Chara::Detail::Actor", kFighter},
+		{o.projectileActor, "Projectile::Detail::Actor", kProjectile},
+		{o.teamActor, "Team::Detail::Actor", kTeam},
+		{o.postEffectActor, "Vfx::PostEffectActor", kPostEffect},
+		{o.viewDirector, "View::Director", kCamera},
+		{o.aiActor, "AI::Detail::Actor", kAi},
+		{o.trainingDirector, "Training::Director", kTraining},
+		{o.projectileManager, "Projectile::Detail::Manager", kProjectileManager},
+		{o.vfxContainer, "Vfx::Impl::Container", kVfxContainer},
+		{a.input.detailDirector, "Input::Detail::Director", kInputRings},
+		{o.charaCoordinator, "Chara::Detail::Coordinator", kCharaCoordinator},
+		{o.projectileCoordinator, "Projectile::Detail::Coordinator", kProjectileCoordinator},
+		{o.blackOutDirector, "BlackOut::Director", kBlackOut},
+		// Hashed whole in both scopes, as FRaccie's sum hashed them (X6 found no word of theirs that differs per entry).
+		{o.vfxActor, "Vfx::Impl::Actor", {}},
+		{o.itemActor, "ItemActor", {}},
+		{o.itemBlrMask, "ItemActor_BLR_Mask", {}},
+		{o.itemBlrClaw, "ItemActor_BLR_Claw", {}},
+		{o.itemCdyKnife, "ItemActor_CDY_Knife", {}},
+		{o.timeDirector, "Time::Director", {}},
+		{o.matchDirector, "Match::Director", {}},
+		{o.rankDirector, "Rank::Director", {}},
+		{o.replayDirector, "Replay::Director", {}},
+	}};
+}
+
+std::span<const RegionMask> RegionMasks() {
+	return kRegions;
+}
+
+std::size_t HashedParts(std::span<const MaskGroup> groups, HashScope scope, bool facesCamera, ByteRange entry,
+                        std::span<ByteRange, kMaxHashedParts> parts) {
+	// At most one part more than there are masked ranges.
+	std::array<ByteRange, kMaxHashedParts - 1> masked;
+	std::size_t count = 0;
+	for (const MaskGroup& group : groups) {
+		if (group.scope == MaskScope::PeersOnly && scope != HashScope::Peers) continue;
+		if (group.when == MaskWhen::FacesCamera && !facesCamera) continue;
+		for (const ByteRange& r : group.ranges) {
+			const ByteRange clipped{std::max(r.begin, entry.begin), std::min(r.end, entry.end)};
+			if (clipped.begin >= clipped.end) continue;
+			assert(count < masked.size() && "a mask row with more ranges than kMaxHashedParts - 1");
+			if (count < masked.size()) masked[count++] = clipped;
+		}
+	}
+	std::sort(masked.begin(), masked.begin() + count, [](ByteRange x, ByteRange y) { return x.begin < y.begin; });
+	std::size_t written = 0;
+	std::uint32_t at = entry.begin;
+	for (std::size_t i = 0; i < count; ++i) {
+		if (masked[i].begin > at) parts[written++] = {at, masked[i].begin};
+		at = std::max(at, masked[i].end);
+	}
+	if (at < entry.end) parts[written++] = {at, entry.end};
+	return written;
+}
+
+} // namespace sfxt::game

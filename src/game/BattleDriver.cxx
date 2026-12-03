@@ -2,8 +2,6 @@
 
 namespace sfxt::game {
 
-int __fastcall UpdateDetour(void* system, void*);
-
 namespace {
 
 // The two hooks' only state: where the driver is, and the functions the trampolines run. Each target starts as the
@@ -27,11 +25,15 @@ int BattleUpdate::RunOriginal() {
 	return reinterpret_cast<UpdateFn>(s_updateTarget)(system_);
 }
 
+namespace {
+
 int __fastcall UpdateDetour(void* system, void*) {
 	if (!s_driver) return reinterpret_cast<UpdateFn>(s_updateTarget)(system);
 	BattleUpdate update(system);
 	return s_driver->Update(update);
 }
+
+} // namespace
 
 void SetBattleDriver(BattleDriver* driver) {
 	s_driver = driver;

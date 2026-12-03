@@ -25,6 +25,9 @@
 #include <tlhelp32.h>
 
 #include <detours/detours.h>
+#if SFXT_WITH_LAB
+#include "lab/LabInstall.hxx"
+#endif
 #include <imgui.h>
 #include <ggponet.h>
 #include <common/sf4e__PacingController.hxx>
@@ -2278,11 +2281,8 @@ void PatchEffectTick() {
 		return;
 	}
 	g_effectTick = reinterpret_cast<decltype(g_effectTick)>(found);
-	DetourTransactionBegin();
-	DetourUpdateThread(GetCurrentThread());
 	const LONG attached = DetourAttach(reinterpret_cast<void**>(&g_effectTick), reinterpret_cast<void*>(&EffectTickHook));
-	const LONG committed = DetourTransactionCommit();
-	Log("effect tick: resims skip it (hooked at %p, attach %ld, commit %ld)", found, attached, committed);
+	Log("effect tick: resims skip it (hooked at %p, attach %ld)", found, attached);
 }
 
 // The stage's decor (Battle::Decor: the crowd, the scenery's motions and material scrolls, their reactions to the
@@ -2315,11 +2315,8 @@ void PatchDecorResim() {
 		return;
 	}
 	g_actorUpdate = reinterpret_cast<decltype(g_actorUpdate)>(found);
-	DetourTransactionBegin();
-	DetourUpdateThread(GetCurrentThread());
 	const LONG attached = DetourAttach(reinterpret_cast<void**>(&g_actorUpdate), reinterpret_cast<void*>(&ActorUpdateHook));
-	const LONG committed = DetourTransactionCommit();
-	Log("decor resim: skipped (actor update hooked at %p, attach %ld, commit %ld)", found, attached, committed);
+	Log("decor resim: skipped (actor update hooked at %p, attach %ld)", found, attached);
 }
 
 int Update(void* systemPtr) {
@@ -2781,6 +2778,63 @@ void LogStackWords(const DWORD* stack, int words) {
 	}
 }
 
+// Who drives the battles of this process, decided once (ChooseBattleOwner) and nowhere else: the sidecar's own netcode
+// (its battle step, pads, sounds, HUD, seed and item hooks, its resim patches, the F9 pair and FRaccie's lab), or, under
+// SFXT_SYNCTEST in a lab build, the rollback core (src/lab/SyncTestLab: its own hooks in one transaction, GameBattle,
+// the synctest). The two never both hook a battle: the core's commit verifies every prologue, so a hook the sidecar left
+// on one of its targets fails it whole.
+enum class BattleOwner { Sidecar, RollbackLab };
+
+// The sidecar's netcode hooks, attached inside the caller's open transaction. Both resim patches are no-ops outside a
+// resim, so they go in at boot: a DetourAttach suspends the threads, which mid-match is a hitch.
+void AttachSidecarNetcode() {
+	PatchEffectTick();
+	PatchDecorResim();
+	g_update = reinterpret_cast<UpdateFn>(Rebase(g_build->systemUpdate));
+	DetourAttach(reinterpret_cast<PVOID*>(&g_update), reinterpret_cast<PVOID>(UpdateHook));
+	g_readPads = reinterpret_cast<ReadPadsFn>(Rebase(g_build->readPads));
+	DetourAttach(reinterpret_cast<PVOID*>(&g_readPads), reinterpret_cast<PVOID>(ReadPadsHook));
+	AttachSounds(); // SidecarSound.cxx: the Actor's sound calls
+	g_hudChange = reinterpret_cast<HudChangeFn>(Rebase(g_build->hudChange));
+	DetourAttach(reinterpret_cast<PVOID*>(&g_hudChange), reinterpret_cast<PVOID>(HudChangeHook));
+	g_hudCancelSwaps = reinterpret_cast<HudCancelSwapsFn>(Rebase(g_build->hudCancelSwaps));
+	DetourAttach(reinterpret_cast<PVOID*>(&g_hudCancelSwaps), reinterpret_cast<PVOID>(HudCancelSwapsHook));
+	g_hudCancelEvents = reinterpret_cast<HudCancelEventsFn>(Rebase(g_build->hudCancelEvents));
+	DetourAttach(reinterpret_cast<PVOID*>(&g_hudCancelEvents), reinterpret_cast<PVOID>(HudCancelEventsHook));
+	g_matchSeed = reinterpret_cast<MatchSeedFn>(Rebase(g_build->matchSeed));
+	DetourAttach(reinterpret_cast<PVOID*>(&g_matchSeed), reinterpret_cast<PVOID>(MatchSeedHook));
+	g_itemActorCtor = reinterpret_cast<ItemActorCtorFn>(Rebase(g_build->itemActorCtor));
+	DetourAttach(reinterpret_cast<PVOID*>(&g_itemActorCtor), reinterpret_cast<PVOID>(ItemActorCtorHook));
+}
+
+const char* Switch(const char* name) {
+	return getenv(name);
+}
+
+#if SFXT_WITH_LAB
+BattleOwner ChooseBattleOwner() {
+	return lab::SyncTestRequested(&Switch) ? BattleOwner::RollbackLab : BattleOwner::Sidecar;
+}
+
+// The lab lives for the process; the game's lab battle is the developer's launched Versus (SFXT_FORCE_PICKS, DevLaunch).
+void StartRollbackLab() {
+	std::string why;
+	const std::optional<lab::LabOptions> options = lab::ReadLabOptions(&Switch, &why);
+	if (!options) {
+		Log("lab: not started (%s): battles run the game's own update", why.c_str());
+		return;
+	}
+	const auto log = [](std::string_view line) { Log("%.*s", static_cast<int>(line.size()), line.data()); };
+	if (!lab::InstallSyncTestLab(*options, log, &game::TakeLaunchedBattle, instance::DataDir(), &why))
+		Log("lab: not installed (%s): battles run the game's own update", why.c_str());
+}
+#else
+BattleOwner ChooseBattleOwner() {
+	return BattleOwner::Sidecar;
+}
+void StartRollbackLab() {}
+#endif
+
 } // namespace
 
 bool NetplayBattle() { return g_netMode && g_ggpo && g_netBattle; }
@@ -2849,32 +2903,16 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {
 		guests::Apply(*online);  // after the overlay's hooks (the gate files), before the title reads const.lua
 	}
 	else Log("sidecar: no online addresses for the %s build; multi-instance and save xuid left as they are", g_build->name);
-	// Both are no-ops outside a resim, so they go in at boot: a DetourAttach suspends the threads, which mid-match is a hitch.
-	PatchEffectTick();
-	PatchDecorResim();
-	g_update = reinterpret_cast<UpdateFn>(Rebase(g_build->systemUpdate));
+	const BattleOwner owner = ChooseBattleOwner();
 	DetourTransactionBegin();
 	DetourUpdateThread(GetCurrentThread());
 	documents::Attach(); // SFXT_DOCUMENTS=instance: the instance's own saves and config (UNLOCK, SAVES.md recipe A)
-	DetourAttach(reinterpret_cast<PVOID*>(&g_update), reinterpret_cast<PVOID>(UpdateHook));
-	g_readPads = reinterpret_cast<ReadPadsFn>(Rebase(g_build->readPads));
-	DetourAttach(reinterpret_cast<PVOID*>(&g_readPads), reinterpret_cast<PVOID>(ReadPadsHook));
-	AttachSounds(); // SidecarSound.cxx: the Actor's sound calls
-	g_hudChange = reinterpret_cast<HudChangeFn>(Rebase(g_build->hudChange));
-	DetourAttach(reinterpret_cast<PVOID*>(&g_hudChange), reinterpret_cast<PVOID>(HudChangeHook));
-	g_hudCancelSwaps = reinterpret_cast<HudCancelSwapsFn>(Rebase(g_build->hudCancelSwaps));
-	DetourAttach(reinterpret_cast<PVOID*>(&g_hudCancelSwaps), reinterpret_cast<PVOID>(HudCancelSwapsHook));
-	g_hudCancelEvents = reinterpret_cast<HudCancelEventsFn>(Rebase(g_build->hudCancelEvents));
-	DetourAttach(reinterpret_cast<PVOID*>(&g_hudCancelEvents), reinterpret_cast<PVOID>(HudCancelEventsHook));
-	g_matchSeed = reinterpret_cast<MatchSeedFn>(Rebase(g_build->matchSeed));
-	DetourAttach(reinterpret_cast<PVOID*>(&g_matchSeed), reinterpret_cast<PVOID>(MatchSeedHook));
+	if (owner == BattleOwner::Sidecar) AttachSidecarNetcode();
 	g_titleWait = reinterpret_cast<TitleStateFn>(Rebase(g_build->titleWait));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_titleWait), reinterpret_cast<PVOID>(TitleWaitHook));
 	g_integrity = Rebase(g_build->integrityCheck);
 	DetourAttach(reinterpret_cast<PVOID*>(&g_integrity), reinterpret_cast<PVOID>(IntegrityHook));
-	g_itemActorCtor = reinterpret_cast<ItemActorCtorFn>(Rebase(g_build->itemActorCtor));
-	DetourAttach(reinterpret_cast<PVOID*>(&g_itemActorCtor), reinterpret_cast<PVOID>(ItemActorCtorHook));
-	g_frameEnd =reinterpret_cast<FrameEndFn>(Rebase(g_build->frameEnd));
+	g_frameEnd = reinterpret_cast<FrameEndFn>(Rebase(g_build->frameEnd));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_frameEnd), reinterpret_cast<PVOID>(FrameEndHook));
 	AttachMenuHooks();
 	// Ember's shell over the game (src/ember/EmberHost): its overlay on the game's Direct3D 9 device, unless SFXT_OVERLAY=0, with
@@ -2893,7 +2931,9 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {
 	// Started after AttachSounds, whose results (VoicesInSim) it hashes, whatever the commit gave; it runs once DllMain has
 	// returned.
 	CloseHandle(CreateThread(nullptr, 0, [](void*) -> DWORD { return LogGameData(), 0; }, nullptr, 0, nullptr));
-	Log("sidecar loaded: image %p, stress %d, overlay %s, hook %s", GetModuleHandleW(nullptr), g_stress, !overlay ? "off" : hooked ? "on" : "FAILED",
-	    error ? "FAILED" : "ok");
+	Log("sidecar loaded: image %p, stress %d, overlay %s, hook %s, battles driven by %s", GetModuleHandleW(nullptr), g_stress,
+	    !overlay ? "off" : hooked ? "on" : "FAILED", error ? "FAILED" : "ok",
+	    owner == BattleOwner::Sidecar ? "the sidecar" : "the rollback core's lab");
+	if (owner == BattleOwner::RollbackLab) StartRollbackLab(); // its own transaction, after the port base's
 	return TRUE;
 }

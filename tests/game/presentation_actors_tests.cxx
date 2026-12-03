@@ -1,0 +1,34 @@
+// PresentationActors (src/game/PresentationActors): only Decor::Detail::Actor skips re-simulated frames; the stage's
+// effect actors (DecorFx) and every other actor simulate.
+#include <doctest/doctest.h>
+
+#include "FakeEva.hxx"
+#include "game/battle/PresentationActors.hxx"
+
+using namespace sfxt::game;
+using namespace sfxt::game::test;
+
+namespace {
+// DecorFx::Detail::Actor's vftables (design 8.g): they must simulate.
+constexpr GameAddress kSteamDecorFx = 0xE3BCBC, kCommunityDecorFx = 0xE36C8C;
+// Vfx::Impl::Container, an ordinary battle object.
+constexpr GameAddress kSteamVfxContainer = 0xE3A3EC;
+} // namespace
+
+TEST_CASE("decor models run on live frames only, in both builds") {
+	CHECK(RoleOf(0xE38C64, kSteamEffectBuild) == ResimRole::LiveFramesOnly);
+	CHECK(RoleOf(0xE33C34, kCommunityEffectBuild) == ResimRole::LiveFramesOnly);
+}
+
+TEST_CASE("stage effect actors and everything else simulate") {
+	CHECK(RoleOf(kSteamDecorFx, kSteamEffectBuild) == ResimRole::Simulate);
+	CHECK(RoleOf(kCommunityDecorFx, kCommunityEffectBuild) == ResimRole::Simulate);
+	CHECK(RoleOf(kSteamVfxContainer, kSteamEffectBuild) == ResimRole::Simulate);
+	CHECK(RoleOf(0xE33C34, kSteamEffectBuild) == ResimRole::Simulate); // another build's decor address means nothing here
+}
+
+TEST_CASE("a relocated image moves the table with it") {
+	const EffectBuild moved = BuildAt(ExeBuild::Steam, 0x10000);
+	CHECK(RoleOf(0xE38C64 + 0x10000, moved) == ResimRole::LiveFramesOnly);
+	CHECK(RoleOf(0xE38C64, moved) == ResimRole::Simulate);
+}
