@@ -14,9 +14,11 @@
 // restore has killed the objects born after the frame (design 8.f's order). Effects are presentation: nothing here can
 // fail a save or a load. Game thread only. Includes: Windows and Detours through HookSet.
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <variant>
 
 #include "game/BattleAddresses.hxx"
@@ -85,6 +87,14 @@ public:
 	};
 	Trace Traced() const { return {reclaim_.Reclaims(), reclaimsOutside_, deadOutside_}; }
 	std::size_t Held() const { return reclaim_.Held(); }
+	// Where the getter's "dead" answers outside a reclaim came from (the lab's hunt for a reclaim path the hold misses):
+	// each distinct return address once, and whether the call came inside a simulated update.
+	struct DeadCaller {
+		std::uintptr_t returnAddress = 0;
+		bool inUpdate = false;
+	};
+	static constexpr std::size_t kDeadCallers = 8;
+	std::span<const DeadCaller> DeadCallers() const { return {deadCallers_.data(), deadCallerCount_}; }
 
 private:
 	static BattleEffects* s_owner;
@@ -104,6 +114,9 @@ private:
 	bool reclaiming_ = false;              // inside the containers' reclaim, inside a frame
 	bool guardTripped_ = false, guardUnreported_ = false;
 	std::uint32_t reclaimsOutside_ = 0, deadOutside_ = 0;
+	std::array<DeadCaller, kDeadCallers> deadCallers_{};
+	std::size_t deadCallerCount_ = 0;
+	void NoteDeadCaller(std::uintptr_t returnAddress);
 
 	// The originals: the two slots' entries and the three detours' trampolines (each starts as the function's address).
 	void* reclaim_original_ = nullptr;

@@ -234,6 +234,13 @@ void SyncTestLab::AfterFrame(std::int32_t clockBefore, double ms) {
 		netplay::Logf(log_, "x1: effects trace at frame %d: reclaimed through the hold %u, container reclaims outside a frame %u, "
 		              "dead answered outside a reclaim %u", frame_ - 1, t.reclaims, t.reclaimsOutsideFrames, t.deadOutsideReclaims);
 		effectsTrace_ = t;
+		for (std::size_t i = deadCallersLogged_; i < effects_.DeadCallers().size(); ++i) {
+			const game::BattleEffects::DeadCaller& c = effects_.DeadCallers()[i];
+			netplay::Logf(log_, "x1: dead answered outside a reclaim, called from %08X (%s)",
+			              static_cast<unsigned>(c.returnAddress - reinterpret_cast<std::uintptr_t>(game::MainImage()) + game::kPreferredBase),
+			              c.inUpdate ? "inside a simulated update" : "outside any update");
+		}
+		deadCallersLogged_ = effects_.DeadCallers().size();
 	}
 	if (options_.vfxLines || options_.x1) {
 		const game::VfxCensus census = game::CountVfx(View(), 0);

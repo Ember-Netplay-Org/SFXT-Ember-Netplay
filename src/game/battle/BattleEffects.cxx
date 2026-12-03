@@ -1,5 +1,8 @@
 #include "game/battle/BattleEffects.hxx"
 
+#include <intrin.h>
+
+#include <algorithm>
 #include <cassert>
 #include <cstring>
 #include <utility>
@@ -195,10 +198,21 @@ int __fastcall BattleEffects::AliveShim(void* actor, void*) {
 	BattleEffects& self = *s_owner;
 	const int alive = reinterpret_cast<AliveFn>(self.alive_original_)(actor);
 	if (!self.reclaiming_) {
-		self.deadOutside_ += alive ? 0u : 1u;
+		if (!alive) {
+			++self.deadOutside_;
+			self.NoteDeadCaller(reinterpret_cast<std::uintptr_t>(_ReturnAddress()));
+		}
 		return alive;
 	}
 	return self.reclaim_.KeepAlive(reinterpret_cast<VfxObject>(actor), alive != 0) ? 1 : 0;
+}
+
+void BattleEffects::NoteDeadCaller(std::uintptr_t returnAddress) {
+	const auto end = deadCallers_.begin() + static_cast<std::ptrdiff_t>(deadCallerCount_);
+	const bool known = std::any_of(deadCallers_.begin(), end, [&](const DeadCaller& c) {
+		return c.returnAddress == returnAddress && c.inUpdate == updating_;
+	});
+	if (!known && deadCallerCount_ < deadCallers_.size()) deadCallers_[deadCallerCount_++] = {returnAddress, updating_};
 }
 
 // A replayed frame skips the pure decor models (PresentationActors); every other actor updates as the game has it.
