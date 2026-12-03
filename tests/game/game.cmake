@@ -1,0 +1,7 @@
+# The rollback core's game-facing half (src/game, cmake/sfxt_60_game.cmake): address tables, hooks and patches over
+# synthetic memory, with no game. Rung R0 of docs/design/EMBER_ROLLBACK_CORE.md section 7 is tools/check_addresses.py,
+# which checks the real tables against the real exes.
+sfxt_add_unit_test(NAME SfxtGameCodePatch LABELS unit SOURCES code_patch_test.cxx LIBS sfxt_game STD 20 TIMEOUT 15)
+sfxt_add_unit_test(NAME SfxtGameHookSet LABELS unit SOURCES hook_set_test.cxx LIBS sfxt_game STD 20 TIMEOUT 30)
+sfxt_add_unit_test(NAME SfxtGameBattleAddresses LABELS unit SOURCES battle_addresses_test.cxx LIBS sfxt_game STD 20 TIMEOUT 15)
+sfxt_add_unit_test(NAME SfxtGameBattleDriver LABELS unit SOURCES battle_driver_test.cxx LIBS sfxt_game STD 20 TIMEOUT 30)
