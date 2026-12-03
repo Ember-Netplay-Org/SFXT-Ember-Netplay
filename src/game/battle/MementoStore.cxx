@@ -14,20 +14,11 @@ void CallSlot(void* object, std::size_t slot, FrameKey key) {
 	reinterpret_cast<SlotFn>((*static_cast<void***>(object))[slot])(object, &id);
 }
 
-using Objects = decltype(BattleAddresses::objects);
-struct KeyRow {
-	Vtable Objects::*vtable;
-	std::size_t key;
-};
-constexpr KeyRow kDirectorKeys[] = {
-	{&Objects::timeDirector, 0x58},     {&Objects::matchDirector, 0x1CC},    {&Objects::rankDirector, 0x118},
-	{&Objects::replayDirector, 0x68},   {&Objects::trainingDirector, 0x1DC}, {&Objects::viewDirector, 0x11C},
-	{&Objects::blackOutDirector, 0x80},
-};
+// Input::Detail::Director's ring (mementoKey.inputRecord's `cmp [ebx+2012Ch], 0`).
 constexpr std::size_t kInputDetailKey = 0x2012C;
 
-GameMementoKey* KeyAt(void* object, std::size_t offset) {
-	return reinterpret_cast<GameMementoKey*>(static_cast<std::uint8_t*>(object) + offset);
+const GameMementoKey* KeyAt(const void* object, std::size_t offset) {
+	return reinterpret_cast<const GameMementoKey*>(static_cast<const std::uint8_t*>(object) + offset);
 }
 
 } // namespace
@@ -52,18 +43,36 @@ MementoRestore RestoreMementos(const BattleSystem& s, FrameKey key) {
 	return restore;
 }
 
+void RecordObject(void* object, MementoId id) {
+	CallSlot(object, kRecordSlot, id);
+}
+
+Vtable RingClassVtable(const BattleAddresses& a, std::size_t ringClass) {
+	return ringClass < a.rings.count ? a.rings.items[ringClass].vtable : a.input.detailDirector;
+}
+
+ObjectRing RingOf(const BattleSystem& s, void* object) {
+	const BattleAddresses& a = s.Addresses();
+	if (s.Is(object, a.input.director)) {
+		const std::uint8_t* detail = BattleSystem::InputDetailOf(object);
+		if (!detail) return {};
+		return {RingKind::Known, detail, InputRingClass(a), KeyAt(detail, kInputDetailKey)};
+	}
+	const std::span<const MementoRing> rings = a.rings.All();
+	for (std::size_t i = 0; i < rings.size(); ++i) {
+		if (s.Is(object, rings[i].vtable)) return {RingKind::Known, object, i, KeyAt(object, rings[i].key)};
+	}
+	return s.MementoClassOf(object) ? ObjectRing{RingKind::Unknown, object} : ObjectRing{};
+}
+
 DirectorKeys FindDirectorKeys(const BattleSystem& s) {
 	DirectorKeys keys;
-	const auto add = [&](void* director, GameMementoKey* key) {
-		assert(keys.count < keys.items.size() && "a battle has one director of each class");
-		if (keys.count < keys.items.size()) keys.items[keys.count++] = {director, key};
-	};
 	s.ForEachDirector([&](void* director) {
-		for (const KeyRow& row : kDirectorKeys) {
-			if (s.Is(director, s.Addresses().objects.*row.vtable)) add(director, KeyAt(director, row.key));
-		}
+		const ObjectRing ring = RingOf(s, director);
+		if (ring.kind != RingKind::Known) return;
+		assert(keys.count < keys.items.size() && "a battle has one director of each class");
+		if (keys.count < keys.items.size()) keys.items[keys.count++] = {ring.holder, ring.key};
 	});
-	if (std::uint8_t* detail = s.InputDetail()) add(detail, KeyAt(detail, kInputDetailKey));
 	return keys;
 }
 

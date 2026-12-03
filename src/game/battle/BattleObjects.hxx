@@ -96,6 +96,8 @@ public:
 	// Input::Detail::Director (the input director's own state: pads, frames, the rings), reached from Input::Director
 	// +0x54; null without an input director.
 	std::uint8_t* InputDetail() const;
+	// The same, from the input director itself.
+	static std::uint8_t* InputDetailOf(const void* inputDirector);
 	// The spawn clock: what ActorMediator slot 19 (S 0xB63B40 / C 0xB5EF20) stamps every Vfx spawn with, read where it
 	// reads it (Input::Detail::Director +0x58, the current input frame); -1 without an input director, as slot 19.
 	std::int32_t SpawnClock() const;

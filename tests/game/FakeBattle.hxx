@@ -71,7 +71,8 @@ template <std::size_t Size, std::size_t KeyOffset, std::size_t StateOffset> stru
 	static int __fastcall Record(RingObject* self, void*, MementoId* id) {
 		GameMementoKey& key = self->Key();
 		if (!key.mementoable) {
-			key = GameMementoKey{self, self->metadata.data(), self->capacity, self->mementos.data(), 0, 0};
+			const std::uint32_t bytes = self->capacity * (sizeof(std::uint32_t) + GameMementoKey::kMetadataEntryBytes);
+			key = GameMementoKey{self, self->metadata.data(), self->capacity, self->mementos.data(), bytes, 0};
 			for (MementoRingEntry& e : self->metadata) e = {0xFFFFFFFF, 0xFFFFFFFF, nullptr};
 		}
 		MementoRingEntry& entry = key.metadata[key.next];

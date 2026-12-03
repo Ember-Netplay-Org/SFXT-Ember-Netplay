@@ -84,6 +84,8 @@ struct Battle {
 	Battle() {
 		a.objects.timeDirector = TimeDirector::MakeVtable(image);
 		a.objects.matchDirector = MatchDirector::MakeVtable(image);
+		a.rings.Add(a.objects.timeDirector, 0x58); // their RING rows
+		a.rings.Add(a.objects.matchDirector, 0x1CC);
 		a.input.director = FakeInput::MakeVtable(image);
 		a.objects.soundActor = image.Add({nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
 		                                  reinterpret_cast<const void*>(&SoundActor::Record),
