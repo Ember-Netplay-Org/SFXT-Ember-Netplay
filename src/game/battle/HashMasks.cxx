@@ -147,7 +147,10 @@ constexpr MaskGroup kCharaCoordinator[] = {{MaskScope::Both, MaskWhen::Always, k
 constexpr auto kProjectileCoordinatorVectors = VectorsAt<1>(0x4);
 constexpr auto kProjectileCoordinatorEntryOwned = Whole(kProjectileCoordinatorVectors);
 constexpr MaskGroup kProjectileCoordinator[] = {{MaskScope::Both, MaskWhen::Always, kProjectileCoordinatorEntryOwned, kEntryOwned}};
-constexpr ByteRange kBlackOutEntryOwned[] = {{0x10, 0x14}};
+// BlackOut: a whole vector at +0x10. X6 saw only its first word differ (it was empty then); during a super's blackout
+// its other words hold heap pointers too, different in every process (reference runs, EMBER_DETERMINISM.md cause C4).
+constexpr auto kBlackOutVectors = VectorsAt<1>(0x10);
+constexpr auto kBlackOutEntryOwned = Whole(kBlackOutVectors);
 constexpr MaskGroup kBlackOut[] = {{MaskScope::Both, MaskWhen::Always, kBlackOutEntryOwned, kEntryOwned}};
 
 // Whole classes (his blanked classes, R66, and the input director he never reached).
@@ -204,13 +207,33 @@ constexpr auto kTrackWords = [] {
 	}
 	return tracks;
 }();
+// THE REFERENCE RUNS (EMBER_DETERMINISM.md; tools/refdiff.py on two processes of one lab battle, desktop and Proton,
+// and the first two-copy netplay battles): words that differ between two healthy processes from the battle's first
+// frame while every gameplay memento agrees. In the tail (offsets from kFighterTailBegin): three words the fighter's
+// constructor (Steam 0x8DD8F0, which writes every other word from +0x1C2C to +0x3718) never writes: the allocator words
+// of the std::vectors at +0x1C3C (vf3's list) and +0x3698 (the hit vector), a stateless std::allocator that nothing
+// reads, and +0x371C, the padding after the memento ring that ends the 0x3720-byte object (malloc 0x3730, 16-aligned).
+// Each holds what the heap held: "MN_M", 1.0f, 2 or 0 in one process, other bytes in another.
+constexpr ByteRange kTailUnwritten[] = {{0x1C48 - net::kFighterTailBegin, 0x1C4C - net::kFighterTailBegin},
+                                        {0x36A4 - net::kFighterTailBegin, 0x36A8 - net::kFighterTailBegin},
+                                        {0x371C - net::kFighterTailBegin, 0x3720 - net::kFighterTailBegin}};
+// In the motion block (offsets from kMotionBegin): the constructor (0x8E74D0) lays out {pointer, -1, -1, 0} records at
+// +0x820, +0x830, +0x844, +0x854, +0x864 and a pointer pair at +0x874, which the intro fills with heap pointers; and it
+// never writes +0x8D4..+0x8E0, which hold heap leftovers ("opFlags" in one copy) for the whole battle.
+constexpr ByteRange kMotionPointers[] = {{0x820, 0x824}, {0x830, 0x834}, {0x844, 0x848}, {0x854, 0x858}, {0x864, 0x868},
+                                         {0x874, 0x87C}};
+constexpr ByteRange kMotionUnwritten[] = {{0x8D4, 0x8E0}};
 constexpr MaskGroup kTailGroups[] = {
 	{MaskScope::Both, MaskWhen::Always, kTailLive,
-	 "the live words no restore writes (FighterTail.hxx: vf3's list, the state machine, the hit vector, the memento ring)"}};
+	 "the live words no restore writes (FighterTail.hxx: vf3's list, the state machine, the hit vector, the memento ring)"},
+	{MaskScope::PeersOnly, MaskWhen::Always, kTailUnwritten,
+	 "words no code writes (two vectors' allocator words, the object's end padding): each process's heap leftovers"}};
 constexpr MaskGroup kMotionGroups[] = {
 	{MaskScope::Both, MaskWhen::Always, kMotionActionWords, "the current Action shared_ptr, which no restore writes"},
 	{MaskScope::PeersOnly, MaskWhen::Always, kTrackWords,
-	 "the 80 track shared_ptrs: heap pointers set once per battle (MotionTracks.hxx)"}};
+	 "the 80 track shared_ptrs: heap pointers set once per battle (MotionTracks.hxx)"},
+	{MaskScope::PeersOnly, MaskWhen::Always, kMotionPointers, "the motion records' heap pointers (constructor 0x8E74D0)"},
+	{MaskScope::PeersOnly, MaskWhen::Always, kMotionUnwritten, "bytes the constructor never writes: heap leftovers"}};
 constexpr RegionMask kRegions[] = {{RegionKind::FighterTail, kTailGroups}, {RegionKind::Motion, kMotionGroups}};
 
 } // namespace
@@ -232,7 +255,7 @@ std::array<ClassMask, kMaskedClasses> ClassMasks(const BattleAddresses& a) {
 		 "Chara::Detail::Coordinator vectors"},
 		{o.projectileCoordinator, "Projectile::Detail::Coordinator", kProjectileCoordinator, kProjectileCoordinatorVectors,
 		 "Projectile::Detail::Coordinator vectors"},
-		{o.blackOutDirector, "BlackOut::Director", kBlackOut},
+		{o.blackOutDirector, "BlackOut::Director", kBlackOut, kBlackOutVectors, "BlackOut::Director vectors"},
 		// Hashed whole in both scopes, as FRaccie's sum hashed them (X6 found no word of theirs that differs per entry).
 		{o.vfxActor, "Vfx::Impl::Actor", {}},
 		{o.itemActor, "ItemActor", {}},

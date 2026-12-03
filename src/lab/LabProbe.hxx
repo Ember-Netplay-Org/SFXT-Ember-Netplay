@@ -16,6 +16,7 @@
 #include <string>
 
 #include "battle/GameBattle.hxx"
+#include "lab/FrameRecord.hxx"
 #include "lab/LabClock.hxx"
 #include "netplay/BattleGame.hxx"
 #include "netplay/NetplayLog.hxx"
@@ -65,6 +66,8 @@ public:
 	// With X1 on, after each outer frame: the effects' trace when it moved (counts, reclaims through the hold, new
 	// callers), attributed to `frame`.
 	void LogEffectsTrace(int frame);
+	// SFXT_LAB_FRAMES: every frame's first save and the inputs fed before it go to the record too (null: none).
+	void SetRecord(FrameRecord* record) { record_ = record; }
 
 	// netplay::BattleGame
 	std::string_view BuildId() const override { return game_.BuildId(); }
@@ -87,6 +90,7 @@ private:
 	LabClock& clock_;
 	netplay::LogSink log_;
 	bool x1_;
+	FrameRecord* record_ = nullptr;
 	void* system_ = nullptr;
 	const game::BattleAddresses* addresses_ = nullptr;
 	bool liveFrame_ = false;                   // the last frame played was a live one (its save is the live save)

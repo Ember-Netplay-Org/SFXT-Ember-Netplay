@@ -40,8 +40,10 @@ namespace sfxt::game {
 constexpr std::size_t kInputWindowBegin = 0x10, kInputWindowEnd = 0x100;
 
 // E3's block, the motion controller inside a fighter's ActionComponent, and the Action shared_ptr in it that a restore
-// leaves live (ActionComponent offsets).
-constexpr std::size_t kMotionBegin = 0x5C0, kMotionEnd = 0xEB0, kMotionAction = 0x8B4, kMotionActionSize = 8;
+// leaves live (ActionComponent offsets). The shared_ptr is the controller's +0x8B4 (FRaccie's kMotionAction counts from
+// the block: Sidecar.cxx `p + kMotionAction`, p = action + 0x5C0), so ActionComponent +0xE74; two copies hold different
+// heap pointers there from the intro on (EMBER_DETERMINISM.md, cause C2).
+constexpr std::size_t kMotionBegin = 0x5C0, kMotionEnd = 0xEB0, kMotionAction = kMotionBegin + 0x8B4, kMotionActionSize = 8;
 
 enum class RegionKind : std::uint8_t {
 	Plain,        // copied back as it was saved

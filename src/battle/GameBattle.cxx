@@ -288,15 +288,18 @@ bool GameBattle::InputsIgnored() const {
 }
 
 std::uint64_t GameBattle::HashSlot(int slotIndex, netplay::HashScope scope) const {
+	// The synctest's scope: the parts that will name a difference are kept now, while the rings still hold the save.
+	const bool local = scope == netplay::HashScope::Local;
+	return HashSlotParts(slotIndex, scope, local ? &images_.Record(slotIndex, SavedStream(slotIndex)) : nullptr);
+}
+
+std::uint64_t GameBattle::HashSlotParts(int slotIndex, netplay::HashScope scope, HashPartSink* parts) const {
 	assert(slotIndex >= 0 && slotIndex < slotCount_ && slots_[static_cast<std::size_t>(slotIndex)].saved);
 	const Slot& slot = slots_[static_cast<std::size_t>(slotIndex)];
-	const BattleSystem s = View();
 	const SavedState saved{slot.key, extras_.Image(slotIndex), slot.stream};
-	const bool local = scope == netplay::HashScope::Local;
-	// The synctest's scope: the parts that will name a difference are kept now, while the rings still hold the save.
 	const Timed timed(*this, BattleStep::Hash);
-	HashPartSink* parts = local ? &images_.Record(slotIndex, slot.stream) : nullptr;
-	return hash_.Hash(s, saved, local ? HashScope::Local : HashScope::Peers, parts).value;
+	const HashScope ours = scope == netplay::HashScope::Local ? HashScope::Local : HashScope::Peers;
+	return hash_.Hash(View(), saved, ours, parts).value;
 }
 
 // After each outer frame (never per replayed frame, the SF4 rule): the real sounds follow the stubs, the HUD's bars the

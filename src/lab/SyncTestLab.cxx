@@ -127,6 +127,10 @@ bool SyncTestLab::Hook(MatchStarted matchStarted, std::string* why) {
 	game_->SetStepClock(&clock_);
 	game_->KeepImageBytes(options_.keepBytes);
 	probe_.emplace(*game_, effects_, clock_, log_, options_.x1);
+	if (options_.frameRecord) {
+		record_.emplace(*game_, dataDir_, options_.frameRecord, options_.frameDumps, log_);
+		probe_->SetRecord(&*record_);
+	}
 	game::SetBattleDriver(this);
 	netplay::Logf(log_, "lab: the rollback core owns lab battles: synctest depth %d%s%s, bot %s seed %u, battle seed %08x",
 	              options_.distance, options_.scheduleSeed ? " random schedule" : "", options_.mispredict ? " mispredict" : "",
@@ -163,6 +167,12 @@ void SyncTestLab::Begin(void* system) {
 	bot_.emplace(options_.bot, options_.botSeed);
 	control_[0] = control_[1] = 0xFFFFFFFFu;
 	WatchControl();
+	if (record_) {
+		char header[160];
+		std::snprintf(header, sizeof header, "battle %u, synctest depth %d, bot %s seed %u, battle seed %08x", battles_,
+		              options_.distance, Name(options_.bot), options_.botSeed, options_.battleSeed);
+		record_->Begin(battles_, header);
+	}
 	// Depth 0 is the reference run: every frame played and saved, none restored.
 	tester_.emplace(*probe_, netplay::SyncTester::Config{options_.distance, options_.scheduleSeed, options_.mispredict, 1, false});
 	if (tester_->FirstMismatch().verdict != netplay::SyncTester::Verdict::Clean) return Mismatch();
@@ -175,6 +185,7 @@ void SyncTestLab::End(const char* why) {
 	Summary();
 	tester_.reset();
 	bot_.reset();
+	if (record_) record_->End();
 	system_ = nullptr;
 	game_->Unbind();
 }

@@ -109,7 +109,9 @@ void TheSwitchesReadAsDocumented() {
 	                                              {"SFXT_LAB_X1", "1"},
 	                                              {"SFXT_LAB_DISCOVER", "600,60"},
 	                                              {"SFXT_LAB_SHOTS", "100-102,200"},
-	                                              {"SFXT_LAB_HITCH_MS", "20"}}),
+	                                              {"SFXT_LAB_HITCH_MS", "20"},
+	                                              {"SFXT_LAB_FRAMES", "2"},
+	                                              {"SFXT_LAB_FRAME_DUMPS", "900-905,7"}}),
 	                                         &why);
 	CHECK(o.has_value());
 	CHECK_EQ(o->distance, 8);
@@ -120,15 +122,18 @@ void TheSwitchesReadAsDocumented() {
 	CHECK(o->discoverAt == std::vector<int>({60, 600}));
 	CHECK(o->Shoots(100) && o->Shoots(102) && o->Shoots(200) && !o->Shoots(103) && !o->Shoots(99));
 	CHECK_EQ(o->hitchMs, 20.0);
+	CHECK_EQ(o->frameRecord, 2);
+	CHECK(o->frameDumps == (std::vector<std::pair<int, int>>{{900, 905}, {7, 7}}));
 	const auto reference = sfxt::lab::ReadLabOptions(Env({{"SFXT_SYNCTEST", "0"}}), &why);
 	CHECK(reference && reference->distance == 0 && reference->battleSeed == 0x5EED0000u && reference->bot == BotStyle::Mix);
+	CHECK(reference->frameRecord == 0 && reference->frameDumps.empty());
 }
 
 void BadSwitchesAreRefused() {
 	for (const auto& [name, value] : std::vector<std::pair<std::string, std::string>>{
 	         {"SFXT_SYNCTEST", "9"}, {"SFXT_SYNCTEST", "x"}, {"SFXT_SYNCTEST", "0,mispredict"}, {"SFXT_SYNCTEST", "2,seed"},
 	         {"SFXT_LAB_BOT", "mash"}, {"SFXT_LAB_SEED", "zz"}, {"SFXT_LAB_DISCOVER", "-1"}, {"SFXT_LAB_SHOTS", "5-3"},
-	         {"SFXT_LAB_HITCH_MS", "0"}}) {
+	         {"SFXT_LAB_HITCH_MS", "0"}, {"SFXT_LAB_FRAMES", "3"}, {"SFXT_LAB_FRAME_DUMPS", "10-20"}}) {
 		std::map<std::string, std::string> values{{"SFXT_SYNCTEST", "1"}};
 		values[name] = value;
 		std::string why;
