@@ -21,6 +21,10 @@
 
 #include <functional>
 
+namespace sfxte {
+class PictureStore;
+}
+
 namespace sfxte::overlay {
 
 struct OverlayUi {
@@ -62,5 +66,10 @@ bool GameWindowFocused();
 // moved to a new device and every texture of the old one must be released.
 IDirect3DDevice9* Device();
 unsigned DeviceGeneration();
+
+// The game's own pictures as textures on Device() (SfxtPictures: the faces and stage pictures of the picker and of the
+// shared screens), made for the game's folder at the first call, then told each frame's number and device. Game thread,
+// inside a frame.
+PictureStore& Pictures();
 
 } // namespace sfxte::overlay

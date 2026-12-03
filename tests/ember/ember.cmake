@@ -6,3 +6,6 @@ sfxt_add_unit_test(NAME SfxtPick LABELS unit SOURCES SfxtPickTests.cxx doctest_m
 # (the runtime's own seams with it), but runs no game.
 sfxt_add_unit_test(NAME SfxtShell LABELS unit SOURCES SfxtShellTests.cxx doctest_main.cxx
     LIBS sfxt_ember doctest::doctest STD 20 TIMEOUT 30)
+# SFxT's picker: its picture store on a game folder the test builds, with a fake uploader (SfxtPictures).
+sfxt_add_unit_test(NAME SfxtPicker LABELS unit SOURCES SfxtPicturesTests.cxx doctest_main.cxx
+    LIBS sfxt_ember doctest::doctest STD 20 TIMEOUT 60)

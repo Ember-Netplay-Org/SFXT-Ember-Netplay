@@ -80,4 +80,7 @@ msgstr "As at a real arcade, a set's winner stays with the point fighter they wo
 
 msgid "menu.hint.save_ultra"
 msgstr "Save partner"
+
+msgid "room.seat_look"
+msgstr "{0} & {2} · {1}"
 )po";

@@ -39,6 +39,10 @@ constexpr ember::ShellTheme kTheme = {
 	false,
 };
 
+// SFxT's fighter pictures are the faces of its select screen (SfxtPictures), 128 pixels square: a frame that shows a
+// figure never enlarges one past twice its pixels.
+constexpr ember::PictureShapes kPictures = {128.f, 128.f, true};
+
 constexpr ember::ProductIdentity kSfxtEmber = {
 	{
 		"SFxT Ember",
@@ -60,7 +64,7 @@ constexpr ember::ProductIdentity kSfxtEmber = {
 		false,
 		0,
 		true,
-		nullptr,
+		&kPictures,
 	},
 	// Beside the sidecar (settingsBesideModule): SFxT Ember has no installer, and each copy on one PC (the two-copy
 	// test's folders) keeps its own settings and Ember ID.
