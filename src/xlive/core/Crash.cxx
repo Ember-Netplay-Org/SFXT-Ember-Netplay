@@ -19,22 +19,14 @@ std::string MisuseText(const char* name, int ordinal, uint32_t result) {
 	return text;
 }
 
-void Misuse::SetSink(Sink sink) {
-	std::lock_guard<std::mutex> hold(lock_);
-	sink_ = sink;
-}
-
 bool Misuse::Check(Log* log, const char* name, int ordinal, uint32_t result) {
 	if (!IsMisuse(result)) return false;
-	Sink sink = nullptr;
 	{
 		std::lock_guard<std::mutex> hold(lock_);
 		if (!reported_.insert(ordinal).second) return true;
-		sink = sink_;
 	}
 	const std::string text = MisuseText(name, ordinal, result);
 	if (log) log->Printf("misuse %s", text.c_str());
-	if (sink) sink("xlive misuse", text.c_str());
 	return true;
 }
 

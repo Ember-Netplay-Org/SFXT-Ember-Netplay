@@ -1,6 +1,8 @@
 # SFxT native online: the Ember xlive.dll API contract
 
-Status: spec (2026-11-08). Scope: every xlive.dll ordinal SFTK.exe imports, what Ember's
+Status: historical. The port dropped the game's own online mode (sessions, sockets, search, QoS, invites, EmberNet): see
+`XLIVE_OFFLINE.md` for what xlive.dll answers now. This page keeps the evidence (call sites, layouts, what the game checks).
+Was: spec (2026-11-08). Scope: every xlive.dll ordinal SFTK.exe imports, what Ember's
 xlive.dll must do with it, and the exact behaviour the game's callers depend on.
 Companion to `SFXT_ONLINE.md` (plan) and `TRACE_SPEC.md` (what XLLN saw on a real host).
 

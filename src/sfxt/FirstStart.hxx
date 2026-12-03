@@ -15,17 +15,6 @@ constexpr const wchar_t* kOfflineFolder = L"1000100010001000";
 
 inline std::filesystem::path SaveRoot(const std::filesystem::path& documents) { return documents / L"CAPCOM" / L"SFTK" / L"savedata"; }
 
-// Whether the game has a save under `documents`: the offline user's when `offlineUser` (the default), else any user's
-// (SFXT_SAVE_XUID=online keeps a save per XUID, whichever xlive reports).
-inline bool HasSave(const std::filesystem::path& documents, bool offlineUser) {
-	std::error_code ec;
-	const std::filesystem::path root = SaveRoot(documents);
-	if (offlineUser) return std::filesystem::is_regular_file(root / kOfflineFolder / L"save.dat", ec);
-	for (std::filesystem::directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec))
-		if (it->is_directory(ec) && std::filesystem::is_regular_file(it->path() / L"save.dat", ec)) return true;
-	return false;
-}
-
 // A save folder's name: the XUID as 16 lower-case hex digits (%016I64x).
 inline bool IsSaveFolderName(const std::wstring& name) {
 	if (name.size() != 16) return false;

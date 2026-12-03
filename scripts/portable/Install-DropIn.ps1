@@ -119,7 +119,6 @@ function Get-XliveKind([string]$Path) {
     $info = (Get-Item -LiteralPath $Path).VersionInfo
     if ("$($info.ProductName)" -eq 'SFxT Ember') { return 'ember' }
     if ("$($info.ProductName) $($info.FileDescription)" -match 'LiveLessNess') { return 'xlln' }
-    try { if ((Get-PeExports $Path).Names -contains 'EmberNet_Version') { return 'ember' } } catch { }   # an Ember from before DROPIN
     'other'
 }
 

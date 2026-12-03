@@ -19,7 +19,7 @@
 
 namespace {
 
-constexpr DWORD kEmberVersion = 1;   // EmberNet_Version(): the game got Ember's xlive.dll
+constexpr DWORD kEmberAnswer = 0x0B;   // XNetGetEthernetLinkStatus (75): the game got Ember's xlive.dll
 constexpr DWORD kWaitMs = 15000;
 
 std::wstring Wide(const char* text) { return std::wstring(text, text + std::strlen(text)); }
@@ -104,8 +104,8 @@ Run Start(const std::wstring& game, const std::map<std::wstring, std::wstring>& 
 		const size_t space = line.find(L' ');
 		if (space != std::wstring::npos) run.report[line.substr(0, space)] = line.substr(space + 1);
 	}
-	if (run.exitCode != kEmberVersion) std::fprintf(stderr, "exit %lu, report:\n%s\n", run.exitCode, Narrow(run.text).c_str());
-	CHECK_EQ(run.exitCode, kEmberVersion);
+	if (run.exitCode != kEmberAnswer) std::fprintf(stderr, "exit %lu, report:\n%s\n", run.exitCode, Narrow(run.text).c_str());
+	CHECK_EQ(run.exitCode, kEmberAnswer);
 	CHECK_EQ(Narrow(run.report[L"restored"]), std::string("1"));
 	return run;
 }

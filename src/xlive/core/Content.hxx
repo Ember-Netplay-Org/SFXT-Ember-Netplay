@@ -50,7 +50,7 @@ constexpr DWORD kLicenseInfoVersion = 1;
 constexpr ULONG kLicenseInfoSize = 28;
 constexpr ULONG kLicenseMaskOffset = 0x18;
 
-// Process-wide: one install, whichever Context a thread is on.
+// Process-wide: one install.
 class ContentStore {
 public:
 	static ContentStore& Process();

@@ -1,9 +1,11 @@
 // SfxtXliveExports: Ember's built xlive.dll exports what the game imports, as Ordinals.inc says (BUILD_PLAN §3 XD).
-//   - exactly the 114 ordinals of the table, plus the 7 EmberNet exports by name (I6);
+//   - exactly the 114 ordinals of the table, nothing else (the game's online mode is gone: no EmberNet exports);
 //   - no row is a forwarder (BUILD_PLAN D23): every one is code in xlive.dll, read from the export directory;
-//   - the seven exports whose cleanup the compat stub got wrong, and the 40 offline ordinals COMPAT took over from it
-//     (§10b), pop exactly their arguments: called through a raw __stdcall pointer, ESP is where it was (checked in
-//     inline asm, so the compiler cannot repair it).
+//   - the seven exports whose cleanup the compat stub got wrong, the 40 offline ordinals COMPAT took over from it
+//     (§10b), the boot calls and the not-available group pop exactly their arguments: called through a raw __stdcall
+//     pointer, ESP is where it was (checked in inline asm, so the compiler cannot repair it);
+//   - the not-available group (class N in Ordinals.inc: the network and LIVE services, ApiNotAvailable.cxx) is
+//     exactly the ordinals listed below, and each answers its documented code to a call with no arguments.
 #include "XliveTypes.hxx"
 #include "test_support.hxx"
 
@@ -20,7 +22,33 @@ namespace {
 struct Row {
 	const char* name;
 	unsigned argBytes;
+	char cls;   // Ordinals.inc: I, S or N
 };
+
+// The not-available group and what each answers to a call with no arguments (ApiNotAvailable.cxx): the compat stub's
+// success for the calls that hold nothing (63, 65, 72), WSAEINVAL for an address no peer has, LOST for a connection,
+// WSAENETDOWN for the network, SOCKET_ERROR and INVALID_SOCKET for the sockets, ERROR_NOT_LOGGED_ON for every LIVE
+// service, and the stub's ERROR_INVALID_FUNCTION for the invite nobody accepted.
+struct Answer {
+	unsigned ordinal;
+	DWORD result;
+};
+constexpr DWORD kSocketError = static_cast<DWORD>(SOCKET_ERROR);
+constexpr DWORD kNoSocket = static_cast<DWORD>(INVALID_SOCKET);
+const Answer kNotAvailable[] = {
+	{3, kNoSocket}, {4, kSocketError}, {6, kSocketError}, {7, kSocketError}, {8, kSocketError}, {10, kSocketError},
+	{11, kSocketError}, {12, kSocketError}, {13, kSocketError}, {14, kNoSocket}, {15, kSocketError}, {18, kSocketError},
+	{20, kSocketError}, {22, kSocketError}, {24, kSocketError}, {27, WSAENETDOWN},
+	{57, WSAEINVAL}, {60, WSAEINVAL}, {63, 0}, {65, 0}, {66, xlive::kConnectLost}, {69, WSAENETDOWN}, {70, WSAENETDOWN},
+	{71, WSAENETDOWN}, {72, 0},
+	{5300, ERROR_NOT_LOGGED_ON}, {5315, ERROR_INVALID_FUNCTION}, {5317, ERROR_NOT_LOGGED_ON}, {5318, ERROR_NOT_LOGGED_ON},
+	{5319, ERROR_NOT_LOGGED_ON}, {5320, ERROR_NOT_LOGGED_ON}, {5322, ERROR_NOT_LOGGED_ON}, {5323, ERROR_NOT_LOGGED_ON},
+	{5325, ERROR_NOT_LOGGED_ON}, {5326, ERROR_NOT_LOGGED_ON}, {5327, ERROR_NOT_LOGGED_ON}, {5330, ERROR_NOT_LOGGED_ON},
+	{5332, ERROR_NOT_LOGGED_ON}, {5333, ERROR_NOT_LOGGED_ON}, {5336, ERROR_NOT_LOGGED_ON}, {5377, ERROR_NOT_LOGGED_ON},
+};
+
+// The calls the game makes at boot, which succeed (nonzero for 73 and 75: 0 is PENDING and the game asks again).
+const unsigned kBoot[] = {1, 2, 51, 52, 73, 75};
 
 // The ordinals the compat stub answered before COMPAT (XLIVE_API §10b), every one safe to call with zero arguments.
 const unsigned kOffline[] = {38, 40, 5002, 5003, 5007, 5008, 5016, 5017, 5018, 5019, 5020, 5021, 5030, 5034, 5035, 5036,
@@ -30,16 +58,13 @@ const unsigned kOffline[] = {38, 40, 5002, 5003, 5007, 5008, 5016, 5017, 5018, 5
 const std::map<unsigned, Row>& Table() {
 	static const std::map<unsigned, Row> table = [] {
 		std::map<unsigned, Row> rows;
-#define XLIVE_ORDINAL(ord, Name, argBytes, cls) rows[ord] = Row{#Name, argBytes};
+#define XLIVE_ORDINAL(ord, Name, argBytes, cls) rows[ord] = Row{#Name, argBytes, #cls[0]};
 #include "Ordinals.inc"
 #undef XLIVE_ORDINAL
 		return rows;
 	}();
 	return table;
 }
-
-const char* const kEmberNet[] = {"EmberNet_Version", "EmberNet_Self", "EmberNet_Members", "EmberNet_SendLine",
-	"EmberNet_PollLine", "EmberNet_PortBase", "EmberNet_SessionStarts", "EmberNet_AcceptRoomInvite", "EmberNet_SetName"};
 
 template <typename T>
 const T* At(HMODULE module, DWORD rva) {
@@ -75,8 +100,8 @@ std::map<unsigned, Export> ReadExports(HMODULE module) {
 }
 
 // Calls fn as __stdcall with count DWORD arguments and returns how far ESP moved over the call: 0 when the callee
-// popped exactly what was pushed.
-int EspDrift(const void* fn, const DWORD* args, int count) {
+// popped exactly what was pushed. EAX goes to *result.
+int EspDrift(const void* fn, const DWORD* args, int count, DWORD* result = nullptr) {
 	int drift = 0;
 	__asm {
 		mov esi, args
@@ -92,6 +117,11 @@ int EspDrift(const void* fn, const DWORD* args, int count) {
 		jmp push_next
 	call_it:
 		call fn
+		mov ecx, result
+		test ecx, ecx
+		jz skip_result
+		mov dword ptr [ecx], eax
+	skip_result:
 		mov eax, esp
 		sub eax, edi
 		mov drift, eax
@@ -102,15 +132,7 @@ int EspDrift(const void* fn, const DWORD* args, int count) {
 
 void CheckTable(HMODULE module) {
 	const std::map<unsigned, Export> exports = ReadExports(module);
-	std::set<std::string> emberNet(std::begin(kEmberNet), std::end(kEmberNet));
-	size_t named = 0;
 	for (const auto& [ordinal, e] : exports) {
-		if (emberNet.count(e.name)) {
-			CHECK(e.forwardTo.empty());
-			CHECK(!Table().count(ordinal));   // EmberNet never takes a GFWL ordinal
-			++named;
-			continue;
-		}
 		auto row = Table().find(ordinal);
 		if (row == Table().end()) {
 			std::fprintf(stderr, "unexpected export ordinal %u (%s)\n", ordinal, e.name.c_str());
@@ -121,8 +143,7 @@ void CheckTable(HMODULE module) {
 		CHECK(e.forwardTo.empty());
 		CHECK(GetProcAddress(module, MAKEINTRESOURCEA(ordinal)) != nullptr);
 	}
-	CHECK_EQ(named, std::size(kEmberNet));
-	CHECK_EQ(exports.size(), Table().size() + std::size(kEmberNet));
+	CHECK_EQ(exports.size(), Table().size());
 	CHECK_EQ(Table().size(), size_t{114});
 	for (const auto& [ordinal, row] : Table()) CHECK(exports.count(ordinal));
 }
@@ -178,6 +199,40 @@ void CheckStack(HMODULE module) {
 		CHECK_EQ(drift, 0);
 	}
 	CHECK_EQ(std::size(kOffline), size_t{40});
+
+	// The boot calls, called with nothing (the game's own calls pass buffers, and the exports tolerate none).
+	for (unsigned ordinal : kBoot) {
+		DWORD result = 0;
+		CHECK_EQ(EspDrift(fn(ordinal), zeros, argDwords(ordinal), &result), 0);
+		if (ordinal == 73 || ordinal == 75) CHECK(result != 0);   // never PENDING
+		else CHECK_EQ(result, DWORD{0});
+	}
+}
+
+// The not-available group is the class N rows of the table and no others, and each answers what kNotAvailable says to a
+// call with no arguments, popping what it was given.
+void CheckNotAvailable(HMODULE module) {
+	std::set<unsigned> classN;
+	for (const auto& [ordinal, row] : Table())
+		if (row.cls == 'N') classN.insert(ordinal);
+	std::set<unsigned> listed;
+	for (const Answer& answer : kNotAvailable) CHECK(listed.insert(answer.ordinal).second);
+	CHECK(listed == classN);
+
+	const DWORD zeros[16] = {};
+	for (const Answer& answer : kNotAvailable) {
+		const unsigned words = Table().at(answer.ordinal).argBytes / 4;
+		CHECK(words <= 16);
+		const void* fn = reinterpret_cast<const void*>(GetProcAddress(module, MAKEINTRESOURCEA(answer.ordinal)));
+		CHECK(fn != nullptr);
+		DWORD result = 0xDEADBEEF;
+		const int drift = EspDrift(fn, zeros, static_cast<int>(words), &result);
+		if (drift || result != answer.result)
+			std::fprintf(stderr, "ordinal %u (%s): ESP moved by %d, answered 0x%08x, wanted 0x%08x\n", answer.ordinal,
+				Table().at(answer.ordinal).name, drift, result, answer.result);
+		CHECK_EQ(drift, 0);
+		CHECK_EQ(result, answer.result);
+	}
 }
 
 } // namespace
@@ -189,6 +244,7 @@ int main() {
 	CHECK(module != nullptr);
 	CheckTable(module);
 	CheckStack(module);
+	CheckNotAvailable(module);
 	std::puts("SfxtXliveExports: ok");
 	return 0;
 }

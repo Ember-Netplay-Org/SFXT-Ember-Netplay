@@ -12,6 +12,7 @@
 #include <cstring>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -19,7 +20,6 @@
 
 #include "DevLaunch.hxx"
 #include "FastBoot.hxx"
-#include "MenuNotices.hxx"
 #include "OnlineBuild.hxx"
 #include "PolledFile.hxx"
 #include "Sfxt.hxx"
@@ -199,10 +199,10 @@ void __stdcall PadUpdateHook(BYTE* manager) {
 	game::MenuPadsUpdated(reinterpret_cast<uint32_t*>(entry)); // entering Versus, and Start masked in an Ember battle
 }
 
-// The game's notices (MenuNotices.hxx, NOTICES.md): every dialog DialogOpen opens, for the main menu's ready line. Behind
-// a lock: DialogOpen was never proven to run on the pad update's thread.
+// The game's notices (NOTICES.md): the id of every dialog DialogOpen opens since the last main menu line, for the main
+// menu's ready line. Behind a lock: DialogOpen was never proven to run on the pad update's thread.
 std::mutex g_noticeLock;
-notices::Answerer g_notices;
+std::string g_dialogsSeen;
 
 // Advertise::Title vf38 (a user is signed in): it waits for Start as titleWait does, without a countdown.
 using TitleStateFn = void(__fastcall*)(void* title, void* edx, void* slot);
@@ -225,7 +225,8 @@ uint32_t __fastcall DialogOpenHook(void* self, void* edx, uintptr_t type, const 
 	const uint32_t handle = g_dialogOpen(self, edx, type, id, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12);
 	if (id) {
 		std::lock_guard<std::mutex> hold(g_noticeLock);
-		g_notices.Opened(name, static_cast<uint32_t>(type), handle);
+		if (!g_dialogsSeen.empty()) g_dialogsSeen += ", ";
+		g_dialogsSeen += name;
 	}
 	return handle;
 }
@@ -235,7 +236,8 @@ void MainMenuTakesInput() {
 	std::string seen;
 	{
 		std::lock_guard<std::mutex> hold(g_noticeLock);
-		seen = g_notices.TakeSeen();
+		seen = g_dialogsSeen.empty() ? "none" : std::move(g_dialogsSeen);
+		g_dialogsSeen.clear();
 	}
 	Log("menu: the main menu takes input, %.1f s after the start (dialogs since the last main menu: %s)", SecondsSinceStart(), seen.c_str());
 }

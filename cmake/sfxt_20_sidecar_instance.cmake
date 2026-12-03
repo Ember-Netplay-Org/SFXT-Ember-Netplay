@@ -7,4 +7,4 @@ target_sources(SfxtSidecar PRIVATE
     "${SFXT_SRC}/ConsoleColours.cxx"
     "${SFXT_SRC}/Guests.cxx"
     "${SFXT_SRC}/GuestHooks.cxx")
-target_include_directories(SfxtSidecar PRIVATE "${SFXT_ROOT}/src/xlive/include" "${SFXT_ROOT}/src/xlive/core")
+target_include_directories(SfxtSidecar PRIVATE "${SFXT_ROOT}/src/xlive/core")
