@@ -50,7 +50,8 @@ Contents:
    `{frame, 0}`, so every restore compares against 0. That kills every Vfx object spawned after the battle's start on every
    rollback, or none, depending on what the clock reads (**not verified**, open question X1). Our frame key is
    `{lo = GGPO frame, hi = the engine's spawn clock at the save}`: unique per frame, and the born-after rule works as the
-   engine meant it.
+   engine meant it. **Resolved by B2: `hi` = the spawn clock read after the update, minus one** (section 2.2, "As
+   built").
 3. **The gap list.** The sidecar's "extras" are 11 regions the mementos miss. We keep 10 of them, typed and in
    preallocated slots, and drop the replay recorder, which an offline Versus never runs (section 2.4).
 4. **66 requirements** come out of FRaccie's docs and his 120 rollback-related commits (section 3): 30 kept as they are,
@@ -178,9 +179,64 @@ key is therefore:
 struct FrameKey { std::uint32_t lo; std::uint32_t hi; };   // == the engine's MementoId
 // lo = the GGPO frame (unique along the timeline; a resim's save of the same frame replaces it as the newest)
 // hi = accessor slot 19 read right after the frame's update (the clock the spawns of that update were stamped with)
+//      -- superseded: hi = that reading MINUS ONE (As built, below)
 ```
 
 and the save slot remembers the key it used, so a load hands the engine exactly what the save recorded.
+
+**As built / resolved (package B2, 2026-12-03; STATUS item 1).** Read in the Steam database and confirmed in the Community
+one (the same code at the Community addresses):
+
+- **The clock.** ActorMediator slot 19 (S 0xB63B40 / C 0xB5EF20) finds the director named "Input" and returns its
+  Detail::Director (Input::Director +0x54) **+0x58**, the current input frame, or -1 without one.
+  `BattleSystem::SpawnClock()` reads that word directly (no call into the game).
+- **Where it moves.** `System::Update` (S 0x831140 / C 0x82BF50) runs per substep: the directors' slot 9, the actors'
+  slot 8 (fighters, projectiles: the hits that spawn sparks), the JobManager's pre list (System +0x2C slot 0: VfxDelete,
+  VfxPre), then the directors' slot 10, where the input director's (S 0x828C10 / C 0x823A20) does `++D+0x58`. Once per
+  frame after the substeps: the actors' slot 9 and the JobManager's post list (slot 1: VfxPost0/1). Before the substeps
+  every update runs the directors' slot 8 and the scene flow, paused or not. The clock is 0 after RoundStart and stands
+  still while a pause bit skips the substep (KO freeze; the slow-motion divider, control [13]/[14]). It is **not** in the
+  input director's memento (that is the rings, +0xB4 on); it is in E1's window, so our load puts it back.
+- **What a spawn carries.** Container slot 11 stamps the clock at spawn: an object spawned by update U (in its substep)
+  carries the value the clock had during U, which is **the clock read after U, minus one**; the next update's spawns
+  carry the value read after U.
+- **What the engine itself passes.** The input director's slot 10 is also the native record: when D+0x2010C is set, in
+  mode 2, or every 600 frames of a replay, it calls DirectorMediator slot 26 (S 0xB5FC30: every director's and every
+  actor's slot 6) with `{lo = D+0x24 rounds played, hi = D+0x58}` **before** its increment. The native replay
+  (S 0x82A440 / C 0x825250, then DirectorMediator slot 31 and slot 27) restores `{key, from}` and sets
+  `D+0x58 = from + 1`. So the engine's memento "hi = f" is the state after the update whose substep clock was f, whose
+  clock afterwards reads f + 1: `hi = clock after - 1`, exactly. Offline nothing records natively.
+- **The rule.** `FrameKeyAfterUpdate(ggpoFrame, clock) = {ggpoFrame, clock - 1}` (`game/battle/MementoStore.hxx`).
+  Container slot 7 keeps `spawn id <= (int)hi`: every object of the frames up to the saved one stays, every later one
+  goes. `hi = clock` (this section's first version) keeps the next update's spawns, whose effects the pool restore then
+  frees under them (EMBER_EFFECTS_ROLLBACK.md 9.1: a dangling pointer); `{frame, 0}` (the sidecar) killed everything
+  spawned after the round's first frame. `memento_store_test` fails for either neighbour of the rule.
+- **Where it errs, and which way.** Spawns after the increment (directors after Input in slot 10, the actors' slot 9,
+  VfxPost) and spawns on a paused update carry the next stamp, so a restore to their own frame kills them: an effect
+  lost, never a dangling one. Whether any happen is X1's measurement (section 9).
+- **Corrections to EMBER_EFFECTS_ROLLBACK.md 8.i** (branch `ember/effects`, not edited from here): its rule
+  (`slot19() - 1`) is right. Its third bullet places the clock "in the input director's own memento offline": it is not
+  (the memento is the rings at +0xB4); E1 saves and restores it. Its "incremented ... after the actors' updates of that
+  substep" holds, but the increment also follows the pre job list, and the post job list (VfxPost) and the actors' slot 9
+  run after it in the same update: the one place the rule over-kills. This section's "accessor slot 19 (+76) through the
+  Time director's +0x4C" is also corrected: slot 19 is ActorMediator's (the object at a container's +0x4C), as 8.i says.
+
+**As built, the round restart (X3).** Not `ClearKey` (S 0x477F50: each class's slot 4, the destructors and `Initialize`).
+DirectorMediator slot 16 (S 0xB60070) sets control +0x10; the next `System::Update` starts by running every actor's
+(S 0x832EC0) and every director's (S 0xB61BA0) **slot 5**, which leaves each ring allocated but sets every entry's id to
+{-1, -1} and the cursor to 0 (Time::Director::vf5 S 0x823FE0; skipped while battle param +60 == 2 and +64, a replay
+playback). With the clock back at 0, no key from before it is held: `MementosHold` returns false and the load is
+refused. GGPO never asks for one (inputs are ignored from the KO on), so a refusal there is a fault worth a log line.
+
+**X1 in the first in-game synctest (R2 at N = 1, the lab of packages B4/C3).** Log lines, per battle:
+`x1: clock F before B after A` for every update (A - B is 1 in a running substep, 0 on a paused update; anything else is
+a finding), `x1: save F key {lo,hi} vfx N stamped-after K` at each save (K = live Vfx objects in every container's list
++0x87C whose spawn id (slot 13) is greater than hi: the objects a restore to F would kill although they existed; 0
+expected in Fight, any other count sizes the over-kill and names where the spawn ran), `x1: restore F killed K kept M`
+around `RestoreMementos` (container list sizes before and after; with `{frame, 0}` for comparison on one run), and after
+each restore no live Vfx object with a spawn id above hi (the dangling case; 0 or the run fails). Plus: the first save's
+`CheckMementoRings` is Ok at capacity 50, `MementosHold` never fails inside Fight, `soundActorSkipped` on every restore,
+and the clock reads 0 and `MementosHold(previous key)` false right after each RoundStart.
 
 **Cost.** Sizes known: the input director's memento is 0x20030 B (128 KiB, the largest); a fighter's about 0x2900 B;
 the effects pools at most 729 KiB but typically under 100 KiB live [doc]. Not measured: the sum per save. FRaccie's lab
@@ -207,7 +263,7 @@ non-memento state.
 
 ```text
 save_game_state(frame) -> GameBattle::Save(slot, frame)
-  1. key = {frame, accessor.slot19()}                     MementoStore
+  1. key = {frame, SpawnClock() - 1}                       MementoStore (As built, 2.2)
   2. for every object in the System's two maps: slot 6 (key)
   3. BattleExtras::Save(slot)                             the gap list, typed regions, raw copies into the slot
   4. FlowState::Save(slot)                                scene machine words, in-Fight flag
@@ -902,7 +958,7 @@ public:
     std::uint8_t* PauseObject() const;                     // +0x54
 };
 
-// game/battle/MementoStore.hxx
+// game/battle/MementoStore.hxx  (As built: free functions, see the note after this block)
 class MementoStore {
 public:
     explicit MementoStore(const BattleAddresses& a);
@@ -994,6 +1050,34 @@ public:
     void Save(int slot);  void Restore(int slot);  void AfterFrame();
 };
 ```
+
+**As built (B2), `game/battle/`.** Departures from the block above, each for a reason:
+
+- `BattleSystem(void* system, const BattleAddresses&, const void* image)`: the image the vftable VAs resolve against (the
+  tests' fake image). `SpawnClock()` reads Input::Detail::Director +0x58 (what slot 19 reads) instead of calling slot 19.
+  `TimeState()` moved to `EngineCalls` (it calls game code); `PauseObject()` is `Control()` (System +0x54 is the update
+  control struct; the pause mask and release are its +0x14/+0x18). Added: `Contains(object, vtable)` (an owner still
+  alive), `MementoClassOf(object)`, `InputDetail()`.
+- `MementoStore` is a set of free functions (the rings are the engine's; the store has no state of its own):
+  `FrameKeyAfterUpdate`, `RecordMementos(s, ggpoFrame) -> FrameKey`, `RestoreMementos(s, key) -> MementoRestore`
+  (counts, whether the sound Actor was met), `CheckMementoRings(s) -> RingCheck` (`RingsDeepEnough` with a typed
+  reason), `MementosHold(s, key)`, `FindDirectorKeys(s)`. The directors' key offsets are a table in MementoStore.cxx
+  (Time +0x58, Match +0x1CC, Rank +0x118, Replay +0x68, Training +0x1DC, View +0x11C, BlackOut +0x80,
+  Input::Detail::Director +0x2012C; read from each class's slot 4, identical in both exes); four director vftables were
+  added to `BattleAddresses.inc` for it, and `flow.fightScene` (S 0xE3E4AC / C 0xE3947C). **`ForEachRecorded` is not
+  built**: reading a recorded entry needs every class's key offset, not only the directors'; B3 adds the per-class
+  offsets (from each class's slot 4, or CoverageAudit's discovery) and reads the entry through `GameMementoKey::Newest`,
+  which never moves the cursor.
+- `EngineCalls` (new, `game/battle/EngineCalls.*`): the one boundary that runs game code (the ActionComponent, voice and
+  time-state getters, the ReplayIO singleton, the scene machine's exit and enter); `GameEngineCalls` is the game's,
+  the tests put a fake behind it.
+- `BattleExtras(EngineCalls&)`, `Bind(s, slots) -> ExtrasBind` (typed reasons), `Save(slot, s) -> ExtrasSave`
+  (`TooManyRegions` fails the whole save), `Restore(slot, s) -> ExtrasRestore` (counts: owners gone, live windows kept,
+  seeds moved), `Saved(slot)` and `SavedBytes(slot, region)` instead of the `ForEachSaved` template. Projectile timers and
+  seeds are found again at each save inside 512 preallocated regions per slot; an owner is checked alive by address and
+  vftable before its region is written back.
+- `FlowState(EngineCalls&)`, `Bind(s, slots) -> FlowBind`, `BeforeRestore -> FlowRestore` (NotSaved, NotAFightFrame,
+  NoFightScene, SwitchFailed), `Restore -> bool` (false: a request string on the heap, never copied).
 
 The effects module (`ember/effects`) is used through its own interface (EMBER_EFFECTS_ROLLBACK.md 6.1):
 `std::optional<EffectState> EffectState::Open(const EffectBuild&)`, `void Save(DWORD frame)`,
@@ -1205,9 +1289,9 @@ Each package runs the thermo-nuclear review on its diff before it merges (AGENTS
 
 | # | Question | Why it matters | Cheapest answer |
 |---|---|---|---|
-| X1 | What does accessor slot 19 return, and does it advance exactly once per `System::Update` (hitstop, KO freeze, super freeze, round restart)? | R13: the frame key's high word and the Vfx born-after rule; also tells whether the sidecar's `{frame, 0}` killed every Vfx object on every restore (a second cause of "effects end right away") | lab, 20 lines in B2: log `SpawnClock()` per update and the count of Vfx objects `Container::vf7` kills per restore, under `{frame,0}` and under ours, over one round with supers |
+| X1 | What does accessor slot 19 return, and does it advance exactly once per `System::Update` (hitstop, KO freeze, super freeze, round restart)? **Statically answered by B2 (2.2 As built): ActorMediator slot 19 = Input::Detail::Director +0x58, ++ once per substep, frozen by pause bits, 0 at RoundStart; key hi = clock - 1. The lab run confirms the size of the residue (spawns outside the substep).** | R13: the frame key's high word and the Vfx born-after rule; also tells whether the sidecar's `{frame, 0}` killed every Vfx object on every restore (a second cause of "effects end right away") | lab, 20 lines in B2: log `SpawnClock()` per update and the count of Vfx objects `Container::vf7` kills per restore, under `{frame,0}` and under ours, over one round with supers |
 | X2 | Is System slot 0 (S 0x830950) the deleting destructor, and its Community address? | `BattleGone` hook | IDA (private copy): one decompile; `port_by_signature.py` |
-| X3 | Which code resets the memento keys at a round restart, and when relative to the Fight scene? | proves no load can target a frame before it (R15) | lab log of `RingsDeepEnough`/key `mementoable` going null per update across a round end; or IDA xrefs to `ClearKey` (S 0x477F50) |
+| X3 | Which code resets the memento keys at a round restart, and when relative to the Fight scene? **Answered by B2 (2.2 As built): every object's slot 5 at the start of the System::Update after DirectorMediator slot 16; ids to {-1,-1}, rings kept.** | proves no load can target a frame before it (R15) | lab log of `RingsDeepEnough`/key `mementoable` going null per update across a round end; or IDA xrefs to `ClearKey` (S 0x477F50) |
 | X4 | Do both copies reach the first Fight frame on the same GGPO frame when GGPO steps from frame 0? | R33: no local intro, no StartGate | R3 log line `flow: first Fight at frame N` on both copies, 20 matches; on any difference, keep `StartGate` as the fallback and open an RE item for the intro's timer |
 | X5 | Does any thread but the game thread touch Eva during fight frames with the render thread off? | R41: pool restore safety | the effects module's experiment 1 (thread ids on `EmEffect` vf5/vf6/vf10/vf12) |
 | X6 | Per-class memento words that hold the memento's own buffer pointers | `HashMasks` correctness without recording twice | B3 discovery mode: record each object twice into scratch keys at battle start, list differing words |
@@ -1232,7 +1316,11 @@ Addresses the rollback core uses; all go into `game/BattleAddresses.cxx` (values
 | `Input::Director` / `Input::Detail::Director` vftables | 0xE3EFEC / 0xE3F034 | 0xE39FBC / 0xE3A004 | BATTLE_INPUT |
 | `GameMementoKey::Initialize` (eax key; mementoable, n) | 0x47E1E0 | 0x47E800 | [IDA], sig 24 |
 | `GameMementoKey::FindById` (esi key; id) | 0x47E2E0 | 0x47E900 | [IDA], sig 16 |
-| `GameMementoKey::ClearKey` | 0x477F50 | to port | [IDA] |
+| `GameMementoKey::ClearKey` | 0x477F50 | 0x4786A0 | [IDA] (B2: the Community callee of every director's slot 4) |
+| Input director slot 10 (the clock's ++ and the native record) | 0x828C10 | 0x823A20 | [IDA] B2 |
+| ActorMediator slot 19 (the spawn clock) / DirectorMediator slots 16, 26 | 0xB63B40 / 0xB60070, 0xB5FC30 | 0xB5EF20 / -, - | [IDA] B2 |
+| Ring reset at a round restart (every actor's / director's slot 5) | 0x832EC0 / 0xB61BA0 | 0x82DCD0 / 0xB5CF80 | [IDA] B2 |
+| `Battle::Flow::Main::Fight` vftable | 0xE3E4AC | 0xE3947C | [IDA] B2, RTTI |
 | `Chara::Detail::Actor` slot 6 / slot 7 (key at +0x3704) | 0x8D8430 / 0x8D1C40 | to port | [IDA] |
 | `Vfx::Impl::Container` slot 7 / slot 11 | 0x87BAE0 / 0x87C960 | 0x876910 / 0x877790 | [IDA], effects doc |
 | Memento vftables (51) | `MementoTable.inc` | `MementoTable.Community.inc` | generated |
