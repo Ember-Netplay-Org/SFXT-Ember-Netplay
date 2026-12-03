@@ -40,7 +40,7 @@ SimPass PassOf(netplay::FramePass pass) {
 const char* Name(BattleStep step) {
 	static constexpr const char* kNames[] = {
 		"mementos", "rings", "extras", "flow", "stream", "sound", "hud", "effects", "hold", "flow before", "restore mementos",
-		"restore extras", "restore flow", "restore stream", "restore sound", "restore hud", "restore effects", "update"};
+		"restore extras", "restore flow", "restore stream", "restore sound", "restore hud", "restore effects", "update", "after frame"};
 	return kNames[static_cast<std::size_t>(step)];
 }
 
@@ -48,7 +48,6 @@ const char* Describe(GameFailure failure) {
 	switch (failure) {
 	case GameFailure::NotBound: return "no battle is bound";
 	case GameFailure::BadSlot: return "a save slot the session never prepared";
-	case GameFailure::NoUpdate: return "a frame was advanced outside a battle update";
 	case GameFailure::NoDirectorRings: return "the battle has no director whose memento ring is known";
 	case GameFailure::RingUninitialised: return "a director's memento ring was not made by the record";
 	case GameFailure::RingTooShallow: return "a director's memento ring is too shallow for GGPO's rollbacks";
@@ -143,7 +142,6 @@ void GameBattle::Unbind() {
 	extras_.Unbind();
 	flow_.Unbind();
 	system_ = nullptr;
-	update_ = nullptr;
 	slotCount_ = 0;
 }
 
@@ -301,12 +299,12 @@ void GameBattle::Advance(const netplay::FrameInputs& inputs, netplay::FramePass 
 	if (failure_) return;
 	AssertGameThread();
 	if (!system_) return static_cast<void>(Fail(GameFailure::NotBound));
-	if (!update_) return static_cast<void>(Fail(GameFailure::NoUpdate));
 	fought_ = fought_ || !InputsIgnored();
 	const SimStep step{extras_.InputDetail(), held_, fought_, PadsFor(inputs), PassOf(pass)};
 	{
 		const Timed timed(*this, BattleStep::Update);
-		lastUpdate_ = sim_.Run(*update_, step);
+		game::BattleUpdate update(system_); // the game's own update, inside the detour's call or from GGPO's poll alike
+		lastUpdate_ = sim_.Run(update, step);
 	}
 	++held_;
 	++counts_.frames;
@@ -333,6 +331,7 @@ std::uint64_t GameBattle::HashSlot(int slotIndex, netplay::HashScope scope) cons
 // cache, and what the battle met for the first time is said once.
 void GameBattle::AfterFrame() {
 	if (!system_ || failure_) return;
+	const Timed timed(*this, BattleStep::AfterFrame);
 	modules_.sound.Sync(BattleSound::kAllConfirmed);
 	modules_.hud.AfterFrame();
 	if (modules_.effects.TakeGuardTrip())

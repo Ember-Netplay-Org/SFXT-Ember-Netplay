@@ -11,6 +11,7 @@
 //                      RestoreMementos, RestoreExtras, RestoreFlow, RestoreStream, RestoreSound, RestoreHud,
 //                      RestoreEffects (last: after the containers' restore killed what was born after the frame)
 //   Advance            Update: SimFrame::Run, one call of the game's update
+//   AfterFrame         AfterFrame: once per outer frame, the sounds and the HUD catch up
 // A load never reads the spawn clock again: the extras put it back (E1). Any failing step latches a typed failure; from
 // then on no call reaches the game (Save and Load answer false, Advance does nothing) and the session aborts. Effects,
 // sounds and the HUD never fail a step: they are presentation, their results are counted and logged.
@@ -50,7 +51,7 @@ namespace sfxt::battle {
 enum class BattleStep : std::uint8_t {
 	Mementos, Rings, Extras, Flow, Stream, Sound, Hud, Effects,
 	Hold, FlowBefore, RestoreMementos, RestoreExtras, RestoreFlow, RestoreStream, RestoreSound, RestoreHud, RestoreEffects,
-	Update,
+	Update, AfterFrame,
 };
 const char* Name(BattleStep step);
 
@@ -63,7 +64,7 @@ public:
 
 // Why the battle can no longer follow GGPO's timeline, latched for the rest of the battle.
 enum class GameFailure : std::uint8_t {
-	NotBound, BadSlot, NoUpdate,
+	NotBound, BadSlot,
 	NoDirectorRings, RingUninitialised, RingTooShallow, ExtrasTooMany,
 	NotSaved, RingLostFrame, NotAFightFrame, NoFightScene, SceneSwitchFailed, ExtrasNotSaved, RequestOnHeap,
 };
@@ -96,8 +97,7 @@ public:
 	void Unbind();
 	bool Bound() const { return system_ != nullptr; }
 
-	// The detour call Advance runs inside, for one outer frame (null after it).
-	void SetUpdate(game::BattleUpdate* update) { update_ = update; }
+	// The game's result of the last frame Advance ran (what the update detour returns for an outer frame).
 	int LastUpdateResult() const { return lastUpdate_; }
 
 	// This machine's pad for director slot `slot`, read before the frame (PadIo::ReadLocal). 0 unbound.
@@ -153,7 +153,6 @@ private:
 	ResultWatch result_;
 
 	void* system_ = nullptr;
-	game::BattleUpdate* update_ = nullptr;
 	std::array<Slot, kMaxSlots> slots_{};
 	int slotCount_ = 0;
 	int held_ = 0;                 // the GGPO frame whose state the battle holds

@@ -37,7 +37,7 @@ void BattleImages::Add(Image& image, const char* what, std::uint64_t digest) {
 const char* BattleImages::ClassName(std::size_t ringClass) const {
 	const game::Vtable vtable = game::RingClassVtable(*addresses_, ringClass);
 	for (const game::ClassMask& mask : masks_) {
-		if (mask.vtable.va == vtable.va) return mask.name;
+		if (vtable.Present() && mask.vtable.va == vtable.va) return mask.name;
 	}
 	return "memento of a class with no mask row";
 }

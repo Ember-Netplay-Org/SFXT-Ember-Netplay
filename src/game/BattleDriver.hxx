@@ -11,17 +11,17 @@
 
 namespace sfxt::game {
 
-// One call of the update detour.
+// The game's own update of one System: what a call of the update detour hands its driver, and what a rollback replays
+// from outside one (GGPO also replays frames inside ggpo_idle, which the frame end's poll calls).
 class BattleUpdate {
 public:
+	explicit BattleUpdate(void* system) : system_(system) {}
 	void* System() const { return system_; }
 	// The game's own System::Update (the trampoline) on this System: as often as the driver needs, once per simulated
 	// frame. Returns the game's result.
 	int RunOriginal();
 
 private:
-	friend int __fastcall UpdateDetour(void*, void*);
-	explicit BattleUpdate(void* system) : system_(system) {}
 	void* system_;
 };
 
