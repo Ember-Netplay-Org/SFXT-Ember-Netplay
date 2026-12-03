@@ -121,8 +121,9 @@ void HashedPartsMergesClipsAndSkipsTheVtable() {
 	CHECK(parts[0].begin == 8 && parts[0].end == 0x10);
 	CHECK(parts[1].begin == 0x30 && parts[1].end == 0x50);
 	n = HashedParts(groups, HashScope::Peers, false, {4, 0x50}, parts);
-	CHECK_EQ(n, std::size_t(1));
+	CHECK_EQ(n, std::size_t(2));
 	CHECK(parts[0].begin == 8 && parts[0].end == 0x10);
+	CHECK(parts[1].begin == 0x40 && parts[1].end == 0x50);
 	CHECK_EQ(HashedParts({}, HashScope::Peers, false, {4, 4}, parts), std::size_t(0)); // a memento of its vftable alone
 	CHECK_EQ(HashedParts({}, HashScope::Local, false, {0, 3}, parts), std::size_t(1));
 }
