@@ -56,15 +56,19 @@ int ResolveStage(int choice, std::uint32_t, const sf4e::selection::RandomPool&, 
 	return static_cast<int>(ValidStage(choice) ? choice : VersusStageChoices().front());
 }
 
+// The contract asks only for fighters the catalog has, but the shared Profile page asks for a main the player has not
+// chosen yet (-1, Branding::mainStartsUnset: ApplicationShell__Settings.cxx MainRow): that one has no fighter.
 const char* FighterName(int fighter)
 {
-	return roster::FighterAt(fighter)->name;
+	const roster::Fighter* entry = roster::FighterAt(fighter);
+	return entry ? entry->name : "None";
 }
 
 // Costumes in the pick count from 0, as the catalog wants (EMBER_PICKS.md).
 int CostumeCount(int fighter)
 {
-	return roster::FighterAt(fighter)->costumes;
+	const roster::Fighter* entry = roster::FighterAt(fighter);
+	return entry ? entry->costumes : 0;
 }
 
 // const.lua's order: the select screen's own order is not read (EMBER_PICKS.md, not verified 5).

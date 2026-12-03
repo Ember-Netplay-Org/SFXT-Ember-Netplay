@@ -64,6 +64,9 @@ TEST_CASE("the catalog is usable and holds the whole roster")
 	for (const int id : ember::RosterOrder()) order.insert(id);
 	CHECK(order.size() == static_cast<std::size_t>(catalog.fighterCount));
 	for (const int showcase : catalog.showcaseFighters) CHECK(ember::ValidFighter(showcase));
+	// The shared Profile page names a main the player has not chosen (-1) through the catalog all the same.
+	CHECK(std::string(catalog.fighterName(-1)) == "None");
+	CHECK(catalog.costumeCount(-1) == 0);
 }
 
 TEST_CASE("every roster fighter is named and valid as a point with a partner")

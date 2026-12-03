@@ -118,8 +118,10 @@ input::Device Keyboard()
 	return keyboard;
 }
 
-// XInput's connected slots (SfxtPads), then the keyboard, which is always there. Ember's menu follows the first pad, or
-// the keyboard with none (Capabilities::gameplayDeviceChoice is off): the battle's device is the game's own.
+// XInput's connected slots (SfxtPads), then the keyboard, which is always there. Ember's menu follows the pad pressed
+// last (the first pad until one is), or the keyboard with none: a second pad, or a pad the system lists first that
+// nobody holds, never leaves the player's without the menu. Capabilities::gameplayDeviceChoice is off: the battle's
+// device is the game's own.
 class SfxtInput final : public Input {
 public:
 	std::vector<input::Device> ReadDevices(bool) override
@@ -134,6 +136,7 @@ public:
 			device.name = "Controller " + std::to_string(slot + 1);
 			device.connected = true;
 			device.buttons = pad.physical;
+			if (pad.physical || pad.directions) pressedSlot_ = slot;
 			devices.push_back(device);
 		}
 		devices.push_back(Keyboard());
@@ -142,9 +145,13 @@ public:
 	void ScanKeyboard(std::vector<input::Device>&) override {}
 	input::Device MenuDevice(const std::vector<input::Device>& devices) override
 	{
-		for (const input::Device& device : devices)
-			if (device.type == input::PadXInput && device.connected) return device;
-		return Keyboard();
+		const input::Device* first = nullptr;
+		for (const input::Device& device : devices) {
+			if (device.type != input::PadXInput || !device.connected) continue;
+			if (device.index == pressedSlot_) return device;
+			if (!first) first = &device;
+		}
+		return first ? *first : Keyboard();
 	}
 	void LogInventory(const std::vector<input::Device>& devices) override
 	{
@@ -182,6 +189,7 @@ public:
 
 private:
 	std::size_t loggedPads_ = ~std::size_t{0};
+	int pressedSlot_ = -1; // the XInput slot pressed last, -1 before any
 };
 
 // The settings go to the library's settings store beside the sidecar (ProductIdentity::settingsBesideModule), as SFV
