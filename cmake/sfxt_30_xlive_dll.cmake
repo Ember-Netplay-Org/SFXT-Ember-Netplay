@@ -23,24 +23,15 @@ endif()
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/xlive.def.new" "${SFXT_XLIVE_DEF}")
 configure_file("${CMAKE_CURRENT_BINARY_DIR}/xlive.def.new" "${CMAKE_CURRENT_BINARY_DIR}/xlive.def" COPYONLY)
 
-# lib.exe turns the .def into the export object and import library, which link.exe takes (it was needed for the
-# forwarders, which link.exe refused in a /DEF file; kept, as it works). Every internal name is __cdecl (Ember_<Name>
-# and EmberNet_*), so lib.exe finds them by their plain names.
-set(SFXT_XLIVE_EXPORTS "${CMAKE_CURRENT_BINARY_DIR}/xlive_exports")
-add_custom_command(OUTPUT "${SFXT_XLIVE_EXPORTS}.exp" "${SFXT_XLIVE_EXPORTS}.lib"
-    COMMAND "${CMAKE_AR}" /nologo /machine:x86 "/def:${CMAKE_CURRENT_BINARY_DIR}/xlive.def" "/out:${SFXT_XLIVE_EXPORTS}.lib"
-    DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/xlive.def"
-    COMMENT "xlive.dll's export table"
-    VERBATIM)
-add_custom_target(xlive_exports DEPENDS "${SFXT_XLIVE_EXPORTS}.exp")
-
 add_library(xlive SHARED
     "${SFXT_XLIVE_DLL_DIR}/Exports.cxx"
     "${SFXT_XLIVE_DLL_DIR}/EmberNet.cxx"
     "${SFXT_XLIVE_DLL_DIR}/DllMain.cxx")
-add_dependencies(xlive xlive_exports)
-target_link_options(xlive PRIVATE "${SFXT_XLIVE_EXPORTS}.exp")
-set_property(TARGET xlive APPEND PROPERTY LINK_DEPENDS "${SFXT_XLIVE_EXPORTS}.exp")
+# The linker takes the .def itself (link.exe and lld-link both do; the lib.exe step that turned it into an export object
+# first was for the forwarders link.exe refused, which are gone, and llvm-lib makes no such object). Every internal name
+# is __cdecl (Ember_<Name> and EmberNet_*), so the linker finds them by their plain names.
+target_link_options(xlive PRIVATE "/DEF:${CMAKE_CURRENT_BINARY_DIR}/xlive.def")
+set_property(TARGET xlive APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/xlive.def")
 target_link_libraries(xlive PRIVATE sfxt_xlive_core ws2_32 winmm)
 set_target_properties(xlive PROPERTIES OUTPUT_NAME xlive CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 # As the sidecar and the launcher: the debug file by name, __FILE__ from the checkout.

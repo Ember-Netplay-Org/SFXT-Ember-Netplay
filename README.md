@@ -27,21 +27,28 @@ Player instructions: [docs/PLAYER_README.txt](docs/PLAYER_README.txt).
 | `server/sfxt-rooms/` | The public room list service |
 | `docs/design/SFXT_ONLINE.md` | The online design (plan: `docs/design/online/`, BUILD_PLAN.md §2 is binding) |
 | `docs/design/online/ROOM_CONNECT_UX.md` | The player journey: Ember connects the room, the game plays the match |
-| `ember/` | [SF4 Ember Netplay](https://github.com/FRaccie/SF4-Ember-Netplay) (submodule, branch `sfxt-host`): its UI library, build and dependencies |
+| `src/ember/` | SFxT's adapter for the Ember library: the roster and the pick codec (`SfxtRoster`, `SfxtPick`) |
+| `cmake/`, `tests/` | The build's modules (`sfxt_<NN>_<name>.cmake`) and SFxT's tests, one `.cmake` per area; what waits for the sidecar's re-base is parked in `CMakeLists.txt` |
 | `installer/` | Inno Setup script |
 | `scripts/` | Build, package, release; `ci/` for the runner |
 
-## Build (Windows)
+## Build
 
-Needs Visual Studio 2022+ (C++ workload), vcpkg, and Rust.
+A project of its own on the Ember library (the maintainer's checkout, branch `sfxt/lib`; `cmake/ember-library`), as SFV Ember
+is. `scripts/build.ps1` names it with `-EmberRoot` (or `SFXT_EMBER_ROOT`), takes the packages from the manifest
+`vcpkg.json` with the library's overlay ports and its x86 triplet, and builds for x86 only. Windows needs Visual Studio
+2022+ (C++ workload) and vcpkg; the Linux build PC cross-compiles with clang-cl and runs the tests through Wine
+([docs/guides/LAPTOP_BUILD.md](docs/guides/LAPTOP_BUILD.md)).
 
 ```powershell
-git submodule update --init
-scripts\build.ps1 -Vcpkg C:\path\to\vcpkg   # out\sfxt\SfxtSidecar.dll, SfxtLauncher.exe; out\bridge\release\sfxt-bridge.exe
-scripts\package.ps1 -Installer               # dist\sfxt-ember-<version>.zip, -setup.exe, -symbols.zip, SHA256SUMS
+scripts\build.ps1 -EmberRoot C:\path\to\ember-library -Vcpkg C:\path\to\vcpkg   # out\sfxt\SfxtLauncher.exe, SfxtPatch.exe, xlive.dll; then ctest
 ```
 
-The version is `SFXT_VERSION` in `CMakeLists.txt`.
+What builds now: `xlive.dll` (and its core), `SfxtLauncher.exe`, `SfxtPatch.exe`, the SFxT adapter and the tests that need
+neither the sidecar nor the fork's UI. `SfxtSidecar.dll`, the room's UI lab and the tests that need them are parked until
+the sidecar is re-based on the library (`CMakeLists.txt`, "Parked"); there is no Rust bridge in the build. `scripts/package.ps1`,
+`scripts/test.ps1` and the CI workflows still assume the old layout and the sidecar. The version is `SFXT_VERSION` in
+`CMakeLists.txt`; Ember's service for this product is `https://sfxt-bridge.embernetplay.link` (not deployed yet).
 
 ## Portable / drop-in
 
@@ -60,11 +67,9 @@ On the self-hosted Windows runner labelled `sfxt` (`scripts/ci/setup-runner.ps1`
   and in FRaccie/SFXT-Ember (secret `PUBLIC_RELEASES_TOKEN`, a token that can write only there).
 - `release.yml`: a tag `v<version>` drafts a release in FRaccie/SFXT-Ember.
 
-The `ember` submodule is private: CI fetches it with a read-only deploy key (secret `EMBER_DEPLOY_KEY`).
-
 ## Credits
 
-Builds on SF4 Ember Netplay and its UI (MIT, see `ember/LICENSE`). Third-party components in `THIRD_PARTY_NOTICES.md`.
+Builds on SF4 Ember Netplay's Ember library (MIT). Third-party components in `THIRD_PARTY_NOTICES.md`.
 
 ## License
 
