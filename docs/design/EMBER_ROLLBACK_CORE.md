@@ -1237,6 +1237,23 @@ and keeps driving the battle (neutral input) until `BattleGone`.
   confirmed checkpoint equal, the same result, `AfterFrame` once per advanced frame. The in-game order of work is
   `docs/design/EMBER_ROLLBACK_INGAME.md`.
 
+**As built (the in-game lab's second day, 2026-12-03).** What the game taught the core (EMBER_ROLLBACK_INGAME.md Results):
+
+- **The battle's job lists run on worker threads.** `System::Update` hands its pre and post job lists (VfxDelete, VfxPre,
+  VfxPost and the rest) to the job scheduler, which runs the jobs of one order key on its worker threads and the
+  calling thread at once (IDA, Steam `JobList_RunWithWorkers` 0x7A4EF0). `SimFrame` therefore clears the scheduler's
+  worker switch (+0x40 of the singleton, `jobs.scheduler` in BattleAddresses.inc) around every simulated update: the
+  jobs then run on the game thread in list order, the same order on every pass and every machine. `BattleEffects` stays
+  safe if a reclaim does run on a worker (thread_local reclaiming container, VfxReclaim under a mutex).
+- **The Vfx containers' bookkeeping is in no memento.** Their memento is the objects' arena only; the free-slot stack
+  (+0x464/+0x864/+0x868), the two live lists, the list toggle (+0x86A), the pending vector and the 48-byte group
+  records (+0x8B0) are live. `VfxSlots` saves and puts back the free-slot order and membership (owed reclaims given back
+  by their replay); the group records and the list toggle are the next finding.
+- **E6 holds the slow motion too** (control words [13]..[15]); **stage effects** forget the pools' older frames
+  (`EffectState::ForgetSavedFrames`) instead of turning them off; **the hash** reads the mementos' vectors by value in
+  the Local scope (`HashedVector`, element masks) and times itself (`BattleStep::Hash`); **BattlePatches** calls the
+  composition's match-start listener (`guests::ResetCaches`, R63).
+
 ### 5.4 `ember/` and `lab/`
 
 - `ember/RoomBattle`: implements `BattleCallbacks` over `sf4e::NetplayFacade` (RuntimeEvents); builds `MatchPlan` from
@@ -1404,14 +1421,14 @@ Each package runs the thermo-nuclear review on its diff before it merges (AGENTS
 | X2 | Is System slot 0 (S 0x830950) the deleting destructor, and its Community address? | `BattleGone` hook | IDA (private copy): one decompile; `port_by_signature.py` |
 | X3 | Which code resets the memento keys at a round restart, and when relative to the Fight scene? **Answered by B2 (2.2 As built): every object's slot 5 at the start of the System::Update after DirectorMediator slot 16; ids to {-1,-1}, rings kept.** **Lab: the clock goes back (`N -> 1`) in an update after which the key saved just before is still held: the rings' reset is not in that same update. Harmless while ignored inputs keep loads off those frames.** | proves no load can target a frame before it (R15) | lab log of `RingsDeepEnough`/key `mementoable` going null per update across a round end; or IDA xrefs to `ClearKey` (S 0x477F50) |
 | X4 | Do both copies reach the first Fight frame on the same GGPO frame when GGPO steps from frame 0? | R33: no local intro, no StartGate | R3 log line `flow: first Fight at frame N` on both copies, 20 matches; on any difference, keep `StartGate` as the fallback and open an RE item for the intro's timer |
-| X5 | Does any thread but the game thread touch Eva during fight frames with the render thread off? | R41: pool restore safety | the effects module's experiment 1 (thread ids on `EmEffect` vf5/vf6/vf10/vf12) |
+| X5 | Does any thread but the game thread touch Eva during fight frames with the render thread off? | R41: pool restore safety | the effects module's experiment 1 (thread ids on `EmEffect` vf5/vf6/vf10/vf12). **Lab, 2026-12-03: yes: the battle's job lists (VfxDelete, VfxPre/Post) run on the job scheduler's worker threads; SimFrame now runs simulated updates' lists on the game thread (5.3 As built, second day).** |
 | X6 | Per-class memento words that hold the memento's own buffer pointers | `HashMasks` correctness without recording twice | B3 discovery mode: record each object twice into scratch keys at battle start, list differing words. **Answered 2026-12-03: four battles, 17 classes; own-buffer words and entry-owned std::vectors (with their allocators) masked; the container's padding found by the synctest (HashMasks.cxx).** |
 | X7 | Uncovered fields: base actor +0x50..+0x60, +0xA4..+0xB4, +0xB8, +0xBC; the 18 globals; `0x1335688`, `0x133568C`, `0x1335A10`, `0x1336218` | R65 | B5: before/after-update diff against the memento coverage; IDA one function per global |
 | X8 | Does `System::Update` ever run more than one substep (control +0x54 [8], [9]) in a Versus battle? | one GGPO frame = one update | log the two words once per battle. **Lab: [8] 1, [9] 1 in every battle so far (one substep per update).** |
 | X9 | SFxT's Auto input delay bands | delay choice | R4 runs at 30/60/90 ms one way, delays 1..4: the smallest delay with rollbacks ≤ 4 deep |
 | X10 | Pacing gain for SFxT (1/120 as SF4, or more) | R36 | R5 with 1/120, then 2/120 if the rift needs over 30 s |
 | X11 | Which input the battle's pause request reads (menu pads or battle word) | Start in `SfxtInput` | EMBER_VERSUS_RE Q6: press Start for 3 s in R3 with the menu mask on and off |
-| X12 | The real save, load and hash costs per frame | the budget in 2.2 | R2's hitch lines with per-part timers |
+| X12 | The real save, load and hash costs per frame | the budget in 2.2 | R2's hitch lines with per-part timers. **Lab, 2026-12-03:** desktop N = 1 save median 0.068 ms, load 0.116 ms; a depth-8 frame 6.0-6.5 ms (9 updates 4.5-5.0, 9 Local hashes 0.7-0.8, 9 saves 0.3-0.4, the load 0.1); Proton (laptop, one copy) 9-11 ms, saves 0.10, loads 0.14. Inside the budget; the integration's two-copy 135-269 ms steps are not the core's (see EMBER_ROLLBACK_INGAME.md) |
 
 ---
 
