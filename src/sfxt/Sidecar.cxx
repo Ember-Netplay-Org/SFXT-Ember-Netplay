@@ -38,6 +38,7 @@
 #include "GameData.hxx"
 #include "Guests.hxx"
 #include "Hitch.hxx"
+#include "preview/PreviewCapture.hxx"
 #include "Instance.hxx"
 #include "OneGame.hxx"
 #include "SidecarSound.hxx"
@@ -2925,12 +2926,12 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {
 	DetourAttach(reinterpret_cast<PVOID*>(&g_integrity), reinterpret_cast<PVOID>(IntegrityHook));
 	AttachMenuHooks();
 	// Ember's shell over the game (src/ember/EmberHost): its overlay on the game's Direct3D 9 device, unless SFXT_OVERLAY=0, with
-	// this sidecar's frame pump and developer windows. SFXT_PRESENT_HOOK=0 leaves Present alone: the lab's way to the
+	// this sidecar's frame pump and developer windows (and SFXT_PREVIEW_CAPTURE's look at each frame). SFXT_PRESENT_HOOK=0 leaves Present alone: the lab's way to the
 	// frame-end draw (game/FrameLimiter).
 	const char* overlayEnv = getenv("SFXT_OVERLAY");
 	const char* presentEnv = getenv("SFXT_PRESENT_HOOK");
 	const bool overlay = !overlayEnv || atoi(overlayEnv);
-	const bool hooked = sfxte::InstallEmber({&NetplayFramePump, &DrawDeveloperWindows}, overlay, !presentEnv || atoi(presentEnv));
+	const bool hooked = sfxte::InstallEmber({&NetplayFramePump, &DrawDeveloperWindows, sfxt::preview::CaptureFrameHook()}, overlay, !presentEnv || atoi(presentEnv));
 	LONG error = DetourTransactionCommit();
 	InstallGameMenuHooks(); // game/MenuFlow, game/VersusLaunch and game/FrameLimiter: a transaction of their own, after the sidecar's
 	// The guests' Mega Man and Pac-Man load through IntegrityHook: without the hooks, no guest (I10), before the

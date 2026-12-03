@@ -5,7 +5,8 @@
 // the shell over it (SfxtShell), the game's menu pads' owner (game/MenuPadHold) and the sidecar's developer windows.
 //
 // Every presented frame, on the game thread (the sidecar turns the render thread off), in this order:
-//   1. the sidecar's own frame work (its developer pair's network pump);
+//   1. the sidecar's own frame work (the preview capture's look at the frame as the game drew it, then its developer
+//      pair's network pump);
 //   2. from the first frame the game's main menu takes input: once the game data's fingerprint has been read (the build
 //      id needs it), the helper (sf4-net.exe, beside the sidecar) is started in a kill-on-close job and handed to the
 //      runtime, and the runtime starts, with this copy's name and the game ready; from then on Ember's outer tick
@@ -16,13 +17,17 @@
 //
 // The runtime logs through spdlog; its lines go to sfxt.log, marked "ember".
 
+struct IDirect3DDevice9;
+
 namespace sfxte {
 
-// What the sidecar adds: its frame work before Ember's tick, and its developer windows inside the overlay's frame (true
-// while one takes the keys and the mouse). Either may be null.
+// What the sidecar adds: its frame work before Ember's tick, its developer windows inside the overlay's frame (true
+// while one takes the keys and the mouse), and a look at each frame as the game drew it, before anything of Ember is
+// drawn on it (the developer's preview capture, src/preview). Any may be null.
 struct SidecarLayer {
 	void (*framePump)() = nullptr;
 	bool (*developer)() = nullptr;
+	void (*gameFrame)(IDirect3DDevice9* device) = nullptr;
 };
 
 // Inside DllMain's Detours transaction, once. `hookD3D9` false (SFXT_OVERLAY=0) installs nothing of Ember (the game keeps

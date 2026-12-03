@@ -139,6 +139,7 @@ void TryStart()
 void Frame(IDirect3DDevice9* device)
 {
 	s_gameThread = GetCurrentThreadId();
+	if (s_layer.gameFrame) s_layer.gameFrame(device);
 	if (s_layer.framePump) s_layer.framePump();
 	const HostState state = s_state;
 	if ((state == HostState::WaitingForMenu || state == HostState::WaitingForGameData) && sfxt::game::MainMenuInFront()) TryStart();

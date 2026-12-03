@@ -1,0 +1,122 @@
+// preview/PreviewImage (src/preview/PreviewImage.hxx): the viewer box in a frame's pixels at several sizes and aspects,
+// clipped; the crop; the area-average shrink; the PNG (signature, chunk order, the image data inflating to the rows);
+// capture.txt's commands.
+
+#include <zlib.h>
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "preview/PreviewImage.hxx"
+#include "test_support.hxx"
+
+using namespace sfxt::preview;
+
+namespace {
+
+bool operator==(const Rect& a, const Rect& b)
+{
+	return a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height;
+}
+
+Bgra Solid(int width, int height, std::uint8_t b, std::uint8_t g, std::uint8_t r)
+{
+	Bgra out{width, height, {}};
+	for (int i = 0; i < width * height; ++i) out.pixels.insert(out.pixels.end(), {b, g, r, 255});
+	return out;
+}
+
+std::uint32_t BigEndian(const std::vector<std::uint8_t>& bytes, std::size_t at)
+{
+	return std::uint32_t(bytes[at]) << 24 | std::uint32_t(bytes[at + 1]) << 16 | std::uint32_t(bytes[at + 2]) << 8 | bytes[at + 3];
+}
+
+void TheBoxScalesWithTheHeightAndStaysCentred()
+{
+	const ViewerBox box{0.0, 0.1, 0.5, 0.8};
+	CHECK(*PlaceBox(box, 1280, 720) == (Rect{460, 72, 360, 576}));
+	CHECK(*PlaceBox(box, 1920, 1080) == (Rect{690, 108, 540, 864}));
+	// A wider frame adds room at the sides: the box keeps its size and its centre.
+	CHECK(*PlaceBox(box, 2560, 1080) == (Rect{1010, 108, 540, 864}));
+	// A narrower one (4:3) too.
+	CHECK(*PlaceBox(box, 1440, 1080) == (Rect{450, 108, 540, 864}));
+	// Off centre, and clipped at the frame's edge.
+	CHECK(*PlaceBox({0.8, 0.0, 0.5, 1.2}, 1280, 720) == (Rect{1036, 0, 244, 720}));
+	CHECK(!PlaceBox({2.0, 0.0, 0.5, 1.0}, 1280, 720));
+}
+
+void TheCropTakesTheRectsPixels()
+{
+	Bgra frame = Solid(4, 3, 0, 0, 0);
+	frame.pixels[(1 * 4 + 2) * 4] = 9; // pixel (2, 1), blue
+	const Bgra part = Crop(frame, {2, 1, 2, 2});
+	CHECK_EQ(part.width, 2);
+	CHECK_EQ(part.height, 2);
+	CHECK_EQ(int(part.pixels[0]), 9);
+	CHECK_EQ(int(part.pixels[4]), 0);
+}
+
+void TheShrinkAveragesAreas()
+{
+	Bgra picture = Solid(4, 4, 0, 0, 0);
+	for (int y = 0; y < 2; ++y)
+		for (int x = 0; x < 2; ++x) picture.pixels[(y * 4 + x) * 4 + 2] = 200; // the top-left quarter red
+	const Bgra small = Shrink(picture, 2);
+	CHECK_EQ(small.width, 2);
+	CHECK_EQ(small.height, 2);
+	CHECK_EQ(int(small.pixels[2]), 200);
+	CHECK_EQ(int(small.pixels[4 + 2]), 0);
+	// Never enlarged.
+	CHECK_EQ(Shrink(picture, 8).height, 4);
+}
+
+void ThePngHasItsChunksAndRows()
+{
+	const Bgra picture = Solid(3, 2, 10, 20, 30);
+	const std::vector<std::uint8_t> png = EncodePng(picture);
+	const std::vector<std::uint8_t> signature{0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
+	CHECK(std::equal(signature.begin(), signature.end(), png.begin()));
+	CHECK_EQ(BigEndian(png, 8), 13u);
+	CHECK_EQ(std::string(png.begin() + 12, png.begin() + 16), std::string("IHDR"));
+	CHECK_EQ(BigEndian(png, 16), 3u);
+	CHECK_EQ(BigEndian(png, 20), 2u);
+	CHECK_EQ(int(png[24]), 8);
+	CHECK_EQ(int(png[25]), 2);
+	const std::size_t idat = 8 + 12 + 13;
+	CHECK_EQ(std::string(png.begin() + idat + 4, png.begin() + idat + 8), std::string("IDAT"));
+	const std::uint32_t length = BigEndian(png, idat);
+	CHECK_EQ(BigEndian(png, idat + 8 + length), static_cast<std::uint32_t>(crc32(0, png.data() + idat + 4, 4 + length)));
+	std::vector<std::uint8_t> rows(2 * (1 + 3 * 3));
+	uLongf size = static_cast<uLongf>(rows.size());
+	CHECK_EQ(uncompress(rows.data(), &size, png.data() + idat + 8, length), Z_OK);
+	CHECK_EQ(size, static_cast<uLongf>(rows.size()));
+	CHECK(rows == (std::vector<std::uint8_t>{0, 30, 20, 10, 30, 20, 10, 30, 20, 10, 0, 30, 20, 10, 30, 20, 10, 30, 20, 10}));
+	CHECK_EQ(std::string(png.end() - 8, png.end() - 4), std::string("IEND"));
+}
+
+void CaptureCommandsParse()
+{
+	const auto plain = ParseCaptureCommand("ryu-1-1\n");
+	CHECK(plain && plain->name == "ryu-1-1" && plain->count == 1 && plain->box.width == kDefaultBox.width);
+	const auto full = ParseCaptureCommand("look_2 box=0.1,0.05,0.5,0.9 burst=40,6");
+	CHECK(full && full->box.centreX == 0.1 && full->box.height == 0.9 && full->count == 40 && full->every == 6);
+	CHECK(!ParseCaptureCommand(""));
+	CHECK(!ParseCaptureCommand("../evil"));
+	CHECK(!ParseCaptureCommand("a box=1,2,3"));
+	CHECK(!ParseCaptureCommand("a box=0,0,0,1"));
+	CHECK(!ParseCaptureCommand("a burst=0,1"));
+	CHECK(!ParseCaptureCommand("a what=1"));
+}
+
+} // namespace
+
+int main()
+{
+	TheBoxScalesWithTheHeightAndStaysCentred();
+	TheCropTakesTheRectsPixels();
+	TheShrinkAveragesAreas();
+	ThePngHasItsChunksAndRows();
+	CaptureCommandsParse();
+	return 0;
+}

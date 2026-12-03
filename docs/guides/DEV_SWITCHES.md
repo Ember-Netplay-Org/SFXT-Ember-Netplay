@@ -38,6 +38,7 @@ starts). Players need none of them. Ember's `xlive.dll` reads a few more of its 
 | `SFXT_BOT_SUPERS=1` | Half the bot's moves are supers. |
 | `SFXT_ROOM_FIREBALLS=1` | The bot throws a fireball in 3 of 4 moves. |
 | `SFXT_PRESS=1` | A hex button mask written to `<data dir>\press.txt` is pressed on pad 0 for 6 frames (unattended runs). |
+| `SFXT_PREVIEW_CAPTURE=1` | The costume preview proof of concept (`src/preview`, docs/design/EMBER_COSTUME_PREVIEWS.md): a harness writes `<name> [box=<centreX>,<top>,<width>,<height>] [burst=<count>,<every>]` to `<data dir>\capture.txt`; the next frame as the game drew it (before Ember draws) is read back from the device, the viewer's box (in units of the frame height, centred horizontally; default the Customize editor's model) cropped and shrunk to 240 rows, and written as `<data dir>\previews\<name>.png` and `<name>-full.png` (a burst: `<name>-<k>.png`, one every `<every>` frames, and the last frame whole), with a `preview:` line in `sfxt.log`. Not wired into the picker. |
 | `SFXT_PAD_LOG=1` | Logs every change of the menu pads. |
 | `SFXT_HITCH_MS=N` | Logs a battle frame slower than N ms with its parts (default 50, `0` off). |
 | `SFXT_STATE_DUMP=1` | In netplay, every 10th frame's hashed state to `<data dir>\state-<session>-<frame>.txt`. |
