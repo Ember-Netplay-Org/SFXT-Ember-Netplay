@@ -37,6 +37,7 @@
 #include "game/battle/EngineCalls.hxx"
 #include "game/battle/HudResync.hxx"
 #include "game/battle/PadIo.hxx"
+#include "lab/FrameRecord.hxx"
 #include "lab/LabBot.hxx"
 #include "lab/LabClock.hxx"
 #include "lab/LabInstall.hxx"
@@ -89,6 +90,7 @@ private:
 	std::optional<battle::GameBattle> game_;
 	LabClock clock_;
 	std::optional<LabProbe> probe_;
+	std::optional<FrameRecord> record_; // SFXT_LAB_FRAMES
 
 	// The battle the lab plays now (null: none).
 	void* system_ = nullptr;

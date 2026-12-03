@@ -2,7 +2,8 @@
 # never in a player build (nothing a player runs links sfxt_lab: cmake/sfxt_80_lab_sidecar.cmake). Its files may include
 # battle/, game/ and netplay/. CoverageAudit's discovery mode (package B3)
 # and the synctest lab (package C3's lab half: SyncTestLab, the battle driver and composition root under SFXT_SYNCTEST;
-# LabBot; LabProbe and LabClock, its measurements; StateDump; LabOptions, its switches). sfxt_battle is defined later
+# LabBot; LabProbe and LabClock, its measurements; StateDump; LabOptions, its switches; FrameRecord, the reference
+# run's per-frame record). sfxt_battle is defined later
 # (sfxt_70): a link by name resolves at generation.
 if(NOT TARGET sfxt_lab)
     add_library(sfxt_lab STATIC)
@@ -14,6 +15,7 @@ endif()
 set(SFXT_LAB_DIR "${SFXT_ROOT}/src/lab")
 target_sources(sfxt_lab PRIVATE
     "${SFXT_LAB_DIR}/CoverageAudit.cxx"
+    "${SFXT_LAB_DIR}/FrameRecord.cxx"
     "${SFXT_LAB_DIR}/LabBot.cxx"
     "${SFXT_LAB_DIR}/LabOptions.cxx"
     "${SFXT_LAB_DIR}/LabClock.cxx"

@@ -8,7 +8,9 @@ the Linux laptop with no root and start no game.
 | `udp_impair.py` | User-space UDP proxy between two loopback game copies: delay, jitter, loss, reorder, outages. Standard library only. |
 | `checkpoints.py` | Compares the `checkpoint:` (and `net: final frame`) lines of two game logs, per battle. Exit 0 only if something was compared and all of it is equal. |
 | `rollback-run.sh` | Wrapper: starts the proxy and prints how to launch each copy, then checks the two logs. It never starts a game. |
-| `test_udp_impair.py`, `test_checkpoints.py` | Self-tests (unittest). |
+| `refdiff.py` | Aligns two reference runs' frame records (`SFXT_LAB_FRAMES`, `src/lab/FrameRecord.hxx`) by battle frame and names the first difference per scope, per part, down to byte ranges with dumps. Exit 0 equal, 1 different, 3 not the same battle. `docs/design/EMBER_DETERMINISM.md`. |
+
+| `test_udp_impair.py`, `test_checkpoints.py`, `test_refdiff.py` | Self-tests (unittest). |
 
 ## Wiring
 

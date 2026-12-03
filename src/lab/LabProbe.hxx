@@ -14,6 +14,7 @@
 #include <string>
 
 #include "battle/GameBattle.hxx"
+#include "lab/FrameRecord.hxx"
 #include "lab/LabClock.hxx"
 #include "netplay/BattleGame.hxx"
 #include "netplay/NetplayLog.hxx"
@@ -29,6 +30,8 @@ public:
 	// The key of the live save before the newest one (a round restart's check: once the clock is back at 0 it must no
 	// longer be held).
 	game::FrameKey PreviousLiveKey() const { return liveKeys_[0]; }
+	// SFXT_LAB_FRAMES: every frame's first save and the inputs fed before it go to the record too (null: none).
+	void SetRecord(FrameRecord* record) { record_ = record; }
 
 	// netplay::BattleGame
 	std::string_view BuildId() const override { return game_.BuildId(); }
@@ -51,6 +54,7 @@ private:
 	LabClock& clock_;
 	netplay::LogSink log_;
 	bool x1_;
+	FrameRecord* record_ = nullptr;
 	void* system_ = nullptr;
 	const game::BattleAddresses* addresses_ = nullptr;
 	bool liveFrame_ = false;                   // the last frame played was a live one (its save is the live save)

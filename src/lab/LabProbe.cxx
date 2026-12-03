@@ -32,6 +32,7 @@ bool LabProbe::Save(int slot, int frame) {
 	const bool saved = game_.Save(slot, frame);
 	clock_.Save(MsSince(start));
 	if (!saved) return false;
+	if (record_) record_->Saved(slot, frame);
 	const game::FrameKey key = game_.SavedKey(slot);
 	if (liveFrame_) liveKeys_ = {liveKeys_[1], key};
 	liveFrame_ = false;
@@ -65,6 +66,7 @@ bool LabProbe::Load(int slot) {
 void LabProbe::Advance(const netplay::FrameInputs& inputs, netplay::FramePass pass) {
 	liveFrame_ = pass == netplay::FramePass::Live;
 	const game::BattleEffects::Trace before = effects_.Traced();
+	if (record_) record_->Fed(inputs);
 	game_.Advance(inputs, pass);
 	const game::BattleEffects::Trace after = effects_.Traced();
 	if (x1_ && !(after == before))
