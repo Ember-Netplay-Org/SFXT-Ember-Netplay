@@ -144,8 +144,14 @@ constexpr MaskGroup kProjectileManager[] = {
 	{MaskScope::Both, MaskWhen::Always, kProjectileManagerEntryOwned, kEntryOwned},
 	{MaskScope::PeersOnly, MaskWhen::Always, kWhole,
 	 "R66: hashed in one process; between peers once package B5 lists its per-machine words"}};
+// The container's memento (record S 0x87B640, size S 0x87B6A0 = (arena + 23) & ~15): +4 points at the arena's copy,
+// 16-aligned inside the entry, so +0x10 in an entry that starts aligned; +0x8..+0x10 is padding no record writes (the
+// desktop synctest, 2026-12-03: a replay at frame 927 "differed" there, Vfx::Impl::Container #3 +0xC, 01/00).
+constexpr ByteRange kVfxContainerPadding[] = {{0x8, 0x10}};
 constexpr MaskGroup kVfxContainer[] = {
 	{MaskScope::Both, MaskWhen::Always, kWord4, kOwnBuffer},
+	{MaskScope::Both, MaskWhen::Always, kVfxContainerPadding,
+	 "the padding before the arena's 16-aligned copy: bytes no record writes (an older record's)"},
 	{MaskScope::PeersOnly, MaskWhen::Always, kWhole,
 	 "its arena of pooled effects holds heap pointers (FRaccie blanked it); hashed in one process, where R13's kills show"}};
 constexpr MaskGroup kInputRings[] = {
