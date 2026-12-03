@@ -201,18 +201,32 @@ bool BattleExtras::AppendSeeds(Slot& slot, const BattleSystem& s, void* object) 
 }
 
 // The seed offsets of a memento class, found once per battle by scanning its first instance for the EmRandom vftable
-// within its memento's size. Another instance may hold no seed at an offset: the IsSeed check decides per word.
+// within its memento's size, kept where every instance has one. An instance may lose one later: the IsSeed check decides
+// per word at every save and restore.
 const BattleExtras::SeedClass& BattleExtras::SeedsOf(const BattleSystem& s, void* object, const MementoClass& memento) {
 	SeedClass& seeds = seedClasses_.at(memento.index);
 	if (seeds.scanned) return seeds;
 	seeds.scanned = true;
 	const auto emRandom = static_cast<std::uint32_t>(s.Resolved(s.Addresses().rng.emRandom));
 	const std::size_t size = std::min<std::size_t>(MementoSize(object, memento.offset), 0xFFFF); // offsets are 16-bit
-	for (std::size_t o = 0; o + 8 <= size && seeds.count < kSeedsPerClass; o += 4) {
+	const auto precededByEmRandom = [&](void* instance, std::size_t seed) {
 		std::uint32_t word;
-		std::memcpy(&word, Bytes(object) + o, sizeof word);
-		if (word == emRandom) seeds.offsets[seeds.count++] = static_cast<std::uint16_t>(o + 4);
+		std::memcpy(&word, Bytes(instance) + seed - 4, sizeof word);
+		return word == emRandom;
+	};
+	for (std::size_t o = 0; o + 8 <= size && seeds.count < kSeedsPerClass; o += 4) {
+		if (precededByEmRandom(object, o + 4)) seeds.offsets[seeds.count++] = static_cast<std::uint16_t>(o + 4);
 	}
+	// An offset is the class's only if every instance has the EmRandom there: the scan reaches past the object (a memento
+	// can be larger than its object) into heap blocks whose leftovers differ per process (a desktop run found stale
+	// EmRandom vftables after 7 of 16 projectiles, which became seeds no copy shared: EMBER_DETERMINISM.md C6).
+	s.ForEachObject([&](void* instance) {
+		const std::optional<MementoClass> other = s.MementoClassOf(instance);
+		if (!other || other->index != memento.index) return;
+		const auto kept = std::remove_if(seeds.offsets.begin(), seeds.offsets.begin() + seeds.count,
+		                                 [&](std::uint16_t seed) { return !precededByEmRandom(instance, seed); });
+		seeds.count = static_cast<std::uint8_t>(kept - seeds.offsets.begin());
+	});
 	return seeds;
 }
 
