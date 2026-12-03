@@ -1,0 +1,127 @@
+// SFxT's catalog (SfxtCatalog.hxx). Every rule is the pick codec's (SfxtPick.hxx) or the roster's (SfxtRoster.hxx):
+// this file only hands them to Ember's shared code in its shape.
+#include "ember/SfxtCatalog.hxx"
+
+#include "ember/SfxtPick.hxx"
+#include "ember/SfxtRoster.hxx"
+
+#include "common/GameCatalog.hxx"
+#include "common/SelectionPick.hxx"
+
+#include <array>
+#include <iterator>
+#include <optional>
+
+namespace sfxte::catalog {
+
+namespace {
+
+using sf4e::selection::Pick;
+
+// The rounds and round times SFxT's Versus request takes (EMBER_VERSUS_RE.md: the online builder maps {1,3,5,7} rounds
+// and 30, 60 or 99 seconds).
+constexpr std::uint8_t kRoundCounts[] = {1, 3, 5, 7};
+constexpr std::uint16_t kRoundTimes[] = {30, 60, 99};
+
+bool ValidPick(const Pick& pick, bool)
+{
+	return picks::ValidPick(pick);
+}
+
+bool ValidStage(std::int64_t id)
+{
+	return roster::VersusStageOf(id).has_value();
+}
+
+// Every fighter is in the data every copy carries (const.lua's `unlock = 'default'`): nothing is locked or unowned.
+bool FighterLocked(int, const sf4e::selection::Availability&)
+{
+	return false;
+}
+
+bool AvailablePick(const Pick& pick, bool, const sf4e::selection::Availability&, const sf4e::selection::InstalledContent*)
+{
+	return picks::ValidPick(pick);
+}
+
+bool NormalizePick(Pick& pick, bool, const sf4e::selection::Availability*, const sf4e::selection::InstalledContent*)
+{
+	return picks::FitPick(pick);
+}
+
+// No Random stage: a valid choice stays, any other is the first Versus stage.
+int ResolveStage(int choice, std::uint32_t, const sf4e::selection::RandomPool&, const sf4e::selection::InstalledContent*,
+	const std::vector<std::int64_t>&)
+{
+	return static_cast<int>(ValidStage(choice) ? choice : VersusStageChoices().front());
+}
+
+const char* FighterName(int fighter)
+{
+	return roster::FighterAt(fighter)->name;
+}
+
+// Costumes in the pick count from 0, as the catalog wants (EMBER_PICKS.md).
+int CostumeCount(int fighter)
+{
+	return roster::FighterAt(fighter)->costumes;
+}
+
+// const.lua's order: the select screen's own order is not read (EMBER_PICKS.md, not verified 5).
+const std::array<int, ember::MaxFighters>& RosterOrder()
+{
+	static const std::array<int, ember::MaxFighters> order = [] {
+		std::array<int, ember::MaxFighters> ids{};
+		for (int id = 0; id < roster::FighterCount(); ++id) ids[static_cast<std::size_t>(id)] = id;
+		return ids;
+	}();
+	return order;
+}
+
+ember::GameCatalog MakeCatalog()
+{
+	return {roster::FighterCount(), roster::kMaxCostumes, roster::kColours,
+		// The partner rides in `ultra`: every fighter is an Ultra choice.
+		roster::FighterCount(), &ValidPick, &ValidStage,
+		{roster::FighterIdOf("RYU"), roster::FighterIdOf("KAZ"), roster::FighterIdOf("CNL"), roster::FighterIdOf("NIN")},
+		-1, &FighterLocked, &AvailablePick, &NormalizePick, &ResolveStage, &FighterName, &CostumeCount, RosterOrder().data(),
+		kRoundCounts, static_cast<int>(std::size(kRoundCounts)), kRoundTimes, static_cast<int>(std::size(kRoundTimes)),
+		false, false, false};
+}
+
+} // namespace
+
+const std::vector<std::int64_t>& VersusStageChoices()
+{
+	static const std::vector<std::int64_t> choices = [] {
+		std::vector<std::int64_t> all;
+		for (int stage = 0; stage < roster::StageCount(); ++stage) {
+			const roster::Stage* entry = roster::StageAt(stage);
+			if (!entry->versus) continue;
+			for (int floor = 0; floor < entry->floors; ++floor) all.push_back(roster::StageChoice(stage, floor));
+		}
+		return all;
+	}();
+	return choices;
+}
+
+std::string StageName(std::int64_t choice)
+{
+	const std::optional<roster::StageFloor> place = roster::VersusStageOf(choice);
+	if (!place) return {};
+	const roster::Stage* stage = roster::StageAt(place->stage);
+	if (stage->floors == 1) return stage->name;
+	return std::string(stage->name) + ", floor " + std::to_string(place->floor + 1);
+}
+
+} // namespace sfxte::catalog
+
+namespace ember {
+
+const GameCatalog& Catalog()
+{
+	static const GameCatalog catalog = sfxte::catalog::MakeCatalog();
+	return catalog;
+}
+
+} // namespace ember

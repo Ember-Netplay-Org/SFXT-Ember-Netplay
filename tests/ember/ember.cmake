@@ -2,3 +2,7 @@
 # code; the adapter links the library's neutral set (the top-level CMakeLists.txt).
 sfxt_add_unit_test(NAME SfxtPick LABELS unit SOURCES SfxtPickTests.cxx doctest_main.cxx
     LIBS sfxt_ember_adapter doctest::doctest STD 20 TIMEOUT 30)
+# SFxT Ember's shell side (src/ember): the catalog, the identity and the pick store's file. It links the shell's library
+# (the runtime's own seams with it), but runs no game.
+sfxt_add_unit_test(NAME SfxtShell LABELS unit SOURCES SfxtShellTests.cxx doctest_main.cxx
+    LIBS sfxt_ember doctest::doctest STD 20 TIMEOUT 30)
