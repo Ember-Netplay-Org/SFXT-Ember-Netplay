@@ -105,6 +105,7 @@ void Shoot(IDirect3DDevice9* device, Burst& burst)
 	const std::wstring stem = folder + L"\\" + std::wstring(command.name.begin(), command.name.end()) +
 	                          (command.count > 1 ? L"-" + std::to_wstring(burst.shot + 1) : std::wstring());
 	const LARGE_INTEGER t0 = Now();
+	const double sinceCommandMs = Milliseconds(burst.started);
 	std::string why;
 	const std::optional<Bgra> frame = ReadBackBuffer(device, &why);
 	const double readMs = Milliseconds(t0);
@@ -123,7 +124,7 @@ void Shoot(IDirect3DDevice9* device, Burst& burst)
 	std::filesystem::create_directories(std::filesystem::path(folder), ignored);
 	const bool wrote = WritePng(thumbnail, stem + L".png") && (!last || WritePng(*frame, stem + L"-full.png"));
 	Log("preview: %s %d/%d at %.0f ms: frame %dx%d, read %.1f ms, box %dx%d at %d,%d -> %dx%d, crop+encode+write %.1f ms%s",
-	    command.name.c_str(), burst.shot + 1, command.count, Milliseconds(burst.started), frame->width, frame->height, readMs,
+	    command.name.c_str(), burst.shot + 1, command.count, sinceCommandMs, frame->width, frame->height, readMs,
 	    box->width, box->height, box->x, box->y, thumbnail.width, thumbnail.height, Milliseconds(t1), wrote ? "" : ", NOT WRITTEN");
 }
 

@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
 #include <sstream>
 
 namespace sfxt::preview {
@@ -50,11 +49,13 @@ template <class T> bool ReadList(std::string_view text, T* out, int count)
 
 std::optional<Rect> PlaceBox(const ViewerBox& box, int frameWidth, int frameHeight)
 {
-	const double h = frameHeight;
+	// The 16:9 stage: as wide as the frame allows, centred.
+	const double h = std::min(static_cast<double>(frameHeight), frameWidth * 9.0 / 16.0);
+	const double stageTop = (frameHeight - h) / 2;
 	const int left = static_cast<int>(std::lround(frameWidth / 2.0 + (box.centreX - box.width / 2) * h));
-	const int top = static_cast<int>(std::lround(box.top * h));
+	const int top = static_cast<int>(std::lround(stageTop + box.top * h));
 	const int right = static_cast<int>(std::lround(frameWidth / 2.0 + (box.centreX + box.width / 2) * h));
-	const int bottom = static_cast<int>(std::lround((box.top + box.height) * h));
+	const int bottom = static_cast<int>(std::lround(stageTop + (box.top + box.height) * h));
 	const Rect clipped{std::max(left, 0), std::max(top, 0), std::min(right, frameWidth) - std::max(left, 0),
 	                   std::min(bottom, frameHeight) - std::max(top, 0)};
 	if (clipped.width <= 0 || clipped.height <= 0) return std::nullopt;

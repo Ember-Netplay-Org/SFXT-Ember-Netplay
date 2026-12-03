@@ -8,4 +8,4 @@ target_compile_options(sfxt_preview_image PRIVATE /W4 /WX /permissive- "/d1trimf
 target_link_libraries(sfxt_preview_image PUBLIC ZLIB::ZLIB)
 
 target_sources(SfxtSidecar PRIVATE "${SFXT_ROOT}/src/preview/PreviewCapture.cxx")
-target_link_libraries(SfxtSidecar PRIVATE sfxt_preview_image d3d9)
+target_link_libraries(SfxtSidecar PRIVATE sfxt_preview_image)

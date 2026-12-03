@@ -23,9 +23,11 @@ struct Rect {
 	int x = 0, y = 0, width = 0, height = 0;
 };
 
-// Where a viewer shows its model, in units of the frame's height: the box's centre from the frame's centre, its top, its
-// width and its height. A 3D scene whose field of view is vertical shows the same picture at every height and adds room
-// at the sides of a wider frame, so one box fits every resolution and aspect.
+// Where a viewer shows its model, in units of the height of the frame's 16:9 stage (the largest centred 16:9 rectangle
+// in the frame): the box's centre from the frame's centre, its top from the stage's top, its width and its height. The
+// Customize editor lays out its panels and its model on that stage: at 1280x720 and 1600x900 the same picture, at
+// 1280x1024 the same picture 1280 wide with bands above and below (EMBER_COSTUME_PREVIEWS.md section 6). Frames wider
+// than 16:9 are taken to add room at the sides (not seen).
 struct ViewerBox {
 	double centreX = 0, top = 0, width = 0, height = 0;
 };
@@ -51,8 +53,8 @@ struct CaptureCommand {
 	int count = 1;
 	int every = 1;
 };
-// The Customize editor's model, measured on its frames (EMBER_COSTUME_PREVIEWS.md, "The proof of concept").
-inline constexpr ViewerBox kDefaultBox{0.0, 0.04, 0.62, 0.92};
+// The Customize editor's model, 4:5, measured on its frames at 1600x900, 1280x720 and 1280x1024 (Ryu, Ken, Chun-Li).
+inline constexpr ViewerBox kDefaultBox{0.50, 0.22, 0.608, 0.76};
 // The thumbnails' height in pixels.
 inline constexpr int kThumbnailHeight = 240;
 std::optional<CaptureCommand> ParseCaptureCommand(std::string_view text);

@@ -39,8 +39,8 @@ void TheBoxScalesWithTheHeightAndStaysCentred()
 	CHECK(*PlaceBox(box, 1920, 1080) == (Rect{690, 108, 540, 864}));
 	// A wider frame adds room at the sides: the box keeps its size and its centre.
 	CHECK(*PlaceBox(box, 2560, 1080) == (Rect{1010, 108, 540, 864}));
-	// A narrower one (4:3) too.
-	CHECK(*PlaceBox(box, 1440, 1080) == (Rect{450, 108, 540, 864}));
+	// A narrower one (4:3) has a 1440x810 stage with bands above and below: the box follows the stage.
+	CHECK(*PlaceBox(box, 1440, 1080) == (Rect{518, 216, 405, 648}));
 	// Off centre, and clipped at the frame's edge.
 	CHECK(*PlaceBox({0.8, 0.0, 0.5, 1.2}, 1280, 720) == (Rect{1036, 0, 244, 720}));
 	CHECK(!PlaceBox({2.0, 0.0, 0.5, 1.0}, 1280, 720));
