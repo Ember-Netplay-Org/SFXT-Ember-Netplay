@@ -3,8 +3,7 @@
 // Street Fighter X Tekken under Ember's runtime: the library's game adapter (sf4e/sf4e__GameAdapter.hxx), defined once by
 // SfxtGame.cxx as ember::game::Game(). What SFxT Ember offers so far is Ember's shell and its rooms: no Training, no
 // replays, no in-game themes and no music player (the library's Absent* services), no watching, no pad setup. A room's
-// match is the battle side's (SfxtBattle.hxx): refused until the rollback core plays it, but for the developer's local
-// battle (SFXT_LOCAL_MATCH=1).
+// match is the battle side's (RoomBattle.hxx): a netplay battle under the rollback core.
 
 #include <string>
 

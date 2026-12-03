@@ -27,6 +27,7 @@
 #include <detours/detours.h>
 #if SFXT_WITH_LAB
 #include "lab/LabInstall.hxx"
+#include "lab/NetplayBot.hxx"
 #endif
 #include <imgui.h>
 #include <ggponet.h>
@@ -50,7 +51,9 @@
 #include "Sfxt.hxx"
 #include "patch/Redirect.hxx"
 #include "ember/EmberHost.hxx"
+#include "ember/RoomBattleInstall.hxx"
 #include "game/D3D9Hooks.hxx"
+#include "game/FrameLimiter.hxx"
 #include "game/MenuFlow.hxx"
 #include "game/ModulePlace.hxx"
 #include "game/VersusLaunch.hxx"
@@ -1023,7 +1026,7 @@ struct ScreenStats {
 } g_screen;
 
 sf4e::pacing::PacingController g_pacer;
-double g_paceShiftMs;   // lengthen the next frame by this much (FrameLimitHook)
+double g_paceShiftMs;   // lengthen the next frame by this much (LegacyPacing)
 double g_paceAppliedMs; // what the hook really lengthened since the last battle frame
 bool g_netStalled;      // the last battle frame was held for the peer
 // The opponent is gone: why, for NetplayFramePump to end the netplay (outside GGPO's callbacks).
@@ -2331,7 +2334,7 @@ int Update(void* systemPtr) {
 			g_hudSaved.reset();
 		}
 		// SFXT_SOUND_LOG=baseline: the sound baseline, an offline battle the game runs alone with the bot on both pads.
-		// SFXT_BOT with a launched battle and no netplay (SFXT_LOCAL_MATCH, the developer launch): the bot on both pads too.
+		// SFXT_BOT with a launched battle and no netplay (the developer launch): the bot on both pads too.
 		static const bool soundBots = g_soundLog && !strcmp(getenv("SFXT_SOUND_LOG"), "baseline");
 		static const bool launchBots = getenv("SFXT_BOT") != nullptr;
 		if (launchBots && game::TakeLaunchedBattle()) SeedBots(game::LaunchedBattle()->seed);
@@ -2655,38 +2658,22 @@ bool DrawDeveloperWindows() {
 	return g_menuOpen;
 }
 
-// Netplay pacing (Pace) lengthens frames here. The limiter waits until one period after its
-// own last exit, so a wait anywhere else in the frame only eats into its spin: the period
-// itself is lengthened for one frame (Ember's fD3D::LimitPacedFrame).
-using FrameEndFn = int(__thiscall*)(void* self, float a);
-FrameEndFn g_frameEnd;
-
-int __fastcall FrameEndHook(void* self, void* /*edx*/, float a) {
-	// The game presents inside its frame's end: when Present stopped passing the overlay's hook, the overlay draws here
-	// (game/D3D9Hooks.hxx, lariat_tubman's Beta 9 case).
-	sfxt::game::FrameEnded();
-	const hitch::Timer timer(net::FramePart::Limiter);
-	const double shiftMs = g_paceShiftMs;
-	g_paceShiftMs = 0;
-	BYTE* limiter = static_cast<BYTE*>(self) - 0x5D8;
-	float* period = reinterpret_cast<float*>(limiter + 0x5F8);
-	const LONGLONG lastExit = *reinterpret_cast<LONGLONG*>(limiter + 0x5F0);
-	const float saved = *period;
-	if (shiftMs <= 0 || saved <= 0 || !lastExit) return g_frameEnd(self, a);
-	const float shifted = static_cast<float>(saved + shiftMs / 1000);
-	*period = shifted;
-	const int result = g_frameEnd(self, a);
-	if (*period == shifted) *period = saved; // a display-settings change made meanwhile wins
-	static const double tickMs = [] {
-		LARGE_INTEGER f;
-		QueryPerformanceFrequency(&f);
-		return 1000.0 / f.QuadPart;
-	}();
-	// A lost device skips the limiter (no new exit): nothing applied.
-	const LONGLONG exit = *reinterpret_cast<LONGLONG*>(limiter + 0x5F0);
-	if (exit != lastExit) g_paceAppliedMs += sf4e::pacing::AppliedShiftMs(saved * 1000.0, (exit - lastExit) * tickMs, shiftMs);
-	return result;
-}
+// The legacy netcode's pacing (Pace) through the frame limiter (game/FrameLimiter): its shift lengthens the next frame's
+// period, and what the frame really changed goes back to Pace. Only the sidecar's battle owner sets it.
+struct LegacyPacing final : game::FrameEndClient {
+	double taken = 0;
+	void BeforeLimiter() override {}
+	double LimiterPeriodMs(double periodMs, double) override {
+		taken = g_paceShiftMs > 0 ? g_paceShiftMs : 0;
+		g_paceShiftMs = 0;
+		return periodMs + taken;
+	}
+	void LimiterDone(double periodMs, double frameMs) override {
+		if (taken > 0) g_paceAppliedMs += sf4e::pacing::AppliedShiftMs(periodMs, frameMs, taken);
+		taken = 0;
+	}
+};
+LegacyPacing g_legacyPacing;
 
 // Access violations (first chance, so also ones the game handles) with the module
 // addresses found on the stack: the crash log WER does not keep for us.
@@ -2778,12 +2765,24 @@ void LogStackWords(const DWORD* stack, int words) {
 	}
 }
 
-// Who drives the battles of this process, decided once (ChooseBattleOwner) and nowhere else: the sidecar's own netcode
-// (its battle step, pads, sounds, HUD, seed and item hooks, its resim patches, the F9 pair and FRaccie's lab), or, under
-// SFXT_SYNCTEST in a lab build, the rollback core (src/lab/SyncTestLab: its own hooks in one transaction, GameBattle,
-// the synctest). The two never both hook a battle: the core's commit verifies every prologue, so a hook the sidecar left
-// on one of its targets fails it whole.
-enum class BattleOwner { Sidecar, RollbackLab };
+// Who drives the battles of this process, decided once (ChooseBattleOwner) and nowhere else:
+//   RollbackCore  the default: the rollback core plays room matches (src/ember/RoomBattle over battle/NetplayBattle, its
+//                 hooks in one transaction after the port base's); every other battle runs the game's own update
+//   RollbackLab   SFXT_SYNCTEST in a lab build: the core's in-game lab (src/lab/SyncTestLab)
+//   Sidecar       SFXT_OLD_NETCODE=1: FRaccie's netcode (its battle step, pads, sounds, HUD, seed and item hooks, its
+//                 resim patches, its pacing, the F9 pair and his lab), until the switch-over deletes it
+// Only the sidecar's owner attaches the sidecar's netcode hooks: the core's commit verifies every prologue, so a hook the
+// sidecar left on one of its targets would fail it whole.
+enum class BattleOwner { RollbackCore, RollbackLab, Sidecar };
+
+const char* Describe(BattleOwner owner) {
+	switch (owner) {
+	case BattleOwner::RollbackCore: return "the rollback core";
+	case BattleOwner::RollbackLab: return "the rollback core's lab";
+	case BattleOwner::Sidecar: return "the sidecar's old netcode";
+	}
+	return "?";
+}
 
 // The sidecar's netcode hooks, attached inside the caller's open transaction. Both resim patches are no-ops outside a
 // resim, so they go in at boot: a DetourAttach suspends the threads, which mid-match is a hitch.
@@ -2811,11 +2810,15 @@ const char* Switch(const char* name) {
 	return getenv(name);
 }
 
-#if SFXT_WITH_LAB
 BattleOwner ChooseBattleOwner() {
-	return lab::SyncTestRequested(&Switch) ? BattleOwner::RollbackLab : BattleOwner::Sidecar;
+#if SFXT_WITH_LAB
+	if (lab::SyncTestRequested(&Switch)) return BattleOwner::RollbackLab;
+#endif
+	const char* old = getenv("SFXT_OLD_NETCODE");
+	return old && atoi(old) ? BattleOwner::Sidecar : BattleOwner::RollbackCore;
 }
 
+#if SFXT_WITH_LAB
 // The lab lives for the process; the game's lab battle is the developer's launched Versus (SFXT_FORCE_PICKS, DevLaunch).
 void StartRollbackLab() {
 	std::string why;
@@ -2828,11 +2831,19 @@ void StartRollbackLab() {
 	if (!lab::InstallSyncTestLab(*options, log, &game::TakeLaunchedBattle, instance::DataDir(), &why))
 		Log("lab: not installed (%s): battles run the game's own update", why.c_str());
 }
-#else
-BattleOwner ChooseBattleOwner() {
-	return BattleOwner::Sidecar;
+
+// SFXT_NETPLAY_BOT (lab builds): this machine's side of a room's match played by a bot.
+battle::PadSource* NetplayBot() {
+	std::string why;
+	battle::PadSource* bot = lab::NetplayBotFromSwitch(getenv("SFXT_NETPLAY_BOT"), &why);
+	if (!why.empty()) Log("netplay: no bot (%s)", why.c_str());
+	return bot;
 }
+#else
 void StartRollbackLab() {}
+battle::PadSource* NetplayBot() {
+	return nullptr;
+}
 #endif
 
 } // namespace
@@ -2912,18 +2923,16 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {
 	DetourAttach(reinterpret_cast<PVOID*>(&g_titleWait), reinterpret_cast<PVOID>(TitleWaitHook));
 	g_integrity = Rebase(g_build->integrityCheck);
 	DetourAttach(reinterpret_cast<PVOID*>(&g_integrity), reinterpret_cast<PVOID>(IntegrityHook));
-	g_frameEnd = reinterpret_cast<FrameEndFn>(Rebase(g_build->frameEnd));
-	DetourAttach(reinterpret_cast<PVOID*>(&g_frameEnd), reinterpret_cast<PVOID>(FrameEndHook));
 	AttachMenuHooks();
 	// Ember's shell over the game (src/ember/EmberHost): its overlay on the game's Direct3D 9 device, unless SFXT_OVERLAY=0, with
 	// this sidecar's frame pump and developer windows. SFXT_PRESENT_HOOK=0 leaves Present alone: the lab's way to the
-	// frame-end draw (FrameEndHook).
+	// frame-end draw (game/FrameLimiter).
 	const char* overlayEnv = getenv("SFXT_OVERLAY");
 	const char* presentEnv = getenv("SFXT_PRESENT_HOOK");
 	const bool overlay = !overlayEnv || atoi(overlayEnv);
 	const bool hooked = sfxte::InstallEmber({&NetplayFramePump, &DrawDeveloperWindows}, overlay, !presentEnv || atoi(presentEnv));
 	LONG error = DetourTransactionCommit();
-	InstallGameMenuHooks(); // game/MenuFlow and game/VersusLaunch: a transaction of their own, after the sidecar's
+	InstallGameMenuHooks(); // game/MenuFlow, game/VersusLaunch and game/FrameLimiter: a transaction of their own, after the sidecar's
 	// The guests' Mega Man and Pac-Man load through IntegrityHook: without the hooks, no guest (I10), before the
 	// fingerprint below reads the state.
 	if (error) guests::Withdraw("the sidecar's hooks did not go in");
@@ -2932,8 +2941,12 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {
 	// returned.
 	CloseHandle(CreateThread(nullptr, 0, [](void*) -> DWORD { return LogGameData(), 0; }, nullptr, 0, nullptr));
 	Log("sidecar loaded: image %p, stress %d, overlay %s, hook %s, battles driven by %s", GetModuleHandleW(nullptr), g_stress,
-	    !overlay ? "off" : hooked ? "on" : "FAILED", error ? "FAILED" : "ok",
-	    owner == BattleOwner::Sidecar ? "the sidecar" : "the rollback core's lab");
-	if (owner == BattleOwner::RollbackLab) StartRollbackLab(); // its own transaction, after the port base's
+	    !overlay ? "off" : hooked ? "on" : "FAILED", error ? "FAILED" : "ok", Describe(owner));
+	// The core's hooks go in a transaction of their own, after the port base's.
+	switch (owner) {
+	case BattleOwner::RollbackCore: sfxte::InstallRoomBattles(NetplayBot()); break;
+	case BattleOwner::RollbackLab: StartRollbackLab(); break;
+	case BattleOwner::Sidecar: game::SetFrameEndClient(&g_legacyPacing); break;
+	}
 	return TRUE;
 }

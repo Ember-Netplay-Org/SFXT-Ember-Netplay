@@ -1,0 +1,41 @@
+#pragma once
+
+// The game's frame end and the limiter it runs (docs/design/EMBER_ROLLBACK_CORE.md section 4.7; [IDA] S 0x577510 /
+// C 0x577000, the limiter's wait S 0x56C380 / C 0x56BEF0): one owner of the frame-end hook for every mode of the process.
+// Each frame end, on the game thread:
+//   1. the overlay's fallback draw (game/D3D9Hooks FrameEnded: when Present stopped passing the device's hook);
+//   2. the client's BeforeLimiter (a netplay battle pumps its network here);
+//   3. the limiter's period for this frame, from the client: the game's own period lengthened or shortened for pacing,
+//      written for this one frame and restored after it unless something else changed it meanwhile (a display change);
+//   4. the game's frame end, whose limiter spins until one period after its last exit;
+//   5. the client's LimiterDone with the game's period and the frame's measured length (none when the limiter did not
+//      run: a lost device keeps its last exit).
+// With no client the frame end is the game's own, after the fallback draw.
+//
+// The limiter is the frame end's `this` - 0x5D8: +0x5F0 its last exit (QPC ticks), +0x5F8 its period (float seconds).
+// Includes: Windows and Detours through HookSet.
+
+#include "BattleAddresses.hxx"
+#include "HookSet.hxx"
+
+namespace sfxt::game {
+
+class FrameEndClient {
+public:
+	virtual ~FrameEndClient() = default;
+	// The frame ends, before the limiter waits.
+	virtual void BeforeLimiter() = 0;
+	// The period to wait for this frame (ms), from the game's own and the time the frame has taken since the limiter's
+	// last exit.
+	virtual double LimiterPeriodMs(double periodMs, double elapsedMs) = 0;
+	// The limiter ran: the game's own period and the frame's measured length (ms).
+	virtual void LimiterDone(double periodMs, double frameMs) = 0;
+};
+
+// Null: the game's own frame end (after the fallback draw).
+void SetFrameEndClient(FrameEndClient* client);
+
+// The frame-end hook into `hooks`, for the exe loaded at `image`. Once per process.
+void InstallFrameLimiter(HookSet& hooks, const BattleAddresses& addresses, const void* image = MainImage());
+
+} // namespace sfxt::game

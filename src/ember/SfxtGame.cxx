@@ -3,7 +3,7 @@
 #include "ember/SfxtGame.hxx"
 
 #include "ember/SfxtOverlay.hxx"
-#include "ember/SfxtBattle.hxx"
+#include "ember/RoomBattle.hxx"
 #include "ember/SfxtPads.hxx"
 #include "ember/SfxtRoster.hxx"
 #include "ember/SfxtShell.hxx"
@@ -229,7 +229,7 @@ NoTraining s_training;
 NoReplays s_replays;
 NoThemes s_themes;
 NoMusic s_music;
-const Adapter s_game = {SfxtCapabilities(), kSfxtDelayBands, s_state, RoomBattleSide(), s_input, s_preferences, s_services, s_training,
+const Adapter s_game = {SfxtCapabilities(), kSfxtDelayBands, s_state, RoomBattles(), s_input, s_preferences, s_services, s_training,
 	s_replays, s_themes, s_music};
 
 } // namespace

@@ -1,0 +1,159 @@
+#pragma once
+
+// One armed match under the rollback core (docs/design/EMBER_ROLLBACK_CORE.md sections 4.4, 4.7 and 5.3; package A3):
+// the battle the room's launch starts, bound to GameBattle and played through one RollbackSession, paced by FramePacer
+// through the game's frame limiter. The room's side (ember/RoomBattle) arms it, hands it the session's plan once every
+// member's battle has loaded, and reads what it reports (its phase, its result, how it ended); nothing here knows the
+// library. Game thread only.
+//
+// The phases, in order (Name):
+//   Idle           nothing armed: every battle runs the game's own update
+//   Armed          the next launched battle (MatchFlow::takeLaunchedBattle) is this match's
+//   Loaded         its battle is bound (GameBattle::Bind with the room's seed) and held at its first frame: the game's
+//                  update does not run until the session starts (StartSession) and GGPO runs
+//   Synchronizing  the session started; the battle is held until GGPO runs, then steps
+//   Running        each update is one RollbackSession::Step on this machine's pad; the pacer samples after it; at the
+//                  frame's end (BeforeLimiter) the session is polled. After every GGPO call: confirmed checkpoints are
+//                  logged ("checkpoint: <frame> <hash>") and kept, and the result is taken once its frame is confirmed
+//   Finished       the result is taken; the outro (frames whose inputs the game ignores) steps on until the battle
+//                  leaves by itself. If the other machine goes now (its battle left first: GGPO holds this one for
+//                  half a second, or drops the peer), the session closes and the battle runs the game's own update
+//                  alone: the frames left read no input, so both machines play them alike
+//   Alone          no session: the battle runs the game's own update until it is gone; when it is to leave early (Leave,
+//                  a failure before the result) the match flow is asked to leave every update
+// The System's destructor (BattleGone) ends the match: Idle again, with its Ending to take.
+//
+// This machine's pad is the director's slot 0 as the game reads it: the launch gives slot 0 the first device on every
+// machine (VersusLaunch kLaunchDeviceSlots), and GGPO then hands it to the side this machine plays (GameBattle::PadsFor:
+// GGPO player p is director slot p).
+
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string>
+#include <vector>
+
+#include "battle/BattleResult.hxx"
+#include "battle/GameBattle.hxx"
+#include "game/BattleDriver.hxx"
+#include "game/FrameLimiter.hxx"
+#include "game/MenuFlow.hxx"
+#include "netplay/FramePacer.hxx"
+#include "netplay/NetplayLog.hxx"
+#include "netplay/RollbackSession.hxx"
+
+namespace sfxt::battle {
+
+// What the room grants once every member's battle has loaded.
+struct SessionPlan {
+	int localSide = 0;                         // 0: P1. This machine's GGPO player
+	int inputDelay = 2;
+	std::uint16_t localPort = 0;
+	netplay::RollbackSession::Endpoint remote; // the other fighter, through the room's link
+};
+
+enum class BattlePhase { Idle, Armed, Loaded, Synchronizing, Running, Finished, Alone };
+const char* Name(BattlePhase phase);
+
+// How an armed match ended.
+struct Ending {
+	enum class Kind {
+		Finished,  // its result was taken
+		Failed,    // its session failed before the result (Session().GetFailure() says why)
+		Left,      // it was left before its result (Leave, or the battle went by itself)
+		NotPlayed, // disarmed or left before its battle came
+	} kind = Kind::NotPlayed;
+	bool sessionStarted = false;
+};
+const char* Name(Ending::Kind kind);
+
+// The match flow a battle is claimed from and left through (game/VersusLaunch TakeLaunchedBattle, game/MenuFlow
+// RequestLeaveBattle): the game's own in the product, a test's in the tests.
+struct MatchFlow {
+	bool (*takeLaunchedBattle)() = nullptr;
+	game::LeaveAnswer (*requestLeave)(game::LeaveReason reason) = nullptr;
+};
+
+// Where this machine's pad comes from instead of its controller: a developer's bot (lab builds). One call per stepped
+// frame, with the side this machine plays.
+class PadSource {
+public:
+	virtual ~PadSource() = default;
+	virtual std::uint16_t Next(int side) = 0;
+};
+
+class NetplayBattle final : public game::BattleDriver, public game::FrameEndClient {
+public:
+	// The director slot this machine's pad is read from (see above).
+	static constexpr int kLocalPadSlot = 0;
+
+	NetplayBattle(GameBattle& game, MatchFlow flow, netplay::LogSink log);
+	~NetplayBattle() override;
+	NetplayBattle(const NetplayBattle&) = delete;
+	NetplayBattle& operator=(const NetplayBattle&) = delete;
+
+	// The next launched battle is this match's, played on the room's seed. Only from Idle.
+	bool Arm(std::uint32_t seed);
+	// The match is dropped before its battle came (its Ending: NotPlayed).
+	void Disarm();
+	// Every member's battle has loaded: the session starts. False (the reason in *why) when no battle waits for it or
+	// GGPO refused; the caller then leaves the match.
+	bool StartSession(const SessionPlan& plan, std::string* why);
+	// The room or the player ends the match: the session closes and the battle leaves for the main menu (an outro after
+	// the result is cut short). Before the battle came, the match is dropped.
+	void Leave(game::LeaveReason reason);
+
+	// Null: this machine's controller (the director's slot 0 as the game reads it).
+	void SetPadSource(PadSource* source) { padSource_ = source; }
+
+	BattlePhase Phase() const { return phase_; }
+	const netplay::RollbackSession& Session() const { return session_; }
+	const netplay::FramePacer& Pacer() const { return pacer_; }
+	// The battle's result, once, on the update it was taken.
+	std::optional<BattleResult> TakeResult();
+	// How the match ended, once, after its battle is gone (or it was dropped).
+	std::optional<Ending> TakeEnding();
+	// This battle's confirmed checkpoints so far, in frame order (the desync check's and the log's).
+	std::span<const netplay::Checkpoint> Checkpoints() const { return checkpoints_; }
+
+	// game::BattleDriver
+	int Update(game::BattleUpdate& update) override;
+	void BattleGone(void* system) override;
+	// game::FrameEndClient
+	void BeforeLimiter() override;
+	double LimiterPeriodMs(double periodMs, double elapsedMs) override;
+	void LimiterDone(double periodMs, double frameMs) override;
+
+private:
+	void Begin(void* system);
+	int Step();
+	// After each GGPO call: checkpoints, the result, a failure, the other machine gone after the result.
+	void AfterGgpoCalls();
+	// The battle goes on without a session (Alone); with `leave`, it is asked to leave every update.
+	void GoAlone(std::optional<game::LeaveReason> leave, const char* why);
+	void End(Ending::Kind kind);
+	void LogPacing(const char* when) const;
+
+	GameBattle& game_;
+	MatchFlow flow_;
+	netplay::LogSink log_;
+	netplay::RollbackSession session_;
+	netplay::FramePacer pacer_;
+	PadSource* padSource_ = nullptr;
+
+	BattlePhase phase_ = BattlePhase::Idle;
+	std::uint32_t seed_ = 0;
+	void* system_ = nullptr;                 // the bound battle's System, from Loaded until it is gone
+	std::optional<game::LeaveReason> leave_; // Alone and leaving early
+	std::optional<Ending::Kind> endKind_;    // decided as it happened (result, failure, leave)
+	bool sessionStarted_ = false;
+	int localSide_ = 0;
+	bool fought_ = false;                    // a frame that reads the players' inputs has been played (X4's line)
+	int stalledAfterResult_ = 0;             // updates in a row GGPO held after the result
+	std::optional<BattleResult> result_;     // taken, not yet handed over
+	std::optional<Ending> ending_;           // not yet handed over
+	std::vector<netplay::Checkpoint> checkpoints_;
+	int nextPaceLine_ = 0;
+};
+
+} // namespace sfxt::battle

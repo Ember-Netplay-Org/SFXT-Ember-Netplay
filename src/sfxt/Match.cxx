@@ -1,6 +1,7 @@
 // The sidecar's menu-side hooks that are not a match's: fast boot (FAST_BOOT.md), the menu pads' update (the pad log,
 // Ember's hold, the boot's Start, the harness's presses), the dialogs and the main menu's ready line, and the game
-// layer's menu hooks put together (game/MenuFlow, game/VersusLaunch: a match is theirs, docs/design/EMBER_MATCH_FLOW.md).
+// layer's menu hooks put together (game/MenuFlow, game/VersusLaunch: a match is theirs, docs/design/EMBER_MATCH_FLOW.md)
+// with the frame end's (game/FrameLimiter).
 //
 // SFXT_PAD_LOG=1 logs menu pad changes. The developer's match (SFXT_FORCE_*) is DevLaunch.cxx's.
 #include <windows.h>
@@ -25,6 +26,7 @@
 #include "Sfxt.hxx"
 #include "game/GameLog.hxx"
 #include "game/GameString.hxx"
+#include "game/FrameLimiter.hxx"
 #include "game/HookSet.hxx"
 #include "game/MenuFlow.hxx"
 #include "game/MenuPadHold.hxx"
@@ -304,10 +306,11 @@ void InstallGameMenuHooks() {
 	const game::BattleAddresses& addresses = *game::BattleAddressesFor(*exe);
 	game::InstallMenuFlow(hooks, addresses, &MainMenuTakesInput);
 	game::InstallVersusLaunch(hooks, addresses);
+	game::InstallFrameLimiter(hooks, addresses); // the frame end's one owner, for every battle owner (Sidecar.cxx)
 	if (g_fastBoot) game::AddFlowRedirect(&FastBootRow);
 	const game::HookResult committed = hooks.Commit();
 	if (!committed) {
-		Log("menu: the game menu hooks did not go in (%d at %s, %ld): no main menu, no Versus launch", static_cast<int>(committed.status),
+		Log("menu: the game menu hooks did not go in (%d at %s, %ld): no main menu, no Versus launch, no frame end", static_cast<int>(committed.status),
 			committed.hook.c_str(), committed.detours);
 		return;
 	}

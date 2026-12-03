@@ -1,7 +1,7 @@
 // Ember's runtime hosted in SFxT, and the shell side's composition (EmberHost.hxx).
 #include "ember/EmberHost.hxx"
 
-#include "ember/SfxtBattle.hxx"
+#include "ember/RoomBattle.hxx"
 #include "ember/SfxtGame.hxx"
 #include "ember/SfxtOverlay.hxx"
 #include "ember/SfxtShell.hxx"
@@ -55,7 +55,7 @@ std::atomic<DWORD> s_gameThread{0};
 // The game's own update runs by itself: Ember's tick polls the runtime and the room's battle (SfxtBattle).
 class SfxtTick final : public ember::GameTick {
 public:
-	void PollBattle() override { sfxte::PollBattle(); }
+	void PollBattle() override { sfxte::RoomBattles().Poll(); }
 	void UpdateGame() override {}
 };
 SfxtTick s_tick;
