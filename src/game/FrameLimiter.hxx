@@ -12,6 +12,10 @@
 //      run: a lost device keeps its last exit).
 // With no client the frame end is the game's own, after the fallback draw.
 //
+// SFXT_LIMITER_SKEW_PPM=<n> (developer, rung R5 of EMBER_ROLLBACK_CORE.md section 7): the game's period as the client
+// sees it is lengthened by n parts per million (negative: shortened), so this copy's clock runs slow (or fast) against
+// the other's and the pacer has a real drift to repay. Read once, at the install.
+//
 // The limiter is the frame end's `this` - 0x5D8: +0x5F0 its last exit (QPC ticks), +0x5F8 its period (float seconds).
 // Includes: Windows and Detours through HookSet.
 
