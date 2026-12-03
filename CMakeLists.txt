@@ -8,7 +8,7 @@ set(SFXT_VERSION "1.0.0")
 # The beta until 1.0.0 is stable: beta.<n>, one up for each bugfix release (shown as "Beta <n>"); empty for a stable.
 set(SFXT_PRERELEASE "beta.15")
 
-# The version, for the log, the crash reports' release and the package names. A nightly build appends a suffix
+# The version, for the log, the version resources and the package names. A nightly build appends a suffix
 # (scripts/build.ps1 -VersionSuffix -nightly.<date>.<commit>); version.txt holds the whole of it for the scripts.
 set(SFXT_VERSION_SUFFIX "" CACHE STRING "appended to the version: -nightly.<date>.<commit> for a nightly build")
 if(SFXT_PRERELEASE)
@@ -16,19 +16,8 @@ if(SFXT_PRERELEASE)
 else()
     set(SFXT_EMBER_VERSION "${SFXT_VERSION}${SFXT_VERSION_SUFFIX}")
 endif()
-# A nightly is a test build: it stops playing online 7 days after it was built, by our server's clock (Expiry.cxx).
-string(TIMESTAMP SFXT_EMBER_BUILT_AT "%s" UTC)
-if(SFXT_BUILT_AT)   # tests only: a build time to test the expiry with (-DSFXT_BUILT_AT=<seconds since 1970>)
-    set(SFXT_EMBER_BUILT_AT ${SFXT_BUILT_AT})
-endif()
-if(SFXT_VERSION_SUFFIX MATCHES "nightly")
-    set(SFXT_EMBER_EXPIRES 1)
-else()
-    set(SFXT_EMBER_EXPIRES 0)
-endif()
 set(SFXT_GENERATED "${CMAKE_CURRENT_BINARY_DIR}/generated")
-file(WRITE "${SFXT_GENERATED}/Version.hxx.in"
-     "#pragma once\n#define SFXT_EMBER_VERSION \"@SFXT_EMBER_VERSION@\"\n#define SFXT_EMBER_BUILT_AT @SFXT_EMBER_BUILT_AT@ull\n#define SFXT_EMBER_EXPIRES @SFXT_EMBER_EXPIRES@\n")
+file(WRITE "${SFXT_GENERATED}/Version.hxx.in" "#pragma once\n#define SFXT_EMBER_VERSION \"@SFXT_EMBER_VERSION@\"\n")
 configure_file("${SFXT_GENERATED}/Version.hxx.in" "${SFXT_GENERATED}/Version.hxx" @ONLY)
 file(WRITE "${SFXT_GENERATED}/version.txt" "${SFXT_EMBER_VERSION}")
 
@@ -55,7 +44,7 @@ find_package(nlohmann_json CONFIG REQUIRED)
 find_package(SDL3 CONFIG REQUIRED)
 find_package(spdlog CONFIG REQUIRED)
 find_package(ZLIB REQUIRED)
-# Detours starts the game with the launcher's patches (src/sfxt/Launcher.cxx, patch/Redirect.cxx).
+# Detours starts the game with the sidecar injected and hooks the game from it (src/sfxt/Launcher.cxx, Sidecar.cxx).
 find_path(DETOURS_INCLUDE_DIR detours/detours.h REQUIRED)
 find_library(LIB_DETOURS detours REQUIRED)
 
@@ -100,35 +89,31 @@ add_executable(SfxtPatch "${SFXT_SRC}/patch/PatchTool.cxx" "${SFXT_SRC}/patch/Pa
 target_link_libraries(SfxtPatch PRIVATE nlohmann_json::nlohmann_json bcrypt)
 target_link_options(SfxtPatch PRIVATE "/MANIFESTUAC:level='asInvoker' uiAccess='false'")
 
-# Parked until the sidecar is re-based on the library (notes/sfxt/PORT_DESIGN.md, milestones M1 to M3): everything that
-# needs SF4 Ember's private fork (its UI library sf4e_ui, its overlay and Sentry) to compile. It is the sidecar
-# (SfxtSidecar, src/sfxt/Sidecar.cxx), the room's UI lab and the packages that feed them. They stay in the tree
-# untouched; this is the one place that keeps them out of the build. When the sidecar is re-based, include
-# cmake/sidecar.cmake (the target's definition) before the modules, empty these two lists and delete what is left.
-#   SFXT_PARKED_MODULES     cmake/sfxt_*.cmake that add to the sidecar or the lab (the three *_sidecar.cmake files are
-#                           the sidecar's halves of modules whose other half builds now)
-#   SFXT_PARKED_TEST_AREAS  tests/<area>/*.cmake whose tests need the sidecar, the lab, the fork's UI library, the
-#                           retired bridge or a game install
-set(SFXT_PARKED_MODULES
-    sfxt_20_sidecar_instance sfxt_21_sidecar_online sfxt_22_fast_boot_sidecar sfxt_22_native_room sfxt_23_sidecar_ggpo
-    sfxt_24_lobby_flow sfxt_25_notices sfxt_26_hitch sfxt_27_room sfxt_28_lobby_hooks sfxt_29_lobby_pairing
-    sfxt_29_settings sfxt_31_dropin_sidecar sfxt_32_shell sfxt_33_sidecar_sound sfxt_40_reports_sidecar)
-set(SFXT_PARKED_TEST_AREAS
-    bridge/bridge e2e/verdict ggpo/impair_rust linux/linux reports/reports ui/shell ui/settings ui/ui)
+# The sidecar (SfxtSidecar.dll, src/sfxt/Sidecar.cxx), which the launcher injects into SFTK.exe: the battle's rollback on
+# GGPO, the forced Versus match, fast boot and the developer overlay (plain Dear ImGui on the game's Direct3D 9 device).
+# It includes the library's header-only pieces (the pacing controller) through sfxt_ember_headers; the modules below add
+# its other sources.
+add_library(SfxtSidecar SHARED "${SFXT_SRC}/Sidecar.cxx" "${SFXT_SRC}/Log.cxx" "${SFXT_SRC}/System.cxx" "${SFXT_SRC}/Match.cxx"
+    "${SFXT_SRC}/GameData.cxx" "${SFXT_SRC}/patch/Patch.cxx" "${SFXT_SRC}/patch/Redirect.cxx")
+target_include_directories(SfxtSidecar PRIVATE "${DETOURS_INCLUDE_DIR}" "${SFXT_GENERATED}")
+target_link_libraries(SfxtSidecar PRIVATE sfxt_ember_headers ${LIB_DETOURS} ggpo::GGPO imgui::imgui nlohmann_json::nlohmann_json
+    d3d9 ws2_32 bcrypt)
+target_link_options(SfxtSidecar PRIVATE "/PDBALTPATH:%_PDB%")
+target_compile_options(SfxtSidecar PRIVATE "/d1trimfile:${SFXT_SOURCE_ROOT}")
+
+# The Linux/Steam Deck install scripts' test (tests/linux) runs its installer in WSL: not on the Linux build PC.
+set(SFXT_PARKED_TEST_AREAS linux/linux)
 
 # Each work package adds its targets and sources in its own cmake/sfxt_<NN>_<name>.cmake, included here in NN order,
 # so packages built in parallel never edit this file (docs/design/online/BUILD_PLAN.md §5).
 file(GLOB SFXT_MODULES CONFIGURE_DEPENDS "${SFXT_ROOT}/cmake/sfxt_*.cmake")
 list(SORT SFXT_MODULES)
 foreach(module IN LISTS SFXT_MODULES)
-    get_filename_component(name "${module}" NAME_WE)
-    if(NOT name IN_LIST SFXT_PARKED_MODULES)
-        include("${module}")
-    endif()
+    include("${module}")
 endforeach()
 
-# The programs the package ships side by side, as the launcher finds them (xlive.dll beside it).
-set_target_properties(SfxtLauncher SfxtPatch xlive PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/sfxt")
+# The programs the package ships side by side, as the launcher finds them (SfxtSidecar.dll and xlive.dll beside it).
+set_target_properties(SfxtLauncher SfxtPatch xlive SfxtSidecar PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/sfxt")
 
 # SFxT's own tests (tests/), registered by area. scripts/build.ps1 runs them with ctest.
 enable_testing()

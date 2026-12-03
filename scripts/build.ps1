@@ -1,12 +1,11 @@
-# Configures, builds and tests SFxT Ember (x86): the launcher, the command-line patch tool, Ember's xlive.dll and the
-# tests, on the Ember library.
+# Configures, builds and tests SFxT Ember (x86): the launcher, the sidecar, the command-line patch tool, Ember's xlive.dll
+# and the tests, on the Ember library.
 #   scripts\build.ps1 -EmberRoot <library checkout> [-Vcpkg <vcpkg root>] [-BuildDir <folder>] [-Config RelWithDebInfo|Debug|Release]
 #       [-Target <cmake target>...] [-VersionSuffix -nightly.<date>.<commit>] [-Clean] [-SkipTests] [-KeepGoing] [-NoCompilerCache]
 #
 # -EmberRoot (or SFXT_EMBER_ROOT) names the Ember library checkout (the maintainer's, branch sfxt/lib): the project adds its
 # cmake/ember-library, and its vcpkg-overlays give the packages the GGPO patched for Ember and the triplet with the
-# wide file names the library's log sinks open. The sidecar (SfxtSidecar.dll) and the tests that need it are parked until
-# it is re-based on the library (the top-level CMakeLists.txt, "Parked"); no Rust bridge is built.
+# wide file names the library's log sinks open. No Rust bridge is built.
 #
 # Windows: Visual Studio 2022 or newer with the C++ workload (CMake and Ninja come with it), vcpkg. The build tree is out\
 # unless -BuildDir says otherwise; -VcpkgCache keeps vcpkg's binary cache, buildtrees and downloads on another drive
@@ -210,7 +209,7 @@ $toolchain = if ($IsWindows) {
         linker = "$(& (Join-Path $env:SF4E_LLVM_BIN 'lld-link') --version | Select-Object -First 1)".Trim()
         splat = "xwin $((Get-Content -LiteralPath (Join-Path $env:SF4E_XWIN '.xwin-version') -Raw).Trim())" }
 }
-$binaryNames = @('sfxt/SfxtLauncher.exe', 'sfxt/SfxtPatch.exe', 'sfxt/xlive.dll')
+$binaryNames = @('sfxt/SfxtLauncher.exe', 'sfxt/SfxtSidecar.dll', 'sfxt/SfxtPatch.exe', 'sfxt/xlive.dll')
 $receipt = [ordered]@{
     schema = 1
     product = 'SFxT Ember'

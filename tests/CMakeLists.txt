@@ -1,5 +1,6 @@
 # SFxT's tests. Each area registers its own in tests/<area>/<name>.cmake (included here, sorted), so packages add
-# tests without editing this file; the areas parked with the sidecar are listed in the top-level CMakeLists.txt.
+# tests without editing this file; an area that cannot run on the build PC is listed in the top-level CMakeLists.txt
+# (SFXT_PARKED_TEST_AREAS).
 # scripts/build.ps1 runs them with ctest, and
 #   ctest --test-dir <build folder> -L <label>
 # runs a family. Every test is named Sfxt* and carries labels from BUILD_PLAN D16.

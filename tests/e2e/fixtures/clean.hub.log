@@ -1,8 +1,0 @@
-LINK 16900
-SEAT 0 1
-MEMBER 0 up E2E-0
-SEAT 1 1
-MEMBER 1 up E2E-1
-MEMBER 1 down
-MEMBER 0 down
-STATS sent 10800 dropped 109 delayed_ms_mean 55.1
