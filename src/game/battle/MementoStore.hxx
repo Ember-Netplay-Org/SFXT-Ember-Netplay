@@ -42,6 +42,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 
 #include "game/battle/BattleObjects.hxx"
 
@@ -83,20 +84,70 @@ RingCheck CheckMementoRings(const BattleSystem& s);
 // Every director's ring still holds `key` (a read-only scan: no cursor moves). False after a round restart.
 bool MementosHold(const BattleSystem& s, FrameKey key);
 
-// The ring of every director whose key offset is known (Time, Match, Rank, Replay, Training, View, BlackOut, and the
-// Input director's Detail::Director). The offsets are the ones each class's slot 4 clears, the same in both exes (Time
-// +0x58, Match +0x1CC, Rank +0x118, Replay +0x68, Training +0x1DC, View +0x11C, BlackOut +0x80, Input::Detail::Director
-// +0x2012C). A battle has one director of each class.
-struct DirectorKey {
-	void* director;
-	GameMementoKey* key;
-};
-struct DirectorKeys {
-	std::array<DirectorKey, 8> items{};
-	std::size_t count = 0;
-	const DirectorKey* begin() const { return items.data(); }
-	const DirectorKey* end() const { return items.data() + count; }
-};
+// The ring of every director that keeps one (its RingOf), the input director's Detail::Director's among them. A battle has
+// one director of each class.
 DirectorKeys FindDirectorKeys(const BattleSystem& s);
+
+// THE RINGS, PER CLASS (package B3, from the code: the Steam database, and both exes through tools/check_addresses.py's
+// RING rows). Each exe calls GameMementoKey::Initialize from exactly 19 places. 18 are one record template, the slot 6
+// of the classes of the RING rows (the three item subclasses jump to ItemActor's): if the key at `this + key` is not
+// made, Initialize(key, this + 0x54, online ? 20 : 50); then the entry at the cursor takes the id, the cursor moves on,
+// and IMementoable slot 3 records into that entry's memento. Only the key offset differs between the classes, and it is
+// the same in both exes. The 19th is the input director's: Input::Director slot 6 hands the id to its Detail::Director
+// (+0x54), whose record (mementoKey.inputRecord) keeps the key at +0x2012C, 50 deep, and records nothing in mode 2.
+// No other memento class (the components, the command sequencers, Action::Engine) has a key of its own: its owner's
+// memento holds its state (the fighter's component table points into the fighter's own memento).
+
+// The recording classes in a fixed order, independent of where any object is: the RING rows, then the input director's.
+constexpr std::size_t kMaxRingClasses = BattleAddresses::MementoRings::kCapacity + 1;
+inline std::size_t InputRingClass(const BattleAddresses& a) { return a.rings.count; }
+inline std::size_t RingClassCount(const BattleAddresses& a) { return a.rings.count + 1; }
+// A ring class's primary vftable, from the table (the input director's: its Detail::Director's).
+Vtable RingClassVtable(const BattleAddresses& a, std::size_t ringClass);
+
+// Where an object records.
+enum class RingKind : std::uint8_t {
+	None,    // nowhere: not a memento class (the sound Actor, the decor actors, a component)
+	Unknown, // a memento class of the table with no RING row: it records, but into a ring we cannot find (add its row)
+	Known,
+};
+struct ObjectRing {
+	RingKind kind = RingKind::None;
+	const void* holder = nullptr;          // the object the key is in (the input director's Detail::Director for its ring)
+	std::size_t ringClass = 0;             // Known: the ring class
+	const GameMementoKey* key = nullptr;   // Known: the ring
+};
+ObjectRing RingOf(const BattleSystem& s, void* object);
+
+// Slot 6 on one object under `id`: what RecordMementos does to each (the audit's scratch records).
+void RecordObject(void* object, MementoId id);
+
+// What RecordMementos(key) wrote into one object's ring, read through the key without FindById (which moves the cursor).
+enum class Recorded : std::uint8_t {
+	Entry,   // `memento` is the entry the last record wrote under the key
+	Stale,   // the ring's last record was not under the key (or the ring is not made): nothing to read
+	Unknown, // the object records into a ring with no RING row (RingKind::Unknown): nothing to read
+};
+struct RecordedEntry {
+	Recorded status;
+	void* object;                          // the map object
+	ObjectRing ring;
+	std::span<const std::uint8_t> memento; // Entry only
+};
+
+// f(const RecordedEntry&) for every object of both maps that records (RingKind Known or Unknown), in map order. Right after
+// RecordMementos(key) and before any other record or restore every Known ring's entry is an Entry. Reads only.
+template <class F> void ForEachRecorded(const BattleSystem& s, FrameKey key, F&& f) {
+	s.ForEachObject([&](void* object) {
+		const ObjectRing ring = RingOf(s, object);
+		if (ring.kind == RingKind::None) return;
+		const std::span<const std::uint8_t> memento =
+			ring.kind == RingKind::Known ? ring.key->JustRecorded(key) : std::span<const std::uint8_t>();
+		const Recorded status = ring.kind == RingKind::Unknown ? Recorded::Unknown
+		                        : memento.empty()              ? Recorded::Stale
+		                                                       : Recorded::Entry;
+		f(RecordedEntry{status, object, ring, memento});
+	});
+}
 
 } // namespace sfxt::game

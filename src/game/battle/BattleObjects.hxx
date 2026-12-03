@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 
 #include "game/BattleAddresses.hxx"
 
@@ -29,7 +30,10 @@ struct MementoRingEntry {
 	void* memento;
 };
 
-// GameMementoKey (0x18 bytes; S 0x47E1E0 Initialize, S 0x47E2E0 FindById): one object's ring of mementos.
+// GameMementoKey (0x18 bytes; S 0x47E1E0 Initialize, S 0x47E2E0 FindById): one object's ring of mementos. Initialize
+// (the same code in both exes) allocates one buffer of capacity * (Size() + 12) bytes, `bytes` records that figure:
+// the capacity mementos back to back, each Size() bytes (IMementoable slot 0) and constructed in place, then the
+// metadata, entry i's memento being buffer + i * Size(). Every record writes the entry at the cursor, then moves it on.
 struct GameMementoKey {
 	void* mementoable;          // null until the object's first record of the battle
 	MementoRingEntry* metadata; // `capacity` entries
@@ -42,6 +46,13 @@ struct GameMementoKey {
 	// The newest entry with this id, found as FindById finds it (newest first) but without its cursor move: reading
 	// never changes the ring. Null when the ring does not hold the id.
 	const MementoRingEntry* Newest(MementoId id) const;
+	// The bytes of one memento, from the buffer's size as Initialize computed it.
+	std::uint32_t MementoSize() const { return capacity ? bytes / capacity - kMetadataEntryBytes : 0; }
+	// The memento the ring's last record wrote (the entry just before the cursor), if that record was under `id`; empty
+	// when the ring is not made or its last record had another id (a stale ring). Reading never changes the ring.
+	std::span<const std::uint8_t> JustRecorded(MementoId id) const;
+
+	static constexpr std::uint32_t kMetadataEntryBytes = 12; // {lo, hi, memento*} in the engine's 32-bit layout
 };
 static_assert(sizeof(void*) != 4 || sizeof(GameMementoKey) == 0x18, "GameMementoKey is the engine's 32-bit layout");
 
