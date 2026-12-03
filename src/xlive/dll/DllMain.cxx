@@ -10,9 +10,7 @@
 // xlive.dll.
 #include "Api.hxx"
 #include "Context.hxx"
-#include "Crash.hxx"
 #include "DataDir.hxx"
-#include "Dll.hxx"
 #include "DropIn.hxx"
 #include "Identity.hxx"
 
@@ -57,21 +55,7 @@ void Start() {
 
 std::once_flag g_started;
 
-volatile LONG g_misuseBound;
-
 } // namespace
-
-void BindMisuseSink() {
-	if (g_misuseBound) return;
-	for (const wchar_t* name : {L"SfxtSidecar.run.dll", L"SfxtSidecar.dll"}) {
-		const HMODULE sidecar = GetModuleHandleW(name);
-		const auto sink = sidecar ? reinterpret_cast<crash::Misuse::Sink>(GetProcAddress(sidecar, "SfxtReportProblem")) : nullptr;
-		if (!sink) continue;
-		crash::Misuse::Process().SetSink(sink);
-		InterlockedExchange(&g_misuseBound, 1);
-		return;
-	}
-}
 
 } // namespace xlive::dll
 

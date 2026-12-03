@@ -1,3 +1,2 @@
-# Crash and problem capture (package CR, BUILD_PLAN §3 CR): xlive's misuse check (src/xlive/core/Crash.cxx;
-# CrashDump.hxx is header-only).
+# xlive's misuse check (src/xlive/core/Crash.cxx): an export answered with an invalid-argument result is logged once.
 target_sources(sfxt_xlive_core PRIVATE "${SFXT_XLIVE_DIR}/core/Crash.cxx")

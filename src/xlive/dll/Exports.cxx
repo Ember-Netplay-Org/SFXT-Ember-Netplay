@@ -7,7 +7,6 @@
 #include "Api.hxx"
 #include "Context.hxx"
 #include "Crash.hxx"
-#include "Dll.hxx"
 
 #include <cstddef>
 #include <cstdint>
@@ -28,10 +27,9 @@ const char* OrdinalName(int ordinal) {
 	return "?";
 }
 
-// Once per export: xlive.log's misuse line and the sidecar's report (BindMisuseSink). The game's last error is kept.
+// Once per export: xlive.log's misuse line. The game's last error is kept.
 void ReportMisuse(int ordinal, uint32_t result) {
 	const DWORD error = GetLastError();
-	BindMisuseSink();
 	crash::Misuse::Process().Check(&Context::Process().log, OrdinalName(ordinal), ordinal, result);
 	SetLastError(error);
 }
