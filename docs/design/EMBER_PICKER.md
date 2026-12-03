@@ -246,9 +246,8 @@ Back: STAGE -> TEAM -> BOARD -> room
 - Colours: labelled "Colour N". The game builds its 64 colour swatches at boot (`0x620B0B`, RGBA floats;
   `ConsoleColours.cxx` fills the 16 the PC exe leaves blank), so they are not in any file. The sidecar can read them
   once the game has built them and hand the picker a chip per palette colour (a request to the shell branch, 2.9); a
-  colour without a swatch (the costume's own colours) shows its number alone. Which ids a pick may carry is the codec's
-  open point (`EMBER_PICKS.md` "Not verified": 59 colours there, "preset colour 0-9" in `ConsoleColours.hxx`); the
-  picker shows whatever the catalog offers.
+  colour without a swatch (the costume's own colours) shows its number alone. Colour 1 is the costume's own colours; colours 2 to 59 are the palette
+  ids 2 to 59 painted on the whole costume (`EMBER_PICKS.md` "Colours"); the picker shows whatever the catalog offers.
 - Gems: one disabled row, "Off".
 
 ### 2.7 Random

@@ -27,11 +27,15 @@
 namespace sfxt::game {
 
 // A fighter as the game names it: its three letters (const.lua `charas`), its costume and colour counted from 0 as
-// Ember's pick counts them (the game counts both from 1: EMBER_PICKS.md).
+// Ember's pick counts them (the game counts both from 1: EMBER_PICKS.md). `colour` is the game's colour file (<CODE>_<costume>_<colour>.obj.emm)
+// from 0: file 0 is the costume's own colours. File 1 is the custom colour, which paints the ten clusters of the
+// costume (skin, hair, cloth, ...) from the request's customisation block: `paint` is the palette value written to
+// every cluster of it (0: the block stays empty, which the game draws all white for every file but the first two).
 struct LaunchFighter {
 	std::array<char, 4> code{}; // "RYU" and its end
 	int costume = 0;
 	int colour = 0;
+	int paint = 0;
 };
 struct LaunchTeam {
 	LaunchFighter point, partner;
@@ -54,7 +58,7 @@ enum class LaunchRefusal {
 	AlreadyArmed,  // a launch waits for its battle
 	BadRounds,     // not 1, 3, 5 or 7
 	BadRoundTime,  // not 30, 60 or 99 s
-	BadFighter,    // a code that is not three letters, a costume or colour below 0
+	BadFighter,    // a code that is not three letters, a costume, colour or paint below 0
 	BadStage,      // a stage code that is not three letters, a floor below 0
 };
 const char* Describe(LaunchRefusal refusal);
@@ -63,7 +67,7 @@ std::optional<LaunchRefusal> CheckLaunch(const BattleLaunch& launch);
 
 // The set of Setting fields a launch forces, as a version: a build id names it, so two copies that force different
 // fields never meet in a room (EMBER_VERSUS_RE Q7). Bump it with any change to the table in VersusLaunch.cxx.
-constexpr const char* kVersusSettingFormat = "versus-setting/1";
+constexpr const char* kVersusSettingFormat = "versus-setting/2";
 
 // What create-request reads from this machine, as a launch hands it over (EMBER_VERSUS_RE Q1, C 0x9A4A80): the device of
 // each of the four slots (side 1's two, side 2's two; two different devices on one side make two players there), and

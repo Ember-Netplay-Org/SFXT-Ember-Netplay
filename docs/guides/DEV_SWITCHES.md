@@ -27,7 +27,7 @@ starts). Players need none of them. Ember's `xlive.dll` reads a few more of its 
 | `SFXT_STATS=1` | The F8 stats line from the start. |
 | `SFXT_NET_WINDOW=1` | The F9 window's test pair: the other copy's IP and both UDP ports, then Host on one copy and Join on the other. |
 | `SFXT_DELAY=N` | The pair's input delay, 0 to 8 frames (default Auto from the last ping, 2 before one). |
-| `SFXT_FORCE_PICKS` | The developer's Versus (`src/sfxt/DevLaunch.cxx`, a `BattleLaunch` through `game/VersusLaunch`): `RYU/1/1,KEN,KAZ,JIN` (side 1 point, partner, side 2 point, partner; costume and colour from 1, optional). Armed whenever the main menu is in front: the next Versus, entered from the menu or by `command.txt`, is this match, select screens skipped, every player human, back at the main menu when it ends. |
+| `SFXT_FORCE_PICKS` | The developer's Versus (`src/sfxt/DevLaunch.cxx`, a `BattleLaunch` through `game/VersusLaunch`): `RYU/1/1,KEN,KAZ,JIN` (side 1 point, partner, side 2 point, partner; costume and colour file from 1, optional; colour 2 takes a fourth number, the palette value of every cluster, `RYU/1/2/5`). Armed whenever the main menu is in front: the next Versus, entered from the menu or by `command.txt`, is this match, select screens skipped, every player human, back at the main menu when it ends. |
 | `SFXT_FORCE_STAGE` | That match's stage and floor (from 0), `MSR/2`; default `UWZ/0`. |
 | `SFXT_FORCE_RULES` | That match's rounds and round seconds, `1/30`; default `3/99`. |
 | `SFXT_FORCE_SEED` | That match's fighter seed base, hex; default `5eed0000`. |

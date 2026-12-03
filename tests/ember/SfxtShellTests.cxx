@@ -172,7 +172,7 @@ TEST_CASE("the pick file round-trips a pick by the game's codes")
 	StoredPicks stored;
 	stored.pick.team = Team(roster::FighterIdOf("KAZ"), roster::FighterIdOf("NIN"));
 	stored.pick.team.point.costume = 2;
-	stored.pick.team.point.colour = 17;
+	stored.pick.team.point.colour = 3;
 	stored.pick.team.partner.colour = 4;
 	stored.pick.stage = roster::StageChoice(roster::StageIdOf("JUR"), 1);
 	const std::string text = PickJson(stored);

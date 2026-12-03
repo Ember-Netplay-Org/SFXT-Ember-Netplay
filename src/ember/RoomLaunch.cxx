@@ -20,9 +20,11 @@ std::array<char, 4> Code(const char* text) {
 	return code;
 }
 
-// A fighter of a valid team: costume and colour stay counted from 0 (VersusLaunch adds the game's 1).
+// A fighter of a valid team: the costume stays counted from 0 (VersusLaunch adds the game's 1); the pick's colour is a
+// colour file and the palette colour painted on it (a pick's colour index is not the game's number).
 LaunchFighter Fighter(const picks::SfxtFighter& fighter) {
-	return {Code(roster::FighterAt(fighter.id)->code), fighter.costume, fighter.colour};
+	return {Code(roster::FighterAt(fighter.id)->code), fighter.costume, roster::ColourFileOf(fighter.colour),
+		roster::PaintOf(fighter.colour)};
 }
 
 } // namespace

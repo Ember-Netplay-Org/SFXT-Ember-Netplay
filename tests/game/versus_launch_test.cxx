@@ -214,6 +214,9 @@ void RefusesWhatTheGameDoesNotTake() {
 	launch.teams[0].point.colour = -1;
 	CHECK(CheckLaunch(launch) == LaunchRefusal::BadFighter);
 	launch = Launch();
+	launch.teams[1].point.paint = -1;
+	CHECK(CheckLaunch(launch) == LaunchRefusal::BadFighter);
+	launch = Launch();
 	launch.stage = {};
 	CHECK(CheckLaunch(launch) == LaunchRefusal::BadStage);
 	launch = Launch();
