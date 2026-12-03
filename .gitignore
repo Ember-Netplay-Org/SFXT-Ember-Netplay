@@ -9,4 +9,3 @@ build/
 # Pester 5's -CI report (CI's patch tests); the release script needs a clean checkout
 testResults.xml
 
-server/sfxt-rooms/target/
