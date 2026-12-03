@@ -1,0 +1,27 @@
+# The rollback core's game-agnostic half (src/netplay, cmake/sfxt_50_netplay.cmake): rung R1 of
+# docs/design/EMBER_ROLLBACK_CORE.md section 7. No game: the session and the synctest run over MockBattle, the testbed
+# fighter, which every netplay test links as sfxt_netplay_mock.
+add_library(sfxt_netplay_mock STATIC "${CMAKE_CURRENT_LIST_DIR}/MockBattle.cxx")
+target_include_directories(sfxt_netplay_mock PUBLIC "${CMAKE_CURRENT_LIST_DIR}")
+target_link_libraries(sfxt_netplay_mock PUBLIC sfxt_netplay)
+
+sfxt_add_unit_test(NAME SfxtNetplaySavePool LABELS unit SOURCES save_pool_test.cxx LIBS sfxt_netplay STD 20 TIMEOUT 15)
+sfxt_add_unit_test(NAME SfxtNetplayCheckpointLog LABELS unit SOURCES checkpoint_log_test.cxx LIBS sfxt_netplay STD 20
+    TIMEOUT 15)
+# Two-way rift pacing on simulated time (R1 e): no clock, no sockets.
+sfxt_add_unit_test(NAME SfxtNetplayFramePacer LABELS unit SOURCES frame_pacer_test.cxx LIBS sfxt_netplay STD 20 TIMEOUT 15)
+
+# Two sessions in one process over an impaired loopback link (R1 b, c, d). One executable; each case is a test of its
+# own, named by its argument (rollback_session_test.cxx says what each checks). Run without one, it plays GGPO's synctest.
+sfxt_add_unit_test(NAME SfxtNetplayRollbackSession LABELS ggpo SOURCES rollback_session_test.cxx
+    LIBS sfxt_netplay_mock ws2_32 winmm STD 20 TIMEOUT 30 LOCKS loopback_udp_ports)
+foreach(row IN ITEMS "Delay0;delay0;60" "Delay2;delay2;60" "Desync;desync;40" "CallbackFailures;callbacks;40"
+        "Disconnect;disconnect;40")
+    list(GET row 0 name)
+    list(GET row 1 case)
+    list(GET row 2 timeout)
+    add_test(NAME SfxtNetplayRollbackSession${name} COMMAND SfxtNetplayRollbackSessionTest ${case})
+    set_tests_properties(SfxtNetplayRollbackSession${name} PROPERTIES TIMEOUT ${timeout})
+    sfxt_test_locks(SfxtNetplayRollbackSession${name} loopback_udp_ports)
+    sfxt_test_labels(SfxtNetplayRollbackSession${name} ggpo)
+endforeach()
