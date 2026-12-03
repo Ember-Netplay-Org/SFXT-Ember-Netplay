@@ -7,7 +7,8 @@
 
 #include "common/GameCatalog.hxx"
 #include "common/SelectionPick.hxx"
-#include "common/StageCatalog.hxx"
+#include "common/RandomPool.hxx"
+#include "common/StageCatalog.hxx" // RandomStageId only
 
 #include <array>
 #include <iterator>
@@ -78,19 +79,15 @@ int ResolveStage(int choice, std::uint32_t roll, const sf4e::selection::RandomPo
 	return static_cast<int>(ValidStage(choice) ? choice : VersusStageChoices().front());
 }
 
-// The contract asks only for fighters the catalog has, but the shared Profile page asks for a main the player has not
-// chosen yet (-1, Branding::mainStartsUnset: ApplicationShell__Settings.cxx MainRow): that one has no fighter.
 const char* FighterName(int fighter)
 {
-	const roster::Fighter* entry = roster::FighterAt(fighter);
-	return entry ? entry->name : "None";
+	return roster::FighterAt(fighter)->name;
 }
 
 // Costumes in the pick count from 0, as the catalog wants (EMBER_PICKS.md).
 int CostumeCount(int fighter)
 {
-	const roster::Fighter* entry = roster::FighterAt(fighter);
-	return entry ? entry->costumes : 0;
+	return roster::FighterAt(fighter)->costumes;
 }
 
 // const.lua's order: the select screen's own order is not read (EMBER_PICKS.md, not verified 5).

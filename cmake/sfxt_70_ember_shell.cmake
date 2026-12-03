@@ -29,14 +29,13 @@ add_library(sfxt_ember STATIC
     "${SFXT_EMBER_DIR}/SfxtPictures.cxx"
     "${SFXT_EMBER_DIR}/SfxtSelection.cxx"
     "${SFXT_EMBER_DIR}/SfxtSelectionScreen.cxx"
-    "${SFXT_EMBER_DIR}/SfxtShell.cxx"
-    # The library's DX9 uploader for SelectionArt: built into its launcher's library only, so compiled here.
-    "${SFXT_EMBER_ROOT}/src/ui/SelectionArtD3D9.cxx")
+    "${SFXT_EMBER_DIR}/SfxtShell.cxx")
 # The sidecar's generated Version.hxx (the build id names the version).
 target_include_directories(sfxt_ember PRIVATE "${SFXT_GENERATED}")
 # The library first, its neutral set named before Dear ImGui: it carries Ember's Win32 backend for Dear ImGui (ui/backends),
-# whose definitions must be the ones linked, ahead of the package's own imgui_impl_win32.
-target_link_libraries(sfxt_ember PUBLIC ember_runtime ember_neutral sfxt_ember_adapter sfxt_ember_product sfxt_picker_art sfxt_game sfxt_ember_headers
+# whose definitions must be the ones linked, ahead of the package's own imgui_impl_win32. ember_d3d9_art is the library's
+# Direct3D 9 picture uploader for SelectionArt.
+target_link_libraries(sfxt_ember PUBLIC ember_runtime ember_neutral ember_d3d9_art sfxt_ember_adapter sfxt_ember_product sfxt_picker_art sfxt_game sfxt_ember_headers
     imgui::imgui nlohmann_json::nlohmann_json spdlog::spdlog d3d9 xinput9_1_0 bcrypt)
 target_compile_options(sfxt_ember PRIVATE /W4 /WX /permissive- "/d1trimfile:${SFXT_SOURCE_ROOT}")
 # clang-cl's warnings that the library's own headers raise under /W4, which the library turns off on its targets
