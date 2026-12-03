@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <cstdio>
+#include <filesystem>
 #include <random>
 #include <string>
 #include <vector>
@@ -38,6 +39,9 @@ std::wstring TempDir(const wchar_t* name) {
 	wchar_t tmp[MAX_PATH];
 	GetTempPathW(MAX_PATH, tmp);
 	std::wstring dir = std::wstring(tmp) + L"sfxt-patch-test-" + std::to_wstring(GetCurrentProcessId()) + L"\\" + name;
+	// Empty: Wine hands out small process ids again, so an earlier run's folder of the same id may still be there.
+	std::error_code ignored;
+	std::filesystem::remove_all(dir, ignored);
 	MakeDirectories(dir);
 	return dir;
 }
