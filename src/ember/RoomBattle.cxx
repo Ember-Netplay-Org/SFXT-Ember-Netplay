@@ -120,7 +120,7 @@ ember::game::Battle::Entry RoomBattle::Enter() {
 	endpoints_ = {};
 	gameResult_ = sf4e::room::MatchResult::Abort;
 	telemetry_.Reset();
-	NoteSyncPhase(sf4e::GgpoSyncPhase::Starting);
+	phase_ = sf4e::GgpoSyncPhase::Starting; // as SFV's: the runtime hears Synchronizing first
 	return Entry::Entered();
 }
 
@@ -197,7 +197,7 @@ void RoomBattle::NoteSyncPhase(sf4e::GgpoSyncPhase phase) {
 
 void RoomBattle::NoteLink() {
 	const sfxt::netplay::RollbackSession& session = netplay_->Session();
-	const bool finished = netplay_->Phase() == BattlePhase::Finished || gameResult_ != sf4e::room::MatchResult::Abort;
+	const bool finished = gameResult_ != sf4e::room::MatchResult::Abort; // a link lost after the result is no news
 	const bool warned = LiveSession() && session.LinkState().warning && !finished;
 	if (warned != linkWarned_) {
 		linkWarned_ = warned;
