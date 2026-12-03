@@ -247,6 +247,16 @@ Desktop runs unless said; Community exe; ELV/0; Ryu/Guile v Ken/Dhalsim; bot sup
   Frame median 1.0 ms, save 0.068, load 0.121; 98 owed kills repeated; 8 stage effects (pairs as above); free-slot stacks
   not put back 2 of 492 restores (a saved free object no longer in its stack: the pending vector, which vf7 clears).
 
+- **Three concurrent copies on the desktop (tip 422814e1; `sfxt-lab-run.ps1 run <name> <s> INSTANCE=n ...`: own data
+  folder, instance id and launcher tree per run; free memory above 8 GB checked at each start; about 12.6 GB free with
+  all three up):** p3-n1-elv (instance 1, the n1-elv-h configuration) stopped at exactly the same frame (1384), part and
+  bytes (`E8 voice #2` +0x2, 77/75) as alone: the synctest is not sensitive to timing or to other copies. p3-n1-uwz
+  (instance 2, Training Stage): 284 fight frames, pools on throughout (75 stage effects, now in pairs inside one update
+  as well: made twice in the replayed update of 896, twice in the live update of 897), then `Vfx::Impl::Container #3`
+  +0x6C 01/00. p3-n1-items (instance 3, Cody/Vega v Pac-Man/Mega Man, bot mix 5, picks applied): 287 fight frames, then
+  `Vfx::Impl::Container #0` two words swapped (the free-slot/group order class of 977/1383). Both container findings
+  are the bookkeeping of step (1) below.
+
 **Where it stands and the exact next step.** The synctest at N = 1 on ELV/0 passes 300 to 500 fight frames and stops on
 Vfx container bookkeeping or memento vectors' per-record words, one class of finding per run. Next, in order: (0) the E8 voice finding above (n1-elv-h, frame 1384); (1) read
 the Vfx container's group records (+0x8B0, 48 bytes: a ring of four {object, control} and a count the reclaim prunes by
