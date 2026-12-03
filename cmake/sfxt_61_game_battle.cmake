@@ -5,5 +5,8 @@
 set(SFXT_GAME_BATTLE_DIR "${SFXT_ROOT}/src/game/battle")
 target_sources(sfxt_game PRIVATE
     "${SFXT_GAME_BATTLE_DIR}/BattleObjects.cxx"
-    "${SFXT_GAME_BATTLE_DIR}/MementoStore.cxx")
+    "${SFXT_GAME_BATTLE_DIR}/MementoStore.cxx"
+    "${SFXT_GAME_BATTLE_DIR}/EngineCalls.cxx"
+    "${SFXT_GAME_BATTLE_DIR}/BattleExtras.cxx"
+    "${SFXT_GAME_BATTLE_DIR}/FlowState.cxx")
 target_include_directories(sfxt_game PRIVATE "${SFXT_ROOT}/src")
