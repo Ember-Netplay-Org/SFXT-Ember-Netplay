@@ -14,6 +14,9 @@
 
 namespace sfxt::game {
 
+// The time state's team vector {begin, end} and one team's size; a team's matches played and rounds won.
+constexpr std::size_t kTeams = 0x74, kTeamSize = 0x304, kMatchesPlayed = 0x44, kRoundsWon = 0x50;
+
 struct TeamResults {
 	int matchesPlayed[2] = {};
 	int roundsWon[2] = {};
@@ -22,7 +25,6 @@ struct TeamResults {
 
 // The two teams' counters; nothing when the state has fewer than two teams.
 inline std::optional<TeamResults> ReadTeamResults(const std::uint8_t* timeState) {
-	constexpr std::size_t kTeams = 0x74, kTeamSize = 0x304, kMatchesPlayed = 0x44, kRoundsWon = 0x50;
 	if (!timeState) return std::nullopt;
 	const std::uint8_t* teams[2];
 	std::memcpy(teams, timeState + kTeams, sizeof teams);

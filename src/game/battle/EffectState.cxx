@@ -54,6 +54,27 @@ std::byte* CopyLiveSlots(GameMemory memory, const eva::PoolSpec& spec, GameAddre
 
 } // namespace
 
+const char* Describe(SaveResult result) {
+	switch (result) {
+	case SaveResult::Saved: return "saved";
+	case SaveResult::OverBudget: return "over the budget: a restore to it leaves the pools live";
+	case SaveResult::Corrupt: return "the pools are corrupt";
+	case SaveResult::Disabled: return "the pools are off for the battle";
+	}
+	return "";
+}
+
+const char* Describe(RestoreResult result) {
+	switch (result) {
+	case RestoreResult::Restored: return "restored";
+	case RestoreResult::NotInRing: return "the frame is not in the ring";
+	case RestoreResult::OverBudget: return "the frame was over the budget";
+	case RestoreResult::Corrupt: return "the pools are corrupt";
+	case RestoreResult::Disabled: return "the pools are off for the battle";
+	}
+	return "";
+}
+
 std::variant<EffectState, OpenError> EffectState::Open(GameMemory memory, const EffectBuild& build) {
 	const GameAddress manager = build.evaManager;
 	if (memory.Load<GameAddress>(manager + eva::kVftable) != build.evaManagerVftable) return OpenError::WrongVftable;

@@ -34,6 +34,10 @@
 
 namespace sfxt::game {
 
+// E1's window in Input::Detail::Director: past its pointers (+0x4..+0xC), up to its rings (+0xB4, the memento). PadIo
+// leaves it as it found it when it reads a pad outside the simulation.
+constexpr std::size_t kInputWindowBegin = 0x10, kInputWindowEnd = 0x100;
+
 // E3's block, the motion controller inside a fighter's ActionComponent, and the Action shared_ptr in it that a restore
 // leaves live (ActionComponent offsets).
 constexpr std::size_t kMotionBegin = 0x5C0, kMotionEnd = 0xEB0, kMotionAction = 0x8B4, kMotionActionSize = 8;
@@ -45,6 +49,10 @@ enum class RegionKind : std::uint8_t {
 	EmbeddedSeed, // written back only where an EmRandom still holds it
 };
 
+// Which row of the gap list a region is (the table above), for names in dumps and synctest reports.
+enum class ExtraPart : std::uint8_t { InputWindow, FighterTail, Motion, ActorTimers, TimeState, PauseMasks, FreezeLatch, Voice, Seed };
+const char* Describe(ExtraPart part);
+
 struct ExtraRegion {
 	RegionKind kind;
 	void* owner;               // the map object it belongs to; null for the System's own control struct
@@ -52,6 +60,7 @@ struct ExtraRegion {
 	std::uint8_t* at;
 	std::uint32_t size;
 	std::uint32_t offset;      // of its saved bytes in the slot
+	ExtraPart part = ExtraPart::InputWindow;
 };
 
 // One slot's save as the hash and dumps read it: the regions Saved(slot) lists and the bytes their offsets index.
@@ -122,8 +131,8 @@ private:
 	};
 
 	ExtrasBind FindOwners(const BattleSystem& s);
-	void AddFixed(RegionKind kind, void* owner, std::uint8_t* at, std::size_t size);
-	bool Append(Slot& slot, RegionKind kind, void* owner, std::uint8_t* at, std::size_t size);
+	void AddFixed(ExtraPart part, RegionKind kind, void* owner, std::uint8_t* at, std::size_t size);
+	bool Append(Slot& slot, ExtraPart part, RegionKind kind, void* owner, std::uint8_t* at, std::size_t size);
 	bool AppendSeeds(Slot& slot, const BattleSystem& s, void* object);
 	const SeedClass& SeedsOf(const BattleSystem& s, void* object, const MementoClass& memento);
 

@@ -2,8 +2,6 @@
 
 #include <xmmintrin.h>
 
-#include <cassert>
-
 namespace sfxt::game {
 namespace {
 
@@ -53,10 +51,9 @@ private:
 
 } // namespace
 
-const SimFrame* SimFrame::s_running = nullptr;
-
-SimFrame::SimFrame(const BattleAddresses& a, PadIo& pads, BattleSound& sound, BattleEffects& effects, const void* image)
-	: pads_(pads), sound_(sound), effects_(effects),
+SimFrame::SimFrame(const BattleAddresses& a, PadIo& pads, BattleSound& sound, HudResync& hud, BattleEffects& effects,
+                   const void* image)
+	: pads_(pads), sound_(sound), hud_(hud), effects_(effects),
 	  seed_(reinterpret_cast<std::uint32_t*>(Resolve(a.rng.emRandomSingleton.va, image))) {}
 
 void SimFrame::StartBattle(std::uint32_t seed) {
@@ -71,28 +68,18 @@ void SimFrame::Rewound() {
 void SimFrame::SetReplaying(bool replaying) {
 	replaying_ = replaying;
 	sound_.SetReplaying(replaying);
-}
-
-bool SimFrame::Replaying() {
-	return s_running && s_running->replaying_;
+	hud_.SetReplaying(replaying);
 }
 
 int SimFrame::Run(BattleUpdate& update, const SimStep& step) {
-	assert(!s_running && "SimFrame: one frame at a time");
 	SetReplaying(step.pass != SimPass::Live);
-	s_running = this;
-	int result;
-	{
-		const FloatScope floats;
-		const StreamScope stream(*seed_, stream_);
-		const BattleSound::FrameScope sounds(sound_);
-		sound_.BeginFrame({step.frame, step.fought});
-		const BattleEffects::UpdateScope effects(effects_, static_cast<std::uint32_t>(step.frame));
-		const PadIo::InjectScope pads(pads_, step.inputDirector, step.pads);
-		result = update.RunOriginal();
-	}
-	s_running = nullptr;
-	return result;
+	const FloatScope floats;
+	const StreamScope stream(*seed_, stream_);
+	const BattleSound::FrameScope sounds(sound_);
+	sound_.BeginFrame({step.frame, step.fought});
+	const BattleEffects::UpdateScope effects(effects_, static_cast<std::uint32_t>(step.frame), replaying_);
+	const PadIo::InjectScope pads(pads_, step.inputDirector, step.pads);
+	return update.RunOriginal(); // the scopes close in reverse order after it
 }
 
 } // namespace sfxt::game

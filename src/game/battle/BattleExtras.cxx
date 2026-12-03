@@ -6,18 +6,16 @@
 #include "game/battle/ActorTimers.hxx"
 #include "game/battle/FighterTail.hxx"
 #include "game/battle/RngSeeds.hxx"
+#include "game/battle/TeamResults.hxx"
 
 namespace sfxt::game {
 namespace {
 
-// E1: the input director's window past its pointers (+0x4..+0xC), up to its rings (+0xB4, the memento).
-constexpr std::size_t kInputWindowBegin = 0x10, kInputWindowEnd = 0x100;
 // E5: the time state's round record past its memento, and each team's result counters.
 struct Range {
 	std::size_t begin, end;
 };
 constexpr Range kTimeState[] = {{0x1F4, 0x1F8}, {0x200, 0x204}, {0x208, 0x3CC}, {0x4C8, 0x504}};
-constexpr std::size_t kTeams = 0x74, kTeamSize = 0x304;
 constexpr Range kTeam = {0x40, 0x80};
 // E6, E7, E8.
 constexpr Range kPauseMasks = {0x14, 0x1C};
@@ -47,6 +45,21 @@ std::size_t MementoSize(void* object, std::size_t mementoable) {
 }
 
 } // namespace
+
+const char* Describe(ExtraPart part) {
+	switch (part) {
+	case ExtraPart::InputWindow: return "E1 input window";
+	case ExtraPart::FighterTail: return "E2 fighter tail";
+	case ExtraPart::Motion: return "E3 motion";
+	case ExtraPart::ActorTimers: return "E4 actor timers";
+	case ExtraPart::TimeState: return "E5 time state";
+	case ExtraPart::PauseMasks: return "E6 pause masks";
+	case ExtraPart::FreezeLatch: return "E7 freeze latch";
+	case ExtraPart::Voice: return "E8 voice";
+	case ExtraPart::Seed: return "E9 embedded seed";
+	}
+	return "";
+}
 
 const char* Describe(ExtrasBind result) {
 	switch (result) {
@@ -108,13 +121,13 @@ ExtrasBind BattleExtras::FindOwners(const BattleSystem& s) {
 	timeState_ = timeState;
 	if (ReplayRecording(engine_->ReplayRecorder())) return ExtrasBind::ReplayRecording;
 
-	AddFixed(RegionKind::Plain, input, inputDetail_ + kInputWindowBegin, kInputWindowEnd - kInputWindowBegin);
-	AddFixed(RegionKind::Plain, nullptr, s.Control() + kPauseMasks.begin, kPauseMasks.end - kPauseMasks.begin);
-	AddFixed(RegionKind::Plain, match, Bytes(match) + kFreezeLatch.begin, kFreezeLatch.end - kFreezeLatch.begin);
-	for (const Range& r : kTimeState) AddFixed(RegionKind::Plain, time, timeState + r.begin, r.end - r.begin);
+	AddFixed(ExtraPart::InputWindow, RegionKind::Plain, input, inputDetail_ + kInputWindowBegin, kInputWindowEnd - kInputWindowBegin);
+	AddFixed(ExtraPart::PauseMasks, RegionKind::Plain, nullptr, s.Control() + kPauseMasks.begin, kPauseMasks.end - kPauseMasks.begin);
+	AddFixed(ExtraPart::FreezeLatch, RegionKind::Plain, match, Bytes(match) + kFreezeLatch.begin, kFreezeLatch.end - kFreezeLatch.begin);
+	for (const Range& r : kTimeState) AddFixed(ExtraPart::TimeState, RegionKind::Plain, time, timeState + r.begin, r.end - r.begin);
 	auto* const* teams = reinterpret_cast<std::uint8_t* const*>(timeState + kTeams);
 	for (std::uint8_t* team = teams[0]; team && team < teams[1]; team += kTeamSize) {
-		AddFixed(RegionKind::Plain, time, team + kTeam.begin, kTeam.end - kTeam.begin);
+		AddFixed(ExtraPart::TimeState, RegionKind::Plain, time, team + kTeam.begin, kTeam.end - kTeam.begin);
 	}
 
 	int fighters = 0;
@@ -122,32 +135,32 @@ ExtrasBind BattleExtras::FindOwners(const BattleSystem& s) {
 	s.ForEachActor([&](void* fighter) {
 		if (!s.Is(fighter, a.objects.charaActor)) return;
 		++fighters;
-		AddFixed(RegionKind::FighterTail, fighter, Bytes(fighter) + net::kFighterTailBegin,
+		AddFixed(ExtraPart::FighterTail, RegionKind::FighterTail, fighter, Bytes(fighter) + net::kFighterTailBegin,
 		         net::kFighterTailEnd - net::kFighterTailBegin);
-		AddFixed(RegionKind::Plain, fighter, Bytes(fighter) + net::kActorTimersBegin,
+		AddFixed(ExtraPart::ActorTimers, RegionKind::Plain, fighter, Bytes(fighter) + net::kActorTimersBegin,
 		         net::kActorTimersEnd - net::kActorTimersBegin);
 		std::uint8_t* action = engine_->ActionComponent(fighter);
 		everyMotion &= action != nullptr;
-		if (action) AddFixed(RegionKind::Motion, fighter, action + kMotionBegin, kMotionEnd - kMotionBegin);
+		if (action) AddFixed(ExtraPart::Motion, RegionKind::Motion, fighter, action + kMotionBegin, kMotionEnd - kMotionBegin);
 		if (std::uint8_t* voice = engine_->VoiceComponent(fighter)) {
-			AddFixed(RegionKind::Plain, fighter, voice + kVoiceState.begin, kVoiceState.end - kVoiceState.begin);
+			AddFixed(ExtraPart::Voice, RegionKind::Plain, fighter, voice + kVoiceState.begin, kVoiceState.end - kVoiceState.begin);
 		}
 	});
 	if (fighters == 0) return ExtrasBind::NoFighters;
 	return everyMotion ? ExtrasBind::Bound : ExtrasBind::NoActionComponent;
 }
 
-void BattleExtras::AddFixed(RegionKind kind, void* owner, std::uint8_t* at, std::size_t size) {
+void BattleExtras::AddFixed(ExtraPart part, RegionKind kind, void* owner, std::uint8_t* at, std::size_t size) {
 	const std::uintptr_t vtable = owner ? BattleSystem::VtableOf(owner) : 0;
-	fixed_.push_back({kind, owner, vtable, at, static_cast<std::uint32_t>(size), static_cast<std::uint32_t>(fixedBytes_)});
+	fixed_.push_back({kind, owner, vtable, at, static_cast<std::uint32_t>(size), static_cast<std::uint32_t>(fixedBytes_), part});
 	fixedBytes_ += size;
 }
 
-bool BattleExtras::Append(Slot& slot, RegionKind kind, void* owner, std::uint8_t* at, std::size_t size) {
+bool BattleExtras::Append(Slot& slot, ExtraPart part, RegionKind kind, void* owner, std::uint8_t* at, std::size_t size) {
 	const std::size_t offset = slot.regions.empty() ? 0 : slot.regions.back().offset + slot.regions.back().size;
 	if (slot.regions.size() == slot.regions.capacity() || offset + size > slot.bytes.size()) return false;
 	slot.regions.push_back({kind, owner, BattleSystem::VtableOf(owner), at, static_cast<std::uint32_t>(size),
-	                        static_cast<std::uint32_t>(offset)});
+	                        static_cast<std::uint32_t>(offset), part});
 	std::memcpy(slot.bytes.data() + offset, at, size);
 	return true;
 }
@@ -162,7 +175,7 @@ ExtrasSave BattleExtras::Save(int slotIndex, const BattleSystem& s) {
 	bool fits = true;
 	s.ForEachObject([&](void* object) {
 		if (fits && s.Is(object, projectile)) {
-			fits = Append(slot, RegionKind::Plain, object, Bytes(object) + net::kActorTimersBegin,
+			fits = Append(slot, ExtraPart::ActorTimers, RegionKind::Plain, object, Bytes(object) + net::kActorTimersBegin,
 			              net::kActorTimersEnd - net::kActorTimersBegin);
 		}
 		if (fits) fits = AppendSeeds(slot, s, object);
@@ -180,7 +193,7 @@ bool BattleExtras::AppendSeeds(Slot& slot, const BattleSystem& s, void* object) 
 	for (std::size_t i = 0; i < seeds.count; ++i) {
 		auto* seed = reinterpret_cast<std::uint32_t*>(Bytes(object) + seeds.offsets[i]);
 		if (net::IsSeed(seed, emRandom) &&
-		    !Append(slot, RegionKind::EmbeddedSeed, object, reinterpret_cast<std::uint8_t*>(seed), sizeof *seed)) {
+		    !Append(slot, ExtraPart::Seed, RegionKind::EmbeddedSeed, object, reinterpret_cast<std::uint8_t*>(seed), sizeof *seed)) {
 			return false;
 		}
 	}

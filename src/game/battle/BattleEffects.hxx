@@ -9,8 +9,8 @@
 // the battle then runs with the game's own effect tick, visible as fast effects, never a desync). Inside a simulated
 // frame (UpdateScope, opened by SimFrame around every update) the Vfx containers' reclaim holds dead objects for the
 // rollback window and a stage effect made or freed turns the pools off for the battle; outside one (offline battles,
-// menus) every hook passes straight to the game. A replayed frame skips the pure decor models (the probe is
-// SimFrame::Replaying). Save is the last step of a frame's save, Restore the last step of a load, after the containers'
+// menus) every hook passes straight to the game. A replayed frame skips the pure decor models (SimFrame says which frames
+// replay when it opens the scope). Save is the last step of a frame's save, Restore the last step of a load, after the containers'
 // restore has killed the objects born after the frame (design 8.f's order). Effects are presentation: nothing here can
 // fail a save or a load. Game thread only. Includes: Windows and Detours through HookSet.
 
@@ -40,9 +40,7 @@ struct EffectsReport {
 
 class BattleEffects {
 public:
-	using ReplayProbe = bool (*)();
-
-	explicit BattleEffects(ReplayProbe replaying);
+	BattleEffects() = default;
 	~BattleEffects();
 	BattleEffects(const BattleEffects&) = delete;
 	BattleEffects& operator=(const BattleEffects&) = delete;
@@ -61,7 +59,7 @@ public:
 	// Around every simulated update, live or replayed: `frame` is the GGPO frame whose saved state it starts from.
 	class UpdateScope {
 	public:
-		UpdateScope(BattleEffects& effects, std::uint32_t frame);
+		UpdateScope(BattleEffects& effects, std::uint32_t frame, bool replaying);
 		~UpdateScope();
 		UpdateScope(const UpdateScope&) = delete;
 		UpdateScope& operator=(const UpdateScope&) = delete;
@@ -86,12 +84,12 @@ private:
 	friend void __cdecl NoteStageEffect();
 	void OnStageEffect();
 
-	ReplayProbe replaying_;
 	std::optional<EffectBuild> build_;     // set by InstallInto
 	GameMemory memory_;                    // the address space the pools were opened in
 	std::optional<EffectState> pools_;
 	VfxReclaim reclaim_;
 	bool updating_ = false;                // inside an UpdateScope
+	bool replaying_ = false;               // and the frame replays
 	bool reclaiming_ = false;              // inside the containers' reclaim, inside a frame
 	bool guardTripped_ = false, guardUnreported_ = false;
 

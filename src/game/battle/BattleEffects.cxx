@@ -78,8 +78,6 @@ const char* Describe(EffectsOff why) {
 
 BattleEffects* BattleEffects::s_owner = nullptr;
 
-BattleEffects::BattleEffects(ReplayProbe replaying) : replaying_(replaying) {}
-
 BattleEffects::~BattleEffects() {
 	if (s_owner == this) s_owner = nullptr;
 }
@@ -128,13 +126,14 @@ EffectsReport BattleEffects::EndBattle() {
 	return report;
 }
 
-BattleEffects::UpdateScope::UpdateScope(BattleEffects& effects, std::uint32_t frame) : effects_(effects) {
+BattleEffects::UpdateScope::UpdateScope(BattleEffects& effects, std::uint32_t frame, bool replaying) : effects_(effects) {
 	effects_.reclaim_.BeginUpdate(frame);
 	effects_.updating_ = true;
+	effects_.replaying_ = replaying;
 }
 
 BattleEffects::UpdateScope::~UpdateScope() {
-	effects_.updating_ = false;
+	effects_.updating_ = effects_.replaying_ = false;
 }
 
 SaveResult BattleEffects::Save(std::uint32_t frame) {
@@ -181,7 +180,7 @@ int __fastcall BattleEffects::AliveShim(void* actor, void*) {
 // A replayed frame skips the pure decor models (PresentationActors); every other actor updates as the game has it.
 int __fastcall BattleEffects::ActorUpdateShim(void* actor, void*, float dt) {
 	BattleEffects& self = *s_owner;
-	if (self.replaying_()) {
+	if (self.replaying_) {
 		GameAddress vftable;
 		std::memcpy(&vftable, actor, sizeof vftable);
 		if (RoleOf(vftable, *self.build_) == ResimRole::LiveFramesOnly) return 0;

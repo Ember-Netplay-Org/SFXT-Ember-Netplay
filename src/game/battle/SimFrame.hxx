@@ -16,10 +16,11 @@
 // and everything put back in reverse order, the stream kept. The stream starts from the room's seed (StartBattle) and is
 // saved and restored with the frame by the caller (Stream, SetStream); nothing holds it at a constant.
 //
-// THE REPLAYING STATE. From a load (Rewound) until the next live frame starts the battle replays: the sounds play nothing
-// outside a frame (BattleSound::SetReplaying: a load's scene switch back into Fight must not call FIGHT again). Inside a
-// replayed or checked frame the probe the HUD and the effects read from the game's update, Replaying(), answers true. A
-// live frame clears both. Game thread only.
+// THE REPLAYING STATE, which SimFrame owns and hands to the modules that act on it. From a load (Rewound) until the next
+// live frame starts the battle replays: the sounds play nothing outside a frame (BattleSound::SetReplaying: a load's
+// scene switch back into Fight must not call FIGHT again) and a tag's swap only moves the HUD's cache
+// (HudResync::SetReplaying). Inside a replayed or checked frame the effects skip the pure decor (BattleEffects'
+// UpdateScope). A live frame clears it. Game thread only.
 
 #include <cstdint>
 
@@ -27,6 +28,7 @@
 #include "game/BattleDriver.hxx"
 #include "game/battle/BattleEffects.hxx"
 #include "game/battle/BattleSound.hxx"
+#include "game/battle/HudResync.hxx"
 #include "game/battle/PadIo.hxx"
 
 namespace sfxt::game {
@@ -51,7 +53,8 @@ struct SimStep {
 class SimFrame {
 public:
 	// `image` is the loaded exe the EmRandom singleton's seed resolves in.
-	SimFrame(const BattleAddresses& addresses, PadIo& pads, BattleSound& sound, BattleEffects& effects, const void* image = MainImage());
+	SimFrame(const BattleAddresses& addresses, PadIo& pads, BattleSound& sound, HudResync& hud, BattleEffects& effects,
+	         const void* image = MainImage());
 	SimFrame(const SimFrame&) = delete;
 	SimFrame& operator=(const SimFrame&) = delete;
 
@@ -67,16 +70,12 @@ public:
 	std::uint32_t Stream() const { return stream_; }
 	void SetStream(std::uint32_t stream) { stream_ = stream; }
 
-	// The probe the HUD and the effects read, from inside the game's update: the frame running replays. False outside Run.
-	static bool Replaying();
-
 private:
-	static const SimFrame* s_running; // the SimFrame inside Run (one frame at a time per process), for the probe
-
 	void SetReplaying(bool replaying);
 
 	PadIo& pads_;
 	BattleSound& sound_;
+	HudResync& hud_;
 	BattleEffects& effects_;
 	std::uint32_t* seed_;     // the EmRandom singleton's seed
 	std::uint32_t stream_ = 0;

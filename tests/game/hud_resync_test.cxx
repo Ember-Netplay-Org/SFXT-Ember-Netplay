@@ -15,9 +15,6 @@ using sfxt_test::FakeImage;
 
 namespace {
 
-bool g_replay;
-bool Replaying() { return g_replay; }
-
 // The cockpit's cache is at +8 of its data: cur and prev of side 0, then side 1.
 struct Cockpit {
 	std::array<std::uint32_t, 8> words{};
@@ -46,10 +43,9 @@ struct FakeEngine : HudEngine {
 struct Rig {
 	Cockpit cockpit;
 	FakeEngine engine;
-	HudResync hud{&Replaying, engine};
+	HudResync hud{engine};
 	Rig() {
 		engine.cockpit = &cockpit;
-		g_replay = false;
 		hud.BeginBattle();
 	}
 	// The simulation's tag, through the hook: the game's own swap runs when the hook lets it.
@@ -88,9 +84,9 @@ void ATagThatAppearsOnlyAfterARollbackIsShownOnce() {
 	r.Tag(0, 1);
 	r.hud.Save(3);                // the frame the rollback goes back to: bars on index 1 for side 0
 	r.hud.Restore(3);
-	g_replay = true;
+	r.hud.SetReplaying(true);
 	r.Tag(1, 5);                  // the peer's input brought a tag the live frames did not have
-	g_replay = false;
+	r.hud.SetReplaying(false);
 	CHECK((r.cockpit.Cache() == std::array<std::uint32_t, 4>{1, 0, 5, 1}));
 	CHECK(r.engine.calls.empty()); // the replay did not touch the bars
 	r.hud.AfterFrame();
@@ -117,15 +113,15 @@ void AReplayNeverTouchesTheShownState() {
 	r.Tag(0, 1);
 	r.hud.Save(2);
 	r.hud.Restore(2);
-	g_replay = true;
+	r.hud.SetReplaying(true);
 	r.Tag(0, 0);
 	r.Tag(0, 1);
-	g_replay = false;
+	r.hud.SetReplaying(false);
 	r.hud.AfterFrame();           // the replay ended where it began: the bars were never moved
 	CHECK(r.engine.calls.empty());
-	g_replay = true;
+	r.hud.SetReplaying(true);
 	r.Tag(0, 0);
-	g_replay = false;
+	r.hud.SetReplaying(false);
 	r.hud.Restore(2);             // another rollback before AfterFrame
 	r.hud.AfterFrame();
 	CHECK(r.engine.calls.empty());
@@ -134,14 +130,14 @@ void AReplayNeverTouchesTheShownState() {
 void OnlyTheFollowedCockpitInANetplayBattleIsAbsorbed() {
 	Cockpit mine, other;
 	FakeEngine engine;
-	HudResync hud(&Replaying, engine);
-	g_replay = true;
+	HudResync hud(engine);
+	hud.SetReplaying(true);
 	CHECK(hud.OnChange(other.data(), 0, 1) == HudChange::RunGame); // no netplay battle: the game's alone
 	hud.BeginBattle();
 	CHECK(hud.OnChange(mine.data(), 0, 1) == HudChange::Absorb);   // adopted, and it is a replay
 	CHECK(hud.OnChange(other.data(), 0, 2) == HudChange::RunGame); // another cockpit
 	CHECK(hud.OnChange(mine.data(), 7, 1) == HudChange::RunGame);  // a side the bars do not have
-	g_replay = false;
+	hud.SetReplaying(false);
 	CHECK(hud.OnChange(mine.data(), 1, 3) == HudChange::RunGame);
 	hud.EndBattle();
 	hud.Restore(0);
@@ -200,11 +196,11 @@ void TheHooksFollowTheNetplayBattleAndTheGameCockpitSwapsTheBars() {
 	FakeImage image(0);
 	PutStubs(image);
 	GameLayout cockpit;
-	HudResync hud(&Replaying);
+	HudResync hud;
 	HookSet hooks;
 	hud.InstallInto(hooks, TestTable(), image.At(0));
 	CHECK(hooks.Commit());
-	g_replay = false;
+	hud.SetReplaying(false);
 
 	CallChange(image, 4, cockpit.Data(), 0);       // no netplay battle: the game's swap, the cancels pass n through
 	CHECK_EQ(cockpit.Word0(), 4u);
@@ -223,10 +219,10 @@ void TheHooksFollowTheNetplayBattleAndTheGameCockpitSwapsTheBars() {
 	CallCancelEvents(image, cockpit.Data(), 6);
 	CHECK_EQ(cockpit.Word0(), 0u);
 
-	g_replay = true;
+	hud.SetReplaying(true);
 	cockpit.Word0() = 11;
 	CallChange(image, 8, cockpit.Data(), 0);       // a replayed swap never reaches the game
-	g_replay = false;
+	hud.SetReplaying(false);
 	CHECK_EQ(cockpit.Word0(), 11u);
 	CHECK_EQ(cockpit.Cache()[0], 8u);
 	CHECK_EQ(cockpit.Cache()[1], 1u);
@@ -245,7 +241,7 @@ void AWrongBuildIsRefusedBeforeAnythingIsHooked() {
 	FakeImage image(0);
 	PutStubs(image);
 	image.Put(0x3200, {0x55, 0x8B, 0xEC, 0x90, 0x90}); // not the cancel's prologue
-	HudResync hud(&Replaying);
+	HudResync hud;
 	HookSet hooks;
 	hud.InstallInto(hooks, TestTable(), image.At(0));
 	const HookResult result = hooks.Commit();

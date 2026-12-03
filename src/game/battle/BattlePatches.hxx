@@ -71,9 +71,12 @@ private:
 	void* saveRequest_ = nullptr;
 	void* matchSeed_ = nullptr;
 
-	bool netplay_ = false;
-	bool holdSaves_ = false;
-	std::optional<std::uint32_t> seed_;
+	// The netplay battle in progress: its room seed, and whether its result is final (the game's saves then pass).
+	struct Netplay {
+		std::uint32_t seed;
+		bool resultFinal = false;
+	};
+	std::optional<Netplay> netplay_;
 	struct HeldSave {
 		void* impl;
 		char flag;

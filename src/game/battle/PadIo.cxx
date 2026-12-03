@@ -3,15 +3,15 @@
 #include <cassert>
 #include <cstring>
 
+#include "game/battle/BattleExtras.hxx"
+
 namespace sfxt::game {
 namespace {
 
 using ReadPadsFn = int(__thiscall*)(std::uint8_t* director);
 
-// The director's pad words (four slots of 32 bits), and the window of its state the gap list saves (E1, BattleExtras):
-// what a read outside the simulation must leave as it found it.
+// The director's pad words (four slots of 32 bits).
 constexpr std::size_t kPads = 0x2C, kSlots = 4;
-constexpr std::size_t kStateBegin = 0x10, kStateEnd = 0x100;
 
 } // namespace
 
@@ -32,12 +32,12 @@ void PadIo::InstallInto(HookSet& hooks, const BattleAddresses& a, const void* im
 // the game's own; everything it wrote is put back, so the simulation reads only what the session injects.
 std::uint16_t PadIo::ReadLocal(std::uint8_t* director, int slot) {
 	assert(director && slot >= 0 && static_cast<std::size_t>(slot) < kSlots);
-	std::uint8_t state[kStateEnd - kStateBegin];
-	std::memcpy(state, director + kStateBegin, sizeof state);
+	std::uint8_t state[kInputWindowEnd - kInputWindowBegin]; // E1: what the simulation reads of the director
+	std::memcpy(state, director + kInputWindowBegin, sizeof state);
 	reinterpret_cast<ReadPadsFn>(readPads_)(director);
 	std::uint32_t pad;
 	std::memcpy(&pad, director + kPads + 4 * static_cast<std::size_t>(slot), sizeof pad);
-	std::memcpy(director + kStateBegin, state, sizeof state);
+	std::memcpy(director + kInputWindowBegin, state, sizeof state);
 	return static_cast<std::uint16_t>(pad); // R29: the 16 bits GGPO carries
 }
 

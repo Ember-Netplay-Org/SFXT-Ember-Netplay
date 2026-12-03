@@ -92,7 +92,7 @@ void GameplayHash::NoteGap(HashGap gap, std::uintptr_t vtable) {
 	if (gapCount_ < gaps_.size()) gaps_[gapCount_++] = {gap, vtable};
 }
 
-HashedSave GameplayHash::Hash(const BattleSystem& s, const SavedState& save, HashScope scope) {
+HashedSave GameplayHash::Hash(const BattleSystem& s, const SavedState& save, HashScope scope, HashPartSink* sink) {
 	HashedSave result;
 	std::array<Contribution, kMaxRingClasses> classes{};
 	std::array<ByteRange, kMaxHashedParts> parts;
@@ -107,6 +107,7 @@ HashedSave GameplayHash::Hash(const BattleSystem& s, const SavedState& save, Has
 		if (e.status == Recorded::Stale) {
 			++result.stale;
 			++c.stale;
+			if (sink) sink->Memento(e.ring.ringClass, 0);
 			return;
 		}
 		const ClassMask* mask = maskOf_[e.ring.ringClass];
@@ -115,7 +116,9 @@ HashedSave GameplayHash::Hash(const BattleSystem& s, const SavedState& save, Has
 		const bool facesCamera = HasFacesCamera(groups) && FacesCamera(e.object);
 		const ByteRange entry{kMementoVtable.end, static_cast<std::uint32_t>(e.memento.size())};
 		const std::size_t n = HashedParts(groups, scope, facesCamera, entry, parts);
-		c.sum += HashParts(e.memento, std::span(parts).first(n), e.ring.ringClass);
+		const std::uint64_t hash = HashParts(e.memento, std::span(parts).first(n), e.ring.ringClass);
+		if (sink) sink->Memento(e.ring.ringClass, hash);
+		c.sum += hash;
 		++c.entries;
 		++result.entries;
 	});
@@ -123,8 +126,10 @@ HashedSave GameplayHash::Hash(const BattleSystem& s, const SavedState& save, Has
 	Contribution regions;
 	for (const ExtraRegion& r : save.extras.regions) {
 		const std::size_t n = HashedParts(RegionGroups(r.kind), scope, false, {0, r.size}, parts);
-		regions.sum += HashParts(save.extras.bytes.subspan(r.offset, r.size), std::span(parts).first(n),
-		                         static_cast<std::uint64_t>(r.kind));
+		const std::uint64_t hash =
+			HashParts(save.extras.bytes.subspan(r.offset, r.size), std::span(parts).first(n), static_cast<std::uint64_t>(r.kind));
+		if (sink) sink->Region(r, hash);
+		regions.sum += hash;
 		++regions.entries;
 	}
 	result.regions = static_cast<int>(regions.entries);

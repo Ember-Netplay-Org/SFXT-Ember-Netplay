@@ -55,9 +55,9 @@ void __fastcall CancelEventsDetour(std::uint8_t* data, void* edx, int n) {
 
 } // namespace
 
-HudResync::HudResync(ReplayProbe replaying) : HudResync(replaying, s_gameCockpit) {}
+HudResync::HudResync() : HudResync(s_gameCockpit) {}
 
-HudResync::HudResync(ReplayProbe replaying, HudEngine& engine) : replaying_(replaying), engine_(&engine) {}
+HudResync::HudResync(HudEngine& engine) : engine_(&engine) {}
 
 HudResync::~HudResync() {
 	if (s_owner == this) s_owner = nullptr;
@@ -112,7 +112,7 @@ HudChange HudResync::OnChange(std::uint8_t* cockpit, int side, std::uint32_t ind
 		return HudChange::RunGame;
 	}
 	if (side < 0 || side > 1) return HudChange::RunGame;
-	if (replaying_()) {
+	if (replaying_) {
 		std::uint32_t* cache = CacheWords();
 		cache[2 * side + 1] = cache[2 * side];
 		cache[2 * side] = index;

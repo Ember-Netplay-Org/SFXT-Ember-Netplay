@@ -133,6 +133,7 @@ private:
 		bool saved = false;
 	};
 	class Timed;
+	template <class F> decltype(auto) Step(BattleStep step, F&& run);
 
 	game::BattleSystem View() const { return game::BattleSystem(system_, *addresses_, image_); }
 	bool Fail(GameFailure failure);
@@ -149,7 +150,7 @@ private:
 	game::FlowState flow_;
 	game::SimFrame sim_;
 	mutable game::GameplayHash hash_; // its gap list grows as classes are met: hashing a const save still notes them
-	mutable BattleImages images_;     // HashSlot (Local) digests the save it hashes, for DescribeDifference
+	mutable BattleImages images_;     // HashSlot (Local) keeps the parts of the save it hashes, for DescribeDifference
 	ResultWatch result_;
 
 	void* system_ = nullptr;

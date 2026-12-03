@@ -58,20 +58,18 @@ bool BattlePatches::InstallInto(HookSet& hooks, const BattleAddresses& a, const 
 
 void BattlePatches::BeginNetplayBattle(std::uint32_t seed) {
 	report_ = {};
-	netplay_ = holdSaves_ = true;
-	seed_ = seed;
+	netplay_ = Netplay{seed};
 	report_.cameraPatched = camera_ && camera_->Apply() == CodePatch::Applied::Ok;
 }
 
 void BattlePatches::ResultFinal() {
-	holdSaves_ = false;
+	if (netplay_) netplay_->resultFinal = true;
 	StartHeldSave();
 }
 
 PatchesReport BattlePatches::EndNetplayBattle() {
 	if (camera_ && camera_->IsApplied()) camera_->Revert();
-	netplay_ = holdSaves_ = false;
-	seed_.reset();
+	netplay_.reset();
 	StartHeldSave();
 	return std::exchange(report_, {});
 }
@@ -92,7 +90,7 @@ void* __stdcall BattlePatches::ItemActorCtorDetour(void* item) {
 // request is kept: the game asks once per battle end.
 int __fastcall BattlePatches::SaveRequestDetour(void* impl, void* edx, char flag) {
 	BattlePatches& self = *s_owner;
-	if (!self.holdSaves_) return reinterpret_cast<SaveRequestFn>(self.saveRequest_)(impl, edx, flag);
+	if (!self.netplay_ || self.netplay_->resultFinal) return reinterpret_cast<SaveRequestFn>(self.saveRequest_)(impl, edx, flag);
 	self.held_ = HeldSave{impl, flag};
 	self.report_.saveHeld = true;
 	return 0;
@@ -100,11 +98,11 @@ int __fastcall BattlePatches::SaveRequestDetour(void* impl, void* edx, char flag
 
 void __stdcall BattlePatches::MatchSeedDetour(std::uint8_t* director) {
 	BattlePatches& self = *s_owner;
-	if (std::uint8_t* holder = self.seed_ ? *reinterpret_cast<std::uint8_t**>(director + kSeedHolder) : nullptr) {
+	if (std::uint8_t* holder = self.netplay_ ? *reinterpret_cast<std::uint8_t**>(director + kSeedHolder) : nullptr) {
 		std::uint8_t* base[2] = {};
 		reinterpret_cast<HolderSlot0>((*reinterpret_cast<void***>(holder))[0])(holder, base);
 		if (base[0]) {
-			std::memcpy(base[0] + kSeedBase, &*self.seed_, sizeof *self.seed_);
+			std::memcpy(base[0] + kSeedBase, &self.netplay_->seed, sizeof self.netplay_->seed);
 			self.report_.seedWritten = true;
 		}
 	}

@@ -153,7 +153,7 @@ GameSound::GameSound(HookSet& hooks, BattleSound& sound, const BattleAddresses& 
 	cue_ = Resolve(a.sound.cue.va, image);
 	actorDtor_ = Resolve(a.sound.actorDtor.va, image);
 	const auto& c = a.soundCallbacks;
-	if (c.binderInvoke.Present() && a.sound.setCallback.Present() && a.sound.setPosition.Present() && a.sound.stopCategories.Present()) {
+	if (c.Complete() && a.sound.setCallback.Present() && a.sound.setPosition.Present() && a.sound.stopCategories.Present()) {
 		setCallback_ = Resolve(a.sound.setCallback.va, image);
 		setPosition_ = Resolve(a.sound.setPosition.va, image);
 		stopCategories_ = Resolve(a.sound.stopCategories.va, image);
@@ -165,8 +165,7 @@ GameSound::GameSound(HookSet& hooks, BattleSound& sound, const BattleAddresses& 
 	// Voices are part of the simulation only on a build that has every address of them (Steam has no voice component
 	// getter): a missing one leaves the cue sheets unread, so no stub ends, and no voice chain runs.
 	const auto& v = a.voiceChain;
-	if (v.event.Present() && v.owner.Present() && v.partner.Present() && v.sharedRelease.Present() &&
-	    a.components.voiceComponent.Present() && a.sound.cueSheets.Present()) {
+	if (v.Complete() && a.components.voiceComponent.Present() && a.sound.cueSheets.Present()) {
 		cueSheets_ = reinterpret_cast<std::uintptr_t>(Resolve(a.sound.cueSheets.va, image));
 		voiceComponent_ = at(a.components.voiceComponent);
 		voiceEvent_ = at(v.event);

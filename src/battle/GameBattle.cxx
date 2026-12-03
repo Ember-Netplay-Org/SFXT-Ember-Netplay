@@ -9,12 +9,16 @@ namespace {
 
 using namespace sfxt::game;
 
+// The graft's typed refusals as the battle's own; called only on a refusal (Ok and Restored are not failures).
 GameFailure FailureOf(RingStatus status) {
 	switch (status) {
 	case RingStatus::NoDirectors: return GameFailure::NoDirectorRings;
 	case RingStatus::Uninitialised: return GameFailure::RingUninitialised;
-	default: return GameFailure::RingTooShallow;
+	case RingStatus::TooShallow: return GameFailure::RingTooShallow;
+	case RingStatus::Ok: break;
 	}
+	assert(!"FailureOf: the rings are fine");
+	return GameFailure::RingTooShallow;
 }
 
 GameFailure FailureOf(FlowRestore restore) {
@@ -22,8 +26,11 @@ GameFailure FailureOf(FlowRestore restore) {
 	case FlowRestore::NotSaved: return GameFailure::NotSaved;
 	case FlowRestore::NotAFightFrame: return GameFailure::NotAFightFrame;
 	case FlowRestore::NoFightScene: return GameFailure::NoFightScene;
-	default: return GameFailure::SceneSwitchFailed;
+	case FlowRestore::SwitchFailed: return GameFailure::SceneSwitchFailed;
+	case FlowRestore::Restored: break;
 	}
+	assert(!"FailureOf: the flow restored");
+	return GameFailure::SceneSwitchFailed;
 }
 
 SimPass PassOf(netplay::FramePass pass) {
@@ -83,7 +90,7 @@ private:
 
 GameBattle::GameBattle(const BattleAddresses& a, GameModules modules, netplay::LogSink log, const void* image)
 	: addresses_(&a), modules_(modules), log_(std::move(log)), image_(image), extras_(modules.engine), flow_(modules.engine),
-	  sim_(a, modules.pads, modules.sound, modules.effects, image), hash_(a), images_(a) {}
+	  sim_(a, modules.pads, modules.sound, modules.hud, modules.effects, image), hash_(a), images_(hash_) {}
 
 GameBattle::~GameBattle() {
 	Unbind();
@@ -183,12 +190,18 @@ GameBattle::Slot* GameBattle::SlotAt(int slot) {
 
 bool GameBattle::PrepareSlots(int slots, std::string* why) {
 	if (!system_ || slots < 1 || slots > kMaxSlots || !modules_.sound.PrepareSlots(slots)) {
-		if (why) *why = !system_ ? Describe(GameFailure::NotBound) : "the battle keeps at most 16 save slots";
+		if (why) *why = !system_ ? Describe(GameFailure::NotBound) : "more save slots than the battle keeps (kMaxSlots)";
 		return false;
 	}
 	slotCount_ = slots;
 	images_.Prepare(slots);
 	return true;
+}
+
+// One step of a save, a load or a frame, timed.
+template <class F> decltype(auto) GameBattle::Step(BattleStep step, F&& run) {
+	const Timed timed(*this, step);
+	return run();
 }
 
 bool GameBattle::Save(int slotIndex, int frame) {
@@ -197,41 +210,21 @@ bool GameBattle::Save(int slotIndex, int frame) {
 	if (!system_) return Fail(GameFailure::NotBound);
 	Slot* slot = SlotAt(slotIndex);
 	if (!slot) return Fail(GameFailure::BadSlot);
+	using S = BattleStep;
 	slot->saved = false;
 	const BattleSystem s = View();
-	{
-		const Timed timed(*this, BattleStep::Mementos);
-		slot->key = RecordMementos(s, static_cast<std::uint32_t>(frame));
-	}
+	slot->key = Step(S::Mementos, [&] { return RecordMementos(s, static_cast<std::uint32_t>(frame)); });
 	if (!ringsChecked_) {
-		const Timed timed(*this, BattleStep::Rings);
-		if (const RingCheck rings = CheckMementoRings(s); rings.status != RingStatus::Ok) return Fail(FailureOf(rings.status));
+		const RingCheck rings = Step(S::Rings, [&] { return CheckMementoRings(s); });
+		if (rings.status != RingStatus::Ok) return Fail(FailureOf(rings.status));
 		ringsChecked_ = true;
 	}
-	{
-		const Timed timed(*this, BattleStep::Extras);
-		if (extras_.Save(slotIndex, s) != ExtrasSave::Saved) return Fail(GameFailure::ExtrasTooMany);
-	}
-	{
-		const Timed timed(*this, BattleStep::Flow);
-		flow_.Save(slotIndex);
-	}
-	{
-		const Timed timed(*this, BattleStep::Stream);
-		slot->stream = sim_.Stream();
-	}
-	{
-		const Timed timed(*this, BattleStep::Sound);
-		modules_.sound.Save(slotIndex);
-	}
-	{
-		const Timed timed(*this, BattleStep::Hud);
-		modules_.hud.Save(slotIndex);
-	}
-	{
-		const Timed timed(*this, BattleStep::Effects);
-		NoteEffects(modules_.effects.Save(static_cast<std::uint32_t>(frame)));
-	}
+	if (Step(S::Extras, [&] { return extras_.Save(slotIndex, s); }) != ExtrasSave::Saved) return Fail(GameFailure::ExtrasTooMany);
+	Step(S::Flow, [&] { flow_.Save(slotIndex); });
+	slot->stream = Step(S::Stream, [&] { return sim_.Stream(); });
+	Step(S::Sound, [&] { modules_.sound.Save(slotIndex); });
+	Step(S::Hud, [&] { modules_.hud.Save(slotIndex); });
+	NoteEffects(Step(S::Effects, [&] { return modules_.effects.Save(static_cast<std::uint32_t>(frame)); }));
 	slot->frame = held_ = frame;
 	slot->saved = true;
 	result_.Saved(frame, ReadTeamResults(extras_.TimeState()));
@@ -246,48 +239,23 @@ bool GameBattle::Load(int slotIndex) {
 	const Slot* slot = SlotAt(slotIndex);
 	if (!slot) return Fail(GameFailure::BadSlot);
 	if (!slot->saved) return Fail(GameFailure::NotSaved);
+	using S = BattleStep;
 	const BattleSystem s = View();
-	{
-		const Timed timed(*this, BattleStep::Hold);
-		if (!MementosHold(s, slot->key)) return Fail(GameFailure::RingLostFrame);
-	}
-	{
-		const Timed timed(*this, BattleStep::FlowBefore);
-		if (const FlowRestore before = flow_.BeforeRestore(slotIndex); before != FlowRestore::Restored) return Fail(FailureOf(before));
-	}
-	{
-		const Timed timed(*this, BattleStep::RestoreMementos);
-		if (!RestoreMementos(s, slot->key).soundActorSkipped && counts_.noSoundActor++ == 0)
-			netplay::Logf(log_, "game: a restore met no sound Actor (one is expected in every battle)");
-	}
-	{
-		const Timed timed(*this, BattleStep::RestoreExtras);
-		const ExtrasRestore restored = extras_.Restore(slotIndex, s);
-		if (!restored.saved) return Fail(GameFailure::ExtrasNotSaved);
-		counts_.ownersGone += static_cast<unsigned>(restored.ownersGone);
-		counts_.liveWordsKept += static_cast<unsigned>(restored.liveWordsKept);
-		counts_.seedsMoved += static_cast<unsigned>(restored.seedsMoved);
-	}
-	{
-		const Timed timed(*this, BattleStep::RestoreFlow);
-		if (!flow_.Restore(slotIndex)) return Fail(GameFailure::RequestOnHeap);
-	}
-	{
-		const Timed timed(*this, BattleStep::RestoreStream);
-		sim_.SetStream(slot->stream);
-	}
-	{
-		const Timed timed(*this, BattleStep::RestoreSound);
-		modules_.sound.Restore(slotIndex, slot->frame);
-	}
-	{
-		const Timed timed(*this, BattleStep::RestoreHud);
-		modules_.hud.Restore(slotIndex);
-	}
-	{
-		const Timed timed(*this, BattleStep::RestoreEffects);
-		NoteEffects(modules_.effects.Restore(static_cast<std::uint32_t>(slot->frame)));
-	}
+	if (!Step(S::Hold, [&] { return MementosHold(s, slot->key); })) return Fail(GameFailure::RingLostFrame);
+	if (const FlowRestore before = Step(S::FlowBefore, [&] { return flow_.BeforeRestore(slotIndex); }); before != FlowRestore::Restored)
+		return Fail(FailureOf(before));
+	if (!Step(S::RestoreMementos, [&] { return RestoreMementos(s, slot->key); }).soundActorSkipped && counts_.noSoundActor++ == 0)
+		netplay::Logf(log_, "game: a restore met no sound Actor (one is expected in every battle)");
+	const ExtrasRestore restored = Step(S::RestoreExtras, [&] { return extras_.Restore(slotIndex, s); });
+	if (!restored.saved) return Fail(GameFailure::ExtrasNotSaved);
+	counts_.ownersGone += static_cast<unsigned>(restored.ownersGone);
+	counts_.liveWordsKept += static_cast<unsigned>(restored.liveWordsKept);
+	counts_.seedsMoved += static_cast<unsigned>(restored.seedsMoved);
+	if (!Step(S::RestoreFlow, [&] { return flow_.Restore(slotIndex); })) return Fail(GameFailure::RequestOnHeap);
+	Step(S::RestoreStream, [&] { sim_.SetStream(slot->stream); });
+	Step(S::RestoreSound, [&] { modules_.sound.Restore(slotIndex, slot->frame); });
+	Step(S::RestoreHud, [&] { modules_.hud.Restore(slotIndex); });
+	NoteEffects(Step(S::RestoreEffects, [&] { return modules_.effects.Restore(static_cast<std::uint32_t>(slot->frame)); }));
 	sim_.Rewound();
 	held_ = slot->frame;
 	result_.Loaded(held_);
@@ -301,11 +269,8 @@ void GameBattle::Advance(const netplay::FrameInputs& inputs, netplay::FramePass 
 	if (!system_) return static_cast<void>(Fail(GameFailure::NotBound));
 	fought_ = fought_ || !InputsIgnored();
 	const SimStep step{extras_.InputDetail(), held_, fought_, PadsFor(inputs), PassOf(pass)};
-	{
-		const Timed timed(*this, BattleStep::Update);
-		game::BattleUpdate update(system_); // the game's own update, inside the detour's call or from GGPO's poll alike
-		lastUpdate_ = sim_.Run(update, step);
-	}
+	game::BattleUpdate update(system_); // the game's own update, inside the detour's call or from GGPO's poll alike
+	lastUpdate_ = Step(BattleStep::Update, [&] { return sim_.Run(update, step); });
 	++held_;
 	++counts_.frames;
 }
@@ -320,20 +285,20 @@ std::uint64_t GameBattle::HashSlot(int slotIndex, netplay::HashScope scope) cons
 	const Slot& slot = slots_[static_cast<std::size_t>(slotIndex)];
 	const BattleSystem s = View();
 	const SavedState saved{slot.key, extras_.Image(slotIndex), slot.stream};
-	if (scope == netplay::HashScope::Local) {
-		// The synctest's scope: what names a difference later is digested now, while the rings still hold the save.
-		images_.Record(slotIndex, s, slot.key, saved.extras, slot.stream);
-	}
-	return hash_.Hash(s, saved, scope == netplay::HashScope::Local ? HashScope::Local : HashScope::Peers).value;
+	const bool local = scope == netplay::HashScope::Local;
+	// The synctest's scope: the parts that will name a difference are kept now, while the rings still hold the save.
+	HashPartSink* parts = local ? &images_.Record(slotIndex, slot.stream) : nullptr;
+	return hash_.Hash(s, saved, local ? HashScope::Local : HashScope::Peers, parts).value;
 }
 
 // After each outer frame (never per replayed frame, the SF4 rule): the real sounds follow the stubs, the HUD's bars the
 // cache, and what the battle met for the first time is said once.
 void GameBattle::AfterFrame() {
 	if (!system_ || failure_) return;
-	const Timed timed(*this, BattleStep::AfterFrame);
-	modules_.sound.Sync(BattleSound::kAllConfirmed);
-	modules_.hud.AfterFrame();
+	Step(BattleStep::AfterFrame, [&] {
+		modules_.sound.Sync(BattleSound::kAllConfirmed);
+		modules_.hud.AfterFrame();
+	});
 	if (modules_.effects.TakeGuardTrip())
 		netplay::Logf(log_, "effects: a stage effect was made or freed inside a frame at %d: pools off for the battle", held_);
 	const std::span<const ClassGap> gaps = hash_.Gaps();
@@ -360,14 +325,13 @@ std::string GameBattle::DescribeDifference(int tagA, int tagB) const {
 void GameBattle::NoteEffects(SaveResult result) {
 	if (result == SaveResult::Saved || result == SaveResult::Disabled) return;
 	if (counts_.effectsNotSaved++ == 0)
-		netplay::Logf(log_, "effects: frame %d %s", held_, result == SaveResult::OverBudget ? "over budget: its restore leaves the pools live" : "not saved: the pools are corrupt");
+		netplay::Logf(log_, "effects: frame %d not saved: %s", held_, game::Describe(result));
 }
 
 void GameBattle::NoteEffects(RestoreResult result) {
 	if (result == RestoreResult::Restored || result == RestoreResult::Disabled) return;
 	if (counts_.effectsNotRestored++ == 0)
-		netplay::Logf(log_, "effects: restore of frame %d left the pools live (%s)", held_,
-		              result == RestoreResult::NotInRing ? "not in the ring" : result == RestoreResult::OverBudget ? "over budget" : "corrupt");
+		netplay::Logf(log_, "effects: restore of frame %d left the pools live: %s", held_, game::Describe(result));
 }
 
 } // namespace sfxt::battle

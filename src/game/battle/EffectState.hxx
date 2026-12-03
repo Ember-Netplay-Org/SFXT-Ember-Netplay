@@ -95,6 +95,9 @@ enum class RestoreResult {
 	Disabled
 };
 
+const char* Describe(SaveResult result);
+const char* Describe(RestoreResult result);
+
 // Counters for the battle's end-of-battle line.
 struct EffectStateStats {
 	std::uint32_t saves = 0, restores = 0, overBudget = 0, corrupt = 0;

@@ -236,8 +236,8 @@ private:
 	SilentSound sound_;
 	BlindHud hudEngine_;
 	BattleSound battleSound_{sound_};
-	HudResync hud_{&SimFrame::Replaying, hudEngine_};
-	BattleEffects effects_{&SimFrame::Replaying};
+	HudResync hud_{hudEngine_};
+	BattleEffects effects_;
 	BattlePatches patches_;
 	std::unique_ptr<sfxt::battle::GameBattle> game_;
 	friend class FakeProcess;

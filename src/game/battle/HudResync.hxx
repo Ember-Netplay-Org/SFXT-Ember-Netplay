@@ -38,12 +38,10 @@ enum class HudChange {
 
 class HudResync {
 public:
-	// Whether the frame being simulated is a replay (SimFrame::Resimulating).
-	using ReplayProbe = bool (*)();
 	static constexpr int kSlots = 16; // the save slots, the rollback core uses 10
 
-	explicit HudResync(ReplayProbe replaying); // over the game's own cockpit
-	HudResync(ReplayProbe replaying, HudEngine& engine);
+	HudResync(); // over the game's own cockpit
+	explicit HudResync(HudEngine& engine);
 	HudResync(const HudResync&) = delete;
 	HudResync& operator=(const HudResync&) = delete;
 	~HudResync();
@@ -58,6 +56,8 @@ public:
 	void Save(int slot);    // the cache into the slot (nothing is followed yet: the slot stays empty)
 	void Restore(int slot); // the slot's cache back (an empty slot: the cache before the first tag); the bars lag until AfterFrame
 	void AfterFrame();      // after each outer frame: the bars follow the cache
+	// The frame being simulated replays (SimFrame sets it around every frame): its swaps update the cache only.
+	void SetReplaying(bool replaying) { replaying_ = replaying; }
 
 	// The change hook's decision for a swap of `side` to point index `index` on `cockpit`.
 	HudChange OnChange(std::uint8_t* cockpit, int side, std::uint32_t index);
@@ -72,7 +72,7 @@ private:
 
 	std::uint32_t* CacheWords() const { return reinterpret_cast<std::uint32_t*>(cockpit_ + 8); }
 
-	ReplayProbe replaying_;
+	bool replaying_ = false;
 	HudEngine* engine_;
 	bool active_ = false;
 	std::uint8_t* cockpit_ = nullptr; // cockpit data +0x44, adopted at the battle's first tag

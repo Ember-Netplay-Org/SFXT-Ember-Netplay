@@ -82,8 +82,16 @@ struct BattleAddresses {
 	struct { Code frameEnd, wait; } limiter;
 	struct { Code play, stop, playing, cue, setCallback, setPosition, stopCategories, actorDtor; Global cueSheets; } sound;
 	// What a stub keeps for Sync to run on its real sound, and the voice chain's calls (Community only).
-	struct { Code binderInvoke, voiceChain, voice, effect, effectTracked; } soundCallbacks;
-	struct { Code event, owner, partner, sharedRelease; } voiceChain;
+	struct {
+		Code binderInvoke, voiceChain, voice, effect, effectTracked;
+		bool Complete() const {
+			return binderInvoke.Present() && voiceChain.Present() && voice.Present() && effect.Present() && effectTracked.Present();
+		}
+	} soundCallbacks;
+	struct {
+		Code event, owner, partner, sharedRelease;
+		bool Complete() const { return event.Present() && owner.Present() && partner.Present() && sharedRelease.Present(); }
+	} voiceChain;
 	struct { std::size_t startMs = 0; } criPlayer;                // an offset in the CRI player, 0: not verified
 	struct { Code change, refresh, cancelSwaps, cancelEvents; } hud;
 	struct { Code itemActorCtor, saveRequest, suspendStateUpdate, matchSeed; } patches;

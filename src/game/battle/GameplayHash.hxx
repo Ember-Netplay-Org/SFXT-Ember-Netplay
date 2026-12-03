@@ -46,13 +46,28 @@ struct ClassGap {
 	std::uintptr_t vtable; // the class's vftable VA at the preferred base, as the tables list it
 };
 
+// Each part's own hash as Hash folds it in: what a synctest names when two saves differ (battle/BattleImages). A part is
+// one object's memento entry (its ring class; a stale entry reports 0) or one gap region.
+class HashPartSink {
+public:
+	virtual void Memento(std::size_t ringClass, std::uint64_t hash) = 0;
+	virtual void Region(const ExtraRegion& region, std::uint64_t hash) = 0;
+
+protected:
+	~HashPartSink() = default;
+};
+
 class GameplayHash {
 public:
 	// The masks for `a`'s classes (ClassMasks(a), RegionMasks()), matched to its ring classes once.
 	explicit GameplayHash(const BattleAddresses& a);
 
-	// Right after the save: before any other record or restore, every Known ring's last entry is the save's.
-	HashedSave Hash(const BattleSystem& s, const SavedState& save, HashScope scope);
+	// Right after the save: before any other record or restore, every Known ring's last entry is the save's. `parts`, when
+	// given, hears every part's hash.
+	HashedSave Hash(const BattleSystem& s, const SavedState& save, HashScope scope, HashPartSink* parts = nullptr);
+
+	// A ring class's C++ name from the mask table, or null without a row.
+	const char* RingClassName(std::size_t ringClass) const { return maskOf_[ringClass] ? maskOf_[ringClass]->name : nullptr; }
 
 	// Every class hashed against the table's intent so far, each once, in the order met (the caller logs new ones).
 	std::span<const ClassGap> Gaps() const { return {gaps_.data(), gapCount_}; }

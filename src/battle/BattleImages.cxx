@@ -6,17 +6,9 @@
 namespace sfxt::battle {
 namespace {
 
-constexpr std::uint64_t kFnvBasis = 0xcbf29ce484222325ull, kFnvPrime = 0x100000001b3ull;
 constexpr std::size_t kNamedAtMost = 6;
 
-std::uint64_t Fnv(std::uint64_t hash, std::span<const std::uint8_t> bytes) {
-	for (const std::uint8_t byte : bytes) hash = (hash ^ byte) * kFnvPrime;
-	return hash;
-}
-
 } // namespace
-
-BattleImages::BattleImages(const game::BattleAddresses& a) : addresses_(&a), masks_(game::ClassMasks(a)) {}
 
 void BattleImages::Prepare(int slots) {
 	slots_.resize(static_cast<std::size_t>(std::max(slots, 0)));
@@ -25,78 +17,32 @@ void BattleImages::Prepare(int slots) {
 		image.parts.clear();
 		image.recorded = false;
 	}
+	recording_ = nullptr;
 }
 
-void BattleImages::Add(Image& image, const char* what, std::uint64_t digest) {
-	if (image.parts.size() == kMaxParts) return; // past it nothing more is named (never seen: a battle has ~100 parts)
+game::HashPartSink& BattleImages::Record(int slot, std::uint32_t stream) {
+	recording_ = &slots_.at(static_cast<std::size_t>(slot));
+	recording_->parts.clear();
+	recording_->recorded = true;
+	Add("sim stream", stream);
+	return *this;
+}
+
+void BattleImages::Add(const char* what, std::uint64_t hash) {
+	std::vector<Part>& parts = recording_->parts;
+	if (parts.size() == kMaxParts) return; // past it nothing more is named (never seen: a battle has ~100 parts)
 	std::uint32_t ordinal = 0;
-	for (const Part& part : image.parts) ordinal += part.what == what;
-	image.parts.push_back({what, ordinal, digest});
+	for (const Part& part : parts) ordinal += part.what == what ? 1u : 0u;
+	parts.push_back({what, ordinal, hash});
 }
 
-const char* BattleImages::ClassName(std::size_t ringClass) const {
-	const game::Vtable vtable = game::RingClassVtable(*addresses_, ringClass);
-	for (const game::ClassMask& mask : masks_) {
-		if (vtable.Present() && mask.vtable.va == vtable.va) return mask.name;
-	}
-	return "memento of a class with no mask row";
+void BattleImages::Memento(std::size_t ringClass, std::uint64_t hash) {
+	const char* name = hash_->RingClassName(ringClass);
+	Add(name ? name : "memento of a class with no mask row", hash);
 }
 
-std::uint64_t BattleImages::Digest(std::span<const game::MaskGroup> groups, std::span<const std::uint8_t> bytes,
-                                   std::uint32_t from) const {
-	std::array<game::ByteRange, game::kMaxHashedParts> parts;
-	const std::size_t count = game::HashedParts(groups, game::HashScope::Local, false,
-	                                            {from, static_cast<std::uint32_t>(bytes.size())}, parts);
-	std::uint64_t hash = kFnvBasis;
-	for (std::size_t i = 0; i < count; ++i) {
-		const std::uint32_t end = std::min<std::uint32_t>(parts[i].end, static_cast<std::uint32_t>(bytes.size()));
-		if (parts[i].begin < end) hash = Fnv(hash, bytes.subspan(parts[i].begin, end - parts[i].begin));
-	}
-	return hash;
-}
-
-void BattleImages::Record(int slot, const game::BattleSystem& s, game::FrameKey key, const game::ExtrasImage& extras,
-                          std::uint32_t stream) {
-	Image& image = slots_.at(static_cast<std::size_t>(slot));
-	image.parts.clear();
-	image.recorded = true;
-	game::ForEachRecorded(s, key, [&](const game::RecordedEntry& entry) {
-		if (entry.status != game::Recorded::Entry) {
-			Add(image, entry.status == game::Recorded::Stale ? "memento not recorded under the key" : "memento in an unknown ring", 0);
-			return;
-		}
-		const char* name = ClassName(entry.ring.ringClass);
-		std::span<const game::MaskGroup> groups;
-		for (const game::ClassMask& mask : masks_) {
-			if (mask.name == name) groups = mask.groups;
-		}
-		Add(image, name, Digest(groups, entry.memento, game::kMementoVtable.end));
-	});
-	// The gap list's regions by what they hold (BattleExtras.hxx E1-E9).
-	const game::BattleAddresses& a = *addresses_;
-	for (const game::ExtraRegion& region : extras.regions) {
-		const std::span<const std::uint8_t> bytes = extras.bytes.subspan(region.offset, region.size);
-		std::span<const game::MaskGroup> groups;
-		for (const game::RegionMask& mask : game::RegionMasks()) {
-			if (mask.kind == region.kind) groups = mask.groups;
-		}
-		const char* name = "extra (plain)";
-		switch (region.kind) {
-		case game::RegionKind::FighterTail: name = "extra E2 fighter tail"; break;
-		case game::RegionKind::Motion: name = "extra E3 motion"; break;
-		case game::RegionKind::EmbeddedSeed: name = "extra E9 embedded seed"; break;
-		case game::RegionKind::Plain:
-			if (!region.owner) name = "extra E6 pause masks";
-			else if (region.ownerVtable == s.Resolved(a.input.director)) name = "extra E1 input window";
-			else if (region.ownerVtable == s.Resolved(a.objects.matchDirector)) name = "extra E7 freeze latch";
-			else if (region.ownerVtable == s.Resolved(a.objects.timeDirector)) name = "extra E5 time state";
-			else if (region.ownerVtable == s.Resolved(a.objects.charaActor)) name = "extra E4/E8 fighter timers or voice";
-			else if (region.ownerVtable == s.Resolved(a.objects.projectileActor)) name = "extra E4 projectile timers";
-			break;
-		}
-		Add(image, name, Digest(groups, bytes, 0));
-	}
-	Add(image, "sim stream", stream);
+void BattleImages::Region(const game::ExtraRegion& region, std::uint64_t hash) {
+	Add(game::Describe(region.part), hash);
 }
 
 void BattleImages::Keep(int slot, int tag) {
@@ -119,7 +65,7 @@ std::string BattleImages::Describe(int tagA, int tagB) const {
 	for (const Part& part : first) {
 		const auto match = std::find_if(other.begin(), other.end(),
 		                                [&](const Part& o) { return o.what == part.what && o.ordinal == part.ordinal; });
-		if (match == other.end() || match->digest != part.digest) name(part);
+		if (match == other.end() || match->hash != part.hash) name(part);
 	}
 	for (const Part& part : other) {
 		const auto match = std::find_if(first.begin(), first.end(),
