@@ -1,6 +1,7 @@
 // SFxT Ember's shell side (src/ember): the catalog Ember's shared code checks picks and stages with (every roster fighter,
 // the codec through its callbacks, the stages packed with their floors, the table rules), SFxT Ember's identity (its own
-// names, no host or repository of anyone else's), and the pick store's file (a round trip, and what it fits).
+// names, no host or repository of anyone else's), the Random stage's roll, and the pick store's file (a round trip, and
+// what it fits).
 #include <doctest/doctest.h>
 
 #include "ember/SfxtCatalog.hxx"
@@ -59,7 +60,8 @@ TEST_CASE("the catalog is usable and holds the whole roster")
 	CHECK_FALSE(catalog.editions);
 	CHECK_FALSE(catalog.rematchInPlace);
 	CHECK_FALSE(catalog.stagesCanBeMissing);
-	CHECK(catalog.randomStage == -1);
+	CHECK(catalog.randomStage == catalog::kRandomStage);
+	CHECK_FALSE(catalog.validStage(catalog::kRandomStage)); // resolved before it is sent
 	std::set<int> order;
 	for (const int id : ember::RosterOrder()) order.insert(id);
 	CHECK(order.size() == static_cast<std::size_t>(catalog.fighterCount));
@@ -120,6 +122,18 @@ TEST_CASE("Versus stages are packed with their floors")
 	CHECK(catalog::StageName(roster::StageChoice(roster::StageIdOf("UWZ"), 0)) == "Urban War Zone");
 }
 
+TEST_CASE("Random resolves to every Versus stage and each of its floors, never to Training")
+{
+	const ember::GameCatalog& catalog = ember::Catalog();
+	std::set<std::int64_t> landed;
+	for (std::uint32_t roll = 0; roll < 1000; ++roll) {
+		const int stage = catalog.resolveStage(static_cast<int>(catalog::kRandomStage), roll, {}, nullptr, {});
+		CHECK(catalog.validStage(stage));
+		landed.insert(stage);
+	}
+	CHECK(landed.size() == catalog::VersusStageChoices().size());
+}
+
 TEST_CASE("the table rules are the ones SFxT's Versus plays")
 {
 	CHECK(ember::PlayableRoundCount(1));
@@ -158,29 +172,29 @@ TEST_CASE("the identity is SFxT Ember's own, with nobody else's hosts or reposit
 
 TEST_CASE("the pick file round-trips a pick by the game's codes")
 {
-	PlayerPick pick;
-	pick.team = Team(roster::FighterIdOf("KAZ"), roster::FighterIdOf("NIN"));
-	pick.team.point.costume = 2;
-	pick.team.point.colour = 17;
-	pick.team.partner.colour = 4;
-	pick.stage = roster::StageChoice(roster::StageIdOf("JUR"), 1);
-	const std::string text = PickJson(pick);
+	StoredPicks stored;
+	stored.pick.team = Team(roster::FighterIdOf("KAZ"), roster::FighterIdOf("NIN"));
+	stored.pick.team.point.costume = 2;
+	stored.pick.team.point.colour = 17;
+	stored.pick.team.partner.colour = 4;
+	stored.pick.stage = roster::StageChoice(roster::StageIdOf("JUR"), 1);
+	const std::string text = PickJson(stored);
 	CHECK(text.find("\"KAZ\"") != std::string::npos);
 	CHECK(text.find("\"JUR\"") != std::string::npos);
-	CHECK(PickFromJson(text) == pick);
+	CHECK(PickFromJson(text).pick == stored.pick);
 }
 
 TEST_CASE("the pick file is fitted where it is not a valid team")
 {
-	const PlayerPick fallback = PickFromJson("not json");
+	const PlayerPick fallback = PickFromJson("not json").pick;
 	CHECK(picks::ValidTeam(fallback.team));
 	CHECK(fallback.stage == catalog::VersusStageChoices().front());
-	const PlayerPick twice = PickFromJson(R"({"point":{"fighter":"RYU"},"partner":{"fighter":"RYU"},"stage":{"code":"TRN"}})");
+	const PlayerPick twice = PickFromJson(R"({"point":{"fighter":"RYU"},"partner":{"fighter":"RYU"},"stage":{"code":"TRN"}})").pick;
 	CHECK(picks::ValidTeam(twice.team));
 	CHECK(twice.team.point.id == roster::FighterIdOf("RYU"));
 	CHECK(twice.team.partner.id != twice.team.point.id);
 	CHECK(twice.stage == catalog::VersusStageChoices().front());
-	const PlayerPick unknown = PickFromJson(R"({"point":{"fighter":"XXX","costume":9},"partner":{"fighter":"KEN","colour":-3}})");
+	const PlayerPick unknown = PickFromJson(R"({"point":{"fighter":"XXX","costume":9},"partner":{"fighter":"KEN","colour":-3}})").pick;
 	CHECK(picks::ValidTeam(unknown.team));
 	CHECK(unknown.team.partner.id == roster::FighterIdOf("KEN"));
 	CHECK(unknown.team.partner.colour == 0);
