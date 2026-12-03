@@ -16,6 +16,10 @@
 //                                            (<data dir>\shot-request.txt holds the frame; the run script deletes it)
 //   SFXT_LAB_HITCH_MS=<ms>                   a frame slower than this is logged with its parts (default 12)
 //   SFXT_LAB_SOUND=1                         the sound module's lines (sound:), measure lines included
+//   SFXT_LAB_CRASH=<frame>                   a deliberate access violation before that battle frame: the lab's crash
+//                                            path ends the process with no dialog (a run script's check)
+//   SFXT_LAB_VFX=1                           a line whenever the battle's live Vfx objects grow by 3 or more in a frame
+//                                            (hits, fireballs: where to point SFXT_LAB_SHOTS)
 //
 // Includes: the standard library only (tested on its own).
 
@@ -43,6 +47,8 @@ struct LabOptions {
 	std::vector<std::pair<int, int>> shots;         // battle frame ranges, inclusive
 	double hitchMs = 12.0;
 	bool soundLines = false;
+	bool vfxLines = false;
+	int crashAt = -1;                               // SFXT_LAB_CRASH: a deliberate crash before this frame
 
 	bool Shoots(int frame) const;
 };

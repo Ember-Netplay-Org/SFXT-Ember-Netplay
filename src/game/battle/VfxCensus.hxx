@@ -2,7 +2,7 @@
 
 // A read-only count of the battle's Vfx objects (EMBER_EFFECTS_ROLLBACK.md 1.3; the rollback core's X1 lines, the lab's
 // presentation checks): every Vfx::Impl::Container in the System's maps and the objects on its two live lists (+0x87C and
-// +0x888, MSVC std::list<shared_ptr<Object>>), with how many carry a spawn id (the object's slot 13, what Container slot 7
+// +0x888, MSVC std::list<shared_ptr<Object>>, {head, size}), with how many carry a spawn id (the object's slot 13, what Container slot 7
 // compares with a restored key's high word) above a given high word. Calls the objects' spawn id getter (game code that
 // only reads); writes nothing. Game thread only.
 

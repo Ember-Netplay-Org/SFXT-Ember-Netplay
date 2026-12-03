@@ -1,10 +1,13 @@
 #include "lab/SyncTestLab.hxx"
 
+#include <windows.h>
+
 #include <chrono>
 #include <thread>
 #include <utility>
 #include <variant>
 
+#include "game/battle/VfxCensus.hxx"
 #include "lab/CoverageAudit.hxx"
 #include "lab/StateDump.hxx"
 
@@ -39,6 +42,25 @@ const char* Describe(netplay::SyncTester::Verdict verdict) {
 	return "?";
 }
 
+// A lab process never shows the maintainer an error box: the system's dialogs are off for it, and an access violation in
+// the module that holds the lab (ours: no code of it handles one) ends the process at once, after the sidecar's own
+// vectored handler (registered first, so called first) has logged and flushed the crash line.
+constexpr UINT kLabCrashExit = 0xC0DE0C4A;
+LONG CALLBACK EndOnOwnCrash(EXCEPTION_POINTERS* info) {
+	if (info->ExceptionRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION) return EXCEPTION_CONTINUE_SEARCH;
+	HMODULE faulting = nullptr, ours = nullptr;
+	const DWORD flags = GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT;
+	GetModuleHandleExA(flags, static_cast<LPCSTR>(info->ExceptionRecord->ExceptionAddress), &faulting);
+	GetModuleHandleExA(flags, reinterpret_cast<LPCSTR>(&EndOnOwnCrash), &ours);
+	if (faulting && faulting == ours) TerminateProcess(GetCurrentProcess(), kLabCrashExit);
+	return EXCEPTION_CONTINUE_SEARCH;
+}
+
+void NoErrorDialogs() {
+	SetErrorMode(SetErrorMode(0) | SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
+	AddVectoredExceptionHandler(0, EndOnOwnCrash);
+}
+
 double MsSince(std::chrono::steady_clock::time_point start) {
 	return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 }
@@ -61,6 +83,7 @@ SyncTestLab* SyncTestLab::Install(const LabOptions& options, netplay::LogSink lo
 		return nullptr;
 	}
 	netplay::Logf(log, "lab: %s exe", game::Name(std::get<game::ExeBuild>(build)));
+	NoErrorDialogs();
 	std::unique_ptr<SyncTestLab> lab(new SyncTestLab(options, std::move(log), takeLabBattle, std::move(dataDir), *addresses));
 	if (!lab->Hook(why)) return nullptr;
 	return lab.release();
@@ -169,6 +192,11 @@ void SyncTestLab::Summary() const {
 
 int SyncTestLab::Frame() {
 	if (options_.Shoots(frame_)) WaitForShot();
+	if (frame_ == options_.crashAt) {
+		netplay::Logf(log_, "lab: a deliberate crash before frame %d (SFXT_LAB_CRASH)", frame_);
+		volatile std::uintptr_t nowhere = 0x10;
+		*reinterpret_cast<volatile int*>(nowhere) = 0;
+	}
 	const auto start = std::chrono::steady_clock::now();
 	const std::int32_t clockBefore = View().SpawnClock();
 	const std::array<std::uint16_t, LabBot::kSlots> pads = bot_->Next();
@@ -197,6 +225,11 @@ void SyncTestLab::AfterFrame(std::int32_t clockBefore, double ms) {
 	if (options_.x1) netplay::Logf(log_, "x1: clock %d before %d after %d", frame_ - 1, clockBefore, clockAfter);
 	WatchClock(clockBefore, clockAfter);
 	WatchControl();
+	if (options_.vfxLines) {
+		const int listed = game::CountVfx(View(), 0).listed;
+		if (listed >= vfxListed_ + 3) netplay::Logf(log_, "vfx: frame %d listed %d (+%d)", frame_ - 1, listed, listed - vfxListed_);
+		vfxListed_ = listed;
+	}
 	if (nextDiscovery_ < options_.discoverAt.size() && fightFrames_ >= options_.discoverAt[nextDiscovery_]) {
 		++nextDiscovery_;
 		Discover();

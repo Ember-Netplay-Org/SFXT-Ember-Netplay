@@ -110,4 +110,20 @@ All runs on the laptop, Community exe (`fix12` v1.2), one copy, `~/sf4/bin/sfxt-
   update ends with `if (++c[13] > c[14]) c[13] = 0` (System +0x54 words [13] +0x34, [14] +0x38), and the substep runs
   only while `!c[13] || c[11]`: with c[14] > 0 the battle runs one substep every c[14] + 1 updates. E6 saves only
   [5] and [6] (+0x14..+0x1C). [8]..[11] are rewritten to 1, 1, 0, 0 at the end of every update (no carried state);
-  [12] (draw skip) and [13] are cleared by a round reset. Expected to show as a replay across a slow motion (a KO).
+  [12] (draw skip) and [13] are cleared by a round reset. The setter is DirectorMediator slot 36 (S 0xB5F890:
+  `control[14] = n`; slot 37 reads it); slots 38/39 (S 0xB5F730 / 0xB5F640) set, clear and read flag bits in [15]
+  (+0x3C). So [13], [14] and [15] are battle state in no memento and no extra. Expected to show as a replay across a
+  slow motion (a KO).
+- **Discovery (step 2, X6): d1-ryu, d2-ryu (Ryu/Guile v Ken/Dhalsim), d2-items (Cody/Vega v Pac-Man/Cole), d2-tekken
+  (Kazuya/Heihachi v Mega Man/Raven), at fight frames 60, 900, 1200 and 2400.** 17 ring classes met in every battle
+  (the items' rings never: no item was out at a discovery), 0 unknown rings, 0 unreadable, the same words in every
+  battle and at every frame. No word points into the ring's buffer outside its own entry. Own-buffer words: fighter
+  +0x1BF8..+0x1C10, +0x21C4..+0x21CC; projectile +0xE4..+0xEC, +0x510; Team +0xC; PostEffect and the Vfx container +0x4;
+  AI +0x1A4. Per-record words: every one a heap word each entry owns by its values (std::vector {first, last, end}
+  triples: first == last or a few elements on, end at the capacity): 30 triples in the fighter, 22 in the projectile,
+  the coordinators' +0x4.., Team +0x64, the projectile manager +0x28, PostEffect +0x14, BlackOut +0x10, and the
+  Training director's four std::string buffers. All masked in both scopes (66bb21a8, HashMasks.cxx "THE DISCOVERY
+  RUNS"). Gap noted: the contents of the mementos' own vectors are not hashed.
+- **Finding: stage effects mid-fight.** Every battle on Training Stage (UWZ/0) trips the guard right after FIGHT
+  (frames 889, 947, 956: within the first 70 fight frames): a stage script makes or frees a DecorFx effect inside the
+  rollback window, so the pool snapshot is off for those battles. Open (part D): DecorFx actors are in no memento.

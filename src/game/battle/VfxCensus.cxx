@@ -3,10 +3,11 @@
 namespace sfxt::game {
 namespace {
 
-// Vfx::Impl::Container's two live lists: 12 bytes each ({allocator word, head node, size}); a node is {next, prev,
-// shared_ptr {object, count}}.
+// Vfx::Impl::Container's two live lists: 12 bytes each, {head node, size, ...} (Container slot 14, S 0x87B720, walks
+// them from this + 543 dwords, decrements the size at +4); a node is {next, prev, shared_ptr {object, count}}.
+// (The first version read the head at +4: on Windows the first census walked garbage and crashed, 2026-12-03.)
 constexpr std::size_t kLiveLists[] = {0x87C, 0x888};
-constexpr std::size_t kListHead = 4, kListSize = 8, kNodeNext = 0, kNodePrev = 4, kNodeObject = 8;
+constexpr std::size_t kListHead = 0, kListSize = 4, kNodeNext = 0, kNodePrev = 4, kNodeObject = 8;
 constexpr std::uint32_t kMostListed = 1024; // a container holds at most 128; more is not a list
 constexpr int kSpawnIdSlot = 13;              // Vfx::Impl::Actor slot 13: the spawn id
 

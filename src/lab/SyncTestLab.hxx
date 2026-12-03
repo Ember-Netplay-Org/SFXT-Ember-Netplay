@@ -97,6 +97,7 @@ private:
 	int fightFrames_ = 0;    // of them, frames that read the players' inputs
 	std::size_t nextDiscovery_ = 0;
 	std::uint32_t control_[2] = {};
+	int vfxListed_ = 0;      // SFXT_LAB_VFX: the live Vfx objects after the last frame
 	unsigned battles_ = 0, mismatches_ = 0, hitches_ = 0;
 	bool resultTaken_ = false;
 };
