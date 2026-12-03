@@ -11,12 +11,12 @@ is refused for now, with the runtime's own notice. M3 starts the battle from it.
 | Seam (library header) | Defined in | What SFxT answers |
 |---|---|---|
 | `ember::Product()` (`common/ProductIdentity.hxx`) | `src/ember/SfxtProduct.cxx` | "SFxT Ember", red theme, settings beside the sidecar (`SFxTEmber\`), `roomGame` `sfxt`. No repositories, short-link page, links, Discord or Steam game. English overlay `SfxtLocale.inc` (Ultra reads Partner). |
-| `ember::Catalog()` (`common/GameCatalog.hxx`) | `src/ember/SfxtCatalog.cxx` | 55 fighters. The codec (`SfxtPick`) for `validPick`/`normalizePick`. Every fighter is an Ultra choice (the partner). Versus stages packed `stage * 4 + floor`. Rounds {1,3,5,7} of {30,60,99} s. No editions, no rematch in place, no Random stage. |
+| `ember::Catalog()` (`common/GameCatalog.hxx`) | `src/ember/SfxtCatalog.cxx` | 55 fighters. The codec (`SfxtPick`) for `validPick`/`normalizePick`. Every fighter is an Ultra choice (the partner). Versus stages packed `stage * 4 + floor`; Random (255) resolved by P1's roll to a stage, then a floor. Rounds {1,3,5,7} of {30,60,99} s. No editions, no rematch in place. |
 | `ember::game::Game()` (`sf4e/sf4e__GameAdapter.hxx`) | `src/ember/SfxtGame.cxx` | Every capability off but the shortcut hint. `NoTraining`, `NoReplays`, `NoThemes`, `NoMusic`. `Battle::Enter` returns `Rejected(UnsupportedMatch)`. Input is XInput (`SfxtPads`) plus the keyboard. Preferences use the library's `SettingsWriter`. |
 | `GameState::BuildId` | `SfxtGame.cxx` `ReadBuildId` | `sfxt/<version>/<hash>`, where the hash covers the exe build, the game data fingerprint (`sfxt/GameData`) and the roster fingerprint. |
 | `ember::ShellGame` (`sf4e/sf4e__ShellHost.hxx`) | `src/ember/SfxtShell.cxx`, forwarding the pick to `SfxtPicker` (`src/ember/SfxtSelectionScreen.cxx`) | `FillView` (build, Ready at the main menu; the pick's fields are the picker's), `StepSelection` (Ultra steps the partner, Color the point's colour), `AddPick`, `DrawSelection`. |
 | `ember::GameTick` (`sf4e/sf4e__RuntimeTick.hxx`) | `src/ember/EmberHost.cxx` | Nothing yet. The game updates itself. |
-| Pick labels (`ui/SelectionLabels.hxx`), `SelectionArt` members (`ui/SelectionArt.hxx`) | `src/ember/SfxtSelection.cxx` | Names and numbers. Every game picture is missing, so the shared screens draw their "?" cards. |
+| Pick labels (`ui/SelectionLabels.hxx`), `SelectionArt` members (`ui/SelectionArt.hxx`) | `src/ember/SfxtSelection.cxx` | Names and numbers; the partner by name. A fighter's portrait and figure are their face from the game's select screen, a stage its picture's card, from the picker's store (`overlay::Pictures()`, `SfxtPictures`). |
 | `session::MakeBattleVerifier`, `music::Tracks`, `selection::IsSelectionAssetPath` | `src/ember/SfxtLinkSeams.cxx` | A verifier with nothing to compare, no tracks, no packaged selection files. |
 | `ember::launch::*` (`launcher/LaunchSteps.hxx`) | not linked | FRaccie's `SfxtLauncher` still starts the game. See "What M3 and later must connect". |
 
@@ -37,7 +37,8 @@ is refused for now, with the runtime's own notice. M3 starts the battle from it.
 - `src/ember/SfxtOverlay`: the D3D9 ImGui host. It has one context for the process, the DX9 and Win32 backends, Ember's
   input bridge and `OverlayLifecycle`, `SelectionArt` on the device, and the window procedure.
 - `src/ember/SfxtShell`: presentation, `MenuPads`, the shell's frame and `ShellGame`. It also owns the menu pads.
-- `src/ember/SfxtSelectionScreen`: `SfxtPicker`, the replaceable picker (below).
+- `src/ember/SfxtSelectionScreen`: `SfxtPicker`, the picker (below; `docs/design/EMBER_PICKER.md`), on `SfxtPickPages`
+  (what each page lists and does), `SfxtPickDraw` (its drawing) and `SfxtPictures` (the game's pictures as textures).
 - `src/ember/EmberHost`: the composition root of the shell side, and the runtime's start, tick and exit.
 - `src/ember/SfxtPickStore`: the team and stage, kept in `SFxTEmber\sfxt-pick.json` by fighter and stage codes.
 
@@ -70,9 +71,9 @@ backend and the pictures move to it.
 
 `SfxtPicker` (`src/ember/SfxtSelectionScreen.*`) is SFxT's whole answer to the four pick seams of `ember::ShellGame`:
 `FillView`'s pick fields, `StepSelection`, `AddPick` and `DrawSelection`. `SfxtShell` only forwards to it. It adds
-only what does not belong to the pick: the build id, and Ready only at the main menu. The M2 picker has value rows only.
-Ember's full picker (a board with the game's pictures, as SF4 and SFV Ember have it, for a team of two) replaces these
-two files. The shell does not change.
+only what does not belong to the pick: the build id, and Ready only at the main menu. The picker is Ember's, as SF4 and
+SFV Ember have it, for a team of two (`docs/design/EMBER_PICKER.md`, "As built"); it replaced the M2 picker's value rows
+without a change to the shell.
 
 Pictures, from files (the usual path):
 
@@ -84,16 +85,18 @@ Pictures, from files (the usual path):
   the pointer nor a texture across frames.
 - The game's pictures are `SelectionArt`'s game-defined members, in `src/ember/SfxtSelection.cxx`: `Portrait`,
   `Character`, `Appearance`, `Ultra` (the partner), `Stage`, `RankingEmblem`.
-  - Today every one of them is missing.
-  - A picker defines them to name files under the game root through `SelectionArt::Request`, as SF4's
-    `Sf4SelectionArt.cxx` does. That covers files, including EMZ archive entries.
-  - Decoding runs on the art's worker. `Pump` (once per overlay frame, on the game thread) uploads the result.
+  - SFxT's answer them from the picker's own store (`overlay::Pictures()`, below), not through `Request`: the faces and
+    stage pictures are the picker's, decoded once for both.
+  - The library's own way, SF4's (`Sf4SelectionArt.cxx`): the members name files under the game root through
+    `SelectionArt::Request`, including archive entries; decoding runs on the art's worker, and `Pump` (once per overlay
+    frame, on the game thread) uploads the result.
   - The `SelectionImage` returned is drawn with `ImGui::Image` or `AddImage`. It says `missing` when there is no
     picture, and has no texture while the picture is still loading.
 - Nothing is released by the screen: the art's memory budget evicts textures. When the game makes a new device, the
   overlay ends the old device's `SelectionArt` (`SetMenuArt(nullptr)`, then destroys it) before making the new one's.
 
-Pictures a screen makes itself (pixels it has read from game memory or decoded itself):
+Pictures a screen makes itself (pixels it has read from game memory or decoded itself), as the picker's store
+(`SfxtPictures`, which the overlay keeps as `overlay::Pictures()`) does:
 
 - `overlay::Device()` is the device. Make the textures `D3DPOOL_MANAGED` so a Reset keeps them.
 - Release every one of them when `overlay::DeviceGeneration()` changes.

@@ -442,3 +442,80 @@ board as the game's layout places the faces), `fighter-face.png`, `fighter-seat-
    always floor 1, no row.
 3. **Names on board tiles.** Recommended: none, as SFV's board, so faces stay 64 px at 720p; names in the pane and in
    Describe. Alternative: SF4's name strip, faces about 45 px.
+
+## 7. As built
+
+The picker of sections 2 and 3, on the shell branch, with the shell unchanged (`SfxtShell` forwards to `SfxtPicker`).
+
+| File | Lines | What it is |
+|---|---|---|
+| `src/ember/SfxtPickPages.{hxx,cxx}` | 173 + 393 | What each page lists and does: the board's entries, the slots and the swap rule, the team page's rows, the stage cards, the openings. No ImGui call. |
+| `src/ember/SfxtPickDraw.{hxx,cxx}` | 48 + 337 | The board's tiles, the team pane, the team page's pane, the stage cards. |
+| `src/ember/SfxtSelectionScreen.{hxx,cxx}` | 45 + 199 | `SfxtPicker`: the shell's four pick seams, the menu, the runtime's Random. |
+| `src/ember/SfxtPictures.{hxx,cxx}` | 115 + 198 | The game's pictures as textures (below); `overlay::Pictures()` keeps the one store. |
+| `src/ember/SfxtDds.{hxx,cxx}` | 31 + 152 | DXT1, DXT5 and BGRA decoding of only the part a card shows. |
+
+About 1,690 lines with their headers, against section 3.3's estimate of 900 to 1,100: the picture store and the
+decoder (about 500) stand where `SelectionArt` was to be. The interim picker (value rows on one page) is gone; `SfxtPickStore` gained Random, a Random stage and the look memory,
+`SfxtCatalog` the Random stage, `SfxtSelectLayout` `ReadBoard`. Tests: `tests/ember/SfxtPickerTests.cxx` (the board's
+layout shape under the pad, the slots, the swap rule, Random, the team and stage pages, every roster fighter in both
+slots through the codec, the openings, the pick file), `SfxtPicturesTests.cxx` (the budget, missing pictures, a new
+device, the warming, on game folders the test builds), `SfxtDdsTests.cxx`.
+
+### Departures from sections 2 and 3
+
+- **Pictures do not go through `SelectionArt`.** The library this build uses opens no plain #EMB (L2 has since landed
+  on the library's branch), and `SelectionArt` would decode each 1024x1024 stage picture whole through WIC to keep a
+  quarter of it. `SfxtPictures` reads the entry with `SfxtArchive`, `SfxtDds` decodes only the card's blocks (a stage
+  card is 312x176), and the library's D3D9 uploader makes managed textures; a new device lets them go
+  (`DeviceGeneration`). `SelectionArt`'s game members answer from the same store, so the shared screens (the player
+  card, a seat, Profile's mains) show the same faces. Memory is bounded by the roster: 55 faces of 128x128, 10 stage
+  cards and the random mark, about 5.9 MB.
+- **No decoding when the board opens.** While the shell is shown the store warms every picture the picker shows, two
+  units a frame (a face one, a stage four). Measured on the laptop under Proton at 1600x900 and 1280x720: the game's art
+  (names, folders, both boards) read in 12 to 60 ms on its own thread; 66 pictures ready over 38 frames at the main menu,
+  81 to 93 ms of decoding in all, 5.5 to 6.5 ms in the busiest frame; the board's first opening then decodes nothing.
+  (Decoding on the board's first opening instead, eight faces a frame, took 8 frames with 11.7 ms in the busiest.)
+- **The team pane shows the board's face, not the HUD portrait** (`Seat2P`): one kind of picture, bounded with the faces,
+  and nothing to read as the focus moves over the board. The HUD portraits stay indexed (`ArtIndex`) for L1.
+- **A seat shows the face for Portrait and Character alike**: `Character` cannot know the seat's side, and the face looks
+  ahead. The product's pictures are faces (`PictureShapes{128, 128, portraitIsFace}`), so no frame enlarges one past
+  twice its pixels. The caption is "Ryu & Ken · Costume 1" (`room.seat_look` reordered); the brief one names the
+  partner whole too.
+- **The pane is always shown**, `min(380·s, 0.4·body)`: it holds the slots and Team and stage, which a narrow window
+  would otherwise lose.
+- **Stage cards are as large as fit** (`FitGallery`: 4 across at both sizes, about 200 px wide at 1280x720), in the game's
+  stage-select order read across, rather than in its 3-across grid.
+- **Marking a slot focuses its fighter.** Saving the point marks the partner, on the partner's card, so keeping the
+  partner is one press; the team page's Point and Partner rows return to the board with that slot marked.
+- **A Random point is no fighter on the board**: the last roll stands for no card, so it is no taken tile, and the
+  partner may be that fighter. The point slot reads Random over the roll.
+- **Random stage.** The catalog's `randomStage` is the library's 255; P1's Ready resolves it by the roll to a Versus
+  stage, each as likely, then a floor (`SfxtCatalog` `ResolveStage`). Stored as `"stage": "random"`.
+- **Gems sit under a Match heading with the stage and floor** on the team page; colours are numbered "Color N" (the
+  shared catalog's word), without chips (2.6 needs the game's swatches from the shell).
+- **Missing art.** A board tile names its fighter; elsewhere (a slot, a stage card, the pane) the ground alone, since the
+  name is already beside it. An unreadable layout gives the roster eight across with Random last. `SFXT_ART_ROOT` points
+  the store at another folder for this check.
+
+### The focus jump in a room
+
+Cause: the library's `ApplicationShell::DrawScreen` (`src/ui/ApplicationShell.cxx`, the `forwarded.kind ==
+MenuAction::Close` branch) returns from the selection screen and, for any player seated in a room, puts the focus on
+Ready (`nav.Prefer("ready")`). That suits a picker opened for the fighter; one opened from the table page for one change
+(Stage, the partner, the costume) closes back onto Ready instead of the row the player came from. Out of a room nothing
+moves the focus, which is why it "works" there. Seen with this picker too: P1 chooses a stage from Table options, the
+picker closes, the focus is on Ready up. The SFxT side cannot keep the row: Close is the only way an embedded screen
+hands control back. The library change: keep the opening (`selectionOpenOn_`) for the selection's lifetime instead of
+resetting it after `SetEmbeddedReturn`, and prefer Ready only when it was opened for the fighter (`Board`, `Roster`,
+`LookUltra`); otherwise `nav.Return()` alone, which keeps the table page's own focus.
+
+### What the requests would change
+
+- **L1, two faces per seat**: the partner's face over the point's corner; `SfxtPictures` would answer a second face per
+  seat (the faces are already decoded), and the HUD portraits could face each seat's way.
+- **L2, plain #EMB** (landed on the library branch): with it and WIC's DDS decoding under Proton, `SfxtPictures` could
+  become `SelectionArt` requests, if the stage cards' memory (a whole picture each) is acceptable there.
+- **L3, Random for more than the fighter**: the partner's Random card would become choosable, and `NoteRandom` would
+  hand the runtime both rolls; the board's rule stays.
+- **L5, shared picker parts**: `FitBoard` and the slot drawing take no SFxT type and could move as they are.
