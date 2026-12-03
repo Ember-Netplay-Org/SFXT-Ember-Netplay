@@ -3,5 +3,5 @@
 # on game folders the tests build themselves. No game bytes are in the repository; SfxtArtProbe runs the same code on
 # a real game folder (tools/art/dump_art.py).
 sfxt_add_unit_test(NAME SfxtPickerArt LABELS unit
-    SOURCES SfxtArchiveTests.cxx SfxtArtIndexTests.cxx SfxtSelectLayoutTests.cxx doctest_main.cxx
+    SOURCES SfxtArchiveTests.cxx SfxtArtIndexTests.cxx SfxtDdsTests.cxx SfxtSelectLayoutTests.cxx doctest_main.cxx
     LIBS sfxt_picker_art doctest::doctest STD 20 TIMEOUT 60)

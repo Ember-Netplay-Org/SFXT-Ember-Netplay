@@ -3,10 +3,12 @@
 # game's select grids, read from the player's game folder at run time and never shipped. Pure code: the standard
 # library, zlib and two header-only readers of the Ember library (common/BoundedRead.hxx, common/Inflate.hxx) through
 # sfxt_ember_headers, which links nothing. No library ui header, no ember_neutral and no roster (the caller passes the
-# codes), so its tests build in seconds. The SFxT adapter links it when the picker's UI lands.
+# codes), so its tests build in seconds. The shell's library (sfxt_ember) links it for the picker's pictures; SfxtDds
+# decodes the game's DDS pictures for them.
 add_library(sfxt_picker_art STATIC
     "${SFXT_ROOT}/src/ember/SfxtArchive.cxx"
     "${SFXT_ROOT}/src/ember/SfxtArtFiles.cxx"
+    "${SFXT_ROOT}/src/ember/SfxtDds.cxx"
     "${SFXT_ROOT}/src/ember/SfxtPortraits.cxx"
     "${SFXT_ROOT}/src/ember/SfxtSelectLayout.cxx")
 target_include_directories(sfxt_picker_art PUBLIC "${SFXT_ROOT}/src")

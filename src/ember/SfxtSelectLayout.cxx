@@ -1,5 +1,8 @@
 #include "ember/SfxtSelectLayout.hxx"
 
+#include "ember/SfxtArchive.hxx"
+#include "ember/SfxtArtFiles.hxx"
+
 #include <algorithm>
 
 namespace sfxte::art {
@@ -106,6 +109,25 @@ Board PlaceOnBoard(const SelectLayout& layout, int count, const std::function<in
 	}
 	board.rows += (added + board.columns - 1) / board.columns;
 	return board;
+}
+
+ReadBoardResult ReadBoard(const std::filesystem::path& gameRoot, std::string_view layoutFile, const std::vector<std::string>& codes,
+	std::string_view randomToken)
+{
+	const auto idOf = [&codes](std::string_view token) {
+		const auto found = std::find(codes.begin(), codes.end(), token);
+		return found == codes.end() ? -1 : static_cast<int>(found - codes.begin());
+	};
+	const int count = static_cast<int>(codes.size());
+	const auto fallback = [&](const char* why) {
+		return ReadBoardResult{PlaceOnBoard({}, count, idOf, randomToken), std::string(layoutFile) + ": " + why};
+	};
+	const std::optional<GameFile> file = Locate(gameRoot, layoutFile);
+	Result<Bytes> text = file ? ReadGameFile(file->path) : Result<Bytes>(ArchiveError::Missing);
+	if (const auto* error = std::get_if<ArchiveError>(&text)) return fallback(Describe(*error));
+	const auto layout = ParseSelectLayout(std::get<Bytes>(text));
+	if (const auto* error = std::get_if<LayoutError>(&layout)) return fallback(Describe(*error));
+	return {PlaceOnBoard(std::get<SelectLayout>(layout), count, idOf, randomToken), std::nullopt};
 }
 
 } // namespace sfxte::art

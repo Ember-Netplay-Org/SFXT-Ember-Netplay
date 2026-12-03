@@ -12,7 +12,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -65,6 +67,15 @@ struct Board {
 	std::vector<std::string> skipped;
 };
 Board PlaceOnBoard(const SelectLayout& layout, int count, const std::function<int(std::string_view token)>& idOf,
+	std::string_view randomToken);
+
+// The board the game's layout file `layoutFile` (relative to a layer, SfxtArtFiles) places for `codes`, the game's codes
+// in id order. A file that is missing or does not parse gives the board of no layout, and the problem says why.
+struct ReadBoardResult {
+	Board board;
+	std::optional<std::string> problem;
+};
+ReadBoardResult ReadBoard(const std::filesystem::path& gameRoot, std::string_view layoutFile, const std::vector<std::string>& codes,
 	std::string_view randomToken);
 
 } // namespace sfxte::art
