@@ -995,6 +995,25 @@ public:
 };
 ```
 
+**As built (C1, `BattleSound`).** Where the code departs from the signatures above, and why:
+
+- `InstallInto(hooks, a, extras, image = MainImage())` takes a `SoundExtraAddresses` (`game/battle/SoundExtraAddresses.hxx`)
+  because `BattleAddresses.inc` has no rows yet for the stub callbacks (binder invoke, voice chain, voice and effect
+  callbacks), the voice chain's calls (voice event, owner, partner, shared release), the CRI start-time offset and the
+  voice human-test patch: OnlineBuild's columns, Community only, 0 for Steam. When the .inc takes them the parameter and
+  the file go. The Steam voice component getter is absent, so on Steam `Voices()` is `VoiceSim::Absent`: the cue sheets
+  are not read (no stub ends), no voice chain runs and the human test is not patched, as the sidecar's Steam build was.
+  The SetCallback, SetPosition and StopCategories hooks are installed only where the callback columns are present.
+- `BeginFrame(FrameInfo{frame, fight})` takes the frame a stub records (the GGPO frame once the battle fights, the netplay
+  frame count before the first FIGHT). `Sync(confirmedFrame = kAllConfirmed)` takes the frame whose inputs every player has
+  when sounds are held; the caller passes `kAllConfirmed` (the hold itself was a dropped trial, R50).
+  `SetReplaying(bool)` tells it the frame driver replays (a Play outside a scope then plays nothing). `Restore(slot,
+  frame)` also runs the announcer dedupe's `SoundsRestored(frame)`. `SetLog(sink, detail)` replaces `SFXT_SOUND_LOG`
+  and `AuditOffline()` is the offline baseline's per-frame call (log only). The hitch timer around `Sync` is the
+  caller's.
+- Dropped: the `SFXT_SOUND_START_MS` test switch. A voice-chain thunk takes the game function's address as a stack
+  argument instead of reading a global.
+
 The effects module (`ember/effects`) is used through its own interface (EMBER_EFFECTS_ROLLBACK.md 6.1):
 `std::optional<EffectState> EffectState::Open(const EffectBuild&)`, `void Save(DWORD frame)`,
 `RestoreResult Restore(DWORD frame)`, plus `VfxReclaim` and `PresentationActors`. `GameBattle` owns the
