@@ -1,5 +1,7 @@
 # SFxT Ember Online: native online flow, Ember transport, rollback
 
+**Superseded for the Ember port (2026-12-03):** matches are offline Versus battles started from room data, with GGPO on the pads ([EMBER_PORT_STATUS.md](EMBER_PORT_STATUS.md)); this design stays as the record of the native online flow.
+
 Status: built and shipping (status updated 2026-11-15; written as the plan of 2026-11-08).
 Milestones 1-4 below are in the Beta releases (1.0.0-beta.1 through beta.11): rollback matches
 with 2, 3 and 4 players, 2v2, spectators, and SF4 Ember's Online Play shell in SFxT red
