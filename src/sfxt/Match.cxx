@@ -604,12 +604,12 @@ void* __fastcall SceneMgrDtorHook(void* self, void* /*edx*/, unsigned flags) {
 using BattleEventFn = void(__thiscall*)(void* self, void* a2);
 BattleEventFn g_battleEvent;
 
-bool g_matchOver; // the forced match's result screen was logged (once per match)
+bool g_resultLogged; // this forced battle's result screen was logged (once per battle: TakeForcedBattle)
 
 void __fastcall BattleEventHook(void* self, void* /*edx*/, void* a2) {
 	auto* menu = *reinterpret_cast<BYTE**>(static_cast<BYTE*>(self) + 0xA0);
-	if (menu && !g_matchOver && g_forcing) {
-		g_matchOver = true;
+	if (menu && !g_resultLogged && g_forcing) {
+		g_resultLogged = true;
 		Log("match: result screen");
 	}
 	g_battleEvent(self, a2);
@@ -743,12 +743,12 @@ void HoldMenuPads(bool hold) {
 bool TakeForcedBattle() {
 	const bool forced = g_forcedStarted;
 	g_forcedStarted = false;
+	if (forced) g_resultLogged = false;
 	return forced;
 }
 
 void MatchBattleStarted() {
 	if (g_driving) Log("match: battle started, select screens done");
-	g_matchOver = false;
 	g_driving = false;
 }
 
