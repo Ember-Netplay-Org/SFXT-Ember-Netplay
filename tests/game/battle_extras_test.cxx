@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdio>
 #include <cstdlib>
 #include <memory>
 #include <new>
@@ -357,6 +358,57 @@ void NoVoiceComponentIsNoRegion() {
 	CHECK_EQ(extras.Saved(0).size(), std::size_t(1 + 1 + 1 + 4 + 2 + 2 * 3 + 2 + 1));
 }
 
+// A component the way MSVC lays out RTTI: the vftable's word -1 is the complete object locator, its +0xC the type
+// descriptor, whose +0x8 is the mangled name.
+struct FakeRttiComponent {
+	struct Descriptor {
+		std::uint32_t vftable = 0, spare = 0;
+		char name[80] = {};
+	} descriptor;
+	std::uint32_t locator[5] = {};
+	std::uint32_t vftable[2] = {}; // [0] the locator, [1] the first slot
+	FakeObject<0x100> object;
+	explicit FakeRttiComponent(const char* mangled) {
+		std::snprintf(descriptor.name, sizeof descriptor.name, "%s", mangled);
+		locator[3] = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(&descriptor));
+		vftable[0] = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(locator));
+		object.Set<std::uint32_t>(0, static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(&vftable[1])));
+	}
+};
+
+// E13: a fighter's UniqueControlComponent keeps the handle of the looping sound it plays at +0x6C (ALS a second at +0x70),
+// and its SoundControlComponent its voice slots' sounds at +0xA4..+0xE0, which no memento records; any other component is
+// left alone.
+void LoopingSoundHandlesComeBack() {
+	auto b = std::make_unique<Battle>();
+	FakeRttiComponent unique(".?AVUniqueControlComponent@ALS@Detail@Chara@Battle@SFTK@XG@@");
+	FakeRttiComponent other(".?AVCommandComponent@Detail@Chara@Battle@SFTK@XG@@");
+	FakeRttiComponent slots(".?AVSoundControlComponent@Detail@Chara@Battle@SFTK@XG@@");
+	std::array<std::uint32_t, 6> components = {static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(other.object.Ptr())), 0,
+	                                           static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(unique.object.Ptr())), 0,
+	                                           static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(slots.object.Ptr())), 0};
+	b->fighter[0].Set<std::uint32_t>(0x38, static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(components.data())));
+	b->fighter[0].Set<std::uint32_t>(0x3C, static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(components.data() + 6)));
+	BattleExtras extras(b->engine);
+	BattleSystem s = b->View();
+	CHECK(extras.Bind(s, 1) == ExtrasBind::Bound);
+	unique.object.Set<std::uint32_t>(0x6C, 0x0019FF06); // playing at the save
+	other.object.Set<std::uint32_t>(0x6C, 5);
+	slots.object.Set<std::uint32_t>(0xA4, 0x0093FF05); // voice slot 1's sound
+	CHECK(extras.Save(0, s) == ExtrasSave::Saved);
+	slots.object.Set<std::uint32_t>(0xA4, 0x0094FF05); // stopped for a newer one after the frame
+	unique.object.Set<std::uint32_t>(0x6C, 0);          // stopped and cleared after the frame
+	unique.object.Set<std::uint32_t>(0x70, 0x0020FF05); // the ALS loop started after it
+	other.object.Set<std::uint32_t>(0x6C, 6);
+	CHECK(extras.Restore(0, s).saved);
+	CHECK_EQ(unique.object.Get<std::uint32_t>(0x6C), 0x0019FF06u);
+	CHECK_EQ(unique.object.Get<std::uint32_t>(0x70), 0u);
+	CHECK_EQ(other.object.Get<std::uint32_t>(0x6C), 6u);
+	CHECK_EQ(slots.object.Get<std::uint32_t>(0xA4), 0x0093FF05u);
+	const auto saved = extras.Saved(0);
+	CHECK_EQ(std::count_if(saved.begin(), saved.end(), [](const ExtraRegion& r) { return r.part == ExtraPart::SoundHolder; }), 3);
+}
+
 } // namespace
 
 int main() {
@@ -369,5 +421,6 @@ int main() {
 	TooManyRegionsFailTheSave();
 	BindRefusesWhatItCannotSave();
 	NoVoiceComponentIsNoRegion();
+	LoopingSoundHandlesComeBack();
 	return 0;
 }

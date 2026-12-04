@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cstdio>
 
 #include "BattleSoundAudit.hxx"
 #include "BattleSoundGame.hxx"
@@ -152,6 +153,14 @@ std::uint32_t BattleSound::OnPlay(const net::SoundArgs& args) {
 	const net::SoundStubs::Played played = stubs_.Play(args, capacity, frame_.frame, replaying_);
 	LogPlay(replaying_ ? "stub-resim" : "stub", args, played.handle);
 	return played.handle;
+}
+
+void BattleSound::NoteCaller(const char* call, const CallerPath& path) const {
+	char text[16 * 10] = "";
+	int n = 0;
+	for (std::size_t i = 0; i < path.count && n < static_cast<int>(sizeof text) - 10; ++i)
+		n += std::snprintf(text + n, sizeof text - static_cast<std::size_t>(n), " C+%06X", static_cast<unsigned>(path.va[i]));
+	log_.Detail("sound: %s from%s", call, text);
 }
 
 bool BattleSound::OnStop(void* actor, std::uint32_t handle) {
