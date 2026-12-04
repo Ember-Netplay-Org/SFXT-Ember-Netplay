@@ -36,8 +36,7 @@ wchar_t s_folder[MAX_PATH];
 wchar_t s_recordPath[MAX_PATH];
 wchar_t s_dumpPath[sf4e::crash::DumpPathSize];
 char s_module[MAX_PATH];
-char s_detail[200];
-char s_caller[160];
+char s_detail[96];
 char s_header[512];
 char s_text[512];
 std::atomic<DWORD> s_recorder{0}; // the thread recording the process's one crash
@@ -190,15 +189,10 @@ LONG CALLBACK OnVectoredException(EXCEPTION_POINTERS* pointers) {
 	return EXCEPTION_CONTINUE_SEARCH;
 }
 
-// The CRT calls a purecall handler from _purecall with no frame of its own: the return address past ours is the code
-// that called a pure virtual, mostly on an object already destroyed.
+// A pure virtual call (mostly on an object already destroyed): the record's callers name the call site (the CRT's
+// _purecall frame differs between runtimes, so no single stack word is the caller).
 void __cdecl OnPureCall() {
-	// The caller first, before anything else touches the stack; the name into a static buffer (no locals: the
-	// frame stays the CRT's expectation).
-	const std::uintptr_t caller = static_cast<std::uintptr_t*>(_AddressOfReturnAddress())[1];
-	stack::Name(caller, s_caller, sizeof s_caller);
-	std::snprintf(s_detail, sizeof s_detail, "pure virtual call from %s", s_caller);
-	Record("purecall", nullptr, s_detail);
+	Record("purecall", nullptr, "pure virtual call");
 }
 
 void OnTerminate() {

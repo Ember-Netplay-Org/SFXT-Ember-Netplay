@@ -43,12 +43,21 @@ namespace {
 
 namespace facade = sf4e::NetplayFacade;
 
-enum class HostState { WaitingForMenu, WaitingForGameData, Running, Refused, Stopped };
+enum class HostState { WaitingForMenu, WaitingForGameData, StartingHelper, Running, Refused, Stopped };
 
 std::atomic<HostState> s_state{HostState::WaitingForMenu};
 SidecarLayer s_layer;
-// Kept for the process's life: its job ends the helper with the game.
+// Kept for the process's life: its job ends the helper with the game. Made on a thread of its own (BeginHelperStart):
+// CreateProcess of sf4-net.exe can stall for seconds on Windows (the shim engine, an antivirus scan) and once never
+// returned (the costume lane's native-Windows start, 2026-12-04, logged as "stuck ... in the frame limiter": this call,
+// inside the overlay's present, which runs inside the game's frame end), so the game thread never waits on it.
 sf4e::platform::HelperProcess* s_helper;
+struct HelperStart {
+	std::atomic<bool> done{false};
+	bool started = false; // read after `done`
+	ULONGLONG askedMs = 0;
+} s_helperStart;
+constexpr ULONGLONG kHelperSlowMs = 5000;
 // How long the exit waits for the room to hear this copy leave.
 constexpr ULONGLONG kLeaveWaitMs = 2000;
 // The thread that presents the game's frames (the game thread: the sidecar turns the render thread off), the one Ember's
@@ -95,36 +104,36 @@ std::string PlayerName()
 	return name != saved.end() && name->is_string() ? name->get<std::string>() : std::string();
 }
 
-void StartHelper()
+std::wstring HelperExe()
 {
-	s_helper = new sf4e::platform::HelperProcess();
-	const std::wstring exe = sfxt::game::SidecarFolder() + L"\\sf4-net.exe";
-	if (s_helper->Start(exe, GetCurrentProcessId())) {
-		facade::ConfigureHelper(s_helper->Bootstrap(), 0);
-		sfxt::Log("ember: started sf4-net.exe (pid %lu)", s_helper->Bootstrap().helperPid);
-	} else {
-		// The runtime starts anyway and shows the helper as unavailable.
-		sfxt::Log("ember: could not start %ls (error %lu)", exe.c_str(), s_helper->LastError());
-		facade::ConfigureHelper({}, s_helper->LastError());
-	}
+	return sfxt::game::SidecarFolder() + L"\\sf4-net.exe";
 }
 
-// The first main-menu frames: the build id (which waits for the game data's fingerprint), then the helper and the
-// runtime.
-void TryStart()
+// The helper's process, made on a thread of its own; the game thread reads the result once `done` is set.
+void BeginHelperStart()
 {
-	if (!ReadBuildId()) {
-		if (s_state != HostState::WaitingForGameData) sfxt::Log("ember: waiting for the game data's fingerprint");
-		s_state = HostState::WaitingForGameData;
-		return;
+	s_helper = new sf4e::platform::HelperProcess();
+	s_helperStart.askedMs = GetTickCount64();
+	const HANDLE thread = CreateThread(nullptr, 0, [](void*) -> DWORD {
+		s_helperStart.started = s_helper->Start(HelperExe(), GetCurrentProcessId());
+		s_helperStart.done = true;
+		return 0;
+	}, nullptr, 0, nullptr);
+	if (thread) CloseHandle(thread);
+	else s_helperStart.done = true; // no thread: the runtime starts without its helper (started stays false)
+}
+
+// The helper's result handed to the runtime (game thread, once `done`), then the runtime starts.
+void StartRuntime()
+{
+	if (s_helperStart.started) {
+		facade::ConfigureHelper(s_helper->Bootstrap(), 0);
+		sfxt::Log("ember: started sf4-net.exe (pid %lu) in %llu ms", s_helper->Bootstrap().helperPid, GetTickCount64() - s_helperStart.askedMs);
+	} else {
+		// The runtime starts anyway and shows the helper as unavailable.
+		sfxt::Log("ember: could not start %ls (error %lu)", HelperExe().c_str(), s_helper->LastError());
+		facade::ConfigureHelper({}, s_helper->LastError());
 	}
-	if (!ember::Usable(ember::Catalog())) {
-		s_state = HostState::Refused;
-		sfxt::Log("ember: the runtime does not start: the catalog is not usable");
-		return;
-	}
-	RouteRuntimeLog();
-	StartHelper();
 	sf4e::NetplayConfig config;
 	const std::string name = PlayerName();
 	strncpy_s(config.displayName, name.c_str(), _TRUNCATE);
@@ -139,6 +148,36 @@ void TryStart()
 	sfxt::Log("ember: the runtime runs as \"%s\"", name.empty() ? "Player" : name.c_str());
 }
 
+// The helper's process is being made: the runtime starts once it is (the game goes on meanwhile).
+void AwaitHelper()
+{
+	if (s_helperStart.done) return StartRuntime();
+	static bool slowSaid = false;
+	if (!slowSaid && GetTickCount64() - s_helperStart.askedMs > kHelperSlowMs) {
+		slowSaid = true;
+		sfxt::Log("ember: sf4-net.exe has not started after %llu ms; the game goes on meanwhile", kHelperSlowMs);
+	}
+}
+
+// The first main-menu frames: the build id (which waits for the game data's fingerprint), then the helper's process (on a
+// thread of its own) and, once it is up, the runtime.
+void TryStart()
+{
+	if (!ReadBuildId()) {
+		if (s_state != HostState::WaitingForGameData) sfxt::Log("ember: waiting for the game data's fingerprint");
+		s_state = HostState::WaitingForGameData;
+		return;
+	}
+	if (!ember::Usable(ember::Catalog())) {
+		s_state = HostState::Refused;
+		sfxt::Log("ember: the runtime does not start: the catalog is not usable");
+		return;
+	}
+	RouteRuntimeLog();
+	BeginHelperStart();
+	s_state = HostState::StartingHelper;
+}
+
 void Frame(IDirect3DDevice9* device)
 {
 	s_gameThread = GetCurrentThreadId();
@@ -147,6 +186,7 @@ void Frame(IDirect3DDevice9* device)
 	if (s_layer.framePump) s_layer.framePump();
 	const HostState state = s_state;
 	if ((state == HostState::WaitingForMenu || state == HostState::WaitingForGameData) && sfxt::game::MainMenuInFront()) TryStart();
+	else if (state == HostState::StartingHelper) AwaitHelper();
 	if (s_state == HostState::Running) {
 		const sfxt::game::InPart ticking(sfxt::game::FramePart::EmberTick);
 		ember::Tick(s_tick);
