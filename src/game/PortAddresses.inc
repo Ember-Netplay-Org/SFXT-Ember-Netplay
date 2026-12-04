@@ -77,8 +77,9 @@ CODE(colours, offerRef, 0, 0x622DA8, "?? ?? ?? ??")
 CODE(colours, titleRef, 0, 0x622DB4, "?? ?? ?? ??")
 
 // The main menu's LIVE Battle item (MainMenuItems.hxx; ADDRESSES.md top.jt2 and top.case2, ONLINE_FLOW.md): the top window's
-// item jump table (in the code section, after its switch), the selection handler's exit (the builds' frames differ: only
-// its first byte is shared) and the window's busy flag.
+// item jump table (in the code section, after its switch), the game's case for the item (the table's entry 2 holds it),
+// the selection handler's exit (the builds' frames differ: only its first byte is shared) and the window's busy flag.
 CODE(liveBattle, cases, 0xB38758, 0xB33C0C, "?? ?? ?? ??")
+CODE(liveBattle, nativeCase, 0xB383F9, 0xB339AB, "8B 83 98 01 00 00 8B 48 0C 8B 50 10 6A FF 6A FF")
 CODE(liveBattle, exit, 0xB38731, 0xB33BEC, "8B")
 OFFSET(liveBattle, busyOffset, 0x1F0, 0x1DC)

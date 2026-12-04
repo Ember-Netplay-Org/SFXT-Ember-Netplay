@@ -16,7 +16,7 @@ struct PortAddresses {
 	struct Instance { Code multiInstanceCmp, saveXuidPush, spectatorRoundJump; } instance;
 	struct FastBoot { Code titlePressWait, countdown, dialogOpen, padDevices, padAssign; } fastBoot;
 	struct Colours { Code palette, tableBound, itemRef, idRef, offerRef, titleRef; Global table; } colours;
-	struct LiveBattle { Code cases, exit; std::uint32_t busyOffset = 0; } liveBattle;
+	struct LiveBattle { Code cases, nativeCase, exit; std::uint32_t busyOffset = 0; } liveBattle;
 };
 
 const PortAddresses& PortAddressesFor(ExeBuild build);

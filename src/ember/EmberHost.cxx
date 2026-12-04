@@ -267,8 +267,7 @@ void InstallEmber(sfxt::game::HookSet& hooks, const SidecarLayer& layer, bool ho
 	// The game's LIVE Battle item leads into its own online menus, which Ember's offline xlive leaves searching forever:
 	// Ember takes it (game/MainMenuItems).
 	const auto* exe = std::get_if<sfxt::game::ExeBuild>(&sfxt::game::RunningExe());
-	const bool routed = exe && sfxt::game::RouteLiveBattleItem(sfxt::game::PortAddressesFor(*exe).liveBattle, &TakeMainMenuItem);
-	sfxt::Log("ember: the main menu's LIVE Battle item %s", routed ? "opens Online play" : "could not be taken: it stays the game's");
+	if (exe) sfxt::game::RouteLiveBattleItem(hooks, sfxt::game::PortAddressesFor(*exe).liveBattle, &TakeMainMenuItem);
 	// The game's Quit leaves the room through ExitProcess's detour.
 	s_exitProcess = reinterpret_cast<ExitProcessFn>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "ExitProcess"));
 	hooks.AttachSystem(reinterpret_cast<void**>(&s_exitProcess), reinterpret_cast<void*>(&ExitProcessDetour), "ExitProcess");

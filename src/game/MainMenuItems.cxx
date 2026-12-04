@@ -1,14 +1,13 @@
 // The main menu's LIVE Battle item (MainMenuItems.hxx).
 #include "MainMenuItems.hxx"
 
-#include "CodeWrite.hxx"
 
 namespace sfxt::game {
 
 namespace {
 
 MenuItemOwner s_owner;
-std::uintptr_t s_native; // the game's case: an absolute address in this image, relocated by the loader
+std::uintptr_t s_native; // the game's case (the slot's entry before the hook): an absolute address in this image
 std::uintptr_t s_exit;
 std::uint32_t s_busy;
 
@@ -38,18 +37,14 @@ __declspec(naked) void LiveBattleCase()
 
 } // namespace
 
-bool RouteLiveBattleItem(const PortAddresses::LiveBattle& table, MenuItemOwner owner, const void* image)
+void RouteLiveBattleItem(HookSet& hooks, const PortAddresses::LiveBattle& table, MenuItemOwner owner, const void* image)
 {
-	if (s_owner || !owner) return false;
-	auto* entry = reinterpret_cast<std::uintptr_t*>(Resolve(table.cases.va, image)) + kLiveBattleItem;
-	const std::uintptr_t native = *entry, ours = reinterpret_cast<std::uintptr_t>(&LiveBattleCase);
-	s_native = native;
+	s_owner = owner;
 	s_exit = reinterpret_cast<std::uintptr_t>(Resolve(table.exit.va, image));
 	s_busy = table.busyOffset;
-	s_owner = owner; // before the entry: the game thread may choose the item as soon as it is written
-	if (WriteCode(entry, &ours, sizeof ours)) return true;
-	s_owner = nullptr;
-	return false;
+	auto** entry = reinterpret_cast<void**>(Resolve(table.cases.va, image)) + kLiveBattleItem;
+	hooks.AttachSlot(entry, reinterpret_cast<void*>(&LiveBattleCase), reinterpret_cast<void**>(&s_native), "liveBattle.cases",
+		Resolve(table.nativeCase.va, image));
 }
 
 } // namespace sfxt::game
