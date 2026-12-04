@@ -12,32 +12,30 @@ probe's rollback lines (SFXT_PRESENT_PROBE=1). For each event of copy A in battl
 more than 3 grey levels, the largest mean difference and where. Standard library only.
 """
 import argparse
+import os
 import re
 import sys
 
-EVENT = re.compile(r"^coverage: frame (-?\d+): (.+)$")
-ROLLBACK = re.compile(r"^rollback: present \d+: shown (-?\d+) -> loaded (-?\d+), replayed \d+ to (-?\d+)")
-BATTLE_END = re.compile(r"^coverage: battle \d+: ")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sfxtlog  # noqa: E402
+
 DEFAULT_KEYS = r"FloorChange|RoundResult|DoubleKO|Draw|MatchResult|Finish|TimeOver|Assault|Pandora|Change|Super|Cross|Gem"
 
 
 def read(path, battle):
     events, rollbacks, n = [], [], 1
-    with open(path, encoding="utf-8", errors="replace") as f:
-        for line in f:
-            line = line.rstrip("\r\n")
-            if BATTLE_END.match(line) and "match tallies" not in line:
+    for line in sfxtlog.read(path, sfxtlog.CoverageBattle, sfxtlog.CoverageEvent, sfxtlog.Rollback):
+        r = line.record
+        if isinstance(r, sfxtlog.CoverageBattle):
+            if r.summary:
                 n += 1
-                continue
-            if n != battle:
-                continue
-            m = EVENT.match(line)
-            if m:
-                events.append((int(m.group(1)), m.group(2)))
-                continue
-            m = ROLLBACK.match(line)
-            if m:
-                rollbacks.append((int(m.group(2)), int(m.group(3))))
+            continue
+        if n != battle:
+            continue
+        if isinstance(r, sfxtlog.CoverageEvent):
+            events.append((r.frame, r.key))
+        elif r.replayed_to is not None:
+            rollbacks.append((r.loaded, r.replayed_to))
     return events, rollbacks
 
 

@@ -19,12 +19,15 @@ Exit: 0 every compared frame agrees (Peers, stream, clock, ignored; Local too wi
 """
 import argparse
 import dataclasses
+import os
 import pathlib
 import re
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sfxtlog  # noqa: E402
+
 RECORD = re.compile(r"^frames-(\d+)\.txt$")
-DUMP_LINE = re.compile(r"^(.+?) #(\d+) \+0x([0-9A-Fa-f]+) ([0-9a-f]*)$")  # part names may hold spaces
 SIM_FIELDS = ("ignored", "stream", "clock")
 
 
@@ -73,7 +76,7 @@ def parse_record(path):
                 elif kind == "e":
                     target = frames[frame].entries
                     if fields[2] not in target:
-                        target[fields[2]] = [_entry(token) for token in fields[3:]]
+                        target[fields[2]] = [parse_entry(token) for token in fields[3:]]
                 else:
                     raise ValueError(f"unknown line kind {kind!r}")
             except (IndexError, KeyError, ValueError) as e:
@@ -81,7 +84,7 @@ def parse_record(path):
     return frames
 
 
-def _entry(token):
+def parse_entry(token):
     """(part, ordinal, hash) of `part#ordinal[@owner+offset]=hash`."""
     name, value = token.rsplit("=", 1)
     part, ordinal = name.rsplit("#", 1)
@@ -205,16 +208,10 @@ def report(d, out, parts_shown):
 def parse_dump(path):
     """{(part, ordinal): {offset: byte}} of one state dump."""
     parts = {}
-    with open(path, encoding="utf-8", errors="replace") as f:
-        for raw in f:
-            m = DUMP_LINE.match(raw.rstrip("\r\n"))
-            if not m:
-                continue
-            bytes_ = bytes.fromhex(m.group(4))
-            target = parts.setdefault((m.group(1), int(m.group(2))), {})
-            base = int(m.group(3), 16)
-            for i, value in enumerate(bytes_):
-                target[base + i] = value
+    for line in sfxtlog.read_dump(path):
+        target = parts.setdefault((line.part, line.ordinal), {})
+        for i, value in enumerate(line.data):
+            target[line.offset + i] = value
     return parts
 
 

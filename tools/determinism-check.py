@@ -30,7 +30,6 @@ import argparse
 import datetime
 import os
 import pathlib
-import re
 import shlex
 import subprocess
 import sys
@@ -38,6 +37,9 @@ import threading
 import time
 
 HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import sfxtlog  # noqa: E402
+
 SETS = {
     "projectiles": ("RYU,GUL,KEN,DSM", "ELV/0"),
     "items": ("CDY,VEG,PCM,CMG", "ELV/0"),
@@ -105,6 +107,9 @@ LAPTOP_HOST = os.environ.get("DET_LAPTOP_HOST", "laptop")
 LAPTOP_RUN = os.environ.get("DET_LAPTOP_RUN", "~/sf4/bin/sfxt-det-run.sh")
 LAPTOP_RUNS = os.environ.get("DET_LAPTOP_RUNS", "sf4/scratch/sfxt/det/runs")
 STAGGER_S = 20
+# The log lines a run is judged by: its result, its coverage counts and the forced match it took.
+LOG_KINDS = (sfxtlog.GameResult, sfxtlog.CoverageBattle, sfxtlog.MatchForced, sfxtlog.DeveloperLaunch,
+             sfxtlog.RequestFilled)
 
 
 class Slots:
@@ -129,7 +134,7 @@ class Slots:
 
 
 def run(machine, name, seconds, switches, out):
-    """One reference run; its result line, its folder of frame records and its log text."""
+    """One reference run; its result line, its folder of frame records and its log's records (LOG_KINDS)."""
     if machine == "desktop":
         cmd = shlex.split(DESKTOP_RUN, posix=False) + ["run", name, str(seconds)] + switches
         text = subprocess.run(cmd, capture_output=True, text=True, errors="replace").stdout
@@ -142,30 +147,30 @@ def run(machine, name, seconds, switches, out):
     (out / f"{name}.run.txt").write_text(text, encoding="utf-8")
     done = next((line for line in text.splitlines() if line.startswith("DET RUN DONE")), f"DET RUN DONE {name} (no result line)")
     shown = next((line[len("display: "):] for line in text.splitlines() if line.startswith("display: ")), "-")
-    log_text = log.read_text(encoding="utf-8", errors="replace").replace("\r", "") if log.exists() else ""
-    result = re.search(r"^game: result final at frame (\d+) .*winner side (\d), rounds (\d+)-(\d+)", log_text, re.M)
+    log_records = [line.record for line in sfxtlog.read(log, *LOG_KINDS)] if log.exists() else []
+    result = next((r for r in log_records if isinstance(r, sfxtlog.GameResult)), None)
     if result:
-        shown += f", result at {result.group(1)}: side {result.group(2)}, rounds {result.group(3)}-{result.group(4)}"
-    coverage = re.search(r"^coverage: battle 1: (.*)$", log_text, re.M)
+        shown += f", result at {result.frame}: side {result.winner_side}, rounds {result.rounds[0]}-{result.rounds[1]}"
+    coverage = next((r for r in log_records if isinstance(r, sfxtlog.CoverageBattle) and r.battle == 1), None)
     if coverage:  # lab/Coverage: the scene requests that say how the rounds went
-        flows = dict(re.findall(r"flow (\w+) (\d+)", coverage.group(1)))
-        shown += ", " + " ".join(f"{k} {flows.get(k, '0')}" for k in ("FloorChangeDemo", "RoundDoubleKODemo", "MatchDrawDemo"))
-    return done, folder, log_text, shown
+        flows = coverage.flows
+        shown += ", " + " ".join(f"{k} {flows.get(k, 0)}" for k in ("FloorChangeDemo", "RoundDoubleKODemo", "MatchDrawDemo"))
+    return done, folder, log_records, shown
 
 
-def forced_problems(log_text, picks, stage):
+def forced_problems(log_records, picks, stage):
     """Why a run's battles may not be the forced match (empty: they are)."""
     problems = []
     # The sidecar's forced match ("forcing picks ..., stage ...") or the product line's developer launch ("developer
     # launch ... on ..., 3 round(s) ..."), and the request it filled.
-    forced = re.findall(r"^match: forcing picks (\S+), stage (\S+?)(?:, all human)?$", log_text, re.M)
-    for launched, at, floors in re.findall(r"^match: developer launch (\S+) on (\S+?)(?: \((all floors|fixed)\))?,", log_text, re.M):
-        forced.append((launched, at.split("/")[0] if floors == "all floors" else at))
+    forced = [(r.picks, r.stage) for r in log_records if isinstance(r, sfxtlog.MatchForced)]
+    forced += [(r.picks, r.stage.split("/")[0] if r.all_floors else r.stage)
+               for r in log_records if isinstance(r, sfxtlog.DeveloperLaunch)]
     if (picks, stage) not in forced:
         problems.append(f"the log forces {forced or 'nothing'}, not {picks} on {stage}")
-    if not re.search(r"^match: request filled (without the select screens|from the launch)", log_text, re.M):
+    if not any(isinstance(r, sfxtlog.RequestFilled) for r in log_records):
         problems.append("no battle took the forced request (the select screens' picks were played)")
-    if not re.search(r"^game: result final", log_text, re.M):
+    if not any(isinstance(r, sfxtlog.GameResult) for r in log_records):
         problems.append("no result")
     return problems
 

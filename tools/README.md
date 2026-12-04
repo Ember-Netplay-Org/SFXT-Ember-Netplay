@@ -10,7 +10,8 @@ the Linux laptop with no root and start no game, but for `determinism-check.py`,
 | `rollback-run.sh` | Wrapper: starts the proxy and prints how to launch each copy, then checks the two logs. It never starts a game. |
 | `refdiff.py` | Aligns two reference runs' frame records (`SFXT_LAB_FRAMES`, `src/lab/FrameRecord.hxx`) by battle frame and names the first difference per scope, per part, down to byte ranges with dumps. Exit 0 equal, 1 different, 3 not the same battle. `docs/design/EMBER_DETERMINISM.md`. |
 | `determinism-check.py` | Runs reference pairs (desktop twice; desktop and laptop at once) of the claimed battle sets through the rigs' `sfxt-det-run` scripts (it starts lab runs) and fails on any Peers-scope or simulation difference. |
-| `test_udp_impair.py`, `test_checkpoints.py`, `test_refdiff.py` | Self-tests (unittest). |
+| `sfxtlog.py` | The sfxt.log line kinds the tools read (checkpoints, rollbacks, coverage, sound, match lines) and the state dump lines, as typed records: one pattern per kind. Every tool that reads a log or a dump goes through it. |
+| `test_udp_impair.py`, `test_checkpoints.py`, `test_refdiff.py`, `test_sfxtlog.py` | Self-tests (unittest). |
 
 ## Wiring
 
