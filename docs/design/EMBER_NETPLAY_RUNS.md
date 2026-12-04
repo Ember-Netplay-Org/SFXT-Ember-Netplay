@@ -716,3 +716,35 @@ The same tool on Part 8's runs reads u1-d0's four restarts and k5's restart and 
 Tags, Cross Assault, supers or Cross Arts and throws have no name in the tallies or the per-event keys ("attack 0x2",
 "attack 0x20", "attack 0x40" are unnamed kinds): sent to the lab. Until they are named, only Pandora, time-overs and floor
 changes are counted.
+
+### Also in this part
+
+- The units Arcade board of a team room at 1600x900 and 1920x1080 (no input; `u-arcade-*`): fits.
+- v4-pandora-tags (UWZ, pandora v tags, delay 0, 2 matches): 854/854.
+- `ember/determinism-2` 9587a522 merged (1092a7a8: its log and section 8, the reduced cross-machine pass); its tools'
+  `sound-pair.py` was already this line's. EMBER_DETERMINISM.md and EMBER_VERSUS_RE.md now say what the code does with
+  Setting +0xC0/+0xC4: each machine's own, read only by the HUD's bar placement.
+- A thermo-nuclear review (subagent) of this part's fight chat commits: the overlay no longer knows fight chat (generic
+  hooks), the chord's hold moved from every menu pad entry to the fight's local input directions, `sound-pair.py`'s
+  sheet pairing needs votes and a permutation; the notice line keeps a local copy of SFV's rule because SF4's
+  `overlay::MatchStripOf` is in SF4's own target (a shared library function would serve all three: for main).
+- The SF4 targeted set for library c7e5e321c: not run here (the laptop's `ci/cross` patches are stale for this source;
+  the training engineer's tree runs it).
+
+### State and next steps, in order
+
+State: `ember/integration` at the commit that adds this text; merged `ember/game` e933625e, `ember/determinism-2` 9587a522,
+library `sfxt/lib` c7e5e321c. Last build 03f87125 + lib c7e5e321c (94 tests, helper); later commits are docs and
+`tools/sound-pair.py`. Rigs `rig` and `rig2` staged with that build at 1280x720 (configs back to `.base`).
+
+1. Merge `ember/training` when announced (take this line's side of `src/ember/SfxtLookCache.cxx`; its `SfxtShell.cxx`
+   Draw/TakesKey/HoldsMenuPads changes meet this part's fight chat: keep both, fight chat through `SfxtFightChat`), one
+   build, the wait-in-training two-copy run.
+2. The lab: the restart at t2-k5-d0 B battle 2 frame 5430 (cat 6 sheet 11 cue 0); names for the tallies' attack kinds and
+   tag / Cross Assault / throw counts; then re-run v1-v4 (`queue-cov.sh`) for the coverage table and t1-t3
+   (`queue-sound.sh`) for the sound table.
+3. The final pass: one build with the library tip, the thermo-nuclear review of `git diff 80862fa8..HEAD`, the reduced
+   cross-machine pass (EMBER_DETERMINISM.md section 8, on the det tree and rigs), two-copy delay 0 and 2 on All floors,
+   Windows v Proton once, the shell at three sizes (`shell-room.sh`, `shell-drive.py`).
+4. Not run: the pad chord (no pad on the rig), silencing and warnings (need the bridge's moderation), the match strip
+   (needs SFxT's HUD measured, a design choice).
