@@ -189,6 +189,7 @@ private:
 };
 
 std::uint32_t s_presents = 0;
+int s_labFrame = -1;
 
 } // namespace
 
@@ -198,9 +199,13 @@ std::unique_ptr<battle::SaveWatch> MakePresentProbe(battle::GameBattle& game, ba
 	return std::make_unique<PresentProbe>(game, inner, std::move(log), level >= 2 ? std::move(dataDir) : std::filesystem::path());
 }
 
+void NoteLabFrame(int frame) {
+	s_labFrame = frame;
+}
+
 devgrab::FrameTag Presented() {
 	++s_presents;
-	return s_probe ? s_probe->Present(s_presents) : devgrab::FrameTag{s_presents, -1, -1};
+	return s_probe ? s_probe->Present(s_presents) : devgrab::FrameTag{s_presents, s_labFrame, -1};
 }
 
 } // namespace sfxt::lab

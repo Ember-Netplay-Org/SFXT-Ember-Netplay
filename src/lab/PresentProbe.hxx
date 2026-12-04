@@ -47,6 +47,10 @@ namespace sfxt::lab {
 std::unique_ptr<battle::SaveWatch> MakePresentProbe(battle::GameBattle& game, battle::SaveWatch* inner, int level,
                                                     std::filesystem::path dataDir, netplay::LogSink log);
 
+// The in-game lab's battle frame the next presents show (lab/SyncTestLab; -1 outside its battles): the tag of a present
+// no netplay probe watches.
+void NoteLabFrame(int frame);
+
 // One presented frame (every one, from the Present hook): the checks above, and what the frame showed for the grab's
 // stream (src/sfxt/DevGrab). Without the probe, the present's number alone.
 devgrab::FrameTag Presented();

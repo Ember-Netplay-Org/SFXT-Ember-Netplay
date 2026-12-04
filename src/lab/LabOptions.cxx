@@ -129,6 +129,15 @@ std::optional<LabOptions> ReadLabOptions(const Environment& env, std::string* wh
 		}
 		o.hitchMs = ms;
 	}
+	if (const char* stream = env("SFXT_LAB_STREAM"); stream && *stream) {
+		const std::vector<std::string_view> f = Fields(stream);
+		LabOptions::Stream s;
+		if (f.size() != 2 || !Number(f[0], s.frame) || !Number(f[1], s.count) || s.frame < 0 || s.count <= 0) {
+			Fail(why, "SFXT_LAB_STREAM: <battle frame>,<frames>");
+			return std::nullopt;
+		}
+		o.stream = s;
+	}
 	if (const char* gauge = env("SFXT_LAB_GAUGE"); gauge && *gauge) {
 		if (std::string_view(gauge) != "full") {
 			Fail(why, "SFXT_LAB_GAUGE: full");

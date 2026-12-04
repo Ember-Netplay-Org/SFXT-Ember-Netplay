@@ -13,6 +13,7 @@
 #include "game/battle/EngineCalls.hxx"
 #include "game/battle/VfxCensus.hxx"
 #include "lab/CoverageAudit.hxx"
+#include "lab/PresentProbe.hxx"
 #include "lab/StateDump.hxx"
 #include "lab/TeamWatch.hxx"
 
@@ -184,6 +185,7 @@ void SyncTestLab::End(const char* why) {
 	bot_.reset();
 	if (record_) record_->End();
 	system_ = nullptr;
+	NoteLabFrame(-1);
 	game_->Unbind();
 }
 
@@ -226,6 +228,8 @@ int SyncTestLab::Frame() {
 		return result;
 	}
 	++frame_;
+	NoteLabFrame(frame_ - 1);
+	if (options_.stream && frame_ - 1 == options_.stream->frame) RequestStream();
 	fightFrames_ += fight ? 1 : 0;
 	probe_->AfterFrame();
 	coverage_.Live(View(), game_->Hud(), fight);
@@ -335,6 +339,16 @@ void SyncTestLab::Mismatch() {
 		}
 	}
 	End("a mismatch: the rest of the battle runs the game's own update");
+}
+
+// SFXT_LAB_STREAM (with SFXT_GRAB=1): the grab's stream request, as a harness writes it (src/sfxt/DevGrab.hxx); the grab
+// takes it within a quarter of a second, and every streamed frame carries the battle frame it shows (NoteLabFrame).
+void SyncTestLab::RequestStream() {
+	const std::string name = "lab-b" + std::to_string(battles_) + "-n" + std::to_string(options_.distance);
+	const std::string request = "stream " + name + " " + std::to_string(options_.stream->count) + " 640\n";
+	const bool written = WriteTextFile(dataDir_ / "grab.txt", request);
+	netplay::Logf(log_, "lab: stream %s of %d frames %s at frame %d", name.c_str(), options_.stream->count, written ? "asked" : "NOT asked",
+	              frame_ - 1);
 }
 
 // SFXT_LAB_SHOTS: the run script grabs the window while the lab waits before this frame (the screen shows the frame

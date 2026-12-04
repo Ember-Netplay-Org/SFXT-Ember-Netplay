@@ -64,6 +64,7 @@ private:
 	void WatchRequest();
 	void Discover();
 	void WaitForShot();
+	void RequestStream();
 	std::uint8_t* TimeState() const;
 	std::uint32_t BattleSeed() const; // this battle's seeds (each battle of a run its own)
 	std::uint32_t BotSeed() const;
