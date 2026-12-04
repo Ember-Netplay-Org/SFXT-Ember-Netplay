@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <optional>
 #include <vector>
 
 #include "test_support.hxx"
@@ -16,8 +17,9 @@ using namespace sfxt::game;
 
 namespace {
 
-BattleLaunch Launch() {
+BattleLaunch Launch(SidePlayers players = SidePlayers::One) {
 	BattleLaunch launch;
+	launch.sidePlayers = players;
 	launch.teams[0] = {{{'R', 'Y', 'U', 0}, 0, 0}, {{'M', 'G', 'M', 0}, 0, 2}};
 	launch.teams[1] = {{{'K', 'A', 'Z', 0}, 1, 4}, {{'J', 'I', 'N', 0}, 2, 0}};
 	launch.stage = {'E', 'L', 'V', 0};
@@ -119,9 +121,10 @@ void CreatePlayers(std::vector<std::uint8_t>& players, std::array<int, 4> d, int
 	}
 }
 
-// create-request on a machine, with the inputs it reads replaced as the launch replaces them when `launched`; then the
+// create-request on a machine, with the inputs it reads replaced as a launch of `launched` players a side replaces them (none:
+// the machine's own); then the
 // game's own writers of the fighters, stage and BGM, which write the launch's data the same on every machine.
-FakeSetting BuildOn(const Machine& m, bool launched) {
+FakeSetting BuildOn(const Machine& m, std::optional<SidePlayers> launched) {
 	constexpr int kRounds[4] = {1, 3, 5, 7}, kTimer[4] = {1800, 3600, 5940, -2}, kCpu[8] = {0, 1, 2, 3, 4, 5, 6, 7};
 	constexpr int kTeamTable[4] = {0, 1, 0, 0};
 	FakeSetting s; // the Setting ctor writes every byte of its own; only the fields below come from the machine
@@ -137,7 +140,7 @@ FakeSetting BuildOn(const Machine& m, bool launched) {
 	Put<int>(d, 0x04, kCpu[m.cpuIndex]);
 	Put<int>(d, 0x08, kRounds[m.roundsIndex]);
 	Put<int>(d, 0x0C, kTimer[m.timerIndex]);
-	const int teamMode = launched ? kLaunchTeamModeIndex : m.teamMode;
+	const int teamMode = launched ? ShapeOf(*launched).teamModeIndex : m.teamMode;
 	Put<int>(d, 0x18, kTeamTable[teamMode] == 1);
 	Put<std::uint32_t>(d, 0x70, m.clockSeed);
 	// Group 7 from ScreenSettings and the window.
@@ -161,7 +164,7 @@ FakeSetting BuildOn(const Machine& m, bool launched) {
 		Put<std::uint32_t>(record, 0x2F0, m.junk * 0x01010101u);
 		Put<std::uint32_t>(record, 0x300, m.junk * 0x01010101u);
 	}
-	CreatePlayers(s.players, launched ? kLaunchDeviceSlots : m.devices, teamMode, kCpu[m.cpuIndex], m.junk);
+	CreatePlayers(s.players, launched ? ShapeOf(*launched).devices : m.devices, teamMode, kCpu[m.cpuIndex], m.junk);
 	// The four chara infos as the game's writers leave them: the launch's fighters (here a fixed pattern), then what a
 	// machine's own select would have put in: voice and gems; +0x5A and +0x68 stack bytes.
 	s.charas.assign(4 * setting::kCharaRecord, 0);
@@ -239,16 +242,17 @@ void RefusesWhatTheGameDoesNotTake() {
 	CHECK(!LaunchedBattle());
 }
 
-void WritesEveryForcedField() {
-	FakeSetting s = BuildOn(kOdd, true);
+void WritesEveryForcedField(SidePlayers players) {
+	const LaunchShape shape = ShapeOf(players);
+	FakeSetting s = BuildOn(kOdd, players);
 	const auto defaults = Defaults();
-	ForceSetting(s.data.data(), Launch(), defaults);
+	ForceSetting(s.data.data(), Launch(players), defaults);
 	const std::uint8_t* d = s.data.data();
 	CHECK_EQ(Get<int>(d, 0x00), 1);
 	CHECK_EQ(Get<int>(d, 0x04), 3);
 	CHECK_EQ(Get<int>(d, 0x08), 1);
 	CHECK_EQ(Get<int>(d, 0x0C), 1800);
-	CHECK_EQ(Get<int>(d, 0x18), 0);
+	CHECK_EQ(Get<int>(d, 0x18), shape.twoHumansPerSide);
 	CHECK_EQ(Get<std::uint32_t>(d, 0x70), 0x1234ABCDu);
 	CHECK_EQ(Get<int>(d, 0xB8), 1);
 	CHECK_EQ(Get<int>(d, 0xBC), 1);
@@ -263,8 +267,8 @@ void WritesEveryForcedField() {
 		CHECK_EQ(Get<std::uint32_t>(record, 0x2F0), 0u);
 		CHECK_EQ(Get<std::uint32_t>(record, 0x300), 0u);
 	}
-	CHECK_EQ(PlayerRecords(d), kLaunchPlayers);
-	for (int index = 0; index < kLaunchPlayers; ++index) {
+	CHECK_EQ(PlayerRecords(d), shape.players);
+	for (int index = 0; index < shape.players; ++index) {
 		const std::uint8_t* player = s.players.data() + static_cast<std::size_t>(index) * setting::kPlayerRecord;
 		for (std::size_t i = 0; i < 16; ++i) CHECK_EQ(player[i], std::uint8_t{0});
 		CHECK_EQ(Get<std::uint32_t>(player, 0x18), 0u);
@@ -283,22 +287,22 @@ void WritesEveryForcedField() {
 	}
 }
 
-// THE property the netcode needs.
-void TwoMachinesBuildTheSameSetting() {
+// THE property the netcode needs, for either shape.
+void TwoMachinesBuildTheSameSetting(SidePlayers players) {
 	// Without the launch's inputs the odd machine's create-request makes four player records, and its Setting differs.
-	FakeSetting unforced = BuildOn(kOdd, false);
+	FakeSetting unforced = BuildOn(kOdd, std::nullopt);
 	CHECK_EQ(PlayerRecords(unforced.data.data()), 4);
-	FakeSetting odd = BuildOn(kOdd, true);
-	FakeSetting clean = BuildOn(kClean, true);
-	CHECK_EQ(PlayerRecords(odd.data.data()), kLaunchPlayers);
-	CHECK_EQ(PlayerRecords(clean.data.data()), kLaunchPlayers);
-	ForceSetting(odd.data.data(), Launch(), Defaults());
-	ForceSetting(clean.data.data(), Launch(), Defaults());
+	FakeSetting odd = BuildOn(kOdd, players);
+	FakeSetting clean = BuildOn(kClean, players);
+	CHECK_EQ(PlayerRecords(odd.data.data()), ShapeOf(players).players);
+	CHECK_EQ(PlayerRecords(clean.data.data()), ShapeOf(players).players);
+	ForceSetting(odd.data.data(), Launch(players), Defaults());
+	ForceSetting(clean.data.data(), Launch(players), Defaults());
 	ExpectSame(odd, clean);
 	// Forcing twice (VersusEvent::Created, then Started) changes nothing.
 	FakeSetting again = odd;
 	again.Bind();
-	ForceSetting(again.data.data(), Launch(), Defaults());
+	ForceSetting(again.data.data(), Launch(players), Defaults());
 	ExpectSame(again, odd);
 	// And the dumps two machines' logs compare are equal but for the pointer words.
 	const std::vector<std::string> a = DescribeSetting(odd.data.data()), b = DescribeSetting(clean.data.data());
@@ -321,13 +325,35 @@ void TheStageGroupCarriesTheFloorAndTheGate() {
 	CHECK_EQ(group[3], 0u);
 }
 
+// What each shape makes create-request build (its model above, C 0x9A4A80): one human a side, two records, each side's
+// two slots on one device; two humans a side, four records in slot order (side 0 point, partner, side 1 point,
+// partner), each the human of its own device: player record k plays chara k (EMBER_2V2.md section 1).
+void TheShapesAreTheGamesOwn() {
+	for (const SidePlayers players : {SidePlayers::One, SidePlayers::Two}) {
+		const LaunchShape shape = ShapeOf(players);
+		std::vector<std::uint8_t> records;
+		CreatePlayers(records, shape.devices, shape.teamModeIndex, 3, 0);
+		CHECK_EQ(records.size(), static_cast<std::size_t>(shape.players) * setting::kPlayerRecord);
+		for (int index = 0; index < shape.players; ++index) {
+			const std::uint8_t* player = records.data() + static_cast<std::size_t>(index) * setting::kPlayerRecord;
+			CHECK_EQ(Get<int>(player, setting::kPlayerKind), setting::kKindPad);
+			CHECK_EQ(Get<int>(player, setting::kPlayerDevice), index);
+		}
+	}
+	CHECK_EQ(ShapeOf(SidePlayers::One).twoHumansPerSide, 0);
+	CHECK_EQ(ShapeOf(SidePlayers::Two).twoHumansPerSide, 1);
+}
+
 } // namespace
 
 int main() {
 	RefusesWhatTheGameDoesNotTake();
-	WritesEveryForcedField();
+	WritesEveryForcedField(SidePlayers::One);
+	WritesEveryForcedField(SidePlayers::Two);
 	TheStageGroupCarriesTheFloorAndTheGate();
-	TwoMachinesBuildTheSameSetting();
+	TwoMachinesBuildTheSameSetting(SidePlayers::One);
+	TwoMachinesBuildTheSameSetting(SidePlayers::Two);
+	TheShapesAreTheGamesOwn();
 	std::puts("versus_launch_test: ok");
 	return 0;
 }

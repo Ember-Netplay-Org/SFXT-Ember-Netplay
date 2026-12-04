@@ -12,7 +12,8 @@ namespace sfxt::battle {
 class SaveWatch {
 public:
 	virtual ~SaveWatch() = default;
-	virtual void Begin(unsigned battle, int localSide) = 0;
+	// `localSlot`: the battle's input slot this copy plays (its side in a 1v1; EMBER_2V2.md's slot order in a 2v2).
+	virtual void Begin(unsigned battle, int localSlot) = 0;
 	virtual void Fed(const netplay::FrameInputs& inputs) = 0;
 	virtual void Saved(int slot, int frame) = 0;
 	virtual void End() = 0;

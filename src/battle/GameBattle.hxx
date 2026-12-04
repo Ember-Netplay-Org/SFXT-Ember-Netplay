@@ -30,6 +30,7 @@
 
 #include "battle/BattleImages.hxx"
 #include "battle/BattleResult.hxx"
+#include "battle/DirectorSlots.hxx"
 #include "battle/SaveWatch.hxx"
 #include "game/BattleAddresses.hxx"
 #include "game/BattleDriver.hxx"
@@ -104,8 +105,10 @@ public:
 
 	// This machine's pad for director slot `slot`, read before the frame (PadIo::ReadLocal). 0 unbound.
 	std::uint16_t ReadLocalPad(int slot);
-	// The battle's pads for a frame's inputs: GGPO player p plays director slot p (this slice: 1v1).
-	static game::SlotPads PadsFor(const netplay::FrameInputs& inputs);
+	// Where each playing machine's pad goes (DirectorSlots): Identity from each Bind, the session's map once it starts.
+	void SetDirectorSlots(const DirectorSlots& slots) { directorSlots_ = slots; }
+	// The battle's pads for a frame's inputs, through the map.
+	game::SlotPads PadsFor(const netplay::FrameInputs& inputs) const;
 
 	// The match's result once the frame that decided it is confirmed (GGPO's last confirmed input), once. Taking it lets
 	// the game's held save start (R39).
@@ -180,6 +183,7 @@ private:
 	void* system_ = nullptr;
 	std::array<Slot, kMaxSlots> slots_{};
 	int slotCount_ = 0;
+	DirectorSlots directorSlots_;  // where each machine's pad goes (SetDirectorSlots)
 	int held_ = 0;                 // the GGPO frame whose state the battle holds
 	int lastRestorable_ = 0;       // the newest frame played that reads the players' inputs (a load may target it)
 	bool fought_ = false;          // a frame with the players' inputs has run (the sounds' frame numbering)

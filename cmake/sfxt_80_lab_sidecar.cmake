@@ -12,6 +12,6 @@ option(SFXT_LAB "Link the rollback core's in-game lab into the sidecar (develope
 if(SFXT_LAB)
     target_link_libraries(SfxtSidecar PRIVATE sfxt_lab sfxt_preview_image)
     target_compile_definitions(SfxtSidecar PRIVATE SFXT_WITH_LAB=1)
-    target_sources(SfxtSidecar PRIVATE "${SFXT_EMBER_DIR}/DevRoom.cxx" "${SFXT_EMBER_DIR}/DevTraining.cxx" "${SFXT_EMBER_DIR}/DevBridge.cxx" "${SFXT_SRC}/DevLaunch.cxx" "${SFXT_SRC}/PolledFile.cxx"
+    target_sources(SfxtSidecar PRIVATE "${SFXT_EMBER_DIR}/DevRoom.cxx" "${SFXT_EMBER_DIR}/DevMesh.cxx" "${SFXT_EMBER_DIR}/DevTraining.cxx" "${SFXT_EMBER_DIR}/DevBridge.cxx" "${SFXT_SRC}/DevLaunch.cxx" "${SFXT_SRC}/PolledFile.cxx"
         "${SFXT_SRC}/DevGrab.cxx")
 endif()

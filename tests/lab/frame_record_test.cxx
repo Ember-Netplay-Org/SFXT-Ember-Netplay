@@ -26,6 +26,9 @@ void TheFrameLineNamesInputsStreamClockAndBothHashes() {
 	f.local = 0x0123456789ABCDEFull;
 	f.peers = 0xFEDCBA9876543210ull;
 	CHECK_EQ(sfxt::lab::FrameLine(f), std::string("f 889 0 0040,1202 5eed0001 120 0123456789abcdef fedcba9876543210\n"));
+	f.fed->machines = 4; // a 2v2: every playing machine's pad
+	f.fed->machine[3].pad[0] = 0x0800;
+	CHECK_EQ(sfxt::lab::FrameLine(f), std::string("f 889 0 0040,1202,0000,0800 5eed0001 120 0123456789abcdef fedcba9876543210\n"));
 	FrameFacts first;
 	first.ignored = true;
 	first.clock = -1;

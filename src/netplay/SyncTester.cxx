@@ -184,7 +184,7 @@ bool SyncTester::Fail(Verdict verdict, int frame, int depth, std::string detail)
 FrameInputs SyncTester::Perturbed(const FrameInputs& inputs, int frame, std::uint32_t seed)
 {
 	FrameInputs wrong = inputs;
-	for (std::size_t machine = 0; machine < wrong.machine.size(); ++machine) {
+	for (std::size_t machine = 0; machine < static_cast<std::size_t>(wrong.machines); ++machine) {
 		std::uint32_t mix = seed ^ (static_cast<std::uint32_t>(frame) * 2654435761u) ^ ((machine + 1) * 0x9e3779b9u);
 		mix ^= mix >> 15;
 		mix *= 2246822519u;

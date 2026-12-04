@@ -1,7 +1,8 @@
 #pragma once
 
-// lab/LabBot (docs/design/EMBER_ROLLBACK_CORE.md sections 5.4 and 7, rung R2): the pads of both fighters in a lab Versus
-// battle, from a profile and a seed. FRaccie's BotPads (MIT, see LICENSE) is the model: motion macros between bursts of
+// lab/LabBot (docs/design/EMBER_ROLLBACK_CORE.md sections 5.4 and 7, rung R2): the pads of every input slot of a lab Versus
+// battle, from a profile and a seed: two slots, one a side, in a 1v1; four with two humans a side (docs/design/EMBER_2V2.md:
+// side 0's point, its partner, side 1's point, its partner), each slot a bot of its own on its side. FRaccie's BotPads (MIT, see LICENSE) is the model: motion macros between bursts of
 // mashing, each step held for two frames, with a short rest after each macro. It is a pure function of (profile, seed,
 // frame): no process id, no clock, no global, so the same seed plays the same battle twice.
 //
@@ -17,10 +18,10 @@
 //   assault    standard, and every two seconds Cross Assault (qcb + MP+MK, with three bars): both partners on screen
 //   tags       standard, and every second a tag: raw, a tag cancel after a heavy button, or a Cross Rush (LP MP HP HP)
 //   throws     half the macros are throws, and the other side techs a throw now and then (both sides throw)
-//   corner     side 0 walks forward and attacks, side 1 holds back and blocks: the KOs land in a corner, where a
+//   corner     side 0's slots walk forward and attack, side 1's hold back and block: the KOs land in a corner, where a
 //              multi-floor stage changes floor (the "wall break")
 //   idle       no input at all: the rounds end by time-out
-//   mirror     standard on side 0; side 1 plays side 0's pad with left and right swapped, so a mirror match (the same
+//   mirror     standard on side 0; each slot of side 1 plays its side 0 counterpart's pad with left and right swapped, so a mirror match (the same
 //              team on both sides) stays symmetric: trades, double KOs and drawn time-outs
 // Every profile but `pandora` and `crossarts` presses MP+MK (the tag button pair, Pandora's buttons) only when the
 // last kNeutralBeforePair frames hold at most one press of down (neutral frames are queued first when needed), so the
@@ -31,13 +32,15 @@
 // Assault; without it they take a random direction, as every other macro does), 0x10 / 0x20 / 0x400 light, medium, heavy punch, 0x40 / 0x80 / 0x800 light,
 // medium, heavy kick.
 //
-// Includes: the standard library only (no game access: unit-tested on its own).
+// Includes: the standard library and game/SidePlayers.hxx (a header of constants; no game access: unit-tested on its own).
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string_view>
+
+#include "game/SidePlayers.hxx"
 
 namespace sfxt::lab {
 
@@ -61,15 +64,18 @@ constexpr std::uint16_t kTag = kMP | kMK;
 
 class LabBot {
 public:
-	static constexpr int kSlots = 2;
+	static constexpr int kMaxSlots = 4;
 	static constexpr std::uint32_t kBattleSeedStep = 0x9E3779B9u; // battle n of a run: the seeds moved on by n - 1 steps
 	static constexpr int kNeutralBeforePair = 14; // the window that may hold one press of down before MP+MK
 
-	LabBot(BotProfile profile, std::uint32_t seed);
+	// A bot for every input slot of a battle of `sides` (game::SlotsOf); `played`: the slots whose pads it gives, as a mask
+	// (bit k slot k; the others read 0, though every slot's stream runs as if it played, so a slot plays alike with any mask).
+	LabBot(BotProfile profile, std::uint32_t seed, game::SidePlayers sides = game::SidePlayers::One, std::uint8_t played = 0x0F);
 
-	// Both slots' pads for the next frame: one call per battle frame, whether or not the battle reads them. `forward`:
-	// each side's forward now, for the moves planned in this call.
-	std::array<std::uint16_t, kSlots> Next(std::array<Forward, kSlots> forward = {});
+	// Every slot's pads for the next frame (the slots past Slots() read 0): one call per battle frame, whether or not the
+	// battle reads them. `forward`: each slot's fighter's forward now, for the moves planned in this call.
+	std::array<std::uint16_t, kMaxSlots> Next(std::array<Forward, kMaxSlots> forward = {});
+	int Slots() const { return game::SlotsOf(sides_); }
 
 	BotProfile Profile() const { return profile_; }
 	std::uint64_t Frame() const { return frame_; }
@@ -78,6 +84,7 @@ private:
 	static constexpr std::size_t kQueue = 128; // the longest macro (a charge, 52 frames), a neutral lead-in and a rest
 	struct Slot {
 		std::size_t index = 0;
+		int side = 0;
 		std::uint32_t rng = 1;
 		std::array<std::uint16_t, kQueue> queue{};
 		std::size_t head = 0, size = 0;
@@ -101,7 +108,9 @@ private:
 
 	BotProfile profile_;
 	std::uint64_t frame_ = 0;
-	std::array<Slot, kSlots> slots_{};
+	game::SidePlayers sides_;
+	std::uint8_t played_;
+	std::array<Slot, kMaxSlots> bots_{};
 };
 
 } // namespace sfxt::lab

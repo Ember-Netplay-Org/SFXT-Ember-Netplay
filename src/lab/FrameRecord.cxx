@@ -30,7 +30,7 @@ std::string FrameLine(const FrameFacts& f) {
 	if (!f.fed) {
 		out += '-';
 	} else {
-		for (std::size_t m = 0; m < f.fed->machine.size(); ++m) Appendf(out, m ? ",%04x" : "%04x", f.fed->machine[m].pad[0]);
+		for (int m = 0; m < f.fed->machines; ++m) Appendf(out, m ? ",%04x" : "%04x", f.fed->machine[static_cast<std::size_t>(m)].pad[0]);
 	}
 	Appendf(out, " %08x %d", f.stream, f.clock);
 	Appendf(out, " %016" PRIx64, f.local);

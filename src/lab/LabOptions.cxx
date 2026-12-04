@@ -137,6 +137,14 @@ std::optional<LabOptions> ReadLabOptions(const Environment& env, std::string* wh
 		}
 		o.stream = s;
 	}
+	if (const char* slots = env("SFXT_LAB_SLOTS"); slots && *slots) {
+		int mask = 0;
+		if (!Number(std::string_view(slots), mask) || mask <= 0 || mask > 15) {
+			Fail(why, "SFXT_LAB_SLOTS: the bot's input slots as a mask, 1 to 15 (1 slot 0, 2 slot 1, 4 slot 2, 8 slot 3)");
+			return std::nullopt;
+		}
+		o.botSlots = static_cast<std::uint8_t>(mask);
+	}
 	if (const char* gauge = env("SFXT_LAB_GAUGE"); gauge && *gauge) {
 		if (std::string_view(gauge) != "full") {
 			Fail(why, "SFXT_LAB_GAUGE: full");

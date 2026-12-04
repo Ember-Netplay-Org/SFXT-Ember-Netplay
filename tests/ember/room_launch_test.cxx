@@ -193,6 +193,40 @@ void ALookTheRosterLacksIsRefused() {
 	CHECK(Refusal(match) == ember::game::EntryRefusal::UnsupportedMatch);
 }
 
+// A table of pairs (docs/design/EMBER_2V2.md 2.2): four picks in the room's order (P1, P2, then each side's partner);
+// each side's team is its lead's point, then its partner's point, each in its own pick's costume and colours. The partner
+// fields of the four picks are not played.
+void ATableOfPairsLaunchesEachMembersPoint() {
+	RoomMatch match = Match();
+	picks::SeatTeam partner0;
+	partner0.team.point = {roster::FighterIdOf("CNL"), 0, static_cast<int>(Colour::Custom2)};
+	partner0.team.partner = {roster::FighterIdOf("RYU"), 0, static_cast<int>(Colour::Own)};
+	partner0.palettes = {kBlueJin, looks::Palette{}};
+	picks::SeatTeam partner1;
+	partner1.team.point = {roster::FighterIdOf("NIN"), 1, static_cast<int>(Colour::Second)};
+	partner1.team.partner = {roster::FighterIdOf("KAZ"), 0, static_cast<int>(Colour::Own)};
+	match.sidePlayers = sfxt::game::SidePlayers::Two;
+	match.picks[2] = picks::ToPick(partner0.team);
+	match.picks[3] = picks::ToPick(partner1.team);
+	match.payloads[2] = picks::ToPayload(partner0);
+	match.payloads[3] = picks::ToPayload(partner1);
+	const sfxt::game::BattleLaunch launch = LaunchOf(BattleLaunchFromRoom(match));
+	CHECK(launch.sidePlayers == sfxt::game::SidePlayers::Two);
+	CHECK_EQ(Text(launch.teams[0].point.code), std::string("RYU"));
+	CHECK(launch.teams[0].point.palette == kRedHead);
+	CHECK_EQ(Text(launch.teams[0].partner.code), std::string("CNL"));
+	CHECK(launch.teams[0].partner.palette == kBlueJin);
+	CHECK_EQ(Text(launch.teams[1].point.code), std::string("KAZ"));
+	CHECK_EQ(Text(launch.teams[1].partner.code), std::string("NIN"));
+	CHECK_EQ(launch.teams[1].partner.costume, 1);
+	CHECK_EQ(launch.teams[1].partner.colour, 1);
+	// A partner's pick the game cannot play refuses the match, as a lead's does.
+	match.payloads[3] = {};
+	CHECK(Refusal(match) == ember::game::EntryRefusal::UnsupportedMatch);
+	// One human a side reads two picks and plays each whole team.
+	CHECK(LaunchOf(BattleLaunchFromRoom(Match())).sidePlayers == sfxt::game::SidePlayers::One);
+}
+
 // All floors (the game's own default): the battle starts on floor 0 and the floor-change gate is set; a fixed floor starts
 // there with the gate clear. A one-floor stage is all floors.
 void AllFloorsStartsOnTheFirstAndChanges() {
@@ -221,6 +255,7 @@ int main() {
 	TheSameRoomDataIsTheSameLaunchOnEveryMachine();
 	WhatTheGameCannotPlayIsRefused();
 	APayloadTheTeamCannotCarryIsRefused();
+	ATableOfPairsLaunchesEachMembersPoint();
 	std::puts("room_launch_test: ok");
 	return 0;
 }

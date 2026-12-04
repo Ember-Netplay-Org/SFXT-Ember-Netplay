@@ -20,6 +20,13 @@ double MsSince(std::chrono::steady_clock::time_point start) {
 	return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 }
 
+// What is wrong with a plan, or null: this machine among the playing machines, and every one of them on a slot of its own.
+const char* PlanRefusal(const SessionPlan& plan) {
+	if (plan.localPlayer < 0 || plan.localPlayer >= plan.Players()) return "this machine outside the playing machines";
+	if (!plan.slots.OnePerMachine(plan.Players())) return "director slots that are not one per machine";
+	return nullptr;
+}
+
 game::LeaveReason LeaveFor(RollbackSession::Failure failure) {
 	switch (failure) {
 	case RollbackSession::Failure::PeerLeft:
@@ -94,25 +101,28 @@ bool NetplayBattle::StartSession(const SessionPlan& plan, std::string* why) {
 		*why = std::string("no battle waits for its session (") + Name(phase_) + ")";
 		return false;
 	}
-	if (plan.localSide != 0 && plan.localSide != 1) { // the remote's side is the other one: index it only for a real side
-		*why = "a session plan with local side " + std::to_string(plan.localSide) + " (0 or 1)";
+	if (const char* refused = PlanRefusal(plan)) {
+		*why = std::string("a session plan with ") + refused;
 		return false;
 	}
 	RollbackSession::Config config;
-	config.localPlayer = plan.localSide;
+	config.localPlayer = plan.localPlayer;
+	config.players = plan.Players();
 	config.localPort = plan.localPort;
-	config.remotes[static_cast<std::size_t>(1 - plan.localSide)] = plan.remote;
+	config.remotes = plan.remotes;
 	config.inputDelay = plan.inputDelay;
 	config.log = log_;
 	watching_ = game_.Watch() != nullptr;
-	if (watching_) game_.Watch()->Begin(++sessions_, plan.localSide);
+	if (watching_) game_.Watch()->Begin(++sessions_, plan.LocalSlot());
 	if (!session_.Start(config, why)) {
 		CloseSession();
 		return false;
 	}
 	sessionStarted_ = true;
 	times_.Begin(); // after the session's start, which starts the diagnostics' counts over (ResetForMatch)
-	localSide_ = plan.localSide;
+	game_.SetDirectorSlots(plan.slots);
+	localSlot_ = plan.LocalSlot();
+	if (padSource_) padSource_->BeginBattle(plan.sidePlayers);
 	pacer_.Reset();
 	phase_ = BattlePhase::Synchronizing;
 	return true;
@@ -180,7 +190,6 @@ void NetplayBattle::Begin(void* system) {
 		return;
 	}
 	phase_ = BattlePhase::Loaded;
-	if (padSource_) padSource_->BeginBattle();
 	fought_ = false;
 	checkpoints_.clear();
 	nextPaceLine_ = kPaceLineFrames;
@@ -191,7 +200,7 @@ void NetplayBattle::Begin(void* system) {
 int NetplayBattle::Step() {
 	const int frame = session_.Frame();
 	netplay::SfxtInput local;
-	local.pad[0] = padSource_ ? padSource_->PadFor(localSide_, frame) : game_.ReadLocalPad(kLocalPadSlot);
+	local.pad[0] = padSource_ ? padSource_->PadFor(localSlot_, frame) : game_.ReadLocalPad(kLocalPadSlot);
 	if (localHold_) local.pad[0] = static_cast<std::uint16_t>(local.pad[0] & ~localHold_());
 	const bool fightFrame = !game_.InputsIgnored();
 	const auto started = std::chrono::steady_clock::now();

@@ -13,6 +13,9 @@
 //   both   Ready with the picker's pick (the shell's own AddPick: the team and stage the copy's picker holds), again after
 //          each match, until SFXT_DEV_ROOM's count of matches has been played; then "dev room: done"
 //
+// SFXT_DEV_ROOM=host|guest,<matches>,<seat>: the seat this copy takes (0 to 3; the host's 0 and a guest's 1 unless
+// named). SFXT_DEV_TEAMS=pairs: the host first makes table 0 a table of pairs (docs/design/EMBER_2V2.md), whose seats 2
+// and 3 are each side's partner, and every copy readies once all four seats are filled: four copies, four humans.
 // SFXT_DEV_ROOM_TYPE=classic|arcade|king: the host opens a room of that type (the units board of a team game is Arcade's
 // and King's). SFXT_DEV_LEAVE=<seconds>|seat:<seconds>: this copy leaves the room that long into its first match (a player who
 // walks out mid-round; the other copy sees its opponent go), or that long after taking its seat (the room closes on a

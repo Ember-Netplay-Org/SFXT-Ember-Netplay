@@ -23,16 +23,17 @@ namespace {
 
 constexpr int kFrames = 36000; // ten minutes of a battle
 
-std::vector<std::array<std::uint16_t, 2>> Play(BotProfile profile, std::uint32_t seed, int frames = kFrames) {
-	LabBot bot(profile, seed);
-	std::vector<std::array<std::uint16_t, 2>> pads;
+std::vector<std::array<std::uint16_t, LabBot::kMaxSlots>> Play(BotProfile profile, std::uint32_t seed, int frames = kFrames,
+	sfxt::game::SidePlayers sides = sfxt::game::SidePlayers::One) {
+	LabBot bot(profile, seed, sides);
+	std::vector<std::array<std::uint16_t, LabBot::kMaxSlots>> pads;
 	pads.reserve(static_cast<std::size_t>(frames));
 	for (int f = 0; f < frames; ++f) pads.push_back(bot.Next());
 	return pads;
 }
 
 // Frames on which slot `slot` holds every bit of `bits`.
-int Holding(const std::vector<std::array<std::uint16_t, 2>>& pads, int slot, std::uint16_t bits) {
+int Holding(const std::vector<std::array<std::uint16_t, LabBot::kMaxSlots>>& pads, int slot, std::uint16_t bits) {
 	int n = 0;
 	for (const auto& p : pads) n += (p[static_cast<std::size_t>(slot)] & bits) == bits ? 1 : 0;
 	return n;
@@ -52,7 +53,7 @@ void TheSameSeedPlaysTheSameBattle() {
 
 // Frames on which a slot presses MP+MK with two presses of down in the `window` frames before (Pandora's command: down,
 // down + MP+MK).
-int PairSoonAfterDown(const std::vector<std::array<std::uint16_t, 2>>& pads, int slot, int window) {
+int PairSoonAfterDown(const std::vector<std::array<std::uint16_t, LabBot::kMaxSlots>>& pads, int slot, int window) {
 	int n = 0, sincePress = 1 << 20, sincePressBefore = 1 << 20;
 	bool holding = false;
 	for (const auto& p : pads) {
@@ -95,6 +96,40 @@ void MirrorPlaysTheTurnedPad() {
 	CHECK(sfxt::lab::ParseBotProfile("mirror") == BotProfile::Mirror);
 }
 
+// Two humans a side (EMBER_2V2.md): four slots, side 0's point and partner, then side 1's. A 1v1 bot's two slots play
+// what they always did (the four-slot bot's first two slots are those same streams), and leaves slots 2 and 3 at 0.
+constexpr sfxt::game::SidePlayers kPairs = sfxt::game::SidePlayers::Two;
+
+void FourSlotsPlayTwoASide() {
+	const auto two = Play(BotProfile::Standard, 9, 6000);
+	const auto four = Play(BotProfile::Standard, 9, 6000, kPairs);
+	for (const auto& p : two) CHECK(p[2] == 0 && p[3] == 0);
+	int busy[LabBot::kMaxSlots] = {};
+	for (std::size_t f = 0; f < four.size(); ++f) {
+		CHECK(four[f][0] == two[f][0] && four[f][1] == two[f][1]);
+		for (std::size_t s = 0; s < four[f].size(); ++s) busy[s] += four[f][s] ? 1 : 0;
+	}
+	for (const int frames : busy) CHECK(frames > 1000);
+	const LabBot pairs(BotProfile::Standard, 1, kPairs), singles(BotProfile::Standard, 1);
+	CHECK(pairs.Slots() == 4 && singles.Slots() == 2);
+	// The played mask: the other slots read 0, and a played slot's stream is the same as with every slot played.
+	LabBot only(BotProfile::Standard, 9, kPairs, 0x2);
+	for (int f = 0; f < 6000; ++f) {
+		const auto p = only.Next();
+		CHECK(p[0] == 0 && p[2] == 0 && p[3] == 0 && p[1] == four[static_cast<std::size_t>(f)][1]);
+	}
+	// Mirror: side 1's point mirrors side 0's point, its partner side 0's partner. Corner: both of side 1 hold back.
+	for (const auto& p : Play(BotProfile::Mirror, 5, 6000, kPairs)) {
+		for (std::size_t s = 0; s < 2; ++s) {
+			const std::uint16_t a = p[s], b = p[s + 2];
+			CHECK((a & ~(pad::kLeft | pad::kRight)) == (b & ~(pad::kLeft | pad::kRight)));
+			CHECK(((a & pad::kLeft) != 0) == ((b & pad::kRight) != 0));
+		}
+	}
+	const auto corner = Play(BotProfile::Corner, 4, 6000, kPairs);
+	CHECK(Holding(corner, 2, pad::kRight) == 6000 && Holding(corner, 3, pad::kRight) == 6000);
+}
+
 void IdlePlaysNothing() {
 	for (const auto& p : Play(BotProfile::Idle, 5)) CHECK(p[0] == 0 && p[1] == 0);
 }
@@ -109,7 +144,7 @@ void EveryPadIsAButtonWord() {
 
 void EachProfilePlaysWhatItIsFor() {
 	// Fireballs: the motion's last step (forward with a punch, after down-forward) far more often than in the mix.
-	auto fireballSteps = [](const std::vector<std::array<std::uint16_t, 2>>& pads) {
+	auto fireballSteps = [](const std::vector<std::array<std::uint16_t, LabBot::kMaxSlots>>& pads) {
 		int n = 0;
 		for (std::size_t f = 2; f < pads.size(); ++f) {
 			const std::uint16_t before = pads[f - 2][0], now = pads[f][0];
@@ -162,6 +197,7 @@ void TheSwitchesReadAsDocumented() {
 	                                              {"SFXT_LAB_DISCOVER", "600,60"},
 	                                              {"SFXT_LAB_SHOTS", "100-102,200"},
 	                                              {"SFXT_LAB_HITCH_MS", "20"},
+	                                              {"SFXT_LAB_SLOTS", "5"},
 	                                              {"SFXT_LAB_FRAMES", "2"},
 	                                              {"SFXT_LAB_FRAME_DUMPS", "900-905,7"},
 	                                              {"SFXT_LAB_STREAM", "2900,120"}}),
@@ -179,7 +215,9 @@ void TheSwitchesReadAsDocumented() {
 	CHECK(o->dev.frameDumps == (std::vector<std::pair<int, int>>{{900, 905}, {7, 7}}));
 	CHECK(o->stream && o->stream->frame == 2900 && o->stream->count == 120);
 	const auto reference = sfxt::lab::ReadLabOptions(Env({{"SFXT_SYNCTEST", "0"}}), &why);
+	CHECK(o->botSlots == 5);
 	CHECK(reference && reference->distance == 0 && reference->battleSeed == 0x5EED0000u && reference->bot == BotProfile::Standard);
+	CHECK(reference->botSlots == 0x0F);
 	CHECK(reference->dev.frameRecord == 0 && reference->dev.frameDumps.empty());
 }
 
@@ -188,7 +226,7 @@ void BadSwitchesAreRefused() {
 	         {"SFXT_SYNCTEST", "9"}, {"SFXT_SYNCTEST", "x"}, {"SFXT_SYNCTEST", "0,mispredict"}, {"SFXT_SYNCTEST", "2,seed"},
 	         {"SFXT_LAB_BOT", "mash"}, {"SFXT_LAB_SEED", "zz"}, {"SFXT_LAB_DISCOVER", "-1"}, {"SFXT_LAB_SHOTS", "5-3"},
 	         {"SFXT_LAB_HITCH_MS", "0"}, {"SFXT_LAB_FRAMES", "3"}, {"SFXT_LAB_FRAME_DUMPS", "10-20"}, {"SFXT_LAB_STREAM", "5"},
-	         {"SFXT_LAB_STREAM", "5,0"}}) {
+	         {"SFXT_LAB_STREAM", "5,0"}, {"SFXT_LAB_SLOTS", "0"}, {"SFXT_LAB_SLOTS", "16"}}) {
 		std::map<std::string, std::string> values{{"SFXT_SYNCTEST", "1"}};
 		values[name] = value;
 		std::string why;
@@ -249,7 +287,7 @@ void CrossArtsFaceTheSidesForward() {
 // by n - 1 steps, and a frame asked again gets the same pad.
 void TheNetplayBotStartsEachBattleOnItsOwnSeed() {
 	const auto bot = sfxt::lab::MakeNetplayBot({BotProfile::Standard, 5});
-	bot->BeginBattle();
+	bot->BeginBattle(sfxt::game::SidePlayers::One);
 	LabBot first(BotProfile::Standard, 5);
 	std::vector<std::uint16_t> firstPads;
 	for (int f = 0; f < 200; ++f) {
@@ -257,7 +295,7 @@ void TheNetplayBotStartsEachBattleOnItsOwnSeed() {
 		CHECK_EQ(firstPads.back(), first.Next()[1]);
 		CHECK_EQ(bot->PadFor(1, f), firstPads.back()); // a stalled step asks again
 	}
-	bot->BeginBattle();
+	bot->BeginBattle(sfxt::game::SidePlayers::One);
 	LabBot second(BotProfile::Standard, 5 + LabBot::kBattleSeedStep);
 	bool differs = false;
 	for (int f = 0; f < 200; ++f) {
@@ -275,6 +313,7 @@ int main() {
 	TheTwoSlotsPlayDifferently();
 	IdlePlaysNothing();
 	MirrorPlaysTheTurnedPad();
+	FourSlotsPlayTwoASide();
 	EveryPadIsAButtonWord();
 	EachProfilePlaysWhatItIsFor();
 	OnlyPandoraAndCrossArtsPressThePairAfterADown();

@@ -5,11 +5,12 @@
 //   - VersusMode's first step ("VersusMode Launch Init") takes the stage select's Next row instead (MenuFlow's flow
 //     redirect): straight to the VS screen, as the title demo goes;
 //   - VersusEvent::Created builds the Request the select screens would have: the game's own create-request runs with
-//     the machine's inputs it reads replaced (the device-per-slot list answers {0, 0, 1, 1} and the team mode option
-//     reads 0, so there are exactly two player records, one per side), then the four fighters, the stage, its BGM and
-//     every field of the Setting that came from this machine are written from the launch or to a fixed value (the
-//     table in VersusLaunch.cxx), and the VS screen gets its character list;
-//   - VersusEvent::Started writes those fields once more, checks the two player records, logs the Setting ("setting:"
+//     the machine's inputs it reads replaced by the launch's shape (ShapeOf: one human a side reads the device list
+//     {0, 0, 1, 1} and team mode 0, so two player records, one per side; two humans a side {0, 1, 2, 3} and team mode 1,
+//     so four), then the four fighters, the stage, its BGM and every field of the Setting that came from this machine
+//     are written from the launch or to a fixed value (the table in VersusLaunch.cxx), and the VS screen gets its
+//     character list;
+//   - VersusEvent::Started writes those fields once more, checks the player records' count, logs the Setting ("setting:"
 //     lines, which two machines' logs diff byte for byte outside their pointer words) and hands the battle to MenuFlow.
 // The launch is taken by that battle. Game thread. Includes: the C++ library alone.
 
@@ -17,6 +18,7 @@
 #include "HookSet.hxx"
 #include "RequestFill.hxx"
 #include "Setting.hxx"
+#include "SidePlayers.hxx"
 
 #include <array>
 
@@ -33,8 +35,23 @@ namespace sfxt::game {
 // The battle's music: the stage's own (the stage BGM table, no random). The only rule SFxT Ember has.
 enum class BgmRule { StageTheme };
 
+// What a launch hands create-request in place of this machine's inputs (EMBER_VERSUS_RE Q1, C 0x9A4A80), and what it
+// makes of them: the device of each of the four select slots (side 1's two, side 2's two: two different devices on one
+// side make two players there), the Versus team mode option's index (+0x40 of the options: index 1 is two players on
+// each side), the player records that gives, and the Setting's "two humans per side" word (+0x18) the battle reads.
+struct LaunchShape {
+	fill::DeviceSlots devices;
+	int teamModeIndex;
+	int players;
+	int twoHumansPerSide;
+};
+constexpr LaunchShape ShapeOf(SidePlayers players) {
+	return players == SidePlayers::Two ? LaunchShape{{0, 1, 2, 3}, 1, SlotsOf(players), 1} : LaunchShape{{0, 0, 1, 1}, 0, SlotsOf(players), 0};
+}
+
 struct BattleLaunch {
 	LaunchTeams teams;               // [0] side 1 (P1), [1] side 2 (P2)
+	SidePlayers sidePlayers = SidePlayers::One;
 	std::array<char, 4> stage{};     // const.lua `fields`: "UWZ"
 	// All floors (start on floor 0, the next floor after each KO round that does not end the match: Flow::Main::RoundOver
 	// S 0x835CA0 asks S 0xBB4FC0, which reads the gate, Setting +0xB0) or one fixed floor (Floors.hxx).
@@ -59,14 +76,7 @@ std::optional<LaunchRefusal> CheckLaunch(const BattleLaunch& launch);
 
 // The set of Setting fields a launch forces, as a version: a build id names it, so two copies that force different
 // fields never meet in a room (EMBER_VERSUS_RE Q7). Bump it with any change to the table in VersusLaunch.cxx.
-constexpr const char* kVersusSettingFormat = "versus-setting/3";
-
-// What create-request reads from this machine, as a launch hands it over (EMBER_VERSUS_RE Q1, C 0x9A4A80): the device of
-// each of the four slots (side 1's two, side 2's two; two different devices on one side make two players there), and
-// the Versus team mode option's index (+0x40 of the options: index 1 is two players on each side).
-constexpr fill::DeviceSlots kLaunchDeviceSlots = {0, 0, 1, 1};
-constexpr int kLaunchTeamModeIndex = 0;
-constexpr int kLaunchPlayers = 2;
+constexpr const char* kVersusSettingFormat = "versus-setting/4";
 
 // Writes every field of a Setting the launch forces (the table in VersusLaunch.cxx) into `data`, a Setting with its
 // three vectors as the game's create-request built it: rules, seed, the screen group, the +0x104 block (`defaults`:

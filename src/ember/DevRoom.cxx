@@ -2,6 +2,7 @@
 #include "ember/DevRoom.hxx"
 
 #include "battle/NetplayBattle.hxx"
+#include "ember/DevMesh.hxx"
 #include "ember/DevTraining.hxx"
 
 #include "ember/SfxtCostumes.hxx"
@@ -54,6 +55,11 @@ struct Leave {
 struct Plan {
 	Side side = Side::Host;
 	int matches = 1;
+	// The seat this copy takes at table 0 (the library's TableSeats): the host's P1 (0) and a guest's P2 (1) unless
+	// SFXT_DEV_ROOM names another; 2 and 3 are a table of pairs' partners.
+	int seat = 0;
+	// SFXT_DEV_TEAMS=pairs: the host makes table 0 a table of pairs (two players a side) before it sits.
+	bool pairs = false;
 	std::wstring inviteFile;
 	std::optional<int> fixedDelay = 2; // empty: the library's Auto (the delay from the measured ping)
 	int rounds = 1, roundSeconds = 30;
@@ -97,9 +103,9 @@ std::optional<Plan> ReadPlan() {
 	if (!room || !*room) return std::nullopt;
 	Plan plan;
 	char side[16] = {};
-	int matches = 1;
-	if (std::sscanf(room, "%15[a-z],%d", side, &matches) < 1 || matches < 1) {
-		sfxt::Log("dev room: SFXT_DEV_ROOM=%s is not host|guest[,<matches>]: off", room);
+	int matches = 1, seat = -1;
+	if (std::sscanf(room, "%15[a-z],%d,%d", side, &matches, &seat) < 1 || matches < 1 || seat < -1 || seat > 3) {
+		sfxt::Log("dev room: SFXT_DEV_ROOM=%s is not host|guest[,<matches>[,<seat 0-3>]]: off", room);
 		return std::nullopt;
 	}
 	if (std::string(side) == "host") plan.side = Side::Host;
@@ -109,6 +115,9 @@ std::optional<Plan> ReadPlan() {
 		return std::nullopt;
 	}
 	plan.matches = matches;
+	plan.seat = seat >= 0 ? seat : plan.side == Side::Host ? 0 : 1;
+	const char* teams = std::getenv("SFXT_DEV_TEAMS");
+	plan.pairs = teams && std::strcmp(teams, "pairs") == 0;
 	wchar_t file[MAX_PATH] = {};
 	const DWORD length = GetEnvironmentVariableW(L"SFXT_DEV_INVITE", file, MAX_PATH);
 	if (!length || length >= MAX_PATH) {
@@ -171,8 +180,8 @@ constexpr int kOpenings = 3;
 class DevRoom {
 public:
 	explicit DevRoom(Plan plan) : plan_(std::move(plan)) {
-		sfxt::Log("dev room: %s for %d match(es), delay %d, %d round(s) of %d s, room type %d%s%s%s", plan_.side == Side::Host ? "host" : "guest",
-		          plan_.matches, plan_.fixedDelay.value_or(-1), plan_.rounds, plan_.roundSeconds, static_cast<int>(plan_.type),
+		sfxt::Log("dev room: %s at seat %d%s for %d match(es), delay %d, %d round(s) of %d s, room type %d%s%s%s", plan_.side == Side::Host ? "host" : "guest",
+		          plan_.seat, plan_.pairs ? " of a table of pairs" : "", plan_.matches, plan_.fixedDelay.value_or(-1), plan_.rounds, plan_.roundSeconds, static_cast<int>(plan_.type),
 		          !plan_.leave ? "" : plan_.leave->from == Leave::From::Seat ? ", leaving after its seat" : ", leaving during its first match",
 		          plan_.waitInTraining ? ", waiting in Training until called" : "", plan_.sitWhenOtherTrains ? ", sitting once the other trains" : "");
 		if (plan_.side == Side::Host) DeleteFileW(plan_.inviteFile.c_str()); // a stale invitation from an earlier run
@@ -194,7 +203,6 @@ public:
 	}
 
 private:
-	int SeatIndex() const { return plan_.side == Side::Host ? 0 : 1; }
 
 	void Enter(Stage stage) {
 		stage_ = stage;
@@ -286,6 +294,19 @@ private:
 		}
 	}
 
+	// A room action at table 0 as the room shows it now (its epoch and revisions).
+	static commands::RoomAction TableAction(const Snapshot& now, sf4e::room::ActionKind kind) {
+		const auto& room = now.Room();
+		commands::RoomAction act;
+		act.generation = now.session.generation;
+		act.roomAction.kind = kind;
+		act.roomAction.table = 0;
+		act.roomAction.roomEpoch = room.roomEpoch;
+		act.roomAction.revision = room.revision;
+		act.roomAction.tableRevision = room.tables[0].revision;
+		return act;
+	}
+
 	// Another member is in Training (the room's flag, SayTraining).
 	static bool OtherTrains(const Snapshot& now) {
 		const auto& room = now.Room();
@@ -302,33 +323,37 @@ private:
 	}
 
 	void Seat(const Snapshot& now) {
-		if (plan_.sitWhenOtherTrains && now.localSlot != SeatIndex() && !OtherSeenTraining(now)) {
+		if (plan_.sitWhenOtherTrains && now.localSlot != plan_.seat && !OtherSeenTraining(now)) {
 			if (Late(240)) Stop("seat", "no other member went into Training");
 			return;
 		}
-		if (now.localSlot == SeatIndex()) {
-			sfxt::Log("dev room: seated as P%d", SeatIndex() + 1);
+		const auto& room = now.Room();
+		// SFXT_DEV_TEAMS=pairs: the host's table of pairs first, so the partners' seats exist when the guests ask.
+		if (plan_.side == Side::Host && plan_.pairs && room.teams != sf4e::room::Teams::Pairs) {
+			if (Every(3)) {
+				commands::RoomAction teams = TableAction(now, sf4e::room::ActionKind::SetTeams);
+				teams.roomAction.teams = sf4e::room::Teams::Pairs;
+				facade::SubmitRuntimeCommand(std::move(teams));
+			}
+			if (Late(60)) Stop("seat", "the room never became a room of pairs");
+			return;
+		}
+		if (now.localSlot == plan_.seat) {
+			sfxt::Log("dev room: seated in seat %d (side %d)", plan_.seat + 1, sf4e::room::SideOfSeat(plan_.seat) + 1);
 			if (plan_.leave && plan_.leave->from == Leave::From::Seat) leaveClockMs_ = GetTickCount64();
 			readyNotBeforeMs_ = GetTickCount64() + plan_.holdSeconds * 1000ull; // once, at the seat
 			Enter(Stage::Play);
 			return;
 		}
 		if (Every(3)) {
-			commands::RoomAction take;
-			take.generation = now.session.generation;
-			const auto& room = now.Room();
-			take.roomAction.kind = sf4e::room::ActionKind::Queue;
-			take.roomAction.table = 0;
-			take.roomAction.roomEpoch = room.roomEpoch;
-			take.roomAction.revision = room.revision;
-			take.roomAction.tableRevision = room.tables[0].revision;
-			take.roomAction.seat = static_cast<std::int8_t>(SeatIndex());
+			commands::RoomAction take = TableAction(now, sf4e::room::ActionKind::Queue);
+			take.roomAction.seat = static_cast<std::int8_t>(plan_.seat);
 			facade::SubmitRuntimeCommand(std::move(take));
 		}
 		if (Late(60)) Stop("seat", now.helperError.empty() ? "never taken" : now.helperError);
 	}
 
-	// Ready with the picker's pick once both seats are filled and no game is on, again after each game (over its
+	// Ready with the picker's pick once every seat is filled and no game is on, again after each game (over its
 	// post-match or a cancelled game, as the room's Ready for rematch does), until the set is played. A match counts once
 	// its game is Playing.
 	void Play(const Snapshot& now) {
@@ -354,8 +379,8 @@ private:
 		}
 		if (played_ >= 1 && plan_.recolour) Recolour(*std::exchange(plan_.recolour, std::nullopt));
 		const auto& table = now.Room().tables[0];
-		if (plan_.waitInTraining && !trained_ && !(SeatIndex() == 0 ? table.p2 : table.p1)) return WaitInTraining(now);
-		if (!table.p1 || !table.p2 || now.session.readyPending) return;
+		if (plan_.waitInTraining && !trained_ && !sf4e::room::Seat(table, plan_.seat ^ 1).member) return WaitInTraining(now);
+		if (!sf4e::room::SeatsFilled(table) || now.session.readyPending) return;
 		if (GetTickCount64() < readyNotBeforeMs_) return; // SFXT_DEV_HOLD
 		if (Every(5)) {
 			commands::Ready ready;
@@ -476,8 +501,7 @@ static void TickDevEdit() {
 	const bool inRoom = snapshot->session.room != RoomState::Idle;
 	const auto& room = snapshot->Room();
 	const sf4e::room::Place place = sf4e::room::PlaceOf(room, room.localMember);
-	const bool seatedFull = place.kind == sf4e::room::Place::Kind::Seat && room.tables[static_cast<std::size_t>(place.table)].p1 &&
-	                        room.tables[static_cast<std::size_t>(place.table)].p2;
+	const bool seatedFull = place.kind == sf4e::room::Place::Kind::Seat && sf4e::room::SeatsFilled(room.tables[static_cast<std::size_t>(place.table)]);
 	if ((roomRun && !inRoom) || (inRoom && !seatedFull)) return;
 	const char* comma = std::strchr(setting, ',');
 	const bool whenReady = comma && std::strcmp(comma + 1, "ready") == 0;
@@ -493,6 +517,7 @@ static void TickDevEdit() {
 
 void TickDevRoom() {
 	TickDevEdit();
+	TickDevMesh();  // DevMesh.hxx
 	TickDevTrainingSwitches(); // DevTraining.hxx
 	if (std::optional<DevRoom>& room = TheDevRoom()) room->Tick();
 }
@@ -501,11 +526,16 @@ void RouteThroughDevProxy(sfxt::battle::SessionPlan& plan) {
 	wchar_t file[MAX_PATH] = {};
 	const DWORD length = GetEnvironmentVariableW(L"SFXT_DEV_GGPO_PROXY", file, MAX_PATH);
 	if (!length || length >= MAX_PATH) return;
-	const std::uint16_t room = plan.localPort, helper = plan.remote.port;
+	if (plan.sidePlayers != sfxt::game::SidePlayers::One) { // the proxy (udp_impair.py) carries one link
+		sfxt::Log("dev room: SFXT_DEV_GGPO_PROXY carries a 1v1's one link; this match of %d machines goes direct", plan.Players());
+		return;
+	}
+	sfxt::netplay::RollbackSession::Endpoint& remote = plan.remotes[static_cast<std::size_t>(1 - plan.localPlayer)];
+	const std::uint16_t room = plan.localPort, helper = remote.port;
 	plan.localPort = static_cast<std::uint16_t>(room + kProxyBind);
-	plan.remote.port = static_cast<std::uint16_t>(room + kProxyRemote);
+	remote.port = static_cast<std::uint16_t>(room + kProxyRemote);
 	char line[64];
-	std::snprintf(line, sizeof line, "%u %u %u %u", room, helper, plan.localPort, plan.remote.port);
+	std::snprintf(line, sizeof line, "%u %u %u %u", room, helper, plan.localPort, remote.port);
 	const bool written = WriteLine(file, line);
 	sfxt::Log("dev room: GGPO through a proxy: %s%s", line, written ? "" : " (the file could not be written)");
 }
