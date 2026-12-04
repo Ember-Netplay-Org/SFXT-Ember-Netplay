@@ -15,7 +15,9 @@ on both. Reported per battle and copy:
                 stopped: the tally's "taken back"), or one the other copy missed
   near rollback "only here" keys whose frame lies within a rollback of this copy (loaded L .. replayed to T): the
                 misprediction's own sounds
-and the rollback depths (T - L) of the copy, from the probe's lines. Standard library only.
+and the rollback depths (T - L) of the copy, from the probe's lines. A sheet (a) is a sound bank's slot in each process,
+so two copies may number the same bank apart (from a second battle on): each battle's sheets are matched first and the
+pairing printed ("sheets numbered apart"). Standard library only.
 """
 import re
 import sys
@@ -75,6 +77,32 @@ def depths(rollbacks):
     return " ".join(f"{d}:{n}" for d, n in sorted(c.items())) or "none"
 
 
+def sheet_map(x, y):
+    """A's sheet number -> B's for one battle. A sheet is a sound bank's slot in each process, given in the order the banks
+    were loaded, so two copies can number the same bank apart (seen from a second battle on, after the first battle's
+    banks stayed loaded on one copy). Each of A's sheets goes to the B sheet with which it shares the most (frame, cat, b)
+    starts; only a one-to-one answer is used."""
+    votes = Counter()
+    by_rest = {}
+    for frame, cat, sheet, cue in y.starts:
+        by_rest.setdefault((frame, cat, cue), set()).add(sheet)
+    for frame, cat, sheet, cue in x.starts:
+        for other in by_rest.get((frame, cat, cue), ()):
+            votes[(sheet, other)] += 1
+    best = {}
+    for (mine, theirs), n in votes.most_common():
+        if mine not in best and theirs not in best.values():
+            best[mine] = theirs
+    return {m: t for m, t in best.items() if m != t}
+
+
+def remapped(battle, mapping):
+    out = Battle()
+    out.__dict__.update(battle.__dict__)
+    out.starts = Counter({(f, c, mapping.get(s, s), q): n for (f, c, s, q), n in battle.starts.items()})
+    return out
+
+
 def main(argv):
     if len(argv) != 3:
         print(__doc__)
@@ -83,6 +111,10 @@ def main(argv):
     print(f"battles: A {len(a)}, B {len(b)}")
     for i, (x, y) in enumerate(zip(a, b), 1):
         print(f"battle {i}:")
+        mapping = sheet_map(x, y)
+        if mapping:
+            print(f"  sheets numbered apart (A -> B): {', '.join(f'{m} -> {t}' for m, t in sorted(mapping.items()))}")
+            x = remapped(x, mapping)
         for name, me, other in (("A", x, y), ("B", y, x)):
             only = [k for k in me.starts if k not in other.starts]
             only_near = [k for k in only if near(k[0], me.rollbacks)]
