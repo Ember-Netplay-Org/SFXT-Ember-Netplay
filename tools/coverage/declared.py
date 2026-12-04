@@ -8,6 +8,10 @@ Owners are named the way state_coverage.json names them: a class's full RTTI nam
 """
 import os
 import re
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import address_table  # noqa: E402
 
 PREFIX = "XG::SFTK::Battle::"
 SYSTEM = PREFIX + "Detail::System"
@@ -162,22 +166,23 @@ def _class_of_rtti(name):
     return "::".join(reversed([p for p in name[4:].rstrip("@").split("@") if p]))
 
 
+def addresses(repo):
+    """The battle address table (src/game/BattleAddresses.inc, tools/address_table.py)."""
+    return address_table.read(os.path.join(repo, "src", "game", "BattleAddresses.inc"))
+
+
 def ring_keys(repo):
     """{class: memento ring key offset}: BattleAddresses.inc's RING rows (named by their VTABLE row's RTTI name) and the
-    input director's key, which its inputRecord row states."""
-    text = _read(repo, "src/game/BattleAddresses.inc")
-    vtables = {(g, f): _class_of_rtti(n) for g, f, n in
-               re.findall(r"^VTABLE\((\w+), (\w+), 0x[0-9A-F]+, 0x[0-9A-F]+, \"([^\"]+)\"\)", text, re.M)}
-    out = {vtables[(g, f)]: int(k, 16) for g, f, k in re.findall(r"^RING\((\w+), (\w+), 0x([0-9A-F]+)\)", text, re.M)}
-    out[INPUT_DETAIL] = int(re.search(r"keeps the key at \+0x([0-9A-F]+)", text).group(1), 16)
+    input director's key (MementoStore.cxx's kInputDetailKey, which mementoKey.inputRecord's signature holds)."""
+    table = addresses(repo)
+    out = {_class_of_rtti(table.get("VTABLE", r.group, r.field).args["rtti"]): r.args["key"] for r in table.of("RING")}
+    out[INPUT_DETAIL] = _const(_read(repo, "src/game/battle/MementoStore.cxx"), "kInputDetailKey")
     return out
 
 
 def data_globals(repo):
     """{Steam VA: "group.field"}: the address table's DATA rows (globals a module owns)."""
-    text = _read(repo, "src/game/BattleAddresses.inc")
-    return {int(va, 16): "%s.%s" % (g, f)
-            for g, f, va in re.findall(r"^DATA\((\w+), (\w+), 0x([0-9A-F]+), 0x[0-9A-F]+\)", text, re.M)}
+    return {r.value("steam"): r.label for r in addresses(repo).of("DATA")}
 
 
 def snapshot(repo):

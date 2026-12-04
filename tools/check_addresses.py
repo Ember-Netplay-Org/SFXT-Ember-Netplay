@@ -3,8 +3,9 @@
 
 usage: python -I tools/check_addresses.py <exe> <steam|community>
 
-The table is src/game/BattleAddresses.inc (the same file the C++ table is built from) plus
-src/game/MementoTable.inc or MementoTable.Community.inc. Each row says what to verify:
+The tables are the address tables of TABLES (src/game/BattleAddresses.inc, the same file the C++ table is built from),
+read by tools/address_table.py, plus src/game/MementoTable.inc or MementoTable.Community.inc. Each row says what to
+verify:
 
   CODE    the function sits in an executable section and starts with the row's signature
           (?? = a byte that differs between the builds or is relocated)
@@ -28,14 +29,19 @@ import struct
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import address_table  # noqa: E402
+
 EXEC, WRITE, DISCARD = 0x20000000, 0x80000000, 0x02000000
-LINK_TIMES = {"steam": 0x515E967B, "community": 0x515E88D7}
+LINK_TIMES = {"steam": 0x515E967B, "community": 0x515E88D7}  # one per address_table.BUILDS
 SLOTS_IN_CODE = 2
 SRC_GAME = Path(__file__).resolve().parent.parent / "src" / "game"
-ROW = re.compile(r'^(CODE|VTABLE|DATA|OFFSET)\((\w+), (\w+), (0x[0-9A-Fa-f]+), (0x[0-9A-Fa-f]+)(?:, "([^"]*)")?\)\s*$')
+# The address tables checked, each in address_table.py's row form; their RING and SEED rows name VTABLE rows (and
+# rng.emRandom) of the same table.
+TABLES = [SRC_GAME / "BattleAddresses.inc"]
+VERIFIED_BY = {"CODE": "signature", "VTABLE": "rtti"}  # the row argument a CODE or VTABLE row is checked by
+MEMENTO_TABLES = {"steam": "MementoTable.inc", "community": "MementoTable.Community.inc"}
 MEMENTO = re.compile(r'^\s*\{(0x[0-9A-Fa-f]+), 0x[0-9A-Fa-f]+\},\s*// (.+)$')
-RING = re.compile(r'^RING\((\w+), (\w+), (0x[0-9A-Fa-f]+)\)\s*$')
-SEED = re.compile(r'^SEED\((\w+), (\w+), (0x[0-9A-Fa-f]+), (0x[0-9A-Fa-f]+), (0x[0-9A-Fa-f]+)\)\s*$')
 RECORD_SLOT, RECORD_KEY_AT, RECORD_SPAN = 6, 0x32, 0x160
 THUNK = bytes.fromhex("55 8B EC 5D E9")  # push ebp; mov ebp, esp; pop ebp; jmp rel32
 CTOR_SPAN = 0x1000  # the longest constructor a SEED row may name
@@ -213,27 +219,27 @@ def class_to_rtti(cpp_name):
     return ".?AV" + "@".join(reversed(cpp_name.split("::"))) + "@@"
 
 
-def table_rows(column):
-    """(label, kind, va, verify) for each row of both files; column 0 = Steam, 1 = Community."""
+def address_rows(table, build):
+    """(label, kind, va, verify) for each row of one address table (address_table.py), in the file's order."""
     rows = []
-    for line in (SRC_GAME / "BattleAddresses.inc").read_text().splitlines():
-        m = ROW.match(line)
-        if m:
-            kind, group, field, steam, community, verify = m.groups()
-            rows.append((f"{group}.{field}", kind, int((steam, community)[column], 16), verify))
-        m = RING.match(line)
-        if m:
-            group, field, key = m.groups()
-            vftable = next(va for label, kind, va, _ in rows if label == f"{group}.{field}" and kind == "VTABLE")
-            rows.append((f"ring {group}.{field}", "RING", vftable, int(key, 16)))
-        m = SEED.match(line)
-        if m:
-            group, field, steam, community, offset = m.groups()
-            vftable = next(va for label, kind, va, _ in rows if label == f"{group}.{field}" and kind == "VTABLE")
-            emrandom = next(va for label, kind, va, _ in rows if label == "rng.emRandom")
-            rows.append((f"seed {group}.{field}", "SEED", int((steam, community)[column], 16), (vftable, emrandom, int(offset, 16))))
-    memento_file = ("MementoTable.inc", "MementoTable.Community.inc")[column]
-    for line in (SRC_GAME / memento_file).read_text().splitlines():
+    for row in table.rows:
+        if row.kind == "RING":
+            vftable = table.get("VTABLE", row.group, row.field).value(build)
+            rows.append((f"ring {row.label}", "RING", vftable, row.args["key"]))
+        elif row.kind == "SEED":
+            vftable = table.get("VTABLE", row.group, row.field).value(build)
+            emrandom = table.get("VTABLE", "rng", "emRandom").value(build)
+            rows.append((f"seed {row.label}", "SEED", row.value(build), (vftable, emrandom, row.args["offset"])))
+        else:
+            verify = row.args[VERIFIED_BY[row.kind]] if row.kind in VERIFIED_BY else None
+            rows.append((row.label, row.kind, row.value(build), verify))
+    return rows
+
+
+def table_rows(build):
+    """(label, kind, va, verify) for each row of the address tables (TABLES) and the build's memento table."""
+    rows = [r for path in TABLES for r in address_rows(address_table.read(path), build)]
+    for line in (SRC_GAME / MEMENTO_TABLES[build]).read_text().splitlines():
         m = MEMENTO.match(line)
         if m:
             cpp = m.group(2).strip()
@@ -248,12 +254,11 @@ def main(argv):
     sys.stdout.reconfigure(errors="backslashreplace")  # a wrong address can name garbage
     build = argv[2].lower()
     image = Image(argv[1])
-    column = list(LINK_TIMES).index(build)
     failures, checked, absent, layout = [], 0, 0, 0
     records = set()
     if image.link_time != LINK_TIMES[build]:
         failures.append(("exe", f"link time is {image.link_time:#x}, the {build} build is {LINK_TIMES[build]:#x}"))
-    rows = table_rows(column)
+    rows = table_rows(build)
     for label, kind, va, verify in rows:
         if va == 0:
             absent += 1
