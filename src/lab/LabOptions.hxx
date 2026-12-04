@@ -11,7 +11,8 @@
 //                                            none restored (same bot, same seed: the frames a synctest run must equal)
 //   SFXT_LAB_BOT=<profile>[,<seed>]          LabBot's profile (standard, fireballs, supers, crossarts, pandora, assault,
 //                                            tags, throws, corner, idle: LabBot.hxx), seed
-//   SFXT_LAB_SEED=<hex>                      the battle's seed (sim stream, fighters' seed base), default 5EED0000
+//   SFXT_LAB_SEED=<hex>                      the battle's seed (sim stream, fighters' seed base), default 5EED0000; battle n of
+//                                            a run (MATCHES=n) plays this and the bot's seed moved on by n - 1 steps
 //   SFXT_LAB_X1=1                            the frame key's lines (x1: clock, save, restore), a Vfx census per save/load
 //   SFXT_LAB_DISCOVER=<f>,<f>...             CoverageAudit's discovery after these fight frames (coverage: lines)
 //   SFXT_LAB_BYTES=1                         every save keeps its hashed bytes: a mismatch names byte ranges and dumps
@@ -27,6 +28,8 @@
 //                                            part, its inputs and RNG stream to <data dir>rames-<battle>.txt, for
 //                                            tools/refdiff.py; 2 adds every entry's own hash
 //   SFXT_LAB_FRAME_DUMPS=<a>-<b>[,...]       with the record: both scopes' hashed bytes of these frames as state dumps
+//   SFXT_LAB_GAUGE=full                      each team's Cross Gauge at three bars before every update (lab/TeamWatch): the
+//                                            bot's Super Arts, Cross Arts and Cross Assaults happen
 //   SFXT_LAB_TRACE=<a>-<b>[,...]             every Vfx spawn and kill and Eva creation and destruction in the updates of
 //                                            these battle frames, both plays, with callers (lab/EffectTrace.hxx), and
 //                                            the Vfx arena words those updates and their restores change (ArenaWatch)
@@ -63,6 +66,7 @@ struct LabOptions {
 	int frameRecord = 0;                            // SFXT_LAB_FRAMES: 0 off, 1 sums, 2 sums and entries
 	std::vector<std::pair<int, int>> frameDumps;    // battle frame ranges, inclusive
 	std::vector<std::pair<int, int>> trace;         // SFXT_LAB_TRACE: battle frame ranges, inclusive
+	bool gaugeFull = false;                         // SFXT_LAB_GAUGE=full
 
 	bool Shoots(int frame) const;
 };

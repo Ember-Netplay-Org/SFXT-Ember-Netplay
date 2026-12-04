@@ -18,8 +18,9 @@
 //     and logged by the name of the event or condition that counts each word (kTallyNames in Coverage.cxx): Attack hits
 //     by the attacker's move flags, Gem activations, AssaultStart (Cross Assault), PandoraStart, Reversal, the recovery
 //     group (ThrowThru, QuickStanding, CancelChange, FrontRise), Counter, and word 13, the rounds won. They are battle
-//     state (in the director's memento), so a replay never counts twice. Tags have no source yet (the HUD's change hook
-//     never fired in a lab battle; the Team actor's point index is still to find).
+//     state (in the director's memento), so a replay never counts twice;
+//   - the teams themselves (lab/TeamWatch), after each live frame: tag-ins by the kind the game wrote, Cross Assault
+//     entries, each team's highest Cross Gauge.
 // A battle's line and the run's running totals are logged at the battle's end. Game thread only.
 
 #include <array>
@@ -30,6 +31,7 @@
 
 #include "game/battle/BattleEffects.hxx"
 #include "game/battle/BattleObjects.hxx"
+#include "lab/TeamWatch.hxx"
 #include "netplay/NetplayLog.hxx"
 
 namespace sfxt::lab {
@@ -47,6 +49,8 @@ public:
 	// The scene machine's request now (its 0x1C bytes): counted when it changes, and the Match director's tallies read.
 	void Request(const std::uint8_t* request, const game::BattleSystem& s);
 	void Posted(game::BattleEffects::StagePost kind, const void* what) override;
+	// After each live frame (`fight`: of the Fight scene): the teams' tags, Cross Assault entries and gauge.
+	void Live(const game::BattleSystem& s, bool fight) { teams_.Live(s, fight); }
 	// The battle's result is final, or the battle ends: its line, the Match director's tallies (read now if the director
 	// still lives, else at the last scene change) and the run's totals, once per battle (the counts after the first call
 	// stay out of them).
@@ -69,6 +73,7 @@ private:
 	Counts battle_, run_;
 	std::string request_;
 	Tallies tallies_;
+	TeamWatch teams_;
 	unsigned battles_ = 0;
 	bool ended_ = false;
 	int frame_ = -1; // the newest frame played, when a room match tells it (At)

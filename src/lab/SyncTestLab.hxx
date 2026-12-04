@@ -65,6 +65,9 @@ private:
 	void Discover();
 	void WaitForShot();
 	std::uint8_t* TimeState() const;
+	std::uint32_t BattleSeed() const; // this battle's seeds (each battle of a run its own)
+	std::uint32_t BotSeed() const;
+	static constexpr std::uint32_t kSeedStep = 0x9E3779B9u;
 	static constexpr std::size_t kFloor = 0xA8; // the time state's floor
 	game::BattleSystem View() const { return game::BattleSystem(system_, *addresses_); }
 

@@ -168,9 +168,13 @@ public:
 	// What happened to the real sounds, for the battle's sound line (the sidecar logs and resets it).
 	struct Counts {
 		unsigned stubs = 0, pushedOut = 0, started = 0, stopped = 0, retaken = 0, maxStartsPerSync = 0, callbacks = 0,
-			 positions = 0, swapped = 0, categoryStops = 0, ended = 0, chained = 0, madeRoom = 0, startedLate = 0;
+			 positions = 0, swapped = 0, categoryStops = 0, ended = 0, chained = 0, madeRoom = 0, startedLate = 0,
+			 parked = 0, restarted = 0;
 	};
 	const Counts& Tally() const { return counts_; }
+	// Syncs a real sound no stub claims plays on before it is stopped (a rollback can still bring its stub back: two
+	// rollbacks in a row whose predictions of the other side differ take a sound away and give it back).
+	static constexpr int kParkedSyncs = 3;
 	void ClearTally() { counts_ = {}; }
 
 	// A simulated frame begins, inside its Frame scope (NetSimUpdate, after its random number and FPU swap, live and
@@ -296,10 +300,16 @@ public:
 		// stopped (before a rollback replayed the same stop) matches nothing, rather than cutting a newer copy.
 		for (const Sound& stopped : stopped_) {
 			auto real = std::find_if(real_sounds_.begin(), real_sounds_.end(), [&](const Sound& r) { return Follows(r, stopped); });
-			if (real == real_sounds_.end()) continue;
-			real_.Stop(real->args.actor, real->handle);
-			real_sounds_.erase(real);
-			++counts_.stopped;
+			if (real != real_sounds_.end()) {
+				real_.Stop(real->args.actor, real->handle);
+				real_sounds_.erase(real);
+				++counts_.stopped;
+			} else if (auto held = std::find_if(parked_.begin(), parked_.end(), [&](const Parked& p) { return Follows(p.sound, stopped); });
+			           held != parked_.end()) {
+				real_.Stop(held->sound.args.actor, held->sound.handle);
+				parked_.erase(held);
+				++counts_.stopped;
+			}
 		}
 		stopped_.clear();
 		// A stub pushed out of a full category: its real sound plays out (the Actor reuses or steals its player itself),
@@ -316,13 +326,21 @@ public:
 		}
 		pushed_.clear();
 		// A round start cut its categories: the sounds playing out in them stop too.
-		for (const Cut& cut : cut_)
+		for (const Cut& cut : cut_) {
+			const auto inCut = [&](const Sound& r) { return r.args.actor == cut.actor && r.args.category >= cut.first && r.args.category < cut.last; };
 			for (auto r = released_.begin(); r != released_.end();)
-				if (r->args.actor == cut.actor && r->args.category >= cut.first && r->args.category < cut.last) {
+				if (inCut(*r)) {
 					real_.Stop(r->args.actor, r->handle);
 					++counts_.stopped;
 					r = released_.erase(r);
 				} else ++r;
+			for (auto p = parked_.begin(); p != parked_.end();)
+				if (inCut(p->sound)) {
+					real_.Stop(p->sound.args.actor, p->sound.handle);
+					++counts_.stopped;
+					p = parked_.erase(p);
+				} else ++p;
+		}
 		cut_.clear();
 		if (released_.size() > kReleasedKept) released_.erase(released_.begin(), released_.end() - kReleasedKept);
 		// Each stub keeps its own real sound: first the one started for its handle, then (a replay that played other
@@ -367,12 +385,31 @@ public:
 				++counts_.retaken;
 				continue;
 			}
+			// A rollback took the stub away and a later one brought it back (the other side's input changed twice):
+			// the parked real sound is still that sound, so it goes on instead of starting again late.
+			auto held = std::find_if(parked_.begin(), parked_.end(), [&](const Parked& p) { return Follows(p.sound, stub) && p.sound.frame == stub.frame; });
+			if (held != parked_.end()) {
+				real_sounds_.push_back(held->sound);
+				parked_.erase(held);
+				kept_.push_back(true);
+				keep(real_sounds_.size() - 1, stub);
+				++counts_.retaken;
+				continue;
+			}
 			if (stub.frame <= confirmed) start_.push_back(&stub);
 		}
+		// A real sound no stub claims any more is parked: it plays on, unfollowed, for kParkedSyncs more Syncs, and is
+		// stopped then unless a rollback brings its stub back first (above). A sound the sim stops is stopped at once.
+		for (auto p = parked_.begin(); p != parked_.end();)
+			if (--p->syncsLeft == 0) {
+				real_.Stop(p->sound.args.actor, p->sound.handle);
+				++counts_.stopped;
+				p = parked_.erase(p);
+			} else ++p;
 		size_t n = 0;
 		for (size_t i = 0; i < real_sounds_.size(); ++i) {
 			if (kept_[i]) real_sounds_[n++] = real_sounds_[i];
-			else real_.Stop(real_sounds_[i].args.actor, real_sounds_[i].handle), ++counts_.stopped;
+			else parked_.push_back({real_sounds_[i], kParkedSyncs}), ++counts_.parked;
 		}
 		real_sounds_.resize(n);
 		// The kept go on with their callbacks, once per frame (the new ones below, right at their start); each follows a
@@ -381,6 +418,13 @@ public:
 			if (Followed(real)) real_.Follow(real, false);
 		// Kept even when Play fails (handle 0, which Stop ignores), so it is not retried late.
 		for (const Sound* stub : start_) {
+			// One stub, one real start: a second start for the same stub (its handle, frame and arguments) within the
+			// last kRecentStarts is a restart the player hears twice (the audit's DEFECT; Tally().restarted).
+			const auto again = std::find_if(recentStarts_.begin(), recentStarts_.end(), [&](const Sound& r) {
+				return r.handle == stub->handle && r.frame == stub->frame && r.args == stub->args;
+			});
+			if (again != recentStarts_.end()) ++counts_.restarted;
+			recentStarts_[nextRecent_++ % recentStarts_.size()] = *stub;
 			uint32_t handle = real_.Play(stub->args);
 			if (!handle) handle = PlayOverEnded(stub->args);
 			real_sounds_.push_back({stub->args, stub->frame, handle, stub->handle, stub->callback, stub->position});
@@ -400,6 +444,8 @@ public:
 	// then read as ended sounds, and the local sim starts again what it polls. Not for inside a frame.
 	void EndNetplay() {
 		for (const Sound& real : real_sounds_) real_.Stop(real.args.actor, real.handle);
+		for (const Parked& p : parked_) real_.Stop(p.sound.args.actor, p.sound.handle);
+		parked_.clear();
 		state_ = {};
 		real_sounds_.clear();
 		stopped_.clear();
@@ -420,12 +466,15 @@ public:
 		pushed_.clear();
 		cut_.clear();
 		released_.clear();
+		parked_.clear();
+		recentStarts_ = {};
 	}
 
 	// The Actor is destroyed: forget its sounds (its players went with it).
 	void ActorGone(void* actor) {
 		Forget(state_.playing, actor);
 		Forget(real_sounds_, actor);
+		std::erase_if(parked_, [actor](const Parked& p) { return p.sound.args.actor == actor; });
 		Forget(stopped_, actor);
 		Forget(pushed_, actor);
 		Forget(released_, actor);
@@ -490,6 +539,13 @@ private:
 	std::vector<Sound> ended_;        // BeginFrame's scratch
 	std::vector<Sound> released_;     // real sounds of pushed-out stubs, playing out (the newest kReleasedKept)
 	std::vector<Cut> cut_;            // categories a round start cut since the last Sync
+	struct Parked {
+		Sound sound;
+		int syncsLeft;
+	};
+	std::vector<Parked> parked_;      // real sounds no stub claimed at the last Syncs, still playing (see Sync)
+	std::array<Sound, 64> recentStarts_{}; // the stubs of the last real starts (restart check)
+	size_t nextRecent_ = 0;
 	struct Swap {
 		uint32_t from = 0, to = 0;
 	} swap_;

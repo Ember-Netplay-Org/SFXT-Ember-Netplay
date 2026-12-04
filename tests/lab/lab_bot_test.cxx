@@ -38,7 +38,7 @@ int Holding(const std::vector<std::array<std::uint16_t, 2>>& pads, int slot, std
 
 constexpr BotProfile kAll[] = {BotProfile::Standard, BotProfile::Fireballs, BotProfile::Supers, BotProfile::CrossArts,
                                BotProfile::Pandora,  BotProfile::Assault,   BotProfile::Tags,   BotProfile::Throws,
-                               BotProfile::Corner,   BotProfile::Idle};
+                               BotProfile::Corner,   BotProfile::Idle,      BotProfile::Mirror};
 
 void TheSameSeedPlaysTheSameBattle() {
 	for (const BotProfile profile : kAll) {
@@ -80,6 +80,17 @@ void TheTwoSlotsPlayDifferently() {
 	int same = 0;
 	for (const auto& p : pads) same += p[0] == p[1] ? 1 : 0;
 	CHECK(same < kFrames / 2);
+}
+
+// Mirror: side 1's pad is side 0's with left and right swapped, every frame.
+void MirrorPlaysTheTurnedPad() {
+	for (const auto& p : Play(BotProfile::Mirror, 5)) {
+		const std::uint16_t a = p[0], b = p[1];
+		CHECK((a & ~(pad::kLeft | pad::kRight)) == (b & ~(pad::kLeft | pad::kRight)));
+		CHECK(((a & pad::kLeft) != 0) == ((b & pad::kRight) != 0));
+		CHECK(((a & pad::kRight) != 0) == ((b & pad::kLeft) != 0));
+	}
+	CHECK(sfxt::lab::ParseBotProfile("mirror") == BotProfile::Mirror);
 }
 
 void IdlePlaysNothing() {
@@ -187,6 +198,7 @@ int main() {
 	TheSameSeedPlaysTheSameBattle();
 	TheTwoSlotsPlayDifferently();
 	IdlePlaysNothing();
+	MirrorPlaysTheTurnedPad();
 	EveryPadIsAButtonWord();
 	EachProfilePlaysWhatItIsFor();
 	OnlyPandoraAndCrossArtsPressThePairAfterADown();

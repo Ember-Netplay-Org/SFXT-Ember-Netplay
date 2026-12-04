@@ -612,10 +612,14 @@ are 11.4-11.7 ms: inside 12 ms in the product's configuration, not with margin.
 **Where it stands and the exact next step (seventh engineer, 2026-12-04 ~09:30 UTC).** The depth 2+ stop is fixed
 (trails and cancel requests) and so are the sound restarts and losses (E13). Every depth set ran whole matches with 0
 mismatches on the desktop and under Proton: N = 1, 2, 4, 8, random 1..8, mispredict, and the two machines play the same
-battle frame for frame. Checked frames so far (frames compared, whole matches only, 0 mismatches each): N = 1 about
-102,700 (desktop, six matches, five of them UWZ pandora: little variety); N = 2 about 52,000 + L1 (three matches, MSR
-supers); N = 4 about 10,000 + p4's match; N = 8 about 16,000 + p5 (three matches, MSR throws, Proton: 28,044); random
-1..8 with and without mispredict about 34,000. Not yet 100,000 per set, and the coverage rows below still have zeros.
+battle frame for frame. Checked frames so far over DISTINCT battles only (frames compared, whole matches, 0
+mismatches each; a rematch replayed the same battle until 62d85793, so those sets count once): N = 1 about 26,700 (UWZ
+pandora 11, MSR fireballs 2); N = 2 about 49,600 (MSR standard 3, UWZ pandora 5, UWZ pandora 11, MSR supers 9); N = 4
+about 33,000 (JUR corner 7, MSR assault 6, UWZ standard 21 and its second battle); N = 8 about 17,400 (MSR supers 3,
+MSR throws 8); random 1..8 with and without mispredict about 34,000 (UWZ tags 4 twice with two schedules, JUR pandora
+5). Stages so far: MSR, UWZ, JUR (ELV running under Proton: p6). Far from 100,000 per set, and the coverage rows below
+still have zeros (AssaultStart, gems, tags). Since 62d85793 battle n of a run plays the run's seeds moved on by n - 1
+steps, so MATCHES=3 gives three distinct battles.
 Next, in order:
 (1) Fill the depth sets toward 100,000 checked frames each, unattended: desktop `sfxt-lab-run.ps1 run <name> 3600
 INSTANCE=3 MATCHES=3 ...` (one copy while the determinism lane runs two; three when it does not), laptop `nohup setsid
@@ -623,7 +627,9 @@ INSTANCE=3 MATCHES=3 ...` (one copy while the determinism lane runs two; three w
 command.txt, as the Windows one does). Rotate stages (MSR, UWZ, JUR, ELV, a fourth such as HFP), profiles (standard,
 fireballs, throws, corner, pandora, tags) and the items and guest teams (`PICKS=CDY,BLR,PCM,MGM`, quoted), Tekken side
 (`PICKS=KAZ,...`) and mirrors; long rounds for time-over (`idle`).
-(2) Coverage zeros: Cross Assault (the assault profile triggered none: check its input and meter), Super/Cross Arts
+(2) Coverage zeros are BOT defects first: Cross Assault (the assault profile triggered none: check its input, qcb +
+MP+MK, and its condition, both bars?), gems (no set has one: equip a gem loadout in the lab's launch and make a profile
+activate them), Super/Cross Arts
 (which `attack 0x..` word is a super is unconfirmed; the supers/crossarts profiles showed no 0x80/0x100), tags (no
 source: the point fighter is not in Team::Detail::Actor's first 0x70 bytes and HudResync's change hook never fired in a
 lab battle; next candidates: the Analysis director's "Change" handling, S 0x82EDF0, or the time state's team record),

@@ -5,7 +5,8 @@
 // machine's request is read at every first play of a frame (a frame newer than any played before in the session): a
 // replay puts the request back and plays it again, which must not count twice. A first play that a rollback then
 // corrected counts as played (rare: a transition the other side's input took back). The stage's signals and messages
-// (tags, Cross Assault, Pandora, gems...) come through the battle's signal watch, which sees only live frames' posts.
+// come through the battle's signal watch, which sees only live frames' posts; tags, Cross Assault entries, the moves'
+// kinds and the gauge are read from the fighters and teams at the same first plays (lab/TeamWatch).
 // Declared apart from Coverage.hxx so the sidecar sees none of the core's headers.
 
 #include "netplay/NetplayLog.hxx"

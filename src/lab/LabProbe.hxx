@@ -86,6 +86,8 @@ public:
 	void SetEffectTrace(EffectTrace* trace) { effectTrace_ = trace; }
 	// SFXT_LAB_TRACE: the Vfx arenas' words each traced update and restore changed (null: none).
 	void SetArenaWatch(ArenaWatch* watch) { arenaWatch_ = watch; }
+	// SFXT_LAB_GAUGE=full: every update, the first play's and the replay's, starts with full gauges (TeamWatch).
+	void SetGaugeFull(bool full) { gaugeFull_ = full; }
 
 	// netplay::BattleGame
 	std::string_view BuildId() const override { return game_.BuildId(); }
@@ -112,6 +114,7 @@ private:
 	FrameRecord* record_ = nullptr;
 	EffectTrace* effectTrace_ = nullptr;
 	ArenaWatch* arenaWatch_ = nullptr;
+	bool gaugeFull_ = false;
 	int lastSaved_ = -1; // the frame of the newest save: the next update starts from it
 	void* system_ = nullptr;
 	const game::BattleAddresses* addresses_ = nullptr;

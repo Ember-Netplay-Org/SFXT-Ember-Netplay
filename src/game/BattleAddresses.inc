@@ -68,6 +68,7 @@ VTABLE(objects, vfxActor, 0xE39F34, 0xE34F04, ".?AVActor@Impl@Vfx@Battle@SFTK@XG
 VTABLE(objects, vfxContainer, 0xE3A3EC, 0xE353BC, ".?AVContainer@Impl@Vfx@Battle@SFTK@XG@@")
 VTABLE(objects, postEffectActor, 0xE3A948, 0xE35918, ".?AVPostEffectActor@Vfx@Battle@SFTK@XG@@")
 VTABLE(objects, teamActor, 0xE3BA6C, 0xE36A3C, ".?AVActor@Detail@Team@Battle@SFTK@XG@@")
+VTABLE(objects, teamStatus, 0xE3BBAC, 0xE36B7C, ".?AVStatusComponent@Detail@Team@Battle@SFTK@XG@@")
 VTABLE(objects, aiActor, 0xE3C2E0, 0xE372B0, ".?AVActor@Detail@AI@Battle@SFTK@XG@@")
 VTABLE(objects, itemActor, 0xE3C0A4, 0xE37074, ".?AVItemActor@Battle@SFTK@XG@@")
 VTABLE(objects, itemBlrMask, 0xE3BDB4, 0xE36D84, ".?AVItemActor_BLR_Mask@Battle@SFTK@XG@@")

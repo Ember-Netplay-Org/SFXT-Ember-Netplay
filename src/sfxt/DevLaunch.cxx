@@ -75,6 +75,16 @@ bool Configure() {
 		launch.floors = floor >= 0 ? game::Floors::Fixed(floor) : game::Floors::All();
 	}
 	launch.stage = Code(stage);
+	// SFXT_FORCE_GEMS: up to five gem ids separated by dots ("312.6.26.509"), equipped by all four fighters (the lab's
+	// gem coverage); ids from the game's gem table, unchecked here.
+	if (const char* text = getenv("SFXT_FORCE_GEMS")) {
+		game::Gems gems = game::kNoGems;
+		int ids[5] = {-1, -1, -1, -1, -1};
+		const int read = sscanf_s(text, "%d.%d.%d.%d.%d", &ids[0], &ids[1], &ids[2], &ids[3], &ids[4]);
+		for (int i = 0; i < read && i < 5; ++i)
+			if (ids[i] >= 0 && ids[i] < 0xFFFF) gems[static_cast<std::size_t>(i)] = static_cast<std::uint16_t>(ids[i]);
+		for (game::LaunchTeam& team : launch.teams) team.point.gems = team.partner.gems = gems;
+	}
 	if (const char* rules = getenv("SFXT_FORCE_RULES")) sscanf_s(rules, "%d/%d", &launch.rounds, &launch.roundSeconds);
 	const char* seed = getenv("SFXT_FORCE_SEED");
 	launch.seed = seed ? static_cast<uint32_t>(strtoul(seed, nullptr, 16)) : 0x5EED0000u;
