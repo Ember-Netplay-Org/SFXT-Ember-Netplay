@@ -19,6 +19,9 @@
 #include <ggponet.h>
 #include <windows.h>
 
+#include <cstdio>
+#include <cstdlib>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -66,6 +69,18 @@ void __cdecl OnGgpoAssertion(const char* message) {
 	sfxt::FlushLog();
 }
 
+// SFXT_PACE=<dead zone frames>,<gain>,<smoothing> (developer, rung R5): the pacer's knobs; unset, SF4's.
+std::optional<sfxt::netplay::PaceTuning> PaceTuningFromSwitch() {
+	const char* value = std::getenv("SFXT_PACE");
+	if (!value || !*value) return std::nullopt;
+	sfxt::netplay::PaceTuning tuning;
+	if (std::sscanf(value, "%lf,%lf,%lf", &tuning.deadZoneFrames, &tuning.gain, &tuning.smoothing) != 3) {
+		sfxt::Log("netplay: SFXT_PACE=%s is not <dead zone>,<gain>,<smoothing>: SF4's pacing", value);
+		return std::nullopt;
+	}
+	return tuning;
+}
+
 const sfxt::battle::MatchFlow kGameFlow = {&sfxt::game::TakeLaunchedBattle, &sfxt::game::RequestLeaveBattle};
 
 } // namespace
@@ -81,6 +96,11 @@ bool RoomBattle::Install(sfxt::game::BattlePatches::MatchStarted matchStarted, c
 	netplay_->SetPadSource(development.pads);
 	sfxt::battle::SaveWatch* watch = development.watchSaves ? development.watchSaves(stack_->Game()) : nullptr;
 	netplay_->SetSaveWatch(watch);
+	if (const std::optional<sfxt::netplay::PaceTuning> tuning = PaceTuningFromSwitch()) {
+		netplay_->TunePacing(*tuning);
+		sfxt::Log("netplay: pacing tuned: dead zone %.2f frames, gain %.4f, smoothing %.4f", tuning->deadZoneFrames, tuning->gain,
+		          tuning->smoothing);
+	}
 	sfxt::game::SetBattleDriver(&*netplay_);
 	sfxt::game::SetFrameEndClient(&*netplay_);
 	ggpo_set_assert_handler(&OnGgpoAssertion);

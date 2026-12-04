@@ -20,6 +20,13 @@ FramePacer::FramePacer()
 	controller_.continuous = true;
 }
 
+void FramePacer::Tune(const PaceTuning& tuning)
+{
+	controller_.riftDeadZoneFrames = tuning.deadZoneFrames;
+	controller_.riftGain = tuning.gain;
+	controller_.riftSmoothing = tuning.smoothing;
+}
+
 void FramePacer::Reset()
 {
 	controller_.Reset();
