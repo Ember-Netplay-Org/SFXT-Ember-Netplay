@@ -6,6 +6,7 @@
 #include "ember/SfxtCostumes.hxx"
 #include "ember/SfxtGame.hxx"
 #include "ember/SfxtOverlay.hxx"
+#include "ember/SfxtSettings.hxx"
 #include "ember/SfxtShell.hxx"
 #include "game/D3D9Hooks.hxx"
 #include "game/FramePart.hxx"
@@ -184,7 +185,7 @@ void RunExit()
 	s_state = HostState::Stopped;
 	facade::ShutdownNetplay(true);
 	facade::StopHelper();
-	StopPreferences();
+	settings::Stop();
 	sfxt::Log("ember: %s, stopped the helper and saved the settings for the game's exit",
 		left ? "out of any room" : "the room was not left in time");
 }

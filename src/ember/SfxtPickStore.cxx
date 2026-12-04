@@ -4,15 +4,16 @@
 #include "ember/SfxtCatalog.hxx"
 #include "ember/SfxtLook.hxx"
 #include "ember/SfxtRoster.hxx"
+#include "ember/SfxtSettings.hxx"
+#include "sfxt/Sfxt.hxx"
 
 #include "netplay/SettingsStore.hxx"
-
-#include <nlohmann/json.hpp>
 
 #include <filesystem>
 #include <fstream>
 #include <optional>
 #include <sstream>
+#include <string>
 #include <system_error>
 
 namespace sfxte {
@@ -78,37 +79,50 @@ std::optional<picks::SfxtFighter> FittedLook(const picks::SfxtFighter& look)
 	return fits ? look : picks::SfxtFighter{look.id, 0, 0};
 }
 
+// The overlay section's key, as SFV's picks are "sfvPicks".
+constexpr const char* kSection = "sfxtPicks";
+
+// A pick file an earlier build or a test rig left beside the settings.
 std::filesystem::path PickFile()
 {
 	return std::filesystem::path(sf4e::netplay::SettingsStore::DefaultDirectory()) / L"sfxt-pick.json";
 }
 
-StoredPicks Load()
-{
-	std::ifstream file(PickFile(), std::ios::binary);
-	if (!file) return {Fitted({}), {}};
-	std::stringstream text;
-	text << file.rdbuf();
-	return PickFromJson(text.str());
-}
+struct Store {
+	StoredPicks stored;
+	bool writable = true; // false: the settings could not be read, so this run's picks never replace them
+};
 
-// Through a temporary file and a rename, so a crash mid-write leaves the last pick.
-void Save(const StoredPicks& stored)
+// The pick at the first use: a pick file left beside the settings (taken, then removed), else the settings' own.
+Store Load()
 {
-	const std::filesystem::path path = PickFile(), temporary = path.wstring() + L".new";
-	std::error_code error;
-	std::filesystem::create_directories(path.parent_path(), error);
-	{
-		std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
-		if (!(file << PickJson(stored))) return;
+	Store store{{Fitted({}), {}}, true};
+	if (std::ifstream file{PickFile(), std::ios::binary}) {
+		std::stringstream text;
+		text << file.rdbuf();
+		file.close();
+		store.stored = PickFromJson(nlohmann::json::parse(text.str(), nullptr, false));
+		std::error_code ignored;
+		std::filesystem::remove(PickFile(), ignored);
+		settings::QueueOverlay({{kSection, PickJson(store.stored)}});
+		sfxt::Log("picks: the pick file beside the settings is taken into them");
+		return store;
 	}
-	std::filesystem::rename(temporary, path, error);
+	json overlay;
+	std::string error;
+	if (!settings::Store().LoadOverlay(overlay, error)) {
+		sfxt::Log("picks: the saved picks could not be read (%s); this run starts without them and does not write them", error.c_str());
+		store.writable = false;
+		return store;
+	}
+	if (const auto saved = overlay.find(kSection); saved != overlay.end()) store.stored = PickFromJson(*saved);
+	return store;
 }
 
-StoredPicks& Stored()
+Store& Stored()
 {
-	static StoredPicks stored = Load();
-	return stored;
+	static Store store = Load();
+	return store;
 }
 
 } // namespace
@@ -120,23 +134,23 @@ bool operator==(const PlayerPick& a, const PlayerPick& b)
 
 const PlayerPick& CurrentPick()
 {
-	return Stored().pick;
+	return Stored().stored.pick;
 }
 
 const PlayerPick& SetPick(const PlayerPick& pick)
 {
-	StoredPicks& stored = Stored();
-	StoredPicks next{Fitted(pick), stored.looks};
+	Store& store = Stored();
+	StoredPicks next{Fitted(pick), store.stored.looks};
 	for (const picks::SfxtFighter& member : {next.pick.team.point, next.pick.team.partner}) next.looks[member.id] = member;
-	if (next.pick == stored.pick && next.looks == stored.looks) return stored.pick;
-	stored = std::move(next);
-	Save(stored);
-	return stored.pick;
+	if (next.pick == store.stored.pick && next.looks == store.stored.looks) return store.stored.pick;
+	store.stored = std::move(next);
+	if (store.writable) settings::QueueOverlay({{kSection, PickJson(store.stored)}});
+	return store.stored.pick;
 }
 
 const Looks& RememberedLooks()
 {
-	return Stored().looks;
+	return Stored().stored.looks;
 }
 
 picks::SfxtFighter LookIn(const Looks& looks, int fighter)
@@ -145,7 +159,7 @@ picks::SfxtFighter LookIn(const Looks& looks, int fighter)
 	return found == looks.end() ? picks::SfxtFighter{fighter, 0, 0} : found->second;
 }
 
-std::string PickJson(const StoredPicks& stored)
+json PickJson(const StoredPicks& stored)
 {
 	const PlayerPick& pick = stored.pick;
 	json value = {{"point", FighterJson(pick.team.point)}, {"partner", FighterJson(pick.team.partner)}, {"gems", pick.team.gems},
@@ -156,12 +170,11 @@ std::string PickJson(const StoredPicks& stored)
 	json looks = json::object();
 	for (const auto& [id, look] : stored.looks) looks[roster::FighterAt(id)->code] = LookJson(look);
 	value["looks"] = std::move(looks);
-	return value.dump(1, '\t');
+	return value;
 }
 
-StoredPicks PickFromJson(const std::string& text)
+StoredPicks PickFromJson(const json& value)
 {
-	const json value = json::parse(text, nullptr, false);
 	if (!value.is_object()) return {Fitted({}), {}};
 	StoredPicks stored;
 	PlayerPick& pick = stored.pick;

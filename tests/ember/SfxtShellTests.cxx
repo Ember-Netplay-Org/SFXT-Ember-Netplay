@@ -215,23 +215,23 @@ TEST_CASE("the pick file round-trips a pick by the game's codes")
 	stored.pick.team.point.colour = 3;
 	stored.pick.team.partner.colour = 4;
 	stored.pick.stage = roster::StageChoice(roster::StageIdOf("JUR"), roster::Floors::Fixed(1));
-	const std::string text = PickJson(stored);
-	CHECK(text.find("\"KAZ\"") != std::string::npos);
-	CHECK(text.find("\"JUR\"") != std::string::npos);
+	const nlohmann::json text = PickJson(stored);
+	CHECK(text.dump().find("\"KAZ\"") != std::string::npos);
+	CHECK(text.dump().find("\"JUR\"") != std::string::npos);
 	CHECK(PickFromJson(text).pick == stored.pick);
 }
 
 TEST_CASE("the pick file is fitted where it is not a valid team")
 {
-	const PlayerPick fallback = PickFromJson("not json").pick;
+	const PlayerPick fallback = PickFromJson(nlohmann::json("not json")).pick;
 	CHECK(picks::ValidTeam(fallback.team));
 	CHECK(fallback.stage == catalog::VersusStageChoices().front());
-	const PlayerPick twice = PickFromJson(R"({"point":{"fighter":"RYU"},"partner":{"fighter":"RYU"},"stage":{"code":"TRN"}})").pick;
+	const PlayerPick twice = PickFromJson(nlohmann::json::parse(R"({"point":{"fighter":"RYU"},"partner":{"fighter":"RYU"},"stage":{"code":"TRN"}})")).pick;
 	CHECK(picks::ValidTeam(twice.team));
 	CHECK(twice.team.point.id == roster::FighterIdOf("RYU"));
 	CHECK(twice.team.partner.id != twice.team.point.id);
 	CHECK(twice.stage == catalog::VersusStageChoices().front());
-	const PlayerPick unknown = PickFromJson(R"({"point":{"fighter":"XXX","costume":9},"partner":{"fighter":"KEN","colour":-3}})").pick;
+	const PlayerPick unknown = PickFromJson(nlohmann::json::parse(R"({"point":{"fighter":"XXX","costume":9},"partner":{"fighter":"KEN","colour":-3}})")).pick;
 	CHECK(picks::ValidTeam(unknown.team));
 	CHECK(unknown.team.partner.id == roster::FighterIdOf("KEN"));
 	CHECK(unknown.team.partner.colour == 0);

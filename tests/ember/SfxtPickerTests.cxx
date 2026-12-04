@@ -438,24 +438,24 @@ TEST_CASE("the pick file keeps the team, Random, the stage and every fighter's l
 	stored.pick.random = true;
 	stored.pick.stage = roster::StageChoice(roster::StageIdOf("JUR"), roster::Floors::Fixed(1));
 	stored.looks = {{Id("KAZ"), {Id("KAZ"), 2, 3}}, {Id("GUL"), {Id("GUL"), 1, 4}}};
-	const std::string text = PickJson(stored);
-	CHECK(text.find("\"GUL\"") != std::string::npos);
+	const nlohmann::json text = PickJson(stored);
+	CHECK(text.dump().find("\"GUL\"") != std::string::npos);
 	const StoredPicks back = PickFromJson(text);
 	CHECK(back.pick == stored.pick);
 	// All floors is written as "all"; a file from before the choice (a number for a one-floor stage) reads as all floors.
 	stored.pick.stage = roster::StageChoice(roster::StageIdOf("MSR"), roster::Floors::All());
-	CHECK(PickJson(stored).find("\"all\"") != std::string::npos);
+	CHECK(PickJson(stored).dump().find("\"all\"") != std::string::npos);
 	CHECK(PickFromJson(PickJson(stored)).pick.stage == stored.pick.stage);
-	CHECK(PickFromJson(R"({"stage": {"code": "UWZ", "floor": 0}})").pick.stage ==
+	CHECK(PickFromJson(nlohmann::json::parse(R"({"stage": {"code": "UWZ", "floor": 0}})")).pick.stage ==
 	      roster::StageChoice(roster::StageIdOf("UWZ"), roster::Floors::All()));
-	CHECK(PickFromJson(R"({"stage": {"code": "MSR"}})").pick.stage == roster::StageChoice(roster::StageIdOf("MSR"), roster::Floors::All()));
+	CHECK(PickFromJson(nlohmann::json::parse(R"({"stage": {"code": "MSR"}})")).pick.stage == roster::StageChoice(roster::StageIdOf("MSR"), roster::Floors::All()));
 	CHECK(back.looks == stored.looks);
 	CHECK(LookIn(back.looks, Id("GUL")) == picks::SfxtFighter{Id("GUL"), 1, 4});
 	CHECK(LookIn(back.looks, Id("RYU")) == picks::SfxtFighter{Id("RYU"), 0, 0});
 	stored.pick.stage = catalog::kRandomStage;
 	CHECK(PickFromJson(PickJson(stored)).pick.stage == catalog::kRandomStage);
 	// A look the fighter cannot wear is its first; one of a fighter the roster lacks is dropped.
-	const StoredPicks odd = PickFromJson(R"({"looks":{"PCM":{"costume":2,"colour":5},"XXX":{"costume":0}}})");
+	const StoredPicks odd = PickFromJson(nlohmann::json::parse(R"({"looks":{"PCM":{"costume":2,"colour":5},"XXX":{"costume":0}}})"));
 	CHECK(odd.looks.size() == 1u);
 	CHECK(LookIn(odd.looks, Id("PCM")) == picks::SfxtFighter{Id("PCM"), 0, 0});
 }

@@ -5,6 +5,7 @@
 #include "ember/PlayerName.hxx"
 #include "ember/SfxtCostumes.hxx"
 #include "ember/SfxtSaveColours.hxx"
+#include "ember/SfxtSettings.hxx"
 #include "ember/SfxtOverlay.hxx"
 #include "ember/RoomBattle.hxx"
 #include "ember/SfxtPads.hxx"
@@ -20,8 +21,6 @@
 #include "common/InstalledContent.hxx"
 #include "common/PadKind.hxx"
 #include "netplay/PlayerPreferencesJson.hxx"
-#include "netplay/SettingsStore.hxx"
-#include "netplay/SettingsWriter.hxx"
 #include "sf4e/sf4e__AbsentGameFeatures.hxx"
 #include "sf4e/sf4e__GameAdapter.hxx"
 
@@ -167,8 +166,8 @@ private:
 	int pressedSlot_ = -1; // the XInput slot pressed last, -1 before any
 };
 
-// The settings go to the library's settings store beside the sidecar (ProductIdentity::settingsBesideModule), as SFV
-// Ember's writer does. A test copy (PlayerName.hxx) keeps its own name out of them.
+// The preferences go to Ember's settings through the process's one writer (SfxtSettings.hxx), as SFV Ember's do. A test
+// copy (PlayerName.hxx) keeps its own name out of them.
 class SfxtPreferences final : public Preferences {
 public:
 	Device SavedGameplayDevice() override { return {input::PadXInput, 0, std::nullopt}; }
@@ -177,26 +176,14 @@ public:
 	bool Save(const sf4e::netplay::PlayerPreferences& preferences) override { return Queue(preferences) != 0; }
 	std::uint64_t Queue(const sf4e::netplay::PlayerPreferences& preferences) override
 	{
-		if (stopped_ || !preferences.Valid()) return 0;
-		if (!writer_) writer_ = std::make_unique<sf4e::netplay::SettingsWriter>(sf4e::netplay::SettingsStore::DefaultDirectory());
+		if (!preferences.Valid()) return 0;
 		nlohmann::json values = sf4e::netplay::PlayerPreferencesJson(preferences);
 		if (TestCopy()) values.erase("displayName");
-		return writer_->QueueLauncher(std::move(values));
+		return settings::QueueLauncher(std::move(values));
 	}
-	bool Saved(std::uint64_t revision) override { return writer_ && revision && writer_->SavedLauncherRevision() >= revision; }
-	bool Pending() override { return writer_ && writer_->GetStatus().pending; }
-	std::string Error() override { return writer_ ? writer_->GetStatus().error : std::string(); }
-	void Stop()
-	{
-		stopped_ = true;
-		if (!writer_) return;
-		writer_->Stop();
-		if (writer_->GetStatus().pending) sfxt::Log("ember: the settings could not be saved before exit: %s", Error().c_str());
-	}
-
-private:
-	std::unique_ptr<sf4e::netplay::SettingsWriter> writer_;
-	bool stopped_ = false;
+	bool Saved(std::uint64_t revision) override { return settings::LauncherSaved(revision); }
+	bool Pending() override { return settings::Pending(); }
+	std::string Error() override { return settings::Error(); }
 };
 
 // No Steam (the community build has none), no away sound, no custom content, no self-test.
@@ -267,11 +254,6 @@ const std::string* ReadBuildId()
 		ready.store(true, std::memory_order_release);
 	});
 	return &id;
-}
-
-void StopPreferences()
-{
-	s_preferences.Stop();
 }
 
 } // namespace sfxte

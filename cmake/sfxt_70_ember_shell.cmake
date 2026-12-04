@@ -31,6 +31,7 @@ add_library(sfxt_ember STATIC
     "${SFXT_EMBER_DIR}/SfxtPictures.cxx"
     "${SFXT_EMBER_DIR}/SfxtSelection.cxx"
     "${SFXT_EMBER_DIR}/SfxtSelectionScreen.cxx"
+    "${SFXT_EMBER_DIR}/SfxtSettings.cxx"
     "${SFXT_EMBER_DIR}/SfxtShell.cxx")
 # The sidecar's generated Version.hxx (the build id names the version).
 target_include_directories(sfxt_ember PRIVATE "${SFXT_GENERATED}")

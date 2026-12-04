@@ -15,7 +15,4 @@ namespace sfxte {
 // game data's fingerprint has been read, which a thread of the sidecar does at start. Fixed once given. Any thread.
 const std::string* ReadBuildId();
 
-// The settings still queued are written and the preferences' writer stops: once, as the game exits (EmberHost).
-void StopPreferences();
-
 } // namespace sfxte

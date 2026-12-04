@@ -41,7 +41,9 @@ is refused for now, with the runtime's own notice. M3 starts the battle from it.
 - `src/ember/SfxtSelectionScreen`: `SfxtPicker`, the picker (below; `docs/design/EMBER_PICKER.md`), on `SfxtPickPages`
   (what each page lists and does), `SfxtPickDraw` (its drawing) and `SfxtPictures` (the game's pictures as textures).
 - `src/ember/EmberHost`: the composition root of the shell side, and the runtime's start, tick and exit.
-- `src/ember/SfxtPickStore`: the team and stage, kept in `SFxTEmber\sfxt-pick.json` by fighter and stage codes.
+- `src/ember/SfxtPickStore`: the team and stage, kept in the overlay section of Ember's settings (`sfxtPicks` in
+  `SFxTEmber\settings.json`, written by `SfxtSettings`' one writer) by fighter and stage codes; a `sfxt-pick.json` beside
+  them (a rig's `write-pick.py`) is taken in at the first use and removed.
 
 ## A presented frame, in order (game thread: the sidecar turns the game's render thread off)
 
