@@ -71,8 +71,7 @@ void TheRoomsMatchIsTheLaunch() {
 	CHECK_EQ(launch.teams[1].partner.colour, 0);
 	CHECK(launch.teams[1].partner.palette == kBlueJin);
 	CHECK_EQ(Text(launch.stage), std::string("MSR"));
-	CHECK_EQ(launch.floor, 2);
-	CHECK(!launch.floorChanges); // a fixed floor, as the game's own select leaves the gate
+	CHECK(launch.floors == sfxt::game::Floors::Fixed(2)); // a fixed floor, as the game's own select leaves the gate
 	CHECK_EQ(launch.rounds, 1);
 	CHECK_EQ(launch.roundSeconds, 30);
 	CHECK_EQ(launch.seed, 0xC0FFEEu);
@@ -86,7 +85,7 @@ bool SameLaunch(const sfxt::game::BattleLaunch& a, const sfxt::game::BattleLaunc
 	for (std::size_t side = 0; side < 2; ++side)
 		if (!SameFighter(a.teams[side].point, b.teams[side].point) || !SameFighter(a.teams[side].partner, b.teams[side].partner))
 			return false;
-	return a.stage == b.stage && a.floor == b.floor && a.floorChanges == b.floorChanges && a.rounds == b.rounds && a.roundSeconds == b.roundSeconds && a.seed == b.seed &&
+	return a.stage == b.stage && a.floors == b.floors && a.rounds == b.rounds && a.roundSeconds == b.roundSeconds && a.seed == b.seed &&
 		a.bgm == b.bgm;
 }
 
@@ -118,7 +117,7 @@ void WhatTheGameCannotPlayIsRefused() {
 	match.picks[1].ultra = match.picks[1].fighter; // one fighter twice on a team
 	CHECK(Refusal(match) == ember::game::EntryRefusal::UnsupportedMatch);
 	match = Match();
-	match.stage = roster::StageChoice(roster::StageIdOf("TRN"), roster::Floors::AllFloors()); // Versus does not offer the Training stage
+	match.stage = roster::StageChoice(roster::StageIdOf("TRN"), roster::Floors::All()); // Versus does not offer the Training stage
 	CHECK(Refusal(match) == ember::game::EntryRefusal::UnsupportedStage);
 	match = Match();
 	match.stage = -1; // P1 sent no stage
@@ -198,18 +197,18 @@ void ALookTheRosterLacksIsRefused() {
 // there with the gate clear. A one-floor stage is all floors.
 void AllFloorsStartsOnTheFirstAndChanges() {
 	RoomMatch match = Match();
-	match.stage = roster::StageChoice(roster::StageIdOf("MSR"), roster::Floors::AllFloors());
+	match.stage = roster::StageChoice(roster::StageIdOf("MSR"), roster::Floors::All());
 	sfxt::game::BattleLaunch launch = LaunchOf(BattleLaunchFromRoom(match));
-	CHECK_EQ(launch.floor, 0);
-	CHECK(launch.floorChanges);
+	CHECK(launch.floors == sfxt::game::Floors::All());
+	CHECK_EQ(launch.floors.StartingFloor(), 0);
+	CHECK(launch.floors.Change());
 	match.stage = roster::StageChoice(roster::StageIdOf("MSR"), roster::Floors::Fixed(1));
 	launch = LaunchOf(BattleLaunchFromRoom(match));
-	CHECK_EQ(launch.floor, 1);
-	CHECK(!launch.floorChanges);
-	match.stage = roster::StageChoice(roster::StageIdOf("UWZ"), roster::Floors::AllFloors());
+	CHECK_EQ(launch.floors.StartingFloor(), 1);
+	CHECK(!launch.floors.Change());
+	match.stage = roster::StageChoice(roster::StageIdOf("UWZ"), roster::Floors::All());
 	launch = LaunchOf(BattleLaunchFromRoom(match));
-	CHECK_EQ(launch.floor, 0);
-	CHECK(launch.floorChanges);
+	CHECK(launch.floors == sfxt::game::Floors::All());
 }
 
 } // namespace

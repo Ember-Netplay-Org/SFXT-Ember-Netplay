@@ -2,6 +2,7 @@
 
 #include "ember/SfxtLook.hxx"
 
+#include <algorithm>
 #include <cstring>
 #include <iterator>
 
@@ -72,18 +73,27 @@ int StageIdOf(const char* code)
 
 namespace {
 
-bool Offers(const Stage& stage, Floors floors)
+bool Offers(int stage, Floors floors)
 {
-	return floors.kind == Floors::Kind::All || (stage.floors > 1 && floors.fixed >= 0 && floors.fixed < stage.floors);
+	const std::vector<Floors> choices = FloorChoices(stage);
+	return std::find(choices.begin(), choices.end(), floors) != choices.end();
 }
 
 } // namespace
 
-std::int64_t StageChoice(int stage, Floors floors)
+std::vector<Floors> FloorChoices(int stage)
 {
 	const Stage* entry = StageAt(stage);
-	if (!entry || !Offers(*entry, floors)) return -1;
-	return static_cast<std::int64_t>(stage) * kFloorSlots + (floors.kind == Floors::Kind::All ? kAllFloorsSlot : floors.fixed);
+	if (!entry) return {};
+	std::vector<Floors> choices{Floors::All()};
+	for (int floor = 0; entry->floors > 1 && floor < entry->floors; ++floor) choices.push_back(Floors::Fixed(floor));
+	return choices;
+}
+
+std::int64_t StageChoice(int stage, Floors floors)
+{
+	if (!Offers(stage, floors)) return -1;
+	return static_cast<std::int64_t>(stage) * kFloorSlots + (floors.AllFloors() ? kAllFloorsSlot : floors.StartingFloor());
 }
 
 std::optional<StageFloor> VersusStageOf(std::int64_t choice)
@@ -92,8 +102,8 @@ std::optional<StageFloor> VersusStageOf(std::int64_t choice)
 	const int stage = static_cast<int>(choice / kFloorSlots);
 	const int slot = static_cast<int>(choice % kFloorSlots);
 	const Stage* entry = choice / kFloorSlots < StageCount() ? StageAt(stage) : nullptr;
-	const Floors floors = slot == kAllFloorsSlot ? Floors::AllFloors() : Floors::Fixed(slot);
-	if (!entry || !entry->versus || !Offers(*entry, floors)) return std::nullopt;
+	const Floors floors = slot == kAllFloorsSlot ? Floors::All() : Floors::Fixed(slot);
+	if (!entry || !entry->versus || !Offers(stage, floors)) return std::nullopt;
 	return StageFloor{stage, floors};
 }
 

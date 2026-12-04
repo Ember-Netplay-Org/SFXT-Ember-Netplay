@@ -136,20 +136,20 @@ TEST_CASE("Versus stages are packed with their floor choices: all floors, then e
 	}
 	const std::vector<std::int64_t>& choices = catalog::VersusStageChoices();
 	CHECK(choices.size() == floors);
-	CHECK(roster::VersusStageOf(choices.front())->floors == Floors::AllFloors()); // the default
+	CHECK(roster::VersusStageOf(choices.front())->floors == Floors::All()); // the default
 	for (const std::int64_t choice : choices) {
 		CAPTURE(choice);
 		CHECK(catalog.validStage(choice));
 		CHECK(catalog.resolveStage(static_cast<int>(choice), 7, {}, nullptr, {}) == choice);
 		CHECK_FALSE(catalog::StageName(choice).empty());
 	}
-	CHECK_FALSE(catalog.validStage(roster::StageChoice(roster::StageIdOf("TRN"), Floors::AllFloors()))); // Training is not a Versus stage
+	CHECK_FALSE(catalog.validStage(roster::StageChoice(roster::StageIdOf("TRN"), Floors::All()))); // Training is not a Versus stage
 	CHECK_FALSE(catalog.validStage(roster::StageIdOf("UWZ") * roster::kFloorSlots)); // no fixed floor on a one-floor stage
 	CHECK(catalog.resolveStage(-5, 0, {}, nullptr, {}) == choices.front());
 	const int mishima = roster::StageIdOf("MSR");
 	CHECK(catalog::StageName(roster::StageChoice(mishima, Floors::Fixed(2))) == "Mishima Estate, floor 3");
-	CHECK(catalog::StageName(roster::StageChoice(mishima, Floors::AllFloors())) == "Mishima Estate");
-	CHECK(catalog::StageName(roster::StageChoice(roster::StageIdOf("UWZ"), Floors::AllFloors())) == "Urban War Zone");
+	CHECK(catalog::StageName(roster::StageChoice(mishima, Floors::All())) == "Mishima Estate");
+	CHECK(catalog::StageName(roster::StageChoice(roster::StageIdOf("UWZ"), Floors::All())) == "Urban War Zone");
 }
 
 TEST_CASE("Random resolves to every Versus stage on all its floors, never to Training")
@@ -159,7 +159,7 @@ TEST_CASE("Random resolves to every Versus stage on all its floors, never to Tra
 	for (std::uint32_t roll = 0; roll < 1000; ++roll) {
 		const int stage = catalog.resolveStage(static_cast<int>(catalog::kRandomStage), roll, {}, nullptr, {});
 		CHECK(catalog.validStage(stage));
-		CHECK(roster::VersusStageOf(stage)->floors == roster::Floors::AllFloors());
+		CHECK(roster::VersusStageOf(stage)->floors == roster::Floors::All());
 		landed.insert(stage);
 	}
 	CHECK(landed.size() == catalog::VersusStages().size());

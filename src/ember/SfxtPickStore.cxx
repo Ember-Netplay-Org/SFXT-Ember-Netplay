@@ -42,21 +42,21 @@ picks::SfxtFighter FighterFrom(const json& value, int id)
 	return {id, value.value("costume", 0), value.value("colour", 0)};
 }
 
-// The stage's floors in the file: "all", or a fixed floor's number. A number for a one-floor stage (a file from before
-// the floor choice, which wrote 0 there) reads as all floors.
+// The stage's floors in the file: "all", or a fixed floor's number. A number the stage offers no fixed floor for (a file
+// from before the floor choice wrote 0 for a one-floor stage) reads as all floors.
 constexpr const char* kAllFloorsWord = "all";
 
 json FloorsJson(roster::Floors floors)
 {
-	return floors.kind == roster::Floors::Kind::All ? json(kAllFloorsWord) : json(floors.fixed);
+	return floors.AllFloors() ? json(kAllFloorsWord) : json(floors.StartingFloor());
 }
 
 std::int64_t StageFromJson(const json& stage)
 {
 	const int id = roster::StageIdOf(stage.value("code", std::string()).c_str());
 	const json floor = stage.value("floor", json(kAllFloorsWord));
-	const bool fixed = floor.is_number_integer() && roster::StageAt(id) && roster::StageAt(id)->floors > 1;
-	return roster::StageChoice(id, fixed ? roster::Floors::Fixed(floor.get<int>()) : roster::Floors::AllFloors());
+	const std::int64_t fixed = floor.is_number_integer() ? roster::StageChoice(id, roster::Floors::Fixed(floor.get<int>())) : -1;
+	return fixed >= 0 ? fixed : roster::StageChoice(id, roster::Floors::All());
 }
 
 std::int64_t FittedStage(std::int64_t stage)

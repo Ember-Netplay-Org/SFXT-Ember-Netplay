@@ -287,7 +287,7 @@ TEST_CASE("the team page: both fighters' costume and colour rows, Gems off, and 
 {
 	using roster::Floors;
 	PlayerPick pick = Team("RYU", "PCM");
-	pick.stage = roster::StageChoice(roster::StageIdOf("UWZ"), Floors::AllFloors());
+	pick.stage = roster::StageChoice(roster::StageIdOf("UWZ"), Floors::All());
 	std::vector<sf4e::ui::MenuEntry> rows = TeamRows(pick, {});
 	for (const SlotRows& slot : kSlots)
 		for (const char* id : {slot.fighter, slot.costume, slot.colour}) CHECK_MESSAGE(EntryOf(rows, id), id);
@@ -298,7 +298,7 @@ TEST_CASE("the team page: both fighters' costume and colour rows, Gems off, and 
 	CHECK_FALSE(EntryOf(rows, kFloor));
 	for (const char* code : {"JUR", "HFP", "MSR"}) {
 		// All floors first (the game's own default), then each floor.
-		pick.stage = roster::StageChoice(roster::StageIdOf(code), Floors::AllFloors());
+		pick.stage = roster::StageChoice(roster::StageIdOf(code), Floors::All());
 		const std::vector<sf4e::ui::MenuEntry> withFloors = TeamRows(pick, {});
 		const sf4e::ui::MenuEntry* floor = EntryOf(withFloors, kFloor);
 		REQUIRE_MESSAGE(floor, code);
@@ -313,13 +313,13 @@ TEST_CASE("the team page: both fighters' costume and colour rows, Gems off, and 
 	// Left and Right step in range and are stored; the floor only where the stage is this player's.
 	sf4e::ui::MenuNavigation nav;
 	PickerState state;
-	pick.stage = roster::StageChoice(roster::StageIdOf("MSR"), Floors::AllFloors());
+	pick.stage = roster::StageChoice(roster::StageIdOf("MSR"), Floors::All());
 	Outcome outcome = Answer(Adjust(kFloor, 1), kTeam, nav, state, pick, {}, {});
 	REQUIRE(outcome.store);
 	CHECK(roster::VersusStageOf(outcome.store->stage)->floors == Floors::Fixed(0));
 	pick.stage = roster::StageChoice(roster::StageIdOf("MSR"), Floors::Fixed(0));
 	outcome = Answer(Adjust(kFloor, -1), kTeam, nav, state, pick, {}, {});
-	CHECK(roster::VersusStageOf(outcome.store->stage)->floors == Floors::AllFloors());
+	CHECK(roster::VersusStageOf(outcome.store->stage)->floors == Floors::All());
 	CHECK_FALSE(Answer(Adjust(kFloor, 1), kTeam, nav, state, pick, {true, false}, {}).store);
 	pick.team.point.costume = 2;
 	outcome = Answer(Adjust(kSlots[0].costume, 1), kTeam, nav, state, pick, {}, {});
@@ -360,7 +360,7 @@ TEST_CASE("the stage page: Random first, then the game's own order, and only the
 	CHECK_FALSE(Answer(Activate(kStage), kTeam, nav, state, pick, {true, false}, {}).store);
 	CHECK(nav.Screen() == kStagePage); // P2 sees the cards
 	CHECK(nav.Focus() == StageCardOf(pick.stage));
-	CHECK_FALSE(Answer(Activate(StageCardOf(roster::StageChoice(roster::StageIdOf("UWZ"), roster::Floors::AllFloors()))), kStagePage, nav, state, pick,
+	CHECK_FALSE(Answer(Activate(StageCardOf(roster::StageChoice(roster::StageIdOf("UWZ"), roster::Floors::All()))), kStagePage, nav, state, pick,
 		{true, false}, {}).store);
 	// P1: the same stage keeps its floor choice, another starts with all its floors; the page goes back to the team.
 	Outcome outcome = Answer(Activate(StageCardOf(pick.stage)), kStagePage, nav, state, pick, {}, {});
@@ -368,7 +368,7 @@ TEST_CASE("the stage page: Random first, then the game's own order, and only the
 	CHECK(nav.Screen() == kTeam);
 	nav.Push(kStagePage);
 	outcome = Answer(Activate(StageCardOf(roster::StageChoice(roster::StageIdOf("JUR"), roster::Floors::Fixed(1)))), kStagePage, nav, state, pick, {}, {});
-	CHECK(outcome.store->stage == roster::StageChoice(roster::StageIdOf("JUR"), roster::Floors::AllFloors()));
+	CHECK(outcome.store->stage == roster::StageChoice(roster::StageIdOf("JUR"), roster::Floors::All()));
 	nav.Push(kStagePage);
 	outcome = Answer(Activate(kRandomStageCard), kStagePage, nav, state, pick, {}, {});
 	CHECK(outcome.store->stage == catalog::kRandomStage);
@@ -396,7 +396,7 @@ TEST_CASE("every roster fighter in either slot makes a pick the codec writes and
 TEST_CASE("each way the shell opens the picker starts on its page, and the change it was opened for closes it")
 {
 	PlayerPick pick = Team("RYU", "KEN");
-	pick.stage = roster::StageChoice(roster::StageIdOf("UWZ"), roster::Floors::AllFloors());
+	pick.stage = roster::StageChoice(roster::StageIdOf("UWZ"), roster::Floors::All());
 	sf4e::ui::MenuNavigation nav;
 	PickerState state;
 	// The room's Fighter: point, then partner, then back to the room.
@@ -443,12 +443,12 @@ TEST_CASE("the pick file keeps the team, Random, the stage and every fighter's l
 	const StoredPicks back = PickFromJson(text);
 	CHECK(back.pick == stored.pick);
 	// All floors is written as "all"; a file from before the choice (a number for a one-floor stage) reads as all floors.
-	stored.pick.stage = roster::StageChoice(roster::StageIdOf("MSR"), roster::Floors::AllFloors());
+	stored.pick.stage = roster::StageChoice(roster::StageIdOf("MSR"), roster::Floors::All());
 	CHECK(PickJson(stored).find("\"all\"") != std::string::npos);
 	CHECK(PickFromJson(PickJson(stored)).pick.stage == stored.pick.stage);
 	CHECK(PickFromJson(R"({"stage": {"code": "UWZ", "floor": 0}})").pick.stage ==
-	      roster::StageChoice(roster::StageIdOf("UWZ"), roster::Floors::AllFloors()));
-	CHECK(PickFromJson(R"({"stage": {"code": "MSR"}})").pick.stage == roster::StageChoice(roster::StageIdOf("MSR"), roster::Floors::AllFloors()));
+	      roster::StageChoice(roster::StageIdOf("UWZ"), roster::Floors::All()));
+	CHECK(PickFromJson(R"({"stage": {"code": "MSR"}})").pick.stage == roster::StageChoice(roster::StageIdOf("MSR"), roster::Floors::All()));
 	CHECK(back.looks == stored.looks);
 	CHECK(LookIn(back.looks, Id("GUL")) == picks::SfxtFighter{Id("GUL"), 1, 4});
 	CHECK(LookIn(back.looks, Id("RYU")) == picks::SfxtFighter{Id("RYU"), 0, 0});

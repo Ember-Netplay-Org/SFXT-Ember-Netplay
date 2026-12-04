@@ -100,26 +100,26 @@ TEST_CASE("a stage choice names a stage and its floors, all of them or a fixed o
 	using roster::Floors;
 	const int elevator = roster::StageIdOf("ELV"), mishima = roster::StageIdOf("MSR"), training = roster::StageIdOf("TRN");
 	// All floors is the last slot; a fixed floor's slot is the floor; a one-floor stage has no fixed floor.
-	CHECK(roster::StageChoice(elevator, Floors::AllFloors()) == elevator * roster::kFloorSlots + roster::kAllFloorsSlot);
+	CHECK(roster::StageChoice(elevator, Floors::All()) == elevator * roster::kFloorSlots + roster::kAllFloorsSlot);
 	CHECK(roster::StageChoice(elevator, Floors::Fixed(0)) == -1);
 	CHECK(roster::StageChoice(mishima, Floors::Fixed(2)) == mishima * roster::kFloorSlots + 2);
 	CHECK(roster::StageChoice(mishima, Floors::Fixed(3)) == -1);
 	CHECK(roster::StageChoice(mishima, Floors::Fixed(-1)) == -1);
-	CHECK(roster::StageChoice(-1, Floors::AllFloors()) == -1);
-	CHECK(roster::StageChoice(roster::StageCount(), Floors::AllFloors()) == -1);
+	CHECK(roster::StageChoice(-1, Floors::All()) == -1);
+	CHECK(roster::StageChoice(roster::StageCount(), Floors::All()) == -1);
 	const auto fixed = roster::VersusStageOf(roster::StageChoice(mishima, Floors::Fixed(2)));
 	REQUIRE(fixed);
 	CHECK(fixed->stage == mishima);
 	CHECK(fixed->floors == Floors::Fixed(2));
 	CHECK(fixed->floors.StartingFloor() == 2);
 	CHECK_FALSE(fixed->floors.Change());
-	const auto all = roster::VersusStageOf(roster::StageChoice(mishima, Floors::AllFloors()));
+	const auto all = roster::VersusStageOf(roster::StageChoice(mishima, Floors::All()));
 	REQUIRE(all);
-	CHECK(all->floors == Floors::AllFloors());
+	CHECK(all->floors == Floors::All());
 	CHECK(all->floors.StartingFloor() == 0);
 	CHECK(all->floors.Change());
 	CHECK_FALSE(roster::VersusStageOf(elevator * roster::kFloorSlots)); // a fixed floor 0 of a one-floor stage
-	CHECK_FALSE(roster::VersusStageOf(roster::StageChoice(training, Floors::AllFloors())));
+	CHECK_FALSE(roster::VersusStageOf(roster::StageChoice(training, Floors::All())));
 	CHECK_FALSE(roster::VersusStageOf(-1));
 	CHECK_FALSE(roster::VersusStageOf(std::int64_t(roster::StageCount()) * roster::kFloorSlots));
 	CHECK_FALSE(roster::VersusStageOf(std::int64_t(1) << 40));

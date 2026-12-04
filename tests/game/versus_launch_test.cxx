@@ -21,7 +21,7 @@ BattleLaunch Launch() {
 	launch.teams[0] = {{{'R', 'Y', 'U', 0}, 0, 0}, {{'M', 'G', 'M', 0}, 0, 2}};
 	launch.teams[1] = {{{'K', 'A', 'Z', 0}, 1, 4}, {{'J', 'I', 'N', 0}, 2, 0}};
 	launch.stage = {'E', 'L', 'V', 0};
-	launch.floor = 2;
+	launch.floors = Floors::Fixed(2);
 	launch.rounds = 1;
 	launch.roundSeconds = 30;
 	launch.seed = 0x1234ABCD;
@@ -221,7 +221,7 @@ void RefusesWhatTheGameDoesNotTake() {
 	launch.stage = {};
 	CHECK(CheckLaunch(launch) == LaunchRefusal::BadStage);
 	launch = Launch();
-	launch.floor = -1;
+	launch.floors = Floors::Fixed(-1);
 	CHECK(CheckLaunch(launch) == LaunchRefusal::BadStage);
 	// No hooks in a test: nothing can be armed.
 	CHECK(ArmLaunch(Launch()) == LaunchRefusal::NotInstalled);
@@ -302,15 +302,13 @@ void TwoMachinesBuildTheSameSetting() {
 // floor-change gate set, a fixed floor that floor with the gate clear; +0xAC is always 0.
 void TheStageGroupCarriesTheFloorAndTheGate() {
 	BattleLaunch launch = Launch();
-	launch.floor = 0;
-	launch.floorChanges = true;
+	launch.floors = Floors::All();
 	std::array<std::uint32_t, 4> group = StageGroup(0x00AB1234, launch);
 	CHECK_EQ(group[0], 0x00AB1234u);
 	CHECK_EQ(group[1], 0u);
 	CHECK_EQ(group[2], 0u);
 	CHECK_EQ(group[3], 1u);
-	launch.floor = 2;
-	launch.floorChanges = false;
+	launch.floors = Floors::Fixed(2);
 	group = StageGroup(0x00AB1234, launch);
 	CHECK_EQ(group[1], 2u);
 	CHECK_EQ(group[2], 0u);

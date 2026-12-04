@@ -43,9 +43,6 @@ constexpr std::size_t kBackdropGrabs = 48;
 // this share of the grab's height, centred where the editor puts the model (the stage's x 0.50 in kSourceBox).
 constexpr double kModelFeet = 0.93, kModelCentre = (0.50 - (sfxt::preview::kSourceBox.centreX - sfxt::preview::kSourceBox.width / 2)) /
 	sfxt::preview::kSourceBox.width;
-// Jobs the writer holds at once (queued or running): a look's sources are a few MB.
-constexpr int kJobsInFlight = 2;
-
 // The framing after the pass: one writer job, asked once.
 enum class Framing { NotAsked, Running, Done };
 
@@ -56,7 +53,6 @@ struct Cache {
 	bool ruleChanged = false;      // the pictures were framed by another rule: framed again after the pass
 	Framing framing = Framing::NotAsked;
 	std::uint32_t revision = 0;
-	LookTicket tickets = 0;
 	std::deque<LookWritten> written; // looks the writer is done with, for TakeWrittenLook
 };
 Cache s_cache;
@@ -243,7 +239,7 @@ bool FrameAll(const std::vector<std::string>& stems, bool everyLookTaken, bool r
 } // namespace writer
 
 // The folder's writer: one thread (an AsyncWriter used for its jobs, in order). A job runs there and returns what the
-// game thread then applies to the index, in Pump; at most kJobsInFlight are queued or running.
+// game thread then applies to the index, in Pump.
 class FolderWriter {
 public:
 	using Apply = std::function<void()>;
@@ -254,11 +250,12 @@ public:
 		if (!thread_) thread_ = sfxt::AsyncWriter::Start([](const char*, size_t) { return true; }, 0);
 		return thread_ != nullptr;
 	}
-	bool HasRoom() const { return thread_ && inFlight_ < kJobsInFlight; }
+	// Every job handed over has been applied.
+	bool Idle() const { return pending_ == 0; }
 
 	void Submit(std::function<Apply()> job)
 	{
-		++inFlight_;
+		++pending_;
 		thread_->Post([finished = finished_, job = std::move(job)] { // the list, not the writer: a job may outlive it
 			Apply apply = job();
 			std::lock_guard<std::mutex> lock(finished->mutex);
@@ -275,7 +272,7 @@ public:
 			done.swap(finished_->applies);
 		}
 		for (Apply& apply : done) {
-			--inFlight_;
+			--pending_;
 			apply();
 		}
 	}
@@ -287,7 +284,7 @@ private:
 	};
 	std::shared_ptr<sfxt::AsyncWriter> thread_;
 	std::shared_ptr<Finished> finished_ = std::make_shared<Finished>();
-	int inFlight_ = 0;
+	int pending_ = 0;
 };
 FolderWriter s_writer;
 
@@ -352,28 +349,21 @@ std::uint32_t PicturesRevision()
 	return s_cache.revision;
 }
 
-bool WriterHasRoom()
+void WriteLook(const LookKey& key, sfxt::preview::LookSources sources, std::string note)
 {
-	return s_writer.HasRoom();
-}
-
-LookTicket WriteLook(const LookKey& key, sfxt::preview::LookSources sources)
-{
-	const LookTicket ticket = ++s_cache.tickets;
-	s_writer.Submit([ticket, key, sources = std::move(sources)] {
+	s_writer.Submit([key, sources = std::move(sources), note = std::move(note)] {
 		const auto started = std::chrono::steady_clock::now();
 		const std::string stem = Stem(key);
 		std::string failure = writer::WriteLookFiles(stem, sources);
 		const bool cutOut = sources.cutOut.has_value();
-		return [ticket, key, stem, cutOut, failure = std::move(failure), ms = MsSince(started)] {
+		return [key, stem, cutOut, note, failure = std::move(failure), ms = MsSince(started)] {
 			if (failure.empty()) {
 				s_cache.looks.insert(stem);
 				if (cutOut) s_cache.cutOuts.insert(stem);
 			}
-			s_cache.written.push_back({ticket, key, failure, ms});
+			s_cache.written.push_back({key, note, failure, ms});
 		};
 	});
-	return ticket;
 }
 
 std::optional<LookWritten> TakeWrittenLook()
@@ -393,7 +383,7 @@ std::size_t LookCount()
 void FrameLooks(const std::vector<LookKey>& all, bool everyLookTaken)
 {
 	s_writer.Pump();
-	if (s_cache.framing != Framing::NotAsked || !s_writer.HasRoom()) return;
+	if (s_cache.framing != Framing::NotAsked || !s_writer.Idle()) return; // the pass's last looks into the index first
 	s_cache.framing = Framing::Running;
 	std::vector<std::string> stems;
 	for (const LookKey& key : all)

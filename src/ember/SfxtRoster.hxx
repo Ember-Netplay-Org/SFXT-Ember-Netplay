@@ -18,6 +18,9 @@
 
 #include <cstdint>
 #include <optional>
+#include <vector>
+
+#include "game/Floors.hxx"
 
 namespace sfxte::roster {
 
@@ -40,21 +43,8 @@ struct Stage {
 
 // The most costumes any fighter has (const.lua's costume_num is at most 3).
 constexpr int kMaxCostumes = 3;
-// A stage's floors as a choice, as the game's own stage select offers them (S 0x9A8A70): all of them (no floor chosen,
-// the select's default: the battle starts on floor 0 and moves to the next floor after each round won by KO that does
-// not end the match, the "wall break"), or one fixed floor (the battle stays on it). Floors are counted from 0.
-struct Floors {
-	enum class Kind { All, Fixed };
-	Kind kind = Kind::All;
-	int fixed = 0; // Kind::Fixed: the floor
-
-	static constexpr Floors AllFloors() { return {}; }
-	static constexpr Floors Fixed(int floor) { return {Kind::Fixed, floor}; }
-	// The floor the battle starts on, and whether it moves on after a KO round (the Setting's floor and gate words).
-	constexpr int StartingFloor() const { return kind == Kind::Fixed ? fixed : 0; }
-	constexpr bool Change() const { return kind == Kind::All; }
-	constexpr bool operator==(const Floors&) const = default;
-};
+// A stage's floors as a choice (game/Floors.hxx: all of them, the game's own default, or one fixed floor).
+using Floors = sfxt::game::Floors;
 // A stage choice is `stage * kFloorSlots + slot`: a fixed floor's slot is the floor, All floors the last slot (no stage
 // has that many floors: SfxtRoster.cxx checks the data). A one-floor stage is only ever All floors (the game's select
 // offers no floor there).
@@ -78,8 +68,10 @@ struct StageFloor {
 	int stage;
 	Floors floors;
 };
-// The stage choice for a stage and a floor choice of it, or -1 (a fixed floor the stage does not have, or any fixed floor
-// of a one-floor stage).
+// A stage's floor choices, as its select offers them: All floors first, then each fixed floor of a stage with more than
+// one (a one-floor stage offers no floor). Empty for a stage the game does not have.
+std::vector<Floors> FloorChoices(int stage);
+// The stage choice for a stage and one of its floor choices, or -1.
 std::int64_t StageChoice(int stage, Floors floors);
 // The stage and floor choice a choice names, if Versus offers it.
 std::optional<StageFloor> VersusStageOf(std::int64_t choice);

@@ -74,7 +74,7 @@ int ResolveStage(int choice, std::uint32_t roll, const sf4e::selection::RandomPo
 	if (choice == kRandomStage) {
 		const std::vector<int>& stages = VersusStages();
 		const auto count = static_cast<std::uint32_t>(stages.size());
-		return static_cast<int>(roster::StageChoice(stages[roll % count], roster::Floors::AllFloors()));
+		return static_cast<int>(roster::StageChoice(stages[roll % count], roster::Floors::All()));
 	}
 	return static_cast<int>(ValidStage(choice) ? choice : VersusStageChoices().front());
 }
@@ -129,9 +129,7 @@ const std::vector<std::int64_t>& VersusStageChoices()
 	static const std::vector<std::int64_t> choices = [] {
 		std::vector<std::int64_t> all;
 		for (const int stage : VersusStages()) {
-			all.push_back(roster::StageChoice(stage, roster::Floors::AllFloors()));
-			const int floors = roster::StageAt(stage)->floors;
-			for (int floor = 0; floors > 1 && floor < floors; ++floor) all.push_back(roster::StageChoice(stage, roster::Floors::Fixed(floor)));
+			for (const roster::Floors floors : roster::FloorChoices(stage)) all.push_back(roster::StageChoice(stage, floors));
 		}
 		return all;
 	}();
@@ -143,8 +141,8 @@ std::string StageName(std::int64_t choice)
 	const std::optional<roster::StageFloor> place = roster::VersusStageOf(choice);
 	if (!place) return {};
 	const roster::Stage* stage = roster::StageAt(place->stage);
-	if (place->floors.kind == roster::Floors::Kind::All) return stage->name;
-	return std::string(stage->name) + ", floor " + std::to_string(place->floors.fixed + 1);
+	if (place->floors.AllFloors()) return stage->name;
+	return std::string(stage->name) + ", floor " + std::to_string(place->floors.StartingFloor() + 1);
 }
 
 } // namespace sfxte::catalog

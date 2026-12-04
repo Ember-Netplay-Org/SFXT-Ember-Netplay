@@ -98,7 +98,7 @@ std::optional<LaunchRefusal> CheckLaunch(const BattleLaunch& launch) {
 	if (launch.roundSeconds != 30 && launch.roundSeconds != 60 && launch.roundSeconds != 99) return LaunchRefusal::BadRoundTime;
 	for (const LaunchTeam& team : launch.teams)
 		if (!ValidFighter(team.point) || !ValidFighter(team.partner)) return LaunchRefusal::BadFighter;
-	if (!ThreeLetters(launch.stage) || launch.floor < 0) return LaunchRefusal::BadStage;
+	if (!ThreeLetters(launch.stage) || launch.floors.StartingFloor() < 0) return LaunchRefusal::BadStage;
 	return std::nullopt;
 }
 
@@ -325,7 +325,7 @@ std::span<const std::uint8_t, setting::kScreenDefaultsSize> Defaults() {
 } // namespace
 
 std::array<std::uint32_t, 4> StageGroup(std::uint32_t descriptor, const BattleLaunch& launch) {
-	return {descriptor, static_cast<std::uint32_t>(launch.floor), 0, launch.floorChanges ? 1u : 0u};
+	return {descriptor, static_cast<std::uint32_t>(launch.floors.StartingFloor()), 0, launch.floors.Change() ? 1u : 0u};
 }
 
 namespace {
@@ -370,7 +370,7 @@ void Fill(std::uint8_t* mode, const BattleLaunch& launch) {
 	SetVersusCharas(mode, info, launch);
 	GameLog("match: request filled from the launch (%s/%s vs %s/%s on %s floor %d%s, %d round(s) of %d s, seed %08x, %d player records)",
 		launch.teams[0].point.code.data(), launch.teams[0].partner.code.data(), launch.teams[1].point.code.data(),
-		launch.teams[1].partner.code.data(), launch.stage.data(), launch.floor, launch.floorChanges ? " (floors change)" : "",
+		launch.teams[1].partner.code.data(), launch.stage.data(), launch.floors.StartingFloor(), launch.floors.Change() ? " (floors change)" : "",
 		launch.rounds, launch.roundSeconds, launch.seed, PlayerRecords(data));
 }
 

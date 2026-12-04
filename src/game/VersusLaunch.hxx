@@ -18,6 +18,8 @@
 #include "PaletteIds.hxx"
 
 #include <array>
+
+#include "Floors.hxx"
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -47,11 +49,9 @@ enum class BgmRule { StageTheme };
 struct BattleLaunch {
 	std::array<LaunchTeam, 2> teams; // [0] side 1 (P1), [1] side 2 (P2)
 	std::array<char, 4> stage{};     // const.lua `fields`: "UWZ"
-	int floor = 0;                   // counted from 0: the floor the battle starts on
-	// The stage moves to its next floor after a round won by KO that does not end the match (a multi-floor stage's
-	// "wall break": Flow::Main::RoundOver S 0x835CA0 asks S 0xBB4FC0, which reads this gate, Setting +0xB0). The game's
-	// own stage select (S 0x9A8A70) sets it when no floor is chosen (floor 0) and clears it for a chosen floor.
-	bool floorChanges = false;
+	// All floors (start on floor 0, the next floor after each KO round that does not end the match: Flow::Main::RoundOver
+	// S 0x835CA0 asks S 0xBB4FC0, which reads the gate, Setting +0xB0) or one fixed floor (Floors.hxx).
+	Floors floors = Floors::All();
 	int rounds = 3;                  // 1, 3, 5 or 7: the Versus menu's round count
 	int roundSeconds = 99;           // 30, 60 or 99
 	std::uint32_t seed = 0;          // the fighters' seed base (Setting +0x70)

@@ -26,11 +26,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <memory>
 #include <set>
 #include <string>
 #include <utility>
-#include <variant>
 
 namespace sfxte::costumes {
 
@@ -38,21 +36,12 @@ namespace {
 
 namespace facade = sf4e::NetplayFacade;
 
-// A look on its way into the folder: its frames being grabbed (over one frame, or three for a cut-out); its sources
-// taken, waiting for room at the writer (SfxtLookCache); or with the writer until it reports on that ticket.
-struct Taken {
-	sfxt::preview::LookSources sources;
-	std::string how; // what the grab held (HowTaken), for the report's line
-};
-struct WithWriter {
-	LookTicket ticket;
-	std::string how;
-};
+// A look being grabbed (over one frame, or three for a cut-out) and the time the game's frames have spent on it.
 struct Grabbing {
-	Grabbing(LookKey key, sfxt::preview::LookStyle style) : look(std::move(key)), stage(std::make_unique<sfxt::preview::LookGrab>(style)) {}
+	Grabbing(LookKey key, sfxt::preview::LookStyle style) : look(std::move(key)), grab(style) {}
 	LookKey look;
-	std::chrono::steady_clock::duration spent{}; // the game's frames' time on the grab
-	std::variant<std::unique_ptr<sfxt::preview::LookGrab>, Taken, WithWriter> stage;
+	sfxt::preview::LookGrab grab;
+	std::chrono::steady_clock::duration spent{};
 };
 
 struct State {
@@ -189,59 +178,47 @@ long long Ms(std::chrono::steady_clock::duration spent)
 	return std::chrono::duration_cast<std::chrono::milliseconds>(spent).count();
 }
 
-// A grab left before its frames are taken: the look is taken again once the pass has the game back. Sources already
-// taken no longer need the frames: they go on to the writer, and its report still tells the pass.
+// A grab left before its frames are taken: the look is taken again once the pass has the game back.
 void DropGrab()
 {
-	if (!s_state.grabbing || !std::holds_alternative<std::unique_ptr<sfxt::preview::LookGrab>>(s_state.grabbing->stage)) return;
+	if (!s_state.grabbing) return;
 	s_state.grabbing.reset();
 	s_state.pass->Retake();
 }
 
-// One frame of the look on its way: its frames grabbed (only while the grab is taking them), then its sources handed to
-// the writer (the encodes and the files are its) as soon as it has room; the pass is told when the writer reports
-// (TakeReports).
+// One frame of the look being grabbed. Once its frames are taken the pass moves on: the sources go to the writer (the
+// encodes and the files are its, SfxtLookCache), whose report is logged (TakeReports); a look it could not write is in
+// no index, so the next start takes it again.
 void GrabFrame(IDirect3DDevice9* device)
 {
 	Grabbing& g = *s_state.grabbing;
-	if (auto* grab = std::get_if<std::unique_ptr<sfxt::preview::LookGrab>>(&g.stage)) {
-		const auto started = std::chrono::steady_clock::now();
-		const sfxt::preview::LookGrab::Progress progress = (*grab)->Frame(device);
-		g.spent += std::chrono::steady_clock::now() - started;
-		if (progress == sfxt::preview::LookGrab::Progress::Waiting) return;
-		if (progress == sfxt::preview::LookGrab::Progress::Failed) {
-			sfxt::Log("costumes: %s costume %d NOT taken (%lld ms): %s", g.look.fighter.c_str(), g.look.costume + 1, Ms(g.spent),
-				(*grab)->Failure().c_str());
-			s_state.pass->Captured(false);
-			s_state.grabbing.reset();
-			return;
-		}
-		std::string how = HowTaken(**grab, (*grab)->Sources());
-		g.stage = Taken{std::move((*grab)->Sources()), std::move(how)};
+	const auto started = std::chrono::steady_clock::now();
+	const sfxt::preview::LookGrab::Progress progress = g.grab.Frame(device);
+	g.spent += std::chrono::steady_clock::now() - started;
+	if (progress == sfxt::preview::LookGrab::Progress::Waiting) return;
+	const bool taken = progress == sfxt::preview::LookGrab::Progress::Done;
+	if (taken) {
+		char note[256];
+		std::snprintf(note, sizeof note, "%s; %lld ms in the game's frames", HowTaken(g.grab, g.grab.Sources()).c_str(), Ms(g.spent));
+		WriteLook(g.look, std::move(g.grab.Sources()), note);
+	} else {
+		sfxt::Log("costumes: %s costume %d NOT taken (%lld ms): %s", g.look.fighter.c_str(), g.look.costume + 1, Ms(g.spent),
+			g.grab.Failure().c_str());
 	}
-	if (auto* taken = std::get_if<Taken>(&g.stage); taken && WriterHasRoom()) { // else the sources wait a frame or two
-		std::string how = std::move(taken->how);
-		g.stage = WithWriter{WriteLook(g.look, std::move(taken->sources)), std::move(how)};
-	}
+	s_state.pass->Captured(taken);
+	s_state.grabbing.reset();
 }
 
-// The writer's reports: each look written (or not) logged, and the pass told about the one it waits for. A report for a
-// grab the pass let go (it stepped aside meanwhile) still puts the look in the folder; the pass takes it again later.
+// The writer's reports, logged.
 void TakeReports()
 {
 	while (const std::optional<LookWritten> report = TakeWrittenLook()) {
-		const WithWriter* waiting = s_state.grabbing ? std::get_if<WithWriter>(&s_state.grabbing->stage) : nullptr;
-		const bool awaited = waiting && waiting->ticket == report->ticket;
 		if (report->failure.empty())
-			sfxt::Log("costumes: %s costume %d taken (%s; %lld ms in the game's frames, %lld ms written by the writer)", report->key.fighter.c_str(),
-				report->key.costume + 1, awaited ? waiting->how.c_str() : "a grab let go", awaited ? Ms(s_state.grabbing->spent) : -1LL,
-				report->writeMs);
+			sfxt::Log("costumes: %s costume %d taken (%s, %lld ms written by the writer)", report->key.fighter.c_str(), report->key.costume + 1,
+				report->note.c_str(), report->writeMs);
 		else
-			sfxt::Log("costumes: %s costume %d NOT taken (%lld ms written by the writer): %s", report->key.fighter.c_str(), report->key.costume + 1,
-				report->writeMs, report->failure.c_str());
-		if (!awaited) continue;
-		s_state.pass->Captured(report->failure.empty());
-		s_state.grabbing.reset();
+			sfxt::Log("costumes: %s costume %d NOT written (%lld ms in the writer): %s; taken again at the next start", report->key.fighter.c_str(),
+				report->key.costume + 1, report->writeMs, report->failure.c_str());
 	}
 }
 

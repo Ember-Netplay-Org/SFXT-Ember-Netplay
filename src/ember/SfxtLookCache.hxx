@@ -60,17 +60,14 @@ struct LookPicture {
 std::optional<LookPicture> PictureFile(int fighter, int costume);
 // Grows each time pictures are written again (a recrop): the picker lets its decoded ones go.
 std::uint32_t PicturesRevision();
-// The writer can take a look now (WriteLook); else the caller keeps its sources and asks again next frame.
-bool WriterHasRoom();
-// Which hand-over a report answers.
-using LookTicket = std::uint64_t;
 // Hands `sources` to the writer as `key`'s: its cut-out, source and picture are encoded and written there, and the look
-// joins the index once they are (TakeWrittenLook, with this ticket). Only when WriterHasRoom.
-LookTicket WriteLook(const LookKey& key, sfxt::preview::LookSources sources);
+// joins the index once they are (TakeWrittenLook). `note` rides along to the report (what the grab held). The pass hands
+// over one look per settle of the editor (CostumePass::kSettleFrames), far slower than the writer takes them.
+void WriteLook(const LookKey& key, sfxt::preview::LookSources sources, std::string note);
 // A look the writer has finished with: written (its picture is in the folder), or why not.
 struct LookWritten {
-	LookTicket ticket = 0;
 	LookKey key;
+	std::string note;
 	std::string failure; // empty: written
 	long long writeMs = 0; // the writer's time on it
 };
