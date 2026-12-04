@@ -6,6 +6,7 @@
 #include "game/battle/SoundStubs.hxx"
 #include "test_support.hxx"
 
+#include <algorithm>
 #include <vector>
 
 using namespace sfxt::net;
@@ -295,7 +296,7 @@ void EndingTheNetplayStopsTheRealSoundsAndForgetsTheStubs() {
 	CHECK_EQ(actor.stops[0], real[0].handle);
 	CHECK_EQ(actor.stops[1], real[1].handle);
 	CHECK(sounds.State().playing.empty());
-	CHECK_EQ(sounds.State().serial, uint16_t{0});
+	CHECK(std::all_of(sounds.State().serials.begin(), sounds.State().serials.end(), [](uint16_t serial) { return serial == 0; }));
 	CHECK(sounds.RealSounds().empty());
 	CHECK_EQ(sounds.Playing(kActor, voice).value_or(-1), 0);
 	CHECK_EQ(sounds.Cue(kActor, voice).value_or(-2), -1);
@@ -884,7 +885,23 @@ void ARollbackAcrossAChainEndRunsTheChainAgain() {
 	CHECK_EQ(actor.plays.size(), size_t{1}); // the line's real sound started once, and was not started again
 }
 
+// A voice's stub handle counts the voices only: how many sounds another category played (the stage's, an effect's, any
+// presentation a graphics setting adds) never moves it, so the voice component's copy (E8) is the same on every machine.
+void AStubSerialCountsItsOwnCategoryOnly() {
+	const auto voiceHandle = [](int stageSounds) {
+		FakeActor actor;
+		SoundStubs sounds(actor);
+		const SoundStubs::Frame frame(sounds);
+		sounds.Play(kVoice, 4, 1, false);
+		for (int i = 0; i < stageSounds; ++i) sounds.Play(SoundArgs{kActor, 3, 31, 2, 0, 0}, 8, 1, false);
+		return sounds.Play(kVoice, 4, 1, false).handle;
+	};
+	CHECK_EQ(voiceHandle(0), voiceHandle(3));
+	CHECK_EQ(voiceHandle(0) >> 16, uint32_t{2}); // the second voice of the battle
+}
+
 int main() {
+	AStubSerialCountsItsOwnCategoryOnly();
 	OutsideAFrameEveryPlayIsReal();
 	StubsOnlyWhileAFrameIsOpen();
 	ASoundFoundLateStartsThatFarIn();

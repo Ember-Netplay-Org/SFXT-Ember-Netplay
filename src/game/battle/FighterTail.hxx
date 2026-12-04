@@ -28,7 +28,11 @@
 #include <algorithm>
 #include <cstddef>
 
+// The core's copy lives in its own inline namespace: the sidecar's original (src/sfxt/net) has the same names in the same
+// binary, and two inline definitions of one name must be identical (a copy that diverged was merged with the original
+// by the linker: heap corruption in every lab run, 2026-12-04). Users still write net::.
 namespace sfxt::net {
+inline namespace core {
 
 constexpr std::size_t kFighterTailBegin = 0x1C30, kFighterTailEnd = 0x3720;
 
@@ -57,4 +61,5 @@ void RestoreFighterTail(unsigned char* block, const unsigned char* saved, std::s
 	std::copy(saved + at, saved + size, block + at);
 }
 
+} // namespace core
 } // namespace sfxt::net

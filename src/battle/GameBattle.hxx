@@ -168,8 +168,6 @@ private:
 	void* system_ = nullptr;
 	std::array<Slot, kMaxSlots> slots_{};
 	int slotCount_ = 0;
-	// How far back a load can reach: GGPO's MAX_PREDICTION_FRAMES (8) and one.
-	static constexpr int kRollbackReach = 9;
 	int held_ = 0;                 // the GGPO frame whose state the battle holds
 	int lastRestorable_ = 0;       // the newest frame played that reads the players' inputs (a load may target it)
 	bool fought_ = false;          // a frame with the players' inputs has run (the sounds' frame numbering)

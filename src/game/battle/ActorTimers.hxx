@@ -22,7 +22,11 @@
 
 #include <cstddef>
 
+// The core's copy lives in its own inline namespace: the sidecar's original (src/sfxt/net) has the same names in the same
+// binary, and two inline definitions of one name must be identical (a copy that diverged was merged with the original
+// by the linker: heap corruption in every lab run, 2026-12-04). Users still write net::.
 namespace sfxt::net {
+inline namespace core {
 
 constexpr std::size_t kActorMementoBegin = 0x0C, kActorMementoEnd = 0x50; // what the base memento copies
 constexpr std::size_t kActorMementoable = 0x54;                            // IMementoable<GameMementoKey> vftable
@@ -56,4 +60,5 @@ inline void AdvanceActorTimers(unsigned char* actor, int step) {
 	at(kActorToggle) = 1 - at(kActorToggle);
 }
 
+} // namespace core
 } // namespace sfxt::net

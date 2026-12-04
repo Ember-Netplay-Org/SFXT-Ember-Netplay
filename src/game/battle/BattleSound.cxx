@@ -18,7 +18,7 @@ bool IsVoiceCategory(int category) {
 
 void Clear(net::SoundStubState& state) {
 	state.playing.clear();
-	state.serial = 0;
+	state.serials = {};
 	state.tick = 0;
 }
 
