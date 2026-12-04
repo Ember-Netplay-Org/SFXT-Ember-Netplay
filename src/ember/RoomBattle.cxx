@@ -70,13 +70,13 @@ void __cdecl OnGgpoAssertion(const char* message) {
 	sfxt::FlushLog();
 }
 
-// SFXT_PACE=<dead zone frames>,<gain>,<smoothing> (developer, rung R5): the pacer's knobs; unset, SF4's.
+// SFXT_PACE=<dead zone frames>,<gain>,<smoothing> (developer, rung R5): the pacer's knobs; unset, PaceTuning's.
 std::optional<sfxt::netplay::PaceTuning> PaceTuningFromSwitch() {
 	const char* value = std::getenv("SFXT_PACE");
 	if (!value || !*value) return std::nullopt;
 	sfxt::netplay::PaceTuning tuning;
 	if (std::sscanf(value, "%lf,%lf,%lf", &tuning.deadZoneFrames, &tuning.gain, &tuning.smoothing) != 3) {
-		sfxt::Log("netplay: SFXT_PACE=%s is not <dead zone>,<gain>,<smoothing>: SF4's pacing", value);
+		sfxt::Log("netplay: SFXT_PACE=%s is not <dead zone>,<gain>,<smoothing>: the default pacing", value);
 		return std::nullopt;
 	}
 	return tuning;
