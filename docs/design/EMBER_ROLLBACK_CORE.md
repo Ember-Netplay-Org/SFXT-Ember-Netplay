@@ -701,7 +701,7 @@ struct BattleAddresses {
     struct { Global emRandomSingleton; Vtable emRandom; } rng;
     struct { Code frameEnd; } limiter;
     struct { Code play, stop, playing, cue, setCallback, setPosition, stopCategories, actorDtor; Global cueSheets; } sound;
-    struct { Code change, refresh, cancelSwaps, cancelEvents; } hud;
+    struct { Code change, refresh, cancelSwaps, cancelEvents, announce, clearAnnouncer; } hud;
     struct { Code itemActorCtor, saveRequest; } patches;
     struct { Global io; Vtable io_vtable; } replay;                  // the idle assertion only
 };

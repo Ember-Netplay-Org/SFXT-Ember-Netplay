@@ -111,7 +111,7 @@ struct BattleAddresses {
 		bool Complete() const { return event.Present() && owner.Present() && partner.Present() && sharedRelease.Present(); }
 	} voiceChain;
 	struct { std::size_t startMs = 0; } criPlayer;                // an offset in the CRI player, 0: not verified
-	struct { Code change, refresh, cancelSwaps, cancelEvents; } hud;
+	struct { Code change, refresh, cancelSwaps, cancelEvents, announce, clearAnnouncer; } hud;
 	struct { Code itemActorCtor, saveRequest, suspendStateUpdate, matchSeed, attackHolderCtor; } patches;
 	// The Eva effect manager, the Vfx container's reclaim and a Vfx object's alive getter (slots 14 and 15 of
 	// objects.vfxContainer and objects.vfxActor), the update every actor shares, the two calls that make or free a stage
