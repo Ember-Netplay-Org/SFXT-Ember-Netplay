@@ -46,12 +46,15 @@ std::string Code(int id)
 	return roster::FighterAt(id)->code;
 }
 
-// The store once it has read the game's art, on frame 0 of device 1.
+// The store once a frame has taken the game's art from the decoder (frames 0, -1, -2 ... of device 1, so the test's own
+// frames count up from 1).
 void AwaitArt(PictureStore& store, const PictureStore::MakeUploader& make)
 {
-	for (int i = 0; i < 5000 && !store.Art(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	for (int frame = 0; frame > -5000 && !store.Art(); --frame) {
+		store.BeginFrame(frame, 1, make);
+		if (!store.Art()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
 	REQUIRE(store.Art());
-	store.BeginFrame(0, 1, make);
 }
 
 // Frames (a millisecond apart, from `frame` on, of device `generation`) until `ready` holds, at most five seconds' worth;
@@ -130,12 +133,12 @@ TEST_CASE("a frame makes textures for at most its budget, and at least one")
 	for (int id = 0; id < 10; ++id) faces.push_back({"ws_face0" + std::to_string(id) + "_" + Code(id) + ".dds", MakeDds(128, 128, "DXT5")});
 	game.Write("resource", "CMN/ui/common/chara_face/chara_face.emz", PackEmb(faces));
 	Textures textures;
-	// Each texture takes a little over the frame's whole budget: one a frame.
+	// Each texture takes twice the frame's whole budget: one a frame.
 	struct SlowUploader final : sf4e::ui::TextureUploader {
 		explicit SlowUploader(Textures& t) : textures(t) {}
 		ImTextureID Create(unsigned width, unsigned height, const unsigned char*, std::string&) override
 		{
-			std::this_thread::sleep_for(PictureStore::kUploadBudget + std::chrono::milliseconds(1));
+			std::this_thread::sleep_for(2 * PictureStore::kUploadBudget);
 			textures.made.push_back(static_cast<ImTextureID>(textures.made.size() + 1));
 			textures.sizes.emplace_back(width, height);
 			return textures.made.back();
@@ -149,12 +152,14 @@ TEST_CASE("a frame makes textures for at most its budget, and at least one")
 	int frame = 1;
 	store.BeginFrame(frame, 1, make);
 	for (int id = 0; id < 10; ++id) store.Face(id);
-	// Every face decoded by now (the decoder's thread), none made yet: the next frames make one each.
-	std::this_thread::sleep_for(std::chrono::milliseconds(1000));
-	for (int i = 1; i <= 10; ++i) {
-		store.BeginFrame(++frame, 1, make);
-		CHECK(textures.made.size() == static_cast<std::size_t>(i));
-	}
+	CHECK(textures.made.empty());
+	// However many the decoder has finished, a frame makes one.
+	std::size_t made = 0;
+	FramesUntil(store, make, frame, 1, [&] {
+		CHECK(textures.made.size() - made <= 1u);
+		made = textures.made.size();
+		return made == 10u;
+	});
 }
 
 TEST_CASE("a game folder with none of the pictures shows every one as missing, never as loading")

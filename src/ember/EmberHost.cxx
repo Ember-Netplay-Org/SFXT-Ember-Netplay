@@ -50,7 +50,7 @@ enum class HostState { WaitingForMenu, WaitingForGameData, StartingHelper, Runni
 std::atomic<HostState> s_state{HostState::WaitingForMenu};
 SidecarLayer s_layer;
 // Kept for the process's life: its job ends the helper with the game. Made on a thread of its own from the sidecar's
-// start (BeginHelperStart), as SF4 Ember's launcher starts it beside the game: the process is made while the game boots,
+// start (StartEmberHelper), as SF4 Ember's launcher starts it beside the game: the process is made while the game boots,
 // so the main menu seldom waits on it. CreateProcess of sf4-net.exe can stall for seconds on Windows (the shim engine, an
 // antivirus scan) and once never returned (the costume lane's native-Windows start, 2026-12-04), and under Proton on a
 // busy machine it has taken up to 55 s; the game thread never waits on it, and the main menu says Ember is starting
@@ -100,23 +100,6 @@ void RouteRuntimeLog()
 std::wstring HelperExe()
 {
 	return sfxt::game::SidecarFolder() + L"\\sf4-net.exe";
-}
-
-// The helper's process, made on a thread of its own (from DllMain: the thread runs once the loader lets it); the game
-// thread reads the result once `done` is set.
-void BeginHelperStart()
-{
-	s_helper = new sf4e::platform::HelperProcess();
-	s_helperStart.askedMs = GetTickCount64();
-	const HANDLE thread = CreateThread(nullptr, 0, [](void*) -> DWORD {
-		s_helperStart.beganMs = GetTickCount64();
-		s_helperStart.started = s_helper->Start(HelperExe(), GetCurrentProcessId());
-		s_helperStart.madeMs = GetTickCount64();
-		s_helperStart.done = true;
-		return 0;
-	}, nullptr, 0, nullptr);
-	if (thread) CloseHandle(thread);
-	else s_helperStart.done = true; // no thread: the runtime starts without its helper (started stays false)
 }
 
 // The helper's result handed to the runtime (game thread, once `done`), then the runtime starts.
@@ -289,12 +272,28 @@ bool EmberStarting()
 	return s_state == HostState::WaitingForGameData || s_state == HostState::StartingHelper;
 }
 
+// The helper's process, made on a thread of its own (from DllMain: the thread runs once the loader lets it); the game
+// thread reads the result once `done` is set.
+void StartEmberHelper()
+{
+	s_helper = new sf4e::platform::HelperProcess();
+	s_helperStart.askedMs = GetTickCount64();
+	const HANDLE thread = CreateThread(nullptr, 0, [](void*) -> DWORD {
+		s_helperStart.beganMs = GetTickCount64();
+		s_helperStart.started = s_helper->Start(HelperExe(), GetCurrentProcessId());
+		s_helperStart.madeMs = GetTickCount64();
+		s_helperStart.done = true;
+		return 0;
+	}, nullptr, 0, nullptr);
+	if (thread) CloseHandle(thread);
+	else s_helperStart.done = true; // no thread: the runtime starts without its helper (started stays false)
+}
+
 void InstallEmber(sfxt::game::HookSet& hooks, const SidecarLayer& layer, bool hookD3D9, bool presentHook)
 {
 	UseTestName(layer.testName); // before xlive asks for the name, in the game's first GFWL call
 	UseRigPickFile(layer.rigPickFile);
 	if (!hookD3D9) return;
-	BeginHelperStart();
 	s_layer = layer;
 	sfxt::game::SetMenuPadOwner(&HoldsMenuPads);
 	// The game's LIVE Battle item leads into its own online menus, which Ember's offline xlive leaves searching forever:

@@ -40,13 +40,12 @@ constexpr std::size_t kBackdropGrabs = 48;
 // this share of the grab's height, centred where the editor puts the model (the stage's x 0.50 in kSourceBox).
 constexpr double kModelFeet = 0.93, kModelCentre = (0.50 - (sfxt::preview::kSourceBox.centreX - sfxt::preview::kSourceBox.width / 2)) /
 	sfxt::preview::kSourceBox.width;
-// The framing after the pass: one writer job, asked once. The folder's opening likewise.
+// The framing after the pass: one writer job, asked once.
 enum class Framing { NotAsked, Running, Done };
-enum class Opened { NotAsked, Reading, Open };
 
 // The game thread's index of the folder.
 struct Cache {
-	Opened opened = Opened::NotAsked;
+	std::optional<Opening> opened; // none: not asked yet
 	std::set<std::string> looks;   // the keys' file stems whose source is in the folder
 	std::set<std::string> cutOuts; // those whose cut-out is too
 	bool ruleChanged = false;      // the pictures were framed by another rule: framed again after the pass
@@ -290,26 +289,26 @@ std::optional<CacheStamp> GameStamp()
 
 Opening OpenLooks(const CacheStamp& stamp)
 {
-	if (s_cache.opened == Opened::NotAsked) {
+	if (!s_cache.opened) {
 		if (!s_writer.Start()) {
 			sfxt::Log("costumes: the pictures' writer could not start: no costume pictures are taken in this run");
 			return Opening::Unavailable;
 		}
-		s_cache.opened = Opened::Reading;
+		s_cache.opened = Opening::Reading;
 		const auto started = std::chrono::steady_clock::now();
 		s_writer.Submit([stamp, started] {
 			writer::Listing listing = writer::OpenFolder(stamp);
-			return [listing = std::move(listing), started] {
-				s_cache.looks = listing.looks;
-				s_cache.cutOuts = listing.cutOuts;
-				s_cache.ruleChanged = listing.ruleChanged;
-				s_cache.opened = Opened::Open;
+			return [listing = std::move(listing), started]() mutable {
 				sfxt::Log("costumes: the pictures' folder opened by the writer in %lld ms: %zu looks", MsSince(started), listing.looks.size());
+				s_cache.looks = std::move(listing.looks);
+				s_cache.cutOuts = std::move(listing.cutOuts);
+				s_cache.ruleChanged = listing.ruleChanged;
+				s_cache.opened = Opening::Open;
 			};
 		});
 	}
 	s_writer.Pump();
-	return s_cache.opened == Opened::Open ? Opening::Open : Opening::Reading;
+	return *s_cache.opened;
 }
 
 bool HasLook(const LookKey& key)

@@ -55,19 +55,39 @@ struct PictureStore::DecoderState {
 	std::optional<art::Emb> archive;
 };
 
+namespace {
+
+sf4e::ui::SelectionImage Shown(ImTextureID texture, int width, int height, bool missing)
+{
+	sf4e::ui::SelectionImage image;
+	image.texture = texture;
+	image.width = width;
+	image.height = height;
+	image.missing = missing;
+	return image;
+}
+
+} // namespace
+
 PictureStore::PictureStore(std::filesystem::path gameRoot, Logger log) :
 	log_(std::move(log)), decoderState_(std::make_shared<DecoderState>())
 {
-	reading_ = std::async(std::launch::async, [root = std::move(gameRoot), log = log_] {
+	if (!decoder_.Start()) {
+		if (log_) log_("pictures: the decoder's thread could not start: the pictures stay loading");
+		return;
+	}
+	decoder_.Submit([this, root = std::move(gameRoot)]() -> JobThread::Apply {
 		const Clock::time_point start = Clock::now();
-		GameArt art = ReadGameArt(root);
-		char line[96];
-		std::snprintf(line, sizeof(line), "pictures: the game's art read in %.1f ms (%zu problems)", Ms(Clock::now() - start),
-			art.problems.size());
-		if (log) log(line);
-		return art;
+		auto art = std::make_shared<GameArt>(ReadGameArt(root));
+		return [this, art, took = Clock::now() - start] {
+			char line[96];
+			std::snprintf(line, sizeof(line), "pictures: the game's art read in %.1f ms (%zu problems)", Ms(took), art->problems.size());
+			if (log_) log_(line);
+			for (const std::string& problem : art->problems)
+				if (log_) log_("pictures: " + problem);
+			art_ = std::move(*art);
+		};
 	});
-	if (!decoder_.Start() && log_) log_("pictures: the decoder's thread could not start: the pictures stay loading");
 }
 
 PictureStore::~PictureStore()
@@ -84,16 +104,16 @@ void PictureStore::BeginFrame(int frame, unsigned generation, const MakeUploader
 	}
 	if (frame == frame_) return;
 	frame_ = frame;
-	Upload();
+	const int before = timing_.pictures;
+	const Clock::duration spent = decoder_.Pump(kUploadBudget);
+	if (timing_.pictures == before) return;
+	++timing_.frames;
+	timing_.uploads += spent;
+	timing_.busiest = (std::max)(timing_.busiest, spent);
 }
 
-const GameArt* PictureStore::Art()
+const GameArt* PictureStore::Art() const
 {
-	if (!art_ && reading_.valid() && reading_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-		art_ = reading_.get();
-		for (const std::string& problem : art_->problems)
-			if (log_) log_("pictures: " + problem);
-	}
 	return art_ ? &*art_ : nullptr;
 }
 
@@ -112,33 +132,19 @@ sf4e::ui::SelectionImage PictureStore::RandomStage()
 	return Image(Kind::RandomStage, 0);
 }
 
-namespace {
-
-sf4e::ui::SelectionImage Shown(ImTextureID texture, int width, int height, bool missing)
-{
-	sf4e::ui::SelectionImage image;
-	image.texture = texture;
-	image.width = width;
-	image.height = height;
-	image.missing = missing;
-	return image;
-}
-
-} // namespace
-
 sf4e::ui::SelectionImage PictureStore::Look(int fighter, int costume, const std::optional<std::filesystem::path>& file,
 	std::uint32_t revision)
 {
 	const Key key{Kind::Look, fighter * roster::kMaxCostumes + costume};
 	auto known = pictures_.find(key);
-	if (known != pictures_.end() && known->second.revision != revision) {
+	if (known != pictures_.end() && !known->second.loading && known->second.revision != revision) {
 		if (known->second.texture && uploader_) uploader_->Release(known->second.texture);
 		pictures_.erase(known);
 		known = pictures_.end();
 	}
 	if (known == pictures_.end()) {
-		if (file) Ask(key, [key, path = *file, revision] {
-			Decoded decoded{key, revision};
+		if (file) Ask(key, revision, [path = *file] {
+			Decoded decoded;
 			std::ifstream in(path, std::ios::binary);
 			const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 			if (std::optional<sfxt::preview::Bgra> picture = sfxt::preview::DecodePng(bytes)) {
@@ -158,24 +164,25 @@ sf4e::ui::SelectionImage PictureStore::Look(int fighter, int costume, const std:
 
 void PictureStore::Prefetch()
 {
-	if (!Art() || !uploader_) return;
+	if (warm_ || !Art() || !uploader_) return;
 	std::vector<Key> wanted;
 	for (int fighter = 0; fighter < roster::FighterCount(); ++fighter) wanted.emplace_back(Kind::Face, fighter);
 	for (const int stage : catalog::VersusStages()) wanted.emplace_back(Kind::Stage, stage);
 	wanted.emplace_back(Kind::RandomStage, 0);
 	bool all = true;
 	for (const auto& [kind, id] : wanted) {
-		if (pictures_.count({kind, id})) continue;
-		all = false;
-		Image(kind, id);
+		const sf4e::ui::SelectionImage image = Image(kind, id);
+		if (!image.texture && !image.missing) all = false;
 	}
-	if (!all || timing_.reported) return;
-	// Every picture is ready: the archive the decoder kept for the next goes.
+	if (!all) return;
+	// Every picture is ready: the archive the decoder kept for the next goes (again after a new device's warming).
+	warm_ = true;
 	decoder_.Submit([state = decoderState_]() -> JobThread::Apply {
 		state->archive.reset();
 		state->archivePath.clear();
 		return {};
 	});
+	if (timing_.reported) return;
 	timing_.reported = true;
 	char line[224];
 	std::snprintf(line, sizeof(line), "pictures: %d pictures ready over %d frames; decoding %.1f ms on the decoder's thread; textures %.1f ms "
@@ -192,73 +199,60 @@ sf4e::ui::SelectionImage PictureStore::Image(Kind kind, int id)
 	const art::ArtRef* ref = kind == Kind::Face ? art->pictures.Fighter(id, art::FighterArt::Face) :
 		kind == Kind::Stage ? art->pictures.Stage(id) : art->pictures.RandomStage();
 	if (!ref) { // what the game lacks is missing at once
-		pictures_[{kind, id}] = Picture{0, 0, 0, true};
+		pictures_[{kind, id}].missing = true;
 		return Shown(0, 0, 0, true);
 	}
-	Ask({kind, id}, [key = Key{kind, id}, ref = *ref, maxSide = kind == Kind::Stage ? kStageSide : kFaceSide, state = decoderState_] {
-		Decoded decoded{key};
-		if (!state->archive || state->archivePath != ref.file.path) {
+	Ask({kind, id}, 0, [picture = *ref, maxSide = kind == Kind::Stage ? kStageSide : kFaceSide, state = decoderState_] {
+		Decoded decoded;
+		if (!state->archive || state->archivePath != picture.file.path) {
 			state->archive.reset();
-			state->archivePath = ref.file.path;
-			art::Result<art::Emb> read = art::ReadEmb(ref.file.path);
+			state->archivePath = picture.file.path;
+			art::Result<art::Emb> read = art::ReadEmb(picture.file.path);
 			if (auto* emb = std::get_if<art::Emb>(&read)) state->archive = std::move(*emb);
-			else decoded.failure = ref.file.path.filename().string() + ": " + art::Describe(std::get<art::ArchiveError>(read));
+			else decoded.failure = picture.file.path.filename().string() + ": " + art::Describe(std::get<art::ArchiveError>(read));
 		}
-		const art::EmbEntry* entry = state->archive ? state->archive->Find(ref.entry) : nullptr;
-		std::optional<art::Pixels> pixels = entry ? art::DecodeDds(state->archive->Data(*entry), ref.area, maxSide) : std::nullopt;
+		const art::EmbEntry* entry = state->archive ? state->archive->Find(picture.entry) : nullptr;
+		std::optional<art::Pixels> pixels = entry ? art::DecodeDds(state->archive->Data(*entry), picture.area, maxSide) : std::nullopt;
 		if (pixels) {
 			decoded.width = pixels->width;
 			decoded.height = pixels->height;
 			decoded.bgra = std::move(pixels->bgra);
 		} else if (decoded.failure.empty()) {
-			decoded.failure = ref.file.path.filename().string() + " " + ref.entry + ": " + (entry ? "not a picture Ember decodes" : "no entry " + ref.entry);
+			decoded.failure = picture.file.path.filename().string() + " " + picture.entry + ": " +
+				(entry ? "not a picture Ember decodes" : "no entry " + picture.entry);
 		}
 		return decoded;
 	});
 	return {};
 }
 
-void PictureStore::Ask(Key key, std::function<Decoded()> decode)
+void PictureStore::Ask(Key key, std::uint32_t revision, std::function<Decoded()> decode)
 {
-	if (!asked_.insert(key).second) return;
-	decoder_.Submit([this, decode = std::move(decode)]() -> JobThread::Apply {
+	Picture& picture = pictures_[key];
+	picture.loading = true;
+	picture.revision = revision;
+	decoder_.Submit([this, key, revision, decode = std::move(decode)]() -> JobThread::Apply {
 		const Clock::time_point start = Clock::now();
-		Decoded decoded = decode();
-		decoded.took = Clock::now() - start;
-		return [this, decoded = std::move(decoded)]() mutable { decoded_.push_back(std::move(decoded)); };
+		auto decoded = std::make_shared<Decoded>(decode());
+		return [this, key, revision, decoded, took = Clock::now() - start] { Made(key, revision, *decoded, took); };
 	});
 }
 
-void PictureStore::Upload()
+void PictureStore::Made(Key key, std::uint32_t revision, const Decoded& decoded, Clock::duration took)
 {
-	decoder_.Pump();
-	if (!uploader_) return;
-	const Clock::time_point start = Clock::now();
-	bool made = false;
-	while (!decoded_.empty() && (!made || Clock::now() - start < kUploadBudget)) {
-		Decoded decoded = std::move(decoded_.front());
-		decoded_.pop_front();
-		asked_.erase(decoded.key);
-		made = true;
-		std::string failure = decoded.failure;
-		const ImTextureID texture = failure.empty() ?
-			uploader_->Create(static_cast<unsigned>(decoded.width), static_cast<unsigned>(decoded.height), decoded.bgra.data(), failure) :
-			0;
-		if (!texture && log_) log_("pictures: " + failure);
-		if (decoded.key.first == Kind::Look) ForgetOldestLook();
-		Picture& picture = pictures_[decoded.key];
-		if (picture.texture) uploader_->Release(picture.texture);
-		picture = texture ? Picture{texture, decoded.width, decoded.height, false} : Picture{0, 0, 0, true};
-		picture.revision = decoded.revision;
-		picture.drawn = frame_;
-		++timing_.pictures;
-		timing_.decoding += decoded.took;
-	}
-	if (!made) return;
-	const Clock::duration spent = Clock::now() - start;
-	++timing_.frames;
-	timing_.uploads += spent;
-	timing_.busiest = (std::max)(timing_.busiest, spent);
+	std::string failure = decoded.failure;
+	const ImTextureID texture = failure.empty() ?
+		uploader_->Create(static_cast<unsigned>(decoded.width), static_cast<unsigned>(decoded.height), decoded.bgra.data(), failure) :
+		0;
+	if (!texture && log_) log_("pictures: " + failure);
+	if (key.first == Kind::Look) ForgetOldestLook();
+	Picture& picture = pictures_[key];
+	picture = texture ? Picture{texture, decoded.width, decoded.height} : Picture{};
+	picture.missing = !texture;
+	picture.revision = revision;
+	picture.drawn = frame_;
+	++timing_.pictures;
+	timing_.decoding += took;
 }
 
 void PictureStore::ForgetOldestLook()
@@ -266,7 +260,7 @@ void PictureStore::ForgetOldestLook()
 	std::size_t looks = 0;
 	auto oldest = pictures_.end();
 	for (auto it = pictures_.begin(); it != pictures_.end(); ++it) {
-		if (it->first.first != Kind::Look) continue;
+		if (it->first.first != Kind::Look || it->second.loading) continue;
 		++looks;
 		if (oldest == pictures_.end() || it->second.drawn < oldest->second.drawn) oldest = it;
 	}
@@ -275,11 +269,18 @@ void PictureStore::ForgetOldestLook()
 	pictures_.erase(oldest);
 }
 
+// Every texture of the device goes; the pictures with the decoder stay asked, and get their textures on the new one.
 void PictureStore::ReleaseAll()
 {
-	for (auto& [key, picture] : pictures_)
-		if (picture.texture && uploader_) uploader_->Release(picture.texture);
-	pictures_.clear();
+	for (auto it = pictures_.begin(); it != pictures_.end();) {
+		if (it->second.loading) {
+			++it;
+			continue;
+		}
+		if (it->second.texture && uploader_) uploader_->Release(it->second.texture);
+		it = pictures_.erase(it);
+	}
+	warm_ = false;
 }
 
 } // namespace sfxte

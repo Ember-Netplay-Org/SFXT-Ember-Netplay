@@ -314,6 +314,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {
 		return TRUE;
 	}
 	InstallGameMenuHooks(); // game/MenuFlow, game/VersusLaunch and game/FrameLimiter: a HookSet of their own, after the port base's
+	if (overlay) sfxte::StartEmberHelper(); // Ember's helper process, made while the game boots
 	// The data fingerprint reads every gameplay file once: off the game's threads, through the file hooks attached above.
 	// It runs once DllMain has returned.
 	CloseHandle(CreateThread(nullptr, 0, [](void*) -> DWORD { return LogGameData(), 0; }, nullptr, 0, nullptr));

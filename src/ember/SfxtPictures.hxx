@@ -15,8 +15,8 @@
 // least one, so it always moves on). A busy PC once spent 160-305 ms of a frame decoding eight pictures when the frame
 // did that work itself. While the shell is shown the store warms every picture the picker shows (Prefetch), so the board
 // and the stage page open with nothing left to decode; a picture asked for before it is ready shows as loading. The
-// one-time reading of where everything is (the face archive's names, the stage folder, the two select boards) runs on a
-// thread of its own too, started with the store.
+// decoder's first job is the one-time reading of where everything is (the face archive's names, the stage folder, the
+// two select boards).
 //
 // Memory is bounded by the roster, not by a budget: at most 55 faces of 128x128 (64 KB each), the 10 Versus stages' cards
 // of 312x176 (215 KB each) and the random stage's 128x128 mark, about 5.9 MB of texture in all; and by a count for the
@@ -33,14 +33,11 @@
 
 #include <chrono>
 #include <cstdint>
-#include <deque>
 #include <filesystem>
 #include <functional>
-#include <future>
 #include <map>
 #include <memory>
 #include <optional>
-#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -61,18 +58,18 @@ class PictureStore {
 public:
 	using MakeUploader = std::function<std::unique_ptr<sf4e::ui::TextureUploader>()>;
 	using Logger = std::function<void(const std::string&)>;
-	// Starts reading the game's art under `gameRoot` on a thread of its own.
+	// Starts the decoder, whose first job reads the game's art under `gameRoot`.
 	PictureStore(std::filesystem::path gameRoot, Logger log);
 	~PictureStore();
 	PictureStore(const PictureStore&) = delete;
 	PictureStore& operator=(const PictureStore&) = delete;
 
 	// Before the frame's first picture: the frame's number, and the device's generation (DeviceGeneration). A new
-	// generation lets every texture of the old device go and takes `make`'s uploader for the new one. A new frame makes
-	// the textures of the pictures decoded since, within kUploadBudget.
+	// generation lets every texture of the old device go and takes `make`'s uploader for the new one. A new frame takes
+	// what the decoder finished: the game's art, and the textures of the pictures decoded since, within kUploadBudget.
 	void BeginFrame(int frame, unsigned generation, const MakeUploader& make);
-	// The game's art, or null while it is still being read.
-	const GameArt* Art();
+	// The game's art, or null until a frame has taken it from the decoder.
+	const GameArt* Art() const;
 
 	// Each picture: its texture once decoded, `missing` when the game has none (at once) or its file cannot be used, and
 	// neither while the decoder has it (asked for at the first call).
@@ -101,17 +98,15 @@ private:
 		ImTextureID texture = 0;
 		int width = 0, height = 0;
 		bool missing = false;
+		bool loading = false;       // with the decoder (no texture yet; kept through a device change)
 		int drawn = 0;              // the frame it was last asked for (a look's eviction)
 		std::uint32_t revision = 0; // a look's file revision
 	};
 	// A picture the decoder is done with: its pixels (BGRA), or why there are none.
 	struct Decoded {
-		Key key;
-		std::uint32_t revision = 0;
 		int width = 0, height = 0;
 		std::vector<std::uint8_t> bgra;
 		std::string failure; // empty when decoded
-		std::chrono::steady_clock::duration took{};
 	};
 	// The decoder's own state: the archive read last, kept for the next picture from it (the faces are 55 entries of one
 	// archive). Its thread only.
@@ -119,23 +114,20 @@ private:
 
 	// The picture as it stands; asked of the decoder the first time.
 	sf4e::ui::SelectionImage Image(Kind kind, int id);
-	// Hands the decoder a picture to read; it comes back through decoded_.
-	void Ask(Key key, std::function<Decoded()> decode);
-	// The decoded pictures' textures, within kUploadBudget.
-	void Upload();
+	// Hands the decoder a picture to read (`revision`: a look's); its texture is made by the frame that takes it.
+	void Ask(Key key, std::uint32_t revision, std::function<Decoded()> decode);
+	void Made(Key key, std::uint32_t revision, const Decoded& decoded, std::chrono::steady_clock::duration took);
 	void ForgetOldestLook();
 	void ReleaseAll();
 
 	Logger log_;
-	std::future<GameArt> reading_;
 	std::optional<GameArt> art_;
 	std::unique_ptr<sf4e::ui::TextureUploader> uploader_;
 	unsigned generation_ = 0;
 	std::map<Key, Picture> pictures_;
 	JobThread decoder_;
 	std::shared_ptr<DecoderState> decoderState_;
-	std::set<Key> asked_;            // with the decoder now
-	std::deque<Decoded> decoded_;    // back from it, waiting for a texture
+	bool warm_ = false; // every picture Prefetch warms is ready (and the decoder's archive let go)
 	int frame_ = -1;
 	// The warming, measured once: the pictures made, the frames that made one, the decoder's time in all, and the
 	// textures' time in all and in the busiest frame.

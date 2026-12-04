@@ -66,17 +66,21 @@ void JobThread::Submit(Job job)
 	work_->wake.notify_one();
 }
 
-void JobThread::Pump()
+std::chrono::steady_clock::duration JobThread::Pump(std::optional<std::chrono::steady_clock::duration> budget)
 {
-	std::vector<Apply> done;
 	{
 		std::lock_guard<std::mutex> lock(work_->mutex);
-		done.swap(work_->applies);
+		for (Apply& apply : work_->applies) ready_.push_back(std::move(apply));
+		work_->applies.clear();
 	}
-	for (Apply& apply : done) {
+	const auto start = std::chrono::steady_clock::now();
+	for (bool first = true; !ready_.empty() && (first || !budget || std::chrono::steady_clock::now() - start < *budget); first = false) {
+		Apply apply = std::move(ready_.front());
+		ready_.pop_front();
 		--pending_;
 		if (apply) apply();
 	}
+	return std::chrono::steady_clock::now() - start;
 }
 
 } // namespace sfxte

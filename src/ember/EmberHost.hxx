@@ -49,11 +49,13 @@ struct SidecarLayer {
 	std::filesystem::path rigPickFile;
 };
 
-// DllMain, once: Ember's hooks (ExitProcess, Direct3DCreate9) into the port base's, which DllMain commits, and the
-// helper's process asked for (its thread runs once DllMain returns). `hookD3D9` false (SFXT_OVERLAY=0) installs nothing
-// of Ember (the game keeps its menu pads and its LIVE Battle item);
+// DllMain, once: Ember's hooks (ExitProcess, Direct3DCreate9) into the port base's, which DllMain commits. `hookD3D9`
+// false (SFXT_OVERLAY=0) installs nothing of Ember (the game keeps its menu pads and its LIVE Battle item);
 // `presentHook` false (SFXT_PRESENT_HOOK=0) draws at the frame's end (game::D3D9Frames).
 void InstallEmber(sfxt::game::HookSet& hooks, const SidecarLayer& layer, bool hookD3D9, bool presentHook);
+// DllMain, once, after the hooks InstallEmber attached went in: the helper's process is asked for, on a thread of its
+// own that runs once DllMain returns, while the game boots.
+void StartEmberHelper();
 
 // The runtime has started. Any thread.
 bool EmberRuntimeRunning();
