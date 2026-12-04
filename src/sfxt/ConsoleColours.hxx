@@ -54,10 +54,6 @@ enum class TablePatch {
 // raises the bound. The bound goes last, so a failure part-way leaves the game reading its own 40 rows.
 TablePatch PatchTable(const TableSites& sites, uint32_t gameTable, uint32_t table);
 
-// The palette builder's first bytes on the Community builds (`push ebp; mov ebp, esp; mov eax, [ebp+8]`), checked
-// before it is hooked.
-constexpr uint8_t kPaletteEntry[] = {0x55, 0x8B, 0xEC, 0x8B, 0x45, 0x08};
-
 // DllMain, once the build is known: the table and the palette hook, with one I10 line
 // (`sidecar: console colours: added 16 (table 56 rows)`, or why not).
 void Apply(const game::PortAddresses::Colours& sites);

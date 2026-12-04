@@ -3,6 +3,10 @@
 #include <cstring>
 #include <string>
 
+namespace sfxt::game {
+class HookSet;
+}
+
 // The game's Documents folder per instance (SAVES.md §3 recipe A; UNLOCK): the game roots its saves
 // (CAPCOM\SFTK\savedata\<xuid>\) and its config.ini and input.ini at SHGetFolderPath(CSIDL_PERSONAL). With
 // SFXT_DOCUMENTS=instance the sidecar answers that one folder with <SFXT_DATA_DIR>\documents instead, so an e2e
@@ -21,8 +25,8 @@ inline bool IsPersonal(int csidl) { return (csidl & ~kCsidlFlagMask) == kCsidlPe
 // The instance's Documents folder: <data dir>\documents; empty when the data dir is not known.
 inline std::wstring Root(const std::wstring& dataDir) { return dataDir.empty() ? std::wstring() : dataDir + L"\\documents"; }
 
-// DllMain, inside its Detours transaction: with SFXT_DOCUMENTS=instance, creates the folder and hooks
-// SHGetFolderPathA/W for CSIDL_PERSONAL. Logs `sidecar: documents <path>|player`.
-void Attach();
+// DllMain, into the port base's hooks: with SFXT_DOCUMENTS=instance, creates the folder and hooks SHGetFolderPathA/W
+// for CSIDL_PERSONAL. Logs `sidecar: documents <path>|player`.
+void Attach(game::HookSet& hooks);
 
 } // namespace sfxt::documents

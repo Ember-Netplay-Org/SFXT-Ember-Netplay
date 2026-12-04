@@ -3,10 +3,10 @@
 
 #include "preview/Com.hxx"
 #include "preview/PreviewCapture.hxx"
+#include "game/HookSet.hxx"
 
 #include <windows.h>
 #include <d3d9.h>
-#include <detours/detours.h>
 
 #include <algorithm>
 #include <array>
@@ -278,14 +278,13 @@ bool Install(IDirect3DDevice9* device)
 	s_drawIndexed = reinterpret_cast<DrawIndexedFn>(vtable[kDrawIndexedSlot]);
 	s_drawUp = reinterpret_cast<DrawUpFn>(vtable[kDrawUpSlot]);
 	s_drawIndexedUp = reinterpret_cast<DrawIndexedUpFn>(vtable[kDrawIndexedUpSlot]);
-	DetourTransactionBegin();
-	DetourUpdateThread(GetCurrentThread());
-	DetourAttach(reinterpret_cast<PVOID*>(&s_setRenderTarget), reinterpret_cast<PVOID>(&SetRenderTargetHook));
-	DetourAttach(reinterpret_cast<PVOID*>(&s_draw), reinterpret_cast<PVOID>(&DrawHook));
-	DetourAttach(reinterpret_cast<PVOID*>(&s_drawIndexed), reinterpret_cast<PVOID>(&DrawIndexedHook));
-	DetourAttach(reinterpret_cast<PVOID*>(&s_drawUp), reinterpret_cast<PVOID>(&DrawUpHook));
-	DetourAttach(reinterpret_cast<PVOID*>(&s_drawIndexedUp), reinterpret_cast<PVOID>(&DrawIndexedUpHook));
-	return DetourTransactionCommit() == NO_ERROR;
+	static game::HookSet hooks; // for the process: the grabs come and go, the hooks stay
+	hooks.AttachSystem(reinterpret_cast<void**>(&s_setRenderTarget), reinterpret_cast<void*>(&SetRenderTargetHook), "SetRenderTarget");
+	hooks.AttachSystem(reinterpret_cast<void**>(&s_draw), reinterpret_cast<void*>(&DrawHook), "DrawPrimitive");
+	hooks.AttachSystem(reinterpret_cast<void**>(&s_drawIndexed), reinterpret_cast<void*>(&DrawIndexedHook), "DrawIndexedPrimitive");
+	hooks.AttachSystem(reinterpret_cast<void**>(&s_drawUp), reinterpret_cast<void*>(&DrawUpHook), "DrawPrimitiveUP");
+	hooks.AttachSystem(reinterpret_cast<void**>(&s_drawIndexedUp), reinterpret_cast<void*>(&DrawIndexedUpHook), "DrawIndexedPrimitiveUP");
+	return static_cast<bool>(hooks.Commit());
 }
 
 } // namespace

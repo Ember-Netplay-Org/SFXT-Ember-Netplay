@@ -14,6 +14,8 @@
 #include <windows.h>
 #include <d3d9.h>
 
+#include "HookSet.hxx"
+
 namespace sfxt::game {
 
 // What the overlay does with the game's frames; any member may be null.
@@ -30,10 +32,11 @@ struct D3D9Frames {
 	void (*note)(const char* line) = nullptr;
 };
 
-// Inside the caller's Detours transaction: Direct3DCreate9's detour, which hooks the rest as the game makes its first
-// device. False when d3d9.dll has no Direct3DCreate9. `presentHook` false leaves the device's Present alone, so every
-// frame reaches the overlay at the frame end (SFXT_PRESENT_HOOK=0, the lab's way there).
-bool AttachD3D9(const D3D9Frames& frames, bool presentHook);
+// Direct3DCreate9's detour into the caller's hooks (a mismatch there when d3d9.dll has none), which hooks the rest as
+// the game makes its first device, each step a HookSet of its own (a failure said through `note`). `presentHook` false
+// leaves the device's Present alone, so every frame reaches the overlay at the frame end (SFXT_PRESENT_HOOK=0, the lab's
+// way there).
+void AttachD3D9(HookSet& hooks, const D3D9Frames& frames, bool presentHook);
 
 // The game's frame end, called by its limiter's hook each frame: after two frame ends without a Present through the
 // hook, on a device that is not lost, the frame goes to the overlay here.

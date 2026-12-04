@@ -10,6 +10,7 @@
 #include "ember/SfxtShell.hxx"
 #include "game/D3D9Hooks.hxx"
 #include "game/FramePart.hxx"
+#include "game/HookSet.hxx"
 #include "game/MainMenuItems.hxx"
 #include "game/MenuFlow.hxx"
 #include "game/MenuPadHold.hxx"
@@ -25,8 +26,6 @@
 
 #include <spdlog/sinks/callback_sink.h>
 #include <spdlog/spdlog.h>
-
-#include <detours/detours.h>
 
 #include <windows.h>
 
@@ -259,9 +258,9 @@ bool EmberRuntimeRunning()
 	return s_state == HostState::Running;
 }
 
-bool InstallEmber(const SidecarLayer& layer, bool hookD3D9, bool presentHook)
+void InstallEmber(sfxt::game::HookSet& hooks, const SidecarLayer& layer, bool hookD3D9, bool presentHook)
 {
-	if (!hookD3D9) return true;
+	if (!hookD3D9) return;
 	s_layer = layer;
 	sfxt::game::SetMenuPadOwner(&HoldsMenuPads);
 	// The game's LIVE Battle item leads into its own online menus, which Ember's offline xlive leaves searching forever:
@@ -269,9 +268,9 @@ bool InstallEmber(const SidecarLayer& layer, bool hookD3D9, bool presentHook)
 	const auto* exe = std::get_if<sfxt::game::ExeBuild>(&sfxt::game::RunningExe());
 	const bool routed = exe && sfxt::game::RouteLiveBattleItem(sfxt::game::PortAddressesFor(*exe).liveBattle, &TakeMainMenuItem);
 	sfxt::Log("ember: the main menu's LIVE Battle item %s", routed ? "opens Online play" : "could not be taken: it stays the game's");
+	// The game's Quit leaves the room through ExitProcess's detour.
 	s_exitProcess = reinterpret_cast<ExitProcessFn>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "ExitProcess"));
-	if (!s_exitProcess || DetourAttach(reinterpret_cast<PVOID*>(&s_exitProcess), reinterpret_cast<PVOID>(&ExitProcessDetour)) != NO_ERROR)
-		sfxt::Log("ember: ExitProcess could not be hooked: the game's Quit does not leave the room");
+	hooks.AttachSystem(reinterpret_cast<void**>(&s_exitProcess), reinterpret_cast<void*>(&ExitProcessDetour), "ExitProcess");
 	overlay::OverlayUi ui = ShellUi();
 	ui.developer = layer.developer;
 	ui.closing = &Exit;
@@ -282,7 +281,7 @@ bool InstallEmber(const SidecarLayer& layer, bool hookD3D9, bool presentHook)
 	frames.beforeReset = &overlay::BeforeReset;
 	frames.afterReset = &overlay::AfterReset;
 	frames.note = &NoteD3D9;
-	return sfxt::game::AttachD3D9(frames, presentHook);
+	sfxt::game::AttachD3D9(hooks, frames, presentHook);
 }
 
 } // namespace sfxte

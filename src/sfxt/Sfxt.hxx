@@ -6,6 +6,7 @@
 #include <functional>
 
 namespace sfxt::game {
+class HookSet;
 struct PortAddresses;
 }
 
@@ -33,10 +34,10 @@ void PostLogJob(std::function<void()> job);
 void OpenLog();
 
 // The sidecar's menu-side hooks (Match.cxx): fast boot (SFXT_FAST_BOOT, docs/design/online/FAST_BOOT.md), the menu
-// pads' update, the dialog log, at the running build's sites; inside the sidecar's Detours transaction.
-void AttachMenuHooks(const game::PortAddresses& port);
-// The game layer's menu hooks (game/MenuFlow, game/VersusLaunch) in a HookSet of their own: once, after the sidecar's
-// Detours transaction has committed.
+// pads' update, the dialog log, at the running build's sites, into the port base's hooks (DllMain commits them).
+void AttachMenuHooks(game::HookSet& hooks, const game::PortAddresses& port);
+// The game layer's menu hooks (game/MenuFlow, game/VersusLaunch) in a HookSet of their own: once, after the port
+// base's hooks have gone in.
 void InstallGameMenuHooks();
 // The title waits for Start this frame (its titleWait or vf38 state runs): fast boot arms its press. True while that
 // press is still to come and the attract countdown is frozen.

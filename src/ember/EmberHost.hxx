@@ -21,6 +21,10 @@
 
 struct IDirect3DDevice9;
 
+namespace sfxt::game {
+class HookSet;
+}
+
 namespace sfxte {
 
 // What the sidecar adds: its frame work before Ember's tick, its developer windows inside the overlay's frame (true
@@ -32,10 +36,10 @@ struct SidecarLayer {
 	void (*frameDrawn)(IDirect3DDevice9* device) = nullptr;
 };
 
-// Inside DllMain's Detours transaction, once. `hookD3D9` false (SFXT_OVERLAY=0) installs nothing of Ember (the game keeps
-// its menu pads and its LIVE Battle item); `presentHook` false (SFXT_PRESENT_HOOK=0) draws at the frame's end
-// (game::D3D9Frames). False when Direct3D 9 could not be hooked.
-bool InstallEmber(const SidecarLayer& layer, bool hookD3D9, bool presentHook);
+// DllMain, once: Ember's hooks (ExitProcess, Direct3DCreate9) into the port base's, which DllMain commits. `hookD3D9`
+// false (SFXT_OVERLAY=0) installs nothing of Ember (the game keeps its menu pads and its LIVE Battle item);
+// `presentHook` false (SFXT_PRESENT_HOOK=0) draws at the frame's end (game::D3D9Frames).
+void InstallEmber(sfxt::game::HookSet& hooks, const SidecarLayer& layer, bool hookD3D9, bool presentHook);
 
 // The runtime has started. Any thread.
 bool EmberRuntimeRunning();

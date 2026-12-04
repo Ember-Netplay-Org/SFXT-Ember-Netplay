@@ -4,12 +4,11 @@
 
 #include <windows.h>
 
-#include <detours/detours.h>
-
 #include <cstring>
 
 #include "PatchCode.hxx"
 #include "Sfxt.hxx"
+#include "../game/HookSet.hxx"
 
 namespace sfxt::colours {
 namespace {
@@ -140,31 +139,24 @@ void Apply(const game::PortAddresses::Colours& sites) {
 	// sidecar's DllMain, which comes before that entry point on both load paths: the launcher's DetourCreateProcessWithDlls
 	// puts the sidecar in the import table (loaded with the exe's imports), and the drop-in xlive.dll loads it from the
 	// thunk it put on the entry point before the original entry runs. So both patches are in before either is built.
-	auto* entry = reinterpret_cast<uint8_t*>(Rebase(sites.palette.va));
-	if (memcmp(entry, kPaletteEntry, sizeof kPaletteEntry))
-		return Log("sidecar: console colours: the palette builder holds other bytes: none added");
 	const auto gameTable = static_cast<uint32_t>(Rebase(sites.table.va));
 	if (!BuildTable(reinterpret_cast<const DlcRow*>(gameTable), g_table))
 		return Log("sidecar: console colours: the game's colour table differs from the Community one: none added");
-	// The hook first: if it cannot go in, the table is left alone (offered swatches would be blank).
-	g_palette = reinterpret_cast<PaletteFn>(entry);
-	DetourTransactionBegin();
-	DetourUpdateThread(GetCurrentThread());
-	DetourAttach(reinterpret_cast<PVOID*>(&g_palette), reinterpret_cast<PVOID>(PaletteHook));
-	if (const LONG error = DetourTransactionCommit())
-		return Log("sidecar: console colours: the palette hook failed (%ld): none added", error);
+	// The hook first: if it cannot go in (the builder holds other bytes, or Detours refuses), the table is left alone
+	// (offered swatches would be blank).
+	static game::HookSet hooks;
+	g_palette = reinterpret_cast<PaletteFn>(Rebase(sites.palette.va));
+	hooks.Attach(reinterpret_cast<void**>(&g_palette), reinterpret_cast<void*>(&PaletteHook), "colours.palette", sites.palette.prologue);
+	if (const game::HookResult hooked = hooks.Commit(); !hooked)
+		return Log("sidecar: console colours: the palette hook did not go in (%s): none added", game::Describe(hooked).c_str());
 	const TableSites fill{reinterpret_cast<uint8_t*>(Rebase(sites.tableBound.va)),
 		{reinterpret_cast<uint8_t*>(Rebase(sites.itemRef.va)), reinterpret_cast<uint8_t*>(Rebase(sites.idRef.va)),
 		 reinterpret_cast<uint8_t*>(Rebase(sites.offerRef.va)), reinterpret_cast<uint8_t*>(Rebase(sites.titleRef.va))}};
 	const TablePatch patch = PatchTable(fill, gameTable, static_cast<uint32_t>(reinterpret_cast<uintptr_t>(g_table)));
 	if (patch == TablePatch::Patched) return Log("sidecar: console colours: added %zu (table %zu rows)", kAddedRows, kRows);
-	DetourTransactionBegin();
-	DetourUpdateThread(GetCurrentThread());
-	DetourDetach(reinterpret_cast<PVOID*>(&g_palette), reinterpret_cast<PVOID>(PaletteHook));
-	const LONG error = DetourTransactionCommit();
-	Log("sidecar: console colours: the table's code %s: none added%s",
-	    patch == TablePatch::Unknown ? "holds other bytes" : "could not be made writable",
-	    error ? " (the palette hook could not be taken out)" : "");
+	hooks.DetachAll();
+	Log("sidecar: console colours: the table's code %s: none added",
+	    patch == TablePatch::Unknown ? "holds other bytes" : "could not be made writable");
 }
 
 } // namespace sfxt::colours

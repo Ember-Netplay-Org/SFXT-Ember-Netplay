@@ -19,6 +19,8 @@
 #include <variant>
 
 #include <detours/detours.h>
+
+#include "game/HookSet.hxx"
 #if SFXT_WITH_LAB
 #include <optional>
 #include <string>
@@ -195,8 +197,8 @@ bool WatchesFrames() {
 #endif
 
 // The Ember SFxT Patch (docs/design/patch/EMBER_PATCH.md): the overlay's files are served in place of the game's from
-// the first file the game opens. The launcher names the overlay (SFXT_PATCH_OVERLAY); else patch\overlay beside the
-// sidecar. SFXT_PATCH=0 serves nothing.
+// the first file the game opens (its file hooks, a HookSet of their own, committed here before anything reads a file).
+// The launcher names the overlay (SFXT_PATCH_OVERLAY); else patch\overlay beside the sidecar. SFXT_PATCH=0 serves nothing.
 void ServePatch(HINSTANCE self) {
 	if (const char* off = getenv("SFXT_PATCH"); off && !atoi(off)) return;
 	wchar_t game[MAX_PATH], overlay[MAX_PATH];
@@ -209,12 +211,12 @@ void ServePatch(HINSTANCE self) {
 	}
 	if (const char* log = getenv("SFXT_PATCH_LOG"); log && atoi(log)) // the first 200 served opens
 		patch::SetRedirectLog([](const wchar_t* from, const wchar_t* to) { Log("patch: served %ls <- %ls", from, to); });
-	DetourTransactionBegin();
-	DetourUpdateThread(GetCurrentThread());
-	const size_t served = patch::AttachRedirect(game, overlay);
-	const LONG error = DetourTransactionCommit();
-	if (error) patch::ClearRedirect(); // the game reads its own files then, and so does the fingerprint
-	Log("patch: %zu files served from %ls%s", served, overlay, served && error ? " (hooks FAILED)" : "");
+	static game::HookSet hooks;
+	const size_t served = patch::AttachRedirect(hooks, game, overlay);
+	const game::HookResult committed = served ? hooks.Commit() : game::HookResult{};
+	if (!committed) patch::ClearRedirect(); // the game reads its own files then, and so does the fingerprint
+	Log("patch: %zu files served from %ls%s%s", committed ? served : 0, overlay, committed ? "" : ": the file hooks did not go in, ",
+	    committed ? "" : game::Describe(committed).c_str());
 }
 
 } // namespace
@@ -256,31 +258,37 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {
 	colours::Apply(port.colours);             // before the exe's entry point builds the palette and the DLC colour map
 	guests::Apply(guests::SitesFor(*exe));    // after the overlay's hooks (the gate files), before the title reads const.lua
 	const BattleOwner owner = ChooseBattleOwner();
-	DetourTransactionBegin();
-	DetourUpdateThread(GetCurrentThread());
-	documents::Attach(); // SFXT_DOCUMENTS=instance: the instance's own saves and config (UNLOCK, SAVES.md recipe A)
+	// The port base's hooks, verified and committed together (game::HookSet: a game function must start with its row's
+	// signature, a system function must have been found), kept for the process.
+	static game::HookSet hooks;
+	documents::Attach(hooks); // SFXT_DOCUMENTS=instance: the instance's own saves and config (UNLOCK, SAVES.md recipe A)
 	g_titleWait = reinterpret_cast<TitleStateFn>(Rebase(port.boot.titleWait.va));
-	DetourAttach(reinterpret_cast<PVOID*>(&g_titleWait), reinterpret_cast<PVOID>(TitleWaitHook));
+	hooks.Attach(reinterpret_cast<void**>(&g_titleWait), reinterpret_cast<void*>(&TitleWaitHook), "boot.titleWait", port.boot.titleWait.prologue);
 	g_integrity = Rebase(port.boot.integrityCheck.va);
-	DetourAttach(reinterpret_cast<PVOID*>(&g_integrity), reinterpret_cast<PVOID>(IntegrityHook));
-	AttachMenuHooks(port);
+	hooks.Attach(reinterpret_cast<void**>(&g_integrity), reinterpret_cast<void*>(&IntegrityHook), "boot.integrityCheck",
+		port.boot.integrityCheck.prologue);
+	AttachMenuHooks(hooks, port);
 	// Ember's shell over the game (src/ember/EmberHost): its overlay on the game's Direct3D 9 device, unless SFXT_OVERLAY=0, with
 	// this sidecar's frame pump. SFXT_PRESENT_HOOK=0 leaves Present alone: the lab's way to the frame-end draw
 	// (game/FrameLimiter).
 	const char* overlayEnv = getenv("SFXT_OVERLAY");
 	const char* presentEnv = getenv("SFXT_PRESENT_HOOK");
 	const bool overlay = !overlayEnv || atoi(overlayEnv);
-	const bool hooked = sfxte::InstallEmber({SidecarFrame, nullptr, WatchesFrames() ? &FrameDrawn : nullptr}, overlay, !presentEnv || atoi(presentEnv));
-	LONG error = DetourTransactionCommit();
-	InstallGameMenuHooks(); // game/MenuFlow, game/VersusLaunch and game/FrameLimiter: a transaction of their own, after the sidecar's
-	// The guests' Mega Man and Pac-Man load through IntegrityHook: without the hooks, no guest (I10), before the
-	// fingerprint below reads the state.
-	if (error) guests::Withdraw("the sidecar's hooks did not go in");
+	sfxte::InstallEmber(hooks, {SidecarFrame, nullptr, WatchesFrames() ? &FrameDrawn : nullptr}, overlay, !presentEnv || atoi(presentEnv));
+	if (const game::HookResult committed = hooks.Commit(); !committed) {
+		// Nothing of the port base is hooked, and the rest needs it (the menus, the shell, the integrity check the guests
+		// load through): the game runs as it is, with no guest, no Ember and no rollback core.
+		guests::Withdraw("the sidecar's hooks did not go in");
+		Log("sidecar loaded: image %p, the port base's hooks did not go in (%s): the game runs without Ember",
+		    GetModuleHandleW(nullptr), game::Describe(committed).c_str());
+		return TRUE;
+	}
+	InstallGameMenuHooks(); // game/MenuFlow, game/VersusLaunch and game/FrameLimiter: a HookSet of their own, after the port base's
 	// The data fingerprint reads every gameplay file once: off the game's threads, through the file hooks attached above.
 	// It runs once DllMain has returned.
 	CloseHandle(CreateThread(nullptr, 0, [](void*) -> DWORD { return LogGameData(), 0; }, nullptr, 0, nullptr));
-	Log("sidecar loaded: image %p, overlay %s, hook %s, battles driven by %s", GetModuleHandleW(nullptr),
-	    !overlay ? "off" : hooked ? "on" : "FAILED", error ? "FAILED" : "ok", Describe(owner));
+	Log("sidecar loaded: image %p, overlay %s, hooks ok, battles driven by %s", GetModuleHandleW(nullptr), overlay ? "on" : "off",
+	    Describe(owner));
 	// The core's hooks go in a transaction of their own, after the port base's.
 	switch (owner) {
 	case BattleOwner::RollbackCore: sfxte::InstallRoomBattles(&guests::ResetCaches, NetplayDevelopment()); break;

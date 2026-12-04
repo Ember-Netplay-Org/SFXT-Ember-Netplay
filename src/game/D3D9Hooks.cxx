@@ -46,13 +46,11 @@ void Present(IDirect3DDevice9* device)
 	if (s_frames.present) s_frames.present(device);
 }
 
-// One function's detour in a transaction of its own: the device's functions are found only once the game has one.
-template <class F> void AttachNow(F& real, F hook, const char* name)
+// A step's hooks committed together: the device's functions are found only once the game has one. Each step runs once
+// and keeps its hooks for the process.
+void Commit(HookSet& hooks, const char* step)
 {
-	DetourTransactionBegin();
-	DetourUpdateThread(GetCurrentThread());
-	DetourAttach(reinterpret_cast<PVOID*>(&real), reinterpret_cast<PVOID>(hook));
-	if (const LONG error = DetourTransactionCommit()) Note("overlay: hooking %s FAILED (%ld)", name, error);
+	if (const HookResult result = hooks.Commit(); !result) Note("overlay: hooking %s FAILED (%s)", step, Describe(result).c_str());
 }
 
 void NoVSync(D3DPRESENT_PARAMETERS* params)
@@ -106,13 +104,15 @@ void HookDevice(IDirect3DDevice9* device)
 	s_presentEntry = vtable[kPresentSlot];
 	s_present = reinterpret_cast<PresentFn>(vtable[kPresentSlot]);
 	s_reset = reinterpret_cast<ResetFn>(vtable[kResetSlot]);
-	if (s_presentHook) AttachNow(s_present, PresentHook, "Present");
-	AttachNow(s_reset, ResetHook, "Reset");
+	static HookSet hooks;
+	if (s_presentHook) hooks.AttachSystem(reinterpret_cast<void**>(&s_present), reinterpret_cast<void*>(&PresentHook), "Present");
+	hooks.AttachSystem(reinterpret_cast<void**>(&s_reset), reinterpret_cast<void*>(&ResetHook), "Reset");
 	if (IDirect3DSwapChain9* chain; SUCCEEDED(device->GetSwapChain(0, &chain))) {
 		s_chainPresent = reinterpret_cast<ChainPresentFn>((*reinterpret_cast<void***>(chain))[kChainPresentSlot]);
-		AttachNow(s_chainPresent, ChainPresentHook, "SwapChain::Present");
+		hooks.AttachSystem(reinterpret_cast<void**>(&s_chainPresent), reinterpret_cast<void*>(&ChainPresentHook), "SwapChain::Present");
 		chain->Release();
 	}
+	Commit(hooks, "the device");
 }
 
 HRESULT STDMETHODCALLTYPE CreateDeviceHook(IDirect3D9* d3d, UINT adapter, D3DDEVTYPE type, HWND window, DWORD flags,
@@ -141,20 +141,21 @@ IDirect3D9* WINAPI Create9Hook(UINT version)
 	IDirect3D9* d3d = s_create9(version);
 	if (d3d && !s_createDevice) {
 		s_createDevice = reinterpret_cast<CreateDeviceFn>((*reinterpret_cast<void***>(d3d))[kCreateDeviceSlot]);
-		AttachNow(s_createDevice, CreateDeviceHook, "CreateDevice");
+		static HookSet hooks;
+		hooks.AttachSystem(reinterpret_cast<void**>(&s_createDevice), reinterpret_cast<void*>(&CreateDeviceHook), "CreateDevice");
+		Commit(hooks, "CreateDevice");
 	}
 	return d3d;
 }
 
 } // namespace
 
-bool AttachD3D9(const D3D9Frames& frames, bool presentHook)
+void AttachD3D9(HookSet& hooks, const D3D9Frames& frames, bool presentHook)
 {
 	s_frames = frames;
 	s_presentHook = presentHook;
 	s_create9 = reinterpret_cast<Create9Fn>(DetourFindFunction("d3d9.dll", "Direct3DCreate9"));
-	if (!s_create9) return false;
-	return DetourAttach(reinterpret_cast<PVOID*>(&s_create9), reinterpret_cast<PVOID>(Create9Hook)) == NO_ERROR;
+	hooks.AttachSystem(reinterpret_cast<void**>(&s_create9), reinterpret_cast<void*>(&Create9Hook), "Direct3DCreate9");
 }
 
 void FrameEnded()

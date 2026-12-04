@@ -17,8 +17,6 @@
 #include <variant>
 #include <vector>
 
-#include <detours/detours.h>
-
 #include "DevLaunch.hxx"
 #include "FastBoot.hxx"
 #include "PolledFile.hxx"
@@ -254,7 +252,7 @@ void MainMenuTakesInput() {
 	Log("menu: the main menu takes input, %.1f s after the start (dialogs since the last main menu: %s)", SecondsSinceStart(), seen.c_str());
 }
 
-void AttachFastBoot(const game::PortAddresses::FastBoot& sites) {
+void AttachFastBoot(game::HookSet& hooks, const game::PortAddresses::FastBoot& sites) {
 	g_fastBoot = fastboot::Enabled(getenv("SFXT_FAST_BOOT"));
 	Log("fastboot: %s", g_fastBoot ? "on" : "off");
 	if (!g_fastBoot) {
@@ -264,7 +262,8 @@ void AttachFastBoot(const game::PortAddresses::FastBoot& sites) {
 	g_padDevices = reinterpret_cast<PadDevicesFn>(Rebase(sites.padDevices.va));
 	g_padAssign = Rebase(sites.padAssign.va);
 	g_titlePressWait = reinterpret_cast<TitleStateFn>(Rebase(sites.titlePressWait.va));
-	DetourAttach(reinterpret_cast<PVOID*>(&g_titlePressWait), reinterpret_cast<PVOID>(TitlePressWaitHook));
+	hooks.Attach(reinterpret_cast<void**>(&g_titlePressWait), reinterpret_cast<void*>(&TitlePressWaitHook), "fastBoot.titlePressWait",
+		sites.titlePressWait.prologue);
 	switch (fastboot::FreezeCountdown(reinterpret_cast<uint8_t*>(Rebase(sites.countdown.va)))) {
 	case fastboot::Countdown::Frozen:
 	case fastboot::Countdown::AlreadyFrozen:
@@ -284,14 +283,15 @@ bool FastBootAtTitle() {
 	return g_fastBootPress.Pending() && g_countdownFrozen;
 }
 
-void AttachMenuHooks(const game::PortAddresses& port) {
+void AttachMenuHooks(game::HookSet& hooks, const game::PortAddresses& port) {
 	g_padLog = getenv("SFXT_PAD_LOG") != nullptr;
 	g_padUpdate = reinterpret_cast<PadUpdateFn>(Rebase(port.boot.padUpdate.va));
-	DetourAttach(reinterpret_cast<PVOID*>(&g_padUpdate), reinterpret_cast<PVOID>(PadUpdateHook));
-	AttachFastBoot(port.fastBoot);
+	hooks.Attach(reinterpret_cast<void**>(&g_padUpdate), reinterpret_cast<void*>(&PadUpdateHook), "boot.padUpdate", port.boot.padUpdate.prologue);
+	AttachFastBoot(hooks, port.fastBoot);
 	// The dialog log (FAST_BOOT.md H4) and the notices: always.
 	g_dialogOpen = reinterpret_cast<DialogOpenFn>(Rebase(port.fastBoot.dialogOpen.va));
-	DetourAttach(reinterpret_cast<PVOID*>(&g_dialogOpen), reinterpret_cast<PVOID>(DialogOpenHook));
+	hooks.Attach(reinterpret_cast<void**>(&g_dialogOpen), reinterpret_cast<void*>(&DialogOpenHook), "fastBoot.dialogOpen",
+		port.fastBoot.dialogOpen.prologue);
 	devlaunch::Configure();
 }
 
@@ -312,8 +312,7 @@ void InstallGameMenuHooks() {
 	if (g_fastBoot) game::AddFlowRedirect(&FastBootRow);
 	const game::HookResult committed = hooks.Commit();
 	if (!committed) {
-		Log("menu: the game menu hooks did not go in (%d at %s, %ld): no main menu, no Versus launch, no frame end", static_cast<int>(committed.status),
-			committed.hook.c_str(), committed.detours);
+		Log("menu: the game menu hooks did not go in (%s): no main menu, no Versus launch, no frame end", game::Describe(committed).c_str());
 		return;
 	}
 	Log("menu: the game menu hooks are in (%s build); Versus launches %s", game::Name(*exe),
