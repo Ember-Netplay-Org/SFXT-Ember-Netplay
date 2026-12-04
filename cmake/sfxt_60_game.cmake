@@ -8,6 +8,7 @@
 set(SFXT_GAME_DIR "${SFXT_ROOT}/src/game")
 add_library(sfxt_game STATIC
     "${SFXT_GAME_DIR}/BattleAddresses.cxx"
+    "${SFXT_GAME_DIR}/PortAddresses.cxx"
     "${SFXT_GAME_DIR}/CodePatch.cxx"
     "${SFXT_GAME_DIR}/HookSet.cxx"
     "${SFXT_GAME_DIR}/BattleDriver.cxx" "${SFXT_GAME_DIR}/FramePart.cxx")

@@ -3,8 +3,8 @@
 
 Reads `checkpoint: <frame> <hash>` lines (the CheckpointLog format in section 7 of
 docs/design/EMBER_ROLLBACK_CORE.md) and `net: final frame <N> checksum <hex>` lines (what the current build
-writes, and what sfxt-pair.sh sums compares). A battle marker, a line that starts `battle System` or
-`e2e: battle <key> start` (optionally after a [timestamp]), starts a new battle: the n-th battle of one log is
+writes, and what sfxt-pair.sh sums compares); tools/sfxtlog.py owns both formats. A battle marker, a line that starts
+`battle System` or `e2e: battle <key> start` (optionally after a [timestamp]), starts a new battle: the n-th battle of one log is
 compared with the n-th battle of the other. Lines before the first marker are battle 0. Within a battle a frame
 is compared when both logs have it; the first line for a frame wins. Hashes compare as numbers, so 0x and leading
 zeros do not matter.
@@ -13,12 +13,11 @@ Usage: checkpoints.py LOG_A LOG_B
 Exit: 0 when at least one checkpoint was compared and every compared pair is equal; 1 otherwise; 2 on bad usage.
 """
 import dataclasses
-import re
+import os
 import sys
 
-BATTLE_START = re.compile(r"^(?:\[[^\]]*\]\s*)?(?:battle System\b|e2e: battle \S+ start\b)")
-CHECKPOINT = re.compile(r"\bcheckpoint:\s+(\d+)\s+(?:0x)?([0-9a-fA-F]+)(?=\s|$)")
-FINAL = re.compile(r"\bnet: final frame\s+(\d+)\s+checksum\s+(?:0x)?([0-9a-fA-F]+)(?=\s|$)")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sfxtlog  # noqa: E402
 
 
 @dataclasses.dataclass(frozen=True)
@@ -44,16 +43,12 @@ class Battle:
 def parse(path):
     """Returns {battle number: {frame: Check}} for one log file."""
     battles, battle = {}, 0
-    with open(path, encoding="utf-8", errors="replace") as f:
-        for number, raw in enumerate(f, 1):
-            line = raw.rstrip("\r\n")
-            if BATTLE_START.match(line):
-                battle += 1
-                continue
-            m = CHECKPOINT.search(line) or FINAL.search(line)
-            if m:
-                frames = battles.setdefault(battle, {})
-                frames.setdefault(int(m.group(1)), Check(number, line, int(m.group(2), 16)))
+    for line in sfxtlog.read(path, sfxtlog.BattleStart, sfxtlog.Checkpoint):
+        if isinstance(line.record, sfxtlog.BattleStart):
+            battle += 1
+            continue
+        frames = battles.setdefault(battle, {})
+        frames.setdefault(line.record.frame, Check(line.number, line.text, line.record.value))
     return battles
 
 

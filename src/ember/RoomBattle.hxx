@@ -87,6 +87,7 @@ private:
 
 	std::unique_ptr<sfxt::battle::BattleStack> stack_;
 	std::optional<sfxt::battle::NetplayBattle> netplay_;
+	void (*routeSession_)(sfxt::battle::SessionPlan& plan) = nullptr; // a lab build's (NetplayDevelopment::routeSession)
 
 	bool entered_ = false;                         // a match was entered and has not been closed
 	std::atomic<sfxt::battle::BattlePhase> publishedPhase_{sfxt::battle::BattlePhase::Idle}; // Poll's, for other threads

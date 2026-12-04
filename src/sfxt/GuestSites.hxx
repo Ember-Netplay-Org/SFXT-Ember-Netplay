@@ -3,9 +3,11 @@
 #include <cstddef>
 #include <cstdint>
 
-// Where the PS3/Vita guest characters' patches go, per SFTK.exe build (GUESTS, Guests.hxx): plain data, the column
-// OnlineBuild::guests points at. VAs at the preferred base 0x400000 (Rebase them). No Windows or game includes: the
-// unit tests read it as plain data.
+#include "../game/BattleAddresses.hxx"
+
+// Where the PS3/Vita guest characters' patches go, per SFTK.exe build (GUESTS, Guests.hxx): plain data (GuestSites.cxx),
+// for the build game::RunningExe names. VAs at the preferred base 0x400000 (Rebase them). No Windows or game includes:
+// the unit tests read it as plain data.
 namespace sfxt::guests {
 
 // The five, in the order the Complete PC Fix's data and its module list them (bit i of a guest mask).
@@ -73,5 +75,8 @@ struct Sites {
 	uintptr_t demoOverlay[2], emptyString;
 	uintptr_t vsMusic[2], vsMusicDefault;
 };
+
+// The sites of a build; null for one they are not ported to (Steam).
+const Sites* SitesFor(game::ExeBuild build);
 
 } // namespace sfxt::guests

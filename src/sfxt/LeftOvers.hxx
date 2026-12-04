@@ -8,6 +8,8 @@
 #pragma once
 
 #include <cwctype>
+
+#include "../xlive/include/EmberSidecar.hxx"
 #include <string>
 #include <vector>
 
@@ -24,8 +26,8 @@ struct File {
 constexpr const wchar_t* kProduct = L"SFxT Ember"; // the ProductName of Ember's xlive.dll and SfxtSidecar.dll
 constexpr const wchar_t* kXlive = L"xlive.dll";
 constexpr const wchar_t* kIni = L"ember.ini";
-constexpr const wchar_t* kSidecar = L"SfxtSidecar.dll";
-constexpr const wchar_t* kSidecarCopy = L"SfxtSidecar.run.dll"; // the launcher's injected copy
+constexpr const wchar_t* kSidecar = xlive::sidecar::kFile;
+constexpr const wchar_t* kSidecarCopy = xlive::sidecar::kRunCopy; // the launcher's injected copy
 
 // Names no one but Ember uses (every release's launcher, sidecar and its injected copy, bridge and patch tool, sfxt.env).
 // Not sfxt_xlive_compat.dll: that offline stub is a third party's, and an install's own xlive.dll may need it.

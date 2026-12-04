@@ -27,9 +27,11 @@ target_compile_definitions(SfxtXliveExportsTest PRIVATE ${SFXT_XLIVE_TEST_DEFINE
 add_dependencies(SfxtXliveExportsTest xlive)
 
 sfxt_add_unit_test(NAME SfxtXliveDll LABELS unit SOURCES dll_test.cxx LIBS sfxt_xlive_core STD 17 TIMEOUT 60)
+# The stand-in sidecar (dropin.cmake's SfxtProbeSidecar) names the player.
 target_compile_definitions(SfxtXliveDllTest PRIVATE ${SFXT_XLIVE_TEST_DEFINES}
-    SFXT_PROBE_COMPAT_DIR="$<TARGET_FILE_DIR:SfxtProbeCompat>")
-add_dependencies(SfxtXliveDllTest xlive SfxtProbeCompat)
+    SFXT_PROBE_COMPAT_DIR="$<TARGET_FILE_DIR:SfxtProbeCompat>" SFXT_PROBE_SIDECAR="$<TARGET_FILE:SfxtProbeSidecar>"
+    SFXT_PROBE_SIDECAR_DEP="$<TARGET_FILE:SfxtProbeSidecarDep>")
+add_dependencies(SfxtXliveDllTest xlive SfxtProbeCompat SfxtProbeSidecar SfxtProbeSidecarDep)
 
 sfxt_add_unit_test(NAME SfxtXliveRedirect LABELS unit SOURCES redirect_test.cxx "${SFXT_SRC}/XliveRedirect.cxx" STD 17
     TIMEOUT 60)

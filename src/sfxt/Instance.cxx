@@ -7,19 +7,14 @@
 #include <cstring>
 
 #include "Sfxt.hxx"
+#include "../game/CodeWrite.hxx"
 
 namespace sfxt::instance {
 namespace {
 
-// Code pages are read-execute: open the one byte, write it, put the protection back. The CPU must not run a stale
-// copy, though nothing has run this code yet at DllMain (the exe's entry point comes after every DLL's DllMain).
+// One byte of the code (nothing has run this code yet at DllMain: the exe's entry point comes after every DLL's).
 bool WriteCodeByte(uint8_t* at, uint8_t value) {
-	DWORD protect;
-	if (!VirtualProtect(at, 1, PAGE_EXECUTE_READWRITE, &protect)) return false;
-	*at = value;
-	VirtualProtect(at, 1, protect, &protect);
-	FlushInstructionCache(GetCurrentProcess(), at, 1);
-	return true;
+	return game::WriteCode(at, &value, 1);
 }
 
 
@@ -74,12 +69,7 @@ long FindRenderingThreadCall(const uint8_t* code, size_t size, uint32_t* stringA
 bool PatchRenderingThreadCall(uint8_t* call) {
 	if (call[0] != 0xE8) return false;
 	static const uint8_t kXorEax[kRenderingThreadCallSize] = {0x31, 0xC0, 0x90, 0x90, 0x90};
-	DWORD protect;
-	if (!VirtualProtect(call, sizeof kXorEax, PAGE_EXECUTE_READWRITE, &protect)) return false;
-	memcpy(call, kXorEax, sizeof kXorEax);
-	VirtualProtect(call, sizeof kXorEax, protect, &protect);
-	FlushInstructionCache(GetCurrentProcess(), call, sizeof kXorEax);
-	return true;
+	return game::WriteCode(call, kXorEax, sizeof kXorEax);
 }
 
 void DisableRenderingThread() {
@@ -120,17 +110,17 @@ std::string Utf8(const std::wstring& text) {
 	return out;
 }
 
-void Apply(const OnlineBuild& build) {
+void Apply(const game::PortAddresses::Instance& sites) {
 	// I10's exact lines: the e2e preflight looks for "built in" (D5). Steam's stock jump is patched the same way as
 	// retail 1.4's, so it logs the same line.
-	switch (PatchMultiInstance(reinterpret_cast<uint8_t*>(Rebase(build.multiInstanceCmp)))) {
+	switch (PatchMultiInstance(reinterpret_cast<uint8_t*>(Rebase(sites.multiInstanceCmp.va)))) {
 	case MultiInstance::BuiltIn: Log("sidecar: multi-instance: built in"); break;
 	case MultiInstance::Patched: Log("sidecar: multi-instance: patched (13d7)"); break;
 	case MultiInstance::Unknown: Log("sidecar: multi-instance: unknown bytes, not patched"); break;
 	case MultiInstance::PatchFailed: Log("sidecar: multi-instance: patch failed (error %lu)", GetLastError()); break;
 	}
-	if (build.spectatorRoundJump) {
-		switch (PatchSpectatorRound(reinterpret_cast<uint8_t*>(Rebase(build.spectatorRoundJump)))) {
+	if (sites.spectatorRoundJump.Present()) {
+		switch (PatchSpectatorRound(reinterpret_cast<uint8_t*>(Rebase(sites.spectatorRoundJump.va)))) {
 		case SpectatorRound::BuiltIn: Log("sidecar: spectator round fix: built in"); break;
 		case SpectatorRound::Patched: Log("sidecar: spectator round fix: patched (13d7)"); break;
 		case SpectatorRound::Unknown: Log("sidecar: spectator round fix: unknown bytes, not patched"); break;
@@ -139,7 +129,7 @@ void Apply(const OnlineBuild& build) {
 	}
 	const char* saveXuid = getenv("SFXT_SAVE_XUID");
 	const bool keepOnline = saveXuid && !strcmp(saveXuid, "online");
-	switch (PatchSaveXuid(reinterpret_cast<uint8_t*>(Rebase(build.saveXuidPush - 1)), keepOnline)) {
+	switch (PatchSaveXuid(reinterpret_cast<uint8_t*>(Rebase(sites.saveXuidPush.va)), keepOnline)) {
 	case SaveXuid::Offline: Log("sidecar: save xuid: offline (patched)"); break;
 	case SaveXuid::Online: Log("sidecar: save xuid: online (SFXT_SAVE_XUID)"); break;
 	case SaveXuid::Unknown: Log("sidecar: save xuid: unknown bytes"); break;

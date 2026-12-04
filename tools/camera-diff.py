@@ -12,13 +12,17 @@ Prints, per camera part: the frames whose hashes differ (count, first); and per 
 its offset, how many dumped frames it differs in, the first, both values (hex and as a float) and the largest float
 difference in units in the last place (ULP). Standard library only.
 """
+import os
 import pathlib
 import re
 import struct
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import refdiff  # noqa: E402
+import sfxtlog  # noqa: E402
+
 PARTS = ("View::Director", "E12 camera")
-DUMP_LINE = re.compile(r"^(.+?) #(\d+) \+0x([0-9A-Fa-f]+) ([0-9a-f]*)$")
 
 
 def entry_hashes(record):
@@ -31,25 +35,21 @@ def entry_hashes(record):
             fields = line.split()
             frame = int(fields[1])
             for token in fields[3:]:
-                name, _, value = token.rpartition("=")
-                part, _, ordinal = name.partition("#")
+                part, ordinal, value = refdiff.parse_entry(token)
                 part = part.replace("_", " ")
                 if part in PARTS:
-                    out.setdefault((part, int(ordinal.split("@")[0])), {})[frame] = value
+                    out.setdefault((part, ordinal), {})[frame] = value
     return out
 
 
 def dump_words(path):
     """{(part, ordinal, offset): word bytes} for the camera parts of one Local dump."""
     words = {}
-    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-        m = DUMP_LINE.match(line)
-        if not m or m.group(1) not in PARTS:
+    for line in sfxtlog.read_dump(path):
+        if line.part not in PARTS:
             continue
-        data = bytes.fromhex(m.group(4))
-        base = int(m.group(3), 16)
-        for i in range(0, len(data) - 3, 4):
-            words[(m.group(1), int(m.group(2)), base + i)] = data[i:i + 4]
+        for i in range(0, len(line.data) - 3, 4):
+            words[(line.part, line.ordinal, line.offset + i)] = line.data[i:i + 4]
     return words
 
 

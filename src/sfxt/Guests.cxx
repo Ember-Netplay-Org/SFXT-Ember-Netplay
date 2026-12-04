@@ -2,6 +2,8 @@
 // state: the unit tests run these on pages of their own.
 #include "Guests.hxx"
 
+#include "../game/CodeWrite.hxx"
+
 #include <windows.h>
 
 #include <cstdio>
@@ -11,15 +13,6 @@ namespace sfxt::guests {
 namespace {
 
 constexpr uintptr_t kImageBase = 0x400000;
-
-bool Put(uint8_t* at, const uint8_t* bytes, size_t size) {
-	DWORD protect;
-	if (!VirtualProtect(at, size, PAGE_EXECUTE_READWRITE, &protect)) return false;
-	memcpy(at, bytes, size);
-	VirtualProtect(at, size, protect, &protect);
-	FlushInstructionCache(GetCurrentProcess(), at, size);
-	return true;
-}
 
 bool Wanted(uint8_t guest, uint8_t mask) {
 	return guest == kAnyGuest ? mask != 0 : guest < kGuestCount && (mask >> guest & 1);
@@ -34,9 +27,9 @@ Outcome WriteAll(const std::vector<Write>& writes, size_t* bad) {
 			return Outcome::Unknown;
 		}
 	for (size_t i = 0; i < writes.size(); ++i)
-		if (!Put(writes[i].at, writes[i].to, writes[i].size)) {
+		if (!game::WriteCode(writes[i].at, writes[i].to, writes[i].size)) {
 			if (bad) *bad = i;
-			while (i--) Put(writes[i].at, writes[i].from, writes[i].size);
+			while (i--) game::WriteCode(writes[i].at, writes[i].from, writes[i].size);
 			return Outcome::Failed;
 		}
 	return Outcome::On;
@@ -44,7 +37,7 @@ Outcome WriteAll(const std::vector<Write>& writes, size_t* bad) {
 
 void UndoAll(const std::vector<Write>& writes) {
 	for (size_t i = writes.size(); i--;)
-		if (!memcmp(writes[i].at, writes[i].to, writes[i].size)) Put(writes[i].at, writes[i].from, writes[i].size);
+		if (!memcmp(writes[i].at, writes[i].to, writes[i].size)) game::WriteCode(writes[i].at, writes[i].from, writes[i].size);
 }
 
 void PutBack(std::vector<Feature>& features) {

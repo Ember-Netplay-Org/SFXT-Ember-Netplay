@@ -1,18 +1,13 @@
 // The main menu's LIVE Battle item (MainMenuItems.hxx).
 #include "MainMenuItems.hxx"
 
-#include <windows.h>
 
 namespace sfxt::game {
 
 namespace {
 
-// From FRaccie's build table (Sfxt.hxx before the Ember re-base): topMenuCases, topMenuExit, topMenuBusy.
-constexpr MainMenuTable kSteam{0xB38758, 0xB38731, 0x1F0};
-constexpr MainMenuTable kCommunity{0xB33C0C, 0xB33BEC, 0x1DC};
-
 MenuItemOwner s_owner;
-std::uintptr_t s_native; // the game's case: an absolute address in this image, relocated by the loader
+std::uintptr_t s_native; // the game's case (the slot's entry before the hook): an absolute address in this image
 std::uintptr_t s_exit;
 std::uint32_t s_busy;
 
@@ -42,24 +37,14 @@ __declspec(naked) void LiveBattleCase()
 
 } // namespace
 
-const MainMenuTable& MainMenuTableFor(ExeBuild build)
+void RouteLiveBattleItem(HookSet& hooks, const PortAddresses::LiveBattle& table, MenuItemOwner owner, const void* image)
 {
-	return build == ExeBuild::Steam ? kSteam : kCommunity;
-}
-
-bool RouteLiveBattleItem(const MainMenuTable& table, MenuItemOwner owner, const void* image)
-{
-	if (s_owner || !owner) return false;
-	auto* entry = reinterpret_cast<std::uintptr_t*>(Resolve(table.cases, image)) + kLiveBattleItem;
-	DWORD protect = 0;
-	if (!VirtualProtect(entry, sizeof *entry, PAGE_EXECUTE_READWRITE, &protect)) return false;
 	s_owner = owner;
-	s_native = *entry;
-	s_exit = reinterpret_cast<std::uintptr_t>(Resolve(table.exit, image));
+	s_exit = reinterpret_cast<std::uintptr_t>(Resolve(table.exit.va, image));
 	s_busy = table.busyOffset;
-	*entry = reinterpret_cast<std::uintptr_t>(&LiveBattleCase);
-	VirtualProtect(entry, sizeof *entry, protect, &protect);
-	return true;
+	auto** entry = reinterpret_cast<void**>(Resolve(table.cases.va, image)) + kLiveBattleItem;
+	hooks.AttachSlot(entry, reinterpret_cast<void*>(&LiveBattleCase), reinterpret_cast<void**>(&s_native), "liveBattle.cases",
+		Resolve(table.nativeCase.va, image));
 }
 
 } // namespace sfxt::game

@@ -132,6 +132,29 @@ void ARefusedAttachRollsTheWholeTransactionBack() {
 	CHECK(tooShort == rig.memory.At(0x300));
 }
 
+// A system function (an export, a device's method) is checked only to have been found: its bytes are not the game's.
+void ASystemFunctionNeedsOnlyToBeFound() {
+	Rig rig;
+	{
+		HookSet hooks;
+		hooks.AttachSystem(&g_firstOriginal, reinterpret_cast<void*>(&FirstDetour), "found");
+		const HookResult result = hooks.Commit();
+		CHECK(static_cast<bool>(result));
+		CHECK_EQ(Describe(result), std::string("ok"));
+		CHECK_EQ(Call(rig.memory, 0x100), 1007);
+	}
+	CHECK_EQ(Call(rig.memory, 0x100), 7);
+	void* missing = nullptr;
+	HookSet hooks;
+	hooks.Attach(&g_firstOriginal, reinterpret_cast<void*>(&FirstDetour), "first", kReturningPrologue);
+	hooks.AttachSystem(&missing, reinterpret_cast<void*>(&SecondDetour), "Missing");
+	const HookResult result = hooks.Commit();
+	CHECK(result.status == HookStatus::TargetMismatch);
+	CHECK_EQ(result.hook, std::string("Missing"));
+	CHECK_EQ(Describe(result), std::string("Missing is not the function or slot it was made for"));
+	CHECK_EQ(Call(rig.memory, 0x100), 7); // nothing attached
+}
+
 } // namespace
 
 int main() {
@@ -141,6 +164,7 @@ int main() {
 	AGoodSetInstallsTogetherAndComesOut();
 	DestroyingTheSetUninstalls();
 	ARefusedAttachRollsTheWholeTransactionBack();
+	ASystemFunctionNeedsOnlyToBeFound();
 	std::puts("hook_set_test: ok");
 	return 0;
 }

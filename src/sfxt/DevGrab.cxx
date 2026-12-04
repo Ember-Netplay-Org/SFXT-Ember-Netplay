@@ -69,7 +69,7 @@ public:
 	// queued is written here if no one is writing just now; the system closes the file.
 	~Stream()
 	{
-		if (writer_) writer_->Drain(false, false);
+		if (writer_) writer_->Drain(false);
 	}
 
 	bool Open()

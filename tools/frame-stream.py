@@ -13,12 +13,14 @@ frame. Writes <out>/table.tsv (one row per frame), <out>/events.tsv (jumps, repe
 """
 import argparse
 import os
-import re
 import struct
 import sys
 
 import numpy as np
 from PIL import Image
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sfxtlog  # noqa: E402
 
 HEADER = struct.Struct("<IiiHHqq")
 RATIO = 0.6
@@ -50,18 +52,14 @@ def grey_small(rgb):
 
 def read_log(path):
     rollbacks, notes, hitches = {}, {}, {}
-    for line in open(path, encoding="utf-8", errors="replace"):
-        m = re.search(r"rollback: present (\d+): (.*)", line)
-        if m:
-            rollbacks[int(m.group(1))] = m.group(2).strip()
-            continue
-        m = re.search(r"present: .*present (\d+)", line)
-        if m:
-            notes[int(m.group(1))] = line.split("present: ", 1)[1].strip()
-            continue
-        m = re.search(r"hitch: frame (\d+): (.*)", line)
-        if m:
-            hitches[int(m.group(1))] = m.group(2).strip()[:120]
+    for line in sfxtlog.read(path, sfxtlog.Rollback, sfxtlog.PresentNote, sfxtlog.Hitch):
+        r = line.record
+        if isinstance(r, sfxtlog.Rollback):
+            rollbacks[r.present] = r.detail
+        elif isinstance(r, sfxtlog.PresentNote):
+            notes[r.present] = r.text
+        else:
+            hitches[r.frame] = r.text[:120]
     return rollbacks, notes, hitches
 
 

@@ -1,6 +1,7 @@
 #pragma once
 // The developer's Versus: a game::BattleLaunch from switches, for one copy (the lab, acceptance runs) or the F9 pair
-// (docs/guides/DEV_SWITCHES.md). It goes through the same VersusLaunch and MenuFlow a room's match does.
+// (docs/guides/DEV_SWITCHES.md), and the harness's presses. A lab build's only. It goes through the same VersusLaunch
+// and MenuFlow a room's match does.
 //   SFXT_FORCE_PICKS="RYU/1/1,KEN,KAZ,JIN"  side 1 point, partner, side 2 point, partner; "/costume/colour" from 1, as
 //                                            the game's request counts them (a guest has costume 1 only);
 //                                            colour 2 takes a fourth number, the palette value of every cluster ("RYU/1/2/5")
@@ -18,5 +19,9 @@ bool Configure();
 
 // Every pad update, on the game thread.
 void Frame();
+
+// The menu pads' update (Match's SetMenuPadDevelopment, a lab build's): SFXT_PRESS=1's press (a hex button mask written
+// to <data dir>\press.txt, held on pad 0 for 6 frames), then Frame. `entries`: the 4 menu pad entries of 14 words.
+void PadFrame(unsigned long* entries);
 
 } // namespace sfxt::devlaunch

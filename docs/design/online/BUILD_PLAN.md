@@ -66,7 +66,8 @@ each one. §5 covers the file ownership rules that keep the worktrees conflict-f
 - XUID: `SFXT_XUID` (hex) if set; else `0x0009_0000_E2E0_0000 | SFXT_INSTANCE` if `SFXT_INSTANCE` is set; else
   `0x0009 << 48 | (FNV1a64(MachineGuid ‖ name) & 0xFFFF_FFFF_FFFF)`. The name is `SFXT_NAME`, else the Windows
   user name; ASCII, at most 15 characters; else "Player". The offline XUID stays `0x1000100010001000` (flag 2).
-- Player name (NAME, 2026-11-19): the name xlive signs in with and puts in HELLO is `SFXT_NAME`, else Settings' player
+- Player name (NAME, 2026-11-19; superseded 2026-12-04: the sidecar owns the name, `src/ember/PlayerName`, and xlive takes
+  it through the sidecar's export, `src/xlive/include/EmberSidecar.hxx`; `ember-settings.json` is gone): the name xlive signs in with and puts in HELLO is `SFXT_NAME`, else Settings' player
   name (`player.displayName` of `ember-settings.json` version 1 in the I11 data folder, when it has a printable
   character), else the Windows user name, each cleaned as the room cleans names (printable ASCII without the spaces
   around it, at most 15; `room::CleanName`), else "Player". The XUID hash keeps `SFXT_NAME`, else the Windows user name,

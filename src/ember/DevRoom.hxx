@@ -1,6 +1,7 @@
 #pragma once
 
-// A developer's private room with no hands on the copy (docs/guides/DEV_SWITCHES.md, SFXT_DEV_ROOM): two copies on one
+// A developer's private room with no hands on the copy (docs/guides/DEV_SWITCHES.md, SFXT_DEV_ROOM), a lab build's only (the
+// sidecar's composition root hands it to EmberHost and RoomBattle through SidecarLayer and NetplayDevelopment): two copies on one
 // machine meet in a private room and play a set of matches through Ember's shell exactly as the room's controls would
 // send them, but every press is a runtime command sent from here, and the invitation travels by FILE instead of the
 // clipboard. A two-copy netplay run then needs no global input (no pad, keys, mouse, focus or clipboard) and can run in
@@ -15,7 +16,8 @@
 // SFXT_DEV_ROOM_TYPE=classic|arcade|king: the host opens a room of that type (the units board of a team game is Arcade's
 // and King's). SFXT_DEV_LEAVE=<seconds>|seat:<seconds>: this copy leaves the room that long into its first match (a player who
 // walks out mid-round; the other copy sees its opponent go), or that long after taking its seat (the room closes on a
-// guest who may be inside the colour editor: SFXT_DEV_EDIT).
+// guest who may be inside the colour editor: SFXT_DEV_EDIT); quit:<seconds>|quit-seat:<seconds>: this copy's game quits
+// instead, through ExitProcess on a thread of its own (EmberHost's exit hand-over).
 //
 // Every step logs one "dev room:" line; a step that does not happen in time logs why and the copy stays where it is.
 // Off unless SFXT_DEV_ROOM is set. Game thread (Ember's tick).
@@ -27,7 +29,10 @@
 // for `udp_impair.py --b-listen <room port> --a-target 127.0.0.1:<helper port> --b-target 127.0.0.1:<GGPO port>
 // --a-listen <GGPO's remote>`: the helper still hears this copy on the room's port and GGPO the other on its remote.
 
-#include "battle/NetplayBattle.hxx"
+namespace sfxt::battle {
+class NetplayBattle;
+struct SessionPlan;
+} // namespace sfxt::battle
 
 namespace sfxte {
 
@@ -36,5 +41,9 @@ void TickDevRoom();
 
 // The session's plan, moved for SFXT_DEV_GGPO_PROXY when it is set (RoomBattle, before the session starts).
 void RouteThroughDevProxy(sfxt::battle::SessionPlan& plan);
+
+// SFXT_PACE=<dead zone frames>,<gain>,<smoothing> (rung R5): the pacer's knobs, once at the install; unset, the
+// battle's own (netplay::PaceTuning).
+void TunePacingFromSwitch(sfxt::battle::NetplayBattle& battle);
 
 } // namespace sfxte

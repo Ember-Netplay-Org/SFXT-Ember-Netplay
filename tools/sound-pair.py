@@ -19,18 +19,14 @@ so two copies may number the same bank apart (from a second battle on): each bat
 pairing printed ("sheets numbered apart"). Standard library only.
 """
 import copy
-import re
+import os
 import sys
 from collections import Counter
 
-MIN_VOTES = 5  # shared starts a sheet pairing needs before two copies' sheet numbers are taken as apart
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sfxtlog  # noqa: E402
 
-FOLLOW = re.compile(r"^sound: real ([0-9a-f]{8}) follows stub ([0-9a-f]{8}) of frame (-?\d+) \(cat (\d+) a (-?\d+) b (-?\d+)\)")
-ROLLBACK = re.compile(r"^rollback: present \d+: shown (-?\d+) -> loaded (-?\d+), replayed \d+ to (-?\d+)")
-PLAY = re.compile(r"^sound: play stub(?:-resim)? actor \S+ cat (\d+) a (-?\d+) b (-?\d+) cue -?\d+ e -?\d+ -> ([0-9a-f]{8}) frame (-?\d+)")
-STOP = re.compile(r"^sound: stop stub actor \S+ handle ([0-9a-f]{8}) frame (-?\d+)")
-BATTLE_END = re.compile(r"^netplay: battle over:")
-TALLY = re.compile(r"^sound: (.*?): (\d+) stub plays .*?(\d+) real starts .*?(\d+) taken back by a rollback")
+MIN_VOTES = 5  # shared starts a sheet pairing needs before two copies' sheet numbers are taken as apart
 
 
 class Battle:
@@ -46,39 +42,31 @@ class Battle:
 
 def read(path):
     battles, cur = [], Battle()
-    with open(path, encoding="utf-8", errors="replace") as f:
-        for line in f:
-            line = line.rstrip("\r\n")
-            m = FOLLOW.match(line)
-            if m:
-                handle, stub, frame = m.group(1), m.group(2), int(m.group(3))
-                key = (frame, int(m.group(4)), int(m.group(5)), int(m.group(6)))
-                if handle in cur.handles:
-                    cur.refollowed += 1
-                else:
-                    cur.starts[key] += 1
-                cur.handles[handle] = (stub, frame)
-                continue
-            m = PLAY.match(line)
-            if m:
-                cur.stubs[m.group(4)] = (int(m.group(5)), int(m.group(1)), int(m.group(2)), int(m.group(3)))
-                continue
-            m = STOP.match(line)
-            if m and m.group(1) in cur.stubs:
-                key = cur.stubs[m.group(1)]
-                after = int(m.group(2)) - key[0]
+    for line in sfxtlog.read(path, sfxtlog.SoundFollow, sfxtlog.SoundPlay, sfxtlog.SoundStop, sfxtlog.Rollback,
+                             sfxtlog.SoundTally, sfxtlog.NetplayBattleOver):
+        r = line.record
+        if isinstance(r, sfxtlog.SoundFollow):
+            key = (r.frame, r.cat, r.a, r.b)
+            if r.handle in cur.handles:
+                cur.refollowed += 1
+            else:
+                cur.starts[key] += 1
+            cur.handles[r.handle] = (r.stub, r.frame)
+        elif isinstance(r, sfxtlog.SoundPlay):
+            cur.stubs[r.handle] = (r.frame, r.cat, r.a, r.b)
+        elif isinstance(r, sfxtlog.SoundStop):
+            if r.handle in cur.stubs:
+                key = cur.stubs[r.handle]
+                after = r.frame - key[0]
                 cur.cuts[key] = min(after, cur.cuts.get(key, after))
-                continue
-            m = ROLLBACK.match(line)
-            if m:
-                cur.rollbacks.append((int(m.group(2)), int(m.group(3))))
-                continue
-            m = TALLY.match(line)
-            if m:
-                (battles[-1] if battles and not cur.starts else cur).tally = line  # logged as the battle closes
-            if BATTLE_END.match(line):
-                battles.append(cur)
-                cur = Battle()
+        elif isinstance(r, sfxtlog.Rollback):
+            if r.replayed_to is not None:
+                cur.rollbacks.append((r.loaded, r.replayed_to))
+        elif isinstance(r, sfxtlog.SoundTally):
+            (battles[-1] if battles and not cur.starts else cur).tally = line.text  # logged as the battle closes
+        else:
+            battles.append(cur)
+            cur = Battle()
     if cur.starts:
         battles.append(cur)
     return battles

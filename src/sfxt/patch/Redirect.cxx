@@ -2,13 +2,12 @@
 
 #include <windows.h>
 
-#include <detours/detours.h>
-
 #include <cstdio>
 #include <unordered_map>
 #include <vector>
 
 #include "Patch.hxx"
+#include "../../game/HookSet.hxx"
 
 namespace sfxt::patch {
 namespace {
@@ -137,7 +136,9 @@ void Index(const std::wstring& game, const std::wstring& overlay, const std::vec
 	}
 }
 
-template <class F> void Hook(F& real, F hook) { DetourAttach(reinterpret_cast<PVOID*>(&real), reinterpret_cast<PVOID>(hook)); }
+template <class F> void Hook(game::HookSet& hooks, F& real, F hook, const char* name) {
+	hooks.AttachSystem(reinterpret_cast<void**>(&real), reinterpret_cast<void*>(hook), name);
+}
 
 } // namespace
 
@@ -181,7 +182,7 @@ DataNames GameDataNames(const std::wstring& manifest, const std::wstring& game) 
 
 void ClearRedirect() { g_served.clear(); }
 
-size_t AttachRedirect(const std::wstring& game, const std::wstring& overlay) {
+size_t AttachRedirect(game::HookSet& hooks, const std::wstring& game, const std::wstring& overlay) {
 	std::vector<std::wstring> paths;
 	for (const std::string& p : ReadOverlayIndex(overlay)) paths.push_back(Widen(p));
 	Index(game, overlay, paths);
@@ -191,15 +192,15 @@ size_t AttachRedirect(const std::wstring& game, const std::wstring& overlay) {
 	}
 	// The kernel32 exports: Detours follows them to kernelbase, so the game, d3dx9 and the CRI middleware
 	// are all covered.
-	Hook(g_createFileW, CreateFileWHook);
-	Hook(g_createFileA, CreateFileAHook);
-	Hook(g_attributesW, GetFileAttributesWHook);
-	Hook(g_attributesA, GetFileAttributesAHook);
-	Hook(g_attributesExW, GetFileAttributesExWHook);
-	Hook(g_attributesExA, GetFileAttributesExAHook);
-	Hook(g_findW, FindFirstFileWHook);
-	Hook(g_findA, FindFirstFileAHook);
-	Hook(g_findExW, FindFirstFileExWHook);
+	Hook(hooks, g_createFileW, CreateFileWHook, "CreateFileW");
+	Hook(hooks, g_createFileA, CreateFileAHook, "CreateFileA");
+	Hook(hooks, g_attributesW, GetFileAttributesWHook, "GetFileAttributesW");
+	Hook(hooks, g_attributesA, GetFileAttributesAHook, "GetFileAttributesA");
+	Hook(hooks, g_attributesExW, GetFileAttributesExWHook, "GetFileAttributesExW");
+	Hook(hooks, g_attributesExA, GetFileAttributesExAHook, "GetFileAttributesExA");
+	Hook(hooks, g_findW, FindFirstFileWHook, "FindFirstFileW");
+	Hook(hooks, g_findA, FindFirstFileAHook, "FindFirstFileA");
+	Hook(hooks, g_findExW, FindFirstFileExWHook, "FindFirstFileExW");
 	return g_served.size();
 }
 

@@ -2,8 +2,8 @@
 
 // Byte patches on the game's code, and the pattern search that finds the few sites no address table names
 // (docs/design/EMBER_ROLLBACK_CORE.md sections 4.11 and 5.2). A pattern is bytes with -1 for "any byte"; a patch is found
-// once by its pattern, then applied and reverted under one VirtualProtect each, and only ever over the bytes it was made
-// for. Includes: Windows. No logging: every outcome is a value, the caller says what it means.
+// once by its pattern, then applied and reverted through WriteCode (CodeWrite.hxx), and only ever over the bytes it was
+// made for. Includes: Windows. No logging: every outcome is a value, the caller says what it means.
 //
 // The search is FRaccie's FindCode (src/sfxt/Sidecar.cxx, MIT, see LICENSE) and the write is his PatchCode
 // (src/sfxt/PatchCode.hxx), with the checks made explicit.
@@ -56,7 +56,6 @@ public:
 
 private:
 	Found Settle(const CodeMatch& match);
-	bool Write(std::span<const std::uint8_t> to);
 
 	std::string name_;
 	std::span<const short> pattern_;

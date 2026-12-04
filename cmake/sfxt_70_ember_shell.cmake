@@ -18,8 +18,8 @@ target_link_libraries(sfxt_ember_product PRIVATE sfxt_ember_headers)
 sf4e_embed_brand_mark(sfxt_ember_product "${SFXT_ROOT}/assets/brand/sfxt-ember-mark.rgba")
 
 add_library(sfxt_ember STATIC
-    "${SFXT_EMBER_DIR}/DevRoom.cxx"
     "${SFXT_EMBER_DIR}/EmberHost.cxx"
+    "${SFXT_EMBER_DIR}/PlayerName.cxx"
     "${SFXT_EMBER_DIR}/SfxtFightChat.cxx"
     "${SFXT_EMBER_DIR}/SfxtGame.cxx"
     "${SFXT_EMBER_DIR}/SfxtLinkSeams.cxx"
@@ -31,6 +31,7 @@ add_library(sfxt_ember STATIC
     "${SFXT_EMBER_DIR}/SfxtPictures.cxx"
     "${SFXT_EMBER_DIR}/SfxtSelection.cxx"
     "${SFXT_EMBER_DIR}/SfxtSelectionScreen.cxx"
+    "${SFXT_EMBER_DIR}/SfxtSettings.cxx"
     "${SFXT_EMBER_DIR}/SfxtShell.cxx")
 # The sidecar's generated Version.hxx (the build id names the version).
 target_include_directories(sfxt_ember PRIVATE "${SFXT_GENERATED}")

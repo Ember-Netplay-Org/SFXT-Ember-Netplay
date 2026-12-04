@@ -2,14 +2,17 @@
 // so where a later milestone fills it in.
 #include "ember/SfxtGame.hxx"
 
+#include "ember/PlayerName.hxx"
 #include "ember/SfxtCostumes.hxx"
 #include "ember/SfxtSaveColours.hxx"
+#include "ember/SfxtSettings.hxx"
 #include "ember/SfxtOverlay.hxx"
 #include "ember/RoomBattle.hxx"
 #include "ember/SfxtPads.hxx"
 #include "ember/SfxtRoster.hxx"
 #include "ember/SfxtShell.hxx"
 #include "ember/SfxtTraining.hxx"
+#include "game/BattleAddresses.hxx"
 #include "game/MenuFlow.hxx"
 #include "game/VersusLaunch.hxx"
 #include "sfxt/GameData.hxx"
@@ -19,8 +22,6 @@
 #include "common/InstalledContent.hxx"
 #include "common/PadKind.hxx"
 #include "netplay/PlayerPreferencesJson.hxx"
-#include "netplay/SettingsStore.hxx"
-#include "netplay/SettingsWriter.hxx"
 #include "sf4e/sf4e__AbsentGameFeatures.hxx"
 #include "sf4e/sf4e__GameAdapter.hxx"
 
@@ -166,8 +167,8 @@ private:
 	int pressedSlot_ = -1; // the XInput slot pressed last, -1 before any
 };
 
-// The settings go to the library's settings store beside the sidecar (ProductIdentity::settingsBesideModule), as SFV
-// Ember's writer does. A test copy (SFXT_NAME, the two-copy rig) keeps its own name out of them.
+// The preferences go to Ember's settings through the process's one writer (SfxtSettings.hxx), as SFV Ember's do. A test
+// copy (PlayerName.hxx) keeps its own name out of them.
 class SfxtPreferences final : public Preferences {
 public:
 	Device SavedGameplayDevice() override { return {input::PadXInput, 0, std::nullopt}; }
@@ -176,26 +177,14 @@ public:
 	bool Save(const sf4e::netplay::PlayerPreferences& preferences) override { return Queue(preferences) != 0; }
 	std::uint64_t Queue(const sf4e::netplay::PlayerPreferences& preferences) override
 	{
-		if (stopped_ || !preferences.Valid()) return 0;
-		if (!writer_) writer_ = std::make_unique<sf4e::netplay::SettingsWriter>(sf4e::netplay::SettingsStore::DefaultDirectory());
+		if (!preferences.Valid()) return 0;
 		nlohmann::json values = sf4e::netplay::PlayerPreferencesJson(preferences);
-		if (GetEnvironmentVariableW(L"SFXT_NAME", nullptr, 0)) values.erase("displayName");
-		return writer_->QueueLauncher(std::move(values));
+		if (TestCopy()) values.erase("displayName");
+		return settings::QueueLauncher(std::move(values));
 	}
-	bool Saved(std::uint64_t revision) override { return writer_ && revision && writer_->SavedLauncherRevision() >= revision; }
-	bool Pending() override { return writer_ && writer_->GetStatus().pending; }
-	std::string Error() override { return writer_ ? writer_->GetStatus().error : std::string(); }
-	void Stop()
-	{
-		stopped_ = true;
-		if (!writer_) return;
-		writer_->Stop();
-		if (writer_->GetStatus().pending) sfxt::Log("ember: the settings could not be saved before exit: %s", Error().c_str());
-	}
-
-private:
-	std::unique_ptr<sf4e::netplay::SettingsWriter> writer_;
-	bool stopped_ = false;
+	bool Saved(std::uint64_t revision) override { return settings::LauncherSaved(revision); }
+	bool Pending() override { return settings::Pending(); }
+	std::string Error() override { return settings::Error(); }
 };
 
 // No Steam (the community build has none), no away sound, no custom content, no self-test.
@@ -262,20 +251,16 @@ const std::string* ReadBuildId()
 		// The game data's fingerprint carries the voice language, voices in the sim and the guests (EMBER_VERSUS_RE Q7); the
 		// Versus Setting's forced fields are named by their version, or "none" when this build cannot launch a battle.
 		const char* setting = sfxt::game::VersusLaunchAvailable() ? sfxt::game::kVersusSettingFormat : "versus-setting/none";
-		const std::string parts = std::string(sfxt::g_build->name) + "|" + *data + "|" + roster::Fingerprint() + "|" + setting;
+		const char* exe = sfxt::game::Name(std::get<sfxt::game::ExeBuild>(sfxt::game::RunningExe()));
+		const std::string parts = std::string(exe) + "|" + *data + "|" + roster::Fingerprint() + "|" + setting;
 		char hash[17];
 		std::snprintf(hash, sizeof hash, "%016llx", static_cast<unsigned long long>(Hash(parts)));
 		id = std::string("sfxt/") + SFXT_EMBER_VERSION + "/" + hash;
-		sfxt::Log("ember: build id %s (exe %s, game data %s, roster %s, %s)", id.c_str(), sfxt::g_build->name, data->c_str(),
+		sfxt::Log("ember: build id %s (exe %s, game data %s, roster %s, %s)", id.c_str(), exe, data->c_str(),
 			roster::Fingerprint(), setting);
 		ready.store(true, std::memory_order_release);
 	});
 	return &id;
-}
-
-void StopPreferences()
-{
-	s_preferences.Stop();
 }
 
 } // namespace sfxte

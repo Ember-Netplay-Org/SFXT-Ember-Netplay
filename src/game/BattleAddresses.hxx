@@ -29,6 +29,9 @@ using DetectResult = std::variant<ExeBuild, DetectError>;
 DetectResult Detect(const void* image);
 // The running exe's image.
 const void* MainImage();
+// Detect over the running exe, once: the one answer to "which exe is this" for the whole process. Its first call must come
+// before any hook goes into System::Update, whose first bytes detection reads (the sidecar's DllMain asks first).
+const DetectResult& RunningExe();
 
 struct Code { // a function, with the first bytes it must start with (-1: any byte); va 0 = absent in this build
 	std::uintptr_t va = 0;

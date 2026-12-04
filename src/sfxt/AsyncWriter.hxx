@@ -1,12 +1,10 @@
 // A file or pipe written by a thread of its own (HITCH): the game thread only appends to a queue, so a disk that
-// stalls (a log flush, a state dump) cannot hold a battle frame. The bytes and the jobs go out in the order they were
-// queued.
+// stalls (a log flush, a stream of frames) cannot hold a battle frame. The bytes go out in the order they were queued.
 #pragma once
 
 #include <atomic>
 #include <condition_variable>
 #include <cstddef>
-#include <deque>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -27,27 +25,21 @@ public:
 
 	// False when the queue is full or the writer is closed or broken: the bytes are dropped.
 	bool Write(std::string_view bytes);
-	// job runs on the writer's thread once everything queued before it is written.
-	void Post(std::function<void()> job);
-	// Everything queued so far, written on the calling thread, in order with the writer's own work. jobs: their jobs
-	// run here too; otherwise they stay queued for the writer's thread (a crash handler only wants the bytes on disk).
-	// wait false: only if the writer is not writing just now (a process going down: its thread may be gone).
-	bool Drain(bool jobs, bool wait = true);
-	// After what is queued, the sink is closed (onClose) and the thread ends. Write and Post do nothing after.
+	// Everything queued so far, written on the calling thread, in order with the writer's own work (before a crash or an
+	// exit). wait false: only if the writer is not writing just now (a process going down: its thread may be gone). False
+	// on the writer's own thread (a crash handler there: it holds the write) or when it gave up.
+	bool Drain(bool wait = true);
+	// After what is queued, the sink is closed (onClose) and the thread ends. Write does nothing after.
 	void Close();
 
 	size_t Dropped() const;
 	~AsyncWriter() = default;
 
 private:
-	struct Item {
-		std::string bytes;
-		std::function<void()> job; // after the bytes
-	};
 	AsyncWriter(Sink sink, size_t capBytes, std::function<void()> onClose);
 	void Run();
-	// Writes a batch, the caller holding io_; the jobs it does not run are handed back.
-	std::deque<Item> Write(std::deque<Item>& batch, bool jobs);
+	// Writes a batch, the caller holding io_.
+	void WriteBatch(const std::string& batch);
 
 	Sink sink_;
 	std::function<void()> onClose_;
@@ -55,8 +47,8 @@ private:
 	std::mutex io_; // held while a batch is written: keeps Drain's batches and the thread's in order
 	mutable std::mutex queue_;
 	std::condition_variable wake_;
-	std::deque<Item> items_;
-	size_t queued_ = 0, dropped_ = 0;
+	std::string pending_; // queued, not yet taken into a batch
+	size_t dropped_ = 0;
 	bool closing_ = false, broken_ = false;
 	std::atomic<unsigned long> thread_{0}; // the writer's thread id, once it runs
 };

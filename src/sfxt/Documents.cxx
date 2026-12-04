@@ -5,13 +5,12 @@
 
 #include <windows.h>
 
-#include <detours/detours.h>
-
 #include <cstdlib>
 #include <cwchar>
 
 #include "Instance.hxx"
 #include "Sfxt.hxx"
+#include "../game/HookSet.hxx"
 
 namespace sfxt::documents {
 namespace {
@@ -37,7 +36,7 @@ HRESULT WINAPI FolderPathWHook(HWND window, int csidl, HANDLE token, DWORD flags
 
 } // namespace
 
-void Attach() {
+void Attach(game::HookSet& hooks) {
 	if (!Redirects(getenv("SFXT_DOCUMENTS"))) {
 		Log("sidecar: documents player");
 		return;
@@ -69,8 +68,8 @@ void Attach() {
 		Log("sidecar: documents player (SFXT_DOCUMENTS=instance, but shell32 has no SHGetFolderPathA/W)");
 		return;
 	}
-	DetourAttach(reinterpret_cast<PVOID*>(&g_folderPathA), reinterpret_cast<PVOID>(FolderPathAHook));
-	DetourAttach(reinterpret_cast<PVOID*>(&g_folderPathW), reinterpret_cast<PVOID>(FolderPathWHook));
+	hooks.AttachSystem(reinterpret_cast<void**>(&g_folderPathA), reinterpret_cast<void*>(&FolderPathAHook), "SHGetFolderPathA");
+	hooks.AttachSystem(reinterpret_cast<void**>(&g_folderPathW), reinterpret_cast<void*>(&FolderPathWHook), "SHGetFolderPathW");
 	Log("sidecar: documents %s", g_rootA);
 }
 

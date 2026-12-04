@@ -125,7 +125,7 @@ void AfterUpdate(void* system) {
 } // namespace
 
 void InstallFrameMeter() {
-	const sfxt::game::DetectResult build = sfxt::game::Detect(sfxt::game::MainImage());
+	const sfxt::game::DetectResult& build = sfxt::game::RunningExe();
 	const auto* exe = std::get_if<sfxt::game::ExeBuild>(&build);
 	if (!exe) {
 		sfxt::Log("frame meter: not installed (%s)", sfxt::game::Describe(std::get<sfxt::game::DetectError>(build)));

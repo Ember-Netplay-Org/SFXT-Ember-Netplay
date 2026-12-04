@@ -3,7 +3,7 @@
 # rule) and OneGame.hxx are xlive's, shared; the sidecar only includes them, it never links xlive (D24).
 target_sources(SfxtSidecar PRIVATE
     "${SFXT_SRC}/Instance.cxx"
-    "${SFXT_SRC}/OnlineBuild.cxx"
+    "${SFXT_SRC}/GuestSites.cxx"
     "${SFXT_SRC}/ConsoleColours.cxx"
     "${SFXT_SRC}/Guests.cxx"
     "${SFXT_SRC}/GuestHooks.cxx")

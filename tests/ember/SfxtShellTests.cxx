@@ -1,9 +1,10 @@
 // SFxT Ember's shell side (src/ember): the catalog Ember's shared code checks picks and stages with (every roster fighter,
 // the codec through its callbacks, the stages packed with their floors, the table rules), SFxT Ember's identity (its own
-// names, no host or repository of anyone else's), the Random stage's roll, and the pick store's file (a round trip, and
-// what it fits).
+// names, no host or repository of anyone else's), the Random stage's roll, the pick store's file (a round trip, and what
+// it fits) and the player's name as the rooms and the game's own screens get it.
 #include <doctest/doctest.h>
 
+#include "ember/PlayerName.hxx"
 #include "ember/SfxtCatalog.hxx"
 #include "ember/SfxtPick.hxx"
 #include "ember/SfxtPickStore.hxx"
@@ -14,15 +15,18 @@
 #include "common/ProductIdentity.hxx"
 #include "common/SelectionPick.hxx"
 #include "common/RandomPool.hxx" // resolveStage takes one
+#include "netplay/SettingsStore.hxx"
 
 #include <algorithm>
 #include <cwctype>
+#include <filesystem>
 #include <set>
 #include <string>
 #include <vector>
 
 using namespace sfxte;
 using sf4e::selection::Pick;
+
 
 namespace {
 
@@ -209,24 +213,63 @@ TEST_CASE("the pick file round-trips a pick by the game's codes")
 	stored.pick.team.point.colour = 3;
 	stored.pick.team.partner.colour = 4;
 	stored.pick.stage = roster::StageChoice(roster::StageIdOf("JUR"), roster::Floors::Fixed(1));
-	const std::string text = PickJson(stored);
-	CHECK(text.find("\"KAZ\"") != std::string::npos);
-	CHECK(text.find("\"JUR\"") != std::string::npos);
+	const nlohmann::json text = PickJson(stored);
+	CHECK(text.dump().find("\"KAZ\"") != std::string::npos);
+	CHECK(text.dump().find("\"JUR\"") != std::string::npos);
 	CHECK(PickFromJson(text).pick == stored.pick);
 }
 
 TEST_CASE("the pick file is fitted where it is not a valid team")
 {
-	const PlayerPick fallback = PickFromJson("not json").pick;
+	const PlayerPick fallback = PickFromJson(nlohmann::json("not json")).pick;
 	CHECK(picks::ValidTeam(fallback.team));
 	CHECK(fallback.stage == catalog::VersusStageChoices().front());
-	const PlayerPick twice = PickFromJson(R"({"point":{"fighter":"RYU"},"partner":{"fighter":"RYU"},"stage":{"code":"TRN"}})").pick;
+	const PlayerPick twice = PickFromJson(nlohmann::json::parse(R"({"point":{"fighter":"RYU"},"partner":{"fighter":"RYU"},"stage":{"code":"TRN"}})")).pick;
 	CHECK(picks::ValidTeam(twice.team));
 	CHECK(twice.team.point.id == roster::FighterIdOf("RYU"));
 	CHECK(twice.team.partner.id != twice.team.point.id);
 	CHECK(twice.stage == catalog::VersusStageChoices().front());
-	const PlayerPick unknown = PickFromJson(R"({"point":{"fighter":"XXX","costume":9},"partner":{"fighter":"KEN","colour":-3}})").pick;
+	const PlayerPick unknown = PickFromJson(nlohmann::json::parse(R"({"point":{"fighter":"XXX","costume":9},"partner":{"fighter":"KEN","colour":-3}})")).pick;
 	CHECK(picks::ValidTeam(unknown.team));
 	CHECK(unknown.team.partner.id == roster::FighterIdOf("KEN"));
 	CHECK(unknown.team.partner.colour == 0);
+}
+
+namespace {
+// A settings folder of its own under the temporary folder, emptied first.
+std::filesystem::path FreshSettingsFolder(const char* name)
+{
+	const std::filesystem::path folder = std::filesystem::temp_directory_path() / name;
+	std::error_code error;
+	std::filesystem::remove_all(folder, error);
+	std::filesystem::create_directories(folder, error);
+	return folder;
+}
+} // namespace
+
+TEST_CASE("the player's name is the profile's display name in Ember's settings, as the library saves it")
+{
+	const sf4e::netplay::SettingsStore store(FreshSettingsFolder("sfxt-shell-player-name").wstring());
+	CHECK(SavedDisplayName(store).empty()); // a first start: no name, "Player" stands
+	std::string error;
+	REQUIRE(store.SaveLauncher({{"displayName", "player1"}, {"inputDelay", 2}}, error));
+	CHECK(SavedDisplayName(store) == "player1");
+	const sf4e::netplay::SettingsStore unreadable(L"");
+	CHECK(SavedDisplayName(unreadable).empty());
+}
+
+TEST_CASE("xlive.dll reads the player's name as the sidecar's export copies it, cut to its buffer")
+{
+	// A test copy's name (a lab build's SFXT_NAME, through the sidecar's layer) comes first, and the name is read once per
+	// process: this is the process's first ask.
+	UseTestName("player2");
+	CHECK(TestCopy());
+	CHECK(PlayerName() == "player2");
+	char name[16] = {};
+	CHECK(CopyPlayerName(name, sizeof name) == 7);
+	CHECK(std::string(name) == "player2");
+	char shortName[4] = {};
+	CHECK(CopyPlayerName(shortName, sizeof shortName) == 3);
+	CHECK(std::string(shortName) == "pla");
+	CHECK(CopyPlayerName(nullptr, 0) == 0);
 }

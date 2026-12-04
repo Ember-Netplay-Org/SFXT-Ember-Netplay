@@ -15,10 +15,12 @@
 #include <cstring>
 #include <exception>
 #include <string>
+#include <variant>
 
 #include "Instance.hxx"
 #include "Sfxt.hxx"
 #include "StackScan.hxx"
+#include "../game/PortAddresses.hxx"
 
 #include "common/CrashDump.hxx"
 #include "common/CrashReport.hxx"
@@ -143,7 +145,7 @@ void Record(const char* kind, EXCEPTION_POINTERS* pointers, const char* message)
 	stack::ForEachCaller(words, stack::Words(esp, words), [](int offset, const char* at) { Log("crash:   [esp+%x] %s", offset, at); });
 	Log("crash: record %ls; %s%ls", ember::Product().crashLog, dumped ? "dump " : pointers ? "no dump written" : "no dump (no fault context)",
 	    dumped ? s_dumpPath : L"");
-	FlushLog(false, false);
+	FlushLog(false);
 }
 
 LONG WINAPI OnUnhandledException(EXCEPTION_POINTERS* pointers) {
@@ -242,7 +244,8 @@ void Frame() {
 	if (!first) return;
 	first = false;
 	// The game's CRT writes its encoded purecall slot after DllMain; the engine may set a filter of its own.
-	if (g_build) *reinterpret_cast<void**>(Rebase(g_build->purecallHandler)) = EncodePointer(reinterpret_cast<void*>(&OnPureCall));
+	if (const auto* exe = std::get_if<game::ExeBuild>(&game::RunningExe()))
+		*reinterpret_cast<void**>(Rebase(game::PortAddressesFor(*exe).boot.purecallHandler.va)) = EncodePointer(reinterpret_cast<void*>(&OnPureCall));
 	TakeFilter("is taken back at the game's first frame");
 }
 

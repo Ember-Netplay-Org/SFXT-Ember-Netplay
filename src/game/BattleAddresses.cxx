@@ -4,20 +4,14 @@
 
 #include <array>
 
+#include "AddressRows.hxx"
 #include "CodePatch.hxx"
 
 namespace sfxt::game {
 namespace {
 
-// "55 8B ?? 83" as -1 for ??, one entry per three characters.
-template <std::size_t N> constexpr std::array<short, N / 3> Sig(const char (&text)[N]) {
-	auto hex = [](char c) { return c <= '9' ? c - '0' : (c | 0x20) - 'a' + 10; };
-	std::array<short, N / 3> bytes{};
-	for (std::size_t i = 0; i < bytes.size(); ++i) {
-		bytes[i] = text[3 * i] == '?' ? short(-1) : short(hex(text[3 * i]) * 16 + hex(text[3 * i + 1]));
-	}
-	return bytes;
-}
+using rows::Pick;
+using rows::Sig;
 
 // One signature array per function row; the other row kinds carry no storage.
 #define CODE(group, field, steam, community, sig) constexpr auto kSig_##group##_##field = Sig(sig);
@@ -40,10 +34,6 @@ constexpr MementoEntry kSteamMementos[] = {
 constexpr MementoEntry kCommunityMementos[] = {
 #include "MementoTable.Community.inc"
 };
-
-constexpr std::uintptr_t Pick(bool steam, std::uintptr_t s, std::uintptr_t c) {
-	return steam ? s : c;
-}
 
 constexpr BattleAddresses Make(ExeBuild build) {
 	const bool steam = build == ExeBuild::Steam;
@@ -93,6 +83,11 @@ const BattleAddresses* BattleAddressesFor(ExeBuild build) {
 
 const void* MainImage() {
 	return GetModuleHandleW(nullptr);
+}
+
+const DetectResult& RunningExe() {
+	static const DetectResult running = Detect(MainImage());
+	return running;
 }
 
 DetectResult Detect(const void* image) {

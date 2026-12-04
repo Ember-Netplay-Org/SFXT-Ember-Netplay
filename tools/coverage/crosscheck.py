@@ -18,7 +18,6 @@ CONTAINER = declared.PREFIX + "Vfx::Impl::Container"
 DECORFX = declared.PREFIX + "DecorFx::Detail::Actor"
 CONTAINER_LIST = range(0x87C, 0x884, 4)   # the live list {head, size} (container slot 14, S 0x87B720)
 MOTION = 0x5C0                            # the motion block inside the ActionComponent (E3)
-EMRANDOM_VFT = 0xE34F84                   # Steam, BattleAddresses.inc rng.emRandom
 
 
 def _control_word(cov, word, label):
@@ -68,12 +67,13 @@ def _motion_pointers(cov):
 
 
 def _seeds(facts):
-    from coverage_table import Effect, owner_of
+    from coverage_table import REPO, Effect, owner_of
+    emrandom = declared.addresses(REPO).get("VTABLE", "rng", "emRandom").value("steam")
     seeds = set()
     for cls, c in facts["ctors"].items():
         for e in map(Effect.of, c["writes"]):
             o, off = owner_of(e.loc)
-            if o == cls and e.value and str(EMRANDOM_VFT) in json.dumps(e.value):
+            if o == cls and e.value and str(emrandom) in json.dumps(e.value):
                 seeds.add("%s +0x%X" % (short(cls), off + 4))
     return sorted(seeds)
 
