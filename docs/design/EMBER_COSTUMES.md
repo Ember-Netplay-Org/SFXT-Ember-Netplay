@@ -1,0 +1,143 @@
+# Costumes and custom colours in SFxT Ember (as built)
+
+Status 2026-12-03, branch `ember/costume-previews`. The feature the study (`EMBER_COSTUME_PREVIEWS.md`) prepared, built
+to the maintainer's decisions of 2026-12-03:
+
+1. Custom colours are the player's, edited in the game's own Customize editor opened from Ember, kept in the game's save
+   (3 costumes x 3 custom slots x 10 palette ids per fighter), part of the player's pick, and drawn by both machines in
+   the battle: the ten ids of every fighter wearing a custom colour travel with the seat's pick.
+2. A seated player who is not Ready may open the editor from a room; Ready or a starting match refuses it.
+3. The opponent sees only the base outside the battle: the seat's faces and the costume's name, never a colour.
+4. The faces stay on the board, the team pane and the seats. The costume pictures are full-body figures, like SF4's and
+   SFV Ember's look pictures, one per fighter per costume in the costume's own colours, taken by the automatic pass.
+
+## 1. What the player can do
+
+- **Team page** (picker, `EMBER_PICKER.md` 2.4): for each fighter a Costume row (Original, Swap, Alternate; the console
+  guests have Original alone), a Colours row (Own colours, Second colours, Custom 1, Custom 2, Custom 3) and
+  **Customize colours**. While a row of a fighter has the focus, the pane beside the rows shows that fighter's look as SF4's
+  and SFV Ember's look pages do: the costume's full-body picture, the fighter, "Swap · Custom 2", and for a custom colour
+  its ten chips (one per colour cluster, from the save; an empty chip is a cluster left in the costume's own colour, a dot
+  in it the costume's second colour). Focus on the match rows shows the team and the stage as before.
+- **Customize colours** hides the shell and opens the game's editor on that fighter, costume and custom slot (the colour
+  row's slot, or Custom 1): the game has the pad, keys and mouse. The player edits as in the game; Back leaves the editor
+  and the game saves as it is left; Ember takes the game back to its main menu and the shell is on the team page again,
+  the fighter wearing the edited costume in the edited custom slot ("Colours saved: Swap, Custom 2" on the status line).
+  F10 in the editor is Ember's way back (the game's own Back: it saves).
+- **In a room**: allowed while seated and not Ready ("you are Ready: take it back to change your colours" otherwise, and
+  "the match is starting" once the table is past Waiting). While the player edits they are not Ready, so no match can be
+  granted; the helper keeps running and the room sees them as before (the library has no neutral "away" presence, so
+  none is sent). A kick or a closed room shows when they come back.
+- **The battle** draws every fighter as its owner chose, on both machines, from the room's data alone.
+- **The table** names the team and the costume, "Ryu & Ken · Swap"; nothing of a colour.
+
+## 2. The colour model (package A)
+
+The game's own select offers five colour choices per fighter (CharaSettingWnd vf45, row 5): its colour 1 and colour 2 and
+the costume's three custom slots. What it sends for each, in the battle request's chara info (colour file at +0x08, ten
+int32 palette ids at +0x28), is what Ember sends:
+
+| Pick colour | Shown as | Colour file | Block (+0x28) |
+|---|---|---|---|
+| 0 | Own colours | 1 | ten 0 |
+| 1 | Second colours | 2 | ten 0 |
+| 2, 3, 4 | Custom 1, 2, 3 | 1 | the save slot's ten ids |
+
+A block id is drawn per colour cluster (`<CODE>_<NN>.color_cluster.lua`; the applier S 0xBE7110 / C 0xBE2500 loads files
+01 and 02 for every costume): id 0 is file 01's colour of that cluster ("Normal 1"), id 1 file 02's ("Normal 2"), ids 2
+to 63 the Customize palette's entry id - 2. Under colour file 2 the game turns every id 0 into 1 (S 0xB0D440). The runs
+that settled it are in section 9. The integration line's painted colours (file 2 with one id on every cluster, 58 of
+them) are gone: a one-colour fighter is a custom slot the player paints in the editor.
+
+**Costumes** (const.lua `costume_num`: 3 for the 50 regular fighters, 1 for the five guests) are, as the request counts
+them, 1 Original (`ID_CHM_0200`), 2 Swap (`ID_CHM_0204`), 3 Alternate (`ID_CHM_0203`) (name table S 0xF99BF0 /
+C 0xF93BF0). `DLC::CharaCostumeAuthorizedFlags` (holder S 0x11CE63C / C 0x11C8434) gates Swap and Alternate in the
+game's menus only (bits 9 and 10, set from DLC licences; the community pack grants Swap, not Alternate, which is why the
+editor offered "Original" and "Swap"); the battle's loader checks nothing and every costume's files are in the data
+(`extract_roster.py --check`). Ember offers all three, as the integration line already did, and opens the editor on any
+of them by a direct call (below). `data/pick-space.json` says `colours: 5` and names the costumes.
+
+## 3. The pick and the payload (package B)
+
+`src/ember/SfxtLook.*` is the look model (colour choices, the colour file each sends, a palette's rules, the costume
+names); `src/ember/SfxtPick.*` stays the only codec to the library's `selection::Pick`, and now to the seat's payload:
+
+- `SfxtFighter` carries `palette` (ten ids), ten 0 for Own and Second (`PaletteFits`).
+- The payload is 20 bytes, the point's ten ids then the partner's (`ToPayload`, `FromSeat`); `ValidSeat` checks the
+  size, every id 0..63 and the palettes against their colours. It is the catalog's `validSeatPayload`
+  (`seatPayloadBytes` 20, `SfxtCatalog.cxx`).
+- The supplier is `GameState::SeatPayloadFor(pick)` (`SfxtGame.cxx` -> `costumes::PayloadFor`): for the pick the runtime
+  actually sends (a Random roll's fighter included), each custom colour's ten ids read from the save at that moment.
+- The battle reads both seats' picks and payloads from the room's match data (`RoomBattle::RoomMatchNow`,
+  `MatchData::seatPayload`) and `BattleLaunchFromRoom` builds the launch from them alone: nothing of the local save
+  enters a battle, so two machines build the same request whatever their saves hold (`room_launch_test`).
+- The library seam: branch `sfxt/lib` c980e7dae (interface), b53bfca7a (wire, authority, runtime), 5e28e6d68 (tests).
+  It fits as it is: a payload goes with each Ready; an edit made while seated and not Ready goes with the next Ready.
+
+## 4. The save (package C)
+
+`src/game/CustomizeData.*` reads the game's loaded structure, never the save file: the save data manager
+(`versus.saveDataManager`) +0x28 is `CharaCustomizeData`, whose `std::map<std::string, int32[3][3][10]>` (head +0x38,
+size +0x3C; node key +0x0C, value +0x28, isnil +0x191) is walked through a `GameMemory` (the process through
+`ReadProcessMemory`, a test's fake), bounded and checked (ids 0..63 as the save's own check). The change notification is
+a detour of the editor's commit (S 0xB5AF10 / C 0xB562F0, Set's only caller): it reads the fighter's record before and
+after and counts a commit that changed it (`CommitsSeen`), logging each changed slot's ten ids. The palette's 64 RGBA
+floats (S 0xFC6C20 / C 0xFC0A20, built at boot) give the chips.
+
+## 5. The editor journey (package D)
+
+`src/ember/SfxtCustomizeFlow.*` (pure): `CustomizeDriver` gets the game to the editor on a fighter, costume and slot, or
+to the main menu; `EditorJourney` is the player's visit. `src/game/CustomizeEditor.*` (hooks) and `MenuFlow` carry out
+what they ask.
+
+1. The main menu enters the mode as the Customize window's row 2 does: `OnMenu(8, -1, -1); OnMenu(3, 14, 10)`
+   (`MenuEntry::Customize`, screens `EnteringCustomize`, `Customizing`). The first-visit help pages are marked seen in
+   memory first (CharaCustomizeFlag +0x34): Ember lands in the editor itself, and the pages explain a select the player
+   never walks.
+2. The mode's select (CharacterSelect in mode 0x1000) takes one in-process confirm (`MenuFlow::PressMenuButton`, on the
+   menu pads after Ember's hold, no global input). Whatever its cursor is on, it hands the editor Ember's fighter: the
+   select's cursor fighter (S 0x9C0E50, usercall eax/esi) is rewritten after the game's own while a fighter is chosen.
+   The select cannot be skipped: the handler loads the fighter's actor from it.
+3. In the editor, the manager (`this` of its per-frame state, S 0xBC71E0) shows the costume and slot by its vtbl[0]
+   (S 0xBC8750, `thiscall(manager, costume, slot)`), which also opens a costume the game's menu would not offer.
+4. The player edits. Back at the editor's top level commits (saves) and returns to the select; Ember's Back presses then
+   leave the select and the mode; the shell is back on the team page with the look updated (`SfxtPickPages
+   WithEditedColours`: the slot whose ids changed, preferring the one shown last).
+5. While the player is in the mode the runtime's main menu is not in front: the shell steps away after its usual half
+   second, Start does not open it, the keys and the mouse are the game's.
+
+## 6. The automatic pass (package E)
+
+`src/ember/SfxtCostumePass.*` (pure scheduler) and `SfxtCostumes.cxx`:
+
+- Runs while the shell is shown, the player's seat is free (out of a room, or seated and not Ready, no match on its
+  way) and no visit is under way. Meanwhile the game is in the Customize mode under the shell, and the runtime is told the
+  main menu is in front (`PassHoldsGame`); a match granted meanwhile waits in RoomBattle (`Deferred`, which asks the game
+  itself) while the pass steps aside: Back presses to the main menu, then the next picture when it may run again.
+- For each fighter and costume: the driver opens the editor on it, picture mode (CustomizeEditor) zeroes the shown
+  slot's preview ids (the costume's own colours), the ten cluster flags (no pulse) and hides the button guide (the
+  "Default Palette" hint; guide vtbl[13](-1)); after `kSettleFrames` the frame as the game drew it is read back
+  (`preview::TakeLookPicture`: resolved when multisampled), the editor's model box on the 16:9 stage cropped and shrunk
+  to 256x320, written as `<settings>\looks\<CODE>-<costume>.png` (filter Sub). The player's decided colours are never
+  touched (the commit saves only those), and leaving picture mode puts every preview back.
+- The order: the stored team's fighters and the remembered ones first, then the roster. A look the editor does not show
+  in `kLookTimeoutFrames` is given up (logged; the next start tries again).
+- The cache: `looks\stamp.txt` holds the game data fingerprint with the roster's and the picture format; another stamp
+  empties the folder. At most 64 MB.
+
+## 7. The picker (package F)
+
+See section 1. Costume pictures come through the picker's store (`SfxtPictures::Look`: decoded within the frame's
+budget, at most 12 kept); a costume the pass has not reached shows the card ground alone. The look pane draws the
+picture standing on its foot, centred, inside a 4:5 card as tall as the pane allows after the words (at 1280x720 about
+264x330, at 1080p about 304x380). Theme colours only.
+
+## 8. Addresses
+
+Rows of `src/game/BattleAddresses.inc`, group `costume` (both exes, `tools/check_addresses.py`): `commit`, `editorFrame`,
+`editorCostume`, `selectedCode`, `paletteRgba`. Field offsets are constants in the module that reads them, as
+VersusLaunch's are (CustomizeData.hxx, CustomizeEditor.cxx).
+
+## 9. Runs and log
+
+(filled by the runs)
