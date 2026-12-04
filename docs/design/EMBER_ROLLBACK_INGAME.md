@@ -645,45 +645,147 @@ profiles: still distinct battles.
   traces, pools; the hitch lines show update 10.1 ms of 12.4 for nine game updates, effects 0.6), the K.O. banner,
   the integrator's review items, the Ecb +0xA0 floats, pre-touching the first save.
 
+### 2026-12-04 (ninth engineer), 668ce87f..: E14 fixed, frame-keyed netplay bot, coverage readers, the effects save timed
+
+Laptop (Proton) rigs lab, lab2, lab3 and the desktop's three slots, queues as before (`laptop-setup`); the laptop was
+yielded to another session at ~12:50 UTC (its last runs ended "exited" after a minute: counted only for what they
+compared). Builds: `ceb4dd10` (E14 fix, coverage readers; R2 fill from 11:50 UTC) and `c12966ad` (ember/game c52d8b53:
+the merge of `ember/integration` df6cc0d0 and c52d8b53, which saved no effect links: every run on it is discounted and
+re-queued) and `0352b6ce` (6d6a22dd: the desktop queue from 13:13 UTC).
+
+- **E14 (fixed, 668ce87f).** The stack scan (game/battle/CallerScan.hxx, eaecdc82: the sound module's technique, now
+  shared and bounded by the thread's stack base) named the 12 aura spawns' path in the first play: System::Update ->
+  the "VfxCancel" job (Vfx::Impl::Manager::vf12 -> Container::vf13, S 0x87C880) -> S 0x876A60 -> S 0x875AC0 (mask 1: the
+  resource's "on cancel" events) -> S 0x874EB0 -> Coordinator::vf12 -> the manager's handler S 0x873B90 -> S 0x872A00 ->
+  Manager::vf17 -> Container::vf11. S 0x875AC0 fires those events only while the visual's +0xBC is set, a gate S 0x875E00
+  works out in the object's own update; the cancel sets the arena flag 0x40000000, the first play's next update cleared
+  the gate, and a restore left it cleared (no memento holds the visual's own words), so the replay's cancel fired
+  nothing. The visual (Vfx::Impl::SettingComponent's layout, S 0x874DB0) keeps three such words: +0x9C time scale, +0xB8
+  cancel request (already saved), +0xBC events gate. VfxEffectLinks now saves and restores all three. Proof: the d2
+  battle (UWZ assault, full gauge, N = 2, Proton) passes 2797 to its final result (15,408 frames compared, 0
+  mismatches); a8's battle on Proton (JUR fireballs random 1..8 + mispredict) three matches, 21,617 compared, 0 (not
+  the desktop's battle exactly: the rigs' saves equip different gems); q12 (JUR throws N = 1, BSN/VEG/OGR/RAV), which
+  stopped on Container #10 on the old build, ran three matches clean; every supers, crossarts and assault set since
+  (R2 table) is clean.
+- **Double KOs in netplay (e351c1a1).** The integrator's mirror pairs never double-KO'd because NetplayBattle asked its
+  PadSource for the next pad at every step, stalls and synchronising included: each copy's bot ran ahead by its own
+  stalls. PadSource is now PadFor(side, sessionFrame) (the bot's pad for frame F is its (F + 1)-th; battle n plays the
+  seed moved on by n - 1 steps). `SFXT_NETPLAY_BOT=mirror,<seed>` on both copies with one team on both sides and one
+  fixed delay gives double KOs (DEV_SWITCHES.md); in the synctest the mirror profile already ends every round so.
+- **Coverage readers (cb5fc198).** Tags: a side's point index changing in the cockpit's cache
+  (HudResync::PointIndices: battle state, the fighter's own index, 0/1 side 0, 2/3 side 1); it agrees with the
+  fighters' tag-out flag +0x1ACC going 0 to 1 (tags profile, f1: 23 and 23): the old "2 tags in a mirror battle" was
+  the bot's few successful tags, not a wrong reader. Cross Art: LabBot::Next takes each side's forward (the point
+  fighter's +0x1A90: 1 facing left), the meter moves use it; with it the crossarts profile's p19 battle gave AssaultStart
+  2 (14 before: a backwards Cross Art is qcb qcb + MP+MK, a Cross Assault) and move kind 0x100 19 times; the supers
+  profile gives move 0x40 31 times and no 0x100. So **tally/move 0x100 is the Cross Art and 0x40 the Super Art** (0x80
+  never seen; not 0x80/0x100 as guessed). Round end kinds (time state +0x4D8, now counted for the match's last round too,
+  and the result as `match draw` / `match won by side N`): 1 KO (a floor change follows), 2 double KO
+  (RoundDoubleKODemo), 10 time over (3/30 rules: equal life in the idle runs, then MatchDrawDemo; one side ahead in the
+  standard runs), 4, 5 and 9 rarer (Pandora and KO-timing runs; unnamed).
+- **The effects save, timed apart (9b823231), and a cut that was wrong (c52d8b53 -> 6d6a22dd).** Parts per save (laptop,
+  Proton, load 5-12): books 0.005, links 0.20-0.25, traces 0.02, pools 0.03 of 0.26-0.31 ms: the links searched every
+  object's component vector twice per save. c52d8b53 read the link through the component the object's +0x60 names; that
+  is the object's **SettingComponent** (Vfx::Impl::Actor::vf3, S 0x87E330, finds it by type 0x11CCD54), and the factory
+  (S 0xB13990) gives each pooled object a separate ParticleVisualComponent (S 0x8701C0) or TraceVisualComponent (S
+  0x86F1A0) that owns the link: no link was saved, and five laptop sets at depth 4-8 and one desktop N = 2 set stopped
+  on Vfx containers (the unit test's fake had the particle visual at +0x60: it now has a separate SettingComponent).
+  6d6a22dd searches an object's particle or trace visual the first time the object is met in a battle and keeps it.
+  Proof on the desktop: the failing g-n2-uwz-pandora and g-r8-msr-supers battles, three matches each, 0 mismatches. Every
+  run on c12966ad is discounted (re-queued). **Depth 8 on the desktop alone** (MSR supers full gauge, one copy, the same
+  battle twice): t1 (c12966ad, links not saved: a floor, not a measure) frame median 1.12 / p99 7.12 ms, without the
+  lab's hashes 1.03 / 6.29, worst fight frames 12.65 / 11.39 ms without hashes; t2 (0352b6ce, the fix) median 1.16 /
+  p99 7.33, without hashes 1.07 / 6.52, worst 16.09 ms (14.27 without hashes) at frame 5183: nine game updates 10.82 ms
+  (8.5 in t1 at the same frames: the desktop's own load), mementos 0.92, effects 1.14 (links 0.64, traces 0.14, pools
+  0.30), restores 0.70, hash 1.82. So median and p99 hold with a wide margin; the worst KO slow-motion frame is the
+  game's own nine updates plus about 3.4 ms of ours, and holds 12 ms only when the machine is quiet: **no margin there**.
+- **Integrator's review items done:** the SessionGame pass-through (0d241859: GameBattle owns the save watch),
+  StartSession's side before validation (fc832830), BattleSound::Sync's test-only confirmed mode (4ece5341).
+- **State coverage table (a5073897):** rebuilt, MISSING 0, check_coverage.py in ctest (EMBER_STATE_COVERAGE.md).
+- **Run scripts:** two desktop copies sat at the main menu for 20 minutes (the Versus command waited 1 s for "shell:
+  shown", which came late after a stalled costume pass). The command now waits for the shell, and a watchdog ends a run
+  INCOMPLETE when no game process starts in 10 min, no main menu comes 5 min after it, no battle binds 3 min after the
+  menu, or no lab line comes for 3 min.
+- **Not done:** the K.O. banner (below), BattleEffects' lock and thread_local, R19's two seed writers, the lab switches'
+  five readers, the SaveWatch chain's statics, the Ecb +0xA0 floats, pre-touching the first save (its 5.8-7.0 ms is at
+  the battle's frame 0, the intro: not a fight frame).
+
 ### Coverage table (R2's coverage rule: a depth set is green only when every row reached its count)
 
-| Situation | Source in the coverage line | Reached (eighth engineer's sets) |
+| Situation | Source in the coverage line | Reached (ninth engineer's sets, trusted builds) |
 |---|---|---|
-| Rounds, round end by KO, match end | flow RoundStart, Finish, RoundResultDemo, MatchResultDemo; tallies [13] | yes, every set |
-| Time over | `round end kind K` (time state +0x4D8; new) | idle runs ran (c6: 3/30 rules); kind not yet logged |
-| Double KO, draw, perfect | flow RoundDoubleKODemo, MatchDrawDemo | double KO: yes (c5, mirror); draw: no |
-| Stage transition (floor change) | flow FloorChangeDemo | yes: every MSR, HFP, JUR battle, up to 2 per battle |
-| Pandora | tallies `PandoraStart` (word 9) | yes, every set |
-| Cross Assault | tallies `AssaultStart` (word 8, verified), `assault entry` | yes: 4 to 39 per set |
-| Tags (raw, Cross Rush, cancel) | `tag-in kind K` (new; the cut line hid it) | unverified |
-| Super Arts, Cross Arts, EX | tallies `attack 0x100` (likely Super Art), `0x80` (never), `move 0xNN` | 0x100 in every set; 0x80 none |
-| Gems | tallies `gem` (boost starts), `gem other` (assists) | yes: N = 8 and random sets (SFXT_FORCE_GEMS) |
-| Throws and techs | tallies `recoveries`, `attack 0x2` | yes, every set |
-| Bounces, combos | signal BOUND_S, COMBO | yes |
-| Projectiles | fireballs profile; no counted source | fireballs runs in every depth set |
-| Guests, items | picks CDY,VEG,PCM,MGM; WHC,BLC; MGM,PCM,WHC,BLC | yes (desktop a4, e7; Proton p15, p18) |
-| Tekken side, mirrors | picks KAZ,NIN,HEI,KIN etc.; RYU,KEN,RYU,KEN | yes |
+| Rounds, round end by KO, match end | flow RoundStart, Finish, RoundResultDemo, MatchResultDemo; `round end kind 1`; `match won by side N` | every set |
+| Time over | `round end kind 10` (time state +0x4D8; 3/30 rules) | every set (5-13) |
+| Double KO, draw | flow RoundDoubleKODemo, `round end kind 2`; `match draw` (the result) | every set (mirror: 3 each) |
+| Stage transition (floor change) | flow FloorChangeDemo | every set (4-12) |
+| Pandora | tallies `PandoraStart` | every set |
+| Cross Assault | tallies `AssaultStart`, `assault entry` | every set (9-43) |
+| Tags | `tag side N` (the cockpit's point index, HudResync) | every set (25-88 a side) |
+| Super Arts / Cross Arts | tallies `attack 0x40` (Super Art: supers profile) / `attack 0x100` (Cross Art: crossarts profile, facing-aimed) | every set |
+| Gems | tallies `gem`, `gem other` | N = 1 (39); the gems runs of the other sets are re-queued |
+| Throws and techs | tallies `recoveries`, `attack 0x2` | every set |
+| Bounces, combos | signal BOUND_S, COMBO | every set |
+| Projectiles | fireballs profile | every set |
+| Guests, items, Tekken, mirrors | picks WHC,BLC; CDY,BLR,PCM,MGM; KAZ,NIN,HEI,KIN; RYU,KEN,RYU,KEN | every set |
 
-### R2 table (eighth engineer's sets: frames compared over distinct battles, desktop + Proton, All floors)
+### R2 table (ninth engineer: trusted builds only, frames compared over distinct battles, All floors)
 
-From `sfxt-lab-r2.py` over `D:\sfxt-test\labesults.txt` and the laptop's `lab-queue/results.txt`, 2026-12-04 ~10:45 UTC.
-The repro runs d1 and d2 replay c1's battle 2 (2,864 frames each, counted in N = 2; not distinct). Proton frame times
-were taken with 3-6 other SFTK copies on the laptop (load 7-16): not a timing measure.
+`sfxt-lab-r2.py` over the `g-` runs of both results files at ~13:15 UTC, without the runs on c12966ad (c52d8b53). The
+proof runs x1 (g-n2-uwz-pandora) and x2 (g-r8-msr-supers) on 0352b6ce, three matches each, 0 mismatches, are not in the
+results files. Proton and desktop frame times are not timing measures (several copies per machine).
 
-| Set | Frames compared | Battles | Mismatches | Stages | Worst frame (desktop) | Required coverage still zero |
-|---|---|---|---|---|---|---|
-| N = 1 | 129,688 | 11 | 2: E15 (c5, fixed), E14 (p19) | HFP, MSR, UWZ | 5.4 ms | tags (reader wrong), Cross Art, time over (kind not seen yet), draw |
-| N = 2 | 155,979 | 16 | 4: E14 (c1 and its repros d1, d2) and one more E14-class | ELV, HFP, UWZ | 11.3 ms | as above |
-| N = 4 | 291,138 | 23 | 0 | HFP, JUR, MSR, UWZ | 10.1 ms | tags, Cross Art, time over, draw, double KO |
-| N = 8 | 181,509 | 27 | 0 | HFP, JUR, MSR, UWZ | 11.1 ms (a1); 12.4 with lab hashes (a4, random) | tags, Cross Art, time over, draw, double KO |
-| random 1..8 | 125,649 | 15 | 0 | JUR, UWZ | 8.1 ms | tags, Cross Art, time over, draw, double KO |
-| random 1..8 + mispredict | 193,862 | 19 | 1: E14 (a8, no gauge setting) | DET, HFP, JUR, MSR, UWZ | 12.4 ms | tags, Cross Art, time over, draw, double KO |
+| Set | Frames compared | Battles | Mismatches | Stages | Green? |
+|---|---|---|---|---|---|
+| N = 1 | 290,326 | 20 | 0 | ELV, HFP, JUR, UWZ | **yes**: past 100,000, every coverage row non-zero |
+| N = 2 | 96,010 | 11 | 0 | ELV, HFP, JUR, UWZ | not yet: 4,000 frames short (queued) |
+| N = 4 | 84,554 | 11 | 0 | ELV, HFP, JUR, UWZ | not yet: 15,500 short (queued) |
+| N = 8 | 69,383 | 11 | 0 | ELV, HFP, JUR, UWZ | not yet: 31,000 short (queued); depth-8 time see above |
+| random 1..8 | 0 trusted | 0 | - | - | not yet: all its runs were on c12966ad (re-queued) |
+| random 1..8 + mispredict | 0 trusted | 0 | - | - | not yet: queued |
 
-Every set has floor changes (FloorChangeDemo up to 2 a battle), Pandora, Cross Assault, Super Arts (0x100), throws,
-gems (N = 4, 8, random) and items/guests/Tekken/mirror picks. None is green: N = 4, N = 8 and random 1..8 have the
-frames and 0 mismatches but zeros in the coverage rows; the others have E14.
+<details><summary>The script's output</summary>
 
-**Where it stands and the exact next step (eighth engineer, 2026-12-04 ~10:45 UTC).** All floors is on in the lab and
+```
+N=1: 290,326 frames compared over 20 battles (145,163 fight frames), mismatches 0, where Proton+desktop, stages ELV,HFP,JUR,UWZ, worst frame 209.5 ms, runs 9
+   cover: AssaultStart 43, PandoraStart 8, attack 0x100 31, attack 0x2 12, attack 0x20 481, attack 0x40 59, flow FloorChangeDemo 12, flow RoundDoubleKODemo 3, gem 39, gem other 3, match draw 3, message Flow:FloorChangeDemo 12, message Flow:RoundDoubleKODemo 3, recoveries 305, round end kind 1 22, round end kind 10 13, round end kind 2 3, round end kind 4 5, round end kind 5 3, round end kind 9 1, signal BOUND_S 442, signal COMBO 27146, tag side 0 88, tag side 1 82
+N=2: 96,010 frames compared over 11 battles (63,998 fight frames), mismatches 0, where Proton, stages ELV,HFP,JUR,UWZ, worst frame 36.0 ms, runs 4
+   cover: AssaultStart 9, PandoraStart 1, attack 0x100 23, attack 0x2 4, attack 0x20 271, attack 0x40 17, flow FloorChangeDemo 6, flow RoundDoubleKODemo 3, match draw 3, message Flow:FloorChangeDemo 6, message Flow:RoundDoubleKODemo 3, recoveries 163, round end kind 1 9, round end kind 10 5, round end kind 2 3, round end kind 5 4, round end kind 9 2, signal BOUND_S 236, signal COMBO 16532, tag side 0 29, tag side 1 27
+N=4: 84,554 frames compared over 11 battles (67,614 fight frames), mismatches 0, where Proton, stages ELV,HFP,JUR,UWZ, worst frame 32.9 ms, runs 4
+   cover: AssaultStart 11, PandoraStart 4, attack 0x100 20, attack 0x2 6, attack 0x20 307, attack 0x40 28, flow FloorChangeDemo 4, flow RoundDoubleKODemo 3, match draw 3, message Flow:FloorChangeDemo 4, message Flow:RoundDoubleKODemo 3, recoveries 179, round end kind 1 10, round end kind 10 7, round end kind 2 3, round end kind 5 2, round end kind 9 1, signal BOUND_S 261, signal COMBO 13453, tag side 0 38, tag side 1 25
+N=8: 69,383 frames compared over 11 battles (61,614 fight frames), mismatches 0, where Proton, stages ELV,HFP,JUR,UWZ, worst frame 34.8 ms, runs 4
+   cover: AssaultStart 13, PandoraStart 3, attack 0x100 15, attack 0x2 4, attack 0x20 269, attack 0x40 16, flow FloorChangeDemo 5, flow RoundDoubleKODemo 3, match draw 3, message Flow:FloorChangeDemo 5, message Flow:RoundDoubleKODemo 3, recoveries 158, round end kind 1 7, round end kind 10 8, round end kind 2 3, round end kind 4 1, round end kind 5 2, signal BOUND_S 231, signal COMBO 10930, tag side 0 32, tag side 1 28
+```
+</details>
+
+**Where it stands and the exact next step (ninth engineer, 2026-12-04 ~13:15 UTC).** E14 is fixed (668ce87f: the Vfx
+visual's events gate and time scale go back with every restore); the R2 fill restarted on the fixed build and every
+required coverage row now has a reader that works (tags from the cockpit, Cross Art aimed by facing and counted as
+0x100, time over as round end kind 10, draws as `match draw`, double KOs). Depth 8: median 1.1 ms and p99 6.5 ms
+without the lab's hashes on the desktop alone; the worst KO slow-motion frame is the game's nine updates (8.5-10.8 ms)
+plus about 3.4 ms of ours: inside 12 ms only on a quiet machine. A save-cost cut lands only with an N = 8 and a random set
+passing (c52d8b53 did not: it saved no links). The desktop queue runs unattended (three slots; `D:\sfxt-test\lab\queue.stop` to stop them after their runs;
+each run ends itself INCOMPLETE if it stalls); the laptop queue is stopped (the laptop was yielded to another session:
+check `ssh laptop 'pgrep -af "ninja|clang|cmake|lld-link|cl.exe|cargo|rustc" | head'` and the load before using it).
+Next, in order:
+(1) Finish the fill: the desktop queue's remaining lines (N = 8, random 1..8 and mispredict sets need the most battles);
+recompute the R2 table with `sfxt-lab-r2.py` over the `g-` runs only (both machines' results files; the older runs were
+on builds with E14) and confirm every set's coverage rows (tags, Cross Art 0x100, Super Art 0x40, time over kind 10,
+double KO, match draw, floor change, Pandora, Cross Assault, gems, throws, bounces) and E15 (a mirror set's double KO
+followed by further rounds) at every depth.
+(2) The K.O. banner (HUD::Notice::Detail::Actor; its vftable is set by the Community constructor C 0x837BC0; no memento; updates in every simulated
+update): decide between making its update live-only (PresentationActors: a banner already showing then advances once
+per displayed frame; a KO first met in a replay starts its banner up to d frames late) and saving its state as a gap
+region (the actor's few words plus the components that animate the banner; deterministic on both copies). The
+integrator's grab pair (t1-ko-banner-f3005) is the test: equal banner phase on both copies after rollbacks.
+(3) Review items left: BattleEffects' lock_ and thread_local (SimFrame clears the scheduler's worker switch for every
+update the core drives, so the reclaim hooks run on the game thread then; outside a driven update they must pass
+through untouched; make jobs.scheduler required at Bind and assert the thread), R19 (MatchSeedDetour and VersusLaunch
+both write Setting +0x70: keep one writer), the lab switches read in five places (LabOptions, NetplayRecord,
+PresentProbe, DevFault, the sidecar's SFXT_NETPLAY_BOT) into LabOptions, the SaveWatch chain's function statics.
+(4) Smaller: the Ecb +0xA0..+0xAC floats in the pool digest, TraceState's whole-records copy per save (0.3-0.45 ms of
+the worst depth-8 frame: copy the live runs' records only), round end kinds 4, 5, 9.
+
+**(Superseded) the eighth engineer's next step (2026-12-04 ~10:45 UTC).** All floors is on in the lab and
 every multi-floor battle changes floor; about 1.08 million frames compared over ~110 distinct battles (desktop and
 Proton), with Cross Assault, Pandora, Super Arts, gems, double KO and floor changes reached. E15 (every load across a
 scene change after a double KO failed) is fixed and proven at N = 1. E14 is the one open sync defect and it stops
