@@ -12,7 +12,11 @@
 #include <cstdint>
 #include <cstring>
 
+// The core's copy lives in its own inline namespace: the sidecar's original (src/sfxt/net) has the same names in the same
+// binary, and two inline definitions of one name must be identical (a copy that diverged was merged with the original
+// by the linker: heap corruption in every lab run, 2026-12-04). Users still write net::.
 namespace sfxt::net {
+inline namespace core {
 
 constexpr std::size_t kMotionTracks = 80, kMotionTrackRecord = 52, kMotionTrackSecond = 20;
 
@@ -46,4 +50,5 @@ std::size_t TrackChanges(const unsigned char* saved, const unsigned char* live, 
 	return n;
 }
 
+} // namespace core
 } // namespace sfxt::net

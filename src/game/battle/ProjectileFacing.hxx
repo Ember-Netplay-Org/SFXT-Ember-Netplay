@@ -19,7 +19,11 @@
 #include <cstddef>
 #include <cstring>
 
+// The core's copy lives in its own inline namespace: the sidecar's original (src/sfxt/net) has the same names in the same
+// binary, and two inline definitions of one name must be identical (a copy that diverged was merged with the original
+// by the linker: heap corruption in every lab run, 2026-12-04). Users still write net::.
 namespace sfxt::net {
+inline namespace core {
 
 constexpr std::size_t kProjectileFacing = 0x11C;        // actor offset, a byte: 0 none, 1 the camera, 2 mirrored
 constexpr unsigned char kFacesCamera = 1;
@@ -32,4 +36,5 @@ inline void SkipCameraRows(unsigned char* state, std::size_t size, unsigned char
 	std::memset(state + kProjectileRowsBegin, 0, kProjectileRowsEnd - kProjectileRowsBegin);
 }
 
+} // namespace core
 } // namespace sfxt::net
