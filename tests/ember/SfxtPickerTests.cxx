@@ -459,3 +459,25 @@ TEST_CASE("the pick file keeps the team, Random, the stage and every fighter's l
 	CHECK(odd.looks.size() == 1u);
 	CHECK(LookIn(odd.looks, Id("PCM")) == picks::SfxtFighter{Id("PCM"), 0, 0});
 }
+
+TEST_CASE("the shared screens' steps: the point's colour held at its ends, the partner stepping past the point")
+{
+	PlayerPick pick = Team("RYU", "KEN");
+	pick.team.point.colour = looks::kColourChoices - 1;
+	CHECK(WithColourStep(pick, Slot::Point, 1).team.point.colour == looks::kColourChoices - 1);
+	CHECK(WithColourStep(pick, Slot::Point, -1).team.point.colour == looks::kColourChoices - 2);
+	CHECK(WithColourStep(Team("RYU", "KEN"), Slot::Point, -1).team.point.colour == 0);
+	CHECK(WithColourStep(pick, Slot::Partner, 2).team.partner.colour == 2);
+	// The fighter after the partner in id order, never the point, in the look last worn.
+	const PlayerPick beside = Team("RYU", "KEN");
+	Looks looks;
+	const int next = beside.team.partner.id + 1 == beside.team.point.id ? beside.team.partner.id + 2 : beside.team.partner.id + 1;
+	looks[next] = picks::SfxtFighter{next, 1, 3};
+	const PlayerPick stepped = WithPartnerStep(beside, 1, looks);
+	CHECK(stepped.team.partner.id == next);
+	CHECK(stepped.team.partner.costume == 1);
+	CHECK(stepped.team.partner.colour == 3);
+	CHECK(stepped.team.point == beside.team.point);
+	CHECK(WithPartnerStep(stepped, -1, looks).team.partner.id == beside.team.partner.id);
+	for (int delta : {1, 7, 30, -5}) CHECK(WithPartnerStep(beside, delta, looks).team.partner.id != beside.team.point.id);
+}

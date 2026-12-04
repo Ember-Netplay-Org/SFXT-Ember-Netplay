@@ -137,19 +137,8 @@ bool SfxtPicker::Step(const sf4e::ui::SelectionStep& step, const Snapshot& snaps
 {
 	const bool partner = step.field == sf4e::ui::SelectionStep::Field::Ultra;
 	if (!(partner ? snapshot.canChangeUltra : snapshot.canEditSelection)) return false;
-	PlayerPick pick = CurrentPick();
-	if (partner) {
-		// The next fighter that is not the point, in the look last worn.
-		std::vector<int> others;
-		for (int id = 0; id < roster::FighterCount(); ++id)
-			if (id != pick.team.point.id) others.push_back(id);
-		int next = pick.team.partner.id;
-		sf4e::ui::Step(next, others, step.delta);
-		pick = pickpages::WithFighter(pick, Slot::Partner, next, RememberedLooks());
-	} else {
-		pick.team.point.colour = std::clamp(pick.team.point.colour + step.delta, 0, looks::kColourChoices - 1);
-	}
-	SetPick(pick);
+	SetPick(partner ? pickpages::WithPartnerStep(CurrentPick(), step.delta, RememberedLooks())
+	                : pickpages::WithColourStep(CurrentPick(), Slot::Point, step.delta));
 	return true;
 }
 
