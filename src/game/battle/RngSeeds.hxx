@@ -1,5 +1,5 @@
 // MIT License. Copyright (c) 2026 FRaccie (see LICENSE). Copied byte for byte from src/sfxt/net/RngSeeds.hxx (commit 653c1889),
-// the original left where it is until the sidecar copy is deleted. The text below this notice is his file.
+// the original since deleted with the old netcode. The text below this notice is his file.
 // The objects' EmRandom seeds a rollback saves and puts back (System::SnapshotRng / RestoreRng). The offsets are found
 // once per vtable by scanning the first instance for the EmRandom vtable (bounded by the memento size, which can be
 // larger than the object), so on another instance an offset can land on a field that is no seed, or past the object
@@ -15,12 +15,7 @@
 #include <utility>
 #include <vector>
 
-// The core's copy lives in its own inline namespace: the sidecar's original (src/sfxt/net) has the same names in the same
-// binary, and two inline definitions of one name must be identical (a copy that diverged was merged with the original
-// by the linker: heap corruption in every lab run, 2026-12-04). Users still write net::.
 namespace sfxt::net {
-inline namespace core {
-
 using SavedSeed = std::pair<std::uint32_t*, std::uint32_t>;
 
 // The word at `seed` is an EmRandom's seed (EmRandom: the vtable, then the 32-bit seed).
@@ -38,5 +33,4 @@ inline std::size_t RestoreSeeds(const std::vector<SavedSeed>& saved, std::uint32
 	return skipped;
 }
 
-} // namespace core
 } // namespace sfxt::net

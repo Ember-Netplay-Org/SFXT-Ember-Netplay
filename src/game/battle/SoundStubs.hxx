@@ -1,5 +1,5 @@
 // MIT License. Copyright (c) 2026 FRaccie (see LICENSE). Copied byte for byte from src/sfxt/net/SoundStubs.hxx (commit c93e35f7),
-// the original left where it is until the sidecar copy is deleted. The lines below it are its own.
+// the original since deleted with the old netcode. The lines below it are its own.
 // Battle sounds in netplay, as Ember's "pure sounds". Inside a netplay simulated frame the sound Actor plays nothing:
 // each Play becomes a stub (its arguments and frame), and the stubs are saved and restored with the GGPO frame, so a
 // replay gets the same handles and IsPlaying answers as the first pass, on every peer. After each frame Sync makes the
@@ -62,12 +62,7 @@
 #include <limits>
 #include <vector>
 
-// The core's copy lives in its own inline namespace: the sidecar's original (src/sfxt/net) has the same names in the same
-// binary, and two inline definitions of one name must be identical (a copy that diverged was merged with the original
-// by the linker: heap corruption in every lab run, 2026-12-04). Users still write net::.
 namespace sfxt::net {
-inline namespace core {
-
 struct SoundArgs {
 	void* actor = nullptr;
 	int category = 0, a = 0, b = 0, cue = 0, e = 0;
@@ -505,5 +500,4 @@ private:
 	std::vector<const Sound*> start_; // Sync's scratch
 };
 
-} // namespace core
 } // namespace sfxt::net
