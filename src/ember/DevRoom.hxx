@@ -13,8 +13,9 @@
 //          each match, until SFXT_DEV_ROOM's count of matches has been played; then "dev room: done"
 //
 // SFXT_DEV_ROOM_TYPE=classic|arcade|king: the host opens a room of that type (the units board of a team game is Arcade's
-// and King's). SFXT_DEV_LEAVE=<seconds>: this copy leaves the room that long into its first match (a player who walks
-// out mid-round; the other copy sees its opponent go).
+// and King's). SFXT_DEV_LEAVE=<seconds>|seat:<seconds>: this copy leaves the room that long into its first match (a player who
+// walks out mid-round; the other copy sees its opponent go), or that long after taking its seat (the room closes on a
+// guest who may be inside the colour editor: SFXT_DEV_EDIT).
 //
 // Every step logs one "dev room:" line; a step that does not happen in time logs why and the copy stays where it is.
 // Off unless SFXT_DEV_ROOM is set. Game thread (Ember's tick).

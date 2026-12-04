@@ -45,7 +45,8 @@ struct Plan {
 	int delay = 2; // kAutoDelay: the library's Auto (the delay from the measured ping)
 	int rounds = 1, roundSeconds = 30;
 	sf4e::room::RoomType type = sf4e::room::RoomType::Classic;
-	int leaveAfterSeconds = 0; // > 0: this copy leaves the room that long into its first match
+	int leaveAfterSeconds = 0; // > 0: this copy leaves the room that long into its first match, or after its seat
+	bool leaveFromSeat = false;
 };
 
 std::optional<Plan> ReadPlan() {
@@ -79,7 +80,10 @@ std::optional<Plan> ReadPlan() {
 		else if (!std::strcmp(type, "king")) plan.type = sf4e::room::RoomType::King;
 		else if (std::strcmp(type, "classic")) sfxt::Log("dev room: SFXT_DEV_ROOM_TYPE=%s is not classic|arcade|king: Classic", type);
 	}
-	if (const char* leave = std::getenv("SFXT_DEV_LEAVE")) plan.leaveAfterSeconds = std::atoi(leave);
+	if (const char* leave = std::getenv("SFXT_DEV_LEAVE")) {
+		plan.leaveFromSeat = std::strncmp(leave, "seat:", 5) == 0;
+		plan.leaveAfterSeconds = std::atoi(plan.leaveFromSeat ? leave + 5 : leave);
+	}
 	return plan;
 }
 
@@ -112,7 +116,7 @@ public:
 	explicit DevRoom(Plan plan) : plan_(std::move(plan)) {
 		sfxt::Log("dev room: %s for %d match(es), delay %d, %d round(s) of %d s, room type %d%s", plan_.side == Side::Host ? "host" : "guest",
 		          plan_.matches, plan_.delay, plan_.rounds, plan_.roundSeconds, static_cast<int>(plan_.type),
-		          plan_.leaveAfterSeconds > 0 ? ", leaving during its first match" : "");
+		          plan_.leaveAfterSeconds <= 0 ? "" : plan_.leaveFromSeat ? ", leaving after its seat" : ", leaving during its first match");
 		if (plan_.side == Side::Host) DeleteFileW(plan_.inviteFile.c_str()); // a stale invitation from an earlier run
 		Enter(Stage::Setup);
 	}
@@ -227,6 +231,7 @@ private:
 	void Seat(const Snapshot& now) {
 		if (now.localSlot == SeatIndex()) {
 			sfxt::Log("dev room: seated as P%d", SeatIndex() + 1);
+			seatedMs_ = GetTickCount64();
 			Enter(Stage::Play);
 			return;
 		}
@@ -256,10 +261,12 @@ private:
 			sfxt::Log("dev room: match %d of %d live", played_, plan_.matches);
 		}
 		lastMatch_ = match;
-		if (plan_.leaveAfterSeconds > 0 && match == MatchState::Playing &&
-		    GetTickCount64() - liveSinceMs_ > static_cast<ULONGLONG>(plan_.leaveAfterSeconds) * 1000) {
+		const bool leaveDue = plan_.leaveFromSeat ? GetTickCount64() - seatedMs_ > static_cast<ULONGLONG>(plan_.leaveAfterSeconds) * 1000
+		                                          : match == MatchState::Playing &&
+		                                                GetTickCount64() - liveSinceMs_ > static_cast<ULONGLONG>(plan_.leaveAfterSeconds) * 1000;
+		if (plan_.leaveAfterSeconds > 0 && leaveDue) {
 			facade::SubmitRuntimeCommand(commands::LeaveRoom{now.session.generation});
-			sfxt::Log("dev room: leaving the room %d s into match %d (SFXT_DEV_LEAVE)", plan_.leaveAfterSeconds, played_);
+			sfxt::Log("dev room: leaving the room %d s %s (SFXT_DEV_LEAVE)", plan_.leaveAfterSeconds, plan_.leaveFromSeat ? "after its seat" : "into its first match");
 			Enter(Stage::Done);
 			return;
 		}
@@ -285,7 +292,7 @@ private:
 
 	Plan plan_;
 	Stage stage_ = Stage::Setup;
-	ULONGLONG enteredMs_ = 0, lastSentMs_ = 0, liveSinceMs_ = 0;
+	ULONGLONG enteredMs_ = 0, lastSentMs_ = 0, liveSinceMs_ = 0, seatedMs_ = 0;
 	bool sentOnce_ = false;
 	int played_ = 0;
 	int openings_ = 0; // room openings (host) or joins (guest) asked for beyond the first
