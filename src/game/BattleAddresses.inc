@@ -111,7 +111,11 @@ CODE(flow, sceneEnter, 0x832390, 0x82D1A0, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 
 // object locator in both databases (package B2).
 VTABLE(flow, fightScene, 0xE3E4AC, 0xE3947C, ".?AVFight@Main@Flow@Battle@SFTK@XG@@")
 
-// Components: the fighter ActionComponent getter is in kBuilds. The voice component getter (a thunk) is OnlineBuild
+// Components: the fighter ActionComponent getter is in kBuilds. Community 0x481290, not 0x47EE50 (which the decompile
+// corpus's call-graph match pairs with S 0x47E910): the two getters differ only by their type key, and the fighter's
+// memento save (S 0x8D3A40 / C 0x8CE850) calls C 0x481290 where Steam calls 0x47E910 (the first component, its
+// IMementoable at +0x1C, memento +0x1C10) and C 0x47EE50 where Steam calls 0x47EA90 (the second, slot 140); C 0x481290's
+// callers are S 0x47E910's (the projectile states S 0x886910.. = C 0x881740..). The voice component getter (a thunk) is OnlineBuild
 // (Community only): its bytes match six places in the Steam file, so Steam stays absent (0).
 CODE(components, actionComponent, 0x47E910, 0x481290, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 08 56 57 A1 ??")
 CODE(components, voiceComponent, 0x0, 0x4FC680, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 10 56 57 A1 ??")
