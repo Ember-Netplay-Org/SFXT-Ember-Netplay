@@ -890,7 +890,7 @@ over the main menu, the helper in 74 ms). `notes\sfxt\PUBLISH.md` is the hand-of
 State: `ember/integration` at the commit that adds this text: ember/ranks (ddf50699) and ember/training-2 (fb250085)
 are merged and not built yet; f2771133 (library d4f81ac1a) is the last lab build (106 tests), staged on both laptop
 rigs and the desktop int rig; the beta package (0.1.0-beta.1, 5e714296, library c9033c8ab) is in
-`D:\sfxt-release .1.0-beta.1` and `notes\sfxt\PUBLISH.md` is its hand-off. hp1-hfp-tags (Rolento & Poison v Law &
+`D:\sfxt-release\0.1.0-beta.1` and `notes\sfxt\PUBLISH.md` is its hand-off. hp1-hfp-tags (Rolento & Poison v Law &
 Bryan, Half Pipe, tags bot, delay 0): 692/692 equal; the 2v2 engineer's synctest defect (projectile vectors after a
 depth-5 load) is in the Local hash only and needs a deeper rollback than a laptop pair makes: the lab has it.
 
