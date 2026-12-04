@@ -15,7 +15,9 @@ constexpr std::array<PartNames, kFrameParts> kNames{{
 	{"a battle update", "battle"},
 	{"the frame end's netplay poll", "poll"},
 	{"the frame limiter", "limiter"},
-	{"the overlay's present (costumes, the sidecar's frame work)", "present"},
+	{"the overlay's present (the sidecar's frame work)", "present"},
+	{"the costume pass (the look being grabbed)", "costumes"},
+	{"Ember's start (the helper's process, the runtime's start)", "start"},
 	{"Ember's tick (runtime, room, helper I/O)", "ember"},
 	{"the overlay's draw", "overlay"},
 }};

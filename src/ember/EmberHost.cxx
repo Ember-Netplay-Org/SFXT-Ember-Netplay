@@ -122,6 +122,7 @@ void StartRuntime()
 		sfxt::Log("ember: could not start %ls (error %lu)", HelperExe().c_str(), s_helper->LastError());
 		facade::ConfigureHelper({}, s_helper->LastError());
 	}
+	const ULONGLONG began = GetTickCount64();
 	sf4e::NetplayConfig config;
 	const std::string& name = PlayerName();
 	strncpy_s(config.displayName, name.c_str(), _TRUNCATE);
@@ -133,7 +134,8 @@ void StartRuntime()
 	// The main menu is in front: the game's screens are up.
 	facade::NotifyRuntimeEventSystemReady();
 	s_state = HostState::Running;
-	sfxt::Log("ember: the runtime runs as \"%s\"", name.empty() ? "Player" : name.c_str());
+	sfxt::Log("ember: the runtime runs as \"%s\" (its start took %llu ms of the game thread)", name.empty() ? "Player" : name.c_str(),
+		GetTickCount64() - began);
 }
 
 // The helper's process is being made: the runtime starts once it is (the game goes on meanwhile).
@@ -238,11 +240,17 @@ void Frame(IDirect3DDevice9* device)
 	s_gameThread = GetCurrentThreadId();
 	TakeExitHandOver();
 	const sfxt::game::InPart presenting(sfxt::game::FramePart::Present);
-	costumes::Frame(device);
+	{
+		const sfxt::game::InPart passing(sfxt::game::FramePart::Costumes);
+		costumes::Frame(device);
+	}
 	if (s_layer.framePump) s_layer.framePump();
-	const HostState state = s_state;
-	if ((state == HostState::WaitingForMenu || state == HostState::WaitingForGameData) && sfxt::game::MainMenuInFront()) TryStart();
-	else if (state == HostState::StartingHelper) AwaitHelper();
+	{
+		const sfxt::game::InPart starting(sfxt::game::FramePart::EmberStart);
+		const HostState state = s_state;
+		if ((state == HostState::WaitingForMenu || state == HostState::WaitingForGameData) && sfxt::game::MainMenuInFront()) TryStart();
+		else if (state == HostState::StartingHelper) AwaitHelper();
+	}
 	if (s_state == HostState::Running) {
 		const sfxt::game::InPart ticking(sfxt::game::FramePart::EmberTick);
 		ember::Tick(s_tick);

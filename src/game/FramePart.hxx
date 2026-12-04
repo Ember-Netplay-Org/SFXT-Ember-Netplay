@@ -4,8 +4,8 @@
 // game thread is in now, how many battle updates have begun and how many frame ends it has reached (so a thread stuck
 // anywhere, not only inside an update, is seen), and which thread it is. The parts: a battle update (game/BattleDriver;
 // under a room's match a rollback step), the frame end's netplay poll and the limiter's wait (game/FrameLimiter), the
-// overlay's present (ember/EmberHost Frame: the costumes and the sidecar's frame work, with Ember's tick, the runtime and
-// the helper's I/O, and the overlay's draw as parts of their own); anything else is the game's own code. The game
+// overlay's present (ember/EmberHost Frame: the sidecar's frame work, with the costume pass, Ember's start, Ember's tick
+// (the runtime and the helper's I/O) and the overlay's draw as parts of their own); anything else is the game's own code. The game
 // presents inside its frame end, after the netplay poll. Every writer is the game thread; readers only read the atomics.
 //
 // Also where each frame's time went, part by part, from one limiter exit to the next (each part's own time, a nested
@@ -18,7 +18,9 @@
 
 namespace sfxt::game {
 
-enum class FramePart : std::uint8_t { Game, BattleUpdate, NetplayPoll, LimiterWait, Present, EmberTick, OverlayDraw, Count };
+enum class FramePart : std::uint8_t {
+	Game, BattleUpdate, NetplayPoll, LimiterWait, Present, Costumes, EmberStart, EmberTick, OverlayDraw, Count
+};
 constexpr std::size_t kFrameParts = static_cast<std::size_t>(FramePart::Count);
 // What a hang line says of a part ("a battle update"), and the short name a frame line uses ("battle").
 const char* Name(FramePart part);
