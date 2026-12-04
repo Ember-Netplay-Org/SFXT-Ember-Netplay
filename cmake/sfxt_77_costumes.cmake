@@ -2,9 +2,9 @@
 # (Windows and Detours only): the custom colours in the loaded save (CustomizeData) and the Customize editor Ember drives
 # (CustomizeEditor). A costume's picture has a pure half of its own (sfxt_preview_image: the box, the crop, the shrink,
 # the PNG both ways), so its test needs neither Direct3D nor the sidecar, and a Direct3D half that reads the frame. The
-# shell side (sfxt_ember) drives the mode (SfxtCustomizeFlow), runs the automatic pass (SfxtCostumePass) and is the one
-# place the picker and the runtime reach it all (SfxtCostumes).
-target_sources(sfxt_game PRIVATE "${SFXT_GAME_DIR}/CustomizeData.cxx" "${SFXT_GAME_DIR}/CustomizeEditor.cxx")
+# shell side (sfxt_ember) drives the mode (SfxtCustomizeFlow, SfxtCostumePass, owned by SfxtCostumes), keeps the pictures
+# (SfxtLookCache) and reads the save's colours for the payload and the chips (SfxtSaveColours).
+target_sources(sfxt_game PRIVATE "${SFXT_GAME_DIR}/MemoryReader.cxx" "${SFXT_GAME_DIR}/CustomizeData.cxx" "${SFXT_GAME_DIR}/CustomizeEditor.cxx")
 
 add_library(sfxt_preview_image STATIC "${SFXT_ROOT}/src/preview/PreviewImage.cxx")
 target_include_directories(sfxt_preview_image PUBLIC "${SFXT_ROOT}/src")
@@ -18,7 +18,8 @@ target_include_directories(sfxt_costume_flow PUBLIC "${SFXT_ROOT}/src")
 target_compile_features(sfxt_costume_flow PUBLIC cxx_std_20)
 target_compile_options(sfxt_costume_flow PRIVATE /W4 /WX /permissive- "/d1trimfile:${SFXT_SOURCE_ROOT}")
 
-target_sources(sfxt_ember PRIVATE "${SFXT_EMBER_DIR}/SfxtCostumes.cxx" "${SFXT_ROOT}/src/preview/PreviewCapture.cxx")
+target_sources(sfxt_ember PRIVATE "${SFXT_EMBER_DIR}/SfxtCostumes.cxx" "${SFXT_EMBER_DIR}/SfxtLookCache.cxx"
+    "${SFXT_EMBER_DIR}/SfxtSaveColours.cxx" "${SFXT_ROOT}/src/preview/PreviewCapture.cxx")
 target_link_libraries(sfxt_ember PRIVATE sfxt_costume_flow sfxt_preview_image)
 
 # The developer's frame grab (SFXT_GRAB): the whole frame as drawn, Ember's shell included, through the same readback.

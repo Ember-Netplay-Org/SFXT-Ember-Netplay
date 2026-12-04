@@ -290,6 +290,7 @@ def to_inc(space):
         f"constexpr const char kFingerprint[] = {c_string(space['fingerprint'])};",
         f"constexpr const char kSourceSha256[] = {c_string(space['source']['sha256'])};",
         f"constexpr int kDataColours = {space['colours']};",
+        "constexpr const char* kCostumeNames[] = {" + ", ".join(c_string(n) for n in space["costumeNames"]) + "};",
         "",
         "constexpr Fighter kFighters[] = {",
     ]

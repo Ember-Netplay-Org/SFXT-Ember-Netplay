@@ -9,23 +9,24 @@
 //   1        Second       2                     ten 0 ids (the game draws 0 as 1 under file 2: file 2's colours)
 //   2..4     Custom 1-3   1                     the save slot's ten ids, 0..63 (2 and above: palette entry id - 2)
 //
-// Costumes are the game's three: Original, Swap and Alternate (the five console guests have Original alone).
+// Costumes are the game's three, named by the roster (SfxtRoster.hxx CostumeName); the console guests have the first.
 //
 // Only the C++ standard library: the room host builds it on Linux with g++ alone. No state.
+
+#include "game/PaletteIds.hxx"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string>
 
 namespace sfxte::looks {
 
-// One palette id per colour cluster of a costume (its color_cluster.lua lists at most ten; the block always has ten).
-constexpr std::size_t kClusters = 10;
-// The highest palette id the game's save accepts (CharaCustomizeData's check): 0 and 1 are the costume's own two
-// colour files, 2 to 63 the Customize palette's 62 entries.
-constexpr int kMaxPaletteId = 63;
-using Palette = std::array<std::uint8_t, kClusters>;
+// One palette id per colour cluster of a costume: the game's block (game/PaletteIds.hxx, std only).
+constexpr std::size_t kClusters = sfxt::game::kPaletteClusters;
+constexpr int kMaxPaletteId = sfxt::game::kMaxPaletteId;
+using Palette = sfxt::game::Palette;
 
 // A fighter's colour choice, as the pick's colour number carries it.
 enum class Colour : int { Own = 0, Second = 1, Custom1 = 2, Custom2 = 3, Custom3 = 4 };
@@ -53,15 +54,11 @@ constexpr int ColourFileOf(int colour)
 	return colour == static_cast<int>(Colour::Second) ? 1 : 0;
 }
 
-// Every id is one the save can hold.
-bool ValidPalette(const Palette& palette);
 // The palette a fighter in this colour may carry: any valid one for a custom colour, ten 0 ids otherwise (Own and
 // Second take nothing from the save, so every machine builds the same request for them).
 bool PaletteFits(int colour, const Palette& palette);
 
-// The game's costumes of a regular fighter, counted from 0.
-enum class Costume : int { Original = 0, Swap = 1, Alternate = 2 };
-// The English name of costume `costume` (0..2): "Original", "Swap", "Alternate"; "?" for another number.
-const char* CostumeName(int costume);
+// A colour choice's words: "Own colours", "Second colours", "Custom 2".
+std::string ColourName(int colour);
 
 } // namespace sfxte::looks

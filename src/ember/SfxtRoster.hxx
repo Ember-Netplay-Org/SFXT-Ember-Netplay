@@ -43,6 +43,9 @@ constexpr int kMaxCostumes = 3;
 // A stage choice is `stage * kFloorSlots + floor`; floors are counted from 0.
 constexpr int kFloorSlots = 4;
 
+// The game's name of costume `costume` (0..2): "Original", "Swap", "Alternate"; "?" for another number.
+const char* CostumeName(int costume);
+
 int FighterCount();
 int StageCount();
 

@@ -105,9 +105,11 @@ inline constexpr SlotRows kSlots[] = {
 const SlotRows& RowsOf(Slot slot);
 // The slot whose rows (fighter, costume, colour, customize) the team page's entry `id` is, if any.
 std::optional<Slot> SlotOfRow(std::string_view id);
-// A costume's name and a colour choice's ("Own colours", "Second colours", "Custom 2").
+// A costume's name and a colour choice's (roster::CostumeName, looks::ColourName), as the rows step them.
 std::string CostumeName(int costume);
 std::string ColourName(int colour);
+// A member's look in words: "Swap · Custom 2".
+std::string LookName(const picks::SfxtFighter& member);
 
 // What may change this frame: the pick (the runtime's canEditSelection) and the stage (out of a room, or as P1 in one).
 struct Rights {

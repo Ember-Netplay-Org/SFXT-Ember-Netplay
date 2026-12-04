@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <atomic>
 #include <cstring>
-#include <mutex>
 
 #include "GameLog.hxx"
 
@@ -24,27 +23,14 @@ const char* Describe(SaveReadError error) {
 namespace {
 
 using namespace customize;
-
-// A std::string's text at `address` (MSVC: in place below 16 characters, else behind a pointer); at most 15 characters
-// are wanted here, so a longer one reads as unreadable.
-std::optional<std::string> ReadShortString(const GameMemory& memory, std::uintptr_t address) {
-	const auto size = memory.Get<std::uint32_t>(address + kStringSize);
-	const auto capacity = memory.Get<std::uint32_t>(address + kStringCapacity);
-	if (!size || !capacity || *size >= kStringSso || *capacity < *size) return std::nullopt;
-	std::uintptr_t text = address;
-	if (*capacity >= kStringSso) {
-		const auto pointer = memory.Get<std::uint32_t>(address);
-		if (!pointer) return std::nullopt;
-		text = *pointer;
-	}
-	std::string value(*size, '\0');
-	if (*size && !memory.Read(text, value.data(), *size)) return std::nullopt;
-	return value;
-}
+using msvc::ReadShortString;
+using msvc::kNodeLeft;
+using msvc::kNodeParent;
+using msvc::kNodeRight;
 
 } // namespace
 
-SaveRead ReadFighterPalettes(const GameMemory& memory, std::uintptr_t data, std::string_view code) {
+SaveRead ReadFighterPalettes(const MemoryReader& memory, std::uintptr_t data, std::string_view code) {
 	SaveRead result;
 	if (!data) return result;
 	const auto head = memory.Get<std::uint32_t>(data + kMapHead);
@@ -62,7 +48,7 @@ SaveRead ReadFighterPalettes(const GameMemory& memory, std::uintptr_t data, std:
 		if (code == *key) {
 			std::int32_t raw[kSaveCostumes][kSaveSlots][kPaletteClusters];
 			static_assert(sizeof raw == kRecordBytes);
-			if (!memory.Read(*node + kNodeValue, raw, sizeof raw)) return result;
+			if (!memory.Read(*node + kNodeRecord, raw, sizeof raw)) return result;
 			FighterPalettes palettes{};
 			for (int costume = 0; costume < kSaveCostumes; ++costume)
 				for (int slot = 0; slot < kSaveSlots; ++slot)
@@ -82,11 +68,6 @@ SaveRead ReadFighterPalettes(const GameMemory& memory, std::uintptr_t data, std:
 	return result;
 }
 
-std::optional<std::size_t> PaletteEntryOf(int id) {
-	if (id < 2 || id > kMaxPaletteId) return std::nullopt;
-	return static_cast<std::size_t>(id - 2);
-}
-
 std::array<PaletteColour, kPaletteEntries> PaletteFromFloats(const float (&rgba)[kPaletteEntries][4]) {
 	std::array<PaletteColour, kPaletteEntries> palette{};
 	const auto byte = [](float v) { return static_cast<std::uint8_t>(v <= 0.f ? 0 : v >= 1.f ? 255 : static_cast<int>(v * 255.f + 0.5f)); };
@@ -98,14 +79,6 @@ std::array<PaletteColour, kPaletteEntries> PaletteFromFloats(const float (&rgba)
 }
 
 namespace {
-
-class Process final : public GameMemory {
-public:
-	bool Read(std::uintptr_t address, void* out, std::size_t size) const override {
-		SIZE_T read = 0;
-		return address && ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void*>(address), out, size, &read) && read == size;
-	}
-};
 
 using SaveManagerFn = std::uint8_t*(__cdecl*)();
 using CommitFn = std::uintptr_t(__stdcall*)(std::uint8_t* context);
@@ -121,25 +94,19 @@ struct State {
 	void* commit = nullptr;
 	const float (*palette)[kPaletteEntries][4] = nullptr;
 	std::atomic<std::uint32_t> commits{0};
-	std::mutex lock;
-	std::string lastFighter;
 };
 State s_state;
 
 std::uintptr_t __stdcall CommitDetour(std::uint8_t* context) {
-	const std::optional<std::string> code = ReadShortString(ProcessMemory(), reinterpret_cast<std::uintptr_t>(context) + kContextCode);
+	const std::optional<std::string> code = msvc::ReadShortString(ProcessMemory(), reinterpret_cast<std::uintptr_t>(context) + kContextCode);
 	const SaveRead before = code ? SavedPalettes(*code) : SaveRead{};
 	const std::uintptr_t result = reinterpret_cast<CommitFn>(s_state.commit)(context);
 	const SaveRead after = code ? SavedPalettes(*code) : SaveRead{};
 	if (code && after.palettes && (!before.palettes || *before.palettes != *after.palettes)) {
-		{
-			std::lock_guard<std::mutex> hold(s_state.lock);
-			s_state.lastFighter = *code;
-		}
 		++s_state.commits;
 		for (int costume = 0; costume < kSaveCostumes; ++costume)
 			for (int slot = 0; slot < kSaveSlots; ++slot) {
-				const LaunchPalette& ids = (*after.palettes)[costume][slot];
+				const Palette& ids = (*after.palettes)[costume][slot];
 				if (before.palettes && (*before.palettes)[costume][slot] == ids) continue;
 				GameLog("costumes: the editor saved %s costume %d custom %d: %d.%d.%d.%d.%d.%d.%d.%d.%d.%d", code->c_str(), costume + 1,
 					slot + 1, ids[0], ids[1], ids[2], ids[3], ids[4], ids[5], ids[6], ids[7], ids[8], ids[9]);
@@ -151,11 +118,6 @@ std::uintptr_t __stdcall CommitDetour(std::uint8_t* context) {
 }
 
 } // namespace
-
-const GameMemory& ProcessMemory() {
-	static const Process process;
-	return process;
-}
 
 void InstallCustomizeData(HookSet& hooks, const BattleAddresses& a, const void* image) {
 	s_state.saveManager = reinterpret_cast<SaveManagerFn>(Resolve(a.versus.saveDataManager.va, image));
@@ -177,11 +139,6 @@ SaveRead SavedPalettes(std::string_view code) {
 
 std::uint32_t CommitsSeen() {
 	return s_state.commits;
-}
-
-std::string LastCommittedFighter() {
-	std::lock_guard<std::mutex> hold(s_state.lock);
-	return s_state.lastFighter;
 }
 
 void MarkHelpSeen() {

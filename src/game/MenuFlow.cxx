@@ -39,8 +39,14 @@ const char* Describe(EnterRefusal refusal) {
 	return "?";
 }
 
+const MenuFlowMachine::Entry& MenuFlowMachine::EntryOf(MenuEntry entry) {
+	static const Entry versus{Screen::EnteringVersus, &kVersusCalls, "Versus"};
+	static const Entry customize{Screen::EnteringCustomize, &kCustomizeCalls, "Customize"};
+	return entry == MenuEntry::Versus ? versus : customize;
+}
+
 const char* Describe(MenuEntry entry) {
-	return entry == MenuEntry::Versus ? "Versus" : "Customize";
+	return MenuFlowMachine::EntryOf(entry).name;
 }
 
 const char* Describe(LeaveReason reason) {
@@ -93,10 +99,10 @@ bool MenuFlowMachine::MainMenuTakesInput() {
 }
 
 std::optional<EnterRefusal> MenuFlowMachine::RequestEnter(MenuEntry entry, bool listener) {
-	if (screen_ == Screen::EnteringVersus || screen_ == Screen::EnteringCustomize) return EnterRefusal::AlreadyEntering;
+	if (Entering(screen_)) return EnterRefusal::AlreadyEntering;
 	if (screen_ != Screen::MainMenu) return EnterRefusal::NotAtMainMenu;
 	if (!listener) return EnterRefusal::NoMenuListener;
-	screen_ = entry == MenuEntry::Versus ? Screen::EnteringVersus : Screen::EnteringCustomize;
+	screen_ = EntryOf(entry).entering;
 	entry_ = entry;
 	enterFrame_ = 0;
 	menuLeft_ = false;
@@ -104,9 +110,9 @@ std::optional<EnterRefusal> MenuFlowMachine::RequestEnter(MenuEntry entry, bool 
 }
 
 const EnterCalls* MenuFlowMachine::PadFrame() {
-	if (screen_ != Screen::EnteringVersus && screen_ != Screen::EnteringCustomize) return nullptr;
+	if (!Entering(screen_)) return nullptr;
 	const int frame = enterFrame_++;
-	if (frame == 0) return entry_ == MenuEntry::Versus ? &kVersusCalls : &kCustomizeCalls;
+	if (frame == 0) return EntryOf(entry_).calls;
 	// The calls are out; the main menu's SceneMgr goes once Versus starts (MainMenuGone leaves this state as it is: the
 	// battle's own start moves it on). Still at the main menu this long after: the entry failed.
 	if (!menuLeft_ && frame > kEnterTimeoutFrames) {
@@ -172,6 +178,11 @@ constexpr std::size_t kProgressTeams = 0x74, kTeamRecord = 0x304, kTeamRoundsWon
 // The menu pads' Start (pause in a battle; the pad log).
 constexpr std::uint32_t kStartButton = 0x4000;
 constexpr std::size_t kPadWords = 14;
+
+// A pad entry's held, pressed and repeat words.
+template <class F> void EachButtonWord(std::uint32_t* entries, int pad, F&& f) {
+	for (const std::size_t word : {1u, 2u, 4u}) f(entries[static_cast<std::size_t>(pad) * kPadWords + word]);
+}
 
 struct Flow {
 	std::mutex lock;
@@ -461,7 +472,7 @@ void MenuPadsUpdated(std::uint32_t* entries) {
 	Flow& f = F();
 	if (!Committed(f)) return;
 	std::unique_lock<std::mutex> hold(f.lock);
-	const bool entering = f.machine.Now() == Screen::EnteringVersus || f.machine.Now() == Screen::EnteringCustomize;
+	const bool entering = MenuFlowMachine::Entering(f.machine.Now());
 	const EnterCalls* calls = f.machine.PadFrame();
 	const bool listener = f.sceneMgr && Word(f.sceneMgr, kSceneMgrListener);
 	const bool ember = f.machine.EmberBattle();
@@ -470,8 +481,7 @@ void MenuPadsUpdated(std::uint32_t* entries) {
 	// On every pad with a device: the menus read the one the boot's Start made the controller.
 	if (press)
 		for (int pad = 0; pad < 4; ++pad)
-			if (static_cast<std::int32_t>(entries[pad * kPadWords]) >= 0)
-				for (const std::size_t word : {1u, 2u, 4u}) entries[pad * kPadWords + word] |= press;
+			if (static_cast<std::int32_t>(entries[pad * kPadWords]) >= 0) EachButtonWord(entries, pad, [press](std::uint32_t& word) { word |= press; });
 	// OnMenu may end the main menu's SceneMgr on the spot (its detour takes the lock): called without it.
 	hold.unlock();
 	if (calls && listener)
@@ -481,7 +491,7 @@ void MenuPadsUpdated(std::uint32_t* entries) {
 	// again (a frozen checksum in a player's log). Held, pressed and repeat.
 	if (!ember) return;
 	for (int pad = 0; pad < 4; ++pad)
-		for (const std::size_t word : {1u, 2u, 4u}) entries[pad * kPadWords + word] &= ~kStartButton;
+		EachButtonWord(entries, pad, [](std::uint32_t& word) { word &= ~kStartButton; });
 }
 
 } // namespace sfxt::game

@@ -1,7 +1,8 @@
 // SFxT's picker drawn (SfxtPickDraw.hxx).
 #include "ember/SfxtPickDraw.hxx"
 
-#include "ember/SfxtCostumes.hxx"
+#include "ember/SfxtLookCache.hxx"
+#include "ember/SfxtSaveColours.hxx"
 #include "ember/SfxtOverlay.hxx"
 #include "ember/SfxtPictures.hxx"
 #include "ember/SfxtRoster.hxx"
@@ -331,7 +332,7 @@ void DrawLookPane(ImDrawList* draw, v2::Box room, const PlayerPick& pick, Slot s
 		ImVec2(std::floor(picture.min.x + (picture.W() + width) * .5f), picture.max.y)}, member);
 	float y = room.min.y;
 	Line(draw, room.min.x, y, room.W(), room.max.y, pickpages::NameOf(pick, slot), 20 * s, colours.text, sf4e::ui::HeadingFont());
-	Line(draw, room.min.x, y, room.W(), room.max.y, pickpages::CostumeName(member.costume) + " · " + pickpages::ColourName(member.colour),
+	Line(draw, room.min.x, y, room.W(), room.max.y, pickpages::LookName(member),
 		14 * s, colours.muted);
 	if (!custom) return;
 	if (const auto chips = costumes::SlotChips(member.id, member.costume, *custom)) DrawChips(draw, ImVec2(room.min.x, y + 4 * s), room.W(), *chips);

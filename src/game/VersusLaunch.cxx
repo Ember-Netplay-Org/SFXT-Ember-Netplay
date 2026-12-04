@@ -40,7 +40,6 @@
 // (+0xB4) are written by the game's own functions from the launch (Fill), as FRaccie's FillRequest did.
 #include "VersusLaunch.hxx"
 
-#include <algorithm>
 
 #include <windows.h>
 
@@ -72,8 +71,7 @@ bool ThreeLetters(const std::array<char, 4>& code) {
 	return code[0] && code[1] && code[2] && !code[3];
 }
 bool ValidFighter(const LaunchFighter& f) {
-	return ThreeLetters(f.code) && f.costume >= 0 && f.colour >= 0 &&
-		std::all_of(f.palette.begin(), f.palette.end(), [](std::uint8_t id) { return id <= kMaxPaletteId; });
+	return ThreeLetters(f.code) && f.costume >= 0 && f.colour >= 0 && ValidPalette(f.palette);
 }
 
 template <class T> T& At(std::uint8_t* p, std::size_t offset) {

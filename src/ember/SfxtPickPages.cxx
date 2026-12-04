@@ -199,13 +199,17 @@ std::optional<Slot> SlotOfRow(std::string_view id)
 
 std::string CostumeName(int costume)
 {
-	return looks::CostumeName(costume);
+	return roster::CostumeName(costume);
 }
 
 std::string ColourName(int colour)
 {
-	if (const std::optional<int> slot = looks::CustomSlotOf(colour)) return "Custom " + std::to_string(*slot + 1);
-	return colour == static_cast<int>(looks::Colour::Second) ? "Second colours" : "Own colours";
+	return looks::ColourName(colour);
+}
+
+std::string LookName(const picks::SfxtFighter& member)
+{
+	return CostumeName(member.costume) + " · " + ColourName(member.colour);
 }
 
 int EditSlotOf(const picks::SfxtFighter& member)

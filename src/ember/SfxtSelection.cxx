@@ -9,7 +9,6 @@
 // is theirs, and a stage its picture's card. Ember's own pictures (input prompts, flags) load as in every game.
 #include "ember/SfxtCatalog.hxx"
 #include "ember/SfxtOverlay.hxx"
-#include "ember/SfxtLook.hxx"
 #include "ember/SfxtPictures.hxx"
 #include "ember/SfxtRoster.hxx"
 
@@ -33,7 +32,7 @@ std::string StageLabel(int stageId, const selection::InstalledContent*)
 // named to others (a custom colour is its owner's until the battle draws it).
 std::string CostumeLabel(const selection::Pick& pick, const selection::InstalledContent*)
 {
-	return sfxte::looks::CostumeName(pick.costume);
+	return sfxte::roster::CostumeName(pick.costume);
 }
 
 std::string ShortCostumeLabel(const selection::Pick& pick, const selection::InstalledContent* installed)

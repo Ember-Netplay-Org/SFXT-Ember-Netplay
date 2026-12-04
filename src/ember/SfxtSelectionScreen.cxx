@@ -32,12 +32,6 @@ using pickpages::Slot;
 using sf4e::ui::MenuAction;
 using sf4e::ui::MenuEntry;
 
-// "Swap · Custom 2", as Home sums a look up.
-std::string Look(const picks::SfxtFighter& fighter)
-{
-	return pickpages::CostumeName(fighter.costume) + " · " + pickpages::ColourName(fighter.colour);
-}
-
 // How long a line about the editor stays on the status line.
 constexpr double kNoticeSeconds = 5;
 
@@ -114,7 +108,7 @@ void SfxtPicker::FillView(const Snapshot& snapshot, sf4e::ui::ShellView& view)
 	view.selectedPick = picks::ToPick(pick.team);
 	view.selectedRandom = pick.random;
 	view.fighterName = TeamName(pick);
-	view.appearanceName = Look(pick.team.point);
+	view.appearanceName = pickpages::LookName(pick.team.point);
 	view.selectionSummary = view.fighterName + " / " + view.appearanceName;
 	view.stageName = sf4e::ui::StageLabel(static_cast<int>(pick.stage), nullptr);
 	view.colorSteps = true;

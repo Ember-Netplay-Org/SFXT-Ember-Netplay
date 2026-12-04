@@ -1,28 +1,17 @@
 #include "ember/SfxtLook.hxx"
 
-#include <algorithm>
-
 namespace sfxte::looks {
-
-bool ValidPalette(const Palette& palette)
-{
-	return std::all_of(palette.begin(), palette.end(), [](std::uint8_t id) { return id <= kMaxPaletteId; });
-}
 
 bool PaletteFits(int colour, const Palette& palette)
 {
-	if (CustomSlotOf(colour)) return ValidPalette(palette);
+	if (CustomSlotOf(colour)) return sfxt::game::ValidPalette(palette);
 	return palette == Palette{};
 }
 
-const char* CostumeName(int costume)
+std::string ColourName(int colour)
 {
-	switch (costume) {
-	case static_cast<int>(Costume::Original): return "Original";
-	case static_cast<int>(Costume::Swap): return "Swap";
-	case static_cast<int>(Costume::Alternate): return "Alternate";
-	}
-	return "?";
+	if (const std::optional<int> slot = CustomSlotOf(colour)) return "Custom " + std::to_string(*slot + 1);
+	return colour == static_cast<int>(Colour::Second) ? "Second colours" : "Own colours";
 }
 
 } // namespace sfxte::looks

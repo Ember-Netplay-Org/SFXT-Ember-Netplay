@@ -83,7 +83,8 @@ std::optional<EditRefusal> EditorJourney::Start(EditorTarget target, Place place
 	if (stage_ != Stage::Idle) return EditRefusal::Busy;
 	if (seat == SeatState::Ready) return EditRefusal::Ready;
 	if (seat == SeatState::MatchStarting) return EditRefusal::MatchStarting;
-	if (place != Place::MainMenu) return EditRefusal::NotAtMainMenu;
+	// From the main menu, or from where the pass left the mode under the shell: the driver goes on from either.
+	if (place == Place::Elsewhere) return EditRefusal::NotAtMainMenu;
 	result_ = EditResult{target};
 	driver_.Want(std::move(target));
 	commits_ = commits;

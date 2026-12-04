@@ -199,6 +199,29 @@ void AVisitIsRefusedWhileReadyOrAMatchStartsAndF10LeavesIt() {
 	CHECK(game.place == Place::MainMenu);
 }
 
+// The pass has the mode under the shell (another fighter's editor open): a visit takes it over where it is, with no
+// way back to the main menu first.
+void AVisitTakesTheModeOverFromThePass() {
+	FakeGame game;
+	CostumePass pass({{"RYU", 0}, {"RYU", 1}});
+	for (int frame = 0; frame < 2000 && !(game.editor && game.fighter == "RYU"); ++frame) {
+		Ask ask;
+		pass.Step(true, game.See(), ask);
+		game.Answer(ask);
+	}
+	CHECK(pass.HoldsGame());
+	const int entries = game.entries;
+	EditorJourney journey;
+	CHECK(!journey.Start({"KEN", 1, 0}, Place::Customizing, SeatState::Free, 0));
+	for (int frame = 0; journey.Now() != EditorJourney::Stage::Editing && frame < 2000; ++frame) {
+		Ask ask;
+		journey.Step(game.See(), 0, ask);
+		game.Answer(ask);
+	}
+	CHECK(game.fighter == "KEN" && game.costume == 1);
+	CHECK_EQ(game.entries, entries);
+}
+
 void AVisitThatCannotReachTheEditorGivesUp() {
 	FakeGame game;
 	EditorJourney journey;
@@ -324,6 +347,7 @@ int main() {
 	AVisitOpensTheEditorLeavesTheGameToThePlayerAndComesBack();
 	AVisitIsRefusedWhileReadyOrAMatchStartsAndF10LeavesIt();
 	AVisitThatCannotReachTheEditorGivesUp();
+	AVisitTakesTheModeOverFromThePass();
 	ThePassTakesEveryLookAndLeavesTheModeWhenDone();
 	ThePassStepsAsideAndGoesOn();
 	ALookThatCannotBeTakenIsGivenUp();

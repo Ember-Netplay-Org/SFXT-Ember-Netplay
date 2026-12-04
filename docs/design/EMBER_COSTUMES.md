@@ -78,7 +78,7 @@ names); `src/ember/SfxtPick.*` stays the only codec to the library's `selection:
 
 `src/game/CustomizeData.*` reads the game's loaded structure, never the save file: the save data manager
 (`versus.saveDataManager`) +0x28 is `CharaCustomizeData`, whose `std::map<std::string, int32[3][3][10]>` (head +0x38,
-size +0x3C; node key +0x0C, value +0x28, isnil +0x191) is walked through a `GameMemory` (the process through
+size +0x3C; node key +0x0C, value +0x28, isnil +0x191) is walked through a `MemoryReader` (the process through
 `ReadProcessMemory`, a test's fake), bounded and checked (ids 0..63 as the save's own check). The change notification is
 a detour of the editor's commit (S 0xB5AF10 / C 0xB562F0, Set's only caller): it reads the fighter's record before and
 after and counts a commit that changed it (`CommitsSeen`), logging each changed slot's ten ids. The palette's 64 RGBA
@@ -140,4 +140,28 @@ VersusLaunch's are (CustomizeData.hxx, CustomizeEditor.cxx).
 
 ## 9. Runs and log
 
-(filled by the runs)
+All on the laptop (Proton Experimental with DXVK, Community v1.2, clang cross build of this branch against the library's
+`sfxt/lib`), rig `~/sf4/scratch/sfxt/costumes`, one copy unless said. Pictures through `SFXT_GRAB` (the frame read from
+the game's own device). Copies of the telling ones in `notes\sfxt\costumes\` (outside the repository).
+
+### A. The colour model (2026-12-03, developer launches, VS screen grabs, `colour-vs-sheet.png`)
+
+| Run | Side 1 (Ryu, Chun-Li) | Side 2 | Seen |
+|---|---|---|---|
+| c1 | file 1, ten 0 | file 2, ten 0 | own colours (white gi, red headband; blue qipao) against the second colours (navy gi, yellow headband; red qipao): two distinct built-in looks |
+| c2 | file 1, ten 1 | file 2, ten 0 | identical: id 1 is the cluster's file-2 colour, so "Normal 2" on every cluster is the second colours |
+| c3 | file 1, ten 4 | file 2, ten 4 | identical: with a block the ids decide every cluster whatever the file |
+| c4 | file 1, Ryu 4.5.2.3.10.12.0.1.6.7, Ken 0.1.0.1.0.1.0.1.0.1 | the same under file 2 | identical: each cluster drawn by its own id (red skin, blue hair, ...; Ken's clusters alternating own and second) |
+| c5 | Ryu Swap, Ken Alternate | Chun-Li Alternate, Kazuya Alternate in file 2 | every costume loads in a battle; the menus' DLC gate does not reach the battle |
+
+So Ember sends what the game's select sends: own = file 1 and no ids, second = file 2 and no ids, a custom slot = file 1
+and its ten ids.
+
+### E. The automatic pass, first run (2026-12-03 19:30)
+
+R1 settled: `OnMenu(8, -1, -1); OnMenu(3, 14, 10)` from the main menu enters the mode (`MainMenu Transit CustomizeChara`,
+`CustomizeChara Launch Init`), no black screen. The select took the confirm and handed the editor Ember's fighter
+(`CustomizeCharaSelect Transit Menu`), the manager's call showed each costume, Back returned to the select
+(`CustomizeCharaMenu Transit CharaSelect`, the commit with no change). 49 pictures in the first 2 minutes before the run
+was stopped (the developer launch's `versus` arrived while the pass held the game: since then an armed launch makes the
+pass step aside). About 7.5 s a fighter of three costumes; 44-102 ms to read, crop, shrink and write one picture.

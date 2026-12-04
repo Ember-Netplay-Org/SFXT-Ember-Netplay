@@ -103,6 +103,14 @@ public:
 	static constexpr EnterCalls kVersusCalls{{{8, -1, -1}, {3, 14, 2}}};
 	static constexpr EnterCalls kCustomizeCalls{{{8, -1, -1}, {3, 14, 10}}};
 	static constexpr int kEnterTimeoutFrames = 600;
+	// Each entry: the screen while the main menu is still up, its calls, and its name.
+	struct Entry {
+		Screen entering;
+		const EnterCalls* calls;
+		const char* name;
+	};
+	static const Entry& EntryOf(MenuEntry entry);
+	static bool Entering(Screen screen) { return screen == Screen::EnteringVersus || screen == Screen::EnteringCustomize; }
 
 	Screen Now() const { return screen_; }
 	// An Ember battle is loading, running or leaving (Start is masked, a pause item is a Leave).

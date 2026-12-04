@@ -9,7 +9,8 @@
 #include <utility>
 
 #include "GameLog.hxx"
-#include "VersusLaunch.hxx" // kPaletteClusters
+#include "MemoryReader.hxx"
+#include "PaletteIds.hxx"
 
 namespace sfxt::game {
 
@@ -22,14 +23,13 @@ constexpr std::size_t kContextWork = 0x00, kContextCode = 0x08;
 // The working colours: a std::map<int, Entry*> by `costume * 3 + slot` (its head at +0x18), the shown index, and one
 // flag per colour cluster that makes the render pulse it.
 constexpr std::size_t kWorkMapHead = 0x18, kWorkIndex = 0x24, kWorkClusterFlags = 0x28;
-constexpr std::size_t kNodeLeft = 0x0, kNodeParent = 0x4, kNodeRight = 0x8, kNodeKey = 0x0C, kNodeEntry = 0x10, kNodeIsNil = 0x19;
+// Its nodes (MemoryReader.hxx msvc): the int key at msvc::kNodeValue, the entry's pointer after it, the "is nil" byte.
+constexpr std::size_t kNodeKey = msvc::kNodeValue, kNodeEntry = 0x10, kNodeIsNil = 0x19;
 // An entry: the ten ids the player decided (what the commit saves) and the ten the render draws every frame.
 constexpr std::size_t kEntryDecided = 0x24, kEntryPreview = 0x4C;
 constexpr std::size_t kBlockBytes = kPaletteClusters * sizeof(std::int32_t);
 // The button guide's vtbl[13]: thiscall(guide, page), -1 hides every page (as the editor's purchase dialog does).
 constexpr int kGuideShowSlot = 13, kGuideHidden = -1;
-// A std::string's text in place below 16 characters, its size at +0x10 and capacity at +0x14.
-constexpr std::size_t kStringSize = 0x10, kStringCapacity = 0x14, kStringSso = 16;
 constexpr int kMaxDepth = 32;
 constexpr int kNoCostume = -1;
 
@@ -59,13 +59,6 @@ template <class T> T& At(void* object, std::size_t offset) {
 	return *reinterpret_cast<T*>(static_cast<std::uint8_t*>(object) + offset);
 }
 
-std::string ShortString(void* string) {
-	const std::uint32_t size = At<std::uint32_t>(string, kStringSize), capacity = At<std::uint32_t>(string, kStringCapacity);
-	if (size >= kStringSso || capacity < size) return {};
-	const char* text = capacity >= kStringSso ? At<const char*>(string, 0) : static_cast<const char*>(string);
-	return std::string(text, size);
-}
-
 // Every entry of the working colours, in key order (bounded: a tree of nine entries).
 template <class F> void EachEntry(void* work, F&& f) {
 	void* head = At<void*>(work, kWorkMapHead);
@@ -74,12 +67,12 @@ template <class F> void EachEntry(void* work, F&& f) {
 		F& f;
 		void Node(void* node, int depth) {
 			if (!node || depth > kMaxDepth || At<std::uint8_t>(node, kNodeIsNil)) return;
-			Node(At<void*>(node, kNodeLeft), depth + 1);
+			Node(At<void*>(node, msvc::kNodeLeft), depth + 1);
 			f(At<int>(node, kNodeKey), At<std::uint8_t*>(node, kNodeEntry));
-			Node(At<void*>(node, kNodeRight), depth + 1);
+			Node(At<void*>(node, msvc::kNodeRight), depth + 1);
 		}
 	} walk{f};
-	walk.Node(At<void*>(head, kNodeParent), 0);
+	walk.Node(At<void*>(head, msvc::kNodeParent), 0);
 }
 
 // The pictures' presentation: no cluster pulses, no button guide, the shown slot in the costume's own colours.
@@ -129,7 +122,7 @@ int __fastcall EditorFrameDetour(void* manager, void*, int arg) {
 	if (work && picture) Quiet(manager, work, hideGuide);
 	std::lock_guard<std::mutex> hold(e.lock);
 	++e.view.frames;
-	e.view.fighter = context ? ShortString(static_cast<std::uint8_t*>(context) + kContextCode) : std::string();
+	e.view.fighter = context ? msvc::ReadShortString(ProcessMemory(), reinterpret_cast<std::uintptr_t>(context) + kContextCode).value_or("") : std::string();
 	e.view.costume = At<int>(manager, kManagerCostume);
 	e.view.slot = At<int>(manager, kManagerSlot);
 	return result;
@@ -140,10 +133,10 @@ void __stdcall HandOverFighter(std::uint8_t* out) {
 	EditorState& e = s_editor;
 	std::lock_guard<std::mutex> hold(e.lock);
 	if (!e.fighter[0]) return;
-	const std::uint32_t capacity = At<std::uint32_t>(out, kStringCapacity);
-	char* text = capacity >= kStringSso ? At<char*>(out, 0) : reinterpret_cast<char*>(out);
+	const std::uint32_t capacity = At<std::uint32_t>(out, msvc::kStringCapacity);
+	char* text = capacity >= msvc::kStringSso ? At<char*>(out, 0) : reinterpret_cast<char*>(out);
 	std::memcpy(text, e.fighter.data(), 4); // three letters and the end
-	At<std::uint32_t>(out, kStringSize) = 3;
+	At<std::uint32_t>(out, msvc::kStringSize) = 3;
 	++e.handedOver;
 	GameLog("costumes: the select hands the editor %s", e.fighter.data());
 }

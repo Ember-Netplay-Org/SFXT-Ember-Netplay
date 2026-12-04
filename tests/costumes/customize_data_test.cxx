@@ -14,10 +14,11 @@
 
 using namespace sfxt::game;
 using namespace sfxt::game::customize;
+using namespace sfxt::game::msvc;
 
 namespace {
 
-class FakeMemory final : public GameMemory {
+class FakeMemory final : public MemoryReader {
 public:
 	std::uint8_t* Make(std::uintptr_t address, std::size_t size) {
 		regions_[address].assign(size, 0);
@@ -63,7 +64,7 @@ void Node(FakeMemory& memory, std::uintptr_t address, const char* key, std::uint
 	}
 	Put32(node + kNodeKey + kStringSize, static_cast<std::uint32_t>(length));
 	for (int i = 0; i < kSaveCostumes * kSaveSlots * static_cast<int>(kPaletteClusters); ++i)
-		Put32(node + kNodeValue + 4 * static_cast<std::size_t>(i), static_cast<std::uint32_t>((seed + i) % (kMaxPaletteId + 1)));
+		Put32(node + kNodeRecord + 4 * static_cast<std::size_t>(i), static_cast<std::uint32_t>((seed + i) % (kMaxPaletteId + 1)));
 }
 
 // CNL < KEN < RYU: KEN at the root.
@@ -121,10 +122,10 @@ void AnIdBeyondTheSavesBoundIsRefused() {
 	FakeMemory memory = Save();
 	std::uint8_t* ryu = memory.Make(0x23000, kNodeBytes);
 	Node(memory, 0x23000, "RYU", kHead, kHead, 3);
-	Put32(ryu + kNodeValue + 4 * 17, kMaxPaletteId + 1);
+	Put32(ryu + kNodeRecord + 4 * 17, kMaxPaletteId + 1);
 	const SaveRead read = ReadFighterPalettes(memory, kData, "RYU");
 	CHECK(!read.palettes && read.error == SaveReadError::BadValue);
-	Put32(ryu + kNodeValue + 4 * 17, 0xFFFFFFFFu); // -1
+	Put32(ryu + kNodeRecord + 4 * 17, 0xFFFFFFFFu); // -1
 	CHECK(ReadFighterPalettes(memory, kData, "RYU").error == SaveReadError::BadValue);
 }
 

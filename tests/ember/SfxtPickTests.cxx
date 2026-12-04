@@ -337,38 +337,39 @@ TEST_CASE("a colour choice is the game's: own, second, three custom slots")
 	CHECK_FALSE(looks::CustomSlotOf(0));
 	CHECK_FALSE(looks::CustomSlotOf(1));
 	CHECK_FALSE(looks::CustomSlotOf(5));
-	CHECK(std::string(looks::CostumeName(0)) == "Original");
-	CHECK(std::string(looks::CostumeName(1)) == "Swap");
-	CHECK(std::string(looks::CostumeName(2)) == "Alternate");
+	CHECK(std::string(roster::CostumeName(0)) == "Original");
+	CHECK(std::string(roster::CostumeName(1)) == "Swap");
+	CHECK(std::string(roster::CostumeName(2)) == "Alternate");
+	CHECK(std::string(roster::CostumeName(3)) == "?");
+	CHECK(looks::ColourName(0) == "Own colours");
+	CHECK(looks::ColourName(1) == "Second colours");
+	CHECK(looks::ColourName(4) == "Custom 3");
 }
 
 TEST_CASE("a team's palettes travel as twenty payload bytes beside the pick, point first")
 {
-	SfxtTeam team = Team(4, 9);
-	team.point.colour = looks::CustomColour(0);
-	team.point.palette = {0, 1, 2, 3, 4, 5, 6, 7, 62, 63};
-	team.partner.colour = looks::CustomColour(2);
-	team.partner.palette = {9, 9, 9, 9, 9, 9, 9, 9, 9, 9};
-	REQUIRE(ValidTeam(team));
-	const sf4e::selection::SeatPayload payload = ToPayload(team);
+	SeatTeam seat{Team(4, 9), {}};
+	seat.team.point.colour = looks::CustomColour(0);
+	seat.team.partner.colour = looks::CustomColour(2);
+	seat.palettes[0] = {0, 1, 2, 3, 4, 5, 6, 7, 62, 63};
+	seat.palettes[1] = {9, 9, 9, 9, 9, 9, 9, 9, 9, 9};
+	const sf4e::selection::SeatPayload payload = ToPayload(seat);
 	REQUIRE(payload.size() == kPayloadBytes);
 	CHECK(payload[0] == 0);
 	CHECK(payload[9] == 63);
 	CHECK(payload[10] == 9);
-	const Pick pick = ToPick(team);
+	const Pick pick = ToPick(seat.team);
 	CHECK(ValidSeat(pick, payload));
-	CHECK(FromSeat(pick, payload) == team);
-	// The pick alone has no palettes.
-	CHECK(FromPick(pick).point.palette == looks::Palette{});
+	CHECK(FromSeat(pick, payload) == seat);
 }
 
 TEST_CASE("a seat is refused when its payload is not the team's palettes")
 {
-	SfxtTeam team = Team(4, 9);
-	team.point.colour = looks::CustomColour(1);
-	team.point.palette = {4, 4, 4, 4, 4, 4, 4, 4, 4, 4};
-	const Pick pick = ToPick(team);
-	CHECK(ValidSeat(pick, ToPayload(team)));
+	SeatTeam seat{Team(4, 9), {}};
+	seat.team.point.colour = looks::CustomColour(1);
+	seat.palettes[0] = {4, 4, 4, 4, 4, 4, 4, 4, 4, 4};
+	const Pick pick = ToPick(seat.team);
+	CHECK(ValidSeat(pick, ToPayload(seat)));
 	CHECK_FALSE(ValidSeat(pick, sf4e::selection::SeatPayload{}));
 	std::array<std::uint8_t, kPayloadBytes> bytes{};
 	sf4e::selection::SeatPayload short19;
@@ -388,19 +389,8 @@ TEST_CASE("a seat is refused when its payload is not the team's palettes")
 	sf4e::selection::SeatPayload zero;
 	zero.Assign(bytes.data(), bytes.size());
 	CHECK(ValidSeat(pick, zero));
-}
-
-TEST_CASE("fitting drops a palette that does not fit its colour")
-{
-	SfxtTeam team = Team(4, 9);
-	team.point.colour = looks::CustomColour(0);
-	team.point.palette = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
-	CHECK(Fitted(team) == team);
-	SfxtTeam own = team;
-	own.point.colour = static_cast<int>(looks::Colour::Own);
-	CHECK(Fitted(own).point.palette == looks::Palette{});
-	SfxtTeam wild = team;
-	wild.point.palette[0] = 200;
-	CHECK(Fitted(wild).point.palette == looks::Palette{});
-	CHECK(Fitted(wild).point.colour == looks::CustomColour(0));
+	// A pick the codec refuses is refused with any payload.
+	Pick twin = pick;
+	twin.ultra = twin.fighter;
+	CHECK_FALSE(ValidSeat(twin, zero));
 }

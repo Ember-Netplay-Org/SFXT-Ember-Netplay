@@ -3,6 +3,7 @@
 #include "ember/SfxtGame.hxx"
 
 #include "ember/SfxtCostumes.hxx"
+#include "ember/SfxtSaveColours.hxx"
 #include "ember/SfxtOverlay.hxx"
 #include "ember/RoomBattle.hxx"
 #include "ember/SfxtPads.hxx"

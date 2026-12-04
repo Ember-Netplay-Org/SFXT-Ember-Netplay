@@ -112,12 +112,6 @@ ember::Lineup ShownTeam(const Pick& pick)
 	return {{{team.point.id, team.point.costume, team.point.colour}, {named ? team.partner.id : -1, team.partner.costume, team.partner.colour}}, 2};
 }
 
-// The seat's payload: the team's custom colours, ten palette ids for each fighter (SfxtPick.hxx).
-bool ValidSeatPayload(const Pick& pick, const sf4e::selection::SeatPayload& payload)
-{
-	return picks::ValidSeat(pick, payload);
-}
-
 ember::GameCatalog MakeCatalog()
 {
 	return {roster::FighterCount(), roster::kMaxCostumes, looks::kColourChoices,
@@ -126,7 +120,7 @@ ember::GameCatalog MakeCatalog()
 		{roster::FighterIdOf("RYU"), roster::FighterIdOf("KAZ"), roster::FighterIdOf("CNL"), roster::FighterIdOf("NIN")},
 		static_cast<int>(kRandomStage), &FighterLocked, &AvailablePick, &NormalizePick, &ResolveStage, &FighterName, &CostumeCount, RosterOrder().data(),
 		kRoundCounts, static_cast<int>(std::size(kRoundCounts)), kRoundTimes, static_cast<int>(std::size(kRoundTimes)),
-		false, false, false, &ShownTeam, static_cast<int>(picks::kPayloadBytes), &ValidSeatPayload};
+		false, false, false, &ShownTeam, static_cast<int>(picks::kPayloadBytes), &picks::ValidSeat};
 }
 
 } // namespace

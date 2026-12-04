@@ -15,6 +15,7 @@
 
 #include "BattleAddresses.hxx"
 #include "HookSet.hxx"
+#include "PaletteIds.hxx"
 
 #include <array>
 #include <cstddef>
@@ -30,16 +31,12 @@ namespace sfxt::game {
 // Ember's pick counts them (the game counts both from 1: EMBER_PICKS.md). `colour` is the game's colour file
 // (<CODE>_<costume>_<colour>.obj.emm) from 0: the material the fighter is drawn with. `palette` is the request's
 // customisation block (chara info +0x28): one palette id per colour cluster of the costume (skin, hair, cloth, ...), as
-// the game's own select copies a save slot's ten ids into it. Id 0 draws the cluster in colour file 1's colour, id 1 in
-// file 2's, an id N of 2 and above in the Customize palette's entry N - 2 (docs/design/EMBER_COSTUMES.md).
-constexpr std::size_t kPaletteClusters = 10;
-constexpr int kMaxPaletteId = 63; // the save's own bound (CharaCustomizeData vf6)
-using LaunchPalette = std::array<std::uint8_t, kPaletteClusters>;
+// the game's own select copies a save slot's ten ids into it (PaletteIds.hxx).
 struct LaunchFighter {
 	std::array<char, 4> code{}; // "RYU" and its end
 	int costume = 0;
 	int colour = 0;
-	LaunchPalette palette{};
+	Palette palette{};
 };
 struct LaunchTeam {
 	LaunchFighter point, partner;

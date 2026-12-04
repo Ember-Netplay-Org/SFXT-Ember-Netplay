@@ -3,6 +3,7 @@
 constexpr const char kFingerprint[] = "sfxt-picks/9afa2c715e02f61d";
 constexpr const char kSourceSha256[] = "9afa2c715e02f61d6292bf151e5e8033e0f051d4efcd5aabaf8489c739c0b7ae";
 constexpr int kDataColours = 5;
+constexpr const char* kCostumeNames[] = {"Original", "Swap", "Alternate"};
 
 constexpr Fighter kFighters[] = {
 	{"RYU", "Ryu", 3, false},
