@@ -13,6 +13,7 @@
 
 #include <windows.h>
 
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -50,6 +51,9 @@ struct Plan {
 	int rounds = 1, roundSeconds = 30;
 	sf4e::room::RoomType type = sf4e::room::RoomType::Classic;
 	std::optional<Leave> leave;
+	// SFXT_DEV_RECOLOUR=<point>,<partner>: after the first match, the pick's two colours (looks::Colour) become these, so
+	// the next Ready carries another seat payload (a rematch must launch with it, never go on with the last one's).
+	std::optional<std::array<int, 2>> recolour;
 };
 
 std::optional<Plan> ReadPlan() {
@@ -87,6 +91,11 @@ std::optional<Plan> ReadPlan() {
 	if (const char* leave = std::getenv("SFXT_DEV_LEAVE"); leave && *leave) {
 		const bool fromSeat = std::strncmp(leave, "seat:", 5) == 0;
 		plan.leave = Leave{fromSeat ? Leave::From::Seat : Leave::From::FirstMatch, std::atoi(fromSeat ? leave + 5 : leave)};
+	}
+	if (const char* recolour = std::getenv("SFXT_DEV_RECOLOUR"); recolour && *recolour) {
+		std::array<int, 2> colours{};
+		if (std::sscanf(recolour, "%d,%d", &colours[0], &colours[1]) == 2) plan.recolour = colours;
+		else sfxt::Log("dev room: SFXT_DEV_RECOLOUR=%s is not <point colour>,<partner colour>: no change", recolour);
 	}
 	return plan;
 }
@@ -280,6 +289,7 @@ private:
 			Enter(Stage::Done);
 			return;
 		}
+		if (played_ >= 1 && plan_.recolour) Recolour(*std::exchange(plan_.recolour, std::nullopt));
 		const auto& table = now.Room().tables[0];
 		if (!table.p1 || !table.p2 || now.session.readyPending) return;
 		if (Every(5)) {
@@ -289,6 +299,16 @@ private:
 			facade::SubmitRuntimeCommand(std::move(ready));
 		}
 		if (Late(180)) Stop("ready", now.readyFailure.empty() ? "no game started" : now.readyFailure);
+	}
+
+	// SFXT_DEV_RECOLOUR, once the first match is over: the pick the next Ready carries, in other colours.
+	static void Recolour(const std::array<int, 2>& colours) {
+		PlayerPick pick = CurrentPick();
+		pick.team.point.colour = colours[0];
+		pick.team.partner.colour = colours[1];
+		const PlayerPick& stored = SetPick(pick);
+		sfxt::Log("dev room: the pick's colours for the next match: point %d, partner %d (asked %d, %d; SFXT_DEV_RECOLOUR)",
+		          stored.team.point.colour, stored.team.partner.colour, colours[0], colours[1]);
 	}
 
 	Plan plan_;
