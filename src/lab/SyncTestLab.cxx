@@ -172,6 +172,7 @@ std::uint32_t SyncTestLab::BotSeed() const {
 void SyncTestLab::End(const char* why) {
 	if (!system_) return;
 	netplay::Logf(log_, "lab: battle %u ends (%s)", battles_, why);
+	if (effectTrace_) effectTrace_->Update(-1, false); // the game's own updates after a battle's end are no replay of a traced frame
 	if (const std::uint8_t* time = TimeState()) {
 		std::uint32_t floor = 0;
 		std::memcpy(&floor, time + kFloor, sizeof floor);

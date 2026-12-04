@@ -33,6 +33,7 @@ void PutHeapName(FakeObject<0x100>& machine, char* buffer, std::string_view name
 	machine.Set<std::uint32_t>(kRequest + 0x14, 31u);
 }
 std::string_view NameOf(const FakeObject<0x100>& machine) {
+	if (machine.Get<std::uint32_t>(kRequest + 0x14) > 15u) return machine.Get<const char*>(kRequest); // on the heap
 	return reinterpret_cast<const char*>(machine.bytes.data() + kRequest);
 }
 
@@ -157,18 +158,27 @@ void AHeapRequestWithTheSavedTextStands() {
 	CHECK_EQ(b->machine.Get<std::uint32_t>(kRequest + 0x14), 31u);
 }
 
-// A request whose text is on the heap (capacity past 15) and differs holds a pointer: it is never copied either way.
-void AHeapRequestIsLeftLive() {
+// E15: a request longer than 15 characters ("RoundDoubleKODemo") moves the live string to the heap for the rest of the
+// battle. A restore puts the saved text into that heap buffer (never the saved bytes, which may hold a pointer), and a
+// load across the next KO still switches back to Fight.
+void AfterADoubleKoTheHeapRequestTakesTheSavedText() {
 	auto b = std::make_unique<Battle>();
 	FlowState flow(b->engine);
-	CHECK(flow.Bind(b->View(), 1) == FlowBind::Bound);
-	flow.Save(0);
+	CHECK(flow.Bind(b->View(), 2) == FlowBind::Bound);
 	static char heapText[32];
-	PutHeapName(b->machine, heapText, "Elsewhere, far from Fight");
-	b->machine.Set<std::uint32_t>(kPending, 1);
-	CHECK(!flow.Restore(0));
+	PutHeapName(b->machine, heapText, "RoundDoubleKODemo");
+	PutHeapName(b->machine, heapText, "Fight"); // the next round's Fight, the string still on the heap
+	flow.Save(0);
+	b->Ko();                                    // the next KO: Finish, out of Fight
+	PutHeapName(b->machine, heapText, "RoundDoubleKODemo");
+	CHECK(!flow.InFight());
+	CHECK(flow.BeforeRestore(0) == FlowRestore::Restored);
+	CHECK(flow.InFight());
+	CHECK(flow.Restore(0));
+	CHECK(NameOf(b->machine) == "Fight");
+	CHECK_EQ(b->machine.Get<std::uint32_t>(kRequest + 0x10), 5u);
 	CHECK_EQ(b->machine.Get<std::uint32_t>(kRequest + 0x14), 31u);
-	CHECK_EQ(b->machine.Get<std::uint32_t>(kPending), 0u); // the pending word is plain and still comes back
+	CHECK(b->machine.Get<char*>(kRequest) == heapText); // the live string keeps its own buffer
 }
 
 void RoundRunningIsTheMatchDirectorsBit() {
@@ -191,7 +201,7 @@ int main() {
 	FramesOutsideFightAreRefused();
 	NoFightRequestSeenOrASwitchThatDoesNotTake();
 	AHeapRequestWithTheSavedTextStands();
-	AHeapRequestIsLeftLive();
+	AfterADoubleKoTheHeapRequestTakesTheSavedText();
 	RoundRunningIsTheMatchDirectorsBit();
 	return 0;
 }

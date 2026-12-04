@@ -73,6 +73,7 @@ int** __fastcall EffectTrace::SpawnShim(void* container, void*, int** out, int a
 		self.Line("spawn", reinterpret_cast<std::uintptr_t>(container), reinterpret_cast<std::uintptr_t>(out ? out[0] : nullptr),
 		          _ReturnAddress());
 		netplay::Logf(self.log_, "trace: %d %s   resource %d", self.frame_, self.live_ ? "play" : "replay", resource);
+		self.Callers(); // the spawn's issuer (a replay that never asks for a spawn shows as a missing path)
 	}
 	return result;
 }
