@@ -190,11 +190,29 @@ void CancelRequestsAreTheFrames() {
 	b.visuals[0].Set<std::uint32_t>(visual_words::kCancel, 1); // a cancelled move asks for object 0 after the frame
 	b.visuals[2].Set<std::uint32_t>(visual_words::kCancel, 0); // the task stopped object 2 and cleared its request
 	const VfxEffectLinksRestore r = links.Restore(10, {false, false});
-	CHECK_EQ(r.cancels, 2);
+	CHECK_EQ(r.visualWords, 2);
 	CHECK_EQ(b.visuals[0].Get<std::uint32_t>(visual_words::kCancel), 0u);
 	CHECK_EQ(b.visuals[2].Get<std::uint32_t>(visual_words::kCancel), 1u);
 	CHECK_EQ(b.visuals[1].Get<std::uint32_t>(visual_words::kCancel), 0u);
-	CHECK_EQ(links.Restore(10, {false, false}).cancels, 0);
+	CHECK_EQ(links.Restore(10, {false, false}).visualWords, 0);
+}
+
+// The events gate (+0xBC) and the time scale (+0x9C) the object's own update works out are the frame's too (E14): the
+// first play's update after a cancel cleared the gate, and a replay that kept it cleared fired none of the cancel's
+// follow-up effects.
+void EventsGateAndTimeScaleAreTheFrames() {
+	namespace visual_words = sfxt::game::vfx_visual;
+	Battle b;
+	b.visuals[1].Set<std::uint32_t>(visual_words::kEventsGate, 1);
+	b.visuals[1].Set<std::uint32_t>(visual_words::kTimeScale, 0x10000);
+	VfxEffectLinks links;
+	links.Save(10, b.System());
+	b.visuals[1].Set<std::uint32_t>(visual_words::kEventsGate, 0);    // the update after the cancel
+	b.visuals[1].Set<std::uint32_t>(visual_words::kTimeScale, 0x8000); // slowed
+	CHECK_EQ(links.Restore(10, {true, true}).visualWords, 1);           // one visual, both words
+	CHECK_EQ(b.visuals[1].Get<std::uint32_t>(visual_words::kEventsGate), 1u);
+	CHECK_EQ(b.visuals[1].Get<std::uint32_t>(visual_words::kTimeScale), 0x10000u);
+	CHECK_EQ(links.Restore(10, {true, true}).visualWords, 0);
 }
 
 int main() {
@@ -205,5 +223,6 @@ int main() {
 	UnchangedUnsavedAndGoneAreLeftAlone();
 	EachVisualComesBackWithItsEngine();
 	CancelRequestsAreTheFrames();
+	EventsGateAndTimeScaleAreTheFrames();
 	return 0;
 }
