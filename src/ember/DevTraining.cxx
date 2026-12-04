@@ -27,12 +27,14 @@ namespace commands = sf4e::commands;
 using Snapshot = facade::RuntimeSnapshot;
 using sf4e::netplay::RoomState;
 
-// SFXT_DEV_TRAINING=home[,<seconds>]: Home's Training row (the runtime's command, which opens Training select), then
+// SFXT_DEV_TRAINING=home[,<seconds>] or select: Home's Training row (the runtime's command, which opens Training select), then
 // Training select's Start three seconds later; with seconds, Ember leaves the battle (as the call does) that long after
 // it runs. Once per process, out of a room.
 void TickDevTraining() {
 	static const char* setting = std::getenv("SFXT_DEV_TRAINING");
-	static const bool home = setting && std::strncmp(setting, "home", 4) == 0;
+	// "select": Home's Training row alone (Training select stays open, for its pages to be looked at).
+	static const bool selectOnly = setting && std::strcmp(setting, "select") == 0;
+	static const bool home = setting && (std::strncmp(setting, "home", 4) == 0 || selectOnly);
 	static const int leaveSeconds = home && setting[4] == ',' ? std::atoi(setting + 5) : 0;
 	enum class Step { Ask, Start, Leave, Done };
 	static Step step = Step::Ask;
@@ -45,7 +47,7 @@ void TickDevTraining() {
 		if (!snapshot->atMainMenu || snapshot->session.room != RoomState::Idle) return;
 		facade::SubmitRuntimeCommand(commands::Training{snapshot->session.generation, sf4e::TrainingEntry::Home});
 		sfxt::Log("dev training: Home's Training row");
-		step = Step::Start;
+		step = selectOnly ? Step::Done : Step::Start;
 		at = now + 3000;
 		return;
 	case Step::Start:
