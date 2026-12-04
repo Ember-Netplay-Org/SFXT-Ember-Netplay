@@ -29,18 +29,15 @@ struct ShowCall {
 	std::uint32_t from, to;
 };
 
-// What the game's swap does to the cache, recorded; the announcer's calls recorded as the id played, -1 for a clear.
+// What the game's swap does to the cache, recorded.
 struct FakeEngine : HudEngine {
 	Cockpit* cockpit = nullptr;
 	std::vector<ShowCall> calls;
-	std::vector<int> announcer;
 	void Show(std::uint8_t*, int side, std::uint32_t from, std::uint32_t to) override {
 		calls.push_back({side, from, to});
 		cockpit->cache()[2 * side + 1] = from;
 		cockpit->cache()[2 * side] = to;
 	}
-	void Announce(void*, int id) override { announcer.push_back(id); }
-	void ClearAnnouncer(void*) override { announcer.push_back(-1); }
 };
 
 struct Rig {
@@ -58,88 +55,7 @@ struct Rig {
 			cockpit.cache()[2 * side] = index;
 		}
 	}
-	// The round flow's request, through the hook: what the movie was asked to play.
-	int announcerActor = 0;
-	std::vector<int> movie;
-	void Announce(int id) {
-		if (hud.OnAnnounce(&announcerActor, id) == HudChange::RunGame) movie.push_back(id);
-	}
 };
-
-constexpr int kRoundCall = 0, kKnockOut = 2, kTimeOver = 3;
-
-void AReplayAcrossTheKnockOutLeavesTheBannerPlaying() {
-	Rig r;
-	r.Announce(kRoundCall);       // the round's start, before any rollback can reach
-	r.hud.Save(0);                // the frame before the K.O.
-	r.Announce(kKnockOut);        // live: the banner starts
-	r.hud.Save(1);
-	r.hud.Restore(0);             // a rollback behind the K.O.: its replay asks again
-	r.hud.SetReplaying(true);
-	r.Announce(kKnockOut);
-	r.hud.SetReplaying(false);
-	r.hud.AfterFrame();
-	CHECK((r.movie == std::vector<int>{kRoundCall, kKnockOut})); // the banner was never started over
-	CHECK(r.engine.announcer.empty());
-	CHECK_EQ(r.hud.Announcer().played, 2u);
-	CHECK_EQ(r.hud.Announcer().absorbed, 1u);
-	r.hud.Restore(1);             // a rollback after it: nothing asks, nothing to do
-	r.hud.AfterFrame();
-	CHECK(r.engine.announcer.empty());
-}
-
-void AKnockOutTheRollbackTookBackClearsTheBanner() {
-	Rig r;
-	r.Announce(kRoundCall);
-	r.hud.Save(0);
-	r.Announce(kKnockOut);        // a K.O. on a predicted input
-	r.hud.Restore(0);
-	r.hud.SetReplaying(true);     // the real input: no K.O.
-	r.hud.SetReplaying(false);
-	r.hud.AfterFrame();
-	CHECK((r.engine.announcer == std::vector<int>{-1}));
-	CHECK_EQ(r.hud.Announcer().cleared, 1u);
-	r.hud.AfterFrame();
-	CHECK_EQ(r.engine.announcer.size(), std::size_t(1));
-}
-
-void AnAnnouncementFirstMetInAReplayPlaysOnceAfterIt() {
-	Rig r;
-	r.Announce(kRoundCall);
-	r.hud.Save(0);
-	r.hud.Restore(0);
-	r.hud.SetReplaying(true);
-	r.Announce(kKnockOut);        // the K.O. the live frames' prediction missed
-	r.hud.SetReplaying(false);
-	CHECK(r.engine.announcer.empty()); // nothing inside the replay
-	r.hud.AfterFrame();
-	CHECK((r.engine.announcer == std::vector<int>{kKnockOut}));
-	r.hud.Save(1);
-	r.Announce(kTimeOver);        // live again
-	r.hud.Restore(1);
-	r.hud.SetReplaying(true);
-	r.Announce(kKnockOut);        // the same count, another announcement in its place
-	r.hud.SetReplaying(false);
-	r.hud.AfterFrame();
-	CHECK((r.engine.announcer == std::vector<int>{kKnockOut, kKnockOut}));
-	CHECK_EQ(r.hud.Announcer().late, 2u);
-}
-
-void OnlyTheFollowedAnnouncerInANetplayBattleIsAbsorbed() {
-	FakeEngine engine;
-	HudResync hud(engine);
-	int mine = 0, other = 0;
-	hud.SetReplaying(true);
-	CHECK(hud.OnAnnounce(&mine, kKnockOut) == HudChange::RunGame); // no netplay battle
-	hud.BeginBattle();
-	CHECK(hud.OnAnnounce(&mine, kRoundCall) == HudChange::Absorb);
-	CHECK(hud.OnAnnounce(&other, kKnockOut) == HudChange::RunGame);
-	hud.Save(0);
-	hud.EndBattle();
-	hud.Restore(0);
-	hud.AfterFrame();             // the battle's announcer is gone with it
-	CHECK(engine.announcer.empty());
-}
 
 void ATagThatIsRolledBackRestoresTheShownSide() {
 	Rig r;
@@ -252,9 +168,6 @@ void PutStubs(FakeImage& image) {
 	image.Put(0x3100, {0x55, 0x8B, 0xEC, 0x8B, 0x45, 0x0C, 0x8B, 0x4D, 0x08, 0x89, 0x01, 0x5D, 0xC2, 0x08, 0x00});
 	image.Put(0x3200, {0x55, 0x8B, 0xEC, 0x8B, 0x45, 0x08, 0x89, 0x01, 0x5D, 0xC2, 0x04, 0x00});
 	image.Put(0x3300, {0x55, 0x8B, 0xEC, 0x8B, 0x45, 0x08, 0x89, 0x01, 0x5D, 0xC2, 0x04, 0x00});
-	// The announcer's request (thiscall, ecx = actor, id) stores the id in actor[0]; its clear stores -1 there.
-	image.Put(0x3400, {0x55, 0x8B, 0xEC, 0x8B, 0x45, 0x08, 0x89, 0x01, 0x5D, 0xC2, 0x04, 0x00});
-	image.Put(0x3500, {0xC7, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xC3});
 }
 
 const short kChangePrologue[] = {0x55, 0x8B, 0xEC, 0x89, 0x0A};
@@ -266,52 +179,7 @@ BattleAddresses TestTable() {
 	a.hud.cancelSwaps = Code{kPreferredBase + 0x3100, kCancelPrologue};
 	a.hud.cancelEvents = Code{kPreferredBase + 0x3200, kCancelPrologue};
 	a.hud.refresh = Code{kPreferredBase + 0x3300, kCancelPrologue};
-	a.hud.announce = Code{kPreferredBase + 0x3400, kCancelPrologue};
-	a.hud.clearAnnouncer = Code{kPreferredBase + 0x3500, kCancelPrologue};
 	return a;
-}
-
-void CallAnnounce(FakeImage& image, std::int32_t* actor, int id) {
-	reinterpret_cast<void(__thiscall*)(std::int32_t*, int)>(image.At(0x3400))(actor, id);
-}
-
-void TheAnnouncerHookAbsorbsAReplayAndTheGameHudPlaysAndClears() {
-	FakeImage image(0);
-	PutStubs(image);
-	std::int32_t actor = 0;
-	HudResync hud;
-	HookSet hooks;
-	hud.InstallInto(hooks, TestTable(), image.At(0));
-	CHECK(hooks.Commit());
-	hud.SetReplaying(true);
-	CallAnnounce(image, &actor, 5);                // no netplay battle: the game's own
-	CHECK_EQ(actor, 5);
-	hud.BeginBattle();
-	hud.SetReplaying(false);
-	CallAnnounce(image, &actor, 0);                // live: played
-	CHECK_EQ(actor, 0);
-	hud.Save(0);
-	CallAnnounce(image, &actor, 2);
-	CHECK_EQ(actor, 2);
-	hud.Restore(0);
-	hud.SetReplaying(true);
-	actor = 7;
-	CallAnnounce(image, &actor, 2);                // the replay's request never reaches the movie
-	CHECK_EQ(actor, 7);
-	hud.SetReplaying(false);
-	hud.AfterFrame();
-	CHECK_EQ(actor, 7);                            // the same request as shown: the banner goes on
-	hud.Restore(0);
-	hud.AfterFrame();                              // taken back: the game's clear
-	CHECK_EQ(actor, -1);
-	hud.Save(1);
-	hud.Restore(1);
-	hud.SetReplaying(true);
-	CallAnnounce(image, &actor, 3);
-	hud.SetReplaying(false);
-	hud.AfterFrame();                              // first met in a replay: the game's request through the trampoline
-	CHECK_EQ(actor, 3);
-	hud.EndBattle();
 }
 
 // The cockpit as the game lays it out: its critical section 0x44 before the data, the bars' object at +0x100.
@@ -403,12 +271,7 @@ int main() {
 	NoChangeMeansNoEngineCall();
 	AReplayNeverTouchesTheShownState();
 	OnlyTheFollowedCockpitInANetplayBattleIsAbsorbed();
-	AReplayAcrossTheKnockOutLeavesTheBannerPlaying();
-	AKnockOutTheRollbackTookBackClearsTheBanner();
-	AnAnnouncementFirstMetInAReplayPlaysOnceAfterIt();
-	OnlyTheFollowedAnnouncerInANetplayBattleIsAbsorbed();
 	TheHooksFollowTheNetplayBattleAndTheGameCockpitSwapsTheBars();
-	TheAnnouncerHookAbsorbsAReplayAndTheGameHudPlaysAndClears();
 	AWrongBuildIsRefusedBeforeAnythingIsHooked();
 	std::puts("hud_resync_test: ok");
 	return 0;

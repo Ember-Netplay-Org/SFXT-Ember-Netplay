@@ -199,12 +199,6 @@ CODE(hud, change, 0xBB9440, 0xBB4820, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00
 CODE(hud, refresh, 0xBB7230, 0xBB2610, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 30 53 56 57 A1")
 CODE(hud, cancelSwaps, 0xBB9940, 0xBB4D20, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 81 EC 84 00 00 00 A1")
 CODE(hud, cancelEvents, 0xBB8110, 0xBB34F0, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 81 EC E0 00")
-// The announcer (Battle::HUD::Announce::Detail::Actor, HudResync): slot 11 RequestToPlay(id) (thiscall, the Flash call
-// "RequestToPlay" on _root), which the round flow's S 0xB4EB40 calls (K.O. on the Finish scene's entry), and slot 13 (no
-// arguments, "Reset" on _root), which BattleStart and RoundStart call. Community by the corpus's callgraph match, checked
-// by the signatures (2026-12-04).
-CODE(hud, announce, 0xBA8FA0, 0xBA4380, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 58 A1")
-CODE(hud, clearAnnouncer, 0xBA8C20, 0xBA4000, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 3C A1")
 
 // Patches: itemActorCtor is kBuilds. saveRequest is ADDRESSES.md rank.save (SaveDataControllerImplWin32::vf6; the design
 // names kBuilds, which has no such field). suspendStateUpdate is Projectile::Detail::SuspendState vf6 (ROLLBACK_STABILITY.md

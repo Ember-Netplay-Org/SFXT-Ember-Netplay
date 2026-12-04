@@ -16,8 +16,6 @@ void* s_changeTarget;
 void* s_cancelSwapsTarget;
 void* s_cancelEventsTarget;
 void* s_refresh;
-void* s_announceTarget;
-void* s_clearAnnouncer;
 
 constexpr std::ptrdiff_t kLockBehindCockpit = 0x44; // the cockpit data starts with its critical section
 constexpr std::ptrdiff_t kRefreshObject = 0x100;    // the bars' object, from the start of the cockpit data
@@ -26,11 +24,9 @@ using ChangeFn = void(__fastcall*)(std::uint32_t index, std::uint8_t* data, int 
 using CancelSwapsFn = void(__stdcall*)(std::uint8_t* data, int n);
 using CancelEventsFn = void(__fastcall*)(std::uint8_t* data, void* edx, int n);
 using RefreshFn = void(__thiscall*)(std::uint8_t* bars, int side);
-using AnnounceFn = void(__thiscall*)(void* announcer, int id);
-using ClearAnnouncerFn = void(__thiscall*)(void* announcer);
 
-// The game's life bars, over the trampoline of its change function, and its announcer, over the trampoline of its request.
-class GameHud final : public HudEngine {
+// The game's life bars, over the trampoline of its change function.
+class GameCockpit final : public HudEngine {
 public:
 	void Show(std::uint8_t* cockpit, int side, std::uint32_t from, std::uint32_t to) override {
 		auto* lock = reinterpret_cast<CRITICAL_SECTION*>(cockpit - kLockBehindCockpit);
@@ -40,20 +36,13 @@ public:
 		reinterpret_cast<RefreshFn>(s_refresh)(cockpit - kLockBehindCockpit + kRefreshObject, side);
 		LeaveCriticalSection(lock);
 	}
-	void Announce(void* announcer, int id) override { reinterpret_cast<AnnounceFn>(s_announceTarget)(announcer, id); }
-	void ClearAnnouncer(void* announcer) override { reinterpret_cast<ClearAnnouncerFn>(s_clearAnnouncer)(announcer); }
 };
 
-GameHud s_gameHud;
+GameCockpit s_gameCockpit;
 
 void __fastcall ChangeDetour(std::uint32_t index, std::uint8_t* data, int side) {
 	if (!s_owner || s_owner->OnChange(data, side, index) == HudChange::RunGame)
 		reinterpret_cast<ChangeFn>(s_changeTarget)(index, data, side);
-}
-
-void __fastcall AnnounceDetour(void* announcer, void*, int id) {
-	if (!s_owner || s_owner->OnAnnounce(announcer, id) == HudChange::RunGame)
-		reinterpret_cast<AnnounceFn>(s_announceTarget)(announcer, id);
 }
 
 // n = 0 inside a netplay battle: rollback restores the bars itself.
@@ -66,9 +55,9 @@ void __fastcall CancelEventsDetour(std::uint8_t* data, void* edx, int n) {
 
 } // namespace
 
-HudResync::HudResync() : HudResync(s_gameHud) {}
+HudResync::HudResync() : HudResync(s_gameCockpit) {}
 
-HudResync::HudResync(HudEngine& engine) : engine_(&engine), announcer_(engine) {}
+HudResync::HudResync(HudEngine& engine) : engine_(&engine) {}
 
 HudResync::~HudResync() {
 	if (s_owner == this) s_owner = nullptr;
@@ -80,26 +69,21 @@ void HudResync::InstallInto(HookSet& hooks, const BattleAddresses& a, const void
 	s_cancelSwapsTarget = Resolve(a.hud.cancelSwaps.va, image);
 	s_cancelEventsTarget = Resolve(a.hud.cancelEvents.va, image);
 	s_refresh = Resolve(a.hud.refresh.va, image);
-	s_announceTarget = Resolve(a.hud.announce.va, image);
-	s_clearAnnouncer = Resolve(a.hud.clearAnnouncer.va, image);
 	hooks.Attach(&s_changeTarget, reinterpret_cast<void*>(&ChangeDetour), "hud.change", a.hud.change.prologue);
 	hooks.Attach(&s_cancelSwapsTarget, reinterpret_cast<void*>(&CancelSwapsDetour), "hud.cancelSwaps", a.hud.cancelSwaps.prologue);
 	hooks.Attach(&s_cancelEventsTarget, reinterpret_cast<void*>(&CancelEventsDetour), "hud.cancelEvents", a.hud.cancelEvents.prologue);
-	hooks.Attach(&s_announceTarget, reinterpret_cast<void*>(&AnnounceDetour), "hud.announce", a.hud.announce.prologue);
 }
 
 void HudResync::BeginBattle() {
 	EndBattle();
 	active_ = true;
 	slots_.fill(Slot{});
-	announcer_.BeginBattle();
 }
 
 void HudResync::EndBattle() {
 	active_ = false;
 	cockpit_ = nullptr;
 	dirty_ = false;
-	announcer_.EndBattle();
 }
 
 void HudResync::Save(int slot) {
@@ -107,12 +91,10 @@ void HudResync::Save(int slot) {
 	Slot& s = slots_[slot];
 	s.saved = cockpit_ != nullptr;
 	if (s.saved) std::copy_n(CacheWords(), s.words.size(), s.words.begin());
-	announcer_.Save(slot);
 }
 
 void HudResync::Restore(int slot) {
 	assert(slot >= 0 && slot < kSlots);
-	announcer_.Restore(slot);
 	if (!cockpit_) return;
 	const Slot& s = slots_[slot];
 	const Cache& words = s.saved ? s.words : base_;
@@ -140,12 +122,7 @@ HudChange HudResync::OnChange(std::uint8_t* cockpit, int side, std::uint32_t ind
 	return HudChange::RunGame;
 }
 
-HudChange HudResync::OnAnnounce(void* announcer, int id) {
-	return active_ ? announcer_.OnRequest(announcer, id, replaying_) : HudChange::RunGame;
-}
-
 void HudResync::AfterFrame() {
-	announcer_.AfterFrame();
 	if (!cockpit_) return;
 	const std::uint32_t* cache = CacheWords();
 	if (!dirty_) { // the game's own swaps keep the bars and the cache together

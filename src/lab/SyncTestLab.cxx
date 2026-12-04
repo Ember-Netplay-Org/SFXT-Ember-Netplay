@@ -203,9 +203,6 @@ void SyncTestLab::Summary() {
 	}
 	netplay::Logf(log_, "%s", clock_.BattleLine().c_str());
 	netplay::Logf(log_, "%s", probe_->OwnersLine().c_str());
-	const game::AnnouncerFollower::Tally& a = game_->Hud().Announcer();
-	netplay::Logf(log_, "lab: announcer: played %u, replays absorbed %u, played late %u, cleared %u", a.played, a.absorbed, a.late,
-	              a.cleared);
 	coverage_.End(battles_, View(), winner_);
 }
 
