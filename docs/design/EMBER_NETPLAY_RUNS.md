@@ -794,12 +794,49 @@ the lab build; the frame meter takes `RunningExe`; DEV_SWITCHES lists Training's
 (Training's test links the log stub; its round trip parses its JSON). Build 103/103; addresses Steam 237/237 (80 absent by
 design), Community 316/316.
 
+### Day: the desktop's 5 s stall, the helper at the sidecar's start, pictures off the frame
+
+**The lab's 5 s stall on the desktop (07:03, lab build, data-3 and data-4) was a starved machine, not one of our parts.**
+The 9,466 ms frame was the runtime's start frame ("present 7,608", "overlay 1,855"): the costume pass had not begun (its
+"155 of 155 to take" is the next frame's). In that window everything ran 30-100x slower than normal (the art read 2,210 ms
+against 4-25 ms; picture decoding 1,602 ms against 47-120 ms), the game's own frames had stalled 5-18 s just before, the
+two copies' long-frame lines were identical to 0.1 ms and their hang samples (strlen inside a vsprintf) fell at the same
+instant, and all three lab copies' fingerprints finished at the same 12:03:42.3. The lab rig has no sf4-net.exe (error 2).
+What could still hold the game thread on a slow PC was moved off it anyway:
+- e0cadb2c: the present part is split, so a long frame or a hang names the costume pass ("costumes"), Ember's start
+  ("start") or the rest; the runtime's start logs its game-thread time.
+- bac2413f: the look folder's opening (stamp, emptying ~465 files for another game data, the sweep and the listing) is the
+  folder writer's first job, not the game thread's.
+- e0342750, bdaa772b: the picture store decoded on the game thread under a budget counted in units (8 a frame), which a
+  busy PC turned into 160-305 ms frames, ten in a row. A time budget alone would not do: one stage picture is four faces'
+  work, about 40-55 ms on that desktop (908.7 ms for 66 pictures). The store now has a decoder thread (`JobThread`, the
+  folder writer's queue made a class both use) that reads the game's art first and then decodes each picture asked for;
+  a frame makes the decoded pictures' textures within 4 ms (at least one).
+
+**f1-one-beside-lab (desktop, 07:58, bac2413f, one empty-cache copy beside the lab's two running copies):** the pass took
+all 155 looks in 540 s, none given up, no hang line; a look cost at most 27 ms of the game's frames (the cut-out's
+readbacks); the folder opened by the writer in 16 ms; the worst frames were the runtime's start (257 ms, "start 246.7": the
+library's `StartHelper` on a fresh settings folder, once per install, left as it is) and the picture decoding before
+e0342750 (overlay frames of 41-161 ms, "decoding 908.7 ms in all, 160.4 ms in the busiest frame").
+
+**The helper starts at the sidecar's start (69dd74a3, bdaa772b).** sf4-net.exe was started only once the main menu was
+up and the fingerprint read; under Proton on a busy laptop its start took up to 55 s with no word to the player. It is now
+asked for in DllMain once the hooks went in (`StartEmberHelper`), on a thread of its own, as SF4 Ember's launcher starts
+it beside the game; until the runtime runs the main menu shows the library's new `runtime.ember_starting` ("Ember is
+starting…", all 14 catalogs, library d4f81ac1a; SF4 and SFV never show it). h2 (laptop, 07:58, four copies booted at once,
+Wine `+process` trace): CreateProcess 70-94 ms, the thread began 61-81 ms after the sidecar's start, the main menu waited
+26-32 ms, the runtime's start took 4-16 ms; both pairs PASS (145/145, 151/151). Desktop f1: 953 ms, the menu waited 16 ms.
+At load ~4-7 the old 55 s case did not come back; it was only ever seen at load ~15.
+
 ### State and next steps, in order
 
-State: `ember/integration` at the commit that adds this text, last built (103 tests); both rigs staged with it (the build
-id's exe name changed, so old and new builds do not meet).
+State: `ember/integration` at the commit that adds this text; bac2413f with library d4f81ac1a was the last build (103
+tests), staged on both laptop rigs and the desktop int rig. e0342750 and bdaa772b (the decoder, the helper after the
+hooks) are not built yet: the laptop was held for SF4's tournament hotfix.
 
-1. The regression pair (y3-d0-review) and the wait-in-Training pair (w2-trwait) on the review merge.
+1. Build e0342750/bdaa772b; the desktop proof again beside two other copies (no overlay frame over ~20 ms from
+   pictures); the 4-copy boot at load ~15; F10/Go now and the pad checks (pause menu's Character Select, recording,
+   the dummy's reply) under the display lock.
 2. The final pass when the coordinator calls it: the reduced cross-machine pass (EMBER_DETERMINISM.md section 8), two-copy
    delay 0 and 2 on All floors, Windows v Proton once (with `sfxt-wvp.sh`'s new wait), the shell at three sizes.
 3. With the lab: tag and Cross Art counts; with the library (Kate): the optional `MatchGone` adapter call.
