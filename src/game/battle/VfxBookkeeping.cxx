@@ -62,13 +62,17 @@ VfxBookkeepingRestore VfxBookkeeping::Restore(std::uint32_t frame) {
 	for (std::size_t k = 0; k < f.count; ++k) {
 		const Container& saved = f.containers[k];
 		VfxContainerView view(reinterpret_cast<void*>(saved.address));
-		if (view.Capacity() != saved.capacity || !view.StackPlausible() || !RestoreFreeStack(view, saved)) {
-			++result.unknown;
+		if (view.Capacity() != saved.capacity || !view.StackPlausible()) {
+			++result.laidOut;
+			continue;
+		}
+		if (!RestoreFreeStack(view, saved)) {
+			++result.freeMissing;
 			continue;
 		}
 		view.SetHighWater(saved.highWater);
 		view.SetListToggle(saved.listToggle);
-		if (!RestoreGroups(view, saved)) ++result.unknown;
+		if (!RestoreGroups(view, saved)) ++result.groups;
 		++result.containers;
 	}
 	return result;

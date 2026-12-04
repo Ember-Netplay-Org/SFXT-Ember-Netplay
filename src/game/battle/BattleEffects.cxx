@@ -132,7 +132,7 @@ std::optional<EffectsOff> BattleEffects::BeginBattle(GameMemory memory) {
 		stageEffectCount_ = stageEffectsTaken_ = 0;
 	}
 	books_.Clear();
-	booksUnknown_ = 0;
+	booksTotal_ = {};
 	if (!build_) return EffectsOff::NotInstalled;
 	memory_ = memory;
 	if (pools_) {
@@ -153,7 +153,7 @@ EffectsReport BattleEffects::EndBattle() {
 	report.reclaimOverflows = reclaim_.Overflows();
 	report.killsRepeated = reclaim_.KillsRepeated();
 	report.stageEffects = stageEffectCount_;
-	report.booksUnknown = booksUnknown_;
+	report.books = booksTotal_;
 	reclaim_.Clear();
 	return report;
 }
@@ -181,7 +181,11 @@ RestoreResult BattleEffects::Restore(std::uint32_t frame) {
 		const std::lock_guard<std::mutex> held(lock_);
 		reclaim_.Restored(frame);
 	}
-	booksUnknown_ += static_cast<std::uint32_t>(books_.Restore(frame).unknown);
+	const VfxBookkeepingRestore books = books_.Restore(frame);
+	booksTotal_.containers += books.containers;
+	booksTotal_.laidOut += books.laidOut;
+	booksTotal_.freeMissing += books.freeMissing;
+	booksTotal_.groups += books.groups;
 	if (!pools_) return RestoreResult::Disabled;
 	const EvaLockGuard lock(memory_, build_->evaManager);
 	return pools_->Restore(frame);

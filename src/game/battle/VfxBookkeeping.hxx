@@ -36,9 +36,11 @@
 namespace sfxt::game {
 
 struct VfxBookkeepingRestore {
-	int containers = 0; // put back
-	int unknown = 0;    // a saved container gone or laid out otherwise, a saved free object no longer in its stack, or
-	                    // group records that do not fit or name an object not the container's: left as they were
+	int containers = 0;  // put back
+	int laidOut = 0;     // a saved container's capacity or stack no longer as saved: left as it was
+	int freeMissing = 0; // a saved free object no longer in its stack: the stack left as it was
+	int groups = 0;      // group records that do not fit or name an object not the container's: left as they were
+	int Unknown() const { return laidOut + freeMissing + groups; }
 };
 
 class VfxBookkeeping {

@@ -50,7 +50,7 @@ struct EffectsReport {
 	std::size_t held = 0;          // deaths the reclaim still holds
 	std::uint32_t reclaimOverflows = 0;
 	std::uint32_t killsRepeated = 0;  // reclaims a restore undid whose kill the replay made again (VfxReclaim)
-	std::uint32_t booksUnknown = 0;   // containers whose bookkeeping a restore could not put back (VfxBookkeeping)
+	VfxBookkeepingRestore books;      // the containers' bookkeeping the restores put back, and left as it was (VfxBookkeeping)
 	std::uint32_t stageEffects = 0; // stage effects made or freed inside frames: each forgot the pools' saved frames
 };
 
@@ -131,7 +131,7 @@ private:
 	std::optional<EffectState> pools_;
 	VfxReclaim reclaim_;
 	VfxBookkeeping books_;
-	std::uint32_t booksUnknown_ = 0;
+	VfxBookkeepingRestore booksTotal_;
 	// The simulated update in progress (UpdateScope): set on the game thread before the update hands any job to a worker,
 	// fixed while it runs, so the workers read it without the lock.
 	struct UpdateFrame {

@@ -119,7 +119,7 @@ void ARestorePutsTheFreeOrderBack() {
 	CHECK_EQ(b->View().FreeEntry(b->View().NextFree()).object, second); // the replay would take the other slot first
 	const VfxBookkeepingRestore r = books.Restore(10);
 	CHECK_EQ(r.containers, 1);
-	CHECK_EQ(r.unknown, 0);
+	CHECK_EQ(r.Unknown(), 0);
 	CHECK_EQ(b->View().NextFree(), 1);
 	CHECK_EQ(b->Spawn(), first);
 	CHECK_EQ(b->Spawn(), second);
@@ -152,7 +152,7 @@ void TheListToggleAndHighWaterComeBack() {
 	books.Save(30, b->System());
 	b->View().SetListToggle(0);
 	b->View().SetHighWater(5);
-	CHECK_EQ(books.Restore(30).unknown, 0);
+	CHECK_EQ(books.Restore(30).Unknown(), 0);
 	CHECK_EQ(b->View().ListToggle(), 1);
 	CHECK_EQ(b->View().HighWater(), 3);
 }
@@ -170,7 +170,7 @@ void TheGroupRecordsComeBackWithTheirCounts() {
 	b->Group(1, 0xC, Battle::Object(4)); // a new group in its place
 	CHECK(b->CountsRight());
 	const VfxBookkeepingRestore r = books.Restore(40);
-	CHECK_EQ(r.unknown, 0);
+	CHECK_EQ(r.Unknown(), 0);
 	VfxContainerView view = b->View();
 	CHECK_EQ(view.GroupCount(), 2);
 	CHECK_EQ(view.Group(0).key, 0xAu);
@@ -190,7 +190,7 @@ void AGroupNamingAStrangerIsLeftAlone() {
 	books.Save(50, b->System());
 	b->Group(0, 0xA, Battle::Object(1));
 	b->View().GroupAt(0)->ring[1] = VfxShared{0xDEAD000, 0}; // not one of the container's
-	CHECK_EQ(books.Restore(50).unknown, 1);
+	CHECK_EQ(books.Restore(50).groups, 1);
 	CHECK_EQ(b->View().GroupCount(), 1);
 }
 
