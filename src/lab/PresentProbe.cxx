@@ -131,6 +131,7 @@ public:
 		if (!active_ || !game_.Bound()) return;
 		const game::BattleSystem s = game_.View();
 		Read(s, game_.SavedKey(slot), frame, scratch_);
+		if (viewDump_) heldCamera_ = scratch_.parts[kCamera].memento;
 		held_ = frame;
 		heldClock_ = scratch_.clock;
 		if (frame > newestLive_) {
@@ -302,13 +303,16 @@ private:
 		return out;
 	}
 
-	// One record per present: the shown frame, the present, the bytes read, then the view director's object bytes.
+	// One record per present: the shown frame, the present, the byte counts of the director's memento (as the shown
+	// frame's save recorded it) and of its object, then those bytes.
 	void DumpView(unsigned long present, int shown) {
 		const game::BattleSystem s = game_.View();
 		const void* view = s.Find(s.Addresses().objects.viewDirector);
 		const std::uint32_t size = view ? static_cast<std::uint32_t>(Readable(view, kViewBytes)) : 0;
-		const std::uint32_t header[3] = {static_cast<std::uint32_t>(shown), static_cast<std::uint32_t>(present), size};
+		const std::uint32_t header[4] = {static_cast<std::uint32_t>(shown), static_cast<std::uint32_t>(present),
+		                                 static_cast<std::uint32_t>(heldCamera_.size()), size};
 		std::fwrite(header, sizeof header, 1, viewDump_);
+		std::fwrite(heldCamera_.data(), 1, heldCamera_.size(), viewDump_);
 		if (size) std::fwrite(view, 1, size, viewDump_);
 	}
 
@@ -337,6 +341,7 @@ private:
 	netplay::LogSink log_;
 	std::filesystem::path viewDumps_; // empty: no view dump
 	std::FILE* viewDump_ = nullptr;
+	std::vector<std::uint8_t> heldCamera_; // the view director's memento of the newest save (the frame held)
 	game::GameAddress evaManager_ = 0;
 	bool active_ = false;
 	std::array<Look, kRing> ring_{};
