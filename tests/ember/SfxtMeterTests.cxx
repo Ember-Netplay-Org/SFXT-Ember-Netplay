@@ -4,6 +4,7 @@
 // comes out or the move attacked, its recovery after.
 #include <doctest/doctest.h>
 
+#include "ember/SfxtHitboxes.hxx"
 #include "ember/SfxtMeterSample.hxx"
 
 #include <vector>
@@ -39,11 +40,12 @@ FighterFrame Playing(FighterState state, int action, float frame, std::vector<sf
 // A projectile actor of the pool (the address of a local stands in for one).
 const int kPooled = 0;
 
-// Both fighters; `projectileFrame` >= 0: the pooled projectile plays its script at that frame.
-sfxt::game::FighterFrames Both(FighterFrame p1, FighterFrame p2, float projectileFrame = -1) {
+// Both fighters; `projectileFrame` >= 0: the pooled projectile of the fighter with chara index `owner` (side * 2 +
+// member) plays its script at that frame.
+sfxt::game::FighterFrames Both(FighterFrame p1, FighterFrame p2, float projectileFrame = -1, std::uint32_t owner = 0) {
 	sfxt::game::FighterFrames frames;
 	frames.sides = {p1, p2};
-	if (projectileFrame >= 0) frames.projectiles.push_back({&kPooled, 0, projectileFrame});
+	if (projectileFrame >= 0) frames.projectiles.push_back({&kPooled, 0, projectileFrame, owner});
 	return frames;
 }
 
@@ -136,13 +138,61 @@ TEST_CASE("a fireball's script: startup until the projectile comes out, that fra
 		const float lingering = throwNumber == 0 ? -1.f : 40.f;
 		CHECK(feed.Feed(Both(Playing(FighterState::Skill, 70, 5, {}), stand, lingering))[0].hits == Phase::Before);
 		CHECK(feed.Feed(Both(Playing(FighterState::Skill, 70, 6, {}), stand, 0))[0].hits == Phase::Out);
-		CHECK(feed.ProjectileCameOut());
+		CHECK(feed.ProjectilesCameOut() == ProjectilesOut{true, false});
 		CHECK(feed.Feed(Both(Playing(FighterState::Skill, 70, 7, {}), stand, 1))[0].hits == Phase::Done);
-		CHECK(!feed.ProjectileCameOut());
+		CHECK(feed.ProjectilesCameOut() == ProjectilesOut{false, false});
 		feed.Feed(Both(stand, stand, 30));
 	}
 	// A script that could not be read: no phase, the library's Attack cell.
 	FighterFrame unread = In(FighterState::Skill);
 	CHECK(feed.Feed(Both(unread, stand))[0].hits == Phase::Untimed);
 	CHECK(training::ClassifyMeter(feed.Feed(Both(unread, stand))[0]) == training::MeterKind::Attack);
+}
+
+TEST_CASE("the hitbox viewer's frame: each box's corners on the fight's plane, its kind and whose it is")
+{
+	sfxt::game::FighterFrames frames;
+	CHECK(!HitboxesOf(frames).valid);
+	frames.boxes.push_back({10, 20, 5, 8, 2, true, 0, 1});
+	CHECK(!HitboxesOf(frames).valid); // no camera
+	frames.camera.valid = true;
+	frames.camera.view[0] = frames.camera.view[5] = frames.camera.view[10] = frames.camera.view[15] = 1;
+	frames.camera.view[8] = 3; // the z row: the plane's depth moves the translation
+	frames.boxes.push_back({0, 0, 1, 1, 2, true, sfxt::game::kNoAttackKind, 0});
+	frames.boxes.push_back({0, 0, 1, 1, 2, false, 0, 0});
+	const training::BoxView view = HitboxesOf(frames);
+	CHECK(view.valid);
+	CHECK(view.view[12] == 6.f);
+	REQUIRE(view.boxes.size() == 3);
+	const training::Box& hit = view.boxes[0];
+	CHECK(hit.kind == training::BoxKind::Hit);
+	CHECK(hit.side == 1);
+	CHECK(hit.x[0] == 10.f);
+	CHECK(hit.x[1] == 15.f);
+	CHECK(hit.y[0] == 20.f);
+	CHECK(hit.y[2] == 28.f);
+	CHECK(view.boxes[1].kind == training::BoxKind::Proximity);
+	CHECK(view.boxes[2].kind == training::BoxKind::Hurt);
+}
+
+TEST_CASE("a projectile is its owner's alone: the other fighter's boxless move stays in its startup")
+{
+	MeterFeed feed;
+	// Both throw fireballs (boxless scripts); P2's partner's chara index is 3, side 2.
+	const FighterFrame p1 = Playing(FighterState::Skill, 70, 5, {});
+	const FighterFrame p2 = Playing(FighterState::Skill, 71, 5, {});
+	feed.Feed(Both(p1, p2));
+	for (const std::uint32_t owner : {2u, 3u}) {
+		const MeterPair out = feed.Feed(Both(p1, p2, 0, owner));
+		CHECK(feed.ProjectilesCameOut() == ProjectilesOut{false, true});
+		CHECK(out[0].hits == Phase::Before);
+		CHECK(out[1].hits == Phase::Out);
+		feed.Feed(Both(Playing(FighterState::Stand, 0, 0, {}), Playing(FighterState::Stand, 0, 0, {}), 30, owner));
+		feed.Feed(Both(p1, p2, 30, owner));
+	}
+	// A projectile no fighter owns (never handed out: -1) is nobody's.
+	const MeterPair none = feed.Feed(Both(p1, p2, 0, ~0u));
+	CHECK(feed.ProjectilesCameOut() == ProjectilesOut{false, false});
+	CHECK(none[0].hits == Phase::Before);
+	CHECK(none[1].hits == Phase::Before);
 }

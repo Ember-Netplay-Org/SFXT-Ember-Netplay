@@ -22,6 +22,16 @@ bool ValidFighter(const LaunchFighter& f) {
 	return ThreeLetters(f.code) && f.costume >= 0 && f.colour >= 0 && ValidPalette(f.palette);
 }
 
+bool ValidTeams(const LaunchTeams& teams) {
+	for (const LaunchTeam& team : teams)
+		if (!ValidFighter(team.point) || !ValidFighter(team.partner)) return false;
+	return true;
+}
+
+bool ValidStage(const std::array<char, 4>& stage, const Floors& floors) {
+	return ThreeLetters(stage) && floors.StartingFloor() >= 0;
+}
+
 namespace fill {
 
 namespace {
@@ -127,6 +137,19 @@ void* RequestOf(void* mode) {
 std::uint8_t* SettingOf(void* mode) {
 	void* request = RequestOf(mode);
 	return request ? *reinterpret_cast<std::uint8_t**>(static_cast<std::uint8_t*>(request) + 4) : nullptr;
+}
+
+std::optional<ModeRequest> RequestMade(void* mode) {
+	const ModeRequest made{RequestOf(mode), SettingOf(mode)};
+	if (!made.request || !made.setting) return std::nullopt;
+	return made;
+}
+
+CharaInfos WriteCast(const ModeRequest& made, const LaunchTeams& teams, const std::array<char, 4>& stage, const Floors& floors) {
+	CharaInfos info{}; // the ctor leaves +0x5A.. and +0x68..: stack bytes differ per machine
+	WriteFighters(made.request, teams, info);
+	WriteStage(made.request, made.setting, stage, floors);
+	return info;
 }
 
 ForcedDevices::ForcedDevices(const DeviceSlots& slots) {

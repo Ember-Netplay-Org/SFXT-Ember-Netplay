@@ -5,8 +5,8 @@
 // its move's hitbox timeline (game::FighterReader's ActionFrame): before the script's first attack box startup, while
 // one is out active, between two of them and after the last recovery, whether it touches anything or not. A script with
 // no attack box of its own (a fireball's throw, a follow-up's landing) is its move's startup until the move has had an
-// attack out, and its recovery after; a projectile coming out is such a move's one active frame (its own boxes are the
-// projectile's, which travel). Pure.
+// attack out, and its recovery after; a projectile coming out is such a move's one active frame, for the fighter who owns
+// it alone (its own boxes are the projectile's, which travel). Pure.
 
 #include "game/FighterReader.hxx"
 
@@ -33,12 +33,15 @@ struct MeterMove {
 	bool attacked = false;
 };
 
+// Which side's projectile came out in an update.
+using ProjectilesOut = std::array<bool, 2>;
+
 class MeterFeed {
 public:
-	// One update's two fighters as the meter samples them, and whether a projectile came out in it (one not seen before,
-	// or one whose script started again).
+	// One update's two fighters as the meter samples them, and whose projectile came out in it (one not seen before, or
+	// one whose script started again): only its owner's move is active for it.
 	MeterPair Feed(const sfxt::game::FighterFrames& fighters);
-	bool ProjectileCameOut() const { return projectileOut_; }
+	const ProjectilesOut& ProjectilesCameOut() const { return projectilesOut_; }
 
 private:
 	sf4e::training::FighterSample Sample(const sfxt::game::FighterFrame& frame, MeterMove& move, bool projectileOut);
@@ -46,7 +49,7 @@ private:
 	std::array<MeterMove, 2> moves_{};
 	std::uintptr_t serials_ = 0;
 	std::vector<sfxt::game::ProjectileFrame> projectiles_; // as the update before left them
-	bool projectileOut_ = false;
+	ProjectilesOut projectilesOut_{};
 };
 
 // The library's sample of a fighter as the reader saw it, its attack phase not set.

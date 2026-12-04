@@ -13,7 +13,9 @@
 //   - its move's hitbox timeline (ActionFrame): the action engine its ActionComponent runs (component +0x580, the
 //     shared_ptr Action::Component vf85 hands out; the engine's state at +4), the script and frame it plays, and the
 //     script's attack-box commands with their frames (ReadActionScript). The one game call: the component getter, once
-//     per fighter per battle (BattleAddresses components.actionComponent).
+//     per fighter per battle (BattleAddresses components.actionComponent);
+//   - each projectile with a script and its owner's chara index (ProjectileFrame), so a projectile is its thrower's
+//     alone (the first meter credited one to both sides).
 // Game thread. Includes: the C++ library alone.
 
 #include "BattleAddresses.hxx"
@@ -101,12 +103,20 @@ struct CameraFrame {
 };
 
 // A projectile actor with a script: the battle keeps them pooled, and one keeps its script once it has gone, so a new
-// projectile is one whose script starts again (or one not seen before).
+// projectile is one whose script starts again (or one not seen before). Its owner is the chara index of the fighter whose
+// projectile pool it came from (`owner`, side * 2 + member as a fighter's own), read where the game keeps it: the
+// projectile's vf15 returns +0xB4 (S 0x57BED0, the fighter's vf15 returns its chara index +0x1C30), which the fighter's
+// projectile Manager writes as it hands a pooled projectile out (Manager vf17 S 0x887E80: +0xB4 = Manager vf11, its
+// +0x58, the index the Manager was made with; a projectile is made with -1 there, S 0xB552A0).
+constexpr std::size_t kProjectileOwner = 0xB4;
 struct ProjectileFrame {
 	const void* actor = nullptr;
 	int action = -1;
 	float frame = 0;
+	std::uint32_t owner = ~0u;
 };
+// The side (0, 1) of a chara index; none for an index that is no fighter's (a projectile never handed out: -1).
+std::optional<std::uint8_t> SideOfCharaIndex(std::uint32_t index);
 // Both points and the projectiles after an update, the boxes of every fighter on point and every projectile, and the
 // camera.
 struct FighterFrames {
@@ -116,6 +126,7 @@ struct FighterFrames {
 	CameraFrame camera;
 };
 
+// One battle's reader: the fighters' components it finds are that battle's (a new battle, a new reader).
 class FighterReader {
 public:
 	explicit FighterReader(const BattleAddresses& addresses, const void* image = MainImage());
@@ -123,8 +134,6 @@ public:
 	std::optional<FighterState> StateOf(const void* actor) const;
 	// Each side's fighter on point (side 1, side 2) in the battle System `system`.
 	FighterFrames Read(void* system);
-	// Another battle: the fighters' components found in the last one are not this one's.
-	void Forget() { actions_.clear(); }
 
 private:
 	const std::uint8_t* ActionComponentOf(const void* actor);

@@ -74,12 +74,23 @@ void GroupsThatDoNotFitAreRefused() {
 	CHECK(!ReadActionScript(nullptr, 0x100));
 }
 
+// A chara index is side * 2 + member; a projectile never handed out has -1 as its owner.
+void AProjectilesOwnerIsACharaIndex() {
+	CHECK(SideOfCharaIndex(0) == std::optional<std::uint8_t>(0));
+	CHECK(SideOfCharaIndex(1) == std::optional<std::uint8_t>(0));
+	CHECK(SideOfCharaIndex(2) == std::optional<std::uint8_t>(1));
+	CHECK(SideOfCharaIndex(3) == std::optional<std::uint8_t>(1));
+	CHECK(!SideOfCharaIndex(4));
+	CHECK(!SideOfCharaIndex(~0u));
+}
+
 } // namespace
 
 int main() {
 	TheAttackBoxesAreTheTimeline();
 	AScriptWithoutGroupsHasNoBoxes();
 	GroupsThatDoNotFitAreRefused();
+	AProjectilesOwnerIsACharaIndex();
 	std::puts("fighter_reader_test: ok");
 	return 0;
 }

@@ -9,8 +9,7 @@
 #include "ember/SfxtPads.hxx"
 #include "ember/SfxtSelectionScreen.hxx"
 #include "ember/SfxtTraining.hxx"
-#include "ember/SfxtTrainingHost.hxx"
-#include "ember/SfxtTrainingHud.hxx"
+#include "ember/SfxtTrainingLayer.hxx"
 #include "game/MenuFlow.hxx"
 #include "sfxt/Sfxt.hxx"
 
@@ -18,7 +17,6 @@
 #include "common/MenuInputCapture.hxx"
 #include "common/NativeMenuLock.hxx"
 #include "common/PadKind.hxx"
-#include "common/TrainingCallInput.hxx"
 #include "sf4e/sf4e__NetplayFacade.hxx"
 #include "sf4e/sf4e__ShellHost.hxx"
 #include "ui/ControllerNavigation.hxx"
@@ -26,12 +24,12 @@
 #include "ui/OverlayPresentation.hxx"
 #include "ui/PassiveHint.hxx"
 #include "ui/Theme.hxx"
-#include "ui/TrainingInRoom.hxx"
 #include "ui/Win32Input.hxx"
 
 #include <imgui.h>
 
 #include <memory>
+#include <optional>
 #include <string>
 
 namespace sfxte {
@@ -64,7 +62,7 @@ public:
 		view.canReady = view.canReady && snapshot.atMainMenu;
 		view.build = *ReadBuildId();
 		picker_.FillView(snapshot, view);
-		view.dummySummary = dummyPicker_.Summary();
+		view.dummySummary = dummyScreen_.Summary();
 	}
 	bool StepSelection(const sf4e::ui::SelectionStep& step, const RuntimeSnapshot& snapshot) override
 	{
@@ -74,19 +72,16 @@ public:
 	// against the dummy's, on the player's stage.
 	void StartTraining(const RuntimeSnapshot&) override { StartTrainingFromSelect(); }
 	void AddPick(sf4e::commands::Ready& ready) override { picker_.AddPick(ready); }
-	void DrawSelection(bool dummy, const RuntimeSnapshot& snapshot) override { (dummy ? dummyPicker_ : picker_).Draw(snapshot); }
+	void DrawSelection(bool dummy, const RuntimeSnapshot& snapshot) override { (dummy ? dummyScreen_ : playerScreen_).Draw(snapshot); }
 	// Every overlay frame: the runtime's Random roll into the pick (SfxtPicker::FollowRandom).
 	void FollowRandom(const RuntimeSnapshot& snapshot) { picker_.FollowRandom(snapshot); }
 
 private:
 	SfxtPicker picker_;
-	SfxtPicker dummyPicker_{Whose::Dummy};
+	PickScreen playerScreen_{Whose::Player};
+	PickScreen dummyScreen_{Whose::Dummy};
 };
 
-// Go now on Training's call: Enter taken where the key arrives (the window procedure), as SF4 and SFV Ember take it, and
-// the pad's View in the game's pad update. Game thread.
-sf4e::ui::GoNowKey s_goNowKey;
-input::GoNowPad s_goNowPad;
 
 // The shell and what it keeps between frames. Game thread.
 struct Shell {
@@ -130,15 +125,20 @@ void BeginFrame()
 		if (!presentation.Visible()) presentation.Open("the main menu");
 	}
 	shell.host.Summon(snapshot, presentation.Available(), [&](const char* why) { presentation.Open(why); });
-	// Training select: Home's Training row, or the game's pause menu's Character Select (SfxtTraining), once the main
-	// menu is back. Back to room from Training (F10): the room, not the page the shell was left on.
-	if (presentation.Available() && TakeTrainingSelectRequest()) {
-		presentation.Open("Training select");
-		shell.host.Shell().ShowTraining();
-	}
-	if (presentation.Available() && TakeTrainingRoomReturn()) {
-		presentation.Open("back to the room");
-		shell.host.Shell().ShowPlay();
+	// What Training asks of the shell (SfxtTraining), once the shell can open: Training select (Home's Training row, the
+	// game's pause menu's Character Select), or the room, not the page the shell was left on (F10's Back to room).
+	if (presentation.Available()) {
+		switch (TakeTrainingShellOpen()) {
+		case TrainingShellOpen::Select:
+			presentation.Open("Training select");
+			shell.host.Shell().ShowTraining();
+			break;
+		case TrainingShellOpen::Room:
+			presentation.Open("back to the room");
+			shell.host.Shell().ShowPlay();
+			break;
+		case TrainingShellOpen::None: break;
+		}
 	}
 	shell.openRequest = s_menuPads.Take();
 	// The game's LIVE Battle item opens Online play (TakeMainMenuItem); Start's request opens or closes the shell.
@@ -209,12 +209,11 @@ overlay::OverlayUi::Shown Draw()
 	}
 	const Snapshot& snapshot = *shell.frame->runtime;
 	auto& presentation = shell.presentation;
-	// Who F10 is for: Ember's menu where it is available, else in a room's Training the lab's way back to the room (its
-	// hotkeys: SfxtTrainingHost), else the game. In the game's editor (the shell away) it is Ember's way back: the editor
-	// is left as the game's Back leaves it.
-	const bool roomTraining = ReadTrainingView().available && snapshot.session.room == sf4e::netplay::RoomState::Joined;
+	// Who F10 is for: Ember's menu where it is available, else Training's layer (in a room's Training the lab's way back to
+	// the room), else the game. In the game's editor (the shell away) it is Ember's way back: the editor is left as the
+	// game's Back leaves it.
 	const sf4e::ui::F10Owner f10 = presentation.Available() ? sf4e::ui::F10Owner::Menu :
-		roomTraining ? sf4e::ui::F10Owner::RoomTraining : sf4e::ui::F10Owner::Game;
+		traininglayer::OwnsF10(snapshot) ? sf4e::ui::F10Owner::RoomTraining : sf4e::ui::F10Owner::Game;
 	if (ImGui::IsKeyPressed(ImGuiKey_F10, false)) {
 		if (costumes::PlayerInEditor()) costumes::LeaveEditor();
 		else if (f10 != sf4e::ui::F10Owner::RoomTraining) presentation.Toggle("F10");
@@ -236,7 +235,7 @@ overlay::OverlayUi::Shown Draw()
 		shell.host.Background(snapshot, shell.game, quickLines, seat);
 		DrawOpenHint(snapshot, presentation);
 	}
-	DrawTrainingHud(snapshot, presentation.Visible(), shell.host.Shell().UnreadChat(), overlay::GameWindowFocused());
+	const bool trainingHolds = traininglayer::Draw(snapshot, presentation.Visible(), shell.host.Shell().UnreadChat(), overlay::GameWindowFocused());
 	s_menuPads.Publish(presentation.Visible(), shell.openRequest);
 	if (presentation.Visible() != shell.wasShown) {
 		shell.wasShown = presentation.Visible();
@@ -244,7 +243,7 @@ overlay::OverlayUi::Shown Draw()
 			input::RoomStateName(snapshot.session.room), input::MatchStateName(snapshot.session.match));
 	}
 	// The lab's controls take the mouse and the keys as Ember's menu does.
-	return {presentation.Visible() || TrainingControlsOpen(), f10};
+	return {presentation.Visible() || trainingHolds, f10};
 }
 
 } // namespace
@@ -262,25 +261,16 @@ bool HoldsMenuPads()
 	const input::Device& device = snapshot->inputDevice;
 	const pads::Pad pad = device.type == input::PadXInput ? pads::Read(device.index) : pads::Pad{};
 	const bool chatHolds = fightchat::PadUpdate(*snapshot, fighting, s_menuPads.Holds(), pad.directions | pad.physical);
+	std::optional<unsigned> xinput;
 	if (device.type == input::PadXInput) {
-		const unsigned physical = pad.physical;
+		xinput = pad.physical;
 		static input::StartPress start;
 		const bool allowed = input::ControllerOpensMenu(snapshot->menuContext) && snapshot->inputCapture == input::Capture::Idle;
-		if (start.Update(allowed, physical) && (overlay::GameWindowFocused() || s_menuPads.StartOpens()))
+		if (start.Update(allowed, pad.physical) && (overlay::GameWindowFocused() || s_menuPads.StartOpens()))
 			s_menuPads.Request(sf4e::ui::MenuPads::Kind::Controls);
-		// Go now on Training's call: a fresh View while neither Ember's menu nor the game's pause menu has the pad (the
-		// library's GoNowGate takes it only while a call is offered). Taken, the pads are held until View is released, so
-		// the game never sees it (View resets the position in SFxT's Training).
-		const bool had = s_goNowPad.Holds();
-		s_goNowPad.Take((physical & input::xinput::View) != 0, input::TrainingGoNow(), snapshot->menuContext == input::MenuContext::OfflineTraining,
-			!s_menuPads.Holds() && !ReadTrainingView().paused);
-		if (s_goNowPad.Holds() && !had) sfxt::Log("shell: go now on the Training call (the pad's View)");
-		// Training's lab: its chord opens its controls (or starts a recording on standby); its Start is not the pause's.
-		if (!s_goNowPad.Holds() && snapshot->menuContext == input::MenuContext::OfflineTraining &&
-			TrainingTakesPad(physical, overlay::GameWindowFocused()))
-			return true;
 	}
-	return s_menuPads.Holds() || chatHolds || s_goNowPad.Holds() || TrainingControlsOpen() || NativeMenuLocked(*snapshot);
+	const bool trainingHolds = traininglayer::PadUpdate(*snapshot, xinput, s_menuPads.Holds(), overlay::GameWindowFocused());
+	return s_menuPads.Holds() || chatHolds || trainingHolds || NativeMenuLocked(*snapshot);
 }
 
 bool TakeMainMenuItem(int item)
@@ -293,15 +283,11 @@ bool TakeMainMenuItem(int item)
 namespace {
 
 // Every window message before Ember's menus see it (`free`: the window has the focus and nothing of Ember's holds its
-// keys): go now's Enter on Training's call unless the game's pause menu is up (the library's GoNowKey: a fresh press the
-// call takes is the call's, and so are its repeats and its character; its release goes on), then fight chat's keys. As
-// SF4 Ember's overlay decides them, in that order.
+// keys): Training's layer (go now's Enter on a call), then fight chat's keys. As SF4 Ember's overlay decides them, in that
+// order.
 bool TakesMessage(UINT message, WPARAM w, LPARAM l, bool free)
 {
-	if (EmberRuntimeRunning() && s_goNowKey.Take(message, w, l, input::TrainingGoNow(), free && !ReadTrainingView().paused)) {
-		if (message == WM_KEYDOWN && !(l & (1L << 30))) sfxt::Log("shell: go now on the Training call (Enter)");
-		return true;
-	}
+	if (EmberRuntimeRunning() && traininglayer::TakeMessage(message, w, l, free)) return true;
 	return fightchat::TakeMessage(message, w, l, free);
 }
 
@@ -309,7 +295,7 @@ bool TakesMessage(UINT message, WPARAM w, LPARAM l, bool free)
 void Released()
 {
 	fightchat::Release();
-	s_goNowKey.Reset();
+	traininglayer::Release();
 }
 
 // A key press at a main menu a room locks is kept from the game, as its pads are (a release still reaches it).

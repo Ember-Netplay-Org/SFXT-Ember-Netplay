@@ -78,10 +78,10 @@ std::vector<LookKey> AllLooks()
 std::vector<LookKey> Todo()
 {
 	std::vector<int> order;
-	const PlayerPick& pick = CurrentPick();
+	const PlayerPick& pick = CurrentPick(Whose::Player);
 	order.push_back(pick.team.point.id);
 	order.push_back(pick.team.partner.id);
-	for (const auto& [fighter, look] : RememberedLooks()) order.push_back(fighter);
+	for (const auto& [fighter, look] : RememberedLooks(Whose::Player)) order.push_back(fighter);
 	for (int fighter = 0; fighter < roster::FighterCount(); ++fighter) order.push_back(fighter);
 	std::vector<LookKey> todo;
 	std::set<int> seen;
