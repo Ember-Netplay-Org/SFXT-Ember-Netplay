@@ -30,6 +30,12 @@ constexpr std::size_t kEngineState = 4, kStateScript = 0x18, kStateAction = 0x2C
 // +0xD40 is the one the game takes as its position (S 0x8B83F0), +0xB80 the first; a projectile's position, +0xF0 (vf13,
 // vf14, S 0x4985D0). View::Director: the view and projection matrices.
 constexpr std::size_t kActionMirror = 0x418, kPointA = 0xD40, kPointB = 0xB80, kProjectilePoint = 0xF0;
+// A projectile's owner: the projectile's vf15 returns +0xB4 (S 0x57BED0, as the fighter's vf15 returns its chara index
+// +0x1C30), which the fighter's projectile Manager writes as it hands a pooled projectile out (Manager vf17 S 0x887E80:
+// +0xB4 = Manager vf11, its +0x58, the index the Manager was made with; a projectile is made with -1 there, S 0xB552A0).
+// Whether it is out: +0x124, which its vf22 returns (S 0x498600), set as it starts (vf24 S 0xB55070) and cleared as it
+// ends (S 0xB54F70: its DeadState's update S 0x8873C0, and the Manager taking it back, vf18 S 0x888500).
+constexpr std::size_t kProjectileOwner = 0xB4, kProjectileActive = 0x124;
 constexpr std::size_t kDirectorView = 0x70, kDirectorProjection = 0xB0;
 // What a script's commands may span: a whole bank's file is smaller.
 constexpr std::size_t kMostScriptBytes = 0x10000;
@@ -208,6 +214,7 @@ FighterFrames FighterReader::Read(void* system) {
 	const BattleSystem battle(system, *addresses_, image_);
 	battle.ForEachActor([&](void* actor) {
 		if (battle.Is(actor, addresses_->objects.projectileActor)) {
+			if (!At<std::uint32_t>(actor, kProjectileActive)) return; // in the pool: gone, its script still playing
 			const ActionFrame projectile = MoveOf(actor);
 			if (!projectile.valid || projectile.action < 0) return;
 			const std::uint32_t owner = At<std::uint32_t>(actor, kProjectileOwner);

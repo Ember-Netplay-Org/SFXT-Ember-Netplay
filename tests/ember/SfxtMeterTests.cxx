@@ -195,4 +195,10 @@ TEST_CASE("a projectile is its owner's alone: the other fighter's boxless move s
 	CHECK(feed.ProjectilesCameOut() == ProjectilesOut{false, false});
 	CHECK(none[0].hits == Phase::Before);
 	CHECK(none[1].hits == Phase::Before);
+	// A pooled projectile back in its pool is not read (the reader takes only active ones); handed out again, it comes out
+	// again, whatever frame its script had lingered at.
+	feed.Feed(Both(p1, p2));
+	CHECK(feed.ProjectilesCameOut() == ProjectilesOut{false, false});
+	CHECK(feed.Feed(Both(p1, p2, 45, 2))[1].hits == Phase::Out);
+	CHECK(feed.ProjectilesCameOut() == ProjectilesOut{false, true});
 }

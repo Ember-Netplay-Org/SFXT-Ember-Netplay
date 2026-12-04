@@ -84,19 +84,27 @@ void EachBattleIsAGenerationAndPausedBattlesDoNotStep() {
 	Follow f;
 	CHECK(!f.Now(0).running);
 	int a = 0, b = 0;
-	CHECK(f.PauseTask(&a, 10, 100, Follow::kNone).decided == Follow::kNone);
+	CHECK(f.PauseTask(&a, 10, 100, Follow::kNone, false).decided == Follow::kNone);
 	Follow::View v = f.Now(10);
 	CHECK(v.running && v.generation == 1 && !v.stepped && !v.leaving);
-	f.PauseTask(&a, 11, 101, Follow::kNone);
+	f.PauseTask(&a, 11, 101, Follow::kNone, false);
 	CHECK(f.Now(11).stepped);
-	f.PauseTask(&a, 12, 101, Follow::kNone); // the game's pause menu: the task ticks, the battle does not update
+	f.PauseTask(&a, 12, 101, Follow::kNone, false); // the intro holds it: the task ticks, the battle does not update
 	CHECK(f.Now(12).running && !f.Now(12).stepped);
-	CHECK(f.Now(12 + Follow::kStaleFrameEnds).running);
-	CHECK(!f.Now(13 + Follow::kStaleFrameEnds).running); // no tick for too long: gone
+	// The game's pause menu: SFxT's battle goes on updating under it, and it is no step.
+	CHECK(!f.Now(12).menuOpen);
+	f.PauseTask(&a, 13, 102, Follow::kNone, true);
+	CHECK(f.Now(13).running && !f.Now(13).stepped && f.Now(13).menuOpen);
+	f.PauseTask(&a, 14, 103, Follow::kNone, true);
+	CHECK(!f.Now(14).stepped);
+	f.PauseTask(&a, 15, 104, Follow::kNone, false);
+	CHECK(f.Now(15).stepped && !f.Now(15).menuOpen);
+	CHECK(f.Now(15 + Follow::kStaleFrameEnds).running);
+	CHECK(!f.Now(16 + Follow::kStaleFrameEnds).running); // no tick for too long: gone
 	// Another battle event is another generation; so is the same address after a gap.
-	f.PauseTask(&b, 30, 200, Follow::kNone);
+	f.PauseTask(&b, 30, 200, Follow::kNone, false);
 	CHECK(f.Now(30).generation == 2);
-	f.PauseTask(&b, 40, 210, Follow::kNone);
+	f.PauseTask(&b, 40, 210, Follow::kNone, false);
 	CHECK(f.Now(40).generation == 3);
 }
 
@@ -104,22 +112,22 @@ void EmbersLeaveIsWrittenAtTheNextTickOnce() {
 	Follow f;
 	int a = 0;
 	CHECK(!f.RequestLeave(0)); // no battle
-	f.PauseTask(&a, 1, 1, Follow::kNone);
+	f.PauseTask(&a, 1, 1, Follow::kNone, false);
 	CHECK(f.RequestLeave(1));
 	CHECK(!f.RequestLeave(1)); // asked already
-	const Follow::Tick tick = f.PauseTask(&a, 2, 2, Follow::kNone);
+	const Follow::Tick tick = f.PauseTask(&a, 2, 2, Follow::kNone, false);
 	CHECK(tick.decided == Follow::kMainMenu && !tick.selectAgain);
 	CHECK(!f.Now(2).running && f.Now(2).leaving);
 	// The game acts on it; the task may tick again on the way out: nothing more is written.
-	CHECK(f.PauseTask(&a, 3, 3, Follow::kMainMenu).decided == Follow::kMainMenu);
+	CHECK(f.PauseTask(&a, 3, 3, Follow::kMainMenu, false).decided == Follow::kMainMenu);
 	CHECK(!f.RequestLeave(3));
 }
 
 void CharacterSelectBecomesTheLeaveWithASelectRequest() {
 	Follow f;
 	int a = 0;
-	f.PauseTask(&a, 1, 1, Follow::kNone);
-	const Follow::Tick tick = f.PauseTask(&a, 2, 1, Follow::kCharaSelect);
+	f.PauseTask(&a, 1, 1, Follow::kNone, false);
+	const Follow::Tick tick = f.PauseTask(&a, 2, 1, Follow::kCharaSelect, false);
 	CHECK(tick.decided == Follow::kMainMenu && tick.selectAgain);
 	CHECK(f.Now(2).leaving);
 }
@@ -128,8 +136,8 @@ void ThePlayersOwnChoicesAreTheGames() {
 	for (const int choice : {Follow::kMainMenu, Follow::kCustomize}) {
 		Follow f;
 		int a = 0;
-		f.PauseTask(&a, 1, 1, Follow::kNone);
-		const Follow::Tick tick = f.PauseTask(&a, 2, 1, choice);
+		f.PauseTask(&a, 1, 1, Follow::kNone, false);
+		const Follow::Tick tick = f.PauseTask(&a, 2, 1, choice, false);
 		CHECK(tick.decided == choice && !tick.selectAgain);
 		CHECK(!f.Now(2).running && f.Now(2).leaving);
 		CHECK(!f.RequestLeave(2));

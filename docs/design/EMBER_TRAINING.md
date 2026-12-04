@@ -49,7 +49,13 @@ Present.
    BGM and the VS list, and returns the stage select's `Next` row: `TrainingVersus`, then the battle. No select screen.
    (Letting the chara select state start does not work: its Created handler's Transit Next shows the game's select.
    Filling at `VersusEvent::Created` is too late: the VS screen reads the list as its state is entered.)
-6. The battle is the game's Training. Start opens the game's pause menu. No `BattleDriver` drives it.
+6. The battle is the game's Training. Start opens the game's pause menu. No `BattleDriver` drives it. The battle goes on
+   updating under the pause menu, so whether it steps is read with the menu: the pause menu's +0x14 is set while it is open
+   (Battle::Menu vf6 S 0x80D2F0 draws a menu while it is; run pz1 on training-2: 0, 1 with the menu up, 0 once Back closed
+   it), and an update with it set is no step (`TrainingFollow::PauseTask`): the lab's HUD, the meter and the hitboxes are
+   not drawn over the pause menu, the call's count waits for it to close, and those updates are held ones, no frames of the
+   fight: nothing is read, measured or played, the lab only takes its controls' commands (`TrainingBattle::Held`; the meter
+   counted them before: a hadouken paused in its startup measured 174 frames of startup, run pz2).
 7. Leaving: pause "Main Menu": `Terminal`, the main menu, the shell. Pause "Character Select": turned into `Terminal`,
    and the shell opens on Training select. Pause "Customize": the game's.
 
@@ -96,9 +102,12 @@ After each update of the Training battle, `FighterReader` reads both points:
   offset to its records}; a command runs on start <= frame < end. Type 7 is the attack box (48-byte records, S 0x808FD0),
   type 8 the hurtbox, 9 the push box. A record of kind 4 (+0x1C) is no attack: the hit count skips it (AttackHolder vf2)
   and so does the game's own "this move attacks" scan (S 0x8EB410);
-- the projectiles: every `Projectile::Detail::Actor` whose action component plays a script. The battle keeps them pooled
-  and one keeps its script after it has gone, so a projectile comes out when an actor is new or its script starts again
-  (run t26: nine hadoukens in a row, each 13 startup, 1 active, 33 recovery). Its owner is the chara index at +0xB4: the
+- the projectiles: every ACTIVE `Projectile::Detail::Actor` whose action component plays a script. The battle keeps them
+  pooled (four per fighter's Manager) and one keeps its script after it has gone, so only the active ones are read: +0x124,
+  which the projectile's vf22 returns (S 0x498600), set as it starts (vf24 S 0xB55070) and cleared as it ends (S 0xB54F70,
+  from its DeadState's update S 0x8873C0 and from the Manager taking it back, vf18 S 0x888500); before training-2's second
+  pass a gone projectile's boxes stayed drawn where it ended. A projectile comes out when an actor is new (back from the
+  pool) or its script starts again (run t26: nine hadoukens in a row, each 13 startup, 1 active, 33 recovery). Its owner is the chara index at +0xB4: the
   projectile's vf15 returns it (S 0x57BED0, where the fighter's vf15 returns its chara index +0x1C30), and the owner's
   projectile Manager writes it as it hands a pooled projectile out (Manager vf17 S 0x887E80: +0xB4 = the Manager's vf11,
   its +0x58; a projectile is made with -1 there, S 0xB552A0). A projectile is its owner's side's alone: the first meter

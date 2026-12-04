@@ -53,6 +53,9 @@ public:
 	// the lab publishes with its own.
 	void AfterUpdate(void* system, const MeterPair& samples, const sfxt::game::FighterFrames& fighters,
 		const sf4e::training::MeterView& meter);
+	// An update under the game's pause menu (no frame of the fight): the controls' commands are taken, nothing is played,
+	// observed or recorded, and the lab's view goes out with the meter's as it stands.
+	void Held(const sf4e::training::MeterView& meter);
 	// Each side's input as the battle took it in this update (the lab's words), for the meter's input lanes.
 	const std::array<unsigned, 2>& Inputs() const;
 	// The battle leaves (it still updates): the dummy's control goes back to it, and the lab closes.
