@@ -1,6 +1,6 @@
 // BattleExtras (src/game/battle/BattleExtras.hxx) over a synthetic battle: every region of the gap list saved and written
 // back, the fighter tail's and the motion block's live words left live, projectiles and seed holders that leave the maps
-// between the save and the load, seeds whose EmRandom went away, the slot's room, the replay recorder's idle check,
+// between the save and the load, seeds only where the SEED rows say and only while their EmRandom is there, the slot's room, the replay recorder's idle check,
 // and no allocation on the save and load path once bound.
 
 #include <algorithm>
@@ -46,15 +46,14 @@ struct Engine final : EngineCalls {
 	void EnterScene(std::uint8_t*) override {}
 };
 
-// A memento class with an embedded EmRandom (vftable word, then the seed) at +0x20; its IMementoable subobject at +0x40
-// says its memento is 0x60 bytes, which bounds the seed scan.
-constexpr std::size_t kSeed = 0x24, kSeedHolderMemento = 0x40;
-int __fastcall SeedHolderMementoSize(void*, void*) { return 0x60; }
+// A class of the address table's SEED rows: an embedded EmRandom (vftable word, then the seed) at +0x20. Another
+// EmRandom vftable at +0x80 that no row lists (heap leftovers past an object, or a class the table misses) is never a seed.
+constexpr std::uint32_t kEmRandomAt = 0x20;
+constexpr std::size_t kSeed = kEmRandomAt + 4, kUnlisted = 0x84;
 
 struct Battle {
 	FakeVtables image;
 	BattleAddresses a;
-	MementoEntry mementoRows[1]{};
 	FakeSystem system;
 	FakeInput input;
 	Object match, time, seedHolder;
@@ -75,18 +74,15 @@ struct Battle {
 		a.objects.projectileActor = image.Add({nullptr});
 		a.rng.emRandom = image.Add({nullptr});
 		const Vtable holder = image.Add({nullptr});
-		const Vtable holderMementoable = image.Add({reinterpret_cast<const void*>(&SeedHolderMementoSize)});
-		mementoRows[0] = {holder.va, kSeedHolderMemento};
-		a.objects.mementos = mementoRows;
-		a.objects.mementoCount = 1;
+		a.seeds.Add(holder, kEmRandomAt);
 		emRandom = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(Resolve(a.rng.emRandom.va, image.Image())));
 
 		input.outer.SetVtable(a.input.director, image);
 		match.SetVtable(a.objects.matchDirector, image);
 		time.SetVtable(a.objects.timeDirector, image);
 		seedHolder.SetVtable(holder, image);
-		seedHolder.Set(kSeedHolderMemento, reinterpret_cast<std::uintptr_t>(Resolve(holderMementoable.va, image.Image())));
 		seedHolder.Set(kSeed - 4, emRandom);
+		seedHolder.Set(kUnlisted - 4, emRandom);
 		timeState.Set(0x74, teams.Ptr());
 		timeState.Set(0x78, teams.bytes.data() + teams.bytes.size());
 		for (int i = 0; i < 2; ++i) {
@@ -137,6 +133,7 @@ void EveryRegionComesBack() {
 	b->voice[1].Set<std::uint32_t>(0x174, 3);
 	b->projectiles[1]->Set<std::uint32_t>(0x78, 1);
 	b->seedHolder.Set<std::uint32_t>(kSeed, 0x5EED);
+	b->seedHolder.Set<std::uint32_t>(kUnlisted, 0x11);
 	CHECK(extras.Save(1, s) == ExtrasSave::Saved);
 
 	b->input.SetClock(99);
@@ -157,6 +154,7 @@ void EveryRegionComesBack() {
 	b->voice[1].Set<std::uint32_t>(0x174, 0);
 	b->projectiles[1]->Set<std::uint32_t>(0x78, 0);
 	b->seedHolder.Set<std::uint32_t>(kSeed, 0);
+	b->seedHolder.Set<std::uint32_t>(kUnlisted, 0x22);
 	b->fighter[0].Set<std::uint32_t>(0x50, 0xBAD); // outside every region: the restore leaves it
 
 	const ExtrasRestore r = extras.Restore(1, s);
@@ -181,6 +179,7 @@ void EveryRegionComesBack() {
 	CHECK_EQ(b->voice[1].Get<std::uint32_t>(0x174), 3u);
 	CHECK_EQ(b->projectiles[1]->Get<std::uint32_t>(0x78), 1u);
 	CHECK_EQ(b->seedHolder.Get<std::uint32_t>(kSeed), 0x5EEDu);
+	CHECK_EQ(b->seedHolder.Get<std::uint32_t>(kUnlisted), 0x22u); // no row lists it: not a seed
 	CHECK_EQ(b->fighter[0].Get<std::uint32_t>(0x50), 0xBADu);
 
 	// 1 input window, 1 update control, 1 latch, 4 time state ranges, 2 teams, per fighter tail + timers + motion + voice,
@@ -267,7 +266,7 @@ void NothingAllocatesOnceBound() {
 	BattleExtras extras(b->engine);
 	BattleSystem s = b->View();
 	CHECK(extras.Bind(s, 10) == ExtrasBind::Bound);
-	CHECK(extras.Save(0, s) == ExtrasSave::Saved); // the seed classes are scanned at the first save
+	CHECK(extras.Save(0, s) == ExtrasSave::Saved);
 	const std::size_t before = g_allocations;
 	for (int frame = 0; frame < 200; ++frame) {
 		CHECK(extras.Save(frame % 10, s) == ExtrasSave::Saved);

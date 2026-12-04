@@ -22,6 +22,9 @@
 // SFXT_LAB_FRAME_DUMPS=<a>-<b>[,...] also writes both scopes' hashed bytes of each saved frame in those ranges as state
 // dumps (lab/StateDump): `<data dir>/ref-<battle>-<frame>-local.txt` and `-peers.txt`.
 //
+// Every kSeedAuditEvery-th recorded frame the record also checks E9's table against a scan of the live objects
+// (lab/SeedAudit), its findings in the log.
+//
 // The file is `<data dir>/frames-<battle>.txt`, one per lab battle of the process. The record hashes each recorded save
 // twice more (both scopes, with parts): lab only. Game thread only.
 
@@ -36,6 +39,7 @@
 #include <vector>
 
 #include "battle/GameBattle.hxx"
+#include "lab/SeedAudit.hxx"
 #include "netplay/NetplayLog.hxx"
 #include "netplay/SfxtInput.hxx"
 
@@ -46,19 +50,6 @@ struct PartSum {
 	const char* what; // static: a ring class or gap row name
 	std::uint32_t entries = 0, stale = 0;
 	std::uint64_t sum = 0;
-};
-// One entry's own hash, as an `e` line lists it.
-// Where a gap region lies: its owner's vftable (a VA at the preferred base; 0 for the System's control struct) and its
-// offset in the owner, listed as `@<vftable>+<offset>` (E9's scan finds seeds by value: this names whose they are).
-struct RegionOwner {
-	std::uintptr_t vtable = 0;
-	std::uint32_t offset = 0;
-};
-struct EntryHash {
-	const char* what;
-	std::uint32_t ordinal;
-	std::uint64_t hash;
-	std::optional<RegionOwner> owner; // a gap region's; none for a memento entry
 };
 // What an `f` line says.
 struct FrameFacts {
@@ -73,10 +64,15 @@ struct FrameFacts {
 // The record's lines, each ending in '\n' (tests/lab/frame_record_test.cxx; tools/refdiff.py reads them).
 std::string FrameLine(const FrameFacts& facts);
 std::string PartsLine(int frame, char scope, std::span<const PartSum> parts);
-std::string EntriesLine(int frame, char scope, std::span<const EntryHash> entries);
+// Each part as `<name>#<ordinal>[@<owner vftable>+<offset>]=<hash>` (a gap region names its owner).
+std::string EntriesLine(int frame, char scope, std::span<const battle::ImagePart> entries);
+// What a `p` line lists for one scope's image: each part name's entries, stale entries and hash sum, in the order met.
+void SumParts(std::span<const battle::ImagePart> entries, std::vector<PartSum>& sums);
 
 class FrameRecord {
 public:
+	static constexpr int kSeedAuditEvery = 10;
+
 	// detail 1: f and p lines; 2: e lines too. `dumps`: battle frame ranges, inclusive.
 	FrameRecord(battle::GameBattle& game, std::filesystem::path dataDir, int detail, std::vector<std::pair<int, int>> dumps,
 	            netplay::LogSink log);
@@ -91,7 +87,13 @@ public:
 	void End();
 
 private:
-	class Scope;
+	// One scope's image of the recorded save, and its parts and sums as the lines list them.
+	struct Scope {
+		battle::SaveImage image;
+		std::vector<battle::ImagePart> parts;
+		std::vector<PartSum> sums;
+	};
+	std::uint64_t Hash(int slot, netplay::HashScope which, Scope& scope, bool keepBytes);
 	void Dump(int frame, const char* label, const Scope& scope) const;
 	bool Dumps(int frame) const;
 
@@ -106,6 +108,8 @@ private:
 	int recorded_ = -1; // the newest frame recorded
 	std::optional<netplay::FrameInputs> fed_;
 	std::string line_;
+	Scope local_, peers_;
+	SeedAudit seeds_;
 };
 
 } // namespace sfxt::lab

@@ -6,6 +6,10 @@
 //   R22  ItemActor memory zeroed before its constructor (Cody's knife, Vega's claw and mask): their memento copies bytes
 //        the constructor never sets. Always on: the items are built with the battle, before its first update, and fresh
 //        memory that starts zeroed changes nothing a constructor reads.
+//   C5   Action::AttackHolder's attack flags word (+0x98) set right after its constructor, which leaves it unwritten, to
+//        the value the holder's own resets give it (0xC000): every fighter's memento copies it, so the state before the
+//        battle's first update held each process's heap leftovers there (EMBER_DETERMINISM.md cause C5). Always on, for
+//        the same reason as R22: the first update's reset writes the same value.
 //   R25  the projectile camera clamp skipped (a CodePatch in Projectile SuspendState's update): a resim leaves the camera
 //        a few ULP off, so a projectile at its bound died a frame apart on two machines. Applied for a netplay battle and
 //        reverted after it, so offline battles keep the game's own rule.
@@ -51,7 +55,7 @@ public:
 	BattlePatches(const BattlePatches&) = delete;
 	BattlePatches& operator=(const BattlePatches&) = delete;
 
-	// The three hooks (item constructor, save request, match seed) and the camera site, for the exe image at `image`.
+	// The four hooks (item and attack holder constructors, save request, match seed) and the camera site, for the exe image at `image`.
 	// False when the camera site is not found once in its function (the battle then keeps the game's clamp: logged by the
 	// caller, never fatal). One owner per process: the hooks reach it through one static.
 	bool InstallInto(HookSet& hooks, const BattleAddresses& addresses, const void* image = MainImage());
@@ -70,12 +74,14 @@ public:
 private:
 	static BattlePatches* s_owner;
 	static void* __stdcall ItemActorCtorDetour(void* item);
+	static void* __stdcall AttackHolderCtorDetour(void* holder);
 	static int __fastcall SaveRequestDetour(void* impl, void* edx, char flag);
 	static void __stdcall MatchSeedDetour(std::uint8_t* director);
 	void StartHeldSave();
 
 	std::optional<CodePatch> camera_;
 	void* itemActorCtor_ = nullptr; // the trampolines once HookSet commits
+	void* attackHolderCtor_ = nullptr;
 	void* saveRequest_ = nullptr;
 	void* matchSeed_ = nullptr;
 	MatchStarted matchStarted_ = nullptr;

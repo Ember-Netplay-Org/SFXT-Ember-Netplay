@@ -2,11 +2,13 @@
 // (tools/test_refdiff.py parses the same lines): the frame's facts, each scope's per-part sums, each entry's hash.
 
 #include <string>
+#include <vector>
 
 #include "lab/FrameRecord.hxx"
 #include "test_support.hxx"
 
-using sfxt::lab::EntryHash;
+using sfxt::battle::ImagePart;
+using sfxt::battle::RegionOwner;
 using sfxt::lab::FrameFacts;
 using sfxt::lab::PartSum;
 
@@ -39,13 +41,28 @@ void ThePartsLineSumsEachPartAsOneToken() {
 }
 
 void TheEntriesLineKeepsTheOrderMet() {
-	const EntryHash entries[] = {{"Team::Detail::Actor", 0, 1},
+	const ImagePart entries[] = {{"Team::Detail::Actor", 0, 1},
 	                             {"Team::Detail::Actor", 1, 0xFFull},
-	                             {"E9 embedded seed", 0, 2, sfxt::lab::RegionOwner{0xE3512C, 0x1C2C}},
-	                             {"E7 freeze latch", 0, 3, sfxt::lab::RegionOwner{}}};
+	                             {"E9 embedded seed", 0, 2, {}, {}, false, RegionOwner{0xE3512C, 0x1C2C}},
+	                             {"E7 freeze latch", 0, 3, {}, {}, false, RegionOwner{}}};
 	CHECK_EQ(sfxt::lab::EntriesLine(7, 'L', entries),
 	         std::string("e 7 L Team::Detail::Actor#0=0000000000000001 Team::Detail::Actor#1=00000000000000ff "
 	                     "E9_embedded_seed#0@E3512C+1C2C=0000000000000002 E7_freeze_latch#0@0+0=0000000000000003\n"));
+}
+
+// A `p` line's sums from a scope's parts: per name in the order first met, stale entries counted apart and left out of
+// the sum (they hash 0).
+void TheSumsCountEntriesAndStaleOnesPerName() {
+	const ImagePart entries[] = {{"Chara::Detail::Actor", 0, 0x10},
+	                             {"E9 embedded seed", 0, 2},
+	                             {"Chara::Detail::Actor", 1, 0x20},
+	                             {"Chara::Detail::Actor", 2, 0, {}, {}, true}};
+	std::vector<sfxt::lab::PartSum> sums;
+	sfxt::lab::SumParts(entries, sums);
+	CHECK_EQ(sums.size(), std::size_t(2));
+	CHECK_EQ(std::string(sums[0].what), std::string("Chara::Detail::Actor"));
+	CHECK(sums[0].entries == 2 && sums[0].stale == 1 && sums[0].sum == 0x30);
+	CHECK(sums[1].entries == 1 && sums[1].stale == 0 && sums[1].sum == 2);
 }
 
 } // namespace
@@ -54,5 +71,6 @@ int main() {
 	TheFrameLineNamesInputsStreamClockAndBothHashes();
 	ThePartsLineSumsEachPartAsOneToken();
 	TheEntriesLineKeepsTheOrderMet();
+	TheSumsCountEntriesAndStaleOnesPerName();
 	return 0;
 }

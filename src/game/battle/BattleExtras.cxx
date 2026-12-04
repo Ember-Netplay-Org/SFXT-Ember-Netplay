@@ -50,12 +50,6 @@ bool ReplayRecording(const std::uint8_t* io) {
 	return false;
 }
 
-// IMementoable slot 0: the size of the object's memento, which bounds the seed scan (FRaccie's rule).
-std::size_t MementoSize(void* object, std::size_t mementoable) {
-	void* subobject = Bytes(object) + mementoable;
-	return static_cast<std::size_t>(reinterpret_cast<int(__thiscall*)(void*)>((*static_cast<void***>(subobject))[0])(subobject));
-}
-
 } // namespace
 
 const char* Describe(ExtraPart part) {
@@ -105,7 +99,6 @@ ExtrasBind BattleExtras::Bind(const BattleSystem& s, int slots) {
 		slot.regions.reserve(regions);
 		slot.bytes.resize(bytes);
 	}
-	seedClasses_.assign(s.Addresses().objects.mementoCount, SeedClass{});
 	return ExtrasBind::Bound;
 }
 
@@ -113,7 +106,6 @@ void BattleExtras::Unbind() {
 	fixed_.clear();
 	fixedBytes_ = 0;
 	slots_.clear();
-	seedClasses_.clear();
 	inputDetail_ = nullptr;
 	timeState_ = nullptr;
 }
@@ -197,49 +189,20 @@ ExtrasSave BattleExtras::Save(int slotIndex, const BattleSystem& s) {
 	return ExtrasSave::Saved;
 }
 
+// E9: the seeds of the object's class, by the address table's SEED rows (the classes' constructors write the EmRandom
+// there; lab/SeedAudit checks the table against a scan of live objects). A word is saved only while the EmRandom vftable
+// precedes it, so an object whose EmRandom is gone (mid-destruction) gives no seed.
 bool BattleExtras::AppendSeeds(Slot& slot, const BattleSystem& s, void* object) {
-	const std::optional<MementoClass> memento = s.MementoClassOf(object);
-	if (!memento) return true;
 	const auto emRandom = static_cast<std::uint32_t>(s.Resolved(s.Addresses().rng.emRandom));
-	const SeedClass& seeds = SeedsOf(s, object, *memento);
-	for (std::size_t i = 0; i < seeds.count; ++i) {
-		auto* seed = reinterpret_cast<std::uint32_t*>(Bytes(object) + seeds.offsets[i]);
+	for (const EmbeddedRandom& row : s.Addresses().seeds.All()) {
+		if (!s.Is(object, row.vtable)) continue;
+		auto* seed = reinterpret_cast<std::uint32_t*>(Bytes(object) + row.Seed());
 		if (net::IsSeed(seed, emRandom) &&
 		    !Append(slot, ExtraPart::Seed, RegionKind::EmbeddedSeed, object, reinterpret_cast<std::uint8_t*>(seed), sizeof *seed)) {
 			return false;
 		}
 	}
 	return true;
-}
-
-// The seed offsets of a memento class, found once per battle by scanning its first instance for the EmRandom vftable
-// within its memento's size, kept where every instance has one. An instance may lose one later: the IsSeed check decides
-// per word at every save and restore.
-const BattleExtras::SeedClass& BattleExtras::SeedsOf(const BattleSystem& s, void* object, const MementoClass& memento) {
-	SeedClass& seeds = seedClasses_.at(memento.index);
-	if (seeds.scanned) return seeds;
-	seeds.scanned = true;
-	const auto emRandom = static_cast<std::uint32_t>(s.Resolved(s.Addresses().rng.emRandom));
-	const std::size_t size = std::min<std::size_t>(MementoSize(object, memento.offset), 0xFFFF); // offsets are 16-bit
-	const auto precededByEmRandom = [&](void* instance, std::size_t seed) {
-		std::uint32_t word;
-		std::memcpy(&word, Bytes(instance) + seed - 4, sizeof word);
-		return word == emRandom;
-	};
-	for (std::size_t o = 0; o + 8 <= size && seeds.count < kSeedsPerClass; o += 4) {
-		if (precededByEmRandom(object, o + 4)) seeds.offsets[seeds.count++] = static_cast<std::uint16_t>(o + 4);
-	}
-	// An offset is the class's only if every instance has the EmRandom there: the scan reaches past the object (a memento
-	// can be larger than its object) into heap blocks whose leftovers differ per process (a desktop run found stale
-	// EmRandom vftables after 7 of 16 projectiles, which became seeds no copy shared: EMBER_DETERMINISM.md C6).
-	s.ForEachObject([&](void* instance) {
-		const std::optional<MementoClass> other = s.MementoClassOf(instance);
-		if (!other || other->index != memento.index) return;
-		const auto kept = std::remove_if(seeds.offsets.begin(), seeds.offsets.begin() + seeds.count,
-		                                 [&](std::uint16_t seed) { return !precededByEmRandom(instance, seed); });
-		seeds.count = static_cast<std::uint8_t>(kept - seeds.offsets.begin());
-	});
-	return seeds;
 }
 
 ExtrasRestore BattleExtras::Restore(int slotIndex, const BattleSystem& s) {
