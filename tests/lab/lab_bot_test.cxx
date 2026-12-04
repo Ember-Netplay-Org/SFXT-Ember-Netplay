@@ -194,8 +194,30 @@ void BadSwitchesAreRefused() {
 
 } // namespace
 
+// With each side's forward known, every Cross Art (MP+MK at the end of a double quarter circle) is pressed with that
+// side's forward held, never backwards (qcb qcb + MP+MK is a Cross Assault); the choices of macro do not change.
+void CrossArtsFaceTheSidesForward() {
+	using sfxt::lab::Forward;
+	LabBot aimed(BotProfile::CrossArts, 11), blind(BotProfile::CrossArts, 11);
+	int crossArts = 0;
+	for (int f = 0; f < kFrames; ++f) {
+		const auto a = aimed.Next({Forward::Left, Forward::Right});
+		const auto b = blind.Next();
+		for (std::size_t slot = 0; slot < 2; ++slot) {
+			const std::uint16_t turned = pad::kLeft | pad::kRight;
+			CHECK_EQ(a[slot] & ~turned, b[slot] & ~turned); // the same buttons and verticals, frame for frame
+			const bool crossArt = (a[slot] & pad::kTag) == pad::kTag && (a[slot] & turned) != 0;
+			if (!crossArt) continue;
+			++crossArts;
+			CHECK_EQ(a[slot] & turned, slot == 0 ? pad::kLeft : pad::kRight);
+		}
+	}
+	CHECK(crossArts > 100);
+}
+
 int main() {
 	TheSameSeedPlaysTheSameBattle();
+	CrossArtsFaceTheSidesForward();
 	TheTwoSlotsPlayDifferently();
 	IdlePlaysNothing();
 	MirrorPlaysTheTurnedPad();

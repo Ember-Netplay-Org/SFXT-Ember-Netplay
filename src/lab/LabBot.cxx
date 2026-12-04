@@ -48,9 +48,12 @@ LabBot::LabBot(BotProfile profile, std::uint32_t seed) : profile_(profile) {
 	}
 }
 
-std::array<std::uint16_t, LabBot::kSlots> LabBot::Next() {
+std::array<std::uint16_t, LabBot::kSlots> LabBot::Next(std::array<Forward, kSlots> forward) {
 	std::array<std::uint16_t, kSlots> pads{};
-	for (std::size_t i = 0; i < slots_.size(); ++i) pads[i] = Step(slots_[i]);
+	for (std::size_t i = 0; i < slots_.size(); ++i) {
+		slots_[i].forward = forward[i];
+		pads[i] = Step(slots_[i]);
+	}
 	if (profile_ == BotProfile::Mirror) { // side 1 plays side 0's pad, left and right swapped
 		const std::uint16_t sides = kLeft | kRight, turned = pads[0] & sides;
 		pads[1] = static_cast<std::uint16_t>((pads[0] & ~sides) | (turned == kLeft ? kRight : turned == kRight ? kLeft : turned));
@@ -105,7 +108,7 @@ bool LabBot::Scripted(Slot& slot) {
 	}
 	if (frame_ < slot.lastScripted + beat) return false;
 	slot.lastScripted = frame_;
-	const std::uint16_t f = Draw(slot) % 2 ? kRight : kLeft, b = f ^ (kLeft | kRight);
+	const std::uint16_t f = Horizontal(slot, profile_ == BotProfile::Assault), b = f ^ (kLeft | kRight);
 	switch (profile_) {
 	case BotProfile::Pandora:
 		for (const std::uint16_t step : {kDown, std::uint16_t{0}, kDown, static_cast<std::uint16_t>(kDown | kTag)}) Push(slot, step, 2);
@@ -149,8 +152,14 @@ void LabBot::Plan(Slot& slot) {
 	Macro(slot, macro);
 }
 
+std::uint16_t LabBot::Horizontal(Slot& slot, bool meterMove) {
+	const std::uint16_t drawn = Draw(slot) % 2 ? kRight : kLeft;
+	if (!meterMove || slot.forward == Forward::Unknown) return drawn;
+	return slot.forward == Forward::Right ? kRight : kLeft;
+}
+
 void LabBot::Macro(Slot& slot, int macro) {
-	const std::uint16_t f = profile_ == BotProfile::Corner ? kRight : Draw(slot) % 2 ? kRight : kLeft;
+	const std::uint16_t f = profile_ == BotProfile::Corner ? kRight : Horizontal(slot, macro == kSuperArt || macro == kCrossArt);
 	const std::uint16_t b = f ^ (kLeft | kRight), d = kDown;
 	const std::uint16_t p = std::array<std::uint16_t, 3>{kLP, kMP, kHP}[Draw(slot) % 3];
 	const std::uint16_t k = std::array<std::uint16_t, 3>{kLK, kMK, kHK}[Draw(slot) % 3];

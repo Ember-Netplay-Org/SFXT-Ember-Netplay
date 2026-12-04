@@ -17,6 +17,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 
 #include "game/BattleAddresses.hxx"
 #include "game/HookSet.hxx"
@@ -63,6 +64,16 @@ public:
 	// The change hook's decision for a swap of `side` to point index `index` on `cockpit`.
 	HudChange OnChange(std::uint8_t* cockpit, int side, std::uint32_t index);
 	bool Active() const { return active_; }
+
+	// Each side's point index as the cockpit's cache holds it (battle state: saved and restored with the frames), and as it
+	// was before the battle's first tag; nullopt until a tag made the cockpit known. For the lab's coverage line.
+	struct Points {
+		std::array<std::uint32_t, 2> start{}, now{};
+	};
+	std::optional<Points> PointIndices() const {
+		if (!cockpit_) return std::nullopt;
+		return Points{{base_[0], base_[2]}, {CacheWords()[0], CacheWords()[2]}};
+	}
 
 private:
 	using Cache = std::array<std::uint32_t, 4>;

@@ -98,7 +98,7 @@ private:
 	int vfxListed_ = 0;      // SFXT_LAB_VFX: the live Vfx objects after the last frame
 	std::vector<std::uintptr_t> vfxClasses_; // the Vfx object classes met in the containers' lists (logged once each)
 	unsigned battles_ = 0, mismatches_ = 0, hitches_ = 0;
-	bool resultTaken_ = false;
+	std::optional<int> winner_; // the match's winning side (-1 a draw), once its result is final
 };
 
 } // namespace sfxt::lab

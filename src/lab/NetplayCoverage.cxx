@@ -37,12 +37,12 @@ public:
 			newest_ = frame;
 			coverage_.At(frame);
 			if (const std::uint8_t* machine = game_.View().FlowMachine()) coverage_.Request(machine + kRequest, game_.View());
-			coverage_.Live(game_.View(), !game_.InputsIgnored());
+			coverage_.Live(game_.View(), game_.Hud(), !game_.InputsIgnored());
 		}
 		if (inner_) inner_->Saved(slot, frame);
 	}
 	void End() override {
-		if (game_.Bound()) coverage_.End(battle_, game_.View());
+		if (game_.Bound()) coverage_.End(battle_, game_.View(), std::nullopt); // the room match's result is the session's line
 		if (inner_) inner_->End();
 	}
 

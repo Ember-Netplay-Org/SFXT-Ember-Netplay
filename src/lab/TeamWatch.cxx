@@ -9,7 +9,7 @@
 namespace sfxt::lab {
 namespace {
 
-constexpr std::size_t kMoveFlags = 0x94, kIndex = 0x1C30, kOffPoint = 0x1ACC, kTagKind = 0x1AB8, kAssaultRole = 0x1AD0;
+constexpr std::size_t kMoveFlags = 0x94, kIndex = 0x1C30, kAssaultRole = 0x1AD0, kFacing = 0x1A90;
 constexpr std::size_t kGauge = 0x30, kCap = 0x34;
 
 template <class T> T Read(const void* object, std::size_t offset) {
@@ -36,20 +36,26 @@ template <class F> void ForEachTeamStatus(const game::BattleSystem& s, F&& visit
 
 void TeamWatch::Begin() {
 	fighters_ = {};
+	points_.reset();
 	counts_.clear();
 	gaugeMax_ = {};
 }
 
-void TeamWatch::Live(const game::BattleSystem& s, bool fight) {
+void TeamWatch::Live(const game::BattleSystem& s, const game::HudResync& hud, bool fight) {
+	if (const std::optional<game::HudResync::Points> points = hud.PointIndices()) {
+		const std::array<std::uint32_t, 2> before = points_ ? *points_ : points->start;
+		for (std::size_t side = 0; side < 2; ++side)
+			if (fight && points->now[side] != before[side]) ++counts_["tag side " + std::to_string(side)];
+		points_ = points->now;
+	}
 	s.ForEachActor([&](void* actor) {
 		if (!s.Is(actor, s.Addresses().objects.charaActor)) return;
 		const auto index = Read<std::uint32_t>(actor, kIndex);
 		if (index >= kFighters) return;
 		Fighter& f = fighters_[index];
-		const auto offPoint = Read<std::uint32_t>(actor, kOffPoint), assault = Read<std::uint32_t>(actor, kAssaultRole);
+		const auto assault = Read<std::uint32_t>(actor, kAssaultRole);
 		const auto moveFlags = Read<std::uint32_t>(actor, kMoveFlags) & 0xFFFFu;
 		if (f.seen && fight) {
-			if (f.offPoint && !offPoint) ++counts_["tag-in kind " + std::to_string(Read<std::uint32_t>(actor, kTagKind))];
 			if (!f.assault && assault) ++counts_[assault == 2 ? "assault entry (starter)" : "assault entry (partner)"];
 			for (std::uint32_t risen = moveFlags & ~f.moveFlags; risen; risen &= risen - 1) {
 				char key[16];
@@ -57,7 +63,7 @@ void TeamWatch::Live(const game::BattleSystem& s, bool fight) {
 				++counts_[key];
 			}
 		}
-		f = {true, offPoint, assault, moveFlags};
+		f = {true, assault, moveFlags};
 	});
 	ForEachTeamStatus(s, [&](int team, std::uintptr_t status) {
 		gaugeMax_[static_cast<std::size_t>(team)] = std::max(gaugeMax_[static_cast<std::size_t>(team)],
@@ -70,6 +76,21 @@ std::map<std::string, int> TeamWatch::Counts() const {
 	for (int team = 0; team < kTeams; ++team)
 		counts["gauge bars max team " + std::to_string(team)] = gaugeMax_[static_cast<std::size_t>(team)] / kBar;
 	return counts;
+}
+
+std::array<Forward, 2> TeamWatch::PointForwards(const game::BattleSystem& s, const game::HudResync& hud) {
+	const std::optional<game::HudResync::Points> points = hud.PointIndices();
+	std::array<Forward, 2> forward{};
+	s.ForEachActor([&](void* actor) {
+		if (!s.Is(actor, s.Addresses().objects.charaActor)) return;
+		const auto index = Read<std::uint32_t>(actor, kIndex);
+		if (index >= kFighters) return;
+		const std::size_t side = index / 2;
+		const std::uint32_t point = points ? points->now[side] & 1u : 0u;
+		if (index != 2 * side + point) return;
+		forward[side] = Read<std::uint32_t>(actor, kFacing) ? Forward::Left : Forward::Right;
+	});
+	return forward;
 }
 
 void TeamWatch::FillGauges(const game::BattleSystem& s) {

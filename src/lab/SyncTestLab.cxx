@@ -14,6 +14,7 @@
 #include "game/battle/VfxCensus.hxx"
 #include "lab/CoverageAudit.hxx"
 #include "lab/StateDump.hxx"
+#include "lab/TeamWatch.hxx"
 
 namespace sfxt::lab {
 namespace {
@@ -136,7 +137,7 @@ void SyncTestLab::Begin(void* system) {
 	clock_.Reset();
 	frame_ = fightFrames_ = 0;
 	nextDiscovery_ = 0;
-	resultTaken_ = false;
+	winner_.reset();
 	bot_.emplace(options_.bot, BotSeed());
 	control_[0] = control_[1] = 0xFFFFFFFFu;
 	WatchControl();
@@ -200,7 +201,7 @@ void SyncTestLab::Summary() {
 	}
 	netplay::Logf(log_, "%s", clock_.BattleLine().c_str());
 	netplay::Logf(log_, "%s", probe_->OwnersLine().c_str());
-	coverage_.End(battles_, View());
+	coverage_.End(battles_, View(), winner_);
 }
 
 int SyncTestLab::Frame() {
@@ -212,7 +213,7 @@ int SyncTestLab::Frame() {
 	}
 	const auto start = std::chrono::steady_clock::now();
 	const std::int32_t clockBefore = View().SpawnClock();
-	const std::array<std::uint16_t, LabBot::kSlots> pads = bot_->Next();
+	const std::array<std::uint16_t, LabBot::kSlots> pads = bot_->Next(TeamWatch::PointForwards(View(), game_->Hud()));
 	netplay::FrameInputs inputs{};
 	for (std::size_t slot = 0; slot < pads.size(); ++slot) inputs.machine[slot].pad[0] = pads[slot];
 	const bool fight = !probe_->InputsIgnored();
@@ -224,11 +225,12 @@ int SyncTestLab::Frame() {
 	++frame_;
 	fightFrames_ += fight ? 1 : 0;
 	probe_->AfterFrame();
-	coverage_.Live(View(), fight);
-	if (!resultTaken_ && game_->TakeConfirmedResult(frame_ - 1)) {
-		resultTaken_ = true;
-		Summary();
-	}
+	coverage_.Live(View(), game_->Hud(), fight);
+	if (!winner_)
+		if (const std::optional<battle::BattleResult> result = game_->TakeConfirmedResult(frame_ - 1)) {
+			winner_ = result->winnerSide;
+			Summary();
+		}
 	const int result = game_->LastUpdateResult();
 	AfterFrame(clockBefore, MsSince(start));
 	return result;
