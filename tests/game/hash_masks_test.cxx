@@ -167,7 +167,7 @@ void TheCameraMasksOnlyTheDisplaysWords() {
 	CHECK(Same(Runs(Masked(actor, HashScope::Peers, false, 0, 0x128 - 0x74)), {{0x10, 0x1C}, {0x30, 0x3C}}));
 	CHECK(Runs(Masked(actor, HashScope::Local, false, 0, 0x128 - 0x74)).empty());
 	const auto lens = RegionRow(RegionKind::CameraLens);
-	CHECK(Same(Runs(Masked(lens, HashScope::Peers, false, 0, 0xE0 - 0x4)), {{0x4C, 0x50}, {0x60, 0x64}, {0xD0, 0xD8}}));
+	CHECK(Same(Runs(Masked(lens, HashScope::Peers, false, 0, 0xE0 - 0x4)), {{0x0, 0xC}, {0x4C, 0x50}, {0x60, 0x64}, {0xD0, 0xD8}}));
 	CHECK(Runs(Masked(lens, HashScope::Local, false, 0, 0xE0 - 0x4)).empty());
 }
 

@@ -195,7 +195,11 @@ constexpr MaskGroup kCameraActor[] = {
 // E12, each EmCamera (saved from its +0x4): +0x50 and +0x64 the projection's scale terms, +0xD4 the aspect ratio and
 // +0xD8 the field of view from it.
 constexpr ByteRange kLensDisplayTerms[] = {{0x50 - 0x4, 0x54 - 0x4}, {0x64 - 0x4, 0x68 - 0x4}, {0xD4 - 0x4, 0xDC - 0x4}};
+// And +0x4..+0x10, between the vftable and the first 16-aligned matrix, which the EmCamera's constructor never writes.
+constexpr ByteRange kLensUnwritten[] = {{0x4 - 0x4, 0x10 - 0x4}};
 constexpr MaskGroup kCameraLens[] = {
+	{MaskScope::PeersOnly, MaskWhen::Always, kLensUnwritten,
+	 "never written by the constructor (S 0xAF85B0): heap leftovers"},
 	{MaskScope::PeersOnly, MaskWhen::Always, kLensDisplayTerms,
 	 "each machine's display: the aspect ratio, its field of view and the projection's scale terms (EMBER_DETERMINISM.md 7)"}};
 constexpr ByteRange kAiOwnBuffer[] = {{0x1A4, 0x1A8}};
