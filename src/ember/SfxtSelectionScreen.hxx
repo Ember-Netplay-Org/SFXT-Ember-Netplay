@@ -15,6 +15,7 @@
 #include "ui/GameMenu.hxx"
 
 #include <cstdint>
+#include <string>
 
 namespace sfxte {
 
@@ -35,11 +36,19 @@ private:
 	// A new roll of the runtime's for a Random point becomes the team's point (once per roll, in its remembered look), and
 	// the runtime hears whether the point is Random and the team each roll would make.
 	void FollowRandom(const Snapshot& snapshot);
+	// "Customize colours": a visit to the game's editor for a member of the team, or the reason it cannot go.
+	void OpenEditor(const picks::SfxtFighter& member);
+	// What the last visit saved, into the team.
+	void TakeEditedColours();
+	// A line on the status line for a few seconds.
+	void Notice(std::string text);
 
 	sf4e::ui::GameMenu menu_;
 	pickpages::PickerState state_;
 	// The runtime's last roll taken into the team (RuntimeSnapshot::randomRoll); 0 for none.
 	std::uint64_t rollTaken_ = 0;
+	std::string notice_;
+	double noticeUntil_ = 0;
 };
 
 } // namespace sfxte

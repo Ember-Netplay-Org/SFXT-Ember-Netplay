@@ -1,6 +1,7 @@
 // SFxT's picker drawn (SfxtPickDraw.hxx).
 #include "ember/SfxtPickDraw.hxx"
 
+#include "ember/SfxtCostumes.hxx"
 #include "ember/SfxtOverlay.hxx"
 #include "ember/SfxtPictures.hxx"
 #include "ember/SfxtRoster.hxx"
@@ -16,6 +17,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <array>
 #include <cfloat>
 #include <cmath>
 #include <optional>
@@ -48,6 +50,8 @@ constexpr float kLockedShade = .45f;
 // narrowest and widest it goes.
 constexpr sf4e::ui::CardShape kStageCardShape{9.f / 16, 96, 300};
 constexpr float kCaption = 26;
+// A costume's picture: 4:5, as the costume pass stores it (preview::kPictureHeight).
+constexpr float kLookAspect = 5.f / 4;
 
 float S()
 {
@@ -177,10 +181,8 @@ void DrawSlot(ImDrawList* draw, v2::Box b, const SlotView& slot, bool focused, b
 	Line(draw, x, y, room, foot, v2::Capitals(slot.rows.name), (std::min)(13 * s, note), slot.marked ? colours.accent : colours.muted);
 	Line(draw, x, y, room, foot, slot.random ? loc::T("selection.random") : fighter.name, title, colours.text, sf4e::ui::HeadingFont());
 	if (slot.random) Line(draw, x, y, room, foot, fighter.name, note, colours.muted);
-	Line(draw, x, y, room, foot, std::string(loc::T("selection.costume")) + " " + std::to_string(slot.member.costume + 1), note,
-		colours.muted);
-	Line(draw, x, y, room, foot, std::string(loc::T("selection.color_row")) + " " + std::to_string(slot.member.colour + 1), note,
-		colours.muted);
+	Line(draw, x, y, room, foot, pickpages::CostumeName(slot.member.costume), note, colours.muted);
+	Line(draw, x, y, room, foot, pickpages::ColourName(slot.member.colour), note, colours.muted);
 	if (focused) v2::Focus(draw, b.min, b.max);
 }
 
@@ -275,12 +277,78 @@ void DrawBoard(const std::vector<MenuEntry>& entries, MenuNavigation& nav, MenuA
 	EndBody(area);
 }
 
-void DrawTeamPane(const PlayerPick& pick)
+namespace {
+
+// A costume's full-body picture in `box`, standing on its foot and centred across, on the card ground; the ground alone
+// until the costume pass has taken it.
+void DrawLookPicture(ImDrawList* draw, v2::Box box, const picks::SfxtFighter& member)
+{
+	v2::CardGround(draw, box, false, false, false);
+	const sf4e::ui::SelectionImage image =
+		overlay::Pictures().Look(member.id, member.costume, costumes::PictureFile(member.id, member.costume));
+	if (!image.texture || image.width <= 0 || image.height <= 0) return;
+	const float inset = 3 * S();
+	const float factor = (std::min)((box.W() - 2 * inset) / static_cast<float>(image.width), (box.H() - 2 * inset) / static_cast<float>(image.height));
+	const float w = std::floor(static_cast<float>(image.width) * factor), h = std::floor(static_cast<float>(image.height) * factor);
+	const ImVec2 min(std::floor((box.min.x + box.max.x - w) * .5f), box.max.y - inset - h);
+	DrawImage(draw, image, {min, ImVec2(min.x + w, min.y + h)});
+}
+
+// The ten chips of a custom colour as the player's save holds it, one per colour cluster: the palette's colour, or an
+// empty chip for a cluster in the costume's own colour (a dot in it for the costume's second colours).
+void DrawChips(ImDrawList* draw, ImVec2 at, float room, const std::array<costumes::Chip, looks::kClusters>& chips)
+{
+	const auto& colours = v2::Colors();
+	const float s = S(), gap = 4 * s;
+	const float side = std::floor((std::min)(20 * s, (room - gap * (looks::kClusters - 1)) / looks::kClusters));
+	for (std::size_t i = 0; i < chips.size(); ++i) {
+		const ImVec2 min(at.x + static_cast<float>(i) * (side + gap), at.y), max(min.x + side, min.y + side);
+		const costumes::Chip& chip = chips[i];
+		if (chip.kind == costumes::Chip::Kind::Palette) draw->AddRectFilled(min, max, IM_COL32(chip.r, chip.g, chip.b, 255));
+		else draw->AddRectFilled(min, max, colours.ink);
+		if (chip.kind == costumes::Chip::Kind::OwnSecond)
+			draw->AddCircleFilled(ImVec2((min.x + max.x) * .5f, (min.y + max.y) * .5f), side * .18f, colours.muted);
+		draw->AddRect(min, max, colours.border, 0, 0, std::max(1.f, s));
+	}
+}
+
+// The look of the slot whose row has the focus, as SF4's and SFV Ember's look pages show it beside their rows: the
+// costume's full-body picture, the fighter, the costume and colours, and a custom colour's chips.
+void DrawLookPane(ImDrawList* draw, v2::Box room, const PlayerPick& pick, Slot slot)
+{
+	const float s = S();
+	const auto& colours = v2::Colors();
+	const pickpages::SlotRows& rows = pickpages::RowsOf(slot);
+	const picks::SfxtFighter& member = pick.team.*rows.member;
+	v2::SectionHeading(draw, room.min, v2::Capitals(rows.name));
+	v2::CutTop(room, kHeadingRoom * s);
+	const std::optional<int> custom = looks::CustomSlotOf(member.colour);
+	const float words = (20 + 14) * s * 1.35f + (custom ? 28 * s : 0) + 12 * s;
+	const float height = std::floor((std::min)(room.W() * kLookAspect, room.H() - words));
+	const v2::Box picture = v2::CutTop(room, height, 12 * s);
+	const float width = std::floor(height / kLookAspect);
+	DrawLookPicture(draw, {ImVec2(std::floor(picture.min.x + (picture.W() - width) * .5f), picture.min.y),
+		ImVec2(std::floor(picture.min.x + (picture.W() + width) * .5f), picture.max.y)}, member);
+	float y = room.min.y;
+	Line(draw, room.min.x, y, room.W(), room.max.y, pickpages::NameOf(pick, slot), 20 * s, colours.text, sf4e::ui::HeadingFont());
+	Line(draw, room.min.x, y, room.W(), room.max.y, pickpages::CostumeName(member.costume) + " · " + pickpages::ColourName(member.colour),
+		14 * s, colours.muted);
+	if (!custom) return;
+	if (const auto chips = costumes::SlotChips(member.id, member.costume, *custom)) DrawChips(draw, ImVec2(room.min.x, y + 4 * s), room.W(), *chips);
+}
+
+} // namespace
+
+void DrawTeamPane(const PlayerPick& pick, const std::string& focus)
 {
 	const float s = S();
 	ImDrawList* draw = ImGui::GetWindowDrawList();
 	const ImVec2 at = ImGui::GetCursorScreenPos(), size = ImGui::GetContentRegionAvail();
 	v2::Box room{at, ImVec2(at.x + size.x, at.y + size.y)};
+	if (const std::optional<Slot> slot = pickpages::SlotOfRow(focus)) {
+		DrawLookPane(draw, room, pick, *slot);
+		return;
+	}
 	v2::SectionHeading(draw, room.min, v2::Capitals(words::kTeam));
 	v2::CutTop(room, kHeadingRoom * s);
 	for (const pickpages::SlotRows& rows : kSlots)

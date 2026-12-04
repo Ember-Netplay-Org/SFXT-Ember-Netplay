@@ -4,9 +4,12 @@
 #include "ember/SfxtCatalog.hxx"
 #include "ember/SfxtDds.hxx"
 #include "ember/SfxtRoster.hxx"
+#include "preview/PreviewImage.hxx"
 
 #include <algorithm>
 #include <cstdio>
+#include <fstream>
+#include <iterator>
 
 namespace sfxte {
 
@@ -103,6 +106,28 @@ sf4e::ui::SelectionImage PictureStore::RandomStage()
 	return Image(Kind::RandomStage, 0, kFrameBudget);
 }
 
+sf4e::ui::SelectionImage PictureStore::Look(int fighter, int costume, const std::optional<std::filesystem::path>& file)
+{
+	const std::pair<Kind, int> key{Kind::Look, fighter * roster::kMaxCostumes + costume};
+	auto known = pictures_.find(key);
+	if (known == pictures_.end()) {
+		if (!file || !uploader_ || (spent_ > 0 && spent_ + kLookCost > kFrameBudget)) return {};
+		spent_ += kLookCost;
+		const Clock::time_point start = Clock::now();
+		Picture picture = LoadLook(*file);
+		Note(Clock::now() - start);
+		ForgetOldestLook();
+		known = pictures_.emplace(key, picture).first;
+	}
+	known->second.drawn = frame_;
+	sf4e::ui::SelectionImage image;
+	image.texture = known->second.texture;
+	image.width = known->second.width;
+	image.height = known->second.height;
+	image.missing = known->second.missing;
+	return image;
+}
+
 void PictureStore::Prefetch()
 {
 	if (!Art() || !uploader_) return;
@@ -173,6 +198,36 @@ PictureStore::Picture PictureStore::Load(const art::ArtRef& ref, int maxSide)
 		return {0, 0, 0, true};
 	}
 	return {texture, pixels->width, pixels->height, false};
+}
+
+PictureStore::Picture PictureStore::LoadLook(const std::filesystem::path& file)
+{
+	std::ifstream in(file, std::ios::binary);
+	const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+	const std::optional<sfxt::preview::Bgra> picture = sfxt::preview::DecodePng(bytes);
+	std::string failure = "not a picture Ember wrote";
+	const ImTextureID texture = picture ?
+		uploader_->Create(static_cast<unsigned>(picture->width), static_cast<unsigned>(picture->height), picture->pixels.data(), failure) :
+		0;
+	if (!texture) {
+		if (log_) log_("pictures: " + file.filename().string() + ": " + failure);
+		return {0, 0, 0, true};
+	}
+	return {texture, picture->width, picture->height, false};
+}
+
+void PictureStore::ForgetOldestLook()
+{
+	std::size_t looks = 0;
+	auto oldest = pictures_.end();
+	for (auto it = pictures_.begin(); it != pictures_.end(); ++it) {
+		if (it->first.first != Kind::Look) continue;
+		++looks;
+		if (oldest == pictures_.end() || it->second.drawn < oldest->second.drawn) oldest = it;
+	}
+	if (looks < kLooksKept || oldest == pictures_.end()) return;
+	if (oldest->second.texture && uploader_) uploader_->Release(oldest->second.texture);
+	pictures_.erase(oldest);
 }
 
 void PictureStore::Note(Clock::duration spent)

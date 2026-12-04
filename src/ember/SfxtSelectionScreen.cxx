@@ -2,10 +2,12 @@
 #include "ember/SfxtSelectionScreen.hxx"
 
 #include "ember/SfxtCatalog.hxx"
+#include "ember/SfxtCostumes.hxx"
 #include "ember/SfxtPickDraw.hxx"
 #include "ember/SfxtPickStore.hxx"
 #include "ember/SfxtOverlay.hxx"
 #include "ember/SfxtPictures.hxx"
+#include "ember/SfxtLook.hxx"
 #include "ember/SfxtRoster.hxx"
 
 #include "common/Localization.hxx"
@@ -13,6 +15,8 @@
 #include "sf4e/sf4e__NetplayFacade.hxx"
 #include "ui/MenuRows.hxx"
 #include "ui/SelectionLabels.hxx"
+
+#include <imgui.h>
 
 #include <algorithm>
 #include <array>
@@ -28,12 +32,14 @@ using pickpages::Slot;
 using sf4e::ui::MenuAction;
 using sf4e::ui::MenuEntry;
 
-// "Costume 2, color 14", as Home sums a look up.
+// "Swap · Custom 2", as Home sums a look up.
 std::string Look(const picks::SfxtFighter& fighter)
 {
-	return loc::Tf("home.selection_appearance", std::string(loc::T("selection.costume")) + " " + std::to_string(fighter.costume + 1),
-		std::to_string(fighter.colour + 1));
+	return pickpages::CostumeName(fighter.costume) + " · " + pickpages::ColourName(fighter.colour);
 }
+
+// How long a line about the editor stays on the status line.
+constexpr double kNoticeSeconds = 5;
 
 // "Ryu & Ken", or "Random · Ryu & Ken" for a Random point.
 std::string TeamName(const PlayerPick& pick)
@@ -132,7 +138,7 @@ bool SfxtPicker::Step(const sf4e::ui::SelectionStep& step, const Snapshot& snaps
 		sf4e::ui::Step(next, others, step.delta);
 		pick = pickpages::WithFighter(pick, Slot::Partner, next, RememberedLooks());
 	} else {
-		pick.team.point.colour = std::clamp(pick.team.point.colour + step.delta, 0, roster::kColours - 1);
+		pick.team.point.colour = std::clamp(pick.team.point.colour + step.delta, 0, looks::kColourChoices - 1);
 	}
 	SetPick(pick);
 	return true;
@@ -158,6 +164,7 @@ void SfxtPicker::Draw(bool, const Snapshot& snapshot)
 	menu_.shortcutHints = embedded.shortcutHints;
 	menu_.customDetail = false;
 	menu_.paneWidth = 0;
+	TakeEditedColours();
 	const PlayerPick pick = CurrentPick();
 	const Looks& looks = RememberedLooks();
 	const std::string screen = nav.Screen();
@@ -174,7 +181,7 @@ void SfxtPicker::Draw(bool, const Snapshot& snapshot)
 		// The team and the stage's card beside the rows, as wide as the board's pane.
 		menu_.customDetail = true;
 		menu_.paneWidth = pickdraw::kPaneWidth;
-		detail = [&pick](const std::string&) { pickdraw::DrawTeamPane(pick); };
+		detail = [&pick](const std::string& focus) { pickdraw::DrawTeamPane(pick, focus); };
 	} else if (screen == pickpages::kStagePage) {
 		entries = pickpages::StageCards(StageOrderNow(), rights);
 		title = loc::T("selection.stage_title");
@@ -189,11 +196,35 @@ void SfxtPicker::Draw(bool, const Snapshot& snapshot)
 		body = [&boardView](const std::vector<MenuEntry>& cards, sf4e::ui::MenuNavigation& navigation, MenuAction& action, float height,
 				   const sf4e::ui::MenuVisualFeedback&) { pickdraw::DrawBoard(cards, navigation, action, height, boardView); };
 	}
+	if (!notice_.empty() && ImGui::GetTime() < noticeUntil_) status = notice_;
 	const MenuAction action = menu_.Draw(title.c_str(), entries, status.c_str(), detail, 1, {}, body);
 	if (action.kind == MenuAction::Shortcut) sf4e::ui::ForwardMenuAction(action);
 	const pickpages::Outcome outcome = pickpages::Answer(action, screen, nav, state_, pick, rights, looks);
 	if (outcome.store) SetPick(*outcome.store);
+	if (outcome.customize) OpenEditor(pick.team.*pickpages::RowsOf(*outcome.customize).member);
 	if (outcome.close) sf4e::ui::ForwardMenuAction({MenuAction::Close});
+}
+
+void SfxtPicker::OpenEditor(const picks::SfxtFighter& member)
+{
+	const std::optional<costumes::EditRefusal> refusal = costumes::Edit(member.id, member.costume, pickpages::EditSlotOf(member));
+	if (refusal) Notice(costumes::Describe(*refusal));
+}
+
+// A visit to the editor that saved: the fighter wears what the editor showed last (its costume, in that custom colour).
+void SfxtPicker::TakeEditedColours()
+{
+	const std::optional<costumes::EditResult> result = costumes::TakeEditResult();
+	if (!result || !result->saved) return;
+	const int fighter = roster::FighterIdOf(result->asked.fighter.c_str());
+	SetPick(pickpages::WithEditedColours(CurrentPick(), fighter, result->editedCostume, result->editedSlot));
+	Notice("Colours saved: " + pickpages::CostumeName(result->editedCostume) + ", Custom " + std::to_string(result->editedSlot + 1));
+}
+
+void SfxtPicker::Notice(std::string text)
+{
+	notice_ = std::move(text);
+	noticeUntil_ = ImGui::GetTime() + kNoticeSeconds;
 }
 
 } // namespace sfxte

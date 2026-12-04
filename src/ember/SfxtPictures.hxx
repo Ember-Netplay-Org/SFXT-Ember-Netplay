@@ -16,7 +16,8 @@
 // started with the store.
 //
 // Memory is bounded by the roster, not by a budget: at most 55 faces of 128x128 (64 KB each), the 10 Versus stages' cards
-// of 312x176 (215 KB each) and the random stage's 128x128 mark, about 5.9 MB of texture in all.
+// of 312x176 (215 KB each) and the random stage's 128x128 mark, about 5.9 MB of texture in all; and by a count for the
+// costumes' pictures (kLooksKept of 256x320, 3.9 MB), which are Ember's own files (the costume pass), not the game's.
 //
 // Game thread, inside the overlay's frame (the textures belong to the frame's device). The overlay keeps the one store
 // (overlay::Pictures).
@@ -70,6 +71,10 @@ public:
 	sf4e::ui::SelectionImage Face(int fighter);
 	sf4e::ui::SelectionImage Stage(int stage);
 	sf4e::ui::SelectionImage RandomStage();
+	// A costume's full-body picture, from the file the costume pass wrote (SfxtCostumes::PictureFile; none: not taken
+	// yet, which shows as loading, never as missing). Decoded on the frame it is first asked for, within the frame's
+	// budget; at most kLooksKept stay decoded (the team page shows two fighters' costumes), the least recently drawn go.
+	sf4e::ui::SelectionImage Look(int fighter, int costume, const std::optional<std::filesystem::path>& file);
 	// Decodes, within kPrefetchBudget, the next pictures the picker shows that are not decoded yet: every face, then
 	// every Versus stage and Random's. Once all are, the archive kept for them goes, and the time they took is logged.
 	void Prefetch();
@@ -77,18 +82,24 @@ public:
 	// A frame decodes at most this many units (a face is one, a stage four) and at least one picture; warming, fewer.
 	static constexpr int kFrameBudget = 8;
 	static constexpr int kPrefetchBudget = 2;
+	// A costume's picture costs this many units (a 256x320 PNG); this many stay decoded (320 KB each).
+	static constexpr int kLookCost = 4;
+	static constexpr std::size_t kLooksKept = 12;
 
 private:
-	enum class Kind { Face, Stage, RandomStage };
+	enum class Kind { Face, Stage, RandomStage, Look };
 	struct Picture {
 		ImTextureID texture = 0;
 		int width = 0, height = 0;
 		bool missing = false;
+		int drawn = 0; // the frame it was last asked for (a look's eviction)
 	};
 	// The picture, decoded now if the frame's spending stays within `budget`.
 	sf4e::ui::SelectionImage Image(Kind kind, int id, int budget);
 	// The picture decoded and uploaded; missing when it cannot be.
 	Picture Load(const art::ArtRef& ref, int maxSide);
+	Picture LoadLook(const std::filesystem::path& file);
+	void ForgetOldestLook();
 	void ReleaseAll();
 	void Note(std::chrono::steady_clock::duration spent);
 

@@ -14,6 +14,7 @@
 
 #include "ui/GameMenu.hxx"
 
+#include <string>
 #include <vector>
 
 namespace sfxte::pickdraw {
@@ -38,8 +39,11 @@ struct BoardView {
 // board has the focus) and "Team and stage". The pad moves by where each entry is drawn (PressEntry places it).
 void DrawBoard(const std::vector<MenuEntry>& entries, MenuNavigation& nav, MenuAction& action, float height, const BoardView& view);
 
-// The team page's pane, from the cursor in the room the menu's detail pane gives: the team, then the stage's card.
-void DrawTeamPane(const PlayerPick& pick);
+// The team page's pane, from the cursor in the room the menu's detail pane gives. While a row of a slot has the focus
+// (`focus`, an entry id): that fighter's look as SF4's and SFV Ember's look pages show one, the costume's full-body
+// picture over the fighter, the costume, the colours and a custom colour's chips (the owner's own: nothing of it reaches
+// another player outside the battle). Otherwise the team, then the stage's card.
+void DrawTeamPane(const PlayerPick& pick, const std::string& focus);
 
 // The stage page: a picture card per entry, as large as all of them fit, the stored stage marked, and the focused stage
 // larger in the pane beside them with its floors.
