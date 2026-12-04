@@ -22,6 +22,7 @@
 #include <windows.h>
 
 #include <cstdlib>
+#include <cstring>
 #include <set>
 #include <string>
 #include <utility>
@@ -210,21 +211,29 @@ void RunPass(IDirect3DDevice9* device, const Seen& seen)
 	if (frame.capture) TakePicture(device, *frame.capture);
 }
 
-// SFXT_DEV_EDIT=point|partner (docs/guides/DEV_SWITCHES.md): once, the first frame that fighter's visit can start (at
-// the main menu or under the shell; in a room, seated with both seats filled and not Ready), it starts as "Customize
-// colours" would start it, so a two-copy room run can edit while seated with no global input.
+// SFXT_DEV_EDIT=point|partner[,<seconds>] (docs/guides/DEV_SWITCHES.md): that fighter's visit is asked for as
+// "Customize colours" asks for it, at the main menu or under the shell (in a room: seated, both seats filled), the given
+// seconds after that first holds (0 by default), then every two seconds while the room refuses it (Ready, a match on
+// its way: each refusal logged), until one starts. A two-copy room run edits while seated with no global input.
 void DevEdit()
 {
-	static const char* slot = std::getenv("SFXT_DEV_EDIT");
+	static const char* setting = std::getenv("SFXT_DEV_EDIT");
 	static bool done = false;
-	if (done || !slot || !*slot || !EmberRuntimeRunning() || PlaceNow() == Place::Elsewhere || SeatNow() != SeatState::Free) return;
+	static ULONGLONG nextTry = 0;
+	if (done || !setting || !*setting || !EmberRuntimeRunning() || PlaceNow() == Place::Elsewhere) return;
 	const auto snapshot = facade::GetRuntimeSnapshotShared();
 	int seat = 0;
 	const sf4e::room::Table* table = SeatTable(*snapshot, &seat);
 	if (snapshot->session.room != sf4e::netplay::RoomState::Idle && (!table || !table->p1 || !table->p2)) return;
-	done = true;
-	const picks::SfxtFighter& member = std::string(slot) == "partner" ? CurrentPick().team.partner : CurrentPick().team.point;
-	Edit(member.id, member.costume, looks::CustomSlotOf(member.colour).value_or(0));
+	const ULONGLONG now = GetTickCount64();
+	if (!nextTry) {
+		const char* comma = std::strchr(setting, ',');
+		nextTry = now + (comma ? std::strtoull(comma + 1, nullptr, 10) * 1000 : 0);
+	}
+	if (now < nextTry) return;
+	nextTry = now + 2000;
+	const picks::SfxtFighter& member = std::strncmp(setting, "partner", 7) == 0 ? CurrentPick().team.partner : CurrentPick().team.point;
+	done = !Edit(member.id, member.costume, looks::CustomSlotOf(member.colour).value_or(0));
 }
 
 } // namespace

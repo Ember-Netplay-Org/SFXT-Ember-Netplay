@@ -54,8 +54,9 @@ them, 1 Original (`ID_CHM_0200`), 2 Swap (`ID_CHM_0204`), 3 Alternate (`ID_CHM_0
 C 0xF93BF0). `DLC::CharaCostumeAuthorizedFlags` (holder S 0x11CE63C / C 0x11C8434) gates Swap and Alternate in the
 game's menus only (bits 9 and 10, set from DLC licences; the community pack grants Swap, not Alternate, which is why the
 editor offered "Original" and "Swap"); the battle's loader checks nothing and every costume's files are in the data
-(`extract_roster.py --check`). Ember offers all three, as the integration line already did, and opens the editor on any
-of them by a direct call (below). `data/pick-space.json` says `colours: 5` and names the costumes.
+(`extract_roster.py --check`). Ember offers all three in a pick, as the integration line already did; the automatic pass
+shows Alternate by the editor manager's own call; a visit to edit an Alternate costume's colours opens on the costume the
+editor offers (section 5, open question 1). `data/pick-space.json` says `colours: 5` and names the costumes.
 
 ## 3. The pick and the payload (package B)
 
@@ -98,8 +99,13 @@ what they ask.
    menu pads after Ember's hold, no global input). Whatever its cursor is on, it hands the editor Ember's fighter: the
    select's cursor fighter (S 0x9C0E50, usercall eax/esi) is rewritten after the game's own while a fighter is chosen.
    The select cannot be skipped: the handler loads the fighter's actor from it.
-3. In the editor, the manager (`this` of its per-frame state, S 0xBC71E0) shows the costume and slot by its vtbl[0]
-   (S 0xBC8750, `thiscall(manager, costume, slot)`), which also opens a costume the game's menu would not offer.
+3. In the editor Ember turns the editor's own costume and slot pages (in-process presses 0x200 and 0x800) until the
+   manager (`this` of its per-frame state, S 0xBC71E0: costume +0x50, slot +0x54) shows the player's costume and slot,
+   so the editor's windows say what it shows. A costume its pages do not offer (Alternate, behind the menus' DLC gate)
+   is given up after a round of pages: the editor opens the slot on the costume it shows, and the edit the player saves
+   is what the picker takes back. (The manager's own call, vtbl[0] S 0xBC8750 `thiscall(manager, costume, slot)`,
+   shows any costume's model but leaves the windows on the old costume and slot, where the player's presses then go
+   nowhere: seen with Kazuya. The pass, which only looks, uses the call.)
 4. The player edits. Back at the editor's top level commits (saves) and returns to the select; Ember's Back presses then
    leave the select and the mode; the shell is back on the team page with the look updated (`SfxtPickPages
    WithEditedColours`: the slot whose ids changed, preferring the one shown last).
