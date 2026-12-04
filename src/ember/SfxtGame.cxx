@@ -224,8 +224,11 @@ Capabilities SfxtCapabilities()
 	return caps;
 }
 
-// Auto delay's bands: SFV's to start with (PORT_DESIGN.md Q4), until SFxT's rollbacks are measured.
-constexpr sf4e::InputDelayBands kSfxtDelayBands = {100, 33};
+// Auto delay's bands: SF4's (1 frame through 80 ms, then one more per 70 ms). SFV's {100, 33}, the first choice, picked
+// 1 frame between 81 and 100 ms where SF4 picks 2; measured at a 100 ms round trip (EMBER_NETPLAY_RUNS.md part 8, r6),
+// delay 1 rolled back 22 % more often and deeper (mean depth 2.2 against 1.4), with six times the corrections a player
+// sees (a fighter moved by more than 0.1: 23-31 per battle against 3-5): not clearly fine, so SF4's.
+constexpr sf4e::InputDelayBands kSfxtDelayBands = sf4e::Sf4InputDelayBands;
 
 SfxtGameState s_state;
 SfxtInput s_input;
