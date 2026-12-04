@@ -894,8 +894,9 @@ offsets) and the table's vector lists were rebuilt (order only; the masks and se
 - w6-holders (Windows v Proton: the desktop int rig v the laptop's rig2, delay 0, 2 matches of 3/99 on JUR All floors,
   Guile & Ryu v Ken & Ibuki for the projectiles): 316 + 549 = 865/865 equal; seed bases alike (45aa0964, 953de65b);
   the second battle's 1,946 rollbacks left live effects differing in 0. (Its first try stopped at "other_build": the
-  desktop rig's install had not run, Git Bash having turned its `/home/...` argument into a Windows path; that old
-  build's start also dropped the rig's saved answer to the launcher's save question, set back to "fresh".)
+  desktop rig's install had not run, Git Bash having turned its `/home/...` argument into a Windows path. The install
+  also copies the laptop rig's settings, which have no answer to the launcher's save question, and this PC's Documents
+  hold a save: `sfxt-int-run.ps1 install` now writes the rig's "fresh" answer after the copy.)
 - y5-d0 (laptop pair, delay 0, 2 matches): 256/256 equal. trw4 (wait in Training): the call's count, the battle told to
   leave, the match; Setting diff 0 values.
 - The pause menu during a call: the library's `CallFollower` holds the count's last frame until the battle steps, so a
@@ -907,15 +908,24 @@ offsets) and the table's vector lists were rebuilt (order only; the masks and se
   (step 1 of 2) in front (`notes\sfxt\netplay-shots\package\pkg-fresh-welcome.png`). The rig's window shot is black
   for a fullscreen copy: `pkg-boot.sh` now also shoots each output.
 
+**Vector contents between machines (`ember/game` 82fca635, docs 933bd16e).** The mementos' vectors are now hashed in
+both scopes (heap-pointer vectors count only their length between peers), so the checkpoints two machines compare
+cover them. HashMasks.cxx now declares vectors as `Run(first, {Holds...})`, `UnseenRun<N>(first)` and a single
+`HashedVector{offset}`; the coverage reader evaluates them to the same memento offsets (5e6b4068), and the table needed no
+rebuild. On 5e6b4068 (library c9033c8ab): 107/107, addresses Community 317/317 and Steam 238/238 (80 absent).
+- w7-peers (Windows v Proton, the w6 setup: delay 0, Guile & Ryu v Ken & Ibuki, JUR All floors, 2 matches of 3/99):
+  316 + 549 = 865/865 equal, seed bases alike (30f9c866, e37e2b2a).
+- y6-d0 (laptop pair, delay 0, 2 matches): 256/256 equal. y7-d2 (laptop pair, delay 2, the same picks): 128 + 134 =
+  262/262 equal, rollbacks up to 7 deep (98 and 123 rollbacks, 284 and 462 frames replayed).
+
 ### State and next steps, in order
 
-State: `ember/integration` at the commit that adds this text (3fb54851 plus this text), built and staged on both laptop
-rigs and the desktop int rig; the interim package (0.1.0-beta.1 from 3fb54851, library c9033c8ab, SHA-256 58a41691...)
-is in `D:\sfxt-release\0.1.0-beta.1` and `notes\sfxt\PUBLISH.md` is its hand-off.
+State: `ember/integration` at the commit that adds this text: 5e6b4068 with the lab's docs (933bd16e) merged, built and
+staged on both laptop rigs and the desktop int rig. The final package (0.1.0-beta.1) is built from this commit;
+`notes\sfxt\PUBLISH.md` names its commit, library and hash.
 
-1. The lab's last determinism commit (`ember/game`): merge, one build, tests, addresses, a delay-0 pair.
-2. Then the final package (`pkg-build.sh` on the laptop), a package-only boot, and a private room and match between
-   the desktop and the laptop from the package alone; PUBLISH.md's commit, library and hash rows filled again.
-3. Not run: the chord's hold on the fight's directions on a real pad, a held pause menu during a call (read in the code
+1. Kate's: one private-room match between two PCs from the package alone. A player build has no hands-free room (the
+   dev room is a lab build's), and nothing drives input on the desktop.
+2. Not run: the chord's hold on the fight's directions on a real pad, a held pause menu during a call (read in the code
    above), silencing and warnings (the bridge's moderation), the match strip (a design choice), public rooms and ranks
    (the bridge deploy, Kate's).
