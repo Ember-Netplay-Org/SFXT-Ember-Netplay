@@ -71,6 +71,9 @@ public:
 		bool mispredict = false;          // replay once with perturbed inputs before each true replay
 		std::uint32_t perturbSeed = 1;    // which wrong inputs the perturbed replay plays
 		bool compareImages = false;       // also compare the restored image, not only its hash
+		// Also go back to frames that ignore the inputs but the game can load (BattleGame::Loadable: KOs, slow motion,
+		// Ready), which GGPO never loads: the lab's proof of the restore itself there.
+		bool inputsIgnoredToo = false;
 	};
 
 	enum class Verdict {

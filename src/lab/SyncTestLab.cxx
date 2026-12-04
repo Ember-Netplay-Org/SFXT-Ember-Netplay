@@ -146,7 +146,7 @@ void SyncTestLab::Begin(void* system) {
 		record_->Begin(battles_, header);
 	}
 	// Depth 0 is the reference run: every frame played and saved, none restored.
-	tester_.emplace(*probe_, netplay::SyncTester::Config{options_.distance, options_.scheduleSeed, options_.mispredict, 1, false});
+	tester_.emplace(*probe_, netplay::SyncTester::Config{options_.distance, options_.scheduleSeed, options_.mispredict, 1, false, options_.inputsIgnoredToo});
 	if (tester_->FirstMismatch().verdict != netplay::SyncTester::Verdict::Clean) return Mismatch();
 	netplay::Logf(log_, "lab: battle %u bound (System %p): %s", battles_, system, options_.distance ? "synctest" : "reference run");
 }
@@ -281,7 +281,7 @@ void SyncTestLab::WatchControl() {
 void SyncTestLab::WatchRequest() {
 	const std::uint8_t* machine = View().FlowMachine();
 	if (!machine || std::memcmp(machine + 0x74, request_.data(), request_.size()) == 0) return;
-	coverage_.Request(machine + 0x74);
+	coverage_.Request(machine + 0x74, View());
 	std::memcpy(request_.data(), machine + 0x74, request_.size());
 	char hex[3 * 0x1C + 1] = {}, text[0x1C + 1] = {};
 	for (std::size_t i = 0; i < request_.size(); ++i) {

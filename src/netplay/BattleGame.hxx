@@ -66,6 +66,9 @@ public:
 	// it starts from (SFxT: every frame but a running round of Fight). GGPO is
 	// told, so no rollback starts on such a frame.
 	virtual bool InputsIgnored() const = 0;
+	// Whether a Load of the state the next frame starts from is possible at all (the synctest's everyframe mode goes back
+	// to frames GGPO never loads; SFxT: any frame of the Fight scene, intros and other scenes are refused by type).
+	virtual bool Loadable() const { return !InputsIgnored(); }
 
 	// The hash of what Save(slot) recorded, in `scope`. Called right after that
 	// Save, before any other Save or Load.

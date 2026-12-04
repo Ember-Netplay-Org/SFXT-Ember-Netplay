@@ -41,7 +41,8 @@ bool ReadSyncTest(std::string_view value, LabOptions& o, std::string* why) {
 		return Fail(why, "SFXT_SYNCTEST: the depth is 0 (reference) or 1..8");
 	for (std::size_t i = 1; i < f.size(); ++i) {
 		if (f[i] == "mispredict") o.mispredict = true;
-		else if (!Number(f[i], o.scheduleSeed)) return Fail(why, "SFXT_SYNCTEST: a schedule seed (a number) or mispredict");
+		else if (f[i] == "everyframe") o.inputsIgnoredToo = true;
+		else if (!Number(f[i], o.scheduleSeed)) return Fail(why, "SFXT_SYNCTEST: a schedule seed (a number), mispredict or everyframe");
 	}
 	if (o.mispredict && o.distance == 0) return Fail(why, "SFXT_SYNCTEST: mispredict needs a depth");
 	return true;

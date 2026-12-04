@@ -137,6 +137,7 @@ public:
 	bool Load(int slot) override;
 	void Advance(const netplay::FrameInputs& inputs, netplay::FramePass pass) override;
 	bool InputsIgnored() const override;
+	bool Loadable() const override;
 	std::uint64_t HashSlot(int slot, netplay::HashScope scope) const override;
 	void AfterFrame() override;
 	const char* StateFailure() const override;

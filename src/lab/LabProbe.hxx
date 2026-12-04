@@ -94,6 +94,7 @@ public:
 	bool Load(int slot) override;
 	void Advance(const netplay::FrameInputs& inputs, netplay::FramePass pass) override;
 	bool InputsIgnored() const override { return game_.InputsIgnored(); }
+	bool Loadable() const override { return game_.Loadable(); }
 	std::uint64_t HashSlot(int slot, netplay::HashScope scope) const override { return game_.HashSlot(slot, scope); }
 	void AfterFrame() override { game_.AfterFrame(); }
 	const char* StateFailure() const override { return game_.StateFailure(); }

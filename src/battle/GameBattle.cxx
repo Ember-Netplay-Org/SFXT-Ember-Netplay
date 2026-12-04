@@ -294,6 +294,11 @@ bool GameBattle::InputsIgnored() const {
 	return !system_ || !(flow_.InFight() && flow_.RoundRunning());
 }
 
+// A Load of a frame outside the Fight scene is refused (FlowState: NotAFightFrame), every Fight frame restores.
+bool GameBattle::Loadable() const {
+	return system_ && flow_.InFight();
+}
+
 std::uint64_t GameBattle::HashSlot(int slotIndex, netplay::HashScope scope) const {
 	// The synctest's scope: the parts that will name a difference are kept now, while the rings still hold the save.
 	const bool local = scope == netplay::HashScope::Local;

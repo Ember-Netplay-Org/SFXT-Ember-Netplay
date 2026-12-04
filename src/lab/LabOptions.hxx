@@ -4,8 +4,10 @@
 // read once when the process starts. SFXT_SYNCTEST is the one that matters: with it set, the rollback core owns every
 // lab battle of this process and the sidecar's own netcode is not installed (src/sfxt/Sidecar.cxx, ChooseBattleOwner).
 //
-//   SFXT_SYNCTEST=<N>[,<seed>][,mispredict]  N 1..8: the synctest's depth (a check every N frames, N deep; with a seed,
-//                                            random spacing and depth 1..N); 0: the reference run, every frame saved and
+//   SFXT_SYNCTEST=<N>[,<seed>][,mispredict][,everyframe]
+//                                            N 1..8: the synctest's depth (a check every N frames, N deep; with a seed,
+//                                            random spacing and depth 1..N); everyframe: frames that ignore the inputs
+//                                            (intros, KOs, round and floor changes) are restored too, which GGPO never does; 0: the reference run, every frame saved and
 //                                            none restored (same bot, same seed: the frames a synctest run must equal)
 //   SFXT_LAB_BOT=<profile>[,<seed>]          LabBot's profile (standard, fireballs, supers, crossarts, pandora, assault,
 //                                            tags, throws, corner, idle: LabBot.hxx), seed
@@ -46,6 +48,7 @@ struct LabOptions {
 	int distance = 0;               // 0: reference run
 	std::uint32_t scheduleSeed = 0; // 0: a check every `distance` frames
 	bool mispredict = false;
+	bool inputsIgnoredToo = false;  // everyframe: loads of frames that ignore the inputs too
 	BotProfile bot = BotProfile::Standard;
 	std::uint32_t botSeed = 1;
 	std::uint32_t battleSeed = 0x5EED0000u;

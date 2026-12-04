@@ -76,7 +76,7 @@ bool SyncTester::SaveFrame(int frame)
 	if (!SaveTo(RingSlot(frame), frame, 0)) return false;
 	Entry& entry = At(frame);
 	entry.hash = game_.HashSlot(RingSlot(frame), HashScope::Local);
-	entry.restorable = !game_.InputsIgnored();
+	entry.restorable = config_.inputsIgnoredToo ? game_.Loadable() : !game_.InputsIgnored();
 	return true;
 }
 
