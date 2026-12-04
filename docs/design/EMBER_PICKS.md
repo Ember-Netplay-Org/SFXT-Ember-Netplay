@@ -73,6 +73,26 @@ colour 1 (own colours), 1 to 58 = colour 2 with the block set to palette id `ind
 (a different id per cluster) would have to travel with the pick: ten ids of one byte each (10 bytes) per fighter, 20
 for a team.
 
+### Seen 2026-12-03 evening: file 1 honours the block too (single-copy developer launches)
+
+Community v1.2 under Proton, `SFXT_FORCE_PICKS` with the fourth number written on all ten clusters of every fighter
+(`game/VersusLaunch` writes the block whatever the file), Urban War Zone, a grab 25 s into the round. Shots:
+`notes\sfxt
+etplay-shots\colour-test\`.
+
+| Request | What the game draws (Ryu, Guile, Chun-Li points) |
+|---|---|
+| file 1, block all 5 (`col-file1-pal5`) | every cluster blue: **file 1 paints from the block as well** |
+| file 2, block all 5 (`col-file2-pal5`) | every cluster blue, the same look as file 1 with the block |
+| file 1, block all 1 (`col-file1-pal1`) | a second built-in look, not the own colours: Ryu in a dark navy gi with red gloves, Guile in white and sand |
+| costume 2, file 1, empty block (`cos-2`) | the Swap costumes: Ryu in a green and red armour, Chun-Li as the panda |
+| costume 3, file 1, empty block (`cos-3`) | a third look: Ryu sleeveless in brown with red gloves and wraps, Chun-Li in a white qipao |
+
+So the game's own model (file 1 + the block, id 0 = the costume's own colours, id 1 = "Normal 2") matches what is seen;
+the table above this section (file 1 = own colours) held only because the block was empty. Costume 1 is the default,
+2 the Swap costume, 3 a third costume (the alternate pack) for Ryu and Chun-Li; the editor offering only "Original" and
+"Swap" was not looked into. Only recorded here: the costume engineer (`ember/costume-previews`) settles the model.
+
 ## Rule: no fighter twice on one team
 
 Source: `docs/design/online/BUILD_PLAN.md` I12 ("a 2v2 side never has one
