@@ -74,4 +74,9 @@ in `$SFXT_ROLLBACK_STATE` (default `~/sf4/scratch/sfxt-rollback`).
 cd tools && python3 -I -m unittest -v
 ```
 
-The socket tests use loopback ports picked free at run time and take about 5 s in total.
+The socket tests use loopback ports picked free at run time and take about 5 s in total. The build runs every self-test
+here and under `coverage/` and `roster/` with ctest (`tests/tools/tools.cmake`, label `script`, names `SfxtTools*`):
+
+```sh
+ctest --test-dir <build folder> -R SfxtTools
+```

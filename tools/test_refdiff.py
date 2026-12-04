@@ -1,10 +1,12 @@
 """Self-test of refdiff.py on fake frame records and state dumps (the lines tests/lab/frame_record_test.cxx pins)."""
 import io
 import pathlib
+import sys
 import tempfile
 import unittest
 
-import refdiff
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import refdiff  # noqa: E402
 
 HEADER = "# sfxt frame record 1: battle 1, synctest depth 0, bot supers seed 3, battle seed 5eed0000\n"
 
