@@ -171,3 +171,67 @@ R1 settled: `OnMenu(8, -1, -1); OnMenu(3, 14, 10)` from the main menu enters the
 (`CustomizeCharaMenu Transit CharaSelect`, the commit with no change). 49 pictures in the first 2 minutes before the run
 was stopped (the developer launch's `versus` arrived while the pass held the game: since then an armed launch makes the
 pass step aside). About 7.5 s a fighter of three costumes; 44-102 ms to read, crop, shrink and write one picture.
+
+### E. The automatic pass, from an empty cache (2026-12-03 20:05, 1280x720)
+
+155 pictures (50 fighters x 3 costumes, 5 guests x 1), none given up, **371 s** from the main menu (about 7.5 s a fighter
+of three costumes: the entry, the select's confirm and the editor's load, then each costume's load and 100 settling
+frames). 21 MB on disk (256x320 PNG, filter Sub, about 135 KB each). A second start reads the stamp and the folder: "0 of
+155 costume pictures to take". The contact sheet (`2-pass-contact-sheet-155.png`), every picture looked at: the right
+fighter and costume in each, head and feet inside the frame with the same box for the tallest (Hugo, Jack-X, Kuma's
+Alternate) and the smallest (Kuro, Toro), no part pulsing, no button guide; Ryu's costume 1 in its own colours although
+the save's Custom 1 had been edited (the previews are zeroed, the decided colours untouched).
+
+### D. The editor journey (2026-12-03 19:55-20:05)
+
+- From the picker in a private room (seated, not Ready; `3-journey-in-room-picker-editor-back.png`): the team page's
+  Colours row to Custom 1 shows its chips (one palette chip, nine own); Customize colours hid the shell and opened the
+  editor on Ryu, Original, Custom 1; in-process presses changed the skin and Back left: `the editor saved RYU costume 1
+  custom 1: 1.0.0.0.0.0.0.0.0.0`, `CustomizeCharaMenu Transit CharaSelect`, `CustomizeCharaSelect Transit Terminal`,
+  `CustomizeChara Transit Back`, the shell back on the team page on the same row, "Colours saved: Original, Custom 1",
+  the first chip now the costume's second colour.
+- A Tekken fighter in another costume and slot (Kazuya, Swap, Custom 2, `SFXT_DEV_EDIT`): first by the manager's call,
+  which showed Swap's model under the windows' "Original, Custom 1" and took no press after (fixed: the editor's own
+  pages, ce3a6df9); then the editor opened on "Swap, Custom 2", the visit returned to the main menu.
+- A console guest (Mega Man, Custom 1): saved `2.0.0.0.0.0.0.0.0.0`, back to the main menu.
+- The battle draws a saved slot as the editor showed it (`4-saved-slot-editor-vs-battle.png`: Ryu's Custom 1 with the
+  dark skin in the editor, on the VS screen and in the intro of a developer launch with that slot's ten ids).
+
+### B, D. Two copies in a private room (2026-12-03 20:35, `room-run.sh`, `SFXT_DEV_ROOM`, no global input)
+
+Rollback core path (`RoomBattle`, A3; the old netcode is gone from this branch since the merge of `ember/integration`
+5759422e). Copy B (guest) seated, not Ready, went to the editor for its point (Ken, Original, Custom 1:
+`SFXT_DEV_EDIT=point`), changed the skin by in-process presses and left: `the editor saved KEN costume 1 custom 1:
+24.0.0.0.0.0.0.0.0.0`; meanwhile copy A (host) readied and its own visit was refused: `the editor for RYU costume 1
+custom 1: you are Ready: take it back to change your colours`. Both Ready, one match: both copies filled the same
+request (`RYU/KEN vs KEN/CNL`, seed 6c9eb5e2), both VS screens show B's purple-skinned Ken (and A's Ryu in its Custom 1,
+the skin's second colour, close to its own) beside Chun-Li in Swap, and `sfxt-setting-diff.py`: **24 pointer dwords,
+0 value differences** (the chara infos' blocks included). Copy A's pass ran while it waited and stepped aside at its
+Ready (`the editor left PAU with no change`, then the battle). Grabs: `5-room-two-copies-editor-vs-battle.png`.
+
+A first attempt asked for A's visit 25 s after both were seated: A was not Ready yet, the visit opened, the run sent A
+no presses and A sat in the editor; A's parked Ready then expired ("The room did not finish the previous match in
+time"), as the room's rules say for a seat that is not at its main menu. `SFXT_DEV_EDIT=point,ready` replaced it.
+
+### F. The picker (2026-12-03, 1280x720 and 1600x900)
+
+`6-picker-beside-sf4-sfv.png`: SF4 Ember's costume gallery, SFV Ember's pick page and SFxT's team page side by side;
+`7-team-page-1600x900.png`, `8-team-page-1280x720-custom-chips.png`. The look pane follows SFV's (the picture on top,
+the words under it) with SF4's figure cards' fit (standing on its foot). The board's team pane names the costume and the
+colours ("Original / Own colours"); the room's seat caption names the costume alone ("Ryu & Ken · Original").
+
+## 10. Open product questions (recommended default first)
+
+1. **Alternate costumes in the editor.** The menus offer Alternate only under a DLC licence the community pack does not
+   grant; the battle loads it. Default: keep the licence as it is; a visit for an Alternate costume opens the costume the
+   editor offers, and an Alternate costume keeps Own and Second colours (its custom slots stay at the save's values,
+   usually the costume's own colours). Alternative: grant the Alternate licence bits in memory at boot (the files are on
+   every copy), so its custom slots can be edited too.
+2. **The pictures' background.** They show the editor's brick wall, where SF4's and SFV's looks are cut out. Default:
+   keep it (consistent across all 155, cheap). Alternative: hide the editor's backdrop movie during the pass and cut the
+   figure out (not researched).
+3. **A custom colour's picture.** The pane shows the costume in its own colours with the custom slot's chips under it
+   (the maintainer's decision: pictures are the default colours only). Default: as built.
+4. **The help pages.** Ember marks the first-visit help as seen before it enters the mode (in memory; the save keeps it
+   only when the game writes the save). Default: as built.
+

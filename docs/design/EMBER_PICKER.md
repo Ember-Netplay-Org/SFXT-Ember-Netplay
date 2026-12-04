@@ -521,3 +521,12 @@ resetting it after `SetEmbeddedReturn`, and prefer Ready only when it was opened
 - **L3, Random for more than the fighter**: the partner's Random card would become choosable, and `NoteRandom` would
   hand the runtime both rolls; the board's rule stays.
 - **L5, shared picker parts**: `FitBoard` and the slot drawing take no SFxT type and could move as they are.
+
+## 8. Costumes and colours (docs/design/EMBER_COSTUMES.md)
+
+The team page's rows per fighter are Fighter, Costume (Original, Swap, Alternate), Colours (Own colours, Second colours,
+Custom 1 to 3) and Customize colours (the game's own editor for that fighter). While one of a fighter's rows has the
+focus the pane shows that fighter's look as SF4's and SFV Ember's look pages do: the costume's full-body picture from the
+automatic pass (the card ground until the pass has reached it), the fighter, the costume and colours, and for a custom
+colour its ten chips from the player's save. The faces stay on the board, the team pane and the seats.
+

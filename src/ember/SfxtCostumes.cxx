@@ -211,29 +211,32 @@ void RunPass(IDirect3DDevice9* device, const Seen& seen)
 	if (frame.capture) TakePicture(device, *frame.capture);
 }
 
-// SFXT_DEV_EDIT=point|partner[,<seconds>] (docs/guides/DEV_SWITCHES.md): that fighter's visit is asked for as
-// "Customize colours" asks for it, at the main menu or under the shell (in a room: seated, both seats filled), the given
-// seconds after that first holds (0 by default), then every two seconds while the room refuses it (Ready, a match on
-// its way: each refusal logged), until one starts. A two-copy room run edits while seated with no global input.
+// SFXT_DEV_EDIT=point|partner[,<seconds>|,ready] (docs/guides/DEV_SWITCHES.md): that fighter's visit is asked for as
+// "Customize colours" asks for it, at the main menu or under the shell; in a room (or with SFXT_DEV_ROOM, once in one)
+// only seated with both seats filled. With seconds, that long after it first could be, then every two seconds while
+// the room refuses it (each refusal logged), until one starts; with "ready", once, the first frame the seat is Ready (the
+// refusal's check). A two-copy room run edits while seated with no global input.
 void DevEdit()
 {
 	static const char* setting = std::getenv("SFXT_DEV_EDIT");
+	static const bool roomRun = std::getenv("SFXT_DEV_ROOM") != nullptr;
 	static bool done = false;
 	static ULONGLONG nextTry = 0;
 	if (done || !setting || !*setting || !EmberRuntimeRunning() || PlaceNow() == Place::Elsewhere) return;
 	const auto snapshot = facade::GetRuntimeSnapshotShared();
+	const bool inRoom = snapshot->session.room != sf4e::netplay::RoomState::Idle;
 	int seat = 0;
 	const sf4e::room::Table* table = SeatTable(*snapshot, &seat);
-	if (snapshot->session.room != sf4e::netplay::RoomState::Idle && (!table || !table->p1 || !table->p2)) return;
+	if ((roomRun && !inRoom) || (inRoom && (!table || !table->p1 || !table->p2))) return;
+	const char* comma = std::strchr(setting, ',');
+	const bool whenReady = comma && std::strcmp(comma + 1, "ready") == 0;
+	if (whenReady && SeatNow() != SeatState::Ready) return;
 	const ULONGLONG now = GetTickCount64();
-	if (!nextTry) {
-		const char* comma = std::strchr(setting, ',');
-		nextTry = now + (comma ? std::strtoull(comma + 1, nullptr, 10) * 1000 : 0);
-	}
+	if (!nextTry) nextTry = now + (comma && !whenReady ? std::strtoull(comma + 1, nullptr, 10) * 1000 : 0);
 	if (now < nextTry) return;
 	nextTry = now + 2000;
 	const picks::SfxtFighter& member = std::strncmp(setting, "partner", 7) == 0 ? CurrentPick().team.partner : CurrentPick().team.point;
-	done = !Edit(member.id, member.costume, looks::CustomSlotOf(member.colour).value_or(0));
+	done = !Edit(member.id, member.costume, looks::CustomSlotOf(member.colour).value_or(0)) || whenReady;
 }
 
 } // namespace
