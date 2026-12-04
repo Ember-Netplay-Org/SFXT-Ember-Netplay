@@ -55,13 +55,18 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <limits>
 #include <vector>
 
+// The core's copy lives in its own inline namespace: the sidecar's original (src/sfxt/net) has the same names in the same
+// binary, and two inline definitions of one name must be identical (a copy that diverged was merged with the original
+// by the linker: heap corruption in every lab run, 2026-12-04). Users still write net::.
 namespace sfxt::net {
+inline namespace core {
 
 struct SoundArgs {
 	void* actor = nullptr;
@@ -95,10 +100,15 @@ struct Sound {
 	uint32_t start = 0;   // a stub's: the tick of its Play
 };
 
-// What a rollback saves and restores with the frame.
+// What a rollback saves and restores with the frame. A stub's serial counts the stubs of its own category only: a
+// fighter's voice handle (categories 9..12, which the voice component keeps, E8) must not depend on how many sounds
+// another category played in the frame. One shared serial made it depend on every stub sound: the stage's (a replay ran
+// its script once more, E8 at 1384, 2026-12-03) and, between two machines with different graphics settings, whatever
+// sound-playing presentation the quality level adds (the determinism lane, 2026-12-04: E8 differed in Peers on 10,333 of
+// 10,876 frames with every gameplay memento equal).
 struct SoundStubState {
 	std::vector<Sound> playing;
-	uint16_t serial = 0;
+	std::array<uint16_t, 256> serials{}; // per category (the handle's low byte)
 	uint32_t tick = 0; // simulated frames so far (each Frame scope is one)
 };
 
@@ -207,9 +217,10 @@ public:
 			state_.playing.erase(std::find_if(state_.playing.begin(), state_.playing.end(), same));
 			++counts_.pushedOut;
 		}
-		if (++state_.serial == 0) state_.serial = 1;
+		uint16_t& serial = state_.serials[static_cast<uint8_t>(args.category)];
+		if (++serial == 0) serial = 1;
 		++counts_.stubs;
-		const uint32_t handle = static_cast<uint32_t>(args.category & 0xFF) | 0xFF00u | static_cast<uint32_t>(state_.serial) << 16;
+		const uint32_t handle = static_cast<uint32_t>(args.category & 0xFF) | 0xFF00u | static_cast<uint32_t>(serial) << 16;
 		// The Actor's player starts a delayed sound (e frames) on its tick after them (C 0xB0F490), then it plays its length.
 		const uint32_t length = real_.LengthFrames(args);
 		const uint32_t end = length ? state_.tick + (args.e > 0 ? static_cast<uint32_t>(args.e) + 1 : 0) + length : 0;
@@ -494,4 +505,5 @@ private:
 	std::vector<const Sound*> start_; // Sync's scratch
 };
 
+} // namespace core
 } // namespace sfxt::net
