@@ -154,12 +154,13 @@ const sf4e::room::Table* SeatTable(const facade::RuntimeSnapshot& snapshot, int*
 }
 
 // Where the player's seat is: free to change their look, Ready, or in a match on its way (the room's own rule for a
-// change of fighter or appearance, ChangingFighterHold).
+// change of fighter or appearance, ChangingFighterHold). After a game (post-match, or one that failed) the seat is as
+// free as before it until a Ready: the pass resumes there, and a Ready for rematch sends it aside again.
 SeatState SeatNow()
 {
 	if (!EmberRuntimeRunning()) return SeatState::Free;
 	const auto snapshot = facade::GetRuntimeSnapshotShared();
-	if (snapshot->session.match != sf4e::netplay::MatchState::None) return SeatState::MatchStarting;
+	if (sf4e::netplay::Fighting(snapshot->session.match)) return SeatState::MatchStarting;
 	if (snapshot->session.readyPending) return SeatState::Ready;
 	int seat = 0;
 	const sf4e::room::Table* table = SeatTable(*snapshot, &seat);
