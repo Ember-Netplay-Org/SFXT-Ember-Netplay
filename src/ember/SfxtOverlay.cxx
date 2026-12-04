@@ -36,6 +36,8 @@ WNDPROC s_gameWndProc;
 // What the last frame published, for the window procedure: its menus take the input, and who F10 is for.
 std::atomic<bool> s_capture{false};
 std::atomic<sf4e::ui::F10Owner> s_f10{sf4e::ui::F10Owner::Game};
+// The last frame's menus or fight chat's message box held the keys and the mouse. Game thread.
+bool s_held = false;
 sf4e::ui::Win32InputBridge s_inputBridge;
 sf4e::ui::OverlayLifecycle s_lifecycle;
 
@@ -163,13 +165,12 @@ void Frame(IDirect3DDevice9* device)
 	ImGui::GetIO().MouseDrawCursor = capture;
 	sf4e::ui::SetOverlayCursorOwnership(capture);
 	// What the menus or fight chat's box had of the keys and the mouse is let go when they no longer hold them.
-	static bool held;
 	const bool holds = capture || (s_focused && sf4e::overlay::FightChat().Box().Open());
-	if (held && !holds) {
+	if (s_held && !holds) {
 		ImGui::GetIO().ClearInputKeys();
 		ImGui::GetIO().ClearInputMouse();
 	}
-	held = holds;
+	s_held = holds;
 	s_capture = capture;
 	s_f10 = shown.f10;
 	ImGui::Render();

@@ -141,3 +141,35 @@ Room on screen: ImGui lays out in the game's backbuffer pixels (`ImGui_ImplWin32
   `assets\flags` (the `SfxtShellAssets` target).
 - The game's own pictures (fighters, stages) for `SelectionArt`, the menu backdrop file, the battle HUD's measurements,
   and DirectInput sticks for Ember's menus.
+
+## The shell's features against SFV Ember 0.2.0 (audit 2026-12-04)
+
+What SFV Ember 0.2.0 (`D:\sf4-wt\sfv-020\src\ember`) wires through the library's seats and capabilities, and where SFxT
+stands. "Proven" means seen in a two-copy run on the laptop (`EMBER_NETPLAY_RUNS.md` part 9); "off" means a capability
+left false on purpose, with the reason in the file named. Training is the training lane's (`ember/training`).
+
+| Feature | SFV 0.2.0 | SFxT | Next |
+|---|---|---|---|
+| Fight chat: feed, message box, F1-F4 quick lines | `SfvFightChat.cxx`, `SfvShell.cxx` (seat, keys, box closed on focus loss and detach) | wired and proven (4a4c50ce, abf23bc2): `SfxtShell.cxx` `FightChatSeatOf`, `SfxtOverlay.cxx` window procedure; an open box holds the menu pads, so the game and GGPO get no input while it is open | none |
+| Fight chat: pad chord (View + direction) | `UpdateFightChatPad` (holds the chord's directions) | wired, unproven (abf23bc2: `HoldsMenuPads` samples it; the game's pad entries are held whole while the chord is held) | a pad run |
+| Mute, silenced, warnings, notice pages, rate limits | library only (`ui/ModerationGate`, `netplay/Moderation`) | mute proven (room chat); silencing and warnings need the bridge's moderation and were not exercised; no rate notice seen (a burst is queued one message at a time, as in SF4) | a bridge-side check |
+| In-fight netplay notices (stall, unstable link, countdown, hard notices) | `SfvHud.cxx` `DrawMatchNotice` without the strip | wired, unproven (abf23bc2 `DrawFightNotice`): before, `PushAlert` reached only the shell's status line | an impaired-link run |
+| Match strip (names, ping, delay, rollbacks) | `DrawSfvMatchHud` | not wired: needs SFxT's HUD measured for `BattleHud` (`SfxtProduct.cxx`), a placement choice | design |
+| Spectating | `caps.spectators`, watcher streams | off (`RoomBattle.hxx`: no spectators in this slice) | design: a spectator stream from the rollback core |
+| Replays and shared replays (with the winner) | `SfvReplays.cxx` | off (`NoReplays`, no `replayFiles`) | design: a recording format from seed and inputs |
+| Rematch in place | `rematchInPlace`, held WIN frames | off (`SfxtCatalog.cxx`, `RoomBattle.hxx`): every game returns to the main menu and launches again | design: the results screen held under rollback |
+| Player card, mastery (FP/BP), ready timers, room notices (kick, closed) | library | wired; FP/BP and idle stamps shown (pictures); the kick notice is lost when the shell was away (library: `ApplicationShell::UpdateRoomTransitions` says "You left the room."; sent to main) | library fix |
+| Rank names and emblems | `SfvRanks`, `LeagueImage` | not wired (`rankingClasses` null, `RankingEmblem` missing) | Kate's choice (`RANKS.md`) |
+| Controller layouts / button setup | stubs (same as SFxT) | stubs | design |
+| Update offer | release repository | off: no releases (`SfxtProduct.cxx`) | when SFxT Ember publishes |
+| Crash and desync report sending | launcher courier | off: the crash record stays local (`sfxt/CrashRecord.hxx`) | design: a courier and an endpoint |
+| Discord presence / invites, Steam identity | companion exe, Steam ticket | off (`SfxtProduct.cxx`, community exe has no Steam) | Kate's choice |
+| Random fighter follow | every game frame | wired (abf23bc2: every overlay frame, was only while the shell was shown) | none |
+| Arcade winner keeps the fighter (picker cue) | `KeepsFighter` into the picker | not wired in the picker (the room enforces it) | a picker cue for a kept team (small design) |
+| Banned stages | `caps.bannedStages` | off | the stand-in stage is a choice |
+| Shortcut hint, menu backdrop (static), Online play, rooms, Arcade/King boards, tournaments' summons | library | wired (Online play, rooms, team seats and the units board proven) | none |
+| Music, frame meter in matches | off in SFV too | off | none |
+
+Settings rows the library offers to every game though SFxT has nothing behind them (Match HUD panel, HUD name offset,
+Training auto ready, Save watched replays, Share replays, Watched picture, Send problem reports): a library gating fix,
+described for main.
