@@ -146,10 +146,10 @@ void GameBattle::Unbind() {
 	              patches.seedWritten ? "written" : "not written");
 	netplay::Logf(log_,
 	              "effects: saves %u restores %u over-budget %u corrupt %u peak %zu KiB held %zu reclaim-overflow %u kills repeated %u "
-	              "stage effects %u slots unknown %u",
+	              "stage effects %u bookkeeping unknown %u",
 	              effects.pools.saves, effects.pools.restores, effects.pools.overBudget, effects.pools.corrupt,
 	              effects.pools.peakPayload / 1024, effects.held, effects.reclaimOverflows, effects.killsRepeated,
-	              effects.stageEffects, effects.slotsUnknown);
+	              effects.stageEffects, effects.booksUnknown);
 	extras_.Unbind();
 	flow_.Unbind();
 	system_ = nullptr;

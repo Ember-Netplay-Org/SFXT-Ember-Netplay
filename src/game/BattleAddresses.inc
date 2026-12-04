@@ -47,6 +47,7 @@ VTABLE(objects, projectileActor, 0xE3915C, 0xE3412C, ".?AVActor@Detail@Projectil
 VTABLE(objects, soundActor, 0xE39DCC, 0xE34D9C, ".?AVActor@Detail@Sound@Battle@SFTK@XG@@")
 VTABLE(objects, decorActor, 0xE38C64, 0xE33C34, ".?AVActor@Detail@Decor@Battle@SFTK@XG@@")
 VTABLE(objects, decorFxActor, 0xE3BCBC, 0xE36C8C, ".?AVActor@Detail@DecorFx@Battle@SFTK@XG@@")
+VTABLE(objects, fieldActor, 0xE377C4, 0xE32794, ".?AVActor@Detail@Field@Battle@SFTK@XG@@")
 
 // The recording classes the RING rows below need (package B3): the memento tables' vftables of every class whose slot 6
 // records into a ring of its own, named here so a RING row can name its class.
@@ -111,7 +112,11 @@ CODE(flow, sceneEnter, 0x832390, 0x82D1A0, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 
 // object locator in both databases (package B2).
 VTABLE(flow, fightScene, 0xE3E4AC, 0xE3947C, ".?AVFight@Main@Flow@Battle@SFTK@XG@@")
 
-// Components: the fighter ActionComponent getter is in kBuilds. The voice component getter (a thunk) is OnlineBuild
+// Components: the fighter ActionComponent getter is in kBuilds. Community 0x481290, not 0x47EE50 (which the decompile
+// corpus's call-graph match pairs with S 0x47E910): the two getters differ only by their type key, and the fighter's
+// memento save (S 0x8D3A40 / C 0x8CE850) calls C 0x481290 where Steam calls 0x47E910 (the first component, its
+// IMementoable at +0x1C, memento +0x1C10) and C 0x47EE50 where Steam calls 0x47EA90 (the second, slot 140); C 0x481290's
+// callers are S 0x47E910's (the projectile states S 0x886910.. = C 0x881740..). The voice component getter (a thunk) is OnlineBuild
 // (Community only): its bytes match six places in the Steam file, so Steam stays absent (0).
 CODE(components, actionComponent, 0x47E910, 0x481290, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 08 56 57 A1 ??")
 CODE(components, voiceComponent, 0x0, 0x4FC680, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 10 56 57 A1 ??")
@@ -212,6 +217,12 @@ CODE(effects, actorAlive, 0x49BE40, 0x49C650, "8B 41 5C 8B 00 C3")
 CODE(effects, actorUpdate, 0x4779C0, 0x478150, "55 8B EC 53 56 57 8B D9 8B 7B 3C 2B 7B 38 33 F6 C1 FF 03 85 FF 74 1D 8B")
 CODE(effects, luaEffectCreate, 0xB562D0, 0xB51720, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 70 A1")
 CODE(effects, decorFxDeleter, 0xB55C70, 0xB510C0, "55 8B EC B8 01 00 00 00 84 05 ?? ?? ?? ?? 75 18 09 05 ?? ?? ?? ?? E8 ??")
+// The stage's own script (Field::Detail::Actor, presentation: PresentationActors.hxx): its update (time, the queued
+// signals' "OnReceiveSignal", "OnUpdate"; S 0x89C2D0), its signal post (vf23: queued for the next update, and handed to
+// the decor) and its message handler (vf24: "OnReceiveMessage" at once).
+CODE(effects, fieldUpdate, 0x89C2D0, 0x8970F0, "55 8B EC 83 E4 F0 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 81 EC 88 00 00 00 A1")
+CODE(effects, fieldSignal, 0x899C30, 0x894A50, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 1C 53 56 A1")
+CODE(effects, fieldMessage, 0x89C7A0, 0x8975C0, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 30 A1")
 
 // Battle::ReplayIO singleton global and its vftable (idle assertion only): OnlineBuild (BATTLE_INPUT.md).
 DATA(replay, io, 0x11CD638, 0x11C7430)

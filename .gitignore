@@ -9,3 +9,5 @@ build/
 # Pester 5's -CI report (CI's patch tests); the release script needs a clean checkout
 testResults.xml
 
+# Python bytecode (tools/coverage)
+__pycache__/
