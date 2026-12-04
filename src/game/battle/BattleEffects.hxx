@@ -130,6 +130,17 @@ public:
 		~Trace() = default;
 	};
 	void SetTrace(Trace* trace) { trace_ = trace; }
+	// The lab's coverage: every signal (Field vf23) and message (the field's message handler) the battle posts to the stage
+	// on a live frame, as the game passes it.
+	enum class StagePost : std::uint8_t { Signal, Message };
+	class SignalWatch {
+	public:
+		virtual void Posted(StagePost kind, const void* what) = 0;
+
+	protected:
+		~SignalWatch() = default;
+	};
+	void SetSignalWatch(SignalWatch* watch) { signalWatch_ = watch; }
 
 private:
 	static BattleEffects* s_owner;
@@ -171,6 +182,7 @@ private:
 	// container a thread is reclaiming is the thread's own (BattleEffects.cxx).
 	mutable std::mutex lock_;
 	Trace* trace_ = nullptr;
+	SignalWatch* signalWatch_ = nullptr;
 
 	// The originals: the two slots' entries and the six detours' trampolines (each starts as the function's address).
 	void* reclaim_original_ = nullptr;

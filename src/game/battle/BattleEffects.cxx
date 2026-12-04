@@ -337,6 +337,7 @@ int __fastcall BattleEffects::FieldUpdateShim(void* field, void*) {
 int __fastcall BattleEffects::FieldSignalShim(void* field, void*, void* signal) {
 	BattleEffects& self = *s_owner;
 	if (self.Replaying()) return 0;
+	if (self.signalWatch_) self.signalWatch_->Posted(StagePost::Signal, signal);
 	const LiveOnlyEntries stage(self);
 	return reinterpret_cast<FieldPostFn>(self.fieldSignal_)(field, signal);
 }
@@ -344,6 +345,7 @@ int __fastcall BattleEffects::FieldSignalShim(void* field, void*, void* signal) 
 int __fastcall BattleEffects::FieldMessageShim(void* field, void*, void* message) {
 	BattleEffects& self = *s_owner;
 	if (self.Replaying()) return 0;
+	if (self.signalWatch_) self.signalWatch_->Posted(StagePost::Message, message);
 	const PresentationScope presentation;
 	const LiveOnlyEntries stage(self);
 	return reinterpret_cast<FieldPostFn>(self.fieldMessage_)(field, message);
