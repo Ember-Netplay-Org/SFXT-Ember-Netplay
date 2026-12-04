@@ -24,6 +24,9 @@ namespace sfxt::preview {
 // the top to the foot, stored at most kSourceHeight rows tall.
 inline constexpr ViewerBox kSourceBox{0.521, 0.0, 0.736, 1.0};
 inline constexpr int kSourceHeight = 540;
+// A cut-out's grab: the scene is drawn before the editor's panels, so it reaches from the stage's centre to its right
+// (the model stands at 0.50): a wide figure such as Hugo is not cut by the panels' edge.
+inline constexpr ViewerBox kCutOutBox{0.4445, 0.0, 0.889, 1.0};
 
 // The backdrop: per pixel, the value most of `grabs` share (exactly, at least twice); a pixel no value repeats in is
 // unknown (alpha 0). All grabs the same size, or none.
@@ -53,6 +56,13 @@ struct FigureFound {
 // most of them (specks and the name tag's letters stand apart); none when nothing differs.
 std::optional<FigureFound> FigureBox(const Bgra& grab, const Bgra& backdrop);
 
+// A cut-out's pixel belongs to the figure from this coverage up (of 255): its faintest edges and glows do not stretch
+// the box.
+inline constexpr int kCoverageFloor = 8;
+// The box of a cut-out's figure (CutOut.hxx): every pixel covered from kCoverageFloor up, exact (the capture draws the
+// figure alone); none when nothing is covered.
+std::optional<FigureFound> CoverageBox(const Bgra& cutOut);
+
 struct FitRule {
 	int width = 256, height = 320;      // the picture
 	double headMargin = 0.06;           // of the picture's height, above a standing figure's head
@@ -61,7 +71,7 @@ struct FitRule {
 	double standingHeight = 0.62;       // a standing figure's height, of the source grab's height
 	double smallFigure = 0.6;           // a figure under this share of the standing room is scaled up
 	double maxUpscale = 1.6;            // at most this times the standing scale
-	int version = 3;                    // the rule's version, in the pictures' cache stamp (crop.txt)
+	int version = 5;                    // the rule's version, in the pictures' cache stamp (crop.txt)
 };
 // Where the picture takes its pixels: picture pixel (x, y) shows grab pixel (left + x / scale, top + y / scale).
 struct Fit {
@@ -70,8 +80,11 @@ struct Fit {
 // The picture's window stays inside the grab across where the grab is wide enough (shifted off the box's centre rather
 // than repeating the grab's edge).
 Fit FitFigure(const Rect& box, int grabWidth, int grabHeight, const FitRule& rule);
-// The picture of `grab` under `fit`, `width` x `height`: an area average where it shrinks, bilinear where it grows,
-// the grab's edge repeated outside it.
-Bgra Resample(const Bgra& grab, const Fit& fit, int width, int height);
+// What a picture shows where its window reaches outside the grab: the grab's edge repeated (a walled grab: more floor
+// and wall), or nothing (a cut-out: a figure the frame's foot cuts ends there, it is not smeared down).
+enum class Outside { RepeatEdge, Clear };
+// The picture of `grab` under `fit`, `width` x `height`: an area average where it shrinks, bilinear where it grows.
+// All four channels, so a premultiplied cut-out resamples as one.
+Bgra Resample(const Bgra& grab, const Fit& fit, int width, int height, Outside outside);
 
 } // namespace sfxt::preview

@@ -40,9 +40,12 @@ Bgra Crop(const Bgra& frame, const Rect& rect);
 // An area average down to `height` rows, the width in proportion; a picture already that small is kept as it is.
 Bgra Shrink(const Bgra& picture, int height);
 
-// An 8-bit RGB PNG of the picture (the back buffer's alpha is not coverage, so it is dropped).
-std::vector<std::uint8_t> EncodePng(const Bgra& picture);
-// A PNG as EncodePng writes it (8-bit RGB, filters None and Sub), opaque; none for anything else.
+// What a PNG keeps of a picture: its colour alone (a grab of the back buffer, whose alpha is not coverage), or its
+// colour and alpha (a cut-out).
+enum class PngChannels { Rgb, Rgba };
+// An 8-bit PNG of the picture.
+std::vector<std::uint8_t> EncodePng(const Bgra& picture, PngChannels channels);
+// A PNG as EncodePng writes it (8-bit RGB or RGBA, filters None and Sub), RGB ones opaque; none for anything else.
 std::optional<Bgra> DecodePng(std::span<const std::uint8_t> file);
 
 

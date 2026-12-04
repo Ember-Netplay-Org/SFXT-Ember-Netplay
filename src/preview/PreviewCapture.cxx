@@ -1,6 +1,8 @@
-// A costume's picture from the drawn frame (PreviewCapture.hxx).
+// A costume's sources from the drawn frames (PreviewCapture.hxx).
 #include "preview/PreviewCapture.hxx"
 
+#include "preview/Com.hxx"
+#include "preview/CutOut.hxx"
 #include "preview/LookFit.hxx"
 
 #include <windows.h>
@@ -14,34 +16,34 @@ namespace sfxt::preview {
 
 namespace {
 
-struct Release {
-	void operator()(IUnknown* object) const { object->Release(); }
-};
-template <class T> using Com = std::unique_ptr<T, Release>;
+// `area` of a frame at the stored size, or none when the area is outside it.
+std::optional<Bgra> SourceOf(const Bgra& frame, const ViewerBox& area)
+{
+	const std::optional<Rect> box = PlaceBox(area, frame.width, frame.height);
+	if (!box) return std::nullopt;
+	return Shrink(Crop(frame, *box), kSourceHeight);
+}
 
-// The device's back buffer as the game finished it: resolved first when it is multisampled, then copied to system memory.
-// Only the two 32-bit formats a D3D9 game's back buffer has in practice; the reason in *why otherwise.
-std::optional<Bgra> ReadBackBuffer(IDirect3DDevice9* device, std::string* why)
+} // namespace
+
+std::optional<Bgra> ReadSurface(IDirect3DDevice9* device, IDirect3DSurface9* surface, std::string* why)
 {
 	const auto fail = [why](std::string reason) {
 		*why = std::move(reason);
 		return std::optional<Bgra>();
 	};
-	IDirect3DSurface9* raw = nullptr;
-	if (FAILED(device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &raw))) return fail("GetBackBuffer failed");
-	Com<IDirect3DSurface9> back(raw);
 	D3DSURFACE_DESC desc;
-	back->GetDesc(&desc);
+	surface->GetDesc(&desc);
 	if (desc.Format != D3DFMT_X8R8G8B8 && desc.Format != D3DFMT_A8R8G8B8)
-		return fail("back buffer format " + std::to_string(static_cast<int>(desc.Format)) + " is not 32-bit RGB");
+		return fail("format " + std::to_string(static_cast<int>(desc.Format)) + " is not 32-bit RGB");
+	IDirect3DSurface9* raw = nullptr;
 	Com<IDirect3DSurface9> resolved;
-	IDirect3DSurface9* source = back.get();
+	IDirect3DSurface9* source = surface;
 	if (desc.MultiSampleType != D3DMULTISAMPLE_NONE) {
 		if (FAILED(device->CreateRenderTarget(desc.Width, desc.Height, desc.Format, D3DMULTISAMPLE_NONE, 0, FALSE, &raw, nullptr)))
 			return fail("CreateRenderTarget failed");
 		resolved.reset(raw);
-		if (FAILED(device->StretchRect(back.get(), nullptr, resolved.get(), nullptr, D3DTEXF_NONE)))
-			return fail("StretchRect failed");
+		if (FAILED(device->StretchRect(surface, nullptr, resolved.get(), nullptr, D3DTEXF_NONE))) return fail("StretchRect failed");
 		source = resolved.get();
 	}
 	if (FAILED(device->CreateOffscreenPlainSurface(desc.Width, desc.Height, desc.Format, D3DPOOL_SYSTEMMEM, &raw, nullptr)))
@@ -59,23 +61,52 @@ std::optional<Bgra> ReadBackBuffer(IDirect3DDevice9* device, std::string* why)
 	return frame;
 }
 
-} // namespace
-
 std::optional<Bgra> ReadFrame(IDirect3DDevice9* device, std::string* why)
 {
-	return ReadBackBuffer(device, why);
-}
-
-std::optional<Bgra> TakeLookSource(IDirect3DDevice9* device, std::string* why)
-{
-	const std::optional<Bgra> frame = ReadBackBuffer(device, why);
-	if (!frame) return std::nullopt;
-	const std::optional<Rect> box = PlaceBox(kSourceBox, frame->width, frame->height);
-	if (!box) {
-		*why = "the model's box is outside the " + std::to_string(frame->width) + "x" + std::to_string(frame->height) + " frame";
+	IDirect3DSurface9* raw = nullptr;
+	if (FAILED(device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &raw))) {
+		*why = "GetBackBuffer failed";
 		return std::nullopt;
 	}
-	return Shrink(Crop(*frame, *box), kSourceHeight);
+	const Com<IDirect3DSurface9> back(raw);
+	return ReadSurface(device, back.get(), why);
+}
+
+LookGrab::~LookGrab()
+{
+	if (armed_) twobackdrops::Cancel();
+}
+
+LookGrab::Progress LookGrab::Frame(IDirect3DDevice9* device)
+{
+	if (!started_) {
+		started_ = true;
+		const std::optional<Bgra> frame = ReadFrame(device, &failure_);
+		std::optional<Bgra> walled = frame ? SourceOf(*frame, kSourceBox) : std::nullopt;
+		if (!walled) {
+			if (frame) failure_ = "the model's box is outside the " + std::to_string(frame->width) + "x" + std::to_string(frame->height) + " frame";
+			return Progress::Failed;
+		}
+		sources_.walled = std::move(*walled);
+		if (style_ == LookStyle::Wall) return Progress::Done;
+		twobackdrops::Arm(device);
+		armed_ = true;
+		return Progress::Waiting;
+	}
+	twobackdrops::Taken taken = twobackdrops::Take();
+	if (std::holds_alternative<twobackdrops::Waiting>(taken)) return Progress::Waiting;
+	armed_ = false;
+	if (std::string* why = std::get_if<std::string>(&taken)) {
+		sources_.noCutOut = std::move(*why);
+		return Progress::Done;
+	}
+	const twobackdrops::Grabbed& grabbed = std::get<twobackdrops::Grabbed>(taken);
+	drawn_ = grabbed.drawn;
+	const std::optional<Bgra> black = SourceOf(grabbed.frames.black, kCutOutBox), white = SourceOf(grabbed.frames.white, kCutOutBox),
+	                          finished = SourceOf(grabbed.frames.finished, kCutOutBox);
+	if (!black || !white || !finished) sources_.noCutOut = "the cut-out's box is outside the frame";
+	else if (!(sources_.cutOut = SolveCutOut(*black, *white, *finished))) sources_.noCutOut = "the scene and the finished frame differ in size";
+	return Progress::Done;
 }
 
 } // namespace sfxt::preview

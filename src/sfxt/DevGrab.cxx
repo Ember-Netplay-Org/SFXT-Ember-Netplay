@@ -5,6 +5,7 @@
 #include "Instance.hxx"
 #include "PolledFile.hxx"
 #include "Sfxt.hxx"
+#include "preview/Com.hxx"
 #include "preview/PreviewCapture.hxx"
 
 #include <windows.h>
@@ -51,15 +52,11 @@ void WritePng(IDirect3DDevice9* device, const std::string& name)
 		Log("grab: %s: %s", name.c_str(), why.c_str());
 		return;
 	}
-	const std::vector<std::uint8_t> png = preview::EncodePng(*frame);
+	const std::vector<std::uint8_t> png = preview::EncodePng(*frame, preview::PngChannels::Rgb);
 	std::ofstream out(GrabFolder() / (name + ".png"), std::ios::binary);
 	out.write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
 	Log("grab: %s %dx%d%s", name.c_str(), frame->width, frame->height, out.good() ? "" : " NOT WRITTEN");
 }
-
-struct Release {
-	void operator()(IUnknown* object) const { object->Release(); }
-};
 
 // A stream of presented frames into one file. The back buffer is copied into a system-memory surface kept for the stream
 // (it survives a device reset; a new back buffer size makes a new one), then shrunk by a box filter into the record.
@@ -99,11 +96,11 @@ private:
 	{
 		IDirect3DSurface9* raw = nullptr;
 		if (FAILED(device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &raw))) return "GetBackBuffer failed";
-		std::unique_ptr<IDirect3DSurface9, Release> back(raw);
+		preview::Com<IDirect3DSurface9> back(raw);
 		D3DSURFACE_DESC desc;
 		back->GetDesc(&desc);
 		if (desc.Format != D3DFMT_X8R8G8B8 && desc.Format != D3DFMT_A8R8G8B8) return "the back buffer is not 32-bit RGB";
-		std::unique_ptr<IDirect3DSurface9, Release> resolved;
+		preview::Com<IDirect3DSurface9> resolved;
 		IDirect3DSurface9* source = back.get();
 		if (desc.MultiSampleType != D3DMULTISAMPLE_NONE) {
 			if (FAILED(device->CreateRenderTarget(desc.Width, desc.Height, desc.Format, D3DMULTISAMPLE_NONE, 0, FALSE, &raw, nullptr)))
@@ -151,7 +148,7 @@ private:
 	int left_, width_;
 	std::shared_ptr<AsyncWriter> writer_;
 	LARGE_INTEGER frequency_{};
-	std::unique_ptr<IDirect3DSurface9, Release> copy_;
+	preview::Com<IDirect3DSurface9> copy_;
 	UINT copyWidth_ = 0, copyHeight_ = 0;
 	std::string record_;
 	int written_ = 0, failures_ = 0;
