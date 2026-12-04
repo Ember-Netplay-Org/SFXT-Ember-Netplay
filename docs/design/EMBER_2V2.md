@@ -343,10 +343,36 @@ fighters, the hash relay stamped with the sender's slot, the leave that ends the
 - Dev room: `SFXT_DEV_ROOM=host|guest,<matches>,<seat>`, `SFXT_DEV_TEAMS=pairs`; runner
   `laptop-setup/linux/sfxt-2v2/room4.sh` (four copies of the mesh rig).
 
+### Stage 5: four humans through a private room (laptop, Proton, `room4.sh`, no global input)
+
+Four copies of the mesh rig, each one human's fighter (LabBot `standard` on its own input slot), copy a hosting the
+private room and making table 0 a table of pairs, b, c and d joining by the invitation file, each in its own seat (a P1,
+b P2, c P1's partner, d P2's partner), every copy readying with its own pick's point. Rules 3 rounds of 60 s.
+
+| Run | Teams, stage | Delay | Matches | Checkpoints equal a-b, a-c, a-d | Rollbacks per copy |
+|---|---|---|---|---|---|
+| r4-d2 | RYU/CNL v GUL/SGT, UWZ | 2 | 2 | 606/606 each | 0-4 |
+| r4-d0 | KAZ/HEI v JIN/NIN, MSR | 0 | 2 | 699/699 each | 846-3,471 (depth up to 5) |
+| r4-leave | RYU/CNL v GUL/SGT, d leaves 20 s in | 2 | 1 | 40/40 each until the leave | |
+| r4-pics | KAZ/HEI v JIN/NIN, MSR | 0 | 1 | (pictures) | |
+
+Results identical on all four in every match; every copy back in the room between matches, the next match started by
+the four Readys. The leave: the three others' battles left at once ("peer lost"), no result captured on any copy, the
+room's game ended with the leaver's departure. Pictures (`notes\sfxt\2v2-shots`): the same battle frame (3691) as
+each of the four copies drew it (`same-frame.py` over each copy's own frame stream; mean grey difference to a's 0.11 to
+0.22), and the room's table of pairs as each copy showed it with three Ready and d seated (`room-board-*`).
+
+1v1 regression through a room on the same build (`pair.sh`): delay 2, 2 matches, 652/652; delay 0, 2 matches, 673/673;
+results equal.
+
 ## 10. Not done (end of this pass)
 
-- The room model for pair tables, the hash relay keyed by sender, the UI (library: `docs/design/PAIR_TABLES.md`, "Not
-  built yet"); SFxT's room match as a pair launch (`RoomLaunch`, `RoomBattle::OnSessionSynced` for four, the verifier per
-  sender) waits on them.
-- Four copies through a private room (stage 5); four copies through the developer mesh (`SFXT_DEV_MESH`) is the step
-  before it.
+- A desktop leg (two copies on the laptop and two on the desktop): all four proof copies ran on the laptop.
+- A pair side's words on the smallest card (1280x720 with Members open): each player's tag is cut ("pla...") beside
+  its ping chip and Ready; the faces and chips read, the names whole in the tooltip and on larger cards.
+- The bar's Partner button stays (disabled) at a table of pairs: the library offers the Ultra row by the catalog's
+  Ultra choices, which SFxT uses for the partner.
+- The thermo-nuclear review's structural recommendation (one array of seats on `Table`, `teams` as a table field, a
+  `TableShape` query, one hash buffer keyed by sender): the readers it found blind to partners are fixed; the fold is
+  owed (PAIR_TABLES.md "Not built").
+- Public tables of pairs (Kate's room host deploy), spectators, Arcade and King pairs: section 7.

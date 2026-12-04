@@ -329,14 +329,13 @@ private:
 		}
 		const auto& room = now.Room();
 		// SFXT_DEV_TEAMS=pairs: the host's table of pairs first, so the partners' seats exist when the guests ask.
-		if (plan_.side == Side::Host && plan_.pairs && room.tables[0].rules.teams != sf4e::room::Teams::Pairs) {
+		if (plan_.side == Side::Host && plan_.pairs && room.teams != sf4e::room::Teams::Pairs) {
 			if (Every(3)) {
-				commands::RoomAction rules = TableAction(now, sf4e::room::ActionKind::SetRules);
-				rules.roomAction.rules = room.tables[0].rules;
-				rules.roomAction.rules.teams = sf4e::room::Teams::Pairs;
-				facade::SubmitRuntimeCommand(std::move(rules));
+				commands::RoomAction teams = TableAction(now, sf4e::room::ActionKind::SetTeams);
+				teams.roomAction.teams = sf4e::room::Teams::Pairs;
+				facade::SubmitRuntimeCommand(std::move(teams));
 			}
-			if (Late(60)) Stop("seat", "table 0 never became a table of pairs");
+			if (Late(60)) Stop("seat", "the room never became a room of pairs");
 			return;
 		}
 		if (now.localSlot == plan_.seat) {
