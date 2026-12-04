@@ -19,6 +19,7 @@
 #include <windows.h>
 #include <d3d9.h>
 
+#include <filesystem>
 #include <functional>
 
 namespace sfxte {
@@ -51,6 +52,9 @@ struct OverlayUi {
 	std::function<void()> closing;
 	// The player's interface size, times the picture's own scale (1 at 1080 lines).
 	std::function<float()> interfaceScale;
+	// Where the game's pictures are read (Pictures): empty, the game's folder; a lab build's test folder (SFXT_ART_ROOT; an
+	// empty one shows the picker with none of them).
+	std::filesystem::path artRoot;
 };
 
 // The interface; until one is set the overlay draws nothing and the game keeps every input. Before the first frame.

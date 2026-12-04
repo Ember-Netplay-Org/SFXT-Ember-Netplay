@@ -17,8 +17,6 @@
 #include "common/RandomPool.hxx" // resolveStage takes one
 #include "netplay/SettingsStore.hxx"
 
-#include <windows.h>
-
 #include <algorithm>
 #include <cwctype>
 #include <filesystem>
@@ -264,8 +262,9 @@ TEST_CASE("the player's name is the profile's display name in Ember's settings, 
 
 TEST_CASE("xlive.dll reads the player's name through the sidecar's export, cut to its buffer")
 {
-	// A test copy's name (SFXT_NAME) comes first and is read once per process: this is the process's first ask.
-	SetEnvironmentVariableW(L"SFXT_NAME", L"player2");
+	// A test copy's name (a lab build's SFXT_NAME, through the sidecar's layer) comes first, and the name is read once per
+	// process: this is the process's first ask.
+	UseTestName("player2");
 	CHECK(TestCopy());
 	CHECK(PlayerName() == "player2");
 	char name[16] = {};
@@ -275,5 +274,4 @@ TEST_CASE("xlive.dll reads the player's name through the sidecar's export, cut t
 	CHECK(SfxtPlayerName(shortName, sizeof shortName) == 3);
 	CHECK(std::string(shortName) == "pla");
 	CHECK(SfxtPlayerName(nullptr, 0) == 0);
-	SetEnvironmentVariableW(L"SFXT_NAME", nullptr);
 }

@@ -2,9 +2,9 @@
 
 // The one name this copy's player plays under, in Ember's rooms (the runtime's display name, EmberHost) and in the game's
 // own screens (the main menu's Battle Profile, through Ember's xlive.dll: XUserGetName and XUserGetSigninInfo). It is the
-// profile's saved displayName in Ember's settings (the library's SettingsStore beside the sidecar), or a test copy's own
-// (SFXT_NAME, the two-copy rig's player1 and player2), which is never saved; empty when neither is set: the runtime then
-// plays as "Player", and so does xlive.
+// profile's saved displayName in Ember's settings (the library's SettingsStore beside the sidecar), or in a lab build a
+// test copy's own (SidecarLayer::testName: SFXT_NAME, the two-copy rig's player1 and player2), which is never saved; empty
+// when neither is set: the runtime then plays as "Player", and so does xlive.
 //
 // Read once per process, at the first ask: xlive asks in XLiveInitializeEx, the game's first GFWL call, before the
 // runtime starts. A name changed in Ember's settings reaches the game's screens at the next start.
@@ -19,6 +19,9 @@ class SettingsStore;
 }
 
 namespace sfxte {
+
+// A test copy's name (a lab build's), before the first ask (DllMain: EmberHost::InstallEmber). Empty: none.
+void UseTestName(std::string name);
 
 // The name for this copy (see above). Any thread; the first call reads the settings.
 const std::string& PlayerName();

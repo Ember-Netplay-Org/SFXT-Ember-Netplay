@@ -26,18 +26,21 @@
 #include <string>
 #include <string_view>
 
+#include "DevGrab.hxx"
+#include "DevLaunch.hxx"
+#include "ember/DevRoom.hxx"
 #include "lab/LabInstall.hxx"
 #include "lab/NetplayBot.hxx"
 #include "lab/NetplayCoverage.hxx"
 #include "lab/NetplayRecord.hxx"
 #include "lab/DevFault.hxx"
 #include "lab/PresentProbe.hxx"
+#include "game/FrameLimiter.hxx"
 #include "game/VersusLaunch.hxx"
 #endif
 
 #include "ConsoleColours.hxx"
 #include "CrashRecord.hxx"
-#include "DevGrab.hxx"
 #include "Documents.hxx"
 #include "GameData.hxx"
 #include "HangWatch.hxx"
@@ -174,26 +177,41 @@ sfxte::NetplayDevelopment NetplayDevelopment() {
 	battle::PadSource* bot = lab::NetplayBotFromSwitch(getenv("SFXT_NETPLAY_BOT"), &why);
 	if (!why.empty()) Log("netplay: no bot (%s)", why.c_str());
 	const char* sound = getenv("SFXT_LAB_SOUND");
-	return {bot, &NetplayRecord, sound && atoi(sound) != 0};
+	return {bot, &NetplayRecord, sound && atoi(sound) != 0, &sfxte::TunePacingFromSwitch, &sfxte::RouteThroughDevProxy};
+}
+
+// What the sidecar lends Ember's host (EmberHost.hxx SidecarLayer), with the developer's switches of a lab build
+// (docs/guides/DEV_SWITCHES.md): the dev room after each tick (SFXT_DEV_*), the picker's test folder (SFXT_ART_ROOT), a
+// test copy's name (SFXT_NAME).
+sfxte::SidecarLayer Layer() {
+	sfxte::SidecarLayer layer{&SidecarFrame, nullptr, WatchesFrames() ? &FrameDrawn : nullptr, &sfxte::TickDevRoom};
+	wchar_t root[MAX_PATH];
+	if (const DWORD n = GetEnvironmentVariableW(L"SFXT_ART_ROOT", root, MAX_PATH); n && n < MAX_PATH) layer.artRoot = root;
+	char name[64];
+	if (const DWORD n = GetEnvironmentVariableA("SFXT_NAME", name, sizeof name); n && n < sizeof name) layer.testName = name;
+	return layer;
+}
+
+// The game's developer switches: the developer's Versus (SFXT_FORCE_*, command.txt), the harness's presses (SFXT_PRESS)
+// and a slow or fast clock (SFXT_LIMITER_SKEW_PPM, rung R5).
+void AddDevelopment() {
+	devlaunch::Configure();
+	SetMenuPadDevelopment(&devlaunch::PadFrame);
+	if (const char* ppm = getenv("SFXT_LIMITER_SKEW_PPM")) game::SkewFrameLimiter(1.0 + atof(ppm) / 1e6);
 }
 #else
 BattleOwner ChooseBattleOwner() {
 	return BattleOwner::RollbackCore;
 }
 void StartRollbackLab() {}
+// A player build lends nothing of the lab's or the developer's.
 sfxte::NetplayDevelopment NetplayDevelopment() {
 	return {};
 }
-constexpr auto SidecarFrame = &crash::Frame;
-
-void FrameDrawn(IDirect3DDevice9* device) {
-	static std::uint32_t presents = 0;
-	devgrab::Frame(device, {++presents, -1, -1});
+sfxte::SidecarLayer Layer() {
+	return {&crash::Frame};
 }
-
-bool WatchesFrames() {
-	return devgrab::On();
-}
+void AddDevelopment() {}
 #endif
 
 // The Ember SFxT Patch (docs/design/patch/EMBER_PATCH.md): the overlay's files are served in place of the game's from
@@ -268,13 +286,14 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {
 	hooks.Attach(reinterpret_cast<void**>(&g_integrity), reinterpret_cast<void*>(&IntegrityHook), "boot.integrityCheck",
 		port.boot.integrityCheck.prologue);
 	AttachMenuHooks(hooks, port);
+	AddDevelopment();
 	// Ember's shell over the game (src/ember/EmberHost): its overlay on the game's Direct3D 9 device, unless SFXT_OVERLAY=0, with
 	// this sidecar's frame pump. SFXT_PRESENT_HOOK=0 leaves Present alone: the lab's way to the frame-end draw
 	// (game/FrameLimiter).
 	const char* overlayEnv = getenv("SFXT_OVERLAY");
 	const char* presentEnv = getenv("SFXT_PRESENT_HOOK");
 	const bool overlay = !overlayEnv || atoi(overlayEnv);
-	sfxte::InstallEmber(hooks, {SidecarFrame, nullptr, WatchesFrames() ? &FrameDrawn : nullptr}, overlay, !presentEnv || atoi(presentEnv));
+	sfxte::InstallEmber(hooks, Layer(), overlay, !presentEnv || atoi(presentEnv));
 	if (const game::HookResult committed = hooks.Commit(); !committed) {
 		// Nothing of the port base is hooked, and the rest needs it (the menus, the shell, the integrity check the guests
 		// load through): the game runs as it is, with no guest, no Ember and no rollback core.

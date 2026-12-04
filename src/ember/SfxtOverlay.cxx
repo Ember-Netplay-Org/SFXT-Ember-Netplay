@@ -218,13 +218,10 @@ unsigned DeviceGeneration()
 
 namespace {
 
-// Where the game's pictures are read: the game's folder, or for a test the folder SFXT_ART_ROOT names (an empty one shows
-// the picker with none of them).
+// Where the game's pictures are read: the game's folder, or a lab build's test folder (OverlayUi::artRoot).
 std::filesystem::path ArtRoot()
 {
-	wchar_t root[MAX_PATH];
-	const DWORD length = GetEnvironmentVariableW(L"SFXT_ART_ROOT", root, MAX_PATH);
-	return length && length < MAX_PATH ? std::filesystem::path(root) : std::filesystem::path(sfxt::game::FolderOf(nullptr));
+	return s_ui.artRoot.empty() ? std::filesystem::path(sfxt::game::FolderOf(nullptr)) : s_ui.artRoot;
 }
 
 } // namespace

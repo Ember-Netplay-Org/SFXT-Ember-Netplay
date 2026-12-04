@@ -31,6 +31,9 @@ void OpenLog();
 // The sidecar's menu-side hooks (Match.cxx): fast boot (SFXT_FAST_BOOT, docs/design/online/FAST_BOOT.md), the menu
 // pads' update, the dialog log, at the running build's sites, into the port base's hooks (DllMain commits them).
 void AttachMenuHooks(game::HookSet& hooks, const game::PortAddresses& port);
+// A lab build's work on the menu pads at each of their updates, after Ember's hold and the boot's press (DevLaunch's
+// PadFrame: SFXT_PRESS's presses and the developer's Versus); DllMain, once. A player build sets none.
+void SetMenuPadDevelopment(void (*padFrame)(DWORD* entries));
 // The game layer's menu hooks (game/MenuFlow, game/VersusLaunch) in a HookSet of their own: once, after the port
 // base's hooks have gone in.
 void InstallGameMenuHooks();

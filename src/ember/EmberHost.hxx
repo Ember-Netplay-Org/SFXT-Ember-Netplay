@@ -21,6 +21,9 @@
 
 struct IDirect3DDevice9;
 
+#include <filesystem>
+#include <string>
+
 namespace sfxt::game {
 class HookSet;
 }
@@ -29,11 +32,18 @@ namespace sfxte {
 
 // What the sidecar adds: its frame work before Ember's tick, its developer windows inside the overlay's frame (true
 // while one takes the keys and the mouse), and a look at each frame once everything is drawn on it, Ember's shell
-// included, before it is presented (the developer's grab, SFXT_GRAB). Any may be null.
+// included, before it is presented (the developer's grab, SFXT_GRAB). Any may be null. The rest is a lab build's only
+// (docs/guides/DEV_SWITCHES.md): a player build leaves it empty.
 struct SidecarLayer {
 	void (*framePump)() = nullptr;
 	bool (*developer)() = nullptr;
 	void (*frameDrawn)(IDirect3DDevice9* device) = nullptr;
+	// After each Ember tick: the dev room (SFXT_DEV_ROOM, SFXT_DEV_EDIT; src/ember/DevRoom).
+	void (*afterTick)() = nullptr;
+	// The folder the picker reads the game's pictures from (SFXT_ART_ROOT); empty: the game's own.
+	std::filesystem::path artRoot;
+	// A test copy's name (SFXT_NAME: the two-copy rig's player1, player2), never saved; empty: the profile's.
+	std::string testName;
 };
 
 // DllMain, once: Ember's hooks (ExitProcess, Direct3DCreate9) into the port base's, which DllMain commits. `hookD3D9`

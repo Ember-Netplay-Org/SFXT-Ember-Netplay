@@ -24,6 +24,3 @@ target_sources(sfxt_ember PRIVATE "${SFXT_EMBER_DIR}/SfxtCostumes.cxx" "${SFXT_E
     "${SFXT_EMBER_DIR}/SfxtSaveColours.cxx" "${SFXT_ROOT}/src/preview/PreviewCapture.cxx" "${SFXT_ROOT}/src/preview/TwoBackdrops.cxx")
 target_link_libraries(sfxt_ember PRIVATE sfxt_costume_flow sfxt_preview_image)
 
-# The developer's frame grab (SFXT_GRAB): the whole frame as drawn, Ember's shell included, through the same readback.
-target_sources(SfxtSidecar PRIVATE "${SFXT_SRC}/DevGrab.cxx")
-target_link_libraries(SfxtSidecar PRIVATE sfxt_preview_image)

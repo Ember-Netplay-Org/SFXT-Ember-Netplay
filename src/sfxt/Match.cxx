@@ -17,9 +17,7 @@
 #include <variant>
 #include <vector>
 
-#include "DevLaunch.hxx"
 #include "FastBoot.hxx"
-#include "PolledFile.hxx"
 #include "Sfxt.hxx"
 #include "game/GameLog.hxx"
 #include "game/GameString.hxx"
@@ -171,17 +169,8 @@ void FastBootPress(BYTE* manager) {
 	Log("fastboot: Start at the title (pad %d, device %d, press %d)", pad, static_cast<int>(entry[pad * kPadEntry / 4]), g_fastBootPress.Presses());
 }
 
-// SFXT_PRESS=1 (unattended tests): <data dir>\press.txt holds a hex button mask (each e2e instance has its own
-// SFXT_DATA_DIR); it is pressed on pad 0 for 6 frames. No window focus needed.
-bool TakeTestPress(DWORD& mask) {
-	static PolledFile* const file = getenv("SFXT_PRESS") ? new PolledFile(L"press.txt") : nullptr;
-	if (!file) return false;
-	const std::optional<std::string> text = file->Take();
-	if (!text) return false;
-	const bool ok = sscanf_s(text->c_str(), "%lx", &mask) == 1;
-	Log(ok ? "match: test press %08lx" : "match: test press file unreadable (%lx)", mask);
-	return ok;
-}
+// A lab build's work on the menu pads each update (SetMenuPadDevelopment), null in a player build.
+void (*g_padDevelopment)(DWORD* entries);
 
 void __stdcall PadUpdateHook(BYTE* manager) {
 	g_padUpdate(manager);
@@ -198,14 +187,7 @@ void __stdcall PadUpdateHook(BYTE* manager) {
 	}
 	game::ApplyMenuPadHold(reinterpret_cast<uint32_t*>(entry)); // Ember's menu, or a main menu a room locks
 	FastBootPress(manager); // after the hold: the boot's press goes ahead while an overlay is open
-	static DWORD pressMask, pressFrames;
-	if (!pressFrames && TakeTestPress(pressMask)) pressFrames = 6; // SFXT_PRESS (TakeTestPress)
-	if (pressFrames) {
-		entry[1] |= pressMask;
-		if (pressFrames == 6) entry[2] |= pressMask, entry[4] |= pressMask;
-		--pressFrames;
-	}
-	devlaunch::Frame();
+	if (g_padDevelopment) g_padDevelopment(entry); // a lab build's: the harness's presses, the developer's Versus
 	game::MenuPadsUpdated(reinterpret_cast<uint32_t*>(entry)); // entering Versus, and Start masked in an Ember battle
 }
 
@@ -292,7 +274,10 @@ void AttachMenuHooks(game::HookSet& hooks, const game::PortAddresses& port) {
 	g_dialogOpen = reinterpret_cast<DialogOpenFn>(Rebase(port.fastBoot.dialogOpen.va));
 	hooks.Attach(reinterpret_cast<void**>(&g_dialogOpen), reinterpret_cast<void*>(&DialogOpenHook), "fastBoot.dialogOpen",
 		port.fastBoot.dialogOpen.prologue);
-	devlaunch::Configure();
+}
+
+void SetMenuPadDevelopment(void (*padFrame)(DWORD* entries)) {
+	g_padDevelopment = padFrame;
 }
 
 void InstallGameMenuHooks() {

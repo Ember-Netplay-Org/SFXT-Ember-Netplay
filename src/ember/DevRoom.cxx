@@ -1,6 +1,7 @@
 // A developer's private room with no hands on the copy (DevRoom.hxx).
 #include "ember/DevRoom.hxx"
 
+#include "battle/NetplayBattle.hxx"
 #include "ember/SfxtCostumes.hxx"
 #include "ember/SfxtLook.hxx"
 #include "ember/SfxtPickStore.hxx"
@@ -458,6 +459,19 @@ void RouteThroughDevProxy(sfxt::battle::SessionPlan& plan) {
 	std::snprintf(line, sizeof line, "%u %u %u %u", room, helper, plan.localPort, plan.remote.port);
 	const bool written = WriteLine(file, line);
 	sfxt::Log("dev room: GGPO through a proxy: %s%s", line, written ? "" : " (the file could not be written)");
+}
+
+void TunePacingFromSwitch(sfxt::battle::NetplayBattle& battle) {
+	const char* value = std::getenv("SFXT_PACE");
+	if (!value || !*value) return;
+	sfxt::netplay::PaceTuning tuning;
+	if (std::sscanf(value, "%lf,%lf,%lf", &tuning.deadZoneFrames, &tuning.gain, &tuning.smoothing) != 3) {
+		sfxt::Log("netplay: SFXT_PACE=%s is not <dead zone>,<gain>,<smoothing>: the default pacing", value);
+		return;
+	}
+	battle.TunePacing(tuning);
+	sfxt::Log("netplay: pacing tuned: dead zone %.2f frames, gain %.4f, smoothing %.4f", tuning.deadZoneFrames, tuning.gain,
+	          tuning.smoothing);
 }
 
 } // namespace sfxte

@@ -1,7 +1,6 @@
 // Ember's runtime hosted in SFxT, and the shell side's composition (EmberHost.hxx).
 #include "ember/EmberHost.hxx"
 
-#include "ember/DevRoom.hxx"
 #include "ember/PlayerName.hxx"
 #include "ember/RoomBattle.hxx"
 #include "ember/SfxtCostumes.hxx"
@@ -242,7 +241,7 @@ void Frame(IDirect3DDevice9* device)
 	if (s_state == HostState::Running) {
 		const sfxt::game::InPart ticking(sfxt::game::FramePart::EmberTick);
 		ember::Tick(s_tick);
-		TickDevRoom();
+		if (s_layer.afterTick) s_layer.afterTick();
 	}
 	{
 		const sfxt::game::InPart drawing(sfxt::game::FramePart::OverlayDraw);
@@ -260,6 +259,7 @@ bool EmberRuntimeRunning()
 
 void InstallEmber(sfxt::game::HookSet& hooks, const SidecarLayer& layer, bool hookD3D9, bool presentHook)
 {
+	UseTestName(layer.testName); // before xlive asks for the name, in the game's first GFWL call
 	if (!hookD3D9) return;
 	s_layer = layer;
 	sfxt::game::SetMenuPadOwner(&HoldsMenuPads);
@@ -273,6 +273,7 @@ void InstallEmber(sfxt::game::HookSet& hooks, const SidecarLayer& layer, bool ho
 	hooks.AttachSystem(reinterpret_cast<void**>(&s_exitProcess), reinterpret_cast<void*>(&ExitProcessDetour), "ExitProcess");
 	overlay::OverlayUi ui = ShellUi();
 	ui.developer = layer.developer;
+	ui.artRoot = layer.artRoot;
 	ui.closing = &Exit;
 	overlay::SetOverlayUi(std::move(ui));
 	sfxt::game::D3D9Frames frames;

@@ -7,25 +7,23 @@
 
 #include <nlohmann/json.hpp>
 
-#include <windows.h>
-
 #include <cstring>
 #include <mutex>
 #include <type_traits>
+#include <utility>
 
 namespace sfxte {
 
 namespace {
 
-// A test copy's own name (SFXT_NAME), or empty.
-std::string TestName()
-{
-	char test[64] = {};
-	const DWORD length = GetEnvironmentVariableA("SFXT_NAME", test, sizeof test);
-	return length && length < sizeof test ? std::string(test) : std::string();
-}
+std::string s_testName; // set once, in DllMain, before any thread asks
 
 } // namespace
+
+void UseTestName(std::string name)
+{
+	s_testName = std::move(name);
+}
 
 std::string SavedDisplayName(const sf4e::netplay::SettingsStore& store)
 {
@@ -38,7 +36,7 @@ std::string SavedDisplayName(const sf4e::netplay::SettingsStore& store)
 
 bool TestCopy()
 {
-	return !TestName().empty();
+	return !s_testName.empty();
 }
 
 const std::string& PlayerName()
@@ -46,7 +44,7 @@ const std::string& PlayerName()
 	static std::once_flag read;
 	static std::string name;
 	std::call_once(read, [] {
-		name = TestName();
+		name = s_testName;
 		if (name.empty()) name = SavedDisplayName(sf4e::netplay::SettingsStore(sf4e::netplay::SettingsStore::DefaultDirectory()));
 	});
 	return name;
