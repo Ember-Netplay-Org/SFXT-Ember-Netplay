@@ -7,19 +7,14 @@
 #include <cstring>
 
 #include "Sfxt.hxx"
+#include "../game/CodeWrite.hxx"
 
 namespace sfxt::instance {
 namespace {
 
-// Code pages are read-execute: open the one byte, write it, put the protection back. The CPU must not run a stale
-// copy, though nothing has run this code yet at DllMain (the exe's entry point comes after every DLL's DllMain).
+// One byte of the code (nothing has run this code yet at DllMain: the exe's entry point comes after every DLL's).
 bool WriteCodeByte(uint8_t* at, uint8_t value) {
-	DWORD protect;
-	if (!VirtualProtect(at, 1, PAGE_EXECUTE_READWRITE, &protect)) return false;
-	*at = value;
-	VirtualProtect(at, 1, protect, &protect);
-	FlushInstructionCache(GetCurrentProcess(), at, 1);
-	return true;
+	return game::WriteCode(at, &value, 1);
 }
 
 
@@ -74,12 +69,7 @@ long FindRenderingThreadCall(const uint8_t* code, size_t size, uint32_t* stringA
 bool PatchRenderingThreadCall(uint8_t* call) {
 	if (call[0] != 0xE8) return false;
 	static const uint8_t kXorEax[kRenderingThreadCallSize] = {0x31, 0xC0, 0x90, 0x90, 0x90};
-	DWORD protect;
-	if (!VirtualProtect(call, sizeof kXorEax, PAGE_EXECUTE_READWRITE, &protect)) return false;
-	memcpy(call, kXorEax, sizeof kXorEax);
-	VirtualProtect(call, sizeof kXorEax, protect, &protect);
-	FlushInstructionCache(GetCurrentProcess(), call, sizeof kXorEax);
-	return true;
+	return game::WriteCode(call, kXorEax, sizeof kXorEax);
 }
 
 void DisableRenderingThread() {

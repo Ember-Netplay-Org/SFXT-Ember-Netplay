@@ -1,7 +1,7 @@
 // The main menu's LIVE Battle item (MainMenuItems.hxx).
 #include "MainMenuItems.hxx"
 
-#include <windows.h>
+#include "CodeWrite.hxx"
 
 namespace sfxt::game {
 
@@ -51,15 +51,14 @@ bool RouteLiveBattleItem(const MainMenuTable& table, MenuItemOwner owner, const 
 {
 	if (s_owner || !owner) return false;
 	auto* entry = reinterpret_cast<std::uintptr_t*>(Resolve(table.cases, image)) + kLiveBattleItem;
-	DWORD protect = 0;
-	if (!VirtualProtect(entry, sizeof *entry, PAGE_EXECUTE_READWRITE, &protect)) return false;
-	s_owner = owner;
-	s_native = *entry;
+	const std::uintptr_t native = *entry, ours = reinterpret_cast<std::uintptr_t>(&LiveBattleCase);
+	s_native = native;
 	s_exit = reinterpret_cast<std::uintptr_t>(Resolve(table.exit, image));
 	s_busy = table.busyOffset;
-	*entry = reinterpret_cast<std::uintptr_t>(&LiveBattleCase);
-	VirtualProtect(entry, sizeof *entry, protect, &protect);
-	return true;
+	s_owner = owner; // before the entry: the game thread may choose the item as soon as it is written
+	if (WriteCode(entry, &ours, sizeof ours)) return true;
+	s_owner = nullptr;
+	return false;
 }
 
 } // namespace sfxt::game

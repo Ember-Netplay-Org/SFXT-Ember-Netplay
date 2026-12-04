@@ -1,5 +1,7 @@
 #include "CodePatch.hxx"
 
+#include "CodeWrite.hxx"
+
 #include <windows.h>
 
 #include <cstring>
@@ -64,27 +66,18 @@ CodePatch::Found CodePatch::FindInImage(const void* image) {
 	return Settle(FindCodeInImage(pattern_, image));
 }
 
-bool CodePatch::Write(std::span<const std::uint8_t> to) {
-	DWORD protect;
-	if (!VirtualProtect(site_, to.size(), PAGE_EXECUTE_READWRITE, &protect)) return false;
-	std::memcpy(site_, to.data(), to.size());
-	VirtualProtect(site_, to.size(), protect, &protect);
-	FlushInstructionCache(GetCurrentProcess(), site_, to.size());
-	return true;
-}
-
 CodePatch::Applied CodePatch::Apply() {
 	if (!site_) return Applied::NotFound;
 	if (applied_) return Applied::AlreadyApplied;
 	if (std::memcmp(site_, expected_.data(), expected_.size()) != 0) return Applied::Mismatch;
-	if (!Write(bytes_)) return Applied::ProtectFailed;
+	if (!WriteCode(site_, bytes_.data(), bytes_.size())) return Applied::ProtectFailed;
 	applied_ = true;
 	return Applied::Ok;
 }
 
 bool CodePatch::Revert() {
 	if (!applied_ || std::memcmp(site_, bytes_.data(), bytes_.size()) != 0) return false;
-	if (!Write(expected_)) return false;
+	if (!WriteCode(site_, expected_.data(), expected_.size())) return false;
 	applied_ = false;
 	return true;
 }

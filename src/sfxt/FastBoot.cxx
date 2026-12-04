@@ -1,5 +1,7 @@
 #include "FastBoot.hxx"
 
+#include "../game/CodeWrite.hxx"
+
 #include <windows.h>
 
 #include <cctype>
@@ -70,14 +72,8 @@ Countdown FreezeCountdown(uint8_t* site) {
 	memcpy(frozen + kCountdownLead, kCountdownFrozen, sizeof kCountdownFrozen);
 	if (!memcmp(window, frozen, sizeof frozen)) return Countdown::AlreadyFrozen;
 	if (memcmp(window, kCountdownStock, sizeof kCountdownStock)) return Countdown::Unknown;
-	// .text is read-execute: open the two bytes, write them, put the protection back. Nothing has run this code yet
-	// at DllMain (the exe's entry point comes after every DLL's DllMain).
-	DWORD protect;
-	if (!VirtualProtect(site, sizeof kCountdownFrozen, PAGE_EXECUTE_READWRITE, &protect)) return Countdown::PatchFailed;
-	memcpy(site, kCountdownFrozen, sizeof kCountdownFrozen);
-	VirtualProtect(site, sizeof kCountdownFrozen, protect, &protect);
-	FlushInstructionCache(GetCurrentProcess(), site, sizeof kCountdownFrozen);
-	return Countdown::Frozen;
+	// Nothing has run this code yet at DllMain (the exe's entry point comes after every DLL's DllMain).
+	return game::WriteCode(site, kCountdownFrozen, sizeof kCountdownFrozen) ? Countdown::Frozen : Countdown::PatchFailed;
 }
 
 std::string SetEnvValue(const std::string& text, const std::string& key, const std::string& value) {

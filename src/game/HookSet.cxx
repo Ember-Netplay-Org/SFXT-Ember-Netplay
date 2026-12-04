@@ -5,6 +5,7 @@
 #include <detours/detours.h>
 
 #include "CodePatch.hxx"
+#include "CodeWrite.hxx"
 
 namespace sfxt::game {
 
@@ -29,11 +30,7 @@ HookResult HookSet::Verify() const {
 }
 
 bool HookSet::WriteSlot(const Slot& slot, void* entry) const {
-	DWORD protect;
-	if (!VirtualProtect(slot.slot, sizeof(void*), PAGE_READWRITE, &protect)) return false;
-	*slot.slot = entry;
-	VirtualProtect(slot.slot, sizeof(void*), protect, &protect);
-	return true;
+	return WriteCode(slot.slot, &entry, sizeof entry);
 }
 
 // Puts the first `count` slots back to what they held.
