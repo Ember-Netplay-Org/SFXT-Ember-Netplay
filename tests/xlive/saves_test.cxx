@@ -19,6 +19,7 @@
 #include "test_support.hxx"
 
 #include <windows.h>
+#include <share.h>
 
 #include <chrono>
 #include <cstdio>
@@ -213,14 +214,16 @@ void TheSeedSaveLoadsTheSame(const fs::path& work) {
 	CHECK(Stamps(seed) == before);   // the original only read
 	std::printf("seed save %ls: %zu files load and write back byte for byte\n", seed.c_str(), files);
 
-	// Carried over from an XLiveLessNess-named folder (as the launcher does it), the copy still loads.
-	const fs::path documents = work / L"documents-seed";
-	const fs::path xlln = sfxt::firststart::SaveRoot(documents) / L"e00000001234abcd";
+	// Copied into Ember's own Documents from an XLiveLessNess-named folder (as the launcher does it once the player says
+	// Copy), the copy still loads.
+	const fs::path player = work / L"player-seed", ember = work / L"ember-seed";
+	const fs::path xlln = sfxt::firststart::SaveRoot(player) / L"e00000001234abcd";
 	fs::create_directories(xlln);
 	for (const auto& e : fs::directory_iterator(copy)) fs::copy_file(e.path(), xlln / e.path().filename());
-	CHECK(sfxt::firststart::CarryOverSource(documents) == xlln);
-	CHECK(sfxt::firststart::CarryOverSave(documents, xlln, ec));
-	CHECK_EQ(CheckEveryFileLoads(sfxt::firststart::SaveRoot(documents) / sfxt::firststart::kOfflineFolder), files);
+	const auto found = sfxt::firststart::NewestSave(player);
+	CHECK(found.folder == xlln);
+	CHECK(sfxt::firststart::CopySave(found, player, ember, ec));
+	CHECK_EQ(CheckEveryFileLoads(sfxt::firststart::SaveRoot(ember) / sfxt::firststart::kOfflineFolder), files);
 }
 
 void Touch(const fs::path& file, const char* text, int ageSeconds) {
@@ -229,49 +232,80 @@ void Touch(const fs::path& file, const char* text, int ageSeconds) {
 	fs::last_write_time(file, fs::file_time_type::clock::now() - std::chrono::seconds(ageSeconds));
 }
 
-void AnXllnSaveIsCarriedOver(const fs::path& work) {
-	namespace first = sfxt::firststart;
-	const fs::path documents = work / L"documents";
-	const fs::path root = first::SaveRoot(documents);
-	CHECK(first::CarryOverSource(documents).empty());   // no savedata at all
+Bytes Text(const char* text) { return Bytes(text, text + std::strlen(text)); }
 
-	// Beta 1's (XLLN offline XUID, newest), a pure Community Fix one (XLLN online XUID, older), and things that are not
-	// saves (a folder without save.dat, a name that is not a XUID).
+// Ember keeps its own save (FirstStart.hxx): a copy on Copy, the player's own files only read, a failed copy that leaves
+// nothing of its own behind (and keeps what was there). Made-up saves under made-up Documents folders (player1, player2); no real save is touched.
+void ASaveIsCopiedOnlyWhenAsked(const fs::path& work) {
+	namespace first = sfxt::firststart;
+	const fs::path player = work / L"player1-documents", ember = work / L"player1-ember";
+	const fs::path root = first::SaveRoot(player);
+	CHECK(first::NewestSave(player).folder.empty());   // no savedata at all
+	CHECK(first::NewestSave(ember).folder.empty());   // Ember has no save of its own yet: the launcher may ask
+
+	// An older Ember's (XLLN offline XUID, newest), a pure Community Fix one (XLLN online XUID, older), the Steam game's,
+	// and things that are not saves (a folder without save.dat, a name that is not a XUID).
 	const fs::path beta = root / L"e0000000a1b2c3d4";
-	const fs::path older = root / L"000900006b809b4c";
 	Touch(beta / L"save.dat", "beta save", 10);
 	Touch(beta / L"LIST", "beta list", 10);
 	Touch(beta / L"0", "slot 0", 10);
-	Touch(older / L"save.dat", "older save", 1000);
+	Touch(root / L"000900006b809b4c" / L"save.dat", "older save", 1000);
+	Touch(root / first::kOfflineFolder / L"save.dat", "steam save", 2000);
 	Touch(root / L"00090000f289caf6" / L"LIST", "no save", 1);
 	Touch(root / L"notes" / L"save.dat", "not a xuid", 1);
-	CHECK(first::CarryOverSource(documents) == beta);
+	Touch(first::GameRoot(player) / L"config.ini", "[display]", 10);
+	Touch(first::GameRoot(player) / L"input.ini", "[pad]", 10);
+	const auto found = first::NewestSave(player);
+	CHECK(found.folder == beta);
 
 	std::error_code ec;
-	CHECK(first::CarryOverSave(documents, beta, ec));
-	const fs::path offline = root / first::kOfflineFolder;
-	CHECK(ReadFile(offline / L"save.dat") == ReadFile(beta / L"save.dat"));
-	CHECK(ReadFile(offline / L"LIST") == ReadFile(beta / L"LIST"));
-	CHECK(ReadFile(offline / L"0") == ReadFile(beta / L"0"));
-	CHECK(fs::is_regular_file(beta / L"save.dat"));   // the original kept
-	CHECK(first::CarryOverSource(documents).empty());   // once: the offline folder has its save now
+	CHECK(first::CopySave(found, player, ember, ec));
+	const fs::path offline = first::SaveRoot(ember) / first::kOfflineFolder;
+	CHECK(ReadFile(offline / L"save.dat") == Text("beta save"));
+	CHECK(ReadFile(offline / L"LIST") == Text("beta list"));
+	CHECK(ReadFile(offline / L"0") == Text("slot 0"));
+	CHECK(ReadFile(first::GameRoot(ember) / L"config.ini") == Text("[display]"));
+	CHECK(ReadFile(first::GameRoot(ember) / L"input.ini") == Text("[pad]"));
+	CHECK(ReadFile(beta / L"save.dat") == Text("beta save"));   // the originals only read
+	CHECK(ReadFile(first::GameRoot(player) / L"config.ini") == Text("[display]"));
+	CHECK(first::NewestSave(ember).folder == offline);
 
-	// An offline folder with files but no save.dat (a first start that stopped half way): filled, nothing replaced.
-	const fs::path documents2 = work / L"documents2";
-	const fs::path root2 = first::SaveRoot(documents2);
-	Touch(root2 / L"e0000000a1b2c3d4" / L"save.dat", "beta save", 5);
-	Touch(root2 / L"e0000000a1b2c3d4" / L"LIST", "beta list", 5);
-	Touch(root2 / first::kOfflineFolder / L"LIST", "its own list", 5);
-	CHECK(first::CarryOverSave(documents2, first::CarryOverSource(documents2), ec));
-	const std::string ownList = "its own list";
-	CHECK(ReadFile(root2 / first::kOfflineFolder / L"LIST") == Bytes(ownList.begin(), ownList.end()));
-	CHECK(fs::is_regular_file(root2 / first::kOfflineFolder / L"save.dat"));
-	// A folder that has no save.dat is not one to copy.
-	CHECK(!first::CarryOverSave(documents2, root2 / L"nothing-here", ec));
-	CHECK(first::IsSaveFolderName(L"e0000000a1b2c3d4") && !first::IsSaveFolderName(L"E0000000A1B2C3D4") &&
+	// A folder without save.dat is no save to copy, with its reason; nothing is made.
+	const fs::path failed = work / L"player2-ember";
+	CHECK(!first::CopySave({root / L"00090000f289caf6", {}}, player, failed, ec));
+	CHECK(ec == std::errc::no_such_file_or_directory);
+	CHECK(!fs::exists(first::SaveRoot(failed) / first::kOfflineFolder / L"LIST"));
+
+	// Ember made a save of its own meanwhile (a drop-in start): Copy replaces it and keeps it beside, under kKeptSuffix.
+	const fs::path own = work / L"player2-own";
+	const fs::path ownOffline = first::SaveRoot(own) / first::kOfflineFolder;
+	Touch(ownOffline / L"save.dat", "ember save", 5);
+	Touch(first::GameRoot(own) / L"config.ini", "ember config", 5);
+	ec.clear();
+	CHECK(first::CopySave(found, player, own, ec));
+	CHECK(ReadFile(ownOffline / L"save.dat") == Text("beta save"));
+	CHECK(ReadFile(first::GameRoot(own) / L"config.ini") == Text("[display]"));
+	CHECK(ReadFile((fs::path(ownOffline) += first::kKeptSuffix) / L"save.dat") == Text("ember save"));
+	CHECK(ReadFile(fs::path(first::GameRoot(own) / L"config.ini") += first::kKeptSuffix) == Text("ember config"));
+
+	// A copy that fails part way (a slot file of the player's held open without sharing) takes back what it made, puts
+	// Ember's own save and settings back, and says why.
+	const fs::path blocked = work / L"player2-blocked";
+	const fs::path blockedOffline = first::SaveRoot(blocked) / first::kOfflineFolder;
+	Touch(blockedOffline / L"save.dat", "ember save", 5);
+	Touch(first::GameRoot(blocked) / L"config.ini", "ember config", 5);
+	FILE* held = _wfsopen((beta / L"0").c_str(), L"rb", _SH_DENYRW);
+	CHECK(held != nullptr);
+	ec.clear();
+	CHECK(!first::CopySave(found, player, blocked, ec));
+	if (held) fclose(held);
+	CHECK(ec && ec != std::errc::no_such_file_or_directory);
+	CHECK(ReadFile(blockedOffline / L"save.dat") == Text("ember save"));   // Ember's own, back in place
+	CHECK(!fs::exists(blockedOffline / L"LIST"));                           // made by this copy: taken back
+	CHECK(!fs::exists(fs::path(blockedOffline) += first::kKeptSuffix));
+	CHECK(ReadFile(first::GameRoot(blocked) / L"config.ini") == Text("ember config"));	CHECK(first::IsSaveFolderName(L"e0000000a1b2c3d4") && !first::IsSaveFolderName(L"E0000000A1B2C3D4") &&
 		!first::IsSaveFolderName(L"e0000000a1b2c3d"));
 }
-
 } // namespace
 
 int main() {
@@ -279,7 +313,7 @@ int main() {
 	MadeUpEnvelopes();   // the user is signed in online, as in the game: its online XUID is nonzero
 	ANewProfileGetsTheOfflineFolder();
 	TheSeedSaveLoadsTheSame(work);
-	AnXllnSaveIsCarriedOver(work);
+	ASaveIsCopiedOnlyWhenAsked(work);
 	std::error_code ec;
 	fs::remove_all(work, ec);
 	std::puts("SfxtXliveSaves: ok");

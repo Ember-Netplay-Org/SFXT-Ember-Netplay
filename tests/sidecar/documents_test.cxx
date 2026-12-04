@@ -1,4 +1,4 @@
-// The instance Documents rules (Documents.hxx, SFXT_DOCUMENTS=instance), no game.
+// Ember's own Documents rules (Documents.hxx), no game.
 #include <cstdint>
 #include <cstdio>
 #include <string>
@@ -10,11 +10,6 @@ namespace {
 
 void Documents() {
 	using namespace sfxt::documents;
-	CHECK(Redirects("instance"));
-	CHECK(!Redirects(nullptr));
-	CHECK(!Redirects(""));
-	CHECK(!Redirects("player"));
-	CHECK(!Redirects("instance "));
 	CHECK(IsPersonal(0x05));
 	CHECK(IsPersonal(0x05 | 0x8000)); // CSIDL_FLAG_CREATE
 	CHECK(!IsPersonal(0x24));         // CSIDL_WINDOWS: RX3 saw it asked, and it passes through

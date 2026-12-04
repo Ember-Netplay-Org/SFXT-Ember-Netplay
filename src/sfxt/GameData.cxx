@@ -10,6 +10,7 @@
 #include "Guests.hxx"
 #include "Sfxt.hxx"
 #include "game/ModulePlace.hxx"
+#include "net/GameLanguage.hxx"
 #include "net/VoiceLanguage.hxx"
 #include "patch/Patch.hxx"
 #include "patch/Redirect.hxx"
@@ -39,21 +40,8 @@ unsigned long long HashFile(const char* path) {
 // ";guests=<state>": a copy whose guests differ would load other characters' data. (The voices in the sim are the rollback
 // core's, game/battle/BattleSound, the same in every copy of this build: the build id names the exe build.)
 std::string VoicePart(const std::wstring& game) {
-	char cfg[4] = {};
-	bool haveCfg = false;
-	if (FILE* f = _wfopen((game + L"\\language.cfg").c_str(), L"rb")) {
-		haveCfg = fread(cfg, 1, 3, f) == 3;
-		fclose(f);
-	}
-	char registry[256] = {};
-	bool haveRegistry = false;
-	HKEY key = nullptr;
-	if (!RegOpenKeyExA(HKEY_LOCAL_MACHINE, "SOFTWARE\\CAPCOM\\Street Fighter X Tekken", 0, KEY_QUERY_VALUE, &key)) {
-		DWORD type = 0, size = sizeof registry - 1;
-		haveRegistry = !RegQueryValueExA(key, "Language", nullptr, &type, reinterpret_cast<BYTE*>(registry), &size);
-		RegCloseKey(key);
-	}
-	return net::JapaneseVoices(haveCfg ? cfg : nullptr, haveRegistry ? registry : nullptr) ? ";voice=jpn" : ";voice=other";
+	const net::LanguageSources sources = net::ReadLanguageSources(game);
+	return net::JapaneseVoices(sources.Cfg(), sources.Registry()) ? ";voice=jpn" : ";voice=other";
 }
 
 std::string Fingerprint(const std::wstring& manifest, const std::wstring& game) {

@@ -68,13 +68,14 @@ Type: files; Name: "{app}\sfxt-bridge.exe"
 
 [UninstallDelete]
 Type: files; Name: "{app}\SfxtSidecar.run.dll"
-; The overlay and reference.txt the launcher builds there, and the game folder it remembers.
+; The overlay and reference.txt the launcher builds there (the game folder it remembers is in SFxTEmber\settings.json).
 Type: filesandordirs; Name: "{app}\patch"
-Type: files; Name: "{app}\game-folder.txt"
 Type: files; Name: "{app}\firewall-rule.txt"
 
 [Icons]
 Name: "{userprograms}\{#AppName}"; Filename: "{app}\{#LauncherExe}"; WorkingDir: "{app}"
+; The launcher's folder page, to change the game folder it starts (docs/design/EMBER_LAUNCHER.md).
+Name: "{userprograms}\{#AppName} - choose the game folder"; Filename: "{app}\{#LauncherExe}"; Parameters: "--choose-game"; WorkingDir: "{app}"
 Name: "{userdesktop}\{#AppName}"; Filename: "{app}\{#LauncherExe}"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
