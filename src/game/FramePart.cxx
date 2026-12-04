@@ -1,5 +1,7 @@
 #include "FramePart.hxx"
 
+#include <windows.h>
+
 namespace sfxt::game {
 
 namespace {
@@ -29,6 +31,7 @@ InPart::~InPart() {
 }
 
 void FrameEndReached() {
+	s_frames.thread = GetCurrentThreadId();
 	++s_frames.frameEnds;
 }
 

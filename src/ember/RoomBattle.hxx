@@ -36,7 +36,7 @@ namespace sfxte {
 
 class RoomBattle final : public ember::game::Battle {
 public:
-	// The battle stack hooked, NetplayBattle the battle driver and the frame end's client, GGPO's assertion handler set,
+	// The battle stack hooked, NetplayBattle the battle driver and the frame end's client,
 	// the lab's lendings in. False (logged) when the stack could not be installed. `matchStarted`: BattleStack::Install's.
 	bool Install(sfxt::game::BattlePatches::MatchStarted matchStarted, const NetplayDevelopment& development);
 	// Every outer tick (EmberHost's GameTick::PollBattle).

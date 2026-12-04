@@ -18,6 +18,7 @@ const char* Name(FramePart part);
 struct FrameBeat {
 	std::atomic<FramePart> part{FramePart::Game};
 	std::atomic<long> frameEnds{0};
+	std::atomic<unsigned long> thread{0}; // the game thread, from its first frame end
 };
 const FrameBeat& Frames();
 

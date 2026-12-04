@@ -22,4 +22,8 @@ struct NetplayDevelopment {
 // `matchStarted` is told every match's start (the port base's guests' caches).
 bool InstallRoomBattles(void (*matchStarted)(), const NetplayDevelopment& development);
 
+// The room match's battle phase ("running", "finished"...), or null with none: the hang watchdog's line (any thread; a
+// name only).
+const char* RoomBattlePhaseName();
+
 } // namespace sfxte
