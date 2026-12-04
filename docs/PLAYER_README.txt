@@ -19,8 +19,8 @@ Two mistakes to avoid:
 - Never put Ember inside the game folder. There the game data cannot be lined up (data shows unknown, DLC stays
   locked). The launcher tells you when it runs from there: move Ember's folder out and start it again.
 - Remove an older Ember from the game folder (its xlive.dll, ember.ini, SfxtSidecar.dll, sfxt-bridge.exe, ...).
-  Started, an old copy cannot join the current rooms. The launcher moves Ember's files it finds there into ember-old-<date and time> in the game folder;
-  delete that folder once the game runs.
+  Started, an old copy cannot join the current rooms. The launcher moves Ember's files it finds there into
+  ember-old-<date and time> in the game folder; delete that folder once the game runs.
 
 Updating: extract the new zip over your Ember folder. Never copy a new version into the game folder.
 
@@ -47,8 +47,9 @@ Your team: Ember's picker (the team page) holds your point and partner, their co
 the console colours and your Customize colours, shown on the fighter as it looks), and the stage. A stage with more
 than one floor plays on All floors (the game's rule: the next floor after a round won by KO) unless you choose one.
 
-Under "Online play": create a room and send its code or link, or join one. In a room you sit at a table (Classic
-tables, or an Arcade or King of the hill floor) and press Ready; the match starts the game's Versus with both teams
+Under "Online play": create a private room and send its invitation (a code or link), or join one you were sent; this
+beta has no public rooms. In a room you sit at a table (Classic tables, or an Arcade or King of the hill floor) and
+press Ready; the match starts the game's Versus with both teams
 and the stage, under Ember's rollback netcode. Your input delay is in Settings (Auto, or a fixed delay); a change
 applies at the next Ready. In a match you can chat: the chat box opens over the fight, and F1-F4 send quick lines
 (on a pad: View with a direction).

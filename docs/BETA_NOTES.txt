@@ -8,9 +8,9 @@ own rollback netcode for Street Fighter X Tekken. It starts its own version numb
 What is in it
 - Rollback netplay: a match is the game's own Versus, both teams, costumes and colours, the stage and its floors,
   checked frame by frame between the two PCs.
-- Ember's screens over the game (F10, or Start on a pad at the main menu): Online play, rooms with tables, Arcade and
-  King of the hill floors, your team in Ember's picker (with pictures of every costume), chat in the room and in the
-  fight, your input delay in Settings.
+- Ember's screens over the game (F10, or Start on a pad at the main menu): Online play, private rooms joined by
+  invitation (code or link) with tables, Arcade and King of the hill floors, your team in Ember's picker (with
+  pictures of every costume), chat in the room and in the fight, your input delay in Settings.
 - Stages with more than one floor play on All floors by default (the next floor after a round won by KO), or on the
   floor you choose.
 - Training: Home's Training row, the dummy's team, Ember's lab (F6 controls, F7 record, F8 play, F5 hides the meter),
@@ -24,6 +24,8 @@ What we would like you to try
 
 Known limits
 - The game: the Community "Complete PC Fix" v1.2 only (see README.txt, INSTALL).
+- Rooms are private, joined by invitation: no public rooms in this beta.
+- No ranks yet: the Battle Class needs the server side, which is not live for SFxT.
 - No spectating, replays or rematch in place yet; every game goes back to the main menu.
 - Windows only in this package.
 
