@@ -5,7 +5,7 @@
 #include <utility>
 #include <vector>
 
-#include "battle/SessionGame.hxx"
+#include "battle/GameBattle.hxx"
 #include "lab/FrameRecord.hxx"
 #include "lab/LabOptions.hxx"
 

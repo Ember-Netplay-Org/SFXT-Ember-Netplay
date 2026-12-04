@@ -2,7 +2,7 @@
 #include "lab/NetplayCoverage.hxx"
 
 #include "battle/GameBattle.hxx"
-#include "battle/SessionGame.hxx"
+#include "battle/SaveWatch.hxx"
 #include "lab/Coverage.hxx"
 
 #include <climits>

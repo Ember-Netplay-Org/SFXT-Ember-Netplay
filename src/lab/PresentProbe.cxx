@@ -8,7 +8,7 @@
 #include <string>
 #include <utility>
 
-#include "battle/SessionGame.hxx"
+#include "battle/GameBattle.hxx"
 #include "game/battle/EffectBuild.hxx"
 #include "game/battle/EffectState.hxx"
 #include "game/battle/EvaOwners.hxx"

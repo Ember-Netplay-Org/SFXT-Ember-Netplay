@@ -250,6 +250,7 @@ bool GameBattle::Save(int slotIndex, int frame) {
 	slot->saved = true;
 	result_.Saved(frame, ReadTeamResults(extras_.TimeState()));
 	++counts_.saves;
+	if (watch_) watch_->Saved(slotIndex, frame);
 	return true;
 }
 
@@ -289,6 +290,7 @@ void GameBattle::Advance(const netplay::FrameInputs& inputs, netplay::FramePass 
 	if (failure_) return;
 	AssertGameThread();
 	if (!system_) return static_cast<void>(Fail(GameFailure::NotBound));
+	if (watch_) watch_->Fed(inputs);
 	const bool readsInputs = !InputsIgnored();
 	fought_ = fought_ || readsInputs;
 	if (readsInputs) lastRestorable_ = held_;

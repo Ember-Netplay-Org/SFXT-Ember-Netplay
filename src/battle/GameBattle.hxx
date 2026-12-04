@@ -30,6 +30,7 @@
 
 #include "battle/BattleImages.hxx"
 #include "battle/BattleResult.hxx"
+#include "battle/SaveWatch.hxx"
 #include "game/BattleAddresses.hxx"
 #include "game/BattleDriver.hxx"
 #include "game/battle/BattleEffects.hxx"
@@ -111,6 +112,9 @@ public:
 	std::optional<BattleResult> TakeConfirmedResult(int lastConfirmedInput);
 
 	void SetStepClock(StepClock* clock) { clock_ = clock; }
+	// A developer's watch on the saves and fed inputs (lab builds; null: none). Set before a session starts.
+	void SetSaveWatch(SaveWatch* watch) { watch_ = watch; }
+	SaveWatch* Watch() const { return watch_; }
 	std::optional<GameFailure> Failure() const { return failure_; }
 
 	// The lab's view (lab/): the key a slot's save recorded its mementos under, the kept images (with their bytes when
@@ -183,6 +187,7 @@ private:
 	int lastUpdate_ = 0;
 	std::optional<GameFailure> failure_;
 	StepClock* clock_ = nullptr;
+	SaveWatch* watch_ = nullptr;
 	std::thread::id thread_;
 
 	// Counted for the battle's end line; the first of each kind is logged at once.

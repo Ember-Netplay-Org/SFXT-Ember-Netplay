@@ -39,7 +39,7 @@
 #include "battle/BattleResult.hxx"
 #include "battle/FrameTimes.hxx"
 #include "battle/GameBattle.hxx"
-#include "battle/SessionGame.hxx"
+#include "battle/SaveWatch.hxx"
 #include "game/BattleDriver.hxx"
 #include "game/FrameLimiter.hxx"
 #include "game/MenuFlow.hxx"
@@ -115,7 +115,7 @@ public:
 	// The pacer's knobs (netplay::PaceTuning's defaults until tuned).
 	void TunePacing(const netplay::PaceTuning& tuning) { pacer_.Tune(tuning); }
 	// A developer's view of the session's saves (lab builds; null: none).
-	void SetSaveWatch(SaveWatch* watch) { stepped_.SetWatch(watch); } // before any session starts
+	void SetSaveWatch(SaveWatch* watch) { game_.SetSaveWatch(watch); } // before any session starts
 
 	BattlePhase Phase() const { return phase_; }
 	const netplay::RollbackSession& Session() const { return session_; }
@@ -150,7 +150,6 @@ private:
 	MatchFlow flow_;
 	netplay::LogSink log_;
 	FrameTimes times_;
-	SessionGame stepped_; // what the session drives: game_, watched in lab builds
 	netplay::RollbackSession session_;
 	netplay::FramePacer pacer_;
 	PadSource* padSource_ = nullptr;

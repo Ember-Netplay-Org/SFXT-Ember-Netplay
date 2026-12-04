@@ -54,7 +54,7 @@ const char* Name(Ending::Kind kind) {
 }
 
 NetplayBattle::NetplayBattle(GameBattle& game, MatchFlow flow, netplay::LogSink log)
-	: game_(game), flow_(flow), log_(std::move(log)), times_(log_), stepped_(game), session_(stepped_) {
+	: game_(game), flow_(flow), log_(std::move(log)), times_(log_), session_(game) {
 	game_.SetStepClock(&times_);
 }
 
@@ -66,7 +66,7 @@ NetplayBattle::~NetplayBattle() {
 
 // The session closes, and a save watch's battle with it.
 void NetplayBattle::CloseSession() {
-	if (watching_) stepped_.Watch()->End();
+	if (watching_) game_.Watch()->End();
 	watching_ = false;
 	session_.Close();
 }
@@ -100,8 +100,8 @@ bool NetplayBattle::StartSession(const SessionPlan& plan, std::string* why) {
 	config.remotes[static_cast<std::size_t>(1 - plan.localSide)] = plan.remote;
 	config.inputDelay = plan.inputDelay;
 	config.log = log_;
-	watching_ = stepped_.Watch() != nullptr;
-	if (watching_) stepped_.Watch()->Begin(++sessions_, plan.localSide);
+	watching_ = game_.Watch() != nullptr;
+	if (watching_) game_.Watch()->Begin(++sessions_, plan.localSide);
 	if (!session_.Start(config, why)) {
 		CloseSession();
 		return false;
