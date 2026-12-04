@@ -19,7 +19,9 @@ constexpr std::size_t kRequest = 0x74;
 class CoverageWatch final : public battle::SaveWatch {
 public:
 	CoverageWatch(battle::GameBattle& game, battle::SaveWatch* inner, netplay::LogSink log)
-		: game_(game), inner_(inner), coverage_(std::move(log)) {}
+		: game_(game), inner_(inner), coverage_(std::move(log)) {
+		game_.SetSignalWatch(&coverage_); // the stage's posts on live frames: each counts once
+	}
 
 	void Begin(unsigned battle, int localSide) override {
 		battle_ = battle;
