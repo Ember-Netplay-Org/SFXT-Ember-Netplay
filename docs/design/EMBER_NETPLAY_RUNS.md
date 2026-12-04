@@ -417,7 +417,7 @@ The crash record now writes its file before any lock or heap and its dump on its
   The w4b/w5b step cost was the load of two pairs at once, not the fix: alone it is back to normal. The pictures of
   confirmed frames at equal size dropped from 268 of 1527 differing to 42 of 1276; not zero (w5b frame 2100, right half,
   not inspected). The w4b stream was not written (a harness slip).
-- **The native-Windows "hang in the frame limiter"** (costume lane, `D:\sfxt-test\costumesuns\win1r`, `win1r2`) was
+- **The native-Windows "hang in the frame limiter"** (costume lane, `D:\sfxt-test\costumes\runs\win1r`, `win1r2`) was
   Ember's first start: HelperProcess::Start -> CreateProcessW of sf4-net.exe on the game thread, inside the overlay's
   present, which runs inside the game's frame end. Symbolised with the costume build's PDB: frames under
   `EmberHost.cxx:102` StartHelper and `HelperProcess.cxx:37`; the shim engine (apphelp) on the second start's stack. One
