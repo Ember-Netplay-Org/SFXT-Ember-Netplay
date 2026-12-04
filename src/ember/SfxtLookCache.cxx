@@ -2,6 +2,7 @@
 #include "ember/SfxtLookCache.hxx"
 
 #include "ember/SfxtRoster.hxx"
+#include "preview/CutOut.hxx"
 #include "preview/LookFit.hxx"
 #include "sfxt/GameData.hxx"
 #include "sfxt/Sfxt.hxx"
@@ -37,6 +38,7 @@ constexpr double kModelFeet = 0.93, kModelCentre = (0.50 - (sfxt::preview::kSour
 
 struct Cache {
 	std::set<std::string> looks;   // the keys' file stems whose source is in the folder
+	std::set<std::string> cutOuts; // those whose cut-out is too
 	std::optional<Bgra> backdrop;
 	bool backdropRead = false;     // backdrop.png was looked for
 	std::deque<std::string> recrop; // stems whose picture is to be framed again
@@ -84,9 +86,17 @@ std::uintmax_t FolderBytes()
 	return bytes;
 }
 
-// The figure's box in `grab`: what differs from the backdrop, or the reference standing figure at the model's place
-// while there is no backdrop or the box found is not to be trusted (logged).
-Rect FigureOf(const std::string& stem, const Bgra& grab)
+// A box at the grab's edge is fitted as found, and logged.
+void LogEdge(const std::string& stem, const sfxt::preview::FigureFound& found, const Bgra& grab)
+{
+	if (found.doubt == sfxt::preview::BoxDoubt::TouchesEdge)
+		sfxt::Log("costumes: %s: the figure reaches the grab's edge (%d,%d %dx%d of %dx%d)", stem.c_str(), found.box.x, found.box.y,
+			found.box.width, found.box.height, grab.width, grab.height);
+}
+
+// The figure's box in a walled `grab`: what differs from the backdrop, or the reference standing figure at the model's
+// place while there is no backdrop or the box found is not to be trusted (logged).
+Rect WalledFigure(const std::string& stem, const Bgra& grab)
 {
 	const Rect standing{static_cast<int>(grab.width * kModelCentre - grab.height * kRule.standingHeight * 0.25),
 		static_cast<int>(grab.height * (kModelFeet - kRule.standingHeight)), static_cast<int>(grab.height * kRule.standingHeight * 0.5),
@@ -98,16 +108,31 @@ Rect FigureOf(const std::string& stem, const Bgra& grab)
 			!found ? "nothing differs from the backdrop" : found->doubt == sfxt::preview::BoxDoubt::TooSmall ? "too small" : "too large");
 		return standing;
 	}
-	if (found->doubt == sfxt::preview::BoxDoubt::TouchesEdge)
-		sfxt::Log("costumes: %s: the figure reaches the grab's edge (%d,%d %dx%d of %dx%d)", stem.c_str(), found->box.x, found->box.y,
-			found->box.width, found->box.height, grab.width, grab.height);
+	LogEdge(stem, *found, grab);
 	return found->box;
 }
 
-bool WritePicture(const std::string& stem, const Bgra& grab, std::string* why)
+// The picture the picker shows: the cut-out fitted by its coverage when there is one, else the walled source.
+std::vector<std::uint8_t> Picture(const std::string& stem, const Bgra& walled, const std::optional<Bgra>& cutOut)
 {
-	const sfxt::preview::Fit fit = sfxt::preview::FitFigure(FigureOf(stem, grab), grab.width, grab.height, kRule);
-	if (!WriteBytes(Folder() / (stem + ".png"), sfxt::preview::EncodePng(sfxt::preview::Resample(grab, fit, kRule.width, kRule.height)))) {
+	using sfxt::preview::PngChannels;
+	if (cutOut) {
+		if (const std::optional<sfxt::preview::FigureFound> found = sfxt::preview::CoverageBox(*cutOut)) {
+			LogEdge(stem, *found, *cutOut);
+			const sfxt::preview::Fit fit = sfxt::preview::FitFigure(found->box, cutOut->width, cutOut->height, kRule);
+			const Bgra fitted = sfxt::preview::Resample(*cutOut, fit, kRule.width, kRule.height, sfxt::preview::Outside::Clear);
+			return sfxt::preview::EncodePng(sfxt::preview::Straighten(fitted), PngChannels::Rgba);
+		}
+		sfxt::Log("costumes: %s: the cut-out covers nothing: the walled picture instead", stem.c_str());
+	}
+	const sfxt::preview::Fit fit = sfxt::preview::FitFigure(WalledFigure(stem, walled), walled.width, walled.height, kRule);
+	const Bgra fitted = sfxt::preview::Resample(walled, fit, kRule.width, kRule.height, sfxt::preview::Outside::RepeatEdge);
+	return sfxt::preview::EncodePng(fitted, PngChannels::Rgb);
+}
+
+bool WritePicture(const std::string& stem, const Bgra& walled, const std::optional<Bgra>& cutOut, std::string* why)
+{
+	if (!WriteBytes(Folder() / (stem + ".png"), Picture(stem, walled, cutOut))) {
 		*why = "the picture could not be written";
 		return false;
 	}
@@ -148,7 +173,7 @@ void MakeBackdrop(const std::vector<LookKey>& all)
 			std::copy(kUnknown, kUnknown + 3, file.pixels.begin() + static_cast<std::ptrdiff_t>(i));
 			++unknown;
 		}
-	WriteBytes(Folder() / L"backdrop.png", sfxt::preview::EncodePng(file));
+	WriteBytes(Folder() / L"backdrop.png", sfxt::preview::EncodePng(file, sfxt::preview::PngChannels::Rgb));
 	sfxt::Log("costumes: the editor's backdrop from %zu grabs, %zu of %zu pixels unknown", grabs.size(), unknown,
 		s_cache.backdrop->pixels.size() / 4);
 	s_cache.recropAll = true;
@@ -160,7 +185,7 @@ std::optional<CacheStamp> GameStamp()
 {
 	const std::string* data = sfxt::ReadDataFingerprint();
 	if (!data) return std::nullopt;
-	return CacheStamp{*data + "|" + roster::Fingerprint(), kGrabFormat};
+	return CacheStamp{*data + "|" + roster::Fingerprint(), GrabFormat(kLookStyle)};
 }
 
 void OpenLooks(const CacheStamp& stamp)
@@ -180,11 +205,12 @@ void OpenLooks(const CacheStamp& stamp)
 		sfxt::Log("costumes: the pictures are framed again by rule %d", kRule.version);
 	}
 	s_cache.looks.clear();
+	s_cache.cutOuts.clear();
 	for (const auto& entry : fs::directory_iterator(folder, error)) {
 		const std::string name = entry.path().filename().string();
-		constexpr std::string_view kSource = ".src.png";
-		if (name.size() > kSource.size() && name.compare(name.size() - kSource.size(), kSource.size(), kSource) == 0)
-			s_cache.looks.insert(name.substr(0, name.size() - kSource.size()));
+		for (auto [ending, stems] : {std::pair{std::string_view(".src.png"), &s_cache.looks}, std::pair{std::string_view(".cut.png"), &s_cache.cutOuts}})
+			if (name.size() > ending.size() && name.compare(name.size() - ending.size(), ending.size(), ending) == 0)
+				stems->insert(name.substr(0, name.size() - ending.size()));
 	}
 }
 
@@ -193,11 +219,11 @@ bool HasLook(const LookKey& key)
 	return s_cache.looks.count(Stem(key)) != 0;
 }
 
-std::optional<fs::path> PictureFile(int fighter, int costume)
+std::optional<LookPicture> PictureFile(int fighter, int costume)
 {
 	const roster::Fighter* entry = roster::FighterAt(fighter);
 	if (!entry || !HasLook({entry->code, costume})) return std::nullopt;
-	return Folder() / FileName({entry->code, costume});
+	return LookPicture{Folder() / FileName({entry->code, costume}), s_cache.cutOuts.count(Stem({entry->code, costume})) != 0};
 }
 
 std::uint32_t PicturesRevision()
@@ -205,7 +231,7 @@ std::uint32_t PicturesRevision()
 	return s_cache.revision;
 }
 
-bool WriteLook(const LookKey& key, const Bgra& grab, std::string* why)
+bool WriteLook(const LookKey& key, const sfxt::preview::LookSources& sources, std::string* why)
 {
 	if (FolderBytes() >= kFolderLimit) {
 		*why = "the pictures' folder is full";
@@ -213,12 +239,18 @@ bool WriteLook(const LookKey& key, const Bgra& grab, std::string* why)
 	}
 	ReadBackdrop();
 	const std::string stem = Stem(key);
-	if (!WriteBytes(Folder() / (stem + ".src.png"), sfxt::preview::EncodePng(grab))) {
+	using sfxt::preview::PngChannels;
+	if (sources.cutOut && !WriteBytes(Folder() / (stem + ".cut.png"), sfxt::preview::EncodePng(*sources.cutOut, PngChannels::Rgba))) {
+		*why = "the cut-out could not be written";
+		return false;
+	}
+	if (!WriteBytes(Folder() / (stem + ".src.png"), sfxt::preview::EncodePng(sources.walled, PngChannels::Rgb))) {
 		*why = "the source could not be written";
 		return false;
 	}
-	if (!WritePicture(stem, grab, why)) return false;
+	if (!WritePicture(stem, sources.walled, sources.cutOut, why)) return false;
 	s_cache.looks.insert(stem);
+	if (sources.cutOut) s_cache.cutOuts.insert(stem);
 	return true;
 }
 
@@ -245,7 +277,8 @@ bool FrameLooks(const std::vector<LookKey>& all, int perCall)
 		s_cache.recrop.pop_front();
 		std::string why;
 		const std::optional<Bgra> grab = ReadPng(Folder() / (stem + ".src.png"));
-		if (!grab || !WritePicture(stem, *grab, &why)) sfxt::Log("costumes: %s not framed: %s", stem.c_str(), grab ? why.c_str() : "no source");
+		if (!grab || !WritePicture(stem, *grab, ReadPng(Folder() / (stem + ".cut.png")), &why))
+			sfxt::Log("costumes: %s not framed: %s", stem.c_str(), grab ? why.c_str() : "no source");
 		if (s_cache.recrop.empty()) {
 			++s_cache.revision;
 			sfxt::Log("costumes: every picture framed by rule %d", kRule.version);

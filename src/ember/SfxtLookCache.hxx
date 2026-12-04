@@ -3,15 +3,21 @@
 // The costume pictures on disk (docs/design/EMBER_COSTUMES.md, "The pass" and "The framing rule"), all under
 // `<settings>\looks\`:
 //   <CODE>-<costume>.src.png  the source grab the pass took (preview::kSourceBox: the editor's whole model side)
+//   <CODE>-<costume>.cut.png  in LookStyle::CutOut, the figure cut out of the same box (preview::SolveCutOut), RGBA,
+//                             premultiplied (light without coverage, a glow, keeps its colour at alpha 0)
 //   backdrop.png              the editor's backdrop, the per-pixel mode of the grabs (preview::Backdrop), once the pass
 //                             has taken every look
-//   <CODE>-<costume>.png      the picture the picker shows: the figure fitted by the framing rule (preview::FitFigure),
-//                             or, before the backdrop is known, the standing frame at the model's place
+//   <CODE>-<costume>.png      the picture the picker shows: the figure fitted by the framing rule (preview::FitFigure);
+//                             a cut-out's box is its coverage (RGBA, straight alpha for the picker's blend), a walled
+//                             one's is what differs from the backdrop (RGB) or, before the backdrop is known, the
+//                             standing frame at the model's place. A look whose cut-out could not be made (logged)
+//                             shows its walled source: the wall is the fallback, look by look
 //   stamp.txt, crop.txt       the game data and grab format (another empties the folder), and the framing rule's
 //                             version (another recrops every picture from its source: seconds, not a pass)
 // Bounded (kFolderLimit). Game thread.
 
 #include "ember/SfxtCostumePass.hxx"
+#include "preview/PreviewCapture.hxx"
 #include "preview/PreviewImage.hxx"
 
 #include <cstdint>
@@ -22,8 +28,15 @@
 
 namespace sfxte::costumes {
 
-// The grabs' format: the source box and size, the editor's presentation. Another takes every look again.
-constexpr int kGrabFormat = 2;
+// How the pictures are made (docs/design/EMBER_COSTUMES.md 6.2): the figure cut out of the editor's frame, or before
+// the editor's brick wall as the editor shows it.
+constexpr sfxt::preview::LookStyle kLookStyle = sfxt::preview::LookStyle::CutOut;
+// The grabs' format: the source box and size, the editor's presentation, the style. Another takes every look again (a
+// cache of walled looks stays valid for LookStyle::Wall).
+constexpr int GrabFormat(sfxt::preview::LookStyle style)
+{
+	return style == sfxt::preview::LookStyle::Wall ? 2 : 3;
+}
 // The folder holds at most this much; nothing more is written past it (155 sources and pictures take about 70 MB).
 constexpr std::uintmax_t kFolderLimit = 128ull << 20;
 
@@ -34,12 +47,17 @@ std::optional<CacheStamp> GameStamp();
 void OpenLooks(const CacheStamp& stamp);
 // A look whose source grab is in the folder.
 bool HasLook(const LookKey& key);
+// A look's picture: its file, and whether it is the figure cut out (else the walled picture, an opaque rectangle).
+struct LookPicture {
+	std::filesystem::path file;
+	bool cutOut = false;
+};
 // The picture of `fighter` (a roster id) in `costume`, once its look is taken.
-std::optional<std::filesystem::path> PictureFile(int fighter, int costume);
+std::optional<LookPicture> PictureFile(int fighter, int costume);
 // Grows each time pictures are written again (a recrop): the picker lets its decoded ones go.
 std::uint32_t PicturesRevision();
-// Keeps `grab` (the frame's source box) as `key`'s source and writes its picture; false with the reason in *why.
-bool WriteLook(const LookKey& key, const sfxt::preview::Bgra& grab, std::string* why);
+// Keeps `sources` as `key`'s and writes its picture; false with the reason in *why.
+bool WriteLook(const LookKey& key, const sfxt::preview::LookSources& sources, std::string* why);
 // How many looks the folder holds.
 std::size_t LookCount();
 

@@ -178,12 +178,12 @@ void TheResampleTakesTheFittedPixels()
 		grab.pixels[i * 4] = static_cast<std::uint8_t>(i * 10);
 		grab.pixels[i * 4 + 3] = 0xFF;
 	}
-	const Bgra same = Resample(grab, Fit{1, 0, 0}, 4, 4);
+	const Bgra same = Resample(grab, Fit{1, 0, 0}, 4, 4, Outside::RepeatEdge);
 	CHECK(same.pixels == grab.pixels);
-	const Bgra half = Resample(grab, Fit{0.5, 0, 0}, 2, 2);
+	const Bgra half = Resample(grab, Fit{0.5, 0, 0}, 2, 2, Outside::RepeatEdge);
 	CHECK_EQ(int(half.pixels[0]), (0 + 10 + 40 + 50) / 4);
 	// Outside the grab its edge repeats.
-	const Bgra shifted = Resample(grab, Fit{1, -2, 0}, 4, 1);
+	const Bgra shifted = Resample(grab, Fit{1, -2, 0}, 4, 1, Outside::RepeatEdge);
 	CHECK_EQ(int(shifted.pixels[0]), 0);
 	CHECK_EQ(int(shifted.pixels[8]), 0);
 	CHECK_EQ(int(shifted.pixels[12]), 10);

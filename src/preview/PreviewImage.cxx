@@ -35,6 +35,7 @@ std::uint32_t GetBigEndian(const std::uint8_t* p)
 
 constexpr std::uint8_t kSignature[8] = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
 constexpr std::uint8_t kFilterNone = 0, kFilterSub = 1;
+constexpr std::uint8_t kColourRgb = 2, kColourRgba = 6;
 // The largest picture DecodePng takes: far above what EncodePng writes for a look, far below what would hurt.
 constexpr std::uint32_t kMaxSide = 2048;
 
@@ -86,19 +87,20 @@ Bgra Shrink(const Bgra& picture, int height)
 	return out;
 }
 
-std::vector<std::uint8_t> EncodePng(const Bgra& picture)
+std::vector<std::uint8_t> EncodePng(const Bgra& picture, PngChannels channels)
 {
-	// Each row: filter type 1 (each byte less the one of the pixel on its left), then R, G, B.
+	// Each row: filter type 1 (each byte less the one of the pixel on its left), then R, G, B (and A).
+	const std::size_t bytes = channels == PngChannels::Rgba ? 4 : 3;
 	std::vector<std::uint8_t> raw;
-	raw.reserve(static_cast<std::size_t>(picture.height) * (1 + picture.width * 3));
+	raw.reserve(static_cast<std::size_t>(picture.height) * (1 + picture.width * bytes));
 	for (int y = 0; y < picture.height; ++y) {
 		raw.push_back(kFilterSub);
 		const std::uint8_t* p = picture.pixels.data() + static_cast<std::size_t>(y) * picture.width * 4;
-		std::uint8_t left[3] = {};
+		std::uint8_t left[4] = {};
 		for (int x = 0; x < picture.width; ++x, p += 4) {
-			const std::uint8_t rgb[3] = {p[2], p[1], p[0]};
-			for (int c = 0; c < 3; ++c) raw.push_back(static_cast<std::uint8_t>(rgb[c] - left[c]));
-			std::copy_n(rgb, 3, left);
+			const std::uint8_t rgba[4] = {p[2], p[1], p[0], p[3]};
+			for (std::size_t c = 0; c < bytes; ++c) raw.push_back(static_cast<std::uint8_t>(rgba[c] - left[c]));
+			std::copy_n(rgba, 4, left);
 		}
 	}
 	uLongf packedSize = compressBound(static_cast<uLong>(raw.size()));
@@ -109,8 +111,9 @@ std::vector<std::uint8_t> EncodePng(const Bgra& picture)
 	std::vector<std::uint8_t> header;
 	PutBigEndian(header, static_cast<std::uint32_t>(picture.width));
 	PutBigEndian(header, static_cast<std::uint32_t>(picture.height));
-	header.insert(header.end(), {8, 2, 0, 0, 0}); // 8 bits, RGB, deflate, no filter method, not interlaced
-	std::vector<std::uint8_t> png{0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
+	// 8 bits, RGB or RGBA, deflate, no filter method, not interlaced
+	header.insert(header.end(), {8, channels == PngChannels::Rgba ? kColourRgba : kColourRgb, 0, 0, 0});
+	std::vector<std::uint8_t> png(std::begin(kSignature), std::end(kSignature));
 	PutChunk(png, "IHDR", header);
 	PutChunk(png, "IDAT", packed);
 	PutChunk(png, "IEND", {});
@@ -121,6 +124,7 @@ std::optional<Bgra> DecodePng(std::span<const std::uint8_t> file)
 {
 	if (file.size() < sizeof kSignature || !std::equal(std::begin(kSignature), std::end(kSignature), file.begin())) return std::nullopt;
 	std::uint32_t width = 0, height = 0;
+	std::size_t bytes = 0; // a pixel's bytes in the rows: 3 (RGB) or 4 (RGBA)
 	std::vector<std::uint8_t> packed;
 	bool ended = false;
 	for (std::size_t at = sizeof kSignature; at + 12 <= file.size();) {
@@ -129,8 +133,10 @@ std::optional<Bgra> DecodePng(std::span<const std::uint8_t> file)
 		const std::string_view type(reinterpret_cast<const char*>(file.data() + at + 4), 4);
 		const std::uint8_t* data = file.data() + at + 8;
 		if (type == "IHDR") {
-			// Only what EncodePng writes: 8 bits, RGB, deflate, no interlace.
-			if (length != 13 || data[8] != 8 || data[9] != 2 || data[10] != 0 || data[11] != 0 || data[12] != 0) return std::nullopt;
+			// Only what EncodePng writes: 8 bits, RGB or RGBA, deflate, no interlace.
+			if (length != 13 || data[8] != 8 || (data[9] != kColourRgb && data[9] != kColourRgba) || data[10] != 0 || data[11] != 0 || data[12] != 0)
+				return std::nullopt;
+			bytes = data[9] == kColourRgba ? 4 : 3;
 			width = GetBigEndian(data);
 			height = GetBigEndian(data + 4);
 		} else if (type == "IDAT") {
@@ -142,7 +148,7 @@ std::optional<Bgra> DecodePng(std::span<const std::uint8_t> file)
 		at += 12 + length;
 	}
 	if (!ended || width == 0 || height == 0 || width > kMaxSide || height > kMaxSide) return std::nullopt;
-	const std::size_t row = 1 + std::size_t(width) * 3;
+	const std::size_t row = 1 + std::size_t(width) * bytes;
 	std::vector<std::uint8_t> raw(row * height);
 	uLongf rawSize = static_cast<uLongf>(raw.size());
 	if (uncompress(raw.data(), &rawSize, packed.data(), static_cast<uLong>(packed.size())) != Z_OK || rawSize != raw.size())
@@ -151,15 +157,15 @@ std::optional<Bgra> DecodePng(std::span<const std::uint8_t> file)
 	for (std::uint32_t y = 0; y < height; ++y) {
 		const std::uint8_t* in = raw.data() + y * row;
 		if (in[0] != kFilterNone && in[0] != kFilterSub) return std::nullopt;
-		std::uint8_t left[3] = {};
+		std::uint8_t left[4] = {};
 		std::uint8_t* out = picture.pixels.data() + std::size_t(y) * width * 4;
 		for (std::uint32_t x = 0; x < width; ++x, out += 4) {
-			for (int c = 0; c < 3; ++c) {
-				const std::uint8_t value = static_cast<std::uint8_t>(in[1 + x * 3 + c] + (in[0] == kFilterSub ? left[c] : 0));
-				left[c] = value;
-				out[2 - c] = value;
+			std::uint8_t rgba[4] = {0, 0, 0, 0xFF};
+			for (std::size_t c = 0; c < bytes; ++c) {
+				rgba[c] = static_cast<std::uint8_t>(in[1 + x * bytes + c] + (in[0] == kFilterSub ? left[c] : 0));
+				left[c] = rgba[c];
 			}
-			out[3] = 0xFF;
+			out[0] = rgba[2], out[1] = rgba[1], out[2] = rgba[0], out[3] = rgba[3];
 		}
 	}
 	return picture;
