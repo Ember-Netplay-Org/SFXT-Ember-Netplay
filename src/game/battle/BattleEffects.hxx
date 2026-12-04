@@ -15,13 +15,18 @@
 // the stage's script, its update, its signals and its messages (SimFrame says which frames replay when it opens the
 // scope). Save is the last step of a frame's save, Restore the last step of a load, after the containers'
 // restore has killed the objects born after the frame (design 8.f's order). Effects are presentation: nothing here can
-// fail a save or a load. Game thread only. Includes: Windows and Detours through HookSet.
+// fail a save or a load.
+//
+// Game thread only. SimFrame runs every driven update's job lists on the game thread (the job scheduler's worker
+// switch; GameBattle::Bind refuses a build table without the scheduler), so the reclaim and alive hooks of a driven
+// update run there, and a hook called on any other thread is outside every driven update: it passes straight to the
+// game (and is told to the lab's trace). No lock. Includes: Windows and Detours through HookSet.
 
 #include <string>
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <mutex>
+#include <atomic>
 #include <optional>
 #include <variant>
 
@@ -183,24 +188,23 @@ private:
 	VfxEffectLinks links_;
 	VfxEffectLinksRestore linksTotal_;
 	int lateKept_ = 0;
-	// The simulated update in progress (UpdateScope): set on the game thread before the update hands any job to a worker,
-	// fixed while it runs, so the workers read it without the lock.
+	// The simulated update in progress (UpdateScope), read on the game thread only (Driven).
 	struct UpdateFrame {
-		std::uint32_t frame;      // the frame whose saved state it starts from
-		bool replaying;           // the frame replays
-		bool rewindable;          // a load may still put the battle back before it
-		unsigned long gameThread; // the thread running it
+		std::uint32_t frame; // the frame whose saved state it starts from
+		bool replaying;      // the frame replays
+		bool rewindable;     // a load may still put the battle back before it
 	};
 	std::optional<UpdateFrame> update_;
+	// The driven update in progress when called on the game thread; null outside one and on every other thread.
+	const UpdateFrame* Driven() const;
+	unsigned long gameThread_ = 0;       // the thread that bound the battle (BeginBattle) and runs its updates
+	std::atomic<bool> inUpdate_{false};  // update_ is set: the one word another thread reads (for the trace)
+	VfxReclaimPass pass_;                // the container the game thread is reclaiming inside a driven update
 	std::array<StageEffect, kStageEffectsReported> stageEffects_{};
 	std::uint32_t stageEffectCount_ = 0, stageEffectsTaken_ = 0;
-	// A container's reclaim can run on a job worker (VfxReclaim.hxx; SimFrame runs simulated updates' job lists on the
-	// game thread, but nothing else is assumed): reclaim_, books_ and the stage effects are under lock_, and which
-	// container a thread is reclaiming is the thread's own (BattleEffects.cxx).
-	mutable std::mutex lock_;
 	Trace* trace_ = nullptr;
 	SignalWatch* signalWatch_ = nullptr;
-	std::uint32_t passesUnheld_ = 0; // under lock_
+	std::uint32_t passesUnheld_ = 0;
 
 	// The originals: the two slots' entries and the six detours' trampolines (each starts as the function's address).
 	void* reclaim_original_ = nullptr;

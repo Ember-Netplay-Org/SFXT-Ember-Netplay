@@ -126,6 +126,9 @@ bool GameBattle::Bind(void* system, std::uint32_t seed, std::string* why) {
 		netplay::Logf(log_, "game: netplay refused for this battle: %s", reason);
 		return false;
 	};
+	// SimFrame runs every simulated update's jobs on this thread through the scheduler's worker switch; the effect hooks
+	// rely on it (BattleEffects: the reclaim of a driven update is the game thread's).
+	if (!addresses_->jobs.scheduler.va) return refuse("the build table has no job scheduler: jobs could run on worker threads");
 	if (const ExtrasBind bound = extras_.Bind(s, kMaxSlots); bound != ExtrasBind::Bound) return refuse(game::Describe(bound));
 	if (const FlowBind bound = flow_.Bind(s, kMaxSlots); bound != FlowBind::Bound) return refuse(game::Describe(bound));
 	system_ = system;
