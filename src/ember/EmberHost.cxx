@@ -49,15 +49,20 @@ enum class HostState { WaitingForMenu, WaitingForGameData, StartingHelper, Runni
 
 std::atomic<HostState> s_state{HostState::WaitingForMenu};
 SidecarLayer s_layer;
-// Kept for the process's life: its job ends the helper with the game. Made on a thread of its own (BeginHelperStart):
-// CreateProcess of sf4-net.exe can stall for seconds on Windows (the shim engine, an antivirus scan) and once never
-// returned (the costume lane's native-Windows start, 2026-12-04, logged as "stuck ... in the frame limiter": this call,
-// inside the overlay's present, which runs inside the game's frame end), so the game thread never waits on it.
+// Kept for the process's life: its job ends the helper with the game. Made on a thread of its own from the sidecar's
+// start (BeginHelperStart), as SF4 Ember's launcher starts it beside the game: the process is made while the game boots,
+// so the main menu seldom waits on it. CreateProcess of sf4-net.exe can stall for seconds on Windows (the shim engine, an
+// antivirus scan) and once never returned (the costume lane's native-Windows start, 2026-12-04), and under Proton on a
+// busy machine it has taken up to 55 s; the game thread never waits on it, and the main menu says Ember is starting
+// (EmberStarting) until the runtime runs.
 sf4e::platform::HelperProcess* s_helper;
 struct HelperStart {
 	std::atomic<bool> done{false};
-	bool started = false; // read after `done`
-	ULONGLONG askedMs = 0;
+	bool started = false;   // read after `done`
+	ULONGLONG askedMs = 0;  // the sidecar's start
+	ULONGLONG beganMs = 0;  // the thread's first moment, read after `done`
+	ULONGLONG madeMs = 0;   // HelperProcess::Start returned, read after `done`
+	ULONGLONG neededMs = 0; // the main menu first waited for it (game thread)
 } s_helperStart;
 constexpr ULONGLONG kHelperSlowMs = 5000;
 // How long the exit waits for the room to hear this copy leave.
@@ -97,13 +102,16 @@ std::wstring HelperExe()
 	return sfxt::game::SidecarFolder() + L"\\sf4-net.exe";
 }
 
-// The helper's process, made on a thread of its own; the game thread reads the result once `done` is set.
+// The helper's process, made on a thread of its own (from DllMain: the thread runs once the loader lets it); the game
+// thread reads the result once `done` is set.
 void BeginHelperStart()
 {
 	s_helper = new sf4e::platform::HelperProcess();
 	s_helperStart.askedMs = GetTickCount64();
 	const HANDLE thread = CreateThread(nullptr, 0, [](void*) -> DWORD {
+		s_helperStart.beganMs = GetTickCount64();
 		s_helperStart.started = s_helper->Start(HelperExe(), GetCurrentProcessId());
+		s_helperStart.madeMs = GetTickCount64();
 		s_helperStart.done = true;
 		return 0;
 	}, nullptr, 0, nullptr);
@@ -114,12 +122,16 @@ void BeginHelperStart()
 // The helper's result handed to the runtime (game thread, once `done`), then the runtime starts.
 void StartRuntime()
 {
-	if (s_helperStart.started) {
+	const HelperStart& h = s_helperStart;
+	const ULONGLONG waited = GetTickCount64() - h.neededMs;
+	if (h.started) {
 		facade::ConfigureHelper(s_helper->Bootstrap(), 0);
-		sfxt::Log("ember: started sf4-net.exe (pid %lu) in %llu ms", s_helper->Bootstrap().helperPid, GetTickCount64() - s_helperStart.askedMs);
+		sfxt::Log("ember: started sf4-net.exe (pid %lu) in %llu ms (its thread began %llu ms after the sidecar's start); the main menu "
+			"waited %llu ms for it", s_helper->Bootstrap().helperPid, h.madeMs - h.beganMs, h.beganMs - h.askedMs, waited);
 	} else {
 		// The runtime starts anyway and shows the helper as unavailable.
-		sfxt::Log("ember: could not start %ls (error %lu)", HelperExe().c_str(), s_helper->LastError());
+		sfxt::Log("ember: could not start %ls (error %lu, after %llu ms; the main menu waited %llu ms)", HelperExe().c_str(),
+			s_helper->LastError(), h.madeMs - h.beganMs, waited);
 		facade::ConfigureHelper({}, s_helper->LastError());
 	}
 	const ULONGLONG began = GetTickCount64();
@@ -143,14 +155,15 @@ void AwaitHelper()
 {
 	if (s_helperStart.done) return StartRuntime();
 	static bool slowSaid = false;
-	if (!slowSaid && GetTickCount64() - s_helperStart.askedMs > kHelperSlowMs) {
+	if (!slowSaid && GetTickCount64() - s_helperStart.neededMs > kHelperSlowMs) {
 		slowSaid = true;
-		sfxt::Log("ember: sf4-net.exe has not started after %llu ms; the game goes on meanwhile", kHelperSlowMs);
+		sfxt::Log("ember: the main menu has waited %llu ms for sf4-net.exe (asked %llu ms ago, at the sidecar's start); the game goes "
+			"on meanwhile", kHelperSlowMs, GetTickCount64() - s_helperStart.askedMs);
 	}
 }
 
-// The first main-menu frames: the build id (which waits for the game data's fingerprint), then the helper's process (on a
-// thread of its own) and, once it is up, the runtime.
+// The first main-menu frames: the build id (which waits for the game data's fingerprint), then, once the helper's process
+// (asked for at the sidecar's start) is up, the runtime.
 void TryStart()
 {
 	if (!ReadBuildId()) {
@@ -164,7 +177,7 @@ void TryStart()
 		return;
 	}
 	RouteRuntimeLog();
-	BeginHelperStart();
+	s_helperStart.neededMs = GetTickCount64();
 	s_state = HostState::StartingHelper;
 }
 
@@ -271,11 +284,17 @@ bool EmberRuntimeRunning()
 	return s_state == HostState::Running;
 }
 
+bool EmberStarting()
+{
+	return s_state == HostState::WaitingForGameData || s_state == HostState::StartingHelper;
+}
+
 void InstallEmber(sfxt::game::HookSet& hooks, const SidecarLayer& layer, bool hookD3D9, bool presentHook)
 {
 	UseTestName(layer.testName); // before xlive asks for the name, in the game's first GFWL call
 	UseRigPickFile(layer.rigPickFile);
 	if (!hookD3D9) return;
+	BeginHelperStart();
 	s_layer = layer;
 	sfxt::game::SetMenuPadOwner(&HoldsMenuPads);
 	// The game's LIVE Battle item leads into its own online menus, which Ember's offline xlive leaves searching forever:

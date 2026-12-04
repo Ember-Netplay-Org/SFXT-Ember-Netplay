@@ -11,8 +11,10 @@
 #include "ember/SfxtTraining.hxx"
 #include "ember/SfxtTrainingHost.hxx"
 #include "ember/SfxtTrainingHud.hxx"
+#include "game/MenuFlow.hxx"
 #include "sfxt/Sfxt.hxx"
 
+#include "common/Localization.hxx"
 #include "common/MenuInputCapture.hxx"
 #include "common/NativeMenuLock.hxx"
 #include "common/PadKind.hxx"
@@ -196,11 +198,15 @@ void DrawFightNotice(const sf4e::NetplayStatus& status, bool shellShown)
 	sf4e::ui::DrawMatchNotice(sf4e::ui::MatchStripStateLine(line), severity);
 }
 
-// Inside ImGui's frame: the shell shown, or its hidden work.
+// Inside ImGui's frame: the shell shown, or its hidden work. Before the runtime runs, the main menu says Ember is starting
+// (the game data's fingerprint or the helper's process is still on its way: a busy PC can take most of a minute).
 overlay::OverlayUi::Shown Draw()
 {
 	Shell& shell = TheShell();
-	if (!shell.frame) return {};
+	if (!shell.frame) {
+		if (EmberStarting() && sfxt::game::MainMenuInFront()) sf4e::ui::DrawMatchNotice(sf4e::loc::T("runtime.ember_starting"), 0);
+		return {};
+	}
 	const Snapshot& snapshot = *shell.frame->runtime;
 	auto& presentation = shell.presentation;
 	// F10 in the game's editor (the shell away) is Ember's way back: the editor is left as the game's Back leaves it. In

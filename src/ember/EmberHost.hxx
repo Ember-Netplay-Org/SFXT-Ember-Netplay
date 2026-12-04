@@ -8,9 +8,10 @@
 //   1. the costumes' work on the frame as the game drew it (SfxtCostumes: the Customize mode driven, a costume's
 //      picture taken), then the sidecar's own frame work (its developer pair's network pump);
 //   2. from the first frame the game's main menu takes input: once the game data's fingerprint has been read (the build
-//      id needs it), the helper (sf4-net.exe, beside the sidecar) is started in a kill-on-close job and handed to the
-//      runtime, and the runtime starts, with this copy's name and the game ready; from then on Ember's outer tick
-//      (ember::Tick: the runtime, the room client and hosted server, the published frame);
+//      id needs it) and the helper (sf4-net.exe, beside the sidecar, started in a kill-on-close job on a thread of its
+//      own at the sidecar's start, while the game boots) is up, it is handed to the runtime, and the runtime starts, with
+//      this copy's name and the game ready; from then on Ember's outer tick (ember::Tick: the runtime, the room client
+//      and hosted server, the published frame);
 //   3. the overlay draws the frame the tick published: the shell, then the developer windows.
 // When the game's window closes or the game quits, the room is left as Leave room leaves it (the tick runs until the room
 // has heard it, at most two seconds), then the helper stops and the settings still queued are written: always on the game
@@ -48,12 +49,16 @@ struct SidecarLayer {
 	std::filesystem::path rigPickFile;
 };
 
-// DllMain, once: Ember's hooks (ExitProcess, Direct3DCreate9) into the port base's, which DllMain commits. `hookD3D9`
-// false (SFXT_OVERLAY=0) installs nothing of Ember (the game keeps its menu pads and its LIVE Battle item);
+// DllMain, once: Ember's hooks (ExitProcess, Direct3DCreate9) into the port base's, which DllMain commits, and the
+// helper's process asked for (its thread runs once DllMain returns). `hookD3D9` false (SFXT_OVERLAY=0) installs nothing
+// of Ember (the game keeps its menu pads and its LIVE Battle item);
 // `presentHook` false (SFXT_PRESENT_HOOK=0) draws at the frame's end (game::D3D9Frames).
 void InstallEmber(sfxt::game::HookSet& hooks, const SidecarLayer& layer, bool hookD3D9, bool presentHook);
 
 // The runtime has started. Any thread.
 bool EmberRuntimeRunning();
+// The main menu has been reached and the runtime waits for the game data's fingerprint or the helper's process (the
+// shell says Ember is starting). Any thread.
+bool EmberStarting();
 
 } // namespace sfxte
