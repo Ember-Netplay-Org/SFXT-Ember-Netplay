@@ -16,10 +16,12 @@ namespace {
 // its applied facing (vf17, written by S 0x8D54A0: 1 facing left), on point (vf29), its StateMachine shared_ptr;
 // StateMachine: its current state.
 constexpr std::size_t kCharaIndex = 0x1C30, kFacing = 0x1A90, kOnPoint = 0x1BCC, kStateMachine = 0x3690, kCurrentState = 8;
-// Battle::Action::Component: the action engine (Action::Component vf85, S 0x4794B0: this[352]); Action::Engine: its
-// state (Action::Component vf5, S 0x80B570: `*(engine + 4)`); the state: the script, its number, its frame (16.16;
-// S 0x809210, S 0x80A970).
-constexpr std::size_t kActionEngine = 0x580, kEngineState = 4, kStateScript = 0x18, kStateAction = 0x2C, kStateFrame = 0x30;
+// An action component's engine, as the game's own Action::Component methods get it (S 0x478820): while the component
+// has one (+0x18), its vf85 hands out the engine's shared_ptr (a fighter's: this[352], S 0x4794B0; a projectile's
+// component keeps it elsewhere, so it is asked, never read at a fixed place). Action::Engine: its state (Action::Component
+// vf5, S 0x80B570: `*(engine + 4)`); the state: the script, its number, its frame (16.16; S 0x809210, S 0x80A970).
+constexpr std::size_t kComponentHasEngine = 0x18, kEngineSlot = 85;
+constexpr std::size_t kEngineState = 4, kStateScript = 0x18, kStateAction = 0x2C, kStateFrame = 0x30;
 // The action component's mirror flag (Battle::Action::Component vf4: this[262]; S 0x8D54A0 sets it with the facing):
 // the boxes are mirrored about their points. A fighter's points (+0xB80.., 40 world points from its bones, S 0x8D1EC0):
 // +0xD40 is the one the game takes as its position (S 0x8B83F0), +0xB80 the first; a projectile's position, +0xF0 (vf13,
@@ -46,6 +48,21 @@ std::array<Vtable, kFighterStates> StateRows(const BattleAddresses& a) {
 
 // The component getter: a shared_ptr {object, control block} written to `out` (EngineCalls.cxx).
 using ComponentGetter = void*(__stdcall*)(void** out, void* fighter);
+using EngineGetter = void*(__thiscall*)(const void* component, void** out);
+
+// A shared_ptr's object, its reference given back at once: its owner holds its own for as long as we read it.
+const std::uint8_t* Borrowed(void* const (&shared)[2]) {
+	if (shared[1]) _InterlockedDecrement(reinterpret_cast<volatile long*>(static_cast<std::uint8_t*>(shared[1]) + 4));
+	return static_cast<const std::uint8_t*>(shared[0]);
+}
+
+const std::uint8_t* EngineOf(const std::uint8_t* component) {
+	if (!component || !At<std::uint32_t>(component, kComponentHasEngine)) return nullptr;
+	void* engine[2] = {};
+	const auto slot = (*reinterpret_cast<void* const* const*>(component))[kEngineSlot];
+	reinterpret_cast<EngineGetter>(slot)(component, engine);
+	return Borrowed(engine);
+}
 
 } // namespace
 
@@ -120,8 +137,7 @@ const std::uint8_t* FighterReader::ActionComponentOf(void* actor) {
 	if (getter.Present()) {
 		void* got[2] = {};
 		reinterpret_cast<ComponentGetter>(Resolve(getter.va, image_))(got, actor);
-		if (got[1]) _InterlockedDecrement(reinterpret_cast<volatile long*>(static_cast<std::uint8_t*>(got[1]) + 4));
-		component = static_cast<const std::uint8_t*>(got[0]);
+		component = Borrowed(got);
 	}
 	actions_.emplace_back(actor, component);
 	return component;
@@ -130,7 +146,7 @@ const std::uint8_t* FighterReader::ActionComponentOf(void* actor) {
 ActionFrame FighterReader::MoveOf(void* actor) {
 	ActionFrame move;
 	const std::uint8_t* component = ActionComponentOf(actor);
-	const auto* engine = component ? At<const std::uint8_t*>(component, kActionEngine) : nullptr;
+	const std::uint8_t* engine = EngineOf(component);
 	const auto* state = engine ? At<const std::uint8_t*>(engine, kEngineState) : nullptr;
 	const auto* script = state ? At<const std::uint8_t*>(state, kStateScript) : nullptr;
 	if (!script) return move;
