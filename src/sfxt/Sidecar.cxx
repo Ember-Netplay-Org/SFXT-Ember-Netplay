@@ -25,6 +25,7 @@
 
 #include "lab/LabInstall.hxx"
 #include "lab/NetplayBot.hxx"
+#include "lab/NetplayCoverage.hxx"
 #include "lab/NetplayRecord.hxx"
 #include "lab/DevFault.hxx"
 #include "lab/PresentProbe.hxx"
@@ -138,13 +139,14 @@ void StartRollbackLab() {
 }
 
 // What a lab build lends a room's match: SFXT_NETPLAY_BOT, this machine's side played by a bot; SFXT_LAB_FRAMES, the
-// session's saves recorded; SFXT_PRESENT_PROBE, what each presented frame shows across a rollback (lab/PresentProbe).
+// session's saves recorded; SFXT_PRESENT_PROBE, what each presented frame shows across a rollback (lab/PresentProbe);
+// SFXT_LAB_SOUND, every sound the battle plays and starts; always, each battle's coverage line (lab/NetplayCoverage).
 battle::SaveWatch* NetplayRecord(battle::GameBattle& game) {
 	std::string why;
 	const auto log = [](std::string_view line) { Log("%.*s", static_cast<int>(line.size()), line.data()); };
 	battle::SaveWatch* watch = lab::NetplayRecordFromSwitches(game, instance::DataDir(), log, &why);
 	if (!why.empty()) Log("netplay: no frame record (%s)", why.c_str());
-	return lab::PresentProbeFromSwitch(game, watch, instance::DataDir(), log);
+	return lab::NetplayCoverage(game, lab::PresentProbeFromSwitch(game, watch, instance::DataDir(), log), log);
 }
 
 // Each presented frame, before Ember's tick (sfxte::SidecarLayer::framePump): the crash record's first-frame work, a
@@ -168,7 +170,8 @@ sfxte::NetplayDevelopment NetplayDevelopment() {
 	std::string why;
 	battle::PadSource* bot = lab::NetplayBotFromSwitch(getenv("SFXT_NETPLAY_BOT"), &why);
 	if (!why.empty()) Log("netplay: no bot (%s)", why.c_str());
-	return {bot, &NetplayRecord};
+	const char* sound = getenv("SFXT_LAB_SOUND");
+	return {bot, &NetplayRecord, sound && atoi(sound) != 0};
 }
 #else
 BattleOwner ChooseBattleOwner() {

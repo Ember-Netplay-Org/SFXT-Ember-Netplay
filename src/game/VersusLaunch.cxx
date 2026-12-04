@@ -87,7 +87,7 @@ std::optional<LaunchRefusal> CheckLaunch(const BattleLaunch& launch) {
 	if (launch.roundSeconds != 30 && launch.roundSeconds != 60 && launch.roundSeconds != 99) return LaunchRefusal::BadRoundTime;
 	for (const LaunchTeam& team : launch.teams)
 		if (!ValidFighter(team.point) || !ValidFighter(team.partner)) return LaunchRefusal::BadFighter;
-	if (!ThreeLetters(launch.stage) || launch.floor < 0) return LaunchRefusal::BadStage;
+	if (!ThreeLetters(launch.stage) || launch.floors.StartingFloor() < 0) return LaunchRefusal::BadStage;
 	return std::nullopt;
 }
 
@@ -199,6 +199,14 @@ std::span<const std::uint8_t, setting::kScreenDefaultsSize> Defaults() {
 	return std::span<const std::uint8_t, setting::kScreenDefaultsSize>(s_launcher.settingDefaults, setting::kScreenDefaultsSize);
 }
 
+} // namespace
+
+std::array<std::uint32_t, 4> StageGroup(std::uint32_t descriptor, const BattleLaunch& launch) {
+	return fill::StageGroup(descriptor, launch.floors);
+}
+
+namespace {
+
 // What the select screens' Finished handlers would have written: the Request from create-request, the four fighters,
 // the stage and its BGM, then every machine-local field forced.
 void Fill(std::uint8_t* mode, const BattleLaunch& launch) {
@@ -207,16 +215,16 @@ void Fill(std::uint8_t* mode, const BattleLaunch& launch) {
 	std::uint8_t* data = fill::SettingOf(mode);
 	fill::CharaInfos info{}; // the ctor leaves +0x5A.. and +0x68..: stack bytes differ per machine
 	fill::WriteFighters(request, launch.teams, info);
-	fill::WriteStage(request, data, launch.stage, launch.floor);
+	fill::WriteStage(request, data, launch.stage, launch.floors);
 	fill::Begin(fill::kRules, request);
 	ForceSetting(data, launch, Defaults());
 	fill::Commit(fill::kRules, request);
 	fill::Commit(fill::kScreen, request); // create-request leaves the screen group open
 	fill::WriteVersusCharas(mode, info, launch.teams);
-	GameLog("match: request filled from the launch (%s/%s vs %s/%s on %s floor %d, %d round(s) of %d s, seed %08x, %d player records)",
+	GameLog("match: request filled from the launch (%s/%s vs %s/%s on %s floor %d%s, %d round(s) of %d s, seed %08x, %d player records)",
 		launch.teams[0].point.code.data(), launch.teams[0].partner.code.data(), launch.teams[1].point.code.data(),
-		launch.teams[1].partner.code.data(), launch.stage.data(), launch.floor, launch.rounds, launch.roundSeconds, launch.seed,
-		PlayerRecords(data));
+		launch.teams[1].partner.code.data(), launch.stage.data(), launch.floors.StartingFloor(), launch.floors.Change() ? " (floors change)" : "",
+		launch.rounds, launch.roundSeconds, launch.seed, PlayerRecords(data));
 }
 
 // ---- the detours ----

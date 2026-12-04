@@ -1,6 +1,10 @@
 #include "lab/EffectTrace.hxx"
 
+#include <windows.h>
+
 #include <intrin.h>
+
+#include <cstdio>
 
 #include <cassert>
 
@@ -8,13 +12,16 @@ namespace sfxt::lab {
 namespace {
 
 // The slots (IDA, Steam): Container::vf11 the spawn (S 0x87C960), Actor::vf11 the kill (S 0x87E7C0), EmEffect::vf5 the
-// creation and vf6 the destruction (ParticleVisualComponent S 0x86FC50 and S 0x86FA10 call them).
-constexpr std::size_t kSpawnSlot = 11, kKillSlot = 11, kCreateSlot = 5, kDestroySlot = 6;
+// creation and vf6 the destruction (ParticleVisualComponent S 0x86FC50 and S 0x86FA10 call them), Actor::vf14 the alive
+// word's setter (S 0x49BE30).
+constexpr std::size_t kSpawnSlot = 11, kKillSlot = 11, kCreateSlot = 5, kDestroySlot = 6, kSetAliveSlot = 14, kCancelSlot = 22;
 
 using SpawnFn = int**(__thiscall*)(void*, int**, int, int, int, void*);
 using KillFn = void*(__thiscall*)(void*, int);
 using CreateFn = void*(__thiscall*)(void*, int, int, int);
 using DestroyFn = int(__thiscall*)(void*, void*);
+using SetAliveFn = void*(__thiscall*)(void*, int);
+using CancelFn = void*(__thiscall*)(void*, int, int);
 
 void** Slot(game::Vtable v, std::size_t index, const void* image) {
 	return reinterpret_cast<void**>(game::Resolve(v.va, image)) + index;
@@ -40,6 +47,8 @@ void EffectTrace::InstallInto(game::HookSet& hooks, const game::BattleAddresses&
 	hook(a.objects.vfxActor, kKillSlot, &KillShim, &kill_, "trace.vfxKill");
 	hook(a.effects.managerVtable, kCreateSlot, &CreateShim, &create_, "trace.evaCreate");
 	hook(a.effects.managerVtable, kDestroySlot, &DestroyShim, &destroy_, "trace.evaDestroy");
+	hook(a.objects.vfxActor, kSetAliveSlot, &SetAliveShim, &setAlive_, "trace.vfxSetAlive");
+	hook(a.objects.vfxContainer, kCancelSlot, &CancelShim, &cancel_, "trace.vfxCancel");
 }
 
 bool EffectTrace::Tracing() const {
@@ -89,6 +98,40 @@ int __fastcall EffectTrace::DestroyShim(void* manager, void*, void* ecb) {
 	++self.counts_.destroyed;
 	if (self.Tracing()) self.Line("destroy", reinterpret_cast<std::uintptr_t>(ecb), 0, _ReturnAddress());
 	return reinterpret_cast<DestroyFn>(self.destroy_)(manager, ecb);
+}
+
+// The game's frames above the hook (the exe's own, by their frame pointers), for a death's path.
+void EffectTrace::Callers() const {
+	void* frames[12] = {};
+	const USHORT count = RtlCaptureStackBackTrace(1, 12, frames, nullptr);
+	char line[400];
+	int n = std::snprintf(line, sizeof line, "trace: %d %s   path", frame_, live_ ? "play" : "replay");
+	const auto base = reinterpret_cast<std::uintptr_t>(image_);
+	for (USHORT i = 0; i < count && n < 360; ++i) {
+		const auto at = reinterpret_cast<std::uintptr_t>(frames[i]);
+		if (at >= base && at < base + 0x1000000) n += std::snprintf(line + n, sizeof line - n, " C+%06X", static_cast<unsigned>(at - base + game::kPreferredBase));
+	}
+	netplay::Logf(log_, "%s", line);
+}
+
+// Container::vf22 (S 0x87C1B0, two stack words): the cancel requests of a cancelled move's objects, passed on as they are.
+void* __fastcall EffectTrace::CancelShim(void* container, void*, int a, int b) {
+	EffectTrace& self = *s_owner;
+	if (self.Tracing()) {
+		self.Line("cancel", reinterpret_cast<std::uintptr_t>(container), static_cast<std::uintptr_t>(a), _ReturnAddress());
+		self.Callers();
+	}
+	return reinterpret_cast<CancelFn>(self.cancel_)(container, a, b);
+}
+
+// Only the deaths (alive set to 0): a spawn sets every object alive.
+void* __fastcall EffectTrace::SetAliveShim(void* actor, void*, int alive) {
+	EffectTrace& self = *s_owner;
+	if (!alive && self.Tracing()) {
+		self.Line("dies", reinterpret_cast<std::uintptr_t>(actor), 0, _ReturnAddress());
+		self.Callers();
+	}
+	return reinterpret_cast<SetAliveFn>(self.setAlive_)(actor, alive);
 }
 
 } // namespace sfxt::lab

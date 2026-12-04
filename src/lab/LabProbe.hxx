@@ -20,6 +20,7 @@
 #include <string>
 
 #include "battle/GameBattle.hxx"
+#include "lab/ArenaWatch.hxx"
 #include "lab/EffectTrace.hxx"
 #include "lab/FrameRecord.hxx"
 #include "lab/LabClock.hxx"
@@ -83,6 +84,8 @@ public:
 	void SetRecord(FrameRecord* record) { record_ = record; }
 	// SFXT_LAB_TRACE: told which frame each update and load starts from (null: none).
 	void SetEffectTrace(EffectTrace* trace) { effectTrace_ = trace; }
+	// SFXT_LAB_TRACE: the Vfx arenas' words each traced update and restore changed (null: none).
+	void SetArenaWatch(ArenaWatch* watch) { arenaWatch_ = watch; }
 
 	// netplay::BattleGame
 	std::string_view BuildId() const override { return game_.BuildId(); }
@@ -107,11 +110,13 @@ private:
 	bool x1_;
 	FrameRecord* record_ = nullptr;
 	EffectTrace* effectTrace_ = nullptr;
+	ArenaWatch* arenaWatch_ = nullptr;
 	int lastSaved_ = -1; // the frame of the newest save: the next update starts from it
 	void* system_ = nullptr;
 	const game::BattleAddresses* addresses_ = nullptr;
 	bool liveFrame_ = false;                   // the last frame played was a live one (its save is the live save)
 	bool afterLoad_ = false;                   // nothing advanced since the last load
+	bool rolledBack_ = false;                  // a load since the last live update
 	VectorAudit vectors_; // the hashed vectors' triples after each save (x1)
 	ReplayAudit replay_{log_}; // what a replay must reproduce beyond the hash (x1)
 	std::array<game::FrameKey, 2> liveKeys_{}; // the last two live saves' keys, newest last

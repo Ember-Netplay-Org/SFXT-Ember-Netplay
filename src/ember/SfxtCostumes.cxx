@@ -37,10 +37,7 @@ namespace {
 
 namespace facade = sf4e::NetplayFacade;
 
-// Pictures framed again per frame once the backdrop is known (each a PNG read, a box, a fit and a PNG written).
-constexpr int kFramedPerFrame = 2;
-
-// A look being grabbed (over one frame, or three for a cut-out) and the time its frames have spent on it.
+// A look being grabbed (over one frame, or three for a cut-out) and the time the game's frames have spent on it.
 struct Grabbing {
 	Grabbing(LookKey key, sfxt::preview::LookStyle style) : look(std::move(key)), grab(style) {}
 	LookKey look;
@@ -57,6 +54,7 @@ struct State {
 	std::size_t passTotal = 0;
 	ULONGLONG passStarted = 0;
 	bool passLogged = false;
+	bool passUnavailable = false; // the pictures' writer could not start: no pass in this process (logged)
 	bool pictureMode = false;
 	std::uint32_t editorFrames = 0;
 };
@@ -146,12 +144,13 @@ const sf4e::room::Table* SeatTable(const facade::RuntimeSnapshot& snapshot, int*
 }
 
 // Where the player's seat is: free to change their look, Ready, or in a match on its way (the room's own rule for a
-// change of fighter or appearance, ChangingFighterHold).
+// change of fighter or appearance, ChangingFighterHold). After a game (post-match, or one that failed) the seat is as
+// free as before it until a Ready: the pass resumes there, and a Ready for rematch sends it aside again.
 SeatState SeatNow()
 {
 	if (!EmberRuntimeRunning()) return SeatState::Free;
 	const auto snapshot = facade::GetRuntimeSnapshotShared();
-	if (snapshot->session.match != sf4e::netplay::MatchState::None) return SeatState::MatchStarting;
+	if (sf4e::netplay::Fighting(snapshot->session.match)) return SeatState::MatchStarting;
 	if (snapshot->session.readyPending) return SeatState::Ready;
 	int seat = 0;
 	const sf4e::room::Table* table = SeatTable(*snapshot, &seat);
@@ -175,7 +174,12 @@ std::string HowTaken(const sfxt::preview::LookGrab& grab, const sfxt::preview::L
 	return line;
 }
 
-// A grab left before it is over: the look is taken again once the pass has the game back.
+long long Ms(std::chrono::steady_clock::duration spent)
+{
+	return std::chrono::duration_cast<std::chrono::milliseconds>(spent).count();
+}
+
+// A grab left before its frames are taken: the look is taken again once the pass has the game back.
 void DropGrab()
 {
 	if (!s_state.grabbing) return;
@@ -183,27 +187,40 @@ void DropGrab()
 	s_state.pass->Retake();
 }
 
-// One frame of the look being grabbed: once its sources are taken, they are written and the pass told.
+// One frame of the look being grabbed. Once its frames are taken the pass moves on: the sources go to the writer (the
+// encodes and the files are its, SfxtLookCache), whose report is logged (TakeReports); a look it could not write is in
+// no index, so the next start takes it again.
 void GrabFrame(IDirect3DDevice9* device)
 {
 	Grabbing& g = *s_state.grabbing;
 	const auto started = std::chrono::steady_clock::now();
 	const sfxt::preview::LookGrab::Progress progress = g.grab.Frame(device);
-	if (progress == sfxt::preview::LookGrab::Progress::Waiting) {
-		g.spent += std::chrono::steady_clock::now() - started;
-		return;
-	}
-	std::string why = g.grab.Failure();
-	const bool written = progress == sfxt::preview::LookGrab::Progress::Done && WriteLook(g.look, g.grab.Sources(), &why);
 	g.spent += std::chrono::steady_clock::now() - started;
-	const long long ms = std::chrono::duration_cast<std::chrono::milliseconds>(g.spent).count();
-	if (written)
-		sfxt::Log("costumes: %s costume %d taken (%s; %lld ms)", g.look.fighter.c_str(), g.look.costume + 1,
-			HowTaken(g.grab, g.grab.Sources()).c_str(), ms);
-	else
-		sfxt::Log("costumes: %s costume %d NOT taken (%lld ms): %s", g.look.fighter.c_str(), g.look.costume + 1, ms, why.c_str());
-	s_state.pass->Captured(written);
+	if (progress == sfxt::preview::LookGrab::Progress::Waiting) return;
+	const bool taken = progress == sfxt::preview::LookGrab::Progress::Done;
+	if (taken) {
+		char note[256];
+		std::snprintf(note, sizeof note, "%s; %lld ms in the game's frames", HowTaken(g.grab, g.grab.Sources()).c_str(), Ms(g.spent));
+		WriteLook(g.look, std::move(g.grab.Sources()), note);
+	} else {
+		sfxt::Log("costumes: %s costume %d NOT taken (%lld ms): %s", g.look.fighter.c_str(), g.look.costume + 1, Ms(g.spent),
+			g.grab.Failure().c_str());
+	}
+	s_state.pass->Captured(taken);
 	s_state.grabbing.reset();
+}
+
+// The writer's reports, logged.
+void TakeReports()
+{
+	while (const std::optional<LookWritten> report = TakeWrittenLook()) {
+		if (report->failure.empty())
+			sfxt::Log("costumes: %s costume %d taken (%s, %lld ms written by the writer)", report->key.fighter.c_str(), report->key.costume + 1,
+				report->note.c_str(), report->writeMs);
+		else
+			sfxt::Log("costumes: %s costume %d NOT written (%lld ms in the writer): %s; taken again at the next start", report->key.fighter.c_str(),
+				report->key.costume + 1, report->writeMs, report->failure.c_str());
+	}
 }
 
 // The edit a visit saved: the costume and slot the editor showed last when that one changed, else the first that did
@@ -243,10 +260,14 @@ void RunVisit(const Seen& seen)
 void RunPass(IDirect3DDevice9* device, const Seen& seen)
 {
 	State& s = s_state;
+	if (s.pass) TakeReports();
 	if (!s.pass) {
 		const std::optional<CacheStamp> stamp = GameStamp();
-		if (!stamp || !EmberRuntimeRunning()) return;
-		OpenLooks(*stamp);
+		if (s.passUnavailable || !stamp || !EmberRuntimeRunning()) return;
+		if (!OpenLooks(*stamp)) {
+			s.passUnavailable = true;
+			return;
+		}
 		s.pass.emplace(Todo());
 		s.passTotal = LookCount() + s.pass->Left();
 		s.passStarted = GetTickCount64();
@@ -258,7 +279,7 @@ void RunPass(IDirect3DDevice9* device, const Seen& seen)
 				s.pass->GivenUp().size(), (GetTickCount64() - s.passStarted) / 1000.0);
 		s.passLogged = true;
 		static const std::vector<LookKey> all = AllLooks();
-		FrameLooks(all, kFramedPerFrame); // the backdrop once every look is taken, then the framing rule
+		FrameLooks(all, s.pass->GivenUp().empty()); // the backdrop once every look is taken, then the framing rule
 		return;
 	}
 	// A battle armed for the next Versus (a room's, or the developer's) is a match on its way too, as is a Training launch

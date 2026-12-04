@@ -1,5 +1,6 @@
-// lab/LabBot (src/lab/LabBot.hxx): the same style and seed play the same pads frame for frame (the synctest's reference
-// run depends on it), another seed or the other slot plays others, each style plays what it is for, and idle plays nothing.
+// lab/LabBot (src/lab/LabBot.hxx): the same profile and seed play the same pads frame for frame (the synctest's reference
+// run depends on it), another seed or the other slot plays others, each profile plays what it is for, only pandora and
+// crossarts ever press MP+MK soon after a down, and idle plays nothing.
 // Also lab/LabOptions: the switches as documented, and every malformed one refused with its reason.
 
 #include <array>
@@ -12,7 +13,7 @@
 #include "lab/LabOptions.hxx"
 #include "test_support.hxx"
 
-using sfxt::lab::BotStyle;
+using sfxt::lab::BotProfile;
 using sfxt::lab::LabBot;
 namespace pad = sfxt::lab::pad;
 
@@ -20,8 +21,8 @@ namespace {
 
 constexpr int kFrames = 36000; // ten minutes of a battle
 
-std::vector<std::array<std::uint16_t, 2>> Play(BotStyle style, std::uint32_t seed, int frames = kFrames) {
-	LabBot bot(style, seed);
+std::vector<std::array<std::uint16_t, 2>> Play(BotProfile profile, std::uint32_t seed, int frames = kFrames) {
+	LabBot bot(profile, seed);
 	std::vector<std::array<std::uint16_t, 2>> pads;
 	pads.reserve(static_cast<std::size_t>(frames));
 	for (int f = 0; f < frames; ++f) pads.push_back(bot.Next());
@@ -35,33 +36,65 @@ int Holding(const std::vector<std::array<std::uint16_t, 2>>& pads, int slot, std
 	return n;
 }
 
+constexpr BotProfile kAll[] = {BotProfile::Standard, BotProfile::Fireballs, BotProfile::Supers, BotProfile::CrossArts,
+                               BotProfile::Pandora,  BotProfile::Assault,   BotProfile::Tags,   BotProfile::Throws,
+                               BotProfile::Corner,   BotProfile::Idle};
+
 void TheSameSeedPlaysTheSameBattle() {
-	for (const BotStyle style : {BotStyle::Mix, BotStyle::Fireballs, BotStyle::Supers, BotStyle::Pandora, BotStyle::Assault, BotStyle::Tags}) {
-		CHECK(Play(style, 7) == Play(style, 7));
-		CHECK(Play(style, 7) != Play(style, 8));
+	for (const BotProfile profile : kAll) {
+		if (profile == BotProfile::Idle) continue;
+		CHECK(Play(profile, 7) == Play(profile, 7));
+		CHECK(Play(profile, 7) != Play(profile, 8));
+	}
+}
+
+// Frames on which a slot presses MP+MK with two presses of down in the `window` frames before (Pandora's command: down,
+// down + MP+MK).
+int PairSoonAfterDown(const std::vector<std::array<std::uint16_t, 2>>& pads, int slot, int window) {
+	int n = 0, sincePress = 1 << 20, sincePressBefore = 1 << 20;
+	bool holding = false;
+	for (const auto& p : pads) {
+		const std::uint16_t word = p[static_cast<std::size_t>(slot)];
+		const bool down = (word & pad::kDown) != 0;
+		++sincePress, ++sincePressBefore;
+		if (down && !holding) sincePressBefore = sincePress, sincePress = 0;
+		holding = down;
+		if ((word & pad::kTag) == pad::kTag && sincePressBefore <= window) ++n;
+	}
+	return n;
+}
+
+void OnlyPandoraAndCrossArtsPressThePairAfterADown() {
+	for (const BotProfile profile : kAll) {
+		const auto pads = Play(profile, 21);
+		const bool asks = profile == BotProfile::Pandora || profile == BotProfile::CrossArts;
+		for (int slot = 0; slot < 2; ++slot) {
+			if (asks) CHECK(PairSoonAfterDown(pads, slot, LabBot::kNeutralBeforePair) > 0);
+			else CHECK_EQ(PairSoonAfterDown(pads, slot, LabBot::kNeutralBeforePair), 0);
+		}
 	}
 }
 
 void TheTwoSlotsPlayDifferently() {
-	const auto pads = Play(BotStyle::Mix, 3);
+	const auto pads = Play(BotProfile::Standard, 3);
 	int same = 0;
 	for (const auto& p : pads) same += p[0] == p[1] ? 1 : 0;
 	CHECK(same < kFrames / 2);
 }
 
 void IdlePlaysNothing() {
-	for (const auto& p : Play(BotStyle::Idle, 5)) CHECK(p[0] == 0 && p[1] == 0);
+	for (const auto& p : Play(BotProfile::Idle, 5)) CHECK(p[0] == 0 && p[1] == 0);
 }
 
 void EveryPadIsAButtonWord() {
-	for (const BotStyle style : {BotStyle::Mix, BotStyle::Supers, BotStyle::Tags}) {
-		for (const auto& p : Play(style, 11)) {
+	for (const BotProfile profile : kAll) {
+		for (const auto& p : Play(profile, 11)) {
 			for (const std::uint16_t word : p) CHECK((word & ~0x0FFFu) == 0);
 		}
 	}
 }
 
-void EachStylePlaysWhatItIsFor() {
+void EachProfilePlaysWhatItIsFor() {
 	// Fireballs: the motion's last step (forward with a punch, after down-forward) far more often than in the mix.
 	auto fireballSteps = [](const std::vector<std::array<std::uint16_t, 2>>& pads) {
 		int n = 0;
@@ -73,22 +106,28 @@ void EachStylePlaysWhatItIsFor() {
 		}
 		return n;
 	};
-	CHECK(fireballSteps(Play(BotStyle::Fireballs, 2)) > 2 * fireballSteps(Play(BotStyle::Mix, 2)));
+	CHECK(fireballSteps(Play(BotProfile::Fireballs, 2)) > 2 * fireballSteps(Play(BotProfile::Standard, 2)));
 	// Supers: all three punches together.
-	CHECK(Holding(Play(BotStyle::Supers, 2), 0, pad::kLP | pad::kMP | pad::kHP) > 2 * Holding(Play(BotStyle::Mix, 2), 0, pad::kLP | pad::kMP | pad::kHP));
+	CHECK(Holding(Play(BotProfile::Supers, 2), 0, pad::kLP | pad::kMP | pad::kHP) > 2 * Holding(Play(BotProfile::Standard, 2), 0, pad::kLP | pad::kMP | pad::kHP));
 	// Pandora and Cross Assault: MP+MK with down (Pandora) or back (Cross Assault), on their beat: about every 2 s.
-	const auto pandora = Play(BotStyle::Pandora, 4);
+	const auto pandora = Play(BotProfile::Pandora, 4);
 	CHECK(Holding(pandora, 0, pad::kDown | pad::kTag) >= kFrames / 120);
 	CHECK(Holding(pandora, 1, pad::kDown | pad::kTag) >= kFrames / 120);
-	CHECK(Holding(Play(BotStyle::Assault, 4), 0, pad::kTag) >= kFrames / 120);
+	CHECK(Holding(Play(BotProfile::Assault, 4), 0, pad::kTag) >= kFrames / 120);
 	// Tags: MP+MK about every second.
-	CHECK(Holding(Play(BotStyle::Tags, 4), 0, pad::kTag) >= 2 * kFrames / 60);
+	CHECK(Holding(Play(BotProfile::Tags, 4), 0, pad::kTag) >= 2 * kFrames / 60);
+	// Throws: LP+LK far more often than in the standard mix.
+	CHECK(Holding(Play(BotProfile::Throws, 4), 0, pad::kLP | pad::kLK) > 2 * Holding(Play(BotProfile::Standard, 4), 0, pad::kLP | pad::kLK));
+	// Corner: side 1 holds right (back, from the right) and never presses a button; side 0 mostly walks right.
+	const auto corner = Play(BotProfile::Corner, 4);
+	CHECK(Holding(corner, 1, pad::kRight) == kFrames);
+	CHECK(Holding(corner, 0, pad::kRight) > kFrames / 2);
 }
 
-void TheStylesAreNamed() {
-	for (const BotStyle style : {BotStyle::Mix, BotStyle::Fireballs, BotStyle::Supers, BotStyle::Idle, BotStyle::Pandora, BotStyle::Assault, BotStyle::Tags})
-		CHECK(sfxt::lab::ParseBotStyle(sfxt::lab::Name(style)) == style);
-	CHECK(!sfxt::lab::ParseBotStyle("mash"));
+void TheProfilesAreNamed() {
+	for (const BotProfile profile : kAll) CHECK(sfxt::lab::ParseBotProfile(sfxt::lab::Name(profile)) == profile);
+	CHECK(!sfxt::lab::ParseBotProfile("mash"));
+	CHECK(!sfxt::lab::ParseBotProfile("mix"));
 }
 
 // The switches.
@@ -117,7 +156,7 @@ void TheSwitchesReadAsDocumented() {
 	CHECK_EQ(o->distance, 8);
 	CHECK_EQ(o->scheduleSeed, 1234u);
 	CHECK(o->mispredict && o->x1 && !o->keepBytes && !o->soundLines);
-	CHECK(o->bot == BotStyle::Tags && o->botSeed == 9u);
+	CHECK(o->bot == BotProfile::Tags && o->botSeed == 9u);
 	CHECK_EQ(o->battleSeed, 0x12ABu);
 	CHECK(o->discoverAt == std::vector<int>({60, 600}));
 	CHECK(o->Shoots(100) && o->Shoots(102) && o->Shoots(200) && !o->Shoots(103) && !o->Shoots(99));
@@ -125,7 +164,7 @@ void TheSwitchesReadAsDocumented() {
 	CHECK_EQ(o->frameRecord, 2);
 	CHECK(o->frameDumps == (std::vector<std::pair<int, int>>{{900, 905}, {7, 7}}));
 	const auto reference = sfxt::lab::ReadLabOptions(Env({{"SFXT_SYNCTEST", "0"}}), &why);
-	CHECK(reference && reference->distance == 0 && reference->battleSeed == 0x5EED0000u && reference->bot == BotStyle::Mix);
+	CHECK(reference && reference->distance == 0 && reference->battleSeed == 0x5EED0000u && reference->bot == BotProfile::Standard);
 	CHECK(reference->frameRecord == 0 && reference->frameDumps.empty());
 }
 
@@ -149,8 +188,9 @@ int main() {
 	TheTwoSlotsPlayDifferently();
 	IdlePlaysNothing();
 	EveryPadIsAButtonWord();
-	EachStylePlaysWhatItIsFor();
-	TheStylesAreNamed();
+	EachProfilePlaysWhatItIsFor();
+	OnlyPandoraAndCrossArtsPressThePairAfterADown();
+	TheProfilesAreNamed();
 	TheSwitchesReadAsDocumented();
 	BadSwitchesAreRefused();
 	return 0;

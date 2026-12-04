@@ -54,6 +54,12 @@ struct VfxBookkeepingRestore {
 	int lateKept = 0;    // objects stamped with the next update's clock the containers' restore kept (KeepLateStamped)
 	int lateLost = 0;    // more of them in a container than a save names: the restore kills those
 	int Unknown() const { return laidOut + freeMissing + groupsMany + groupsRoom + groupsStranger + lateLost; }
+	VfxBookkeepingRestore& operator+=(const VfxBookkeepingRestore& o) {
+		containers += o.containers, laidOut += o.laidOut, freeMissing += o.freeMissing;
+		groupsMany += o.groupsMany, groupsRoom += o.groupsRoom, groupsStranger += o.groupsStranger;
+		lateKept += o.lateKept, lateLost += o.lateLost;
+		return *this;
+	}
 };
 
 class VfxBookkeeping {
@@ -75,8 +81,14 @@ public:
 	// The state saved for `frame` back, after the containers' own restore. Unsaved or overwritten: nothing written.
 	VfxBookkeepingRestore Restore(std::uint32_t frame);
 	// The replay of a reclaim gives `object`'s slot back as the first play did (its entry moved to the free region's top).
-	// False: its slot is free already (or the stack is not plausible), nothing written.
-	bool GiveBack(std::uintptr_t container, std::uintptr_t object);
+	// Anything but Given: nothing written.
+	enum class GiveBackResult : std::uint8_t {
+		Given,
+		AlreadyFree,  // the object is in the free region already
+		NotPlausible, // the stack is not laid out as the container's, or every slot is free and none is the object's
+		NotOwned,     // the object is not one of the container's own
+	};
+	GiveBackResult GiveBack(std::uintptr_t container, std::uintptr_t object);
 	void Clear();
 
 private:

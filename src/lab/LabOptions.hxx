@@ -7,7 +7,8 @@
 //   SFXT_SYNCTEST=<N>[,<seed>][,mispredict]  N 1..8: the synctest's depth (a check every N frames, N deep; with a seed,
 //                                            random spacing and depth 1..N); 0: the reference run, every frame saved and
 //                                            none restored (same bot, same seed: the frames a synctest run must equal)
-//   SFXT_LAB_BOT=<style>[,<seed>]            LabBot's style (mix, fireballs, supers, idle, pandora, assault, tags), seed
+//   SFXT_LAB_BOT=<profile>[,<seed>]          LabBot's profile (standard, fireballs, supers, crossarts, pandora, assault,
+//                                            tags, throws, corner, idle: LabBot.hxx), seed
 //   SFXT_LAB_SEED=<hex>                      the battle's seed (sim stream, fighters' seed base), default 5EED0000
 //   SFXT_LAB_X1=1                            the frame key's lines (x1: clock, save, restore), a Vfx census per save/load
 //   SFXT_LAB_DISCOVER=<f>,<f>...             CoverageAudit's discovery after these fight frames (coverage: lines)
@@ -25,7 +26,8 @@
 //                                            tools/refdiff.py; 2 adds every entry's own hash
 //   SFXT_LAB_FRAME_DUMPS=<a>-<b>[,...]       with the record: both scopes' hashed bytes of these frames as state dumps
 //   SFXT_LAB_TRACE=<a>-<b>[,...]             every Vfx spawn and kill and Eva creation and destruction in the updates of
-//                                            these battle frames, both plays, with callers (lab/EffectTrace.hxx)
+//                                            these battle frames, both plays, with callers (lab/EffectTrace.hxx), and
+//                                            the Vfx arena words those updates and their restores change (ArenaWatch)
 //
 // Includes: the standard library only (tested on its own).
 
@@ -44,7 +46,7 @@ struct LabOptions {
 	int distance = 0;               // 0: reference run
 	std::uint32_t scheduleSeed = 0; // 0: a check every `distance` frames
 	bool mispredict = false;
-	BotStyle bot = BotStyle::Mix;
+	BotProfile bot = BotProfile::Standard;
 	std::uint32_t botSeed = 1;
 	std::uint32_t battleSeed = 0x5EED0000u;
 	bool x1 = false;

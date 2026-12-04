@@ -73,7 +73,7 @@ void TheLaunchIsCheckedAndOnePlayerHoldsSideOne() {
 	bad.stage = {'U', 'W', 0, 0};
 	CHECK(CheckTrainingLaunch(bad) == TrainingRefusal::BadStage);
 	bad = Launch();
-	bad.floor = -1;
+	bad.floors = Floors::Fixed(-1);
 	CHECK(CheckTrainingLaunch(bad) == TrainingRefusal::BadStage);
 	// Side 1's two slots one device: one player record who tags; side 2's none: the game's two CPU records.
 	const fill::DeviceSlots slots = TrainingDeviceSlots(2);

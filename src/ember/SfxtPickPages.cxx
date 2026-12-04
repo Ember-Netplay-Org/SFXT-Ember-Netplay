@@ -33,9 +33,17 @@ std::vector<std::string> Names(int count, std::string (*nameOf)(int))
 	return names;
 }
 
-std::string Number(int value)
+// The Floor row's values are the stage's floor choices (roster::FloorChoices: All floors first, then each floor), by
+// their place in that list.
+int FloorRow(int stage, roster::Floors floors)
 {
-	return std::to_string(value + 1);
+	const std::vector<roster::Floors> choices = roster::FloorChoices(stage);
+	return static_cast<int>(std::find(choices.begin(), choices.end(), floors) - choices.begin());
+}
+
+std::string FloorName(int row)
+{
+	return row == 0 ? std::string(words::kAllFloors) : std::to_string(row); // row n is floor n, counted from 1
 }
 
 // A value row Left and Right step, whose Select lists every value; it reads `nameOf(value)` of `count`.
@@ -160,8 +168,8 @@ Outcome AnswerStage(const std::string& id, MenuNavigation& nav, const PickerStat
 	const std::optional<int> stage = sf4e::ui::RowKey<int>(id, kStageCard);
 	if (!rights.editable || !rights.stageMine || (!stage && id != kRandomStageCard)) return {};
 	PlayerPick chosen = pick;
-	// A stage keeps its floor when it is the one already chosen; another starts on its first.
-	chosen.stage = !stage ? catalog::kRandomStage : StageOf(pick.stage) == *stage ? pick.stage : roster::StageChoice(*stage, 0);
+	// A stage keeps its floor choice when it is the one already chosen; another starts with all its floors.
+	chosen.stage = !stage ? catalog::kRandomStage : StageOf(pick.stage) == *stage ? pick.stage : roster::StageChoice(*stage, roster::Floors::All());
 	const bool close = state.closesOnChoice && state.startPage == kStagePage;
 	if (!close) nav.Return();
 	return {chosen, close};
@@ -179,7 +187,10 @@ std::optional<PlayerPick> Stepped(const MenuAction& action, PlayerPick pick)
 	}
 	const std::optional<roster::StageFloor> place = roster::VersusStageOf(pick.stage);
 	if (action.id != kFloor || !place) return std::nullopt;
-	pick.stage = roster::StageChoice(place->stage, Clamp(place->floor + action.delta, roster::StageAt(place->stage)->floors));
+	const std::vector<roster::Floors> choices = roster::FloorChoices(place->stage);
+	if (choices.size() < 2) return std::nullopt; // a one-floor stage has no Floor row
+	const int row = Clamp(FloorRow(place->stage, place->floors) + action.delta, static_cast<int>(choices.size()));
+	pick.stage = roster::StageChoice(place->stage, choices[static_cast<std::size_t>(row)]);
 	return pick;
 }
 
@@ -339,9 +350,9 @@ std::vector<MenuEntry> TeamRows(const PlayerPick& pick, const Rights& rights)
 	const char* stageName = stage < 0 ? loc::T("selection.random") : roster::StageAt(stage)->name;
 	rows.push_back(OpensRow(kStage, loc::T("selection.stage"), stageName,
 		rights.stageMine ? words::kOpensStages : loc::T("selection.only_p1_stage"), words::kMatch));
-	if (stage >= 0 && roster::StageAt(stage)->floors > 1) {
-		rows.push_back(ValueRow(kFloor, words::kFloor, roster::VersusStageOf(pick.stage)->floor, roster::StageAt(stage)->floors,
-			&Number, words::kMatch, rights));
+	if (const std::size_t floors = stage >= 0 ? roster::FloorChoices(stage).size() : 0; floors > 1) {
+		rows.push_back(ValueRow(kFloor, words::kFloor, FloorRow(stage, roster::VersusStageOf(pick.stage)->floors), static_cast<int>(floors),
+			&FloorName, words::kMatch, rights));
 	}
 	rows.push_back(sf4e::ui::Row(kDone, loc::T("keyboard.done"), loc::T("selection.status_editable")));
 	return rows;
@@ -368,7 +379,7 @@ std::vector<MenuEntry> StageCards(const std::vector<int>& order, const Rights& r
 		!rights.stageMine ? loc::T("selection.only_p1_stage") : loc::T("selection.status_editable");
 	std::vector<MenuEntry> cards{sf4e::ui::Row(kRandomStageCard, loc::T("selection.random"), detail, choosable)};
 	for (const int stage : order) {
-		MenuEntry card = sf4e::ui::Row(StageCardOf(roster::StageChoice(stage, 0)), roster::StageAt(stage)->name, detail, choosable);
+		MenuEntry card = sf4e::ui::Row(StageCardOf(roster::StageChoice(stage, roster::Floors::All())), roster::StageAt(stage)->name, detail, choosable);
 		card.key = static_cast<std::uint64_t>(stage);
 		cards.push_back(std::move(card));
 	}

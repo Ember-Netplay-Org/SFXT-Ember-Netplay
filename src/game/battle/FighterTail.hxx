@@ -1,5 +1,5 @@
 // MIT License. Copyright (c) 2026 FRaccie (see LICENSE). Copied byte for byte from src/sfxt/net/FighterTail.hxx (commit aa060f96),
-// the original left where it is until the sidecar copy is deleted. The text below this notice is his file.
+// the original since deleted with the old netcode. The text below this notice is his file.
 // The heap-holding words inside the fighter tail the sidecar raw-restores (Sidecar.cxx ForEachExtra, actor
 // +0x1C30..+0x3720), which a restore must leave as they are (Community fc1d9604, IDA guestcrash-fix11.i64 and the
 // lab's c0000374 dump, 2026-11-22; each is freed or released by the actor's dtor 0x8D7F80):
@@ -28,12 +28,7 @@
 #include <algorithm>
 #include <cstddef>
 
-// The core's copy lives in its own inline namespace: the sidecar's original (src/sfxt/net) has the same names in the same
-// binary, and two inline definitions of one name must be identical (a copy that diverged was merged with the original
-// by the linker: heap corruption in every lab run, 2026-12-04). Users still write net::.
 namespace sfxt::net {
-inline namespace core {
-
 constexpr std::size_t kFighterTailBegin = 0x1C30, kFighterTailEnd = 0x3720;
 
 struct LiveWords {
@@ -61,5 +56,4 @@ void RestoreFighterTail(unsigned char* block, const unsigned char* saved, std::s
 	std::copy(saved + at, saved + size, block + at);
 }
 
-} // namespace core
 } // namespace sfxt::net

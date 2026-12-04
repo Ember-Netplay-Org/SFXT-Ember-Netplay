@@ -42,6 +42,23 @@ picks::SfxtFighter FighterFrom(const json& value, int id)
 	return {id, value.value("costume", 0), value.value("colour", 0)};
 }
 
+// The stage's floors in the file: "all", or a fixed floor's number. A number the stage offers no fixed floor for (a file
+// from before the floor choice wrote 0 for a one-floor stage) reads as all floors.
+constexpr const char* kAllFloorsWord = "all";
+
+json FloorsJson(roster::Floors floors)
+{
+	return floors.AllFloors() ? json(kAllFloorsWord) : json(floors.StartingFloor());
+}
+
+std::int64_t StageFromJson(const json& stage)
+{
+	const int id = roster::StageIdOf(stage.value("code", std::string()).c_str());
+	const json floor = stage.value("floor", json(kAllFloorsWord));
+	const std::int64_t fixed = floor.is_number_integer() ? roster::StageChoice(id, roster::Floors::Fixed(floor.get<int>())) : -1;
+	return fixed >= 0 ? fixed : roster::StageChoice(id, roster::Floors::All());
+}
+
 std::int64_t FittedStage(std::int64_t stage)
 {
 	return stage == catalog::kRandomStage || roster::VersusStageOf(stage) ? stage : catalog::VersusStageChoices().front();
@@ -179,7 +196,7 @@ std::string PickJson(const StoredPicks& stored)
 		{"random", pick.random}};
 	if (pick.stage == catalog::kRandomStage) value["stage"] = kRandomStageWord;
 	else if (const std::optional<roster::StageFloor> stage = roster::VersusStageOf(pick.stage))
-		value["stage"] = {{"code", roster::StageAt(stage->stage)->code}, {"floor", stage->floor}};
+		value["stage"] = {{"code", roster::StageAt(stage->stage)->code}, {"floor", FloorsJson(stage->floors)}};
 	value["looks"] = LooksJson(stored.looks);
 	if (stored.dummy)
 		value["dummy"] = {{"point", FighterJson(stored.dummy->point)}, {"partner", FighterJson(stored.dummy->partner)},
@@ -204,8 +221,7 @@ StoredPicks PickFromJson(const std::string& text)
 		pick.random = value.value("random", false);
 		const json stage = value.value("stage", json::object());
 		pick.stage = stage == kRandomStageWord ? catalog::kRandomStage :
-			stage.is_object() ? roster::StageChoice(roster::StageIdOf(stage.value("code", std::string()).c_str()), stage.value("floor", 0)) :
-			-1;
+			stage.is_object() ? StageFromJson(stage) : -1;
 		stored.looks = LooksFrom(value.value("looks", json::object()));
 		if (const json dummy = value.value("dummy", json::object()); !dummy.empty()) {
 			stored.dummy = picks::Fitted({member(dummy, "point"), member(dummy, "partner"), picks::kGemsOff});

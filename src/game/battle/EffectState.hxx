@@ -28,7 +28,10 @@
 // slots compared before and after it; at the battle's start every live entry is the stage's), a free clears the tag, and
 // a restore writes back only the saved frame's entries that were not the stage's and keeps the stage's entries as they
 // are now: the free stacks and the live list are rebuilt from both. A slot the stage holds now that the saved frame's
-// other effects need is a conflict: the restore then leaves the pools live (RestoreResult::StageConflict). Before
+// other effects need is a conflict: the restore then leaves the pools live (RestoreResult::StageConflict). The stage
+// takes its slots from the bottom of the free stacks and gives them back there (BeginLiveOnly), the Vfx effects from the
+// top, so a frame's Vfx effects take the same slots in its first play (the stage ran) and its replay (it did not), and a
+// conflict needs a nearly full pool. Before
 // 2026-12-04 any stage effect made or freed in a frame made the pools forget their saved frames, so a load behind it left
 // every Vfx effect a frame ahead, ticked again by the replay: effects ended early, objects died early, and the in-game
 // synctest stopped on Vfx alive bytes (MSR/0 frame 3977; UWZ makes 75 stage effects a battle).
@@ -45,6 +48,10 @@ constexpr GameAddress kPools = 0x10;      // three PoolHeaders: effects, nodes, 
 constexpr GameAddress kLiveList = 0x58;   // ListHeader
 constexpr GameAddress kNodeLock = 0x6C, kElementLock = 0x84, kEffectLock = 0xD8; // CRITICAL_SECTIONs (EvaLocks.hxx)
 constexpr GameAddress kSeed = 0xA0;       // the manager's EmRandom (+0x9C) seed: each new effect's seed
+constexpr GameAddress kEcbSeed = 0x84;    // an EmEffectEcb's own EmRandom (+0x80) seed, drawn from kSeed (vf5)
+
+// Eva::EmRandom's step (what EmEffect::vf5 draws for each new effect).
+constexpr std::uint32_t NextSeed(std::uint32_t seed) { return seed * 0x19660Du + 0x3C6EF35Fu; }
 
 // A pool as the game keeps it: one heap block of capacity entries, then capacity free-stack addresses. Alloc pops
 // freeStack[used++], free pushes freeStack[--used], so the free entries are freeStack[used, capacity) and the live
@@ -127,19 +134,36 @@ public:
 	RestoreResult Restore(std::uint32_t frame);
 	// Around live-only code that may make, tick or free the stage's effects (nested calls count once): the entries it
 	// allocates become the stage's, the ones it frees stop being, and the manager's seed is left as it was, so the
-	// stage's effects draw no seed a Vfx effect of the same frame would have drawn.
+	// stage's effects draw no seed a Vfx effect of the same frame would have drawn. Inside the scope the free regions are
+	// turned over (the stage allocates from their bottom); its end turns them back, its own frees at the bottom.
 	void BeginLiveOnly();
 	void EndLiveOnly();
-	// The battle starts: every live entry is the stage's (its effects were made with the stage).
-	void TagLiveAsStage();
+	// The battle starts: every live entry is the stage's (its effects were made with the stage), each live effect's own
+	// random seed is drawn anew from `stageSeed`, and the stage's effects draw from that stream from here on: an effect
+	// made before the battle carries a seed of the process's own history (menus, loading), and one the live-only stage
+	// makes would otherwise draw the Vfx stream as this machine's prediction left it. Two machines' stage particles then
+	// differ (two copies at delay 2, 12-04: 268 of 1,527 confirmed frames before the Vfx seed was the battle's, 42 of
+	// 1,276 after).
+	void BeginBattle(std::uint32_t stageSeed);
 	// The stage's entries now, per pool.
 	std::array<std::uint32_t, eva::kPoolCount> StageEntries() const;
+	// Whether `ecb` is an effect entry the stage holds now (the orphan audit's stage owner, EvaOwners.hxx).
+	bool IsStageEffect(GameAddress ecb) const;
 	// A digest of the state saved for `frame` (its pools' counts, free regions, live list, seed and live slots), for the
 	// lab's comparison of a frame's first play with its replay; empty when the frame is not saved whole.
+	// The digest covers the Vfx effects only (the stage's entries are the stage's present, never rewound).
 	struct Digest {
+		// Its parts: per pool the Vfx entries' slots and their bytes, then the live list's order.
+		static constexpr std::size_t kParts = 2 * eva::kPoolCount + 1, kList = kParts - 1;
+		static constexpr std::size_t SlotsOf(std::size_t pool) { return 2 * pool; }
+		static constexpr std::size_t BytesOf(std::size_t pool) { return 2 * pool + 1; }
 		std::uint64_t value = 0;
-		std::array<std::uint32_t, eva::kPoolCount> used{}; // live entries per pool
-		std::uint32_t live = 0;                             // effects on the live list
+		std::array<std::uint64_t, kParts> parts{};
+		// Each Ecb word, folded over the Vfx effects (each by its slot): which words differ when "effect bytes" do.
+		std::array<std::uint32_t, eva::kPoolSpecs[0].entrySize / 4> ecbWords{};
+		std::array<std::uint32_t, eva::kPoolCount> used{};    // live entries per pool, the stage's included
+		std::array<std::uint32_t, eva::kPoolCount> vfxUsed{}; // live entries per pool that are not the stage's
+		std::uint32_t vfxLive = 0;                            // Vfx effects on the live list
 		std::uint32_t seed = 0;
 	};
 	std::optional<Digest> SavedDigest(std::uint32_t frame) const;
@@ -151,10 +175,12 @@ private:
 	struct Pool {
 		eva::PoolSpec spec;
 		eva::PoolHeader header;          // as Open found it; the layout fields are never written after boot
-		std::vector<std::uint8_t> isFree; // scratch, one flag per slot
-		std::vector<std::uint8_t> isFreeNow; // scratch: the live pool's free flags during a restore or a scope
-		std::vector<std::uint8_t> stage;  // the stage's entries now, one flag per slot
-		std::vector<GameAddress> freeOrder; // scratch: a rebuilt free region
+		std::vector<std::uint8_t> isFree;     // scratch: a saved frame's free flags, one per slot
+		std::vector<std::uint8_t> isFreeNow;  // scratch: the live pool's free flags
+		std::vector<std::uint8_t> freeBefore; // the live pool's free flags when the live-only scope opened
+		bool scopeOpen = false;               // the scope turned this pool's free region over
+		std::vector<std::uint8_t> stage;      // the stage's entries now, one flag per slot
+		std::vector<GameAddress> freeOrder;   // scratch: a rebuilt free region
 	};
 	enum class Kind : std::uint8_t { Empty, Saved, OverBudget };
 	struct Frame {
@@ -173,8 +199,11 @@ private:
 	bool LayoutUnchanged() const;
 	SaveResult Capture(Frame& saved);
 	RestoreResult Apply(Frame& saved);
-	RestoreResult ApplyKeepingStage(Frame& saved);
+	std::uint32_t UsedNow(std::size_t pool) const;
 	bool LoadFreeFlags(std::size_t pool, std::vector<std::uint8_t>& isFree) const;
+	static void ForgetFreedStage(Pool& pool, const std::vector<std::uint8_t>& isFree); // a free entry is nobody's
+	static std::uint32_t SlotOf(const Pool& pool, GameAddress entry) { return (entry - pool.header.elements) / pool.spec.entrySize; }
+	static GameAddress EntryAt(const Pool& pool, std::uint32_t slot) { return pool.header.elements + slot * pool.spec.entrySize; }
 	bool StageNow() const;
 	Frame& SlotFor(std::uint32_t frame) { return ring_[frame % kRollbackWindowFrames]; }
 
@@ -184,8 +213,10 @@ private:
 	std::vector<Frame> ring_;
 	EffectStateStats stats_;
 	int liveOnlyDepth_ = 0;
-	std::uint32_t liveOnlySeed_ = 0;
+	std::uint32_t liveOnlySeed_ = 0; // the Vfx stream's seed while a live-only scope draws the stage's
+	std::uint32_t stageSeed_ = 0;    // the stage's stream
 	std::vector<GameAddress> liveScratch_; // the rebuilt live list
+	std::vector<std::uint32_t> effectIndex_; // a restore's effect slots to their payload index
 };
 
 } // namespace sfxt::game

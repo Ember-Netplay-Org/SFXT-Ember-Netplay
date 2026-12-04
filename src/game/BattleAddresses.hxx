@@ -80,7 +80,7 @@ struct BattleAddresses {
 	struct {
 		Vtable timeDirector, matchDirector, replayDirector, rankDirector, trainingDirector, viewDirector, blackOutDirector;
 		Vtable charaActor, projectileActor, soundActor, decorActor, decorFxActor, fieldActor, cameraActor, vfxParticleVisual,
-			decorFxParticle;
+			decorFxParticle, vfxTraceVisual;
 		Vtable charaCoordinator, projectileCoordinator, projectileManager, vfxActor, vfxContainer, postEffectActor, teamActor,
 			aiActor, itemActor, itemBlrMask, itemBlrClaw, itemCdyKnife;
 		const MementoEntry* mementos = nullptr;
@@ -114,8 +114,8 @@ struct BattleAddresses {
 	// objects.vfxContainer and objects.vfxActor), the update every actor shares, the two calls that make or free a stage
 	// effect, and the stage script's update, signal post and message handler.
 	struct {
-		Global manager;
-		Vtable managerVtable;
+		Global manager, traceEngine;
+		Vtable managerVtable, traceEngineVtable;
 		Code containerReclaim, actorAlive, actorUpdate, luaEffectCreate, decorFxDeleter, fieldUpdate, fieldSignal, fieldMessage;
 	} effects;
 	struct { Global io; Vtable ioVtable; } replay;                 // the idle assertion only

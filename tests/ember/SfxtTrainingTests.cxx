@@ -35,7 +35,7 @@ TEST_CASE("the picks make the Training launch: both teams, the stage and floor, 
 {
 	const picks::SeatTeam player = Seat("RYU", "MGM", 1, looks::Colour::Custom1, kRedHead);
 	const picks::SeatTeam dummy = Seat("KAZ", "JIN", 2, looks::Colour::Second);
-	const TrainingLaunchOrWhy built = TrainingLaunchFrom(player, dummy, roster::StageChoice(roster::StageIdOf("MSR"), 2), 3);
+	const TrainingLaunchOrWhy built = TrainingLaunchFrom(player, dummy, roster::StageChoice(roster::StageIdOf("MSR"), sfxt::game::Floors::Fixed(2)), 3);
 	const auto* launch = std::get_if<sfxt::game::TrainingLaunch>(&built);
 	REQUIRE(launch);
 	CHECK(std::strcmp(launch->teams[0].point.code.data(), "RYU") == 0);
@@ -48,7 +48,7 @@ TEST_CASE("the picks make the Training launch: both teams, the stage and floor, 
 	CHECK(launch->teams[0].point.palette == kRedHead);
 	CHECK(launch->teams[1].point.costume == 2);
 	CHECK(std::strcmp(launch->stage.data(), "MSR") == 0);
-	CHECK(launch->floor == 2);
+	CHECK(launch->floors == sfxt::game::Floors::Fixed(2));
 	CHECK(launch->device == 3);
 	CHECK(!sfxt::game::CheckTrainingLaunch(*launch));
 }

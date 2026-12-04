@@ -79,8 +79,9 @@ void Launch(const char* why, const char* notice, int dummyAction = sfxt::game::T
 	std::string failure;
 	if (auto* launch = std::get_if<sfxt::game::TrainingLaunch>(&built)) {
 		launch->dummyAction = dummyAction;
-		sfxt::Log("training: %s: %s/%s, dummy %s/%s, on %s floor %d", why, launch->teams[0].point.code.data(), launch->teams[0].partner.code.data(),
-			launch->teams[1].point.code.data(), launch->teams[1].partner.code.data(), launch->stage.data(), launch->floor);
+		sfxt::Log("training: %s: %s/%s, dummy %s/%s, on %s floor %d%s", why, launch->teams[0].point.code.data(), launch->teams[0].partner.code.data(),
+			launch->teams[1].point.code.data(), launch->teams[1].partner.code.data(), launch->stage.data(),
+			launch->floors.StartingFloor(), launch->floors.Change() ? " (floors change)" : "");
 		if (const std::optional<sfxt::game::TrainingRefusal> refusal = sfxt::game::ArmTraining(*launch)) failure = sfxt::game::Describe(*refusal);
 		else s_armedNotice = notice;
 	} else {

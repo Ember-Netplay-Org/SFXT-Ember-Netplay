@@ -63,6 +63,14 @@ void WritePng(IDirect3DDevice9* device, const std::string& name)
 class Stream {
 public:
 	Stream(std::string name, int frames, int width) : name_(std::move(name)), left_(frames), width_(width) {}
+	Stream(const Stream&) = delete;
+	Stream& operator=(const Stream&) = delete;
+	// A stream not closed: the process is going down with it open (its writer's thread may be gone already), so what is
+	// queued is written here if no one is writing just now; the system closes the file.
+	~Stream()
+	{
+		if (writer_) writer_->Drain(false, false);
+	}
 
 	bool Open()
 	{
@@ -89,6 +97,7 @@ public:
 		writer_->Close();
 		Log("grab: stream %s: %d frames written, %zu dropped (the disk fell behind), %d not read", name_.c_str(), written_, writer_->Dropped(),
 		    failures_);
+		writer_.reset();
 	}
 
 private:

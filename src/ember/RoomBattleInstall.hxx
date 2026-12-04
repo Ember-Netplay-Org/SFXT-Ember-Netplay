@@ -12,10 +12,11 @@ class SaveWatch;
 
 namespace sfxte {
 
-// What a lab build lends a room's match (lab/NetplayBot, lab/NetplayRecord); a player build lends nothing.
+// What a lab build lends a room's match (lab/NetplayBot, lab/NetplayRecord, SFXT_LAB_SOUND); a player build lends nothing.
 struct NetplayDevelopment {
 	sfxt::battle::PadSource* pads = nullptr;                                       // null: this machine's controller
 	sfxt::battle::SaveWatch* (*watchSaves)(sfxt::battle::GameBattle& game) = nullptr; // null, or null back: no watch
+	bool soundDetail = false; // the sound module's detail lines (one per play, real start and stop), not only its tallies
 };
 
 // RoomBattle::Install on the process's RoomBattle: room matches play under the rollback core from now on.

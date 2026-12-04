@@ -23,7 +23,7 @@ const char* Describe(TrainingRefusal refusal) {
 std::optional<TrainingRefusal> CheckTrainingLaunch(const TrainingLaunch& launch) {
 	for (const LaunchTeam& team : launch.teams)
 		if (!ValidFighter(team.point) || !ValidFighter(team.partner)) return TrainingRefusal::BadFighter;
-	if (!ThreeLetters(launch.stage) || launch.floor < 0) return TrainingRefusal::BadStage;
+	if (!ThreeLetters(launch.stage) || launch.floors.StartingFloor() < 0) return TrainingRefusal::BadStage;
 	return std::nullopt;
 }
 
@@ -155,11 +155,11 @@ void Fill(const Training& t, std::uint8_t* mode, const TrainingLaunch& launch) {
 	if (launch.dummyAction != TrainingLaunch::kGameDummy) *reinterpret_cast<int*>(setting + kSettingDummyAction) = launch.dummyAction;
 	fill::CharaInfos info{};
 	fill::WriteFighters(request, launch.teams, info);
-	fill::WriteStage(request, setting, launch.stage, launch.floor);
+	fill::WriteStage(request, setting, launch.stage, launch.floors);
 	fill::WriteVersusCharas(mode, info, launch.teams);
-	GameLog("training: request filled from the launch (%s/%s, dummy %s/%s, on %s floor %d, device %d)", launch.teams[0].point.code.data(),
+	GameLog("training: request filled from the launch (%s/%s, dummy %s/%s, on %s floor %d%s, device %d)", launch.teams[0].point.code.data(),
 		launch.teams[0].partner.code.data(), launch.teams[1].point.code.data(), launch.teams[1].partner.code.data(), launch.stage.data(),
-		launch.floor, launch.device);
+		launch.floors.StartingFloor(), launch.floors.Change() ? " (floors change)" : "", launch.device);
 }
 
 // A Training mode is made: Ember notes it, for the first step's redirect to fill for an armed launch.

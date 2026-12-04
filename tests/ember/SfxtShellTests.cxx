@@ -125,37 +125,44 @@ TEST_CASE("the lineup Ember's seats show is the team: the point, then the partne
 	CHECK(ember::LineupOf(picks::ToPick(Team(7, 55))).fighters[1].fighter == -1);
 }
 
-TEST_CASE("Versus stages are packed with their floors")
+TEST_CASE("Versus stages are packed with their floor choices: all floors, then each fixed floor of a stage with more than one")
 {
+	using roster::Floors;
 	const ember::GameCatalog& catalog = ember::Catalog();
 	std::size_t floors = 0;
-	for (int stage = 0; stage < roster::StageCount(); ++stage)
-		if (roster::StageAt(stage)->versus) floors += static_cast<std::size_t>(roster::StageAt(stage)->floors);
+	for (int stage = 0; stage < roster::StageCount(); ++stage) {
+		const roster::Stage* entry = roster::StageAt(stage);
+		if (entry->versus) floors += 1 + (entry->floors > 1 ? static_cast<std::size_t>(entry->floors) : 0);
+	}
 	const std::vector<std::int64_t>& choices = catalog::VersusStageChoices();
 	CHECK(choices.size() == floors);
+	CHECK(roster::VersusStageOf(choices.front())->floors == Floors::All()); // the default
 	for (const std::int64_t choice : choices) {
 		CAPTURE(choice);
 		CHECK(catalog.validStage(choice));
 		CHECK(catalog.resolveStage(static_cast<int>(choice), 7, {}, nullptr, {}) == choice);
 		CHECK_FALSE(catalog::StageName(choice).empty());
 	}
-	CHECK_FALSE(catalog.validStage(roster::StageChoice(roster::StageIdOf("TRN"), 0))); // Training is not a Versus stage
+	CHECK_FALSE(catalog.validStage(roster::StageChoice(roster::StageIdOf("TRN"), Floors::All()))); // Training is not a Versus stage
+	CHECK_FALSE(catalog.validStage(roster::StageIdOf("UWZ") * roster::kFloorSlots)); // no fixed floor on a one-floor stage
 	CHECK(catalog.resolveStage(-5, 0, {}, nullptr, {}) == choices.front());
 	const int mishima = roster::StageIdOf("MSR");
-	CHECK(catalog::StageName(roster::StageChoice(mishima, 2)) == "Mishima Estate, floor 3");
-	CHECK(catalog::StageName(roster::StageChoice(roster::StageIdOf("UWZ"), 0)) == "Urban War Zone");
+	CHECK(catalog::StageName(roster::StageChoice(mishima, Floors::Fixed(2))) == "Mishima Estate, floor 3");
+	CHECK(catalog::StageName(roster::StageChoice(mishima, Floors::All())) == "Mishima Estate");
+	CHECK(catalog::StageName(roster::StageChoice(roster::StageIdOf("UWZ"), Floors::All())) == "Urban War Zone");
 }
 
-TEST_CASE("Random resolves to every Versus stage and each of its floors, never to Training")
+TEST_CASE("Random resolves to every Versus stage on all its floors, never to Training")
 {
 	const ember::GameCatalog& catalog = ember::Catalog();
 	std::set<std::int64_t> landed;
 	for (std::uint32_t roll = 0; roll < 1000; ++roll) {
 		const int stage = catalog.resolveStage(static_cast<int>(catalog::kRandomStage), roll, {}, nullptr, {});
 		CHECK(catalog.validStage(stage));
+		CHECK(roster::VersusStageOf(stage)->floors == roster::Floors::All());
 		landed.insert(stage);
 	}
-	CHECK(landed.size() == catalog::VersusStageChoices().size());
+	CHECK(landed.size() == catalog::VersusStages().size());
 }
 
 TEST_CASE("the table rules are the ones SFxT's Versus plays")
@@ -201,7 +208,7 @@ TEST_CASE("the pick file round-trips a pick by the game's codes")
 	stored.pick.team.point.costume = 2;
 	stored.pick.team.point.colour = 3;
 	stored.pick.team.partner.colour = 4;
-	stored.pick.stage = roster::StageChoice(roster::StageIdOf("JUR"), 1);
+	stored.pick.stage = roster::StageChoice(roster::StageIdOf("JUR"), roster::Floors::Fixed(1));
 	const std::string text = PickJson(stored);
 	CHECK(text.find("\"KAZ\"") != std::string::npos);
 	CHECK(text.find("\"JUR\"") != std::string::npos);

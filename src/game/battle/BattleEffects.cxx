@@ -5,6 +5,7 @@
 #include <intrin.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <cassert>
 #include <cstring>
 #include <utility>
@@ -130,7 +131,7 @@ std::optional<EffectsOff> BattleEffects::BeginBattle(std::uint32_t seed, GameMem
 	{
 		const std::lock_guard<std::mutex> held(lock_);
 		reclaim_.Clear();
-		stageEffectCount_ = stageEffectsTaken_ = 0;
+		stageEffectCount_ = stageEffectsTaken_ = passesUnheld_ = 0;
 	}
 	books_.Clear();
 	booksTotal_ = {};
@@ -145,18 +146,59 @@ std::optional<EffectsOff> BattleEffects::BeginBattle(std::uint32_t seed, GameMem
 		if (const OpenError* error = std::get_if<OpenError>(&opened)) return OffBecause(*error);
 		pools_.emplace(std::move(std::get<EffectState>(opened)));
 	}
+	OpenTraces();
 	const EvaLockGuard lock(memory_, build_->evaManager);
 	memory_.Store(build_->evaManager + eva::kSeed, EffectSeed(seed));
-	pools_->TagLiveAsStage();
+	pools_->BeginBattle(StageSeed(seed));
 	return std::nullopt;
 }
 
+// The trails' engine opens with the pools, or later: it makes its pools when the game first needs a trail. A failed open is
+// tried again at the next save; until it opens, trails run with the game's own tick (no trail state is saved).
+void BattleEffects::OpenTraces() {
+	if (traces_) {
+		traces_->Reset();
+		return;
+	}
+	std::variant<TraceState, OpenError> opened = TraceState::Open(memory_, build_->traceEngine, build_->traceEngineVftable);
+	if (TraceState* traces = std::get_if<TraceState>(&opened)) traces_.emplace(std::move(*traces));
+}
+
+std::string EffectsReport::Line() const {
+	char line[900];
+	std::snprintf(line, sizeof line,
+	              "effects: saves %u restores %u (keeping the stage's %u, the stage in the way %u) over-budget %u corrupt %u peak %zu KiB "
+	              "held %zu reclaim-overflow %u reclaims unheld %u owed kills %u (slot free %u, not given back %u, relisted %u, replaced %u) stage effects %u "
+	              "bookkeeping put back %d, late stamps kept %d, left (laid out %d, free object missing %d, groups: too many %d, no room %d, "
+	              "a stranger %d, late lost %d)",
+	              pools.saves, pools.restores, pools.stageRestores, pools.stageConflicts, pools.overBudget, pools.corrupt,
+	              pools.peakPayload / 1024, held, reclaimOverflows, passesUnheld, owedKills.killed, owedKills.killedSlotFree, owedKills.killedNotGiven,
+	              owedKills.relisted, owedKills.replaced, stageEffects, books.containers, books.lateKept, books.laidOut, books.freeMissing,
+	              books.groupsMany, books.groupsRoom, books.groupsStranger, books.lateLost);
+	return line;
+}
+
+std::string EffectsReport::VisualsLine() const {
+	char trails[200] = "trails not saved (the trails' engine did not open)";
+	if (tracesOpen)
+		std::snprintf(trails, sizeof trails, "trails saves %u restores %u (missed %u) corrupt %u peak %u runs %zu KiB", traces.saves,
+		              traces.restores, traces.missed, traces.corrupt, traces.peakLive, traces.peakPayload / 1024);
+	char line[500];
+	std::snprintf(line, sizeof line,
+	              "effects: links put back %d (control blocks released %d, components gone %d, frames not kept whole %d), cancel requests "
+	              "put back %d; %s",
+	              links.written, links.released, links.gone, links.unkept, links.cancels, trails);
+	return line;
+}
 EffectsReport BattleEffects::EndBattle() {
 	const std::lock_guard<std::mutex> held(lock_);
 	EffectsReport report;
 	if (pools_) report.pools = pools_->Stats();
+	report.tracesOpen = traces_.has_value();
+	if (traces_) report.traces = traces_->Stats();
 	report.held = reclaim_.Held();
 	report.reclaimOverflows = reclaim_.Overflows();
+	report.passesUnheld = passesUnheld_;
 	report.owedKills = reclaim_.OwedKills();
 	report.stageEffects = stageEffectCount_;
 	report.books = booksTotal_;
@@ -180,14 +222,18 @@ SaveResult BattleEffects::Save(FrameKey key, const BattleSystem& s) {
 	books_.Save(key.lo, static_cast<std::int32_t>(key.hi), s);
 	if (!pools_) return SaveResult::Disabled;
 	links_.Save(key.lo, s);
+	if (!traces_) OpenTraces();
+	if (traces_) {
+		const TraceLockGuard lock(memory_, build_->traceEngine);
+		traces_->Save(key.lo);
+	}
 	const EvaLockGuard lock(memory_, build_->evaManager);
 	return pools_->Save(key.lo);
 }
 
 int BattleEffects::BeforeRestore(std::uint32_t frame) {
 	const VfxBookkeepingRestore late = books_.KeepLateStamped(frame);
-	booksTotal_.lateKept += late.lateKept;
-	booksTotal_.lateLost += late.lateLost;
+	booksTotal_ += late;
 	return lateKept_ = late.lateKept;
 }
 
@@ -197,16 +243,16 @@ RestoreResult BattleEffects::Restore(std::uint32_t frame) {
 		reclaim_.Restored(frame);
 	}
 	const VfxBookkeepingRestore books = books_.Restore(frame);
-	booksTotal_.containers += books.containers;
-	booksTotal_.laidOut += books.laidOut;
-	booksTotal_.freeMissing += books.freeMissing;
-	booksTotal_.groupsMany += books.groupsMany;
-	booksTotal_.groupsRoom += books.groupsRoom;
-	booksTotal_.groupsStranger += books.groupsStranger;
+	booksTotal_ += books;
 	if (!pools_) return RestoreResult::Disabled;
 	const EvaLockGuard lock(memory_, build_->evaManager);
 	const RestoreResult pools = pools_->Restore(frame);
-	if (pools == RestoreResult::Restored) linksTotal_ += links_.Restore(frame);
+	RestoreResult traces = RestoreResult::Disabled;
+	if (traces_) {
+		const TraceLockGuard traceLock(memory_, build_->traceEngine);
+		traces = traces_->Restore(frame);
+	}
+	linksTotal_ += links_.Restore(frame, {pools == RestoreResult::Restored, traces == RestoreResult::Restored});
 	return pools;
 }
 
@@ -269,7 +315,18 @@ int __fastcall BattleEffects::ReclaimShim(void* container, void*) {
 	if (!update) return reinterpret_cast<ReclaimFn>(self.reclaim_original_)(container);
 	const VfxContainer at = reinterpret_cast<VfxContainer>(container);
 	t_reclaim.Begin(at);
-	VfxContainerView(container).ForEachListed([](void* object) { t_reclaim.Add(reinterpret_cast<VfxObject>(object)); });
+	const bool listed =
+		VfxContainerView(container).ForEachListed([](void* object) { t_reclaim.Add(reinterpret_cast<VfxObject>(object)); });
+	if (!listed || t_reclaim.Overflowed()) {
+		// Lists that do not walk as the container's: no candidate is held and no owed kill is made for this pass (the
+		// getter answers the truth), and the pass is counted.
+		t_reclaim.End();
+		{
+			const std::lock_guard<std::mutex> held(self.lock_);
+			++self.passesUnheld_;
+		}
+		return reinterpret_cast<ReclaimFn>(self.reclaim_original_)(container);
+	}
 	std::array<VfxIncarnation, kOwedKillsAtMost> owed;
 	std::size_t owedCount = 0;
 	{
@@ -297,7 +354,11 @@ OwedKill BattleEffects::RepeatKill(VfxContainer container, VfxIncarnation owed) 
 	if (vfx_actor::SpawnId(object) != owed.spawnId || reinterpret_cast<AliveFn>(alive_original_)(object)) return OwedKill::Replaced;
 	vfx_actor::Kill(object);
 	const std::lock_guard<std::mutex> held(lock_);
-	return books_.GiveBack(container, owed.object) ? OwedKill::Killed : OwedKill::KilledSlotFree;
+	switch (books_.GiveBack(container, owed.object)) {
+	case VfxBookkeeping::GiveBackResult::Given: return OwedKill::Killed;
+	case VfxBookkeeping::GiveBackResult::AlreadyFree: return OwedKill::KilledSlotFree;
+	default: return OwedKill::KilledNotGiven;
+	}
 }
 
 int __fastcall BattleEffects::AliveShim(void* actor, void*) {
@@ -337,6 +398,7 @@ int __fastcall BattleEffects::FieldUpdateShim(void* field, void*) {
 int __fastcall BattleEffects::FieldSignalShim(void* field, void*, void* signal) {
 	BattleEffects& self = *s_owner;
 	if (self.Replaying()) return 0;
+	if (self.signalWatch_) self.signalWatch_->Posted(StagePost::Signal, signal);
 	const LiveOnlyEntries stage(self);
 	return reinterpret_cast<FieldPostFn>(self.fieldSignal_)(field, signal);
 }
@@ -344,6 +406,7 @@ int __fastcall BattleEffects::FieldSignalShim(void* field, void*, void* signal) 
 int __fastcall BattleEffects::FieldMessageShim(void* field, void*, void* message) {
 	BattleEffects& self = *s_owner;
 	if (self.Replaying()) return 0;
+	if (self.signalWatch_) self.signalWatch_->Posted(StagePost::Message, message);
 	const PresentationScope presentation;
 	const LiveOnlyEntries stage(self);
 	return reinterpret_cast<FieldPostFn>(self.fieldMessage_)(field, message);

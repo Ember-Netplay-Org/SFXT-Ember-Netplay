@@ -13,7 +13,7 @@ namespace {
 
 class BotPads final : public battle::PadSource {
 public:
-	BotPads(BotStyle style, std::uint32_t seed) : bot_(style, seed) {}
+	BotPads(BotProfile profile, std::uint32_t seed) : bot_(profile, seed) {}
 	std::uint16_t Next(int side) override { return bot_.Next()[static_cast<std::size_t>(side)]; }
 
 private:
@@ -26,14 +26,14 @@ battle::PadSource* NetplayBotFromSwitch(const char* value, std::string* why) {
 	if (!value || !*value) return nullptr;
 	const std::string_view text(value);
 	const std::size_t comma = text.find(',');
-	const std::optional<BotStyle> style = ParseBotStyle(text.substr(0, comma));
-	if (!style) {
-		*why = "SFXT_NETPLAY_BOT names no bot style: " + std::string(text);
+	const std::optional<BotProfile> profile = ParseBotProfile(text.substr(0, comma));
+	if (!profile) {
+		*why = "SFXT_NETPLAY_BOT names no bot profile: " + std::string(text);
 		return nullptr;
 	}
 	const std::uint32_t seed = comma == std::string_view::npos ? 1u : static_cast<std::uint32_t>(std::strtoul(value + comma + 1, nullptr, 0));
 	static std::optional<BotPads> bot;
-	bot.emplace(*style, seed);
+	bot.emplace(*profile, seed);
 	return &*bot;
 }
 

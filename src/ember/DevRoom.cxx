@@ -14,6 +14,8 @@
 
 #include <windows.h>
 
+#include <array>
+#include <charconv>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -34,11 +36,13 @@ using sf4e::netplay::MatchState;
 using sf4e::netplay::RoomState;
 
 enum class Side { Host, Guest };
-enum class Stage { Setup, Join, Opening, Seat, Play, Done, Stopped };
+enum class Stage { Setup, Join, Opening, Seat, Play, Departing, Done, Stopped };
 
-// SFXT_DEV_LEAVE: this copy leaves the room `seconds` after its seat, or that long into its first match.
+// SFXT_DEV_LEAVE: this copy leaves the room `seconds` after its seat, or that long into its first match; or, as the
+// host, kicks the other member or closes the room that long after its seat.
 struct Leave {
 	enum class From { Seat, FirstMatch } from = From::FirstMatch;
+	enum class How { Leave, Kick, Close } how = How::Leave;
 	int seconds = 0;
 };
 
@@ -51,12 +55,38 @@ struct Plan {
 	int rounds = 1, roundSeconds = 30;
 	sf4e::room::RoomType type = sf4e::room::RoomType::Classic;
 	std::optional<Leave> leave;
+<<<<<<< HEAD
 	// SFXT_DEV_TRAINING=room: seated and alone at the table, this copy waits in Training (the room's Wait in Training)
 	// until its opponent sits down and the call brings it back. SFXT_DEV_SIT_WHEN=training: this copy takes its seat only
 	// once another member is in Training.
 	bool waitInTraining = false;
 	bool sitWhenOtherTrains = false;
+=======
+	// SFXT_DEV_RECOLOUR=<point>,<partner>: after the first match, the pick's two colours (looks::Colour) become these, so
+	// the next Ready carries another seat payload (a rematch must launch with it, never go on with the last one's).
+	std::optional<std::array<int, 2>> recolour;
+	// SFXT_DEV_HOLD=<seconds>: the first Ready waits this long after the seat (time for SFXT_DEV_EDIT's editor visit
+	// while the seat is free, and for the other copy to close the room on it).
+	unsigned holdSeconds = 0;
+>>>>>>> ember/integration
 };
+
+// SFXT_DEV_LEAVE: `<seconds>` into the first match, `seat:<seconds>` after the seat, or for the host `kick:<seconds>` and
+// `close:<seconds>` after its seat.
+std::optional<Leave> ReadLeave(std::string_view text, Side side) {
+	struct Word { std::string_view prefix; Leave::From from; Leave::How how; bool hostOnly; };
+	constexpr Word kWords[] = {{"seat:", Leave::From::Seat, Leave::How::Leave, false}, {"kick:", Leave::From::Seat, Leave::How::Kick, true},
+		{"close:", Leave::From::Seat, Leave::How::Close, true}, {"", Leave::From::FirstMatch, Leave::How::Leave, false}};
+	for (const Word& word : kWords) {
+		if (text.substr(0, word.prefix.size()) != word.prefix) continue;
+		const std::string_view number = text.substr(word.prefix.size());
+		int seconds = 0;
+		const auto [end, error] = std::from_chars(number.data(), number.data() + number.size(), seconds);
+		if (error != std::errc() || end != number.data() + number.size() || seconds < 0 || (word.hostOnly && side != Side::Host)) return std::nullopt;
+		return Leave{word.from, word.how, seconds};
+	}
+	return std::nullopt;
+}
 
 std::optional<Plan> ReadPlan() {
 	const char* room = std::getenv("SFXT_DEV_ROOM");
@@ -94,8 +124,15 @@ std::optional<Plan> ReadPlan() {
 	plan.waitInTraining = training && std::strcmp(training, "room") == 0;
 	if (const char* when = std::getenv("SFXT_DEV_SIT_WHEN")) plan.sitWhenOtherTrains = std::strcmp(when, "training") == 0;
 	if (const char* leave = std::getenv("SFXT_DEV_LEAVE"); leave && *leave) {
-		const bool fromSeat = std::strncmp(leave, "seat:", 5) == 0;
-		plan.leave = Leave{fromSeat ? Leave::From::Seat : Leave::From::FirstMatch, std::atoi(fromSeat ? leave + 5 : leave)};
+		plan.leave = ReadLeave(leave, plan.side);
+		if (!plan.leave) sfxt::Log("dev room: SFXT_DEV_LEAVE=%s is not <s>, seat:<s>, or (the host) kick:<s> or close:<s>: the copy stays", leave);
+	}
+	if (const char* hold = std::getenv("SFXT_DEV_HOLD")) plan.holdSeconds = static_cast<unsigned>(std::strtoul(hold, nullptr, 10));
+	if (const char* recolour = std::getenv("SFXT_DEV_RECOLOUR"); recolour && *recolour) {
+		std::array<int, 2> colours{};
+		if (std::sscanf(recolour, "%d,%d", &colours[0], &colours[1]) == 2 && looks::ValidColour(colours[0]) && looks::ValidColour(colours[1]))
+			plan.recolour = colours;
+		else sfxt::Log("dev room: SFXT_DEV_RECOLOUR=%s is not <point colour>,<partner colour>: no change", recolour);
 	}
 	return plan;
 }
@@ -143,6 +180,7 @@ public:
 		case Stage::Opening: Opening(*now); break;
 		case Stage::Seat: Seat(*now); break;
 		case Stage::Play: Play(*now); break;
+		case Stage::Departing: Depart(*now); break;
 		case Stage::Done:
 		case Stage::Stopped: break;
 		}
@@ -257,6 +295,7 @@ private:
 		if (now.localSlot == SeatIndex()) {
 			sfxt::Log("dev room: seated as P%d", SeatIndex() + 1);
 			if (plan_.leave && plan_.leave->from == Leave::From::Seat) leaveClockMs_ = GetTickCount64();
+			readyNotBeforeMs_ = GetTickCount64() + plan_.holdSeconds * 1000ull; // once, at the seat
 			Enter(Stage::Play);
 			return;
 		}
@@ -287,10 +326,7 @@ private:
 		}
 		lastMatch_ = match;
 		if (LeaveDue()) {
-			facade::SubmitRuntimeCommand(commands::LeaveRoom{now.session.generation});
-			sfxt::Log("dev room: done: left the room %d s %s (SFXT_DEV_LEAVE)", plan_.leave->seconds,
-			          plan_.leave->from == Leave::From::Seat ? "after its seat" : "into its first match");
-			Enter(Stage::Done);
+			Enter(Stage::Departing); // Depart sends it from the next tick
 			return;
 		}
 		if (sf4e::netplay::Fighting(match)) {
@@ -302,16 +338,59 @@ private:
 			Enter(Stage::Done);
 			return;
 		}
+		if (played_ >= 1 && plan_.recolour) Recolour(*std::exchange(plan_.recolour, std::nullopt));
 		const auto& table = now.Room().tables[0];
 		if (plan_.waitInTraining && !trained_ && !(SeatIndex() == 0 ? table.p2 : table.p1)) return WaitInTraining(now);
 		if (!table.p1 || !table.p2 || now.session.readyPending) return;
+		if (GetTickCount64() < readyNotBeforeMs_) return; // SFXT_DEV_HOLD
 		if (Every(5)) {
 			commands::Ready ready;
 			ready.generation = now.session.generation;
 			AddShellPick(ready);
 			facade::SubmitRuntimeCommand(std::move(ready));
 		}
-		if (Late(180)) Stop("ready", now.readyFailure.empty() ? "no game started" : now.readyFailure);
+		if (Late(180) && GetTickCount64() > readyNotBeforeMs_ + 180000) Stop("ready", now.readyFailure.empty() ? "no game started" : now.readyFailure);
+	}
+
+	// SFXT_DEV_LEAVE's moment: this copy leaves, or as the host kicks the other member or closes the room.
+	// Stage::Departing: the departure sent again every 3 s (a command sent while the room settles may be dropped) until
+	// it has happened: this copy out of the room, or (the host's kick or close) no other member left in it.
+	void Depart(const Snapshot& now) {
+		const Leave& leave = *plan_.leave;
+		const auto& room = now.Room();
+		const bool alone = room.members.size() <= 1;
+		const bool departed = now.session.room == RoomState::Idle || (leave.how != Leave::How::Leave && alone);
+		const char* what = leave.how == Leave::How::Leave ? "left the room" : leave.how == Leave::How::Kick ? "kicked the other member" : "closed the room";
+		if (departed) {
+			sfxt::Log("dev room: done: %s %d s %s (SFXT_DEV_LEAVE)", what, leave.seconds,
+			          leave.from == Leave::From::Seat ? "after its seat" : "into its first match");
+			Enter(Stage::Done);
+			return;
+		}
+		if (Late(30)) return Stop("departure", std::string(what) + " did not take");
+		if (!Every(3)) return;
+		if (leave.how == Leave::How::Leave) {
+			facade::SubmitRuntimeCommand(commands::LeaveRoom{now.session.generation});
+			return;
+		}
+		commands::RoomAction act;
+		act.generation = now.session.generation;
+		act.roomAction.kind = leave.how == Leave::How::Kick ? sf4e::room::ActionKind::Kick : sf4e::room::ActionKind::Close;
+		act.roomAction.roomEpoch = room.roomEpoch;
+		act.roomAction.revision = room.revision;
+		for (const auto& member : room.members)
+			if (member.id != room.localMember) act.roomAction.target = member.id;
+		facade::SubmitRuntimeCommand(std::move(act));
+	}
+
+	// SFXT_DEV_RECOLOUR, once the first match is over: the pick the next Ready carries, in other colours.
+	static void Recolour(const std::array<int, 2>& colours) {
+		PlayerPick pick = CurrentPick();
+		pick.team.point.colour = colours[0];
+		pick.team.partner.colour = colours[1];
+		const PlayerPick& stored = SetPick(pick);
+		sfxt::Log("dev room: the pick's colours for the next match: point %d, partner %d (asked %d, %d; SFXT_DEV_RECOLOUR)",
+		          stored.team.point.colour, stored.team.partner.colour, colours[0], colours[1]);
 	}
 
 	// Alone at the table: the room's Wait in Training, asked again until a Training battle runs.
@@ -333,7 +412,7 @@ private:
 		return plan_.leave && leaveClockMs_ && GetTickCount64() - leaveClockMs_ > static_cast<ULONGLONG>(plan_.leave->seconds) * 1000;
 	}
 
-	ULONGLONG enteredMs_ = 0, lastSentMs_ = 0, leaveClockMs_ = 0;
+	ULONGLONG enteredMs_ = 0, lastSentMs_ = 0, leaveClockMs_ = 0, readyNotBeforeMs_ = 0;
 	bool sentOnce_ = false;
 	int played_ = 0;
 	int openings_ = 0; // room openings (host) or joins (guest) asked for beyond the first

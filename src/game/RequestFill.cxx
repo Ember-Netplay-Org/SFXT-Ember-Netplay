@@ -177,14 +177,18 @@ void WriteFighters(void* request, const LaunchTeams& teams, CharaInfos& info) {
 	Commit(kCharas, request);
 }
 
-void WriteStage(void* request, std::uint8_t* setting, const std::array<char, 4>& stage, int floor) {
+std::array<std::uint32_t, 4> StageGroup(std::uint32_t descriptor, const Floors& floors) {
+	return {descriptor, static_cast<std::uint32_t>(floors.StartingFloor()), 0, floors.Change() ? 1u : 0u};
+}
+
+void WriteStage(void* request, std::uint8_t* setting, const std::array<char, 4>& stage, const Floors& floors) {
 	constexpr std::size_t kSettingStage = 0xA4, kSettingBgm = 0xB4;
 	const GameString stageCode = CodeOf(stage);
 	DWORD place[4] = {};
-	reinterpret_cast<StageLookupFn>(s_writers.stageLookup)(place, &stageCode);
-	place[1] = static_cast<DWORD>(floor);
+	reinterpret_cast<StageLookupFn>(s_writers.stageLookup)(place, &stageCode); // writes the descriptor only
+	const std::array<std::uint32_t, 4> group = StageGroup(place[0], floors);
 	Begin(kStage, request);
-	std::memcpy(setting + kSettingStage, place, sizeof place);
+	std::memcpy(setting + kSettingStage, group.data(), sizeof group);
 	Commit(kStage, request);
 	DWORD bgm = 0;
 	reinterpret_cast<CodeFn>(s_writers.stageBgm)(&bgm, stageCode);

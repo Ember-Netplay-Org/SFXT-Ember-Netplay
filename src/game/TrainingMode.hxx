@@ -16,6 +16,7 @@
 // when the player or Ember leaves it. Game thread. Includes: the C++ library alone.
 
 #include "BattleAddresses.hxx"
+#include "Floors.hxx"
 #include "HookSet.hxx"
 #include "MenuFlow.hxx"
 #include "RequestFill.hxx"
@@ -29,7 +30,7 @@ namespace sfxt::game {
 struct TrainingLaunch {
 	LaunchTeams teams;               // [0] the player's team (side 1), [1] the dummy's (side 2)
 	std::array<char, 4> stage{};     // const.lua `fields`: "UWZ"
-	int floor = 0;                   // counted from 0
+	Floors floors = Floors::All();   // all floors (the game's default, floors change after a KO), or one fixed
 	int device = 0;                  // the player's device: the menu's (MenuFlow::MenuDevice), 0 when it has none
 	// The dummy's action as the pause menu's first Training option sets it (Setting +0x104: 0 stand, 3 CPU, 6 record,
 	// 7 playback, ...); kGameDummy leaves the game's own (stand: the option is not saved).

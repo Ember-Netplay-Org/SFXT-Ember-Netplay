@@ -18,6 +18,8 @@
 #include "RequestFill.hxx"
 
 #include <array>
+
+#include "Floors.hxx"
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -33,7 +35,9 @@ enum class BgmRule { StageTheme };
 struct BattleLaunch {
 	LaunchTeams teams;               // [0] side 1 (P1), [1] side 2 (P2)
 	std::array<char, 4> stage{};     // const.lua `fields`: "UWZ"
-	int floor = 0;                   // counted from 0
+	// All floors (start on floor 0, the next floor after each KO round that does not end the match: Flow::Main::RoundOver
+	// S 0x835CA0 asks S 0xBB4FC0, which reads the gate, Setting +0xB0) or one fixed floor (Floors.hxx).
+	Floors floors = Floors::All();
 	int rounds = 3;                  // 1, 3, 5 or 7: the Versus menu's round count
 	int roundSeconds = 99;           // 30, 60 or 99
 	std::uint32_t seed = 0;          // the fighters' seed base (Setting +0x70)
@@ -54,7 +58,7 @@ std::optional<LaunchRefusal> CheckLaunch(const BattleLaunch& launch);
 
 // The set of Setting fields a launch forces, as a version: a build id names it, so two copies that force different
 // fields never meet in a room (EMBER_VERSUS_RE Q7). Bump it with any change to the table in VersusLaunch.cxx.
-constexpr const char* kVersusSettingFormat = "versus-setting/2";
+constexpr const char* kVersusSettingFormat = "versus-setting/3";
 
 // What create-request reads from this machine, as a launch hands it over (EMBER_VERSUS_RE Q1, C 0x9A4A80): the device of
 // each of the four slots (side 1's two, side 2's two; two different devices on one side make two players there), and
@@ -85,6 +89,11 @@ constexpr Range kComparedRanges[] = {
 	{0x00, 0x74}, {kStage, 0x14}, {0xB8, kOwnScreen - 0xB8}, {kOwnScreen + kOwnScreenSize, 0xD4 - (kOwnScreen + kOwnScreenSize)},
 	{kScreenDefaults, kScreenDefaultsSize}};
 } // namespace setting
+
+// The Setting's stage group (+0xA4, four words) for the stage descriptor the game's lookup gave: {descriptor, the
+// starting floor, 0, the floor-change gate}, as the game's own Versus stage select builds it (S 0x9A8A70: {stage, 0, 0, 1},
+// then a chosen floor writes the floor and clears the gate).
+std::array<std::uint32_t, 4> StageGroup(std::uint32_t descriptor, const BattleLaunch& launch);
 
 // Writes every field of a Setting the launch forces (the table in VersusLaunch.cxx) into `data`, a Setting with its
 // three vectors as the game's create-request built it: rules, seed, the screen group, the +0x104 block (`defaults`:

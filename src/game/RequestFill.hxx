@@ -4,12 +4,13 @@
 // select screen: Versus (VersusLaunch) and Training (TrainingMode). Both modes keep their Request at ModeEvent +0xD0 and
 // the VS screen's character list at +0xD8 (EMBER_VERSUS_RE.md Q1; docs/design/EMBER_TRAINING.md). One owner of:
 //   - the typed fighters and teams a launch names (LaunchFighter, LaunchTeam);
-//   - the calls that write the four fighters, the stage and floor, the stage's BGM and the VS screen's list;
+//   - the calls that write the four fighters, the stage and its floors, the stage's BGM and the VS screen's list;
 //   - the device-per-slot getter's detour: while a create-request runs under ForcedDevices, it answers the given list
 //     instead of the player-entry screen's (which Ember never shows).
 // Game thread. Includes: the C++ library alone.
 
 #include "BattleAddresses.hxx"
+#include "Floors.hxx"
 #include "HookSet.hxx"
 #include "PaletteIds.hxx"
 
@@ -77,8 +78,12 @@ void Commit(Group group, void* request);
 // The four fighters (slot = side * 2 + member: point 0, partner 1) into the chara group, committed; `info` keeps what
 // was written, for the VS screen's list.
 void WriteFighters(void* request, const LaunchTeams& teams, CharaInfos& info);
-// The stage and floor (Setting +0xA4) and the stage's own BGM (+0xB4), each group committed.
-void WriteStage(void* request, std::uint8_t* setting, const std::array<char, 4>& stage, int floor);
+// The Setting's stage group (+0xA4, four words) for the stage descriptor the game's lookup gave: {descriptor, the
+// starting floor, 0, the floor-change gate}, as the game's own Versus stage select builds it (S 0x9A8A70: {stage, 0, 0,
+// 1}, then a chosen floor writes the floor and clears the gate).
+std::array<std::uint32_t, 4> StageGroup(std::uint32_t descriptor, const Floors& floors);
+// The stage group (Setting +0xA4) and the stage's own BGM (+0xB4), each group committed.
+void WriteStage(void* request, std::uint8_t* setting, const std::array<char, 4>& stage, const Floors& floors);
 // The VS screen's character list (ModeEvent +0xD8), as a select screen would have preloaded it.
 void WriteVersusCharas(std::uint8_t* mode, const CharaInfos& info, const LaunchTeams& teams);
 
