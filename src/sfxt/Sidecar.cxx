@@ -252,7 +252,7 @@ battle::SaveWatch* NetplayRecord(battle::GameBattle& game) {
 	const auto log = [](std::string_view line) { Log("%.*s", static_cast<int>(line.size()), line.data()); };
 	battle::SaveWatch* watch = lab::NetplayRecordFromSwitches(game, instance::DataDir(), log, &why);
 	if (!why.empty()) Log("netplay: no frame record (%s)", why.c_str());
-	return lab::PresentProbeFromSwitch(game, watch, log);
+	return lab::PresentProbeFromSwitch(game, watch, instance::DataDir(), log);
 }
 
 // SFXT_PRESENT_PROBE: every presented frame goes past the probe, which tags the developer's grabs.

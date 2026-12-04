@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "D3D9Hooks.hxx"
+#include "FramePart.hxx"
 #include "GameLog.hxx"
 
 namespace sfxt::game {
@@ -67,8 +68,15 @@ std::int64_t Now() {
 int PacedFrameEnd(void* self, float a, std::uint8_t* limiter) {
 	const auto original = reinterpret_cast<FrameEndFn>(s_frameEndTarget);
 	FrameEndClient* client = s_client;
-	if (!client) return original(self, a);
-	client->BeforeLimiter();
+	if (!client) {
+		const InPart waiting(FramePart::LimiterWait);
+		return original(self, a);
+	}
+	{
+		const InPart polling(FramePart::NetplayPoll);
+		client->BeforeLimiter();
+	}
+	const InPart waiting(FramePart::LimiterWait);
 	auto* period = reinterpret_cast<float*>(limiter + kPeriod);
 	auto* lastExit = reinterpret_cast<std::int64_t*>(limiter + kLastExit);
 	const float own = *period;
@@ -85,6 +93,7 @@ int PacedFrameEnd(void* self, float a, std::uint8_t* limiter) {
 }
 
 int __fastcall FrameEndDetour(void* self, void*, float a) {
+	FrameEndReached();
 	FrameEnded();
 	auto* limiter = static_cast<std::uint8_t*>(self) - kLimiterFromFrameEnd;
 	const std::int64_t exitBefore = *reinterpret_cast<std::int64_t*>(limiter + kLastExit);

@@ -1,6 +1,8 @@
 // SFXT_PRESENT_PROBE: what the player sees across a rollback (PresentProbe.hxx).
 #include "lab/PresentProbe.hxx"
 
+#include <windows.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -8,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <optional>
 #include <span>
 #include <string>
@@ -29,6 +32,15 @@ constexpr unsigned kRollbackLines = 4000;      // per battle (a delay-0 match ha
 constexpr std::size_t kActorPosition = 0x60;   // XG::SFTK::Actor's position, x y z (FRaccie's projectile log)
 constexpr std::size_t kPoseBegin = 0x130, kPoseEnd = 0x1A30; // the fighter memento's pose (HashMasks' kFighterPose)
 constexpr float kPlainFloat = 1.0e6f;          // larger magnitudes are pointers or flags read as floats
+constexpr std::size_t kViewBytes = 0x800;      // the view director's object as SFXT_PRESENT_PROBE=2 dumps it each present
+
+// The bytes from `at` that are committed and readable, at most `size`.
+std::size_t Readable(const void* at, std::size_t size) {
+	MEMORY_BASIC_INFORMATION region{};
+	if (!VirtualQuery(at, &region, sizeof region) || region.State != MEM_COMMIT || (region.Protect & (PAGE_NOACCESS | PAGE_GUARD))) return 0;
+	const auto end = static_cast<const std::uint8_t*>(region.BaseAddress) + region.RegionSize;
+	return std::min<std::size_t>(size, static_cast<std::size_t>(end - static_cast<const std::uint8_t*>(at)));
+}
 
 // The objects a correction is measured on: the fighters in map order, the camera, the timer.
 enum Part : std::size_t { kFighter0, kFighter1, kFighter2, kFighter3, kCamera, kTimer, kParts };
@@ -89,8 +101,8 @@ void Append(std::string& out, const char* format, ...) {
 
 class PresentProbe final : public battle::SaveWatch {
 public:
-	PresentProbe(battle::GameBattle& game, battle::SaveWatch* inner, netplay::LogSink log)
-		: game_(game), inner_(inner), log_(std::move(log)) {}
+	PresentProbe(battle::GameBattle& game, battle::SaveWatch* inner, netplay::LogSink log, std::filesystem::path viewDumps)
+		: game_(game), inner_(inner), log_(std::move(log)), viewDumps_(std::move(viewDumps)) {}
 
 	void Begin(unsigned battle, int localSide) override {
 		if (inner_) inner_->Begin(battle, localSide);
@@ -103,7 +115,11 @@ public:
 		counts_ = {};
 		windowEffects_ = battleEffects_ = {};
 		active_ = true;
-		netplay::Logf(log_, "present: probe on for session %u, this copy P%d", battle, localSide + 1);
+		if (!viewDumps_.empty()) {
+			const std::filesystem::path path = viewDumps_ / ("view-" + std::to_string(battle) + ".bin");
+			viewDump_ = _wfopen(path.c_str(), L"wb");
+		}
+		netplay::Logf(log_, "present: probe on for session %u, this copy P%d%s", battle, localSide + 1, viewDump_ ? "; the view director dumped each present" : "");
 	}
 
 	void Fed(const netplay::FrameInputs& inputs) override {
@@ -143,6 +159,7 @@ public:
 		if (inner_) inner_->End();
 		if (!active_) return;
 		active_ = false;
+		if (viewDump_) std::fclose(viewDump_), viewDump_ = nullptr;
 		const Counts& c = counts_;
 		netplay::Logf(log_,
 		              "present: battle: %u presents, %u rollbacks (depths 1:%u 2:%u 3:%u 4:%u 5-6:%u 7-8:%u 9+:%u), shown frame went back %u, "
@@ -173,6 +190,7 @@ public:
 			netplay::Logf(log_, "present: frame %d shown again at present %lu", shown, present);
 		if (lastShown_ >= 0 && shown > lastShown_ + 1) ++c.skips;
 		if (pending_.open && !replaying_) LogRollback(present, shown);
+		if (viewDump_) DumpView(present, shown);
 		lastShown_ = shown;
 		return {present, shown, clock};
 	}
@@ -284,6 +302,16 @@ private:
 		return out;
 	}
 
+	// One record per present: the shown frame, the present, the bytes read, then the view director's object bytes.
+	void DumpView(unsigned long present, int shown) {
+		const game::BattleSystem s = game_.View();
+		const void* view = s.Find(s.Addresses().objects.viewDirector);
+		const std::uint32_t size = view ? static_cast<std::uint32_t>(Readable(view, kViewBytes)) : 0;
+		const std::uint32_t header[3] = {static_cast<std::uint32_t>(shown), static_cast<std::uint32_t>(present), size};
+		std::fwrite(header, sizeof header, 1, viewDump_);
+		if (size) std::fwrite(view, 1, size, viewDump_);
+	}
+
 	void LogRollback(unsigned long present, int shownAfter) {
 		Counts& c = counts_;
 		++c.rollbacks;
@@ -307,6 +335,8 @@ private:
 	battle::GameBattle& game_;
 	battle::SaveWatch* inner_;
 	netplay::LogSink log_;
+	std::filesystem::path viewDumps_; // empty: no view dump
+	std::FILE* viewDump_ = nullptr;
 	game::GameAddress evaManager_ = 0;
 	bool active_ = false;
 	std::array<Look, kRing> ring_{};
@@ -324,10 +354,12 @@ unsigned long s_presents = 0;
 
 } // namespace
 
-battle::SaveWatch* PresentProbeFromSwitch(battle::GameBattle& game, battle::SaveWatch* inner, netplay::LogSink log) {
+battle::SaveWatch* PresentProbeFromSwitch(battle::GameBattle& game, battle::SaveWatch* inner, std::filesystem::path dataDir,
+                                          netplay::LogSink log) {
 	const char* on = std::getenv("SFXT_PRESENT_PROBE");
-	if (!on || !std::atoi(on)) return inner;
-	static PresentProbe probe(game, inner, std::move(log));
+	const int level = on ? std::atoi(on) : 0;
+	if (!level) return inner;
+	static PresentProbe probe(game, inner, std::move(log), level >= 2 ? std::move(dataDir) : std::filesystem::path());
 	s_probe = &probe;
 	return &probe;
 }

@@ -44,8 +44,12 @@ struct PresentTag {
 	int spawnClock = -1;       // the state's own clock at the present, -1 outside one
 };
 
-// `inner` (the lab's frame record, or null) wrapped in the probe when SFXT_PRESENT_PROBE=1; else `inner` unchanged.
-battle::SaveWatch* PresentProbeFromSwitch(battle::GameBattle& game, battle::SaveWatch* inner, netplay::LogSink log);
+// `inner` (the lab's frame record, or null) wrapped in the probe when SFXT_PRESENT_PROBE is 1 or 2; else `inner`
+// unchanged. With 2 each present also appends the view director's object (its first 0x800 readable bytes) to
+// <dataDir>/view-<session>.bin, records {shown frame, present, byte count, bytes}: two copies' camera state per frame,
+// memento or not, for tools/view-diff.py.
+battle::SaveWatch* PresentProbeFromSwitch(battle::GameBattle& game, battle::SaveWatch* inner, std::filesystem::path dataDir,
+                                          netplay::LogSink log);
 
 // One presented frame (every one, from the Present hook): the checks above. Nothing without the probe.
 PresentTag Presented();
