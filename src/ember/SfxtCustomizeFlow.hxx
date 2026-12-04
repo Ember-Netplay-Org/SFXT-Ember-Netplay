@@ -4,12 +4,11 @@
 // machines over what the game shows; SfxtCostumes.cxx feeds them each frame and carries out what they ask.
 //
 //   CustomizeDriver  gets the game to one place: the editor on a fighter, costume and edit slot, or the main menu. From
-//                    the main menu it enters the mode (MenuFlow's entry), hands the select the fighter and confirms it,
-//                    leaves an editor on another fighter for the select, shows the costume and slot; and back out with
-//                    the game's own Back, one press at a time, until the main menu is built. It shows a costume and slot
-//                    either by the editor manager's own call (any costume: the pass, which only looks) or by the
-//                    editor's own costume and slot presses (the costumes the game offers there, its windows in step
-//                    with what it shows: a visit, where the player edits).
+//                    the main menu it enters the mode on the fighter (MenuFlow's entry; the mode opens straight into
+//                    the editor on it, CustomizeEditor.hxx), brings the editor to the costume and slot with the editor's
+//                    own costume and slot pages (the costumes the game offers there, its windows in step with what it
+//                    shows); and back out with the game's own Back, one press at a time, until the main menu takes
+//                    input.
 //   EditorJourney    the player's visit: the driver opens the editor on their fighter, the player edits (the game has
 //                    every input), and once the editor is left (the game saves as it is left) the driver goes back to the
 //                    main menu, where the shell takes over again. Leave() is Ember's way out (F10).
@@ -35,15 +34,13 @@ struct Seen {
 	bool editorOpen = false;          // the editor ran this frame
 	std::string fighter;              // the editor's fighter, when open
 	int costume = -1, slot = -1;      // the editor's costume and edit slot, when open
-	std::uint32_t handedOver = 0;     // how many times the select has handed the editor Ember's fighter
 };
 
 // What the driver asks of the game on one frame.
 struct Ask {
 	bool enter = false;                 // enter the Customize mode from the main menu
-	std::optional<std::string> fighter; // the fighter the select hands over from now on ("": none)
+	std::optional<std::string> fighter; // the fighter the mode opens the editor on from now on ("": none, the game's own)
 	std::uint32_t press = 0;            // one press of these menu buttons
-	std::optional<int> costume, slot;   // show this costume and edit slot by the manager's call (both or neither)
 	// Not a request: this step gave the player the editor (EditorJourney: the driver reached the asked costume and slot),
 	// so the caller can say what it shows.
 	bool editorHandedOver = false;
@@ -60,35 +57,27 @@ struct EditorTarget {
 enum class Progress {
 	Working, // on its way
 	Reached, // the game shows what was wanted
-	Blocked, // the game is elsewhere (a battle, its own mode): nothing to do from here
+	Blocked, // the game is elsewhere (a battle, its own mode, an editor not on the fighter): nothing to do from here
 };
 
 class CustomizeDriver {
 public:
-	static constexpr std::uint32_t kConfirm = 0x40, kBack = 0x80; // the menu pads' bits
+	static constexpr std::uint32_t kBack = 0x80; // the menu pads' bit
 	static constexpr std::uint32_t kNextCostume = 0x200, kNextSlot = 0x800; // the editor's own (its window's next page)
-	// How the editor is brought to a costume and slot.
-	enum class Showing { ByCall, ByPresses };
-	// By presses, a costume the editor does not reach in this many is not one it offers: the editor stays on its own.
+	// A costume the editor does not reach in this many pages is not one it offers: the editor stays on its own.
 	static constexpr int kCostumePresses = 3;
-
-	explicit CustomizeDriver(Showing showing) : showing_(showing) {}
-	// Frames between two presses (an editor sub-window closes on one Back; the select's confirm loads the editor in
-	// about 20 frames), between two costume requests (a costume loads in under 15 frames), between two entries.
+	// Frames between two Backs (an editor sub-window closes on one), between two pages (a costume loads in under 15
+	// frames), between two entries.
 	static constexpr int kPressEvery = 45, kShowEvery = 90, kEnterEvery = 240;
-	// After the select handed the fighter over, the editor's load: no confirm meanwhile.
-	static constexpr int kLoadFrames = 240;
 
 	void Want(EditorTarget target);
 	void WantMainMenu();
 	Progress Step(const Seen& seen, Ask& ask);
 
 private:
-	Showing showing_;
 	std::optional<EditorTarget> target_; // none: the main menu
-	int wait_ = 0;                       // frames before the next press, request or entry
-	std::uint32_t handedOver_ = 0;       // Seen::handedOver when the select was last confirmed
-	int costumePresses_ = 0;             // ByPresses: next-costume presses made for this target
+	int wait_ = 0;                       // frames before the next press or entry
+	int costumePresses_ = 0;             // next-costume pages turned for this target
 };
 
 // Why a visit to the editor did not start.
@@ -135,9 +124,8 @@ public:
 
 private:
 	Stage stage_ = Stage::Idle;
-	CustomizeDriver driver_{CustomizeDriver::Showing::ByPresses};
+	CustomizeDriver driver_;
 	EditResult result_;
-	// The player edits in the game's own windows: the editor is brought to their costume and slot by its own presses.
 	std::uint32_t commits_ = 0;
 	int frames_ = 0; // Opening: frames so far; Editing: frames the editor has not run
 };

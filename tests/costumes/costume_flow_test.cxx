@@ -1,9 +1,9 @@
 // The Customize mode driven from Ember (src/ember/SfxtCustomizeFlow) against a made-up game that
-// answers each request the way the game's Customize mode does: an entry takes a frame to leave the main menu, the select
-// hands the editor the chosen fighter on a confirm and the editor opens some frames later on costume 1, slot 1, Back
-// leaves the editor for the select and the select for the main menu. The driver's way in and out, the player's visit
-// (with the room's refusals, from the main menu only, back only at a main menu that takes input), and the pictures'
-// cache stamp.
+// answers each request the way the game's Customize mode does with Ember's flow redirect (CustomizeEditor.hxx): an entry
+// takes a frame to leave the main menu; with a fighter chosen the mode opens straight into the editor on them some frames
+// later, on costume 1, slot 1, and the editor's Back leaves the mode for the main menu; with none chosen (the game's own)
+// it shows its select. The driver's way in and out, the player's visit (with the room's refusals, from the main menu
+// only, back only at a main menu that takes input), and the pictures' cache stamp.
 
 #include "ember/SfxtCostumePass.hxx"
 #include "ember/SfxtCustomizeFlow.hxx"
@@ -20,7 +20,7 @@ using namespace sfxte::costumes;
 
 namespace {
 
-constexpr int kEditorLoad = 18; // frames from the select's confirm to the editor's first frame
+constexpr int kEditorLoad = 60; // frames from the mode's start to the editor's first frame
 constexpr int kMenuLoad = 30;   // frames from the select's Back to the main menu taking input (Place::MenuLoading)
 
 class FakeGame {
@@ -29,9 +29,8 @@ public:
 	bool editor = false;
 	std::string fighter;
 	int costume = -1, slot = -1;
-	std::uint32_t handedOver = 0;
-	std::string chosen;     // what the select hands over
-	int entries = 0, confirms = 0, backs = 0, shows = 0, pages = 0;
+	std::string chosen;     // the fighter the mode opens the editor on
+	int entries = 0, backs = 0, pages = 0;
 	int offeredCostumes = 2; // the editor's own costume page offers Original and Swap (Alternate is the DLC menu gate's)
 	bool frozen = false;    // the player's game: nothing moves on its own
 
@@ -42,7 +41,6 @@ public:
 		seen.fighter = editor ? fighter : std::string();
 		seen.costume = editor ? costume : -1;
 		seen.slot = editor ? slot : -1;
-		seen.handedOver = handedOver;
 		return seen;
 	}
 	// The game's answer to what Ember asked, by the next frame.
@@ -54,25 +52,18 @@ public:
 			slot = 0;
 		}
 		if (menuLoading_ > 0) --menuLoading_;
-		if (entering_ && --entering_ == 0) place = Place::Customizing;
+		if (entering_ && --entering_ == 0) {
+			place = Place::Customizing;
+			if (!chosen.empty()) {
+				loading_ = kEditorLoad;
+				loadingFighter_ = chosen;
+			}
+		}
 		if (ask.fighter) chosen = *ask.fighter;
 		if (ask.enter && place == Place::MainMenu && menuLoading_ == 0) {
 			++entries;
 			place = Place::Entering;
 			entering_ = 2;
-		}
-		if (ask.costume && ask.slot && editor) {
-			++shows;
-			costume = *ask.costume;
-			slot = *ask.slot;
-		}
-		if (ask.press == CustomizeDriver::kConfirm) {
-			++confirms;
-			if (place == Place::Customizing && !editor && loading_ == 0 && !chosen.empty()) {
-				++handedOver;
-				loading_ = kEditorLoad;
-				loadingFighter_ = chosen;
-			}
 		}
 		if (ask.press == CustomizeDriver::kNextCostume && editor) {
 			++pages;
@@ -84,8 +75,10 @@ public:
 		}
 		if (ask.press == CustomizeDriver::kBack) {
 			++backs;
-			if (editor) editor = false;
-			else if (place == Place::Customizing && loading_ == 0) {
+			// The editor's Back leaves the mode while a fighter is chosen; without one, for the select (left the same way).
+			const bool leave = editor ? !chosen.empty() : place == Place::Customizing && loading_ == 0;
+			editor = false;
+			if (leave) {
 				place = Place::MainMenu;
 				menuLoading_ = kMenuLoad;
 			}
@@ -113,36 +106,26 @@ int Drive(CustomizeDriver& driver, FakeGame& game, Progress want, int frames = 2
 
 void TheDriverTakesTheGameIntoTheEditorAndBackOut() {
 	FakeGame game;
-	CustomizeDriver driver(CustomizeDriver::Showing::ByCall);
-	driver.Want({"KEN", 2, 1});
+	CustomizeDriver driver;
+	driver.Want({"KEN", 1, 1});
 	Drive(driver, game, Progress::Reached);
-	CHECK(game.editor && game.fighter == "KEN" && game.costume == 2 && game.slot == 1);
+	CHECK(game.editor && game.fighter == "KEN" && game.costume == 1 && game.slot == 1);
 	CHECK_EQ(game.entries, 1);
-	CHECK_EQ(game.confirms, 1); // one confirm: the editor's load is waited for
-	CHECK_EQ(game.shows, 1);
+	CHECK_EQ(game.backs, 0); // straight into the editor: no select to walk
+	CHECK_EQ(game.pages, 2);
 	CHECK_EQ(game.chosen, std::string("KEN"));
-	// Another costume of the same fighter: no way out, only a request.
-	driver.Want({"KEN", 0, 0});
-	Drive(driver, game, Progress::Reached);
-	CHECK_EQ(game.backs, 0);
-	// Another fighter: back to the select, the select's confirm opens them.
-	driver.Want({"RYU", 1, 0});
-	Drive(driver, game, Progress::Reached);
-	CHECK(game.fighter == "RYU" && game.costume == 1);
-	CHECK_EQ(game.backs, 1);
-	CHECK_EQ(game.entries, 1);
-	// Out: the editor, then the select, with the game's Back; at the main menu the select hands over nobody.
+	// Out: one Back leaves the editor and the mode; at the main menu the mode is the game's own again.
 	driver.WantMainMenu();
 	Drive(driver, game, Progress::Reached);
 	CHECK(game.place == Place::MainMenu);
-	CHECK_EQ(game.backs, 3);
+	CHECK_EQ(game.backs, 1);
 	CHECK(game.chosen.empty());
 }
 
 void PressesAreSpacedAndNothingIsAskedElsewhere() {
 	FakeGame game;
-	game.place = Place::Customizing; // the select, which ignores confirms for now (nobody to hand over yet)
-	CustomizeDriver driver(CustomizeDriver::Showing::ByCall);
+	game.place = Place::Customizing; // the game's own select
+	CustomizeDriver driver;
 	driver.WantMainMenu();
 	int presses = 0;
 	for (int frame = 0; frame < CustomizeDriver::kPressEvery * 3; ++frame) {
@@ -151,21 +134,28 @@ void PressesAreSpacedAndNothingIsAskedElsewhere() {
 		presses += ask.press != 0;
 	}
 	CHECK_EQ(presses, 3);
-	// A main menu that does not take input yet is not one to enter from: nothing is held or asked there.
 	game.place = Place::MainMenu;
 	{
-		CustomizeDriver into(CustomizeDriver::Showing::ByCall);
+		// A main menu that does not take input yet is not one to enter from: nothing is asked there.
+		CustomizeDriver into;
 		into.Want({"RYU", 0, 0});
 		Seen loading = game.See();
 		loading.place = Place::MenuLoading;
 		Ask ask;
 		CHECK(into.Step(loading, ask) == Progress::Blocked);
 		CHECK(!ask.press && !ask.enter);
+		// An editor on another fighter is not the one Ember opened.
+		Seen other;
+		other.place = Place::Customizing;
+		other.editorOpen = true;
+		other.fighter = "KEN";
+		CHECK(into.Step(other, ask) == Progress::Blocked);
+		CHECK(!ask.press && !ask.enter);
 	}
 	game.place = Place::Elsewhere; // a battle
 	Ask ask;
 	CHECK(driver.Step(game.See(), ask) == Progress::Blocked);
-	CHECK(!ask.press && !ask.enter && !ask.costume);
+	CHECK(!ask.press && !ask.enter);
 }
 
 void AVisitOpensTheEditorLeavesTheGameToThePlayerAndComesBack() {
@@ -185,15 +175,15 @@ void AVisitOpensTheEditorLeavesTheGameToThePlayerAndComesBack() {
 	// Said once, on the step that gives the player the editor.
 	CHECK_EQ(handedOver, 1);
 	CHECK(game.fighter == "CNL" && game.costume == 1 && game.slot == 2);
-	CHECK_EQ(game.shows, 0); // a visit's editor is brought there by its own pages: its windows say what it shows
-	CHECK_EQ(game.pages, 3);
+	CHECK_EQ(game.pages, 3); // the editor's own pages: its windows say what it shows
+	CHECK_EQ(game.backs, 0);
 	// The player edits: they change the costume and slot in the editor themselves; Ember asks nothing meanwhile.
 	game.costume = 0;
 	game.slot = 1;
 	for (int i = 0; i < 400; ++i) {
 		Ask ask;
 		CHECK(!journey.Step(game.See(), commits, ask));
-		CHECK(!ask.press && !ask.costume && !ask.enter);
+		CHECK(!ask.press && !ask.enter);
 	}
 	// They leave the editor with Back: the game saves.
 	game.editor = false;
@@ -254,7 +244,7 @@ void AVisitThatCannotReachTheEditorGivesUp() {
 	FakeGame game;
 	EditorJourney journey;
 	CHECK(!journey.Start({"RYU", 0, 0}, Place::MainMenu, SeatState::Free, 0));
-	game.place = Place::Customizing; // a select that never takes the confirm
+	game.place = Place::Customizing; // a mode that never opens the editor
 	std::optional<EditResult> result;
 	int frame = 0;
 	for (; !result && frame < 4 * EditorJourney::kOpenTimeoutFrames; ++frame) {

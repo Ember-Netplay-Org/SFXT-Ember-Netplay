@@ -99,24 +99,34 @@ what they ask.
    (`MenuEntry::Customize`, screens `EnteringCustomize`, `Customizing`). The first-visit help pages are marked seen in
    memory first (CharaCustomizeFlag +0x34): Ember lands in the editor itself, and the pages explain a select the player
    never walks.
-2. The mode's select (CharacterSelect in mode 0x1000) takes one in-process confirm (`MenuFlow::PressMenuButton`, on the
-   menu pads after Ember's hold, no global input). Whatever its cursor is on, it hands the editor Ember's fighter: the
-   select's cursor fighter (S 0x9C0E50, usercall eax/esi) is rewritten after the game's own while a fighter is chosen.
-   The select cannot be skipped: the handler loads the fighter's actor from it.
+2. The mode never shows its select (since 2026-12-04; before, Ember confirmed the select with an in-process press and
+   rewrote its cursor fighter, and the select stood on screen about four seconds with its cursor anywhere). The mode's
+   start (`CharaCustomize::ModeEvent` slot 1, S 0xB85C00, C 0xB80FD0) is noted, and while a fighter is chosen
+   (`ChooseFighter`) one flow redirect (`CustomizeEditor.cxx`, `EditorRow`) takes the mode's first step
+   `CustomizeChara Launch Init` as the select's way into the editor, `CustomizeCharaSelect Transit Menu`, writing the
+   chosen code into the mode's std::string at +0xE0 first, as the select's `CharaSelect::Finished` handler (S 0xB85750)
+   would; `CharaCustomize::Created` (S 0xB84F70) hands that string to the editor, which loads the fighter itself. The rest
+   of the Finished handler is the name plate's (its text and its `ins_set` fade-in): the editor opens without it.
 3. In the editor Ember turns the editor's own costume and slot pages (in-process presses 0x200 and 0x800) until the
    manager (`this` of its per-frame state, S 0xBC71E0: costume +0x50, slot +0x54) shows the player's costume and slot,
    so the editor's windows say what it shows. A costume its pages do not offer (none since the costume flags are
    widened, section 2; before, Alternate) is given up after a round of pages: the editor opens the slot on the costume
-   it shows, and the edit the player saves is what the picker takes back. (The manager's own call, vtbl[0] S 0xBC8750 `thiscall(manager, costume, slot)`,
-   shows any costume's model but leaves the windows on the old costume and slot, where the player's presses then go
-   nowhere: seen with Kazuya. The pass, which only looks, uses the call.)
-4. The player edits. Back at the editor's top level commits (saves) and returns to the select; Ember's Back presses then
-   leave the select and the mode; the shell is back on the team page with the look updated (`SfxtPickPages
-   WithEditedColours`: the slot whose ids changed, preferring the one shown last).
+   it shows, and the edit the player saves is what the picker takes back. (The manager's own call, vtbl[0] S 0xBC8750
+   `thiscall(manager, costume, slot)`, shows any costume's model but leaves the windows on the old costume and slot,
+   where the player's presses then go nowhere: seen with Kazuya.)
+4. The player edits. Back at the editor's top level commits (saves); the same redirect takes the editor's way back to the
+   select, `CustomizeCharaMenu Transit CharaSelect`, as the select's way out of the mode,
+   `CustomizeCharaSelect Transit Terminal`: the mode ends and the main menu is built. The shell is back on the team page
+   with the look updated (`SfxtPickPages WithEditedColours`: the slot whose ids changed, preferring the one shown last).
+   F10 during a visit is one Back press in the editor, the same way out.
 5. While the player is in the mode the runtime's main menu is not in front: the shell steps away after its usual half
    second, Start does not open it, the keys and the mouse are the game's.
 
 ## 6. The automatic pass (package E)
+
+**Removed 2026-12-04.** The pass drove the game into Customize under the shell (its presses played the menus' sounds
+behind Ember, and the game did not answer the player). Nothing takes pictures now; the picker shows the card ground. The
+cache, the grab and picture mode stay for a picture taken as the player leaves the editor (not built). As it was:
 
 `src/ember/SfxtCostumePass.*` (pure scheduler) and `SfxtCostumes.cxx`:
 
@@ -232,7 +242,7 @@ the slot's chips under it. Theme colours only.
 ## 8. Addresses
 
 Rows of `src/game/BattleAddresses.inc`, group `costume` (both exes, `tools/check_addresses.py`): `commit`, `editorFrame`,
-`editorCostume`, `selectedCode`, `paletteRgba`. Field offsets are constants in the module that reads them, as
+`modeStart`, `paletteRgba`. Field offsets are constants in the module that reads them, as
 VersusLaunch's are (CustomizeData.hxx, CustomizeEditor.cxx).
 
 ## 9. Runs and log

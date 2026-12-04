@@ -51,7 +51,6 @@ Seen Observe()
 	seen.fighter = editor.fighter;
 	seen.costume = editor.costume;
 	seen.slot = editor.slot;
-	seen.handedOver = sfxt::game::FightersHandedOver();
 	return seen;
 }
 
@@ -63,7 +62,6 @@ void Carry(const Ask& ask)
 		sfxt::game::EnterCustomize();
 	}
 	if (ask.press) sfxt::game::PressMenuButton(ask.press);
-	if (ask.costume && ask.slot) sfxt::game::ShowCostume(*ask.costume, *ask.slot);
 }
 
 // The local member's seat, if they sit at a table.

@@ -1,16 +1,17 @@
 #pragma once
 
-// The game's Customize editor as Ember drives it (docs/design/EMBER_COSTUMES.md, "The editor"): the mode's select hands
-// the editor the fighter Ember names, the editor shows the costume and edit slot Ember names, and for a picture of a
+// The game's Customize editor as Ember drives it (docs/design/EMBER_COSTUMES.md, "The editor"): the mode opens straight
+// into the editor on the fighter Ember names and leaves from it straight for the main menu, and for a picture of a
 // costume's own colours the editor shows them with no part highlighted and no button guide, without touching what the
-// player saved. Two hooks:
-//   - the select's cursor fighter (the Customize mode's CharaSelect::Finished handler reads it): while a fighter is
-//     chosen (ChooseFighter), the select's confirm opens that fighter, wherever the cursor is;
-//   - the editor manager's per-frame state: the manager is noted (fighter, costume, slot), the asked costume is shown
-//     (manager vtbl[0]) and, in picture mode, the selected cluster's pulse and the button guide are turned off and the
-//     shown slot's preview colours are the costume's own.
-// The mode itself is entered and left by MenuFlow (EnterCustomize) and menu presses (PressMenuButton); this module never
-// presses. Game thread.
+// player saved. Two hooks and a flow redirect:
+//   - the mode's start (CharaCustomize::ModeEvent slot 1) notes the mode;
+//   - while a fighter is chosen (ChooseFighter), the mode's first step is its select's way into the editor, with the
+//     mode's fighter set as the select's confirm would set it, and the editor's Back is the select's way out of the mode:
+//     the select is never built;
+//   - the editor manager's per-frame state: the manager is noted (fighter, costume, slot) and, in picture mode, the
+//     selected cluster's pulse and the button guide are turned off and the shown slot's preview colours are the
+//     costume's own.
+// The mode itself is entered by MenuFlow (EnterCustomize); this module never presses. Game thread.
 
 #include "BattleAddresses.hxx"
 #include "HookSet.hxx"
@@ -32,14 +33,11 @@ struct EditorView {
 
 void InstallCustomizeEditor(HookSet& hooks, const BattleAddresses& addresses, const void* image = MainImage());
 
-// The select's confirm opens `code` (three letters) until ClearFighter; how many times it has.
+// The Customize mode opens the editor on `code` (three letters), with no select, until ClearFighter.
 void ChooseFighter(std::string_view code);
 void ClearFighter();
-std::uint32_t FightersHandedOver();
 
 EditorView Editor();
-// On the editor's next frame: show `costume` (0..2) with edit slot `slot` (0..2). Dropped when the editor is closed.
-void ShowCostume(int costume, int slot);
 // Picture mode: no part pulses, no button guide, the shown slot's preview is the costume's own colours (ten 0 ids). Off:
 // every preview of the open editor goes back to the colours the player decided (what the save holds).
 void SetPictureMode(bool on);

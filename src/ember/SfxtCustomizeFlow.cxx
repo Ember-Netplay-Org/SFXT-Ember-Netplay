@@ -24,9 +24,8 @@ Progress CustomizeDriver::Step(const Seen& seen, Ask& ask)
 	};
 	switch (seen.place) {
 	case Place::Elsewhere: wait_ = 0; return Progress::Blocked;
-	// Back out of the mode, the main menu is built before it takes input: still on the way there, so whoever drives
-	// keeps the game until it is reached (a pass that let go here would hand the shell a fresh arrival at the main menu,
-	// which opens it again). Into the mode, the menu is not yet one to enter from.
+	// Back out of the mode, the main menu is built before it takes input: still on the way there. Into the mode, it is
+	// not one to enter from.
 	case Place::MenuLoading:
 		wait_ = 0;
 		return target_ ? Progress::Blocked : Progress::Working;
@@ -45,41 +44,22 @@ Progress CustomizeDriver::Step(const Seen& seen, Ask& ask)
 	case Place::Customizing: break;
 	}
 	if (!target_) {
-		press(kBack, kPressEvery); // out of the editor, then out of the select
+		press(kBack, kPressEvery); // out of the editor, which leaves the mode
 		return Progress::Working;
 	}
-	ask.fighter = target_->fighter;
-	if (!seen.editorOpen) {
-		if (seen.handedOver != handedOver_) { // the select took a confirm: the editor is loading
-			handedOver_ = seen.handedOver;
-			wait_ = kLoadFrames;
-		}
-		press(kConfirm, kPressEvery);
+	if (!seen.editorOpen) { // the mode opens straight into the editor: its load, then a page once it takes input
+		wait_ = kPressEvery;
 		return Progress::Working;
 	}
-	handedOver_ = seen.handedOver;
-	if (seen.fighter != target_->fighter) {
-		press(kBack, kPressEvery); // another fighter's editor: back to the select
+	if (seen.fighter != target_->fighter) return Progress::Blocked; // not the editor Ember opened
+	if (seen.costume != target_->costume && costumePresses_ < kCostumePresses) {
+		if (due) ++costumePresses_;
+		press(kNextCostume, kShowEvery);
 		return Progress::Working;
 	}
-	if (showing_ == Showing::ByCall && (seen.costume != target_->costume || seen.slot != target_->slot)) {
-		if (due) {
-			ask.costume = target_->costume;
-			ask.slot = target_->slot;
-			wait_ = kShowEvery;
-		}
+	if (seen.slot != target_->slot) {
+		press(kNextSlot, kShowEvery);
 		return Progress::Working;
-	}
-	if (showing_ == Showing::ByPresses) {
-		if (seen.costume != target_->costume && costumePresses_ < kCostumePresses) {
-			if (due) ++costumePresses_;
-			press(kNextCostume, kShowEvery);
-			return Progress::Working;
-		}
-		if (seen.slot != target_->slot) {
-			press(kNextSlot, kShowEvery);
-			return Progress::Working;
-		}
 	}
 	wait_ = 0;
 	return Progress::Reached;

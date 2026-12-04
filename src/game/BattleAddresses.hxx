@@ -141,7 +141,7 @@ struct BattleAddresses {
 		Vtable pauseMenu, modeEvent;
 	} training;
 	struct {                                                       // CustomizeData, CustomizeEditor: the custom colours
-		Code commit, editorFrame, editorCostume, selectedCode;
+		Code commit, editorFrame, modeStart;
 		Global paletteRgba;
 	} costume;
 };

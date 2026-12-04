@@ -10,12 +10,16 @@
 
 #include "GameLog.hxx"
 #include "MemoryReader.hxx"
+#include "MenuFlow.hxx"
 #include "PaletteIds.hxx"
 
 namespace sfxt::game {
 
 namespace {
 
+// The Customize mode: its ModeEvent's slot 1 runs with `this` at the mode + 0x10; the mode's std::string at +0xE0 is the
+// fighter the editor opens on (CharaSelect::Finished writes it, CharaCustomize::Created reads it).
+constexpr std::size_t kModeEventBase = 0x10, kModeFighter = 0xE0;
 // The editor manager (`this` of its per-frame state): its context, its button guide, the costume and slot it shows.
 constexpr std::size_t kManagerContext = 0x18, kManagerGuide = 0x38, kManagerCostume = 0x50, kManagerSlot = 0x54;
 // The context: the working colours, the fighter's code (std::string).
@@ -31,29 +35,25 @@ constexpr std::size_t kBlockBytes = kPaletteClusters * sizeof(std::int32_t);
 // The button guide's vtbl[13]: thiscall(guide, page), -1 hides every page (as the editor's purchase dialog does).
 constexpr int kGuideShowSlot = 13, kGuideHidden = -1;
 constexpr int kMaxDepth = 32;
-constexpr int kNoCostume = -1;
 
 using EditorFrameFn = int(__thiscall*)(void* manager, int arg);
-using ShowCostumeFn = void(__thiscall*)(void* manager, int costume, int slot);
+using ModeStartFn = void*(__thiscall*)(void* modeEvent);
 
-// The button guide is hidden over this many editor frames after picture mode starts or a costume is shown: the costume's
-// load may build it again.
+// The button guide is hidden over this many editor frames after picture mode starts: a costume's load may build it again.
 constexpr int kGuideHideFrames = 30;
 
 struct EditorState {
 	std::mutex lock;
-	void* frame = nullptr;          // the trampoline
-	std::uintptr_t showCostume = 0; // the manager's vtbl[0]
+	void* frame = nullptr;          // the trampolines
+	void* modeStart = nullptr;
 	EditorView view;
 	std::array<char, 4> fighter{};  // ChooseFighter's
-	std::uint32_t handedOver = 0;
-	int askedCostume = kNoCostume, askedSlot = 0;
+	std::uint8_t* mode = nullptr;   // the Customize mode last started, until its first step takes it
 	bool pictureMode = false;
 	bool restore = false;           // SetPictureMode(false): put the previews back on the next frame
 	int guideFrames = 0;            // frames left to hide the button guide on
 };
 EditorState s_editor;
-void* s_selectedCode = nullptr;     // the trampoline the naked detour calls
 
 template <class T> T& At(void* object, std::size_t offset) {
 	return *reinterpret_cast<T*>(static_cast<std::uint8_t*>(object) + offset);
@@ -96,25 +96,13 @@ int __fastcall EditorFrameDetour(void* manager, void*, int arg) {
 	EditorState& e = s_editor;
 	void* context = At<void*>(manager, kManagerContext);
 	void* work = context ? At<void*>(context, kContextWork) : nullptr;
-	int costume, slot;
 	bool picture, restore, hideGuide;
 	{
 		std::lock_guard<std::mutex> hold(e.lock);
-		costume = std::exchange(e.askedCostume, kNoCostume);
-		slot = e.askedSlot;
 		picture = e.pictureMode;
 		restore = std::exchange(e.restore, false);
-		if (costume != kNoCostume && picture) e.guideFrames = kGuideHideFrames;
 		hideGuide = picture && e.guideFrames > 0;
 		if (hideGuide) --e.guideFrames;
-	}
-	const bool ours = (*static_cast<std::uintptr_t**>(manager))[0] == e.showCostume;
-	if (costume != kNoCostume && ours) {
-		GameLog("costumes: the editor shows costume %d, slot %d", costume + 1, slot + 1);
-		reinterpret_cast<ShowCostumeFn>(e.showCostume)(manager, costume, slot);
-	} else if (costume != kNoCostume) {
-		GameLog("costumes: the editor's manager is not the one mapped (vtbl[0] %p): no costume shown",
-			reinterpret_cast<void*>((*static_cast<std::uintptr_t**>(manager))[0]));
 	}
 	if (work && restore) RestorePreviews(work);
 	if (work && picture) Quiet(manager, work, false);
@@ -128,35 +116,47 @@ int __fastcall EditorFrameDetour(void* manager, void*, int arg) {
 	return result;
 }
 
-// After the game's own: the std::string at `out` names the chosen fighter instead, while one is chosen.
-void __stdcall HandOverFighter(std::uint8_t* out) {
+// The mode's start: noted, for its first step (EditorRow).
+void* __fastcall ModeStartDetour(void* modeEvent, void*) {
 	EditorState& e = s_editor;
-	std::lock_guard<std::mutex> hold(e.lock);
-	if (!e.fighter[0]) return;
-	const std::uint32_t capacity = At<std::uint32_t>(out, msvc::kStringCapacity);
-	char* text = capacity >= msvc::kStringSso ? At<char*>(out, 0) : reinterpret_cast<char*>(out);
-	std::memcpy(text, e.fighter.data(), 4); // three letters and the end
-	At<std::uint32_t>(out, msvc::kStringSize) = 3;
-	++e.handedOver;
-	GameLog("costumes: the select hands the editor %s", e.fighter.data());
+	{
+		std::lock_guard<std::mutex> hold(e.lock);
+		e.mode = static_cast<std::uint8_t*>(modeEvent) - kModeEventBase;
+	}
+	return reinterpret_cast<ModeStartFn>(e.modeStart)(modeEvent);
 }
 
-// usercall: eax the select's model, esi the std::string the code goes into; the result in eax. The game's own runs first.
-__declspec(naked) void SelectedCodeDetour() {
-	__asm {
-		push esi
-		call dword ptr [s_selectedCode]
-		pop esi
-		push eax
-		push ecx
-		push edx
-		push esi
-		call HandOverFighter
-		pop edx
-		pop ecx
-		pop eax
-		ret
-	}
+bool IsModeStart(const FlowRowName& asked) {
+	return asked.state == "CustomizeChara" && asked.message == "Init";
+}
+bool IsEditorBack(const FlowRowName& asked) {
+	return asked.state == "CustomizeCharaMenu" && asked.message == "CharaSelect";
+}
+
+// While a fighter is chosen the mode has no select: its first step is the select's way into the editor, and the
+// editor's Back is the select's way out of the mode.
+std::optional<FlowRowName> EditorRow(const FlowRowName& asked) {
+	EditorState& e = s_editor;
+	std::lock_guard<std::mutex> hold(e.lock);
+	if (!e.fighter[0]) return std::nullopt;
+	if (IsModeStart(asked) && e.mode) return FlowRowName{"Menu", "CustomizeCharaSelect", "Transit"};
+	if (IsEditorBack(asked)) return FlowRowName{"Terminal", "CustomizeCharaSelect", "Transit"};
+	return std::nullopt;
+}
+
+// The way into the editor taken: the mode's fighter is the chosen one, as the select's confirm would have left it.
+void EditorRowTaken(const FlowRowName& asked) {
+	if (!IsModeStart(asked)) return;
+	EditorState& e = s_editor;
+	std::lock_guard<std::mutex> hold(e.lock);
+	std::uint8_t* mode = std::exchange(e.mode, nullptr);
+	if (!mode || !e.fighter[0]) return;
+	std::uint8_t* code = mode + kModeFighter;
+	const std::uint32_t capacity = At<std::uint32_t>(code, msvc::kStringCapacity);
+	char* text = capacity >= msvc::kStringSso ? At<char*>(code, 0) : reinterpret_cast<char*>(code);
+	std::memcpy(text, e.fighter.data(), 4); // three letters and the end
+	At<std::uint32_t>(code, msvc::kStringSize) = 3;
+	GameLog("costumes: Customize opens the editor on %s, no select", e.fighter.data());
 }
 
 } // namespace
@@ -164,10 +164,10 @@ __declspec(naked) void SelectedCodeDetour() {
 void InstallCustomizeEditor(HookSet& hooks, const BattleAddresses& a, const void* image) {
 	EditorState& e = s_editor;
 	e.frame = Resolve(a.costume.editorFrame.va, image);
-	s_selectedCode = Resolve(a.costume.selectedCode.va, image);
-	e.showCostume = reinterpret_cast<std::uintptr_t>(Resolve(a.costume.editorCostume.va, image));
+	e.modeStart = Resolve(a.costume.modeStart.va, image);
 	hooks.Attach(&e.frame, reinterpret_cast<void*>(&EditorFrameDetour), "costume.editorFrame", a.costume.editorFrame.prologue);
-	hooks.Attach(&s_selectedCode, reinterpret_cast<void*>(&SelectedCodeDetour), "costume.selectedCode", a.costume.selectedCode.prologue);
+	hooks.Attach(&e.modeStart, reinterpret_cast<void*>(&ModeStartDetour), "costume.modeStart", a.costume.modeStart.prologue);
+	if (!AddFlowRedirect({&EditorRow, &EditorRowTaken})) GameLog("costumes: no flow redirect left: Customize keeps its select");
 }
 
 void ChooseFighter(std::string_view code) {
@@ -180,20 +180,9 @@ void ClearFighter() {
 	ChooseFighter({});
 }
 
-std::uint32_t FightersHandedOver() {
-	std::lock_guard<std::mutex> hold(s_editor.lock);
-	return s_editor.handedOver;
-}
-
 EditorView Editor() {
 	std::lock_guard<std::mutex> hold(s_editor.lock);
 	return s_editor.view;
-}
-
-void ShowCostume(int costume, int slot) {
-	std::lock_guard<std::mutex> hold(s_editor.lock);
-	s_editor.askedCostume = costume;
-	s_editor.askedSlot = slot;
 }
 
 void SetPictureMode(bool on) {
