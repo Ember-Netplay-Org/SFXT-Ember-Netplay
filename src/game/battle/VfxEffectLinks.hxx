@@ -49,11 +49,11 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <unordered_map>
 #include <vector>
 
 #include "game/battle/BattleObjects.hxx"
 #include "game/battle/EffectBuild.hxx"
+#include "game/battle/VfxContainer.hxx"
 
 namespace sfxt::game {
 
@@ -97,9 +97,10 @@ public:
 
 	VfxEffectLinks();
 	// The links of every object of every Vfx container of `s` (each container's owner array: listed or not), for `frame`.
-	// An object's particle or trace visual (the link's owner) is searched once, the first time the object is met in a
-	// battle, and kept (the search was most of a save's effects step: 0.20-0.25 of 0.26-0.31 ms under Proton). It is
-	// not the component +0x60 names: that is the object's SettingComponent (the unsaved words' owner).
+	// An object's particle or trace visual (the link's owner) is searched once, the first time the object is met in its
+	// container's slot in a battle, and kept per slot (the search was most of a save's effects step: 0.20-0.25 of
+	// 0.26-0.31 ms under Proton; a hash map keyed by the object then cost 4,096 lookups a save). It is not the component
+	// +0x60 names: that is the object's SettingComponent (the unsaved words' owner).
 	void Save(std::uint32_t frame, const BattleSystem& s);
 	// The links saved for `frame` back, of the kinds whose engine restored that frame.
 	VfxEffectLinksRestore Restore(std::uint32_t frame, Engines restored);
@@ -131,10 +132,21 @@ private:
 		std::uint32_t component = 0;
 		Kind kind = Kind::Particle;
 	};
-	const LinkOwner& LinkOwnerOf(std::uint32_t actor);
+	// The owners found per slot of each container met in the battle (a pooled object keeps its slot; another object in
+	// the slot is searched again). Clear forgets them.
+	struct SlotOwner {
+		std::uint32_t actor = 0;
+		LinkOwner owner;
+	};
+	struct ContainerOwners {
+		std::uintptr_t container = 0;
+		std::array<SlotOwner, vfx_container::kMaxCapacity> slots{};
+	};
+	ContainerOwners& OwnersOf(std::uintptr_t container);
+	const LinkOwner& LinkOwnerOf(SlotOwner& slot, std::uint32_t actor);
 
 	std::vector<Frame> ring_;
-	std::unordered_map<std::uint32_t, LinkOwner> owners_; // per pooled object of the battle (Clear forgets them)
+	std::vector<ContainerOwners> owners_;
 	std::array<std::uintptr_t, kKinds> vtables_{}; // per kind, the visual's vftable
 };
 

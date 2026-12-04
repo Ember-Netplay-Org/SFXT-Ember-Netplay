@@ -6,8 +6,6 @@
 
 #include "game/battle/ActorComponents.hxx"
 
-#include "game/battle/VfxContainer.hxx"
-
 namespace sfxt::game {
 namespace {
 
@@ -42,6 +40,7 @@ VfxEffectLinks::VfxEffectLinks() : ring_(kRollbackWindowFrames) {
 		f.entries.resize(kMaxLinks);
 		f.visuals.resize(kMaxObjects);
 	}
+	owners_.reserve(kMaxObjects / vfx_container::kMaxCapacity);
 }
 
 void VfxEffectLinks::Clear() {
@@ -49,17 +48,25 @@ void VfxEffectLinks::Clear() {
 	owners_.clear();
 }
 
+VfxEffectLinks::ContainerOwners& VfxEffectLinks::OwnersOf(std::uintptr_t container) {
+	for (ContainerOwners& c : owners_)
+		if (c.container == container) return c;
+	ContainerOwners& c = owners_.emplace_back();
+	c.container = container;
+	return c;
+}
+
 // The object's particle or trace visual (the factory, S 0xB13990, gives a pooled object its components once: the
 // ParticleVisualComponent S 0x8701C0 or the TraceVisualComponent S 0x86F1A0, beside the SettingComponent S 0x874DB0 that
-// its +0x60 names), searched for the first time the object is met and kept for the battle.
-const VfxEffectLinks::LinkOwner& VfxEffectLinks::LinkOwnerOf(std::uint32_t actor) {
-	const auto [at, fresh] = owners_.try_emplace(actor);
-	if (!fresh) return at->second;
-	for (std::size_t kind = 0; kind < kKinds && !at->second.component; ++kind)
+// its +0x60 names), searched for the first time the object is met in the slot and kept for the battle.
+const VfxEffectLinks::LinkOwner& VfxEffectLinks::LinkOwnerOf(SlotOwner& slot, std::uint32_t actor) {
+	if (slot.actor == actor) return slot.owner;
+	slot = SlotOwner{actor, {}};
+	for (std::size_t kind = 0; kind < kKinds && !slot.owner.component; ++kind)
 		if (vtables_[kind])
 			if (const std::uintptr_t visual = actor_components::FirstOfClass(actor, vtables_[kind]))
-				at->second = {static_cast<std::uint32_t>(visual), static_cast<Kind>(kind)};
-	return at->second;
+				slot.owner = {static_cast<std::uint32_t>(visual), static_cast<Kind>(kind)};
+	return slot.owner;
 }
 
 VfxEffectLink VfxEffectLinks::Read(std::uintptr_t visual) {
@@ -78,6 +85,7 @@ void VfxEffectLinks::Save(std::uint32_t frame, const BattleSystem& s) {
 		if (!s.Is(object, s.Addresses().objects.vfxContainer)) return;
 		const VfxContainerView view(object);
 		if (!view.StackPlausible()) return;
+		ContainerOwners& owners = OwnersOf(reinterpret_cast<std::uintptr_t>(object));
 		for (std::size_t i = 0; i < view.Capacity(); ++i) {
 			const std::uint32_t actor = view.Owner(i).object;
 			if (!actor) continue;
@@ -90,7 +98,7 @@ void VfxEffectLinks::Save(std::uint32_t frame, const BattleSystem& s) {
 					for (std::size_t w = 0; w < saved.words.size(); ++w) saved.words[w] = Get<std::uint32_t>(visual, vfx_visual::kUnsavedWords[w]);
 				}
 			}
-			const LinkOwner& owner = LinkOwnerOf(actor);
+			const LinkOwner& owner = LinkOwnerOf(owners.slots[i], actor);
 			if (!owner.component) continue;
 			if (f.count == kMaxLinks) f.overflowed = true;
 			else f.entries[f.count++] = {owner.component, owner.kind, Read(owner.component)};
