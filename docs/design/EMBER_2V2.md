@@ -323,6 +323,26 @@ the session server's transport barriers / commit / departures / selection / term
 runtime / sync, RoomPrivateGolden, latency, ready timeout, tournament, missing stages, seat payload): all pass. No file
 under `src/ui` changed, so SF4's and SFV's pictures cannot have.
 
+### Stage 3: the room's tables of pairs (library `sfxt/2v2`, docs/design/PAIR_TABLES.md "Built")
+
+`Rules::teams`, the partner seats (`TableSeats.hxx`: seats 0 to 3, seat s side s % 2, player s of the match), Ready for
+four and the pair rule (`PairNotAllowed`), no watching (`NotWatchable`), `MatchData::partners`, the grant of four
+fighters, the hash relay stamped with the sender's slot, the leave that ends the game for all four. SF4 and SFV: no
+`validPair`, nothing changes (`RoomPrivateGolden` and 38 room and session tests green with `RoomPairTablesTest`).
+
+### Stage 4: SFxT through the room, the UI
+
+- `SfxtCatalog::DifferentPoints` (validPair). `RoomLaunch`: a room's match is its fighters' picks in the room's order;
+  at a table of pairs each side is its lead's point and its partner's point, `SidePlayers::Two`. `RoomBattle`: the plan
+  from the room's seats (`DirectorSlots::RoomSeats` {0, 2, 1, 3}), one remote per other fighter, the fighter's own
+  granted delay. The verifier steps once per sender's hash buffer.
+- Picker: at a table of pairs the player picks one fighter ("Your fighter", `pickpages::SlotsPlayed`), saved as the
+  whole pick; the board badges it YOU; the team page lists that fighter alone.
+- Library shell: Table options' Teams row; Play with P1 / Play with P2; a side of a table of pairs drawn as the team
+  seat's two equal faces, each player's own fighter, with each player's tag and Ready on its own line.
+- Dev room: `SFXT_DEV_ROOM=host|guest,<matches>,<seat>`, `SFXT_DEV_TEAMS=pairs`; runner
+  `laptop-setup/linux/sfxt-2v2/room4.sh` (four copies of the mesh rig).
+
 ## 10. Not done (end of this pass)
 
 - The room model for pair tables, the hash relay keyed by sender, the UI (library: `docs/design/PAIR_TABLES.md`, "Not
