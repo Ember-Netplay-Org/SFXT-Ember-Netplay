@@ -68,8 +68,9 @@ public:
 	static constexpr std::uint32_t kBattleSeedStep = 0x9E3779B9u; // battle n of a run: the seeds moved on by n - 1 steps
 	static constexpr int kNeutralBeforePair = 14; // the window that may hold one press of down before MP+MK
 
-	// slots: 2 (one human a side) or 4 (two a side); anything else plays 2.
-	LabBot(BotProfile profile, std::uint32_t seed, int slots = 2);
+	// A bot for every input slot of a battle of `sides` (game::SlotsOf); `played`: the slots whose pads it gives, as a mask
+	// (bit k slot k; the others read 0, though every slot's stream runs as if it played, so a slot plays alike with any mask).
+	LabBot(BotProfile profile, std::uint32_t seed, game::SidePlayers sides = game::SidePlayers::One, std::uint8_t played = 0x0F);
 
 	// Every slot's pads for the next frame (the slots past Slots() read 0): one call per battle frame, whether or not the
 	// battle reads them. `forward`: each slot's fighter's forward now, for the moves planned in this call.
