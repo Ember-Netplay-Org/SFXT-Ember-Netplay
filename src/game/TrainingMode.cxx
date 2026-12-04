@@ -46,7 +46,7 @@ std::optional<TrainingRefusal> CheckTrainingLaunch(const TrainingLaunch& launch)
 
 // ---- the follow machine ----
 
-TrainingFollow::Tick TrainingFollow::PauseTask(const void* battle, long frameEnd, long updates, int decided) {
+TrainingFollow::Tick TrainingFollow::PauseTask(const void* battle, long frameEnd, long updates, int decided, bool menuOpen) {
 	// Another battle event, or the same address after a gap (a battle ended and a new one was built there).
 	if (battle != battle_ || frameEnd - lastTick_ > kStaleFrameEnds) {
 		battle_ = battle;
@@ -54,7 +54,9 @@ TrainingFollow::Tick TrainingFollow::PauseTask(const void* battle, long frameEnd
 		leaveAsked_ = leaving_ = false;
 		lastUpdates_ = updates;
 	}
-	stepped_ = updates != lastUpdates_;
+	// SFxT's Training battle goes on updating under its pause menu: a step is an update with the menu closed.
+	stepped_ = updates != lastUpdates_ && !menuOpen;
+	menuOpen_ = menuOpen;
 	lastUpdates_ = updates;
 	lastTick_ = frameEnd;
 	Tick tick{decided, false};
@@ -82,6 +84,7 @@ TrainingFollow::View TrainingFollow::Now(long frameEnd) const {
 	view.generation = generation_;
 	view.stepped = view.running && stepped_;
 	view.leaving = fresh && leaving_;
+	view.menuOpen = fresh && menuOpen_;
 	return view;
 }
 
@@ -136,8 +139,10 @@ std::optional<TrainingArm::Bound> TrainingArm::Take() {
 
 namespace {
 
-// TrainingMode::BattleEvent: its pause menu; PauseMenu::Menu: the decided choice (TrainingFollow's kinds).
-constexpr std::size_t kBattleEventPauseMenu = 0xA0, kPauseDecided = 0x30;
+// TrainingMode::BattleEvent: its pause menu; PauseMenu::Menu: the decided choice (TrainingFollow's kinds), and its shown
+// word, not 0 while the menu is open (Battle::Menu vf6 S 0x80D2F0 draws a menu while +0x14 is set and +0x18 is not;
+// opening and closing it, run pz1: 0, 1 with the menu up, 0 once Back closed it; vf2 and vf12 clear it).
+constexpr std::size_t kBattleEventPauseMenu = 0xA0, kPauseShown = 0x14, kPauseDecided = 0x30;
 
 struct Training {
 	std::mutex lock;
@@ -213,7 +218,8 @@ int __fastcall PauseTaskDetour(void* battleEvent, void*, int message) {
 	TrainingFollow::Tick tick;
 	{
 		std::lock_guard<std::mutex> hold(t.lock);
-		tick = t.follow.PauseTask(battleEvent, FrameEnds(), Frames().updates.load(std::memory_order_relaxed), decided);
+		tick = t.follow.PauseTask(battleEvent, FrameEnds(), Frames().updates.load(std::memory_order_relaxed), decided,
+			IntAt(pauseMenu, kPauseShown) != 0);
 		t.selectAgain = t.selectAgain || tick.selectAgain;
 	}
 	if (tick.decided != decided) {

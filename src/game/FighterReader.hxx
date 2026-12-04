@@ -102,13 +102,9 @@ struct CameraFrame {
 	std::array<float, 16> view{}, projection{};
 };
 
-// A projectile actor with a script: the battle keeps them pooled, and one keeps its script once it has gone, so a new
-// projectile is one whose script starts again (or one not seen before). Its owner is the chara index of the fighter whose
-// projectile pool it came from (`owner`, side * 2 + member as a fighter's own), read where the game keeps it: the
-// projectile's vf15 returns +0xB4 (S 0x57BED0, the fighter's vf15 returns its chara index +0x1C30), which the fighter's
-// projectile Manager writes as it hands a pooled projectile out (Manager vf17 S 0x887E80: +0xB4 = Manager vf11, its
-// +0x58, the index the Manager was made with; a projectile is made with -1 there, S 0xB552A0).
-constexpr std::size_t kProjectileOwner = 0xB4;
+// A projectile out: an active projectile actor with a script (gone ones wait in their fighter's pool, their script still
+// playing), and its owner: the chara index of the fighter whose projectile pool it came from (side * 2 + member, as a
+// fighter's own).
 struct ProjectileFrame {
 	const void* actor = nullptr;
 	int action = -1;

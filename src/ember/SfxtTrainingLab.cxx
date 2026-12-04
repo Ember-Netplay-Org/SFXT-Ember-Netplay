@@ -218,6 +218,14 @@ void TrainingLab::OnPads(game::PadWords& words) {
 	for (int side = 0; side < 2; ++side) lab.recorded[side] = SwapHp(words[static_cast<std::size_t>(sides[side])]);
 }
 
+void TrainingLab::Held(const training::MeterView& meter) {
+	if (!stepped_) Step();
+	stepped_ = prepared_ = false;
+	if (!open_) return;
+	LogPlaying();
+	Publish(&meter);
+}
+
 void TrainingLab::AfterUpdate(void* system, const MeterPair& samples, const game::FighterFrames& fighters, const training::MeterView& meter) {
 	live_ = game::LiveSetting(system);
 	slots_ = game::ReadTrainingSlots(live_);

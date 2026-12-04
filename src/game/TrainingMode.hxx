@@ -72,17 +72,19 @@ public:
 		int decided = kNone; // what the pause task will act on: the game's, or the leave Ember asks for
 		bool selectAgain = false; // the player's Character Select was turned into the leave
 	};
-	// One pause task tick of the battle event `battle` at frame end `frameEnd`, with the battle's update count `updates`
-	// and the pause menu's decision `decided`.
-	Tick PauseTask(const void* battle, long frameEnd, long updates, int decided);
+	// One pause task tick of the battle event `battle` at frame end `frameEnd`, with the battle's update count `updates`,
+	// the pause menu's decision `decided` and whether the pause menu is open (`menuOpen`).
+	Tick PauseTask(const void* battle, long frameEnd, long updates, int decided, bool menuOpen);
 	// The next tick leaves for the main menu. False when no battle runs or it already leaves.
 	bool RequestLeave(long frameEnd);
 
 	struct View {
 		bool running = false;     // a Training battle's pause task ticked lately and it is not leaving
 		std::uint64_t generation = 0; // which battle (1, 2, ... per battle event this process saw)
-		bool stepped = false;     // its battle updated since the tick before (false: paused, or the intro holds it)
+		bool stepped = false;     // its battle updated since the tick before with the game's pause menu closed (false: the
+		                          // pause menu is open, under which the battle goes on updating, or the intro holds it)
 		bool leaving = false;
+		bool menuOpen = false;    // the game's pause menu is open (the battle updates under it, its fighters held)
 	};
 	View Now(long frameEnd) const;
 
@@ -92,6 +94,7 @@ private:
 	long lastTick_ = -1000;
 	long lastUpdates_ = 0;
 	bool stepped_ = false;
+	bool menuOpen_ = false;
 	bool leaveAsked_ = false;
 	bool leaving_ = false;
 };

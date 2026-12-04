@@ -107,6 +107,9 @@ public:
 		boxes_ = options.hitboxes ? HitboxesOf(fighters) : training::BoxView{};
 		lab_.AfterUpdate(system, samples, fighters, meter_.View());
 	}
+	// An update under the game's pause menu: the battle updates with its fighters held, so it is no frame of the fight
+	// (nothing is read, measured or played); the lab takes the controls' commands.
+	void Held() { lab_.Held(meter_.View()); }
 	void OnPads(game::PadWords& words) { lab_.OnPads(words); }
 	// It no longer runs but still updates (it leaves): the dummy's control goes back to it.
 	void Leave() { lab_.Leave(); }
@@ -131,7 +134,8 @@ struct Followed {
 };
 Followed s_followed;
 
-// After every battle update (game::SetUpdateWatch): the Training battle that runs, made when a new one is seen.
+// After every battle update (game::SetUpdateWatch): the Training battle that runs, made when a new one is seen; an update
+// under the game's pause menu is a held one.
 void AfterUpdate(void* system) {
 	const game::TrainingFollow::View now = game::TrainingNow();
 	if (!now.running) {
@@ -144,13 +148,16 @@ void AfterUpdate(void* system) {
 		s_followed.battle = std::make_unique<TrainingBattle>(now.generation, *s_followed.addresses);
 		sfxt::Log("frame meter: Training battle %llu followed", static_cast<unsigned long long>(now.generation));
 	}
-	s_followed.battle->AfterUpdate(system);
+	if (now.menuOpen) s_followed.battle->Held();
+	else s_followed.battle->AfterUpdate(system);
 }
 
-// Each frame's pad words of an offline battle (game::TrainingPads): the followed battle's, while it runs.
+// Each frame's pad words of an offline battle (game::TrainingPads): the followed battle's, while it runs and the game's
+// pause menu is closed.
 void OnPads(game::PadWords& words) {
 	const game::TrainingFollow::View now = game::TrainingNow();
-	if (s_followed.battle && now.running && s_followed.battle->Generation() == now.generation) s_followed.battle->OnPads(words);
+	if (s_followed.battle && now.running && !now.menuOpen && s_followed.battle->Generation() == now.generation)
+		s_followed.battle->OnPads(words);
 }
 
 } // namespace
