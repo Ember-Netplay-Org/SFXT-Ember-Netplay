@@ -10,7 +10,6 @@
 #include <string>
 
 #include "AsyncWriter.hxx"
-#include "Hitch.hxx"
 #include "Instance.hxx"
 #include "LogStamp.hxx"
 #include "Sfxt.hxx"
@@ -18,7 +17,7 @@
 namespace sfxt {
 
 namespace {
-// Written by a thread of its own (HITCH): a line is formatted and queued on the caller's thread, so a disk that
+// Written by a thread of its own: a line is formatted and queued on the caller's thread, so a disk that
 // stalls holds no battle frame. Set once in DllMain, before any other thread of the sidecar runs.
 std::shared_ptr<AsyncWriter> g_log;
 std::atomic<unsigned> g_logDropped; // lines refused since the last note (the queue was full: the disk is stuck)
@@ -27,7 +26,6 @@ constexpr size_t kLogQueueMax = 32u << 20;
 } // namespace
 
 void Log(const char* fmt, ...) {
-	const hitch::Timer timer(net::FramePart::Log);
 	AsyncWriter* const log = g_log.get();
 	if (!log) return;
 	char shortLine[1024];

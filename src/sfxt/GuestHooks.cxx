@@ -153,19 +153,19 @@ __declspec(naked) void MenuGunStub() {
 // F7, Pac-Man's bones. The motion update's blend call (BlendStub, ebx the motion M) first notes M's aux pose under
 // its body pose (Remember); the bone copy that follows in the same fighter step fills each bone the body pose leaves
 // out from that aux pose (BoneStub -> FillBone). The store holds pointers the game owns for the whole battle and is
-// rewritten for each fighter right before its copy reads it, every frame and every resimulated frame; BattleReset
+// rewritten for each fighter right before its copy reads it, every frame and every resimulated frame; ResetCaches
 // empties it, so no pointer of a battle (freed with it) is read in the next.
 PoseStore g_poses;
 SRWLOCK g_posesLock = SRWLOCK_INIT;
 uintptr_t g_poseBlend, g_bonesBack;
-// The checks' per-battle caches (Guests.hxx ReadableRanges, Verdicts), under one lock, emptied by BattleReset: the
+// The checks' per-battle caches (Guests.hxx ReadableRanges, Verdicts), under one lock, emptied by ResetCaches: the
 // regions found readable, which motions are Pac-Man's, which skeletons are.
 SRWLOCK g_cacheLock = SRWLOCK_INIT;
 ReadableRanges g_readable;
 Verdicts g_pacManMotions, g_pacManSkeletons, g_otherAux; // motions found Pac-Man's; skeletons; aux poses found another's
 
 // What the checks cost this battle (review F-guests-3): VirtualQuery calls and the time in them, logged once per
-// battle by LogBoneCost.
+// battle by ResetCaches, at the next match's start.
 std::atomic<uint32_t> g_queries;
 std::atomic<uint64_t> g_queryTicks;
 
@@ -374,14 +374,9 @@ bool InstallProps(const Sites& sites, uint8_t mask, uintptr_t base) {
 	g_remapBack = Rebase(sites.propRemap.va + sites.propRemap.size);
 	g_propGuests = mask;
 	// Both or neither: the remap's flags are only taken by the constructor call.
-	if (!Install("props", {HookWrite(sites.propRemap, base, reinterpret_cast<const void*>(PropRemapStub)),
-	                       HookWrite(sites.propCtorCall, base, reinterpret_cast<const void*>(CdyComponent), true)},
-	             mask, base))
-		return false;
-	// The component's IMementoable is its +0x18 (the second vftable, which the copies leave alone), as CDY's.
-	AddMementoable(reinterpret_cast<uintptr_t>(&g_unflippedVftable[1]), 0x18);
-	AddMementoable(reinterpret_cast<uintptr_t>(&g_coleVftable[1]), 0x18);
-	return true;
+	return Install("props", {HookWrite(sites.propRemap, base, reinterpret_cast<const void*>(PropRemapStub)),
+	                         HookWrite(sites.propCtorCall, base, reinterpret_cast<const void*>(CdyComponent), true)},
+	               mask, base);
 }
 
 } // namespace
@@ -394,6 +389,8 @@ uint8_t Playable() {
 	return g_playable;
 }
 
+namespace {
+
 void LogBoneCost() {
 	const uint32_t queries = g_queries.exchange(0);
 	const uint64_t ticks = g_queryTicks.exchange(0);
@@ -404,18 +401,16 @@ void LogBoneCost() {
 	    static_cast<unsigned long long>(ticks * 1000000 / static_cast<uint64_t>(frequency.QuadPart)));
 }
 
+} // namespace
+
 void ResetCaches() {
+	LogBoneCost(); // the match before's
 	AcquireSRWLockExclusive(&g_posesLock);
 	g_poses.Clear();
 	ReleaseSRWLockExclusive(&g_posesLock);
 	AcquireSRWLockExclusive(&g_cacheLock);
 	ClearBoneCaches(g_readable, g_pacManMotions, g_pacManSkeletons, g_otherAux);
 	ReleaseSRWLockExclusive(&g_cacheLock);
-}
-
-void BattleReset() {
-	LogBoneCost(); // the battle before, when its result did not log it
-	ResetCaches();
 }
 
 void Apply(const OnlineBuild& build) {

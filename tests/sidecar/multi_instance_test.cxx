@@ -121,7 +121,7 @@ void SaveUserGoesOffline() {
 }
 
 // The table rows the patches read: the jump right after the 5-byte cmp, the push's imm8 one byte after its opcode
-// (RX2: saveXuidPush is the imm8), and the names System.cxx's Build table uses.
+// (RX2: saveXuidPush is the imm8), and the names Build.cxx's Build table uses.
 void TableRows() {
 	const OnlineBuild* community = FindOnlineBuild("Community Fix v1.1");
 	const OnlineBuild* steam = FindOnlineBuild("Steam");
@@ -142,15 +142,6 @@ void TableRows() {
 	CHECK_EQ(steam->dialogOpen, static_cast<uintptr_t>(0x9E4C60));
 	CHECK_EQ(steam->padDevices, static_cast<uintptr_t>(0x7CE650));
 	CHECK_EQ(steam->padAssign, static_cast<uintptr_t>(0x7A5C90));
-	// The replay recorder (REPLAY): both builds, so a missed initializer shows as 0 here.
-	CHECK_EQ(community->replayIoGlobal, static_cast<uintptr_t>(0x11C7430));
-	CHECK_EQ(community->replayIoVftable, static_cast<uintptr_t>(0xE3B44C));
-	CHECK_EQ(community->replayCodecVftable, static_cast<uintptr_t>(0xE4599C));
-	CHECK_EQ(community->replayDirectorVftable, static_cast<uintptr_t>(0xE3A2FC));
-	CHECK_EQ(steam->replayIoGlobal, static_cast<uintptr_t>(0x11CD638));
-	CHECK_EQ(steam->replayIoVftable, static_cast<uintptr_t>(0xE4047C));
-	CHECK_EQ(steam->replayCodecVftable, static_cast<uintptr_t>(0xE4AB44));
-	CHECK_EQ(steam->replayDirectorVftable, static_cast<uintptr_t>(0xE3F32C));
 	// The notices (UNLOCK, NOTICES.md): both builds, so a missed initializer shows as 0 here.
 	CHECK_EQ(community->mainMenuReady, static_cast<uintptr_t>(0x9F2A30));
 	CHECK_EQ(steam->mainMenuReady, static_cast<uintptr_t>(0x9F7190));

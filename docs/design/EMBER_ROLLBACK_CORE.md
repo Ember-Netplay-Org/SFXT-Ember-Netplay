@@ -1318,8 +1318,12 @@ and keeps driving the battle (neutral input) until `BattleGone`.
   assertion`).
 - **`lab/DevPair` is not built**: rooms carry R3 (the private room by copied invitation is scriptable). It is wanted for
   R4's `udp_impair.py` cases, which need a link the tool can sit in; build it with R4.
-- **Who drives battles** (`ChooseBattleOwner`): the rollback core by default; `SFXT_SYNCTEST` (lab builds) the lab;
-  `SFXT_OLD_NETCODE=1` the sidecar's old netcode until the switch-over deletes it.
+- **Who drives battles** (`ChooseBattleOwner`): the rollback core by default; `SFXT_SYNCTEST` (lab builds) the lab.
+  **The switch-over is done** (after R3 passed at delay 2: 5 matches, 705 of 705 checkpoints equal): FRaccie's netcode
+  is deleted from `src/sfxt/Sidecar.cxx` (his GGPO session and callbacks, the F9 pair, his lab and stress checks, his
+  pacing, `PatchEffectTick`/`PatchDecorResim`, the old checksum, `SFXT_OLD_NETCODE`) with every file only it used
+  (`SidecarSound`, `Hitch`, `System.cxx`'s memento walker, `src/sfxt/net/*` but `VoiceLanguage.hxx`, the sidecar's
+  `MementoTable*.inc`); the hang watchdog reads the battle driver's heartbeat (`game::Beat`).
 
 ---
 
