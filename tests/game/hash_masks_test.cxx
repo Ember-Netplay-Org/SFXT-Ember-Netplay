@@ -170,15 +170,15 @@ void TheCameraMasksOnlyTheDisplaysWords() {
 }
 
 // The Action holders' entries (HashMasks.cxx "the holders"), in the fighter's memento and the projectile's alike: the
-// attack, hit and body vectors at the same distances, and in each entry only the embedded RectangleCollision's four
-// words (its world rectangle) are masked; every other word, the attack entry's hit count (+0x4C) and pending-hit flag
-// (+0x50) among them, is hashed. No other vector has element masks.
-void TheActionHoldersMaskOnlyTheirRectangles() {
+// attack, hit and body vectors at the same distances, and in each entry only the embedded RectangleCollision (its
+// vftable and world rectangle) is masked, in both scopes; every other word, the attack entry's hit count (+0x4C) and
+// pending-hit flag (+0x50) among them, is hashed. No other vector masks a word in the Local scope.
+void TheActionHoldersMaskOnlyTheirCollisions() {
 	struct Holder {
 		std::uint32_t fromAttack, elementSize;
-		ByteRange rectangle;
+		ByteRange collision;
 	};
-	constexpr Holder kHolders[] = {{0, 0x54, {0x3C, 0x4C}}, {0x20C, 0x50, {0x38, 0x48}}, {0x364, 0x34, {0x24, 0x34}}};
+	constexpr Holder kHolders[] = {{0, 0x54, {0x38, 0x4C}}, {0x20C, 0x50, {0x34, 0x48}}, {0x364, 0x34, {0x20, 0x34}}};
 	const struct {
 		const char* row;
 		std::uint32_t attack;
@@ -186,7 +186,10 @@ void TheActionHoldersMaskOnlyTheirRectangles() {
 	const auto& rows = ClassMasks(*BattleAddressesFor(ExeBuild::Steam));
 	std::size_t masked = 0;
 	for (const ClassMask& row : rows) {
-		for (const HashedVector& v : row.vectors) masked += v.elementMasks.empty() ? 0 : 1;
+		for (const HashedVector& v : row.vectors) {
+			masked += std::any_of(v.elementGroups.begin(), v.elementGroups.end(),
+			                      [](const MaskGroup& g) { return g.scope == MaskScope::Both; });
+		}
 	}
 	CHECK_EQ(masked, std::size(kClasses) * std::size(kHolders));
 	for (const auto& c : kClasses) {
@@ -199,14 +202,38 @@ void TheActionHoldersMaskOnlyTheirRectangles() {
 			CHECK(v != row->vectors.end());
 			if (v == row->vectors.end()) continue;
 			CHECK_EQ(v->elementSize, h.elementSize);
-			CHECK_EQ(v->elementMasks.size(), std::size_t{1});
-			CHECK(v->elementMasks[0].begin == h.rectangle.begin && v->elementMasks[0].end == h.rectangle.end);
+			CHECK_EQ(v->elementGroups.size(), std::size_t{1});
+			if (v->elementGroups.size() != 1) continue;
+			CHECK(v->elementGroups[0].scope == MaskScope::Both);
+			CHECK(Same(Runs(Masked(v->elementGroups, HashScope::Peers, false, 0, h.elementSize)), {h.collision}));
+		}
+	}
+}
+
+// Every vector's element groups: each says why and covers whole words inside one element, the scopes differ exactly by
+// the PeersOnly groups, and a vector of heap pointers masks its elements between peers only.
+void EveryVectorsElementGroupsHold() {
+	for (const ClassMask& row : ClassMasks(*BattleAddressesFor(ExeBuild::Steam))) {
+		for (const HashedVector& v : row.vectors) {
+			if (v.elementGroups.empty()) continue;
+			CHECK(v.elementSize > 0);
+			CheckGroups(v.elementGroups);
+			for (const MaskGroup& g : v.elementGroups) {
+				CHECK(g.when == MaskWhen::Always); // an element has no facing: HashElements never applies FacesCamera
+				for (const ByteRange& r : g.ranges) CHECK(r.end <= v.elementSize);
+			}
+			CheckScopes(v.elementGroups, 0);
+			if (v.elementSize == 4) {
+				CHECK(Runs(Masked(v.elementGroups, HashScope::Local, false, 0, 4)).empty());
+				CHECK(Same(Runs(Masked(v.elementGroups, HashScope::Peers, false, 0, 4)), {{0, 4}}));
+			}
 		}
 	}
 }
 
 int main() {
-	TheActionHoldersMaskOnlyTheirRectangles();
+	TheActionHoldersMaskOnlyTheirCollisions();
+	EveryVectorsElementGroupsHold();
 	TheScopesDifferExactlyByThePeersOnlyGroups();
 	TheCameraMasksOnlyTheDisplaysWords();
 	EveryGroupSaysWhyAndCoversWords();

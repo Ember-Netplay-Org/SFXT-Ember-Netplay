@@ -163,11 +163,11 @@ void AMaskedByteNeverCountsAndAnUnmaskedOneAlwaysDoes() {
 		CHECK(read[0x12C] == (scope == HashScope::Local));     // a per-machine word: Local only
 		const std::uint64_t base = Save(*b, hash, scope).value;
 		const auto vectors = ClassMasks(b->a)[0].vectors;
-		const auto inTriple = [&](std::size_t o) { // the Local scope reads the elements through first and last, if end agrees
+		const auto inTriple = [&](std::size_t o) { // both scopes read the elements through first and last, if end agrees
 			return std::any_of(vectors.begin(), vectors.end(), [&](const HashedVector& v) { return o >= v.offset && o < v.offset + 12; });
 		};
 		for (std::size_t o = kMementoVtable.end; o < 0x2910; ++o) {
-			if (scope == HashScope::Local && inTriple(o)) continue;
+			if (inTriple(o)) continue;
 			b->fighter[0].bytes[o] ^= 0x5A;
 			CHECK((Save(*b, hash, scope).value != base) == read[o]);
 			b->fighter[0].bytes[o] ^= 0x5A;
@@ -255,24 +255,37 @@ void TheRegionsAndTheStreamCount() {
 	}
 }
 
-// A vector's elements count in the Local scope (the synctest's) and not between peers; its pointers never do.
-void AVectorsContentsCountLocallyByValue() {
-	auto b = std::make_unique<Battle>();
-	GameplayHash hash(b->a);
-	const std::uint32_t vector = ClassMasks(b->a)[0].vectors[3].offset;
-	std::array<std::uint32_t, 4> elements = {1, 2, 3, 4}, copy = elements;
-	const auto point = [&](std::array<std::uint32_t, 4>& buffer) {
-		b->fighter[0].Set<std::uint32_t>(vector, static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(buffer.data())));
-		b->fighter[0].Set<std::uint32_t>(vector + 4, static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(buffer.data() + 4)));
-		b->fighter[0].Set<std::uint32_t>(vector + 8, static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(buffer.data() + 4)));
-	};
-	point(elements);
-	const std::uint64_t local = Save(*b, hash, HashScope::Local).value, peers = Save(*b, hash, HashScope::Peers).value;
-	point(copy); // the same elements elsewhere: another entry's buffer
-	CHECK_EQ(Save(*b, hash, HashScope::Local).value, local);
-	copy[2] = 30;
-	CHECK(Save(*b, hash, HashScope::Local).value != local);
-	CHECK_EQ(Save(*b, hash, HashScope::Peers).value, peers);
+// A vector's elements count by value in both scopes, wherever the entry's buffer lies; a vector of heap pointers counts
+// its pointers in the Local scope (the synctest's) and only how many there are between peers.
+void AVectorsContentsCountByValueAndPointersOnlyLocally() {
+	const auto probe = std::make_unique<Battle>();
+	const auto vectors = ClassMasks(probe->a)[0].vectors;
+	const auto values = std::find_if(vectors.begin(), vectors.end(), [](const HashedVector& v) { return v.elementGroups.empty(); });
+	const auto pointers = std::find_if(vectors.begin(), vectors.end(), [](const HashedVector& v) { return v.elementSize == 4; });
+	CHECK(values != vectors.end() && pointers != vectors.end());
+	if (values == vectors.end() || pointers == vectors.end()) return;
+	for (const bool heapPointers : {false, true}) {
+		auto b = std::make_unique<Battle>();
+		GameplayHash hash(b->a);
+		const std::uint32_t vector = (heapPointers ? pointers : values)->offset;
+		std::array<std::uint32_t, 4> elements = {1, 2, 3, 4}, copy = elements;
+		const auto point = [&](std::array<std::uint32_t, 4>& buffer, std::size_t count) {
+			const auto at = [&](std::size_t i) { return static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(buffer.data() + i)); };
+			b->fighter[0].Set<std::uint32_t>(vector, at(0));
+			b->fighter[0].Set<std::uint32_t>(vector + 4, at(count));
+			b->fighter[0].Set<std::uint32_t>(vector + 8, at(4));
+		};
+		point(elements, 4);
+		const std::uint64_t local = Save(*b, hash, HashScope::Local).value, peers = Save(*b, hash, HashScope::Peers).value;
+		point(copy, 4); // the same elements elsewhere: another entry's buffer
+		CHECK_EQ(Save(*b, hash, HashScope::Local).value, local);
+		CHECK_EQ(Save(*b, hash, HashScope::Peers).value, peers);
+		copy[2] = 30;
+		CHECK(Save(*b, hash, HashScope::Local).value != local);
+		CHECK((Save(*b, hash, HashScope::Peers).value != peers) == !heapPointers);
+		point(copy, 3); // one element fewer: counts in both
+		CHECK(Save(*b, hash, HashScope::Peers).value != peers);
+	}
 }
 
 // A vector with element masks: those words of every element never count, the others always do.
@@ -280,7 +293,9 @@ void AVectorsMaskedElementWordsNeverCount() {
 	auto b = std::make_unique<Battle>();
 	GameplayHash hash(b->a);
 	const auto vectors = ClassMasks(b->a)[0].vectors;
-	const auto boxes = std::find_if(vectors.begin(), vectors.end(), [](const HashedVector& v) { return !v.elementMasks.empty(); });
+	const auto boxes = std::find_if(vectors.begin(), vectors.end(), [](const HashedVector& v) {
+		return !v.elementGroups.empty() && v.elementGroups[0].scope == MaskScope::Both;
+	});
 	CHECK(boxes != vectors.end());
 	if (boxes == vectors.end()) return;
 	std::vector<std::uint8_t> elements(2 * boxes->elementSize, 0x11);
@@ -289,7 +304,7 @@ void AVectorsMaskedElementWordsNeverCount() {
 		b->fighter[0].Set<std::uint32_t>(boxes->offset + word,
 		                                 static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(elements.data() + elements.size())));
 	const std::uint64_t base = Save(*b, hash, HashScope::Local).value;
-	const ByteRange masked = boxes->elementMasks[0];
+	const ByteRange masked = boxes->elementGroups[0].ranges[0];
 	elements[boxes->elementSize + masked.begin] ^= 0x5A; // the second element's masked word
 	CHECK_EQ(Save(*b, hash, HashScope::Local).value, base);
 	elements[boxes->elementSize + masked.begin - 1] ^= 0x5A; // the byte right before it
@@ -404,7 +419,7 @@ int main() {
 	NeitherMapOrderNorAddressesCount();
 	AClassWithoutARowIsHashedWholeAndReportedOnce();
 	TheRegionsAndTheStreamCount();
-	AVectorsContentsCountLocallyByValue();
+	AVectorsContentsCountByValueAndPointersOnlyLocally();
 	AVectorsMaskedElementWordsNeverCount();
 	ATripleNotLaidOutAsAVectorIsNeverReadThrough();
 	NothingAllocatesPerHash();

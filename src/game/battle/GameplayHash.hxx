@@ -46,7 +46,7 @@ struct ClassGap {
 	std::uintptr_t vtable; // the class's vftable VA at the preferred base, as the tables list it
 };
 
-// One std::vector inside a memento entry, its elements read by value (the Local scope; HashMasks.hxx ClassMask::vectors):
+// One std::vector inside a memento entry, its elements read by value (both scopes; HashMasks.hxx ClassMask::vectors):
 // its offset in the memento, its element bytes and their hash. A triple that is not a plausible vector counts 0 bytes and
 // is never read through.
 struct VectorDigest {
@@ -54,6 +54,14 @@ struct VectorDigest {
 	std::uint64_t hash = 0;
 };
 constexpr std::size_t kMaxHashedVectors = 32;
+// What a scope read of each element of one vector: `size` bytes an element and the ranges of one element its element
+// groups leave (HashMasks.hxx HashedVector), or size 0 when every byte of the vector is read.
+struct ElementParts {
+	std::uint32_t size = 0;
+	std::array<ByteRange, 4> parts{};
+	std::size_t count = 0;
+	std::span<const ByteRange> Parts() const { return {parts.data(), count}; }
+};
 
 // Each part's own hash as Hash folds it in: what a synctest names when two saves differ (battle/BattleImages). A part is
 // one object's memento entry (its ring class; a stale entry reports 0 and no bytes) or one gap region. `bytes` is the
@@ -66,9 +74,9 @@ public:
 	virtual void Region(const ExtraRegion& region, std::uint64_t hash, std::span<const std::uint8_t> bytes,
 	                    std::span<const ByteRange> hashed) = 0;
 	// Right after the Memento call of an entry whose vectors' contents were hashed: each vector's digest (their fold is
-	// already in that entry's hash) and its elements, valid only during the call.
+	// already in that entry's hash), its elements and what the hash read of each element, valid only during the call.
 	virtual void Contents(std::size_t ringClass, std::uint64_t hash, std::span<const VectorDigest> vectors,
-	                      std::span<const std::span<const std::uint8_t>> elements) = 0;
+	                      std::span<const std::span<const std::uint8_t>> elements, std::span<const ElementParts> read) = 0;
 
 protected:
 	~HashPartSink() = default;

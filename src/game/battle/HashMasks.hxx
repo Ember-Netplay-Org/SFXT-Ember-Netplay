@@ -47,13 +47,14 @@ struct MaskGroup {
 	const char* reason;
 };
 
-// A std::vector inside a memento whose elements the Local hash reads by value from the buffer the entry owns: the offset
-// of its {first, last, end} triple (which an entry-owned mask group hides), and, where some element words are not
-// state (a pointer to something each record allocates), the element size and those words, masked in every element.
+// A std::vector inside a memento whose elements the hash reads by value from the buffer the entry owns, in both scopes:
+// the offset of its {first, last, end} triple (which an entry-owned mask group hides), and, where some element words
+// are not state or not shared between machines, the element size and the groups that mask those words in every
+// element, scoped as an entry's groups are (Both: bytes no replay repeats; PeersOnly: heap pointers).
 struct HashedVector {
 	std::uint32_t offset;
 	std::uint32_t elementSize = 0; // 0: every byte is hashed
-	std::span<const ByteRange> elementMasks = {};
+	std::span<const MaskGroup> elementGroups = {};
 };
 
 // A recording class's row. An empty group list hashes the whole memento. `vectors`: the memento's vectors hashed by value,

@@ -768,6 +768,51 @@ their two lines were run again); `sfxt-lab-r2.py` takes `--prefix` and a per-fil
   look-at, written and read by its slot 3 alone, in no memento), so a replay computes the head bones from the look-at the
   first play left; a presentation region for it (not hashed) and an x1 run showing `fighter poses after 0` would settle it.
 
+### 2026-12-04 (eleventh engineer), ad52c1d4..: the projectile's hit entries, vector contents between machines
+
+`ember/integration` 9e3e9b71 merged first (a fast-forward). Builds on the laptop's lab tree (library d4f81ac1a, the
+product's); runs on the laptop rigs (Proton) and the desktop lab rig.
+
+- **The stop (found by the 2v2 engineer): HFP/0, Rolento/Poison v Law/Bryan, tags bot 722, battle seed f2000722,
+  `SFXT_SYNCTEST=8,722`: frame 3129 at depth 5 (the 2v2 battle at 2280 at depth 7).** Reproduced on 9e3e9b71 (r1-hfp-repro,
+  same frame and depth). The synctest's "vectors #0: +0x88, +0x25C, +0x300" are positions in the vectors part
+  (`tools/vector-contents.py` decodes it): +0x88 is the hash in the digest table's ninth row, the vector at memento
+  +0x380 (0xA0 bytes, two 0x50-byte entries); +0x300 is that vector's entry 1 +0x3C, 0x639755FF first and 0x63975577
+  replayed; +0x25C is the same word in the attack vector (+0x174) entry 2, already masked. The vector at +0x380 is the
+  projectile Action component's HitHolder (the fighter's +0x1EA0, 0x20C after the attack vector in both mementos); +0x3C is
+  the second of the four words of the entry's embedded Collision::RectangleCollision. The fighter's copy had that
+  rectangle masked since 12-03, the projectile's never: a0ae523d's narrowing did not touch it.
+- **Cause, from the corpus.** The rectangle is the entry's box in the world: S 0x88CD60 (attack) and S 0x88B810 (hit) write
+  it for every entry the holder's category lists name, from the box floats and the actor's position, each update; the
+  collision code reads it only through those lists (S 0x8CDAF0, 0x8CD760, 0x8CEA70). A new entry is built on the stack with
+  the four words unwritten (S 0x496740, S 0x496A10), so an entry no list names carries stack bytes, which a replay's stack
+  does not repeat: the projectile's new attack entry held the same three stack words one word along. Not state.
+- **Fix (ad52c1d4).** HashMasks `ActionHolders(attack vector)`: the attack, hit and body vectors of both classes, the
+  embedded collision masked in each entry (since the Peers work below, its vftable too: an image pointer). The
+  projectile's hit and body vectors gained the mask.
+- **Proof (Proton laptop and desktop, HFP All floors, rules 3/60), every run whole matches, 0 mismatches:**
+
+| Run | Where | Picks | Bot, schedule | Battles | Frames compared |
+|---|---|---|---|---|---|
+| f1-hfp-seeds | Proton | RLN,PSN v LAW,BRY | tags 722, `8,722` (the stop's seeds; x1 on) | 1 (to the result at 12304: floor change, time over, tags) | 11,792 |
+| f2-hfp-r8m | Proton | RLN,PSN v LAW,BRY | tags 7222, random 1..8 + mispredict | 3 | 29,636 |
+| f3-hfp-r8m-b | Proton | RLN,BRY v PSN,LAW | fireballs 7332, random 1..8 + mispredict | 2 | 9,174 |
+| d1-hfp-r8m-c | desktop | LAW,PSN v BRY,RLN | tags 7442, random 1..8 + mispredict | 2 | 16,925 |
+| d2-hfp-n8 | desktop | RLN,PSN v LAW,BRY | supers 7552, N = 8 | 2 | 14,970 |
+| f4-hfp-r8m-peers | Proton | PSN,LAW v RLN,BRY | throws 7662, random 1..8 + mispredict (the Peers build) | 2 | 18,692 |
+
+- **Vector contents between machines (the second commit).** Contents were hashed in the Local scope only, so the
+  checkpoints never compared them (a blind spot like the camera's). Each HashedVector now carries element MaskGroups
+  scoped as an entry's are, and GameplayHash reads contents in both scopes. Which element words are per-machine came from
+  pairs, not guesses: a camcross pair (projectiles, supers, nine frames dumped) and laptop pairs of the same battle dumped
+  where the first Peers builds differed. Per-machine: the holders' collision vftable (0x0101F80C on the desktop, 0x00E2F80C
+  under Proton) and these vectors of heap pointers: fighter +0x1D2C, +0x1D3C, +0x1D4C, +0x1D6C, +0x1F34, +0x1F44, +0x1F54,
+  +0x2008, +0x205C, +0x206C, the first word of +0x2564's 12-byte records; projectile +0x20C, +0x21C, +0x24C, +0x414,
+  +0x424, +0x4E8; the coordinators' +0x4 (and the fighter coordinator's +0x14). Those count only their length between
+  peers. Vectors never seen holding anything are `Unseen` in the table, hashed by value: a Peers difference names one
+  when it first fills. The vectors part a dump keeps is now what the hash read (a Peers dump leaves the pointers out).
+  Proof: EMBER_DETERMINISM.md section 9.
+
 ### Coverage table (R2's coverage rule: a depth set is green only when every row reached its count)
 
 | Situation | Source in the coverage line | Reached (ninth engineer's sets, trusted builds) |
