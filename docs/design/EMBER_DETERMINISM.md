@@ -219,7 +219,7 @@ only; the laptop grabs (grim) show the battle (`D:\sfxt-test\det\check9\*-b\shot
 | items, tekken, floors | same and cross | - | not run: the desktop's free commit fell to 16 GB (another process took 17 GB), under the 20 GB floor for a run; the check refused and was stopped |
 
 Before the E9 fix, with the other masks in (937b2d9f): items and tekken desktop pairs (7,124 and 10,873 frames) differed
-in E9 only, as projectiles did; so with e96aeabe they are expected EQUAL, not yet shown.
+in E9 only, as projectiles did; with e96aeabe they are EQUAL (the matrix below, check4).
 
 ## 5. E9's table, the seed audit
 
@@ -258,9 +258,10 @@ projectiles on Windows (the C6 leftovers past the object), none under Proton.
   2026-12-03 had the frustum sin/cos bit-equal (both start their battles with the same x87 and MXCSR words, 99e1bd1b).
 - **Setting +0xC0 / +0xC4** (the screen settings group) differ by display aspect: VersusLaunch should write them from the
   room's data (section 4, the display axis).
-- **For the lab:** the Eva pool audit runs only at battle end; a periodic line (live effects, orphans, owed kills) is
-  what Kate's missing-sparks report needs (9f82dfbb adds one). Reference runs at depth 0 end with 3 or 4 orphans (no
-  loads at all).
+- **For the lab:** Kate's missing sparks (a desktop copy, 2026-12-03): the laptop copy of the same pair drew them and
+  both saved the same state, so it was the desktop copy's presentation; the lab's periodic `effects:` line (9f82dfbb)
+  now counts live effects, orphans and holds during a battle (reference runs at depth 0: orphans 0 to 4, no pool near
+  its 256).
 - **Laptop pairs:** the first script version refused runs under the shared laptop's load (15 to 38); it now waits up
   to 30 minutes, so `laptop` pairs at `--repeat 3` are owed for items, tekken and floors.
 - **Rematches** are not new lab battles: a rematch-perturbation pair needs the lab to start a record per match (a
@@ -288,8 +289,7 @@ aspect, the field of view derived from it and the projection's scale terms, and 
 constructor (S 0x8A2070: +0x78..+0x80, +0x90 (qword), +0xA0, +0xB0 (qword)) never writes, padding before two 16-aligned
 vectors with each process's heap leftovers. The Peers mask can be those words only: View::Director memento +0x50..+0x54,
 +0x64..+0x68; each EmCamera +0x50..+0x54, +0x64..+0x68, +0xD4..+0xDC; the actor +0x84..+0x90, +0xA4..+0xB0. Every pair
-of these was Peers-equal under the current whole mask; the narrowed mask is to be proven with cross pairs at different
-aspects once applied.
+of these was Peers-equal under the whole mask; the narrowed mask is proven below (24 pairs).
 
 **The narrowed mask (2026-12-04).** e0a3e8c0 made the camera's Peers rows the display's words only; 44a71770 added the
 EmCameras' unwritten +0x4..+0x10 (the floors camcross pair differed there on every frame from frame 0: the constructor
@@ -352,3 +352,14 @@ supers profile), Cross Assault (assault), tags (tags) and a time-over (idle). Tw
 their start ("another game is running": Get-Process left a starting lab copy's path empty; the script now reads it
 from CIM) and were rerun (corner2, supers2). The laptop's fullscreen 1920x1080 copies of camcross came out as a
 1892x940 tiled window (Hyprland), so camcross compares two 16:9-ish sizes, not one size.
+
+**The rest of the roster (2026-12-04, b76c5f0f, profile standard):** guests (Pac-Man/Mega Man v Toro/Kuro, ELV/0; the
+forced request named PCM/MGM vs WHC/BLC) and the Tekken side (Kazuya/Nina v King/Ogre, ELV/0: KAZ/NIN vs KIN/OGR). Cole
+and Heihachi are in the items and tekken sets above.
+
+| Set | Pair | Frames | Peers | How the match ended |
+|---|---|---|---|---|
+| guests | same | 8,611 | **EQUAL** every frame | result at 8159, side 1, 1-2 |
+| guests | camcross (desktop, Proton) | 8,587 | **EQUAL** every frame | result at 8159, side 1, 1-2 |
+| tekken2 | same | 12,211 | **EQUAL** every frame | result at 11790, side 0, 2-1 |
+| tekken2 | camcross (desktop, Proton) | 12,067 | **EQUAL** every frame | result at 11790, side 0, 2-1 |
