@@ -192,7 +192,7 @@ which two copies with different graphics settings need; no `src/sfxt/net` duplic
 is there, the inline-namespace `core` headers exist once, in `src/game/battle`), `511b96df` (`ember/costume-previews`
 efef0323). Own commits: `213e4f05` (the costume pass also waits while `RoomBattles().Idle()` is false; `SFXT_DEV_EDIT`
 moved out of the costumes module into `src/ember/DevRoom.cxx`; the F10 routing stays in the shell, which owns keys),
-`8684ac8a` (the dev room asks again for a room that did not begin to open), `7ab3d1aa`-`6ebb7dc` (the limiter's frame
+`8684ac8a` (the dev room asks again for a room that did not begin to open), `7d651da4`, `6ebb7dca` (the limiter's frame
 cadence line `frames:`; a battle's times start after the session's own diagnostics reset), `0cde192a` (the pacer's new
 default). `check_addresses.py` on `d7f5d57d`: Steam 183 checked, 183 passed, 11 absent; Community 193 of 193.
 
