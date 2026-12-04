@@ -132,21 +132,22 @@ void SfxtPicker::FollowRandom(const PickSnapshot& snapshot)
 
 // The shell fills its view each frame it is shown: the picker warms its pictures then (decoded off the frame, made
 // textures a few milliseconds a frame), so it opens with every one of them ready.
-void SfxtPicker::FillView(const PickSnapshot&, sf4e::ui::ShellView& view)
+void SfxtPicker::FillView(const PickSnapshot& snapshot, sf4e::ui::ShellView& view)
 {
 	overlay::Pictures().Prefetch();
 	const PlayerPick& pick = CurrentPick(Whose::Player);
-	const char* partner = roster::FighterAt(pick.team.partner.id)->name;
+	// At a table of pairs the player plays their point alone: no partner to name or step.
+	const bool oneFighter = PlaysOneFighter(snapshot);
 	view.selectedPick = picks::ToPick(pick.team);
 	view.selectedRandom = pick.random;
-	view.fighterName = TeamName(pick);
+	view.fighterName = oneFighter ? pickpages::NameOf(pick, Slot::Point) : TeamName(pick);
 	view.appearanceName = pickpages::LookName(pick.team.point);
 	view.selectionSummary = view.fighterName + " / " + view.appearanceName;
 	view.stageName = sf4e::ui::StageLabel(static_cast<int>(pick.stage), nullptr);
 	view.colorSteps = true;
 	// The table page's Ultra row is the partner (SfxtLocale.inc calls it Partner); SFxT's fighters have no options.
-	view.ultraName = partner;
-	view.ultraSteps = true;
+	view.ultraName = oneFighter ? std::string() : std::string(roster::FighterAt(pick.team.partner.id)->name);
+	view.ultraSteps = !oneFighter;
 	view.fighterOptions = false;
 }
 
