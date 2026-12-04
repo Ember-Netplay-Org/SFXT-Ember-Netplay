@@ -28,6 +28,7 @@ enum class FighterState {
 	RingIn, RingOut
 };
 constexpr std::size_t kFighterStates = 29;
+static_assert(kFighterStates == static_cast<std::size_t>(FighterState::RingOut) + 1, "one table row per state class");
 const char* Describe(FighterState state);
 
 struct FighterFrame {

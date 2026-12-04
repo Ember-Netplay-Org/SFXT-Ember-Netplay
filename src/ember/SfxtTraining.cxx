@@ -9,12 +9,11 @@
 #include "game/MenuFlow.hxx"
 #include "sfxt/Sfxt.hxx"
 
+#include "common/GameCatalog.hxx"
 #include "common/Localization.hxx"
+#include "common/RandomPool.hxx"
 #include "sf4e/sf4e__NetplayFacade.hxx"
 #include "training/TrainingSession.hxx"
-
-#include <windows.h>
-#include <bcrypt.h>
 
 #include <atomic>
 #include <mutex>
@@ -47,19 +46,12 @@ void Publish(const TrainingView& view)
 	s_view = view;
 }
 
-unsigned Roll(unsigned bound)
-{
-	unsigned value = 0;
-	BCryptGenRandom(nullptr, reinterpret_cast<PUCHAR>(&value), sizeof value, BCRYPT_USE_SYSTEM_PREFERRED_RNG);
-	return value % bound;
-}
-
-// The stage Training plays: the player's choice, or one of Versus's drawn for a Random choice.
+// The stage Training plays: the player's choice, or the catalog's draw for a Random choice (all floors), as a room's
+// match resolves it, with the game's random source.
 std::int64_t PlayedStage(std::int64_t choice)
 {
-	if (choice != catalog::kRandomStage) return choice;
-	const std::vector<std::int64_t>& stages = catalog::VersusStageChoices();
-	return stages[Roll(static_cast<unsigned>(stages.size()))];
+	static const sf4e::selection::RandomPool kNoPool;
+	return ember::Catalog().resolveStage(static_cast<int>(choice), ember::game::Game().state.Random(), kNoPool, nullptr, {});
 }
 
 // A team with its custom colours from this player's save, as a seat would carry it to a match.
@@ -79,9 +71,6 @@ void Launch(const char* why, const char* notice, int dummyAction = sfxt::game::T
 	std::string failure;
 	if (auto* launch = std::get_if<sfxt::game::TrainingLaunch>(&built)) {
 		launch->dummyAction = dummyAction;
-		sfxt::Log("training: %s: %s/%s, dummy %s/%s, on %s floor %d%s", why, launch->teams[0].point.code.data(), launch->teams[0].partner.code.data(),
-			launch->teams[1].point.code.data(), launch->teams[1].partner.code.data(), launch->stage.data(),
-			launch->floors.StartingFloor(), launch->floors.Change() ? " (floors change)" : "");
 		if (const std::optional<sfxt::game::TrainingRefusal> refusal = sfxt::game::ArmTraining(*launch)) failure = sfxt::game::Describe(*refusal);
 		else s_armedNotice = notice;
 	} else {
