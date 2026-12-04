@@ -266,7 +266,7 @@ private:
 		lastMatch_ = match;
 		if (LeaveDue()) {
 			facade::SubmitRuntimeCommand(commands::LeaveRoom{now.session.generation});
-			sfxt::Log("dev room: leaving the room %d s %s (SFXT_DEV_LEAVE)", plan_.leave->seconds,
+			sfxt::Log("dev room: done: left the room %d s %s (SFXT_DEV_LEAVE)", plan_.leave->seconds,
 			          plan_.leave->from == Leave::From::Seat ? "after its seat" : "into its first match");
 			Enter(Stage::Done);
 			return;
