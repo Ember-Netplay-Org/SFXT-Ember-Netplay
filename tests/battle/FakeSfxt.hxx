@@ -165,6 +165,8 @@ struct SilentSound final : SoundGame {
 };
 struct BlindHud final : HudEngine {
 	void Show(std::uint8_t*, int, std::uint32_t, std::uint32_t) override {}
+	void Announce(void*, int) override {}
+	void ClearAnnouncer(void*) override {}
 };
 
 class FakeSfxt {
