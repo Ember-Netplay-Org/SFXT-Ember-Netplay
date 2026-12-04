@@ -21,6 +21,8 @@ const char* Describe(Screen screen) {
 	case Screen::EnteringVersus: return "entering Versus";
 	case Screen::EnteringCustomize: return "entering Customize";
 	case Screen::Customizing: return "customizing";
+	case Screen::EnteringTraining: return "entering Training";
+	case Screen::Training: return "training";
 	case Screen::BattleLoading: return "battle loading";
 	case Screen::BattleRunning: return "battle running";
 	case Screen::BattleFinished: return "battle finished";
@@ -41,8 +43,14 @@ const char* Describe(EnterRefusal refusal) {
 
 const MenuFlowMachine::Entry& MenuFlowMachine::EntryOf(MenuEntry entry) {
 	static const Entry versus{Screen::EnteringVersus, &kVersusCalls, "Versus"};
+	static const Entry training{Screen::EnteringTraining, &kTrainingCalls, "Training"};
 	static const Entry customize{Screen::EnteringCustomize, &kCustomizeCalls, "Customize"};
-	return entry == MenuEntry::Versus ? versus : customize;
+	switch (entry) {
+	case MenuEntry::Versus: return versus;
+	case MenuEntry::Training: return training;
+	case MenuEntry::Customize: return customize;
+	}
+	return versus;
 }
 
 const char* Describe(MenuEntry entry) {
@@ -84,11 +92,12 @@ void MenuFlowMachine::MainMenuBuilt() {
 	pendingLeave_.reset();
 }
 
-// The main menu's SceneMgr goes: an entry's way out of the main menu, or the player's own. Customize has no battle to
-// move it on: the mode is up once the main menu is gone, until the next main menu is built.
+// The main menu's SceneMgr goes: an entry's way out of the main menu, or the player's own. Customize and Training are
+// not Ember battles: each mode is up once the main menu is gone, until the next main menu is built.
 void MenuFlowMachine::MainMenuGone() {
 	if (screen_ == Screen::EnteringVersus) menuLeft_ = true;
 	if (screen_ == Screen::EnteringCustomize) screen_ = Screen::Customizing;
+	if (screen_ == Screen::EnteringTraining) screen_ = Screen::Training;
 	if (screen_ == Screen::MainMenu || screen_ == Screen::MainMenuLoading) screen_ = Screen::Elsewhere;
 }
 
@@ -195,6 +204,7 @@ struct Flow {
 	std::size_t redirectCount = 0;
 	std::string lastFlow;
 	std::uint32_t press = 0; // PressMenuButton's, for the next pad update
+	int menuDevice = -1;     // menu pad entry 0's device at the last pad update
 	// The image's functions (each target becomes its trampoline when HookSet commits).
 	void* sceneMgrCtor = nullptr;
 	void* sceneMgrDtor = nullptr;
@@ -429,6 +439,16 @@ std::optional<EnterRefusal> EnterCustomize() {
 	return Enter(MenuEntry::Customize);
 }
 
+std::optional<EnterRefusal> EnterTraining() {
+	return Enter(MenuEntry::Training);
+}
+
+int MenuDevice() {
+	Flow& f = F();
+	std::lock_guard<std::mutex> hold(f.lock);
+	return f.menuDevice;
+}
+
 void PressMenuButton(std::uint32_t buttons) {
 	Flow& f = F();
 	std::lock_guard<std::mutex> hold(f.lock);
@@ -477,6 +497,7 @@ void MenuPadsUpdated(std::uint32_t* entries) {
 	const bool listener = f.sceneMgr && Word(f.sceneMgr, kSceneMgrListener);
 	const bool ember = f.machine.EmberBattle();
 	const std::uint32_t press = std::exchange(f.press, 0u);
+	f.menuDevice = static_cast<std::int32_t>(entries[0]);
 	if (entering && f.machine.Now() == Screen::MainMenu) GameLog("menu: the entry did not start: the main menu is still up");
 	// On every pad with a device: the menus read the one the boot's Start made the controller.
 	if (press)
@@ -486,7 +507,7 @@ void MenuPadsUpdated(std::uint32_t* entries) {
 	hold.unlock();
 	if (calls && listener)
 		for (const MenuCall& call : *calls) CallOnMenu(f, call);
-	else if (calls) GameLog("menu: the main menu has no mode listener when Versus is entered");
+	else if (calls) GameLog("menu: the main menu has no mode listener when an entry is made");
 	// Start pauses Versus on this machine alone: in a netplay battle the other kept playing and the two never matched
 	// again (a frozen checksum in a player's log). Held, pressed and repeat.
 	if (!ember) return;

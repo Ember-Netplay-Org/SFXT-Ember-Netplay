@@ -5,6 +5,7 @@
 #include "ember/SfxtLook.hxx"
 #include "ember/SfxtPickStore.hxx"
 #include "ember/SfxtShell.hxx"
+#include "ember/SfxtTraining.hxx"
 #include "game/MenuFlow.hxx"
 #include "sfxt/Sfxt.hxx"
 
@@ -50,6 +51,11 @@ struct Plan {
 	int rounds = 1, roundSeconds = 30;
 	sf4e::room::RoomType type = sf4e::room::RoomType::Classic;
 	std::optional<Leave> leave;
+	// SFXT_DEV_TRAINING=room: seated and alone at the table, this copy waits in Training (the room's Wait in Training)
+	// until its opponent sits down and the call brings it back. SFXT_DEV_SIT_WHEN=training: this copy takes its seat only
+	// once another member is in Training.
+	bool waitInTraining = false;
+	bool sitWhenOtherTrains = false;
 };
 
 std::optional<Plan> ReadPlan() {
@@ -84,6 +90,9 @@ std::optional<Plan> ReadPlan() {
 		else if (!std::strcmp(type, "king")) plan.type = sf4e::room::RoomType::King;
 		else if (std::strcmp(type, "classic")) sfxt::Log("dev room: SFXT_DEV_ROOM_TYPE=%s is not classic|arcade|king: Classic", type);
 	}
+	const char* training = std::getenv("SFXT_DEV_TRAINING");
+	plan.waitInTraining = training && std::strcmp(training, "room") == 0;
+	if (const char* when = std::getenv("SFXT_DEV_SIT_WHEN")) plan.sitWhenOtherTrains = std::strcmp(when, "training") == 0;
 	if (const char* leave = std::getenv("SFXT_DEV_LEAVE"); leave && *leave) {
 		const bool fromSeat = std::strncmp(leave, "seat:", 5) == 0;
 		plan.leave = Leave{fromSeat ? Leave::From::Seat : Leave::From::FirstMatch, std::atoi(fromSeat ? leave + 5 : leave)};
@@ -118,9 +127,10 @@ constexpr int kOpenings = 3;
 class DevRoom {
 public:
 	explicit DevRoom(Plan plan) : plan_(std::move(plan)) {
-		sfxt::Log("dev room: %s for %d match(es), delay %d, %d round(s) of %d s, room type %d%s", plan_.side == Side::Host ? "host" : "guest",
+		sfxt::Log("dev room: %s for %d match(es), delay %d, %d round(s) of %d s, room type %d%s%s%s", plan_.side == Side::Host ? "host" : "guest",
 		          plan_.matches, plan_.fixedDelay.value_or(-1), plan_.rounds, plan_.roundSeconds, static_cast<int>(plan_.type),
-		          !plan_.leave ? "" : plan_.leave->from == Leave::From::Seat ? ", leaving after its seat" : ", leaving during its first match");
+		          !plan_.leave ? "" : plan_.leave->from == Leave::From::Seat ? ", leaving after its seat" : ", leaving during its first match",
+		          plan_.waitInTraining ? ", waiting in Training until called" : "", plan_.sitWhenOtherTrains ? ", sitting once the other trains" : "");
 		if (plan_.side == Side::Host) DeleteFileW(plan_.inviteFile.c_str()); // a stale invitation from an earlier run
 		Enter(Stage::Setup);
 	}
@@ -231,7 +241,19 @@ private:
 		}
 	}
 
+	// Another member is in Training (the room's flag, SayTraining).
+	static bool OtherTrains(const Snapshot& now) {
+		const auto& room = now.Room();
+		for (const auto& member : room.members)
+			if (member.id != room.localMember && member.training) return true;
+		return false;
+	}
+
 	void Seat(const Snapshot& now) {
+		if (plan_.sitWhenOtherTrains && now.localSlot != SeatIndex() && !OtherTrains(now)) {
+			if (Late(240)) Stop("seat", "no other member went into Training");
+			return;
+		}
 		if (now.localSlot == SeatIndex()) {
 			sfxt::Log("dev room: seated as P%d", SeatIndex() + 1);
 			if (plan_.leave && plan_.leave->from == Leave::From::Seat) leaveClockMs_ = GetTickCount64();
@@ -281,6 +303,7 @@ private:
 			return;
 		}
 		const auto& table = now.Room().tables[0];
+		if (plan_.waitInTraining && !trained_ && !(SeatIndex() == 0 ? table.p2 : table.p1)) return WaitInTraining(now);
 		if (!table.p1 || !table.p2 || now.session.readyPending) return;
 		if (Every(5)) {
 			commands::Ready ready;
@@ -291,8 +314,20 @@ private:
 		if (Late(180)) Stop("ready", now.readyFailure.empty() ? "no game started" : now.readyFailure);
 	}
 
+	// Alone at the table: the room's Wait in Training, asked again until a Training battle runs.
+	void WaitInTraining(const Snapshot& now) {
+		if (ReadTrainingView().available) {
+			trained_ = true;
+			sfxt::Log("dev room: waiting in Training for an opponent");
+			return;
+		}
+		if (Every(5)) facade::SubmitRuntimeCommand(commands::Training{now.session.generation, sf4e::TrainingEntry::Room});
+		if (Late(120)) Stop("training", "no Training battle started");
+	}
+
 	Plan plan_;
 	Stage stage_ = Stage::Setup;
+	bool trained_ = false;
 	// SFXT_DEV_LEAVE's clock: from the seat or the first match going live (0: not started).
 	bool LeaveDue() const {
 		return plan_.leave && leaveClockMs_ && GetTickCount64() - leaveClockMs_ > static_cast<ULONGLONG>(plan_.leave->seconds) * 1000;
@@ -352,8 +387,49 @@ static void TickDevEdit() {
 	done = !costumes::Edit(member.id, member.costume, looks::CustomSlotOf(member.colour).value_or(0)) || whenReady;
 }
 
+// SFXT_DEV_TRAINING=home[,<seconds>]: Home's Training row (the runtime's command, which opens Training select), then
+// Training select's Start three seconds later; with seconds, Ember leaves the battle (as the call does) that long after
+// it runs. Once per process, out of a room.
+static void TickDevTraining() {
+	static const char* setting = std::getenv("SFXT_DEV_TRAINING");
+	static const bool home = setting && std::strncmp(setting, "home", 4) == 0;
+	static const int leaveSeconds = home && setting[4] == ',' ? std::atoi(setting + 5) : 0;
+	enum class Step { Ask, Start, Leave, Done };
+	static Step step = Step::Ask;
+	static ULONGLONG at = 0;
+	if (!home || step == Step::Done) return;
+	const std::shared_ptr<const Snapshot> snapshot = facade::GetRuntimeSnapshotShared();
+	const ULONGLONG now = GetTickCount64();
+	switch (step) {
+	case Step::Ask:
+		if (!snapshot->atMainMenu || snapshot->session.room != RoomState::Idle) return;
+		facade::SubmitRuntimeCommand(commands::Training{snapshot->session.generation, sf4e::TrainingEntry::Home});
+		sfxt::Log("dev training: Home's Training row");
+		step = Step::Start;
+		at = now + 3000;
+		return;
+	case Step::Start:
+		if (now < at) return;
+		sfxt::Log("dev training: Training select's Start");
+		StartTrainingFromSelect(std::getenv("SFXT_DEV_TRAINING_DUMMY") ? std::atoi(std::getenv("SFXT_DEV_TRAINING_DUMMY")) :
+			sfxt::game::TrainingLaunch::kGameDummy);
+		step = leaveSeconds ? Step::Leave : Step::Done;
+		at = 0;
+		return;
+	case Step::Leave:
+		if (!ReadTrainingView().available) return;
+		if (!at) at = now + static_cast<ULONGLONG>(leaveSeconds) * 1000;
+		if (now < at) return;
+		sfxt::Log("dev training: leaving the battle %d s after it ran: %s", leaveSeconds, sfxt::game::LeaveTraining() ? "asked" : "not taken");
+		step = Step::Done;
+		return;
+	case Step::Done: return;
+	}
+}
+
 void TickDevRoom() {
 	TickDevEdit();
+	TickDevTraining();
 	if (std::optional<DevRoom>& room = TheDevRoom()) room->Tick();
 }
 

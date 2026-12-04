@@ -11,6 +11,7 @@ namespace {
 // The two hooks' only state: where the driver is, and the functions the trampolines run. Each target starts as the
 // function's address and becomes its trampoline when HookSet commits.
 BattleDriver* s_driver;
+UpdateWatch s_watch;
 void* s_updateTarget;
 void* s_destructorTarget;
 
@@ -31,18 +32,28 @@ int BattleUpdate::RunOriginal() {
 
 namespace {
 
-int __fastcall UpdateDetour(void* system, void*) {
-	UpdateBegun();
+int Update(void* system) {
 	const InPart inside(FramePart::BattleUpdate);
 	if (!s_driver) return reinterpret_cast<UpdateFn>(s_updateTarget)(system);
 	BattleUpdate update(system);
 	return s_driver->Update(update);
 }
 
+int __fastcall UpdateDetour(void* system, void*) {
+	UpdateBegun();
+	const int result = Update(system);
+	if (s_watch) s_watch(system);
+	return result;
+}
+
 } // namespace
 
 void SetBattleDriver(BattleDriver* driver) {
 	s_driver = driver;
+}
+
+void SetUpdateWatch(UpdateWatch watch) {
+	s_watch = watch;
 }
 
 void InstallBattleDriver(HookSet& hooks, const BattleAddresses& addresses, const void* image) {

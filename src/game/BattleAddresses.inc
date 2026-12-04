@@ -273,6 +273,57 @@ CODE(menu, mainMenuReady, 0x9F7190, 0x9F2A30, "B9 02 00 00 00 56 39 48 48 74 3A 
 CODE(menu, battleUpdateTask, 0x9ABF60, 0x9A76B0, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 81 EC 90 00")
 VTABLE(menu, pauseMenu, 0xE25F14, 0xE20EDC, ".?AVMenu@PauseMenu@VersusMode@SFTK@XG@@")
 
+// The fighter's states (FighterReader, the frame meter: docs/design/EMBER_TRAINING.md). Chara::Detail::StateMachine (the
+// fighter's +0x3690 shared_ptr) keeps its current state at +8, one singleton per class taken from the state table (S
+// 0x11CC590, filled at run time) by the state change S 0x8AAFC0; each state's primary vftable, found by its RTTI name in
+// both exes (2026-12-04).
+VTABLE(fighterStates, stand, 0xE36AF4, 0xE31AC4, ".?AVStandState@Detail@Chara@Battle@SFTK@XG@@")
+VTABLE(fighterStates, crouch, 0xE36B44, 0xE31B14, ".?AVCrouchState@Detail@Chara@Battle@SFTK@XG@@")
+VTABLE(fighterStates, standToCrouch, 0xE36E64, 0xE31E34, ".?AVStandToCrouchState@Detail@Chara@Battle@SFTK@XG@@")
+VTABLE(fighterStates, crouchToStand, 0xE36EB4, 0xE31E84, ".?AVCrouchToStandState@Detail@Chara@Battle@SFTK@XG@@")
+VTABLE(fighterStates, takeoff, 0xE36B94, 0xE31B64, ".?AVTakeoffState@Detail@Chara@Battle@SFTK@XG@@")
+VTABLE(fighterStates, jump, 0xE36BE4, 0xE31BB4, ".?AVJumpState@Detail@Chara@Battle@SFTK@XG@@")
+VTABLE(fighterStates, landing, 0xE36C34, 0xE31C04, ".?AVLandingState@Detail@Chara@Battle@SFTK@XG@@")
+VTABLE(fighterStates, turnStand, 0xE36F04, 0xE31ED4, ".?AVTurnSState@Detail@Chara@Battle@SFTK@XG@@")
+VTABLE(fighterStates, turnCrouch, 0xE36F54, 0xE31F24, ".?AVTurnCState@Detail@Chara@Battle@SFTK@XG@@")
+VTABLE(fighterStates, turnWalk, 0xE36FA4, 0xE31F74, ".?AVTurnWState@Detail@Chara@Battle@SFTK@XG@@")
+VTABLE(fighterStates, forward, 0xE36C84, 0xE31C54, ".?AVForwardState@Detail@Chara@Battle@SFTK@XG@@")
+VTABLE(fighterStates, backward, 0xE36CD4, 0xE31CA4, ".?AVBackwardState@Detail@Chara@Battle@SFTK@XG@@")
+VTABLE(fighterStates, dash, 0xE36D24, 0xE31CF4, ".?AVDashState@Detail@Chara@Battle@SFTK@XG@@")
+VTABLE(fighterStates, backdash, 0xE36D74, 0xE31D44, ".?AVBackdashState@Detail@Chara@Battle@SFTK@XG@@")
+VTABLE(fighterStates, guardStand, 0xE36DC4, 0xE31D94, ".?AVGuardSState@Detail@Chara@Battle@SFTK@XG@@")
+VTABLE(fighterStates, guardCrouch, 0xE36E14, 0xE31DE4, ".?AVGuardCState@Detail@Chara@Battle@SFTK@XG@@")
+VTABLE(fighterStates, guard, 0xE37134, 0xE32104, ".?AVGuardState@Detail@Chara@Battle@SFTK@XG@@")
+VTABLE(fighterStates, skill, 0xE36FF4, 0xE31FC4, ".?AVSkillState@Detail@Chara@Battle@SFTK@XG@@")
+VTABLE(fighterStates, hit, 0xE37184, 0xE32154, ".?AVHitState@Detail@Chara@Battle@SFTK@XG@@")
+VTABLE(fighterStates, blow, 0xE371D4, 0xE321A4, ".?AVBlowState@Detail@Chara@Battle@SFTK@XG@@")
+VTABLE(fighterStates, bound, 0xE37224, 0xE321F4, ".?AVBoundState@Detail@Chara@Battle@SFTK@XG@@")
+VTABLE(fighterStates, down, 0xE37274, 0xE32244, ".?AVDownState@Detail@Chara@Battle@SFTK@XG@@")
+VTABLE(fighterStates, riseNeutral, 0xE372C4, 0xE32294, ".?AVRiseNState@Detail@Chara@Battle@SFTK@XG@@")
+VTABLE(fighterStates, riseForward, 0xE37314, 0xE322E4, ".?AVRiseFState@Detail@Chara@Battle@SFTK@XG@@")
+VTABLE(fighterStates, riseBack, 0xE37364, 0xE32334, ".?AVRiseBState@Detail@Chara@Battle@SFTK@XG@@")
+VTABLE(fighterStates, sequence, 0xE373B4, 0xE32384, ".?AVSequenceState@Detail@Chara@Battle@SFTK@XG@@")
+VTABLE(fighterStates, assault, 0xE370E4, 0xE320B4, ".?AVAssaultState@Detail@Chara@Battle@SFTK@XG@@")
+VTABLE(fighterStates, ringIn, 0xE37044, 0xE32014, ".?AVRingInState@Detail@Chara@Battle@SFTK@XG@@")
+VTABLE(fighterStates, ringOut, 0xE37094, 0xE32064, ".?AVRingOutState@Detail@Chara@Battle@SFTK@XG@@")
+
+// The game's Training mode without menus (TrainingMode, docs/design/EMBER_TRAINING.md), read in the decompile corpus on
+// both exes (2026-12-04; Community by the handler list of TrainingMode::ModeEvent vf1, C 0x9B2D70 / S 0x9B7620, entry by
+// entry). requestCreate: thiscall on the ModeEvent, called by the CharaSelect Created handler before its Transit Next:
+// Request kind 8, rules +0x00 = 2, timer -2, side 1's players from device slots 0 and 1, the dummy side's two CPU
+// records, the saved options over the Setting's +0x104 block. Its Transit Next shows the game's chara select, so Ember
+// calls it itself and skips that state; any later is too late: the VS screen reads the mode's character list (+0xD8) as
+// its state is entered, before VersusEvent::Created (the first runs, 2026-12-04: an access violation in the VS screen's
+// character loader, C 0x9B5DA0). modeCtor: the ModeEvent's constructor (stdcall, the mode's memory, returns it; it
+// stores the primary vftable modeEvent and empties the Request and the character list). pauseTask: the Training
+// battle's task that reads the pause menu at BattleEvent +0xA0 through vf14 (= Menu +0x30) each frame: 0 Transit T2GC,
+// 1 CharaSelect, 2 Terminal, else nothing.
+CODE(training, requestCreate, 0x9B6680, 0x9B1DD0, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 81 EC A4 06 00 00 A1")
+CODE(training, modeCtor, 0x9B5D20, 0x9B1470, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 10 56 57 A1 ??")
+VTABLE(training, modeEvent, 0xE24A74, 0xE1FA3C, ".?AVModeEvent@TrainingMode@SFTK@XG@@")
+CODE(training, pauseTask, 0x9B8A60, 0x9B41B0, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 60 A1")
+VTABLE(training, pauseMenu, 0xE25014, 0xE1FFDC, ".?AVMenu@PauseMenu@TrainingMode@SFTK@XG@@")
+
 // The Customize mode and the custom colours (docs/design/EMBER_COSTUMES.md "Addresses"; CustomizeData, CustomizeEditor).
 // Read in Hex-Rays on Steam with names and the decompile corpus, ported to Community by masked signature (2026-12-03).
 // commit: stdcall(editor context), the editor's nine working blocks of one fighter into CharaCustomizeData (Set's only

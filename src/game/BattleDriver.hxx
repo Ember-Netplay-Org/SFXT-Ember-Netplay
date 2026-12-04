@@ -37,6 +37,12 @@ public:
 // Null: the game's own update.
 void SetBattleDriver(BattleDriver* driver);
 
+// Told after each call of the update detour has returned, whoever ran it (the game's own update, or the driver's step):
+// the battle as the frame it presents left it. One watch; it reads the battle and changes nothing (Training's frame
+// meter, src/ember/SfxtFrameMeter). Null: none.
+using UpdateWatch = void (*)(void* system);
+void SetUpdateWatch(UpdateWatch watch);
+
 // The update detour beats the game thread's heartbeat (game/FramePart: UpdateBegun, and FramePart::BattleUpdate while
 // one runs), driver or not, for the hang watchdog (src/sfxt/HangWatch).
 

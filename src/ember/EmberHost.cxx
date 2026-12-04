@@ -4,9 +4,11 @@
 #include "ember/DevRoom.hxx"
 #include "ember/RoomBattle.hxx"
 #include "ember/SfxtCostumes.hxx"
+#include "ember/SfxtFrameMeter.hxx"
 #include "ember/SfxtGame.hxx"
 #include "ember/SfxtOverlay.hxx"
 #include "ember/SfxtShell.hxx"
+#include "ember/SfxtTraining.hxx"
 #include "game/D3D9Hooks.hxx"
 #include "game/FramePart.hxx"
 #include "game/MainMenuItems.hxx"
@@ -190,6 +192,7 @@ void Frame(IDirect3DDevice9* device)
 	if (s_state == HostState::Running) {
 		const sfxt::game::InPart ticking(sfxt::game::FramePart::EmberTick);
 		ember::Tick(s_tick);
+		TrainingFrame();
 		TickDevRoom();
 	}
 	{
@@ -260,6 +263,7 @@ bool InstallEmber(const SidecarLayer& layer, bool hookD3D9, bool presentHook)
 	s_exitProcess = reinterpret_cast<ExitProcessFn>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "ExitProcess"));
 	if (!s_exitProcess || DetourAttach(reinterpret_cast<PVOID*>(&s_exitProcess), reinterpret_cast<PVOID>(&ExitProcessDetour)) != NO_ERROR)
 		sfxt::Log("ember: ExitProcess could not be hooked: the game's Quit does not leave the room");
+	InstallFrameMeter(); // over the game's Training battles (SfxtFrameMeter)
 	overlay::OverlayUi ui = ShellUi();
 	ui.developer = layer.developer;
 	ui.closing = &Exit;

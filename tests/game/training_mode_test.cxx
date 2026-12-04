@@ -1,0 +1,187 @@
+// Training without the game (src/game/TrainingMode.hxx, MenuFlow's Training entry): the entry's calls and screens, the
+// launch's checks and device slots, and the follow machine over the battle's pause task (which battle runs, whether it
+// steps, Ember's leave, the pause menu's Character Select turned into the leave, the player's own choices left alone).
+
+#include "game/MenuFlow.hxx"
+#include "game/TrainingMode.hxx"
+
+#include <cstdio>
+
+#include "test_support.hxx"
+
+using namespace sfxt::game;
+
+namespace {
+
+using Follow = TrainingFollow;
+
+MenuFlowMachine AtMainMenu() {
+	MenuFlowMachine m;
+	m.MainMenuBuilt();
+	CHECK(m.MainMenuTakesInput());
+	return m;
+}
+
+LaunchFighter Fighter(const char* code) {
+	LaunchFighter f;
+	for (int i = 0; i < 3; ++i) f.code[static_cast<std::size_t>(i)] = code[i];
+	return f;
+}
+
+TrainingLaunch Launch() {
+	TrainingLaunch launch;
+	launch.teams = {LaunchTeam{Fighter("RYU"), Fighter("KEN")}, LaunchTeam{Fighter("KAZ"), Fighter("JIN")}};
+	launch.stage = {'U', 'W', 'Z', 0};
+	return launch;
+}
+
+void TrainingIsEnteredByTheMainMenuAndIsNoEmberBattle() {
+	MenuFlowMachine m = AtMainMenu();
+	CHECK(!m.RequestEnter(MenuEntry::Training, true));
+	CHECK(m.Now() == Screen::EnteringTraining);
+	CHECK(m.RequestEnter(MenuEntry::Versus, true) == EnterRefusal::AlreadyEntering);
+	const EnterCalls* calls = m.PadFrame();
+	CHECK(calls == &MenuFlowMachine::kTrainingCalls);
+	CHECK((*calls)[0].kind == 8 && (*calls)[1].kind == 3 && (*calls)[1].value == 14 && (*calls)[1].transit == 4);
+	m.MainMenuGone();
+	CHECK(m.Now() == Screen::Training);
+	// Not an Ember battle: Start is the game's, nothing leaves by itself, a leave request is not MenuFlow's.
+	CHECK(!m.EmberBattle());
+	CHECK(m.RequestLeave(LeaveReason::Developer) == LeaveAnswer::NoBattle);
+	for (int frame = 0; frame < 2 * MenuFlowMachine::kEnterTimeoutFrames; ++frame) CHECK(!m.PadFrame());
+	CHECK(!m.TakeEnterFailed());
+	// The pause menu's Main Menu: a main menu is built and takes input.
+	m.MainMenuBuilt();
+	CHECK(m.MainMenuTakesInput());
+	CHECK(m.Now() == Screen::MainMenu);
+}
+
+void ATrainingEntryTheMainMenuNeverLeavesFails() {
+	MenuFlowMachine m = AtMainMenu();
+	CHECK(!m.RequestEnter(MenuEntry::Training, true));
+	for (int frame = 0; frame < MenuFlowMachine::kEnterTimeoutFrames + 2; ++frame) m.PadFrame();
+	CHECK(m.Now() == Screen::MainMenu);
+	CHECK(m.TakeEnterFailed());
+}
+
+void TheLaunchIsCheckedAndOnePlayerHoldsSideOne() {
+	CHECK(!CheckTrainingLaunch(Launch()));
+	TrainingLaunch bad = Launch();
+	bad.teams[1].partner.costume = -1;
+	CHECK(CheckTrainingLaunch(bad) == TrainingRefusal::BadFighter);
+	bad = Launch();
+	bad.stage = {'U', 'W', 0, 0};
+	CHECK(CheckTrainingLaunch(bad) == TrainingRefusal::BadStage);
+	bad = Launch();
+	bad.floor = -1;
+	CHECK(CheckTrainingLaunch(bad) == TrainingRefusal::BadStage);
+	// Side 1's two slots one device: one player record who tags; side 2's none: the game's two CPU records.
+	const fill::DeviceSlots slots = TrainingDeviceSlots(2);
+	CHECK(slots[0] == 2 && slots[1] == 2 && slots[2] == -1 && slots[3] == -1);
+}
+
+void EachBattleIsAGenerationAndPausedBattlesDoNotStep() {
+	Follow f;
+	CHECK(!f.Now(0).running);
+	int a = 0, b = 0;
+	CHECK(f.PauseTask(&a, 10, 100, Follow::kNone).decided == Follow::kNone);
+	Follow::View v = f.Now(10);
+	CHECK(v.running && v.generation == 1 && !v.stepped && !v.leaving);
+	f.PauseTask(&a, 11, 101, Follow::kNone);
+	CHECK(f.Now(11).stepped);
+	f.PauseTask(&a, 12, 101, Follow::kNone); // the game's pause menu: the task ticks, the battle does not update
+	CHECK(f.Now(12).running && !f.Now(12).stepped);
+	CHECK(f.Now(12 + Follow::kStaleFrameEnds).running);
+	CHECK(!f.Now(13 + Follow::kStaleFrameEnds).running); // no tick for too long: gone
+	// Another battle event is another generation; so is the same address after a gap.
+	f.PauseTask(&b, 30, 200, Follow::kNone);
+	CHECK(f.Now(30).generation == 2);
+	f.PauseTask(&b, 40, 210, Follow::kNone);
+	CHECK(f.Now(40).generation == 3);
+}
+
+void EmbersLeaveIsWrittenAtTheNextTickOnce() {
+	Follow f;
+	int a = 0;
+	CHECK(!f.RequestLeave(0)); // no battle
+	f.PauseTask(&a, 1, 1, Follow::kNone);
+	CHECK(f.RequestLeave(1));
+	CHECK(!f.RequestLeave(1)); // asked already
+	const Follow::Tick tick = f.PauseTask(&a, 2, 2, Follow::kNone);
+	CHECK(tick.decided == Follow::kMainMenu && !tick.selectAgain);
+	CHECK(!f.Now(2).running && f.Now(2).leaving);
+	// The game acts on it; the task may tick again on the way out: nothing more is written.
+	CHECK(f.PauseTask(&a, 3, 3, Follow::kMainMenu).decided == Follow::kMainMenu);
+	CHECK(!f.RequestLeave(3));
+}
+
+void CharacterSelectBecomesTheLeaveWithASelectRequest() {
+	Follow f;
+	int a = 0;
+	f.PauseTask(&a, 1, 1, Follow::kNone);
+	const Follow::Tick tick = f.PauseTask(&a, 2, 1, Follow::kCharaSelect);
+	CHECK(tick.decided == Follow::kMainMenu && tick.selectAgain);
+	CHECK(f.Now(2).leaving);
+}
+
+void ThePlayersOwnChoicesAreTheGames() {
+	for (const int choice : {Follow::kMainMenu, Follow::kCustomize}) {
+		Follow f;
+		int a = 0;
+		f.PauseTask(&a, 1, 1, Follow::kNone);
+		const Follow::Tick tick = f.PauseTask(&a, 2, 1, choice);
+		CHECK(tick.decided == choice && !tick.selectAgain);
+		CHECK(!f.Now(2).running && f.Now(2).leaving);
+		CHECK(!f.RequestLeave(2));
+	}
+}
+
+void AnArmedLaunchWaitsForTheMainMenuThenEntersOnce() {
+	TrainingArm arm;
+	CHECK(arm.Frame(0, true) == TrainingArm::Step::Idle);
+	arm.Arm(100);
+	CHECK(arm.Armed());
+	// The costume pass holds the Customize mode: the main menu is not in front yet.
+	CHECK(arm.Frame(101, false) == TrainingArm::Step::Waiting);
+	CHECK(arm.Frame(150, true) == TrainingArm::Step::Enter);
+	arm.Entered(true);
+	CHECK(arm.Frame(151, false) == TrainingArm::Step::Waiting); // entering: the main menu is on its way out
+	arm.Taken();
+	CHECK(!arm.Armed());
+	CHECK(arm.Frame(152, true) == TrainingArm::Step::Idle);
+}
+
+void AnArmedLaunchIsGivenUp() {
+	TrainingArm late;
+	late.Arm(0);
+	CHECK(late.Frame(TrainingArm::kArmFrameEnds, false) == TrainingArm::Step::Waiting);
+	CHECK(late.Frame(TrainingArm::kArmFrameEnds + 1, false) == TrainingArm::Step::GaveUp);
+	CHECK(!late.Armed());
+	TrainingArm refused;
+	refused.Arm(0);
+	CHECK(refused.Frame(1, true) == TrainingArm::Step::Enter);
+	refused.Entered(false);
+	CHECK(!refused.Armed());
+	TrainingArm stayed; // MenuFlow gave the entry up: the main menu is in front again
+	stayed.Arm(0);
+	stayed.Frame(1, true);
+	stayed.Entered(true);
+	CHECK(stayed.Frame(700, true) == TrainingArm::Step::GaveUp);
+	CHECK(!stayed.Armed());
+}
+
+} // namespace
+
+int main() {
+	TrainingIsEnteredByTheMainMenuAndIsNoEmberBattle();
+	ATrainingEntryTheMainMenuNeverLeavesFails();
+	TheLaunchIsCheckedAndOnePlayerHoldsSideOne();
+	EachBattleIsAGenerationAndPausedBattlesDoNotStep();
+	EmbersLeaveIsWrittenAtTheNextTickOnce();
+	CharacterSelectBecomesTheLeaveWithASelectRequest();
+	ThePlayersOwnChoicesAreTheGames();
+	AnArmedLaunchWaitsForTheMainMenuThenEntersOnce();
+	AnArmedLaunchIsGivenUp();
+	std::puts("training_mode_test: ok");
+	return 0;
+}

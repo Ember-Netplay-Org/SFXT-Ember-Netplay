@@ -15,7 +15,7 @@
 
 #include "BattleAddresses.hxx"
 #include "HookSet.hxx"
-#include "PaletteIds.hxx"
+#include "RequestFill.hxx"
 
 #include <array>
 #include <cstddef>
@@ -27,25 +27,11 @@
 
 namespace sfxt::game {
 
-// A fighter as the game names it: its three letters (const.lua `charas`), its costume and colour counted from 0 as
-// Ember's pick counts them (the game counts both from 1: EMBER_PICKS.md). `colour` is the game's colour file
-// (<CODE>_<costume>_<colour>.obj.emm) from 0: the material the fighter is drawn with. `palette` is the request's
-// customisation block (chara info +0x28): one palette id per colour cluster of the costume (skin, hair, cloth, ...), as
-// the game's own select copies a save slot's ten ids into it (PaletteIds.hxx).
-struct LaunchFighter {
-	std::array<char, 4> code{}; // "RYU" and its end
-	int costume = 0;
-	int colour = 0;
-	Palette palette{};
-};
-struct LaunchTeam {
-	LaunchFighter point, partner;
-};
 // The battle's music: the stage's own (the stage BGM table, no random). The only rule SFxT Ember has.
 enum class BgmRule { StageTheme };
 
 struct BattleLaunch {
-	std::array<LaunchTeam, 2> teams; // [0] side 1 (P1), [1] side 2 (P2)
+	LaunchTeams teams;               // [0] side 1 (P1), [1] side 2 (P2)
 	std::array<char, 4> stage{};     // const.lua `fields`: "UWZ"
 	int floor = 0;                   // counted from 0
 	int rounds = 3;                  // 1, 3, 5 or 7: the Versus menu's round count
@@ -73,7 +59,7 @@ constexpr const char* kVersusSettingFormat = "versus-setting/2";
 // What create-request reads from this machine, as a launch hands it over (EMBER_VERSUS_RE Q1, C 0x9A4A80): the device of
 // each of the four slots (side 1's two, side 2's two; two different devices on one side make two players there), and
 // the Versus team mode option's index (+0x40 of the options: index 1 is two players on each side).
-constexpr std::array<int, 4> kLaunchDeviceSlots = {0, 0, 1, 1};
+constexpr fill::DeviceSlots kLaunchDeviceSlots = {0, 0, 1, 1};
 constexpr int kLaunchTeamModeIndex = 0;
 constexpr int kLaunchPlayers = 2;
 
@@ -112,8 +98,9 @@ int PlayerRecords(const std::uint8_t* data);
 std::vector<std::string> DescribeSetting(const std::uint8_t* data);
 
 // The hooks into `hooks` for the exe at `image`, and the select-screen skip into MenuFlow's flow redirects (call before
-// MenuFlow's hooks are committed). Every function a launch calls is checked against its prologue here: a mismatch
-// leaves launches refused (NotInstalled). Launches can be armed once `hooks` has committed. Once per process.
+// MenuFlow's hooks are committed, after fill::Install). Every function a launch calls is checked against its prologue
+// here: a mismatch leaves launches refused (NotInstalled). Launches can be armed once `hooks` has committed. Once per
+// process.
 void InstallVersusLaunch(HookSet& hooks, const BattleAddresses& addresses, const void* image = MainImage());
 // Launches can be armed (every called function in place, the hooks committed).
 bool VersusLaunchAvailable();

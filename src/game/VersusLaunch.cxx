@@ -40,15 +40,11 @@
 // (+0xB4) are written by the game's own functions from the launch (Fill), as FRaccie's FillRequest did.
 #include "VersusLaunch.hxx"
 
-
-#include <windows.h>
-
 #include <cstdio>
 #include <cstring>
 
 #include "CodePatch.hxx"
 #include "GameLog.hxx"
-#include "GameString.hxx"
 #include "MenuFlow.hxx"
 
 namespace sfxt::game {
@@ -66,13 +62,6 @@ const char* Describe(LaunchRefusal refusal) {
 }
 
 namespace {
-
-bool ThreeLetters(const std::array<char, 4>& code) {
-	return code[0] && code[1] && code[2] && !code[3];
-}
-bool ValidFighter(const LaunchFighter& f) {
-	return ThreeLetters(f.code) && f.costume >= 0 && f.colour >= 0 && ValidPalette(f.palette);
-}
 
 template <class T> T& At(std::uint8_t* p, std::size_t offset) {
 	return *reinterpret_cast<T*>(p + offset);
@@ -169,153 +158,41 @@ std::vector<std::string> DescribeSetting(const std::uint8_t* data) {
 
 namespace {
 
-// VersusMode::ModeEvent: its Request (shared_ptr), the VS screen's character list.
-constexpr std::size_t kModeRequest = 0xD0, kModeCharaList = 0xD8;
-// Chara info (0xB0, as the Request's chara group takes it): costume, colour, +0x0C, the partner flag; the costume
-// customisation block the VS screen's list takes (+0x28).
-constexpr std::size_t kCharaInfo = 0x100, kCharaCustom = 0x28;
 // The save manager's game options (+0x08) and their Versus team mode index (+0x40).
 constexpr std::size_t kSaveOptions = 0x08, kOptionTeamMode = 0x40;
-// The Request's data groups, written between a begin and a commit: 0 rules, 4 characters, 5 stage, 6 BGM, 7 screen.
-enum Group : int { kRules = 0, kCharas = 4, kStageGroup = 5, kBgmGroup = 6, kScreen = 7 };
-
-GameString CodeOf(const std::array<char, 4>& code) {
-	return GameString(std::string_view(code.data()));
-}
-
-// What create-request's device-per-slot getter returns: a std::vector<int>'s first and last.
-struct DeviceList {
-	const int* first;
-	const int* last;
-	const int* end;
-};
-const DeviceList kForcedDevices = {kLaunchDeviceSlots.data(), kLaunchDeviceSlots.data() + kLaunchDeviceSlots.size(),
-	kLaunchDeviceSlots.data() + kLaunchDeviceSlots.size()};
 
 struct Launcher {
-	// The functions a launch calls (VAs resolved in the image) and the two detoured ones' trampolines.
-	std::uintptr_t requestCreate = 0, charaInit = 0, charaCode = 0, setChara = 0, begin = 0, commit = 0, stageLookup = 0,
-		stageBgm = 0, malloc = 0, charaListInit = 0, sharedReset = 0, charaListAdd = 0, slotNode = 0, slotInsert = 0,
-		saveDataManager = 0;
+	// The functions only a Versus launch calls (VAs resolved in the image) and the two detoured ones' trampolines.
+	std::uintptr_t requestCreate = 0, saveDataManager = 0;
 	const std::uint8_t* settingDefaults = nullptr;
 	void* created = nullptr;
 	void* started = nullptr;
-	void* deviceSlots = nullptr;
 	bool installed = false;          // every function a launch calls is in place
 	const HookSet* hooks = nullptr;  // committed: launches can be armed
 	std::optional<BattleLaunch> armed;
 	std::optional<BattleLaunch> battle; // the launch the running (or last) launched battle was built from
 	bool filled = false;                // the armed launch's Request is built (VersusEvent::Created)
-	bool forcingMachine = false;        // create-request runs: the device list answers kForcedDevices
 	bool startedPending = false;        // TakeLaunchedBattle
 };
 Launcher s_launcher;
 
-// ---- the game's functions, as they are called ----
-
 using RequestCreateFn = void(__stdcall*)(void* mode);
-using CharaInitFn = void(__thiscall*)(std::uint8_t* info);
-using CodeFn = void(__stdcall*)(void* out, GameString code);
-using StageLookupFn = void*(__stdcall*)(void* out, const GameString* code);
-using MallocFn = void*(__cdecl*)(std::size_t size);
-using ListInitFn = void(__stdcall*)(std::uint8_t* list);
 using SaveManagerFn = std::uint8_t*(__cdecl*)();
 using EventFn = void(__thiscall*)(void* mode, void* message);
-using DeviceSlotsFn = const DeviceList*(__cdecl*)();
 
-void SetChara(int slot, void* request, std::uint8_t* info) {
-	std::uintptr_t fn = s_launcher.setChara;
-	__asm {
-		push info
-		push request
-		mov eax, slot
-		call dword ptr [fn]
-	}
-}
-
-void Begin(int group, void* request) {
-	std::uintptr_t fn = s_launcher.begin;
-	__asm {
-		push request
-		mov eax, group
-		call dword ptr [fn]
-	}
-}
-
-void Commit(int group, void* request) {
-	std::uintptr_t fn = s_launcher.commit;
-	__asm {
-		push request
-		mov ecx, group
-		call dword ptr [fn]
-	}
-}
-
-const std::array<char, 4>& FighterCode(const BattleLaunch& launch, int slot) {
-	const LaunchTeam& team = launch.teams[static_cast<std::size_t>(slot / 2)];
-	return (slot & 1 ? team.partner : team.point).code;
-}
-
-// The VS screen shows the characters a select screen preloaded (ModeEvent +0xD8); a replay builds that list without a
-// select, and so does a launch.
-void SetVersusCharas(std::uint8_t* mode, std::uint8_t (*info)[kCharaInfo], const BattleLaunch& launch) {
-	auto* list = static_cast<std::uint8_t*>(reinterpret_cast<MallocFn>(s_launcher.malloc)(0x40));
-	const auto pad = static_cast<std::uint8_t>(16 - (reinterpret_cast<std::uintptr_t>(list) & 15)); // the game's aligned new
-	list += pad;
-	list[-1] = pad;
-	reinterpret_cast<ListInitFn>(s_launcher.charaListInit)(list);
-	void* shared = mode + kModeCharaList;
-	std::uintptr_t resetFn = s_launcher.sharedReset, addFn = s_launcher.charaListAdd, nodeFn = s_launcher.slotNode,
-		insertFn = s_launcher.slotInsert;
-	__asm {
-		push shared
-		mov eax, list
-		call dword ptr [resetFn]
-	}
-	for (int slot = 0; slot < 4; ++slot) {
-		GameString code = CodeOf(FighterCode(launch, slot));
-		auto* field = reinterpret_cast<int*>(info[slot]);
-		int costume = field[1], colour = field[2];
-		std::uint8_t* custom = info[slot] + kCharaCustom;
-		DWORD value[2] = {static_cast<DWORD>(slot), static_cast<DWORD>(slot)}, inserted[2];
-		__asm {
-			push colour
-			push costume
-			lea eax, code
-			push eax
-			push slot
-			push list
-			mov ecx, custom
-			call dword ptr [addFn]
-			mov esi, list
-			add esi, 0x20
-			lea edi, value
-			call dword ptr [nodeFn]
-			push eax
-			push esi
-			lea esi, inserted
-			call dword ptr [insertFn]
-		}
-	}
-}
-
-// create-request with this machine's inputs replaced: the device list (the detour, while forcingMachine) and the team
-// mode option (written and put back around the call; the save is not marked changed).
+// create-request with this machine's inputs replaced: the device list (fill::ForcedDevices) and the team mode option
+// (written and put back around the call; the save is not marked changed).
 void CreateRequest(void* mode) {
 	std::uint8_t* manager = reinterpret_cast<SaveManagerFn>(s_launcher.saveDataManager)();
 	std::uint8_t* options = manager ? *reinterpret_cast<std::uint8_t**>(manager + kSaveOptions) : nullptr;
 	const int teamMode = options ? At<int>(options, kOptionTeamMode) : 0;
 	if (options) At<int>(options, kOptionTeamMode) = kLaunchTeamModeIndex;
 	else GameLog("match: no game options to read the team mode from");
-	s_launcher.forcingMachine = true;
-	reinterpret_cast<RequestCreateFn>(s_launcher.requestCreate)(mode);
-	s_launcher.forcingMachine = false;
+	{
+		const fill::ForcedDevices devices(kLaunchDeviceSlots);
+		reinterpret_cast<RequestCreateFn>(s_launcher.requestCreate)(mode);
+	}
 	if (options) At<int>(options, kOptionTeamMode) = teamMode;
-}
-
-std::uint8_t* SettingOf(void* mode) {
-	void* request = *reinterpret_cast<void**>(static_cast<std::uint8_t*>(mode) + kModeRequest);
-	return request ? *reinterpret_cast<std::uint8_t**>(static_cast<std::uint8_t*>(request) + 4) : nullptr;
 }
 
 std::span<const std::uint8_t, setting::kScreenDefaultsSize> Defaults() {
@@ -326,40 +203,16 @@ std::span<const std::uint8_t, setting::kScreenDefaultsSize> Defaults() {
 // the stage and its BGM, then every machine-local field forced.
 void Fill(std::uint8_t* mode, const BattleLaunch& launch) {
 	CreateRequest(mode);
-	void* request = *reinterpret_cast<void**>(mode + kModeRequest);
-	std::uint8_t* data = SettingOf(mode);
-	std::uint8_t info[4][kCharaInfo] = {}; // the ctor leaves +0x5A.. and +0x68..: stack bytes differ per machine
-	for (int slot = 0; slot < 4; ++slot) {
-		const LaunchTeam& team = launch.teams[static_cast<std::size_t>(slot / 2)];
-		const LaunchFighter& fighter = slot & 1 ? team.partner : team.point;
-		reinterpret_cast<CharaInitFn>(s_launcher.charaInit)(info[slot]);
-		auto* field = reinterpret_cast<int*>(info[slot]);
-		field[1] = fighter.costume + 1; // the game counts costumes and colours from 1
-		field[2] = fighter.colour + 1;
-		for (std::size_t cluster = 0; cluster < kPaletteClusters; ++cluster) field[kCharaCustom / sizeof(int) + cluster] = fighter.palette[cluster];
-		field[3] = 1;
-		reinterpret_cast<CodeFn>(s_launcher.charaCode)(info[slot], CodeOf(fighter.code));
-		field[7] = slot & 1; // the partner
-		SetChara(slot, request, info[slot]);
-	}
-	Commit(kCharas, request);
-	const GameString stageCode = CodeOf(launch.stage);
-	DWORD stage[4] = {};
-	reinterpret_cast<StageLookupFn>(s_launcher.stageLookup)(stage, &stageCode);
-	stage[1] = static_cast<DWORD>(launch.floor);
-	Begin(kStageGroup, request);
-	std::memcpy(data + setting::kStage, stage, sizeof stage);
-	Commit(kStageGroup, request);
-	DWORD bgm = 0;
-	reinterpret_cast<CodeFn>(s_launcher.stageBgm)(&bgm, stageCode);
-	Begin(kBgmGroup, request);
-	At<DWORD>(data, setting::kBgm) = bgm;
-	Commit(kBgmGroup, request);
-	Begin(kRules, request);
+	void* request = fill::RequestOf(mode);
+	std::uint8_t* data = fill::SettingOf(mode);
+	fill::CharaInfos info{}; // the ctor leaves +0x5A.. and +0x68..: stack bytes differ per machine
+	fill::WriteFighters(request, launch.teams, info);
+	fill::WriteStage(request, data, launch.stage, launch.floor);
+	fill::Begin(fill::kRules, request);
 	ForceSetting(data, launch, Defaults());
-	Commit(kRules, request);
-	Commit(kScreen, request); // create-request leaves the screen group open
-	SetVersusCharas(mode, info, launch);
+	fill::Commit(fill::kRules, request);
+	fill::Commit(fill::kScreen, request); // create-request leaves the screen group open
+	fill::WriteVersusCharas(mode, info, launch.teams);
 	GameLog("match: request filled from the launch (%s/%s vs %s/%s on %s floor %d, %d round(s) of %d s, seed %08x, %d player records)",
 		launch.teams[0].point.code.data(), launch.teams[0].partner.code.data(), launch.teams[1].point.code.data(),
 		launch.teams[1].partner.code.data(), launch.stage.data(), launch.floor, launch.rounds, launch.roundSeconds, launch.seed,
@@ -378,7 +231,7 @@ void __fastcall CreatedDetour(void* mode, void*, void* message) {
 
 void __fastcall StartedDetour(void* mode, void*, void* message) {
 	if (s_launcher.armed && s_launcher.filled) {
-		std::uint8_t* data = SettingOf(mode);
+		std::uint8_t* data = fill::SettingOf(mode);
 		ForceSetting(data, *s_launcher.armed, Defaults());
 		for (const std::string& line : DescribeSetting(data)) GameLog("setting: %s", line.c_str());
 		const int players = PlayerRecords(data);
@@ -395,12 +248,6 @@ void __fastcall StartedDetour(void* mode, void*, void* message) {
 	}
 	reinterpret_cast<EventFn>(s_launcher.started)(mode, message);
 }
-
-const DeviceList* __cdecl DeviceSlotsDetour() {
-	if (s_launcher.forcingMachine) return &kForcedDevices;
-	return reinterpret_cast<DeviceSlotsFn>(s_launcher.deviceSlots)();
-}
-
 // VersusMode's first step goes to the stage select's Next row: the VS screen.
 std::optional<FlowRowName> SkipSelectScreens(const FlowRowName& asked) {
 	if (!s_launcher.armed || asked.state != "VersusMode" || asked.message != "Init") return std::nullopt;
@@ -413,38 +260,22 @@ std::optional<FlowRowName> SkipSelectScreens(const FlowRowName& asked) {
 void InstallVersusLaunch(HookSet& hooks, const BattleAddresses& addresses, const void* image) {
 	const auto& v = addresses.versus;
 	// The called functions must be what the table says; the detoured ones HookSet checks itself.
-	const Code* called[] = {&v.requestCreate, &v.charaInit, &v.charaCode, &v.setChara, &v.begin, &v.commit, &v.stageLookup,
-		&v.stageBgm, &v.malloc, &v.charaListInit, &v.sharedReset, &v.charaListAdd, &v.slotNode, &v.slotInsert, &v.saveDataManager};
-	for (const Code* code : called) {
+	for (const Code* code : {&v.requestCreate, &v.saveDataManager}) {
 		if (!code->Present() || !PatternMatchesAt(code->prologue, Resolve(code->va, image))) {
 			GameLog("match: a function Versus launches call is not in place (%08zx): no launches", static_cast<std::size_t>(code->va));
 			return;
 		}
 	}
+	if (!fill::Install(hooks, addresses, image)) return;
 	auto at = [image](const Code& code) { return reinterpret_cast<std::uintptr_t>(Resolve(code.va, image)); };
 	s_launcher.requestCreate = at(v.requestCreate);
-	s_launcher.charaInit = at(v.charaInit);
-	s_launcher.charaCode = at(v.charaCode);
-	s_launcher.setChara = at(v.setChara);
-	s_launcher.begin = at(v.begin);
-	s_launcher.commit = at(v.commit);
-	s_launcher.stageLookup = at(v.stageLookup);
-	s_launcher.stageBgm = at(v.stageBgm);
-	s_launcher.malloc = at(v.malloc);
-	s_launcher.charaListInit = at(v.charaListInit);
-	s_launcher.sharedReset = at(v.sharedReset);
-	s_launcher.charaListAdd = at(v.charaListAdd);
-	s_launcher.slotNode = at(v.slotNode);
-	s_launcher.slotInsert = at(v.slotInsert);
 	s_launcher.saveDataManager = at(v.saveDataManager);
 	s_launcher.settingDefaults = Resolve(v.settingDefaults.va, image);
 	s_launcher.created = Resolve(v.created.va, image);
 	s_launcher.started = Resolve(v.started.va, image);
-	s_launcher.deviceSlots = Resolve(v.deviceSlots.va, image);
 	s_launcher.hooks = &hooks;
 	hooks.Attach(&s_launcher.created, reinterpret_cast<void*>(&CreatedDetour), "versus.created", v.created.prologue);
 	hooks.Attach(&s_launcher.started, reinterpret_cast<void*>(&StartedDetour), "versus.started", v.started.prologue);
-	hooks.Attach(&s_launcher.deviceSlots, reinterpret_cast<void*>(&DeviceSlotsDetour), "versus.deviceSlots", v.deviceSlots.prologue);
 	s_launcher.installed = AddFlowRedirect(&SkipSelectScreens);
 }
 

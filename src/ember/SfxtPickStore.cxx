@@ -88,10 +88,46 @@ void Save(const StoredPicks& stored)
 	std::filesystem::rename(temporary, path, error);
 }
 
-StoredPicks& Stored()
+// What is stored, and the dummy's pick as the picker reads it (its team, or the player's, on the player's stage).
+struct Store {
+	StoredPicks stored;
+	PlayerPick dummy;
+};
+
+void FollowDummy(Store& store)
 {
-	static StoredPicks stored = Load();
-	return stored;
+	store.dummy = {store.stored.dummy.value_or(store.stored.pick.team), store.stored.pick.stage, false};
+}
+
+Store& TheStore()
+{
+	static Store store = [] {
+		Store loaded{Load(), {}};
+		FollowDummy(loaded);
+		return loaded;
+	}();
+	return store;
+}
+
+bool Same(const StoredPicks& a, const StoredPicks& b)
+{
+	return a.pick == b.pick && a.looks == b.looks && a.dummy == b.dummy && a.dummyLooks == b.dummyLooks;
+}
+
+json LooksJson(const Looks& looks)
+{
+	json value = json::object();
+	for (const auto& [id, look] : looks) value[roster::FighterAt(id)->code] = LookJson(look);
+	return value;
+}
+
+Looks LooksFrom(const json& value)
+{
+	Looks looks;
+	for (const auto& [code, look] : value.items()) {
+		if (const auto fitted = FittedLook(FighterFrom(look, roster::FighterIdOf(code.c_str())))) looks[fitted->id] = *fitted;
+	}
+	return looks;
 }
 
 } // namespace
@@ -101,25 +137,33 @@ bool operator==(const PlayerPick& a, const PlayerPick& b)
 	return a.team == b.team && a.stage == b.stage && a.random == b.random;
 }
 
-const PlayerPick& CurrentPick()
+const PlayerPick& CurrentPick(Whose whose)
 {
-	return Stored().pick;
+	Store& store = TheStore();
+	return whose == Whose::Player ? store.stored.pick : store.dummy;
 }
 
-const PlayerPick& SetPick(const PlayerPick& pick)
+const PlayerPick& SetPick(const PlayerPick& pick, Whose whose)
 {
-	StoredPicks& stored = Stored();
-	StoredPicks next{Fitted(pick), stored.looks};
-	for (const picks::SfxtFighter& member : {next.pick.team.point, next.pick.team.partner}) next.looks[member.id] = member;
-	if (next.pick == stored.pick && next.looks == stored.looks) return stored.pick;
-	stored = std::move(next);
-	Save(stored);
-	return stored.pick;
+	Store& store = TheStore();
+	StoredPicks next = store.stored;
+	const PlayerPick fitted = Fitted(pick);
+	if (whose == Whose::Player) next.pick = fitted;
+	else next.dummy = fitted.team;
+	Looks& looks = whose == Whose::Player ? next.looks : next.dummyLooks;
+	for (const picks::SfxtFighter& member : {fitted.team.point, fitted.team.partner}) looks[member.id] = member;
+	if (!Same(next, store.stored)) {
+		store.stored = std::move(next);
+		FollowDummy(store);
+		Save(store.stored);
+	}
+	return CurrentPick(whose);
 }
 
-const Looks& RememberedLooks()
+const Looks& RememberedLooks(Whose whose)
 {
-	return Stored().looks;
+	const StoredPicks& stored = TheStore().stored;
+	return whose == Whose::Player ? stored.looks : stored.dummyLooks;
 }
 
 picks::SfxtFighter LookIn(const Looks& looks, int fighter)
@@ -136,9 +180,10 @@ std::string PickJson(const StoredPicks& stored)
 	if (pick.stage == catalog::kRandomStage) value["stage"] = kRandomStageWord;
 	else if (const std::optional<roster::StageFloor> stage = roster::VersusStageOf(pick.stage))
 		value["stage"] = {{"code", roster::StageAt(stage->stage)->code}, {"floor", stage->floor}};
-	json looks = json::object();
-	for (const auto& [id, look] : stored.looks) looks[roster::FighterAt(id)->code] = LookJson(look);
-	value["looks"] = std::move(looks);
+	value["looks"] = LooksJson(stored.looks);
+	if (stored.dummy)
+		value["dummy"] = {{"point", FighterJson(stored.dummy->point)}, {"partner", FighterJson(stored.dummy->partner)},
+			{"looks", LooksJson(stored.dummyLooks)}};
 	return value.dump(1, '\t');
 }
 
@@ -149,21 +194,22 @@ StoredPicks PickFromJson(const std::string& text)
 	StoredPicks stored;
 	PlayerPick& pick = stored.pick;
 	try {
-		const auto member = [&value](const char* key) {
-			const json fighter = value.value(key, json::object());
+		const auto member = [](const json& team, const char* key) {
+			const json fighter = team.value(key, json::object());
 			return FighterFrom(fighter, roster::FighterIdOf(fighter.value("fighter", std::string()).c_str()));
 		};
-		pick.team.point = member("point");
-		pick.team.partner = member("partner");
+		pick.team.point = member(value, "point");
+		pick.team.partner = member(value, "partner");
 		pick.team.gems = value.value("gems", picks::kGemsOff);
 		pick.random = value.value("random", false);
 		const json stage = value.value("stage", json::object());
 		pick.stage = stage == kRandomStageWord ? catalog::kRandomStage :
 			stage.is_object() ? roster::StageChoice(roster::StageIdOf(stage.value("code", std::string()).c_str()), stage.value("floor", 0)) :
 			-1;
-		const json looks = value.value("looks", json::object());
-		for (const auto& [code, look] : looks.items()) {
-			if (const auto fitted = FittedLook(FighterFrom(look, roster::FighterIdOf(code.c_str())))) stored.looks[fitted->id] = *fitted;
+		stored.looks = LooksFrom(value.value("looks", json::object()));
+		if (const json dummy = value.value("dummy", json::object()); !dummy.empty()) {
+			stored.dummy = picks::Fitted({member(dummy, "point"), member(dummy, "partner"), picks::kGemsOff});
+			stored.dummyLooks = LooksFrom(dummy.value("looks", json::object()));
 		}
 	} catch (const json::exception&) {
 		return {Fitted({}), {}};

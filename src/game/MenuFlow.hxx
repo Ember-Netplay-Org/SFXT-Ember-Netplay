@@ -1,16 +1,16 @@
 #pragma once
 
 // Where the game's menus are, and the ways Ember moves them without a pad (docs/design/EMBER_VERSUS_RE.md Q3-Q6,
-// docs/design/EMBER_MATCH_FLOW.md, docs/design/EMBER_COSTUMES.md): into Versus or the Customize mode (a fighter's colour
-// editor) from the main menu, and out of a Versus battle to the main menu. One owner of every hook on the game's menu
-// flow:
+// docs/design/EMBER_MATCH_FLOW.md, docs/design/EMBER_COSTUMES.md, docs/design/EMBER_TRAINING.md): into Versus, Training
+// or the Customize mode (a fighter's colour editor) from the main menu, and out of a Versus battle to the main menu. One
+// owner of every hook on the game's menu flow:
 //   - the main menu's SceneMgr (its constructor and deleting destructor) and the step after which the main menu takes
 //     input (its notices are done): whether the main menu is in front;
 //   - the mode flow's row lookup (every Launch and Transit the game takes): logged as "flow: <state> <kind> <message>",
 //     and the redirects other modules ask for (fast boot's intro skip, VersusLaunch's select-screen skip);
 //   - SceneMgr::OnMenu, which the Versus and Customize windows' confirms call: Ember calls it the same way to enter them;
 //   - the menu pads' update: one in-process press of a menu button a module asks for (PressMenuButton), after Ember's
-//     hold, on the pad the game's menus read;
+//     hold, on the pad the game's menus read; and the device the menus read (MenuDevice);
 //   - the Versus battle's per-frame UPDATE task, which reads the pause menu's decided choice (+0x44) first: Ember writes
 //     2 there (Main Menu, the "Terminal" transit) to leave the battle. After the result (the win pose has played, the
 //     result menu is never made) or at any time on request.
@@ -37,6 +37,8 @@ enum class Screen {
 	EnteringVersus,  // Ember asked the main menu for Versus; the VS screen has not started the battle yet
 	EnteringCustomize, // Ember asked the main menu for the Customize mode; the main menu is still up
 	Customizing,     // the Customize mode Ember entered runs (its select or its editor), until a main menu is built
+	EnteringTraining, // Ember asked the main menu for Training; the main menu is still up
+	Training,        // the Training mode Ember entered runs (VS screen, battle, pause menu), until a main menu is built
 	BattleLoading,   // an Ember battle's Request is filled and its battle is being built (VS screen, loading)
 	BattleRunning,   // an Ember battle runs (its UPDATE task has ticked)
 	BattleFinished,  // its result is final (the win pose has played): it is leaving for the main menu
@@ -81,9 +83,10 @@ struct MenuCall {
 };
 using EnterCalls = std::array<MenuCall, 2>;
 
-// The main menu's modes Ember enters, each by its window's confirm: the transit names Versus (2) or CustomizeChara (10,
+// The main menu's modes Ember enters, each by its window's confirm: the transit names Versus (2), Training (4: what the
+// player-entry screen's confirm sends, PlayerEntryCoordinator vf52, EMBER_TRAINING.md) or CustomizeChara (10,
 // "Customize a character's color": EMBER_COSTUMES.md).
-enum class MenuEntry { Versus, Customize };
+enum class MenuEntry { Versus, Training, Customize };
 const char* Describe(MenuEntry entry);
 
 // The Versus battle's result as its progress counts it: each side's rounds won, and the winner (-1: a draw, or not
@@ -101,6 +104,7 @@ public:
 	// asked for (no window needed: the runs of 2026-12-03); then how long the main menu may stay up before the entry
 	// counts as failed.
 	static constexpr EnterCalls kVersusCalls{{{8, -1, -1}, {3, 14, 2}}};
+	static constexpr EnterCalls kTrainingCalls{{{8, -1, -1}, {3, 14, 4}}};
 	static constexpr EnterCalls kCustomizeCalls{{{8, -1, -1}, {3, 14, 10}}};
 	static constexpr int kEnterTimeoutFrames = 600;
 	// Each entry: the screen while the main menu is still up, its calls, and its name.
@@ -110,7 +114,9 @@ public:
 		const char* name;
 	};
 	static const Entry& EntryOf(MenuEntry entry);
-	static bool Entering(Screen screen) { return screen == Screen::EnteringVersus || screen == Screen::EnteringCustomize; }
+	static bool Entering(Screen screen) {
+		return screen == Screen::EnteringVersus || screen == Screen::EnteringTraining || screen == Screen::EnteringCustomize;
+	}
 
 	Screen Now() const { return screen_; }
 	// An Ember battle is loading, running or leaving (Start is masked, a pause item is a Leave).
@@ -172,6 +178,10 @@ bool EmberBattleOn();
 std::optional<EnterRefusal> EnterVersus();
 // Enter the Customize mode from the main menu, likewise. Any thread.
 std::optional<EnterRefusal> EnterCustomize();
+// Enter Training from the main menu, likewise (TrainingMode arms the battle it becomes). Any thread.
+std::optional<EnterRefusal> EnterTraining();
+// The device the game's menus read (menu pad entry 0's), as the last pad update saw it; -1 before one. Any thread.
+int MenuDevice();
 // One press of `buttons` (menu pad bits: 0x40 confirm, 0x80 back) on the next pad update, on the pad the menus read
 // (held, pressed and repeat, for that one update). Any thread.
 void PressMenuButton(std::uint32_t buttons);
