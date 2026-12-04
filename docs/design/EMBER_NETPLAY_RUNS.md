@@ -738,20 +738,37 @@ changes are counted.
   the library's settings store took over, and `Exit()` from a non-game thread), the core and lab findings to the lab,
   a shared notice-line helper to the library.
 
+### Later the same night: training merged, the sound fix, double KOs, Training's keys
+
+Merges: `ember/game` 5b9345f3 (f5a685d8: a real sound no stub claims is parked for three syncs, so a second rollback
+that brings its stub back retakes it; 7bdc7ac7 launch-carried gems; E15: a double KO's scene request no longer leaves
+every later load across a scene change failing; the coverage line split, each round's end kind) and `ember/training`
+5ee6d149 with library `sfxt/lib` 7703bb908 in one build (f3a6ef6d: 97 tests, addresses Steam 223/223 with 11 absent,
+Community 233/233). Conflicts: `SfxtShell.cxx` keeps training's go-now pad, the lab controls' hold and F10 with this
+line's fight chat (one pad read per update); `VersusLaunch.hxx` takes training's (the Setting layout is `game/Setting.hxx`,
+the launch types `RequestFill.hxx`, where the gems went); `SfxtLookCache.cxx` this line's. Then `ember/game` f3aa0ff5
+(8a159d22: two of the review's core findings).
+
+| Run | Result |
+|---|---|
+| w1-trwait (wait in Training, `int-tr-wait.sh`) | A waits in a room's Training (room line, frame meter), B's seat is the call, A comes back, the match plays: 139/139, Setting diff 0 values (24 pointer words) |
+| t2-trkeys (F10 in a room's Training, input) | "training: back to the room (F10)", the shell on the room with Wait in Training offered again (`training-int\t2-a-02-after-f10.png`) |
+| t3-gonow (Enter during the call's countdown, input) | "shell: go now on the Training call (Enter)", the leave asked at once |
+| z1-u1-d0 / z2-k5-d0 / z3-fireballs-d0 (sound) | 540/540, 701/701, 633/633; defects 0, 0, 0 (one predicted-frame sound in z1); every battle's tally "0 parked, 0 started twice for one stub", as the tool counts; t2's restart at 5430 is gone |
+| z4-mirror-d0, z5-mirror-same (MSR, Ryu/Ken both sides, `mirror` bot) | 748/748, 663/663, but **no double KO** in netplay (side 1 won every round; round end kinds 1 and 10): E15 is proven in the synctest only until a launch that forces one |
+
 ### State and next steps, in order
 
-State: `ember/integration` at the commit that adds this text; merged `ember/game` e933625e, `ember/determinism-2` 9587a522,
-library `sfxt/lib` c7e5e321c. Last build 03f87125 + lib c7e5e321c (94 tests, helper); later commits are docs and
-`tools/sound-pair.py`. Rigs `rig` and `rig2` staged with that build at 1280x720 (configs back to `.base`).
+State: `ember/integration` at the commit that adds this text (last built 8a159d22 or the queue's f3a6ef6d; rigs staged
+with f3a6ef6d; rig copy A's config is back to 1280x720 after a game run had left 1600x900 in its `.base`).
 
-1. Merge `ember/training` when announced (take this line's side of `src/ember/SfxtLookCache.cxx`; its `SfxtShell.cxx`
-   Draw/TakesKey/HoldsMenuPads changes meet this part's fight chat: keep both, fight chat through `SfxtFightChat`), one
-   build, the wait-in-training two-copy run.
-2. The lab: the restart at t2-k5-d0 B battle 2 frame 5430 (cat 6 sheet 11 cue 0); names for the tallies' attack kinds and
-   tag / Cross Assault / throw counts; then re-run v1-v4 (`queue-cov.sh`) for the coverage table and t1-t3
-   (`queue-sound.sh`) for the sound table.
-3. The final pass: one build with the library tip, the thermo-nuclear review of `git diff 80862fa8..HEAD`, the reduced
-   cross-machine pass (EMBER_DETERMINISM.md section 8, on the det tree and rigs), two-copy delay 0 and 2 on All floors,
-   Windows v Proton once, the shell at three sizes (`shell-room.sh`, `shell-drive.py`).
-4. Not run: the chord's hold on the fight's directions (the virtual pad is not the game's player-1 device), silencing and warnings (need the bridge's moderation), the match strip
-   (needs SFxT's HUD measured, a design choice).
+1. Coverage v1-v4 on the split line (`queue-cov2.sh`, x1-x4): tags and Cross Art may still read zero (the lab's tag reader;
+   the bot's Cross Art ignores facing).
+2. The double-KO set when the lab's forced double-KO launch lands: two-copy delay 0, several double KOs and KOs after them,
+   every checkpoint equal, the match to its end.
+3. Windows v Proton (m3-wvp-d0, queued behind the desktop's three SFxT copies of other lanes).
+4. When the coordinator calls it: merge `ember/review` and the lanes' tips, then the final pass: one build, the reduced
+   cross-machine pass (EMBER_DETERMINISM.md section 8), two-copy delay 0 and 2 on All floors, Windows v Proton once, the
+   shell at three sizes, the review of whatever changed since 1d45390d.
+5. Not run: the chord's hold on the fight's directions (the virtual pad is not the game's player-1 device), silencing and
+   warnings (need the bridge's moderation), the match strip (needs SFxT's HUD measured, a design choice).
