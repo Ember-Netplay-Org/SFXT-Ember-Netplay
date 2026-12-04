@@ -167,18 +167,18 @@ void TheSwitchesReadAsDocumented() {
 	CHECK(o.has_value());
 	CHECK_EQ(o->distance, 8);
 	CHECK_EQ(o->scheduleSeed, 1234u);
-	CHECK(o->mispredict && o->x1 && !o->keepBytes && !o->soundLines);
+	CHECK(o->mispredict && o->x1 && !o->keepBytes && !o->dev.soundLines);
 	CHECK(o->bot == BotProfile::Tags && o->botSeed == 9u);
 	CHECK_EQ(o->battleSeed, 0x12ABu);
 	CHECK(o->discoverAt == std::vector<int>({60, 600}));
 	CHECK(o->Shoots(100) && o->Shoots(102) && o->Shoots(200) && !o->Shoots(103) && !o->Shoots(99));
 	CHECK_EQ(o->hitchMs, 20.0);
-	CHECK_EQ(o->frameRecord, 2);
-	CHECK(o->frameDumps == (std::vector<std::pair<int, int>>{{900, 905}, {7, 7}}));
+	CHECK_EQ(o->dev.frameRecord, 2);
+	CHECK(o->dev.frameDumps == (std::vector<std::pair<int, int>>{{900, 905}, {7, 7}}));
 	CHECK(o->stream && o->stream->frame == 2900 && o->stream->count == 120);
 	const auto reference = sfxt::lab::ReadLabOptions(Env({{"SFXT_SYNCTEST", "0"}}), &why);
 	CHECK(reference && reference->distance == 0 && reference->battleSeed == 0x5EED0000u && reference->bot == BotProfile::Standard);
-	CHECK(reference->frameRecord == 0 && reference->frameDumps.empty());
+	CHECK(reference->dev.frameRecord == 0 && reference->dev.frameDumps.empty());
 }
 
 void BadSwitchesAreRefused() {

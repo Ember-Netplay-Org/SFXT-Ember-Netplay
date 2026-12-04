@@ -42,6 +42,11 @@
 namespace sfxt::lab {
 
 enum class BotProfile : std::uint8_t { Standard, Fireballs, Supers, CrossArts, Pandora, Assault, Tags, Throws, Corner, Idle, Mirror };
+// A bot as a switch names it: its profile and seed (SFXT_NETPLAY_BOT, lab/LabOptions).
+struct BotChoice {
+	BotProfile profile = BotProfile::Standard;
+	std::uint32_t seed = 1;
+};
 const char* Name(BotProfile profile);
 std::optional<BotProfile> ParseBotProfile(std::string_view name);
 

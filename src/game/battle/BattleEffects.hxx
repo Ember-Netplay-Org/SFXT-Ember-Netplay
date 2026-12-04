@@ -18,7 +18,7 @@
 // fail a save or a load.
 //
 // Game thread only. SimFrame runs every driven update's job lists on the game thread (the job scheduler's worker
-// switch; GameBattle::Bind refuses a build table without the scheduler), so the reclaim and alive hooks of a driven
+// switch; BattleStack refuses an address table without the scheduler), so the reclaim and alive hooks of a driven
 // update run there, and a hook called on any other thread is outside every driven update: it passes straight to the
 // game (and is told to the lab's trace). No lock. Includes: Windows and Detours through HookSet.
 
@@ -197,8 +197,10 @@ private:
 	std::optional<UpdateFrame> update_;
 	// The driven update in progress when called on the game thread; null outside one and on every other thread.
 	const UpdateFrame* Driven() const;
-	unsigned long gameThread_ = 0;       // the thread that bound the battle (BeginBattle) and runs its updates
-	std::atomic<bool> inUpdate_{false};  // update_ is set: the one word another thread reads (for the trace)
+	// The two words a hook on another thread reads: the battle's thread (set by BeginBattle, read by every hook to tell
+	// its own thread from the battle's) and whether an update is in progress (for the trace).
+	std::atomic<unsigned long> gameThread_{0};
+	std::atomic<bool> inUpdate_{false};
 	VfxReclaimPass pass_;                // the container the game thread is reclaiming inside a driven update
 	std::array<StageEffect, kStageEffectsReported> stageEffects_{};
 	std::uint32_t stageEffectCount_ = 0, stageEffectsTaken_ = 0;

@@ -119,7 +119,6 @@ std::optional<LabOptions> ReadLabOptions(const Environment& env, std::string* wh
 	}
 	if (const char* discover = env("SFXT_LAB_DISCOVER"); discover && !ReadDiscover(discover, o, why)) return std::nullopt;
 	if (const char* shots = env("SFXT_LAB_SHOTS"); shots && !ReadRanges("SFXT_LAB_SHOTS", shots, o.shots, why)) return std::nullopt;
-	if (!ReadFrameRecordSwitches(env, o.frameRecord, o.frameDumps, why)) return std::nullopt;
 	if (const char* trace = env("SFXT_LAB_TRACE"); trace && !ReadRanges("SFXT_LAB_TRACE", trace, o.trace, why)) return std::nullopt;
 	if (const char* hitch = env("SFXT_LAB_HITCH_MS")) {
 		int ms = 0;
@@ -147,10 +146,15 @@ std::optional<LabOptions> ReadLabOptions(const Environment& env, std::string* wh
 	}
 	o.x1 = On(env, "SFXT_LAB_X1");
 	o.keepBytes = On(env, "SFXT_LAB_BYTES");
-	o.soundLines = On(env, "SFXT_LAB_SOUND");
 	o.vfxLines = On(env, "SFXT_LAB_VFX");
 	if (const char* crash = env("SFXT_LAB_CRASH"); crash && (!Number(std::string_view(crash), o.crashAt) || o.crashAt < 0)) {
 		Fail(why, "SFXT_LAB_CRASH: a battle frame");
+		return std::nullopt;
+	}
+	std::string devWhy;
+	o.dev = ReadDevSwitches(env, &devWhy);
+	if (!devWhy.empty()) {
+		Fail(why, devWhy);
 		return std::nullopt;
 	}
 	return o;

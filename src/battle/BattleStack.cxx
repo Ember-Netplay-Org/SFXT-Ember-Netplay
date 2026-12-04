@@ -36,6 +36,12 @@ std::unique_ptr<BattleStack> BattleStack::Install(netplay::LogSink log, game::Ba
 		*why = "no address table for this exe build";
 		return nullptr;
 	}
+	// SimFrame runs every driven update's jobs on the game thread through the scheduler's worker switch; the effect
+	// hooks rely on it (BattleEffects).
+	if (!addresses->jobs.scheduler.va) {
+		*why = "the address table has no job scheduler";
+		return nullptr;
+	}
 	netplay::Logf(log, "battle: %s exe", game::Name(std::get<game::ExeBuild>(build)));
 	std::unique_ptr<BattleStack> stack(new BattleStack(*addresses));
 	if (!stack->Hook(std::move(log), matchStarted, why)) return nullptr;

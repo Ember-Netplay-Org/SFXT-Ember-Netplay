@@ -68,7 +68,7 @@ void __fastcall CancelEventsDetour(std::uint8_t* data, void* edx, int n) {
 
 HudResync::HudResync() : HudResync(s_gameHud) {}
 
-HudResync::HudResync(HudEngine& engine) : engine_(&engine) {}
+HudResync::HudResync(HudEngine& engine) : engine_(&engine), announcer_(engine) {}
 
 HudResync::~HudResync() {
 	if (s_owner == this) s_owner = nullptr;
@@ -91,16 +91,15 @@ void HudResync::InstallInto(HookSet& hooks, const BattleAddresses& a, const void
 void HudResync::BeginBattle() {
 	EndBattle();
 	active_ = true;
-	announced_ = played_ = Announced{};
-	tally_ = AnnouncerTally{};
 	slots_.fill(Slot{});
+	announcer_.BeginBattle();
 }
 
 void HudResync::EndBattle() {
 	active_ = false;
 	cockpit_ = nullptr;
-	announcer_ = nullptr;
 	dirty_ = false;
+	announcer_.EndBattle();
 }
 
 void HudResync::Save(int slot) {
@@ -108,17 +107,17 @@ void HudResync::Save(int slot) {
 	Slot& s = slots_[slot];
 	s.saved = cockpit_ != nullptr;
 	if (s.saved) std::copy_n(CacheWords(), s.words.size(), s.words.begin());
-	s.announced = announced_;
+	announcer_.Save(slot);
 }
 
 void HudResync::Restore(int slot) {
 	assert(slot >= 0 && slot < kSlots);
-	const Slot& s = slots_[slot];
-	announced_ = s.announced;
-	dirty_ = true;
+	announcer_.Restore(slot);
 	if (!cockpit_) return;
+	const Slot& s = slots_[slot];
 	const Cache& words = s.saved ? s.words : base_;
 	std::copy(words.begin(), words.end(), CacheWords());
+	dirty_ = true;
 }
 
 HudChange HudResync::OnChange(std::uint8_t* cockpit, int side, std::uint32_t index) {
@@ -142,52 +141,24 @@ HudChange HudResync::OnChange(std::uint8_t* cockpit, int side, std::uint32_t ind
 }
 
 HudChange HudResync::OnAnnounce(void* announcer, int id) {
-	if (!active_) return HudChange::RunGame;
-	if (!announcer_) announcer_ = announcer;
-	else if (announcer != announcer_) return HudChange::RunGame;
-	announced_ = Announced{announced_.count + 1, id};
-	if (replaying_) {
-		++tally_.absorbed;
-		return HudChange::Absorb;
-	}
-	played_ = announced_;
-	++tally_.played;
-	return HudChange::RunGame;
+	return active_ ? announcer_.OnRequest(announcer, id, replaying_) : HudChange::RunGame;
 }
 
 void HudResync::AfterFrame() {
-	if (!dirty_) { // the game's own requests keep each movie and its cache together
-		if (cockpit_) shown_ = {CacheWords()[0], CacheWords()[2]};
+	announcer_.AfterFrame();
+	if (!cockpit_) return;
+	const std::uint32_t* cache = CacheWords();
+	if (!dirty_) { // the game's own swaps keep the bars and the cache together
+		shown_ = {cache[0], cache[2]};
 		return;
 	}
 	dirty_ = false;
-	FollowCockpit();
-	FollowAnnouncer();
-}
-
-void HudResync::FollowCockpit() {
-	if (!cockpit_) return;
-	const std::uint32_t* cache = CacheWords();
 	for (int side = 0; side < 2; ++side) {
 		const std::uint32_t index = cache[2 * side];
 		if (index == shown_[side]) continue;
 		engine_->Show(cockpit_, side, shown_[side], index);
 		shown_[side] = index;
 	}
-}
-
-// The movie to the simulation's newest request: the one showing stays; one the shown frames did not have plays now; one
-// the simulation took back is cleared.
-void HudResync::FollowAnnouncer() {
-	if (!announcer_ || announced_ == played_) return;
-	if (announced_.count < played_.count) {
-		engine_->ClearAnnouncer(announcer_);
-		++tally_.cleared;
-	} else {
-		engine_->Announce(announcer_, announced_.id);
-		++tally_.late;
-	}
-	played_ = announced_;
 }
 
 } // namespace sfxt::game

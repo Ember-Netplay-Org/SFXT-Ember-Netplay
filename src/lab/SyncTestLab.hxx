@@ -8,7 +8,7 @@
 //
 // A lab battle is the one the caller's predicate claims (the forced Versus of SFXT_FORCE_PICKS: the sidecar's
 // TakeForcedBattle, true once per started battle, a rematch included). On its first update the lab binds GameBattle to
-// it (the room seed: SFXT_LAB_SEED) and plays it frame by frame through the SyncTester with LabBot's pads for both
+// it (the room seed: SFXT_LAB_SEED; the fighters' seed base is the launch's, SFXT_FORCE_SEED) and plays it frame by frame through the SyncTester with LabBot's pads for both
 // slots: each frame played, saved and, when a check is due, restored and replayed with the same inputs, compared by the
 // Local hash; at depth 0 the reference run (every frame played and saved, none restored). After each outer
 // frame GameBattle's AfterFrame (sounds, HUD) and the confirmed result (every input is confirmed in one process).

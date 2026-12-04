@@ -11,7 +11,8 @@
 //                                            none restored (same bot, same seed: the frames a synctest run must equal)
 //   SFXT_LAB_BOT=<profile>[,<seed>]          LabBot's profile (standard, fireballs, supers, crossarts, pandora, assault,
 //                                            tags, throws, corner, idle: LabBot.hxx), seed
-//   SFXT_LAB_SEED=<hex>                      the battle's seed (sim stream, fighters' seed base), default 5EED0000; battle n of
+//   SFXT_LAB_SEED=<hex>                      the battle's seed (sim stream, effects and stage streams; the fighters' seed
+//                                            base is the developer launch's, SFXT_FORCE_SEED), default 5EED0000; battle n of
 //                                            a run (MATCHES=n) plays this and the bot's seed moved on by n - 1 steps
 //   SFXT_LAB_X1=1                            the frame key's lines (x1: clock, save, restore), a Vfx census per save/load
 //   SFXT_LAB_DISCOVER=<f>,<f>...             CoverageAudit's discovery after these fight frames (coverage: lines)
@@ -48,9 +49,29 @@
 #include <utility>
 #include <vector>
 
+#include "lab/DevFault.hxx"
 #include "lab/LabBot.hxx"
 
 namespace sfxt::lab {
+
+// The developer switches a lab build reads outside the lab's own battles too (docs/guides/DEV_SWITCHES.md): a room's
+// match and the frame pump. Read here, so every switch of a lab build has one parser.
+//
+//   SFXT_NETPLAY_BOT=<profile>[,<seed>]      this machine's side of a room's match played by LabBot (lab/NetplayBot)
+//   SFXT_LAB_FRAMES, SFXT_LAB_FRAME_DUMPS    the frame record (above), of the lab's battles or a room's match's saves
+//                                            (lab/NetplayRecord)
+//   SFXT_PRESENT_PROBE=1|2                   what each presented frame shows across a rollback (lab/PresentProbe); 2 also
+//                                            writes its pictures to the data folder
+//   SFXT_LAB_SOUND=1                         the sound module's lines (above), in the lab or a room's match
+//   SFXT_DEV_FAULT=<kind>[,<seconds>]        a fault on purpose (lab/DevFault.hxx)
+struct DevSwitches {
+	std::optional<BotChoice> netplayBot;
+	int frameRecord = 0;                         // 0 off, 1 sums, 2 sums and entries
+	std::vector<std::pair<int, int>> frameDumps; // battle frame ranges, inclusive
+	int presentProbe = 0;                        // 0 off
+	bool soundLines = false;
+	std::optional<DevFaultPlan> fault;
+};
 
 struct LabOptions {
 	int distance = 0;               // 0: reference run
@@ -65,11 +86,9 @@ struct LabOptions {
 	bool keepBytes = false;
 	std::vector<std::pair<int, int>> shots;         // battle frame ranges, inclusive
 	double hitchMs = 12.0;
-	bool soundLines = false;
 	bool vfxLines = false;
 	int crashAt = -1;                               // SFXT_LAB_CRASH: a deliberate crash before this frame
-	int frameRecord = 0;                            // SFXT_LAB_FRAMES: 0 off, 1 sums, 2 sums and entries
-	std::vector<std::pair<int, int>> frameDumps;    // battle frame ranges, inclusive
+	DevSwitches dev;                                // the frame record and the sound lines among them
 	std::vector<std::pair<int, int>> trace;         // SFXT_LAB_TRACE: battle frame ranges, inclusive
 	bool gaugeFull = false;                         // SFXT_LAB_GAUGE=full
 	struct Stream {
@@ -80,39 +99,12 @@ struct LabOptions {
 	bool Shoots(int frame) const;
 };
 
-// The developer switches a lab build reads outside the lab's own battles (docs/guides/DEV_SWITCHES.md): a room's match
-// and the frame pump. Read here too, so every switch of a lab build has one parser.
-//
-//   SFXT_NETPLAY_BOT=<profile>[,<seed>]      this machine's side of a room's match played by LabBot (lab/NetplayBot)
-//   SFXT_LAB_FRAMES, SFXT_LAB_FRAME_DUMPS    the frame record of a room's match's saves, as the lab's (lab/NetplayRecord)
-//   SFXT_PRESENT_PROBE=1|2                   what each presented frame shows across a rollback (lab/PresentProbe); 2 also
-//                                            writes its pictures to the data folder
-//   SFXT_LAB_SOUND=1                         the sound module's lines in a room's match
-//   SFXT_DEV_FAULT=<kind>[,<seconds>]        a fault on purpose (lab/DevFault.hxx)
-enum class DevFault : std::uint8_t { Av, Thread, Heap, Stack, Abort, Terminate, PureCall, Parameter, Hang };
-struct DevFaultPlan {
-	DevFault fault = DevFault::Av;
-	int seconds = 20; // after the first presented frame
-};
-struct BotChoice {
-	BotProfile profile = BotProfile::Standard;
-	std::uint32_t seed = 1;
-};
-struct DevSwitches {
-	std::optional<BotChoice> netplayBot;
-	int frameRecord = 0;                         // 0 off, 1 sums, 2 sums and entries
-	std::vector<std::pair<int, int>> frameDumps; // battle frame ranges, inclusive
-	int presentProbe = 0;                        // 0 off
-	bool soundLines = false;
-	std::optional<DevFaultPlan> fault;
-};
-
 // A switch's value, or null when it is not set.
 using Environment = std::function<const char*(const char* name)>;
 
 // Whether this process runs the lab at all (SFXT_SYNCTEST set).
 bool SyncTestRequested(const Environment& env);
-// The options, or the reason a switch was not understood.
+// The options, or the reason a switch was not understood (the developer switches among them included).
 std::optional<LabOptions> ReadLabOptions(const Environment& env, std::string* why);
 // The developer switches outside the lab's battles; a switch not understood stays off and *why says which (empty when
 // every switch set was understood).

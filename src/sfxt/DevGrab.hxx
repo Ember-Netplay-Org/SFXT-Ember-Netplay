@@ -24,7 +24,7 @@ namespace sfxt::devgrab {
 // present's number alone (the composition root, src/sfxt/Sidecar.cxx, counts).
 struct FrameTag {
 	std::uint32_t present = 0;
-	std::int32_t shown = -1;      // the battle frame shown, -1 outside a netplay battle
+	std::int32_t shown = -1;      // the battle frame shown (a netplay battle's probe, or the in-game lab), else -1
 	std::int32_t spawnClock = -1; // the battle state's own clock, -1 outside one
 };
 

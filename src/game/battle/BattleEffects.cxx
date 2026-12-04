@@ -216,7 +216,8 @@ BattleEffects::UpdateScope::~UpdateScope() {
 }
 
 const BattleEffects::UpdateFrame* BattleEffects::Driven() const {
-	return update_ && GetCurrentThreadId() == gameThread_ ? &*update_ : nullptr;
+	// The thread first: update_ is the game thread's alone.
+	return GetCurrentThreadId() == gameThread_ && update_ ? &*update_ : nullptr;
 }
 
 SaveResult BattleEffects::Save(FrameKey key, const BattleSystem& s, SaveTimes* times) {

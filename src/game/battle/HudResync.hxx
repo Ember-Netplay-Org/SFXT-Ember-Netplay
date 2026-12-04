@@ -34,25 +34,16 @@
 
 #include "game/BattleAddresses.hxx"
 #include "game/HookSet.hxx"
+#include "game/battle/AnnouncerFollower.hxx"
 #include "game/battle/RollbackWindow.hxx"
 
 namespace sfxt::game {
 
-// What a resync asks of the game, apart from the hooks.
-class HudEngine {
+// What a resync asks of the game, apart from the hooks: the cockpit's swap, and the announcer's calls (AnnouncerFollower).
+class HudEngine : public AnnouncerEngine {
 public:
-	virtual ~HudEngine() = default;
 	// Swaps `side`'s life bars of `cockpit` from point index `from` to `to`, as the game does on a tag.
 	virtual void Show(std::uint8_t* cockpit, int side, std::uint32_t from, std::uint32_t to) = 0;
-	// Plays announcement `id` on `announcer`, as the round's flow asks it to.
-	virtual void Announce(void* announcer, int id) = 0;
-	// Clears `announcer`'s movie, as a round's start does (its slot 13).
-	virtual void ClearAnnouncer(void* announcer) = 0;
-};
-
-enum class HudChange {
-	RunGame, // the game's swap runs now
-	Absorb   // a replayed frame's swap: only the cache changed
 };
 
 class HudResync {
@@ -69,12 +60,14 @@ public:
 	// through a static set here.
 	void InstallInto(HookSet& hooks, const BattleAddresses& addresses, const void* image = MainImage());
 
-	void BeginBattle(); // a netplay battle starts: no cockpit followed, every slot empty
-	void EndBattle();   // the cockpit is dropped
+	void BeginBattle(); // a netplay battle starts: no cockpit or announcer followed, every slot empty
+	void EndBattle();   // the cockpit and the announcer are dropped
 
-	void Save(int slot);    // the cache into the slot (nothing is followed yet: the slot stays empty)
-	void Restore(int slot); // the slot's cache back (an empty slot: the cache before the first tag); the bars lag until AfterFrame
-	void AfterFrame();      // after each outer frame: the bars follow the cache
+	// The cockpit's cache into the slot (nothing followed yet: the slot stays empty), and the announcer's.
+	void Save(int slot);
+	// The slot's caches back (an empty cockpit slot: the cache before the first tag); the movies lag until AfterFrame.
+	void Restore(int slot);
+	void AfterFrame(); // after each outer frame: the bars and the banner follow the caches
 	// The frame being simulated replays (SimFrame sets it around every frame): its swaps update the cache only.
 	void SetReplaying(bool replaying) { replaying_ = replaying; }
 
@@ -84,12 +77,8 @@ public:
 	HudChange OnAnnounce(void* announcer, int id);
 	bool Active() const { return active_; }
 
-	// What the announcer's follower did in this battle, for the lab's battle line: requests the game played as they came,
-	// requests of replayed frames absorbed, and after rollbacks announcements played late and banners cleared.
-	struct AnnouncerTally {
-		std::uint32_t played = 0, absorbed = 0, late = 0, cleared = 0;
-	};
-	const AnnouncerTally& Announcer() const { return tally_; }
+	// What the announcer's follower did in this battle (the lab's battle line).
+	const AnnouncerFollower::Tally& Announcer() const { return announcer_.Counts(); }
 
 	// Each side's point index as the cockpit's cache holds it (battle state: saved and restored with the frames), and as it
 	// was before the battle's first tag; nullopt until a tag made the cockpit known. For the lab's coverage line.
@@ -103,22 +92,12 @@ public:
 
 private:
 	using Cache = std::array<std::uint32_t, 4>;
-	// The announcer's cache: requests since the battle began, and the newest one's id.
-	struct Announced {
-		std::uint32_t count = 0;
-		int id = -1;
-		bool operator==(const Announced& o) const { return count == o.count && id == o.id; }
-		bool operator!=(const Announced& o) const { return !(*this == o); }
-	};
 	struct Slot {
 		Cache words{};
-		bool saved = false; // the cockpit's words (the announcer's cache is saved always)
-		Announced announced;
+		bool saved = false;
 	};
 
 	std::uint32_t* CacheWords() const { return reinterpret_cast<std::uint32_t*>(cockpit_ + 8); }
-	void FollowCockpit();
-	void FollowAnnouncer();
 
 	bool replaying_ = false;
 	HudEngine* engine_;
@@ -126,12 +105,9 @@ private:
 	std::uint8_t* cockpit_ = nullptr; // cockpit data +0x44, adopted at the battle's first tag
 	Cache base_{};                    // the cache before that tag
 	std::array<std::uint32_t, 2> shown_{}; // the point index the bars show, per side
-	void* announcer_ = nullptr;       // adopted at the battle's first announcement
-	Announced announced_;             // what the simulation asked for
-	Announced played_;                // what the movie was asked to play
-	AnnouncerTally tally_;
-	bool dirty_ = false;              // a rollback touched a cache since the last AfterFrame
+	bool dirty_ = false;              // a rollback touched the cockpit's cache since the last AfterFrame
 	std::array<Slot, kSlots> slots_;
+	AnnouncerFollower announcer_;
 };
 
 } // namespace sfxt::game

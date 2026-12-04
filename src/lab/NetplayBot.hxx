@@ -7,7 +7,7 @@
 
 #include <memory>
 
-#include "lab/LabOptions.hxx"
+#include "lab/LabBot.hxx"
 
 namespace sfxt::battle {
 class PadSource;

@@ -83,7 +83,7 @@ SyncTestLab::SyncTestLab(const LabOptions& options, netplay::LogSink log, TakeLa
 	: options_(options), log_(std::move(log)), takeLabBattle_(takeLabBattle), dataDir_(std::move(dataDir)),
 	  stack_(std::move(stack)), addresses_(&stack_->Addresses()), effects_(stack_->Effects()), game_(&stack_->Game()) {
 	s_soundSink = &log_;
-	if (options_.soundLines) stack_->Sound().SetLog(&SoundLine, true);
+	if (options_.dev.soundLines) stack_->Sound().SetLog(&SoundLine, true);
 	game_->SetStepClock(&clock_);
 	game_->KeepImageBytes(options_.keepBytes);
 	// The effect trace's hooks: a transaction of their own, after the stack's.
@@ -95,8 +95,8 @@ SyncTestLab::SyncTestLab(const LabOptions& options, netplay::LogSink log, TakeLa
 	if (!options_.trace.empty()) probe_->SetArenaWatch(&arenaWatch_);
 	probe_->SetGaugeFull(options_.gaugeFull);
 	game_->SetSignalWatch(&coverage_);
-	if (options_.frameRecord) {
-		record_.emplace(*game_, dataDir_, options_.frameRecord, options_.frameDumps, log_);
+	if (options_.dev.frameRecord) {
+		record_.emplace(*game_, dataDir_, options_.dev.frameRecord, options_.dev.frameDumps, log_);
 		probe_->SetRecord(&*record_);
 	}
 	game::SetBattleDriver(this);
@@ -203,7 +203,7 @@ void SyncTestLab::Summary() {
 	}
 	netplay::Logf(log_, "%s", clock_.BattleLine().c_str());
 	netplay::Logf(log_, "%s", probe_->OwnersLine().c_str());
-	const game::HudResync::AnnouncerTally& a = game_->Hud().Announcer();
+	const game::AnnouncerFollower::Tally& a = game_->Hud().Announcer();
 	netplay::Logf(log_, "lab: announcer: played %u, replays absorbed %u, played late %u, cleared %u", a.played, a.absorbed, a.late,
 	              a.cleared);
 	coverage_.End(battles_, View(), winner_);
@@ -345,6 +345,10 @@ void SyncTestLab::Mismatch() {
 // takes it within a quarter of a second, and every streamed frame carries the battle frame it shows (NoteLabFrame).
 void SyncTestLab::RequestStream() {
 	const std::string name = "lab-b" + std::to_string(battles_) + "-n" + std::to_string(options_.distance);
+	if (!devgrab::On()) {
+		netplay::Logf(log_, "lab: no stream %s: SFXT_GRAB is not set", name.c_str());
+		return;
+	}
 	const std::string request = "stream " + name + " " + std::to_string(options_.stream->count) + " 640\n";
 	const bool written = WriteTextFile(dataDir_ / "grab.txt", request);
 	netplay::Logf(log_, "lab: stream %s of %d frames %s at frame %d", name.c_str(), options_.stream->count, written ? "asked" : "NOT asked",
