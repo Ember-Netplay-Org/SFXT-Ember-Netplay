@@ -70,6 +70,7 @@ frame, and the result frame and score. What differed was each process's heap: wo
 | C6 | E9 embedded seeds: 7 to 11 on the desktop, 4 under Proton | the seed scan | the record's owners (377d6903) show the extra ones at Projectile::Detail::Actor +0x18C, +0x2FC, +0x45C in some of the 16 projectiles, never drawn (constant all battle); the real ones are the four fighters' +0x1C2C (constructor 0x8DD8F0 writes the EmRandom at +0x1C28). The per-class scan reads the first instance up to its memento's size, past the object into heap blocks holding stale EmRandom vftables (freed menu objects on Windows), and a restore wrote into that foreign memory | **fixed** (e96aeabe): an offset is kept only where every instance of the class has the EmRandom at the first save; **replaced** (526638c8) by a table: the SEED rows of BattleAddresses.inc (section 5), checked against a live scan by lab/SeedAudit |
 | C7 | Local scope only: Vfx::Impl::Container arenas from the first effect spawns (frame 22) | which pool slot each effect takes, so the spawn ids at a slot | the containers' free order differs per process (two effects of the intro land in swapped slots, a slot used in one copy is empty in the other) | presentation: the container is masked in Peers; every Vfx::Impl::Actor memento (hashed whole in both scopes) and every gameplay memento agree for the whole battle, so no effect's slot feeds gameplay. It is why the in-game synctest's Vfx reclaim mismatch lands on a different frame per process: the reclaim defect itself is the lab's (EMBER_ROLLBACK_INGAME.md)  **Source and end (2026-12-03, second engineer):** the battle's job lists ran one order key's jobs on the job manager's worker threads and the game thread at once (`JobList_RunWithWorkers`, S 0x7A4EF0), so two spawns of one update took slots in a racing order; since 51fec81d SimFrame runs simulated updates with the worker switch cleared (scheduler +0x40) and the order is the list's. The containers' free lists hold no menu leftovers: they agree at frame 0 between a desktop and a Proton process. Re-measured on the final build: Vfx::Impl::Container and Vfx::Impl::Actor agree in Local on every frame of every pair (section 4); gone, no reset at bind needed |
 | C8 | Chara::Detail::Actor memento +0x12C (fighter +0x17C), the whole battle, Local only | 0x0aefffff on the desktop, 0 under Proton (c5-d / c5-x frame 0) | named by the coverage audit (EMBER_STATE_COVERAGE.md F9, `ember/coverage` 3833342e): the constructor (S 0x8DD8F0) writes +0x170, +0x174, +0x178 and memsets from +0x180 (a 16-aligned array), so +0x17C is alignment padding; the update never writes it | already masked PeersOnly: it is FRaccie's per-machine word `HisWord(0x128)` in HashMasks.cxx, so it never reached a Peers difference; padding no code reads, so the mask is the treatment (as C1), no write needed |
+| C9 | Vector contents (Local only until 2026-12-04, the eleventh lab engineer) | the Action holders' RectangleCollision vftable (0x0101F80C desktop, 0x00E2F80C Proton) and heap pointers in 20 of the fighter's, projectile's and coordinators' vectors | the checkpoints never compared the mementos' std::vector elements: a blind spot | contents hashed in Peers (82fca635); the collision masked Both, the pointer vectors' elements PeersOnly (count only); section 9 |
 
 Clock reads (IDA, Steam database): `timeGetTime`, `GetTickCount`, `QueryPerformanceCounter`, `GetSystemTimeAsFileTime`
 are called from no function in the battle's code ranges (0x82xxxx..0x8Bxxxx, 0xB5xxxx); their callers are the network
@@ -484,3 +485,35 @@ words. The regions themselves (E1 to E13) are in `src/game/battle/BattleExtras.c
 rows of `src/game/BattleAddresses.inc`. Every run's log ends with a `seeds: ... audits` line, which must say "the table and the scan agree" (0 absent,
 0 unlisted). Add a mask only with its reader traced in the corpus. A new mask is a code change with
 its own test and a line in this log.
+
+## 9. Vector contents between machines (2026-12-04, the eleventh lab engineer: ad52c1d4, 82fca635)
+
+The mementos' std::vectors (HashMasks `ClassMask::vectors`) were hashed by value in the Local scope only, so no
+checkpoint compared their elements. Since 82fca635 they are hashed in both scopes; each vector's element groups
+(`HashedVector::elementGroups`) say which element words two machines hold differently. How the words were found, so the
+next one can be found the same way:
+
+1. A pair with every element dumped: `SFXT_LAB_FRAMES=2 SFXT_LAB_FRAME_DUMPS=<frames>` on both copies; the `local` dumps
+   keep every vector's elements. `tools/vector-contents.py diff A/ref-1-<f>-local.txt B/ref-1-<f>-local.txt` names each
+   differing word by class, memento offset of its vector and element offset.
+2. With a Peers build, a differing frame in `refdiff.py` names `<class>_vectors`; dump those frames in two laptop lab
+   copies of the same battle (`sfxt-lab-run.sh run ... SFXT_SYNCTEST=0 SFXT_LAB_FRAMES=2 SFXT_LAB_FRAME_DUMPS=...` on two
+   rigs: minutes, no desktop needed) and diff again.
+
+Found (all heap or image pointers, each equal across a replay in one process): the Action holders' RectangleCollision
+vftable (masked Both with the rectangle, see HashMasks.cxx "the holders"); vectors of heap pointers, `Pointers` in the
+table: fighter +0x1D2C, +0x1D3C, +0x1D4C, +0x1D6C, +0x1F34, +0x1F44, +0x1F54, +0x2008, +0x205C, +0x206C (567 frames of a
+supers battle on its own), +0x2564's 12-byte records' first word; projectile +0x20C, +0x21C, +0x24C, +0x414, +0x424,
++0x4E8; Chara coordinator +0x4, +0x14; Projectile coordinator +0x4. Vectors never seen holding anything are `Unseen`,
+hashed by value: the first pair that fills one with pointers shows it as a `<class>_vectors` difference.
+
+Proof on 82fca635's build (8bb864ff), every pair the whole match, `RESULT EQUAL` (peers, stream, clock, ignored):
+
+| Profile | Set | Pair | Frames | Peers |
+|---|---|---|---|---|
+| supers | msr | same / camcross / camaspect | 9,742 / 9,741 / 9,753 | **EQUAL** every frame (2 floor changes) |
+| supers | projectiles | same / camcross / camaspect | 9,367 / 9,267 / 9,352 | **EQUAL** every frame |
+| corner | msr | same / camcross / camaspect | 11,881 / 11,601 / 11,687 | **EQUAL** every frame |
+| tags | msr | same / camcross / camaspect | 15,412 / 15,432 / 15,351 | **EQUAL** every frame (a floor change) |
+| supers, corner, tags | msr | two laptop copies (lab2, lab3) | 9,835 / 11,876 / 15,595 | **EQUAL** every frame |
+| tags 722 | HFP, Rolento/Poison v Law/Bryan, seed f2000722 | two laptop copies | 12,781 | **EQUAL** every frame |
