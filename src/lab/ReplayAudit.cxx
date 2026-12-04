@@ -42,6 +42,13 @@ void ReplayAudit::Saved(int frame, game::FrameKey key, const game::BattleSystem&
 		}
 		++fighter;
 	});
+	if (now.pools) {
+		const std::uint32_t effects = now.pools->used[0];
+		peakEffects_ = std::max(peakEffects_, effects);
+		fullFrames_ += effects >= 250 ? 1 : 0;
+		effectSum_ += effects;
+		++savesCounted_;
+	}
 	Save& last = saves_[static_cast<std::size_t>(frame) % saves_.size()];
 	if (last.frame == frame) {
 		if (now.pools && last.pools && now.pools->value != last.pools->value && poolDiffers_++ < kLinesAtMost) {
@@ -61,8 +68,10 @@ void ReplayAudit::Saved(int frame, game::FrameKey key, const game::BattleSystem&
 }
 
 std::string ReplayAudit::Line() const {
-	char line[160];
-	std::snprintf(line, sizeof line, "replay: eva pools differed after %u replays, fighter poses after %u", poolDiffers_, poseDiffers_);
+	char line[256];
+	std::snprintf(line, sizeof line, "replay: eva pools differed after %u replays, fighter poses after %u; effects in the pool: peak %u of 256, "
+	              "mean %.1f, %u saves at 250 or more", poolDiffers_, poseDiffers_, peakEffects_,
+	              savesCounted_ ? static_cast<double>(effectSum_) / savesCounted_ : 0.0, fullFrames_);
 	return line;
 }
 

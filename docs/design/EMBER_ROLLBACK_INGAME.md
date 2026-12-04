@@ -344,12 +344,56 @@ MGM" and stopped on a FileError.)
   4 runs at -j4 since, 33/33 each, and the summed test time fell from 40 s to 13.5 s (the per-process Wine boot was
   most of it). That boot, four at once, is what the 15 s TIMEOUT occasionally caught.
 
-**Where it stands and the exact next step.** The synctest at N = 1 now stops only on Vfx container state. Next, in order:
-(1) make an owed kill name one incarnation, not an address: VfxReclaim records the object's spawn id (Vfx::Impl::Actor
-slot 13) with each reclaim, and ReclaimShim kills and gives back only when the object still carries that spawn id and is on
-no live list; unit-test it in vfx_reclaim_tests (a reused address); rerun g-elv/uwz/items with x1 and check that no
-`stack is not plausible` line and no "laid out" restore remains; (2) the items set's swapped words at 1176 (probably the same class); (3) complete the orphan audit's owners
-(the Lua effect registry's map at S 0x11CC838 for stage effects; find the other Vfx owner kinds: compare an orphan Ecb
-against every component of every Vfx object); (4) N = 1 through a KO, the match end (proves E6 and the stage's flow handler),
-then the R2 ladder and the picture checks, none run yet. The coverage audit's items 3 to 5 (input director past its
-rings, component fields, constructor leftovers) are not yet checked in the lab.
+- **Later the same night (b919c7cb..923eacf7).** The projectile's box vector (+0x174, 0x54-byte elements) is hashed per
+  element with its payload masked (frame 3681 on ELV and MSR: a heap word in element 2). Stub serials are per sound
+  category (eb6628c6): the voice handle E8 keeps no longer counts other categories' sounds (MSR stopped on `E8 voice #1`
+  at 5516 before it; the determinism lane's mixed-graphics pair differed in E8 alone). The six headers copied from the
+  sidecar now sit in an inline namespace: once one copy diverged, the linker merged it with the sidecar's original and every
+  run died of heap corruption (0xC0000374) a minute in (n1-*). One header holds the rollback window (RollbackWindow.hxx).
+- **The first full match at N = 1 (desktop, MSR/0, Ryu/Guile v Ken/Dhalsim, bot supers 3; n2-msr, n4-msr): 10487
+  frames, 8146 checked, 0 mismatches, result final at 10487**, through two KOs, three round changes and the match end (E6
+  crossed a KO and slow motion here). Frame median 2.7 ms with three copies on the machine, save 0.057, load 0.136 ms.
+- **ReplayAudit (923eacf7, x1):** after every replay, compared with the first play: fighters' poses differ by float noise
+  only (largest 0.0016: not visible); the **Eva pools differ after 826 of 8146 replays** (mostly one more live effect after
+  the replay with the same seed: an effect the first play ended survives the replay; sometimes one more created), and in
+  that match the pool reached 256 live effects with up to 256 orphans. Not wall-clock timing (a 16 ms sleep before every
+  replay changes nothing: e1-msr, same frames, same counts) and not the live-only stage and decor (running them in replays
+  too: e2-msr, still differing). This is the open root of the remaining Vfx alive-byte stops (ELV 2219, items 2233-2239,
+  UWZ 966..1173) and of effects that come back after a rollback.
+- **Depth 0, no loads (b0-hold, MSR full match): effects in the pool peak 49 of 256, mean 10.7, orphans 0 at the end.** The
+  hold does not starve the pool without rollbacks. The missing sparks in Kate's still (a desktop determinism copy, depth 0)
+  are a desktop presentation matter: the laptop copy of the same battle draws them (determinism lane).
+- **Presentation under a depth-1 load (Kate's "sudden restore of a few frames"):** Decor::Detail::Actor and
+  Field::Detail::Actor have no memento (never recorded, never restored, updated on live frames only); fighter poses are
+  restored and recomputed (noise only); View::Director (camera) is in a memento, hashed, simulated in replays; the Eva
+  effects are the only presentation state a load puts back that a replay does not reproduce (above).
+- **Field evidence (BUGSINK_TRIAGE.md):** the #1/#11/#18 loop (Community +0x3a3a16/+0x3a3f1f) is `XG::SFTK::Event::vf18`
+  (C 0x7A3950 = S 0x7A41C0: dispatches an event by its state +0x30 through a static table) and
+  `XG::SFTK::CompositeEvent::vf0_o4` (C 0x7A3D90 = S 0x7A4600: walks a std::deque of child events at +0xA0), reached from
+  `XG::SFTK::App::GamePhase::vf4` (C 0x4036E0) under WinMain: the app's event tree, not System::Update. Our core runs only
+  System::Update in a replay; whether a battle event can name an object a restore removed is not yet checked.
+- **Coverage audit item 3 (static reading, no lab verdict yet):** Input::Detail::Director +0x200D4..+0x20104 is an 8-entry
+  float ring {cursor +0x200D4, tail +0x200D8, samples +0x200DC..+0x200FC, min/max/sum +0x200FC..+0x20104} that S 0x829150
+  fills every 60 frames from the online session object's slot 8 and S 0x827630 turns into the native input delay: offline
+  (our battles) there is no session, nothing is pushed and the sum stays 0. Expected verdict: not state in our battles; the
+  lab word watch that proves it is not built.
+- **Hash crash (5b0c15a0):** BlackOut's std::deque read as a vector, see the commit; lab/VectorAudit checks every hashed
+  triple after each x1 save.
+- **Rig note:** concurrent runs must use one installed build (the launcher copies the sidecar to
+  `SfxtSidecar.run.dll`, which a running copy keeps locked: a run started later silently uses the old build).
+
+**Where it stands and the exact next step (fourth engineer, 2026-12-04 ~02:40 UTC).** N = 1 reaches the match end on
+MSR/0 with 0 mismatches. Next, in order: (1) find why the Eva pools differ after a replay (ReplayAudit's first difference is
+MSR frame 938, deterministic: the replay of 937 makes one more effect than its first play, seed c2447b9b vs fc3e754b).
+Candidates in our replay mechanics: the owed kills (the first play kills inside Container::vf14 in list order, the replay
+before it), the reclaim's hold answers, Eva manager state outside EffectState's copy (any manager word besides the pools,
+free stacks, live list and seed). Log the Vfx spawns and Eva creations of update 937 in both plays (a lab trace on
+Container::vf11 and on the EmEffect create), diff them. That fixes the alive-byte stops and effects reappearing after a
+rollback. (2) Merge `ember/integration` 443764ba into `ember/game` (product code, FRaccie's netcode gone), drop the inline
+namespace `core` in the six game/battle headers if nothing needs it, use `SFXT_GRAB` for picture checks (a)-(g).
+(3) The orphan audit's owners (stage effects in the Lua registry, S global 0x11CC838) so `eva: orphans` can gate; the
+desktop missing-spark question (60 fps cap vs uncapped, core unbound vs bound) with the determinism lane. (4) The R2 ladder:
+N = 2, 4, 8, random, mispredict on MSR first (it is clean at N = 1), then ELV, UWZ, items, Tekken, guests; Proton.
+(5) Coverage items 2-4 in the lab, the review findings left (hash-report callbacks, vector masks written twice, the lab
+selection in Sidecar.cxx: gone on the product line, the hold's two tables, the duplicated x1 logging, BattleEffects'
+presentation-actor hooks into their own module), the first-save cost (15-38 ms once: pre-touch the rings at Bind).
