@@ -113,22 +113,9 @@ foreach ($target in $layout.Keys) {
 		Copy-Item -LiteralPath $from -Destination (Join-Path $destination $target)
 	}
 }
-# Dependency notices: the resolved packages' licences and the helper's crates (the library's script reads cargo from
-# $CARGO_HOME/bin/cargo.exe; on Linux a folder of its own gives it that name).
+# Dependency notices: the resolved packages' licences and the helper's crates (the library's script runs the cargo of
+# the cargo home in use, CARGO_HOME).
 $python = if ($IsWindows) { 'python' } else { 'python3' }
-$cargoHome = $env:CARGO_HOME
-if (!$IsWindows) {
-	$cargoHome = Join-Path $BuildDir 'cargo-home'
-	New-Item -ItemType Directory -Path (Join-Path $cargoHome 'bin') -Force | Out-Null
-	$cargo = (Get-Command cargo -CommandType Application).Source
-	if (!(Test-Path (Join-Path $cargoHome 'bin/cargo.exe'))) { New-Item -ItemType SymbolicLink -Path (Join-Path $cargoHome 'bin/cargo.exe') -Target $cargo | Out-Null }
-	# The registry the helper was built from: the cargo home in use (CARGO_HOME), else the default one.
-	$registry = Join-Path $(if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME '.cargo' }) 'registry'
-	$link = Join-Path $cargoHome 'registry'
-	Remove-Item -LiteralPath $link -Force -ErrorAction SilentlyContinue # made again each time (a dangling link reads as absent)
-	New-Item -ItemType SymbolicLink -Path $link -Target $registry | Out-Null
-}
-$env:CARGO_HOME = $cargoHome
 & $python -I (Join-Path $emberRoot 'scripts/collect-notices.py') --build-dir $BuildDir --output (Join-Path $destination 'notices/THIRD_PARTY_LICENSES.txt') `
 	--product 'SFxT Ember' --native cli11 detours fmt ggpo imgui nlohmann-json sdl3 spdlog zlib | Out-Host
 if ($LASTEXITCODE) { throw 'Dependency notice collection failed' }
