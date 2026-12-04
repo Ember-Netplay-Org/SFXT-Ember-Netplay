@@ -36,9 +36,11 @@ using sf4e::netplay::RoomState;
 enum class Side { Host, Guest };
 enum class Stage { Setup, Join, Opening, Seat, Play, Done, Stopped };
 
-// SFXT_DEV_LEAVE: this copy leaves the room `seconds` after its seat, or that long into its first match.
+// SFXT_DEV_LEAVE: this copy leaves the room `seconds` after its seat, or that long into its first match; or, as the
+// host, kicks the other member or closes the room that long after its seat.
 struct Leave {
 	enum class From { Seat, FirstMatch } from = From::FirstMatch;
+	enum class How { Leave, Kick, Close } how = How::Leave;
 	int seconds = 0;
 };
 
@@ -92,8 +94,10 @@ std::optional<Plan> ReadPlan() {
 		else if (std::strcmp(type, "classic")) sfxt::Log("dev room: SFXT_DEV_ROOM_TYPE=%s is not classic|arcade|king: Classic", type);
 	}
 	if (const char* leave = std::getenv("SFXT_DEV_LEAVE"); leave && *leave) {
-		const bool fromSeat = std::strncmp(leave, "seat:", 5) == 0;
-		plan.leave = Leave{fromSeat ? Leave::From::Seat : Leave::From::FirstMatch, std::atoi(fromSeat ? leave + 5 : leave)};
+		const char* colon = std::strchr(leave, ':');
+		const std::string word = colon ? std::string(leave, colon) : std::string();
+		const Leave::How how = word == "kick" ? Leave::How::Kick : word == "close" ? Leave::How::Close : Leave::How::Leave;
+		plan.leave = Leave{colon ? Leave::From::Seat : Leave::From::FirstMatch, how, std::atoi(colon ? colon + 1 : leave)};
 	}
 	if (const char* hold = std::getenv("SFXT_DEV_HOLD")) plan.holdSeconds = static_cast<unsigned>(std::strtoul(hold, nullptr, 10));
 	if (const char* recolour = std::getenv("SFXT_DEV_RECOLOUR"); recolour && *recolour) {
@@ -279,9 +283,7 @@ private:
 		}
 		lastMatch_ = match;
 		if (LeaveDue()) {
-			facade::SubmitRuntimeCommand(commands::LeaveRoom{now.session.generation});
-			sfxt::Log("dev room: done: left the room %d s %s (SFXT_DEV_LEAVE)", plan_.leave->seconds,
-			          plan_.leave->from == Leave::From::Seat ? "after its seat" : "into its first match");
+			Depart(now);
 			Enter(Stage::Done);
 			return;
 		}
@@ -305,6 +307,28 @@ private:
 			facade::SubmitRuntimeCommand(std::move(ready));
 		}
 		if (Late(180 + plan_.holdSeconds)) Stop("ready", now.readyFailure.empty() ? "no game started" : now.readyFailure);
+	}
+
+	// SFXT_DEV_LEAVE's moment: this copy leaves, or as the host kicks the other member or closes the room.
+	void Depart(const Snapshot& now) {
+		const Leave& leave = *plan_.leave;
+		const char* when = leave.from == Leave::From::Seat ? "after its seat" : "into its first match";
+		if (leave.how == Leave::How::Leave) {
+			facade::SubmitRuntimeCommand(commands::LeaveRoom{now.session.generation});
+			sfxt::Log("dev room: done: left the room %d s %s (SFXT_DEV_LEAVE)", leave.seconds, when);
+			return;
+		}
+		const auto& room = now.Room();
+		commands::RoomAction act;
+		act.generation = now.session.generation;
+		act.roomAction.kind = leave.how == Leave::How::Kick ? sf4e::room::ActionKind::Kick : sf4e::room::ActionKind::Close;
+		act.roomAction.roomEpoch = room.roomEpoch;
+		act.roomAction.revision = room.revision;
+		for (const auto& member : room.members)
+			if (member.id != room.localMember) act.roomAction.target = member.id;
+		facade::SubmitRuntimeCommand(std::move(act));
+		sfxt::Log("dev room: done: %s %d s %s (SFXT_DEV_LEAVE)", leave.how == Leave::How::Kick ? "kicked the other member" : "closed the room",
+		          leave.seconds, when);
 	}
 
 	// SFXT_DEV_RECOLOUR, once the first match is over: the pick the next Ready carries, in other colours.
