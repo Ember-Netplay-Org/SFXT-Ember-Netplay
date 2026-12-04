@@ -43,6 +43,8 @@ public:
 	void Poll();
 	// The netplay battle, for the desync check; null before Install.
 	const sfxt::battle::NetplayBattle* Netplay() const { return netplay_ ? &*netplay_ : nullptr; }
+	// No room match is entered, armed or playing (anything that holds the game between matches may run).
+	bool Idle() const { return !entered_ && (!netplay_ || netplay_->Phase() == sfxt::battle::BattlePhase::Idle); }
 
 	// ember::game::Battle
 	Entry Enter() override;

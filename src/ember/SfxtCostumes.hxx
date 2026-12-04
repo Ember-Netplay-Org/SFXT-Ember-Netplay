@@ -24,6 +24,8 @@ std::optional<EditRefusal> Edit(int fighter, int costume, int slot);
 void LeaveEditor();
 // The player is in the game's editor (or on the way in or out): the shell stays away and the game has the input.
 bool PlayerInEditor();
+// Where the player's seat stands for a change of look: free, Ready, or a match on its way (the room's rule).
+SeatState Seat();
 // How the last visit ended, once.
 std::optional<EditResult> TakeEditResult();
 

@@ -3,6 +3,7 @@
 #include "ember/SfxtCostumes.hxx"
 
 #include "ember/EmberHost.hxx"
+#include "ember/RoomBattle.hxx"
 #include "ember/SfxtCostumePass.hxx"
 #include "ember/SfxtLookCache.hxx"
 #include "ember/SfxtPickStore.hxx"
@@ -202,8 +203,9 @@ void RunPass(IDirect3DDevice9* device, const Seen& seen)
 		s.passLogged = true;
 		return;
 	}
-	// A battle armed for the next Versus (a room's, or the developer's) is a match on its way too.
-	const bool mayRun = ShellShown() && SeatNow() == SeatState::Free && !sfxt::game::LaunchArmed();
+	// A battle armed for the next Versus (a room's, or the developer's) is a match on its way too, and a room match that
+	// is entered and not yet closed (its battle, its outro, the way back) holds the game whatever the seat says.
+	const bool mayRun = ShellShown() && SeatNow() == SeatState::Free && !sfxt::game::LaunchArmed() && RoomBattles().Idle();
 	Ask ask;
 	const CostumePass::Frame frame = s.pass->Step(mayRun, seen, ask);
 	Carry(ask);
@@ -211,39 +213,10 @@ void RunPass(IDirect3DDevice9* device, const Seen& seen)
 	if (frame.capture) TakePicture(device, *frame.capture);
 }
 
-// SFXT_DEV_EDIT=point|partner[,<seconds>|,ready] (docs/guides/DEV_SWITCHES.md): that fighter's visit is asked for as
-// "Customize colours" asks for it, at the main menu or under the shell; in a room (or with SFXT_DEV_ROOM, once in one)
-// only seated with both seats filled. With seconds, that long after it first could be, then every two seconds while
-// the room refuses it (each refusal logged), until one starts; with "ready", once, the first frame the seat is Ready (the
-// refusal's check). A two-copy room run edits while seated with no global input.
-void DevEdit()
-{
-	static const char* setting = std::getenv("SFXT_DEV_EDIT");
-	static const bool roomRun = std::getenv("SFXT_DEV_ROOM") != nullptr;
-	static bool done = false;
-	static ULONGLONG nextTry = 0;
-	if (done || !setting || !*setting || !EmberRuntimeRunning() || PlaceNow() == Place::Elsewhere) return;
-	const auto snapshot = facade::GetRuntimeSnapshotShared();
-	const bool inRoom = snapshot->session.room != sf4e::netplay::RoomState::Idle;
-	int seat = 0;
-	const sf4e::room::Table* table = SeatTable(*snapshot, &seat);
-	if ((roomRun && !inRoom) || (inRoom && (!table || !table->p1 || !table->p2))) return;
-	const char* comma = std::strchr(setting, ',');
-	const bool whenReady = comma && std::strcmp(comma + 1, "ready") == 0;
-	if (whenReady && SeatNow() != SeatState::Ready) return;
-	const ULONGLONG now = GetTickCount64();
-	if (!nextTry) nextTry = now + (comma && !whenReady ? std::strtoull(comma + 1, nullptr, 10) * 1000 : 0);
-	if (now < nextTry) return;
-	nextTry = now + 2000;
-	const picks::SfxtFighter& member = std::strncmp(setting, "partner", 7) == 0 ? CurrentPick().team.partner : CurrentPick().team.point;
-	done = !Edit(member.id, member.costume, looks::CustomSlotOf(member.colour).value_or(0)) || whenReady;
-}
-
 } // namespace
 
 void Frame(IDirect3DDevice9* device)
 {
-	DevEdit();
 	const Seen seen = Observe();
 	// A visit has the mode whenever there is one, from wherever the pass left it; the pass only when there is none.
 	if (s_state.journey.Active()) RunVisit(seen);
@@ -265,6 +238,11 @@ std::optional<EditRefusal> Edit(int fighter, int costume, int slot)
 void LeaveEditor()
 {
 	s_state.journey.Leave();
+}
+
+SeatState Seat()
+{
+	return SeatNow();
 }
 
 bool PlayerInEditor()
