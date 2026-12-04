@@ -38,8 +38,7 @@ struct Cadence {
 	bool started = false;
 } s_cadence;
 
-// A long frame's line: where the frame before its limiter exit went, part by part (game/FramePart; the limiter's wait
-// at the end of a long frame is short, the long part is the work before it).
+// A long frame's line: where the time from the last limiter exit to this one went, part by part (game/FramePart).
 void LogLongFrame(double ms) {
 	const std::array<double, kFrameParts>& parts = LastFrameParts();
 	char line[200];
@@ -111,11 +110,11 @@ int PacedFrameEnd(void* self, float a, std::uint8_t* limiter) {
 }
 
 int __fastcall FrameEndDetour(void* self, void*, float a) {
-	FrameEndReached();
 	FrameEnded();
 	auto* limiter = static_cast<std::uint8_t*>(self) - kLimiterFromFrameEnd;
 	const std::int64_t exitBefore = *reinterpret_cast<std::int64_t*>(limiter + kLastExit);
 	const int result = PacedFrameEnd(self, a, limiter);
+	FrameEndReached(); // the parts of the frame that just ended, from the last limiter exit to this one
 	const std::int64_t exitAfter = *reinterpret_cast<std::int64_t*>(limiter + kLastExit);
 	if (exitBefore && exitAfter != exitBefore)
 		NoteInterval((exitAfter - exitBefore) * TickMs(), *reinterpret_cast<std::uint32_t*>(limiter + kSkipCount));
