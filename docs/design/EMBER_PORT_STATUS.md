@@ -35,5 +35,17 @@ stay as the reverse-engineering record). Removed by policy: the crash report upl
 - Silencing and warnings (the bridge's moderation), the in-fight notices under an impaired link.
 - Spectating, replays, rematch in place, rank emblems, the match strip: off by design (`EMBER_SHELL.md`, the feature
   table).
-- The package: `installer/sfxt-ember.iss` is still FRaccie's (it names the old bridge); shipping `sf4-net.exe` and the
-  library's launcher is the next packaging step (`EMBER_SHELL.md`, "What M3 and later must connect").
+- The package: `installer/sfxt-ember.iss` still names FRaccie's `sfxt-bridge.exe` and its firewall rule; shipping
+  `sf4-net.exe` and the library's launcher belongs to the packaging work when it resumes (`ember/playtest` is its
+  resume point; `EMBER_SHELL.md`, "What M3 and later must connect").
+
+## Decisions for Kate
+
+- **A library-level "match gone" event.** SFxT's `RoomBattle::Poll` asks `facade::IsRuntimeMatchLive()` every frame so
+  that a battle loaded for a match that failed leaves (`NetplayBattle::MatchGone`), because the library's
+  `CancelLocalMatch` aborts only a live session and drops only an armed launch. The library could instead tell the
+  game adapter, from `CancelLocalMatch`, that the match is gone for a battle with no live session; SF4 and SFV do not
+  need it today (SF4's session is live from GGPO's start, SFV polls before its session), so it changes their shape.
+- **Training's host in the library.** `src/ember/SfxtTrainingHost.cxx` is close to SFV Ember's `SfvTrainingHost`
+  (the pad's chord, the controls, F5-F8, the HUD); a `ui::TrainingHost` in the library over the lab's read and submit
+  functions would leave each game only its install, and changes SFV's.
