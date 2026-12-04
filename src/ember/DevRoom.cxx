@@ -55,20 +55,18 @@ struct Plan {
 	int rounds = 1, roundSeconds = 30;
 	sf4e::room::RoomType type = sf4e::room::RoomType::Classic;
 	std::optional<Leave> leave;
-<<<<<<< HEAD
 	// SFXT_DEV_TRAINING=room: seated and alone at the table, this copy waits in Training (the room's Wait in Training)
 	// until its opponent sits down and the call brings it back. SFXT_DEV_SIT_WHEN=training: this copy takes its seat only
-	// once another member is in Training.
+	// once another member is in Training (with `,<seconds>`, that long after it first saw them there).
 	bool waitInTraining = false;
 	bool sitWhenOtherTrains = false;
-=======
+	int sitAfterSeconds = 0;
 	// SFXT_DEV_RECOLOUR=<point>,<partner>: after the first match, the pick's two colours (looks::Colour) become these, so
 	// the next Ready carries another seat payload (a rematch must launch with it, never go on with the last one's).
 	std::optional<std::array<int, 2>> recolour;
 	// SFXT_DEV_HOLD=<seconds>: the first Ready waits this long after the seat (time for SFXT_DEV_EDIT's editor visit
 	// while the seat is free, and for the other copy to close the room on it).
 	unsigned holdSeconds = 0;
->>>>>>> ember/integration
 };
 
 // SFXT_DEV_LEAVE: `<seconds>` into the first match, `seat:<seconds>` after the seat, or for the host `kick:<seconds>` and
@@ -122,7 +120,10 @@ std::optional<Plan> ReadPlan() {
 	}
 	const char* training = std::getenv("SFXT_DEV_TRAINING");
 	plan.waitInTraining = training && std::strcmp(training, "room") == 0;
-	if (const char* when = std::getenv("SFXT_DEV_SIT_WHEN")) plan.sitWhenOtherTrains = std::strcmp(when, "training") == 0;
+	if (const char* when = std::getenv("SFXT_DEV_SIT_WHEN"); when && std::strncmp(when, "training", 8) == 0) {
+		plan.sitWhenOtherTrains = true;
+		if (when[8] == ',') plan.sitAfterSeconds = std::atoi(when + 9);
+	}
 	if (const char* leave = std::getenv("SFXT_DEV_LEAVE"); leave && *leave) {
 		plan.leave = ReadLeave(leave, plan.side);
 		if (!plan.leave) sfxt::Log("dev room: SFXT_DEV_LEAVE=%s is not <s>, seat:<s>, or (the host) kick:<s> or close:<s>: the copy stays", leave);
@@ -287,8 +288,15 @@ private:
 		return false;
 	}
 
+	// Another member has been in Training for the plan's seconds.
+	bool OtherSeenTraining(const Snapshot& now) {
+		if (!OtherTrains(now)) return false;
+		if (!otherTrainingMs_) otherTrainingMs_ = GetTickCount64();
+		return GetTickCount64() - otherTrainingMs_ >= static_cast<ULONGLONG>(plan_.sitAfterSeconds) * 1000;
+	}
+
 	void Seat(const Snapshot& now) {
-		if (plan_.sitWhenOtherTrains && now.localSlot != SeatIndex() && !OtherTrains(now)) {
+		if (plan_.sitWhenOtherTrains && now.localSlot != SeatIndex() && !OtherSeenTraining(now)) {
 			if (Late(240)) Stop("seat", "no other member went into Training");
 			return;
 		}
@@ -412,7 +420,7 @@ private:
 		return plan_.leave && leaveClockMs_ && GetTickCount64() - leaveClockMs_ > static_cast<ULONGLONG>(plan_.leave->seconds) * 1000;
 	}
 
-	ULONGLONG enteredMs_ = 0, lastSentMs_ = 0, leaveClockMs_ = 0, readyNotBeforeMs_ = 0;
+	ULONGLONG enteredMs_ = 0, lastSentMs_ = 0, leaveClockMs_ = 0, readyNotBeforeMs_ = 0, otherTrainingMs_ = 0;
 	bool sentOnce_ = false;
 	int played_ = 0;
 	int openings_ = 0; // room openings (host) or joins (guest) asked for beyond the first

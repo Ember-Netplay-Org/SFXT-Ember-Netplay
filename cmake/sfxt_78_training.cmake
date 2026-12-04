@@ -2,7 +2,7 @@
 # Home and from a room's Wait in Training. The game-facing half joins sfxt_game under its rule (Windows and Detours only):
 # the Training launch and the battle's follow (TrainingMode), the fighters as the frame meter reads them (FighterReader).
 # The library glue: the runtime's Training service with the room's call (SfxtTraining), what Ember draws over the battle
-# (SfxtTrainingHud) and the frame meter (SfxtFrameMeter).
+# (SfxtTrainingHud) and the frame meter (SfxtFrameMeter, fed by SfxtMeterSample).
 target_sources(sfxt_game PRIVATE "${SFXT_GAME_DIR}/TrainingMode.cxx" "${SFXT_GAME_DIR}/FighterReader.cxx")
 target_sources(sfxt_ember PRIVATE "${SFXT_EMBER_DIR}/SfxtTraining.cxx" "${SFXT_EMBER_DIR}/SfxtTrainingHud.cxx"
-    "${SFXT_EMBER_DIR}/SfxtFrameMeter.cxx")
+    "${SFXT_EMBER_DIR}/SfxtFrameMeter.cxx" "${SFXT_EMBER_DIR}/SfxtMeterSample.cxx")
