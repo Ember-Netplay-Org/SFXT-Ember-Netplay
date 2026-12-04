@@ -165,7 +165,7 @@ void TheCameraMasksOnlyTheDisplaysWords() {
 	CHECK(Same(Runs(Masked(view->groups, HashScope::Local, false, from, 0x200)), {{0, 4}}));
 	CHECK(std::none_of(RegionMasks().begin(), RegionMasks().end(), [](const RegionMask& r) { return r.kind == RegionKind::Camera; }));
 	const auto lens = RegionRow(RegionKind::CameraLens);
-	CHECK(Same(Runs(Masked(lens, HashScope::Peers, false, 0, 0xE0 - 0x10)), {{0x40, 0x44}, {0x54, 0x58}, {0xC4, 0xCC}}));
+	CHECK(Same(Runs(Masked(lens, HashScope::Peers, false, 0, 0xE0 - 0x10)), {{0x40, 0x44}, {0x54, 0x58}, {0xBC, 0xCC}}));
 	CHECK(Runs(Masked(lens, HashScope::Local, false, 0, 0xE0 - 0x10)).empty());
 }
 

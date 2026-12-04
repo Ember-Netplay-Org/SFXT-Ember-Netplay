@@ -191,9 +191,16 @@ constexpr MaskGroup kCamera[] = {{MaskScope::PeersOnly, MaskWhen::Always, kViewP
 constexpr std::uint32_t kLensBegin = 0x10;
 constexpr ByteRange kLensDisplayTerms[] = {
 	{0x50 - kLensBegin, 0x54 - kLensBegin}, {0x64 - kLensBegin, 0x68 - kLensBegin}, {0xD4 - kLensBegin, 0xDC - kLensBegin}};
+// And +0xCC, +0xD0: the frustum's side-plane terms (the cosine and sine of half the field of view) that S 0xB5ECA0
+// builds with the C runtime's tan and sqrt; Windows' and Wine's runtimes put them 1 ULP apart. Read by the Eva renderer's
+// culling only (EMBER_DETERMINISM.md section 7).
+constexpr ByteRange kLensRuntimeTerms[] = {{0xCC - kLensBegin, 0xD4 - kLensBegin}};
 constexpr MaskGroup kCameraLens[] = {
 	{MaskScope::PeersOnly, MaskWhen::Always, kLensDisplayTerms,
-	 "each machine's display: the aspect ratio, its field of view and the projection's scale terms (EMBER_DETERMINISM.md 7)"}};
+	 "each machine's display: the aspect ratio, its field of view and the projection's scale terms (EMBER_DETERMINISM.md 7)"},
+	{MaskScope::PeersOnly, MaskWhen::Always, kLensRuntimeTerms,
+	 "sin/cos of half the field of view from each machine's C runtime: 1 ULP apart between Windows and Wine; feeds only "
+	 "the projection"}};
 constexpr ByteRange kAiOwnBuffer[] = {{0x1A4, 0x1A8}};
 constexpr MaskGroup kAi[] = {{MaskScope::Both, MaskWhen::Always, kAiOwnBuffer, kOwnBuffer},
                              {MaskScope::PeersOnly, MaskWhen::Always, kWhole,
