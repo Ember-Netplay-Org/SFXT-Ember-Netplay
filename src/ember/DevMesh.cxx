@@ -1,4 +1,6 @@
 // A developer's netplay battle between N copies with no room (DevMesh.hxx).
+#include <winsock2.h> // before anything that brings in windows.h
+
 #include "ember/DevMesh.hxx"
 
 #include "battle/NetplayBattle.hxx"
@@ -38,6 +40,13 @@ std::optional<MeshPlan> ReadPlan() {
 		plan.delay >= 0 && plan.delay <= sf4e::InputDelayWireCeiling;
 	if (!usable) {
 		sfxt::Log("dev mesh: SFXT_DEV_MESH=%s is not <me>,<machines 2 or 4>,<base port>[,<matches>] (or SFXT_DEV_DELAY is out of range): off", mesh);
+		return std::nullopt;
+	}
+	// A room's match has Winsock started by the room's match session; with no room, GGPO's socket needs it from here (once
+	// for the process: the mesh's plan is read once).
+	WSADATA winsock{};
+	if (const int failed = WSAStartup(MAKEWORD(2, 2), &winsock)) {
+		sfxt::Log("dev mesh: Winsock did not start (%d): off", failed);
 		return std::nullopt;
 	}
 	sfxt::Log("dev mesh: GGPO player %d of %d at 127.0.0.1:%u, delay %d, %d match(es), battle seed %08x", plan.me + 1, plan.machines,
