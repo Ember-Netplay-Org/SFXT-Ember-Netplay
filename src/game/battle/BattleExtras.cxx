@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <cstring>
+#include <string_view>
 
+#include "game/battle/ActorComponents.hxx"
 #include "game/battle/ActorTimers.hxx"
 #include "game/battle/FighterTail.hxx"
 #include "game/battle/RngSeeds.hxx"
@@ -41,6 +43,38 @@ constexpr Range kVoiceState = {0x170, 0x178};
 constexpr Range kCameraState[] = {{0x74, 0x84}, {0x90, 0xA4}, {0xB0, 0x128}};
 constexpr std::size_t kEmCameras[] = {0x54, 0x5C, 0x64};
 constexpr Range kEmCamera = {0x10, 0xE0};
+// E13: the looping sounds a fighter's UniqueControlComponent keeps playing while its condition holds (Pandora's, a
+// character's own): the handle of the one playing, which its update (vf9, S 0x8A49E0) plays when the word is 0 and stops
+// and clears when the condition ends; ALS's subclass (vf9, S 0x8C7250) keeps a second at +0x70. The memento of these
+// classes does not record them (the coverage audit's MISSING rows). A restore left the first play's handle there, so
+// the replay neither played the sound again nor stopped it, and the stubs it held went out of step with the sim's: the
+// sound was never heard, or heard again after it had been stopped (in-game synctest, UWZ/0 pandora, 2026-12-04: 26
+// plays and 23 stops of the first play the replay did not repeat; two copies: Kate's "restarted" lines). The classes
+// are told by their RTTI name (every Battle::Chara::Detail one derives from the base).
+// And the handles of the sounds a fighter's Action::SoundControlComponent (and its Chara::Detail subclass) plays per
+// voice slot 1..15 (categories 5..8): a new play of a slot stops the slot's last sound first (vf5, S 0xBAB7B0), and a
+// state change stops slot 1 (S 0x8AAFC0): +0xA4..+0xE0, in no memento. A restore left the first play's newer handles
+// there, so the replay stopped the wrong sound and the older one played on (8 stops of the first play the replay did not
+// repeat in the same set).
+constexpr Range kUniqueSound = {0x6C, 0x70}, kUniqueSoundAls = {0x70, 0x74}, kSlotSounds = {0xA4, 0xE0};
+constexpr const char kUniqueControlName[] = "UniqueControlComponent@";
+constexpr const char kUniqueControlAls[] = ".?AVUniqueControlComponent@ALS@Detail@Chara@Battle@SFTK@XG@@";
+constexpr const char kBattleCharaDetail[] = "@Detail@Chara@Battle@SFTK@XG@@";
+constexpr const char kSoundControlAction[] = ".?AVSoundControlComponent@Action@Battle@SFTK@XG@@";
+constexpr const char kSoundControlChara[] = ".?AVSoundControlComponent@Detail@Chara@Battle@SFTK@XG@@";
+
+// The RTTI type name of a polymorphic object (vftable[-1] the complete object locator, +0xC its type descriptor, +0x8 the
+// name), empty when the words are not one.
+std::string_view RttiName(const void* object) {
+	const auto* vftable = *static_cast<const std::uint32_t* const*>(object);
+	if (!vftable) return {};
+	const auto locator = vftable[-1];
+	if (!locator) return {};
+	const auto descriptor = *reinterpret_cast<const std::uint32_t*>(static_cast<std::uintptr_t>(locator) + 0xC);
+	if (!descriptor) return {};
+	return reinterpret_cast<const char*>(static_cast<std::uintptr_t>(descriptor) + 0x8);
+}
+
 // E11: Battle::ReplayIO's four slots ({+0x10 + 0x94 i}, state +0x8C: 0 idle, 1 record, 2 play).
 constexpr std::size_t kReplaySlots = 0x10, kReplaySlotSize = 0x94, kReplaySlotCount = 4, kReplayState = 0x8C;
 
@@ -72,6 +106,7 @@ const char* Describe(ExtraPart part) {
 	case ExtraPart::Voice: return "E8 voice";
 	case ExtraPart::Seed: return "E9 embedded seed";
 	case ExtraPart::Camera: return "E12 camera";
+	case ExtraPart::SoundHolder: return "E13 sound holder";
 	}
 	return "";
 }
@@ -158,6 +193,7 @@ ExtrasBind BattleExtras::FindOwners(const BattleSystem& s) {
 		if (std::uint8_t* voice = engine_->VoiceComponent(fighter)) {
 			AddFixed(ExtraPart::Voice, RegionKind::Plain, fighter, voice + kVoiceState.begin, kVoiceState.end - kVoiceState.begin);
 		}
+		AddSoundHolders(fighter);
 	});
 	if (void* camera = s.Find(a.objects.cameraActor)) {
 		for (const Range part : kCameraState) AddFixed(ExtraPart::Camera, RegionKind::Camera, camera, Bytes(camera) + part.begin, part.end - part.begin);
@@ -169,6 +205,20 @@ ExtrasBind BattleExtras::FindOwners(const BattleSystem& s) {
 	}
 	if (fighters == 0) return ExtrasBind::NoFighters;
 	return everyMotion ? ExtrasBind::Bound : ExtrasBind::NoActionComponent;
+}
+
+// E13: the fighter's components (+0x38) that keep sound handles: its UniqueControlComponent's looping sounds and its
+// SoundControlComponent's voice slots.
+void BattleExtras::AddSoundHolders(void* fighter) {
+	actor_components::ForEachComponent(reinterpret_cast<std::uintptr_t>(fighter), [&](std::uintptr_t component) {
+		const std::string_view name = RttiName(reinterpret_cast<const void*>(component));
+		auto* bytes = reinterpret_cast<std::uint8_t*>(component);
+		const auto add = [&](Range r) { AddFixed(ExtraPart::SoundHolder, RegionKind::Plain, fighter, bytes + r.begin, r.end - r.begin); };
+		if (name == kSoundControlAction || name == kSoundControlChara) add(kSlotSounds);
+		if (name.find(kUniqueControlName) == std::string_view::npos || !name.ends_with(kBattleCharaDetail)) return;
+		add(kUniqueSound);
+		if (name == kUniqueControlAls) add(kUniqueSoundAls);
+	});
 }
 
 void BattleExtras::AddFixed(ExtraPart part, RegionKind kind, void* owner, std::uint8_t* at, std::size_t size) {

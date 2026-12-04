@@ -145,6 +145,14 @@ public:
 	// The hooks' answers, each for the game thread inside a call of the Actor. The glue calls the Actor's own where an
 	// answer says it was not a stub's.
 	std::uint32_t OnPlay(const net::SoundArgs& args);
+	// Where the next call came from in the exe (preferred-base VAs, innermost first): a `sound: ... from` line with the
+	// detail lines.
+	struct CallerPath {
+		std::array<std::uint32_t, 8> va{};
+		std::size_t count = 0;
+	};
+	bool Detailed() const { return log_.Detailed(); }
+	void NoteCaller(const char* call, const CallerPath& path) const;
 	bool OnStop(void* actor, std::uint32_t handle);                       // true: a stub's, answered
 	std::optional<int> OnPlaying(void* actor, std::uint32_t handle);      // nullopt: a real handle
 	std::optional<int> OnCue(void* actor, std::uint32_t handle);

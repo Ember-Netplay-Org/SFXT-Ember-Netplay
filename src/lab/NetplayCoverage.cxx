@@ -36,7 +36,7 @@ public:
 		if (frame > newest_ && game_.Bound()) {
 			newest_ = frame;
 			coverage_.At(frame);
-			if (const std::uint8_t* machine = game_.View().FlowMachine()) coverage_.Request(machine + kRequest);
+			if (const std::uint8_t* machine = game_.View().FlowMachine()) coverage_.Request(machine + kRequest, game_.View());
 		}
 		if (inner_) inner_->Saved(slot, frame);
 	}

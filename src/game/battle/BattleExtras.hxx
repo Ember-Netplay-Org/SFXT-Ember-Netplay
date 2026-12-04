@@ -64,7 +64,7 @@ enum class RegionKind : std::uint8_t {
 
 // Which row of the gap list a region is (the table above), for names in dumps and synctest reports.
 enum class ExtraPart : std::uint8_t {
-	InputWindow, FighterTail, Motion, ActorTimers, TimeState, UpdateControl, FreezeLatch, Voice, Seed, Camera
+	InputWindow, FighterTail, Motion, ActorTimers, TimeState, UpdateControl, FreezeLatch, Voice, Seed, Camera, SoundHolder
 };
 const char* Describe(ExtraPart part);
 
@@ -139,6 +139,7 @@ private:
 		bool complete = false;
 	};
 	ExtrasBind FindOwners(const BattleSystem& s);
+	void AddSoundHolders(void* fighter);
 	void AddFixed(ExtraPart part, RegionKind kind, void* owner, std::uint8_t* at, std::size_t size);
 	bool Append(Slot& slot, ExtraPart part, RegionKind kind, void* owner, std::uint8_t* at, std::size_t size);
 	bool AppendSeeds(Slot& slot, const BattleSystem& s, void* object);

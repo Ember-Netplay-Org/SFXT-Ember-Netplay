@@ -2,6 +2,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 
 #include "lab/Readable.hxx"
 
@@ -64,14 +65,21 @@ std::string BytesOf(const void* what) {
 	return text;
 }
 
-// The Match director's tallies (S 0x81A930): a bitset at +0xD4, then four fighters' 14 words from +0xD8.
-constexpr std::size_t kTallyBits = 0xD4, kTallies = 0xD8, kTallyWords = 14, kTalliedFighters = 4;
+// The Match director's tallies (S 0x81A930): a bitset at +0xD4, then four fighters' 14 words from +0xD8. Each word by what
+// the handler counts into it: an "Attack" event by the attacker's move flags (its +0x94: 0x20, 0x40, 0x80, 0x100, 0x2;
+// 0x2000 while the fighter's command-gem bit is set, which it clears), "Gem" events (two kinds), "AssaultStart",
+// "PandoraStart", "Reversal", the recovery group, "Counter", and the round-won message (dword_11CC454).
+constexpr std::size_t kTallyBits = 0xD4, kTallies = 0xD8;
+constexpr const char* kTallyNames[] = {"attack 0x20", "attack 0x40", "attack 0x80", "attack 0x100", "attack 0x2", "gem command hit",
+                                       "gem other", "gem", "AssaultStart", "PandoraStart", "Reversal", "recoveries", "Counter",
+                                       "rounds won"};
 
 } // namespace
 
 void Coverage::Begin() {
 	battle_.clear();
 	request_.clear();
+	tallies_ = {};
 	ended_ = false;
 }
 
@@ -82,11 +90,41 @@ void Coverage::Count(std::string key) {
 	++run_[std::move(key)];
 }
 
-void Coverage::Request(const std::uint8_t* request) {
+void Coverage::Request(const std::uint8_t* request, const game::BattleSystem& s) {
 	std::string name = NameAt(request);
 	if (name.empty() || name == request_) return;
 	request_ = name;
 	Count("flow " + name);
+	ReadTallies(s);
+}
+
+void Coverage::ReadTallies(const game::BattleSystem& s) {
+	s.ForEachObject([&](void* object) {
+		if (!s.Is(object, s.Addresses().objects.matchDirector)) return;
+		const auto* director = static_cast<const std::uint8_t*>(object);
+		tallies_.read = true;
+		std::memcpy(&tallies_.bits, director + kTallyBits, sizeof tallies_.bits);
+		std::memcpy(tallies_.words.data(), director + kTallies, sizeof tallies_.words);
+	});
+}
+
+void Coverage::LogTallies(unsigned battle) {
+	if (!tallies_.read) {
+		netplay::Logf(log_, "coverage: battle %u: match tallies never read (no Match director at a scene change)", battle);
+		return;
+	}
+	static_assert(std::size(kTallyNames) == kTallyWords);
+	for (std::size_t fighter = 0; fighter < kTalliedFighters; ++fighter) {
+		std::string words;
+		for (std::size_t w = 0; w < kTallyWords; ++w) {
+			const std::uint32_t value = tallies_.words[fighter][w];
+			if (!value) continue;
+			words += (words.empty() ? "" : ", ") + std::string(kTallyNames[w]) + " " + std::to_string(value);
+			run_["fighters' " + std::string(kTallyNames[w])] += static_cast<int>(value);
+		}
+		netplay::Logf(log_, "coverage: battle %u: match tallies fighter %zu: %s (command gem bits %x)", battle, fighter,
+		              words.empty() ? "nothing" : words.c_str(), tallies_.bits);
+	}
 }
 
 void Coverage::Posted(game::BattleEffects::StagePost kind, const void* what) {
@@ -106,21 +144,8 @@ void Coverage::End(unsigned battle, const game::BattleSystem& s) {
 	ended_ = true;
 	++battles_;
 	netplay::Logf(log_, "coverage: battle %u: %s", battle, Line(battle_).c_str());
-	s.ForEachObject([&](void* object) {
-		if (!s.Is(object, s.Addresses().objects.matchDirector)) return;
-		const auto* director = static_cast<const std::uint8_t*>(object);
-		std::uint32_t bits = 0;
-		std::memcpy(&bits, director + kTallyBits, sizeof bits);
-		for (std::size_t fighter = 0; fighter < kTalliedFighters; ++fighter) {
-			std::string words;
-			for (std::size_t w = 0; w < kTallyWords; ++w) {
-				std::uint32_t value = 0;
-				std::memcpy(&value, director + kTallies + (fighter * kTallyWords + w) * sizeof value, sizeof value);
-				words += (w ? " " : "") + std::to_string(value);
-			}
-			netplay::Logf(log_, "coverage: battle %u: match tallies fighter %zu: %s (bits %x)", battle, fighter, words.c_str(), bits);
-		}
-	});
+	ReadTallies(s);
+	LogTallies(battle);
 	netplay::Logf(log_, "coverage: the run's %u battles: %s", battles_, Line(run_).c_str());
 }
 

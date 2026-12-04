@@ -13,10 +13,16 @@
 //     CancelChange, FrontRise, Counter, AssaultStart, PandoraStart, CommandGemStart, Gem, Attack, Change, ...): counted by
 //     name where the posted object carries one (a std::string at one of a few offsets, checked printable), else by its
 //     first bytes;
-//   - the Match director's own per-fighter tallies at the battle's end (S 0x81A930 counts into +0xD8 + 0x38 * fighter,
-//     14 words each, and a bitset at +0xD4): logged raw beside the counts until each word is named by a targeted run.
+//   - the Match director's own per-fighter tallies (S 0x81A930 counts into +0xD8 + 0x38 * fighter, 14 words each, and a
+//     bitset at +0xD4), read at every scene change while the director lives (a room's session closes after it is gone)
+//     and logged by the name of the event or condition that counts each word (kTallyNames in Coverage.cxx): Attack hits
+//     by the attacker's move flags, Gem activations, AssaultStart (Cross Assault), PandoraStart, Reversal, the recovery
+//     group (ThrowThru, QuickStanding, CancelChange, FrontRise), Counter, and word 13, the rounds won. They are battle
+//     state (in the director's memento), so a replay never counts twice. Tags have no source yet (the HUD's change hook
+//     never fired in a lab battle; the Team actor's point index is still to find).
 // A battle's line and the run's running totals are logged at the battle's end. Game thread only.
 
+#include <array>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -38,21 +44,31 @@ public:
 	// frames of a floor change, a tag or a Cross Assault in its streams.
 	void At(int frame) { frame_ = frame; }
 	static constexpr int kTracedPerKey = 40;
-	// The scene machine's request now (its 0x1C bytes): counted when it changes.
-	void Request(const std::uint8_t* request);
+	// The scene machine's request now (its 0x1C bytes): counted when it changes, and the Match director's tallies read.
+	void Request(const std::uint8_t* request, const game::BattleSystem& s);
 	void Posted(game::BattleEffects::StagePost kind, const void* what) override;
-	// The battle's result is final, or the battle ends: its line, the Match director's tallies and the run's totals, once
-	// per battle (the counts after the first call stay out of them).
+	// The battle's result is final, or the battle ends: its line, the Match director's tallies (read now if the director
+	// still lives, else at the last scene change) and the run's totals, once per battle (the counts after the first call
+	// stay out of them).
 	void End(unsigned battle, const game::BattleSystem& s);
 
 private:
 	using Counts = std::map<std::string, int>;
+	static constexpr std::size_t kTallyWords = 14, kTalliedFighters = 4;
+	struct Tallies {
+		bool read = false;
+		std::uint32_t bits = 0;
+		std::array<std::array<std::uint32_t, kTallyWords>, kTalliedFighters> words{};
+	};
 	static std::string Line(const Counts& counts);
 	void Count(std::string key);
+	void ReadTallies(const game::BattleSystem& s);
+	void LogTallies(unsigned battle);
 
 	netplay::LogSink log_;
 	Counts battle_, run_;
 	std::string request_;
+	Tallies tallies_;
 	unsigned battles_ = 0;
 	bool ended_ = false;
 	int frame_ = -1; // the newest frame played, when a room match tells it (At)
