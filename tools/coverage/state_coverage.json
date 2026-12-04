@@ -54,8 +54,8 @@
 {
 "part": "E3",
 "owner": "XG::SFTK::Battle::Chara::Detail::ActionComponent",
-"begin": 2228,
-"end": 2236,
+"begin": 3700,
+"end": 3708,
 "kind": "live"
 },
 {
@@ -110,8 +110,8 @@
 {
 "part": "E6",
 "owner": "XG::SFTK::Battle::Detail::System->+0x54",
-"begin": 20,
-"end": 28,
+"begin": 16,
+"end": 64,
 "kind": "saved"
 },
 {
@@ -147,6 +147,97 @@
 "owner": "XG::SFTK::Battle::Detail::System->+0x24",
 "begin": 116,
 "end": 144,
+"kind": "saved"
+},
+{
+"part": "E12",
+"owner": "XG::SFTK::Battle::Camera::Detail::Actor",
+"begin": 116,
+"end": 132,
+"kind": "saved"
+},
+{
+"part": "E12",
+"owner": "XG::SFTK::Battle::Camera::Detail::Actor",
+"begin": 144,
+"end": 164,
+"kind": "saved"
+},
+{
+"part": "E12",
+"owner": "XG::SFTK::Battle::Camera::Detail::Actor",
+"begin": 176,
+"end": 296,
+"kind": "saved"
+},
+{
+"part": "E12",
+"owner": "XG::SFTK::Battle::Camera::Detail::Actor->+0x54",
+"begin": 16,
+"end": 224,
+"kind": "saved"
+},
+{
+"part": "E12",
+"owner": "XG::SFTK::Battle::Camera::Detail::Actor->+0x5C",
+"begin": 16,
+"end": 224,
+"kind": "saved"
+},
+{
+"part": "E12",
+"owner": "XG::SFTK::Battle::Camera::Detail::Actor->+0x64",
+"begin": 16,
+"end": 224,
+"kind": "saved"
+},
+{
+"part": "E13",
+"owner": "XG::SFTK::Battle::Chara::Detail::*UniqueControlComponent",
+"begin": 108,
+"end": 112,
+"kind": "saved"
+},
+{
+"part": "E13",
+"owner": "XG::SFTK::Battle::Chara::Detail::ALS::UniqueControlComponent",
+"begin": 112,
+"end": 116,
+"kind": "saved"
+},
+{
+"part": "E13",
+"owner": "XG::SFTK::Battle::Action::SoundControlComponent",
+"begin": 164,
+"end": 224,
+"kind": "saved"
+},
+{
+"part": "E13",
+"owner": "XG::SFTK::Battle::Chara::Detail::SoundControlComponent",
+"begin": 164,
+"end": 224,
+"kind": "saved"
+},
+{
+"part": "visual words",
+"owner": "XG::SFTK::Battle::Vfx::Impl::SettingComponent",
+"begin": 156,
+"end": 160,
+"kind": "saved"
+},
+{
+"part": "visual words",
+"owner": "XG::SFTK::Battle::Vfx::Impl::SettingComponent",
+"begin": 184,
+"end": 188,
+"kind": "saved"
+},
+{
+"part": "visual words",
+"owner": "XG::SFTK::Battle::Vfx::Impl::SettingComponent",
+"begin": 188,
+"end": 192,
 "kind": "saved"
 }
 ],
@@ -269,10 +360,6 @@
 8216
 ],
 [
-8240,
-8256
-],
-[
 8268,
 8284
 ],
@@ -287,6 +374,10 @@
 [
 9572,
 9588
+],
+[
+8240,
+8256
 ],
 [
 10096,
@@ -681,12 +772,16 @@
 ],
 "XG::SFTK::Battle::View::Director": [
 {
-"scope": "Both",
+"scope": "PeersOnly",
 "when": "Always",
 "ranges": [
 [
-0,
-4294967295
+80,
+84
+],
+[
+100,
+104
 ]
 ]
 }
@@ -852,7 +947,11 @@
 "ranges": [
 [
 16,
-20
+32
+],
+[
+36,
+40
 ]
 ]
 }
@@ -894,9 +993,13 @@
 "data_globals": {
 "0x1331994": "rng.emRandomSingleton",
 "0x11D01F8": "rng.emEffectSeed",
+"0x11D1060": "jobs.scheduler",
 "0x11D1058": "sound.cueSheets",
 "0x11D0158": "effects.manager",
-"0x11CD638": "replay.io"
+"0x11CFFA0": "effects.traceEngine",
+"0x11CD638": "replay.io",
+"0xF8A718": "versus.settingDefaults",
+"0xFC6C20": "costume.paletteRgba"
 }
 },
 "ranges": [
@@ -930,22 +1033,6 @@
 },
 {
 "owner": "XG::SFTK::Action::AttributeType",
-"offset": 4,
-"size": 4,
-"writers": [
-"XG::SFTK::Prop::Enumeration::vf0"
-],
-"memento": "no",
-"extra": "",
-"hashed": "-",
-"coverage": "MISSING",
-"pointer": false,
-"readers": [
-"XG::SFTK::Prop::Enumeration::vf0"
-]
-},
-{
-"owner": "XG::SFTK::Action::AttributeType",
 "offset": 20,
 "size": 4,
 "writers": [
@@ -957,22 +1044,6 @@
 "coverage": "unknown (no reader found)",
 "pointer": false,
 "readers": []
-},
-{
-"owner": "XG::SFTK::Action::AttributeType",
-"offset": 24,
-"size": 4,
-"writers": [
-"XG::SFTK::Prop::Enumeration::vf0"
-],
-"memento": "no",
-"extra": "",
-"hashed": "-",
-"coverage": "MISSING",
-"pointer": false,
-"readers": [
-"XG::SFTK::Prop::Enumeration::vf0"
-]
 },
 {
 "owner": "XG::SFTK::Action::Component",
@@ -1038,22 +1109,6 @@
 "XG::SFTK::Action::Engine::vf1",
 "XG::SFTK::Action::Engine::vf2",
 "XG::SFTK::Action::Engine::vf5"
-]
-},
-{
-"owner": "XG::SFTK::Action::Engine::Impl",
-"offset": 0,
-"size": 4,
-"writers": [
-"IMementoable_____::vf5"
-],
-"memento": "no",
-"extra": "",
-"hashed": "-",
-"coverage": "MISSING",
-"pointer": "heap",
-"readers": [
-"XG::SFTK::Action::Engine::Impl::vf2"
 ]
 },
 {
@@ -1612,7 +1667,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "not in a netplay battle (CPU player, Training mode, the native online session)",
 "pointer": "heap",
 "readers": [
 "XG::SFTK::Battle::AI::Detail::Actor::vf11",
@@ -1678,7 +1733,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "not in a netplay battle (CPU player, Training mode, the native online session)",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::AI::Detail::Actor::vf11",
@@ -1727,7 +1782,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "not in a netplay battle (CPU player, Training mode, the native online session)",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::AI::Detail::Actor::vf11",
@@ -1746,7 +1801,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "not in a netplay battle (CPU player, Training mode, the native online session)",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::AI::Detail::Actor::vf11",
@@ -1764,7 +1819,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "not in a netplay battle (CPU player, Training mode, the native online session)",
 "pointer": false,
 "readers": [
 "sub_4136F0",
@@ -1781,7 +1836,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "not in a netplay battle (CPU player, Training mode, the native online session)",
 "pointer": "heap",
 "readers": [
 "sub_B53570"
@@ -2050,22 +2105,6 @@
 },
 {
 "owner": "XG::SFTK::Battle::Action::ActorType",
-"offset": 4,
-"size": 4,
-"writers": [
-"XG::SFTK::Prop::Enumeration::vf0"
-],
-"memento": "no",
-"extra": "",
-"hashed": "-",
-"coverage": "MISSING",
-"pointer": false,
-"readers": [
-"XG::SFTK::Prop::Enumeration::vf0"
-]
-},
-{
-"owner": "XG::SFTK::Battle::Action::ActorType",
 "offset": 20,
 "size": 4,
 "writers": [
@@ -2077,22 +2116,6 @@
 "coverage": "unknown (no reader found)",
 "pointer": false,
 "readers": []
-},
-{
-"owner": "XG::SFTK::Battle::Action::ActorType",
-"offset": 24,
-"size": 4,
-"writers": [
-"XG::SFTK::Prop::Enumeration::vf0"
-],
-"memento": "no",
-"extra": "",
-"hashed": "-",
-"coverage": "MISSING",
-"pointer": false,
-"readers": [
-"XG::SFTK::Prop::Enumeration::vf0"
-]
 },
 {
 "owner": "XG::SFTK::Battle::Action::AttackHolder",
@@ -2135,7 +2158,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::Action::AttackHolder::vf4"
@@ -2182,7 +2205,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::Action::AttackHolder::vf1",
@@ -2278,7 +2301,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": "heap",
 "readers": [
 "XG::SFTK::Battle::Action::BodyHolder::vf1",
@@ -3101,7 +3124,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::Action::HitHolder::vf4"
@@ -3848,9 +3871,9 @@
 "XG::SFTK::Battle::Camera::Detail::Actor::vf13"
 ],
 "memento": "no",
-"extra": "",
-"hashed": "-",
-"coverage": "presentation",
+"extra": "E12",
+"hashed": "extra",
+"coverage": "covered",
 "pointer": "heap",
 "readers": []
 },
@@ -3862,9 +3885,9 @@
 "sub_8A1360"
 ],
 "memento": "no",
-"extra": "",
-"hashed": "-",
-"coverage": "presentation",
+"extra": "E12",
+"hashed": "extra",
+"coverage": "covered",
 "pointer": false,
 "readers": []
 },
@@ -3877,9 +3900,9 @@
 "XG::SFTK::Battle::Camera::Detail::Actor::vf13"
 ],
 "memento": "no",
-"extra": "",
-"hashed": "-",
-"coverage": "presentation",
+"extra": "E12",
+"hashed": "extra",
+"coverage": "covered",
 "pointer": "heap",
 "readers": []
 },
@@ -3892,9 +3915,9 @@
 "sub_8A0350"
 ],
 "memento": "no",
-"extra": "",
-"hashed": "-",
-"coverage": "presentation",
+"extra": "E12",
+"hashed": "extra",
+"coverage": "covered",
 "pointer": false,
 "readers": []
 },
@@ -3907,9 +3930,9 @@
 "sub_8A0AF0"
 ],
 "memento": "no",
-"extra": "",
-"hashed": "-",
-"coverage": "presentation",
+"extra": "E12",
+"hashed": "extra",
+"coverage": "covered",
 "pointer": false,
 "readers": []
 },
@@ -3922,9 +3945,9 @@
 "sub_8A0350"
 ],
 "memento": "no",
-"extra": "",
-"hashed": "-",
-"coverage": "presentation",
+"extra": "E12",
+"hashed": "extra",
+"coverage": "covered",
 "pointer": "heap",
 "readers": []
 },
@@ -3938,9 +3961,9 @@
 "sub_8A0AF0"
 ],
 "memento": "no",
-"extra": "",
-"hashed": "-",
-"coverage": "presentation",
+"extra": "E12",
+"hashed": "extra",
+"coverage": "covered",
 "pointer": false,
 "readers": []
 },
@@ -3953,9 +3976,9 @@
 "sub_8A0350"
 ],
 "memento": "no",
-"extra": "",
-"hashed": "-",
-"coverage": "presentation",
+"extra": "E12",
+"hashed": "extra",
+"coverage": "covered",
 "pointer": "heap",
 "readers": []
 },
@@ -3968,9 +3991,9 @@
 "sub_8A0AF0"
 ],
 "memento": "no",
-"extra": "",
-"hashed": "-",
-"coverage": "presentation",
+"extra": "E12",
+"hashed": "extra",
+"coverage": "covered",
 "pointer": false,
 "readers": []
 },
@@ -3983,9 +4006,9 @@
 "sub_8A09D0"
 ],
 "memento": "no",
-"extra": "",
-"hashed": "-",
-"coverage": "presentation",
+"extra": "E12",
+"hashed": "extra",
+"coverage": "covered",
 "pointer": "heap",
 "readers": []
 },
@@ -3998,9 +4021,9 @@
 "sub_8A02F0"
 ],
 "memento": "no",
-"extra": "",
-"hashed": "-",
-"coverage": "presentation",
+"extra": "E12",
+"hashed": "extra",
+"coverage": "covered",
 "pointer": false,
 "readers": []
 },
@@ -4014,9 +4037,9 @@
 "sub_8A09D0"
 ],
 "memento": "no",
-"extra": "",
-"hashed": "-",
-"coverage": "presentation",
+"extra": "E12",
+"hashed": "extra",
+"coverage": "covered",
 "pointer": false,
 "readers": []
 },
@@ -4029,9 +4052,9 @@
 "sub_8A02F0"
 ],
 "memento": "no",
-"extra": "",
-"hashed": "-",
-"coverage": "presentation",
+"extra": "E12",
+"hashed": "extra",
+"coverage": "covered",
 "pointer": false,
 "readers": []
 },
@@ -4045,9 +4068,9 @@
 "sub_8A09D0"
 ],
 "memento": "no",
-"extra": "",
-"hashed": "-",
-"coverage": "presentation",
+"extra": "E12",
+"hashed": "extra",
+"coverage": "covered",
 "pointer": false,
 "readers": []
 },
@@ -4060,9 +4083,9 @@
 "sub_8A02F0"
 ],
 "memento": "no",
-"extra": "",
-"hashed": "-",
-"coverage": "presentation",
+"extra": "E12",
+"hashed": "extra",
+"coverage": "covered",
 "pointer": "heap",
 "readers": []
 },
@@ -4075,9 +4098,9 @@
 "sub_8A09D0"
 ],
 "memento": "no",
-"extra": "",
-"hashed": "-",
-"coverage": "presentation",
+"extra": "E12",
+"hashed": "extra",
+"coverage": "covered",
 "pointer": false,
 "readers": []
 },
@@ -4090,9 +4113,9 @@
 "sub_8A02F0"
 ],
 "memento": "no",
-"extra": "",
-"hashed": "-",
-"coverage": "presentation",
+"extra": "E12",
+"hashed": "extra",
+"coverage": "covered",
 "pointer": "heap",
 "readers": []
 },
@@ -4105,9 +4128,9 @@
 "sub_8A22D0"
 ],
 "memento": "no",
-"extra": "",
-"hashed": "-",
-"coverage": "presentation",
+"extra": "E12",
+"hashed": "extra",
+"coverage": "covered",
 "pointer": false,
 "readers": []
 },
@@ -4120,9 +4143,9 @@
 "XG::SFTK::Battle::Camera::Detail::Actor::vf13"
 ],
 "memento": "no",
-"extra": "",
-"hashed": "-",
-"coverage": "presentation",
+"extra": "E12",
+"hashed": "extra",
+"coverage": "covered",
 "pointer": false,
 "readers": []
 },
@@ -4134,9 +4157,9 @@
 "XG::SFTK::Battle::Camera::Detail::Actor::vf1"
 ],
 "memento": "no",
-"extra": "",
-"hashed": "-",
-"coverage": "presentation",
+"extra": "E12",
+"hashed": "extra",
+"coverage": "covered",
 "pointer": false,
 "readers": []
 },
@@ -4148,9 +4171,197 @@
 "sub_8A1360"
 ],
 "memento": "no",
-"extra": "",
-"hashed": "-",
-"coverage": "presentation",
+"extra": "E12",
+"hashed": "extra",
+"coverage": "covered",
+"pointer": false,
+"readers": []
+},
+{
+"owner": "XG::SFTK::Battle::Camera::Detail::Actor->+0x54",
+"offset": 144,
+"size": 36,
+"writers": [
+"sub_8A22D0"
+],
+"memento": "no",
+"extra": "E12",
+"hashed": "extra",
+"coverage": "covered",
+"pointer": false,
+"readers": []
+},
+{
+"owner": "XG::SFTK::Battle::Camera::Detail::Actor->+0x54",
+"offset": 212,
+"size": 4,
+"writers": [
+"XG::SFTK::Battle::Camera::Detail::Actor::vf1"
+],
+"memento": "no",
+"extra": "E12",
+"hashed": "extra",
+"coverage": "covered",
+"pointer": false,
+"readers": []
+},
+{
+"owner": "XG::SFTK::Battle::Camera::Detail::Actor->+0x54",
+"offset": 216,
+"size": 4,
+"writers": [
+"sub_8A22D0"
+],
+"memento": "no",
+"extra": "E12",
+"hashed": "extra",
+"coverage": "covered",
+"pointer": false,
+"readers": []
+},
+{
+"owner": "XG::SFTK::Battle::Camera::Detail::Actor->+0x54",
+"offset": 220,
+"size": 4,
+"writers": [
+"XG::SFTK::Battle::Camera::Detail::Actor::vf1"
+],
+"memento": "no",
+"extra": "E12",
+"hashed": "extra",
+"coverage": "covered",
+"pointer": false,
+"readers": []
+},
+{
+"owner": "XG::SFTK::Battle::Camera::Detail::Actor->+0x5C",
+"offset": 144,
+"size": 16,
+"writers": [
+"XG::SFTK::Battle::Camera::Detail::Actor::vf1",
+"XG::SFTK::Battle::Camera::Detail::Actor::vf13",
+"sub_48A050"
+],
+"memento": "no",
+"extra": "E12",
+"hashed": "extra",
+"coverage": "covered",
+"pointer": false,
+"readers": []
+},
+{
+"owner": "XG::SFTK::Battle::Camera::Detail::Actor->+0x5C",
+"offset": 160,
+"size": 16,
+"writers": [
+"XG::SFTK::Battle::Camera::Detail::Actor::vf1",
+"XG::SFTK::Battle::Camera::Detail::Actor::vf13",
+"sub_AF7E80"
+],
+"memento": "no",
+"extra": "E12",
+"hashed": "extra",
+"coverage": "covered",
+"pointer": false,
+"readers": []
+},
+{
+"owner": "XG::SFTK::Battle::Camera::Detail::Actor->+0x5C",
+"offset": 176,
+"size": 4,
+"writers": [
+"XG::SFTK::Battle::Camera::Detail::Actor::vf13"
+],
+"memento": "no",
+"extra": "E12",
+"hashed": "extra",
+"coverage": "covered",
+"pointer": false,
+"readers": []
+},
+{
+"owner": "XG::SFTK::Battle::Camera::Detail::Actor->+0x5C",
+"offset": 212,
+"size": 4,
+"writers": [
+"XG::SFTK::Battle::Camera::Detail::Actor::vf1"
+],
+"memento": "no",
+"extra": "E12",
+"hashed": "extra",
+"coverage": "covered",
+"pointer": false,
+"readers": []
+},
+{
+"owner": "XG::SFTK::Battle::Camera::Detail::Actor->+0x5C",
+"offset": 216,
+"size": 4,
+"writers": [
+"XG::SFTK::Battle::Camera::Detail::Actor::vf13"
+],
+"memento": "no",
+"extra": "E12",
+"hashed": "extra",
+"coverage": "covered",
+"pointer": "heap",
+"readers": []
+},
+{
+"owner": "XG::SFTK::Battle::Camera::Detail::Actor->+0x5C",
+"offset": 220,
+"size": 4,
+"writers": [
+"XG::SFTK::Battle::Camera::Detail::Actor::vf1",
+"XG::SFTK::Battle::Camera::Detail::Actor::vf13",
+"sub_AF7E80"
+],
+"memento": "no",
+"extra": "E12",
+"hashed": "extra",
+"coverage": "covered",
+"pointer": false,
+"readers": []
+},
+{
+"owner": "XG::SFTK::Battle::Camera::Detail::Actor->+0x64",
+"offset": 160,
+"size": 16,
+"writers": [
+"sub_AF8070"
+],
+"memento": "no",
+"extra": "E12",
+"hashed": "extra",
+"coverage": "covered",
+"pointer": false,
+"readers": []
+},
+{
+"owner": "XG::SFTK::Battle::Camera::Detail::Actor->+0x64",
+"offset": 212,
+"size": 4,
+"writers": [
+"XG::SFTK::Battle::Camera::Detail::Actor::vf1"
+],
+"memento": "no",
+"extra": "E12",
+"hashed": "extra",
+"coverage": "covered",
+"pointer": false,
+"readers": []
+},
+{
+"owner": "XG::SFTK::Battle::Camera::Detail::Actor->+0x64",
+"offset": 220,
+"size": 4,
+"writers": [
+"XG::SFTK::Battle::Camera::Detail::Actor::vf1"
+],
+"memento": "no",
+"extra": "E12",
+"hashed": "extra",
+"coverage": "covered",
 "pointer": false,
 "readers": []
 },
@@ -4447,9 +4658,9 @@
 "XG::SFTK::Battle::Chara::Detail::UniqueControlComponent::vf9"
 ],
 "memento": "no",
-"extra": "",
-"hashed": "-",
-"coverage": "MISSING",
+"extra": "E13",
+"hashed": "extra",
+"coverage": "covered",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::Chara::Detail::UniqueControlComponent::vf9"
@@ -4463,9 +4674,9 @@
 "XG::SFTK::Battle::Chara::Detail::ALS::UniqueControlComponent::vf9"
 ],
 "memento": "no",
-"extra": "",
-"hashed": "-",
-"coverage": "MISSING",
+"extra": "E13",
+"hashed": "extra",
+"coverage": "covered",
 "pointer": "heap",
 "readers": [
 "XG::SFTK::Battle::Chara::Detail::ALS::UniqueControlComponent::vf9"
@@ -7889,7 +8100,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": false,
 "readers": [
 "sub_8BFDC0",
@@ -7907,7 +8118,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": false,
 "readers": [
 "sub_8C2430",
@@ -7926,7 +8137,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": false,
 "readers": [
 "sub_8BFDC0",
@@ -7961,7 +8172,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": false,
 "readers": [
 "sub_8BFDC0",
@@ -7980,7 +8191,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": false,
 "readers": [
 "sub_B14220"
@@ -7997,7 +8208,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": "heap",
 "readers": [
 "sub_8BFF70"
@@ -8015,7 +8226,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": false,
 "readers": [
 "sub_8C2430"
@@ -8062,7 +8273,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::Chara::Detail::CommandComponent::vf11",
@@ -8401,7 +8612,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": "heap",
 "readers": [
 "XG::SFTK::Battle::Chara::Detail::Coordinator::vf2",
@@ -8422,7 +8633,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": "heap",
 "readers": [
 "XG::SFTK::Battle::Chara::Detail::Coordinator::vf2",
@@ -8442,7 +8653,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::Projectile::Detail::AliveState::vf6",
@@ -8604,7 +8815,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": "heap",
 "readers": [
 "XG::SFTK::Battle::Chara::Detail::Coordinator::vf2"
@@ -8655,7 +8866,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::Projectile::Detail::SuspendState::vf6",
@@ -8687,7 +8898,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::Chara::Detail::RingOutState::vf16"
@@ -8717,7 +8928,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::Chara::Detail::AssaultState::vf16"
@@ -9084,9 +9295,9 @@
 "XG::SFTK::Battle::Chara::Detail::UniqueControlComponent::vf9"
 ],
 "memento": "no",
-"extra": "",
-"hashed": "-",
-"coverage": "MISSING",
+"extra": "E13",
+"hashed": "extra",
+"coverage": "covered",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::Chara::Detail::UniqueControlComponent::vf9"
@@ -9757,9 +9968,9 @@
 "XG::SFTK::Battle::Chara::Detail::UniqueControlComponent::vf9"
 ],
 "memento": "no",
-"extra": "",
-"hashed": "-",
-"coverage": "MISSING",
+"extra": "E13",
+"hashed": "extra",
+"coverage": "covered",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::Chara::Detail::UniqueControlComponent::vf9"
@@ -9910,9 +10121,9 @@
 "XG::SFTK::Battle::Chara::Detail::UniqueControlComponent::vf9"
 ],
 "memento": "no",
-"extra": "",
-"hashed": "-",
-"coverage": "MISSING",
+"extra": "E13",
+"hashed": "extra",
+"coverage": "covered",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::Chara::Detail::UniqueControlComponent::vf9"
@@ -10010,9 +10221,9 @@
 "XG::SFTK::Battle::Chara::Detail::UniqueControlComponent::vf9"
 ],
 "memento": "no",
-"extra": "",
-"hashed": "-",
-"coverage": "MISSING",
+"extra": "E13",
+"hashed": "extra",
+"coverage": "covered",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::Chara::Detail::UniqueControlComponent::vf9"
@@ -10110,9 +10321,9 @@
 "XG::SFTK::Battle::Chara::Detail::UniqueControlComponent::vf9"
 ],
 "memento": "no",
-"extra": "",
-"hashed": "-",
-"coverage": "MISSING",
+"extra": "E13",
+"hashed": "extra",
+"coverage": "covered",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::Chara::Detail::UniqueControlComponent::vf9"
@@ -10210,9 +10421,9 @@
 "XG::SFTK::Battle::Chara::Detail::UniqueControlComponent::vf9"
 ],
 "memento": "no",
-"extra": "",
-"hashed": "-",
-"coverage": "MISSING",
+"extra": "E13",
+"hashed": "extra",
+"coverage": "covered",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::Chara::Detail::UniqueControlComponent::vf9"
@@ -10385,7 +10596,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "presentation",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::Chara::Detail::SightControlComponent::vf3"
@@ -10628,7 +10839,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": false,
 "readers": [
 "sub_4898B0",
@@ -10779,7 +10990,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::Chara::Detail::TriggerHolder::vf1",
@@ -10830,7 +11041,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::Chara::Detail::TriggerHolder::vf1",
@@ -10962,9 +11173,9 @@
 "XG::SFTK::Battle::Chara::Detail::UniqueControlComponent::vf9"
 ],
 "memento": "no",
-"extra": "",
-"hashed": "-",
-"coverage": "MISSING",
+"extra": "E13",
+"hashed": "extra",
+"coverage": "covered",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::Chara::Detail::UniqueControlComponent::vf9"
@@ -11104,9 +11315,9 @@
 "XG::SFTK::Battle::Chara::Detail::UniqueControlComponent::vf9"
 ],
 "memento": "no",
-"extra": "",
-"hashed": "-",
-"coverage": "MISSING",
+"extra": "E13",
+"hashed": "extra",
+"coverage": "covered",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::Chara::Detail::UniqueControlComponent::vf9"
@@ -13409,7 +13620,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": "heap",
 "readers": [
 "XG::SFTK::Battle::Detail::System::vf1",
@@ -13515,9 +13726,9 @@
 "XG::SFTK::Battle::Detail::System::vf1"
 ],
 "memento": "no",
-"extra": "",
-"hashed": "-",
-"coverage": "MISSING",
+"extra": "E6",
+"hashed": "extra",
+"coverage": "covered",
 "pointer": false,
 "readers": [
 "Battle::Detail::System::Update"
@@ -13571,9 +13782,9 @@
 "XG::SFTK::Battle::Detail::DirectorMediator::vf21"
 ],
 "memento": "no",
-"extra": "",
-"hashed": "-",
-"coverage": "MISSING",
+"extra": "E6",
+"hashed": "extra",
+"coverage": "covered",
 "pointer": "heap",
 "readers": [
 "XG::SFTK::Battle::Detail::DirectorMediator::vf25"
@@ -13587,9 +13798,9 @@
 "Battle::Detail::System::Update"
 ],
 "memento": "no",
-"extra": "",
-"hashed": "-",
-"coverage": "MISSING",
+"extra": "E6",
+"hashed": "extra",
+"coverage": "covered",
 "pointer": false,
 "readers": [
 "Battle::Detail::System::Update",
@@ -13606,9 +13817,9 @@
 "XG::SFTK::Battle::Detail::System::vf1"
 ],
 "memento": "no",
-"extra": "",
-"hashed": "-",
-"coverage": "MISSING",
+"extra": "E6",
+"hashed": "extra",
+"coverage": "covered",
 "pointer": false,
 "readers": [
 "Battle::Detail::System::Update",
@@ -13623,9 +13834,9 @@
 "XG::SFTK::Battle::Detail::DirectorMediator::vf36"
 ],
 "memento": "no",
-"extra": "",
-"hashed": "-",
-"coverage": "MISSING",
+"extra": "E6",
+"hashed": "extra",
+"coverage": "covered",
 "pointer": "heap",
 "readers": [
 "Battle::Detail::System::Update",
@@ -13640,9 +13851,9 @@
 "XG::SFTK::Battle::Detail::DirectorMediator::vf38"
 ],
 "memento": "no",
-"extra": "",
-"hashed": "-",
-"coverage": "MISSING",
+"extra": "E6",
+"hashed": "extra",
+"coverage": "covered",
 "pointer": "heap",
 "readers": [
 "XG::SFTK::Battle::Detail::DirectorMediator::vf39",
@@ -14439,7 +14650,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "flow scene (FlowState: loads target Fight frames, exit/enter, R34)",
 "pointer": false,
 "readers": [
 "sub_4F1580"
@@ -14455,7 +14666,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "flow scene (FlowState: loads target Fight frames, exit/enter, R34)",
 "pointer": false,
 "readers": [
 "sub_403D00",
@@ -14702,7 +14913,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "flow scene (FlowState: loads target Fight frames, exit/enter, R34)",
 "pointer": false,
 "readers": [
 "sub_4F1580"
@@ -14718,7 +14929,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "flow scene (FlowState: loads target Fight frames, exit/enter, R34)",
 "pointer": false,
 "readers": [
 "sub_403D00",
@@ -14997,7 +15208,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "flow scene (FlowState: loads target Fight frames, exit/enter, R34)",
 "pointer": false,
 "readers": [
 "sub_4F1580"
@@ -15013,7 +15224,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "flow scene (FlowState: loads target Fight frames, exit/enter, R34)",
 "pointer": false,
 "readers": [
 "sub_403D00",
@@ -18145,7 +18356,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "not in a netplay battle (CPU player, Training mode, the native online session)",
 "pointer": false,
 "readers": [
 "sub_4EDEC0",
@@ -18162,7 +18373,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "not in a netplay battle (CPU player, Training mode, the native online session)",
 "pointer": false,
 "readers": [
 "sub_4EDFB0",
@@ -18180,7 +18391,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "not in a netplay battle (CPU player, Training mode, the native online session)",
 "pointer": false,
 "readers": [
 "sub_829790"
@@ -18211,7 +18422,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "not in a netplay battle (CPU player, Training mode, the native online session)",
 "pointer": false,
 "readers": [
 "sub_82A290"
@@ -18243,7 +18454,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "not in a netplay battle (CPU player, Training mode, the native online session)",
 "pointer": "heap",
 "readers": [
 "sub_827F30",
@@ -18260,7 +18471,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "not in a netplay battle (CPU player, Training mode, the native online session)",
 "pointer": "heap",
 "readers": [
 "sub_827F30",
@@ -19260,7 +19471,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::ItemActor::vf2",
@@ -19294,7 +19505,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::ItemActor::vf2"
@@ -19376,7 +19587,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::ItemActor_BLR_Claw::Factory::vf5",
@@ -19748,7 +19959,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::ItemActor::vf2",
@@ -19782,7 +19993,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::ItemActor::vf2"
@@ -19882,7 +20093,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::ItemActor_BLR_Mask::Factory::vf5",
@@ -20301,7 +20512,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::ItemActor_CDY_Knife::Factory::vf5",
@@ -20320,7 +20531,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::ItemActor_CDY_Knife::Factory::vf6",
@@ -20488,7 +20699,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": false,
 "readers": [
 "sub_48DE70"
@@ -20504,7 +20715,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": false,
 "readers": [
 "sub_48DE70"
@@ -22989,7 +23200,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": false,
 "readers": [
 "sub_498860",
@@ -23402,7 +23613,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": "heap",
 "readers": [
 "XG::SFTK::Battle::Projectile::Detail::Coordinator::vf3",
@@ -23422,7 +23633,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": "heap",
 "readers": [
 "XG::SFTK::Battle::Projectile::Detail::Coordinator::vf3",
@@ -23441,7 +23652,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::Projectile::Detail::AliveState::vf6",
@@ -23544,7 +23755,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::Projectile::Detail::SuspendState::vf6",
@@ -23576,7 +23787,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::Chara::Detail::RingOutState::vf16"
@@ -23606,7 +23817,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::Chara::Detail::AssaultState::vf16"
@@ -24114,7 +24325,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::Projectile::Detail::SuspendState::vf6",
@@ -24146,7 +24357,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::Chara::Detail::RingOutState::vf16"
@@ -24176,7 +24387,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::Chara::Detail::AssaultState::vf16"
@@ -28092,7 +28303,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::Projectile::Detail::SuspendState::vf6",
@@ -28124,7 +28335,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::Chara::Detail::RingOutState::vf16"
@@ -28154,7 +28365,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "reviewed: no effect under rollback (R2 synctest)",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::Chara::Detail::AssaultState::vf16"
@@ -28806,7 +29017,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "not in a netplay battle (CPU player, Training mode, the native online session)",
 "pointer": "heap",
 "readers": [
 "sub_4EF700",
@@ -28823,7 +29034,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "not in a netplay battle (CPU player, Training mode, the native online session)",
 "pointer": false,
 "readers": [
 "sub_4EF700"
@@ -28840,7 +29051,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "MISSING",
+"coverage": "not in a netplay battle (CPU player, Training mode, the native online session)",
 "pointer": false,
 "readers": [
 "sub_BB5440"
@@ -31416,13 +31627,69 @@
 {
 "owner": "XG::SFTK::Battle::View::Director",
 "offset": 112,
-"size": 128,
+"size": 64,
 "writers": [
 "XG::SFTK::Battle::View::Director::vf9"
 ],
 "memento": "yes",
 "extra": "",
-"hashed": "no",
+"hashed": "L+P",
+"coverage": "covered",
+"pointer": false,
+"readers": []
+},
+{
+"owner": "XG::SFTK::Battle::View::Director",
+"offset": 176,
+"size": 4,
+"writers": [
+"XG::SFTK::Battle::View::Director::vf9"
+],
+"memento": "yes",
+"extra": "",
+"hashed": "L only",
+"coverage": "covered",
+"pointer": false,
+"readers": []
+},
+{
+"owner": "XG::SFTK::Battle::View::Director",
+"offset": 180,
+"size": 16,
+"writers": [
+"XG::SFTK::Battle::View::Director::vf9"
+],
+"memento": "yes",
+"extra": "",
+"hashed": "L+P",
+"coverage": "covered",
+"pointer": false,
+"readers": []
+},
+{
+"owner": "XG::SFTK::Battle::View::Director",
+"offset": 196,
+"size": 4,
+"writers": [
+"XG::SFTK::Battle::View::Director::vf9"
+],
+"memento": "yes",
+"extra": "",
+"hashed": "L only",
+"coverage": "covered",
+"pointer": false,
+"readers": []
+},
+{
+"owner": "XG::SFTK::Battle::View::Director",
+"offset": 200,
+"size": 40,
+"writers": [
+"XG::SFTK::Battle::View::Director::vf9"
+],
+"memento": "yes",
+"extra": "",
+"hashed": "L+P",
 "coverage": "covered",
 "pointer": false,
 "readers": []
@@ -31436,7 +31703,7 @@
 ],
 "memento": "yes",
 "extra": "",
-"hashed": "no",
+"hashed": "L+P",
 "coverage": "covered",
 "pointer": false,
 "readers": []
@@ -31695,9 +31962,9 @@
 }
 ],
 "counted_only": {
-"pointee (class unknown)": 1741269,
+"pointee (class unknown)": 1741239,
 "resource (loaded data: lifecycle)": 163885,
-"outside the class (context mixing)": 351
+"outside the class (context mixing)": 356
 },
 "globals": [
 {
@@ -33073,7 +33340,7 @@
 "XG::SFTK::Battle::Vfx::Impl::TraceVisualComponent::vf17",
 "XG::SFTK::Battle::Vfx::Impl::TraceVisualComponent::vf4"
 ],
-"coverage": "read by another function"
+"coverage": "covered elsewhere: the address table's DATA row effects.traceEngine"
 },
 {
 "ea": 18677668,
@@ -33081,7 +33348,7 @@
 "EmTraceEngine_GlobalCtor"
 ],
 "readers": [],
-"coverage": "write-only in the update"
+"coverage": "covered elsewhere: the address table's DATA row effects.traceEngine"
 },
 {
 "ea": 18677672,
@@ -35194,7 +35461,7 @@
 "readers": [
 "sub_BD8EE0"
 ],
-"coverage": "read by another function"
+"coverage": "covered elsewhere: the address table's DATA row jobs.scheduler"
 },
 {
 "ea": 18681956,
@@ -35204,7 +35471,7 @@
 "sub_BD8B10"
 ],
 "readers": [],
-"coverage": "read and written in the same functions only"
+"coverage": "covered elsewhere: the address table's DATA row jobs.scheduler"
 },
 {
 "ea": 18681960,
@@ -41329,1191 +41596,7 @@
 "coverage": "read and written in the same functions only"
 }
 ],
-"missing": [
-{
-"owner": "XG::SFTK::Battle::Chara::Detail::Coordinator",
-"offset": 88,
-"size": 4,
-"writers": [
-"sub_477D40",
-"sub_47E450"
-],
-"readers": [
-"XG::SFTK::Battle::Chara::Detail::Coordinator::vf2",
-"XG::SFTK::Battle::Chara::Detail::Coordinator::vf3",
-"sub_477D40",
-"sub_484950",
-"sub_484EF0",
-"sub_484FE0"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Chara::Detail::Coordinator",
-"offset": 92,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::Chara::Detail::Coordinator::vf3",
-"sub_477D40",
-"sub_485890"
-],
-"readers": [
-"XG::SFTK::Battle::Chara::Detail::Coordinator::vf2",
-"XG::SFTK::Battle::Chara::Detail::Coordinator::vf3",
-"sub_477D40",
-"sub_484950",
-"sub_484EF0",
-"sub_484FE0"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Chara::Detail::CommandComponent",
-"offset": 60,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::Chara::Detail::CommandComponent::vf21",
-"sub_8BFDC0",
-"sub_8BFF70"
-],
-"readers": [
-"sub_8BFDC0",
-"sub_8BFF70",
-"sub_B142B0"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Chara::Detail::Coordinator",
-"offset": 240,
-"size": 16,
-"writers": [
-"sub_886D30"
-],
-"readers": [
-"XG::SFTK::Battle::Projectile::Detail::SuspendState::vf6",
-"sub_885C20",
-"sub_886D30"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Projectile::Detail::Actor",
-"offset": 276,
-"size": 4,
-"writers": [
-"sub_498860"
-],
-"readers": [
-"sub_498860",
-"sub_B54A40",
-"sub_B551E0"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Projectile::Detail::Coordinator",
-"offset": 88,
-"size": 4,
-"writers": [
-"sub_47E450",
-"sub_4980A0"
-],
-"readers": [
-"XG::SFTK::Battle::Projectile::Detail::Coordinator::vf3",
-"sub_4980A0",
-"sub_4992F0"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Projectile::Detail::Coordinator",
-"offset": 92,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::Projectile::Detail::Coordinator::vf3",
-"sub_485890",
-"sub_4980A0"
-],
-"readers": [
-"XG::SFTK::Battle::Projectile::Detail::Coordinator::vf3",
-"sub_4980A0",
-"sub_4992F0"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Projectile::Detail::Coordinator",
-"offset": 240,
-"size": 16,
-"writers": [
-"sub_886D30"
-],
-"readers": [
-"XG::SFTK::Battle::Projectile::Detail::SuspendState::vf6",
-"sub_885C20",
-"sub_886D30"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Projectile::Detail::Manager",
-"offset": 240,
-"size": 16,
-"writers": [
-"sub_886D30"
-],
-"readers": [
-"XG::SFTK::Battle::Projectile::Detail::SuspendState::vf6",
-"sub_885C20",
-"sub_886D30"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Chara::Detail::CommandComponent",
-"offset": 44,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::Chara::Detail::CommandComponent::vf21",
-"sub_8BFDC0",
-"sub_8C2070"
-],
-"readers": [
-"sub_8BFDC0",
-"sub_8C2430"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Chara::Detail::CommandComponent",
-"offset": 48,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::Chara::Detail::CommandComponent::vf21",
-"sub_8C2070"
-],
-"readers": [
-"sub_8C2430",
-"sub_B142B0"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Chara::Detail::CommandComponent",
-"offset": 52,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::Chara::Detail::CommandComponent::vf21",
-"sub_8BFF70",
-"sub_8C2070"
-],
-"readers": [
-"sub_8BFDC0",
-"sub_8BFF70"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Chara::Detail::CommandComponent",
-"offset": 100,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::Chara::Detail::CommandComponent::vf11",
-"XG::SFTK::Battle::Chara::Detail::CommandComponent::vf9"
-],
-"readers": [
-"XG::SFTK::Battle::Chara::Detail::CommandComponent::vf11",
-"XG::SFTK::Battle::Chara::Detail::CommandComponent::vf9"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Chara::Detail::Coordinator",
-"offset": 96,
-"size": 4,
-"writers": [
-"sub_477D40",
-"sub_47E450"
-],
-"readers": [
-"XG::SFTK::Battle::Projectile::Detail::AliveState::vf6",
-"sub_485890"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Chara::Detail::StatusComponent",
-"offset": 24,
-"size": 8,
-"writers": [
-"sub_8A7220"
-],
-"readers": [
-"sub_4898B0",
-"sub_4D7B40"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Chara::Detail::TriggerHolder",
-"offset": 24,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::Chara::Detail::TriggerHolder::vf1",
-"XG::SFTK::Battle::Chara::Detail::TriggerHolder::vf3",
-"sub_479330"
-],
-"readers": [
-"XG::SFTK::Battle::Chara::Detail::TriggerHolder::vf1",
-"XG::SFTK::Battle::Chara::Detail::TriggerHolder::vf3"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Chara::Detail::TriggerHolder",
-"offset": 40,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::Chara::Detail::TriggerHolder::vf1",
-"XG::SFTK::Battle::Chara::Detail::TriggerHolder::vf3",
-"sub_479330"
-],
-"readers": [
-"XG::SFTK::Battle::Chara::Detail::TriggerHolder::vf1",
-"XG::SFTK::Battle::Chara::Detail::TriggerHolder::vf3"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Input::Detail::Director",
-"offset": 131284,
-"size": 8,
-"writers": [
-"sub_4EDEC0",
-"sub_829150"
-],
-"readers": [
-"sub_4EDEC0",
-"sub_829150"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Input::Detail::Director",
-"offset": 131324,
-"size": 12,
-"writers": [
-"sub_4EDFB0"
-],
-"readers": [
-"sub_4EDFB0",
-"sub_827630"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Input::Detail::Director",
-"offset": 131356,
-"size": 4,
-"writers": [
-"sub_827F30",
-"sub_829A10"
-],
-"readers": [
-"sub_827F30",
-"sub_829A10"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Input::Detail::Director",
-"offset": 131360,
-"size": 4,
-"writers": [
-"sub_829A10"
-],
-"readers": [
-"sub_827F30",
-"sub_829A10"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Projectile::Detail::Coordinator",
-"offset": 96,
-"size": 4,
-"writers": [
-"sub_47E450",
-"sub_4980A0"
-],
-"readers": [
-"XG::SFTK::Battle::Projectile::Detail::AliveState::vf6",
-"sub_485890"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Chara::Detail::ALS::UniqueControlComponent",
-"offset": 108,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::Chara::Detail::UniqueControlComponent::vf9"
-],
-"readers": [
-"XG::SFTK::Battle::Chara::Detail::UniqueControlComponent::vf9"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Chara::Detail::ALS::UniqueControlComponent",
-"offset": 112,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::Chara::Detail::ALS::UniqueControlComponent::vf9"
-],
-"readers": [
-"XG::SFTK::Battle::Chara::Detail::ALS::UniqueControlComponent::vf9"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Chara::Detail::CommandComponent",
-"offset": 64,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::Chara::Detail::CommandComponent::vf21",
-"sub_8C2070"
-],
-"readers": [
-"sub_B14220"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Chara::Detail::CommandComponent",
-"offset": 68,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::Chara::Detail::CommandComponent::vf21",
-"sub_8C2430"
-],
-"readers": [
-"sub_8BFF70"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Chara::Detail::CommandComponent",
-"offset": 72,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::Chara::Detail::CommandComponent::vf21",
-"sub_8BFDC0",
-"sub_8BFF70"
-],
-"readers": [
-"sub_8C2430"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Chara::Detail::Coordinator",
-"offset": 184,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::Chara::Detail::Coordinator::vf26"
-],
-"readers": [
-"XG::SFTK::Battle::Chara::Detail::Coordinator::vf2"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Chara::Detail::GUL::UniqueControlComponent",
-"offset": 108,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::Chara::Detail::UniqueControlComponent::vf9"
-],
-"readers": [
-"XG::SFTK::Battle::Chara::Detail::UniqueControlComponent::vf9"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Chara::Detail::JRI::UniqueControlComponent",
-"offset": 108,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::Chara::Detail::UniqueControlComponent::vf9"
-],
-"readers": [
-"XG::SFTK::Battle::Chara::Detail::UniqueControlComponent::vf9"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Chara::Detail::OGR::UniqueControlComponent",
-"offset": 108,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::Chara::Detail::UniqueControlComponent::vf9"
-],
-"readers": [
-"XG::SFTK::Battle::Chara::Detail::UniqueControlComponent::vf9"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Chara::Detail::PSN::UniqueControlComponent",
-"offset": 108,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::Chara::Detail::UniqueControlComponent::vf9"
-],
-"readers": [
-"XG::SFTK::Battle::Chara::Detail::UniqueControlComponent::vf9"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Chara::Detail::RAV::UniqueControlComponent",
-"offset": 108,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::Chara::Detail::UniqueControlComponent::vf9"
-],
-"readers": [
-"XG::SFTK::Battle::Chara::Detail::UniqueControlComponent::vf9"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Chara::Detail::RLN::UniqueControlComponent",
-"offset": 108,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::Chara::Detail::UniqueControlComponent::vf9"
-],
-"readers": [
-"XG::SFTK::Battle::Chara::Detail::UniqueControlComponent::vf9"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Chara::Detail::SightControlComponent",
-"offset": 176,
-"size": 40,
-"writers": [
-"XG::SFTK::Battle::Chara::Detail::SightControlComponent::vf3"
-],
-"readers": [
-"XG::SFTK::Battle::Chara::Detail::SightControlComponent::vf3"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Chara::Detail::UniqueControlComponent",
-"offset": 108,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::Chara::Detail::UniqueControlComponent::vf9"
-],
-"readers": [
-"XG::SFTK::Battle::Chara::Detail::UniqueControlComponent::vf9"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Chara::Detail::YOS::UniqueControlComponent",
-"offset": 108,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::Chara::Detail::UniqueControlComponent::vf9"
-],
-"readers": [
-"XG::SFTK::Battle::Chara::Detail::UniqueControlComponent::vf9"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Input::Detail::Director",
-"offset": 131336,
-"size": 4,
-"writers": [
-"sub_828230",
-"sub_829790"
-],
-"readers": [
-"sub_829790"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Input::Detail::Director",
-"offset": 131344,
-"size": 4,
-"writers": [
-"sub_827A80",
-"sub_828230"
-],
-"readers": [
-"sub_82A290"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::ItemActor_BLR_Claw::Factory",
-"offset": 8,
-"size": 8,
-"writers": [
-"sub_482B30"
-],
-"readers": [
-"XG::SFTK::Battle::ItemActor_BLR_Claw::Factory::vf5",
-"XG::SFTK::Battle::ItemActor_BLR_Claw::Factory::vf6",
-"sub_482B30",
-"sub_4D50A0"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::ItemActor_BLR_Mask::Factory",
-"offset": 8,
-"size": 8,
-"writers": [
-"sub_482B30"
-],
-"readers": [
-"XG::SFTK::Battle::ItemActor_BLR_Mask::Factory::vf5",
-"XG::SFTK::Battle::ItemActor_BLR_Mask::Factory::vf6",
-"sub_482B30",
-"sub_4D50A0"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::ItemActor_CDY_Knife::Factory",
-"offset": 8,
-"size": 8,
-"writers": [
-"sub_482B30"
-],
-"readers": [
-"XG::SFTK::Battle::ItemActor_CDY_Knife::Factory::vf5",
-"XG::SFTK::Battle::ItemActor_CDY_Knife::Factory::vf6",
-"sub_482B30",
-"sub_4D5530"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Action::BodyHolder",
-"offset": 24,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::Action::BodyHolder::vf1",
-"XG::SFTK::Battle::Action::BodyHolder::vf3",
-"XG::SFTK::Battle::Action::BodyHolder::vf8",
-"sub_4E9310"
-],
-"readers": [
-"XG::SFTK::Battle::Action::BodyHolder::vf1",
-"XG::SFTK::Battle::Action::BodyHolder::vf3",
-"XG::SFTK::Battle::Action::BodyHolder::vf8"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Detail::System",
-"offset": 0,
-"size": 4,
-"writers": [
-"sub_8309F0"
-],
-"readers": [
-"XG::SFTK::Battle::Detail::System::vf1",
-"XG::SFTK::Battle::Detail::System::vf11",
-"XG::SFTK::Battle::Detail::System::vf12"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Detail::System->+0x54",
-"offset": 32,
-"size": 16,
-"writers": [
-"Battle::Detail::System::Update"
-],
-"readers": [
-"Battle::Detail::System::Update",
-"XG::SFTK::Battle::Detail::DirectorMediator::vf29",
-"XG::SFTK::Battle::Detail::DirectorMediator::vf32"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::ItemActor_CDY_Knife::Factory",
-"offset": 16,
-"size": 8,
-"writers": [
-"sub_482BA0"
-],
-"readers": [
-"XG::SFTK::Battle::ItemActor_CDY_Knife::Factory::vf6",
-"sub_482BA0",
-"sub_4D5530"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Team::Detail::Actor",
-"offset": 240,
-"size": 16,
-"writers": [
-"sub_886D30"
-],
-"readers": [
-"XG::SFTK::Battle::Projectile::Detail::SuspendState::vf6",
-"sub_885C20",
-"sub_886D30"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Action::AttackHolder",
-"offset": 160,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::Action::AttackHolder::vf1",
-"XG::SFTK::Battle::Action::AttackHolder::vf3"
-],
-"readers": [
-"XG::SFTK::Battle::Action::AttackHolder::vf1",
-"XG::SFTK::Battle::Action::AttackHolder::vf3"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Detail::System->+0x54",
-"offset": 48,
-"size": 8,
-"writers": [
-"Battle::Detail::System::Update",
-"XG::SFTK::Battle::Detail::System::vf1"
-],
-"readers": [
-"Battle::Detail::System::Update",
-"XG::SFTK::Battle::Detail::System::vf4"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::ItemActor_BLR_Claw",
-"offset": 408,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::ItemActor_BLR_Claw::vf3"
-],
-"readers": [
-"XG::SFTK::Battle::ItemActor::vf2",
-"XG::SFTK::Battle::ItemActor_BLR_Claw::vf3"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::ItemActor_BLR_Mask",
-"offset": 408,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::ItemActor_BLR_Mask::vf3"
-],
-"readers": [
-"XG::SFTK::Battle::ItemActor::vf2",
-"XG::SFTK::Battle::ItemActor_BLR_Mask::vf3"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Action::AttackHolder",
-"offset": 20,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::Action::AttackHolder::vf1",
-"XG::SFTK::Battle::Action::AttackHolder::vf2"
-],
-"readers": [
-"XG::SFTK::Battle::Action::AttackHolder::vf4"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Action::HitHolder",
-"offset": 20,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::Action::HitHolder::vf1",
-"XG::SFTK::Battle::Action::HitHolder::vf2"
-],
-"readers": [
-"XG::SFTK::Battle::Action::HitHolder::vf4"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Detail::System->+0x54",
-"offset": 16,
-"size": 4,
-"writers": [
-"Battle::Detail::System::Update",
-"XG::SFTK::Battle::Detail::DirectorMediator::vf16",
-"XG::SFTK::Battle::Detail::System::vf1"
-],
-"readers": [
-"Battle::Detail::System::Update"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::ItemActor_BLR_Claw",
-"offset": 416,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::ItemActor_BLR_Claw::vf3"
-],
-"readers": [
-"XG::SFTK::Battle::ItemActor::vf2"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::ItemActor_BLR_Mask",
-"offset": 416,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::ItemActor_BLR_Mask::vf3"
-],
-"readers": [
-"XG::SFTK::Battle::ItemActor::vf2"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::ItemCoordinator::Factory",
-"offset": 12,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::ItemCoordinator::Factory::vf4",
-"sub_5466D0"
-],
-"readers": [
-"sub_48DE70"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::ItemCoordinator::Factory",
-"offset": 76,
-"size": 4,
-"writers": [
-"sub_5466D0"
-],
-"readers": [
-"sub_48DE70"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::AI::Detail::Actor",
-"offset": 88,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::AI::Detail::Actor::vf11"
-],
-"readers": [
-"XG::SFTK::Battle::AI::Detail::Actor::vf11",
-"XG::SFTK::Battle::AI::Detail::Actor::vf4"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::AI::Detail::Actor",
-"offset": 108,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::AI::Detail::Actor::vf11",
-"XG::SFTK::Battle::AI::Detail::Actor::vf4"
-],
-"readers": [
-"XG::SFTK::Battle::AI::Detail::Actor::vf11",
-"XG::SFTK::Battle::AI::Detail::Actor::vf4"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::AI::Detail::Actor",
-"offset": 160,
-"size": 4,
-"writers": [
-"sub_413C70",
-"sub_8579E0"
-],
-"readers": [
-"XG::SFTK::Battle::AI::Detail::Actor::vf11",
-"sub_8579E0"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::AI::Detail::Actor",
-"offset": 164,
-"size": 4,
-"writers": [
-"sub_4136F0",
-"sub_413C70",
-"sub_8579E0"
-],
-"readers": [
-"XG::SFTK::Battle::AI::Detail::Actor::vf11",
-"sub_8579E0"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::AI::Detail::Actor",
-"offset": 168,
-"size": 4,
-"writers": [
-"sub_413C70",
-"sub_8579E0"
-],
-"readers": [
-"sub_4136F0",
-"sub_80E470"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::AI::Detail::Actor",
-"offset": 180,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::AI::Detail::Actor::vf12"
-],
-"readers": [
-"sub_B53570"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Flow::Common::FadeFactory",
-"offset": 20,
-"size": 8,
-"writers": [
-"sub_4F1580"
-],
-"readers": [
-"sub_403D00",
-"sub_4F1580"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Flow::Common::ResetFactory",
-"offset": 20,
-"size": 8,
-"writers": [
-"sub_4F1580"
-],
-"readers": [
-"sub_403D00",
-"sub_4F1580"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Flow::Common::WaitFactory",
-"offset": 20,
-"size": 8,
-"writers": [
-"sub_4F1580"
-],
-"readers": [
-"sub_403D00",
-"sub_4F1580"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Training::Director",
-"offset": 172,
-"size": 8,
-"writers": [
-"sub_4EF7C0"
-],
-"readers": [
-"sub_4EF700",
-"sub_BB5440"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Flow::Common::FadeFactory",
-"offset": 4,
-"size": 4,
-"writers": [
-"sub_4F1580"
-],
-"readers": [
-"sub_4F1580"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Flow::Common::ResetFactory",
-"offset": 4,
-"size": 4,
-"writers": [
-"sub_4F1580"
-],
-"readers": [
-"sub_4F1580"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Flow::Common::WaitFactory",
-"offset": 4,
-"size": 4,
-"writers": [
-"sub_4F1580"
-],
-"readers": [
-"sub_4F1580"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Training::Director",
-"offset": 180,
-"size": 4,
-"writers": [
-"sub_BB5440"
-],
-"readers": [
-"sub_4EF700"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Training::Director",
-"offset": 184,
-"size": 4,
-"writers": [
-"sub_4EF700",
-"sub_BB5440"
-],
-"readers": [
-"sub_BB5440"
-],
-"cross_class": false
-},
-{
-"owner": "XG::SFTK::Battle::Chara::Detail::Coordinator",
-"offset": 304,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::Chara::Detail::RingInState::vf16"
-],
-"readers": [
-"XG::SFTK::Battle::Chara::Detail::RingOutState::vf16"
-],
-"cross_class": true
-},
-{
-"owner": "XG::SFTK::Battle::Chara::Detail::Coordinator",
-"offset": 312,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::Chara::Detail::RingInState::vf16"
-],
-"readers": [
-"XG::SFTK::Battle::Chara::Detail::AssaultState::vf16"
-],
-"cross_class": true
-},
-{
-"owner": "XG::SFTK::Battle::Projectile::Detail::Coordinator",
-"offset": 304,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::Chara::Detail::RingInState::vf16"
-],
-"readers": [
-"XG::SFTK::Battle::Chara::Detail::RingOutState::vf16"
-],
-"cross_class": true
-},
-{
-"owner": "XG::SFTK::Battle::Projectile::Detail::Coordinator",
-"offset": 312,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::Chara::Detail::RingInState::vf16"
-],
-"readers": [
-"XG::SFTK::Battle::Chara::Detail::AssaultState::vf16"
-],
-"cross_class": true
-},
-{
-"owner": "XG::SFTK::Battle::Projectile::Detail::Manager",
-"offset": 304,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::Chara::Detail::RingInState::vf16"
-],
-"readers": [
-"XG::SFTK::Battle::Chara::Detail::RingOutState::vf16"
-],
-"cross_class": true
-},
-{
-"owner": "XG::SFTK::Battle::Projectile::Detail::Manager",
-"offset": 312,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::Chara::Detail::RingInState::vf16"
-],
-"readers": [
-"XG::SFTK::Battle::Chara::Detail::AssaultState::vf16"
-],
-"cross_class": true
-},
-{
-"owner": "XG::SFTK::Battle::Detail::System->+0x54",
-"offset": 56,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::Detail::DirectorMediator::vf36"
-],
-"readers": [
-"Battle::Detail::System::Update",
-"XG::SFTK::Battle::Detail::DirectorMediator::vf37"
-],
-"cross_class": true
-},
-{
-"owner": "XG::SFTK::Battle::Detail::System->+0x54",
-"offset": 60,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::Detail::DirectorMediator::vf38"
-],
-"readers": [
-"XG::SFTK::Battle::Detail::DirectorMediator::vf39",
-"XG::SFTK::Battle::Detail::System::vf4"
-],
-"cross_class": true
-},
-{
-"owner": "XG::SFTK::Action::AttributeType",
-"offset": 4,
-"size": 4,
-"writers": [
-"XG::SFTK::Prop::Enumeration::vf0"
-],
-"readers": [
-"XG::SFTK::Prop::Enumeration::vf0"
-],
-"cross_class": true
-},
-{
-"owner": "XG::SFTK::Action::AttributeType",
-"offset": 24,
-"size": 4,
-"writers": [
-"XG::SFTK::Prop::Enumeration::vf0"
-],
-"readers": [
-"XG::SFTK::Prop::Enumeration::vf0"
-],
-"cross_class": true
-},
-{
-"owner": "XG::SFTK::Action::Engine::Impl",
-"offset": 0,
-"size": 4,
-"writers": [
-"IMementoable_____::vf5"
-],
-"readers": [
-"XG::SFTK::Action::Engine::Impl::vf2"
-],
-"cross_class": true
-},
-{
-"owner": "XG::SFTK::Battle::Action::ActorType",
-"offset": 4,
-"size": 4,
-"writers": [
-"XG::SFTK::Prop::Enumeration::vf0"
-],
-"readers": [
-"XG::SFTK::Prop::Enumeration::vf0"
-],
-"cross_class": true
-},
-{
-"owner": "XG::SFTK::Battle::Action::ActorType",
-"offset": 24,
-"size": 4,
-"writers": [
-"XG::SFTK::Prop::Enumeration::vf0"
-],
-"readers": [
-"XG::SFTK::Prop::Enumeration::vf0"
-],
-"cross_class": true
-},
-{
-"owner": "XG::SFTK::Battle::Detail::System->+0x54",
-"offset": 28,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::Detail::DirectorMediator::vf21"
-],
-"readers": [
-"XG::SFTK::Battle::Detail::DirectorMediator::vf25"
-],
-"cross_class": true
-},
-{
-"owner": "XG::SFTK::Battle::Team::Detail::Actor",
-"offset": 304,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::Chara::Detail::RingInState::vf16"
-],
-"readers": [
-"XG::SFTK::Battle::Chara::Detail::RingOutState::vf16"
-],
-"cross_class": true
-},
-{
-"owner": "XG::SFTK::Battle::Team::Detail::Actor",
-"offset": 312,
-"size": 4,
-"writers": [
-"XG::SFTK::Battle::Chara::Detail::RingInState::vf16"
-],
-"readers": [
-"XG::SFTK::Battle::Chara::Detail::AssaultState::vf16"
-],
-"cross_class": true
-}
-],
+"missing": [],
 "leftovers": [
 {
 "class": "XG::SFTK::Battle::Action::Component",
@@ -42625,11 +41708,6 @@ true
 ],
 [
 1940,
-2228,
-false
-],
-[
-2236,
 3552,
 false
 ],
@@ -42679,7 +41757,7 @@ false
 true
 ],
 [
-3700,
+3708,
 3716,
 false
 ],
@@ -43192,22 +42270,22 @@ true
 "id": "lab-control-34",
 "source": "EMBER_ROLLBACK_INGAME Results",
 "claim": "update control [13] (System +0x54 -> +0x34) is written and in no save",
-"status": "reproduced",
-"evidence": "written by Battle::Detail::System::Update, XG::SFTK::Battle::Detail::System::vf1, verdict MISSING"
+"status": "missed",
+"evidence": "written by Battle::Detail::System::Update, XG::SFTK::Battle::Detail::System::vf1, verdict covered"
 },
 {
 "id": "lab-control-38",
 "source": "EMBER_ROLLBACK_INGAME Results",
 "claim": "update control [14] (+0x38) is written and in no save",
-"status": "reproduced",
-"evidence": "written by XG::SFTK::Battle::Detail::DirectorMediator::vf36, verdict MISSING"
+"status": "missed",
+"evidence": "written by XG::SFTK::Battle::Detail::DirectorMediator::vf36, verdict covered"
 },
 {
 "id": "lab-control-3C",
 "source": "EMBER_ROLLBACK_INGAME Results",
 "claim": "update control [15] (+0x3C) is written and in no save",
-"status": "reproduced",
-"evidence": "written by XG::SFTK::Battle::Detail::DirectorMediator::vf38, verdict MISSING"
+"status": "missed",
+"evidence": "written by XG::SFTK::Battle::Detail::DirectorMediator::vf38, verdict covered"
 },
 {
 "id": "lab-vfx-unlink",
@@ -43312,7 +42390,7 @@ true
 "source": "BattleExtras E6",
 "claim": "E6 regions are written by the update and not in a memento",
 "status": "reproduced",
-"evidence": "2 words written in the region, 0 of them also in a memento"
+"evidence": "12 words written in the region, 0 of them also in a memento"
 },
 {
 "id": "fr-E7",

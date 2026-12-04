@@ -43,7 +43,7 @@ def disagreements(table, snap):
         part = r.get("extra", "")
         if r.get("coverage") != "covered" or not part or part.endswith(" live"):
             continue
-        inside = any(e["part"] == part and e["owner"] == r["owner"] and e["kind"] == "saved" and
+        inside = any(e["part"] == part and declared.owns(e["owner"], r["owner"]) and e["kind"] == "saved" and
                      e["begin"] <= r["offset"] and r["offset"] + r["size"] <= e["end"] for e in snap["extras"])
         if not inside:
             out.append("%s +0x%X..+0x%X is covered by %s in the table, which the code no longer saves" %

@@ -22,6 +22,7 @@ from dataclasses import dataclass
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import declared  # noqa: E402
+import reviewed  # noqa: E402
 
 REPO = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 
@@ -41,9 +42,12 @@ class Verdict:
     MEMENTO_OBJECT = "memento object (the save's own storage)"
     POINTEE = "pointee (class unknown)"
     LIVE = "live (kept by design)"
+    NOT_IN_NETPLAY = reviewed.NOT_IN_NETPLAY
+    NO_EFFECT_R2 = reviewed.NO_EFFECT_R2
     REGISTRY = "registry"
     COVERED = "covered"
-    ORDER = (MISSING, UNKNOWN, PRESENTATION, LIFECYCLE, IMAGE_POINTER, HEADER, EXCLUDED, FLOW_SCENE, RESOURCE, OUTSIDE,
+    ORDER = (MISSING, NO_EFFECT_R2, NOT_IN_NETPLAY, UNKNOWN, PRESENTATION, LIFECYCLE, IMAGE_POINTER, HEADER, EXCLUDED,
+             FLOW_SCENE, RESOURCE, OUTSIDE,
              MEMENTO_OBJECT, POINTEE, LIVE, REGISTRY, COVERED)
     # Listed in the JSON only as counts: their rows are bulk the table cannot name.
     COUNTED_ONLY = (POINTEE, RESOURCE, OUTSIDE)
@@ -236,7 +240,7 @@ class _Classifier:
 
     def extra(self, owner, w):
         """(part, live) of the gap region holding the word, or None."""
-        hits = [e for e in self.extras if e["owner"] == owner and e["begin"] <= w < e["end"]]
+        hits = [e for e in self.extras if declared.owns(e["owner"], owner) and e["begin"] <= w < e["end"]]
         live = [e for e in hits if e["kind"] == "live"]
         if live:
             return live[0]["part"], True
@@ -261,6 +265,7 @@ class _Classifier:
         base = owner.split("->")[0]
         key = self.ring_keys.get(owner)
         bound = self.bounds.get(owner)
+        review = reviewed.verdict(owner, w) if gameplay_readers else None  # a MISSING candidate someone has read
         rules = (
             (bound is not None and w >= bound, Verdict.OUTSIDE),
             (key is not None and key <= w < key + RING_KEY_SIZE, Verdict.REGISTRY),
@@ -276,6 +281,7 @@ class _Classifier:
             (info["ptr"] == "image" and info["kinds"] == {"asg"}, Verdict.IMAGE_POINTER),
             (info["writers"] <= self.life, Verdict.LIFECYCLE),
             (w < HEADER_END and "->" not in owner and owner in self.headed, Verdict.HEADER),
+            (review is not None, review and review[0]),
             (bool(gameplay_readers), Verdict.MISSING),
         )
         return next((v for cond, v in rules if cond), Verdict.UNKNOWN)
@@ -366,10 +372,10 @@ def _leftovers(facts, snap, cover, rows, name):
     for cls, c in sorted(facts["ctors"].items()):
         saved = {w for w, (rec, res) in cover.get(cls, {}).items() if rec or res}
         for e in snap["extras"]:
-            if e["owner"] == cls and e["kind"] == "saved":
+            if declared.owns(e["owner"], cls) and e["kind"] == "saved":
                 saved |= set(range(e["begin"], e["end"], 4))
         for e in snap["extras"]:
-            if e["owner"] == cls and e["kind"] == "live":
+            if declared.owns(e["owner"], cls) and e["kind"] == "live":
                 saved -= set(range(e["begin"], e["end"], 4))
         if not saved:
             continue
