@@ -52,9 +52,20 @@ std::uint64_t HashParts(std::span<const std::uint8_t> bytes, std::span<const Byt
 }
 
 // The vectors of one memento entry, read by value from the buffers the entry owns (a record copies each vector of the object
-// into the entry's own), each hashed with its offset; their fold. A triple that is not a plausible vector (a reversed
-// range, elements behind a null first, or more than kMaxVectorBytes) is hashed as such and never read through.
+// into the entry's own), each hashed with its offset; their fold. Only [first, last) is read, and only of a triple laid
+// out as every std::vector is: first <= last <= end (the elements inside the vector's own allocation), whole elements
+// where their size is known, a null first only when empty, at most kMaxVectorBytes. Anything else is hashed as such and
+// never read through. The table (HashMasks) lists real vectors only, so for each of them the read stays inside the
+// buffer the entry owns; the shape rule keeps a word that is not one from being followed. (A determinism run,
+// 2026-12-03, MSR/0, frame about 5263: BlackOut::Director's +0x10, then listed as a vector, is a std::deque {proxy, map,
+// map size, offset, size}; read as {first, last, end} with map above proxy it passed the old rule, which did not look
+// at the third word, and the read ran from the proxy through the heap into an unmapped page.)
 constexpr std::uint32_t kMaxVectorBytes = 1u << 20;
+
+bool LaidOutAsVector(std::uint32_t first, std::uint32_t last, std::uint32_t end, std::uint32_t elementSize) {
+	if (first == 0) return last == 0 && end == 0; // empty, never allocated
+	return first <= last && last <= end && last - first <= kMaxVectorBytes && (elementSize == 0 || (last - first) % elementSize == 0);
+}
 // One vector's elements: every byte, or element by element without the element masks (a partial last element whole).
 void HashElements(WordHash& h, std::span<const std::uint8_t> elements, const HashedVector& vector) {
 	if (vector.elementSize == 0 || vector.elementMasks.empty()) return h.Bytes(elements.data(), elements.size());
@@ -78,14 +89,12 @@ std::uint64_t DigestVectors(std::span<const std::uint8_t> memento, std::span<con
 		const std::uint32_t offset = vectors[i].offset;
 		d = {offset, 0, 0};
 		elements[i] = {};
-		std::uint32_t first = 0, last = 0;
-		if (offset + 2 * sizeof first <= memento.size()) {
-			std::memcpy(&first, memento.data() + offset, sizeof first);
-			std::memcpy(&last, memento.data() + offset + sizeof first, sizeof last);
-		}
+		std::uint32_t triple[3] = {};
+		if (offset + sizeof triple <= memento.size()) std::memcpy(triple, memento.data() + offset, sizeof triple);
+		const std::uint32_t first = triple[0], last = triple[1];
 		// Empty is empty, with a buffer or without (the desktop synctest, 2026-12-03, frame 976: a team's vector null in
 		// the first save, an empty buffer after the restore).
-		const bool plausible = last >= first && last - first <= kMaxVectorBytes && (first != 0 || last == 0);
+		const bool plausible = LaidOutAsVector(first, last, triple[2], vectors[i].elementSize);
 		WordHash h;
 		h.Word(std::uint64_t{offset} << 32 | (plausible ? last - first : 0xFFFFFFFFu));
 		if (plausible) {

@@ -12,12 +12,19 @@
 //      run: a lost device keeps its last exit).
 // With no client the frame end is the game's own, after the fallback draw.
 //
+// Every frame's length at the limiter (one exit to the next: the cadence at which frames are shown) is kept, and every
+// kSmoothFrames frames, in every mode of the process, one line says how even it was:
+//   frames: N: interval p50 A, p99 B, max C ms; over 20 ms D, over 33 ms E; limiter skips F
+// (skips: frames the limiter's lateness rule let through without waiting, +0x604).
+//
 // SFXT_LIMITER_SKEW_PPM=<n> (developer, rung R5 of EMBER_ROLLBACK_CORE.md section 7): the game's period as the client
 // sees it is lengthened by n parts per million (negative: shortened), so this copy's clock runs slow (or fast) against
 // the other's and the pacer has a real drift to repay. Read once, at the install.
 //
 // The limiter is the frame end's `this` - 0x5D8: +0x5F0 its last exit (QPC ticks), +0x5F8 its period (float seconds).
 // Includes: Windows and Detours through HookSet.
+
+#include <vector>
 
 #include "BattleAddresses.hxx"
 #include "HookSet.hxx"
@@ -41,5 +48,12 @@ void SetFrameEndClient(FrameEndClient* client);
 
 // The frame-end hook into `hooks`, for the exe loaded at `image`. Once per process.
 void InstallFrameLimiter(HookSet& hooks, const BattleAddresses& addresses, const void* image = MainImage());
+
+// The smoothness line's arithmetic over one window of frame intervals (ms), for the log and its test.
+struct Smoothness {
+	double p50 = 0, p99 = 0, max = 0;
+	int over20 = 0, over33 = 0;
+};
+Smoothness MeasureSmoothness(std::vector<float> intervals);
 
 } // namespace sfxt::game

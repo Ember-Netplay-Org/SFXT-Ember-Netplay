@@ -107,6 +107,7 @@ bool NetplayBattle::StartSession(const SessionPlan& plan, std::string* why) {
 		return false;
 	}
 	sessionStarted_ = true;
+	times_.Begin(); // after the session's start, which starts the diagnostics' counts over (ResetForMatch)
 	localSide_ = plan.localSide;
 	pacer_.Reset();
 	phase_ = BattlePhase::Synchronizing;
@@ -171,7 +172,6 @@ void NetplayBattle::Begin(void* system) {
 	phase_ = BattlePhase::Loaded;
 	fought_ = false;
 	checkpoints_.clear();
-	times_.Begin();
 	nextPaceLine_ = kPaceLineFrames;
 	// "battle System" starts a battle for tools/checkpoints.py.
 	netplay::Logf(log_, "battle System %p: netplay, seed %08x; held until every member's battle has loaded", system, seed_);

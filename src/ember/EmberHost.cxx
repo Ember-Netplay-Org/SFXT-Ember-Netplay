@@ -8,6 +8,7 @@
 #include "ember/SfxtOverlay.hxx"
 #include "ember/SfxtShell.hxx"
 #include "game/D3D9Hooks.hxx"
+#include "game/FramePart.hxx"
 #include "game/MainMenuItems.hxx"
 #include "game/MenuFlow.hxx"
 #include "game/MenuPadHold.hxx"
@@ -146,10 +147,14 @@ void Frame(IDirect3DDevice9* device)
 	const HostState state = s_state;
 	if ((state == HostState::WaitingForMenu || state == HostState::WaitingForGameData) && sfxt::game::MainMenuInFront()) TryStart();
 	if (s_state == HostState::Running) {
+		const sfxt::game::InPart ticking(sfxt::game::FramePart::EmberTick);
 		ember::Tick(s_tick);
 		TickDevRoom();
 	}
-	overlay::Frame(device);
+	{
+		const sfxt::game::InPart drawing(sfxt::game::FramePart::OverlayDraw);
+		overlay::Frame(device);
+	}
 	if (s_layer.frameDrawn) s_layer.frameDrawn(device);
 }
 

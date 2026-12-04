@@ -11,14 +11,14 @@
 
 #include "game/battle/EvaLocks.hxx"
 #include "game/battle/PresentationActors.hxx"
-#include "game/battle/VfxCensus.hxx"
+#include "game/battle/VfxActorSlots.hxx"
 
 namespace sfxt::game {
 namespace {
 
 // The vftable slots VfxReclaim answers for (EMBER_EFFECTS_ROLLBACK.md 8.d): the container's reclaim, the "VfxDelete"
 // task, and the object's alive getter, which the reclaim asks.
-constexpr std::size_t kReclaimSlot = 14, kAliveSlot = 15, kKillSlot = 11;
+constexpr std::size_t kReclaimSlot = 14, kAliveSlot = 15;
 
 using ReclaimFn = int(__thiscall*)(void* container);
 using AliveFn = int(__thiscall*)(void* actor);
@@ -170,11 +170,18 @@ BattleEffects::UpdateScope::~UpdateScope() {
 	effects_.update_.reset();
 }
 
-SaveResult BattleEffects::Save(std::uint32_t frame, const BattleSystem& s) {
-	books_.Save(frame, s);
+SaveResult BattleEffects::Save(FrameKey key, const BattleSystem& s) {
+	books_.Save(key.lo, static_cast<std::int32_t>(key.hi), s);
 	if (!pools_) return SaveResult::Disabled;
 	const EvaLockGuard lock(memory_, build_->evaManager);
-	return pools_->Save(frame);
+	return pools_->Save(key.lo);
+}
+
+int BattleEffects::BeforeRestore(std::uint32_t frame) {
+	const VfxBookkeepingRestore late = books_.KeepLateStamped(frame);
+	booksTotal_.lateKept += late.lateKept;
+	booksTotal_.lateLost += late.lateLost;
+	return lateKept_ = late.lateKept;
 }
 
 RestoreResult BattleEffects::Restore(std::uint32_t frame) {
@@ -223,13 +230,6 @@ void BattleEffects::OnStageEffect(StageEffectChange change) {
 	if (pools_) pools_->ForgetSavedFrames();
 }
 
-// A Vfx object's kill (Vfx::Impl::Actor slot 11 with 0, as the reclaim calls it: the actor reset, its effect released).
-static void KillVfxObject(VfxObject object) {
-	using Kill = void(__thiscall*)(void* actor, int how);
-	void* actor = reinterpret_cast<void*>(object);
-	reinterpret_cast<Kill>((*static_cast<void***>(actor))[kKillSlot])(actor, 0);
-}
-
 // The game's reclaim, a task of the battle's job list (any worker thread); inside a frame the alive getter answers for
 // VfxReclaim while this thread runs it, and first this container's kills a restore made owed for this update are made
 // (outside the lock: a kill reaches game code that may ask the getter again).
@@ -266,8 +266,8 @@ int __fastcall BattleEffects::ReclaimShim(void* container, void*) {
 OwedKill BattleEffects::RepeatKill(VfxContainer container, VfxIncarnation owed) {
 	void* object = reinterpret_cast<void*>(owed.object);
 	if (t_reclaim.Has(owed.object)) return OwedKill::Relisted;
-	if (VfxSpawnId(object) != owed.spawnId || reinterpret_cast<AliveFn>(alive_original_)(object)) return OwedKill::Replaced;
-	KillVfxObject(owed.object);
+	if (vfx_actor::SpawnId(object) != owed.spawnId || reinterpret_cast<AliveFn>(alive_original_)(object)) return OwedKill::Replaced;
+	vfx_actor::Kill(object);
 	const std::lock_guard<std::mutex> held(lock_);
 	return books_.GiveBack(container, owed.object) ? OwedKill::Killed : OwedKill::KilledSlotFree;
 }
@@ -285,7 +285,7 @@ int __fastcall BattleEffects::AliveShim(void* actor, void*) {
 	}
 	const VfxObject object = reinterpret_cast<VfxObject>(actor);
 	if (!t_reclaim.Has(object)) return alive; // the group pass, about an object off the lists: the truth, noted nowhere
-	const VfxIncarnation incarnation{object, VfxSpawnId(actor)};
+	const VfxIncarnation incarnation{object, vfx_actor::SpawnId(actor)};
 	const std::lock_guard<std::mutex> held(self.lock_);
 	return self.reclaim_.Answer(t_reclaim, incarnation, alive != 0) ? 1 : 0;
 }

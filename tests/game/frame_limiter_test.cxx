@@ -153,10 +153,23 @@ void Run() {
 	SetFrameEndClient(nullptr);
 }
 
+// The smoothness line's numbers: 100 intervals of 16.7 ms, three of 25 ms and one of 40 ms.
+void Smooth() {
+	std::vector<float> intervals(100, 16.7f);
+	intervals.insert(intervals.end(), {25.f, 25.f, 25.f, 40.f});
+	const sfxt::game::Smoothness s = sfxt::game::MeasureSmoothness(intervals);
+	CHECK(s.p50 > 16.6 && s.p50 < 16.8);
+	CHECK(s.p99 == 25.0);
+	CHECK(s.max == 40.0);
+	CHECK(s.over20 == 4 && s.over33 == 1);
+	CHECK(sfxt::game::MeasureSmoothness({}).max == 0.0);
+}
+
 } // namespace
 
 int main() {
 	Run();
+	Smooth();
 	std::printf("frame limiter: passed\n");
 	return 0;
 }

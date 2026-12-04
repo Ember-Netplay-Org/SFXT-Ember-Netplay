@@ -1,5 +1,7 @@
 #include "BattleDriver.hxx"
 
+#include "FramePart.hxx"
+
 #include <windows.h>
 
 namespace sfxt::game {
@@ -33,7 +35,7 @@ namespace {
 // The game thread inside one update, for the heartbeat.
 class Inside {
 public:
-	Inside() {
+	Inside() : part_(FramePart::BattleUpdate) {
 		s_beat.thread = GetCurrentThreadId();
 		++s_beat.begun;
 		s_beat.inside = true;
@@ -41,6 +43,9 @@ public:
 	~Inside() { s_beat.inside = false; }
 	Inside(const Inside&) = delete;
 	Inside& operator=(const Inside&) = delete;
+
+private:
+	InPart part_;
 };
 
 int __fastcall UpdateDetour(void* system, void*) {

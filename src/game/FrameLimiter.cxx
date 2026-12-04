@@ -2,10 +2,14 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
+#include <vector>
 
 #include "D3D9Hooks.hxx"
+#include "FramePart.hxx"
+#include "GameLog.hxx"
 
 namespace sfxt::game {
 
@@ -19,7 +23,31 @@ double s_skew = 1.0; // SFXT_LIMITER_SKEW_PPM, as a factor on the game's period
 using FrameEndFn = int(__thiscall*)(void* self, float a);
 
 constexpr std::ptrdiff_t kLimiterFromFrameEnd = 0x5D8;
-constexpr std::ptrdiff_t kLastExit = 0x5F0, kPeriod = 0x5F8;
+constexpr std::ptrdiff_t kLastExit = 0x5F0, kPeriod = 0x5F8, kSkipCount = 0x604;
+constexpr std::size_t kSmoothFrames = 900; // 15 s at 60 fps
+
+// The frame intervals of the window being measured (game thread).
+struct Cadence {
+	std::vector<float> intervals;
+	std::uint32_t skipsAtStart = 0;
+	bool started = false;
+} s_cadence;
+
+void NoteInterval(double ms, std::uint32_t skips) {
+	Cadence& c = s_cadence;
+	if (!c.started) {
+		c.started = true;
+		c.skipsAtStart = skips;
+		c.intervals.reserve(kSmoothFrames);
+	}
+	c.intervals.push_back(static_cast<float>(ms));
+	if (c.intervals.size() < kSmoothFrames) return;
+	const Smoothness s = MeasureSmoothness(c.intervals);
+	GameLog("frames: %zu: interval p50 %.1f, p99 %.1f, max %.1f ms; over 20 ms %d, over 33 ms %d; limiter skips %u",
+	        c.intervals.size(), s.p50, s.p99, s.max, s.over20, s.over33, skips - c.skipsAtStart);
+	c.intervals.clear();
+	c.skipsAtStart = skips;
+}
 
 double TickMs() {
 	static const double ms = [] {
@@ -36,13 +64,19 @@ std::int64_t Now() {
 	return now.QuadPart;
 }
 
-int __fastcall FrameEndDetour(void* self, void*, float a) {
-	FrameEnded();
+// The game's frame end with the client's hooks around it (none without a client).
+int PacedFrameEnd(void* self, float a, std::uint8_t* limiter) {
 	const auto original = reinterpret_cast<FrameEndFn>(s_frameEndTarget);
 	FrameEndClient* client = s_client;
-	if (!client) return original(self, a);
-	client->BeforeLimiter();
-	auto* limiter = static_cast<std::uint8_t*>(self) - kLimiterFromFrameEnd;
+	if (!client) {
+		const InPart waiting(FramePart::LimiterWait);
+		return original(self, a);
+	}
+	{
+		const InPart polling(FramePart::NetplayPoll);
+		client->BeforeLimiter();
+	}
+	const InPart waiting(FramePart::LimiterWait);
 	auto* period = reinterpret_cast<float*>(limiter + kPeriod);
 	auto* lastExit = reinterpret_cast<std::int64_t*>(limiter + kLastExit);
 	const float own = *period;
@@ -58,7 +92,37 @@ int __fastcall FrameEndDetour(void* self, void*, float a) {
 	return result;
 }
 
+int __fastcall FrameEndDetour(void* self, void*, float a) {
+	FrameEndReached();
+	FrameEnded();
+	auto* limiter = static_cast<std::uint8_t*>(self) - kLimiterFromFrameEnd;
+	const std::int64_t exitBefore = *reinterpret_cast<std::int64_t*>(limiter + kLastExit);
+	const int result = PacedFrameEnd(self, a, limiter);
+	const std::int64_t exitAfter = *reinterpret_cast<std::int64_t*>(limiter + kLastExit);
+	if (exitBefore && exitAfter != exitBefore)
+		NoteInterval((exitAfter - exitBefore) * TickMs(), *reinterpret_cast<std::uint32_t*>(limiter + kSkipCount));
+	return result;
+}
+
 } // namespace
+
+Smoothness MeasureSmoothness(std::vector<float> intervals) {
+	Smoothness s;
+	if (intervals.empty()) return s;
+	const auto at = [&](double share) -> double {
+		const auto nth = intervals.begin() + static_cast<std::ptrdiff_t>(share * static_cast<double>(intervals.size() - 1));
+		std::nth_element(intervals.begin(), nth, intervals.end());
+		return *nth;
+	};
+	for (const float ms : intervals) {
+		s.over20 += ms > 20.f;
+		s.over33 += ms > 33.f;
+	}
+	s.p50 = at(0.5);
+	s.p99 = at(0.99);
+	s.max = at(1.0);
+	return s;
+}
 
 void SetFrameEndClient(FrameEndClient* client) {
 	s_client = client;

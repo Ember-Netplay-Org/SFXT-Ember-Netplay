@@ -4,6 +4,15 @@
 #include <chrono>
 #include <utility>
 
+#include <ggponet.h>
+
+#include "game/battle/RollbackWindow.hxx"
+#include "netplay/SyncTester.hxx"
+
+// The game side's window agrees with the session's: GGPO's prediction limit and the synctest's deepest check.
+static_assert(sfxt::game::kMaxRollbackFrames == GGPO_MAX_PREDICTION_FRAMES);
+static_assert(sfxt::game::kMaxRollbackFrames == sfxt::netplay::SyncTester::kMaxDistance);
+
 namespace sfxt::battle {
 namespace {
 
@@ -46,7 +55,8 @@ SimPass PassOf(netplay::FramePass pass) {
 
 const char* Name(BattleStep step) {
 	static constexpr const char* kNames[] = {
-		"mementos", "rings", "extras", "flow", "stream", "sound", "hud", "effects", "hold", "flow before", "restore mementos",
+		"mementos", "rings", "extras", "flow", "stream", "sound", "hud", "effects", "hold", "flow before", "effects before",
+		"restore mementos",
 		"restore extras", "restore flow", "restore stream", "restore sound", "restore hud", "restore effects", "update", "hash",
 		"after frame"};
 	return kNames[static_cast<std::size_t>(step)];
@@ -117,7 +127,7 @@ bool GameBattle::Bind(void* system, std::uint32_t seed, std::string* why) {
 	system_ = system;
 	slots_ = {};
 	held_ = 0;
-	lastRestorable_ = -kRollbackReach - 1;
+	lastRestorable_ = -game::kRollbackReach - 1;
 	fought_ = ringsChecked_ = false;
 	failure_.reset();
 	counts_ = {};
@@ -147,12 +157,12 @@ void GameBattle::Unbind() {
 	netplay::Logf(log_,
 	              "effects: saves %u restores %u over-budget %u corrupt %u peak %zu KiB held %zu reclaim-overflow %u "
 	              "owed kills %u (slot free %u, relisted %u, replaced %u) "
-	              "stage effects %u bookkeeping put back %d, left (laid out %d, free object missing %d, groups %d)",
+	              "stage effects %u bookkeeping put back %d, late stamps kept %d, left (laid out %d, free object missing %d, groups %d, late lost %d)",
 	              effects.pools.saves, effects.pools.restores, effects.pools.overBudget, effects.pools.corrupt,
 	              effects.pools.peakPayload / 1024, effects.held, effects.reclaimOverflows, effects.owedKills.killed,
 	              effects.owedKills.killedSlotFree, effects.owedKills.relisted, effects.owedKills.replaced,
-	              effects.stageEffects, effects.books.containers, effects.books.laidOut, effects.books.freeMissing,
-	              effects.books.groups);
+	              effects.stageEffects, effects.books.containers, effects.books.lateKept, effects.books.laidOut,
+	              effects.books.freeMissing, effects.books.groups, effects.books.lateLost);
 	extras_.Unbind();
 	flow_.Unbind();
 	system_ = nullptr;
@@ -231,7 +241,7 @@ bool GameBattle::Save(int slotIndex, int frame) {
 	slot->stream = Step(S::Stream, [&] { return sim_.Stream(); });
 	Step(S::Sound, [&] { modules_.sound.Save(slotIndex); });
 	Step(S::Hud, [&] { modules_.hud.Save(slotIndex); });
-	NoteEffects(Step(S::Effects, [&] { return modules_.effects.Save(static_cast<std::uint32_t>(frame), s); }));
+	NoteEffects(Step(S::Effects, [&] { return modules_.effects.Save(slot->key, s); }));
 	slot->frame = held_ = frame;
 	slot->saved = true;
 	result_.Saved(frame, ReadTeamResults(extras_.TimeState()));
@@ -251,6 +261,7 @@ bool GameBattle::Load(int slotIndex) {
 	if (!Step(S::Hold, [&] { return MementosHold(s, slot->key); })) return Fail(GameFailure::RingLostFrame);
 	if (const FlowRestore before = Step(S::FlowBefore, [&] { return flow_.BeforeRestore(slotIndex); }); before != FlowRestore::Restored)
 		return Fail(FailureOf(before));
+	Step(S::EffectsBefore, [&] { return modules_.effects.BeforeRestore(static_cast<std::uint32_t>(slot->frame)); });
 	if (!Step(S::RestoreMementos, [&] { return RestoreMementos(s, slot->key); }).soundActorSkipped && counts_.noSoundActor++ == 0)
 		netplay::Logf(log_, "game: a restore met no sound Actor (one is expected in every battle)");
 	const ExtrasRestore restored = Step(S::RestoreExtras, [&] { return extras_.Restore(slotIndex, s); });
@@ -277,7 +288,7 @@ void GameBattle::Advance(const netplay::FrameInputs& inputs, netplay::FramePass 
 	const bool readsInputs = !InputsIgnored();
 	fought_ = fought_ || readsInputs;
 	if (readsInputs) lastRestorable_ = held_;
-	const bool rewindable = held_ - lastRestorable_ <= kRollbackReach;
+	const bool rewindable = held_ - lastRestorable_ <= game::kRollbackReach;
 	const SimStep step{extras_.InputDetail(), held_, fought_, PadsFor(inputs), PassOf(pass), rewindable};
 	game::BattleUpdate update(system_); // the game's own update, inside the detour's call or from GGPO's poll alike
 	lastUpdate_ = Step(BattleStep::Update, [&] { return sim_.Run(update, step); });

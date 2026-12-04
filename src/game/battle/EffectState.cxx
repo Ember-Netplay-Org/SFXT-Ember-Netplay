@@ -151,6 +151,26 @@ SaveResult EffectState::Capture(Frame& saved) {
 	return SaveResult::Saved;
 }
 
+std::optional<EffectState::Digest> EffectState::SavedDigest(std::uint32_t frame) const {
+	const Frame& saved = ring_[frame % kRollbackWindowFrames];
+	if (saved.kind != Kind::Saved || saved.frame != frame) return std::nullopt;
+	std::uint64_t h = 0xCBF29CE484222325ull;
+	const auto mix = [&h](const void* data, std::size_t size) {
+		for (const auto* b = static_cast<const std::uint8_t*>(data); size--; ++b) h = (h ^ *b) * 0x100000001B3ull;
+	};
+	std::size_t payload = 0;
+	for (std::size_t i = 0; i < eva::kPoolCount; ++i) {
+		mix(&saved.used[i], sizeof saved.used[i]);
+		const std::vector<GameAddress>& free = saved.freeStacks[i];
+		mix(free.data() + saved.used[i], (free.size() - saved.used[i]) * sizeof(GameAddress));
+		payload += std::size_t{saved.used[i]} * pools_[i].spec.entrySize;
+	}
+	mix(&saved.liveList, sizeof saved.liveList);
+	mix(&saved.seed, sizeof saved.seed);
+	mix(saved.payload.data(), payload);
+	return Digest{h, saved.used, saved.liveList.count, saved.seed};
+}
+
 RestoreResult EffectState::Restore(std::uint32_t frame) {
 	Frame& saved = SlotFor(frame);
 	if (saved.frame != frame || saved.kind == Kind::Empty) return RestoreResult::NotInRing;

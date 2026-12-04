@@ -122,3 +122,163 @@ Picks from each copy's picker (A Rolento & Guile, B Ryu & Ken), Jurassic, 1 roun
 - Hitches at delay 2 (A 22, B 31 in 1,950 frames): the parts the core times (update 1.5-5 ms, save 0.2, hash 0.2-3)
   are small; the step's and the poll's rest (GGPO's calls) and "outside the battle" (render, shell) are 3-30 ms: see
   the slow-step section.
+
+## 2026-12-03 evening, Part 5: R3 passes, the switch-over, the widened sets
+
+Merges: `ea6201cf` (`ember/determinism-2`: the attack holder's flags word set after its constructor, which was the
+frame-0 Peers difference; E9's seed table), `560422bf` (`ember/game` `aa13fbab`: the stage actor is presentation,
+which was the E8 voice mismatch; E6 widened; the coverage audit), `131f19bd`, `c705cfd7` (`ember/game` later tips).
+`check_addresses.py` on `c705cfd7`: Steam 178 checked, 178 passed, 11 absent; Community 188 of 188. Builds: 97 tests on
+`560422bf` (96 passed, 1 skipped), 87 after the switch-over (86 passed, 1 skipped; the ten fewer are the old netcode's
+own tests). Under load a single test sometimes times out (`SfxtMultiInstancePatch`, `SfxtFastBoot`); each passes
+alone in about a second.
+
+**R3 passes** (input-free dev room, LabBot mix 11/22, picks from the pickers A Rolento & Guile, B Ryu & Ken, Jurassic,
+1 round of 30 s):
+
+| Run | Build | Delay | Matches | Checkpoints equal | Rollbacks A / B per match (deepest) | Notes |
+|---|---|---|---|---|---|---|
+| r3b-d0-s2 | `ea6201cf` | 0 | 3 | 139 / 142 | | the 3 differ: `E8_voice` after rollbacks (fixed in `aa13fbab`); frame 0 equal (refdiff) |
+| r3b-d2-s3 | `560422bf` | 2 | 5 | **705 / 705** | 16/0 (3), 0/16 (3), 0/21 (1), 0/0, 0/0 | every match: result at state frame 3028 on both, first fight frame 1228; frame 0 equal in all |
+| r3b-d0-s4 | `560422bf` | 0 | 5 | **712 / 712** | 207/175 (4/3), 245/94, 350/27, 58/319, 47/336 (1-2) | battle work max 35 ms |
+
+**The switch-over** (`f503a35f`): FRaccie's netcode deleted (see the commit); `Sidecar.cxx` 2,962 -> 366 lines.
+
+**Widened sets** (after the switch-over):
+
+| Set | Build | Delay | Rules | Picks (A v B), stage, bots | Matches | Checkpoints equal | Rollbacks A / B (deepest) | Battle work p50 / p99 / max (ms) |
+|---|---|---|---|---|---|---|---|---|
+| w1-d2-full | `c74d40a` | 2 | 3 x 99 s | Ryu & Ken v Guile & Sagat, Urban War Zone | 2 (match + rematch) | 658 / 658 | | |
+| w2-d0-tekken | `77bdc8d` | 0 | 3 x 99 s | Kazuya & Nina v King & Heihachi, Mishima Estate floor 2 | 2 | 654 / 654 | 148/715 (2), 728/1141 (2) | 1.6-1.9 / 4.8-7.4 / 13-21 |
+| w3-d2-mirror-pandora | `77bdc8d` | 2 | 3 x 99 s | Ryu & Ken v Ryu (costume 2, colour 4) & Ken (costume 3), Half Pipe floors 1/0, bots pandora v tags | 2 | 803 / 803 | | |
+
+### The slow step
+
+`FrameTimes` (`85102f88`, `0bb02209`, `c74d40a`, `3fe7071`) names every hitch's parts. What the runs show (two copies on
+the 8-core laptop, other engineers' runs and builds beside them, load 5-47):
+
+- **The predecessor's 135-269 ms steps are not seen on this build.** Over the delay-0 set r3b-d0-s4 (10 copy-matches,
+  no frame record) the battle's own work (the session's Step plus the frame end's poll) peaks at 35 ms; in the Tekken
+  set p50 1.6-1.9 ms, p99 4.8-7.4 ms, max 13-21 ms.
+- What the largest battle frames are made of: a replay burst (one update costs 2-5 ms under Proton with two copies: 8
+  replayed updates were 18 ms, the restore of the extras 3 ms), and **`ggpo_idle` stalls of 15-43 ms with nothing
+  replayed** (GGPO's socket polling through Wine while the machine is busy: not the core's work). The first save of a
+  battle costs 15-38 ms once (the rings' first records).
+- With the lab's frame record on (`SFXT_LAB_FRAMES`), GGPO's save callback stalls 54-70 ms at a few frames: the record's
+  file writes. Lab only.
+- The 210-310 ms "worst work" of every match is the battle's last frame, all of it outside the battle (the scene's
+  teardown on the way back to the menu): not a rollback cost.
+- Hitches "outside the battle" (render, shell, the game's own frame) are about two thirds of all hitch lines at delay 2.
+
+### Pacing at delay 0 (r3b-d0-s4, SF4's tuning: dead zone 0.75, gain 1/120, EMA 1/15)
+
+The rift stays within +-0.5..1 frame, inside the dead zone, and the rollbacks pile onto one copy per match (350/27,
+58/319, 47/336). Copy A sped up 397 ms and slowed 53 ms over the five matches, copy B slowed 344 ms and sped up 21 ms:
+each copy only ever pays one way. `SFXT_PACE` (`77bdc8d`) and `SFXT_LIMITER_SKEW_PPM` (`2c7bb2bd`) are the knobs for R5.
+
+### Shell backdrop (`75f31444`)
+
+`menuBackdrop` named an art file that was never packaged, so the shell drew no ground of its own and the game's menu
+showed through. Now `assets/brand/sfxt-ember-menu-background.png` (Ember's ink landscape in SFxT's red, made by
+`scripts/brand/build-sfxt-brand.py` like the other brand files) is copied beside the sidecar: before/after in
+`notes\sfxt\netplay-shots\r3b-backdrop-before-after.png`.
+
+## 2026-12-03 night, Part 6: the costume merge, the library, smoothness and pacing; the handover
+
+Merges after part 5: `217e8565` (`ember/costume-previews` a7401d98: costumes and custom colours end to end, the seat
+payload, the pictures pass; its committed `__pycache__` dropped), `8a7d1764` (library `sfxt/lib` 2a7852bd3; SFxT's
+`PictureShapes` get `ScreenTreatment::Clean`), `d7f5d57d` (`ember/game` 3f166764: the sound stub serial per category,
+which two copies with different graphics settings need; no `src/sfxt/net` duplicate came back: only `VoiceLanguage.hxx`
+is there, the inline-namespace `core` headers exist once, in `src/game/battle`), `511b96df` (`ember/costume-previews`
+efef0323). Own commits: `213e4f05` (the costume pass also waits while `RoomBattles().Idle()` is false; `SFXT_DEV_EDIT`
+moved out of the costumes module into `src/ember/DevRoom.cxx`; the F10 routing stays in the shell, which owns keys),
+`8684ac8a` (the dev room asks again for a room that did not begin to open), `7d651da4`, `6ebb7dca` (the limiter's frame
+cadence line `frames:`; a battle's times start after the session's own diagnostics reset), `0cde192a` (the pacer's new
+default). `check_addresses.py` on `d7f5d57d`: Steam 183 checked, 183 passed, 11 absent; Community 193 of 193.
+
+| Build | Tests | State |
+|---|---|---|
+| `097ebb9` (costumes a7401d98 + library 2a7852bd3) | 90: 89 passed, 1 skipped | green |
+| `6ebb7dc` | 90: 89 passed, 1 skipped | green; the build of every run below |
+| `0cde192a` (`511b96df` + the pacer default) | 91: 90 passed, 1 skipped | green; not run in a game yet |
+
+**Costume regression rc-d0-costumes** (`097ebb9`, delay 0, A Rolento Custom 1 & Guile Swap, B Ryu Swap & Ken Alternate
+Second, Jurassic, 3 matches of 1 round 30 s): 431 of 431 checkpoints equal; `sfxt-setting-diff.py`: 18 pointer dwords,
+**0 value differences** in all 3 battles; copy A's costume pass started (155 pictures to take) and stepped aside for
+the match. Both VS screens: not grabbed. The Custom 1 slot of this rig's save is the game's default (not edited), so
+the payload's custom ids were not exercised beyond defaults.
+
+### Smoothness (Kate: "fairly choppy", "a very sudden restore of a few frames")
+
+`frames:` lines (the limiter's exit-to-exit interval, every 900 frames, every mode), laptop load 2-6, 0-1 other copies:
+
+| Run | What | Fight windows: interval p50 / p99 / max (ms), over 20 ms | Start / end windows | Rollbacks A / B (all depth 1) |
+|---|---|---|---|---|
+| s1-d0-sf4pace | pair, delay 0, SF4 pacing (dead zone 0.75, gain 1/120) | 16.7 / 16.7-18.1 / 16.7-18.6, 0 | max 110-115 (first save) / 260-263 (teardown) | 1 + 0 / 382 + 411 |
+| s2-d0-tuned | pair, delay 0, `SFXT_PACE=0.25,1/60,1/15` | 16.7 / 16.7-18.0 / 16.7-17.8, 0 | max 114-116 / 260-282 | 313 + 313 / 379 + 416 |
+| s3b-offline | one copy, Ember loaded, offline Versus (the game's own update) | 16.7 / 16.7 / 16.7-17.7, 0 | max 113-186 | none |
+| s3-offline (menu) | one copy at the main menu with the shell up | 16.7 / 16.7-18.0 / 38-50, 5-9 | | none |
+
+- In a fight, netplay frames are as even as an offline Versus: no limiter skips, no long frames; the long intervals
+  are the battle's first frames (the rings' first save) and the battle's last (the scene's teardown, 260-280 ms, outside
+  the battle). What Kate saw is therefore not timing: with every rollback one frame deep and a flat cadence it is a
+  frame shown from an older state, or presentation (pose, camera, effects) put back too far (see next steps 2-4).
+- The menu with the shell shown doubles a frame every 2-3 s (5-9 intervals of 38-50 ms per 15 s): not looked into.
+- **Pacing**: with SF4's tuning the rift rests at +-0.5 frame inside the dead zone and one copy takes every rollback
+  (0:793); dead zone 0.25 and gain 1/60 split them 626:795 (44:56) with the rift EMA within 0.07 of zero and the same
+  cadence. Adopted as the default (`0cde192a`). The largest rift (2.6-5.7 frames) is at the battle's start (the held
+  first frames until both copies run).
+
+### Handover: state and next steps, in order
+
+State: branch `ember/integration` at the commit that adds this section; last merged tips `ember/game` 3f166764,
+`ember/costume-previews` efef0323, library `sfxt/lib` 2a7852bd3. **`0cde192a` (which contains `511b96df`) is built and its
+unit tests pass (91: 90 passed, 1 skipped, `SfxtXliveCompatDiff`); `check_addresses.py` on it: Steam 183 of 183 (11
+absent), Community 193 of 193. No game run has used it yet**: every run above used `6ebb7dc` (or earlier, as listed).
+
+Rig (laptop, input-free; no display lock needed):
+- sync and build: `scp` a bundle of `ember/integration` to `~/sf4/scratch/sfxt-int.bundle` (and an incremental
+  `sfxt/lib` bundle to `~/sf4/scratch/sfxt-int-lib.bundle` when the library moves), then
+  `bash ~/sf4/scratch/sfxt/int/int-sync.sh` and `cd ~; INT_HELPER=1 setsid nohup bash ~/sf4/scratch/sfxt/int/int-build.sh >
+  ~/sf4/scratch/sfxt/int/build.out 2>&1 < /dev/null & disown` (log `~/sf4/logs/sfxt-int-build.log`; it takes the
+  heavy-job lock and the model's guard lock itself). A single test timing out under load: rerun it alone with `ctest -R`.
+- stage: `~/sf4/scratch/sfxt/int/int-pair.sh stage` (rig `~/sf4/scratch/sfxt/int/rig`; `RIG=~/sf4/scratch/sfxt/int/rig2`
+  for the second rig, which has its own game copies).
+- a set: `PICK_A=RLN/0/2,GUL/1/0,JUR/0 PICK_B=RYU/1/0,KEN/2/1,JUR/0 PAIR_TIMEOUT=1500 ~/sf4/scratch/sfxt/int/int-pair.sh
+  run <name> <delay> <matches> [SFXT_DEV_RULES=3/99] [A_VAR=... B_VAR=...] [PIN_A=0-3,8-11 PIN_B=4-7,12-15]`; logs and
+  frame records land in `~/sf4/scratch/sfxt/int/runs/<name>-{a,b}*`, the checkpoint comparison is printed at the end.
+- a grab of a rig copy (takes the display lock for seconds): `~/sf4/scratch/sfxt/int/int-shot.sh <a|b> <name>`.
+- the colour/costume single-copy test: `~/sf4/scratch/sfxt/int/colour-test.sh <name> <SFXT_FORCE_PICKS value>` (rig2).
+- the proxy for R4: `~/sf4/scratch/sfxt/int/int-proxy.sh <file> <udp_impair.py options>` with
+  `A_SFXT_DEV_GGPO_PROXY=Z:\home\kate\sf4\scratch\sfxt\int\rig\proxy-a.txt` on the run (written, not yet used in a
+  successful run: the first attempt's room never opened, which `8684ac8a` now retries).
+- the game's own settings per copy: `python3 ~/sf4/scratch/sfxt/int/set-config.py <rig>/data-<s>/documents/CAPCOM/SFTK/config.ini
+  DISPLAY/Resolution=1920x1080 ...` (a `.base` copy of every rig config is beside it).
+
+Next, in order:
+1. On `0cde192a` (built, tests and addresses green): stage it (`int-pair.sh stage`) and run the delay-0 regression
+   with a custom colour and a Swap costume (the `rc-d0-costumes` command above), every checkpoint equal and
+   `python3 ~/sf4/bin/sfxt-setting-diff.py runs/<name>-a.log runs/<name>-b.log` at 0 value differences; grab both VS
+   screens. Tell the coordinator the tip for the lab's back-merge.
+2. Kate's "restore of a few frames": per rollback log the frame shown before, the frame loaded, the frames replayed in
+   this tick and the frame shown after; a lab-build assert at Present that the shown battle frame never goes back (log
+   both numbers). Which copy: the one that rolls back (s1: copy B).
+3. An in-process full-rate frame grab through the game's own device (the costume branch's grab, `devgrab::Hook()` in
+   `Sidecar.cxx` / `SFXT_GRAB`): record 20-30 s of the rolling copy, find frames that match an earlier one better than
+   their predecessor (a k-frame jump back) and line them up with the rollback lines; frames into
+   `notes\sfxt\netplay-shots\restores`.
+4. The correction-size measure per rollback (fighters' positions and action, camera, live effects, HUD gauges before the
+   load and after the replay reaches the same frame); presentation restored from an older ring entry than asked.
+5. s3 again is done (offline Versus is flat); find why the main menu with the shell up doubles a frame every 2-3 s.
+6. The display-settings sets (`set-config.py`: 1280x720 v 1920x1080, Aspect 16:10 / a 4:3 or 5:4 size, VSync on v off,
+   BgDetail HIGH v MIDDLE, Shadows/MotionBlur off; FullScreen only under the display lock) and the shell at each size.
+7. The crash-capture check (the library's capture installed in the sidecar or not; fault kinds each leave a line and a
+   local dump) and the hang watchdog naming where the game thread is stuck (module+offset, and whether a rollback step,
+   the limiter or helper I/O was in progress; it already reads `game::BattleDriver`'s heartbeat).
+8. The `HudResync` teardown test (leave mid-round, the peer gone mid-rollback, the result screen, a rematch).
+9. R4 with the two field profiles (90 ms +-15, loss 1 %, seed 11; 80 ms +-20, seed 7) through `int-proxy.sh`, plus the
+   6.5 s and 9 s outages and `kill -9`.
+10. R5 with `A_SFXT_LIMITER_SKEW_PPM=5000` (then on B), delay 2, 20 ms each way through the proxy: rift EMA under 1 within
+    20 s, both copies slowedMs > 0 and spedUpMs > 0, rollback split within 40:60, limiter skips 0 (the `frames:` line).
+11. The picture checks against Kate's observations (fireball trail and hit effect, hitstop, no teleport, camera) on the
+    rolling copy, with the grab of step 3.

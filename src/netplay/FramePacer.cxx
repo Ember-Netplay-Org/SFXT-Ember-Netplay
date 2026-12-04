@@ -18,6 +18,7 @@ FramePacer::FramePacer()
 {
 	controller_.InitDefaults();
 	controller_.continuous = true;
+	Tune(PaceTuning{});
 }
 
 void FramePacer::Tune(const PaceTuning& tuning)

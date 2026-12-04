@@ -45,6 +45,7 @@
 #include <span>
 
 #include "game/battle/BattleObjects.hxx"
+#include "game/battle/RollbackWindow.hxx"
 
 namespace sfxt::game {
 
@@ -74,7 +75,7 @@ struct RingCheck {
 	std::uintptr_t vtable = 0;   // the first director that failed
 	std::uint32_t capacity = 0;  // its ring's capacity
 };
-constexpr std::uint32_t kMinimumRingDepth = 16; // GGPO reaches 9 entries back (MAX_PREDICTION_FRAMES + 1)
+constexpr std::uint32_t kMinimumRingDepth = kRollbackWindowFrames; // a load reaches kRollbackReach entries back
 const char* Describe(RingStatus status);
 
 // Right after a RecordMementos: every director's ring is made and at least kMinimumRingDepth deep (offline they are 50,

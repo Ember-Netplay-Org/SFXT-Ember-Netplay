@@ -40,8 +40,9 @@ constexpr ember::ShellTheme kTheme = {
 };
 
 // SFxT's fighter pictures are the faces of its select screen (SfxtPictures), 128 pixels square: a frame that shows a
-// figure never enlarges one past twice its pixels.
-constexpr ember::PictureShapes kPictures = {128.f, 128.f, true};
+// figure never enlarges one past twice its pixels. Shown clean, with no scan lines: the game's portraits are stylized
+// already.
+constexpr ember::PictureShapes kPictures = {128.f, 128.f, true, ember::ScreenTreatment::Clean};
 
 constexpr ember::ProductIdentity kSfxtEmber = {
 	{

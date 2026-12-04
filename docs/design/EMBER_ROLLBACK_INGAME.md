@@ -309,6 +309,41 @@ A power cut at about 18:20 stopped one round of runs; everything below was rerun
   (held), the owed kill passes its "dead" test, kills it and gives the slot back, and the reclaim gives it back again
   when the hold lets it go.
 
+### 2026-12-04 (fourth engineer), a9952381..929c4053: the double give-back, late stamps, the hash crash
+
+Desktop, Community exe, seed 5eed0000, runs `D:\sfxt-test\lab\runs\<name>.log`. (PowerShell splits `A=b,c` on the comma:
+quote every switch with a comma, `'SFXT_LAB_BOT=supers,3'`, `'PICKS=CDY,BLR,PCM,MGM'`; h1-items ran with picks "CDY BLR PCM
+MGM" and stopped on a FileError.)
+
+- **The double give-back (a9952381).** Not the address reuse the third engineer suspected, though owed kills now name an
+  incarnation anyway: Container::vf14 asks the alive getter twice, once per listed object (the list pass, which reclaims)
+  and once per object of its group rings (to count them). Both answers went through the hold, so the ring pass noted a new
+  death for an object the list pass had just reclaimed, and kHoldFrames later a "reclaim" that never happened; a restore
+  made it owed and the replay gave a slot back twice. Now only the reclaim's candidates (the objects on its lists when it
+  starts, VfxReclaimPass) go through the hold; the ring pass gets the truth and notes nothing. Also: the free-slot stack
+  below next free is history (a spawn copies its entry out and leaves it; a give-back overwrites the next one down), so
+  VfxBookkeeping writes the saved free region and every give-back from the owner array (counts moved) instead of
+  searching it, and GiveBack refuses an object already free. x1 now checks every container's slots at each save after an
+  update (free once, listed or pending): h1/i1 runs met no imbalance that outlived its replay. Owed kills per ELV run
+  ~170-330, all "killed" (0 slot free, 0 relisted, 0 replaced).
+- **Late stamps (929c4053).** A Vfx object spawned after the clock's increment carries the next update's stamp and was
+  killed by the restore of its own frame (h1-elv: `stamped-after 1` at save 1967, one object short at 1968). Each save
+  names them; BeforeRestore (new step EffectsBefore) lowers their spawn id to the key's hi through slot 12, the arena copy
+  writes it back. 1 per run so far.
+- **The hash crash (5b0c15a0), from the determinism lane.** BlackOut::Director's +0x10 is a std::deque, not a vector; read
+  as {first, last, end} during a blackout it sent the Local hash through the heap into an unmapped page (k7-elv reproduced
+  it at 72 s; k8-elv, same config, fixed: a full match). The hash now reads a triple only when first <= last <= end.
+  lab/VectorAudit logs any hashed triple that is not a vector (x1). Peers (the product's checkpoints) never read contents.
+- **N = 1 now (desktop, bot supers 3):** i2-elv and i2-msr both 3681 = **1964 fight frames** (round 2), stopping on
+  `Projectile::Detail::Actor vectors #12` +0x25C (a projectile vector's element bytes). UWZ/0 still stops early (966, 1056
+  or 1157, moving with timing): one Vfx object alive (slice +0x14 = 1) after the first play and dead after the replay,
+  with no slot-14 alive write in either update (a temporary diagnostic hooked slot 14: none) and the arena exactly as
+  saved after the restore (a temporary arena compare: no difference); the writer is still unknown. items (Cody/Vega v
+  Pac-Man/Mega Man, mix 5) 2233 (1344 fight frames): the same alive-byte class in Containers #1 and #3.
+- **Unit tests under Wine:** `ember-wine --persist` boots one wineserver for the whole ctest run (sfxt-lab-build.sh test):
+  4 runs at -j4 since, 33/33 each, and the summed test time fell from 40 s to 13.5 s (the per-process Wine boot was
+  most of it). That boot, four at once, is what the 15 s TIMEOUT occasionally caught.
+
 **Where it stands and the exact next step.** The synctest at N = 1 now stops only on Vfx container state. Next, in order:
 (1) make an owed kill name one incarnation, not an address: VfxReclaim records the object's spawn id (Vfx::Impl::Actor
 slot 13) with each reclaim, and ReclaimShim kills and gives back only when the object still carries that spawn id and is on

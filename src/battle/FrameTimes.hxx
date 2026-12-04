@@ -16,12 +16,15 @@
 // kHitchLines lines per battle. The battle's end line counts them all and gives the battle work's (step and poll)
 // median, 99th percentile and maximum over every frame:
 //
-//   times: battle: N frames, H hitches (O outside the battle's work), battle work p50 A, p99 B, max C ms; worst work W ms
+//   times: battle: N frames, H hitches (O outside the battle's work), battle work p50 A, p99 B, max C ms; worst work W ms;
+//          rollback depths 1:a 2:b 3:c 4:d 5-6:e 7-8:f 9-12:g 13+:h
 //
+// (the depths are the diagnostics' replay bursts: the frames one GGPO call replayed).
 // Game thread only.
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <vector>
 
 #include "sf4e__RollbackDiagnostics.hxx"
@@ -66,8 +69,12 @@ private:
 	};
 	static Ggpo ReadGgpo();
 
+	using Depths = std::array<std::uint32_t, sf4e::diag::RollbackDiagnostics::NUM_BURST_BUCKETS>;
+	static Depths ReadDepths();
+
 	netplay::LogSink log_;
 	Ggpo ggpoAtStart_;
+	Depths depthsAtStart_{};
 	std::array<Part, kSteps> parts_{};
 	double stepMs_ = 0, pollMs_ = 0;
 	unsigned frames_ = 0, hitches_ = 0, outsideHitches_ = 0;

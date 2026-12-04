@@ -1,15 +1,21 @@
 // A developer's private room with no hands on the copy (DevRoom.hxx).
 #include "ember/DevRoom.hxx"
 
+#include "ember/SfxtCostumes.hxx"
+#include "ember/SfxtLook.hxx"
+#include "ember/SfxtPickStore.hxx"
 #include "ember/SfxtShell.hxx"
+#include "game/MenuFlow.hxx"
 #include "sfxt/Sfxt.hxx"
 
+#include "session/RoomQueries.hxx"
 #include "sf4e/sf4e__NetplayFacade.hxx"
 
 #include <windows.h>
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <memory>
 #include <optional>
@@ -86,6 +92,10 @@ bool WriteLine(const std::wstring& path, const std::string& line) {
 	}
 	return MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
 }
+
+// An opening or a join that has not even begun after this long is asked for again, at most kOpenings times in all.
+constexpr unsigned kOpeningRetrySeconds = 20;
+constexpr int kOpenings = 3;
 
 class DevRoom {
 public:
@@ -192,6 +202,10 @@ private:
 			Enter(Stage::Seat);
 		} else if (!now.session.error.empty()) {
 			Stop("room", now.session.error);
+		} else if (now.session.room == RoomState::Idle && Late(kOpeningRetrySeconds) && ++openings_ < kOpenings) {
+			// The command was dropped (a press the runtime was not ready for) or the opening failed quietly: again.
+			sfxt::Log("dev room: still no room after %u s: asking again (%d of %d)", kOpeningRetrySeconds, openings_ + 1, kOpenings);
+			Enter(host ? Stage::Setup : Stage::Join);
 		} else if (Late(90)) {
 			Stop("room", "never joined");
 		}
@@ -253,6 +267,7 @@ private:
 	ULONGLONG enteredMs_ = 0, lastSentMs_ = 0;
 	bool sentOnce_ = false;
 	int played_ = 0;
+	int openings_ = 0; // room openings (host) or joins (guest) asked for beyond the first
 	MatchState lastMatch_ = MatchState::None;
 };
 
@@ -270,7 +285,41 @@ constexpr std::uint16_t kProxyBind = 2000, kProxyRemote = 2001;
 
 } // namespace
 
+// SFXT_DEV_EDIT=point|partner[,<seconds>|,ready]: that fighter's visit to the game's editor asked for as "Customize
+// colours" asks for it, at the main menu or under the shell; in a room (or with SFXT_DEV_ROOM, once in one) only seated
+// with both seats filled. With seconds, that long after it first could be, then every two seconds while the room refuses
+// it, until one starts; with "ready", once, the first frame the seat is Ready (the refusal's check).
+static void TickDevEdit() {
+	static const char* setting = std::getenv("SFXT_DEV_EDIT");
+	static const bool roomRun = std::getenv("SFXT_DEV_ROOM") != nullptr;
+	static bool done = false;
+	static ULONGLONG nextTry = 0;
+	if (done || !setting || !*setting) return;
+	const sfxt::game::Screen screen = sfxt::game::CurrentScreen();
+	if (screen != sfxt::game::Screen::MainMenu && screen != sfxt::game::Screen::EnteringCustomize &&
+	    screen != sfxt::game::Screen::Customizing)
+		return;
+	const std::shared_ptr<const Snapshot> snapshot = facade::GetRuntimeSnapshotShared();
+	const bool inRoom = snapshot->session.room != RoomState::Idle;
+	const auto& room = snapshot->Room();
+	const sf4e::room::Place place = sf4e::room::PlaceOf(room, room.localMember);
+	const bool seatedFull = place.kind == sf4e::room::Place::Kind::Seat && room.tables[static_cast<std::size_t>(place.table)].p1 &&
+	                        room.tables[static_cast<std::size_t>(place.table)].p2;
+	if ((roomRun && !inRoom) || (inRoom && !seatedFull)) return;
+	const char* comma = std::strchr(setting, ',');
+	const bool whenReady = comma && std::strcmp(comma + 1, "ready") == 0;
+	if (whenReady && costumes::Seat() != costumes::SeatState::Ready) return;
+	const ULONGLONG now = GetTickCount64();
+	if (!nextTry) nextTry = now + (comma && !whenReady ? std::strtoull(comma + 1, nullptr, 10) * 1000 : 0);
+	if (now < nextTry) return;
+	nextTry = now + 2000;
+	const picks::SfxtFighter& member =
+		std::strncmp(setting, "partner", 7) == 0 ? CurrentPick().team.partner : CurrentPick().team.point;
+	done = !costumes::Edit(member.id, member.costume, looks::CustomSlotOf(member.colour).value_or(0)) || whenReady;
+}
+
 void TickDevRoom() {
+	TickDevEdit();
 	if (std::optional<DevRoom>& room = TheDevRoom()) room->Tick();
 }
 

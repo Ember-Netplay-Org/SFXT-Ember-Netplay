@@ -64,19 +64,13 @@ void NetplayLine(std::string_view line) {
 	sfxt::Log("%.*s", static_cast<int>(line.size()), line.data());
 }
 
-// GGPO's assertions are the process's crash channel's (the sidecar's sfxt.log): the session leaves it to its host.
-void __cdecl OnGgpoAssertion(const char* message) {
-	sfxt::Log("crash: GGPO assertion: %s", message ? message : "");
-	sfxt::FlushLog();
-}
-
-// SFXT_PACE=<dead zone frames>,<gain>,<smoothing> (developer, rung R5): the pacer's knobs; unset, SF4's.
+// SFXT_PACE=<dead zone frames>,<gain>,<smoothing> (developer, rung R5): the pacer's knobs; unset, PaceTuning's.
 std::optional<sfxt::netplay::PaceTuning> PaceTuningFromSwitch() {
 	const char* value = std::getenv("SFXT_PACE");
 	if (!value || !*value) return std::nullopt;
 	sfxt::netplay::PaceTuning tuning;
 	if (std::sscanf(value, "%lf,%lf,%lf", &tuning.deadZoneFrames, &tuning.gain, &tuning.smoothing) != 3) {
-		sfxt::Log("netplay: SFXT_PACE=%s is not <dead zone>,<gain>,<smoothing>: SF4's pacing", value);
+		sfxt::Log("netplay: SFXT_PACE=%s is not <dead zone>,<gain>,<smoothing>: the default pacing", value);
 		return std::nullopt;
 	}
 	return tuning;
@@ -104,9 +98,8 @@ bool RoomBattle::Install(sfxt::game::BattlePatches::MatchStarted matchStarted, c
 	}
 	sfxt::game::SetBattleDriver(&*netplay_);
 	sfxt::game::SetFrameEndClient(&*netplay_);
-	ggpo_set_assert_handler(&OnGgpoAssertion);
 	sfxt::Log("netplay: the rollback core plays room matches%s%s", development.pads ? " (this machine's side: a bot)" : "",
-	          watch ? " (saves recorded: SFXT_LAB_FRAMES)" : "");
+	          watch ? " (saves watched: SFXT_LAB_FRAMES or SFXT_PRESENT_PROBE)" : "");
 	return true;
 }
 
@@ -317,6 +310,11 @@ void RoomBattle::PollTelemetry() {
 RoomBattle& RoomBattles() {
 	static RoomBattle battle;
 	return battle;
+}
+
+const char* RoomBattlePhaseName() {
+	const sfxt::battle::NetplayBattle* netplay = RoomBattles().Netplay();
+	return netplay && netplay->Phase() != BattlePhase::Idle ? sfxt::battle::Name(netplay->Phase()) : nullptr;
 }
 
 bool InstallRoomBattles(void (*matchStarted)(), const NetplayDevelopment& development) {

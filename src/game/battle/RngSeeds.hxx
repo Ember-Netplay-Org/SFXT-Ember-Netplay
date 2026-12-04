@@ -15,7 +15,11 @@
 #include <utility>
 #include <vector>
 
+// The core's copy lives in its own inline namespace: the sidecar's original (src/sfxt/net) has the same names in the same
+// binary, and two inline definitions of one name must be identical (a copy that diverged was merged with the original
+// by the linker: heap corruption in every lab run, 2026-12-04). Users still write net::.
 namespace sfxt::net {
+inline namespace core {
 
 using SavedSeed = std::pair<std::uint32_t*, std::uint32_t>;
 
@@ -34,4 +38,5 @@ inline std::size_t RestoreSeeds(const std::vector<SavedSeed>& saved, std::uint32
 	return skipped;
 }
 
+} // namespace core
 } // namespace sfxt::net

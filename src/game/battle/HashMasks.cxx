@@ -117,8 +117,15 @@ constexpr ByteRange kProjectilePerMachine[] = {
 	HisWord(0x204), HisWord(0x378), HisWord(0x4D0), HisWord(0x51C), HisWord(0x520), HisWord(0x56C),
 };
 constexpr ByteRange kProjectileOwnBuffer[] = {{0xE4, 0xEC}, {0x510, 0x514}};
+// The vector at +0x174: 0x54-byte elements laid out as the fighter's boxes at +0x1EA0 (a box's four floats, flags and
+// indices, an image word at +0x38), then a 24-byte payload: floats in some elements, heap words in others, one of which
+// differed between a frame's first play and its replay (desktop synctest, ELV/0 and MSR/0, frame 3681: element 2's +0x44,
+// 0x1C7CA89A first, 0x1C7CA91A replayed, beside two heap pointers). The payload is masked in every element: the same
+// known gap as the fighter's boxes.
+constexpr ByteRange kProjectileBoxPayload[] = {{0x3C, 0x54}};
+constexpr std::array<HashedVector, 1> kProjectileBoxes = {{{0x174, 0x54, kProjectileBoxPayload}}};
 constexpr auto kProjectileVectors =
-	Join(VectorsAt<1>(0x174), VectorsAt<7>(0x1FC), VectorsAt<1>(0x380), VectorsAt<12>(0x414), VectorsAt<2>(0x4D8));
+	Join(kProjectileBoxes, VectorsAt<7>(0x1FC), VectorsAt<1>(0x380), VectorsAt<12>(0x414), VectorsAt<2>(0x4D8));
 constexpr auto kProjectileEntryOwned = Whole(kProjectileVectors);
 constexpr MaskGroup kProjectile[] = {
 	{MaskScope::Both, MaskWhen::Always, kProjectileOwnBuffer, kOwnBuffer},
@@ -152,10 +159,13 @@ constexpr MaskGroup kCharaCoordinator[] = {{MaskScope::Both, MaskWhen::Always, k
 constexpr auto kProjectileCoordinatorVectors = VectorsAt<1>(0x4);
 constexpr auto kProjectileCoordinatorEntryOwned = Whole(kProjectileCoordinatorVectors);
 constexpr MaskGroup kProjectileCoordinator[] = {{MaskScope::Both, MaskWhen::Always, kProjectileCoordinatorEntryOwned, kEntryOwned}};
-// BlackOut: a whole vector at +0x10. X6 saw only its first word differ (it was empty then); during a super's blackout
-// its other words hold heap pointers too, different in every process (reference runs, EMBER_DETERMINISM.md cause C4).
-constexpr auto kBlackOutVectors = VectorsAt<1>(0x10);
-constexpr auto kBlackOutEntryOwned = Whole(kBlackOutVectors);
+// BlackOut: a std::deque at +0x10..+0x28 (IDA, Steam: the record and restore S 0x82C0B0 / 0x82C060 copy it with
+// S 0x4ECC70, cleared by S 0x554520: {container proxy +0x10, map +0x14, map size +0x18, offset +0x1C, size +0x20, the
+// allocator +0x24}). X6 saw only the proxy differ (empty then); during a super's blackout the map is a heap buffer too,
+// different in every process (reference runs, EMBER_DETERMINISM.md cause C4). Its size is hashed; its structure is
+// entry-owned (proxy, map, map size) or the deque's own history (offset), and its elements, the queued blackout
+// requests, are not read: a known gap. (It was listed as a vector until 2026-12-03: see GameplayHash's vector rule.)
+constexpr ByteRange kBlackOutEntryOwned[] = {{0x10, 0x20}, {0x24, 0x28}};
 constexpr MaskGroup kBlackOut[] = {{MaskScope::Both, MaskWhen::Always, kBlackOutEntryOwned, kEntryOwned}};
 
 // Whole classes (his blanked classes, R66, and the input director he never reached).
@@ -260,7 +270,7 @@ std::array<ClassMask, kMaskedClasses> ClassMasks(const BattleAddresses& a) {
 		 "Chara::Detail::Coordinator vectors"},
 		{o.projectileCoordinator, "Projectile::Detail::Coordinator", kProjectileCoordinator, kProjectileCoordinatorVectors,
 		 "Projectile::Detail::Coordinator vectors"},
-		{o.blackOutDirector, "BlackOut::Director", kBlackOut, kBlackOutVectors, "BlackOut::Director vectors"},
+		{o.blackOutDirector, "BlackOut::Director", kBlackOut},
 		// Hashed whole in both scopes, as FRaccie's sum hashed them (X6 found no word of theirs that differs per entry).
 		{o.vfxActor, "Vfx::Impl::Actor", {}},
 		{o.itemActor, "ItemActor", {}},
