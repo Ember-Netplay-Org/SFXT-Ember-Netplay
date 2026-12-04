@@ -94,7 +94,7 @@ TEST_CASE("the index finds every picture of a roster in a game folder")
 	game.Write("resource", files::HudArchive("RYU"), Text("hud"));
 	game.Write("patch", files::HudArchive("MGM"), Text("hud"));
 
-	const ArtIndex index = ArtIndex::Read(game.Root(), {"RYU", "MGM", "KEN"}, {"TRN", "JUR", "ELV"});
+	const ArtIndex index = ArtIndex::Read(game.Root(), {"RYU", "MGM", "KEN"}, {"TRN", "JUR", "ELV"}, {});
 	CHECK(index.Problems().empty());
 
 	const ArtRef* face = index.Fighter(0, FighterArt::Face);
@@ -142,7 +142,7 @@ TEST_CASE("a face archive that cannot be read leaves the faces out and says so")
 	game.Write("resource", files::kFaces, broken);
 	game.Write("resource", files::HudArchive("RYU"), Text("hud"));
 
-	const ArtIndex index = ArtIndex::Read(game.Root(), {"RYU"}, {"JUR"});
+	const ArtIndex index = ArtIndex::Read(game.Root(), {"RYU"}, {"JUR"}, {});
 	REQUIRE(index.Problems().size() == 1);
 	CHECK(index.Problems()[0] == std::string(files::kFaces) + ": corrupt");
 	CHECK_FALSE(index.Fighter(0, FighterArt::Face));
@@ -151,13 +151,13 @@ TEST_CASE("a face archive that cannot be read leaves the faces out and says so")
 	CHECK_FALSE(index.RandomStage());
 
 	game.Write("patch", files::kFaces, Text("#BL,RYU"));
-	CHECK(ArtIndex::Read(game.Root(), {"RYU"}, {"JUR"}).Problems()[0] == std::string(files::kFaces) + ": not an archive");
+	CHECK(ArtIndex::Read(game.Root(), {"RYU"}, {"JUR"}, {}).Problems()[0] == std::string(files::kFaces) + ": not an archive");
 }
 
 TEST_CASE("an empty game folder has no pictures and no problems")
 {
 	GameFolder game;
-	const ArtIndex index = ArtIndex::Read(game.Root(), {"RYU"}, {"JUR"});
+	const ArtIndex index = ArtIndex::Read(game.Root(), {"RYU"}, {"JUR"}, {});
 	CHECK(index.Problems().empty());
 	CHECK_FALSE(index.Fighter(0, FighterArt::Face));
 	CHECK_FALSE(index.Fighter(0, FighterArt::Seat2P));
@@ -168,16 +168,22 @@ TEST_CASE("an empty game folder has no pictures and no problems")
 TEST_CASE("a Battle Class emblem is an entry of the emblem archive the game reads, shown whole")
 {
 	GameFolder game;
-	CHECK_FALSE(ArtIndex::Read(game.Root(), {"RYU"}, {"JUR"}).ClassEmblem("class_icon_d.dds"));
+	const std::vector<std::string> emblems = {"class_icon_d.dds", "class_icon_gm.dds"};
+	CHECK_FALSE(ArtIndex::Read(game.Root(), {"RYU"}, {"JUR"}, emblems).ClassEmblem(0));
 	game.Write("resource", files::kClassEmblems, PackEmb({{"class_icon_d.dds", MakeDds(4, 4, "DXT1")}}));
-	const auto resource = ArtIndex::Read(game.Root(), {"RYU"}, {"JUR"}).ClassEmblem("class_icon_d.dds");
-	REQUIRE(resource);
-	CHECK(resource->file.layer == Layer::Resource);
-	CHECK(resource->file.path.filename() == "class_icon_tex.emz");
-	CHECK(resource->entry == "class_icon_d.dds");
-	CHECK(resource->area.u0 == 0.f);
-	CHECK(resource->area.v1 == 1.f);
+	const ArtIndex index = ArtIndex::Read(game.Root(), {"RYU"}, {"JUR"}, emblems);
+	const ArtRef* d = index.ClassEmblem(0);
+	REQUIRE(d);
+	CHECK(d->file.layer == Layer::Resource);
+	CHECK(d->file.path.filename() == "class_icon_tex.emz");
+	CHECK(d->entry == "class_icon_d.dds");
+	CHECK(d->area.u0 == 0.f);
+	CHECK(d->area.v1 == 1.f);
+	// Found by the file alone: an entry the archive lacks shows as a picture that does not decode.
+	CHECK(index.ClassEmblem(1)->entry == "class_icon_gm.dds");
+	CHECK_FALSE(index.ClassEmblem(-1));
+	CHECK_FALSE(index.ClassEmblem(2));
 	// The patch layer's copy wins, as the game reads it.
 	game.Write("patch", files::kClassEmblems, PackEmb({{"class_icon_gm.dds", MakeDds(4, 4, "DXT1")}}));
-	CHECK(ArtIndex::Read(game.Root(), {"RYU"}, {"JUR"}).ClassEmblem("class_icon_gm.dds")->file.layer == Layer::Patch);
+	CHECK(ArtIndex::Read(game.Root(), {"RYU"}, {"JUR"}, emblems).ClassEmblem(1)->file.layer == Layer::Patch);
 }

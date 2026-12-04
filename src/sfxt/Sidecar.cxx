@@ -205,7 +205,7 @@ sfxte::SidecarLayer Layer() {
 	char name[64];
 	if (const DWORD n = GetEnvironmentVariableA("SFXT_NAME", name, sizeof name); n && n < sizeof name) layer.testName = name;
 	layer.rigPickFile = std::filesystem::path(sf4e::netplay::SettingsStore::DefaultDirectory()) / L"sfxt-pick.json";
-	layer.standInView = &sfxte::FillDevBridge;
+	if (sfxte::UseDevBridge(layer.testName)) layer.standInView = &sfxte::FillDevBridge;
 	return layer;
 }
 

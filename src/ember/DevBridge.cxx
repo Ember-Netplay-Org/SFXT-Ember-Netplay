@@ -34,10 +34,13 @@ std::optional<sf4e::SkillBadge> BadgeOf(const std::string& text)
 	return band ? sf4e::SkillBadge::OfClass(static_cast<std::uint8_t>(band), true) : sf4e::SkillBadge::Placing();
 }
 
-StandIn Read()
+StandIn s_standIn;
+
+} // namespace
+
+bool UseDevBridge(const std::string& ownName)
 {
 	StandIn standIn;
-	const char* own = std::getenv("SFXT_NAME");
 	if (const char* classes = std::getenv("SFXT_DEV_CLASSES"); classes && *classes) {
 		std::istringstream list(classes);
 		for (std::string item; std::getline(list, item, ',');) {
@@ -49,7 +52,7 @@ StandIn Read()
 			}
 			const std::string name = item.substr(0, colon);
 			standIn.classes[name] = *badge;
-			if (own && name == own) standIn.own = *badge;
+			if (name == ownName) standIn.own = *badge;
 		}
 		sfxt::Log("dev bridge: classes for %zu player(s)%s", standIn.classes.size(), standIn.own ? ", this copy's own included" : "");
 	}
@@ -58,14 +61,13 @@ StandIn Read()
 		if (std::sscanf(points, "%llu,%llu", &fighter, &account) == 2) standIn.points.emplace(fighter, account);
 		else sfxt::Log("dev bridge: SFXT_DEV_POINTS=%s is not <fighter points>,<account points>: none", points);
 	}
-	return standIn;
+	s_standIn = std::move(standIn);
+	return !s_standIn.classes.empty() || s_standIn.points;
 }
-
-} // namespace
 
 void FillDevBridge(sf4e::ui::ShellView& view)
 {
-	static const StandIn standIn = Read();
+	const StandIn& standIn = s_standIn;
 	for (auto& member : view.room.members)
 		if (const auto found = standIn.classes.find(member.name); found != standIn.classes.end()) member.badge = found->second;
 	if (standIn.own) {

@@ -73,16 +73,13 @@ public:
 		return status.rfind("found", 0) == 0;
 	}
 
-	// The picture `ref` names, decoded whole and cut to its painted shape: "<width>x<height>", or why it is not.
+	// The emblem `ref` names as the shell draws it (SfxtPictures: at most kClassEmblemSide, cut to its painted shape):
+	// "<width>x<height>", or why not.
 	std::string Ink(const ArtRef& ref)
 	{
-		const auto& archive = Archive(ref.file.path);
-		if (const auto* error = std::get_if<ArchiveError>(&archive)) return Describe(*error);
-		const Emb& emb = std::get<Emb>(archive);
-		const EmbEntry* entry = emb.Find(ref.entry);
-		const auto pixels = entry ? DecodeDds(emb.Data(*entry), ref.area, 64) : std::nullopt;
-		if (!pixels) return "does not decode";
-		const Pixels ink = CroppedToInk(*pixels);
+		const auto decoded = DecodeRef(Archive(ref.file.path), ref, kClassEmblemSide, true);
+		if (const auto* why = std::get_if<std::string>(&decoded)) return *why;
+		const Pixels& ink = std::get<Pixels>(decoded);
 		return std::to_string(ink.width) + "x" + std::to_string(ink.height);
 	}
 
@@ -171,7 +168,9 @@ int main(int argc, char** argv)
 	std::vector<std::string> fighterCodes, stageCodes;
 	for (int id = 0; id < roster::FighterCount(); ++id) fighterCodes.push_back(roster::FighterAt(id)->code);
 	for (int id = 0; id < roster::StageCount(); ++id) stageCodes.push_back(roster::StageAt(id)->code);
-	const ArtIndex index = ArtIndex::Read(game, fighterCodes, stageCodes);
+	std::vector<std::string> emblemEntries;
+	for (const ember::RankingClass& shown : ranks::kBattleClasses) emblemEntries.push_back(shown.emblem);
+	const ArtIndex index = ArtIndex::Read(game, fighterCodes, stageCodes, emblemEntries);
 	for (const auto& problem : index.Problems()) std::printf("problem: %s\n", problem.c_str());
 
 	static constexpr struct {
@@ -204,9 +203,9 @@ int main(int argc, char** argv)
 	int emblems = 0;
 	for (int band = 1; band <= ember::RankingClassCount; ++band) {
 		const ember::RankingClass& shown = ranks::kBattleClasses[band - 1];
-		const std::optional<ArtRef> emblem = index.ClassEmblem(shown.emblem);
+		const ArtRef* emblem = index.ClassEmblem(band - 1);
 		const char* name = shown.name ? shown.name : shown.msgid;
-		const bool found = probe.Row("class", band, shown.emblem, name, emblem ? &*emblem : nullptr);
+		const bool found = probe.Row("class", band, shown.emblem, name, emblem);
 		emblems += found;
 		const std::string ink = found ? "ink " + probe.Ink(*emblem) : "missing";
 		std::printf("  band %2d %-18s %s\n", band, name, ink.c_str());

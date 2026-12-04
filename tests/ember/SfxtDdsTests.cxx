@@ -23,17 +23,6 @@ Bytes Dds(int width, int height, const char* fourCc, const Bytes& data)
 	return bytes;
 }
 
-// One DXT1 block: two 565 colours and every pixel's index `index`.
-Bytes Dxt1Block(std::uint16_t c0, std::uint16_t c1, int index)
-{
-	std::uint32_t indices = 0;
-	for (int i = 0; i < 16; ++i) indices |= static_cast<std::uint32_t>(index) << (2 * i);
-	Bytes block{static_cast<std::uint8_t>(c0), static_cast<std::uint8_t>(c0 >> 8), static_cast<std::uint8_t>(c1),
-		static_cast<std::uint8_t>(c1 >> 8), 0, 0, 0, 0};
-	PutWord(block, 4, indices);
-	return block;
-}
-
 std::array<int, 4> PixelAt(const Pixels& pixels, int x, int y)
 {
 	const std::uint8_t* p = pixels.bgra.data() + (static_cast<std::size_t>(y) * pixels.width + x) * 4;

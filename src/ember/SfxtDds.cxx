@@ -149,6 +149,18 @@ std::optional<Pixels> DecodeDds(std::span<const std::uint8_t> dds, UvRect area, 
 	return shown;
 }
 
+std::variant<Pixels, std::string> DecodeRef(const Result<Emb>& archive, const ArtRef& ref, int maxSide, bool toInk)
+{
+	const std::string file = ref.file.path.filename().string();
+	if (const auto* error = std::get_if<ArchiveError>(&archive)) return file + ": " + Describe(*error);
+	const Emb& emb = std::get<Emb>(archive);
+	const EmbEntry* entry = emb.Find(ref.entry);
+	if (!entry) return file + " " + ref.entry + ": no entry " + ref.entry;
+	std::optional<Pixels> pixels = DecodeDds(emb.Data(*entry), ref.area, maxSide);
+	if (!pixels) return file + " " + ref.entry + ": not a picture Ember decodes";
+	return toInk ? CroppedToInk(*pixels) : std::move(*pixels);
+}
+
 Pixels CroppedToInk(const Pixels& pixels)
 {
 	int left = pixels.width, top = pixels.height, right = -1, bottom = -1;

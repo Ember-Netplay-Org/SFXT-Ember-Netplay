@@ -82,7 +82,7 @@ std::optional<std::string> NumberedName(const std::vector<std::string>& names, s
 }
 
 ArtIndex ArtIndex::Read(const std::filesystem::path& gameRoot, const std::vector<std::string>& fighterCodes,
-	const std::vector<std::string>& stageCodes)
+	const std::vector<std::string>& stageCodes, const std::vector<std::string>& emblemEntries)
 {
 	ArtIndex index;
 	const FaceArchive faces = ReadFaces(gameRoot, index.problems_);
@@ -111,7 +111,7 @@ ArtIndex ArtIndex::Read(const std::filesystem::path& gameRoot, const std::vector
 		index.stages_[id] = ArtRef{*file, name->substr(0, name->size() - 4) + ".dds", kStageCard};
 	}
 	index.randomStage_ = Whole(gameRoot, files::kStageIcons, kRandomStageEntry);
-	index.classEmblems_ = Locate(gameRoot, files::kClassEmblems);
+	for (const std::string& entry : emblemEntries) index.classEmblems_.push_back(Whole(gameRoot, files::kClassEmblems, entry));
 	return index;
 }
 
@@ -138,10 +138,10 @@ const ArtRef* ArtIndex::RandomStage() const
 	return PictureOf(randomStage_);
 }
 
-std::optional<ArtRef> ArtIndex::ClassEmblem(std::string_view entry) const
+const ArtRef* ArtIndex::ClassEmblem(int index) const
 {
-	if (!classEmblems_) return std::nullopt;
-	return ArtRef{*classEmblems_, std::string(entry), UvRect{}};
+	if (index < 0 || static_cast<std::size_t>(index) >= classEmblems_.size()) return nullptr;
+	return PictureOf(classEmblems_[index]);
 }
 
 } // namespace sfxte::art

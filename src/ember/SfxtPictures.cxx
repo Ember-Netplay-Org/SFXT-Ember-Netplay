@@ -20,8 +20,6 @@ using Clock = std::chrono::steady_clock;
 // A face is shown at its own 128 pixels; a stage card at most 320 across (its 624-pixel card, halved once).
 constexpr int kFaceSide = 128;
 constexpr int kStageSide = 320;
-// An emblem is shown at its own 64 pixels at most.
-constexpr int kEmblemSide = 64;
 
 double Ms(Clock::duration d)
 {
@@ -41,7 +39,8 @@ GameArt ReadGameArt(const std::filesystem::path& gameRoot)
 {
 	const std::vector<std::string> fighters = Codes(roster::FighterCount(), [](int id) { return roster::FighterAt(id)->code; });
 	const std::vector<std::string> stages = Codes(roster::StageCount(), [](int id) { return roster::StageAt(id)->code; });
-	GameArt art{art::ArtIndex::Read(gameRoot, fighters, stages), {}, {}, {}};
+	const std::vector<std::string> emblems = Codes(ember::RankingClassCount, [](int index) { return ranks::kBattleClasses[index].emblem; });
+	GameArt art{art::ArtIndex::Read(gameRoot, fighters, stages, emblems), {}, {}, {}};
 	art.problems = art.pictures.Problems();
 	const auto board = [&](std::string_view file, const std::vector<std::string>& codes, std::string_view random) {
 		art::ReadBoardResult read = art::ReadBoard(gameRoot, file, codes, random);
@@ -59,6 +58,15 @@ struct PictureStore::DecoderState {
 };
 
 namespace {
+
+// How a kind of the game's pictures is decoded: at most `maxSide`, cut to its painted shape or not, and from the archive
+// the decoder keeps for the next picture or from a read of its own (an emblem's archive is 22 KB: the kept one stays the
+// faces').
+struct Treatment {
+	int maxSide;
+	bool toInk;
+	bool ownArchive;
+};
 
 sf4e::ui::SelectionImage Shown(ImTextureID texture, int width, int height, bool missing)
 {
@@ -137,19 +145,7 @@ sf4e::ui::SelectionImage PictureStore::RandomStage()
 
 sf4e::ui::SelectionImage PictureStore::Emblem(int classIndex)
 {
-	const Key key{Kind::Emblem, classIndex};
-	if (const auto known = pictures_.find(key); known != pictures_.end())
-		return Shown(known->second.texture, known->second.width, known->second.height, known->second.missing);
-	const GameArt* art = Art();
-	if (!art || !uploader_) return {};
-	const std::optional<art::ArtRef> ref = classIndex >= 0 && classIndex < ember::RankingClassCount ?
-		art->pictures.ClassEmblem(ranks::kBattleClasses[classIndex].emblem) : std::nullopt;
-	if (!ref) { // what the game lacks is missing at once
-		pictures_[key].missing = true;
-		return Shown(0, 0, 0, true);
-	}
-	Ask(key, 0, [picture = *ref] { return Decode(art::ReadEmb(picture.file.path), picture, kEmblemSide, true); });
-	return {};
+	return Image(Kind::Emblem, classIndex);
 }
 
 sf4e::ui::SelectionImage PictureStore::Look(int fighter, int costume, const std::optional<std::filesystem::path>& file,
@@ -216,42 +212,47 @@ sf4e::ui::SelectionImage PictureStore::Image(Kind kind, int id)
 	if (known != pictures_.end()) return Shown(known->second.texture, known->second.width, known->second.height, known->second.missing);
 	const GameArt* art = Art();
 	if (!art || !uploader_) return {};
-	const art::ArtRef* ref = kind == Kind::Face ? art->pictures.Fighter(id, art::FighterArt::Face) :
-		kind == Kind::Stage ? art->pictures.Stage(id) : art->pictures.RandomStage();
+	const art::ArtRef* ref = nullptr;
+	Treatment treatment{kFaceSide, false, false};
+	switch (kind) {
+	case Kind::Face: ref = art->pictures.Fighter(id, art::FighterArt::Face); break;
+	case Kind::Stage:
+		ref = art->pictures.Stage(id);
+		treatment.maxSide = kStageSide;
+		break;
+	case Kind::RandomStage: ref = art->pictures.RandomStage(); break;
+	case Kind::Emblem:
+		ref = art->pictures.ClassEmblem(id);
+		treatment = {art::kClassEmblemSide, true, true};
+		break;
+	case Kind::Look: break; // Look's own path (a costume picture Ember wrote)
+	}
 	if (!ref) { // what the game lacks is missing at once
 		pictures_[{kind, id}].missing = true;
 		return Shown(0, 0, 0, true);
 	}
-	Ask({kind, id}, 0, [picture = *ref, maxSide = kind == Kind::Stage ? kStageSide : kFaceSide, state = decoderState_] {
-		if (!state->archive || state->archivePath != picture.file.path) {
-			state->archivePath = picture.file.path;
-			state->archive = art::ReadEmb(picture.file.path);
+	Ask({kind, id}, 0, [picture = *ref, treatment, state = decoderState_] {
+		std::variant<art::Pixels, std::string> read;
+		if (treatment.ownArchive) {
+			read = art::DecodeRef(art::ReadEmb(picture.file.path), picture, treatment.maxSide, treatment.toInk);
+		} else {
+			if (!state->archive || state->archivePath != picture.file.path) {
+				state->archivePath = picture.file.path;
+				state->archive = art::ReadEmb(picture.file.path);
+			}
+			read = art::DecodeRef(*state->archive, picture, treatment.maxSide, treatment.toInk);
 		}
-		return Decode(*state->archive, picture, maxSide, false);
+		Decoded decoded;
+		if (auto* pixels = std::get_if<art::Pixels>(&read)) {
+			decoded.width = pixels->width;
+			decoded.height = pixels->height;
+			decoded.bgra = std::move(pixels->bgra);
+		} else {
+			decoded.failure = std::get<std::string>(read);
+		}
+		return decoded;
 	});
 	return {};
-}
-
-PictureStore::Decoded PictureStore::Decode(const art::Result<art::Emb>& archive, const art::ArtRef& picture, int maxSide, bool ink)
-{
-	Decoded decoded;
-	const std::string file = picture.file.path.filename().string();
-	if (const auto* error = std::get_if<art::ArchiveError>(&archive)) {
-		decoded.failure = file + ": " + art::Describe(*error);
-		return decoded;
-	}
-	const art::Emb& emb = std::get<art::Emb>(archive);
-	const art::EmbEntry* entry = emb.Find(picture.entry);
-	std::optional<art::Pixels> pixels = entry ? art::DecodeDds(emb.Data(*entry), picture.area, maxSide) : std::nullopt;
-	if (!pixels) {
-		decoded.failure = file + " " + picture.entry + ": " + (entry ? "not a picture Ember decodes" : "no entry " + picture.entry);
-		return decoded;
-	}
-	if (ink) *pixels = art::CroppedToInk(*pixels);
-	decoded.width = pixels->width;
-	decoded.height = pixels->height;
-	decoded.bgra = std::move(pixels->bgra);
-	return decoded;
 }
 
 void PictureStore::Ask(Key key, std::uint32_t revision, std::function<Decoded()> decode)

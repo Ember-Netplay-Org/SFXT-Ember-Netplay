@@ -37,4 +37,25 @@ std::optional<std::string> msvc::ReadShortString(const MemoryReader& memory, std
 	return value;
 }
 
+std::optional<std::vector<std::uintptr_t>> msvc::MapNodes(const MemoryReader& memory, std::uintptr_t head, std::size_t isNil,
+	std::size_t limit) {
+	const auto root = memory.Get<std::uint32_t>(head + kNodeParent);
+	if (!root) return std::nullopt;
+	std::vector<std::uintptr_t> nodes, pending{*root};
+	while (!pending.empty()) {
+		const std::uintptr_t node = pending.back();
+		pending.pop_back();
+		const auto nil = node ? memory.Get<std::uint8_t>(node + isNil) : std::nullopt;
+		if (!nil) return std::nullopt;
+		if (*nil || node == head) continue;
+		if (nodes.size() == limit) return std::nullopt;
+		nodes.push_back(node);
+		const auto left = memory.Get<std::uint32_t>(node + kNodeLeft), right = memory.Get<std::uint32_t>(node + kNodeRight);
+		if (!left || !right) return std::nullopt;
+		pending.push_back(*left);
+		pending.push_back(*right);
+	}
+	return nodes;
+}
+
 } // namespace sfxt::game

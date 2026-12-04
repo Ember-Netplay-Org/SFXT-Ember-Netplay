@@ -77,8 +77,8 @@ public:
 	sf4e::ui::SelectionImage Face(int fighter);
 	sf4e::ui::SelectionImage Stage(int stage);
 	sf4e::ui::SelectionImage RandomStage();
-	// The emblem of the Battle Class `classIndex` (0 to 9, SfxtRanks.hxx), cut to its painted shape. Read from the emblem
-	// archive on its own (22 KB), so the archive the decoder keeps for the faces stays theirs.
+	// The emblem of the Battle Class `classIndex` (0 to 9, SfxtRanks.hxx), cut to its painted shape; missing at once for
+	// another index.
 	sf4e::ui::SelectionImage Emblem(int classIndex);
 	// A costume's full-body picture, from the file the costume pass wrote (SfxtCostumes::PictureFile; none: not taken
 	// yet, which shows as loading, never as missing). Asked of the decoder the first time it is drawn; at most kLooksKept
@@ -116,11 +116,8 @@ private:
 	// archive). Its thread only.
 	struct DecoderState;
 
-	// The picture as it stands; asked of the decoder the first time.
+	// The game's picture of a kind as it stands (not a Look); asked of the decoder the first time.
 	sf4e::ui::SelectionImage Image(Kind kind, int id);
-	// The entry `picture` names in `archive`, decoded to at most `maxSide` and, with `ink`, cut to its painted shape; why
-	// not, when the archive could not be read or the entry is not a picture Ember decodes. The decoder's thread.
-	static Decoded Decode(const art::Result<art::Emb>& archive, const art::ArtRef& picture, int maxSide, bool ink);
 	// Hands the decoder a picture to read (`revision`: a look's); its texture is made by the frame that takes it.
 	void Ask(Key key, std::uint32_t revision, std::function<Decoded()> decode);
 	void Made(Key key, std::uint32_t revision, const Decoded& decoded, std::chrono::steady_clock::duration took);

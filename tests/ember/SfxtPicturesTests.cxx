@@ -209,11 +209,11 @@ TEST_CASE("a Battle Class emblem is read from the game's emblem archive and cut 
 {
 	GameFolder game;
 	// The bottom right 4x4 block of an 8x8 DXT1 painted, the rest transparent black (three-colour blocks, index 3).
-	const Bytes clear{0, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}, red{0, 0xF8, 0, 0xF8, 0, 0, 0, 0};
+	const Bytes clear = Dxt1Block(0x0000, 0xFFFF, 3), red = Dxt1Block(0xF800, 0xF800, 0);
 	Bytes dds = MakeDds(8, 8, "DXT1");
 	dds.resize(128);
 	for (const Bytes* block : {&clear, &clear, &clear, &red}) dds.insert(dds.end(), block->begin(), block->end());
-	game.Write("resource", "CMN/ui/common/class_icon_tex/class_icon_tex.emz", PackEmb({{"class_icon_b.dds", dds}}));
+	game.Write("resource", art::files::kClassEmblems, PackEmb({{"class_icon_b.dds", dds}}));
 	Textures textures;
 	const PictureStore::MakeUploader make = [&textures] { return std::make_unique<FakeUploader>(textures); };
 	PictureStore store(game.Root(), {});

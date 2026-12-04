@@ -14,6 +14,8 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
+#include <variant>
 #include <vector>
 
 namespace sfxte::art {
@@ -31,5 +33,10 @@ std::optional<Pixels> DecodeDds(std::span<const std::uint8_t> dds, UvRect area, 
 // The smallest part of `pixels` that holds every pixel that is not wholly transparent: an emblem drawn at its own shape
 // (a Battle Class crown sits small and off centre in its canvas). A picture with no such pixel is returned whole.
 Pixels CroppedToInk(const Pixels& pixels);
+
+// The picture `ref` names, from its archive as read (`archive`: ReadEmb of ref.file.path), decoded to at most `maxSide`
+// and, with `toInk`, cut to its painted shape (CroppedToInk). Else why not, for a log line: "<file>: <ArchiveError>",
+// "<file> <entry>: no entry <entry>" or "<file> <entry>: not a picture Ember decodes".
+std::variant<Pixels, std::string> DecodeRef(const Result<Emb>& archive, const ArtRef& ref, int maxSide, bool toInk);
 
 } // namespace sfxte::art

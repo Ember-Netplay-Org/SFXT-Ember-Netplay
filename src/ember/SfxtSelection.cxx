@@ -96,11 +96,10 @@ SelectionImage SelectionArt::Stage(int choice)
 	return choice == sfxte::catalog::kRandomStage ? sfxte::overlay::Pictures().RandomStage() : Missing();
 }
 // A Battle Class emblem by its entry in the game's emblem archive (Branding::rankingClasses, SfxtRanks.hxx); an entry that
-// is not one of the ten is none.
+// is not one of the ten is missing.
 SelectionImage SelectionArt::RankingEmblem(const std::string& entry)
 {
-	const int index = sfxte::ranks::ClassOfEmblem(entry);
-	return index < 0 ? Missing() : sfxte::overlay::Pictures().Emblem(index);
+	return sfxte::overlay::Pictures().Emblem(sfxte::ranks::ClassOfEmblem(entry));
 }
 // No digits or lettering of the game's: points in Ember's font.
 SelectionArt::GameSheet SelectionArt::PointDigitFiles() const { return {}; }

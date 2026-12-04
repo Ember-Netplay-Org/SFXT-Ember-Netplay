@@ -1,8 +1,11 @@
 // Every costume in the data offered in the game's menus (CostumeLicences.hxx): a fighter's word gains the menus' bit of
-// each costume its data has, and nothing else; the walk reaches every fighter of a map laid out as the game's and
-// refuses one that is not; the fill's row is ported to both builds.
+// each costume its data has, and nothing else; every fighter of a map laid out as the game's is reached, through the
+// process's reader as the hook reads it; a map that does not read as one is left untouched; the fill's row is ported to
+// both builds.
+#include <cstring>
 
 #include "CostumeLicences.hxx"
+#include "game/MemoryReader.hxx"
 #include "game/PortAddresses.hxx"
 #include "test_support.hxx"
 
@@ -18,69 +21,90 @@ void TheWordGainsWhatTheDataHas() {
 	CHECK_EQ(WithEveryCostume(0x0307), std::uint16_t{0x0707});
 	// A guest's one costume: nothing to add.
 	CHECK_EQ(WithEveryCostume(0x0101), std::uint16_t{0x0101});
-	// A fighter that is not 'default' (a DLC fighter in another build's data) keeps whatever else its word says.
+	// A fighter that is not 'default' keeps whatever else its word says.
 	CHECK_EQ(WithEveryCostume(0x0007), std::uint16_t{0x0707});
 	CHECK_EQ(WithEveryCostume(0x0001), std::uint16_t{0x0101});
 }
 
-// A map of the game's layout: the head, and three fighters (the root with a left and a right child).
+// A map laid out as the game's (MemoryReader.hxx msvc, CostumeLicences.hxx): the flags object, the head and three
+// fighters, the root with a left and a right child, in this process's memory.
 struct Map {
-	FlagNode head{}, root{}, left{}, right{};
-	CostumeFlags flags{};
-	Map() {
-		head.isHead = 1;
-		head.parent = &root;
-		head.left = &left;
-		head.right = &right;
-		root = {&left, &head, &right, {}, 0x0307, {}, 1, 0};
-		left = {&head, &root, &head, {}, 0x0107, {}, 0, 0};
-		right = {&head, &root, &head, {}, 0x0101, {}, 0, 0};
-		flags = {nullptr, nullptr, &head, 3};
+	alignas(4) std::uint8_t flags[0x10]{}, head[0x30]{}, root[0x30]{}, left[0x30]{}, right[0x30]{};
+	static void Put(std::uint8_t* at, std::size_t offset, std::uint32_t value) { std::memcpy(at + offset, &value, 4); }
+	static std::uint32_t Address(const std::uint8_t* node) { return static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(node)); }
+	static void Link(std::uint8_t* node, const std::uint8_t* l, const std::uint8_t* parent, const std::uint8_t* r) {
+		Put(node, game::msvc::kNodeLeft, Address(l));
+		Put(node, game::msvc::kNodeParent, Address(parent));
+		Put(node, game::msvc::kNodeRight, Address(r));
 	}
+	static void Word(std::uint8_t* node, std::uint16_t word) { std::memcpy(node + kNodeFlags, &word, 2); }
+	static std::uint16_t WordOf(const std::uint8_t* node) {
+		std::uint16_t word;
+		std::memcpy(&word, node + kNodeFlags, 2);
+		return word;
+	}
+	Map() {
+		head[kNodeIsNil] = 1;
+		Link(head, left, root, right);
+		Link(root, left, head, right);
+		Link(left, head, root, head);
+		Link(right, head, root, head);
+		Word(root, 0x0307);
+		Word(left, 0x0107);
+		Word(right, 0x0101);
+		Put(flags, kFlagsHead, Address(head));
+		Put(flags, kFlagsSize, 3);
+	}
+	std::optional<int> Authorize() const { return AuthorizeEveryCostume(game::ProcessMemory(), reinterpret_cast<std::uintptr_t>(flags)); }
+	bool Untouched() const { return WordOf(root) == 0x0307 && WordOf(left) == 0x0107 && WordOf(right) == 0x0101; }
 };
 
 void EveryFighterIsReached() {
 	Map map;
-	CHECK_EQ(AuthorizeEveryCostume(map.flags), 2);
-	CHECK_EQ(map.root.flags, std::uint16_t{0x0707});
-	CHECK_EQ(map.left.flags, std::uint16_t{0x0707});
-	CHECK_EQ(map.right.flags, std::uint16_t{0x0101});
-	// A second fill's hook finds nothing left to widen.
-	CHECK_EQ(AuthorizeEveryCostume(map.flags), 0);
+	CHECK(map.Authorize() == std::optional<int>(2));
+	CHECK_EQ(Map::WordOf(map.root), std::uint16_t{0x0707});
+	CHECK_EQ(Map::WordOf(map.left), std::uint16_t{0x0707});
+	CHECK_EQ(Map::WordOf(map.right), std::uint16_t{0x0101});
+	// The next fill's hook finds nothing left to widen.
+	CHECK(map.Authorize() == std::optional<int>(0));
 	// An empty map: the head is its own root.
-	FlagNode head{};
-	head.isHead = 1;
-	head.parent = head.left = head.right = &head;
-	CostumeFlags empty{nullptr, nullptr, &head, 0};
-	CHECK_EQ(AuthorizeEveryCostume(empty), 0);
+	Map empty;
+	Map::Link(empty.head, empty.head, empty.head, empty.head);
+	Map::Put(empty.flags, kFlagsSize, 0);
+	CHECK(empty.Authorize() == std::optional<int>(0));
 }
 
-void AMapThatIsNotOneIsRefused() {
+void AMapThatDoesNotReadAsOneIsLeftUntouched() {
 	{
 		Map map;
-		map.flags.size = 2; // more nodes than the size says
-		CHECK_EQ(AuthorizeEveryCostume(map.flags), -1);
+		Map::Put(map.flags, kFlagsSize, 2); // more nodes than the size says
+		CHECK(!map.Authorize());
+		CHECK(map.Untouched());
 	}
 	{
 		Map map;
-		map.right.right = nullptr; // a null link
-		CHECK_EQ(AuthorizeEveryCostume(map.flags), -1);
+		Map::Put(map.right, game::msvc::kNodeRight, 0); // a null link, reached after the root and one child
+		CHECK(!map.Authorize());
+		CHECK(map.Untouched());
 	}
 	{
 		Map map;
-		map.head.isHead = 0; // no head
-		CHECK_EQ(AuthorizeEveryCostume(map.flags), -1);
-		CHECK_EQ(map.root.flags, std::uint16_t{0x0307});
+		Map::Put(map.flags, kFlagsHead, 0); // no head
+		CHECK(!map.Authorize());
+		CHECK(map.Untouched());
 	}
 	{
 		Map map;
-		map.flags.head = nullptr;
-		CHECK_EQ(AuthorizeEveryCostume(map.flags), -1);
+		Map::Link(map.left, map.root, map.root, map.head); // a loop back to the root: more nodes than kMaxNodes
+		Map::Put(map.flags, kFlagsSize, static_cast<std::uint32_t>(kMaxNodes));
+		CHECK(!map.Authorize());
+		CHECK(map.Untouched());
 	}
 	{
 		Map map;
-		map.flags.size = static_cast<std::uint32_t>(kMaxNodes + 1);
-		CHECK_EQ(AuthorizeEveryCostume(map.flags), -1);
+		Map::Put(map.flags, kFlagsSize, static_cast<std::uint32_t>(kMaxNodes + 1));
+		CHECK(!map.Authorize());
+		CHECK(map.Untouched());
 	}
 }
 
@@ -94,7 +118,7 @@ void TheFillIsPortedToBothBuilds() {
 int main() {
 	TheWordGainsWhatTheDataHas();
 	EveryFighterIsReached();
-	AMapThatIsNotOneIsRefused();
+	AMapThatDoesNotReadAsOneIsLeftUntouched();
 	TheFillIsPortedToBothBuilds();
 	std::puts("SfxtCostumeLicences: ok");
 	return 0;

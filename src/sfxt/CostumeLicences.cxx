@@ -1,4 +1,4 @@
-// Every costume the game data has, offered in the game's menus (CostumeLicences.hxx): the map walk and the fill's hook.
+// Every costume the game data has, offered in the game's menus (CostumeLicences.hxx): the words widened and the fill's hook.
 #include "CostumeLicences.hxx"
 
 #include <windows.h>
@@ -8,57 +8,42 @@
 
 namespace sfxt::costumes {
 
-namespace {
-
-// The first node in order under `node` (down its left links to the head's); null where a link is null.
-FlagNode* Leftmost(FlagNode* node)
+std::optional<int> AuthorizeEveryCostume(const game::MemoryReader& memory, std::uintptr_t flags)
 {
-	while (node && node->left && !node->left->isHead) node = node->left;
-	return node && node->left ? node : nullptr;
-}
-
-} // namespace
-
-int AuthorizeEveryCostume(CostumeFlags& flags)
-{
-	FlagNode* const head = flags.head;
-	if (!head || !head->isHead || !head->parent || flags.size > kMaxNodes) return -1;
-	if (head->parent->isHead) return 0; // empty: the head is its own root
-	// In order without a stack: a right child's leftmost next, else up to the first ancestor the node is left of; the
-	// root's parent is the head, where it ends.
+	const auto head = memory.Get<std::uint32_t>(flags + kFlagsHead), size = memory.Get<std::uint32_t>(flags + kFlagsSize);
+	if (!head || !*head || !size || *size > kMaxNodes) return std::nullopt;
+	const auto nodes = game::msvc::MapNodes(memory, *head, kNodeIsNil, kMaxNodes);
+	if (!nodes || nodes->size() != *size) return std::nullopt;
+	std::vector<std::uint16_t> words;
+	for (const std::uintptr_t node : *nodes) {
+		const auto word = memory.Get<std::uint16_t>(node + kNodeFlags);
+		if (!word) return std::nullopt;
+		words.push_back(*word);
+	}
+	// The whole map read as one: now the words.
 	int changed = 0;
-	std::size_t seen = 0;
-	for (FlagNode* node = Leftmost(head->parent); node != head;) {
-		if (!node || !node->right || ++seen > flags.size) return -1;
-		const std::uint16_t widened = WithEveryCostume(node->flags);
-		changed += widened != node->flags;
-		node->flags = widened;
-		if (!node->right->isHead) {
-			node = Leftmost(node->right);
-			continue;
-		}
-		FlagNode* parent = node->parent;
-		while (parent && parent != head && node == parent->right) {
-			node = parent;
-			parent = parent->parent;
-		}
-		node = parent;
+	for (std::size_t i = 0; i < nodes->size(); ++i) {
+		const std::uint16_t widened = WithEveryCostume(words[i]);
+		if (widened == words[i]) continue;
+		*reinterpret_cast<std::uint16_t*>((*nodes)[i] + kNodeFlags) = widened;
+		++changed;
 	}
 	return changed;
 }
 
 namespace {
 
-using FillFn = int(__stdcall*)(CostumeFlags* flags);
+using FillFn = int(__stdcall*)(void* flags);
 FillFn g_fill;
 
 // The fill, then every costume the data has authorized: each time the game fills the words anew.
-int __stdcall FillHook(CostumeFlags* flags)
+int __stdcall FillHook(void* flags)
 {
 	const int result = g_fill(flags);
-	const int changed = flags ? AuthorizeEveryCostume(*flags) : -1;
-	if (changed < 0) Log("sidecar: costumes: the costume flags are not the map they should be: the menus keep the game's licences");
-	else Log("sidecar: costumes: every costume in the data offered (%d of %u fighters widened)", changed, static_cast<unsigned>(flags->size));
+	if (const std::optional<int> changed = AuthorizeEveryCostume(game::ProcessMemory(), reinterpret_cast<std::uintptr_t>(flags)))
+		Log("sidecar: costumes: every costume in the data offered (%d fighters widened)", *changed);
+	else
+		Log("sidecar: costumes: the costume flags do not read as the game's map: the menus keep the game's licences");
 	return result;
 }
 

@@ -2,7 +2,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
+#include "../game/MemoryReader.hxx"
 #include "../game/PortAddresses.hxx"
 
 // Every costume the game data has is offered in the game's own menus, the Customize editor's costume pages above all
@@ -23,7 +25,8 @@
 // a costume the data has (bits 0-2) is authorized (the same bit + 8); the licences can only add to it. Nothing a room
 // sends or a battle reads changes; the save's custom colours of an Alternate costume become editable.
 //
-// The rules are plain functions on the game's map layout, so the unit tests run them; Apply hooks the running game.
+// The rules are plain functions over a reader of the game's memory, so the unit tests run them on maps they lay out;
+// Apply hooks the running game.
 namespace sfxt::costumes {
 
 // The word's two halves: the costumes in the data (bits 0-2), and the costumes the menus offer (bits 8-10).
@@ -36,34 +39,18 @@ constexpr std::uint16_t WithEveryCostume(std::uint16_t flags)
 	return static_cast<std::uint16_t>(flags | (flags & kCostumesInData) << kAuthorizedShift);
 }
 
-// A node of the game's map (MSVC 2010's std::map, 32-bit): the links, the key (a std::string), the word, the colour and
-// the head's mark. The head is a node of its own whose parent is the root; every leaf's links lead to it.
-struct FlagNode {
-	FlagNode* left;
-	FlagNode* parent;
-	FlagNode* right;
-	std::uint8_t key[28];
-	std::uint16_t flags;
-	std::uint8_t padding[2];
-	std::uint8_t colour;
-	std::uint8_t isHead;
-};
-static_assert(offsetof(FlagNode, flags) == 40, "the word is at +0x28 (S 0x7E5590: *(_WORD *)(node + 40))");
-static_assert(offsetof(FlagNode, isHead) == 45, "the head's mark is at +0x2D");
-
-// The flags object the fill is given: its vftable, the map's proxy, head and size.
-struct CostumeFlags {
-	const void* vftable;
-	const void* proxy;
-	FlagNode* head;
-	std::uint32_t size;
-};
-static_assert(offsetof(CostumeFlags, head) == 8, "the fill reads the map's head at +8");
-
-// Every fighter's word in `flags`, WithEveryCostume; the number of words it changed, or -1 (none changed) when the map is
-// not one: no head, more nodes than its size says or than kMaxNodes, or a link that is null.
+// Where the words are: the flags object the fill is given holds its std::map<std::string, std::uint16_t> (MSVC 2010,
+// 32-bit: MemoryReader.hxx msvc) with the head node at +8 and the size at +0xC; a node holds the fighter's code at
+// msvc::kNodeValue, its word at +0x28 (S 0x7E5590: *(_WORD *)(node + 40)) and its "is nil" byte at +0x2D.
+constexpr std::size_t kFlagsHead = 0x08, kFlagsSize = 0x0C, kNodeFlags = 0x28, kNodeIsNil = 0x2D;
+static_assert(kNodeFlags >= game::msvc::kNodeValue + game::msvc::kStringBytes, "the word comes after the key");
+// The game's roster is 55; the map holds one word per fighter.
 constexpr std::size_t kMaxNodes = 256;
-int AuthorizeEveryCostume(CostumeFlags& flags);
+
+// Every fighter's word in the flags object at `flags`, WithEveryCostume: the number of words it changed. Nothing is
+// written unless the whole map reads as one first (every link and "is nil" byte readable, as many nodes as its size says,
+// at most kMaxNodes): none otherwise. Its reads go through `memory`; its writes are the process's own.
+std::optional<int> AuthorizeEveryCostume(const game::MemoryReader& memory, std::uintptr_t flags);
 
 // DllMain, once the build is known: the fill's hook, with one line (`sidecar: costumes: ...`) each time the game fills.
 void Apply(const game::PortAddresses::Costumes& sites);
