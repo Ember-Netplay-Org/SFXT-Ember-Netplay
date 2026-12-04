@@ -66,7 +66,7 @@ void OwnByComponents(std::uintptr_t actor, std::uintptr_t component, std::size_t
 
 } // namespace
 
-EvaOwnership AuditEvaOwners(const BattleSystem& s, std::uintptr_t evaManager) {
+EvaOwnership AuditEvaOwners(const BattleSystem& s, std::uintptr_t evaManager, const EffectState* pools) {
 	EvaOwnership audit;
 	Live live;
 	audit.readable = WalkLive(evaManager, live);
@@ -100,7 +100,9 @@ EvaOwnership AuditEvaOwners(const BattleSystem& s, std::uintptr_t evaManager) {
 				OwnByComponents(vfx, visual, kParticleVisualEcb, live, audit, false);
 	});
 	for (std::size_t i = 0; i < live.count; ++i) {
-		audit.orphans += live.owners[i] == 0 ? 1 : 0;
+		const bool stage = live.owners[i] == 0 && pools && pools->IsStageEffect(static_cast<GameAddress>(live.ecb[i]));
+		audit.stageHeld += stage ? 1 : 0;
+		audit.orphans += live.owners[i] == 0 && !stage ? 1 : 0;
 		audit.shared += live.owners[i] > 1 ? 1 : 0;
 	}
 	return audit;

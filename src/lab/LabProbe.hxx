@@ -112,6 +112,7 @@ private:
 	const game::BattleAddresses* addresses_ = nullptr;
 	bool liveFrame_ = false;                   // the last frame played was a live one (its save is the live save)
 	bool afterLoad_ = false;                   // nothing advanced since the last load
+	bool rolledBack_ = false;                  // a load since the last live update
 	VectorAudit vectors_; // the hashed vectors' triples after each save (x1)
 	ReplayAudit replay_{log_}; // what a replay must reproduce beyond the hash (x1)
 	std::array<game::FrameKey, 2> liveKeys_{}; // the last two live saves' keys, newest last
