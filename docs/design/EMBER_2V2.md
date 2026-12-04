@@ -277,11 +277,15 @@ tests plus UiRender shots compared with the base.
   interrupted (tracked by player), and ends on any drop; GGPO's own synctest backend is refused past two machines.
 - Unit proof: `SfxtNetplayMeshSession` (four sessions through `MeshLink`, a full mesh of loopback links, 25 ms each way,
   10 ms jitter, 1 datagram in 17 lost): config, disconnect (the three others fail as PeerLeft), delay 0 and delay 2
-  with every confirmed checkpoint equal on all four. **Open: about 1 run in 13 at delay 0 one machine differs**, always
-  at checkpoint 1140 of the scripted inputs: P3 played P1's input of frame 1139 as GGPO's prediction (0006) where P1
-  played its own (0008), so GGPO never corrected that guess on P3. Two machines through the same mesh (`pair-delay0`) and
-  four with no impairment (`clean-delay0`) never failed (8 runs each). Suspect: the GGPO fork's `ignored-inputs`
-  patch or its prediction path with more than two queues; not yet found.
+  with every confirmed checkpoint equal on all four. **Found in GGPO: about 1 run in 13 at delay 0 one machine
+  differed**, always at checkpoint 1140 of the scripted inputs: one machine played P1's input of frame 1139 as GGPO's
+  guess (0006) where P1 played its own (0008), and never corrected it. Cause: with three or more players a rollback to
+  frame F asked by one queue reset every queue's prediction (`InputQueue::ResetPrediction`), so a queue still waiting
+  for inputs it had guessed before F took them, when they came, without comparing them. Ignored inputs make it likely
+  (a guess that differs on an ignored frame starts no rollback, so guesses live long): with every frame read
+  (`noignore-delay0`) 16 of 16 runs passed against 13 of 15 with ignored frames. Fix: the library's GGPO port patch
+  `n-player-prediction.patch` (port version 22): such a queue keeps predicting through the replay. With two players
+  only the queue that rolled back predicts, past F, so SF4's and SFV's GGPO behave as before.
 - In-game synctest, two humans a side, every run 0 mismatches (whole matches to their result): N = 1 MSR 5,979 frames
   (3,546 checks); N = 2 ELV 9,683; N = 4 UWZ 5,340; N = 8 JUR 8,623 (712 checks of 8) and UWZ fireballs 5,536; random 8
   with mispredict, Cross Assault, full gauges, MSR 6,142. Random 8 with tags on HFP (Rolento, Poison, Law, Bryan) stops
@@ -290,6 +294,34 @@ tests plus UiRender shots compared with the base.
 - 1v1 regression on this build: synctest N = 2 MSR 9,522 frames and N = 8 MSR 9,522 frames, 0 mismatches.
 - Frame time at depth 8 with four slots (laptop at load 7-8 with seven game copies): median 2.1-2.5 ms, p99 12.8-18 ms,
   max 24.5 ms, against the 1v1's p99 9.8 / max 11.0 ms at the same moment.
+
+- After the fix: the four-session test at delay 0 passed 25 of 25 runs (13 of 15 before it with the same build
+  otherwise); the library's SF4 build with the patched GGPO passes its GGPO tests (UDP validation, input bits, spectator
+  capacity, confirmed frame, pending output, input gap, send failure, spectator handle control, disconnect before input,
+  outage tolerance, sync retry, spectator backlog, the five delay-rollback cases).
+
+### Four copies with no room (`SFXT_DEV_MESH`, `ember/DevMesh`)
+
+Four game copies on the laptop (Proton), each one human's fighter (bot `standard`, one seed, its own slot), GGPO
+player k = director slot k, two matches of 3 rounds of 60 s each, every checkpoint compared a-b, a-c, a-d
+(`tools/checkpoints.py`; runner `laptop-setup/linux/sfxt-2v2/mesh-run.sh`):
+
+| Run | Teams, stage | Delay | Checkpoints equal on all four | Rollbacks per copy |
+|---|---|---|---|---|
+| m4-d2-msr | RYU/KEN v GUL/DSM, UWZ All floors (the runner dropped its stage switch: not MSR) | 2 | 485/485 | 0-7 |
+| m4-d0-uwz | the same | 0 | 694/694 | 613-2,753 |
+| m4-d0-jur | the same, the GGPO fix built in | 0 | 694/694 | ~2,200-2,700 |
+| m4-d0-jur2 | KAZ/HEI v JIN/NIN, JUR All floors, GGPO fix | 0 | 567/567 | (ok) |
+
+Results equal on all four and every copy back at the main menu after each match.
+
+### The 1v1 through a room on this build (library `sfxt/2v2` with the mesh grant)
+
+Two copies through a private room (`laptop-setup/linux/sfxt-2v2/pair.sh`, the dev room): delay 2, 2 matches, 256/256
+checkpoints equal; delay 0, 2 matches, 256/256. The library's SF4 targeted tests at `096ac6cfd` (IrohMatchSession,
+the session server's transport barriers / commit / departures / selection / terminal, watch, spectator policy /
+runtime / sync, RoomPrivateGolden, latency, ready timeout, tournament, missing stages, seat payload): all pass. No file
+under `src/ui` changed, so SF4's and SFV's pictures cannot have.
 
 ## 10. Not done (end of this pass)
 
