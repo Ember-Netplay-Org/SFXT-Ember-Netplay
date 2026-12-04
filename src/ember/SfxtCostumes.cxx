@@ -248,7 +248,12 @@ void RunVisit(const Seen& seen)
 	State& s = s_state;
 	SetPictureMode(false); // the player sees their own colours
 	Ask ask;
-	if (std::optional<EditResult> result = s.journey.Step(seen, sfxt::game::CommitsSeen(), ask)) {
+	const EditorJourney::Stage was = s.journey.Now();
+	std::optional<EditResult> result = s.journey.Step(seen, sfxt::game::CommitsSeen(), ask);
+	// The player has the editor from here: what it shows (a costume the editor does not offer would leave it on its own).
+	if (was == EditorJourney::Stage::Opening && s.journey.Now() == EditorJourney::Stage::Editing)
+		sfxt::Log("costumes: the editor is the player's on %s costume %d custom %d", seen.fighter.c_str(), seen.costume + 1, seen.slot + 1);
+	if (result) {
 		PointAtTheEdit(*result, s.before);
 		sfxt::Log("costumes: back from the editor (%s, costume %d custom %d)%s", result->asked.fighter.c_str(), result->editedCostume + 1,
 			result->editedSlot + 1, result->saved ? ", saved" : "");
