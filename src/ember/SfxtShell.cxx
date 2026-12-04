@@ -3,6 +3,7 @@
 
 #include "ember/EmberHost.hxx"
 #include "ember/SfxtCostumes.hxx"
+#include "ember/SfxtFightChat.hxx"
 #include "ember/SfxtGame.hxx"
 #include "ember/SfxtOverlay.hxx"
 #include "ember/SfxtPads.hxx"
@@ -12,7 +13,6 @@
 #include "common/MenuInputCapture.hxx"
 #include "common/NativeMenuLock.hxx"
 #include "common/PadKind.hxx"
-#include "sf4e/sf4e__FightChat.hxx"
 #include "sf4e/sf4e__NetplayFacade.hxx"
 #include "sf4e/sf4e__ShellHost.hxx"
 #include "ui/ControllerNavigation.hxx"
@@ -154,21 +154,10 @@ void DrawOpenHint(const Snapshot& snapshot, const sf4e::ui::OverlayPresentation&
 	sf4e::ui::DrawShortcutHint(sf4e::ui::ShortcutHintAlpha(hint.Left(due, GetTickCount64() / 1000.0)));
 }
 
-// Where fight chat finds a room's fight this frame (the library's FIGHT_CHAT.md): every room match is fought by this PC, and
-// SFxT draws no match strip for chat to keep off.
-sf4e::ui::FightChatSeat FightChatSeatOf(const Snapshot& snapshot, const sf4e::ui::OverlayPresentation& presentation)
-{
-	sf4e::ui::FightChatSeat seat;
-	seat.fighting = seat.fighter = sf4e::netplay::Fighting(snapshot.session.match);
-	seat.clear = !presentation.Visible();
-	seat.focused = overlay::GameWindowFocused();
-	seat.open = sf4e::overlay::FightChat().Box().Open();
-	return seat;
-}
-
 // The line a fight's netplay has for its player (a notice, a stalled or failing link), over the fight, as the match HUD's
 // state line (ui/MatchHud): SFxT draws no strip of its own, so the line stands alone; with the shell open, only what
-// explains a stalled or ending fight.
+// explains a stalled or ending fight. The same rule as SFV Ember's DrawSfvMatchHud without its strip (SF4's
+// overlay::MatchStripOf is in SF4's own target, not the library's shared one).
 void DrawFightNotice(const sf4e::NetplayStatus& status, bool shellShown)
 {
 	sf4e::ui::MatchStripView line;
@@ -199,9 +188,9 @@ overlay::OverlayUi::Shown Draw()
 	if (presentation.Reopened()) shell.host.Shell().ShowPlay();
 	shell.game.FollowRandom(snapshot);
 	if (shell.frame->ggpoSessionActive) DrawFightNotice(shell.frame->netplay, presentation.Visible());
-	const sf4e::ui::FightChatSeat seat = FightChatSeatOf(snapshot, presentation);
+	const sf4e::ui::FightChatSeat seat = fightchat::Seat(snapshot, presentation.Visible());
 	// A quick line is for its moment: one asked while the shell is shown is dropped, not sent once it hides.
-	const unsigned quickLines = sf4e::overlay::FightChat().TakeQuickLines();
+	const unsigned quickLines = fightchat::TakeQuickLines();
 	if (presentation.Visible()) {
 		if (const char* close = shell.host.Draw(snapshot, shell.frame->netplay, shell.navigation, shell.game, {}, seat))
 			presentation.Close(close);
@@ -221,33 +210,25 @@ overlay::OverlayUi::Shown Draw()
 } // namespace
 
 // The game's pad update, before its menus read the pads (game/MenuPadHold): Start on the menu's pad asks for the shell,
-// and the pads are held while the shell holds them, fight chat holds them (below) or the game's menu is locked. Start
-// reads as the menus' confirm too, so the press that asks for the shell is held in this very update (MenuPads holds from
-// the request on).
-//
-// Fight chat in a room's fight: its quick lines are live (F1 to F4 on the window's keys, the chord of View and a direction
-// on the pad), and the pads are held while its message box is open (no typed key moves the fighter: the keyboard is one
-// of the pad manager's devices, and a fight's own input is read from them) and while the chord is held (SFV Ember holds
-// the chord's directions alone; the game's pad entries are held whole here).
+// fight chat samples the pad (SfxtFightChat), and the pads are held while the shell holds them, fight chat's message box
+// is open or the game's menu is locked. Start reads as the menus' confirm too, so the press that asks for the shell is held
+// in this very update (MenuPads holds from the request on).
 bool HoldsMenuPads()
 {
 	if (!EmberRuntimeRunning()) return false;
 	const auto snapshot = facade::GetRuntimeSnapshotShared();
 	const bool fighting = sf4e::netplay::Fighting(snapshot->session.match);
 	s_menuPads.Place(snapshot->menuContext, fighting);
-	auto& chat = sf4e::overlay::FightChat();
-	const bool boxOpen = chat.Box().Open();
 	const input::Device& device = snapshot->inputDevice;
 	const pads::Pad pad = device.type == input::PadXInput ? pads::Read(device.index) : pads::Pad{};
-	const input::QuickChatSample chord = chat.SamplePad(fighting && snapshot->preferences.fightChat.QuickLinesOn(),
-		s_menuPads.Holds() || boxOpen, pad.directions | pad.physical);
+	const bool chatHolds = fightchat::PadUpdate(*snapshot, fighting, s_menuPads.Holds(), pad.directions | pad.physical);
 	if (device.type == input::PadXInput) {
 		static input::StartPress start;
 		const bool allowed = input::ControllerOpensMenu(snapshot->menuContext) && snapshot->inputCapture == input::Capture::Idle;
 		if (start.Update(allowed, pad.physical) && (overlay::GameWindowFocused() || s_menuPads.StartOpens()))
 			s_menuPads.Request(sf4e::ui::MenuPads::Kind::Controls);
 	}
-	return s_menuPads.Holds() || boxOpen || chord.native || NativeMenuLocked(*snapshot);
+	return s_menuPads.Holds() || chatHolds || NativeMenuLocked(*snapshot);
 }
 
 bool TakeMainMenuItem(int item)
@@ -297,6 +278,9 @@ overlay::OverlayUi ShellUi()
 	ui.beginFrame = BeginFrame;
 	ui.draw = Draw;
 	ui.takesKey = TakesKey;
+	ui.takesMessage = fightchat::TakeMessage;
+	ui.holdsKeys = fightchat::HoldsKeys;
+	ui.released = fightchat::Release;
 	ui.interfaceScale = InterfaceScale;
 	return ui;
 }

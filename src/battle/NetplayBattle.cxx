@@ -180,6 +180,7 @@ void NetplayBattle::Begin(void* system) {
 int NetplayBattle::Step() {
 	netplay::SfxtInput local;
 	local.pad[0] = padSource_ ? padSource_->Next(localSide_) : game_.ReadLocalPad(kLocalPadSlot);
+	if (localHold_) local.pad[0] = static_cast<std::uint16_t>(local.pad[0] & ~localHold_());
 	const int frame = session_.Frame();
 	const bool fightFrame = !game_.InputsIgnored();
 	const auto started = std::chrono::steady_clock::now();

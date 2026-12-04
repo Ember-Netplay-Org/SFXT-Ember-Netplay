@@ -3,6 +3,7 @@
 #include "ember/RoomBattleInstall.hxx"
 
 #include "ember/DevRoom.hxx"
+#include "ember/SfxtFightChat.hxx"
 
 #include "ember/RoomLaunch.hxx"
 #include "game/MenuFlow.hxx"
@@ -95,6 +96,7 @@ bool RoomBattle::Install(sfxt::game::BattlePatches::MatchStarted matchStarted, c
 	stack_->Sound().SetLog(&SoundLine, development.soundDetail);
 	netplay_.emplace(stack_->Game(), kGameFlow, &NetplayLine);
 	netplay_->SetPadSource(development.pads);
+	netplay_->SetLocalHold(&fightchat::FightHold);
 	sfxt::battle::SaveWatch* watch = development.watchSaves ? development.watchSaves(stack_->Game()) : nullptr;
 	netplay_->SetSaveWatch(watch);
 	if (const std::optional<sfxt::netplay::PaceTuning> tuning = PaceTuningFromSwitch()) {

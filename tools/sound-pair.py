@@ -19,9 +19,12 @@ and the rollback depths (T - L) of the copy, from the probe's lines. A sheet (a)
 so two copies may number the same bank apart (from a second battle on): each battle's sheets are matched first and the
 pairing printed ("sheets numbered apart"). Standard library only.
 """
+import copy
 import re
 import sys
 from collections import Counter
+
+MIN_VOTES = 5  # shared starts a sheet pairing needs before two copies' sheet numbers are taken as apart
 
 FOLLOW = re.compile(r"^sound: real ([0-9a-f]{8}) follows stub ([0-9a-f]{8}) of frame (-?\d+) \(cat (\d+) a (-?\d+) b (-?\d+)\)")
 ROLLBACK = re.compile(r"^rollback: present \d+: shown (-?\d+) -> loaded (-?\d+), replayed \d+ to (-?\d+)")
@@ -80,8 +83,9 @@ def depths(rollbacks):
 def sheet_map(x, y):
     """A's sheet number -> B's for one battle. A sheet is a sound bank's slot in each process, given in the order the banks
     were loaded, so two copies can number the same bank apart (seen from a second battle on, after the first battle's
-    banks stayed loaded on one copy). Each of A's sheets goes to the B sheet with which it shares the most (frame, cat, b)
-    starts; only a one-to-one answer is used."""
+    banks stayed loaded on one copy). Greedily, by shared (frame, cat, b) starts, each of A's sheets takes one B sheet; a
+    pairing other than a sheet with itself is kept only with at least MIN_VOTES shared starts and twice the sheet's own
+    (identity) votes, and only when the kept pairings permute a set of sheets (so no two A sheets land on one number)."""
     votes = Counter()
     by_rest = {}
     for frame, cat, sheet, cue in y.starts:
@@ -93,13 +97,16 @@ def sheet_map(x, y):
     for (mine, theirs), n in votes.most_common():
         if mine not in best and theirs not in best.values():
             best[mine] = theirs
-    return {m: t for m, t in best.items() if m != t}
+    moved = {m: t for m, t in best.items()
+             if m != t and votes[(m, t)] >= MIN_VOTES and votes[(m, t)] >= 2 * votes[(m, m)]}
+    return moved if set(moved) == set(moved.values()) else {}
 
 
 def remapped(battle, mapping):
-    out = Battle()
-    out.__dict__.update(battle.__dict__)
-    out.starts = Counter({(f, c, mapping.get(s, s), q): n for (f, c, s, q), n in battle.starts.items()})
+    out = copy.copy(battle)
+    out.starts = Counter()
+    for (f, c, s, q), n in battle.starts.items():
+        out.starts[(f, c, mapping.get(s, s), q)] += n
     return out
 
 
