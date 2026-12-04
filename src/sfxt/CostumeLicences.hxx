@@ -47,10 +47,10 @@ static_assert(kNodeFlags >= game::msvc::kNodeValue + game::msvc::kStringBytes, "
 // The game's roster is 55; the map holds one word per fighter.
 constexpr std::size_t kMaxNodes = 256;
 
-// Every fighter's word in the flags object at `flags`, WithEveryCostume: the number of words it changed. Nothing is
-// written unless the whole map reads as one first (every link and "is nil" byte readable, as many nodes as its size says,
-// at most kMaxNodes): none otherwise. Its reads go through `memory`; its writes are the process's own.
-std::optional<int> AuthorizeEveryCostume(const game::MemoryReader& memory, std::uintptr_t flags);
+// Every fighter's word in the flags object at `flags` (in this process), WithEveryCostume: the number of words it
+// changed. Nothing is written unless the whole map reads as one first through the process's reader (every link and
+// "is nil" byte readable, as many nodes as its size says, at most kMaxNodes): none otherwise.
+std::optional<int> AuthorizeEveryCostume(std::uintptr_t flags);
 
 // DllMain, once the build is known: the fill's hook, with one line (`sidecar: costumes: ...`) each time the game fills.
 void Apply(const game::PortAddresses::Costumes& sites);

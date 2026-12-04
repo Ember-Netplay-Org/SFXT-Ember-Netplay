@@ -8,8 +8,9 @@
 
 namespace sfxt::costumes {
 
-std::optional<int> AuthorizeEveryCostume(const game::MemoryReader& memory, std::uintptr_t flags)
+std::optional<int> AuthorizeEveryCostume(std::uintptr_t flags)
 {
+	const game::MemoryReader& memory = game::ProcessMemory();
 	const auto head = memory.Get<std::uint32_t>(flags + kFlagsHead), size = memory.Get<std::uint32_t>(flags + kFlagsSize);
 	if (!head || !*head || !size || *size > kMaxNodes) return std::nullopt;
 	const auto nodes = game::msvc::MapNodes(memory, *head, kNodeIsNil, kMaxNodes);
@@ -40,7 +41,7 @@ FillFn g_fill;
 int __stdcall FillHook(void* flags)
 {
 	const int result = g_fill(flags);
-	if (const std::optional<int> changed = AuthorizeEveryCostume(game::ProcessMemory(), reinterpret_cast<std::uintptr_t>(flags)))
+	if (const std::optional<int> changed = AuthorizeEveryCostume(reinterpret_cast<std::uintptr_t>(flags)))
 		Log("sidecar: costumes: every costume in the data offered (%d fighters widened)", *changed);
 	else
 		Log("sidecar: costumes: the costume flags do not read as the game's map: the menus keep the game's licences");

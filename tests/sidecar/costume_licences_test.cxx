@@ -1,6 +1,6 @@
 // Every costume in the data offered in the game's menus (CostumeLicences.hxx): a fighter's word gains the menus' bit of
-// each costume its data has, and nothing else; every fighter of a map laid out as the game's is reached, through the
-// process's reader as the hook reads it; a map that does not read as one is left untouched; the fill's row is ported to
+// each costume its data has, and nothing else; every fighter of a map laid out as the game's in this process is
+// reached; a map that does not read as one is left untouched; the fill's row is ported to
 // both builds.
 #include <cstring>
 
@@ -55,7 +55,7 @@ struct Map {
 		Put(flags, kFlagsHead, Address(head));
 		Put(flags, kFlagsSize, 3);
 	}
-	std::optional<int> Authorize() const { return AuthorizeEveryCostume(game::ProcessMemory(), reinterpret_cast<std::uintptr_t>(flags)); }
+	std::optional<int> Authorize() const { return AuthorizeEveryCostume(reinterpret_cast<std::uintptr_t>(flags)); }
 	bool Untouched() const { return WordOf(root) == 0x0307 && WordOf(left) == 0x0107 && WordOf(right) == 0x0101; }
 };
 
