@@ -28,9 +28,6 @@ struct VfxCensus {
 
 VfxCensus CountVfx(const BattleSystem& s, std::int32_t hi);
 
-// A Vfx object's spawn id (Vfx::Impl::Actor slot 13).
-std::int32_t VfxSpawnId(void* object);
-
 // One container's slots between updates: every slot is free (once), listed or pending. A slot given back twice shows
 // as a duplicate in the free region, or a listed object found free, or more slots than the capacity.
 struct VfxStackAccount {

@@ -2,6 +2,8 @@
 
 #include <intrin.h>
 
+#include "game/battle/VfxActorSlots.hxx"
+
 namespace sfxt::game {
 namespace {
 
@@ -50,9 +52,10 @@ void VfxBookkeeping::Clear() {
 	for (Frame& f : ring_) f.saved = false;
 }
 
-void VfxBookkeeping::Save(std::uint32_t frame, const BattleSystem& s) {
+void VfxBookkeeping::Save(std::uint32_t frame, std::int32_t hi, const BattleSystem& s) {
 	Frame& f = ring_[frame % ring_.size()];
 	f.frame = frame;
+	f.hi = hi;
 	f.count = 0;
 	f.saved = true;
 	s.ForEachObject([&](void* object) {
@@ -69,7 +72,34 @@ void VfxBookkeeping::Save(std::uint32_t frame, const BattleSystem& s) {
 		const int groups = view.GroupCount();
 		c.groupCount = groups < 0 || static_cast<std::size_t>(groups) > kMaxGroups ? kMaxGroups + 1 : static_cast<std::size_t>(groups);
 		for (std::size_t i = 0; i < c.groupCount && i < kMaxGroups; ++i) c.groups[i] = view.Group(i);
+		c.lateCount = c.lateSeen = 0;
+		view.ForEachListed([&](void* object) {
+			const std::int32_t id = vfx_actor::SpawnId(object);
+			if (id <= hi) return;
+			++c.lateSeen;
+			if (c.lateCount < kMaxLate) c.late[c.lateCount++] = {static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(object)), id};
+		});
 	});
+}
+
+VfxBookkeepingRestore VfxBookkeeping::KeepLateStamped(std::uint32_t frame) {
+	VfxBookkeepingRestore result;
+	const Frame& f = ring_[frame % ring_.size()];
+	if (!f.saved || f.frame != frame) return result;
+	for (std::size_t k = 0; k < f.count; ++k) {
+		const Container& saved = f.containers[k];
+		result.lateLost += static_cast<int>(saved.lateSeen - saved.lateCount);
+		if (!saved.lateCount) continue;
+		VfxContainerView(reinterpret_cast<void*>(saved.address)).ForEachListed([&](void* object) {
+			const auto address = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(object));
+			for (std::size_t i = 0; i < saved.lateCount; ++i) {
+				if (saved.late[i].object != address || saved.late[i].spawnId != vfx_actor::SpawnId(object)) continue;
+				vfx_actor::SetSpawnId(object, f.hi);
+				++result.lateKept;
+			}
+		});
+	}
+	return result;
 }
 
 VfxBookkeepingRestore VfxBookkeeping::Restore(std::uint32_t frame) {

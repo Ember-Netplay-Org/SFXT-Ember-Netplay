@@ -89,7 +89,11 @@ public:
 	// The frame's pools (under the manager's locks) and the containers' bookkeeping (VfxBookkeeping); the frame's pools and
 	// bookkeeping back, and the reclaim forgetting the deaths the restore undid (that runs with or without pools: the
 	// containers' own restore revived the objects).
-	SaveResult Save(std::uint32_t frame, const BattleSystem& s);
+	SaveResult Save(FrameKey key, const BattleSystem& s);
+	// The first step of a load, before the mementos' restore: the saved frame's Vfx objects stamped with the next
+	// update's clock are kept by the containers' restore (VfxBookkeeping::KeepLateStamped). How many (also LateKept).
+	int BeforeRestore(std::uint32_t frame);
+	int LateKept() const { return lateKept_; } // the last load's
 	RestoreResult Restore(std::uint32_t frame);
 
 	// The stage effects made or freed inside frames since the last call, oldest first, one per call (the first
@@ -133,6 +137,7 @@ private:
 	VfxReclaim reclaim_;
 	VfxBookkeeping books_;
 	VfxBookkeepingRestore booksTotal_;
+	int lateKept_ = 0;
 	// The simulated update in progress (UpdateScope): set on the game thread before the update hands any job to a worker,
 	// fixed while it runs, so the workers read it without the lock.
 	struct UpdateFrame {

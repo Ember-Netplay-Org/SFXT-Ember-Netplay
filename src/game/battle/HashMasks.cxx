@@ -152,10 +152,13 @@ constexpr MaskGroup kCharaCoordinator[] = {{MaskScope::Both, MaskWhen::Always, k
 constexpr auto kProjectileCoordinatorVectors = VectorsAt<1>(0x4);
 constexpr auto kProjectileCoordinatorEntryOwned = Whole(kProjectileCoordinatorVectors);
 constexpr MaskGroup kProjectileCoordinator[] = {{MaskScope::Both, MaskWhen::Always, kProjectileCoordinatorEntryOwned, kEntryOwned}};
-// BlackOut: a whole vector at +0x10. X6 saw only its first word differ (it was empty then); during a super's blackout
-// its other words hold heap pointers too, different in every process (reference runs, EMBER_DETERMINISM.md cause C4).
-constexpr auto kBlackOutVectors = VectorsAt<1>(0x10);
-constexpr auto kBlackOutEntryOwned = Whole(kBlackOutVectors);
+// BlackOut: a std::deque at +0x10..+0x28 (IDA, Steam: the record and restore S 0x82C0B0 / 0x82C060 copy it with
+// S 0x4ECC70, cleared by S 0x554520: {container proxy +0x10, map +0x14, map size +0x18, offset +0x1C, size +0x20, the
+// allocator +0x24}). X6 saw only the proxy differ (empty then); during a super's blackout the map is a heap buffer too,
+// different in every process (reference runs, EMBER_DETERMINISM.md cause C4). Its size is hashed; its structure is
+// entry-owned (proxy, map, map size) or the deque's own history (offset), and its elements, the queued blackout
+// requests, are not read: a known gap. (It was listed as a vector until 2026-12-03: see GameplayHash's vector rule.)
+constexpr ByteRange kBlackOutEntryOwned[] = {{0x10, 0x20}, {0x24, 0x28}};
 constexpr MaskGroup kBlackOut[] = {{MaskScope::Both, MaskWhen::Always, kBlackOutEntryOwned, kEntryOwned}};
 
 // Whole classes (his blanked classes, R66, and the input director he never reached).
@@ -260,7 +263,7 @@ std::array<ClassMask, kMaskedClasses> ClassMasks(const BattleAddresses& a) {
 		 "Chara::Detail::Coordinator vectors"},
 		{o.projectileCoordinator, "Projectile::Detail::Coordinator", kProjectileCoordinator, kProjectileCoordinatorVectors,
 		 "Projectile::Detail::Coordinator vectors"},
-		{o.blackOutDirector, "BlackOut::Director", kBlackOut, kBlackOutVectors, "BlackOut::Director vectors"},
+		{o.blackOutDirector, "BlackOut::Director", kBlackOut},
 		// Hashed whole in both scopes, as FRaccie's sum hashed them (X6 found no word of theirs that differs per entry).
 		{o.vfxActor, "Vfx::Impl::Actor", {}},
 		{o.itemActor, "ItemActor", {}},
