@@ -6,13 +6,18 @@
 #include "game/TrainingMode.hxx"
 #include "sfxt/Sfxt.hxx"
 
+#include "netplay/SettingsStore.hxx"
 #include "sf4e/sf4e__NetplayFacade.hxx"
+#include "training/RecordingFile.hxx"
 #include "ui/TrainingPanel.hxx"
 
 #include <windows.h>
 
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <memory>
 #include <optional>
 #include <string>
@@ -79,14 +84,30 @@ void ReadDevTrainingDummy() {
 	else sfxt::Log("dev training: SFXT_DEV_TRAINING_DUMMY=%s is not stand|crouch|jump|cpu|record|playback: the game's own", name);
 }
 
-// SFXT_DEV_LAB=<recording>[,<seconds>]: in each Training battle, that long after it runs (5 s), Ember's lab loads the named
-// recording (the lab's recordings folder) into its selected slot and plays it, looping, on the dummy, as the lab's
-// Load and Play would. Its frames show in the log (training lab, frame meter).
+// The named recording of the lab's recordings folder loaded into the selected slot to play as Player 1, the
+// recordings page's Load with the other side (the page always loads for the dummy).
+bool LoadRecordingForPlayer(const sf4e::training::View& view, const std::string& name) {
+	std::ifstream file(std::filesystem::path(sf4e::netplay::SettingsStore::DefaultDirectory()) / "recordings" / (name + ".json"), std::ios::binary);
+	std::stringstream text;
+	text << file.rdbuf();
+	sf4e::training::Command load;
+	load.action = sf4e::training::Action::Load;
+	load.generation = view.generation;
+	load.side = 0;
+	std::string error;
+	return file && sf4e::training::ImportRecording(text.str(), load.frames, error) && SubmitTrainingLab(load);
+}
+
+// SFXT_DEV_LAB=<recording>[,<seconds>][,p1]: in each Training battle, that long after it runs (5 s), Ember's lab loads the
+// named recording (the lab's recordings folder) into its selected slot and plays it, looping, on the dummy (with p1: as
+// Player 1, the dummy left to the game), as the lab's Load and Play would. Its frames show in the log (training lab,
+// frame meter).
 void TickDevLab() {
 	static const char* setting = std::getenv("SFXT_DEV_LAB");
 	if (!setting || !*setting) return;
 	static const std::string name(setting, std::strcspn(setting, ","));
 	static const int seconds = std::strchr(setting, ',') ? std::atoi(std::strchr(setting, ',') + 1) : 5;
+	static const bool player = std::strstr(setting, ",p1") != nullptr;
 	static std::uint64_t done = 0, seen = 0;
 	static ULONGLONG since = 0;
 	const sf4e::training::View view = ReadTrainingLab();
@@ -99,9 +120,9 @@ void TickDevLab() {
 	if (now - since < static_cast<ULONGLONG>(seconds) * 1000) return;
 	done = view.generation;
 	const auto submit = [](sf4e::training::Command command) { return SubmitTrainingLab(command); };
-	const bool loaded = sf4e::ui::LoadTrainingRecording(view, submit, name);
+	const bool loaded = player ? LoadRecordingForPlayer(view, name) : sf4e::ui::LoadTrainingRecording(view, submit, name);
 	if (loaded) sf4e::ui::TrainingPlayPress(view, submit);
-	sfxt::Log("dev lab: recording %s %s", name.c_str(), loaded ? "loaded and played" : "not loaded");
+	sfxt::Log("dev lab: recording %s %s%s", name.c_str(), loaded ? "loaded and played" : "not loaded", player ? " as Player 1" : "");
 }
 
 // SFXT_DEV_HITBOXES=1: the lab's hitbox viewer on (for this process; training.json is not written). Once per process.

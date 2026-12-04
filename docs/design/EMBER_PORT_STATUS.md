@@ -25,13 +25,14 @@ stay as the reverse-engineering record). Removed by policy: the crash report upl
 | Fight chat (feed, box, quick lines, the pad chord's lines) | two-copy runs with real keys and a virtual pad; the GGPO input record shows the box holds the keys | part 9 "Fight chat" |
 | A match that ends badly | a copy killed during the battle's load and mid-fight: the other leaves and its shell comes back | part 9 "Morning" |
 | Training: Home's Training with the meter, waiting in a room's Training, F10 back to the room, Go now (Enter) | two-copy runs with real keys (Setting diff 0 after the call) | part 9 "Later the same night", "Day" |
+| Training with a pad: recording and playback (F7, F8), the dummy's reply, F5, F6, the pause menu's Change Character back to Training select, the meter's projectile owner | a virtual pad and keyboard made before the game (its device 0) | `notes\sfxt\TRAINING_PARITY.md` §7 in the workspace |
 | First start on a busy PC | an empty-cache copy beside two other copies on Windows: every costume picture taken, no hang | part 9 "Day" |
 | The helper's start | started at the sidecar's start: the main menu waits one or two frames, also at load 31 | part 9 "Day" |
 
 ## Not proven yet
 
-- The pad chord's hold on the fight's directions, the pause menu's Character Select back to Training select, a
-  recording and the dummy's reply from a pad (a pad run).
+- The pad chord's hold on the fight's directions (the integrator's pad was made after the game started; a pad made before
+  it is the game's device 0, which the Training pad runs on `ember/training-2` used), go now's View on the pad.
 - Silencing and warnings (the bridge's moderation), the in-fight notices under an impaired link.
 - Spectating, replays, rematch in place, rank emblems, the match strip: off by design (`EMBER_SHELL.md`, the feature
   table).
