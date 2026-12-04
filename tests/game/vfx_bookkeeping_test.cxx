@@ -142,12 +142,12 @@ void AnOwedReclaimLeavesTheFreeRegionUntilGivenBack() {
 	CHECK_EQ(books.Restore(20).containers, 1);
 	CHECK_EQ(b->View().NextFree(), 1); // as saved: the held object's slot is not free
 	CHECK(b->View().FreeEntry(b->View().NextFree()).object != held);
-	CHECK(books.GiveBack(b->View().Address(), held)); // the replay of the reclaim
+	CHECK(books.GiveBack(b->View().Address(), held) == VfxBookkeeping::GiveBackResult::Given); // the replay of the reclaim
 	CHECK_EQ(b->View().NextFree(), 0);
 	CHECK_EQ(b->View().FreeEntry(0).object, held);
 	CHECK(b->PairsWhole());
 	CHECK(b->CountsRight());
-	CHECK(!books.GiveBack(b->View().Address(), held)); // free already: never given back twice
+	CHECK(books.GiveBack(b->View().Address(), held) == VfxBookkeeping::GiveBackResult::AlreadyFree); // free already: never given back twice
 	CHECK_EQ(b->View().NextFree(), 0);
 	CHECK_EQ(books.Restore(99).containers, 0); // never saved
 }
@@ -240,12 +240,12 @@ void TheStackHistoryNeedNotNameTheTakenSlots() {
 	CHECK_EQ(b->View().NextFree(), 2);
 	CHECK_EQ(b->View().FreeEntry(2).object, a);
 	CHECK(b->CountsRight());
-	CHECK(books.GiveBack(b->View().Address(), d)); // the replay's owed kills, in the first play's order
-	CHECK(books.GiveBack(b->View().Address(), c));
+	CHECK(books.GiveBack(b->View().Address(), d) == VfxBookkeeping::GiveBackResult::Given); // the replay's owed kills, in the first play's order
+	CHECK(books.GiveBack(b->View().Address(), c) == VfxBookkeeping::GiveBackResult::Given);
 	CHECK_EQ(b->View().NextFree(), 0);
 	CHECK_EQ(b->View().FreeEntry(0).object, c);
 	CHECK_EQ(b->View().FreeEntry(1).object, d);
-	CHECK(!books.GiveBack(b->View().Address(), a)); // a is free: its old entries say nothing
+	CHECK(books.GiveBack(b->View().Address(), a) == VfxBookkeeping::GiveBackResult::AlreadyFree); // a is free: its old entries say nothing
 	CHECK(b->CountsRight());
 	CHECK(b->PairsWhole());
 }
