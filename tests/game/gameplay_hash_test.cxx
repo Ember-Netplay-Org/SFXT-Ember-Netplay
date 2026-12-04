@@ -292,7 +292,7 @@ void AVectorsMaskedElementWordsNeverCount() {
 	const ByteRange masked = boxes->elementMasks[0];
 	elements[boxes->elementSize + masked.begin] ^= 0x5A; // the second element's masked word
 	CHECK_EQ(Save(*b, hash, HashScope::Local).value, base);
-	elements[boxes->elementSize + masked.end] ^= 0x5A; // the byte right after it
+	elements[boxes->elementSize + masked.begin - 1] ^= 0x5A; // the byte right before it
 	CHECK(Save(*b, hash, HashScope::Local).value != base);
 }
 

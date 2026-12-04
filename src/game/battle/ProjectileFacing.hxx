@@ -1,5 +1,5 @@
 // MIT License. Copyright (c) 2026 FRaccie (see LICENSE). Copied byte for byte from src/sfxt/net/ProjectileFacing.hxx (commit c53ed9ff),
-// the original left where it is until the sidecar copy is deleted. The text below this notice is his file.
+// the original since deleted with the old netcode. The text below this notice is his file.
 // A projectile that faces the camera (Community fc1d9604, IDA guestcrash-fix11.i64, Hex-Rays, 2026-11-22):
 //
 // - Projectile::Detail::Actor (vftable 0xE3412C; IMementoable at +0x54, vftable 0xE341A4) keeps its 4x4 world matrix at
@@ -19,12 +19,7 @@
 #include <cstddef>
 #include <cstring>
 
-// The core's copy lives in its own inline namespace: the sidecar's original (src/sfxt/net) has the same names in the same
-// binary, and two inline definitions of one name must be identical (a copy that diverged was merged with the original
-// by the linker: heap corruption in every lab run, 2026-12-04). Users still write net::.
 namespace sfxt::net {
-inline namespace core {
-
 constexpr std::size_t kProjectileFacing = 0x11C;        // actor offset, a byte: 0 none, 1 the camera, 2 mirrored
 constexpr unsigned char kFacesCamera = 1;
 // In GameplayStates' bytes (memento offset - 4): rows 0..2 of the matrix (actor +0xC0..+0xEF).
@@ -36,5 +31,4 @@ inline void SkipCameraRows(unsigned char* state, std::size_t size, unsigned char
 	std::memset(state + kProjectileRowsBegin, 0, kProjectileRowsEnd - kProjectileRowsBegin);
 }
 
-} // namespace core
 } // namespace sfxt::net

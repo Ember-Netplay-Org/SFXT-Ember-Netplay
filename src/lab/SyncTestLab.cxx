@@ -89,6 +89,7 @@ SyncTestLab::SyncTestLab(const LabOptions& options, netplay::LogSink log, TakeLa
 		netplay::Logf(log_, "lab: the effect trace is not hooked (status %d at %s): its counts stay 0", static_cast<int>(traced.status), traced.hook.c_str());
 	probe_.emplace(*game_, effects_, clock_, log_, options_.x1);
 	probe_->SetEffectTrace(&*effectTrace_);
+	effects_.SetSignalWatch(&coverage_);
 	if (options_.frameRecord) {
 		record_.emplace(*game_, dataDir_, options_.frameRecord, options_.frameDumps, log_);
 		probe_->SetRecord(&*record_);
@@ -128,6 +129,7 @@ void SyncTestLab::Begin(void* system) {
 	}
 	system_ = system;
 	probe_->Begin(system, *addresses_);
+	coverage_.Begin();
 	clock_.Reset();
 	frame_ = fightFrames_ = 0;
 	nextDiscovery_ = 0;
@@ -172,6 +174,7 @@ void SyncTestLab::Summary() {
 	}
 	netplay::Logf(log_, "%s", clock_.BattleLine().c_str());
 	netplay::Logf(log_, "%s", probe_->OwnersLine().c_str());
+	coverage_.End(battles_, View());
 }
 
 int SyncTestLab::Frame() {
@@ -265,6 +268,7 @@ void SyncTestLab::WatchControl() {
 void SyncTestLab::WatchRequest() {
 	const std::uint8_t* machine = View().FlowMachine();
 	if (!machine || std::memcmp(machine + 0x74, request_.data(), request_.size()) == 0) return;
+	coverage_.Request(machine + 0x74);
 	std::memcpy(request_.data(), machine + 0x74, request_.size());
 	char hex[3 * 0x1C + 1] = {}, text[0x1C + 1] = {};
 	for (std::size_t i = 0; i < request_.size(); ++i) {

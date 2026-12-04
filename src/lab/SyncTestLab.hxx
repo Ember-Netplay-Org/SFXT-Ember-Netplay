@@ -29,6 +29,7 @@
 #include "battle/BattleStack.hxx"
 #include "battle/GameBattle.hxx"
 #include "game/BattleDriver.hxx"
+#include "lab/Coverage.hxx"
 #include "lab/FrameRecord.hxx"
 #include "lab/LabBot.hxx"
 #include "lab/LabClock.hxx"
@@ -75,6 +76,7 @@ private:
 	battle::GameBattle* game_;
 	LabClock clock_;
 	std::optional<LabProbe> probe_;
+	Coverage coverage_{log_};
 	std::optional<FrameRecord> record_; // SFXT_LAB_FRAMES
 	game::HookSet traceHooks_;               // the effect trace's, committed after the stack's
 	std::optional<EffectTrace> effectTrace_; // SFXT_LAB_TRACE's lines and the effects line's counts

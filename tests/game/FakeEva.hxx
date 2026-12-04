@@ -97,7 +97,7 @@ public:
 
 	// Eva::EmRandom's step on the manager's seed (what EmEffect::vf5 draws for each new effect).
 	std::uint32_t DrawSeed() {
-		const auto seed = Load<std::uint32_t>(manager_ + eva::kSeed) * 0x19660Du + 0x3C6EF35Fu;
+		const auto seed = eva::NextSeed(Load<std::uint32_t>(manager_ + eva::kSeed));
 		Store(manager_ + eva::kSeed, seed);
 		return seed;
 	}

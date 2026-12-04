@@ -70,13 +70,15 @@ public:
 	void InstallInto(HookSet& hooks, const BattleAddresses& addresses, const void* image = MainImage());
 
 	// A netplay battle starts: no death is held, the pools open (once) or forget every saved frame, every live entry is
-	// the stage's (EffectState::TagLiveAsStage), and the manager's
+	// the stage's and the stage draws its own seeds (EffectState::BeginBattle), and the manager's
 	// random seed (each new effect's own seed, so every particle's spread) starts from the battle's `seed`, so both
 	// machines draw the same particles and a replay can be compared with its first play bit for bit. Empty: the pools
 	// are in the battle. `memory` is the game's address space (the tests' window onto theirs).
 	std::optional<EffectsOff> BeginBattle(std::uint32_t seed, GameMemory memory = {});
 	// The manager's seed a battle with `seed` starts from (never 0).
 	static std::uint32_t EffectSeed(std::uint32_t seed) { return (seed * 0x9E3779B1u ^ 0x45564121u) | 1u; }
+	// The stage's own stream (EffectState::BeginBattle), apart from the Vfx effects'.
+	static std::uint32_t StageSeed(std::uint32_t seed) { return (seed * 0x85EBCA77u ^ 0x53544147u) | 1u; }
 	// The battle's netplay ends: what it did. Nothing is held after it.
 	EffectsReport EndBattle();
 
@@ -104,6 +106,8 @@ public:
 	int LateKept() const { return lateKept_; } // the last load's
 	// The lab: a digest of the pools saved for `frame` (EffectState::SavedDigest), empty without pools.
 	std::optional<EffectState::Digest> PoolDigest(std::uint32_t frame) const { return pools_ ? pools_->SavedDigest(frame) : std::nullopt; }
+	// The pool snapshot, null without pools (the orphan audit's stage owner).
+	const EffectState* Pools() const { return pools_ ? &*pools_ : nullptr; }
 	RestoreResult Restore(std::uint32_t frame);
 
 	// The stage effects made or freed inside frames since the last call, oldest first, one per call (the first
@@ -126,6 +130,17 @@ public:
 		~Trace() = default;
 	};
 	void SetTrace(Trace* trace) { trace_ = trace; }
+	// The lab's coverage: every signal (Field vf23) and message (the field's message handler) the battle posts to the stage
+	// on a live frame, as the game passes it.
+	enum class StagePost : std::uint8_t { Signal, Message };
+	class SignalWatch {
+	public:
+		virtual void Posted(StagePost kind, const void* what) = 0;
+
+	protected:
+		~SignalWatch() = default;
+	};
+	void SetSignalWatch(SignalWatch* watch) { signalWatch_ = watch; }
 
 private:
 	static BattleEffects* s_owner;
@@ -167,6 +182,7 @@ private:
 	// container a thread is reclaiming is the thread's own (BattleEffects.cxx).
 	mutable std::mutex lock_;
 	Trace* trace_ = nullptr;
+	SignalWatch* signalWatch_ = nullptr;
 
 	// The originals: the two slots' entries and the six detours' trampolines (each starts as the function's address).
 	void* reclaim_original_ = nullptr;

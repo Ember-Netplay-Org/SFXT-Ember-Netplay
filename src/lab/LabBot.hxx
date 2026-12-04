@@ -1,22 +1,31 @@
 #pragma once
 
 // lab/LabBot (docs/design/EMBER_ROLLBACK_CORE.md sections 5.4 and 7, rung R2): the pads of both fighters in a lab Versus
-// battle, from a seed. FRaccie's BotPads (src/sfxt/Sidecar.cxx, MIT, see LICENSE) is the model: motion macros (fireball,
-// dragon punch, hurricane kick, super, charge, throw) between bursts of mashing, each step held for two frames, with a
-// short rest after each macro. Unlike BotPads it is a pure function of (style, seed, frame): no process id, no clock, no
-// global, so the same seed plays the same battle twice (the synctest against its reference run, frame by frame).
+// battle, from a profile and a seed. FRaccie's BotPads (MIT, see LICENSE) is the model: motion macros between bursts of
+// mashing, each step held for two frames, with a short rest after each macro. It is a pure function of (profile, seed,
+// frame): no process id, no clock, no global, so the same seed plays the same battle twice.
 //
-// The styles are R2's variants:
-//   mix        BotPads' mix of macros and mashing
-//   fireballs  three macros in four are fireballs (projectile trails and hit sparks)
-//   supers     half the macros are supers (Super Art, Cross Art: qcf qcf with three punches, or with MP+MK)
+// A profile is one typed choice of what the battle should exercise. `standard` is the default: a broad mix that never
+// asks for Pandora (Pandora ends the round when its timer runs out, so a bot that falls into it plays short rounds and
+// reaches little else: Kate, 12-04). Each other profile drives one thing:
+//   standard   fireballs, dragon punches, hurricane kicks, Super Arts, charge moves, throws, mashing, and a raw tag every
+//              few seconds; no Cross Art, no Pandora, no Cross Assault
+//   fireballs  three macros in four are fireballs (projectile trails, hit sparks, projectile clashes)
+//   supers     half the macros are Super Arts (qcf qcf + three punches): the blackout and its camera
+//   crossarts  half the macros are Cross Arts (qcf qcf + MP+MK): both partners in one cinematic
+//   pandora    standard, and every two seconds Pandora (down, down + MP+MK; it takes only below a quarter of the life bar)
+//   assault    standard, and every two seconds Cross Assault (qcb + MP+MK, with three bars): both partners on screen
+//   tags       standard, and every second a tag: raw, a tag cancel after a heavy button, or a Cross Rush (LP MP HP HP)
+//   throws     half the macros are throws, and the other side techs a throw now and then (both sides throw)
+//   corner     side 0 walks forward and attacks, side 1 holds back and blocks: the KOs land in a corner, where a
+//              multi-floor stage changes floor (the "wall break")
 //   idle       no input at all: the rounds end by time-out
-//   pandora    mix, and every two seconds Pandora (down, down + MP+MK; it takes only below a quarter of the life bar)
-//   assault    mix, and every two seconds Cross Assault (qcb + MP+MK; it takes with three bars of meter)
-//   tags       mix, and every second a tag (MP+MK), half of them as a tag cancel right after a hit's button
+// Every profile but `pandora` and `crossarts` presses MP+MK (the tag button pair, Pandora's buttons) only when the
+// last kNeutralBeforePair frames hold at most one press of down (neutral frames are queued first when needed), so the
+// game's command reader never sees down, down + MP+MK; Cross Assault's quarter circle back is one press of down.
 // The pad bits are the battle's (as BotPads): 1 up, 2 down, 4 and 8 the two horizontals (which one is forward depends on
-// the side; a macro picks one at random and calls the other back), 0x10 / 0x20 / 0x400 light, medium, heavy punch,
-// 0x40 / 0x80 / 0x800 light, medium, heavy kick.
+// the side: side 0 starts on the left), 0x10 / 0x20 / 0x400 light, medium, heavy punch, 0x40 / 0x80 / 0x800 light,
+// medium, heavy kick.
 //
 // Includes: the standard library only (no game access: unit-tested on its own).
 
@@ -28,9 +37,9 @@
 
 namespace sfxt::lab {
 
-enum class BotStyle : std::uint8_t { Mix, Fireballs, Supers, Idle, Pandora, Assault, Tags };
-const char* Name(BotStyle style);
-std::optional<BotStyle> ParseBotStyle(std::string_view name);
+enum class BotProfile : std::uint8_t { Standard, Fireballs, Supers, CrossArts, Pandora, Assault, Tags, Throws, Corner, Idle };
+const char* Name(BotProfile profile);
+std::optional<BotProfile> ParseBotProfile(std::string_view name);
 
 namespace pad {
 constexpr std::uint16_t kUp = 0x1, kDown = 0x2, kLeft = 0x4, kRight = 0x8;
@@ -41,32 +50,38 @@ constexpr std::uint16_t kTag = kMP | kMK;
 class LabBot {
 public:
 	static constexpr int kSlots = 2;
+	static constexpr int kNeutralBeforePair = 14; // the window that may hold one press of down before MP+MK
 
-	LabBot(BotStyle style, std::uint32_t seed);
+	LabBot(BotProfile profile, std::uint32_t seed);
 
 	// Both slots' pads for the next frame: one call per battle frame, whether or not the battle reads them.
 	std::array<std::uint16_t, kSlots> Next();
 
-	BotStyle Style() const { return style_; }
+	BotProfile Profile() const { return profile_; }
 	std::uint64_t Frame() const { return frame_; }
 
 private:
-	static constexpr std::size_t kQueue = 96; // the longest macro (a charge, 26 steps held twice) and its rest fit
+	static constexpr std::size_t kQueue = 128; // the longest macro (a charge, 52 frames), a neutral lead-in and a rest
 	struct Slot {
+		std::size_t index = 0;
 		std::uint32_t rng = 1;
 		std::array<std::uint16_t, kQueue> queue{};
 		std::size_t head = 0, size = 0;
 		std::uint64_t lastScripted = 0; // the frame the last scripted move was planned
+		int sincePress = 1 << 20, sincePressBefore = 1 << 20; // frames queued since the last two presses of down
+		bool holdingDown = false;
 	};
 
 	static std::uint32_t Draw(Slot& slot); // xorshift32
 	std::uint16_t Step(Slot& slot);
 	void Plan(Slot& slot);
+	void Macro(Slot& slot, int macro);
 	void Push(Slot& slot, std::uint16_t pad, int frames);
-	// A scripted move the style plays on its own beat (Pandora, Cross Assault, a tag), or false.
+	// A scripted move the profile plays on its own beat (Pandora, Cross Assault, a tag), or false.
 	bool Scripted(Slot& slot);
+	bool KeepsPairAwayFromDown() const { return profile_ != BotProfile::Pandora && profile_ != BotProfile::CrossArts; }
 
-	BotStyle style_;
+	BotProfile profile_;
 	std::uint64_t frame_ = 0;
 	std::array<Slot, kSlots> slots_{};
 };

@@ -324,7 +324,7 @@ private:
 		++c.depths[bucket];
 		int orphans = -1, live = -1;
 		if (evaManager_) {
-			const game::EvaOwnership eva = game::AuditEvaOwners(game_.View(), evaManager_);
+			const game::EvaOwnership eva = game::AuditEvaOwners(game_.View(), evaManager_, game_.Effects().Pools());
 			orphans = eva.orphans, live = eva.live;
 			c.orphansMost = std::max(c.orphansMost, orphans);
 		}
