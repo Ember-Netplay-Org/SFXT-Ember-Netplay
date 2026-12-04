@@ -35,12 +35,14 @@ using sf4e::netplay::RoomState;
 enum class Side { Host, Guest };
 enum class Stage { Setup, Join, Opening, Seat, Play, Done, Stopped };
 
+constexpr int kAutoDelay = -1;
+
 // What the switches ask, read once.
 struct Plan {
 	Side side = Side::Host;
 	int matches = 1;
 	std::wstring inviteFile;
-	int delay = 2;
+	int delay = 2; // kAutoDelay: the library's Auto (the delay from the measured ping)
 	int rounds = 1, roundSeconds = 30;
 };
 
@@ -68,7 +70,7 @@ std::optional<Plan> ReadPlan() {
 		return std::nullopt;
 	}
 	plan.inviteFile = file;
-	if (const char* delay = std::getenv("SFXT_DEV_DELAY")) plan.delay = std::atoi(delay);
+	if (const char* delay = std::getenv("SFXT_DEV_DELAY")) plan.delay = std::strcmp(delay, "auto") == 0 ? kAutoDelay : std::atoi(delay);
 	if (const char* rules = std::getenv("SFXT_DEV_RULES")) std::sscanf(rules, "%d/%d", &plan.rounds, &plan.roundSeconds);
 	return plan;
 }
@@ -143,8 +145,8 @@ private:
 
 	sf4e::netplay::PlayerPreferences Preferences(const Snapshot& now) const {
 		sf4e::netplay::PlayerPreferences preferences = now.preferences;
-		preferences.autoInputDelay = false;
-		preferences.inputDelay = plan_.delay;
+		preferences.autoInputDelay = plan_.delay == kAutoDelay;
+		if (plan_.delay != kAutoDelay) preferences.inputDelay = plan_.delay;
 		preferences.tableRules.roundCount = static_cast<std::uint8_t>(plan_.rounds);
 		preferences.tableRules.roundTime = static_cast<std::uint16_t>(plan_.roundSeconds);
 		preferences.lobby.roundCount = plan_.rounds;
@@ -182,7 +184,8 @@ private:
 			if (Late(300)) Stop("join", "no invitation arrived");
 			return;
 		}
-		if (now.preferences.inputDelay != plan_.delay || now.preferences.autoInputDelay) {
+		if (now.preferences.autoInputDelay != (plan_.delay == kAutoDelay) ||
+		    (plan_.delay != kAutoDelay && now.preferences.inputDelay != plan_.delay)) {
 			if (Late(30)) Stop("join", "this copy's settings were not taken");
 			return;
 		}

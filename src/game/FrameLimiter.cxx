@@ -3,6 +3,8 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <array>
+#include <cstdio>
 #include <cstdint>
 #include <cstdlib>
 #include <vector>
@@ -25,13 +27,27 @@ using FrameEndFn = int(__thiscall*)(void* self, float a);
 constexpr std::ptrdiff_t kLimiterFromFrameEnd = 0x5D8;
 constexpr std::ptrdiff_t kLastExit = 0x5F0, kPeriod = 0x5F8, kSkipCount = 0x604;
 constexpr std::size_t kSmoothFrames = 900; // 15 s at 60 fps
+constexpr double kLongFrameMs = 33.0;        // a frame shown twice at 60 fps
+constexpr unsigned kLongFrameLines = 20;     // per window
 
 // The frame intervals of the window being measured (game thread).
 struct Cadence {
 	std::vector<float> intervals;
 	std::uint32_t skipsAtStart = 0;
+	unsigned longLines = 0;
 	bool started = false;
 } s_cadence;
+
+// A long frame's line: where the frame before its limiter exit went, part by part (game/FramePart; the limiter's wait
+// at the end of a long frame is short, the long part is the work before it).
+void LogLongFrame(double ms) {
+	const std::array<double, kFrameParts>& parts = LastFrameParts();
+	char line[200];
+	int n = std::snprintf(line, sizeof line, "frames: long frame %.1f ms:", ms);
+	for (std::size_t i = 0; i < kFrameParts && n > 0 && n < static_cast<int>(sizeof line); ++i)
+		n += std::snprintf(line + n, sizeof line - static_cast<std::size_t>(n), " %s %.1f", ShortName(static_cast<FramePart>(i)), parts[i]);
+	GameLog("%s", line);
+}
 
 void NoteInterval(double ms, std::uint32_t skips) {
 	Cadence& c = s_cadence;
@@ -41,12 +57,14 @@ void NoteInterval(double ms, std::uint32_t skips) {
 		c.intervals.reserve(kSmoothFrames);
 	}
 	c.intervals.push_back(static_cast<float>(ms));
+	if (ms > kLongFrameMs && c.longLines++ < kLongFrameLines) LogLongFrame(ms);
 	if (c.intervals.size() < kSmoothFrames) return;
 	const Smoothness s = MeasureSmoothness(c.intervals);
 	GameLog("frames: %zu: interval p50 %.1f, p99 %.1f, max %.1f ms; over 20 ms %d, over 33 ms %d; limiter skips %u",
 	        c.intervals.size(), s.p50, s.p99, s.max, s.over20, s.over33, skips - c.skipsAtStart);
 	c.intervals.clear();
 	c.skipsAtStart = skips;
+	c.longLines = 0;
 }
 
 double TickMs() {
