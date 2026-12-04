@@ -404,3 +404,80 @@ in every process. The laptop rows are two Proton copies at once, one of them unf
 | supers | tekken | laptop | 5,050 | **EQUAL** every frame | result at 4735, side 0, 2-0; floor changes 0 |
 | supers | items | laptop | 7,954 | **EQUAL** every frame | result at 7558, side 0, 2-1; floor changes 0 |
 | supers | tekken | laptop | 5,124 | **EQUAL** every frame | result at 4735, side 0, 2-0; floor changes 0 |
+
+## 8. Re-running the reduced cross-machine pass
+
+This is the pass for any new `ember/game` or product-line tip: the final pass on the finished product line runs it
+unchanged. It needs no one who wrote this log. One pass takes about 4 hours on a quiet laptop.
+
+**1. Build, on the laptop only.** The desktop compiles nothing. Merge the tip into the branch under test, then copy
+the worktree's tracked and untracked-but-not-ignored files into the laptop's determinism tree, which holds the
+source in `/mnt/games/sfxt-build-det/sfxt` and the build in `/mnt/games/sfxt-build-det/build` (Ninja, RelWithDebInfo,
+`~/sf4/vcpkg` toolchain, `SFXT_EMBER_ROOT=/mnt/games/sfxt-build-game/lib`). Copy changed files only, with fresh
+mtimes, and delete any file the branch dropped, or CMake finds stale targets. Then build under the laptop's guard
+lock:
+
+```sh
+ssh laptop '~/ai/ram-lock run "sfxt det build" -- bash -lc "source ~/sf4/env.sh && ninja -C /mnt/games/sfxt-build-det/build"'
+ssh laptop '~/ai/ram-lock run "sfxt det tests" -- bash -lc "source ~/sf4/env.sh && EMBER_WINE_DATA=/mnt/games/sfxt-build-det/wine-tests ctest --test-dir /mnt/games/sfxt-build-det/build --output-on-failure"'
+# (the tree's test emulator is ember-wine: each Windows test program runs under Proton)
+python -I tools/check_addresses.py      # both exes; any failure stops the pass (Steam 187, Community 197 rows at b95b721b)
+```
+
+**2. Install the build on both rigs.** Each rig takes the build from the laptop tree:
+
+```sh
+powershell -NoProfile -File C:\Users\Kate\Desktop\sf4\laptop-setup\windows\sfxt-det-run.ps1 install   # D:\sfxt-test\det\ember
+ssh laptop '~/sf4/bin/sfxt-det-run.sh install'                                                         # ~/sf4/scratch/sfxt/det/ember
+```
+
+The rig scripts are kept in `laptop-setup` (`windows\sfxt-det-run.ps1`, and `linux/sfxt-det-run.sh`, copied to
+`~/sf4/bin`). Their headers list every switch. Both rigs reset the game's Documents from `documents-base` before each run.
+A run refuses to start while another game is running, though other lab rigs' copies under `D:\sfxt-test` do not count. It
+also refuses when the desktop has under 8 GB of free memory. The laptop script waits up to 30 minutes for the load to
+drop, and it turns model mode off and back on as needed. A run stops only its own launcher tree.
+
+**3. Run the pass from the desktop worktree** (as run on 2026-12-04, one command after another):
+
+```sh
+OUT=D:/sfxt-test/det/<name>
+DIAG="--switch SFXT_LAB_FRAMES=2 --switch SFXT_LAB_FRAME_DUMPS=0-1,3000-3001,6000-6001"
+python -I -u tools/determinism-check.py --out $OUT/corner  --sets msr --pairs same,camcross,camaspect --seconds 1800 --switch SFXT_LAB_BOT=corner,3  $DIAG
+python -I -u tools/determinism-check.py --out $OUT/pandora --sets msr --pairs camcross,camaspect      --seconds 1800 --switch SFXT_LAB_BOT=pandora,3 $DIAG
+python -I -u tools/determinism-check.py --out $OUT/supers  --sets msr,projectiles --pairs same,camcross,camaspect --seconds 1800 --switch SFXT_LAB_BOT=supers,3 $DIAG
+python -I -u tools/determinism-check.py --out $OUT/tags    --sets msr --pairs same,camcross,camaspect --seconds 1800 --switch SFXT_LAB_BOT=tags,3    $DIAG
+python -I -u tools/determinism-check.py --out $OUT/laptop  --sets items,tekken,floors --pairs laptop --repeat 3 --seconds 1800 --switch SFXT_LAB_BOT=supers,3
+```
+
+For a release, also run `--sets guests,tekken2 --pairs same,camcross` (the roster). `--list` prints the sets and pairs.
+`msr` is the Mishima Estate with all floors, so a non-final KO moves the battle to the next floor. `projectiles` and `items`
+include the fireball and item fighters, and E13's projectile voice slots (e933625e) show up in them. The pairs are:
+
+- `same`: two desktop copies at once.
+- `camcross`: a desktop copy against a Proton copy, both at 1280x720 windowed.
+- `camaspect`: a laptop copy fullscreen at 1024x768 (4:3) against a desktop copy at 1920x1080 (16:9). This covers the OS, the C runtime and the display at once.
+- `laptop`: two Proton copies, one of them unfocused.
+
+**4. What "equal" means.** Each pair's line reads `RESULT EQUAL: N frames compared in 1 battle(s) (peers, stream,
+clock, ignored)`. In every frame of the battle, the two records agree on:
+
+- the Peers-scope hash of every save part;
+- the input stream;
+- the battle clock;
+- the ignored flags.
+
+The pair also needs, in both logs, the forcing line and `developer launch ... (all floors|fixed)`, `request filled`
+and `result final`. Without those it is INCOMPLETE (exit 3), never a pass. Exit 1 means a difference. For a difference,
+read the pair's `refdiff` output and the per-entry lines (`SFXT_LAB_FRAMES=2`). Then compare the dumps around the
+first differing frame. `tools/camera-diff.py` does this for View::Director and E12. Report the word and the frame;
+do not mask it before its owner is found. The last column also gives each run's fps (it should hold 59.5-60.1), its
+window grab size and the coverage counts (FloorChangeDemo and others). Check that the floor changes happened where the set
+has them.
+
+**5. Where the masks live.** Peers masks are in `src/game/battle/HashMasks.cxx`, each row with its reason. Their
+counts are pinned by `tests/game/hash_masks_test.cxx`. The camera rows are View::Director's projection words and
+the EmCamera lens's display and CRT sin/cos terms (section 7). The fighter tail and Motion rows hold per-machine
+words. The regions themselves (E1 to E13) are in `src/game/battle/BattleExtras.cxx`, and E9's seeds are in the `SEED`
+rows of `src/game/BattleAddresses.inc`. Every run's log ends with a `seeds: ... audits` line, which must say "the table and the scan agree" (0 absent,
+0 unlisted). Add a mask only with its reader traced in the corpus. A new mask is a code change with
+its own test and a line in this log.
