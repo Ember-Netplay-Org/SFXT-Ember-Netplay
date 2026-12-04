@@ -5,6 +5,7 @@
 #include <doctest/doctest.h>
 
 #include "ember/PlayerName.hxx"
+#include "ember/SfxtSettings.hxx"
 #include "ember/SfxtCatalog.hxx"
 #include "ember/SfxtPick.hxx"
 #include "ember/SfxtPickStore.hxx"
@@ -320,7 +321,10 @@ TEST_CASE("a fresh player gets a name of their own, saved at the first start and
 		std::string error;
 		if (fresh.launcherSettings) REQUIRE(store.SaveLauncher({{"inputDelay", 1}}, error));
 		int saves = 0;
-		const auto save = [&](const nlohmann::json& snapshot) { ++saves; REQUIRE(store.SaveLauncher(snapshot, error)); };
+		const auto save = [&](const nlohmann::json& snapshot, std::string& why) {
+			++saves;
+			return sfxte::settings::SaveLauncherNow(store, snapshot, why);
+		};
 		const std::string first = SettledName(store, save);
 		CHECK(shaped(first));
 		CHECK(saves == 1);
@@ -336,10 +340,14 @@ TEST_CASE("a fresh player gets a name of their own, saved at the first start and
 	const sf4e::netplay::SettingsStore renamed(FreshSettingsFolder("sfxt-shell-fresh-name-3").wstring());
 	std::string error;
 	REQUIRE(renamed.SaveLauncher({{"displayName", "player1"}}, error));
-	CHECK(SettledName(renamed, [](const nlohmann::json&) { FAIL("nothing to save"); }) == "player1");
+	const auto nothingToSave = [](const nlohmann::json&, std::string&) {
+		FAIL("nothing to save");
+		return false;
+	};
+	CHECK(SettledName(renamed, nothingToSave) == "player1");
 	// Settings that cannot be read: a name for this start, nothing written over them.
 	const sf4e::netplay::SettingsStore unreadable(L"");
-	CHECK(shaped(SettledName(unreadable, [](const nlohmann::json&) { FAIL("nothing to save"); })));
+	CHECK(shaped(SettledName(unreadable, nothingToSave)));
 }
 
 TEST_CASE("xlive.dll reads the player's name as the sidecar's export copies it, cut to its buffer")

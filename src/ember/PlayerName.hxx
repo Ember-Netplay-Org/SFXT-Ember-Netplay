@@ -46,8 +46,9 @@ std::string SavedDisplayName(const sf4e::netplay::SettingsStore& store);
 std::string FreshPlayerName(std::uint32_t random);
 
 // The player's name in `store`: the saved displayName, or, when the settings hold none, a fresh name handed to `save`
-// (a launcher-section snapshot, {"displayName": name}) to keep. When the settings cannot be read, a fresh name for this
-// start only: nothing is saved over settings that were not read.
-std::string SettledName(const sf4e::netplay::SettingsStore& store, const std::function<void(const nlohmann::json&)>& save);
+// (a launcher-section snapshot, {"displayName": name}; false: it could not be saved, `error` says why) to keep. When the
+// settings cannot be read, a fresh name for this start only: nothing is saved over settings that were not read.
+using SaveLauncher = std::function<bool(const nlohmann::json& snapshot, std::string& error)>;
+std::string SettledName(const sf4e::netplay::SettingsStore& store, const SaveLauncher& save);
 
 } // namespace sfxte

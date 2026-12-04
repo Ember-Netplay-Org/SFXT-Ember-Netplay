@@ -29,6 +29,11 @@ constexpr int kBusyTries = 10;
 constexpr unsigned kBusyWaitMs = 20;
 std::optional<nlohmann::json> ReadSaved(const sf4e::netplay::SettingsStore& store, View view, std::string& error);
 
+// A launcher-section snapshot written now, on the calling thread, merged into what `store` holds (the store's own lock
+// covers the read, merge and replace), its lock waited out as ReadSaved waits it. For the one write that comes before
+// the writer has anything to do and must not start its thread: the player's first name (PlayerName.hxx).
+bool SaveLauncherNow(const sf4e::netplay::SettingsStore& store, const nlohmann::json& snapshot, std::string& error);
+
 // A launcher-section or overlay-section snapshot queued for writing; its revision, 0 when it was refused (the writer
 // stopped at the game's exit, or the snapshot is not an object).
 std::uint64_t QueueLauncher(nlohmann::json snapshot);

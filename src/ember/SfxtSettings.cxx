@@ -43,6 +43,16 @@ std::optional<nlohmann::json> ReadSaved(const sf4e::netplay::SettingsStore& stor
 	}
 }
 
+bool SaveLauncherNow(const sf4e::netplay::SettingsStore& store, const nlohmann::json& snapshot, std::string& error)
+{
+	for (int tries = 1;; ++tries) {
+		sf4e::netplay::ReadFailure why = sf4e::netplay::ReadFailure::None;
+		if (store.SaveLauncher(snapshot, error, &why)) return true;
+		if (why != sf4e::netplay::ReadFailure::Busy || tries == kBusyTries) return false;
+		Sleep(kBusyWaitMs);
+	}
+}
+
 std::uint64_t QueueLauncher(nlohmann::json snapshot)
 {
 	sf4e::netplay::SettingsWriter* writer = Writer();
