@@ -68,13 +68,8 @@ void Log(const char* fmt, ...) {
 	if (!log->Write(line)) ++g_logDropped;
 }
 
-void FlushLog(bool jobs, bool wait) {
-	if (g_log) g_log->Drain(jobs, wait);
-}
-
-void PostLogJob(std::function<void()> job) {
-	if (g_log) g_log->Post(std::move(job));
-	else job();
+void FlushLog(bool wait) {
+	if (g_log) g_log->Drain(wait);
 }
 
 void OpenLog() {

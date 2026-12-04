@@ -3,7 +3,6 @@
 #include <windows.h>
 
 #include <cstdint>
-#include <functional>
 
 namespace sfxt::game {
 class HookSet;
@@ -22,13 +21,9 @@ inline uintptr_t Rebase(uintptr_t va) {
 // <data dir>\\sfxt.log (SFXT_DATA_DIR, else %APPDATA%\\sfxt: instance::DataDir), one line per call (Log.cxx). The
 // line is queued; the log's own thread writes it (HITCH), so a call never waits on the disk.
 void Log(const char* fmt, ...);
-// Writes what is queued now on the calling thread: before a crash or an exit, whose lines must be on disk. jobs: the
-// PostLogJob jobs queued among them run here too. wait false gives up
-// when the log's thread is writing just then (a process going down: that thread may be gone).
-void FlushLog(bool jobs = false, bool wait = true);
-// Runs job on the log's thread once every line logged before it is written: file work that must not hold the game
-// thread (a state dump writes a file).
-void PostLogJob(std::function<void()> job);
+// Writes what is queued now on the calling thread: before a crash or an exit, whose lines must be on disk. wait false
+// gives up when the log's thread is writing just then (a process going down: that thread may be gone).
+void FlushLog(bool wait = true);
 // Opens the log (Log.cxx): the last run's moves to sfxt.prev.log. DllMain calls it once, before any other thread of
 // the sidecar runs; without a data dir the lines go nowhere.
 void OpenLog();

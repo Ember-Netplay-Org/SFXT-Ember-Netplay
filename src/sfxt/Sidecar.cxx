@@ -231,7 +231,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {
 	// The process ends: the lines still queued, unless the log's thread (ended by now) was writing when it stopped.
 	if (reason == DLL_PROCESS_DETACH) {
 		if (!reserved) guests::Restore(); // unloaded (FreeLibrary), not the process's end: the game's own bytes back
-		FlushLog(false, false);
+		FlushLog(false);
 		return TRUE;
 	}
 	if (reason != DLL_PROCESS_ATTACH || DetourIsHelperProcess()) return TRUE;

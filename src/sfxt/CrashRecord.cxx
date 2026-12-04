@@ -145,7 +145,7 @@ void Record(const char* kind, EXCEPTION_POINTERS* pointers, const char* message)
 	stack::ForEachCaller(words, stack::Words(esp, words), [](int offset, const char* at) { Log("crash:   [esp+%x] %s", offset, at); });
 	Log("crash: record %ls; %s%ls", ember::Product().crashLog, dumped ? "dump " : pointers ? "no dump written" : "no dump (no fault context)",
 	    dumped ? s_dumpPath : L"");
-	FlushLog(false, false);
+	FlushLog(false);
 }
 
 LONG WINAPI OnUnhandledException(EXCEPTION_POINTERS* pointers) {

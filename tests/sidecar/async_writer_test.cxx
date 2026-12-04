@@ -1,5 +1,5 @@
 // HITCH: the writer thread under the sidecar's log, its state dumps and the bridge's stdin (AsyncWriter.cxx). A
-// caller never waits on the sink; the bytes and the jobs come out in the order they were queued, whichever thread
+// caller never waits on the sink; the bytes come out in the order they were queued, whichever thread
 // writes them.
 #include "AsyncWriter.hxx"
 #include "test_support.hxx"
@@ -59,18 +59,17 @@ struct Collector {
 	}
 };
 
-void BytesAndJobsInOrder() {
+void BytesInOrder() {
 	Collector c;
 	auto writer = AsyncWriter::Start(c.Sink(), 1 << 20, c.OnClose());
 	CHECK(writer);
 	CHECK(writer->Write("a"));
-	writer->Post([&] { c.text += "J"; }); // on the writer's thread, after "a" (the sink's lock is free between items)
 	CHECK(writer->Write("b"));
 	CHECK(writer->Write("c"));
 	writer->Close();
 	CHECK(!writer->Write("late")); // closed: refused
 	CHECK(c.WaitClosed());
-	CHECK_EQ(c.Text(), std::string("aJbc"));
+	CHECK_EQ(c.Text(), std::string("abc"));
 }
 
 void AStuckSinkHoldsNoCaller() {
@@ -115,46 +114,31 @@ void DrainKeepsTheOrder() {
 		const std::string line = std::to_string(i) + "\n";
 		expected += line;
 		CHECK(writer->Write(line));
-		if (i % 7 == 0) CHECK(writer->Drain(true));
-		if (i % 11 == 0) writer->Drain(true, false); // may give up, never blocks
+		if (i % 7 == 0) CHECK(writer->Drain());
+		if (i % 11 == 0) writer->Drain(false); // may give up, never blocks
 	}
-	CHECK(writer->Drain(true));
+	CHECK(writer->Drain());
 	CHECK_EQ(c.Text(), expected); // all of it written by now, on one thread or the other
 	writer->Close();
 	CHECK(c.WaitClosed());
 	CHECK_EQ(c.Text(), expected);
 }
 
-// Without jobs, Drain writes the bytes and leaves each job to the writer's thread: run once, after its bytes.
-void DrainWithoutJobsLeavesThemQueued() {
-	Collector c;
-	c.Hold(true); // the thread cannot write: Drain below finds the items still queued, or the thread holds the first
-	auto writer = AsyncWriter::Start(c.Sink(), 1 << 20, c.OnClose());
-	std::atomic<int> ran{0};
-	std::atomic<DWORD> ranOn{0};
-	CHECK(writer->Write("x"));
-	writer->Post([&] { ++ran, ranOn = GetCurrentThreadId(); });
-	CHECK(writer->Write("y"));
-	c.Hold(false);
-	writer->Drain(false);
-	writer->Close();
-	CHECK(c.WaitClosed());
-	CHECK_EQ(ran.load(), 1);
-	CHECK(ranOn.load() != GetCurrentThreadId());
-	CHECK_EQ(c.Text(), std::string("xy"));
-}
-
-// A crash handler on the writer's own thread (it holds the batch lock there) gets false, not a deadlock.
+// A crash handler on the writer's own thread (inside its sink: it holds the batch lock there) gets false, not a deadlock.
 void DrainOnTheWritersThreadGivesUp() {
-	Collector c;
-	auto writer = AsyncWriter::Start(c.Sink(), 1 << 20, c.OnClose());
 	std::promise<bool> drained;
-	writer->Post([&] { drained.set_value(writer->Drain(true)); });
+	std::shared_ptr<AsyncWriter> writer;
+	std::atomic<bool> asked{false};
+	writer = AsyncWriter::Start([&](const char*, size_t) {
+		if (!asked.exchange(true)) drained.set_value(writer->Drain());
+		return true;
+	}, 1 << 20);
+	CHECK(writer);
+	CHECK(writer->Write("x"));
 	auto result = drained.get_future();
 	CHECK(result.wait_for(std::chrono::seconds(10)) == std::future_status::ready);
 	CHECK(!result.get());
 	writer->Close();
-	CHECK(c.WaitClosed());
 }
 
 void AFileThroughItsHandle() {
@@ -167,7 +151,7 @@ void AFileThroughItsHandle() {
 	CHECK(writer);
 	CHECK(writer->Write("one\r\n"));
 	CHECK(writer->Write("two\r\n"));
-	CHECK(writer->Drain(false)); // written by now, readable while the writer still has it open
+	CHECK(writer->Drain()); // written by now, readable while the writer still has it open
 	std::string read;
 	if (FILE* f = std::fopen(path, "rb")) {
 		char buffer[64];
@@ -186,11 +170,10 @@ void AFileThroughItsHandle() {
 } // namespace
 
 int main() {
-	BytesAndJobsInOrder();
+	BytesInOrder();
 	AStuckSinkHoldsNoCaller();
 	ABrokenSinkDropsTheRest();
 	DrainKeepsTheOrder();
-	DrainWithoutJobsLeavesThemQueued();
 	DrainOnTheWritersThreadGivesUp();
 	AFileThroughItsHandle();
 	std::puts("SfxtAsyncWriter: ok");
