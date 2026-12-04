@@ -82,30 +82,27 @@ std::optional<picks::SfxtFighter> FittedLook(const picks::SfxtFighter& look)
 // The overlay section's key, as SFV's picks are "sfvPicks".
 constexpr const char* kSection = "sfxtPicks";
 
-// A pick file an earlier build or a test rig left beside the settings.
-std::filesystem::path PickFile()
-{
-	return std::filesystem::path(sf4e::netplay::SettingsStore::DefaultDirectory()) / L"sfxt-pick.json";
-}
+std::filesystem::path s_rigFile; // UseRigPickFile's, set in DllMain before any use
 
 struct Store {
 	StoredPicks stored;
 	bool writable = true; // false: the settings could not be read, so this run's picks never replace them
 };
 
-// The pick at the first use: a pick file left beside the settings (taken, then removed), else the settings' own.
+// The pick at the first use: a test rig's pick file (a lab build's, UseRigPickFile: taken, then removed), else the
+// settings' own.
 Store Load()
 {
 	Store store{{Fitted({}), {}}, true};
-	if (std::ifstream file{PickFile(), std::ios::binary}) {
+	if (std::ifstream file{s_rigFile, std::ios::binary}; !s_rigFile.empty() && file) {
 		std::stringstream text;
 		text << file.rdbuf();
 		file.close();
 		store.stored = PickFromJson(nlohmann::json::parse(text.str(), nullptr, false));
 		std::error_code ignored;
-		std::filesystem::remove(PickFile(), ignored);
+		std::filesystem::remove(s_rigFile, ignored);
 		settings::QueueOverlay({{kSection, PickJson(store.stored)}});
-		sfxt::Log("picks: the pick file beside the settings is taken into them");
+		sfxt::Log("picks: the rig's pick file is taken into the settings");
 		return store;
 	}
 	json overlay;
@@ -126,6 +123,11 @@ Store& Stored()
 }
 
 } // namespace
+
+void UseRigPickFile(std::filesystem::path file)
+{
+	s_rigFile = std::move(file);
+}
 
 bool operator==(const PlayerPick& a, const PlayerPick& b)
 {

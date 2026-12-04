@@ -6,6 +6,7 @@
 #include "ember/SfxtCostumes.hxx"
 #include "ember/SfxtGame.hxx"
 #include "ember/SfxtOverlay.hxx"
+#include "ember/SfxtPickStore.hxx"
 #include "ember/SfxtSettings.hxx"
 #include "ember/SfxtShell.hxx"
 #include "game/D3D9Hooks.hxx"
@@ -261,6 +262,7 @@ bool EmberRuntimeRunning()
 void InstallEmber(sfxt::game::HookSet& hooks, const SidecarLayer& layer, bool hookD3D9, bool presentHook)
 {
 	UseTestName(layer.testName); // before xlive asks for the name, in the game's first GFWL call
+	UseRigPickFile(layer.rigPickFile);
 	if (!hookD3D9) return;
 	s_layer = layer;
 	sfxt::game::SetMenuPadOwner(&HoldsMenuPads);

@@ -30,6 +30,7 @@
 #include "DevGrab.hxx"
 #include "DevLaunch.hxx"
 #include "ember/DevRoom.hxx"
+#include "netplay/SettingsStore.hxx"
 #include "lab/LabInstall.hxx"
 #include "lab/NetplayBot.hxx"
 #include "lab/NetplayCoverage.hxx"
@@ -185,13 +186,14 @@ sfxte::NetplayDevelopment NetplayDevelopment() {
 
 // What the sidecar lends Ember's host (EmberHost.hxx SidecarLayer), with the developer's switches of a lab build
 // (docs/guides/DEV_SWITCHES.md): the dev room after each tick (SFXT_DEV_*), the picker's test folder (SFXT_ART_ROOT), a
-// test copy's name (SFXT_NAME).
+// test copy's name (SFXT_NAME), the rigs' pick file (sfxt-pick.json beside the settings).
 sfxte::SidecarLayer Layer() {
 	sfxte::SidecarLayer layer{&SidecarFrame, nullptr, WatchesFrames() ? &FrameDrawn : nullptr, &sfxte::TickDevRoom};
 	wchar_t root[MAX_PATH];
 	if (const DWORD n = GetEnvironmentVariableW(L"SFXT_ART_ROOT", root, MAX_PATH); n && n < MAX_PATH) layer.artRoot = root;
 	char name[64];
 	if (const DWORD n = GetEnvironmentVariableA("SFXT_NAME", name, sizeof name); n && n < sizeof name) layer.testName = name;
+	layer.rigPickFile = std::filesystem::path(sf4e::netplay::SettingsStore::DefaultDirectory()) / L"sfxt-pick.json";
 	return layer;
 }
 

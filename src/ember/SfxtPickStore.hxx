@@ -8,13 +8,14 @@
 // a roster read from other game data keeps every pick it can; what it cannot keep is fitted (picks::Fitted, the first
 // Versus stage). A settings file that could not be read is never written over by this run's picks.
 //
-// A pick file beside the settings (sfxt-pick.json: an earlier build's, or a test rig's, written before the game starts)
-// is taken at the first use, in place of the saved pick, and removed. Game thread (the overlay draws there too: the
-// game's render thread is off).
+// In a lab build, a test rig's pick file (sfxt-pick.json beside the settings, written before the game starts: the rigs'
+// write-pick.py) is taken at the first use, in place of the saved pick, and removed (UseRigPickFile). Game thread (the
+// overlay draws there too: the game's render thread is off).
 
 #include "ember/SfxtPick.hxx"
 
 #include <cstdint>
+#include <filesystem>
 #include <map>
 
 #include <nlohmann/json.hpp>
@@ -32,6 +33,9 @@ bool operator==(const PlayerPick& a, const PlayerPick& b);
 
 // The costume and colour last worn by each fighter that has been on a team, by fighter id.
 using Looks = std::map<int, picks::SfxtFighter>;
+
+// A lab build's (EmberHost, from the sidecar's layer, in DllMain): the first use takes `file` when it is there.
+void UseRigPickFile(std::filesystem::path file);
 
 // The pick, always valid.
 const PlayerPick& CurrentPick();

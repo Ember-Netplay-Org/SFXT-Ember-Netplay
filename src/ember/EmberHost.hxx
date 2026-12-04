@@ -44,6 +44,8 @@ struct SidecarLayer {
 	std::filesystem::path artRoot;
 	// A test copy's name (SFXT_NAME: the two-copy rig's player1, player2), never saved; empty: the profile's.
 	std::string testName;
+	// A test rig's pick file, taken at the pick's first use (SfxtPickStore UseRigPickFile); empty: none.
+	std::filesystem::path rigPickFile;
 };
 
 // DllMain, once: Ember's hooks (ExitProcess, Direct3DCreate9) into the port base's, which DllMain commits. `hookD3D9`
