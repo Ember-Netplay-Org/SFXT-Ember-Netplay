@@ -1,12 +1,15 @@
-// A room's match as the game's Versus launch (src/ember/RoomLaunch.hxx): both teams through the pick codec, the stage
-// choice through the roster, the room's rules and seed; what the game cannot play is refused with the runtime's reason.
+// A room's match as the game's Versus launch (src/ember/RoomLaunch.hxx): both teams through the pick codec with each
+// seat's payload (the custom colours), the stage choice through the roster, the room's rules and seed; what the game
+// cannot play is refused with the runtime's reason; the same room data is the same launch on every machine.
 
 #include "ember/RoomLaunch.hxx"
 
+#include "ember/SfxtLook.hxx"
 #include "ember/SfxtPick.hxx"
 #include "ember/SfxtRoster.hxx"
 
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <variant>
 
@@ -16,15 +19,20 @@ using namespace sfxte;
 
 namespace {
 
+using looks::Colour;
+constexpr looks::Palette kRedHead{4, 4, 2, 3, 0, 1, 63, 0, 0, 0};
+constexpr looks::Palette kBlueJin{5, 5, 5, 5, 5, 5, 5, 5, 5, 5};
+
 RoomMatch Match() {
 	picks::SfxtTeam p1;
-	p1.point = {roster::FighterIdOf("RYU"), 1, 3};
-	p1.partner = {roster::FighterIdOf("MGM"), 0, 0}; // a console guest
+	p1.point = {roster::FighterIdOf("RYU"), 1, static_cast<int>(Colour::Custom1), kRedHead};
+	p1.partner = {roster::FighterIdOf("MGM"), 0, static_cast<int>(Colour::Own), {}}; // a console guest
 	picks::SfxtTeam p2;
-	p2.point = {roster::FighterIdOf("KAZ"), 2, 4};
-	p2.partner = {roster::FighterIdOf("JIN"), 0, 1};
+	p2.point = {roster::FighterIdOf("KAZ"), 2, static_cast<int>(Colour::Second), {}};
+	p2.partner = {roster::FighterIdOf("JIN"), 0, static_cast<int>(Colour::Custom3), kBlueJin};
 	RoomMatch match;
 	match.picks = {picks::ToPick(p1), picks::ToPick(p2)};
+	match.payloads = {picks::ToPayload(p1), picks::ToPayload(p2)};
 	match.stage = roster::StageChoice(roster::StageIdOf("MSR"), 2);
 	match.rounds = 1;
 	match.roundSeconds = 30;
@@ -36,23 +44,30 @@ std::string Text(const std::array<char, 4>& code) {
 	return code.data();
 }
 
-void TheRoomsMatchIsTheLaunch() {
-	const RoomLaunch result = BattleLaunchFromRoom(Match());
+sfxt::game::BattleLaunch LaunchOf(const RoomLaunch& result) {
 	CHECK(std::holds_alternative<sfxt::game::BattleLaunch>(result));
-	const auto& launch = std::get<sfxt::game::BattleLaunch>(result);
+	const auto* launch = std::get_if<sfxt::game::BattleLaunch>(&result);
+	return launch ? *launch : sfxt::game::BattleLaunch{};
+}
+
+// A custom colour is colour file 1 (0 counted from 0) with the slot's ten ids, the second colours file 2 with none, the
+// costume's own file 1 with none: what the game's own select sends.
+void TheRoomsMatchIsTheLaunch() {
+	const sfxt::game::BattleLaunch launch = LaunchOf(BattleLaunchFromRoom(Match()));
 	CHECK_EQ(Text(launch.teams[0].point.code), std::string("RYU"));
 	CHECK_EQ(launch.teams[0].point.costume, 1); // still counted from 0: VersusLaunch adds the game's 1
-	// A pick's colour 3 is the custom colour file (1, counted from 0) painted with palette id 4; colour 0 is the
-	// costume's own colours (file 0, no paint).
-	CHECK_EQ(launch.teams[0].point.colour, 1);
-	CHECK_EQ(launch.teams[0].point.palette[0], 4);
+	CHECK_EQ(launch.teams[0].point.colour, 0);
+	CHECK(launch.teams[0].point.palette == kRedHead);
 	CHECK_EQ(launch.teams[0].partner.colour, 0);
-	CHECK_EQ(launch.teams[0].partner.palette[0], 0);
+	CHECK(launch.teams[0].partner.palette == looks::Palette{});
 	CHECK_EQ(Text(launch.teams[0].partner.code), std::string("MGM"));
 	CHECK_EQ(Text(launch.teams[1].point.code), std::string("KAZ"));
 	CHECK_EQ(launch.teams[1].point.costume, 2);
-	CHECK_EQ(launch.teams[1].point.palette[0], 5);
+	CHECK_EQ(launch.teams[1].point.colour, 1);
+	CHECK(launch.teams[1].point.palette == looks::Palette{});
 	CHECK_EQ(Text(launch.teams[1].partner.code), std::string("JIN"));
+	CHECK_EQ(launch.teams[1].partner.colour, 0);
+	CHECK(launch.teams[1].partner.palette == kBlueJin);
 	CHECK_EQ(Text(launch.stage), std::string("MSR"));
 	CHECK_EQ(launch.floor, 2);
 	CHECK_EQ(launch.rounds, 1);
@@ -60,10 +75,39 @@ void TheRoomsMatchIsTheLaunch() {
 	CHECK_EQ(launch.seed, 0xC0FFEEu);
 }
 
+bool SameFighter(const sfxt::game::LaunchFighter& a, const sfxt::game::LaunchFighter& b) {
+	return a.code == b.code && a.costume == b.costume && a.colour == b.colour && a.palette == b.palette;
+}
+
+bool SameLaunch(const sfxt::game::BattleLaunch& a, const sfxt::game::BattleLaunch& b) {
+	for (std::size_t side = 0; side < 2; ++side)
+		if (!SameFighter(a.teams[side].point, b.teams[side].point) || !SameFighter(a.teams[side].partner, b.teams[side].partner))
+			return false;
+	return a.stage == b.stage && a.floor == b.floor && a.rounds == b.rounds && a.roundSeconds == b.roundSeconds && a.seed == b.seed &&
+		a.bgm == b.bgm;
+}
+
+// Two machines hold the same room data (each seat's pick and payload as its owner sent it) and build the same launch:
+// the launch reads nothing but that data, so what either machine's save holds cannot enter it. Seat 2's own copy and
+// seat 1's copy, built in either order, agree to the byte.
+void TheSameRoomDataIsTheSameLaunchOnEveryMachine() {
+	const RoomMatch onSeat1 = Match(), onSeat2 = Match();
+	const sfxt::game::BattleLaunch a = LaunchOf(BattleLaunchFromRoom(onSeat1));
+	const sfxt::game::BattleLaunch b = LaunchOf(BattleLaunchFromRoom(onSeat2));
+	CHECK(SameLaunch(a, b));
+	// A different payload is a different launch: the palettes are part of the match.
+	RoomMatch other = Match();
+	picks::SfxtTeam p1 = picks::FromSeat(other.picks[0], other.payloads[0]);
+	p1.point.palette[9] = 7;
+	other.payloads[0] = picks::ToPayload(p1);
+	CHECK(!SameLaunch(a, LaunchOf(BattleLaunchFromRoom(other))));
+}
+
 ember::game::EntryRefusal Refusal(const RoomMatch& match) {
 	const RoomLaunch result = BattleLaunchFromRoom(match);
 	CHECK(std::holds_alternative<LaunchRefused>(result));
-	return std::get<LaunchRefused>(result).reason;
+	const auto* refused = std::get_if<LaunchRefused>(&result);
+	return refused ? refused->reason : ember::game::EntryRefusal::StageNotInstalled;
 }
 
 void WhatTheGameCannotPlayIsRefused() {
@@ -84,52 +128,63 @@ void WhatTheGameCannotPlayIsRefused() {
 	CHECK(Refusal(match) == ember::game::EntryRefusal::UnsupportedMatch);
 }
 
-// Every fighter, costume and colour the roster offers becomes a look the game draws: a colour file it has (the
-// costume's own, or the custom one) and, for the custom one, a palette id of the two free colours and the DLC colours
-// (2 to 59); the costume's own colours carry no paint. A white model is a custom colour with no paint or a file the
-// game does not have (docs/design/EMBER_PICKS.md).
+// A seat's payload that is not the team's palettes is refused with its pick: the wrong size, an id the save cannot
+// hold, or ids beside a colour that takes none.
+void APayloadTheTeamCannotCarryIsRefused() {
+	RoomMatch match = Match();
+	match.payloads[1] = {};
+	CHECK(Refusal(match) == ember::game::EntryRefusal::UnsupportedMatch);
+	match = Match();
+	const std::uint8_t longer[picks::kPayloadBytes + 1] = {};
+	match.payloads[0].Assign(longer, sizeof longer);
+	CHECK(Refusal(match) == ember::game::EntryRefusal::UnsupportedMatch);
+	match = Match();
+	picks::SfxtTeam p1 = picks::FromSeat(match.picks[0], match.payloads[0]);
+	p1.point.palette[2] = looks::kMaxPaletteId + 1;
+	match.payloads[0] = picks::ToPayload(p1);
+	CHECK(Refusal(match) == ember::game::EntryRefusal::UnsupportedMatch);
+	match = Match();
+	picks::SfxtTeam p2 = picks::FromSeat(match.picks[1], match.payloads[1]);
+	p2.point.palette[0] = 4; // KAZ wears the second colours: no ids
+	match.payloads[1] = picks::ToPayload(p2);
+	CHECK(Refusal(match) == ember::game::EntryRefusal::UnsupportedMatch);
+}
+
+// Every fighter, costume and colour choice the roster offers becomes a look the game draws: a colour file it has (1 or
+// 2) and a block the game's own select would send (docs/design/EMBER_COSTUMES.md).
 void EveryOfferedLookIsOneTheGameDraws() {
-	constexpr int kFirstPaint = 2, kLastPaint = 59;
-	int looks = 0;
+	int count = 0;
 	for (int id = 0; id < roster::FighterCount(); ++id)
 		for (int costume = 0; costume < roster::FighterAt(id)->costumes; ++costume)
-			for (int colour = 0; colour < roster::kColours; ++colour) {
+			for (int colour = 0; colour < looks::kColourChoices; ++colour) {
 				RoomMatch match = Match();
-				picks::SfxtTeam team = picks::FromPick(match.picks[0]);
-				team.point = {id, costume, colour};
+				picks::SfxtTeam team = picks::FromSeat(match.picks[0], match.payloads[0]);
+				const bool custom = looks::CustomSlotOf(colour).has_value();
+				team.point = {id, costume, colour, custom ? kRedHead : looks::Palette{}};
 				if (team.partner.id == id) team.partner.id = (id + 1) % roster::FighterCount();
 				match.picks[0] = picks::ToPick(team);
-				const RoomLaunch result = BattleLaunchFromRoom(match);
-				if (!std::holds_alternative<sfxt::game::BattleLaunch>(result)) {
-					CHECK(false);
-					continue;
-				}
-				const sfxt::game::LaunchFighter& look = std::get<sfxt::game::BattleLaunch>(result).teams[0].point;
+				match.payloads[0] = picks::ToPayload(team);
+				const sfxt::game::LaunchFighter look = LaunchOf(BattleLaunchFromRoom(match)).teams[0].point;
 				CHECK_EQ(look.costume, costume);
-				if (colour == 0) {
-					CHECK_EQ(look.colour, 0);
-					CHECK_EQ(look.palette[0], 0);
-				} else {
-					CHECK_EQ(look.colour, 1);
-					CHECK(look.palette[0] >= kFirstPaint && look.palette[0] <= kLastPaint);
-				}
-				++looks;
+				CHECK_EQ(look.colour, colour == static_cast<int>(Colour::Second) ? 1 : 0);
+				CHECK(look.palette == (custom ? kRedHead : looks::Palette{}));
+				++count;
 			}
-	// 55 fighters: 50 with 3 costumes, the 5 guests with 1 (const.lua), each with 59 colours.
-	CHECK_EQ(looks, (50 * 3 + 5 * 1) * roster::kColours);
+	// 55 fighters: 50 with 3 costumes, the 5 guests with 1 (const.lua), each with 5 colour choices.
+	CHECK_EQ(count, (50 * 3 + 5 * 1) * looks::kColourChoices);
 }
 
 // A colour or costume the roster does not offer is not a launch: the room's pick is refused.
 void ALookTheRosterLacksIsRefused() {
-	for (const int colour : {-1, roster::kColours, 1000}) {
+	for (const int colour : {-1, looks::kColourChoices, 1000}) {
 		RoomMatch match = Match();
-		picks::SfxtTeam team = picks::FromPick(match.picks[0]);
+		picks::SfxtTeam team = picks::FromSeat(match.picks[0], match.payloads[0]);
 		team.point.colour = colour;
 		match.picks[0] = picks::ToPick(team);
 		CHECK(Refusal(match) == ember::game::EntryRefusal::UnsupportedMatch);
 	}
 	RoomMatch match = Match();
-	picks::SfxtTeam team = picks::FromPick(match.picks[0]);
+	picks::SfxtTeam team = picks::FromSeat(match.picks[0], match.payloads[0]);
 	team.partner.costume = 1; // the console guest has the one costume
 	match.picks[0] = picks::ToPick(team);
 	CHECK(Refusal(match) == ember::game::EntryRefusal::UnsupportedMatch);
@@ -141,7 +196,9 @@ int main() {
 	EveryOfferedLookIsOneTheGameDraws();
 	ALookTheRosterLacksIsRefused();
 	TheRoomsMatchIsTheLaunch();
+	TheSameRoomDataIsTheSameLaunchOnEveryMachine();
 	WhatTheGameCannotPlayIsRefused();
+	APayloadTheTeamCannotCarryIsRefused();
 	std::puts("room_launch_test: ok");
 	return 0;
 }

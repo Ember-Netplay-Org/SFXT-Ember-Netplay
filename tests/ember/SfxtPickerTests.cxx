@@ -7,6 +7,7 @@
 #include "ember/SfxtCatalog.hxx"
 #include "ember/SfxtPickPages.hxx"
 #include "ember/SfxtPickStore.hxx"
+#include "ember/SfxtLook.hxx"
 #include "ember/SfxtRoster.hxx"
 #include "ember/SfxtSelectLayout.hxx"
 
@@ -291,7 +292,7 @@ TEST_CASE("the team page: both fighters' costume and colour rows, Gems off, and 
 		for (const char* id : {slot.fighter, slot.costume, slot.colour}) CHECK_MESSAGE(EntryOf(rows, id), id);
 	CHECK(EntryOf(rows, kSlots[0].costume)->enabled);
 	CHECK_FALSE(EntryOf(rows, kSlots[1].costume)->enabled); // Pac-Man has one costume
-	CHECK(EntryOf(rows, kSlots[1].colour)->choices.size() == static_cast<std::size_t>(roster::kColours));
+	CHECK(EntryOf(rows, kSlots[1].colour)->choices.size() == static_cast<std::size_t>(looks::kColourChoices));
 	CHECK_FALSE(EntryOf(rows, kGems)->enabled);
 	CHECK_FALSE(EntryOf(rows, kFloor));
 	for (const char* code : {"JUR", "HFP", "MSR"}) {

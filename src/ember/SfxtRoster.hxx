@@ -10,8 +10,9 @@
 // same game data has the same roster. docs/design/EMBER_PICKS.md has the
 // evidence for each rule and what is not verified.
 //
-// Costumes and colours are counted from 0 here; the game numbers them from 1
-// (Match.cxx FillRequest), which only the code that talks to the game adds: a costume as +1, a colour as ColourFileOf + 1.
+// Costumes are counted from 0 here; the game numbers them from 1 (Match.cxx
+// FillRequest), which only the code that talks to the game adds. Colours are a
+// fighter's look (SfxtLook.hxx), not the roster's.
 //
 // No game code and no library: the room host builds it on Linux with g++ alone.
 
@@ -37,22 +38,6 @@ struct Stage {
 	bool versus; // Versus offers it (everything but the Training stage; not verified)
 };
 
-// Colours a pick offers: 59, the same for every fighter and costume. Index 0 is the costume's own colours (the game's
-// colour file 1). Index 1 to 58 is the game's custom colour (colour file 2) painted with one palette colour on every
-// cluster of the costume (skin, hair, cloth, ...): the colour ids 2 to 59 of the palette (the two free colours, the
-// DLC colour table's ids 4 to 59 with the 16 ConsoleColours adds). The request's customisation block holds one
-// palette id per cluster; without it every file but the first is drawn all white (docs/design/EMBER_PICKS.md).
-constexpr int kColours = 59;
-// The palette id a pick colour paints, 0 for the costume's own colours: index 1 is id 2, index 58 is id 59.
-constexpr int PaintOf(int colour)
-{
-	return colour == 0 ? 0 : colour + 1;
-}
-// The game's colour file of a pick colour, counted from 0 as the launch does: 0 (the costume's own) or 1 (custom).
-constexpr int ColourFileOf(int colour)
-{
-	return colour == 0 ? 0 : 1;
-}
 // The most costumes any fighter has (const.lua's costume_num is at most 3).
 constexpr int kMaxCostumes = 3;
 // A stage choice is `stage * kFloorSlots + floor`; floors are counted from 0.

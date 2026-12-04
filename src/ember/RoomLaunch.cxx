@@ -1,6 +1,7 @@
 // A room's match as the game's Versus launch (RoomLaunch.hxx).
 #include "ember/RoomLaunch.hxx"
 
+#include "ember/SfxtLook.hxx"
 #include "ember/SfxtPick.hxx"
 #include "ember/SfxtRoster.hxx"
 
@@ -20,12 +21,13 @@ std::array<char, 4> Code(const char* text) {
 	return code;
 }
 
-// A fighter of a valid team: the costume stays counted from 0 (VersusLaunch adds the game's 1); the pick's colour is a
-// colour file and the palette colour painted on it (a pick's colour index is not the game's number).
+static_assert(looks::kClusters == sfxt::game::kPaletteClusters && looks::kMaxPaletteId == sfxt::game::kMaxPaletteId,
+	"a look's palette is the request's customisation block");
+
+// A fighter of a valid team: the costume stays counted from 0 (VersusLaunch adds the game's 1); the colour choice is the
+// colour file and block the game's own select would send (SfxtLook.hxx).
 LaunchFighter Fighter(const picks::SfxtFighter& fighter) {
-	LaunchFighter launch{Code(roster::FighterAt(fighter.id)->code), fighter.costume, roster::ColourFileOf(fighter.colour), {}};
-	launch.palette.fill(static_cast<std::uint8_t>(roster::PaintOf(fighter.colour)));
-	return launch;
+	return {Code(roster::FighterAt(fighter.id)->code), fighter.costume, looks::ColourFileOf(fighter.colour), fighter.palette};
 }
 
 } // namespace
@@ -33,8 +35,9 @@ LaunchFighter Fighter(const picks::SfxtFighter& fighter) {
 RoomLaunch BattleLaunchFromRoom(const RoomMatch& match) {
 	BattleLaunch launch;
 	for (std::size_t side = 0; side < 2; ++side) {
-		if (!picks::ValidPick(match.picks[side])) return LaunchRefused{EntryRefusal::UnsupportedMatch, "seat " + std::to_string(side + 1) + "'s team"};
-		const picks::SfxtTeam team = picks::FromPick(match.picks[side]);
+		if (!picks::ValidSeat(match.picks[side], match.payloads[side]))
+			return LaunchRefused{EntryRefusal::UnsupportedMatch, "seat " + std::to_string(side + 1) + "'s team"};
+		const picks::SfxtTeam team = picks::FromSeat(match.picks[side], match.payloads[side]);
 		launch.teams[side] = {Fighter(team.point), Fighter(team.partner)};
 	}
 	const std::optional<roster::StageFloor> stage = roster::VersusStageOf(match.stage);
