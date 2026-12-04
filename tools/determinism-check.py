@@ -81,8 +81,10 @@ PAIRS = {  # kind: (machine of run a, machine of run b, extra switches of run a,
     # compositor, so fullscreen there), and two 16:9 sizes on the desktop (its monitor lists 1920x1080 and 2560x1440).
     "camcross": ("desktop", "laptop", ["INI=DISPLAY/Resolution=1920x1080"],
                  ["INI=DISPLAY/FullScreen=ON,DISPLAY/Resolution=1920x1080"]),
-    "camaspect": ("laptop", "laptop", ["INI=DISPLAY/FullScreen=ON,DISPLAY/Resolution=1024x768,DISPLAY/Aspect=4:3"],
-                  ["INI=DISPLAY/FullScreen=ON,DISPLAY/Resolution=1920x1080,DISPLAY/Aspect=16:9"]),
+    # 4:3 against 16:9: fullscreen 4:3 on the laptop (two fullscreen copies there at once lost one), a 16:9 window on the
+    # desktop.
+    "camaspect": ("laptop", "desktop", ["INI=DISPLAY/FullScreen=ON,DISPLAY/Resolution=1024x768,DISPLAY/Aspect=4:3"],
+                  ["INI=DISPLAY/Resolution=1920x1080,DISPLAY/Aspect=16:9"]),
     "camres": ("desktop", "desktop", ["INI=DISPLAY/Resolution=1920x1080"], ["INI=DISPLAY/Resolution=2560x1440"]),
     "mixed": ("desktop", "laptop", [f"INI=DISPLAY/Resolution=1920x1080,DISPLAY/VSync=ON,{HIGH}"],
               [f"INI=DISPLAY/FullScreen=ON,DISPLAY/Resolution=1280x720,DISPLAY/Aspect=16:9,{LOW}"]),
@@ -135,6 +137,10 @@ def run(machine, name, seconds, switches, out):
     result = re.search(r"^game: result final at frame (\d+) .*winner side (\d), rounds (\d+)-(\d+)", log_text, re.M)
     if result:
         shown += f", result at {result.group(1)}: side {result.group(2)}, rounds {result.group(3)}-{result.group(4)}"
+    coverage = re.search(r"^coverage: battle 1: (.*)$", log_text, re.M)
+    if coverage:  # lab/Coverage: the scene requests that say how the rounds went
+        flows = dict(re.findall(r"flow (\w+) (\d+)", coverage.group(1)))
+        shown += ", " + " ".join(f"{k} {flows.get(k, '0')}" for k in ("FloorChangeDemo", "RoundDoubleKODemo", "MatchDrawDemo"))
     return done, folder, log_text, shown
 
 
