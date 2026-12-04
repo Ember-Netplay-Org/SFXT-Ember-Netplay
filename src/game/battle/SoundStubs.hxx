@@ -304,10 +304,10 @@ public:
 				real_.Stop(real->args.actor, real->handle);
 				real_sounds_.erase(real);
 				++counts_.stopped;
-			} else if (auto held = std::find_if(parked_.begin(), parked_.end(), [&](const Parked& p) { return Follows(p.sound, stopped); });
-			           held != parked_.end()) {
+			} else if (auto held = FindPlayingOut(PlayingOut::Why::Parked, [&](const Sound& r) { return Follows(r, stopped); });
+			           held != playingOut_.end()) {
 				real_.Stop(held->sound.args.actor, held->sound.handle);
-				parked_.erase(held);
+				playingOut_.erase(held);
 				++counts_.stopped;
 			}
 		}
@@ -319,30 +319,25 @@ public:
 		for (const Sound& pushed : pushed_) {
 			auto real = std::find_if(real_sounds_.begin(), real_sounds_.end(), [&](const Sound& r) { return Follows(r, pushed); });
 			if (real == real_sounds_.end()) continue;
-			released_.push_back(*real);
-			released_.back().callback = {};
-			released_.back().end = pushed.end && pushed.end <= state_.tick ? pushed.end : 0;
+			Sound released = *real;
+			released.callback = {};
+			released.end = pushed.end && pushed.end <= state_.tick ? pushed.end : 0;
+			playingOut_.push_back({released, PlayingOut::Why::Released, 0});
 			real_sounds_.erase(real);
 		}
 		pushed_.clear();
 		// A round start cut its categories: the sounds playing out in them stop too.
 		for (const Cut& cut : cut_) {
 			const auto inCut = [&](const Sound& r) { return r.args.actor == cut.actor && r.args.category >= cut.first && r.args.category < cut.last; };
-			for (auto r = released_.begin(); r != released_.end();)
-				if (inCut(*r)) {
-					real_.Stop(r->args.actor, r->handle);
-					++counts_.stopped;
-					r = released_.erase(r);
-				} else ++r;
-			for (auto p = parked_.begin(); p != parked_.end();)
+			for (auto p = playingOut_.begin(); p != playingOut_.end();)
 				if (inCut(p->sound)) {
 					real_.Stop(p->sound.args.actor, p->sound.handle);
 					++counts_.stopped;
-					p = parked_.erase(p);
+					p = playingOut_.erase(p);
 				} else ++p;
 		}
 		cut_.clear();
-		if (released_.size() > kReleasedKept) released_.erase(released_.begin(), released_.end() - kReleasedKept);
+		KeepNewestReleased();
 		// Each stub keeps its own real sound: first the one started for its handle, then (a replay that played other
 		// sounds before it moved its serial) any left over of the same arguments. Real sounds left over are stopped, then
 		// stubs left over start.
@@ -375,22 +370,15 @@ public:
 				keep(i, stub);
 				continue;
 			}
-			// A rollback brought back a stub that had been pushed out: its released sound is still that sound.
-			auto back = std::find_if(released_.begin(), released_.end(), [&](const Sound& r) { return Follows(r, stub); });
-			if (back != released_.end()) {
-				real_sounds_.push_back(*back);
-				released_.erase(back);
-				kept_.push_back(true);
-				keep(real_sounds_.size() - 1, stub);
-				++counts_.retaken;
-				continue;
-			}
-			// A rollback took the stub away and a later one brought it back (the other side's input changed twice):
-			// the parked real sound is still that sound, so it goes on instead of starting again late.
-			auto held = std::find_if(parked_.begin(), parked_.end(), [&](const Parked& p) { return Follows(p.sound, stub) && p.sound.frame == stub.frame; });
-			if (held != parked_.end()) {
-				real_sounds_.push_back(held->sound);
-				parked_.erase(held);
+			// A rollback brought back a stub that had been pushed out: its released sound is still that sound. Or a
+			// rollback took the stub away and a later one brought it back (the other side's input changed twice): the
+			// parked real sound is still that sound, so it goes on instead of starting again late.
+			auto back = FindPlayingOut(PlayingOut::Why::Released, [&](const Sound& r) { return Follows(r, stub); });
+			if (back == playingOut_.end())
+				back = FindPlayingOut(PlayingOut::Why::Parked, [&](const Sound& r) { return Follows(r, stub) && r.frame == stub.frame; });
+			if (back != playingOut_.end()) {
+				real_sounds_.push_back(back->sound);
+				playingOut_.erase(back);
 				kept_.push_back(true);
 				keep(real_sounds_.size() - 1, stub);
 				++counts_.retaken;
@@ -400,16 +388,16 @@ public:
 		}
 		// A real sound no stub claims any more is parked: it plays on, unfollowed, for kParkedSyncs more Syncs, and is
 		// stopped then unless a rollback brings its stub back first (above). A sound the sim stops is stopped at once.
-		for (auto p = parked_.begin(); p != parked_.end();)
-			if (--p->syncsLeft == 0) {
+		for (auto p = playingOut_.begin(); p != playingOut_.end();)
+			if (p->why == PlayingOut::Why::Parked && --p->syncsLeft == 0) {
 				real_.Stop(p->sound.args.actor, p->sound.handle);
 				++counts_.stopped;
-				p = parked_.erase(p);
+				p = playingOut_.erase(p);
 			} else ++p;
 		size_t n = 0;
 		for (size_t i = 0; i < real_sounds_.size(); ++i) {
 			if (kept_[i]) real_sounds_[n++] = real_sounds_[i];
-			else parked_.push_back({real_sounds_[i], kParkedSyncs}), ++counts_.parked;
+			else playingOut_.push_back({real_sounds_[i], PlayingOut::Why::Parked, kParkedSyncs}), ++counts_.parked;
 		}
 		real_sounds_.resize(n);
 		// The kept go on with their callbacks, once per frame (the new ones below, right at their start); each follows a
@@ -444,14 +432,14 @@ public:
 	// then read as ended sounds, and the local sim starts again what it polls. Not for inside a frame.
 	void EndNetplay() {
 		for (const Sound& real : real_sounds_) real_.Stop(real.args.actor, real.handle);
-		for (const Parked& p : parked_) real_.Stop(p.sound.args.actor, p.sound.handle);
-		parked_.clear();
+		for (const PlayingOut& p : playingOut_)
+			if (p.why == PlayingOut::Why::Parked) real_.Stop(p.sound.args.actor, p.sound.handle); // the released play out
+		playingOut_.clear();
 		state_ = {};
 		real_sounds_.clear();
 		stopped_.clear();
 		pushed_.clear();
 		cut_.clear();
-		released_.clear(); // they play out
 	}
 
 	// The saved and restored part (GGPO save/load).
@@ -465,8 +453,7 @@ public:
 		stopped_.clear();
 		pushed_.clear();
 		cut_.clear();
-		released_.clear();
-		parked_.clear();
+		playingOut_.clear();
 		recentStarts_ = {};
 	}
 
@@ -474,10 +461,9 @@ public:
 	void ActorGone(void* actor) {
 		Forget(state_.playing, actor);
 		Forget(real_sounds_, actor);
-		std::erase_if(parked_, [actor](const Parked& p) { return p.sound.args.actor == actor; });
+		std::erase_if(playingOut_, [actor](const PlayingOut& p) { return p.sound.args.actor == actor; });
 		Forget(stopped_, actor);
 		Forget(pushed_, actor);
-		Forget(released_, actor);
 		cut_.erase(std::remove_if(cut_.begin(), cut_.end(), [actor](const Cut& c) { return c.actor == actor; }), cut_.end());
 	}
 	static void Forget(std::vector<Sound>& sounds, void* actor) {
@@ -485,9 +471,32 @@ public:
 	}
 
 	const std::vector<Sound>& RealSounds() const { return real_sounds_; }
-	const std::vector<Sound>& Released() const { return released_; }
+
+	// A real sound no stub follows any more that still plays: one whose stub was pushed out of its full category plays
+	// out to its end (the newest kReleasedKept are kept; a rollback that brings the stub back takes it back), one no stub
+	// claimed at a Sync is parked for kParkedSyncs more Syncs (a later rollback may bring its stub back) and then stopped.
+	struct PlayingOut {
+		enum class Why : std::uint8_t { Released, Parked };
+		Sound sound;
+		Why why;
+		int syncsLeft; // Parked only
+	};
+	const std::vector<PlayingOut>& PlayingOutSounds() const { return playingOut_; }
 
 private:
+	template <class Match> std::vector<PlayingOut>::iterator FindPlayingOut(PlayingOut::Why why, Match match) {
+		return std::find_if(playingOut_.begin(), playingOut_.end(), [&](const PlayingOut& p) { return p.why == why && match(p.sound); });
+	}
+	// The released beyond the newest kReleasedKept are let go (they play out, unlisted).
+	void KeepNewestReleased() {
+		size_t released = static_cast<size_t>(std::count_if(playingOut_.begin(), playingOut_.end(),
+		                                                     [](const PlayingOut& p) { return p.why == PlayingOut::Why::Released; }));
+		for (auto p = playingOut_.begin(); released > kReleasedKept && p != playingOut_.end();)
+			if (p->why == PlayingOut::Why::Released) {
+				p = playingOut_.erase(p);
+				--released;
+			} else ++p;
+	}
 	std::vector<Sound>::const_iterator FindStub(void* actor, uint32_t handle) const {
 		return std::find_if(state_.playing.begin(), state_.playing.end(), [&](const Sound& s) { return s.args.actor == actor && s.handle == handle; });
 	}
@@ -507,16 +516,18 @@ private:
 	// above the new one's is no blocker; a negative one is taken for one). One pushed out by the count (no end reached)
 	// is left to the Actor's choice.
 	uint32_t PlayOverEnded(const SoundArgs& args) {
-		for (auto r = released_.begin(); r != released_.end();) {
+		for (auto p = playingOut_.begin(); p != playingOut_.end();) {
+			const Sound* r = &p->sound;
 			const bool inTheWay = r->args.cue < 0 || r->args.cue > args.cue;
-			if (inTheWay && r->end && r->end + kTailTicks > state_.tick && r->args.actor == args.actor && r->args.category == args.category) {
+			if (p->why == PlayingOut::Why::Released && inTheWay && r->end && r->end + kTailTicks > state_.tick && r->args.actor == args.actor &&
+			    r->args.category == args.category) {
 				real_.Stop(r->args.actor, r->handle);
-				r = released_.erase(r);
+				p = playingOut_.erase(p);
 				if (const uint32_t handle = real_.Play(args)) {
 					++counts_.madeRoom;
 					return handle;
 				}
-			} else ++r;
+			} else ++p;
 		}
 		return 0;
 	}
@@ -537,13 +548,8 @@ private:
 	std::vector<Sound> stopped_;      // stopped by the sim since the last Sync
 	std::vector<Sound> pushed_;       // pushed out of a full category, or ended, since the last Sync
 	std::vector<Sound> ended_;        // BeginFrame's scratch
-	std::vector<Sound> released_;     // real sounds of pushed-out stubs, playing out (the newest kReleasedKept)
 	std::vector<Cut> cut_;            // categories a round start cut since the last Sync
-	struct Parked {
-		Sound sound;
-		int syncsLeft;
-	};
-	std::vector<Parked> parked_;      // real sounds no stub claimed at the last Syncs, still playing (see Sync)
+	std::vector<PlayingOut> playingOut_; // released and parked real sounds, oldest first (PlayingOut)
 	std::array<Sound, 64> recentStarts_{}; // the stubs of the last real starts (restart check)
 	size_t nextRecent_ = 0;
 	struct Swap {

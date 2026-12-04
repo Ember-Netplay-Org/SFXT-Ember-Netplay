@@ -233,6 +233,44 @@ void ARollbackThatTakesASoundBackStopsIt() {
 	CHECK_EQ(actor.plays.size(), size_t{1});
 }
 
+// The real sounds no stub follows any more are one list with a typed state: one pushed out of a full category plays
+// out (released), one a rollback took back is parked and stopped after kParkedSyncs Syncs; the end of the netplay stops
+// the parked and lets the released play out.
+void ThePlayingOutListHoldsTheReleasedAndTheParked() {
+	FakeActor actor;
+	SoundStubs sounds(actor);
+	const SoundStubState before = sounds.State();
+	{
+		const SoundStubs::Frame frame(sounds);
+		sounds.Play(kHit, 1, 3, false);
+	}
+	sounds.Sync();
+	{
+		const SoundStubs::Frame frame(sounds);
+		sounds.Play(kHit, 1, 4, false); // the category's one player: the first stub is pushed out
+	}
+	sounds.Sync();
+	CHECK_EQ(actor.plays.size(), size_t{2});
+	const uint32_t first = 5u | 1u << 16, second = 5u | 2u << 16; // the Actor's handles: category | serial << 16
+	{
+		const SoundStubs::Frame frame(sounds);
+		sounds.Restore(before); // a rollback takes both stubs back
+	}
+	sounds.Sync();
+	using Why = SoundStubs::PlayingOut::Why;
+	const auto& out = sounds.PlayingOutSounds();
+	CHECK_EQ(out.size(), size_t{2});
+	CHECK(out[0].why == Why::Released && out[0].sound.handle == first);
+	CHECK(out[1].why == Why::Parked && out[1].sound.handle == second);
+	for (int i = 0; i < SoundStubs::kParkedSyncs; ++i) sounds.Sync();
+	CHECK((actor.stops == std::vector<uint32_t>{second}));
+	CHECK_EQ(sounds.PlayingOutSounds().size(), size_t{1});
+	CHECK(sounds.PlayingOutSounds()[0].why == Why::Released);
+	sounds.EndNetplay();
+	CHECK_EQ(actor.stops.size(), size_t{1}); // the released plays out
+	CHECK(sounds.PlayingOutSounds().empty());
+}
+
 // Two rollbacks in a row (t2-k5-d0 B, frame 5430): the first takes the hit away (its prediction of the other side had
 // no hit), the second brings it back. The real sound goes on; it is not started a second time, late.
 void ASoundTakenBackAndBroughtBackPlaysOnce() {
@@ -966,5 +1004,6 @@ int main() {
 	AnUnknownOrLoopingLengthNeverEnds();
 	TheChainFiresInsideTheFrameWhereItsStubEnds();
 	ARollbackAcrossAChainEndRunsTheChainAgain();
+	ThePlayingOutListHoldsTheReleasedAndTheParked();
 	return 0;
 }
