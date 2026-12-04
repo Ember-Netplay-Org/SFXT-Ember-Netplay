@@ -385,7 +385,79 @@ MGM" and stopped on a FileError.)
 - **Rig note:** concurrent runs must use one installed build (the launcher copies the sidecar to
   `SfxtSidecar.run.dll`, which a running copy keeps locked: a run started later silently uses the old build).
 
-**Where it stands and the exact next step (fourth engineer, 2026-12-04 ~02:40 UTC).** N = 1 reaches the match end on
+### 2026-12-04 (fifth engineer), 8d35e24e..: the effect leak, the camera, the group records, the stage's effects
+
+Desktop runs unless said, Community exe, seed 5eed0000, Ryu/Guile v Ken/Dhalsim, bot supers 3, logs
+`D:\sfxt-test\lab
+uns\<name>.log`. Instances 1 and 2 of the desktop rig were unusable after an interrupted start (no log,
+or a crash in a half-hooked lab): runs used INSTANCE=3 and 4, whose data folders hold a copied save. At most two of ours at
+once next to the determinism lane's two copies: with five copies starting together the game data fingerprint took 27-56 s
+and the menu walk missed the Versus ("hung").
+
+- **The effect leak (8d35e24e).** A Vfx object's link to its Eva effect is three words of its ParticleVisualComponent
+  (+0x104 resource, +0x108 EmEffectEcb, +0x10C control block: S 0x86FC50 sets them, the kill S 0x86FA10 destroys the Ecb
+  and clears them); the visual's memento (VisualComponent vf24/vf25) records only the elapsed frames. A restore put the
+  pools back and the arena back, not the link: the replay's owed kill destroyed nothing (the effect leaked, an orphan), and
+  an object killed after the frame came back with no effect (dead at once: vf9 answers 0 without a link). Fix:
+  `VfxEffectLinks` saves every container object's link and puts it back after a restore that brought the pools back, with
+  no control block (only the spawn and the kill read +0x10C, both take a null one). MSR/0, N = 1 (c1-msr, to its stop at
+  3809): pool peak **40 of 256, mean 8.3, 0 saves at 250+** (before, b1-hold: 256, 218, 19,699; depth 0, b0-hold: 49,
+  10.7), orphans peak 8 (before 256; the 8 are the stage's own effects, which the audit cannot attribute), 281 links put
+  back, 363 owed kills. Integrator, two-copy delay 0 (fe40318): extra effects after a replay 0, orphans 0/0/0 over three
+  battles.
+- **The camera (49598767).** Camera::Detail::Actor (S vftable 0xE3755C, C 0xE3252C) has no memento and its own update
+  (slot 1, S 0x8A2D70 / C 0x89DB90) runs in every simulated update, easing three EmCamera objects from their own last
+  output; View::Director copies their view and projection into its memento each update (S 0x82B850), and HashMasks masked
+  View::Director whole. A load left the camera where the first play took it and every replay stepped it again. Measured
+  (a1-msr, ReplayAudit's new camera compare): the memento differed after **2091 of 2093** replays from the first fight
+  frame, up to 0.395 (+0x10..+0x50 view, +0x50.. projection). Fix: gap region E12 (BattleExtras: the actor's +0x74..+0x128
+  and each EmCamera's +0x4..+0xE0, plain data; the current-camera shared_ptr stays live); View::Director and E12 hashed in
+  Local, masked in Peers (the display aspect feeds the projection: Display_IsWide, S 0x11D06F8). After: c1-msr N = 1
+  2093 checks and c2-msr N = 2 193 checks, the camera differs after **0** replays, no camera mismatch with the camera
+  hashed. Integrator, two copies at delay 0 (fe40318): pictures of the same frame p50 0.11 / p99 1.49 / max 2.29 grey
+  levels (before 3.6-8.7 / 47-50 / 51-58); the camera changed in a correction 0 times. The N = 1 full-match evidence
+  (8146 frames, 0 mismatches while the camera was off every replay) says no fighter limit reads the camera once R25's
+  projectile clamp is patched: evidence, not a proof for every corner.
+- **Group records (510b59df).** c3-msr stopped at 3809, four objects alive in the first play and dead in the replay
+  (Container #1, slices 0x18 apart); the new reason count said `groups: too many 64`: VfxBookkeeping kept 16 group records
+  and left more as they were, so the replay's listing (S 0x87BD20) found a ring full and marked its oldest dead (slot 14).
+  Now one record per object (128). c4-msr: past 3809 to 3977, `groups` all 0.
+- **The stage's own effects (77062e65).** EffectTrace (SFXT_LAB_TRACE) showed the "effect made one update
+  early at 938" and the 3977 stop are the stage: Lua Effect.Create (C+B51A7E) and the DecorFx deleter (C+B510FC) run in
+  live updates only (the stage script is live-only since e74113bb), the guard forgot the pools' saved frames, and a load
+  behind it left every Vfx effect a frame ahead for the replay to tick again (effects ended early: c5-msr 3977 Container #3
+  slot 1, c4-items 2286 Container #1 slot 1; the integrator's "fewer effects after a replay" on UWZ). Now DecorFx actors run
+  on live frames only, EffectState tags the entries the live-only stage code allocates (LiveOnlyEntries) and a restore
+  keeps them as they are while restoring the rest (free stacks and live list rebuilt; a slot conflict leaves the pools live
+  and is counted). The Eva manager's seed is now set from the battle seed at BeginBattle (two copies drew different
+  particles on 268 of 1,527 confirmed frames), and a stage effect draws no Vfx seed. Unit tests: four EffectState cases.
+  In game, PARTIAL: laptop Proton s1-msr N = 1, all 160 restores kept the stage's entries, 0 conflicts, no Vfx stop, then a
+  stop at 1048 on `Chara::Detail::Actor vectors #2` (element words +0x1E4, +0x374, +0x3C4: 0 first, a heap-looking word
+  90b29214 replayed): a vector the hash reads by value whose elements hold a pointer on Proton (not met on the desktop).
+- **Merge (60056e29).** ember/integration 05204bfd: the lab runs on BattleStack; built against sfxt/lib 2a7852bd3 (the lab
+  tree's own library worktree `/mnt/games/sfxt-build-game/lib`); 42/42 unit tests. The product sidecar needs fmt, spdlog
+  and zlib1 beside it (0xC0000135 without them) and its shell takes no test presses: both run scripts now install the DLLs
+  and enter the Versus with DevLaunch's `command.txt` "versus" when the log says `shell: shown`.
+- **Lab additions (9f82dfbb):** ReplayAudit's camera compare and a save ring of two windows (with four it compared nothing at
+  depth 8: review finding); EffectTrace; a periodic `effects:` line (live, peak, orphans, held, spawns/creations asked and
+  refused, kills, destroyed); after a battle's System is gone, how many effects stay live for the next battle.
+
+**Where it stands and the exact next step (fifth engineer, 2026-12-04 ~04:30 UTC).** The effect leak (links), the camera
+(E12, hashed in Local), the group records and the stage's effects are fixed and committed; the first three are proven in the
+synctest and the first two in two-copy netplay by the integrator. Next, in order: (1) the full-match proof of 77062e65 on
+the desktop when it has 8 GB free (MSR/0, UWZ/0 with MATCHES=2, the items set; INSTANCE=3/4; expect `the stage in the way 0`
+or few, no Vfx alive-byte stop, ReplayAudit `their counts after 0`, the after-battle live count flat across matches); if
+conflicts are common, steer the stage's allocations to slots free in every saved frame (reorder the free region before a
+LiveOnlyEntries scope). (2) Proton s1-msr's stop at 1048: find which fighter vector (the state dump in the laptop rig's
+data folder, `state-1048-*`), mask its pointer words per element in Local or exclude it with a reason. (3) The R2 ladder:
+N = 2, 4, 8, random, mispredict, on MSR then UWZ, items, Tekken, guests, desktop and Proton. (4) The desktop missing-spark
+question and the picture pairs for Kate (SFXT_GRAB on the product line), both untouched in this session. (5) Owed: the
+review findings of 2026-12-04 (the reclaim pass ignores a list that does not walk and drops past 128 candidates; the vector
+rule written twice in GameplayHash and VectorAudit; the inline namespace `core` in the six headers, droppable now that the
+sidecar originals are gone; GiveBack's single bool; restore totals summed field by field; one FrameRing for the four
+16-frame stores), coverage items 2-4, the first-save cost.
+
+**(Superseded) the fourth engineer's next step, 2026-12-04 ~02:40 UTC.** N = 1 reaches the match end on
 MSR/0 with 0 mismatches. Next, in order: (1) find why the Eva pools differ after a replay (ReplayAudit's first difference is
 MSR frame 938, deterministic: the replay of 937 makes one more effect than its first play, seed c2447b9b vs fc3e754b).
 Candidates in our replay mechanics: the owed kills (the first play kills inside Container::vf14 in list order, the replay
