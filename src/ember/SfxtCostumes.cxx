@@ -33,6 +33,9 @@ namespace {
 
 namespace facade = sf4e::NetplayFacade;
 
+// Pictures framed again per frame once the backdrop is known (each a PNG read, a box, a fit and a PNG written).
+constexpr int kFramedPerFrame = 2;
+
 struct State {
 	EditorJourney journey;
 	std::optional<sfxt::game::FighterPalettes> before; // the visited fighter's record as the visit started
@@ -51,6 +54,15 @@ LookKey KeyOf(int fighter, int costume)
 	return {roster::FighterAt(fighter)->code, costume};
 }
 
+// Every fighter's every costume, in roster order.
+std::vector<LookKey> AllLooks()
+{
+	std::vector<LookKey> all;
+	for (int fighter = 0; fighter < roster::FighterCount(); ++fighter)
+		for (int costume = 0; costume < roster::FighterAt(fighter)->costumes; ++costume) all.push_back(KeyOf(fighter, costume));
+	return all;
+}
+
 // Every look not yet taken: the team's fighters and the remembered ones first, then the roster in order.
 std::vector<LookKey> Todo()
 {
@@ -65,7 +77,7 @@ std::vector<LookKey> Todo()
 	for (const int fighter : order) {
 		if (!roster::FighterAt(fighter) || !seen.insert(fighter).second) continue;
 		for (int costume = 0; costume < roster::FighterAt(fighter)->costumes; ++costume)
-			if (!HasPicture(KeyOf(fighter, costume))) todo.push_back(KeyOf(fighter, costume));
+			if (!HasLook(KeyOf(fighter, costume))) todo.push_back(KeyOf(fighter, costume));
 	}
 	return todo;
 }
@@ -142,8 +154,8 @@ void TakePicture(IDirect3DDevice9* device, const LookKey& look)
 {
 	std::string why;
 	const ULONGLONG started = GetTickCount64();
-	const std::optional<sfxt::preview::Bgra> picture = sfxt::preview::TakeLookPicture(device, &why);
-	const bool written = picture && WritePicture(look, *picture, &why);
+	const std::optional<sfxt::preview::Bgra> grab = sfxt::preview::TakeLookSource(device, &why);
+	const bool written = grab && WriteLook(look, *grab, &why);
 	sfxt::Log("costumes: %s costume %d %s (%llu ms)%s%s", look.fighter.c_str(), look.costume + 1, written ? "taken" : "NOT taken",
 		GetTickCount64() - started, written ? "" : ": ", written ? "" : why.c_str());
 	s_state.pass->Captured(written);
@@ -191,15 +203,17 @@ void RunPass(IDirect3DDevice9* device, const Seen& seen)
 		if (!stamp || !EmberRuntimeRunning()) return;
 		OpenLooks(*stamp);
 		s.pass.emplace(Todo());
-		s.passTotal = PictureCount() + s.pass->Left();
+		s.passTotal = LookCount() + s.pass->Left();
 		s.passStarted = GetTickCount64();
 		sfxt::Log("costumes: %zu of %zu costume pictures to take", s.pass->Left(), s.passTotal);
 	}
 	if (s.pass->Finished()) {
 		if (!s.passLogged)
-			sfxt::Log("costumes: the pass is done: %zu pictures, %zu given up, %.0f s since it started", PictureCount(),
+			sfxt::Log("costumes: the pass is done: %zu looks, %zu given up, %.0f s since it started", LookCount(),
 				s.pass->GivenUp().size(), (GetTickCount64() - s.passStarted) / 1000.0);
 		s.passLogged = true;
+		static const std::vector<LookKey> all = AllLooks();
+		FrameLooks(all, kFramedPerFrame); // the backdrop once every look is taken, then the framing rule
 		return;
 	}
 	// A battle armed for the next Versus (a room's, or the developer's) is a match on its way too.
