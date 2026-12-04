@@ -22,7 +22,7 @@
 // three words (+0x108 the trace's control block; spawn slot 5 S 0x86ECF0 sets them through the same no-op-deleter
 // shared_ptr, kill slot 17 S 0x86E740 destroys the trace and clears them), and needs its link back for the same reasons.
 //
-// Every visual (whatever its class: the object's +0x60 is a weak_ptr to it, S 0x49CAA0; Vfx::Impl::SettingComponent's
+// Every object's SettingComponent (its +0x60, a weak_ptr found by type at the object's vf3, S 0x87E330; Vfx::Impl::SettingComponent's
 // layout, made by S 0x874DB0) also keeps three words of its own that no memento holds (its other state is in the
 // container's arena, which the memento copies), put back with every restore:
 //   +0xB8 the cancel request: Container::vf22 (S 0x87C1B0) sets it on the objects a fighter's cancelled move owns, and the
@@ -49,6 +49,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <unordered_map>
 #include <vector>
 
 #include "game/battle/BattleObjects.hxx"
@@ -87,7 +88,7 @@ struct VfxEffectLinksRestore {
 class VfxEffectLinks {
 public:
 	static constexpr std::size_t kMaxObjects = 32 * 128;      // 32 containers of at most 128 objects
-	static constexpr std::size_t kMaxLinks = kMaxObjects;     // one visual each (the object's +0x60), particle or trace
+	static constexpr std::size_t kMaxLinks = kMaxObjects;     // one particle or trace visual per object at most
 
 	// The two kinds of visual, each with its own engine.
 	enum class Kind : std::uint8_t { Particle, Trace };
@@ -96,8 +97,9 @@ public:
 
 	VfxEffectLinks();
 	// The links of every object of every Vfx container of `s` (each container's owner array: listed or not), for `frame`.
-	// An object's one visual is the one its +0x60 names (a particle or trace visual has the link; a model's has none): no
-	// component search (it was most of a save's effects step: 0.20-0.25 of 0.26-0.31 ms under Proton).
+	// An object's particle or trace visual (the link's owner) is searched once, the first time the object is met in a
+	// battle, and kept (the search was most of a save's effects step: 0.20-0.25 of 0.26-0.31 ms under Proton). It is
+	// not the component +0x60 names: that is the object's SettingComponent (the unsaved words' owner).
 	void Save(std::uint32_t frame, const BattleSystem& s);
 	// The links saved for `frame` back, of the kinds whose engine restored that frame.
 	VfxEffectLinksRestore Restore(std::uint32_t frame, Engines restored);
@@ -124,7 +126,15 @@ private:
 		std::vector<VisualWords> visuals;
 	};
 
+	// The object's link owner, from its components (none: component 0).
+	struct LinkOwner {
+		std::uint32_t component = 0;
+		Kind kind = Kind::Particle;
+	};
+	const LinkOwner& LinkOwnerOf(std::uint32_t actor);
+
 	std::vector<Frame> ring_;
+	std::unordered_map<std::uint32_t, LinkOwner> owners_; // per pooled object of the battle (Clear forgets them)
 	std::array<std::uintptr_t, kKinds> vtables_{}; // per kind, the visual's vftable
 };
 

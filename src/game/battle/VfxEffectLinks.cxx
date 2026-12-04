@@ -2,8 +2,9 @@
 
 #include <intrin.h>
 
-#include <algorithm>
 #include <cstring>
+
+#include "game/battle/ActorComponents.hxx"
 
 #include "game/battle/VfxContainer.hxx"
 
@@ -45,6 +46,20 @@ VfxEffectLinks::VfxEffectLinks() : ring_(kRollbackWindowFrames) {
 
 void VfxEffectLinks::Clear() {
 	for (Frame& f : ring_) f.saved = false;
+	owners_.clear();
+}
+
+// The object's particle or trace visual (the factory, S 0xB13990, gives a pooled object its components once: the
+// ParticleVisualComponent S 0x8701C0 or the TraceVisualComponent S 0x86F1A0, beside the SettingComponent S 0x874DB0 that
+// its +0x60 names), searched for the first time the object is met and kept for the battle.
+const VfxEffectLinks::LinkOwner& VfxEffectLinks::LinkOwnerOf(std::uint32_t actor) {
+	const auto [at, fresh] = owners_.try_emplace(actor);
+	if (!fresh) return at->second;
+	for (std::size_t kind = 0; kind < kKinds && !at->second.component; ++kind)
+		if (vtables_[kind])
+			if (const std::uintptr_t visual = actor_components::FirstOfClass(actor, vtables_[kind]))
+				at->second = {static_cast<std::uint32_t>(visual), static_cast<Kind>(kind)};
+	return at->second;
 }
 
 VfxEffectLink VfxEffectLinks::Read(std::uintptr_t visual) {
@@ -66,19 +81,19 @@ void VfxEffectLinks::Save(std::uint32_t frame, const BattleSystem& s) {
 		for (std::size_t i = 0; i < view.Capacity(); ++i) {
 			const std::uint32_t actor = view.Owner(i).object;
 			if (!actor) continue;
-			const auto visual = Get<std::uint32_t>(actor, vfx_visual::kVisual);
-			if (!visual) continue;
-			if (f.visualCount == kMaxObjects) {
-				f.overflowed = true;
-				continue;
+			if (const auto visual = Get<std::uint32_t>(actor, vfx_visual::kVisual)) {
+				if (f.visualCount == kMaxObjects) {
+					f.overflowed = true;
+				} else {
+					VisualWords& saved = f.visuals[f.visualCount++];
+					saved.visual = visual;
+					for (std::size_t w = 0; w < saved.words.size(); ++w) saved.words[w] = Get<std::uint32_t>(visual, vfx_visual::kUnsavedWords[w]);
+				}
 			}
-			VisualWords& saved = f.visuals[f.visualCount++];
-			saved.visual = visual;
-			for (std::size_t w = 0; w < saved.words.size(); ++w) saved.words[w] = Get<std::uint32_t>(visual, vfx_visual::kUnsavedWords[w]);
-			// The object's one visual is its particle or trace visual, or neither (a model's): the link is the visual's own.
-			const auto kind = std::find(vtables_.begin(), vtables_.end(), Get<std::uintptr_t>(visual, 0));
-			if (kind == vtables_.end() || !*kind) continue;
-			f.entries[f.count++] = {visual, static_cast<Kind>(kind - vtables_.begin()), Read(visual)};
+			const LinkOwner& owner = LinkOwnerOf(actor);
+			if (!owner.component) continue;
+			if (f.count == kMaxLinks) f.overflowed = true;
+			else f.entries[f.count++] = {owner.component, owner.kind, Read(owner.component)};
 		}
 	});
 }
