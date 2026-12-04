@@ -164,7 +164,7 @@ ExtrasBind BattleExtras::FindOwners(const BattleSystem& s) {
 		for (const std::size_t at : kEmCameras) {
 			std::uint8_t* em;
 			std::memcpy(&em, Bytes(camera) + at, sizeof em);
-			if (em) AddFixed(ExtraPart::Camera, RegionKind::Camera, camera, em + kEmCamera.begin, kEmCamera.end - kEmCamera.begin);
+			if (em) AddFixed(ExtraPart::Camera, RegionKind::CameraLens, camera, em + kEmCamera.begin, kEmCamera.end - kEmCamera.begin);
 		}
 	}
 	if (fighters == 0) return ExtrasBind::NoFighters;
@@ -238,7 +238,8 @@ ExtrasRestore BattleExtras::Restore(int slotIndex, const BattleSystem& s) {
 		const std::uint8_t* saved = slot.bytes.data() + r.offset;
 		switch (r.kind) {
 		case RegionKind::Plain:
-		case RegionKind::Camera: std::memcpy(r.at, saved, r.size); break;
+		case RegionKind::Camera:
+		case RegionKind::CameraLens: std::memcpy(r.at, saved, r.size); break;
 		case RegionKind::FighterTail:
 			net::RestoreFighterTail(r.at, saved, r.size, [&](const net::LiveWords&) { ++result.liveWordsKept; });
 			break;

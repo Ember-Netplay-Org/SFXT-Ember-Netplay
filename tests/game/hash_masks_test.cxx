@@ -130,8 +130,48 @@ void HashedPartsMergesClipsAndSkipsTheVtable() {
 
 } // namespace
 
+// The masked bytes of [0, size) as {begin, end} runs.
+std::vector<ByteRange> Runs(const std::vector<bool>& masked) {
+	std::vector<ByteRange> runs;
+	for (std::uint32_t o = 0; o < masked.size(); ++o) {
+		if (!masked[o]) continue;
+		if (!runs.empty() && runs.back().end == o) ++runs.back().end;
+		else runs.push_back({o, o + 1});
+	}
+	return runs;
+}
+
+std::span<const MaskGroup> RegionRow(RegionKind kind) {
+	for (const RegionMask& row : RegionMasks()) {
+		if (row.kind == kind) return row.groups;
+	}
+	CHECK(!"a region kind with no mask row");
+	return {};
+}
+
+bool Same(const std::vector<ByteRange>& a, std::initializer_list<ByteRange> b) {
+	return std::equal(a.begin(), a.end(), b.begin(), b.end(),
+	                  [](ByteRange x, ByteRange y) { return x.begin == y.begin && x.end == y.end; });
+}
+
+// The camera between peers (EMBER_DETERMINISM.md section 7): only the display's words are masked (the actor's own state
+// has no mask row); in one process nothing is.
+void TheCameraMasksOnlyTheDisplaysWords() {
+	const auto& rows = ClassMasks(*BattleAddressesFor(ExeBuild::Steam));
+	const auto view = std::find_if(rows.begin(), rows.end(), [](const ClassMask& r) { return std::strcmp(r.name, "View::Director") == 0; });
+	CHECK(view != rows.end());
+	const std::uint32_t from = kMementoVtable.end; // a memento's vftable word is never hashed
+	CHECK(Same(Runs(Masked(view->groups, HashScope::Peers, false, from, 0x200)), {{0, 4}, {0x50, 0x54}, {0x64, 0x68}}));
+	CHECK(Same(Runs(Masked(view->groups, HashScope::Local, false, from, 0x200)), {{0, 4}}));
+	CHECK(std::none_of(RegionMasks().begin(), RegionMasks().end(), [](const RegionMask& r) { return r.kind == RegionKind::Camera; }));
+	const auto lens = RegionRow(RegionKind::CameraLens);
+	CHECK(Same(Runs(Masked(lens, HashScope::Peers, false, 0, 0xE0 - 0x10)), {{0x40, 0x44}, {0x54, 0x58}, {0xBC, 0xCC}}));
+	CHECK(Runs(Masked(lens, HashScope::Local, false, 0, 0xE0 - 0x10)).empty());
+}
+
 int main() {
 	TheScopesDifferExactlyByThePeersOnlyGroups();
+	TheCameraMasksOnlyTheDisplaysWords();
 	EveryGroupSaysWhyAndCoversWords();
 	EveryRecordingClassHasExactlyOneRow();
 	HashedPartsMergesClipsAndSkipsTheVtable();

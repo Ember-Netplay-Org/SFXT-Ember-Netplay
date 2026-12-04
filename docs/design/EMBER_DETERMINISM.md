@@ -106,6 +106,110 @@ silently played the default fighters fail this) and the result was reached; othe
 A Peers, stream, clock or ignored-flag difference fails it (exit 1). Neither rig takes a lock: the runs inject no global
 input (the laptop's display claim is for runs that do).
 
+**Result, 2026-12-03 evening, the matrix (check4, build ccc445b9; one match per run, `--repeat 3`):**
+
+| Set | Pair | Matches | Frames compared per pair | Verdict |
+|---|---|---|---|---|
+| items (Cody/Vega v Pac-Man/Cole, ELV/0) | same (two desktop copies at once) | 3 | 7,105 / 7,118 / 7,163 | **EQUAL** every frame |
+| items | cross (desktop, Proton) | 3 | 7,037 / 7,047 / 7,063 | **EQUAL** every frame |
+| items | laptop (two Proton copies, one unfocused) | 1 | 7,133 | **EQUAL** every frame |
+| tekken (Kazuya/Heihachi v Mega Man/Raven, ELV/0) | same | 3 | 10,895 / 10,911 / 10,962 | **EQUAL** every frame |
+| tekken | cross | 3 | 10,852 / 10,889 / 10,921 | **EQUAL** every frame |
+| tekken | laptop | 1 | 10,737 | **EQUAL** every frame |
+| floors (Ryu/Guile v Ken/Dhalsim, MSR/0) | same | 3 | 10,914 / 10,948 / 10,980 | **EQUAL** every frame |
+| floors | cross | 3 | 10,900 / 10,902 / 5,263 | **EQUAL** every frame; the third desktop run crashed at about frame 5,263 in GameplayHash's vector contents (BlackOut::Director +0x10 is a std::deque, not a vector: fixed on `ember/game` 5b0c15a0); rerun on the merged build (199ce3ac): same 10,941 and cross 10,839 frames **EQUAL**, no crash |
+| projectiles (Ryu/Guile v Ken/Dhalsim, ELV/0) | same | 3 | 11,003 / 11,033 / 10,936 | two **EQUAL**; the third differs in **one frame**, 5,795, in E2 fighter tail only (stream, inputs, clock and every memento equal; equal again from 5,796): open, section 6 |
+| projectiles | cross | 3 | 10,899 / 10,912 / 10,921 | **EQUAL** every frame |
+| projectiles | laptop | 1 | 10,776 | **EQUAL** every frame |
+| projectiles, the 5,795 hunt (check5: entries and dumps of 5,785..5,805) | same 3, laptop 3 | 6 | 10,686 .. 10,950 | **EQUAL** every frame: not reproduced |
+
+The laptop pairs that did not run were refused by the first version of the laptop script's load gate (a 1-minute load
+of 15 to 38 from other engineers' jobs); the script now waits up to 30 minutes for room instead. Focus: in each laptop
+pair one copy had the focus and the other never did (`focus.txt`). The perturbation pairs: a menu detour before the
+Versus (`pre-test2` against `c5-x`, Proton, 10,774 frames: **EQUAL**) and a second and third match in a process that
+played one (the items row of section 2: two whole matches **EQUAL**, the third shifted by the clock-timed presses).
+Local scope: every pair's Local differences are the PeersOnly words (heap pointers, the fighters' and projectiles'
+per-machine words, C8); Vfx::Impl::Container and Vfx::Impl::Actor agree in Local on every frame of every pair (C7 gone).
+
+### The display axis (Kate, 2026-12-03: "test differing resolutions, that was an issue with SF4 and SFV")
+
+Each copy of a pair runs with its own `config.ini` (the rig scripts' `INI=`, in the run's reset copy: never the game
+folder or a player's save); the desktop copies stay windowed, the fullscreen side runs on the laptop. Pairs
+(`tools/determinism-check.py --list`): `res` 1280x720 against 1920x1080; `aspect` 1280x720 16:9 against 1024x768 4:3;
+`wide` 2560x1080 AUTO against 1680x1050 16:10; `vsync` VSync on and a fixed frame rate against off and variable;
+`quality` all low (BgDetail LOW, shadows off, motion blur off, no MSAA) against all high (BgDetail HIGH, shadows on,
+motion blur on, MSAA 8x); `bg`, `shadows`, `blur`, `msaa` one of those each; `fullscreen` a windowed desktop copy
+against a fullscreen laptop copy; `mixed` desktop windowed 1920x1080, VSync on, high, against laptop fullscreen
+1280x720 16:9, low. The game takes a windowed size only from the monitor's mode list: on the desktop (3440x1440)
+1280x720 becomes 1024x768 and 2560x1080 becomes 2560x1440, so every desktop-against-Proton pair of the matrix was
+already 1024x768 4:3 against 1280x720 16:9. The window sizes below are the grab's, in the desktop's 150 % logical
+pixels (682x512 = 1024x768); fps is the battle's frames over the time between the bind and the result.
+
+**Finding (build 199ce3ac): BgDetail changed E8.** `quality`, `bg` and `mixed` differed in E8 voice only, from frame 1 on
+about 10,400 frames; `shadows`, `blur`, `msaa`, `vsync`, `res`, `wide` and `fullscreen` were EQUAL. Cause (the lab
+engineer's, `ember/game` eb6628c6): a voice's stub handle took its serial from one counter shared by every stubbed sound,
+so the background detail level's extra stage sounds moved the voices' handles; now one serial per category. Over all
+10,957 frames of the `bg` pair every memento class had the same entry and stale counts on both copies: the background
+detail adds sounds, not actors or effects the simulation sees. After the fix (4534cea5, check9):
+
+| Set | Pair | Frames | Verdict | Display: fps, window (a / b) |
+|---|---|---|---|---|
+| floors | aspect | 10,929 | **EQUAL** every frame | fps 59.1, 687x539 client 682x512 / fps 59.1, 687x539 client 682x512 |
+| floors | bg | 10,942 | **EQUAL** every frame | fps 59.7, 687x539 client 682x512 / fps 59.3, 687x539 client 682x512 |
+| floors | cross | 10,963 | **EQUAL** every frame | fps 57.8, 687x539 client 682x512 / fps 59.8, 1280x720 at 0,0 |
+| floors | fullscreen | 10,911 | **EQUAL** every frame | fps 58.8, 687x539 client 682x512 / fps 59.7, 1920x1080 at 0,0 |
+| floors | mixed | 10,766 | **EQUAL** every frame | fps 58.8, 1284x747 client 1280x720 / fps 60.0, 1280x720 at 0,0 |
+| floors | quality | 11,010 | **EQUAL** every frame | fps 58.9, 687x539 client 682x512 / fps 58.9, 687x539 client 682x512 |
+| floors | res | 10,900 | **EQUAL** every frame | fps 60.0, 687x539 client 682x512 / fps 60.0, 1284x747 client 1280x720 |
+| floors | same | 10,961 | **EQUAL** every frame | fps 59.9, 687x539 client 682x512 / fps 59.9, 687x539 client 682x512 |
+| floors | vsync | 10,972 | **EQUAL** every frame | fps 60.0, 687x539 client 682x512 / fps 59.9, 687x539 client 682x512 |
+| floors | wide | 10,943 | **EQUAL** every frame | fps 58.0, 1711x987 client 1706x960 / fps 58.1, 1284x747 client 1280x720 |
+| projectiles | aspect | 11,014 | **EQUAL** every frame | fps 59.5, 687x539 client 682x512 / fps 59.5, 687x539 client 682x512 |
+| projectiles | bg | 10,939 | **EQUAL** every frame | fps 56.6, 687x539 client 682x512 / fps 56.6, 687x539 client 682x512 |
+| projectiles | cross | 10,917 | **EQUAL** every frame | fps 57.7, 687x539 client 682x512 / fps 59.8, 1280x720 at 3,29 |
+| projectiles | fullscreen | 10,745 | **EQUAL** every frame | fps 58.9, 687x539 client 682x512 / fps 59.7, 1920x1080 at 0,0 |
+| projectiles | mixed | 10,903 | **EQUAL** every frame | fps 58.9, 1284x747 client 1280x720 / fps 59.8, 1280x720 at 0,0 |
+| projectiles | quality | 11,026 | **EQUAL** every frame | fps 59.6, 687x539 client 682x512 / fps 59.5, 687x539 client 682x512 |
+| projectiles | res | 10,976 | **EQUAL** every frame | fps 59.2, 687x539 client 682x512 / fps 59.2, 1284x747 client 1280x720 |
+| projectiles | same | 10,952 | **EQUAL** every frame | fps 60.0, 687x539 client 682x512 / fps 59.9, 687x539 client 682x512 |
+| projectiles | vsync | 10,981 | **EQUAL** every frame | fps 59.4, 687x539 client 682x512 / fps 59.3, 687x539 client 682x512 |
+| projectiles | wide | 10,906 | **EQUAL** every frame | fps 59.8, 1711x987 client 1706x960 / fps 59.8, 1284x747 client 1280x720 |
+
+BgDetail on the stages with background life (check10: Jurassic Era Research Facility with its animals and the Half Pipe
+with its crowd, both two floors, and the Mishima Estate): the verdict and whether every memento class's entry and stale
+counts agree on every frame.
+
+| Set | Pair | Frames | Verdict | Display: fps, window (a / b) |
+|---|---|---|---|---|
+| floors | bg | 10,910 | **EQUAL** every frame | fps 52.7, 687x539 client 682x512 / fps 53.0, 687x539 client 682x512 |
+| floors | same | 10,966 | **EQUAL** every frame | fps 50.7, 687x539 client 682x512 / fps 51.0, 687x539 client 682x512 |
+| halfpipe | bg | 10,909 | **EQUAL** every frame | fps 57.8, 687x539 client 682x512 / fps 57.8, 687x539 client 682x512 |
+| halfpipe | same | 10,917 | **EQUAL** every frame | fps 59.5, 687x539 client 682x512 / fps 59.5, 687x539 client 682x512 |
+| jurassic | bg | 10,999 | **EQUAL** every frame | fps 57.0, 687x539 client 682x512 / fps 56.9, 687x539 client 682x512 |
+| jurassic | same | 10,906 | **EQUAL** every frame | fps 59.6, 687x539 client 682x512 / fps 59.6, 687x539 client 682x512 |
+
+Every memento class had the same entry and stale counts on both copies on every frame of all three `bg` pairs (MSR
+10,910, JUR 10,999, HFP 10,909 frames). The flow logged no floor-change scene request in these battles, so whether a
+floor transition happened is not shown by these runs. The floors runs' 51 to 53 fps were the desktop being busy at the
+time (the same stage's earlier pairs ran at 59 to 60).
+
+**The Battle::Setting differs by display (not a hashed word).** VersusMode_CreateRequest (S 0x9A9330) writes the
+OptionPart::ScreenSettings group (request group 7) with `Display_IsWide` (S 0x7D6FB0): Setting +0xC0 / +0xC4 are -100 /
++100 on a copy that is not wide (the desktop's 1024x768 fallback) and 0 / 0 on a 16:9 one (the `setting: +0xb8` log
+line). The pairs where it differed (cross, res, fullscreen, mixed, wide: whole matches) were all Peers-equal, and it reads
+as the screen position adjust; VersusLaunch should still write it from the room's data, as the other Setting fields.
+
+**What reads the display or the camera (Steam corpus).** The display singleton (S 0x11D06F8) in the battle: the camera's
+update (S 0x8A22D0, from Camera::Detail::Actor::vf1: field of view and projection from the aspect ratio), HUD Cursor and
+HUD Comment (S 0x83FC50, 0x843AA0) and the request above. The View director (getter S 0x47F220): Projectile
+SuspendState::vf6 (R25's clamp: camera x ± twice the stage width constant; BattlePatches skips it in netplay),
+Chara::Detail::Actor::vf2 (S 0x8E3B30: view +0xF0 for a render brightness), the field, Vfx, an item's render matrix, the
+HUD and Lua. No fighter movement reads either; the projectile kill bound (AliveState::vf6, S 0x8871D0) and the clamp's
+width come from the battle parameters at S 0x11CD128, loaded once at boot from game data.
+
+The desktop grabs (PrintWindow) come out black for some D3D windows, so a desktop window's look is judged from its size
+only; the laptop grabs (grim) show the battle (`D:\sfxt-test\det\check9\*-b\shot.png`).
+
 **Result, 2026-12-03, bdafd0fc (all fixes in), check1:**
 
 | Set | Pair | Frames compared | Verdict |
@@ -144,26 +248,107 @@ projectiles on Windows (the C6 leftovers past the object), none under Proton.
 
 ## 6. What remains
 
-- **C5, frame 0 only.** Chara::Detail::Actor's memento +0x1D24..+0x1D2C holds garbage in the state before the battle's
-  first update and 0x0000c000 from frame 1 on in every run; the two-copy runs saw it too ("fighter +0x1d24"). Frames
-  1.. agree, so it does not feed the simulation, but R3's "frame-0 peer hash equal" fails on it. Next: name the actor
-  field behind that memento word (the fighter's memento record, IMementoable at +0x54) and zero it at Bind, before the
-  first save; masking it would hide a word the simulation writes every frame.
-- **E9's scan stays a scan.** Kept only where every instance agrees, a class with one instance can still take a stale
-  vftable past its end. The typed answer is a table of the classes that embed an EmRandom, from the constructors that
-  write its vftable (Steam: Chara::Detail::Actor +0x1C28 at 0x8DD8F0, AI::Detail::Actor +0x210 at 0x8579E0,
-  Decor::RemixComponent +0x28 at 0x88F3D0, five more constructors at 0x857E90, 0x88F4C0, 0x88FB90, 0x88FCC0, 0x898850
-  not yet named). For the lab engineer, who owns BattleExtras.
-- **C7, the Vfx pools' free order** differs per process from the first spawns. It is presentation (proved by the Peers
-  and Vfx::Impl::Actor agreement above), but the free order itself was not traced to its source (the containers'
-  slot allocation, a thread, or the heap order of the effects' resources): the reason the lab's Vfx reclaim mismatch
-  moves between runs, not a cause of it.
-- **For the lab:** the X6 discovery runs `d2-items` and `d2-tekken` (laptop, `~/sf4/scratch/sfxt/lab/runs`) logged
-  `match: forcing picks RYU,GUL,KEN,DSM`: the items and Tekken battles were never discovered. The reference runs here
-  (i4, t4) did play them, and their Peers scopes agree between processes.
-- **Thermo-nuclear (own diff):** `FrameRecord`'s part collector repeats what `BattleImages` does for the Local scope
-  (parts, ordinals, kept bytes) for both scopes; one collector serving both would delete one of them (severity 6).
-- **Menu history and focus pairs** were not run: the desktop rules allow no input but the test presses that walk the
-  main menu, and the only heap perturbation done is a different process (each run's own heap) and Windows against
-  Proton. A rematch (MATCHES=2: a second battle in a process that played one) against a first battle is the next cheap
-  perturbation (`refdiff.py a/frames-2.txt b/frames-1.txt`).
+- **Projectiles, frame 5,795, one frame of E2.** One desktop same-machine pair of 36 (check4 projectiles same2) differed
+  in E2 fighter tail's Peers hash on frame 5,795 only (during a super's blackout), with inputs, stream, clock and every
+  memento equal and frame 5,796 equal again. Six more pairs of the same battle with every entry's hash and dumps of
+  5,785..5,805 did not reproduce it. Next: keep `SFXT_LAB_FRAMES=2` and dumps around 5,795 in projectiles pairs until it
+  shows again, then name the tail word.
+- **The camera's Peers mask** is proven (section 7: 24 pairs, every frame, floor transitions, supers, Cross Assault,
+  tags, a time-over, 4:3 against 16:9, Windows against Proton). Open there: why the ELV desktop-against-Proton pair of
+  2026-12-03 had the frustum sin/cos bit-equal (both start their battles with the same x87 and MXCSR words, 99e1bd1b).
+- **Setting +0xC0 / +0xC4** (the screen settings group) differ by display aspect: VersusLaunch should write them from the
+  room's data (section 4, the display axis).
+- **For the lab:** the Eva pool audit runs only at battle end; a periodic line (live effects, orphans, owed kills) is
+  what Kate's missing-sparks report needs (9f82dfbb adds one). Reference runs at depth 0 end with 3 or 4 orphans (no
+  loads at all).
+- **Laptop pairs:** the first script version refused runs under the shared laptop's load (15 to 38); it now waits up
+  to 30 minutes, so `laptop` pairs at `--repeat 3` are owed for items, tekken and floors.
+- **Rematches** are not new lab battles: a rematch-perturbation pair needs the lab to start a record per match (a
+  per-match battle index from the flow's MatchRestart), or the presses timed by frame, not by the clock.
+- **Merge:** C5's fix (664e80be) stands alone for the integrator; E9's table, the seed audit and the tools follow with
+  the branch.
+
+## 7. The camera between processes (build a0e0d2ed: `ember/game` 49598767, the camera saved as E12)
+
+`ember/game` 49598767 saves the battle camera (Camera::Detail::Actor +0x74..+0x128 and its three EmCameras +0x4..+0xE0)
+as gap region E12 and hashes it and View::Director's memento in the Local scope only, masked between peers "because each
+machine's display aspect feeds the projection". Measured between processes with `tools/camera-diff.py` (every frame's
+Local entry hash, `SFXT_LAB_FRAMES=2`, and the words of 29 dumped frames from 0 to 9004), projectiles set:
+
+| Case | Pair | Frames | Camera words that differ |
+|---|---|---|---|
+| (1) one machine, one setting | same (desktop) | 10,912 | View::Director and the three EmCameras equal on every frame; the camera actor's +0x84..+0x90 and +0xA4..+0xB0, constant all battle |
+| (2) desktop against Proton, one size and aspect | camcross (1920x1080 windowed / fullscreen) | 10,920 | View::Director and the EmCameras bit-equal on every frame (0 ULP); the actor's +0xA4 |
+| (3) two sizes, one aspect | camres (1920x1080 / 2560x1440) | 10,872 | none, on every frame |
+| (4) two aspects | camaspect (Proton fullscreen 1024x768 4:3 / 1920x1080 16:9) | 10,926 | each EmCamera's +0xD4 (aspect ratio: 1.33333 / 1.77778) and +0xD8 (a field of view from it: 0.9036 / 0.6981); the third EmCamera's +0x50 and +0x64 and View::Director's memento +0x50 and +0x64 (the projection's two scale terms: 2.0606 / 1.5455, 2.0607 / 2.7474); the actor's padding |
+| (5) graphics quality | quality (low / high) | 10,644 | the actor's +0x84..+0x8C |
+
+So the camera's position, target, distance and easing are the same whatever the display; the display reaches only the
+aspect, the field of view derived from it and the projection's scale terms, and the camera actor holds six words its
+constructor (S 0x8A2070: +0x78..+0x80, +0x90 (qword), +0xA0, +0xB0 (qword)) never writes, padding before two 16-aligned
+vectors with each process's heap leftovers. The Peers mask can be those words only: View::Director memento +0x50..+0x54,
++0x64..+0x68; each EmCamera +0x50..+0x54, +0x64..+0x68, +0xD4..+0xDC; the actor +0x84..+0x90, +0xA4..+0xB0. Every pair
+of these was Peers-equal under the current whole mask; the narrowed mask is to be proven with cross pairs at different
+aspects once applied.
+
+**The narrowed mask (2026-12-04).** e0a3e8c0 made the camera's Peers rows the display's words only; 44a71770 added the
+EmCameras' unwritten +0x4..+0x10 (the floors camcross pair differed there on every frame from frame 0: the constructor
+S 0xAF85B0 stores the vftable at +0x0 and the first 16-aligned matrix from +0x10); `ember/game` c406a4c2 then left all
+the camera's unwritten words out of E12 (the actor's state is three regions, each EmCamera's region starts at its
++0x10), so 06aa3b1a dropped the padding rows and re-based the display rows (region offset = object offset - 0x10). With
+06aa3b1a: projectiles same (supers, 10,912 frames) EQUAL. The corner profile on MSR/0 (camcross 10,689 and camaspect
+10,772 frames, both 2-0, FloorChangeDemo 0) differs in Peers in the three EmCameras only, on every frame from frame 0, at
+object +0xCC and +0xD0: cos and sin of 22.5 degrees (half the constructor's 45-degree field of view), 1 ULP apart between
+Windows and Wine (5e836c3f / 5f836c3f, 15efc33e / 16efc33e): the frustum's side-plane terms, built by S 0xB5ECA0 with the
+C runtime's tan and sqrt and read by the Eva renderer's culling; masked between peers in feaac740. No battle simulation
+function calls the runtime's sin, cos, tan, atan, pow, exp or log (only the decor, the field, the camera and Vfx do), and
+sqrt is correctly rounded in both runtimes. Both machines start their battles with x87 0x000A001F (24-bit precision,
+round to nearest) and MXCSR 0x1FA9 (99e1bd1b logs them).
+
+**Floor transitions.** RoundOver (S 0x835CA0) requests FloorChangeDemo only at the end of a round that does not end the
+match, when S 0xBB4FC0 says: the time state's round-end kind (+0x4D8) is not 0, 2 (double KO) or 10, its +0xB0 is set,
+and its floor (+0xA8) + 1 is below the stage's floor count (S 0x4FC420). The Setting's stage group is {stage +0xA4,
+floor +0xA8, 0, gate +0xB0}; the game's own stage select sets the gate with floor 0 when no floor is chosen, and
+VersusLaunch's fill left it 0 (the integrator's finding), so no Ember launch has changed floor yet: every multi-floor
+result above is without a transition. `ember/integration` 12206e57 (All floors: `SFXT_FORCE_STAGE=MSR` without a floor) sets the gate; the
+proof below runs on it.
+
+**The proof (2026-12-04, build b76c5f0f: `ember/integration` ec34aa7d with All floors, the camera rows 06aa3b1a and
+feaac740).** Every pair one match, bot profile as named (`SFXT_LAB_BOT=<profile>,3`), `msr`/`jur`/`hfp` all floors
+(floor 0 and the floor-change gate), `projectiles` ELV. Pairs: same (two desktop copies), camcross (desktop 1920x1080
+window against a Proton copy), camaspect (Proton fullscreen 1024x768 4:3 against a desktop 16:9 window), camres
+(1920x1080 against 2560x1440), quality (all low against all high). How each match ended is the record's result line and
+lab/Coverage's scene requests (both copies agree in every row):
+
+| Profile | Set | Pair | Frames | Peers | How the match ended |
+|---|---|---|---|---|---|
+| corner | msr | same | 11,809 | **EQUAL** every frame | result at 11388, side 0, 2-0; floor changes 1, double KOs 0, draws 0 |
+| corner | hfp | camcross | 11,772 | **EQUAL** every frame | result at 11388, side 0, 2-0; floor changes 1, double KOs 0, draws 0 |
+| corner | msr | camaspect | 11,879 | **EQUAL** every frame | result at 11388, side 0, 2-0; floor changes 1, double KOs 0, draws 0 |
+| corner | jur | camaspect | 11,809 | **EQUAL** every frame | result at 11388, side 0, 2-0; floor changes 1, double KOs 0, draws 0 |
+| corner | hfp | camaspect | 11,764 | **EQUAL** every frame | result at 11388, side 0, 2-0; floor changes 1, double KOs 0, draws 0 |
+| corner | jur | camcross | 11,838 | **EQUAL** every frame | result at 11388, side 0, 2-0; floor changes 1, double KOs 0, draws 0 |
+| corner | jur | same | 11,799 | **EQUAL** every frame | result at 11388, side 0, 2-0; floor changes 1, double KOs 0, draws 0 |
+| corner | hfp | same | 11,841 | **EQUAL** every frame | result at 11388, side 0, 2-0; floor changes 1, double KOs 0, draws 0 |
+| corner | msr | camcross | 11,805 | **EQUAL** every frame | result at 11388, side 0, 2-0; floor changes 1, double KOs 0, draws 0 |
+| supers | msr | same | 7,573 | **EQUAL** every frame | result at 7131, side 1, 0-2; floor changes 1, double KOs 0, draws 0 |
+| supers | msr | camaspect | 7,523 | **EQUAL** every frame | result at 7131, side 1, 0-2; floor changes 1, double KOs 0, draws 0 |
+| supers | msr | camcross | 7,422 | **EQUAL** every frame | result at 7131, side 1, 0-2; floor changes 1, double KOs 0, draws 0 |
+| supers | projectiles | camaspect | 10,147 | **EQUAL** every frame | result at 9744, side 0, 2-1; floor changes 0, double KOs 0, draws 0 |
+| supers | msr | quality | 7,557 | **EQUAL** every frame | result at 7131, side 1, 0-2; floor changes 1, double KOs 0, draws 0 |
+| supers | projectiles | same | 9,950 | **EQUAL** every frame | result at 9744, side 0, 2-1; floor changes 0, double KOs 0, draws 0 |
+| supers | msr | camres | 7,562 | **EQUAL** every frame | result at 7131, side 1, 0-2; floor changes 1, double KOs 0, draws 0 |
+| supers | projectiles | quality | 10,158 | **EQUAL** every frame | result at 9744, side 0, 2-1; floor changes 0, double KOs 0, draws 0 |
+| supers | projectiles | camres | 10,159 | **EQUAL** every frame | result at 9744, side 0, 2-1; floor changes 0, double KOs 0, draws 0 |
+| supers | projectiles | camcross | 10,100 | **EQUAL** every frame | result at 9744, side 0, 2-1; floor changes 0, double KOs 0, draws 0 |
+| assault | msr | same | 10,107 | **EQUAL** every frame | result at 9693, side 1, 1-2; floor changes 2, double KOs 0, draws 0 |
+| assault | msr | camcross | 10,111 | **EQUAL** every frame | result at 9693, side 1, 1-2; floor changes 2, double KOs 0, draws 0 |
+| tags | msr | camcross | 16,452 | **EQUAL** every frame | result at 16042, side 1, 1-2; floor changes 2, double KOs 0, draws 0 |
+| standard | msr | camcross | 6,885 | **EQUAL** every frame | result at 6443, side 0, 2-0; floor changes 1, double KOs 0, draws 0 |
+| idle | msr | camcross | 13,489 | **EQUAL** every frame | two time-overs (both rounds drawn), MatchDrawDemo, result at 13176: no winner, 0-0; no floor change (no KO) |
+
+Every pair Peers-equal on every frame across floor transitions (FloorChangeDemo 1 or 2 per match), supers (the
+supers profile), Cross Assault (assault), tags (tags) and a time-over (idle). Two camcross runs were refused once at
+their start ("another game is running": Get-Process left a starting lab copy's path empty; the script now reads it
+from CIM) and were rerun (corner2, supers2). The laptop's fullscreen 1920x1080 copies of camcross came out as a
+1892x940 tiled window (Hyprland), so camcross compares two 16:9-ish sizes, not one size.
