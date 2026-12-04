@@ -255,6 +255,46 @@ tests plus UiRender shots compared with the base.
 - Whether the VS screen and the battle accept four human records with no select screen having run (the title demo
   path suggests yes, as for two).
 
-## 8. As built
+## 9. As built
 
-(Filled in per stage: commits, proofs, what changed from the plan.)
+### Stage 1: two humans a side in one process (`ember/2v2`)
+
+- `game/SidePlayers.hxx` owns the layout (slots, side of a slot, the slot across); `BattleLaunch::sidePlayers` and
+  `ShapeOf` give create-request the device list and team mode of each layout; the Setting's +0x18 is the layout's; the
+  Setting format is `versus-setting/4`. `DirectorSlots` (battle/) maps each GGPO player to its input slot and checks one
+  slot per machine; `SessionPlan` carries the layout, this machine, the map and every remote. `LabBot` plays two or four
+  slots with a played mask (`SFXT_LAB_SLOTS`); `SFXT_FORCE_PAIRS=1` makes the developer launch two humans a side.
+- Proof (laptop, Proton, lab rigs `~/sf4/scratch/sfxt/2v2/lab*`): "players per side 2/2", "4 player records", the lab's
+  "4 input slots"; whole matches to their result.
+- Control map (section 1), `SFXT_LAB_SLOTS`: slot 0 alone: only fighter 0 acts (attacks, wins the round); slot 1 alone
+  (side 0's partner): fighter 1 comes in and wins the round while fighter 0 never acts, so the off-screen partner's own
+  input brings its fighter in. TeamWatch's tag counter (the cockpit's point index) counts no tag in any pair battle, so the
+  cockpit's index is not the tag signal with two humans a side: unmeasured how the game shows the point then.
+
+### Stage 2: the core with four machines
+
+- `RollbackSession` plays 2 to 4 machines (`FrameInputs::machines`), paces on the mean rift, warns while any remote is
+  interrupted (tracked by player), and ends on any drop; GGPO's own synctest backend is refused past two machines.
+- Unit proof: `SfxtNetplayMeshSession` (four sessions through `MeshLink`, a full mesh of loopback links, 25 ms each way,
+  10 ms jitter, 1 datagram in 17 lost): config, disconnect (the three others fail as PeerLeft), delay 0 and delay 2
+  with every confirmed checkpoint equal on all four. **Open: about 1 run in 13 at delay 0 one machine differs**, always
+  at checkpoint 1140 of the scripted inputs: P3 played P1's input of frame 1139 as GGPO's prediction (0006) where P1
+  played its own (0008), so GGPO never corrected that guess on P3. Two machines through the same mesh (`pair-delay0`) and
+  four with no impairment (`clean-delay0`) never failed (8 runs each). Suspect: the GGPO fork's `ignored-inputs`
+  patch or its prediction path with more than two queues; not yet found.
+- In-game synctest, two humans a side, every run 0 mismatches (whole matches to their result): N = 1 MSR 5,979 frames
+  (3,546 checks); N = 2 ELV 9,683; N = 4 UWZ 5,340; N = 8 JUR 8,623 (712 checks of 8) and UWZ fireballs 5,536; random 8
+  with mispredict, Cross Assault, full gauges, MSR 6,142. Random 8 with tags on HFP (Rolento, Poison, Law, Bryan) stops
+  on a `Projectile::Detail::Actor` vector (+0x88, +0x25C, +0x300) at depth 7: **the same picks, stage and seeds in a
+  1v1 stop on the same class** (frame 3129, depth 5), so it is the product line's, not 2v2's.
+- 1v1 regression on this build: synctest N = 2 MSR 9,522 frames and N = 8 MSR 9,522 frames, 0 mismatches.
+- Frame time at depth 8 with four slots (laptop at load 7-8 with seven game copies): median 2.1-2.5 ms, p99 12.8-18 ms,
+  max 24.5 ms, against the 1v1's p99 9.8 / max 11.0 ms at the same moment.
+
+## 10. Not done (end of this pass)
+
+- The room model for pair tables, the hash relay keyed by sender, the UI (library: `docs/design/PAIR_TABLES.md`, "Not
+  built yet"); SFxT's room match as a pair launch (`RoomLaunch`, `RoomBattle::OnSessionSynced` for four, the verifier per
+  sender) waits on them.
+- Four copies through a private room (stage 5); four copies through the developer mesh (`SFXT_DEV_MESH`) is the step
+  before it.

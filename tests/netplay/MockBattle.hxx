@@ -46,6 +46,9 @@ enum MockBug : unsigned {
 	kBugUnmaskedPointer = 1u << 2,
 	kBugFlowOutsideSave = 1u << 3,
 	kBugUnmaskedClock = 1u << 4,
+	// Not a bug: every frame reads the inputs (no intro or KO break ignores them), so GGPO's ignored-inputs path never
+	// runs; the mesh test's control for it.
+	kInputsNeverIgnored = 1u << 5,
 };
 
 // The pad bits the mock reads.
@@ -72,7 +75,9 @@ public:
 	bool Save(int slot, int frame) override;
 	bool Load(int slot) override;
 	void Advance(const FrameInputs& inputs, FramePass pass) override;
-	bool InputsIgnored() const override { return world_.frame < world_.fightFrom || world_.koAt >= 0; }
+	bool InputsIgnored() const override {
+		return !(bugs_ & kInputsNeverIgnored) && (world_.frame < world_.fightFrom || world_.koAt >= 0);
+	}
 	std::uint64_t HashSlot(int slot, HashScope scope) const override;
 	void AfterFrame() override { ++calls_.afterFrames; }
 	const char* StateFailure() const override { return stateFailure_; }

@@ -51,7 +51,8 @@ struct SessionMesh {
 	int ticks = 0;
 	int machines; // the playing machines, the first of the four
 
-	SessionMesh(const Mesh::Shape& shape, int delay, int playing = kMachines) : link(shape), machines(playing)
+	SessionMesh(const Mesh::Shape& shape, int delay, int playing = kMachines, unsigned mock = kBugNone)
+		: games{MockBattle(mock), MockBattle(mock), MockBattle(mock), MockBattle(mock)}, link(shape), machines(playing)
 	{
 		static const char* const kNames[] = {"P1", "P2", "P3", "P4"};
 		for (int p = 0; p < machines; ++p) {
@@ -180,11 +181,11 @@ void TakesTwoToFourMachines()
 }
 
 // Four machines agree on every confirmed checkpoint through a mesh of bad links.
-void PlaysInStep(int delay, int machines = kMachines, const Mesh::Shape& shape = kBadLinks)
+void PlaysInStep(int delay, int machines = kMachines, const Mesh::Shape& shape = kBadLinks, unsigned mock = kBugNone)
 {
 	constexpr int kFrames = 2100; // a checkpoint every 30 frames, the last at 2,100
 	const auto started = Clock::now();
-	SessionMesh mesh(shape, delay, machines);
+	SessionMesh mesh(shape, delay, machines, mock);
 	mesh.Synchronize();
 	CHECK(mesh.RunTo(kFrames, std::chrono::seconds(60)));
 	CHECK(mesh.Settle(kFrames));
@@ -280,6 +281,7 @@ int main(int argc, char** argv)
 	else if (!std::strcmp(which, "delay2")) PlaysInStep(2);
 	else if (!std::strcmp(which, "pair-delay0")) PlaysInStep(0, 2);            // a 1v1 through the same mesh
 	else if (!std::strcmp(which, "clean-delay0")) PlaysInStep(0, kMachines, {}); // four machines, no impairment
+	else if (!std::strcmp(which, "noignore-delay0")) PlaysInStep(0, kMachines, kBadLinks, kInputsNeverIgnored); // GGPO's ignored inputs unused
 	else if (!std::strcmp(which, "disconnect")) LosesAPeer();
 	else CHECK(!"unknown case");
 	timeEndPeriod(1);
