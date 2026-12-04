@@ -253,8 +253,10 @@ projectiles on Windows (the C6 leftovers past the object), none under Proton.
   memento equal and frame 5,796 equal again. Six more pairs of the same battle with every entry's hash and dumps of
   5,785..5,805 did not reproduce it. Next: keep `SFXT_LAB_FRAMES=2` and dumps around 5,795 in projectiles pairs until it
   shows again, then name the tail word.
-- **The camera's Peers mask** can shrink to the words of section 7 (display terms and the constructor's padding); to
-  apply in HashMasks.cxx (the lab engineer's) and prove with cross pairs at different aspects.
+- **The camera's Peers mask** (06aa3b1a): the 1-ULP sin/cos words between Windows and Wine (section 7) await a decision;
+  the proof across floor transitions, supers, Cross Assault, tags and a time-over (bot profiles corner, supers,
+  assault, tags, standard; `proof.sh`-style runs of determinism-check with `SFXT_LAB_BOT`) waits for the launch's
+  floor gate.
 - **Setting +0xC0 / +0xC4** (the screen settings group) differ by display aspect: VersusLaunch should write them from the
   room's data (section 4, the display axis).
 - **For the lab:** the Eva pool audit runs only at battle end; a periodic line (live effects, orphans, owed kills) is
@@ -289,3 +291,22 @@ vectors with each process's heap leftovers. The Peers mask can be those words on
 +0x64..+0x68; each EmCamera +0x50..+0x54, +0x64..+0x68, +0xD4..+0xDC; the actor +0x84..+0x90, +0xA4..+0xB0. Every pair
 of these was Peers-equal under the current whole mask; the narrowed mask is to be proven with cross pairs at different
 aspects once applied.
+
+**The narrowed mask (2026-12-04).** e0a3e8c0 made the camera's Peers rows the display's words only; 44a71770 added the
+EmCameras' unwritten +0x4..+0x10 (the floors camcross pair differed there on every frame from frame 0: the constructor
+S 0xAF85B0 stores the vftable at +0x0 and the first 16-aligned matrix from +0x10); `ember/game` c406a4c2 then left all
+the camera's unwritten words out of E12 (the actor's state is three regions, each EmCamera's region starts at its
++0x10), so 06aa3b1a dropped the padding rows and re-based the display rows (region offset = object offset - 0x10). With
+06aa3b1a: projectiles same (supers, 10,912 frames) EQUAL. The corner profile on MSR/0 (camcross 10,689 and camaspect
+10,772 frames, both 2-0, FloorChangeDemo 0) differs in Peers in the three EmCameras only, on every frame from frame 0, at
+object +0xCC and +0xD0: cos and sin of 22.5 degrees (half the constructor's 45-degree field of view), 1 ULP apart between
+Windows and Wine (5e836c3f / 5f836c3f, 15efc33e / 16efc33e). Not masked: reported for a decision (a PeersOnly row with
+the reason "each machine's C runtime: 1 ULP apart between Windows and Wine; feeds only the projection"); no other
+camera word differs.
+
+**Floor transitions.** RoundOver (S 0x835CA0) requests FloorChangeDemo only at the end of a round that does not end the
+match, when S 0xBB4FC0 says: the time state's round-end kind (+0x4D8) is not 0, 2 (double KO) or 10, its +0xB0 is set,
+and its floor (+0xA8) + 1 is below the stage's floor count (S 0x4FC420). The Setting's stage group is {stage +0xA4,
+floor +0xA8, 0, gate +0xB0}; the game's own stage select sets the gate with floor 0 when no floor is chosen, and
+VersusLaunch's fill left it 0 (the integrator's finding), so no Ember launch has changed floor yet: every multi-floor
+result above is without a transition. The proof across transitions waits for the launch's typed `floorChanges`.
