@@ -17,7 +17,7 @@
 // Retire, Abort and Fail leave the battle (NetplayBattle::Leave). No rematch in place and no spectators in this slice
 // (caps.spectators is false): those members answer nothing.
 //
-// Installed once (InstallRollbackBattles) after the sidecar's own hooks; until then, and when the install failed, every
+// Installed once (InstallRoomBattles) after the sidecar's own hooks; until then, and when the install failed, every
 // room match is refused with UnsupportedMatch. Game thread.
 
 #include "battle/BattleStack.hxx"

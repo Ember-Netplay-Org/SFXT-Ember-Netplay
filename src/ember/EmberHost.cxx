@@ -64,7 +64,7 @@ constexpr ULONGLONG kLeaveWaitMs = 2000;
 // tick runs on.
 std::atomic<DWORD> s_gameThread{0};
 
-// The game's own update runs by itself: Ember's tick polls the runtime and the room's battle (SfxtBattle).
+// The game's own update runs by itself: Ember's tick polls the runtime and the room's battle (RoomBattle).
 class SfxtTick final : public ember::GameTick {
 public:
 	void PollBattle() override { sfxte::RoomBattles().Poll(); }

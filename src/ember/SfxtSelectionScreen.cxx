@@ -20,6 +20,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cstring>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -67,20 +69,34 @@ std::string DetailOf(const std::vector<MenuEntry>& entries, const std::string& i
 	return entry ? entry->detail : std::string();
 }
 
-// The runtime rolls a Random point for each game (room::RandomFighterPick): it hears every frame whether the point is
-// Random, and the team each fighter would make as the point, in the look last worn, the partner kept (the codec moves a
-// partner the roll lands on to the next fighter, as choosing that point would).
+// The runtime rolls a Random point for each game (room::RandomFighterPick): it hears whether the point is Random, and the
+// team each fighter would make as the point, in the look last worn, the partner kept (the codec moves a partner the roll
+// lands on to the next fighter, as choosing that point would). Checked every frame, told only when it changed.
+struct RandomNote {
+	bool random = false;
+	sf4e::wire::ConfirmedCharaConditions lobby{};
+	std::array<sf4e::wire::ConfirmedCharaConditions, ember::MaxFighters> remembered{};
+	bool operator==(const RandomNote& other) const
+	{
+		return random == other.random && !std::memcmp(&lobby, &other.lobby, sizeof lobby) &&
+			!std::memcmp(remembered.data(), other.remembered.data(), sizeof remembered);
+	}
+};
+
 void NoteRandom(const PlayerPick& pick, const Looks& looks)
 {
-	sf4e::wire::ConfirmedCharaConditions lobby{};
-	sf4e::selection::ToNative(picks::ToPick(pick.team), lobby);
-	std::array<sf4e::wire::ConfirmedCharaConditions, ember::MaxFighters> remembered{};
+	RandomNote note;
+	note.random = pick.random;
+	sf4e::selection::ToNative(picks::ToPick(pick.team), note.lobby);
 	for (int fighter = 0; fighter < roster::FighterCount(); ++fighter) {
 		picks::SfxtTeam team = pick.team;
 		team.point = LookIn(looks, fighter);
-		sf4e::selection::ToNative(picks::ToPick(picks::Fitted(team)), remembered[static_cast<std::size_t>(fighter)]);
+		sf4e::selection::ToNative(picks::ToPick(picks::Fitted(team)), note.remembered[static_cast<std::size_t>(fighter)]);
 	}
-	sf4e::NetplayFacade::NoteRandomFighter(pick.random, lobby, remembered);
+	static std::optional<RandomNote> told;
+	if (told && *told == note) return;
+	told = note;
+	sf4e::NetplayFacade::NoteRandomFighter(note.random, note.lobby, note.remembered);
 }
 
 } // namespace
