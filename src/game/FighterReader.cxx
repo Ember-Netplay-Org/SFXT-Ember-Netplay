@@ -4,8 +4,11 @@
 #include "battle/ActorTimers.hxx"
 #include "battle/BattleObjects.hxx"
 
+#include <windows.h>
+
 #include <intrin.h>
 
+#include <algorithm>
 #include <cstring>
 
 namespace sfxt::game {
@@ -30,6 +33,17 @@ constexpr std::size_t kActionMirror = 0x418, kPointA = 0xD40, kPointB = 0xB80, k
 constexpr std::size_t kDirectorView = 0x70, kDirectorProjection = 0xB0;
 // What a script's commands may span: a whole bank's file is smaller.
 constexpr std::size_t kMostScriptBytes = 0x10000;
+
+// The bytes from `at` that can be read: to the end of its committed, readable region (a script lies in its bank's
+// file, loaded whole), at most kMostScriptBytes. ReadActionScript reads nothing past them.
+std::size_t ReadableBytes(const void* at) {
+	MEMORY_BASIC_INFORMATION region{};
+	if (!VirtualQuery(at, &region, sizeof region) || region.State != MEM_COMMIT) return 0;
+	const DWORD readable = PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
+	if (!(region.Protect & readable) || (region.Protect & PAGE_GUARD)) return 0;
+	const auto end = reinterpret_cast<std::uintptr_t>(region.BaseAddress) + region.RegionSize;
+	return (std::min)(kMostScriptBytes, static_cast<std::size_t>(end - reinterpret_cast<std::uintptr_t>(at)));
+}
 constexpr int kMostGroups = 64, kMostCommands = 256;
 
 template <class T> T At(const void* object, std::size_t offset) {
@@ -129,14 +143,14 @@ std::optional<FighterState> FighterReader::StateOf(const void* actor) const {
 
 // Once per fighter per battle. The getter adds a reference to the component; the fighter holds its own for the battle,
 // so the one added is given back at once.
-const std::uint8_t* FighterReader::ActionComponentOf(void* actor) {
+const std::uint8_t* FighterReader::ActionComponentOf(const void* actor) {
 	for (const auto& [known, component] : actions_)
 		if (known == actor) return component;
 	const Code& getter = addresses_->components.actionComponent;
 	const std::uint8_t* component = nullptr;
 	if (getter.Present()) {
 		void* got[2] = {};
-		reinterpret_cast<ComponentGetter>(Resolve(getter.va, image_))(got, actor);
+		reinterpret_cast<ComponentGetter>(Resolve(getter.va, image_))(got, const_cast<void*>(actor)); // the getter writes nothing of it
 		component = Borrowed(got);
 	}
 	actions_.emplace_back(actor, component);
@@ -150,7 +164,7 @@ ActionFrame FighterReader::MoveOf(void* actor) {
 	const auto* state = engine ? At<const std::uint8_t*>(engine, kEngineState) : nullptr;
 	const auto* script = state ? At<const std::uint8_t*>(state, kStateScript) : nullptr;
 	if (!script) return move;
-	std::optional<ActionScript> read = ReadActionScript(script, kMostScriptBytes);
+	std::optional<ActionScript> read = ReadActionScript(script, ReadableBytes(script));
 	if (!read) return move;
 	move.valid = true;
 	move.action = At<std::int32_t>(state, kStateAction);
@@ -161,7 +175,7 @@ ActionFrame FighterReader::MoveOf(void* actor) {
 
 void FighterReader::PlaceBoxes(const void* actor, const ActionFrame& move, std::size_t a, std::size_t b, std::uint8_t side,
 	std::vector<WorldBox>& out) {
-	const std::uint8_t* component = ActionComponentOf(const_cast<void*>(actor));
+	const std::uint8_t* component = ActionComponentOf(actor);
 	if (!move.valid || !component) return;
 	const bool mirror = At<std::uint32_t>(component, kActionMirror) != 0;
 	const int frame = static_cast<int>(move.frame);

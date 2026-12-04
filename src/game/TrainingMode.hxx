@@ -98,10 +98,11 @@ private:
 
 // A launch's way into Training, one state. A launch is armed at once and entered when the main menu takes input: the
 // costume pass may hold the Customize mode under the shell for a moment and steps aside for an armed launch
-// (SfxtCostumes). The Training mode the entry makes binds it; that mode's first step skips the select screens, and the
-// skip taken hands the launch over for the fill. It is given up when the main menu does not come back within
-// kArmFrameEnds, or when the main menu is back after the entry. Pure: the clock is the caller's frame ends, a mode is
-// an address the caller gives.
+// (SfxtCostumes). The Training mode the entry makes binds it; that mode's first step skips the select screens (as often
+// as the game asks), and the skip taken first hands the launch over for the fill; the mode stays filled, still skipping,
+// until another mode is made or the main menu is back. It is given up when the main menu does not come back within
+// kArmFrameEnds, or when the main menu is back before the fill. Pure: the clock is the caller's frame ends, a mode is an
+// address the caller gives.
 class TrainingArm {
 public:
 	static constexpr long kArmFrameEnds = 600;
@@ -114,16 +115,17 @@ public:
 	void Entered(bool asked);
 	// The game made a Training mode: a launch armed or bound binds to it.
 	void ModeMade(void* mode);
-	// The mode's first step is to skip the select screens: a launch is bound. A lookup: it changes nothing.
+	// The mode's first step is to skip the select screens: a launch is bound, or was filled for it. A lookup: it changes
+	// nothing.
 	bool Skips() const;
-	// The skip was taken: the bound launch and its mode, once.
+	// The skip was taken: the bound launch and its mode, the first time; none after (the mode is filled).
 	struct Bound {
 		TrainingLaunch launch;
 		void* mode = nullptr;
 	};
 	std::optional<Bound> Take();
 	// A launch is armed or bound, not yet handed over.
-	bool Armed() const { return !std::holds_alternative<std::monostate>(state_); }
+	bool Armed() const { return std::holds_alternative<Waiting>(state_) || std::holds_alternative<Bound>(state_); }
 
 private:
 	struct Waiting {
@@ -131,7 +133,10 @@ private:
 		long since = 0;
 		bool entered = false;
 	};
-	std::variant<std::monostate, Waiting, Bound> state_;
+	struct Filled {
+		void* mode = nullptr;
+	};
+	std::variant<std::monostate, Waiting, Bound, Filled> state_;
 };
 
 // The hooks into `hooks` for the exe at `image`, and the select-screen skip into MenuFlow's flow redirects (call before

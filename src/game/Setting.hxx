@@ -4,6 +4,8 @@
 // read, for Versus (VersusLaunch), Training (TrainingMode) and both (RequestFill). Includes: the C++ library alone.
 
 #include <cstddef>
+#include <cstdint>
+#include <cstring>
 
 namespace sfxt::game::setting {
 
@@ -26,6 +28,21 @@ struct Range {
 constexpr Range kComparedRanges[] = {
 	{0x00, 0x74}, {kStage, 0x14}, {0xB8, kOwnScreen - 0xB8}, {kOwnScreen + kOwnScreenSize, 0xD4 - (kOwnScreen + kOwnScreenSize)},
 	{kScreenDefaults, kScreenDefaultsSize}};
+// One of the Setting's vectors (its begin and end pointers at `vector`), `size` bytes a record: the first record and how
+// many there are (none for an empty or broken vector).
+struct Records {
+	std::uint8_t* first = nullptr;
+	int count = 0;
+};
+inline Records RecordsAt(const std::uint8_t* setting, std::size_t vector, std::size_t size) {
+	std::uint8_t* begin = nullptr;
+	std::uint8_t* end = nullptr;
+	std::memcpy(&begin, setting + vector, sizeof begin);
+	std::memcpy(&end, setting + vector + 4, sizeof end);
+	if (!begin || end < begin) return {};
+	return {begin, static_cast<int>(static_cast<std::size_t>(end - begin) / size)};
+}
+
 // A player record's control (the battle's readers re-read it each frame: S 0x828520's readPads, the AI's "is this chara
 // the CPU's", S 0x855090): its kind and the pad device it reads (-1 none). Kind 0 plays its pad slot's word, 2 is the CPU,
 // 3 Training's standing dummy (its stance and guard from Training's options, S 0x8DA8B0). A chara record's player record

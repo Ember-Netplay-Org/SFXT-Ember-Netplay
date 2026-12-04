@@ -195,12 +195,11 @@ overlay::OverlayUi::Shown Draw()
 	const Snapshot& snapshot = *shell.frame->runtime;
 	auto& presentation = shell.presentation;
 	// F10 in the game's editor (the shell away) is Ember's way back: the editor is left as the game's Back leaves it. In
-	// a room's Training it is the way back to the room.
+	// a room's Training it is the lab's way back to the room (its hotkeys: SfxtTrainingHost).
 	const bool roomTraining = ReadTrainingView().available && snapshot.session.room == sf4e::netplay::RoomState::Joined;
 	if (ImGui::IsKeyPressed(ImGuiKey_F10, false)) {
 		if (costumes::PlayerInEditor()) costumes::LeaveEditor();
-		else if (roomTraining && !presentation.Available()) LeaveTrainingToRoom();
-		else presentation.Toggle("F10");
+		else if (!(roomTraining && !presentation.Available())) presentation.Toggle("F10");
 	}
 	sf4e::ui::SetMenuInput({shell.navigation.Buttons(), ImGui::GetTime()});
 	// The runtime fills the sample only while the pad can drive the menu; a frame it did not fill leaves the prompts.

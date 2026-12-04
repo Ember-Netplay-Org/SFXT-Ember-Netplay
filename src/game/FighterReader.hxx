@@ -126,7 +126,7 @@ public:
 	void Forget() { actions_.clear(); }
 
 private:
-	const std::uint8_t* ActionComponentOf(void* actor);
+	const std::uint8_t* ActionComponentOf(const void* actor);
 	ActionFrame MoveOf(void* actor);
 	// The boxes `move` has out on its frame, placed from the actor's points `a` and `b`.
 	void PlaceBoxes(const void* actor, const ActionFrame& move, std::size_t a, std::size_t b, std::uint8_t side, std::vector<WorldBox>& out);

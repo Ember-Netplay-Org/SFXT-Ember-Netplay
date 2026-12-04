@@ -1,18 +1,18 @@
 // A developer's private room with no hands on the copy (DevRoom.hxx).
 #include "ember/DevRoom.hxx"
 
+#include "ember/DevTraining.hxx"
+
 #include "ember/SfxtCostumes.hxx"
 #include "ember/SfxtLook.hxx"
 #include "ember/SfxtPickStore.hxx"
 #include "ember/SfxtShell.hxx"
 #include "ember/SfxtTraining.hxx"
-#include "ember/SfxtTrainingLab.hxx"
 #include "game/MenuFlow.hxx"
 #include "sfxt/Sfxt.hxx"
 
 #include "session/RoomQueries.hxx"
 #include "sf4e/sf4e__NetplayFacade.hxx"
-#include "ui/TrainingPanel.hxx"
 
 #include <windows.h>
 
@@ -476,97 +476,9 @@ static void TickDevEdit() {
 	done = !costumes::Edit(member.id, member.costume, looks::CustomSlotOf(member.colour).value_or(0)) || whenReady;
 }
 
-// SFXT_DEV_TRAINING=home[,<seconds>]: Home's Training row (the runtime's command, which opens Training select), then
-// Training select's Start three seconds later; with seconds, Ember leaves the battle (as the call does) that long after
-// it runs. Once per process, out of a room.
-static void TickDevTraining() {
-	static const char* setting = std::getenv("SFXT_DEV_TRAINING");
-	static const bool home = setting && std::strncmp(setting, "home", 4) == 0;
-	static const int leaveSeconds = home && setting[4] == ',' ? std::atoi(setting + 5) : 0;
-	enum class Step { Ask, Start, Leave, Done };
-	static Step step = Step::Ask;
-	static ULONGLONG at = 0;
-	if (!home || step == Step::Done) return;
-	const std::shared_ptr<const Snapshot> snapshot = facade::GetRuntimeSnapshotShared();
-	const ULONGLONG now = GetTickCount64();
-	switch (step) {
-	case Step::Ask:
-		if (!snapshot->atMainMenu || snapshot->session.room != RoomState::Idle) return;
-		facade::SubmitRuntimeCommand(commands::Training{snapshot->session.generation, sf4e::TrainingEntry::Home});
-		sfxt::Log("dev training: Home's Training row");
-		step = Step::Start;
-		at = now + 3000;
-		return;
-	case Step::Start:
-		if (now < at) return;
-		sfxt::Log("dev training: Training select's Start");
-		StartTrainingFromSelect();
-		step = leaveSeconds ? Step::Leave : Step::Done;
-		at = 0;
-		return;
-	case Step::Leave:
-		if (!ReadTrainingView().available) return;
-		if (!at) at = now + static_cast<ULONGLONG>(leaveSeconds) * 1000;
-		if (now < at) return;
-		sfxt::Log("dev training: leaving the battle %d s after it ran: %s", leaveSeconds, sfxt::game::LeaveTraining() ? "asked" : "not taken");
-		step = Step::Done;
-		return;
-	case Step::Done: return;
-	}
-}
-
-// SFXT_DEV_TRAINING_DUMMY=<stand|crouch|jump|cpu|record|playback>: every Training launch's dummy starts that way (a
-// Training setting, as a player would leave it in the pause menu). Once per process.
-static void ReadDevTrainingDummy() {
-	static bool read = false;
-	if (std::exchange(read, true)) return;
-	const char* name = std::getenv("SFXT_DEV_TRAINING_DUMMY");
-	if (!name || !*name) return;
-	if (const std::optional<sfxt::game::DummyAction> action = sfxt::game::DummyActionNamed(name)) SetTrainingDummy(action);
-	else sfxt::Log("dev training: SFXT_DEV_TRAINING_DUMMY=%s is not stand|crouch|jump|cpu|record|playback: the game's own", name);
-}
-
-// SFXT_DEV_LAB=<recording>[,<seconds>]: in each Training battle, that long after it runs (5 s), Ember's lab loads the named
-// recording (the lab's recordings folder) into its selected slot and plays it, looping, on the dummy, as the lab's
-// Load and Play would. Its frames show in the log (training lab, frame meter).
-static void TickDevLab() {
-	static const char* setting = std::getenv("SFXT_DEV_LAB");
-	if (!setting || !*setting) return;
-	static const std::string name(setting, std::strcspn(setting, ","));
-	static const int seconds = std::strchr(setting, ',') ? std::atoi(std::strchr(setting, ',') + 1) : 5;
-	static std::uint64_t done = 0, seen = 0;
-	static ULONGLONG since = 0;
-	const sf4e::training::View view = ReadTrainingLab();
-	if (!view.available || !view.ready || view.generation == done) return;
-	const ULONGLONG now = GetTickCount64();
-	if (view.generation != seen) {
-		seen = view.generation;
-		since = now;
-	}
-	if (now - since < static_cast<ULONGLONG>(seconds) * 1000) return;
-	done = view.generation;
-	const auto submit = [](sf4e::training::Command command) { return SubmitTrainingLab(command); };
-	const bool loaded = sf4e::ui::LoadTrainingRecording(view, submit, name);
-	if (loaded) sf4e::ui::TrainingPlayPress(view, submit);
-	sfxt::Log("dev lab: recording %s %s", name.c_str(), loaded ? "loaded and played" : "not loaded");
-}
-
-// SFXT_DEV_HITBOXES=1: the lab's hitbox viewer on (for this process; training.json is not written). Once per process.
-static void ReadDevHitboxes() {
-	static bool read = false;
-	if (std::exchange(read, true) || !std::getenv("SFXT_DEV_HITBOXES")) return;
-	sf4e::training::MeterOptions options = sf4e::ui::TrainingMeterOptions();
-	options.hitboxes = true;
-	sf4e::ui::SetTrainingMeterOptions(options);
-	sfxt::Log("dev training: the hitbox viewer is on");
-}
-
 void TickDevRoom() {
-	ReadDevTrainingDummy();
-	ReadDevHitboxes();
-	TickDevLab();
 	TickDevEdit();
-	TickDevTraining();
+	TickDevTrainingSwitches(); // DevTraining.hxx
 	if (std::optional<DevRoom>& room = TheDevRoom()) room->Tick();
 }
 

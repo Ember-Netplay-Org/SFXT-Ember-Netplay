@@ -30,20 +30,8 @@ template <class T> T At(const std::uint8_t* object, std::size_t offset) {
 	return value;
 }
 
-// A vector of the Setting: its records' first byte and their count.
-struct Records {
-	std::uint8_t* first = nullptr;
-	int count = 0;
-};
-Records VectorAt(const std::uint8_t* live, std::size_t offset, std::size_t record) {
-	auto* begin = At<std::uint8_t*>(live, offset);
-	auto* end = At<std::uint8_t*>(live, offset + 4);
-	if (!begin || end < begin) return {};
-	return {begin, static_cast<int>(static_cast<std::size_t>(end - begin) / record)};
-}
-
 std::uint8_t* PlayerRecord(const std::uint8_t* live, int player) {
-	const Records players = VectorAt(live, setting::kPlayers, setting::kPlayerRecord);
+	const setting::Records players = setting::RecordsAt(live, setting::kPlayers, setting::kPlayerRecord);
 	if (player < 0 || player >= players.count) return nullptr;
 	return players.first + static_cast<std::size_t>(player) * setting::kPlayerRecord;
 }
@@ -82,7 +70,7 @@ std::uint8_t* LiveSetting(void* system) {
 
 std::optional<TrainingSlots> ReadTrainingSlots(const std::uint8_t* live) {
 	if (!live) return std::nullopt;
-	const Records charas = VectorAt(live, setting::kCharas, setting::kCharaRecord);
+	const setting::Records charas = setting::RecordsAt(live, setting::kCharas, setting::kCharaRecord);
 	if (charas.count < 4) return std::nullopt;
 	const auto slotOf = [&](int chara) {
 		const int player = At<std::int32_t>(charas.first, static_cast<std::size_t>(chara) * setting::kCharaRecord + setting::kCharaPlayer);

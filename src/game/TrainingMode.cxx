@@ -95,6 +95,10 @@ void TrainingArm::Arm(const TrainingLaunch& launch, long frameEnd) {
 }
 
 TrainingArm::Step TrainingArm::Frame(long frameEnd, bool mainMenu) {
+	if (std::holds_alternative<Filled>(state_)) {
+		if (mainMenu) state_ = std::monostate{};
+		return Step::Idle;
+	}
 	if (std::holds_alternative<std::monostate>(state_)) return Step::Idle;
 	// Entered (or bound) and back at the main menu: MenuFlow gave the entry up, or the mode never took the launch.
 	const Waiting* waiting = std::get_if<Waiting>(&state_);
@@ -116,17 +120,18 @@ void TrainingArm::Entered(bool asked) {
 void TrainingArm::ModeMade(void* mode) {
 	if (Waiting* waiting = std::get_if<Waiting>(&state_)) state_ = Bound{waiting->launch, mode};
 	else if (Bound* bound = std::get_if<Bound>(&state_)) bound->mode = mode;
+	else state_ = std::monostate{}; // the player's own Training (or a mode after the filled one): the game's
 }
 
 bool TrainingArm::Skips() const {
-	return std::holds_alternative<Bound>(state_);
+	return std::holds_alternative<Bound>(state_) || std::holds_alternative<Filled>(state_);
 }
 
 std::optional<TrainingArm::Bound> TrainingArm::Take() {
 	const Bound* bound = std::get_if<Bound>(&state_);
 	if (!bound) return std::nullopt;
 	Bound taken = *bound;
-	state_ = std::monostate{};
+	state_ = Filled{taken.mode};
 	return taken;
 }
 

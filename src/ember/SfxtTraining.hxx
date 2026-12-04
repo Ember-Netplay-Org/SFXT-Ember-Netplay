@@ -8,9 +8,12 @@
 //   - While a room member trains, the room shows them in Training (the runtime's SayTraining reads ControlsAvailable),
 //     and an opponent who sits down calls them back: the battle leaves for the main menu after the call's countdown
 //     (the library's training::CallFollower), the way the game's own pause menu leaves it, and the shell opens on their table.
-//   - Go now cuts the countdown short (the pad's View, Enter: SfxtShell); F10 in a room's Training goes back to the room.
-// Everything of the battle itself (dummy, gauges, record and playback, reset, key display, attack data) is the game's
-// pause menu's. Game thread.
+//   - Go now cuts the countdown short (the pad's View, Enter: SfxtShell); F10 in a room's Training goes back to the room
+//     (the lab's hotkeys: SfxtTrainingHost).
+// Ember's lab over the battle (recordings, the dummy's reply, the meter, the hitboxes) is SfxtTrainingLab's and
+// SfxtTrainingHost's; the dummy's settings, gauges, the game's own one-slot record and playback, reset, key display and
+// attack data stay the game's pause menu's. Game thread; the call is set from the runtime's tick (SetCall), so the view
+// and the call are behind a lock.
 
 #include "game/TrainingMode.hxx"
 

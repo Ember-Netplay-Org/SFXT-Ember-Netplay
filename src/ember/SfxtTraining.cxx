@@ -80,7 +80,10 @@ void Launch(const char* why, const char* notice)
 // An armed launch enters Training once the main menu is free; the player hears when the game did not take it.
 void PumpLaunch()
 {
-	if (sfxt::game::PumpTraining() != sfxt::game::TrainingArm::Step::GaveUp || !s_armedNotice) return;
+	const sfxt::game::TrainingArm::Step step = sfxt::game::PumpTraining();
+	// Taken by its battle: no notice is owed.
+	if (step != sfxt::game::TrainingArm::Step::GaveUp && !sfxt::game::TrainingLaunchArmed()) s_armedNotice = nullptr;
+	if (step != sfxt::game::TrainingArm::Step::GaveUp || !s_armedNotice) return;
 	sfxt::Log("training: the game did not take the Training launch: %s", sfxt::game::Describe(sfxt::game::TrainingRefusal::NotEntered));
 	facade::PushAlert(sf4e::loc::T(s_armedNotice), sf4e::NoticeSeverity::Warning);
 	s_armedNotice = nullptr;
@@ -115,7 +118,7 @@ public:
 		std::lock_guard lock(s_mutex);
 		s_call = call;
 	}
-	// Nothing of SFxT's Training is captured (no Ember lab over it yet).
+	// Nothing of SFxT's Training is captured: the capture is SF4's combo check's, which SFxT's lab does not offer.
 	void StopCapture() override {}
 };
 

@@ -66,12 +66,10 @@ namespace {
 template <class T> T& At(std::uint8_t* p, std::size_t offset) {
 	return *reinterpret_cast<T*>(p + offset);
 }
-// A vector's elements in a Setting (begin, end at `vector`), `size` bytes each.
+// A vector's elements in a Setting (setting::RecordsAt), `size` bytes each.
 template <class F> void Each(std::uint8_t* data, std::size_t vector, std::size_t size, F&& f) {
-	std::uint8_t* begin = At<std::uint8_t*>(data, vector);
-	std::uint8_t* end = At<std::uint8_t*>(data, vector + 4);
-	int index = 0;
-	for (std::uint8_t* e = begin; e && e + size <= end; e += size) f(e, index++);
+	const setting::Records records = setting::RecordsAt(data, vector, size);
+	for (int index = 0; index < records.count; ++index) f(records.first + static_cast<std::size_t>(index) * size, index);
 }
 
 // A side or player record starts with its name, an MSVC std::string (size +0x10, capacity +0x14): an empty inline one
@@ -120,16 +118,14 @@ void ForceSetting(std::uint8_t* data, const BattleLaunch& launch, std::span<cons
 		ClearEmptyName(player);
 		At<std::uint32_t>(player, 0x18) = 0;
 		At<std::uint32_t>(player, 0x5C) = 0;
-		At<int>(player, 0x1C) = 0;
-		At<int>(player, 0x20) = index;
+		At<int>(player, kPlayerKind) = kKindPad;
+		At<int>(player, kPlayerDevice) = index;
 		At<int>(player, 0x24) = -1;
 	});
 }
 
 int PlayerRecords(const std::uint8_t* data) {
-	const std::uint8_t* begin = *reinterpret_cast<const std::uint8_t* const*>(data + setting::kPlayers);
-	const std::uint8_t* end = *reinterpret_cast<const std::uint8_t* const*>(data + setting::kPlayers + 4);
-	return begin && end >= begin ? static_cast<int>((end - begin) / setting::kPlayerRecord) : 0;
+	return setting::RecordsAt(data, setting::kPlayers, setting::kPlayerRecord).count;
 }
 
 std::vector<std::string> DescribeSetting(const std::uint8_t* data) {

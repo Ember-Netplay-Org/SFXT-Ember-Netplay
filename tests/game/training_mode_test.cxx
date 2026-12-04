@@ -159,8 +159,10 @@ void AnArmedLaunchWaitsForTheMainMenuThenEntersOnce() {
 	CHECK(arm.Frame(152, false) == TrainingArm::Step::Waiting);
 	const std::optional<TrainingArm::Bound> bound = arm.Take();
 	CHECK(bound && bound->mode == &mode && bound->launch.dummyAction == DummyAction::Cpu);
-	CHECK(!arm.Armed() && !arm.Skips() && !arm.Take());
-	CHECK(arm.Frame(153, true) == TrainingArm::Step::Idle);
+	// Filled: the step is asked again, and still skips; nothing more to fill; the main menu back ends it.
+	CHECK(!arm.Armed() && arm.Skips() && !arm.Take());
+	CHECK(arm.Frame(153, false) == TrainingArm::Step::Idle && arm.Skips());
+	CHECK(arm.Frame(154, true) == TrainingArm::Step::Idle && !arm.Skips());
 }
 
 void AModeMadeWithNoLaunchIsTheGames() {
