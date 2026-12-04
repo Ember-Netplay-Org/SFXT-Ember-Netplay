@@ -147,7 +147,7 @@ std::optional<EffectsOff> BattleEffects::BeginBattle(std::uint32_t seed, GameMem
 	}
 	const EvaLockGuard lock(memory_, build_->evaManager);
 	memory_.Store(build_->evaManager + eva::kSeed, EffectSeed(seed));
-	pools_->TagLiveAsStage();
+	pools_->BeginBattle(StageSeed(seed));
 	return std::nullopt;
 }
 
