@@ -109,10 +109,10 @@ void BattleSound::Restore(int slot, int frame) {
 	log_.Detail("sound: restore frame %d", frame);
 }
 
-void BattleSound::Sync(int confirmedFrame) {
+void BattleSound::Sync() {
 	assert(game_ && "BattleSound: InstallInto first");
 	// Before the first FIGHT no GGPO frame moves, so nothing is held.
-	stubs_.Sync(frame_.fight ? confirmedFrame : kAllConfirmed);
+	stubs_.Sync();
 	if (log_.Detailed()) audit_->AfterSync(stubs_, frame_.frame, frame_.fight);
 }
 

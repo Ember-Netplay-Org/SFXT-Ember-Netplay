@@ -137,6 +137,21 @@ void AMatchDroppedBeforeItsBattleIsNotPlayed() {
 	CHECK_EQ(m.battle.updates, 1);
 }
 
+// A plan whose local side is not 0 or 1 is refused before anything indexes the remotes by it; the battle still waits.
+void APlanWithNoRealSideIsRefused() {
+	Machine m;
+	CHECK(m.netplay.Arm(kSeed));
+	m.Launch();
+	SessionPlan plan;
+	plan.localSide = 2;
+	std::string why;
+	CHECK(!m.netplay.StartSession(plan, &why));
+	CHECK(why.find("local side 2") != std::string::npos);
+	CHECK(m.netplay.Phase() == BattlePhase::Loaded);
+	m.netplay.Leave(LeaveReason::Aborted);
+	m.Gone();
+}
+
 void APeerThatNeverSynchronisesHoldsTheBattleUntilItIsLeft() {
 	Machine m;
 	CHECK(m.netplay.Arm(kSeed));
@@ -361,6 +376,7 @@ int main(int argc, char** argv) {
 	if (!std::strcmp(which, "phases")) {
 		ArmingBeforeTheBattleExistsHoldsItsFirstFrame();
 		AMatchDroppedBeforeItsBattleIsNotPlayed();
+		APlanWithNoRealSideIsRefused();
 		APeerThatNeverSynchronisesHoldsTheBattleUntilItIsLeft();
 		ABattleHeldForAMatchThatIsGoneLeaves();
 	} else if (!std::strcmp(which, "match")) {

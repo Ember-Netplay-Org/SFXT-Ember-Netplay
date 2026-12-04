@@ -91,6 +91,9 @@ FakeProcess::FakeProcess() : driver_(std::make_unique<Driver>()) {
 	a_.flow.fightScene = fightScene;
 	a_.rng.emRandom = vtables_.Add({nullptr});
 	a_.rng.emRandomSingleton = Global{vtables_.Add({nullptr}).va}; // a word of the fake image: the singleton's seed
+	// The job scheduler: words of the fake image up to its worker switch (+0x40), which SimFrame clears around each update.
+	a_.jobs.scheduler = Global{vtables_.Add({nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+	                                         nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr}).va};
 	a_.rings.Add(time, 0x58);
 	a_.rings.Add(match, 0x1CC);
 	a_.rings.Add(fighter, 0x3704);

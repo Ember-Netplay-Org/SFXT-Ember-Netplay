@@ -2,7 +2,7 @@
 #include "lab/NetplayCoverage.hxx"
 
 #include "battle/GameBattle.hxx"
-#include "battle/SessionGame.hxx"
+#include "battle/SaveWatch.hxx"
 #include "lab/Coverage.hxx"
 
 #include <climits>
@@ -37,12 +37,12 @@ public:
 			newest_ = frame;
 			coverage_.At(frame);
 			if (const std::uint8_t* machine = game_.View().FlowMachine()) coverage_.Request(machine + kRequest, game_.View());
-			coverage_.Live(game_.View(), !game_.InputsIgnored());
+			coverage_.Live(game_.View(), game_.Hud(), !game_.InputsIgnored());
 		}
 		if (inner_) inner_->Saved(slot, frame);
 	}
 	void End() override {
-		if (game_.Bound()) coverage_.End(battle_, game_.View());
+		if (game_.Bound()) coverage_.End(battle_, game_.View(), std::nullopt); // the room match's result is the session's line
 		if (inner_) inner_->End();
 	}
 
@@ -56,9 +56,8 @@ private:
 
 } // namespace
 
-battle::SaveWatch* NetplayCoverage(battle::GameBattle& game, battle::SaveWatch* inner, netplay::LogSink log) {
-	static CoverageWatch watch(game, inner, std::move(log));
-	return &watch;
+std::unique_ptr<battle::SaveWatch> MakeNetplayCoverage(battle::GameBattle& game, battle::SaveWatch* inner, netplay::LogSink log) {
+	return std::make_unique<CoverageWatch>(game, inner, std::move(log));
 }
 
 } // namespace sfxt::lab

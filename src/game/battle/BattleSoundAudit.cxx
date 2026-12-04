@@ -30,7 +30,8 @@ void SoundAudit::AfterSync(const net::SoundStubs& stubs, int frame, bool fight) 
 		log_.Detail("sound: real %08x stopped playing after %d frames (%s)", static_cast<unsigned>(real.handle), syncs_ - heard.since, state);
 	};
 	for (const net::Sound& real : stubs.RealSounds()) look(real, "followed");
-	for (const net::Sound& real : stubs.Released()) look(real, "playing out");
+	for (const net::SoundStubs::PlayingOut& out : stubs.PlayingOutSounds())
+		look(out.sound, out.why == net::SoundStubs::PlayingOut::Why::Released ? "playing out" : "parked");
 	for (auto entry = heard_.begin(); entry != heard_.end();) {
 		if (entry->second.seen) {
 			++entry;

@@ -19,13 +19,14 @@
 //     by the attacker's move flags, Gem activations, AssaultStart (Cross Assault), PandoraStart, Reversal, the recovery
 //     group (ThrowThru, QuickStanding, CancelChange, FrontRise), Counter, and word 13, the rounds won. They are battle
 //     state (in the director's memento), so a replay never counts twice;
-//   - the teams themselves (lab/TeamWatch), after each live frame: tag-ins by the kind the game wrote, Cross Assault
-//     entries, each team's highest Cross Gauge.
+//   - the teams themselves (lab/TeamWatch), after each live frame: tags (a side's point index changing in the cockpit's
+//     cache), Cross Assault entries, each team's highest Cross Gauge.
 // A battle's line and the run's running totals are logged at the battle's end. Game thread only.
 
 #include <array>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -50,12 +51,14 @@ public:
 	// The scene machine's request now (its 0x1C bytes): counted when it changes, and the Match director's tallies read.
 	void Request(const std::uint8_t* request, const game::BattleSystem& s);
 	void Posted(game::BattleEffects::StagePost kind, const void* what) override;
-	// After each live frame (`fight`: of the Fight scene): the teams' tags, Cross Assault entries and gauge.
-	void Live(const game::BattleSystem& s, bool fight) { teams_.Live(s, fight); }
+	// After each live frame (`fight`: of the Fight scene): the teams' tags (the cockpit's point indices, `hud`), Cross
+	// Assault entries and gauge.
+	void Live(const game::BattleSystem& s, const game::HudResync& hud, bool fight) { teams_.Live(s, hud, fight); }
 	// The battle's result is final, or the battle ends: its line, the Match director's tallies (read now if the director
 	// still lives, else at the last scene change) and the run's totals, once per battle (the counts after the first call
 	// stay out of them).
-	void End(unsigned battle, const game::BattleSystem& s);
+	// `winnerSide`: the match's result when it is final (-1 a draw: neither side won more rounds).
+	void End(unsigned battle, const game::BattleSystem& s, std::optional<int> winnerSide);
 
 private:
 	using Counts = std::map<std::string, int>;
@@ -68,6 +71,7 @@ private:
 	static std::vector<std::string> Lines(const Counts& counts);
 	void Count(std::string key);
 	void ReadTallies(const game::BattleSystem& s);
+	void CountRoundEnd(const game::BattleSystem& s);
 	void LogTallies(unsigned battle);
 
 	netplay::LogSink log_;
@@ -77,6 +81,7 @@ private:
 	TeamWatch teams_;
 	unsigned battles_ = 0;
 	bool ended_ = false;
+	bool roundEndCounted_ = false; // the round being fought, or the last, has its end kind counted
 	int frame_ = -1; // the newest frame played, when a room match tells it (At)
 };
 

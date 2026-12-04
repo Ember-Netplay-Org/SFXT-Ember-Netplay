@@ -38,6 +38,19 @@ Steam function is in `D:\sfxt-re\corpus\names-community.tsv`.
   determinism log's constructor leftovers it names (C1's three fighter words exactly, C3's motion words), E1, E2, E3,
   E6, E7. E4 is "missed" because it is not a gap (finding F2).
 
+- **2026-12-04 (in-game lab, ninth engineer): MISSING 0.** The table rebuilt from the same facts after E6 widened to
+  +0x10..+0x40, E12 (camera), E13 (sound holders) and the Vfx visuals' unsaved words (668ce87f) went into the code:
+  89 MISSING ranges became 73; the 73 have reviewed verdicts with reasons in `tools/coverage/reviewed.py` (19 words not
+  in a netplay battle: the CPU player, Training, the input director's online-session words, F3's item 3; 63 words with
+  no effect under rollback in about 1.1 million synctest frames: F4-F6; 5 context-mixing rows). `check_coverage.py`
+  exits 0 and is registered in ctest (SfxtToolsCoverageTable).
+- **2026-12-04 (tenth engineer): three reviewed words proven statically.** Of the 63 "no effect under rollback" words,
+  Chara::Detail::StatusComponent +0x18..+0x20 (a weak_ptr its update makes again from a battle-lifetime component before
+  anything reads it) and Detail::System +0x0 (written only by ~System) now carry static proofs from the corpus
+  (`reviewed.NO_STATE_STATIC`); 60 rest on the synctest. Looked at and left: Action::AttackHolder/HitHolder +0x14 (the
+  per-attack "limit reached" mask that slot 4 reads): its slot 2 sets bits from counters the fighter's memento holds, and
+  whether the fighter's record reaches +0x14 through its component table is the audit's limit 1, so no static proof yet.
+
 ## 2. Findings, most important first
 
 **F1. The update control struct holds more state than E6 saves.** System +0x54 (BattleObjects `kControl`; the same
@@ -164,7 +177,10 @@ object A's pointer field +0xNN points at. Verdicts:
 | flow scene | a `Flow::*` scene object: FlowState's exit/enter and R34 (loads target Fight frames only) handle it |
 | excluded | `Battle::ReplayIO` (E11: idle offline, asserted at Bind) |
 | memento object | the save's own storage |
-| MISSING | none of the above, a gameplay class, read back by gameplay code in the update |
+| not in a netplay battle | reviewed (tools/coverage/reviewed.py): the CPU player, Training mode, the native online session's input words |
+| reviewed: no effect under rollback | reviewed (tools/coverage/reviewed.py, each row with its reason): in no memento the audit found, and the in-game synctest met no difference from it over about 1.1 million frames; the first suspects if a set fails |
+| reviewed: no rollback state (static proof) | reviewed (tools/coverage/reviewed.py, each row with its proof): the decompile corpus shows the word holds nothing a restore must put back (made again from battle-lifetime objects at the start of every update, or written only by the destructor) |
+| MISSING | none of the above, a gameplay class, read back by gameplay code in the update, and no reviewed row |
 | unknown | none of the above and no reader found in the update |
 
 Why the cross-check's misses and partial hits happened (the measure of how far the table can be trusted):
@@ -192,17 +208,8 @@ One block per owner the update writes (a class by its RTTI name, or `Class->+0xN
 
 **AI::ActorFactory**: image pointer (vftable or static: lifecycle) 1
 
-**AI::Detail::Actor**: MISSING 6, lifecycle (written only by constructors/destructors) 7, image pointer (vftable or static: lifecycle) 2, actor header 9, outside the class (context mixing) 50, registry 5, covered 14
+**AI::Detail::Actor**: not in a netplay battle (CPU player, Training mode, the native online session) 6, lifecycle (written only by constructors/destructors) 7, image pointer (vftable or static: lifecycle) 2, actor header 9, outside the class (context mixing) 50, registry 5, covered 14
 covered words: 14 in 8 ranges (memento)
-
-| offset | written by | memento | extra | hashed | verdict | readers |
-|---|---|---|---|---|---|---|
-| +0x58 | AI::Detail::Actor::vf11 | no |  | - | MISSING | AI::Detail::Actor::vf11, AI::Detail::Actor::vf4 |
-| +0x6C | AI::Detail::Actor::vf11, AI::Detail::Actor::vf4 | no |  | - | MISSING | AI::Detail::Actor::vf11, AI::Detail::Actor::vf4 |
-| +0xA0 | sub_413C70, sub_8579E0 | no |  | - | MISSING | AI::Detail::Actor::vf11, sub_8579E0 |
-| +0xA4 | sub_4136F0, sub_413C70 +1 | no |  | - | MISSING | AI::Detail::Actor::vf11, sub_8579E0 |
-| +0xA8 | sub_413C70, sub_8579E0 | no |  | - | MISSING | sub_4136F0, sub_80E470 |
-| +0xB4 | AI::Detail::Actor::vf12 | no |  | - | MISSING | sub_B53570 |
 
 **AI::Detail::Actor::Memento**: memento object (the save's own storage) 1
 
@@ -218,34 +225,28 @@ covered words: 14 in 8 ranges (memento)
 
 **Action::Actor::Memento**: memento object (the save's own storage) 1
 
-**Action::ActorType**: MISSING 2, unknown (no reader found) 1, image pointer (vftable or static: lifecycle) 1
+**Action::ActorType**: unknown (no reader found) 1, image pointer (vftable or static: lifecycle) 1, outside the class (context mixing) 2
 
 | offset | written by | memento | extra | hashed | verdict | readers |
 |---|---|---|---|---|---|---|
-| +0x4 | XG::SFTK::Prop::Enumeration::vf0 | no |  | - | MISSING | XG::SFTK::Prop::Enumeration::vf0 |
 | +0x14 | XG::SFTK::Prop::Enumeration::vf0 | no |  | - | unknown (no reader found) |  |
-| +0x18 | XG::SFTK::Prop::Enumeration::vf0 | no |  | - | MISSING | XG::SFTK::Prop::Enumeration::vf0 |
 
-**Action::AttackHolder**: MISSING 2, unknown (no reader found) 37, lifecycle (written only by constructors/destructors) 3, image pointer (vftable or static: lifecycle) 1
+**Action::AttackHolder**: reviewed: no effect under rollback (R2 synctest) 2, unknown (no reader found) 37, lifecycle (written only by constructors/destructors) 3, image pointer (vftable or static: lifecycle) 1
 
 | offset | written by | memento | extra | hashed | verdict | readers |
 |---|---|---|---|---|---|---|
-| +0x14 | Action::AttackHolder::vf1, Action::AttackHolder::vf2 | no |  | - | MISSING | Action::AttackHolder::vf4 |
 | +0x18..+0x98 | sub_497870 | no |  | - | unknown (no reader found) |  |
 | +0x98 | Action::AttackHolder::vf1, Action::AttackHolder::vf3 +1 | no |  | - | unknown (no reader found) |  |
-| +0xA0 | Action::AttackHolder::vf1, Action::AttackHolder::vf3 | no |  | - | MISSING | Action::AttackHolder::vf1, Action::AttackHolder::vf3 |
 | +0x104..+0x10C | Action::AttackHolder::vf7 | no |  | - | unknown (no reader found) |  |
 | +0x10C..+0x114 | Action::AttackHolder::vf1 | no |  | - | unknown (no reader found) |  |
 
 **Action::AttributeParam**: image pointer (vftable or static: lifecycle) 1
 
-**Action::AttributeType**: MISSING 2, unknown (no reader found) 1, image pointer (vftable or static: lifecycle) 1
+**Action::AttributeType**: unknown (no reader found) 1, image pointer (vftable or static: lifecycle) 1, outside the class (context mixing) 2
 
 | offset | written by | memento | extra | hashed | verdict | readers |
 |---|---|---|---|---|---|---|
-| +0x4 | XG::SFTK::Prop::Enumeration::vf0 | no |  | - | MISSING | XG::SFTK::Prop::Enumeration::vf0 |
 | +0x14 | XG::SFTK::Prop::Enumeration::vf0 | no |  | - | unknown (no reader found) |  |
-| +0x18 | XG::SFTK::Prop::Enumeration::vf0 | no |  | - | MISSING | XG::SFTK::Prop::Enumeration::vf0 |
 
 **Action::BAC::$00USPEED::?$DataParam**: image pointer (vftable or static: lifecycle) 1
 
@@ -263,11 +264,7 @@ covered words: 14 in 8 ranges (memento)
 
 **Action::BAC::UBRANCH::$0A::?$DataParam**: image pointer (vftable or static: lifecycle) 1
 
-**Action::BodyHolder**: MISSING 1, lifecycle (written only by constructors/destructors) 5, image pointer (vftable or static: lifecycle) 1
-
-| offset | written by | memento | extra | hashed | verdict | readers |
-|---|---|---|---|---|---|---|
-| +0x18 | Action::BodyHolder::vf1, Action::BodyHolder::vf3 +2 | no |  | - | MISSING | Action::BodyHolder::vf1, Action::BodyHolder::vf3 +1 |
+**Action::BodyHolder**: reviewed: no effect under rollback (R2 synctest) 1, lifecycle (written only by constructors/destructors) 5, image pointer (vftable or static: lifecycle) 1
 
 **Action::Component**: lifecycle (written only by constructors/destructors) 1, image pointer (vftable or static: lifecycle) 1
 
@@ -277,23 +274,16 @@ covered words: 34 in 27 ranges (memento)
 **Action::Engine**: image pointer (vftable or static: lifecycle) 1, covered 1
 covered words: 1 in 1 ranges (memento)
 
-**Action::Engine::Impl**: MISSING 1
-
-| offset | written by | memento | extra | hashed | verdict | readers |
-|---|---|---|---|---|---|---|
-| +0x0 | IMementoable_____::vf5 | no |  | - | MISSING | XG::SFTK::Action::Engine::Impl::vf2 |
-
 **Action::Engine::Impl::Memento**: memento object (the save's own storage) 1
 
 **Action::EventMessage**: image pointer (vftable or static: lifecycle) 1
 
 **Action::EventParam**: image pointer (vftable or static: lifecycle) 1
 
-**Action::HitHolder**: MISSING 1, unknown (no reader found) 32, lifecycle (written only by constructors/destructors) 3, image pointer (vftable or static: lifecycle) 1
+**Action::HitHolder**: reviewed: no effect under rollback (R2 synctest) 1, unknown (no reader found) 32, lifecycle (written only by constructors/destructors) 3, image pointer (vftable or static: lifecycle) 1
 
 | offset | written by | memento | extra | hashed | verdict | readers |
 |---|---|---|---|---|---|---|
-| +0x14 | Action::HitHolder::vf1, Action::HitHolder::vf2 | no |  | - | MISSING | Action::HitHolder::vf4 |
 | +0x18..+0x98 | sub_497870 | no |  | - | unknown (no reader found) |  |
 
 **Action::IActionable**: unknown (no reader found) 1
@@ -329,7 +319,8 @@ covered words: 4 in 1 ranges (memento)
 
 **Camera::ActorFactory**: presentation 1
 
-**Camera::Detail::Actor**: presentation 45
+**Camera::Detail::Actor**: presentation 13, covered 32
+covered words: 32 in 21 ranges (E E12)
 
 **Chara::Actor**: lifecycle (written only by constructors/destructors) 8, image pointer (vftable or static: lifecycle) 2
 
@@ -342,13 +333,8 @@ covered words: 1 in 1 ranges (memento)
 
 **Chara::CoordinatorFactory**: image pointer (vftable or static: lifecycle) 1
 
-**Chara::Detail::ALS::UniqueControlComponent**: MISSING 2, lifecycle (written only by constructors/destructors) 3, image pointer (vftable or static: lifecycle) 2, covered 1
-covered words: 1 in 1 ranges (memento)
-
-| offset | written by | memento | extra | hashed | verdict | readers |
-|---|---|---|---|---|---|---|
-| +0x6C | Chara::Detail::UniqueControlComponent::vf9 | no |  | - | MISSING | Chara::Detail::UniqueControlComponent::vf9 |
-| +0x70 | Chara::Detail::ALS::UniqueControlComponent::vf9 | no |  | - | MISSING | Chara::Detail::ALS::UniqueControlComponent::vf9 |
+**Chara::Detail::ALS::UniqueControlComponent**: lifecycle (written only by constructors/destructors) 3, image pointer (vftable or static: lifecycle) 2, covered 3
+covered words: 3 in 3 ranges (E E13, memento)
 
 **Chara::Detail::ActionComponent**: lifecycle (written only by constructors/destructors) 2, image pointer (vftable or static: lifecycle) 7, covered 60
 covered words: 60 in 47 ranges (E E3, memento)
@@ -383,19 +369,11 @@ covered words: 1 in 1 ranges (memento)
 **Chara::Detail::CDY::UniqueControlComponent**: lifecycle (written only by constructors/destructors) 3, image pointer (vftable or static: lifecycle) 2, covered 1
 covered words: 1 in 1 ranges (memento)
 
-**Chara::Detail::CommandComponent**: MISSING 8, unknown (no reader found) 1, lifecycle (written only by constructors/destructors) 5, image pointer (vftable or static: lifecycle) 2
+**Chara::Detail::CommandComponent**: reviewed: no effect under rollback (R2 synctest) 8, unknown (no reader found) 1, lifecycle (written only by constructors/destructors) 5, image pointer (vftable or static: lifecycle) 2
 
 | offset | written by | memento | extra | hashed | verdict | readers |
 |---|---|---|---|---|---|---|
-| +0x2C | Chara::Detail::CommandComponent::vf21, sub_8BFDC0 +1 | no |  | - | MISSING | sub_8BFDC0, sub_8C2430 |
-| +0x30 | Chara::Detail::CommandComponent::vf21, sub_8C2070 | no |  | - | MISSING | sub_8C2430, sub_B142B0 |
-| +0x34 | Chara::Detail::CommandComponent::vf21, sub_8BFF70 +1 | no |  | - | MISSING | sub_8BFDC0, sub_8BFF70 |
 | +0x38 | Chara::Detail::CommandComponent::vf21, sub_8BFDC0 +1 | no |  | - | unknown (no reader found) |  |
-| +0x3C | Chara::Detail::CommandComponent::vf21, sub_8BFDC0 +1 | no |  | - | MISSING | sub_8BFDC0, sub_8BFF70 +1 |
-| +0x40 | Chara::Detail::CommandComponent::vf21, sub_8C2070 | no |  | - | MISSING | sub_B14220 |
-| +0x44 | Chara::Detail::CommandComponent::vf21, sub_8C2430 | no |  | - | MISSING | sub_8BFF70 |
-| +0x48 | Chara::Detail::CommandComponent::vf21, sub_8BFDC0 +1 | no |  | - | MISSING | sub_8C2430 |
-| +0x64 | Chara::Detail::CommandComponent::vf11, Chara::Detail::CommandComponent::vf9 | no |  | - | MISSING | Chara::Detail::CommandComponent::vf11, Chara::Detail::CommandComponent::vf9 |
 
 **Chara::Detail::CommandComponent::Memento**: memento object (the save's own storage) 1
 
@@ -403,20 +381,13 @@ covered words: 1 in 1 ranges (memento)
 
 **Chara::Detail::CommandSequencer::Memento**: memento object (the save's own storage) 1
 
-**Chara::Detail::Coordinator**: MISSING 10, unknown (no reader found) 4, lifecycle (written only by constructors/destructors) 5, image pointer (vftable or static: lifecycle) 2, actor header 9, outside the class (context mixing) 50, registry 5, covered 14
+**Chara::Detail::Coordinator**: reviewed: no effect under rollback (R2 synctest) 10, unknown (no reader found) 4, lifecycle (written only by constructors/destructors) 5, image pointer (vftable or static: lifecycle) 2, actor header 9, outside the class (context mixing) 50, registry 5, covered 14
 covered words: 14 in 8 ranges (memento)
 
 | offset | written by | memento | extra | hashed | verdict | readers |
 |---|---|---|---|---|---|---|
-| +0x58 | sub_477D40, sub_47E450 | no |  | - | MISSING | Chara::Detail::Coordinator::vf2, Chara::Detail::Coordinator::vf3 +4 |
-| +0x5C | Chara::Detail::Coordinator::vf3, sub_477D40 +1 | no |  | - | MISSING | Chara::Detail::Coordinator::vf2, Chara::Detail::Coordinator::vf3 +4 |
-| +0x60 | sub_477D40, sub_47E450 | no |  | - | MISSING | Projectile::Detail::AliveState::vf6, sub_485890 |
-| +0xB8 | Chara::Detail::Coordinator::vf26 | no |  | - | MISSING | Chara::Detail::Coordinator::vf2 |
-| +0xF0..+0x100 | sub_886D30 | no |  | - | MISSING | Projectile::Detail::SuspendState::vf6, sub_885C20 +1 |
 | +0x124 | sub_B54F70 | no |  | - | unknown (no reader found) |  |
-| +0x130 | Chara::Detail::RingInState::vf16 | no |  | - | MISSING | Chara::Detail::RingOutState::vf16 |
 | +0x134 | Chara::Detail::RingInState::vf16 | no |  | - | unknown (no reader found) |  |
-| +0x138 | Chara::Detail::RingInState::vf16 | no |  | - | MISSING | Chara::Detail::AssaultState::vf16 |
 | +0x13C | Chara::Detail::RingInState::vf16 | no |  | - | unknown (no reader found) |  |
 | +0x170 | Chara::Detail::ForwardState::vf16 | no |  | - | unknown (no reader found) |  |
 
@@ -432,12 +403,8 @@ covered words: 14 in 8 ranges (memento)
 
 **Chara::Detail::ForwardState**: image pointer (vftable or static: lifecycle) 1
 
-**Chara::Detail::GUL::UniqueControlComponent**: MISSING 1, lifecycle (written only by constructors/destructors) 3, image pointer (vftable or static: lifecycle) 2, covered 1
-covered words: 1 in 1 ranges (memento)
-
-| offset | written by | memento | extra | hashed | verdict | readers |
-|---|---|---|---|---|---|---|
-| +0x6C | Chara::Detail::UniqueControlComponent::vf9 | no |  | - | MISSING | Chara::Detail::UniqueControlComponent::vf9 |
+**Chara::Detail::GUL::UniqueControlComponent**: lifecycle (written only by constructors/destructors) 3, image pointer (vftable or static: lifecycle) 2, covered 2
+covered words: 2 in 2 ranges (E E13, memento)
 
 **Chara::Detail::Gadget**: lifecycle (written only by constructors/destructors) 8, image pointer (vftable or static: lifecycle) 1
 
@@ -461,12 +428,8 @@ covered words: 1 in 1 ranges (memento)
 
 **Chara::Detail::HitState**: image pointer (vftable or static: lifecycle) 1
 
-**Chara::Detail::JRI::UniqueControlComponent**: MISSING 1, lifecycle (written only by constructors/destructors) 3, image pointer (vftable or static: lifecycle) 2, covered 1
-covered words: 1 in 1 ranges (memento)
-
-| offset | written by | memento | extra | hashed | verdict | readers |
-|---|---|---|---|---|---|---|
-| +0x6C | Chara::Detail::UniqueControlComponent::vf9 | no |  | - | MISSING | Chara::Detail::UniqueControlComponent::vf9 |
+**Chara::Detail::JRI::UniqueControlComponent**: lifecycle (written only by constructors/destructors) 3, image pointer (vftable or static: lifecycle) 2, covered 2
+covered words: 2 in 2 ranges (E E13, memento)
 
 **Chara::Detail::JumpState**: image pointer (vftable or static: lifecycle) 1
 
@@ -474,33 +437,17 @@ covered words: 1 in 1 ranges (memento)
 
 **Chara::Detail::LocationComponent**: image pointer (vftable or static: lifecycle) 1
 
-**Chara::Detail::OGR::UniqueControlComponent**: MISSING 1, lifecycle (written only by constructors/destructors) 3, image pointer (vftable or static: lifecycle) 2, covered 1
-covered words: 1 in 1 ranges (memento)
+**Chara::Detail::OGR::UniqueControlComponent**: lifecycle (written only by constructors/destructors) 3, image pointer (vftable or static: lifecycle) 2, covered 2
+covered words: 2 in 2 ranges (E E13, memento)
 
-| offset | written by | memento | extra | hashed | verdict | readers |
-|---|---|---|---|---|---|---|
-| +0x6C | Chara::Detail::UniqueControlComponent::vf9 | no |  | - | MISSING | Chara::Detail::UniqueControlComponent::vf9 |
+**Chara::Detail::PSN::UniqueControlComponent**: lifecycle (written only by constructors/destructors) 3, image pointer (vftable or static: lifecycle) 2, covered 2
+covered words: 2 in 2 ranges (E E13, memento)
 
-**Chara::Detail::PSN::UniqueControlComponent**: MISSING 1, lifecycle (written only by constructors/destructors) 3, image pointer (vftable or static: lifecycle) 2, covered 1
-covered words: 1 in 1 ranges (memento)
+**Chara::Detail::RAV::UniqueControlComponent**: lifecycle (written only by constructors/destructors) 3, image pointer (vftable or static: lifecycle) 2, covered 2
+covered words: 2 in 2 ranges (E E13, memento)
 
-| offset | written by | memento | extra | hashed | verdict | readers |
-|---|---|---|---|---|---|---|
-| +0x6C | Chara::Detail::UniqueControlComponent::vf9 | no |  | - | MISSING | Chara::Detail::UniqueControlComponent::vf9 |
-
-**Chara::Detail::RAV::UniqueControlComponent**: MISSING 1, lifecycle (written only by constructors/destructors) 3, image pointer (vftable or static: lifecycle) 2, covered 1
-covered words: 1 in 1 ranges (memento)
-
-| offset | written by | memento | extra | hashed | verdict | readers |
-|---|---|---|---|---|---|---|
-| +0x6C | Chara::Detail::UniqueControlComponent::vf9 | no |  | - | MISSING | Chara::Detail::UniqueControlComponent::vf9 |
-
-**Chara::Detail::RLN::UniqueControlComponent**: MISSING 1, lifecycle (written only by constructors/destructors) 3, image pointer (vftable or static: lifecycle) 2, covered 1
-covered words: 1 in 1 ranges (memento)
-
-| offset | written by | memento | extra | hashed | verdict | readers |
-|---|---|---|---|---|---|---|
-| +0x6C | Chara::Detail::UniqueControlComponent::vf9 | no |  | - | MISSING | Chara::Detail::UniqueControlComponent::vf9 |
+**Chara::Detail::RLN::UniqueControlComponent**: lifecycle (written only by constructors/destructors) 3, image pointer (vftable or static: lifecycle) 2, covered 2
+covered words: 2 in 2 ranges (E E13, memento)
 
 **Chara::Detail::RingInState**: image pointer (vftable or static: lifecycle) 1
 
@@ -514,11 +461,7 @@ covered words: 1 in 1 ranges (memento)
 
 **Chara::Detail::SequenceState**: image pointer (vftable or static: lifecycle) 1
 
-**Chara::Detail::SightControlComponent**: MISSING 10, image pointer (vftable or static: lifecycle) 1
-
-| offset | written by | memento | extra | hashed | verdict | readers |
-|---|---|---|---|---|---|---|
-| +0xB0..+0xD8 | Chara::Detail::SightControlComponent::vf3 | no |  | - | MISSING | Chara::Detail::SightControlComponent::vf3 |
+**Chara::Detail::SightControlComponent**: presentation 10, image pointer (vftable or static: lifecycle) 1
 
 **Chara::Detail::SkillState**: image pointer (vftable or static: lifecycle) 1
 
@@ -532,23 +475,14 @@ covered words: 1 in 1 ranges (memento)
 
 **Chara::Detail::StateMachine**: image pointer (vftable or static: lifecycle) 1
 
-**Chara::Detail::StatusComponent**: MISSING 2, image pointer (vftable or static: lifecycle) 2, covered 3
+**Chara::Detail::StatusComponent**: reviewed: no rollback state (static proof from the decompile corpus) 2, image pointer (vftable or static: lifecycle) 2, covered 3
 covered words: 3 in 3 ranges (memento)
-
-| offset | written by | memento | extra | hashed | verdict | readers |
-|---|---|---|---|---|---|---|
-| +0x18..+0x20 | sub_8A7220 | no |  | - | MISSING | sub_4898B0, sub_4D7B40 |
 
 **Chara::Detail::StatusComponent::Memento**: memento object (the save's own storage) 1
 
 **Chara::Detail::TakeoffState**: image pointer (vftable or static: lifecycle) 1
 
-**Chara::Detail::TriggerHolder**: MISSING 2, lifecycle (written only by constructors/destructors) 7, image pointer (vftable or static: lifecycle) 1
-
-| offset | written by | memento | extra | hashed | verdict | readers |
-|---|---|---|---|---|---|---|
-| +0x18 | Chara::Detail::TriggerHolder::vf1, Chara::Detail::TriggerHolder::vf3 +1 | no |  | - | MISSING | Chara::Detail::TriggerHolder::vf1, Chara::Detail::TriggerHolder::vf3 |
-| +0x28 | Chara::Detail::TriggerHolder::vf1, Chara::Detail::TriggerHolder::vf3 +1 | no |  | - | MISSING | Chara::Detail::TriggerHolder::vf1, Chara::Detail::TriggerHolder::vf3 |
+**Chara::Detail::TriggerHolder**: reviewed: no effect under rollback (R2 synctest) 2, lifecycle (written only by constructors/destructors) 7, image pointer (vftable or static: lifecycle) 1
 
 **Chara::Detail::TurnCState**: image pointer (vftable or static: lifecycle) 1
 
@@ -556,12 +490,8 @@ covered words: 3 in 3 ranges (memento)
 
 **Chara::Detail::TurnWState**: image pointer (vftable or static: lifecycle) 1
 
-**Chara::Detail::UniqueControlComponent**: MISSING 1, lifecycle (written only by constructors/destructors) 3, image pointer (vftable or static: lifecycle) 2, covered 1
-covered words: 1 in 1 ranges (memento)
-
-| offset | written by | memento | extra | hashed | verdict | readers |
-|---|---|---|---|---|---|---|
-| +0x6C | Chara::Detail::UniqueControlComponent::vf9 | no |  | - | MISSING | Chara::Detail::UniqueControlComponent::vf9 |
+**Chara::Detail::UniqueControlComponent**: lifecycle (written only by constructors/destructors) 3, image pointer (vftable or static: lifecycle) 2, covered 2
+covered words: 2 in 2 ranges (E E13, memento)
 
 **Chara::Detail::UniqueControlComponent::Memento**: memento object (the save's own storage) 1
 
@@ -569,12 +499,8 @@ covered words: 1 in 1 ranges (memento)
 
 **Chara::Detail::VisualComponent**: presentation 1
 
-**Chara::Detail::YOS::UniqueControlComponent**: MISSING 1, lifecycle (written only by constructors/destructors) 3, image pointer (vftable or static: lifecycle) 2, covered 1
-covered words: 1 in 1 ranges (memento)
-
-| offset | written by | memento | extra | hashed | verdict | readers |
-|---|---|---|---|---|---|---|
-| +0x6C | Chara::Detail::UniqueControlComponent::vf9 | no |  | - | MISSING | Chara::Detail::UniqueControlComponent::vf9 |
+**Chara::Detail::YOS::UniqueControlComponent**: lifecycle (written only by constructors/destructors) 3, image pointer (vftable or static: lifecycle) 2, covered 2
+covered words: 2 in 2 ranges (E E13, memento)
 
 **Chara::GemMessage**: lifecycle (written only by constructors/destructors) 3, image pointer (vftable or static: lifecycle) 1
 
@@ -641,11 +567,10 @@ covered words: 3 in 1 ranges (memento)
 
 **Detail::JobManager**: actor header 10
 
-**Detail::System**: MISSING 1, unknown (no reader found) 1
+**Detail::System**: reviewed: no rollback state (static proof from the decompile corpus) 1, unknown (no reader found) 1
 
 | offset | written by | memento | extra | hashed | verdict | readers |
 |---|---|---|---|---|---|---|
-| +0x0 | sub_8309F0 | no |  | - | MISSING | Detail::System::vf1, Detail::System::vf11 +1 |
 | +0x5C | Detail::System::vf7 | no |  | - | unknown (no reader found) |  |
 
 **Detail::TaskManager**: actor header 7
@@ -664,32 +589,17 @@ covered words: 3 in 1 ranges (memento)
 
 **Flow::Common::Fade**: flow scene (FlowState: loads target Fight frames, exit/enter, R34) 16
 
-**Flow::Common::FadeFactory**: MISSING 3, image pointer (vftable or static: lifecycle) 1
-
-| offset | written by | memento | extra | hashed | verdict | readers |
-|---|---|---|---|---|---|---|
-| +0x4 | sub_4F1580 | no |  | - | MISSING | sub_4F1580 |
-| +0x14..+0x1C | sub_4F1580 | no |  | - | MISSING | sub_403D00, sub_4F1580 |
+**Flow::Common::FadeFactory**: image pointer (vftable or static: lifecycle) 1, flow scene (FlowState: loads target Fight frames, exit/enter, R34) 3
 
 **Flow::Common::Reset**: flow scene (FlowState: loads target Fight frames, exit/enter, R34) 16
 
-**Flow::Common::ResetFactory**: MISSING 3, image pointer (vftable or static: lifecycle) 1
-
-| offset | written by | memento | extra | hashed | verdict | readers |
-|---|---|---|---|---|---|---|
-| +0x4 | sub_4F1580 | no |  | - | MISSING | sub_4F1580 |
-| +0x14..+0x1C | sub_4F1580 | no |  | - | MISSING | sub_403D00, sub_4F1580 |
+**Flow::Common::ResetFactory**: image pointer (vftable or static: lifecycle) 1, flow scene (FlowState: loads target Fight frames, exit/enter, R34) 3
 
 **Flow::Common::Stop**: flow scene (FlowState: loads target Fight frames, exit/enter, R34) 4
 
 **Flow::Common::Wait**: flow scene (FlowState: loads target Fight frames, exit/enter, R34) 16
 
-**Flow::Common::WaitFactory**: MISSING 3, image pointer (vftable or static: lifecycle) 1
-
-| offset | written by | memento | extra | hashed | verdict | readers |
-|---|---|---|---|---|---|---|
-| +0x4 | sub_4F1580 | no |  | - | MISSING | sub_4F1580 |
-| +0x14..+0x1C | sub_4F1580 | no |  | - | MISSING | sub_403D00, sub_4F1580 |
+**Flow::Common::WaitFactory**: image pointer (vftable or static: lifecycle) 1, flow scene (FlowState: loads target Fight frames, exit/enter, R34) 3
 
 **Flow::Main::Continue**: flow scene (FlowState: loads target Fight frames, exit/enter, R34) 14
 
@@ -747,19 +657,13 @@ covered words: 3 in 1 ranges (memento)
 |---|---|---|---|---|---|---|
 | +0x0 | ISystemOperator::vf9 | no |  | - | unknown (no reader found) |  |
 
-**Input::Detail::Director**: MISSING 9, unknown (no reader found) 5, image pointer (vftable or static: lifecycle) 1, registry 6, covered 27
+**Input::Detail::Director**: not in a netplay battle (CPU player, Training mode, the native online session) 9, unknown (no reader found) 5, image pointer (vftable or static: lifecycle) 1, registry 6, covered 27
 covered words: 27 in 15 ranges (E E1)
 
 | offset | written by | memento | extra | hashed | verdict | readers |
 |---|---|---|---|---|---|---|
-| +0x200D4..+0x200DC | sub_4EDEC0, sub_829150 | no |  | - | MISSING | sub_4EDEC0, sub_829150 |
-| +0x200FC..+0x20108 | sub_4EDFB0 | no |  | - | MISSING | sub_4EDFB0, sub_827630 |
-| +0x20108 | sub_828230, sub_829790 | no |  | - | MISSING | sub_829790 |
 | +0x2010C | sub_828230 | no |  | - | unknown (no reader found) |  |
-| +0x20110 | sub_827A80, sub_828230 | no |  | - | MISSING | sub_82A290 |
 | +0x20114..+0x2011C | sub_827A80, sub_828230 | no |  | - | unknown (no reader found) |  |
-| +0x2011C | sub_827F30, sub_829A10 | no |  | - | MISSING | sub_827F30, sub_829A10 |
-| +0x20120 | sub_829A10 | no |  | - | MISSING | sub_827F30, sub_829A10 |
 | +0x20124..+0x2012C | sub_828230 | no |  | - | unknown (no reader found) |  |
 
 **Input::Detail::Director::Memento**: memento object (the save's own storage) 1
@@ -785,52 +689,24 @@ covered words: 60 in 13 ranges (memento)
 
 **ItemActor::Memento**: memento object (the save's own storage) 1
 
-**ItemActor_BLR_Claw**: MISSING 2, lifecycle (written only by constructors/destructors) 10, image pointer (vftable or static: lifecycle) 2, registry 5, covered 64
+**ItemActor_BLR_Claw**: reviewed: no effect under rollback (R2 synctest) 2, lifecycle (written only by constructors/destructors) 10, image pointer (vftable or static: lifecycle) 2, registry 5, covered 64
 covered words: 64 in 14 ranges (memento)
 
-| offset | written by | memento | extra | hashed | verdict | readers |
-|---|---|---|---|---|---|---|
-| +0x198 | ItemActor_BLR_Claw::vf3 | no |  | - | MISSING | ItemActor::vf2, ItemActor_BLR_Claw::vf3 |
-| +0x1A0 | ItemActor_BLR_Claw::vf3 | no |  | - | MISSING | ItemActor::vf2 |
+**ItemActor_BLR_Claw::Factory**: reviewed: no effect under rollback (R2 synctest) 2, image pointer (vftable or static: lifecycle) 1
 
-**ItemActor_BLR_Claw::Factory**: MISSING 2, image pointer (vftable or static: lifecycle) 1
-
-| offset | written by | memento | extra | hashed | verdict | readers |
-|---|---|---|---|---|---|---|
-| +0x8..+0x10 | sub_482B30 | no |  | - | MISSING | ItemActor_BLR_Claw::Factory::vf5, ItemActor_BLR_Claw::Factory::vf6 +2 |
-
-**ItemActor_BLR_Mask**: MISSING 2, lifecycle (written only by constructors/destructors) 11, image pointer (vftable or static: lifecycle) 2, registry 5, covered 64
+**ItemActor_BLR_Mask**: reviewed: no effect under rollback (R2 synctest) 2, lifecycle (written only by constructors/destructors) 11, image pointer (vftable or static: lifecycle) 2, registry 5, covered 64
 covered words: 64 in 14 ranges (memento)
 
-| offset | written by | memento | extra | hashed | verdict | readers |
-|---|---|---|---|---|---|---|
-| +0x198 | ItemActor_BLR_Mask::vf3 | no |  | - | MISSING | ItemActor::vf2, ItemActor_BLR_Mask::vf3 |
-| +0x1A0 | ItemActor_BLR_Mask::vf3 | no |  | - | MISSING | ItemActor::vf2 |
-
-**ItemActor_BLR_Mask::Factory**: MISSING 2, image pointer (vftable or static: lifecycle) 1
-
-| offset | written by | memento | extra | hashed | verdict | readers |
-|---|---|---|---|---|---|---|
-| +0x8..+0x10 | sub_482B30 | no |  | - | MISSING | ItemActor_BLR_Mask::Factory::vf5, ItemActor_BLR_Mask::Factory::vf6 +2 |
+**ItemActor_BLR_Mask::Factory**: reviewed: no effect under rollback (R2 synctest) 2, image pointer (vftable or static: lifecycle) 1
 
 **ItemActor_CDY_Knife**: lifecycle (written only by constructors/destructors) 8, image pointer (vftable or static: lifecycle) 2, registry 5, covered 64
 covered words: 64 in 14 ranges (memento)
 
-**ItemActor_CDY_Knife::Factory**: MISSING 4, lifecycle (written only by constructors/destructors) 2, image pointer (vftable or static: lifecycle) 1
-
-| offset | written by | memento | extra | hashed | verdict | readers |
-|---|---|---|---|---|---|---|
-| +0x8..+0x10 | sub_482B30 | no |  | - | MISSING | ItemActor_CDY_Knife::Factory::vf5, ItemActor_CDY_Knife::Factory::vf6 +2 |
-| +0x10..+0x18 | sub_482BA0 | no |  | - | MISSING | ItemActor_CDY_Knife::Factory::vf6, sub_482BA0 +1 |
+**ItemActor_CDY_Knife::Factory**: reviewed: no effect under rollback (R2 synctest) 4, lifecycle (written only by constructors/destructors) 2, image pointer (vftable or static: lifecycle) 1
 
 **ItemCoordinator**: lifecycle (written only by constructors/destructors) 8, image pointer (vftable or static: lifecycle) 1, actor header 2
 
-**ItemCoordinator::Factory**: MISSING 2, image pointer (vftable or static: lifecycle) 1
-
-| offset | written by | memento | extra | hashed | verdict | readers |
-|---|---|---|---|---|---|---|
-| +0xC | ItemCoordinator::Factory::vf4, sub_5466D0 | no |  | - | MISSING | sub_48DE70 |
-| +0x4C | sub_5466D0 | no |  | - | MISSING | sub_48DE70 |
+**ItemCoordinator::Factory**: reviewed: no effect under rollback (R2 synctest) 2, image pointer (vftable or static: lifecycle) 1
 
 **Job**: lifecycle (written only by constructors/destructors) 1, image pointer (vftable or static: lifecycle) 1
 
@@ -881,12 +757,8 @@ covered words: 21 in 15 ranges (E E7, memento)
 **Projectile::Detail::ActionComponent**: lifecycle (written only by constructors/destructors) 2, image pointer (vftable or static: lifecycle) 5, covered 34
 covered words: 34 in 27 ranges (memento)
 
-**Projectile::Detail::Actor**: MISSING 1, lifecycle (written only by constructors/destructors) 4, image pointer (vftable or static: lifecycle) 2, actor header 4, registry 5, covered 30
+**Projectile::Detail::Actor**: reviewed: no effect under rollback (R2 synctest) 1, lifecycle (written only by constructors/destructors) 4, image pointer (vftable or static: lifecycle) 2, actor header 4, registry 5, covered 30
 covered words: 30 in 12 ranges (E E4, memento)
-
-| offset | written by | memento | extra | hashed | verdict | readers |
-|---|---|---|---|---|---|---|
-| +0x114 | sub_498860 | no |  | - | MISSING | sub_498860, sub_B54A40 +1 |
 
 **Projectile::Detail::Actor::Memento**: memento object (the save's own storage) 1
 
@@ -894,19 +766,13 @@ covered words: 30 in 12 ranges (E E4, memento)
 
 **Projectile::Detail::BornState**: image pointer (vftable or static: lifecycle) 1
 
-**Projectile::Detail::Coordinator**: MISSING 9, unknown (no reader found) 4, lifecycle (written only by constructors/destructors) 5, image pointer (vftable or static: lifecycle) 2, actor header 9, outside the class (context mixing) 50, registry 5, covered 3
+**Projectile::Detail::Coordinator**: reviewed: no effect under rollback (R2 synctest) 9, unknown (no reader found) 4, lifecycle (written only by constructors/destructors) 5, image pointer (vftable or static: lifecycle) 2, actor header 9, outside the class (context mixing) 50, registry 5, covered 3
 covered words: 3 in 3 ranges (memento)
 
 | offset | written by | memento | extra | hashed | verdict | readers |
 |---|---|---|---|---|---|---|
-| +0x58 | sub_47E450, sub_4980A0 | no |  | - | MISSING | Projectile::Detail::Coordinator::vf3, sub_4980A0 +1 |
-| +0x5C | Projectile::Detail::Coordinator::vf3, sub_485890 +1 | no |  | - | MISSING | Projectile::Detail::Coordinator::vf3, sub_4980A0 +1 |
-| +0x60 | sub_47E450, sub_4980A0 | no |  | - | MISSING | Projectile::Detail::AliveState::vf6, sub_485890 |
-| +0xF0..+0x100 | sub_886D30 | no |  | - | MISSING | Projectile::Detail::SuspendState::vf6, sub_885C20 +1 |
 | +0x124 | sub_B54F70 | no |  | - | unknown (no reader found) |  |
-| +0x130 | Chara::Detail::RingInState::vf16 | no |  | - | MISSING | Chara::Detail::RingOutState::vf16 |
 | +0x134 | Chara::Detail::RingInState::vf16 | no |  | - | unknown (no reader found) |  |
-| +0x138 | Chara::Detail::RingInState::vf16 | no |  | - | MISSING | Chara::Detail::AssaultState::vf16 |
 | +0x13C | Chara::Detail::RingInState::vf16 | no |  | - | unknown (no reader found) |  |
 | +0x170 | Chara::Detail::ForwardState::vf16 | no |  | - | unknown (no reader found) |  |
 
@@ -916,16 +782,13 @@ covered words: 3 in 3 ranges (memento)
 
 **Projectile::Detail::LocationComponent**: image pointer (vftable or static: lifecycle) 1
 
-**Projectile::Detail::Manager**: MISSING 6, unknown (no reader found) 4, lifecycle (written only by constructors/destructors) 5, image pointer (vftable or static: lifecycle) 2, actor header 9, outside the class (context mixing) 50, registry 5, covered 4
+**Projectile::Detail::Manager**: reviewed: no effect under rollback (R2 synctest) 6, unknown (no reader found) 4, lifecycle (written only by constructors/destructors) 5, image pointer (vftable or static: lifecycle) 2, actor header 9, outside the class (context mixing) 50, registry 5, covered 4
 covered words: 4 in 3 ranges (memento)
 
 | offset | written by | memento | extra | hashed | verdict | readers |
 |---|---|---|---|---|---|---|
-| +0xF0..+0x100 | sub_886D30 | no |  | - | MISSING | Projectile::Detail::SuspendState::vf6, sub_885C20 +1 |
 | +0x124 | sub_B54F70 | no |  | - | unknown (no reader found) |  |
-| +0x130 | Chara::Detail::RingInState::vf16 | no |  | - | MISSING | Chara::Detail::RingOutState::vf16 |
 | +0x134 | Chara::Detail::RingInState::vf16 | no |  | - | unknown (no reader found) |  |
-| +0x138 | Chara::Detail::RingInState::vf16 | no |  | - | MISSING | Chara::Detail::AssaultState::vf16 |
 | +0x13C | Chara::Detail::RingInState::vf16 | no |  | - | unknown (no reader found) |  |
 | +0x170 | Chara::Detail::ForwardState::vf16 | no |  | - | unknown (no reader found) |  |
 
@@ -1002,16 +865,13 @@ covered words: 1 in 1 ranges (memento)
 
 **Team::ActorFactory**: image pointer (vftable or static: lifecycle) 1
 
-**Team::Detail::Actor**: MISSING 6, unknown (no reader found) 4, lifecycle (written only by constructors/destructors) 3, image pointer (vftable or static: lifecycle) 2, actor header 10, outside the class (context mixing) 50, registry 5, covered 3
+**Team::Detail::Actor**: reviewed: no effect under rollback (R2 synctest) 6, unknown (no reader found) 4, lifecycle (written only by constructors/destructors) 3, image pointer (vftable or static: lifecycle) 2, actor header 10, outside the class (context mixing) 50, registry 5, covered 3
 covered words: 3 in 3 ranges (memento)
 
 | offset | written by | memento | extra | hashed | verdict | readers |
 |---|---|---|---|---|---|---|
-| +0xF0..+0x100 | sub_886D30 | no |  | - | MISSING | Projectile::Detail::SuspendState::vf6, sub_885C20 +1 |
 | +0x124 | sub_B54F70 | no |  | - | unknown (no reader found) |  |
-| +0x130 | Chara::Detail::RingInState::vf16 | no |  | - | MISSING | Chara::Detail::RingOutState::vf16 |
 | +0x134 | Chara::Detail::RingInState::vf16 | no |  | - | unknown (no reader found) |  |
-| +0x138 | Chara::Detail::RingInState::vf16 | no |  | - | MISSING | Chara::Detail::AssaultState::vf16 |
 | +0x13C | Chara::Detail::RingInState::vf16 | no |  | - | unknown (no reader found) |  |
 | +0x170 | Chara::Detail::ForwardState::vf16 | no |  | - | unknown (no reader found) |  |
 
@@ -1028,14 +888,11 @@ covered words: 17 in 15 ranges (memento)
 
 **Time::Director::Memento**: memento object (the save's own storage) 1
 
-**Training::Director**: MISSING 4, unknown (no reader found) 5, lifecycle (written only by constructors/destructors) 10, image pointer (vftable or static: lifecycle) 2, registry 5, covered 1
+**Training::Director**: not in a netplay battle (CPU player, Training mode, the native online session) 4, unknown (no reader found) 5, lifecycle (written only by constructors/destructors) 10, image pointer (vftable or static: lifecycle) 2, registry 5, covered 1
 covered words: 1 in 1 ranges (memento)
 
 | offset | written by | memento | extra | hashed | verdict | readers |
 |---|---|---|---|---|---|---|
-| +0xAC..+0xB4 | sub_4EF7C0 | no |  | - | MISSING | sub_4EF700, sub_BB5440 |
-| +0xB4 | sub_BB5440 | no |  | - | MISSING | sub_4EF700 |
-| +0xB8 | sub_4EF700, sub_BB5440 | no |  | - | MISSING | sub_BB5440 |
 | +0x118 | Training::Director::vf3 | no |  | - | unknown (no reader found) |  |
 | +0x120..+0x12C | Training::Director::vf3 | no |  | - | unknown (no reader found) |  |
 | +0x148 | Training::Director::vf3 | no |  | - | unknown (no reader found) |  |
@@ -1099,7 +956,7 @@ covered words: 1 in 1 ranges (memento)
 **Vfx::VisualComponent::Memento**: memento object (the save's own storage) 1
 
 **View::Director**: presentation 10, registry 5, covered 33
-covered words: 33 in 2 ranges (memento)
+covered words: 33 in 6 ranges (memento)
 
 **View::Director::Memento**: memento object (the save's own storage) 1
 
@@ -1113,6 +970,15 @@ covered words: 3 in 2 ranges (memento)
 
 **Action::Component->+0x94**: covered 21
 covered words: 21 in 4 ranges (memento)
+
+**Camera::Detail::Actor->+0x54**: covered 12
+covered words: 12 in 4 ranges (E E12)
+
+**Camera::Detail::Actor->+0x5C**: covered 12
+covered words: 12 in 6 ranges (E E12)
+
+**Camera::Detail::Actor->+0x64**: covered 6
+covered words: 6 in 3 ranges (E E12)
 
 **Chara::Detail::ActionComponent->+0x2A0**: covered 20
 covered words: 20 in 4 ranges (memento)
@@ -1162,17 +1028,8 @@ covered words: 1 in 1 ranges (memento)
 **Detail::System->+0x24**: pointee (class unknown) 6, covered 4
 covered words: 4 in 4 ranges (E E10)
 
-**Detail::System->+0x54**: MISSING 10, covered 2
-covered words: 2 in 2 ranges (E E6)
-
-| offset | written by | memento | extra | hashed | verdict | readers |
-|---|---|---|---|---|---|---|
-| +0x10 | Battle::Detail::System::Update, Detail::DirectorMediator::vf16 +1 | no |  | - | MISSING | Battle::Detail::System::Update |
-| +0x1C | Detail::DirectorMediator::vf21 | no |  | - | MISSING | Detail::DirectorMediator::vf25 |
-| +0x20..+0x30 | Battle::Detail::System::Update | no |  | - | MISSING | Battle::Detail::System::Update, Detail::DirectorMediator::vf29 +1 |
-| +0x30..+0x38 | Battle::Detail::System::Update, Detail::System::vf1 | no |  | - | MISSING | Battle::Detail::System::Update, Detail::System::vf4 |
-| +0x38 | Detail::DirectorMediator::vf36 | no |  | - | MISSING | Battle::Detail::System::Update, Detail::DirectorMediator::vf37 |
-| +0x3C | Detail::DirectorMediator::vf38 | no |  | - | MISSING | Detail::DirectorMediator::vf39, Detail::System::vf4 |
+**Detail::System->+0x54**: covered 12
+covered words: 12 in 8 ranges (E E6)
 
 **Projectile::Detail::ActionComponent->+0x2A0**: covered 20
 covered words: 20 in 4 ranges (memento)
@@ -1281,11 +1138,11 @@ covered words: 1 in 1 ranges (memento)
 
 **ReplayIO->+0x2F4->+0x5C->+0x8**: excluded (E11: the replay recorder, idle offline, asserted at Bind) 4
 
-Pointees of unknown class (words written through a pointer field the alias table does not name; mostly std containers, shared_ptr control blocks and component tables), by the class holding the pointer: Chara::Detail::Actor 295302, Vfx::Impl::ParticleVisualComponent 98447, Vfx::Impl::Container 98412, AI::Detail::Actor 98405, Team::Detail::Actor 98398, Chara::Detail::Coordinator 98395, Light::Actor 98395, Vfx::PostEffectActor 98395, Projectile::Detail::Coordinator 98394, Vfx::Impl::Coordinator 98394, Projectile::Detail::Manager 98391, Chara::Detail::ALS::UniqueControlComponent 65716, Chara::Detail::ActionComponent 65571, Decor::MotionComponent 32878, Input::Director 32863, Chara::Detail::GUL::UniqueControlComponent 32859, Chara::Detail::JRI::UniqueControlComponent 32859, Chara::Detail::OGR::UniqueControlComponent 32859, Chara::Detail::PSN::UniqueControlComponent 32859, Chara::Detail::RAV::UniqueControlComponent 32859, Chara::Detail::RLN::UniqueControlComponent 32859, Chara::Detail::UniqueControlComponent 32859, Chara::Detail::YOS::UniqueControlComponent 32859, Vfx::Impl::VisualResource 32810, Projectile::Detail::VisualResource 32802, Command::Resource 32800, Action::Resource 32794, Field::Detail::Resource 32790, Detail::System 259, Detail::DirectorMediator 219, Decor::RemixComponent 110, Field::Detail::Actor 106, Decor::ModelComponent 91, Chara::ActorFactory 90, Camera::Detail::Actor 89, Vfx::Impl::Actor 71, Detail::ActorMediator 40, Sound::Detail::Actor 38, Projectile::Detail::Actor 35, ItemActor_BLR_Mask 32, Vfx::Impl::TraceVisualComponent 32, Chara::Detail::SoundCueSheetComponentFactory 28, View::Director 25, ItemActor_BLR_Claw 22, ItemActor_CDY_Knife 22, RenderPass::Actor 22, Chara::Detail::VisualComponent 20, Decor::Detail::Actor 20, Decor::VisualComponent 18, DecorFx::Detail::Actor 18, Chara::Detail::Gadget 17, Decor::MaterialMotionComponent 16, Sound::Detail::ActorFactory::CueSheetComponentFactory 16, Detail::JobManager 15, ItemActor 15, SystemFactory 15, Projectile::ActorFactory 13, Vfx::Impl::Manager 13, ItemCoordinator::Factory 12, Light::SourceComponent 12, Vfx::ActorFactory 12, Decor::Behavior 11, Screen::Actor 11, Vfx::Impl::SettingComponent 11, Decor::ReactionComponent 9, DecorFx::ParticleComponent 9, ItemActor_CDY_Knife::Factory 9, DecorFx::VisualComponent 8, Vfx::Impl::ObjectVisualComponent 8, Action::Component 7, Analysis::Director 7, Field::Detail::SoundComponent 7, Lighting::Director 7, Vfx::PostEffectAnimationComponent 7, Request 6, Training::Director 6, Action::Actor 5, Actor 5, BlackOut::Director 5, Chara::Actor 5, Chara::Detail::CommandComponent 5, Decor::LightTargetComponent 5, Director 5, Field::AmbientSoundComponent 5, ItemCoordinator 5, Match::Director 5, Projectile::Actor 5, Rank::Director 5, Replay::Director 5, Time::Director 5, Action::SoundCueSheetComponentFactory 4, Actor 4, Chara::Detail::StatusComponent 4, ColorFadeComponent 4, Decor::CollisionComponent 4, Detail::TaskManager 4, Projectile::Detail::ActionComponent 4, Projectile::Detail::VisualComponent 4, SecondaryComponent 4, SecondaryForceComponent 4, Action::SoundControlComponent 3, Chara::AttackMessage 3, Chara::Detail::SoundControlComponent 3, Field::ActorFactory 3, ItemActor_BLR_Claw::Factory 3, ItemActor_BLR_Mask::Factory 3, Light::TargetComponent 3, Sound::ControlComponent 3, Vfx::VisualComponent 3, Action::BodyHolder 2, Action::Component 2, Action::EventMessage 2, ActorComponent 2, Chara::Detail::BLR::UniqueControlComponent 2, Chara::Detail::CDY::UniqueControlComponent 2, Chara::Detail::GadgetComponent 2, Chara::Detail::GemControlComponent 2, Chara::Detail::GroundTouchControlComponent 2, Chara::Detail::HEI::UniqueControlComponent 2, Chara::Detail::LocationComponent 2, Chara::Detail::SightControlComponent 2, Chara::Detail::VFXTargetComponent 2, Chara::StatusComponent 2, Command::Component 2, Command::Detail::Controller 2, EventBrushComponent 2, Input::Detail::Director 2, LocationComponent 2, Projectile::Detail::LocationComponent 2, Projectile::Detail::VFXTargetComponent 2, Screen::FadeVisualComponent 2, Sound::CueSheetComponent 2, Sound::Detail::Player 2, Team::Detail::StatusComponent 2, Team::StatusComponent 2, Vfx::Impl::LocationComponent 2, Vfx::Impl::ObjectLocationComponent 2, Vfx::Impl::ObjectTargetComponent 2, Vfx::Impl::SignalComponent 2, Vfx::TargetComponent 2, VisualComponent 2, Action::Action::BAC::UBODY::V?$RectangleData::?$DataHolder 1, Action::Action::VAttackData::?$DataHolder 1, Action::Action::VHitData::?$DataHolder 1, Action::AttackHolder 1, Action::HitHolder 1, Chara::Detail::CommandSequencer 1, Chara::GemMessage 1, Chara::Message 1, Chara::SkillMessage 1, Chara::TriggerMessage 1, Flow::Common::Fade 1, Flow::Common::Reset 1, Flow::Common::Stop 1, Flow::Common::Wait 1, Flow::Main::Continue 1, Flow::Main::Fight 1, Flow::Main::Finish 1, Flow::Main::FloorChangeDemo 1, Flow::Main::GameOver 1, Flow::Main::IntroDemo 1, Flow::Main::MatchDrawDemo 1, Flow::Main::MatchOver 1, Flow::Main::MatchRestart 1, Flow::Main::MatchResultDemo 1, Flow::Main::MatchStart 1, Flow::Main::OutroDemo 1, Flow::Main::Ready 1, Flow::Main::RoundDoubleKODemo 1, Flow::Main::RoundOver 1, Flow::Main::RoundRestart 1, Flow::Main::RoundResultDemo 1, Flow::Main::RoundStart 1, ISystemOperator 1, Scene 1, SystemOperator 1, Vfx::ManagerFactory 1.
+Pointees of unknown class (words written through a pointer field the alias table does not name; mostly std containers, shared_ptr control blocks and component tables), by the class holding the pointer: Chara::Detail::Actor 295302, Vfx::Impl::ParticleVisualComponent 98447, Vfx::Impl::Container 98412, AI::Detail::Actor 98405, Team::Detail::Actor 98398, Chara::Detail::Coordinator 98395, Light::Actor 98395, Vfx::PostEffectActor 98395, Projectile::Detail::Coordinator 98394, Vfx::Impl::Coordinator 98394, Projectile::Detail::Manager 98391, Chara::Detail::ALS::UniqueControlComponent 65716, Chara::Detail::ActionComponent 65571, Decor::MotionComponent 32878, Input::Director 32863, Chara::Detail::GUL::UniqueControlComponent 32859, Chara::Detail::JRI::UniqueControlComponent 32859, Chara::Detail::OGR::UniqueControlComponent 32859, Chara::Detail::PSN::UniqueControlComponent 32859, Chara::Detail::RAV::UniqueControlComponent 32859, Chara::Detail::RLN::UniqueControlComponent 32859, Chara::Detail::UniqueControlComponent 32859, Chara::Detail::YOS::UniqueControlComponent 32859, Vfx::Impl::VisualResource 32810, Projectile::Detail::VisualResource 32802, Command::Resource 32800, Action::Resource 32794, Field::Detail::Resource 32790, Detail::System 259, Detail::DirectorMediator 219, Decor::RemixComponent 110, Field::Detail::Actor 106, Decor::ModelComponent 91, Chara::ActorFactory 90, Vfx::Impl::Actor 71, Camera::Detail::Actor 59, Detail::ActorMediator 40, Sound::Detail::Actor 38, Projectile::Detail::Actor 35, ItemActor_BLR_Mask 32, Vfx::Impl::TraceVisualComponent 32, Chara::Detail::SoundCueSheetComponentFactory 28, View::Director 25, ItemActor_BLR_Claw 22, ItemActor_CDY_Knife 22, RenderPass::Actor 22, Chara::Detail::VisualComponent 20, Decor::Detail::Actor 20, Decor::VisualComponent 18, DecorFx::Detail::Actor 18, Chara::Detail::Gadget 17, Decor::MaterialMotionComponent 16, Sound::Detail::ActorFactory::CueSheetComponentFactory 16, Detail::JobManager 15, ItemActor 15, SystemFactory 15, Projectile::ActorFactory 13, Vfx::Impl::Manager 13, ItemCoordinator::Factory 12, Light::SourceComponent 12, Vfx::ActorFactory 12, Decor::Behavior 11, Screen::Actor 11, Vfx::Impl::SettingComponent 11, Decor::ReactionComponent 9, DecorFx::ParticleComponent 9, ItemActor_CDY_Knife::Factory 9, DecorFx::VisualComponent 8, Vfx::Impl::ObjectVisualComponent 8, Action::Component 7, Analysis::Director 7, Field::Detail::SoundComponent 7, Lighting::Director 7, Vfx::PostEffectAnimationComponent 7, Request 6, Training::Director 6, Action::Actor 5, Actor 5, BlackOut::Director 5, Chara::Actor 5, Chara::Detail::CommandComponent 5, Decor::LightTargetComponent 5, Director 5, Field::AmbientSoundComponent 5, ItemCoordinator 5, Match::Director 5, Projectile::Actor 5, Rank::Director 5, Replay::Director 5, Time::Director 5, Action::SoundCueSheetComponentFactory 4, Actor 4, Chara::Detail::StatusComponent 4, ColorFadeComponent 4, Decor::CollisionComponent 4, Detail::TaskManager 4, Projectile::Detail::ActionComponent 4, Projectile::Detail::VisualComponent 4, SecondaryComponent 4, SecondaryForceComponent 4, Action::SoundControlComponent 3, Chara::AttackMessage 3, Chara::Detail::SoundControlComponent 3, Field::ActorFactory 3, ItemActor_BLR_Claw::Factory 3, ItemActor_BLR_Mask::Factory 3, Light::TargetComponent 3, Sound::ControlComponent 3, Vfx::VisualComponent 3, Action::BodyHolder 2, Action::Component 2, Action::EventMessage 2, ActorComponent 2, Chara::Detail::BLR::UniqueControlComponent 2, Chara::Detail::CDY::UniqueControlComponent 2, Chara::Detail::GadgetComponent 2, Chara::Detail::GemControlComponent 2, Chara::Detail::GroundTouchControlComponent 2, Chara::Detail::HEI::UniqueControlComponent 2, Chara::Detail::LocationComponent 2, Chara::Detail::SightControlComponent 2, Chara::Detail::VFXTargetComponent 2, Chara::StatusComponent 2, Command::Component 2, Command::Detail::Controller 2, EventBrushComponent 2, Input::Detail::Director 2, LocationComponent 2, Projectile::Detail::LocationComponent 2, Projectile::Detail::VFXTargetComponent 2, Screen::FadeVisualComponent 2, Sound::CueSheetComponent 2, Sound::Detail::Player 2, Team::Detail::StatusComponent 2, Team::StatusComponent 2, Vfx::Impl::LocationComponent 2, Vfx::Impl::ObjectLocationComponent 2, Vfx::Impl::ObjectTargetComponent 2, Vfx::Impl::SignalComponent 2, Vfx::TargetComponent 2, VisualComponent 2, Action::Engine::Impl 1, Action::Action::BAC::UBODY::V?$RectangleData::?$DataHolder 1, Action::Action::VAttackData::?$DataHolder 1, Action::Action::VHitData::?$DataHolder 1, Action::AttackHolder 1, Action::HitHolder 1, Chara::Detail::CommandSequencer 1, Chara::GemMessage 1, Chara::Message 1, Chara::SkillMessage 1, Chara::TriggerMessage 1, Flow::Common::Fade 1, Flow::Common::Reset 1, Flow::Common::Stop 1, Flow::Common::Wait 1, Flow::Main::Continue 1, Flow::Main::Fight 1, Flow::Main::Finish 1, Flow::Main::FloorChangeDemo 1, Flow::Main::GameOver 1, Flow::Main::IntroDemo 1, Flow::Main::MatchDrawDemo 1, Flow::Main::MatchOver 1, Flow::Main::MatchRestart 1, Flow::Main::MatchResultDemo 1, Flow::Main::MatchStart 1, Flow::Main::OutroDemo 1, Flow::Main::Ready 1, Flow::Main::RoundDoubleKODemo 1, Flow::Main::RoundOver 1, Flow::Main::RoundRestart 1, Flow::Main::RoundResultDemo 1, Flow::Main::RoundStart 1, ISystemOperator 1, Scene 1, SystemOperator 1, Vfx::ManagerFactory 1.
 
 ### (b) Globals the update writes
 
-Every write the update makes to an address in .data/.bss (directly, or through a callee that was handed the address): 1098 words. Counts: write-only in the update 716, read by another function 192, read and written in the same functions only 122, init-once guard (|= bit, never cleared in the update) 60, covered elsewhere 8. Rows: the globals read by another function (all are in state_coverage.json).
+Every write the update makes to an address in .data/.bss (directly, or through a callee that was handed the address): 1098 words. Counts: write-only in the update 715, read by another function 190, read and written in the same functions only 121, init-once guard (|= bit, never cleared in the update) 60, covered elsewhere 12. Rows: the globals read by another function (all are in state_coverage.json).
 
 | global | written by | read by (others) |
 |---|---|---|
@@ -1299,12 +1156,10 @@ Every write the update makes to an address in .data/.bss (directly, or through a
 | 0x11CC1E4 | sub_471F60 | sub_BC0900 |
 | 0x11CF064 | sub_540B80 | sub_57E6B0 |
 | 0x11CF094 | sub_5484C0 | sub_504030, sub_7A05C0 +4 |
-| 0x11CFFA0 | EmTraceEngine_GlobalCtor | Vfx::Impl::TraceVisualComponent::vf15, Vfx::Impl::TraceVisualComponent::vf16 +3 |
 | 0x11D03D8 | sub_783DD0 | sub_784200 |
 | 0x11D044C | sub_783DD0 | sub_770C90 |
 | 0x11D06F8 | sub_56C750, sub_57AC80 +1 | Camera::Detail::Actor::vf1 |
 | 0x11D0DE0 | sub_56C6C0 | sub_56C750, sub_8A22D0 |
-| 0x11D1060 | sub_7A53F0 | sub_BD8EE0 |
 | 0x11D1080 | sub_7A53F0 | sub_7A4EF0, sub_BD8B10 |
 | 0x11D1090 | sub_7A53F0 | sub_7A4EF0 |
 | 0x11D10A0 | sub_7A53F0 | sub_7A4EF0 |
@@ -1490,95 +1345,6 @@ Written by the update, in no memento and no extra, in a gameplay class, and read
 
 | # | owner | range | written by | read by | x |
 |---|---|---|---|---|---|
-| 1 | Chara::Detail::Coordinator | +0x58 | sub_477D40, sub_47E450 | Chara::Detail::Coordinator::vf2, Chara::Detail::Coordinator::vf3, sub_477D40, sub_484950 +2 |  |
-| 2 | Chara::Detail::Coordinator | +0x5C | Chara::Detail::Coordinator::vf3, sub_477D40, sub_485890 | Chara::Detail::Coordinator::vf2, Chara::Detail::Coordinator::vf3, sub_477D40, sub_484950 +2 |  |
-| 3 | Chara::Detail::CommandComponent | +0x3C | Chara::Detail::CommandComponent::vf21, sub_8BFDC0, sub_8BFF70 | sub_8BFDC0, sub_8BFF70, sub_B142B0 |  |
-| 4 | Chara::Detail::Coordinator | +0xF0..+0x100 | sub_886D30 | Projectile::Detail::SuspendState::vf6, sub_885C20, sub_886D30 |  |
-| 5 | Projectile::Detail::Actor | +0x114 | sub_498860 | sub_498860, sub_B54A40, sub_B551E0 |  |
-| 6 | Projectile::Detail::Coordinator | +0x58 | sub_47E450, sub_4980A0 | Projectile::Detail::Coordinator::vf3, sub_4980A0, sub_4992F0 |  |
-| 7 | Projectile::Detail::Coordinator | +0x5C | Projectile::Detail::Coordinator::vf3, sub_485890, sub_4980A0 | Projectile::Detail::Coordinator::vf3, sub_4980A0, sub_4992F0 |  |
-| 8 | Projectile::Detail::Coordinator | +0xF0..+0x100 | sub_886D30 | Projectile::Detail::SuspendState::vf6, sub_885C20, sub_886D30 |  |
-| 9 | Projectile::Detail::Manager | +0xF0..+0x100 | sub_886D30 | Projectile::Detail::SuspendState::vf6, sub_885C20, sub_886D30 |  |
-| 10 | Chara::Detail::CommandComponent | +0x2C | Chara::Detail::CommandComponent::vf21, sub_8BFDC0, sub_8C2070 | sub_8BFDC0, sub_8C2430 |  |
-| 11 | Chara::Detail::CommandComponent | +0x30 | Chara::Detail::CommandComponent::vf21, sub_8C2070 | sub_8C2430, sub_B142B0 |  |
-| 12 | Chara::Detail::CommandComponent | +0x34 | Chara::Detail::CommandComponent::vf21, sub_8BFF70, sub_8C2070 | sub_8BFDC0, sub_8BFF70 |  |
-| 13 | Chara::Detail::CommandComponent | +0x64 | Chara::Detail::CommandComponent::vf11, Chara::Detail::CommandComponent::vf9 | Chara::Detail::CommandComponent::vf11, Chara::Detail::CommandComponent::vf9 |  |
-| 14 | Chara::Detail::Coordinator | +0x60 | sub_477D40, sub_47E450 | Projectile::Detail::AliveState::vf6, sub_485890 |  |
-| 15 | Chara::Detail::StatusComponent | +0x18..+0x20 | sub_8A7220 | sub_4898B0, sub_4D7B40 |  |
-| 16 | Chara::Detail::TriggerHolder | +0x18 | Chara::Detail::TriggerHolder::vf1, Chara::Detail::TriggerHolder::vf3, sub_479330 | Chara::Detail::TriggerHolder::vf1, Chara::Detail::TriggerHolder::vf3 |  |
-| 17 | Chara::Detail::TriggerHolder | +0x28 | Chara::Detail::TriggerHolder::vf1, Chara::Detail::TriggerHolder::vf3, sub_479330 | Chara::Detail::TriggerHolder::vf1, Chara::Detail::TriggerHolder::vf3 |  |
-| 18 | Input::Detail::Director | +0x200D4..+0x200DC | sub_4EDEC0, sub_829150 | sub_4EDEC0, sub_829150 |  |
-| 19 | Input::Detail::Director | +0x200FC..+0x20108 | sub_4EDFB0 | sub_4EDFB0, sub_827630 |  |
-| 20 | Input::Detail::Director | +0x2011C | sub_827F30, sub_829A10 | sub_827F30, sub_829A10 |  |
-| 21 | Input::Detail::Director | +0x20120 | sub_829A10 | sub_827F30, sub_829A10 |  |
-| 22 | Projectile::Detail::Coordinator | +0x60 | sub_47E450, sub_4980A0 | Projectile::Detail::AliveState::vf6, sub_485890 |  |
-| 23 | Chara::Detail::ALS::UniqueControlComponent | +0x6C | Chara::Detail::UniqueControlComponent::vf9 | Chara::Detail::UniqueControlComponent::vf9 |  |
-| 24 | Chara::Detail::ALS::UniqueControlComponent | +0x70 | Chara::Detail::ALS::UniqueControlComponent::vf9 | Chara::Detail::ALS::UniqueControlComponent::vf9 |  |
-| 25 | Chara::Detail::CommandComponent | +0x40 | Chara::Detail::CommandComponent::vf21, sub_8C2070 | sub_B14220 |  |
-| 26 | Chara::Detail::CommandComponent | +0x44 | Chara::Detail::CommandComponent::vf21, sub_8C2430 | sub_8BFF70 |  |
-| 27 | Chara::Detail::CommandComponent | +0x48 | Chara::Detail::CommandComponent::vf21, sub_8BFDC0, sub_8BFF70 | sub_8C2430 |  |
-| 28 | Chara::Detail::Coordinator | +0xB8 | Chara::Detail::Coordinator::vf26 | Chara::Detail::Coordinator::vf2 |  |
-| 29 | Chara::Detail::GUL::UniqueControlComponent | +0x6C | Chara::Detail::UniqueControlComponent::vf9 | Chara::Detail::UniqueControlComponent::vf9 |  |
-| 30 | Chara::Detail::JRI::UniqueControlComponent | +0x6C | Chara::Detail::UniqueControlComponent::vf9 | Chara::Detail::UniqueControlComponent::vf9 |  |
-| 31 | Chara::Detail::OGR::UniqueControlComponent | +0x6C | Chara::Detail::UniqueControlComponent::vf9 | Chara::Detail::UniqueControlComponent::vf9 |  |
-| 32 | Chara::Detail::PSN::UniqueControlComponent | +0x6C | Chara::Detail::UniqueControlComponent::vf9 | Chara::Detail::UniqueControlComponent::vf9 |  |
-| 33 | Chara::Detail::RAV::UniqueControlComponent | +0x6C | Chara::Detail::UniqueControlComponent::vf9 | Chara::Detail::UniqueControlComponent::vf9 |  |
-| 34 | Chara::Detail::RLN::UniqueControlComponent | +0x6C | Chara::Detail::UniqueControlComponent::vf9 | Chara::Detail::UniqueControlComponent::vf9 |  |
-| 35 | Chara::Detail::SightControlComponent | +0xB0..+0xD8 | Chara::Detail::SightControlComponent::vf3 | Chara::Detail::SightControlComponent::vf3 |  |
-| 36 | Chara::Detail::UniqueControlComponent | +0x6C | Chara::Detail::UniqueControlComponent::vf9 | Chara::Detail::UniqueControlComponent::vf9 |  |
-| 37 | Chara::Detail::YOS::UniqueControlComponent | +0x6C | Chara::Detail::UniqueControlComponent::vf9 | Chara::Detail::UniqueControlComponent::vf9 |  |
-| 38 | Input::Detail::Director | +0x20108 | sub_828230, sub_829790 | sub_829790 |  |
-| 39 | Input::Detail::Director | +0x20110 | sub_827A80, sub_828230 | sub_82A290 |  |
-| 40 | ItemActor_BLR_Claw::Factory | +0x8..+0x10 | sub_482B30 | ItemActor_BLR_Claw::Factory::vf5, ItemActor_BLR_Claw::Factory::vf6, sub_482B30, sub_4D50A0 |  |
-| 41 | ItemActor_BLR_Mask::Factory | +0x8..+0x10 | sub_482B30 | ItemActor_BLR_Mask::Factory::vf5, ItemActor_BLR_Mask::Factory::vf6, sub_482B30, sub_4D50A0 |  |
-| 42 | ItemActor_CDY_Knife::Factory | +0x8..+0x10 | sub_482B30 | ItemActor_CDY_Knife::Factory::vf5, ItemActor_CDY_Knife::Factory::vf6, sub_482B30, sub_4D5530 |  |
-| 43 | Action::BodyHolder | +0x18 | Action::BodyHolder::vf1, Action::BodyHolder::vf3, Action::BodyHolder::vf8 +1 | Action::BodyHolder::vf1, Action::BodyHolder::vf3, Action::BodyHolder::vf8 |  |
-| 44 | Detail::System | +0x0 | sub_8309F0 | Detail::System::vf1, Detail::System::vf11, Detail::System::vf12 |  |
-| 45 | Detail::System->+0x54 | +0x20..+0x30 | Battle::Detail::System::Update | Battle::Detail::System::Update, Detail::DirectorMediator::vf29, Detail::DirectorMediator::vf32 |  |
-| 46 | ItemActor_CDY_Knife::Factory | +0x10..+0x18 | sub_482BA0 | ItemActor_CDY_Knife::Factory::vf6, sub_482BA0, sub_4D5530 |  |
-| 47 | Team::Detail::Actor | +0xF0..+0x100 | sub_886D30 | Projectile::Detail::SuspendState::vf6, sub_885C20, sub_886D30 |  |
-| 48 | Action::AttackHolder | +0xA0 | Action::AttackHolder::vf1, Action::AttackHolder::vf3 | Action::AttackHolder::vf1, Action::AttackHolder::vf3 |  |
-| 49 | Detail::System->+0x54 | +0x30..+0x38 | Battle::Detail::System::Update, Detail::System::vf1 | Battle::Detail::System::Update, Detail::System::vf4 |  |
-| 50 | ItemActor_BLR_Claw | +0x198 | ItemActor_BLR_Claw::vf3 | ItemActor::vf2, ItemActor_BLR_Claw::vf3 |  |
-| 51 | ItemActor_BLR_Mask | +0x198 | ItemActor_BLR_Mask::vf3 | ItemActor::vf2, ItemActor_BLR_Mask::vf3 |  |
-| 52 | Action::AttackHolder | +0x14 | Action::AttackHolder::vf1, Action::AttackHolder::vf2 | Action::AttackHolder::vf4 |  |
-| 53 | Action::HitHolder | +0x14 | Action::HitHolder::vf1, Action::HitHolder::vf2 | Action::HitHolder::vf4 |  |
-| 54 | Detail::System->+0x54 | +0x10 | Battle::Detail::System::Update, Detail::DirectorMediator::vf16, Detail::System::vf1 | Battle::Detail::System::Update |  |
-| 55 | ItemActor_BLR_Claw | +0x1A0 | ItemActor_BLR_Claw::vf3 | ItemActor::vf2 |  |
-| 56 | ItemActor_BLR_Mask | +0x1A0 | ItemActor_BLR_Mask::vf3 | ItemActor::vf2 |  |
-| 57 | ItemCoordinator::Factory | +0xC | ItemCoordinator::Factory::vf4, sub_5466D0 | sub_48DE70 |  |
-| 58 | ItemCoordinator::Factory | +0x4C | sub_5466D0 | sub_48DE70 |  |
-| 59 | AI::Detail::Actor | +0x58 | AI::Detail::Actor::vf11 | AI::Detail::Actor::vf11, AI::Detail::Actor::vf4 |  |
-| 60 | AI::Detail::Actor | +0x6C | AI::Detail::Actor::vf11, AI::Detail::Actor::vf4 | AI::Detail::Actor::vf11, AI::Detail::Actor::vf4 |  |
-| 61 | AI::Detail::Actor | +0xA0 | sub_413C70, sub_8579E0 | AI::Detail::Actor::vf11, sub_8579E0 |  |
-| 62 | AI::Detail::Actor | +0xA4 | sub_4136F0, sub_413C70, sub_8579E0 | AI::Detail::Actor::vf11, sub_8579E0 |  |
-| 63 | AI::Detail::Actor | +0xA8 | sub_413C70, sub_8579E0 | sub_4136F0, sub_80E470 |  |
-| 64 | AI::Detail::Actor | +0xB4 | AI::Detail::Actor::vf12 | sub_B53570 |  |
-| 65 | Flow::Common::FadeFactory | +0x14..+0x1C | sub_4F1580 | sub_403D00, sub_4F1580 |  |
-| 66 | Flow::Common::ResetFactory | +0x14..+0x1C | sub_4F1580 | sub_403D00, sub_4F1580 |  |
-| 67 | Flow::Common::WaitFactory | +0x14..+0x1C | sub_4F1580 | sub_403D00, sub_4F1580 |  |
-| 68 | Training::Director | +0xAC..+0xB4 | sub_4EF7C0 | sub_4EF700, sub_BB5440 |  |
-| 69 | Flow::Common::FadeFactory | +0x4 | sub_4F1580 | sub_4F1580 |  |
-| 70 | Flow::Common::ResetFactory | +0x4 | sub_4F1580 | sub_4F1580 |  |
-| 71 | Flow::Common::WaitFactory | +0x4 | sub_4F1580 | sub_4F1580 |  |
-| 72 | Training::Director | +0xB4 | sub_BB5440 | sub_4EF700 |  |
-| 73 | Training::Director | +0xB8 | sub_4EF700, sub_BB5440 | sub_BB5440 |  |
-| 74 | Chara::Detail::Coordinator | +0x130 | Chara::Detail::RingInState::vf16 | Chara::Detail::RingOutState::vf16 | x |
-| 75 | Chara::Detail::Coordinator | +0x138 | Chara::Detail::RingInState::vf16 | Chara::Detail::AssaultState::vf16 | x |
-| 76 | Projectile::Detail::Coordinator | +0x130 | Chara::Detail::RingInState::vf16 | Chara::Detail::RingOutState::vf16 | x |
-| 77 | Projectile::Detail::Coordinator | +0x138 | Chara::Detail::RingInState::vf16 | Chara::Detail::AssaultState::vf16 | x |
-| 78 | Projectile::Detail::Manager | +0x130 | Chara::Detail::RingInState::vf16 | Chara::Detail::RingOutState::vf16 | x |
-| 79 | Projectile::Detail::Manager | +0x138 | Chara::Detail::RingInState::vf16 | Chara::Detail::AssaultState::vf16 | x |
-| 80 | Detail::System->+0x54 | +0x38 | Detail::DirectorMediator::vf36 | Battle::Detail::System::Update, Detail::DirectorMediator::vf37 | x |
-| 81 | Detail::System->+0x54 | +0x3C | Detail::DirectorMediator::vf38 | Detail::DirectorMediator::vf39, Detail::System::vf4 | x |
-| 82 | Action::AttributeType | +0x4 | XG::SFTK::Prop::Enumeration::vf0 | XG::SFTK::Prop::Enumeration::vf0 | x |
-| 83 | Action::AttributeType | +0x18 | XG::SFTK::Prop::Enumeration::vf0 | XG::SFTK::Prop::Enumeration::vf0 | x |
-| 84 | Action::Engine::Impl | +0x0 | IMementoable_____::vf5 | XG::SFTK::Action::Engine::Impl::vf2 | x |
-| 85 | Action::ActorType | +0x4 | XG::SFTK::Prop::Enumeration::vf0 | XG::SFTK::Prop::Enumeration::vf0 | x |
-| 86 | Action::ActorType | +0x18 | XG::SFTK::Prop::Enumeration::vf0 | XG::SFTK::Prop::Enumeration::vf0 | x |
-| 87 | Detail::System->+0x54 | +0x1C | Detail::DirectorMediator::vf21 | Detail::DirectorMediator::vf25 | x |
-| 88 | Team::Detail::Actor | +0x130 | Chara::Detail::RingInState::vf16 | Chara::Detail::RingOutState::vf16 | x |
-| 89 | Team::Detail::Actor | +0x138 | Chara::Detail::RingInState::vf16 | Chara::Detail::AssaultState::vf16 | x |
 
 ### (d) Heap leftovers
 
@@ -1588,7 +1354,7 @@ Per constructed class: words inside a saved range (memento-recorded or an extra)
 |---|---|---|---|---|
 | Action::Component | ? | 180 | 190 | +0x88..+0x90, +0x128 |
 | Chara::Actor | ? | 17 | 22 | +0x60..+0xA4 |
-| Chara::Detail::ActionComponent | ? | 764 | 28 | +0x20..+0x34 upd, +0x34..+0x40, +0x40..+0x88 upd, +0x88..+0x90, +0xA4..+0x138, +0x18C..+0x29C, +0x2B0..+0x334, +0x408..+0x414, +0x418..+0x424 upd, +0x580..+0x588 upd, +0x5C0..+0x790, +0x790 upd, +0x794..+0x8B4, +0x8BC..+0xDE0, +0xDE0..+0xDF0 upd, +0xDF0..+0xE00, +0xE00 upd, +0xE04..+0xE38, +0xE38 upd, +0xE3C..+0xE54, +0xE54 upd, +0xE58..+0xE6C, +0xE6C..+0xE74 upd, +0xE74..+0xE84 ... (29 runs) |
+| Chara::Detail::ActionComponent | ? | 764 | 28 | +0x20..+0x34 upd, +0x34..+0x40, +0x40..+0x88 upd, +0x88..+0x90, +0xA4..+0x138, +0x18C..+0x29C, +0x2B0..+0x334, +0x408..+0x414, +0x418..+0x424 upd, +0x580..+0x588 upd, +0x5C0..+0x790, +0x790 upd, +0x794..+0xDE0, +0xDE0..+0xDF0 upd, +0xDF0..+0xE00, +0xE00 upd, +0xE04..+0xE38, +0xE38 upd, +0xE3C..+0xE54, +0xE54 upd, +0xE58..+0xE6C, +0xE6C..+0xE74 upd, +0xE7C..+0xE84, +0xE84 upd ... (28 runs) |
 | Chara::Detail::Actor | ? | 3489 | 3512 | +0x14, +0x17C, +0x1C48, +0x36A4, +0x371C |
 | Chara::Detail::CommandSequencer | ? | 9 | 6 | +0xC..+0x30 |
 | Chara::Detail::StatusComponent | ? | 8 | 2 | +0x20 upd, +0x24, +0x28..+0x30 upd, +0x30..+0x40 |
@@ -1628,6 +1394,15 @@ Words the update writes with a pointer value (heap: an object or buffer address;
 | Action::Component->+0x2A0 | +0x34 | image | restore |  | owner entry | sub_47AD20 |
 | Action::Component->+0x3F8 | +0x20 | image | restore |  | owner entry | sub_47AD80 |
 | Action::Component->+0x94 | +0x38 | image | restore |  | owner entry | sub_47ABE0 |
+| Camera::Detail::Actor | +0x74..+0x7C | heap | no | E12 | extra | Camera::Detail::Actor::vf1, Camera::Detail::Actor::vf13 |
+| Camera::Detail::Actor | +0x80 | heap | no | E12 | extra | Camera::Detail::Actor::vf1, Camera::Detail::Actor::vf13 |
+| Camera::Detail::Actor | +0xD0 | heap | no | E12 | extra | Camera::Detail::Actor::vf14, sub_8A0350 |
+| Camera::Detail::Actor | +0xD8 | heap | no | E12 | extra | Camera::Detail::Actor::vf14, sub_8A0350 |
+| Camera::Detail::Actor | +0xE0..+0xF0 | heap | no | E12 | extra | sub_8A02F0, sub_8A09D0 |
+| Camera::Detail::Actor | +0x104 | heap | no | E12 | extra | Camera::Detail::Actor::vf15, sub_8A02F0 |
+| Camera::Detail::Actor | +0x10C | heap | no | E12 | extra | Camera::Detail::Actor::vf15, sub_8A02F0 |
+| Camera::Detail::Actor->+0x5C | +0xD8 | heap | no | E12 | extra | Camera::Detail::Actor::vf13 |
+| Chara::Detail::ALS::UniqueControlComponent | +0x70 | heap | no | E13 | extra | Chara::Detail::ALS::UniqueControlComponent::vf9 |
 | Chara::Detail::ActionComponent | +0x40 | heap | yes |  | owner entry | sub_45EEE0, sub_88B110 +1 |
 | Chara::Detail::ActionComponent | +0x44 | heap | yes |  | owner entry | sub_45EEE0, sub_88B200 +1 |
 | Chara::Detail::ActionComponent | +0x48..+0x50 | heap | yes |  | owner entry | sub_45EEE0, sub_88B430 |
@@ -1681,6 +1456,9 @@ Words the update writes with a pointer value (heap: an object or buffer address;
 | Chara::Detail::StatusComponent | +0x2C | heap | yes |  | owner entry | sub_4D4370, sub_8A8160 |
 | Detail::System->+0x24 | +0x84 | heap | no | E10 | extra | sub_403D00, sub_404080 |
 | Detail::System->+0x54 | +0x18 | heap | no | E6 | extra | sub_8304A0, sub_830590 +1 |
+| Detail::System->+0x54 | +0x1C | heap | no | E6 | extra | Detail::DirectorMediator::vf21 |
+| Detail::System->+0x54 | +0x38 | heap | no | E6 | extra | Detail::DirectorMediator::vf36 |
+| Detail::System->+0x54 | +0x3C | heap | no | E6 | extra | Detail::DirectorMediator::vf38 |
 | ItemActor | +0x114 | heap | yes |  | L+P | ItemActor::vf15 |
 | ItemActor | +0x118 | heap | yes |  | L+P | ItemActor::vf16 |
 | ItemActor | +0x11C | heap | yes |  | L+P | ItemActor::vf17 |
@@ -1741,13 +1519,13 @@ Words the update writes with a pointer value (heap: an object or buffer address;
 
 ### Cross-check against the lab and determinism logs
 
-21 checks: reproduced 13, partly 4, missed 4.
+21 checks: reproduced 10, missed 7, partly 4.
 
 | id | source | claim | status | evidence |
 |---|---|---|---|---|
-| lab-control-34 | EMBER_ROLLBACK_INGAME Results | update control [13] (System +0x54 -> +0x34) is written and in no save | reproduced | written by Battle::Detail::System::Update, XG::SFTK::Battle::Detail::System::vf1, verdict MISSING |
-| lab-control-38 | EMBER_ROLLBACK_INGAME Results | update control [14] (+0x38) is written and in no save | reproduced | written by XG::SFTK::Battle::Detail::DirectorMediator::vf36, verdict MISSING |
-| lab-control-3C | EMBER_ROLLBACK_INGAME Results | update control [15] (+0x3C) is written and in no save | reproduced | written by XG::SFTK::Battle::Detail::DirectorMediator::vf38, verdict MISSING |
+| lab-control-34 | EMBER_ROLLBACK_INGAME Results | update control [13] (System +0x54 -> +0x34) is written and in no save | missed | written by Battle::Detail::System::Update, XG::SFTK::Battle::Detail::System::vf1, verdict covered |
+| lab-control-38 | EMBER_ROLLBACK_INGAME Results | update control [14] (+0x38) is written and in no save | missed | written by XG::SFTK::Battle::Detail::DirectorMediator::vf36, verdict covered |
+| lab-control-3C | EMBER_ROLLBACK_INGAME Results | update control [15] (+0x3C) is written and in no save | missed | written by XG::SFTK::Battle::Detail::DirectorMediator::vf38, verdict covered |
 | lab-vfx-unlink | EMBER_ROLLBACK_INGAME Results (OPEN) | a Vfx object leaves its container's live list (+0x87C {head, size}) outside the reclaim (slot 14) | partly | writers of Container +0x87C..+0x884: sub_49CC50 |
 | lab-decorfx | EMBER_ROLLBACK_INGAME Results | DecorFx actors (stage effects) are in no memento | reproduced | 58 DecorFx::Detail::Actor words written, 0 in a memento |
 | det-C1a | EMBER_DETERMINISM C1 | fighter +0x1C48 is never written by the constructor (a heap leftover in the E2 tail) | reproduced | listed as a leftover |
@@ -1762,7 +1540,7 @@ Words the update writes with a pointer value (heap: an object or buffer address;
 | fr-E3 | BattleExtras E3 | E3 regions are written by the update and not in a memento | reproduced | 12 words written in the region, 0 of them also in a memento |
 | fr-E4 | BattleExtras E4 | E4 regions are written by the update and not in a memento | missed | 20 words written in the region, 20 of them also in a memento |
 | fr-E5 | BattleExtras E5 | E5 regions are written by the update and not in a memento | missed | 0 words written in the region, 0 of them also in a memento (owner not attributable) |
-| fr-E6 | BattleExtras E6 | E6 regions are written by the update and not in a memento | reproduced | 2 words written in the region, 0 of them also in a memento |
+| fr-E6 | BattleExtras E6 | E6 regions are written by the update and not in a memento | reproduced | 12 words written in the region, 0 of them also in a memento |
 | fr-E7 | BattleExtras E7 | E7 regions are written by the update and not in a memento | reproduced | 1 words written in the region, 0 of them also in a memento |
 | fr-E8 | BattleExtras E8 | E8 regions are written by the update and not in a memento | missed | 0 words written in the region, 0 of them also in a memento (owner not attributable) |
 | fr-E9 | BattleExtras E9 | embedded seeds: written, not in a memento | partly | found by the constructor scan (det-C6); the update's draws write a seed through XG::Eva::EmRandom's own methods |

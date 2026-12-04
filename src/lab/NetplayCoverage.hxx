@@ -9,6 +9,8 @@
 // kinds and the gauge are read from the fighters and teams at the same first plays (lab/TeamWatch).
 // Declared apart from Coverage.hxx so the sidecar sees none of the core's headers.
 
+#include <memory>
+
 #include "netplay/NetplayLog.hxx"
 
 namespace sfxt::battle {
@@ -18,8 +20,8 @@ class SaveWatch;
 
 namespace sfxt::lab {
 
-// The process's coverage watch around `inner` (the frame record or the present probe, or null), which it passes every
-// call on to.
-battle::SaveWatch* NetplayCoverage(battle::GameBattle& game, battle::SaveWatch* inner, netplay::LogSink log);
+// The coverage watch around `inner` (the frame record or the present probe, or null), which it passes every call on to;
+// NetplayLab owns it.
+std::unique_ptr<battle::SaveWatch> MakeNetplayCoverage(battle::GameBattle& game, battle::SaveWatch* inner, netplay::LogSink log);
 
 } // namespace sfxt::lab

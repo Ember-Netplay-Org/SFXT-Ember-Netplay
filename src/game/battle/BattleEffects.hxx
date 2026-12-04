@@ -15,13 +15,18 @@
 // the stage's script, its update, its signals and its messages (SimFrame says which frames replay when it opens the
 // scope). Save is the last step of a frame's save, Restore the last step of a load, after the containers'
 // restore has killed the objects born after the frame (design 8.f's order). Effects are presentation: nothing here can
-// fail a save or a load. Game thread only. Includes: Windows and Detours through HookSet.
+// fail a save or a load.
+//
+// Game thread only. SimFrame runs every driven update's job lists on the game thread (the job scheduler's worker
+// switch; BattleStack refuses an address table without the scheduler), so the reclaim and alive hooks of a driven
+// update run there, and a hook called on any other thread is outside every driven update: it passes straight to the
+// game (and is told to the lab's trace). No lock. Includes: Windows and Detours through HookSet.
 
 #include <string>
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <mutex>
+#include <atomic>
 #include <optional>
 #include <variant>
 
@@ -110,8 +115,11 @@ public:
 	// (VfxBookkeeping) and the objects' links to their effects (VfxEffectLinks); the frame's pools, trails and bookkeeping
 	// back, each visual's links back when its engine came back, and the
 	// reclaim forgetting the deaths the restore undid (that runs with or without pools: the containers' own restore revived
-	// the objects).
-	SaveResult Save(FrameKey key, const BattleSystem& s);
+	// the objects). `times`, when given, takes each part's milliseconds (the depth-8 budget's breakdown).
+	struct SaveTimes {
+		double books = 0, links = 0, traces = 0, pools = 0;
+	};
+	SaveResult Save(FrameKey key, const BattleSystem& s, SaveTimes* times = nullptr);
 	// The first step of a load, before the mementos' restore: the saved frame's Vfx objects stamped with the next
 	// update's clock are kept by the containers' restore (VfxBookkeeping::KeepLateStamped). How many (also LateKept).
 	int BeforeRestore(std::uint32_t frame);
@@ -180,24 +188,25 @@ private:
 	VfxEffectLinks links_;
 	VfxEffectLinksRestore linksTotal_;
 	int lateKept_ = 0;
-	// The simulated update in progress (UpdateScope): set on the game thread before the update hands any job to a worker,
-	// fixed while it runs, so the workers read it without the lock.
+	// The simulated update in progress (UpdateScope), read on the game thread only (Driven).
 	struct UpdateFrame {
-		std::uint32_t frame;      // the frame whose saved state it starts from
-		bool replaying;           // the frame replays
-		bool rewindable;          // a load may still put the battle back before it
-		unsigned long gameThread; // the thread running it
+		std::uint32_t frame; // the frame whose saved state it starts from
+		bool replaying;      // the frame replays
+		bool rewindable;     // a load may still put the battle back before it
 	};
 	std::optional<UpdateFrame> update_;
+	// The driven update in progress when called on the game thread; null outside one and on every other thread.
+	const UpdateFrame* Driven() const;
+	// The two words a hook on another thread reads: the battle's thread (set by BeginBattle, read by every hook to tell
+	// its own thread from the battle's) and whether an update is in progress (for the trace).
+	std::atomic<unsigned long> gameThread_{0};
+	std::atomic<bool> inUpdate_{false};
+	VfxReclaimPass pass_;                // the container the game thread is reclaiming inside a driven update
 	std::array<StageEffect, kStageEffectsReported> stageEffects_{};
 	std::uint32_t stageEffectCount_ = 0, stageEffectsTaken_ = 0;
-	// A container's reclaim can run on a job worker (VfxReclaim.hxx; SimFrame runs simulated updates' job lists on the
-	// game thread, but nothing else is assumed): reclaim_, books_ and the stage effects are under lock_, and which
-	// container a thread is reclaiming is the thread's own (BattleEffects.cxx).
-	mutable std::mutex lock_;
 	Trace* trace_ = nullptr;
 	SignalWatch* signalWatch_ = nullptr;
-	std::uint32_t passesUnheld_ = 0; // under lock_
+	std::uint32_t passesUnheld_ = 0;
 
 	// The originals: the two slots' entries and the six detours' trampolines (each starts as the function's address).
 	void* reclaim_original_ = nullptr;

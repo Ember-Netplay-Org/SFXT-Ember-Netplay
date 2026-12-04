@@ -5,10 +5,11 @@
 #include <array>
 #include <cstdlib>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <utility>
 
-#include "battle/SessionGame.hxx"
+#include "battle/GameBattle.hxx"
 #include "game/battle/EffectBuild.hxx"
 #include "game/battle/EffectState.hxx"
 #include "game/battle/EvaOwners.hxx"
@@ -27,10 +28,21 @@ constexpr unsigned kRollbackLines = 4000; // per battle (a delay-0 match has a f
 // The probe's own concern is the timeline: which frame each present shows, and each rollback from the first frame it
 // touched to the present after its replay. What a frame looked like and how a replay corrected it (PresentLook), the
 // effect pool's windows (EffectPoolWindows) and the camera dump (ViewDump) are composed in.
+class PresentProbe;
+// The probe the Present hook reports to (Presented): the one alive, if any.
+PresentProbe* s_probe = nullptr;
+
 class PresentProbe final : public battle::SaveWatch {
 public:
 	PresentProbe(battle::GameBattle& game, battle::SaveWatch* inner, netplay::LogSink log, std::filesystem::path viewDumps)
-		: game_(game), inner_(inner), log_(std::move(log)), view_(std::move(viewDumps)) {}
+		: game_(game), inner_(inner), log_(std::move(log)), view_(std::move(viewDumps)) {
+		s_probe = this;
+	}
+	~PresentProbe() override {
+		if (s_probe == this) s_probe = nullptr;
+	}
+	PresentProbe(const PresentProbe&) = delete;
+	PresentProbe& operator=(const PresentProbe&) = delete;
 
 	void Begin(unsigned battle, int localSide) override {
 		if (inner_) inner_->Begin(battle, localSide);
@@ -176,31 +188,24 @@ private:
 	Counts counts_;
 };
 
-PresentProbe* s_probe = nullptr;
 std::uint32_t s_presents = 0;
+int s_labFrame = -1;
 
 } // namespace
 
-battle::SaveWatch* PresentProbeFromSwitch(battle::GameBattle& game, battle::SaveWatch* inner, std::filesystem::path dataDir,
-                                          netplay::LogSink log) {
-	if (!PresentProbeRequested()) return inner;
-	const int level = std::atoi(std::getenv("SFXT_PRESENT_PROBE"));
-	static PresentProbe probe(game, inner, std::move(log), level >= 2 ? std::move(dataDir) : std::filesystem::path());
-	s_probe = &probe;
-	return &probe;
+std::unique_ptr<battle::SaveWatch> MakePresentProbe(battle::GameBattle& game, battle::SaveWatch* inner, int level,
+                                                    std::filesystem::path dataDir, netplay::LogSink log) {
+	if (level <= 0) return nullptr;
+	return std::make_unique<PresentProbe>(game, inner, std::move(log), level >= 2 ? std::move(dataDir) : std::filesystem::path());
 }
 
-bool PresentProbeRequested() {
-	static const bool on = [] {
-		const char* value = std::getenv("SFXT_PRESENT_PROBE");
-		return value && std::atoi(value) > 0;
-	}();
-	return on;
+void NoteLabFrame(int frame) {
+	s_labFrame = frame;
 }
 
 devgrab::FrameTag Presented() {
 	++s_presents;
-	return s_probe ? s_probe->Present(s_presents) : devgrab::FrameTag{s_presents, -1, -1};
+	return s_probe ? s_probe->Present(s_presents) : devgrab::FrameTag{s_presents, s_labFrame, -1};
 }
 
 } // namespace sfxt::lab

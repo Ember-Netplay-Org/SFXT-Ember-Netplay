@@ -27,6 +27,7 @@
 // corrections are lab/PresentLook, the pool windows lab/EffectPoolWindows, the camera dump lab/ViewDump. Game thread only.
 
 #include <filesystem>
+#include <memory>
 #include <string>
 
 #include "netplay/NetplayLog.hxx"
@@ -39,15 +40,16 @@ class SaveWatch;
 
 namespace sfxt::lab {
 
-// `inner` (the lab's frame record, or null) wrapped in the probe when SFXT_PRESENT_PROBE is 1 or 2; else `inner`
-// unchanged. With 2 each present also appends the view director (the camera) to <dataDir>/view-<session>.bin, records
+// The probe around `inner` (the lab's frame record, or null) at `level` 1 or 2 (DevSwitches::presentProbe), or null at 0;
+// NetplayLab owns it. With 2 each present also appends the view director (the camera) to <dataDir>/view-<session>.bin, records
 // {shown frame, present, memento bytes m, object bytes o; the memento as the shown frame's save recorded it, the object's
 // first o (<= 0x800) readable bytes}: two copies' camera state per frame, for tools/view-diff.py.
-battle::SaveWatch* PresentProbeFromSwitch(battle::GameBattle& game, battle::SaveWatch* inner, std::filesystem::path dataDir,
-                                          netplay::LogSink log);
+std::unique_ptr<battle::SaveWatch> MakePresentProbe(battle::GameBattle& game, battle::SaveWatch* inner, int level,
+                                                    std::filesystem::path dataDir, netplay::LogSink log);
 
-// SFXT_PRESENT_PROBE is 1 or 2 (read once).
-bool PresentProbeRequested();
+// The in-game lab's battle frame the next presents show (lab/SyncTestLab; -1 outside its battles): the tag of a present
+// no netplay probe watches.
+void NoteLabFrame(int frame);
 
 // One presented frame (every one, from the Present hook): the checks above, and what the frame showed for the grab's
 // stream (src/sfxt/DevGrab). Without the probe, the present's number alone.

@@ -8,7 +8,7 @@
 //
 // A lab battle is the one the caller's predicate claims (the forced Versus of SFXT_FORCE_PICKS: the sidecar's
 // TakeForcedBattle, true once per started battle, a rematch included). On its first update the lab binds GameBattle to
-// it (the room seed: SFXT_LAB_SEED) and plays it frame by frame through the SyncTester with LabBot's pads for both
+// it (the room seed: SFXT_LAB_SEED; the fighters' seed base is the launch's, SFXT_FORCE_SEED) and plays it frame by frame through the SyncTester with LabBot's pads for both
 // slots: each frame played, saved and, when a check is due, restored and replayed with the same inputs, compared by the
 // Local hash; at depth 0 the reference run (every frame played and saved, none restored). After each outer
 // frame GameBattle's AfterFrame (sounds, HUD) and the confirmed result (every input is confirmed in one process).
@@ -64,6 +64,7 @@ private:
 	void WatchRequest();
 	void Discover();
 	void WaitForShot();
+	void RequestStream();
 	std::uint8_t* TimeState() const;
 	std::uint32_t BattleSeed() const; // this battle's seeds (each battle of a run its own)
 	std::uint32_t BotSeed() const;
@@ -98,7 +99,7 @@ private:
 	int vfxListed_ = 0;      // SFXT_LAB_VFX: the live Vfx objects after the last frame
 	std::vector<std::uintptr_t> vfxClasses_; // the Vfx object classes met in the containers' lists (logged once each)
 	unsigned battles_ = 0, mismatches_ = 0, hitches_ = 0;
-	bool resultTaken_ = false;
+	std::optional<int> winner_; // the match's winning side (-1 a draw), once its result is final
 };
 
 } // namespace sfxt::lab

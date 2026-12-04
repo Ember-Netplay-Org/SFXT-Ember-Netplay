@@ -32,9 +32,7 @@
 #include "ember/DevRoom.hxx"
 #include "netplay/SettingsStore.hxx"
 #include "lab/LabInstall.hxx"
-#include "lab/NetplayBot.hxx"
-#include "lab/NetplayCoverage.hxx"
-#include "lab/NetplayRecord.hxx"
+#include "lab/NetplayLab.hxx"
 #include "lab/DevFault.hxx"
 #include "lab/PresentProbe.hxx"
 #include "game/FrameLimiter.hxx"
@@ -148,22 +146,35 @@ void StartRollbackLab() {
 		Log("lab: not installed (%s): battles run the game's own update", why.c_str());
 }
 
-// What a lab build lends a room's match: SFXT_NETPLAY_BOT, this machine's side played by a bot; SFXT_LAB_FRAMES, the
-// session's saves recorded; SFXT_PRESENT_PROBE, what each presented frame shows across a rollback (lab/PresentProbe);
-// SFXT_LAB_SOUND, every sound the battle plays and starts; always, each battle's coverage line (lab/NetplayCoverage).
-battle::SaveWatch* NetplayRecord(battle::GameBattle& game) {
-	std::string why;
-	const auto log = [](std::string_view line) { Log("%.*s", static_cast<int>(line.size()), line.data()); };
-	battle::SaveWatch* watch = lab::NetplayRecordFromSwitches(game, instance::DataDir(), log, &why);
-	if (!why.empty()) Log("netplay: no frame record (%s)", why.c_str());
-	return lab::NetplayCoverage(game, lab::PresentProbeFromSwitch(game, watch, instance::DataDir(), log), log);
+// The developer switches outside the lab's battles (lab/LabOptions.hxx), read once; one not understood is logged and off.
+const lab::DevSwitches& Dev() {
+	static const lab::DevSwitches switches = [] {
+		std::string why;
+		lab::DevSwitches read = lab::ReadDevSwitches(&Switch, &why);
+		if (!why.empty()) Log("lab: switches not understood, left off: %s", why.c_str());
+		return read;
+	}();
+	return switches;
+}
+
+// What a lab build lends a room's match (lab/NetplayLab): SFXT_NETPLAY_BOT, this machine's side played by a bot;
+// SFXT_LAB_FRAMES, the session's saves recorded; SFXT_PRESENT_PROBE, what each presented frame shows across a rollback;
+// always, each battle's coverage line. The process's one, from the switches.
+lab::NetplayLab& ProcessNetplayLab() {
+	static lab::NetplayLab netplayLab(Dev(), instance::DataDir(),
+	                                  [](std::string_view line) { Log("%.*s", static_cast<int>(line.size()), line.data()); });
+	return netplayLab;
+}
+
+battle::SaveWatch* WatchNetplaySaves(battle::GameBattle& game) {
+	return ProcessNetplayLab().WatchSaves(game);
 }
 
 // Each presented frame, before Ember's tick (sfxte::SidecarLayer::framePump): the crash record's first-frame work, a
 // developer's fault (SFXT_DEV_FAULT) when it is due.
 void SidecarFrame() {
 	crash::Frame();
-	lab::DevFaultFrame();
+	lab::DevFaultFrame(Dev().fault);
 }
 
 // Each finished frame (SidecarLayer::frameDrawn): the present probe's look (SFXT_PRESENT_PROBE), then the grab.
@@ -173,15 +184,11 @@ void FrameDrawn(IDirect3DDevice9* device) {
 }
 
 bool WatchesFrames() {
-	return lab::PresentProbeRequested() || devgrab::On();
+	return Dev().presentProbe > 0 || devgrab::On();
 }
 
 sfxte::NetplayDevelopment NetplayDevelopment() {
-	std::string why;
-	battle::PadSource* bot = lab::NetplayBotFromSwitch(getenv("SFXT_NETPLAY_BOT"), &why);
-	if (!why.empty()) Log("netplay: no bot (%s)", why.c_str());
-	const char* sound = getenv("SFXT_LAB_SOUND");
-	return {bot, &NetplayRecord, sound && atoi(sound) != 0, &sfxte::TunePacingFromSwitch, &sfxte::RouteThroughDevProxy};
+	return {ProcessNetplayLab().Bot(), &WatchNetplaySaves, Dev().soundLines, &sfxte::TunePacingFromSwitch, &sfxte::RouteThroughDevProxy};
 }
 
 // What the sidecar lends Ember's host (EmberHost.hxx SidecarLayer), with the developer's switches of a lab build

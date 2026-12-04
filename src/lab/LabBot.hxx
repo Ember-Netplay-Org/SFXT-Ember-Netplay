@@ -26,7 +26,9 @@
 // last kNeutralBeforePair frames hold at most one press of down (neutral frames are queued first when needed), so the
 // game's command reader never sees down, down + MP+MK; Cross Assault's quarter circle back is one press of down.
 // The pad bits are the battle's (as BotPads): 1 up, 2 down, 4 and 8 the two horizontals (which one is forward depends on
-// the side: side 0 starts on the left), 0x10 / 0x20 / 0x400 light, medium, heavy punch, 0x40 / 0x80 / 0x800 light,
+// the side: side 0 starts on the left; a caller that reads the game passes each side's forward to Next, and the meter
+// moves (Super Art, Cross Art, Cross Assault) then use it: a Cross Art input backwards is qcb qcb + MP+MK, a Cross
+// Assault; without it they take a random direction, as every other macro does), 0x10 / 0x20 / 0x400 light, medium, heavy punch, 0x40 / 0x80 / 0x800 light,
 // medium, heavy kick.
 //
 // Includes: the standard library only (no game access: unit-tested on its own).
@@ -40,8 +42,16 @@
 namespace sfxt::lab {
 
 enum class BotProfile : std::uint8_t { Standard, Fireballs, Supers, CrossArts, Pandora, Assault, Tags, Throws, Corner, Idle, Mirror };
+// A bot as a switch names it: its profile and seed (SFXT_NETPLAY_BOT, lab/LabOptions).
+struct BotChoice {
+	BotProfile profile = BotProfile::Standard;
+	std::uint32_t seed = 1;
+};
 const char* Name(BotProfile profile);
 std::optional<BotProfile> ParseBotProfile(std::string_view name);
+
+// Which horizontal is forward for a side's point fighter, when the caller knows.
+enum class Forward : std::uint8_t { Unknown, Right, Left };
 
 namespace pad {
 constexpr std::uint16_t kUp = 0x1, kDown = 0x2, kLeft = 0x4, kRight = 0x8;
@@ -57,8 +67,9 @@ public:
 
 	LabBot(BotProfile profile, std::uint32_t seed);
 
-	// Both slots' pads for the next frame: one call per battle frame, whether or not the battle reads them.
-	std::array<std::uint16_t, kSlots> Next();
+	// Both slots' pads for the next frame: one call per battle frame, whether or not the battle reads them. `forward`:
+	// each side's forward now, for the moves planned in this call.
+	std::array<std::uint16_t, kSlots> Next(std::array<Forward, kSlots> forward = {});
 
 	BotProfile Profile() const { return profile_; }
 	std::uint64_t Frame() const { return frame_; }
@@ -73,12 +84,16 @@ private:
 		std::uint64_t lastScripted = 0; // the frame the last scripted move was planned
 		int sincePress = 1 << 20, sincePressBefore = 1 << 20; // frames queued since the last two presses of down
 		bool holdingDown = false;
+		Forward forward = Forward::Unknown;
 	};
 
 	static std::uint32_t Draw(Slot& slot); // xorshift32
 	std::uint16_t Step(Slot& slot);
 	void Plan(Slot& slot);
 	void Macro(Slot& slot, int macro);
+	// A random horizontal, or for a meter move the side's forward when known (the draw is made either way, so the
+	// stream of choices does not depend on what the caller knows).
+	std::uint16_t Horizontal(Slot& slot, bool meterMove);
 	void Push(Slot& slot, std::uint16_t pad, int frames);
 	// A scripted move the profile plays on its own beat (Pandora, Cross Assault, a tag), or false.
 	bool Scripted(Slot& slot);

@@ -16,9 +16,9 @@
 //   R39  the game's end-of-battle save held while frames can still be replayed (its save thread serialised records a
 //        rollback was rewriting: SaveError, the battle torn down), started once the result is final or the battle's
 //        netplay ends.
-//   R19  the fighters' seed base (MatchStart's director +0x4C -> slot 0 -> +0x70) set to the room's seed on both machines.
-//        The design moves this into VersusLaunch's Setting write; until that exists the hook does it, in netplay battles
-//        only.
+//   R19  the fighters' seed base (MatchStart's director +0x4C -> slot 0 -> +0x70, the Setting's +0x70): its one writer is
+//        VersusLaunch (the room's seed, on both machines). Until 2026-12-04 this hook wrote it a second time; it now only
+//        reads it at each netplay battle's MatchStart, for the battle's end line (both copies' lines show the same base).
 //
 // And every match's start, offline ones included, told to the composition's listener (the guests' caches, R63: the
 // guests module lives with the port base, which game/ does not include; the sidecar's MatchSeedHook called it until the
@@ -45,7 +45,7 @@ struct PatchesReport {
 	bool cameraPatched = false;     // R25 took (false: its site was not found, or the bytes there were not the game's)
 	unsigned itemsZeroed = 0;       // R22, since the battle began
 	bool saveHeld = false;          // R39: the game asked to save while the result was open
-	bool seedWritten = false;       // R19
+	std::optional<std::uint32_t> seedBase; // R19: the fighters' seed base at MatchStart (none: no MatchStart in netplay)
 };
 
 class BattlePatches {
@@ -64,8 +64,8 @@ public:
 	using MatchStarted = void (*)();
 	void SetMatchStarted(MatchStarted listener) { matchStarted_ = listener; }
 
-	// A netplay battle starts on the room's `seed`: camera patched, saves held, the seed base armed.
-	void BeginNetplayBattle(std::uint32_t seed);
+	// A netplay battle starts: camera patched, saves held, the seed base read at its MatchStart.
+	void BeginNetplayBattle();
 	// Its result is final (nothing will be replayed): a held save starts, later ones pass.
 	void ResultFinal();
 	// Its netplay ends: the camera patch reverted, a held save started.
@@ -86,9 +86,8 @@ private:
 	void* matchSeed_ = nullptr;
 	MatchStarted matchStarted_ = nullptr;
 
-	// The netplay battle in progress: its room seed, and whether its result is final (the game's saves then pass).
+	// The netplay battle in progress: whether its result is final (the game's saves then pass).
 	struct Netplay {
-		std::uint32_t seed;
 		bool resultFinal = false;
 	};
 	std::optional<Netplay> netplay_;

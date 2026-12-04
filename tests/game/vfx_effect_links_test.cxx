@@ -41,6 +41,7 @@ struct Battle {
 	FakeObject<0x8E0> container;
 	std::array<FakeObject<0x80>, kCapacity> actors{};
 	std::array<FakeObject<0x110>, kCapacity> visuals{};
+	std::array<FakeObject<0xC0>, kCapacity> settings{}; // each object's SettingComponent (its +0x60), not its visual
 	std::array<FakeObject<0x10>, kCapacity> others{};                  // another component of each actor
 	std::array<std::array<VfxShared, 2>, kCapacity> components{};      // each actor's component vector's buffer
 
@@ -60,7 +61,7 @@ struct Battle {
 			actors[i].Set<std::uint32_t>(0x38, Address(components[i].data()));
 			actors[i].Set<std::uint32_t>(0x3C, Address(components[i].data() + 2));
 			actors[i].Set<std::uint32_t>(0x40, Address(components[i].data() + 2));
-			actors[i].Set<std::uint32_t>(sfxt::game::vfx_visual::kVisual, Address(visuals[i].Ptr())); // its visual (weak_ptr)
+			actors[i].Set<std::uint32_t>(sfxt::game::vfx_visual::kVisual, Address(settings[i].Ptr())); // the SettingComponent (weak_ptr)
 			Unlink(i);
 		}
 	}
@@ -184,16 +185,16 @@ void EachVisualComesBackWithItsEngine() {
 void CancelRequestsAreTheFrames() {
 	namespace visual_words = sfxt::game::vfx_visual;
 	Battle b;
-	b.visuals[2].Set<std::uint32_t>(visual_words::kCancel, 1); // requested before the frame
+	b.settings[2].Set<std::uint32_t>(visual_words::kCancel, 1); // requested before the frame
 	VfxEffectLinks links;
 	links.Save(10, b.System());
-	b.visuals[0].Set<std::uint32_t>(visual_words::kCancel, 1); // a cancelled move asks for object 0 after the frame
-	b.visuals[2].Set<std::uint32_t>(visual_words::kCancel, 0); // the task stopped object 2 and cleared its request
+	b.settings[0].Set<std::uint32_t>(visual_words::kCancel, 1); // a cancelled move asks for object 0 after the frame
+	b.settings[2].Set<std::uint32_t>(visual_words::kCancel, 0); // the task stopped object 2 and cleared its request
 	const VfxEffectLinksRestore r = links.Restore(10, {false, false});
 	CHECK_EQ(r.visualWords, 2);
-	CHECK_EQ(b.visuals[0].Get<std::uint32_t>(visual_words::kCancel), 0u);
-	CHECK_EQ(b.visuals[2].Get<std::uint32_t>(visual_words::kCancel), 1u);
-	CHECK_EQ(b.visuals[1].Get<std::uint32_t>(visual_words::kCancel), 0u);
+	CHECK_EQ(b.settings[0].Get<std::uint32_t>(visual_words::kCancel), 0u);
+	CHECK_EQ(b.settings[2].Get<std::uint32_t>(visual_words::kCancel), 1u);
+	CHECK_EQ(b.settings[1].Get<std::uint32_t>(visual_words::kCancel), 0u);
 	CHECK_EQ(links.Restore(10, {false, false}).visualWords, 0);
 }
 
@@ -203,15 +204,15 @@ void CancelRequestsAreTheFrames() {
 void EventsGateAndTimeScaleAreTheFrames() {
 	namespace visual_words = sfxt::game::vfx_visual;
 	Battle b;
-	b.visuals[1].Set<std::uint32_t>(visual_words::kEventsGate, 1);
-	b.visuals[1].Set<std::uint32_t>(visual_words::kTimeScale, 0x10000);
+	b.settings[1].Set<std::uint32_t>(visual_words::kEventsGate, 1);
+	b.settings[1].Set<std::uint32_t>(visual_words::kTimeScale, 0x10000);
 	VfxEffectLinks links;
 	links.Save(10, b.System());
-	b.visuals[1].Set<std::uint32_t>(visual_words::kEventsGate, 0);    // the update after the cancel
-	b.visuals[1].Set<std::uint32_t>(visual_words::kTimeScale, 0x8000); // slowed
+	b.settings[1].Set<std::uint32_t>(visual_words::kEventsGate, 0);    // the update after the cancel
+	b.settings[1].Set<std::uint32_t>(visual_words::kTimeScale, 0x8000); // slowed
 	CHECK_EQ(links.Restore(10, {true, true}).visualWords, 1);           // one visual, both words
-	CHECK_EQ(b.visuals[1].Get<std::uint32_t>(visual_words::kEventsGate), 1u);
-	CHECK_EQ(b.visuals[1].Get<std::uint32_t>(visual_words::kTimeScale), 0x10000u);
+	CHECK_EQ(b.settings[1].Get<std::uint32_t>(visual_words::kEventsGate), 1u);
+	CHECK_EQ(b.settings[1].Get<std::uint32_t>(visual_words::kTimeScale), 0x10000u);
 	CHECK_EQ(links.Restore(10, {true, true}).visualWords, 0);
 }
 

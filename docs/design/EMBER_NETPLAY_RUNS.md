@@ -625,7 +625,11 @@ streams are deleted.
 2. The coverage line in room matches names only the stage's signals and logs no director tallies (sent to main); until it
    does, tags, Cross Assault, Pandora and supers are seen in pictures only.
 3. Presentation that differs between copies under rollback (not desyncs; each its owner's call): the K.O. banner's
-   animation phase (t1), motion blur the frame after a depth-1 rollback (u1-d0 f1925), The Half Pipe's crowd when rollbacks
+   animation phase (t1: NOT a defect, closed 12-04 by the core's tenth engineer, EMBER_ROLLBACK_INGAME.md: the
+   announcer is asked about a second into the Finish scene, on frames no load targets, so no replay touches it, and its
+   Flash movie then plays on its own clock; two copies with different pacing show it at different phases for the same
+   battle frame, each smooth on its own screen. Picture compares expect the banner window, from the K.O. to the next
+   round's start, to differ between copies), motion blur the frame after a depth-1 rollback (u1-d0 f1925), The Half Pipe's crowd when rollbacks
    are many (r6).
 4. Needs input (laptop, display lock): fullscreen; a resolution change in the game's options while Ember is up; the shell's
    Home, room, units board, picker, team page with cut-outs, notice pages and fight chat at 1280x720, 1600x900,

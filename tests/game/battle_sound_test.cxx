@@ -242,10 +242,8 @@ void ASoundFoundLateStartsThatFarIntoItsCue() {
 	});
 	RunFrame(sound, 2);
 	RunFrame(sound, 3);
-	RunFrame(sound, 4);
-	sound.Sync(0); // frame 1 is not confirmed yet: nothing starts
-	CHECK(game.reals.empty());
-	sound.Sync(100); // now it is, 3 simulated frames after the play
+	RunFrame(sound, 4); // frames 1-4 in one outer frame (a replay): the first Sync comes 3 simulated frames after the play
+	sound.Sync();
 	CHECK_EQ(game.reals.size(), std::size_t{2});
 	auto lateStart = [&](std::size_t real) {
 		int ms = 0;

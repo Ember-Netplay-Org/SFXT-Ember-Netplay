@@ -7,7 +7,9 @@ effects), whatever each copy's window size.
 
 With --logs (the copies' sfxt.log with SFXT_PRESENT_PROBE lines) the frames either copy SHOWED PREDICTED are left out:
 a frame F that a later rollback replayed (loaded L < F <= shown S) was drawn from a guess about the other player's input,
-so it may differ legitimately; what is left must be equal.
+so it may differ legitimately; what is left must be equal, except the K.O. banner: the announcer's movie plays on each
+copy's own clock, so from a K.O. to the next round's start the banner's phase may differ (EMBER_ROLLBACK_INGAME.md, the
+tenth engineer's results).
 
 Both pictures are shrunk to 320x180 grey; per frame the mean absolute difference, and the left and right halves' apart
 (a camera that differs moves the whole picture: both halves differ; an effect differs in one place). Writes

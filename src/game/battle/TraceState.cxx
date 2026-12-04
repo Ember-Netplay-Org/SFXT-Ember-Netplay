@@ -26,17 +26,18 @@ std::variant<TraceState, OpenError> TraceState::Open(GameMemory memory, GameAddr
 
 TraceState::TraceState(GameMemory memory, GameAddress engine, const std::array<Pool, kPoolCount>& pools)
     : memory_(memory), engine_(engine), pools_(pools), ring_(kRollbackWindowFrames) {
-	std::size_t runsAtMost = 0, entryBytes = 0;
+	std::size_t recordsAtMost = 0, entryBytes = 0;
 	for (const Pool& p : pools_) {
-		runsAtMost += p.capacity;
+		recordsAtMost += p.capacity;
 		entryBytes += p.capacity * p.entrySize;
 	}
 	for (Frame& f : ring_) {
 		f.state.resize(kStateEnd - kState);
-		for (std::size_t i = 0; i < kPoolCount; ++i) f.records[i].resize(pools_[i].capacity * kRecordSize);
-		f.runs.reserve(runsAtMost);
+		f.records.reserve(recordsAtMost);
+		f.runs.reserve(recordsAtMost);
 		f.payload.resize(entryBytes); // every entry live: a frame always fits
 	}
+	listed_.reserve(recordsAtMost);
 }
 
 void TraceState::Reset() {
@@ -54,35 +55,66 @@ bool TraceState::LayoutUnchanged() const {
 	return true;
 }
 
-// Every pool's live-run list, walked from its head sentinel to its end sentinel: each record one of the pool's own, each
-// run inside the pool; no more runs than entries (a cycle is not a list). False when a list does not walk so.
-bool TraceState::CollectLiveRuns(Frame& saved) const {
-	saved.runs.clear();
-	for (std::size_t i = 0; i < kPoolCount; ++i) {
-		const Pool& p = pools_[i];
-		const GameAddress end = p.header + kLiveEnd;
-		std::uint32_t walked = 0;
-		for (GameAddress record = memory_.Load<GameAddress>(p.header + kLiveFirst); record != end;
-		     record = memory_.Load<GameAddress>(record + kRunNext)) {
-			if (record < p.records || (record - p.records) % kRecordSize || (record - p.records) / kRecordSize >= p.capacity ||
-			    ++walked > p.capacity)
-				return false;
-			const GameAddress first = memory_.Load<GameAddress>(record + kRunFirst);
-			const std::uint32_t count = memory_.Load<std::uint32_t>(record + kRunCount);
-			if (first < p.entries || (first - p.entries) % p.entrySize || count == 0 ||
-			    (first - p.entries) / p.entrySize + count > p.capacity)
-				return false;
-			saved.runs.push_back({i, first, count * p.entrySize});
-		}
+template <typename Visit>
+bool TraceState::WalkList(const Pool& p, List list, Visit&& visit) const {
+	const GameAddress end = p.header + (list == List::Live ? kLiveEnd : kFreeEnd);
+	std::uint32_t walked = 0;
+	for (GameAddress record = memory_.Load<GameAddress>(p.header + (list == List::Live ? kLiveFirst : kFreeFirst)); record != end;
+	     record = memory_.Load<GameAddress>(record + kRunNext)) {
+		if (record < p.records || (record - p.records) % kRecordSize || (record - p.records) / kRecordSize >= p.capacity ||
+		    ++walked > p.capacity)
+			return false;
+		const GameAddress first = memory_.Load<GameAddress>(record + kRunFirst);
+		const std::uint32_t count = memory_.Load<std::uint32_t>(record + kRunCount);
+		// The game unlinks a free run it used up (S 0x5870E0); an empty one is tolerated on the free list all the same.
+		if (first < p.entries || (first - p.entries) % p.entrySize || (count == 0 && list == List::Live) ||
+		    (first - p.entries) / p.entrySize + count > p.capacity)
+			return false;
+		visit(record, first, count);
 	}
 	return true;
+}
+
+// Both lists of every pool: the records with their bytes, and the live runs.
+bool TraceState::CollectRuns(Frame& saved) const {
+	saved.records.clear();
+	saved.runs.clear();
+	for (const Pool& p : pools_) {
+		const auto keep = [&](GameAddress record, GameAddress, std::uint32_t) {
+			Record& r = saved.records.emplace_back();
+			r.at = record;
+			std::memcpy(r.bytes.data(), memory_.At(record), kRecordSize);
+		};
+		const auto keepLive = [&](GameAddress record, GameAddress first, std::uint32_t count) {
+			keep(record, first, count);
+			saved.runs.push_back({first, count * p.entrySize});
+		};
+		if (!WalkList(p, List::Free, keep) || !WalkList(p, List::Live, keepLive)) return false;
+	}
+	return true;
+}
+
+// Every record the pools' lists hold now, zeroed (a pool whose lists do not walk: its whole record block), so that after
+// the saved records are written back every record off the saved lists is zero, as the game keeps it.
+void TraceState::ClearListedRecords() {
+	for (const Pool& p : pools_) {
+		// Collected first: zeroing a record inside the walk would cut the list being walked.
+		listed_.clear();
+		const auto note = [&](GameAddress record, GameAddress, std::uint32_t) { listed_.push_back(record); };
+		if (WalkList(p, List::Free, note) && WalkList(p, List::Live, note)) {
+			for (GameAddress record : listed_) std::memset(memory_.At(record), 0, kRecordSize);
+		} else {
+			std::memset(memory_.At(p.records), 0, std::size_t{p.capacity} * kRecordSize);
+			++stats_.unwalkable;
+		}
+	}
 }
 
 SaveResult TraceState::Save(std::uint32_t frame) {
 	Frame& saved = SlotFor(frame);
 	saved.kind = Kind::Empty;
 	saved.frame = frame;
-	if (!LayoutUnchanged() || !CollectLiveRuns(saved)) {
+	if (!LayoutUnchanged() || !CollectRuns(saved)) {
 		++stats_.corrupt;
 		return SaveResult::Corrupt;
 	}
@@ -90,7 +122,6 @@ SaveResult TraceState::Save(std::uint32_t frame) {
 	for (const Run& run : saved.runs) bytes += run.bytes;
 	++stats_.saves;
 	std::memcpy(saved.state.data(), memory_.At(engine_ + kState), saved.state.size());
-	for (std::size_t i = 0; i < kPoolCount; ++i) std::memcpy(saved.records[i].data(), memory_.At(pools_[i].records), saved.records[i].size());
 	std::byte* cursor = saved.payload.data();
 	for (const Run& run : saved.runs) {
 		std::memcpy(cursor, memory_.At(run.first), run.bytes);
@@ -115,8 +146,9 @@ RestoreResult TraceState::Apply(const Frame& saved, std::uint32_t frame) {
 		++stats_.corrupt;
 		return RestoreResult::Corrupt;
 	}
+	ClearListedRecords(); // before the headers go back: the lists walked are the ones the records now hold
 	std::memcpy(memory_.At(engine_ + kState), saved.state.data(), saved.state.size());
-	for (std::size_t i = 0; i < kPoolCount; ++i) std::memcpy(memory_.At(pools_[i].records), saved.records[i].data(), saved.records[i].size());
+	for (const Record& r : saved.records) std::memcpy(memory_.At(r.at), r.bytes.data(), kRecordSize);
 	const std::byte* cursor = saved.payload.data();
 	for (const Run& run : saved.runs) {
 		std::memcpy(memory_.At(run.first), cursor, run.bytes);

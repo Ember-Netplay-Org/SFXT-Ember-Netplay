@@ -30,6 +30,7 @@
 
 #include "battle/BattleImages.hxx"
 #include "battle/BattleResult.hxx"
+#include "battle/SaveWatch.hxx"
 #include "game/BattleAddresses.hxx"
 #include "game/BattleDriver.hxx"
 #include "game/battle/BattleEffects.hxx"
@@ -50,6 +51,7 @@ namespace sfxt::battle {
 
 enum class BattleStep : std::uint8_t {
 	Mementos, Rings, Extras, Flow, Stream, Sound, Hud, Effects,
+	EffectsBooks, EffectsLinks, EffectsTraces, EffectsPools, // Effects' parts (within it, not added to a save's sum)
 	Hold, FlowBefore, EffectsBefore, RestoreMementos, RestoreExtras, RestoreFlow, RestoreStream, RestoreSound, RestoreHud, RestoreEffects,
 	Update, Hash, AfterFrame,
 };
@@ -110,6 +112,9 @@ public:
 	std::optional<BattleResult> TakeConfirmedResult(int lastConfirmedInput);
 
 	void SetStepClock(StepClock* clock) { clock_ = clock; }
+	// A developer's watch on the saves and fed inputs (lab builds; null: none). Set before a session starts.
+	void SetSaveWatch(SaveWatch* watch) { watch_ = watch; }
+	SaveWatch* Watch() const { return watch_; }
 	std::optional<GameFailure> Failure() const { return failure_; }
 
 	// The lab's view (lab/): the key a slot's save recorded its mementos under, the kept images (with their bytes when
@@ -126,6 +131,7 @@ public:
 	game::BattleSystem View() const { return game::BattleSystem(system_, *addresses_, image_); }
 	// The effects module, for the lab's audits (read only).
 	const game::BattleEffects& Effects() const { return modules_.effects; }
+	const game::HudResync& Hud() const { return modules_.hud; }
 	// The lab's coverage of a battle, a synctest's or a room's: the signals and messages the battle posts to the stage on
 	// live frames (null: none watched).
 	void SetSignalWatch(game::BattleEffects::SignalWatch* watch) { modules_.effects.SetSignalWatch(watch); }
@@ -181,6 +187,7 @@ private:
 	int lastUpdate_ = 0;
 	std::optional<GameFailure> failure_;
 	StepClock* clock_ = nullptr;
+	SaveWatch* watch_ = nullptr;
 	std::thread::id thread_;
 
 	// Counted for the battle's end line; the first of each kind is logged at once.

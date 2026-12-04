@@ -86,13 +86,12 @@ class SoundAudit;
 
 class BattleSound : private net::SoundBackend {
 public:
-	// The frame number a stub records (the log's, and a held sound waits for it): the GGPO frame once the battle fights,
+	// The frame number a stub records (the log's, and a late start's offset): the GGPO frame once the battle fights,
 	// before the first FIGHT the netplay frames run so far (no GGPO frame moves there).
 	struct FrameInfo {
 		int frame = 0;
 		bool fight = false;
 	};
-	static constexpr int kAllConfirmed = INT_MAX; // Sync's argument when no sound is held for a confirmed frame
 
 	// The game's own sounds, once InstallInto has run; or another game (the tests').
 	BattleSound();
@@ -135,9 +134,8 @@ public:
 	void Save(int slot);
 	void Restore(int slot, int frame);
 
-	// After each outer frame, and any rollback before it: the real sounds follow the stubs. confirmedFrame: the newest frame
-	// whose inputs every player has, when sounds are held for it (a stub of a later frame gets no real sound yet).
-	void Sync(int confirmedFrame = kAllConfirmed);
+	// After each outer frame, and any rollback before it: the real sounds follow the stubs.
+	void Sync();
 	// An offline frame (log only): how long the game's own sounds play, the baseline the netplay lines are read against.
 	void AuditOffline();
 

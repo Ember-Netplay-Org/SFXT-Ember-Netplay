@@ -6,7 +6,9 @@ not. snapshot() is the one form both the table and the checker use.
 Owners are named the way state_coverage.json names them: a class's full RTTI name, or a pointee path such as
 "XG::SFTK::Battle::Detail::System->+0x54" (the object a pointer field of that class points at).
 """
+import ast
 import dataclasses
+import fnmatch
 import os
 import re
 import sys
@@ -24,6 +26,7 @@ MATCH = PREFIX + "Match::Director"
 TIME_STATE = "time state (DirectorMediator slot 13)"
 TEAM_RECORD = "time state team record (+0x74 vector, 0x304 each)"
 VOICE = "fighter voice component (C 0x4FC680)"
+VFX_VISUAL = PREFIX + "Vfx::Impl::SettingComponent"  # every Vfx object's visual has its layout (S 0x874DB0)
 NUMBER = r"(0x[0-9A-Fa-f]+|\d+)"
 VECTOR_SIZE = 16  # HashMasks.cxx kVectorSize: the game's std::vector {first, last, end, allocator}
 
@@ -33,60 +36,144 @@ def _read(repo, rel):
         return f.read()
 
 
-def _const(text, name):
-    """A constant `name = <number>` or `name = <another constant of text> + <number>`."""
-    m = re.search(r"\b%s\s*=\s*(?:(k\w+)\s*\+\s*)?%s" % (re.escape(name), NUMBER), text)
-    if not m:
-        raise ValueError("constant %s not found" % name)
-    return (_const(text, m.group(1)) if m.group(1) else 0) + int(m.group(2), 0)
+class Constants:
+    """Every constexpr constant a C++ source defines, evaluated the way the compiler would for the forms this code uses:
+    integer literals (with u/l suffixes), references to constants defined before, + - * << | and parentheses, brace
+    initialisers ({b, e} ranges, arrays of numbers or of ranges, std::array), and string literals. One reader for every
+    number the checker takes from the code; a constant it cannot evaluate is an error when it is asked for, never a
+    silent default."""
+
+    _STATEMENT = re.compile(r"\bconstexpr\b([^;]*);", re.S)
+    _DECLARATOR = re.compile(r"(k\w+)\s*(\[\])?\s*=\s*(.*)", re.S)
+
+    def __init__(self, text):
+        self.values, self.errors = {}, {}
+        text = re.sub(r"/\*.*?\*/", "", re.sub(r"//[^\n]*", "", text), flags=re.S)
+        for statement in self._STATEMENT.findall(text):
+            for part in _top_level_split(statement):
+                m = self._DECLARATOR.search(part)
+                if not m or "(" in part.split("=")[0]:  # a function, not a constant
+                    continue
+                name, expr = m.group(1), m.group(3).strip()
+                try:
+                    self.values[name] = self._eval(expr)
+                except (ValueError, SyntaxError, KeyError, TypeError) as e:
+                    self.errors[name] = "%s: %s" % (expr, e)
+
+    def _eval(self, expr):
+        if expr.startswith('"'):
+            return "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', expr))
+        e = re.sub(r"\b(0x[0-9A-Fa-f]+|\d+)[uUlL]+\b", r"\1", expr).replace("{", "[").replace("}", "]")
+        return _evaluate(ast.parse(e, mode="eval").body, self.values)
+
+    def __getitem__(self, name):
+        if name in self.values:
+            return self.values[name]
+        raise ValueError("constant %s not found%s" % (name, " (%s)" % self.errors[name] if name in self.errors else ""))
+
+    def range(self, name):
+        b, e = self[name]
+        return b, e
 
 
-def _range_const(text, name):
-    m = re.search(r"\b%s(?:\[\])?\s*=\s*\{%s,\s*%s\}" % (re.escape(name), NUMBER, NUMBER), text)
-    if not m:
-        raise ValueError("range %s not found" % name)
-    return int(m.group(1), 0), int(m.group(2), 0)
+def _top_level_split(text):
+    """`text` split at the commas outside any brackets, template angle brackets included (a << or >> is a shift)."""
+    parts, depth, start, i = [], 0, 0, 0
+    while i < len(text):
+        pair = text[i:i + 2]
+        if pair in ("<<", ">>"):
+            i += 2
+            continue
+        depth += text[i] in "([{<"
+        depth -= text[i] in ")]}>"
+        if text[i] == "," and depth == 0:
+            parts.append(text[start:i])
+            start = i + 1
+        i += 1
+    parts.append(text[start:])
+    return parts
 
 
-def _pairs(text, array):
-    body = re.search(r"%s\[\]\s*=\s*\{(.*?)\};" % re.escape(array), text, re.S).group(1)
-    return [(int(b, 0), int(e, 0)) for b, e in re.findall(r"\{%s,\s*%s\}" % (NUMBER, NUMBER), body)]
+_BINARY = {ast.Add: lambda a, b: a + b, ast.Sub: lambda a, b: a - b, ast.Mult: lambda a, b: a * b,
+           ast.LShift: lambda a, b: a << b, ast.BitOr: lambda a, b: a | b}
+
+
+def _evaluate(node, names):
+    if isinstance(node, ast.Constant) and isinstance(node.value, int):
+        return node.value
+    if isinstance(node, ast.Name):
+        return names[node.id]
+    if isinstance(node, ast.BinOp) and type(node.op) in _BINARY:
+        return _BINARY[type(node.op)](_evaluate(node.left, names), _evaluate(node.right, names))
+    if isinstance(node, (ast.List, ast.Tuple)):
+        return [_evaluate(x, names) for x in node.elts]
+    raise ValueError("not a constant expression: %s" % ast.dump(node))
+
+
+def _constants(repo, rel):
+    return Constants(_read(repo, rel))
+
+
+def _class_family(rtti_part, detail):
+    """The table's owner pattern for every class whose RTTI name holds `rtti_part` and ends with `detail` (BattleExtras'
+    E13 test): "XG::SFTK::Battle::Chara::Detail::*UniqueControlComponent"."""
+    whole = _class_of_rtti(".?AV" + rtti_part + detail.lstrip("@"))
+    head, _, last = whole.rpartition("::")
+    return head + "::*" + last
+
+
+def owns(pattern, owner):
+    """Whether an extra's owner (a class, a pointee path, or a family with *) names this owner."""
+    return fnmatch.fnmatchcase(owner, pattern)
 
 
 def extras(repo):
-    """[{part, owner, begin, end, kind}] in owner offsets; live words are listed with kind 'live'."""
-    hx = _read(repo, "src/game/battle/BattleExtras.hxx")
-    cx = _read(repo, "src/game/battle/BattleExtras.cxx")
-    tail = _read(repo, "src/game/battle/FighterTail.hxx")
-    timers = _read(repo, "src/game/battle/ActorTimers.hxx")
-    objs = _read(repo, "src/game/battle/BattleObjects.cxx")
-    flow = _read(repo, "src/game/battle/FlowState.cxx")
-    control = "%s->+0x%X" % (SYSTEM, _const(objs, "kControl"))
-    machine = "%s->+0x%X" % (SYSTEM, _const(objs, "kFlowMachine"))
+    """[{part, owner, begin, end, kind}] in owner offsets; live words are listed with kind 'live'. An owner may be a
+    family pattern (owns())."""
+    hx = _constants(repo, "src/game/battle/BattleExtras.hxx")
+    cx = _constants(repo, "src/game/battle/BattleExtras.cxx")
+    tail = _constants(repo, "src/game/battle/FighterTail.hxx")
+    timers = _constants(repo, "src/game/battle/ActorTimers.hxx")
+    objs = _constants(repo, "src/game/battle/BattleObjects.cxx")
+    flow = _constants(repo, "src/game/battle/FlowState.cxx")
+    links = _constants(repo, "src/game/battle/VfxEffectLinks.hxx")
+    table = addresses(repo)
+    camera = _class_of_rtti(table.get("VTABLE", "objects", "cameraActor").args["rtti"])
+    control = "%s->+0x%X" % (SYSTEM, objs["kControl"])
+    machine = "%s->+0x%X" % (SYSTEM, objs["kFlowMachine"])
     out = []
 
     def add(part, owner, b, e, kind="saved"):
         out.append({"part": part, "owner": owner, "begin": b, "end": e, "kind": kind})
 
-    add("E1", INPUT_DETAIL, _const(hx, "kInputWindowBegin"), _const(hx, "kInputWindowEnd"))
-    add("E2", CHARA, _const(tail, "kFighterTailBegin"), _const(tail, "kFighterTailEnd"))
-    for b, e in _pairs(tail, "kFighterTailLive"):
+    add("E1", INPUT_DETAIL, hx["kInputWindowBegin"], hx["kInputWindowEnd"])
+    add("E2", CHARA, tail["kFighterTailBegin"], tail["kFighterTailEnd"])
+    for b, e in tail["kFighterTailLive"]:
         add("E2", CHARA, b, e, "live")
-    add("E3", CHARA_ACTION, _const(hx, "kMotionBegin"), _const(hx, "kMotionEnd"))
-    action = _const(hx, "kMotionAction")
-    add("E3", CHARA_ACTION, action, action + _const(hx, "kMotionActionSize"), "live")
+    add("E3", CHARA_ACTION, hx["kMotionBegin"], hx["kMotionEnd"])
+    add("E3", CHARA_ACTION, hx["kMotionAction"], hx["kMotionAction"] + hx["kMotionActionSize"], "live")
     for owner in (CHARA, PROJECTILE):
-        add("E4", owner, _const(timers, "kActorTimersBegin"), _const(timers, "kActorTimersEnd"))
-    for b, e in _pairs(cx, "kTimeState"):
+        add("E4", owner, timers["kActorTimersBegin"], timers["kActorTimersEnd"])
+    for b, e in cx["kTimeState"]:
         add("E5", TIME_STATE, b, e)
-    add("E5", TEAM_RECORD, *_range_const(cx, "kTeam"))
-    add("E6", control, *_range_const(cx, "kUpdateControl"))
-    add("E7", MATCH, *_range_const(cx, "kFreezeLatch"))
-    add("E8", VOICE, *_range_const(cx, "kVoiceState"))
+    add("E5", TEAM_RECORD, *cx.range("kTeam"))
+    add("E6", control, *cx.range("kUpdateControl"))
+    add("E7", MATCH, *cx.range("kFreezeLatch"))
+    add("E8", VOICE, *cx.range("kVoiceState"))
     for name in ("kScene", "kPending"):
-        add("E10", machine, _const(flow, name), _const(flow, name) + 4)
-    request = _const(flow, "kRequest")
-    add("E10", machine, request, request + 0x1C)  # the scene request's std::string (FlowState saves 0x1C bytes)
+        add("E10", machine, flow[name], flow[name] + 4)
+    add("E10", machine, flow["kRequest"], flow["kRequest"] + 0x1C)  # the scene request's std::string (0x1C bytes)
+    for b, e in cx["kCameraState"]:
+        add("E12", camera, b, e)
+    for at in cx["kEmCameras"]:
+        add("E12", "%s->+0x%X" % (camera, at), *cx.range("kEmCamera"))
+    unique = _class_family(cx["kUniqueControlName"], cx["kBattleCharaDetail"])
+    add("E13", unique, *cx.range("kUniqueSound"))
+    add("E13", _class_of_rtti(cx["kUniqueControlAls"]), *cx.range("kUniqueSoundAls"))
+    for name in ("kSoundControlAction", "kSoundControlChara"):
+        add("E13", _class_of_rtti(cx[name]), *cx.range("kSlotSounds"))
+    for word in links["kUnsavedWords"]:  # VfxEffectLinks: every Vfx object's visual (its +0x60)
+        add("visual words", VFX_VISUAL, word, word + 4)
     return out
 
 
@@ -95,8 +182,9 @@ def _net_constants(repo):
     out = {}
     for rel in ("src/game/battle/ProjectileFacing.hxx", "src/game/battle/FighterTail.hxx",
                 "src/game/battle/MotionTracks.hxx"):
-        for name, value in re.findall(r"\b(k\w+)\s*=\s*%s\b" % NUMBER, _read(repo, rel)):
-            out.setdefault(name, int(value, 0))
+        for name, value in _constants(repo, rel).values.items():
+            if isinstance(value, int):
+                out.setdefault(name, value)
     return out
 
 
@@ -194,7 +282,7 @@ def ring_keys(repo):
     input director's key (MementoStore.cxx's kInputDetailKey, which mementoKey.inputRecord's signature holds)."""
     table = addresses(repo)
     out = {_class_of_rtti(table.get("VTABLE", r.group, r.field).args["rtti"]): r.args["key"] for r in table.of("RING")}
-    out[INPUT_DETAIL] = _const(_read(repo, "src/game/battle/MementoStore.cxx"), "kInputDetailKey")
+    out[INPUT_DETAIL] = _constants(repo, "src/game/battle/MementoStore.cxx")["kInputDetailKey"]
     return out
 
 

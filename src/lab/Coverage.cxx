@@ -83,6 +83,7 @@ constexpr const char* kTallyNames[] = {"attack 0x20", "attack 0x40", "attack 0x8
 void Coverage::Begin() {
 	battle_.clear();
 	request_.clear();
+	roundEndCounted_ = false;
 	tallies_ = {};
 	teams_.Begin();
 	ended_ = false;
@@ -98,19 +99,24 @@ void Coverage::Count(std::string key) {
 void Coverage::Request(const std::uint8_t* request, const game::BattleSystem& s) {
 	std::string name = NameAt(request);
 	if (name.empty() || name == request_) return;
-	const bool afterFinish = request_ == "Finish";
+	if (request_ == "Finish") CountRoundEnd(s);
+	if (name == "Fight") roundEndCounted_ = false;
 	request_ = name;
 	Count("flow " + name);
 	ReadTallies(s);
-	// How the round ended (the time state's round-end kind, +0x4D8: what Flow::Main::RoundOver reads to choose a floor
-	// change; KO, time over, double KO and draw each their own value), once per round, at the request after its Finish.
-	if (afterFinish)
-		if (void* time = s.Find(s.Addresses().objects.timeDirector))
-			if (const std::uint8_t* state = game::GameEngineCalls(s.Addresses()).TimeState(time)) {
-				std::uint32_t kind = 0;
-				std::memcpy(&kind, state + kRoundEndKind, sizeof kind);
-				Count("round end kind " + std::to_string(kind));
-			}
+}
+
+// How the round ended (the time state's round-end kind, +0x4D8: what Flow::Main::RoundOver reads to choose a floor change),
+// once per round: at the request after its Finish, or at the battle's end when the match ended with that round (the
+// values seen so far: EMBER_ROLLBACK_INGAME.md, coverage table).
+void Coverage::CountRoundEnd(const game::BattleSystem& s) {
+	void* time = s.Find(s.Addresses().objects.timeDirector);
+	const std::uint8_t* state = time ? game::GameEngineCalls(s.Addresses()).TimeState(time) : nullptr;
+	if (!state) return;
+	std::uint32_t kind = 0;
+	std::memcpy(&kind, state + kRoundEndKind, sizeof kind);
+	Count("round end kind " + std::to_string(kind));
+	roundEndCounted_ = true;
 }
 
 void Coverage::ReadTallies(const game::BattleSystem& s) {
@@ -161,8 +167,10 @@ std::vector<std::string> Coverage::Lines(const Counts& counts) {
 	return lines;
 }
 
-void Coverage::End(unsigned battle, const game::BattleSystem& s) {
+void Coverage::End(unsigned battle, const game::BattleSystem& s, std::optional<int> winnerSide) {
 	if (ended_) return;
+	if (!roundEndCounted_) CountRoundEnd(s); // the match's last round: its result comes before the next request
+	if (winnerSide) Count(*winnerSide < 0 ? "match draw" : "match won by side " + std::to_string(*winnerSide));
 	for (auto& [key, n] : teams_.Counts()) {
 		battle_[key] += n;
 		if (key.starts_with("gauge")) run_[key] = std::max(run_[key], n);

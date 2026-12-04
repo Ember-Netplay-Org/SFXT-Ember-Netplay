@@ -57,8 +57,13 @@ public:
 			const std::uint32_t have = Load<std::uint32_t>(free + te::kRunCount);
 			if (have < count) continue;
 			const GameAddress first = Load<GameAddress>(free + te::kRunFirst);
-			Store(free + te::kRunFirst, first + count * te::kEntrySizes[pool]);
-			Store(free + te::kRunCount, have - count);
+			if (have == count) { // used up: off its list and zeroed (S 0x586AB0)
+				Unlink(free);
+				for (GameAddress word = 0; word < te::kRecordSize; word += 4) Store<std::uint32_t>(free + word, 0);
+			} else {
+				Store(free + te::kRunFirst, first + count * te::kEntrySizes[pool]);
+				Store(free + te::kRunCount, have - count);
+			}
 			const GameAddress run = UnusedRecord(pool);
 			Store(run + te::kRunFirst, first);
 			Store(run + te::kRunCount, count);
@@ -234,6 +239,28 @@ void FullPoolsSaveWhole() {
 	CHECK(e.Image() == saved);
 }
 
+// A save keeps only the records on the lists; a record that joined a list after the frame is zero again after the
+// restore, and one whose list no longer walks when the restore comes still leaves every record as the frame had it.
+void OnlyListedRecordsAreSavedAndEveryOtherComesBackZero() {
+	FakeTraceEngine e;
+	TraceState state = Opened(e);
+	MakeTrace(e, 2);
+	CHECK(state.Save(60) == SaveResult::Saved);
+	const std::vector<std::byte> saved = e.Image();
+	const Trace later = MakeTrace(e, 5); // three more records in use, the free runs moved
+	e.Free(1, later.lines);
+	CHECK(state.Restore(60) == RestoreResult::Restored);
+	CHECK(e.Image() == saved);
+	CHECK_EQ(state.Stats().unwalkable, 0u);
+	MakeTrace(e, 1);
+	const GameAddress h = te::PoolAt(kEngine, 2);
+	const GameAddress run = e.Load<GameAddress>(h + te::kLiveFirst);
+	e.Store(run + te::kRunNext, run);    // the list loops when the restore comes
+	CHECK(state.Restore(60) == RestoreResult::Restored);
+	CHECK(e.Image() == saved);
+	CHECK_EQ(state.Stats().unwalkable, 1u);
+}
+
 } // namespace
 
 int main() {
@@ -242,5 +269,6 @@ int main() {
 	FramesKeepTheirOwnState();
 	RefusalsLeaveTheEngineAlone();
 	FullPoolsSaveWhole();
+	OnlyListedRecordsAreSavedAndEveryOtherComesBackZero();
 	return 0;
 }

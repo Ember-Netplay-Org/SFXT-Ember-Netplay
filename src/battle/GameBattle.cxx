@@ -2,6 +2,10 @@
 
 #include <cassert>
 #include <chrono>
+#include <cstdio>
+#include <iterator>
+#include <optional>
+#include <string>
 #include <utility>
 
 #include <ggponet.h>
@@ -51,14 +55,24 @@ SimPass PassOf(netplay::FramePass pass) {
 	return SimPass::Live;
 }
 
+// R19's seed base for the battle's end line (BattlePatches reads it at MatchStart; VersusLaunch writes it).
+std::string SeedBaseText(std::optional<std::uint32_t> base) {
+	if (!base) return "not read";
+	char text[12];
+	std::snprintf(text, sizeof text, "%08x", static_cast<unsigned>(*base));
+	return text;
+}
+
 } // namespace
 
 const char* Name(BattleStep step) {
 	static constexpr const char* kNames[] = {
-		"mementos", "rings", "extras", "flow", "stream", "sound", "hud", "effects", "hold", "flow before", "effects before",
+		"mementos", "rings", "extras", "flow", "stream", "sound", "hud", "effects", "effects books", "effects links",
+		"effects traces", "effects pools", "hold", "flow before", "effects before",
 		"restore mementos",
 		"restore extras", "restore flow", "restore stream", "restore sound", "restore hud", "restore effects", "update", "hash",
 		"after frame"};
+	static_assert(std::size(kNames) == static_cast<std::size_t>(BattleStep::AfterFrame) + 1);
 	return kNames[static_cast<std::size_t>(step)];
 }
 
@@ -138,7 +152,7 @@ bool GameBattle::Bind(void* system, std::uint32_t seed, std::string* why) {
 	modules_.hud.BeginBattle();
 	if (const std::optional<EffectsOff> off = modules_.effects.BeginBattle(seed))
 		netplay::Logf(log_, "effects: no pool snapshot (%s): the battle runs with the game's own effect tick", game::Describe(*off));
-	modules_.patches.BeginNetplayBattle(seed);
+	modules_.patches.BeginNetplayBattle();
 	netplay::Logf(log_, "game: battle bound, seed %08x", static_cast<unsigned>(seed));
 	return true;
 }
@@ -151,10 +165,10 @@ void GameBattle::Unbind() {
 	modules_.sound.EndBattle();
 	netplay::Logf(log_,
 	              "game: battle over: %u saves, %u loads, %u frames; owners gone %u, live words kept %u, seeds moved %u; "
-	              "camera patch %s, items zeroed %u, save %s, seed %s",
+	              "camera patch %s, items zeroed %u, save %s, seed base %s",
 	              counts_.saves, counts_.loads, counts_.frames, counts_.ownersGone, counts_.liveWordsKept, counts_.seedsMoved,
 	              patches.cameraPatched ? "on" : "off", patches.itemsZeroed, patches.saveHeld ? "held" : "not held",
-	              patches.seedWritten ? "written" : "not written");
+	              SeedBaseText(patches.seedBase).c_str());
 	netplay::Logf(log_, "%s", effects.Line().c_str());
 	netplay::Logf(log_, "%s", effects.VisualsLine().c_str());
 	extras_.Unbind();
@@ -235,11 +249,19 @@ bool GameBattle::Save(int slotIndex, int frame) {
 	slot->stream = Step(S::Stream, [&] { return sim_.Stream(); });
 	Step(S::Sound, [&] { modules_.sound.Save(slotIndex); });
 	Step(S::Hud, [&] { modules_.hud.Save(slotIndex); });
-	NoteEffects(Step(S::Effects, [&] { return modules_.effects.Save(slot->key, s); }));
+	game::BattleEffects::SaveTimes parts;
+	NoteEffects(Step(S::Effects, [&] { return modules_.effects.Save(slot->key, s, clock_ ? &parts : nullptr); }));
+	if (clock_) {
+		clock_->Timed(S::EffectsBooks, parts.books);
+		clock_->Timed(S::EffectsLinks, parts.links);
+		clock_->Timed(S::EffectsTraces, parts.traces);
+		clock_->Timed(S::EffectsPools, parts.pools);
+	}
 	slot->frame = held_ = frame;
 	slot->saved = true;
 	result_.Saved(frame, ReadTeamResults(extras_.TimeState()));
 	++counts_.saves;
+	if (watch_) watch_->Saved(slotIndex, frame);
 	return true;
 }
 
@@ -279,6 +301,7 @@ void GameBattle::Advance(const netplay::FrameInputs& inputs, netplay::FramePass 
 	if (failure_) return;
 	AssertGameThread();
 	if (!system_) return static_cast<void>(Fail(GameFailure::NotBound));
+	if (watch_) watch_->Fed(inputs);
 	const bool readsInputs = !InputsIgnored();
 	fought_ = fought_ || readsInputs;
 	if (readsInputs) lastRestorable_ = held_;
@@ -320,7 +343,7 @@ std::uint64_t GameBattle::HashSlotParts(int slotIndex, netplay::HashScope scope,
 void GameBattle::AfterFrame() {
 	if (!system_ || failure_) return;
 	Step(BattleStep::AfterFrame, [&] {
-		modules_.sound.Sync(BattleSound::kAllConfirmed);
+		modules_.sound.Sync();
 		modules_.hud.AfterFrame();
 	});
 	while (const std::optional<game::StageEffect> stage = modules_.effects.TakeStageEffect())

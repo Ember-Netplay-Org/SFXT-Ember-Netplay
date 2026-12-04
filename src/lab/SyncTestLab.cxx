@@ -13,7 +13,9 @@
 #include "game/battle/EngineCalls.hxx"
 #include "game/battle/VfxCensus.hxx"
 #include "lab/CoverageAudit.hxx"
+#include "lab/PresentProbe.hxx"
 #include "lab/StateDump.hxx"
+#include "lab/TeamWatch.hxx"
 
 namespace sfxt::lab {
 namespace {
@@ -81,7 +83,7 @@ SyncTestLab::SyncTestLab(const LabOptions& options, netplay::LogSink log, TakeLa
 	: options_(options), log_(std::move(log)), takeLabBattle_(takeLabBattle), dataDir_(std::move(dataDir)),
 	  stack_(std::move(stack)), addresses_(&stack_->Addresses()), effects_(stack_->Effects()), game_(&stack_->Game()) {
 	s_soundSink = &log_;
-	if (options_.soundLines) stack_->Sound().SetLog(&SoundLine, true);
+	if (options_.dev.soundLines) stack_->Sound().SetLog(&SoundLine, true);
 	game_->SetStepClock(&clock_);
 	game_->KeepImageBytes(options_.keepBytes);
 	// The effect trace's hooks: a transaction of their own, after the stack's.
@@ -93,8 +95,8 @@ SyncTestLab::SyncTestLab(const LabOptions& options, netplay::LogSink log, TakeLa
 	if (!options_.trace.empty()) probe_->SetArenaWatch(&arenaWatch_);
 	probe_->SetGaugeFull(options_.gaugeFull);
 	game_->SetSignalWatch(&coverage_);
-	if (options_.frameRecord) {
-		record_.emplace(*game_, dataDir_, options_.frameRecord, options_.frameDumps, log_);
+	if (options_.dev.frameRecord) {
+		record_.emplace(*game_, dataDir_, options_.dev.frameRecord, options_.dev.frameDumps, log_);
 		probe_->SetRecord(&*record_);
 	}
 	game::SetBattleDriver(this);
@@ -136,7 +138,7 @@ void SyncTestLab::Begin(void* system) {
 	clock_.Reset();
 	frame_ = fightFrames_ = 0;
 	nextDiscovery_ = 0;
-	resultTaken_ = false;
+	winner_.reset();
 	bot_.emplace(options_.bot, BotSeed());
 	control_[0] = control_[1] = 0xFFFFFFFFu;
 	WatchControl();
@@ -183,6 +185,7 @@ void SyncTestLab::End(const char* why) {
 	bot_.reset();
 	if (record_) record_->End();
 	system_ = nullptr;
+	NoteLabFrame(-1);
 	game_->Unbind();
 }
 
@@ -200,7 +203,7 @@ void SyncTestLab::Summary() {
 	}
 	netplay::Logf(log_, "%s", clock_.BattleLine().c_str());
 	netplay::Logf(log_, "%s", probe_->OwnersLine().c_str());
-	coverage_.End(battles_, View());
+	coverage_.End(battles_, View(), winner_);
 }
 
 int SyncTestLab::Frame() {
@@ -212,7 +215,7 @@ int SyncTestLab::Frame() {
 	}
 	const auto start = std::chrono::steady_clock::now();
 	const std::int32_t clockBefore = View().SpawnClock();
-	const std::array<std::uint16_t, LabBot::kSlots> pads = bot_->Next();
+	const std::array<std::uint16_t, LabBot::kSlots> pads = bot_->Next(TeamWatch::PointForwards(View(), game_->Hud()));
 	netplay::FrameInputs inputs{};
 	for (std::size_t slot = 0; slot < pads.size(); ++slot) inputs.machine[slot].pad[0] = pads[slot];
 	const bool fight = !probe_->InputsIgnored();
@@ -222,13 +225,16 @@ int SyncTestLab::Frame() {
 		return result;
 	}
 	++frame_;
+	NoteLabFrame(frame_ - 1);
+	if (options_.stream && frame_ - 1 == options_.stream->frame) RequestStream();
 	fightFrames_ += fight ? 1 : 0;
 	probe_->AfterFrame();
-	coverage_.Live(View(), fight);
-	if (!resultTaken_ && game_->TakeConfirmedResult(frame_ - 1)) {
-		resultTaken_ = true;
-		Summary();
-	}
+	coverage_.Live(View(), game_->Hud(), fight);
+	if (!winner_)
+		if (const std::optional<battle::BattleResult> result = game_->TakeConfirmedResult(frame_ - 1)) {
+			winner_ = result->winnerSide;
+			Summary();
+		}
 	const int result = game_->LastUpdateResult();
 	AfterFrame(clockBefore, MsSince(start));
 	return result;
@@ -330,6 +336,20 @@ void SyncTestLab::Mismatch() {
 		}
 	}
 	End("a mismatch: the rest of the battle runs the game's own update");
+}
+
+// SFXT_LAB_STREAM (with SFXT_GRAB=1): the grab's stream request, as a harness writes it (src/sfxt/DevGrab.hxx); the grab
+// takes it within a quarter of a second, and every streamed frame carries the battle frame it shows (NoteLabFrame).
+void SyncTestLab::RequestStream() {
+	const std::string name = "lab-b" + std::to_string(battles_) + "-n" + std::to_string(options_.distance);
+	if (!devgrab::On()) {
+		netplay::Logf(log_, "lab: no stream %s: SFXT_GRAB is not set", name.c_str());
+		return;
+	}
+	const std::string request = "stream " + name + " " + std::to_string(options_.stream->count) + " 640\n";
+	const bool written = WriteTextFile(dataDir_ / "grab.txt", request);
+	netplay::Logf(log_, "lab: stream %s of %d frames %s at frame %d", name.c_str(), options_.stream->count, written ? "asked" : "NOT asked",
+	              frame_ - 1);
 }
 
 // SFXT_LAB_SHOTS: the run script grabs the window while the lab waits before this frame (the screen shows the frame

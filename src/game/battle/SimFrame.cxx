@@ -2,6 +2,8 @@
 
 #include <xmmintrin.h>
 
+#include <cassert>
+
 namespace sfxt::game {
 namespace {
 
@@ -37,17 +39,13 @@ private:
 constexpr std::size_t kSchedulerWorkers = 0x40;
 class SerialJobsScope {
 public:
-	explicit SerialJobsScope(std::uint32_t* workers) : workers_(workers), outside_(workers ? *workers : 0) {
-		if (workers_) *workers_ = 0;
-	}
-	~SerialJobsScope() {
-		if (workers_) *workers_ = outside_;
-	}
+	explicit SerialJobsScope(std::uint32_t& workers) : workers_(workers), outside_(workers) { workers_ = 0; }
+	~SerialJobsScope() { workers_ = outside_; }
 	SerialJobsScope(const SerialJobsScope&) = delete;
 	SerialJobsScope& operator=(const SerialJobsScope&) = delete;
 
 private:
-	std::uint32_t* workers_;
+	std::uint32_t& workers_;
 	std::uint32_t outside_;
 };
 
@@ -73,9 +71,9 @@ SimFrame::SimFrame(const BattleAddresses& a, PadIo& pads, BattleSound& sound, Hu
                    const void* image)
 	: pads_(pads), sound_(sound), hud_(hud), effects_(effects),
 	  seed_(reinterpret_cast<std::uint32_t*>(Resolve(a.rng.emRandomSingleton.va, image))),
-	  workers_(a.jobs.scheduler.va ? reinterpret_cast<std::uint32_t*>(static_cast<std::uint8_t*>(Resolve(a.jobs.scheduler.va, image)) +
-	                                                                  kSchedulerWorkers)
-	                               : nullptr) {}
+	  workers_(*reinterpret_cast<std::uint32_t*>(static_cast<std::uint8_t*>(Resolve(a.jobs.scheduler.va, image)) + kSchedulerWorkers)) {
+	assert(a.jobs.scheduler.va && "SimFrame: the build table names the job scheduler (BattleStack refuses one without)");
+}
 
 void SimFrame::StartBattle(std::uint32_t seed) {
 	stream_ = seed;

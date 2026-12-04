@@ -3,7 +3,6 @@
 
 #include <windows.h>
 
-#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <exception>
@@ -11,30 +10,6 @@
 namespace sfxt::lab {
 
 namespace {
-
-enum class Fault { None, Av, Thread, Heap, Stack, Abort, Terminate, PureCall, Parameter, Hang };
-
-struct Plan {
-	Fault fault = Fault::None;
-	ULONGLONG dueMs = 0;
-};
-
-Plan ReadPlan() {
-	const char* value = std::getenv("SFXT_DEV_FAULT");
-	if (!value || !*value) return {};
-	char name[16] = {};
-	int seconds = 20;
-	std::sscanf(value, "%15[a-z],%d", name, &seconds);
-	static const struct {
-		const char* name;
-		Fault fault;
-	} kinds[] = {{"av", Fault::Av},         {"thread", Fault::Thread},       {"heap", Fault::Heap},
-	             {"stack", Fault::Stack},   {"abort", Fault::Abort},         {"terminate", Fault::Terminate},
-	             {"purecall", Fault::PureCall}, {"parameter", Fault::Parameter}, {"hang", Fault::Hang}};
-	for (const auto& k : kinds)
-		if (!std::strcmp(k.name, name)) return {k.fault, static_cast<ULONGLONG>(seconds) * 1000};
-	return {};
-}
 
 void WriteNowhere() {
 	*reinterpret_cast<volatile int*>(static_cast<std::uintptr_t>(0x10)) = 1;
@@ -56,11 +31,11 @@ struct Impure final : Pure {
 	void Act() override {}
 };
 
-void Raise(Fault fault) {
+void Raise(DevFault fault) {
 	switch (fault) {
-	case Fault::Av: WriteNowhere(); break;
-	case Fault::Thread: CloseHandle(CreateThread(nullptr, 0, [](void*) -> DWORD { return WriteNowhere(), 0; }, nullptr, 0, nullptr)); break;
-	case Fault::Heap: {
+	case DevFault::Av: WriteNowhere(); break;
+	case DevFault::Thread: CloseHandle(CreateThread(nullptr, 0, [](void*) -> DWORD { return WriteNowhere(), 0; }, nullptr, 0, nullptr)); break;
+	case DevFault::Heap: {
 		// A heap that ends the process on corruption and a block freed twice: ntdll raises 0xC0000374 on Windows. Wine's
 		// heap may not notice, so the code is then raised as ntdll raises it.
 		const HANDLE heap = HeapCreate(0, 0, 0);
@@ -71,32 +46,30 @@ void Raise(Fault fault) {
 		RaiseException(0xC0000374u, EXCEPTION_NONCONTINUABLE, 0, nullptr);
 		break;
 	}
-	case Fault::Stack: Deeper(0); break;
-	case Fault::Abort: std::abort();
-	case Fault::Terminate: std::terminate();
-	case Fault::PureCall: {
+	case DevFault::Stack: Deeper(0); break;
+	case DevFault::Abort: std::abort();
+	case DevFault::Terminate: std::terminate();
+	case DevFault::PureCall: {
 		Impure impure;
 		break;
 	}
-	case Fault::Parameter: {
+	case DevFault::Parameter: {
 		char small[2];
 		strcpy_s(small, "too long for it");
 		break;
 	}
-	case Fault::Hang: Sleep(8000); break;
-	case Fault::None: break;
+	case DevFault::Hang: Sleep(8000); break;
 	}
 }
 
 } // namespace
 
-void DevFaultFrame() {
-	static const Plan plan = ReadPlan();
+void DevFaultFrame(const std::optional<DevFaultPlan>& plan) {
 	static const ULONGLONG firstFrame = GetTickCount64();
 	static bool raised = false;
-	if (plan.fault == Fault::None || raised || GetTickCount64() - firstFrame < plan.dueMs) return;
+	if (!plan || raised || GetTickCount64() - firstFrame < static_cast<ULONGLONG>(plan->seconds) * 1000) return;
 	raised = true;
-	Raise(plan.fault);
+	Raise(plan->fault);
 }
 
 } // namespace sfxt::lab

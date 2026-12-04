@@ -37,10 +37,11 @@
 // an object the restore put back on a list (one born after R, spawned again by the replay) is reclaimed by the replay
 // itself.
 //
-// The containers' reclaims run as tasks of the battle's job lists, on the job manager's worker threads, several at once
-// (the first in-game synctest, desktop, 2026-12-03: a reclaim's own getter call answered "dead" while another container's
-// reclaim had just ended). VfxReclaim itself is single-threaded: its owner serialises every call (BattleEffects), and an
-// owed kill is handed only to the reclaim of the container the object was reclaimed from.
+// The containers' reclaims run as tasks of the battle's job lists, which the game hands to its worker threads, several at
+// once (the first in-game synctest, desktop, 2026-12-03: a reclaim's own getter call answered "dead" while another
+// container's reclaim had just ended); inside a driven update SimFrame runs them on the game thread, one after another.
+// VfxReclaim itself is single-threaded: its owner calls it from the game thread only (BattleEffects), and an owed kill is
+// handed only to the reclaim of the container the object was reclaimed from.
 //
 // Frames are the saved states' numbers: the update that runs from the state saved for frame F is "the update of F", and
 // a death noted in it was alive in that state. VfxReclaim is the policy alone (no game memory), so the tests drive it

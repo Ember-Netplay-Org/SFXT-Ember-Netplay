@@ -1,13 +1,11 @@
 #include "lab/NetplayRecord.hxx"
 
 #include <cstdio>
-#include <cstdlib>
 #include <utility>
 #include <vector>
 
-#include "battle/SessionGame.hxx"
+#include "battle/GameBattle.hxx"
 #include "lab/FrameRecord.hxx"
-#include "lab/LabOptions.hxx"
 
 namespace sfxt::lab {
 
@@ -34,13 +32,10 @@ private:
 
 } // namespace
 
-battle::SaveWatch* NetplayRecordFromSwitches(battle::GameBattle& game, std::filesystem::path dataDir, netplay::LogSink log,
-                                             std::string* why) {
-	int detail = 0;
-	std::vector<std::pair<int, int>> dumps;
-	if (!ReadFrameRecordSwitches([](const char* name) { return std::getenv(name); }, detail, dumps, why) || !detail) return nullptr;
-	static NetplayRecord record(game, std::move(dataDir), detail, std::move(dumps), std::move(log));
-	return &record;
+std::unique_ptr<battle::SaveWatch> MakeNetplayRecord(battle::GameBattle& game, int detail, std::vector<std::pair<int, int>> dumps,
+                                                     std::filesystem::path dataDir, netplay::LogSink log) {
+	if (!detail) return nullptr;
+	return std::make_unique<NetplayRecord>(game, std::move(dataDir), detail, std::move(dumps), std::move(log));
 }
 
 } // namespace sfxt::lab

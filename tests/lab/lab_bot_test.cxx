@@ -9,8 +9,10 @@
 #include <string>
 #include <vector>
 
+#include "battle/NetplayBattle.hxx"
 #include "lab/LabBot.hxx"
 #include "lab/LabOptions.hxx"
+#include "lab/NetplayBot.hxx"
 #include "test_support.hxx"
 
 using sfxt::lab::BotProfile;
@@ -161,29 +163,32 @@ void TheSwitchesReadAsDocumented() {
 	                                              {"SFXT_LAB_SHOTS", "100-102,200"},
 	                                              {"SFXT_LAB_HITCH_MS", "20"},
 	                                              {"SFXT_LAB_FRAMES", "2"},
-	                                              {"SFXT_LAB_FRAME_DUMPS", "900-905,7"}}),
+	                                              {"SFXT_LAB_FRAME_DUMPS", "900-905,7"},
+	                                              {"SFXT_LAB_STREAM", "2900,120"}}),
 	                                         &why);
 	CHECK(o.has_value());
 	CHECK_EQ(o->distance, 8);
 	CHECK_EQ(o->scheduleSeed, 1234u);
-	CHECK(o->mispredict && o->x1 && !o->keepBytes && !o->soundLines);
+	CHECK(o->mispredict && o->x1 && !o->keepBytes && !o->dev.soundLines);
 	CHECK(o->bot == BotProfile::Tags && o->botSeed == 9u);
 	CHECK_EQ(o->battleSeed, 0x12ABu);
 	CHECK(o->discoverAt == std::vector<int>({60, 600}));
 	CHECK(o->Shoots(100) && o->Shoots(102) && o->Shoots(200) && !o->Shoots(103) && !o->Shoots(99));
 	CHECK_EQ(o->hitchMs, 20.0);
-	CHECK_EQ(o->frameRecord, 2);
-	CHECK(o->frameDumps == (std::vector<std::pair<int, int>>{{900, 905}, {7, 7}}));
+	CHECK_EQ(o->dev.frameRecord, 2);
+	CHECK(o->dev.frameDumps == (std::vector<std::pair<int, int>>{{900, 905}, {7, 7}}));
+	CHECK(o->stream && o->stream->frame == 2900 && o->stream->count == 120);
 	const auto reference = sfxt::lab::ReadLabOptions(Env({{"SFXT_SYNCTEST", "0"}}), &why);
 	CHECK(reference && reference->distance == 0 && reference->battleSeed == 0x5EED0000u && reference->bot == BotProfile::Standard);
-	CHECK(reference->frameRecord == 0 && reference->frameDumps.empty());
+	CHECK(reference->dev.frameRecord == 0 && reference->dev.frameDumps.empty());
 }
 
 void BadSwitchesAreRefused() {
 	for (const auto& [name, value] : std::vector<std::pair<std::string, std::string>>{
 	         {"SFXT_SYNCTEST", "9"}, {"SFXT_SYNCTEST", "x"}, {"SFXT_SYNCTEST", "0,mispredict"}, {"SFXT_SYNCTEST", "2,seed"},
 	         {"SFXT_LAB_BOT", "mash"}, {"SFXT_LAB_SEED", "zz"}, {"SFXT_LAB_DISCOVER", "-1"}, {"SFXT_LAB_SHOTS", "5-3"},
-	         {"SFXT_LAB_HITCH_MS", "0"}, {"SFXT_LAB_FRAMES", "3"}, {"SFXT_LAB_FRAME_DUMPS", "10-20"}}) {
+	         {"SFXT_LAB_HITCH_MS", "0"}, {"SFXT_LAB_FRAMES", "3"}, {"SFXT_LAB_FRAME_DUMPS", "10-20"}, {"SFXT_LAB_STREAM", "5"},
+	         {"SFXT_LAB_STREAM", "5,0"}}) {
 		std::map<std::string, std::string> values{{"SFXT_SYNCTEST", "1"}};
 		values[name] = value;
 		std::string why;
@@ -192,10 +197,81 @@ void BadSwitchesAreRefused() {
 	}
 }
 
+// The switches a room's match and the frame pump read: one parser, typed values; one not understood stays off and is named.
+void TheDevSwitchesReadAsDocumented() {
+	std::string why;
+	const sfxt::lab::DevSwitches none = sfxt::lab::ReadDevSwitches(Env({}), &why);
+	CHECK(why.empty() && !none.netplayBot && none.frameRecord == 0 && none.presentProbe == 0 && !none.soundLines && !none.fault);
+	const sfxt::lab::DevSwitches d = sfxt::lab::ReadDevSwitches(Env({{"SFXT_NETPLAY_BOT", "mirror,0x10"},
+	                                                                  {"SFXT_LAB_FRAMES", "1"},
+	                                                                  {"SFXT_LAB_FRAME_DUMPS", "40-41"},
+	                                                                  {"SFXT_PRESENT_PROBE", "2"},
+	                                                                  {"SFXT_LAB_SOUND", "1"},
+	                                                                  {"SFXT_DEV_FAULT", "purecall,5"}}),
+	                                                             &why);
+	CHECK(why.empty());
+	CHECK(d.netplayBot && d.netplayBot->profile == BotProfile::Mirror && d.netplayBot->seed == 16u);
+	CHECK(d.frameRecord == 1 && d.frameDumps == (std::vector<std::pair<int, int>>{{40, 41}}));
+	CHECK(d.presentProbe == 2 && d.soundLines);
+	CHECK(d.fault && d.fault->fault == sfxt::lab::DevFault::PureCall && d.fault->seconds == 5);
+	CHECK(sfxt::lab::ReadDevSwitches(Env({{"SFXT_DEV_FAULT", "hang"}}), &why).fault->seconds == 20);
+	const sfxt::lab::DevSwitches bad = sfxt::lab::ReadDevSwitches(
+		Env({{"SFXT_NETPLAY_BOT", "mash"}, {"SFXT_PRESENT_PROBE", "3"}, {"SFXT_DEV_FAULT", "boom"}, {"SFXT_LAB_SOUND", "1"}}), &why);
+	CHECK(!bad.netplayBot && bad.presentProbe == 0 && !bad.fault && bad.soundLines);
+	CHECK(why.find("SFXT_NETPLAY_BOT") != std::string::npos && why.find("SFXT_PRESENT_PROBE") != std::string::npos &&
+	      why.find("SFXT_DEV_FAULT") != std::string::npos);
+}
+
 } // namespace
+
+// With each side's forward known, every Cross Art (MP+MK at the end of a double quarter circle) is pressed with that
+// side's forward held, never backwards (qcb qcb + MP+MK is a Cross Assault); the choices of macro do not change.
+void CrossArtsFaceTheSidesForward() {
+	using sfxt::lab::Forward;
+	LabBot aimed(BotProfile::CrossArts, 11), blind(BotProfile::CrossArts, 11);
+	int crossArts = 0;
+	for (int f = 0; f < kFrames; ++f) {
+		const auto a = aimed.Next({Forward::Left, Forward::Right});
+		const auto b = blind.Next();
+		for (std::size_t slot = 0; slot < 2; ++slot) {
+			const std::uint16_t turned = pad::kLeft | pad::kRight;
+			CHECK_EQ(a[slot] & ~turned, b[slot] & ~turned); // the same buttons and verticals, frame for frame
+			const bool crossArt = (a[slot] & pad::kTag) == pad::kTag && (a[slot] & turned) != 0;
+			if (!crossArt) continue;
+			++crossArts;
+			CHECK_EQ(a[slot] & turned, slot == 0 ? pad::kLeft : pad::kRight);
+		}
+	}
+	CHECK(crossArts > 100);
+}
+
+// A room match's bot (lab/NetplayBot): the battle that owns it says when a battle begins; battle n plays the seed moved on
+// by n - 1 steps, and a frame asked again gets the same pad.
+void TheNetplayBotStartsEachBattleOnItsOwnSeed() {
+	const auto bot = sfxt::lab::MakeNetplayBot({BotProfile::Standard, 5});
+	bot->BeginBattle();
+	LabBot first(BotProfile::Standard, 5);
+	std::vector<std::uint16_t> firstPads;
+	for (int f = 0; f < 200; ++f) {
+		firstPads.push_back(bot->PadFor(1, f));
+		CHECK_EQ(firstPads.back(), first.Next()[1]);
+		CHECK_EQ(bot->PadFor(1, f), firstPads.back()); // a stalled step asks again
+	}
+	bot->BeginBattle();
+	LabBot second(BotProfile::Standard, 5 + LabBot::kBattleSeedStep);
+	bool differs = false;
+	for (int f = 0; f < 200; ++f) {
+		const std::uint16_t pad = bot->PadFor(1, f);
+		CHECK_EQ(pad, second.Next()[1]);
+		differs = differs || pad != firstPads[static_cast<std::size_t>(f)];
+	}
+	CHECK(differs);
+}
 
 int main() {
 	TheSameSeedPlaysTheSameBattle();
+	CrossArtsFaceTheSidesForward();
+	TheNetplayBotStartsEachBattleOnItsOwnSeed();
 	TheTwoSlotsPlayDifferently();
 	IdlePlaysNothing();
 	MirrorPlaysTheTurnedPad();
@@ -205,5 +281,6 @@ int main() {
 	TheProfilesAreNamed();
 	TheSwitchesReadAsDocumented();
 	BadSwitchesAreRefused();
+	TheDevSwitchesReadAsDocumented();
 	return 0;
 }

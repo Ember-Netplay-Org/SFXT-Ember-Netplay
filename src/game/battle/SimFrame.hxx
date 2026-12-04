@@ -85,7 +85,7 @@ private:
 	HudResync& hud_;
 	BattleEffects& effects_;
 	std::uint32_t* seed_;     // the EmRandom singleton's seed
-	std::uint32_t* workers_;  // the job scheduler's worker switch (+0x40); null where the table has no scheduler
+	std::uint32_t& workers_;  // the job scheduler's worker switch (+0x40)
 	std::uint32_t stream_ = 0;
 	bool replaying_ = false;
 };

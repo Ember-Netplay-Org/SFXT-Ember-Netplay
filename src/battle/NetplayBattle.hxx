@@ -39,7 +39,7 @@
 #include "battle/BattleResult.hxx"
 #include "battle/FrameTimes.hxx"
 #include "battle/GameBattle.hxx"
-#include "battle/SessionGame.hxx"
+#include "battle/SaveWatch.hxx"
 #include "game/BattleDriver.hxx"
 #include "game/FrameLimiter.hxx"
 #include "game/MenuFlow.hxx"
@@ -85,10 +85,12 @@ constexpr std::uint16_t kPadDirections = 0x000F;
 // Where this machine's pad comes from instead of its controller: a developer's bot (lab builds). Asked at every step with
 // the side this machine plays and the session frame the pad is for: a step that does not advance (synchronizing, a
 // prediction stall) asks again for the same frame and must get the same pad, so two copies' bots stay frame for frame
-// together whatever each copy's stalls (a mirrored pair stays a mirror). A frame below the last asked is a new battle.
+// together whatever each copy's stalls (a mirrored pair stays a mirror). The battle that owns it says when a battle
+// begins (BeginBattle, before the battle's first PadFor); within one the frames asked never go back.
 class PadSource {
 public:
 	virtual ~PadSource() = default;
+	virtual void BeginBattle() = 0;
 	virtual std::uint16_t PadFor(int side, int frame) = 0;
 };
 
@@ -127,7 +129,7 @@ public:
 	// The pacer's knobs (netplay::PaceTuning's defaults until tuned).
 	void TunePacing(const netplay::PaceTuning& tuning) { pacer_.Tune(tuning); }
 	// A developer's view of the session's saves (lab builds; null: none).
-	void SetSaveWatch(SaveWatch* watch) { stepped_.SetWatch(watch); } // before any session starts
+	void SetSaveWatch(SaveWatch* watch) { game_.SetSaveWatch(watch); } // before any session starts
 
 	BattlePhase Phase() const { return phase_; }
 	const netplay::RollbackSession& Session() const { return session_; }
@@ -162,7 +164,6 @@ private:
 	MatchFlow flow_;
 	netplay::LogSink log_;
 	FrameTimes times_;
-	SessionGame stepped_; // what the session drives: game_, watched in lab builds
 	netplay::RollbackSession session_;
 	netplay::FramePacer pacer_;
 	PadSource* padSource_ = nullptr;
