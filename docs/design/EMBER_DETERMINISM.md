@@ -253,10 +253,9 @@ projectiles on Windows (the C6 leftovers past the object), none under Proton.
   memento equal and frame 5,796 equal again. Six more pairs of the same battle with every entry's hash and dumps of
   5,785..5,805 did not reproduce it. Next: keep `SFXT_LAB_FRAMES=2` and dumps around 5,795 in projectiles pairs until it
   shows again, then name the tail word.
-- **The camera's Peers mask** (06aa3b1a): the 1-ULP sin/cos words between Windows and Wine (section 7) await a decision;
-  the proof across floor transitions, supers, Cross Assault, tags and a time-over (bot profiles corner, supers,
-  assault, tags, standard; `proof.sh`-style runs of determinism-check with `SFXT_LAB_BOT`) waits for the launch's
-  floor gate.
+- **The camera's Peers mask** is proven (section 7: 24 pairs, every frame, floor transitions, supers, Cross Assault,
+  tags, a time-over, 4:3 against 16:9, Windows against Proton). Open there: why the ELV desktop-against-Proton pair of
+  2026-12-03 had the frustum sin/cos bit-equal (both start their battles with the same x87 and MXCSR words, 99e1bd1b).
 - **Setting +0xC0 / +0xC4** (the screen settings group) differ by display aspect: VersusLaunch should write them from the
   room's data (section 4, the display axis).
 - **For the lab:** the Eva pool audit runs only at battle end; a periodic line (live effects, orphans, owed kills) is
@@ -300,13 +299,56 @@ the camera's unwritten words out of E12 (the actor's state is three regions, eac
 06aa3b1a: projectiles same (supers, 10,912 frames) EQUAL. The corner profile on MSR/0 (camcross 10,689 and camaspect
 10,772 frames, both 2-0, FloorChangeDemo 0) differs in Peers in the three EmCameras only, on every frame from frame 0, at
 object +0xCC and +0xD0: cos and sin of 22.5 degrees (half the constructor's 45-degree field of view), 1 ULP apart between
-Windows and Wine (5e836c3f / 5f836c3f, 15efc33e / 16efc33e). Not masked: reported for a decision (a PeersOnly row with
-the reason "each machine's C runtime: 1 ULP apart between Windows and Wine; feeds only the projection"); no other
-camera word differs.
+Windows and Wine (5e836c3f / 5f836c3f, 15efc33e / 16efc33e): the frustum's side-plane terms, built by S 0xB5ECA0 with the
+C runtime's tan and sqrt and read by the Eva renderer's culling; masked between peers in feaac740. No battle simulation
+function calls the runtime's sin, cos, tan, atan, pow, exp or log (only the decor, the field, the camera and Vfx do), and
+sqrt is correctly rounded in both runtimes. Both machines start their battles with x87 0x000A001F (24-bit precision,
+round to nearest) and MXCSR 0x1FA9 (99e1bd1b logs them).
 
 **Floor transitions.** RoundOver (S 0x835CA0) requests FloorChangeDemo only at the end of a round that does not end the
 match, when S 0xBB4FC0 says: the time state's round-end kind (+0x4D8) is not 0, 2 (double KO) or 10, its +0xB0 is set,
 and its floor (+0xA8) + 1 is below the stage's floor count (S 0x4FC420). The Setting's stage group is {stage +0xA4,
 floor +0xA8, 0, gate +0xB0}; the game's own stage select sets the gate with floor 0 when no floor is chosen, and
 VersusLaunch's fill left it 0 (the integrator's finding), so no Ember launch has changed floor yet: every multi-floor
-result above is without a transition. The proof across transitions waits for the launch's typed `floorChanges`.
+result above is without a transition. `ember/integration` 12206e57 (All floors: `SFXT_FORCE_STAGE=MSR` without a floor) sets the gate; the
+proof below runs on it.
+
+**The proof (2026-12-04, build b76c5f0f: `ember/integration` ec34aa7d with All floors, the camera rows 06aa3b1a and
+feaac740).** Every pair one match, bot profile as named (`SFXT_LAB_BOT=<profile>,3`), `msr`/`jur`/`hfp` all floors
+(floor 0 and the floor-change gate), `projectiles` ELV. Pairs: same (two desktop copies), camcross (desktop 1920x1080
+window against a Proton copy), camaspect (Proton fullscreen 1024x768 4:3 against a desktop 16:9 window), camres
+(1920x1080 against 2560x1440), quality (all low against all high). How each match ended is the record's result line and
+lab/Coverage's scene requests (both copies agree in every row):
+
+| Profile | Set | Pair | Frames | Peers | How the match ended |
+|---|---|---|---|---|---|
+| corner | msr | same | 11,809 | **EQUAL** every frame | result at 11388, side 0, 2-0; floor changes 1, double KOs 0, draws 0 |
+| corner | hfp | camcross | 11,772 | **EQUAL** every frame | result at 11388, side 0, 2-0; floor changes 1, double KOs 0, draws 0 |
+| corner | msr | camaspect | 11,879 | **EQUAL** every frame | result at 11388, side 0, 2-0; floor changes 1, double KOs 0, draws 0 |
+| corner | jur | camaspect | 11,809 | **EQUAL** every frame | result at 11388, side 0, 2-0; floor changes 1, double KOs 0, draws 0 |
+| corner | hfp | camaspect | 11,764 | **EQUAL** every frame | result at 11388, side 0, 2-0; floor changes 1, double KOs 0, draws 0 |
+| corner | jur | camcross | 11,838 | **EQUAL** every frame | result at 11388, side 0, 2-0; floor changes 1, double KOs 0, draws 0 |
+| corner | jur | same | 11,799 | **EQUAL** every frame | result at 11388, side 0, 2-0; floor changes 1, double KOs 0, draws 0 |
+| corner | hfp | same | 11,841 | **EQUAL** every frame | result at 11388, side 0, 2-0; floor changes 1, double KOs 0, draws 0 |
+| corner | msr | camcross | 11,805 | **EQUAL** every frame | result at 11388, side 0, 2-0; floor changes 1, double KOs 0, draws 0 |
+| supers | msr | same | 7,573 | **EQUAL** every frame | result at 7131, side 1, 0-2; floor changes 1, double KOs 0, draws 0 |
+| supers | msr | camaspect | 7,523 | **EQUAL** every frame | result at 7131, side 1, 0-2; floor changes 1, double KOs 0, draws 0 |
+| supers | msr | camcross | 7,422 | **EQUAL** every frame | result at 7131, side 1, 0-2; floor changes 1, double KOs 0, draws 0 |
+| supers | projectiles | camaspect | 10,147 | **EQUAL** every frame | result at 9744, side 0, 2-1; floor changes 0, double KOs 0, draws 0 |
+| supers | msr | quality | 7,557 | **EQUAL** every frame | result at 7131, side 1, 0-2; floor changes 1, double KOs 0, draws 0 |
+| supers | projectiles | same | 9,950 | **EQUAL** every frame | result at 9744, side 0, 2-1; floor changes 0, double KOs 0, draws 0 |
+| supers | msr | camres | 7,562 | **EQUAL** every frame | result at 7131, side 1, 0-2; floor changes 1, double KOs 0, draws 0 |
+| supers | projectiles | quality | 10,158 | **EQUAL** every frame | result at 9744, side 0, 2-1; floor changes 0, double KOs 0, draws 0 |
+| supers | projectiles | camres | 10,159 | **EQUAL** every frame | result at 9744, side 0, 2-1; floor changes 0, double KOs 0, draws 0 |
+| supers | projectiles | camcross | 10,100 | **EQUAL** every frame | result at 9744, side 0, 2-1; floor changes 0, double KOs 0, draws 0 |
+| assault | msr | same | 10,107 | **EQUAL** every frame | result at 9693, side 1, 1-2; floor changes 2, double KOs 0, draws 0 |
+| assault | msr | camcross | 10,111 | **EQUAL** every frame | result at 9693, side 1, 1-2; floor changes 2, double KOs 0, draws 0 |
+| tags | msr | camcross | 16,452 | **EQUAL** every frame | result at 16042, side 1, 1-2; floor changes 2, double KOs 0, draws 0 |
+| standard | msr | camcross | 6,885 | **EQUAL** every frame | result at 6443, side 0, 2-0; floor changes 1, double KOs 0, draws 0 |
+| idle | msr | camcross | 13,489 | **EQUAL** every frame | two time-overs (both rounds drawn), MatchDrawDemo, result at 13176: no winner, 0-0; no floor change (no KO) |
+
+Every pair Peers-equal on every frame across floor transitions (FloorChangeDemo 1 or 2 per match), supers (the
+supers profile), Cross Assault (assault), tags (tags) and a time-over (idle). Two camcross runs were refused once at
+their start ("another game is running": Get-Process left a starting lab copy's path empty; the script now reads it
+from CIM) and were rerun (corner2, supers2). The laptop's fullscreen 1920x1080 copies of camcross came out as a
+1892x940 tiled window (Hyprland), so camcross compares two 16:9-ish sizes, not one size.
