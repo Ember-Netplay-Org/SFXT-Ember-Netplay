@@ -289,3 +289,39 @@ crouched feet partly lost (Hugo); floor shadows gone; the name tag's letters mus
 does it). Not tested: glowing or transparent effects (Yoshimitsu's sword, Jack's lights), which add to the wall and would
 cut out with a wall-coloured glow.
 
+### The two-backdrop cut-out experiment (2026-12-04, not in the tree)
+
+Asked: clean cut-outs with no model, by drawing the same pose over black and over white and solving alpha =
+1 - (white - black) per pixel (colour premultiplied = black). Done for Ryu, Hugo and Yoshimitsu
+(`13-two-backdrop-cutouts.png`; the code is `notes\sfxt\costumes	wo-backdrop-probe.patch`, with `two.sh` and
+`two_sheet.py`: a developer probe on `SFXT_GRAB`, not kept in the tree).
+
+- **The editor's frame** (one frame's draw stream logged through detours of the device's Clear, SetRenderTarget and
+  Draw* calls): the scene goes to an offscreen 1280x720 target (with a second target bound beside it), cleared to 0;
+  draws 1 to 4 are its backdrop (an untextured quad, the wall's 1024x1024 texture, a 256x256 one, a 256x128 multiply
+  quad), all with depth off; then the model, about 24 indexed draws with depth on; then the post-processing (a
+  1280-640-320-160-80 downsample chain, a blur, and the composite onto the back buffer, 1:1); then the UI (GFx: the
+  panels, the button guide) on the back buffer. The backdrop is four identifiable draws, no RE of the scene needed.
+- **The same pose twice**: in one frame, the backdrop's draws are skipped and every model draw is drawn twice, into the
+  scene target (black) and into a target of Ember's cleared white with a depth buffer of its own; both are read as the
+  scene target is left for the post-processing. Nothing of the game's clock moves between the two: they are one frame's
+  draws. (A detail that cost a run: SetRenderTarget resets the viewport, which the game had set to the model's view; it
+  must be put back after each switch.)
+- **Result**: exact silhouettes (hair, Poison's whip in the earlier sample, Yoshimitsu's sword), no fringe, no holes, no
+  floor shadow (the multiply quad drawn twice leaves none visible), alpha 0 or 1 at the edges (no multisampling: the
+  edge is aliased at the grab's size and smooth once shrunk).
+- **What does not come for free**:
+  - the post-processing: the grab is taken before it, so there is no bloom (Yoshimitsu's sword keeps its green blade
+    but loses its halo) and no tone curve (skin a little brighter and warmer than the walled picture). The two-colour
+    maths cannot go through bloom (it spreads across the edge) or a non-linear tone map; the product should grab before
+    them and, if wanted, apply a fixed tone curve to the cut-out;
+  - the name tag is drawn inside the scene with depth on, among the model's draws: it comes out as part of the cut-out
+    (Hugo's hair touches it); the largest-part rule drops it where it stands apart; its own draw is still to be found
+    (its texture or its place in the order) so it can be skipped outright;
+  - multisampling (off in this config): with MSAA on, Ember's white target must be multisampled like the scene's and
+    both resolved before the solve (not tried); DXVK only (no Windows run).
+- **Cost**: two readbacks of the 1280x720 scene in the same frame (about 20 ms each) and a per-pixel solve: about 6 s
+  more for the 155 looks; no second frame, no extra settling.
+- **The fit rule** can take its box from the alpha directly (exact: the largest part above a small alpha), with no
+  backdrop model and no shadow test.
+
