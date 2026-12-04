@@ -304,6 +304,18 @@ A first attempt asked for A's visit 25 s after both were seated: A was not Ready
 no presses and A sat in the editor; A's parked Ready then expired ("The room did not finish the previous match in
 time"), as the room's rules say for a seat that is not at its main menu. `SFXT_DEV_EDIT=point,ready` replaced it.
 
+### D. An Alternate costume's colours (2026-12-04, `ember/ranks`, two copies in a private room, no global input)
+
+Costume flags widened (`CostumeLicences`): every boot logs `sidecar: costumes: every costume in the data offered (50
+fighters widened)` at each fill (the five guests have one costume). Copy B (guest, player2) picked Ken in Alternate with
+Custom 1, sat, and opened the editor from its seat (`SFXT_DEV_EDIT=point`, held from Ready 90 s): the editor's own
+costume pages reached Alternate (`the editor is the player's on KEN costume 3 custom 1`; before the change the pages
+never offered it and the visit opened on Original), in-process presses changed the skin and Back saved it (`the editor
+saved KEN costume 3 custom 1: 8.0.0.0.0.0.0.0.0.0`). Both Ready: copy A (host, player1) drew B's Ken in the Alternate
+suit with the red skin on its VS screen, from the seat payload alone. The editor marks Alternate with the shop's cart,
+as it marks the colours it would sell (a picture only: `DLC::CharaCostumePurchasableFlags`, not changed). Grabs in the
+workspace's `notes\sfxt\ranks\`: `alt720b-editor.png`, `alt720b-edited.png`, `alt720b-vs-a.png`, `altc-40-a.png` (the round, on copy A).
+
 ### F. The picker (2026-12-03, 1280x720 and 1600x900)
 
 `6-picker-beside-sf4-sfv.png`: SF4 Ember's costume gallery, SFV Ember's pick page and SFxT's team page side by side;
