@@ -229,7 +229,7 @@ the payload's custom ids were not exercised beyond defaults.
   cadence. Adopted as the default (`0cde192a`). The largest rift (2.6-5.7 frames) is at the battle's start (the held
   first frames until both copies run).
 
-### Handover: state and next steps, in order
+### Handover: state and next steps, in order (superseded by part 7)
 
 State: branch `ember/integration` at the commit that adds this section; last merged tips `ember/game` 3f166764,
 `ember/costume-previews` efef0323, library `sfxt/lib` 2a7852bd3. **`0cde192a` (which contains `511b96df`) is built and its
@@ -282,3 +282,74 @@ Next, in order:
     20 s, both copies slowedMs > 0 and spedUpMs > 0, rollback split within 40:60, limiter skips 0 (the `frames:` line).
 11. The picture checks against Kate's observations (fireball trail and hit effect, hitstop, no teleport, camera) on the
     rolling copy, with the grab of step 3.
+
+## 2026-12-03/04 night, Part 7: what the player sees across a rollback; the camera and effect fixes proven; R4, R5, display, robustness
+
+Third integration engineer. Merges: `8227c47d` (`ember/game` 923eacf7, ReplayAudit), `ab997c96` (`ember/determinism-2`:
+determinism-check's display axis), `fe40318a` (`ember/game` 9f82dfbb: the camera's state saved and restored with every
+frame, E12, 49598767; the Vfx objects' links to their Eva effects, VfxEffectLinks, 8d35e24e; the lab's camera audit and
+effect trace. Conflicts: `src/lab/SyncTestLab.cxx`, where the lab composes over BattleStack here, so the effect trace's hooks
+commit in a transaction of their own after the stack's; `src/lab/LabOptions.cxx`, ReadFrameRecordSwitches kept and
+SFXT_LAB_TRACE added). Every build green: 91 tests on c330f519 (90 passed, 1 skipped by design), 92 on fe40318a. Single
+timeouts under load were each rerun alone and passed (`SfxtGameHashMasks`, `SfxtBattleFrameTimes`). `check_addresses.py`
+on fe40318a: Steam 184 of 184 (11 absent), Community 194 of 194.
+
+New tools (lab builds, docs/guides/DEV_SWITCHES.md):
+- `SFXT_PRESENT_PROBE=1|2` (`src/lab/PresentProbe`): a save watch around the session's saves plus a look at every presented
+  frame. It checks that the shown frame never goes back, that nothing is presented mid-replay, and that the state's clock
+  matches the shown frame. It writes one `rollback:` line per rollback (shown before, loaded, replayed to, shown after; the
+  correction of the frame shown next: fighters, poses, camera, timer, live Eva effects, orphans), `present: effects` every
+  15 s and per battle, and a battle summary. With 2 it also dumps the view director per present (`tools/view-diff.py`).
+- `SFXT_GRAB` `stream <name> <frames> [width]` (`src/sfxt/DevGrab`): every presented frame, read through the game's own
+  device into one file, each tagged with its present number and the battle frame shown. `tools/frame-stream.py` finds
+  pictures that jump back and lines them up with the probe's and the hitch lines. `tools/frame-pair.py` lines two copies'
+  streams up by battle frame and measures how alike their pictures are.
+- `frames: long frame N ms: game / battle / poll / limiter / present / ember / overlay` (game/FramePart, game/FrameLimiter):
+  where a long frame's time went, from one limiter exit to the next.
+- Dev room: `SFXT_DEV_DELAY=auto`, `SFXT_DEV_ROOM_TYPE=classic|arcade|king`, `SFXT_DEV_LEAVE=<s>|seat:<s>`.
+- Scripts on the laptop (`~/sf4/scratch/sfxt/int`): `int-grabs.sh` (the copies' own grabs at log moments, and the
+  stream), `run-display.sh` (each copy's own game settings), `run-r4.sh` (copy A's GGPO behind `udp_impair.py`),
+  `crash-test.sh` (SFXT_DEV_FAULT kinds), `menu-sit.sh`, `proof.sh`. Copies of the new ones are in
+  `D:\sf4-build\sfxt-int-scripts`.
+
+### Kate's "very sudden restore of a few frames": the battle camera
+
+Not a frame shown from an older state. Over every probed battle the shown frame never went back, nothing was presented
+mid-replay, the state's clock always matched, and the frame streams had no picture jumping back on a rollback frame.
+The flagged jumps were the game's own flashes, flagged on both copies at the same frames. At delay 0, GGPO rolls back
+inside the call that has just played and saved frame F+1, so the player sees F (predicted) and then the corrected F+1;
+the predicted F+1 is never shown.
+
+It was the camera. Two copies' pictures of the same battle frame were identical at delay 2 (p3-d2: p50 0.00, p99 1.1 grey
+levels). At delay 0 they drifted apart (p2/p4: p50 3.6-8.7, p99 47-50, max 51-58), as a sawtooth: a jump every few
+frames, then a decay over about 5 frames. Frames 2912-2939 grew smoothly to 57.7, one copy's camera zoomed in and lower
+than the other's with the fighters in the same poses (`notes\sfxt\netplay-shots\restores-camera-before-after-f2929.png`,
+top row). The probe's corrections showed the view director's memento changing in 207-310 rollbacks per battle (up to
+0.395) while fighters did not move. The view-dump diff put the camera memento's +0x10..+0x50 apart between copies
+(largest 0.94). The lab found the cause: Camera::Detail::Actor had no memento and its easing stepped again in every
+replayed update. Fixed in `ember/game` 49598767, merged in fe40318a.
+
+The effects also leaked: 12 % of rollbacks left one or more extra live Eva effects after the replay, and orphans grew
+across battles in one process (45, 83, 120 by battle 3). Fixed in 8d35e24e (VfxEffectLinks).
+
+**Proof on fe40318a** (both copies 1280x720, A Rolento Custom 1 & Guile Swap, B Ryu Swap & Ken Alternate Second,
+Jurassic, 1 round of 30 s, 3 matches per process, streams of match 1 on both copies; 2-3 other SFTK.exe on the laptop):
+
+| Run | Pacing | Checkpoints | Picture A v B p50 / p99 / max | Rollbacks A / B per battle (deepest) | Camera changed in a correction | Extra effects after a replay | Orphans per battle |
+|---|---|---|---|---|---|---|---|
+| p3-d2 (old build, delay 2) | default | 140/140 | 0.00 / 1.1 / 12.9 | 8 / 11 | - | 1-2 | 1-2 |
+| p2, p4 (old build, delay 0) | default | 286/286, 140/140 | 3.6-8.7 / 47-50 / 51-58 | 272-411 (1-6) | 207-310, up to 0.395 | 32-52 | growing |
+| pr-new (delay 0) | 0.25, 1/60 | 420/420 | 0.11 / 1.49 / 2.29 | 294, 288, 396 / 364, 387, 384 (1-4) | 0 (one 0.002) | 0 | 0, 0, 0 |
+| pr-old (delay 0) | SF4's 0.75, 1/120 | 429/429 | 0.05 / 0.81 / 1.73 | 128, 0, 0 / 236, 416, 408 (1) | 0 | 0 | 0, 0, 0 |
+
+Effect pool per battle: peak 18-37, mean 1.9-3.8. Fighter poses still change by 0.09-0.58 per correction (1.8 at most);
+that is the misprediction itself, drawn on the next frame.
+
+**w4-full-proj** (fe40318a, delay 0, Ryu & Ken v Guile & Sagat, Urban War Zone, 3 rounds of 99 s, 3 full matches in one
+process): **1037/1037 checkpoints**, Setting diff 0 value differences in all 3, results 1-2, 2-0, 2-1. Rollbacks
+1283/1577, 810/792, 1768/1673 (deepest 4-5). Battle work p50 1.7-2.0, p99 3.6-4.8, max 13.9-23.0 ms. **Still open:** the
+two copies' pictures differ in 362 of 1787 streamed frames by more than 3 grey levels (p50 1.39, p99 9.65, max 15.76).
+The camera agrees; the differences are effect particles: smoke, lightning and a hit burst drawn on one copy and not, or
+elsewhere, on the other (`ana/w4-pair`, `ana/w4-seq.png` on the laptop). Corrections show FEWER live effects after a
+replay in 6-31 rollbacks per battle, never more. Orphans per battle 20-24, flat; on this stage they are probably the
+stage's own Lua effects, which the audit cannot see. W5_CONTROL_PLACEHOLDER
