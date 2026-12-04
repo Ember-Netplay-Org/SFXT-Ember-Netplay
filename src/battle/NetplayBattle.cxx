@@ -138,6 +138,12 @@ void NetplayBattle::Leave(game::LeaveReason reason) {
 	}
 }
 
+void NetplayBattle::MatchGone() {
+	if (phase_ != BattlePhase::Loaded && phase_ != BattlePhase::Synchronizing) return;
+	netplay::Logf(log_, "netplay: the room's match is gone while its battle waits for the session");
+	Leave(game::LeaveReason::Aborted);
+}
+
 std::optional<BattleResult> NetplayBattle::TakeResult() {
 	return std::exchange(result_, std::nullopt);
 }
