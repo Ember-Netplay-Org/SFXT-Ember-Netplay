@@ -1,6 +1,7 @@
 // Ember's frame meter over SFxT's Training (SfxtFrameMeter.hxx).
 #include "ember/SfxtFrameMeter.hxx"
 
+#include "ember/SfxtHitboxes.hxx"
 #include "ember/SfxtMeterSample.hxx"
 #include "ember/SfxtTrainingLab.hxx"
 
@@ -34,6 +35,7 @@ private:
 	std::array<int, 2> moveScript_{{-1, -1}};
 	std::array<bool, 2> scriptSeen_{};
 	bool measured_ = false, invalid_ = false;
+	int projectiles_ = 0;
 };
 
 void MeterLog::Note(const training::MeterView& view, const sfxt::game::FighterFrames& fighters) {
@@ -53,6 +55,12 @@ void MeterLog::Note(const training::MeterView& view, const sfxt::game::FighterFr
 				script.valid ? "read" : "NOT read", script.action, script.frame, script.script.interrupt, script.script.total,
 				boxes.empty() ? " none" : boxes.c_str());
 		}
+	}
+	if (fighters.projectiles != projectiles_) {
+		std::string scripts;
+		for (const int script : fighters.projectileScripts) scripts += " " + std::to_string(script);
+		sfxt::Log("frame meter: projectiles out %d (scripts%s)", fighters.projectiles, scripts.empty() ? " none" : scripts.c_str());
+		projectiles_ = fighters.projectiles;
 	}
 	const auto& reading = view.advantage;
 	if (reading.valid && !measured_)
@@ -89,6 +97,7 @@ void AfterUpdate(void* system) {
 	if (!battle.running) {
 		s_meter.followed.reset();
 		CloseTrainingLab(); // the battle still updates (it leaves): the dummy's control goes back to it
+		ForgetHitboxes();
 		return;
 	}
 	if (!s_meter.followed || s_meter.followed->generation != battle.generation) {
@@ -109,6 +118,9 @@ void AfterUpdate(void* system) {
 	for (int side = 0; side < 2; ++side) samples[side].input = inputs[side] & training::FightButtons;
 	followed.meter.Observe(++followed.tick, samples);
 	followed.log.Note(followed.meter.View(), fighters);
+	// The hitbox viewer reads the same frame's boxes, while it is on.
+	if (options.hitboxes) ReadHitboxes(fighters);
+	else ForgetHitboxes();
 	TrainingLabAfterUpdate(system, samples, fighters, followed.meter.View());
 }
 

@@ -551,8 +551,19 @@ static void TickDevLab() {
 	sfxt::Log("dev lab: recording %s %s", name.c_str(), loaded ? "loaded and played" : "not loaded");
 }
 
+// SFXT_DEV_HITBOXES=1: the lab's hitbox viewer on (for this process; training.json is not written). Once per process.
+static void ReadDevHitboxes() {
+	static bool read = false;
+	if (std::exchange(read, true) || !std::getenv("SFXT_DEV_HITBOXES")) return;
+	sf4e::training::MeterOptions options = sf4e::ui::TrainingMeterOptions();
+	options.hitboxes = true;
+	sf4e::ui::SetTrainingMeterOptions(options);
+	sfxt::Log("dev training: the hitbox viewer is on");
+}
+
 void TickDevRoom() {
 	ReadDevTrainingDummy();
+	ReadDevHitboxes();
 	TickDevLab();
 	TickDevEdit();
 	TickDevTraining();

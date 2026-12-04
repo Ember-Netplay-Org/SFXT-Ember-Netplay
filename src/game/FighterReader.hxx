@@ -46,12 +46,24 @@ struct ActionWindow {
 	int start = 0, end = 0; // [start, end), script frames
 	friend bool operator==(const ActionWindow&, const ActionWindow&) = default;
 };
+// A box command of a script, attack (type 7) or hurt (type 8): its frames, its kind (an attack record's +0x1C), and its
+// rectangle in the fighter's units, {x, y, width, height} floats at +0..+0xC of the record, each axis placed from one of
+// the fighter's points (int16 +0x10 for x, +0x12 for y: not 0 its point +0xD40, 0 its point +0xB80) and mirrored about it
+// for a fighter facing left (S 0x88CD60, the attack boxes; S 0x88B810, the hurtboxes).
+struct ScriptBox {
+	ActionWindow frames;
+	bool attack = false;
+	int kind = 0;
+	float x = 0, y = 0, width = 0, height = 0;
+	bool xFromA = false, yFromA = false;
+};
 struct ActionScript {
 	int interrupt = -1, total = -1;   // the frame it can be interrupted from, its frames (header +0x04, +0x06)
-	std::vector<ActionWindow> attacks; // every attack box's frames, in the script's order
+	std::vector<ActionWindow> attacks; // every attack box's frames, in the script's order (kind 4 left out)
+	std::vector<ScriptBox> boxes;      // every attack and hurt box, for the hitbox viewer
 };
-constexpr int kAttackBoxCommand = 7, kNoAttackKind = 4;
-constexpr std::size_t kAttackRecordBytes = 48, kAttackKind = 0x1C;
+constexpr int kAttackBoxCommand = 7, kHurtBoxCommand = 8, kNoAttackKind = 4;
+constexpr std::size_t kAttackRecordBytes = 48, kHurtRecordBytes = 44, kAttackKind = 0x1C;
 // Reads the script at `script` (`size` bytes may be read from it); none when its groups do not fit there.
 std::optional<ActionScript> ReadActionScript(const std::uint8_t* script, std::size_t size);
 
@@ -72,10 +84,29 @@ struct FighterFrame {
 	ActionFrame move;
 };
 
-// Both points and the projectiles alive after an update.
+// A box of this frame on the fight's plane, in the game's world units: its lower left corner, its size, the depth of the
+// point it was placed from, whose (side) and what (attack or hurt, the attack record's kind).
+struct WorldBox {
+	float x = 0, y = 0, width = 0, height = 0, z = 0;
+	bool attack = false;
+	int kind = 0;
+	std::uint8_t side = 0;
+};
+// The battle camera's matrices as View::Director copies them each frame (vf9, S 0x82B850): the view at +0x70 and the
+// projection at +0xB0, 16 floats each, rows first, Direct3D's (a point is multiplied from the left).
+struct CameraFrame {
+	bool valid = false;
+	std::array<float, 16> view{}, projection{};
+};
+
+// Both points and the projectiles out after an update: a projectile actor (the battle keeps them pooled) is out while its
+// action engine plays a script. The boxes of every fighter on point and every projectile out, and the camera.
 struct FighterFrames {
 	std::array<FighterFrame, 2> sides{};
 	int projectiles = 0;
+	std::vector<int> projectileScripts; // each one out: its script's number
+	std::vector<WorldBox> boxes;
+	CameraFrame camera;
 };
 
 class FighterReader {
@@ -91,6 +122,8 @@ public:
 private:
 	const std::uint8_t* ActionComponentOf(void* actor);
 	ActionFrame MoveOf(void* actor);
+	// The boxes `move` has out on its frame, placed from the actor's points `a` and `b`.
+	void PlaceBoxes(const void* actor, const ActionFrame& move, std::size_t a, std::size_t b, std::uint8_t side, std::vector<WorldBox>& out);
 
 	std::array<std::uintptr_t, kFighterStates> states_{};
 	const BattleAddresses* addresses_;

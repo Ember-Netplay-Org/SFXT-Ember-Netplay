@@ -7,4 +7,4 @@
 target_sources(sfxt_game PRIVATE "${SFXT_GAME_DIR}/TrainingMode.cxx" "${SFXT_GAME_DIR}/TrainingPads.cxx" "${SFXT_GAME_DIR}/FighterReader.cxx")
 target_sources(sfxt_ember PRIVATE "${SFXT_EMBER_DIR}/SfxtTraining.cxx" "${SFXT_EMBER_DIR}/SfxtTrainingHud.cxx"
     "${SFXT_EMBER_DIR}/SfxtFrameMeter.cxx" "${SFXT_EMBER_DIR}/SfxtMeterSample.cxx" "${SFXT_EMBER_DIR}/SfxtTrainingLab.cxx"
-    "${SFXT_EMBER_DIR}/SfxtTrainingHost.cxx")
+    "${SFXT_EMBER_DIR}/SfxtTrainingHost.cxx" "${SFXT_EMBER_DIR}/SfxtHitboxes.cxx")

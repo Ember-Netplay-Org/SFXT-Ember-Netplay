@@ -53,6 +53,10 @@ void TheAttackBoxesAreTheTimeline() {
 	CHECK(read->attacks.size() == 2);
 	CHECK(read->attacks[0] == (ActionWindow{4, 7}));
 	CHECK(read->attacks[1] == (ActionWindow{9, 11}));
+	// The viewer's boxes: every attack record (kind 4 too), with its kind; the hurtbox command has no frames here.
+	CHECK(read->boxes.size() == 3);
+	CHECK(read->boxes[1].kind == kNoAttackKind && read->boxes[1].attack);
+	CHECK(read->boxes[2].frames == (ActionWindow{9, 11}));
 }
 
 void AScriptWithoutGroupsHasNoBoxes() {

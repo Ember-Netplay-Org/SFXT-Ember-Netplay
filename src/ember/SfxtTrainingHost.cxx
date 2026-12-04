@@ -1,6 +1,7 @@
 // Ember's Training lab on the overlay's side (SfxtTrainingHost.hxx), as SFV Ember's SfvTrainingHost.
 #include "ember/SfxtTrainingHost.hxx"
 
+#include "ember/SfxtHitboxes.hxx"
 #include "ember/SfxtTraining.hxx"
 #include "ember/SfxtTrainingLab.hxx"
 
@@ -110,7 +111,9 @@ void DrawTrainingLab(bool available, bool shellShown, bool paused, bool focused,
 	if (open && !s_wasOpen) SubmitToLab({training::Action::Interrupt, view.generation});
 	s_wasOpen = open;
 	SetTrainingLabControlsOpen(open);
-	// The HUD (the meter as the player set it, the lab's strips), never over the game's pause or the call's band.
+	// The boxes behind every window, then the HUD (the meter as the player set it, the lab's strips), never over the
+	// game's pause.
+	if (!paused && s_hud && ui::TrainingMeterOptions().hitboxes) DrawHitboxes();
 	if (!shellShown && !paused && s_hud) ui::DrawTrainingHud(view, called, room.InRoom());
 	if (open) {
 		ui::TakeForwardedMenuAction();

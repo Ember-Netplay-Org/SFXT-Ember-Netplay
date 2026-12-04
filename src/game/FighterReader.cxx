@@ -20,6 +20,12 @@ constexpr std::size_t kCharaIndex = 0x1C30, kFacing = 0x1A90, kOnPoint = 0x1BCC,
 // state (Action::Component vf5, S 0x80B570: `*(engine + 4)`); the state: the script, its number, its frame (16.16;
 // S 0x809210, S 0x80A970).
 constexpr std::size_t kActionEngine = 0x580, kEngineState = 4, kStateScript = 0x18, kStateAction = 0x2C, kStateFrame = 0x30;
+// The action component's mirror flag (Battle::Action::Component vf4: this[262]; S 0x8D54A0 sets it with the facing):
+// the boxes are mirrored about their points. A fighter's points (+0xB80.., 40 world points from its bones, S 0x8D1EC0):
+// +0xD40 is the one the game takes as its position (S 0x8B83F0), +0xB80 the first; a projectile's position, +0xF0 (vf13,
+// vf14, S 0x4985D0). View::Director: the view and projection matrices.
+constexpr std::size_t kActionMirror = 0x418, kPointA = 0xD40, kPointB = 0xB80, kProjectilePoint = 0xF0;
+constexpr std::size_t kDirectorView = 0x70, kDirectorProjection = 0xB0;
 // What a script's commands may span: a whole bank's file is smaller.
 constexpr std::size_t kMostScriptBytes = 0x10000;
 constexpr int kMostGroups = 64, kMostCommands = 256;
@@ -63,19 +69,26 @@ std::optional<ActionScript> ReadActionScript(const std::uint8_t* script, std::si
 	if (first <= 0 || static_cast<std::size_t>(first) + 12u * static_cast<std::size_t>(groups) > size) return std::nullopt;
 	for (int g = 0; g < groups; ++g) {
 		const std::size_t group = static_cast<std::size_t>(first) + 12u * static_cast<std::size_t>(g);
-		if (At<std::int8_t>(script, group) != kAttackBoxCommand) continue;
+		const int type = At<std::int8_t>(script, group);
+		if (type != kAttackBoxCommand && type != kHurtBoxCommand) continue;
+		const bool attack = type == kAttackBoxCommand;
+		const std::size_t recordBytes = attack ? kAttackRecordBytes : kHurtRecordBytes;
 		const int count = At<std::int16_t>(script, group + 2);
 		const auto ranges = At<std::int32_t>(script, group + 4), records = At<std::int32_t>(script, group + 8);
 		if (count <= 0) continue;
 		if (count > kMostCommands || ranges <= 0 || records <= 0) return std::nullopt;
 		const std::size_t rangeAt = group + static_cast<std::size_t>(ranges), recordAt = group + static_cast<std::size_t>(records);
-		if (rangeAt + 4u * static_cast<std::size_t>(count) > size || recordAt + kAttackRecordBytes * static_cast<std::size_t>(count) > size)
+		if (rangeAt + 4u * static_cast<std::size_t>(count) > size || recordAt + recordBytes * static_cast<std::size_t>(count) > size)
 			return std::nullopt;
 		for (int c = 0; c < count; ++c) {
-			if (At<std::int8_t>(script, recordAt + kAttackRecordBytes * static_cast<std::size_t>(c) + kAttackKind) == kNoAttackKind) continue;
+			const std::size_t record = recordAt + recordBytes * static_cast<std::size_t>(c);
 			const ActionWindow window{At<std::int16_t>(script, rangeAt + 4u * static_cast<std::size_t>(c)),
 				At<std::int16_t>(script, rangeAt + 4u * static_cast<std::size_t>(c) + 2)};
-			if (window.end > window.start) read.attacks.push_back(window);
+			if (window.end <= window.start) continue;
+			const int kind = attack ? At<std::int8_t>(script, record + kAttackKind) : 0;
+			read.boxes.push_back({window, attack, kind, At<float>(script, record), At<float>(script, record + 4), At<float>(script, record + 8),
+				At<float>(script, record + 12), At<std::int16_t>(script, record + 0x10) != 0, At<std::int16_t>(script, record + 0x12) != 0});
+			if (attack && kind != kNoAttackKind) read.attacks.push_back(window);
 		}
 	}
 	return read;
@@ -130,12 +143,42 @@ ActionFrame FighterReader::MoveOf(void* actor) {
 	return move;
 }
 
+void FighterReader::PlaceBoxes(const void* actor, const ActionFrame& move, std::size_t a, std::size_t b, std::uint8_t side,
+	std::vector<WorldBox>& out) {
+	const std::uint8_t* component = ActionComponentOf(const_cast<void*>(actor));
+	if (!move.valid || !component) return;
+	const bool mirror = At<std::uint32_t>(component, kActionMirror) != 0;
+	const int frame = static_cast<int>(move.frame);
+	const float ax = At<float>(actor, a), ay = At<float>(actor, a + 4), az = At<float>(actor, a + 8);
+	const float bx = At<float>(actor, b), by = At<float>(actor, b + 4);
+	for (const ScriptBox& box : move.script.boxes) {
+		if (frame < box.frames.start || frame >= box.frames.end) continue;
+		const float originX = box.xFromA ? ax : bx, originY = box.yFromA ? ay : by;
+		WorldBox placed;
+		placed.x = mirror ? originX - (box.x + box.width) : originX + box.x;
+		placed.y = originY + box.y;
+		placed.width = box.width;
+		placed.height = box.height;
+		placed.z = az;
+		placed.attack = box.attack;
+		placed.kind = box.kind;
+		placed.side = side;
+		out.push_back(placed);
+	}
+}
+
 FighterFrames FighterReader::Read(void* system) {
 	FighterFrames frames;
 	const BattleSystem battle(system, *addresses_, image_);
 	battle.ForEachActor([&](void* actor) {
 		if (battle.Is(actor, addresses_->objects.projectileActor)) {
-			++frames.projectiles;
+			const ActionFrame projectile = MoveOf(actor);
+			if (projectile.valid && projectile.action >= 0) {
+				++frames.projectiles;
+				frames.projectileScripts.push_back(projectile.action);
+				// Whose it is is not read: the viewer draws a projectile's boxes as side 1's.
+				PlaceBoxes(actor, projectile, kProjectilePoint, kProjectilePoint, 0, frames.boxes);
+			}
 			return;
 		}
 		if (!battle.Is(actor, addresses_->objects.charaActor) || !At<std::uint32_t>(actor, kOnPoint)) return;
@@ -149,6 +192,13 @@ FighterFrames FighterReader::Read(void* system) {
 		frame.facingLeft = At<std::uint32_t>(actor, kFacing) == 1;
 		frame.actor = actor;
 		frame.move = MoveOf(actor);
+		PlaceBoxes(actor, frame.move, kPointA, kPointB, static_cast<std::uint8_t>(side), frames.boxes);
+	});
+	battle.ForEachDirector([&](void* director) {
+		if (!battle.Is(director, addresses_->objects.viewDirector)) return;
+		frames.camera.valid = true;
+		std::memcpy(frames.camera.view.data(), static_cast<const std::uint8_t*>(director) + kDirectorView, sizeof frames.camera.view);
+		std::memcpy(frames.camera.projection.data(), static_cast<const std::uint8_t*>(director) + kDirectorProjection, sizeof frames.camera.projection);
 	});
 	return frames;
 }
