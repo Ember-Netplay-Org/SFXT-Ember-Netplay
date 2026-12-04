@@ -223,6 +223,12 @@ void RefusesWhatTheGameDoesNotTake() {
 	launch = Launch();
 	launch.floors = Floors::Fixed(-1);
 	CHECK(CheckLaunch(launch) == LaunchRefusal::BadStage);
+	// The cast's check is the one Training's launch takes too (RequestFill's CheckCast).
+	CHECK(!CheckCast(Launch().teams, Launch().stage, Launch().floors));
+	CHECK(CheckCast(Launch().teams, {}, Launch().floors) == CastFault::BadStage);
+	BattleLaunch badFighter = Launch();
+	badFighter.teams[0].partner.costume = -1;
+	CHECK(CheckCast(badFighter.teams, badFighter.stage, badFighter.floors) == CastFault::BadFighter);
 	// No hooks in a test: nothing can be armed.
 	CHECK(ArmLaunch(Launch()) == LaunchRefusal::NotInstalled);
 	CHECK(!LaunchArmed());

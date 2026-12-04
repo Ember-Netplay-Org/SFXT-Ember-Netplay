@@ -41,9 +41,8 @@ std::optional<DummyAction> DummyActionNamed(std::string_view name) {
 }
 
 std::optional<TrainingRefusal> CheckTrainingLaunch(const TrainingLaunch& launch) {
-	for (const LaunchTeam& team : launch.teams)
-		if (!ValidFighter(team.point) || !ValidFighter(team.partner)) return TrainingRefusal::BadFighter;
-	if (!ThreeLetters(launch.stage) || launch.floors.StartingFloor() < 0) return TrainingRefusal::BadStage;
+	if (const std::optional<CastFault> fault = CheckCast(launch.teams, launch.stage, launch.floors))
+		return *fault == CastFault::BadFighter ? TrainingRefusal::BadFighter : TrainingRefusal::BadStage;
 	return std::nullopt;
 }
 
@@ -173,25 +172,20 @@ long FrameEnds() {
 	return Frames().frameEnds.load(std::memory_order_relaxed);
 }
 
-// What Training's select screens would have made: the Request from Training's create-request with this machine's device
-// list replaced (one human on side 1, the menu's device), then the four fighters, the stage and its BGM, and the VS
-// screen's list.
+// What Training's select screens would have made (fill::FillMode): Training's create-request with this machine's device
+// list replaced (one human on side 1, the menu's device), and the dummy's action.
 void Fill(const Training& t, std::uint8_t* mode, const TrainingLaunch& launch) {
-	{
+	const auto create = [&t, mode, &launch] {
 		const fill::ForcedDevices devices(TrainingDeviceSlots(launch.device));
 		reinterpret_cast<RequestCreateFn>(t.requestCreate)(mode);
-	}
-	void* request = fill::RequestOf(mode);
-	std::uint8_t* setting = fill::SettingOf(mode);
-	if (!request || !setting) {
+	};
+	const bool filled = fill::FillMode(mode, create, launch.teams, launch.stage, launch.floors, [&launch](void*, std::uint8_t* setting) {
+		if (launch.dummyAction) IntAt(setting, setting::kDummyAction) = static_cast<int>(*launch.dummyAction);
+	});
+	if (!filled) {
 		GameLog("training: Training's create-request made no Request: the game's own Training follows");
 		return;
 	}
-	if (launch.dummyAction) IntAt(setting, setting::kDummyAction) = static_cast<int>(*launch.dummyAction);
-	fill::CharaInfos info{};
-	fill::WriteFighters(request, launch.teams, info);
-	fill::WriteStage(request, setting, launch.stage, launch.floors);
-	fill::WriteVersusCharas(mode, info, launch.teams);
 	GameLog("training: request filled from the launch (%s/%s, dummy %s/%s %s, on %s floor %d%s, device %d)", launch.teams[0].point.code.data(),
 		launch.teams[0].partner.code.data(), launch.teams[1].point.code.data(), launch.teams[1].partner.code.data(),
 		launch.dummyAction ? Describe(*launch.dummyAction) : "as the game has it", launch.stage.data(), launch.floors.StartingFloor(),

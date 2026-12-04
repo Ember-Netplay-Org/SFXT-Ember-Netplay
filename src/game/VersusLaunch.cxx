@@ -84,9 +84,8 @@ void ClearEmptyName(std::uint8_t* record) {
 std::optional<LaunchRefusal> CheckLaunch(const BattleLaunch& launch) {
 	if (launch.rounds != 1 && launch.rounds != 3 && launch.rounds != 5 && launch.rounds != 7) return LaunchRefusal::BadRounds;
 	if (launch.roundSeconds != 30 && launch.roundSeconds != 60 && launch.roundSeconds != 99) return LaunchRefusal::BadRoundTime;
-	for (const LaunchTeam& team : launch.teams)
-		if (!ValidFighter(team.point) || !ValidFighter(team.partner)) return LaunchRefusal::BadFighter;
-	if (!ThreeLetters(launch.stage) || launch.floors.StartingFloor() < 0) return LaunchRefusal::BadStage;
+	if (const std::optional<CastFault> fault = CheckCast(launch.teams, launch.stage, launch.floors))
+		return *fault == CastFault::BadFighter ? LaunchRefusal::BadFighter : LaunchRefusal::BadStage;
 	return std::nullopt;
 }
 
@@ -202,24 +201,23 @@ std::span<const std::uint8_t, setting::kScreenDefaultsSize> Defaults() {
 
 namespace {
 
-// What the select screens' Finished handlers would have written: the Request from create-request, the four fighters,
-// the stage and its BGM, then every machine-local field forced.
+// What the select screens' Finished handlers would have written (fill::FillMode), every machine-local field forced.
 void Fill(std::uint8_t* mode, const BattleLaunch& launch) {
-	CreateRequest(mode);
-	void* request = fill::RequestOf(mode);
-	std::uint8_t* data = fill::SettingOf(mode);
-	fill::CharaInfos info{}; // the ctor leaves +0x5A.. and +0x68..: stack bytes differ per machine
-	fill::WriteFighters(request, launch.teams, info);
-	fill::WriteStage(request, data, launch.stage, launch.floors);
-	fill::Begin(fill::kRules, request);
-	ForceSetting(data, launch, Defaults());
-	fill::Commit(fill::kRules, request);
-	fill::Commit(fill::kScreen, request); // create-request leaves the screen group open
-	fill::WriteVersusCharas(mode, info, launch.teams);
+	const bool filled = fill::FillMode(mode, [mode] { CreateRequest(mode); }, launch.teams, launch.stage, launch.floors,
+		[&launch](void* request, std::uint8_t* data) {
+			fill::Begin(fill::kRules, request);
+			ForceSetting(data, launch, Defaults());
+			fill::Commit(fill::kRules, request);
+			fill::Commit(fill::kScreen, request); // create-request leaves the screen group open
+		});
+	if (!filled) {
+		GameLog("match: Versus's create-request made no Request: the game's own Versus follows");
+		return;
+	}
 	GameLog("match: request filled from the launch (%s/%s vs %s/%s on %s floor %d%s, %d round(s) of %d s, seed %08x, %d player records)",
 		launch.teams[0].point.code.data(), launch.teams[0].partner.code.data(), launch.teams[1].point.code.data(),
 		launch.teams[1].partner.code.data(), launch.stage.data(), launch.floors.StartingFloor(), launch.floors.Change() ? " (floors change)" : "",
-		launch.rounds, launch.roundSeconds, launch.seed, PlayerRecords(data));
+		launch.rounds, launch.roundSeconds, launch.seed, PlayerRecords(fill::SettingOf(mode)));
 }
 
 // ---- the detours ----

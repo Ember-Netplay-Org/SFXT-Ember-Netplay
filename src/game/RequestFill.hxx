@@ -3,8 +3,9 @@
 // The game's writers of a mode's Battle::Request, as its select screens call them, for the modes Ember enters with no
 // select screen: Versus (VersusLaunch) and Training (TrainingMode). Both modes keep their Request at ModeEvent +0xD0 and
 // the VS screen's character list at +0xD8 (EMBER_VERSUS_RE.md Q1; docs/design/EMBER_TRAINING.md). One owner of:
-//   - the typed fighters and teams a launch names (LaunchFighter, LaunchTeam);
-//   - the calls that write the four fighters, the stage and its floors, the stage's BGM and the VS screen's list;
+//   - the typed fighters and teams a launch names (LaunchFighter, LaunchTeam), and whether the game takes them (CheckCast);
+//   - the calls that write the four fighters, the stage and its floors, the stage's BGM and the VS screen's list, in the
+//     one order both launches fill a mode in (FillMode: each launch adds only its create-request and its own fields);
 //   - the device-per-slot getter's detour: while a create-request runs under ForcedDevices, it answers the given list
 //     instead of the player-entry screen's (which Ember never shows).
 // Game thread. Includes: the C++ library alone.
@@ -17,6 +18,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 namespace sfxt::game {
 
@@ -44,6 +46,14 @@ using LaunchTeams = std::array<LaunchTeam, 2>; // [0] side 1 (P1), [1] side 2 (P
 bool ValidFighter(const LaunchFighter& fighter);
 // A stage or fighter code: three letters and the end.
 bool ThreeLetters(const std::array<char, 4>& code);
+
+// What a launch puts in the battle, both launches' (Versus, Training): the two teams on the stage and its floors, and
+// whether the game takes them.
+enum class CastFault {
+	BadFighter, // a code that is not three letters, a costume or colour below 0, a palette id above kMaxPaletteId
+	BadStage,   // a stage code that is not three letters, a floor below 0
+};
+std::optional<CastFault> CheckCast(const LaunchTeams& teams, const std::array<char, 4>& stage, const Floors& floors);
 
 namespace fill {
 
@@ -91,6 +101,25 @@ std::array<std::uint32_t, 4> StageGroup(std::uint32_t descriptor, const Floors& 
 void WriteStage(void* request, std::uint8_t* setting, const std::array<char, 4>& stage, const Floors& floors);
 // The VS screen's character list (ModeEvent +0xD8), as a select screen would have preloaded it.
 void WriteVersusCharas(std::uint8_t* mode, const CharaInfos& info, const LaunchTeams& teams);
+
+// The one fill both launches take, what a mode's select screens would have written: `create` runs the mode's own
+// create-request (with this machine's inputs replaced: ForcedDevices), then the four fighters, the stage group and its
+// BGM, `settle(request, setting)` the mode's own fields, and the VS screen's list. False when create-request made no
+// Request (nothing else is written: the game's own mode follows).
+template <class Create, class Settle>
+bool FillMode(std::uint8_t* mode, Create&& create, const LaunchTeams& teams, const std::array<char, 4>& stage, const Floors& floors,
+	Settle&& settle) {
+	create();
+	void* request = RequestOf(mode);
+	std::uint8_t* setting = SettingOf(mode);
+	if (!request || !setting) return false;
+	CharaInfos info{}; // the ctor leaves +0x5A.. and +0x68..: stack bytes differ per machine
+	WriteFighters(request, teams, info);
+	WriteStage(request, setting, stage, floors);
+	settle(request, setting);
+	WriteVersusCharas(mode, info, teams);
+	return true;
+}
 
 } // namespace fill
 

@@ -22,6 +22,13 @@ bool ValidFighter(const LaunchFighter& f) {
 	return ThreeLetters(f.code) && f.costume >= 0 && f.colour >= 0 && ValidPalette(f.palette);
 }
 
+std::optional<CastFault> CheckCast(const LaunchTeams& teams, const std::array<char, 4>& stage, const Floors& floors) {
+	for (const LaunchTeam& team : teams)
+		if (!ValidFighter(team.point) || !ValidFighter(team.partner)) return CastFault::BadFighter;
+	if (!ThreeLetters(stage) || floors.StartingFloor() < 0) return CastFault::BadStage;
+	return std::nullopt;
+}
+
 namespace fill {
 
 namespace {
