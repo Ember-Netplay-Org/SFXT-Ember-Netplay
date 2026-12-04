@@ -170,8 +170,6 @@ std::vector<std::pair<std::wstring, std::wstring>> PlanEnvironment(const Config&
 	if (config.portable) byDefault(L"SFXT_DATA_DIR", emberDir + L"\\" + kDataFolder);
 	byDefault(L"SFXT_FAST_BOOT", L"1");
 	byDefault(L"SFXT_DLC_DIR", emberDir + L"\\dlc"); // the DLC packs moved out of XLiveLessNess\dlc (Content.cxx)
-	byDefault(L"SteamAppId", kSteamAppId);
-	byDefault(L"SteamGameId", kSteamAppId);
 	// The sidecar's imports come from its own folder (LoadLibraryEx with the altered search path); the DLLs it and its
 	// dependencies load later by name (crashpad's, sentry's) find them on PATH, as under the launcher.
 	std::wstring path;

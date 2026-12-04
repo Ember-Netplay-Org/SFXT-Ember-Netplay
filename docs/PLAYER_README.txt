@@ -8,8 +8,8 @@ anywhere by itself (see "Reports" below).
 
 INSTALL
 -------
-The game: the Community "Complete PC Fix" v1.2 (Community Fix v1.2 / PC Complete Edition v1.2), the only copy this
-Ember supports. Only v1.2 plays online; v1.1 still starts for offline play. The 16 extra console colours under
+The game: SFxT Ember plays the Community "Complete PC Fix" copy (Community Fix / PC Complete Edition), not the Steam
+copy. v1.2 plays online; v1.1 plays offline, and the launcher says so once. The 16 extra console colours under
 Customize -> Color are added by Ember itself.
 
 Zip: extract every file into a folder of its own and start sfxt-ember-launcher.exe. Nothing is put in the game's
@@ -24,10 +24,17 @@ Two mistakes to avoid:
 
 Updating: extract the new zip over your Ember folder. Never copy a new version into the game folder.
 
-The first start asks for the game's folder (the one with SFTK.exe: your Complete PC Fix v1.2 copy) and remembers it;
-Ember never picks a copy by itself, so with both a Steam install and the Community copy you always play the one you
-chose. To play another copy, start it with that folder:
-    sfxt-ember-launcher.exe --game "D:\Games\Street Fighter X Tekken"
+The first start asks "Where is Street Fighter X Tekken?": choose the folder that holds SFTK.exe (your Complete PC Fix
+copy). The launcher checks it at once, remembers it and starts the game; Ember never picks a copy by itself. When the
+game cannot start from it (the folder moved, a drive not connected, the game closed at once), the launcher says what
+went wrong and offers Try again and Choose another folder. To change the folder yourself, start
+    sfxt-ember-launcher.exe --choose-game
+(--game "<folder>" plays another copy for one start; add --remember-game to keep it.)
+
+Your save: SFxT Ember keeps its own save and game settings, apart from the game played without Ember. The first start
+asks once whether to copy the save you have into it; your original always stays where it is. A new save is made by the
+game itself at the first start: fast boot answers the game's own questions on the way (Yes to "create new save
+data?", No to the tutorial, OK to the unlock notices), so the game's menus never wait for you.
 
 Every player needs the same game files (the Complete PC Fix v1.2); the room tells you when another player's differ.
 
@@ -74,7 +81,9 @@ YOUR FILES
 Your logs are in %APPDATA%\sfxt (type that in Explorer's address bar):
     sfxt.log           the game's log: include it when you report a problem (sfxt.prev.log is the run before)
     sfxt-launcher.log  the launcher's
-Ember's settings, your picks and your costume pictures are in the SFxTEmber folder beside the launcher.
+    documents\CAPCOM\SFTK  Ember's own save, config.ini and input.ini
+Ember's settings (with the game folder you chose), your picks and your costume pictures are in the SFxTEmber folder
+beside the launcher.
 
 
 REPORTS

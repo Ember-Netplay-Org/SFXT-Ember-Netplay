@@ -13,7 +13,7 @@ build reads it too (the port base's own: data folder, instances, saves, fast boo
 |---|---|---|
 | `SFXT_DATA_DIR` | both | The data folder: `sfxt.log`, `sfxt-launcher.log`, `xlive.log`, `press.txt`, state dumps (default `%APPDATA%\sfxt`). |
 | `SFXT_INSTANCE` | both | Any value: several copies may run on one PC (the launcher's and the sidecar's one-game check let them). |
-| `SFXT_DOCUMENTS=instance` | both | The game's Documents (save, `config.ini`) are `<data dir>\documents`. |
+| (none) | sidecar | The game's Documents (save, `config.ini`, `input.ini`) are always `<data dir>\documents`: Ember's own save (docs/design/EMBER_LAUNCHER.md). `SFXT_DOCUMENTS` is no longer read. |
 | `SFXT_SAVE_XUID=online` | both | A save per signed-in XUID instead of the one offline save. |
 | `SFXT_FAST_BOOT` | both | `1` (default) goes straight to the main menu, `0` runs the game's own boot; the launcher's `--fast-boot on/off` saves it. |
 | `SFXT_RENDER_THREAD=1` | both | Keeps `config.ini`'s render thread setting (default: forced off). |
@@ -64,3 +64,12 @@ build reads it too (the port base's own: data folder, instances, saves, fast boo
 | `SFXT_PRESENT_PROBE=1\|2` | lab | Lab builds: what each presented frame of a room's match shows across a rollback (`src/lab/PresentProbe.hxx`): the shown frame never goes back, no frame is shown mid-replay, one `rollback:` line per rollback (shown before, loaded, replayed, shown after, the correction of the frame the player saw: fighters, poses, camera, timer, live effects, orphans), a `present: battle:` line per battle. |
 | `SFXT_PAD_LOG=1` | both | Logs every change of the menu pads. |
 | `SFXT_SYNCTEST=<N>[,seed][,mispredict]` | lab | Lab builds (`SFXT_LAB=ON`): the rollback core owns the forced Versus (none of the sidecar's netcode is hooked) and runs its synctest at depth N (0: the reference run, no rollback). `src/lab/LabOptions.hxx` lists the lab's own switches: `SFXT_LAB_BOT`, `SFXT_LAB_SEED`, `SFXT_LAB_X1`, `SFXT_LAB_DISCOVER`, `SFXT_LAB_BYTES`, `SFXT_LAB_SHOTS`, `SFXT_LAB_HITCH_MS`, `SFXT_LAB_SOUND`. |
+
+## The launcher's own switches
+
+| Switch | What it does |
+|---|---|
+| `--game <folder>` | Plays that copy for this start; the remembered folder stays as it is. |
+| `--remember-game` | With `--game`: keeps that folder as the player's choice. |
+| `--choose-game` | Opens the folder page first. |
+| `--render-page <page> <png>` | Draws one launcher page into a 940 x 720 PNG and ends; nothing starts and nothing is read from input. `<page>`: `folder` (on the `--game` folder, or none), `save`, or a result's name from `src/sfxt/GameCheck.hxx` (`Name`: `offline`, `folder-gone`, `no-game`, `not-the-game`, `retail-2012`, `steam-copy`, `cannot-write`, `wont-start`, `exited-early`, `exe-changed`) for its problem page about the `--game` folder. |

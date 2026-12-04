@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "Patch.hxx"
+#include "../net/VoiceLanguage.hxx"
 #include "../../game/HookSet.hxx"
 
 namespace sfxt::patch {
@@ -177,6 +178,8 @@ void ClearRedirect() { g_served.clear(); }
 size_t AttachRedirect(game::HookSet& hooks, const std::wstring& game, const std::wstring& overlay) {
 	std::vector<std::wstring> paths;
 	for (const std::string& p : ReadOverlayIndex(overlay)) paths.push_back(Widen(p));
+	// Ember's own language setting (net/VoiceLanguage.hxx kLanguageFile), which the launcher writes beside the overlay's files.
+	if (FileSize(overlay + L"\\" + net::kLanguageFile) >= 0) paths.push_back(net::kLanguageFile);
 	Index(game, overlay, paths);
 	if (g_served.empty() || Inside(game, g_overlay)) {
 		g_served.clear();

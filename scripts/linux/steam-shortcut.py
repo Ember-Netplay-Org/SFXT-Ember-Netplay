@@ -3,33 +3,28 @@
 SteamOS as shipped. Ported from SF4 Ember's scripts/steam-shortcut.py (which follows steamtinkerlaunch's
 addnonsteamgame), with the Steam files parsed into typed models instead of edited by regex.
 
-  steam-shortcut.py locate   --steam ROOT [--appid 209120]
-      prints LIBRARY=, INSTALLDIR=, COMPAT= for the library holding the game (exit 3 when it is not installed)
   steam-shortcut.py shortcut --steam ROOT --exe .../sfxt-ember-launcher.exe [--name N] [--launch-options O]
       [--compat proton_experimental] [--icon/--wide/--portrait/--hero/--logo PNG] [--tag T] [--dry-run]
       adds or updates a non-Steam shortcut with its pictures and Proton mapping (Steam must be closed); prints
       SHORTCUT <appid> and RUNGAMEID <id> (steam steam://rungameid/<id> starts it)
-  steam-shortcut.py game-entry --steam ROOT --exe .../sfxt-ember-launcher.exe [--appid 209120] [--args A] [--dry-run]
-      makes the game's own Steam entry start the launcher instead of SFTK.exe (no shortcut)
+
   steam-shortcut.py list     --steam ROOT
       prints every user's non-Steam shortcuts; reads only (the check run on the Deck)
 
-Every write keeps a .bak of the file it replaces. --dry-run prints the writes and changes nothing.
+Every write keeps a .bak of the file it replaces. --dry-run prints the writes and changes nothing. The Steam game itself is
+never used (SFxT Ember plays the Community Complete PC Fix copy), so nothing here reads its library or entry.
 """
 import argparse
 import dataclasses
 import glob
 import json
 import os
-import posixpath
 import shutil
 import struct
 import subprocess
 import sys
 import zlib
 
-SFXT_APPID = 209120          # Street Fighter X Tekken on Steam
-GAME_EXE = "SFTK.exe"        # the exe Steam starts for SFXT_APPID; game-entry swaps it for the launcher
 DEFAULT_NAME = "SFxT Ember Netplay"
 DEFAULT_COMPAT = "proton_experimental"
 # Steam marks a non-Steam shortcut's id with the top bit; the rest is the CRC of its quoted exe and name.
@@ -280,40 +275,6 @@ def steam_running():
         return False
 
 
-@dataclasses.dataclass
-class GameInstall:
-    library: str
-    installdir: str
-    compat: str
-
-    @property
-    def game_dir(self):
-        return os.path.join(self.library, "steamapps", "common", self.installdir)
-
-
-def locate_game(steam, appid):
-    """The library whose steamapps has the game's manifest: Steam's own folder first, then libraryfolders.vdf."""
-    libraries = [steam]
-    folders_file = os.path.join(steam, "steamapps", "libraryfolders.vdf")
-    if os.path.exists(folders_file):
-        folders = parse_text_vdf(read_text(folders_file)).get("libraryfolders") or TextVdf()
-        for _, entry in folders.pairs:
-            # Current Steam: numbered sections with a "path"; old Steam: "1" "path" directly.
-            path = entry.get("path") if isinstance(entry, TextVdf) else entry
-            if path and os.path.isdir(path):
-                libraries.append(path)
-    for library in libraries:
-        manifest = os.path.join(library, "steamapps", "appmanifest_%d.acf" % appid)
-        if os.path.exists(manifest):
-            state = parse_text_vdf(read_text(manifest)).get("AppState")
-            installdir = state.get("installdir") if isinstance(state, TextVdf) else None
-            if not installdir:
-                raise SteamError("%s has no installdir" % manifest)
-            return GameInstall(os.path.realpath(library), installdir,
-                               os.path.join(os.path.realpath(library), "steamapps", "compatdata", str(appid)))
-    return None
-
-
 def shortcut_appid(exe_field, name):
     """Steam's id for a non-Steam shortcut, from its Exe field exactly as stored (quotes included) and its name."""
     return (zlib.crc32((exe_field + name).encode("utf-8")) | SHORTCUT_APPID_FLAG) & 0xFFFFFFFF
@@ -423,50 +384,7 @@ def cmd_shortcut(a):
         print("RUNGAMEID %d" % shortcut_gameid(appid))
 
 
-# ---- game entry ----
-
-def game_entry_option(launcher, extra_args):
-    """A launch line for the game's own entry. Steam expands %command% to Proton's command ending in SFTK.exe; bash
-    swaps that one word for the launcher, so Proton, the prefix, playtime and the overlay stay the game's."""
-    pattern = "*" + "".join("[%s%s]" % (c.upper(), c.lower()) if c.isalpha() else c for c in GAME_EXE)
-    script = 'exec "${@/%s/%s}"%s' % (pattern, check_path(launcher), " " + extra_args if extra_args else "")
-    return "bash -c '%s' -- %%command%%" % script
-
-
-def set_launch_options(localconfig, appid, option):
-    apps = localconfig.child("UserLocalConfigStore").child("Software").child("Valve").child("Steam").child("apps")
-    apps.child(str(appid)).set("LaunchOptions", option)
-
-
-def cmd_game_entry(a):
-    # A Linux path, as Proton takes the exe in its command line; checked as text so the tests run on Windows too.
-    if not posixpath.isabs(a.exe):
-        raise SteamError("--exe must be an absolute Linux path, not %s" % a.exe)
-    option = game_entry_option(posixpath.normpath(a.exe), a.args)
-    changes = Changes()
-    for user in steam_users(a.steam):
-        path = os.path.join(user, "config", "localconfig.vdf")
-        if not os.path.exists(path):
-            continue  # This account never started a game here; Steam makes the file on its first start.
-        localconfig = parse_text_vdf(read_text(path))
-        set_launch_options(localconfig, a.appid, option)
-        changes.write(path, format_text_vdf(localconfig), "launch options of %d" % a.appid)
-    if not changes.writes:
-        raise SteamError("no localconfig.vdf under %s/userdata; start the game from Steam once" % a.steam)
-    changes.apply(a.dry_run)
-    print("LAUNCH-OPTIONS %s" % option)
-
-
 # ---- read-only ----
-
-def cmd_locate(a):
-    game = locate_game(a.steam, a.appid)
-    if not game:
-        print("app %d is not installed in any Steam library under %s" % (a.appid, a.steam), file=sys.stderr)
-        return 3
-    print("LIBRARY=%s\nINSTALLDIR=%s\nGAMEDIR=%s\nCOMPAT=%s" % (game.library, game.installdir, game.game_dir, game.compat))
-    return 0
-
 
 def cmd_list(a):
     for user in steam_users(a.steam):
@@ -492,45 +410,36 @@ def parse_args(argv):
         c.add_argument("--steam", required=True, help="Steam root (the folder with steamapps and userdata)")
         return c
 
-    c = command("locate", "print the library and prefix of the game")
-    c.add_argument("--appid", type=int, default=SFXT_APPID)
     command("list", "print the non-Steam shortcuts (read only)")
-    for name, help in (("shortcut", "add or update a non-Steam shortcut"), ("game-entry", "make the game's entry start the launcher")):
-        c = command(name, help)
-        c.add_argument("--exe", required=True, help="sfxt-ember-launcher.exe")
-        c.add_argument("--dry-run", action="store_true", help="print the writes, change nothing")
-        c.add_argument("--force", action="store_true", help="write even while Steam runs (tests only)")
-        if name == "game-entry":
-            c.add_argument("--appid", type=int, default=SFXT_APPID)
-            c.add_argument("--args", default="", help="appended after the launcher, e.g. --game \"Z:/...\"")
-            continue
-        c.add_argument("--name", default=DEFAULT_NAME)
-        c.add_argument("--launch-options", default="")
-        c.add_argument("--compat", default=DEFAULT_COMPAT, help="Proton tool id; empty leaves Steam's default")
-        c.add_argument("--wide", help="920x430 capsule")
-        c.add_argument("--portrait", help="600x900 library tile")
-        c.add_argument("--hero", help="1920x620 banner")
-        c.add_argument("--logo", help="transparent PNG over the hero")
-        c.add_argument("--logo-position", default="BottomLeft", choices=["BottomLeft", "CenterCenter", "UpperCenter"])
-        c.add_argument("--logo-size", default="40,50", help="logo width,height in percent of the hero")
-        c.add_argument("--icon", help="square PNG: list view, taskbar and the Deck's left bar")
-        c.add_argument("--tag", action="append", default=[], help="collection; repeatable")
-        c.add_argument("--hidden", action="store_true")
-        c.add_argument("--no-overlay", action="store_true")
+    c = command("shortcut", "add or update a non-Steam shortcut")
+    c.add_argument("--exe", required=True, help="sfxt-ember-launcher.exe")
+    c.add_argument("--dry-run", action="store_true", help="print the writes, change nothing")
+    c.add_argument("--force", action="store_true", help="write even while Steam runs (tests only)")
+    c.add_argument("--name", default=DEFAULT_NAME)
+    c.add_argument("--launch-options", default="")
+    c.add_argument("--compat", default=DEFAULT_COMPAT, help="Proton tool id; empty leaves Steam's default")
+    c.add_argument("--wide", help="920x430 capsule")
+    c.add_argument("--portrait", help="600x900 library tile")
+    c.add_argument("--hero", help="1920x620 banner")
+    c.add_argument("--logo", help="transparent PNG over the hero")
+    c.add_argument("--logo-position", default="BottomLeft", choices=["BottomLeft", "CenterCenter", "UpperCenter"])
+    c.add_argument("--logo-size", default="40,50", help="logo width,height in percent of the hero")
+    c.add_argument("--icon", help="square PNG: list view, taskbar and the Deck's left bar")
+    c.add_argument("--tag", action="append", default=[], help="collection; repeatable")
+    c.add_argument("--hidden", action="store_true")
+    c.add_argument("--no-overlay", action="store_true")
     return p.parse_args(argv)
 
 
 def main(argv=None):
     a = parse_args(argv)
     try:
-        if a.command == "locate":
-            return cmd_locate(a)
         if a.command == "list":
             return cmd_list(a)
         if not a.dry_run and not a.force and steam_running():
             print("Steam is running; close it first, it rewrites its files on exit", file=sys.stderr)
             return 4
-        (cmd_shortcut if a.command == "shortcut" else cmd_game_entry)(a)
+        cmd_shortcut(a)
         return 0
     except (SteamError, OSError) as e:
         print("steam-shortcut: %s" % e, file=sys.stderr)

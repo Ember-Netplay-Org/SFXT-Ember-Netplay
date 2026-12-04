@@ -7,18 +7,19 @@
 #                                            installs that package unless a version or --zip is given.
 #
 #   --zip FILE        install this package instead of downloading one (its SHA256SUMS beside it is checked if present)
-#   --game-dir DIR    the game folder with SFTK.exe to play (the Complete PC Fix v1.2 copy). Without it: the one copy
-#                     found (the Steam game 209120, or one Community copy under ~/Games, ~ or a memory card); with more
-#                     than one, nothing is chosen for the player: they name one with --game-dir
+#   --game-dir DIR    the folder of the Community Complete PC Fix copy to play (the one with SFTK.exe). Without it: the
+#                     one copy found under ~/Games, ~ or a memory card; with more than one, nothing is chosen for the
+#                     player: they name one with --game-dir. The Steam game is never used: SFxT Ember plays the
+#                     Community Complete PC Fix copy, not the Steam copy
 #   --patch-reference DIR
-#                     a Complete PC Fix v1.2 folder the launcher takes the data a Steam copy lacks
-#                     from (the Ember SFxT Patch); read only, never written
+#                     a Complete PC Fix v1.2 folder the launcher takes missing game data from (the Ember SFxT
+#                     Patch); read only, never written
 #   --entry KIND      shortcut (default): a non-Steam entry "SFxT Ember Netplay" with Proton and the pictures
-#                     game: the game's own Steam entry starts Ember (Steam game only) · none: no Steam entry
+#                     · none: no Steam entry
 #   --name NAME       the shortcut's name
 #   --proton TOOL     compatibility tool for the shortcut (default proton_experimental; e.g. proton_9)
-#   --dest DIR        where Ember goes (default: drive_c/SFxT-Ember in the game's prefix; for a Community copy, the
-#                     folder SFxT-Ember beside the game's folder, and the shortcut gets its own prefix)
+#   --dest DIR        where Ember goes (default: the folder SFxT-Ember beside the game's folder; the shortcut gets its
+#                     own Proton prefix)
 #   --keep-steam      never close Steam: while it runs, print the manual steps instead of writing the entry
 #   --dry-run         find everything and print what would be written; downloads and writes nothing
 #
@@ -28,13 +29,14 @@
 set -euo pipefail
 
 REPO=FRaccie/SFXT-Ember          # the public downloads repository (CI publishes every build there)
-APPID=209120                     # Street Fighter X Tekken on Steam
 LAUNCHER=sfxt-ember-launcher.exe # the package's entry point (scripts/package.ps1)
 HERE=$(dirname "$(realpath "$0")")
-# SFTK.exe builds by the first 8 hex digits of their SHA-256 (docs/design/patch/VERSIONS.md).
-declare -A BUILDS=([fc1d9604]="Complete PC Fix with the XLLN quick patch" [13d70093]="Complete PC Fix v1.2 / v1.1 (retail 1.4)"
-	[e1b987b6]="Steam" [cfd1fe88]="retail 1.0")
-UNSUPPORTED_BUILD=cfd1fe88      # pre-v2013; the sidecar has no addresses for it
+# SFTK.exe builds by the first 8 hex digits of their SHA-256 (docs/design/patch/VERSIONS.md, patch/manifest.json).
+declare -A BUILDS=([fc1d9604]="Complete PC Fix with the XLLN quick patch" [13d70093]="Complete PC Fix v1.2 / v1.1 (retail 1.4)")
+# Not played (the launcher's folder check says the same, src/sfxt/GameCheck.hxx): the Steam game's builds (Kate,
+# 2026-12-04: only the Community Complete PC Fix copy is supported) and the 2012 release, which has no addresses.
+declare -A STEAM_BUILDS=([e1b987b6]=1 [a192450d]=1 [662b50cd]=1 [a0e38988]=1)
+RETAIL_2012=cfd1fe88
 STEAM_CLOSE_WAIT=${STEAM_CLOSE_WAIT:-60} # seconds to wait for Steam to exit
 
 die() { echo "install-linux: $*" >&2; exit 1; }
@@ -59,7 +61,7 @@ while [ $# -gt 0 ]; do
 	esac
 	shift
 done
-case $ENTRY in shortcut|game|none) ;; *) die "--entry is shortcut, game or none" ;; esac
+case $ENTRY in shortcut|none) ;; *) die "--entry is shortcut or none" ;; esac
 [ -z "$REFERENCE" ] || [ -d "$REFERENCE" ] || die "--patch-reference: no folder $REFERENCE"
 # This script inside an extracted package (its linux folder, scripts/package.ps1): that package is the one to install.
 PACKAGE_DIR=
@@ -117,8 +119,8 @@ start_steam() {
 	say "Steam started again."
 }
 
-# 2. The game: a folder given, else the one copy found (the Steam library that has app 209120 and its Proton prefix, or one Community
-# copy in the usual places); more than one, the player names it.
+# 2. The game: a folder given, else the one Community copy found in the usual places; more than one, the player names it.
+# Steam's libraries are never searched: the Steam copy is not played.
 community_copies() { # SFTK.exe folders under ~/Games, ~ and memory cards, Steam libraries and hidden folders left out
 	local d
 	for d in ~/Games ~ /run/media; do
@@ -127,48 +129,28 @@ community_copies() { # SFTK.exe folders under ~/Games, ~ and memory cards, Steam
 			-type f -iname SFTK.exe -printf '%h\n' 2>/dev/null || true
 	done | awk '!seen[$0]++'
 }
-COMPAT='' LIBRARY='' LOCATED=3
+COMPAT=''
 if [ -z "$GAME_DIR" ]; then
-	LOCATE_ERR=$(mktemp)
-	LOCATED=0
-	LOCATE=$(steam_py locate --steam "$STEAM_ROOT" --appid "$APPID" 2>"$LOCATE_ERR") || LOCATED=$?
-	[ "$LOCATED" = 0 ] || [ "$LOCATED" = 3 ] || { cat "$LOCATE_ERR" >&2; rm -f "$LOCATE_ERR"; die "could not read Steam's libraries"; }
-	rm -f "$LOCATE_ERR"
+	mapfile -t FOUND < <(community_copies)
+	case ${#FOUND[@]} in
+		0) die "no Street Fighter X Tekken folder (SFTK.exe) was found under ~/Games, ~ or a memory card. Pass --game-dir" \
+			"with the folder of your Complete PC Fix copy." ;;
+		1) GAME_DIR=$(realpath "${FOUND[0]}") ;;
+		*) die "several game folders found; pass --game-dir with the one to play: ${FOUND[*]}" ;;
+	esac
 fi
-if [ "$LOCATED" = 0 ]; then
-	GAME_DIR=$(sed -n 's/^GAMEDIR=//p' <<<"$LOCATE")
-	COMPAT=$(sed -n 's/^COMPAT=//p' <<<"$LOCATE")
-	LIBRARY=$(sed -n 's/^LIBRARY=//p' <<<"$LOCATE")
-	say "Game: $GAME_DIR (Steam)"
-	[ -f "$GAME_DIR/SFTK.exe" ] || die "no SFTK.exe in $GAME_DIR; let Steam finish installing the game"
-	[ -d "$COMPAT/pfx/drive_c" ] ||
-		die "no Proton prefix at $COMPAT. Start the game once from Steam with Proton, then run this again."
-	DEST=${DEST:-$COMPAT/pfx/drive_c/SFxT-Ember}
-	OTHERS=$(community_copies | grep -vxF "$GAME_DIR" || true)
-	# A Steam install and another copy: the player chooses (the game data is read from the copy they chose).
-	[ -z "$OTHERS" ] || die "several game folders found; pass --game-dir with the one to play: $GAME_DIR (Steam)" \
-		"$(tr '\n' ' ' <<<"$OTHERS")"
-else
-	if [ -z "$GAME_DIR" ]; then
-		mapfile -t FOUND < <(community_copies)
-		case ${#FOUND[@]} in
-			0) die "Street Fighter X Tekken ($APPID) is not in any Steam library and no SFTK.exe was found under ~/Games," \
-				"~ or a memory card. Pass --game-dir with the game's folder." ;;
-			1) GAME_DIR=$(realpath "${FOUND[0]}") ;;
-			*) die "several game folders found; pass --game-dir with one of: ${FOUND[*]}" ;;
-		esac
-	fi
-	[ -f "$GAME_DIR/SFTK.exe" ] || die "no SFTK.exe in $GAME_DIR"
-	[ "$ENTRY" != game ] || die "--entry game needs the Steam game; a Community copy uses a shortcut"
-	# Beside the game, never in it: the package's xlive.dll would replace the game's own (XLLN on a Community copy).
-	DEST=${DEST:-$(dirname "$GAME_DIR")/SFxT-Ember}
-	say "Game: $GAME_DIR (not Steam's)"
-fi
+[ -f "$GAME_DIR/SFTK.exe" ] || die "there is no SFTK.exe in $GAME_DIR. Pass --game-dir with the folder that holds SFTK.exe."
 GAME_SHA=$(sha256sum "$GAME_DIR/SFTK.exe" | cut -c1-8)
-[ "$GAME_SHA" != "$UNSUPPORTED_BUILD" ] ||
-	die "SFTK.exe is ${BUILDS[$GAME_SHA]} ($GAME_SHA), which SFxT Ember does not support; use the Complete PC Fix v1.2"
+case $GAME_DIR/ in */steamapps/common/*) STEAM_COPY=1 ;; *) STEAM_COPY=${STEAM_BUILDS[$GAME_SHA]:-} ;; esac
+[ -z "$STEAM_COPY" ] || die "$GAME_DIR is the Steam copy. SFxT Ember plays the Community Complete PC Fix copy, not the" \
+	"Steam copy: pass --game-dir with that copy's folder."
+[ "$GAME_SHA" != "$RETAIL_2012" ] ||
+	die "$GAME_DIR is the 2012 release of Street Fighter X Tekken, which SFxT Ember cannot run. Choose a newer copy."
+# Beside the game, never in it: the package's xlive.dll would replace the game's own (XLLN on a Community copy).
+DEST=${DEST:-$(dirname "$GAME_DIR")/SFxT-Ember}
+say "Game: $GAME_DIR"
 say "SFTK.exe: ${BUILDS[$GAME_SHA]:-a build SFxT Ember does not know} ($GAME_SHA)"
-[ -n "${BUILDS[$GAME_SHA]:-}" ] || say "  SFxT Ember is made for the Complete PC Fix v1.2; the launcher's log says what it found."
+[ -n "${BUILDS[$GAME_SHA]:-}" ] || say "  SFxT Ember is made for the Community Complete PC Fix; the launcher says what it found when it starts."
 DEST=$(realpath -m "$DEST")
 # Every path ends up in a Steam launch line; characters that would need shell quoting there are refused.
 case $GAME_DIR$DEST$REFERENCE in *[\"\'\`\$\\\&!]*) die "move the game, --dest and --patch-reference to paths without quotes, \$, \\, & or !" ;; esac
@@ -282,13 +264,13 @@ manual_steps() {
 	say "Add it to Steam by hand:"
 	say "  1. Steam > Add a Non-Steam Game > Browse > $EXE"
 	say "  2. Properties > Launch options:"
-	if [ -n "$COMPAT" ]; then say "       STEAM_COMPAT_DATA_PATH=\"$COMPAT\" %command% $GAME_ARG"; else say "       SFXT_EMBER=1 %command% $GAME_ARG"; fi
+	say "       SFXT_EMBER=1 %command% $GAME_ARG"
 	say "  3. Properties > Compatibility > force $PROTON (or your usual Proton)."
 }
 # A Flatpak Steam reaches only its own folder, its libraries and what it was given (flatpak override).
 if [ "$STEAM_KIND" = flatpak ]; then
 	for d in "$GAME_DIR" "$DEST" ${REFERENCE:+"$REFERENCE"}; do
-		case $d/ in "$(realpath -m "$FLATPAK_HOME")"/*|"${LIBRARY:-/nonexistent}"/*) continue ;; esac
+		case $d/ in "$(realpath -m "$FLATPAK_HOME")"/*) continue ;; esac
 		say "Flatpak Steam cannot see $d until you allow it once:"
 		say "  flatpak override --user --filesystem=\"$d\" com.valvesoftware.Steam"
 	done
@@ -317,15 +299,10 @@ STATUS=0
 if [ "$ENTRY" = none ]; then
 	say "No Steam entry (--entry none)."
 	manual_steps
-elif [ "$ENTRY" = game ]; then
-	steam_py game-entry --steam "$STEAM_ROOT" --exe "$EXE" --appid "$APPID" --args "$GAME_ARG" "${DRY_ARG[@]}" || STATUS=$?
-	[ "$STATUS" != 0 ] || say "Play Street Fighter X Tekken from Steam (steam://rungameid/$APPID); it starts SFxT Ember now. Clear its launch options to undo."
 else
 	# Something must come before %command%: with it first, Steam runs the arguments as the command (Deck, 2026-11-10).
-	OPTIONS="%command% $GAME_ARG"
-	# In the game's prefix the shortcut uses the game's Proton prefix (one save, one Wine setup); a Community copy
-	# gets the shortcut's own prefix, made by Steam on its first start.
-	if [ -n "$COMPAT" ]; then OPTIONS="STEAM_COMPAT_DATA_PATH=\"$COMPAT\" $OPTIONS"; else OPTIONS="SFXT_EMBER=1 $OPTIONS"; fi
+	# The shortcut gets its own Proton prefix, made by Steam on its first start.
+	OPTIONS="SFXT_EMBER=1 %command% $GAME_ARG"
 	PICTURES=()
 	if [ -n "$BRAND" ]; then
 		PICTURES=(--icon "$BRAND/sfxt-ember-icon.png" --wide "$BRAND/sfxt-ember-wide.png" --portrait "$BRAND/sfxt-ember-portrait.png"
@@ -338,7 +315,7 @@ else
 	say "$OUT"
 	SHORTCUT=$(sed -n 's/^SHORTCUT //p' <<<"$OUT" | head -n1)
 	RUNGAMEID=$(sed -n 's/^RUNGAMEID //p' <<<"$OUT" | head -n1)
-	[ -n "$COMPAT" ] || [ -z "$SHORTCUT" ] || COMPAT=$STEAM_ROOT/steamapps/compatdata/$SHORTCUT
+	[ -z "$SHORTCUT" ] || COMPAT=$STEAM_ROOT/steamapps/compatdata/$SHORTCUT
 	[ "$STATUS" != 0 ] || say "Play \"$NAME\" from your Steam library${RUNGAMEID:+ (steam://rungameid/$RUNGAMEID)}; it starts the game with SFxT Ember."
 fi
 [ "$STATUS" = 0 ] || die "the Steam entry was not written (see above)"

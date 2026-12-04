@@ -1,19 +1,29 @@
 #pragma once
 
 #include <filesystem>
+#include <utility>
+#include <vector>
 #include <system_error>
 
-// The game's first start (BUILD_PLAN FIRST-START, docs/guides/FIRST_START.md): until the game has made its save, every
-// mode ends in "Failed to load game", online included. The launcher carries a save made before Ember's xlive over.
-// The save is <Documents>\CAPCOM\SFTK\savedata\<xuid %016I64x>\save.dat (SAVES.md §1), Documents being the game's
-// SHGetFolderPath(CSIDL_PERSONAL) (the instance's own with SFXT_DOCUMENTS=instance, Documents.hxx). The rules are inline
-// (the unit test includes this header alone).
+// Ember's own save (Kate, 2026-12-04; notes/sfxt/SAVES_AND_VERSIONS.md part B): the game's Documents folder is Ember's
+// (Documents.hxx: <data dir>\documents), so its save, config.ini and input.ini are apart from every other install of the
+// game, Steam's included. A save the player made before is carried over only when they say so: while the question was
+// never answered and the player has a save in their Documents, the launcher asks, once (its answer is kept in Ember's
+// settings, LauncherSettings.hxx), even when Ember made a save of its own meanwhile (a drop-in start, a start whose window
+// could not open). Copy takes the save folder and the two settings files; the player's files are only read.
+// The save is <Documents>\CAPCOM\SFTK\savedata\<xuid %016I64x>\save.dat (SAVES.md section 1). The rules are inline (the unit
+// test includes this header alone).
 namespace sfxt::firststart {
+
+namespace fs = std::filesystem;
 
 // The offline user's save folder (SFXT_SAVE_XUID unset: 0x7F92F9 patched, Instance.hxx SaveXuid::Offline).
 constexpr const wchar_t* kOfflineFolder = L"1000100010001000";
+// The game's own settings, beside savedata.
+constexpr const wchar_t* kSettingsFiles[] = {L"config.ini", L"input.ini"};
 
-inline std::filesystem::path SaveRoot(const std::filesystem::path& documents) { return documents / L"CAPCOM" / L"SFTK" / L"savedata"; }
+inline fs::path GameRoot(const fs::path& documents) { return documents / L"CAPCOM" / L"SFTK"; }
+inline fs::path SaveRoot(const fs::path& documents) { return GameRoot(documents) / L"savedata"; }
 
 // A save folder's name: the XUID as 16 lower-case hex digits (%016I64x).
 inline bool IsSaveFolderName(const std::wstring& name) {
@@ -23,48 +33,77 @@ inline bool IsSaveFolderName(const std::wstring& name) {
 	return true;
 }
 
-// The save a player made before the game had Ember's xlive (COMPAT, SAVES.md §1b). XLiveLessNess names the folder by its
-// own XUID: e0000000xxxxxxxx (its offline XUID, which the sidecar's save patch asks for, so Beta 1's) or
-// 00090000xxxxxxxx (its online one, a Community Fix install without Ember). Ember's xlive names it 1000100010001000.
-// The files are the same either way (every xlive protects the envelope's checksum by copying it), so the newest such
-// save is the player's. Empty when the offline folder already has its save.dat or there is no other save.
-inline std::filesystem::path CarryOverSource(const std::filesystem::path& documents) {
+// A save the player has: its folder and when its save.dat was last written.
+struct ExistingSave {
+	fs::path folder; // empty: none
+	fs::file_time_type written{};
+};
+
+// The newest save in `documents` (any XUID folder: the Community game's, an older Ember's, the Steam game's), empty when
+// there is none. The player sees its date before anything is copied.
+inline ExistingSave NewestSave(const fs::path& documents) {
 	std::error_code ec;
-	const std::filesystem::path root = SaveRoot(documents);
-	if (std::filesystem::is_regular_file(root / kOfflineFolder / L"save.dat", ec)) return {};
-	std::filesystem::path best;
-	std::filesystem::file_time_type bestTime{};
-	for (std::filesystem::directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
-		const std::wstring name = it->path().filename().wstring();
-		if (!it->is_directory(ec) || name == kOfflineFolder || !IsSaveFolderName(name)) continue;
+	ExistingSave best;
+	for (fs::directory_iterator it(SaveRoot(documents), ec), end; !ec && it != end; it.increment(ec)) {
 		std::error_code timeError;
-		const auto time = std::filesystem::last_write_time(it->path() / L"save.dat", timeError);
-		if (timeError) continue;
-		if (best.empty() || time > bestTime) best = it->path(), bestTime = time;
+		if (!it->is_directory(timeError) || !IsSaveFolderName(it->path().filename().wstring())) continue;
+		const auto written = fs::last_write_time(it->path() / L"save.dat", timeError);
+		if (!timeError && (best.folder.empty() || written > best.written)) best = {it->path(), written};
 	}
 	return best;
 }
 
-// Copies every file of `from` (save.dat, LIST and the 600 slot files) into the offline folder; a file already there is
-// kept. The original is only read. False with `ec` on the first failure (what was copied stays: the game finds no
-// save.dat until it is copied, and save.dat is copied last).
-inline bool CarryOverSave(const std::filesystem::path& documents, const std::filesystem::path& from, std::error_code& ec) {
-	const std::filesystem::path to = SaveRoot(documents) / kOfflineFolder;
-	std::filesystem::create_directories(to, ec);
-	if (ec) return false;
-	bool sawSave = false;
-	for (std::filesystem::directory_iterator it(from, ec), end; !ec && it != end; it.increment(ec)) {
-		if (!it->is_regular_file(ec)) continue;
-		if (it->path().filename() == L"save.dat") {
-			sawSave = true;
-			continue;
-		}
-		std::filesystem::copy_file(it->path(), to / it->path().filename(), std::filesystem::copy_options::skip_existing, ec);
-		if (ec) return false;
-	}
-	if (ec) return false;
-	if (sawSave) std::filesystem::copy_file(from / L"save.dat", to / L"save.dat", std::filesystem::copy_options::skip_existing, ec);
-	return !ec && sawSave;
-}
+// What a copy keeps of Ember's own files it would replace: beside them, under this suffix (a name the game never reads).
+constexpr const wchar_t* kKeptSuffix = L".before-copy";
 
+// Copy: every file of the save's folder into Ember's offline folder (save.dat last, so the game never finds half a save),
+// then config.ini and input.ini (the display settings, and the benchmark rank's hash with them). The player's files are
+// only read. Ember's own offline folder and settings files, when it has them, are kept beside under kKeptSuffix first. On a
+// failure what the copy made is taken away and Ember's own files put back; false with `failure`.
+inline bool CopySave(const ExistingSave& save, const fs::path& playerDocuments, const fs::path& emberDocuments, std::error_code& failure) {
+	const fs::path to = SaveRoot(emberDocuments) / kOfflineFolder;
+	std::vector<std::pair<fs::path, fs::path>> copies; // from, into
+	bool sawSave = false;
+	for (fs::directory_iterator it(save.folder, failure), end; !failure && it != end; it.increment(failure)) {
+		std::error_code kind;
+		if (!it->is_regular_file(kind)) continue;
+		if (it->path().filename() == L"save.dat") sawSave = true;
+		else copies.emplace_back(it->path(), to / it->path().filename());
+	}
+	if (failure) return false;
+	if (!sawSave) {
+		failure = std::make_error_code(std::errc::no_such_file_or_directory);
+		return false;
+	}
+	copies.emplace_back(save.folder / L"save.dat", to / L"save.dat");
+	std::vector<fs::path> replaced{to}; // Ember's own, kept beside while the copy runs
+	for (const wchar_t* name : kSettingsFiles) {
+		std::error_code missing;
+		if (!fs::is_regular_file(GameRoot(playerDocuments) / name, missing)) continue;
+		copies.emplace_back(GameRoot(playerDocuments) / name, GameRoot(emberDocuments) / name);
+		replaced.push_back(GameRoot(emberDocuments) / name);
+	}
+	const auto kept = [](fs::path path) { return path += kKeptSuffix; };
+	std::vector<fs::path> set; // the ones kept beside
+	for (const fs::path& own : replaced) {
+		std::error_code there;
+		if (failure || !fs::exists(own, there)) continue;
+		fs::remove_all(kept(own), there);
+		fs::rename(own, kept(own), failure);
+		if (!failure) set.push_back(own);
+	}
+	std::vector<fs::path> made;
+	if (!failure) fs::create_directories(to, failure);
+	for (const auto& [from, into] : copies) {
+		if (failure) break;
+		fs::copy_file(from, into, fs::copy_options::overwrite_existing, failure);
+		if (!failure) made.push_back(into);
+	}
+	if (!failure) return true;
+	std::error_code undo;
+	for (const fs::path& file : made) fs::remove(file, undo);
+	fs::remove(to, undo); // empty now, unless something else was put there
+	for (const fs::path& own : set) fs::rename(kept(own), own, undo);
+	return false;
+}
 } // namespace sfxt::firststart

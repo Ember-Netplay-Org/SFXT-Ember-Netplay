@@ -51,6 +51,7 @@
 #include "Instance.hxx"
 #include "OneGame.hxx"
 #include "Sfxt.hxx"
+#include "StartSignal.hxx"
 #include "Version.hxx"
 #include "patch/Redirect.hxx"
 #include "game/PortAddresses.hxx"
@@ -288,6 +289,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {
 	const auto* exe = std::get_if<game::ExeBuild>(&game::RunningExe());
 	if (!exe) {
 		Log("sidecar: %s: nothing hooked", game::Describe(std::get<game::DetectError>(game::RunningExe())));
+		startsignal::Write(instance::DataDir(), startsignal::Signal::ExeUnknown, GetCurrentProcessId()); // the launcher ends the game and says so
 		return TRUE;
 	}
 	Log("sidecar: SFxT Ember %s, %s build", SFXT_EMBER_VERSION, game::Name(*exe));
@@ -302,7 +304,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {
 	// The port base's hooks, verified and committed together (game::HookSet: a game function must start with its row's
 	// signature, a system function must have been found), kept for the process.
 	static game::HookSet hooks;
-	documents::Attach(hooks); // SFXT_DOCUMENTS=instance: the instance's own saves and config (UNLOCK, SAVES.md recipe A)
+	documents::Attach(hooks); // Ember's own save and the game's settings (Documents.hxx)
 	g_titleWait = reinterpret_cast<TitleStateFn>(Rebase(port.boot.titleWait.va));
 	hooks.Attach(reinterpret_cast<void**>(&g_titleWait), reinterpret_cast<void*>(&TitleWaitHook), "boot.titleWait", port.boot.titleWait.prologue);
 	g_integrity = Rebase(port.boot.integrityCheck.va);
@@ -323,6 +325,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {
 		guests::Withdraw("the sidecar's hooks did not go in");
 		Log("sidecar loaded: image %p, the port base's hooks did not go in (%s): the game runs without Ember",
 		    GetModuleHandleW(nullptr), game::Describe(committed).c_str());
+		startsignal::Write(instance::DataDir(), startsignal::Signal::HooksFailed, GetCurrentProcessId());
 		return TRUE;
 	}
 	InstallGameMenuHooks(); // game/MenuFlow, game/VersusLaunch and game/FrameLimiter: a HookSet of their own, after the port base's
@@ -332,6 +335,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {
 	CloseHandle(CreateThread(nullptr, 0, [](void*) -> DWORD { return LogGameData(), 0; }, nullptr, 0, nullptr));
 	Log("sidecar loaded: image %p, overlay %s, hooks ok, battles driven by %s", GetModuleHandleW(nullptr), overlay ? "on" : "off",
 	    Describe(owner));
+	startsignal::Write(instance::DataDir(), startsignal::Signal::Ready, GetCurrentProcessId()); // the launcher's heartbeat (StartSignal.hxx)
 	// The core's hooks go in a transaction of their own, after the port base's.
 	switch (owner) {
 	case BattleOwner::RollbackCore: sfxte::InstallRoomBattles(&guests::ResetCaches, NetplayDevelopment()); break;

@@ -1,11 +1,14 @@
 // SFxT netplay launcher: starts SFTK.exe with SfxtSidecar.dll injected from this folder, so nothing
-// is put in the game's folder. The game is the copy the player chose (GameChoice.hxx): the path given
-// (an SFTK.exe or its folder, as `--game <folder>` or a bare argument), else the folder remembered from
-// an earlier start (game-folder.txt), else the one they pick in a folder box; never a Steam library's or
-// a registry key's. SfxtSidecar.dll and GGPO.dll sit beside this launcher. Nothing here waits for
-// Steam: the Community Fix SFTK.exe imports no steam_api.dll and runs without Steam (several instances
-// at once on the test PC, each from its own copy: --game); only Steam's own SFTK.exe needs Steam
-// running and owning the game, the same as launching it normally.
+// is put in the game's folder. The game is the copy the player chose (GameChoice.hxx): on the launcher's folder page
+// (src/ember/SfxtLauncherWindow, docs/design/EMBER_LAUNCHER.md) the first time, remembered in Ember's settings, or the
+// one --game names for one start; never a Steam library's or a registry key's. Before each start the folder is checked
+// (GameCheck.hxx), and whatever stops a start (the folder, Windows, the sidecar's word, StartSignal.hxx) opens the
+// problem page with Try again and Choose another folder. Only the Community Complete PC Fix copy plays (Kate,
+// 2026-12-04): it imports no steam_api.dll, so nothing here names a Steam app or waits for Steam. SfxtSidecar.dll and
+// GGPO.dll sit beside this launcher; several instances run at once on the test PC, each from its own copy (--game).
+//
+// Ember keeps its own save (FirstStart.hxx, Documents.hxx): before the first start the player is asked once whether to
+// copy the save they have. The game's language is Ember's own language.cfg, served from the overlay (VoiceLanguage.hxx).
 //
 // Before the start it lines the game data up with the Ember SFxT Patch (patch\manifest.json beside it,
 // docs/design/patch/EMBER_PATCH.md): a quick check, and when files differ, the overlay (patch\overlay)
@@ -24,7 +27,11 @@
 // Fast boot (FAST_BOOT.md, default on): the game goes straight to the main menu. --fast-boot on|off saves the player's
 // choice as SFXT_FAST_BOOT=1|0 in sfxt.env beside the launcher, for this start and the next ones.
 //
-// SfxtLauncher.exe [--game <folder>|<SFTK.exe>] [--patch-reference <folder>] [--no-patch] [--fast-boot on|off]
+// SfxtLauncher.exe [--game <folder>|<SFTK.exe> [--remember-game]] [--choose-game] [--patch-reference <folder>] [--no-patch]
+//                  [--fast-boot on|off] [--render-page <page> <png>]
+//   --remember-game  keeps the --game folder as the player's choice (without it --game is for this start only)
+//   --choose-game    opens the folder page first, to change the remembered folder
+//   --render-page    draws one of the launcher's pages into a PNG and ends (docs/guides/DEV_SWITCHES.md)
 #include <windows.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -38,11 +45,14 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
 
 #include <detours/detours.h>
+
+#include <nlohmann/json.hpp>
 
 #include "DataDir.hxx"
 #include "OneGame.hxx"
@@ -50,14 +60,22 @@
 #include "FastBoot.hxx"
 #include "Documents.hxx"
 #include "FirstStart.hxx"
+#include "GameCheck.hxx"
 #include "GameChoice.hxx"
 #include "LeftOvers.hxx"
+#include "StartSignal.hxx"
+#include "LauncherSettings.hxx"
+#include "net/GameLanguage.hxx"
+#include "net/VoiceLanguage.hxx"
 #include "patch/Patch.hxx"
 #include "DropInCore.hxx"
+#include "ember/SfxtLauncherWindow.hxx"
+#include "netplay/SettingsStore.hxx"
 
 namespace {
 
-constexpr const wchar_t* kAppId = L"209120";
+namespace gc = sfxt::gamecheck;
+namespace window = sfxte::launcherwindow;
 constexpr const wchar_t* kGameExe = sfxt::gamechoice::kGameExe;
 
 FILE* g_log;
@@ -93,58 +111,137 @@ std::string ReadText(const std::wstring& path) {
 	return text.str();
 }
 
-// The player picks the game's folder (GameChoice.hxx: asked when none was named or remembered): a folder box, again
-// until the folder holds SFTK.exe; empty when they cancel.
-std::wstring PickGameFolder() {
-	std::wstring picked;
-	if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE))) return picked;
-	for (bool again = true; again;) {
-		again = false;
-		IFileOpenDialog* box = nullptr;
-		if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&box)))) break;
-		DWORD options = 0;
-		box->GetOptions(&options);
-		box->SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
-		box->SetTitle(L"SFxT Ember: choose the Street Fighter X Tekken folder to play (the one with SFTK.exe)");
-		IShellItem* item = nullptr;
-		PWSTR path = nullptr;
-		if (SUCCEEDED(box->Show(nullptr)) && SUCCEEDED(box->GetResult(&item)) && SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
-			picked = path;
-			CoTaskMemFree(path);
-			if (!Exists(picked + L"\\" + kGameExe)) {
-				MessageBoxW(nullptr, (L"There is no SFTK.exe in " + picked + L". Choose the game's own folder.").c_str(), L"SFxT Ember",
-				            MB_ICONWARNING | MB_OK);
-				picked.clear();
-				again = true;
-			}
-		}
-		if (item) item->Release();
-		box->Release();
-	}
-	CoUninitialize();
-	return picked;
+bool IsFolder(const std::wstring& path) {
+	const DWORD attributes = GetFileAttributesW(path.c_str());
+	return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY);
 }
 
-// The box about an outdated release, once per game folder and manifest version (patch\outdated-warned.txt): every
-// start still logs it, and the room refuses the game online.
-void WarnOutdatedOnce(const std::wstring& game, const std::wstring& package, const sfxt::patch::Manifest& m, const std::string& release) {
+// Ember's settings beside the launcher (LauncherSettings.hxx; the library's SettingsStore, ProductIdentity
+// settingsBesideModule), read once and written whole when one of them changes.
+namespace settings = sfxt::launchersettings;
+
+settings::Settings LoadSettings() {
+	nlohmann::json values = nlohmann::json::object();
+	std::string error;
+	if (!sf4e::netplay::SettingsStore(sf4e::netplay::SettingsStore::DefaultDirectory()).LoadLauncher(values, error))
+		Log(L"settings: %hs", error.c_str());
+	return settings::FromJson(values);
+}
+
+void SaveSettings(const settings::Settings& values) {
+	std::string error;
+	if (sf4e::netplay::SettingsStore(sf4e::netplay::SettingsStore::DefaultDirectory()).SaveLauncher(settings::ToJson(values), error))
+		Log(L"settings: game %hs, offline noted %hs, save question %hs", values.gameDirectory.c_str(), values.offlineNoted.c_str(),
+		    settings::kSaveQuestionWords[static_cast<int>(values.saveQuestion)]);
+	else
+		Log(L"settings: not saved (%hs)", error.c_str());
+}
+
+// The folder check (GameCheck.hxx 4C rows 1 to 4): what the folder holds, and which SFTK.exe and data, by the patch
+// manifest (`m`, null without one: every SFTK.exe and data then pass, and the sidecar still knows the builds).
+gc::Finding CheckFolder(const std::wstring& folder, const sfxt::patch::Manifest* m) {
 	namespace patch = sfxt::patch;
-	const std::wstring file = package + L"\\outdated-warned.txt";
-	const std::string stamp = m.version + " " + patch::Narrow(game) + "\n";
-	std::vector<uint8_t> saved;
-	if (patch::ReadFile(file, saved) && std::string(saved.begin(), saved.end()) == stamp) return;
-	patch::WriteFileAtomic(file, std::vector<uint8_t>(stamp.begin(), stamp.end()));
-	const std::wstring text = Widen(patch::OutdatedNote(m, release)) + L".\n\nThis game (" + game + L") has " + Widen(m.Name(release)) +
-	                          L" data. Every SFxT Ember player needs " + Widen(m.Name(m.target)) + L": download it from the Community "
-	                          L"Fix links, unpack it to a folder of its own and start SFxT Ember with that game. The game starts now "
-	                          L"for offline play.";
-	MessageBoxW(nullptr, text.c_str(), L"SFxT Ember", MB_ICONWARNING | MB_OK);
+	gc::FolderFacts f;
+	f.exists = !folder.empty() && IsFolder(folder);
+	f.exe = f.exists && Exists(folder + L"\\" + kGameExe);
+	f.data = f.exe && std::all_of(std::begin(gc::kDataFolders), std::end(gc::kDataFolders),
+	                              [&](const wchar_t* data) { return IsFolder(folder + L"\\" + data); });
+	if (f.data && m) {
+		const patch::Exe* exe = m->FindExe(patch::Sha256File(folder + L"\\" + kGameExe));
+		f.build = gc::BuildOf(exe != nullptr, exe && exe->supported, exe ? exe->build : std::string());
+		const std::string release = patch::Release(*m, patch::FolderResolver(folder));
+		f.release = release == m->target ? gc::DataRelease::Target : m->Outdated(release) ? gc::DataRelease::Outdated : gc::DataRelease::Other;
+	}
+	const gc::Finding finding{gc::Judge(f), {}};
+	Log(L"game folder %s: %hs", folder.c_str(), gc::Name(finding.check));
+	return finding;
 }
 
+// 4C row 6: Ember's data folder and its Documents (the save) can be written, with room for a save; else the folder that
+// cannot, as the words name it.
+std::string NotWritable(const std::wstring& dataDir, const std::wstring& documents) {
+	constexpr ULONGLONG kRoom = 100ull << 20;
+	for (const std::wstring& folder : {dataDir, documents}) {
+		if (folder.empty()) continue;
+		std::error_code ec;
+		std::filesystem::create_directories(folder, ec);
+		const std::wstring probe = folder + L"\\sfxt-write-check.tmp";
+		const bool wrote = sfxt::patch::WriteFileAtomic(probe, {'o', 'k'});
+		DeleteFileW(probe.c_str());
+		ULARGE_INTEGER room{};
+		if (!wrote || !GetDiskFreeSpaceExW(folder.c_str(), &room, nullptr, nullptr) || room.QuadPart < kRoom) return sfxt::patch::Narrow(folder);
+	}
+	return {};
+}
+
+// When a save was last written, as the player reads dates ("Wednesday, 3 December 2026, 21:40").
+std::string SavedOnText(std::filesystem::file_time_type written) {
+	// The library's file clock counts FILETIME's ticks (100 ns since 1601).
+	const auto ticks = static_cast<unsigned long long>(written.time_since_epoch().count());
+	const FILETIME utc{static_cast<DWORD>(ticks), static_cast<DWORD>(ticks >> 32)};
+	SYSTEMTIME universal{}, local{};
+	wchar_t date[80] = {}, time[32] = {};
+	if (!FileTimeToSystemTime(&utc, &universal) || !SystemTimeToTzSpecificLocalTime(nullptr, &universal, &local) ||
+	    !GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, DATE_LONGDATE, &local, nullptr, date, 80, nullptr) ||
+	    !GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT, TIME_NOSECONDS, &local, nullptr, time, 32))
+		return "an earlier day";
+	return sfxt::patch::Narrow(std::wstring(date) + L", " + time);
+}
+
+// Ember's own save (FirstStart.hxx): while the question was never answered and the player has a save in their Documents,
+// the save page asks whether to copy it, also when Ember made a save of its own meanwhile (a drop-in start, a start whose
+// window could not open; Copy keeps that one beside). A copy that fails asks again with the reason. The answer is kept.
+// False when the player closed the window (nothing starts).
+bool SettleSave(window::Window& pages, const std::wstring& emberDocuments, settings::Settings& kept) {
+	namespace first = sfxt::firststart;
+	if (emberDocuments.empty() || kept.saveQuestion != settings::SaveQuestion::Unasked) return true;
+	wchar_t personal[MAX_PATH] = {};
+	if (FAILED(SHGetFolderPathW(nullptr, CSIDL_PERSONAL, nullptr, SHGFP_TYPE_CURRENT, personal))) return true;
+	const first::ExistingSave save = first::NewestSave(personal);
+	if (save.folder.empty()) return true; // nothing to ask about: the game makes Ember's save at its first start
+	window::SaveQuestion question{SavedOnText(save.written), {}};
+	for (;;) {
+		switch (pages.AskSaveCopy(question)) {
+		case window::SaveAnswer::Copy: {
+			std::error_code failure;
+			if (!first::CopySave(save, personal, emberDocuments, failure)) {
+				Log(L"save: %s could not be copied (%hs)", save.folder.c_str(), failure.message().c_str());
+				question.failure = failure.message();
+				continue;
+			}
+			Log(L"save: %s copied into %s (the original kept)", save.folder.c_str(), emberDocuments.c_str());
+			kept.saveQuestion = settings::SaveQuestion::Copied;
+			SaveSettings(kept);
+			return true;
+		}
+		case window::SaveAnswer::StartFresh:
+			Log(L"save: Ember's own, started fresh");
+			kept.saveQuestion = settings::SaveQuestion::StartedFresh;
+			SaveSettings(kept);
+			return true;
+		case window::SaveAnswer::Unavailable: return true; // still unasked: asked at the next start
+		case window::SaveAnswer::Close: return false;
+		}
+	}
+}
+
+// Ember's own language.cfg (VoiceLanguage.hxx), written once into the overlay folder from the game's choice as it stands.
+void SeedLanguageFile(const std::wstring& game, const std::wstring& overlay) {
+	namespace patch = sfxt::patch;
+	const std::wstring file = overlay + L"\\" + sfxt::net::kLanguageFile;
+	if (patch::FileSize(file) >= 0) return;
+	const sfxt::net::LanguageSources sources = sfxt::net::ReadLanguageSources(game);
+	const std::string seeded = sfxt::net::SeedLanguage(sources.Cfg(), sources.Registry());
+	if (patch::MakeDirectories(overlay) && patch::WriteFileAtomic(file, std::vector<uint8_t>(seeded.begin(), seeded.end())))
+		Log(L"language: %hs, Ember's own language.cfg (from the game's %hs)", seeded.c_str(),
+		    sources.cfg ? "language.cfg" : sources.registry ? "registry value" : "default");
+	else
+		Log(L"language: %s could not be written", file.c_str());
+}
 // The Ember SFxT Patch: check the game data (as the game will read it, overlay applied) and build what is
 // missing into the overlay. Logged; a game that still differs starts all the same (the room tells). An earlier
 // release of the target (Complete PC Fix v1.1, the manifest's outdated sources) gets no overlay: it plays its own data
-// offline, its player is told once per game folder to update the game, and online rooms are closed to it.
+// offline (the folder check's OkOffline told the player).
 void LinePatch(const std::wstring& game, const std::wstring& self, std::wstring reference) {
 	namespace patch = sfxt::patch;
 	const std::wstring package = self + L"patch", overlay = package + L"\\overlay";
@@ -179,11 +276,10 @@ void LinePatch(const std::wstring& game, const std::wstring& self, std::wstring 
 	patch::Detection d = patch::Detect(game, overlay, m, true);
 	Log(L"patch: SFTK.exe %hs (%hs), data %hs, %zu/%zu files lined up with %hs %hs", d.exeSha.substr(0, 8).c_str(), d.exeName.c_str(),
 	    d.data.c_str(), d.linedUp, d.files, m.id.c_str(), m.version.c_str());
+	// An earlier release of the target (v1.1) plays its own data offline: the folder check told the player (OkOffline).
 	if (const std::string release = patch::Release(m, patch::FolderResolver(game)); m.Outdated(release)) {
-		const std::string note = patch::OutdatedNote(m, release);
-		Log(L"patch: %hs", note.c_str());
+		Log(L"patch: %hs: its own data, offline", m.Name(release).c_str());
 		patch::WriteOverlayIndex(overlay, m, {}); // nothing served: the game reads its own files
-		WarnOutdatedOnce(game, package, m, release);
 		return;
 	}
 	if (d.failing.empty()) return Log(L"patch: %hs: %zu/%zu files lined up", target.c_str(), d.linedUp, d.files);
@@ -203,7 +299,7 @@ std::wstring Environment(const wchar_t* name) {
 
 // sfxt.env beside the launcher: KEY=VALUE lines set before the game starts, for machines where a launch line can't
 // carry them (a Steam shortcut on the Deck, the e2e harness's instances). It is applied first, so it can name the data
-// dir, and so the launcher's own SteamAppId, SteamGameId and SFXT_PATCH_OVERLAY take precedence over it; PATH is
+// dir, and so the launcher's own SFXT_PATCH_OVERLAY takes precedence over it; PATH is
 // prepended to, not replaced.
 void ReadEnvFile(const std::wstring& self) {
 	FILE* f = _wfopen((self + L"sfxt.env").c_str(), L"r");
@@ -241,32 +337,6 @@ std::wstring ChooseXlive(const std::wstring& self) {
 	}
 	Log(L"xlive: Ember's, complete (all 114 ordinals; no compat stub, no XLiveLessNess)");
 	return ember;
-}
-
-// The player's save from before Ember's xlive (FirstStart.hxx CarryOverSource, SAVES.md §1b), copied once into the
-// folder the game now reads, so a Beta 1 or Community Fix player keeps their progress. In the Documents the game will
-// use (the instance's with SFXT_DOCUMENTS=instance, Documents.hxx, so an e2e seed can carry an XLiveLessNess folder),
-// only with the save patch's offline folder (not SFXT_SAVE_XUID=online), and only for Ember's xlive (XLiveLessNess
-// keeps reading its own folder).
-void CarryOverSave() {
-	if (!_wcsicmp(Environment(L"SFXT_SAVE_XUID").c_str(), L"online")) return;
-	std::wstring documents;
-	if (!_wcsicmp(Environment(L"SFXT_DOCUMENTS").c_str(), L"instance")) {
-		documents = sfxt::documents::Root(g_dataDir);
-	} else {
-		wchar_t personal[MAX_PATH]{};
-		if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_PERSONAL, nullptr, SHGFP_TYPE_CURRENT, personal))) documents = personal;
-	}
-	if (documents.empty()) return;
-	const std::filesystem::path from = sfxt::firststart::CarryOverSource(documents);
-	if (from.empty()) return;
-	std::error_code ec;
-	if (sfxt::firststart::CarryOverSave(documents, from, ec))
-		Log(L"save: the save in savedata\\%s copied to savedata\\%s (the game's folder with Ember's xlive; the original is kept)",
-			from.filename().c_str(), sfxt::firststart::kOfflineFolder);
-	else
-		Log(L"save: could not copy savedata\\%s to savedata\\%s (%hs)", from.filename().c_str(), sfxt::firststart::kOfflineFolder,
-			ec.message().c_str());
 }
 
 // A file's version resource ProductName, empty when it has none.
@@ -359,9 +429,141 @@ void MoveLeftOvers(const std::wstring& game) {
 	MessageBoxW(nullptr, text.c_str(), L"SFxT Ember", (kept.empty() ? MB_ICONINFORMATION : MB_ICONWARNING) | MB_OK);
 }
 
+// What every start shares: this launcher's folder, the data dir, the sidecar copy to inject, the xlive.dll the game gets
+// (empty: its own) and the patch's choices.
+struct Launch {
+	std::wstring self, dataDir, xlive, reference;
+	std::string sidecar; // ANSI, as Detours takes it
+	bool usePatch = true;
+};
+
+// How a start ended: the result that stopped it, or Ok with the game's exit code once it ended.
+struct Outcome {
+	gc::Finding finding;
+	DWORD exitCode = 0;
+};
+
+// How long the launcher waits for the sidecar's word (StartSignal.hxx) before it takes the start as made.
+constexpr DWORD kWordWaitMs = 120000;
+
+// One start of the game from `dir` (its check passed): Ember's left-overs moved, the data lined up and the language
+// served, then the game started with the sidecar and Ember's xlive, and watched until the sidecar's word or its end.
+Outcome PlayFrom(const std::wstring& dir, const Launch& launch) {
+	namespace signal = sfxt::startsignal;
+	const std::wstring exe = dir + L"\\" + kGameExe;
+	const bool inside = sfxt::patch::Inside(dir, launch.self);
+	if (inside) {
+		const std::wstring text = L"SFxT Ember is inside the game folder (" + launch.self + L"). Move the SFxT Ember folder out of the game "
+		                          L"folder, to a folder of its own, and start it from there. The game starts now as it is.";
+		Log(L"left-overs: %s", text.c_str());
+		MessageBoxW(nullptr, text.c_str(), L"SFxT Ember", MB_ICONWARNING | MB_OK);
+	}
+	if (!inside && !sfxt::patch::Inside(launch.self, dir)) MoveLeftOvers(dir); // "starts as it is": nothing moves then
+	if (launch.usePatch) LinePatch(dir, launch.self, launch.reference);
+	SeedLanguageFile(dir, launch.self + L"patch\\overlay");
+	Log(L"game %s", exe.c_str());
+	std::wstring cmd = L"\"" + exe + L"\"";
+	STARTUPINFOW si{sizeof(si)};
+	PROCESS_INFORMATION pi{};
+	LPCSTR dlls[] = {launch.sidecar.c_str()};
+	const DWORD flags = CREATE_DEFAULT_ERROR_MODE | (launch.xlive.empty() ? 0 : CREATE_SUSPENDED);
+	if (!DetourCreateProcessWithDllsW(exe.c_str(), &cmd[0], nullptr, nullptr, FALSE, flags, nullptr, dir.c_str(), &si, &pi, 1, dlls, nullptr)) {
+		const DWORD error = GetLastError();
+		Log(L"could not start the game (error %lu)", error);
+		return {{gc::GameCheck::WontStart, "Windows error " + std::to_string(error)}};
+	}
+	if (!launch.xlive.empty()) {
+		std::wstring why;
+		if (!sfxt::launcher::RedirectImport(pi.hProcess, "xlive.dll", launch.xlive, why)) {
+			TerminateProcess(pi.hProcess, 1);
+			CloseHandle(pi.hThread);
+			CloseHandle(pi.hProcess);
+			Log(L"could not give the game Ember's xlive.dll: %s", why.c_str());
+			return {{gc::GameCheck::WontStart, "SFxT Ember's xlive.dll could not be given to it: " + sfxt::patch::Narrow(why)}};
+		}
+		Log(L"xlive: Ember's %s", launch.xlive.c_str());
+		ResumeThread(pi.hThread);
+	}
+	Log(L"started %lu", pi.dwProcessId);
+	CloseHandle(pi.hThread);
+	const auto ended = [&](gc::Finding finding) {
+		DWORD code = 0;
+		GetExitCodeProcess(pi.hProcess, &code);
+		CloseHandle(pi.hProcess);
+		Log(L"game ended (%lu): %hs", code, gc::Name(finding.check));
+		if (finding.check == gc::GameCheck::ExitedEarly) finding.detail = gc::ExitCodeText(code);
+		return Outcome{finding, code};
+	};
+	// Until this process's word from the sidecar: a game it does not know is ended and the player told; one that ends first
+	// did not start.
+	for (const ULONGLONG since = GetTickCount64(); GetTickCount64() - since < kWordWaitMs;) {
+		const bool gone = WaitForSingleObject(pi.hProcess, 250) == WAIT_OBJECT_0;
+		const signal::Signal word = signal::Read(launch.dataDir, pi.dwProcessId);
+		if (word == signal::Signal::Ready) break;
+		if (word == signal::Signal::ExeUnknown || word == signal::Signal::HooksFailed) {
+			Log(L"the sidecar's word: %hs; the game is ended", signal::Word(word));
+			TerminateProcess(pi.hProcess, 1);
+			WaitForSingleObject(pi.hProcess, 5000);
+			return ended({gc::GameCheck::ExeChanged, {}});
+		}
+		if (gone) return ended({gc::GameCheck::ExitedEarly, {}});
+	}
+	Log(L"the sidecar's word: %hs", signal::Word(signal::Read(launch.dataDir, pi.dwProcessId)));
+	// The launcher stays until the game ends, so a Steam shortcut to it shows the game as running.
+	WaitForSingleObject(pi.hProcess, INFINITE);
+	return ended({gc::GameCheck::Ok, {}});
+}
+
+// --render-page <page> <png> [--render-size <w>x<h>]: a page drawn into a PNG for the pictures of the design
+// (docs/guides/DEV_SWITCHES.md). <page> is "folder" (the folder page on the --game folder, or the first start's with none),
+// "change" (the folder page the player opened to change the folder), "save", "save-failed", or a result's name
+// (GameCheck.hxx: its problem page about the --game folder). Returns the exit code.
+int RenderPage(const std::string& page, const std::wstring& png, int width, int height, const std::wstring& folder, const window::CheckFolder& check) {
+	window::Page drawn = window::Question{{gc::GameCheck::NoFolder, {}}, folder, folder.empty()};
+	if (page == "change") drawn = window::Question{{gc::GameCheck::NoFolder, {}}, folder, false};
+	else if (page == "save" || page == "save-failed")
+		drawn = window::SaveQuestion{"Wednesday, 3 December 2026, 21:40", page == "save" ? "" : "Access is denied"};
+	else if (page != "folder") {
+		const std::optional<gc::GameCheck> result = gc::Parse(page);
+		if (!result) {
+			Log(L"--render-page %hs: no such page", page.c_str());
+			return 2;
+		}
+		const std::pair<gc::GameCheck, const char*> samples[] = {{gc::GameCheck::WontStart, "Windows error 740"},
+		                                                         {gc::GameCheck::ExitedEarly, "0xC0000135"},
+		                                                         {gc::GameCheck::CannotWrite, "C:\\Program Files\\SFxT Ember"}};
+		gc::Finding finding{*result, {}};
+		for (const auto& [kind, detail] : samples)
+			if (kind == finding.check) finding.detail = detail;
+		drawn = window::Question{finding, folder};
+	}
+	const bool written = window::RenderPage(drawn, check, width, height, png);
+	Log(written ? L"--render-page %hs: %s" : L"--render-page %hs: %s not written", page.c_str(), png.c_str());
+	return written ? 0 : 1;
+}
+
+// What must hold before a start from `folder`, in order, each a question for the player when it does not: the folder
+// check, the offline note for a v1.1 copy (once per folder, unless the page just answered showed it), and Ember's folders
+// writable.
+std::optional<window::Question> Preflight(const std::wstring& folder, const window::CheckFolder& check, const std::wstring& toldOffline,
+                                          settings::Settings& kept, const Launch& launch, const std::wstring& documents) {
+	const gc::Finding finding = check(folder);
+	if (!gc::Playable(finding.check)) return window::Question{finding, folder};
+	const std::string utf8 = sfxt::patch::Narrow(folder);
+	if (finding.check == gc::GameCheck::OkOffline && kept.offlineNoted != utf8) {
+		kept.offlineNoted = utf8;
+		SaveSettings(kept);
+		if (toldOffline != folder) return window::Question{finding, folder};
+	}
+	if (const std::string where = NotWritable(launch.dataDir, documents); !where.empty())
+		return window::Question{{gc::GameCheck::CannotWrite, where}, folder};
+	return std::nullopt;
+}
+
 } // namespace
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+	SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); // the window is sized for its display
 	char dll[MAX_PATH];
 	GetModuleFileNameA(nullptr, dll, MAX_PATH);
 	strrchr(dll, '\\')[1] = '\0';
@@ -371,125 +573,119 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 	ReadEnvFile(self); // first: it may name the data dir
 	OpenLog();
 
-	std::wstring exe;
+	std::wstring named, renderPng;
+	std::string renderPage;
+	int renderWidth = 940, renderHeight = 720;
 	int argc = 0;
 	wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-	std::wstring reference;
-	bool usePatch = true;
+	Launch launch{self, g_dataDir};
+	bool rememberGame = false, chooseGame = false;
 	const char* fastBoot = nullptr; // --fast-boot: "1" or "0" for sfxt.env
 	for (int i = 1; i < argc; i++) {
-		if (!wcscmp(argv[i], L"--patch-reference")) reference = i + 1 < argc ? argv[++i] : L"";
+		if (!wcscmp(argv[i], L"--patch-reference")) launch.reference = i + 1 < argc ? argv[++i] : L"";
 		else if (!wcscmp(argv[i], L"--fast-boot")) {
 			const wchar_t* value = i + 1 < argc ? argv[++i] : L"";
 			if (!wcscmp(value, L"on")) fastBoot = "1";
 			else if (!wcscmp(value, L"off")) fastBoot = "0";
 			else Log(L"--fast-boot %s: expected on or off, setting left as it is", value);
 		}
-		else if (!wcscmp(argv[i], L"--no-patch")) usePatch = false;
-		else exe = wcscmp(argv[i], L"--game") ? argv[i] : i + 1 < argc ? argv[++i] : L"";
+		else if (!wcscmp(argv[i], L"--no-patch")) launch.usePatch = false;
+		else if (!wcscmp(argv[i], L"--remember-game")) rememberGame = true;
+		else if (!wcscmp(argv[i], L"--choose-game")) chooseGame = true;
+		else if (!wcscmp(argv[i], L"--render-page") && i + 2 < argc) renderPage = sfxt::patch::Narrow(argv[++i]), renderPng = argv[++i];
+		else if (!wcscmp(argv[i], L"--render-size") && i + 1 < argc) swscanf_s(argv[++i], L"%dx%d", &renderWidth, &renderHeight);
+		else named = wcscmp(argv[i], L"--game") ? argv[i] : i + 1 < argc ? argv[++i] : L"";
 	}
-	// The game: the copy the player named or chose before, never one a Steam or registry lookup found (GameChoice.hxx).
-	const auto hasGame = [](const std::wstring& folder) { return Exists(folder + L"\\" + kGameExe); };
-	const std::wstring remembered = std::wstring(self) + sfxt::gamechoice::kRememberedFile;
-	sfxt::gamechoice::Choice choice = sfxt::gamechoice::Choose(exe, Widen(ReadText(remembered)), hasGame);
-	if (choice.folder.empty() && !exe.empty()) {
-		Fail(L"There is no SFTK.exe in " + sfxt::gamechoice::FolderOf(exe) + L". Start this with --game \"<the game's folder>\".");
-		return 2;
-	}
-	if (choice.folder.empty()) choice = {PickGameFolder(), true};
-	if (choice.folder.empty()) {
-		Fail(L"No game folder was chosen. Start SFxT Ember again and choose the Street Fighter X Tekken folder (the one with SFTK.exe).");
-		return 2;
-	}
-	if (choice.remember) {
-		const std::string text = sfxt::patch::Narrow(choice.folder) + "\n";
-		if (sfxt::patch::WriteFileAtomic(remembered, std::vector<uint8_t>(text.begin(), text.end())))
-			Log(L"game folder %s remembered", choice.folder.c_str());
-		else
-			Log(L"game folder: could not write %s", remembered.c_str());
-	}
-	exe = choice.folder + L"\\" + kGameExe;
-	std::wstring dir = choice.folder;
-	// One game per player (OneGame.hxx): before anything of the game folder is touched.
+	sfxt::patch::Manifest manifest;
+	std::string manifestError;
+	const bool haveManifest = sfxt::patch::LoadManifest(launch.self + L"patch\\manifest.json", manifest, manifestError);
+	const window::CheckFolder check = [&](const std::wstring& folder) { return CheckFolder(folder, haveManifest ? &manifest : nullptr); };
+	if (!renderPage.empty()) return RenderPage(renderPage, renderPng, renderWidth, renderHeight, sfxt::gamechoice::FolderOf(named), check);
+
+	// One game per player (OneGame.hxx): before anything of a game folder is touched.
 	if (!xlive::SeveralGamesMeant(Environment(L"SFXT_INSTANCE").c_str()) && !xlive::ClaimOneGame()) {
-		const std::wstring name = std::filesystem::path(exe).filename().wstring();
-		const DWORD other = xlive::OtherProcessNamed(name.c_str(), GetCurrentProcessId());
-		Log(L"already running: %s (process %lu, 0: still being started); not started again", exe.c_str(), other);
-		MessageBoxW(nullptr, xlive::AlreadyRunningText(name, other).c_str(), L"SFxT Ember", MB_ICONWARNING | MB_OK);
+		const DWORD other = xlive::OtherProcessNamed(kGameExe, GetCurrentProcessId());
+		Log(L"already running: %s (process %lu, 0: still being started); not started again", kGameExe, other);
+		MessageBoxW(nullptr, xlive::AlreadyRunningText(kGameExe, other).c_str(), L"SFxT Ember", MB_ICONWARNING | MB_OK);
 		return 1;
 	}
-	const bool inside = sfxt::patch::Inside(dir, self);
-	if (inside) {
-		const std::wstring text = L"SFxT Ember is inside the game folder (" + std::wstring(self) + L"). Move the SFxT Ember folder out of "
-		                          L"the game folder, to a folder of its own, and start it from there: inside it, the Ember SFxT Patch "
-		                          L"cannot line up the game data (data unknown, DLC locked). The game starts now as it is.";
-		Log(L"left-overs: %s", text.c_str());
-		MessageBoxW(nullptr, text.c_str(), L"SFxT Ember", MB_ICONWARNING | MB_OK);
-	}
-	if (!inside && !sfxt::patch::Inside(self, dir)) MoveLeftOvers(dir); // "starts as it is": nothing moves then
 	char built[MAX_PATH];
 	strcpy_s(built, dll);
 	strcat_s(built, "SfxtSidecar.dll");
 	if (GetFileAttributesA(built) == INVALID_FILE_ATTRIBUTES) {
-		Fail(L"SfxtSidecar.dll is missing beside the launcher (" + std::wstring(self) + L"). Reinstall SFxT Ember.");
+		Fail(L"SfxtSidecar.dll is missing beside the launcher (" + launch.self + L"). Reinstall SFxT Ember.");
 		return 1;
 	}
 	// Inject a copy so a running game never locks the DLL the build writes.
 	strcat_s(dll, "SfxtSidecar.run.dll");
 	CopyFileA(built, dll, FALSE);
-	LPCSTR dlls[] = {dll};
-	Log(L"game %s", exe.c_str());
+	launch.sidecar = dll;
 	// The game resolves the sidecar's own imports (fmt, spdlog, zlib1) from its folder
 	// and PATH, not from the sidecar's: put this folder first on the PATH it inherits.
 	std::string path = std::string(dll, strrchr(dll, '\\') - dll) + ";";
 	if (const char* old = getenv("PATH")) path += old;
 	SetEnvironmentVariableA("PATH", path.c_str());
-	if (usePatch) LinePatch(dir, self, reference);
-	// Started by us, not by Steam: SteamAPI_Init finds the app this way.
-	SetEnvironmentVariableW(L"SteamAppId", kAppId);
-	SetEnvironmentVariableW(L"SteamGameId", kAppId);
 	// I11: the game's sidecar is this launcher's, so an xlive.dll in a drop-in folder (ember.ini beside it) loads none.
 	SetEnvironmentVariableW(L"SFXT_LAUNCHED", L"1");
 	// I11: the DLC packs in Ember's own dlc folder win over the install's XLiveLessNess\dlc (Content.cxx), unless set.
-	if (Environment(L"SFXT_DLC_DIR").empty()) SetEnvironmentVariableW(L"SFXT_DLC_DIR", (std::wstring(self) + L"dlc").c_str());
+	if (Environment(L"SFXT_DLC_DIR").empty()) SetEnvironmentVariableW(L"SFXT_DLC_DIR", (launch.self + L"dlc").c_str());
 	if (fastBoot) {
 		SetEnvironmentVariableA("SFXT_FAST_BOOT", fastBoot); // sfxt.env was read before the arguments
-		const std::wstring path = std::wstring(self) + L"sfxt.env"; // the same file, by its wide name
-		const std::string text = sfxt::fastboot::SetEnvValue(ReadText(path), "SFXT_FAST_BOOT", fastBoot);
-		if (sfxt::patch::WriteFileAtomic(path, std::vector<uint8_t>(text.begin(), text.end()))) Log(L"fast boot %hs saved in sfxt.env", *fastBoot == '1' ? "on" : "off");
-		else Log(L"fast boot: could not write %s", path.c_str());
+		const std::wstring env = launch.self + L"sfxt.env"; // the same file, by its wide name
+		const std::string text = sfxt::fastboot::SetEnvValue(ReadText(env), "SFXT_FAST_BOOT", fastBoot);
+		if (sfxt::patch::WriteFileAtomic(env, std::vector<uint8_t>(text.begin(), text.end()))) Log(L"fast boot %hs saved in sfxt.env", *fastBoot == '1' ? "on" : "off");
+		else Log(L"fast boot: could not write %s", env.c_str());
 	}
+	launch.xlive = ChooseXlive(launch.self);
 
-	const std::wstring xlive = ChooseXlive(self);
-	if (!xlive.empty()) CarryOverSave();
-	std::wstring cmd = L"\"" + exe + L"\"";
-	STARTUPINFOW si{sizeof(si)};
-	PROCESS_INFORMATION pi{};
-	const DWORD flags = CREATE_DEFAULT_ERROR_MODE | (xlive.empty() ? 0 : CREATE_SUSPENDED);
-	if (!DetourCreateProcessWithDllsW(exe.c_str(), &cmd[0], nullptr, nullptr, FALSE, flags, nullptr, dir.c_str(), &si, &pi, 1,
-	                                   dlls, nullptr)) {
-		Fail(L"Could not start the game (error " + std::to_wstring(GetLastError()) + L").");
-		return 1;
+	// The game folder (GameChoice.hxx): the one chosen before, or named for this start; the folder page when there is none
+	// or the player asked to change it, the problem page whenever a preflight or a start fails (GameCheck.hxx).
+	settings::Settings kept = LoadSettings();
+	const sfxt::gamechoice::Choice choice = sfxt::gamechoice::Choose(named, rememberGame, sfxt::patch::Widen(kept.gameDirectory));
+	if (choice.remember) {
+		kept.gameDirectory = sfxt::patch::Narrow(choice.folder);
+		SaveSettings(kept);
 	}
-	if (!xlive.empty()) {
-		std::wstring why;
-		if (!sfxt::launcher::RedirectImport(pi.hProcess, "xlive.dll", xlive, why)) {
-			TerminateProcess(pi.hProcess, 1);
-			CloseHandle(pi.hThread);
-			CloseHandle(pi.hProcess);
-			Fail(L"Could not give the game Ember's xlive.dll: " + why + L". SFXT_XLIVE=game in sfxt.env starts it with its own.");
-			return 1;
+	// Ember's own Documents, as the sidecar decides it (Documents.hxx); none: the player's own stay, and no save question.
+	const std::wstring documents = sfxt::documents::UsableRoot(launch.dataDir, [](const std::wstring& root) {
+		BOOL lossy = FALSE;
+		return WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, root.c_str(), -1, nullptr, 0, nullptr, &lossy) && !lossy;
+	});
+	std::wstring folder = choice.folder, toldOffline;
+	std::optional<window::Question> ask;
+	if (folder.empty() || chooseGame)
+		ask = window::Question{{gc::GameCheck::NoFolder, {}}, folder.empty() ? sfxt::gamechoice::Suggestion(launch.self, [](const std::wstring& at) { return Exists(at + L"\\" + kGameExe); }) : folder, folder.empty()};
+	window::Window pages;
+	for (;;) {
+		if (ask) {
+			const window::Answer answer = pages.AskGame(*ask, check);
+			if (answer.kind == window::Answer::Kind::Unavailable) { // no window: the page's words in a plain box
+				const std::wstring words = sfxt::patch::Widen(gc::Of(ask->finding.check).title + std::string("\n\n") + gc::Line(ask->finding));
+				Log(L"no window for the page: %s", words.c_str());
+				MessageBoxW(nullptr, words.c_str(), L"SFxT Ember", MB_ICONWARNING | MB_OK);
+				return 1;
+			}
+			if (answer.kind == window::Answer::Kind::Close) {
+				Log(L"closed without a start");
+				return 0;
+			}
+			folder = answer.folder;
+			// The folder page shows the folder's check; the problem page its result: an offline copy was told so on either.
+			toldOffline = answer.chosen || ask->finding.check == gc::GameCheck::OkOffline ? folder : std::wstring();
+			if (answer.chosen) {
+				kept.gameDirectory = sfxt::patch::Narrow(folder);
+				SaveSettings(kept);
+			}
+			ask.reset();
 		}
-		Log(L"xlive: Ember's %s", xlive.c_str());
-		ResumeThread(pi.hThread);
+		if ((ask = Preflight(folder, check, toldOffline, kept, launch, documents))) continue;
+		if (!SettleSave(pages, documents, kept)) {
+			Log(L"closed at the save question");
+			return 0;
+		}
+		pages.Close(); // the window goes before the game comes
+		const Outcome outcome = PlayFrom(folder, launch);
+		if (outcome.finding.check == gc::GameCheck::Ok) return static_cast<int>(outcome.exitCode);
+		ask = window::Question{outcome.finding, folder};
 	}
-	Log(L"started %lu", pi.dwProcessId);
-	CloseHandle(pi.hThread);
-	// The launcher stays until the game ends, so a Steam shortcut to it shows the game as running.
-	WaitForSingleObject(pi.hProcess, INFINITE);
-	DWORD code = 0;
-	GetExitCodeProcess(pi.hProcess, &code);
-	Log(L"game ended (%lu)", code);
-	CloseHandle(pi.hProcess);
-	return static_cast<int>(code);
 }

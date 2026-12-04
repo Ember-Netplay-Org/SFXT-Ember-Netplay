@@ -3,6 +3,9 @@
 #include "test_support.hxx"
 
 using sfxt::net::JapaneseVoices;
+using sfxt::net::SeedLanguage;
+
+bool Same(const char* a, const char* b) { return !strcmp(a, b); }
 
 int main() {
 	CHECK(JapaneseVoices("JPN", nullptr));
@@ -13,5 +16,14 @@ int main() {
 	CHECK(JapaneseVoices(nullptr, "1041"));    // no language.cfg
 	CHECK(!JapaneseVoices(nullptr, "1033"));
 	CHECK(!JapaneseVoices(nullptr, nullptr));  // neither: English
+	// Ember's own language.cfg, seeded once from the game's choice as it stands, and the seed keeps the voices the same.
+	CHECK(Same(SeedLanguage("GER", "1041"), "GER")); // language.cfg wins over the registry
+	CHECK(Same(SeedLanguage("jpn", "1041"), "JPN")); // a name the game does not know: the registry
+	CHECK(Same(SeedLanguage(nullptr, "1041"), "JPN"));
+	CHECK(Same(SeedLanguage(nullptr, "1036"), "FRA"));
+	CHECK(Same(SeedLanguage(nullptr, "9999"), "ENG"));
+	CHECK(Same(SeedLanguage(nullptr, nullptr), "ENG"));
+	for (const char* registry : {"1041", "1033", "1036", static_cast<const char*>(nullptr)})
+		CHECK(JapaneseVoices(SeedLanguage(nullptr, registry), nullptr) == JapaneseVoices(nullptr, registry));
 	return 0;
 }

@@ -27,6 +27,32 @@ Leave LeavesAdvertise(const char* state, const char* kind, const char* message) 
 	return Leave::No;
 }
 
+const Notice* KnownNotice(const std::string& id, unsigned buttons) {
+	for (const Notice& n : kNotices) {
+		if (n.prefix ? id.compare(0, strlen(n.id), n.id) != 0 : id != n.id) continue;
+		const auto kind = static_cast<Buttons>(buttons & 0xFF);
+		const bool fits = n.answer == Answer::Decline ? kind == Buttons::YesNo : kind == Buttons::YesNo || kind == Buttons::Ok;
+		return fits ? &n : nullptr;
+	}
+	return nullptr;
+}
+
+void NoticeAnswer::Opened(const Notice& notice, uint32_t handle) {
+	notice_ = &notice;
+	waiting_ = true;
+	handle_ = handle;
+	idle_ = presses_ = 0;
+}
+
+uint32_t NoticeAnswer::Frame(Box box) {
+	if (!waiting_) return 0;
+	if (box == Box::Gone) waiting_ = false;
+	if (box != Box::Idle) return 0;
+	if (++idle_ < (presses_ ? kRetryFrames : kIdleFrames)) return 0;
+	idle_ = 0;
+	waiting_ = ++presses_ < kMaxPresses;
+	return PressFor(notice_->answer);
+}
 void Press::AtTitle() {
 	if (done_ || armed_ || presses_ >= kMaxPresses) return;
 	if (presses_ && ++sinceArm_ < kRearmFrames) return;
