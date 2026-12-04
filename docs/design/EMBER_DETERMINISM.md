@@ -197,7 +197,10 @@ time (the same stage's earlier pairs ran at 59 to 60).
 OptionPart::ScreenSettings group (request group 7) with `Display_IsWide` (S 0x7D6FB0): Setting +0xC0 / +0xC4 are -100 /
 +100 on a copy that is not wide (the desktop's 1024x768 fallback) and 0 / 0 on a 16:9 one (the `setting: +0xb8` log
 line). The pairs where it differed (cross, res, fullscreen, mixed, wide: whole matches) were all Peers-equal, and it reads
-as the screen position adjust; VersusLaunch should still write it from the room's data, as the other Setting fields.
+as the screen position adjust. Decided (integration, 2026-12-04, with the evidence in EMBER_VERSUS_RE.md's group 7 row):
+the two words stay **each machine's own**. Their one reader is the HUD cockpit's bar placement (S 0x84B800); no
+simulation reader is in the Steam corpus; forcing them from the room misplaced a 4:3 copy's HUD. VersusLaunch leaves
+them as the game wrote them and the Setting comparison skips them (`setting::kOwnScreen`).
 
 **What reads the display or the camera (Steam corpus).** The display singleton (S 0x11D06F8) in the battle: the camera's
 update (S 0x8A22D0, from Camera::Detail::Actor::vf1: field of view and projection from the aspect ratio), HUD Cursor and
@@ -264,8 +267,8 @@ projectiles on Windows (the C6 leftovers past the object), none under Proton.
   difference there names the owner (the product sidecar or a library it loads changing the loader thread's state, or
   the prefix's DLL override), which matters beyond the camera only if simulation ever calls the runtime's
   transcendental math (it does not, section 7).
-- **Setting +0xC0 / +0xC4** (the screen settings group) differ by display aspect: VersusLaunch should write them from the
-  room's data (section 4, the display axis).
+- **Setting +0xC0 / +0xC4** (the screen settings group) differ by display aspect: settled, each machine's own (section 4,
+  the display axis; EMBER_VERSUS_RE.md group 7): only the HUD's bar placement reads them.
 - **For the lab:** Kate's missing sparks (a desktop copy, 2026-12-03): the laptop copy of the same pair drew them and
   both saved the same state, so it was the desktop copy's presentation; the lab's periodic `effects:` line (9f82dfbb)
   now counts live effects, orphans and holds during a battle (reference runs at depth 0: orphans 0 to 4, no pool near
