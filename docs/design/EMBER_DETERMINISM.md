@@ -219,7 +219,7 @@ only; the laptop grabs (grim) show the battle (`D:\sfxt-test\det\check9\*-b\shot
 | items, tekken, floors | same and cross | - | not run: the desktop's free commit fell to 16 GB (another process took 17 GB), under the 20 GB floor for a run; the check refused and was stopped |
 
 Before the E9 fix, with the other masks in (937b2d9f): items and tekken desktop pairs (7,124 and 10,873 frames) differed
-in E9 only, as projectiles did; so with e96aeabe they are expected EQUAL, not yet shown.
+in E9 only, as projectiles did; with e96aeabe they are EQUAL (the matrix below, check4).
 
 ## 5. E9's table, the seed audit
 
@@ -248,19 +248,28 @@ projectiles on Windows (the C6 leftovers past the object), none under Proton.
 
 ## 6. What remains
 
-- **Projectiles, frame 5,795, one frame of E2.** One desktop same-machine pair of 36 (check4 projectiles same2) differed
-  in E2 fighter tail's Peers hash on frame 5,795 only (during a super's blackout), with inputs, stream, clock and every
-  memento equal and frame 5,796 equal again. Six more pairs of the same battle with every entry's hash and dumps of
-  5,785..5,805 did not reproduce it. Next: keep `SFXT_LAB_FRAMES=2` and dumps around 5,795 in projectiles pairs until it
-  shows again, then name the tail word.
+- **OPEN: projectiles, frame 5,795, one frame of E2.** One desktop same-machine pair of 36 (check4 projectiles same2)
+  differed in E2 fighter tail's Peers hash on frame 5,795 only (during a super's blackout), with inputs, stream, clock
+  and every memento equal and frame 5,796 equal again. Six more pairs of the same battle with every entry's hash and
+  dumps of 5,785..5,805 did not reproduce it. What settles it: projectiles pairs run with `SFXT_LAB_FRAMES=2` and dumps
+  of 5,785..5,805 until it shows again; then `refdiff.py --dumps-a --dumps-b` names the tail word, and the fighter
+  constructor and the tail's writers (FighterTail.hxx) say whether it is a word written in that update from stack or
+  heap leftovers (a mask with the reason, or a write at its owner).
 - **The camera's Peers mask** is proven (section 7: 24 pairs, every frame, floor transitions, supers, Cross Assault,
-  tags, a time-over, 4:3 against 16:9, Windows against Proton). Open there: why the ELV desktop-against-Proton pair of
-  2026-12-03 had the frustum sin/cos bit-equal (both start their battles with the same x87 and MXCSR words, 99e1bd1b).
+  tags, a time-over, 4:3 against 16:9, Windows against Proton). **OPEN:** why the ELV desktop-against-Proton pair of
+  2026-12-03 (check11 camcross, build a0e0d2ed, the lab build without the product line) had the EmCameras' frustum
+  sin/cos bit-equal while every product-line pair has them 1 ULP apart (both start their battles with the same x87 and
+  MXCSR words, 99e1bd1b). What settles it: log the x87 control word and MXCSR on the thread that constructs the
+  EmCameras (S 0xAF85B0, battle load) and the msvcr100 the game loads (native or Wine's builtin) in both builds; a
+  difference there names the owner (the product sidecar or a library it loads changing the loader thread's state, or
+  the prefix's DLL override), which matters beyond the camera only if simulation ever calls the runtime's
+  transcendental math (it does not, section 7).
 - **Setting +0xC0 / +0xC4** (the screen settings group) differ by display aspect: VersusLaunch should write them from the
   room's data (section 4, the display axis).
-- **For the lab:** the Eva pool audit runs only at battle end; a periodic line (live effects, orphans, owed kills) is
-  what Kate's missing-sparks report needs (9f82dfbb adds one). Reference runs at depth 0 end with 3 or 4 orphans (no
-  loads at all).
+- **For the lab:** Kate's missing sparks (a desktop copy, 2026-12-03): the laptop copy of the same pair drew them and
+  both saved the same state, so it was the desktop copy's presentation; the lab's periodic `effects:` line (9f82dfbb)
+  now counts live effects, orphans and holds during a battle (reference runs at depth 0: orphans 0 to 4, no pool near
+  its 256).
 - **Laptop pairs:** the first script version refused runs under the shared laptop's load (15 to 38); it now waits up
   to 30 minutes, so `laptop` pairs at `--repeat 3` are owed for items, tekken and floors.
 - **Rematches** are not new lab battles: a rematch-perturbation pair needs the lab to start a record per match (a
@@ -288,8 +297,7 @@ aspect, the field of view derived from it and the projection's scale terms, and 
 constructor (S 0x8A2070: +0x78..+0x80, +0x90 (qword), +0xA0, +0xB0 (qword)) never writes, padding before two 16-aligned
 vectors with each process's heap leftovers. The Peers mask can be those words only: View::Director memento +0x50..+0x54,
 +0x64..+0x68; each EmCamera +0x50..+0x54, +0x64..+0x68, +0xD4..+0xDC; the actor +0x84..+0x90, +0xA4..+0xB0. Every pair
-of these was Peers-equal under the current whole mask; the narrowed mask is to be proven with cross pairs at different
-aspects once applied.
+of these was Peers-equal under the whole mask; the narrowed mask is proven below (24 pairs).
 
 **The narrowed mask (2026-12-04).** e0a3e8c0 made the camera's Peers rows the display's words only; 44a71770 added the
 EmCameras' unwritten +0x4..+0x10 (the floors camcross pair differed there on every frame from frame 0: the constructor
@@ -352,3 +360,124 @@ supers profile), Cross Assault (assault), tags (tags) and a time-over (idle). Tw
 their start ("another game is running": Get-Process left a starting lab copy's path empty; the script now reads it
 from CIM) and were rerun (corner2, supers2). The laptop's fullscreen 1920x1080 copies of camcross came out as a
 1892x940 tiled window (Hyprland), so camcross compares two 16:9-ish sizes, not one size.
+
+**The rest of the roster (2026-12-04, b76c5f0f, profile standard):** guests (Pac-Man/Mega Man v Toro/Kuro, ELV/0; the
+forced request named PCM/MGM vs WHC/BLC) and the Tekken side (Kazuya/Nina v King/Ogre, ELV/0: KAZ/NIN vs KIN/OGR). Cole
+and Heihachi are in the items and tekken sets above.
+
+| Set | Pair | Frames | Peers | How the match ended |
+|---|---|---|---|---|
+| guests | same | 8,611 | **EQUAL** every frame | result at 8159, side 1, 1-2 |
+| guests | camcross (desktop, Proton) | 8,587 | **EQUAL** every frame | result at 8159, side 1, 1-2 |
+| tekken2 | same | 12,211 | **EQUAL** every frame | result at 11790, side 0, 2-1 |
+| tekken2 | camcross (desktop, Proton) | 12,067 | **EQUAL** every frame | result at 11790, side 0, 2-1 |
+
+**The reduced pass on `ember/game` e3c7db3d (2026-12-04, merged as b95b721b: sword trails' EmTraceEngine and visual
+cancel requests per frame, E13 the fighters' sound holders).** check_addresses: Steam 187, Community 197, no failures;
+43 unit tests. The camera in Peers as section 7 leaves it. E8 and E13 were equal on every frame of every pair; in the
+pandora pairs E13's Peers sum took 19 different runs of values held 545 to 752 frames each (Pandora's looping sound),
+equal between Windows and Proton and between 4:3 and 16:9: the handles are values the battle gives out the same way
+in every process. The laptop rows are two Proton copies at once, one of them unfocused (`--repeat 3`).
+
+| Profile | Set | Pair | Frames | Peers | How the match ended |
+|---|---|---|---|---|---|
+| corner | msr | same | 11,845 | **EQUAL** every frame | result at 11388, side 0, 2-0; floor changes 1 |
+| corner | msr | camaspect | 11,767 | **EQUAL** every frame | result at 11388, side 0, 2-0; floor changes 1 |
+| corner | msr | camcross | 11,797 | **EQUAL** every frame | result at 11388, side 0, 2-0; floor changes 1 |
+| pandora | msr | camaspect | 12,289 | **EQUAL** every frame | result at 11982, side 0, 2-1; floor changes 1 |
+| pandora | msr | camcross | 12,466 | **EQUAL** every frame | result at 11982, side 0, 2-1; floor changes 1 |
+| supers | msr | same | 7,568 | **EQUAL** every frame | result at 7131, side 1, 0-2; floor changes 1 |
+| supers | msr | camcross | 7,435 | **EQUAL** every frame | result at 7131, side 1, 0-2; floor changes 1 |
+| supers | projectiles | camcross | 10,207 | **EQUAL** every frame | result at 9744, side 0, 2-1; floor changes 0 |
+| supers | projectiles | camaspect | 10,136 | **EQUAL** every frame | result at 9744, side 0, 2-1; floor changes 0 |
+| supers | msr | camaspect | 7,586 | **EQUAL** every frame | result at 7131, side 1, 0-2; floor changes 1 |
+| supers | projectiles | same | 10,248 | **EQUAL** every frame | result at 9744, side 0, 2-1; floor changes 0 |
+| tags | msr | same | 16,352 | **EQUAL** every frame | result at 16042, side 1, 1-2; floor changes 2 |
+| tags | msr | camcross | 16,451 | **EQUAL** every frame | result at 16042, side 1, 1-2; floor changes 2 |
+| tags | msr | camaspect | 16,376 | **EQUAL** every frame | result at 16042, side 1, 1-2; floor changes 2 |
+| supers | items | laptop | 7,947 | **EQUAL** every frame | result at 7558, side 0, 2-1; floor changes 0 |
+| supers | tekken | laptop | 5,115 | **EQUAL** every frame | result at 4735, side 0, 2-0; floor changes 0 |
+| supers | floors | laptop | 10,213 | **EQUAL** every frame | result at 9744, side 0, 2-1; floor changes 0 |
+| supers | items | laptop | 7,985 | **EQUAL** every frame | result at 7558, side 0, 2-1; floor changes 0 |
+| supers | floors | laptop | 10,033 | **EQUAL** every frame | result at 9744, side 0, 2-1; floor changes 0 |
+| supers | floors | laptop | 10,091 | **EQUAL** every frame | result at 9744, side 0, 2-1; floor changes 0 |
+| supers | tekken | laptop | 5,050 | **EQUAL** every frame | result at 4735, side 0, 2-0; floor changes 0 |
+| supers | items | laptop | 7,954 | **EQUAL** every frame | result at 7558, side 0, 2-1; floor changes 0 |
+| supers | tekken | laptop | 5,124 | **EQUAL** every frame | result at 4735, side 0, 2-0; floor changes 0 |
+
+## 8. Re-running the reduced cross-machine pass
+
+This is the pass for any new `ember/game` or product-line tip: the final pass on the finished product line runs it
+unchanged. It needs no one who wrote this log. One pass takes about 4 hours on a quiet laptop.
+
+**1. Build, on the laptop only.** The desktop compiles nothing. Merge the tip into the branch under test, then copy
+the worktree's tracked and untracked-but-not-ignored files into the laptop's determinism tree, which holds the
+source in `/mnt/games/sfxt-build-det/sfxt` and the build in `/mnt/games/sfxt-build-det/build` (Ninja, RelWithDebInfo,
+`~/sf4/vcpkg` toolchain, `SFXT_EMBER_ROOT=/mnt/games/sfxt-build-game/lib`). Copy changed files only, with fresh
+mtimes, and delete any file the branch dropped, or CMake finds stale targets. Then build under the laptop's guard
+lock:
+
+```sh
+ssh laptop '~/ai/ram-lock run "sfxt det build" -- bash -lc "source ~/sf4/env.sh && ninja -C /mnt/games/sfxt-build-det/build"'
+ssh laptop '~/ai/ram-lock run "sfxt det tests" -- bash -lc "source ~/sf4/env.sh && EMBER_WINE_DATA=/mnt/games/sfxt-build-det/wine-tests ctest --test-dir /mnt/games/sfxt-build-det/build --output-on-failure"'
+# (the tree's test emulator is ember-wine: each Windows test program runs under Proton)
+python -I tools/check_addresses.py      # both exes; any failure stops the pass (Steam 187, Community 197 rows at b95b721b)
+```
+
+**2. Install the build on both rigs.** Each rig takes the build from the laptop tree:
+
+```sh
+powershell -NoProfile -File C:\Users\Kate\Desktop\sf4\laptop-setup\windows\sfxt-det-run.ps1 install   # D:\sfxt-test\det\ember
+ssh laptop '~/sf4/bin/sfxt-det-run.sh install'                                                         # ~/sf4/scratch/sfxt/det/ember
+```
+
+The rig scripts are kept in `laptop-setup` (`windows\sfxt-det-run.ps1`, and `linux/sfxt-det-run.sh`, copied to
+`~/sf4/bin`). Their headers list every switch. Both rigs reset the game's Documents from `documents-base` before each run.
+A run refuses to start while another game is running, though other lab rigs' copies under `D:\sfxt-test` do not count. It
+also refuses when the desktop has under 8 GB of free memory. The laptop script waits up to 30 minutes for the load to
+drop, and it turns model mode off and back on as needed. A run stops only its own launcher tree.
+
+**3. Run the pass from the desktop worktree** (as run on 2026-12-04, one command after another):
+
+```sh
+OUT=D:/sfxt-test/det/<name>
+DIAG="--switch SFXT_LAB_FRAMES=2 --switch SFXT_LAB_FRAME_DUMPS=0-1,3000-3001,6000-6001"
+python -I -u tools/determinism-check.py --out $OUT/corner  --sets msr --pairs same,camcross,camaspect --seconds 1800 --switch SFXT_LAB_BOT=corner,3  $DIAG
+python -I -u tools/determinism-check.py --out $OUT/pandora --sets msr --pairs camcross,camaspect      --seconds 1800 --switch SFXT_LAB_BOT=pandora,3 $DIAG
+python -I -u tools/determinism-check.py --out $OUT/supers  --sets msr,projectiles --pairs same,camcross,camaspect --seconds 1800 --switch SFXT_LAB_BOT=supers,3 $DIAG
+python -I -u tools/determinism-check.py --out $OUT/tags    --sets msr --pairs same,camcross,camaspect --seconds 1800 --switch SFXT_LAB_BOT=tags,3    $DIAG
+python -I -u tools/determinism-check.py --out $OUT/laptop  --sets items,tekken,floors --pairs laptop --repeat 3 --seconds 1800 --switch SFXT_LAB_BOT=supers,3
+```
+
+For a release, also run `--sets guests,tekken2 --pairs same,camcross` (the roster). `--list` prints the sets and pairs.
+`msr` is the Mishima Estate with all floors, so a non-final KO moves the battle to the next floor. `projectiles` and `items`
+include the fireball and item fighters, and E13's projectile voice slots (e933625e) show up in them. The pairs are:
+
+- `same`: two desktop copies at once.
+- `camcross`: a desktop copy against a Proton copy, both at 1280x720 windowed.
+- `camaspect`: a laptop copy fullscreen at 1024x768 (4:3) against a desktop copy at 1920x1080 (16:9). This covers the OS, the C runtime and the display at once.
+- `laptop`: two Proton copies, one of them unfocused.
+
+**4. What "equal" means.** Each pair's line reads `RESULT EQUAL: N frames compared in 1 battle(s) (peers, stream,
+clock, ignored)`. In every frame of the battle, the two records agree on:
+
+- the Peers-scope hash of every save part;
+- the input stream;
+- the battle clock;
+- the ignored flags.
+
+The pair also needs, in both logs, the forcing line and `developer launch ... (all floors|fixed)`, `request filled`
+and `result final`. Without those it is INCOMPLETE (exit 3), never a pass. Exit 1 means a difference. For a difference,
+read the pair's `refdiff` output and the per-entry lines (`SFXT_LAB_FRAMES=2`). Then compare the dumps around the
+first differing frame. `tools/camera-diff.py` does this for View::Director and E12. Report the word and the frame;
+do not mask it before its owner is found. The last column also gives each run's fps (it should hold 59.5-60.1), its
+window grab size and the coverage counts (FloorChangeDemo and others). Check that the floor changes happened where the set
+has them.
+
+**5. Where the masks live.** Peers masks are in `src/game/battle/HashMasks.cxx`, each row with its reason. Their
+counts are pinned by `tests/game/hash_masks_test.cxx`. The camera rows are View::Director's projection words and
+the EmCamera lens's display and CRT sin/cos terms (section 7). The fighter tail and Motion rows hold per-machine
+words. The regions themselves (E1 to E13) are in `src/game/battle/BattleExtras.cxx`, and E9's seeds are in the `SEED`
+rows of `src/game/BattleAddresses.inc`. Every run's log ends with a `seeds: ... audits` line, which must say "the table and the scan agree" (0 absent,
+0 unlisted). Add a mask only with its reader traced in the corpus. A new mask is a code change with
+its own test and a line in this log.

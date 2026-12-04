@@ -49,6 +49,10 @@ SETS = {
     "halfpipe": ("RYU,GUL,KEN,DSM", "HFP/0"),
     # All floors (a stage code without a floor: floor 0 and the floor-change gate, the original's default): a round won by
     # a KO that does not end the match moves the battle to the next floor (FloorChangeDemo).
+    # The guests (Pac-Man, Mega Man, Toro, Kuro; Cole is in items) and the Tekken side (Kazuya, Nina, King, Ogre;
+    # Heihachi is in tekken).
+    "guests": ("PCM,MGM,WHC,BLC", "ELV/0"),
+    "tekken2": ("KAZ,NIN,KIN,OGR", "ELV/0"),
     "msr": ("RYU,GUL,KEN,DSM", "MSR"),
     "jur": ("RYU,GUL,KEN,DSM", "JUR"),
     "hfp": ("RYU,GUL,KEN,DSM", "HFP"),
