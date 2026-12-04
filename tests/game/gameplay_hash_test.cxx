@@ -163,8 +163,8 @@ void AMaskedByteNeverCountsAndAnUnmaskedOneAlwaysDoes() {
 		CHECK(read[0x12C] == (scope == HashScope::Local));     // a per-machine word: Local only
 		const std::uint64_t base = Save(*b, hash, scope).value;
 		const auto vectors = ClassMasks(b->a)[0].vectors;
-		const auto inTriple = [&](std::size_t o) { // first and last: the Local scope reads the elements through them
-			return std::any_of(vectors.begin(), vectors.end(), [&](const HashedVector& v) { return o >= v.offset && o < v.offset + 8; });
+		const auto inTriple = [&](std::size_t o) { // the Local scope reads the elements through first and last, if end agrees
+			return std::any_of(vectors.begin(), vectors.end(), [&](const HashedVector& v) { return o >= v.offset && o < v.offset + 12; });
 		};
 		for (std::size_t o = kMementoVtable.end; o < 0x2910; ++o) {
 			if (scope == HashScope::Local && inTriple(o)) continue;
@@ -264,6 +264,7 @@ void AVectorsContentsCountLocallyByValue() {
 	const auto point = [&](std::array<std::uint32_t, 4>& buffer) {
 		b->fighter[0].Set<std::uint32_t>(vector, static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(buffer.data())));
 		b->fighter[0].Set<std::uint32_t>(vector + 4, static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(buffer.data() + 4)));
+		b->fighter[0].Set<std::uint32_t>(vector + 8, static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(buffer.data() + 4)));
 	};
 	point(elements);
 	const std::uint64_t local = Save(*b, hash, HashScope::Local).value, peers = Save(*b, hash, HashScope::Peers).value;
@@ -284,14 +285,49 @@ void AVectorsMaskedElementWordsNeverCount() {
 	if (boxes == vectors.end()) return;
 	std::vector<std::uint8_t> elements(2 * boxes->elementSize, 0x11);
 	b->fighter[0].Set<std::uint32_t>(boxes->offset, static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(elements.data())));
-	b->fighter[0].Set<std::uint32_t>(boxes->offset + 4,
-	                                 static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(elements.data() + elements.size())));
+	for (const std::uint32_t word : {4u, 8u}) // last, end
+		b->fighter[0].Set<std::uint32_t>(boxes->offset + word,
+		                                 static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(elements.data() + elements.size())));
 	const std::uint64_t base = Save(*b, hash, HashScope::Local).value;
 	const ByteRange masked = boxes->elementMasks[0];
 	elements[boxes->elementSize + masked.begin] ^= 0x5A; // the second element's masked word
 	CHECK_EQ(Save(*b, hash, HashScope::Local).value, base);
 	elements[boxes->elementSize + masked.end] ^= 0x5A; // the byte right after it
 	CHECK(Save(*b, hash, HashScope::Local).value != base);
+}
+
+// Words that are not laid out as a std::vector are never read through, however near their two pointers lie: a deque's
+// {proxy, map, map size} (BlackOut::Director's, read as a vector until 2026-12-03, ran from the proxy through the heap into
+// an unmapped page in a determinism run), a reversed range, a range past its capacity, a part of an element.
+void ATripleNotLaidOutAsAVectorIsNeverReadThrough() {
+	auto b = std::make_unique<Battle>();
+	GameplayHash hash(b->a);
+	const std::uint32_t vector = ClassMasks(b->a)[0].vectors[3].offset;
+	std::array<std::uint32_t, 8> words = {1, 2, 3, 4, 5, 6, 7, 8};
+	const auto at = [&](std::size_t i) { return static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(words.data() + i)); };
+	const auto set = [&](std::uint32_t first, std::uint32_t last, std::uint32_t end) {
+		b->fighter[0].Set<std::uint32_t>(vector, first);
+		b->fighter[0].Set<std::uint32_t>(vector + 4, last);
+		b->fighter[0].Set<std::uint32_t>(vector + 8, end);
+	};
+	const struct {
+		std::uint32_t first, last, end;
+	} shapes[] = {
+		{at(0), at(6), 8},          // a deque: proxy, map above it, a small map size
+		{at(6), at(0), at(8)},      // reversed
+		{at(0), at(6), at(4)},      // past its own capacity
+		{0, at(2), at(4)},          // elements behind a null first
+	};
+	for (const auto& s : shapes) {
+		set(s.first, s.last, s.end);
+		const std::uint64_t before = Save(*b, hash, HashScope::Local).value;
+		words[1] ^= 0xFF; // inside [first, last) of the misread range: never read
+		CHECK_EQ(Save(*b, hash, HashScope::Local).value, before);
+	}
+	set(at(0), at(6), at(8)); // a vector: read
+	const std::uint64_t vectorHash = Save(*b, hash, HashScope::Local).value;
+	words[1] ^= 0xFF;
+	CHECK(Save(*b, hash, HashScope::Local).value != vectorHash);
 }
 
 void NothingAllocatesPerHash() {
@@ -370,6 +406,7 @@ int main() {
 	TheRegionsAndTheStreamCount();
 	AVectorsContentsCountLocallyByValue();
 	AVectorsMaskedElementWordsNeverCount();
+	ATripleNotLaidOutAsAVectorIsNeverReadThrough();
 	NothingAllocatesPerHash();
 	TheCostOfOneHash();
 	return 0;
