@@ -26,7 +26,7 @@ struct Battle {
 	FakeSystem system;
 	FakeObject<0x8E0> container;
 	struct Control {
-		std::uint32_t vftable = 0, uses = 1, weaks = 1; // the owner array's reference
+		std::uint32_t vftable = 0, uses = 2, weaks = 1; // the owner array's reference and the stack entry's
 	};
 	std::array<Control, kCapacity> controls{};
 	std::array<VfxGroup, 4> groups{}; // the group vector's buffer, room for four
@@ -55,9 +55,13 @@ struct Battle {
 		View().SetNextFree(i + 1);
 		return View().FreeEntry(i).object;
 	}
+	// The game's give-back: entry[--next free] = the object's shared_ptr (an assignment: counts moved).
 	void Give(std::uint32_t object) {
 		const std::uint16_t i = View().NextFree() - 1;
 		View().SetNextFree(i);
+		const VfxShared old = View().FreeEntry(i);
+		--controls[(old.object - 0x1000) / 0x100].uses;
+		++controls[(object - 0x1000) / 0x100].uses;
 		View().SetFreeEntry(i, Shared((object - 0x1000) / 0x100));
 	}
 	// Every stack entry keeps its own object's control block.
@@ -93,11 +97,12 @@ struct Battle {
 		*view.GroupAt(count - 1) = VfxGroup{};
 		view.SetGroupCount(count - 1);
 	}
-	// Each control's count is its owner's plus the ring entries naming it.
+	// Each control's count is its owner's plus the stack and ring entries naming it.
 	bool CountsRight() {
 		std::array<std::uint32_t, kCapacity> expected;
 		expected.fill(1);
 		VfxContainerView view = View();
+		for (std::size_t i = 0; i < kCapacity; ++i) ++expected[(view.FreeEntry(i).object - 0x1000) / 0x100];
 		for (int g = 0; g < view.GroupCount(); ++g)
 			for (const VfxShared& e : view.GroupAt(static_cast<std::size_t>(g))->ring)
 				if (e.object) ++expected[(e.object - 0x1000) / 0x100];
@@ -119,11 +124,12 @@ void ARestorePutsTheFreeOrderBack() {
 	CHECK_EQ(b->View().FreeEntry(b->View().NextFree()).object, second); // the replay would take the other slot first
 	const VfxBookkeepingRestore r = books.Restore(10);
 	CHECK_EQ(r.containers, 1);
-	CHECK_EQ(r.unknown, 0);
+	CHECK_EQ(r.Unknown(), 0);
 	CHECK_EQ(b->View().NextFree(), 1);
 	CHECK_EQ(b->Spawn(), first);
 	CHECK_EQ(b->Spawn(), second);
 	CHECK(b->PairsWhole());
+	CHECK(b->CountsRight());
 }
 
 // An object reclaimed after the saved frame leaves the free region at the restore and is given back by the replay.
@@ -136,10 +142,13 @@ void AnOwedReclaimLeavesTheFreeRegionUntilGivenBack() {
 	CHECK_EQ(books.Restore(20).containers, 1);
 	CHECK_EQ(b->View().NextFree(), 1); // as saved: the held object's slot is not free
 	CHECK(b->View().FreeEntry(b->View().NextFree()).object != held);
-	books.GiveBack(b->View().Address(), held); // the replay of the reclaim
+	CHECK(books.GiveBack(b->View().Address(), held)); // the replay of the reclaim
 	CHECK_EQ(b->View().NextFree(), 0);
 	CHECK_EQ(b->View().FreeEntry(0).object, held);
 	CHECK(b->PairsWhole());
+	CHECK(b->CountsRight());
+	CHECK(!books.GiveBack(b->View().Address(), held)); // free already: never given back twice
+	CHECK_EQ(b->View().NextFree(), 0);
 	CHECK_EQ(books.Restore(99).containers, 0); // never saved
 }
 
@@ -152,7 +161,7 @@ void TheListToggleAndHighWaterComeBack() {
 	books.Save(30, b->System());
 	b->View().SetListToggle(0);
 	b->View().SetHighWater(5);
-	CHECK_EQ(books.Restore(30).unknown, 0);
+	CHECK_EQ(books.Restore(30).Unknown(), 0);
 	CHECK_EQ(b->View().ListToggle(), 1);
 	CHECK_EQ(b->View().HighWater(), 3);
 }
@@ -170,7 +179,7 @@ void TheGroupRecordsComeBackWithTheirCounts() {
 	b->Group(1, 0xC, Battle::Object(4)); // a new group in its place
 	CHECK(b->CountsRight());
 	const VfxBookkeepingRestore r = books.Restore(40);
-	CHECK_EQ(r.unknown, 0);
+	CHECK_EQ(r.Unknown(), 0);
 	VfxContainerView view = b->View();
 	CHECK_EQ(view.GroupCount(), 2);
 	CHECK_EQ(view.Group(0).key, 0xAu);
@@ -190,8 +199,35 @@ void AGroupNamingAStrangerIsLeftAlone() {
 	books.Save(50, b->System());
 	b->Group(0, 0xA, Battle::Object(1));
 	b->View().GroupAt(0)->ring[1] = VfxShared{0xDEAD000, 0}; // not one of the container's
-	CHECK_EQ(books.Restore(50).unknown, 1);
+	CHECK_EQ(books.Restore(50).groups, 1);
 	CHECK_EQ(b->View().GroupCount(), 1);
+}
+
+// Slots given back out of spawn order overwrite the stack's history below next free: an object taken may no longer be
+// named there, and a free one is named twice. The restore and the replay's give-back still work (before 2026-12-04 they
+// searched the history: the restore gave up, and a give-back could find a free object's old entry and give it again).
+void TheStackHistoryNeedNotNameTheTakenSlots() {
+	auto b = std::make_unique<Battle>();
+	VfxBookkeeping books;
+	const std::uint32_t a = b->Spawn(), c = b->Spawn(), d = b->Spawn(); // entries 0..2
+	b->Give(a); // entry 2 := a: d (taken) is no longer named below next free, a is named twice
+	CHECK_EQ(b->View().NextFree(), 2);
+	books.Save(60, b->System()); // free: a, then 3..7
+	b->Give(d); // the first play's reclaim of d in the update of 60: entry 1 := d, c (taken) unnamed
+	b->Give(c); // and of c: entry 0 := c
+	const VfxBookkeepingRestore r = books.Restore(60);
+	CHECK_EQ(r.Unknown(), 0);
+	CHECK_EQ(b->View().NextFree(), 2);
+	CHECK_EQ(b->View().FreeEntry(2).object, a);
+	CHECK(b->CountsRight());
+	CHECK(books.GiveBack(b->View().Address(), d)); // the replay's owed kills, in the first play's order
+	CHECK(books.GiveBack(b->View().Address(), c));
+	CHECK_EQ(b->View().NextFree(), 0);
+	CHECK_EQ(b->View().FreeEntry(0).object, c);
+	CHECK_EQ(b->View().FreeEntry(1).object, d);
+	CHECK(!books.GiveBack(b->View().Address(), a)); // a is free: its old entries say nothing
+	CHECK(b->CountsRight());
+	CHECK(b->PairsWhole());
 }
 
 } // namespace
@@ -202,5 +238,6 @@ int main() {
 	TheListToggleAndHighWaterComeBack();
 	TheGroupRecordsComeBackWithTheirCounts();
 	AGroupNamingAStrangerIsLeftAlone();
+	TheStackHistoryNeedNotNameTheTakenSlots();
 	return 0;
 }

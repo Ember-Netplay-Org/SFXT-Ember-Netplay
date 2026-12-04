@@ -6,7 +6,10 @@
 //   - the whole save and the whole load, timed (LabClock), beside GameBattle's per-step times;
 //   - with X1 on, the frame key's lines (the state-graft engineer's list): per save `x1: save F key {lo,hi} vfx N
 //     stamped-after K` (K: live Vfx objects with a spawn id above hi), per load `x1: restore F killed K kept M dangling D`
-//     (D: live Vfx objects with a spawn id above the restored key's hi, which must stay 0), from game::CountVfx.
+//     (D: live Vfx objects with a spawn id above the restored key's hi, which must stay 0), from game::CountVfx, and
+//     after both, a line when a container's slots go out of balance or come back (game::AccountStack);
+//   - after every load, the orphan audit (game::AuditEvaOwners: every live Eva effect has exactly one owner): an `eva:`
+//     line for each of the first unclean restores, and the battle's count in its summary (OwnersLine).
 // Reads the game, never writes it. Game thread only.
 
 #include <array>
@@ -66,6 +69,9 @@ public:
 	// With X1 on, after each outer frame: the effects' trace when it moved (counts, reclaims through the hold, new
 	// callers), attributed to `frame`.
 	void LogEffectsTrace(int frame);
+	// The orphan audit's battle line (R2's `eva: orphans 0`): restores audited, the unclean ones and the worst counts. At
+	// the battle's end the live state is audited once more.
+	std::string OwnersLine();
 	// SFXT_LAB_FRAMES: every frame's first save and the inputs fed before it go to the record too (null: none).
 	void SetRecord(FrameRecord* record) { record_ = record; }
 
@@ -100,6 +106,14 @@ private:
 	VfxTraceLog::Counts traceLogged_{};
 	std::uint32_t reclaimsLogged_ = 0;
 	bool unreadableLogged_ = false;
+	void CheckStacks(const char* when, int frame);
+	std::array<bool, 32> unbalanced_{}; // per container, in the System's order: out of balance at the last check
+	struct Owners {
+		unsigned audits = 0, unclean = 0, logged = 0;
+		int orphans = 0, shared = 0, dangling = 0, live = 0; // the worst of each
+	};
+	void AuditOwners(const char* when, int frame);
+	Owners owners_;
 };
 
 } // namespace sfxt::lab

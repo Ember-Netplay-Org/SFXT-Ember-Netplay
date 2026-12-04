@@ -9,9 +9,11 @@
 //     order, which is spawn order: two objects spawned in one update come back reversed, so the replay's spawns took
 //     each other's slots and the arena differed from the first play's (desktop synctest, ELV/0, frame 977: two slots'
 //     words swapped in Vfx::Impl::Container #0). A reclaim inside the window gives a slot back that the frame before it
-//     still held. The saved free region (which objects, in which order) is put back by permuting the entries, never
-//     writing them anew, so every control block keeps its count. An object a reclaim gave back after the frame
-//     (VfxReclaim's owed kill) leaves the free region and is given back again by the replay of that reclaim (GiveBack).
+//     still held. The saved free region (which objects, in which order) is put back, each entry written as the game
+//     writes one (the container's own shared_ptr of the object, counts moved). The entries below next free are history:
+//     a spawn copies its entry and leaves it, a give-back overwrites the next one down, so they neither list the taken
+//     slots nor name every object; nothing reads them. An object a reclaim gave back after the frame (VfxReclaim's owed
+//     kill) leaves the free region and is given back again by the replay of that reclaim (GiveBack).
 //   - The list toggle and the high-water index: which of the two live lists the next listed object joins, flipped by
 //     every listing, so a replay after a restore would list objects into the other list and walk them (reclaim, update)
 //     in another order.
@@ -36,9 +38,11 @@
 namespace sfxt::game {
 
 struct VfxBookkeepingRestore {
-	int containers = 0; // put back
-	int unknown = 0;    // a saved container gone or laid out otherwise, a saved free object no longer in its stack, or
-	                    // group records that do not fit or name an object not the container's: left as they were
+	int containers = 0;  // put back
+	int laidOut = 0;     // a saved container's capacity or stack no longer as saved: left as it was
+	int freeMissing = 0; // a saved free object not one of the container's own: the stack left as it was
+	int groups = 0;      // group records that do not fit or name an object not the container's: left as they were
+	int Unknown() const { return laidOut + freeMissing + groups; }
 };
 
 class VfxBookkeeping {
@@ -52,7 +56,8 @@ public:
 	// The state saved for `frame` back, after the containers' own restore. Unsaved or overwritten: nothing written.
 	VfxBookkeepingRestore Restore(std::uint32_t frame);
 	// The replay of a reclaim gives `object`'s slot back as the first play did (its entry moved to the free region's top).
-	void GiveBack(std::uintptr_t container, std::uintptr_t object);
+	// False: its slot is free already (or the stack is not plausible), nothing written.
+	bool GiveBack(std::uintptr_t container, std::uintptr_t object);
 	void Clear();
 
 private:

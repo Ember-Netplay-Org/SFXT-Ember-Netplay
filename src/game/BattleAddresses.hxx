@@ -79,7 +79,7 @@ struct BattleAddresses {
 	struct { Code readPads; Vtable director, detailDirector; } input;
 	struct {
 		Vtable timeDirector, matchDirector, replayDirector, rankDirector, trainingDirector, viewDirector, blackOutDirector;
-		Vtable charaActor, projectileActor, soundActor, decorActor, decorFxActor, fieldActor;
+		Vtable charaActor, projectileActor, soundActor, decorActor, decorFxActor, fieldActor, vfxParticleVisual, decorFxParticle;
 		Vtable charaCoordinator, projectileCoordinator, projectileManager, vfxActor, vfxContainer, postEffectActor, teamActor,
 			aiActor, itemActor, itemBlrMask, itemBlrClaw, itemCdyKnife;
 		const MementoEntry* mementos = nullptr;

@@ -48,6 +48,10 @@ VTABLE(objects, soundActor, 0xE39DCC, 0xE34D9C, ".?AVActor@Detail@Sound@Battle@S
 VTABLE(objects, decorActor, 0xE38C64, 0xE33C34, ".?AVActor@Detail@Decor@Battle@SFTK@XG@@")
 VTABLE(objects, decorFxActor, 0xE3BCBC, 0xE36C8C, ".?AVActor@Detail@DecorFx@Battle@SFTK@XG@@")
 VTABLE(objects, fieldActor, 0xE377C4, 0xE32794, ".?AVActor@Detail@Field@Battle@SFTK@XG@@")
+// The two components that own an Eva effect (the orphan audit, EvaOwners.hxx): a Vfx object's particle visual (+0x108)
+// and a stage effect actor's particle component (+0x14).
+VTABLE(objects, vfxParticleVisual, 0xE3A8DC, 0xE358AC, ".?AVParticleVisualComponent@Impl@Vfx@Battle@SFTK@XG@@")
+VTABLE(objects, decorFxParticle, 0xE3BD44, 0xE36D14, ".?AVParticleComponent@DecorFx@Battle@SFTK@XG@@")
 
 // The recording classes the RING rows below need (package B3): the memento tables' vftables of every class whose slot 6
 // records into a ring of its own, named here so a RING row can name its class.
