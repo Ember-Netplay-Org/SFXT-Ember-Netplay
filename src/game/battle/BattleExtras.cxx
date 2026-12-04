@@ -33,6 +33,11 @@ constexpr Range kTeam = {0x40, 0x80};
 constexpr Range kUpdateControl = {0x10, 0x40};
 constexpr Range kFreezeLatch = {0x1E4, 0x1E8};
 constexpr Range kVoiceState = {0x170, 0x178};
+// E12: the camera actor's state past its EmCamera pointers and current-camera shared_ptr (constructor S 0x8A2070 writes
+// up to +0x124), and each EmCamera past its vftable (0xE0 bytes, constructor S 0xAF85B0).
+constexpr Range kCameraState = {0x74, 0x128};
+constexpr std::size_t kEmCameras[] = {0x54, 0x5C, 0x64};
+constexpr Range kEmCamera = {0x4, 0xE0};
 // E11: Battle::ReplayIO's four slots ({+0x10 + 0x94 i}, state +0x8C: 0 idle, 1 record, 2 play).
 constexpr std::size_t kReplaySlots = 0x10, kReplaySlotSize = 0x94, kReplaySlotCount = 4, kReplayState = 0x8C;
 
@@ -63,6 +68,7 @@ const char* Describe(ExtraPart part) {
 	case ExtraPart::FreezeLatch: return "E7 freeze latch";
 	case ExtraPart::Voice: return "E8 voice";
 	case ExtraPart::Seed: return "E9 embedded seed";
+	case ExtraPart::Camera: return "E12 camera";
 	}
 	return "";
 }
@@ -150,6 +156,14 @@ ExtrasBind BattleExtras::FindOwners(const BattleSystem& s) {
 			AddFixed(ExtraPart::Voice, RegionKind::Plain, fighter, voice + kVoiceState.begin, kVoiceState.end - kVoiceState.begin);
 		}
 	});
+	if (void* camera = s.Find(a.objects.cameraActor)) {
+		AddFixed(ExtraPart::Camera, RegionKind::Camera, camera, Bytes(camera) + kCameraState.begin, kCameraState.end - kCameraState.begin);
+		for (const std::size_t at : kEmCameras) {
+			std::uint8_t* em;
+			std::memcpy(&em, Bytes(camera) + at, sizeof em);
+			if (em) AddFixed(ExtraPart::Camera, RegionKind::Camera, camera, em + kEmCamera.begin, kEmCamera.end - kEmCamera.begin);
+		}
+	}
 	if (fighters == 0) return ExtrasBind::NoFighters;
 	return everyMotion ? ExtrasBind::Bound : ExtrasBind::NoActionComponent;
 }
@@ -220,7 +234,8 @@ ExtrasRestore BattleExtras::Restore(int slotIndex, const BattleSystem& s) {
 		}
 		const std::uint8_t* saved = slot.bytes.data() + r.offset;
 		switch (r.kind) {
-		case RegionKind::Plain: std::memcpy(r.at, saved, r.size); break;
+		case RegionKind::Plain:
+		case RegionKind::Camera: std::memcpy(r.at, saved, r.size); break;
 		case RegionKind::FighterTail:
 			net::RestoreFighterTail(r.at, saved, r.size, [&](const net::LiveWords&) { ++result.liveWordsKept; });
 			break;
