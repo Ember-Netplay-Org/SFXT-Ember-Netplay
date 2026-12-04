@@ -104,11 +104,6 @@ class Edits(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.root, ignore_errors=True)
 
-    def test_locate_finds_the_second_library(self):
-        game = ss.locate_game(str(self.steam), ss.SFXT_APPID)
-        self.assertEqual(Path(game.game_dir), (self.library / "steamapps/common/Street Fighter X Tekken").resolve())
-        self.assertEqual(Path(game.compat), (self.library / "steamapps/compatdata/209120").resolve())
-        self.assertIsNone(ss.locate_game(str(self.steam), 1))
 
     def test_users_skip_the_anonymous_id(self):
         self.assertEqual([os.path.basename(u) for u in ss.steam_users(str(self.steam))], ["12345678"])
@@ -133,22 +128,10 @@ class Edits(unittest.TestCase):
         self.assertEqual(mapping.path("2147483649", "name"), "proton_9")
         self.assertEqual(mapping.path("45760", "name"), "proton_9")
 
-    def test_launch_options_touch_only_the_game(self):
-        path = self.steam / "userdata/12345678/config/localconfig.vdf"
-        tree = ss.parse_text_vdf(path.read_text(encoding="utf-8"))
-        option = ss.game_entry_option("/pfx/drive_c/SFxT-Ember/sfxt-ember-launcher.exe", '--game "Z:/g"')
-        ss.set_launch_options(tree, ss.SFXT_APPID, option)
-        apps = tree.path("UserLocalConfigStore", "Software", "Valve", "Steam", "apps")
-        self.assertEqual(apps.path("209120", "LaunchOptions"), option)
-        self.assertEqual(apps.path("209120", "LastPlayed"), "1730000000")
-        self.assertEqual(apps.path("45760", "LaunchOptions"), "PROTON_LOG=1 %command%")
-        self.assertEqual(option, "bash -c 'exec \"${@/*[Ss][Ff][Tt][Kk].[Ee][Xx][Ee]/"
-                                 "/pfx/drive_c/SFxT-Ember/sfxt-ember-launcher.exe}\" --game \"Z:/g\"' -- %command%")
-
     def test_unsafe_paths_are_refused(self):
         for bad in ("/a'b/x.exe", "/a$b/x.exe", '/a"b/x.exe', "/a&b/x.exe"):
             with self.assertRaises(ss.SteamError, msg=bad):
-                ss.game_entry_option(bad, "")
+                ss.check_path(bad)
 
     def test_shortcut_command_writes_entry_pictures_and_proton(self):
         exe = self.root / "Ember/sfxt-ember-launcher.exe"
@@ -212,7 +195,6 @@ class Edits(unittest.TestCase):
         before = sorted(str(p) for p in self.root.rglob("*"))
         exe = self.root / "Ember/sfxt-ember-launcher.exe"
         self.assertEqual(ss.main(["shortcut", "--steam", str(self.steam), "--exe", str(exe), "--dry-run"]), 0)
-        self.assertEqual(ss.main(["game-entry", "--steam", str(self.steam), "--exe", "/pfx/x.exe", "--dry-run"]), 0)
         self.assertEqual(sorted(str(p) for p in self.root.rglob("*")), before)
 
 

@@ -97,20 +97,18 @@ void TestPlan() {
 	Plan plan = PlanEnvironment(portable, ember, "", Env({{L"PATH", L"C:\\Windows"}}));
 	CHECK_EQ(N(Value(plan, L"SFXT_DATA_DIR")), std::string("F:\\R\\SFxT Ember\\data"));
 	CHECK_EQ(N(Value(plan, L"SFXT_FAST_BOOT")), std::string("1"));
-	CHECK_EQ(N(Value(plan, L"SteamAppId")), std::string("209120"));
-	CHECK_EQ(N(Value(plan, L"SteamGameId")), std::string("209120"));
+	CHECK_EQ(N(Value(plan, L"SteamAppId")), std::string("(none)"));   // no Steam app id: the Steam copy is not played
 	CHECK_EQ(N(plan.back().first), std::string("PATH"));
 	CHECK_EQ(N(plan.back().second), std::string("F:\\R\\SFxT Ember;C:\\Windows"));
 
 	// sfxt.env first, and what it sets is not defaulted over; the process's own values are kept too.
 	plan = PlanEnvironment(portable, ember, "SFXT_DATA_DIR=D:\\data\nSFXT_FAST_BOOT=0\nPATH=D:\\tools\n",
-		Env({{L"PATH", L"C:\\Windows"}, {L"SteamAppId", L"1"}}));
+		Env({{L"PATH", L"C:\\Windows"}}));
 	CHECK_EQ(N(plan[0].first), std::string("SFXT_DATA_DIR"));
 	CHECK_EQ(N(Value(plan, L"SFXT_DATA_DIR")), std::string("D:\\data"));
 	CHECK_EQ(Count(plan, L"SFXT_DATA_DIR"), size_t{1});
 	CHECK_EQ(N(Value(plan, L"SFXT_FAST_BOOT")), std::string("0"));
 	CHECK_EQ(Count(plan, L"SFXT_FAST_BOOT"), size_t{1});
-	CHECK_EQ(N(Value(plan, L"SteamAppId")), std::string("(none)"));   // Steam started it
 	CHECK_EQ(N(plan.back().second), std::string("F:\\R\\SFxT Ember;D:\\tools"));
 
 	// A data dir from the user's environment wins over Portable; Portable=0 leaves %APPDATA%\sfxt.

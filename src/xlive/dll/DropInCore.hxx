@@ -29,7 +29,6 @@ constexpr const wchar_t* kEnvFile = L"sfxt.env";
 constexpr const wchar_t* kDataFolder = L"data";
 // The launcher sets it for the game it starts (BUILD_PLAN I11): its sidecar is injected, so ember.ini is not read.
 constexpr const wchar_t* kLaunchedVar = L"SFXT_LAUNCHED";
-constexpr const wchar_t* kSteamAppId = L"209120";
 
 struct Config {
 	std::wstring emberDir;            // as written; empty when ember.ini has none
@@ -52,7 +51,8 @@ using EnvLookup = std::function<bool(const std::wstring& name, std::wstring& val
 
 // What the stub sets, in order, given the process's environment (lookup) and the Ember folder's sfxt.env text. As the
 // launcher: sfxt.env first (it may name the data dir); then, each only when still unset, SFXT_DATA_DIR =
-// <emberDir>\data (Portable=1), SFXT_FAST_BOOT=1, SteamAppId and SteamGameId = 209120; then PATH with emberDir first.
+// <emberDir>\data (Portable=1), SFXT_FAST_BOOT=1; then PATH with emberDir first. No Steam app id: the
+// Community exe imports no Steam API, and the Steam copy is not supported (Kate, 2026-12-04).
 std::vector<std::pair<std::wstring, std::wstring>> PlanEnvironment(const Config& config, const std::wstring& emberDir,
 	const std::string& envFileText, const EnvLookup& lookup);
 
