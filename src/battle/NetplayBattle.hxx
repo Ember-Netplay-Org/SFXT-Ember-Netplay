@@ -85,10 +85,12 @@ constexpr std::uint16_t kPadDirections = 0x000F;
 // Where this machine's pad comes from instead of its controller: a developer's bot (lab builds). Asked at every step with
 // the side this machine plays and the session frame the pad is for: a step that does not advance (synchronizing, a
 // prediction stall) asks again for the same frame and must get the same pad, so two copies' bots stay frame for frame
-// together whatever each copy's stalls (a mirrored pair stays a mirror). A frame below the last asked is a new battle.
+// together whatever each copy's stalls (a mirrored pair stays a mirror). The battle that owns it says when a battle
+// begins (BeginBattle, before the battle's first PadFor); within one the frames asked never go back.
 class PadSource {
 public:
 	virtual ~PadSource() = default;
+	virtual void BeginBattle() = 0;
 	virtual std::uint16_t PadFor(int side, int frame) = 0;
 };
 

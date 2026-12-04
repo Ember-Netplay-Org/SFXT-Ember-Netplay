@@ -1,6 +1,7 @@
 #include "lab/NetplayBot.hxx"
 
 #include <array>
+#include <cassert>
 #include <cstdint>
 #include <memory>
 
@@ -16,8 +17,13 @@ namespace {
 class BotPads final : public battle::PadSource {
 public:
 	BotPads(BotProfile profile, std::uint32_t seed) : profile_(profile), seed_(seed), bot_(profile, seed) {}
+	void BeginBattle() override {
+		bot_ = LabBot(profile_, seed_ + battles_++ * LabBot::kBattleSeedStep);
+		pads_ = {};
+		asked_ = -1;
+	}
 	std::uint16_t PadFor(int side, int frame) override {
-		if (frame < asked_) bot_ = LabBot(profile_, seed_ + ++battles_ * LabBot::kBattleSeedStep), pads_ = {};
+		assert(frame >= asked_ && "NetplayBot: a battle's frames never go back (BeginBattle starts the next)");
 		asked_ = frame;
 		while (static_cast<std::int64_t>(bot_.Frame()) <= frame) pads_ = bot_.Next();
 		return pads_[static_cast<std::size_t>(side)];
@@ -29,7 +35,7 @@ private:
 	LabBot bot_;
 	std::array<std::uint16_t, LabBot::kSlots> pads_{};
 	int asked_ = -1;
-	std::uint32_t battles_ = 0;
+	std::uint32_t battles_ = 0; // begun
 };
 
 } // namespace

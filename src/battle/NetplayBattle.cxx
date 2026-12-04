@@ -180,6 +180,7 @@ void NetplayBattle::Begin(void* system) {
 		return;
 	}
 	phase_ = BattlePhase::Loaded;
+	if (padSource_) padSource_->BeginBattle();
 	fought_ = false;
 	checkpoints_.clear();
 	nextPaceLine_ = kPaceLineFrames;

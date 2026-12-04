@@ -9,8 +9,10 @@
 #include <string>
 #include <vector>
 
+#include "battle/NetplayBattle.hxx"
 #include "lab/LabBot.hxx"
 #include "lab/LabOptions.hxx"
+#include "lab/NetplayBot.hxx"
 #include "test_support.hxx"
 
 using sfxt::lab::BotProfile;
@@ -243,9 +245,33 @@ void CrossArtsFaceTheSidesForward() {
 	CHECK(crossArts > 100);
 }
 
+// A room match's bot (lab/NetplayBot): the battle that owns it says when a battle begins; battle n plays the seed moved on
+// by n - 1 steps, and a frame asked again gets the same pad.
+void TheNetplayBotStartsEachBattleOnItsOwnSeed() {
+	const auto bot = sfxt::lab::MakeNetplayBot({BotProfile::Standard, 5});
+	bot->BeginBattle();
+	LabBot first(BotProfile::Standard, 5);
+	std::vector<std::uint16_t> firstPads;
+	for (int f = 0; f < 200; ++f) {
+		firstPads.push_back(bot->PadFor(1, f));
+		CHECK_EQ(firstPads.back(), first.Next()[1]);
+		CHECK_EQ(bot->PadFor(1, f), firstPads.back()); // a stalled step asks again
+	}
+	bot->BeginBattle();
+	LabBot second(BotProfile::Standard, 5 + LabBot::kBattleSeedStep);
+	bool differs = false;
+	for (int f = 0; f < 200; ++f) {
+		const std::uint16_t pad = bot->PadFor(1, f);
+		CHECK_EQ(pad, second.Next()[1]);
+		differs = differs || pad != firstPads[static_cast<std::size_t>(f)];
+	}
+	CHECK(differs);
+}
+
 int main() {
 	TheSameSeedPlaysTheSameBattle();
 	CrossArtsFaceTheSidesForward();
+	TheNetplayBotStartsEachBattleOnItsOwnSeed();
 	TheTwoSlotsPlayDifferently();
 	IdlePlaysNothing();
 	MirrorPlaysTheTurnedPad();
