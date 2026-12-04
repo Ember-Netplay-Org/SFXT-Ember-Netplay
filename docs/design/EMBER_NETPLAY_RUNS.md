@@ -828,15 +828,32 @@ Wine `+process` trace): CreateProcess 70-94 ms, the thread began 61-81 ms after 
 26-32 ms, the runtime's start took 4-16 ms; both pairs PASS (145/145, 151/151). Desktop f1: 953 ms, the menu waited 16 ms.
 At load ~4-7 the old 55 s case did not come back; it was only ever seen at load ~15.
 
+**After the reboot (laptop on the RTX 3060 again; the h3 copies before it ran on the AMD iGPU fallback, so only their
+helper and CreateProcess times count).** h3 (rig pair, load 31.7 from SF4's hotfix build): CreateProcess 97 and 129 ms,
+the main menu waited 52 and 47 ms. F10 (bac2413f, a real key under the display lock): "dev room: waiting in Training for
+an opponent", then "training: back to the room (F10)" and the battle left for the main menu. Go now on 9cf2161c (Enter
+now through the shell's `takesMessage` with the whole message, b37be52a): one "shell: go now on the Training call
+(Enter)" for the press (no repeats counted), the battle left, match 1 of 1 played, checkpoints 145/145, Setting diff 0
+value differences.
+
+**f2-decoder (desktop, 86d09c05, two empty-cache copies beside a lab copy, while the copies' 40 MB folders were still
+being scanned):** pictures "66 ready over 12 frames; decoding 1,992 ms on the decoder's thread; textures 1.5 ms in all,
+0.5 ms in the busiest frame" (c2 alike). Two other first-start costs showed: the main menu's first notice parsed the
+library's 14 text catalogs on the game thread (overlay 3,996 and 3,626 ms in the frame before the runtime) and the
+runtime's start took 2.8 and 2.4 s (the library's `StartHelper` on a busy disk); c2 had one hang line in the shell's
+first draw (2.8 s). 9cf2161c reads the catalogs on a thread of their own at the sidecar's start, and the notice waits for
+them. **f3-text (desktop, 9cf2161c, the same setup):** the catalogs read in 31 ms off the game thread; both copies took
+all 155 looks in 395 s, none given up, no hang line; the textures' busiest frame 0.6-0.9 ms; no frame over 20 ms in the
+costume pass's part; the only long frames of Ember's were the runtime's start (262 and 296 ms, once per install) and
+one overlay frame of 68 ms as the pass ended; the rest were the game's own loads (up to 93 ms).
+
 ### State and next steps, in order
 
-State: `ember/integration` at the commit that adds this text; bac2413f with library d4f81ac1a was the last build (103
-tests), staged on both laptop rigs and the desktop int rig. e0342750 and bdaa772b (the decoder, the helper after the
-hooks) are not built yet: the laptop was held for SF4's tournament hotfix.
+State: `ember/integration` at the commit that adds this text; 9cf2161c with library d4f81ac1a is the last build (103
+tests), staged on both laptop rigs and the desktop int rig.
 
-1. Build e0342750/bdaa772b; the desktop proof again beside two other copies (no overlay frame over ~20 ms from
-   pictures); the 4-copy boot at load ~15; F10/Go now and the pad checks (pause menu's Character Select, recording,
-   the dummy's reply) under the display lock.
+1. The pad checks (the pause menu's Character Select, recording and the dummy's reply from a pad, the pad's Go now, the
+   chord's hold) are the third training engineer's (`ember/training-2`), with training's structure findings.
 2. The final pass when the coordinator calls it: the reduced cross-machine pass (EMBER_DETERMINISM.md section 8), two-copy
    delay 0 and 2 on All floors, Windows v Proton once (with `sfxt-wvp.sh`'s new wait), the shell at three sizes.
 3. With the lab: tag and Cross Art counts; with the library (Kate): the optional `MatchGone` adapter call.
