@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Checks every address of the battle address table against an SFTK.exe.
+"""Checks every address of the game's address tables against an SFTK.exe.
 
 usage: python -I tools/check_addresses.py <exe> <steam|community>
 
-The tables are the address tables of TABLES (src/game/BattleAddresses.inc, the same file the C++ table is built from),
+The tables are the address tables of TABLES (src/game/BattleAddresses.inc and PortAddresses.inc, the files the C++
+tables are built from),
 read by tools/address_table.py, plus src/game/MementoTable.inc or MementoTable.Community.inc. Each row says what to
 verify:
 
@@ -38,7 +39,7 @@ SLOTS_IN_CODE = 2
 SRC_GAME = Path(__file__).resolve().parent.parent / "src" / "game"
 # The address tables checked, each in address_table.py's row form; their RING and SEED rows name VTABLE rows (and
 # rng.emRandom) of the same table.
-TABLES = [SRC_GAME / "BattleAddresses.inc"]
+TABLES = [SRC_GAME / "BattleAddresses.inc", SRC_GAME / "PortAddresses.inc"]
 VERIFIED_BY = {"CODE": "signature", "VTABLE": "rtti"}  # the row argument a CODE or VTABLE row is checked by
 MEMENTO_TABLES = {"steam": "MementoTable.inc", "community": "MementoTable.Community.inc"}
 MEMENTO = re.compile(r'^\s*\{(0x[0-9A-Fa-f]+), 0x[0-9A-Fa-f]+\},\s*// (.+)$')

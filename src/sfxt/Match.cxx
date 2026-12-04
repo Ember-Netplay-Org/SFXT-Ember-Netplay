@@ -21,7 +21,6 @@
 
 #include "DevLaunch.hxx"
 #include "FastBoot.hxx"
-#include "OnlineBuild.hxx"
 #include "PolledFile.hxx"
 #include "Sfxt.hxx"
 #include "game/GameLog.hxx"
@@ -32,6 +31,7 @@
 #include "game/CustomizeData.hxx"
 #include "game/CustomizeEditor.hxx"
 #include "game/MenuPadHold.hxx"
+#include "game/PortAddresses.hxx"
 #include "game/VersusLaunch.hxx"
 
 namespace sfxt {
@@ -91,7 +91,7 @@ void Press(DWORD* entry, DWORD mask) {
 	entry[4] |= mask;
 }
 
-// The pad manager's input devices (OnlineBuild::padDevices / padAssign): a getter of the static device list, and the
+// The pad manager's input devices (PortAddresses fastBoot.padDevices / padAssign): a getter of the static device list, and the
 // assign PadPressed uses when an unassigned device presses (eax manager, ecx menu pad, stack device; ret 4).
 // The getter returns a fixed address (C 0x7C9A40 `mov eax,11CB7FCh`, S 0x7CE650 `mov eax,11D1A24h`). The layout below
 // is as mapped at that returned address: first, last, end of the Device* array. It is not asserted to be a stock VC9
@@ -113,6 +113,14 @@ void AssignPad(BYTE* manager, int pad, int device) {
 		mov ecx, pad
 		call dword ptr [fn]
 	}
+}
+
+// The RTTI class name of a polymorphic object (".?AV..."): its vftable's complete object locator (slot -1) names the
+// type descriptor, whose name starts 8 bytes in.
+const char* ClassName(const void* object) {
+	const BYTE* col = reinterpret_cast<const BYTE*>((*reinterpret_cast<void** const*>(object))[-1]);
+	const BYTE* typeDescriptor = *reinterpret_cast<const BYTE* const*>(col + 12);
+	return reinterpret_cast<const char*>(typeDescriptor + 8);
 }
 
 // A device's own status, its vtable slot 7 (thiscall, no arguments): 0 when it can be read, -1 when not. PadDevice
@@ -246,24 +254,18 @@ void MainMenuTakesInput() {
 	Log("menu: the main menu takes input, %.1f s after the start (dialogs since the last main menu: %s)", SecondsSinceStart(), seen.c_str());
 }
 
-// The exe's build as game/BattleAddresses detects it: read before the sidecar's transaction commits (System::Update,
-// which detection reads, is one of its detours).
-game::DetectResult g_exe = game::DetectError::UnknownBuild;
-
-void AttachFastBoot(const OnlineBuild* online) {
+void AttachFastBoot(const game::PortAddresses::FastBoot& sites) {
 	g_fastBoot = fastboot::Enabled(getenv("SFXT_FAST_BOOT"));
 	Log("fastboot: %s", g_fastBoot ? "on" : "off");
-	if (!g_fastBoot) g_fastBootPress.Done();
-	if (!online) {
-		if (g_fastBoot) Log("fastboot: no %s addresses: no signed-in title press, the attract demo stays", g_build->name);
+	if (!g_fastBoot) {
+		g_fastBootPress.Done();
 		return;
 	}
-	if (!g_fastBoot) return;
-	g_padDevices = reinterpret_cast<PadDevicesFn>(Rebase(online->padDevices));
-	g_padAssign = Rebase(online->padAssign);
-	g_titlePressWait = reinterpret_cast<TitleStateFn>(Rebase(online->titlePressWait));
+	g_padDevices = reinterpret_cast<PadDevicesFn>(Rebase(sites.padDevices.va));
+	g_padAssign = Rebase(sites.padAssign.va);
+	g_titlePressWait = reinterpret_cast<TitleStateFn>(Rebase(sites.titlePressWait.va));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_titlePressWait), reinterpret_cast<PVOID>(TitlePressWaitHook));
-	switch (fastboot::FreezeCountdown(reinterpret_cast<uint8_t*>(Rebase(online->fastBootCountdown)))) {
+	switch (fastboot::FreezeCountdown(reinterpret_cast<uint8_t*>(Rebase(sites.countdown.va)))) {
 	case fastboot::Countdown::Frozen:
 	case fastboot::Countdown::AlreadyFrozen:
 		g_countdownFrozen = true;
@@ -282,26 +284,22 @@ bool FastBootAtTitle() {
 	return g_fastBootPress.Pending() && g_countdownFrozen;
 }
 
-void AttachMenuHooks() {
-	g_exe = game::Detect(game::MainImage());
+void AttachMenuHooks(const game::PortAddresses& port) {
 	g_padLog = getenv("SFXT_PAD_LOG") != nullptr;
-	g_padUpdate = reinterpret_cast<PadUpdateFn>(Rebase(g_build->padUpdate));
+	g_padUpdate = reinterpret_cast<PadUpdateFn>(Rebase(port.boot.padUpdate.va));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_padUpdate), reinterpret_cast<PVOID>(PadUpdateHook));
-	const OnlineBuild* online = FindOnlineBuild(g_build->name);
-	AttachFastBoot(online);
-	// The dialog log (FAST_BOOT.md H4) and the notices: always, on a build with their address.
-	if (online && online->dialogOpen) {
-		g_dialogOpen = reinterpret_cast<DialogOpenFn>(Rebase(online->dialogOpen));
-		DetourAttach(reinterpret_cast<PVOID*>(&g_dialogOpen), reinterpret_cast<PVOID>(DialogOpenHook));
-	}
+	AttachFastBoot(port.fastBoot);
+	// The dialog log (FAST_BOOT.md H4) and the notices: always.
+	g_dialogOpen = reinterpret_cast<DialogOpenFn>(Rebase(port.fastBoot.dialogOpen.va));
+	DetourAttach(reinterpret_cast<PVOID*>(&g_dialogOpen), reinterpret_cast<PVOID>(DialogOpenHook));
 	devlaunch::Configure();
 }
 
 void InstallGameMenuHooks() {
 	game::SetGameLog([](const char* line) { Log("%s", line); });
-	const auto* exe = std::get_if<game::ExeBuild>(&g_exe);
+	const auto* exe = std::get_if<game::ExeBuild>(&game::RunningExe());
 	if (!exe) {
-		Log("menu: no game menu hooks: %s", game::Describe(std::get<game::DetectError>(g_exe)));
+		Log("menu: no game menu hooks: %s", game::Describe(std::get<game::DetectError>(game::RunningExe())));
 		return;
 	}
 	static game::HookSet hooks;

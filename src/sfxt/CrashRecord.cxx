@@ -15,10 +15,12 @@
 #include <cstring>
 #include <exception>
 #include <string>
+#include <variant>
 
 #include "Instance.hxx"
 #include "Sfxt.hxx"
 #include "StackScan.hxx"
+#include "../game/PortAddresses.hxx"
 
 #include "common/CrashDump.hxx"
 #include "common/CrashReport.hxx"
@@ -242,7 +244,8 @@ void Frame() {
 	if (!first) return;
 	first = false;
 	// The game's CRT writes its encoded purecall slot after DllMain; the engine may set a filter of its own.
-	if (g_build) *reinterpret_cast<void**>(Rebase(g_build->purecallHandler)) = EncodePointer(reinterpret_cast<void*>(&OnPureCall));
+	if (const auto* exe = std::get_if<game::ExeBuild>(&game::RunningExe()))
+		*reinterpret_cast<void**>(Rebase(game::PortAddressesFor(*exe).boot.purecallHandler.va)) = EncodePointer(reinterpret_cast<void*>(&OnPureCall));
 	TakeFilter("is taken back at the game's first frame");
 }
 

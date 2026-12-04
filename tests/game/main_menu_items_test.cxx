@@ -21,7 +21,7 @@ void RoutesEntryTwoOnly() {
 	constexpr std::size_t tableAt = 0x100 / sizeof(std::uintptr_t);
 	for (std::size_t i = 0; i < 11; ++i) image[tableAt + i] = 0x1000 + i;
 	const std::array<std::uintptr_t, 0x100> before = image;
-	const MainMenuTable table{0x400100, 0x400040, 0x1DC};
+	const PortAddresses::LiveBattle table{Code{0x400100, {}}, Code{0x400040, {}}, 0x1DC};
 	CHECK(RouteLiveBattleItem(table, &TakeEveryItem, image.data()));
 	CHECK(image[tableAt + kLiveBattleItem] != before[tableAt + kLiveBattleItem]);
 	for (std::size_t i = 0; i < image.size(); ++i)
@@ -33,9 +33,9 @@ void RoutesEntryTwoOnly() {
 }
 
 void KnowsBothBuildsTables() {
-	CHECK_EQ(MainMenuTableFor(ExeBuild::Community).cases + 4 * kLiveBattleItem, std::uintptr_t{0xB33C14}); // ADDRESSES.md top.jt2
-	CHECK_EQ(MainMenuTableFor(ExeBuild::Community).busyOffset, std::uint32_t{0x1DC});
-	CHECK_EQ(MainMenuTableFor(ExeBuild::Steam).busyOffset, std::uint32_t{0x1F0});
+	CHECK_EQ(PortAddressesFor(ExeBuild::Community).liveBattle.cases.va + 4 * kLiveBattleItem, std::uintptr_t{0xB33C14}); // ADDRESSES.md top.jt2
+	CHECK_EQ(PortAddressesFor(ExeBuild::Community).liveBattle.busyOffset, std::uint32_t{0x1DC});
+	CHECK_EQ(PortAddressesFor(ExeBuild::Steam).liveBattle.busyOffset, std::uint32_t{0x1F0});
 }
 
 } // namespace

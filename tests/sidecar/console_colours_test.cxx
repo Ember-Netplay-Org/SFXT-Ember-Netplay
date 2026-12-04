@@ -1,20 +1,22 @@
 // The console colour customs (COLOURS, ConsoleColours.hxx): the table Ember builds from the game's 40 rows, the 16
 // swatches written into a palette as the game's builder leaves it, and the table fill's sites patched on a read-only
 // executable page laid out as the Community builds have them (the instructions around each site, at the offsets
-// OnlineBuild gives; ADDRESSES.md "COLOURS").
+// PortAddresses colours gives; ADDRESSES.md "COLOURS").
 #include <windows.h>
 
 #include <cstdio>
 #include <cstring>
 
 #include "ConsoleColours.hxx"
-#include "OnlineBuild.hxx"
+#include "game/PortAddresses.hxx"
 #include "test_support.hxx"
 
 using namespace sfxt;
 using namespace sfxt::colours;
 
 namespace {
+
+using Colours = game::PortAddresses::Colours;
 
 constexpr uint32_t kTitle = 0x43430FA5;
 
@@ -121,16 +123,16 @@ void FilledSwatchesAreKept() {
 // 0x622C00 on 13d70093 and fc1d9604.
 class FillPage {
 public:
-	explicit FillPage(const OnlineBuild& b) : base_(b.colourTableBound - kBefore) {
+	explicit FillPage(const Colours& b) : base_(b.tableBound.va - kBefore) {
 		page_ = static_cast<uint8_t*>(VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
 		CHECK(page_ != nullptr);
 		memset(page_, 0xCC, 4096);
 		const uint8_t bound[] = {0x83, 0xBD, 0xA0, 0xFE, 0xFF, 0xFF, 0x28}; // cmp [ebp-160h], 28h
-		memcpy(At(b.colourTableBound) - 6, bound, sizeof bound);
-		Ref(b.colourIdRef, {0x66, 0x8B, 0x80}, 0xF3EA5C);   // mov ax, [eax+0F3EA5Ch]
-		Ref(b.colourOfferRef, {0x8B, 0x88}, 0xF3EA60);      // mov ecx, [eax+0F3EA60h]
-		Ref(b.colourTitleRef, {0x8B, 0x80}, 0xF3EA64);      // mov eax, [eax+0F3EA64h]
-		Ref(b.colourItemRef, {0x8B, 0x80}, 0xF3EA58);       // mov eax, [eax+0F3EA58h]
+		memcpy(At(b.tableBound.va) - 6, bound, sizeof bound);
+		Ref(b.idRef.va, {0x66, 0x8B, 0x80}, 0xF3EA5C);   // mov ax, [eax+0F3EA5Ch]
+		Ref(b.offerRef.va, {0x8B, 0x88}, 0xF3EA60);      // mov ecx, [eax+0F3EA60h]
+		Ref(b.titleRef.va, {0x8B, 0x80}, 0xF3EA64);      // mov eax, [eax+0F3EA64h]
+		Ref(b.itemRef.va, {0x8B, 0x80}, 0xF3EA58);       // mov eax, [eax+0F3EA58h]
 		DWORD old;
 		CHECK(VirtualProtect(page_, 4096, PAGE_EXECUTE_READ, &old));
 	}
@@ -141,8 +143,8 @@ public:
 		memcpy(&v, At(va), 4);
 		return v;
 	}
-	TableSites Sites(const OnlineBuild& b) {
-		return {At(b.colourTableBound), {At(b.colourItemRef), At(b.colourIdRef), At(b.colourOfferRef), At(b.colourTitleRef)}};
+	TableSites Sites(const Colours& b) {
+		return {At(b.tableBound.va), {At(b.itemRef.va), At(b.idRef.va), At(b.offerRef.va), At(b.titleRef.va)}};
 	}
 	DWORD Protection() const {
 		MEMORY_BASIC_INFORMATION info{};
@@ -161,38 +163,35 @@ private:
 };
 
 void TableSitesArePatched() {
-	const OnlineBuild* b = FindOnlineBuild("Community Fix v1.1");
-	CHECK(b != nullptr);
-	CHECK(b->colourTableBound < b->colourIdRef && b->colourItemRef - b->colourTableBound < 0x100); // one fill, one page
+	const Colours* b = &game::PortAddressesFor(game::ExeBuild::Community).colours;
+	CHECK(b->tableBound.va < b->idRef.va && b->itemRef.va - b->tableBound.va < 0x100); // one fill, one page
 	FillPage page(*b);
 	const uint32_t own = 0x10203040;
 	CHECK(PatchTable(page.Sites(*b), 0xF3EA58, own) == TablePatch::Patched);
-	CHECK_EQ(*page.At(b->colourTableBound), uint8_t{56});
-	CHECK_EQ(page.Imm(b->colourItemRef), own);
-	CHECK_EQ(page.Imm(b->colourIdRef), own + 4);
-	CHECK_EQ(page.Imm(b->colourOfferRef), own + 8);
-	CHECK_EQ(page.Imm(b->colourTitleRef), own + 12);
-	CHECK_EQ(*(page.At(b->colourTitleRef) - 1), uint8_t{0x80}); // the opcodes around them are untouched
+	CHECK_EQ(*page.At(b->tableBound.va), uint8_t{56});
+	CHECK_EQ(page.Imm(b->itemRef.va), own);
+	CHECK_EQ(page.Imm(b->idRef.va), own + 4);
+	CHECK_EQ(page.Imm(b->offerRef.va), own + 8);
+	CHECK_EQ(page.Imm(b->titleRef.va), own + 12);
+	CHECK_EQ(*(page.At(b->titleRef.va) - 1), uint8_t{0x80}); // the opcodes around them are untouched
 	CHECK_EQ(page.Protection(), static_cast<DWORD>(PAGE_EXECUTE_READ));
 	// A second run finds other bytes (the bound is 56): nothing written.
 	CHECK(PatchTable(page.Sites(*b), 0xF3EA58, 0x50607080) == TablePatch::Unknown);
-	CHECK_EQ(page.Imm(b->colourItemRef), own);
+	CHECK_EQ(page.Imm(b->itemRef.va), own);
 }
 
 void OtherBytesAreLeftAlone() {
-	const OnlineBuild* b = FindOnlineBuild("Community Fix v1.1");
+	const Colours* b = &game::PortAddressesFor(game::ExeBuild::Community).colours;
 	FillPage page(*b);
 	// The table somewhere else (another build's layout): every site keeps its bytes.
 	CHECK(PatchTable(page.Sites(*b), 0xF44A58, 0x10203040) == TablePatch::Unknown);
-	CHECK_EQ(*page.At(b->colourTableBound), uint8_t{40});
-	CHECK_EQ(page.Imm(b->colourItemRef), uint32_t{0xF3EA58});
-	CHECK_EQ(page.Imm(b->colourTitleRef), uint32_t{0xF3EA64});
+	CHECK_EQ(*page.At(b->tableBound.va), uint8_t{40});
+	CHECK_EQ(page.Imm(b->itemRef.va), uint32_t{0xF3EA58});
+	CHECK_EQ(page.Imm(b->titleRef.va), uint32_t{0xF3EA64});
 }
 
 void SteamIsNotPorted() {
-	const OnlineBuild* s = FindOnlineBuild("Steam");
-	CHECK(s != nullptr);
-	CHECK_EQ(s->colourPalette, uintptr_t{0});
+	CHECK(!game::PortAddressesFor(game::ExeBuild::Steam).colours.palette.Present());
 }
 
 } // namespace

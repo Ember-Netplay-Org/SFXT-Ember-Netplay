@@ -16,6 +16,7 @@
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
+#include <variant>
 
 #include <detours/detours.h>
 #if SFXT_WITH_LAB
@@ -41,10 +42,10 @@
 #include "Guests.hxx"
 #include "Instance.hxx"
 #include "OneGame.hxx"
-#include "OnlineBuild.hxx"
 #include "Sfxt.hxx"
 #include "Version.hxx"
 #include "patch/Redirect.hxx"
+#include "game/PortAddresses.hxx"
 #include "ember/EmberHost.hxx"
 #include "ember/RoomBattleInstall.hxx"
 
@@ -241,29 +242,28 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {
 	// loaded by it either.
 	if (wchar_t several[2]; !GetEnvironmentVariableW(L"SFXT_INSTANCE", several, 2)) xlive::HoldOneGame(); // unset or empty
 	ServePatch(self);
-	g_build = DetectBuild();
-	if (!g_build) {
-		Log("sidecar: unsupported SFTK.exe build (or still SteamStub-packed), nothing hooked");
+	// Which exe this is, once for the process (game::RunningExe), before any hook goes into the code detection reads.
+	const auto* exe = std::get_if<game::ExeBuild>(&game::RunningExe());
+	if (!exe) {
+		Log("sidecar: %s: nothing hooked", game::Describe(std::get<game::DetectError>(game::RunningExe())));
 		return TRUE;
 	}
-	Log("sidecar: SFxT Ember %s, %s build", SFXT_EMBER_VERSION, g_build->name);
+	Log("sidecar: SFxT Ember %s, %s build", SFXT_EMBER_VERSION, game::Name(*exe));
+	const game::PortAddresses& port = game::PortAddressesFor(*exe);
 	// Before the exe's entry point: the game reads its render-thread flag once, at its start (Instance.hxx).
 	instance::DisableRenderingThread();
-	if (const OnlineBuild* online = FindOnlineBuild(g_build->name)) {
-		instance::Apply(*online);
-		colours::Apply(*online); // before the exe's entry point builds the palette and the DLC colour map
-		guests::Apply(*online);  // after the overlay's hooks (the gate files), before the title reads const.lua
-	}
-	else Log("sidecar: no online addresses for the %s build; multi-instance and save xuid left as they are", g_build->name);
+	instance::Apply(port.instance);
+	colours::Apply(port.colours);             // before the exe's entry point builds the palette and the DLC colour map
+	guests::Apply(guests::SitesFor(*exe));    // after the overlay's hooks (the gate files), before the title reads const.lua
 	const BattleOwner owner = ChooseBattleOwner();
 	DetourTransactionBegin();
 	DetourUpdateThread(GetCurrentThread());
 	documents::Attach(); // SFXT_DOCUMENTS=instance: the instance's own saves and config (UNLOCK, SAVES.md recipe A)
-	g_titleWait = reinterpret_cast<TitleStateFn>(Rebase(g_build->titleWait));
+	g_titleWait = reinterpret_cast<TitleStateFn>(Rebase(port.boot.titleWait.va));
 	DetourAttach(reinterpret_cast<PVOID*>(&g_titleWait), reinterpret_cast<PVOID>(TitleWaitHook));
-	g_integrity = Rebase(g_build->integrityCheck);
+	g_integrity = Rebase(port.boot.integrityCheck.va);
 	DetourAttach(reinterpret_cast<PVOID*>(&g_integrity), reinterpret_cast<PVOID>(IntegrityHook));
-	AttachMenuHooks();
+	AttachMenuHooks(port);
 	// Ember's shell over the game (src/ember/EmberHost): its overlay on the game's Direct3D 9 device, unless SFXT_OVERLAY=0, with
 	// this sidecar's frame pump. SFXT_PRESENT_HOOK=0 leaves Present alone: the lab's way to the frame-end draw
 	// (game/FrameLimiter).

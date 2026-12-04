@@ -266,9 +266,8 @@ bool InstallEmber(const SidecarLayer& layer, bool hookD3D9, bool presentHook)
 	sfxt::game::SetMenuPadOwner(&HoldsMenuPads);
 	// The game's LIVE Battle item leads into its own online menus, which Ember's offline xlive leaves searching forever:
 	// Ember takes it (game/MainMenuItems).
-	const sfxt::game::DetectResult build = sfxt::game::Detect(sfxt::game::MainImage());
-	const auto* exe = std::get_if<sfxt::game::ExeBuild>(&build);
-	const bool routed = exe && sfxt::game::RouteLiveBattleItem(sfxt::game::MainMenuTableFor(*exe), &TakeMainMenuItem);
+	const auto* exe = std::get_if<sfxt::game::ExeBuild>(&sfxt::game::RunningExe());
+	const bool routed = exe && sfxt::game::RouteLiveBattleItem(sfxt::game::PortAddressesFor(*exe).liveBattle, &TakeMainMenuItem);
 	sfxt::Log("ember: the main menu's LIVE Battle item %s", routed ? "opens Online play" : "could not be taken: it stays the game's");
 	s_exitProcess = reinterpret_cast<ExitProcessFn>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "ExitProcess"));
 	if (!s_exitProcess || DetourAttach(reinterpret_cast<PVOID*>(&s_exitProcess), reinterpret_cast<PVOID>(&ExitProcessDetour)) != NO_ERROR)

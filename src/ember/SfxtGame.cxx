@@ -10,6 +10,7 @@
 #include "ember/SfxtPads.hxx"
 #include "ember/SfxtRoster.hxx"
 #include "ember/SfxtShell.hxx"
+#include "game/BattleAddresses.hxx"
 #include "game/MenuFlow.hxx"
 #include "game/VersusLaunch.hxx"
 #include "sfxt/GameData.hxx"
@@ -256,11 +257,12 @@ const std::string* ReadBuildId()
 		// The game data's fingerprint carries the voice language, voices in the sim and the guests (EMBER_VERSUS_RE Q7); the
 		// Versus Setting's forced fields are named by their version, or "none" when this build cannot launch a battle.
 		const char* setting = sfxt::game::VersusLaunchAvailable() ? sfxt::game::kVersusSettingFormat : "versus-setting/none";
-		const std::string parts = std::string(sfxt::g_build->name) + "|" + *data + "|" + roster::Fingerprint() + "|" + setting;
+		const char* exe = sfxt::game::Name(std::get<sfxt::game::ExeBuild>(sfxt::game::RunningExe()));
+		const std::string parts = std::string(exe) + "|" + *data + "|" + roster::Fingerprint() + "|" + setting;
 		char hash[17];
 		std::snprintf(hash, sizeof hash, "%016llx", static_cast<unsigned long long>(Hash(parts)));
 		id = std::string("sfxt/") + SFXT_EMBER_VERSION + "/" + hash;
-		sfxt::Log("ember: build id %s (exe %s, game data %s, roster %s, %s)", id.c_str(), sfxt::g_build->name, data->c_str(),
+		sfxt::Log("ember: build id %s (exe %s, game data %s, roster %s, %s)", id.c_str(), exe, data->c_str(),
 			roster::Fingerprint(), setting);
 		ready.store(true, std::memory_order_release);
 	});

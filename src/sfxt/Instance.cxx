@@ -110,17 +110,17 @@ std::string Utf8(const std::wstring& text) {
 	return out;
 }
 
-void Apply(const OnlineBuild& build) {
+void Apply(const game::PortAddresses::Instance& sites) {
 	// I10's exact lines: the e2e preflight looks for "built in" (D5). Steam's stock jump is patched the same way as
 	// retail 1.4's, so it logs the same line.
-	switch (PatchMultiInstance(reinterpret_cast<uint8_t*>(Rebase(build.multiInstanceCmp)))) {
+	switch (PatchMultiInstance(reinterpret_cast<uint8_t*>(Rebase(sites.multiInstanceCmp.va)))) {
 	case MultiInstance::BuiltIn: Log("sidecar: multi-instance: built in"); break;
 	case MultiInstance::Patched: Log("sidecar: multi-instance: patched (13d7)"); break;
 	case MultiInstance::Unknown: Log("sidecar: multi-instance: unknown bytes, not patched"); break;
 	case MultiInstance::PatchFailed: Log("sidecar: multi-instance: patch failed (error %lu)", GetLastError()); break;
 	}
-	if (build.spectatorRoundJump) {
-		switch (PatchSpectatorRound(reinterpret_cast<uint8_t*>(Rebase(build.spectatorRoundJump)))) {
+	if (sites.spectatorRoundJump.Present()) {
+		switch (PatchSpectatorRound(reinterpret_cast<uint8_t*>(Rebase(sites.spectatorRoundJump.va)))) {
 		case SpectatorRound::BuiltIn: Log("sidecar: spectator round fix: built in"); break;
 		case SpectatorRound::Patched: Log("sidecar: spectator round fix: patched (13d7)"); break;
 		case SpectatorRound::Unknown: Log("sidecar: spectator round fix: unknown bytes, not patched"); break;
@@ -129,7 +129,7 @@ void Apply(const OnlineBuild& build) {
 	}
 	const char* saveXuid = getenv("SFXT_SAVE_XUID");
 	const bool keepOnline = saveXuid && !strcmp(saveXuid, "online");
-	switch (PatchSaveXuid(reinterpret_cast<uint8_t*>(Rebase(build.saveXuidPush - 1)), keepOnline)) {
+	switch (PatchSaveXuid(reinterpret_cast<uint8_t*>(Rebase(sites.saveXuidPush.va)), keepOnline)) {
 	case SaveXuid::Offline: Log("sidecar: save xuid: offline (patched)"); break;
 	case SaveXuid::Online: Log("sidecar: save xuid: online (SFXT_SAVE_XUID)"); break;
 	case SaveXuid::Unknown: Log("sidecar: save xuid: unknown bytes"); break;

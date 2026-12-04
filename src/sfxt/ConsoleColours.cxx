@@ -133,17 +133,17 @@ int __cdecl PaletteHook(int32_t* count, float (*rgba)[4], int32_t* kind, float (
 
 } // namespace
 
-void Apply(const OnlineBuild& build) {
-	if (!build.colourPalette) return Log("sidecar: console colours: not ported to the %s build", build.name);
+void Apply(const game::PortAddresses::Colours& sites) {
+	if (!sites.palette.Present()) return Log("sidecar: console colours: not ported to this build (Steam)");
 	// Timing: the palette is built once by 0x801240 (called from 0x40294F) and the DLC colour map by the DLC manager's
 	// construction (0x7E42A0 -> 0x622C00), both from the game's own code after its entry point. This runs in the
 	// sidecar's DllMain, which comes before that entry point on both load paths: the launcher's DetourCreateProcessWithDlls
 	// puts the sidecar in the import table (loaded with the exe's imports), and the drop-in xlive.dll loads it from the
 	// thunk it put on the entry point before the original entry runs. So both patches are in before either is built.
-	auto* entry = reinterpret_cast<uint8_t*>(Rebase(build.colourPalette));
+	auto* entry = reinterpret_cast<uint8_t*>(Rebase(sites.palette.va));
 	if (memcmp(entry, kPaletteEntry, sizeof kPaletteEntry))
 		return Log("sidecar: console colours: the palette builder holds other bytes: none added");
-	const auto gameTable = static_cast<uint32_t>(Rebase(build.colourTable));
+	const auto gameTable = static_cast<uint32_t>(Rebase(sites.table.va));
 	if (!BuildTable(reinterpret_cast<const DlcRow*>(gameTable), g_table))
 		return Log("sidecar: console colours: the game's colour table differs from the Community one: none added");
 	// The hook first: if it cannot go in, the table is left alone (offered swatches would be blank).
@@ -153,10 +153,10 @@ void Apply(const OnlineBuild& build) {
 	DetourAttach(reinterpret_cast<PVOID*>(&g_palette), reinterpret_cast<PVOID>(PaletteHook));
 	if (const LONG error = DetourTransactionCommit())
 		return Log("sidecar: console colours: the palette hook failed (%ld): none added", error);
-	const TableSites sites{reinterpret_cast<uint8_t*>(Rebase(build.colourTableBound)),
-		{reinterpret_cast<uint8_t*>(Rebase(build.colourItemRef)), reinterpret_cast<uint8_t*>(Rebase(build.colourIdRef)),
-		 reinterpret_cast<uint8_t*>(Rebase(build.colourOfferRef)), reinterpret_cast<uint8_t*>(Rebase(build.colourTitleRef))}};
-	const TablePatch patch = PatchTable(sites, gameTable, static_cast<uint32_t>(reinterpret_cast<uintptr_t>(g_table)));
+	const TableSites fill{reinterpret_cast<uint8_t*>(Rebase(sites.tableBound.va)),
+		{reinterpret_cast<uint8_t*>(Rebase(sites.itemRef.va)), reinterpret_cast<uint8_t*>(Rebase(sites.idRef.va)),
+		 reinterpret_cast<uint8_t*>(Rebase(sites.offerRef.va)), reinterpret_cast<uint8_t*>(Rebase(sites.titleRef.va))}};
+	const TablePatch patch = PatchTable(fill, gameTable, static_cast<uint32_t>(reinterpret_cast<uintptr_t>(g_table)));
 	if (patch == TablePatch::Patched) return Log("sidecar: console colours: added %zu (table %zu rows)", kAddedRows, kRows);
 	DetourTransactionBegin();
 	DetourUpdateThread(GetCurrentThread());

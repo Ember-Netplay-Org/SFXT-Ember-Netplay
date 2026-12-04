@@ -413,11 +413,11 @@ void ResetCaches() {
 	ReleaseSRWLockExclusive(&g_cacheLock);
 }
 
-void Apply(const OnlineBuild& build) {
-	if (!build.guests) return Log("sidecar: guests: off (not ported to the %s build)", build.name);
+void Apply(const Sites* ported) {
+	if (!ported) return Log("sidecar: guests: off (not ported to this build: Steam)");
 	if (const char* env = getenv("SFXT_GUESTS"); env && !atoi(env))
 		return Log("sidecar: guests: off (SFXT_GUESTS=0)");
-	const Sites& sites = *build.guests;
+	const Sites& sites = *ported;
 	const uintptr_t base = Rebase(0x400000);
 	const uint8_t present = PresentGuests(Exists);
 	if (!present) return Log("sidecar: guests: off (no guest's data in the game folder or the patch)");

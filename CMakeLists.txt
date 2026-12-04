@@ -93,7 +93,7 @@ target_link_options(SfxtPatch PRIVATE "/MANIFESTUAC:level='asInvoker' uiAccess='
 # shell over the game (sfxt_ember, cmake/sfxt_70_ember_shell.cmake) and the rollback core's room matches, the forced
 # Versus match and fast boot. sfxt_ember comes first: its library's Win32 backend for Dear ImGui must be the one linked
 # (Dear ImGui itself comes with it). The modules below add the sidecar's other sources.
-add_library(SfxtSidecar SHARED "${SFXT_SRC}/Sidecar.cxx" "${SFXT_SRC}/Log.cxx" "${SFXT_SRC}/Build.cxx" "${SFXT_SRC}/Match.cxx"
+add_library(SfxtSidecar SHARED "${SFXT_SRC}/Sidecar.cxx" "${SFXT_SRC}/Log.cxx" "${SFXT_SRC}/Match.cxx"
     "${SFXT_SRC}/GameData.cxx" "${SFXT_SRC}/CrashRecord.cxx" "${SFXT_SRC}/HangWatch.cxx" "${SFXT_SRC}/StackScan.cxx" "${SFXT_SRC}/patch/Patch.cxx"
     "${SFXT_SRC}/patch/Redirect.cxx")
 target_include_directories(SfxtSidecar PRIVATE "${DETOURS_INCLUDE_DIR}" "${SFXT_GENERATED}")

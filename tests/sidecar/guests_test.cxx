@@ -8,7 +8,6 @@
 #include <string>
 
 #include "Guests.hxx"
-#include "OnlineBuild.hxx"
 #include "test_support.hxx"
 
 using namespace sfxt;
@@ -17,9 +16,10 @@ using namespace sfxt::guests;
 namespace {
 
 const Sites& Community() {
-	const OnlineBuild* b = FindOnlineBuild("Community Fix v1.1");
-	CHECK(b != nullptr && b->guests != nullptr);
-	return *b->guests;
+	const Sites* sites = SitesFor(game::ExeBuild::Community);
+	CHECK(sites != nullptr);
+	CHECK(SitesFor(game::ExeBuild::Steam) == nullptr); // not ported
+	return *sites;
 }
 
 // A fake SFTK.exe image: 12 MiB from VA 0x400000, the Community bytes at every site, read-only and executable.

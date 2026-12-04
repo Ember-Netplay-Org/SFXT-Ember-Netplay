@@ -7,28 +7,20 @@
 // input again (FRaccie's OnlineItemCase did the same). Otherwise the game's case runs as before. The LIVE item (entry 9,
 // the Games for Windows LIVE guide, XShowGuideUI) opens no online menu and stays the game's. Includes: Windows.
 
-#include "BattleAddresses.hxx"
+#include "PortAddresses.hxx"
 
 #include <cstdint>
 
 namespace sfxt::game {
-
-// The top window's item jump table, the selection handler's exit and the busy flag's offset in the window, as VAs at the
-// preferred base (the busy flag is an offset).
-struct MainMenuTable {
-	std::uintptr_t cases = 0;
-	std::uintptr_t exit = 0;
-	std::uint32_t busyOffset = 0;
-};
-const MainMenuTable& MainMenuTableFor(ExeBuild build);
 
 constexpr int kLiveBattleItem = 2;
 
 // Game thread, as the item is chosen: true takes the item from the game.
 using MenuItemOwner = bool (*)(int item);
 
-// Puts the owner's case into the table's LIVE Battle entry in the image at `image`. False, with nothing changed, when the
-// entry cannot be written. Once per process: the entry keeps the game's case for the owner's refusals.
-bool RouteLiveBattleItem(const MainMenuTable& table, MenuItemOwner owner, const void* image = MainImage());
+// Puts the owner's case into the LIVE Battle entry of the top window's item jump table (PortAddresses liveBattle: the
+// table, the selection handler's exit and the window's busy flag) in the image at `image`. False, with nothing changed,
+// when the entry cannot be written. Once per process: the entry keeps the game's case for the owner's refusals.
+bool RouteLiveBattleItem(const PortAddresses::LiveBattle& table, MenuItemOwner owner, const void* image = MainImage());
 
 } // namespace sfxt::game

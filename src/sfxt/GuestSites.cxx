@@ -1,37 +1,10 @@
-#include "OnlineBuild.hxx"
+// Where the PS3/Vita guest characters' patches go (GuestSites.hxx): the Community build's sites, the only build they are
+// ported to.
+#include "GuestSites.hxx"
 
-#include <cstring>
-
-namespace sfxt {
+namespace sfxt::guests {
 namespace {
 
-// Community Fix v1.1 (fc1d9604, same code as retail 1.4 13d70093): every value checked OK by RX2 in fix11.i64
-// (docs/design/online/ADDRESSES.md, verify_online_addresses.py, 2026-11-08), by Hex-Rays and masked byte windows
-// against Steam. Steam unpacked (662b50cd): the sources the Community column was ported from (BATTLE_INPUT, RTTI
-// names in steam.i64); RX2 also checked the Steam patch-site bytes (75 at the jump, 6A 01 at the push) and the
-// vftable's class by RTTI. The single-instance rows sit at the same function offsets in both (+0x1D4/+0x1D9 into
-// C sub_56C480 / S sub_56C930).
-// The fast boot columns (FAST_BOOT.md §3, §5): Community by RTTI (vf38), masked byte windows and capstone in
-// fix11.exe (the countdown window `8B 08 85 C9 7E 08 49 89 08`, DialogOpen's `mov ecx,[ebp+0Ch]` id and `ret 30h`;
-// re-read for FB on 2026-11-08); Steam by Hex-Rays in fb-steam.i64 (the same bytes at 0x9FC83B). FB also ported every
-// fast boot row Community -> Steam with port_addresses.py's masked windows (one match each in the unpacked Steam
-// .text, 32-48 bytes): titlePressWait, dialogOpen, the countdown window, and padDevices (C 0x7C9A40, the getter whose
-// `mov eax, 11CB7FCh` returns the list; S 0x7CE650, `mov eax, 11D1A24h`) and padAssign (C 0x7A5420 / S 0x7A5C90,
-// called by PadPressed C 0x7A5B10 / S 0x7A6380 at C 0x7A5C1A).
-// The notice columns (UNLOCK, 2026-11-09, NOTICES.md): Steam by Hex-Rays in steam.i64 (RTTI names), Community in
-// fix11.i64, the two compared byte for byte with relocations masked. mainMenuReady C 0x9F2A30 / S 0x9F7190
-// (`mov ecx, 2; push esi; cmp [eax+48h], ecx`): the main menu's notice chain (C 0x9F2A80 / S 0x9F71E0, the GAM_0100,
-// TU1_DLG and UNL dialogs) ends in it, and the main menu's enter (C 0x9F3380 / S 0x9F7AE0) calls it at once when there
-// is no notice.
-// The console colour columns (COLOURS, 2026-11-21), Community only: Hex-Rays and disassembly in a fix11.exe copy
-// (F:\sfxt-re\tmp\colours\colours-fix11.i64, dumps in out\sftk\), every byte also read from both 13d70093 and fc1d9604
-// (identical at each site). 0x620B0B (`push ebp; mov ebp, esp; mov eax, [ebp+8]`) stores its five arguments and adds
-// 64 entries through 0x620A11 (rgba to arg2 +16*i; mode 1 kind 0 and extra4, mode 2 kind 1 and extra3), entries 10-13,
-// 22-25, 34-37 and 54-57 all zero; its one caller 0x801281 (in 0x801240, called once from 0x40294F) passes
-// 0xFC0310/0xFC0A20/0xFC0E20/0xFC0620/0xFC0318. The table 0xF3EA58 is read only by 0x622C00 (one reference to each
-// field in the whole exe): `cmp [ebp-160h], 28h` (imm8 at 0x622D5F), then `mov ax, [eax+0F3EA5Ch]` (0x622D7B), `mov
-// ecx, [eax+0F3EA60h]` (0x622DA8), `mov eax, [eax+0F3EA64h]` (0x622DB4), `mov eax, [eax+0F3EA58h]` (0x622DC9).
-// Steam: 0 (its sites are matched by pattern only, docs/design/patch/EMBER_PATCH.md).
 // The guest columns (GUESTS, 2026-11-22), Community only: the sites the Complete PC Fix's XLiveLessNess module patches
 // for the five PS3/Vita characters (research sfxt-ps3chars-2026-11-22.md, F1-F8), Hex-Rays and disassembly in a fix11.exe
 // copy (F:\sfxt-re\tmp\ps3chars\ps3-fix11.i64, dumps in out\a1.txt-a3.txt), every original byte read from both
@@ -122,28 +95,11 @@ constexpr guests::Sites kCommunityGuests = {
 	{0xB98ADA, 0xB98914}, 0xE0A6AC,
 	{0xF7E70C, 0xF7E710}, 0xE3E110,
 };
-constexpr OnlineBuild kOnlineBuilds[] = {
-	{"Steam", 0x56CB04, 0x56CB09, 0x7FE4F9,
-	 0x9FBFD0, 0x9FC83F, 0x9E4C60, 0x7CE650, 0x7A5C90,
-	 0x9F7190,
-	 0,
-	 0, 0, 0, 0, 0, 0, 0,
-	 nullptr},
-	{"Community Fix v1.1", 0x56C654, 0x56C659, 0x7F92F9,
-	 0x9F7870, 0x9F80DF, 0x9E03A0, 0x7C9A40, 0x7A5420,
-	 0x9F2A30,
-	 0x82309D,
-	 0x620B0B, 0xF3EA58, 0x622D5F, 0x622DC9, 0x622D7B, 0x622DA8, 0x622DB4,
-	 &kCommunityGuests},
-};
 
 } // namespace
 
-const OnlineBuild* FindOnlineBuild(const char* buildName) {
-	if (!buildName) return nullptr;
-	for (const OnlineBuild& b : kOnlineBuilds)
-		if (!strcmp(b.name, buildName)) return &b;
-	return nullptr;
+const Sites* SitesFor(game::ExeBuild build) {
+	return build == game::ExeBuild::Community ? &kCommunityGuests : nullptr;
 }
 
-} // namespace sfxt
+} // namespace sfxt::guests

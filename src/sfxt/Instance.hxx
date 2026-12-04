@@ -5,7 +5,7 @@
 #include <string>
 
 #include "DataDir.hxx"
-#include "OnlineBuild.hxx"
+#include "../game/PortAddresses.hxx"
 
 // This game instance: where it keeps its files and the boot patches that let several instances run side by side
 // (BUILD_PLAN §2 I10/I11, §1 D5). The rules are plain functions so the unit tests run them on byte arrays and strings;
@@ -13,6 +13,7 @@
 namespace sfxt::instance {
 
 // The single-instance site: the 5-byte `cmp eax, 0B7h` then the short jump's opcode and displacement.
+constexpr size_t kMultiInstanceCmpSize = 5;
 constexpr size_t kMultiInstanceSiteSize = kMultiInstanceCmpSize + 2;
 constexpr uint8_t kCmpEaxImm32 = 0x3D, kJmpShort = 0xEB, kJnzShort = 0x75;
 constexpr uint32_t kErrorAlreadyExists = 0xB7;
@@ -23,12 +24,12 @@ enum class MultiInstance {
 	Unknown,     // other bytes: not touched, and the e2e preflight fails on the log line
 	PatchFailed, // stock bytes, but the page could not be made writable
 };
-// Reads the site (kMultiInstanceSiteSize bytes at OnlineBuild::multiInstanceCmp) and rewrites the jump's opcode
+// Reads the site (kMultiInstanceSiteSize bytes at PortAddresses instance.multiInstanceCmp) and rewrites the jump's opcode
 // when it is the stock one. The displacement is the same in both builds (to the normal boot path), so only the
 // opcode changes.
 MultiInstance PatchMultiInstance(uint8_t* site);
 
-// The spectator round-2 fix's site (OnlineBuild::spectatorRoundJump): `jz short +5` stock, `jmp short +5` fixed.
+// The spectator round-2 fix's site (PortAddresses instance.spectatorRoundJump): `jz short +5` stock, `jmp short +5` fixed.
 constexpr uint8_t kJzShort = 0x74, kSpectatorRoundSkip = 0x05;
 enum class SpectatorRound {
 	BuiltIn,     // `jmp short +5`: fc1d9604, the XLLN quick patch on disk
@@ -47,7 +48,7 @@ enum class SaveXuid {
 	Unknown,     // other bytes: not touched
 	PatchFailed,
 };
-// `push` points at the 6A (OnlineBuild::saveXuidPush - 1).
+// `push` points at the 6A (PortAddresses instance.saveXuidPush).
 SaveXuid PatchSaveXuid(uint8_t* push, bool keepOnline);
 
 // The game reads SYSTEM/RenderingThread once at boot (sub_57C560: `mov ecx, "$Afx/RenderingThread"; lea edx,[edi+0D0h];
@@ -72,8 +73,8 @@ const std::wstring& DataDir();
 std::wstring DataPath(const wchar_t* file);
 std::string Utf8(const std::wstring& text);
 
-// DllMain, once the build is known: both boot patches, with their I10 lines.
-void Apply(const OnlineBuild& build);
+// DllMain, once the build is known: the boot patches at the build's sites, with their I10 lines.
+void Apply(const game::PortAddresses::Instance& sites);
 // Boot patch, any build (found by bytes): the game's render thread off. SFXT_RENDER_THREAD=1 keeps config.ini's setting.
 void DisableRenderingThread();
 
