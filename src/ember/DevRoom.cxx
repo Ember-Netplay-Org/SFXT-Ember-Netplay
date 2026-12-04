@@ -203,7 +203,6 @@ public:
 	}
 
 private:
-	int SeatIndex() const { return plan_.seat; }
 
 	void Enter(Stage stage) {
 		stage_ = stage;
@@ -295,6 +294,19 @@ private:
 		}
 	}
 
+	// A room action at table 0 as the room shows it now (its epoch and revisions).
+	static commands::RoomAction TableAction(const Snapshot& now, sf4e::room::ActionKind kind) {
+		const auto& room = now.Room();
+		commands::RoomAction act;
+		act.generation = now.session.generation;
+		act.roomAction.kind = kind;
+		act.roomAction.table = 0;
+		act.roomAction.roomEpoch = room.roomEpoch;
+		act.roomAction.revision = room.revision;
+		act.roomAction.tableRevision = room.tables[0].revision;
+		return act;
+	}
+
 	// Another member is in Training (the room's flag, SayTraining).
 	static bool OtherTrains(const Snapshot& now) {
 		const auto& room = now.Room();
@@ -311,7 +323,7 @@ private:
 	}
 
 	void Seat(const Snapshot& now) {
-		if (plan_.sitWhenOtherTrains && now.localSlot != SeatIndex() && !OtherSeenTraining(now)) {
+		if (plan_.sitWhenOtherTrains && now.localSlot != plan_.seat && !OtherSeenTraining(now)) {
 			if (Late(240)) Stop("seat", "no other member went into Training");
 			return;
 		}
@@ -319,13 +331,7 @@ private:
 		// SFXT_DEV_TEAMS=pairs: the host's table of pairs first, so the partners' seats exist when the guests ask.
 		if (plan_.side == Side::Host && plan_.pairs && room.tables[0].rules.teams != sf4e::room::Teams::Pairs) {
 			if (Every(3)) {
-				commands::RoomAction rules;
-				rules.generation = now.session.generation;
-				rules.roomAction.kind = sf4e::room::ActionKind::SetRules;
-				rules.roomAction.table = 0;
-				rules.roomAction.roomEpoch = room.roomEpoch;
-				rules.roomAction.revision = room.revision;
-				rules.roomAction.tableRevision = room.tables[0].revision;
+				commands::RoomAction rules = TableAction(now, sf4e::room::ActionKind::SetRules);
 				rules.roomAction.rules = room.tables[0].rules;
 				rules.roomAction.rules.teams = sf4e::room::Teams::Pairs;
 				facade::SubmitRuntimeCommand(std::move(rules));
@@ -333,22 +339,16 @@ private:
 			if (Late(60)) Stop("seat", "table 0 never became a table of pairs");
 			return;
 		}
-		if (now.localSlot == SeatIndex()) {
-			sfxt::Log("dev room: seated in seat %d (side %d)", SeatIndex() + 1, sf4e::room::SideOfSeat(SeatIndex()) + 1);
+		if (now.localSlot == plan_.seat) {
+			sfxt::Log("dev room: seated in seat %d (side %d)", plan_.seat + 1, sf4e::room::SideOfSeat(plan_.seat) + 1);
 			if (plan_.leave && plan_.leave->from == Leave::From::Seat) leaveClockMs_ = GetTickCount64();
 			readyNotBeforeMs_ = GetTickCount64() + plan_.holdSeconds * 1000ull; // once, at the seat
 			Enter(Stage::Play);
 			return;
 		}
 		if (Every(3)) {
-			commands::RoomAction take;
-			take.generation = now.session.generation;
-			take.roomAction.kind = sf4e::room::ActionKind::Queue;
-			take.roomAction.table = 0;
-			take.roomAction.roomEpoch = room.roomEpoch;
-			take.roomAction.revision = room.revision;
-			take.roomAction.tableRevision = room.tables[0].revision;
-			take.roomAction.seat = static_cast<std::int8_t>(SeatIndex());
+			commands::RoomAction take = TableAction(now, sf4e::room::ActionKind::Queue);
+			take.roomAction.seat = static_cast<std::int8_t>(plan_.seat);
 			facade::SubmitRuntimeCommand(std::move(take));
 		}
 		if (Late(60)) Stop("seat", now.helperError.empty() ? "never taken" : now.helperError);
@@ -380,7 +380,7 @@ private:
 		}
 		if (played_ >= 1 && plan_.recolour) Recolour(*std::exchange(plan_.recolour, std::nullopt));
 		const auto& table = now.Room().tables[0];
-		if (plan_.waitInTraining && !trained_ && !(SeatIndex() == 0 ? table.p2 : table.p1)) return WaitInTraining(now);
+		if (plan_.waitInTraining && !trained_ && !sf4e::room::Seat(table, plan_.seat ^ 1).member) return WaitInTraining(now);
 		if (!sf4e::room::SeatsFilled(table) || now.session.readyPending) return;
 		if (GetTickCount64() < readyNotBeforeMs_) return; // SFXT_DEV_HOLD
 		if (Every(5)) {
@@ -502,8 +502,7 @@ static void TickDevEdit() {
 	const bool inRoom = snapshot->session.room != RoomState::Idle;
 	const auto& room = snapshot->Room();
 	const sf4e::room::Place place = sf4e::room::PlaceOf(room, room.localMember);
-	const bool seatedFull = place.kind == sf4e::room::Place::Kind::Seat && room.tables[static_cast<std::size_t>(place.table)].p1 &&
-	                        room.tables[static_cast<std::size_t>(place.table)].p2;
+	const bool seatedFull = place.kind == sf4e::room::Place::Kind::Seat && sf4e::room::SeatsFilled(room.tables[static_cast<std::size_t>(place.table)]);
 	if ((roomRun && !inRoom) || (inRoom && !seatedFull)) return;
 	const char* comma = std::strchr(setting, ',');
 	const bool whenReady = comma && std::strcmp(comma + 1, "ready") == 0;
