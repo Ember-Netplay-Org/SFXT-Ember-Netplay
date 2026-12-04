@@ -26,6 +26,11 @@ std::wstring FolderOf(HMODULE module)
 	return file.substr(0, file.find_last_of(L"\\/"));
 }
 
+std::wstring GameFolder()
+{
+	return FolderOf(nullptr);
+}
+
 std::wstring SidecarFolder()
 {
 	HMODULE self = nullptr;

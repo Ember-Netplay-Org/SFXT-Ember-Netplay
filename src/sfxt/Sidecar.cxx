@@ -22,6 +22,7 @@
 #include <detours/detours.h>
 
 #include "game/HookSet.hxx"
+#include "game/ModulePlace.hxx"
 #if SFXT_WITH_LAB
 #include <optional>
 #include <string>
@@ -231,9 +232,8 @@ void AddDevelopment() {}
 // The launcher names the overlay (SFXT_PATCH_OVERLAY); else patch\overlay beside the sidecar. SFXT_PATCH=0 serves nothing.
 void ServePatch(HINSTANCE self) {
 	if (const char* off = getenv("SFXT_PATCH"); off && !atoi(off)) return;
-	wchar_t game[MAX_PATH], overlay[MAX_PATH];
-	GetModuleFileNameW(nullptr, game, MAX_PATH);
-	if (wchar_t* slash = wcsrchr(game, L'\\')) *slash = 0;
+	const std::wstring gameFolder = game::GameFolder();
+	wchar_t overlay[MAX_PATH];
 	const DWORD n = GetEnvironmentVariableW(L"SFXT_PATCH_OVERLAY", overlay, MAX_PATH);
 	if (!n || n >= MAX_PATH) {
 		GetModuleFileNameW(self, overlay, MAX_PATH);
@@ -242,7 +242,7 @@ void ServePatch(HINSTANCE self) {
 	if (const char* log = getenv("SFXT_PATCH_LOG"); log && atoi(log)) // the first 200 served opens
 		patch::SetRedirectLog([](const wchar_t* from, const wchar_t* to) { Log("patch: served %ls <- %ls", from, to); });
 	static game::HookSet hooks;
-	const size_t served = patch::AttachRedirect(hooks, game, overlay);
+	const size_t served = patch::AttachRedirect(hooks, gameFolder, overlay);
 	const game::HookResult committed = served ? hooks.Commit() : game::HookResult{};
 	if (!committed) patch::ClearRedirect(); // the game reads its own files then, and so does the fingerprint
 	Log("patch: %zu files served from %ls%s%s", committed ? served : 0, overlay, committed ? "" : ": the file hooks did not go in, ",

@@ -1,12 +1,11 @@
 // SFxT netplay launcher: starts SFTK.exe with SfxtSidecar.dll injected from this folder, so nothing
-// is put in the game's folder. The game is, in order: the path given (an SFTK.exe or its folder,
-// as `--game <folder>` or a bare argument), the SFTK.exe beside this launcher (drop-in use, the
-// Community build), or the Steam library that has app 209120. SfxtSidecar.dll and GGPO.dll sit
-// beside this launcher. Nothing here waits for Steam: the Community Fix v1.1
-// SFTK.exe (fc1d9604) imports no steam_api.dll and runs without Steam (several instances at once on
-// the test PC, each from its own copy: --game); only Steam's own SFTK.exe needs Steam running and
-// owning the game, the same as launching it normally (the Steam lookup below is used only when no
-// --game and no SFTK.exe beside the launcher name the game).
+// is put in the game's folder. The game is the copy the player chose (GameChoice.hxx): the path given
+// (an SFTK.exe or its folder, as `--game <folder>` or a bare argument), else the folder remembered from
+// an earlier start (game-folder.txt), else the one they pick in a folder box; never a Steam library's or
+// a registry key's. SfxtSidecar.dll and GGPO.dll sit beside this launcher. Nothing here waits for
+// Steam: the Community Fix SFTK.exe imports no steam_api.dll and runs without Steam (several instances
+// at once on the test PC, each from its own copy: --game); only Steam's own SFTK.exe needs Steam
+// running and owning the game, the same as launching it normally.
 //
 // Before the start it lines the game data up with the Ember SFxT Patch (patch\manifest.json beside it,
 // docs/design/patch/EMBER_PATCH.md): a quick check, and when files differ, the overlay (patch\overlay)
@@ -29,6 +28,7 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <shlobj.h>
+#include <shobjidl.h>
 
 #include <share.h>
 
@@ -50,6 +50,7 @@
 #include "FastBoot.hxx"
 #include "Documents.hxx"
 #include "FirstStart.hxx"
+#include "GameChoice.hxx"
 #include "LeftOvers.hxx"
 #include "patch/Patch.hxx"
 #include "DropInCore.hxx"
@@ -57,8 +58,7 @@
 namespace {
 
 constexpr const wchar_t* kAppId = L"209120";
-constexpr const wchar_t* kGameExe = L"SFTK.exe";
-constexpr const wchar_t* kGameFolder = L"Street Fighter X Tekken";
+constexpr const wchar_t* kGameExe = sfxt::gamechoice::kGameExe;
 
 FILE* g_log;
 std::wstring g_dataDir;
@@ -93,42 +93,36 @@ std::string ReadText(const std::wstring& path) {
 	return text.str();
 }
 
-// The quoted strings of a Valve key-value file, in order ("path" "D:\\SteamLibrary" -> path, D:\SteamLibrary).
-std::vector<std::string> VdfStrings(const std::string& text) {
-	std::vector<std::string> out;
-	for (size_t i = 0; i < text.size(); i++) {
-		if (text[i] != '"') continue;
-		std::string s;
-		for (i++; i < text.size() && text[i] != '"'; i++) {
-			if (text[i] == '\\' && i + 1 < text.size()) i++;
-			s += text[i];
+// The player picks the game's folder (GameChoice.hxx: asked when none was named or remembered): a folder box, again
+// until the folder holds SFTK.exe; empty when they cancel.
+std::wstring PickGameFolder() {
+	std::wstring picked;
+	if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE))) return picked;
+	for (bool again = true; again;) {
+		again = false;
+		IFileOpenDialog* box = nullptr;
+		if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&box)))) break;
+		DWORD options = 0;
+		box->GetOptions(&options);
+		box->SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
+		box->SetTitle(L"SFxT Ember: choose the Street Fighter X Tekken folder to play (the one with SFTK.exe)");
+		IShellItem* item = nullptr;
+		PWSTR path = nullptr;
+		if (SUCCEEDED(box->Show(nullptr)) && SUCCEEDED(box->GetResult(&item)) && SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
+			picked = path;
+			CoTaskMemFree(path);
+			if (!Exists(picked + L"\\" + kGameExe)) {
+				MessageBoxW(nullptr, (L"There is no SFTK.exe in " + picked + L". Choose the game's own folder.").c_str(), L"SFxT Ember",
+				            MB_ICONWARNING | MB_OK);
+				picked.clear();
+				again = true;
+			}
 		}
-		out.push_back(s);
+		if (item) item->Release();
+		box->Release();
 	}
-	return out;
-}
-
-// The game's SFTK.exe: in the Steam library whose manifest lists app 209120.
-std::wstring FindSteamGame() {
-	wchar_t path[MAX_PATH];
-	DWORD size = sizeof path;
-	if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath", RRF_RT_REG_SZ, nullptr, path, &size) != ERROR_SUCCESS) return {};
-	std::wstring steam(path);
-	for (auto& c : steam) if (c == L'/') c = L'\\';
-	std::vector<std::wstring> libraries{steam};
-	const std::vector<std::string> vdf = VdfStrings(ReadText(steam + L"\\steamapps\\libraryfolders.vdf"));
-	for (size_t i = 0; i + 1 < vdf.size(); i++)
-		if (vdf[i] == "path") libraries.push_back(Widen(vdf[i + 1]));
-	for (const std::wstring& library : libraries) {
-		const std::wstring apps = library + L"\\steamapps\\";
-		std::wstring folder = kGameFolder;
-		const std::vector<std::string> keys = VdfStrings(ReadText(apps + L"appmanifest_" + kAppId + L".acf"));
-		for (size_t i = 0; i + 1 < keys.size(); i++)
-			if (keys[i] == "installdir") folder = Widen(keys[i + 1]);
-		const std::wstring exe = apps + L"common\\" + folder + L"\\" + kGameExe;
-		if (Exists(exe)) return exe;
-	}
-	return {};
+	CoUninitialize();
+	return picked;
 }
 
 // The box about an outdated release, once per game folder and manifest version (patch\outdated-warned.txt): every
@@ -394,15 +388,28 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 		else if (!wcscmp(argv[i], L"--no-patch")) usePatch = false;
 		else exe = wcscmp(argv[i], L"--game") ? argv[i] : i + 1 < argc ? argv[++i] : L"";
 	}
-	if (!exe.empty() && GetFileAttributesW(exe.c_str()) & FILE_ATTRIBUTE_DIRECTORY && Exists(exe)) // a folder: its SFTK.exe
-		exe += std::wstring(exe.back() == L'\\' ? L"" : L"\\") + kGameExe;
-	if (exe.empty() && Exists(std::wstring(self) + kGameExe)) exe = std::wstring(self) + kGameExe;
-	if (exe.empty()) exe = FindSteamGame();
-	if (exe.empty() || !Exists(exe)) {
-		Fail(L"Street Fighter X Tekken was not found in your Steam libraries. Start this with --game \"<the game's folder>\".");
+	// The game: the copy the player named or chose before, never one a Steam or registry lookup found (GameChoice.hxx).
+	const auto hasGame = [](const std::wstring& folder) { return Exists(folder + L"\\" + kGameExe); };
+	const std::wstring remembered = std::wstring(self) + sfxt::gamechoice::kRememberedFile;
+	sfxt::gamechoice::Choice choice = sfxt::gamechoice::Choose(exe, Widen(ReadText(remembered)), hasGame);
+	if (choice.folder.empty() && !exe.empty()) {
+		Fail(L"There is no SFTK.exe in " + sfxt::gamechoice::FolderOf(exe) + L". Start this with --game \"<the game's folder>\".");
 		return 2;
 	}
-	std::wstring dir = exe.substr(0, exe.find_last_of(L"\\/"));
+	if (choice.folder.empty()) choice = {PickGameFolder(), true};
+	if (choice.folder.empty()) {
+		Fail(L"No game folder was chosen. Start SFxT Ember again and choose the Street Fighter X Tekken folder (the one with SFTK.exe).");
+		return 2;
+	}
+	if (choice.remember) {
+		const std::string text = sfxt::patch::Narrow(choice.folder) + "\n";
+		if (sfxt::patch::WriteFileAtomic(remembered, std::vector<uint8_t>(text.begin(), text.end())))
+			Log(L"game folder %s remembered", choice.folder.c_str());
+		else
+			Log(L"game folder: could not write %s", remembered.c_str());
+	}
+	exe = choice.folder + L"\\" + kGameExe;
+	std::wstring dir = choice.folder;
 	// One game per player (OneGame.hxx): before anything of the game folder is touched.
 	if (!xlive::SeveralGamesMeant(Environment(L"SFXT_INSTANCE").c_str()) && !xlive::ClaimOneGame()) {
 		const std::wstring name = std::filesystem::path(exe).filename().wstring();

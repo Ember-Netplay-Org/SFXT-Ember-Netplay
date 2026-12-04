@@ -108,7 +108,7 @@ void TakeDevice(IDirect3DDevice9* device)
 	s_art.reset();
 	if (s_device) ImGui_ImplDX9_Shutdown();
 	ImGui_ImplDX9_Init(device);
-	s_art = std::make_unique<sf4e::ui::SelectionArt>(sf4e::ui::D3D9TextureUploader(device), sfxt::game::FolderOf(nullptr),
+	s_art = std::make_unique<sf4e::ui::SelectionArt>(sf4e::ui::D3D9TextureUploader(device), sfxt::game::GameFolder(),
 		sfxt::game::SidecarFolder() + L"\\assets\\selection", [](const std::string& line) { sfxt::Log("art: %s", line.c_str()); });
 	sf4e::ui::SetMenuArt(s_art.get());
 	s_device = device;
@@ -221,7 +221,7 @@ namespace {
 // Where the game's pictures are read: the game's folder, or a lab build's test folder (OverlayUi::artRoot).
 std::filesystem::path ArtRoot()
 {
-	return s_ui.artRoot.empty() ? std::filesystem::path(sfxt::game::FolderOf(nullptr)) : s_ui.artRoot;
+	return s_ui.artRoot.empty() ? std::filesystem::path(sfxt::game::GameFolder()) : s_ui.artRoot;
 }
 
 } // namespace

@@ -78,7 +78,7 @@ std::atomic<bool> s_read{false};
 void LogGameData() {
 	const DWORD start = GetTickCount();
 	// patch\manifest.json is beside the sidecar.
-	const std::wstring manifest = game::SidecarFolder() + L"\\patch\\manifest.json", game = patch::GameFolder();
+	const std::wstring manifest = game::SidecarFolder() + L"\\patch\\manifest.json", game = game::GameFolder();
 	const std::string fingerprint = Fingerprint(manifest, game);
 	// The build line names the exe's code ("Community Fix v1.1" for every release of it); this one names the release.
 	const patch::DataNames names = patch::GameDataNames(manifest, game);

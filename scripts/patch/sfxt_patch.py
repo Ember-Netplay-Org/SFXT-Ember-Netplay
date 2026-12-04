@@ -3,13 +3,14 @@
 overlay as SfxtPatch.exe (src/sfxt/patch), for players who would rather not run a Windows tool under Proton.
 Standard library only. Never writes into the game folder.
 
-  python3 sfxt_patch.py detect  [--game DIR] [--overlay DIR] [--full] [--json]
-  python3 sfxt_patch.py build   [--game DIR] [--overlay DIR] [--reference DIR] [--with-media]
-  python3 sfxt_patch.py verify  [--game DIR] [--overlay DIR]
+  python3 sfxt_patch.py detect  --game DIR [--overlay DIR] [--full] [--json]
+  python3 sfxt_patch.py build   --game DIR [--overlay DIR] [--reference DIR] [--with-media]
+  python3 sfxt_patch.py verify  --game DIR [--overlay DIR]
   python3 sfxt_patch.py apply-delta BASE DELTA OUT
 
---game defaults to the Steam library's "Street Fighter X Tekken" (~/.local/share/Steam, ~/.steam/steam,
-SD cards); --overlay to patch/overlay beside this script, the folder the Ember sidecar serves under Proton
+--game is the game folder to work on, always named: the tool never picks a copy itself (with a Steam install and a
+Community copy on one machine, each is the player's choice); --overlay to patch/overlay beside this script, the
+folder the Ember sidecar serves under Proton
 (Z:\\home\\deck\\...). Linux file names are case-sensitive, the game's are not: every game path is looked up
 case-insensitively.
 """
@@ -318,26 +319,6 @@ def build(game, overlay, reference, package, m, skip_media, log):
     return r
 
 
-def steam_game():
-    """The Steam library folder holding the game (app 209120) on Linux, or None."""
-    homes = [os.path.expanduser(p) for p in ('~/.local/share/Steam', '~/.steam/steam', '~/.steam/root')]
-    libraries = list(homes)
-    for h in homes:
-        try:
-            with open(os.path.join(h, 'steamapps', 'libraryfolders.vdf'), encoding='utf-8', errors='replace') as f:
-                text = f.read()
-        except OSError:
-            continue
-        quoted = text.split('"')[1::2]
-        libraries += [quoted[i + 1].replace('\\\\', '\\') for i, q in enumerate(quoted[:-1]) if q == 'path']
-    for lib in libraries:
-        folder = Folder(os.path.join(lib, 'steamapps', 'common'))
-        exe = folder.find('Street Fighter X Tekken/SFTK.exe')
-        if exe:
-            return os.path.dirname(exe)
-    return None
-
-
 def main(argv=None):
     ap = argparse.ArgumentParser(description='Ember SFxT Patch (SteamOS / Linux)')
     ap.add_argument('command', choices=['detect', 'build', 'verify', 'apply-delta'])
@@ -358,7 +339,8 @@ def main(argv=None):
             o.write(data)
         print('%s: %d bytes' % (out, len(data)))
         return 0
-    game = a.game or (HERE if os.path.isfile(os.path.join(HERE, 'SFTK.exe')) else steam_game())
+    # The game the player names: never one a Steam library lookup or the tool's own place picks (src/sfxt/GameChoice.hxx).
+    game = a.game
     if not game or not Folder(game).find('SFTK.exe'):
         print('no SFTK.exe: pass --game <the game folder>')
         return 2

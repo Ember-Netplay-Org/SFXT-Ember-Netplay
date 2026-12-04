@@ -7,8 +7,9 @@
 #                                            installs that package unless a version or --zip is given.
 #
 #   --zip FILE        install this package instead of downloading one (its SHA256SUMS beside it is checked if present)
-#   --game-dir DIR    the game folder with SFTK.exe that is not Steam's (the Complete PC Fix v1.2 copy). Without it: the
-#                     Steam game (209120), else the one Community copy found under ~/Games, ~ or a memory card
+#   --game-dir DIR    the game folder with SFTK.exe to play (the Complete PC Fix v1.2 copy). Without it: the one copy
+#                     found (the Steam game 209120, or one Community copy under ~/Games, ~ or a memory card); with more
+#                     than one, nothing is chosen for the player: they name one with --game-dir
 #   --patch-reference DIR
 #                     a Complete PC Fix v1.2 folder the launcher takes the data a Steam copy lacks
 #                     from (the Ember SFxT Patch); read only, never written
@@ -116,8 +117,8 @@ start_steam() {
 	say "Steam started again."
 }
 
-# 2. The game: a folder given, else the Steam library that has app 209120 and its Proton prefix, else one Community
-# copy in the usual places.
+# 2. The game: a folder given, else the one copy found (the Steam library that has app 209120 and its Proton prefix, or one Community
+# copy in the usual places); more than one, the player names it.
 community_copies() { # SFTK.exe folders under ~/Games, ~ and memory cards, Steam libraries and hidden folders left out
 	local d
 	for d in ~/Games ~ /run/media; do
@@ -144,7 +145,9 @@ if [ "$LOCATED" = 0 ]; then
 		die "no Proton prefix at $COMPAT. Start the game once from Steam with Proton, then run this again."
 	DEST=${DEST:-$COMPAT/pfx/drive_c/SFxT-Ember}
 	OTHERS=$(community_copies | grep -vxF "$GAME_DIR" || true)
-	[ -z "$OTHERS" ] || say "Also found (pass --game-dir to use one instead): $(tr '\n' ' ' <<<"$OTHERS")"
+	# A Steam install and another copy: the player chooses (the game data is read from the copy they chose).
+	[ -z "$OTHERS" ] || die "several game folders found; pass --game-dir with the one to play: $GAME_DIR (Steam)" \
+		"$(tr '\n' ' ' <<<"$OTHERS")"
 else
 	if [ -z "$GAME_DIR" ]; then
 		mapfile -t FOUND < <(community_copies)

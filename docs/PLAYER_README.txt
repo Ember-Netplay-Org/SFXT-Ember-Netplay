@@ -30,8 +30,10 @@ Two mistakes to avoid:
 Updating: install the new version over the old one, the same way (the new setup.exe, or the new zip extracted over
 your Ember folder), or let the launcher that installed Ember update it. Never copy a new version into the game folder.
 
-The launcher finds the game through Steam. If it does not, start it with the game's folder:
-    sfxt-ember-launcher.exe --game "D:\SteamLibrary\steamapps\common\Street Fighter X Tekken"
+The first start asks for the game's folder (the one with SFTK.exe: your Complete PC Fix v1.2 copy) and remembers it;
+Ember never picks a copy by itself, so with both a Steam install and the Community copy you always play the one you
+chose. To play another copy, start it with that folder:
+    sfxt-ember-launcher.exe --game "D:\Games\Street Fighter X Tekken"
 
 Every player needs the same game files: the Complete PC Fix v1.2 (a Steam copy is lined up to it with
 --patch-reference "<your Complete PC Fix v1.2 folder>"). The room tells you when another player's files differ.

@@ -78,7 +78,7 @@ set(SFXT_ROOT "${CMAKE_CURRENT_SOURCE_DIR}")
 set(SFXT_SRC "${SFXT_ROOT}/src/sfxt")
 file(TO_NATIVE_PATH "${SFXT_ROOT}/" SFXT_SOURCE_ROOT)
 add_executable(SfxtLauncher WIN32 "${SFXT_SRC}/Launcher.cxx" "${SFXT_SRC}/patch/Patch.cxx")   # packed as sfxt-ember-launcher.exe
-target_link_libraries(SfxtLauncher PRIVATE ${LIB_DETOURS} shell32 advapi32 bcrypt nlohmann_json::nlohmann_json)
+target_link_libraries(SfxtLauncher PRIVATE ${LIB_DETOURS} shell32 advapi32 bcrypt ole32 uuid nlohmann_json::nlohmann_json)
 target_include_directories(SfxtLauncher PRIVATE "${DETOURS_INCLUDE_DIR}")
 # The binaries name their debug file by name, not by the build PC's path; __FILE__ starts at the checkout.
 target_link_options(SfxtLauncher PRIVATE "/PDBALTPATH:%_PDB%")

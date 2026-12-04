@@ -150,14 +150,6 @@ void SetRedirect(const std::wstring& game, const std::wstring& overlay, const st
 
 std::wstring Redirected(const std::wstring& path) { return Lookup(path.c_str()); }
 
-std::wstring GameFolder() {
-	wchar_t exe[MAX_PATH];
-	const DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH);
-	if (!n || n >= MAX_PATH) return {};
-	if (wchar_t* slash = wcsrchr(exe, L'\\')) *slash = 0;
-	return exe;
-}
-
 std::string DataFingerprint(const std::wstring& manifest, const std::wstring& game) {
 	Manifest m;
 	std::string error;

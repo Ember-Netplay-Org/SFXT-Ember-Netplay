@@ -18,8 +18,6 @@ size_t AttachRedirect(game::HookSet& hooks, const std::wstring& game, const std:
 void ClearRedirect();
 // Called (from the hooks) for the first served opens: the game's path and the overlay file it got.
 void SetRedirectLog(void (*log)(const wchar_t* from, const wchar_t* to));
-// The folder of the process's exe (the game's folder in the game; empty when the path does not fit).
-std::wstring GameFolder();
 // The netplay fingerprint of the game data as the game reads it, from the manifest: each file is read at its
 // path in game, through the hooked file API, so it is the overlay's copy exactly when the hooks serve it.
 // "patch=<id>-<version>;gameplay=<hash of every gameplay file's bytes>;content=<hash of every content file's
