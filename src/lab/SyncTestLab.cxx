@@ -91,6 +91,7 @@ SyncTestLab::SyncTestLab(const LabOptions& options, netplay::LogSink log, TakeLa
 	probe_.emplace(*game_, effects_, clock_, log_, options_.x1);
 	probe_->SetEffectTrace(&*effectTrace_);
 	if (!options_.trace.empty()) probe_->SetArenaWatch(&arenaWatch_);
+	probe_->SetGaugeFull(options_.gaugeFull);
 	game_->SetSignalWatch(&coverage_);
 	if (options_.frameRecord) {
 		record_.emplace(*game_, dataDir_, options_.frameRecord, options_.frameDumps, log_);
@@ -222,6 +223,7 @@ int SyncTestLab::Frame() {
 	++frame_;
 	fightFrames_ += fight ? 1 : 0;
 	probe_->AfterFrame();
+	coverage_.Live(View(), fight);
 	if (!resultTaken_ && game_->TakeConfirmedResult(frame_ - 1)) {
 		resultTaken_ = true;
 		Summary();

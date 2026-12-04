@@ -20,6 +20,8 @@
 //   corner     side 0 walks forward and attacks, side 1 holds back and blocks: the KOs land in a corner, where a
 //              multi-floor stage changes floor (the "wall break")
 //   idle       no input at all: the rounds end by time-out
+//   mirror     standard on side 0; side 1 plays side 0's pad with left and right swapped, so a mirror match (the same
+//              team on both sides) stays symmetric: trades, double KOs and drawn time-outs
 // Every profile but `pandora` and `crossarts` presses MP+MK (the tag button pair, Pandora's buttons) only when the
 // last kNeutralBeforePair frames hold at most one press of down (neutral frames are queued first when needed), so the
 // game's command reader never sees down, down + MP+MK; Cross Assault's quarter circle back is one press of down.
@@ -37,7 +39,7 @@
 
 namespace sfxt::lab {
 
-enum class BotProfile : std::uint8_t { Standard, Fireballs, Supers, CrossArts, Pandora, Assault, Tags, Throws, Corner, Idle };
+enum class BotProfile : std::uint8_t { Standard, Fireballs, Supers, CrossArts, Pandora, Assault, Tags, Throws, Corner, Idle, Mirror };
 const char* Name(BotProfile profile);
 std::optional<BotProfile> ParseBotProfile(std::string_view name);
 

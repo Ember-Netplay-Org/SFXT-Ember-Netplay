@@ -1,5 +1,6 @@
 #include "lab/Coverage.hxx"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <iterator>
@@ -80,6 +81,7 @@ void Coverage::Begin() {
 	battle_.clear();
 	request_.clear();
 	tallies_ = {};
+	teams_.Begin();
 	ended_ = false;
 }
 
@@ -141,6 +143,11 @@ std::string Coverage::Line(const Counts& counts) {
 
 void Coverage::End(unsigned battle, const game::BattleSystem& s) {
 	if (ended_) return;
+	for (auto& [key, n] : teams_.Counts()) {
+		battle_[key] += n;
+		if (key.starts_with("gauge")) run_[key] = std::max(run_[key], n);
+		else run_[key] += n;
+	}
 	ended_ = true;
 	++battles_;
 	netplay::Logf(log_, "coverage: battle %u: %s", battle, Line(battle_).c_str());

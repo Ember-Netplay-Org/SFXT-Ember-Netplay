@@ -8,8 +8,8 @@ namespace {
 using namespace pad;
 
 constexpr const char* kNames[] = {"standard", "fireballs", "supers", "crossarts", "pandora",
-                                  "assault",  "tags",      "throws", "corner",    "idle"};
-static_assert(std::size(kNames) == static_cast<std::size_t>(BotProfile::Idle) + 1);
+                                  "assault",  "tags",      "throws", "corner",    "idle", "mirror"};
+static_assert(std::size(kNames) == static_cast<std::size_t>(BotProfile::Mirror) + 1);
 
 // splitmix32-style finaliser: one seed gives each slot an unrelated, non-zero xorshift state.
 std::uint32_t Mixed(std::uint32_t x) {
@@ -51,6 +51,10 @@ LabBot::LabBot(BotProfile profile, std::uint32_t seed) : profile_(profile) {
 std::array<std::uint16_t, LabBot::kSlots> LabBot::Next() {
 	std::array<std::uint16_t, kSlots> pads{};
 	for (std::size_t i = 0; i < slots_.size(); ++i) pads[i] = Step(slots_[i]);
+	if (profile_ == BotProfile::Mirror) { // side 1 plays side 0's pad, left and right swapped
+		const std::uint16_t sides = kLeft | kRight, turned = pads[0] & sides;
+		pads[1] = static_cast<std::uint16_t>((pads[0] & ~sides) | (turned == kLeft ? kRight : turned == kRight ? kLeft : turned));
+	}
 	++frame_;
 	return pads;
 }
@@ -95,7 +99,8 @@ bool LabBot::Scripted(Slot& slot) {
 	case BotProfile::Pandora:
 	case BotProfile::Assault: beat = kScriptBeat; break;
 	case BotProfile::Tags: beat = kTagBeat; break;
-	case BotProfile::Standard: beat = kRawTagBeat; break;
+	case BotProfile::Standard:
+	case BotProfile::Mirror: beat = kRawTagBeat; break;
 	default: return false;
 	}
 	if (frame_ < slot.lastScripted + beat) return false;

@@ -127,6 +127,13 @@ std::optional<LabOptions> ReadLabOptions(const Environment& env, std::string* wh
 		}
 		o.hitchMs = ms;
 	}
+	if (const char* gauge = env("SFXT_LAB_GAUGE"); gauge && *gauge) {
+		if (std::string_view(gauge) != "full") {
+			Fail(why, "SFXT_LAB_GAUGE: full");
+			return std::nullopt;
+		}
+		o.gaugeFull = true;
+	}
 	o.x1 = On(env, "SFXT_LAB_X1");
 	o.keepBytes = On(env, "SFXT_LAB_BYTES");
 	o.soundLines = On(env, "SFXT_LAB_SOUND");

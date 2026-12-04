@@ -23,6 +23,7 @@ target_sources(sfxt_lab PRIVATE
     "${SFXT_LAB_DIR}/LabOptions.cxx"
     "${SFXT_LAB_DIR}/LabClock.cxx"
     "${SFXT_LAB_DIR}/LabProbe.cxx"
+    "${SFXT_LAB_DIR}/TeamWatch.cxx"
     "${SFXT_LAB_DIR}/SeedAudit.cxx"
     "${SFXT_LAB_DIR}/StateDump.cxx"
     "${SFXT_LAB_DIR}/ReplayAudit.cxx"
