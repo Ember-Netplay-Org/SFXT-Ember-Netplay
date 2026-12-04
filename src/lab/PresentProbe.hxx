@@ -23,7 +23,8 @@
 //     full pool refuses new sparks), the rollbacks of the window.
 //
 // Presented() hands the composition root the present's number and the frame shown for the developer's frame stream
-// (src/sfxt/DevGrab), so grabbed frames line up with these lines. Game thread only.
+// (src/sfxt/DevGrab), so grabbed frames line up with these lines. The probe keeps the timeline; the looks and their
+// corrections are lab/PresentLook, the pool windows lab/EffectPoolWindows, the camera dump lab/ViewDump. Game thread only.
 
 #include <filesystem>
 #include <string>
