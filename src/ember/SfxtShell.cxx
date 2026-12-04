@@ -2,6 +2,7 @@
 #include "ember/SfxtShell.hxx"
 
 #include "ember/EmberHost.hxx"
+#include "ember/SfxtCostumes.hxx"
 #include "ember/SfxtGame.hxx"
 #include "ember/SfxtOverlay.hxx"
 #include "ember/SfxtPads.hxx"
@@ -156,7 +157,8 @@ overlay::OverlayUi::Shown Draw()
 	if (!shell.frame) return {};
 	const Snapshot& snapshot = *shell.frame->runtime;
 	auto& presentation = shell.presentation;
-	if (ImGui::IsKeyPressed(ImGuiKey_F10, false)) presentation.Toggle("F10");
+	// F10 in the game's editor (the shell away) is Ember's way back: the editor is left as the game's Back leaves it.
+	if (ImGui::IsKeyPressed(ImGuiKey_F10, false)) costumes::PlayerInEditor() ? costumes::LeaveEditor() : presentation.Toggle("F10");
 	sf4e::ui::SetMenuInput({shell.navigation.Buttons(), ImGui::GetTime()});
 	// The runtime fills the sample only while the pad can drive the menu; a frame it did not fill leaves the prompts.
 	if (snapshot.menuController.deviceType >= 0)
@@ -228,6 +230,11 @@ float InterfaceScale()
 bool ShellTakesPads()
 {
 	return s_menuPads.Takes();
+}
+
+bool ShellShown()
+{
+	return s_menuPads.Holds();
 }
 
 void AddShellPick(sf4e::commands::Ready& ready)

@@ -91,22 +91,24 @@ void ThePngHasItsChunksAndRows()
 	uLongf size = static_cast<uLongf>(rows.size());
 	CHECK_EQ(uncompress(rows.data(), &size, png.data() + idat + 8, length), Z_OK);
 	CHECK_EQ(size, static_cast<uLongf>(rows.size()));
-	CHECK(rows == (std::vector<std::uint8_t>{0, 30, 20, 10, 30, 20, 10, 30, 20, 10, 0, 30, 20, 10, 30, 20, 10, 30, 20, 10}));
+	// Filter Sub: the first pixel as it is, then each byte less the one on its left.
+	CHECK(rows == (std::vector<std::uint8_t>{1, 30, 20, 10, 0, 0, 0, 0, 0, 0, 1, 30, 20, 10, 0, 0, 0, 0, 0, 0}));
 	CHECK_EQ(std::string(png.end() - 8, png.end() - 4), std::string("IEND"));
 }
 
-void CaptureCommandsParse()
+// What EncodePng writes, DecodePng reads back pixel for pixel (opaque); anything else is refused whole.
+void ThePngReadsBack()
 {
-	const auto plain = ParseCaptureCommand("ryu-1-1\n");
-	CHECK(plain && plain->name == "ryu-1-1" && plain->count == 1 && plain->box.width == kDefaultBox.width);
-	const auto full = ParseCaptureCommand("look_2 box=0.1,0.05,0.5,0.9 burst=40,6");
-	CHECK(full && full->box.centreX == 0.1 && full->box.height == 0.9 && full->count == 40 && full->every == 6);
-	CHECK(!ParseCaptureCommand(""));
-	CHECK(!ParseCaptureCommand("../evil"));
-	CHECK(!ParseCaptureCommand("a box=1,2,3"));
-	CHECK(!ParseCaptureCommand("a box=0,0,0,1"));
-	CHECK(!ParseCaptureCommand("a burst=0,1"));
-	CHECK(!ParseCaptureCommand("a what=1"));
+	Bgra picture{5, 3, std::vector<std::uint8_t>(5 * 3 * 4)};
+	for (std::size_t i = 0; i < picture.pixels.size(); ++i) picture.pixels[i] = static_cast<std::uint8_t>(i % 4 == 3 ? 0xFF : i * 37 + 11);
+	const std::vector<std::uint8_t> png = EncodePng(picture);
+	const std::optional<Bgra> back = DecodePng(png);
+	CHECK(back && back->width == 5 && back->height == 3 && back->pixels == picture.pixels);
+	CHECK(!DecodePng({}));
+	for (std::size_t cut = 0; cut + 1 < png.size(); cut += 7) CHECK(!DecodePng(std::span(png.data(), cut)));
+	std::vector<std::uint8_t> grey = png;
+	grey[25] = 0; // colour type 0: not what EncodePng writes
+	CHECK(!DecodePng(grey));
 }
 
 } // namespace
@@ -117,6 +119,6 @@ int main()
 	TheCropTakesTheRectsPixels();
 	TheShrinkAveragesAreas();
 	ThePngHasItsChunksAndRows();
-	CaptureCommandsParse();
+	ThePngReadsBack();
 	return 0;
 }

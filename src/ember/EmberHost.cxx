@@ -3,6 +3,7 @@
 
 #include "ember/DevRoom.hxx"
 #include "ember/RoomBattle.hxx"
+#include "ember/SfxtCostumes.hxx"
 #include "ember/SfxtGame.hxx"
 #include "ember/SfxtOverlay.hxx"
 #include "ember/SfxtShell.hxx"
@@ -140,7 +141,7 @@ void TryStart()
 void Frame(IDirect3DDevice9* device)
 {
 	s_gameThread = GetCurrentThreadId();
-	if (s_layer.gameFrame) s_layer.gameFrame(device);
+	costumes::Frame(device);
 	if (s_layer.framePump) s_layer.framePump();
 	const HostState state = s_state;
 	if ((state == HostState::WaitingForMenu || state == HostState::WaitingForGameData) && sfxt::game::MainMenuInFront()) TryStart();
@@ -149,6 +150,7 @@ void Frame(IDirect3DDevice9* device)
 		TickDevRoom();
 	}
 	overlay::Frame(device);
+	if (s_layer.frameDrawn) s_layer.frameDrawn(device);
 }
 
 sf4e::netplay::RoomState RoomNow()

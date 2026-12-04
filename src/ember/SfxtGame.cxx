@@ -2,6 +2,7 @@
 // so where a later milestone fills it in.
 #include "ember/SfxtGame.hxx"
 
+#include "ember/SfxtCostumes.hxx"
 #include "ember/SfxtOverlay.hxx"
 #include "ember/RoomBattle.hxx"
 #include "ember/SfxtPads.hxx"
@@ -47,11 +48,15 @@ std::uint64_t Hash(const std::string& text)
 class SfxtGameState final : public GameState {
 public:
 	const std::string& BuildId() const override { return *ReadBuildId(); }
-	bool MainMenuInFront() const override { return sfxt::game::MainMenuInFront(); }
+	// The automatic pass works in the Customize mode under the shell: to the runtime the main menu is in front (a match
+	// granted meanwhile waits in RoomBattle, which asks the game itself, until the pass has stepped aside).
+	bool MainMenuInFront() const override { return sfxt::game::MainMenuInFront() || costumes::PassHoldsGame(); }
 	std::string ForegroundScreen() const override { return MainMenuInFront() ? "MainMenu" : ""; }
 	// Not read from the game yet: Automatic follows Windows.
 	std::string Language() const override { return {}; }
 	// Every fighter, costume and colour is in every copy's data (SfxtCatalog: nothing is locked).
+	// The team's custom colours from the save, for the pick the runtime sends (a Random roll's fighter included).
+	sf4e::selection::SeatPayload SeatPayloadFor(const sf4e::selection::Pick& pick) const override { return costumes::PayloadFor(pick); }
 	sf4e::selection::Availability FighterAvailability(int) const override
 	{
 		sf4e::selection::Availability all;

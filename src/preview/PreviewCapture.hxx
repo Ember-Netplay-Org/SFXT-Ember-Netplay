@@ -1,21 +1,21 @@
 #pragma once
 
-// SFXT_PREVIEW_CAPTURE=1, a developer switch: the proof of concept of docs/design/EMBER_COSTUME_PREVIEWS.md. Not a
-// feature and not wired into the picker. A harness writes one command into <data dir>\capture.txt (PreviewImage.hxx
-// ParseCaptureCommand); on the next presented frame, as the game drew it and before Ember draws on it, the back buffer
-// is read through the device, the viewer's box is cropped and shrunk, and <data dir>\previews\<name>.png (the
-// thumbnail) and <name>-full.png (the whole frame) are written, with one "preview:" line in sfxt.log giving the frame's
-// size and format, the box in pixels and what each step took. A burst writes <name>-<k>.png instead, and the last
-// frame whole. Game thread only (the sidecar turns the render thread off).
+// A costume's picture taken from the frame the game has drawn (docs/design/EMBER_COSTUMES.md, "The pass"): the back
+// buffer read through the device (resolved first when it is multisampled), the Customize editor's model box cropped and
+// shrunk to the stored size. Called with each presented frame before Ember draws on it. Game thread.
+
+#include "preview/PreviewImage.hxx"
+
+#include <optional>
+#include <string>
 
 struct IDirect3DDevice9;
 
 namespace sfxt::preview {
 
-// What the overlay's host calls with every presented frame (sfxte::SidecarLayer::gameFrame).
-using FrameHook = void (*)(IDirect3DDevice9* device);
-
-// The hook when SFXT_PREVIEW_CAPTURE is set, else null (nothing polls capture.txt).
-FrameHook CaptureFrameHook();
+// The picture, or none with the reason in *why.
+std::optional<Bgra> TakeLookPicture(IDirect3DDevice9* device, std::string* why);
+// The whole frame as it is drawn now (the developer's grab), or none with the reason in *why.
+std::optional<Bgra> ReadFrame(IDirect3DDevice9* device, std::string* why);
 
 } // namespace sfxt::preview

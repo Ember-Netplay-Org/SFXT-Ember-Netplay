@@ -5,7 +5,8 @@
 
 #include <algorithm>
 #include <cmath>
-#include <sstream>
+#include <iterator>
+#include <string_view>
 
 namespace sfxt::preview {
 
@@ -27,23 +28,15 @@ void PutChunk(std::vector<std::uint8_t>& out, const char (&type)[5], const std::
 	PutBigEndian(out, static_cast<std::uint32_t>(crc));
 }
 
-bool NameIsPlain(std::string_view name)
+std::uint32_t GetBigEndian(const std::uint8_t* p)
 {
-	return !name.empty() && name.size() <= 64 && std::all_of(name.begin(), name.end(), [](char c) {
-		return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
-	});
+	return std::uint32_t(p[0]) << 24 | std::uint32_t(p[1]) << 16 | std::uint32_t(p[2]) << 8 | p[3];
 }
 
-// "a,b,c" as `count` numbers; false unless exactly that many parse.
-template <class T> bool ReadList(std::string_view text, T* out, int count)
-{
-	std::istringstream in{std::string(text)};
-	for (int i = 0; i < count; ++i) {
-		if (!(in >> out[i])) return false;
-		if (i + 1 < count && in.get() != ',') return false;
-	}
-	return in.peek() == std::char_traits<char>::eof();
-}
+constexpr std::uint8_t kSignature[8] = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
+constexpr std::uint8_t kFilterNone = 0, kFilterSub = 1;
+// The largest picture DecodePng takes: far above what EncodePng writes for a look, far below what would hurt.
+constexpr std::uint32_t kMaxSide = 2048;
 
 } // namespace
 
@@ -95,13 +88,18 @@ Bgra Shrink(const Bgra& picture, int height)
 
 std::vector<std::uint8_t> EncodePng(const Bgra& picture)
 {
-	// Each row: filter type 0, then R, G, B.
+	// Each row: filter type 1 (each byte less the one of the pixel on its left), then R, G, B.
 	std::vector<std::uint8_t> raw;
 	raw.reserve(static_cast<std::size_t>(picture.height) * (1 + picture.width * 3));
 	for (int y = 0; y < picture.height; ++y) {
-		raw.push_back(0);
+		raw.push_back(kFilterSub);
 		const std::uint8_t* p = picture.pixels.data() + static_cast<std::size_t>(y) * picture.width * 4;
-		for (int x = 0; x < picture.width; ++x, p += 4) raw.insert(raw.end(), {p[2], p[1], p[0]});
+		std::uint8_t left[3] = {};
+		for (int x = 0; x < picture.width; ++x, p += 4) {
+			const std::uint8_t rgb[3] = {p[2], p[1], p[0]};
+			for (int c = 0; c < 3; ++c) raw.push_back(static_cast<std::uint8_t>(rgb[c] - left[c]));
+			std::copy_n(rgb, 3, left);
+		}
 	}
 	uLongf packedSize = compressBound(static_cast<uLong>(raw.size()));
 	std::vector<std::uint8_t> packed(packedSize);
@@ -119,27 +117,52 @@ std::vector<std::uint8_t> EncodePng(const Bgra& picture)
 	return png;
 }
 
-std::optional<CaptureCommand> ParseCaptureCommand(std::string_view text)
+std::optional<Bgra> DecodePng(std::span<const std::uint8_t> file)
 {
-	std::istringstream in{std::string(text)};
-	CaptureCommand command{{}, kDefaultBox};
-	if (!(in >> command.name) || !NameIsPlain(command.name)) return std::nullopt;
-	for (std::string word; in >> word;) {
-		const std::string_view w = word;
-		if (w.rfind("box=", 0) == 0) {
-			double v[4];
-			if (!ReadList(w.substr(4), v, 4) || v[2] <= 0 || v[3] <= 0) return std::nullopt;
-			command.box = {v[0], v[1], v[2], v[3]};
-		} else if (w.rfind("burst=", 0) == 0) {
-			int v[2];
-			if (!ReadList(w.substr(6), v, 2) || v[0] < 1 || v[0] > 600 || v[1] < 1) return std::nullopt;
-			command.count = v[0];
-			command.every = v[1];
-		} else {
-			return std::nullopt;
+	if (file.size() < sizeof kSignature || !std::equal(std::begin(kSignature), std::end(kSignature), file.begin())) return std::nullopt;
+	std::uint32_t width = 0, height = 0;
+	std::vector<std::uint8_t> packed;
+	bool ended = false;
+	for (std::size_t at = sizeof kSignature; at + 12 <= file.size();) {
+		const std::uint32_t length = GetBigEndian(file.data() + at);
+		if (length > file.size() - at - 12) return std::nullopt;
+		const std::string_view type(reinterpret_cast<const char*>(file.data() + at + 4), 4);
+		const std::uint8_t* data = file.data() + at + 8;
+		if (type == "IHDR") {
+			// Only what EncodePng writes: 8 bits, RGB, deflate, no interlace.
+			if (length != 13 || data[8] != 8 || data[9] != 2 || data[10] != 0 || data[11] != 0 || data[12] != 0) return std::nullopt;
+			width = GetBigEndian(data);
+			height = GetBigEndian(data + 4);
+		} else if (type == "IDAT") {
+			packed.insert(packed.end(), data, data + length);
+		} else if (type == "IEND") {
+			ended = true;
+			break;
+		}
+		at += 12 + length;
+	}
+	if (!ended || width == 0 || height == 0 || width > kMaxSide || height > kMaxSide) return std::nullopt;
+	const std::size_t row = 1 + std::size_t(width) * 3;
+	std::vector<std::uint8_t> raw(row * height);
+	uLongf rawSize = static_cast<uLongf>(raw.size());
+	if (uncompress(raw.data(), &rawSize, packed.data(), static_cast<uLong>(packed.size())) != Z_OK || rawSize != raw.size())
+		return std::nullopt;
+	Bgra picture{static_cast<int>(width), static_cast<int>(height), std::vector<std::uint8_t>(std::size_t(width) * height * 4)};
+	for (std::uint32_t y = 0; y < height; ++y) {
+		const std::uint8_t* in = raw.data() + y * row;
+		if (in[0] != kFilterNone && in[0] != kFilterSub) return std::nullopt;
+		std::uint8_t left[3] = {};
+		std::uint8_t* out = picture.pixels.data() + std::size_t(y) * width * 4;
+		for (std::uint32_t x = 0; x < width; ++x, out += 4) {
+			for (int c = 0; c < 3; ++c) {
+				const std::uint8_t value = static_cast<std::uint8_t>(in[1 + x * 3 + c] + (in[0] == kFilterSub ? left[c] : 0));
+				left[c] = value;
+				out[2 - c] = value;
+			}
+			out[3] = 0xFF;
 		}
 	}
-	return command;
+	return picture;
 }
 
 } // namespace sfxt::preview

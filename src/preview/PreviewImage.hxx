@@ -1,13 +1,12 @@
 #pragma once
 
-// The developer's preview capture, its pure half (docs/design/EMBER_COSTUME_PREVIEWS.md, the proof of concept): where a
-// viewer's model is in a frame at any resolution, the crop, the shrink to a thumbnail, the PNG, and the capture
-// command a harness writes. No Windows and no Direct3D: PreviewCapture.cxx reads the frame.
+// A costume's picture, its pure half (docs/design/EMBER_COSTUMES.md, "The pass"): where the Customize editor's model is
+// in a frame at any resolution, the crop, the shrink to the stored size, and the PNG written and read back (only the
+// PNGs EncodePng writes are read). No Windows and no Direct3D: PreviewCapture.cxx reads the frame.
 
 #include <cstdint>
 #include <optional>
-#include <string>
-#include <string_view>
+#include <span>
 #include <vector>
 
 namespace sfxt::preview {
@@ -43,20 +42,13 @@ Bgra Shrink(const Bgra& picture, int height);
 
 // An 8-bit RGB PNG of the picture (the back buffer's alpha is not coverage, so it is dropped).
 std::vector<std::uint8_t> EncodePng(const Bgra& picture);
+// A PNG as EncodePng writes it (8-bit RGB, filters None and Sub), opaque; none for anything else.
+std::optional<Bgra> DecodePng(std::span<const std::uint8_t> file);
 
-// One command of capture.txt: `<name> [box=<centreX>,<top>,<width>,<height>] [burst=<count>,<every>]`. The name is
-// the files' (letters, digits, '-' and '_'); the box defaults to kDefaultBox; a burst takes `count` thumbnails, one
-// every `every` frames, from the frame the command is taken on (how long a look takes to appear).
-struct CaptureCommand {
-	std::string name;
-	ViewerBox box;
-	int count = 1;
-	int every = 1;
-};
-// The Customize editor's model, 4:5, measured on its frames at 1600x900, 1280x720 and 1280x1024 (Ryu, Ken, Chun-Li).
+// The Customize editor's model, 4:5, head to feet with the widest costumes' capes and claws inside, measured on its
+// frames at 1600x900, 1280x720 and 1280x1024 (Ryu, Ken, Chun-Li; EMBER_COSTUME_PREVIEWS.md section 6).
 inline constexpr ViewerBox kDefaultBox{0.50, 0.22, 0.608, 0.76};
-// The thumbnails' height in pixels.
-inline constexpr int kThumbnailHeight = 240;
-std::optional<CaptureCommand> ParseCaptureCommand(std::string_view text);
+// A stored picture's height (its width 4:5): at 1080p a look is drawn at most about this tall, so it stays sharp.
+inline constexpr int kPictureHeight = 320;
 
 } // namespace sfxt::preview
