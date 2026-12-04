@@ -41,6 +41,7 @@ struct Cache {
 	std::set<std::string> cutOuts; // those whose cut-out is too
 	std::optional<Bgra> backdrop;
 	bool backdropRead = false;     // backdrop.png was looked for
+	bool backdropFailed = false;   // the grabs made no backdrop: not tried again this process (each try reads every grab)
 	std::deque<std::string> recrop; // stems whose picture is to be framed again
 	bool recropAll = false;        // the rule changed, or the backdrop has just been made
 	std::uint32_t revision = 0;
@@ -263,9 +264,11 @@ bool FrameLooks(const std::vector<LookKey>& all, int perCall)
 {
 	ReadBackdrop();
 	if (!s_cache.backdrop) {
+		if (s_cache.backdropFailed) return false;
 		for (const LookKey& key : all)
 			if (!HasLook(key)) return false; // the backdrop needs every look's grab
 		MakeBackdrop(all);
+		s_cache.backdropFailed = !s_cache.backdrop;
 		if (!s_cache.backdrop) return false;
 	}
 	if (s_cache.recropAll) {
