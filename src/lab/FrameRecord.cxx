@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cinttypes>
 #include <cstdio>
+#include <float.h>
+#include <xmmintrin.h>
 
 #include "lab/StateDump.hxx"
 
@@ -97,6 +99,11 @@ void FrameRecord::Begin(unsigned battle, const std::string& header) {
 		return;
 	}
 	file_ << "# sfxt frame record 1: " << header << '\n';
+	// The game thread's floating-point state as the battle starts: two processes that disagree here can round the same
+	// float math differently (the camera's 1-ULP sin/cos between Windows and Wine, EMBER_DETERMINISM.md section 7).
+	const unsigned x87 = _control87(0, 0), mxcsr = _mm_getcsr();
+	netplay::Logf(log_, "lab: battle %u starts with x87 control %08x (precision %s, rounding %u), MXCSR %08x", battle, x87,
+	              (x87 & _MCW_PC) == _PC_24 ? "24-bit" : (x87 & _MCW_PC) == _PC_53 ? "53-bit" : "64-bit", (x87 & _MCW_RC) >> 8, mxcsr);
 }
 
 bool FrameRecord::Dumps(int frame) const {
