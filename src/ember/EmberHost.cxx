@@ -22,6 +22,7 @@
 #include "sfxt/Sfxt.hxx"
 
 #include "common/GameCatalog.hxx"
+#include "common/Localization.hxx"
 #include "common/sf4e__NetplayConfig.hxx"
 #include "platform/HelperProcess.hxx"
 #include "sf4e/sf4e__NetplayFacade.hxx"
@@ -66,6 +67,8 @@ struct HelperStart {
 	ULONGLONG neededMs = 0; // the main menu first waited for it (game thread)
 } s_helperStart;
 constexpr ULONGLONG kHelperSlowMs = 5000;
+// Ember's text catalogs have been read (StartEmberHelper's second thread).
+std::atomic<bool> s_textRead{false};
 // How long the exit waits for the room to hear this copy leave.
 constexpr ULONGLONG kLeaveWaitMs = 2000;
 // The thread that presents the game's frames (the game thread: the sidecar turns the render thread off), the one Ember's
@@ -270,11 +273,13 @@ bool EmberRuntimeRunning()
 
 bool EmberStarting()
 {
-	return s_state == HostState::WaitingForGameData || s_state == HostState::StartingHelper;
+	return s_textRead && (s_state == HostState::WaitingForGameData || s_state == HostState::StartingHelper);
 }
 
 // The helper's process, made on a thread of its own (from DllMain: the thread runs once the loader lets it); the game
-// thread reads the result once `done` is set.
+// thread reads the result once `done` is set. A second thread reads Ember's text catalogs meanwhile (the library parses
+// all of them at the first text asked for: seconds on a busy PC), so neither the main menu's notice nor the runtime's
+// start parses them on the game thread.
 void StartEmberHelper()
 {
 	if (s_state == HostState::Off) return;
@@ -287,6 +292,14 @@ void StartEmberHelper()
 		s_helperStart.done = true;
 		return 0;
 	}, nullptr, 0, nullptr);
+	const HANDLE text = CreateThread(nullptr, 0, [](void*) -> DWORD {
+		const ULONGLONG read = GetTickCount64();
+		sf4e::loc::T("runtime.ember_starting");
+		sfxt::Log("ember: the text catalogs read in %llu ms, off the game thread", GetTickCount64() - read);
+		s_textRead = true;
+		return 0;
+	}, nullptr, 0, nullptr);
+	if (text) CloseHandle(text);
 	if (thread) return void(CloseHandle(thread));
 	// No thread: the runtime starts without its helper (started stays false).
 	sfxt::Log("ember: no thread to start sf4-net.exe on (error %lu)", GetLastError());

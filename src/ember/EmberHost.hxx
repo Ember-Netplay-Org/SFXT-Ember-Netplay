@@ -60,7 +60,7 @@ void StartEmberHelper();
 // The runtime has started. Any thread.
 bool EmberRuntimeRunning();
 // The main menu has been reached and the runtime waits for the game data's fingerprint or the helper's process (the
-// shell says Ember is starting). Any thread.
+// shell says Ember is starting), and Ember's text is read (so saying it parses nothing on the game thread). Any thread.
 bool EmberStarting();
 
 } // namespace sfxte
