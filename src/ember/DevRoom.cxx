@@ -44,6 +44,8 @@ struct Plan {
 	std::wstring inviteFile;
 	int delay = 2; // kAutoDelay: the library's Auto (the delay from the measured ping)
 	int rounds = 1, roundSeconds = 30;
+	sf4e::room::RoomType type = sf4e::room::RoomType::Classic;
+	int leaveAfterSeconds = 0; // > 0: this copy leaves the room that long into its first match
 };
 
 std::optional<Plan> ReadPlan() {
@@ -72,6 +74,12 @@ std::optional<Plan> ReadPlan() {
 	plan.inviteFile = file;
 	if (const char* delay = std::getenv("SFXT_DEV_DELAY")) plan.delay = std::strcmp(delay, "auto") == 0 ? kAutoDelay : std::atoi(delay);
 	if (const char* rules = std::getenv("SFXT_DEV_RULES")) std::sscanf(rules, "%d/%d", &plan.rounds, &plan.roundSeconds);
+	if (const char* type = std::getenv("SFXT_DEV_ROOM_TYPE")) {
+		if (!std::strcmp(type, "arcade")) plan.type = sf4e::room::RoomType::Arcade;
+		else if (!std::strcmp(type, "king")) plan.type = sf4e::room::RoomType::King;
+		else if (std::strcmp(type, "classic")) sfxt::Log("dev room: SFXT_DEV_ROOM_TYPE=%s is not classic|arcade|king: Classic", type);
+	}
+	if (const char* leave = std::getenv("SFXT_DEV_LEAVE")) plan.leaveAfterSeconds = std::atoi(leave);
 	return plan;
 }
 
@@ -102,8 +110,9 @@ constexpr int kOpenings = 3;
 class DevRoom {
 public:
 	explicit DevRoom(Plan plan) : plan_(std::move(plan)) {
-		sfxt::Log("dev room: %s for %d match(es), delay %d, %d round(s) of %d s", plan_.side == Side::Host ? "host" : "guest",
-		          plan_.matches, plan_.delay, plan_.rounds, plan_.roundSeconds);
+		sfxt::Log("dev room: %s for %d match(es), delay %d, %d round(s) of %d s, room type %d%s", plan_.side == Side::Host ? "host" : "guest",
+		          plan_.matches, plan_.delay, plan_.rounds, plan_.roundSeconds, static_cast<int>(plan_.type),
+		          plan_.leaveAfterSeconds > 0 ? ", leaving during its first match" : "");
 		if (plan_.side == Side::Host) DeleteFileW(plan_.inviteFile.c_str()); // a stale invitation from an earlier run
 		Enter(Stage::Setup);
 	}
@@ -169,6 +178,7 @@ private:
 			commands::HostRoom host;
 			host.generation = now.session.generation;
 			host.preferences = Preferences(now);
+			host.charter.type = plan_.type;
 			facade::SubmitRuntimeCommand(std::move(host));
 			sfxt::Log("dev room: opening a private room");
 			Enter(Stage::Opening);
@@ -242,9 +252,17 @@ private:
 		const MatchState match = now.session.match;
 		if (match == MatchState::Playing && lastMatch_ != MatchState::Playing) {
 			++played_;
+			liveSinceMs_ = GetTickCount64();
 			sfxt::Log("dev room: match %d of %d live", played_, plan_.matches);
 		}
 		lastMatch_ = match;
+		if (plan_.leaveAfterSeconds > 0 && match == MatchState::Playing &&
+		    GetTickCount64() - liveSinceMs_ > static_cast<ULONGLONG>(plan_.leaveAfterSeconds) * 1000) {
+			facade::SubmitRuntimeCommand(commands::LeaveRoom{now.session.generation});
+			sfxt::Log("dev room: leaving the room %d s into match %d (SFXT_DEV_LEAVE)", plan_.leaveAfterSeconds, played_);
+			Enter(Stage::Done);
+			return;
+		}
 		if (sf4e::netplay::Fighting(match)) {
 			Enter(Stage::Play); // the Ready's clock starts again once the game is over
 			return;
@@ -267,7 +285,7 @@ private:
 
 	Plan plan_;
 	Stage stage_ = Stage::Setup;
-	ULONGLONG enteredMs_ = 0, lastSentMs_ = 0;
+	ULONGLONG enteredMs_ = 0, lastSentMs_ = 0, liveSinceMs_ = 0;
 	bool sentOnce_ = false;
 	int played_ = 0;
 	int openings_ = 0; // room openings (host) or joins (guest) asked for beyond the first
