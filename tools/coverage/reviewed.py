@@ -9,6 +9,7 @@ import fnmatch
 
 NOT_IN_NETPLAY = "not in a netplay battle (CPU player, Training mode, the native online session)"
 NO_EFFECT_R2 = "reviewed: no effect under rollback (R2 synctest)"
+NO_STATE_STATIC = "reviewed: no rollback state (static proof from the decompile corpus)"
 CONTEXT_MIXING = "outside the class (context mixing)"  # coverage_table.Verdict.OUTSIDE
 
 _R2 = ("written and read inside the update and in no memento the audit found; the in-game synctest compares every hashed "
@@ -35,9 +36,11 @@ ROWS = (
      "the command interpreter's state; its memento is reached through the fighter's record and the component table "
      "(audit limit 1). " + _R2),
     (_P + "Chara::Detail::CommandComponent", 0x64, 0x68, NO_EFFECT_R2, _R2),
-    (_P + "Chara::Detail::StatusComponent", 0x18, 0x20, NO_EFFECT_R2,
-     "a weak_ptr to its owner (S 0x4D7B40 reads {+0x18, +0x1C}: pointer and control block), set when the component "
-     "is attached. " + _R2),
+    (_P + "Chara::Detail::StatusComponent", 0x18, 0x20, NO_STATE_STATIC,
+     "a weak_ptr (S 0x4D7B40 reads {+0x18, +0x1C}: pointer and control block) made again at the start of every update "
+     "of the component: its update (vf3, S 0x8A83D0) first calls S 0x8A7220, its one writer, which clears both words and "
+     "finds the component of type 0x11CC2C0 through the battle's System again; that component lives for the battle, "
+     "so every frame holds the same pair and a restore has nothing to put back (corpus, 2026-12-04)"),
     (_P + "Chara::Detail::TriggerHolder", 0x18, 0x2C, NO_EFFECT_R2, _R2),
     (_P + "Action::BodyHolder", 0x18, 0x1C, NO_EFFECT_R2, _R2),
     (_P + "Action::AttackHolder", 0x14, 0x18, NO_EFFECT_R2, _R2),
@@ -60,7 +63,9 @@ ROWS = (
     (_P + "Team::Detail::Actor", 0x130, 0x13C, NO_EFFECT_R2, _R2),
     (_P + "Projectile::Detail::Actor", 0x114, 0x118, NO_EFFECT_R2,
      "the state pointer's control block (S 0x498860: a shared_ptr's second word). " + _R2),
-    (_P + "Detail::System", 0x0, 0x4, NO_EFFECT_R2, "the System's first word (S 0x8309F0). " + _R2),
+    (_P + "Detail::System", 0x0, 0x4, NO_STATE_STATIC,
+     "the System's vftable word: its one writer is ~System (S 0x8309F0), called only from the deleting destructor "
+     "(slot 20, S 0x4E6990) when the battle ends; inside a battle it is the vftable (corpus, 2026-12-04)"),
     # The audit's context-mixing rows (its own flag): a shared function's writes attributed to every type it serves.
     ("XG::SFTK::Action::AttributeType", 0x4, 0x1C, CONTEXT_MIXING,
      "Prop::Enumeration::vf0 writes and reads its own enumeration object; the audit typed it as these classes"),

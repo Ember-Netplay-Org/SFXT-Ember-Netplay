@@ -10839,7 +10839,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "reviewed: no effect under rollback (R2 synctest)",
+"coverage": "reviewed: no rollback state (static proof from the decompile corpus)",
 "pointer": false,
 "readers": [
 "sub_4898B0",
@@ -13620,7 +13620,7 @@
 "memento": "no",
 "extra": "",
 "hashed": "-",
-"coverage": "reviewed: no effect under rollback (R2 synctest)",
+"coverage": "reviewed: no rollback state (static proof from the decompile corpus)",
 "pointer": "heap",
 "readers": [
 "XG::SFTK::Battle::Detail::System::vf1",

@@ -44,9 +44,10 @@ class Verdict:
     LIVE = "live (kept by design)"
     NOT_IN_NETPLAY = reviewed.NOT_IN_NETPLAY
     NO_EFFECT_R2 = reviewed.NO_EFFECT_R2
+    NO_STATE_STATIC = reviewed.NO_STATE_STATIC
     REGISTRY = "registry"
     COVERED = "covered"
-    ORDER = (MISSING, NO_EFFECT_R2, NOT_IN_NETPLAY, UNKNOWN, PRESENTATION, LIFECYCLE, IMAGE_POINTER, HEADER, EXCLUDED,
+    ORDER = (MISSING, NO_EFFECT_R2, NO_STATE_STATIC, NOT_IN_NETPLAY, UNKNOWN, PRESENTATION, LIFECYCLE, IMAGE_POINTER, HEADER, EXCLUDED,
              FLOW_SCENE, RESOURCE, OUTSIDE,
              MEMENTO_OBJECT, POINTEE, LIVE, REGISTRY, COVERED)
     # Listed in the JSON only as counts: their rows are bulk the table cannot name.

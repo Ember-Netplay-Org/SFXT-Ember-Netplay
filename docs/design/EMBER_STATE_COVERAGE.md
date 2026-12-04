@@ -44,6 +44,12 @@ Steam function is in `D:\sfxt-re\corpus\names-community.tsv`.
   in a netplay battle: the CPU player, Training, the input director's online-session words, F3's item 3; 63 words with
   no effect under rollback in about 1.1 million synctest frames: F4-F6; 5 context-mixing rows). `check_coverage.py`
   exits 0 and is registered in ctest (SfxtToolsCoverageTable).
+- **2026-12-04 (tenth engineer): three reviewed words proven statically.** Of the 63 "no effect under rollback" words,
+  Chara::Detail::StatusComponent +0x18..+0x20 (a weak_ptr its update makes again from a battle-lifetime component before
+  anything reads it) and Detail::System +0x0 (written only by ~System) now carry static proofs from the corpus
+  (`reviewed.NO_STATE_STATIC`); 60 rest on the synctest. Looked at and left: Action::AttackHolder/HitHolder +0x14 (the
+  per-attack "limit reached" mask that slot 4 reads): its slot 2 sets bits from counters the fighter's memento holds, and
+  whether the fighter's record reaches +0x14 through its component table is the audit's limit 1, so no static proof yet.
 
 ## 2. Findings, most important first
 
@@ -173,6 +179,7 @@ object A's pointer field +0xNN points at. Verdicts:
 | memento object | the save's own storage |
 | not in a netplay battle | reviewed (tools/coverage/reviewed.py): the CPU player, Training mode, the native online session's input words |
 | reviewed: no effect under rollback | reviewed (tools/coverage/reviewed.py, each row with its reason): in no memento the audit found, and the in-game synctest met no difference from it over about 1.1 million frames; the first suspects if a set fails |
+| reviewed: no rollback state (static proof) | reviewed (tools/coverage/reviewed.py, each row with its proof): the decompile corpus shows the word holds nothing a restore must put back (made again from battle-lifetime objects at the start of every update, or written only by the destructor) |
 | MISSING | none of the above, a gameplay class, read back by gameplay code in the update, and no reviewed row |
 | unknown | none of the above and no reader found in the update |
 
@@ -468,7 +475,7 @@ covered words: 2 in 2 ranges (E E13, memento)
 
 **Chara::Detail::StateMachine**: image pointer (vftable or static: lifecycle) 1
 
-**Chara::Detail::StatusComponent**: reviewed: no effect under rollback (R2 synctest) 2, image pointer (vftable or static: lifecycle) 2, covered 3
+**Chara::Detail::StatusComponent**: reviewed: no rollback state (static proof from the decompile corpus) 2, image pointer (vftable or static: lifecycle) 2, covered 3
 covered words: 3 in 3 ranges (memento)
 
 **Chara::Detail::StatusComponent::Memento**: memento object (the save's own storage) 1
@@ -560,7 +567,7 @@ covered words: 3 in 1 ranges (memento)
 
 **Detail::JobManager**: actor header 10
 
-**Detail::System**: reviewed: no effect under rollback (R2 synctest) 1, unknown (no reader found) 1
+**Detail::System**: reviewed: no rollback state (static proof from the decompile corpus) 1, unknown (no reader found) 1
 
 | offset | written by | memento | extra | hashed | verdict | readers |
 |---|---|---|---|---|---|---|
