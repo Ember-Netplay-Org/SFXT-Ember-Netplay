@@ -113,6 +113,7 @@ void GameBattle::AssertGameThread() const {
 
 bool GameBattle::Bind(void* system, std::uint32_t seed, std::string* why) {
 	Unbind();
+	lastUpdate_ = 0; // a hold before this battle's first update must not answer the last battle's result
 	thread_ = std::this_thread::get_id();
 	const BattleSystem s(system, *addresses_, image_);
 	auto refuse = [&](const char* reason) {
