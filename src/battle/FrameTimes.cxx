@@ -37,6 +37,12 @@ FrameTimes::Ggpo FrameTimes::ReadGgpo() {
 	        total(diag::OP_LOAD_TOTAL), total(diag::OP_ROLLBACK_CALLBACK)};
 }
 
+FrameTimes::Depths FrameTimes::ReadDepths() {
+	Depths depths{};
+	for (std::size_t i = 0; i < depths.size(); ++i) depths[i] = sf4e::diag::G().resimBurstBuckets[i];
+	return depths;
+}
+
 void FrameTimes::Begin() {
 	parts_ = {};
 	stepMs_ = pollMs_ = 0;
@@ -45,6 +51,7 @@ void FrameTimes::Begin() {
 	battleMs_.clear();
 	battleMs_.reserve(kFramesReserved);
 	ggpoAtStart_ = ReadGgpo();
+	depthsAtStart_ = ReadDepths();
 }
 
 void FrameTimes::Timed(BattleStep step, double ms) {
@@ -103,10 +110,12 @@ void FrameTimes::LogBattle() {
 		return *nth;
 	};
 	const double p50 = at(0.5), p99 = at(0.99), max = at(1.0);
+	const Depths now = ReadDepths();
+	const auto d = [&](std::size_t i) { return static_cast<unsigned>(now[i] - depthsAtStart_[i]); };
 	netplay::Logf(log_,
 	              "times: battle: %u frames, %u hitches (%u outside the battle's work), battle work p50 %.1f, p99 %.1f, max %.1f ms; "
-	              "worst work %.1f ms",
-	              frames_, hitches_, outsideHitches_, p50, p99, max, worstWorkMs_);
+	              "worst work %.1f ms; rollback depths 1:%u 2:%u 3:%u 4:%u 5-6:%u 7-8:%u 9-12:%u 13+:%u",
+	              frames_, hitches_, outsideHitches_, p50, p99, max, worstWorkMs_, d(0), d(1), d(2), d(3), d(4), d(5), d(6), d(7));
 }
 
 } // namespace sfxt::battle
