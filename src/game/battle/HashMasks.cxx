@@ -169,8 +169,12 @@ constexpr ByteRange kBlackOutEntryOwned[] = {{0x10, 0x20}, {0x24, 0x28}};
 constexpr MaskGroup kBlackOut[] = {{MaskScope::Both, MaskWhen::Always, kBlackOutEntryOwned, kEntryOwned}};
 
 // Whole classes (his blanked classes, R66, and the input director he never reached).
-constexpr MaskGroup kCamera[] = {{MaskScope::Both, MaskWhen::Always, kWhole,
-                                  "the camera: render state a resimulation leaves a few ULP off (ROLLBACK_STABILITY 4c)"}};
+// The camera: hashed in one process, where a replay must reproduce it exactly (its own state is E12, BattleExtras.hxx).
+// Until 2026-12-04 it was masked whole as "render state a resimulation leaves a few ULP off": it was the camera actor
+// stepped again by every replay, up to 0.395 off. Between peers it waits for the determinism lane (each machine's display
+// aspect feeds the projection).
+constexpr MaskGroup kCamera[] = {{MaskScope::PeersOnly, MaskWhen::Always, kWhole,
+                                  "the camera: each machine's display aspect feeds its projection; unproven between peers"}};
 constexpr ByteRange kAiOwnBuffer[] = {{0x1A4, 0x1A8}};
 constexpr MaskGroup kAi[] = {{MaskScope::Both, MaskWhen::Always, kAiOwnBuffer, kOwnBuffer},
                              {MaskScope::PeersOnly, MaskWhen::Always, kWhole,
@@ -249,7 +253,8 @@ constexpr MaskGroup kMotionGroups[] = {
 	 "the 80 track shared_ptrs: heap pointers set once per battle (MotionTracks.hxx)"},
 	{MaskScope::PeersOnly, MaskWhen::Always, kMotionPointers, "the motion records' heap pointers (constructor 0x8E74D0)"},
 	{MaskScope::PeersOnly, MaskWhen::Always, kMotionUnwritten, "bytes the constructor never writes: heap leftovers"}};
-constexpr RegionMask kRegions[] = {{RegionKind::FighterTail, kTailGroups}, {RegionKind::Motion, kMotionGroups}};
+constexpr RegionMask kRegions[] = {{RegionKind::FighterTail, kTailGroups}, {RegionKind::Motion, kMotionGroups},
+                                   {RegionKind::Camera, kCamera}};
 
 } // namespace
 

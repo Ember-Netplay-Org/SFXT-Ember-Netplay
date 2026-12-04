@@ -157,12 +157,14 @@ void GameBattle::Unbind() {
 	netplay::Logf(log_,
 	              "effects: saves %u restores %u over-budget %u corrupt %u peak %zu KiB held %zu reclaim-overflow %u "
 	              "owed kills %u (slot free %u, relisted %u, replaced %u) "
-	              "stage effects %u bookkeeping put back %d, late stamps kept %d, left (laid out %d, free object missing %d, groups %d, late lost %d)",
+	              "stage effects %u bookkeeping put back %d, late stamps kept %d, left (laid out %d, free object missing %d, groups: too many %d, no room %d, a stranger %d, late lost %d); "
+	              "effect links put back %d (control blocks released %d, components gone %d)",
 	              effects.pools.saves, effects.pools.restores, effects.pools.overBudget, effects.pools.corrupt,
 	              effects.pools.peakPayload / 1024, effects.held, effects.reclaimOverflows, effects.owedKills.killed,
 	              effects.owedKills.killedSlotFree, effects.owedKills.relisted, effects.owedKills.replaced,
 	              effects.stageEffects, effects.books.containers, effects.books.lateKept, effects.books.laidOut,
-	              effects.books.freeMissing, effects.books.groups, effects.books.lateLost);
+	              effects.books.freeMissing, effects.books.groupsMany, effects.books.groupsRoom, effects.books.groupsStranger, effects.books.lateLost, effects.links.written,
+	              effects.links.released, effects.links.gone);
 	extras_.Unbind();
 	flow_.Unbind();
 	system_ = nullptr;

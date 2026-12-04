@@ -4,6 +4,7 @@
 // and no allocation on the save and load path once bound.
 
 #include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <memory>
 #include <new>
@@ -247,6 +248,39 @@ void OwnersThatLeftAreSkipped() {
 	CHECK_EQ(b->projectiles[0]->Get<std::uint32_t>(0x70), 0x55u);
 }
 
+// E12: the battle camera's own state and its three EmCameras come back (a replay steps the camera from where the saved
+// frame had it); the current-camera shared_ptr at +0x6C and every EmCamera's vftable stay live; Camera regions are their
+// own kind (hashed in one process only). A battle without a camera binds without them.
+void TheCameraComesBack() {
+	auto b = std::make_unique<Battle>();
+	FakeObject<0x140> camera;
+	std::array<FakeObject<0xE0>, 3> em{};
+	b->a.objects.cameraActor = b->image.Add({nullptr});
+	camera.SetVtable(b->a.objects.cameraActor, b->image);
+	for (std::size_t i = 0; i < em.size(); ++i) camera.Set(0x54 + 8 * i, em[i].Ptr());
+	b->system.actors.Set({b->fighter[0].Ptr(), b->fighter[1].Ptr(), camera.Ptr()});
+	BattleExtras extras(b->engine);
+	BattleSystem s = b->View();
+	CHECK(extras.Bind(s, 1) == ExtrasBind::Bound);
+	camera.Set<float>(0x78, 1.0f);
+	camera.Set<std::uint32_t>(0x6C, 0xC0);
+	em[1].Set<float>(0x90, 2.5f); // the position
+	em[2].Set<std::uint32_t>(0, 0x1234);
+	CHECK(extras.Save(0, s) == ExtrasSave::Saved);
+	camera.Set<float>(0x78, 0.5f);
+	camera.Set<std::uint32_t>(0x6C, 0xD0);
+	em[1].Set<float>(0x90, 3.0f);
+	em[2].Set<std::uint32_t>(0, 0x5678);
+	CHECK(extras.Restore(0, s).saved);
+	CHECK_EQ(camera.Get<float>(0x78), 1.0f);
+	CHECK_EQ(em[1].Get<float>(0x90), 2.5f);
+	CHECK_EQ(camera.Get<std::uint32_t>(0x6C), 0xD0u);
+	CHECK_EQ(em[2].Get<std::uint32_t>(0), 0x5678u);
+	const auto saved = extras.Saved(0);
+	CHECK_EQ(std::count_if(saved.begin(), saved.end(), [](const ExtraRegion& r) { return r.kind == RegionKind::Camera; }), 4);
+	CHECK(std::all_of(saved.begin(), saved.end(), [](const ExtraRegion& r) { return (r.kind == RegionKind::Camera) == (r.part == ExtraPart::Camera); }));
+}
+
 // A seed is written back only where the EmRandom vftable still precedes it (RngSeeds.hxx, 653c1889).
 void ASeedWithoutItsEmRandomIsLeftAlone() {
 	auto b = std::make_unique<Battle>();
@@ -323,6 +357,7 @@ int main() {
 	EveryRegionComesBack();
 	LiveWordsStayLive();
 	OwnersThatLeftAreSkipped();
+	TheCameraComesBack();
 	ASeedWithoutItsEmRandomIsLeftAlone();
 	NothingAllocatesOnceBound();
 	TooManyRegionsFailTheSave();

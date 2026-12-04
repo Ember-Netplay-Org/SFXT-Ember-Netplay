@@ -1,8 +1,8 @@
 #pragma once
 
 // The gap list (docs/design/EMBER_ROLLBACK_CORE.md section 2.4): the state no memento holds, saved with each frame into
-// preallocated slots and written back on a load, after the mementos. E1-E9 of the table; E10 is FlowState, E11 (the replay
-// recorder) is dropped and only checked idle at Bind.
+// preallocated slots and written back on a load, after the mementos. E1-E9 and E12 of the table; E10 is FlowState, E11
+// (the replay recorder) is dropped and only checked idle at Bind.
 //
 //   E1  Input::Detail::Director +0x10..+0x100: pads, frames (the spawn clock +0x58 among them), masks, mode
 //   E2  every fighter's tail +0x1C30..+0x3720, its heap-holding words left live (FighterTail.hxx)
@@ -16,7 +16,14 @@
 //   E8  every fighter's voice component +0x170..+0x178 (Community; Steam has no getter for it)
 //   E9  every EmRandom seed embedded in an object of a SEED row's class (BattleAddresses.inc), a seed only while the
 //       EmRandom vftable precedes it (RngSeeds.hxx)
-//
+//   E12 the battle camera (Camera::Detail::Actor, no memento): its easing and motion state +0x74..+0x128 and its three
+//       EmCamera objects (+0x54, +0x5C, +0x64; 0xE0 bytes each, all plain floats past the vftable: view, projection,
+//       position, target, fov, aspect, dirty flags). Its update runs in every simulated update and eases from its own
+//       last output, and View::Director copies its view and projection into its memento each update, so without this
+//       a replay stepped the camera again from where the first play left it: the picture snapped at every rollback (the
+//       in-game synctest, MSR/0, N = 1, 2026-12-04: View::Director's matrices differed after 2091 of 2093 replays, up to
+//       0.395). The shared_ptr pair at +0x6C (the current camera, the third one, set every update) stays live. Optional:
+//       a battle without a camera binds without it.//
 // The owners of E1-E3 and E5-E8 live for the whole battle and are found once, at Bind. Projectiles and seed-holding
 // objects come and go, so their regions are found again at each Save, inside the slot's preallocated capacity (a
 // save that does not fit fails whole, never in part). A region
@@ -51,10 +58,13 @@ enum class RegionKind : std::uint8_t {
 	FighterTail,  // copied back except its live words
 	Motion,       // copied back except the current Action shared_ptr
 	EmbeddedSeed, // written back only where an EmRandom still holds it
+	Camera,       // copied back as it was saved; presentation, so hashed in one process only (HashMasks)
 };
 
 // Which row of the gap list a region is (the table above), for names in dumps and synctest reports.
-enum class ExtraPart : std::uint8_t { InputWindow, FighterTail, Motion, ActorTimers, TimeState, UpdateControl, FreezeLatch, Voice, Seed };
+enum class ExtraPart : std::uint8_t {
+	InputWindow, FighterTail, Motion, ActorTimers, TimeState, UpdateControl, FreezeLatch, Voice, Seed, Camera
+};
 const char* Describe(ExtraPart part);
 
 struct ExtraRegion {

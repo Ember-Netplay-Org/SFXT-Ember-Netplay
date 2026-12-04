@@ -111,6 +111,7 @@ std::optional<LabOptions> ReadLabOptions(const Environment& env, std::string* wh
 			return std::nullopt;
 		}
 	}
+	if (const char* trace = env("SFXT_LAB_TRACE"); trace && !ReadRanges("SFXT_LAB_TRACE", trace, o.trace, why)) return std::nullopt;
 	if (const char* dumps = env("SFXT_LAB_FRAME_DUMPS"); dumps && !ReadRanges("SFXT_LAB_FRAME_DUMPS", dumps, o.frameDumps, why))
 		return std::nullopt;
 	if (!o.frameDumps.empty() && !o.frameRecord) {

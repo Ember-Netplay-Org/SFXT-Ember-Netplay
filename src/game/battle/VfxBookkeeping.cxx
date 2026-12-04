@@ -119,7 +119,12 @@ VfxBookkeepingRestore VfxBookkeeping::Restore(std::uint32_t frame) {
 		}
 		view.SetHighWater(saved.highWater);
 		view.SetListToggle(saved.listToggle);
-		if (!RestoreGroups(view, saved)) ++result.groups;
+		switch (RestoreGroups(view, saved)) {
+		case GroupsRestore::Restored: break;
+		case GroupsRestore::TooMany: ++result.groupsMany; break;
+		case GroupsRestore::NoRoom: ++result.groupsRoom; break;
+		case GroupsRestore::Stranger: ++result.groupsStranger; break;
+		}
 		++result.containers;
 	}
 	return result;
@@ -143,19 +148,19 @@ bool VfxBookkeeping::RestoreFreeStack(VfxContainerView& view, const Container& s
 
 // The saved records back in place of the live ones: the saved rings' counts up, then the live rings' down (each object
 // is held by the container's owner array as well, so none reaches zero), then the records and the vector's end.
-bool VfxBookkeeping::RestoreGroups(VfxContainerView& view, const Container& saved) {
+VfxBookkeeping::GroupsRestore VfxBookkeeping::RestoreGroups(VfxContainerView& view, const Container& saved) {
 	const int live = view.GroupCount();
-	if (live < 0 || saved.groupCount > kMaxGroups) return false;
+	if (live < 0 || saved.groupCount > kMaxGroups) return GroupsRestore::TooMany;
 	const auto liveCount = static_cast<std::size_t>(live);
 	bool same = liveCount == saved.groupCount;
 	for (std::size_t i = 0; i < saved.groupCount && same; ++i) same = view.Group(i) == saved.groups[i];
-	if (same) return true;
-	if (view.GroupRoom() < static_cast<int>(saved.groupCount)) return false;
+	if (same) return GroupsRestore::Restored;
+	if (view.GroupRoom() < static_cast<int>(saved.groupCount)) return GroupsRestore::NoRoom;
 	for (std::size_t i = 0; i < saved.groupCount; ++i) {
-		if (!RingOwned(view, saved.groups[i])) return false;
+		if (!RingOwned(view, saved.groups[i])) return GroupsRestore::Stranger;
 	}
 	for (std::size_t i = 0; i < liveCount; ++i) {
-		if (!RingOwned(view, view.Group(i))) return false;
+		if (!RingOwned(view, view.Group(i))) return GroupsRestore::Stranger;
 	}
 	for (std::size_t i = 0; i < saved.groupCount; ++i) {
 		for (const VfxShared& entry : saved.groups[i].ring)
@@ -168,7 +173,7 @@ bool VfxBookkeeping::RestoreGroups(VfxContainerView& view, const Container& save
 	}
 	for (std::size_t i = 0; i < saved.groupCount; ++i) *view.GroupAt(i) = saved.groups[i];
 	view.SetGroupCount(saved.groupCount);
-	return true;
+	return GroupsRestore::Restored;
 }
 
 // As the game's reclaim gives a slot back: entry[--next free] = the object. An object already in the free region is

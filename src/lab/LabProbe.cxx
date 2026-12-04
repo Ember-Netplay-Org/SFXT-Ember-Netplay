@@ -83,9 +83,9 @@ void LabProbe::Begin(void* system, const game::BattleAddresses& addresses) {
 	danglingLogged_ = 0;
 	unreadableLogged_ = false;
 	unbalanced_ = {};
-	pools_ = {};
-	poolDiffers_ = 0;
+	replay_.Begin();
 	owners_ = {};
+	if (effectTrace_) effectTrace_->Reset();
 }
 
 void LabProbe::AuditOwners(const char* when, int frame) {
@@ -104,13 +104,30 @@ void LabProbe::AuditOwners(const char* when, int frame) {
 		              audit.readable ? "" : " (a list did not walk: partial)");
 }
 
+std::string LabProbe::EffectsLine(int frame) {
+	const game::EvaOwnership now = game::AuditEvaOwners(
+		View(), reinterpret_cast<std::uintptr_t>(game::Resolve(addresses_->effects.manager.va, game::MainImage())));
+	owners_.live = std::max(owners_.live, now.live);
+	EffectTrace::Counts c;
+	if (effectTrace_) {
+		c = effectTrace_->Read();
+		effectTrace_->Reset();
+	}
+	char line[320];
+	std::snprintf(line, sizeof line,
+	              "effects: frame %d live %d (peak %d) orphans %d held %zu; since the last line: spawns %u (refused %u), "
+	              "creations %u (refused %u), kills %u, destroyed %u",
+	              frame, now.live, owners_.live, now.orphans, effects_.Held(), c.spawns, c.spawnsRefused, c.creations,
+	              c.creationsRefused, c.kills, c.destroyed);
+	return line;
+}
+
 std::string LabProbe::OwnersLine() {
 	if (system_) AuditOwners("battle end", -1);
-	char line[320];
-	std::snprintf(line, sizeof line, "eva: orphans %d shared %d dangling %d (the worst of %u audits after restores and at the end; %u unclean), live peak %d; "
-	              "pools differed between a first play and its replay %u times (x1)",
-	              owners_.orphans, owners_.shared, owners_.dangling, owners_.audits, owners_.unclean, owners_.live, poolDiffers_);
-	return line;
+	char line[256];
+	std::snprintf(line, sizeof line, "eva: orphans %d shared %d dangling %d (the worst of %u audits after restores and at the end; %u unclean), live peak %d",
+	              owners_.orphans, owners_.shared, owners_.dangling, owners_.audits, owners_.unclean, owners_.live);
+	return x1_ ? std::string(line) + "; " + replay_.Line() : std::string(line);
 }
 
 bool LabProbe::Save(int slot, int frame) {
@@ -118,6 +135,7 @@ bool LabProbe::Save(int slot, int frame) {
 	const bool saved = game_.Save(slot, frame);
 	clock_.Save(MsSince(start));
 	if (!saved) return false;
+	lastSaved_ = frame;
 	if (record_) record_->Saved(slot, frame);
 	const game::FrameKey key = game_.SavedKey(slot);
 	if (liveFrame_) liveKeys_ = {liveKeys_[1], key};
@@ -127,7 +145,7 @@ bool LabProbe::Save(int slot, int frame) {
 		netplay::Logf(log_, "x1: save %d key {%u,%d} vfx %d stamped-after %d pending %d%s", frame, key.lo,
 		              static_cast<std::int32_t>(key.hi), c.listed, c.above, c.pending, c.readable ? "" : " (a list did not walk)");
 		if (!afterLoad_) CheckStacks("save", frame);
-		CheckPools(frame);
+		replay_.Saved(frame, key, View(), effects_);
 		for (const VectorFinding& v : vectors_.NewFindings(View(), key))
 			netplay::Logf(log_, "x1: vector at save %d: %s %08X +0x%X {%08X, %08X, %08X}: %s (%zu bytes readable)", frame, v.className,
 			              static_cast<unsigned>(v.object), v.offset, v.first, v.last, v.end, Describe(v.fault), v.readable);
@@ -137,6 +155,7 @@ bool LabProbe::Save(int slot, int frame) {
 
 bool LabProbe::Load(int slot) {
 	const int before = x1_ ? game::CountVfx(View(), 0).listed : 0;
+	if (effectTrace_) effectTrace_->Update(static_cast<int>(game_.SavedKey(slot).lo), false);
 	const auto start = std::chrono::steady_clock::now();
 	const bool loaded = game_.Load(slot);
 	clock_.Load(MsSince(start));
@@ -177,22 +196,13 @@ void LabProbe::CheckStacks(const char* when, int frame) {
 	});
 }
 
-// The Eva pools saved for a frame by its first play and by its replay (the synctest saves every frame twice): the
-// effects' own state, which the hash does not cover. The first difference of a battle is logged, and how many follow.
-void LabProbe::CheckPools(int frame) {
-	const std::optional<std::uint64_t> digest = effects_.PoolDigest(static_cast<std::uint32_t>(frame));
-	PoolSave& last = pools_[static_cast<std::size_t>(frame) % pools_.size()];
-	if (digest && last.frame == frame && last.digest && *last.digest != *digest && poolDiffers_++ == 0)
-		netplay::Logf(log_, "x1: eva pools of frame %d differ between its first play and its replay", frame);
-	last = {frame, digest};
-}
-
 void LabProbe::Advance(const netplay::FrameInputs& inputs, netplay::FramePass pass) {
 	liveFrame_ = pass == netplay::FramePass::Live;
 	afterLoad_ = false;
 	const VfxTraceLog::Counts before = trace_.Read();
 	const std::uint32_t reclaimsBefore = effects_.Reclaims();
 	if (record_) record_->Fed(inputs);
+	if (effectTrace_) effectTrace_->Update(lastSaved_, liveFrame_);
 	game_.Advance(inputs, pass);
 	const VfxTraceLog::Counts after = trace_.Read();
 	const std::uint32_t reclaimsAfter = effects_.Reclaims();
