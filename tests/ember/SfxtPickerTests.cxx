@@ -164,7 +164,7 @@ TEST_CASE("the board is the game's layout: 55 faces and Random in its 8 by 8 box
 	CHECK(fallback.rows == 7);
 }
 
-TEST_CASE("a pick screen's policy: the player's board has Random and the stage where the room lets them; the dummy's neither")
+TEST_CASE("what a pick may hold: the player's board has Random and the stage where the room lets them; the dummy's neither")
 {
 	const auto random = [](const art::Board& board) {
 		return std::count_if(board.cells.begin(), board.cells.end(), [](const art::BoardCell& c) { return c.id == art::kRandomCell; });
@@ -172,22 +172,22 @@ TEST_CASE("a pick screen's policy: the player's board has Random and the stage w
 	const art::Board game = BoardOf(kFighterLayout, roster::FighterCount(), [](int id) { return roster::FighterAt(id)->code; },
 		art::kRandomFighterToken);
 	CHECK(random(game) == 1); // the game's own "?" cell
-	CHECK(random(BoardFor(kPlayerPicks, game)) == 1);
-	CHECK(random(BoardFor(kDummyPicks, game)) == 0);
-	CHECK(BoardFor(kDummyPicks, game).cells.size() == game.cells.size() - 1);
+	CHECK(random(BoardFor(Whose::Player, game)) == 1);
+	CHECK(random(BoardFor(Whose::Dummy, game)) == 0);
+	CHECK(BoardFor(Whose::Dummy, game).cells.size() == game.cells.size() - 1);
 	const auto noCard = [](const std::vector<MenuEntry>& entries) {
 		return std::none_of(entries.begin(), entries.end(), [](const MenuEntry& e) { return e.id == kRandomCard; });
 	};
 	const PlayerPick pick = Team("RYU", "KEN");
-	CHECK(noCard(BoardEntries(BoardFor(kDummyPicks, game), pick, Slot::Point, RightsOf(kDummyPicks, true, true))));
-	CHECK(!noCard(BoardEntries(BoardFor(kPlayerPicks, game), pick, Slot::Point, RightsOf(kPlayerPicks, true, true))));
+	CHECK(noCard(BoardEntries(BoardFor(Whose::Dummy, game), pick, Slot::Point, RightsOf(Whose::Dummy, true, true))));
+	CHECK(!noCard(BoardEntries(BoardFor(Whose::Player, game), pick, Slot::Point, RightsOf(Whose::Player, true, true))));
 	// The stage: the player's where the room lets them; never the dummy's.
-	CHECK(RightsOf(kPlayerPicks, true, true).stageMine);
-	CHECK(!RightsOf(kPlayerPicks, true, false).stageMine);
-	CHECK(!RightsOf(kDummyPicks, true, true).stageMine);
-	CHECK(!RightsOf(kDummyPicks, false, true).editable);
-	CHECK(kPlayerPicks.whose == Whose::Player);
-	CHECK(kDummyPicks.whose == Whose::Dummy);
+	CHECK(RightsOf(Whose::Player, true, true).stageMine);
+	CHECK(!RightsOf(Whose::Player, true, false).stageMine);
+	CHECK(!RightsOf(Whose::Dummy, true, true).stageMine);
+	CHECK(!RightsOf(Whose::Dummy, false, true).editable);
+	CHECK(RulesOf(Whose::Player).random);
+	CHECK(!RulesOf(Whose::Dummy).random);
 }
 
 TEST_CASE("the pad moves over the board as its tiles are drawn: along rows, across the empty corners, into the pane")

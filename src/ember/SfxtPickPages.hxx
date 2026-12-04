@@ -117,19 +117,9 @@ struct Rights {
 	bool editable = true;
 	bool stageMine = true;
 };
-
-// Whose pick a pick screen edits, and what that pick may hold: the player's (Random on the board, the stage theirs where
-// the room lets them choose it), or Training's dummy's (never Random, no stage: Training plays on the player's).
-struct PickPolicy {
-	Whose whose;
-	bool random;
-	bool stage;
-};
-inline constexpr PickPolicy kPlayerPicks{Whose::Player, true, true};
-inline constexpr PickPolicy kDummyPicks{Whose::Dummy, false, false};
-// The rights a policy's pick has this frame: the pick may change while the runtime lets it (`editable`); the stage is
-// its own only where the policy has one and the room lets this player choose it (`roomStage`).
-Rights RightsOf(const PickPolicy& policy, bool editable, bool roomStage);
+// The rights `whose` pick has this frame (RulesOf): the pick may change while the runtime lets it (`editable`); the stage
+// is its own only where it has one and the room lets this player choose it (`roomStage`).
+Rights RightsOf(Whose whose, bool editable, bool roomStage);
 
 // What the picker keeps beside its navigation's pages.
 struct PickerState {
@@ -145,8 +135,9 @@ struct PickerState {
 
 // The board with Random's cell where the layout has it, else after its last cell (SF4 Ember's board ends on Random).
 art::Board WithRandom(art::Board board);
-// The board a policy's pick is chosen on: the game's, with Random where the policy allows it.
-art::Board BoardFor(const PickPolicy& policy, art::Board board);
+// The board `whose` pick is chosen on: the game's, with Random where that pick may be Random (RulesOf), and without the
+// game's own Random cell where it may not.
+art::Board BoardFor(Whose whose, art::Board board);
 // The board's card of a fighter id, or of kRandomCell.
 std::string CardOf(int boardId);
 // What the slot holds on the board: its fighter's id, or kRandomCell for a Random point (the point is then the last

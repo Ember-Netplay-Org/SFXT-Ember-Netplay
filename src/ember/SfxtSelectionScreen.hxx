@@ -3,9 +3,9 @@
 // SFxT's picker for Ember's shell (docs/design/EMBER_PICKER.md). Its pages are SF4 and SFV Ember's, for a team of two:
 // the game's own select board with the team pane beside it, the team page's value rows, and the stage cards. What each
 // page lists and does is SfxtPickPages, its drawing SfxtPickDraw, its pictures SfxtPictures.
-//   - PickScreen: the pages over one stored pick (SfxtPickStore), as a pick policy names it (pickpages::PickPolicy): the
-//     player's (Random on the board, the stage where the room lets them choose it), or Training's dummy's (never Random,
-//     no stage), each with its own looks. Every read and write of the store names the policy's pick.
+//   - PickScreen: the pages over one stored pick (SfxtPickStore), the player's or Training's dummy's, each with its own
+//     looks and what it may hold (RulesOf: the player's Random on the board and the stage where the room lets them choose
+//     it, the dummy's neither). Every read and write of the store names its pick.
 //   - SfxtPicker: the player's pick at the shell's seams (ember::ShellGame's FillView, StepSelection, AddPick, the
 //     runtime's Random roll) and the player's PickScreen, so the shell (SfxtShell) only forwards to it.
 //
@@ -27,7 +27,7 @@ using PickSnapshot = ember::ShellGame::RuntimeSnapshot;
 // The pick screen of one stored pick.
 class PickScreen {
 public:
-	explicit PickScreen(const pickpages::PickPolicy& policy) : policy_(policy) {}
+	explicit PickScreen(Whose whose) : whose_(whose) {}
 	// The pick screen, one frame.
 	void Draw(const PickSnapshot& snapshot);
 	// The pick in a line: "Ryu & Ken / Costume 1, Colour 1" (Training select's Dummy row).
@@ -41,7 +41,7 @@ private:
 	// A line on the status line for a few seconds.
 	void Notice(std::string text);
 
-	pickpages::PickPolicy policy_;
+	Whose whose_;
 	sf4e::ui::GameMenu menu_;
 	pickpages::PickerState state_;
 	std::string notice_;
@@ -65,7 +65,7 @@ public:
 	void Draw(const PickSnapshot& snapshot) { screen_.Draw(snapshot); }
 
 private:
-	PickScreen screen_{pickpages::kPlayerPicks};
+	PickScreen screen_{Whose::Player};
 	// The runtime's last roll taken into the team (RuntimeSnapshot::randomRoll); 0 for none.
 	std::uint64_t rollTaken_ = 0;
 };

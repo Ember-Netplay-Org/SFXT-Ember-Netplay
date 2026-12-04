@@ -38,12 +38,11 @@ bool SubmitTrainingLab(const sf4e::training::Command& command);
 // Each frame: Ember's lab controls are open, which hold the pad (standby and recording wait; a playback goes on).
 void SetTrainingLabControlsOpen(bool open);
 
-// The lab's hold on one Training battle, from the battle's first update to its last. Game thread.
+// The lab's hold on one Training battle, from the battle's first update to its last. It ends explicitly (Leave, Drop):
+// destroying it touches nothing, so a battle still followed at the process's exit is let go of quietly. Game thread.
 class TrainingLab {
 public:
-	explicit TrainingLab(std::uint64_t battle);
-	// The lab closes; the battle is gone, so nothing of it is written (Leave gives the dummy back first while it runs).
-	~TrainingLab();
+	explicit TrainingLab(std::uint64_t battle) : battle_(battle) {}
 	TrainingLab(const TrainingLab&) = delete;
 	TrainingLab& operator=(const TrainingLab&) = delete;
 
@@ -54,11 +53,37 @@ public:
 	void AfterUpdate(void* system, const MeterPair& samples, const sfxt::game::FighterFrames& fighters,
 		const sf4e::training::MeterView& meter);
 	// Each side's input as the battle took it in this update (the lab's words), for the meter's input lanes.
-	const std::array<unsigned, 2>& Inputs() const { return recorded_; }
-	// The battle leaves (it still updates): the dummy's control goes back to it, and the lab closes.
+	const std::array<unsigned, 2>& Inputs() const;
+	// The battle leaves (it still updates): the dummy's control goes back to it, and the lab closes for good.
 	void Leave();
+	// The battle is gone (another one runs): the lab closes for good, writing nothing of it.
+	void Drop();
 
 private:
+	// The lab open on the battle: what it plays, its dummy control and what it hands the controls.
+	struct Opened {
+		sf4e::training::Session session;
+		sf4e::training::DummyControl control;
+		sf4e::training::Acks acks;
+		// This update's planned input and the frame prepared from the pads.
+		sf4e::training::InputPlan plan;
+		sf4e::training::Frame output{};
+		// Each side's word as the battle took it (the lab's words).
+		std::array<unsigned, 2> recorded{};
+		// Both fighters as the last update left them (a playback's hit cue).
+		std::array<sf4e::training::FighterSample, 2> before{};
+		// The dummy's two player records' control before the lab took it (DummyControl's Begin).
+		std::array<sfxt::game::PlayerControl, 2> kept{};
+		// ExportSlot's frames, handed to the controls once per request.
+		std::uint64_t exportId = 0;
+		int exportedSlot = -1;
+		std::vector<sf4e::training::Input> exported;
+		// What Ember plays, as the log names it.
+		sf4e::training::Mode loggedMode = sf4e::training::Mode::Idle;
+		int loggedSlot = -1;
+		bool loggedReply = false;
+	};
+
 	void Open();
 	void Close(bool live);
 	void Step();
@@ -69,37 +94,15 @@ private:
 	void GiveBack();
 
 	std::uint64_t battle_;
-	// Waiting for an update whose live Setting names the sides' pad slots, open, or closed for good (the battle leaves,
-	// or its slots could no longer be read).
-	enum class State { Waiting, Open, Closed };
-	State state_ = State::Waiting;
 	// The battle as the last update left it: its live Setting and the pad slots of the two sides, whether both fighters
-	// read, for the next update's pads.
+	// read. The lab is open while the slots can be read, and closed for good once the battle ends.
 	std::uint8_t* live_ = nullptr;
 	std::optional<sfxt::game::TrainingSlots> slots_;
 	bool ready_ = false;
-	sf4e::training::Session session_;
-	sf4e::training::DummyControl control_;
-	sf4e::training::Acks acks_;
-	// This update: stepped (commands taken, input planned), the planned input, the frame prepared from the pads, and
-	// whether it is to be committed after the update.
+	std::optional<Opened> open_;
+	bool ended_ = false;
+	// This update: stepped (commands taken, input planned), the frame prepared, and whether it is to be committed after
+	// the update.
 	bool stepped_ = false, prepared_ = false, commit_ = false;
-	sf4e::training::InputPlan plan_;
-	sf4e::training::Frame output_{};
-	// Each side's word as the battle took it (the lab's words).
-	std::array<unsigned, 2> recorded_{};
-	// Both fighters as the last update left them (a playback's hit cue).
-	std::array<sf4e::training::FighterSample, 2> before_{};
-	// The dummy's two player records' control before the lab took it (DummyControl's Begin).
-	std::array<sfxt::game::PlayerControl, 2> kept_{};
-	// ExportSlot's frames, handed to the controls once per request.
-	std::uint64_t exportId_ = 0;
-	int exportedSlot_ = -1;
-	std::vector<sf4e::training::Input> exported_;
-	// What Ember plays, as the log names it.
-	sf4e::training::Mode loggedMode_ = sf4e::training::Mode::Idle;
-	int loggedSlot_ = -1;
-	bool loggedReply_ = false;
 };
-
 } // namespace sfxte

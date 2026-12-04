@@ -53,27 +53,32 @@ void SetTrainingLabControlsOpen(bool open) {
 	s_controlsOpen = open;
 }
 
-TrainingLab::TrainingLab(std::uint64_t battle) : battle_(battle) {}
-
-TrainingLab::~TrainingLab() {
-	Close(false);
+const std::array<unsigned, 2>& TrainingLab::Inputs() const {
+	static constexpr std::array<unsigned, 2> kNone{};
+	return open_ ? open_->recorded : kNone;
 }
 
 void TrainingLab::Leave() {
 	Close(live_ != nullptr);
+	ended_ = true;
+}
+
+void TrainingLab::Drop() {
+	Close(false);
+	ended_ = true;
 }
 
 void TrainingLab::Publish(const training::MeterView* meter) {
 	const TrainingView battle = ReadTrainingView();
 	s_channel.Publish([&](training::View& view) {
-		view = session_.GetView();
+		view = open_->session.GetView();
 		if (meter) view.meter = *meter;
 		view.leavingIn = battle.leavingIn;
 		view.leavingCall = battle.leavingCall;
-		view.acks = acks_;
-		view.exportId = exportId_;
-		view.exportedSlot = exportedSlot_;
-		view.exported = exported_;
+		view.acks = open_->acks;
+		view.exportId = open_->exportId;
+		view.exportedSlot = open_->exportedSlot;
+		view.exported = open_->exported;
 	});
 }
 
@@ -83,19 +88,19 @@ bool TrainingLab::WriteDummy(const game::PlayerControl& point, const game::Playe
 }
 
 void TrainingLab::GiveBack() {
-	if (live_ && slots_ && WriteDummy(kept_[0], kept_[1]))
-		sfxt::Log("training lab: the dummy's control back to kind %d device %d", kept_[0].kind, kept_[0].device);
+	if (live_ && slots_ && WriteDummy(open_->kept[0], open_->kept[1]))
+		sfxt::Log("training lab: the dummy's control back to kind %d device %d", open_->kept[0].kind, open_->kept[0].device);
 	else sfxt::Log("training lab: the dummy's control could not be given back (the battle has gone)");
 }
 
 void TrainingLab::Open() {
-	state_ = State::Open;
+	open_.emplace();
 	// The dummy's slots from the last battle with this dummy (Training select's: the game's own select is never shown).
 	const int fighter = CurrentPick(Whose::Dummy).team.point.id;
 	const bool kept = s_banks.Holds(fighter);
-	session_.Enter(s_banks.Attach(fighter));
+	open_->session.Enter(s_banks.Attach(fighter));
 	s_replies.Close();
-	s_replies.Seed(session_);
+	s_replies.Seed(open_->session);
 	const std::optional<game::PlayerControl> control = game::ReadControl(live_, slots_->dummy[0]);
 	sfxt::Log("training lab: battle %llu, the dummy's slots %s; pad words: player %d, dummy %d and %d; the dummy's control kind %d "
 			  "device %d, action %d",
@@ -104,26 +109,27 @@ void TrainingLab::Open() {
 	Publish(nullptr);
 }
 
-// `live`: the battle still updates (its control goes back). Once: a lab closed stays closed for its battle.
+// `live`: the battle still updates (its control goes back).
 void TrainingLab::Close(bool live) {
-	if (state_ != State::Open) return;
-	state_ = State::Closed;
-	if (control_.Release() && live) GiveBack();
-	s_banks.Detach(session_.TakeBank());
+	if (!open_) return;
+	if (open_->control.Release() && live) GiveBack();
+	s_banks.Detach(open_->session.TakeBank());
 	s_replies.Close();
 	sfxt::Log("training lab: battle %llu closed", static_cast<unsigned long long>(battle_));
+	open_.reset();
 	s_channel.Close(training::Session{}.GetView());
 }
 
 // One command from the controls, checked by the session first.
 bool TrainingLab::Dispatch(const training::Command& command) {
-	if (!session_.Apply(command)) return false;
+	Opened& lab = *open_;
+	if (!lab.session.Apply(command)) return false;
 	switch (command.action) {
 	case Action::DummyPlan: s_replies.plan = command.plan; return true;
 	case Action::ExportSlot:
-		exportedSlot_ = session_.GetView().selected;
-		exported_ = session_.Slot(exportedSlot_);
-		++exportId_;
+		lab.exportedSlot = lab.session.GetView().selected;
+		lab.exported = lab.session.Slot(lab.exportedSlot);
+		++lab.exportId;
 		return true;
 	// The way back to the room the player waits in (F10, Back to room): the battle leaves as a call's count ends it.
 	case Action::LeaveToRoom: return LeaveTrainingToRoom();
@@ -136,48 +142,50 @@ bool TrainingLab::Dispatch(const training::Command& command) {
 }
 
 void TrainingLab::LogPlaying() {
-	const auto& view = session_.GetView();
+	Opened& lab = *open_;
+	const auto& view = lab.session.GetView();
 	const int slot = training::PadPlaysDummy(view.mode) ? view.selected : view.active;
-	if (view.mode == loggedMode_ && slot == loggedSlot_ && view.replying == loggedReply_) return;
-	loggedMode_ = view.mode;
-	loggedSlot_ = slot;
-	loggedReply_ = view.replying;
+	if (view.mode == lab.loggedMode && slot == lab.loggedSlot && view.replying == lab.loggedReply) return;
+	lab.loggedMode = view.mode;
+	lab.loggedSlot = slot;
+	lab.loggedReply = view.replying;
 	const char* what = view.mode == Mode::Idle ? "idle" : view.mode == Mode::Standby ? "standby" : view.mode == Mode::Recording ? "recording"
 		: view.replying ? "reply" : "playback";
 	sfxt::Log("training lab: %s, slot %d, Player %d", what, slot + 1, view.playbackSide + 1);
 }
 
 // Once an update, as its pads are read: the controls' commands, the input planned and the dummy's control. The lab opens
-// at the first update whose live Setting names the sides' pad slots.
+// at an update whose live Setting names the sides' pad slots, and closes (giving the dummy back) when they cannot be read.
 void TrainingLab::Step() {
 	stepped_ = true;
-	if (state_ == State::Closed) return;
+	if (ended_) return;
 	if (!live_ || !slots_) {
 		Close(live_ != nullptr);
 		return;
 	}
-	if (state_ == State::Waiting) Open();
-	session_.SetReady(ready_);
+	if (!open_) Open();
+	Opened& lab = *open_;
+	lab.session.SetReady(ready_);
 	const int action = game::ReadDummyAction(live_);
 	// A dummy action picked in the pause menu while the lab played the dummy stands, and the lab stops.
-	if (control_.Reconcile(action)) {
+	if (lab.control.Reconcile(action)) {
 		sfxt::Log("training lab: dummy action set to %d in the pause menu; the lab stops playing the dummy", action);
-		session_.Apply({Action::Stop, session_.GetView().generation});
+		lab.session.Apply({Action::Stop, lab.session.GetView().generation});
 	}
 	std::deque<training::Command> taken;
 	std::vector<std::uint64_t> replaced;
 	s_channel.Take(taken, replaced);
-	training::RunBatch(training::PrepareBatch(taken, replaced, session_.GetView().generation), acks_,
+	training::RunBatch(training::PrepareBatch(taken, replaced, lab.session.GetView().generation), lab.acks,
 		[this](const training::Command& command) { return Dispatch(command); });
-	plan_ = training::PlanInput(session_.GetView(), s_controlsOpen.load());
+	lab.plan = training::PlanInput(lab.session.GetView(), s_controlsOpen.load());
 	LogPlaying();
-	switch (control_.Follow(plan_.suppliesDummy, action)) {
+	switch (lab.control.Follow(lab.plan.suppliesDummy, action)) {
 	case training::DummyControl::Step::Begin:
-		kept_ = {game::ReadControl(live_, slots_->dummy[0]).value_or(game::PlayerControl{}),
+		lab.kept = {game::ReadControl(live_, slots_->dummy[0]).value_or(game::PlayerControl{}),
 			game::ReadControl(live_, slots_->dummy[1]).value_or(game::PlayerControl{})};
 		if (WriteDummy(game::kLabControl, game::kLabControl))
-			sfxt::Log("training lab: the dummy plays from its pad word (control kind %d device %d before; action %d)", kept_[0].kind,
-				kept_[0].device, action);
+			sfxt::Log("training lab: the dummy plays from its pad word (control kind %d device %d before; action %d)", lab.kept[0].kind,
+				lab.kept[0].device, action);
 		break;
 	// A reset or the pause menu closing may set the control again from the action.
 	case training::DummyControl::Step::Keep:
@@ -193,24 +201,25 @@ void TrainingLab::Step() {
 
 void TrainingLab::OnPads(game::PadWords& words) {
 	if (!stepped_) Step();
-	if (state_ != State::Open) return;
+	if (!open_) return;
+	Opened& lab = *open_;
 	const std::array<int, 2> sides{slots_->player, slots_->dummy[0]};
-	if (plan_.read) {
+	if (lab.plan.read) {
 		if (!prepared_) {
 			prepared_ = true;
 			training::Frame physical{};
 			for (int side = 0; side < 2; ++side) physical[side].mapped = physical[side].raw = SwapHp(words[static_cast<std::size_t>(sides[side])]);
-			output_ = session_.Prepare(physical);
+			lab.output = lab.session.Prepare(physical);
 			commit_ = true;
 		}
-		if (plan_.override) {
+		if (lab.plan.override) {
 			auto& player = words[static_cast<std::size_t>(slots_->player)];
-			player = (player & kMenuButtons) | (SwapHp(output_[0].raw) & ~kMenuButtons);
+			player = (player & kMenuButtons) | (SwapHp(lab.output[0].raw) & ~kMenuButtons);
 			// The dummy's point and partner play the one word: the tag is the dummy's too.
-			for (const int dummy : slots_->dummy) words[static_cast<std::size_t>(dummy)] = SwapHp(output_[1].raw) & ~kMenuButtons;
+			for (const int dummy : slots_->dummy) words[static_cast<std::size_t>(dummy)] = SwapHp(lab.output[1].raw) & ~kMenuButtons;
 		}
 	}
-	for (int side = 0; side < 2; ++side) recorded_[side] = SwapHp(words[static_cast<std::size_t>(sides[side])]);
+	for (int side = 0; side < 2; ++side) lab.recorded[side] = SwapHp(words[static_cast<std::size_t>(sides[side])]);
 }
 
 void TrainingLab::AfterUpdate(void* system, const MeterPair& samples, const game::FighterFrames& fighters, const training::MeterView& meter) {
@@ -221,27 +230,28 @@ void TrainingLab::AfterUpdate(void* system, const MeterPair& samples, const game
 	if (!stepped_) Step();
 	stepped_ = prepared_ = false;
 	const bool commit = std::exchange(commit_, false);
-	if (state_ != State::Open) return;
+	if (!open_) return;
+	Opened& lab = *open_;
 	// The input read in this update is the next one's to act on (the director's own one-frame lag).
-	control_.Simulated();
-	if (plan_.sample && ready_) {
+	lab.control.Simulated();
+	if (lab.plan.sample && ready_) {
 		// The dummy as its stun is timed: SFxT gives no count of frames until a fighter can act, so the watch reads its
 		// states alone.
 		const training::DummySeen seen = s_replies.Watch(samples[1], samples[0].action, -1);
 		// A playback's waits read the fight: its fighter free, a hit on the other.
-		const int side = session_.GetView().playbackSide;
+		const int side = lab.session.GetView().playbackSide;
 		const auto& own = samples[side];
 		const auto& other = samples[1 - side];
-		const auto& was = before_[1 - side];
+		const auto& was = lab.before[1 - side];
 		const bool hit = other.valid && training::ClassifyStatus(other.status) == training::Phase::Hit &&
 			training::ClassifyStatus(was.status) != training::Phase::Hit;
-		session_.Observe(own.valid && training::ClassifyStatus(own.status) == training::Phase::Neutral, hit, -1,
-			training::ReplyLab::Due(session_, seen), false);
-		before_ = samples;
+		lab.session.Observe(own.valid && training::ClassifyStatus(own.status) == training::Phase::Neutral, hit, -1,
+			training::ReplyLab::Due(lab.session, seen), false);
+		lab.before = samples;
 		// Recorded for the facing the input was prepared with, then the new facing.
-		if (commit) session_.Commit(output_);
-		session_.SetFacing(!fighters.sides[0].facingLeft);
-		const training::ReplyStep step = s_replies.Decide(seen, session_);
+		if (commit) lab.session.Commit(lab.output);
+		lab.session.SetFacing(!fighters.sides[0].facingLeft);
+		const training::ReplyStep step = s_replies.Decide(seen, lab.session);
 		if (step.none) sfxt::Log("training lab: no reply, no recording that is on can be one");
 		if (step.started) sfxt::Log("training lab: reply begins (the dummy %s %d frames)", seen.held ? "free in" : "free for", seen.held ? seen.until : seen.free);
 	}

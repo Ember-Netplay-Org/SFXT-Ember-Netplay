@@ -42,6 +42,16 @@ void UseRigPickFile(std::filesystem::path file);
 
 // Whose pick: the player's (rooms, Training's fighter) or Training's dummy. Every read and write names it.
 enum class Whose { Player, Dummy };
+// What a pick may hold: the player's may be Random and has a stage of its own (where the room lets them choose it); the
+// dummy's is never Random and has no stage (Training plays on the player's). The store keeps the dummy's so (its team
+// alone is stored), and the pick screens offer no more (SfxtPickPages).
+struct PickRules {
+	bool random;
+	bool stage;
+};
+constexpr PickRules RulesOf(Whose whose) {
+	return whose == Whose::Player ? PickRules{true, true} : PickRules{false, false};
+}
 
 // The pick, always valid. The dummy's is never Random and has the player's stage.
 const PlayerPick& CurrentPick(Whose whose);

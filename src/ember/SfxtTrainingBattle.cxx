@@ -108,6 +108,8 @@ public:
 	void OnPads(game::PadWords& words) { lab_.OnPads(words); }
 	// It no longer runs but still updates (it leaves): the dummy's control goes back to it.
 	void Leave() { lab_.Leave(); }
+	// It is gone (another one runs): nothing of it is written.
+	void Drop() { lab_.Drop(); }
 	const training::BoxView& Boxes() const { return boxes_; }
 
 private:
@@ -135,7 +137,8 @@ void AfterUpdate(void* system) {
 		return;
 	}
 	if (!s_followed.battle || s_followed.battle->Generation() != now.generation) {
-		s_followed.battle = std::make_unique<TrainingBattle>(now.generation); // the last one is gone: nothing of it is written
+		if (s_followed.battle) s_followed.battle->Drop();
+		s_followed.battle = std::make_unique<TrainingBattle>(now.generation);
 		s_followed.reader->Forget();
 		sfxt::Log("frame meter: Training battle %llu followed", static_cast<unsigned long long>(now.generation));
 	}

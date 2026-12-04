@@ -43,12 +43,12 @@ std::string TeamName(const PlayerPick& pick)
 	return pickpages::NameOf(pick, Slot::Point) + " & " + pickpages::NameOf(pick, Slot::Partner);
 }
 
-// The board a policy's pick is chosen on: the game's, once read; until then the roster eight across.
-art::Board BoardNow(const pickpages::PickPolicy& policy)
+// The board `whose` pick is chosen on: the game's, once read; until then the roster eight across.
+art::Board BoardNow(Whose whose)
 {
 	const GameArt* art = overlay::Pictures().Art();
 	art::Board board = art ? art->fighters : art::PlaceOnBoard({}, roster::FighterCount(), [](std::string_view) { return -1; }, {});
-	return pickpages::BoardFor(policy, std::move(board));
+	return pickpages::BoardFor(whose, std::move(board));
 }
 
 std::vector<int> StageOrderNow()
@@ -104,7 +104,7 @@ void NoteRandom(const PlayerPick& pick, const Looks& looks)
 
 std::string PickScreen::Summary() const
 {
-	const PlayerPick& pick = CurrentPick(policy_.whose);
+	const PlayerPick& pick = CurrentPick(whose_);
 	return TeamName(pick) + " / " + pickpages::LookName(pick.team.point);
 }
 
@@ -162,23 +162,23 @@ void PickScreen::Draw(const PickSnapshot& snapshot)
 	auto& nav = menu_.navigation;
 	// The room lets this player choose the stage out of a room, or as P1 in one.
 	const bool roomStage = snapshot.session.room == sf4e::netplay::RoomState::Idle || snapshot.localSlot == 0;
-	const pickpages::Rights rights = pickpages::RightsOf(policy_, snapshot.canEditSelection, roomStage);
+	const pickpages::Rights rights = pickpages::RightsOf(whose_, snapshot.canEditSelection, roomStage);
 	const sf4e::ui::EmbeddedReturn& embedded = sf4e::ui::EmbeddedReturnContext();
-	if (sf4e::ui::TakeEmbeddedFresh()) pickpages::Open(embedded.openOn, CurrentPick(policy_.whose), nav, state_);
+	if (sf4e::ui::TakeEmbeddedFresh()) pickpages::Open(embedded.openOn, CurrentPick(whose_), nav, state_);
 	menu_.rootName = loc::T("screen.selection");
 	menu_.exitName = embedded.exitName;
 	menu_.shortcutHints = embedded.shortcutHints;
 	menu_.customDetail = false;
 	menu_.paneWidth = 0;
 	TakeEditedColours();
-	const PlayerPick pick = CurrentPick(policy_.whose);
-	const Looks& looks = RememberedLooks(policy_.whose);
+	const PlayerPick pick = CurrentPick(whose_);
+	const Looks& looks = RememberedLooks(whose_);
 	const std::string screen = nav.Screen();
 	std::string title = menu_.rootName, status;
 	std::vector<MenuEntry> entries;
 	sf4e::ui::GameMenu::Detail detail;
 	sf4e::ui::GameMenu::Body body;
-	const art::Board board = BoardNow(policy_);
+	const art::Board board = BoardNow(whose_);
 	const pickdraw::BoardView boardView{board, pick, state_.marked, looks, rights.editable};
 	if (screen == pickpages::kTeam) {
 		entries = pickpages::TeamRows(pick, rights);
@@ -206,7 +206,7 @@ void PickScreen::Draw(const PickSnapshot& snapshot)
 	const MenuAction action = menu_.Draw(title.c_str(), entries, status.c_str(), detail, 1, {}, body);
 	if (action.kind == MenuAction::Shortcut) sf4e::ui::ForwardMenuAction(action);
 	const pickpages::Outcome outcome = pickpages::Answer(action, screen, nav, state_, pick, rights, looks);
-	if (outcome.store) SetPick(*outcome.store, policy_.whose);
+	if (outcome.store) SetPick(*outcome.store, whose_);
 	if (outcome.customize) OpenEditor(pick.team.*pickpages::RowsOf(*outcome.customize).member);
 	if (outcome.close) sf4e::ui::ForwardMenuAction({MenuAction::Close});
 }
@@ -223,7 +223,7 @@ void PickScreen::TakeEditedColours()
 	const std::optional<costumes::EditResult> result = costumes::TakeEditResult();
 	if (!result || !result->saved) return;
 	const int fighter = roster::FighterIdOf(result->asked.fighter.c_str());
-	SetPick(pickpages::WithEditedColours(CurrentPick(policy_.whose), fighter, result->editedCostume, result->editedSlot), policy_.whose);
+	SetPick(pickpages::WithEditedColours(CurrentPick(whose_), fighter, result->editedCostume, result->editedSlot), whose_);
 	Notice("Colours saved: " + pickpages::CostumeName(result->editedCostume) + ", Custom " + std::to_string(result->editedSlot + 1));
 }
 

@@ -82,7 +82,7 @@ public:
 
 private:
 	SfxtPicker picker_;
-	PickScreen dummyScreen_{pickpages::kDummyPicks};
+	PickScreen dummyScreen_{Whose::Dummy};
 };
 
 
