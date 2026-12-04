@@ -126,6 +126,7 @@ struct FighterFrames {
 	CameraFrame camera;
 };
 
+// One battle's reader: the fighters' components it finds are that battle's (a new battle, a new reader).
 class FighterReader {
 public:
 	explicit FighterReader(const BattleAddresses& addresses, const void* image = MainImage());
@@ -133,8 +134,6 @@ public:
 	std::optional<FighterState> StateOf(const void* actor) const;
 	// Each side's fighter on point (side 1, side 2) in the battle System `system`.
 	FighterFrames Read(void* system);
-	// Another battle: the fighters' components found in the last one are not this one's.
-	void Forget() { actions_.clear(); }
 
 private:
 	const std::uint8_t* ActionComponentOf(const void* actor);

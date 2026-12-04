@@ -7,7 +7,7 @@
 //     looks and what it may hold (RulesOf: the player's Random on the board and the stage where the room lets them choose
 //     it, the dummy's neither). Every read and write of the store names its pick.
 //   - SfxtPicker: the player's pick at the shell's seams (ember::ShellGame's FillView, StepSelection, AddPick, the
-//     runtime's Random roll) and the player's PickScreen, so the shell (SfxtShell) only forwards to it.
+//     runtime's Random roll), so the shell (SfxtShell) only forwards to it; the shell draws a PickScreen of each pick.
 //
 // Game thread (the overlay draws there), inside the shell's frame.
 
@@ -61,11 +61,8 @@ public:
 	bool Step(const sf4e::ui::SelectionStep& step, const PickSnapshot& snapshot) const;
 	// The team and stage a Ready carries.
 	void AddPick(sf4e::commands::Ready& ready) const;
-	// The player's pick screen, one frame.
-	void Draw(const PickSnapshot& snapshot) { screen_.Draw(snapshot); }
 
 private:
-	PickScreen screen_{Whose::Player};
 	// The runtime's last roll taken into the team (RuntimeSnapshot::randomRoll); 0 for none.
 	std::uint64_t rollTaken_ = 0;
 };

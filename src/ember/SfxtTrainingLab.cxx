@@ -60,12 +60,10 @@ const std::array<unsigned, 2>& TrainingLab::Inputs() const {
 
 void TrainingLab::Leave() {
 	Close(live_ != nullptr);
-	ended_ = true;
 }
 
 void TrainingLab::Drop() {
 	Close(false);
-	ended_ = true;
 }
 
 void TrainingLab::Publish(const training::MeterView* meter) {
@@ -158,7 +156,6 @@ void TrainingLab::LogPlaying() {
 // at an update whose live Setting names the sides' pad slots, and closes (giving the dummy back) when they cannot be read.
 void TrainingLab::Step() {
 	stepped_ = true;
-	if (ended_) return;
 	if (!live_ || !slots_) {
 		Close(live_ != nullptr);
 		return;
@@ -210,7 +207,6 @@ void TrainingLab::OnPads(game::PadWords& words) {
 			training::Frame physical{};
 			for (int side = 0; side < 2; ++side) physical[side].mapped = physical[side].raw = SwapHp(words[static_cast<std::size_t>(sides[side])]);
 			lab.output = lab.session.Prepare(physical);
-			commit_ = true;
 		}
 		if (lab.plan.override) {
 			auto& player = words[static_cast<std::size_t>(slots_->player)];
@@ -228,8 +224,9 @@ void TrainingLab::AfterUpdate(void* system, const MeterPair& samples, const game
 	ready_ = fighters.sides[0].valid && fighters.sides[1].valid;
 	// An update whose pads the lab did not see still takes the controls' commands.
 	if (!stepped_) Step();
-	stepped_ = prepared_ = false;
-	const bool commit = std::exchange(commit_, false);
+	stepped_ = false;
+	// A frame prepared from this update's pads is recorded after it.
+	const bool commit = std::exchange(prepared_, false);
 	if (!open_) return;
 	Opened& lab = *open_;
 	// The input read in this update is the next one's to act on (the director's own one-frame lag).

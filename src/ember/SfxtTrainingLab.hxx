@@ -38,8 +38,9 @@ bool SubmitTrainingLab(const sf4e::training::Command& command);
 // Each frame: Ember's lab controls are open, which hold the pad (standby and recording wait; a playback goes on).
 void SetTrainingLabControlsOpen(bool open);
 
-// The lab's hold on one Training battle, from the battle's first update to its last. It ends explicitly (Leave, Drop):
-// destroying it touches nothing, so a battle still followed at the process's exit is let go of quietly. Game thread.
+// The lab's hold on one Training battle, from the battle's first update to its last. It ends explicitly, with the last
+// call its battle makes (Leave, Drop): destroying it touches nothing, so a battle still followed at the process's exit is
+// let go of quietly. Game thread.
 class TrainingLab {
 public:
 	explicit TrainingLab(std::uint64_t battle) : battle_(battle) {}
@@ -54,9 +55,9 @@ public:
 		const sf4e::training::MeterView& meter);
 	// Each side's input as the battle took it in this update (the lab's words), for the meter's input lanes.
 	const std::array<unsigned, 2>& Inputs() const;
-	// The battle leaves (it still updates): the dummy's control goes back to it, and the lab closes for good.
+	// The battle leaves (it still updates): the dummy's control goes back to it, and the lab closes.
 	void Leave();
-	// The battle is gone (another one runs): the lab closes for good, writing nothing of it.
+	// The battle is gone (another one runs): the lab closes, writing nothing of it.
 	void Drop();
 
 private:
@@ -95,14 +96,12 @@ private:
 
 	std::uint64_t battle_;
 	// The battle as the last update left it: its live Setting and the pad slots of the two sides, whether both fighters
-	// read. The lab is open while the slots can be read, and closed for good once the battle ends.
+	// read. The lab is open while the slots can be read.
 	std::uint8_t* live_ = nullptr;
 	std::optional<sfxt::game::TrainingSlots> slots_;
 	bool ready_ = false;
 	std::optional<Opened> open_;
-	bool ended_ = false;
-	// This update: stepped (commands taken, input planned), the frame prepared, and whether it is to be committed after
-	// the update.
-	bool stepped_ = false, prepared_ = false, commit_ = false;
+	// This update: stepped (commands taken, input planned), and a frame prepared from its pads (committed after it).
+	bool stepped_ = false, prepared_ = false;
 };
 } // namespace sfxte

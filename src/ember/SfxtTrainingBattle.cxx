@@ -84,18 +84,20 @@ void MeterLog::Note(const training::MeterView& view, const game::FighterFrames& 
 	measured_ = reading.valid;
 }
 
-// One Training battle: the meter, its feed and log, the hitbox viewer's boxes and the lab's hold on it.
+// One Training battle: its fighters' reader, the meter, its feed and log, the hitbox viewer's boxes and the lab's hold on
+// it.
 class TrainingBattle {
 public:
-	explicit TrainingBattle(std::uint64_t generation) : generation_(generation), lab_(generation) {}
+	TrainingBattle(std::uint64_t generation, const game::BattleAddresses& addresses)
+		: generation_(generation), reader_(addresses), lab_(generation) {}
 	std::uint64_t Generation() const { return generation_; }
 
-	void AfterUpdate(game::FighterReader& reader, void* system) {
+	void AfterUpdate(void* system) {
 		const training::MeterOptions options = sf4e::ui::TrainingMeterOptions();
 		meter_.SetHistory(static_cast<std::size_t>(options.history));
 		meter_.SetContinuous(options.continuous);
 		meter_.SetProximityGuard(options.proximityGuard);
-		const game::FighterFrames fighters = reader.Read(system);
+		const game::FighterFrames fighters = reader_.Read(system);
 		MeterPair samples = feed_.Feed(fighters);
 		// Each side's input as the battle took it, for the classic meter's lanes.
 		for (int side = 0; side < 2; ++side) samples[side].input = lab_.Inputs()[side] & training::FightButtons;
@@ -114,6 +116,7 @@ public:
 
 private:
 	std::uint64_t generation_;
+	game::FighterReader reader_;
 	training::FrameMeter meter_;
 	MeterFeed feed_;
 	MeterLog log_;
@@ -123,7 +126,7 @@ private:
 };
 
 struct Followed {
-	std::optional<game::FighterReader> reader;
+	const game::BattleAddresses* addresses = nullptr;
 	std::unique_ptr<TrainingBattle> battle;
 };
 Followed s_followed;
@@ -138,11 +141,10 @@ void AfterUpdate(void* system) {
 	}
 	if (!s_followed.battle || s_followed.battle->Generation() != now.generation) {
 		if (s_followed.battle) s_followed.battle->Drop();
-		s_followed.battle = std::make_unique<TrainingBattle>(now.generation);
-		s_followed.reader->Forget();
+		s_followed.battle = std::make_unique<TrainingBattle>(now.generation, *s_followed.addresses);
 		sfxt::Log("frame meter: Training battle %llu followed", static_cast<unsigned long long>(now.generation));
 	}
-	s_followed.battle->AfterUpdate(*s_followed.reader, system);
+	s_followed.battle->AfterUpdate(system);
 }
 
 // Each frame's pad words of an offline battle (game::TrainingPads): the followed battle's, while it runs.
@@ -160,7 +162,7 @@ void InstallTrainingBattle() {
 		sfxt::Log("training battle: not followed (%s)", game::Describe(std::get<game::DetectError>(build)));
 		return;
 	}
-	s_followed.reader.emplace(*game::BattleAddressesFor(*exe));
+	s_followed.addresses = game::BattleAddressesFor(*exe);
 	game::SetUpdateWatch(&AfterUpdate);
 	game::SetPadsOwner(&OnPads);
 }

@@ -72,16 +72,13 @@ public:
 	// against the dummy's, on the player's stage.
 	void StartTraining(const RuntimeSnapshot&) override { StartTrainingFromSelect(); }
 	void AddPick(sf4e::commands::Ready& ready) override { picker_.AddPick(ready); }
-	void DrawSelection(bool dummy, const RuntimeSnapshot& snapshot) override
-	{
-		if (dummy) dummyScreen_.Draw(snapshot);
-		else picker_.Draw(snapshot);
-	}
+	void DrawSelection(bool dummy, const RuntimeSnapshot& snapshot) override { (dummy ? dummyScreen_ : playerScreen_).Draw(snapshot); }
 	// Every overlay frame: the runtime's Random roll into the pick (SfxtPicker::FollowRandom).
 	void FollowRandom(const RuntimeSnapshot& snapshot) { picker_.FollowRandom(snapshot); }
 
 private:
 	SfxtPicker picker_;
+	PickScreen playerScreen_{Whose::Player};
 	PickScreen dummyScreen_{Whose::Dummy};
 };
 
