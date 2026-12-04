@@ -49,17 +49,18 @@ struct SessionMesh {
 	Mesh link;
 	std::array<std::vector<Checkpoint>, kMachines> checkpoints;
 	int ticks = 0;
+	int machines; // the playing machines, the first of the four
 
-	SessionMesh(const Mesh::Shape& shape, int delay) : link(shape)
+	SessionMesh(const Mesh::Shape& shape, int delay, int playing = kMachines) : link(shape), machines(playing)
 	{
 		static const char* const kNames[] = {"P1", "P2", "P3", "P4"};
-		for (int p = 0; p < kMachines; ++p) {
+		for (int p = 0; p < machines; ++p) {
 			sessions[static_cast<std::size_t>(p)] = std::make_unique<RollbackSession>(games[static_cast<std::size_t>(p)]);
 			RollbackSession::Config config;
 			config.localPlayer = p;
-			config.players = kMachines;
+			config.players = machines;
 			config.localPort = link.PeerPort(p);
-			for (int q = 0; q < kMachines; ++q)
+			for (int q = 0; q < machines; ++q)
 				if (q != p) config.remotes[static_cast<std::size_t>(q)] = {"127.0.0.1", link.RelayPort(p, q)};
 			config.inputDelay = delay;
 			config.log = StderrLog(kNames[p]);
@@ -75,7 +76,7 @@ struct SessionMesh {
 
 	bool AllRunning()
 	{
-		for (int p = 0; p < kMachines; ++p)
+		for (int p = 0; p < machines; ++p)
 			if (!Session(p).Running()) return false;
 		return true;
 	}
@@ -94,7 +95,7 @@ struct SessionMesh {
 	void Poll()
 	{
 		link.Pump();
-		for (int p = 0; p < kMachines; ++p) {
+		for (int p = 0; p < machines; ++p) {
 			Session(p).Poll();
 			while (const std::optional<Checkpoint> taken = Session(p).TakeConfirmedCheckpoint())
 				checkpoints[static_cast<std::size_t>(p)].push_back(*taken);
@@ -106,8 +107,8 @@ struct SessionMesh {
 	{
 		++ticks;
 		link.Pump();
-		for (int i = 0; i < kMachines; ++i) {
-			const int p = (i + ticks) % kMachines;
+		for (int i = 0; i < machines; ++i) {
+			const int p = (i + ticks) % machines;
 			RollbackSession& session = Session(p);
 			if (session.Frame() < frames) session.Step(ScriptedInput(p, session.Frame()));
 			else session.Poll();
@@ -121,7 +122,7 @@ struct SessionMesh {
 		auto next = Clock::now();
 		for (;;) {
 			bool done = true;
-			for (int p = 0; p < kMachines; ++p) {
+			for (int p = 0; p < machines; ++p) {
 				if (Session(p).Failed() || Clock::now() > deadline) return false;
 				done = done && Session(p).Frame() >= frames;
 			}
@@ -140,7 +141,7 @@ struct SessionMesh {
 		const auto deadline = Clock::now() + std::chrono::seconds(10);
 		for (;;) {
 			bool settled = true;
-			for (int p = 0; p < kMachines; ++p) settled = settled && Session(p).LastConfirmedFrame() >= frames - 1;
+			for (int p = 0; p < machines; ++p) settled = settled && Session(p).LastConfirmedFrame() >= frames - 1;
 			if (settled) break;
 			if (Clock::now() > deadline) return false;
 			Poll();
@@ -179,18 +180,18 @@ void TakesTwoToFourMachines()
 }
 
 // Four machines agree on every confirmed checkpoint through a mesh of bad links.
-void PlaysInStep(int delay)
+void PlaysInStep(int delay, int machines = kMachines, const Mesh::Shape& shape = kBadLinks)
 {
 	constexpr int kFrames = 2100; // a checkpoint every 30 frames, the last at 2,100
 	const auto started = Clock::now();
-	SessionMesh mesh(kBadLinks, delay);
+	SessionMesh mesh(shape, delay, machines);
 	mesh.Synchronize();
 	CHECK(mesh.RunTo(kFrames, std::chrono::seconds(60)));
 	CHECK(mesh.Settle(kFrames));
 	const std::vector<Checkpoint>& reference = mesh.checkpoints[0];
 	CHECK_EQ(reference.size(), static_cast<std::size_t>(kFrames / sf4e::statehash::CheckpointInterval));
 	CHECK_EQ(reference.back().frame, kFrames);
-	for (int p = 0; p < kMachines; ++p) {
+	for (int p = 0; p < machines; ++p) {
 		RollbackSession& session = mesh.Session(p);
 		const RollbackSession::Stats& s = session.GetStats();
 		const std::vector<Checkpoint>& mine = mesh.checkpoints[static_cast<std::size_t>(p)];
@@ -209,14 +210,14 @@ void PlaysInStep(int delay)
 		CHECK(s.rollbacks > 0);
 		CHECK(s.deepest <= GGPO_MAX_PREDICTION_FRAMES);
 		CHECK_EQ(mesh.games[static_cast<std::size_t>(p)].InputViolations(), 0);
-		CHECK_EQ(session.LastInputs().machines, kMachines);
+		CHECK_EQ(session.LastInputs().machines, machines);
 		CHECK(session.ReadRift().has_value());
 		std::printf("delay %d P%d: %llu frames, %llu rollbacks, deepest %d, %llu replayed, %llu held, ping %d ms, rounds %d:%d\n",
 			delay, p + 1, static_cast<unsigned long long>(s.advanced), static_cast<unsigned long long>(s.rollbacks), s.deepest,
 			static_cast<unsigned long long>(s.resimulated), static_cast<unsigned long long>(s.stalls), session.ReadRift()->pingMs,
 			mesh.games[static_cast<std::size_t>(p)].RoundsWon(0), mesh.games[static_cast<std::size_t>(p)].RoundsWon(1));
 	}
-	std::printf("delay %d: %zu checkpoints equal on all four, link passed %llu dropped %llu, %.1f s\n", delay, reference.size(),
+	std::printf("%d machines, delay %d: %zu checkpoints equal on all, link passed %llu dropped %llu, %.1f s\n", machines, delay, reference.size(),
 		static_cast<unsigned long long>(mesh.link.Passed()), static_cast<unsigned long long>(mesh.link.Dropped()),
 		SecondsSince(started));
 }
@@ -264,6 +265,8 @@ int main(int argc, char** argv)
 	if (!std::strcmp(which, "config")) TakesTwoToFourMachines();
 	else if (!std::strcmp(which, "delay0")) PlaysInStep(0);
 	else if (!std::strcmp(which, "delay2")) PlaysInStep(2);
+	else if (!std::strcmp(which, "pair-delay0")) PlaysInStep(0, 2);            // a 1v1 through the same mesh
+	else if (!std::strcmp(which, "clean-delay0")) PlaysInStep(0, kMachines, {}); // four machines, no impairment
 	else if (!std::strcmp(which, "disconnect")) LosesAPeer();
 	else CHECK(!"unknown case");
 	timeEndPeriod(1);
