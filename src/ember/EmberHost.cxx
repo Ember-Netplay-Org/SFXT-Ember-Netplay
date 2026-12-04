@@ -142,6 +142,7 @@ void TryStart()
 void Frame(IDirect3DDevice9* device)
 {
 	s_gameThread = GetCurrentThreadId();
+	const sfxt::game::InPart presenting(sfxt::game::FramePart::Present);
 	costumes::Frame(device);
 	if (s_layer.framePump) s_layer.framePump();
 	const HostState state = s_state;

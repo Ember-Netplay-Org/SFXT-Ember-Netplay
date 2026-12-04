@@ -139,14 +139,25 @@ void OnlyTheFollowedCockpitInANetplayBattleIsAbsorbed() {
 	CHECK(hud.OnChange(mine.data(), 7, 1) == HudChange::RunGame);  // a side the bars do not have
 	hud.SetReplaying(false);
 	CHECK(hud.OnChange(mine.data(), 1, 3) == HudChange::RunGame);
+	hud.Save(0);
 	hud.EndBattle();
+	const std::array<std::uint32_t, 8> gone = mine.words; // the battle's cockpit is freed with it (SFXT-15): never touched again
 	hud.Restore(0);
 	hud.AfterFrame();             // nothing is followed any more
 	CHECK(engine.calls.empty());
 	CHECK(hud.OnChange(mine.data(), 0, 1) == HudChange::RunGame);
+	mine.words = gone;            // the game's own swap above wrote it, as the game does outside a netplay battle
 	hud.BeginBattle();            // the next battle adopts its own
+	hud.Restore(0);               // a load before its first tag (slots emptied at the start): no cockpit yet
+	hud.AfterFrame();
 	Cockpit next;
+	engine.cockpit = &next;
 	CHECK(hud.OnChange(next.data(), 0, 1) == HudChange::RunGame);
+	hud.Restore(0);               // the old battle's slot 0 is gone: the next battle's base comes back, on its own cockpit
+	hud.AfterFrame();
+	CHECK(mine.words == gone);
+	CHECK(engine.calls.size() <= 1);
+	for (const ShowCall& call : engine.calls) CHECK(call.side == 0);
 }
 
 // Stubs for the hooked functions: change (fastcall, ecx = index, edx = data) stores the index in data[0]; the cancels

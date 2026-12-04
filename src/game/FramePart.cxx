@@ -34,6 +34,7 @@ const char* Name(FramePart part) {
 	case FramePart::BattleUpdate: return "a battle update";
 	case FramePart::NetplayPoll: return "the frame end's netplay poll";
 	case FramePart::LimiterWait: return "the frame limiter";
+	case FramePart::Present: return "the overlay's present (costumes, the sidecar's frame work)";
 	case FramePart::EmberTick: return "Ember's tick (runtime, room, helper I/O)";
 	case FramePart::OverlayDraw: return "the overlay's draw";
 	}
@@ -41,7 +42,7 @@ const char* Name(FramePart part) {
 }
 
 const char* ShortName(FramePart part) {
-	static const char* const names[kFrameParts] = {"game", "battle", "poll", "limiter", "ember", "overlay"};
+	static const char* const names[kFrameParts] = {"game", "battle", "poll", "limiter", "present", "ember", "overlay"};
 	return names[static_cast<std::size_t>(part)];
 }
 

@@ -14,10 +14,13 @@
 
 namespace sfxt::game {
 
-enum class FramePart : std::uint8_t { Game, BattleUpdate, NetplayPoll, LimiterWait, EmberTick, OverlayDraw };
-constexpr std::size_t kFrameParts = 6;
+// Present: the overlay's look at a finished frame (ember/EmberHost Frame: the costumes, the sidecar's frame work, then
+// Ember's tick and the overlay's draw, which are parts of their own). The game presents inside its frame end, after
+// the netplay poll: Present and the limiter's wait both run inside the limiter's hook.
+enum class FramePart : std::uint8_t { Game, BattleUpdate, NetplayPoll, LimiterWait, Present, EmberTick, OverlayDraw };
+constexpr std::size_t kFrameParts = 7;
 const char* Name(FramePart part);
-// The short name a log line uses ("game", "battle", "poll", "limiter", "ember", "overlay").
+// The short name a log line uses ("game", "battle", "poll", "limiter", "present", "ember", "overlay").
 const char* ShortName(FramePart part);
 
 struct FrameBeat {
