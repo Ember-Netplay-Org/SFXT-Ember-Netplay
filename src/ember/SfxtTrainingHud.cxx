@@ -1,9 +1,9 @@
-// Ember over SFxT's Training battle (SfxtTrainingHud.hxx): the library's room line and call band (ui/TrainingCallHud),
-// placed for SFxT's HUD, and the frame meter (SfxtFrameMeter).
+// Ember over SFxT's Training battle (SfxtTrainingHud.hxx): the lab's keys, controls and HUD (SfxtTrainingHost, with the
+// frame meter), then the library's room line and call band (ui/TrainingCallHud) over them, placed for SFxT's HUD.
 #include "ember/SfxtTrainingHud.hxx"
 
-#include "ember/SfxtFrameMeter.hxx"
 #include "ember/SfxtTraining.hxx"
+#include "ember/SfxtTrainingHost.hxx"
 
 #include "ui/TrainingCallHud.hxx"
 
@@ -28,7 +28,11 @@ void DrawTrainingHud(const sf4e::NetplayFacade::RuntimeSnapshot& snapshot, bool 
 	frame.focused = focused;
 	frame.device = snapshot.inputDevice;
 	const sf4e::ui::TrainingCallHud call = sf4e::ui::DescribeTrainingCall(frame);
-	DrawFrameMeter(frame.battle.available && !shellShown && !frame.battle.paused && !call.called);
+	// Losing the window's focus closes the lab's controls.
+	static bool wasFocused = true;
+	if (focused != wasFocused) TrainingFocus(focused);
+	wasFocused = focused;
+	DrawTrainingLab(frame.battle.available, shellShown, frame.battle.paused, focused, call.called, call.room);
 	sf4e::ui::DrawTrainingCall(frame, call, kCallPlace);
 }
 

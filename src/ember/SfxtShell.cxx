@@ -8,6 +8,7 @@
 #include "ember/SfxtPads.hxx"
 #include "ember/SfxtSelectionScreen.hxx"
 #include "ember/SfxtTraining.hxx"
+#include "ember/SfxtTrainingHost.hxx"
 #include "ember/SfxtTrainingHud.hxx"
 #include "sfxt/Sfxt.hxx"
 
@@ -221,7 +222,8 @@ overlay::OverlayUi::Shown Draw()
 		sfxt::Log("shell: %s (%s), room %s, match %s", shell.wasShown ? "shown" : "hidden", presentation.Why(),
 			input::RoomStateName(snapshot.session.room), input::MatchStateName(snapshot.session.match));
 	}
-	return {presentation.Visible(), presentation.Available() ? sf4e::ui::F10Owner::Menu :
+	// The lab's controls take the mouse and the keys as Ember's menu does.
+	return {presentation.Visible() || TrainingControlsOpen(), presentation.Available() ? sf4e::ui::F10Owner::Menu :
 		roomTraining ? sf4e::ui::F10Owner::RoomTraining : sf4e::ui::F10Owner::Game};
 }
 
@@ -254,8 +256,12 @@ bool HoldsMenuPads()
 		s_goNowPad.Take((physical & input::xinput::View) != 0, input::TrainingGoNow(), snapshot->menuContext == input::MenuContext::OfflineTraining,
 			!s_menuPads.Holds() && !ReadTrainingView().paused);
 		if (s_goNowPad.Holds() && !had) sfxt::Log("shell: go now on the Training call (the pad's View)");
+		// Training's lab: its chord opens its controls (or starts a recording on standby); its Start is not the pause's.
+		if (!s_goNowPad.Holds() && snapshot->menuContext == input::MenuContext::OfflineTraining &&
+			TrainingTakesPad(physical, overlay::GameWindowFocused()))
+			return true;
 	}
-	return s_menuPads.Holds() || chat.Box().Open() || s_goNowPad.Holds() || NativeMenuLocked(*snapshot);
+	return s_menuPads.Holds() || chat.Box().Open() || s_goNowPad.Holds() || TrainingControlsOpen() || NativeMenuLocked(*snapshot);
 }
 
 bool TakeMainMenuItem(int item)

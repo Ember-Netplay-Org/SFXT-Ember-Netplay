@@ -9,6 +9,7 @@
 #include "ember/SfxtOverlay.hxx"
 #include "ember/SfxtShell.hxx"
 #include "ember/SfxtTraining.hxx"
+#include "ember/SfxtTrainingHost.hxx"
 #include "game/D3D9Hooks.hxx"
 #include "game/FramePart.hxx"
 #include "game/MainMenuItems.hxx"
@@ -264,6 +265,7 @@ bool InstallEmber(const SidecarLayer& layer, bool hookD3D9, bool presentHook)
 	if (!s_exitProcess || DetourAttach(reinterpret_cast<PVOID*>(&s_exitProcess), reinterpret_cast<PVOID>(&ExitProcessDetour)) != NO_ERROR)
 		sfxt::Log("ember: ExitProcess could not be hooked: the game's Quit does not leave the room");
 	InstallFrameMeter(); // over the game's Training battles (SfxtFrameMeter)
+	InstallTrainingHost(); // Ember's lab over them (SfxtTrainingHost, SfxtTrainingLab)
 	overlay::OverlayUi ui = ShellUi();
 	ui.developer = layer.developer;
 	ui.closing = &Exit;

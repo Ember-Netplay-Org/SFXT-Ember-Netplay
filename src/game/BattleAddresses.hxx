@@ -134,7 +134,7 @@ struct BattleAddresses {
 			assault, ringIn, ringOut;
 	} fighterStates;
 	struct {                                                       // TrainingMode: the game's Training without menus
-		Code requestCreate, modeCtor, pauseTask;
+		Code requestCreate, modeCtor, pauseTask, padsPlayback;
 		Vtable pauseMenu, modeEvent;
 	} training;
 	struct {                                                       // CustomizeData, CustomizeEditor: the custom colours

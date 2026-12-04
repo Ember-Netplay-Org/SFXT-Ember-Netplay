@@ -218,12 +218,17 @@ public:
 
 // Of Settings' game rows, only Help's "F10 or Start" hint: SFxT Ember has none of Ember's input and display fixes, pad
 // layer, keyboard device, challenger call or pictures yet. Training from Home and a room's Wait in Training are on
-// (SfxtTraining, docs/design/EMBER_TRAINING.md).
+// (SfxtTraining, docs/design/EMBER_TRAINING.md), with the lab SFV Ember's has: the input history and the classic meter's
+// input lanes (the lab's words: SfxtTrainingLab), and the guard pose before a hit drawn apart from blockstun
+// (SfxtMeterSample: the guard pose states against the Guard state).
 Capabilities SfxtCapabilities()
 {
 	Capabilities caps;
 	caps.settingsFeatures.shortcutHint = true;
 	caps.training = true;
+	caps.trainingFeatures.inputHistory = true;
+	caps.trainingFeatures.classicInputs = true;
+	caps.trainingFeatures.proximityGuard = true;
 	return caps;
 }
 

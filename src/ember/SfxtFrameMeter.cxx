@@ -2,17 +2,13 @@
 #include "ember/SfxtFrameMeter.hxx"
 
 #include "ember/SfxtMeterSample.hxx"
+#include "ember/SfxtTrainingLab.hxx"
 
 #include "game/BattleDriver.hxx"
 #include "game/TrainingMode.hxx"
 #include "sfxt/Sfxt.hxx"
 
-#include "netplay/SettingsStore.hxx"
-#include "ui/FrameMeterWindow.hxx"
-#include "ui/TrainingHudLayout.hxx"
 #include "ui/TrainingPanel.hxx"
-
-#include <imgui.h>
 
 #include <array>
 #include <memory>
@@ -84,7 +80,6 @@ struct Followed {
 struct Meter {
 	std::optional<sfxt::game::FighterReader> reader;
 	std::unique_ptr<Followed> followed;
-	bool hud = true; // F5
 };
 Meter s_meter;
 
@@ -93,6 +88,7 @@ void AfterUpdate(void* system) {
 	const sfxt::game::TrainingFollow::View battle = sfxt::game::TrainingNow();
 	if (!battle.running) {
 		s_meter.followed.reset();
+		CloseTrainingLab(); // the battle still updates (it leaves): the dummy's control goes back to it
 		return;
 	}
 	if (!s_meter.followed || s_meter.followed->generation != battle.generation) {
@@ -107,8 +103,13 @@ void AfterUpdate(void* system) {
 	followed.meter.SetContinuous(options.continuous);
 	followed.meter.SetProximityGuard(options.proximityGuard);
 	const sfxt::game::FighterFrames fighters = s_meter.reader->Read(system);
-	followed.meter.Observe(++followed.tick, followed.feed.Feed(fighters));
+	MeterPair samples = followed.feed.Feed(fighters);
+	// Each side's input as the battle took it, for the classic meter's lanes.
+	const std::array<unsigned, 2> inputs = TrainingLabInputs();
+	for (int side = 0; side < 2; ++side) samples[side].input = inputs[side] & training::FightButtons;
+	followed.meter.Observe(++followed.tick, samples);
 	followed.log.Note(followed.meter.View(), fighters);
+	TrainingLabAfterUpdate(system, samples, fighters, followed.meter.View());
 }
 
 } // namespace
@@ -121,18 +122,7 @@ void InstallFrameMeter() {
 		return;
 	}
 	s_meter.reader.emplace(*sfxt::game::BattleAddressesFor(*exe));
-	// The meter's options in SFxT Ember's settings folder, as SF4 and SFV Ember keep them (training.json).
-	sf4e::ui::SetTrainingDirectory(sf4e::netplay::SettingsStore::DefaultDirectory());
 	sfxt::game::SetUpdateWatch(&AfterUpdate);
-}
-
-void DrawFrameMeter(bool shown) {
-	if (shown && ImGui::IsKeyPressed(ImGuiKey_F5, false)) s_meter.hud = !s_meter.hud;
-	if (!shown || !s_meter.hud || !s_meter.followed) return;
-	const ImGuiViewport* vp = ImGui::GetMainViewport();
-	const float hudScale = sf4e::ui::TrainingHudScale();
-	sf4e::ui::DrawFrameMeterWindow(s_meter.followed->meter.View(), hudScale, sf4e::ui::TrainingMeterWidth(hudScale),
-		vp->Pos.y + vp->Size.y * sf4e::ui::TrainingMeterBottom(), sf4e::ui::TrainingMeterOptions());
 }
 
 } // namespace sfxte

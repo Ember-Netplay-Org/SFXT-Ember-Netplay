@@ -26,6 +26,12 @@ struct Range {
 constexpr Range kComparedRanges[] = {
 	{0x00, 0x74}, {kStage, 0x14}, {0xB8, kOwnScreen - 0xB8}, {kOwnScreen + kOwnScreenSize, 0xD4 - (kOwnScreen + kOwnScreenSize)},
 	{kScreenDefaults, kScreenDefaultsSize}};
+// A player record's control (the battle's readers re-read it each frame: S 0x828520's readPads, the AI's "is this chara
+// the CPU's", S 0x855090): its kind and the pad device it reads (-1 none). Kind 0 plays its pad slot's word, 2 is the CPU,
+// 3 Training's standing dummy (its stance and guard from Training's options, S 0x8DA8B0). A chara record's player record
+// (+0xA8, S 0x480110) is the director pad slot the chara plays.
+constexpr std::size_t kPlayerKind = 0x1C, kPlayerDevice = 0x20, kCharaPlayer = 0xA8;
+constexpr int kKindPad = 0, kKindCpu = 2, kKindTrainingDummy = 3;
 // The same +0x104 block in a Training mode's Setting is Training's options, four words each ({value, default, min, max},
 // the pause menu's table): option 0 is the dummy's action (TrainingMode's DummyAction).
 constexpr std::size_t kTrainingOptions = kScreenDefaults, kTrainingOptionBytes = 16;

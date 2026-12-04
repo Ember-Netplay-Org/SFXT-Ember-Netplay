@@ -1,10 +1,10 @@
 #pragma once
 
 // What Ember draws over SFxT's Training battle (docs/design/EMBER_TRAINING.md), as SFV Ember's SfvHud draws it over
-// SFV's: while the player waits in Training from a room, one line under the game's life bars and partner portraits
-// saying where they stand there (room, table, opponent or queue, unread chat), and when their match is ready the call's
-// band across the middle ("YOUR MATCH IS READY", who sat down, go now's prompt). Nothing over the game's pause menu or
-// Ember's shell. Game thread, inside the overlay's ImGui frame.
+// SFV's: the lab's HUD and controls (SfxtTrainingHost), and while the player waits in Training from a room, one line
+// under the game's life bars and partner portraits saying where they stand there (room, table, opponent or queue,
+// unread chat), and when their match is ready the call's band across the middle ("YOUR MATCH IS READY", who sat down,
+// go now's prompt). Game thread, inside the overlay's ImGui frame.
 
 #include "sf4e/sf4e__NetplayFacade.hxx"
 

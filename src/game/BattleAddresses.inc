@@ -329,6 +329,11 @@ CODE(training, modeCtor, 0x9B5D20, 0x9B1470, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A
 VTABLE(training, modeEvent, 0xE24A74, 0xE1FA3C, ".?AVModeEvent@TrainingMode@SFTK@XG@@")
 CODE(training, pauseTask, 0x9B8A60, 0x9B41B0, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 60 A1")
 VTABLE(training, pauseMenu, 0xE25014, 0xE1FFDC, ".?AVMenu@PauseMenu@TrainingMode@SFTK@XG@@")
+// padsPlayback (TrainingPads, the Ember lab): thiscall on the input director's four pad words (+0x2C), one argument the
+// replay director: an offline battle's last writer of the words before they are queued for the frame (Input::Director vf9
+// S 0x82A7A0 -> S 0x82A290: `lea ecx,[esi+2Ch]; push replayDir; call`): a lock leaves Start alone in them, then each slot
+// the game's own recorder plays is written from its track (ReplayIO vf9). Read in the corpus, 2026-12-04.
+CODE(training, padsPlayback, 0x822F00, 0x81DD00, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 18 53 56 57 A1")
 
 // The Customize mode and the custom colours (docs/design/EMBER_COSTUMES.md "Addresses"; CustomizeData, CustomizeEditor).
 // Read in Hex-Rays on Steam with names and the decompile corpus, ported to Community by masked signature (2026-12-03).
