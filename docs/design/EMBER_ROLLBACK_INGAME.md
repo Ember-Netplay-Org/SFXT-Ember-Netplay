@@ -710,6 +710,61 @@ re-queued) and `0352b6ce` (6d6a22dd: the desktop queue from 13:13 UTC).
   five readers, the SaveWatch chain's statics, the Ecb +0xA0 floats, pre-touching the first save (its 5.8-7.0 ms is at
   the battle's frame 0, the intro: not a fight frame).
 
+### 2026-12-04 (tenth engineer), 66e2b7ad..62260fdf: R2 green, the K.O. banner closed, the depth-8 cost, the review items
+
+Machines. The laptop was held for the SF4 1.7.2 tournament hotfix until ~10:00 local: its rigs were reinstalled with
+0352b6ce (= 6d6a22dd, the desktop's hashes); before Kate's reboot (08:39 local) its games ran on the AMD iGPU (the NVIDIA
+driver/library mismatch: `libvulkan_radeon` only in the process's maps, 33-37 ms frames), after it on the RTX 3060
+(`libGLX_nvidia.so.580.196.07`, 900-frame windows p50/p99 16.7 ms). No run of ours ran on the iGPU. The desktop queue ran
+the R2 fill on 0352b6ce; the session's code was built once the holds lifted (laptop, 53/53 core tests: 6f39db91 for
+62260fdf) and the R2 runs after 10:20 local (`[new-build]` in the laptop's results) and n-n2-uwz-items, k0-k3 and t3 ran
+on it. The laptop scripts now stop a run within 2 s of `/mnt/games/sf4-publish/HOLD-ctest-now` (INCOMPLETE "laptop held
+for SF4 ctest") or of `~/sf4/scratch/sfxt/lab-queue/end-runs`, cap the laptop at MAX_GAMES copies and tag result headers
+(TAG=); the desktop run script no longer takes its queue slot down when a game wrote no log (two slots died so at 10:0x;
+their two lines were run again); `sfxt-lab-r2.py` takes `--prefix` and a per-file discount window.
+
+- **The K.O. banner: NOT a defect (closed).** The banner is the HUD announcer, Battle::HUD::Announce::Detail::Actor (not
+  HUD::Notice, the combo and notice counters): the Finish scene's first state (S 0xB74220, which Finish::vf2 schedules
+  with a 1.0 s wait) calls S 0xB4EB40(2), which calls the actor's slot 11, RequestToPlay (S 0xBA8FA0 / C 0xBA4380, the Flash
+  call on _root); slot 13 (S 0xBA8C20 / C 0xBA4000) is its Reset, sent at BattleStart and RoundStart. Every announcer
+  request (round calls, Fight, K.O., Time Over) comes from the round flow's scenes, on frames that ignore the inputs, which
+  no load targets: no replay ever asks for an announcement. Proof (6f39db91's forerunner with the request hooked, 66e2b7ad;
+  laptop, MSR, supers, 1 round, battle seed 92019201): the depth-8 synctest across the K.O., also with everyframe checks,
+  counted "played 3, replays absorbed 0"; the battle's frames streamed by battle frame (SFXT_LAB_STREAM, 97252ae8), depth 8
+  against the reference run over the 232 frames around the K.O.: mean difference p50 0.12, p99 1.12, max 1.15 grey levels.
+  The movie then plays on its own clock, so two copies whose pacing differs (time sync, stalls) show the same battle frame
+  at different banner phases, each smooth on its own screen: presentation by design, as SF4's HUD animations behave. The
+  follower written for it first (66e2b7ad, fe741c51) never acted and is gone (62260fdf); the integrator's picture compares
+  expect the banner window to differ (EMBER_NETPLAY_RUNS.md, tools/frame-pair.py).
+- **Depth-8 cost.** TraceState saves only the run records on the pools' two lists (2466ef1f; a record off both lists is
+  zero by the game's own rule, S 0x5874F0 / 0x586AB0) and VfxEffectLinks keeps each slot's owner beside its container's
+  slot (6d5384f1, was 4,096 hash lookups a save). t3 (desktop alone, 6f39db91, MSR supers full gauge, the battle of t2,
+  5,360 frames): frame median 1.12 / p99 6.96 / max 17.26 ms, without the lab's hashes (the product configuration) 1.03 /
+  6.14 / 16.36 (t2: 1.07 / 6.52 / 14.27). One frame passed 12 ms: frame 1439, the game's own update 15.14 ms and ours 1.12
+  (mementos 0.45, extras 0.12, effects 0.38 of which links 0.19 and pools 0.16, restores 0.17); every other 600-frame
+  window's worst was at most 8.0 ms, the KO slow-motion frame (t2's 16.09 ms at 5183, ours 3.2 then) included. So against
+  the 16.7 ms frame: every frame inside it in the product configuration; against our 12 ms target: all but one frame,
+  which the game's own work alone (15.1 ms) puts past it.
+- **Review items.** BattleEffects has no lock and no thread_local (0a50a623, fe741c51): the job scheduler is required where
+  the address table is chosen (BattleStack), SimFrame's worker switch is a reference, and every hook asks Driven(), which
+  names the update in progress only on the battle's thread. R19 has one writer, VersusLaunch (90840591): the MatchStart
+  hook reads the base and the battle's end line prints `seed base`; lab battles keep the developer launch's base
+  (SFXT_FORCE_SEED, default 5eed0000), their battle seed drives the sim, effect and stage streams. Every developer switch
+  of a lab build has one parser (29151ef6, fe741c51: DevSwitches inside LabOptions). What a lab build lends a room's match
+  has one owner (d221f7f6: NetplayLab; no function statics). From the integrator's review: the netplay bot is told when a
+  battle begins (11fb634c: PadSource::BeginBattle from NetplayBattle) and SoundStubs' released and parked sounds are one
+  list with a typed state (7de6e3db, 1815ee5e); both with unit tests, proven by n-n2-uwz-items and the `[new-build]` runs.
+- **Coverage.** Two reviewed ranges carry static proofs (47b6d216): Chara::Detail::StatusComponent +0x18..+0x20 (made
+  again at the start of every update) and Detail::System +0x0 (written by ~System only); 60 words still rest on the
+  synctest. Action::AttackHolder/HitHolder +0x14 (the per-attack limit mask slot 4 reads) was looked at and left: whether
+  the fighter's record reaches it through its component table is the audit's limit 1.
+- **The Ecb +0xA0 floats: measured, not proven.** x-n2-msr-supers-x1 (0352b6ce, desktop, N = 2, one battle): the pools'
+  digest differed after 183 of 1,796 replays, every time in Ecb words +0xA0..+0xA8 only, while the fighters' poses
+  differed after 3,896 saves (fighter #0 from memento +0x10F0, up to 0.0016; #2 up to 0.00004): a replay reproduces the
+  pose only to float noise. Likeliest cause, untested: Chara::Detail::SightControlComponent +0xB0..+0xD8 (the head's
+  look-at, written and read by its slot 3 alone, in no memento), so a replay computes the head bones from the look-at the
+  first play left; a presentation region for it (not hashed) and an x1 run showing `fighter poses after 0` would settle it.
+
 ### Coverage table (R2's coverage rule: a depth set is green only when every row reached its count)
 
 | Situation | Source in the coverage line | Reached (ninth engineer's sets, trusted builds) |
@@ -728,36 +783,34 @@ re-queued) and `0352b6ce` (6d6a22dd: the desktop queue from 13:13 UTC).
 | Projectiles | fireballs profile | every set |
 | Guests, items, Tekken, mirrors | picks WHC,BLC; CDY,BLR,PCM,MGM; KAZ,NIN,HEI,KIN; RYU,KEN,RYU,KEN | every set |
 
-### R2 table (ninth engineer: trusted builds only, frames compared over distinct battles, All floors)
+### R2 table (tenth engineer: trusted builds only, frames compared over distinct battles, All floors)
 
-`sfxt-lab-r2.py` over the `g-` runs of both results files at ~13:15 UTC, without the runs on c12966ad (c52d8b53). The
-proof runs x1 (g-n2-uwz-pandora) and x2 (g-r8-msr-supers) on 0352b6ce, three matches each, 0 mismatches, are not in the
-results files. Proton and desktop frame times are not timing measures (several copies per machine).
+`sfxt-lab-r2.py --prefix g-,p-,x-,n-` over the desktop's results (runs ended 07:39-08:00 local discounted: c12966ad) and
+the laptop's (07:39-08:38 discounted), 12-04 ~10:40 local. Builds 0352b6ce and 6f39db91 (`[new-build]`, n-n2-uwz-items).
 
 | Set | Frames compared | Battles | Mismatches | Stages | Green? |
 |---|---|---|---|---|---|
-| N = 1 | 290,326 | 20 | 0 | ELV, HFP, JUR, UWZ | **yes**: past 100,000, every coverage row non-zero |
-| N = 2 | 96,010 | 11 | 0 | ELV, HFP, JUR, UWZ | not yet: 4,000 frames short (queued) |
-| N = 4 | 84,554 | 11 | 0 | ELV, HFP, JUR, UWZ | not yet: 15,500 short (queued) |
-| N = 8 | 69,383 | 11 | 0 | ELV, HFP, JUR, UWZ | not yet: 31,000 short (queued); depth-8 time see above |
-| random 1..8 | 0 trusted | 0 | - | - | not yet: all its runs were on c12966ad (re-queued) |
-| random 1..8 + mispredict | 0 trusted | 0 | - | - | not yet: queued |
+| N = 1 | 241,964 | 17 | 0 | ELV, HFP, JUR, UWZ | **yes** |
+| N = 2 | 200,617 | 24 | 0 | ELV, HFP, JUR, MSR, UWZ | **yes** |
+| N = 4 | 179,290 | 23 | 0 | ELV, HFP, JUR, MSR, UWZ | **yes** |
+| N = 8 | 235,252 | 30 | 0 | DET, ELV, HFP, JUR, MSR, UWZ | **yes** |
+| random 1..8 | 282,172 | 35 | 0 | DET, ELV, HFP, JUR, MSR, UWZ | **yes** |
+| random 1..8 + mispredict | 308,531 | 43 | 0 | DET, ELV, HFP, JUR, MSR, UWZ | **yes** |
 
-<details><summary>The script's output</summary>
+Every set has every coverage row non-zero: tags (both sides), Cross Art (attack 0x100), Super Art (0x40), Cross Assault,
+Pandora, gems, throws (0x2) and techs, floor changes, double KO, time over (round end kind 10) and draws (`match draw`),
+with items (CDY, BLR, PCM, MGM), guests (WHC, BLC), the Tekken side and mirror teams among the picks. N = 1's count is
+lower than the ninth engineer's (290,326) only because this filter keeps the g- runs alone of the morning's.
 
-```
-N=1: 290,326 frames compared over 20 battles (145,163 fight frames), mismatches 0, where Proton+desktop, stages ELV,HFP,JUR,UWZ, worst frame 209.5 ms, runs 9
-   cover: AssaultStart 43, PandoraStart 8, attack 0x100 31, attack 0x2 12, attack 0x20 481, attack 0x40 59, flow FloorChangeDemo 12, flow RoundDoubleKODemo 3, gem 39, gem other 3, match draw 3, message Flow:FloorChangeDemo 12, message Flow:RoundDoubleKODemo 3, recoveries 305, round end kind 1 22, round end kind 10 13, round end kind 2 3, round end kind 4 5, round end kind 5 3, round end kind 9 1, signal BOUND_S 442, signal COMBO 27146, tag side 0 88, tag side 1 82
-N=2: 96,010 frames compared over 11 battles (63,998 fight frames), mismatches 0, where Proton, stages ELV,HFP,JUR,UWZ, worst frame 36.0 ms, runs 4
-   cover: AssaultStart 9, PandoraStart 1, attack 0x100 23, attack 0x2 4, attack 0x20 271, attack 0x40 17, flow FloorChangeDemo 6, flow RoundDoubleKODemo 3, match draw 3, message Flow:FloorChangeDemo 6, message Flow:RoundDoubleKODemo 3, recoveries 163, round end kind 1 9, round end kind 10 5, round end kind 2 3, round end kind 5 4, round end kind 9 2, signal BOUND_S 236, signal COMBO 16532, tag side 0 29, tag side 1 27
-N=4: 84,554 frames compared over 11 battles (67,614 fight frames), mismatches 0, where Proton, stages ELV,HFP,JUR,UWZ, worst frame 32.9 ms, runs 4
-   cover: AssaultStart 11, PandoraStart 4, attack 0x100 20, attack 0x2 6, attack 0x20 307, attack 0x40 28, flow FloorChangeDemo 4, flow RoundDoubleKODemo 3, match draw 3, message Flow:FloorChangeDemo 4, message Flow:RoundDoubleKODemo 3, recoveries 179, round end kind 1 10, round end kind 10 7, round end kind 2 3, round end kind 5 2, round end kind 9 1, signal BOUND_S 261, signal COMBO 13453, tag side 0 38, tag side 1 25
-N=8: 69,383 frames compared over 11 battles (61,614 fight frames), mismatches 0, where Proton, stages ELV,HFP,JUR,UWZ, worst frame 34.8 ms, runs 4
-   cover: AssaultStart 13, PandoraStart 3, attack 0x100 15, attack 0x2 4, attack 0x20 269, attack 0x40 16, flow FloorChangeDemo 5, flow RoundDoubleKODemo 3, match draw 3, message Flow:FloorChangeDemo 5, message Flow:RoundDoubleKODemo 3, recoveries 158, round end kind 1 7, round end kind 10 8, round end kind 2 3, round end kind 4 1, round end kind 5 2, signal BOUND_S 231, signal COMBO 10930, tag side 0 32, tag side 1 28
-```
-</details>
+**Where it stands and the exact next step (tenth engineer, 2026-12-04 ~15:40 UTC).** R2's synctest volume is GREEN for
+every depth set (table above), on the build before this session's changes and on 6f39db91 (them all). The K.O. banner is
+closed as presentation by design. Depth 8: every frame inside 16.7 ms in the product configuration, all but one game-side
+frame inside 12 ms. Next, in order: (1) the R2 timing rule on the laptop's RTX 3060 alone (t3's battle, Proton) for the
+Proton figure; (2) the pose noise above (SightControlComponent's look-at as a presentation region, then an x1 run); (3)
+AttackHolder/HitHolder +0x14 (a lab run that dumps the word across a restore, or the fighter record's component walk);
+(4) the 60 coverage words that rest on the synctest, as cheap static proofs allow; (5) round end kinds 3-9 named.
 
-**Where it stands and the exact next step (ninth engineer, 2026-12-04 ~13:15 UTC).** E14 is fixed (668ce87f: the Vfx
+**(Superseded) the ninth engineer's next step (2026-12-04 ~13:15 UTC).** E14 is fixed (668ce87f: the Vfx
 visual's events gate and time scale go back with every restore); the R2 fill restarted on the fixed build and every
 required coverage row now has a reader that works (tags from the cockpit, Cross Art aimed by facing and counted as
 0x100, time over as round end kind 10, draws as `match draw`, double KOs). Depth 8: median 1.1 ms and p99 6.5 ms
