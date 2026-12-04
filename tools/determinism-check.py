@@ -47,6 +47,11 @@ SETS = {
     # floors, its crowd).
     "jurassic": ("RYU,GUL,KEN,DSM", "JUR/0"),
     "halfpipe": ("RYU,GUL,KEN,DSM", "HFP/0"),
+    # All floors (a stage code without a floor: floor 0 and the floor-change gate, the original's default): a round won by
+    # a KO that does not end the match moves the battle to the next floor (FloorChangeDemo).
+    "msr": ("RYU,GUL,KEN,DSM", "MSR"),
+    "jur": ("RYU,GUL,KEN,DSM", "JUR"),
+    "hfp": ("RYU,GUL,KEN,DSM", "HFP"),
 }
 # The other menu history: down to the row the walk takes, into its submenu, back out, up again; the walk then goes down
 # and confirms into Versus as always (a deeper detour, down twice into the third row, ends on the benchmark screen).
@@ -150,7 +155,8 @@ def forced_problems(log_text, picks, stage):
     # The sidecar's forced match ("forcing picks ..., stage ...") or the product line's developer launch ("developer
     # launch ... on ..., 3 round(s) ..."), and the request it filled.
     forced = re.findall(r"^match: forcing picks (\S+), stage (\S+?)(?:, all human)?$", log_text, re.M)
-    forced += re.findall(r"^match: developer launch (\S+) on (\S+?),", log_text, re.M)
+    for launched, at, floors in re.findall(r"^match: developer launch (\S+) on (\S+?)(?: \((all floors|fixed)\))?,", log_text, re.M):
+        forced.append((launched, at.split("/")[0] if floors == "all floors" else at))
     if (picks, stage) not in forced:
         problems.append(f"the log forces {forced or 'nothing'}, not {picks} on {stage}")
     if not re.search(r"^match: request filled (without the select screens|from the launch)", log_text, re.M):
