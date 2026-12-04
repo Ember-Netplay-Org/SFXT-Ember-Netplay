@@ -310,6 +310,7 @@ void InstallEmber(sfxt::game::HookSet& hooks, const SidecarLayer& layer, bool ho
 {
 	UseTestName(layer.testName); // before xlive asks for the name, in the game's first GFWL call
 	UseRigPickFile(layer.rigPickFile);
+	UseStandInView(layer.standInView);
 	if (!hookD3D9) return;
 	s_state = HostState::WaitingForMenu;
 	s_layer = layer;

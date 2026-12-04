@@ -54,11 +54,13 @@ them) are gone: a one-colour fighter is a custom slot the player paints in the e
 **Costumes** (const.lua `costume_num`: 3 for the 50 regular fighters, 1 for the five guests) are, as the request counts
 them, 1 Original (`ID_CHM_0200`), 2 Swap (`ID_CHM_0204`), 3 Alternate (`ID_CHM_0203`) (name table S 0xF99BF0 /
 C 0xF93BF0). `DLC::CharaCostumeAuthorizedFlags` (holder S 0x11CE63C / C 0x11C8434) gates Swap and Alternate in the
-game's menus only (bits 9 and 10, set from DLC licences; the community pack grants Swap, not Alternate, which is why the
-editor offered "Original" and "Swap"); the battle's loader checks nothing and every costume's files are in the data
-(`extract_roster.py --check`). Ember offers all three in a pick, as the integration line already did; the automatic pass
-shows Alternate by the editor manager's own call; a visit to edit an Alternate costume's colours opens on the costume the
-editor offers (section 5, open question 1). `data/pick-space.json` says `colours: 5` and names the costumes.
+game's menus only (bits 9 and 10 of the fighter's word, set from DLC licences; the community pack's licences reach Swap,
+not Alternate, which is why the editor offered "Original" and "Swap"); the battle's loader checks nothing and every
+costume's files are in the data (`extract_roster.py --check`). Since 2026-12-04 (the maintainer: everything stays
+unlocked) the sidecar authorizes every costume the data has at the words' fill (`src/sfxt/CostumeLicences`: bits 0-2
+copied to 8-10 after C 0x7DFAD0 / S 0x7E4710), so the game's menus, the editor's costume pages included, offer all three.
+Ember offers all three in a pick, as the integration line already did; the automatic pass shows a costume by the editor
+manager's own call. `data/pick-space.json` says `colours: 5` and names the costumes.
 
 ## 3. The pick and the payload (package B)
 
@@ -103,9 +105,9 @@ what they ask.
    The select cannot be skipped: the handler loads the fighter's actor from it.
 3. In the editor Ember turns the editor's own costume and slot pages (in-process presses 0x200 and 0x800) until the
    manager (`this` of its per-frame state, S 0xBC71E0: costume +0x50, slot +0x54) shows the player's costume and slot,
-   so the editor's windows say what it shows. A costume its pages do not offer (Alternate, behind the menus' DLC gate)
-   is given up after a round of pages: the editor opens the slot on the costume it shows, and the edit the player saves
-   is what the picker takes back. (The manager's own call, vtbl[0] S 0xBC8750 `thiscall(manager, costume, slot)`,
+   so the editor's windows say what it shows. A costume its pages do not offer (none since the costume flags are
+   widened, section 2; before, Alternate) is given up after a round of pages: the editor opens the slot on the costume
+   it shows, and the edit the player saves is what the picker takes back. (The manager's own call, vtbl[0] S 0xBC8750 `thiscall(manager, costume, slot)`,
    shows any costume's model but leaves the windows on the old costume and slot, where the player's presses then go
    nowhere: seen with Kazuya. The pass, which only looks, uses the call.)
 4. The player edits. Back at the editor's top level commits (saves) and returns to the select; Ember's Back presses then
@@ -302,6 +304,18 @@ A first attempt asked for A's visit 25 s after both were seated: A was not Ready
 no presses and A sat in the editor; A's parked Ready then expired ("The room did not finish the previous match in
 time"), as the room's rules say for a seat that is not at its main menu. `SFXT_DEV_EDIT=point,ready` replaced it.
 
+### D. An Alternate costume's colours (2026-12-04, `ember/ranks`, two copies in a private room, no global input)
+
+Costume flags widened (`CostumeLicences`): every boot logs `sidecar: costumes: every costume in the data offered (50
+fighters widened)` at each fill (the five guests have one costume). Copy B (guest, player2) picked Ken in Alternate with
+Custom 1, sat, and opened the editor from its seat (`SFXT_DEV_EDIT=point`, held from Ready 90 s): the editor's own
+costume pages reached Alternate (`the editor is the player's on KEN costume 3 custom 1`; before the change the pages
+never offered it and the visit opened on Original), in-process presses changed the skin and Back saved it (`the editor
+saved KEN costume 3 custom 1: 8.0.0.0.0.0.0.0.0.0`). Both Ready: copy A (host, player1) drew B's Ken in the Alternate
+suit with the red skin on its VS screen, from the seat payload alone. The editor marks Alternate with the shop's cart,
+as it marks the colours it would sell (a picture only: `DLC::CharaCostumePurchasableFlags`, not changed). Grabs in the
+workspace's `notes\sfxt\ranks\`: `alt720b-editor.png`, `alt720b-edited.png`, `alt720b-vs-a.png`, `altc-40-a.png` (the round, on copy A).
+
 ### F. The picker (2026-12-03, 1280x720 and 1600x900)
 
 `6-picker-beside-sf4-sfv.png`: SF4 Ember's costume gallery, SFV Ember's pick page and SFxT's team page side by side;
@@ -311,11 +325,9 @@ colours ("Original / Own colours"); the room's seat caption names the costume al
 
 ## 10. Open product questions (recommended default first)
 
-1. **Alternate costumes in the editor.** The menus offer Alternate only under a DLC licence the community pack does not
-   grant; the battle loads it. Default: keep the licence as it is; a visit for an Alternate costume opens the costume the
-   editor offers, and an Alternate costume keeps Own and Second colours (its custom slots stay at the save's values,
-   usually the costume's own colours). Alternative: grant the Alternate licence bits in memory at boot (the files are on
-   every copy), so its custom slots can be edited too.
+1. **Alternate costumes in the editor.** Settled 2026-12-04 (the maintainer: everything stays unlocked): every costume
+   the data has is authorized in memory at the flags' fill (section 2, `CostumeLicences`), so an Alternate costume's
+   custom slots are edited as any other's.
 2. **The pictures' background.** Settled 2026-12-04: cut out (section 6.2), the wall as the fallback.
 3. **A custom colour's picture.** The pane shows the costume in its own colours with the custom slot's chips under it
    (the maintainer's decision: pictures are the default colours only). Default: as built.

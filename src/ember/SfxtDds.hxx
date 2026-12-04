@@ -14,6 +14,8 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
+#include <variant>
 #include <vector>
 
 namespace sfxte::art {
@@ -27,5 +29,14 @@ struct Pixels {
 // The `area` of the picture in `dds`, halved until neither side is over `maxSide` (> 0); nullopt for a picture that is
 // not one of the formats above, or whose pixels the bytes do not hold.
 std::optional<Pixels> DecodeDds(std::span<const std::uint8_t> dds, UvRect area, int maxSide);
+
+// The smallest part of `pixels` that holds every pixel that is not wholly transparent: an emblem drawn at its own shape
+// (a Battle Class crown sits small and off centre in its canvas). A picture with no such pixel is returned whole.
+Pixels CroppedToInk(const Pixels& pixels);
+
+// The picture `ref` names, from its archive as read (`archive`: ReadEmb of ref.file.path), decoded to at most `maxSide`
+// and, with `toInk`, cut to its painted shape (CroppedToInk). Else why not, for a log line: "<file>: <ArchiveError>",
+// "<file> <entry>: no entry <entry>" or "<file> <entry>: not a picture Ember decodes".
+std::variant<Pixels, std::string> DecodeRef(const Result<Emb>& archive, const ArtRef& ref, int maxSide, bool toInk);
 
 } // namespace sfxte::art

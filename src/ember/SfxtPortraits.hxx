@@ -12,6 +12,8 @@
 //                     painted vista inside a brush stroke, shown as its 16:9 core (kStageCard)
 //   Random stage      CMN/ui/pre_battle/stage_select/stage_select_selector.emz   stage_icon_RND_fg.dds, the game's own
 //                     flaming question mark, 128x128 BGRA
+//   Battle Class      CMN/ui/common/class_icon_tex/class_icon_tex.emz   class_icon_<class>.dds, the ten class emblems
+//                     (SfxtRanks.hxx), 64x64 DXT1 with a 1-bit alpha: an #EMB as the Complete PC Fix has it
 //
 // <NN> is the game's own numbering of its pictures, which is not Ember's fighter id, so a face is found by its code in
 // the archive's names, never by number. <FILE> is the stage's code in the picture files: the Cosmic Elevator is ELV in
@@ -39,6 +41,7 @@ constexpr std::string_view kStageFolder = "CMN/ui/pre_battle/stage_select";
 constexpr std::string_view kStageIcons = "CMN/ui/pre_battle/stage_select/stage_select_selector.emz";
 constexpr std::string_view kFighterLayout = "CMN/ui/pre_battle/chara_select/selector_layout.emz";
 constexpr std::string_view kStageLayout = "CMN/ui/pre_battle/stage_select/selector_layout.emz";
+constexpr std::string_view kClassEmblems = "CMN/ui/common/class_icon_tex/class_icon_tex.emz";
 // CMN/battle/chara/<CODE>/<CODE>.hud.emz
 std::string HudArchive(std::string_view code);
 } // namespace files
@@ -50,6 +53,9 @@ enum class FighterArt { Face, Seat1P, Seat2P };
 struct UvRect {
 	float u0 = 0, v0 = 0, u1 = 1, v1 = 1;
 };
+// A Battle Class emblem's canvas, which a mark is never drawn larger than from.
+constexpr int kClassEmblemSide = 64;
+
 // Every stage picture paints the same brush-stroke shape (x 288-1024, y 164-872 of its 1024x1024); the largest 16:9
 // part of it that is opaque in all eleven is x 400-1024, y 296-648, which a stage card shows.
 constexpr UvRect kStageCard{400 / 1024.f, 296 / 1024.f, 1.f, 648 / 1024.f};
@@ -69,21 +75,25 @@ std::string_view StageFileCode(std::string_view code);
 std::optional<std::string> NumberedName(const std::vector<std::string>& names, std::string_view prefix,
 	std::string_view code, std::string_view suffix);
 
-// Every picture of a roster's fighters and stages in one game folder. The roster is the caller's (SfxtRoster's codes
-// in id order), so this module and its tests need no roster of their own.
+// Every picture of a roster's fighters and stages, and of a product's ranks, in one game folder. The roster and the ranks
+// are the caller's (SfxtRoster's codes in id order, SfxtRanks' emblem entries in class order), so this module and its
+// tests need neither.
 class ArtIndex {
 public:
 	// Reads the face archive's names and the stage folder's file names, and finds each fighter's HUD archive and the
 	// stage-icon archive. Archives found by their file alone are not opened: one without the entry shows as a
 	// picture that does not decode. A face archive that cannot be read leaves the faces out and is named in Problems().
-	// `fighterCodes` and `stageCodes` are the game's codes ("RYU", "ELV") in id order.
+	// `fighterCodes` and `stageCodes` are the game's codes ("RYU", "ELV") in id order; `emblemEntries` the class emblems'
+	// entries in the emblem archive, in class order. The emblem archive, too, is found by its file alone.
 	static ArtIndex Read(const std::filesystem::path& gameRoot, const std::vector<std::string>& fighterCodes,
-		const std::vector<std::string>& stageCodes);
+		const std::vector<std::string>& stageCodes, const std::vector<std::string>& emblemEntries);
 
 	// Null for an id past the codes given to Read, or a picture the game lacks.
 	const ArtRef* Fighter(int fighter, FighterArt art) const;
 	const ArtRef* Stage(int stage) const;
 	const ArtRef* RandomStage() const;
+	// The emblem of class `index` (of the entries given to Read), shown whole; null when the game has no emblem archive.
+	const ArtRef* ClassEmblem(int index) const;
 	// "<relative path>: <ArchiveError>" for each archive that exists and could not be read.
 	const std::vector<std::string>& Problems() const { return problems_; }
 
@@ -94,6 +104,7 @@ private:
 	std::vector<FighterPictures> fighters_;
 	std::vector<std::optional<ArtRef>> stages_;
 	std::optional<ArtRef> randomStage_;
+	std::vector<std::optional<ArtRef>> classEmblems_;
 	std::vector<std::string> problems_;
 };
 

@@ -23,6 +23,10 @@ namespace sf4e::commands {
 struct Ready;
 }
 
+namespace sf4e::ui {
+struct ShellView;
+}
+
 namespace sfxte {
 
 // The shell as the overlay draws it: its frame, its keys and the interface size (EmberHost adds the rest).
@@ -41,6 +45,10 @@ bool TakeMainMenuItem(int item);
 bool ShellTakesPads();
 // The shell is on screen (or an open of it is under way). Any thread.
 bool ShellShown();
+
+// A lab build's change to each frame's shell view, after the game's own part of it (SidecarLayer::standInView); null: none.
+// DllMain, before the shell's first frame.
+void UseStandInView(void (*change)(sf4e::ui::ShellView& view));
 
 // The pick a Ready carries, as the shell's own Ready gets it (ShellGame::AddPick: the picker's team and stage). Game
 // thread.

@@ -43,6 +43,9 @@ struct Ask {
 	std::optional<std::string> fighter; // the fighter the select hands over from now on ("": none)
 	std::uint32_t press = 0;            // one press of these menu buttons
 	std::optional<int> costume, slot;   // show this costume and edit slot by the manager's call (both or neither)
+	// Not a request: this step gave the player the editor (EditorJourney: the driver reached the asked costume and slot),
+	// so the caller can say what it shows.
+	bool editorHandedOver = false;
 };
 
 // The editor on a fighter (three letters), a costume (0..2) and an edit slot (0..2).

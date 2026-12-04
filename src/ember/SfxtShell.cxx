@@ -40,6 +40,9 @@ namespace facade = sf4e::NetplayFacade;
 namespace input = sf4e::input;
 using Snapshot = facade::RuntimeSnapshot;
 
+// SidecarLayer::standInView (UseStandInView): set once in DllMain, read by the game thread's frames.
+void (*s_standInView)(sf4e::ui::ShellView& view) = nullptr;
+
 // The pads between the game thread's pad update, which asks for opens and says where the game is, and the frame, which
 // answers them (OverlayPresentation.hxx). Both are the game thread here; the class keeps the order all the same.
 sf4e::ui::MenuPads s_menuPads;
@@ -63,6 +66,7 @@ public:
 		view.build = *ReadBuildId();
 		picker_.FillView(snapshot, view);
 		view.dummySummary = dummyScreen_.Summary();
+		if (s_standInView) s_standInView(view);
 	}
 	bool StepSelection(const sf4e::ui::SelectionStep& step, const RuntimeSnapshot& snapshot) override
 	{
@@ -328,6 +332,11 @@ bool ShellShown()
 void AddShellPick(sf4e::commands::Ready& ready)
 {
 	TheShell().game.AddPick(ready);
+}
+
+void UseStandInView(void (*change)(sf4e::ui::ShellView& view))
+{
+	s_standInView = change;
 }
 
 overlay::OverlayUi ShellUi()

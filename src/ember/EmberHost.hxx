@@ -29,6 +29,10 @@ namespace sfxt::game {
 class HookSet;
 }
 
+namespace sf4e::ui {
+struct ShellView;
+}
+
 namespace sfxte {
 
 // What the sidecar adds: its frame work before Ember's tick, its developer windows inside the overlay's frame (true
@@ -47,6 +51,9 @@ struct SidecarLayer {
 	std::string testName;
 	// A test rig's pick file, taken at the pick's first use (SfxtPickStore UseRigPickFile); empty: none.
 	std::filesystem::path rigPickFile;
+	// After the game's part of each frame's shell view: what the bridge would send, stood in for (SFXT_DEV_CLASSES;
+	// src/ember/DevBridge). Null: the view as the runtime and the game made it.
+	void (*standInView)(sf4e::ui::ShellView& view) = nullptr;
 };
 
 // DllMain, once: Ember's hooks (ExitProcess, Direct3DCreate9) into the port base's, which DllMain commits. `hookD3D9`

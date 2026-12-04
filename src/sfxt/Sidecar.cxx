@@ -30,6 +30,7 @@
 
 #include "DevGrab.hxx"
 #include "DevLaunch.hxx"
+#include "ember/DevBridge.hxx"
 #include "ember/DevRoom.hxx"
 #include "netplay/SettingsStore.hxx"
 #include "lab/LabInstall.hxx"
@@ -41,6 +42,7 @@
 #endif
 
 #include "ConsoleColours.hxx"
+#include "CostumeLicences.hxx"
 #include "CrashRecord.hxx"
 #include "Documents.hxx"
 #include "GameData.hxx"
@@ -194,7 +196,8 @@ sfxte::NetplayDevelopment NetplayDevelopment() {
 
 // What the sidecar lends Ember's host (EmberHost.hxx SidecarLayer), with the developer's switches of a lab build
 // (docs/guides/DEV_SWITCHES.md): the dev room after each tick (SFXT_DEV_*), the picker's test folder (SFXT_ART_ROOT), a
-// test copy's name (SFXT_NAME), the rigs' pick file (sfxt-pick.json beside the settings).
+// test copy's name (SFXT_NAME), the rigs' pick file (sfxt-pick.json beside the settings), the bridge's classes stood in
+// for (SFXT_DEV_CLASSES).
 sfxte::SidecarLayer Layer() {
 	sfxte::SidecarLayer layer{&SidecarFrame, nullptr, WatchesFrames() ? &FrameDrawn : nullptr, &sfxte::TickDevRoom};
 	wchar_t root[MAX_PATH];
@@ -202,6 +205,7 @@ sfxte::SidecarLayer Layer() {
 	char name[64];
 	if (const DWORD n = GetEnvironmentVariableA("SFXT_NAME", name, sizeof name); n && n < sizeof name) layer.testName = name;
 	layer.rigPickFile = std::filesystem::path(sf4e::netplay::SettingsStore::DefaultDirectory()) / L"sfxt-pick.json";
+	if (sfxte::UseDevBridge(layer.testName)) layer.standInView = &sfxte::FillDevBridge;
 	return layer;
 }
 
@@ -292,6 +296,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {
 	instance::DisableRenderingThread();
 	instance::Apply(port.instance);
 	colours::Apply(port.colours);             // before the exe's entry point builds the palette and the DLC colour map
+	costumes::Apply(port.costumes);           // before the DLC manager fills the costume flags: every costume offered
 	guests::Apply(guests::SitesFor(*exe));    // after the overlay's hooks (the gate files), before the title reads const.lua
 	const BattleOwner owner = ChooseBattleOwner();
 	// The port base's hooks, verified and committed together (game::HookSet: a game function must start with its row's
