@@ -38,9 +38,10 @@ TEST_CASE("a presentation scope is the calling thread's, and nests") {
 	CHECK_FALSE(PresentationScope::Inside());
 }
 
-TEST_CASE("stage effect actors and everything else simulate") {
-	CHECK(RoleOf(kSteamDecorFx, kSteamEffectBuild) == ResimRole::Simulate);
-	CHECK(RoleOf(kCommunityDecorFx, kCommunityEffectBuild) == ResimRole::Simulate);
+// Stage effect actors are presentation since 2026-12-04 (their pool entries are the stage's: EffectState.hxx).
+TEST_CASE("stage effect actors run on live frames only; everything else simulates") {
+	CHECK(RoleOf(kSteamDecorFx, kSteamEffectBuild) == ResimRole::LiveFramesOnly);
+	CHECK(RoleOf(kCommunityDecorFx, kCommunityEffectBuild) == ResimRole::LiveFramesOnly);
 	CHECK(RoleOf(kSteamVfxContainer, kSteamEffectBuild) == ResimRole::Simulate);
 	CHECK(RoleOf(0xE33C34, kSteamEffectBuild) == ResimRole::Simulate); // another build's decor address means nothing here
 }

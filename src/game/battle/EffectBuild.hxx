@@ -15,13 +15,14 @@ struct EffectBuild {
 	GameAddress evaManagerVftable; // its vftable, checked by EffectState::Open
 	GameAddress decorActorVftable; // XG::SFTK::Battle::Decor::Detail::Actor (PresentationActors)
 	GameAddress fieldActorVftable; // XG::SFTK::Battle::Field::Detail::Actor (PresentationActors)
+	GameAddress decorFxActorVftable; // XG::SFTK::Battle::DecorFx::Detail::Actor (PresentationActors)
 };
-// DecorFx::Detail::Actor is deliberately not in it: it simulates (design 8.c).
 
-// The table's four addresses in the image loaded at `image`.
+// The table's five addresses in the image loaded at `image`.
 inline EffectBuild EffectBuildFor(const BattleAddresses& a, const void* image) {
 	const auto at = [image](std::uintptr_t va) { return static_cast<GameAddress>(reinterpret_cast<std::uintptr_t>(Resolve(va, image))); };
-	return {at(a.effects.manager.va), at(a.effects.managerVtable.va), at(a.objects.decorActor.va), at(a.objects.fieldActor.va)};
+	return {at(a.effects.manager.va), at(a.effects.managerVtable.va), at(a.objects.decorActor.va), at(a.objects.fieldActor.va),
+	        at(a.objects.decorFxActor.va)};
 }
 
 

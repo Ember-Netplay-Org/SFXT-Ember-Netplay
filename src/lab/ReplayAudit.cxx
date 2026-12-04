@@ -60,6 +60,9 @@ void ReplayAudit::Saved(int frame, game::FrameKey key, const game::BattleSystem&
 	}
 	Save& last = saves_[static_cast<std::size_t>(frame) % saves_.size()];
 	if (last.frame == frame) {
+		// Counts that differ are effects lost or gained by a replay; a digest alone that differs is the pools' slot order
+		// (a restore that kept the stage's entries rebuilds the free stacks in its own order).
+		if (now.pools && last.pools && (now.pools->used != last.pools->used || now.pools->live != last.pools->live)) ++countDiffers_;
 		if (now.pools && last.pools && now.pools->value != last.pools->value && poolDiffers_++ < kLinesAtMost) {
 			const game::EffectState::Digest& a = *last.pools;
 			const game::EffectState::Digest& b = *now.pools;
@@ -85,8 +88,8 @@ void ReplayAudit::Saved(int frame, game::FrameKey key, const game::BattleSystem&
 
 std::string ReplayAudit::Line() const {
 	char line[320];
-	std::snprintf(line, sizeof line, "replay: eva pools differed after %u replays, fighter poses after %u, the camera after %u (largest %g); "
-	              "effects in the pool: peak %u of 256, mean %.1f, %u saves at 250 or more", poolDiffers_, poseDiffers_, cameraDiffers_,
+	std::snprintf(line, sizeof line, "replay: eva pools differed after %u replays (their counts after %u), fighter poses after %u, the camera after %u (largest %g); "
+	              "effects in the pool: peak %u of 256, mean %.1f, %u saves at 250 or more", poolDiffers_, countDiffers_, poseDiffers_, cameraDiffers_,
 	              static_cast<double>(cameraLargest_), peakEffects_, savesCounted_ ? static_cast<double>(effectSum_) / savesCounted_ : 0.0,
 	              fullFrames_);
 	return line;
