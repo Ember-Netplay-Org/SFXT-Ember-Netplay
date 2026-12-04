@@ -62,7 +62,8 @@ int main() {
 	}
 	CHECK_EQ(lines.size(), std::size_t{FrameTimes::kHitchLines});
 	times.LogBattle();
-	CHECK(Has(lines.back(), "times: battle: 128 frames, 127 hitches (1 outside the battle's work)"));
+	CHECK(Has(lines.back(), "times: battle: 128 frames, 127 hitches (1 outside the battle's work), battle work p50 13.0, p99 13.0, "
+	                        "max 20.5 ms; worst work 40.0 ms"));
 	std::printf("frame_times_test: ok\n");
 	return 0;
 }

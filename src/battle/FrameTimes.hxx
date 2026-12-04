@@ -13,10 +13,16 @@
 // where "outside the battle" is the rest of the frame (the game's render, Ember's tick and overlay, the frame end's
 // fallback draw) and the ggpo part is the session's GGPO calls as the library's rollback diagnostics time them (the
 // advance includes its save, any rollback's load and replayed updates, and GGPO's own network poll). At most
-// kHitchLines lines per battle; the battle's end line counts them all. Game thread only.
+// kHitchLines lines per battle. The battle's end line counts them all and gives the battle work's (step and poll)
+// median, 99th percentile and maximum over every frame:
+//
+//   times: battle: N frames, H hitches (O outside the battle's work), battle work p50 A, p99 B, max C ms; worst work W ms
+//
+// Game thread only.
 
 #include <array>
 #include <cstddef>
+#include <vector>
 
 #include "sf4e__RollbackDiagnostics.hxx"
 
@@ -46,7 +52,7 @@ public:
 	// starts the next frame's sums. `frame` is the session's frame.
 	void FrameWorked(int frame, double periodMs, double workMs);
 	// The battle's end line.
-	void LogBattle() const;
+	void LogBattle();
 
 private:
 	struct Part {
@@ -65,7 +71,8 @@ private:
 	std::array<Part, kSteps> parts_{};
 	double stepMs_ = 0, pollMs_ = 0;
 	unsigned frames_ = 0, hitches_ = 0, outsideHitches_ = 0;
-	double worstWorkMs_ = 0, worstBattleMs_ = 0;
+	double worstWorkMs_ = 0;
+	std::vector<float> battleMs_; // every frame's battle work, for the percentiles (reserved at Begin)
 };
 
 } // namespace sfxt::battle

@@ -9,6 +9,7 @@ namespace sfxt::battle {
 namespace {
 
 constexpr double kPartShownMs = 0.1;
+constexpr std::size_t kFramesReserved = 1u << 15; // a 99 s round of three is about 25,000 frames
 
 std::size_t Index(BattleStep step) {
 	return static_cast<std::size_t>(step);
@@ -40,7 +41,9 @@ void FrameTimes::Begin() {
 	parts_ = {};
 	stepMs_ = pollMs_ = 0;
 	frames_ = hitches_ = outsideHitches_ = 0;
-	worstWorkMs_ = worstBattleMs_ = 0;
+	worstWorkMs_ = 0;
+	battleMs_.clear();
+	battleMs_.reserve(kFramesReserved);
 	ggpoAtStart_ = ReadGgpo();
 }
 
@@ -54,7 +57,7 @@ void FrameTimes::FrameWorked(int frame, double periodMs, double workMs) {
 	++frames_;
 	const double battleMs = stepMs_ + pollMs_;
 	worstWorkMs_ = (std::max)(worstWorkMs_, workMs);
-	worstBattleMs_ = (std::max)(worstBattleMs_, battleMs);
+	battleMs_.push_back(static_cast<float>(battleMs));
 	const bool battleHitch = battleMs > kBudgetMs;
 	const bool late = workMs > periodMs + kOverPeriodMs;
 	if (battleHitch || late) {
@@ -92,9 +95,18 @@ void FrameTimes::FrameWorked(int frame, double periodMs, double workMs) {
 	stepMs_ = pollMs_ = 0;
 }
 
-void FrameTimes::LogBattle() const {
-	netplay::Logf(log_, "times: battle: %u frames, %u hitches (%u outside the battle's work), worst work %.1f ms, worst battle work %.1f ms",
-	              frames_, hitches_, outsideHitches_, worstWorkMs_, worstBattleMs_);
+void FrameTimes::LogBattle() {
+	const auto at = [&](double share) -> double {
+		if (battleMs_.empty()) return 0;
+		const auto nth = battleMs_.begin() + static_cast<std::ptrdiff_t>(share * static_cast<double>(battleMs_.size() - 1));
+		std::nth_element(battleMs_.begin(), nth, battleMs_.end());
+		return *nth;
+	};
+	const double p50 = at(0.5), p99 = at(0.99), max = at(1.0);
+	netplay::Logf(log_,
+	              "times: battle: %u frames, %u hitches (%u outside the battle's work), battle work p50 %.1f, p99 %.1f, max %.1f ms; "
+	              "worst work %.1f ms",
+	              frames_, hitches_, outsideHitches_, p50, p99, max, worstWorkMs_);
 }
 
 } // namespace sfxt::battle
