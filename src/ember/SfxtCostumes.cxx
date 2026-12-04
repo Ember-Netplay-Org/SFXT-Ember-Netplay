@@ -97,6 +97,7 @@ Place PlaceNow()
 {
 	switch (sfxt::game::CurrentScreen()) {
 	case sfxt::game::Screen::MainMenu: return Place::MainMenu;
+	case sfxt::game::Screen::MainMenuLoading: return Place::MenuLoading;
 	case sfxt::game::Screen::EnteringCustomize: return Place::Entering;
 	case sfxt::game::Screen::Customizing: return Place::Customizing;
 	default: return Place::Elsewhere;

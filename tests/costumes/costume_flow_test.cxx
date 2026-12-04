@@ -21,6 +21,7 @@ using namespace sfxte::costumes;
 namespace {
 
 constexpr int kEditorLoad = 18; // frames from the select's confirm to the editor's first frame
+constexpr int kMenuLoad = 30;   // frames from the select's Back to the main menu taking input (Place::MenuLoading)
 
 class FakeGame {
 public:
@@ -36,7 +37,7 @@ public:
 
 	Seen See() const {
 		Seen seen;
-		seen.place = place;
+		seen.place = menuLoading_ > 0 ? Place::MenuLoading : place;
 		seen.editorOpen = editor;
 		seen.fighter = editor ? fighter : std::string();
 		seen.costume = editor ? costume : -1;
@@ -52,9 +53,10 @@ public:
 			costume = 0;
 			slot = 0;
 		}
+		if (menuLoading_ > 0) --menuLoading_;
 		if (entering_ && --entering_ == 0) place = Place::Customizing;
 		if (ask.fighter) chosen = *ask.fighter;
-		if (ask.enter && place == Place::MainMenu) {
+		if (ask.enter && place == Place::MainMenu && menuLoading_ == 0) {
 			++entries;
 			place = Place::Entering;
 			entering_ = 2;
@@ -83,11 +85,15 @@ public:
 		if (ask.press == CustomizeDriver::kBack) {
 			++backs;
 			if (editor) editor = false;
-			else if (place == Place::Customizing && loading_ == 0) place = Place::MainMenu;
+			else if (place == Place::Customizing && loading_ == 0) {
+				place = Place::MainMenu;
+				menuLoading_ = kMenuLoad;
+			}
 		}
 	}
 
 private:
+	int menuLoading_ = 0; // the main menu built and not yet taking input
 	int entering_ = 0;
 	int loading_ = 0;
 	std::string loadingFighter_;
@@ -145,6 +151,17 @@ void PressesAreSpacedAndNothingIsAskedElsewhere() {
 		presses += ask.press != 0;
 	}
 	CHECK_EQ(presses, 3);
+	// A main menu that does not take input yet is not one to enter from: nothing is held or asked there.
+	game.place = Place::MainMenu;
+	{
+		CustomizeDriver into(CustomizeDriver::Showing::ByCall);
+		into.Want({"RYU", 0, 0});
+		Seen loading = game.See();
+		loading.place = Place::MenuLoading;
+		Ask ask;
+		CHECK(into.Step(loading, ask) == Progress::Blocked);
+		CHECK(!ask.press && !ask.enter);
+	}
 	game.place = Place::Elsewhere; // a battle
 	Ask ask;
 	CHECK(driver.Step(game.See(), ask) == Progress::Blocked);
@@ -322,8 +339,20 @@ void ThePassStepsAsideAndGoesOn() {
 	}
 	RunPass(pass, game, 40);
 	CHECK(pass.HoldsGame());
-	// A match is wanted: it steps aside, back to the main menu, and asks nothing more.
-	RunPass(pass, game, 2000, false);
+	// A match is wanted (or the player closed the shell): it steps aside, back to the main menu, and asks nothing more.
+	// It holds the game the whole way, the main menu's loading included, and lets go only once the menu takes input:
+	// a pass that let go while the menu loaded handed the shell a fresh arrival at the main menu, which opened the shell
+	// again and let the pass take the game straight back into the mode.
+	bool loadingSeen = false;
+	for (int frame = 0; frame < 2000 && pass.HoldsGame(); ++frame) {
+		Ask ask;
+		const Seen seen = game.See();
+		loadingSeen = loadingSeen || seen.place == Place::MenuLoading;
+		pass.Step(false, seen, ask);
+		CHECK(pass.HoldsGame() || seen.place == Place::MainMenu);
+		game.Answer(ask);
+	}
+	CHECK(loadingSeen);
 	CHECK(!pass.HoldsGame());
 	CHECK(game.place == Place::MainMenu);
 	CHECK_EQ(pass.Left(), 2u);

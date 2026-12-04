@@ -24,6 +24,12 @@ Progress CustomizeDriver::Step(const Seen& seen, Ask& ask)
 	};
 	switch (seen.place) {
 	case Place::Elsewhere: wait_ = 0; return Progress::Blocked;
+	// Back out of the mode, the main menu is built before it takes input: still on the way there, so whoever drives
+	// keeps the game until it is reached (a pass that let go here would hand the shell a fresh arrival at the main menu,
+	// which opens it again). Into the mode, the menu is not yet one to enter from.
+	case Place::MenuLoading:
+		wait_ = 0;
+		return target_ ? Progress::Blocked : Progress::Working;
 	case Place::Entering: return Progress::Working;
 	case Place::MainMenu:
 		if (!target_) {

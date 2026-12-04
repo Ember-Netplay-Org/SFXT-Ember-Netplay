@@ -25,6 +25,7 @@ namespace sfxte::costumes {
 // What the game shows on one frame, as far as the driver needs it.
 enum class Place {
 	MainMenu,    // the main menu takes input
+	MenuLoading, // a main menu is built and takes no input yet: on the way back to it, not elsewhere
 	Entering,    // Ember asked the main menu for the Customize mode; it is still up
 	Customizing, // the mode runs: its select (the editor closed) or its editor
 	Elsewhere,   // anything else: the boot, a battle, another of the game's modes
