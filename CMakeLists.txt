@@ -69,7 +69,7 @@ target_compile_features(sfxt_ember_headers INTERFACE cxx_std_20)
 
 # SFxT's adapter for the library (src/ember): the roster and the pick codec over the library's shared pick. It links
 # the library's neutral set, so everything the library adds for a game arrives through it.
-add_library(sfxt_ember_adapter STATIC src/ember/SfxtRoster.cxx src/ember/SfxtPick.cxx)
+add_library(sfxt_ember_adapter STATIC src/ember/SfxtRoster.cxx src/ember/SfxtLook.cxx src/ember/SfxtPick.cxx)
 target_include_directories(sfxt_ember_adapter PUBLIC src)
 target_link_libraries(sfxt_ember_adapter PUBLIC sfxt_ember_headers ember_neutral)
 

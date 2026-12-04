@@ -2,10 +2,12 @@
 
 // A room's match as the game's Versus launch (docs/design/EMBER_MATCH_FLOW.md): the one place a room's match data
 // becomes a game::BattleLaunch, for whichever battle plays it (the developer's local battle now, NetplayBattle later).
-// Both teams decode through the pick codec (SfxtPick), the stage choice through the roster (stage * 4 + floor), and the
-// rules and seed are the room's. Every copy in the room builds the same launch from the same data. Pure: the adapter
-// (SfxtBattle) reads the room's match from the session client.
+// Both teams decode through the pick codec (SfxtPick) from each seat's pick and payload (the custom colours' palette
+// ids), the stage choice through the roster (stage * 4 + floor), and the rules and seed are the room's. Every copy in the
+// room builds the same launch from the same data: nothing here reads this machine's save. Pure: the adapter
+// (RoomBattle) reads the room's match from the session client.
 
+#include "common/SeatPayload.hxx"
 #include "common/SelectionPick.hxx"
 #include "game/VersusLaunch.hxx"
 #include "sf4e/sf4e__GameAdapter.hxx"
@@ -18,10 +20,11 @@
 
 namespace sfxte {
 
-// The room's match as the session client holds it: the two seats' picks (P1 first), the stage choice, the rules and
-// the seed.
+// The room's match as the session client holds it: the two seats' picks and payloads (P1 first), the stage choice, the
+// rules and the seed.
 struct RoomMatch {
 	std::array<sf4e::selection::Pick, 2> picks{};
+	std::array<sf4e::selection::SeatPayload, 2> payloads{};
 	std::int64_t stage = -1;
 	int rounds = 3;
 	int roundSeconds = 99;

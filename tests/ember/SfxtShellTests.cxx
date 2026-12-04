@@ -7,6 +7,7 @@
 #include "ember/SfxtCatalog.hxx"
 #include "ember/SfxtPick.hxx"
 #include "ember/SfxtPickStore.hxx"
+#include "ember/SfxtLook.hxx"
 #include "ember/SfxtRoster.hxx"
 
 #include "common/GameCatalog.hxx"
@@ -56,7 +57,7 @@ TEST_CASE("the catalog is usable and holds the whole roster")
 	CHECK(catalog.fighterCount == roster::FighterCount());
 	CHECK(catalog.ultraChoices == catalog.fighterCount); // the partner rides in `ultra`
 	CHECK(catalog.costumeLimit == roster::kMaxCostumes);
-	CHECK(catalog.colorLimit == roster::kColours);
+	CHECK(catalog.colorLimit == looks::kColourChoices);
 	CHECK_FALSE(catalog.editions);
 	CHECK_FALSE(catalog.rematchInPlace);
 	CHECK_FALSE(catalog.stagesCanBeMissing);
@@ -107,7 +108,7 @@ TEST_CASE("the lineup Ember's seats show is the team: the point, then the partne
 			if (point == partner) continue;
 			picks::SfxtTeam team = Team(point, partner);
 			team.point.costume = roster::FighterAt(point)->costumes - 1;
-			team.partner.colour = (partner * 3) % roster::kColours;
+			team.partner.colour = (partner * 3) % looks::kColourChoices;
 			const ember::Lineup shown = ember::LineupOf(picks::ToPick(team));
 			REQUIRE(shown.size == 2);
 			REQUIRE(shown.fighters[0].fighter == point);

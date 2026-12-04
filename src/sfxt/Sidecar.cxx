@@ -32,6 +32,7 @@
 #endif
 
 #include "ConsoleColours.hxx"
+#include "DevGrab.hxx"
 #include "Documents.hxx"
 #include "GameData.hxx"
 #include "Guests.hxx"
@@ -346,7 +347,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {
 	const char* overlayEnv = getenv("SFXT_OVERLAY");
 	const char* presentEnv = getenv("SFXT_PRESENT_HOOK");
 	const bool overlay = !overlayEnv || atoi(overlayEnv);
-	const bool hooked = sfxte::InstallEmber({&SidecarFrame, nullptr}, overlay, !presentEnv || atoi(presentEnv));
+	const bool hooked = sfxte::InstallEmber({&SidecarFrame, nullptr, devgrab::Hook()}, overlay, !presentEnv || atoi(presentEnv));
 	LONG error = DetourTransactionCommit();
 	InstallGameMenuHooks(); // game/MenuFlow, game/VersusLaunch and game/FrameLimiter: a transaction of their own, after the sidecar's
 	// The guests' Mega Man and Pac-Man load through IntegrityHook: without the hooks, no guest (I10), before the

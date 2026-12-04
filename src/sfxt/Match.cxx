@@ -29,6 +29,8 @@
 #include "game/FrameLimiter.hxx"
 #include "game/HookSet.hxx"
 #include "game/MenuFlow.hxx"
+#include "game/CustomizeData.hxx"
+#include "game/CustomizeEditor.hxx"
 #include "game/MenuPadHold.hxx"
 #include "game/VersusLaunch.hxx"
 
@@ -307,6 +309,8 @@ void InstallGameMenuHooks() {
 	game::InstallMenuFlow(hooks, addresses, &MainMenuTakesInput);
 	game::InstallVersusLaunch(hooks, addresses);
 	game::InstallFrameLimiter(hooks, addresses); // the frame end's one owner, for every battle owner (Sidecar.cxx)
+	game::InstallCustomizeData(hooks, addresses);   // the custom colours in the save (docs/design/EMBER_COSTUMES.md)
+	game::InstallCustomizeEditor(hooks, addresses); // the Customize editor Ember drives
 	if (g_fastBoot) game::AddFlowRedirect(&FastBootRow);
 	const game::HookResult committed = hooks.Commit();
 	if (!committed) {

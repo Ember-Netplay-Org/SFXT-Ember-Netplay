@@ -1,6 +1,7 @@
 // A room's match as the game's Versus launch (RoomLaunch.hxx).
 #include "ember/RoomLaunch.hxx"
 
+#include "ember/SfxtLook.hxx"
 #include "ember/SfxtPick.hxx"
 #include "ember/SfxtRoster.hxx"
 
@@ -20,11 +21,10 @@ std::array<char, 4> Code(const char* text) {
 	return code;
 }
 
-// A fighter of a valid team: the costume stays counted from 0 (VersusLaunch adds the game's 1); the pick's colour is a
-// colour file and the palette colour painted on it (a pick's colour index is not the game's number).
-LaunchFighter Fighter(const picks::SfxtFighter& fighter) {
-	return {Code(roster::FighterAt(fighter.id)->code), fighter.costume, roster::ColourFileOf(fighter.colour),
-		roster::PaintOf(fighter.colour)};
+// A fighter of a valid team: the costume stays counted from 0 (VersusLaunch adds the game's 1); the colour choice is the
+// colour file and block the game's own select would send (SfxtLook.hxx).
+LaunchFighter Fighter(const picks::SfxtFighter& fighter, const looks::Palette& palette) {
+	return {Code(roster::FighterAt(fighter.id)->code), fighter.costume, looks::ColourFileOf(fighter.colour), palette};
 }
 
 } // namespace
@@ -32,9 +32,10 @@ LaunchFighter Fighter(const picks::SfxtFighter& fighter) {
 RoomLaunch BattleLaunchFromRoom(const RoomMatch& match) {
 	BattleLaunch launch;
 	for (std::size_t side = 0; side < 2; ++side) {
-		if (!picks::ValidPick(match.picks[side])) return LaunchRefused{EntryRefusal::UnsupportedMatch, "seat " + std::to_string(side + 1) + "'s team"};
-		const picks::SfxtTeam team = picks::FromPick(match.picks[side]);
-		launch.teams[side] = {Fighter(team.point), Fighter(team.partner)};
+		if (!picks::ValidSeat(match.picks[side], match.payloads[side]))
+			return LaunchRefused{EntryRefusal::UnsupportedMatch, "seat " + std::to_string(side + 1) + "'s team"};
+		const picks::SeatTeam seat = picks::FromSeat(match.picks[side], match.payloads[side]);
+		launch.teams[side] = {Fighter(seat.team.point, seat.palettes[0]), Fighter(seat.team.partner, seat.palettes[1])};
 	}
 	const std::optional<roster::StageFloor> stage = roster::VersusStageOf(match.stage);
 	if (!stage) return LaunchRefused{EntryRefusal::UnsupportedStage, "stage choice " + std::to_string(match.stage)};

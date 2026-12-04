@@ -39,6 +39,8 @@ bool TakeMainMenuItem(int item);
 
 // The shell holds the pads now, or takes them where Start opens it (Input::MenuTakesPads). Any thread.
 bool ShellTakesPads();
+// The shell is on screen (or an open of it is under way). Any thread.
+bool ShellShown();
 
 // The pick a Ready carries, as the shell's own Ready gets it (ShellGame::AddPick: the picker's team and stage). Game
 // thread.

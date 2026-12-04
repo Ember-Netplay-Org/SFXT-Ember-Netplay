@@ -1,5 +1,7 @@
 #include "ember/SfxtRoster.hxx"
 
+#include "ember/SfxtLook.hxx"
+
 #include <cstring>
 #include <iterator>
 
@@ -10,7 +12,8 @@ namespace {
 #include "SfxtRosterData.inc"
 
 static_assert(std::size(kFighters) <= 255, "a fighter id travels in one byte");
-static_assert(kDataColours == kColours, "the data and the header agree on the colours");
+static_assert(kDataColours == looks::kColourChoices, "the data and the look model agree on the colour choices");
+static_assert(std::size(kCostumeNames) == kMaxCostumes, "a name for every costume number");
 
 template<class Entry, std::size_t N> const Entry* At(const Entry (&table)[N], int id)
 {
@@ -25,6 +28,12 @@ template<class Entry, std::size_t N> int IdOf(const Entry (&table)[N], const cha
 }
 
 } // namespace
+
+const char* CostumeName(int costume)
+{
+	const char* const* name = At(kCostumeNames, costume);
+	return name ? *name : "?";
+}
 
 int FighterCount()
 {

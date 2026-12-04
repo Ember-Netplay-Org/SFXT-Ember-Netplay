@@ -2,6 +2,7 @@
 // this file only hands them to Ember's shared code in its shape.
 #include "ember/SfxtCatalog.hxx"
 
+#include "ember/SfxtLook.hxx"
 #include "ember/SfxtPick.hxx"
 #include "ember/SfxtRoster.hxx"
 
@@ -113,13 +114,13 @@ ember::Lineup ShownTeam(const Pick& pick)
 
 ember::GameCatalog MakeCatalog()
 {
-	return {roster::FighterCount(), roster::kMaxCostumes, roster::kColours,
+	return {roster::FighterCount(), roster::kMaxCostumes, looks::kColourChoices,
 		// The partner rides in `ultra`: every fighter is an Ultra choice.
 		roster::FighterCount(), &ValidPick, &ValidStage,
 		{roster::FighterIdOf("RYU"), roster::FighterIdOf("KAZ"), roster::FighterIdOf("CNL"), roster::FighterIdOf("NIN")},
 		static_cast<int>(kRandomStage), &FighterLocked, &AvailablePick, &NormalizePick, &ResolveStage, &FighterName, &CostumeCount, RosterOrder().data(),
 		kRoundCounts, static_cast<int>(std::size(kRoundCounts)), kRoundTimes, static_cast<int>(std::size(kRoundTimes)),
-		false, false, false, &ShownTeam};
+		false, false, false, &ShownTeam, static_cast<int>(picks::kPayloadBytes), &picks::ValidSeat};
 }
 
 } // namespace

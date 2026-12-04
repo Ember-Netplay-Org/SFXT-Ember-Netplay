@@ -46,6 +46,7 @@ std::optional<RoomMatch> RoomMatchNow() {
 	RoomMatch room;
 	room.picks[0] = sf4e::selection::FromNative(match.chara[0]);
 	room.picks[1] = sf4e::selection::FromNative(match.chara[1]);
+	room.payloads = match.seatPayload;
 	room.stage = match.stageID;
 	room.rounds = lobby.roundCount;
 	room.roundSeconds = lobby.roundTime.integral;

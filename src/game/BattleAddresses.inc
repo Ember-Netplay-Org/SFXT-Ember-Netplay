@@ -269,3 +269,16 @@ CODE(menu, sceneMgrOnMenu, 0x9F7E70, 0x9F3710, "55 8B EC 83 E4 F8 6A FF 68 ?? ??
 CODE(menu, mainMenuReady, 0x9F7190, 0x9F2A30, "B9 02 00 00 00 56 39 48 48 74 3A 89 48 48 8B 40 28 8D 51 FF E8 ?? ?? ?? ??")
 CODE(menu, battleUpdateTask, 0x9ABF60, 0x9A76B0, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 81 EC 90 00")
 VTABLE(menu, pauseMenu, 0xE25F14, 0xE20EDC, ".?AVMenu@PauseMenu@VersusMode@SFTK@XG@@")
+
+// The Customize mode and the custom colours (docs/design/EMBER_COSTUMES.md "Addresses"; CustomizeData, CustomizeEditor).
+// Read in Hex-Rays on Steam with names and the decompile corpus, ported to Community by masked signature (2026-12-03).
+// commit: stdcall(editor context), the editor's nine working blocks of one fighter into CharaCustomizeData (Set's only
+// caller), called as the player leaves the editor; editorFrame: the editor manager's per-frame state (thiscall), whose
+// `this` is the manager; editorCostume: manager vtbl[0], thiscall(manager, costume, slot), loads that costume and shows the
+// slot; selectedCode: usercall (eax the select's model, esi the std::string out), the select's cursor fighter as the
+// Customize mode's CharaSelect::Finished handler reads it; paletteRgba: the Customize palette's float[64][4], built at boot.
+CODE(costume, commit, 0xB5AF10, 0xB562F0, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 28 53 56 57 A1")
+CODE(costume, editorFrame, 0xBC71E0, 0xBC25C0, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 68 A1")
+CODE(costume, editorCostume, 0xBC8750, 0xBC3B30, "55 8B EC 83 E4 F8 51 8B 45 0C 53 56 57 8B F1 8B 4D 08 8B 56 18 50 51 8B")
+CODE(costume, selectedCode, 0x9C0E50, 0x9BC590, "8B 48 14 8B 50 1C 8B 40 10 8D 0C 89 8D 04 48 83 F8 63 77 23 85 C0 78 1F")
+DATA(costume, paletteRgba, 0xFC6C20, 0xFC0A20)

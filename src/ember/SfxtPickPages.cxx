@@ -2,6 +2,7 @@
 #include "ember/SfxtPickPages.hxx"
 
 #include "ember/SfxtCatalog.hxx"
+#include "ember/SfxtLook.hxx"
 #include "ember/SfxtRoster.hxx"
 
 #include "common/Localization.hxx"
@@ -25,20 +26,26 @@ int Clamp(int value, int count)
 	return std::clamp(value, 0, std::max(1, count) - 1);
 }
 
-std::vector<std::string> Numbers(int count)
+std::vector<std::string> Names(int count, std::string (*nameOf)(int))
 {
-	std::vector<std::string> numbers;
-	for (int n = 1; n <= count; ++n) numbers.push_back(std::to_string(n));
-	return numbers;
+	std::vector<std::string> names;
+	for (int n = 0; n < count; ++n) names.push_back(nameOf(n));
+	return names;
 }
 
-// A value row Left and Right step, whose Select lists every value; it reads `value + 1` of `count`.
-MenuEntry NumberRow(const char* id, std::string label, int value, int count, const char* group, const Rights& rights)
+std::string Number(int value)
+{
+	return std::to_string(value + 1);
+}
+
+// A value row Left and Right step, whose Select lists every value; it reads `nameOf(value)` of `count`.
+MenuEntry ValueRow(const char* id, std::string label, int value, int count, std::string (*nameOf)(int), const char* group,
+	const Rights& rights)
 {
 	const bool enabled = Changes(id, rights);
-	MenuEntry row = sf4e::ui::Value(id, std::move(label), std::to_string(value + 1),
+	MenuEntry row = sf4e::ui::Value(id, std::move(label), nameOf(value),
 		loc::T(enabled ? "selection.adjust_saves" : "selection.locked_detail"), enabled && count > 1);
-	sf4e::ui::OfferSteps(row, Numbers(count));
+	sf4e::ui::OfferSteps(row, Names(count, nameOf));
 	row.group = group;
 	return row;
 }
@@ -130,8 +137,10 @@ Outcome AnswerBoard(const std::string& id, MenuNavigation& nav, PickerState& sta
 	return AfterSaved(state.marked, WithFighter(pick, state.marked, *fighter, looks), nav, state);
 }
 
-Outcome AnswerTeam(const std::string& id, MenuNavigation& nav, PickerState& state, const PlayerPick& pick)
+Outcome AnswerTeam(const std::string& id, MenuNavigation& nav, PickerState& state, const PlayerPick& pick, const Rights& rights)
 {
+	for (const SlotRows& slot : kSlots)
+		if (id == slot.customize) return rights.editable ? Outcome{std::nullopt, false, slot.slot} : Outcome{};
 	for (const SlotRows& slot : kSlots) {
 		if (id != slot.fighter) continue;
 		nav.Home();
@@ -164,7 +173,7 @@ std::optional<PlayerPick> Stepped(const MenuAction& action, PlayerPick pick)
 	for (const SlotRows& slot : kSlots) {
 		picks::SfxtFighter& member = pick.team.*slot.member;
 		if (action.id == slot.costume) member.costume = Clamp(member.costume + action.delta, roster::FighterAt(member.id)->costumes);
-		else if (action.id == slot.colour) member.colour = Clamp(member.colour + action.delta, roster::kColours);
+		else if (action.id == slot.colour) member.colour = Clamp(member.colour + action.delta, looks::kColourChoices);
 		else continue;
 		return pick;
 	}
@@ -179,6 +188,46 @@ std::optional<PlayerPick> Stepped(const MenuAction& action, PlayerPick pick)
 const SlotRows& RowsOf(Slot slot)
 {
 	return kSlots[slot == Slot::Point ? 0 : 1];
+}
+
+std::optional<Slot> SlotOfRow(std::string_view id)
+{
+	for (const SlotRows& slot : kSlots)
+		if (id == slot.fighter || id == slot.costume || id == slot.colour || id == slot.customize) return slot.slot;
+	return std::nullopt;
+}
+
+std::string CostumeName(int costume)
+{
+	return roster::CostumeName(costume);
+}
+
+std::string ColourName(int colour)
+{
+	return looks::ColourName(colour);
+}
+
+std::string LookName(const picks::SfxtFighter& member)
+{
+	return CostumeName(member.costume) + " · " + ColourName(member.colour);
+}
+
+int EditSlotOf(const picks::SfxtFighter& member)
+{
+	return looks::CustomSlotOf(member.colour).value_or(0);
+}
+
+PlayerPick WithEditedColours(PlayerPick pick, int fighter, int costume, int slot)
+{
+	for (const SlotRows& rows : kSlots) {
+		picks::SfxtFighter& member = pick.team.*rows.member;
+		if (member.id != fighter || costume < 0 || costume >= roster::FighterAt(fighter)->costumes || slot < 0 ||
+			slot >= looks::kCustomSlots)
+			continue;
+		member.costume = costume;
+		member.colour = looks::CustomColour(slot);
+	}
+	return pick;
 }
 
 art::Board WithRandom(art::Board board)
@@ -275,8 +324,12 @@ std::vector<MenuEntry> TeamRows(const PlayerPick& pick, const Rights& rights)
 		const picks::SfxtFighter& member = Member(pick, slot.slot);
 		const roster::Fighter& fighter = *roster::FighterAt(member.id);
 		rows.push_back(OpensRow(slot.fighter, loc::T("selection.fighter"), NameOf(pick, slot.slot), words::kOpensBoard, slot.name));
-		rows.push_back(NumberRow(slot.costume, loc::T("selection.costume"), member.costume, fighter.costumes, slot.name, rights));
-		rows.push_back(NumberRow(slot.colour, loc::T("selection.color_row"), member.colour, roster::kColours, slot.name, rights));
+		rows.push_back(ValueRow(slot.costume, words::kCostume, member.costume, fighter.costumes, &CostumeName, slot.name, rights));
+		rows.push_back(ValueRow(slot.colour, words::kColour, member.colour, looks::kColourChoices, &ColourName, slot.name, rights));
+		MenuEntry customize = sf4e::ui::Row(slot.customize, words::kCustomize,
+			rights.editable ? words::kCustomizeDetail : words::kCustomizeLocked, rights.editable);
+		customize.group = slot.name;
+		rows.push_back(std::move(customize));
 	}
 	// SFxT's gems are not read yet (EMBER_PICKS.md, not verified 2): every team plays without them, and the row says so.
 	MenuEntry gems = sf4e::ui::ReadOnlyValue(kGems, words::kGems, loc::T("common.off"), words::kGemsDetail);
@@ -287,8 +340,8 @@ std::vector<MenuEntry> TeamRows(const PlayerPick& pick, const Rights& rights)
 	rows.push_back(OpensRow(kStage, loc::T("selection.stage"), stageName,
 		rights.stageMine ? words::kOpensStages : loc::T("selection.only_p1_stage"), words::kMatch));
 	if (stage >= 0 && roster::StageAt(stage)->floors > 1) {
-		rows.push_back(NumberRow(kFloor, words::kFloor, roster::VersusStageOf(pick.stage)->floor, roster::StageAt(stage)->floors,
-			words::kMatch, rights));
+		rows.push_back(ValueRow(kFloor, words::kFloor, roster::VersusStageOf(pick.stage)->floor, roster::StageAt(stage)->floors,
+			&Number, words::kMatch, rights));
 	}
 	rows.push_back(sf4e::ui::Row(kDone, loc::T("keyboard.done"), loc::T("selection.status_editable")));
 	return rows;
@@ -353,7 +406,7 @@ Outcome Answer(const MenuAction& action, const std::string& screen, MenuNavigati
 	if (action.kind == MenuAction::Adjust && screen == kTeam && Changes(action.id, rights)) return {Stepped(action, pick), false};
 	if (action.kind != MenuAction::Activate) return {};
 	if (screen == kBoard) return AnswerBoard(action.id, nav, state, pick, rights, looks);
-	if (screen == kTeam) return AnswerTeam(action.id, nav, state, pick);
+	if (screen == kTeam) return AnswerTeam(action.id, nav, state, pick, rights);
 	if (screen == kStagePage) return AnswerStage(action.id, nav, state, pick, rights);
 	return {};
 }

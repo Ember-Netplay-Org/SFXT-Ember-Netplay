@@ -2,6 +2,7 @@
 #include "ember/SfxtPickStore.hxx"
 
 #include "ember/SfxtCatalog.hxx"
+#include "ember/SfxtLook.hxx"
 #include "ember/SfxtRoster.hxx"
 
 #include "netplay/SettingsStore.hxx"
@@ -56,7 +57,7 @@ std::optional<picks::SfxtFighter> FittedLook(const picks::SfxtFighter& look)
 {
 	const roster::Fighter* fighter = roster::FighterAt(look.id);
 	if (!fighter) return std::nullopt;
-	const bool fits = look.costume >= 0 && look.costume < fighter->costumes && look.colour >= 0 && look.colour < roster::kColours;
+	const bool fits = look.costume >= 0 && look.costume < fighter->costumes && look.colour >= 0 && look.colour < looks::kColourChoices;
 	return fits ? look : picks::SfxtFighter{look.id, 0, 0};
 }
 

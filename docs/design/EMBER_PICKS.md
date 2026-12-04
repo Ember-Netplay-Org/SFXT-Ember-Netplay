@@ -50,48 +50,31 @@ or colour the first, a partner equal to the point the next fighter).
 - Gems and voice are filled by the game's own fallback in forced matches
   (`Match.cxx` FillRequest: "no gems, voice 0").
 
-## Colours: what the game draws (verified 2026-12-03, laptop, Rolento costume 3)
+## Colours: the game's own five choices (settled 2026-12-03; docs/design/EMBER_COSTUMES.md section 2)
 
-The request's chara info (0xB0 bytes) has the colour at +8 and, at +0x28, a customisation block of **ten 32-bit
-palette ids (40 bytes), one per cluster of the costume**: `<CODE>_<costume>.color_cluster.lua` lists the clusters
-(Rolento: SKIN1, SKIN2, HAIR, CLOTH1, CLOTH2, PARTS1 to PARTS5); 127 of the 158 costume files list ten, the others 1 to 9, and
-the block is always ten ids (the rest are not read). The loader
-(IDA, exe `sub_8CB200` for a chara info, `sub_B0D440` for the block, `sub_B0C340` for the file) reads `<CODE>/<CODE>_<costume
-2 digits>_<colour 2 digits>.obj.emm`; the data has the colours 1 to 6 for every costume of the 50 regular fighters and the
-guests (checked by `extract_roster.py`).
+The request's chara info (0xB0 bytes) has the colour file at +8 and, at +0x28, a customisation block of **ten 32-bit
+palette ids, one per colour cluster of the costume** (`<CODE>_<costume>.color_cluster.lua`; the block is always ten).
+Per cluster, id 0 draws colour file 1's colour of that cluster, id 1 file 2's, ids 2 to 63 the Customize palette's entry
+id - 2 (the applier loads files 01 and 02 of every costume whatever the request's file). A pick's colour is one of the
+five choices the game's own select offers, sent as that select sends it:
 
-| Request colour | What the game draws (seen) |
-|---|---|
-| 1 | the costume's own colours (orange overalls for Rolento's costume 3) |
-| 2 | the custom colour: the ten block ids paint the clusters; an id of 0 is made 1 (teal), ids 2 to 64 draw as the palette says (2 black, 3 silver, 4 red, 5 blue, 8 red, 10 green, 12 and 36 console colours, 59 to 64 shaded or bright) |
-| 3 to 6 | custom slots: **all white** with an empty block (this was the defect: the old model sent colours 1 to 59 as the colour field, so most picks were files 3 to 6, or a file that does not exist) |
-| 7 and above | no file: the game stops with "Failed to load game" (seen for 7, 12 and 59) |
+| Pick colour | Shown as | Colour file | Block |
+|---|---|---|---|
+| 0 | Own colours | 1 | ten 0 |
+| 1 | Second colours | 2 | ten 0 |
+| 2, 3, 4 | Custom 1, 2, 3 | 1 | the owner's save slot's ten ids, in the seat's payload |
 
-So the DLC colour ids 4 to 59 are palette entries, not whole-fighter colours. A pick's colour index is therefore: 0 =
-colour 1 (own colours), 1 to 58 = colour 2 with the block set to palette id `index + 1` on all ten clusters
-(`roster::ColourFileOf`, `PaintOf`; `LaunchFighter::paint`). Nothing depends on the local save. Real custom colours
-(a different id per cluster) would have to travel with the pick: ten ids of one byte each (10 bytes) per fighter, 20
-for a team.
+Seen on the laptop (EMBER_COSTUMES.md 9, and the integrator's runs, commit 5759422e): file 1 honours the block (file 1
+with ten 4 or ten 5 is the same one-colour look as file 2 with them); file 1 with ten 1 is exactly file 2 with ten 0
+(the costume's second colours: Ryu's navy gi and yellow headband), so file 2 is not needed to draw any look, but the
+game's select sends it for its colour 2 and Ember sends the same. What the earlier model got wrong: it read file 2's
+look under an empty block as "an id of 0 made 1 (teal)" and took the 58 palette entries for whole-fighter colours to
+paint through file 2; colours 3 to 6 drew white because they are not colour choices at all (the game's select never
+sends them). The custom slot's ten ids (20 bytes for a team) ride in the seat's payload (`SfxtPick` `SeatTeam`,
+`ToPayload`, `ValidSeat`).
 
-### Seen 2026-12-03 evening: file 1 honours the block too (single-copy developer launches)
-
-Community v1.2 under Proton, `SFXT_FORCE_PICKS` with the fourth number written on all ten clusters of every fighter
-(`game/VersusLaunch` writes the block whatever the file), Urban War Zone, a grab 25 s into the round. Shots:
-`notes\sfxt
-etplay-shots\colour-test\`.
-
-| Request | What the game draws (Ryu, Guile, Chun-Li points) |
-|---|---|
-| file 1, block all 5 (`col-file1-pal5`) | every cluster blue: **file 1 paints from the block as well** |
-| file 2, block all 5 (`col-file2-pal5`) | every cluster blue, the same look as file 1 with the block |
-| file 1, block all 1 (`col-file1-pal1`) | a second built-in look, not the own colours: Ryu in a dark navy gi with red gloves, Guile in white and sand |
-| costume 2, file 1, empty block (`cos-2`) | the Swap costumes: Ryu in a green and red armour, Chun-Li as the panda |
-| costume 3, file 1, empty block (`cos-3`) | a third look: Ryu sleeveless in brown with red gloves and wraps, Chun-Li in a white qipao |
-
-So the game's own model (file 1 + the block, id 0 = the costume's own colours, id 1 = "Normal 2") matches what is seen;
-the table above this section (file 1 = own colours) held only because the block was empty. Costume 1 is the default,
-2 the Swap costume, 3 a third costume (the alternate pack) for Ryu and Chun-Li; the editor offering only "Original" and
-"Swap" was not looked into. Only recorded here: the costume engineer (`ember/costume-previews`) settles the model.
+Costumes 1 to 3 are Original, Swap and Alternate (the exe's names); the menus offer Swap and Alternate only under a
+DLC licence (Swap is granted by the community pack's licences, Alternate is not), the battle loads all three.
 
 ## Rule: no fighter twice on one team
 
@@ -103,11 +86,8 @@ mirror each other (not restricted here).
 
 ## Not verified
 
-1. **Colours of the other costumes' presets.** The game's colour files 3 to 6 (`<CODE>_<costume>_03..06.obj.emm`)
-   are not offered: a request that names one without a customisation block is drawn all white, and where their block
-   comes from (the player's save, most likely) is not read. Palette ids 60 to 65 draw (id 60 and 64 seen) but are in
-   no colour table, so they are not offered. What `ConsoleColours.cxx` fills is Community-build only; Ember has no
-   other build.
+1. **Colour files 3 to 6** (`<CODE>_<costume>_03..06.obj.emm`) are in the data but no menu sends them; Ember does not
+   either. Palette ids above 63 are refused (the save's own bound).
 2. **Gems.** The game's gem model (`GemControlComponent`, the Request's gem
    fields) is not mapped; the codec accepts only 0. Raising it means defining the
    gem set's size and a codec rule, then `ValidTeam`.

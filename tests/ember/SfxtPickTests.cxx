@@ -5,6 +5,7 @@
 #include <doctest/doctest.h>
 
 #include "ember/SfxtPick.hxx"
+#include "ember/SfxtLook.hxx"
 #include "ember/SfxtRoster.hxx"
 
 #include <array>
@@ -154,8 +155,8 @@ TEST_CASE("every valid team of the roster round-trips through the pick")
 			SfxtTeam team = Team(point, partner);
 			team.point.costume = roster::FighterAt(point)->costumes - 1;
 			team.partner.costume = roster::FighterAt(partner)->costumes - 1;
-			team.point.colour = (point * 7) % roster::kColours;
-			team.partner.colour = roster::kColours - 1 - (partner * 5) % roster::kColours;
+			team.point.colour = (point * 7) % looks::kColourChoices;
+			team.partner.colour = looks::kColourChoices - 1 - (partner * 5) % looks::kColourChoices;
 			REQUIRE(ValidTeam(team));
 			const Pick pick = ToPick(team);
 			REQUIRE(ValidPick(pick));
@@ -171,9 +172,9 @@ TEST_CASE("every costume and colour of every fighter is valid, and the next one 
 {
 	for (int id = 0; id < roster::FighterCount(); ++id) {
 		const int costumes = roster::FighterAt(id)->costumes;
-		CHECK(ValidFighter({id, costumes - 1, roster::kColours - 1}));
+		CHECK(ValidFighter({id, costumes - 1, looks::kColourChoices - 1}));
 		CHECK_FALSE(ValidFighter({id, costumes, 0}));
-		CHECK_FALSE(ValidFighter({id, 0, roster::kColours}));
+		CHECK_FALSE(ValidFighter({id, 0, looks::kColourChoices}));
 		CHECK_FALSE(ValidFighter({id, -1, 0}));
 		CHECK_FALSE(ValidFighter({id, 0, -1}));
 	}
@@ -229,7 +230,7 @@ TEST_CASE("fitting a team repairs each part and leaves a valid team alone")
 
 	SfxtTeam looks = Team(3, 8);
 	looks.point.costume = roster::FighterAt(3)->costumes;
-	looks.point.colour = roster::kColours;
+	looks.point.colour = looks::kColourChoices;
 	looks.partner.costume = -1;
 	looks.partner.colour = -1;
 	CHECK(Fitted(looks) == Team(3, 8)); // costume and colour go back to the first
@@ -300,8 +301,8 @@ TEST_CASE("a random team asks the source in a fixed order and is always valid")
 	CHECK(team.point == SfxtFighter{4, 2, 3});
 	CHECK(team.partner == SfxtFighter{3, 1, 4});
 	CHECK(team.gems == kGemsOff);
-	CHECK(script.bounds == std::vector<unsigned>{55, unsigned(roster::FighterAt(4)->costumes), unsigned(roster::kColours), 54,
-		unsigned(roster::FighterAt(3)->costumes), unsigned(roster::kColours)});
+	CHECK(script.bounds == std::vector<unsigned>{55, unsigned(roster::FighterAt(4)->costumes), unsigned(looks::kColourChoices), 54,
+		unsigned(roster::FighterAt(3)->costumes), unsigned(looks::kColourChoices)});
 
 	Script skip;
 	skip.answers = {4, 0, 0, 4, 0, 0}; // the fifth of the others is fighter 5, past the point
@@ -321,4 +322,75 @@ TEST_CASE("every answer of the source gives a valid team, and a wild answer is r
 	Script wild;
 	wild.answers = {4000000000u, 4000000001u, 4000000002u, 4000000003u, 4000000004u, 4000000005u};
 	CHECK(ValidTeam(RandomTeam(wild.Source())));
+}
+
+TEST_CASE("a colour choice is the game's: own, second, three custom slots")
+{
+	using looks::Colour;
+	CHECK(looks::kColourChoices == 5);
+	CHECK(looks::ColourFileOf(static_cast<int>(Colour::Own)) == 0);
+	CHECK(looks::ColourFileOf(static_cast<int>(Colour::Second)) == 1);
+	for (int slot = 0; slot < looks::kCustomSlots; ++slot) {
+		CHECK(looks::CustomSlotOf(looks::CustomColour(slot)) == slot);
+		CHECK(looks::ColourFileOf(looks::CustomColour(slot)) == 0);
+	}
+	CHECK_FALSE(looks::CustomSlotOf(0));
+	CHECK_FALSE(looks::CustomSlotOf(1));
+	CHECK_FALSE(looks::CustomSlotOf(5));
+	CHECK(std::string(roster::CostumeName(0)) == "Original");
+	CHECK(std::string(roster::CostumeName(1)) == "Swap");
+	CHECK(std::string(roster::CostumeName(2)) == "Alternate");
+	CHECK(std::string(roster::CostumeName(3)) == "?");
+	CHECK(looks::ColourName(0) == "Own colours");
+	CHECK(looks::ColourName(1) == "Second colours");
+	CHECK(looks::ColourName(4) == "Custom 3");
+}
+
+TEST_CASE("a team's palettes travel as twenty payload bytes beside the pick, point first")
+{
+	SeatTeam seat{Team(4, 9), {}};
+	seat.team.point.colour = looks::CustomColour(0);
+	seat.team.partner.colour = looks::CustomColour(2);
+	seat.palettes[0] = {0, 1, 2, 3, 4, 5, 6, 7, 62, 63};
+	seat.palettes[1] = {9, 9, 9, 9, 9, 9, 9, 9, 9, 9};
+	const sf4e::selection::SeatPayload payload = ToPayload(seat);
+	REQUIRE(payload.size() == kPayloadBytes);
+	CHECK(payload[0] == 0);
+	CHECK(payload[9] == 63);
+	CHECK(payload[10] == 9);
+	const Pick pick = ToPick(seat.team);
+	CHECK(ValidSeat(pick, payload));
+	CHECK(FromSeat(pick, payload) == seat);
+}
+
+TEST_CASE("a seat is refused when its payload is not the team's palettes")
+{
+	SeatTeam seat{Team(4, 9), {}};
+	seat.team.point.colour = looks::CustomColour(1);
+	seat.palettes[0] = {4, 4, 4, 4, 4, 4, 4, 4, 4, 4};
+	const Pick pick = ToPick(seat.team);
+	CHECK(ValidSeat(pick, ToPayload(seat)));
+	CHECK_FALSE(ValidSeat(pick, sf4e::selection::SeatPayload{}));
+	std::array<std::uint8_t, kPayloadBytes> bytes{};
+	sf4e::selection::SeatPayload short19;
+	short19.Assign(bytes.data(), kPayloadBytes - 1);
+	CHECK_FALSE(ValidSeat(pick, short19));
+	bytes[3] = 64; // beyond the save's bound
+	sf4e::selection::SeatPayload high;
+	high.Assign(bytes.data(), bytes.size());
+	CHECK_FALSE(ValidSeat(pick, high));
+	bytes.fill(0);
+	bytes[12] = 5; // the partner wears its own colours: it carries no ids
+	sf4e::selection::SeatPayload stray;
+	stray.Assign(bytes.data(), bytes.size());
+	CHECK_FALSE(ValidSeat(pick, stray));
+	// All zero is a valid custom colour too: a slot never edited is the costume's own colours.
+	bytes.fill(0);
+	sf4e::selection::SeatPayload zero;
+	zero.Assign(bytes.data(), bytes.size());
+	CHECK(ValidSeat(pick, zero));
+	// A pick the codec refuses is refused with any payload.
+	Pick twin = pick;
+	twin.ultra = twin.fighter;
+	CHECK_FALSE(ValidSeat(twin, zero));
 }

@@ -1,8 +1,8 @@
 // SFxT's pick labels (the library's ui/SelectionLabels.hxx) and pictures (ui/SelectionArt.hxx), defined once for the
 // runtime, as each game defines them. The pick is a team (SfxtPick.hxx): the shared fields name the point fighter, and
 // the Ultra number is the partner, so every "Ultra" a shared screen shows is the partner by name (the English catalog
-// overlay calls the row Partner, SfxtLocale.inc). Costumes and colours are numbered as the game's select screen numbers
-// them, from 1.
+// overlay calls the row Partner, SfxtLocale.inc). Costumes are named as the game names them; a look's label names the
+// costume alone (EMBER_COSTUMES.md: the opponent sees the costume, never the colours, outside the battle).
 //
 // The game's pictures are the picker's (SfxtPictures): a fighter is their face from the game's select screen, for the
 // portrait and the figure alike (the game has no picture of a whole fighter, nor of a costume or a colour), the partner
@@ -28,9 +28,11 @@ std::string StageLabel(int stageId, const selection::InstalledContent*)
 	return name.empty() ? std::to_string(stageId) : name;
 }
 
+// The costume by the game's name (Original, Swap, Alternate): what a seat's caption shows to everyone. Colours are never
+// named to others (a custom colour is its owner's until the battle draws it).
 std::string CostumeLabel(const selection::Pick& pick, const selection::InstalledContent*)
 {
-	return std::string(loc::T("selection.costume")) + " " + std::to_string(pick.costume + 1);
+	return sfxte::roster::CostumeName(pick.costume);
 }
 
 std::string ShortCostumeLabel(const selection::Pick& pick, const selection::InstalledContent* installed)
@@ -40,7 +42,7 @@ std::string ShortCostumeLabel(const selection::Pick& pick, const selection::Inst
 
 std::string ShortAppearanceLabel(const selection::Pick& pick, const selection::InstalledContent* installed)
 {
-	return loc::Tf("home.selection_appearance", CostumeLabel(pick, installed), std::to_string(pick.color + 1));
+	return CostumeLabel(pick, installed);
 }
 
 // The partner, by name.

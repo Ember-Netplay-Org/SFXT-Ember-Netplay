@@ -10,8 +10,10 @@
 //                   fills the marked slot. Saving the point marks the partner; saving the partner opens the team page
 //                   (or closes the picker, opened for the room's Fighter). The fighter the other slot holds is a taken
 //                   tile: Select swaps the two, each in their own look. Random fills the point only.
-//   team            value rows: each fighter (Select: the board, that slot marked), their costume and colour (Left and
-//                   Right), Gems (Off), the stage (Select: the stage page), its floor where it has more than one, Done.
+//   team            value rows: each fighter (Select: the board, that slot marked), their costume (Original, Swap,
+//                   Alternate) and colour (Own, Second, Custom 1-3) (Left and Right), and "Customize colours" (Select:
+//                   the game's own colour editor for that fighter, docs/design/EMBER_COSTUMES.md); Gems (Off), the stage
+//                   (Select: the stage page), its floor where it has more than one, Done.
 //   stage           Random first, then the game's stages in its own stage-select order; Select stores one and goes
 //                   back. Only the seat that owns the stage chooses (out of a room, or P1 in one); the other sees why.
 //
@@ -75,6 +77,11 @@ constexpr const char* kFloors = "floors";
 constexpr const char* kRandomStage = "A stage and floor drawn for each game.";
 constexpr const char* kOpensBoard = "Select chooses another fighter on the board.";
 constexpr const char* kOpensStages = "Select shows every stage.";
+constexpr const char* kCustomize = "Customize colours";
+constexpr const char* kCustomizeDetail = "Edit this costume's custom colours in the game's own editor. Leave it to come back.";
+constexpr const char* kCustomizeLocked = "Take back your Ready to change your colours.";
+constexpr const char* kCostume = "Costume";
+constexpr const char* kColour = "Colours";
 } // namespace words
 
 enum class Slot { Point, Partner };
@@ -85,15 +92,24 @@ struct SlotRows {
 	const char* fighter;
 	const char* costume;
 	const char* colour;
+	const char* customize;
 	picks::SfxtFighter picks::SfxtTeam::*member;
 	const char* name;
 	const char* badge;
 };
 inline constexpr SlotRows kSlots[] = {
-	{Slot::Point, "slot-point", "point", "point-costume", "point-colour", &picks::SfxtTeam::point, "Point", "POINT"},
-	{Slot::Partner, "slot-partner", "partner", "partner-costume", "partner-colour", &picks::SfxtTeam::partner, "Partner", "PARTNER"},
+	{Slot::Point, "slot-point", "point", "point-costume", "point-colour", "point-customize", &picks::SfxtTeam::point, "Point", "POINT"},
+	{Slot::Partner, "slot-partner", "partner", "partner-costume", "partner-colour", "partner-customize", &picks::SfxtTeam::partner,
+		"Partner", "PARTNER"},
 };
 const SlotRows& RowsOf(Slot slot);
+// The slot whose rows (fighter, costume, colour, customize) the team page's entry `id` is, if any.
+std::optional<Slot> SlotOfRow(std::string_view id);
+// A costume's name and a colour choice's (roster::CostumeName, looks::ColourName), as the rows step them.
+std::string CostumeName(int costume);
+std::string ColourName(int colour);
+// A member's look in words: "Swap · Custom 2".
+std::string LookName(const picks::SfxtFighter& member);
 
 // What may change this frame: the pick (the runtime's canEditSelection) and the stage (out of a room, or as P1 in one).
 struct Rights {
@@ -159,11 +175,18 @@ int StageOf(std::int64_t choice);
 // places, each keeping their own look. The point chosen by hand is no longer Random.
 PlayerPick WithFighter(PlayerPick pick, Slot slot, int fighter, const Looks& looks);
 
-// What a frame's action did: the pick to store, and whether the picker closes.
+// What a frame's action did: the pick to store, whether the picker closes, and the slot whose fighter's colours the
+// player wants to edit in the game's editor.
 struct Outcome {
 	std::optional<PlayerPick> store;
 	bool close = false;
+	std::optional<Slot> customize;
 };
+// The edit slot (0..2) a visit to the editor opens for a member: their custom colour's, else Custom 1.
+int EditSlotOf(const picks::SfxtFighter& member);
+// The pick once the editor saved `fighter`'s colours, the editor showing `costume` and edit slot `slot` last: that fighter
+// wears that costume in that custom colour. Unchanged when the fighter left the team meanwhile.
+PlayerPick WithEditedColours(PlayerPick pick, int fighter, int costume, int slot);
 // The action the menu returned on page `screen` (the page drawn), with the pages of `nav` and `state` moved on.
 Outcome Answer(const MenuAction& action, const std::string& screen, MenuNavigation& nav, PickerState& state,
 	const PlayerPick& pick, const Rights& rights, const Looks& looks);
