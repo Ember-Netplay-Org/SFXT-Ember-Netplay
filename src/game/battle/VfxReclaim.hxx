@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "EffectBuild.hxx"
+#include "VfxContainer.hxx"
 
 // Dead Vfx objects stay in their container until no restore can reach their death (design 4.3 and 8.d).
 //
@@ -60,11 +61,12 @@ struct VfxIncarnation {
 enum class OwedKill : std::uint8_t {
 	Killed,         // killed and its slot given back, as the first play's reclaim did
 	KilledSlotFree, // killed; its slot was already free (a bookkeeping restore left the stack as it was)
+	KilledNotGiven, // killed; its slot could not be given back (the stack not the container's, or not its object)
 	Relisted,       // the object is on a live list again: the replay's own reclaim handles it
 	Replaced,       // the slot holds another incarnation, or the object is alive: nothing done
 };
 struct OwedKillCounts {
-	std::uint32_t killed = 0, killedSlotFree = 0, relisted = 0, replaced = 0;
+	std::uint32_t killed = 0, killedSlotFree = 0, killedNotGiven = 0, relisted = 0, replaced = 0;
 };
 
 // One container's reclaim in progress: its candidates, the objects on the container's live lists when it started (the
@@ -75,10 +77,13 @@ public:
 	void Begin(VfxContainer container) {
 		container_ = container;
 		count_ = 0;
+		overflowed_ = false;
 	}
 	void Add(VfxObject object) {
 		if (count_ < candidates_.size()) candidates_[count_++] = object;
+		else overflowed_ = true;
 	}
+	bool Overflowed() const { return overflowed_; } // more listed objects than a container holds: the lists are not sound
 	void End() { container_ = 0; }
 	VfxContainer Container() const { return container_; } // 0: no reclaim in progress
 	bool Has(VfxObject object) const { return Find(object) != count_; }
@@ -95,8 +100,9 @@ private:
 		return i;
 	}
 	VfxContainer container_ = 0;
-	std::array<VfxObject, 128> candidates_{}; // a container holds 128 objects at most
+	std::array<VfxObject, vfx_container::kMaxCapacity> candidates_{}; // a container holds no more objects
 	std::size_t count_ = 0;
+	bool overflowed_ = false;
 };
 
 class VfxReclaim {

@@ -54,6 +54,7 @@ void VfxReclaim::CountOwedKill(OwedKill outcome) {
 	switch (outcome) {
 	case OwedKill::Killed: ++owedKills_.killed; return;
 	case OwedKill::KilledSlotFree: ++owedKills_.killedSlotFree; return;
+	case OwedKill::KilledNotGiven: ++owedKills_.killedNotGiven; return;
 	case OwedKill::Relisted: ++owedKills_.relisted; return;
 	case OwedKill::Replaced: ++owedKills_.replaced; return;
 	}

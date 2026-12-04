@@ -159,6 +159,8 @@ public:
 		static constexpr std::size_t BytesOf(std::size_t pool) { return 2 * pool + 1; }
 		std::uint64_t value = 0;
 		std::array<std::uint64_t, kParts> parts{};
+		// Each Ecb word, folded over the Vfx effects (each by its slot): which words differ when "effect bytes" do.
+		std::array<std::uint32_t, eva::kPoolSpecs[0].entrySize / 4> ecbWords{};
 		std::array<std::uint32_t, eva::kPoolCount> used{};    // live entries per pool, the stage's included
 		std::array<std::uint32_t, eva::kPoolCount> vfxUsed{}; // live entries per pool that are not the stage's
 		std::uint32_t vfxLive = 0;                            // Vfx effects on the live list

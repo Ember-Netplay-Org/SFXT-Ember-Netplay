@@ -5,6 +5,7 @@
 #include <intrin.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <cassert>
 #include <cstring>
 #include <utility>
@@ -130,7 +131,7 @@ std::optional<EffectsOff> BattleEffects::BeginBattle(std::uint32_t seed, GameMem
 	{
 		const std::lock_guard<std::mutex> held(lock_);
 		reclaim_.Clear();
-		stageEffectCount_ = stageEffectsTaken_ = 0;
+		stageEffectCount_ = stageEffectsTaken_ = passesUnheld_ = 0;
 	}
 	books_.Clear();
 	booksTotal_ = {};
@@ -151,12 +152,27 @@ std::optional<EffectsOff> BattleEffects::BeginBattle(std::uint32_t seed, GameMem
 	return std::nullopt;
 }
 
+std::string EffectsReport::Line() const {
+	char line[900];
+	std::snprintf(line, sizeof line,
+	              "effects: saves %u restores %u (keeping the stage's %u, the stage in the way %u) over-budget %u corrupt %u peak %zu KiB "
+	              "held %zu reclaim-overflow %u reclaims unheld %u owed kills %u (slot free %u, not given back %u, relisted %u, replaced %u) stage effects %u "
+	              "bookkeeping put back %d, late stamps kept %d, left (laid out %d, free object missing %d, groups: too many %d, no room %d, "
+	              "a stranger %d, late lost %d); effect links put back %d (control blocks released %d, components gone %d)",
+	              pools.saves, pools.restores, pools.stageRestores, pools.stageConflicts, pools.overBudget, pools.corrupt,
+	              pools.peakPayload / 1024, held, reclaimOverflows, passesUnheld, owedKills.killed, owedKills.killedSlotFree, owedKills.killedNotGiven,
+	              owedKills.relisted, owedKills.replaced, stageEffects, books.containers, books.lateKept, books.laidOut, books.freeMissing,
+	              books.groupsMany, books.groupsRoom, books.groupsStranger, books.lateLost, links.written, links.released, links.gone);
+	return line;
+}
+
 EffectsReport BattleEffects::EndBattle() {
 	const std::lock_guard<std::mutex> held(lock_);
 	EffectsReport report;
 	if (pools_) report.pools = pools_->Stats();
 	report.held = reclaim_.Held();
 	report.reclaimOverflows = reclaim_.Overflows();
+	report.passesUnheld = passesUnheld_;
 	report.owedKills = reclaim_.OwedKills();
 	report.stageEffects = stageEffectCount_;
 	report.books = booksTotal_;
@@ -186,8 +202,7 @@ SaveResult BattleEffects::Save(FrameKey key, const BattleSystem& s) {
 
 int BattleEffects::BeforeRestore(std::uint32_t frame) {
 	const VfxBookkeepingRestore late = books_.KeepLateStamped(frame);
-	booksTotal_.lateKept += late.lateKept;
-	booksTotal_.lateLost += late.lateLost;
+	booksTotal_ += late;
 	return lateKept_ = late.lateKept;
 }
 
@@ -197,12 +212,7 @@ RestoreResult BattleEffects::Restore(std::uint32_t frame) {
 		reclaim_.Restored(frame);
 	}
 	const VfxBookkeepingRestore books = books_.Restore(frame);
-	booksTotal_.containers += books.containers;
-	booksTotal_.laidOut += books.laidOut;
-	booksTotal_.freeMissing += books.freeMissing;
-	booksTotal_.groupsMany += books.groupsMany;
-	booksTotal_.groupsRoom += books.groupsRoom;
-	booksTotal_.groupsStranger += books.groupsStranger;
+	booksTotal_ += books;
 	if (!pools_) return RestoreResult::Disabled;
 	const EvaLockGuard lock(memory_, build_->evaManager);
 	const RestoreResult pools = pools_->Restore(frame);
@@ -269,7 +279,18 @@ int __fastcall BattleEffects::ReclaimShim(void* container, void*) {
 	if (!update) return reinterpret_cast<ReclaimFn>(self.reclaim_original_)(container);
 	const VfxContainer at = reinterpret_cast<VfxContainer>(container);
 	t_reclaim.Begin(at);
-	VfxContainerView(container).ForEachListed([](void* object) { t_reclaim.Add(reinterpret_cast<VfxObject>(object)); });
+	const bool listed =
+		VfxContainerView(container).ForEachListed([](void* object) { t_reclaim.Add(reinterpret_cast<VfxObject>(object)); });
+	if (!listed || t_reclaim.Overflowed()) {
+		// Lists that do not walk as the container's: no candidate is held and no owed kill is made for this pass (the
+		// getter answers the truth), and the pass is counted.
+		t_reclaim.End();
+		{
+			const std::lock_guard<std::mutex> held(self.lock_);
+			++self.passesUnheld_;
+		}
+		return reinterpret_cast<ReclaimFn>(self.reclaim_original_)(container);
+	}
 	std::array<VfxIncarnation, kOwedKillsAtMost> owed;
 	std::size_t owedCount = 0;
 	{
@@ -297,7 +318,11 @@ OwedKill BattleEffects::RepeatKill(VfxContainer container, VfxIncarnation owed) 
 	if (vfx_actor::SpawnId(object) != owed.spawnId || reinterpret_cast<AliveFn>(alive_original_)(object)) return OwedKill::Replaced;
 	vfx_actor::Kill(object);
 	const std::lock_guard<std::mutex> held(lock_);
-	return books_.GiveBack(container, owed.object) ? OwedKill::Killed : OwedKill::KilledSlotFree;
+	switch (books_.GiveBack(container, owed.object)) {
+	case VfxBookkeeping::GiveBackResult::Given: return OwedKill::Killed;
+	case VfxBookkeeping::GiveBackResult::AlreadyFree: return OwedKill::KilledSlotFree;
+	default: return OwedKill::KilledNotGiven;
+	}
 }
 
 int __fastcall BattleEffects::AliveShim(void* actor, void*) {

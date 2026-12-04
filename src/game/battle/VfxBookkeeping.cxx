@@ -178,19 +178,20 @@ VfxBookkeeping::GroupsRestore VfxBookkeeping::RestoreGroups(VfxContainerView& vi
 
 // As the game's reclaim gives a slot back: entry[--next free] = the object. An object already in the free region is
 // not given back again (the entries below next free are history and say nothing about which slots are taken).
-bool VfxBookkeeping::GiveBack(std::uintptr_t container, std::uintptr_t object) {
+VfxBookkeeping::GiveBackResult VfxBookkeeping::GiveBack(std::uintptr_t container, std::uintptr_t object) {
 	VfxContainerView view(reinterpret_cast<void*>(container));
 	const std::uint16_t nextFree = view.NextFree();
-	if (!view.StackPlausible() || nextFree == 0) return false;
+	if (!view.StackPlausible()) return GiveBackResult::NotPlausible;
 	for (std::size_t j = nextFree; j < view.Capacity(); ++j) {
-		if (view.FreeEntry(j).object == object) return false;
+		if (view.FreeEntry(j).object == object) return GiveBackResult::AlreadyFree;
 	}
+	if (nextFree == 0) return GiveBackResult::NotPlausible; // every slot free, and not this object's
 	const VfxShared owned = OwnedShared(view, static_cast<std::uint32_t>(object));
-	if (!owned.object) return false;
+	if (!owned.object) return GiveBackResult::NotOwned;
 	const std::uint16_t top = static_cast<std::uint16_t>(nextFree - 1);
 	SetStackEntry(view, top, owned);
 	view.SetNextFree(top);
-	return true;
+	return GiveBackResult::Given;
 }
 
 } // namespace sfxt::game

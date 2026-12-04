@@ -12,7 +12,7 @@
 //     director's handler S 0x81A930 reads the same kind of event by name: Reversal, ThrowThru, QuickStanding,
 //     CancelChange, FrontRise, Counter, AssaultStart, PandoraStart, CommandGemStart, Gem, Attack, Change, ...): counted by
 //     name where the posted object carries one (a std::string at one of a few offsets, checked printable), else by its
-//     class (vftable);
+//     first bytes;
 //   - the Match director's own per-fighter tallies at the battle's end (S 0x81A930 counts into +0xD8 + 0x38 * fighter,
 //     14 words each, and a bitset at +0xD4): logged raw beside the counts until each word is named by a targeted run.
 // A battle's line and the run's running totals are logged at the battle's end. Game thread only.

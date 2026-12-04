@@ -154,17 +154,7 @@ void GameBattle::Unbind() {
 	              counts_.saves, counts_.loads, counts_.frames, counts_.ownersGone, counts_.liveWordsKept, counts_.seedsMoved,
 	              patches.cameraPatched ? "on" : "off", patches.itemsZeroed, patches.saveHeld ? "held" : "not held",
 	              patches.seedWritten ? "written" : "not written");
-	netplay::Logf(log_,
-	              "effects: saves %u restores %u (keeping the stage's %u, the stage in the way %u) over-budget %u corrupt %u peak %zu KiB held %zu reclaim-overflow %u "
-	              "owed kills %u (slot free %u, relisted %u, replaced %u) "
-	              "stage effects %u bookkeeping put back %d, late stamps kept %d, left (laid out %d, free object missing %d, groups: too many %d, no room %d, a stranger %d, late lost %d); "
-	              "effect links put back %d (control blocks released %d, components gone %d)",
-	              effects.pools.saves, effects.pools.restores, effects.pools.stageRestores, effects.pools.stageConflicts, effects.pools.overBudget, effects.pools.corrupt,
-	              effects.pools.peakPayload / 1024, effects.held, effects.reclaimOverflows, effects.owedKills.killed,
-	              effects.owedKills.killedSlotFree, effects.owedKills.relisted, effects.owedKills.replaced,
-	              effects.stageEffects, effects.books.containers, effects.books.lateKept, effects.books.laidOut,
-	              effects.books.freeMissing, effects.books.groupsMany, effects.books.groupsRoom, effects.books.groupsStranger, effects.books.lateLost, effects.links.written,
-	              effects.links.released, effects.links.gone);
+	netplay::Logf(log_, "%s", effects.Line().c_str());
 	extras_.Unbind();
 	flow_.Unbind();
 	system_ = nullptr;
