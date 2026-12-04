@@ -121,8 +121,8 @@ void SfxtPicker::FollowRandom(const Snapshot& snapshot)
 	NoteRandom(CurrentPick(), RememberedLooks());
 }
 
-// The shell fills its view each frame it is shown: the picker warms its pictures a few a frame then, so it opens with
-// every one of them decoded.
+// The shell fills its view each frame it is shown: the picker warms its pictures then (decoded off the frame, made
+// textures a few milliseconds a frame), so it opens with every one of them ready.
 void SfxtPicker::FillView(const Snapshot&, sf4e::ui::ShellView& view)
 {
 	overlay::Pictures().Prefetch();

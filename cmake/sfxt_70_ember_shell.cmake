@@ -19,6 +19,7 @@ sf4e_embed_brand_mark(sfxt_ember_product "${SFXT_ROOT}/assets/brand/sfxt-ember-m
 
 add_library(sfxt_ember STATIC
     "${SFXT_EMBER_DIR}/EmberHost.cxx"
+    "${SFXT_EMBER_DIR}/JobThread.cxx"
     "${SFXT_EMBER_DIR}/PlayerName.cxx"
     "${SFXT_EMBER_DIR}/SfxtFightChat.cxx"
     "${SFXT_EMBER_DIR}/SfxtGame.cxx"

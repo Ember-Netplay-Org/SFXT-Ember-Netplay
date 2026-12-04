@@ -8,20 +8,24 @@
 // shows (a stage is 312x176 of its 1024x1024 picture), and the library's TextureUploader (SelectionArtD3D9:
 // D3DPOOL_MANAGED, one level, so a Reset keeps it) makes the texture. It does not go through the library's SelectionArt:
 // the library this build uses opens no plain #EMB (the face archive is one; request L2, since landed on the library's
-// branch), and SelectionArt would decode each 1 MB stage picture whole through WIC to keep a quarter of it. No worker
-// decodes pictures, and no frame decodes many: while the shell is shown the store warms every picture the picker shows
-// (Prefetch, a few a frame), so the board and the stage page open with nothing left to decode; a picture asked for
-// before then is decoded within a frame's budget, and shows as loading until it is. Only the one-time reading of where
-// everything is (the face archive's names, the stage folder, the two select boards) runs on a thread of its own,
-// started with the store.
+// branch), and SelectionArt would decode each 1 MB stage picture whole through WIC to keep a quarter of it.
+//
+// No frame reads or decodes a picture: the store's decoder (a JobThread) reads and decodes each picture asked for, in the
+// order asked, and the game thread only makes the textures of the decoded ones, within kUploadBudget of each frame (at
+// least one, so it always moves on). A busy PC once spent 160-305 ms of a frame decoding eight pictures when the frame
+// did that work itself. While the shell is shown the store warms every picture the picker shows (Prefetch), so the board
+// and the stage page open with nothing left to decode; a picture asked for before it is ready shows as loading. The
+// one-time reading of where everything is (the face archive's names, the stage folder, the two select boards) runs on a
+// thread of its own too, started with the store.
 //
 // Memory is bounded by the roster, not by a budget: at most 55 faces of 128x128 (64 KB each), the 10 Versus stages' cards
 // of 312x176 (215 KB each) and the random stage's 128x128 mark, about 5.9 MB of texture in all; and by a count for the
 // costumes' pictures (kLooksKept of 256x320, 3.9 MB), which are Ember's own files (the costume pass), not the game's.
 //
-// Game thread, inside the overlay's frame (the textures belong to the frame's device). The overlay keeps the one store
-// (overlay::Pictures).
+// Game thread, inside the overlay's frame (the textures belong to the frame's device), except the decoder's jobs. The
+// overlay keeps the one store (overlay::Pictures).
 
+#include "ember/JobThread.hxx"
 #include "ember/SfxtPortraits.hxx"
 #include "ember/SfxtSelectLayout.hxx"
 
@@ -29,12 +33,14 @@
 
 #include <chrono>
 #include <cstdint>
+#include <deque>
 #include <filesystem>
 #include <functional>
 #include <future>
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -62,34 +68,35 @@ public:
 	PictureStore& operator=(const PictureStore&) = delete;
 
 	// Before the frame's first picture: the frame's number, and the device's generation (DeviceGeneration). A new
-	// generation lets every texture of the old device go and takes `make`'s uploader for the new one.
+	// generation lets every texture of the old device go and takes `make`'s uploader for the new one. A new frame makes
+	// the textures of the pictures decoded since, within kUploadBudget.
 	void BeginFrame(int frame, unsigned generation, const MakeUploader& make);
 	// The game's art, or null while it is still being read.
 	const GameArt* Art();
 
-	// Each picture: its texture once decoded, `missing` when the game has none (or its file cannot be used), and neither
-	// while it waits for a frame's budget.
+	// Each picture: its texture once decoded, `missing` when the game has none (at once) or its file cannot be used, and
+	// neither while the decoder has it (asked for at the first call).
 	sf4e::ui::SelectionImage Face(int fighter);
 	sf4e::ui::SelectionImage Stage(int stage);
 	sf4e::ui::SelectionImage RandomStage();
 	// A costume's full-body picture, from the file the costume pass wrote (SfxtCostumes::PictureFile; none: not taken
-	// yet, which shows as loading, never as missing). Decoded on the frame it is first asked for, within the frame's
-	// budget; at most kLooksKept stay decoded (the team page shows two fighters' costumes), the least recently drawn go.
-	// `revision`: the pictures' (SfxtLookCache PicturesRevision); a decoded one of another revision is decoded again.
+	// yet, which shows as loading, never as missing). Asked of the decoder the first time it is drawn; at most kLooksKept
+	// stay as textures (the team page shows two fighters' costumes), the least recently drawn go. `revision`: the
+	// pictures' (SfxtLookCache PicturesRevision); a picture of another revision is decoded again.
 	sf4e::ui::SelectionImage Look(int fighter, int costume, const std::optional<std::filesystem::path>& file, std::uint32_t revision);
-	// Decodes, within kPrefetchBudget, the next pictures the picker shows that are not decoded yet: every face, then
-	// every Versus stage and Random's. Once all are, the archive kept for them goes, and the time they took is logged.
+	// Asks the decoder for every picture the picker shows that is not ready: every face, then every Versus stage and
+	// Random's. Once all are, the archive the decoder kept for them goes, and the time they took is logged.
 	void Prefetch();
 
-	// A frame decodes at most this many units (a face is one, a stage four) and at least one picture; warming, fewer.
-	static constexpr int kFrameBudget = 8;
-	static constexpr int kPrefetchBudget = 2;
-	// A costume's picture costs this many units (a 256x320 PNG); this many stay decoded (320 KB each).
-	static constexpr int kLookCost = 4;
+	// A frame makes textures for at most this long (steady_clock, the QueryPerformanceCounter the frame lines use) and at
+	// least one.
+	static constexpr std::chrono::microseconds kUploadBudget{4000};
+	// This many costume pictures stay as textures (256x320, 320 KB each).
 	static constexpr std::size_t kLooksKept = 12;
 
 private:
 	enum class Kind { Face, Stage, RandomStage, Look };
+	using Key = std::pair<Kind, int>;
 	struct Picture {
 		ImTextureID texture = 0;
 		int width = 0, height = 0;
@@ -97,31 +104,44 @@ private:
 		int drawn = 0;              // the frame it was last asked for (a look's eviction)
 		std::uint32_t revision = 0; // a look's file revision
 	};
-	// The picture, decoded now if the frame's spending stays within `budget`.
-	sf4e::ui::SelectionImage Image(Kind kind, int id, int budget);
-	// The picture decoded and uploaded; missing when it cannot be.
-	Picture Load(const art::ArtRef& ref, int maxSide);
-	Picture LoadLook(const std::filesystem::path& file);
+	// A picture the decoder is done with: its pixels (BGRA), or why there are none.
+	struct Decoded {
+		Key key;
+		std::uint32_t revision = 0;
+		int width = 0, height = 0;
+		std::vector<std::uint8_t> bgra;
+		std::string failure; // empty when decoded
+		std::chrono::steady_clock::duration took{};
+	};
+	// The decoder's own state: the archive read last, kept for the next picture from it (the faces are 55 entries of one
+	// archive). Its thread only.
+	struct DecoderState;
+
+	// The picture as it stands; asked of the decoder the first time.
+	sf4e::ui::SelectionImage Image(Kind kind, int id);
+	// Hands the decoder a picture to read; it comes back through decoded_.
+	void Ask(Key key, std::function<Decoded()> decode);
+	// The decoded pictures' textures, within kUploadBudget.
+	void Upload();
 	void ForgetOldestLook();
 	void ReleaseAll();
-	void Note(std::chrono::steady_clock::duration spent);
 
 	Logger log_;
 	std::future<GameArt> reading_;
 	std::optional<GameArt> art_;
 	std::unique_ptr<sf4e::ui::TextureUploader> uploader_;
 	unsigned generation_ = 0;
-	std::map<std::pair<Kind, int>, Picture> pictures_;
-	// The archive read last, kept for the next picture from it (the faces are 55 entries of one archive).
-	std::filesystem::path archivePath_;
-	std::optional<art::Emb> archive_;
-	// This frame's number and the units it has decoded.
-	int frame_ = -1, spent_ = 0;
-	// The warming, measured once: the frames that decoded a picture, the time spent decoding in all and in the busiest
-	// frame.
+	std::map<Key, Picture> pictures_;
+	JobThread decoder_;
+	std::shared_ptr<DecoderState> decoderState_;
+	std::set<Key> asked_;            // with the decoder now
+	std::deque<Decoded> decoded_;    // back from it, waiting for a texture
+	int frame_ = -1;
+	// The warming, measured once: the pictures made, the frames that made one, the decoder's time in all, and the
+	// textures' time in all and in the busiest frame.
 	struct Timing {
-		int frames = 0, lastFrame = -1, pictures = 0;
-		std::chrono::steady_clock::duration total{}, thisFrame{}, busiest{};
+		int frames = 0, pictures = 0;
+		std::chrono::steady_clock::duration decoding{}, uploads{}, busiest{};
 		bool reported = false;
 	} timing_;
 };

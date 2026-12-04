@@ -1,6 +1,7 @@
 // The costume pictures on disk (SfxtLookCache.hxx).
 #include "ember/SfxtLookCache.hxx"
 
+#include "ember/JobThread.hxx"
 #include "ember/SfxtRoster.hxx"
 #include "preview/CutOut.hxx"
 #include "preview/LookFit.hxx"
@@ -13,16 +14,11 @@
 
 #include <algorithm>
 #include <chrono>
-#include <condition_variable>
 #include <deque>
 #include <fstream>
-#include <functional>
 #include <iterator>
-#include <memory>
-#include <mutex>
 #include <set>
 #include <system_error>
-#include <thread>
 #include <utility>
 
 namespace sfxte::costumes {
@@ -275,82 +271,8 @@ bool FrameAll(const std::vector<std::string>& stems, bool everyLookTaken, bool r
 
 } // namespace writer
 
-// The folder's writer: one thread of its own that runs the jobs handed to it, in order. A job runs there and returns
-// what the game thread then applies to the index, in Pump. The thread lives as long as the process (the writer is a
-// static: the process's end takes both).
-class FolderWriter {
-public:
-	using Apply = std::function<void()>;
-	using Job = std::function<Apply()>;
-
-	// Once; false when its thread cannot start.
-	bool Start()
-	{
-		if (started_) return true;
-		try {
-			std::thread([work = work_] { Run(*work); }).detach();
-		} catch (const std::system_error&) {
-			return false;
-		}
-		started_ = true;
-		return true;
-	}
-	// Every job handed over has been applied.
-	bool Idle() const { return pending_ == 0; }
-
-	void Submit(Job job)
-	{
-		++pending_;
-		{
-			std::lock_guard<std::mutex> lock(work_->mutex);
-			work_->jobs.push_back(std::move(job));
-		}
-		work_->wake.notify_one();
-	}
-
-	// The finished jobs' results, applied on the game thread.
-	void Pump()
-	{
-		std::vector<Apply> done;
-		{
-			std::lock_guard<std::mutex> lock(work_->mutex);
-			done.swap(work_->applies);
-		}
-		for (Apply& apply : done) {
-			--pending_;
-			apply();
-		}
-	}
-
-private:
-	// The jobs waiting and the results finished: the thread's and the game thread's meeting place.
-	struct Work {
-		std::mutex mutex;
-		std::condition_variable wake;
-		std::deque<Job> jobs;
-		std::vector<Apply> applies;
-	};
-	static void Run(Work& work)
-	{
-		for (;;) {
-			Job job;
-			{
-				std::unique_lock<std::mutex> lock(work.mutex);
-				work.wake.wait(lock, [&work] { return !work.jobs.empty(); });
-				job = std::move(work.jobs.front());
-				work.jobs.pop_front();
-			}
-			Apply apply = job();
-			std::lock_guard<std::mutex> lock(work.mutex);
-			work.applies.push_back(std::move(apply));
-		}
-	}
-
-	std::shared_ptr<Work> work_ = std::make_shared<Work>(); // the thread holds it too
-	bool started_ = false;
-	int pending_ = 0;
-};
-FolderWriter s_writer;
+// The folder's writer: every file of the folder is its (JobThread).
+JobThread s_writer;
 
 long long MsSince(std::chrono::steady_clock::time_point start)
 {

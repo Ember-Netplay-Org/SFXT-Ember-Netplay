@@ -1,6 +1,7 @@
 // The picker's picture store (src/ember/SfxtPictures) on game folders the test builds, with a fake uploader: the game's
-// art read off the frame, a frame's decoding budget, what the game lacks shown as missing at once, the stage's card, an
-// empty game folder, every texture let go when the device changes, and every picture warmed a few a frame.
+// art read off the frame, pictures decoded off the frame and made textures at the next frames, what the game lacks
+// shown as missing at once, the stage's card, an empty game folder, every texture let go when the device changes, and
+// every picture warmed.
 #include <doctest/doctest.h>
 
 #include "ArtFixtures.hxx"
@@ -53,9 +54,24 @@ void AwaitArt(PictureStore& store, const PictureStore::MakeUploader& make)
 	store.BeginFrame(0, 1, make);
 }
 
+// Frames (a millisecond apart, from `frame` on, of device `generation`) until `ready` holds, at most five seconds' worth;
+// the frames it took.
+template <typename Ready>
+int FramesUntil(PictureStore& store, const PictureStore::MakeUploader& make, int& frame, unsigned generation, Ready ready)
+{
+	int frames = 0;
+	while (!ready() && frames < 5000) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		store.BeginFrame(++frame, generation, make);
+		++frames;
+	}
+	REQUIRE(ready());
+	return frames;
+}
+
 } // namespace
 
-TEST_CASE("faces arrive a frame's budget at a time; a stage is its card; a new device lets every texture go")
+TEST_CASE("faces are decoded off the frame and arrive at the next frames; a stage is its card; a new device lets every texture go")
 {
 	GameFolder game;
 	std::vector<Entry> faces;
@@ -72,34 +88,73 @@ TEST_CASE("faces arrive a frame's budget at a time; a stage is its card; a new d
 	CHECK(store.Art()->problems.size() == 2u);
 	CHECK(store.Art()->fighters.columns == 8);
 
-	store.BeginFrame(1, 1, make);
+	int frame = 1;
+	store.BeginFrame(frame, 1, make);
+	// Asked for: loading (neither a texture nor missing), and no texture is made inside the frame that asks.
 	for (int id = 0; id < 10; ++id) {
 		const sf4e::ui::SelectionImage face = store.Face(id);
 		CAPTURE(id);
 		CHECK(face.missing == false);
-		CHECK((face.texture != 0) == (id < PictureStore::kFrameBudget));
+		CHECK(face.texture == 0);
 	}
-	// A fighter the archive has no face for is missing at once, at no cost.
+	CHECK(textures.made.empty());
+	// A fighter the archive has no face for is missing at once.
 	CHECK(store.Face(20).missing);
-	CHECK(textures.made.size() == 8u);
+	FramesUntil(store, make, frame, 1, [&] { return textures.made.size() == 10u; });
 	CHECK(textures.sizes.front() == std::pair<unsigned, unsigned>(128, 128));
-	store.BeginFrame(2, 1, make);
-	CHECK(store.Face(8).texture != 0);
-	CHECK(store.Face(9).texture != 0);
+	for (int id = 0; id < 10; ++id) CHECK(store.Face(id).texture != 0);
 	CHECK(store.Face(0).texture == textures.made[0]); // kept, not made again
+	CHECK(textures.made.size() == 10u);
 	// A stage is its 16:9 card, halved to at most 320 across.
-	store.BeginFrame(3, 1, make);
-	const sf4e::ui::SelectionImage stage = store.Stage(roster::StageIdOf("UWZ"));
-	REQUIRE(stage.texture != 0);
+	const int uwz = roster::StageIdOf("UWZ");
+	CHECK(store.Stage(uwz).texture == 0);
+	FramesUntil(store, make, frame, 1, [&] { return store.Stage(uwz).texture != 0; });
+	const sf4e::ui::SelectionImage stage = store.Stage(uwz);
 	CHECK(stage.width == 312);
 	CHECK(stage.height == 176);
 	CHECK(store.Stage(roster::StageIdOf("JUR")).missing);
 	CHECK(store.RandomStage().missing);
 	// The device changes: every texture goes, and comes back on the new one when asked for.
 	const std::size_t made = textures.made.size();
-	store.BeginFrame(4, 2, make);
+	store.BeginFrame(++frame, 2, make);
 	CHECK(textures.released.size() == made);
+	CHECK(store.Face(0).texture == 0);
+	FramesUntil(store, make, frame, 2, [&] { return store.Face(0).texture != 0; });
 	CHECK(store.Face(0).texture == static_cast<ImTextureID>(made + 1));
+}
+
+TEST_CASE("a frame makes textures for at most its budget, and at least one")
+{
+	GameFolder game;
+	std::vector<Entry> faces;
+	for (int id = 0; id < 10; ++id) faces.push_back({"ws_face0" + std::to_string(id) + "_" + Code(id) + ".dds", MakeDds(128, 128, "DXT5")});
+	game.Write("resource", "CMN/ui/common/chara_face/chara_face.emz", PackEmb(faces));
+	Textures textures;
+	// Each texture takes a little over the frame's whole budget: one a frame.
+	struct SlowUploader final : sf4e::ui::TextureUploader {
+		explicit SlowUploader(Textures& t) : textures(t) {}
+		ImTextureID Create(unsigned width, unsigned height, const unsigned char*, std::string&) override
+		{
+			std::this_thread::sleep_for(PictureStore::kUploadBudget + std::chrono::milliseconds(1));
+			textures.made.push_back(static_cast<ImTextureID>(textures.made.size() + 1));
+			textures.sizes.emplace_back(width, height);
+			return textures.made.back();
+		}
+		void Release(ImTextureID texture) override { textures.released.push_back(texture); }
+		Textures& textures;
+	};
+	const PictureStore::MakeUploader make = [&textures] { return std::make_unique<SlowUploader>(textures); };
+	PictureStore store(game.Root(), {});
+	AwaitArt(store, make);
+	int frame = 1;
+	store.BeginFrame(frame, 1, make);
+	for (int id = 0; id < 10; ++id) store.Face(id);
+	// Every face decoded by now (the decoder's thread), none made yet: the next frames make one each.
+	std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+	for (int i = 1; i <= 10; ++i) {
+		store.BeginFrame(++frame, 1, make);
+		CHECK(textures.made.size() == static_cast<std::size_t>(i));
+	}
 }
 
 TEST_CASE("a game folder with none of the pictures shows every one as missing, never as loading")
@@ -115,7 +170,7 @@ TEST_CASE("a game folder with none of the pictures shows every one as missing, n
 	CHECK(textures.made.empty());
 }
 
-TEST_CASE("warming decodes a few pictures a frame until every face and stage is ready, then says so once")
+TEST_CASE("warming asks for every face and stage, and says once that they are ready")
 {
 	GameFolder game;
 	std::vector<Entry> faces;
@@ -131,21 +186,16 @@ TEST_CASE("warming decodes a few pictures a frame until every face and stage is 
 	const auto ready = [&lines] {
 		return std::count_if(lines.begin(), lines.end(), [](const std::string& line) { return line.find("pictures ready") != std::string::npos; });
 	};
-	int frames = 0;
-	std::size_t made = 0;
-	while (frames < 100 && !ready()) {
-		store.BeginFrame(++frames, 1, make);
+	int frame = 0;
+	FramesUntil(store, make, frame, 1, [&] {
 		store.Prefetch();
-		CHECK(textures.made.size() - made <= static_cast<std::size_t>(PictureStore::kPrefetchBudget));
-		made = textures.made.size();
-	}
-	// Ten faces two a frame, then the one stage, and the frame that finds nothing left; whatever the game lacks is missing
-	// at no cost.
-	CHECK(frames == 8);
+		return ready() > 0;
+	});
+	// Ten faces and the one stage made; whatever the game lacks is missing at no cost.
 	CHECK(textures.made.size() == 11u);
 	CHECK(ready() == 1);
 	for (int id = 0; id < roster::FighterCount(); ++id) CHECK((store.Face(id).texture != 0 || store.Face(id).missing));
-	store.BeginFrame(++frames, 1, make);
+	store.BeginFrame(++frame, 1, make);
 	store.Prefetch();
 	CHECK(ready() == 1);
 }
