@@ -227,8 +227,44 @@ void ARollbackThatTakesASoundBackStopsIt() {
 		sounds.Restore(before);   // the remote's real input: no hit on this frame
 	}
 	sounds.Sync();
-	CHECK_EQ(actor.stops.size(), size_t{1});
 	CHECK(sounds.RealSounds().empty());
+	CHECK(actor.stops.empty()); // parked: a later rollback may bring the hit back
+	for (int i = 1; i < SoundStubs::kParkedSyncs; ++i) sounds.Sync();
+	CHECK(actor.stops.empty());
+	sounds.Sync();
+	CHECK_EQ(actor.stops.size(), size_t{1});
+	CHECK_EQ(actor.plays.size(), size_t{1});
+}
+
+// Two rollbacks in a row (t2-k5-d0 B, frame 5430): the first takes the hit away (its prediction of the other side had
+// no hit), the second brings it back. The real sound goes on; it is not started a second time, late.
+void ASoundTakenBackAndBroughtBackPlaysOnce() {
+	FakeActor actor;
+	SoundStubs sounds(actor);
+	const SoundStubState before = sounds.State();
+	uint32_t live = 0;
+	{
+		const SoundStubs::Frame frame(sounds);
+		live = sounds.Play(kHit, 4, 3, false).handle;
+	}
+	sounds.Sync();
+	{
+		const SoundStubs::Frame frame(sounds);
+		sounds.Restore(before); // replayed without the hit
+	}
+	sounds.Sync();
+	{
+		const SoundStubs::Frame frame(sounds);
+		sounds.Restore(before); // replayed again, with it
+		CHECK_EQ(sounds.Play(kHit, 4, 3, true).handle, live);
+	}
+	sounds.Sync();
+	for (int i = 0; i < 2 * SoundStubs::kParkedSyncs; ++i) sounds.Sync();
+	CHECK_EQ(actor.plays.size(), size_t{1});
+	CHECK(actor.stops.empty());
+	CHECK_EQ(sounds.RealSounds().size(), size_t{1});
+	CHECK_EQ(sounds.Tally().retaken, 1u);
+	CHECK_EQ(sounds.Tally().restarted, 0u);
 }
 
 void TheSimsStopStopsTheRealSound() {
@@ -366,10 +402,12 @@ void AVoicePushedOutPlaysOnAndARollbackTakesItBack() {
 		sounds.Restore(before);   // the remote's input: no second grunt
 	}
 	sounds.Sync();
+	for (int i = 0; i < SoundStubs::kParkedSyncs; ++i) sounds.Sync(); // the taken-back grunt is parked that long
 	CHECK_EQ(actor.plays.size(), size_t{3});   // the voice is not started again
 	CHECK_EQ(actor.stops.size(), size_t{1});   // only the second grunt the rollback took back
 	CHECK_EQ(sounds.RealSounds().size(), size_t{2});
 	CHECK_EQ(sounds.Tally().retaken, 1u);
+	CHECK_EQ(sounds.Tally().restarted, 0u);
 }
 
 void AGoneActorAndANewBattleForgetEverything() {
@@ -523,6 +561,7 @@ void APushedOutSoundIsNeverFollowedWithItsCallback() {
 	}
 	sounds.Sync();
 	CHECK_EQ(sounds.Tally().retaken, 1u);
+	CHECK_EQ(sounds.Tally().restarted, 0u);
 	CHECK_EQ(actor.follows.back().real.stub, hit);
 	CHECK_EQ(actor.follows.back().real.callback.fn, 0xBA6B30u);
 }
@@ -910,6 +949,7 @@ int main() {
 	AReplayOutsideAFrameDropsThePlay();
 	ARollbackThatReplaysASoundKeepsIt();
 	ARollbackThatTakesASoundBackStopsIt();
+	ASoundTakenBackAndBroughtBackPlaysOnce();
 	TheSimsStopStopsTheRealSound();
 	AStubHandleOutsideAFrameNeverReachesTheActor();
 	EndingTheNetplayStopsTheRealSoundsAndForgetsTheStubs();

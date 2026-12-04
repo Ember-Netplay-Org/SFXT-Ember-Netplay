@@ -169,6 +169,8 @@ void ASoundOfATakenBackFrameIsNotLeftPlaying() {
 	sound.Restore(9, 9); // the true input arrived: no hit
 	RunFrame(sound, 10);
 	sound.Sync();
+	CHECK(game.stops.empty()); // parked: a second rollback may still bring the hit back
+	for (int i = 0; i < sfxt::net::SoundStubs::kParkedSyncs; ++i) sound.Sync();
 	CHECK_EQ(game.stops.size(), std::size_t{1});
 	CHECK_EQ(game.stops[0], hit);
 	CHECK(game.IsPlaying(kActor, grunt));  // the sound both timelines share was neither cut nor played again

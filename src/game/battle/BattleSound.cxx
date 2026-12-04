@@ -315,9 +315,9 @@ void BattleSound::LogTally(const char* when) {
 	const unsigned misses = game_->TakeStartMisses();
 	if (n.stubs)
 		log_("sound: %s: %u stub plays (replays included), %u pushed out of a full category (played out), %u real starts (at most %u "
-		     "in one frame), %u real stops, %u taken back by a rollback; %u callbacks (%u voice chains cut to their tail), %u positions, "
+		     "in one frame), %u real stops, %u taken back by a rollback, %u parked, %u started twice for one stub; %u callbacks (%u voice chains cut to their tail), %u positions, "
 		     "%u category stops, %u ended on their length (%u voice chains run), %u sounds played over an ended one's tail, %u started late into their cue (%u without a CRI player)",
-		     when, n.stubs, n.pushedOut, n.started, n.maxStartsPerSync, n.stopped, n.retaken, n.callbacks, n.swapped, n.positions, n.categoryStops,
+		     when, n.stubs, n.pushedOut, n.started, n.maxStartsPerSync, n.stopped, n.retaken, n.parked, n.restarted, n.callbacks, n.swapped, n.positions, n.categoryStops,
 		     n.ended, n.chained, n.madeRoom, n.startedLate, misses);
 	stubs_.ClearTally();
 }
