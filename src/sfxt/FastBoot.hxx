@@ -63,6 +63,58 @@ struct Device {
 };
 int PickDevice(const std::vector<Device>& devices);
 
+// The game's own notices on the way to Ember (NOTICES.md 3-4; Kate, 2026-12-04: after the start a player never handles
+// the game's menus): the save question a new player meets after Start at the title (Ember's own Documents start empty,
+// Documents.hxx), the downloadable content notices, and on the first main menu the tutorial question and the notices of
+// unlocks. Fast boot answers each the way a player who goes straight to Ember would: Yes to creating the save (the game
+// makes its own), No to the tutorial, OK to the rest. One known notice is answered at a time, once its box is shown and
+// idle (reading the pads) for kIdleFrames pad updates (a press on its first idle frame is lost, NOTICES.md 6), again after
+// kRetryFrames if it is still idle, kMaxPresses in all; then it is the player's. Any other box is left to the player.
+enum class Answer { Confirm, Decline };
+struct Notice {
+	const char* id;
+	bool prefix; // the id starts with it
+	Answer answer;
+	const char* what;
+};
+constexpr Notice kNotices[] = {
+	{"ID_DLG_SRG_0102", false, Answer::Confirm, "no save data: create it (Yes)"},
+	{"ID_DLG_DLC_0001", false, Answer::Confirm, "downloadable content could not be loaded (OK)"},
+	{"ID_DLG_DLC_0004", false, Answer::Confirm, "downloadable content not found, Customize reset (OK)"},
+	{"ID_DLG_DLC_0100", false, Answer::Confirm, "Gem Units formatted (OK)"},
+	{"ID_DLG_GAM_0100", false, Answer::Decline, "start Tutorial mode? (No)"},
+	{"ID_DLG_GAM_0101", false, Answer::Confirm, "the tutorial is in the Challenge menu (OK)"},
+	{"ID_TU1_DLG_", true, Answer::Confirm, "patch notes (OK)"},
+	{"ID_DLG_UNL_", true, Answer::Confirm, "unlocked (OK)"},
+};
+// The box's buttons, the low byte of DialogOpen's type: none (it closes by itself), Yes/No, OK.
+enum class Buttons { None = 0, YesNo = 1, Ok = 2 };
+// The known notice this box is, when its buttons take the answer (No needs Yes/No; OK or Yes takes either), else null.
+const Notice* KnownNotice(const std::string& id, unsigned buttons);
+// The menu pad words of the answer: Confirm 0x40, Back 0x80 (NOTICES.md 2).
+constexpr uint32_t kConfirmButton = 0x40, kBackButton = 0x80;
+constexpr uint32_t PressFor(Answer a) { return a == Answer::Confirm ? kConfirmButton : kBackButton; }
+
+// The box as the pad update finds it: still opening (or another one in front), idle and reading the pads, or gone.
+enum class Box { Opening, Idle, Gone };
+class NoticeAnswer {
+public:
+	static constexpr int kIdleFrames = 20, kRetryFrames = 90, kMaxPresses = 3;
+	// DialogOpen opened a known notice with this handle (it takes over from one still waiting).
+	void Opened(const Notice& notice, uint32_t handle);
+	bool Waiting() const { return waiting_; }
+	uint32_t Handle() const { return handle_; }
+	const Notice* Current() const { return notice_; }
+	// One pad update: the buttons to press on this frame, 0 for none.
+	uint32_t Frame(Box box);
+	int Presses() const { return presses_; }
+
+private:
+	const Notice* notice_ = nullptr;
+	bool waiting_ = false;
+	uint32_t handle_ = 0;
+	int idle_ = 0, presses_ = 0;
+};
 // Start in the menu pad words (held, pressed, repeat); the title's StartOrConfirmAnyPad tests 0x4040.
 constexpr uint32_t kStartButton = 0x4000;
 

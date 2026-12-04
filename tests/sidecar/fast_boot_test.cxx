@@ -96,6 +96,39 @@ void Pads() {
 	CHECK_EQ(kStartButton & 0x4040u, 0x4000u); // StartOrConfirmAnyPad's mask takes it
 }
 
+// The game's notices on the way to Ember: the known ones answered (Yes to the save, No to the tutorial, OK to the rest)
+// once their box is idle, again if it stays, never after it went; any other box, or one whose buttons do not take the
+// answer, is the player's.
+void Notices() {
+	const Notice* save = KnownNotice("ID_DLG_SRG_0102", 0x101);
+	CHECK(save && save->answer == Answer::Confirm);
+	const Notice* tutorial = KnownNotice("ID_DLG_GAM_0100", 0x81201);
+	CHECK(tutorial && PressFor(tutorial->answer) == kBackButton);
+	CHECK(KnownNotice("ID_DLG_UNL_0011", 0x1202) && KnownNotice("ID_TU1_DLG_0000", 0x2));
+	CHECK(!KnownNotice("ID_DLG_GAM_0100", 0x2));       // No needs Yes/No buttons
+	CHECK(!KnownNotice("ID_DLG_SRG_0105", 0x0));       // closes by itself
+	CHECK(!KnownNotice("ID_DLG_DLC_0002", 0x1));       // a DLC question: the player's
+	CHECK(!KnownNotice("ID_DLG_WARNBENCH_0000", 0x1)); // the benchmark question: the player's
+	CHECK(!KnownNotice("ID_DLG_UNL_0011", 0x0));       // no buttons to press
+
+	NoticeAnswer a;
+	CHECK(!a.Frame(Box::Idle)); // nothing opened
+	a.Opened(*save, 7);
+	CHECK(a.Waiting() && a.Handle() == 7u && a.Current() == save);
+	for (int i = 0; i < 5; ++i) CHECK(!a.Frame(Box::Opening));
+	for (int i = 1; i < NoticeAnswer::kIdleFrames; ++i) CHECK(!a.Frame(Box::Idle));
+	CHECK_EQ(a.Frame(Box::Idle), kConfirmButton); // the first press, after the idle frames
+	for (int i = 1; i < NoticeAnswer::kRetryFrames; ++i) CHECK(!a.Frame(Box::Idle));
+	CHECK_EQ(a.Frame(Box::Idle), kConfirmButton); // still idle: once more
+	CHECK(!a.Frame(Box::Gone)); // answered: the box went
+	CHECK(!a.Waiting());
+	for (int i = 0; i < 200; ++i) CHECK(!a.Frame(Box::Idle)); // nothing more, whatever comes next
+	a.Opened(*tutorial, 9);
+	int presses = 0;
+	for (int i = 0; i < 1000; ++i)
+		if (const uint32_t press = a.Frame(Box::Idle)) presses += press == kBackButton;
+	CHECK_EQ(presses, NoticeAnswer::kMaxPresses); // a box that never closes is the player's after three
+}
 // The device list as the Community build logs it on this PC: four XInput slots, a DirectInput device, the keyboards.
 void Devices() {
 	const std::string list[8] = {".?AVPadDevice@QLOC@SFTK@XG@@",           ".?AVPadDevice@QLOC@SFTK@XG@@",
@@ -189,6 +222,7 @@ int main() {
 	DoneDisarms();
 	Pads();
 	Devices();
+	Notices();
 	Countdowns();
 	EnvFile();
 	std::puts("fast boot: ok");
