@@ -361,7 +361,9 @@ MGM" and stopped on a FileError.)
   too: e2-msr, still differing). This is the open root of the remaining Vfx alive-byte stops (ELV 2219, items 2233-2239,
   UWZ 966..1173) and of effects that come back after a rollback.
 - **Depth 0, no loads (b0-hold, MSR full match): effects in the pool peak 49 of 256, mean 10.7, orphans 0 at the end.** The
-  hold does not starve the pool without rollbacks. The missing sparks in Kate's still (a desktop determinism copy, depth 0)
+  hold does not starve the pool without rollbacks. **With a load every frame (b1-hold, the same match at N = 1) the pool is
+  nearly full all match: peak 256, mean 218, 19,699 saves at 250 or more**: effects leak under rollbacks (the replay
+  divergence below), so in netplay with frequent rollbacks new sparks would be refused; top of the next step. The missing sparks in Kate's still (a desktop determinism copy, depth 0)
   are a desktop presentation matter: the laptop copy of the same battle draws them (determinism lane).
 - **Presentation under a depth-1 load (Kate's "sudden restore of a few frames"):** Decor::Detail::Actor and
   Field::Detail::Actor have no memento (never recorded, never restored, updated on live frames only); fighter poses are
