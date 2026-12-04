@@ -236,7 +236,8 @@ class _Classifier:
     def memento(self, owner, w):
         rec, res = self.cover.get(owner, {}).get(w, (False, False))
         roles = self.whole.get(owner, set())
-        rec, res = rec or "record" in roles, res or "restore" in roles
+        static = reviewed.saved_static(owner, w) is not None  # a copy the record walk does not reach (reviewed.py)
+        rec, res = rec or static or "record" in roles, res or static or "restore" in roles
         return {(True, True): "yes", (True, False): "record", (False, True): "restore", (False, False): "no"}[(rec, res)]
 
     def extra(self, owner, w):

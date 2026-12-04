@@ -2155,10 +2155,10 @@
 "XG::SFTK::Battle::Action::AttackHolder::vf1",
 "XG::SFTK::Battle::Action::AttackHolder::vf2"
 ],
-"memento": "no",
+"memento": "yes",
 "extra": "",
-"hashed": "-",
-"coverage": "reviewed: no effect under rollback (R2 synctest)",
+"hashed": "owner entry",
+"coverage": "covered",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::Action::AttackHolder::vf4"
@@ -2171,10 +2171,10 @@
 "writers": [
 "sub_497870"
 ],
-"memento": "no",
+"memento": "yes",
 "extra": "",
-"hashed": "-",
-"coverage": "unknown (no reader found)",
+"hashed": "owner entry",
+"coverage": "covered",
 "pointer": false,
 "readers": []
 },
@@ -2187,10 +2187,10 @@
 "XG::SFTK::Battle::Action::AttackHolder::vf3",
 "XG::SFTK::Battle::Action::AttackHolder::vf8"
 ],
-"memento": "no",
+"memento": "yes",
 "extra": "",
-"hashed": "-",
-"coverage": "unknown (no reader found)",
+"hashed": "owner entry",
+"coverage": "covered",
 "pointer": false,
 "readers": []
 },
@@ -2219,10 +2219,10 @@
 "writers": [
 "XG::SFTK::Battle::Action::AttackHolder::vf7"
 ],
-"memento": "no",
+"memento": "yes",
 "extra": "",
-"hashed": "-",
-"coverage": "unknown (no reader found)",
+"hashed": "owner entry",
+"coverage": "covered",
 "pointer": false,
 "readers": []
 },
@@ -2233,10 +2233,10 @@
 "writers": [
 "XG::SFTK::Battle::Action::AttackHolder::vf1"
 ],
-"memento": "no",
+"memento": "yes",
 "extra": "",
-"hashed": "-",
-"coverage": "unknown (no reader found)",
+"hashed": "owner entry",
+"coverage": "covered",
 "pointer": false,
 "readers": []
 },
@@ -3121,10 +3121,10 @@
 "XG::SFTK::Battle::Action::HitHolder::vf1",
 "XG::SFTK::Battle::Action::HitHolder::vf2"
 ],
-"memento": "no",
+"memento": "yes",
 "extra": "",
-"hashed": "-",
-"coverage": "reviewed: no effect under rollback (R2 synctest)",
+"hashed": "owner entry",
+"coverage": "covered",
 "pointer": false,
 "readers": [
 "XG::SFTK::Battle::Action::HitHolder::vf4"
@@ -3137,10 +3137,10 @@
 "writers": [
 "sub_497870"
 ],
-"memento": "no",
+"memento": "yes",
 "extra": "",
-"hashed": "-",
-"coverage": "unknown (no reader found)",
+"hashed": "owner entry",
+"coverage": "covered",
 "pointer": false,
 "readers": []
 },

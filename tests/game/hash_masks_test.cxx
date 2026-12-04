@@ -169,7 +169,26 @@ void TheCameraMasksOnlyTheDisplaysWords() {
 	CHECK(Runs(Masked(lens, HashScope::Local, false, 0, 0xE0 - 0x10)).empty());
 }
 
+// The 0x54-byte attack entries (the fighter's vector at +0x1C94, the projectile's at +0x174): only the embedded
+// RectangleCollision's four heap words are masked per element; the entry's hit count (+0x4C) and pending-hit flag
+// (+0x50) are hashed.
+void TheAttackEntriesHashTheirHitCounts() {
+	const auto& rows = ClassMasks(*BattleAddressesFor(ExeBuild::Steam));
+	int seen = 0;
+	for (const ClassMask& row : rows) {
+		for (const HashedVector& v : row.vectors) {
+			if (v.elementSize != 0x54) continue;
+			CHECK(v.offset == 0x1C94 || v.offset == 0x174);
+			CHECK_EQ(v.elementMasks.size(), std::size_t{1});
+			CHECK(v.elementMasks[0].begin == 0x3C && v.elementMasks[0].end == 0x4C);
+			++seen;
+		}
+	}
+	CHECK_EQ(seen, 2);
+}
+
 int main() {
+	TheAttackEntriesHashTheirHitCounts();
 	TheScopesDifferExactlyByThePeersOnlyGroups();
 	TheCameraMasksOnlyTheDisplaysWords();
 	EveryGroupSaysWhyAndCoversWords();

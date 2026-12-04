@@ -451,6 +451,8 @@ product line (the shell takes the next Versus by `command.txt`, not by a press).
   `Chara::Detail::Actor vectors #2`. The fighter's vector at +0x1C94 holds 0x54-byte boxes, the projectile's +0x174
   element: a 24-byte payload of floats or the game's own heap words (+0x3C, +0x44, +0x48), +0x44 read 0 in the first play and
   a heap word in the replay. One constant for both vectors now, the payload masked per element with the reason.
+  (2026-12-04: narrowed to the embedded RectangleCollision's four words, +0x3C..+0x4C; the entry's hit count +0x4C and
+  pending-hit flag +0x50 are hashed, HashMasks.cxx `kBoxCollision`.)
 - **The stage's slots and seeds (735006cf).** A live-only scope turns the pools' free regions over: the stage allocates the
   entries free longest and gives them back at the bottom; a restore puts the stage's frees there too. The Vfx effects of a
   frame take the same slots in its first play (the stage ran) and its replay (it did not). BeginBattle draws every live

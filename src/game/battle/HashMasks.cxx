@@ -68,14 +68,17 @@ constexpr std::array<ByteRange, 1> Range(std::uint32_t begin, std::uint32_t end)
 	return {{{begin, end}}};
 }
 
-// The 0x54-byte box, an element of the fighter's vector at +0x1C94 and the projectile's at +0x174: a box's four floats,
-// flags and indices, an image word at +0x38, then a 24-byte payload: floats in some elements, heap words in others. The
-// heap words are the game's own allocations for that box, so a replay may hold another one, or a word a first play left
-// zero (desktop synctest, ELV/0 and MSR/0, frame 3681: projectile element 2's +0x44, 0x1C7CA89A first, 0x1C7CA91A
-// replayed; Proton synctest, MSR/0, frame 1048: fighter #2's element 0 +0x44, 0 first, 0x1492B290 replayed, beside the
-// heap words at +0x3C and +0x48). The payload is masked in every element: a known gap for the floats, which only a typed
-// reading by kind would hash.
-constexpr ByteRange kBoxPayload[] = {{0x3C, 0x54}};
+// The 0x54-byte attack entry, an element of the fighter's vector at +0x1C94 and the projectile's at +0x174 (the
+// AttackHolder's vector, its holder at +4: S 0x4968C0): a box's four floats, flags and indices, an embedded
+// Collision::RectangleCollision at +0x38 (its vftable, then four words to +0x4C: the element copies, S 0x4976A0 and
+// S 0x497740, copy them as plain words and set the vftable), then the entry's hit count at +0x4C and its pending-hit flag
+// at +0x50 (AttackHolder vf5 S 0x88CBB0 reads the count against the limit; vf2 S 0x88CBE0 counts the pending hit and
+// clears the flag). The collision's words are the game's own heap words for that box, so a replay may hold another one,
+// or a word a first play left zero (desktop synctest, ELV/0 and MSR/0, frame 3681: projectile element 2's +0x44,
+// 0x1C7CA89A first, 0x1C7CA91A replayed; Proton synctest, MSR/0, frame 1048: fighter #2's element 0 +0x44, 0 first,
+// 0x1492B290 replayed, beside the heap words at +0x3C and +0x48): they are masked in every element, the count and the
+// flag are hashed.
+constexpr ByteRange kBoxCollision[] = {{0x3C, 0x4C}};
 constexpr std::uint32_t kBoxSize = 0x54;
 
 // Chara::Detail::Actor, the fighter (his "Chara@Battle@SFTK@XG@@" rows; the coordinator was excluded from them).
@@ -95,7 +98,7 @@ constexpr std::array<HashedVector, 1> kFighterBoxes = {{{0x1EA0, 0x50, kFighterB
 // 0x018FF590 and 0x018FF510): masked per element.
 constexpr ByteRange kFighterBoxRefs[] = {{0x20, 0x34}};
 constexpr std::array<HashedVector, 1> kFighterBoxRef = {{{0x1FF8, 0x34, kFighterBoxRefs}}};
-constexpr std::array<HashedVector, 1> kFighterBox54 = {{{0x1C94, kBoxSize, kBoxPayload}}};
+constexpr std::array<HashedVector, 1> kFighterBox54 = {{{0x1C94, kBoxSize, kBoxCollision}}};
 constexpr auto kFighterVectors = Join(kFighterBox54, VectorsAt<6>(0x1D2C), kFighterBoxes, VectorsAt<12>(0x1F34),
                                       kFighterBoxRef, VectorsAt<1>(0x2008), VectorsAt<3>(0x204C), VectorsAt<1>(0x2564));
 // A vector of pointers each entry allocates anew (a record clones what they point at: the desktop synctest, 2026-12-03,
@@ -128,8 +131,8 @@ constexpr ByteRange kProjectilePerMachine[] = {
 	HisWord(0x204), HisWord(0x378), HisWord(0x4D0), HisWord(0x51C), HisWord(0x520), HisWord(0x56C),
 };
 constexpr ByteRange kProjectileOwnBuffer[] = {{0xE4, 0xEC}, {0x510, 0x514}};
-// The vector at +0x174: 0x54-byte boxes (kBoxPayload).
-constexpr std::array<HashedVector, 1> kProjectileBoxes = {{{0x174, kBoxSize, kBoxPayload}}};
+// The vector at +0x174: 0x54-byte attack entries (kBoxCollision).
+constexpr std::array<HashedVector, 1> kProjectileBoxes = {{{0x174, kBoxSize, kBoxCollision}}};
 constexpr auto kProjectileVectors =
 	Join(kProjectileBoxes, VectorsAt<7>(0x1FC), VectorsAt<1>(0x380), VectorsAt<12>(0x414), VectorsAt<2>(0x4D8));
 constexpr auto kProjectileEntryOwned = Whole(kProjectileVectors);

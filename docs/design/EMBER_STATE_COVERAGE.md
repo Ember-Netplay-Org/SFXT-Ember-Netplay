@@ -50,6 +50,15 @@ Steam function is in `D:\sfxt-re\corpus\names-community.tsv`.
   (`reviewed.NO_STATE_STATIC`); 60 rest on the synctest. Looked at and left: Action::AttackHolder/HitHolder +0x14 (the
   per-attack "limit reached" mask that slot 4 reads): its slot 2 sets bits from counters the fighter's memento holds, and
   whether the fighter's record reaches +0x14 through its component table is the audit's limit 1, so no static proof yet.
+- **2026-12-04 (integration, final pass): the holders are in a memento.** Action::Component's memento (vf3_o28
+  S 0x88C040; vf4_o28 S 0x88C7E0 puts it back) copies the AttackHolder (Action::Component +0x74, the fighter's ActionComponent +0x90) by value through its
+  copy-assignment S 0x496330, +0x14 first, then +0x18..+0x9C and the rest (+0xFC..+0x20C), and the HitHolder's +0x14
+  and +0x18..+0x98 (the holder at Action::Component +0x280) directly. The audit's record walk does not follow a copy a callee makes from its
+  arguments (limit 1), so these copies are declared in `reviewed.SAVED_STATIC` and the rows read "covered": the two
+  +0x14 rows left "no effect under rollback" (58 such words remain). The same check found a hash blind spot, closed in
+  the code: the 0x54-byte attack entries (fighter memento +0x1C94, projectile +0x174) carry their own hit count (+0x4C)
+  and pending-hit flag (+0x50), which the per-element mask hid with the embedded collision's heap words; the mask now
+  covers only the collision's four words (+0x3C..+0x4C, HashMasks.cxx `kBoxCollision`).
 
 ## 2. Findings, most important first
 
@@ -96,8 +105,9 @@ E1 restores).
   fighter's record and the component table (limit 1), so "no" here means "no record of it found": check first.
 - Every `UniqueControlComponent` +0x6C (slot 9) and ALS +0x70: the memento copies +0x1C..+0x6C (20 words).
 - `Chara::Detail::StatusComponent` +0x18..+0x20 (S 0x8A7220; read by S 0x4898B0, 0x4D7B40).
-- `Chara::Detail::TriggerHolder` +0x18, +0x28; `Action::BodyHolder` +0x18; `Action::AttackHolder` +0x14, +0xA0;
-  `Action::HitHolder` +0x14: written and read by their own slots 1-4.
+- `Chara::Detail::TriggerHolder` +0x18, +0x28; `Action::BodyHolder` +0x18; `Action::AttackHolder` +0xA0: written and
+  read by their own slots 1-4. (`Action::AttackHolder` and `Action::HitHolder` +0x14 were here: the action component's
+  memento copies them, section 1, 2026-12-04.)
 - `Chara::Detail::SightControlComponent` +0xB0..+0xD8 (its slot 3 only): look-at state, most likely presentation.
 
 **F5. Items.** `ItemActor_BLR_Claw` and `_Mask` +0x198, +0x1A0 (their slot 3; read by `ItemActor` slot 2): the item
@@ -231,14 +241,8 @@ covered words: 14 in 8 ranges (memento)
 |---|---|---|---|---|---|---|
 | +0x14 | XG::SFTK::Prop::Enumeration::vf0 | no |  | - | unknown (no reader found) |  |
 
-**Action::AttackHolder**: reviewed: no effect under rollback (R2 synctest) 2, unknown (no reader found) 37, lifecycle (written only by constructors/destructors) 3, image pointer (vftable or static: lifecycle) 1
-
-| offset | written by | memento | extra | hashed | verdict | readers |
-|---|---|---|---|---|---|---|
-| +0x18..+0x98 | sub_497870 | no |  | - | unknown (no reader found) |  |
-| +0x98 | Action::AttackHolder::vf1, Action::AttackHolder::vf3 +1 | no |  | - | unknown (no reader found) |  |
-| +0x104..+0x10C | Action::AttackHolder::vf7 | no |  | - | unknown (no reader found) |  |
-| +0x10C..+0x114 | Action::AttackHolder::vf1 | no |  | - | unknown (no reader found) |  |
+**Action::AttackHolder**: reviewed: no effect under rollback (R2 synctest) 1, lifecycle (written only by constructors/destructors) 3, image pointer (vftable or static: lifecycle) 1, covered 38
+covered words: 38 in 5 ranges (memento)
 
 **Action::AttributeParam**: image pointer (vftable or static: lifecycle) 1
 
@@ -280,11 +284,8 @@ covered words: 1 in 1 ranges (memento)
 
 **Action::EventParam**: image pointer (vftable or static: lifecycle) 1
 
-**Action::HitHolder**: reviewed: no effect under rollback (R2 synctest) 1, unknown (no reader found) 32, lifecycle (written only by constructors/destructors) 3, image pointer (vftable or static: lifecycle) 1
-
-| offset | written by | memento | extra | hashed | verdict | readers |
-|---|---|---|---|---|---|---|
-| +0x18..+0x98 | sub_497870 | no |  | - | unknown (no reader found) |  |
+**Action::HitHolder**: lifecycle (written only by constructors/destructors) 3, image pointer (vftable or static: lifecycle) 1, covered 33
+covered words: 33 in 2 ranges (memento)
 
 **Action::IActionable**: unknown (no reader found) 1
 

@@ -43,9 +43,7 @@ ROWS = (
      "so every frame holds the same pair and a restore has nothing to put back (corpus, 2026-12-04)"),
     (_P + "Chara::Detail::TriggerHolder", 0x18, 0x2C, NO_EFFECT_R2, _R2),
     (_P + "Action::BodyHolder", 0x18, 0x1C, NO_EFFECT_R2, _R2),
-    (_P + "Action::AttackHolder", 0x14, 0x18, NO_EFFECT_R2, _R2),
     (_P + "Action::AttackHolder", 0xA0, 0xA4, NO_EFFECT_R2, _R2),
-    (_P + "Action::HitHolder", 0x14, 0x18, NO_EFFECT_R2, _R2),
     (_P + "Chara::Detail::SightControlComponent", 0xB0, 0xD8, "presentation",
      "the head's look-at (its slot 3 alone writes and reads it): no gameplay reader"),
     # F5: items.
@@ -74,6 +72,30 @@ ROWS = (
     ("XG::SFTK::Action::Engine::Impl", 0x0, 0x4, CONTEXT_MIXING,
      "IMementoable vf5 (a memento entry of another class) attributed to the action engine's first word"),
 )
+
+
+# Words the game's own mementos copy where the audit's record walk does not reach them (its limit 1: a copy made by a
+# callee from the arguments it is handed): (owner pattern, begin, end, how). coverage_table counts them as recorded and
+# restored. Action::Component's memento (vf3_o28 S 0x88C040; put back by vf4_o28 S 0x88C7E0) holds the AttackHolder
+# (Action::Component +0x74, the fighter's ActionComponent +0x90) and the HitHolder (Action::Component +0x280) of every
+# fighter's and projectile's action component (Chara::Detail::ActionComponent vf3_o28 S 0x8E9B80, Projectile's S 0xB16850).
+SAVED_STATIC = (
+    (_P + "Action::AttackHolder", 0x14, 0x9C,
+     "the holder's copy-assignment S 0x496330 copies +0x14 (the per-attack limit-reached mask slot 4 reads) first, then "
+     "+0x18..+0x9C (0x84 bytes, the counters slot 2 sets it from)"),
+    (_P + "Action::AttackHolder", 0xFC, 0x20C,
+     "S 0x496330 then copies +0xFC..+0x10C and +0x10C..+0x20C (0x100 bytes)"),
+    (_P + "Action::HitHolder", 0x14, 0x98,
+     "vf3_o28 copies the HitHolder's +0x14 (memento +0x2A0) and +0x18..+0x98 (0x80 bytes, memento +0x2A4) directly"),
+)
+
+
+def saved_static(owner, word):
+    """The SAVED_STATIC row that holds this owner's word, or None."""
+    for pattern, begin, end, how in SAVED_STATIC:
+        if begin <= word < end and fnmatch.fnmatchcase(owner, pattern):
+            return how
+    return None
 
 
 def verdict(owner, word):

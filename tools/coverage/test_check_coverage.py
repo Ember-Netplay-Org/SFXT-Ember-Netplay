@@ -166,6 +166,14 @@ class ReviewedTest(unittest.TestCase):
         self.assertIsNone(reviewed.verdict(declared.INPUT_DETAIL, 0x20200))
         self.assertIsNone(reviewed.verdict(declared.CHARA, 0x60))
 
+    def test_the_holders_limit_words_are_saved_by_the_games_memento(self):
+        holder = declared.PREFIX + "Action::AttackHolder"
+        self.assertIsNotNone(reviewed.saved_static(holder, 0x14))
+        self.assertIsNotNone(reviewed.saved_static(holder, 0x98))
+        self.assertIsNone(reviewed.saved_static(holder, 0xA0))
+        self.assertIsNotNone(reviewed.saved_static(declared.PREFIX + "Action::HitHolder", 0x14))
+        self.assertIsNone(reviewed.verdict(holder, 0x14))
+
 
 if __name__ == "__main__":
     unittest.main()
