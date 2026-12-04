@@ -121,7 +121,7 @@ public:
 	// skips a frame or two of it).
 	static constexpr int kClosedFrames = 20;
 
-	// Start a visit from the main menu or the mode Ember entered: `commits` is the save's commit count now
+	// Start a visit from the main menu: `commits` is the save's commit count now
 	// (CustomizeData::CommitsSeen).
 	std::optional<EditRefusal> Start(EditorTarget target, Place place, SeatState seat, std::uint32_t commits);
 	// Ember's way out (F10): the editor is left as the game's Back leaves it (it saves).

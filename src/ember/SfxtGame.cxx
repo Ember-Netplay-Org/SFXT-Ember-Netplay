@@ -51,9 +51,7 @@ std::uint64_t Hash(const std::string& text)
 class SfxtGameState final : public GameState {
 public:
 	const std::string& BuildId() const override { return *ReadBuildId(); }
-	// The automatic pass works in the Customize mode under the shell: to the runtime the main menu is in front (a match
-	// granted meanwhile waits in RoomBattle, which asks the game itself, until the pass has stepped aside).
-	bool MainMenuInFront() const override { return sfxt::game::MainMenuInFront() || costumes::PassHoldsGame(); }
+	bool MainMenuInFront() const override { return sfxt::game::MainMenuInFront(); }
 	std::string ForegroundScreen() const override { return MainMenuInFront() ? "MainMenu" : ""; }
 	// Not read from the game yet: Automatic follows Windows.
 	std::string Language() const override { return {}; }

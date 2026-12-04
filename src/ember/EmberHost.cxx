@@ -241,8 +241,8 @@ void Frame(IDirect3DDevice9* device)
 	TakeExitHandOver();
 	const sfxt::game::InPart presenting(sfxt::game::FramePart::Present);
 	{
-		const sfxt::game::InPart passing(sfxt::game::FramePart::Costumes);
-		costumes::Frame(device);
+		const sfxt::game::InPart visiting(sfxt::game::FramePart::Costumes);
+		costumes::Frame();
 	}
 	if (s_layer.framePump) s_layer.framePump();
 	{

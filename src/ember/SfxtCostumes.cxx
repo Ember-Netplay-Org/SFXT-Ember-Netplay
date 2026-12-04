@@ -1,33 +1,18 @@
-// Who has the game's Customize mode (SfxtCostumes.hxx): the game's state read into the flows' frames, what they ask
-// carried out, the pictures taken.
+// The player's visit to the game's Customize editor (SfxtCostumes.hxx): the game's state read into the journey's frames,
+// and what it asks carried out.
 #include "ember/SfxtCostumes.hxx"
 
 #include "ember/EmberHost.hxx"
-#include "ember/RoomBattle.hxx"
-#include "ember/SfxtCostumePass.hxx"
-#include "ember/SfxtLookCache.hxx"
-#include "ember/SfxtPickStore.hxx"
 #include "ember/SfxtRoster.hxx"
 #include "ember/SfxtSaveColours.hxx"
-#include "ember/SfxtShell.hxx"
 #include "game/CustomizeData.hxx"
 #include "game/CustomizeEditor.hxx"
 #include "game/MenuFlow.hxx"
-#include "game/TrainingMode.hxx"
-#include "game/VersusLaunch.hxx"
-#include "preview/PreviewCapture.hxx"
 #include "sfxt/Sfxt.hxx"
 
 #include "session/RoomQueries.hxx"
 #include "sf4e/sf4e__NetplayFacade.hxx"
 
-#include <windows.h>
-
-#include <chrono>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <set>
 #include <string>
 #include <utility>
 
@@ -37,61 +22,13 @@ namespace {
 
 namespace facade = sf4e::NetplayFacade;
 
-// A look being grabbed (over one frame, or three for a cut-out) and the time the game's frames have spent on it.
-struct Grabbing {
-	Grabbing(LookKey key, sfxt::preview::LookStyle style) : look(std::move(key)), grab(style) {}
-	LookKey look;
-	sfxt::preview::LookGrab grab;
-	std::chrono::steady_clock::duration spent{};
-};
-
 struct State {
 	EditorJourney journey;
 	std::optional<sfxt::game::FighterPalettes> before; // the visited fighter's record as the visit started
 	std::optional<EditResult> result;
-	std::optional<CostumePass> pass;
-	std::optional<Grabbing> grabbing;
-	std::size_t passTotal = 0;
-	ULONGLONG passStarted = 0;
-	bool passLogged = false;
-	bool passUnavailable = false; // the pictures' writer could not start: no pass in this process (logged)
-	bool pictureMode = false;
 	std::uint32_t editorFrames = 0;
 };
 State s_state;
-
-LookKey KeyOf(int fighter, int costume)
-{
-	return {roster::FighterAt(fighter)->code, costume};
-}
-
-// Every fighter's every costume, in roster order.
-std::vector<LookKey> AllLooks()
-{
-	std::vector<LookKey> all;
-	for (int fighter = 0; fighter < roster::FighterCount(); ++fighter)
-		for (int costume = 0; costume < roster::FighterAt(fighter)->costumes; ++costume) all.push_back(KeyOf(fighter, costume));
-	return all;
-}
-
-// Every look not yet taken: the team's fighters and the remembered ones first, then the roster in order.
-std::vector<LookKey> Todo()
-{
-	std::vector<int> order;
-	const PlayerPick& pick = CurrentPick(Whose::Player);
-	order.push_back(pick.team.point.id);
-	order.push_back(pick.team.partner.id);
-	for (const auto& [fighter, look] : RememberedLooks(Whose::Player)) order.push_back(fighter);
-	for (int fighter = 0; fighter < roster::FighterCount(); ++fighter) order.push_back(fighter);
-	std::vector<LookKey> todo;
-	std::set<int> seen;
-	for (const int fighter : order) {
-		if (!roster::FighterAt(fighter) || !seen.insert(fighter).second) continue;
-		for (int costume = 0; costume < roster::FighterAt(fighter)->costumes; ++costume)
-			if (!HasLook(KeyOf(fighter, costume))) todo.push_back(KeyOf(fighter, costume));
-	}
-	return todo;
-}
 
 Place PlaceNow()
 {
@@ -129,11 +66,6 @@ void Carry(const Ask& ask)
 	if (ask.costume && ask.slot) sfxt::game::ShowCostume(*ask.costume, *ask.slot);
 }
 
-void SetPictureMode(bool on)
-{
-	if (on != s_state.pictureMode) sfxt::game::SetPictureMode(s_state.pictureMode = on);
-}
-
 // The local member's seat, if they sit at a table.
 const sf4e::room::Table* SeatTable(const facade::RuntimeSnapshot& snapshot, int* seat)
 {
@@ -146,7 +78,7 @@ const sf4e::room::Table* SeatTable(const facade::RuntimeSnapshot& snapshot, int*
 
 // Where the player's seat is: free to change their look, Ready, or in a match on its way (the room's own rule for a
 // change of fighter or appearance, ChangingFighterHold). After a game (post-match, or one that failed) the seat is as
-// free as before it until a Ready: the pass resumes there, and a Ready for rematch sends it aside again.
+// free as before it until a Ready.
 SeatState SeatNow()
 {
 	if (!EmberRuntimeRunning()) return SeatState::Free;
@@ -160,67 +92,6 @@ SeatState SeatNow()
 	case sf4e::room::SeatHold::None: return SeatState::Free;
 	case sf4e::room::SeatHold::UnreadyFirst: return SeatState::Ready;
 	default: return SeatState::MatchStarting;
-	}
-}
-
-// What the cut-out's frame held, or why there is none: for the log.
-std::string HowTaken(const sfxt::preview::LookGrab& grab, const sfxt::preview::LookSources& sources)
-{
-	if (sfxt::preview::LookStyle::Wall == kLookStyle) return "walled";
-	if (!sources.cutOut) return "walled, no cut-out: " + sources.noCutOut;
-	const sfxt::preview::twobackdrops::Counts& drawn = grab.Drawn();
-	char line[160];
-	std::snprintf(line, sizeof line, "cut out: %d backdrop draws left out, %d figure draws, %dx (the scene %dx)", drawn.backdrop, drawn.figure,
-		drawn.samples, drawn.sceneSamples);
-	return line;
-}
-
-long long Ms(std::chrono::steady_clock::duration spent)
-{
-	return std::chrono::duration_cast<std::chrono::milliseconds>(spent).count();
-}
-
-// A grab left before its frames are taken: the look is taken again once the pass has the game back.
-void DropGrab()
-{
-	if (!s_state.grabbing) return;
-	s_state.grabbing.reset();
-	s_state.pass->Retake();
-}
-
-// One frame of the look being grabbed. Once its frames are taken the pass moves on: the sources go to the writer (the
-// encodes and the files are its, SfxtLookCache), whose report is logged (TakeReports); a look it could not write is in
-// no index, so the next start takes it again.
-void GrabFrame(IDirect3DDevice9* device)
-{
-	Grabbing& g = *s_state.grabbing;
-	const auto started = std::chrono::steady_clock::now();
-	const sfxt::preview::LookGrab::Progress progress = g.grab.Frame(device);
-	g.spent += std::chrono::steady_clock::now() - started;
-	if (progress == sfxt::preview::LookGrab::Progress::Waiting) return;
-	const bool taken = progress == sfxt::preview::LookGrab::Progress::Done;
-	if (taken) {
-		char note[256];
-		std::snprintf(note, sizeof note, "%s; %lld ms in the game's frames", HowTaken(g.grab, g.grab.Sources()).c_str(), Ms(g.spent));
-		WriteLook(g.look, std::move(g.grab.Sources()), note);
-	} else {
-		sfxt::Log("costumes: %s costume %d NOT taken (%lld ms): %s", g.look.fighter.c_str(), g.look.costume + 1, Ms(g.spent),
-			g.grab.Failure().c_str());
-	}
-	s_state.pass->Captured(taken);
-	s_state.grabbing.reset();
-}
-
-// The writer's reports, logged.
-void TakeReports()
-{
-	while (const std::optional<LookWritten> report = TakeWrittenLook()) {
-		if (report->failure.empty())
-			sfxt::Log("costumes: %s costume %d taken (%s, %lld ms written by the writer)", report->key.fighter.c_str(), report->key.costume + 1,
-				report->note.c_str(), report->writeMs);
-		else
-			sfxt::Log("costumes: %s costume %d NOT written (%lld ms in the writer): %s; taken again at the next start", report->key.fighter.c_str(),
-				report->key.costume + 1, report->writeMs, report->failure.c_str());
 	}
 }
 
@@ -244,10 +115,13 @@ void PointAtTheEdit(EditResult& result, const std::optional<sfxt::game::FighterP
 			}
 }
 
-void RunVisit(const Seen& seen)
+} // namespace
+
+void Frame()
 {
 	State& s = s_state;
-	SetPictureMode(false); // the player sees their own colours
+	const Seen seen = Observe();
+	if (!s.journey.Active()) return;
 	Ask ask;
 	std::optional<EditResult> result = s.journey.Step(seen, sfxt::game::CommitsSeen(), ask);
 	// The player has the editor from here: what it shows (a costume the editor does not offer would leave it on its own).
@@ -260,60 +134,6 @@ void RunVisit(const Seen& seen)
 		s.result = std::move(result);
 	}
 	Carry(ask);
-}
-
-void RunPass(IDirect3DDevice9* device, const Seen& seen)
-{
-	State& s = s_state;
-	if (s.pass) TakeReports();
-	if (!s.pass) {
-		const std::optional<CacheStamp> stamp = GameStamp();
-		if (s.passUnavailable || !stamp || !EmberRuntimeRunning()) return;
-		switch (OpenLooks(*stamp)) {
-		case Opening::Reading: return;
-		case Opening::Unavailable: s.passUnavailable = true; return;
-		case Opening::Open: break;
-		}
-		s.pass.emplace(Todo());
-		s.passTotal = LookCount() + s.pass->Left();
-		s.passStarted = GetTickCount64();
-		sfxt::Log("costumes: %zu of %zu costume pictures to take", s.pass->Left(), s.passTotal);
-	}
-	if (s.pass->Finished()) {
-		if (!s.passLogged)
-			sfxt::Log("costumes: the pass is done: %zu looks, %zu given up, %.0f s since it started", LookCount(),
-				s.pass->GivenUp().size(), (GetTickCount64() - s.passStarted) / 1000.0);
-		s.passLogged = true;
-		static const std::vector<LookKey> all = AllLooks();
-		FrameLooks(all, s.pass->GivenUp().empty()); // the backdrop once every look is taken, then the framing rule
-		return;
-	}
-	// A battle armed for the next Versus (a room's, or the developer's) is a match on its way too, as is a Training launch
-	// armed for the main menu, and a room match that is entered and not yet closed (its battle, its outro, the way back)
-	// holds the game whatever the seat says.
-	const bool mayRun = ShellShown() && SeatNow() == SeatState::Free && !sfxt::game::LaunchArmed() && !sfxt::game::TrainingLaunchArmed() &&
-		RoomBattles().Idle();
-	Ask ask;
-	const CostumePass::Frame frame = s.pass->Step(mayRun, seen, ask);
-	Carry(ask);
-	SetPictureMode(frame.pictureMode);
-	if (!frame.pictureMode) DropGrab(); // stepped aside: the frames to come may not show the look
-	if (frame.capture) s.grabbing.emplace(*frame.capture, kLookStyle);
-	if (s.grabbing) GrabFrame(device);
-}
-
-} // namespace
-
-void Frame(IDirect3DDevice9* device)
-{
-	const Seen seen = Observe();
-	// A visit has the mode whenever there is one, from wherever the pass left it; the pass only when there is none.
-	if (s_state.journey.Active()) {
-		DropGrab();
-		RunVisit(seen);
-	} else {
-		RunPass(device, seen);
-	}
 }
 
 std::optional<EditRefusal> Edit(int fighter, int costume, int slot)
@@ -346,11 +166,6 @@ bool PlayerInEditor()
 std::optional<EditResult> TakeEditResult()
 {
 	return std::exchange(s_state.result, std::nullopt);
-}
-
-bool PassHoldsGame()
-{
-	return s_state.pass && s_state.pass->HoldsGame() && !s_state.journey.Active();
 }
 
 } // namespace sfxte::costumes

@@ -1,9 +1,9 @@
-// The Customize mode driven from Ember (src/ember/SfxtCustomizeFlow, SfxtCostumePass) against a made-up game that
+// The Customize mode driven from Ember (src/ember/SfxtCustomizeFlow) against a made-up game that
 // answers each request the way the game's Customize mode does: an entry takes a frame to leave the main menu, the select
 // hands the editor the chosen fighter on a confirm and the editor opens some frames later on costume 1, slot 1, Back
 // leaves the editor for the select and the select for the main menu. The driver's way in and out, the player's visit
-// (with the room's refusals), the pass's pictures, its stepping aside and going on, a picture asked for again, and the
-// cache's stamp.
+// (with the room's refusals, from the main menu only, back only at a main menu that takes input), and the pictures'
+// cache stamp.
 
 #include "ember/SfxtCostumePass.hxx"
 #include "ember/SfxtCustomizeFlow.hxx"
@@ -234,29 +234,6 @@ void AVisitIsRefusedWhileReadyOrAMatchStartsAndF10LeavesIt() {
 	CHECK(game.place == Place::MainMenu);
 }
 
-// The pass has the mode under the shell (another fighter's editor open): a visit takes it over where it is, with no
-// way back to the main menu first.
-void AVisitTakesTheModeOverFromThePass() {
-	FakeGame game;
-	CostumePass pass({{"RYU", 0}, {"RYU", 1}});
-	for (int frame = 0; frame < 2000 && !(game.editor && game.fighter == "RYU"); ++frame) {
-		Ask ask;
-		pass.Step(true, game.See(), ask);
-		game.Answer(ask);
-	}
-	CHECK(pass.HoldsGame());
-	const int entries = game.entries;
-	EditorJourney journey;
-	CHECK(!journey.Start({"KEN", 1, 0}, Place::Customizing, SeatState::Free, 0));
-	for (int frame = 0; journey.Now() != EditorJourney::Stage::Editing && frame < 2000; ++frame) {
-		Ask ask;
-		journey.Step(game.See(), 0, ask);
-		game.Answer(ask);
-	}
-	CHECK(game.fighter == "KEN" && game.costume == 1);
-	CHECK_EQ(game.entries, entries);
-}
-
 // A costume the editor's own pages do not offer (Alternate behind the menus' DLC gate): the visit gives up on it after
 // a round of pages and opens the slot on the costume the editor shows.
 void AVisitToACostumeTheEditorDoesNotOfferStaysOnItsOwn() {
@@ -289,138 +266,40 @@ void AVisitThatCannotReachTheEditorGivesUp() {
 	CHECK(frame > EditorJourney::kOpenTimeoutFrames);
 }
 
-// One pass run while it may: what it captured, in order.
-std::vector<LookKey> RunPass(CostumePass& pass, FakeGame& game, int frames, bool mayRun = true, bool fail = false) {
-	std::vector<LookKey> taken;
-	for (int frame = 0; frame < frames && !pass.Finished(); ++frame) {
+// A visit's way back ends at a main menu that takes input, not while it loads: the shell is back only then, as a fresh
+// arrival at the main menu.
+void AVisitEndsOnlyAtAMainMenuThatTakesInput() {
+	FakeGame game;
+	EditorJourney journey;
+	CHECK(!journey.Start({"RYU", 0, 0}, Place::MainMenu, SeatState::Free, 0));
+	for (int frame = 0; journey.Now() != EditorJourney::Stage::Editing && frame < 2000; ++frame) {
 		Ask ask;
-		const CostumePass::Frame step = pass.Step(mayRun, game.See(), ask);
-		if (step.capture) {
-			// The picture is taken from a frame the editor drew quietly, on the look asked for.
-			CHECK(step.pictureMode);
-			CHECK(game.editor && game.fighter == step.capture->fighter && game.costume == step.capture->costume);
-			taken.push_back(*step.capture);
-			pass.Captured(!fail);
-		}
+		journey.Step(game.See(), 0, ask);
 		game.Answer(ask);
 	}
-	return taken;
-}
-
-void ThePassTakesEveryLookAndLeavesTheModeWhenDone() {
-	FakeGame game;
-	CostumePass pass({{"RYU", 0}, {"RYU", 1}, {"RYU", 2}, {"MGM", 0}});
-	const std::vector<LookKey> taken = RunPass(pass, game, 20000);
-	CHECK(pass.Finished());
-	CHECK(taken == (std::vector<LookKey>{{"RYU", 0}, {"RYU", 1}, {"RYU", 2}, {"MGM", 0}}));
-	CHECK(game.place == Place::MainMenu);
-	CHECK(!pass.HoldsGame());
-	CHECK_EQ(game.entries, 1);
-	CHECK(pass.GivenUp().empty());
-}
-
-void ThePassStepsAsideAndGoesOn() {
-	FakeGame game;
-	CostumePass pass({{"RYU", 0}, {"KEN", 0}, {"KEN", 1}});
-	// It may not run: nothing is asked, the game stays at the main menu.
-	CHECK(RunPass(pass, game, 300, false).empty());
-	CHECK(!pass.HoldsGame());
-	CHECK_EQ(game.entries, 0);
-	// It runs until the first picture and a little more: it holds the game in the mode.
-	std::vector<LookKey> taken;
-	for (int frame = 0; frame < 20000 && taken.empty(); ++frame) {
-		Ask ask;
-		const CostumePass::Frame step = pass.Step(true, game.See(), ask);
-		if (step.capture) {
-			taken.push_back(*step.capture);
-			pass.Captured(true);
-		}
-		game.Answer(ask);
-	}
-	RunPass(pass, game, 40);
-	CHECK(pass.HoldsGame());
-	// A match is wanted (or the player closed the shell): it steps aside, back to the main menu, and asks nothing more.
-	// It holds the game the whole way, the main menu's loading included, and lets go only once the menu takes input:
-	// a pass that let go while the menu loaded handed the shell a fresh arrival at the main menu, which opened the shell
-	// again and let the pass take the game straight back into the mode.
+	journey.Leave();
 	bool loadingSeen = false;
-	for (int frame = 0; frame < 2000 && pass.HoldsGame(); ++frame) {
+	std::optional<EditResult> result;
+	for (int frame = 0; frame < 2000 && !result; ++frame) {
 		Ask ask;
 		const Seen seen = game.See();
 		loadingSeen = loadingSeen || seen.place == Place::MenuLoading;
-		pass.Step(false, seen, ask);
-		CHECK(pass.HoldsGame() || seen.place == Place::MainMenu);
+		result = journey.Step(seen, 0, ask);
+		CHECK(!result || seen.place == Place::MainMenu);
 		game.Answer(ask);
 	}
 	CHECK(loadingSeen);
-	CHECK(!pass.HoldsGame());
-	CHECK(game.place == Place::MainMenu);
-	CHECK_EQ(pass.Left(), 2u);
-	// It may again: it goes on with what is left.
-	const std::vector<LookKey> rest = RunPass(pass, game, 20000);
-	CHECK(rest == (std::vector<LookKey>{{"KEN", 0}, {"KEN", 1}}));
-	CHECK(pass.Finished());
-	CHECK_EQ(game.entries, 2);
+	CHECK(result && !journey.Active());
 }
 
-// A picture whose frames were left (the player's visit took the mode meanwhile) is asked for again once the look has
-// settled anew, and nothing is asked while the pass waits for it.
-void APictureLeftUnfinishedIsAskedForAgain() {
-	FakeGame game;
-	CostumePass pass({{"RYU", 0}});
-	std::optional<LookKey> asked;
-	for (int frame = 0; frame < 20000 && !asked; ++frame) {
-		Ask ask;
-		asked = pass.Step(true, game.See(), ask).capture;
-		game.Answer(ask);
+// A visit starts only from a main menu that takes input.
+void AVisitStartsOnlyAtTheMainMenu() {
+	for (const Place place : {Place::MenuLoading, Place::Entering, Place::Customizing, Place::Elsewhere}) {
+		EditorJourney journey;
+		CHECK(journey.Start({"RYU", 0, 0}, place, SeatState::Free, 0) == EditRefusal::NotAtMainMenu);
+		CHECK(!journey.Active());
 	}
-	CHECK(asked && *asked == (LookKey{"RYU", 0}));
-	for (int frame = 0; frame < 50; ++frame) {
-		Ask ask;
-		const CostumePass::Frame step = pass.Step(true, game.See(), ask);
-		CHECK(step.pictureMode && !step.capture);
-		game.Answer(ask);
-	}
-	pass.Retake();
-	std::optional<LookKey> again;
-	int frames = 0;
-	for (; frames < 20000 && !again; ++frames) {
-		Ask ask;
-		again = pass.Step(true, game.See(), ask).capture;
-		game.Answer(ask);
-	}
-	CHECK(again && *again == (LookKey{"RYU", 0}));
-	CHECK(frames >= CostumePass::kSettleFrames);
-	pass.Captured(true);
-	CHECK_EQ(pass.Left(), 0u);
-	CHECK(pass.GivenUp().empty());
 }
-
-void ALookThatCannotBeTakenIsGivenUp() {
-	FakeGame game;
-	CostumePass failing({{"RYU", 0}});
-	RunPass(failing, game, 20000, true, true);
-	CHECK(failing.Finished());
-	CHECK(failing.GivenUp() == (std::vector<LookKey>{{"RYU", 0}}));
-	// A fighter the select never hands over (the game lacks them): given up after the timeout, then the next.
-	FakeGame stuck;
-	CostumePass pass({{"ZZZ", 0}, {"RYU", 0}});
-	std::vector<LookKey> taken;
-	for (int frame = 0; frame < 20000 && !pass.Finished(); ++frame) {
-		Ask ask;
-		const CostumePass::Frame step = pass.Step(true, stuck.See(), ask);
-		if (step.capture) {
-			taken.push_back(*step.capture);
-			pass.Captured(true);
-		}
-		// The select hands an unknown fighter nobody: it loads the editor of whoever the cursor is on.
-		if (ask.fighter && *ask.fighter == "ZZZ") ask.fighter = std::string("ABL");
-		stuck.Answer(ask);
-	}
-	CHECK(pass.GivenUp() == (std::vector<LookKey>{{"ZZZ", 0}}));
-	CHECK(taken == (std::vector<LookKey>{{"RYU", 0}}));
-}
-
 void TheCacheIsKeyedByTheGameDataAndTheFormat() {
 	CHECK_EQ(FileName({"RYU", 0}), std::string("RYU-1.png"));
 	CHECK_EQ(FileName({"MGM", 0}), std::string("MGM-1.png"));
@@ -449,12 +328,9 @@ int main() {
 	AVisitOpensTheEditorLeavesTheGameToThePlayerAndComesBack();
 	AVisitIsRefusedWhileReadyOrAMatchStartsAndF10LeavesIt();
 	AVisitThatCannotReachTheEditorGivesUp();
-	AVisitTakesTheModeOverFromThePass();
 	AVisitToACostumeTheEditorDoesNotOfferStaysOnItsOwn();
-	ThePassTakesEveryLookAndLeavesTheModeWhenDone();
-	ThePassStepsAsideAndGoesOn();
-	APictureLeftUnfinishedIsAskedForAgain();
-	ALookThatCannotBeTakenIsGivenUp();
+	AVisitEndsOnlyAtAMainMenuThatTakesInput();
+	AVisitStartsOnlyAtTheMainMenu();
 	TheCacheIsKeyedByTheGameDataAndTheFormat();
 	std::puts("costume_flow_test: ok");
 	return 0;

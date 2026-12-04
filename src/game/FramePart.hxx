@@ -4,7 +4,7 @@
 // game thread is in now, how many battle updates have begun and how many frame ends it has reached (so a thread stuck
 // anywhere, not only inside an update, is seen), and which thread it is. The parts: a battle update (game/BattleDriver;
 // under a room's match a rollback step), the frame end's netplay poll and the limiter's wait (game/FrameLimiter), the
-// overlay's present (ember/EmberHost Frame: the sidecar's frame work, with the costume pass, Ember's start, Ember's tick
+// overlay's present (ember/EmberHost Frame: the sidecar's frame work, with the Customize visit, Ember's start, Ember's tick
 // (the runtime and the helper's I/O) and the overlay's draw as parts of their own); anything else is the game's own code. The game
 // presents inside its frame end, after the netplay poll. Every writer is the game thread; readers only read the atomics.
 //

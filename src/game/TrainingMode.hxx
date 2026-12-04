@@ -99,9 +99,7 @@ private:
 	bool leaving_ = false;
 };
 
-// A launch's way into Training, one state. A launch is armed at once and entered when the main menu takes input: the
-// costume pass may hold the Customize mode under the shell for a moment and steps aside for an armed launch
-// (SfxtCostumes). The Training mode the entry makes binds it; that mode's first step skips the select screens (as often
+// A launch's way into Training, one state. A launch is armed at once and entered when the main menu takes input. The Training mode the entry makes binds it; that mode's first step skips the select screens (as often
 // as the game asks), and the skip taken first hands the launch over for the fill; the mode stays filled, still skipping,
 // until another mode is made or the main menu is back. It is given up when the main menu does not come back within
 // kArmFrameEnds, or when the main menu is back before the fill. Pure: the clock is the caller's frame ends, a mode is an
@@ -151,7 +149,7 @@ bool TrainingLaunchAvailable();
 std::optional<TrainingRefusal> ArmTraining(const TrainingLaunch& launch);
 // Once a frame: enters an armed launch when the main menu takes input; GaveUp once when it could not (MenuFlow logs why).
 TrainingArm::Step PumpTraining();
-// A launch is armed and not yet taken by its battle's Request (the costume pass steps aside meanwhile). Any thread.
+// A launch is armed and not yet taken by its battle's Request. Any thread.
 bool TrainingLaunchArmed();
 // The Training battle now (any thread).
 TrainingFollow::View TrainingNow();
