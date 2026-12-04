@@ -77,6 +77,7 @@ void Coverage::Begin() {
 
 void Coverage::Count(std::string key) {
 	if (ended_) return;
+	if (frame_ >= 0 && battle_[key] < kTracedPerKey) netplay::Logf(log_, "coverage: frame %d: %s", frame_, key.c_str());
 	++battle_[key];
 	++run_[std::move(key)];
 }

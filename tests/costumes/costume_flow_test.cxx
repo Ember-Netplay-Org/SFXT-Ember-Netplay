@@ -2,10 +2,13 @@
 // answers each request the way the game's Customize mode does: an entry takes a frame to leave the main menu, the select
 // hands the editor the chosen fighter on a confirm and the editor opens some frames later on costume 1, slot 1, Back
 // leaves the editor for the select and the select for the main menu. The driver's way in and out, the player's visit
-// (with the room's refusals), the pass's pictures, its stepping aside and going on, and the cache's stamp.
+// (with the room's refusals), the pass's pictures, its stepping aside and going on, a picture asked for again, and the
+// cache's stamp.
 
 #include "ember/SfxtCostumePass.hxx"
 #include "ember/SfxtCustomizeFlow.hxx"
+#include "ember/SfxtLookCache.hxx"
+#include "preview/LookFit.hxx"
 
 #include <cstdio>
 #include <string>
@@ -327,6 +330,39 @@ void ThePassStepsAsideAndGoesOn() {
 	CHECK_EQ(game.entries, 2);
 }
 
+// A picture whose frames were left (the player's visit took the mode meanwhile) is asked for again once the look has
+// settled anew, and nothing is asked while the pass waits for it.
+void APictureLeftUnfinishedIsAskedForAgain() {
+	FakeGame game;
+	CostumePass pass({{"RYU", 0}});
+	std::optional<LookKey> asked;
+	for (int frame = 0; frame < 20000 && !asked; ++frame) {
+		Ask ask;
+		asked = pass.Step(true, game.See(), ask).capture;
+		game.Answer(ask);
+	}
+	CHECK(asked && *asked == (LookKey{"RYU", 0}));
+	for (int frame = 0; frame < 50; ++frame) {
+		Ask ask;
+		const CostumePass::Frame step = pass.Step(true, game.See(), ask);
+		CHECK(step.pictureMode && !step.capture);
+		game.Answer(ask);
+	}
+	pass.Retake();
+	std::optional<LookKey> again;
+	int frames = 0;
+	for (; frames < 20000 && !again; ++frames) {
+		Ask ask;
+		again = pass.Step(true, game.See(), ask).capture;
+		game.Answer(ask);
+	}
+	CHECK(again && *again == (LookKey{"RYU", 0}));
+	CHECK(frames >= CostumePass::kSettleFrames);
+	pass.Captured(true);
+	CHECK_EQ(pass.Left(), 0u);
+	CHECK(pass.GivenUp().empty());
+}
+
 void ALookThatCannotBeTakenIsGivenUp() {
 	FakeGame game;
 	CostumePass failing({{"RYU", 0}});
@@ -364,6 +400,12 @@ void TheCacheIsKeyedByTheGameDataAndTheFormat() {
 	CHECK(!ReadStamp("only one line"));
 	CHECK(!ReadStamp("data\nnot a number\n"));
 	CHECK(!ReadStamp("\n1\n"));
+	// The style is in the format: walled pictures and cut-outs never share a folder, and a folder of walled pictures
+	// stays valid for LookStyle::Wall.
+	CHECK_EQ(GrabFormat(sfxt::preview::LookStyle::Wall), 2);
+	CHECK(GrabFormat(sfxt::preview::LookStyle::CutOut) != GrabFormat(sfxt::preview::LookStyle::Wall));
+	// A new framing rule recrops every picture from its sources (crop.txt): the cut-outs' rule is version 5.
+	CHECK_EQ(sfxt::preview::FitRule{}.version, 5);
 }
 
 } // namespace
@@ -378,6 +420,7 @@ int main() {
 	AVisitToACostumeTheEditorDoesNotOfferStaysOnItsOwn();
 	ThePassTakesEveryLookAndLeavesTheModeWhenDone();
 	ThePassStepsAsideAndGoesOn();
+	APictureLeftUnfinishedIsAskedForAgain();
 	ALookThatCannotBeTakenIsGivenUp();
 	TheCacheIsKeyedByTheGameDataAndTheFormat();
 	std::puts("costume_flow_test: ok");

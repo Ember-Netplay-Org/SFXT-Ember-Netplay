@@ -1,5 +1,6 @@
 // preview/PreviewImage (src/preview/PreviewImage.hxx): the viewer box in a frame's pixels at several sizes and aspects,
-// clipped; the crop; the area-average shrink; the PNG (signature, chunk order, the image data inflating to the rows);
+// clipped; the crop; the area-average shrink; the PNG (signature, chunk order, the image data inflating to the rows; RGB
+// and RGBA);
 // capture.txt's commands.
 
 #include <zlib.h>
@@ -74,7 +75,7 @@ void TheShrinkAveragesAreas()
 void ThePngHasItsChunksAndRows()
 {
 	const Bgra picture = Solid(3, 2, 10, 20, 30);
-	const std::vector<std::uint8_t> png = EncodePng(picture);
+	const std::vector<std::uint8_t> png = EncodePng(picture, PngChannels::Rgb);
 	const std::vector<std::uint8_t> signature{0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
 	CHECK(std::equal(signature.begin(), signature.end(), png.begin()));
 	CHECK_EQ(BigEndian(png, 8), 13u);
@@ -101,7 +102,7 @@ void ThePngReadsBack()
 {
 	Bgra picture{5, 3, std::vector<std::uint8_t>(5 * 3 * 4)};
 	for (std::size_t i = 0; i < picture.pixels.size(); ++i) picture.pixels[i] = static_cast<std::uint8_t>(i % 4 == 3 ? 0xFF : i * 37 + 11);
-	const std::vector<std::uint8_t> png = EncodePng(picture);
+	const std::vector<std::uint8_t> png = EncodePng(picture, PngChannels::Rgb);
 	const std::optional<Bgra> back = DecodePng(png);
 	CHECK(back && back->width == 5 && back->height == 3 && back->pixels == picture.pixels);
 	CHECK(!DecodePng({}));
@@ -109,6 +110,21 @@ void ThePngReadsBack()
 	std::vector<std::uint8_t> grey = png;
 	grey[25] = 0; // colour type 0: not what EncodePng writes
 	CHECK(!DecodePng(grey));
+}
+
+// A cut-out keeps its alpha: colour type 6, four bytes a pixel, every pixel read back as written; an RGB file reads
+// as opaque whatever the picture's alpha was.
+void ThePngKeepsAlphaWhenAsked()
+{
+	Bgra picture{5, 3, std::vector<std::uint8_t>(5 * 3 * 4)};
+	for (std::size_t i = 0; i < picture.pixels.size(); ++i) picture.pixels[i] = static_cast<std::uint8_t>(i * 53 + 7);
+	const std::vector<std::uint8_t> png = EncodePng(picture, PngChannels::Rgba);
+	CHECK_EQ(int(png[25]), 6);
+	const std::optional<Bgra> back = DecodePng(png);
+	CHECK(back && back->width == 5 && back->height == 3 && back->pixels == picture.pixels);
+	const std::optional<Bgra> opaque = DecodePng(EncodePng(picture, PngChannels::Rgb));
+	CHECK(opaque.has_value());
+	for (std::size_t i = 0; i < picture.pixels.size(); ++i) CHECK_EQ(int(opaque->pixels[i]), i % 4 == 3 ? 0xFF : int(picture.pixels[i]));
 }
 
 } // namespace
@@ -120,5 +136,6 @@ int main()
 	TheShrinkAveragesAreas();
 	ThePngHasItsChunksAndRows();
 	ThePngReadsBack();
+	ThePngKeepsAlphaWhenAsked();
 	return 0;
 }

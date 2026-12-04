@@ -3,7 +3,11 @@
 how alike the two pictures of each frame are: the same battle frame must look the same on both copies (fighters, camera,
 effects), whatever each copy's window size.
 
-    frame-pair.py a.frames b.frames [--out DIR] [--worst N]
+    frame-pair.py a.frames b.frames [--out DIR] [--worst N] [--logs a.log b.log]
+
+With --logs (the copies' sfxt.log with SFXT_PRESENT_PROBE lines) the frames either copy SHOWED PREDICTED are left out:
+a frame F that a later rollback replayed (loaded L < F <= shown S) was drawn from a guess about the other player's input,
+so it may differ legitimately; what is left must be equal.
 
 Both pictures are shrunk to 320x180 grey; per frame the mean absolute difference, and the left and right halves' apart
 (a camera that differs moves the whole picture: both halves differ; an effect differs in one place). Writes
@@ -11,6 +15,7 @@ Both pictures are shrunk to 320x180 grey; per frame the mean absolute difference
 """
 import argparse
 import os
+import re
 import sys
 
 import numpy as np
@@ -32,6 +37,17 @@ def by_shown(path):
     return frames
 
 
+def predicted(log):
+    """The frames this copy showed before a rollback corrected them."""
+    out = set()
+    for line in open(log, encoding="utf-8", errors="replace"):
+        m = re.search(r"rollback: present \d+: shown (\d+) -> loaded (\d+)", line)
+        if m:
+            shown, loaded = int(m.group(1)), int(m.group(2))
+            out.update(range(loaded + 1, shown + 1))
+    return out
+
+
 def small(rgb):
     return np.asarray(Image.fromarray(rgb).convert("L").resize((320, 180), Image.BILINEAR), np.float32)
 
@@ -42,10 +58,15 @@ def main():
     ap.add_argument("b")
     ap.add_argument("--out", default="frame-pair-out")
     ap.add_argument("--worst", type=int, default=12)
+    ap.add_argument("--logs", nargs=2)
     x = ap.parse_args()
     os.makedirs(x.out, exist_ok=True)
     a, b = by_shown(x.a), by_shown(x.b)
     common = sorted(set(a) & set(b))
+    if x.logs:
+        guessed = predicted(x.logs[0]) | predicted(x.logs[1])
+        print(f"{sum(1 for f in common if f in guessed)} frames left out: shown predicted on a copy")
+        common = [f for f in common if f not in guessed]
     rows = []
     for f in common:
         d = np.abs(small(a[f]) - small(b[f]))

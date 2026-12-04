@@ -8,5 +8,5 @@ target_sources(sfxt_battle PRIVATE "${SFXT_BATTLE_DIR}/BattleStack.cxx" "${SFXT_
     "${SFXT_BATTLE_DIR}/NetplayBattle.cxx")
 target_sources(sfxt_ember PRIVATE "${SFXT_EMBER_DIR}/RoomBattle.cxx" "${SFXT_EMBER_DIR}/SfxtVerification.cxx")
 target_link_libraries(sfxt_ember PUBLIC sfxt_battle)
-target_sources(sfxt_lab PRIVATE "${SFXT_LAB_DIR}/NetplayBot.cxx" "${SFXT_LAB_DIR}/NetplayRecord.cxx"
-    "${SFXT_LAB_DIR}/PresentProbe.cxx")
+target_sources(sfxt_lab PRIVATE "${SFXT_LAB_DIR}/NetplayBot.cxx" "${SFXT_LAB_DIR}/NetplayRecord.cxx" "${SFXT_LAB_DIR}/NetplayCoverage.cxx"
+    "${SFXT_LAB_DIR}/PresentProbe.cxx" "${SFXT_LAB_DIR}/PresentLook.cxx" "${SFXT_LAB_DIR}/DevFault.cxx")

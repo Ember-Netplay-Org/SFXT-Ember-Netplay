@@ -25,7 +25,9 @@
 
 #include "lab/LabInstall.hxx"
 #include "lab/NetplayBot.hxx"
+#include "lab/NetplayCoverage.hxx"
 #include "lab/NetplayRecord.hxx"
+#include "lab/DevFault.hxx"
 #include "lab/PresentProbe.hxx"
 #include "game/VersusLaunch.hxx"
 #endif
@@ -100,12 +102,6 @@ __declspec(naked) void IntegrityHook() {
 	}
 }
 
-// Each presented frame, before Ember's tick (sfxte::SidecarLayer::framePump): the crash record's frame (the game CRT's
-// purecall slot, a developer's fault).
-void SidecarFrame() {
-	crash::Frame();
-}
-
 // Who drives the battles of this process, decided once (ChooseBattleOwner) and nowhere else:
 //   RollbackCore  the default: the rollback core plays room matches (src/ember/RoomBattle over battle/NetplayBattle, its
 //                 hooks in one transaction after the port base's); every other battle runs the game's own update
@@ -143,31 +139,39 @@ void StartRollbackLab() {
 }
 
 // What a lab build lends a room's match: SFXT_NETPLAY_BOT, this machine's side played by a bot; SFXT_LAB_FRAMES, the
-// session's saves recorded; SFXT_PRESENT_PROBE, what each presented frame shows across a rollback (lab/PresentProbe).
+// session's saves recorded; SFXT_PRESENT_PROBE, what each presented frame shows across a rollback (lab/PresentProbe);
+// SFXT_LAB_SOUND, every sound the battle plays and starts; always, each battle's coverage line (lab/NetplayCoverage).
 battle::SaveWatch* NetplayRecord(battle::GameBattle& game) {
 	std::string why;
 	const auto log = [](std::string_view line) { Log("%.*s", static_cast<int>(line.size()), line.data()); };
 	battle::SaveWatch* watch = lab::NetplayRecordFromSwitches(game, instance::DataDir(), log, &why);
 	if (!why.empty()) Log("netplay: no frame record (%s)", why.c_str());
-	return lab::PresentProbeFromSwitch(game, watch, instance::DataDir(), log);
+	return lab::NetplayCoverage(game, lab::PresentProbeFromSwitch(game, watch, instance::DataDir(), log), log);
 }
 
-// SFXT_PRESENT_PROBE: every presented frame goes past the probe, which tags the developer's grabs.
-devgrab::FrameTag PresentedTag() {
-	const lab::PresentTag tag = lab::Presented();
-	return {static_cast<std::uint32_t>(tag.present), tag.shown, tag.spawnClock};
+// Each presented frame, before Ember's tick (sfxte::SidecarLayer::framePump): the crash record's first-frame work, a
+// developer's fault (SFXT_DEV_FAULT) when it is due.
+void SidecarFrame() {
+	crash::Frame();
+	lab::DevFaultFrame();
 }
 
-devgrab::Tagger FrameTagger() {
-	const char* on = getenv("SFXT_PRESENT_PROBE");
-	return on && atoi(on) ? &PresentedTag : nullptr;
+// Each finished frame (SidecarLayer::frameDrawn): the present probe's look (SFXT_PRESENT_PROBE), then the grab.
+void FrameDrawn(IDirect3DDevice9* device) {
+	const devgrab::FrameTag tag = lab::Presented();
+	if (devgrab::On()) devgrab::Frame(device, tag);
+}
+
+bool WatchesFrames() {
+	return lab::PresentProbeRequested() || devgrab::On();
 }
 
 sfxte::NetplayDevelopment NetplayDevelopment() {
 	std::string why;
 	battle::PadSource* bot = lab::NetplayBotFromSwitch(getenv("SFXT_NETPLAY_BOT"), &why);
 	if (!why.empty()) Log("netplay: no bot (%s)", why.c_str());
-	return {bot, &NetplayRecord};
+	const char* sound = getenv("SFXT_LAB_SOUND");
+	return {bot, &NetplayRecord, sound && atoi(sound) != 0};
 }
 #else
 BattleOwner ChooseBattleOwner() {
@@ -177,8 +181,15 @@ void StartRollbackLab() {}
 sfxte::NetplayDevelopment NetplayDevelopment() {
 	return {};
 }
-devgrab::Tagger FrameTagger() {
-	return nullptr;
+constexpr auto SidecarFrame = &crash::Frame;
+
+void FrameDrawn(IDirect3DDevice9* device) {
+	static std::uint32_t presents = 0;
+	devgrab::Frame(device, {++presents, -1, -1});
+}
+
+bool WatchesFrames() {
+	return devgrab::On();
 }
 #endif
 
@@ -259,7 +270,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {
 	const char* overlayEnv = getenv("SFXT_OVERLAY");
 	const char* presentEnv = getenv("SFXT_PRESENT_HOOK");
 	const bool overlay = !overlayEnv || atoi(overlayEnv);
-	const bool hooked = sfxte::InstallEmber({&SidecarFrame, nullptr, devgrab::Hook(FrameTagger())}, overlay, !presentEnv || atoi(presentEnv));
+	const bool hooked = sfxte::InstallEmber({SidecarFrame, nullptr, WatchesFrames() ? &FrameDrawn : nullptr}, overlay, !presentEnv || atoi(presentEnv));
 	LONG error = DetourTransactionCommit();
 	InstallGameMenuHooks(); // game/MenuFlow, game/VersusLaunch and game/FrameLimiter: a transaction of their own, after the sidecar's
 	// The guests' Mega Man and Pac-Man load through IntegrityHook: without the hooks, no guest (I10), before the

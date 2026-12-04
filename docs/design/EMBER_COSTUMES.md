@@ -10,6 +10,8 @@ to the maintainer's decisions of 2026-12-03:
 3. The opponent sees only the base outside the battle: the seat's faces and the costume's name, never a colour.
 4. The faces stay on the board, the team pane and the seats. The costume pictures are full-body figures, like SF4's and
    SFV Ember's look pictures, one per fighter per costume in the costume's own colours, taken by the automatic pass.
+5. (2026-12-04) The pictures are cut out: the figure on the pane, with no editor wall behind it (section 6.2), for the
+   default colours only; a custom colour stays as its chips beside the picture. The walled picture is the fallback.
 
 ## 1. What the player can do
 
@@ -122,10 +124,16 @@ what they ask.
   itself) while the pass steps aside: Back presses to the main menu, then the next picture when it may run again.
 - For each fighter and costume: the driver opens the editor on it, picture mode (CustomizeEditor) zeroes the shown
   slot's preview ids (the costume's own colours), the ten cluster flags (no pulse) and hides the button guide (the
-  "Default Palette" hint; guide vtbl[13](-1)); after `kSettleFrames` the frame as the game drew it is read back
-  (`preview::TakeLookPicture`: resolved when multisampled), the editor's model box on the 16:9 stage cropped and shrunk
-  to 256x320, written as `<settings>\looks\<CODE>-<costume>.png` (filter Sub). The player's decided colours are never
-  touched (the commit saves only those), and leaving picture mode puts every preview back.
+  "Default Palette" hint; guide vtbl[13](-1)); after `kSettleFrames` the look is grabbed (`preview::LookGrab`, over
+  three frames for a cut-out, section 6.2), framed by the rule (6.1) and written as
+  `<settings>\looks\<CODE>-<costume>.png`. The player's decided colours are never touched (the commit saves only
+  those), and leaving picture mode puts every preview back. A grab left unfinished (the pass steps aside, or the
+  player's visit takes the mode) is asked for again once the look has settled anew (`CostumePass::Retake`).
+- Only the grab is the game thread's (it reads the frames the game draws). The sources then go to the folder's writer
+  (`SfxtLookCache`, one owner: a thread of its own, at most two jobs at once), which encodes and writes the cut-out, the
+  source and the picture, makes the backdrop and recrops after a new framing rule; the game thread keeps the index and is
+  told when each look is written (`TakeWrittenLook`; the pass's `Captured` waits for it). Files are written whole (a
+  temporary file renamed). Before 2026-12-04 the encodes ran in the present: 76-95 ms menu frames every 2-3 s.
 - The order: the stored team's fighters and the remembered ones first, then the roster. A look the editor does not show
   in `kLookTimeoutFrames` is given up (logged; the next start tries again).
 - The cache: `looks\stamp.txt` holds the game data fingerprint with the roster's and the picture format; another stamp
@@ -158,16 +166,66 @@ the picture cache `SfxtLookCache`), not by a table of offsets:
    editor's whole model side, so there is no wider grab to retry with); no box, or one under 2 % or nearly the whole
    grab, is logged and framed as the standing figure at the model's place.
 6. **Cache**: `stamp.txt` holds the game data and the grab format (another takes the looks again); `crop.txt` the rule's
-   version (another recrops every picture from its source, two a frame, seconds). Before the backdrop is known a picture
-   is framed as a standing figure at the model's place; the picker decodes a recropped picture again
+   version (another recrops every picture from its sources, two a frame, seconds). Before the backdrop is known a walled
+   picture is framed as a standing figure at the model's place; the picker decodes a recropped picture again
    (`PicturesRevision`).
+
+Rules 1 to 3 frame the walled grab. A cut-out (6.2) needs none of the backdrop's machinery: its box is its coverage.
+
+### 6.2 The cut-out (as built 2026-12-04, after Kate's "Looks good just needs review for the cutouts")
+
+The pictures show the figure alone, as SF4's and SFV Ember's costume art does, made on the player's machine from their
+own game by drawing one frame's figure over two flat grounds: no model, no pre-made pictures, nothing of Capcom's art
+shipped. `preview::LookStyle` is the one choice (`kLookStyle` in `SfxtLookCache.hxx`): `CutOut` (built and the default)
+or `Wall` (the pictures before 6.2; its grab format 2 keeps an old cache valid).
+
+1. **The frames** (`preview::LookGrab`): the frame the pass asks for gives the walled source (`kSourceBox`, as before,
+   kept as `<CODE>-<n>.src.png`) and arms the two-backdrop grab (`src/preview/TwoBackdrops`); the next frame learns the
+   scene target (the target of its last depth-tested draw); the one after is grabbed.
+2. **The grabbed frame** (draw hooks on the device's SetRenderTarget and four Draw calls, untouched while nothing is
+   armed). The editor draws its scene into an offscreen target: four backdrop draws with depth testing off (the wall,
+   the poster with the fighter's name, a texture, the floor's multiply shade), then the figure from its first
+   depth-tested draw on (20 to 42 draws), then the post-processing reads the target (a downsample chain, a blur) and
+   composites it 1:1 onto the back buffer, then the UI. In the grabbed frame:
+   - the backdrop's draws are left out (so the name tag goes with them: it is the poster, backdrop draw 3, not one of
+     the figure's draws as the experiment below guessed);
+   - every figure draw is drawn twice more, into two targets of Ember's cleared black and white, each with its own
+     depth buffer, multisampled 4x (the first of 4x and 2x the device has for the format and D24S8);
+   - when the game leaves the scene target both are resolved and read, and the black one is resolved into the scene
+     target (unless the game's own target is multisampled), so the game's post-processing finishes the same
+     anti-aliased figure;
+   - the back buffer is read right after the composite's draw, before the UI (the ink swirl and the panels are UI).
+3. **The solve** (`preview::SolveCutOut`, pure): alpha = 1 - (white - black), the mean of three channels; colour = the
+   finished back buffer (the game's own tone, grade and bloom) less the grade's lift of black where the ground shows
+   through. The lift is measured per frame as the median finished colour of the bare pixels: (18, 12, 20) in the
+   editor. No tone curve is fitted or kept: the colour is the game's own. Light added rather than laid over (bloom
+   around Yoshimitsu's sword, Rufus's halo, Raven's neon, Jack's lamp) keeps its colour at low alpha: premultiplied
+   light that reads as a glow. Kept as `<CODE>-<n>.cut.png` (RGBA, premultiplied) of `kCutOutBox`: the scene has no
+   panels, so the box reaches from the stage's centre to its right and Hugo's leg is not cut by the panels' edge.
+4. **Edges**: multisampling, not a 2x render: it changes no viewport, scissor or shader, and the resolve gives exact
+   coverage. With the game's scene target not multisampled (every run so far) it is replaced by the resolved figure;
+   were it multisampled, the game's own scene would be finished as it is and alpha would come from Ember's 4x pair (the
+   log names both: "4x (the scene 0x)"). Not seen: `MSAA=4x` in the game's config left the back buffer and the
+   editor's scene target unmultisampled, so the second branch has not run.
+5. **The fit**: the box is every pixel covered from `kCoverageFloor` (8 of 255) up (`preview::CoverageBox`), exact, glow
+   left out; the same framing rule (4 of 6.1) fits it; the window's part outside the grab is clear
+   (`Outside::Clear`), so a figure whose feet the editor's camera cuts (Kuma, Pac-Man, Blanka, Bob) ends there instead
+   of being smeared down. The picture is written straight-alpha RGBA (`preview::Straighten`) for the picker's blend; a
+   glow takes its brightest channel as alpha.
+6. **The fallback**: a look whose cut-out cannot be made (the hooks refused, the frame was not the editor's, a target
+   could not be made or read) keeps its walled source and shows the walled picture, logged with the reason; `Wall`
+   style takes every look walled. The cache: grab format 3 (`GrabFormat(LookStyle)`), framing rule 5.
+7. **Cost**: the grab adds two frames and 75 to 195 ms of work a look (mean 104 ms on the laptop, 172 ms on the
+   desktop); the pass took 389 s for 155 looks (371 to 380 s walled). The folder holds 72 MB.
 
 ## 7. The picker (package F)
 
 See section 1. Costume pictures come through the picker's store (`SfxtPictures::Look`: decoded within the frame's
 budget, at most 12 kept); a costume the pass has not reached shows the card ground alone. The look pane draws the
-picture standing on its foot, centred, inside a 4:5 card as tall as the pane allows after the words (at 1280x720 about
-264x330, at 1080p about 304x380). Theme colours only.
+picture standing on its foot, centred, in a 4:5 box as tall as the pane allows after the words (at 1280x720 about
+264x330, at 1080p about 304x380): a cut-out on the pane itself, as SFV Ember's pick page draws its fighter (no card, no
+glow, gradient or floor), a walled picture on the card ground. A custom colour keeps the default colours' picture with
+the slot's chips under it. Theme colours only.
 
 ## 8. Addresses
 
@@ -258,9 +316,7 @@ colours ("Original / Own colours"); the room's seat caption names the costume al
    editor offers, and an Alternate costume keeps Own and Second colours (its custom slots stay at the save's values,
    usually the costume's own colours). Alternative: grant the Alternate licence bits in memory at boot (the files are on
    every copy), so its custom slots can be edited too.
-2. **The pictures' background.** They show the editor's brick wall, where SF4's and SFV's looks are cut out. Default:
-   keep it (consistent across all 155, cheap). Alternative: hide the editor's backdrop movie during the pass and cut the
-   figure out (not researched).
+2. **The pictures' background.** Settled 2026-12-04: cut out (section 6.2), the wall as the fallback.
 3. **A custom colour's picture.** The pane shows the costume in its own colours with the custom slot's chips under it
    (the maintainer's decision: pictures are the default colours only). Default: as built.
 4. **The help pages.** Ember marks the first-visit help as seen before it enters the mode (in memory; the save keeps it
@@ -289,3 +345,68 @@ crouched feet partly lost (Hugo); floor shadows gone; the name tag's letters mus
 does it). Not tested: glowing or transparent effects (Yoshimitsu's sword, Jack's lights), which add to the wall and would
 cut out with a wall-coloured glow.
 
+### The two-backdrop cut-out experiment (2026-12-04, not in the tree)
+
+Asked: clean cut-outs with no model, by drawing the same pose over black and over white and solving alpha =
+1 - (white - black) per pixel (colour premultiplied = black). Done for Ryu, Hugo and Yoshimitsu
+(`13-two-backdrop-cutouts.png`; the code is `notes\sfxt\costumes	wo-backdrop-probe.patch`, with `two.sh` and
+`two_sheet.py`: a developer probe on `SFXT_GRAB`, not kept in the tree).
+
+- **The editor's frame** (one frame's draw stream logged through detours of the device's Clear, SetRenderTarget and
+  Draw* calls): the scene goes to an offscreen 1280x720 target (with a second target bound beside it), cleared to 0;
+  draws 1 to 4 are its backdrop (an untextured quad, the wall's 1024x1024 texture, a 256x256 one, a 256x128 multiply
+  quad), all with depth off; then the model, about 24 indexed draws with depth on; then the post-processing (a
+  1280-640-320-160-80 downsample chain, a blur, and the composite onto the back buffer, 1:1); then the UI (GFx: the
+  panels, the button guide) on the back buffer. The backdrop is four identifiable draws, no RE of the scene needed.
+- **The same pose twice**: in one frame, the backdrop's draws are skipped and every model draw is drawn twice, into the
+  scene target (black) and into a target of Ember's cleared white with a depth buffer of its own; both are read as the
+  scene target is left for the post-processing. Nothing of the game's clock moves between the two: they are one frame's
+  draws. (A detail that cost a run: SetRenderTarget resets the viewport, which the game had set to the model's view; it
+  must be put back after each switch.)
+- **Result**: exact silhouettes (hair, Poison's whip in the earlier sample, Yoshimitsu's sword), no fringe, no holes, no
+  floor shadow (the multiply quad drawn twice leaves none visible), alpha 0 or 1 at the edges (no multisampling: the
+  edge is aliased at the grab's size and smooth once shrunk).
+- **What does not come for free**:
+  - the post-processing: the grab is taken before it, so there is no bloom (Yoshimitsu's sword keeps its green blade
+    but loses its halo) and no tone curve (skin a little brighter and warmer than the walled picture). The two-colour
+    maths cannot go through bloom (it spreads across the edge) or a non-linear tone map; the product should grab before
+    them and, if wanted, apply a fixed tone curve to the cut-out;
+  - the name tag is drawn inside the scene with depth on, among the model's draws: it comes out as part of the cut-out
+    (Hugo's hair touches it); the largest-part rule drops it where it stands apart; its own draw is still to be found
+    (its texture or its place in the order) so it can be skipped outright;
+  - multisampling (off in this config): with MSAA on, Ember's white target must be multisampled like the scene's and
+    both resolved before the solve (not tried); DXVK only (no Windows run).
+- **Cost**: two readbacks of the 1280x720 scene in the same frame (about 20 ms each) and a per-pixel solve: about 6 s
+  more for the 155 looks; no second frame, no extra settling.
+- **The fit rule** can take its box from the alpha directly (exact: the largest part above a small alpha), with no
+  backdrop model and no shadow test.
+
+### F. The cut-out (2026-12-04, laptop under Proton/DXVK and the desktop's native Direct3D 9)
+
+- **Run 1** (from an empty cache, `SFXT_TWO_PROBE`, a temporary probe that logged the grabbed frame's draws and drew
+  each alone): 155 of 155 cut out, 393 s. The probe showed the name tag is backdrop draw 3 (a 256x256 texture, depth
+  off), the same four backdrop draws in every look, and no depth-off draw after the figure's first. It also showed the
+  finished frame's black is (18, 12, 20), and Hugo cut by the panels' edge: the lift and `kCutOutBox` came of it.
+- **Run 2** (the lift, the wide box): 155 of 155 cut out, the pass 389 s (a build was running beside it), 75 to 186 ms a
+  look, mean 104 ms; nothing at the grab's left or right edge. Recropped by rule 5 (clear outside) from the kept sources.
+- **The review** (sheets `17-cutouts-155-pane.png`, `18-cutouts-155-checker.png` in sheet 16's order; the twelve hard
+  ones large and `19-cutout-edges-vs-model.png` at 4x beside the bake-off's model D): every picture looked at. No name
+  tag, no wall, no fringe on the pane or on white; edges soft over one or two pixels; props whole (Poison's whip,
+  Yoshimitsu's sword, Vega's claw, Ogre's hair); holes only where the figure has a gap (between arms and body, between
+  legs). Silhouette against the model's (another frame of the idle pose): IoU median 0.977, lowest 0.916. Colour against
+  the walled grab of the same look (another frame; the interior eroded 4 pixels): mean difference 5.2 levels of 255 per
+  channel (median over the roster), worst 11.5 (Kuma's Swap fur), the cut-out 2 to 3 levels darker (the wall's own bloom
+  is no longer added to the figure). Not right, and why: the editor's camera cuts the foot of the biggest figures, as in
+  the walled pictures (Kuma 1 to 3 at the seat, Pac-Man's log; a few rows of the soles of Blanka 1 and 2, Bob, Bryan,
+  Cole, Akuma, Heihachi, Ibuki 2, King, Mega Man, Rufus): they end in a straight line on the baseline. Glows read as
+  light on the pane and vanish on white, as added light does.
+- **Windows** (`laptop-setup\windows\sfxt-costume-pass.ps1`, the desktop's copy windowed, no input; it drew at
+  1024x768, a 4:3 frame): 155 of 155 cut out with 4x, the pass 635 s with two lab copies running beside it, 172 ms a
+  look. Its cut-outs agree with Proton's: interior colour means within 0.5 level (Ryu, Hugo), residual against its own
+  walled grabs 6.5 (Proton 5.2), `21-windows-vs-proton.png`.
+- **The picker** (`20-team-page-cutout-1280x720.png`, `-1600x900.png`): Hugo with Custom 1's chips, Toro, Yoshimitsu,
+  Mega Man on the pane. A soft contact shadow was tried as a mock on the 1600x900 shots (right of that sheet): on the
+  dark pane it is barely visible and the figures do not look pasted on without it, so none is drawn.
+- **Windows, again** (the final build, the kept looks recropped by rule 5 in 42 s): the same pictures. One of two starts
+  logged the game thread stuck in the frame limiter at the main menu for minutes before the pass could start (`hang:`
+  lines; the other start had one 5 s stall and went on): before any costume code runs, left with the integration line.

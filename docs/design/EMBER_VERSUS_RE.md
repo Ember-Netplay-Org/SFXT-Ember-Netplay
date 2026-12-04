@@ -168,7 +168,7 @@ The Setting is `RequestData` (Request +4). Offsets are into it. "Today" means `F
 | +0xA4 stage (16 B) | `FillRequest` | room stage + floor | no | deterministic | keep |
 | +0xB4 BGM | `FillRequest` | stage BGM table lookup (S 0x450320: plain search, no random) | no | deterministic | keep |
 | +0xB8, +0xBC | create-request group 7 | `ScreenSettings` +0x18, +0x1C (bytes) | yes | as the save | force constants |
-| +0xC0, +0xC4 | create-request group 7 | `ScreenSettings` +0x04 (-100) and +0x08 (+100) unless the display is wide (S 0x7D6FB0: display mode 2/3 or window aspect >= 1.5556) | yes (save **and** window aspect) | as the save and window | force constants |
+| +0xC0, +0xC4 | create-request group 7 | `ScreenSettings` +0x04 (-100) and +0x08 (+100) unless the display is wide (S 0x7D6FB0: display mode 2/3 or window aspect >= 1.5556) | yes (save **and** window aspect) | as the save and window | **each machine its own** (2026-12-04): its one reader is the HUD cockpit's bar placement (S 0x84B800, "_y" of two root clips and a 1280x106 rect at +0xC4 + 570); no simulation reader in the Steam corpus; left out of the Setting comparison (`setting::kOwnScreen`) |
 | +0xC8..+0xD0, +0xD4 string, +0xF0, +0xF4 vector | create-request group 7 | zero / empty | no | | |
 | +0x104..+0x183 | Setting ctor; create-request again | table S 0xF8A718 / C 0xF84718; when `ScreenSettings` +0x0C is non-zero, dword [16] (+0x144) becomes 1 | yes (one dword) | as the save | force the table as copied (dword [16] = 0) |
 
