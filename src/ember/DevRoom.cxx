@@ -94,7 +94,8 @@ std::optional<Plan> ReadPlan() {
 	}
 	if (const char* recolour = std::getenv("SFXT_DEV_RECOLOUR"); recolour && *recolour) {
 		std::array<int, 2> colours{};
-		if (std::sscanf(recolour, "%d,%d", &colours[0], &colours[1]) == 2) plan.recolour = colours;
+		if (std::sscanf(recolour, "%d,%d", &colours[0], &colours[1]) == 2 && looks::ValidColour(colours[0]) && looks::ValidColour(colours[1]))
+			plan.recolour = colours;
 		else sfxt::Log("dev room: SFXT_DEV_RECOLOUR=%s is not <point colour>,<partner colour>: no change", recolour);
 	}
 	return plan;

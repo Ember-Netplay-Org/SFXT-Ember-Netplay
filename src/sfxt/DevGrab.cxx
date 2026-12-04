@@ -65,10 +65,11 @@ public:
 	Stream(std::string name, int frames, int width) : name_(std::move(name)), left_(frames), width_(width) {}
 	Stream(const Stream&) = delete;
 	Stream& operator=(const Stream&) = delete;
-	// A stream not closed (the process going down with it open): its file is closed after what is queued, unlogged.
+	// A stream not closed: the process is going down with it open (its writer's thread may be gone already), so what is
+	// queued is written here if no one is writing just now; the system closes the file.
 	~Stream()
 	{
-		if (writer_) writer_->Close();
+		if (writer_) writer_->Drain(false, false);
 	}
 
 	bool Open()
