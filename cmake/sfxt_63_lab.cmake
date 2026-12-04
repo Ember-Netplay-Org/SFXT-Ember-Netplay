@@ -22,6 +22,7 @@ target_sources(sfxt_lab PRIVATE
     "${SFXT_LAB_DIR}/LabProbe.cxx"
     "${SFXT_LAB_DIR}/SeedAudit.cxx"
     "${SFXT_LAB_DIR}/StateDump.cxx"
+    "${SFXT_LAB_DIR}/ReplayAudit.cxx"
     "${SFXT_LAB_DIR}/SyncTestLab.cxx"
     "${SFXT_LAB_DIR}/VectorAudit.cxx")
 target_link_libraries(sfxt_lab PUBLIC sfxt_battle)

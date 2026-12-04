@@ -17,12 +17,12 @@
 #include <vector>
 #include <cstdint>
 #include <mutex>
-#include <optional>
 #include <string>
 
 #include "battle/GameBattle.hxx"
 #include "lab/FrameRecord.hxx"
 #include "lab/LabClock.hxx"
+#include "lab/ReplayAudit.hxx"
 #include "lab/VectorAudit.hxx"
 #include "netplay/BattleGame.hxx"
 #include "netplay/NetplayLog.hxx"
@@ -105,13 +105,7 @@ private:
 	bool liveFrame_ = false;                   // the last frame played was a live one (its save is the live save)
 	bool afterLoad_ = false;                   // nothing advanced since the last load
 	VectorAudit vectors_; // the hashed vectors' triples after each save (x1)
-	void CheckPools(int frame);
-	struct PoolSave {
-		int frame = -1;
-		std::optional<std::uint64_t> digest;
-	};
-	std::array<PoolSave, 4> pools_{}; // the last saves' pool digests, by frame
-	unsigned poolDiffers_ = 0;
+	ReplayAudit replay_{log_}; // what a replay must reproduce beyond the hash (x1)
 	std::array<game::FrameKey, 2> liveKeys_{}; // the last two live saves' keys, newest last
 	unsigned danglingLogged_ = 0;
 	VfxTraceLog trace_;
