@@ -1,5 +1,5 @@
 // MIT License. Copyright (c) 2026 FRaccie (see LICENSE). Copied byte for byte from src/sfxt/net/ActorTimers.hxx (commit 89b18eb5),
-// the original left where it is until the sidecar copy is deleted. The text below this notice is his file.
+// the original since deleted with the old netcode. The text below this notice is his file.
 // The Battle::Actor timers no memento holds (Community Fix v1.1 fc1d9604, IDA on fix11.i64, Hex-Rays):
 //
 // - The base actor's memento (record C 0x887D20, restore C 0x887CA0) copies actor +0x0C..+0x50 only.
@@ -22,12 +22,7 @@
 
 #include <cstddef>
 
-// The core's copy lives in its own inline namespace: the sidecar's original (src/sfxt/net) has the same names in the same
-// binary, and two inline definitions of one name must be identical (a copy that diverged was merged with the original
-// by the linker: heap corruption in every lab run, 2026-12-04). Users still write net::.
 namespace sfxt::net {
-inline namespace core {
-
 constexpr std::size_t kActorMementoBegin = 0x0C, kActorMementoEnd = 0x50; // what the base memento copies
 constexpr std::size_t kActorMementoable = 0x54;                            // IMementoable<GameMementoKey> vftable
 constexpr std::size_t kActorTimersBegin = 0x60, kActorTimersEnd = 0xA4;    // saved by the sidecar
@@ -60,5 +55,4 @@ inline void AdvanceActorTimers(unsigned char* actor, int step) {
 	at(kActorToggle) = 1 - at(kActorToggle);
 }
 
-} // namespace core
 } // namespace sfxt::net

@@ -124,6 +124,8 @@ public:
 	std::uint64_t HashSlotParts(int slot, netplay::HashScope scope, game::HashPartSink* parts) const;
 	SaveImage NewImage() const { return SaveImage(hash_, image_); }
 	game::BattleSystem View() const { return game::BattleSystem(system_, *addresses_, image_); }
+	// The effects module, for the lab's audits (read only).
+	const game::BattleEffects& Effects() const { return modules_.effects; }
 
 	// netplay::BattleGame
 	std::string_view BuildId() const override;

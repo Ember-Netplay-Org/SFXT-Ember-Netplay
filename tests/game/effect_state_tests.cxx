@@ -216,13 +216,29 @@ TEST_CASE("a stage effect freed after the saved frame stays freed; its slots are
 	CHECK(fake.Header(Pool::Elements).used == 2);
 }
 
-TEST_CASE("a stage effect in a slot the saved frame's other effect needs leaves the pools live") {
+TEST_CASE("the stage takes its slots from the bottom of the free stacks, so a Vfx effect's freed slots wait for the replay") {
 	FakeEva fake;
 	EffectState state = Opened(fake);
 	const Effect vfx = Create(fake, 0x11);
 	REQUIRE(state.Save(1) == SaveResult::Saved);
+	Destroy(fake, vfx);                                  // the top of every free stack: the Vfx effect's slots
+	const Effect stage = CreateStage(fake, state, 0x22); // the bottom
+	CHECK(stage.ecb != vfx.ecb);
+	CHECK(stage.node != vfx.node);
+	CHECK(fake.Alloc(Pool::Effects) == vfx.ecb); // the top is as the Vfx code left it
+	fake.Free(Pool::Effects, vfx.ecb);
+	REQUIRE(state.Restore(1) == RestoreResult::Restored);
+	CHECK(LiveEffects(fake) == std::vector<GameAddress>{vfx.ecb, stage.ecb});
+}
+
+TEST_CASE("a stage effect in a slot the saved frame's other effect needs leaves the pools live") {
+	FakeEva fake;
+	EffectState state = Opened(fake);
+	for (std::uint32_t i = 0; i < 255; ++i) fake.Alloc(Pool::Effects); // a nearly full pool
+	const Effect vfx = Create(fake, 0x11);                             // its last Ecb
+	REQUIRE(state.Save(1) == SaveResult::Saved);
 	Destroy(fake, vfx);
-	const Effect stage = CreateStage(fake, state, 0x22); // the free stack hands the stage the Vfx effect's slots
+	const Effect stage = CreateStage(fake, state, 0x22); // the only free Ecb is the Vfx effect's
 	REQUIRE(stage.ecb == vfx.ecb);
 	const std::vector<std::byte> before = fake.Window();
 	CHECK(state.Restore(1) == RestoreResult::StageConflict);
@@ -230,11 +246,40 @@ TEST_CASE("a stage effect in a slot the saved frame's other effect needs leaves 
 	CHECK(state.Stats().stageConflicts == 1);
 }
 
+TEST_CASE("a frame's Vfx effects are saved alike in its first play, where the stage ran, and in its replay") {
+	FakeEva fake;
+	EffectState state = Opened(fake);
+	const Effect old = CreateStage(fake, state, 0x21);
+	Create(fake, 0x11);
+	REQUIRE(state.Save(1) == SaveResult::Saved);
+	// Frame 2's first play: the stage frees its effect and makes another, then a Vfx effect is born.
+	state.BeginLiveOnly();
+	Destroy(fake, old);
+	CreateStage(fake, state, 0x22);
+	state.EndLiveOnly();
+	const Effect born = Create(fake, 0x33);
+	REQUIRE(state.Save(2) == SaveResult::Saved);
+	const auto first = state.SavedDigest(2);
+	// The replay of frame 2: no stage code runs.
+	REQUIRE(state.Restore(1) == RestoreResult::Restored);
+	const Effect again = Create(fake, 0x33);
+	CHECK(again.ecb == born.ecb);
+	CHECK(again.node == born.node);
+	CHECK(again.elements[1] == born.elements[1]);
+	REQUIRE(state.Save(2) == SaveResult::Saved);
+	const auto replayed = state.SavedDigest(2);
+	REQUIRE(first);
+	REQUIRE(replayed);
+	CHECK(replayed->vfxUsed == first->vfxUsed);
+	CHECK(replayed->vfxLive == 2);
+	CHECK(replayed->value == first->value);
+}
+
 TEST_CASE("every effect live when the battle starts is the stage's") {
 	FakeEva fake;
 	EffectState state = Opened(fake);
 	const Effect stage = Create(fake, 0x22);
-	state.TagLiveAsStage();
+	state.BeginBattle(0x1234);
 	REQUIRE(state.Save(1) == SaveResult::Saved);
 	fake.Fill(stage.ecb + 0x20, 4, 0x77);
 	REQUIRE(state.Restore(1) == RestoreResult::Restored);
@@ -242,6 +287,26 @@ TEST_CASE("every effect live when the battle starts is the stage's") {
 	CHECK(state.Stats().stageRestores == 1);
 	state.Reset();
 	CHECK(state.StageEntries() == std::array<std::uint32_t, 3>{0, 0, 0});
+}
+
+TEST_CASE("the stage draws its own seeds, the same on two machines whatever their Vfx streams") {
+	std::uint32_t drawn[2], reseeded[2];
+	for (int machine = 0; machine < 2; ++machine) {
+		FakeEva fake;
+		EffectState state = Opened(fake);
+		fake.Store(fake.Manager() + eva::kSeed, std::uint32_t{0x1000u + 77u * machine}); // each process's own history
+		const Effect early = Create(fake, 0x22);                                           // made with the stage
+		state.BeginBattle(0xABCD);
+		reseeded[machine] = fake.Load<std::uint32_t>(early.ecb + eva::kEcbSeed);
+		fake.Store(fake.Manager() + eva::kSeed, std::uint32_t{0x5000u + 13u * machine}); // two predictions apart
+		const auto vfxSeed = fake.Load<std::uint32_t>(fake.Manager() + eva::kSeed);
+		state.BeginLiveOnly();
+		drawn[machine] = fake.DrawSeed();
+		state.EndLiveOnly();
+		CHECK(fake.Load<std::uint32_t>(fake.Manager() + eva::kSeed) == vfxSeed);
+	}
+	CHECK(reseeded[0] == reseeded[1]);
+	CHECK(drawn[0] == drawn[1]);
 }
 
 TEST_CASE("a pool header that moved after Open makes the frame unusable instead of writing through it") {

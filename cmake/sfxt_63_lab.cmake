@@ -14,6 +14,7 @@ if(NOT TARGET sfxt_lab)
 endif()
 set(SFXT_LAB_DIR "${SFXT_ROOT}/src/lab")
 target_sources(sfxt_lab PRIVATE
+    "${SFXT_LAB_DIR}/Coverage.cxx"
     "${SFXT_LAB_DIR}/CoverageAudit.cxx"
     "${SFXT_LAB_DIR}/EffectTrace.cxx"
     "${SFXT_LAB_DIR}/FrameRecord.cxx"

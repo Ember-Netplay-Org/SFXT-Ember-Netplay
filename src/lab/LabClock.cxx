@@ -81,8 +81,10 @@ std::string LabClock::WindowLine() {
 		std::vector<float>& w = steps_[i].window;
 		if (w.empty()) continue;
 		std::sort(w.begin(), w.end());
-		char part[64];
-		std::snprintf(part, sizeof part, " %s %.3f", battle::Name(static_cast<battle::BattleStep>(i)), w[w.size() / 2]);
+		char part[80];
+		const std::size_t p99 = std::min(w.size() - 1, w.size() * 99 / 100);
+		std::snprintf(part, sizeof part, " %s %.3f/%.3f/%.3f", battle::Name(static_cast<battle::BattleStep>(i)), w[w.size() / 2], w[p99],
+		              w.back());
 		line += part;
 	}
 	for (Series* s : {&frames_, &saves_, &loads_}) s->window.clear();

@@ -90,7 +90,7 @@ void LabProbe::Begin(void* system, const game::BattleAddresses& addresses) {
 
 void LabProbe::AuditOwners(const char* when, int frame) {
 	const game::EvaOwnership audit = game::AuditEvaOwners(
-		View(), reinterpret_cast<std::uintptr_t>(game::Resolve(addresses_->effects.manager.va, game::MainImage())));
+		View(), reinterpret_cast<std::uintptr_t>(game::Resolve(addresses_->effects.manager.va, game::MainImage())), effects_.Pools());
 	++owners_.audits;
 	owners_.orphans = std::max(owners_.orphans, audit.orphans);
 	owners_.shared = std::max(owners_.shared, audit.shared);
@@ -99,14 +99,15 @@ void LabProbe::AuditOwners(const char* when, int frame) {
 	if (audit.Clean()) return;
 	++owners_.unclean;
 	if (owners_.logged++ < kOwnerLinesAtMost)
-		netplay::Logf(log_, "eva: %s %d: live %d, owners %d (stage %d of %d actors), orphans %d, shared %d, dangling %d%s", when, frame,
-		              audit.live, audit.owners, audit.stageOwners, audit.stageActors, audit.orphans, audit.shared, audit.dangling,
+		netplay::Logf(log_, "eva: %s %d: live %d, owners %d (stage %d of %d actors, %d held as the stage's), orphans %d, shared %d, dangling %d%s",
+		              when, frame, audit.live, audit.owners, audit.stageOwners, audit.stageActors, audit.stageHeld, audit.orphans, audit.shared,
+		              audit.dangling,
 		              audit.readable ? "" : " (a list did not walk: partial)");
 }
 
 std::string LabProbe::EffectsLine(int frame) {
 	const game::EvaOwnership now = game::AuditEvaOwners(
-		View(), reinterpret_cast<std::uintptr_t>(game::Resolve(addresses_->effects.manager.va, game::MainImage())));
+		View(), reinterpret_cast<std::uintptr_t>(game::Resolve(addresses_->effects.manager.va, game::MainImage())), effects_.Pools());
 	owners_.live = std::max(owners_.live, now.live);
 	EffectTrace::Counts c;
 	if (effectTrace_) {
@@ -115,9 +116,9 @@ std::string LabProbe::EffectsLine(int frame) {
 	}
 	char line[320];
 	std::snprintf(line, sizeof line,
-	              "effects: frame %d live %d (peak %d) orphans %d held %zu; since the last line: spawns %u (refused %u), "
+	              "effects: frame %d live %d (peak %d, the stage's %d) orphans %d held %zu; since the last line: spawns %u (refused %u), "
 	              "creations %u (refused %u), kills %u, destroyed %u",
-	              frame, now.live, owners_.live, now.orphans, effects_.Held(), c.spawns, c.spawnsRefused, c.creations,
+	              frame, now.live, owners_.live, now.stageHeld, now.orphans, effects_.Held(), c.spawns, c.spawnsRefused, c.creations,
 	              c.creationsRefused, c.kills, c.destroyed);
 	return line;
 }
@@ -125,7 +126,7 @@ std::string LabProbe::EffectsLine(int frame) {
 std::string LabProbe::OwnersLine() {
 	if (system_) AuditOwners("battle end", -1);
 	char line[256];
-	std::snprintf(line, sizeof line, "eva: orphans %d shared %d dangling %d (the worst of %u audits after restores and at the end; %u unclean), live peak %d",
+	std::snprintf(line, sizeof line, "eva: orphans %d shared %d dangling %d (the worst of %u audits after replays and at the end; %u unclean), live peak %d",
 	              owners_.orphans, owners_.shared, owners_.dangling, owners_.audits, owners_.unclean, owners_.live);
 	return x1_ ? std::string(line) + "; " + replay_.Line() : std::string(line);
 }
@@ -160,7 +161,7 @@ bool LabProbe::Load(int slot) {
 	const bool loaded = game_.Load(slot);
 	clock_.Load(MsSince(start));
 	afterLoad_ = loaded;
-	if (loaded) AuditOwners("restore", game_.SavedKey(slot).lo);
+	rolledBack_ |= loaded;
 	if (!loaded || !x1_) return loaded;
 	const game::FrameKey key = game_.SavedKey(slot);
 	const game::VfxCensus after = game::CountVfx(View(), static_cast<std::int32_t>(key.hi));
@@ -204,6 +205,13 @@ void LabProbe::Advance(const netplay::FrameInputs& inputs, netplay::FramePass pa
 	if (record_) record_->Fed(inputs);
 	if (effectTrace_) effectTrace_->Update(lastSaved_, liveFrame_);
 	game_.Advance(inputs, pass);
+	// The orphan audit after the live update that ends a rollback: the state the player sees. (Audited right after the
+	// restore, MSR/0 12-04, one audit in eight found effects no owner held, up to 12, and
+	// the periodic lines between rollbacks found none.)
+	if (liveFrame_ && rolledBack_) {
+		rolledBack_ = false;
+		AuditOwners("after the replay of", lastSaved_);
+	}
 	const VfxTraceLog::Counts after = trace_.Read();
 	const std::uint32_t reclaimsAfter = effects_.Reclaims();
 	if (x1_ && (!(after == before) || reclaimsAfter != reclaimsBefore))
