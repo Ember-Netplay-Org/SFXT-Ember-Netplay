@@ -584,7 +584,7 @@ Delay 1 is not clearly fine: SFxT now uses SF4's bands (38d59c8e; the reason is 
 | The shell's pages at 1280x720, 1600x900, 1920x1080 | NOT DONE | needs input |
 | The editor at a non-720p size | NOT DONE | needs input |
 | UWZ same-size delay-0 stream | done | u1-d0 above |
-| w5b frame 2100's particles | superseded | u1-d2 (same setup on the new build) has no frame over 0.00 |
+| w5b frame 2100's particles | a counter hit's burst, drawn as red debris and purple lightning on one copy and a white-yellow flash on the other (`netplay-shots\w5b-f2100-counter-burst-before-reseed.png`): the hit spark's particles took each process's own random numbers. Superseded: u1-d2 (same setup on the build with 735006cf) has no frame over 0.00 |
 | The purecall record re-run | works | `crash: kind=purecall ... message=pure virtual call`, callers SfxtSidecar.run.dll+d961 and +8da1 (no more "?+ffffffff"); two stack words that point outside any module print as "?+1005e8" |
 
 ### Review (two thermo-nuclear passes by subagents over this part's commits)
