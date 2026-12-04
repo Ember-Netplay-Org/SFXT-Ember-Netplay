@@ -200,6 +200,7 @@ default). `check_addresses.py` on `d7f5d57d`: Steam 183 checked, 183 passed, 11 
 |---|---|---|
 | `097ebb9` (costumes a7401d98 + library 2a7852bd3) | 90: 89 passed, 1 skipped | green |
 | `6ebb7dc` | 90: 89 passed, 1 skipped | green; the build of every run below |
+| `0cde192a` (`511b96df` + the pacer default) | 91: 90 passed, 1 skipped | green; not run in a game yet |
 
 **Costume regression rc-d0-costumes** (`097ebb9`, delay 0, A Rolento Custom 1 & Guile Swap, B Ryu Swap & Ken Alternate
 Second, Jurassic, 3 matches of 1 round 30 s): 431 of 431 checkpoints equal; `sfxt-setting-diff.py`: 18 pointer dwords,
@@ -231,9 +232,9 @@ the payload's custom ids were not exercised beyond defaults.
 ### Handover: state and next steps, in order
 
 State: branch `ember/integration` at the commit that adds this section; last merged tips `ember/game` 3f166764,
-`ember/costume-previews` efef0323, library `sfxt/lib` 2a7852bd3. **`511b96df` and `0cde192a` are merged and committed;
-`0cde192a` was being built at handover (see below); none of the runs above used them.** Last build every run used:
-`6ebb7dc`.
+`ember/costume-previews` efef0323, library `sfxt/lib` 2a7852bd3. **`0cde192a` (which contains `511b96df`) is built and its
+unit tests pass (91: 90 passed, 1 skipped, `SfxtXliveCompatDiff`); `check_addresses.py` on it: Steam 183 of 183 (11
+absent), Community 193 of 193. No game run has used it yet**: every run above used `6ebb7dc` (or earlier, as listed).
 
 Rig (laptop, input-free; no display lock needed):
 - sync and build: `scp` a bundle of `ember/integration` to `~/sf4/scratch/sfxt-int.bundle` (and an incremental
@@ -255,7 +256,7 @@ Rig (laptop, input-free; no display lock needed):
   DISPLAY/Resolution=1920x1080 ...` (a `.base` copy of every rig config is beside it).
 
 Next, in order:
-1. Build `0cde192a` (it contains `511b96df`): unit tests, `check_addresses.py` on both exes, then the delay-0 regression
+1. On `0cde192a` (built, tests and addresses green): stage it (`int-pair.sh stage`) and run the delay-0 regression
    with a custom colour and a Swap costume (the `rc-d0-costumes` command above), every checkpoint equal and
    `python3 ~/sf4/bin/sfxt-setting-diff.py runs/<name>-a.log runs/<name>-b.log` at 0 value differences; grab both VS
    screens. Tell the coordinator the tip for the lab's back-merge.
