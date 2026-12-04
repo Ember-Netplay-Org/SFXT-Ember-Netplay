@@ -71,6 +71,33 @@ struct LabOptions {
 	bool Shoots(int frame) const;
 };
 
+// The developer switches a lab build reads outside the lab's own battles (docs/guides/DEV_SWITCHES.md): a room's match
+// and the frame pump. Read here too, so every switch of a lab build has one parser.
+//
+//   SFXT_NETPLAY_BOT=<profile>[,<seed>]      this machine's side of a room's match played by LabBot (lab/NetplayBot)
+//   SFXT_LAB_FRAMES, SFXT_LAB_FRAME_DUMPS    the frame record of a room's match's saves, as the lab's (lab/NetplayRecord)
+//   SFXT_PRESENT_PROBE=1|2                   what each presented frame shows across a rollback (lab/PresentProbe); 2 also
+//                                            writes its pictures to the data folder
+//   SFXT_LAB_SOUND=1                         the sound module's lines in a room's match
+//   SFXT_DEV_FAULT=<kind>[,<seconds>]        a fault on purpose (lab/DevFault.hxx)
+enum class DevFault : std::uint8_t { Av, Thread, Heap, Stack, Abort, Terminate, PureCall, Parameter, Hang };
+struct DevFaultPlan {
+	DevFault fault = DevFault::Av;
+	int seconds = 20; // after the first presented frame
+};
+struct BotChoice {
+	BotProfile profile = BotProfile::Standard;
+	std::uint32_t seed = 1;
+};
+struct DevSwitches {
+	std::optional<BotChoice> netplayBot;
+	int frameRecord = 0;                         // 0 off, 1 sums, 2 sums and entries
+	std::vector<std::pair<int, int>> frameDumps; // battle frame ranges, inclusive
+	int presentProbe = 0;                        // 0 off
+	bool soundLines = false;
+	std::optional<DevFaultPlan> fault;
+};
+
 // A switch's value, or null when it is not set.
 using Environment = std::function<const char*(const char* name)>;
 
@@ -78,8 +105,8 @@ using Environment = std::function<const char*(const char* name)>;
 bool SyncTestRequested(const Environment& env);
 // The options, or the reason a switch was not understood.
 std::optional<LabOptions> ReadLabOptions(const Environment& env, std::string* why);
-// SFXT_LAB_FRAMES and SFXT_LAB_FRAME_DUMPS (the frame record's), for the lab and for a room's match
-// (lab/NetplayRecord). False: the reason in *why.
-bool ReadFrameRecordSwitches(const Environment& env, int& detail, std::vector<std::pair<int, int>>& dumps, std::string* why);
+// The developer switches outside the lab's battles; a switch not understood stays off and *why says which (empty when
+// every switch set was understood).
+DevSwitches ReadDevSwitches(const Environment& env, std::string* why);
 
 } // namespace sfxt::lab

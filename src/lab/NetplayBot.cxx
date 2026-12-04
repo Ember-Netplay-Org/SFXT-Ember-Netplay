@@ -2,9 +2,7 @@
 
 #include <array>
 #include <cstdint>
-#include <cstdlib>
 #include <optional>
-#include <string_view>
 
 #include "battle/NetplayBattle.hxx"
 #include "lab/LabBot.hxx"
@@ -36,18 +34,10 @@ private:
 
 } // namespace
 
-battle::PadSource* NetplayBotFromSwitch(const char* value, std::string* why) {
-	if (!value || !*value) return nullptr;
-	const std::string_view text(value);
-	const std::size_t comma = text.find(',');
-	const std::optional<BotProfile> profile = ParseBotProfile(text.substr(0, comma));
-	if (!profile) {
-		*why = "SFXT_NETPLAY_BOT names no bot profile: " + std::string(text);
-		return nullptr;
-	}
-	const std::uint32_t seed = comma == std::string_view::npos ? 1u : static_cast<std::uint32_t>(std::strtoul(value + comma + 1, nullptr, 0));
+battle::PadSource* NetplayBotFrom(const std::optional<BotChoice>& choice) {
+	if (!choice) return nullptr;
 	static std::optional<BotPads> bot;
-	bot.emplace(*profile, seed);
+	bot.emplace(choice->profile, choice->seed);
 	return &*bot;
 }
 

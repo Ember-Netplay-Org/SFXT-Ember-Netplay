@@ -5,9 +5,14 @@
 // (src/sfxt/HangWatch) can be proven kind by kind. Kinds: av, thread (an access violation on a thread of its own), heap,
 // stack, abort, terminate, purecall, parameter, hang (the frame pump sleeps 8 s). Game thread.
 
+#include <optional>
+
+#include "lab/LabOptions.hxx"
+
 namespace sfxt::lab {
 
-// Each presented frame (the sidecar's frame pump): the fault when it is due. Nothing without the switch.
-void DevFaultFrame();
+// Each presented frame (the sidecar's frame pump): the planned fault (DevSwitches::fault) when it is due. Nothing
+// without a plan.
+void DevFaultFrame(const std::optional<DevFaultPlan>& plan);
 
 } // namespace sfxt::lab

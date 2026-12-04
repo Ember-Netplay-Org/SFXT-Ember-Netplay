@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <iterator>
 #include <string_view>
 
 namespace sfxt::lab {
@@ -82,12 +83,7 @@ bool ReadRanges(const char* name, std::string_view value, std::vector<std::pair<
 	return true;
 }
 
-} // namespace
-
-bool LabOptions::Shoots(int frame) const {
-	return std::any_of(shots.begin(), shots.end(), [&](const auto& r) { return frame >= r.first && frame <= r.second; });
-}
-
+// SFXT_LAB_FRAMES and SFXT_LAB_FRAME_DUMPS (the frame record's), for the lab and for a room's match.
 bool ReadFrameRecordSwitches(const Environment& env, int& detail, std::vector<std::pair<int, int>>& dumps, std::string* why) {
 	if (const char* frames = env("SFXT_LAB_FRAMES"); frames && *frames) {
 		if (!Number(std::string_view(frames), detail) || detail < 0 || detail > 2)
@@ -96,6 +92,12 @@ bool ReadFrameRecordSwitches(const Environment& env, int& detail, std::vector<st
 	if (const char* ranges = env("SFXT_LAB_FRAME_DUMPS"); ranges && !ReadRanges("SFXT_LAB_FRAME_DUMPS", ranges, dumps, why)) return false;
 	if (!dumps.empty() && !detail) return Fail(why, "SFXT_LAB_FRAME_DUMPS: needs SFXT_LAB_FRAMES");
 	return true;
+}
+
+} // namespace
+
+bool LabOptions::Shoots(int frame) const {
+	return std::any_of(shots.begin(), shots.end(), [&](const auto& r) { return frame >= r.first && frame <= r.second; });
 }
 
 bool SyncTestRequested(const Environment& env) {
@@ -143,6 +145,54 @@ std::optional<LabOptions> ReadLabOptions(const Environment& env, std::string* wh
 		return std::nullopt;
 	}
 	return o;
+}
+
+DevSwitches ReadDevSwitches(const Environment& env, std::string* why) {
+	DevSwitches d;
+	std::string problems;
+	const auto note = [&](const std::string& reason) { problems += (problems.empty() ? "" : "; ") + reason; };
+	if (const char* bot = env("SFXT_NETPLAY_BOT"); bot && *bot) {
+		const std::vector<std::string_view> f = Fields(bot);
+		BotChoice choice;
+		const std::optional<BotProfile> profile = ParseBotProfile(f[0]);
+		const bool hex = f.size() > 1 && (f[1].starts_with("0x") || f[1].starts_with("0X"));
+		if (!profile || (f.size() > 1 && !Number(f[1], choice.seed, hex ? 16 : 10))) {
+			note("SFXT_NETPLAY_BOT: <profile>[,<seed>], a profile LabBot knows");
+		} else {
+			choice.profile = *profile;
+			d.netplayBot = choice;
+		}
+	}
+	std::string reason;
+	if (!ReadFrameRecordSwitches(env, d.frameRecord, d.frameDumps, &reason)) {
+		d.frameRecord = 0;
+		d.frameDumps.clear();
+		note(reason);
+	}
+	if (const char* probe = env("SFXT_PRESENT_PROBE"); probe && *probe) {
+		if (!Number(std::string_view(probe), d.presentProbe) || d.presentProbe < 0 || d.presentProbe > 2) {
+			d.presentProbe = 0;
+			note("SFXT_PRESENT_PROBE: 0, 1 or 2");
+		}
+	}
+	d.soundLines = On(env, "SFXT_LAB_SOUND");
+	if (const char* fault = env("SFXT_DEV_FAULT"); fault && *fault) {
+		static constexpr std::pair<std::string_view, DevFault> kKinds[] = {
+			{"av", DevFault::Av},           {"thread", DevFault::Thread},     {"heap", DevFault::Heap},
+			{"stack", DevFault::Stack},     {"abort", DevFault::Abort},       {"terminate", DevFault::Terminate},
+			{"purecall", DevFault::PureCall}, {"parameter", DevFault::Parameter}, {"hang", DevFault::Hang}};
+		const std::vector<std::string_view> f = Fields(fault);
+		const auto kind = std::find_if(std::begin(kKinds), std::end(kKinds), [&](const auto& k) { return k.first == f[0]; });
+		DevFaultPlan plan;
+		if (kind == std::end(kKinds) || (f.size() > 1 && (!Number(f[1], plan.seconds) || plan.seconds < 0))) {
+			note("SFXT_DEV_FAULT: <kind>[,<seconds>] (av, thread, heap, stack, abort, terminate, purecall, parameter, hang)");
+		} else {
+			plan.fault = kind->second;
+			d.fault = plan;
+		}
+	}
+	if (why) *why = problems;
+	return d;
 }
 
 } // namespace sfxt::lab

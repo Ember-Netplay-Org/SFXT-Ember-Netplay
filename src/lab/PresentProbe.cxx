@@ -181,21 +181,12 @@ std::uint32_t s_presents = 0;
 
 } // namespace
 
-battle::SaveWatch* PresentProbeFromSwitch(battle::GameBattle& game, battle::SaveWatch* inner, std::filesystem::path dataDir,
-                                          netplay::LogSink log) {
-	if (!PresentProbeRequested()) return inner;
-	const int level = std::atoi(std::getenv("SFXT_PRESENT_PROBE"));
+battle::SaveWatch* PresentProbeFrom(battle::GameBattle& game, battle::SaveWatch* inner, int level, std::filesystem::path dataDir,
+                                    netplay::LogSink log) {
+	if (level <= 0) return inner;
 	static PresentProbe probe(game, inner, std::move(log), level >= 2 ? std::move(dataDir) : std::filesystem::path());
 	s_probe = &probe;
 	return &probe;
-}
-
-bool PresentProbeRequested() {
-	static const bool on = [] {
-		const char* value = std::getenv("SFXT_PRESENT_PROBE");
-		return value && std::atoi(value) > 0;
-	}();
-	return on;
 }
 
 devgrab::FrameTag Presented() {

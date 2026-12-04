@@ -39,15 +39,12 @@ class SaveWatch;
 
 namespace sfxt::lab {
 
-// `inner` (the lab's frame record, or null) wrapped in the probe when SFXT_PRESENT_PROBE is 1 or 2; else `inner`
-// unchanged. With 2 each present also appends the view director (the camera) to <dataDir>/view-<session>.bin, records
+// `inner` (the lab's frame record, or null) wrapped in the probe at `level` 1 or 2 (DevSwitches::presentProbe); at 0
+// `inner` unchanged. With 2 each present also appends the view director (the camera) to <dataDir>/view-<session>.bin, records
 // {shown frame, present, memento bytes m, object bytes o; the memento as the shown frame's save recorded it, the object's
 // first o (<= 0x800) readable bytes}: two copies' camera state per frame, for tools/view-diff.py.
-battle::SaveWatch* PresentProbeFromSwitch(battle::GameBattle& game, battle::SaveWatch* inner, std::filesystem::path dataDir,
-                                          netplay::LogSink log);
-
-// SFXT_PRESENT_PROBE is 1 or 2 (read once).
-bool PresentProbeRequested();
+battle::SaveWatch* PresentProbeFrom(battle::GameBattle& game, battle::SaveWatch* inner, int level, std::filesystem::path dataDir,
+                                    netplay::LogSink log);
 
 // One presented frame (every one, from the Present hook): the checks above, and what the frame showed for the grab's
 // stream (src/sfxt/DevGrab). Without the probe, the present's number alone.
