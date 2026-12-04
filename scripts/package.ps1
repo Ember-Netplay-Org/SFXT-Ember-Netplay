@@ -1,4 +1,4 @@
-# Packages SFxT Ember for a playtest, locally: a folder and a zip under -OutDir (D:\sfxt-playtest\out by default, never the C:
+# Packages SFxT Ember for its beta group, locally: a folder and a zip under -OutDir (D:\sfxt-playtest\out by default, never the C:
 # drive), with the zip's .sha256 beside it. Nothing is published, uploaded or sent.
 #
 #   pwsh scripts/package.ps1 -BuildDir <scripts/build.ps1's tree> -HelperDir <scripts/build-helper.ps1's tree>
@@ -17,7 +17,7 @@
 #   SfxtSidecar.dll xlive.dll sf4-net.exe   the sidecar, Ember's offline xlive.dll, Ember's network helper (x64)
 #   GGPO.dll fmt.dll spdlog.dll zlib1.dll   the build's own libraries; vcruntime140.dll msvcp140.dll: the Visual C++ runtime, app-local
 #   patch\   the Ember SFxT Patch's manifest and deltas (the launcher lines the game data up with it)
-#   assets\ notices\ README.txt DEV_SWITCHES.md LICENSE.txt THIRD_PARTY_NOTICES.txt
+#   assets\ notices\ README.txt BETA_NOTES.txt LICENSE.txt THIRD_PARTY_NOTICES.txt
 #   build-provenance.json BUILD_INFO.txt MANIFEST.txt   the receipt of this package
 param(
 	[Parameter(Mandatory)][string]$BuildDir,
@@ -64,7 +64,7 @@ if ((Get-Item -LiteralPath $helperPath).LastWriteTimeUtc -lt (Get-Item -LiteralP
 }
 
 $version = $receipt.version
-if ($version -notmatch '^0\.1\.0-playtest\.\d{8}\.\d+$') { throw "The build's version '$version' is not 0.1.0-playtest.<yyyymmdd>.<n>; build with -VersionSuffix .<yyyymmdd>.<n>" }
+if ($version -notmatch '^\d+\.\d+\.\d+(-beta\.\d+)?$') { throw "The build's version '$version' is not <x.y.z>[-beta.<n>] (CMakeLists.txt SFXT_VERSION and SFXT_PRERELEASE); build without -VersionSuffix" }
 New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
 $OutDir = (Resolve-Path -LiteralPath $OutDir).Path
 $destination = Join-Path $OutDir "sfxt-ember-$version"
@@ -88,8 +88,8 @@ $layout = [ordered]@{
 	'patch/manifest.json'      = 'repo:patch/manifest.json'
 	'patch/deltas'             = 'repo:patch/deltas/*'
 	'assets'                   = 'build:sfxt/assets/*'
-	'README.txt'               = 'repo:docs/PLAYTEST_README.txt'
-	'DEV_SWITCHES.md'          = 'repo:docs/guides/DEV_SWITCHES.md'
+	'README.txt'               = 'repo:docs/PLAYER_README.txt'
+	'BETA_NOTES.txt'           = 'repo:docs/BETA_NOTES.txt'
 	'LICENSE.txt'              = 'repo:LICENSE'
 	'THIRD_PARTY_NOTICES.txt'  = 'repo:THIRD_PARTY_NOTICES.txt'
 	'notices/Ember-LICENSE.txt'        = 'ember:LICENSE'
@@ -147,7 +147,7 @@ $provenance.libraries = @(foreach ($name in 'GGPO.dll', 'fmt.dll', 'spdlog.dll',
 $provenance.package = [ordered]@{ label = $version; packagedAt = (Get-Date).ToUniversalTime().ToString('o') }
 $provenance | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $destination 'build-provenance.json') -Encoding UTF8
 Set-Content -LiteralPath (Join-Path $destination 'BUILD_INFO.txt') -Encoding UTF8 -Value @(
-	"SFxT Ember $version (playtest)",
+	"SFxT Ember $version",
 	"Source: SFxT Ember at $($receipt.sourceRevision), fingerprint $($receipt.sourceFingerprint)",
 	"Ember library: $($receipt.emberRevision), fingerprint $($receipt.emberFingerprint)",
 	"Build: $($receipt.config), $($receipt.toolchain.compiler), tests passed",
