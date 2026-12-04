@@ -56,9 +56,8 @@ private:
 
 } // namespace
 
-battle::SaveWatch* NetplayCoverage(battle::GameBattle& game, battle::SaveWatch* inner, netplay::LogSink log) {
-	static CoverageWatch watch(game, inner, std::move(log));
-	return &watch;
+std::unique_ptr<battle::SaveWatch> MakeNetplayCoverage(battle::GameBattle& game, battle::SaveWatch* inner, netplay::LogSink log) {
+	return std::make_unique<CoverageWatch>(game, inner, std::move(log));
 }
 
 } // namespace sfxt::lab

@@ -32,11 +32,10 @@ private:
 
 } // namespace
 
-battle::SaveWatch* NetplayRecordFrom(battle::GameBattle& game, int detail, std::vector<std::pair<int, int>> dumps,
-                                     std::filesystem::path dataDir, netplay::LogSink log) {
+std::unique_ptr<battle::SaveWatch> MakeNetplayRecord(battle::GameBattle& game, int detail, std::vector<std::pair<int, int>> dumps,
+                                                     std::filesystem::path dataDir, netplay::LogSink log) {
 	if (!detail) return nullptr;
-	static NetplayRecord record(game, std::move(dataDir), detail, std::move(dumps), std::move(log));
-	return &record;
+	return std::make_unique<NetplayRecord>(game, std::move(dataDir), detail, std::move(dumps), std::move(log));
 }
 
 } // namespace sfxt::lab

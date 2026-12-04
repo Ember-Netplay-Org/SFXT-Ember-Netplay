@@ -8,6 +8,7 @@
 // sees none of the core's headers.
 
 #include <filesystem>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -20,8 +21,8 @@ class SaveWatch;
 
 namespace sfxt::lab {
 
-// The process's watch for `game`'s netplay saves at `detail` (DevSwitches::frameRecord), or null when it is 0.
-battle::SaveWatch* NetplayRecordFrom(battle::GameBattle& game, int detail, std::vector<std::pair<int, int>> dumps,
-                                     std::filesystem::path dataDir, netplay::LogSink log);
+// A watch recording `game`'s netplay saves at `detail` (DevSwitches::frameRecord), or null when it is 0; NetplayLab owns it.
+std::unique_ptr<battle::SaveWatch> MakeNetplayRecord(battle::GameBattle& game, int detail, std::vector<std::pair<int, int>> dumps,
+                                                     std::filesystem::path dataDir, netplay::LogSink log);
 
 } // namespace sfxt::lab

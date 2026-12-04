@@ -2,7 +2,7 @@
 
 #include <array>
 #include <cstdint>
-#include <optional>
+#include <memory>
 
 #include "battle/NetplayBattle.hxx"
 #include "lab/LabBot.hxx"
@@ -34,11 +34,8 @@ private:
 
 } // namespace
 
-battle::PadSource* NetplayBotFrom(const std::optional<BotChoice>& choice) {
-	if (!choice) return nullptr;
-	static std::optional<BotPads> bot;
-	bot.emplace(choice->profile, choice->seed);
-	return &*bot;
+std::unique_ptr<battle::PadSource> MakeNetplayBot(const BotChoice& choice) {
+	return std::make_unique<BotPads>(choice.profile, choice.seed);
 }
 
 } // namespace sfxt::lab
