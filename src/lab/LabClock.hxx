@@ -48,6 +48,7 @@ private:
 	static std::string Summary(const char* name, std::vector<float> samples);
 
 	Series frames_, saves_, loads_;
+	Series framesNoHash_; // each outer frame less its Local hashes (the lab's alone: netplay hashes every 30th in Peers)
 	std::array<Series, kSteps> steps_;
 	std::array<double, kSteps> thisFrame_{};
 	int windowFrames_ = 0;
