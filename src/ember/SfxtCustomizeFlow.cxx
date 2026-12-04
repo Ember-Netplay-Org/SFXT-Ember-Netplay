@@ -4,6 +4,7 @@ namespace sfxte::costumes {
 
 void CustomizeDriver::Want(EditorTarget target)
 {
+	if (target_ != target) costumePresses_ = 0;
 	target_ = std::move(target);
 }
 
@@ -55,13 +56,24 @@ Progress CustomizeDriver::Step(const Seen& seen, Ask& ask)
 		press(kBack, kPressEvery); // another fighter's editor: back to the select
 		return Progress::Working;
 	}
-	if (seen.costume != target_->costume || seen.slot != target_->slot) {
+	if (showing_ == Showing::ByCall && (seen.costume != target_->costume || seen.slot != target_->slot)) {
 		if (due) {
 			ask.costume = target_->costume;
 			ask.slot = target_->slot;
 			wait_ = kShowEvery;
 		}
 		return Progress::Working;
+	}
+	if (showing_ == Showing::ByPresses) {
+		if (seen.costume != target_->costume && costumePresses_ < kCostumePresses) {
+			if (due) ++costumePresses_;
+			press(kNextCostume, kShowEvery);
+			return Progress::Working;
+		}
+		if (seen.slot != target_->slot) {
+			press(kNextSlot, kShowEvery);
+			return Progress::Working;
+		}
 	}
 	wait_ = 0;
 	return Progress::Reached;

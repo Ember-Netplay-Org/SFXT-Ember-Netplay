@@ -68,7 +68,7 @@ private:
 
 	std::deque<LookKey> todo_;
 	std::vector<LookKey> givenUp_;
-	CustomizeDriver driver_;
+	CustomizeDriver driver_{CustomizeDriver::Showing::ByCall};
 	bool holds_ = false;
 	bool captureAsked_ = false;
 	int settled_ = 0;

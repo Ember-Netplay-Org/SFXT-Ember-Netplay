@@ -27,7 +27,8 @@ public:
 	int costume = -1, slot = -1;
 	std::uint32_t handedOver = 0;
 	std::string chosen;     // what the select hands over
-	int entries = 0, confirms = 0, backs = 0, shows = 0;
+	int entries = 0, confirms = 0, backs = 0, shows = 0, pages = 0;
+	int offeredCostumes = 2; // the editor's own costume page offers Original and Swap (Alternate is the DLC menu gate's)
 	bool frozen = false;    // the player's game: nothing moves on its own
 
 	Seen See() const {
@@ -68,6 +69,14 @@ public:
 				loadingFighter_ = chosen;
 			}
 		}
+		if (ask.press == CustomizeDriver::kNextCostume && editor) {
+			++pages;
+			costume = (costume + 1) % offeredCostumes;
+		}
+		if (ask.press == CustomizeDriver::kNextSlot && editor) {
+			++pages;
+			slot = (slot + 1) % 3;
+		}
 		if (ask.press == CustomizeDriver::kBack) {
 			++backs;
 			if (editor) editor = false;
@@ -95,7 +104,7 @@ int Drive(CustomizeDriver& driver, FakeGame& game, Progress want, int frames = 2
 
 void TheDriverTakesTheGameIntoTheEditorAndBackOut() {
 	FakeGame game;
-	CustomizeDriver driver;
+	CustomizeDriver driver(CustomizeDriver::Showing::ByCall);
 	driver.Want({"KEN", 2, 1});
 	Drive(driver, game, Progress::Reached);
 	CHECK(game.editor && game.fighter == "KEN" && game.costume == 2 && game.slot == 1);
@@ -124,7 +133,7 @@ void TheDriverTakesTheGameIntoTheEditorAndBackOut() {
 void PressesAreSpacedAndNothingIsAskedElsewhere() {
 	FakeGame game;
 	game.place = Place::Customizing; // the select, which ignores confirms for now (nobody to hand over yet)
-	CustomizeDriver driver;
+	CustomizeDriver driver(CustomizeDriver::Showing::ByCall);
 	driver.WantMainMenu();
 	int presses = 0;
 	for (int frame = 0; frame < CustomizeDriver::kPressEvery * 3; ++frame) {
@@ -152,6 +161,8 @@ void AVisitOpensTheEditorLeavesTheGameToThePlayerAndComesBack() {
 		game.Answer(ask);
 	}
 	CHECK(game.fighter == "CNL" && game.costume == 1 && game.slot == 2);
+	CHECK_EQ(game.shows, 0); // a visit's editor is brought there by its own pages: its windows say what it shows
+	CHECK_EQ(game.pages, 3);
 	// The player edits: they change the costume and slot in the editor themselves; Ember asks nothing meanwhile.
 	game.costume = 0;
 	game.slot = 1;
@@ -220,6 +231,22 @@ void AVisitTakesTheModeOverFromThePass() {
 	}
 	CHECK(game.fighter == "KEN" && game.costume == 1);
 	CHECK_EQ(game.entries, entries);
+}
+
+// A costume the editor's own pages do not offer (Alternate behind the menus' DLC gate): the visit gives up on it after
+// a round of pages and opens the slot on the costume the editor shows.
+void AVisitToACostumeTheEditorDoesNotOfferStaysOnItsOwn() {
+	FakeGame game;
+	EditorJourney journey;
+	CHECK(!journey.Start({"KEN", 2, 1}, Place::MainMenu, SeatState::Free, 0));
+	for (int frame = 0; journey.Now() != EditorJourney::Stage::Editing && frame < 4000; ++frame) {
+		Ask ask;
+		journey.Step(game.See(), 0, ask);
+		game.Answer(ask);
+	}
+	CHECK(journey.Now() == EditorJourney::Stage::Editing);
+	CHECK(game.fighter == "KEN" && game.slot == 1);
+	CHECK_EQ(game.pages, CustomizeDriver::kCostumePresses + 1);
 }
 
 void AVisitThatCannotReachTheEditorGivesUp() {
@@ -348,6 +375,7 @@ int main() {
 	AVisitIsRefusedWhileReadyOrAMatchStartsAndF10LeavesIt();
 	AVisitThatCannotReachTheEditorGivesUp();
 	AVisitTakesTheModeOverFromThePass();
+	AVisitToACostumeTheEditorDoesNotOfferStaysOnItsOwn();
 	ThePassTakesEveryLookAndLeavesTheModeWhenDone();
 	ThePassStepsAsideAndGoesOn();
 	ALookThatCannotBeTakenIsGivenUp();
