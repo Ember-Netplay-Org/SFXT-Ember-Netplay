@@ -14,15 +14,18 @@ what the code does.
 | Saves' data, DLC licences | `core/ApiProfile.cxx`, `PBuffer`, `ApiContent.cxx`, `Content` | Unchanged answers: the save envelope, the licence packs. |
 | Guide, byte order, offline LIVE services | `core/ApiOffline.cxx` | Unchanged (the compat stub's answers). |
 | Network and LIVE services, "not available" | `core/ApiNotAvailable.cxx` | New: the one file for every ordinal the old online code answered. |
-| Log, crash misuse, data folder, one game, settings file | `Log`, `Crash`, `CrashDump.hxx`, `DataDir.hxx`, `OneGame.hxx`, `SettingsFile.hxx` | Local only: nothing in xlive uploads. |
+| Log, crash misuse, data folder, one game, the sidecar's name | `Log`, `Crash`, `CrashDump.hxx`, `DataDir.hxx`, `OneGame.hxx`, `include/EmberSidecar.hxx` | Local only: nothing in xlive uploads. |
 | Export table, bring-up, drop-in start | `dll/` | `Ordinals.inc` classes: I own answer, S fixed result, N not available. |
 
 ## The identity
 
 One local user, the same on every PC: online XUID `kLocalXuid` (nonzero, in the online range: an online XUID of 0 ends the
 game's DLC loader with no content), the offline XUID `1000100010001000` that the save path asks for (`XLIVE_API.md` 1.2:
-saves stay where they are), and the name saved in `ember-settings.json` or "Player". Nothing reads the Windows user name, the
-machine GUID or the environment, and nothing leaves the PC.
+saves stay where they are), and the player's name: the one Ember's rooms show, which the sidecar owns (`src/ember/PlayerName`:
+the profile's display name in Ember's settings, or a test copy's own) and hands over through its export `SfxtPlayerName`
+(`include/EmberSidecar.hxx`), asked once in `XLiveInitializeEx`; "Player" with no sidecar or no name. The game shows it
+in the main menu's Battle Profile. Nothing reads the Windows user name, the machine GUID or the environment, and nothing
+leaves the PC.
 
 ## The ordinals that were online
 

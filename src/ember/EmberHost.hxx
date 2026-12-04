@@ -12,28 +12,46 @@
 //      runtime, and the runtime starts, with this copy's name and the game ready; from then on Ember's outer tick
 //      (ember::Tick: the runtime, the room client and hosted server, the published frame);
 //   3. the overlay draws the frame the tick published: the shell, then the developer windows.
-// When the game's window closes, the room is left as Leave room leaves it (the tick runs until the room has heard it, at
-// most two seconds), then the helper stops and the settings still queued are written.
+// When the game's window closes or the game quits, the room is left as Leave room leaves it (the tick runs until the room
+// has heard it, at most two seconds), then the helper stops and the settings still queued are written: always on the game
+// thread, outside the tick. A quit on another thread (ExitProcess) asks the game thread to do it in its next frame and
+// waits for it, at most three seconds.
 //
 // The runtime logs through spdlog; its lines go to sfxt.log, marked "ember".
 
 struct IDirect3DDevice9;
 
+#include <filesystem>
+#include <string>
+
+namespace sfxt::game {
+class HookSet;
+}
+
 namespace sfxte {
 
 // What the sidecar adds: its frame work before Ember's tick, its developer windows inside the overlay's frame (true
 // while one takes the keys and the mouse), and a look at each frame once everything is drawn on it, Ember's shell
-// included, before it is presented (the developer's grab, SFXT_GRAB). Any may be null.
+// included, before it is presented (the developer's grab, SFXT_GRAB). Any may be null. The rest is a lab build's only
+// (docs/guides/DEV_SWITCHES.md): a player build leaves it empty.
 struct SidecarLayer {
 	void (*framePump)() = nullptr;
 	bool (*developer)() = nullptr;
 	void (*frameDrawn)(IDirect3DDevice9* device) = nullptr;
+	// After each Ember tick: the dev room (SFXT_DEV_ROOM, SFXT_DEV_EDIT; src/ember/DevRoom).
+	void (*afterTick)() = nullptr;
+	// The folder the picker reads the game's pictures from (SFXT_ART_ROOT); empty: the game's own.
+	std::filesystem::path artRoot;
+	// A test copy's name (SFXT_NAME: the two-copy rig's player1, player2), never saved; empty: the profile's.
+	std::string testName;
+	// A test rig's pick file, taken at the pick's first use (SfxtPickStore UseRigPickFile); empty: none.
+	std::filesystem::path rigPickFile;
 };
 
-// Inside DllMain's Detours transaction, once. `hookD3D9` false (SFXT_OVERLAY=0) installs nothing of Ember (the game keeps
-// its menu pads and its LIVE Battle item); `presentHook` false (SFXT_PRESENT_HOOK=0) draws at the frame's end
-// (game::D3D9Frames). False when Direct3D 9 could not be hooked.
-bool InstallEmber(const SidecarLayer& layer, bool hookD3D9, bool presentHook);
+// DllMain, once: Ember's hooks (ExitProcess, Direct3DCreate9) into the port base's, which DllMain commits. `hookD3D9`
+// false (SFXT_OVERLAY=0) installs nothing of Ember (the game keeps its menu pads and its LIVE Battle item);
+// `presentHook` false (SFXT_PRESENT_HOOK=0) draws at the frame's end (game::D3D9Frames).
+void InstallEmber(sfxt::game::HookSet& hooks, const SidecarLayer& layer, bool hookD3D9, bool presentHook);
 
 // The runtime has started. Any thread.
 bool EmberRuntimeRunning();

@@ -6,7 +6,6 @@
 #include "game/ModulePlace.hxx"
 #include "sfxt/Sfxt.hxx"
 
-#include "sf4e/sf4e__FightChat.hxx"
 #include "ui/GameMenu.hxx"
 #include "ui/OverlayLifecycle.hxx"
 #include "ui/SelectionArt.hxx"
@@ -36,6 +35,8 @@ WNDPROC s_gameWndProc;
 // What the last frame published, for the window procedure: its menus take the input, and who F10 is for.
 std::atomic<bool> s_capture{false};
 std::atomic<sf4e::ui::F10Owner> s_f10{sf4e::ui::F10Owner::Game};
+// The last frame's interface held the keys and the mouse. Game thread.
+bool s_held = false;
 sf4e::ui::Win32InputBridge s_inputBridge;
 sf4e::ui::OverlayLifecycle s_lifecycle;
 
@@ -44,28 +45,36 @@ IDirect3DDevice9* s_device;
 unsigned s_deviceGeneration;
 std::unique_ptr<sf4e::ui::SelectionArt> s_art;
 
+// The interface holds the window's keys now: its menus (as the last frame published) or something it holds them for.
+bool HoldsKeys()
+{
+	return s_capture || (s_ui.holdsKeys && s_ui.holdsKeys());
+}
+
+void Released()
+{
+	if (s_ui.released) s_ui.released();
+}
+
 LRESULT CALLBACK OverlayWndProc(HWND window, UINT message, WPARAM w, LPARAM l)
 {
 	if (message == WM_ACTIVATEAPP) {
 		s_focused = w != 0;
 		if (!w) {
 			s_inputBridge.RequestClear(); // nothing stays held while away
-			sf4e::overlay::FightChat().Box().Offer(0); // the message box goes with the focus
+			Released();
 		}
 	}
 	if (message == WM_CLOSE && s_ui.closing) {
 		static bool closed;
 		if (!closed) closed = true, s_ui.closing();
 	}
-	// Fight chat's keys before the menus' (the message key opening its box over a fight, F1 to F4 its quick lines), while
-	// nothing of Ember's holds the keys; an open box holds them as a menu does.
-	auto& chat = sf4e::overlay::FightChat();
-	const bool boxOpen = chat.Box().Open();
-	if (chat.TakeKey(message, w, l, s_focused && !s_capture && !boxOpen)) return 1;
+	const bool keys = HoldsKeys();
+	if (s_ui.takesMessage && s_ui.takesMessage(message, w, l, s_focused && !keys)) return 1;
 	{
 		const sf4e::ui::OverlayLifecycle::Message handling(s_lifecycle);
 		if (ImGui::GetCurrentContext() && s_device) {
-			const LRESULT handled = sf4e::ui::HandleOverlayMessage(window, message, w, l, s_capture || boxOpen, s_f10);
+			const LRESULT handled = sf4e::ui::HandleOverlayMessage(window, message, w, l, keys, s_f10);
 			// Key releases still reach the game, so a key held as the menu opened is not left down there.
 			if (handled && message != WM_KEYUP && message != WM_SYSKEYUP) return handled;
 		}
@@ -162,14 +171,13 @@ void Frame(IDirect3DDevice9* device)
 	// The game hides the system cursor: while Ember's menus have the mouse, ImGui draws its own into the frame.
 	ImGui::GetIO().MouseDrawCursor = capture;
 	sf4e::ui::SetOverlayCursorOwnership(capture);
-	// What the menus or fight chat's box had of the keys and the mouse is let go when they no longer hold them.
-	static bool held;
-	const bool holds = capture || (s_focused && sf4e::overlay::FightChat().Box().Open());
-	if (held && !holds) {
+	// What the interface had of the keys and the mouse is let go when it no longer holds them.
+	const bool holds = capture || (s_focused && s_ui.holdsKeys && s_ui.holdsKeys());
+	if (s_held && !holds) {
 		ImGui::GetIO().ClearInputKeys();
 		ImGui::GetIO().ClearInputMouse();
 	}
-	held = holds;
+	s_held = holds;
 	s_capture = capture;
 	s_f10 = shown.f10;
 	ImGui::Render();
@@ -179,7 +187,7 @@ void Frame(IDirect3DDevice9* device)
 void BeforeReset(IDirect3DDevice9* device)
 {
 	if (device == s_device) ImGui_ImplDX9_InvalidateDeviceObjects();
-	sf4e::overlay::FightChat().Box().Offer(0); // the message box goes with a display reset, as the menus' input does
+	Released();
 }
 
 void AfterReset(IDirect3DDevice9*, HRESULT result)
@@ -210,13 +218,10 @@ unsigned DeviceGeneration()
 
 namespace {
 
-// Where the game's pictures are read: the game's folder, or for a test the folder SFXT_ART_ROOT names (an empty one shows
-// the picker with none of them).
+// Where the game's pictures are read: the game's folder, or a lab build's test folder (OverlayUi::artRoot).
 std::filesystem::path ArtRoot()
 {
-	wchar_t root[MAX_PATH];
-	const DWORD length = GetEnvironmentVariableW(L"SFXT_ART_ROOT", root, MAX_PATH);
-	return length && length < MAX_PATH ? std::filesystem::path(root) : std::filesystem::path(sfxt::game::FolderOf(nullptr));
+	return s_ui.artRoot.empty() ? std::filesystem::path(sfxt::game::FolderOf(nullptr)) : s_ui.artRoot;
 }
 
 } // namespace

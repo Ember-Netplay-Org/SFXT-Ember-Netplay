@@ -637,3 +637,138 @@ streams are deleted.
    aura question beyond the pictures (w2/w3 show the auras and sparks drawn alike).
 7. The pass's long frames left: the grab's readback and cut-out solve take 10 ms in the present on 3-6 frames per 900;
    moving the solve to the writer would leave only the readback.
+
+## 2026-12-04 night, Part 9: the camera hashed, fight chat, the shell at three sizes, fullscreen and a reset, sound after E13
+
+Fifth integration engineer. Merges: `92bcd757` (`ember/determinism-2` db9a0c37: the camera in the Peers hash, display words
+masked only), `2dc48db5` and `81c4de4d` (`ember/game` 8771e013, e933625e: E13 sound handles incl. projectiles, the Match
+director's tallies in the coverage line); library `sfxt/lib` moved to c7e5e321c (the room's end kept for the shell: left,
+removed, closed; 2fabae415 the training call pieces). Every build green on the laptop (94 tests; `SfxtLookFit` and
+`SfxtLabStateDump` each timed out once under load at 15 s and passed alone in about 1 s). `check_addresses.py`: Steam
+187 of 187 (11 absent), Community 197 of 197 on every merge.
+
+New tools (laptop `~/sf4/scratch/sfxt/int`, copies in `D:\sf4-build\sfxt-int-scripts`): `shell-drive.py` (one virtual
+keyboard and mouse under `display.lock`, each copy on its own workspace, the focus taken back from any copy another lane
+starts meanwhile, grabs through `grab.txt`, the pointer mapped onto a letter- or pillarboxed picture), `shell-room.sh` (a
+dev room at a size with both Readies held), `menu-solo.sh` (one copy alone, windowed or `FULL=1`), `editor-kick2.sh` (the
+kick while the guest is in the colour editor, then the editor left with `press.txt` Back), `queue-sound.sh`,
+`queue-cov.sh`. `tools/sound-pair.py` matches each battle's sound-bank sheets first (two copies number them apart from the
+second battle on) and classes every sound started more often on one copy: predicted, cut inside a rollback window, or a
+defect (a restart, a missing sound).
+
+### Item by item
+
+| Item | Verdict | Evidence |
+|---|---|---|
+| 1. Rebuild, tests, addresses, delay-0 pair | done | the inherited tip and every merge built green; the delay-0 pairs below |
+| Camera in the Peers hash (determinism-2) | **every checkpoint equal with the camera hashed** | m1-wvp-d0 (Windows v Proton, MSR All floors, standard v tags) 551/551; m2-aspect-d0 (1024x768 4:3 v 1280x720 16:9, corner v supers) 551/551; a floor change in every match on both copies, rollbacks up to depth 7-8, shown frame never went back |
+| 2a. The shell at 1280x720, 1600x900, 1920x1080 | **fits and works at all three** | room with team seats, picker board, team page (cut-out costume picture, the ten colour chips of Custom 1), stage cards, the Floor choices with All floors first, Home, Online play, Settings tabs; the mouse's hit targets (Team and stage, Back, a member's menu, Settings) at 720 and 1080; `notes\sfxt\netplay-shots\shell-sizes` (README there) |
+| 2b. Fullscreen | **true fullscreen** | `FullScreen=ON` 1920x1080 on the laptop: device "full screen", Hyprland fullscreen state 2, 1920x1080. The determinism lane's tiled 1892x940 is the compositor's handling of a window that did not ask for fullscreen before it was mapped; SFxT Ember never touches window styles |
+| 2c. Resolution change with Ember up | **survives the device reset** | the game's Graphics Settings 1920x1080 -> 1440x1080 with the shell hidden: "overlay: device reset to 1440x1080 full screen: 0x0"; F10 opens the shell with fonts, pictures and the player card; Proton pillarboxes the 4:3 mode and the pointer lands where it is drawn (Back clicked) |
+| 2d. The colour editor at 1600x900, left after a kick | **works; the removal notice fixed in the library** | e1-editor-kick-1600: the editor drawn at 1600x900; kicked inside it; Back through `press.txt` leaves it, Ember's Home shows. The News line said "You left the room." (the runtime had "You were removed from the room."): `ApplicationShell::UpdateRoomTransitions` said left_room on every Joined -> Idle. Library c7e5e321c (`RoomEnd`): e2-editor-kick-1600 on it says "You were removed from the room." (`e2-editor-kick-1600-b-notice-2s.png`) |
+| 2e. Fight chat | **was not wired; wired and proven** | see "Fight chat" |
+| 3. Merges | determinism-2, game (twice) | above |
+| 4. Coverage of character events | **partly**: tallies read, names missing | see "Coverage" |
+| 5. Sound after E13 | **0 defects in u1 and fireballs; one restart in k5** | see "Sound" |
+
+### Fight chat
+
+SFxT passed an empty `FightChatSeat` to the shell, so neither the feed nor the message box could ever show. Wired
+(4a4c50ce, abf23bc2, 03f87125): `src/ember/SfxtFightChat` says where the fight is, takes the window's keys first through
+the overlay's generic `takesMessage`/`holdsKeys`/`released` hooks, samples the pad's chord, holds the menu pads while the
+box is open, and takes the chord's directions out of the fight's local input (`NetplayBattle::SetLocalHold`), as SFV Ember
+holds them. Also drawn: a fight's netplay notice line (stall, unstable link, countdown, hard notices) with no strip.
+
+| Check | Result | Evidence |
+|---|---|---|
+| Box opens over a fight | yes at 720, 900 and 1080 | `s1600-a-23-box-open.png`, `s1080-a-24-typed.png` |
+| A typed message reaches the other copy mid-fight | yes | c2-chat: "player1 hello from player one" in B's feed (`c2-b-01.png`) |
+| Quick lines F1, F2 | arrive ("GG", "One more?") | `s1600-b-30-feed.png`, `s1080-b-30-feed.png` |
+| Keys reach the game with the box closed, none with it open | yes | s1080, copy A with no bot and its GGPO input record (`SFXT_LAB_FRAMES=1`): pad words 0008, 0001, 0240, 0810 in frames 1434-1781 (keys typed, box closed); 0000 in every frame of the same keys typed with the box open |
+| Esc closes and keeps the draft, Enter reopens it | yes | `s1600-a-26-esc-closed.png`, `s1600-a-27-draft-back.png` |
+| Mute | a muted member's room lines are not shown; unmute shows the next ones | c1-chat (`c1-b-15-menu-muted.png` "Unmute member", `c1-b-14-after-line.png`, `c1-b-17-unmuted.png`) |
+| Silencing, warnings, rate notices | not exercised | they need the bridge's moderation; a burst of Enters is queued one message at a time |
+| Frame time | no cost | 900-frame windows p50 16.7, p99 17.7 ms with the box open; the overlay part 0.1-1.2 ms |
+| Pad chord (View + direction) | sends its quick lines | a virtual Xbox 360 pad through uinput (`pad-drive.py`, connected before the match): View+Up "GG", View+Right "One more?" in the other copy's feed mid-fight (c4-chord, `c4-b-03-chord-up.png`, `c4-b-04-chord-right.png`); the same pad drives the shell (Down, A, B; pad glyphs in the hint bar). The chord's hold on the fight's directions is not shown: the virtual pad is not the game's player-1 device on the rig (A's input record stays 0000), so nothing could leak or be held |
+
+Every chat pair's checkpoints equal (c1 139/139, s1600 139/139, s1080 151/151, c2 166/166).
+
+### Sound under rollback after E13 (`tools/sound-pair.py`, delay 0, 2 matches each, every checkpoint equal)
+
+| Set | Build | Setup | Real starts A/B per battle | Predicted | Cut inside a rollback window | Defects |
+|---|---|---|---|---|---|---|
+| s1-u1-d0 | 2dc48db5 | UWZ, Ryu/Ken v Guile/Sagat, standard v supers | 734/734, 530/530 | 0 | 0 | 0 |
+| s2-k5-d0 | 2dc48db5 | HFP all floors, pandora v standard | 1452/1452, 698/698 | 0 | 0 | 0 |
+| t1-u1-d0 | 81c4de4d | as s1 | 691/691, 522/522 | 0 | 0 | 0 |
+| t2-k5-d0 | 81c4de4d | as s2 | 667/667, 632/635 | 1 | 1 (frame 4584, a voice the game cut at 4586) | **1**: B battle 2 frame 5430 cat 6 sheet 11 cue 0, restarted at 5432 after a depth-3 replay (sent to the lab) |
+| t3-fireballs-d0 | 81c4de4d | UWZ, Ryu/Yoshimitsu v Guile/Vega, fireballs v pandora | 1207/1207, 571/570 | 1 | 0 | 0 |
+
+The same tool on Part 8's runs reads u1-d0's four restarts and k5's restart and two cue -2 sounds as defects.
+
+### Coverage (the Match director's tallies in room matches)
+
+| Set | Setup | Matches | How rounds ended | Floor changes | Named tallies | Checkpoints |
+|---|---|---|---|---|---|---|
+| v1-tags-assault | HFP, tags v assault | 2-0, 2-0 | KO | 1, 2 | PandoraStart 2, Reversal 2-5, Counter 1-7, recoveries 1-5 | 552/552 |
+| v2-supers-crossarts | JUR, supers v crossarts | 2 | KO | 1, 1 | as v1 | 544/544 |
+| v3-throws-timeover | MSR 3x30, throws v fireballs | 0-2, 1-2 | battle 1 by time over (Finish and RoundResultDemo, no KO signal), battle 2 one KO | 1, 1 | Reversal 5-11, Counter 4-8 | 498/498 |
+
+Tags, Cross Assault, supers or Cross Arts and throws have no name in the tallies or the per-event keys ("attack 0x2",
+"attack 0x20", "attack 0x40" are unnamed kinds): sent to the lab. Until they are named, only Pandora, time-overs and floor
+changes are counted.
+
+### Also in this part
+
+- The units Arcade board of a team room at 1600x900 and 1920x1080 (no input; `u-arcade-*`): fits.
+- v4-pandora-tags (UWZ, pandora v tags, delay 0, 2 matches): 854/854.
+- `ember/determinism-2` 9587a522 merged (1092a7a8: its log and section 8, the reduced cross-machine pass); its tools'
+  `sound-pair.py` was already this line's. EMBER_DETERMINISM.md and EMBER_VERSUS_RE.md now say what the code does with
+  Setting +0xC0/+0xC4: each machine's own, read only by the HUD's bar placement.
+- A thermo-nuclear review (subagent) of this part's fight chat commits: the overlay no longer knows fight chat (generic
+  hooks), the chord's hold moved from every menu pad entry to the fight's local input directions, `sound-pair.py`'s
+  sheet pairing needs votes and a permutation; the notice line keeps a local copy of SFV's rule because SF4's
+  `overlay::MatchStripOf` is in SF4's own target (a shared library function would serve all three: for main).
+- The SF4 targeted set for library c7e5e321c: not run here (the laptop's `ci/cross` patches are stale for this source;
+  the training engineer's tree runs it).
+- The thermo-nuclear review of the whole SFxT diff (`80862fa8..HEAD`, four reviewers by area; no source file over 1,000
+  lines) ran ahead of the final pass. Fixed here (1d45390d): `build.ps1 -Lab` states `SFXT_LAB` on every configure and the
+  receipt records it (a lab tree could make a player-looking build); the Random note is sent only when it changes; an
+  unreadable save's colours are logged once; stale comments. Routed by the coordinator: the sidecar/xlive, shell and tools
+  findings to `ember/review` (among them xlive's `XUserGetName` reading `ember-settings.json`, which nothing writes since
+  the library's settings store took over, and `Exit()` from a non-game thread), the core and lab findings to the lab,
+  a shared notice-line helper to the library.
+
+### Later the same night: training merged, the sound fix, double KOs, Training's keys
+
+Merges: `ember/game` 5b9345f3 (f5a685d8: a real sound no stub claims is parked for three syncs, so a second rollback
+that brings its stub back retakes it; 7bdc7ac7 launch-carried gems; E15: a double KO's scene request no longer leaves
+every later load across a scene change failing; the coverage line split, each round's end kind) and `ember/training`
+5ee6d149 with library `sfxt/lib` 7703bb908 in one build (f3a6ef6d: 97 tests, addresses Steam 223/223 with 11 absent,
+Community 233/233). Conflicts: `SfxtShell.cxx` keeps training's go-now pad, the lab controls' hold and F10 with this
+line's fight chat (one pad read per update); `VersusLaunch.hxx` takes training's (the Setting layout is `game/Setting.hxx`,
+the launch types `RequestFill.hxx`, where the gems went); `SfxtLookCache.cxx` this line's. Then `ember/game` f3aa0ff5
+(8a159d22: two of the review's core findings).
+
+| Run | Result |
+|---|---|
+| w1-trwait (wait in Training, `int-tr-wait.sh`) | A waits in a room's Training (room line, frame meter), B's seat is the call, A comes back, the match plays: 139/139, Setting diff 0 values (24 pointer words) |
+| t2-trkeys (F10 in a room's Training, input) | "training: back to the room (F10)", the shell on the room with Wait in Training offered again (`training-int\t2-a-02-after-f10.png`) |
+| t3-gonow (Enter during the call's countdown, input) | "shell: go now on the Training call (Enter)", the leave asked at once |
+| z1-u1-d0 / z2-k5-d0 / z3-fireballs-d0 (sound) | 540/540, 701/701, 633/633; defects 0, 0, 0 (one predicted-frame sound in z1); every battle's tally "0 parked, 0 started twice for one stub", as the tool counts; t2's restart at 5430 is gone |
+| z4-mirror-d0, z5-mirror-same (MSR, Ryu/Ken both sides, `mirror` bot) | 748/748, 663/663, but **no double KO** in netplay (side 1 won every round; round end kinds 1 and 10): E15 is proven in the synctest only until a launch that forces one |
+
+### State and next steps, in order
+
+State: `ember/integration` at the commit that adds this text (last built 8a159d22 or the queue's f3a6ef6d; rigs staged
+with f3a6ef6d; rig copy A's config is back to 1280x720 after a game run had left 1600x900 in its `.base`).
+
+1. Coverage v1-v4 on the split line (`queue-cov2.sh`, x1-x4): tags and Cross Art may still read zero (the lab's tag reader;
+   the bot's Cross Art ignores facing).
+2. The double-KO set when the lab's forced double-KO launch lands: two-copy delay 0, several double KOs and KOs after them,
+   every checkpoint equal, the match to its end.
+3. Windows v Proton (m3-wvp-d0, queued behind the desktop's three SFxT copies of other lanes).
+4. When the coordinator calls it: merge `ember/review` and the lanes' tips, then the final pass: one build, the reduced
+   cross-machine pass (EMBER_DETERMINISM.md section 8), two-copy delay 0 and 2 on All floors, Windows v Proton once, the
+   shell at three sizes, the review of whatever changed since 1d45390d.
+5. Not run: the chord's hold on the fight's directions (the virtual pad is not the game's player-1 device), silencing and
+   warnings (need the bridge's moderation), the match strip (needs SFxT's HUD measured, a design choice).

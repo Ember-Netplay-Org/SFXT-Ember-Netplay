@@ -5,11 +5,15 @@
 // path the overlay does not list, go to the game's own files untouched.
 #include <string>
 
+namespace sfxt::game {
+class HookSet;
+}
+
 namespace sfxt::patch {
 
-// Loads overlay\overlay.txt and attaches the hooks (inside the caller's Detours transaction). game: the
-// game's folder; overlay: the Ember overlay folder. Returns the number of files served (0: nothing hooked).
-size_t AttachRedirect(const std::wstring& game, const std::wstring& overlay);
+// Loads overlay\overlay.txt and adds the file hooks to `hooks`, which the caller commits. game: the game's folder;
+// overlay: the Ember overlay folder. Returns the number of files served (0: nothing hooked).
+size_t AttachRedirect(game::HookSet& hooks, const std::wstring& game, const std::wstring& overlay);
 // Empties the table after a failed commit, so nothing claims files are served that the game cannot see.
 void ClearRedirect();
 // Called (from the hooks) for the first served opens: the game's path and the overlay file it got.

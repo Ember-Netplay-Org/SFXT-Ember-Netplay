@@ -2,7 +2,7 @@
 #include "ember/RoomBattle.hxx"
 #include "ember/RoomBattleInstall.hxx"
 
-#include "ember/DevRoom.hxx"
+#include "ember/SfxtFightChat.hxx"
 
 #include "ember/RoomLaunch.hxx"
 #include "game/MenuFlow.hxx"
@@ -19,8 +19,6 @@
 #include <ggponet.h>
 #include <windows.h>
 
-#include <cstdio>
-#include <cstdlib>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -69,18 +67,6 @@ void SoundLine(const char* line) {
 	sfxt::Log("%s", line);
 }
 
-// SFXT_PACE=<dead zone frames>,<gain>,<smoothing> (developer, rung R5): the pacer's knobs; unset, PaceTuning's.
-std::optional<sfxt::netplay::PaceTuning> PaceTuningFromSwitch() {
-	const char* value = std::getenv("SFXT_PACE");
-	if (!value || !*value) return std::nullopt;
-	sfxt::netplay::PaceTuning tuning;
-	if (std::sscanf(value, "%lf,%lf,%lf", &tuning.deadZoneFrames, &tuning.gain, &tuning.smoothing) != 3) {
-		sfxt::Log("netplay: SFXT_PACE=%s is not <dead zone>,<gain>,<smoothing>: the default pacing", value);
-		return std::nullopt;
-	}
-	return tuning;
-}
-
 const sfxt::battle::MatchFlow kGameFlow = {&sfxt::game::TakeLaunchedBattle, &sfxt::game::RequestLeaveBattle};
 
 } // namespace
@@ -95,13 +81,11 @@ bool RoomBattle::Install(sfxt::game::BattlePatches::MatchStarted matchStarted, c
 	stack_->Sound().SetLog(&SoundLine, development.soundDetail);
 	netplay_.emplace(stack_->Game(), kGameFlow, &NetplayLine);
 	netplay_->SetPadSource(development.pads);
+	netplay_->SetLocalHold(&fightchat::FightHold);
 	sfxt::battle::SaveWatch* watch = development.watchSaves ? development.watchSaves(stack_->Game()) : nullptr;
 	netplay_->SetSaveWatch(watch);
-	if (const std::optional<sfxt::netplay::PaceTuning> tuning = PaceTuningFromSwitch()) {
-		netplay_->TunePacing(*tuning);
-		sfxt::Log("netplay: pacing tuned: dead zone %.2f frames, gain %.4f, smoothing %.4f", tuning->deadZoneFrames, tuning->gain,
-		          tuning->smoothing);
-	}
+	if (development.tuneBattle) development.tuneBattle(*netplay_);
+	routeSession_ = development.routeSession;
 	sfxt::game::SetBattleDriver(&*netplay_);
 	sfxt::game::SetFrameEndClient(&*netplay_);
 	sfxt::Log("netplay: the rollback core plays room matches%s%s%s", development.pads ? " (this machine's side: a bot)" : "",
@@ -175,7 +159,7 @@ void RoomBattle::OnSessionSynced() {
 	facade::ReportGgpoTransport(plan.remote.host.c_str(), plan.remote.port);
 	// The room's match session holds the local port until GGPO takes it.
 	facade::ReleaseRuntimePortToGgpo();
-	RouteThroughDevProxy(plan);
+	if (routeSession_) routeSession_(plan);
 	std::string why;
 	if (!netplay_->StartSession(plan, &why)) {
 		facade::PushAlert(sf4e::loc::T("runtime.authorized_connection_unavailable"));
@@ -197,6 +181,10 @@ void RoomBattle::Poll() {
 		sfxt::Log("netplay: Versus did not start");
 		battle.Disarm();
 	}
+	// The runtime's teardown of a failed match (or a closed room) aborts only a live session (Live) and drops only an
+	// armed launch: a battle held for its session would wait forever, so it hears from here that the match is gone (the
+	// runtime's own match session no longer live, as SFV Ember's RoomBattle asks before its session starts).
+	if (!facade::IsRuntimeMatchLive()) battle.MatchGone();
 	if (!loadedTold_ && battle.Phase() >= BattlePhase::Loaded) {
 		loadedTold_ = true;
 		facade::NotifyRuntimeBattleLoaded();

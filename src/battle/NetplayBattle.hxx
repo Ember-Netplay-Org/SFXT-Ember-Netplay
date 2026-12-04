@@ -79,6 +79,9 @@ struct MatchFlow {
 	game::LeaveAnswer (*requestLeave)(game::LeaveReason reason) = nullptr;
 };
 
+// A pad word's directions (up 1, down 2, left 4, right 8, as lab/LabBot.hxx names them); its buttons are above them.
+constexpr std::uint16_t kPadDirections = 0x000F;
+
 // Where this machine's pad comes from instead of its controller: a developer's bot (lab builds). Asked at every step with
 // the side this machine plays and the session frame the pad is for: a step that does not advance (synchronizing, a
 // prediction stall) asks again for the same frame and must get the same pad, so two copies' bots stay frame for frame
@@ -109,9 +112,17 @@ public:
 	// The room or the player ends the match: the session closes and the battle leaves for the main menu (an outro after
 	// the result is cut short). Before the battle came, the match is dropped.
 	void Leave(game::LeaveReason reason);
+	// The room no longer has this match (it failed, or the room closed) while its battle waits for the session (Loaded,
+	// Synchronizing): the battle leaves (Aborted), as no live session is there for the room's teardown to end. In every
+	// other phase nothing happens: an armed match is the room's to drop, a running session ends by itself.
+	void MatchGone();
 
 	// Null: this machine's controller (the director's slot 0 as the game reads it).
 	void SetPadSource(PadSource* source) { padSource_ = source; }
+	// The bits of this machine's pad word that are held back from the fight this frame (fight chat's quick-line chord
+	// holds the directions, kPadDirections); null: none.
+	using LocalHold = std::uint16_t (*)();
+	void SetLocalHold(LocalHold hold) { localHold_ = hold; }
 	// The pacer's knobs (netplay::PaceTuning's defaults until tuned).
 	void TunePacing(const netplay::PaceTuning& tuning) { pacer_.Tune(tuning); }
 	// A developer's view of the session's saves (lab builds; null: none).
@@ -153,6 +164,7 @@ private:
 	netplay::RollbackSession session_;
 	netplay::FramePacer pacer_;
 	PadSource* padSource_ = nullptr;
+	LocalHold localHold_ = nullptr;
 
 	BattlePhase phase_ = BattlePhase::Idle;
 	std::uint32_t seed_ = 0;

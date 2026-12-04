@@ -1,5 +1,5 @@
 // Ember's xlive.dll comes up in XLiveInitializeEx (5297), the game's first GFWL call: the log in <SFXT_DATA_DIR> and the
-// local user's identity (BUILD_PLAN I1, I11). The sidecar is the launcher's (D24): this DLL has no import on it.
+// local user's identity, under the name the sidecar gives (BUILD_PLAN I1, I11; EmberSidecar.hxx). The sidecar is the launcher's (D24): this DLL has no import on it.
 //
 // Every ordinal is answered here (Exports.cxx): this DLL loads no other xlive, no compat stub and no XLiveLessNess
 // (BUILD_PLAN D23, COMPAT). The game's online mode has nothing to run on: matches are offline Versus battles, and
@@ -48,7 +48,7 @@ void Start() {
 	Context& context = Context::Process();
 	OpenLog(context.log);
 	dropin::FlushTo(context.log);   // what the drop-in start did before there was a log (DropIn.hxx)
-	context.id = IdentityFromSettings();
+	context.id = IdentityFromSidecar();
 	context.log.Printf("ordinals: all 114 Ember's own (offline: no network, no LIVE)");
 	context.log.Printf("signed in locally as %s (xuid 0x%016llx)", context.id.name.c_str(), context.id.xuid);
 }

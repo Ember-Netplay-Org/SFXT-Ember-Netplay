@@ -6,7 +6,9 @@
 #include "sfxt/Sfxt.hxx"
 
 #include <map>
+#include <set>
 #include <string>
+#include <utility>
 
 namespace sfxte::costumes {
 
@@ -15,6 +17,9 @@ namespace {
 struct Records {
 	std::uint32_t commits = 0; // CustomizeData::CommitsSeen when these were read
 	std::map<std::string, sfxt::game::SaveRead> byCode;
+	// The fighters and slots whose colours were said to go as their own since `commits`: said once, though the runtime
+	// asks for the payload every frame a Rematch waits.
+	std::set<std::pair<std::string, int>> toldOwn;
 	std::optional<std::array<sfxt::game::PaletteColour, sfxt::game::kPaletteEntries>> palette;
 };
 Records s_records;
@@ -26,6 +31,7 @@ const sfxt::game::SaveRead& SavedRecord(const char* code)
 	Records& r = s_records;
 	if (r.commits != sfxt::game::CommitsSeen()) {
 		r.byCode.clear();
+		r.toldOwn.clear();
 		r.commits = sfxt::game::CommitsSeen();
 	}
 	sfxt::game::SaveRead& record = r.byCode[code];
@@ -45,7 +51,7 @@ sf4e::selection::SeatPayload PayloadFor(const sf4e::selection::Pick& pick)
 		const sfxt::game::SaveRead& saved = SavedRecord(entry->code);
 		if (saved.palettes) {
 			seat.palettes[i] = (*saved.palettes)[static_cast<std::size_t>(fighter.costume)][static_cast<std::size_t>(*slot)];
-		} else {
+		} else if (s_records.toldOwn.emplace(entry->code, *slot).second) {
 			sfxt::Log("costumes: %s's custom colour %d goes as its own colours: %s", entry->code, *slot + 1, sfxt::game::Describe(saved.error));
 		}
 	}

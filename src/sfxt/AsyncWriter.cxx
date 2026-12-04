@@ -2,7 +2,6 @@
 
 #include <windows.h>
 
-#include <iterator>
 #include <utility>
 
 namespace sfxt {
@@ -49,70 +48,43 @@ AsyncWriter::AsyncWriter(Sink sink, size_t capBytes, std::function<void()> onClo
 bool AsyncWriter::Write(std::string_view bytes) {
 	{
 		std::lock_guard<std::mutex> lock(queue_);
-		if (closing_ || broken_ || queued_ + bytes.size() > cap_) {
+		if (closing_ || broken_ || pending_.size() + bytes.size() > cap_) {
 			dropped_ += bytes.size();
 			return false;
 		}
-		if (items_.empty() || items_.back().job) items_.emplace_back();
-		items_.back().bytes.append(bytes.data(), bytes.size());
-		queued_ += bytes.size();
+		pending_.append(bytes.data(), bytes.size());
 	}
 	wake_.notify_one();
 	return true;
 }
 
-void AsyncWriter::Post(std::function<void()> job) {
+void AsyncWriter::WriteBatch(const std::string& batch) {
+	if (batch.empty()) return;
+	bool broken;
 	{
 		std::lock_guard<std::mutex> lock(queue_);
-		if (closing_) return;
-		if (items_.empty() || items_.back().job) items_.emplace_back();
-		items_.back().job = std::move(job);
+		broken = broken_;
 	}
-	wake_.notify_one();
+	if (broken || !sink_(batch.data(), batch.size())) {
+		std::lock_guard<std::mutex> lock(queue_);
+		broken_ = true;
+		dropped_ += batch.size();
+	}
 }
 
-std::deque<AsyncWriter::Item> AsyncWriter::Write(std::deque<Item>& batch, bool jobs) {
-	std::deque<Item> left;
-	for (Item& item : batch) {
-		bool broken;
-		{
-			std::lock_guard<std::mutex> lock(queue_);
-			queued_ -= item.bytes.size();
-			broken = broken_;
-		}
-		if (!item.bytes.empty()) {
-			if (broken || !sink_(item.bytes.data(), item.bytes.size())) {
-				std::lock_guard<std::mutex> lock(queue_);
-				broken_ = true;
-				dropped_ += item.bytes.size();
-			}
-		}
-		if (!item.job) continue;
-		if (jobs) item.job();
-		else left.push_back({{}, std::move(item.job)});
-	}
-	return left;
-}
-
-bool AsyncWriter::Drain(bool jobs, bool wait) {
+bool AsyncWriter::Drain(bool wait) {
 	if (GetCurrentThreadId() == thread_) return false; // the writer's own thread, in a crash handler: it holds io_
 	std::unique_lock<std::mutex> io(io_, std::defer_lock);
 	if (wait) io.lock();
 	else if (!io.try_lock()) return false;
-	std::deque<Item> batch;
+	std::string batch;
 	{
 		std::unique_lock<std::mutex> lock(queue_, std::defer_lock);
 		if (wait) lock.lock();
 		else if (!lock.try_lock()) return false;
-		batch.swap(items_);
+		batch.swap(pending_);
 	}
-	std::deque<Item> left = Write(batch, jobs);
-	if (left.empty()) return true;
-	{
-		std::lock_guard<std::mutex> lock(queue_);
-		items_.insert(items_.begin(), std::make_move_iterator(left.begin()), std::make_move_iterator(left.end()));
-	}
-	wake_.notify_one();
+	WriteBatch(batch);
 	return true;
 }
 
@@ -134,19 +106,19 @@ void AsyncWriter::Run() {
 	for (;;) {
 		{
 			std::unique_lock<std::mutex> lock(queue_);
-			wake_.wait(lock, [this] { return !items_.empty() || closing_; });
+			wake_.wait(lock, [this] { return !pending_.empty() || closing_; });
 		}
 		// The batch is taken under io_, as Drain takes its own, so the two never write out of order.
 		std::lock_guard<std::mutex> io(io_);
-		std::deque<Item> batch;
+		std::string batch;
 		bool last;
 		{
 			std::lock_guard<std::mutex> lock(queue_);
-			batch.swap(items_);
+			batch.swap(pending_);
 			last = closing_;
 		}
-		Write(batch, true);
-		// Write and Post refuse once closing, so this batch was the last.
+		WriteBatch(batch);
+		// Write refuses once closing, so this batch was the last.
 		if (last) {
 			if (onClose_) onClose_();
 			return;

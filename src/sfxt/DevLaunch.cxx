@@ -1,5 +1,8 @@
-// The developer's Versus from switches (DevLaunch.hxx). Derived from FRaccie's ForceMatch (Match.cxx), MIT.
+// The developer's Versus from switches and the harness's presses (DevLaunch.hxx). Derived from FRaccie's ForceMatch
+// (Match.cxx), MIT.
 #include "DevLaunch.hxx"
+
+#include <windows.h>
 
 #include <cstdio>
 #include <cstdlib>
@@ -112,6 +115,34 @@ void Frame() {
 	Log("match: developer command \"%s\"", command->c_str());
 	if (command->rfind("versus", 0) == 0) game::EnterVersus();
 	else if (command->rfind("leave", 0) == 0) game::RequestLeaveBattle(game::LeaveReason::Developer);
+}
+
+namespace {
+
+// SFXT_PRESS=1 (unattended tests): <data dir>\press.txt holds a hex button mask (each e2e instance has its own
+// SFXT_DATA_DIR). No window focus needed.
+bool TakeTestPress(DWORD& mask) {
+	static PolledFile* const file = getenv("SFXT_PRESS") ? new PolledFile(L"press.txt") : nullptr;
+	if (!file) return false;
+	const std::optional<std::string> text = file->Take();
+	if (!text) return false;
+	const bool ok = sscanf_s(text->c_str(), "%lx", &mask) == 1;
+	Log(ok ? "match: test press %08lx" : "match: test press file unreadable (%lx)", mask);
+	return ok;
+}
+
+} // namespace
+
+void PadFrame(DWORD* entries) {
+	// A test press is held on pad 0 for 6 frames, pressed (and repeated) on the first.
+	static DWORD pressMask, pressFrames;
+	if (!pressFrames && TakeTestPress(pressMask)) pressFrames = 6;
+	if (pressFrames) {
+		entries[1] |= pressMask;
+		if (pressFrames == 6) entries[2] |= pressMask, entries[4] |= pressMask;
+		--pressFrames;
+	}
+	Frame();
 }
 
 } // namespace sfxt::devlaunch

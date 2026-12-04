@@ -6,7 +6,7 @@
 #include <cstring>
 
 #include "Instance.hxx"
-#include "OnlineBuild.hxx"
+#include "game/PortAddresses.hxx"
 #include "test_support.hxx"
 
 using namespace sfxt;
@@ -120,33 +120,20 @@ void SaveUserGoesOffline() {
 	}
 }
 
-// The table rows the patches read: the jump right after the 5-byte cmp, the push's imm8 one byte after its opcode
-// (RX2: saveXuidPush is the imm8), and the names Build.cxx's Build table uses.
+// The table rows the patches read (PortAddresses instance): the cmp the jump follows, the push the save user's imm8 is in.
 void TableRows() {
-	const OnlineBuild* community = FindOnlineBuild("Community Fix v1.1");
-	const OnlineBuild* steam = FindOnlineBuild("Steam");
-	CHECK(community && steam);
-	CHECK_EQ(community->multiInstanceCmp, static_cast<uintptr_t>(0x56C654));
-	CHECK_EQ(community->multiInstanceJump, community->multiInstanceCmp + kMultiInstanceCmpSize);
-	CHECK_EQ(steam->multiInstanceJump, steam->multiInstanceCmp + kMultiInstanceCmpSize);
-	CHECK_EQ(community->saveXuidPush, static_cast<uintptr_t>(0x7F92F9));
-	CHECK_EQ(steam->saveXuidPush, static_cast<uintptr_t>(0x7FE4F9));
-	// Fast boot (FAST_BOOT.md §6): the five fast boot fields, so a missed initializer shows as 0 here.
-	CHECK_EQ(community->titlePressWait, static_cast<uintptr_t>(0x9F7870));
-	CHECK_EQ(community->fastBootCountdown, static_cast<uintptr_t>(0x9F80DF));
-	CHECK_EQ(community->dialogOpen, static_cast<uintptr_t>(0x9E03A0));
-	CHECK_EQ(community->padDevices, static_cast<uintptr_t>(0x7C9A40));
-	CHECK_EQ(community->padAssign, static_cast<uintptr_t>(0x7A5420));
-	CHECK_EQ(steam->titlePressWait, static_cast<uintptr_t>(0x9FBFD0));
-	CHECK_EQ(steam->fastBootCountdown, static_cast<uintptr_t>(0x9FC83F));
-	CHECK_EQ(steam->dialogOpen, static_cast<uintptr_t>(0x9E4C60));
-	CHECK_EQ(steam->padDevices, static_cast<uintptr_t>(0x7CE650));
-	CHECK_EQ(steam->padAssign, static_cast<uintptr_t>(0x7A5C90));
-	// The notices (UNLOCK, NOTICES.md): both builds, so a missed initializer shows as 0 here.
-	CHECK_EQ(community->mainMenuReady, static_cast<uintptr_t>(0x9F2A30));
-	CHECK_EQ(steam->mainMenuReady, static_cast<uintptr_t>(0x9F7190));
-	CHECK(FindOnlineBuild("Retail 1.0") == nullptr);
-	CHECK(FindOnlineBuild(nullptr) == nullptr);
+	const game::PortAddresses::Instance& community = game::PortAddressesFor(game::ExeBuild::Community).instance;
+	const game::PortAddresses::Instance& steam = game::PortAddressesFor(game::ExeBuild::Steam).instance;
+	CHECK_EQ(community.multiInstanceCmp.va, static_cast<uintptr_t>(0x56C654));
+	CHECK_EQ(steam.multiInstanceCmp.va, static_cast<uintptr_t>(0x56CB04));
+	CHECK_EQ(community.saveXuidPush.va, static_cast<uintptr_t>(0x7F92F8));
+	CHECK_EQ(steam.saveXuidPush.va, static_cast<uintptr_t>(0x7FE4F8));
+	CHECK_EQ(community.spectatorRoundJump.va, static_cast<uintptr_t>(0x82309D));
+	CHECK(!steam.spectatorRoundJump.Present());
+	// The signatures name the bytes PatchMultiInstance and PatchSaveXuid read: cmp eax, 0B7h, then the jump; push imm8.
+	CHECK_EQ(community.multiInstanceCmp.prologue.size(), kMultiInstanceSiteSize);
+	CHECK_EQ(community.multiInstanceCmp.prologue[0], short{kCmpEaxImm32});
+	CHECK_EQ(community.saveXuidPush.prologue[0], short{kPushImm8});
 }
 
 } // namespace

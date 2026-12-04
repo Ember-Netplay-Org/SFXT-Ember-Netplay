@@ -29,6 +29,9 @@ using DetectResult = std::variant<ExeBuild, DetectError>;
 DetectResult Detect(const void* image);
 // The running exe's image.
 const void* MainImage();
+// Detect over the running exe, once: the one answer to "which exe is this" for the whole process. Its first call must come
+// before any hook goes into System::Update, whose first bytes detection reads (the sidecar's DllMain asks first).
+const DetectResult& RunningExe();
 
 struct Code { // a function, with the first bytes it must start with (-1: any byte); va 0 = absent in this build
 	std::uintptr_t va = 0;
@@ -128,6 +131,15 @@ struct BattleAddresses {
 		Code flowRow, sceneMgrCtor, sceneMgrDtor, sceneMgrOnMenu, mainMenuReady, battleUpdateTask;
 		Vtable pauseMenu;
 	} menu;
+	struct {                                                       // FighterReader: the state machine's states
+		Vtable stand, crouch, standToCrouch, crouchToStand, takeoff, jump, landing, turnStand, turnCrouch, turnWalk, forward, backward,
+			dash, backdash, guardStand, guardCrouch, guard, skill, hit, blow, bound, down, riseNeutral, riseForward, riseBack, sequence,
+			assault, ringIn, ringOut;
+	} fighterStates;
+	struct {                                                       // TrainingMode: the game's Training without menus
+		Code requestCreate, modeCtor, pauseTask, padsPlayback;
+		Vtable pauseMenu, modeEvent;
+	} training;
 	struct {                                                       // CustomizeData, CustomizeEditor: the custom colours
 		Code commit, editorFrame, editorCostume, selectedCode;
 		Global paletteRgba;

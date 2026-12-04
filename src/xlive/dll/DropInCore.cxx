@@ -1,5 +1,7 @@
 #include "DropInCore.hxx"
 
+#include "../../game/CodeWrite.hxx"
+
 #include <windows.h>
 
 #include <cstring>
@@ -208,24 +210,11 @@ uintptr_t ImageEntryPoint(const void* base) {
 	return reinterpret_cast<uintptr_t>(base) + nt->OptionalHeader.AddressOfEntryPoint;
 }
 
-namespace {
-
-bool WriteCode(uint8_t* at, const uint8_t* bytes, size_t size) {
-	DWORD protect;
-	if (!VirtualProtect(at, size, PAGE_EXECUTE_READWRITE, &protect)) return false;
-	std::memcpy(at, bytes, size);
-	VirtualProtect(at, size, protect, &protect);
-	FlushInstructionCache(GetCurrentProcess(), at, size);
-	return true;
-}
-
-} // namespace
-
 bool WriteJump(uint8_t* at, const void* to, CodePatch& patch) {
 	if (!at || patch.active) return false;
 	std::memcpy(patch.saved, at, kJumpSize);
 	const std::vector<uint8_t> jump = JumpBytes(reinterpret_cast<uintptr_t>(at), reinterpret_cast<uintptr_t>(to));
-	if (!WriteCode(at, jump.data(), jump.size())) return false;
+	if (!sfxt::game::WriteCode(at, jump.data(), jump.size())) return false;
 	patch.at = at;
 	patch.active = true;
 	return true;
@@ -233,7 +222,7 @@ bool WriteJump(uint8_t* at, const void* to, CodePatch& patch) {
 
 bool Restore(CodePatch& patch) {
 	if (!patch.active) return true;
-	if (!WriteCode(patch.at, patch.saved, kJumpSize)) return false;
+	if (!sfxt::game::WriteCode(patch.at, patch.saved, kJumpSize)) return false;
 	patch.active = false;
 	return true;
 }

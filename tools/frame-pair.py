@@ -15,7 +15,6 @@ Both pictures are shrunk to 320x180 grey; per frame the mean absolute difference
 """
 import argparse
 import os
-import re
 import sys
 
 import numpy as np
@@ -23,6 +22,7 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import importlib.util
+import sfxtlog  # noqa: E402
 
 spec = importlib.util.spec_from_file_location("frame_stream", os.path.join(os.path.dirname(os.path.abspath(__file__)), "frame-stream.py"))
 fs = importlib.util.module_from_spec(spec)
@@ -38,13 +38,12 @@ def by_shown(path):
 
 
 def predicted(log):
-    """The frames this copy showed before a rollback corrected them."""
+    """The frames this copy showed before a rollback corrected them. A rollback that loaded a frame before 0 is left
+    out, as this tool has always read the lines."""
     out = set()
-    for line in open(log, encoding="utf-8", errors="replace"):
-        m = re.search(r"rollback: present \d+: shown (\d+) -> loaded (\d+)", line)
-        if m:
-            shown, loaded = int(m.group(1)), int(m.group(2))
-            out.update(range(loaded + 1, shown + 1))
+    for line in sfxtlog.read(log, sfxtlog.Rollback):
+        if line.record.loaded >= 0:
+            out.update(range(line.record.loaded + 1, line.record.shown + 1))
     return out
 
 

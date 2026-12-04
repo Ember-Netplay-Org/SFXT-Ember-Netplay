@@ -20,6 +20,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cstring>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -41,11 +43,13 @@ std::string TeamName(const PlayerPick& pick)
 	return pickpages::NameOf(pick, Slot::Point) + " & " + pickpages::NameOf(pick, Slot::Partner);
 }
 
-// The board: the game's, once read; until then the roster eight across, Random last.
-art::Board BoardNow()
+// The board: the game's, once read; until then the roster eight across; Random last unless the pick may not be Random
+// (the dummy's).
+art::Board BoardNow(Whose whose)
 {
-	if (const GameArt* art = overlay::Pictures().Art()) return pickpages::WithRandom(art->fighters);
-	return pickpages::WithRandom(art::PlaceOnBoard({}, roster::FighterCount(), [](std::string_view) { return -1; }, {}));
+	const GameArt* art = overlay::Pictures().Art();
+	art::Board board = art ? art->fighters : art::PlaceOnBoard({}, roster::FighterCount(), [](std::string_view) { return -1; }, {});
+	return whose == Whose::Player ? pickpages::WithRandom(std::move(board)) : board;
 }
 
 std::vector<int> StageOrderNow()
@@ -67,23 +71,43 @@ std::string DetailOf(const std::vector<MenuEntry>& entries, const std::string& i
 	return entry ? entry->detail : std::string();
 }
 
-// The runtime rolls a Random point for each game (room::RandomFighterPick): it hears every frame whether the point is
-// Random, and the team each fighter would make as the point, in the look last worn, the partner kept (the codec moves a
-// partner the roll lands on to the next fighter, as choosing that point would).
+// The runtime rolls a Random point for each game (room::RandomFighterPick): it hears whether the point is Random, and the
+// team each fighter would make as the point, in the look last worn, the partner kept (the codec moves a partner the roll
+// lands on to the next fighter, as choosing that point would). Checked every frame, told only when it changed.
+struct RandomNote {
+	bool random = false;
+	sf4e::wire::ConfirmedCharaConditions lobby{};
+	std::array<sf4e::wire::ConfirmedCharaConditions, ember::MaxFighters> remembered{};
+	bool operator==(const RandomNote& other) const
+	{
+		return random == other.random && !std::memcmp(&lobby, &other.lobby, sizeof lobby) &&
+			!std::memcmp(remembered.data(), other.remembered.data(), sizeof remembered);
+	}
+};
+
 void NoteRandom(const PlayerPick& pick, const Looks& looks)
 {
-	sf4e::wire::ConfirmedCharaConditions lobby{};
-	sf4e::selection::ToNative(picks::ToPick(pick.team), lobby);
-	std::array<sf4e::wire::ConfirmedCharaConditions, ember::MaxFighters> remembered{};
+	RandomNote note;
+	note.random = pick.random;
+	sf4e::selection::ToNative(picks::ToPick(pick.team), note.lobby);
 	for (int fighter = 0; fighter < roster::FighterCount(); ++fighter) {
 		picks::SfxtTeam team = pick.team;
 		team.point = LookIn(looks, fighter);
-		sf4e::selection::ToNative(picks::ToPick(picks::Fitted(team)), remembered[static_cast<std::size_t>(fighter)]);
+		sf4e::selection::ToNative(picks::ToPick(picks::Fitted(team)), note.remembered[static_cast<std::size_t>(fighter)]);
 	}
-	sf4e::NetplayFacade::NoteRandomFighter(pick.random, lobby, remembered);
+	static std::optional<RandomNote> told;
+	if (told && *told == note) return;
+	told = note;
+	sf4e::NetplayFacade::NoteRandomFighter(note.random, note.lobby, note.remembered);
 }
 
 } // namespace
+
+std::string SfxtPicker::Summary() const
+{
+	const PlayerPick& pick = CurrentPick(whose_);
+	return TeamName(pick) + " / " + pickpages::LookName(pick.team.point);
+}
 
 void SfxtPicker::FollowRandom(const Snapshot& snapshot)
 {
@@ -121,19 +145,8 @@ bool SfxtPicker::Step(const sf4e::ui::SelectionStep& step, const Snapshot& snaps
 {
 	const bool partner = step.field == sf4e::ui::SelectionStep::Field::Ultra;
 	if (!(partner ? snapshot.canChangeUltra : snapshot.canEditSelection)) return false;
-	PlayerPick pick = CurrentPick();
-	if (partner) {
-		// The next fighter that is not the point, in the look last worn.
-		std::vector<int> others;
-		for (int id = 0; id < roster::FighterCount(); ++id)
-			if (id != pick.team.point.id) others.push_back(id);
-		int next = pick.team.partner.id;
-		sf4e::ui::Step(next, others, step.delta);
-		pick = pickpages::WithFighter(pick, Slot::Partner, next, RememberedLooks());
-	} else {
-		pick.team.point.colour = std::clamp(pick.team.point.colour + step.delta, 0, looks::kColourChoices - 1);
-	}
-	SetPick(pick);
+	SetPick(partner ? pickpages::WithPartnerStep(CurrentPick(), step.delta, RememberedLooks())
+	                : pickpages::WithColourStep(CurrentPick(), Slot::Point, step.delta));
 	return true;
 }
 
@@ -144,28 +157,29 @@ void SfxtPicker::AddPick(sf4e::commands::Ready& ready) const
 	ready.stage = static_cast<int>(pick.stage);
 }
 
-void SfxtPicker::Draw(bool, const Snapshot& snapshot)
+void SfxtPicker::Draw(const Snapshot& snapshot)
 {
 	auto& nav = menu_.navigation;
-	// The stage is this player's out of a room, or as P1 in one.
+	// The stage is this player's out of a room, or as P1 in one; never the dummy's.
+	const bool player = whose_ == Whose::Player;
 	const pickpages::Rights rights{snapshot.canEditSelection,
-		snapshot.session.room == sf4e::netplay::RoomState::Idle || snapshot.localSlot == 0};
+		player && (snapshot.session.room == sf4e::netplay::RoomState::Idle || snapshot.localSlot == 0)};
 	const sf4e::ui::EmbeddedReturn& embedded = sf4e::ui::EmbeddedReturnContext();
-	if (sf4e::ui::TakeEmbeddedFresh()) pickpages::Open(embedded.openOn, CurrentPick(), nav, state_);
+	if (sf4e::ui::TakeEmbeddedFresh()) pickpages::Open(embedded.openOn, CurrentPick(whose_), nav, state_);
 	menu_.rootName = loc::T("screen.selection");
 	menu_.exitName = embedded.exitName;
 	menu_.shortcutHints = embedded.shortcutHints;
 	menu_.customDetail = false;
 	menu_.paneWidth = 0;
 	TakeEditedColours();
-	const PlayerPick pick = CurrentPick();
-	const Looks& looks = RememberedLooks();
+	const PlayerPick pick = CurrentPick(whose_);
+	const Looks& looks = RememberedLooks(whose_);
 	const std::string screen = nav.Screen();
 	std::string title = menu_.rootName, status;
 	std::vector<MenuEntry> entries;
 	sf4e::ui::GameMenu::Detail detail;
 	sf4e::ui::GameMenu::Body body;
-	const art::Board board = BoardNow();
+	const art::Board board = BoardNow(whose_);
 	const pickdraw::BoardView boardView{board, pick, state_.marked, looks, rights.editable};
 	if (screen == pickpages::kTeam) {
 		entries = pickpages::TeamRows(pick, rights);
@@ -193,7 +207,7 @@ void SfxtPicker::Draw(bool, const Snapshot& snapshot)
 	const MenuAction action = menu_.Draw(title.c_str(), entries, status.c_str(), detail, 1, {}, body);
 	if (action.kind == MenuAction::Shortcut) sf4e::ui::ForwardMenuAction(action);
 	const pickpages::Outcome outcome = pickpages::Answer(action, screen, nav, state_, pick, rights, looks);
-	if (outcome.store) SetPick(*outcome.store);
+	if (outcome.store) SetPick(*outcome.store, whose_);
 	if (outcome.customize) OpenEditor(pick.team.*pickpages::RowsOf(*outcome.customize).member);
 	if (outcome.close) sf4e::ui::ForwardMenuAction({MenuAction::Close});
 }
@@ -210,7 +224,7 @@ void SfxtPicker::TakeEditedColours()
 	const std::optional<costumes::EditResult> result = costumes::TakeEditResult();
 	if (!result || !result->saved) return;
 	const int fighter = roster::FighterIdOf(result->asked.fighter.c_str());
-	SetPick(pickpages::WithEditedColours(CurrentPick(), fighter, result->editedCostume, result->editedSlot));
+	SetPick(pickpages::WithEditedColours(CurrentPick(whose_), fighter, result->editedCostume, result->editedSlot), whose_);
 	Notice("Colours saved: " + pickpages::CostumeName(result->editedCostume) + ", Custom " + std::to_string(result->editedSlot + 1));
 }
 

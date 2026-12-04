@@ -175,6 +175,12 @@ int StageOf(std::int64_t choice);
 // The team with `fighter` in `slot`, in the look last worn (`looks`); the fighter already in the other slot swaps
 // places, each keeping their own look. The point chosen by hand is no longer Random.
 PlayerPick WithFighter(PlayerPick pick, Slot slot, int fighter, const Looks& looks);
+// The slot's colour `delta` choices on, held at the ends: the team page's colour rows, and the shared screens' Color row
+// (the point's).
+PlayerPick WithColourStep(PlayerPick pick, Slot slot, int delta);
+// The partner `delta` fighters on among those that are not the point, wrapping, in the look last worn: the shared screens'
+// Ultra row (a room's table calls it Partner).
+PlayerPick WithPartnerStep(const PlayerPick& pick, int delta, const Looks& looks);
 
 // What a frame's action did: the pick to store, whether the picker closes, and the slot whose fighter's colours the
 // player wants to edit in the game's editor.

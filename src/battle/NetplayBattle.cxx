@@ -138,6 +138,12 @@ void NetplayBattle::Leave(game::LeaveReason reason) {
 	}
 }
 
+void NetplayBattle::MatchGone() {
+	if (phase_ != BattlePhase::Loaded && phase_ != BattlePhase::Synchronizing) return;
+	netplay::Logf(log_, "netplay: the room's match is gone while its battle waits for the session");
+	Leave(game::LeaveReason::Aborted);
+}
+
 std::optional<BattleResult> NetplayBattle::TakeResult() {
 	return std::exchange(result_, std::nullopt);
 }
@@ -181,6 +187,7 @@ int NetplayBattle::Step() {
 	const int frame = session_.Frame();
 	netplay::SfxtInput local;
 	local.pad[0] = padSource_ ? padSource_->PadFor(localSide_, frame) : game_.ReadLocalPad(kLocalPadSlot);
+	if (localHold_) local.pad[0] = static_cast<std::uint16_t>(local.pad[0] & ~localHold_());
 	const bool fightFrame = !game_.InputsIgnored();
 	const auto started = std::chrono::steady_clock::now();
 	const StepResult step = session_.Step(local);

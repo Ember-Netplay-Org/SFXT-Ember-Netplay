@@ -1,8 +1,8 @@
 #pragma once
 
 // Which of the game's pictures shows each fighter and stage in Ember's picker: the file (found through the layers,
-// SfxtArtFiles), the entry inside it and the part of it to show. Pixels are not read here; Ember's SelectionArt
-// decodes an entry it is named. The roles and their evidence are in docs/design/EMBER_PICKER.md, "Art":
+// SfxtArtFiles), the entry inside it and the part of it to show. Pixels are not read here; the picker's picture store
+// (SfxtPictures) decodes an entry it is named. The roles and their evidence are in docs/design/EMBER_PICKER.md, "Art":
 //
 //   Fighter Face      CMN/ui/common/chara_face/chara_face.emz   ws_face<NN>_<CODE>.dds   128x128 DXT5, the face
 //                     cut out with a soft edge, looking ahead: the board's tiles

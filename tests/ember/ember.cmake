@@ -2,12 +2,13 @@
 # code; the adapter links the library's neutral set (the top-level CMakeLists.txt).
 sfxt_add_unit_test(NAME SfxtPick LABELS unit SOURCES SfxtPickTests.cxx doctest_main.cxx
     LIBS sfxt_ember_adapter doctest::doctest STD 20 TIMEOUT 30)
-# SFxT Ember's shell side (src/ember): the catalog, the identity and the pick store's file. It links the shell's library
-# (the runtime's own seams with it), but runs no game.
-sfxt_add_unit_test(NAME SfxtShell LABELS unit SOURCES SfxtShellTests.cxx doctest_main.cxx
+# SFxT Ember's shell side (src/ember): the catalog, the identity, the pick store's format and the player's name. It links
+# the shell's library (the runtime's own seams with it) and the sidecar's log stand-in (log_stub.cxx), but runs no game.
+sfxt_add_unit_test(NAME SfxtShell LABELS unit SOURCES SfxtShellTests.cxx doctest_main.cxx "${SFXT_TESTS_DIR}/sidecar/log_stub.cxx"
     LIBS sfxt_ember doctest::doctest STD 20 TIMEOUT 30)
 # SFxT's picker walked without a frame (src/ember/SfxtPickPages, SfxtPickStore): the game's board shape under the pad,
 # the slots, the swap rule, Random, the team and stage pages, the openings and the pick file; and its picture store on
 # a game folder the test builds, with a fake uploader (SfxtPictures).
 sfxt_add_unit_test(NAME SfxtPicker LABELS unit SOURCES SfxtPickerTests.cxx SfxtPicturesTests.cxx doctest_main.cxx
+        "${SFXT_TESTS_DIR}/sidecar/log_stub.cxx"
     LIBS sfxt_ember doctest::doctest STD 20 TIMEOUT 60)

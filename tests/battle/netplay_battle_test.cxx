@@ -3,7 +3,7 @@
 // cases run two NetplayBattles over two fake battles through an impaired loopback link (real GGPO), each stepped by the
 // game's update through the hooks as the game does, and polled at its frame end. Cases, by argument:
 //   phases    (no argument) arming before the battle exists, the battle appearing and held, a peer that never synchronises, leaving
-//             in each phase before the session runs (no GGPO peer needed)
+//             in each phase before the session runs, a held battle whose match is gone (no GGPO peer needed)
 //   match     a whole match at delay 2: the same result on both, taken on a confirmed frame only; every checkpoint
 //             equal; the outro steps on; leaving after the result keeps it a finished match
 //   failure   a state failure on one machine (its input ring wiped mid-match): its session fails, the battle leaves alone
@@ -168,6 +168,49 @@ void APeerThatNeverSynchronisesHoldsTheBattleUntilItIsLeft() {
 	CHECK(ending && ending->kind == Ending::Kind::Left && ending->sessionStarted);
 }
 
+// The room's match failed (or its room closed) while the battle waited for its session: the runtime's teardown has no
+// live session to end, so the battle hears it through MatchGone and leaves; an armed match and an idle machine ignore it.
+void ABattleHeldForAMatchThatIsGoneLeaves() {
+	Machine m;
+	m.netplay.MatchGone(); // idle
+	CHECK(m.netplay.Phase() == BattlePhase::Idle);
+	CHECK(m.netplay.Arm(kSeed));
+	Flow::leaves.clear();
+	m.netplay.MatchGone(); // armed: the room drops it (DropNextBattle), not this
+	CHECK(m.netplay.Phase() == BattlePhase::Armed);
+	CHECK(Flow::leaves.empty());
+	m.Launch();
+	CHECK(m.netplay.Phase() == BattlePhase::Loaded);
+	m.netplay.MatchGone();
+	CHECK(Flow::leaves == std::vector<LeaveReason>{LeaveReason::Aborted});
+	CHECK(m.netplay.Phase() == BattlePhase::Alone);
+	m.netplay.MatchGone(); // asked once
+	CHECK_EQ(Flow::leaves.size(), std::size_t{1});
+	m.Update();
+	m.Gone();
+	const std::optional<Ending> ending = m.netplay.TakeEnding();
+	CHECK(ending && ending->kind == Ending::Kind::Left && !ending->sessionStarted);
+	// Gone while the session synchronises with a peer that never answers.
+	CHECK(m.netplay.Arm(kSeed));
+	m.Launch();
+	ImpairedLink nobody({0, 0, 0});
+	SessionPlan plan;
+	plan.localSide = 0;
+	plan.localPort = nobody.PeerPort(0);
+	plan.remote = {"127.0.0.1", nobody.PeerPort(1)};
+	std::string why;
+	CHECK(m.netplay.StartSession(plan, &why));
+	CHECK(m.netplay.Phase() == BattlePhase::Synchronizing);
+	Flow::leaves.clear();
+	m.netplay.MatchGone();
+	CHECK(Flow::leaves == std::vector<LeaveReason>{LeaveReason::Aborted});
+	CHECK(!m.netplay.Session().Live());
+	m.Update();
+	m.Gone();
+	const std::optional<Ending> second = m.netplay.TakeEnding();
+	CHECK(second && second->kind == Ending::Kind::Left && second->sessionStarted);
+}
+
 // Two machines through an impaired link, each launched and started as the room starts them.
 struct Pair {
 	Machine machines[2]{Machine("P1"), Machine("P2")};
@@ -314,6 +357,7 @@ int main(int argc, char** argv) {
 		ArmingBeforeTheBattleExistsHoldsItsFirstFrame();
 		AMatchDroppedBeforeItsBattleIsNotPlayed();
 		APeerThatNeverSynchronisesHoldsTheBattleUntilItIsLeft();
+		ABattleHeldForAMatchThatIsGoneLeaves();
 	} else if (!std::strcmp(which, "match")) {
 		AWholeMatchFinishesAlikeOnBothMachines();
 	} else if (!std::strcmp(which, "failure")) {

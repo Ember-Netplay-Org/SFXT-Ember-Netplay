@@ -5,18 +5,14 @@
 #include <cstddef>
 #include <cstring>
 
+#include "../game/CodeWrite.hxx"
+
 namespace sfxt {
 
 // Writes `to` over the code at `at` when it holds `from`. False when it does not (another build, or already changed by
 // something else) or the page cannot be made writable.
 template <size_t N> bool PatchCode(void* at, const BYTE (&from)[N], const BYTE (&to)[N]) {
-	if (memcmp(at, from, N)) return false;
-	DWORD protect;
-	if (!VirtualProtect(at, N, PAGE_EXECUTE_READWRITE, &protect)) return false;
-	memcpy(at, to, N);
-	VirtualProtect(at, N, protect, &protect);
-	FlushInstructionCache(GetCurrentProcess(), at, N);
-	return true;
+	return !memcmp(at, from, N) && game::WriteCode(at, to, N);
 }
 
 } // namespace sfxt

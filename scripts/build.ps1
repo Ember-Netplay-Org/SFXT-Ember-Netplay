@@ -2,6 +2,7 @@
 # and the tests, on the Ember library.
 #   scripts\build.ps1 -EmberRoot <library checkout> [-Vcpkg <vcpkg root>] [-BuildDir <folder>] [-Config RelWithDebInfo|Debug|Release]
 #       [-Target <cmake target>...] [-VersionSuffix -nightly.<date>.<commit>] [-Clean] [-SkipTests] [-KeepGoing] [-NoCompilerCache]
+#       [-Lab]
 #
 # -EmberRoot (or SFXT_EMBER_ROOT) names the Ember library checkout (the maintainer's, branch sfxt/lib): the project adds its
 # cmake/ember-library, and its vcpkg-overlays give the packages the GGPO patched for Ember and the triplet with the
@@ -30,6 +31,7 @@ param(
     [switch]$SkipTests,
     [switch]$KeepGoing,                        # report every failed compile, not the first
     [switch]$NoCompilerCache,                  # compiles go through ccache (Windows) or sccache (Linux) unless this is given
+    [switch]$Lab,                              # the in-game lab (SFXT_LAB=ON: synctest, bots, probes); a player build never has it
     [string]$TestEmulator = $env:SFXT_TEST_EMULATOR   # Linux only: the program that runs a Windows test (Wine)
 )
 $ErrorActionPreference = 'Stop'
@@ -150,7 +152,9 @@ Write-Host "Compiler cache: $(if ($compilerCacheName) { $compilerCacheName } els
 Write-Host "== configure ($Config)"
 $configureArgs = @('-S', $root, '-B', $BuildDir, '-G', 'Ninja', "-DCMAKE_MAKE_PROGRAM=$ninja", "-DCMAKE_BUILD_TYPE=$Config",
     "-DCMAKE_TOOLCHAIN_FILE=$(Join-Path $Vcpkg 'scripts/buildsystems/vcpkg.cmake')", "-DVCPKG_TARGET_TRIPLET=$triplet",
-    "-DVCPKG_INSTALLED_DIR=$(Join-Path $BuildDir 'vcpkg_installed')", "-DSFXT_EMBER_ROOT=$EmberRoot", "-DSFXT_VERSION_SUFFIX=$VersionSuffix")
+    "-DVCPKG_INSTALLED_DIR=$(Join-Path $BuildDir 'vcpkg_installed')", "-DSFXT_EMBER_ROOT=$EmberRoot", "-DSFXT_VERSION_SUFFIX=$VersionSuffix",
+    # Every configure states the lab's choice, so a tree never keeps an old one; the receipt records it.
+    "-DSFXT_LAB=$(if ($Lab) { 'ON' } else { 'OFF' })")
 if ($vcpkgOptions) { $configureArgs += "-DVCPKG_INSTALL_OPTIONS=$vcpkgOptions" }
 if ($IsWindows) {
     # The library's triplet reads the environment loaded above; the library's overlay port carries the patched GGPO.
@@ -223,6 +227,7 @@ $receipt = [ordered]@{
     buildRoot = $BuildDir
     config = $Config
     targets = @($Target)
+    lab = [bool]$Lab
     testsPassed = !$SkipTests
     compilerCache = $compilerCacheName
     toolchain = $toolchain

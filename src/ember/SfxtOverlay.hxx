@@ -19,6 +19,7 @@
 #include <windows.h>
 #include <d3d9.h>
 
+#include <filesystem>
 #include <functional>
 
 namespace sfxte {
@@ -40,10 +41,20 @@ struct OverlayUi {
 	std::function<bool()> developer;
 	// The window's thread, for each key message ImGui has seen: true keeps it from the game.
 	std::function<bool(unsigned message, unsigned key)> takesKey;
+	// The window's thread, for every message before Ember's menus see it: true when it was taken (fight chat's keys).
+	// `free`: the window has the focus and nothing of Ember's holds its keys.
+	std::function<bool(UINT message, WPARAM w, LPARAM l, bool free)> takesMessage;
+	// Any time: something of the interface besides its menus holds the keys now (fight chat's message box).
+	std::function<bool()> holdsKeys;
+	// The window lost the focus, or the display is about to be reset: what held the keys lets go.
+	std::function<void()> released;
 	// The game's window is closing (WM_CLOSE): once, before the game handles it.
 	std::function<void()> closing;
 	// The player's interface size, times the picture's own scale (1 at 1080 lines).
 	std::function<float()> interfaceScale;
+	// Where the game's pictures are read (Pictures): empty, the game's folder; a lab build's test folder (SFXT_ART_ROOT; an
+	// empty one shows the picker with none of them).
+	std::filesystem::path artRoot;
 };
 
 // The interface; until one is set the overlay draws nothing and the game keeps every input. Before the first frame.

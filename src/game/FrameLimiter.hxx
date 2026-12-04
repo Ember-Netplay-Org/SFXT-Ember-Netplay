@@ -48,6 +48,9 @@ void SetFrameEndClient(FrameEndClient* client);
 
 // The frame-end hook into `hooks`, for the exe loaded at `image`. Once per process.
 void InstallFrameLimiter(HookSet& hooks, const BattleAddresses& addresses, const void* image = MainImage());
+// The game's period as the pacer and the limiter see it, times `factor` (1: as the game has it): a slow or fast clock for
+// rung R5, a lab build's SFXT_LIMITER_SKEW_PPM. Before the first frame.
+void SkewFrameLimiter(double factor);
 
 // The smoothness line's arithmetic over one window of frame intervals (ms), for the log and its test.
 struct Smoothness {

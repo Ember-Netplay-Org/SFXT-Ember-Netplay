@@ -31,4 +31,6 @@ pwsh -NoProfile -File scripts/build.ps1 -BuildDir <tree> -EmberRoot <library> -V
 It configures (vcpkg installs `vcpkg.json` into the tree), builds every target and runs `ctest` with the emulator as
 `CMAKE_CROSSCOMPILING_EMULATOR`. `-Target <name>...` limits the build, `-SkipTests` leaves the tests out, and
 `CMAKE_BUILD_PARALLEL_LEVEL`, `VCPKG_MAX_CONCURRENCY` and `SFXT_TEST_JOBS` set the jobs. Windows test programs find
-vcpkg's DLLs through `WINEPATH` (`<tree>/vcpkg_installed/x86-windows-wchar-filenames/bin`).
+vcpkg's DLLs through `WINEPATH` (`<tree>/vcpkg_installed/x86-windows-wchar-filenames/bin`). The Python tools' self-tests
+(`SfxtTools*`, `tests/tools/tools.cmake`) run with the laptop's own `python3`, not through the emulator; without a
+Python 3 they are not registered.

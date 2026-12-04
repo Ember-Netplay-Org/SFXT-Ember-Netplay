@@ -181,7 +181,7 @@ std::optional<PlayerPick> Stepped(const MenuAction& action, PlayerPick pick)
 	for (const SlotRows& slot : kSlots) {
 		picks::SfxtFighter& member = pick.team.*slot.member;
 		if (action.id == slot.costume) member.costume = Clamp(member.costume + action.delta, roster::FighterAt(member.id)->costumes);
-		else if (action.id == slot.colour) member.colour = Clamp(member.colour + action.delta, looks::kColourChoices);
+		else if (action.id == slot.colour) return WithColourStep(pick, slot.slot, action.delta);
 		else continue;
 		return pick;
 	}
@@ -406,6 +406,23 @@ PlayerPick WithFighter(PlayerPick pick, Slot slot, int fighter, const Looks& loo
 	else if (mine.id != fighter) mine = LookIn(looks, fighter);
 	if (slot == Slot::Point) pick.random = false;
 	return pick;
+}
+
+PlayerPick WithColourStep(PlayerPick pick, Slot slot, int delta)
+{
+	picks::SfxtFighter& member = Member(pick, slot);
+	member.colour = Clamp(member.colour + delta, looks::kColourChoices);
+	return pick;
+}
+
+PlayerPick WithPartnerStep(const PlayerPick& pick, int delta, const Looks& looks)
+{
+	std::vector<int> others;
+	for (int id = 0; id < roster::FighterCount(); ++id)
+		if (id != pick.team.point.id) others.push_back(id);
+	int next = pick.team.partner.id;
+	sf4e::ui::Step(next, others, delta);
+	return WithFighter(pick, Slot::Partner, next, looks);
 }
 
 Outcome Answer(const MenuAction& action, const std::string& screen, MenuNavigation& nav, PickerState& state,

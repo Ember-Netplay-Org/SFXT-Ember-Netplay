@@ -6,8 +6,13 @@ not. snapshot() is the one form both the table and the checker use.
 Owners are named the way state_coverage.json names them: a class's full RTTI name, or a pointee path such as
 "XG::SFTK::Battle::Detail::System->+0x54" (the object a pointer field of that class points at).
 """
+import dataclasses
 import os
 import re
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import address_table  # noqa: E402
 
 PREFIX = "XG::SFTK::Battle::"
 SYSTEM = PREFIX + "Detail::System"
@@ -20,6 +25,7 @@ TIME_STATE = "time state (DirectorMediator slot 13)"
 TEAM_RECORD = "time state team record (+0x74 vector, 0x304 each)"
 VOICE = "fighter voice component (C 0x4FC680)"
 NUMBER = r"(0x[0-9A-Fa-f]+|\d+)"
+VECTOR_SIZE = 16  # HashMasks.cxx kVectorSize: the game's std::vector {first, last, end, allocator}
 
 
 def _read(repo, rel):
@@ -28,10 +34,11 @@ def _read(repo, rel):
 
 
 def _const(text, name):
-    m = re.search(r"\b%s\s*=\s*%s" % (re.escape(name), NUMBER), text)
+    """A constant `name = <number>` or `name = <another constant of text> + <number>`."""
+    m = re.search(r"\b%s\s*=\s*(?:(k\w+)\s*\+\s*)?%s" % (re.escape(name), NUMBER), text)
     if not m:
         raise ValueError("constant %s not found" % name)
-    return int(m.group(1), 0)
+    return (_const(text, m.group(1)) if m.group(1) else 0) + int(m.group(2), 0)
 
 
 def _range_const(text, name):
@@ -73,7 +80,7 @@ def extras(repo):
     for b, e in _pairs(cx, "kTimeState"):
         add("E5", TIME_STATE, b, e)
     add("E5", TEAM_RECORD, *_range_const(cx, "kTeam"))
-    add("E6", control, *_range_const(cx, "kPauseMasks"))
+    add("E6", control, *_range_const(cx, "kUpdateControl"))
     add("E7", MATCH, *_range_const(cx, "kFreezeLatch"))
     add("E8", VOICE, *_range_const(cx, "kVoiceState"))
     for name in ("kScene", "kPending"):
@@ -93,8 +100,15 @@ def _net_constants(repo):
     return out
 
 
+@dataclasses.dataclass(frozen=True)
+class _Vector:
+    """A HashedVector of HashMasks.cxx: a std::vector at this memento offset, its elements hashed by value."""
+    offset: int
+
+
 def _ranges_expr(expr, defs):
-    """Evaluate a mask ranges expression of HashMasks.cxx into [(begin, end)] (memento offsets)."""
+    """Evaluate a mask ranges expression of HashMasks.cxx into [(begin, end)] (memento offsets), or into [_Vector] for
+    an expression of vectors (VectorsAt, a Join of them)."""
     def his_word(x):
         return [(x + 4, x + 8)]
 
@@ -104,22 +118,25 @@ def _ranges_expr(expr, defs):
     def one(a, b):
         return [(a, b)]
 
-    def vectors(n, first):
-        return [(first + 16 * i, first + 16 * i + 16) for i in range(n)]
+    def vectors_at(n, first):
+        return [_Vector(first + VECTOR_SIZE * i) for i in range(n)]
+
+    def whole(vectors):
+        return [(v.offset, v.offset + VECTOR_SIZE) for v in vectors]
 
     def join(*parts):
         return [r for p in parts for r in p]
 
-    e = re.sub(r"Vectors<(\d+)>\(", r"Vectors(\1, ", expr)
+    e = re.sub(r"VectorsAt<(\d+)>\(", r"VectorsAt(\1, ", expr)
     e = e.replace("{", "[").replace("}", "]")
-    e = re.sub(r"\[%s,\s*%s\]" % (NUMBER, NUMBER), r"Range(\1, \2)", e)
-    env = {"HisWord": his_word, "HisRange": his_range, "Range": one, "Vectors": vectors, "Join": join,
-           "kWholeEntry": [(0, 0xFFFFFFFF)]}
+    e = re.sub(r"\[([^\[\](),]+),\s*([^\[\](),]+)\]", r"Range(\1, \2)", e)  # a ByteRange {begin, end}
+    env = {"HisWord": his_word, "HisRange": his_range, "Range": one, "VectorsAt": vectors_at, "Whole": whole,
+           "Join": join, "kWholeEntry": [(0, 0xFFFFFFFF)]}
     env.update(defs)
     val = eval(e, {"__builtins__": {}}, env)  # noqa: S307 - our own source, a closed vocabulary
 
     def flat(v):
-        if isinstance(v, tuple):
+        if isinstance(v, (tuple, _Vector)):
             return [v]
         return [r for x in v for r in flat(x)]
     return flat(val)
@@ -132,12 +149,16 @@ def masks(repo):
     net = _net_constants(repo)
     text = re.sub(r"net::(k\w+)", lambda m: "0x%X" % net[m.group(1)] if m.group(1) in net else m.group(0), text)
     defs, unresolved = {}, {}
+    for name, value in re.findall(r"constexpr std::uint32_t (k\w+)\s*=\s*%s;" % NUMBER, text):
+        defs[name] = int(value, 0)
+    for name, body in re.findall(r"constexpr std::array<HashedVector, \d+> (k\w+)\s*=\s*\{\{(.*?)\}\};", text, re.S):
+        defs[name] = [_Vector(int(offset, 0)) for offset in re.findall(r"\{\s*%s\s*," % NUMBER, body)]
     for name, body in re.findall(r"constexpr ByteRange (k\w+)\[\]\s*=\s*\{(.*?)\};", text, re.S):
         try:
             defs[name] = _ranges_expr("[" + body + "]", defs)
         except (NameError, SyntaxError, TypeError) as e:
             unresolved[name] = str(e)  # the region masks built from casts: an error only if a class row uses one
-    for name, body in re.findall(r"constexpr auto (k\w+)\s*=\s*((?:Join|Vectors|Range)[^;]*);", text, re.S):
+    for name, body in re.findall(r"constexpr auto (k\w+)\s*=\s*((?:Join|VectorsAt|Whole|Range)[^;]*);", text, re.S):
         defs[name] = _ranges_expr(body, defs)
     groups = {}
     for name, body in re.findall(r"constexpr MaskGroup (k\w+)\[\]\s*=\s*\{(.*?)\};", text, re.S):
@@ -147,7 +168,8 @@ def masks(repo):
                             r"\{MaskScope::(\w+),\s*MaskWhen::(\w+),\s*(k\w+),\s*((?:\"[^\"]*\"\s*)+|k\w+)", body, re.S)]
     out = {}
     rows = re.search(r"ClassMasks\(const BattleAddresses& a\)\s*\{(.*?)\n\}", text, re.S).group(1)
-    for label, grp in re.findall(r"\{(?:o|a\.input)\.\w+,\s*\"([^\"]+)\",\s*(k\w+|\{\})\}", rows):
+    # A row: {vftable, "label", groups[, hashed vectors, "their label"]}.
+    for label, grp in re.findall(r"\{(?:o|a\.input)\.\w+,\s*\"([^\"]+)\",\s*(k\w+|\{\})\s*[,}]", rows):
         cls_groups = groups.get(grp, []) if grp != "{}" else []
         for g in cls_groups:
             if g["ranges"] is None:
@@ -162,22 +184,23 @@ def _class_of_rtti(name):
     return "::".join(reversed([p for p in name[4:].rstrip("@").split("@") if p]))
 
 
+def addresses(repo):
+    """The battle address table (src/game/BattleAddresses.inc, tools/address_table.py)."""
+    return address_table.read(os.path.join(repo, "src", "game", "BattleAddresses.inc"))
+
+
 def ring_keys(repo):
     """{class: memento ring key offset}: BattleAddresses.inc's RING rows (named by their VTABLE row's RTTI name) and the
-    input director's key, which its inputRecord row states."""
-    text = _read(repo, "src/game/BattleAddresses.inc")
-    vtables = {(g, f): _class_of_rtti(n) for g, f, n in
-               re.findall(r"^VTABLE\((\w+), (\w+), 0x[0-9A-F]+, 0x[0-9A-F]+, \"([^\"]+)\"\)", text, re.M)}
-    out = {vtables[(g, f)]: int(k, 16) for g, f, k in re.findall(r"^RING\((\w+), (\w+), 0x([0-9A-F]+)\)", text, re.M)}
-    out[INPUT_DETAIL] = int(re.search(r"keeps the key at \+0x([0-9A-F]+)", text).group(1), 16)
+    input director's key (MementoStore.cxx's kInputDetailKey, which mementoKey.inputRecord's signature holds)."""
+    table = addresses(repo)
+    out = {_class_of_rtti(table.get("VTABLE", r.group, r.field).args["rtti"]): r.args["key"] for r in table.of("RING")}
+    out[INPUT_DETAIL] = _const(_read(repo, "src/game/battle/MementoStore.cxx"), "kInputDetailKey")
     return out
 
 
 def data_globals(repo):
     """{Steam VA: "group.field"}: the address table's DATA rows (globals a module owns)."""
-    text = _read(repo, "src/game/BattleAddresses.inc")
-    return {int(va, 16): "%s.%s" % (g, f)
-            for g, f, va in re.findall(r"^DATA\((\w+), (\w+), 0x([0-9A-F]+), 0x[0-9A-F]+\)", text, re.M)}
+    return {r.value("steam"): r.label for r in addresses(repo).of("DATA")}
 
 
 def snapshot(repo):

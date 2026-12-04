@@ -5,13 +5,12 @@
 #include <vector>
 
 #include "GuestSites.hxx"
-#include "OnlineBuild.hxx"
 
 // The five PS3/Vita guest characters (GUESTS; research sfxt-ps3chars-2026-11-22.md): Mega Man (MGM), Pac-Man (PCM),
 // Toro (WHC), Kuro (BLC) and Cole (CMG). Their data ships with the Complete PC Fix, but the PC exe hides them; the
 // Complete PC Fix's XLiveLessNess module patches that out, and Ember does not load that module. So the sidecar makes
 // the same game changes itself, from its own code and tables (the ids, offsets and bytes are facts of the game).
-// Community builds only (OnlineBuild::guests); Steam is not ported and keeps the game as it is.
+// Community builds only (SitesFor); Steam is not ported and keeps the game as it is.
 // Each feature checks every original byte before it writes any, and goes in whole or not at all (a write that fails
 // part-way puts back what it wrote). One I10 line per feature: `sidecar: guests: <feature> on|off (why)`.
 // Netplay: what the features change runs before the battle (the lists, the select, the online index) or picks which
@@ -195,7 +194,7 @@ bool IsGuest(const char* code);
 
 // DllMain, once the build is known and the patch overlay's hooks are in (the gate files are read through them):
 // every feature, each with its I10 line. SFXT_GUESTS=0 leaves the game as it is (the `guests=off` peer of the tests).
-void Apply(const OnlineBuild& build);
+void Apply(const Sites* sites);
 // DLL unload (not process exit): every feature's bytes back.
 void Restore();
 // After Apply, something the guests rely on did not go in (the sidecar's main hook commit, whose IntegrityHook lets

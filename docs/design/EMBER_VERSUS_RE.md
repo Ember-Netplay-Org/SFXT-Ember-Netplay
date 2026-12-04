@@ -192,7 +192,8 @@ Two more observations:
 - In `FillRequest`, after `g_requestCreate`, write the room's rules through the existing `Begin`/`Commit`
   helpers. The groups follow `Begin(0)` and `Begin(7)` as the game does:
   - group 0: +0x04 = 3, +0x08 = rounds, +0x0C = timer frames, +0x18 = 0.
-  - group 7: +0xB8 = +0xBC = +0xC0 = +0xC4 = 0, and the +0x104 block copied from the table.
+  - group 7: +0xB8 = +0xBC = 0, and the +0x104 block copied from the table. (+0xC0 / +0xC4 were in this plan too;
+    as built they stay each machine's own: the group 7 row of the Setting table above.)
   - +0x70 = the room seed.
   About 30 lines. No new `Build` fields for the offsets. Optionally one field `settingDefaults` (S 0xF8A718 /
   C 0xF84718) for the table, or a 128-byte constant in the source.
@@ -544,7 +545,8 @@ During a room battle, press Start (pad and Enter) on copy A for 3 s. Pass:
 - **Rules, CPU level, team mode, seed, screen group, +0x104** (Q1). Machine-local but forced by the sidecar from
   room data, so they belong in the Request, not in BuildId. If any of the Q1 writes is ever skipped (a build
   without the fields), the build must not join rooms.
-- **Display aspect.** It reaches the Setting only through +0xC0/+0xC4 (forced).
+- **Display aspect.** It reaches the Setting only through +0xC0/+0xC4, which stay each machine's own: their one reader
+  is the HUD's bar placement (the group 7 row above), so the display is neither forced nor a BuildId input.
 - **Guests on/off and the data overlay fingerprint.** Already in the design's BuildId.
 
 ### Sidecar change (Q7)
@@ -571,7 +573,8 @@ before any battle. Then the same language on both: pair accepted.
 
 ## Not established
 
-1. Whether the battle reads Setting group 7 (+0xB8..+0xC4) or +0x104 at all. Forced either way.
+1. Whether the battle reads Setting group 7 (+0xB8, +0xBC) or +0x104 at all. Forced either way. (+0xC0/+0xC4: read
+   only by the HUD cockpit's bar placement, S 0x84B800; each machine's own.)
 2. Whether rounds = n means best of n (wins needed (n+1)/2) or n wins. The menu labels say round count.
 3. The thread `SceneMgr::OnMenu` must run on, and what caused FRaccie's black screen.
 4. The "Terminal" state's own code (that it posts "End"); inferred from the ModeEvent's handler table and the
