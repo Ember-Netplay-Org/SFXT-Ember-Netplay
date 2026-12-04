@@ -277,8 +277,10 @@ void TheCameraComesBack() {
 	CHECK_EQ(camera.Get<std::uint32_t>(0x6C), 0xD0u);
 	CHECK_EQ(em[2].Get<std::uint32_t>(0), 0x5678u);
 	const auto saved = extras.Saved(0);
-	CHECK_EQ(std::count_if(saved.begin(), saved.end(), [](const ExtraRegion& r) { return r.kind == RegionKind::Camera; }), 4);
-	CHECK(std::all_of(saved.begin(), saved.end(), [](const ExtraRegion& r) { return (r.kind == RegionKind::Camera) == (r.part == ExtraPart::Camera); }));
+	const auto isCamera = [](const ExtraRegion& r) { return r.kind == RegionKind::Camera || r.kind == RegionKind::CameraLens; };
+	CHECK_EQ(std::count_if(saved.begin(), saved.end(), [](const ExtraRegion& r) { return r.kind == RegionKind::Camera; }), 1);
+	CHECK_EQ(std::count_if(saved.begin(), saved.end(), [](const ExtraRegion& r) { return r.kind == RegionKind::CameraLens; }), 3);
+	CHECK(std::all_of(saved.begin(), saved.end(), [&](const ExtraRegion& r) { return isCamera(r) == (r.part == ExtraPart::Camera); }));
 }
 
 // A seed is written back only where the EmRandom vftable still precedes it (RngSeeds.hxx, 653c1889).

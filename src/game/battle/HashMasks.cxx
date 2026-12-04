@@ -171,10 +171,27 @@ constexpr MaskGroup kBlackOut[] = {{MaskScope::Both, MaskWhen::Always, kBlackOut
 // Whole classes (his blanked classes, R66, and the input director he never reached).
 // The camera: hashed in one process, where a replay must reproduce it exactly (its own state is E12, BattleExtras.hxx).
 // Until 2026-12-04 it was masked whole as "render state a resimulation leaves a few ULP off": it was the camera actor
-// stepped again by every replay, up to 0.395 off. Between peers it waits for the determinism lane (each machine's display
-// aspect feeds the projection).
-constexpr MaskGroup kCamera[] = {{MaskScope::PeersOnly, MaskWhen::Always, kWhole,
-                                  "the camera: each machine's display aspect feeds its projection; unproven between peers"}};
+// stepped again by every replay, up to 0.395 off. Between peers only the words the display decides are masked
+// (EMBER_DETERMINISM.md section 7: two processes at 4:3 and 16:9, two 16:9 sizes, Windows and Proton, low and high
+// quality): the aspect ratio, the field of view the camera derives from it and the projection's two scale terms. The
+// position, target, distance and easing are hashed.
+constexpr const char* kDisplayTerms = "each machine's display aspect: the projection's scale terms (EMBER_DETERMINISM.md 7)";
+// View::Director's memento: the projection's two scale terms, copied from the third EmCamera.
+constexpr ByteRange kViewProjection[] = {{0x50, 0x54}, {0x64, 0x68}};
+constexpr MaskGroup kCamera[] = {{MaskScope::PeersOnly, MaskWhen::Always, kViewProjection, kDisplayTerms}};
+// E12, the camera actor's state (saved from actor +0x74): +0x84..+0x90 and +0xA4..+0xB0, which its constructor
+// (S 0x8A2070: +0x78..+0x80, a qword at +0x90, +0xA0, a qword at +0xB0) never writes, padding before two 16-aligned
+// vectors.
+constexpr ByteRange kCameraUnwritten[] = {{0x84 - 0x74, 0x90 - 0x74}, {0xA4 - 0x74, 0xB0 - 0x74}};
+constexpr MaskGroup kCameraActor[] = {
+	{MaskScope::PeersOnly, MaskWhen::Always, kCameraUnwritten,
+	 "never written by the constructor (S 0x8A2070): each process's heap leftovers, as C1"}};
+// E12, each EmCamera (saved from its +0x4): +0x50 and +0x64 the projection's scale terms, +0xD4 the aspect ratio and
+// +0xD8 the field of view from it.
+constexpr ByteRange kLensDisplayTerms[] = {{0x50 - 0x4, 0x54 - 0x4}, {0x64 - 0x4, 0x68 - 0x4}, {0xD4 - 0x4, 0xDC - 0x4}};
+constexpr MaskGroup kCameraLens[] = {
+	{MaskScope::PeersOnly, MaskWhen::Always, kLensDisplayTerms,
+	 "each machine's display: the aspect ratio, its field of view and the projection's scale terms (EMBER_DETERMINISM.md 7)"}};
 constexpr ByteRange kAiOwnBuffer[] = {{0x1A4, 0x1A8}};
 constexpr MaskGroup kAi[] = {{MaskScope::Both, MaskWhen::Always, kAiOwnBuffer, kOwnBuffer},
                              {MaskScope::PeersOnly, MaskWhen::Always, kWhole,
@@ -254,7 +271,7 @@ constexpr MaskGroup kMotionGroups[] = {
 	{MaskScope::PeersOnly, MaskWhen::Always, kMotionPointers, "the motion records' heap pointers (constructor 0x8E74D0)"},
 	{MaskScope::PeersOnly, MaskWhen::Always, kMotionUnwritten, "bytes the constructor never writes: heap leftovers"}};
 constexpr RegionMask kRegions[] = {{RegionKind::FighterTail, kTailGroups}, {RegionKind::Motion, kMotionGroups},
-                                   {RegionKind::Camera, kCamera}};
+                                   {RegionKind::Camera, kCameraActor}, {RegionKind::CameraLens, kCameraLens}};
 
 } // namespace
 
