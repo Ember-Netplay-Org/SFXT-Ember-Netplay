@@ -4,7 +4,7 @@
 
 namespace xlive {
 
-std::optional<std::string> SidecarName(SidecarPlayerNameFn sidecar) {
+std::optional<std::string> SidecarName(sidecar::PlayerNameFn sidecar) {
 	if (!sidecar) return std::nullopt;
 	char name[64] = {};
 	const unsigned length = sidecar(name, sizeof name);
@@ -30,9 +30,11 @@ Identity MakeIdentity(const std::optional<std::string>& name) {
 }
 
 Identity IdentityFromSidecar() {
-	const HMODULE sidecar = GetModuleHandleW(kSidecarModule);
-	const auto export_ = sidecar ? reinterpret_cast<SidecarPlayerNameFn>(GetProcAddress(sidecar, kPlayerNameExport)) : nullptr;
-	return MakeIdentity(SidecarName(export_));
+	for (const wchar_t* name : sidecar::kLoadedNames) {
+		if (const HMODULE module = GetModuleHandleW(name))
+			return MakeIdentity(SidecarName(reinterpret_cast<sidecar::PlayerNameFn>(GetProcAddress(module, sidecar::kPlayerNameExport))));
+	}
+	return MakeIdentity(std::nullopt);
 }
 
 } // namespace xlive

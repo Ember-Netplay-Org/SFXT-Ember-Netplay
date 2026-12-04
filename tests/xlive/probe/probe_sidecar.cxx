@@ -3,7 +3,7 @@
 // (SFXT_EMBER_VERSION), SfxtProbeSidecarOld another one. Both import SfxtProbeSidecarDep.dll, which sits only beside
 // them (the drop-in start's altered search path finds it), and say in PROBE_SIDECAR_SEEN what the C runtime's getenv
 // gave them in DllMain, which is where the real sidecar reads its settings. Both name the player "player1" through the
-// sidecar's export to xlive.dll (xlive/include/SidecarPlayerName.hxx), which SfxtXliveDll reads.
+// sidecar's export to xlive.dll (xlive/include/EmberSidecar.hxx), which SfxtXliveDll reads.
 #include <windows.h>
 
 #include <cstdio>

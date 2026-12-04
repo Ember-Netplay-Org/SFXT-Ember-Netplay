@@ -12,6 +12,8 @@
 //   Enabled=1                1 (default): load the sidecar; 0: the game on Ember's plain xlive.dll, no sidecar
 #pragma once
 
+#include "../include/EmberSidecar.hxx"
+
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -22,7 +24,7 @@
 namespace xlive::dropin {
 
 constexpr const wchar_t* kIniFile = L"ember.ini";
-constexpr const wchar_t* kSidecarFile = L"SfxtSidecar.dll";
+constexpr const wchar_t* kSidecarFile = sidecar::kFile;
 constexpr const wchar_t* kEnvFile = L"sfxt.env";
 constexpr const wchar_t* kDataFolder = L"data";
 // The launcher sets it for the game it starts (BUILD_PLAN I11): its sidecar is injected, so ember.ini is not read.

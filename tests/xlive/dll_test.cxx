@@ -1,7 +1,8 @@
 // SfxtXliveDll: the built xlive.dll as the game meets it (BUILD_PLAN §3 XD), offline.
 //   - before XLiveInitializeEx every ordinal already answers: user 0 is signed in, the network is down;
 //   - 5297 opens <SFXT_DATA_DIR>\xlive.log and signs in under the name the loaded sidecar gives (a stand-in
-//     SfxtSidecar.dll's "player1", xlive/include/SidecarPlayerName.hxx; I1, I11); a second call only logs; it starts no
+//     SfxtSidecar.dll's "player1" under the name the launcher injects it with,
+//     SfxtSidecar.run.dll: xlive/include/EmberSidecar.hxx; I1, I11); a second call only logs; it starts no
 //     network (no bridge: the DLL has no link at all);
 //   - Ember answers every ordinal itself: foreign handles are refused (5251) or empty (5256), and no compat stub is
 //     loaded even with one on the DLL search path (BUILD_PLAN D23).
@@ -57,10 +58,16 @@ int main() {
 	auto enumerate = Ordinal<DWORD(__stdcall*)(HANDLE, void*, DWORD, DWORD*, void*)>(xlive, 5256);
 	auto sessionCreate = Ordinal<DWORD(__stdcall*)(DWORD, DWORD, DWORD, DWORD, ULONGLONG*, void*, void*, HANDLE*)>(xlive, 5300);
 
-	// The sidecar, as the launcher's start or the drop-in start loads it before the game's first GFWL call (its import
-	// first, which sits in a folder of its own): the player's name is its own.
+	// The sidecar, as the launcher's start loads it before the game's first GFWL call: its injected copy, under the copy's
+	// name (its import first, which sits in a folder of its own). The player's name is its own.
 	CHECK(LoadLibraryW(L"" SFXT_PROBE_SIDECAR_DEP) != nullptr);
-	CHECK(LoadLibraryW(L"" SFXT_PROBE_SIDECAR) != nullptr);
+	wchar_t temp[MAX_PATH];
+	GetTempPathW(MAX_PATH, temp);
+	const std::wstring folder = std::wstring(temp) + L"sfxt-xlive-dll-sidecar-" + std::to_wstring(GetCurrentProcessId());
+	CreateDirectoryW(folder.c_str(), nullptr);
+	const std::wstring copy = folder + L"\\SfxtSidecar.run.dll";
+	CHECK(CopyFileW(L"" SFXT_PROBE_SIDECAR, copy.c_str(), FALSE));
+	CHECK(LoadLibraryW(copy.c_str()) != nullptr);
 
 	// Before XLiveInitializeEx: the defaults. The user is signed in from the first call, and the network is down.
 	char name[16] = {};

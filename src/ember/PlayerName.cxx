@@ -1,7 +1,5 @@
-// The name this copy plays under (PlayerName.hxx), and the export xlive.dll reads it through.
+// The name this copy plays under (PlayerName.hxx).
 #include "ember/PlayerName.hxx"
-
-#include "xlive/include/SidecarPlayerName.hxx"
 
 #include "netplay/SettingsStore.hxx"
 
@@ -9,7 +7,6 @@
 
 #include <cstring>
 #include <mutex>
-#include <type_traits>
 #include <utility>
 
 namespace sfxte {
@@ -50,16 +47,14 @@ const std::string& PlayerName()
 	return name;
 }
 
-} // namespace sfxte
-
-// xlive.dll's way to the name (xlive/include/SidecarPlayerName.hxx).
-extern "C" __declspec(dllexport) unsigned __cdecl SfxtPlayerName(char* name, unsigned size)
+unsigned CopyPlayerName(char* name, unsigned size)
 {
-	static_assert(std::is_same_v<decltype(&SfxtPlayerName), xlive::SidecarPlayerNameFn>);
 	if (!name || !size) return 0;
-	const std::string& player = sfxte::PlayerName();
+	const std::string& player = PlayerName();
 	const unsigned length = static_cast<unsigned>(player.size() < size ? player.size() : size - 1);
 	std::memcpy(name, player.data(), length);
 	name[length] = 0;
 	return length;
 }
+
+} // namespace sfxte

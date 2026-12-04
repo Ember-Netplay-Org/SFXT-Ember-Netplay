@@ -3,10 +3,10 @@
 //
 //   XUID: a fixed one in the online range (the game wants a nonzero one: an online XUID of 0 ends its DLC loader with
 //         no content, XLIVE_API §10a). The save path asks for kOfflineXuid instead (XLIVE_API §1.2), as it always did.
-//   name: the name Ember's sidecar gives (SidecarPlayerName.hxx: the player's Ember profile name), else "Player".
+//   name: the name Ember's sidecar gives (EmberSidecar.hxx: the player's Ember profile name), else "Player".
 #pragma once
 
-#include "SidecarPlayerName.hxx"
+#include "EmberSidecar.hxx"
 #include "XliveTypes.hxx"
 
 #include <optional>
@@ -26,10 +26,11 @@ struct Identity {
 // it, cut to kMaxUserName; nothing when nothing is left.
 std::optional<std::string> DisplayName(const std::string& name);
 // The name `sidecar` gives (null: no sidecar loaded, or one without the export); nothing when it gives none.
-std::optional<std::string> SidecarName(SidecarPlayerNameFn sidecar);
+std::optional<std::string> SidecarName(sidecar::PlayerNameFn sidecar);
 
 Identity MakeIdentity(const std::optional<std::string>& name);
-// MakeIdentity over the name of the sidecar loaded in this process, if there is one (SidecarPlayerName.hxx).
+// MakeIdentity over the name of the sidecar loaded in this process, under either of its names, if there is one
+// (EmberSidecar.hxx).
 Identity IdentityFromSidecar();
 
 } // namespace xlive

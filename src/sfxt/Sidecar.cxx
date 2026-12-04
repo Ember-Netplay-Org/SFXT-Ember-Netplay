@@ -16,6 +16,7 @@
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
+#include <type_traits>
 #include <variant>
 
 #include <detours/detours.h>
@@ -52,6 +53,8 @@
 #include "patch/Redirect.hxx"
 #include "game/PortAddresses.hxx"
 #include "ember/EmberHost.hxx"
+#include "ember/PlayerName.hxx"
+#include "xlive/include/EmberSidecar.hxx"
 #include "ember/RoomBattleInstall.hxx"
 
 namespace sfxt {
@@ -243,6 +246,12 @@ void ServePatch(HINSTANCE self) {
 
 // Detours needs an export to accept the DLL for injection.
 extern "C" __declspec(dllexport) void SfxtSidecar() {}
+
+// xlive.dll's way to the player's name (xlive/include/EmberSidecar.hxx).
+extern "C" __declspec(dllexport) unsigned __cdecl SfxtPlayerName(char* name, unsigned size) {
+	static_assert(std::is_same_v<decltype(&SfxtPlayerName), xlive::sidecar::PlayerNameFn>);
+	return sfxte::CopyPlayerName(name, size);
+}
 
 BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {
 	using namespace sfxt;

@@ -204,7 +204,8 @@ void Arm(HMODULE self) {
 	std::wstring value;
 	if (Environment(kLaunchedVar, value) && !value.empty())
 		return Note("ember.ini ignored: the launcher started the game (SFXT_LAUNCHED)");
-	if (GetModuleHandleW(kSidecarFile) || GetModuleHandleW(L"SfxtSidecar.run.dll")) return Note("ember.ini ignored: a sidecar is loaded already");
+	for (const wchar_t* name : sidecar::kLoadedNames)
+		if (GetModuleHandleW(name)) return Note("ember.ini ignored: a sidecar is loaded already");
 	const HMODULE exe = GetModuleHandleW(nullptr);
 	const std::wstring exeName = FileName(ModulePath(exe));
 	if (!ImageImports(exe, Narrow(FileName(path)).c_str()))

@@ -27,8 +27,6 @@
 using namespace sfxte;
 using sf4e::selection::Pick;
 
-// The sidecar's export to xlive.dll (src/ember/PlayerName.cxx).
-extern "C" unsigned __cdecl SfxtPlayerName(char* name, unsigned size);
 
 namespace {
 
@@ -260,7 +258,7 @@ TEST_CASE("the player's name is the profile's display name in Ember's settings, 
 	CHECK(SavedDisplayName(unreadable).empty());
 }
 
-TEST_CASE("xlive.dll reads the player's name through the sidecar's export, cut to its buffer")
+TEST_CASE("xlive.dll reads the player's name as the sidecar's export copies it, cut to its buffer")
 {
 	// A test copy's name (a lab build's SFXT_NAME, through the sidecar's layer) comes first, and the name is read once per
 	// process: this is the process's first ask.
@@ -268,10 +266,10 @@ TEST_CASE("xlive.dll reads the player's name through the sidecar's export, cut t
 	CHECK(TestCopy());
 	CHECK(PlayerName() == "player2");
 	char name[16] = {};
-	CHECK(SfxtPlayerName(name, sizeof name) == 7);
+	CHECK(CopyPlayerName(name, sizeof name) == 7);
 	CHECK(std::string(name) == "player2");
 	char shortName[4] = {};
-	CHECK(SfxtPlayerName(shortName, sizeof shortName) == 3);
+	CHECK(CopyPlayerName(shortName, sizeof shortName) == 3);
 	CHECK(std::string(shortName) == "pla");
-	CHECK(SfxtPlayerName(nullptr, 0) == 0);
+	CHECK(CopyPlayerName(nullptr, 0) == 0);
 }

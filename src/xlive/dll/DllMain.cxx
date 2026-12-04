@@ -1,5 +1,5 @@
 // Ember's xlive.dll comes up in XLiveInitializeEx (5297), the game's first GFWL call: the log in <SFXT_DATA_DIR> and the
-// local user's identity, under the name the sidecar gives (BUILD_PLAN I1, I11; SidecarPlayerName.hxx). The sidecar is the launcher's (D24): this DLL has no import on it.
+// local user's identity, under the name the sidecar gives (BUILD_PLAN I1, I11; EmberSidecar.hxx). The sidecar is the launcher's (D24): this DLL has no import on it.
 //
 // Every ordinal is answered here (Exports.cxx): this DLL loads no other xlive, no compat stub and no XLiveLessNess
 // (BUILD_PLAN D23, COMPAT). The game's online mode has nothing to run on: matches are offline Versus battles, and

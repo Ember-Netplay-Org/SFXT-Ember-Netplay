@@ -25,7 +25,7 @@ void NamesFollowTheRoomsRule() {
 	CHECK(!DisplayName("\xC3\x8B"));
 }
 
-// The sidecar's export (SidecarPlayerName.hxx) as xlive reads it: its name, or none.
+// The sidecar's export (EmberSidecar.hxx) as xlive reads it: its name, or none.
 unsigned __cdecl GivesPlayer1(char* name, unsigned size) {
 	return static_cast<unsigned>(strncpy_s(name, size, "player1", _TRUNCATE) == 0 ? std::strlen(name) : 0);
 }

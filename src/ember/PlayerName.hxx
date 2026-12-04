@@ -9,8 +9,8 @@
 // Read once per process, at the first ask: xlive asks in XLiveInitializeEx, the game's first GFWL call, before the
 // runtime starts. A name changed in Ember's settings reaches the game's screens at the next start.
 //
-// xlive.dll has no import on the sidecar (BUILD_PLAN D24): it finds the name through the export the contract
-// xlive/include/SidecarPlayerName.hxx names, which this module defines.
+// xlive.dll has no import on the sidecar (BUILD_PLAN D24): it finds the name through the sidecar's export that
+// xlive/include/EmberSidecar.hxx names (src/sfxt/Sidecar.cxx, over CopyPlayerName).
 
 #include <string>
 
@@ -25,6 +25,10 @@ void UseTestName(std::string name);
 
 // The name for this copy (see above). Any thread; the first call reads the settings.
 const std::string& PlayerName();
+
+// PlayerName into `name` as xlive's export takes it (EmberSidecar.hxx PlayerNameFn): cut to `size` - 1 bytes and
+// NUL-terminated; the bytes written before the NUL.
+unsigned CopyPlayerName(char* name, unsigned size);
 
 // Whether this copy plays under a test name, which stays out of the settings it saves.
 bool TestCopy();
