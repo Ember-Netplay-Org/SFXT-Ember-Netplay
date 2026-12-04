@@ -191,7 +191,7 @@ void SyncTestLab::End(const char* why) {
 }
 
 // The battle so far: at its end, and once its result is final (the match is decided; the lab run may stop there).
-void SyncTestLab::Summary() const {
+void SyncTestLab::Summary() {
 	netplay::Logf(log_, "lab: battle %u: %d frames, %d of them fight frames; %u mismatches so far, %u hitches", battles_, frame_,
 	              fightFrames_, mismatches_, hitches_);
 	const netplay::SyncTester::Stats& st = tester_->Statistics();
@@ -203,6 +203,7 @@ void SyncTestLab::Summary() const {
 			              depth * static_cast<std::size_t>(st.checksAt[depth]));
 	}
 	netplay::Logf(log_, "%s", clock_.BattleLine().c_str());
+	netplay::Logf(log_, "%s", probe_->OwnersLine().c_str());
 }
 
 int SyncTestLab::Frame() {

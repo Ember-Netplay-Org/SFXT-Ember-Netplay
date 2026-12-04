@@ -8,7 +8,7 @@
 //   Save(slot, frame)  Mementos (the key kept in the slot), Rings (once per battle), Extras, Flow, Stream, Sound, Hud,
 //                      Effects (last)
 //   Load(slot)         Hold (every director's ring still has the key), FlowBefore (back into Fight across a KO),
-//                      RestoreMementos, RestoreExtras, RestoreFlow, RestoreStream, RestoreSound, RestoreHud,
+//                      EffectsBefore (the frame's late-stamped Vfx objects kept), RestoreMementos, RestoreExtras, RestoreFlow, RestoreStream, RestoreSound, RestoreHud,
 //                      RestoreEffects (last: after the containers' restore killed what was born after the frame)
 //   Advance            Update: SimFrame::Run, one call of the game's update
 //   AfterFrame         AfterFrame: once per outer frame, the sounds and the HUD catch up
@@ -50,7 +50,7 @@ namespace sfxt::battle {
 
 enum class BattleStep : std::uint8_t {
 	Mementos, Rings, Extras, Flow, Stream, Sound, Hud, Effects,
-	Hold, FlowBefore, RestoreMementos, RestoreExtras, RestoreFlow, RestoreStream, RestoreSound, RestoreHud, RestoreEffects,
+	Hold, FlowBefore, EffectsBefore, RestoreMementos, RestoreExtras, RestoreFlow, RestoreStream, RestoreSound, RestoreHud, RestoreEffects,
 	Update, Hash, AfterFrame,
 };
 const char* Name(BattleStep step);

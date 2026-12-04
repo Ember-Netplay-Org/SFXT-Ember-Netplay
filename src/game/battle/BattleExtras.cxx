@@ -17,12 +17,20 @@ struct Range {
 };
 constexpr Range kTimeState[] = {{0x1F4, 0x1F8}, {0x200, 0x204}, {0x208, 0x3CC}, {0x4C8, 0x504}};
 constexpr Range kTeam = {0x40, 0x80};
-// E6, E7, E8. The update control's slow motion (IDA, Steam System::Update 0x831140): every update ends with
-// `if (++c[13] > c[14]) c[13] = 0` and the substep runs only while `!c[13] || c[11]`; DirectorMediator slot 36
-// (S 0xB5F890) sets the divider c[14], slots 38/39 (S 0xB5F730 / 0xB5F640) its flag bits in c[15]. A KO's slow motion
-// is battle state a replay across it must find as it was.
-constexpr Range kPauseMasks = {0x14, 0x1C};
-constexpr Range kSlowMotion = {0x34, 0x40};
+// E6, E7, E8. The update control (System +0x54, words [n] at +4n; IDA, Steam System::Update 0x831140 and the
+// DirectorMediator slots that set and read it), saved whole from [4] to [15]:
+//   [4]       the round restart request: DirectorMediator slot 16 (S 0xB60070) sets it, the next update consumes and
+//             clears it (a save between the two would lose it)
+//   [5] [6]   the pause mask and its release (the KO freeze)
+//   [7]       set by DirectorMediator slot 21 (S 0xB60010), read by slot 25 (S 0xB5FD30) (the coverage audit, 2026-12-03)
+//   [8]..[11] rewritten to 1, 1, 0, 0 at the end of every update: equal at every frame boundary, carried for the one
+//             region (no state of their own)
+//   [12]      the draw skip, read by System::vf4 (draw only) and cleared by a round reset; only the update writes it
+//   [13] [14] the slow motion: `if (++c[13] > c[14]) c[13] = 0` ends every update and the substep runs only while
+//             `!c[13] || c[11]`; DirectorMediator slot 36 (S 0xB5F890) sets the divider c[14]
+//   [15]      the slow motion's flag bits, set and cleared by slots 38/39 (S 0xB5F730 / 0xB5F640)
+// A KO's freeze and slow motion are battle state a replay across it must find as they were.
+constexpr Range kUpdateControl = {0x10, 0x40};
 constexpr Range kFreezeLatch = {0x1E4, 0x1E8};
 constexpr Range kVoiceState = {0x170, 0x178};
 // E11: Battle::ReplayIO's four slots ({+0x10 + 0x94 i}, state +0x8C: 0 idle, 1 record, 2 play).
@@ -51,8 +59,7 @@ const char* Describe(ExtraPart part) {
 	case ExtraPart::Motion: return "E3 motion";
 	case ExtraPart::ActorTimers: return "E4 actor timers";
 	case ExtraPart::TimeState: return "E5 time state";
-	case ExtraPart::PauseMasks: return "E6 pause masks";
-	case ExtraPart::SlowMotion: return "E6 slow motion";
+	case ExtraPart::UpdateControl: return "E6 update control";
 	case ExtraPart::FreezeLatch: return "E7 freeze latch";
 	case ExtraPart::Voice: return "E8 voice";
 	case ExtraPart::Seed: return "E9 embedded seed";
@@ -119,8 +126,7 @@ ExtrasBind BattleExtras::FindOwners(const BattleSystem& s) {
 	if (ReplayRecording(engine_->ReplayRecorder())) return ExtrasBind::ReplayRecording;
 
 	AddFixed(ExtraPart::InputWindow, RegionKind::Plain, input, inputDetail_ + kInputWindowBegin, kInputWindowEnd - kInputWindowBegin);
-	AddFixed(ExtraPart::PauseMasks, RegionKind::Plain, nullptr, s.Control() + kPauseMasks.begin, kPauseMasks.end - kPauseMasks.begin);
-	AddFixed(ExtraPart::SlowMotion, RegionKind::Plain, nullptr, s.Control() + kSlowMotion.begin, kSlowMotion.end - kSlowMotion.begin);
+	AddFixed(ExtraPart::UpdateControl, RegionKind::Plain, nullptr, s.Control() + kUpdateControl.begin, kUpdateControl.end - kUpdateControl.begin);
 	AddFixed(ExtraPart::FreezeLatch, RegionKind::Plain, match, Bytes(match) + kFreezeLatch.begin, kFreezeLatch.end - kFreezeLatch.begin);
 	for (const Range& r : kTimeState) AddFixed(ExtraPart::TimeState, RegionKind::Plain, time, timeState + r.begin, r.end - r.begin);
 	auto* const* teams = reinterpret_cast<std::uint8_t* const*>(timeState + kTeams);

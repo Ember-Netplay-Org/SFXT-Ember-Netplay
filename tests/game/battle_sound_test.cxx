@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "game/battle/BattleSound.hxx"
+#include "game/battle/PresentationActors.hxx"
 #include "test_support.hxx"
 
 using namespace sfxt::game;
@@ -397,6 +398,32 @@ void ANewBattleClearsTheSavedSlots() {
 	CHECK_EQ(sound.OnPlaying(kActor, grunt).value(), 0);
 }
 
+// The stage's sounds (a live-only presentation actor's): real at once inside a simulated frame, taking no serial from the
+// stubs, and a restore before them neither stops them nor plays them again.
+void APresentationActorsSoundIsRealAndNoRestoreTakesItBack() {
+	FakeGame game;
+	BattleSound sound(game);
+	CHECK(sound.PrepareSlots(10));
+	sound.BeginBattle();
+	sound.Save(1);
+	std::uint32_t stage = 0, grunt = 0;
+	RunFrame(sound, 1, [&] {
+		const PresentationScope presentation;
+		stage = sound.OnPlay(kKo);
+	});
+	CHECK(!sfxt::net::IsStubHandle(stage));
+	CHECK_EQ(game.reals.size(), std::size_t{1});
+	RunFrame(sound, 2, [&] { grunt = sound.OnPlay(kGrunt); });
+	sound.Sync();
+	sound.Restore(1, 1);
+	std::uint32_t replayed = 0;
+	RunFrame(sound, 1, [&] { replayed = sound.OnPlay(kGrunt); }); // the stage is skipped in the replay
+	sound.Sync();
+	CHECK_EQ(replayed, grunt); // the same stub serial as the first play: the stage's sound took none
+	CHECK(game.IsPlaying(kActor, stage));
+	CHECK(game.stops.empty());
+}
+
 void TheLogCarriesTheLinesTheAudioRunsRead() {
 	FakeGame game;
 	BattleSound sound(game);
@@ -440,6 +467,7 @@ int main() {
 	AGoneActorLeavesNoStubBehind();
 	ASlotThatDoesNotExistChangesNothing();
 	ANewBattleClearsTheSavedSlots();
+	APresentationActorsSoundIsRealAndNoRestoreTakesItBack();
 	TheLogCarriesTheLinesTheAudioRunsRead();
 	std::puts("battle_sound_test: ok");
 	return 0;

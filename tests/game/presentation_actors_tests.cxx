@@ -1,5 +1,5 @@
-// PresentationActors (src/game/PresentationActors): only Decor::Detail::Actor skips re-simulated frames; the stage's
-// effect actors (DecorFx) and every other actor simulate.
+// PresentationActors (src/game/battle/PresentationActors): Decor::Detail::Actor and Field::Detail::Actor skip
+// re-simulated frames; the stage's effect actors (DecorFx) and every other actor simulate.
 #include <doctest/doctest.h>
 
 #include "FakeEva.hxx"
@@ -18,6 +18,24 @@ constexpr GameAddress kSteamVfxContainer = 0xE3A3EC;
 TEST_CASE("decor models run on live frames only, in both builds") {
 	CHECK(RoleOf(0xE38C64, kSteamEffectBuild) == ResimRole::LiveFramesOnly);
 	CHECK(RoleOf(0xE33C34, kCommunityEffectBuild) == ResimRole::LiveFramesOnly);
+}
+
+TEST_CASE("the stage's own actor runs on live frames only, in both builds") {
+	CHECK(RoleOf(0xE377C4, kSteamEffectBuild) == ResimRole::LiveFramesOnly);
+	CHECK(RoleOf(0xE32794, kCommunityEffectBuild) == ResimRole::LiveFramesOnly);
+}
+
+TEST_CASE("a presentation scope is the calling thread's, and nests") {
+	CHECK_FALSE(PresentationScope::Inside());
+	{
+		const PresentationScope outer;
+		{
+			const PresentationScope inner;
+			CHECK(PresentationScope::Inside());
+		}
+		CHECK(PresentationScope::Inside());
+	}
+	CHECK_FALSE(PresentationScope::Inside());
 }
 
 TEST_CASE("stage effect actors and everything else simulate") {

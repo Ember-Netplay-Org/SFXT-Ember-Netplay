@@ -1,13 +1,17 @@
 #include "lab/LabProbe.hxx"
 
+#include <algorithm>
 #include <chrono>
+#include <cstdio>
 
+#include "game/battle/EvaOwners.hxx"
 #include "game/battle/VfxCensus.hxx"
+#include "game/battle/VfxContainer.hxx"
 
 namespace sfxt::lab {
 namespace {
 
-constexpr unsigned kDanglingLinesAtMost = 20;
+constexpr unsigned kDanglingLinesAtMost = 20, kOwnerLinesAtMost = 20;
 
 double MsSince(std::chrono::steady_clock::time_point start) {
 	return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
@@ -78,6 +82,32 @@ void LabProbe::Begin(void* system, const game::BattleAddresses& addresses) {
 	liveKeys_ = {};
 	danglingLogged_ = 0;
 	unreadableLogged_ = false;
+	unbalanced_ = {};
+	owners_ = {};
+}
+
+void LabProbe::AuditOwners(const char* when, int frame) {
+	const game::EvaOwnership audit = game::AuditEvaOwners(
+		View(), reinterpret_cast<std::uintptr_t>(game::Resolve(addresses_->effects.manager.va, game::MainImage())));
+	++owners_.audits;
+	owners_.orphans = std::max(owners_.orphans, audit.orphans);
+	owners_.shared = std::max(owners_.shared, audit.shared);
+	owners_.dangling = std::max(owners_.dangling, audit.dangling);
+	owners_.live = std::max(owners_.live, audit.live);
+	if (audit.Clean()) return;
+	++owners_.unclean;
+	if (owners_.logged++ < kOwnerLinesAtMost)
+		netplay::Logf(log_, "eva: %s %d: live %d, owners %d (stage %d of %d actors), orphans %d, shared %d, dangling %d%s", when, frame,
+		              audit.live, audit.owners, audit.stageOwners, audit.stageActors, audit.orphans, audit.shared, audit.dangling,
+		              audit.readable ? "" : " (a list did not walk: partial)");
+}
+
+std::string LabProbe::OwnersLine() {
+	if (system_) AuditOwners("battle end", -1);
+	char line[256];
+	std::snprintf(line, sizeof line, "eva: orphans %d shared %d dangling %d (the worst of %u audits after restores and at the end; %u unclean), live peak %d",
+	              owners_.orphans, owners_.shared, owners_.dangling, owners_.audits, owners_.unclean, owners_.live);
+	return line;
 }
 
 bool LabProbe::Save(int slot, int frame) {
@@ -93,6 +123,10 @@ bool LabProbe::Save(int slot, int frame) {
 		const game::VfxCensus c = game::CountVfx(View(), static_cast<std::int32_t>(key.hi));
 		netplay::Logf(log_, "x1: save %d key {%u,%d} vfx %d stamped-after %d pending %d%s", frame, key.lo,
 		              static_cast<std::int32_t>(key.hi), c.listed, c.above, c.pending, c.readable ? "" : " (a list did not walk)");
+		if (!afterLoad_) CheckStacks("save", frame);
+		for (const VectorFinding& v : vectors_.NewFindings(View(), key))
+			netplay::Logf(log_, "x1: vector at save %d: %s %08X +0x%X {%08X, %08X, %08X}: %s (%zu bytes readable)", frame, v.className,
+			              static_cast<unsigned>(v.object), v.offset, v.first, v.last, v.end, Describe(v.fault), v.readable);
 	}
 	return true;
 }
@@ -102,12 +136,17 @@ bool LabProbe::Load(int slot) {
 	const auto start = std::chrono::steady_clock::now();
 	const bool loaded = game_.Load(slot);
 	clock_.Load(MsSince(start));
+	afterLoad_ = loaded;
+	if (loaded) AuditOwners("restore", game_.SavedKey(slot).lo);
 	if (!loaded || !x1_) return loaded;
 	const game::FrameKey key = game_.SavedKey(slot);
 	const game::VfxCensus after = game::CountVfx(View(), static_cast<std::int32_t>(key.hi));
-	netplay::Logf(log_, "x1: restore %u killed %d kept %d dangling %d", key.lo, before - after.listed, after.listed, after.above);
-	if (after.above > 0 && danglingLogged_++ < kDanglingLinesAtMost)
-		netplay::Logf(log_, "x1: DANGLING: %d live Vfx objects born after the restored frame %u (hi %d)", after.above, key.lo,
+	// The saved frame's own objects stamped with the next update's clock carry their stamp again (VfxBookkeeping).
+	const int dangling = after.above - effects_.LateKept();
+	netplay::Logf(log_, "x1: restore %u killed %d kept %d dangling %d late-stamped %d", key.lo, before - after.listed, after.listed,
+	              dangling, effects_.LateKept());
+	if (dangling > 0 && danglingLogged_++ < kDanglingLinesAtMost)
+		netplay::Logf(log_, "x1: DANGLING: %d live Vfx objects born after the restored frame %u (hi %d)", dangling, key.lo,
 		              static_cast<std::int32_t>(key.hi));
 	if (!after.readable && !unreadableLogged_) {
 		unreadableLogged_ = true;
@@ -116,8 +155,27 @@ bool LabProbe::Load(int slot) {
 	return true;
 }
 
+// Every container's slots at a save after an update (game::AccountStack): each one free once, listed or pending. Not
+// right after a load: an object a restore brought back to before its reclaim is neither until the replay of that
+// reclaim gives it back (VfxReclaim's owed kill). A container is logged when it first goes out of balance and when it
+// comes back, so the first line names the update that gave a slot back twice (or lost one).
+void LabProbe::CheckStacks(const char* when, int frame) {
+	std::size_t index = 0;
+	View().ForEachObject([&](void* object) {
+		if (!View().Is(object, addresses_->objects.vfxContainer) || index >= unbalanced_.size()) return;
+		const game::VfxStackAccount a = game::AccountStack(game::VfxContainerView(object));
+		const bool unbalanced = !a.Balanced();
+		if (unbalanced != unbalanced_[index])
+			netplay::Logf(log_, "x1: %s %d: Vfx container #%zu %s: next free %d of %d, free %d (twice %d, listed %d), listed %d, pending %d%s",
+			              when, frame, index, unbalanced ? "OUT OF BALANCE" : "balanced again", a.nextFree, a.capacity, a.free,
+			              a.duplicateFree, a.listedFree, a.listed, a.pending, a.readable ? "" : " (not readable)");
+		unbalanced_[index++] = unbalanced;
+	});
+}
+
 void LabProbe::Advance(const netplay::FrameInputs& inputs, netplay::FramePass pass) {
 	liveFrame_ = pass == netplay::FramePass::Live;
+	afterLoad_ = false;
 	const VfxTraceLog::Counts before = trace_.Read();
 	const std::uint32_t reclaimsBefore = effects_.Reclaims();
 	if (record_) record_->Fed(inputs);

@@ -78,7 +78,7 @@ void SaveAndLoadRunEveryStepInTheFixedOrder() {
 	CHECK(clock.Take() == std::vector<S>({S::Mementos, S::Extras, S::Flow, S::Stream, S::Sound, S::Hud, S::Effects}));
 	CHECK(b.Clock() == clockAt0 + 60);
 	CHECK(game.Load(5)); // frame 55
-	CHECK(clock.Take() == std::vector<S>({S::Hold, S::FlowBefore, S::RestoreMementos, S::RestoreExtras, S::RestoreFlow,
+	CHECK(clock.Take() == std::vector<S>({S::Hold, S::FlowBefore, S::EffectsBefore, S::RestoreMementos, S::RestoreExtras, S::RestoreFlow,
 	                                       S::RestoreStream, S::RestoreSound, S::RestoreHud, S::RestoreEffects}));
 	CHECK_EQ(b.Clock(), clockAt0 + 55); // the extras put the spawn clock back
 	CHECK_EQ(b.Health(0) + b.Health(1), healthAt55);

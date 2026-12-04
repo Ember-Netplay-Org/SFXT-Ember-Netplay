@@ -63,7 +63,7 @@ private:
 	bool Hook(MatchStarted matchStarted, std::string* why);
 	void Begin(void* system);
 	void End(const char* why);
-	void Summary() const;
+	void Summary();
 	int Frame();
 	void Mismatch();
 	void AfterFrame(std::int32_t clockBefore, double ms);
