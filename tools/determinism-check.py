@@ -10,6 +10,9 @@ The two runs of a pair start at the same time:
   same    two desktop copies                     cross   a desktop copy and a laptop (Proton) copy
   laptop  two laptop copies (the later window has the focus, the other not: each run's focus.txt says which)
   menu    two desktop copies, the second walking another menu (PRE=...) before the Versus
+  res, aspect, wide, vsync, quality   two desktop copies with different display or graphics settings (INI=...)
+  fullscreen, mixed                   a windowed desktop copy and a fullscreen laptop copy, other settings too
+Each run reports its battle's frame rate and the size of one grab of its window ("display:"), in the table's last column.
 Pairs whose machine slots are free run at the same time; --repeat N plays each pair N times (N matches per set).
 
 One match per run: a rematch is not a new lab battle (the game keeps its System, so the lab's record runs on through it),
@@ -43,11 +46,34 @@ SETS = {
 # The other menu history: down to the row the walk takes, into its submenu, back out, up again; the walk then goes down
 # and confirms into Versus as always (a deeper detour, down twice into the third row, ends on the benchmark screen).
 MENU_DETOUR = "2,40,80,1"
-PAIRS = {  # kind: (machine of run a, machine of run b, extra switches of run b)
-    "same": ("desktop", "desktop", []),
-    "cross": ("desktop", "laptop", []),
-    "laptop": ("laptop", "laptop", []),
-    "menu": ("desktop", "desktop", [f"PRE={MENU_DETOUR}"]),
+# The display axis: the two copies of a pair with different display and graphics settings, each in its run's own
+# config.ini (the rig scripts' INI=Section/Key=Value,...). The rig's base is 1280x720 windowed, Aspect AUTO, VSync off,
+# variable frame rate, BgDetail HIGH, shadows and motion blur on, no MSAA. Fullscreen only on the laptop (the desktop
+# rule: windowed copies only).
+LOW = "GRAPHICS/BgDetail=LOW,GRAPHICS/CharacterShadows=OFF,GRAPHICS/MotionBlur=OFF,GRAPHICS/MSAA=NONE"
+HIGH = "GRAPHICS/BgDetail=HIGH,GRAPHICS/CharacterShadows=ON,GRAPHICS/MotionBlur=ON,GRAPHICS/MSAA=8x"
+PAIRS = {  # kind: (machine of run a, machine of run b, extra switches of run a, of run b)
+    "same": ("desktop", "desktop", [], []),
+    "cross": ("desktop", "laptop", [], []),
+    "laptop": ("laptop", "laptop", [], []),
+    "menu": ("desktop", "desktop", [], [f"PRE={MENU_DETOUR}"]),
+    "res": ("desktop", "desktop", ["INI=DISPLAY/Resolution=1280x720"], ["INI=DISPLAY/Resolution=1920x1080"]),
+    "aspect": ("desktop", "desktop", ["INI=DISPLAY/Resolution=1280x720,DISPLAY/Aspect=16:9"],
+               ["INI=DISPLAY/Resolution=1024x768,DISPLAY/Aspect=4:3"]),
+    "wide": ("desktop", "desktop", ["INI=DISPLAY/Resolution=2560x1080,DISPLAY/Aspect=AUTO"],
+             ["INI=DISPLAY/Resolution=1680x1050,DISPLAY/Aspect=16:10"]),
+    "vsync": ("desktop", "desktop", ["INI=DISPLAY/VSync=ON,DISPLAY/FrameRate=FIXED"],
+              ["INI=DISPLAY/VSync=OFF,DISPLAY/FrameRate=VARIABLE"]),
+    "quality": ("desktop", "desktop", [f"INI={LOW}"], [f"INI={HIGH}"]),
+    # One graphics setting at a time (what of `quality` reaches a hashed word).
+    "bg": ("desktop", "desktop", ["INI=GRAPHICS/BgDetail=LOW"], ["INI=GRAPHICS/BgDetail=HIGH"]),
+    "shadows": ("desktop", "desktop", ["INI=GRAPHICS/CharacterShadows=OFF"], ["INI=GRAPHICS/CharacterShadows=ON"]),
+    "blur": ("desktop", "desktop", ["INI=GRAPHICS/MotionBlur=OFF"], ["INI=GRAPHICS/MotionBlur=ON"]),
+    "msaa": ("desktop", "desktop", ["INI=GRAPHICS/MSAA=NONE"], ["INI=GRAPHICS/MSAA=8x"]),
+    "fullscreen": ("desktop", "laptop", ["INI=DISPLAY/Resolution=1280x720"],
+                   ["INI=DISPLAY/FullScreen=ON,DISPLAY/Resolution=1920x1080"]),
+    "mixed": ("desktop", "laptop", [f"INI=DISPLAY/Resolution=1920x1080,DISPLAY/VSync=ON,{HIGH}"],
+              [f"INI=DISPLAY/FullScreen=ON,DISPLAY/Resolution=1280x720,DISPLAY/Aspect=16:9,{LOW}"]),
 }
 DESKTOP_RUN = os.environ.get("DET_DESKTOP_RUN", r"powershell -NoProfile -ExecutionPolicy Bypass -File "
                              r"C:\Users\Kate\Desktop\sf4\laptop-setup\windows\sfxt-det-run.ps1")
@@ -91,8 +117,9 @@ def run(machine, name, seconds, switches, out):
         folder, log = out / name, out / f"{name}.log"
     (out / f"{name}.run.txt").write_text(text, encoding="utf-8")
     done = next((line for line in text.splitlines() if line.startswith("DET RUN DONE")), f"DET RUN DONE {name} (no result line)")
+    shown = next((line[len("display: "):] for line in text.splitlines() if line.startswith("display: ")), "-")
     log_text = log.read_text(encoding="utf-8", errors="replace").replace("\r", "") if log.exists() else ""
-    return done, folder, log_text
+    return done, folder, log_text, shown
 
 
 def forced_problems(log_text, picks, stage):
@@ -117,7 +144,7 @@ def refdiff(a, b, out, label):
 
 def pair(kind, set_name, rep, args, slots, out, stamp, rows, lock):
     picks, stage = SETS[set_name]
-    machine_a, machine_b, extra_b = PAIRS[kind]
+    machine_a, machine_b, extra_a, extra_b = PAIRS[kind]
     base = [f"PICKS={picks}", f"STAGE={stage}"] + args.switch
     names = (f"chk-{stamp}-{set_name}-{kind}{rep}-a", f"chk-{stamp}-{set_name}-{kind}{rep}-b")
     machines = [machine_a, machine_b]
@@ -125,7 +152,7 @@ def pair(kind, set_name, rep, args, slots, out, stamp, rows, lock):
     try:
         results = [None, None]
         threads = [threading.Thread(target=lambda i=i, m=m, n=n, s=s: results.__setitem__(i, run(m, n, args.seconds, s, out)))
-                   for i, (m, n, s) in enumerate(zip(machines, names, [base + [f"INSTANCE={instances[0]}"],
+                   for i, (m, n, s) in enumerate(zip(machines, names, [base + extra_a + [f"INSTANCE={instances[0]}"],
                                                                          base + extra_b + [f"INSTANCE={instances[1]}"]]))]
         for t in threads:
             t.start()
@@ -133,14 +160,15 @@ def pair(kind, set_name, rep, args, slots, out, stamp, rows, lock):
             t.join()
     finally:
         slots.give(machines, instances)
-    (done_a, folder_a, log_a), (done_b, folder_b, log_b) = results
+    (done_a, folder_a, log_a, shown_a), (done_b, folder_b, log_b, shown_b) = results
     problems = [f"{n}: {p}" for n, log in zip(names, (log_a, log_b)) for p in forced_problems(log, picks, stage)]
     code, verdict = refdiff(folder_a, folder_b, out, f"{set_name}-{kind}{rep}")
     if problems:
         code = 3 if code == 0 else code
         verdict += " (" + "; ".join(problems) + ")"
     with lock:
-        rows.append(f"| {set_name} | {kind} | {names[0]} ({machine_a}) / {names[1]} ({machine_b}) | {verdict} |")
+        rows.append(f"| {set_name} | {kind} | {names[0]} ({machine_a}) / {names[1]} ({machine_b}) | {verdict} | "
+                    f"{shown_a} / {shown_b} |")
         print(rows[-1], flush=True)
     return [code]
 
@@ -162,8 +190,8 @@ def main(argv):
     if args.list:
         for name, (picks, stage) in SETS.items():
             print(f"{name}: PICKS={picks} STAGE={stage}")
-        for kind, (a, b, extra) in PAIRS.items():
-            print(f"pair {kind}: {a} and {b} {' '.join(extra)}")
+        for kind, (a, b, extra_a, extra_b) in PAIRS.items():
+            print(f"pair {kind}: {a} {' '.join(extra_a)} | {b} {' '.join(extra_b)}")
         return 0
     sets, kinds = args.sets.split(","), args.pairs.split(",")
     if not args.out or any(s not in SETS for s in sets) or any(k not in PAIRS for k in kinds):
@@ -176,7 +204,7 @@ def main(argv):
     if args.dry_run:
         for k, s, r in jobs:
             print(f"would run {k} {s} #{r}: {PAIRS[k][0]} and {PAIRS[k][1]}, PICKS={SETS[s][0]} STAGE={SETS[s][1]} "
-                  f"{' '.join(PAIRS[k][2] + args.switch)}")
+                  f"a: {' '.join(PAIRS[k][2] + args.switch)} b: {' '.join(PAIRS[k][3] + args.switch)}")
         return 0
     slots, rows, lock, codes = Slots(), [], threading.Lock(), []
     threads = [threading.Thread(target=lambda j=j: codes.extend(pair(*j, args, slots, out, stamp, rows, lock))) for j in jobs]
@@ -185,7 +213,7 @@ def main(argv):
     for t in threads:
         t.join()
     worst = max(codes, key=lambda c: {0: 0, 3: 1}.get(c, 2), default=3)  # a difference outranks a failed run
-    print("| Set | Pair | Runs | Verdict |\n|---|---|---|---|\n" + "\n".join(rows))
+    print("| Set | Pair | Runs | Verdict | Display (fps, shot) |\n|---|---|---|---|---|\n" + "\n".join(rows))
     print("DETERMINISM CHECK " + {0: "PASS", 1: "FAIL (a pair differs)", 3: "INCOMPLETE (a run failed)"}.get(worst, str(worst)))
     return worst
 
