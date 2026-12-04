@@ -730,6 +730,13 @@ changes are counted.
   `overlay::MatchStripOf` is in SF4's own target (a shared library function would serve all three: for main).
 - The SF4 targeted set for library c7e5e321c: not run here (the laptop's `ci/cross` patches are stale for this source;
   the training engineer's tree runs it).
+- The thermo-nuclear review of the whole SFxT diff (`80862fa8..HEAD`, four reviewers by area; no source file over 1,000
+  lines) ran ahead of the final pass. Fixed here (1d45390d): `build.ps1 -Lab` states `SFXT_LAB` on every configure and the
+  receipt records it (a lab tree could make a player-looking build); the Random note is sent only when it changes; an
+  unreadable save's colours are logged once; stale comments. Routed by the coordinator: the sidecar/xlive, shell and tools
+  findings to `ember/review` (among them xlive's `XUserGetName` reading `ember-settings.json`, which nothing writes since
+  the library's settings store took over, and `Exit()` from a non-game thread), the core and lab findings to the lab,
+  a shared notice-line helper to the library.
 
 ### State and next steps, in order
 
