@@ -1,7 +1,5 @@
 #include "lab/EffectTrace.hxx"
 
-#include <windows.h>
-
 #include <intrin.h>
 
 #include <cstdio>
@@ -73,7 +71,7 @@ int** __fastcall EffectTrace::SpawnShim(void* container, void*, int** out, int a
 		self.Line("spawn", reinterpret_cast<std::uintptr_t>(container), reinterpret_cast<std::uintptr_t>(out ? out[0] : nullptr),
 		          _ReturnAddress());
 		netplay::Logf(self.log_, "trace: %d %s   resource %d", self.frame_, self.live_ ? "play" : "replay", resource);
-		self.Callers(); // the spawn's issuer (a replay that never asks for a spawn shows as a missing path)
+		self.Callers(_AddressOfReturnAddress()); // the spawn's issuer (a replay that never asks for a spawn shows as a missing path)
 	}
 	return result;
 }
@@ -101,17 +99,12 @@ int __fastcall EffectTrace::DestroyShim(void* manager, void*, void* ecb) {
 	return reinterpret_cast<DestroyFn>(self.destroy_)(manager, ecb);
 }
 
-// The game's frames above the hook (the exe's own, by their frame pointers), for a death's path.
-void EffectTrace::Callers() const {
-	void* frames[12] = {};
-	const USHORT count = RtlCaptureStackBackTrace(1, 12, frames, nullptr);
-	char line[400];
+// The calls on the stack above the hook (game::CallerScan: the game keeps no frame pointers, so a backtrace stops at once).
+void EffectTrace::Callers(const void* stack) const {
+	const game::CallerPath path = game::CallerScan(image_).From(stack, 1024);
+	char line[512];
 	int n = std::snprintf(line, sizeof line, "trace: %d %s   path", frame_, live_ ? "play" : "replay");
-	const auto base = reinterpret_cast<std::uintptr_t>(image_);
-	for (USHORT i = 0; i < count && n < 360; ++i) {
-		const auto at = reinterpret_cast<std::uintptr_t>(frames[i]);
-		if (at >= base && at < base + 0x1000000) n += std::snprintf(line + n, sizeof line - n, " C+%06X", static_cast<unsigned>(at - base + game::kPreferredBase));
-	}
+	for (std::size_t i = 0; i < path.count && n < 380; ++i) n += std::snprintf(line + n, sizeof line - n, " C+%06X", static_cast<unsigned>(path.va[i]));
 	netplay::Logf(log_, "%s", line);
 }
 
@@ -120,7 +113,7 @@ void* __fastcall EffectTrace::CancelShim(void* container, void*, int a, int b) {
 	EffectTrace& self = *s_owner;
 	if (self.Tracing()) {
 		self.Line("cancel", reinterpret_cast<std::uintptr_t>(container), static_cast<std::uintptr_t>(a), _ReturnAddress());
-		self.Callers();
+		self.Callers(_AddressOfReturnAddress());
 	}
 	return reinterpret_cast<CancelFn>(self.cancel_)(container, a, b);
 }
@@ -130,7 +123,7 @@ void* __fastcall EffectTrace::SetAliveShim(void* actor, void*, int alive) {
 	EffectTrace& self = *s_owner;
 	if (!alive && self.Tracing()) {
 		self.Line("dies", reinterpret_cast<std::uintptr_t>(actor), 0, _ReturnAddress());
-		self.Callers();
+		self.Callers(_AddressOfReturnAddress());
 	}
 	return reinterpret_cast<SetAliveFn>(self.setAlive_)(actor, alive);
 }

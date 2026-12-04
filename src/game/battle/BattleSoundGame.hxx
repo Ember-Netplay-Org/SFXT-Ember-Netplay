@@ -57,8 +57,7 @@ private:
 	static GameSound* s_owner;
 
 	// The Actor's calls as the game's thiscalls (ecx the Actor, edx unused).
-	BattleSound::CallerPath Callers(const void* stack) const;
-	static constexpr std::size_t kStackWords = 192;          // how far up the stack the scan reads
+	CallerPath Callers(const void* stack) const;
 	static std::uint32_t __fastcall PlayDetour(void* actor, void*, int category, int a, int b, int cue, int e);
 	static int __fastcall StopDetour(void* actor, void*, std::uint32_t handle);
 	static int __fastcall PlayingDetour(void* actor, void*, std::uint32_t handle);
@@ -75,7 +74,7 @@ private:
 
 	const void* image_;          // the exe's loaded base, for callers' VAs
 
-	std::uint32_t imageSize_;     // its PE image size
+	CallerScan callers_;          // the play and stop lines' callers
 	// Each trampoline starts as the function's address and becomes the trampoline when the HookSet commits.
 	void* play_ = nullptr;
 	void* stop_ = nullptr;
