@@ -12,8 +12,10 @@
 //      runtime, and the runtime starts, with this copy's name and the game ready; from then on Ember's outer tick
 //      (ember::Tick: the runtime, the room client and hosted server, the published frame);
 //   3. the overlay draws the frame the tick published: the shell, then the developer windows.
-// When the game's window closes, the room is left as Leave room leaves it (the tick runs until the room has heard it, at
-// most two seconds), then the helper stops and the settings still queued are written.
+// When the game's window closes or the game quits, the room is left as Leave room leaves it (the tick runs until the room
+// has heard it, at most two seconds), then the helper stops and the settings still queued are written: always on the game
+// thread, outside the tick. A quit on another thread (ExitProcess) asks the game thread to do it in its next frame and
+// waits for it, at most three seconds.
 //
 // The runtime logs through spdlog; its lines go to sfxt.log, marked "ember".
 

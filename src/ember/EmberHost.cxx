@@ -163,9 +163,77 @@ void TryStart()
 	s_state = HostState::StartingHelper;
 }
 
+sf4e::netplay::RoomState RoomNow()
+{
+	return facade::GetRuntimeSnapshotShared()->session.room;
+}
+
+// The game ends (its window's WM_CLOSE, or its own Quit, which ends in ExitProcess): the player leaves the room as Leave
+// room does, so the other members see this copy leave rather than lose it, with the tick run until the room has heard
+// it; then, as SF4's fMain::Destroy does, the session ends, the helper stops and the settings still queued are written.
+// Game thread only, outside Ember's tick: the runtime and the room's battle are the game thread's (Frame).
+void RunExit()
+{
+	if (s_state != HostState::Running) return;
+	if (RoomNow() != sf4e::netplay::RoomState::Idle) {
+		facade::SubmitRuntimeCommand(sf4e::commands::LeaveRoom{facade::GetRuntimeSnapshotShared()->session.generation});
+		for (const ULONGLONG since = GetTickCount64(); RoomNow() != sf4e::netplay::RoomState::Idle && GetTickCount64() - since < kLeaveWaitMs;) {
+			ember::Tick(s_tick);
+			Sleep(16);
+		}
+	}
+	const bool left = RoomNow() == sf4e::netplay::RoomState::Idle;
+	s_state = HostState::Stopped;
+	facade::ShutdownNetplay(true);
+	facade::StopHelper();
+	StopPreferences();
+	sfxt::Log("ember: %s, stopped the helper and saved the settings for the game's exit",
+		left ? "out of any room" : "the room was not left in time");
+}
+
+// An exit asked on another thread (the game's Quit can end in ExitProcess on any of its threads): the game thread runs it
+// at the start of its next frame (Frame) and says when it is done; the asking thread waits at most kExitHandOverMs. If
+// the game thread does not come (it is stuck, or the one waiting on this thread), nothing of the runtime is touched from
+// here: the process ends, its job ends the helper, and the room loses this copy instead of hearing it leave.
+struct ExitHandOver {
+	std::atomic<bool> asked{false};
+	HANDLE done = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+} s_exitHandOver;
+constexpr DWORD kExitHandOverMs = kLeaveWaitMs + 1000;
+
+void Exit()
+{
+	if (s_state != HostState::Running) return;
+	if (GetCurrentThreadId() == s_gameThread) return RunExit();
+	s_exitHandOver.asked = true;
+	if (s_exitHandOver.done && WaitForSingleObject(s_exitHandOver.done, kExitHandOverMs) == WAIT_OBJECT_0) return;
+	sfxt::Log("ember: the game thread did not run the exit within %lu ms: the room loses this copy, the helper ends with the process",
+		kExitHandOverMs);
+}
+
+// The game thread's turn at an exit another thread asked for (Exit), before anything else of the frame.
+void TakeExitHandOver()
+{
+	if (!s_exitHandOver.asked.exchange(false)) return;
+	RunExit();
+	if (s_exitHandOver.done) SetEvent(s_exitHandOver.done);
+}
+
+// The game's own Quit (and a process end after its window closed) goes through ExitProcess; the room is left first.
+using ExitProcessFn = void(WINAPI*)(UINT code);
+ExitProcessFn s_exitProcess;
+void WINAPI ExitProcessDetour(UINT code)
+{
+	sfxt::Log("ember: the game exits (ExitProcess %u on %s)", code, GetCurrentThreadId() == s_gameThread ? "the game thread" : "another thread");
+	Exit();
+	sfxt::FlushLog();
+	s_exitProcess(code);
+}
+
 void Frame(IDirect3DDevice9* device)
 {
 	s_gameThread = GetCurrentThreadId();
+	TakeExitHandOver();
 	const sfxt::game::InPart presenting(sfxt::game::FramePart::Present);
 	costumes::Frame(device);
 	if (s_layer.framePump) s_layer.framePump();
@@ -182,46 +250,6 @@ void Frame(IDirect3DDevice9* device)
 		overlay::Frame(device);
 	}
 	if (s_layer.frameDrawn) s_layer.frameDrawn(device);
-}
-
-sf4e::netplay::RoomState RoomNow()
-{
-	return facade::GetRuntimeSnapshotShared()->session.room;
-}
-
-// The game ends (its window's WM_CLOSE, or its own Quit, which ends in ExitProcess): the player leaves the room as Leave
-// room does, so the other members see this copy leave rather than lose it, with the tick run until the room has heard
-// it (by this thread when it is the game thread, else by the game thread's own frames); then, as SF4's fMain::Destroy
-// does, the session ends, the helper stops and the settings still queued are written.
-void Exit()
-{
-	if (s_state != HostState::Running) return;
-	if (RoomNow() != sf4e::netplay::RoomState::Idle) {
-		const bool gameThread = GetCurrentThreadId() == s_gameThread;
-		facade::SubmitRuntimeCommand(sf4e::commands::LeaveRoom{facade::GetRuntimeSnapshotShared()->session.generation});
-		for (const ULONGLONG since = GetTickCount64(); RoomNow() != sf4e::netplay::RoomState::Idle && GetTickCount64() - since < kLeaveWaitMs;) {
-			if (gameThread) ember::Tick(s_tick);
-			Sleep(16);
-		}
-	}
-	const bool left = RoomNow() == sf4e::netplay::RoomState::Idle;
-	s_state = HostState::Stopped;
-	facade::ShutdownNetplay(true);
-	facade::StopHelper();
-	StopPreferences();
-	sfxt::Log("ember: %s, stopped the helper and saved the settings for the game's exit",
-		left ? "out of any room" : "the room was not left in time");
-}
-
-// The game's own Quit (and a process end after its window closed) goes through ExitProcess; the room is left first.
-using ExitProcessFn = void(WINAPI*)(UINT code);
-ExitProcessFn s_exitProcess;
-void WINAPI ExitProcessDetour(UINT code)
-{
-	sfxt::Log("ember: the game exits (ExitProcess %u on the %s thread)", code, GetCurrentThreadId() == s_gameThread ? "game" : "another");
-	Exit();
-	sfxt::FlushLog();
-	s_exitProcess(code);
 }
 
 } // namespace

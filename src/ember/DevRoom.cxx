@@ -38,10 +38,11 @@ enum class Side { Host, Guest };
 enum class Stage { Setup, Join, Opening, Seat, Play, Departing, Done, Stopped };
 
 // SFXT_DEV_LEAVE: this copy leaves the room `seconds` after its seat, or that long into its first match; or, as the
-// host, kicks the other member or closes the room that long after its seat.
+// host, kicks the other member or closes the room that long after its seat; or quits the game (Quit: ExitProcess on a
+// thread of its own, the way a game quitting off its game thread ends; EmberHost leaves the room on the game thread).
 struct Leave {
 	enum class From { Seat, FirstMatch } from = From::FirstMatch;
-	enum class How { Leave, Kick, Close } how = How::Leave;
+	enum class How { Leave, Kick, Close, Quit } how = How::Leave;
 	int seconds = 0;
 };
 
@@ -63,11 +64,13 @@ struct Plan {
 };
 
 // SFXT_DEV_LEAVE: `<seconds>` into the first match, `seat:<seconds>` after the seat, or for the host `kick:<seconds>` and
-// `close:<seconds>` after its seat.
+// `close:<seconds>` after its seat; `quit:<seconds>` into the first match and `quit-seat:<seconds>` after the seat quit the
+// game instead.
 std::optional<Leave> ReadLeave(std::string_view text, Side side) {
 	struct Word { std::string_view prefix; Leave::From from; Leave::How how; bool hostOnly; };
 	constexpr Word kWords[] = {{"seat:", Leave::From::Seat, Leave::How::Leave, false}, {"kick:", Leave::From::Seat, Leave::How::Kick, true},
-		{"close:", Leave::From::Seat, Leave::How::Close, true}, {"", Leave::From::FirstMatch, Leave::How::Leave, false}};
+		{"close:", Leave::From::Seat, Leave::How::Close, true}, {"quit-seat:", Leave::From::Seat, Leave::How::Quit, false},
+		{"quit:", Leave::From::FirstMatch, Leave::How::Quit, false}, {"", Leave::From::FirstMatch, Leave::How::Leave, false}};
 	for (const Word& word : kWords) {
 		if (text.substr(0, word.prefix.size()) != word.prefix) continue;
 		const std::string_view number = text.substr(word.prefix.size());
@@ -113,7 +116,7 @@ std::optional<Plan> ReadPlan() {
 	}
 	if (const char* leave = std::getenv("SFXT_DEV_LEAVE"); leave && *leave) {
 		plan.leave = ReadLeave(leave, plan.side);
-		if (!plan.leave) sfxt::Log("dev room: SFXT_DEV_LEAVE=%s is not <s>, seat:<s>, or (the host) kick:<s> or close:<s>: the copy stays", leave);
+		if (!plan.leave) sfxt::Log("dev room: SFXT_DEV_LEAVE=%s is not <s>, seat:<s>, quit:<s>, quit-seat:<s>, or (the host) kick:<s> or close:<s>: the copy stays", leave);
 	}
 	if (const char* hold = std::getenv("SFXT_DEV_HOLD")) plan.holdSeconds = static_cast<unsigned>(std::strtoul(hold, nullptr, 10));
 	if (const char* recolour = std::getenv("SFXT_DEV_RECOLOUR"); recolour && *recolour) {
@@ -331,6 +334,7 @@ private:
 	// it has happened: this copy out of the room, or (the host's kick or close) no other member left in it.
 	void Depart(const Snapshot& now) {
 		const Leave& leave = *plan_.leave;
+		if (leave.how == Leave::How::Quit) return Quit(leave);
 		const auto& room = now.Room();
 		const bool alone = room.members.size() <= 1;
 		const bool departed = now.session.room == RoomState::Idle || (leave.how != Leave::How::Leave && alone);
@@ -355,6 +359,16 @@ private:
 		for (const auto& member : room.members)
 			if (member.id != room.localMember) act.roomAction.target = member.id;
 		facade::SubmitRuntimeCommand(std::move(act));
+	}
+
+	// SFXT_DEV_LEAVE's quit: ExitProcess on a thread of its own, once; the process ends there.
+	void Quit(const Leave& leave) {
+		sfxt::Log("dev room: done: quitting the game %d s %s, off the game thread (SFXT_DEV_LEAVE)", leave.seconds,
+		          leave.from == Leave::From::Seat ? "after its seat" : "into its first match");
+		Enter(Stage::Done);
+		const HANDLE thread = CreateThread(nullptr, 0, [](void*) -> DWORD { ExitProcess(0); }, nullptr, 0, nullptr);
+		if (thread) CloseHandle(thread);
+		else Stop("departure", "no thread to quit from");
 	}
 
 	// SFXT_DEV_RECOLOUR, once the first match is over: the pick the next Ready carries, in other colours.
