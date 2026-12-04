@@ -2,6 +2,7 @@
 #include "ember/EmberHost.hxx"
 
 #include "ember/DevRoom.hxx"
+#include "ember/PlayerName.hxx"
 #include "ember/RoomBattle.hxx"
 #include "ember/SfxtCostumes.hxx"
 #include "ember/SfxtGame.hxx"
@@ -17,13 +18,11 @@
 
 #include "common/GameCatalog.hxx"
 #include "common/sf4e__NetplayConfig.hxx"
-#include "netplay/SettingsStore.hxx"
 #include "platform/HelperProcess.hxx"
 #include "sf4e/sf4e__NetplayFacade.hxx"
 #include "sf4e/sf4e__RuntimeEvents.hxx"
 #include "sf4e/sf4e__RuntimeTick.hxx"
 
-#include <nlohmann/json.hpp>
 #include <spdlog/sinks/callback_sink.h>
 #include <spdlog/spdlog.h>
 
@@ -90,20 +89,6 @@ void RouteRuntimeLog()
 	spdlog::set_default_logger(std::move(logger));
 }
 
-// The name this copy plays under: a test copy's own (SFXT_NAME, the two-copy rig's player1 and player2), else the
-// profile's saved one; empty plays as "Player". The launcher does not give a first start a name of its own yet.
-std::string PlayerName()
-{
-	char test[64] = {};
-	if (GetEnvironmentVariableA("SFXT_NAME", test, sizeof test) && *test) return test;
-	const sf4e::netplay::SettingsStore store(sf4e::netplay::SettingsStore::DefaultDirectory());
-	nlohmann::json saved;
-	std::string error;
-	if (!store.LoadLauncher(saved, error)) return {};
-	const auto name = saved.find("displayName");
-	return name != saved.end() && name->is_string() ? name->get<std::string>() : std::string();
-}
-
 std::wstring HelperExe()
 {
 	return sfxt::game::SidecarFolder() + L"\\sf4-net.exe";
@@ -135,7 +120,7 @@ void StartRuntime()
 		facade::ConfigureHelper({}, s_helper->LastError());
 	}
 	sf4e::NetplayConfig config;
-	const std::string name = PlayerName();
+	const std::string& name = PlayerName();
 	strncpy_s(config.displayName, name.c_str(), _TRUNCATE);
 	config.editionSelect = 0; // SFxT has no editions
 	facade::InitFromPayload(config);

@@ -9,7 +9,7 @@
 namespace xlive {
 
 struct Context {
-	Identity id;   // the defaults until XLiveInitializeEx loads the saved name (dll/DllMain.cxx)
+	Identity id;   // the defaults until XLiveInitializeEx takes the sidecar's name (dll/DllMain.cxx)
 	Log log;       // drops its lines until XLiveInitializeEx opens xlive.log
 	Notifications notifications;
 

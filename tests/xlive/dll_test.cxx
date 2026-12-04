@@ -1,7 +1,8 @@
 // SfxtXliveDll: the built xlive.dll as the game meets it (BUILD_PLAN §3 XD), offline.
 //   - before XLiveInitializeEx every ordinal already answers: user 0 is signed in, the network is down;
-//   - 5297 opens <SFXT_DATA_DIR>\xlive.log and takes the saved player name from the data folder's ember-settings.json
-//     (I1, I11); a second call only logs; it starts no network (no sidecar, no bridge: the DLL has no link at all);
+//   - 5297 opens <SFXT_DATA_DIR>\xlive.log and signs in under the name the loaded sidecar gives (a stand-in
+//     SfxtSidecar.dll's "player1", xlive/include/SidecarPlayerName.hxx; I1, I11); a second call only logs; it starts no
+//     network (no bridge: the DLL has no link at all);
 //   - Ember answers every ordinal itself: foreign handles are refused (5251) or empty (5256), and no compat stub is
 //     loaded even with one on the DLL search path (BUILD_PLAN D23).
 #include "XliveTypes.hxx"
@@ -44,10 +45,6 @@ std::string ReadAll(const std::wstring& path) {
 int main() {
 	const std::wstring data = TempFolder();
 	SetEnvironmentVariableW(L"SFXT_DATA_DIR", data.c_str());
-	// A saved player name, as the sidecar's settings write it (SettingsFile.hxx: version 1, player.displayName).
-	for (size_t at = 0; (at = data.find(L'\\', at + 1)) != std::wstring::npos;) CreateDirectoryW(data.substr(0, at).c_str(), nullptr);
-	CreateDirectoryW(data.c_str(), nullptr);
-	std::ofstream(data + L"\\ember-settings.json", std::ios::binary) << R"({"version":1,"player":{"displayName":"Probe"}})";
 	// A stray sfxt_xlive_compat.dll on the search path: Ember's xlive.dll must not load it.
 	CHECK(SetDllDirectoryW(L"" SFXT_PROBE_COMPAT_DIR));
 
@@ -60,6 +57,11 @@ int main() {
 	auto enumerate = Ordinal<DWORD(__stdcall*)(HANDLE, void*, DWORD, DWORD*, void*)>(xlive, 5256);
 	auto sessionCreate = Ordinal<DWORD(__stdcall*)(DWORD, DWORD, DWORD, DWORD, ULONGLONG*, void*, void*, HANDLE*)>(xlive, 5300);
 
+	// The sidecar, as the launcher's start or the drop-in start loads it before the game's first GFWL call (its import
+	// first, which sits in a folder of its own): the player's name is its own.
+	CHECK(LoadLibraryW(L"" SFXT_PROBE_SIDECAR_DEP) != nullptr);
+	CHECK(LoadLibraryW(L"" SFXT_PROBE_SIDECAR) != nullptr);
+
 	// Before XLiveInitializeEx: the defaults. The user is signed in from the first call, and the network is down.
 	char name[16] = {};
 	CHECK_EQ(signinState(0), kSigninToLive);
@@ -70,7 +72,7 @@ int main() {
 	CHECK_EQ(initialize(nullptr, 0x00030000), S_OK);   // a second call only logs
 	CHECK_EQ(signinState(0), kSigninToLive);
 	CHECK_EQ(userName(0, name, sizeof name), DWORD{ERROR_SUCCESS});
-	CHECK_EQ(std::string(name), std::string("Probe"));
+	CHECK_EQ(std::string(name), std::string("player1"));
 
 	// A session cannot be made: LIVE is not available, and the handle the game would close is -1.
 	HANDLE session = nullptr;
@@ -87,7 +89,7 @@ int main() {
 
 	const std::string log = ReadAll(data + L"\\xlive.log");
 	CHECK(log.find("xlive: XLiveInitializeEx -> 0") != std::string::npos);
-	CHECK(log.find("xlive: signed in locally as Probe") != std::string::npos);
+	CHECK(log.find("xlive: signed in locally as player1") != std::string::npos);
 	CHECK(log.find("xlive: ordinals: all 114 Ember's own (offline: no network, no LIVE)") != std::string::npos);
 	CHECK(log.find("xlive: XSessionCreate -> 1245 (not signed in to LIVE) (offline, first call)") != std::string::npos);
 	CHECK(log.find("compat sfxt_xlive_compat.dll") == std::string::npos);

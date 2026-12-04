@@ -23,8 +23,6 @@ target_include_directories(sfxt_xlive_core PUBLIC "${SFXT_XLIVE_DIR}/include" "$
 target_compile_definitions(sfxt_xlive_core PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN)
 target_compile_features(sfxt_xlive_core PUBLIC cxx_std_17)
 target_link_libraries(sfxt_xlive_core PUBLIC ws2_32)
-# Identity reads the saved player name from ember-settings.json (header-only).
-target_link_libraries(sfxt_xlive_core PRIVATE nlohmann_json::nlohmann_json)
 # __FILE__ starts at the checkout, as in the sidecar and the launcher.
 file(TO_NATIVE_PATH "${SFXT_ROOT}/" SFXT_XLIVE_TRIM)
 target_compile_options(sfxt_xlive_core PRIVATE "/d1trimfile:${SFXT_XLIVE_TRIM}")

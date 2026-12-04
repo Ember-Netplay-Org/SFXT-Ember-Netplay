@@ -1,5 +1,5 @@
 // Identity and sign-in (XLIVE_API §4): the one local user is the same on every PC (a fixed online XUID, the offline XUID
-// the saves live under, and the saved player name or "Player": never the Windows user), and the sign-in ordinals
+// the saves live under, and the sidecar's player name or "Player": never the Windows user), and the sign-in ordinals
 // answer with it: user 0 signed in to LIVE from the first call, users 1..3 not.
 #include "Api.hxx"
 #include "Context.hxx"
@@ -25,26 +25,30 @@ void NamesFollowTheRoomsRule() {
 	CHECK(!DisplayName("\xC3\x8B"));
 }
 
-void SavedNameFileRules() {
-	CHECK(SavedDisplayName(R"({"version":1,"player":{"displayName":"Sokiee","inputDelay":2}})") == std::optional<std::string>("Sokiee"));
-	CHECK(!SavedDisplayName(R"({"version":2,"player":{"displayName":"Sokiee"}})"));   // another build's file
-	CHECK(!SavedDisplayName(R"({"player":{"displayName":"Sokiee"}})"));
-	CHECK(!SavedDisplayName(R"({"version":1,"player":{"displayName":7}})"));
-	CHECK(!SavedDisplayName(R"({"version":1,"player":{}})"));
-	CHECK(!SavedDisplayName(R"({"version":1,"player":{"displayName":""}})"));   // names the sidecar does not load
-	CHECK(!SavedDisplayName(R"({"version":1,"player":{"displayName":"tab	here"}})"));
-	CHECK(!SavedDisplayName(R"({"version":1,"player":{"displayName":"0123456789012345678901234567890123"}})"));
-	CHECK(!SavedDisplayName(R"({"version":1,"player":"Sokiee"})"));
-	CHECK(!SavedDisplayName("[1,2]"));
-	CHECK(!SavedDisplayName("{not json"));
-	CHECK(!SavedDisplayName(""));
+// The sidecar's export (SidecarPlayerName.hxx) as xlive reads it: its name, or none.
+unsigned __cdecl GivesPlayer1(char* name, unsigned size) {
+	return static_cast<unsigned>(strncpy_s(name, size, "player1", _TRUNCATE) == 0 ? std::strlen(name) : 0);
+}
+unsigned __cdecl GivesNothing(char* name, unsigned size) {
+	if (size) name[0] = 0;
+	return 0;
+}
+
+void TheSidecarNamesThePlayer() {
+	CHECK(SidecarName(&GivesPlayer1) == std::optional<std::string>("player1"));
+	CHECK(!SidecarName(&GivesNothing));
+	CHECK(!SidecarName(nullptr));   // no sidecar loaded, or one without the export
+	CHECK_EQ(MakeIdentity(SidecarName(&GivesPlayer1)).name, std::string("player1"));
+	CHECK_EQ(MakeIdentity(SidecarName(&GivesNothing)).name, std::string("Player"));
+	// This test loads no sidecar: the process's identity keeps "Player".
+	CHECK_EQ(IdentityFromSidecar().name, std::string("Player"));
 }
 
 void TheIdentityIsTheSameOnEveryPc() {
 	CHECK_EQ(MakeIdentity(std::nullopt).name, std::string("Player"));
 	CHECK_EQ(MakeIdentity(std::nullopt).xuid, kLocalXuid);
-	CHECK_EQ(MakeIdentity(std::string("Sokiee")).name, std::string("Sokiee"));
-	CHECK_EQ(MakeIdentity(std::string("Sokiee")).xuid, kLocalXuid);   // a name never moves the XUID
+	CHECK_EQ(MakeIdentity(std::string("player1")).name, std::string("player1"));
+	CHECK_EQ(MakeIdentity(std::string("player1")).xuid, kLocalXuid);   // a name never moves the XUID
 	CHECK_EQ(MakeIdentity(std::string("\xC3\x8B\xC3\x8B")).name, std::string("Player"));   // nothing printable left
 	CHECK_EQ(MakeIdentity(std::string("  Bob  ")).name, std::string("Bob"));
 
@@ -60,7 +64,7 @@ void SigninAnswersWithTheIdentity() {
 	Context& context = Context::Process();
 	std::vector<std::string> lines;
 	context.log.SetSink([&](const std::string& line) { lines.push_back(line); });
-	context.id = MakeIdentity(std::string("sokiee"));
+	context.id = MakeIdentity(std::string("player2"));
 
 	for (int frame = 0; frame < 100; ++frame) {
 		CHECK_EQ(api::XUserGetSigninState(0), kSigninToLive);
@@ -74,7 +78,7 @@ void SigninAnswersWithTheIdentity() {
 	CHECK_EQ(info.dwInfoFlags, kUserInfoLiveEnabled);   // never the guest bit
 	CHECK_EQ(info.UserSigninState, kSigninToLive);
 	CHECK_EQ(info.dwGuestNumber, 0u);
-	CHECK_EQ(std::string(info.szUserName), std::string("sokiee"));
+	CHECK_EQ(std::string(info.szUserName), std::string("player2"));
 	CHECK_EQ(api::XUserGetSigninInfo(0, kSigninInfoOfflineXuidOnly, &info), DWORD{ERROR_SUCCESS});
 	CHECK_EQ(info.xuid, kOfflineXuid);
 	CHECK_EQ(api::XUserGetSigninInfo(0, 0, &info), DWORD{ERROR_SUCCESS});
@@ -91,10 +95,10 @@ void SigninAnswersWithTheIdentity() {
 
 	char name[16];
 	CHECK_EQ(api::XUserGetName(0, name, sizeof name), DWORD{ERROR_SUCCESS});
-	CHECK_EQ(std::string(name), std::string("sokiee"));
+	CHECK_EQ(std::string(name), std::string("player2"));
 	char shortName[4];
 	CHECK_EQ(api::XUserGetName(0, shortName, sizeof shortName), DWORD{ERROR_SUCCESS});
-	CHECK_EQ(std::string(shortName), std::string("sok"));
+	CHECK_EQ(std::string(shortName), std::string("pla"));
 	CHECK_EQ(api::XUserGetName(1, name, sizeof name), kErrorNotLoggedOn);
 	CHECK_EQ(name[0], '\0');
 
@@ -129,7 +133,7 @@ void SigninAnswersWithTheIdentity() {
 
 int main() {
 	NamesFollowTheRoomsRule();
-	SavedNameFileRules();
+	TheSidecarNamesThePlayer();
 	TheIdentityIsTheSameOnEveryPc();
 	SigninAnswersWithTheIdentity();
 	std::puts("SfxtXliveIdentity: ok");

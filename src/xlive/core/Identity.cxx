@@ -1,42 +1,15 @@
 #include "Identity.hxx"
 
-#include "DataDir.hxx"
-
-#include <nlohmann/json.hpp>
-
-#include <fstream>
-#include <sstream>
+#include <windows.h>
 
 namespace xlive {
-namespace {
 
-std::optional<std::string> SavedName() {
-	const std::wstring dir = DataDirFromEnvironment();
-	if (dir.empty()) return std::nullopt;
-	std::ifstream file(DataFile(dir, kSettingsFile), std::ios::binary);
-	if (!file) return std::nullopt;
-	std::ostringstream text;
-	text << file.rdbuf();
-	return SavedDisplayName(text.str());
-}
-
-} // namespace
-
-std::optional<std::string> SavedDisplayName(const std::string& json) {
-	const nlohmann::json document = nlohmann::json::parse(json, nullptr, false);
-	if (!document.is_object()) return std::nullopt;
-	const auto version = document.find("version");
-	if (version == document.end() || !version->is_number_integer() || version->get<int64_t>() != kSettingsVersion) return std::nullopt;
-	const auto player = document.find("player");
-	if (player == document.end() || !player->is_object()) return std::nullopt;
-	const auto name = player->find("displayName");
-	if (name == player->end() || !name->is_string()) return std::nullopt;
-	// PlayerPreferences::Valid's name rule: a file with another name is one the sidecar does not load.
-	const std::string text = name->get<std::string>();
-	if (text.empty() || text.size() >= 32) return std::nullopt;
-	for (unsigned char c : text)
-		if (c < 32 || c == 127) return std::nullopt;
-	return text;
+std::optional<std::string> SidecarName(SidecarPlayerNameFn sidecar) {
+	if (!sidecar) return std::nullopt;
+	char name[64] = {};
+	const unsigned length = sidecar(name, sizeof name);
+	if (!length) return std::nullopt;
+	return std::string(name, length);
 }
 
 std::optional<std::string> DisplayName(const std::string& name) {
@@ -50,12 +23,16 @@ std::optional<std::string> DisplayName(const std::string& name) {
 	return out;
 }
 
-Identity MakeIdentity(const std::optional<std::string>& savedName) {
+Identity MakeIdentity(const std::optional<std::string>& name) {
 	Identity id;
-	if (savedName) id.name = DisplayName(*savedName).value_or(kDefaultUserName);
+	if (name) id.name = DisplayName(*name).value_or(kDefaultUserName);
 	return id;
 }
 
-Identity IdentityFromSettings() { return MakeIdentity(SavedName()); }
+Identity IdentityFromSidecar() {
+	const HMODULE sidecar = GetModuleHandleW(kSidecarModule);
+	const auto export_ = sidecar ? reinterpret_cast<SidecarPlayerNameFn>(GetProcAddress(sidecar, kPlayerNameExport)) : nullptr;
+	return MakeIdentity(SidecarName(export_));
+}
 
 } // namespace xlive

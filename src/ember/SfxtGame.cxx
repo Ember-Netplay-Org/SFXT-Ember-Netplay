@@ -2,6 +2,7 @@
 // so where a later milestone fills it in.
 #include "ember/SfxtGame.hxx"
 
+#include "ember/PlayerName.hxx"
 #include "ember/SfxtCostumes.hxx"
 #include "ember/SfxtSaveColours.hxx"
 #include "ember/SfxtOverlay.hxx"
@@ -166,7 +167,7 @@ private:
 };
 
 // The settings go to the library's settings store beside the sidecar (ProductIdentity::settingsBesideModule), as SFV
-// Ember's writer does. A test copy (SFXT_NAME, the two-copy rig) keeps its own name out of them.
+// Ember's writer does. A test copy (PlayerName.hxx) keeps its own name out of them.
 class SfxtPreferences final : public Preferences {
 public:
 	Device SavedGameplayDevice() override { return {input::PadXInput, 0, std::nullopt}; }
@@ -178,7 +179,7 @@ public:
 		if (stopped_ || !preferences.Valid()) return 0;
 		if (!writer_) writer_ = std::make_unique<sf4e::netplay::SettingsWriter>(sf4e::netplay::SettingsStore::DefaultDirectory());
 		nlohmann::json values = sf4e::netplay::PlayerPreferencesJson(preferences);
-		if (GetEnvironmentVariableW(L"SFXT_NAME", nullptr, 0)) values.erase("displayName");
+		if (TestCopy()) values.erase("displayName");
 		return writer_->QueueLauncher(std::move(values));
 	}
 	bool Saved(std::uint64_t revision) override { return writer_ && revision && writer_->SavedLauncherRevision() >= revision; }

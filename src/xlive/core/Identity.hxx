@@ -3,10 +3,10 @@
 //
 //   XUID: a fixed one in the online range (the game wants a nonzero one: an online XUID of 0 ends its DLC loader with
 //         no content, XLIVE_API §10a). The save path asks for kOfflineXuid instead (XLIVE_API §1.2), as it always did.
-//   name: the player name saved in Settings (ember-settings.json in the data folder), else "Player".
+//   name: the name Ember's sidecar gives (SidecarPlayerName.hxx: the player's Ember profile name), else "Player".
 #pragma once
 
-#include "SettingsFile.hxx"
+#include "SidecarPlayerName.hxx"
 #include "XliveTypes.hxx"
 
 #include <optional>
@@ -25,12 +25,11 @@ struct Identity {
 // A player name as the game shows it, the room's own rule (room::CleanName): printable ASCII without the spaces around
 // it, cut to kMaxUserName; nothing when nothing is left.
 std::optional<std::string> DisplayName(const std::string& name);
-// player.displayName of an ember-settings.json document (the sidecar's EmberSettings, version 1); nothing when the
-// text is not that document, or the name is not one the sidecar loads (text, 1..31 bytes, no control bytes).
-std::optional<std::string> SavedDisplayName(const std::string& json);
+// The name `sidecar` gives (null: no sidecar loaded, or one without the export); nothing when it gives none.
+std::optional<std::string> SidecarName(SidecarPlayerNameFn sidecar);
 
-Identity MakeIdentity(const std::optional<std::string>& savedName);
-// MakeIdentity over the settings file in the data folder (SFXT_DATA_DIR, else %APPDATA%\sfxt), if there is one.
-Identity IdentityFromSettings();
+Identity MakeIdentity(const std::optional<std::string>& name);
+// MakeIdentity over the name of the sidecar loaded in this process, if there is one (SidecarPlayerName.hxx).
+Identity IdentityFromSidecar();
 
 } // namespace xlive

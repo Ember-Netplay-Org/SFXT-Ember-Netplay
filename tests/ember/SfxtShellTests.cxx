@@ -1,9 +1,10 @@
 // SFxT Ember's shell side (src/ember): the catalog Ember's shared code checks picks and stages with (every roster fighter,
 // the codec through its callbacks, the stages packed with their floors, the table rules), SFxT Ember's identity (its own
-// names, no host or repository of anyone else's), the Random stage's roll, and the pick store's file (a round trip, and
-// what it fits).
+// names, no host or repository of anyone else's), the Random stage's roll, the pick store's file (a round trip, and what
+// it fits) and the player's name as the rooms and the game's own screens get it.
 #include <doctest/doctest.h>
 
+#include "ember/PlayerName.hxx"
 #include "ember/SfxtCatalog.hxx"
 #include "ember/SfxtPick.hxx"
 #include "ember/SfxtPickStore.hxx"
@@ -14,15 +15,22 @@
 #include "common/ProductIdentity.hxx"
 #include "common/SelectionPick.hxx"
 #include "common/RandomPool.hxx" // resolveStage takes one
+#include "netplay/SettingsStore.hxx"
+
+#include <windows.h>
 
 #include <algorithm>
 #include <cwctype>
+#include <filesystem>
 #include <set>
 #include <string>
 #include <vector>
 
 using namespace sfxte;
 using sf4e::selection::Pick;
+
+// The sidecar's export to xlive.dll (src/ember/PlayerName.cxx).
+extern "C" unsigned __cdecl SfxtPlayerName(char* name, unsigned size);
 
 namespace {
 
@@ -229,4 +237,43 @@ TEST_CASE("the pick file is fitted where it is not a valid team")
 	CHECK(picks::ValidTeam(unknown.team));
 	CHECK(unknown.team.partner.id == roster::FighterIdOf("KEN"));
 	CHECK(unknown.team.partner.colour == 0);
+}
+
+namespace {
+// A settings folder of its own under the temporary folder, emptied first.
+std::filesystem::path FreshSettingsFolder(const char* name)
+{
+	const std::filesystem::path folder = std::filesystem::temp_directory_path() / name;
+	std::error_code error;
+	std::filesystem::remove_all(folder, error);
+	std::filesystem::create_directories(folder, error);
+	return folder;
+}
+} // namespace
+
+TEST_CASE("the player's name is the profile's display name in Ember's settings, as the library saves it")
+{
+	const sf4e::netplay::SettingsStore store(FreshSettingsFolder("sfxt-shell-player-name").wstring());
+	CHECK(SavedDisplayName(store).empty()); // a first start: no name, "Player" stands
+	std::string error;
+	REQUIRE(store.SaveLauncher({{"displayName", "player1"}, {"inputDelay", 2}}, error));
+	CHECK(SavedDisplayName(store) == "player1");
+	const sf4e::netplay::SettingsStore unreadable(L"");
+	CHECK(SavedDisplayName(unreadable).empty());
+}
+
+TEST_CASE("xlive.dll reads the player's name through the sidecar's export, cut to its buffer")
+{
+	// A test copy's name (SFXT_NAME) comes first and is read once per process: this is the process's first ask.
+	SetEnvironmentVariableW(L"SFXT_NAME", L"player2");
+	CHECK(TestCopy());
+	CHECK(PlayerName() == "player2");
+	char name[16] = {};
+	CHECK(SfxtPlayerName(name, sizeof name) == 7);
+	CHECK(std::string(name) == "player2");
+	char shortName[4] = {};
+	CHECK(SfxtPlayerName(shortName, sizeof shortName) == 3);
+	CHECK(std::string(shortName) == "pla");
+	CHECK(SfxtPlayerName(nullptr, 0) == 0);
+	SetEnvironmentVariableW(L"SFXT_NAME", nullptr);
 }
