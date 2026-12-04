@@ -1,18 +1,17 @@
 // Sign-in and the user (XLIVE_API §4), notifications and handle routing (§5), the overlapped ordinals (§3), and the
 // fixed answers for storage, UI and online start/stop (§10). User 0 is signed in to LIVE from the first call with a
-// stable XUID (§1.1); users 1..3 are not signed in.
+// stable XUID (§1.1): the game's DLC loader and sign-in manager want that, and the save path asks for the offline XUID
+// beside it (§1.2). Users 1..3 are not signed in. Nothing here reaches a network.
 //
 // Game addresses are Steam SFTK.exe 662b50cd (Hex-Rays, cited in XLIVE_API.md); TRANSPORT.md lists no Community port
 // for the ones below.
 #include "Api.hxx"
 #include "Content.hxx"
-#include "FindUsers.hxx"
+#include "Context.hxx"
+#include "Offline.hxx"
 #include "Overlapped.hxx"
-#include "Session.hxx"
 
-#include <algorithm>
 #include <cstring>
-#include <ctime>
 #include <cwchar>
 #include <iterator>
 #include <string>
@@ -27,170 +26,98 @@ bool IsPrivilegeGranted(DWORD privilege) {
 
 } // namespace
 
+// The sign-in calls are polled every frame: a line the first time only (offline::LogFirst).
 DWORD XUserGetSigninState(DWORD dwUserIndex) {
-	SessionModule* m = CurrentSessions();
-	DWORD state = m && dwUserIndex == 0 ? kSigninToLive : kSigninNotSignedIn;
-	if (m && m->PollChanged(PollKey::SigninState, dwUserIndex, state)) {
-		m->log().Printf("XUserGetSigninState %u -> %u", dwUserIndex, state);
-	}
+	const DWORD state = dwUserIndex == 0 ? kSigninToLive : kSigninNotSignedIn;
+	if (dwUserIndex == 0) offline::LogFirst(5262, "XUserGetSigninState 0 -> %u", state);
 	return state;
 }
 
 DWORD XUserGetSigninInfo(DWORD dwUserIndex, DWORD dwFlags, XUSER_SIGNIN_INFO* pSigninInfo) {
-	SessionModule* m = CurrentSessions();
-	if (!m) return kErrorNotInitialised;
 	if (!pSigninInfo) return ERROR_INVALID_PARAMETER;
 	std::memset(pSigninInfo, 0, sizeof *pSigninInfo);
-	DWORD ret = kErrorNotSignedIn;
-	if (dwUserIndex == 0) {
-		const Identity& id = m->context().id;
-		// The save path asks for the online XUID (flag 1), and the sidecar's patch makes it ask for the offline one
-		// (flag 2) instead, so saves stay where the compat stub put them (XLIVE_API §1.2).
-		const bool offline = (dwFlags & kSigninInfoOfflineXuidOnly) && !(dwFlags & kSigninInfoOnlineXuidOnly);
-		pSigninInfo->xuid = offline ? id.offlineXuid : id.xuid;
-		pSigninInfo->dwInfoFlags = kUserInfoLiveEnabled;
-		pSigninInfo->UserSigninState = kSigninToLive;
-		strncpy_s(pSigninInfo->szUserName, m->context().Name().c_str(), _TRUNCATE);
-		ret = ERROR_SUCCESS;
-	}
-	if (m->PollChanged(PollKey::SigninInfo, dwUserIndex, (static_cast<uint64_t>(dwFlags) << 32) | ret)) {
-		m->log().Printf("XUserGetSigninInfo %u flags %u xuid 0x%016llx -> %u", dwUserIndex, dwFlags, pSigninInfo->xuid, ret);
-	}
-	return ret;
+	if (dwUserIndex != 0) return kErrorNotLoggedOn;
+	const Identity& id = Context::Process().id;
+	// The save path asks for the online XUID (flag 1), and the sidecar's patch makes it ask for the offline one
+	// (flag 2) instead, so saves stay where the compat stub put them (XLIVE_API §1.2).
+	const bool offlineXuid = (dwFlags & kSigninInfoOfflineXuidOnly) && !(dwFlags & kSigninInfoOnlineXuidOnly);
+	pSigninInfo->xuid = offlineXuid ? kOfflineXuid : id.xuid;
+	pSigninInfo->dwInfoFlags = kUserInfoLiveEnabled;
+	pSigninInfo->UserSigninState = kSigninToLive;
+	strncpy_s(pSigninInfo->szUserName, id.name.c_str(), _TRUNCATE);
+	offline::LogFirst(offlineXuid ? 5267 : -5267, "XUserGetSigninInfo flags %u xuid 0x%016llx -> 0", dwFlags, pSigninInfo->xuid);
+	return ERROR_SUCCESS;
 }
 
 DWORD XUserGetXUID(DWORD dwUserIndex, XUID* pxuid) {
-	SessionModule* m = CurrentSessions();
-	if (!m) return kErrorNotInitialised;
 	if (!pxuid) return ERROR_INVALID_PARAMETER;
-	DWORD ret = dwUserIndex == 0 ? ERROR_SUCCESS : kErrorNotSignedIn;
-	*pxuid = ret == ERROR_SUCCESS ? m->context().id.xuid : 0;
-	if (m->PollChanged(PollKey::Xuid, dwUserIndex, ret)) {
-		m->log().Printf("XUserGetXUID %u 0x%016llx -> %u", dwUserIndex, *pxuid, ret);
+	if (dwUserIndex != 0) {
+		*pxuid = 0;
+		return kErrorNotLoggedOn;
 	}
-	return ret;
+	*pxuid = Context::Process().id.xuid;
+	offline::LogFirst(5261, "XUserGetXUID 0 0x%016llx -> 0", *pxuid);
+	return ERROR_SUCCESS;
 }
 
 DWORD XUserGetName(DWORD dwUserIndex, LPSTR szUserName, DWORD cchUserName) {
-	SessionModule* m = CurrentSessions();
-	if (!m) return kErrorNotInitialised;
 	if (!szUserName || !cchUserName) return ERROR_INVALID_PARAMETER;
 	szUserName[0] = 0;
-	DWORD ret = kErrorNotSignedIn;
-	if (dwUserIndex == 0) {
-		strncpy_s(szUserName, cchUserName, m->context().Name().c_str(), _TRUNCATE);
-		ret = ERROR_SUCCESS;
-	}
-	if (m->PollChanged(PollKey::Name, dwUserIndex, ret)) {
-		m->log().Printf("XUserGetName %u \"%s\" -> %u", dwUserIndex, szUserName, ret);
-	}
-	return ret;
+	if (dwUserIndex != 0) return kErrorNotLoggedOn;
+	strncpy_s(szUserName, cchUserName, Context::Process().id.name.c_str(), _TRUNCATE);
+	offline::LogFirst(5263, "XUserGetName 0 \"%s\" -> 0", szUserName);
+	return ERROR_SUCCESS;
 }
 
 DWORD XUserCheckPrivilege(DWORD dwUserIndex, DWORD privilegeType, BOOL* pfResult) {
-	SessionModule* m = CurrentSessions();
-	if (!m) return kErrorNotInitialised;
 	if (!pfResult) return ERROR_INVALID_PARAMETER;
-	DWORD ret = dwUserIndex == 0 ? ERROR_SUCCESS : kErrorNotSignedIn;
-	// Only the privileges the online entry and voice need (vf16(5) needs 254); anything else stays refused until a
-	// caller shows it needs it.
-	*pfResult = ret == ERROR_SUCCESS && IsPrivilegeGranted(privilegeType);
-	if (m->PollChanged(PollKey::Privilege, dwUserIndex, (static_cast<uint64_t>(privilegeType) << 32) | *pfResult)) {
-		m->log().Printf("XUserCheckPrivilege %u %u %d -> %u", dwUserIndex, privilegeType, *pfResult, ret);
+	if (dwUserIndex != 0) {
+		*pfResult = FALSE;
+		return kErrorNotLoggedOn;
 	}
-	return ret;
-}
-
-DWORD XUserSetContext(DWORD dwUserIndex, DWORD dwContextId, DWORD dwContextValue) {
-	SessionModule* m = CurrentSessions();
-	if (!m) return kErrorNotInitialised;
-	if (dwUserIndex >= kMaxLocalUsers) return ERROR_INVALID_PARAMETER;
-	// Presence sets the same values again and again; a line per change is enough.
-	if (m->SetContext(dwUserIndex, dwContextId, dwContextValue)) {
-		m->log().Printf("XUserSetContext %u 0x%x %u -> 0", dwUserIndex, dwContextId, dwContextValue);
-	}
+	// Only the privileges the sign-in manager and voice ask for (vf16(5) needs 254); anything else stays refused until
+	// a caller shows it needs it.
+	*pfResult = IsPrivilegeGranted(privilegeType);
+	offline::LogFirst(5265, "XUserCheckPrivilege 0 %u (first) -> 0, %d", privilegeType, *pfResult);
 	return ERROR_SUCCESS;
 }
 
-DWORD XUserSetProperty(DWORD dwUserIndex, DWORD dwPropertyId, DWORD cbValue, const void* pvValue) {
-	SessionModule* m = CurrentSessions();
-	if (!m) return kErrorNotInitialised;
-	if (dwUserIndex >= kMaxLocalUsers || (cbValue && !pvValue)) return ERROR_INVALID_PARAMETER;
-	if (m->SetProperty(dwUserIndex, PropertyFromBytes(dwPropertyId, cbValue, pvValue))) {
-		DWORD first = 0;
-		if (pvValue) std::memcpy(&first, pvValue, (std::min)(cbValue, static_cast<DWORD>(sizeof first)));
-		m->log().Printf("XUserSetProperty %u 0x%08x size %u value %u -> 0", dwUserIndex, dwPropertyId, cbValue, first);
-	}
-	return ERROR_SUCCESS;
+// Presence sets the same values again and again, and nothing here is advertised: accepted, not kept.
+DWORD XUserSetContext(DWORD dwUserIndex, DWORD, DWORD) {
+	return dwUserIndex < kMaxLocalUsers ? ERROR_SUCCESS : ERROR_INVALID_PARAMETER;
 }
 
-DWORD XUserFindUsers(XUID xuidIssuer, DWORD dwNumFindUsers, const FIND_USER_INFO* pFindUsers, DWORD cbResults,
-	FIND_USERS_RESPONSE* pResults, PXOVERLAPPED pXOverlapped) {
-	(void)xuidIssuer;
-	// The game's gamertag cache (replay names: Battle Log, My Collection, gamertag search): this PC's own name, then the
-	// room's members (those who left included), then the name book (NameBook.hxx). Ember's export pops all 7 arguments,
-	// unlike the compat one.
-	SessionModule* m = CurrentSessions();
-	if (!m) return CompleteOverlapped(pXOverlapped, kErrorNotInitialised);
-	Context& context = m->context();
-	const std::string self = context.Name();
-	m->names().Note(context.id.xuid, self, static_cast<int64_t>(time(nullptr)));
-	const auto nameOf = [&](uint64_t xuid) -> std::optional<std::string> {
-		if (xuid == context.id.xuid) return self;
-		if (auto name = context.members.NameOf(xuid)) return name;
-		return m->names().Find(xuid);
-	};
-	const auto xuidOf = [&](const std::string& name) -> std::optional<uint64_t> {
-		if (_stricmp(name.c_str(), self.c_str()) == 0) return context.id.xuid;
-		return m->names().FindByName(name);
-	};
-	const DWORD win32 = AnswerFindUsers(dwNumFindUsers, pFindUsers, cbResults, pResults, nameOf, xuidOf);
-	const DWORD ret = CompleteOverlapped(pXOverlapped, win32);
-	m->log().Printf("XUserFindUsers count %u -> found %u, %u", dwNumFindUsers, win32 == ERROR_SUCCESS ? pResults->dwResults : 0, ret);
-	return ret;
+DWORD XUserSetProperty(DWORD dwUserIndex, DWORD, DWORD cbValue, const void* pvValue) {
+	return dwUserIndex < kMaxLocalUsers && (!cbValue || pvValue) ? ERROR_SUCCESS : ERROR_INVALID_PARAMETER;
 }
 
-DWORD XUserEstimateRankForRating(DWORD dwNumRatingLookups, const XUSER_RANK_REQUEST* pRatingLookups, DWORD cbResults,
-	XUSER_ESTIMATE_RANK_RESULTS* pResults, PXOVERLAPPED pXOverlapped) {
-	(void)pRatingLookups;
-	(void)cbResults;
-	(void)pResults;
-	DWORD ret = CompleteOverlapped(pXOverlapped, kErrorFunctionFailed, 0, E_FAIL);
-	if (SessionModule* m = CurrentSessions()) m->log().Printf("XUserEstimateRankForRating count %u -> %u", dwNumRatingLookups, ret);
-	return ret;
+DWORD XUserEstimateRankForRating(DWORD dwNumRatingLookups, const XUSER_RANK_REQUEST*, DWORD, XUSER_ESTIMATE_RANK_RESULTS*,
+	PXOVERLAPPED pXOverlapped) {
+	offline::LogFirst(5346, "XUserEstimateRankForRating count %u -> %u", dwNumRatingLookups, kErrorFunctionFailed);
+	return CompleteOverlapped(pXOverlapped, kErrorFunctionFailed, 0, E_FAIL);
 }
-
-// XInviteGetAcceptedInfo is the room host's invite's (Invite.cxx, HOOKS).
 
 HANDLE XNotifyCreateListener(ULONGLONG qwAreas) {
-	SessionModule* m = CurrentSessions();
-	if (!m) return nullptr;
-	HANDLE h = m->CreateListener(qwAreas);
-	m->log().Printf("XNotifyCreateListener 0x%llx -> %p", qwAreas, h);
+	Context& context = Context::Process();
+	HANDLE h = context.notifications.AddListener(qwAreas);
+	context.log.Printf("XNotifyCreateListener 0x%llx -> %p", qwAreas, h);
 	return h;
 }
 
 BOOL XNotifyGetNext(HANDLE hNotification, DWORD dwMsgFilter, DWORD* pdwId, ULONG_PTR* pParam) {
-	SessionModule* m = CurrentSessions();
-	if (!m) return FALSE;
+	Context& context = Context::Process();
 	DWORD id = 0;
 	ULONG_PTR param = 0;
 	// Drained every frame: only a delivered message is worth a line.
-	if (!m->NotifyNext(hNotification, dwMsgFilter, &id, &param)) return FALSE;
+	if (!context.notifications.Next(hNotification, dwMsgFilter, &id, &param)) return FALSE;
 	if (pdwId) *pdwId = id;
 	if (pParam) *pParam = param;
-	m->log().Printf("XNotifyGetNext %p id 0x%08x param 0x%x -> 1", hNotification, id, static_cast<unsigned>(param));
+	context.log.Printf("XNotifyGetNext %p id 0x%08x param 0x%x -> 1", hNotification, id, static_cast<unsigned>(param));
 	return TRUE;
 }
 
 BOOL XCloseHandle(HANDLE hObject) {
-	SessionModule* m = CurrentSessions();
-	if (IsEmberHandle(hObject)) {
-		const bool closed = m && m->Close(hObject);
-		if (m) m->log().Printf("XCloseHandle %p -> %d", hObject, closed ? 1 : 0);
-		if (!closed) SetLastError(ERROR_INVALID_HANDLE);
-		return closed ? TRUE : FALSE;
-	}
+	if (Context::Process().notifications.RemoveListener(hObject)) return TRUE;
 	// A content package's access handle (5350) is Ember's too, a kernel object (Content.hxx).
 	if (ContentStore::Process().Close(hObject)) return TRUE;
 	// Nothing else is a live handle: the game closes INVALID_HANDLE_VALUE once at boot (XLLN log l.189) and the -1 of an
@@ -217,21 +144,10 @@ DWORD XGetOverlappedResult(PXOVERLAPPED pOverlapped, DWORD* pdwResult, BOOL bWai
 	return OverlappedResult(pOverlapped, pdwResult, bWait);
 }
 
-DWORD XCancelOverlapped(PXOVERLAPPED pOverlapped) {
-	// A search waiting for the room host is told first, so its waiter writes nothing once this returns (the game then
-	// memsets and reissues the same XOVERLAPPED, XLIVE_API §3); then the pending op is marked 1223.
-	SessionModule* m = CurrentSessions();
-	if (m) m->CancelSearch(pOverlapped);
-	DWORD ret = CancelOverlapped(pOverlapped);
-	if (m) m->log().Printf("XCancelOverlapped -> %u", ret);
-	return ret;
-}
+DWORD XCancelOverlapped(PXOVERLAPPED pOverlapped) { return CancelOverlapped(pOverlapped); }
 
-DWORD XStorageBuildServerPathByXuid(XUID xuidUser, XSTORAGE_FACILITY StorageFacility, const void* pvStorageFacilityInfo,
-	DWORD dwStorageFacilityInfoSize, LPCWSTR pwszItemName, WCHAR* pwszServerPath, DWORD* pdwServerPathLength) {
-	(void)StorageFacility;
-	(void)pvStorageFacilityInfo;
-	(void)dwStorageFacilityInfoSize;
+DWORD XStorageBuildServerPathByXuid(XUID xuidUser, XSTORAGE_FACILITY, const void*, DWORD, LPCWSTR pwszItemName,
+	WCHAR* pwszServerPath, DWORD* pdwServerPathLength) {
 	if (!pwszItemName || !pwszServerPath || !pdwServerPathLength) return ERROR_INVALID_PARAMETER;
 	// A path no server will ever serve: the download that follows fails as "file not found", which the game expects.
 	wchar_t prefix[32];
@@ -246,59 +162,32 @@ DWORD XStorageBuildServerPathByXuid(XUID xuidUser, XSTORAGE_FACILITY StorageFaci
 		std::memcpy(pwszServerPath, path.c_str(), need * sizeof(wchar_t));
 	}
 	*pdwServerPathLength = need;
-	if (SessionModule* m = CurrentSessions()) m->log().Printf("XStorageBuildServerPathByXuid 0x%016llx -> %u", xuidUser, ret);
+	offline::LogFirst(5309, "XStorageBuildServerPathByXuid 0x%016llx -> %u", xuidUser, ret);
 	return ret;
 }
 
-DWORD XStorageDownloadToMemory(DWORD dwUserIndex, LPCWSTR wszServerPath, DWORD dwBufferSize, const BYTE* pbBuffer,
-	DWORD cbResults, XSTORAGE_DOWNLOAD_TO_MEMORY_RESULTS* pResults, PXOVERLAPPED pXOverlapped) {
-	(void)dwUserIndex;
-	(void)wszServerPath;
-	(void)dwBufferSize;
-	(void)pbBuffer;
-	(void)cbResults;
-	(void)pResults;
+DWORD XStorageDownloadToMemory(DWORD, LPCWSTR, DWORD, const BYTE*, DWORD, XSTORAGE_DOWNLOAD_TO_MEMORY_RESULTS*,
+	PXOVERLAPPED pXOverlapped) {
 	// Title storage (sftk.xoc, validation.dat) is missing, exactly as under XLLN: the reader (Steam 0x7ACA70) checks for
 	// this HRESULT and carries on.
-	DWORD ret = CompleteOverlapped(pXOverlapped, kErrorFunctionFailed, 0, kXOnlineStorageFileNotFound);
-	if (SessionModule* m = CurrentSessions()) m->log().Printf("XStorageDownloadToMemory -> %u", ret);
-	return ret;
+	offline::LogFirst(5345, "XStorageDownloadToMemory -> file not found");
+	return CompleteOverlapped(pXOverlapped, kErrorFunctionFailed, 0, kXOnlineStorageFileNotFound);
 }
 
-DWORD XStorageUploadFromMemory(DWORD dwUserIndex, LPCWSTR wszServerPath, DWORD dwBufferSize, const BYTE* pbBuffer,
-	PXOVERLAPPED pXOverlapped) {
-	(void)dwUserIndex;
-	(void)wszServerPath;
-	(void)pbBuffer;
-	DWORD ret = CompleteOverlapped(pXOverlapped, ERROR_SUCCESS);   // nothing is stored
-	if (SessionModule* m = CurrentSessions()) m->log().Printf("XStorageUploadFromMemory size %u -> %u", dwBufferSize, ret);
-	return ret;
+DWORD XStorageUploadFromMemory(DWORD, LPCWSTR, DWORD dwBufferSize, const BYTE*, PXOVERLAPPED pXOverlapped) {
+	offline::LogFirst(5305, "XStorageUploadFromMemory size %u -> 0 (nothing is stored)", dwBufferSize);
+	return CompleteOverlapped(pXOverlapped, ERROR_SUCCESS);
 }
 
-DWORD XShowMessageBoxUI(DWORD dwUserIndex, LPCWSTR wszTitle, LPCWSTR wszText, DWORD cButtons, LPCWSTR* pwszButtons,
-	DWORD dwFocusButton, DWORD dwFlags, MESSAGEBOX_RESULT* pResult, PXOVERLAPPED pXOverlapped) {
-	(void)dwUserIndex;
-	(void)wszTitle;
-	(void)wszText;
-	(void)cButtons;
-	(void)pwszButtons;
-	(void)dwFocusButton;
-	(void)pResult;
-	(void)pXOverlapped;
+DWORD XShowMessageBoxUI(DWORD, LPCWSTR, LPCWSTR, DWORD, LPCWSTR*, DWORD, DWORD dwFlags, MESSAGEBOX_RESULT*, PXOVERLAPPED) {
 	// No LIVE guide to draw the box (XLIVE_API open question 8). Ember's export pops all 9 arguments.
-	if (SessionModule* m = CurrentSessions()) m->log().Printf("XShowMessageBoxUI flags 0x%x -> %u", dwFlags, kErrorFunctionFailed);
+	offline::LogFirst(5266, "XShowMessageBoxUI flags 0x%x -> %u", dwFlags, kErrorFunctionFailed);
 	return kErrorFunctionFailed;
 }
 
-// The link to the bridge starts in XLiveInitializeEx (XD, D24); these only mark the game's own bring-up and teardown.
-DWORD XOnlineStartup() {
-	if (SessionModule* m = CurrentSessions()) m->log().Printf("XOnlineStartup -> 0");
-	return ERROR_SUCCESS;
-}
+// The game's own bring-up and teardown of its online services; nothing starts or stops here.
+DWORD XOnlineStartup() { return ERROR_SUCCESS; }
 
-DWORD XOnlineCleanup() {
-	if (SessionModule* m = CurrentSessions()) m->log().Printf("XOnlineCleanup -> 0");
-	return ERROR_SUCCESS;
-}
+DWORD XOnlineCleanup() { return ERROR_SUCCESS; }
 
 } // namespace xlive::api

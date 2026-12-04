@@ -1,5 +1,5 @@
-// The sidecar's settings file as xlive reads it (I1 NAME): it must name the file and version that EmberSettings.hxx
-// writes (ember::settings::kFileName, kVersion). xlive links no sidecar code (D24), so the two are kept apart and the
+// The sidecar's settings file as xlive reads it (Identity.hxx: the saved player name): it must name the file and
+// version that EmberSettings.hxx writes (ember::settings::kFileName, kVersion). xlive links no sidecar code (D24), so the two are kept apart and the
 // sidecar's SfxtEmberSettings test checks them equal at compile time.
 #pragma once
 

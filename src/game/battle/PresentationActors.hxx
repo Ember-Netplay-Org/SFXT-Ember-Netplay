@@ -20,8 +20,10 @@
 //     reaching a fighter's voice handle, E8, at 1384). So the stage is presentation: its components update, its script
 //     runs and its signals and messages are taken on live frames only, once per displayed frame, as in a reference run
 //     (BattleEffects hooks the three script entries).
-//   - DecorFx::Detail::Actor: the stage's Eva effects. Their state is in the restored pools, so a re-simulated frame
-//     must tick them like any other effect, or every rollback would rewind them and they would stand still.
+//   - DecorFx::Detail::Actor: the stage's Eva effects, made and freed by the stage's script. Presentation as well: they
+//     tick on live frames only, and a restore keeps their pool entries as they are (EffectState's stage entries). Until
+//     2026-12-04 they were simulated over restored pools, but the script that makes and frees them is live-only, so a
+//     load behind a stage effect could not restore the pools at all (see EffectState.hxx).
 // The class is told by the object's vftable from the build table (EffectBuild), compares per update: no RTTI strings.
 // The game's native replay sets no flag presentation code reads (design 8.h), so "re-simulated" is the frame driver's
 // (SimFrame::Replaying); BattleEffects detours the shared update and asks RoleOf.
@@ -38,7 +40,9 @@ enum class ResimRole {
 };
 
 constexpr ResimRole RoleOf(GameAddress vftable, const EffectBuild& build) {
-	return vftable == build.decorActorVftable || vftable == build.fieldActorVftable ? ResimRole::LiveFramesOnly : ResimRole::Simulate;
+	return vftable == build.decorActorVftable || vftable == build.fieldActorVftable || vftable == build.decorFxActorVftable
+	           ? ResimRole::LiveFramesOnly
+	           : ResimRole::Simulate;
 }
 
 // RAII: this thread runs a live-only actor's update.

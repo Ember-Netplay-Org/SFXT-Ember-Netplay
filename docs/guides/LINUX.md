@@ -1,7 +1,7 @@
 # SFxT Ember Netplay on Linux and the Steam Deck
 
-SFxT Ember runs under Proton, in the same Wine prefix as Street Fighter X Tekken. The launcher, the sidecar, Ember's
-`xlive.dll` and `sfxt-bridge.exe` all run inside that prefix, exactly as on Windows. You need the game and Steam with
+SFxT Ember runs under Proton, in the same Wine prefix as Street Fighter X Tekken. The launcher, the sidecar and Ember's
+`xlive.dll` run inside that prefix, exactly as on Windows. You need the game and Steam with
 Proton, nothing else. The game can be:
 
 - **the Steam version** (app 209120), or
@@ -151,7 +151,6 @@ Community copy. The script prints the full path at the end.
 - The launcher gets the game's folder with `--game`, because Wine's registry knows no Steam libraries. The script
   writes it into the launch line for you.
 - The Windows setup (`-setup.exe`) is not used. Install from the zip, which is what the script does.
-- No firewall rule is needed: Linux does not block the bridge's UDP by default.
 - All players in a room need the same build. Update when the Windows players do.
 
 ## Uninstall

@@ -53,7 +53,7 @@ struct EffectsReport {
 	OwedKillCounts owedKills;         // reclaims a restore undid, by what the replay did with each (VfxReclaim)
 	VfxBookkeepingRestore books;      // the containers' bookkeeping the restores put back, and left as it was (VfxBookkeeping)
 	VfxEffectLinksRestore links;      // the Vfx objects' effect links the restores put back (VfxEffectLinks)
-	std::uint32_t stageEffects = 0; // stage effects made or freed inside frames: each forgot the pools' saved frames
+	std::uint32_t stageEffects = 0; // stage effects made or freed inside frames (their entries are the stage's)
 };
 
 class BattleEffects {
@@ -69,9 +69,14 @@ public:
 	// One owner per process: the hooks reach it through one static.
 	void InstallInto(HookSet& hooks, const BattleAddresses& addresses, const void* image = MainImage());
 
-	// A netplay battle starts: no death is held, the pools open (once) or forget every saved frame. Empty: the pools
+	// A netplay battle starts: no death is held, the pools open (once) or forget every saved frame, every live entry is
+	// the stage's (EffectState::TagLiveAsStage), and the manager's
+	// random seed (each new effect's own seed, so every particle's spread) starts from the battle's `seed`, so both
+	// machines draw the same particles and a replay can be compared with its first play bit for bit. Empty: the pools
 	// are in the battle. `memory` is the game's address space (the tests' window onto theirs).
-	std::optional<EffectsOff> BeginBattle(GameMemory memory = {});
+	std::optional<EffectsOff> BeginBattle(std::uint32_t seed, GameMemory memory = {});
+	// The manager's seed a battle with `seed` starts from (never 0).
+	static std::uint32_t EffectSeed(std::uint32_t seed) { return (seed * 0x9E3779B1u ^ 0x45564121u) | 1u; }
 	// The battle's netplay ends: what it did. Nothing is held after it.
 	EffectsReport EndBattle();
 
@@ -135,6 +140,7 @@ private:
 	friend void __cdecl NoteStageEffectMade();
 	friend void __cdecl NoteStageEffectFreed();
 	void OnStageEffect(StageEffectChange change);
+	class LiveOnlyEntries;
 
 	std::optional<EffectBuild> build_;     // set by InstallInto
 	GameMemory memory_;                    // the address space the pools were opened in

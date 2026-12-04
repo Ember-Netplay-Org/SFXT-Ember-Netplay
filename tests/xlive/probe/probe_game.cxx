@@ -1,20 +1,20 @@
 // A stand-in for SFTK.exe in the import-redirect tests: it imports xlive.dll by ordinal only, as the game does (the
-// import library is the decoy's, whose exports have no names). One ordinal is Ember's EmberNet_Version (6001), one an
+// import library is the decoy's, whose exports have no names). One ordinal is XNetGetEthernetLinkStatus (75: Ember's answers 0x0B, the decoy's 0), one an
 // offline ordinal the game imports, XLiveRender (5002: no arguments, so a __cdecl call pops the same; Ember answers 0).
 //   SfxtProbeGame.exe <report file>
 // The report: the full path of the xlive.dll that loaded, then "same 1" when LoadLibrary("xlive.dll") returns that
 // module, "hook 1" when SfxtProbeHook.dll was injected, and "compat 1" when an sfxt_xlive_compat.dll got loaded.
-// Exit code: 10 x EmberNet_Version() + 5002's answer.
+// Exit code: 10 x 75's answer + 5002's answer.
 #include <windows.h>
 
 #include <cstdio>
 #include <cwchar>
 
-extern "C" __declspec(dllimport) int __cdecl ProbeVersion(void);   // ordinal 6001
+extern "C" __declspec(dllimport) int __cdecl ProbeLink(void);   // ordinal 75
 extern "C" __declspec(dllimport) int __cdecl ProbeOffline(void);   // ordinal 5002
 
 int wmain(int argc, wchar_t** argv) {
-	const int code = 10 * ProbeVersion() + ProbeOffline();
+	const int code = 10 * ProbeLink() + ProbeOffline();
 	if (argc < 2) return code;
 	wchar_t path[MAX_PATH] = {};
 	const HMODULE loaded = GetModuleHandleW(L"xlive.dll");

@@ -1,0 +1,289 @@
+#include "battle/NetplayBattle.hxx"
+
+#include <chrono>
+#include <utility>
+
+namespace sfxt::battle {
+
+namespace {
+
+using netplay::RollbackSession;
+using StepResult = RollbackSession::StepResult;
+
+// A pacing line every 15 s of frames, and one at the battle's end.
+constexpr int kPaceLineFrames = 900;
+// After the result, the other machine has left its battle once GGPO has held this one this many updates in a row (half a
+// second; a lagging link's stalls are a few frames): the outro then plays on alone.
+constexpr int kOutroStallFrames = 30;
+
+double MsSince(std::chrono::steady_clock::time_point start) {
+	return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+}
+
+game::LeaveReason LeaveFor(RollbackSession::Failure failure) {
+	switch (failure) {
+	case RollbackSession::Failure::PeerLeft:
+	case RollbackSession::Failure::CannotSend: return game::LeaveReason::PeerLost;
+	default: return game::LeaveReason::Aborted;
+	}
+}
+
+} // namespace
+
+const char* Name(BattlePhase phase) {
+	switch (phase) {
+	case BattlePhase::Idle: return "idle";
+	case BattlePhase::Armed: return "armed";
+	case BattlePhase::Loaded: return "loaded";
+	case BattlePhase::Synchronizing: return "synchronizing";
+	case BattlePhase::Running: return "running";
+	case BattlePhase::Finished: return "finished";
+	case BattlePhase::Alone: return "alone";
+	}
+	return "?";
+}
+
+const char* Name(Ending::Kind kind) {
+	switch (kind) {
+	case Ending::Kind::Finished: return "finished";
+	case Ending::Kind::Failed: return "failed";
+	case Ending::Kind::Left: return "left";
+	case Ending::Kind::NotPlayed: return "not played";
+	}
+	return "?";
+}
+
+NetplayBattle::NetplayBattle(GameBattle& game, MatchFlow flow, netplay::LogSink log)
+	: game_(game), flow_(flow), log_(std::move(log)), times_(log_), stepped_(game), session_(stepped_) {
+	game_.SetStepClock(&times_);
+}
+
+NetplayBattle::~NetplayBattle() {
+	CloseSession();
+	game_.SetStepClock(nullptr);
+	if (game_.Bound()) game_.Unbind();
+}
+
+// The session closes, and a save watch's battle with it.
+void NetplayBattle::CloseSession() {
+	if (watching_) stepped_.Watch()->End();
+	watching_ = false;
+	session_.Close();
+}
+
+bool NetplayBattle::Arm(std::uint32_t seed) {
+	if (phase_ != BattlePhase::Idle) return false;
+	seed_ = seed;
+	phase_ = BattlePhase::Armed;
+	endKind_.reset();
+	ending_.reset();
+	result_.reset();
+	sessionStarted_ = false;
+	stalledAfterResult_ = 0;
+	netplay::Logf(log_, "netplay: armed for the next launched battle, seed %08x", seed);
+	return true;
+}
+
+void NetplayBattle::Disarm() {
+	if (phase_ != BattlePhase::Armed) return;
+	End(Ending::Kind::NotPlayed);
+}
+
+bool NetplayBattle::StartSession(const SessionPlan& plan, std::string* why) {
+	if (phase_ != BattlePhase::Loaded) {
+		*why = std::string("no battle waits for its session (") + Name(phase_) + ")";
+		return false;
+	}
+	RollbackSession::Config config;
+	config.localPlayer = plan.localSide;
+	config.localPort = plan.localPort;
+	config.remotes[static_cast<std::size_t>(1 - plan.localSide)] = plan.remote;
+	config.inputDelay = plan.inputDelay;
+	config.log = log_;
+	watching_ = stepped_.Watch() != nullptr;
+	if (watching_) stepped_.Watch()->Begin(++sessions_, plan.localSide);
+	if (!session_.Start(config, why)) {
+		CloseSession();
+		return false;
+	}
+	sessionStarted_ = true;
+	times_.Begin(); // after the session's start, which starts the diagnostics' counts over (ResetForMatch)
+	localSide_ = plan.localSide;
+	pacer_.Reset();
+	phase_ = BattlePhase::Synchronizing;
+	return true;
+}
+
+void NetplayBattle::Leave(game::LeaveReason reason) {
+	switch (phase_) {
+	case BattlePhase::Idle: return;
+	case BattlePhase::Armed:
+		flow_.requestLeave(reason); // a Versus being entered for it leaves as soon as it can
+		End(Ending::Kind::NotPlayed);
+		return;
+	case BattlePhase::Alone:
+		if (!leave_) {
+			leave_ = reason;
+			flow_.requestLeave(reason);
+		}
+		return;
+	case BattlePhase::Loaded:
+	case BattlePhase::Synchronizing:
+	case BattlePhase::Running:
+		endKind_ = Ending::Kind::Left;
+		[[fallthrough]];
+	case BattlePhase::Finished:
+		GoAlone(reason, game::Describe(reason));
+		return;
+	}
+}
+
+std::optional<BattleResult> NetplayBattle::TakeResult() {
+	return std::exchange(result_, std::nullopt);
+}
+
+std::optional<Ending> NetplayBattle::TakeEnding() {
+	return std::exchange(ending_, std::nullopt);
+}
+
+int NetplayBattle::Update(game::BattleUpdate& update) {
+	if (phase_ == BattlePhase::Armed && flow_.takeLaunchedBattle()) Begin(update.System());
+	if (!system_ || update.System() != system_) return update.RunOriginal();
+	switch (phase_) {
+	case BattlePhase::Loaded: return game_.LastUpdateResult(); // held until the session starts
+	case BattlePhase::Synchronizing:
+	case BattlePhase::Running:
+	case BattlePhase::Finished: return Step();
+	case BattlePhase::Alone:
+	case BattlePhase::Idle:
+	case BattlePhase::Armed: break;
+	}
+	return update.RunOriginal();
+}
+
+void NetplayBattle::Begin(void* system) {
+	system_ = system;
+	std::string why;
+	if (!game_.Bind(system, seed_, &why)) {
+		endKind_ = Ending::Kind::Failed;
+		GoAlone(game::LeaveReason::Aborted, ("not playable under rollback: " + why).c_str());
+		return;
+	}
+	phase_ = BattlePhase::Loaded;
+	fought_ = false;
+	checkpoints_.clear();
+	nextPaceLine_ = kPaceLineFrames;
+	// "battle System" starts a battle for tools/checkpoints.py.
+	netplay::Logf(log_, "battle System %p: netplay, seed %08x; held until every member's battle has loaded", system, seed_);
+}
+
+int NetplayBattle::Step() {
+	netplay::SfxtInput local;
+	local.pad[0] = padSource_ ? padSource_->Next(localSide_) : game_.ReadLocalPad(kLocalPadSlot);
+	const int frame = session_.Frame();
+	const bool fightFrame = !game_.InputsIgnored();
+	const auto started = std::chrono::steady_clock::now();
+	const StepResult step = session_.Step(local);
+	times_.Stepped(MsSince(started));
+	if (step == StepResult::Advanced) {
+		if (phase_ == BattlePhase::Synchronizing) {
+			phase_ = BattlePhase::Running;
+			netplay::Logf(log_, "netplay: the session runs; first frame %d", frame);
+		}
+		if (fightFrame && !fought_) {
+			fought_ = true;
+			netplay::Logf(log_, "netplay: first fight frame %d", frame);
+		}
+	}
+	stalledAfterResult_ = phase_ == BattlePhase::Finished && step == StepResult::PredictionStall ? stalledAfterResult_ + 1 : 0;
+	pacer_.Sample(session_);
+	AfterGgpoCalls();
+	if (session_.Frame() >= nextPaceLine_) {
+		nextPaceLine_ += kPaceLineFrames;
+		LogPacing("15 s");
+	}
+	return game_.LastUpdateResult();
+}
+
+void NetplayBattle::AfterGgpoCalls() {
+	while (const std::optional<netplay::Checkpoint> checkpoint = session_.TakeConfirmedCheckpoint()) {
+		checkpoints_.push_back(*checkpoint);
+		netplay::Logf(log_, "checkpoint: %d %016llx", checkpoint->frame, static_cast<unsigned long long>(checkpoint->hash));
+	}
+	if (phase_ == BattlePhase::Running) {
+		if (const std::optional<BattleResult> result = game_.TakeConfirmedResult(session_.LastConfirmedFrame())) {
+			result_ = result;
+			endKind_ = Ending::Kind::Finished;
+			phase_ = BattlePhase::Finished;
+			netplay::Logf(log_, "netplay: result final at frame %d (confirmed input %d): winner side %d, rounds %d-%d", result->stateFrame,
+			              result->confirmedInput, result->winnerSide + 1, result->roundsWon[0], result->roundsWon[1]);
+		}
+	}
+	if (phase_ == BattlePhase::Finished && (session_.Failed() || stalledAfterResult_ > kOutroStallFrames)) {
+		GoAlone(std::nullopt, session_.Failed() ? "the other machine went after the result" : "the other machine stopped after the result");
+	} else if (session_.Failed() && (phase_ == BattlePhase::Synchronizing || phase_ == BattlePhase::Running)) {
+		endKind_ = Ending::Kind::Failed;
+		const std::string why(session_.FailureReason());
+		GoAlone(LeaveFor(session_.GetFailure()), why.c_str());
+	}
+}
+
+void NetplayBattle::GoAlone(std::optional<game::LeaveReason> leave, const char* why) {
+	CloseSession();
+	if (game_.Bound()) game_.Unbind();
+	pacer_.Reset();
+	phase_ = BattlePhase::Alone;
+	leave_ = leave;
+	if (leave_) flow_.requestLeave(*leave_);
+	netplay::Logf(log_, "netplay: the battle goes on without its session (%s)%s", why, leave_ ? "; it leaves" : "");
+}
+
+void NetplayBattle::BattleGone(void* system) {
+	if (!system_ || system != system_) return;
+	LogPacing("battle");
+	const RollbackSession::Stats& stats = session_.GetStats();
+	netplay::Logf(log_, "netplay: battle over: %llu frames, %llu rollbacks (deepest %d, %llu replayed), %llu held, %zu checkpoints",
+	              static_cast<unsigned long long>(stats.advanced), static_cast<unsigned long long>(stats.rollbacks), stats.deepest,
+	              static_cast<unsigned long long>(stats.resimulated), static_cast<unsigned long long>(stats.stalls), checkpoints_.size());
+	times_.LogBattle();
+	CloseSession();
+	if (game_.Bound()) game_.Unbind();
+	End(endKind_.value_or(Ending::Kind::Left));
+}
+
+void NetplayBattle::End(Ending::Kind kind) {
+	ending_ = Ending{kind, sessionStarted_};
+	netplay::Logf(log_, "netplay: the match ends: %s%s", Name(kind), sessionStarted_ ? "" : " (no session)");
+	pacer_.Reset();
+	phase_ = BattlePhase::Idle;
+	system_ = nullptr;
+	leave_.reset();
+	endKind_.reset();
+}
+
+void NetplayBattle::BeforeLimiter() {
+	if (!session_.Live()) return;
+	const auto started = std::chrono::steady_clock::now();
+	session_.Poll();
+	times_.Polled(MsSince(started));
+	AfterGgpoCalls();
+}
+
+double NetplayBattle::LimiterPeriodMs(double periodMs, double elapsedMs) {
+	if (session_.Live()) times_.FrameWorked(session_.Frame(), periodMs, elapsedMs);
+	return pacer_.LimiterPeriodMs(periodMs, elapsedMs);
+}
+
+void NetplayBattle::LimiterDone(double periodMs, double frameMs) {
+	pacer_.LimiterDone(periodMs, frameMs);
+}
+
+void NetplayBattle::LogPacing(const char* when) const {
+	if (!sessionStarted_) return;
+	// The totals are the process's (a session's start resets the debt and the average only).
+	const auto& c = pacer_.Controller();
+	netplay::Logf(log_, "pace: %s: rift %+.2f frames (largest %.2f); totals slowed %.1f ms, sped up %.1f ms; debt %+.2f ms", when, c.riftFramesEma,
+	              c.maxAbsRiftFrames, c.msSlowedTotal, c.msSpedUpTotal, c.outstandingMs);
+}
+
+} // namespace sfxt::battle

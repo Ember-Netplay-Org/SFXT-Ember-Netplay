@@ -10,8 +10,9 @@
 // same game data has the same roster. docs/design/EMBER_PICKS.md has the
 // evidence for each rule and what is not verified.
 //
-// Costumes and colours are counted from 0 here; the game numbers them from 1
-// (Match.cxx FillRequest), which only the code that talks to the game adds.
+// Costumes are counted from 0 here; the game numbers them from 1 (Match.cxx
+// FillRequest), which only the code that talks to the game adds. Colours are a
+// fighter's look (SfxtLook.hxx), not the roster's.
 //
 // No game code and no library: the room host builds it on Linux with g++ alone.
 
@@ -37,13 +38,13 @@ struct Stage {
 	bool versus; // Versus offers it (everything but the Training stage; not verified)
 };
 
-// Colours a costume offers: the game's colour ids 1 to 59. One number for every
-// fighter and costume: const.lua does not hold colours (not verified per costume).
-constexpr int kColours = 59;
 // The most costumes any fighter has (const.lua's costume_num is at most 3).
 constexpr int kMaxCostumes = 3;
 // A stage choice is `stage * kFloorSlots + floor`; floors are counted from 0.
 constexpr int kFloorSlots = 4;
+
+// The game's name of costume `costume` (0..2): "Original", "Swap", "Alternate"; "?" for another number.
+const char* CostumeName(int costume);
 
 int FighterCount();
 int StageCount();

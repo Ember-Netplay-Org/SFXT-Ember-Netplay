@@ -1,4 +1,4 @@
-# Ember's xlive.dll (package XD): its export table, the DLL on a mock bridge, and the launcher's import redirect on a
+# Ember's xlive.dll (package XD): its export table, the DLL as the game meets it, and the launcher's import redirect on a
 # stand-in game. The probe modules are built here only, each in a folder of its own so none of them is named like a
 # module the tests load from the build folder.
 set(SFXT_PROBE_DIR "${CMAKE_CURRENT_LIST_DIR}/probe")

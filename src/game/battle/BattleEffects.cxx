@@ -126,7 +126,7 @@ void BattleEffects::InstallInto(HookSet& hooks, const BattleAddresses& a, const 
 	hooks.Attach(&fieldMessage_, detour(&FieldMessageShim), "effects.fieldMessage", e.fieldMessage.prologue);
 }
 
-std::optional<EffectsOff> BattleEffects::BeginBattle(GameMemory memory) {
+std::optional<EffectsOff> BattleEffects::BeginBattle(std::uint32_t seed, GameMemory memory) {
 	{
 		const std::lock_guard<std::mutex> held(lock_);
 		reclaim_.Clear();
@@ -140,11 +140,14 @@ std::optional<EffectsOff> BattleEffects::BeginBattle(GameMemory memory) {
 	memory_ = memory;
 	if (pools_) {
 		pools_->Reset();
-		return std::nullopt;
+	} else {
+		std::variant<EffectState, OpenError> opened = EffectState::Open(memory, *build_);
+		if (const OpenError* error = std::get_if<OpenError>(&opened)) return OffBecause(*error);
+		pools_.emplace(std::move(std::get<EffectState>(opened)));
 	}
-	std::variant<EffectState, OpenError> opened = EffectState::Open(memory, *build_);
-	if (const OpenError* error = std::get_if<OpenError>(&opened)) return OffBecause(*error);
-	pools_.emplace(std::move(std::get<EffectState>(opened)));
+	const EvaLockGuard lock(memory_, build_->evaManager);
+	memory_.Store(build_->evaManager + eva::kSeed, EffectSeed(seed));
+	pools_->TagLiveAsStage();
 	return std::nullopt;
 }
 
@@ -223,20 +226,37 @@ std::size_t BattleEffects::Held() const {
 	return reclaim_.Held();
 }
 
-// A stage effect made or freed inside a frame a load may still go back before (design 8.c): its DecorFx actor is in no
-// memento, so a pool restore to a frame saved before it would free its effect under it (made) or bring back an effect
-// no actor owns (freed). Those frames are forgotten: a load behind it leaves the pools live (as a battle without pools
-// does, for that one load), and every frame saved after it restores as usual. Outside a frame (stage load, battle
-// teardown), and in frames no load can reach behind (the intro before the first fight frame, the stretch between rounds
-// past a rollback's reach), it is the game's own business. (First in-game light, 2026-12-03: the stage made one at
-// frame 96 of the intro; Training Stage makes or frees one right after every FIGHT.)
+// A stage effect made or freed inside a frame a load may still go back before (design 8.c), counted for the lab. Its
+// entries are the stage's (LiveOnlyEntries around the stage script that makes and frees it), which a restore keeps as they
+// are (EffectState.hxx). (First in-game light, 2026-12-03: the stage made one at frame 96 of the intro; Training Stage
+// makes or frees one right after every FIGHT, 75 a battle.)
 void BattleEffects::OnStageEffect(StageEffectChange change) {
 	const std::lock_guard<std::mutex> held(lock_);
 	if (!update_ || !update_->rewindable) return;
 	if (stageEffectCount_ < kStageEffectsReported) stageEffects_[stageEffectCount_] = {change, update_->frame, update_->replaying};
 	++stageEffectCount_;
-	if (pools_) pools_->ForgetSavedFrames();
 }
+
+// Live-only code that may make, tick or free the stage's effects, inside a simulated frame: its pool entries become the
+// stage's (EffectState::BeginLiveOnly).
+class BattleEffects::LiveOnlyEntries {
+public:
+	explicit LiveOnlyEntries(BattleEffects& effects) : effects_(effects.update_ && effects.pools_ ? &effects : nullptr) {
+		if (!effects_) return;
+		const EvaLockGuard lock(effects_->memory_, effects_->build_->evaManager);
+		effects_->pools_->BeginLiveOnly();
+	}
+	~LiveOnlyEntries() {
+		if (!effects_) return;
+		const EvaLockGuard lock(effects_->memory_, effects_->build_->evaManager);
+		effects_->pools_->EndLiveOnly();
+	}
+	LiveOnlyEntries(const LiveOnlyEntries&) = delete;
+	LiveOnlyEntries& operator=(const LiveOnlyEntries&) = delete;
+
+private:
+	BattleEffects* effects_;
+};
 
 // The game's reclaim, a task of the battle's job list (any worker thread); inside a frame the alive getter answers for
 // VfxReclaim while this thread runs it, and first this container's kills a restore made owed for this update are made
@@ -310,12 +330,14 @@ int __fastcall BattleEffects::FieldUpdateShim(void* field, void*) {
 	BattleEffects& self = *s_owner;
 	if (self.Replaying()) return 0;
 	const PresentationScope presentation;
+	const LiveOnlyEntries stage(self);
 	return reinterpret_cast<FieldUpdateFn>(self.fieldUpdate_)(field);
 }
 
 int __fastcall BattleEffects::FieldSignalShim(void* field, void*, void* signal) {
 	BattleEffects& self = *s_owner;
 	if (self.Replaying()) return 0;
+	const LiveOnlyEntries stage(self);
 	return reinterpret_cast<FieldPostFn>(self.fieldSignal_)(field, signal);
 }
 
@@ -323,6 +345,7 @@ int __fastcall BattleEffects::FieldMessageShim(void* field, void*, void* message
 	BattleEffects& self = *s_owner;
 	if (self.Replaying()) return 0;
 	const PresentationScope presentation;
+	const LiveOnlyEntries stage(self);
 	return reinterpret_cast<FieldPostFn>(self.fieldMessage_)(field, message);
 }
 
@@ -335,6 +358,9 @@ int __fastcall BattleEffects::ActorUpdateShim(void* actor, void*, float dt) {
 	if (RoleOf(vftable, *self.build_) == ResimRole::Simulate) return update(actor, dt);
 	if (self.Replaying()) return 0;
 	const PresentationScope presentation;
+	// The decor models touch no effect: only the stage's script and its effect actors are watched for pool entries.
+	if (vftable == self.build_->decorActorVftable) return update(actor, dt);
+	const LiveOnlyEntries stage(self);
 	return update(actor, dt);
 }
 

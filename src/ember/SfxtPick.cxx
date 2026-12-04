@@ -2,11 +2,15 @@
 
 #include "ember/SfxtRoster.hxx"
 
+#include <algorithm>
+#include <array>
+
 namespace sfxte::picks {
 
 namespace {
 
 using sf4e::selection::Pick;
+using sf4e::selection::SeatPayload;
 
 int Draw(const Random& random, int bound)
 {
@@ -18,13 +22,13 @@ SfxtFighter FittedFighter(SfxtFighter fighter)
 	const roster::Fighter* entry = roster::FighterAt(fighter.id);
 	if (!entry) return SfxtFighter{};
 	if (fighter.costume < 0 || fighter.costume >= entry->costumes) fighter.costume = 0;
-	if (fighter.colour < 0 || fighter.colour >= roster::kColours) fighter.colour = 0;
+	if (!looks::ValidColour(fighter.colour)) fighter.colour = 0;
 	return fighter;
 }
 
 SfxtFighter RandomFighter(const Random& random, int id)
 {
-	return SfxtFighter{id, Draw(random, roster::FighterAt(id)->costumes), Draw(random, roster::kColours)};
+	return SfxtFighter{id, Draw(random, roster::FighterAt(id)->costumes), Draw(random, looks::kColourChoices)};
 }
 
 } // namespace
@@ -37,6 +41,11 @@ bool operator==(const SfxtFighter& a, const SfxtFighter& b)
 bool operator==(const SfxtTeam& a, const SfxtTeam& b)
 {
 	return a.point == b.point && a.partner == b.partner && a.gems == b.gems;
+}
+
+bool operator==(const SeatTeam& a, const SeatTeam& b)
+{
+	return a.team == b.team && a.palettes == b.palettes;
 }
 
 Pick ToPick(const SfxtTeam& team)
@@ -63,11 +72,29 @@ SfxtTeam FromPick(const Pick& pick)
 	return team;
 }
 
+SeatPayload ToPayload(const SeatTeam& seat)
+{
+	std::array<std::uint8_t, kPayloadBytes> bytes{};
+	std::copy(seat.palettes[0].begin(), seat.palettes[0].end(), bytes.begin());
+	std::copy(seat.palettes[1].begin(), seat.palettes[1].end(), bytes.begin() + looks::kClusters);
+	SeatPayload payload;
+	payload.Assign(bytes.data(), bytes.size());
+	return payload;
+}
+
+SeatTeam FromSeat(const Pick& pick, const SeatPayload& payload)
+{
+	SeatTeam seat{FromPick(pick), {}};
+	if (payload.size() != kPayloadBytes) return seat;
+	std::copy(payload.begin(), payload.begin() + looks::kClusters, seat.palettes[0].begin());
+	std::copy(payload.begin() + looks::kClusters, payload.end(), seat.palettes[1].begin());
+	return seat;
+}
+
 bool ValidFighter(const SfxtFighter& fighter)
 {
 	const roster::Fighter* entry = roster::FighterAt(fighter.id);
-	return entry && fighter.costume >= 0 && fighter.costume < entry->costumes && fighter.colour >= 0 &&
-		fighter.colour < roster::kColours;
+	return entry && fighter.costume >= 0 && fighter.costume < entry->costumes && looks::ValidColour(fighter.colour);
 }
 
 bool ValidTeam(const SfxtTeam& team)
@@ -79,6 +106,13 @@ bool ValidTeam(const SfxtTeam& team)
 bool ValidPick(const Pick& pick)
 {
 	return pick.edition == kEdition && pick.size == 0 && ValidTeam(FromPick(pick));
+}
+
+bool ValidSeat(const Pick& pick, const SeatPayload& payload)
+{
+	if (payload.size() != kPayloadBytes || !ValidPick(pick)) return false;
+	const SeatTeam seat = FromSeat(pick, payload);
+	return looks::PaletteFits(seat.team.point.colour, seat.palettes[0]) && looks::PaletteFits(seat.team.partner.colour, seat.palettes[1]);
 }
 
 SfxtTeam Fitted(const SfxtTeam& team)

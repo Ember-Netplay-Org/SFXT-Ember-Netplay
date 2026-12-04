@@ -1,8 +1,9 @@
 # Ember Versus: reverse engineering for a menu-free offline Versus
 
-Status: static reverse engineering only, 2026-12-03. Nothing here was run in the game. Every claim is either
-backed by a Hex-Rays decompile or disassembly in the Steam database (summarised under each question), or marked
-**not verified**.
+Status: static reverse engineering, 2026-12-03; then built and run (M3 W3, docs/design/EMBER_MATCH_FLOW.md): the
+section "Corrections from the runs" at the end says what the game showed and overrides the questions above where they
+differ. Every other claim is backed by a Hex-Rays decompile or disassembly in the Steam database (summarised under
+each question), or marked **not verified**.
 
 Scope: the open items of `notes/sfxt/PORT_DESIGN.md`, "Behaviour or addresses nobody has reverse engineered yet",
 items 1 to 7, for option A (Ember authorises an offline Versus battle built from the room's match data). The
@@ -580,3 +581,55 @@ before any battle. Then the same language on both: pair accepted.
 7. No Community address was confirmed in IDA. All come from byte matching against the Steam database. Where a
    function's first bytes differ between the builds (Steam-only code such as the main menu's Store case), the
    tools report "not found" rather than guess.
+
+## Corrections from the runs (M3 W3, 2026-12-03)
+
+Built as `src/game/VersusLaunch` and `src/game/MenuFlow` and run on the laptop (Community v1.2 under Proton, one copy
+and two copies in a private room; evidence in docs/design/EMBER_MATCH_FLOW.md). Community functions were read in the
+laptop's Community IDA database (`~/sf4/re/sfxt/community/SFTK.exe.i64`, on a copy).
+
+1. **Q3, the black screen.** The direct `OnMenu(8, -1, -1); OnMenu(3, 14, 2)` from the main menu's top window, on the
+   pad update, enters Versus: main menu, one faded frame, the VS screen. No Versus window is needed or drawn; the
+   two-step "safe sequence" is unnecessary. The black screen is what the mode shows when `VersusMode Launch Init` is
+   answered with a row the flow map does not have: the row lookup (C 0xBD2900) never returns null, it returns a static
+   empty row, and VersusMode then never creates its VS state (reproduced: a redirect row name truncated to 15
+   characters, "VersusStageSele", left the game on black with `VersusEvent::Created` never called). FRaccie's own
+   black screen is not reproduced as such; a wrong or missing row is the one cause seen.
+2. **Q3, the thread.** The pad update (the game thread; the render thread is off) is a place OnMenu works from. The
+   functor the windows call is a member binder of `SceneMgr::OnMenu` on the SceneMgr itself (C 0x443F87: object =
+   MainMenuEvent +0xB0, function C 0x9F3710), so the direct call is the same call.
+3. **Q3, offsets differ between the builds.** The top window's busy flag is +0x1F0 in Steam but +0x1DC in Community
+   (C 0xB33880 `this + 119`); "the builds share struct layouts" does not hold for the main menu's windows. Every
+   offset MenuFlow and VersusLaunch use was read again in Community code and is the same as Steam's: SceneMgr +0x4C,
+   BattleEvent +0x98/+0xB0, PauseMenu +0x44/+0x48, progress +0x59C, ModeEvent +0xD0/+0xD8, options +0x40.
+4. **Q1, the player count.** Create-request (C 0x9A4A80) reads the device-per-slot list as a `std::vector<int>`
+   ({first, last} at the getter's result) and the options at save manager +0x08. Team mode index 1 makes two players
+   a side whatever the devices; otherwise a side gets one player, two when its two slots hold different devices, and a
+   CPU when it has none (device 5 when no slot has one). Forcing the list to {0, 0, 1, 1} and the team mode option to
+   0 while it runs gives exactly two records, one a side (`match: players per side 1/1` in every run). "Force 1 per
+   side" was right.
+5. **Q1, more machine-local bytes than the table listed.** Two copies' `setting:` dumps also differed in: the side
+   records' empty name (+0x00..+0x0F, an inline std::string whose unused bytes are stack bytes) and +0x2F0 (the word
+   before the record's second vector); the player records' empty name (+0x00..+0x0F), +0x18 and +0x5C. The player
+   record is: name std::string at +0x00, type +0x1C, device +0x20, CPU level +0x24 (-1 for a human), +0x28 = 1. All
+   are forced; with them the dumps of two copies are equal outside pointer words (sfxt-setting-diff.py: 0 value
+   differences, room matches 1 and 2 and the F9 pair's two matches).
+6. **Q4, the result and Terminal.** On the UPDATE tick where the battle's `vf9` turns true (after the win quote
+   screen), writing 2 to the pause menu's +0x44 gives `flow: VersusBattle Transit Terminal`, `flow: VersusMode Transit
+   Back` and then a new main menu that takes input; the result menu is never made (grab bursts through the end). The
+   battle object at BattleEvent +0x98 is `Battle::Detail::System`. Its `vf19` progress has **no vftable** (reading its
+   RTTI crashed) and its team records (vector at +0x74, 0x304 each) carry the rounds won at +0x50: the winner read
+   there matched the screen in every run.
+7. **Q5, leaving at any frame.** Writing +0x44 = 2 during the intro and during the round (35 s in) leaves for the main
+   menu the same way, twice in a row, and the next battle plays to its end with no crash line.
+8. **Q6, Start.** With Start removed from the menu pad entries (held, pressed, repeat) in an Ember battle, Start
+   presses (`press.txt` 4000) reach neither the pad entries nor the battle: no pause, no dialog, the timer runs on.
+9. **Rounds.** One round (+0x08 = 1) and 30 s (+0x0C = 1800 frames) play as the HUD's "ROUND FINAL" and a 30 timer;
+   whether 3 means best of 3 is still not run.
+10. **Q7.** The game data fingerprint already carries the voice language (`;voice=jpn|other`), voices in the sim and
+    the guests; a copy with `language.cfg` JPN gets another build id (`e2c44d7d...` against `04deafa7...`). The build
+    id also names the Setting's forced fields (`versus-setting/1`).
+
+Still not established: whether group 7 and +0x104 are read by the battle (forced either way); best of 3; which input
+the pause request reads (the mask makes it moot); the Terminal state's own code (its effect is seen).
+

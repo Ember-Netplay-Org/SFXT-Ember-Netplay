@@ -1,0 +1,115 @@
+// SFxT Ember's identity (the library's common/ProductIdentity.hxx): its own names, folders, named objects and log names,
+// so it never shows SF4 or SFV Ember's and never shares a settings folder, a link mailbox or a log with either.
+// Constant-initialized, as SF4 and SFV Ember's are, so a crash handler or a static initializer can read it.
+//
+// Its look is Ember's, in Street Fighter X Tekken's red: the theme below is Ember's own (EmberShellTheme) with every
+// coloured ground and the accent turned from Ember's orange to red at the same lightness, as SFxT Ember's artwork has
+// always been made (assets/brand, scripts/brand/build-sfxt-brand.py); the greys, the cream text and the status tones
+// (Ready green, Pending amber, LIVE) stay Ember's. The mark is that artwork's (assets/brand/sfxt-ember-mark.rgba).
+//
+// Nothing of SFxT Ember is published: no update repository, no short-link page, no outbound link, no Discord companion
+// and no Steam game (the game is delisted; most play the community build, which has no Steam). Its bridge is SFxT's own
+// (EMBER_SERVICE, cmake), which is not deployed yet: Ember's pages that need it say it cannot be reached. Friends stay on
+// that bridge too (no account service apart), so nothing of SFxT reaches another game's bridge.
+
+#include "common/ProductIdentity.hxx"
+#include "EmbeddedBrand.hxx"
+
+namespace {
+
+// SFxT Ember's own words where the shared catalog names SF4 Ember or the Ultra: its name, and the pick's Ultra, which is
+// the partner (SfxtPick.hxx). English only for now; the other languages read the shared words.
+#include "SfxtLocale.inc"
+
+constexpr ember::LocaleOverlay kLocaleOverlays[] = {
+	{"en", kEnglish},
+	{nullptr, nullptr},
+};
+
+// SFxT's red: OKLCH 0.66 0.19 25, a step less loud than the game's own logo red, and apart from LIVE's.
+constexpr unsigned kRed = 0xE5524C;
+
+// Ember's theme (EmberShellTheme) in red: the coloured grounds and the accent's light tint hue-turned, the rest kept.
+constexpr ember::ShellTheme kTheme = {
+	0x141312, 0x191715, 0x211E1B, 0x382524, 0x3A201F, 0x592D2B, 0x443231, 0xFF9C8C, 0xF3EBDD, 0xB5A99B, 0xFF5C50, 0xFFAAA0, 0xA4CEA0,
+	0x392827, 0x4A2725, 0x763230, 0x763F3D, 0x765350, 0xF3A08B, 0xF1C477,
+	0x100F0E, 0x262020, 0x383030, 0xF2EBDE, 0x8C857A,
+	4.f, 0.f, 0.f,
+	0x443231, false, false, false,
+	false,
+};
+
+// SFxT's fighter pictures are the faces of its select screen (SfxtPictures), 128 pixels square: a frame that shows a
+// figure never enlarges one past twice its pixels. Shown clean, with no scan lines: the game's portraits are stylized
+// already.
+constexpr ember::PictureShapes kPictures = {128.f, 128.f, true, ember::ScreenTreatment::Clean};
+
+constexpr ember::ProductIdentity kSfxtEmber = {
+	{
+		"SFxT Ember",
+		"SFxT Ember",
+		"Street Fighter X Tekken",
+		kRed,
+		sf4e::ui::brand::Pixels,
+		sf4e::ui::brand::Size,
+		// Ember's ink landscape in SFxT's red (assets/brand, scripts/brand/build-sfxt-brand.py), beside the sidecar: the shell
+		// is a surface of its own, the game's menu never shows through it.
+		L"brand/sfxt-ember-menu-background.png",
+		&kTheme,
+		// SFxT's battle HUD is measured with the match strip (M4); until then USF4's.
+		nullptr,
+		// A seat shows a fighter only where its player shared a pick: SFxT Ember has no profile main yet.
+		true,
+		false,
+		nullptr,
+		nullptr,
+		false,
+		0,
+		true,
+		&kPictures,
+	},
+	// Beside the sidecar (settingsBesideModule): SFxT Ember has no installer, and each copy on one PC (the two-copy
+	// test's folders) keeps its own settings and Ember ID.
+	L"SFxTEmber",
+	true,
+	L"SFxTEmber",
+	L"Local\\SFxTEmber.Launcher.",
+	L"Local\\sfxte-video-",
+	L".sfxte-video-tmp",
+	"ember-sfxt",
+	"sfxt",
+	// No short-link page for SFxT: a room's short code is shown as it is.
+	"",
+	// No releases: no update check is made.
+	"",
+	"",
+	"sfxt-ember-",
+	L"sfxt-ember-update-",
+	L"sfxte-updater-",
+	L"sfxt-ember-update.log",
+	L"sfxt-ember-launcher.exe",
+	L"Updater.exe",
+	L"SfxtSidecar.dll",
+	L"SFTK.exe",
+	// No Steam game: the library's launcher, which alone reads this, is not SFxT's (SfxtLauncher starts the game).
+	{"", L"", L""},
+	// No Discord companion.
+	L"",
+	L"sfxt.log",
+	L"sfxt-launcher.log",
+	L"sfxt-crash.log",
+	L"sfxt-crash-",
+	kLocaleOverlays,
+	// No replays.
+	"",
+	// Friends on SFxT's own bridge.
+	nullptr,
+	// No outbound links.
+	nullptr,
+};
+
+} // namespace
+
+namespace ember {
+const ProductIdentity& Product() { return kSfxtEmber; }
+} // namespace ember

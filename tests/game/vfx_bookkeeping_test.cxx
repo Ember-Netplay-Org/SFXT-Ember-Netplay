@@ -29,7 +29,7 @@ struct Battle {
 		std::uint32_t vftable = 0, uses = 2, weaks = 1; // the owner array's reference and the stack entry's
 	};
 	std::array<Control, kCapacity> controls{};
-	std::array<VfxGroup, 4> groups{}; // the group vector's buffer, room for four
+	std::array<VfxGroup, 24> groups{}; // the group vector's buffer, room for 24
 
 	Battle() {
 		a.objects.vfxContainer = image.Add({nullptr});
@@ -192,6 +192,26 @@ void TheGroupRecordsComeBackWithTheirCounts() {
 	CHECK(b->CountsRight());
 }
 
+// More group records than 16 (a supers-heavy moment on MSR/0 met more: the restore left them as they were and the
+// replay's listing found a ring full the first play had not) all come back.
+void ManyGroupRecordsComeBack() {
+	auto b = std::make_unique<Battle>();
+	VfxBookkeeping books;
+	constexpr std::size_t kRecords = 20;
+	for (std::size_t i = 0; i < kRecords; ++i) b->Group(i, 0x100 + static_cast<std::uint32_t>(i), Battle::Object(i % kCapacity));
+	books.Save(60, 0, b->System());
+	for (std::size_t i = 0; i < kRecords; ++i) b->Group(i, 0, Battle::Object((i + 1) % kCapacity)); // each ring takes another
+	const VfxBookkeepingRestore r = books.Restore(60);
+	CHECK_EQ(r.Unknown(), 0);
+	VfxContainerView view = b->View();
+	CHECK_EQ(view.GroupCount(), static_cast<int>(kRecords));
+	for (std::size_t i = 0; i < kRecords; ++i) {
+		CHECK_EQ(view.Group(i).count, 1);
+		CHECK_EQ(view.Group(i).ring[1].object, 0u);
+	}
+	CHECK(b->CountsRight());
+}
+
 // A record naming an object the container does not own is left alone (no count is moved).
 void AGroupNamingAStrangerIsLeftAlone() {
 	auto b = std::make_unique<Battle>();
@@ -237,6 +257,7 @@ int main() {
 	AnOwedReclaimLeavesTheFreeRegionUntilGivenBack();
 	TheListToggleAndHighWaterComeBack();
 	TheGroupRecordsComeBackWithTheirCounts();
+	ManyGroupRecordsComeBack();
 	AGroupNamingAStrangerIsLeftAlone();
 	TheStackHistoryNeedNotNameTheTakenSlots();
 	return 0;

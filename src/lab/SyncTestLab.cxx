@@ -9,7 +9,6 @@
 #include <cstring>
 #include <thread>
 #include <utility>
-#include <variant>
 
 #include "game/battle/VfxCensus.hxx"
 #include "lab/CoverageAudit.hxx"
@@ -22,18 +21,6 @@ namespace {
 netplay::LogSink* s_soundSink;
 void SoundLine(const char* line) {
 	if (s_soundSink && *s_soundSink) (*s_soundSink)(line);
-}
-
-const char* Describe(game::HookStatus status) {
-	switch (status) {
-	case game::HookStatus::Ok: return "ok";
-	case game::HookStatus::AlreadyCommitted: return "already committed";
-	case game::HookStatus::TargetMismatch: return "a target is not what the table expects (prologue or slot)";
-	case game::HookStatus::SlotWriteFailed: return "a vftable page could not be written";
-	case game::HookStatus::AttachFailed: return "Detours refused a target";
-	case game::HookStatus::CommitFailed: return "the transaction failed";
-	}
-	return "?";
 }
 
 const char* Describe(netplay::SyncTester::Verdict verdict) {
@@ -76,21 +63,10 @@ constexpr auto kShotWait = std::chrono::seconds(8);
 
 SyncTestLab* SyncTestLab::Install(const LabOptions& options, netplay::LogSink log, TakeLabBattle takeLabBattle,
                                   MatchStarted matchStarted, std::filesystem::path dataDir, std::string* why) {
-	const game::DetectResult build = game::Detect(game::MainImage());
-	if (const game::DetectError* error = std::get_if<game::DetectError>(&build)) {
-		*why = game::Describe(*error);
-		return nullptr;
-	}
-	const game::BattleAddresses* addresses = game::BattleAddressesFor(std::get<game::ExeBuild>(build));
-	if (!addresses) {
-		*why = "no address table for this exe build";
-		return nullptr;
-	}
-	netplay::Logf(log, "lab: %s exe", game::Name(std::get<game::ExeBuild>(build)));
 	NoErrorDialogs();
-	std::unique_ptr<SyncTestLab> lab(new SyncTestLab(options, std::move(log), takeLabBattle, std::move(dataDir), *addresses));
-	if (!lab->Hook(matchStarted, why)) return nullptr;
-	return lab.release();
+	std::unique_ptr<battle::BattleStack> stack = battle::BattleStack::Install(log, matchStarted, why);
+	if (!stack) return nullptr;
+	return new SyncTestLab(options, std::move(log), takeLabBattle, std::move(dataDir), std::move(stack));
 }
 
 bool InstallSyncTestLab(const LabOptions& options, netplay::LogSink log, TakeLabBattle takeLabBattle, MatchStarted matchStarted,
@@ -98,36 +74,19 @@ bool InstallSyncTestLab(const LabOptions& options, netplay::LogSink log, TakeLab
 	return SyncTestLab::Install(options, std::move(log), takeLabBattle, matchStarted, std::move(dataDir), why) != nullptr;
 }
 
+// Over the process's battle stack (EMBER_ROLLBACK_INGAME.md section 0): the lab's own measurements on its GameBattle.
 SyncTestLab::SyncTestLab(const LabOptions& options, netplay::LogSink log, TakeLabBattle takeLabBattle,
-                         std::filesystem::path dataDir, const game::BattleAddresses& addresses)
-	: options_(options), log_(std::move(log)), takeLabBattle_(takeLabBattle), dataDir_(std::move(dataDir)), addresses_(&addresses) {}
-
-// The composition, in the order of EMBER_ROLLBACK_INGAME.md section 0: every hook collected, verified and committed in one
-// transaction, then the battle's objects over them.
-bool SyncTestLab::Hook(MatchStarted matchStarted, std::string* why) {
-	const game::BattleAddresses& a = *addresses_;
-	game::InstallBattleDriver(hooks_, a);
-	pads_.InstallInto(hooks_, a);
-	sound_.InstallInto(hooks_, a);
-	hud_.InstallInto(hooks_, a);
-	effects_.InstallInto(hooks_, a);
-	const bool camera = patches_.InstallInto(hooks_, a);
-	patches_.SetMatchStarted(matchStarted);
-	effectTrace_.emplace(log_, options_.trace).InstallInto(hooks_, a);
-	const game::HookResult hooked = hooks_.Commit();
-	if (!hooked) {
-		*why = std::string("hooks not installed: ") + Describe(hooked.status) + " at " + hooked.hook + " (detours " +
-		       std::to_string(hooked.detours) + ")";
-		return false;
-	}
-	netplay::Logf(log_, "lab: %zu hooks verified and committed in one transaction%s", hooks_.Size(),
-	              camera ? "" : "; R25 site not found: battles keep the game's projectile camera clamp");
+                         std::filesystem::path dataDir, std::unique_ptr<battle::BattleStack> stack)
+	: options_(options), log_(std::move(log)), takeLabBattle_(takeLabBattle), dataDir_(std::move(dataDir)),
+	  stack_(std::move(stack)), addresses_(&stack_->Addresses()), effects_(stack_->Effects()), game_(&stack_->Game()) {
 	s_soundSink = &log_;
-	if (options_.soundLines) sound_.SetLog(&SoundLine, true);
-	engine_.emplace(a);
-	game_.emplace(a, battle::GameModules{*engine_, pads_, sound_, hud_, effects_, patches_}, log_);
+	if (options_.soundLines) stack_->Sound().SetLog(&SoundLine, true);
 	game_->SetStepClock(&clock_);
 	game_->KeepImageBytes(options_.keepBytes);
+	// The effect trace's hooks: a transaction of their own, after the stack's.
+	effectTrace_.emplace(log_, options_.trace).InstallInto(traceHooks_, *addresses_);
+	if (const game::HookResult traced = traceHooks_.Commit(); !traced)
+		netplay::Logf(log_, "lab: the effect trace is not hooked (status %d at %s): its counts stay 0", static_cast<int>(traced.status), traced.hook.c_str());
 	probe_.emplace(*game_, effects_, clock_, log_, options_.x1);
 	probe_->SetEffectTrace(&*effectTrace_);
 	if (options_.frameRecord) {
@@ -138,7 +97,6 @@ bool SyncTestLab::Hook(MatchStarted matchStarted, std::string* why) {
 	netplay::Logf(log_, "lab: the rollback core owns lab battles: synctest depth %d%s%s, bot %s seed %u, battle seed %08x",
 	              options_.distance, options_.scheduleSeed ? " random schedule" : "", options_.mispredict ? " mispredict" : "",
 	              Name(options_.bot), options_.botSeed, options_.battleSeed);
-	return true;
 }
 
 int SyncTestLab::Update(game::BattleUpdate& update) {

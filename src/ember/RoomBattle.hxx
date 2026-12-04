@@ -1,0 +1,101 @@
+#pragma once
+
+// The library's Battle for SFxT (sf4e/sf4e__GameAdapter.hxx; docs/design/EMBER_ROLLBACK_CORE.md section 5.4, SFV
+// Ember's RoomBattle in SFxT's shape): a room's match played as a netplay battle under the rollback core. It owns the
+// process's battle stack (battle/BattleStack) and its one NetplayBattle, and tells the runtime what the battle does.
+//
+// One match, in order (docs/design/EMBER_MATCH_FLOW.md for the launch):
+//   Enter            the room's match as a game::BattleLaunch (RoomLaunch), armed for the next Versus, the main menu asked
+//                    for Versus, NetplayBattle armed with the room's seed
+//   Poll (each tick) NetplayBattle bound its battle: NotifyRuntimeBattleLoaded
+//   OnSessionSynced  every member's battle has loaded: this copy's side, ports and granted delay from the runtime
+//                    (GetRuntimeMatchEndpoints, BindRuntimeInput, ReleaseRuntimePortToGgpo), the session started
+//                    (NoteRuntimeMatchStart), or the match left with the runtime's notice
+//   Poll             the GGPO phase (NotifyGgpoSyncPhase), the link's notices, the result once it is taken on a confirmed
+//                    frame (NotifyRuntimeMatchResult); after the battle is gone and the main menu is back, the match's end
+//                    (NotifyMatchEnded, or NotifyRuntimeBattleClosedWithoutSession when no session ran)
+// Retire, Abort and Fail leave the battle (NetplayBattle::Leave). No rematch in place and no spectators in this slice
+// (caps.spectators is false): those members answer nothing.
+//
+// Installed once (InstallRollbackBattles) after the sidecar's own hooks; until then, and when the install failed, every
+// room match is refused with UnsupportedMatch. Game thread.
+
+#include "battle/BattleStack.hxx"
+#include "battle/NetplayBattle.hxx"
+#include "ember/RoomBattleInstall.hxx"
+
+#include "common/MatchResult.hxx"
+#include "common/MatchTelemetry.hxx"
+#include "sf4e/sf4e__GameAdapter.hxx"
+#include "sf4e/sf4e__RuntimeEvents.hxx"
+
+#include <memory>
+#include <optional>
+
+namespace sfxte {
+
+class RoomBattle final : public ember::game::Battle {
+public:
+	// The battle stack hooked, NetplayBattle the battle driver and the frame end's client,
+	// the lab's lendings in. False (logged) when the stack could not be installed. `matchStarted`: BattleStack::Install's.
+	bool Install(sfxt::game::BattlePatches::MatchStarted matchStarted, const NetplayDevelopment& development);
+	// Every outer tick (EmberHost's GameTick::PollBattle).
+	void Poll();
+	// The netplay battle, for the desync check; null before Install.
+	const sfxt::battle::NetplayBattle* Netplay() const { return netplay_ ? &*netplay_ : nullptr; }
+	// No room match is entered, armed or playing (anything that holds the game between matches may run).
+	bool Idle() const { return !entered_ && (!netplay_ || netplay_->Phase() == sfxt::battle::BattlePhase::Idle); }
+
+	// ember::game::Battle
+	Entry Enter() override;
+	void OnSessionSynced() override;
+	void DropNextBattle() override;
+	bool Live() const override;
+	void Retire(const char* label) override;
+	void Abort(const char* reason, sf4e::NoticeSeverity severity, bool left) override;
+	void Fail() override;
+	bool ResultHeld() const override { return false; }
+	bool ResultScreenShown() const override { return false; }
+	sf4e::room::MatchResult GameResult() const override { return gameResult_; }
+	unsigned RematchChoices() const override { return 0; }
+	unsigned RematchDeclines() const override { return 0; }
+	unsigned GamesPlayedInPlace() const override { return 0; }
+	ember::game::LinkSample Sample() const override;
+	int DisconnectCountdownMs() const override;
+	unsigned RecentRollbackFrames() const override;
+	sf4e::GamePing::Summary PingSummary() const override { return telemetry_.pings.Summarize(); }
+	sf4e::RollbackHud::Totals RollbackTotals() const override;
+	void PollTelemetry() override;
+	void ResetPacing() override {}
+	std::size_t SpectatorStreams() const override { return 0; }
+	bool DrainingSpectators() const override { return false; }
+	void SetDrainingSpectators(bool) override {}
+	bool SpectatorBacklog(int&) const override { return false; }
+	int VerificationHeldAt() const override { return -1; }
+	void ClearVerification() override {}
+
+private:
+	// The session's link as the player hears it: an unstable connection as it starts, its return, the other fighter gone.
+	void NoteLink();
+	void NoteSyncPhase(sf4e::GgpoSyncPhase phase);
+	// Back at the main menu after the match's end: the runtime hears it.
+	void Close(const sfxt::battle::Ending& ending);
+	const sfxt::netplay::RollbackSession* LiveSession() const;
+
+	std::unique_ptr<sfxt::battle::BattleStack> stack_;
+	std::optional<sfxt::battle::NetplayBattle> netplay_;
+
+	bool entered_ = false;                         // a match was entered and has not been closed
+	bool loadedTold_ = false;                      // the runtime heard the battle has loaded
+	bool linkWarned_ = false, peerLossTold_ = false;
+	std::optional<sfxt::battle::Ending> ended_;    // the match ended; closed once the main menu is back
+	sf4e::GgpoSyncPhase phase_ = sf4e::GgpoSyncPhase::None;
+	sf4e::NetplayFacade::RuntimeMatchEndpoints endpoints_;
+	sf4e::room::MatchResult gameResult_ = sf4e::room::MatchResult::Abort;
+	sf4e::MatchTelemetry telemetry_;
+};
+
+// The process's one RoomBattle (the game adapter's Battle).
+RoomBattle& RoomBattles();
+
+} // namespace sfxte

@@ -12,6 +12,6 @@ sfxt_add_unit_test(NAME SfxtOnlineBuildRows LABELS unit
     SOURCES online_build_test.cxx "${SFXT_SIDECAR_SRC}/OnlineBuild.cxx"
     STD 17 TIMEOUT 15)
 foreach(test SfxtMultiInstancePatch SfxtSidecarInstance SfxtOnlineBuildRows)
-    target_include_directories(${test}Test PRIVATE "${SFXT_SIDECAR_SRC}" "${SFXT_ROOT}/src/xlive/include"
+    target_include_directories(${test}Test PRIVATE "${SFXT_SIDECAR_SRC}"
         "${SFXT_ROOT}/src/xlive/core")
 endforeach()

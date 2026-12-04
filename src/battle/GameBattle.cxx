@@ -135,7 +135,7 @@ bool GameBattle::Bind(void* system, std::uint32_t seed, std::string* why) {
 	sim_.StartBattle(seed);
 	modules_.sound.BeginBattle();
 	modules_.hud.BeginBattle();
-	if (const std::optional<EffectsOff> off = modules_.effects.BeginBattle())
+	if (const std::optional<EffectsOff> off = modules_.effects.BeginBattle(seed))
 		netplay::Logf(log_, "effects: no pool snapshot (%s): the battle runs with the game's own effect tick", game::Describe(*off));
 	modules_.patches.BeginNetplayBattle(seed);
 	netplay::Logf(log_, "game: battle bound, seed %08x", static_cast<unsigned>(seed));
@@ -155,11 +155,11 @@ void GameBattle::Unbind() {
 	              patches.cameraPatched ? "on" : "off", patches.itemsZeroed, patches.saveHeld ? "held" : "not held",
 	              patches.seedWritten ? "written" : "not written");
 	netplay::Logf(log_,
-	              "effects: saves %u restores %u over-budget %u corrupt %u peak %zu KiB held %zu reclaim-overflow %u "
+	              "effects: saves %u restores %u (keeping the stage's %u, the stage in the way %u) over-budget %u corrupt %u peak %zu KiB held %zu reclaim-overflow %u "
 	              "owed kills %u (slot free %u, relisted %u, replaced %u) "
 	              "stage effects %u bookkeeping put back %d, late stamps kept %d, left (laid out %d, free object missing %d, groups: too many %d, no room %d, a stranger %d, late lost %d); "
 	              "effect links put back %d (control blocks released %d, components gone %d)",
-	              effects.pools.saves, effects.pools.restores, effects.pools.overBudget, effects.pools.corrupt,
+	              effects.pools.saves, effects.pools.restores, effects.pools.stageRestores, effects.pools.stageConflicts, effects.pools.overBudget, effects.pools.corrupt,
 	              effects.pools.peakPayload / 1024, effects.held, effects.reclaimOverflows, effects.owedKills.killed,
 	              effects.owedKills.killedSlotFree, effects.owedKills.relisted, effects.owedKills.replaced,
 	              effects.stageEffects, effects.books.containers, effects.books.lateKept, effects.books.laidOut,
@@ -327,7 +327,7 @@ void GameBattle::AfterFrame() {
 		modules_.hud.AfterFrame();
 	});
 	while (const std::optional<game::StageEffect> stage = modules_.effects.TakeStageEffect())
-		netplay::Logf(log_, "effects: a stage effect was %s in the %s update of frame %u: the pools' earlier frames forgotten",
+		netplay::Logf(log_, "effects: a stage effect was %s in the %s update of frame %u (the stage's own entries)",
 		              stage->change == game::StageEffectChange::Made ? "made" : "freed", stage->replaying ? "replayed" : "live",
 		              stage->frame);
 	const std::span<const ClassGap> gaps = hash_.Gaps();

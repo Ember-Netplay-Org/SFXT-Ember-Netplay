@@ -19,8 +19,8 @@
 
 namespace {
 
-constexpr DWORD kDecoyAnswer = 7;    // version 0, 5002 = 7 (probe_dll.cxx)
-constexpr DWORD kEmberAnswer = 10;   // EmberNet_Version 1, 5002 = 0 (S_OK) from Ember's own XLiveRender
+constexpr DWORD kDecoyAnswer = 7;    // 75 = 0, 5002 = 7 (probe_dll.cxx)
+constexpr DWORD kEmberAnswer = 110;  // 75 = 0x0B (XNetGetEthernetLinkStatus), 5002 = 0 (S_OK): Ember's own XLiveRender
 constexpr DWORD kWaitMs = 10000;
 
 std::wstring Wide(const char* text) { return std::wstring(text, text + std::strlen(text)); }

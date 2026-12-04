@@ -1,6 +1,6 @@
 ; The decoy xlive.dll (probe_dll.cxx). NONAME: its import library makes SfxtProbeGame import by ordinal, as SFTK.exe.
 LIBRARY xlive
 EXPORTS
-    ProbeVersion = ProbeDecoyVersion @6001 NONAME
+    ProbeLink = ProbeDecoyLink @75 NONAME
     ProbeOffline = ProbeDecoyOffline @5002 NONAME
     ProbeInjected @1 NONAME

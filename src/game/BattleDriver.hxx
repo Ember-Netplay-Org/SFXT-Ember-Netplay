@@ -6,6 +6,8 @@
 // With none registered, both hooks pass straight through. Everything runs on the game thread. Includes: Windows and
 // Detours through HookSet, nothing else.
 
+#include <atomic>
+
 #include "BattleAddresses.hxx"
 #include "HookSet.hxx"
 
@@ -36,6 +38,15 @@ public:
 
 // Null: the game's own update.
 void SetBattleDriver(BattleDriver* driver);
+
+// The update detour's heartbeat, driver or not, for a hang watchdog on another thread (src/sfxt/Sidecar.cxx): how many
+// updates have begun, whether the game thread is inside one now, and which thread that is (0 before the first).
+struct UpdateBeat {
+	std::atomic<long> begun{0};
+	std::atomic<bool> inside{false};
+	std::atomic<unsigned long> thread{0};
+};
+const UpdateBeat& Beat();
 
 // Adds the two hooks to `hooks`, for the exe image loaded at `image`. One installation per process: the hooks keep their
 // trampolines in this file's statics (a detour has no context argument).

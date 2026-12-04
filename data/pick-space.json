@@ -1,5 +1,10 @@
 {
- "colours": 59,
+ "colours": 5,
+ "costumeNames": [
+  "Original",
+  "Swap",
+  "Alternate"
+ ],
  "fighters": [
   {
    "code": "RYU",

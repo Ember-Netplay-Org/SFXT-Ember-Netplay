@@ -25,7 +25,7 @@ namespace sfxt::lab {
 class ReplayAudit {
 public:
 	explicit ReplayAudit(netplay::LogSink log) : log_(std::move(log)) {}
-	void Begin() { saves_ = {}, poolDiffers_ = poseDiffers_ = cameraDiffers_ = 0, cameraLargest_ = 0, peakEffects_ = fullFrames_ = 0, effectSum_ = 0, savesCounted_ = 0; }
+	void Begin() { saves_ = {}, poolDiffers_ = countDiffers_ = poseDiffers_ = cameraDiffers_ = 0, cameraLargest_ = 0, peakEffects_ = fullFrames_ = 0, effectSum_ = 0, savesCounted_ = 0; }
 	// Right after the save of `frame` under `key`.
 	void Saved(int frame, game::FrameKey key, const game::BattleSystem& s, const game::BattleEffects& effects);
 	std::string Line() const;
@@ -41,7 +41,7 @@ private:
 	netplay::LogSink log_;
 	// The last saves, by frame: a check up to the synctest's deepest (8) saves at most 2 * 8 + 1 frames before it compares.
 	std::array<Save, 2 * game::kRollbackWindowFrames> saves_{};
-	unsigned poolDiffers_ = 0, poseDiffers_ = 0, cameraDiffers_ = 0;
+	unsigned poolDiffers_ = 0, countDiffers_ = 0, poseDiffers_ = 0, cameraDiffers_ = 0;
 	float cameraLargest_ = 0;
 	// The effect pool's use over the battle's saves: its peak, the saves at 250 of 256 or more, the mean.
 	std::uint32_t peakEffects_ = 0, fullFrames_ = 0, savesCounted_ = 0;

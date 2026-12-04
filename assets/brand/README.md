@@ -15,6 +15,7 @@ the ink greys stay as drawn. The wordmark is set in Inter SemiBold (OFL, from `e
 | `sfxt-ember-hero.png` | 1920 x 620 | Steam hero banner, no text (Steam places the logo over it) |
 | `sfxt-ember-logo.png` | 955 x 400, transparent | Steam logo over the hero; cropped to its content |
 | `sfxt-ember-mark.png` | the mark alone, transparent | for guides and the web |
+| `sfxt-ember-menu-background.png` | 2048 x 1152 | the shell's menu backdrop (`menuBackdrop` in `src/ember/SfxtProduct.cxx`), copied beside the sidecar into `assets\brand` by the build |
 
 ## Rebuilding
 
