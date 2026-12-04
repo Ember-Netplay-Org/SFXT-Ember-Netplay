@@ -282,7 +282,7 @@ Nothing says "missing"; each state looks like a quieter version of the full one.
 
 | State | Shown |
 |---|---|
-| A picture still loading | the card ground alone (decodes take a frame or two on SelectionArt's worker) |
+| A picture still loading | the card ground alone (the store's decoder thread has it; its texture comes a frame later) |
 | A fighter's face missing | the fighter's name centred in the tile, 13·s, two lines at most (SFV's fallback) |
 | The face archive unreadable | every tile named; one log line; nothing on screen beyond the names |
 | A seat portrait missing | the board face in its place; with neither, the name large on the slot's ground |
@@ -465,8 +465,8 @@ About 1,690 lines with their headers, against section 3.3's estimate of 900 to 1
 decoder (about 500) stand where `SelectionArt` was to be. The interim picker (value rows on one page) is gone; `SfxtPickStore` gained Random, a Random stage and the look memory,
 `SfxtCatalog` the Random stage, `SfxtSelectLayout` `ReadBoard`. Tests: `tests/ember/SfxtPickerTests.cxx` (the board's
 layout shape under the pad, the slots, the swap rule, Random, the team and stage pages, every roster fighter in both
-slots through the codec, the openings, the pick file), `SfxtPicturesTests.cxx` (the budget, missing pictures, a new
-device, the warming, on game folders the test builds), `SfxtDdsTests.cxx`.
+slots through the codec, the openings, the pick file), `SfxtPicturesTests.cxx` (decoded off the frame, the textures'
+time budget, missing pictures, a new device, the warming, on game folders the test builds), `SfxtDdsTests.cxx`.
 
 ### Departures from sections 2 and 3
 
@@ -477,11 +477,13 @@ device, the warming, on game folders the test builds), `SfxtDdsTests.cxx`.
   (`DeviceGeneration`). `SelectionArt`'s game members answer from the same store, so the shared screens (the player
   card, a seat, Profile's mains) show the same faces. Memory is bounded by the roster: 55 faces of 128x128, 10 stage
   cards and the random mark, about 5.9 MB.
-- **No decoding when the board opens.** While the shell is shown the store warms every picture the picker shows, two
-  units a frame (a face one, a stage four). Measured on the laptop under Proton at 1600x900 and 1280x720: the game's art
-  (names, folders, both boards) read in 12 to 60 ms on its own thread; 66 pictures ready over 38 frames at the main menu,
-  81 to 93 ms of decoding in all, 5.5 to 6.5 ms in the busiest frame; the board's first opening then decodes nothing.
-  (Decoding on the board's first opening instead, eight faces a frame, took 8 frames with 11.7 ms in the busiest.)
+- **No decoding in a frame.** The store has a decoder thread (`JobThread`): its first job reads the game's art (names,
+  folders, both boards), then it reads and decodes each picture asked for, in order; a frame only makes the decoded
+  pictures' textures, for at most 4 ms (`kUploadBudget`, at least one). While the shell is shown the store asks for
+  every picture the picker shows, so the board's first opening decodes nothing. Before (to e0342750) a frame decoded up
+  to eight units itself (a face one, a stage four): 5.5 to 6.5 ms in the busiest frame on a quiet laptop, but 160 ms on
+  the desktop beside two other copies and 305 ms when three copies started at once (EMBER_NETPLAY_RUNS.md part 9,
+  "Day"): one stage picture is 40 to 55 ms of a busy PC, more than a frame, so a time budget alone would not have held.
 - **The team pane shows the board's face, not the HUD portrait** (`Seat2P`): one kind of picture, bounded with the faces,
   and nothing to read as the focus moves over the board. The HUD portraits stay indexed (`ArtIndex`) for L1.
 - **A seat shows the face for Portrait and Character alike**: `Character` cannot know the seat's side, and the face looks

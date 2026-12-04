@@ -1,7 +1,39 @@
-# The Ember port: status
+# SFxT Ember: status
 
-1. Direction: a match is an offline Versus battle the sidecar starts from the room's match data (forced picks, stage, every player human) with GGPO on the pads; the game's native online mode, its lobby and its battle object are not used.
-2. Removed from the sidecar for that: the room and its screens, the native online flow (lobby walk, direct lobby calls, 2v2 pairing, the online battle's director override, plan, start gate and teardown), the EmberNet client, the bridge process and its direct room link, and the online-only address columns.
-3. Removed by policy: the crash report upload (local crash and hang lines in `sfxt.log` stay) and the nightly build expiry.
-4. Kept as the base of the next steps: the battle's save, load, advance, pacing and checksums, the forced Versus path, fast boot, the notices log, the F9 developer pair over direct UDP, the lab and the sync test, all on the Ember library's headers and plain Dear ImGui.
-5. Next: Ember's shell in the game, then a `RollbackSession` and the room's match in place of the developer pair and the sidecar's globals; the native online design (`SFXT_ONLINE.md`, `online/`) stays as the reverse-engineering record.
+Where the port stands on `ember/integration` (2026-12-04), what is proven and how. "Proven" means seen in runs whose
+logs and checks are in `EMBER_NETPLAY_RUNS.md` (part 9 for this line) or a named document; every run there is on the
+laptop under Proton unless it says Windows.
+
+## The product
+
+A room's match is an offline Versus the sidecar starts from the room's match data (both teams, costumes, colours, the
+stage and its floors, every player human) under SFxT Ember's own rollback core (`EMBER_ROLLBACK_CORE.md`,
+`EMBER_MATCH_FLOW.md`); Ember's shell (the library's, `EMBER_SHELL.md`) is drawn over the game's Direct3D 9 frames; the
+picker (`EMBER_PICKER.md`, `EMBER_PICKS.md`) holds the team, its looks (with the costume pass's cut-out pictures,
+`EMBER_COSTUMES.md`) and the stage; Training (`EMBER_TRAINING.md`) has Ember's Training select, the lab and the frame
+meter. The game's native online mode, its lobby and its battle object are not used (`SFXT_ONLINE.md` and `online/`
+stay as the reverse-engineering record). Removed by policy: the crash report upload and the test-build expiry.
+
+## Proven, and how
+
+| What | How it was proven | Where |
+|---|---|---|
+| Determinism under rollback | every confirmed checkpoint equal between two copies (camera hashed) at delay 0 and 2 on All floors; Windows (desktop) v Proton (laptop); 4:3 v 16:9 | `EMBER_NETPLAY_RUNS.md` part 9; `EMBER_DETERMINISM.md` |
+| State coverage | the lab's coverage sets (tags, Cross Assault, Pandora, supers, throws, time-over, double KOs) in two-copy matches, every checkpoint equal | part 9 "Coverage"; `EMBER_STATE_COVERAGE.md` |
+| Sound under rollback | `tools/sound-pair.py` on paired logs: 0 defects | part 9 "Sound" |
+| Rooms, seats, tables, Arcade and King boards, team seats | two-copy runs and grabs at 1280x720, 1600x900, 1920x1080, fullscreen and a device reset | part 9; `notes\sfxt\netplay-shots` in the workspace |
+| Fight chat (feed, box, quick lines, the pad chord's lines) | two-copy runs with real keys and a virtual pad; the GGPO input record shows the box holds the keys | part 9 "Fight chat" |
+| A match that ends badly | a copy killed during the battle's load and mid-fight: the other leaves and its shell comes back | part 9 "Morning" |
+| Training: Home's Training with the meter, waiting in a room's Training, F10 back to the room, Go now (Enter) | two-copy runs with real keys (Setting diff 0 after the call) | part 9 "Later the same night", "Day" |
+| First start on a busy PC | an empty-cache copy beside two other copies on Windows: every costume picture taken, no hang | part 9 "Day" |
+| The helper's start | started at the sidecar's start: the main menu waits one or two frames, also at load 31 | part 9 "Day" |
+
+## Not proven yet
+
+- The pad chord's hold on the fight's directions, the pause menu's Character Select back to Training select, a
+  recording and the dummy's reply from a pad (a pad run).
+- Silencing and warnings (the bridge's moderation), the in-fight notices under an impaired link.
+- Spectating, replays, rematch in place, rank emblems, the match strip: off by design (`EMBER_SHELL.md`, the feature
+  table).
+- The package: `installer/sfxt-ember.iss` is still FRaccie's (it names the old bridge); shipping `sf4-net.exe` and the
+  library's launcher is the next packaging step (`EMBER_SHELL.md`, "What M3 and later must connect").

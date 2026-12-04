@@ -12,10 +12,10 @@ is refused for now, with the runtime's own notice. M3 starts the battle from it.
 |---|---|---|
 | `ember::Product()` (`common/ProductIdentity.hxx`) | `src/ember/SfxtProduct.cxx` | "SFxT Ember", red theme, settings beside the sidecar (`SFxTEmber\`), `roomGame` `sfxt`. No repositories, short-link page, links, Discord or Steam game. English overlay `SfxtLocale.inc` (Ultra reads Partner). |
 | `ember::Catalog()` (`common/GameCatalog.hxx`) | `src/ember/SfxtCatalog.cxx` | 55 fighters. The codec (`SfxtPick`) for `validPick`/`normalizePick`. Every fighter is an Ultra choice (the partner). The `lineup` a pick shows is the team, point then partner (`ShownTeam`), so a seat, a cabinet, a Members row and a post-match row show both faces and the caption names both (the library's team seat, its `docs/design/TEAM_SEAT.md`). Versus stages packed `stage * 4 + floor`; Random (255) resolved by P1's roll to a stage, then a floor. Rounds {1,3,5,7} of {30,60,99} s. No editions, no rematch in place. |
-| `ember::game::Game()` (`sf4e/sf4e__GameAdapter.hxx`) | `src/ember/SfxtGame.cxx` | Every capability off but the shortcut hint. `NoTraining`, `NoReplays`, `NoThemes`, `NoMusic`. `Battle` is `src/ember/RoomBattle.cxx` (docs/design/EMBER_MATCH_FLOW.md, EMBER_ROLLBACK_CORE.md 5.4): a room's match is a netplay battle under the rollback core. Input is XInput (`SfxtPads`) plus the keyboard. Preferences use the library's `SettingsWriter`. |
+| `ember::game::Game()` (`sf4e/sf4e__GameAdapter.hxx`) | `src/ember/SfxtGame.cxx` | Every capability off but the shortcut hint and Training's features. Training is `SfxtTrainingService()` (`src/ember/SfxtTraining.cxx`, docs/design/EMBER_TRAINING.md); `NoReplays`, `NoThemes`, `NoMusic`. `Battle` is `src/ember/RoomBattle.cxx` (docs/design/EMBER_MATCH_FLOW.md, EMBER_ROLLBACK_CORE.md 5.4): a room's match is a netplay battle under the rollback core. Input is XInput (`SfxtPads`) plus the keyboard. Preferences use the library's `SettingsWriter`. |
 | `GameState::BuildId` | `SfxtGame.cxx` `ReadBuildId` | `sfxt/<version>/<hash>`, where the hash covers the exe build, the game data fingerprint (`sfxt/GameData`: the patch, the voice language, voices in the sim, the guests), the roster fingerprint and the version of the Versus Setting's forced fields (`game/VersusLaunch` `kVersusSettingFormat`, `versus-setting/none` when this build cannot launch a battle). |
 | `ember::ShellGame` (`sf4e/sf4e__ShellHost.hxx`) | `src/ember/SfxtShell.cxx`, forwarding the pick to `SfxtPicker` (`src/ember/SfxtSelectionScreen.cxx`) | `FillView` (build, Ready at the main menu; the pick's fields are the picker's), `StepSelection` (Ultra steps the partner, Color the point's colour), `AddPick`, `DrawSelection`. |
-| `ember::GameTick` (`sf4e/sf4e__RuntimeTick.hxx`) | `src/ember/EmberHost.cxx` | Nothing yet. The game updates itself. |
+| `ember::GameTick` (`sf4e/sf4e__RuntimeTick.hxx`) | `src/ember/EmberHost.cxx` | `PollBattle` polls the room's battle (`RoomBattle::Poll`); the game updates itself. |
 | Pick labels (`ui/SelectionLabels.hxx`), `SelectionArt` members (`ui/SelectionArt.hxx`) | `src/ember/SfxtSelection.cxx` | Names and numbers; the partner by name. A fighter's portrait and figure are their face from the game's select screen (the partner's too, beside the point's on the shared screens), a stage its picture's card, from the picker's store (`overlay::Pictures()`, `SfxtPictures`). |
 | `session::MakeBattleVerifier` | `src/ember/SfxtVerification.cxx` | The battle's confirmed checkpoints published as `BattleHashV2` and compared with the other player's (EMBER_ROLLBACK_CORE.md 5.4 "As built (A3)"). |
 | `music::Tracks`, `selection::IsSelectionAssetPath` | `src/ember/SfxtLinkSeams.cxx` | No tracks, no packaged selection files. |
@@ -138,7 +138,8 @@ Room on screen: ImGui lays out in the game's backbuffer pixels (`ImGui_ImplWin32
 - Leaving at the game's exit (M3 W3): `EmberHost` leaves the room and stops the helper on `WM_CLOSE` and in a detour of
   `ExitProcess`, which the game's own Quit ends in (docs/design/EMBER_MATCH_FLOW.md, "The game's exit").
 - The launcher: `ember::launch::*` (`src/launcher/SfxtLaunch.cxx`) once the library's launcher replaces `SfxtLauncher`.
-  That brings the helper started by the launcher, a first-start player name and the update check. The package script
+  That brings a first-start player name and the update check (the helper already starts with the sidecar, in DllMain
+  once its hooks went in, while the game boots: `EmberHost` `StartEmberHelper`). The package script
   (`scripts/package.ps1`) must then ship `sf4-net.exe` (from `scripts/build-helper.ps1`) and `assets\input` and
   `assets\flags` (the `SfxtShellAssets` target).
 - The game's own pictures (fighters, stages) for `SelectionArt`, the menu backdrop file, the battle HUD's measurements,
@@ -148,7 +149,7 @@ Room on screen: ImGui lays out in the game's backbuffer pixels (`ImGui_ImplWin32
 
 What SFV Ember 0.2.0 (`D:\sf4-wt\sfv-020\src\ember`) wires through the library's seats and capabilities, and where SFxT
 stands. "Proven" means seen in a two-copy run on the laptop (`EMBER_NETPLAY_RUNS.md` part 9); "off" means a capability
-left false on purpose, with the reason in the file named. Training is the training lane's (`ember/training`).
+left false on purpose, with the reason in the file named. Updated 2026-12-04 after the training and review merges.
 
 | Feature | SFV 0.2.0 | SFxT | Next |
 |---|---|---|---|
@@ -171,6 +172,9 @@ left false on purpose, with the reason in the file named. Training is the traini
 | Banned stages | `caps.bannedStages` | off | the stand-in stage is a choice |
 | Shortcut hint, menu backdrop (static), Online play, rooms, Arcade/King boards, tournaments' summons | library | wired (Online play, rooms, team seats and the units board proven) | none |
 | Music, frame meter in matches | off in SFV too | off | none |
+| Training: Home's Training row, Ember's Training select (the dummy's team), a room's Training while waiting, the call back with F10 and Go now (Enter or the pad's View), the pause menu's Character Select back to the select | `SfvTraining`, `SfvTrainingHost` | wired; Home's Training with the meter, wait-in-Training pairs (Setting diff 0), F10 back to the room and Go now (Enter) proven in pairs; the pause menu's Character Select and the pad's View unproven | a pad run |
+| Training lab: recordings, playback, the dummy's reply, input history, frame data, hitboxes, the frame meter's HUD | `SfvTrainingLab`, library pages | wired (`SfxtTrainingLab`, `SfxtTrainingHost`, `SfxtFrameMeter`); the meter shown; recording and the reply from a pad unproven | a pad run |
+| "Ember is starting" at the main menu while the fingerprint or the helper is on its way | none (SFV's launcher starts the helper before the game) | wired (`SfxtShell` `Draw`, `runtime.ember_starting`) | none |
 
 Settings rows the library offers to every game though SFxT has nothing behind them (Match HUD panel, HUD name offset,
 Training auto ready, Save watched replays, Share replays, Watched picture, Send problem reports): a library gating fix,

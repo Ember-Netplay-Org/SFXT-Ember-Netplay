@@ -1,9 +1,8 @@
 SFxT Ember Netplay - TEST BUILD
 ===============================
 
-Rollback netplay and private rooms for Street Fighter X Tekken (Steam, PC).
-This is a test build: it can crash or desync. Crash reports are sent automatically (see "Reports" below).
-Rooms hold up to four players, winner stays: two play, the others wait their turn.
+Rollback netplay and rooms for Street Fighter X Tekken (PC), on Ember (the netplay of SF4 Ember and SFV Ember).
+This is a test build: it can crash or desync. Nothing is sent anywhere by itself (see "Reports" below).
 
 
 INSTALL
@@ -52,47 +51,34 @@ icon and pictures. linux/LINUX.md has the details and the manual steps.
 
 PLAY
 ----
-Start "SFxT Ember Netplay" (the launcher), with Steam running; it starts the game. Starting the game from Steam starts
-it without Ember. The main menu's online item opens Ember's screens; F10 opens and closes them anywhere.
+Start "SFxT Ember Netplay" (the launcher); it starts the game. Starting the game from Steam starts it without Ember.
+At the main menu Ember opens over the game ("Ember is starting..." shows for a moment the first time: its network is
+starting); F10 opens and closes it anywhere, Start on a pad at the main menu. The game's LIVE Battle item opens Online
+play.
 
-Under "Online play":
-  Create        - opens a room and shows its code. Send the code to the players you want; a room can also be
-                  listed publicly. Rooms hold up to four players; others can watch.
-  Join          - type or paste a host's code. The last room you joined is offered again.
-  Public rooms  - the open rooms; pick one to join.
+Your team: Ember's picker (the team page) holds your point and partner, their costumes and colours (the game's own,
+the console colours and your Customize colours, shown on the fighter as it looks), and the stage. A stage with more
+than one floor plays on All floors (the game's rule: the next floor after a round won by KO) unless you choose one.
 
-In the room: the game's own online lobby opens by itself, and the room board shows who is in and whose turn it is.
-Press Ready when you want to play. 1v1 rooms run a line: the first two play, the winner stays, the loser goes to the
-back. 2v2 rooms play four humans as the game's team battle. You pick your characters on the game's own select screen,
-each player their own side. Your input delay is in Settings; a change applies at the next Ready.
+Under "Online play": create a room and send its code or link, or join one. In a room you sit at a table (Classic
+tables, or an Arcade or King of the hill floor) and press Ready; the match starts the game's Versus with both teams
+and the stage, under Ember's rollback netcode. Your input delay is in Settings (Auto, or a fixed delay); a change
+applies at the next Ready. In a match you can chat: the chat box opens over the fight, and F1-F4 send quick lines
+(on a pad: View with a direction).
 
-A test build plays online for 7 days after it was built; then get the latest one from
-    https://github.com/FRaccie/SFXT-Ember/releases
+Training: Home's Training row opens Ember's Training select (your team and the dummy's), then the game's Training
+with Ember's lab over it: F6 (or View held, then Start) opens its controls, F7 records the dummy, F8 plays it back, F5
+hides the meter and the input display. In a room you can wait in Training: when your opponent sits down, Ember calls
+you back (Enter, or the pad's View, goes at once; F10 goes back to the room at any time). The pause menu's Character
+Select goes back to Ember's Training select.
 
 
 NETWORK
 -------
-Ember's bridge (sfxt-bridge.exe, started by the game) carries the room over UDP. Players on one network (LAN) talk to
-each other directly; over the internet the room starts on a relay and switches to a direct path when the two
-networks allow it. The host's room code and ticket carry its LAN addresses (never its public one), so a player on the
-same LAN connects directly from the start.
-
-Windows Firewall: the installer's task "Let the netplay bridge through Windows Firewall on private networks" adds one
-rule for sfxt-bridge.exe (inbound UDP, private networks). It asks for administrator once (a UAC prompt for "Windows
-Command Processor"); decline it and nothing else changes.
-The rule lets in whatever sfxt-bridge.exe sits in Ember's folder, a folder your account can change, but only
-inbound UDP and only on private networks: that is the accepted trade-off. The uninstaller removes the rule.
-Without that rule (the zip, or the task left out), Windows may show "Windows Defender Firewall has blocked some
-features of this app" for sfxt-bridge the first time you host or join, possibly behind the game's window:
-    - tick "Private networks" and press "Allow access" (it asks for administrator): LAN players reach you directly;
-    - "Cancel" makes Windows block the bridge's incoming traffic: rooms still work, but a LAN game can stay on the
-      internet relay (slower). sfxt.log says which path a room is on: "path to ...: relay ... -> direct ..., rtt <n>
-      ms" is each switch. To undo a Cancel, remove the sfxt-bridge block rules in "Windows Defender Firewall with
-      Advanced Security" (Inbound Rules) and add the rule below.
-Your network must be set to Private (Settings > Network & internet > your network > Private network) for a
-private-network rule to apply. To add the rule by hand, from an administrator command prompt:
-    netsh advfirewall firewall add rule name="SFxT Ember Netplay bridge" dir=in action=allow protocol=UDP profile=private program="<Ember's folder>\sfxt-bridge.exe"
-Each copy of Ember in another folder needs its own rule: the rule names the program by its path.
+Ember's network helper (sf4-net.exe, beside the launcher) starts with the game and carries rooms and matches over
+UDP: directly between players when the two networks allow it, else through Ember's relays. Windows may ask once to
+let sf4-net.exe through the firewall: allow it on private networks for direct connections; without it matches still
+work through a relay (slower). sfxt.log names the path each match takes.
 
 
 YOUR FILES
@@ -100,13 +86,13 @@ YOUR FILES
 Your logs are in %APPDATA%\sfxt (type that in Explorer's address bar):
     sfxt.log           the game's log: include it when you report a problem (sfxt.prev.log is the run before)
     sfxt-launcher.log  the launcher's
+Ember's settings, your picks and your costume pictures are in the SFxTEmber folder beside the launcher.
 
 
 REPORTS
 -------
-When the game crashes, a crash report (a minidump of the game's memory and sfxt.log) is sent to the developers' error
-tracker. Problems such as a desync are reported too. To turn reports off, create an empty file named
-sfxt-ember-no-reports.txt in %APPDATA%\sfxt.
+Nothing is uploaded. When the game crashes or a match desyncs, sfxt.log says so (a "crash:" or "hang:" line, the
+checkpoint that differed); send that log with your report.
 
 
 UNINSTALL
