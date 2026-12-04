@@ -69,6 +69,7 @@ const char* Describe(RestoreResult result) {
 	case RestoreResult::Restored: return "restored";
 	case RestoreResult::NotInRing: return "the frame is not in the ring";
 	case RestoreResult::OverBudget: return "the frame was over the budget";
+	case RestoreResult::StageConflict: return "a slot the stage's effects hold now held another effect in the saved frame";
 	case RestoreResult::Corrupt: return "the pools are corrupt";
 	case RestoreResult::Disabled: return "the battle has no pool snapshot";
 	}
@@ -99,10 +100,15 @@ EffectState::EffectState(GameMemory memory, GameAddress manager, const Headers& 
     : memory_(memory), manager_(manager), ring_(kRollbackWindowFrames) {
 	for (std::size_t i = 0; i < eva::kPoolCount; ++i) {
 		const eva::PoolSpec spec = eva::kPoolSpecs[i];
-		pools_[i] = {spec, headers[i], std::vector<std::uint8_t>(spec.capacity)};
-		for (Frame& frame : ring_) frame.freeStacks[i].resize(spec.capacity);
+		pools_[i] = {spec, headers[i], std::vector<std::uint8_t>(spec.capacity), std::vector<std::uint8_t>(spec.capacity),
+		             std::vector<std::uint8_t>(spec.capacity), std::vector<GameAddress>(spec.capacity)};
+		for (Frame& frame : ring_) {
+			frame.freeStacks[i].resize(spec.capacity);
+			frame.stage[i].resize(spec.capacity);
+		}
 	}
 	for (Frame& frame : ring_) frame.payload.resize(kFramePayloadBudget);
+	liveScratch_.reserve(eva::kPoolSpecs[0].capacity);
 }
 
 bool EffectState::LayoutUnchanged() const {
@@ -145,8 +151,16 @@ SaveResult EffectState::Capture(Frame& saved) {
 	saved.liveList = memory_.Load<eva::ListHeader>(manager_ + eva::kLiveList);
 	saved.seed = memory_.Load<std::uint32_t>(manager_ + eva::kSeed);
 	std::byte* cursor = saved.payload.data();
-	for (const Pool& pool : pools_)
+	saved.anyStage = false;
+	for (std::size_t i = 0; i < eva::kPoolCount; ++i) {
+		Pool& pool = pools_[i];
+		for (std::uint32_t slot = 0; slot < pool.spec.capacity; ++slot) {
+			if (pool.isFree[slot]) pool.stage[slot] = 0; // a freed entry stops being the stage's
+			saved.anyStage |= pool.stage[slot] != 0;
+		}
+		saved.stage[i] = pool.stage;
 		cursor = CopyLiveSlots(memory_, pool.spec, pool.header.elements, pool.isFree, cursor, Direction::ToPayload);
+	}
 	saved.kind = Kind::Saved;
 	return SaveResult::Saved;
 }
@@ -178,6 +192,7 @@ RestoreResult EffectState::Restore(std::uint32_t frame) {
 	const RestoreResult result = Apply(saved);
 	if (result == RestoreResult::Restored) ++stats_.restores;
 	if (result == RestoreResult::Corrupt) ++stats_.corrupt;
+	if (result == RestoreResult::StageConflict) ++stats_.stageConflicts;
 	return result;
 }
 
@@ -188,6 +203,7 @@ RestoreResult EffectState::Apply(Frame& saved) {
 		Pool& pool = pools_[i];
 		if (!MarkFree(pool.spec, pool.header.elements, saved.freeStacks[i], saved.used[i], pool.isFree)) return RestoreResult::Corrupt;
 	}
+	if (saved.anyStage || StageNow()) return ApplyKeepingStage(saved);
 	std::byte* cursor = saved.payload.data();
 	for (std::size_t i = 0; i < eva::kPoolCount; ++i) {
 		const Pool& pool = pools_[i];
@@ -201,13 +217,147 @@ RestoreResult EffectState::Apply(Frame& saved) {
 	return RestoreResult::Restored;
 }
 
-void EffectState::ForgetSavedFrames() {
+void EffectState::Reset() {
 	for (Frame& frame : ring_) frame.kind = Kind::Empty;
+	for (Pool& pool : pools_) std::fill(pool.stage.begin(), pool.stage.end(), std::uint8_t{0});
+	liveOnlyDepth_ = 0;
+	stats_ = {};
 }
 
-void EffectState::Reset() {
-	ForgetSavedFrames();
-	stats_ = {};
+// The live pool's free flags (its free stack's region), false when the stack is not one.
+bool EffectState::LoadFreeFlags(std::size_t i, std::vector<std::uint8_t>& isFree) const {
+	const Pool& pool = pools_[i];
+	const auto used = memory_.Load<std::uint32_t>(UsedAt(manager_, i));
+	std::fill(isFree.begin(), isFree.end(), std::uint8_t{0});
+	if (used > pool.spec.capacity) return false;
+	for (std::uint32_t k = used; k < pool.spec.capacity; ++k) {
+		const GameAddress entry = memory_.Load<GameAddress>(pool.header.freeStack + 4 * k);
+		const GameAddress offset = entry - pool.header.elements;
+		if (entry < pool.header.elements || offset % pool.spec.entrySize || offset / pool.spec.entrySize >= pool.spec.capacity) return false;
+		isFree[offset / pool.spec.entrySize] = 1;
+	}
+	return true;
+}
+
+bool EffectState::StageNow() const {
+	for (const Pool& pool : pools_)
+		if (std::find(pool.stage.begin(), pool.stage.end(), std::uint8_t{1}) != pool.stage.end()) return true;
+	return false;
+}
+
+void EffectState::BeginLiveOnly() {
+	if (liveOnlyDepth_++ > 0) return;
+	for (std::size_t i = 0; i < eva::kPoolCount; ++i) LoadFreeFlags(i, pools_[i].isFree);
+	liveOnlySeed_ = memory_.Load<std::uint32_t>(manager_ + eva::kSeed);
+}
+
+void EffectState::EndLiveOnly() {
+	if (liveOnlyDepth_ == 0 || --liveOnlyDepth_ > 0) return;
+	for (std::size_t i = 0; i < eva::kPoolCount; ++i) {
+		Pool& pool = pools_[i];
+		if (!LoadFreeFlags(i, pool.isFreeNow)) continue;
+		for (std::uint32_t slot = 0; slot < pool.spec.capacity; ++slot) {
+			if (pool.isFree[slot] && !pool.isFreeNow[slot]) pool.stage[slot] = 1; // the stage allocated it
+			if (pool.isFreeNow[slot]) pool.stage[slot] = 0;
+		}
+	}
+	memory_.Store(manager_ + eva::kSeed, liveOnlySeed_);
+}
+
+void EffectState::TagLiveAsStage() {
+	for (std::size_t i = 0; i < eva::kPoolCount; ++i) {
+		Pool& pool = pools_[i];
+		if (!LoadFreeFlags(i, pool.isFreeNow)) continue;
+		for (std::uint32_t slot = 0; slot < pool.spec.capacity; ++slot) pool.stage[slot] = pool.isFreeNow[slot] ? 0 : 1;
+	}
+}
+
+std::array<std::uint32_t, eva::kPoolCount> EffectState::StageEntries() const {
+	std::array<std::uint32_t, eva::kPoolCount> counts{};
+	for (std::size_t i = 0; i < eva::kPoolCount; ++i)
+		counts[i] = static_cast<std::uint32_t>(std::count(pools_[i].stage.begin(), pools_[i].stage.end(), std::uint8_t{1}));
+	return counts;
+}
+
+// The saved frame's entries that were not the stage's written back, the stage's entries now kept. pool.isFree holds the
+// saved free flags (Apply's MarkFree). Everything is checked before anything is written.
+RestoreResult EffectState::ApplyKeepingStage(Frame& saved) {
+	// 1. The live pools' free flags, the stage's live entries now, and the conflicts.
+	for (std::size_t i = 0; i < eva::kPoolCount; ++i) {
+		Pool& pool = pools_[i];
+		if (!LoadFreeFlags(i, pool.isFreeNow)) return RestoreResult::Corrupt;
+		for (std::uint32_t slot = 0; slot < pool.spec.capacity; ++slot) {
+			if (pool.isFreeNow[slot]) pool.stage[slot] = 0;
+			if (pool.stage[slot] && !pool.isFree[slot] && !saved.stage[i][slot]) return RestoreResult::StageConflict;
+		}
+	}
+	// 2. The live list: the saved frame's effects that were not the stage's, in the saved order (walked through the
+	// payload, which holds the live slots in slot order), then the stage's effects now, in the live order.
+	const Pool& effects = pools_[0];
+	const GameAddress sentinel = manager_ + eva::kLiveList;
+	const auto slotOf = [&](GameAddress ecb) { return (ecb - effects.header.elements) / effects.spec.entrySize; };
+	const auto validEcb = [&](GameAddress ecb) {
+		return ecb >= effects.header.elements && (ecb - effects.header.elements) % effects.spec.entrySize == 0 &&
+		       slotOf(ecb) < effects.spec.capacity;
+	};
+	const auto savedEntry = [&](std::uint32_t wanted) {
+		std::size_t index = 0;
+		for (std::uint32_t slot = 0; slot < wanted; ++slot) index += effects.isFree[slot] ? 0 : 1;
+		return saved.payload.data() + index * effects.spec.entrySize;
+	};
+	liveScratch_.clear();
+	GameAddress link = saved.liveList.next;
+	for (std::uint32_t walked = 0; link != sentinel; ++walked) {
+		const GameAddress ecb = link - 4;
+		if (walked > effects.spec.capacity || !validEcb(ecb) || effects.isFree[slotOf(ecb)]) return RestoreResult::Corrupt;
+		if (!saved.stage[0][slotOf(ecb)]) liveScratch_.push_back(ecb);
+		std::memcpy(&link, savedEntry(slotOf(ecb)) + 4, sizeof link);
+	}
+	link = memory_.Load<GameAddress>(sentinel);
+	for (std::uint32_t walked = 0; link != sentinel; ++walked) {
+		const GameAddress ecb = link - 4;
+		if (walked > effects.spec.capacity || !validEcb(ecb)) return RestoreResult::Corrupt;
+		if (effects.stage[slotOf(ecb)]) liveScratch_.push_back(ecb);
+		link = memory_.Load<GameAddress>(link);
+	}
+	// 3. Each pool's free region: the saved region's order without the stage's entries now, then the entries the stage
+	// held at the save and holds no more.
+	for (std::size_t i = 0; i < eva::kPoolCount; ++i) {
+		Pool& pool = pools_[i];
+		pool.freeOrder.clear();
+		for (std::uint32_t k = saved.used[i]; k < pool.spec.capacity; ++k) {
+			const GameAddress entry = saved.freeStacks[i][k];
+			if (!pool.stage[(entry - pool.header.elements) / pool.spec.entrySize]) pool.freeOrder.push_back(entry);
+		}
+		for (std::uint32_t slot = 0; slot < pool.spec.capacity; ++slot)
+			if (!pool.isFree[slot] && saved.stage[i][slot] && !pool.stage[slot])
+				pool.freeOrder.push_back(pool.header.elements + slot * pool.spec.entrySize);
+	}
+	// 4. Write: the saved entries that were not the stage's, the free stacks and counts, the live list, the seed.
+	std::byte* cursor = saved.payload.data();
+	for (std::size_t i = 0; i < eva::kPoolCount; ++i) {
+		Pool& pool = pools_[i];
+		for (std::uint32_t slot = 0; slot < pool.spec.capacity; ++slot) {
+			if (pool.isFree[slot]) continue;
+			if (!saved.stage[i][slot]) std::memcpy(memory_.At(pool.header.elements + slot * pool.spec.entrySize), cursor, pool.spec.entrySize);
+			cursor += pool.spec.entrySize;
+		}
+		const auto used = static_cast<std::uint32_t>(pool.spec.capacity - pool.freeOrder.size());
+		std::memcpy(memory_.At(pool.header.freeStack + 4 * used), pool.freeOrder.data(), pool.freeOrder.size() * sizeof(GameAddress));
+		memory_.Store(UsedAt(manager_, i), used);
+		memory_.Store(PeakAt(manager_, i), (std::max)(saved.peak[i], used));
+	}
+	const std::size_t n = liveScratch_.size();
+	for (std::size_t k = 0; k < n; ++k) {
+		const GameAddress here = liveScratch_[k] + 4;
+		memory_.Store(here, k + 1 < n ? liveScratch_[k + 1] + 4 : sentinel);
+		memory_.Store(here + 4, k > 0 ? liveScratch_[k - 1] + 4 : sentinel);
+	}
+	memory_.Store(sentinel, eva::ListHeader{n ? liveScratch_.front() + 4 : sentinel, n ? liveScratch_.back() + 4 : sentinel,
+	                                        static_cast<std::uint32_t>(n)});
+	memory_.Store(manager_ + eva::kSeed, saved.seed);
+	++stats_.stageRestores;
+	return RestoreResult::Restored;
 }
 
 } // namespace sfxt::game

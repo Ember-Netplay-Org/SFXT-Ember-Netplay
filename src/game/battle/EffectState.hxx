@@ -22,8 +22,19 @@
 // retained by Save or Restore; the Vfx objects that own effects are kept consistent by the game's container memento
 // (which must run first) and by VfxReclaim.
 //
-// No allocation after Open; no Win32. The caller holds the manager's three critical sections around Save and Restore
-// (EvaLocks.hxx).
+// The stage's own effects (DecorFx, made and freed by the live-only stage script and ticked by live-only DecorFx actors:
+// PresentationActors.hxx) share the pools but are presentation: a load must not rewind them, and a replay never makes,
+// ticks or frees them. Every entry the live-only code allocates is tagged as the stage's (LiveOnlyScope: the pools' free
+// slots compared before and after it; at the battle's start every live entry is the stage's), a free clears the tag, and
+// a restore writes back only the saved frame's entries that were not the stage's and keeps the stage's entries as they
+// are now: the free stacks and the live list are rebuilt from both. A slot the stage holds now that the saved frame's
+// other effects need is a conflict: the restore then leaves the pools live (RestoreResult::StageConflict). Before
+// 2026-12-04 any stage effect made or freed in a frame made the pools forget their saved frames, so a load behind it left
+// every Vfx effect a frame ahead, ticked again by the replay: effects ended early, objects died early, and the in-game
+// synctest stopped on Vfx alive bytes (MSR/0 frame 3977; UWZ makes 75 stage effects a battle).
+//
+// No allocation after Open; no Win32. The caller holds the manager's three critical sections around Save, Restore and
+// the live-only scope's two ends (EvaLocks.hxx).
 namespace sfxt::game {
 
 // The manager's layout (EmEffect ctor, vf2, vf5, vf6; design section 1.1).
@@ -92,6 +103,7 @@ enum class RestoreResult {
 	Restored,
 	NotInRing,  // the frame was never saved, was not saved whole, or left the ring
 	OverBudget, // the frame was over the budget: the pools were left live (the game's own re-tick)
+	StageConflict, // a slot the stage's effects hold now held another effect in the saved frame: the pools were left live
 	Corrupt,    // a pool header changed since Open or the saved free stack is invalid: nothing was written
 	Disabled    // the battle has no pool snapshot
 };
@@ -101,7 +113,8 @@ const char* Describe(RestoreResult result);
 
 // Counters for the battle's end-of-battle line.
 struct EffectStateStats {
-	std::uint32_t saves = 0, restores = 0, overBudget = 0, corrupt = 0;
+	std::uint32_t saves = 0, restores = 0, overBudget = 0, corrupt = 0, stageConflicts = 0;
+	std::uint32_t stageRestores = 0; // restores that kept the stage's entries live
 	std::size_t peakPayload = 0; // largest frame's live-slot bytes
 };
 
@@ -112,10 +125,15 @@ public:
 
 	SaveResult Save(std::uint32_t frame);
 	RestoreResult Restore(std::uint32_t frame);
-	// A frame made or freed a stage (DecorFx) effect, whose owner no memento holds: every frame saved before it is
-	// forgotten (a restore of one answers NotInRing and leaves the pools live), the frames saved from now on are restored
-	// as usual.
-	void ForgetSavedFrames();
+	// Around live-only code that may make, tick or free the stage's effects (nested calls count once): the entries it
+	// allocates become the stage's, the ones it frees stop being, and the manager's seed is left as it was, so the
+	// stage's effects draw no seed a Vfx effect of the same frame would have drawn.
+	void BeginLiveOnly();
+	void EndLiveOnly();
+	// The battle starts: every live entry is the stage's (its effects were made with the stage).
+	void TagLiveAsStage();
+	// The stage's entries now, per pool.
+	std::array<std::uint32_t, eva::kPoolCount> StageEntries() const;
 	// A digest of the state saved for `frame` (its pools' counts, free regions, live list, seed and live slots), for the
 	// lab's comparison of a frame's first play with its replay; empty when the frame is not saved whole.
 	struct Digest {
@@ -134,6 +152,9 @@ private:
 		eva::PoolSpec spec;
 		eva::PoolHeader header;          // as Open found it; the layout fields are never written after boot
 		std::vector<std::uint8_t> isFree; // scratch, one flag per slot
+		std::vector<std::uint8_t> isFreeNow; // scratch: the live pool's free flags during a restore or a scope
+		std::vector<std::uint8_t> stage;  // the stage's entries now, one flag per slot
+		std::vector<GameAddress> freeOrder; // scratch: a rebuilt free region
 	};
 	enum class Kind : std::uint8_t { Empty, Saved, OverBudget };
 	struct Frame {
@@ -143,6 +164,8 @@ private:
 		std::array<std::vector<GameAddress>, eva::kPoolCount> freeStacks; // all capacity entries
 		eva::ListHeader liveList{};
 		std::uint32_t seed = 0;
+		std::array<std::vector<std::uint8_t>, eva::kPoolCount> stage; // the stage's entries at the save
+		bool anyStage = false;
 		std::vector<std::byte> payload; // kFramePayloadBudget, live slots in pool then slot order
 	};
 
@@ -150,6 +173,9 @@ private:
 	bool LayoutUnchanged() const;
 	SaveResult Capture(Frame& saved);
 	RestoreResult Apply(Frame& saved);
+	RestoreResult ApplyKeepingStage(Frame& saved);
+	bool LoadFreeFlags(std::size_t pool, std::vector<std::uint8_t>& isFree) const;
+	bool StageNow() const;
 	Frame& SlotFor(std::uint32_t frame) { return ring_[frame % kRollbackWindowFrames]; }
 
 	GameMemory memory_;
@@ -157,6 +183,9 @@ private:
 	std::array<Pool, eva::kPoolCount> pools_;
 	std::vector<Frame> ring_;
 	EffectStateStats stats_;
+	int liveOnlyDepth_ = 0;
+	std::uint32_t liveOnlySeed_ = 0;
+	std::vector<GameAddress> liveScratch_; // the rebuilt live list
 };
 
 } // namespace sfxt::game

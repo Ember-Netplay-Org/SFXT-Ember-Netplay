@@ -155,20 +155,93 @@ TEST_CASE("the ring keeps the last 16 frames") {
 	CHECK(fake.Load<std::uint32_t>(fake.Manager() + eva::kSeed) == seeds[20]);
 }
 
-TEST_CASE("a stage effect forgets the frames saved before it; the frames saved after it restore") {
+// The effects on the live list, in its order.
+std::vector<GameAddress> LiveEffects(const FakeEva& fake) {
+	std::vector<GameAddress> ecbs;
+	const GameAddress sentinel = fake.Manager() + eva::kLiveList;
+	for (GameAddress link = fake.Load<GameAddress>(sentinel); link != sentinel && ecbs.size() < 300; link = fake.Load<GameAddress>(link))
+		ecbs.push_back(link - 4);
+	return ecbs;
+}
+
+// A stage effect, made inside the live-only scope as the stage's script makes one.
+Effect CreateStage(FakeEva& fake, EffectState& state, std::uint8_t fill) {
+	state.BeginLiveOnly();
+	const Effect effect = Create(fake, fill);
+	state.EndLiveOnly();
+	return effect;
+}
+
+TEST_CASE("a stage effect made after the saved frame survives its restore; the other effects come back") {
 	FakeEva fake;
 	EffectState state = Opened(fake);
+	const Effect vfx = Create(fake, 0x11);
+	const auto seed = fake.Load<std::uint32_t>(fake.Manager() + eva::kSeed);
 	REQUIRE(state.Save(1) == SaveResult::Saved);
-	REQUIRE(state.Save(2) == SaveResult::Saved);
-	state.ForgetSavedFrames();
-	CHECK(state.Restore(1) == RestoreResult::NotInRing);
-	CHECK(state.Restore(2) == RestoreResult::NotInRing);
-	CHECK(state.Save(3) == SaveResult::Saved);
-	CHECK(state.Restore(3) == RestoreResult::Restored);
-	CHECK(state.Stats().saves == 3); // the battle's counts are kept
+	const Effect stage = CreateStage(fake, state, 0x22);
+	CHECK(fake.Load<std::uint32_t>(fake.Manager() + eva::kSeed) == seed); // the stage draws no Vfx seed
+	CHECK(state.StageEntries() == std::array<std::uint32_t, 3>{1, 1, 2});
+	fake.Fill(vfx.ecb + 0x20, 4, 0x99);         // the Vfx effect moves on
+	fake.Fill(stage.ecb + 0x20, 4, 0x77);       // and so does the stage's
+	const Effect later = Create(fake, 0x33);    // a Vfx effect born after the frame
+	REQUIRE(state.Restore(1) == RestoreResult::Restored);
+	CHECK(fake.Bytes(vfx.ecb + 0x20, 1)[0] == std::byte{0x11});   // rewound
+	CHECK(fake.Bytes(stage.ecb + 0x20, 1)[0] == std::byte{0x77});  // kept as it is
+	CHECK(fake.Bytes(stage.node, 1)[0] == std::byte{0x22});
+	CHECK(LiveEffects(fake) == std::vector<GameAddress>{vfx.ecb, stage.ecb});
+	CHECK(fake.Header(Pool::Effects).used == 2);
+	CHECK(fake.Header(Pool::Elements).used == 4);
+	CHECK(fake.Load<std::uint32_t>(fake.Manager() + eva::kLiveList + 8) == 2);
+	// The next effect takes the slots the one born after the frame had: nothing of the stage's is handed out.
+	const Effect again = Create(fake, 0x44);
+	CHECK(again.ecb == later.ecb);
+	CHECK(again.node == later.node);
+	CHECK(state.Stats().stageRestores == 1);
+}
+
+TEST_CASE("a stage effect freed after the saved frame stays freed; its slots are free again") {
+	FakeEva fake;
+	EffectState state = Opened(fake);
+	const Effect stage = CreateStage(fake, state, 0x22);
+	const Effect vfx = Create(fake, 0x11);
+	REQUIRE(state.Save(1) == SaveResult::Saved);
+	state.BeginLiveOnly();
+	Destroy(fake, stage);
+	state.EndLiveOnly();
+	CHECK(state.StageEntries() == std::array<std::uint32_t, 3>{0, 0, 0});
+	REQUIRE(state.Restore(1) == RestoreResult::Restored);
+	CHECK(LiveEffects(fake) == std::vector<GameAddress>{vfx.ecb});
+	CHECK(fake.Header(Pool::Effects).used == 1);
+	CHECK(fake.Header(Pool::Nodes).used == 1);
+	CHECK(fake.Header(Pool::Elements).used == 2);
+}
+
+TEST_CASE("a stage effect in a slot the saved frame's other effect needs leaves the pools live") {
+	FakeEva fake;
+	EffectState state = Opened(fake);
+	const Effect vfx = Create(fake, 0x11);
+	REQUIRE(state.Save(1) == SaveResult::Saved);
+	Destroy(fake, vfx);
+	const Effect stage = CreateStage(fake, state, 0x22); // the free stack hands the stage the Vfx effect's slots
+	REQUIRE(stage.ecb == vfx.ecb);
+	const std::vector<std::byte> before = fake.Window();
+	CHECK(state.Restore(1) == RestoreResult::StageConflict);
+	CHECK(fake.Window() == before);
+	CHECK(state.Stats().stageConflicts == 1);
+}
+
+TEST_CASE("every effect live when the battle starts is the stage's") {
+	FakeEva fake;
+	EffectState state = Opened(fake);
+	const Effect stage = Create(fake, 0x22);
+	state.TagLiveAsStage();
+	REQUIRE(state.Save(1) == SaveResult::Saved);
+	fake.Fill(stage.ecb + 0x20, 4, 0x77);
+	REQUIRE(state.Restore(1) == RestoreResult::Restored);
+	CHECK(fake.Bytes(stage.ecb + 0x20, 1)[0] == std::byte{0x77});
+	CHECK(state.Stats().stageRestores == 1);
 	state.Reset();
-	CHECK(state.Restore(3) == RestoreResult::NotInRing);
-	CHECK(state.Stats().saves == 0);
+	CHECK(state.StageEntries() == std::array<std::uint32_t, 3>{0, 0, 0});
 }
 
 TEST_CASE("a pool header that moved after Open makes the frame unusable instead of writing through it") {

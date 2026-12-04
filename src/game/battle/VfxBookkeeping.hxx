@@ -58,7 +58,11 @@ struct VfxBookkeepingRestore {
 
 class VfxBookkeeping {
 public:
-	static constexpr std::size_t kMaxContainers = 32, kMaxGroups = 16, kMaxLate = 16;
+	// A live group record counts at least one live object of its ring (the reclaim erases an empty one), so a container
+	// has at most one record per object. (16 until 2026-12-04: MSR/0 met more at a supers-heavy moment, 64 restores left
+	// the records as they were, and the replay's listing found a ring full that the first play had not: four objects alive
+	// in the first play and marked dead in the replay, Container #1 at frame 3809.)
+	static constexpr std::size_t kMaxContainers = 32, kMaxGroups = vfx_container::kMaxCapacity, kMaxLate = 16;
 
 	VfxBookkeeping();
 
