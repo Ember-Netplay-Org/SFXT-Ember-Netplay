@@ -42,6 +42,10 @@ SETS = {
     "items": ("CDY,VEG,PCM,CMG", "ELV/0"),
     "tekken": ("KAZ,HEI,MGM,RAV", "ELV/0"),
     "floors": ("RYU,GUL,KEN,DSM", "MSR/0"),
+    # Stages with background life: Jurassic Era Research Facility (two floors, its animals) and the Half Pipe (two
+    # floors, its crowd).
+    "jurassic": ("RYU,GUL,KEN,DSM", "JUR/0"),
+    "halfpipe": ("RYU,GUL,KEN,DSM", "HFP/0"),
 }
 # The other menu history: down to the row the walk takes, into its submenu, back out, up again; the walk then goes down
 # and confirms into Versus as always (a deeper detour, down twice into the third row, ends on the benchmark screen).
