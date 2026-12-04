@@ -41,7 +41,7 @@ private:
 		bool reacting = false; // in hitstun, blockstun or held, last frame
 		bool frozen = false;
 	};
-	struct Held {
+	struct HeldFrame {
 		MeterPair samples;
 		std::array<bool, 2> undecided{};
 	};
@@ -51,7 +51,7 @@ private:
 
 	std::array<Move, 2> moves_{};
 	std::uintptr_t serials_ = 0;
-	std::deque<Held> held_;
+	std::deque<HeldFrame> held_;
 };
 
 } // namespace sfxte

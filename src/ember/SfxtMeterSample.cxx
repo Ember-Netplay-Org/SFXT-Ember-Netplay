@@ -84,7 +84,7 @@ training::FighterSample MeterSample(const sfxt::game::FighterFrame& frame) {
 }
 
 std::vector<MeterPair> MeterFeed::Feed(const std::array<sfxt::game::FighterFrame, 2>& fighters) {
-	Held now;
+	HeldFrame now;
 	for (int side = 0; side < 2; ++side) {
 		const sfxt::game::FighterFrame& own = fighters[side];
 		const sfxt::game::FighterFrame& other = fighters[1 - side];
@@ -118,7 +118,7 @@ std::vector<MeterPair> MeterFeed::Feed(const std::array<sfxt::game::FighterFrame
 }
 
 void MeterFeed::Decide(int side, Phase phase) {
-	for (Held& held : held_) {
+	for (HeldFrame& held : held_) {
 		if (!held.undecided[side]) continue;
 		held.samples[side].hits = phase;
 		held.undecided[side] = false;
