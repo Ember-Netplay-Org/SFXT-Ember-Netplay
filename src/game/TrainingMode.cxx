@@ -41,15 +41,12 @@ std::optional<DummyAction> DummyActionNamed(std::string_view name) {
 }
 
 std::optional<TrainingRefusal> CheckTrainingLaunch(const TrainingLaunch& launch) {
-	for (const LaunchTeam& team : launch.teams)
-		if (!ValidFighter(team.point) || !ValidFighter(team.partner)) return TrainingRefusal::BadFighter;
-	if (!ThreeLetters(launch.stage) || launch.floors.StartingFloor() < 0) return TrainingRefusal::BadStage;
-	return std::nullopt;
+	return CheckCast<TrainingRefusal>(launch.teams, launch.stage, launch.floors);
 }
 
 // ---- the follow machine ----
 
-TrainingFollow::Tick TrainingFollow::PauseTask(const void* battle, long frameEnd, long updates, int decided) {
+TrainingFollow::Tick TrainingFollow::PauseTask(const void* battle, long frameEnd, long updates, int decided, bool menuOpen) {
 	// Another battle event, or the same address after a gap (a battle ended and a new one was built there).
 	if (battle != battle_ || frameEnd - lastTick_ > kStaleFrameEnds) {
 		battle_ = battle;
@@ -57,7 +54,9 @@ TrainingFollow::Tick TrainingFollow::PauseTask(const void* battle, long frameEnd
 		leaveAsked_ = leaving_ = false;
 		lastUpdates_ = updates;
 	}
-	stepped_ = updates != lastUpdates_;
+	// SFxT's Training battle goes on updating under its pause menu: a step is an update with the menu closed.
+	stepped_ = updates != lastUpdates_ && !menuOpen;
+	menuOpen_ = menuOpen;
 	lastUpdates_ = updates;
 	lastTick_ = frameEnd;
 	Tick tick{decided, false};
@@ -85,6 +84,7 @@ TrainingFollow::View TrainingFollow::Now(long frameEnd) const {
 	view.generation = generation_;
 	view.stepped = view.running && stepped_;
 	view.leaving = fresh && leaving_;
+	view.menuOpen = fresh && menuOpen_;
 	return view;
 }
 
@@ -139,8 +139,10 @@ std::optional<TrainingArm::Bound> TrainingArm::Take() {
 
 namespace {
 
-// TrainingMode::BattleEvent: its pause menu; PauseMenu::Menu: the decided choice (TrainingFollow's kinds).
-constexpr std::size_t kBattleEventPauseMenu = 0xA0, kPauseDecided = 0x30;
+// TrainingMode::BattleEvent: its pause menu; PauseMenu::Menu: the decided choice (TrainingFollow's kinds), and its shown
+// word, not 0 while the menu is open (Battle::Menu vf6 S 0x80D2F0 draws a menu while +0x14 is set and +0x18 is not;
+// opening and closing it, run pz1: 0, 1 with the menu up, 0 once Back closed it; vf2 and vf12 clear it).
+constexpr std::size_t kBattleEventPauseMenu = 0xA0, kPauseShown = 0x14, kPauseDecided = 0x30;
 
 struct Training {
 	std::mutex lock;
@@ -174,24 +176,20 @@ long FrameEnds() {
 }
 
 // What Training's select screens would have made: the Request from Training's create-request with this machine's device
-// list replaced (one human on side 1, the menu's device), then the four fighters, the stage and its BGM, and the VS
-// screen's list.
+// list replaced (one human on side 1, the menu's device), the dummy's action, the cast (the four fighters, the stage and
+// its BGM) and the VS screen's list.
 void Fill(const Training& t, std::uint8_t* mode, const TrainingLaunch& launch) {
 	{
 		const fill::ForcedDevices devices(TrainingDeviceSlots(launch.device));
 		reinterpret_cast<RequestCreateFn>(t.requestCreate)(mode);
 	}
-	void* request = fill::RequestOf(mode);
-	std::uint8_t* setting = fill::SettingOf(mode);
-	if (!request || !setting) {
+	const std::optional<fill::ModeRequest> made = fill::RequestMade(mode);
+	if (!made) {
 		GameLog("training: Training's create-request made no Request: the game's own Training follows");
 		return;
 	}
-	if (launch.dummyAction) IntAt(setting, setting::kDummyAction) = static_cast<int>(*launch.dummyAction);
-	fill::CharaInfos info{};
-	fill::WriteFighters(request, launch.teams, info);
-	fill::WriteStage(request, setting, launch.stage, launch.floors);
-	fill::WriteVersusCharas(mode, info, launch.teams);
+	if (launch.dummyAction) IntAt(made->setting, setting::kDummyAction) = static_cast<int>(*launch.dummyAction);
+	fill::WriteVersusCharas(mode, fill::WriteCast(*made, launch.teams, launch.stage, launch.floors), launch.teams);
 	GameLog("training: request filled from the launch (%s/%s, dummy %s/%s %s, on %s floor %d%s, device %d)", launch.teams[0].point.code.data(),
 		launch.teams[0].partner.code.data(), launch.teams[1].point.code.data(), launch.teams[1].partner.code.data(),
 		launch.dummyAction ? Describe(*launch.dummyAction) : "as the game has it", launch.stage.data(), launch.floors.StartingFloor(),
@@ -220,7 +218,8 @@ int __fastcall PauseTaskDetour(void* battleEvent, void*, int message) {
 	TrainingFollow::Tick tick;
 	{
 		std::lock_guard<std::mutex> hold(t.lock);
-		tick = t.follow.PauseTask(battleEvent, FrameEnds(), Frames().updates.load(std::memory_order_relaxed), decided);
+		tick = t.follow.PauseTask(battleEvent, FrameEnds(), Frames().updates.load(std::memory_order_relaxed), decided,
+			IntAt(pauseMenu, kPauseShown) != 0);
 		t.selectAgain = t.selectAgain || tick.selectAgain;
 	}
 	if (tick.decided != decided) {

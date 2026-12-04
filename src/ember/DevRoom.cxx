@@ -411,10 +411,10 @@ private:
 
 	// SFXT_DEV_RECOLOUR, once the first match is over: the pick the next Ready carries, in other colours.
 	static void Recolour(const std::array<int, 2>& colours) {
-		PlayerPick pick = CurrentPick();
+		PlayerPick pick = CurrentPick(Whose::Player);
 		pick.team.point.colour = colours[0];
 		pick.team.partner.colour = colours[1];
-		const PlayerPick& stored = SetPick(pick);
+		const PlayerPick& stored = SetPick(pick, Whose::Player);
 		sfxt::Log("dev room: the pick's colours for the next match: point %d, partner %d (asked %d, %d; SFXT_DEV_RECOLOUR)",
 		          stored.team.point.colour, stored.team.partner.colour, colours[0], colours[1]);
 	}
@@ -488,7 +488,7 @@ static void TickDevEdit() {
 	if (now < nextTry) return;
 	nextTry = now + 2000;
 	const picks::SfxtFighter& member =
-		std::strncmp(setting, "partner", 7) == 0 ? CurrentPick().team.partner : CurrentPick().team.point;
+		std::strncmp(setting, "partner", 7) == 0 ? CurrentPick(Whose::Player).team.partner : CurrentPick(Whose::Player).team.point;
 	done = !costumes::Edit(member.id, member.costume, looks::CustomSlotOf(member.colour).value_or(0)) || whenReady;
 }
 

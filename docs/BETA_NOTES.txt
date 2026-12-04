@@ -1,0 +1,35 @@
+SFxT Ember Netplay 0.1.0 Beta 1 - notes for the beta group
+==========================================================
+
+This is a new line of SFxT Ember: the same netplay family as SF4 Ember and SFV Ember (the Ember library), with its
+own rollback netcode for Street Fighter X Tekken. It starts its own version numbers at 0.1.0, so it sorts below the
+1.0.0-beta builds before it; it replaces them. Rooms of the old builds and of this one do not meet.
+
+What is in it
+- Rollback netplay: a match is the game's own Versus, both teams, costumes and colours, the stage and its floors,
+  checked frame by frame between the two PCs.
+- Ember's screens over the game (F10, or Start on a pad at the main menu): Online play, private rooms joined by
+  invitation (code or link) with tables, Arcade and King of the hill floors, your team in Ember's picker (with
+  pictures of every costume), chat in the room and in the fight, your input delay in Settings.
+- Stages with more than one floor play on All floors by default (the next floor after a round won by KO), or on the
+  floor you choose.
+- Training: Home's Training row, the dummy's team, Ember's lab (F6 controls, F7 record, F8 play, F5 hides the meter),
+  and waiting in Training while you sit at a room's table.
+
+What we would like you to try
+- Matches between two PCs, near and far; long sets; both teams' tags, Cross Assault, Pandora, supers and throws.
+- The picker, the costume pictures (taken the first time, at the main menu; they take a few minutes), the room
+  screens at your resolution, and pads of every kind.
+- Training while you wait for an opponent.
+
+Known limits
+- The game: the Community "Complete PC Fix" v1.2 only (see README.txt, INSTALL).
+- Rooms are private, joined by invitation: no public rooms in this beta.
+- No ranks yet: the Battle Class needs the server side, which is not live for SFxT.
+- No spectating, replays or rematch in place yet; every game goes back to the main menu.
+- Windows only in this package.
+
+When something goes wrong
+- Send %APPDATA%\sfxt\sfxt.log (and sfxt.prev.log if the game was started again since) with a line about what
+  happened. A desync or a crash is written there ("crash:", "hang:", the checkpoint that differed). Nothing is sent
+  anywhere by itself.

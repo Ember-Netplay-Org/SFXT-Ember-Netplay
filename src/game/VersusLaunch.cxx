@@ -85,10 +85,7 @@ void ClearEmptyName(std::uint8_t* record) {
 std::optional<LaunchRefusal> CheckLaunch(const BattleLaunch& launch) {
 	if (launch.rounds != 1 && launch.rounds != 3 && launch.rounds != 5 && launch.rounds != 7) return LaunchRefusal::BadRounds;
 	if (launch.roundSeconds != 30 && launch.roundSeconds != 60 && launch.roundSeconds != 99) return LaunchRefusal::BadRoundTime;
-	for (const LaunchTeam& team : launch.teams)
-		if (!ValidFighter(team.point) || !ValidFighter(team.partner)) return LaunchRefusal::BadFighter;
-	if (!ThreeLetters(launch.stage) || launch.floors.StartingFloor() < 0) return LaunchRefusal::BadStage;
-	return std::nullopt;
+	return CheckCast<LaunchRefusal>(launch.teams, launch.stage, launch.floors);
 }
 
 void ForceSetting(std::uint8_t* data, const BattleLaunch& launch, std::span<const std::uint8_t, setting::kScreenDefaultsSize> defaults) {
@@ -203,24 +200,25 @@ std::span<const std::uint8_t, setting::kScreenDefaultsSize> Defaults() {
 
 namespace {
 
-// What the select screens' Finished handlers would have written: the Request from create-request, the four fighters,
-// the stage and its BGM, then every machine-local field forced.
+// What the select screens' Finished handlers would have written: the Request from create-request, the cast (the four
+// fighters, the stage and its BGM), then every machine-local field forced, and the VS screen's list.
 void Fill(std::uint8_t* mode, const BattleLaunch& launch) {
 	CreateRequest(mode, ShapeOf(launch.sidePlayers));
-	void* request = fill::RequestOf(mode);
-	std::uint8_t* data = fill::SettingOf(mode);
-	fill::CharaInfos info{}; // the ctor leaves +0x5A.. and +0x68..: stack bytes differ per machine
-	fill::WriteFighters(request, launch.teams, info);
-	fill::WriteStage(request, data, launch.stage, launch.floors);
-	fill::Begin(fill::kRules, request);
-	ForceSetting(data, launch, Defaults());
-	fill::Commit(fill::kRules, request);
-	fill::Commit(fill::kScreen, request); // create-request leaves the screen group open
+	const std::optional<fill::ModeRequest> made = fill::RequestMade(mode);
+	if (!made) {
+		GameLog("match: Versus's create-request made no Request: the game's own Versus follows");
+		return;
+	}
+	const fill::CharaInfos info = fill::WriteCast(*made, launch.teams, launch.stage, launch.floors);
+	fill::Begin(fill::kRules, made->request);
+	ForceSetting(made->setting, launch, Defaults());
+	fill::Commit(fill::kRules, made->request);
+	fill::Commit(fill::kScreen, made->request); // create-request leaves the screen group open
 	fill::WriteVersusCharas(mode, info, launch.teams);
 	GameLog("match: request filled from the launch (%s/%s vs %s/%s on %s floor %d%s, %d round(s) of %d s, seed %08x, %d player records)",
 		launch.teams[0].point.code.data(), launch.teams[0].partner.code.data(), launch.teams[1].point.code.data(),
 		launch.teams[1].partner.code.data(), launch.stage.data(), launch.floors.StartingFloor(), launch.floors.Change() ? " (floors change)" : "",
-		launch.rounds, launch.roundSeconds, launch.seed, PlayerRecords(data));
+		launch.rounds, launch.roundSeconds, launch.seed, PlayerRecords(made->setting));
 }
 
 // ---- the detours ----

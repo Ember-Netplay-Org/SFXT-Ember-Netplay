@@ -857,15 +857,50 @@ y4-d0-lab (laptop pair, delay 0, All floors on MSR, 2 matches): 315/315 equal, t
 (68bd9175, 33ab0154). w4-lab (Windows v Proton, delay 0, All floors on JUR, 2 matches of 3/99): 892/892 equal, seed bases
 alike (6cfdd238, 39e20dcd); `tools/sound-pair.py` on it: 0 defects (1,825 and 1,116 starts, none more on either side).
 
+**The attack entries' hit counts, and the reduced cross-machine Peers pass (a0ae523d).** The fighter's and the
+projectile's 0x54-byte attack entries were masked from +0x3C to their end, which hid their hit count (+0x4C) and
+pending-hit flag (+0x50) from the synctest and the checkpoints; the mask now covers only the embedded collision's four
+heap words (HashMasks `kBoxCollision`, a test pins it). Desktop synctests on it: N=8 (MSR, supers, 3 battles) 10,973
+compared, 0 mismatches; random depths with mispredicts (JUR, fireballs) 14,061 compared, 0 mismatches. The Peers pass
+of EMBER_DETERMINISM.md section 8, det tree built from a0ae523d (library 7703bb908), every pair RESULT EQUAL (peers,
+stream, clock, ignored), every log's seed audit "the table and the scan agree":
+
+| set | bot | same (2 desktop) | camcross (desktop v laptop fullscreen) | camaspect (laptop 4:3 v desktop 16:9) |
+|---|---|---|---|---|
+| msr | corner | 11,811 (rerun: the first try's copy B took the select screens' picks) | 11,662 | 11,745 |
+| msr | pandora | - | 12,506 | 12,336 |
+| msr | supers | 9,771 | 9,810 | 9,665 |
+| projectiles | supers | 9,424 | 9,372 | 9,400 |
+| msr | tags | 15,502 | 15,349 | 15,405 |
+| guests | supers | 8,258 | 8,152 | - |
+| tekken2 | supers | 8,759 | 8,847 | - |
+
+Two laptop copies (one unfocused), three each: items 8,955 / 9,068 / 9,098, tekken 5,177 / 5,198 / 5,251, floors
+9,322 / 9,328 / 9,380. Every run held 54.9-60.2 fps. The section 8 ctest line needs `WINEPATH` naming the det build's
+vcpkg bin (30 GGPO and battle tests fail to load their DLLs without it; all 104 pass with it).
+
+**ember/training-2, ember/ranks merged; the beta package.** training-2 (8b9cdb3d): one Training battle object, one fill
+path for Versus and Training, a PickScreen per whose-pick, input layers; build 106/106, the wait-in-Training pair PASS
+(Setting diff 0) and Training from Home with the meter. ember/playtest merged and finished: version 0.1.0-beta.1 (SFV
+Ember's scheme), `scripts/package.ps1` run from a player build, a package-only boot on the laptop (first-start welcome
+over the main menu, the helper in 74 ms). `notes\sfxt\PUBLISH.md` is the hand-off.
+
 ### State and next steps, in order
 
-State: `ember/integration` at the commit that adds this text; 99a59b1a with library d4f81ac1a is the last build (104
-tests), staged on both laptop rigs and the desktop int rig.
+State: `ember/integration` at the commit that adds this text: ember/ranks (ddf50699) and ember/training-2 (fb250085)
+are merged and not built yet; f2771133 (library d4f81ac1a) is the last lab build (106 tests), staged on both laptop
+rigs and the desktop int rig; the beta package (0.1.0-beta.1, 5e714296, library c9033c8ab) is in
+`D:\sfxt-release\0.1.0-beta.1` and `notes\sfxt\PUBLISH.md` is its hand-off. hp1-hfp-tags (Rolento & Poison v Law &
+Bryan, Half Pipe, tags bot, delay 0): 692/692 equal; the 2v2 engineer's synctest defect (projectile vectors after a
+depth-5 load) is in the Local hash only and needs a deeper rollback than a laptop pair makes: the lab has it.
 
-1. The pad checks (the pause menu's Character Select, recording and the dummy's reply from a pad, the pad's Go now, the
-   chord's hold) are the third training engineer's (`ember/training-2`), with training's structure findings.
-2. The final pass when the coordinator calls it: the reduced cross-machine pass (EMBER_DETERMINISM.md section 8), two-copy
-   delay 0 and 2 on All floors, Windows v Proton once (with `sfxt-wvp.sh`'s new wait), the shell at three sizes.
-3. With the lab: tag and Cross Art counts; with the library (Kate): the optional `MatchGone` adapter call.
-4. Not run: the chord's hold on the fight's directions (the virtual pad is not the game's player-1 device), silencing and
-   warnings (the bridge's moderation), the match strip (SFxT's HUD measured, a design choice).
+1. When `ember/launcher` lands: merge it (with ranks and training-2 already in), one build, tests, addresses, the
+   wait-in-Training pair (the pause menu held open during the call holds the call: the room's Ready timeout still
+   applies), a delay-0 pair.
+2. The lab's fix for the projectile vectors (`ember/game`): merge, build, a synctest set of the repro (random<=8, tags,
+   HFP, RLN,PSN,LAW,BRY, seeds 722/f2000722).
+3. Then the package again (`pkg-build.sh` on the laptop: player build, helper, `scripts/package.ps1`), a package-only
+   boot and a private room and match between the desktop and the laptop from the package alone; PUBLISH.md's commit,
+   library and hash rows filled again.
+4. Not run: the chord's hold on the fight's directions on a real pad, silencing and warnings (the bridge's moderation),
+   the match strip (a design choice), public rooms and ranks (the bridge deploy, Kate's).

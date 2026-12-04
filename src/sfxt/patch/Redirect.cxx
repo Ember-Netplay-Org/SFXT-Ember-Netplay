@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "Patch.hxx"
+#include "../net/VoiceLanguage.hxx"
 #include "../../game/HookSet.hxx"
 
 namespace sfxt::patch {
@@ -150,14 +151,6 @@ void SetRedirect(const std::wstring& game, const std::wstring& overlay, const st
 
 std::wstring Redirected(const std::wstring& path) { return Lookup(path.c_str()); }
 
-std::wstring GameFolder() {
-	wchar_t exe[MAX_PATH];
-	const DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH);
-	if (!n || n >= MAX_PATH) return {};
-	if (wchar_t* slash = wcsrchr(exe, L'\\')) *slash = 0;
-	return exe;
-}
-
 std::string DataFingerprint(const std::wstring& manifest, const std::wstring& game) {
 	Manifest m;
 	std::string error;
@@ -185,6 +178,8 @@ void ClearRedirect() { g_served.clear(); }
 size_t AttachRedirect(game::HookSet& hooks, const std::wstring& game, const std::wstring& overlay) {
 	std::vector<std::wstring> paths;
 	for (const std::string& p : ReadOverlayIndex(overlay)) paths.push_back(Widen(p));
+	// Ember's own language setting (net/VoiceLanguage.hxx kLanguageFile), which the launcher writes beside the overlay's files.
+	if (FileSize(overlay + L"\\" + net::kLanguageFile) >= 0) paths.push_back(net::kLanguageFile);
 	Index(game, overlay, paths);
 	if (g_served.empty() || Inside(game, g_overlay)) {
 		g_served.clear();

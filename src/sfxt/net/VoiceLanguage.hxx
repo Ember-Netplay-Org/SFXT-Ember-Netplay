@@ -22,4 +22,26 @@ inline bool JapaneseVoices(const char* cfg, const char* registry) {
 	return registry && !strncmp(registry, "1041", 4);
 }
 
+// Ember's own language.cfg (Kate, 2026-12-04; notes/sfxt/SAVES_AND_VERSIONS.md B.2): the language is Ember's setting, written
+// once by the launcher into the patch overlay and served at the game's language.cfg (patch/Redirect), so the game never
+// reads the registry key another install shares, and the game folder is never written. Seeded from the game's choice as
+// it stands: language.cfg's name when it names one, else the registry value as a Windows language id (1041 Japanese, as
+// the game reads it; the other ids by their language, which only the Japanese one is verified to match in the exe),
+// else English.
+inline const char* SeedLanguage(const char* cfg, const char* registry) {
+	if (cfg)
+		for (const char* name : kGameLanguages)
+			if (!strncmp(cfg, name, 3)) return name;
+	struct Id { const char *lcid, *language; };
+	constexpr Id kIds[] = {{"1041", "JPN"}, {"1033", "ENG"}, {"2057", "ENG"}, {"1036", "FRA"}, {"1040", "ITA"}, {"1031", "GER"},
+	                       {"3082", "SPA"}, {"1034", "SPA"}, {"1042", "KOR"}, {"1049", "RUS"}, {"1045", "POL"}, {"1028", "CHT"},
+	                       {"2052", "CHS"}, {"1046", "POR"}, {"2070", "POR"}, {"1029", "CZE"}};
+	if (registry)
+		for (const Id& id : kIds)
+			if (!strncmp(registry, id.lcid, 4)) return id.language;
+	return "ENG";
+}
+
+// The file's name, at the game folder's root and in the overlay.
+constexpr const wchar_t* kLanguageFile = L"language.cfg";
 } // namespace sfxt::net

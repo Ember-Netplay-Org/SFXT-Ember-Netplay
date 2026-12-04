@@ -4,9 +4,11 @@
 cmake_minimum_required(VERSION 3.25)
 project(sfxt_ember LANGUAGES CXX RC)
 
-set(SFXT_VERSION "1.0.0")
-# The beta until 1.0.0 is stable: beta.<n>, one up for each bugfix release (shown as "Beta <n>"); empty for a stable.
-set(SFXT_PRERELEASE "beta.15")
+set(SFXT_VERSION "0.1.0")
+# SFxT Ember on the Ember library starts its own line, as SFV Ember did: 0.1.0-beta.<n> (tag v0.1.0-beta.<n>), one up for
+# each beta package (shown as "Beta <n>"); empty for a release. It sorts below FRaccie's 1.0.0-beta.15 on purpose: a new
+# line, published as a pre-release.
+set(SFXT_PRERELEASE "beta.1")
 
 # The version, for the log, the version resources and the package names. A nightly build appends a suffix
 # (scripts/build.ps1 -VersionSuffix -nightly.<date>.<commit>); version.txt holds the whole of it for the scripts.
@@ -78,7 +80,7 @@ set(SFXT_ROOT "${CMAKE_CURRENT_SOURCE_DIR}")
 set(SFXT_SRC "${SFXT_ROOT}/src/sfxt")
 file(TO_NATIVE_PATH "${SFXT_ROOT}/" SFXT_SOURCE_ROOT)
 add_executable(SfxtLauncher WIN32 "${SFXT_SRC}/Launcher.cxx" "${SFXT_SRC}/patch/Patch.cxx")   # packed as sfxt-ember-launcher.exe
-target_link_libraries(SfxtLauncher PRIVATE ${LIB_DETOURS} shell32 advapi32 bcrypt nlohmann_json::nlohmann_json)
+target_link_libraries(SfxtLauncher PRIVATE ${LIB_DETOURS} shell32 advapi32 bcrypt ole32 uuid nlohmann_json::nlohmann_json)
 target_include_directories(SfxtLauncher PRIVATE "${DETOURS_INCLUDE_DIR}")
 # The binaries name their debug file by name, not by the build PC's path; __FILE__ starts at the checkout.
 target_link_options(SfxtLauncher PRIVATE "/PDBALTPATH:%_PDB%")

@@ -143,13 +143,13 @@ int main() {
 
 	// Started by itself, as XLiveLessNess was: the sidecar before the entry point, with the launcher's environment.
 	Write(ini, "EmberDir=..\\ember\r\n");
-	ExpectSidecar(Start(game), "data=" + emberData + ";fast=1;envfile=1;steam=209120;dep=1");
+	ExpectSidecar(Start(game), "data=" + emberData + ";fast=1;envfile=1;steam=(unset);dep=1");
 
 	// The user's own data dir and fast boot are kept; Portable=0 leaves the data dir to the usual rule.
 	ExpectSidecar(Start(game, {{L"SFXT_DATA_DIR", L"C:\\elsewhere"}, {L"SFXT_FAST_BOOT", L"0"}}),
-		"data=C:\\elsewhere;fast=0;envfile=1;steam=209120;dep=1");
+		"data=C:\\elsewhere;fast=0;envfile=1;steam=(unset);dep=1");
 	Write(ini, "EmberDir=" + Narrow(ember) + "\r\nPortable=0\r\n");
-	ExpectSidecar(Start(game), "data=(unset);fast=1;envfile=1;steam=209120;dep=1");
+	ExpectSidecar(Start(game), "data=(unset);fast=1;envfile=1;steam=(unset);dep=1");
 
 	// The launcher's start: its sidecar is injected, ember.ini is not read.
 	Write(ini, "EmberDir=..\\ember\r\n");

@@ -6,10 +6,12 @@
 //
 // The game's pictures are the picker's (SfxtPictures): a fighter is their face from the game's select screen, for the
 // portrait and the figure alike (the game has no picture of a whole fighter, nor of a costume or a colour), the partner
-// is theirs, and a stage its picture's card. Ember's own pictures (input prompts, flags) load as in every game.
+// is theirs, a stage its picture's card, and a rank the game's Battle Class emblem. Ember's own pictures (input prompts,
+// flags) load as in every game.
 #include "ember/SfxtCatalog.hxx"
 #include "ember/SfxtOverlay.hxx"
 #include "ember/SfxtPictures.hxx"
+#include "ember/SfxtRanks.hxx"
 #include "ember/SfxtRoster.hxx"
 
 #include "common/GameCatalog.hxx"
@@ -93,7 +95,12 @@ SelectionImage SelectionArt::Stage(int choice)
 	if (const auto place = sfxte::roster::VersusStageOf(choice)) return sfxte::overlay::Pictures().Stage(place->stage);
 	return choice == sfxte::catalog::kRandomStage ? sfxte::overlay::Pictures().RandomStage() : Missing();
 }
-SelectionImage SelectionArt::RankingEmblem(const std::string&) { return Missing(); }
+// A Battle Class emblem by its entry in the game's emblem archive (Branding::rankingClasses, SfxtRanks.hxx); an entry that
+// is not one of the ten is missing.
+SelectionImage SelectionArt::RankingEmblem(const std::string& entry)
+{
+	return sfxte::overlay::Pictures().Emblem(sfxte::ranks::ClassOfEmblem(entry));
+}
 // No digits or lettering of the game's: points in Ember's font.
 SelectionArt::GameSheet SelectionArt::PointDigitFiles() const { return {}; }
 SelectionArt::GameSheet SelectionArt::LetterFiles() const { return {}; }

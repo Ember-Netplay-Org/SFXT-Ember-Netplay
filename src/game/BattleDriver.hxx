@@ -38,8 +38,8 @@ public:
 void SetBattleDriver(BattleDriver* driver);
 
 // Told after each call of the update detour has returned, whoever ran it (the game's own update, or the driver's step):
-// the battle as the frame it presents left it. One watch; it reads the battle and changes nothing (Training's frame
-// meter, src/ember/SfxtFrameMeter). Null: none.
+// the battle as the frame it presents left it. One watch; it reads the battle and changes nothing (Ember's Training
+// battle, src/ember/SfxtTrainingBattle). Null: none.
 using UpdateWatch = void (*)(void* system);
 void SetUpdateWatch(UpdateWatch watch);
 

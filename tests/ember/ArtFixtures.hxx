@@ -63,6 +63,17 @@ inline Bytes PackEmb(const std::vector<Entry>& entries, bool withNames = true)
 	return bytes;
 }
 
+// One DXT1 block: two 565 colours and every pixel's index `index` (index 3 is transparent black where c0 <= c1).
+inline Bytes Dxt1Block(std::uint16_t c0, std::uint16_t c1, int index)
+{
+	std::uint32_t indices = 0;
+	for (int i = 0; i < 16; ++i) indices |= static_cast<std::uint32_t>(index) << (2 * i);
+	Bytes block{static_cast<std::uint8_t>(c0), static_cast<std::uint8_t>(c0 >> 8), static_cast<std::uint8_t>(c1),
+		static_cast<std::uint8_t>(c1 >> 8), 0, 0, 0, 0};
+	PutWord(block, 4, indices);
+	return block;
+}
+
 // An #EMZ of `content`: the 16-byte header and a raw deflate stream.
 inline Bytes PackEmz(const Bytes& content)
 {

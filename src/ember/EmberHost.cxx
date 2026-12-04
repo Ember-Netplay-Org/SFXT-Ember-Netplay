@@ -4,13 +4,13 @@
 #include "ember/PlayerName.hxx"
 #include "ember/RoomBattle.hxx"
 #include "ember/SfxtCostumes.hxx"
-#include "ember/SfxtFrameMeter.hxx"
 #include "ember/SfxtGame.hxx"
 #include "ember/SfxtOverlay.hxx"
 #include "ember/SfxtPickStore.hxx"
 #include "ember/SfxtSettings.hxx"
 #include "ember/SfxtShell.hxx"
 #include "ember/SfxtTraining.hxx"
+#include "ember/SfxtTrainingBattle.hxx"
 #include "ember/SfxtTrainingHost.hxx"
 #include "game/D3D9Hooks.hxx"
 #include "game/FramePart.hxx"
@@ -310,6 +310,7 @@ void InstallEmber(sfxt::game::HookSet& hooks, const SidecarLayer& layer, bool ho
 {
 	UseTestName(layer.testName); // before xlive asks for the name, in the game's first GFWL call
 	UseRigPickFile(layer.rigPickFile);
+	UseStandInView(layer.standInView);
 	if (!hookD3D9) return;
 	s_state = HostState::WaitingForMenu;
 	s_layer = layer;
@@ -321,8 +322,8 @@ void InstallEmber(sfxt::game::HookSet& hooks, const SidecarLayer& layer, bool ho
 	// The game's Quit leaves the room through ExitProcess's detour.
 	s_exitProcess = reinterpret_cast<ExitProcessFn>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "ExitProcess"));
 	hooks.AttachSystem(reinterpret_cast<void**>(&s_exitProcess), reinterpret_cast<void*>(&ExitProcessDetour), "ExitProcess");
-	InstallFrameMeter(); // over the game's Training battles (SfxtFrameMeter)
-	InstallTrainingHost(); // Ember's lab over them (SfxtTrainingHost, SfxtTrainingLab)
+	InstallTrainingBattle(); // the game's Training battles: the meter, the hitboxes, the lab (SfxtTrainingBattle)
+	InstallTrainingHost(); // the lab's controls and HUD over them (SfxtTrainingHost)
 	overlay::OverlayUi ui = ShellUi();
 	ui.developer = layer.developer;
 	ui.artRoot = layer.artRoot;

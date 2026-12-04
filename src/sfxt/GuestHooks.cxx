@@ -9,6 +9,7 @@
 
 #include "Guests.hxx"
 #include "Sfxt.hxx"
+#include "game/ModulePlace.hxx"
 #include "patch/Redirect.hxx"
 
 namespace sfxt::guests {
@@ -22,7 +23,7 @@ State g_state = State::Off;
 uint8_t g_playable;
 
 bool Exists(const char* relative) {
-	static const std::wstring game = patch::GameFolder();
+	static const std::wstring game = game::GameFolder();
 	if (game.empty()) return false;
 	std::wstring path = game + L'\\';
 	for (const char* c = relative; *c; ++c) path += static_cast<wchar_t>(*c);

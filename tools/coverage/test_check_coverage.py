@@ -106,6 +106,11 @@ class DeclaredTest(unittest.TestCase):
         camera = [g for g in rows if g["when"] == "FacesCamera"]
         self.assertEqual(camera[0]["ranges"], [(0x6C + 4, 0x9C + 4)])
 
+    def test_action_holders_read_from_the_source(self):
+        with open(os.path.join(self.REPO, "src", "game", "battle", "HashMasks.cxx"), encoding="utf-8") as f:
+            holders = declared._action_holders(f.read())
+        self.assertEqual([v.offset for v in holders(0x174)], [0x174, 0x174 + 0x20C, 0x174 + 0x364])
+
 
 class ConstantsTest(unittest.TestCase):
     """declared.Constants: the one reader of the code's numbers."""

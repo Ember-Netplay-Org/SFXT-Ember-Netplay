@@ -118,19 +118,20 @@ training::FighterSample MeterFeed::Sample(const sfxt::game::FighterFrame& frame,
 }
 
 MeterPair MeterFeed::Feed(const sfxt::game::FighterFrames& fighters) {
-	// A projectile came out: the move of a fighter whose script has no attack box of its own threw it.
-	bool out = false;
+	// A projectile came out: its owner's move threw it, when that move's script has no attack box of its own.
+	ProjectilesOut out{};
 	for (const sfxt::game::ProjectileFrame& now : fighters.projectiles) {
 		const auto before = std::find_if(projectiles_.begin(), projectiles_.end(),
 			[&](const sfxt::game::ProjectileFrame& was) { return was.actor == now.actor; });
-		out = out || before == projectiles_.end() || now.action != before->action || now.frame < before->frame;
+		const bool fresh = before == projectiles_.end() || now.action != before->action || now.frame < before->frame;
+		if (const std::optional<std::uint8_t> side = sfxt::game::SideOfCharaIndex(now.owner); fresh && side) out[*side] = true;
 	}
 	projectiles_ = fighters.projectiles;
-	projectileOut_ = out;
+	projectilesOut_ = out;
 	MeterPair samples;
 	for (int side = 0; side < 2; ++side) {
 		const sfxt::game::FighterFrame& own = fighters.sides[side];
-		samples[side] = Sample(own, moves_[side], out && own.move.valid && own.move.script.attacks.empty());
+		samples[side] = Sample(own, moves_[side], out[side] && own.move.valid && own.move.script.attacks.empty());
 	}
 	return samples;
 }

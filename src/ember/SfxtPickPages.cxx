@@ -254,6 +254,19 @@ art::Board WithRandom(art::Board board)
 	return board;
 }
 
+art::Board BoardFor(Whose whose, art::Board board)
+{
+	if (RulesOf(whose).random) return WithRandom(std::move(board));
+	// The game's own layout has a Random cell ("?"): a pick that is never Random has no card there.
+	std::erase_if(board.cells, [](const art::BoardCell& c) { return c.id == art::kRandomCell; });
+	return board;
+}
+
+Rights RightsOf(Whose whose, bool editable, bool roomStage)
+{
+	return {editable, RulesOf(whose).stage && roomStage};
+}
+
 std::string CardOf(int boardId)
 {
 	return boardId == art::kRandomCell ? std::string(kRandomCard) : kFighterCard + std::to_string(boardId);

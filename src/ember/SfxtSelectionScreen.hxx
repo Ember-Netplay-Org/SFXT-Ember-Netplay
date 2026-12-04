@@ -1,12 +1,13 @@
 #pragma once
 
-// SFxT's picker for Ember's shell: everything of the player's pick that the shell's seams ask of the game
-// (ember::ShellGame's FillView, StepSelection, AddPick and DrawSelection), behind one class, so the shell (SfxtShell)
-// only forwards to it. Its pages are SF4 and SFV Ember's, for a team of two (docs/design/EMBER_PICKER.md): the game's own
-// select board with the team pane beside it, the team page's value rows, and the stage cards. What each page lists and
-// does is SfxtPickPages, its drawing SfxtPickDraw, its pictures SfxtPictures; this class wires them to the shell's menu,
-// the stored pick (SfxtPickStore) and the runtime's Random. One picker is the player's, another Training's dummy's
-// (Whose::Dummy): the same pages, without Random and without the stage, on the dummy's own stored team.
+// SFxT's picker for Ember's shell (docs/design/EMBER_PICKER.md). Its pages are SF4 and SFV Ember's, for a team of two:
+// the game's own select board with the team pane beside it, the team page's value rows, and the stage cards. What each
+// page lists and does is SfxtPickPages, its drawing SfxtPickDraw, its pictures SfxtPictures.
+//   - PickScreen: the pages over one stored pick (SfxtPickStore), the player's or Training's dummy's, each with its own
+//     looks and what it may hold (RulesOf: the player's Random on the board and the stage where the room lets them choose
+//     it, the dummy's neither). Every read and write of the store names its pick.
+//   - SfxtPicker: the player's pick at the shell's seams (ember::ShellGame's FillView, StepSelection, AddPick, the
+//     runtime's Random roll), so the shell (SfxtShell) only forwards to it; the shell draws a PickScreen of each pick.
 //
 // Game thread (the overlay draws there), inside the shell's frame.
 
@@ -21,23 +22,15 @@
 
 namespace sfxte {
 
-class SfxtPicker {
+using PickSnapshot = ember::ShellGame::RuntimeSnapshot;
+
+// The pick screen of one stored pick.
+class PickScreen {
 public:
-	using Snapshot = ember::ShellGame::RuntimeSnapshot;
-	explicit SfxtPicker(Whose whose = Whose::Player) : whose_(whose) {}
-	// The pick's part of the shell's view (the team's names and look, the partner as the table page's Ultra row, the
-	// stage).
-	void FillView(const Snapshot& snapshot, sf4e::ui::ShellView& view);
-	// Every overlay frame, shown or not: a new roll of the runtime's for a Random point becomes the team's point (once per
-	// roll, in its remembered look), and the runtime hears whether the point is Random and the team each roll would make.
-	void FollowRandom(const Snapshot& snapshot);
-	// The table page's Ultra (the partner) and Appearance (the point's colour) steps; false when the pick cannot change.
-	bool Step(const sf4e::ui::SelectionStep& step, const Snapshot& snapshot) const;
-	// The team and stage a Ready carries.
-	void AddPick(sf4e::commands::Ready& ready) const;
+	explicit PickScreen(Whose whose) : whose_(whose) {}
 	// The pick screen, one frame.
-	void Draw(const Snapshot& snapshot);
-	// Training select's Dummy row: "Ryu & Ken / Costume 1, Colour 1", the dummy's team as its summary.
+	void Draw(const PickSnapshot& snapshot);
+	// The pick in a line: "Ryu & Ken / Costume 1, Colour 1" (Training select's Dummy row).
 	std::string Summary() const;
 
 private:
@@ -51,10 +44,27 @@ private:
 	Whose whose_;
 	sf4e::ui::GameMenu menu_;
 	pickpages::PickerState state_;
-	// The runtime's last roll taken into the team (RuntimeSnapshot::randomRoll); 0 for none.
-	std::uint64_t rollTaken_ = 0;
 	std::string notice_;
 	double noticeUntil_ = 0;
+};
+
+// The player's pick, as the shell's seams ask for it.
+class SfxtPicker {
+public:
+	// The pick's part of the shell's view (the team's names and look, the partner as the table page's Ultra row, the
+	// stage).
+	void FillView(const PickSnapshot& snapshot, sf4e::ui::ShellView& view);
+	// Every overlay frame, shown or not: a new roll of the runtime's for a Random point becomes the team's point (once per
+	// roll, in its remembered look), and the runtime hears whether the point is Random and the team each roll would make.
+	void FollowRandom(const PickSnapshot& snapshot);
+	// The table page's Ultra (the partner) and Appearance (the point's colour) steps; false when the pick cannot change.
+	bool Step(const sf4e::ui::SelectionStep& step, const PickSnapshot& snapshot) const;
+	// The team and stage a Ready carries.
+	void AddPick(sf4e::commands::Ready& ready) const;
+
+private:
+	// The runtime's last roll taken into the team (RuntimeSnapshot::randomRoll); 0 for none.
+	std::uint64_t rollTaken_ = 0;
 };
 
 } // namespace sfxte

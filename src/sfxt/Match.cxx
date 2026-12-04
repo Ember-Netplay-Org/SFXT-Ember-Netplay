@@ -42,6 +42,11 @@ bool g_padLog;
 // Fast boot (FastBoot.hxx, FAST_BOOT.md §6). g_fastBootPress is done from the start when fast boot is off.
 bool g_fastBoot, g_countdownFrozen;
 fastboot::Press g_fastBootPress;
+// The game's notices fast boot answers (FastBoot.hxx NoticeAnswer): the dialog manager that opened the one waiting. Behind
+// a lock: DialogOpen was never proven to run on the pad update's thread.
+std::mutex g_noticeAnswerLock;
+fastboot::NoticeAnswer g_noticeAnswer;
+const BYTE* g_dialogManager;
 
 // Seconds since this process was created (the player's wait from the launcher's start).
 double SecondsSinceStart() {
@@ -171,6 +176,34 @@ void FastBootPress(BYTE* manager) {
 	Log("fastboot: Start at the title (pad %d, device %d, press %d)", pad, static_cast<int>(entry[pad * kPadEntry / 4]), g_fastBootPress.Presses());
 }
 
+// The waiting notice's box as the dialog manager shows it (NOTICES.md 2): manager +0x0C the shown window (+0x48 its
+// state, 3 idle and reading the pads; +0x64 its handle), +0x14 the manager's step (0 idle, 2 shown). Idle: ours is the
+// one shown and reads the pads; gone: the manager has no dialog at all.
+fastboot::Box NoticeBox() {
+	const auto field = [](const BYTE* at, size_t offset) { return *reinterpret_cast<const uint32_t*>(at + offset); };
+	const auto* window = reinterpret_cast<const BYTE*>(static_cast<uintptr_t>(field(g_dialogManager, 0x0C)));
+	const uint32_t step = field(g_dialogManager, 0x14);
+	if (step == 0) return fastboot::Box::Gone;
+	return step == 2 && window && field(window, 0x64) == g_noticeAnswer.Handle() && field(window, 0x48) == 3 ? fastboot::Box::Idle
+	                                                                                                     : fastboot::Box::Opening;
+}
+
+// The waiting notice's answer (FastBoot.hxx NoticeAnswer), on the first pad with a device (the one that pressed Start).
+void AnswerNotice(BYTE* manager) {
+	std::lock_guard<std::mutex> hold(g_noticeAnswerLock);
+	if (!g_noticeAnswer.Waiting()) return;
+	const uint32_t press = g_noticeAnswer.Frame(NoticeBox());
+	if (!press) return;
+	auto* entry = reinterpret_cast<DWORD*>(manager);
+	int devices[4];
+	for (int i = 0; i < 4; ++i) devices[i] = static_cast<int>(entry[i * kPadEntry / 4]);
+	const int pad = fastboot::PickPad(devices);
+	if (pad < 0) return;
+	Press(entry + pad * kPadEntry / 4, press);
+	Log("fastboot: notice %s answered: %s (pad %d, press %d)", g_noticeAnswer.Current()->id, g_noticeAnswer.Current()->what, pad,
+	    g_noticeAnswer.Presses());
+}
+
 // A lab build's work on the menu pads each update (SetMenuPadDevelopment), null in a player build.
 void (*g_padDevelopment)(DWORD* entries);
 
@@ -189,6 +222,7 @@ void __stdcall PadUpdateHook(BYTE* manager) {
 	}
 	game::ApplyMenuPadHold(reinterpret_cast<uint32_t*>(entry)); // Ember's menu, or a main menu a room locks
 	FastBootPress(manager); // after the hold: the boot's press goes ahead while an overlay is open
+	AnswerNotice(manager);
 	if (g_padDevelopment) g_padDevelopment(entry); // a lab build's: the harness's presses, the developer's Versus
 	game::MenuPadsUpdated(reinterpret_cast<uint32_t*>(entry)); // entering Versus, and Start masked in an Ember battle
 }
@@ -217,6 +251,12 @@ uint32_t __fastcall DialogOpenHook(void* self, void* edx, uintptr_t type, const 
 	const std::string name = id ? std::string(game::ViewOf(id)) : std::string();
 	if (id) Log("dialog: %s", name.c_str());
 	const uint32_t handle = g_dialogOpen(self, edx, type, id, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12);
+	if (const fastboot::Notice* notice = g_fastBoot && id ? fastboot::KnownNotice(name, static_cast<unsigned>(type)) : nullptr) {
+		std::lock_guard<std::mutex> hold(g_noticeAnswerLock);
+		g_dialogManager = static_cast<const BYTE*>(self);
+		g_noticeAnswer.Opened(*notice, handle);
+		Log("fastboot: notice %s to answer: %s (handle %u)", name.c_str(), notice->what, handle);
+	}
 	if (id) {
 		std::lock_guard<std::mutex> hold(g_noticeLock);
 		if (!g_dialogsSeen.empty()) g_dialogsSeen += ", ";

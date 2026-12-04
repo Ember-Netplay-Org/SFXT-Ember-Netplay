@@ -158,11 +158,15 @@ void AVisitOpensTheEditorLeavesTheGameToThePlayerAndComesBack() {
 	CHECK(journey.Start({"CNL", 0, 0}, Place::MainMenu, SeatState::Free, 7) == EditRefusal::Busy);
 	std::uint32_t commits = 7;
 	int frame = 0;
+	int handedOver = 0;
 	for (; journey.Now() != EditorJourney::Stage::Editing && frame < 2000; ++frame) {
 		Ask ask;
 		CHECK(!journey.Step(game.See(), commits, ask));
+		handedOver += ask.editorHandedOver;
 		game.Answer(ask);
 	}
+	// Said once, on the step that gives the player the editor.
+	CHECK_EQ(handedOver, 1);
 	CHECK(game.fighter == "CNL" && game.costume == 1 && game.slot == 2);
 	CHECK_EQ(game.shows, 0); // a visit's editor is brought there by its own pages: its windows say what it shows
 	CHECK_EQ(game.pages, 3);

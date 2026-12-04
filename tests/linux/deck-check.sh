@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The read-only check on a real Steam Deck (or any Linux box with Steam): copies install-linux.sh and steam-shortcut.py
-# to a temp folder there, lists the non-Steam shortcuts, locates the game, runs the installer's --dry-run for the Steam
-# game and for a Community copy under ~/Games, then removes the temp folder. No Steam file is written: the dry run
+# to a temp folder there, lists the non-Steam shortcuts, runs the installer's --dry-run (the copy it finds) and for a
+# Community copy under ~/Games, then removes the temp folder. No Steam file is written: the dry run
 # prints the writes it would make. From Windows: wsl -e bash tests/linux/deck-check.sh deck@192.168.0.178
 set -euo pipefail
 
@@ -24,8 +24,7 @@ scp -q -o BatchMode=yes "$REPO/scripts/linux/install-linux.sh" "$REPO/scripts/li
 	echo "== Steam root: ${STEAM:-none}"
 	if [ -n "$STEAM" ]; then
 		echo "== shortcuts"; python3 -I steam-shortcut.py list --steam "$STEAM" || true
-		echo "== locate 209120"; python3 -I steam-shortcut.py locate --steam "$STEAM" || true
-		echo "== dry run, Steam game"; bash install-linux.sh --dry-run || true
+		echo "== dry run, the copy found"; bash install-linux.sh --dry-run || true
 		GAME=$(find ~/Games -maxdepth 4 -name SFTK.exe -printf '%h\n' 2>/dev/null | head -n1)
 		if [ -n "$GAME" ]; then
 			echo "== dry run, Community copy $GAME"; bash install-linux.sh --dry-run --game-dir "$GAME" || true

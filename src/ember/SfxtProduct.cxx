@@ -13,6 +13,7 @@
 // that bridge too (no account service apart), so nothing of SFxT reaches another game's bridge.
 
 #include "common/ProductIdentity.hxx"
+#include "ember/SfxtRanks.hxx"
 #include "EmbeddedBrand.hxx"
 
 namespace {
@@ -61,7 +62,8 @@ constexpr ember::ProductIdentity kSfxtEmber = {
 		// A seat shows a fighter only where its player shared a pick: SFxT Ember has no profile main yet.
 		true,
 		false,
-		nullptr,
+		// The bands as the game's own Battle Classes, D to Grand Master, with its emblems (SfxtRanks.hxx).
+		sfxte::ranks::kBattleClasses,
 		nullptr,
 		false,
 		0,

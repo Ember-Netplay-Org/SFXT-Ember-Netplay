@@ -194,6 +194,17 @@ class _Vector:
     offset: int
 
 
+def _action_holders(text):
+    """HashMasks.cxx's ActionHolders(attackVector) as a function of the attack vector's offset: the action holder
+    vectors it builds, at their offsets from that one, in order. None when the source has no such function."""
+    body = re.search(r"ActionHolders\(std::uint32_t attackVector\)\s*\{(.*?)\n\}", text, re.S)
+    if not body:
+        return None
+    adds = [int(add, 0) if add else 0
+            for add in re.findall(r"\{\s*attackVector(?:\s*\+\s*%s)?\s*," % NUMBER, body.group(1))]
+    return lambda first: [_Vector(first + add) for add in adds]
+
+
 def _ranges_expr(expr, defs):
     """Evaluate a mask ranges expression of HashMasks.cxx into [(begin, end)] (memento offsets), or into [_Vector] for
     an expression of vectors (VectorsAt, a Join of them)."""
@@ -237,6 +248,8 @@ def masks(repo):
     net = _net_constants(repo)
     text = re.sub(r"net::(k\w+)", lambda m: "0x%X" % net[m.group(1)] if m.group(1) in net else m.group(0), text)
     defs, unresolved = {}, {}
+    if holders := _action_holders(text):
+        defs["ActionHolders"] = holders
     for name, value in re.findall(r"constexpr std::uint32_t (k\w+)\s*=\s*%s;" % NUMBER, text):
         defs[name] = int(value, 0)
     for name, body in re.findall(r"constexpr std::array<HashedVector, \d+> (k\w+)\s*=\s*\{\{(.*?)\}\};", text, re.S):
@@ -246,7 +259,7 @@ def masks(repo):
             defs[name] = _ranges_expr("[" + body + "]", defs)
         except (NameError, SyntaxError, TypeError) as e:
             unresolved[name] = str(e)  # the region masks built from casts: an error only if a class row uses one
-    for name, body in re.findall(r"constexpr auto (k\w+)\s*=\s*((?:Join|VectorsAt|Whole|Range)[^;]*);", text, re.S):
+    for name, body in re.findall(r"constexpr auto (k\w+)\s*=\s*((?:Join|VectorsAt|Whole|Range|ActionHolders)[^;]*);", text, re.S):
         defs[name] = _ranges_expr(body, defs)
     groups = {}
     for name, body in re.findall(r"constexpr MaskGroup (k\w+)\[\]\s*=\s*\{(.*?)\};", text, re.S):

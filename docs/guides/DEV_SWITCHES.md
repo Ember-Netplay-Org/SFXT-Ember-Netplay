@@ -13,7 +13,7 @@ build reads it too (the port base's own: data folder, instances, saves, fast boo
 |---|---|---|
 | `SFXT_DATA_DIR` | both | The data folder: `sfxt.log`, `sfxt-launcher.log`, `xlive.log`, `press.txt`, state dumps (default `%APPDATA%\sfxt`). |
 | `SFXT_INSTANCE` | both | Any value: several copies may run on one PC (the launcher's and the sidecar's one-game check let them). |
-| `SFXT_DOCUMENTS=instance` | both | The game's Documents (save, `config.ini`) are `<data dir>\documents`. |
+| (none) | sidecar | The game's Documents (save, `config.ini`, `input.ini`) are always `<data dir>\documents`: Ember's own save (docs/design/EMBER_LAUNCHER.md). `SFXT_DOCUMENTS` is no longer read. |
 | `SFXT_SAVE_XUID=online` | both | A save per signed-in XUID instead of the one offline save. |
 | `SFXT_FAST_BOOT` | both | `1` (default) goes straight to the main menu, `0` runs the game's own boot; the launcher's `--fast-boot on/off` saves it. |
 | `SFXT_RENDER_THREAD=1` | both | Keeps `config.ini`'s render thread setting (default: forced off). |
@@ -28,6 +28,7 @@ build reads it too (the port base's own: data folder, instances, saves, fast boo
 | `SFXT_LAUNCHED` | both | Set by the launcher for `xlive.dll`: the game was started by the launcher. |
 | `SFXT_OVERLAY=0` | both | No Direct3D hooks: no overlay at all, so neither Ember's shell nor its runtime (docs/design/EMBER_SHELL.md). |
 | `SFXT_NAME` | lab | A test copy's name in Ember's rooms and in the game's own Battle Profile (xlive, `src/ember/PlayerName`; the two-copy rig's `player1`, `player2`), never saved in its settings. |
+| `SFXT_DEV_CLASSES=<name>:<band>[,<name>:<band>...]` | lab | What SFxT's bridge (not deployed) would send of each named player's Battle Class, band 1 (D) to 10 (Grand Master), 0 for placing ("?"): on every room member of that name (seats, Members, their cards, the results) and, for this copy's own `SFXT_NAME`, on the player's card as the rankings standing gives it (`src/ember/DevBridge`, through `SidecarLayer::standInView`; docs/design/EMBER_RANKS.md). Only the shell's view of each frame is changed. |
 | `SFXT_ART_ROOT` | lab | The folder the picker reads the game's pictures and select boards from, instead of the game's (an empty folder shows the picker with none: names on quiet tiles, the roster eight across). |
 | `SFXT_PRESENT_HOOK=0` | both | The overlay draws at the frame's end instead of in Present. |
 | `SFXT_FORCE_PICKS` | lab | The developer's Versus (`src/sfxt/DevLaunch.cxx`, a `BattleLaunch` through `game/VersusLaunch`): `RYU/1/1,KEN,KAZ,JIN` (side 1 point, partner, side 2 point, partner; costume and colour file from 1, optional; a fourth field is the customisation block of chara info +0x28: one palette id 0-63 for every cluster, `RYU/1/2/5`, or a save slot's ten ids separated by dots, `RYU/1/1/4.4.2.3.0.0.0.0.0.0`; docs/design/EMBER_COSTUMES.md). Armed whenever the main menu is in front: the next Versus, entered from the menu or by `command.txt`, is this match, select screens skipped, every player human, back at the main menu when it ends. |
@@ -44,7 +45,7 @@ build reads it too (the port base's own: data folder, instances, saves, fast boo
 | `SFXT_DEV_TRAINING=room` | lab | With `SFXT_DEV_ROOM`: seated and alone at the table, this copy takes the room's Wait in Training until its opponent sits down and the call brings it back; then it Readies as usual. |
 | `SFXT_DEV_SIT_WHEN=training[,<seconds>]` | lab | With `SFXT_DEV_ROOM`: this copy takes its seat only once another member of the room is in Training (the other copy's `SFXT_DEV_TRAINING=room`), with seconds that long after it first saw them there, so its seat is the call. |
 | `SFXT_DEV_TRAINING_DUMMY=<stand\|crouch\|jump\|cpu\|record\|playback>` | lab | Every Training launch's dummy starts its battle with that action (Training's setting, as the pause menu would leave it); the pause menu still changes it (src/ember/DevTraining.cxx). |
-| `SFXT_DEV_LAB=<recording>[,<seconds>]` | lab | In each Training battle, that long after it runs (5 s), Ember's lab loads the named recording (its recordings folder, `<settings>/recordings/<name>.json`) into the selected slot and plays it, looping, on the dummy. |
+| `SFXT_DEV_LAB=<recording>[,<seconds>][,p1]` | lab | In each Training battle, that long after it runs (5 s), Ember's lab loads the named recording (its recordings folder, `<settings>/recordings/<name>.json`) into the selected slot and plays it, looping, on the dummy; with `p1`, as Player 1 (the dummy stays the game's: with `SFXT_DEV_TRAINING_DUMMY=cpu` both sides fight). |
 | `SFXT_DEV_HITBOXES=1` | lab | The lab's hitbox viewer on for this process (training.json is not written). |
 | `SFXT_DEV_ROOM_TYPE=classic\|arcade\|king` | lab | With `SFXT_DEV_ROOM` on the host: the room's type (the units board of a team game is Arcade's and King's). Default Classic. |
 | `SFXT_DEV_LEAVE=<seconds>`, `seat:<seconds>`, `kick:<seconds>`, `close:<seconds>`, `quit:<seconds>` or `quit-seat:<seconds>` | lab | With `SFXT_DEV_ROOM`: this copy leaves the room that long into its first match (walking out mid-round), or that long after taking its seat; `kick:` and `close:` (the host) kick the other member or close the room that long after its seat (the guest may be in the colour editor: `SFXT_DEV_EDIT`, `SFXT_DEV_HOLD`); `quit:` (into the first match) and `quit-seat:` (after the seat) quit the game through `ExitProcess` on a thread of its own, the exit `EmberHost` hands to the game thread (the room is left there, the helper stops). |
@@ -63,3 +64,12 @@ build reads it too (the port base's own: data folder, instances, saves, fast boo
 | `SFXT_PRESENT_PROBE=1\|2` | lab | Lab builds: what each presented frame of a room's match shows across a rollback (`src/lab/PresentProbe.hxx`): the shown frame never goes back, no frame is shown mid-replay, one `rollback:` line per rollback (shown before, loaded, replayed, shown after, the correction of the frame the player saw: fighters, poses, camera, timer, live effects, orphans), a `present: battle:` line per battle. |
 | `SFXT_PAD_LOG=1` | both | Logs every change of the menu pads. |
 | `SFXT_SYNCTEST=<N>[,seed][,mispredict]` | lab | Lab builds (`SFXT_LAB=ON`): the rollback core owns the forced Versus (none of the sidecar's netcode is hooked) and runs its synctest at depth N (0: the reference run, no rollback). `src/lab/LabOptions.hxx` lists the lab's own switches: `SFXT_LAB_BOT`, `SFXT_LAB_SEED`, `SFXT_LAB_X1`, `SFXT_LAB_DISCOVER`, `SFXT_LAB_BYTES`, `SFXT_LAB_SHOTS`, `SFXT_LAB_HITCH_MS`, `SFXT_LAB_SOUND`. |
+
+## The launcher's own switches
+
+| Switch | What it does |
+|---|---|
+| `--game <folder>` | Plays that copy for this start; the remembered folder stays as it is. |
+| `--remember-game` | With `--game`: keeps that folder as the player's choice. |
+| `--choose-game` | Opens the folder page first. |
+| `--render-page <page> <png>` | Draws one launcher page into a 940 x 720 PNG and ends; nothing starts and nothing is read from input. `<page>`: `folder` (on the `--game` folder, or none), `save`, or a result's name from `src/sfxt/GameCheck.hxx` (`Name`: `offline`, `folder-gone`, `no-game`, `not-the-game`, `retail-2012`, `steam-copy`, `cannot-write`, `wont-start`, `exited-early`, `exe-changed`) for its problem page about the `--game` folder. |

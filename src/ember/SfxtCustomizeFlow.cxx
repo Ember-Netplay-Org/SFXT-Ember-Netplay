@@ -129,6 +129,7 @@ std::optional<EditResult> EditorJourney::Step(const Seen& seen, std::uint32_t co
 		if (progress == Progress::Reached) {
 			stage_ = Stage::Editing;
 			frames_ = 0;
+			ask.editorHandedOver = true;
 		} else if (++frames_ > kOpenTimeoutFrames || progress == Progress::Blocked) {
 			Leave();
 		}

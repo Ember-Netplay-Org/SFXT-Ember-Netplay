@@ -30,6 +30,12 @@ constexpr std::size_t kEngineState = 4, kStateScript = 0x18, kStateAction = 0x2C
 // +0xD40 is the one the game takes as its position (S 0x8B83F0), +0xB80 the first; a projectile's position, +0xF0 (vf13,
 // vf14, S 0x4985D0). View::Director: the view and projection matrices.
 constexpr std::size_t kActionMirror = 0x418, kPointA = 0xD40, kPointB = 0xB80, kProjectilePoint = 0xF0;
+// A projectile's owner: the projectile's vf15 returns +0xB4 (S 0x57BED0, as the fighter's vf15 returns its chara index
+// +0x1C30), which the fighter's projectile Manager writes as it hands a pooled projectile out (Manager vf17 S 0x887E80:
+// +0xB4 = Manager vf11, its +0x58, the index the Manager was made with; a projectile is made with -1 there, S 0xB552A0).
+// Whether it is out: +0x124, which its vf22 returns (S 0x498600), set as it starts (vf24 S 0xB55070) and cleared as it
+// ends (S 0xB54F70: its DeadState's update S 0x8873C0, and the Manager taking it back, vf18 S 0x888500).
+constexpr std::size_t kProjectileOwner = 0xB4, kProjectileActive = 0x124;
 constexpr std::size_t kDirectorView = 0x70, kDirectorProjection = 0xB0;
 // What a script's commands may span: a whole bank's file is smaller.
 constexpr std::size_t kMostScriptBytes = 0x10000;
@@ -86,6 +92,12 @@ const char* Describe(FighterState state) {
 		"guard pose crouching", "blockstun", "skill", "hit", "blow", "bound", "down", "rise", "rise forward", "rise back", "sequence",
 		"cross assault", "ring in", "ring out"};
 	return kNames[static_cast<std::size_t>(state)];
+}
+
+std::optional<std::uint8_t> SideOfCharaIndex(std::uint32_t index) {
+	constexpr std::uint32_t kCharaIndices = 4; // two sides of two fighters
+	if (index >= kCharaIndices) return std::nullopt;
+	return static_cast<std::uint8_t>(index / 2);
 }
 
 std::optional<ActionScript> ReadActionScript(const std::uint8_t* script, std::size_t size) {
@@ -202,26 +214,28 @@ FighterFrames FighterReader::Read(void* system) {
 	const BattleSystem battle(system, *addresses_, image_);
 	battle.ForEachActor([&](void* actor) {
 		if (battle.Is(actor, addresses_->objects.projectileActor)) {
+			if (!At<std::uint32_t>(actor, kProjectileActive)) return; // in the pool: gone, its script still playing
 			const ActionFrame projectile = MoveOf(actor);
-			if (projectile.valid && projectile.action >= 0) {
-				frames.projectiles.push_back({actor, projectile.action, projectile.frame});
-				// Whose it is is not read: the viewer draws a projectile's boxes as side 1's.
-				PlaceBoxes(actor, projectile, kProjectilePoint, kProjectilePoint, 0, frames.boxes);
-			}
+			if (!projectile.valid || projectile.action < 0) return;
+			const std::uint32_t owner = At<std::uint32_t>(actor, kProjectileOwner);
+			frames.projectiles.push_back({actor, projectile.action, projectile.frame, owner});
+			// Its boxes are its owner's side's; a projectile with no owner (not handed out) draws none.
+			if (const std::optional<std::uint8_t> side = SideOfCharaIndex(owner))
+				PlaceBoxes(actor, projectile, kProjectilePoint, kProjectilePoint, *side, frames.boxes);
 			return;
 		}
 		if (!battle.Is(actor, addresses_->objects.charaActor) || !At<std::uint32_t>(actor, kOnPoint)) return;
-		const std::uint32_t side = At<std::uint32_t>(actor, kCharaIndex) / 2;
+		const std::optional<std::uint8_t> side = SideOfCharaIndex(At<std::uint32_t>(actor, kCharaIndex));
 		const std::optional<FighterState> state = StateOf(actor);
-		if (side > 1 || !state) return;
-		FighterFrame& frame = frames.sides[side];
+		if (!side || !state) return;
+		FighterFrame& frame = frames.sides[*side];
 		frame.valid = true;
 		frame.state = *state;
 		frame.frozen = At<std::uint32_t>(actor, net::kActorExpired) == 0;
 		frame.facingLeft = At<std::uint32_t>(actor, kFacing) == 1;
 		frame.actor = actor;
 		frame.move = MoveOf(actor);
-		PlaceBoxes(actor, frame.move, kPointA, kPointB, static_cast<std::uint8_t>(side), frames.boxes);
+		PlaceBoxes(actor, frame.move, kPointA, kPointB, *side, frames.boxes);
 	});
 	battle.ForEachDirector([&](void* director) {
 		if (!battle.Is(director, addresses_->objects.viewDirector)) return;

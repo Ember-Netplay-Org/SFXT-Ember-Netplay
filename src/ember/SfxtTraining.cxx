@@ -169,14 +169,11 @@ bool LeaveTrainingToRoom()
 	return true;
 }
 
-bool TakeTrainingRoomReturn()
+TrainingShellOpen TakeTrainingShellOpen()
 {
-	return s_roomReturn.exchange(false);
-}
-
-bool TakeTrainingSelectRequest()
-{
-	return s_selectRequested.exchange(false);
+	if (s_selectRequested.exchange(false)) return TrainingShellOpen::Select;
+	if (s_roomReturn.exchange(false)) return TrainingShellOpen::Room;
+	return TrainingShellOpen::None;
 }
 
 void StartTrainingFromSelect()

@@ -79,14 +79,17 @@ void ReadDevTrainingDummy() {
 	else sfxt::Log("dev training: SFXT_DEV_TRAINING_DUMMY=%s is not stand|crouch|jump|cpu|record|playback: the game's own", name);
 }
 
-// SFXT_DEV_LAB=<recording>[,<seconds>]: in each Training battle, that long after it runs (5 s), Ember's lab loads the named
-// recording (the lab's recordings folder) into its selected slot and plays it, looping, on the dummy, as the lab's
-// Load and Play would. Its frames show in the log (training lab, frame meter).
+
+// SFXT_DEV_LAB=<recording>[,<seconds>][,p1]: in each Training battle, that long after it runs (5 s), Ember's lab loads the
+// named recording (the lab's recordings folder) into its selected slot and plays it, looping, on the dummy (with p1: as
+// Player 1, the dummy left to the game), as the lab's Load and Play would. Its frames show in the log (training lab,
+// frame meter).
 void TickDevLab() {
 	static const char* setting = std::getenv("SFXT_DEV_LAB");
 	if (!setting || !*setting) return;
 	static const std::string name(setting, std::strcspn(setting, ","));
 	static const int seconds = std::strchr(setting, ',') ? std::atoi(std::strchr(setting, ',') + 1) : 5;
+	static const bool player = std::strstr(setting, ",p1") != nullptr;
 	static std::uint64_t done = 0, seen = 0;
 	static ULONGLONG since = 0;
 	const sf4e::training::View view = ReadTrainingLab();
@@ -99,9 +102,14 @@ void TickDevLab() {
 	if (now - since < static_cast<ULONGLONG>(seconds) * 1000) return;
 	done = view.generation;
 	const auto submit = [](sf4e::training::Command command) { return SubmitTrainingLab(command); };
-	const bool loaded = sf4e::ui::LoadTrainingRecording(view, submit, name);
+	// The recordings page's Load is the dummy's (side 1); as Player 1, the same Load with the other side.
+	const auto submitAsPlayer = [](sf4e::training::Command command) {
+		if (command.action == sf4e::training::Action::Load) command.side = 0;
+		return SubmitTrainingLab(command);
+	};
+	const bool loaded = player ? sf4e::ui::LoadTrainingRecording(view, submitAsPlayer, name) : sf4e::ui::LoadTrainingRecording(view, submit, name);
 	if (loaded) sf4e::ui::TrainingPlayPress(view, submit);
-	sfxt::Log("dev lab: recording %s %s", name.c_str(), loaded ? "loaded and played" : "not loaded");
+	sfxt::Log("dev lab: recording %s %s%s", name.c_str(), loaded ? "loaded and played" : "not loaded", player ? " as Player 1" : "");
 }
 
 // SFXT_DEV_HITBOXES=1: the lab's hitbox viewer on (for this process; training.json is not written). Once per process.
