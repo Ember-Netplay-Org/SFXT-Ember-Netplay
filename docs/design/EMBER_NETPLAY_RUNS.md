@@ -887,13 +887,20 @@ over the main menu, the helper in 74 ms). `notes\sfxt\PUBLISH.md` is the hand-of
 
 ### State and next steps, in order
 
-State: `ember/integration` at the commit that adds this text; 99a59b1a with library d4f81ac1a is the last build (104
-tests), staged on both laptop rigs and the desktop int rig.
+State: `ember/integration` at the commit that adds this text: ember/ranks (ddf50699) and ember/training-2 (fb250085)
+are merged and not built yet; f2771133 (library d4f81ac1a) is the last lab build (106 tests), staged on both laptop
+rigs and the desktop int rig; the beta package (0.1.0-beta.1, 5e714296, library c9033c8ab) is in
+`D:\sfxt-release .1.0-beta.1` and `notes\sfxt\PUBLISH.md` is its hand-off. hp1-hfp-tags (Rolento & Poison v Law &
+Bryan, Half Pipe, tags bot, delay 0): 692/692 equal; the 2v2 engineer's synctest defect (projectile vectors after a
+depth-5 load) is in the Local hash only and needs a deeper rollback than a laptop pair makes: the lab has it.
 
-1. The pad checks (the pause menu's Character Select, recording and the dummy's reply from a pad, the pad's Go now, the
-   chord's hold) are the third training engineer's (`ember/training-2`), with training's structure findings.
-2. The final pass when the coordinator calls it: the reduced cross-machine pass (EMBER_DETERMINISM.md section 8), two-copy
-   delay 0 and 2 on All floors, Windows v Proton once (with `sfxt-wvp.sh`'s new wait), the shell at three sizes.
-3. With the lab: tag and Cross Art counts; with the library (Kate): the optional `MatchGone` adapter call.
-4. Not run: the chord's hold on the fight's directions (the virtual pad is not the game's player-1 device), silencing and
-   warnings (the bridge's moderation), the match strip (SFxT's HUD measured, a design choice).
+1. When `ember/launcher` lands: merge it (with ranks and training-2 already in), one build, tests, addresses, the
+   wait-in-Training pair (the pause menu held open during the call holds the call: the room's Ready timeout still
+   applies), a delay-0 pair.
+2. The lab's fix for the projectile vectors (`ember/game`): merge, build, a synctest set of the repro (random<=8, tags,
+   HFP, RLN,PSN,LAW,BRY, seeds 722/f2000722).
+3. Then the package again (`pkg-build.sh` on the laptop: player build, helper, `scripts/package.ps1`), a package-only
+   boot and a private room and match between the desktop and the laptop from the package alone; PUBLISH.md's commit,
+   library and hash rows filled again.
+4. Not run: the chord's hold on the fight's directions on a real pad, silencing and warnings (the bridge's moderation),
+   the match strip (a design choice), public rooms and ranks (the bridge deploy, Kate's).
