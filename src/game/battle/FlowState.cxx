@@ -124,11 +124,24 @@ FlowState::RequestText FlowState::TextOf(const std::uint8_t* request) {
 	return text;
 }
 
+// The request's text put back into the live std::string. Both inline: the saved bytes as they were (the hash reads the
+// inline buffer whole). Otherwise the text goes into the live string's own buffer: once a request longer than 15
+// characters ("RoundDoubleKODemo", 17) moved the string to the heap it stays there for the battle (capacity 31), and the
+// saved bytes then hold a pointer the restore must not write back (E15: every later load across a scene change failed
+// with "the scene machine did not return to Fight").
 bool FlowState::PutRequest(const Request& request, const RequestText& text) {
 	std::uint8_t* live = machine_ + kRequest;
 	if (TextOf(live) == text) return true; // the live string already says it
-	if (!Inline(live) || !Inline(request.data())) return false;
-	std::memcpy(live, request.data(), request.size());
+	if (Inline(live) && Inline(request.data())) {
+		std::memcpy(live, request.data(), request.size());
+		return true;
+	}
+	if (text.size >= kTextMax || text.size > Read<std::uint32_t>(live + kRequestCapacity)) return false;
+	char* chars = Inline(live) ? reinterpret_cast<char*>(live + kRequestText) : Read<char*>(live + kRequestText);
+	if (!chars) return false;
+	std::memcpy(chars, text.chars.data(), text.size);
+	chars[text.size] = 0;
+	std::memcpy(live + kRequestLength, &text.size, sizeof text.size);
 	return true;
 }
 
