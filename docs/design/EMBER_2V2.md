@@ -338,9 +338,11 @@ fighters, the hash relay stamped with the sender's slot, the leave that ends the
   granted delay. The verifier steps once per sender's hash buffer.
 - Picker: at a table of pairs the player picks one fighter ("Your fighter", `pickpages::SlotsPlayed`), saved as the
   whole pick; the board badges it YOU; the team page lists that fighter alone.
-- Library shell: Table options' Teams row; Play with P1 / Play with P2; a side of a table of pairs drawn as the team
-  seat's two equal faces, each player's own fighter, with each player's tag and Ready on its own line.
-- Dev room: `SFXT_DEV_ROOM=host|guest,<matches>,<seat>`, `SFXT_DEV_TEAMS=pairs`; runner
+- Library shell (Kate's direction, 12-04): Teams is the ROOM's rule (Room settings, SetTeams); a room of pairs has half
+  the table limit (room::TableLimit) and the switch halves its tables; a table of pairs is two tables tall, each player a
+  row with their own full face and lines, an open place one Sit here (walked lead then partner, left side first); every
+  member of a room of pairs shows their one fighter. Renders: notes\sfxt\2v2-shots\ui\pair-*.png.
+- Dev room: `SFXT_DEV_ROOM=host|guest,<matches>,<seat>`, `SFXT_DEV_TEAMS=pairs` (the host's SetTeams); runner
   `laptop-setup/linux/sfxt-2v2/room4.sh` (four copies of the mesh rig).
 
 ### Stage 5: four humans through a private room (laptop, Proton, `room4.sh`, no global input)
@@ -355,6 +357,7 @@ b P2, c P1's partner, d P2's partner), every copy readying with its own pick's p
 | r4-d0 | KAZ/HEI v JIN/NIN, MSR | 0 | 2 | 699/699 each | 846-3,471 (depth up to 5) |
 | r4-leave | RYU/CNL v GUL/SGT, d leaves 20 s in | 2 | 1 | 40/40 each until the leave | |
 | r4-pics | KAZ/HEI v JIN/NIN, MSR | 0 | 1 | (pictures) | |
+| r4-final-d0 | KAZ/HEI v JIN/NIN, JUR (after the room-of-pairs redesign, lib cf7493bd6) | 0 | 2 | 695/695 each | 431-3,809 (depth up to 3) |
 
 Results identical on all four in every match; every copy back in the room between matches, the next match started by
 the four Readys. The leave: the three others' battles left at once ("peer lost"), no result captured on any copy, the
