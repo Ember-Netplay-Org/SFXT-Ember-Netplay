@@ -76,6 +76,11 @@ PAIRS = {  # kind: (machine of run a, machine of run b, extra switches of run a,
     "msaa": ("desktop", "desktop", ["INI=GRAPHICS/MSAA=NONE"], ["INI=GRAPHICS/MSAA=8x"]),
     "fullscreen": ("desktop", "laptop", ["INI=DISPLAY/Resolution=1280x720"],
                    ["INI=DISPLAY/FullScreen=ON,DISPLAY/Resolution=1920x1080"]),
+    # The camera's display terms: one size and aspect on both machines (the laptop's windowed size is tiled by its
+    # compositor, so fullscreen there), and two 16:9 sizes on the desktop (its monitor lists 1920x1080 and 2560x1440).
+    "camcross": ("desktop", "laptop", ["INI=DISPLAY/Resolution=1920x1080"],
+                 ["INI=DISPLAY/FullScreen=ON,DISPLAY/Resolution=1920x1080"]),
+    "camres": ("desktop", "desktop", ["INI=DISPLAY/Resolution=1920x1080"], ["INI=DISPLAY/Resolution=2560x1440"]),
     "mixed": ("desktop", "laptop", [f"INI=DISPLAY/Resolution=1920x1080,DISPLAY/VSync=ON,{HIGH}"],
               [f"INI=DISPLAY/FullScreen=ON,DISPLAY/Resolution=1280x720,DISPLAY/Aspect=16:9,{LOW}"]),
 }
