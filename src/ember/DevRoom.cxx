@@ -54,6 +54,9 @@ struct Plan {
 	// SFXT_DEV_RECOLOUR=<point>,<partner>: after the first match, the pick's two colours (looks::Colour) become these, so
 	// the next Ready carries another seat payload (a rematch must launch with it, never go on with the last one's).
 	std::optional<std::array<int, 2>> recolour;
+	// SFXT_DEV_HOLD=<seconds>: the first Ready waits this long after the seat (time for SFXT_DEV_EDIT's editor visit
+	// while the seat is free, and for the other copy to close the room on it).
+	unsigned holdSeconds = 0;
 };
 
 std::optional<Plan> ReadPlan() {
@@ -92,6 +95,7 @@ std::optional<Plan> ReadPlan() {
 		const bool fromSeat = std::strncmp(leave, "seat:", 5) == 0;
 		plan.leave = Leave{fromSeat ? Leave::From::Seat : Leave::From::FirstMatch, std::atoi(fromSeat ? leave + 5 : leave)};
 	}
+	if (const char* hold = std::getenv("SFXT_DEV_HOLD")) plan.holdSeconds = static_cast<unsigned>(std::strtoul(hold, nullptr, 10));
 	if (const char* recolour = std::getenv("SFXT_DEV_RECOLOUR"); recolour && *recolour) {
 		std::array<int, 2> colours{};
 		if (std::sscanf(recolour, "%d,%d", &colours[0], &colours[1]) == 2 && looks::ValidColour(colours[0]) && looks::ValidColour(colours[1]))
@@ -293,13 +297,14 @@ private:
 		if (played_ >= 1 && plan_.recolour) Recolour(*std::exchange(plan_.recolour, std::nullopt));
 		const auto& table = now.Room().tables[0];
 		if (!table.p1 || !table.p2 || now.session.readyPending) return;
+		if (played_ == 0 && !Late(plan_.holdSeconds)) return; // SFXT_DEV_HOLD
 		if (Every(5)) {
 			commands::Ready ready;
 			ready.generation = now.session.generation;
 			AddShellPick(ready);
 			facade::SubmitRuntimeCommand(std::move(ready));
 		}
-		if (Late(180)) Stop("ready", now.readyFailure.empty() ? "no game started" : now.readyFailure);
+		if (Late(180 + plan_.holdSeconds)) Stop("ready", now.readyFailure.empty() ? "no game started" : now.readyFailure);
 	}
 
 	// SFXT_DEV_RECOLOUR, once the first match is over: the pick the next Ready carries, in other colours.

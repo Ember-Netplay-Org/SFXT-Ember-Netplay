@@ -35,6 +35,7 @@ starts). Players need none of them. Ember's `xlive.dll` reads a few more of its 
 | `SFXT_DEV_INVITE=<file>` | With `SFXT_DEV_ROOM`: the invitation's file (a Windows path; the host writes it whole, the guest waits for it). |
 | `SFXT_DEV_ROOM_TYPE=classic\|arcade\|king` | With `SFXT_DEV_ROOM` on the host: the room's type (the units board of a team game is Arcade's and King's). Default Classic. |
 | `SFXT_DEV_LEAVE=<seconds>` or `seat:<seconds>` | With `SFXT_DEV_ROOM`: this copy leaves the room that long into its first match (walking out mid-round), or that long after taking its seat (a host closing the room while the guest is in the colour editor, `SFXT_DEV_EDIT`). |
+| `SFXT_DEV_HOLD=<seconds>` | With `SFXT_DEV_ROOM`: the first Ready waits that long after the seat, so `SFXT_DEV_EDIT`'s editor visit happens while the seat is free and the other copy can close the room on it (`SFXT_DEV_LEAVE=seat:<s>`). |
 | `SFXT_DEV_RECOLOUR=<point>,<partner>` | With `SFXT_DEV_ROOM`: once the first match is over, this copy's pick takes these colours (`looks::Colour`: 0 Own, 1 Second, 2-4 Custom 1-3), so the next Ready carries another seat payload; the rematch must launch with it. |
 | `SFXT_DEV_DELAY=<frames>\|auto` | With `SFXT_DEV_ROOM`: this copy's input delay, fixed (Auto off); default 2. `auto`: the library's Auto (the delay from the measured ping; the log's "delay -1" is Auto). |
 | `SFXT_DEV_RULES=<rounds>/<seconds>` | With `SFXT_DEV_ROOM`: the room's rules; default `1/30`. |
