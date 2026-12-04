@@ -329,10 +329,14 @@ const void* __fastcall FlowRowDetour(const std::uint8_t* message, void* map, con
 	const FlowRowName asked{ViewOf(message), ViewOf(state), ViewOf(kind)};
 	LogFlow(f, asked);
 	for (std::size_t i = 0; i < f.redirectCount; ++i) {
-		const std::optional<FlowRowName> row = f.redirects[i](asked);
+		const FlowRedirect& redirect = f.redirects[i];
+		const std::optional<FlowRowName> row = redirect.row(asked);
 		if (!row) continue;
 		const GameString taken[3] = {GameString(row->message), GameString(row->state), GameString(row->kind)};
-		if (const void* found = lookup(&taken[0], map, &taken[1], &taken[2])) return found;
+		if (const void* found = lookup(&taken[0], map, &taken[1], &taken[2])) {
+			if (redirect.taken) redirect.taken(asked);
+			return found;
+		}
 		GameLog("flow: no row %.*s %.*s %.*s, the game's own is taken", static_cast<int>(row->state.size()), row->state.data(),
 			static_cast<int>(row->kind.size()), row->kind.data(), static_cast<int>(row->message.size()), row->message.data());
 	}

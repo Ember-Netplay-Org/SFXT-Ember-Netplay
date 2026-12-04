@@ -77,8 +77,10 @@ private:
 	SfxtPicker dummyPicker_{Whose::Dummy};
 };
 
-// Go now's Enter on Training's call, taken where the key arrives (the window procedure), as SF4 and SFV Ember take it.
+// Go now on Training's call: Enter taken where the key arrives (the window procedure), as SF4 and SFV Ember take it, and
+// the pad's View in the game's pad update. Game thread.
 sf4e::ui::GoNowKey s_goNowKey;
+input::GoNowPad s_goNowPad;
 
 // The shell and what it keeps between frames. Game thread.
 struct Shell {
@@ -246,15 +248,14 @@ bool HoldsMenuPads()
 		if (start.Update(allowed, physical) && (overlay::GameWindowFocused() || s_menuPads.StartOpens()))
 			s_menuPads.Request(sf4e::ui::MenuPads::Kind::Controls);
 		// Go now on Training's call: a fresh View while neither Ember's menu nor the game's pause menu has the pad (the
-		// library's GoNowGate takes it only while a call is offered).
-		static bool viewHeld = false;
-		const bool view = (physical & input::xinput::View) != 0, fresh = view && !viewHeld;
-		viewHeld = view;
-		if (fresh && snapshot->menuContext == input::MenuContext::OfflineTraining &&
-			input::TrainingGoNow().Press(input::GoNowGate::Source::Pad, !s_menuPads.Holds() && !ReadTrainingView().paused))
-			sfxt::Log("shell: go now on the Training call (the pad's View)");
+		// library's GoNowGate takes it only while a call is offered). Taken, the pads are held until View is released, so
+		// the game never sees it (View resets the position in SFxT's Training).
+		const bool had = s_goNowPad.Holds();
+		s_goNowPad.Take((physical & input::xinput::View) != 0, input::TrainingGoNow(), snapshot->menuContext == input::MenuContext::OfflineTraining,
+			!s_menuPads.Holds() && !ReadTrainingView().paused);
+		if (s_goNowPad.Holds() && !had) sfxt::Log("shell: go now on the Training call (the pad's View)");
 	}
-	return s_menuPads.Holds() || chat.Box().Open() || NativeMenuLocked(*snapshot);
+	return s_menuPads.Holds() || chat.Box().Open() || s_goNowPad.Holds() || NativeMenuLocked(*snapshot);
 }
 
 bool TakeMainMenuItem(int item)

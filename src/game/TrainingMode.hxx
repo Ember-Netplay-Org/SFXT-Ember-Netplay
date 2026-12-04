@@ -24,18 +24,25 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <string_view>
+#include <variant>
 
 namespace sfxt::game {
+
+// The dummy's action, the pause menu's first Training option (setting::kDummyAction), as Training::Director applies it at
+// each round's start (S 0x825910 / C 0x820710): the values whose effect is known (0..10 exist).
+enum class DummyAction : int { Stand = 0, Crouch = 1, Jump = 2, Cpu = 3, Record = 6, Playback = 7 };
+const char* Describe(DummyAction action);
+// "stand", "crouch", "jump", "cpu", "record", "playback" (Describe's words); none for any other.
+std::optional<DummyAction> DummyActionNamed(std::string_view name);
 
 struct TrainingLaunch {
 	LaunchTeams teams;               // [0] the player's team (side 1), [1] the dummy's (side 2)
 	std::array<char, 4> stage{};     // const.lua `fields`: "UWZ"
 	Floors floors = Floors::All();   // all floors (the game's default, floors change after a KO), or one fixed
 	int device = 0;                  // the player's device: the menu's (MenuFlow::MenuDevice), 0 when it has none
-	// The dummy's action as the pause menu's first Training option sets it (Setting +0x104: 0 stand, 3 CPU, 6 record,
-	// 7 playback, ...); kGameDummy leaves the game's own (stand: the option is not saved).
-	static constexpr int kGameDummy = -1;
-	int dummyAction = kGameDummy;
+	// The dummy's action the battle starts with; none leaves the game's own (stand: the option is not saved).
+	std::optional<DummyAction> dummyAction;
 };
 
 enum class TrainingRefusal {
@@ -89,26 +96,42 @@ private:
 	bool leaving_ = false;
 };
 
-// The armed launch's way into Training. A launch is armed at once and entered when the main menu takes input: the costume
-// pass may hold the Customize mode under the shell for a moment and steps aside for an armed launch (SfxtCostumes). It is
-// given up when the main menu does not come back within kArmFrameEnds, or when an entry did not leave the main menu.
-// Pure: the clock is the caller's frame ends.
+// A launch's way into Training, one state. A launch is armed at once and entered when the main menu takes input: the
+// costume pass may hold the Customize mode under the shell for a moment and steps aside for an armed launch
+// (SfxtCostumes). The Training mode the entry makes binds it; that mode's first step skips the select screens, and the
+// skip taken hands the launch over for the fill. It is given up when the main menu does not come back within
+// kArmFrameEnds, or when the main menu is back after the entry. Pure: the clock is the caller's frame ends, a mode is
+// an address the caller gives.
 class TrainingArm {
 public:
 	static constexpr long kArmFrameEnds = 600;
 	enum class Step { Idle, Waiting, Enter, GaveUp };
-	void Arm(long frameEnd);
+	// Replaces a launch not yet handed over.
+	void Arm(const TrainingLaunch& launch, long frameEnd);
 	// One frame: what to do now. `mainMenu`: the main menu takes input (MenuFlow's Screen::MainMenu).
 	Step Frame(long frameEnd, bool mainMenu);
-	// The entry was asked of MenuFlow: `asked` false when it refused at once.
+	// The entry was asked of MenuFlow: `asked` false when it refused at once (the launch goes).
 	void Entered(bool asked);
-	// The Training Request took the launch.
-	void Taken();
-	bool Armed() const { return armed_; }
+	// The game made a Training mode: a launch armed or bound binds to it.
+	void ModeMade(void* mode);
+	// The mode's first step is to skip the select screens: a launch is bound. A lookup: it changes nothing.
+	bool Skips() const;
+	// The skip was taken: the bound launch and its mode, once.
+	struct Bound {
+		TrainingLaunch launch;
+		void* mode = nullptr;
+	};
+	std::optional<Bound> Take();
+	// A launch is armed or bound, not yet handed over.
+	bool Armed() const { return !std::holds_alternative<std::monostate>(state_); }
 
 private:
-	bool armed_ = false, entered_ = false;
-	long since_ = 0;
+	struct Waiting {
+		TrainingLaunch launch;
+		long since = 0;
+		bool entered = false;
+	};
+	std::variant<std::monostate, Waiting, Bound> state_;
 };
 
 // The hooks into `hooks` for the exe at `image`, and the select-screen skip into MenuFlow's flow redirects (call before

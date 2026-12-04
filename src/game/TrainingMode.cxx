@@ -7,6 +7,7 @@
 #include "CodePatch.hxx"
 #include "FramePart.hxx"
 #include "GameLog.hxx"
+#include "Setting.hxx"
 
 namespace sfxt::game {
 
@@ -18,6 +19,25 @@ const char* Describe(TrainingRefusal refusal) {
 	case TrainingRefusal::NotEntered: return "the main menu did not take the entry";
 	}
 	return "?";
+}
+
+const char* Describe(DummyAction action) {
+	switch (action) {
+	case DummyAction::Stand: return "stand";
+	case DummyAction::Crouch: return "crouch";
+	case DummyAction::Jump: return "jump";
+	case DummyAction::Cpu: return "cpu";
+	case DummyAction::Record: return "record";
+	case DummyAction::Playback: return "playback";
+	}
+	return "?";
+}
+
+std::optional<DummyAction> DummyActionNamed(std::string_view name) {
+	for (const DummyAction action : {DummyAction::Stand, DummyAction::Crouch, DummyAction::Jump, DummyAction::Cpu, DummyAction::Record,
+			 DummyAction::Playback})
+		if (name == Describe(action)) return action;
+	return std::nullopt;
 }
 
 std::optional<TrainingRefusal> CheckTrainingLaunch(const TrainingLaunch& launch) {
@@ -70,29 +90,44 @@ TrainingFollow::View TrainingFollow::Now(long frameEnd) const {
 
 // ---- the arm ----
 
-void TrainingArm::Arm(long frameEnd) {
-	armed_ = true;
-	entered_ = false;
-	since_ = frameEnd;
+void TrainingArm::Arm(const TrainingLaunch& launch, long frameEnd) {
+	state_ = Waiting{launch, frameEnd, false};
 }
 
 TrainingArm::Step TrainingArm::Frame(long frameEnd, bool mainMenu) {
-	if (!armed_) return Step::Idle;
-	// Entered and back at the main menu: MenuFlow gave the entry up (it never left the main menu).
-	if (entered_ ? mainMenu : frameEnd - since_ > kArmFrameEnds) {
-		armed_ = false;
+	if (std::holds_alternative<std::monostate>(state_)) return Step::Idle;
+	// Entered (or bound) and back at the main menu: MenuFlow gave the entry up, or the mode never took the launch.
+	const Waiting* waiting = std::get_if<Waiting>(&state_);
+	const bool entered = !waiting || waiting->entered;
+	if (entered ? mainMenu : frameEnd - waiting->since > kArmFrameEnds) {
+		state_ = std::monostate{};
 		return Step::GaveUp;
 	}
-	return !entered_ && mainMenu ? Step::Enter : Step::Waiting;
+	return !entered && mainMenu ? Step::Enter : Step::Waiting;
 }
 
 void TrainingArm::Entered(bool asked) {
-	if (asked) entered_ = true;
-	else armed_ = false;
+	Waiting* waiting = std::get_if<Waiting>(&state_);
+	if (!waiting) return;
+	if (asked) waiting->entered = true;
+	else state_ = std::monostate{};
 }
 
-void TrainingArm::Taken() {
-	armed_ = false;
+void TrainingArm::ModeMade(void* mode) {
+	if (Waiting* waiting = std::get_if<Waiting>(&state_)) state_ = Bound{waiting->launch, mode};
+	else if (Bound* bound = std::get_if<Bound>(&state_)) bound->mode = mode;
+}
+
+bool TrainingArm::Skips() const {
+	return std::holds_alternative<Bound>(state_);
+}
+
+std::optional<TrainingArm::Bound> TrainingArm::Take() {
+	const Bound* bound = std::get_if<Bound>(&state_);
+	if (!bound) return std::nullopt;
+	Bound taken = *bound;
+	state_ = std::monostate{};
+	return taken;
 }
 
 // ---- the hooks ----
@@ -101,17 +136,12 @@ namespace {
 
 // TrainingMode::BattleEvent: its pause menu; PauseMenu::Menu: the decided choice (TrainingFollow's kinds).
 constexpr std::size_t kBattleEventPauseMenu = 0xA0, kPauseDecided = 0x30;
-// The Setting's first Training option, the dummy's action: its value word ({value, default, min, max}).
-constexpr std::size_t kSettingDummyAction = 0x104;
 
 struct Training {
 	std::mutex lock;
 	TrainingFollow follow;
-	std::optional<TrainingLaunch> armed;
 	TrainingArm arm;
 	bool selectAgain = false;
-	// The Training mode made last (ModeEvent's primary object), while an armed launch may still take it.
-	void* mode = nullptr;
 	// The image's functions (each detoured target becomes its trampoline when HookSet commits).
 	std::uintptr_t requestCreate = 0;
 	void* modeCtor = nullptr;
@@ -152,23 +182,27 @@ void Fill(const Training& t, std::uint8_t* mode, const TrainingLaunch& launch) {
 		GameLog("training: Training's create-request made no Request: the game's own Training follows");
 		return;
 	}
-	if (launch.dummyAction != TrainingLaunch::kGameDummy) *reinterpret_cast<int*>(setting + kSettingDummyAction) = launch.dummyAction;
+	if (launch.dummyAction) IntAt(setting, setting::kDummyAction) = static_cast<int>(*launch.dummyAction);
 	fill::CharaInfos info{};
 	fill::WriteFighters(request, launch.teams, info);
 	fill::WriteStage(request, setting, launch.stage, launch.floors);
 	fill::WriteVersusCharas(mode, info, launch.teams);
-	GameLog("training: request filled from the launch (%s/%s, dummy %s/%s, on %s floor %d%s, device %d)", launch.teams[0].point.code.data(),
-		launch.teams[0].partner.code.data(), launch.teams[1].point.code.data(), launch.teams[1].partner.code.data(), launch.stage.data(),
-		launch.floors.StartingFloor(), launch.floors.Change() ? " (floors change)" : "", launch.device);
+	GameLog("training: request filled from the launch (%s/%s, dummy %s/%s %s, on %s floor %d%s, device %d)", launch.teams[0].point.code.data(),
+		launch.teams[0].partner.code.data(), launch.teams[1].point.code.data(), launch.teams[1].partner.code.data(),
+		launch.dummyAction ? Describe(*launch.dummyAction) : "as the game has it", launch.stage.data(), launch.floors.StartingFloor(),
+		launch.floors.Change() ? " (floors change)" : "", launch.device);
 }
 
-// A Training mode is made: Ember notes it, for the first step's redirect to fill for an armed launch.
+// A Training mode is made: an armed launch binds to it, for its first step to skip the select screens.
 void* __stdcall ModeCtorDetour(void* memory) {
 	Training& t = T();
 	void* mode = reinterpret_cast<ModeCtorFn>(t.modeCtor)(memory);
+	if (!mode || *static_cast<std::uintptr_t*>(mode) != t.modeVftable) {
+		GameLog("training: a Training mode was made that is not the class the table names: Ember leaves it to the game");
+		return mode;
+	}
 	std::lock_guard<std::mutex> hold(t.lock);
-	t.mode = mode && *static_cast<std::uintptr_t*>(mode) == t.modeVftable ? mode : nullptr;
-	if (!t.mode) GameLog("training: a Training mode was made that is not the class the table names: Ember leaves it to the game");
+	t.arm.ModeMade(mode);
 	return mode;
 }
 
@@ -191,24 +225,33 @@ int __fastcall PauseTaskDetour(void* battleEvent, void*, int message) {
 	return original(battleEvent, message);
 }
 
-// TrainingMode's first step, for an armed launch: the Request filled, then the stage select's Next row: the VS screen.
-// The chara select state never starts (its Created handler's Transit Next shows the game's select).
+bool IsTrainingInit(const FlowRowName& asked) {
+	return asked.state == "TrainingMode" && asked.message == "Init";
+}
+
+// TrainingMode's first step, for a bound launch: the stage select's Next row, the VS screen. The chara select state never
+// starts (its Created handler's Transit Next shows the game's select). The main menu's SceneMgr may outlive the mode's
+// first steps: the arm, not the screen, says the entry is Ember's.
 std::optional<FlowRowName> SkipSelectScreens(const FlowRowName& asked) {
-	if (asked.state != "TrainingMode" || asked.message != "Init") return std::nullopt;
+	if (!IsTrainingInit(asked)) return std::nullopt;
 	Training& t = T();
-	std::optional<TrainingLaunch> launch;
-	void* mode = nullptr;
-	{
-		// The main menu's SceneMgr may outlive the mode's first steps: the arm, not the screen, says the entry is Ember's.
-		std::lock_guard<std::mutex> hold(t.lock);
-		if (!t.arm.Armed() || !t.mode) return std::nullopt;
-		launch = std::exchange(t.armed, std::nullopt);
-		mode = std::exchange(t.mode, nullptr);
-		t.arm.Taken();
-	}
-	Fill(t, static_cast<std::uint8_t*>(mode), *launch);
-	GameLog("training: TrainingMode Init skips the select screens");
+	std::lock_guard<std::mutex> hold(t.lock);
+	if (!t.arm.Skips()) return std::nullopt;
 	return FlowRowName{"Next", "TrainingStageSelect", "Transit"};
+}
+
+// The skip taken: the bound launch's Request filled, before the VS screen reads it.
+void FillSkipped(const FlowRowName& asked) {
+	if (!IsTrainingInit(asked)) return;
+	Training& t = T();
+	std::optional<TrainingArm::Bound> bound;
+	{
+		std::lock_guard<std::mutex> hold(t.lock);
+		bound = t.arm.Take();
+	}
+	if (!bound) return;
+	Fill(t, static_cast<std::uint8_t*>(bound->mode), bound->launch);
+	GameLog("training: TrainingMode Init skips the select screens");
 }
 
 } // namespace
@@ -229,8 +272,7 @@ void InstallTrainingMode(HookSet& hooks, const BattleAddresses& addresses, const
 	t.hooks = &hooks;
 	hooks.Attach(&t.modeCtor, reinterpret_cast<void*>(&ModeCtorDetour), "training.modeCtor", a.modeCtor.prologue);
 	hooks.Attach(&t.pauseTask, reinterpret_cast<void*>(&PauseTaskDetour), "training.pauseTask", a.pauseTask.prologue);
-	t.installed = AddFlowRedirect(&SkipSelectScreens);
-
+	t.installed = AddFlowRedirect({&SkipSelectScreens, &FillSkipped});
 }
 
 bool TrainingLaunchAvailable() {
@@ -243,8 +285,7 @@ std::optional<TrainingRefusal> ArmTraining(const TrainingLaunch& launch) {
 	if (const std::optional<TrainingRefusal> refusal = CheckTrainingLaunch(launch)) return refusal;
 	Training& t = T();
 	std::lock_guard<std::mutex> hold(t.lock);
-	t.armed = launch;
-	t.arm.Arm(FrameEnds());
+	t.arm.Arm(launch, FrameEnds());
 	return std::nullopt;
 }
 
@@ -262,7 +303,6 @@ TrainingArm::Step PumpTraining() {
 		t.arm.Entered(asked);
 		step = asked ? TrainingArm::Step::Waiting : TrainingArm::Step::GaveUp;
 	}
-	if (step == TrainingArm::Step::GaveUp) t.armed.reset();
 	return step;
 }
 

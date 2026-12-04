@@ -10,6 +10,7 @@
 #include "CodePatch.hxx"
 #include "GameLog.hxx"
 #include "GameString.hxx"
+#include "Setting.hxx"
 
 namespace sfxt::game {
 
@@ -182,18 +183,17 @@ std::array<std::uint32_t, 4> StageGroup(std::uint32_t descriptor, const Floors& 
 }
 
 void WriteStage(void* request, std::uint8_t* setting, const std::array<char, 4>& stage, const Floors& floors) {
-	constexpr std::size_t kSettingStage = 0xA4, kSettingBgm = 0xB4;
 	const GameString stageCode = CodeOf(stage);
 	DWORD place[4] = {};
 	reinterpret_cast<StageLookupFn>(s_writers.stageLookup)(place, &stageCode); // writes the descriptor only
 	const std::array<std::uint32_t, 4> group = StageGroup(place[0], floors);
 	Begin(kStage, request);
-	std::memcpy(setting + kSettingStage, group.data(), sizeof group);
+	std::memcpy(setting + setting::kStage, group.data(), sizeof group);
 	Commit(kStage, request);
 	DWORD bgm = 0;
 	reinterpret_cast<CodeFn>(s_writers.stageBgm)(&bgm, stageCode);
 	Begin(kBgm, request);
-	*reinterpret_cast<DWORD*>(setting + kSettingBgm) = bgm;
+	*reinterpret_cast<DWORD*>(setting + setting::kBgm) = bgm;
 	Commit(kBgm, request);
 }
 

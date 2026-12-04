@@ -136,38 +136,80 @@ void ThePlayersOwnChoicesAreTheGames() {
 	}
 }
 
+TrainingLaunch Launch(DummyAction dummy) {
+	TrainingLaunch launch;
+	launch.dummyAction = dummy;
+	return launch;
+}
+
 void AnArmedLaunchWaitsForTheMainMenuThenEntersOnce() {
 	TrainingArm arm;
 	CHECK(arm.Frame(0, true) == TrainingArm::Step::Idle);
-	arm.Arm(100);
-	CHECK(arm.Armed());
+	arm.Arm(Launch(DummyAction::Cpu), 100);
+	CHECK(arm.Armed() && !arm.Skips());
 	// The costume pass holds the Customize mode: the main menu is not in front yet.
 	CHECK(arm.Frame(101, false) == TrainingArm::Step::Waiting);
 	CHECK(arm.Frame(150, true) == TrainingArm::Step::Enter);
 	arm.Entered(true);
 	CHECK(arm.Frame(151, false) == TrainingArm::Step::Waiting); // entering: the main menu is on its way out
-	arm.Taken();
-	CHECK(!arm.Armed());
-	CHECK(arm.Frame(152, true) == TrainingArm::Step::Idle);
+	// The mode made binds the launch; its first step's lookup skips, as often as it is asked, until the skip is taken.
+	int mode = 0;
+	arm.ModeMade(&mode);
+	CHECK(arm.Skips() && arm.Skips() && arm.Armed());
+	CHECK(arm.Frame(152, false) == TrainingArm::Step::Waiting);
+	const std::optional<TrainingArm::Bound> bound = arm.Take();
+	CHECK(bound && bound->mode == &mode && bound->launch.dummyAction == DummyAction::Cpu);
+	CHECK(!arm.Armed() && !arm.Skips() && !arm.Take());
+	CHECK(arm.Frame(153, true) == TrainingArm::Step::Idle);
+}
+
+void AModeMadeWithNoLaunchIsTheGames() {
+	TrainingArm arm;
+	int mode = 0;
+	arm.ModeMade(&mode);
+	CHECK(!arm.Armed() && !arm.Skips() && !arm.Take());
+	// A newer launch replaces one not yet handed over; a later mode is the one it binds to.
+	arm.Arm(Launch(DummyAction::Stand), 0);
+	arm.Arm(Launch(DummyAction::Crouch), 1);
+	int other = 0;
+	arm.ModeMade(&mode);
+	arm.ModeMade(&other);
+	const std::optional<TrainingArm::Bound> bound = arm.Take();
+	CHECK(bound && bound->mode == &other && bound->launch.dummyAction == DummyAction::Crouch);
 }
 
 void AnArmedLaunchIsGivenUp() {
 	TrainingArm late;
-	late.Arm(0);
+	late.Arm(TrainingLaunch{}, 0);
 	CHECK(late.Frame(TrainingArm::kArmFrameEnds, false) == TrainingArm::Step::Waiting);
 	CHECK(late.Frame(TrainingArm::kArmFrameEnds + 1, false) == TrainingArm::Step::GaveUp);
 	CHECK(!late.Armed());
 	TrainingArm refused;
-	refused.Arm(0);
+	refused.Arm(TrainingLaunch{}, 0);
 	CHECK(refused.Frame(1, true) == TrainingArm::Step::Enter);
 	refused.Entered(false);
 	CHECK(!refused.Armed());
 	TrainingArm stayed; // MenuFlow gave the entry up: the main menu is in front again
-	stayed.Arm(0);
+	stayed.Arm(TrainingLaunch{}, 0);
 	stayed.Frame(1, true);
 	stayed.Entered(true);
 	CHECK(stayed.Frame(700, true) == TrainingArm::Step::GaveUp);
 	CHECK(!stayed.Armed());
+	TrainingArm bound; // the mode was made, but the main menu came back before its first step
+	bound.Arm(TrainingLaunch{}, 0);
+	bound.Frame(1, true);
+	bound.Entered(true);
+	int mode = 0;
+	bound.ModeMade(&mode);
+	CHECK(bound.Frame(2, true) == TrainingArm::Step::GaveUp && !bound.Skips());
+}
+
+void TheDummysActionsAreNamed() {
+	for (const DummyAction action : {DummyAction::Stand, DummyAction::Crouch, DummyAction::Jump, DummyAction::Cpu, DummyAction::Record,
+			 DummyAction::Playback})
+		CHECK(DummyActionNamed(Describe(action)) == action);
+	CHECK(!DummyActionNamed("3") && !DummyActionNamed(""));
+	CHECK(static_cast<int>(DummyAction::Cpu) == 3 && static_cast<int>(DummyAction::Playback) == 7);
 }
 
 } // namespace
@@ -181,7 +223,9 @@ int main() {
 	CharacterSelectBecomesTheLeaveWithASelectRequest();
 	ThePlayersOwnChoicesAreTheGames();
 	AnArmedLaunchWaitsForTheMainMenuThenEntersOnce();
+	AModeMadeWithNoLaunchIsTheGames();
 	AnArmedLaunchIsGivenUp();
+	TheDummysActionsAreNamed();
 	std::puts("training_mode_test: ok");
 	return 0;
 }

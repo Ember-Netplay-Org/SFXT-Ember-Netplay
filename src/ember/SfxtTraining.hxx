@@ -7,7 +7,7 @@
 //     pick and the last dummy; the room stays joined.
 //   - While a room member trains, the room shows them in Training (the runtime's SayTraining reads ControlsAvailable),
 //     and an opponent who sits down calls them back: the battle leaves for the main menu after the call's countdown
-//     (training::LeaveCountdown), the way the game's own pause menu leaves it, and the shell opens on their table.
+//     (the library's training::CallFollower), the way the game's own pause menu leaves it, and the shell opens on their table.
 //   - Go now cuts the countdown short (the pad's View, Enter: SfxtShell); F10 in a room's Training goes back to the room.
 // Everything of the battle itself (dummy, gauges, record and playback, reset, key display, attack data) is the game's
 // pause menu's. Game thread.
@@ -15,8 +15,10 @@
 #include "game/TrainingMode.hxx"
 
 #include "sf4e/sf4e__GameAdapter.hxx"
+#include "training/CallFollower.hxx"
 
 #include <cstdint>
+#include <optional>
 
 namespace sfxte {
 
@@ -27,16 +29,10 @@ ember::game::Training& SfxtTrainingService();
 // countdown on it.
 void TrainingFrame();
 
-// What the overlay draws over a Training battle (SfxtTrainingHud): whether one runs, its generation, whether it is
-// paused (the game's pause menu: no battle update since the last frame), and the call's countdown (frames left, 0 when
-// none counts, and the call it counts for).
-struct TrainingView {
-	bool available = false;
-	std::uint64_t generation = 0;
-	bool paused = false;
-	int leavingIn = 0;
-	std::uint64_t leavingCall = 0;
-};
+// What the overlay draws over a Training battle (SfxtTrainingHud), as the library's call follower publishes it: whether
+// one runs, its generation, whether it is paused (the game's pause menu: no battle update since the last frame), and the
+// call's countdown (frames left, 0 when none counts, and the call it counts for).
+using TrainingView = sf4e::training::CallFollower::View;
 TrainingView ReadTrainingView();
 
 // The player's own return to their room from the Training battle (F10): it leaves at the next frame that may, as a
@@ -47,8 +43,11 @@ bool TakeTrainingRoomReturn();
 // Training select asked for: Home's Training row, or the game's pause menu's Character Select. Once per request.
 bool TakeTrainingSelectRequest();
 
-// Training select's Start, at the idle main menu: the player's team against the dummy's on the player's stage, the
-// dummy acting as the game's Training option says (a developer's run may set it: TrainingLaunch::dummyAction).
-void StartTrainingFromSelect(int dummyAction = sfxt::game::TrainingLaunch::kGameDummy);
+// Training select's Start, at the idle main menu: the player's team against the dummy's on the player's stage.
+void StartTrainingFromSelect();
+
+// The dummy's action every Training launch from now on starts its battle with (the game's pause menu changes it in the
+// battle); none leaves the game's own. A developer's run sets it (SFXT_DEV_TRAINING_DUMMY). Game thread.
+void SetTrainingDummy(std::optional<sfxt::game::DummyAction> action);
 
 } // namespace sfxte

@@ -1,57 +1,52 @@
 #pragma once
 
 // What the library's frame meter is fed of SFxT's fighters (docs/design/EMBER_TRAINING.md, "The frame meter"), as SFV
-// Ember's SfvMeterSample feeds it: each fighter's state as the library's status (MeterSample), and the phases of an
-// attack (MeterFeed). SFxT gives no frame on which an attack's boxes come out (FighterReader.hxx), so an attack's phases
-// are told by its contact: the frames before the first hit or block are its startup, the frame it connects on is
-// active, the frames after it its recovery (between two hits of one move: recovery too, as the library draws a gap).
-// That is known only once the move connects or ends, so the feed holds the frames of a move still undecided and hands
-// them on, both fighters' together and in order, as soon as it is decided: the meter runs a move's length behind at
-// most (kMostHeld frames). A move that ends without contact is drawn as an attack, its phases unknown. Pure.
+// Ember's SfvMeterSample feeds it: each fighter's state as the library's status, and an attack's phase on each frame from
+// its move's hitbox timeline (game::FighterReader's ActionFrame): before the script's first attack box startup, while
+// one is out active, between two of them and after the last recovery, whether it touches anything or not. A script with
+// no attack box of its own (a fireball's throw, a follow-up's landing) is its move's startup until the move has had an
+// attack out, and its recovery after; a projectile coming out is such a move's one active frame (its own boxes are the
+// projectile's, which travel). Pure.
 
 #include "game/FighterReader.hxx"
 
 #include "training/FrameMeter.hxx"
 
 #include <array>
-#include <cstddef>
 #include <cstdint>
-#include <deque>
 #include <vector>
 
 namespace sfxte {
 
 using MeterPair = std::array<sf4e::training::FighterSample, 2>;
 
-// The library's sample of a fighter as the reader saw it, its attack phase not set.
-sf4e::training::FighterSample MeterSample(const sfxt::game::FighterFrame& frame);
+// An attack's phase at `frame` of a script whose attack boxes are `windows`: Out inside one, Before ahead of the first
+// unless the move attacked already (Between), Between ahead of a later one, Done after the last; NoHit with none.
+sf4e::bac::HitPhase WindowPhase(const std::vector<sfxt::game::ActionWindow>& windows, float frame, bool attackedBefore);
+
+// The move a fighter's attack frames belong to: the number the meter tells moves apart by, the script that started it
+// and whether it has had an attack out. Entering an attack state starts one; so does a script with attack boxes of its
+// own following one that already attacked (a cancel into the next move). A script with none keeps the move (a landing).
+struct MeterMove {
+	std::uintptr_t serial = 0;
+	int action = -1;
+	bool attacked = false;
+};
 
 class MeterFeed {
 public:
-	static constexpr std::size_t kMostHeld = 180;
-	// One update's two fighters: the samples the meter observes now, oldest first (none while a move is undecided).
-	std::vector<MeterPair> Feed(const std::array<sfxt::game::FighterFrame, 2>& fighters);
-	std::size_t Held() const { return held_.size(); }
+	// One update's two fighters as the meter samples them; a projectile more than the update before is one that came out.
+	MeterPair Feed(const sfxt::game::FighterFrames& fighters);
 
 private:
-	// A side's move: which (a serial, 0 for none), whether it has connected, and what the side was last frame.
-	struct Move {
-		std::uintptr_t serial = 0;
-		bool contacted = false;
-		bool reacting = false; // in hitstun, blockstun or held, last frame
-		bool frozen = false;
-	};
-	struct HeldFrame {
-		MeterPair samples;
-		std::array<bool, 2> undecided{};
-	};
-	void Decide(int side, sf4e::bac::HitPhase phase);
-	// The held frames up to the first undecided one.
-	std::vector<MeterPair> Release();
+	sf4e::training::FighterSample Sample(const sfxt::game::FighterFrame& frame, MeterMove& move, bool projectileOut);
 
-	std::array<Move, 2> moves_{};
+	std::array<MeterMove, 2> moves_{};
 	std::uintptr_t serials_ = 0;
-	std::deque<HeldFrame> held_;
+	int projectiles_ = 0;
 };
+
+// The library's sample of a fighter as the reader saw it, its attack phase not set.
+sf4e::training::FighterSample MeterSample(const sfxt::game::FighterFrame& frame);
 
 } // namespace sfxte

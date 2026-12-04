@@ -24,20 +24,16 @@ namespace {
 
 namespace facade = sf4e::NetplayFacade;
 
-// SF4 and SFV Ember's count (SfvTraining.cxx kLeaveFrames): two seconds of the banner before the battle leaves.
-constexpr int kLeaveFrames = 120;
-
 std::mutex s_mutex;
 sf4e::training::CallControl s_call; // the room's call owner's, as last set (SetCall)
 TrainingView s_view;                 // as TrainingFrame last published it
 std::atomic<bool> s_selectRequested{false};
 std::atomic<bool> s_roomReturn{false};
 
-// Game thread only: the Training battle followed, and its countdown.
-std::uint64_t s_battle = 0;
-bool s_leaving = false; // told to leave for the main menu
-sf4e::training::LeaveCountdown s_countdown;
-// The notice an armed launch shows when the game does not take it (Launch's `notice`).
+// Game thread only: the Training battle followed for the room's call (the library's follower), the dummy's action every
+// launch sets (SetTrainingDummy), and the notice an armed launch shows when the game does not take it (Launch's `notice`).
+sf4e::training::CallFollower s_follower;
+std::optional<sfxt::game::DummyAction> s_dummyAction;
 const char* s_armedNotice = nullptr;
 
 void Publish(const TrainingView& view)
@@ -62,7 +58,7 @@ picks::SeatTeam SeatOf(const picks::SfxtTeam& team)
 }
 
 // The game's Training with the stored picks: the player's team (side 1) against the dummy's.
-void Launch(const char* why, const char* notice, int dummyAction = sfxt::game::TrainingLaunch::kGameDummy)
+void Launch(const char* why, const char* notice)
 {
 	const PlayerPick& player = CurrentPick(Whose::Player);
 	const PlayerPick& dummy = CurrentPick(Whose::Dummy);
@@ -70,7 +66,7 @@ void Launch(const char* why, const char* notice, int dummyAction = sfxt::game::T
 	TrainingLaunchOrWhy built = TrainingLaunchFrom(SeatOf(player.team), SeatOf(dummy.team), PlayedStage(player.stage), device < 0 ? 0 : device);
 	std::string failure;
 	if (auto* launch = std::get_if<sfxt::game::TrainingLaunch>(&built)) {
-		launch->dummyAction = dummyAction;
+		launch->dummyAction = s_dummyAction;
 		if (const std::optional<sfxt::game::TrainingRefusal> refusal = sfxt::game::ArmTraining(*launch)) failure = sfxt::game::Describe(*refusal);
 		else s_armedNotice = notice;
 	} else {
@@ -137,44 +133,23 @@ void TrainingFrame()
 	PumpLaunch();
 	if (sfxt::game::TakeTrainingSelectAgain()) s_selectRequested = true;
 	const sfxt::game::TrainingFollow::View now = sfxt::game::TrainingNow();
-	if (!now.running) {
-		if (s_battle) sfxt::Log("training: battle %llu is no longer running%s", static_cast<unsigned long long>(s_battle), s_leaving ? " (it was told to leave)" : "");
-		s_battle = 0;
-		s_leaving = false;
-		s_countdown.Reset();
-		Publish({});
-		return;
-	}
-	if (now.generation != s_battle) {
-		s_battle = now.generation;
-		s_leaving = false;
-		s_countdown.Reset();
-		sfxt::Log("training: battle %llu runs", static_cast<unsigned long long>(s_battle));
-	}
 	sf4e::training::CallControl call;
 	{
 		std::lock_guard lock(s_mutex);
 		call = s_call;
 	}
-	if (!s_leaving) {
-		if (s_countdown.Follow(call, s_battle, kLeaveFrames))
-			sfxt::Log("training: leaving for the main menu in %d frames for call %llu; no challenger call (no SFxT sound for it)", kLeaveFrames,
-				static_cast<unsigned long long>(call.call));
-		// The pause menu's Main Menu, asked for by Ember instead of the player, and only while the battle steps: a battle
-		// under the game's pause menu is waited for.
-		if (s_countdown.Tick(now.stepped)) {
-			s_leaving = sfxt::game::LeaveTraining();
-			sfxt::Log("training: battle %llu %s", static_cast<unsigned long long>(s_battle),
-				s_leaving ? "told to leave for the main menu" : "could not be told to leave");
-		}
-	}
-	TrainingView view;
-	view.available = !s_leaving;
-	view.generation = s_battle;
-	view.paused = !now.stepped;
-	view.leavingIn = s_countdown.Left();
-	view.leavingCall = s_countdown.Call();
-	Publish(view);
+	// The pause menu's Main Menu, asked for by Ember instead of the player, and only while the battle steps: a battle
+	// under the game's pause menu is waited for.
+	const auto events = s_follower.Frame({now.running, now.generation, now.stepped}, call, [] { return sfxt::game::LeaveTraining(); });
+	const auto battle = static_cast<unsigned long long>(events.battle);
+	if (events.closed) sfxt::Log("training: battle %llu is no longer running%s", battle, events.closedLeaving ? " (it was told to leave)" : "");
+	if (events.opened) sfxt::Log("training: battle %llu runs", battle);
+	if (events.counting)
+		sfxt::Log("training: leaving for the main menu in %d frames for call %llu; no challenger call (no SFxT sound for it)",
+			sf4e::training::CallFollower::LeaveFrames, static_cast<unsigned long long>(events.call));
+	if (events.told || events.refused)
+		sfxt::Log("training: battle %llu %s", battle, events.told ? "told to leave for the main menu" : "could not be told to leave");
+	Publish(s_follower.Now());
 }
 
 TrainingView ReadTrainingView()
@@ -185,7 +160,7 @@ TrainingView ReadTrainingView()
 
 bool LeaveTrainingToRoom()
 {
-	if (s_battle == 0 || s_leaving || !s_countdown.LeaveNow()) return false;
+	if (!s_follower.ReturnToRoom()) return false;
 	s_roomReturn = true;
 	sfxt::Log("training: back to the room (F10)");
 	return true;
@@ -201,9 +176,15 @@ bool TakeTrainingSelectRequest()
 	return s_selectRequested.exchange(false);
 }
 
-void StartTrainingFromSelect(int dummyAction)
+void StartTrainingFromSelect()
 {
-	Launch("Training select's Start", "home.training_unavailable", dummyAction);
+	Launch("Training select's Start", "home.training_unavailable");
+}
+
+void SetTrainingDummy(std::optional<sfxt::game::DummyAction> action)
+{
+	s_dummyAction = action;
+	sfxt::Log("training: the dummy starts each battle %s", action ? sfxt::game::Describe(*action) : "as the game has it");
 }
 
 } // namespace sfxte

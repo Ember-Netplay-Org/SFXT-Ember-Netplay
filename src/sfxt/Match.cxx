@@ -313,7 +313,7 @@ void InstallGameMenuHooks() {
 	game::InstallFrameLimiter(hooks, addresses); // the frame end's one owner, for every battle owner (Sidecar.cxx)
 	game::InstallCustomizeData(hooks, addresses);   // the custom colours in the save (docs/design/EMBER_COSTUMES.md)
 	game::InstallCustomizeEditor(hooks, addresses); // the Customize editor Ember drives
-	if (g_fastBoot) game::AddFlowRedirect(&FastBootRow);
+	if (g_fastBoot) game::AddFlowRedirect({&FastBootRow});
 	const game::HookResult committed = hooks.Commit();
 	if (!committed) {
 		Log("menu: the game menu hooks did not go in (%d at %s, %ld): no main menu, no Versus launch, no frame end", static_cast<int>(committed.status),

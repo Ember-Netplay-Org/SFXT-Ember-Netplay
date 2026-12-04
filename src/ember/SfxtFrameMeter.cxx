@@ -14,7 +14,9 @@
 
 #include <imgui.h>
 
+#include <array>
 #include <memory>
+#include <string>
 #include <optional>
 #include <variant>
 
@@ -24,11 +26,58 @@ namespace {
 
 namespace training = sf4e::training;
 
+// The log of what the meter measured, its own evidence (as SFV Ember's SfvFrameMeter keeps it): each move once it is
+// over (its startup, active and recovery as the bars count them), each exchange's advantage, and each side's first
+// script read in a battle with its attack boxes.
+class MeterLog {
+public:
+	void Note(const training::MeterView& view, const sfxt::game::FighterFrames& fighters);
+
+private:
+	std::array<bool, 2> moving_{};
+	std::array<int, 2> moveScript_{{-1, -1}};
+	std::array<bool, 2> scriptSeen_{};
+	bool measured_ = false, invalid_ = false;
+};
+
+void MeterLog::Note(const training::MeterView& view, const sfxt::game::FighterFrames& fighters) {
+	for (int side = 0; side < 2; ++side) {
+		const auto& move = view.moves[side];
+		const sfxt::game::ActionFrame& script = fighters.sides[side].move;
+		if (move.live && !moving_[side]) moveScript_[side] = view.current[side].action;
+		if (moving_[side] && !move.live && move.seen)
+			sfxt::Log("frame meter: P%d's script %d: startup %d, active %d, recovery %d", side + 1, moveScript_[side], view.startupFrames[side],
+				move.active, move.recovery);
+		moving_[side] = move.live;
+		if (!scriptSeen_[side] && fighters.sides[side].valid) {
+			scriptSeen_[side] = true;
+			std::string boxes;
+			for (const sfxt::game::ActionWindow& window : script.script.attacks) boxes += " [" + std::to_string(window.start) + "," + std::to_string(window.end) + ")";
+			sfxt::Log("frame meter: P%d's script %s: number %d, frame %.2f, interrupt %d, total %d, attack boxes%s", side + 1,
+				script.valid ? "read" : "NOT read", script.action, script.frame, script.script.interrupt, script.script.total,
+				boxes.empty() ? " none" : boxes.c_str());
+		}
+	}
+	const auto& reading = view.advantage;
+	if (reading.valid && !measured_)
+		sfxt::Log("frame meter: P%d's %s: P1 %+d, P2 %+d%s", reading.attacker + 1, reading.blocked ? "block" : "hit", reading.frames[0],
+			reading.frames[1], reading.knockdown ? ", knockdown" : "");
+	// The reason the HUD shows "invalid sample": a fighter not read, or in a state the meter cannot measure.
+	const bool invalid = !reading.valid && reading.unavailable == training::MeasurementUnavailable::InvalidSample;
+	if (invalid && !invalid_)
+		sfxt::Log("frame meter: advantage unavailable (invalid sample): P1 %s script %d, P2 %s script %d",
+			fighters.sides[0].valid ? sfxt::game::Describe(fighters.sides[0].state) : "not read", fighters.sides[0].move.action,
+			fighters.sides[1].valid ? sfxt::game::Describe(fighters.sides[1].state) : "not read", fighters.sides[1].move.action);
+	invalid_ = invalid;
+	measured_ = reading.valid;
+}
+
 // The Training battle the meter follows and the meter. Game thread.
 struct Followed {
 	std::uint64_t generation = 0;
 	training::FrameMeter meter;
 	MeterFeed feed;
+	MeterLog log;
 	int tick = 0;
 };
 
@@ -49,6 +98,7 @@ void AfterUpdate(void* system) {
 	if (!s_meter.followed || s_meter.followed->generation != battle.generation) {
 		s_meter.followed = std::make_unique<Followed>();
 		s_meter.followed->generation = battle.generation;
+		s_meter.reader->Forget();
 		sfxt::Log("frame meter: Training battle %llu followed", static_cast<unsigned long long>(battle.generation));
 	}
 	Followed& followed = *s_meter.followed;
@@ -56,8 +106,9 @@ void AfterUpdate(void* system) {
 	followed.meter.SetHistory(static_cast<std::size_t>(options.history));
 	followed.meter.SetContinuous(options.continuous);
 	followed.meter.SetProximityGuard(options.proximityGuard);
-	const std::array<sfxt::game::FighterFrame, 2> fighters = s_meter.reader->Read(system);
-	for (const MeterPair& samples : followed.feed.Feed(fighters)) followed.meter.Observe(++followed.tick, samples);
+	const sfxt::game::FighterFrames fighters = s_meter.reader->Read(system);
+	followed.meter.Observe(++followed.tick, followed.feed.Feed(fighters));
+	followed.log.Note(followed.meter.View(), fighters);
 }
 
 } // namespace

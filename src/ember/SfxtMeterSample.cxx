@@ -1,6 +1,8 @@
 // What the frame meter is fed of SFxT's fighters (SfxtMeterSample.hxx).
 #include "ember/SfxtMeterSample.hxx"
 
+#include <algorithm>
+
 namespace sfxte {
 
 namespace {
@@ -54,16 +56,6 @@ Seen SeenOf(FighterState state) {
 	return {~0u, -1};
 }
 
-bool Attacking(const sfxt::game::FighterFrame& frame) {
-	return frame.valid && SeenOf(frame.state).status == Status::Skill;
-}
-
-// Hit, blown away, blocking or held: what an attack that connected leaves the other fighter in.
-bool Reacting(const sfxt::game::FighterFrame& frame) {
-	return frame.valid && (frame.state == FighterState::Hit || frame.state == FighterState::Blow || frame.state == FighterState::Guard ||
-		frame.state == FighterState::Sequence);
-}
-
 } // namespace
 
 training::FighterSample MeterSample(const sfxt::game::FighterFrame& frame) {
@@ -83,55 +75,58 @@ training::FighterSample MeterSample(const sfxt::game::FighterFrame& frame) {
 	return sample;
 }
 
-std::vector<MeterPair> MeterFeed::Feed(const std::array<sfxt::game::FighterFrame, 2>& fighters) {
-	HeldFrame now;
-	for (int side = 0; side < 2; ++side) {
-		const sfxt::game::FighterFrame& own = fighters[side];
-		const sfxt::game::FighterFrame& other = fighters[1 - side];
-		Move& move = moves_[side];
-		Move& theirs = moves_[1 - side];
-		training::FighterSample& sample = now.samples[side] = MeterSample(own);
-		if (!Attacking(own)) {
-			if (move.serial && !move.contacted) Decide(side, Phase::Untimed); // a move that ended without contact
-			move.serial = 0;
-			continue;
+Phase WindowPhase(const std::vector<sfxt::game::ActionWindow>& windows, float frame, bool attackedBefore) {
+	if (windows.empty()) return Phase::NoHit;
+	const int at = static_cast<int>(frame);
+	bool ahead = false, behind = false;
+	for (const sfxt::game::ActionWindow& window : windows) {
+		if (window.start <= at && at < window.end) return Phase::Out;
+		ahead = ahead || at < window.start;
+		behind = behind || at >= window.end;
+	}
+	if (!ahead) return Phase::Done;
+	return behind || attackedBefore ? Phase::Between : Phase::Before;
+}
+
+training::FighterSample MeterFeed::Sample(const sfxt::game::FighterFrame& frame, MeterMove& move, bool projectileOut) {
+	training::FighterSample sample = MeterSample(frame);
+	const sfxt::game::ActionFrame& script = frame.move;
+	if (script.valid) {
+		sample.action = script.action;
+		sample.actionFrame = script.frame;
+		if (script.script.total > 0) sample.totalFrames = script.script.total;
+		if (script.script.interrupt > 0 && script.script.interrupt <= script.script.total) sample.interruptibleFrame = script.script.interrupt;
+		for (const sfxt::game::ActionWindow& window : script.script.attacks) {
+			sample.firstActiveFrame = sample.firstActiveFrame < 0 ? window.start : (std::min)(sample.firstActiveFrame, window.start);
+			sample.lastActiveFrame = (std::max)(sample.lastActiveFrame, window.end);
 		}
-		if (!move.serial) move = {++serials_, false, move.reacting, move.frozen};
-		sample.commandMove = move.serial;
-		// Contact: the other fighter starts reacting, or a new hitstop starts on them while they react (a combo's next hit).
-		const bool contact = Reacting(other) && (!theirs.reacting || (other.frozen && !theirs.frozen));
-		if (contact && !move.contacted) Decide(side, Phase::Before);
-		sample.hits = contact ? Phase::Out : move.contacted ? Phase::Done : Phase::Untimed;
-		now.undecided[side] = !contact && !move.contacted;
-		move.contacted = move.contacted || contact;
+		if (sample.firstActiveFrame >= 0) sample.boundaryProvenance = training::BoundaryProvenance::BacActionHeader;
 	}
+	if (!frame.valid || sample.status != Status::Skill || !script.valid) {
+		move = {};
+		return sample;
+	}
+	const bool ownAttack = !script.script.attacks.empty();
+	if (!move.serial || (script.action != move.action && ownAttack && move.attacked)) move = {++serials_, script.action, false};
+	move.action = script.action;
+	sample.commandMove = move.serial;
+	Phase phase = WindowPhase(script.script.attacks, script.frame, move.attacked);
+	if (phase == Phase::NoHit) phase = projectileOut ? Phase::Out : move.attacked ? Phase::Done : Phase::Before;
+	sample.hits = phase;
+	move.attacked = move.attacked || phase == Phase::Out;
+	return sample;
+}
+
+MeterPair MeterFeed::Feed(const sfxt::game::FighterFrames& fighters) {
+	// A projectile came out: the move of a fighter whose script has no attack box of its own threw it.
+	const bool out = fighters.projectiles > projectiles_;
+	projectiles_ = fighters.projectiles;
+	MeterPair samples;
 	for (int side = 0; side < 2; ++side) {
-		moves_[side].reacting = Reacting(fighters[side]);
-		moves_[side].frozen = fighters[side].valid && fighters[side].frozen;
+		const sfxt::game::FighterFrame& own = fighters.sides[side];
+		samples[side] = Sample(own, moves_[side], out && own.move.valid && own.move.script.attacks.empty());
 	}
-	held_.push_back(now);
-	// Held too long: the oldest undecided frames are drawn as an attack whose phases are unknown.
-	if (held_.size() > kMostHeld)
-		for (int side = 0; side < 2; ++side)
-			if (held_.front().undecided[side]) held_.front().undecided[side] = false;
-	return Release();
-}
-
-void MeterFeed::Decide(int side, Phase phase) {
-	for (HeldFrame& held : held_) {
-		if (!held.undecided[side]) continue;
-		held.samples[side].hits = phase;
-		held.undecided[side] = false;
-	}
-}
-
-std::vector<MeterPair> MeterFeed::Release() {
-	std::vector<MeterPair> out;
-	while (!held_.empty() && !held_.front().undecided[0] && !held_.front().undecided[1]) {
-		out.push_back(held_.front().samples);
-		held_.pop_front();
-	}
-	return out;
+	return samples;
 }
 
 } // namespace sfxte

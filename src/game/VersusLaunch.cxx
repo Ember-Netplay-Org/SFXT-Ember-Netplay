@@ -284,7 +284,7 @@ void InstallVersusLaunch(HookSet& hooks, const BattleAddresses& addresses, const
 	s_launcher.hooks = &hooks;
 	hooks.Attach(&s_launcher.created, reinterpret_cast<void*>(&CreatedDetour), "versus.created", v.created.prologue);
 	hooks.Attach(&s_launcher.started, reinterpret_cast<void*>(&StartedDetour), "versus.started", v.started.prologue);
-	s_launcher.installed = AddFlowRedirect(&SkipSelectScreens);
+	s_launcher.installed = AddFlowRedirect({&SkipSelectScreens});
 }
 
 bool VersusLaunchAvailable() {

@@ -1,6 +1,7 @@
 // The frame meter's classification of SFxT's fighters (src/ember/SfxtMeterSample): each state as the library's status
-// (free, guard pose against blockstun, attack, hit, throw), hitstop as no free frame, and an attack's phases told by its
-// contact, held back until the move connects or ends, both fighters' frames handed on together and in order.
+// (free, guard pose against blockstun, attack, hit, throw), hitstop as no free frame, and an attack's phases from its
+// script's attack boxes, whether it touches anything or not; a script with none is its move's startup until a projectile
+// comes out or the move attacked, its recovery after.
 #include <doctest/doctest.h>
 
 #include "ember/SfxtMeterSample.hxx"
@@ -23,16 +24,24 @@ FighterFrame In(FighterState state, bool frozen = false) {
 	return frame;
 }
 
-// Feeds one update and keeps what came out.
-struct Run {
-	MeterFeed feed;
-	std::vector<MeterPair> out;
-	std::size_t Step(FighterFrame p1, FighterFrame p2) {
-		const std::vector<MeterPair> now = feed.Feed({p1, p2});
-		out.insert(out.end(), now.begin(), now.end());
-		return now.size();
-	}
-};
+// A fighter in `state` playing script `action` at `frame`, whose attack boxes are `windows`.
+FighterFrame Playing(FighterState state, int action, float frame, std::vector<sfxt::game::ActionWindow> windows) {
+	FighterFrame f = In(state);
+	f.move.valid = true;
+	f.move.action = action;
+	f.move.frame = frame;
+	f.move.script.total = 30;
+	f.move.script.interrupt = 25;
+	f.move.script.attacks = std::move(windows);
+	return f;
+}
+
+sfxt::game::FighterFrames Both(FighterFrame p1, FighterFrame p2, int projectiles = 0) {
+	sfxt::game::FighterFrames frames;
+	frames.sides = {p1, p2};
+	frames.projectiles = projectiles;
+	return frames;
+}
 
 } // namespace
 
@@ -61,59 +70,68 @@ TEST_CASE("each state is the library's status; the guard pose is proximity, bloc
 	CHECK(training::ClassifyMeter(MeterSample(In(FighterState::RingOut))) == training::MeterKind::Unknown);
 }
 
-TEST_CASE("a move that connects: startup until the hit, the hit active, the rest recovery")
+TEST_CASE("the window phase: out inside a box, before the first, between two, done after the last")
 {
-	Run run;
-	CHECK(run.Step(In(FighterState::Stand), In(FighterState::Stand)) == 1);
-	// Five frames of startup: held, the move is undecided.
-	for (int i = 0; i < 5; ++i) CHECK(run.Step(In(FighterState::Skill), In(FighterState::Stand)) == 0);
-	CHECK(run.feed.Held() == 5);
-	// The hit: both frozen, the other fighter reacting. The five held frames come out as startup, then the hit.
-	CHECK(run.Step(In(FighterState::Skill, true), In(FighterState::Hit, true)) == 6);
-	for (int i = 0; i < 3; ++i) CHECK(run.Step(In(FighterState::Skill, true), In(FighterState::Hit, true)) == 1);
-	for (int i = 0; i < 4; ++i) CHECK(run.Step(In(FighterState::Skill), In(FighterState::Hit)) == 1);
-	CHECK(run.Step(In(FighterState::Stand), In(FighterState::Hit)) == 1);
-	REQUIRE(run.out.size() == 15);
-	for (int i = 1; i <= 5; ++i) CHECK(run.out[static_cast<std::size_t>(i)][0].hits == Phase::Before);
-	CHECK(run.out[6][0].hits == Phase::Out);
-	for (int i = 7; i <= 13; ++i) CHECK(run.out[static_cast<std::size_t>(i)][0].hits == Phase::Done);
-	CHECK(training::ClassifyMeter(run.out[3][0]) == training::MeterKind::Startup);
-	CHECK(training::ClassifyMeter(run.out[6][0]) == training::MeterKind::Active);
-	CHECK(training::ClassifyMeter(run.out[12][0]) == training::MeterKind::Recovery);
-	// One move throughout: the command move the library tells moves apart by.
-	CHECK(run.out[1][0].commandMove != 0);
-	CHECK(run.out[1][0].commandMove == run.out[12][0].commandMove);
-	// The other fighter's frames came out with them, in order.
-	CHECK(run.out[6][1].status == training::ActorStatus::Damage);
+	const std::vector<sfxt::game::ActionWindow> two{{4, 6}, {9, 10}};
+	CHECK(WindowPhase(two, 0, false) == Phase::Before);
+	CHECK(WindowPhase(two, 3.9f, false) == Phase::Before);
+	CHECK(WindowPhase(two, 4, false) == Phase::Out);
+	CHECK(WindowPhase(two, 5.5f, false) == Phase::Out);
+	CHECK(WindowPhase(two, 6, false) == Phase::Between);
+	CHECK(WindowPhase(two, 9, false) == Phase::Out);
+	CHECK(WindowPhase(two, 10, false) == Phase::Done);
+	CHECK(WindowPhase(two, 2, true) == Phase::Between);
+	CHECK(WindowPhase({}, 2, false) == Phase::NoHit);
 }
 
-TEST_CASE("a combo's next hit is active again; a blocked move too")
+TEST_CASE("a whiff has its startup, active and recovery from its boxes; the script's numbers are the sample's")
 {
-	Run run;
-	run.Step(In(FighterState::Skill), In(FighterState::Stand));
-	run.Step(In(FighterState::Skill, true), In(FighterState::Guard, true)); // blocked
-	run.Step(In(FighterState::Skill), In(FighterState::Guard));
-	run.Step(In(FighterState::Skill, true), In(FighterState::Guard, true)); // the second hit, a new hitstop
-	run.Step(In(FighterState::Stand), In(FighterState::Guard));
-	REQUIRE(run.out.size() == 5);
-	CHECK(run.out[0][0].hits == Phase::Before);
-	CHECK(run.out[1][0].hits == Phase::Out);
-	CHECK(run.out[2][0].hits == Phase::Done);
-	CHECK(run.out[3][0].hits == Phase::Out);
+	MeterFeed feed;
+	const FighterFrame stand = Playing(FighterState::Stand, 0, 0, {});
+	const MeterPair first = feed.Feed(Both(Playing(FighterState::Skill, 12, 2, {{4, 7}}), stand));
+	CHECK(first[0].hits == Phase::Before);
+	CHECK(training::ClassifyMeter(first[0]) == training::MeterKind::Startup);
+	CHECK(first[0].action == 12);
+	CHECK(first[0].firstActiveFrame == 4);
+	CHECK(first[0].lastActiveFrame == 7);
+	CHECK(first[0].interruptibleFrame == 25);
+	CHECK(first[0].totalFrames == 30);
+	CHECK(first[1].action == 0);
+	CHECK(first[1].hits == Phase::Untimed);
+	const MeterPair active = feed.Feed(Both(Playing(FighterState::Skill, 12, 5, {{4, 7}}), stand));
+	CHECK(training::ClassifyMeter(active[0]) == training::MeterKind::Active);
+	const MeterPair after = feed.Feed(Both(Playing(FighterState::Skill, 12, 8, {{4, 7}}), stand));
+	CHECK(training::ClassifyMeter(after[0]) == training::MeterKind::Recovery);
+	CHECK(first[0].commandMove != 0);
+	CHECK(first[0].commandMove == after[0].commandMove);
 }
 
-TEST_CASE("a move that ends without contact is an attack whose phases are unknown; a long one is let go")
+TEST_CASE("a follow-up script with no box keeps the move; a cancel into a new attack starts another")
 {
-	Run run;
-	for (int i = 0; i < 6; ++i) CHECK(run.Step(In(FighterState::Skill), In(FighterState::Stand)) == 0);
-	CHECK(run.Step(In(FighterState::Stand), In(FighterState::Stand)) == 7);
-	for (int i = 0; i < 6; ++i) {
-		CHECK(run.out[static_cast<std::size_t>(i)][0].hits == Phase::Untimed);
-		CHECK(training::ClassifyMeter(run.out[static_cast<std::size_t>(i)][0]) == training::MeterKind::Attack);
-	}
-	Run held;
-	std::size_t out = 0;
-	for (std::size_t i = 0; i < MeterFeed::kMostHeld + 10; ++i) out += held.Step(In(FighterState::Skill), In(FighterState::Stand));
-	CHECK(held.feed.Held() <= MeterFeed::kMostHeld);
-	CHECK(out == 10);
+	MeterFeed feed;
+	const FighterFrame stand = Playing(FighterState::Stand, 0, 0, {});
+	const MeterPair hit = feed.Feed(Both(Playing(FighterState::Skill, 40, 3, {{3, 8}}), stand));
+	const MeterPair landing = feed.Feed(Both(Playing(FighterState::Skill, 41, 1, {}), stand));
+	CHECK(landing[0].commandMove == hit[0].commandMove);
+	CHECK(landing[0].hits == Phase::Done);
+	const MeterPair cancel = feed.Feed(Both(Playing(FighterState::Skill, 50, 0, {{2, 4}}), stand));
+	CHECK(cancel[0].commandMove != hit[0].commandMove);
+	CHECK(cancel[0].hits == Phase::Before);
+	// Back to neutral: the next attack is a move of its own.
+	feed.Feed(Both(stand, stand));
+	const MeterPair again = feed.Feed(Both(Playing(FighterState::Skill, 50, 0, {{2, 4}}), stand));
+	CHECK(again[0].commandMove != cancel[0].commandMove);
+}
+
+TEST_CASE("a fireball's script: startup until the projectile comes out, that frame active, recovery after")
+{
+	MeterFeed feed;
+	const FighterFrame stand = Playing(FighterState::Stand, 0, 0, {});
+	CHECK(feed.Feed(Both(Playing(FighterState::Skill, 70, 5, {}), stand))[0].hits == Phase::Before);
+	CHECK(feed.Feed(Both(Playing(FighterState::Skill, 70, 6, {}), stand, 1))[0].hits == Phase::Out);
+	CHECK(feed.Feed(Both(Playing(FighterState::Skill, 70, 7, {}), stand, 1))[0].hits == Phase::Done);
+	// A script that could not be read: no phase, the library's Attack cell.
+	FighterFrame unread = In(FighterState::Skill);
+	CHECK(feed.Feed(Both(unread, stand, 1))[0].hits == Phase::Untimed);
+	CHECK(training::ClassifyMeter(feed.Feed(Both(unread, stand, 1))[0]) == training::MeterKind::Attack);
 }

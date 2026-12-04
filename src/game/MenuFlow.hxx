@@ -158,9 +158,14 @@ private:
 struct FlowRowName {
 	std::string_view message, state, kind;
 };
-// Asked for every row the game looks up, in the order added: the first row given is taken instead of the one asked
-// for. The names must outlive the call (string literals).
-using FlowRedirect = std::optional<FlowRowName> (*)(const FlowRowName& asked);
+// A module's redirect of the mode flow. `row` is asked for every row the game looks up, in the order the redirects were
+// added: the first row given is taken instead of the one asked for. It is a lookup: it changes nothing, and the game may
+// ask it again for the same step. `taken` (optional) is told each time the game is given that row, which is the step the
+// module acts on (a launch fills the Request the step's screens read). The names must outlive the call (string literals).
+struct FlowRedirect {
+	std::optional<FlowRowName> (*row)(const FlowRowName& asked) = nullptr;
+	void (*taken)(const FlowRowName& asked) = nullptr;
+};
 constexpr std::size_t kMaxFlowRedirects = 4;
 
 // The hooks, into `hooks`, for the exe loaded at `image`, and `onMainMenu`, called on the game thread each time a main

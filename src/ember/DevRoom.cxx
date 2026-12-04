@@ -498,8 +498,7 @@ static void TickDevTraining() {
 	case Step::Start:
 		if (now < at) return;
 		sfxt::Log("dev training: Training select's Start");
-		StartTrainingFromSelect(std::getenv("SFXT_DEV_TRAINING_DUMMY") ? std::atoi(std::getenv("SFXT_DEV_TRAINING_DUMMY")) :
-			sfxt::game::TrainingLaunch::kGameDummy);
+		StartTrainingFromSelect();
 		step = leaveSeconds ? Step::Leave : Step::Done;
 		at = 0;
 		return;
@@ -514,7 +513,19 @@ static void TickDevTraining() {
 	}
 }
 
+// SFXT_DEV_TRAINING_DUMMY=<stand|crouch|jump|cpu|record|playback>: every Training launch's dummy starts that way (a
+// Training setting, as a player would leave it in the pause menu). Once per process.
+static void ReadDevTrainingDummy() {
+	static bool read = false;
+	if (std::exchange(read, true)) return;
+	const char* name = std::getenv("SFXT_DEV_TRAINING_DUMMY");
+	if (!name || !*name) return;
+	if (const std::optional<sfxt::game::DummyAction> action = sfxt::game::DummyActionNamed(name)) SetTrainingDummy(action);
+	else sfxt::Log("dev training: SFXT_DEV_TRAINING_DUMMY=%s is not stand|crouch|jump|cpu|record|playback: the game's own", name);
+}
+
 void TickDevRoom() {
+	ReadDevTrainingDummy();
 	TickDevEdit();
 	TickDevTraining();
 	if (std::optional<DevRoom>& room = TheDevRoom()) room->Tick();
