@@ -65,7 +65,7 @@ TEST_CASE("a stage or team the game cannot play is refused with a reason")
 	CHECK(std::holds_alternative<sfxt::game::TrainingLaunch>(TrainingLaunchFrom(player, player, catalog::VersusStageChoices().front(), 0)));
 }
 
-TEST_CASE("the dummy's team and looks round trip in the pick file, apart from the player's")
+TEST_CASE("the dummy's team and looks round trip in the stored picks, apart from the player's")
 {
 	StoredPicks stored;
 	stored.pick.team = {{roster::FighterIdOf("RYU"), 0, 0}, {roster::FighterIdOf("KEN"), 0, 0}, picks::kGemsOff};
@@ -81,9 +81,9 @@ TEST_CASE("the dummy's team and looks round trip in the pick file, apart from th
 	CHECK(*back.dummy == *stored.dummy);
 	CHECK(back.dummyLooks == stored.dummyLooks);
 	// A file from before the dummy has none: the player's team stands in for it.
-	CHECK(!PickFromJson(R"({"point":{"fighter":"RYU"},"partner":{"fighter":"KEN"}})").dummy);
+	CHECK(!PickFromJson(nlohmann::json::parse(R"({"point":{"fighter":"RYU"},"partner":{"fighter":"KEN"}})")).dummy);
 	// A dummy the roster cannot make is fitted, as the player's pick is.
-	const StoredPicks odd = PickFromJson(R"({"dummy":{"point":{"fighter":"RYU"},"partner":{"fighter":"RYU"}}})");
+	const StoredPicks odd = PickFromJson(nlohmann::json::parse(R"({"dummy":{"point":{"fighter":"RYU"},"partner":{"fighter":"RYU"}}})"));
 	REQUIRE(odd.dummy);
 	CHECK(picks::ValidTeam(*odd.dummy));
 }
