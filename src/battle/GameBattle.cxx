@@ -2,7 +2,10 @@
 
 #include <cassert>
 #include <chrono>
+#include <cstdio>
 #include <iterator>
+#include <optional>
+#include <string>
 #include <utility>
 
 #include <ggponet.h>
@@ -50,6 +53,14 @@ SimPass PassOf(netplay::FramePass pass) {
 	case netplay::FramePass::Check: return SimPass::Check;
 	}
 	return SimPass::Live;
+}
+
+// R19's seed base for the battle's end line (BattlePatches reads it at MatchStart; VersusLaunch writes it).
+std::string SeedBaseText(std::optional<std::uint32_t> base) {
+	if (!base) return "not read";
+	char text[12];
+	std::snprintf(text, sizeof text, "%08x", static_cast<unsigned>(*base));
+	return text;
 }
 
 } // namespace
@@ -144,7 +155,7 @@ bool GameBattle::Bind(void* system, std::uint32_t seed, std::string* why) {
 	modules_.hud.BeginBattle();
 	if (const std::optional<EffectsOff> off = modules_.effects.BeginBattle(seed))
 		netplay::Logf(log_, "effects: no pool snapshot (%s): the battle runs with the game's own effect tick", game::Describe(*off));
-	modules_.patches.BeginNetplayBattle(seed);
+	modules_.patches.BeginNetplayBattle();
 	netplay::Logf(log_, "game: battle bound, seed %08x", static_cast<unsigned>(seed));
 	return true;
 }
@@ -157,10 +168,10 @@ void GameBattle::Unbind() {
 	modules_.sound.EndBattle();
 	netplay::Logf(log_,
 	              "game: battle over: %u saves, %u loads, %u frames; owners gone %u, live words kept %u, seeds moved %u; "
-	              "camera patch %s, items zeroed %u, save %s, seed %s",
+	              "camera patch %s, items zeroed %u, save %s, seed base %s",
 	              counts_.saves, counts_.loads, counts_.frames, counts_.ownersGone, counts_.liveWordsKept, counts_.seedsMoved,
 	              patches.cameraPatched ? "on" : "off", patches.itemsZeroed, patches.saveHeld ? "held" : "not held",
-	              patches.seedWritten ? "written" : "not written");
+	              SeedBaseText(patches.seedBase).c_str());
 	netplay::Logf(log_, "%s", effects.Line().c_str());
 	netplay::Logf(log_, "%s", effects.VisualsLine().c_str());
 	extras_.Unbind();

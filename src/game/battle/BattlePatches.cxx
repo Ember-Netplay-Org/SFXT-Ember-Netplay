@@ -24,8 +24,8 @@ constexpr short kCameraPattern[] = {0x85, 0xC0, 0x74, 0x42, 0xF3, 0x0F, 0x10, 0x
 constexpr std::uint8_t kCameraJump[] = {0xEB};
 constexpr std::size_t kCameraJumpAt = 2, kCameraWindow = 0x200;
 
-// R19: MatchStart seeds each fighter's EmRandom with X+0x70 plus its index, X from (director +0x4C)->slot 0 (an out
-// shared_ptr; its one reference is kept, as the sidecar did).
+// R19: MatchStart seeds each fighter's EmRandom with X+0x70 plus its index, X (the Setting) from (director +0x4C)->slot 0
+// (an out shared_ptr; its one reference is kept, as the sidecar did).
 constexpr std::size_t kSeedHolder = 0x4C, kSeedBase = 0x70;
 
 using ItemCtorFn = void*(__stdcall*)(void* item);
@@ -63,9 +63,9 @@ bool BattlePatches::InstallInto(HookSet& hooks, const BattleAddresses& a, const 
 	return camera_->Find(window) == CodePatch::Found::Found;
 }
 
-void BattlePatches::BeginNetplayBattle(std::uint32_t seed) {
+void BattlePatches::BeginNetplayBattle() {
 	report_ = {};
-	netplay_ = Netplay{seed};
+	netplay_ = Netplay{};
 	report_.cameraPatched = camera_ && camera_->Apply() == CodePatch::Applied::Ok;
 }
 
@@ -115,8 +115,9 @@ void __stdcall BattlePatches::MatchSeedDetour(std::uint8_t* director) {
 		std::uint8_t* base[2] = {};
 		reinterpret_cast<HolderSlot0>((*reinterpret_cast<void***>(holder))[0])(holder, base);
 		if (base[0]) {
-			std::memcpy(base[0] + kSeedBase, &self.netplay_->seed, sizeof self.netplay_->seed);
-			self.report_.seedWritten = true;
+			std::uint32_t seedBase = 0;
+			std::memcpy(&seedBase, base[0] + kSeedBase, sizeof seedBase);
+			self.report_.seedBase = seedBase;
 		}
 	}
 	reinterpret_cast<MatchSeedFn>(self.matchSeed_)(director);
