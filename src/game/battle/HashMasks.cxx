@@ -185,21 +185,13 @@ constexpr const char* kDisplayTerms = "each machine's display aspect: the projec
 // View::Director's memento: the projection's two scale terms, copied from the third EmCamera.
 constexpr ByteRange kViewProjection[] = {{0x50, 0x54}, {0x64, 0x68}};
 constexpr MaskGroup kCamera[] = {{MaskScope::PeersOnly, MaskWhen::Always, kViewProjection, kDisplayTerms}};
-// E12, the camera actor's state (saved from actor +0x74): +0x84..+0x90 and +0xA4..+0xB0, which its constructor
-// (S 0x8A2070: +0x78..+0x80, a qword at +0x90, +0xA0, a qword at +0xB0) never writes, padding before two 16-aligned
-// vectors.
-constexpr ByteRange kCameraUnwritten[] = {{0x84 - 0x74, 0x90 - 0x74}, {0xA4 - 0x74, 0xB0 - 0x74}};
-constexpr MaskGroup kCameraActor[] = {
-	{MaskScope::PeersOnly, MaskWhen::Always, kCameraUnwritten,
-	 "never written by the constructor (S 0x8A2070): each process's heap leftovers, as C1"}};
-// E12, each EmCamera (saved from its +0x4): +0x50 and +0x64 the projection's scale terms, +0xD4 the aspect ratio and
-// +0xD8 the field of view from it.
-constexpr ByteRange kLensDisplayTerms[] = {{0x50 - 0x4, 0x54 - 0x4}, {0x64 - 0x4, 0x68 - 0x4}, {0xD4 - 0x4, 0xDC - 0x4}};
-// And +0x4..+0x10, between the vftable and the first 16-aligned matrix, which the EmCamera's constructor never writes.
-constexpr ByteRange kLensUnwritten[] = {{0x4 - 0x4, 0x10 - 0x4}};
+// E12, each EmCamera (saved from its +0x10, past the padding its constructor S 0xAF85B0 never writes): +0x50 and +0x64
+// the projection's scale terms, +0xD4 the aspect ratio and +0xD8 the field of view from it. The camera actor's own state
+// (three regions without its unwritten padding) has no display word: hashed whole.
+constexpr std::uint32_t kLensBegin = 0x10;
+constexpr ByteRange kLensDisplayTerms[] = {
+	{0x50 - kLensBegin, 0x54 - kLensBegin}, {0x64 - kLensBegin, 0x68 - kLensBegin}, {0xD4 - kLensBegin, 0xDC - kLensBegin}};
 constexpr MaskGroup kCameraLens[] = {
-	{MaskScope::PeersOnly, MaskWhen::Always, kLensUnwritten,
-	 "never written by the constructor (S 0xAF85B0): heap leftovers"},
 	{MaskScope::PeersOnly, MaskWhen::Always, kLensDisplayTerms,
 	 "each machine's display: the aspect ratio, its field of view and the projection's scale terms (EMBER_DETERMINISM.md 7)"}};
 constexpr ByteRange kAiOwnBuffer[] = {{0x1A4, 0x1A8}};
@@ -281,7 +273,7 @@ constexpr MaskGroup kMotionGroups[] = {
 	{MaskScope::PeersOnly, MaskWhen::Always, kMotionPointers, "the motion records' heap pointers (constructor 0x8E74D0)"},
 	{MaskScope::PeersOnly, MaskWhen::Always, kMotionUnwritten, "bytes the constructor never writes: heap leftovers"}};
 constexpr RegionMask kRegions[] = {{RegionKind::FighterTail, kTailGroups}, {RegionKind::Motion, kMotionGroups},
-                                   {RegionKind::Camera, kCameraActor}, {RegionKind::CameraLens, kCameraLens}};
+                                   {RegionKind::CameraLens, kCameraLens}};
 
 } // namespace
 

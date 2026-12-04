@@ -154,8 +154,8 @@ bool Same(const std::vector<ByteRange>& a, std::initializer_list<ByteRange> b) {
 	                  [](ByteRange x, ByteRange y) { return x.begin == y.begin && x.end == y.end; });
 }
 
-// The camera between peers (EMBER_DETERMINISM.md section 7): only the display's words and the actor's unwritten padding
-// are masked; in one process nothing is.
+// The camera between peers (EMBER_DETERMINISM.md section 7): only the display's words are masked (the actor's own state
+// has no mask row); in one process nothing is.
 void TheCameraMasksOnlyTheDisplaysWords() {
 	const auto& rows = ClassMasks(*BattleAddressesFor(ExeBuild::Steam));
 	const auto view = std::find_if(rows.begin(), rows.end(), [](const ClassMask& r) { return std::strcmp(r.name, "View::Director") == 0; });
@@ -163,12 +163,10 @@ void TheCameraMasksOnlyTheDisplaysWords() {
 	const std::uint32_t from = kMementoVtable.end; // a memento's vftable word is never hashed
 	CHECK(Same(Runs(Masked(view->groups, HashScope::Peers, false, from, 0x200)), {{0, 4}, {0x50, 0x54}, {0x64, 0x68}}));
 	CHECK(Same(Runs(Masked(view->groups, HashScope::Local, false, from, 0x200)), {{0, 4}}));
-	const auto actor = RegionRow(RegionKind::Camera);
-	CHECK(Same(Runs(Masked(actor, HashScope::Peers, false, 0, 0x128 - 0x74)), {{0x10, 0x1C}, {0x30, 0x3C}}));
-	CHECK(Runs(Masked(actor, HashScope::Local, false, 0, 0x128 - 0x74)).empty());
+	CHECK(std::none_of(RegionMasks().begin(), RegionMasks().end(), [](const RegionMask& r) { return r.kind == RegionKind::Camera; }));
 	const auto lens = RegionRow(RegionKind::CameraLens);
-	CHECK(Same(Runs(Masked(lens, HashScope::Peers, false, 0, 0xE0 - 0x4)), {{0x0, 0xC}, {0x4C, 0x50}, {0x60, 0x64}, {0xD0, 0xD8}}));
-	CHECK(Runs(Masked(lens, HashScope::Local, false, 0, 0xE0 - 0x4)).empty());
+	CHECK(Same(Runs(Masked(lens, HashScope::Peers, false, 0, 0xE0 - 0x10)), {{0x40, 0x44}, {0x54, 0x58}, {0xC4, 0xCC}}));
+	CHECK(Runs(Masked(lens, HashScope::Local, false, 0, 0xE0 - 0x10)).empty());
 }
 
 int main() {
