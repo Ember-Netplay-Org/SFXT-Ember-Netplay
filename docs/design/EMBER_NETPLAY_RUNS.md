@@ -851,9 +851,15 @@ all 155 looks in 395 s, none given up, no hang line; the textures' busiest frame
 costume pass's part; the only long frames of Ember's were the runtime's start (262 and 296 ms, once per install) and
 one overlay frame of 68 ms as the pass ended; the rest were the game's own loads (up to 93 ms).
 
+**The lab's tip merged (99a59b1a, `ember/game` e38f3a98: R2 green at every depth, one seed writer, one sound-stub list,
+the K.O. banner follower removed).** Clean merge; build 104/104; addresses Steam 237/237 (80 absent), Community 316/316.
+y4-d0-lab (laptop pair, delay 0, All floors on MSR, 2 matches): 315/315 equal, the seed-base lines alike on both copies
+(68bd9175, 33ab0154). w4-lab (Windows v Proton, delay 0, All floors on JUR, 2 matches of 3/99): 892/892 equal, seed bases
+alike (6cfdd238, 39e20dcd); `tools/sound-pair.py` on it: 0 defects (1,825 and 1,116 starts, none more on either side).
+
 ### State and next steps, in order
 
-State: `ember/integration` at the commit that adds this text; 9cf2161c with library d4f81ac1a is the last build (103
+State: `ember/integration` at the commit that adds this text; 99a59b1a with library d4f81ac1a is the last build (104
 tests), staged on both laptop rigs and the desktop int rig.
 
 1. The pad checks (the pause menu's Character Select, recording and the dummy's reply from a pad, the pad's Go now, the
