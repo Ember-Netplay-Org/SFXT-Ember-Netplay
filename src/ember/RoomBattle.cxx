@@ -64,6 +64,11 @@ void NetplayLine(std::string_view line) {
 	sfxt::Log("%.*s", static_cast<int>(line.size()), line.data());
 }
 
+// The sound module's lines (its battle tallies and warnings; with the lab's detail, every play and real sound).
+void SoundLine(const char* line) {
+	sfxt::Log("%s", line);
+}
+
 // SFXT_PACE=<dead zone frames>,<gain>,<smoothing> (developer, rung R5): the pacer's knobs; unset, PaceTuning's.
 std::optional<sfxt::netplay::PaceTuning> PaceTuningFromSwitch() {
 	const char* value = std::getenv("SFXT_PACE");
@@ -87,6 +92,7 @@ bool RoomBattle::Install(sfxt::game::BattlePatches::MatchStarted matchStarted, c
 		sfxt::Log("netplay: the rollback core is not installed (%s): room matches are refused", why.c_str());
 		return false;
 	}
+	stack_->Sound().SetLog(&SoundLine, development.soundDetail);
 	netplay_.emplace(stack_->Game(), kGameFlow, &NetplayLine);
 	netplay_->SetPadSource(development.pads);
 	sfxt::battle::SaveWatch* watch = development.watchSaves ? development.watchSaves(stack_->Game()) : nullptr;
@@ -98,8 +104,8 @@ bool RoomBattle::Install(sfxt::game::BattlePatches::MatchStarted matchStarted, c
 	}
 	sfxt::game::SetBattleDriver(&*netplay_);
 	sfxt::game::SetFrameEndClient(&*netplay_);
-	sfxt::Log("netplay: the rollback core plays room matches%s%s", development.pads ? " (this machine's side: a bot)" : "",
-	          watch ? " (saves watched: SFXT_LAB_FRAMES or SFXT_PRESENT_PROBE)" : "");
+	sfxt::Log("netplay: the rollback core plays room matches%s%s%s", development.pads ? " (this machine's side: a bot)" : "",
+	          watch ? " (saves watched: SFXT_LAB_FRAMES or SFXT_PRESENT_PROBE)" : "", development.soundDetail ? " (every sound logged: SFXT_LAB_SOUND)" : "");
 	return true;
 }
 

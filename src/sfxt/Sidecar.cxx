@@ -138,7 +138,8 @@ void StartRollbackLab() {
 }
 
 // What a lab build lends a room's match: SFXT_NETPLAY_BOT, this machine's side played by a bot; SFXT_LAB_FRAMES, the
-// session's saves recorded; SFXT_PRESENT_PROBE, what each presented frame shows across a rollback (lab/PresentProbe).
+// session's saves recorded; SFXT_PRESENT_PROBE, what each presented frame shows across a rollback (lab/PresentProbe);
+// SFXT_LAB_SOUND, every sound the battle plays and starts.
 battle::SaveWatch* NetplayRecord(battle::GameBattle& game) {
 	std::string why;
 	const auto log = [](std::string_view line) { Log("%.*s", static_cast<int>(line.size()), line.data()); };
@@ -168,7 +169,8 @@ sfxte::NetplayDevelopment NetplayDevelopment() {
 	std::string why;
 	battle::PadSource* bot = lab::NetplayBotFromSwitch(getenv("SFXT_NETPLAY_BOT"), &why);
 	if (!why.empty()) Log("netplay: no bot (%s)", why.c_str());
-	return {bot, &NetplayRecord};
+	const char* sound = getenv("SFXT_LAB_SOUND");
+	return {bot, &NetplayRecord, sound && atoi(sound) != 0};
 }
 #else
 BattleOwner ChooseBattleOwner() {
