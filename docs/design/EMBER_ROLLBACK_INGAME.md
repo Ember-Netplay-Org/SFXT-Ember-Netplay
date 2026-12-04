@@ -476,18 +476,78 @@ product line (the shell takes the next Versus by `command.txt`, not by a press).
 | r1-uwz (f123cf42: 997bdbf4) | UWZ/0, supers 3, 1, two matches | 16,292 | 0 | 64 / 15.6 | 0 | 0 | 0 | 3 (see below) |
 | g1-msr-corner (9f3d2247: a405704e) | MSR/0, corner 3, 1 | 8,555 | 0 | 32 / 6.8 | 0 | 0 | 0 | - |
 | g1-uwz-std (9f3d2247) | UWZ/0, standard 3, 1 (3 rounds) | 6,524 | 0 | 66 / 14.2 | 0 | 0 | 0 | - |
+| h1-uwz-pandora-n2 (4152f969: d889dd65) | UWZ/0, pandora 5, 2 | 264 replayed (132 checks) | 1 (1152: Vfx::Impl::Container #12 +0x12, 20/1f) | 18 / 5.9 | 0 | 0 | 0 | - |
+| h1-jur-corner-n4 (4152f969) | JUR/0, corner 7, 4 | 576 replayed (144 checks) | 1 (1462: Container #6 +0x12, 21/20) | 7 / 2.5 | 0 | 0 | 0 | - |
+| h2-msr-std-n2 (4152f969) | MSR/0, standard 3, 2 | 234 replayed (117 checks) | 1 (1122: Container #6 +0x12, 14/13) | 13 / 3.1 | 0 | 0 | 0 | - |
+| h1-uwz-ref (4152f969) | UWZ/0, standard 3, 0 (reference: no load) | - | - | 66 / 12.2 | 0 | - | - | 3 |
 
 Notes. The pool digest still differs after a replay with equal counts and slots (3,442 replays a match on MSR and UWZ with
 supers; 642 corner; 1,232 standard): the Ecb bytes alone differ, words +0xA0..+0xAC (three floats; the world matrix at
 +0x30 is equal), from the first effect born near a fighter: likeliest a position the effect takes from a fighter's bone,
 whose pose a replay reproduces only to float noise (ReplayAudit: poses differ by up to 0.0016). Unproven. UWZ leaves 3 effects
-live after the System is gone (MSR 0): not yet compared with a no-core run. Coverage of g1: no FloorChangeDemo on MSR/0
+live after the System is gone (MSR 0), and so does the reference run with no load (h1-uwz-ref): the game's own. The
+reference run's Match director tallies equal g1-uwz-std's word for word: the synctest at N = 1 played the reference battle. Coverage of g1: no FloorChangeDemo on MSR/0
 with the corner profile (2-0 by KOs in the corner): what triggers a floor change is still to find (other stages: JUR, HFP; or
 the forced floor). Match director tallies: word [13] counts rounds won (2 and 1 in the 2-1 battle), words [8]/[9]
 (AssaultStart/PandoraStart by the handler's order) 0 with standard and corner; the stage signals carry no std::string
 where the first build looked (fixed to read +0: rerun owed).
 
-**Where it stands and the exact next step (fifth engineer, 2026-12-04 ~04:30 UTC).** The effect leak (links), the camera
+**Depth 2 and deeper stop on one class (d889dd65's build, desktop).** Every run at N >= 2 stopped within 300-600 fight frames
+on a Vfx container's first object slice, arena +0x12 (slot 0, byte +2, a per-object frame counter): the first play is one
+tick ahead of the replay (UWZ N = 2 Container #12 20/1f; JUR N = 4 and MSR N = 2 Container #6 21/20 and 14/13). N = 1 never
+meets it (r1-msr, r1-uwz: 32,584 frames). So something a 2-deep replay does differs from a 1-deep one for a pooled object
+that lives across the window: the candidates are the reclaim hold's answers for an object that dies inside the window (the
+hold is 16 frames, the owed kills are per update), the late stamps (BeforeRestore lowers spawn ids only for the restored
+frame's own objects), and the stage's live-only code (a replay of two updates runs it in neither). Not yet read.
+
+**Coverage, what the names say.** With the posted object read as a std::string the stage's signals are gameplay events
+the stage reacts to: ROUND_START, FLOOR_START, INTRO, COMBO, BLOW, BOUND_S (a bound: wall or ground), TORNADO (a launcher's
+whirlwind); the messages are the flow's (Flow:BattleStart, Flow:MatchStart, Flow:RoundStart, Flow:Ready, Flow:Fight,
+Flow:IntroDemo). The Match director's events (PandoraStart, AssaultStart, Counter, ThrowThru, Change, ...) do not reach the
+stage: they show only in its tallies, whose words are not all named yet ([13] = rounds won; [8] and [9] are AssaultStart
+and PandoraStart by the handler's order, unconfirmed: the pandora run stopped before any fighter was low enough). No floor
+change yet: MSR/0 and JUR/0 with the corner profile ended rounds by corner KOs without a FloorChangeDemo request.
+
+### Coverage table (R2's coverage rule: a depth set is green only when every row reached its count)
+
+| Situation | Source in the coverage line | Reached so far (N = 1 sets) |
+|---|---|---|
+| Rounds, round end by KO, match end | flow RoundStart, Finish, RoundResultDemo, MatchResultDemo; tallies [13] | yes: 2-0, 2-1, 2-1 matches |
+| Time over | flow (TimeOver announcer, not yet seen) | no (idle profile not run) |
+| Double KO, draw, perfect | flow RoundDoubleKODemo, MatchDrawDemo | no |
+| Stage transition (floor change) | flow FloorChangeDemo | no (MSR/0, JUR/0 corner: none) |
+| Pandora | tallies [9]? | no (standard never; pandora profile stopped early) |
+| Cross Assault | tallies [8]? | no (assault profile not run) |
+| Tags (raw, Cross Rush, cancel) | tallies (word not named) | not measured |
+| Cross Arts, Super Arts, EX | not yet a source (Match director events) | not measured |
+| Throws and techs | tallies (ThrowThru group) | not measured |
+| Bounces | signal BOUND_S | yes (MSR std: 1) |
+| Combos / juggles | signal COMBO | yes (UWZ: 54) |
+| Projectiles | not yet a source | fireballs in every supers/standard match |
+| Guests, items | picks | no (items set not rerun since the profiles) |
+
+**Where it stands and the exact next step (sixth engineer, 2026-12-04 ~07:00 UTC).** N = 1 is clean through whole
+matches on MSR/0 and UWZ/0 (two matches in one process each: 32,584 checked frames, 0 mismatches; 15,079 more with the corner
+and standard profiles), with 0 orphans after replays, 0 stage conflicts, Vfx counts equal after every replay and the pool
+peak at the no-load level. Depth 2 and deeper stop on one class (above). Next, in order: (1) the depth-2 stop: run h2-msr-std-n2
+again with SFXT_LAB_TRACE around the stop frame (1110-1122) and the x1 lines, find the object in Container #6 slot 0 (its
+class: the census's vftable line) and which update ticks its +0x12 in the first play and not in the replay; then N = 2, 4, 8,
+random, mispredict. (2) Coverage: name the Match director tally words with one run per targeted profile (pandora at UWZ with
+three rounds, assault, tags, throws, idle for time over), find what triggers FloorChangeDemo (other floors or stages: MSR/1,
+HFP; the forced floor may block it), and make each depth set's table rows non-zero (longer rounds: 99 s, 3-5 rounds). (3) Floor changes: FloorChangeDemo comes only from Flow::Main::RoundOver::vf5 (S 0x835CA0) after a round that does not
+end the match, when S 0xBB4FC0 holds: round-end kind +0x4D8 not 0/2/10, +0xB0 != 0, floor +0xA8 + 1 < the stage's floors (the
+determinism lane's corpus reading). g1-msr-corner's round 1 (a KO, floor 0 of 3) went to RoundResultDemo: our forced launch
+may clear +0xB0 (a product defect if so). Log +0xA8/+0xB0/+0x4D8 at each Finish on our launch and on a Versus entered
+through the game's menus, find the writer of +0xB0, tell the integrator the field. (4) The
+Ecb +0xA0..+0xAC floats (the pool digest's last difference): log the values once to prove they are a bone-attached position.
+(5) The desktop missing-spark question, the picture pairs for Kate, Proton at scale, the items/Tekken/guest discovery: not
+started. (6) Owed: the review findings left (BattleEffects' stage-effect hooks only count; LiveOnlyEntries and the stage shims into
+their own module; VfxEffectLinks drops past 32 x 128 silently and reads memory beside GameMemory; one FrameRing for the four
+16-frame stores; one vector-triple rule for GameplayHash, VectorAudit and VfxContainer; ReplayAudit's pose range copied
+from HashMasks; HashPartSink's three callbacks; the hold's two tables; three effects reporters), coverage audit items 2-4,
+the field-crash question, raw-word extras that hold pointers, BlackOut's deque elements, the first save (5.8-6.7 ms once, inside 12 ms).
+
+**(Superseded) the fifth engineer's next step, 2026-12-04 ~04:30 UTC.** The effect leak (links), the camera
 (E12, hashed in Local), the group records and the stage's effects are fixed and committed; the first three are proven in the
 synctest and the first two in two-copy netplay by the integrator. Next, in order: (1) the full-match proof of 77062e65 on
 the desktop when it has 8 GB free (MSR/0, UWZ/0 with MATCHES=2, the items set; INSTANCE=3/4; expect `the stage in the way 0`
