@@ -12,6 +12,8 @@
 //                     painted vista inside a brush stroke, shown as its 16:9 core (kStageCard)
 //   Random stage      CMN/ui/pre_battle/stage_select/stage_select_selector.emz   stage_icon_RND_fg.dds, the game's own
 //                     flaming question mark, 128x128 BGRA
+//   Battle Class      CMN/ui/common/class_icon_tex/class_icon_tex.emz   class_icon_<class>.dds, the ten class emblems
+//                     (SfxtRanks.hxx), 64x64 DXT1 with a 1-bit alpha: an #EMB as the Complete PC Fix has it
 //
 // <NN> is the game's own numbering of its pictures, which is not Ember's fighter id, so a face is found by its code in
 // the archive's names, never by number. <FILE> is the stage's code in the picture files: the Cosmic Elevator is ELV in
@@ -39,6 +41,7 @@ constexpr std::string_view kStageFolder = "CMN/ui/pre_battle/stage_select";
 constexpr std::string_view kStageIcons = "CMN/ui/pre_battle/stage_select/stage_select_selector.emz";
 constexpr std::string_view kFighterLayout = "CMN/ui/pre_battle/chara_select/selector_layout.emz";
 constexpr std::string_view kStageLayout = "CMN/ui/pre_battle/stage_select/selector_layout.emz";
+constexpr std::string_view kClassEmblems = "CMN/ui/common/class_icon_tex/class_icon_tex.emz";
 // CMN/battle/chara/<CODE>/<CODE>.hud.emz
 std::string HudArchive(std::string_view code);
 } // namespace files
@@ -84,6 +87,10 @@ public:
 	const ArtRef* Fighter(int fighter, FighterArt art) const;
 	const ArtRef* Stage(int stage) const;
 	const ArtRef* RandomStage() const;
+	// The Battle Class emblem that is the entry `entry` of the emblem archive, shown whole; none when the game has no
+	// emblem archive. The archive is found by its file alone: one without the entry shows as a picture that does not
+	// decode.
+	std::optional<ArtRef> ClassEmblem(std::string_view entry) const;
 	// "<relative path>: <ArchiveError>" for each archive that exists and could not be read.
 	const std::vector<std::string>& Problems() const { return problems_; }
 
@@ -94,6 +101,7 @@ private:
 	std::vector<FighterPictures> fighters_;
 	std::vector<std::optional<ArtRef>> stages_;
 	std::optional<ArtRef> randomStage_;
+	std::optional<GameFile> classEmblems_;
 	std::vector<std::string> problems_;
 };
 

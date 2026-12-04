@@ -28,4 +28,8 @@ struct Pixels {
 // not one of the formats above, or whose pixels the bytes do not hold.
 std::optional<Pixels> DecodeDds(std::span<const std::uint8_t> dds, UvRect area, int maxSide);
 
+// The smallest part of `pixels` that holds every pixel that is not wholly transparent: an emblem drawn at its own shape
+// (a Battle Class crown sits small and off centre in its canvas). A picture with no such pixel is returned whole.
+Pixels CroppedToInk(const Pixels& pixels);
+
 } // namespace sfxte::art

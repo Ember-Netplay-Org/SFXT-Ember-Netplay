@@ -204,3 +204,37 @@ TEST_CASE("warming asks for every face and stage, and says once that they are re
 	store.Prefetch();
 	CHECK(ready() == 1);
 }
+
+TEST_CASE("a Battle Class emblem is read from the game's emblem archive and cut to its painted shape")
+{
+	GameFolder game;
+	// The bottom right 4x4 block of an 8x8 DXT1 painted, the rest transparent black (three-colour blocks, index 3).
+	const Bytes clear{0, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}, red{0, 0xF8, 0, 0xF8, 0, 0, 0, 0};
+	Bytes dds = MakeDds(8, 8, "DXT1");
+	dds.resize(128);
+	for (const Bytes* block : {&clear, &clear, &clear, &red}) dds.insert(dds.end(), block->begin(), block->end());
+	game.Write("resource", "CMN/ui/common/class_icon_tex/class_icon_tex.emz", PackEmb({{"class_icon_b.dds", dds}}));
+	Textures textures;
+	const PictureStore::MakeUploader make = [&textures] { return std::make_unique<FakeUploader>(textures); };
+	PictureStore store(game.Root(), {});
+	AwaitArt(store, make);
+	int frame = 1;
+	store.BeginFrame(frame, 1, make);
+	// B is band 5's class (index 4): loading, then its 4x4 of paint.
+	CHECK(store.Emblem(4).texture == 0);
+	CHECK_FALSE(store.Emblem(4).missing);
+	FramesUntil(store, make, frame, 1, [&] { return store.Emblem(4).texture != 0; });
+	CHECK(store.Emblem(4).width == 4);
+	CHECK(store.Emblem(4).height == 4);
+	// D is not in this archive: the entry does not decode, so it is missing once the decoder is done with it.
+	store.Emblem(0);
+	FramesUntil(store, make, frame, 1, [&] { return store.Emblem(0).missing; });
+	// No such class: missing at once.
+	CHECK(store.Emblem(10).missing);
+	CHECK(store.Emblem(-1).missing);
+
+	GameFolder empty;
+	PictureStore none(empty.Root(), {});
+	AwaitArt(none, make);
+	CHECK(none.Emblem(4).missing);
+}

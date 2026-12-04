@@ -164,3 +164,20 @@ TEST_CASE("an empty game folder has no pictures and no problems")
 	CHECK_FALSE(index.Stage(0));
 	CHECK_FALSE(index.RandomStage());
 }
+
+TEST_CASE("a Battle Class emblem is an entry of the emblem archive the game reads, shown whole")
+{
+	GameFolder game;
+	CHECK_FALSE(ArtIndex::Read(game.Root(), {"RYU"}, {"JUR"}).ClassEmblem("class_icon_d.dds"));
+	game.Write("resource", files::kClassEmblems, PackEmb({{"class_icon_d.dds", MakeDds(4, 4, "DXT1")}}));
+	const auto resource = ArtIndex::Read(game.Root(), {"RYU"}, {"JUR"}).ClassEmblem("class_icon_d.dds");
+	REQUIRE(resource);
+	CHECK(resource->file.layer == Layer::Resource);
+	CHECK(resource->file.path.filename() == "class_icon_tex.emz");
+	CHECK(resource->entry == "class_icon_d.dds");
+	CHECK(resource->area.u0 == 0.f);
+	CHECK(resource->area.v1 == 1.f);
+	// The patch layer's copy wins, as the game reads it.
+	game.Write("patch", files::kClassEmblems, PackEmb({{"class_icon_gm.dds", MakeDds(4, 4, "DXT1")}}));
+	CHECK(ArtIndex::Read(game.Root(), {"RYU"}, {"JUR"}).ClassEmblem("class_icon_gm.dds")->file.layer == Layer::Patch);
+}

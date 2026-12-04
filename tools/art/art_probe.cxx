@@ -3,17 +3,21 @@
 //
 //   SfxtArtProbe <game folder> <output folder>
 //
-//   <output>/manifest.tsv          one row per fighter picture, stage picture and the Random stage: what was
-//                                  found (file, layer, entry, the part of it shown, size, format) or why not
+//   <output>/manifest.tsv          one row per fighter picture, stage picture, the Random stage and Battle Class
+//                                  emblem: what was found (file, layer, entry, the part of it shown, size, format)
+//                                  or why not
 //   <output>/<kind>/<CODE>.dds     each picture found, the entry's bytes as they are
 //   <output>/boards.txt            the fighter and stage boards as the game's layouts place them
 //
 // tools/art/dump_art.py turns the folder into PNG contact sheets. A developer program: it reads the game folder and
-// writes only under the output folder. The exit code is 0 when every fighter has a face and every Versus stage a
-// picture, 1 when something is missing, 2 for a usage error.
+// writes only under the output folder. Each emblem is also decoded and cut to its painted shape as the shell draws it
+// (SfxtDds), and the shape printed. The exit code is 0 when every fighter has a face, every Versus stage a picture and
+// every Battle Class its emblem, 1 when something is missing, 2 for a usage error.
 #include "ember/SfxtArchive.hxx"
 #include "ember/SfxtArtFiles.hxx"
+#include "ember/SfxtDds.hxx"
 #include "ember/SfxtPortraits.hxx"
+#include "ember/SfxtRanks.hxx"
 #include "ember/SfxtRoster.hxx"
 #include "ember/SfxtSelectLayout.hxx"
 
@@ -67,6 +71,19 @@ public:
 		manifest_ << kind << '\t' << id << '\t' << code << '\t' << name << '\t' << status << '\t' << file << '\t'
 			  << entry << '\t' << area << '\t' << picture << '\n';
 		return status.rfind("found", 0) == 0;
+	}
+
+	// The picture `ref` names, decoded whole and cut to its painted shape: "<width>x<height>", or why it is not.
+	std::string Ink(const ArtRef& ref)
+	{
+		const auto& archive = Archive(ref.file.path);
+		if (const auto* error = std::get_if<ArchiveError>(&archive)) return Describe(*error);
+		const Emb& emb = std::get<Emb>(archive);
+		const EmbEntry* entry = emb.Find(ref.entry);
+		const auto pixels = entry ? DecodeDds(emb.Data(*entry), ref.area, 64) : std::nullopt;
+		if (!pixels) return "does not decode";
+		const Pixels ink = CroppedToInk(*pixels);
+		return std::to_string(ink.width) + "x" + std::to_string(ink.height);
 	}
 
 private:
@@ -184,11 +201,22 @@ int main(int argc, char** argv)
 	}
 	const bool random = probe.Row("stage", roster::StageCount(), "RND", "Random", index.RandomStage());
 	std::printf("%-16s %d/%d, Random %s\n", "stage", stages, roster::StageCount(), random ? "found" : "missing");
+	int emblems = 0;
+	for (int band = 1; band <= ember::RankingClassCount; ++band) {
+		const ember::RankingClass& shown = ranks::kBattleClasses[band - 1];
+		const std::optional<ArtRef> emblem = index.ClassEmblem(shown.emblem);
+		const char* name = shown.name ? shown.name : shown.msgid;
+		const bool found = probe.Row("class", band, shown.emblem, name, emblem ? &*emblem : nullptr);
+		emblems += found;
+		const std::string ink = found ? "ink " + probe.Ink(*emblem) : "missing";
+		std::printf("  band %2d %-18s %s\n", band, name, ink.c_str());
+	}
+	std::printf("%-16s %d/%d\n", "class", emblems, ember::RankingClassCount);
 
 	std::ofstream boards(out / "boards.txt", std::ios::binary);
 	WriteBoard(boards, game, files::kFighterLayout, roster::FighterCount(), roster::FighterIdOf,
 		[](int id) { return roster::FighterAt(id)->code; }, kRandomFighterToken);
 	WriteBoard(boards, game, files::kStageLayout, roster::StageCount(), roster::StageIdOf,
 		[](int id) { return roster::StageAt(id)->code; }, kRandomStageToken);
-	return faces == roster::FighterCount() && versusFound == versus ? 0 : 1;
+	return faces == roster::FighterCount() && versusFound == versus && emblems == ember::RankingClassCount ? 0 : 1;
 }

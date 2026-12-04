@@ -8,14 +8,17 @@
 #include "ember/SfxtCatalog.hxx"
 #include "ember/SfxtPick.hxx"
 #include "ember/SfxtPickStore.hxx"
+#include "ember/SfxtRanks.hxx"
 #include "ember/SfxtLook.hxx"
 #include "ember/SfxtRoster.hxx"
 
 #include "common/GameCatalog.hxx"
+#include "common/Localization.hxx"
 #include "common/ProductIdentity.hxx"
 #include "common/SelectionPick.hxx"
 #include "common/RandomPool.hxx" // resolveStage takes one
 #include "netplay/SettingsStore.hxx"
+#include "ui/NameMarks.hxx"
 
 #include <algorithm>
 #include <cwctype>
@@ -203,6 +206,47 @@ TEST_CASE("the identity is SFxT Ember's own, with nobody else's hosts or reposit
 	}
 	for (const ember::LocaleOverlay* overlay = product.localeOverlays; overlay->tag; ++overlay)
 		CHECK(Lower(overlay->po).find("fraccie") == std::string::npos);
+}
+
+TEST_CASE("the ranks are the game's Battle Classes, one per band, D lowest and Grand Master highest")
+{
+	const ember::Branding& branding = ember::Product().branding;
+	REQUIRE(branding.rankingClasses == ranks::kBattleClasses);
+	// The bridge's band n is the game's class n, in the order of the game's own class table (CLASS_D .. CLASS_GM).
+	const char* const names[] = {"D", "D+", "C", "C+", "B", "B+", "A", "A+", "Master", "Grand Master"};
+	const char* const emblems[] = {"class_icon_d.dds", "class_icon_dplus.dds", "class_icon_c.dds", "class_icon_cplus.dds",
+		"class_icon_b.dds", "class_icon_bplus.dds", "class_icon_a.dds", "class_icon_aplus.dds", "class_icon_master.dds",
+		"class_icon_gm.dds"};
+	sf4e::loc::SetActive(sf4e::loc::ResolveLocale("en", "", {}));
+	for (std::uint8_t band = 1; band <= ember::RankingClassCount; ++band) {
+		CAPTURE(int(band));
+		CHECK(sf4e::ui::ClassName(band) == names[band - 1]);
+		CHECK(std::string(branding.rankingClasses[band - 1].emblem) == emblems[band - 1]);
+		CHECK(ranks::ClassOfEmblem(emblems[band - 1]) == band - 1);
+	}
+	CHECK(sf4e::ui::ClassShort(10) == "GM");
+	CHECK(sf4e::ui::ClassShort(9) == "M");
+	CHECK(sf4e::ui::ClassShort(6) == "B+");
+	// No band is no class, and none past the ten.
+	CHECK(sf4e::ui::ClassName(0).empty());
+	CHECK(sf4e::ui::ClassName(11).empty());
+	// Only the ten emblems are asked of the game's archive: USF4's names or anything else are none.
+	CHECK(ranks::ClassOfEmblem("class_B.dds") == -1);
+	CHECK(ranks::ClassOfEmblem("") == -1);
+	// The names are the table's: the game is not read for them.
+	CHECK(branding.rankingClassName == nullptr);
+}
+
+TEST_CASE("Ember's account points are AP in SFxT, never the game's BP, in every language")
+{
+	std::string error;
+	REQUIRE(sf4e::loc::testing::LayerOverlays(ember::Product().localeOverlays, error));
+	for (const char* language : {"en", "ja", "de", "fr"}) {
+		CAPTURE(language);
+		sf4e::loc::SetActive(sf4e::loc::ResolveLocale(language, "", {}));
+		CHECK(std::string(sf4e::loc::T("points.account_label")) == "AP");
+	}
+	sf4e::loc::SetActive(sf4e::loc::ResolveLocale("en", "", {}));
 }
 
 TEST_CASE("the pick file round-trips a pick by the game's codes")

@@ -3,6 +3,7 @@
 
 #include "ember/SfxtCatalog.hxx"
 #include "ember/SfxtDds.hxx"
+#include "ember/SfxtRanks.hxx"
 #include "ember/SfxtRoster.hxx"
 #include "preview/PreviewImage.hxx"
 
@@ -19,6 +20,8 @@ using Clock = std::chrono::steady_clock;
 // A face is shown at its own 128 pixels; a stage card at most 320 across (its 624-pixel card, halved once).
 constexpr int kFaceSide = 128;
 constexpr int kStageSide = 320;
+// An emblem is shown at its own 64 pixels at most.
+constexpr int kEmblemSide = 64;
 
 double Ms(Clock::duration d)
 {
@@ -52,7 +55,7 @@ GameArt ReadGameArt(const std::filesystem::path& gameRoot)
 
 struct PictureStore::DecoderState {
 	std::filesystem::path archivePath;
-	std::optional<art::Emb> archive;
+	std::optional<art::Result<art::Emb>> archive;
 };
 
 namespace {
@@ -132,6 +135,23 @@ sf4e::ui::SelectionImage PictureStore::RandomStage()
 	return Image(Kind::RandomStage, 0);
 }
 
+sf4e::ui::SelectionImage PictureStore::Emblem(int classIndex)
+{
+	const Key key{Kind::Emblem, classIndex};
+	if (const auto known = pictures_.find(key); known != pictures_.end())
+		return Shown(known->second.texture, known->second.width, known->second.height, known->second.missing);
+	const GameArt* art = Art();
+	if (!art || !uploader_) return {};
+	const std::optional<art::ArtRef> ref = classIndex >= 0 && classIndex < ember::RankingClassCount ?
+		art->pictures.ClassEmblem(ranks::kBattleClasses[classIndex].emblem) : std::nullopt;
+	if (!ref) { // what the game lacks is missing at once
+		pictures_[key].missing = true;
+		return Shown(0, 0, 0, true);
+	}
+	Ask(key, 0, [picture = *ref] { return Decode(art::ReadEmb(picture.file.path), picture, kEmblemSide, true); });
+	return {};
+}
+
 sf4e::ui::SelectionImage PictureStore::Look(int fighter, int costume, const std::optional<std::filesystem::path>& file,
 	std::uint32_t revision)
 {
@@ -203,27 +223,35 @@ sf4e::ui::SelectionImage PictureStore::Image(Kind kind, int id)
 		return Shown(0, 0, 0, true);
 	}
 	Ask({kind, id}, 0, [picture = *ref, maxSide = kind == Kind::Stage ? kStageSide : kFaceSide, state = decoderState_] {
-		Decoded decoded;
 		if (!state->archive || state->archivePath != picture.file.path) {
-			state->archive.reset();
 			state->archivePath = picture.file.path;
-			art::Result<art::Emb> read = art::ReadEmb(picture.file.path);
-			if (auto* emb = std::get_if<art::Emb>(&read)) state->archive = std::move(*emb);
-			else decoded.failure = picture.file.path.filename().string() + ": " + art::Describe(std::get<art::ArchiveError>(read));
+			state->archive = art::ReadEmb(picture.file.path);
 		}
-		const art::EmbEntry* entry = state->archive ? state->archive->Find(picture.entry) : nullptr;
-		std::optional<art::Pixels> pixels = entry ? art::DecodeDds(state->archive->Data(*entry), picture.area, maxSide) : std::nullopt;
-		if (pixels) {
-			decoded.width = pixels->width;
-			decoded.height = pixels->height;
-			decoded.bgra = std::move(pixels->bgra);
-		} else if (decoded.failure.empty()) {
-			decoded.failure = picture.file.path.filename().string() + " " + picture.entry + ": " +
-				(entry ? "not a picture Ember decodes" : "no entry " + picture.entry);
-		}
-		return decoded;
+		return Decode(*state->archive, picture, maxSide, false);
 	});
 	return {};
+}
+
+PictureStore::Decoded PictureStore::Decode(const art::Result<art::Emb>& archive, const art::ArtRef& picture, int maxSide, bool ink)
+{
+	Decoded decoded;
+	const std::string file = picture.file.path.filename().string();
+	if (const auto* error = std::get_if<art::ArchiveError>(&archive)) {
+		decoded.failure = file + ": " + art::Describe(*error);
+		return decoded;
+	}
+	const art::Emb& emb = std::get<art::Emb>(archive);
+	const art::EmbEntry* entry = emb.Find(picture.entry);
+	std::optional<art::Pixels> pixels = entry ? art::DecodeDds(emb.Data(*entry), picture.area, maxSide) : std::nullopt;
+	if (!pixels) {
+		decoded.failure = file + " " + picture.entry + ": " + (entry ? "not a picture Ember decodes" : "no entry " + picture.entry);
+		return decoded;
+	}
+	if (ink) *pixels = art::CroppedToInk(*pixels);
+	decoded.width = pixels->width;
+	decoded.height = pixels->height;
+	decoded.bgra = std::move(pixels->bgra);
+	return decoded;
 }
 
 void PictureStore::Ask(Key key, std::uint32_t revision, std::function<Decoded()> decode)

@@ -113,3 +113,31 @@ TEST_CASE("a picture whose bytes are too few, or of another format, is refused")
 	const Bytes good = Dds(4, 4, "DXT1", block);
 	for (std::size_t size = 0; size < good.size(); ++size) CHECK_FALSE(DecodeDds(std::span(good).first(size), kWhole, 64));
 }
+
+TEST_CASE("an emblem is cut to its painted pixels; a picture with none is kept whole")
+{
+	// 8x8 of DXT1, three-colour blocks: the top left block transparent black (index 3), the others red. The painted part
+	// is everything but the top left 4x4: the whole 8x8 box still.
+	const Bytes clear = Dxt1Block(0x0000, 0xFFFF, 3), red = Dxt1Block(kRed, kRed, 0);
+	Bytes data = clear;
+	for (int block = 1; block < 4; ++block) data.insert(data.end(), red.begin(), red.end());
+	const auto picture = DecodeDds(Dds(8, 8, "DXT1", data), kWhole, 64);
+	REQUIRE(picture);
+	CHECK(CroppedToInk(*picture).width == 8);
+	// Only the bottom right block painted: a 4x4 box at (4, 4).
+	data = clear;
+	data.insert(data.end(), clear.begin(), clear.end());
+	data.insert(data.end(), clear.begin(), clear.end());
+	data.insert(data.end(), red.begin(), red.end());
+	const Pixels ink = CroppedToInk(*DecodeDds(Dds(8, 8, "DXT1", data), kWhole, 64));
+	CHECK(ink.width == 4);
+	CHECK(ink.height == 4);
+	CHECK(ink.bgra.size() == 4u * 4 * 4);
+	CHECK(PixelAt(ink, 0, 0) == std::array<int, 4>{0, 0, 255, 255});
+	// Nothing painted: the picture as it is.
+	Bytes blank;
+	for (int block = 0; block < 4; ++block) blank.insert(blank.end(), clear.begin(), clear.end());
+	const Pixels whole = CroppedToInk(*DecodeDds(Dds(8, 8, "DXT1", blank), kWhole, 64));
+	CHECK(whole.width == 8);
+	CHECK(whole.height == 8);
+}

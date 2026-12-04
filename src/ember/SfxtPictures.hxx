@@ -19,7 +19,8 @@
 // two select boards).
 //
 // Memory is bounded by the roster, not by a budget: at most 55 faces of 128x128 (64 KB each), the 10 Versus stages' cards
-// of 312x176 (215 KB each) and the random stage's 128x128 mark, about 5.9 MB of texture in all; and by a count for the
+// of 312x176 (215 KB each), the random stage's 128x128 mark and the ten Battle Class emblems of at most 64x64 (16 KB
+// each), about 6 MB of texture in all; and by a count for the
 // costumes' pictures (kLooksKept of 256x320, 3.9 MB), which are Ember's own files (the costume pass), not the game's.
 //
 // Game thread, inside the overlay's frame (the textures belong to the frame's device), except the decoder's jobs. The
@@ -76,6 +77,9 @@ public:
 	sf4e::ui::SelectionImage Face(int fighter);
 	sf4e::ui::SelectionImage Stage(int stage);
 	sf4e::ui::SelectionImage RandomStage();
+	// The emblem of the Battle Class `classIndex` (0 to 9, SfxtRanks.hxx), cut to its painted shape. Read from the emblem
+	// archive on its own (22 KB), so the archive the decoder keeps for the faces stays theirs.
+	sf4e::ui::SelectionImage Emblem(int classIndex);
 	// A costume's full-body picture, from the file the costume pass wrote (SfxtCostumes::PictureFile; none: not taken
 	// yet, which shows as loading, never as missing). Asked of the decoder the first time it is drawn; at most kLooksKept
 	// stay as textures (the team page shows two fighters' costumes), the least recently drawn go. `revision`: the
@@ -92,7 +96,7 @@ public:
 	static constexpr std::size_t kLooksKept = 12;
 
 private:
-	enum class Kind { Face, Stage, RandomStage, Look };
+	enum class Kind { Face, Stage, RandomStage, Look, Emblem };
 	using Key = std::pair<Kind, int>;
 	struct Picture {
 		ImTextureID texture = 0;
@@ -114,6 +118,9 @@ private:
 
 	// The picture as it stands; asked of the decoder the first time.
 	sf4e::ui::SelectionImage Image(Kind kind, int id);
+	// The entry `picture` names in `archive`, decoded to at most `maxSide` and, with `ink`, cut to its painted shape; why
+	// not, when the archive could not be read or the entry is not a picture Ember decodes. The decoder's thread.
+	static Decoded Decode(const art::Result<art::Emb>& archive, const art::ArtRef& picture, int maxSide, bool ink);
 	// Hands the decoder a picture to read (`revision`: a look's); its texture is made by the frame that takes it.
 	void Ask(Key key, std::uint32_t revision, std::function<Decoded()> decode);
 	void Made(Key key, std::uint32_t revision, const Decoded& decoded, std::chrono::steady_clock::duration took);

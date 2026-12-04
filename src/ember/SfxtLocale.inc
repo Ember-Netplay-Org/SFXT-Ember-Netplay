@@ -1,6 +1,8 @@
 // SFxT Ember's English words over the shared catalog (SfxtProduct.cxx's locale overlay): its name where the shared words
-// name SF4 Ember, and Partner where they name the Ultra (the pick's Ultra is the partner, SfxtPick.hxx). PO text, read by
-// the library's Localization as a layer over locales/en.po.
+// name SF4 Ember, Partner where they name the Ultra (the pick's Ultra is the partner, SfxtPick.hxx), and AP (account
+// points) for Ember's account points, which the shared words call BP: in SFxT, BP is the game's own Battle Points, the
+// currency of its Battle Class, and Ember's points are not that. PO text, read by the library's Localization as a layer
+// over locales/en.po; an English word here stands in every language that has none of its own (LayerProductOverlays).
 constexpr char kEnglish[] = R"po(msgid ""
 msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -80,4 +82,7 @@ msgstr "As at a real arcade, a set's winner stays with the point fighter they wo
 
 msgid "menu.hint.save_ultra"
 msgstr "Save partner"
+
+msgid "points.account_label"
+msgstr "AP"
 )po";

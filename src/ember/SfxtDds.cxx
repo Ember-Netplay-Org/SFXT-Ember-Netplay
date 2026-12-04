@@ -149,4 +149,24 @@ std::optional<Pixels> DecodeDds(std::span<const std::uint8_t> dds, UvRect area, 
 	return shown;
 }
 
+Pixels CroppedToInk(const Pixels& pixels)
+{
+	int left = pixels.width, top = pixels.height, right = -1, bottom = -1;
+	for (int y = 0; y < pixels.height; ++y)
+		for (int x = 0; x < pixels.width; ++x) {
+			if (pixels.bgra[(static_cast<std::size_t>(y) * pixels.width + x) * 4 + 3] == 0) continue;
+			left = std::min(left, x);
+			right = std::max(right, x);
+			top = std::min(top, y);
+			bottom = std::max(bottom, y);
+		}
+	if (right < 0) return pixels;
+	Pixels ink{right - left + 1, bottom - top + 1, {}};
+	ink.bgra.resize(static_cast<std::size_t>(ink.width) * ink.height * 4);
+	for (int y = 0; y < ink.height; ++y)
+		std::copy_n(pixels.bgra.data() + (static_cast<std::size_t>(top + y) * pixels.width + left) * 4, static_cast<std::size_t>(ink.width) * 4,
+			ink.bgra.data() + static_cast<std::size_t>(y) * ink.width * 4);
+	return ink;
+}
+
 } // namespace sfxte::art

@@ -15,6 +15,8 @@ target_sources(sfxt_ember_adapter PRIVATE "${SFXT_EMBER_DIR}/SfxtCatalog.cxx")
 include("${SFXT_EMBER_ROOT}/cmake/sf4e_embed.cmake")
 add_library(sfxt_ember_product STATIC "${SFXT_EMBER_DIR}/SfxtProduct.cxx")
 target_link_libraries(sfxt_ember_product PRIVATE sfxt_ember_headers)
+# Its ranks are SfxtRanks.hxx's table (src/ember), which the picture store reads too.
+target_include_directories(sfxt_ember_product PRIVATE "${SFXT_ROOT}/src")
 sf4e_embed_brand_mark(sfxt_ember_product "${SFXT_ROOT}/assets/brand/sfxt-ember-mark.rgba")
 
 add_library(sfxt_ember STATIC

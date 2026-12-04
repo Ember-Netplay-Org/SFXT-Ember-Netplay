@@ -111,6 +111,7 @@ ArtIndex ArtIndex::Read(const std::filesystem::path& gameRoot, const std::vector
 		index.stages_[id] = ArtRef{*file, name->substr(0, name->size() - 4) + ".dds", kStageCard};
 	}
 	index.randomStage_ = Whole(gameRoot, files::kStageIcons, kRandomStageEntry);
+	index.classEmblems_ = Locate(gameRoot, files::kClassEmblems);
 	return index;
 }
 
@@ -135,6 +136,12 @@ const ArtRef* ArtIndex::Stage(int stage) const
 const ArtRef* ArtIndex::RandomStage() const
 {
 	return PictureOf(randomStage_);
+}
+
+std::optional<ArtRef> ArtIndex::ClassEmblem(std::string_view entry) const
+{
+	if (!classEmblems_) return std::nullopt;
+	return ArtRef{*classEmblems_, std::string(entry), UvRect{}};
 }
 
 } // namespace sfxte::art
