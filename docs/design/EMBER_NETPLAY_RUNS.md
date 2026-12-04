@@ -757,18 +757,51 @@ the launch types `RequestFill.hxx`, where the gems went); `SfxtLookCache.cxx` th
 | z1-u1-d0 / z2-k5-d0 / z3-fireballs-d0 (sound) | 540/540, 701/701, 633/633; defects 0, 0, 0 (one predicted-frame sound in z1); every battle's tally "0 parked, 0 started twice for one stub", as the tool counts; t2's restart at 5430 is gone |
 | z4-mirror-d0, z5-mirror-same (MSR, Ryu/Ken both sides, `mirror` bot) | 748/748, 663/663, but **no double KO** in netplay (side 1 won every round; round end kinds 1 and 10): E15 is proven in the synctest only until a launch that forces one |
 
+### Morning: a battle held forever, the double KO in netplay, the coverage readers, the review merged
+
+**Defect found by Kate (a frozen held battle), fixed.** The desktop copy of a Windows v Proton pair sat in a held battle
+(camera in the stage, empty bars, "Remaining 0/1": the first frame's HUD before the round is set up) for ten minutes. Its
+peer, the laptop host, had been stopped by the harness while the guest's battle loaded (the host's dev room gave up
+waiting for a guest that was queued behind the desktop's three other SFxT copies; `sfxt-wvp.sh` now waits for a desktop
+slot before it starts the host). The guest heard "Match session failed: gameplay_peer_closed phase=4" and the room closed,
+but the library's teardown (`CancelLocalMatch`) aborts only a live session (`Battle::Live`) and `DropNextBattle` only an
+armed launch, so `NetplayBattle` stayed Loaded. Fix (f6aacd7e, 4bf6ca08): `RoomBattle::Poll` calls
+`NetplayBattle::MatchGone()` whenever `facade::IsRuntimeMatchLive()` is false (the match session's own Live, as SFV Ember's
+RoomBattle asks before its session; `session.match` stays Preparing after the failure, so that test did not fire); a
+battle waiting for its session (Loaded, Synchronizing) leaves (Aborted). Unit test `ABattleHeldForAMatchThatIsGoneLeaves`.
+Proof, laptop only: k3-kill-load (copy B killed at its "battle bound"): A left and the shell came back over the room about
+4 s after the failure, which the library's gameplay-peer timeout reports about 34 s after the kill; k4-kill-fight (B
+killed 10 s into the fight): "Opponent disconnected", the shell back with "This table's game was cancelled". SF4 and SFV
+Ember (read only): SF4's Live is true from GGPO's start, before its hold, so Abort reaches a held battle; SFV's held battle
+asks IsRuntimeMatchLive every frame. Neither shares the freeze; a library-level `MatchGone` adapter call from
+`CancelLocalMatch` is optional hardening for Kate to decide.
+
+**E15 proven in netplay.** `ember/game` e351c1a1 keys the netplay bot's pad by the session frame, so a mirrored pair stays
+a mirror: z6-mirror-dko (Ryu/Ken both sides, `mirror,7` on both, MSR, delay 0, 2 matches): two double KOs in every match
+(RoundDoubleKODemo, round-end kind 2) and the match goes on through the next round to its result (a draw), 799 and 1,426
+rollbacks, every checkpoint equal (662/662).
+
+**Coverage on the split line (x1-x4, delay 0, 2 matches, every checkpoint equal).** Named in the logs: Cross Assault (x1:
+AssaultStart 1, assault entry starter 1 and partner 1), Pandora (PandoraStart 3 in x2, 2 in x4), time-overs (round-end kind
+10: 3 in x2, 4 in x3, 2 in x4), KOs (kind 1), floor changes, Reversal, Counter, recoveries, gauge bars; move kinds as hex
+masks. Tags read "tag-in kind 0" (the lab's tag reader is known wrong) and Cross Art is not counted (the bot's Cross Art
+ignores facing): both with the lab. x1 725/725, x2 948/948, x3 511/511, x4 757/757.
+
+**`ember/review` merged (be7b7598).** Conflicts with training resolved: EmberHost ticks Training, then the sidecar layer's
+`afterTick` (the dev room); the ExitProcess hook goes through HookSet beside the frame meter's and the training host's
+installs; the pick store keeps Training's dummy in the settings overlay's `sfxtPicks`; `DevTraining` joins the dev room in
+the lab build; the frame meter takes `RunningExe`; DEV_SWITCHES lists Training's switches as lab. Two test fixes after it
+(Training's test links the log stub; its round trip parses its JSON). Build 103/103; addresses Steam 237/237 (80 absent by
+design), Community 316/316.
+
 ### State and next steps, in order
 
-State: `ember/integration` at the commit that adds this text (last built 8a159d22 or the queue's f3a6ef6d; rigs staged
-with f3a6ef6d; rig copy A's config is back to 1280x720 after a game run had left 1600x900 in its `.base`).
+State: `ember/integration` at the commit that adds this text, last built (103 tests); both rigs staged with it (the build
+id's exe name changed, so old and new builds do not meet).
 
-1. Coverage v1-v4 on the split line (`queue-cov2.sh`, x1-x4): tags and Cross Art may still read zero (the lab's tag reader;
-   the bot's Cross Art ignores facing).
-2. The double-KO set when the lab's forced double-KO launch lands: two-copy delay 0, several double KOs and KOs after them,
-   every checkpoint equal, the match to its end.
-3. Windows v Proton (m3-wvp-d0, queued behind the desktop's three SFxT copies of other lanes).
-4. When the coordinator calls it: merge `ember/review` and the lanes' tips, then the final pass: one build, the reduced
-   cross-machine pass (EMBER_DETERMINISM.md section 8), two-copy delay 0 and 2 on All floors, Windows v Proton once, the
-   shell at three sizes, the review of whatever changed since 1d45390d.
-5. Not run: the chord's hold on the fight's directions (the virtual pad is not the game's player-1 device), silencing and
-   warnings (need the bridge's moderation), the match strip (needs SFxT's HUD measured, a design choice).
+1. The regression pair (y3-d0-review) and the wait-in-Training pair (w2-trwait) on the review merge.
+2. The final pass when the coordinator calls it: the reduced cross-machine pass (EMBER_DETERMINISM.md section 8), two-copy
+   delay 0 and 2 on All floors, Windows v Proton once (with `sfxt-wvp.sh`'s new wait), the shell at three sizes.
+3. With the lab: tag and Cross Art counts; with the library (Kate): the optional `MatchGone` adapter call.
+4. Not run: the chord's hold on the fight's directions (the virtual pad is not the game's player-1 device), silencing and
+   warnings (the bridge's moderation), the match strip (SFxT's HUD measured, a design choice).
