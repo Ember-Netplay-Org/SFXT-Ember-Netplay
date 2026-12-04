@@ -62,7 +62,7 @@ struct BattleAddresses {
 	struct { Code readPads; Vtable director, detailDirector; } input;
 	struct {
 		Vtable timeDirector, matchDirector, replayDirector, rankDirector, trainingDirector, viewDirector, blackOutDirector;
-		Vtable charaActor, projectileActor, soundActor, decorActor, decorFxActor;
+		Vtable charaActor, projectileActor, soundActor, decorActor, decorFxActor, fieldActor;
 		Vtable charaCoordinator, projectileCoordinator, projectileManager, vfxActor, vfxContainer, postEffectActor, teamActor,
 			aiActor, itemActor, itemBlrMask, itemBlrClaw, itemCdyKnife;
 		const MementoEntry* mementos = nullptr;
@@ -97,12 +97,12 @@ struct BattleAddresses {
 	struct { Code change, refresh, cancelSwaps, cancelEvents; } hud;
 	struct { Code itemActorCtor, saveRequest, suspendStateUpdate, matchSeed; } patches;
 	// The Eva effect manager, the Vfx container's reclaim and a Vfx object's alive getter (slots 14 and 15 of
-	// objects.vfxContainer and objects.vfxActor), the update every actor shares, and the two calls that make or free a
-	// stage effect.
+	// objects.vfxContainer and objects.vfxActor), the update every actor shares, the two calls that make or free a stage
+	// effect, and the stage script's update, signal post and message handler.
 	struct {
 		Global manager;
 		Vtable managerVtable;
-		Code containerReclaim, actorAlive, actorUpdate, luaEffectCreate, decorFxDeleter;
+		Code containerReclaim, actorAlive, actorUpdate, luaEffectCreate, decorFxDeleter, fieldUpdate, fieldSignal, fieldMessage;
 	} effects;
 	struct { Global io; Vtable ioVtable; } replay;                 // the idle assertion only
 };

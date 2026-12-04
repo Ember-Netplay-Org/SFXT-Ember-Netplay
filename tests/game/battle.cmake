@@ -4,4 +4,4 @@
 sfxt_add_unit_test(NAME SfxtGameMementoStore LABELS unit SOURCES memento_store_test.cxx LIBS sfxt_game STD 20 TIMEOUT 15)
 sfxt_add_unit_test(NAME SfxtGameBattleExtras LABELS unit SOURCES battle_extras_test.cxx LIBS sfxt_game STD 20 TIMEOUT 15)
 sfxt_add_unit_test(NAME SfxtGameFlowState LABELS unit SOURCES flow_state_test.cxx LIBS sfxt_game STD 20 TIMEOUT 15)
-sfxt_add_unit_test(NAME SfxtGameVfxSlots LABELS unit SOURCES vfx_slots_test.cxx LIBS sfxt_game STD 20 TIMEOUT 15)
+sfxt_add_unit_test(NAME SfxtGameVfxBookkeeping LABELS unit SOURCES vfx_bookkeeping_test.cxx LIBS sfxt_game STD 20 TIMEOUT 15)
