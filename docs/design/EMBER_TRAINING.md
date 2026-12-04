@@ -23,7 +23,9 @@ lab (eight recording slots, the dummy's reply, the input history, the meter's op
 | `src/ember/SfxtTrainingHud` | one overlay frame over the battle: the lab (`SfxtTrainingHost`), then the library's room line and call band (`ui::TrainingCallHud`) | game (overlay) |
 | `src/ember/SfxtFrameMeter`, `SfxtMeterSample` | the meter: samples from the reader, an attack's phases from its hitbox timeline (`MeterFeed`), the library's `FrameMeter`; hands each update to the lab | game |
 | `src/ember/SfxtTrainingLab` | the lab on the game's side, as SFV Ember's `SfvTrainingLab`: the library's session, dummy control, reply and channel over `TrainingPads` | game |
-| `src/ember/SfxtTrainingHost` | the lab on the overlay's side, as `SfvTrainingHost`: F5 (HUD), F6 (controls), F7 Record, F8 Play, the pad's chord, the library's pages and HUD | game (overlay) |
+| `src/ember/SfxtTrainingHost` | the lab on the overlay's side, as `SfvTrainingHost`: F5 (HUD), F6 (controls), F7 Record, F8 Play, F10 Back to room, the pad's chord, the library's pages and HUD | game (overlay) |
+| `src/ember/SfxtHitboxes` | the hitbox viewer: the reader's boxes of the frame through View::Director's camera, the library's overlay | game (overlay) |
+| `src/ember/DevTraining` | the developer's Training switches (`SFXT_DEV_TRAINING=home|select`, `_DUMMY`, `SFXT_DEV_LAB`, `SFXT_DEV_HITBOXES`) | game |
 | `src/ember/SfxtPickStore`, `SfxtSelectionScreen` | the dummy's team (`Whose::Dummy`, its own looks, never Random, no stage) and its picker | game |
 
 Everything runs on the game thread: the sidecar turns the game's render thread off, the overlay draws in the game's
@@ -38,8 +40,10 @@ Present.
    palettes from the save as a seat carries them, a Random stage drawn by the catalog on all floors), `ArmTraining`.
 4. `TrainingFrame` pumps the arm each frame: once the main menu takes input (the costume pass steps aside for an armed
    launch: `SfxtCostumes`), MenuFlow sends `OnMenu(8,-1,-1)`, `OnMenu(3,14,4)`: `MainMenu Transit Training`.
-5. The mode's constructor is hooked: the mode is noted. Its first step, `TrainingMode Launch Init`, is redirected: the
-   redirect runs Training's create-request with the device list `{d, d, -1, -1}` (one human on side 1 who tags; the
+5. The mode's constructor is hooked: the armed launch binds to the mode (`TrainingArm`: waiting, bound, filled). Its
+   first step, `TrainingMode Launch Init`, is redirected: MenuFlow's row lookup answers the stage select's `Next` row
+   while the launch is bound or filled (a pure lookup, as often as the game asks), and on the row taken (MenuFlow's
+   `taken` event) the bound launch is filled once: Training's create-request with the device list `{d, d, -1, -1}` (one human on side 1 who tags; the
    game makes the dummy side's two CPU records), writes the four fighters, the stage group (all floors by default), the
    BGM and the VS list, and returns the stage select's `Next` row: `TrainingVersus`, then the battle. No select screen.
    (Letting the chara select state start does not work: its Created handler's Transit Next shows the game's select.
@@ -91,7 +95,12 @@ After each update of the Training battle, `FighterReader` reads both points:
   offset to its records}; a command runs on start <= frame < end. Type 7 is the attack box (48-byte records, S 0x808FD0),
   type 8 the hurtbox, 9 the push box. A record of kind 4 (+0x1C) is no attack: the hit count skips it (AttackHolder vf2)
   and so does the game's own "this move attacks" scan (S 0x8EB410);
-- the projectiles alive (`Projectile::Detail::Actor`).
+- the projectiles: every `Projectile::Detail::Actor` whose action component plays a script. The battle keeps them pooled
+  and one keeps its script after it has gone, so a projectile comes out when an actor is new or its script starts again
+  (run t26: nine hadoukens in a row, each 13 startup, 1 active, 33 recovery). A component's engine is asked of it as the
+  game's own methods ask it (S 0x478820: while +0x18 is set, vf85): a projectile's is not at a fighter's +0x580 (reading
+  it there faulted, run t24);
+- the script is read no further than its committed, readable region (VirtualQuery), so a bad offset cannot fault.
 
 `MeterFeed` gives each fighter's sample the script number, its frame, total and interrupt frame, and, in an attack
 state, its phase from the attack boxes: before the first startup, inside one active, between two (or after the move
@@ -130,6 +139,12 @@ As SFV Ember's (`docs/design/beta10/training.md` there): the library's session (
   round's start and reset (S 0x825910): a reset under the lab's playback is followed by the lab setting them again; an
   action changed in the pause menu stands and the lab stops. A dummy the lab plays does not block by itself (no auto
   guard outside kind 3): a recording blocks by holding back.
+- Hitboxes. Each attack (type 7) and hurt (type 8) box command of the script on its frame: the record's {x, y, width,
+  height} from the actor's point +0xD40 or +0xB80 (int16 +0x10 for x, +0x12 for y: not 0 the first), mirrored about it
+  when the action component's flag +0x418 is set (S 0x88CD60, S 0x88B810); a projectile's from its +0xF0. The battle
+  camera's view and projection are View::Director's +0x70 and +0xB0 (vf9 copies them each frame, S 0x82B850); the
+  fight's plane depth is the point's z. Attack kind 4 draws as the library's proximity box (a guess: the hit count skips
+  it); throw boxes are not told apart. Run t25: `t25-4-battle.png`.
 - What stays the game's: its pause menu's dummy action, guard and recovery options, CPU level, gauges, Reset, its own
   one-slot record and playback (as SFV Ember leaves SFV's), the key display and attack data.
 - Not offered (TrainingFeatures off): position save and reset (the game's Reset does it), dummy settings rows (the pause
@@ -159,3 +174,20 @@ check, controller settings, Customize.
 
 Unbound. A Training battle is never a room match: `RoomBattle` arms only room matches and its driver runs the game's own
 update for any other battle; `MenuFlow::EmberBattleOn` is false (Start works, no auto-leave).
+
+## Review (thermo-nuclear, 12-04) and what is left
+
+Fixed: the room line, band, countdown and go now moved into the library (`CallFollower`, `TrainingCallHud`, `GoNowPad`);
+the Setting has one owner (`Setting.hxx`, one vector reader); the flow redirect is a pure lookup with a taken event, and a
+filled launch keeps skipping as often as the game asks; one arm state; a typed dummy action; F10 has one path; script reads
+bounded by the readable region; the dev switches in `DevTraining`; the shell says how a room ended (`RoomEnd`).
+
+Left, with the reason:
+- `SfxtTrainingLab` and `SfxtTrainingHost` are SFV Ember's `SfvTrainingLab` and `SfvTrainingHost` ported (as SF4's overlay
+  has a third host). The next step is a library lab driver (the game-thread half, which a game feeds its pad words and
+  dummy control) and a library lab host (the overlay half, with a hitbox callback), which SFxT adopts first and SFV Ember
+  after. Not done overnight: it changes SFV Ember's shape and needs its own review.
+- `ui::TrainingCallHud` draws in the v2 look what SF4's `TrainingMeter.cxx` draws in SF4's: one layout with a style
+  parameter would change SF4's pixels, which this branch must not.
+- `SfxtShell` holds the Training input branches (go now's View and Enter, the lab's chord); a Training input module the
+  shell calls once is owed.
