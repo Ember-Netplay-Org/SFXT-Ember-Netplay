@@ -11,7 +11,8 @@
 //                                            none restored (same bot, same seed: the frames a synctest run must equal)
 //   SFXT_LAB_BOT=<profile>[,<seed>]          LabBot's profile (standard, fireballs, supers, crossarts, pandora, assault,
 //                                            tags, throws, corner, idle: LabBot.hxx), seed
-//   SFXT_LAB_SEED=<hex>                      the battle's seed (sim stream, fighters' seed base), default 5EED0000
+//   SFXT_LAB_SEED=<hex>                      the battle's seed (sim stream, fighters' seed base), default 5EED0000; battle n of
+//                                            a run (MATCHES=n) plays this and the bot's seed moved on by n - 1 steps
 //   SFXT_LAB_X1=1                            the frame key's lines (x1: clock, save, restore), a Vfx census per save/load
 //   SFXT_LAB_DISCOVER=<f>,<f>...             CoverageAudit's discovery after these fight frames (coverage: lines)
 //   SFXT_LAB_BYTES=1                         every save keeps its hashed bytes: a mismatch names byte ranges and dumps

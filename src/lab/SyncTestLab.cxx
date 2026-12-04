@@ -125,7 +125,7 @@ void SyncTestLab::BattleGone(void* system) {
 void SyncTestLab::Begin(void* system) {
 	++battles_;
 	std::string why;
-	if (!game_->Bind(system, options_.battleSeed, &why)) {
+	if (!game_->Bind(system, BattleSeed(), &why)) {
 		netplay::Logf(log_, "lab: battle %u not bound (%s): it runs the game's own update", battles_, why.c_str());
 		return;
 	}
@@ -136,25 +136,36 @@ void SyncTestLab::Begin(void* system) {
 	frame_ = fightFrames_ = 0;
 	nextDiscovery_ = 0;
 	resultTaken_ = false;
-	bot_.emplace(options_.bot, options_.botSeed);
+	bot_.emplace(options_.bot, BotSeed());
 	control_[0] = control_[1] = 0xFFFFFFFFu;
 	WatchControl();
 	if (record_) {
 		char header[160];
 		std::snprintf(header, sizeof header, "battle %u, synctest depth %d, bot %s seed %u, battle seed %08x", battles_,
-		              options_.distance, Name(options_.bot), options_.botSeed, options_.battleSeed);
+		              options_.distance, Name(options_.bot), BotSeed(), BattleSeed());
 		record_->Begin(battles_, header);
 	}
 	// Depth 0 is the reference run: every frame played and saved, none restored.
 	tester_.emplace(*probe_, netplay::SyncTester::Config{options_.distance, options_.scheduleSeed, options_.mispredict, 1, false, options_.inputsIgnoredToo});
 	if (tester_->FirstMismatch().verdict != netplay::SyncTester::Verdict::Clean) return Mismatch();
-	netplay::Logf(log_, "lab: battle %u bound (System %p): %s", battles_, system, options_.distance ? "synctest" : "reference run");
+	netplay::Logf(log_, "lab: battle %u bound (System %p): %s, battle seed %08x, bot seed %u", battles_, system,
+	              options_.distance ? "synctest" : "reference run", static_cast<unsigned>(BattleSeed()), static_cast<unsigned>(BotSeed()));
 }
 
 // The time state (its stage group is {stage +0xA4, floor +0xA8, 0, floor-change gate +0xB0}).
 std::uint8_t* SyncTestLab::TimeState() const {
 	void* time = View().Find(addresses_->objects.timeDirector);
 	return time ? game::GameEngineCalls(*addresses_).TimeState(time) : nullptr;
+}
+
+// Each battle of a run is its own (a rematch in one process would otherwise replay the first battle frame for frame):
+// battle n plays the run's seeds moved on by n - 1 steps, so battle 1 is the run's switches as given.
+std::uint32_t SyncTestLab::BattleSeed() const {
+	return options_.battleSeed + (battles_ - 1) * kSeedStep;
+}
+
+std::uint32_t SyncTestLab::BotSeed() const {
+	return options_.botSeed + (battles_ - 1) * kSeedStep;
 }
 
 void SyncTestLab::End(const char* why) {
