@@ -1,7 +1,7 @@
 #pragma once
 
 // lab/EffectTrace (SFXT_LAB_TRACE=<a>-<b>[,...]): every Vfx spawn (Vfx::Impl::Container slot 11), Vfx kill (Vfx::Impl::Actor
-// slot 11), Eva effect creation (EmEffect slot 5) and Eva effect destruction (EmEffect slot 6) inside the updates of
+// slot 11), Vfx death (its alive word set to 0, slot 14), Eva effect creation (EmEffect slot 5) and Eva effect destruction (EmEffect slot 6) inside the updates of
 // these battle frames, first play and replay alike, each with its caller, so the two plays of one update can be diffed
 // line by line (the hunt for an effect a replay makes one update early: EMBER_ROLLBACK_INGAME.md, MSR/0 frame 938).
 // Lines: `trace: <frame> <play|replay> <event> ... from C+0x...` (the caller as a preferred-base VA of the exe).
@@ -41,10 +41,13 @@ public:
 private:
 	bool Tracing() const;
 	void Line(const char* event, std::uintptr_t a, std::uintptr_t b, void* returnAddress) const;
+	void Callers() const;
 	static int** __fastcall SpawnShim(void* container, void* edx, int** out, int a3, int a4, int a5, void* a6);
 	static void* __fastcall KillShim(void* actor, void* edx, int how);
 	static void* __fastcall CreateShim(void* manager, void* edx, int resource, int b, int c);
 	static int __fastcall DestroyShim(void* manager, void* edx, void* ecb);
+	static void* __fastcall SetAliveShim(void* actor, void* edx, int alive);
+	static void* __fastcall CancelShim(void* container, void* edx, int a, int b);
 
 	static EffectTrace* s_owner;
 	netplay::LogSink log_;
@@ -57,6 +60,8 @@ private:
 	void* kill_ = nullptr;
 	void* create_ = nullptr;
 	void* destroy_ = nullptr;
+	void* setAlive_ = nullptr;
+	void* cancel_ = nullptr;
 };
 
 } // namespace sfxt::lab

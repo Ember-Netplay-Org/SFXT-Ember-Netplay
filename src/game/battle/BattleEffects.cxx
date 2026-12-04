@@ -146,10 +146,22 @@ std::optional<EffectsOff> BattleEffects::BeginBattle(std::uint32_t seed, GameMem
 		if (const OpenError* error = std::get_if<OpenError>(&opened)) return OffBecause(*error);
 		pools_.emplace(std::move(std::get<EffectState>(opened)));
 	}
+	OpenTraces();
 	const EvaLockGuard lock(memory_, build_->evaManager);
 	memory_.Store(build_->evaManager + eva::kSeed, EffectSeed(seed));
 	pools_->BeginBattle(StageSeed(seed));
 	return std::nullopt;
+}
+
+// The trails' engine opens with the pools, or later: it makes its pools when the game first needs a trail. A failed open is
+// tried again at the next save; until it opens, trails run with the game's own tick (no trail state is saved).
+void BattleEffects::OpenTraces() {
+	if (traces_) {
+		traces_->Reset();
+		return;
+	}
+	std::variant<TraceState, OpenError> opened = TraceState::Open(memory_, build_->traceEngine, build_->traceEngineVftable);
+	if (TraceState* traces = std::get_if<TraceState>(&opened)) traces_.emplace(std::move(*traces));
 }
 
 std::string EffectsReport::Line() const {
@@ -158,18 +170,32 @@ std::string EffectsReport::Line() const {
 	              "effects: saves %u restores %u (keeping the stage's %u, the stage in the way %u) over-budget %u corrupt %u peak %zu KiB "
 	              "held %zu reclaim-overflow %u reclaims unheld %u owed kills %u (slot free %u, not given back %u, relisted %u, replaced %u) stage effects %u "
 	              "bookkeeping put back %d, late stamps kept %d, left (laid out %d, free object missing %d, groups: too many %d, no room %d, "
-	              "a stranger %d, late lost %d); effect links put back %d (control blocks released %d, components gone %d)",
+	              "a stranger %d, late lost %d)",
 	              pools.saves, pools.restores, pools.stageRestores, pools.stageConflicts, pools.overBudget, pools.corrupt,
 	              pools.peakPayload / 1024, held, reclaimOverflows, passesUnheld, owedKills.killed, owedKills.killedSlotFree, owedKills.killedNotGiven,
 	              owedKills.relisted, owedKills.replaced, stageEffects, books.containers, books.lateKept, books.laidOut, books.freeMissing,
-	              books.groupsMany, books.groupsRoom, books.groupsStranger, books.lateLost, links.written, links.released, links.gone);
+	              books.groupsMany, books.groupsRoom, books.groupsStranger, books.lateLost);
 	return line;
 }
 
+std::string EffectsReport::VisualsLine() const {
+	char trails[200] = "trails not saved (the trails' engine did not open)";
+	if (tracesOpen)
+		std::snprintf(trails, sizeof trails, "trails saves %u restores %u (missed %u) corrupt %u peak %u runs %zu KiB", traces.saves,
+		              traces.restores, traces.missed, traces.corrupt, traces.peakLive, traces.peakPayload / 1024);
+	char line[500];
+	std::snprintf(line, sizeof line,
+	              "effects: links put back %d (control blocks released %d, components gone %d, frames not kept whole %d), cancel requests "
+	              "put back %d; %s",
+	              links.written, links.released, links.gone, links.unkept, links.cancels, trails);
+	return line;
+}
 EffectsReport BattleEffects::EndBattle() {
 	const std::lock_guard<std::mutex> held(lock_);
 	EffectsReport report;
 	if (pools_) report.pools = pools_->Stats();
+	report.tracesOpen = traces_.has_value();
+	if (traces_) report.traces = traces_->Stats();
 	report.held = reclaim_.Held();
 	report.reclaimOverflows = reclaim_.Overflows();
 	report.passesUnheld = passesUnheld_;
@@ -196,6 +222,11 @@ SaveResult BattleEffects::Save(FrameKey key, const BattleSystem& s) {
 	books_.Save(key.lo, static_cast<std::int32_t>(key.hi), s);
 	if (!pools_) return SaveResult::Disabled;
 	links_.Save(key.lo, s);
+	if (!traces_) OpenTraces();
+	if (traces_) {
+		const TraceLockGuard lock(memory_, build_->traceEngine);
+		traces_->Save(key.lo);
+	}
 	const EvaLockGuard lock(memory_, build_->evaManager);
 	return pools_->Save(key.lo);
 }
@@ -216,7 +247,12 @@ RestoreResult BattleEffects::Restore(std::uint32_t frame) {
 	if (!pools_) return RestoreResult::Disabled;
 	const EvaLockGuard lock(memory_, build_->evaManager);
 	const RestoreResult pools = pools_->Restore(frame);
-	if (pools == RestoreResult::Restored) linksTotal_ += links_.Restore(frame);
+	RestoreResult traces = RestoreResult::Disabled;
+	if (traces_) {
+		const TraceLockGuard traceLock(memory_, build_->traceEngine);
+		traces = traces_->Restore(frame);
+	}
+	linksTotal_ += links_.Restore(frame, {pools == RestoreResult::Restored, traces == RestoreResult::Restored});
 	return pools;
 }
 
