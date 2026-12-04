@@ -66,22 +66,30 @@ bool LaidOutAsVector(std::uint32_t first, std::uint32_t last, std::uint32_t end,
 	if (first == 0) return last == 0 && end == 0; // empty, never allocated
 	return first <= last && last <= end && last - first <= kMaxVectorBytes && (elementSize == 0 || (last - first) % elementSize == 0);
 }
-// One vector's elements: every byte, or element by element without the element masks (a partial last element whole).
-void HashElements(WordHash& h, std::span<const std::uint8_t> elements, const HashedVector& vector) {
-	if (vector.elementSize == 0 || vector.elementMasks.empty()) return h.Bytes(elements.data(), elements.size());
-	const MaskGroup masks[] = {{MaskScope::Both, MaskWhen::Always, vector.elementMasks, "element words"}};
+// What the scope reads of each element of `vector` (ElementParts): its element groups applied to one element.
+ElementParts PartsOf(const HashedVector& vector, HashScope scope) {
+	ElementParts e;
+	if (vector.elementSize == 0 || vector.elementGroups.empty()) return e; // read whole
 	std::array<ByteRange, kMaxHashedParts> parts;
-	const std::size_t n = HashedParts(masks, HashScope::Local, false, {0, vector.elementSize}, parts);
-	std::size_t at = 0;
-	for (; at + vector.elementSize <= elements.size(); at += vector.elementSize) {
-		for (std::size_t i = 0; i < n; ++i) h.Bytes(elements.data() + at + parts[i].begin, parts[i].end - parts[i].begin);
+	const std::size_t n = HashedParts(vector.elementGroups, scope, false, {0, vector.elementSize}, parts);
+	assert(n <= e.parts.size() && "an element with more hashed parts than ElementParts holds");
+	e.size = vector.elementSize;
+	e.count = std::min(n, e.parts.size());
+	std::copy_n(parts.begin(), e.count, e.parts.begin());
+	return e;
+}
+// One vector's elements: every byte, or element by element (LaidOutAsVector admits whole elements only) the parts read.
+void HashElements(WordHash& h, std::span<const std::uint8_t> elements, const ElementParts& read) {
+	if (read.size == 0) return h.Bytes(elements.data(), elements.size());
+	for (std::size_t at = 0; at + read.size <= elements.size(); at += read.size) {
+		for (const ByteRange& part : read.Parts()) h.Bytes(elements.data() + at + part.begin, part.end - part.begin);
 	}
-	h.Bytes(elements.data() + at, elements.size() - at);
 }
 
-std::uint64_t DigestVectors(std::span<const std::uint8_t> memento, std::span<const HashedVector> vectors,
+std::uint64_t DigestVectors(std::span<const std::uint8_t> memento, std::span<const HashedVector> vectors, HashScope scope,
                             std::span<VectorDigest, kMaxHashedVectors> digests,
-                            std::span<std::span<const std::uint8_t>, kMaxHashedVectors> elements) {
+                            std::span<std::span<const std::uint8_t>, kMaxHashedVectors> elements,
+                            std::span<ElementParts, kMaxHashedVectors> read) {
 	assert(vectors.size() <= kMaxHashedVectors);
 	WordHash all;
 	for (std::size_t i = 0; i < vectors.size() && i < kMaxHashedVectors; ++i) {
@@ -89,6 +97,7 @@ std::uint64_t DigestVectors(std::span<const std::uint8_t> memento, std::span<con
 		const std::uint32_t offset = vectors[i].offset;
 		d = {offset, 0, 0};
 		elements[i] = {};
+		read[i] = PartsOf(vectors[i], scope);
 		std::uint32_t triple[3] = {};
 		if (offset + sizeof triple <= memento.size()) std::memcpy(triple, memento.data() + offset, sizeof triple);
 		const std::uint32_t first = triple[0], last = triple[1];
@@ -100,7 +109,7 @@ std::uint64_t DigestVectors(std::span<const std::uint8_t> memento, std::span<con
 		if (plausible) {
 			d.bytes = last - first;
 			elements[i] = {reinterpret_cast<const std::uint8_t*>(static_cast<std::uintptr_t>(first)), d.bytes};
-			HashElements(h, elements[i], vectors[i]);
+			HashElements(h, elements[i], read[i]);
 		}
 		d.hash = h.Finish();
 		all.Word(d.hash);
@@ -155,6 +164,7 @@ HashedSave GameplayHash::Hash(const BattleSystem& s, const SavedState& save, Has
 	std::array<ByteRange, kMaxHashedParts> parts;
 	std::array<VectorDigest, kMaxHashedVectors> digests;
 	std::array<std::span<const std::uint8_t>, kMaxHashedVectors> elements;
+	std::array<ElementParts, kMaxHashedVectors> read;
 
 	ForEachRecorded(s, save.key, [&](const RecordedEntry& e) {
 		if (e.status == Recorded::Unknown) {
@@ -177,11 +187,10 @@ HashedSave GameplayHash::Hash(const BattleSystem& s, const SavedState& save, Has
 		const std::size_t n = HashedParts(groups, scope, facesCamera, entry, parts);
 		std::uint64_t hash = HashParts(e.memento, std::span(parts).first(n), e.ring.ringClass);
 		const std::span<const HashedVector> vectors =
-			mask && scope == HashScope::Local ? mask->vectors.first(std::min(mask->vectors.size(), kMaxHashedVectors))
-			                                  : std::span<const HashedVector>();
+			mask ? mask->vectors.first(std::min(mask->vectors.size(), kMaxHashedVectors)) : std::span<const HashedVector>();
 		std::uint64_t contents = 0;
 		if (!vectors.empty()) {
-			contents = DigestVectors(e.memento, vectors, digests, elements);
+			contents = DigestVectors(e.memento, vectors, scope, digests, elements, read);
 			WordHash both;
 			both.Word(hash);
 			both.Word(contents);
@@ -189,7 +198,8 @@ HashedSave GameplayHash::Hash(const BattleSystem& s, const SavedState& save, Has
 		}
 		if (sink) sink->Memento(e.ring.ringClass, hash, e.memento, std::span(parts).first(n));
 		if (sink && !vectors.empty())
-			sink->Contents(e.ring.ringClass, contents, std::span(digests).first(vectors.size()), std::span(elements).first(vectors.size()));
+			sink->Contents(e.ring.ringClass, contents, std::span(digests).first(vectors.size()), std::span(elements).first(vectors.size()),
+			               std::span(read).first(vectors.size()));
 		c.sum += hash;
 		++c.entries;
 		++result.entries;

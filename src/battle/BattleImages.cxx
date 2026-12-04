@@ -75,15 +75,24 @@ void SaveImage::Region(const game::ExtraRegion& region, std::uint64_t hash, std:
 }
 
 void SaveImage::Contents(std::size_t ringClass, std::uint64_t hash, std::span<const game::VectorDigest> vectors,
-                         std::span<const std::span<const std::uint8_t>> elements) {
+                         std::span<const std::span<const std::uint8_t>> elements, std::span<const game::ElementParts> read) {
 	const char* name = hash_->RingClassVectorsName(ringClass);
 	const auto* digests = reinterpret_cast<const std::uint8_t*>(vectors.data());
 	contents_.assign(digests, digests + vectors.size_bytes());
-	if (keepBytes_) {
-		for (const std::span<const std::uint8_t> e : elements) contents_.insert(contents_.end(), e.begin(), e.end());
+	contentsRead_.assign(1, {0, static_cast<std::uint32_t>(contents_.size())});
+	for (std::size_t i = 0; keepBytes_ && i < elements.size(); ++i) {
+		const auto base = static_cast<std::uint32_t>(contents_.size());
+		const auto size = static_cast<std::uint32_t>(elements[i].size());
+		contents_.insert(contents_.end(), elements[i].begin(), elements[i].end());
+		if (read[i].size == 0) {
+			contentsRead_.push_back({base, base + size});
+			continue;
+		}
+		for (std::uint32_t at = base; at + read[i].size <= base + size; at += read[i].size) {
+			for (const game::ByteRange& part : read[i].Parts()) contentsRead_.push_back({at + part.begin, at + part.end});
+		}
 	}
-	const game::ByteRange whole{0, static_cast<std::uint32_t>(contents_.size())};
-	Add(name ? name : "vectors of a class with no mask row", hash, false, std::nullopt, contents_, {&whole, 1});
+	Add(name ? name : "vectors of a class with no mask row", hash, false, std::nullopt, contents_, contentsRead_);
 }
 
 ImagePart SaveImage::Part(std::size_t i) const {

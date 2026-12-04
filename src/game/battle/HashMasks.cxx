@@ -31,28 +31,23 @@ constexpr ByteRange kWhole[] = {kWholeEntry};
 //   entry-owned: the heap buffers each entry's own containers hold, std::vector {first, last, end} triples (the logged
 //   values: first == last or a few elements on, end at the capacity, all in the heap), and words a record leaves as an
 //   older record of that entry wrote them (the unused tail of a std::string's 16-byte inline buffer).
-// The vectors' contents are hashed by value in the Local scope (ClassMask::vectors, GameplayHash): their elements are the
-// saved state itself (a record copies the object's vector into the entry's own), so a replay must reproduce them.
-// Between peers they wait for the two-copy run (R3) to list any element words that are per-machine pointers.
+// The vectors' contents are hashed by value in both scopes (ClassMask::vectors, GameplayHash): their elements are the
+// saved state itself (a record copies the object's vector into the entry's own), so a replay must reproduce them, and
+// two machines must hold them alike but for the element words their PeersOnly groups mask (heap and image pointers).
 constexpr const char* kOwnBuffer = "pointers into the memento's own entry (X6 discovery: an entry's own address)";
 constexpr const char* kEntryOwned =
 	"the heap buffers of containers each memento entry owns (std::vector first/last/end; X6 discovery): another entry, "
 	"other addresses";
 
 // The game's std::vector (MSVC 2010, as the scene request's std::string shows: its text at +0, size +0x10, capacity
-// +0x14, the allocator +0x18): 16 bytes, {first, last, end, allocator}. `N` vectors back to back from `first`: their
-// offsets (VectorsAt), and their whole 16 bytes as masks (Whole).
+// +0x14, the allocator +0x18): 16 bytes, {first, last, end, allocator}. Vectors back to back (Run, below) and their whole
+// 16 bytes as masks (Whole).
 // Whole vectors are masked: the allocator word holds no state, and its padding bytes are whatever the entry's memory
 // held when the memento was built (no record writes them), so they differ between entries even in an empty vector,
 // whose pointers X6 cannot see differ (the first in-game synctest, Windows desktop, 2026-12-03: a restore of frame 888
 // "differed" in Projectile::Detail::Actor +0x208 in all 16 projectiles: the allocator of an empty vector at +0x1FC,
 // the first of the array whose other six X6 found at +0x20C).
 constexpr std::uint32_t kVectorSize = 16;
-template <std::size_t N> constexpr std::array<HashedVector, N> VectorsAt(std::uint32_t first) {
-	std::array<HashedVector, N> r{};
-	for (std::size_t i = 0; i < N; ++i) r[i] = {first + kVectorSize * static_cast<std::uint32_t>(i)};
-	return r;
-}
 template <std::size_t N> constexpr std::array<ByteRange, N> Whole(const std::array<HashedVector, N>& vectors) {
 	std::array<ByteRange, N> r{};
 	for (std::size_t i = 0; i < N; ++i) r[i] = {vectors[i].offset, vectors[i].offset + kVectorSize};
@@ -80,41 +75,92 @@ constexpr std::array<ByteRange, 1> Range(std::uint32_t begin, std::uint32_t end)
 // S 0x8CEA70). A new entry is built on the stack with its rectangle left unwritten (S 0x496740 attack, S 0x496A10 hit:
 // vftable set, the four words not), so an entry no list names carries whatever that stack held, and a replay's stack
 // held other bytes. No code reads a body entry's rectangle in place (no call through an entry's +0x20 in the corpus).
-// So the rectangle is either made from hashed words or never read: masked in every entry, the rest of the entry
-// (the attack entry's hit count +0x4C and pending-hit flag +0x50, AttackHolder vf5 S 0x88CBB0 and vf2 S 0x88CBE0)
-// hashed. Seen differing between a first play and its replay, all stack bytes in unlisted entries: desktop synctest,
-// ELV/0 and MSR/0, frame 3681, projectile attack entry 2 +0x44, 0x1C7CA89A first, 0x1C7CA91A replayed; Proton, MSR/0,
+// So the rectangle is either made from hashed words or never read, and the vftable before it is an image pointer every
+// construction and copy sets (S 0x4970C0, S 0x4971E0, S 0x4976A0, S 0x497740, S 0x497800), the same in every entry of a
+// process and another between Windows and Wine (0x0101F80C on the desktop, 0x00E2F80C under Proton: the camcross
+// pair of 2026-12-04). The whole collision is masked in every entry; the rest of the entry (the attack entry's hit count
+// +0x4C and pending-hit flag +0x50, AttackHolder vf5 S 0x88CBB0 and vf2 S 0x88CBE0) is hashed. Seen differing between
+// a first play and its replay, all stack bytes in unlisted entries: desktop synctest, ELV/0 and MSR/0, frame 3681, projectile attack entry 2 +0x44, 0x1C7CA89A first, 0x1C7CA91A replayed; Proton, MSR/0,
 // frame 1048, fighter #2's attack entry 0 +0x44, 0 first, 0x1492B290 replayed; desktop, 2026-12-03, frames 898 and 1125,
 // fighter hit entries ({-1.48, 0, 0, 1.0} first, two heap words and the floats moved on by 8 replayed) and frame 1205,
 // a fighter body entry's +0x24; Proton, HFP/0, Rolento/Poison v Law/Bryan, frame 3129 (1v1): a projectile's new hit
 // entry {2, 0x639755FF, 0x168076D0, 0} first and 0x63975577 in the second word replayed, and its new attack entry
 // {0x12129E80, 2, 0x639755FF, 0x168076D0}, the same stack words one word along (the 2v2 battle at 2280 alike).
-constexpr std::uint32_t kRectangleWords = 0x10;
-constexpr ByteRange RectangleOf(std::uint32_t collisionAt) {
-	return {collisionAt + 4, collisionAt + 4 + kRectangleWords};
+constexpr const char* kHolderCollision =
+	"an Action holder entry's embedded RectangleCollision: an image pointer and the world rectangle, made from hashed words "
+	"for the entries the collision code reads and stack bytes in the others (HashMasks.cxx, the holders)";
+constexpr std::uint32_t kCollisionSize = 0x14; // vftable, x, y, w, h
+constexpr ByteRange CollisionAt(std::uint32_t at) {
+	return {at, at + kCollisionSize};
 }
-constexpr ByteRange kAttackRectangle[] = {RectangleOf(0x38)};
-constexpr ByteRange kHitRectangle[] = {RectangleOf(0x34)};
-constexpr ByteRange kBodyRectangle[] = {RectangleOf(0x20)};
+constexpr ByteRange kAttackCollision[] = {CollisionAt(0x38)};
+constexpr ByteRange kHitCollision[] = {CollisionAt(0x34)};
+constexpr ByteRange kBodyCollision[] = {CollisionAt(0x20)};
+constexpr MaskGroup kAttackEntry[] = {{MaskScope::Both, MaskWhen::Always, kAttackCollision, kHolderCollision}};
+constexpr MaskGroup kHitEntry[] = {{MaskScope::Both, MaskWhen::Always, kHitCollision, kHolderCollision}};
+constexpr MaskGroup kBodyEntry[] = {{MaskScope::Both, MaskWhen::Always, kBodyCollision, kHolderCollision}};
 constexpr std::uint32_t kAttackEntrySize = 0x54, kHitEntrySize = 0x50, kBodyEntrySize = 0x34;
 constexpr std::array<HashedVector, 3> ActionHolders(std::uint32_t attackVector) {
-	return {{{attackVector, kAttackEntrySize, kAttackRectangle},
-	         {attackVector + 0x20C, kHitEntrySize, kHitRectangle},
-	         {attackVector + 0x364, kBodyEntrySize, kBodyRectangle}}};
+	return {{{attackVector, kAttackEntrySize, kAttackEntry},
+	         {attackVector + 0x20C, kHitEntrySize, kHitEntry},
+	         {attackVector + 0x364, kBodyEntrySize, kBodyEntry}}};
+}
+
+// The other vectors, by what their elements were seen to hold (local dumps of every lab and determinism run kept on
+// 2026-12-04, about 2,000 saves over every profile; and the camcross pair of 2026-12-04, projectiles set, supers, the
+// same battle on the desktop and under Proton, nine frames dumped; two laptop copies of the supers MSR battle dumped at
+// frames where the Peers builds saw them differ: the fighter's +0x206C (567 frames of 9,836), then +0x1D3C and +0x1D4C
+// (22 frames), each heap pointers, were the only differences). Values: small integers, equal between the two machines, hashed in both scopes, as
+// is every vector never seen holding anything (Unseen). Pointers: every element a heap
+// address of the battle's objects (16-aligned or an object's member), each another between the two machines and the same
+// across a replay: hashed in one process, their count alone between peers. The fighter's records at +0x2564 are 12
+// bytes, {a heap pointer, 0, a word}: the pointer masked between peers.
+constexpr const char* kHeapPointers =
+	"heap pointers to the battle's objects: equal in one process, other addresses on every machine (camcross pair, "
+	"2026-12-04)";
+constexpr ByteRange kFirstWord[] = {{0, 4}};
+constexpr MaskGroup kPointerElement[] = {{MaskScope::PeersOnly, MaskWhen::Always, kFirstWord, kHeapPointers}};
+// What a vector's elements hold, as seen. Unseen: never seen holding an element; hashed by value, like Values, until a
+// run shows what it holds (a Peers difference names it: EMBER_DETERMINISM.md section 8).
+enum class Holds : std::uint8_t { Values, Pointers, PointerRecords, Unseen };
+using enum Holds;
+constexpr HashedVector Vector(std::uint32_t at, Holds holds) {
+	switch (holds) {
+	case Pointers: return {at, 4, kPointerElement};
+	case PointerRecords: return {at, 12, kPointerElement};
+	case Values:
+	case Unseen: return {at};
+	}
+	return {at};
+}
+// Vectors back to back from `first`, each holding what `holds` says.
+template <std::size_t N>
+constexpr std::array<HashedVector, N> Run(std::uint32_t first, const std::array<Holds, N>& holds) {
+	std::array<HashedVector, N> r{};
+	for (std::size_t i = 0; i < N; ++i) r[i] = Vector(first + kVectorSize * static_cast<std::uint32_t>(i), holds[i]);
+	return r;
+}
+template <std::size_t N> constexpr std::array<HashedVector, N> UnseenRun(std::uint32_t first) {
+	std::array<Holds, N> holds{};
+	holds.fill(Unseen);
+	return Run(first, holds);
 }
 
 // Chara::Detail::Actor, the fighter (his "Chara@Battle@SFTK@XG@@" rows; the coordinator was excluded from them).
 constexpr ByteRange kFighterPose[] = {HisRange(0x12C, 0x1A2C)};
 // The component table's six words (src/sfxt/Sfxt.hxx kFighterComponentTable) and two more own-buffer words (X6).
 constexpr ByteRange kFighterOwnBuffer[] = {{0x1BF8, 0x1C10}, {0x21C4, 0x21CC}};
-// The Action holders' vectors at +0x1C94, +0x1EA0 and +0x1FF8 (ActionHolders).
-constexpr auto kFighterVectors = Join(ActionHolders(0x1C94), VectorsAt<6>(0x1D2C), VectorsAt<12>(0x1F34), VectorsAt<1>(0x2008),
-                                      VectorsAt<3>(0x204C), VectorsAt<1>(0x2564));
+// The Action holders' vectors at +0x1C94, +0x1EA0 and +0x1FF8 (ActionHolders), then the others (Run, Holds).
+constexpr auto kFighterVectors =
+	Join(ActionHolders(0x1C94),
+	     Run(0x1D2C, std::array{Pointers, Pointers, Pointers, Unseen, Pointers, Unseen}),
+	     Run(0x1F34, std::array{Pointers, Pointers, Pointers}), UnseenRun<9>(0x1F64), Run(0x2008, std::array{Pointers}),
+	     Run(0x204C, std::array{Values, Pointers, Pointers}), Run(0x2564, std::array{PointerRecords}));
 // A vector of pointers each entry allocates anew (a record clones what they point at: the desktop synctest, 2026-12-03,
 // the first restore of frame 888: four words 0x50 apart in the heap, other ones after the restore's record, in every
 // fighter). Its elements are entry-owned like the triple; what they point at (a component sub-memento's own clones) is
 // not hashed: a known gap, the next layer down.
-constexpr auto kFighterPointerVectors = VectorsAt<1>(0x2030);
+constexpr auto kFighterPointerVectors = std::array{HashedVector{0x2030}};
 constexpr auto kFighterEntryOwned = Join(Whole(kFighterVectors), Whole(kFighterPointerVectors), Range(0x2770, 0x2774),
                                          Range(0x277C, 0x2780), Range(0x28D4, 0x28D8));
 constexpr ByteRange kFighterPerMachine[] = {
@@ -140,9 +186,11 @@ constexpr ByteRange kProjectilePerMachine[] = {
 	HisWord(0x204), HisWord(0x378), HisWord(0x4D0), HisWord(0x51C), HisWord(0x520), HisWord(0x56C),
 };
 constexpr ByteRange kProjectileOwnBuffer[] = {{0xE4, 0xEC}, {0x510, 0x514}};
-// The Action holders' vectors at +0x174, +0x380 and +0x4D8 (ActionHolders).
+// The Action holders' vectors at +0x174, +0x380 and +0x4D8 (ActionHolders), then the others (Run, Holds).
 constexpr auto kProjectileVectors =
-	Join(ActionHolders(0x174), VectorsAt<7>(0x1FC), VectorsAt<12>(0x414), VectorsAt<1>(0x4E8));
+	Join(ActionHolders(0x174),
+	     Run(0x1FC, std::array{Unseen, Pointers, Pointers, Unseen, Unseen, Pointers, Unseen}),
+	     Run(0x414, std::array{Pointers, Pointers}), UnseenRun<10>(0x434), Run(0x4E8, std::array{Pointers}));
 constexpr auto kProjectileEntryOwned = Whole(kProjectileVectors);
 constexpr MaskGroup kProjectile[] = {
 	{MaskScope::Both, MaskWhen::Always, kProjectileOwnBuffer, kOwnBuffer},
@@ -156,7 +204,7 @@ constexpr MaskGroup kProjectile[] = {
 // rows), and what X6 found.
 constexpr ByteRange kHisWordC[] = {HisWord(0xC)};
 constexpr ByteRange kTeamOwnBuffer[] = {{0xC, 0x10}};
-constexpr auto kTeamVectors = VectorsAt<1>(0x64);
+constexpr auto kTeamVectors = Run(0x64, std::array{Values});
 constexpr auto kTeamEntryOwned = Whole(kTeamVectors);
 constexpr MaskGroup kTeam[] = {
 	{MaskScope::Both, MaskWhen::Always, kTeamOwnBuffer, kOwnBuffer},
@@ -170,10 +218,10 @@ constexpr MaskGroup kPostEffect[] = {
 	{MaskScope::PeersOnly, MaskWhen::Always, kHisWordC, kPerMachine}};
 
 // The coordinators, the blackout and the projectile manager: entry-owned words only (X6).
-constexpr auto kCharaCoordinatorVectors = VectorsAt<2>(0x4);
+constexpr auto kCharaCoordinatorVectors = Run(0x4, std::array{Pointers, Pointers});
 constexpr auto kCharaCoordinatorEntryOwned = Whole(kCharaCoordinatorVectors);
 constexpr MaskGroup kCharaCoordinator[] = {{MaskScope::Both, MaskWhen::Always, kCharaCoordinatorEntryOwned, kEntryOwned}};
-constexpr auto kProjectileCoordinatorVectors = VectorsAt<1>(0x4);
+constexpr auto kProjectileCoordinatorVectors = Run(0x4, std::array{Pointers});
 constexpr auto kProjectileCoordinatorEntryOwned = Whole(kProjectileCoordinatorVectors);
 constexpr MaskGroup kProjectileCoordinator[] = {{MaskScope::Both, MaskWhen::Always, kProjectileCoordinatorEntryOwned, kEntryOwned}};
 // BlackOut: a std::deque at +0x10..+0x28 (IDA, Steam: the record and restore S 0x82C0B0 / 0x82C060 copy it with

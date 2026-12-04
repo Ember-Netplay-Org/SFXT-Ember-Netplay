@@ -83,9 +83,9 @@ private:
 	void Region(const game::ExtraRegion& region, std::uint64_t hash, std::span<const std::uint8_t> bytes,
 	            std::span<const game::ByteRange> hashed) override;
 	// A vectors part's bytes are its digests ({offset, bytes, hash} per vector, so a byte diff names the vector that
-	// differs), then with bytes kept every vector's elements in turn.
+	// differs), then with bytes kept every vector's elements in turn, of which it keeps what the hash read.
 	void Contents(std::size_t ringClass, std::uint64_t hash, std::span<const game::VectorDigest> vectors,
-	              std::span<const std::span<const std::uint8_t>> elements) override;
+	              std::span<const std::span<const std::uint8_t>> elements, std::span<const game::ElementParts> read) override;
 	void Add(const char* what, std::uint64_t hash, bool stale, std::optional<RegionOwner> owner,
 	         std::span<const std::uint8_t> bytes, std::span<const game::ByteRange> hashed);
 
@@ -98,6 +98,7 @@ private:
 	std::vector<game::ByteRange> ranges_;   // bytes kept: reserved to kMaxRanges
 	std::vector<std::uint8_t> bytes_;       // bytes kept: reserved to kMaxBytes
 	std::vector<std::uint8_t> contents_;    // one vectors part being assembled (grows to the largest, then stays)
+	std::vector<game::ByteRange> contentsRead_; // the ranges of it the hash read (the same)
 };
 
 // The synctest's images: one per save slot, and the ones the SyncTester keeps by tag.
