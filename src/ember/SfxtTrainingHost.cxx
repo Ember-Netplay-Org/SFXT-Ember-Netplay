@@ -1,7 +1,7 @@
 // Ember's Training lab on the overlay's side (SfxtTrainingHost.hxx), as SFV Ember's SfvTrainingHost.
 #include "ember/SfxtTrainingHost.hxx"
 
-#include "ember/SfxtHitboxes.hxx"
+#include "ember/SfxtTrainingBattle.hxx"
 #include "ember/SfxtTraining.hxx"
 #include "ember/SfxtTrainingLab.hxx"
 
@@ -43,7 +43,6 @@ void InstallTrainingHost() {
 	// (training.json, recordings).
 	ui::SetTrainingDirectory(sf4e::netplay::SettingsStore::DefaultDirectory());
 	ui::SetTrainingFeatures(ember::game::Game().caps.trainingFeatures);
-	InstallTrainingLab();
 }
 
 bool TrainingControlsOpen() {
@@ -113,7 +112,7 @@ void DrawTrainingLab(bool available, bool shellShown, bool paused, bool focused,
 	SetTrainingLabControlsOpen(open);
 	// The boxes behind every window, then the HUD (the meter as the player set it, the lab's strips), never over the
 	// game's pause.
-	if (!paused && s_hud && ui::TrainingMeterOptions().hitboxes) DrawHitboxes();
+	if (!paused && s_hud && ui::TrainingMeterOptions().hitboxes) DrawTrainingBoxes();
 	if (!shellShown && !paused && s_hud) ui::DrawTrainingHud(view, called, room.InRoom());
 	if (open) {
 		ui::TakeForwardedMenuAction();

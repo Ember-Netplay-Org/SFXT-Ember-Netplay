@@ -4,6 +4,7 @@
 // comes out or the move attacked, its recovery after.
 #include <doctest/doctest.h>
 
+#include "ember/SfxtHitboxes.hxx"
 #include "ember/SfxtMeterSample.hxx"
 
 #include <vector>
@@ -146,6 +147,32 @@ TEST_CASE("a fireball's script: startup until the projectile comes out, that fra
 	FighterFrame unread = In(FighterState::Skill);
 	CHECK(feed.Feed(Both(unread, stand))[0].hits == Phase::Untimed);
 	CHECK(training::ClassifyMeter(feed.Feed(Both(unread, stand))[0]) == training::MeterKind::Attack);
+}
+
+TEST_CASE("the hitbox viewer's frame: each box's corners on the fight's plane, its kind and whose it is")
+{
+	sfxt::game::FighterFrames frames;
+	CHECK(!HitboxesOf(frames).valid);
+	frames.boxes.push_back({10, 20, 5, 8, 2, true, 0, 1});
+	CHECK(!HitboxesOf(frames).valid); // no camera
+	frames.camera.valid = true;
+	frames.camera.view[0] = frames.camera.view[5] = frames.camera.view[10] = frames.camera.view[15] = 1;
+	frames.camera.view[8] = 3; // the z row: the plane's depth moves the translation
+	frames.boxes.push_back({0, 0, 1, 1, 2, true, sfxt::game::kNoAttackKind, 0});
+	frames.boxes.push_back({0, 0, 1, 1, 2, false, 0, 0});
+	const training::BoxView view = HitboxesOf(frames);
+	CHECK(view.valid);
+	CHECK(view.view[12] == 6.f);
+	REQUIRE(view.boxes.size() == 3);
+	const training::Box& hit = view.boxes[0];
+	CHECK(hit.kind == training::BoxKind::Hit);
+	CHECK(hit.side == 1);
+	CHECK(hit.x[0] == 10.f);
+	CHECK(hit.x[1] == 15.f);
+	CHECK(hit.y[0] == 20.f);
+	CHECK(hit.y[2] == 28.f);
+	CHECK(view.boxes[1].kind == training::BoxKind::Proximity);
+	CHECK(view.boxes[2].kind == training::BoxKind::Hurt);
 }
 
 TEST_CASE("a projectile is its owner's alone: the other fighter's boxless move stays in its startup")
