@@ -58,6 +58,14 @@ struct FakeActor final : SoundBackend {
 	}
 };
 
+// The real sounds playing out after a push-out (SoundStubs::PlayingOutSounds, the released ones).
+std::vector<Sound> Released(const SoundStubs& stubs) {
+	std::vector<Sound> released;
+	for (const SoundStubs::PlayingOut& p : stubs.PlayingOutSounds())
+		if (p.why == SoundStubs::PlayingOut::Why::Released) released.push_back(p.sound);
+	return released;
+}
+
 int g_actorObject;
 void* const kActor = &g_actorObject;
 const SoundArgs kVoice{kActor, 10, 9, 0, 0, 0};   // the intro voice of the sync test's log
@@ -587,8 +595,8 @@ void APushedOutSoundIsNeverFollowedWithItsCallback() {
 		const SoundStubs::Frame frame(sounds);
 	}
 	sounds.Sync();
-	CHECK_EQ(sounds.Released().size(), size_t{1});
-	CHECK(!sounds.Released()[0].callback.fn);
+	CHECK_EQ(Released(sounds).size(), size_t{1});
+	CHECK(!Released(sounds)[0].callback.fn);
 	for (size_t i = followed; i < actor.follows.size(); ++i) CHECK(actor.follows[i].real.stub != hit);
 	{
 		const SoundStubs::Frame frame(sounds);
@@ -619,7 +627,7 @@ void TwoPlaysOfOneSoundAreTwoSoundsEvenInOneFrame() {
 	CHECK_EQ(actor.plays.size(), size_t{2});
 	CHECK_EQ(sounds.Tally().retaken, 0u);
 	CHECK_EQ(sounds.RealSounds().size(), size_t{1});
-	CHECK_EQ(sounds.Released().size(), size_t{1});
+	CHECK_EQ(Released(sounds).size(), size_t{1});
 	// A stop names its own instance: stopping the second does not cut the first, playing out.
 	{
 		const SoundStubs::Frame frame(sounds);
@@ -628,7 +636,7 @@ void TwoPlaysOfOneSoundAreTwoSoundsEvenInOneFrame() {
 	sounds.Sync();
 	CHECK_EQ(actor.stops.size(), size_t{1});
 	CHECK_EQ(actor.stops[0], uint32_t{10 | 2u << 16});   // the second real sound
-	CHECK_EQ(sounds.Released().size(), size_t{1});
+	CHECK_EQ(Released(sounds).size(), size_t{1});
 }
 
 // RoundStart / MatchStart (0x87D9D0 -> 0x49BE30 for categories 1, 2, 5-8, 9-12): the stubs of those stop with the
@@ -650,7 +658,7 @@ void ARoundStartStopsTheStubsOfItsCategories() {
 		grunt = sounds.Play({kActor, 5, 4, 0, 0, 0}, 1, 2, false).handle;   // pushes the first hit out: it plays out
 	}
 	sounds.Sync();
-	CHECK_EQ(sounds.Released().size(), size_t{1});
+	CHECK_EQ(Released(sounds).size(), size_t{1});
 	CHECK_EQ(actor.plays.size(), size_t{4});
 	{
 		const SoundStubs::Frame frame(sounds);
@@ -664,7 +672,7 @@ void ARoundStartStopsTheStubsOfItsCategories() {
 	}
 	sounds.Sync();
 	CHECK_EQ(actor.stops.size(), size_t{3});   // the voice, the grunt and the hit playing out
-	CHECK(sounds.Released().empty());
+	CHECK(Released(sounds).empty());
 	CHECK_EQ(sounds.RealSounds().size(), size_t{1});   // the loop
 	CHECK_EQ(sounds.Tally().categoryStops, 4u);
 }
@@ -702,7 +710,7 @@ void AStubEndsOnItsEndFrame() {
 	}
 	sounds.Sync();
 	CHECK(actor.stops.empty());   // played out, not cut
-	CHECK_EQ(sounds.Released().size(), size_t{1});
+	CHECK_EQ(Released(sounds).size(), size_t{1});
 	CHECK_EQ(sounds.Tally().ended, 1u);
 	CHECK(actor.chains.empty());  // no chain on it
 }
@@ -748,7 +756,7 @@ void AnEndedSoundsTailMakesRoomForTheNextLine() {
 	CHECK_EQ(actor.stops.at(0), tail);
 	CHECK_EQ(sounds.RealSounds().size(), size_t{1});
 	CHECK(sounds.RealSounds().at(0).handle != 0 && sounds.RealSounds().at(0).handle != tail);
-	CHECK(sounds.Released().empty());
+	CHECK(Released(sounds).empty());
 	CHECK_EQ(sounds.Tally().madeRoom, 1u);
 
 	// Pushed out by the count while it plays: the Actor's refusal stands.
@@ -761,7 +769,7 @@ void AnEndedSoundsTailMakesRoomForTheNextLine() {
 	CHECK_EQ(actor.refused, 2u);
 	CHECK_EQ(actor.stops.size(), size_t{1});
 	CHECK_EQ(sounds.RealSounds().at(0).handle, 0u);
-	CHECK_EQ(sounds.Released().size(), size_t{1});
+	CHECK_EQ(Released(sounds).size(), size_t{1});
 
 	// One that ended long ago has stopped by itself: it is not the sound in the way, and is not stopped again.
 	BusyActor late;
