@@ -122,3 +122,63 @@ Picks from each copy's picker (A Rolento & Guile, B Ryu & Ken), Jurassic, 1 roun
 - Hitches at delay 2 (A 22, B 31 in 1,950 frames): the parts the core times (update 1.5-5 ms, save 0.2, hash 0.2-3)
   are small; the step's and the poll's rest (GGPO's calls) and "outside the battle" (render, shell) are 3-30 ms: see
   the slow-step section.
+
+## 2026-12-03 evening, Part 5: R3 passes, the switch-over, the widened sets
+
+Merges: `ea6201cf` (`ember/determinism-2`: the attack holder's flags word set after its constructor, which was the
+frame-0 Peers difference; E9's seed table), `560422bf` (`ember/game` `aa13fbab`: the stage actor is presentation,
+which was the E8 voice mismatch; E6 widened; the coverage audit), `131f19bd`, `c705cfd7` (`ember/game` later tips).
+`check_addresses.py` on `c705cfd7`: Steam 178 checked, 178 passed, 11 absent; Community 188 of 188. Builds: 97 tests on
+`560422bf` (96 passed, 1 skipped), 87 after the switch-over (86 passed, 1 skipped; the ten fewer are the old netcode's
+own tests). Under load a single test sometimes times out (`SfxtMultiInstancePatch`, `SfxtFastBoot`); each passes
+alone in about a second.
+
+**R3 passes** (input-free dev room, LabBot mix 11/22, picks from the pickers A Rolento & Guile, B Ryu & Ken, Jurassic,
+1 round of 30 s):
+
+| Run | Build | Delay | Matches | Checkpoints equal | Rollbacks A / B per match (deepest) | Notes |
+|---|---|---|---|---|---|---|
+| r3b-d0-s2 | `ea6201cf` | 0 | 3 | 139 / 142 | | the 3 differ: `E8_voice` after rollbacks (fixed in `aa13fbab`); frame 0 equal (refdiff) |
+| r3b-d2-s3 | `560422bf` | 2 | 5 | **705 / 705** | 16/0 (3), 0/16 (3), 0/21 (1), 0/0, 0/0 | every match: result at state frame 3028 on both, first fight frame 1228; frame 0 equal in all |
+| r3b-d0-s4 | `560422bf` | 0 | 5 | **712 / 712** | 207/175 (4/3), 245/94, 350/27, 58/319, 47/336 (1-2) | battle work max 35 ms |
+
+**The switch-over** (`f503a35f`): FRaccie's netcode deleted (see the commit); `Sidecar.cxx` 2,962 -> 366 lines.
+
+**Widened sets** (after the switch-over):
+
+| Set | Build | Delay | Rules | Picks (A v B), stage, bots | Matches | Checkpoints equal | Rollbacks A / B (deepest) | Battle work p50 / p99 / max (ms) |
+|---|---|---|---|---|---|---|---|---|
+| w1-d2-full | `c74d40a` | 2 | 3 x 99 s | Ryu & Ken v Guile & Sagat, Urban War Zone | 2 (match + rematch) | 658 / 658 | | |
+| w2-d0-tekken | `77bdc8d` | 0 | 3 x 99 s | Kazuya & Nina v King & Heihachi, Mishima Estate floor 2 | 2 | 654 / 654 | 148/715 (2), 728/1141 (2) | 1.6-1.9 / 4.8-7.4 / 13-21 |
+| w3-d2-mirror-pandora | `77bdc8d` | 2 | 3 x 99 s | Ryu & Ken v Ryu (costume 2, colour 4) & Ken (costume 3), Half Pipe floors 1/0, bots pandora v tags | 2 | 803 / 803 | | |
+
+### The slow step
+
+`FrameTimes` (`85102f88`, `0bb02209`, `c74d40a`, `3fe7071`) names every hitch's parts. What the runs show (two copies on
+the 8-core laptop, other engineers' runs and builds beside them, load 5-47):
+
+- **The predecessor's 135-269 ms steps are not seen on this build.** Over the delay-0 set r3b-d0-s4 (10 copy-matches,
+  no frame record) the battle's own work (the session's Step plus the frame end's poll) peaks at 35 ms; in the Tekken
+  set p50 1.6-1.9 ms, p99 4.8-7.4 ms, max 13-21 ms.
+- What the largest battle frames are made of: a replay burst (one update costs 2-5 ms under Proton with two copies: 8
+  replayed updates were 18 ms, the restore of the extras 3 ms), and **`ggpo_idle` stalls of 15-43 ms with nothing
+  replayed** (GGPO's socket polling through Wine while the machine is busy: not the core's work). The first save of a
+  battle costs 15-38 ms once (the rings' first records).
+- With the lab's frame record on (`SFXT_LAB_FRAMES`), GGPO's save callback stalls 54-70 ms at a few frames: the record's
+  file writes. Lab only.
+- The 210-310 ms "worst work" of every match is the battle's last frame, all of it outside the battle (the scene's
+  teardown on the way back to the menu): not a rollback cost.
+- Hitches "outside the battle" (render, shell, the game's own frame) are about two thirds of all hitch lines at delay 2.
+
+### Pacing at delay 0 (r3b-d0-s4, SF4's tuning: dead zone 0.75, gain 1/120, EMA 1/15)
+
+The rift stays within +-0.5..1 frame, inside the dead zone, and the rollbacks pile onto one copy per match (350/27,
+58/319, 47/336). Copy A sped up 397 ms and slowed 53 ms over the five matches, copy B slowed 344 ms and sped up 21 ms:
+each copy only ever pays one way. `SFXT_PACE` (`77bdc8d`) and `SFXT_LIMITER_SKEW_PPM` (`2c7bb2bd`) are the knobs for R5.
+
+### Shell backdrop (`75f31444`)
+
+`menuBackdrop` named an art file that was never packaged, so the shell drew no ground of its own and the game's menu
+showed through. Now `assets/brand/sfxt-ember-menu-background.png` (Ember's ink landscape in SFxT's red, made by
+`scripts/brand/build-sfxt-brand.py` like the other brand files) is copied beside the sidecar: before/after in
+`notes\sfxt\netplay-shots\r3b-backdrop-before-after.png`.
