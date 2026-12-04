@@ -200,9 +200,9 @@ void RoomBattle::Poll() {
 		battle.Disarm();
 	}
 	// The runtime's teardown of a failed match (or a closed room) aborts only a live session (Live) and drops only an
-	// armed launch: a battle held for its session would wait forever, so it hears from here that the match is gone.
-	if (const auto snapshot = facade::GetRuntimeSnapshotShared(); snapshot && !sf4e::netplay::Fighting(snapshot->session.match))
-		battle.MatchGone();
+	// armed launch: a battle held for its session would wait forever, so it hears from here that the match is gone (the
+	// runtime's own match session no longer live, as SFV Ember's RoomBattle asks before its session starts).
+	if (!facade::IsRuntimeMatchLive()) battle.MatchGone();
 	if (!loadedTold_ && battle.Phase() >= BattlePhase::Loaded) {
 		loadedTold_ = true;
 		facade::NotifyRuntimeBattleLoaded();
