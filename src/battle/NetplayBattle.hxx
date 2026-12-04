@@ -44,21 +44,25 @@
 #include "game/BattleDriver.hxx"
 #include "game/FrameLimiter.hxx"
 #include "game/MenuFlow.hxx"
+#include "game/SidePlayers.hxx"
 #include "netplay/FramePacer.hxx"
 #include "netplay/NetplayLog.hxx"
 #include "netplay/RollbackSession.hxx"
 
 namespace sfxt::battle {
 
-// What the room grants once every member's battle has loaded: the playing machines (two in a 1v1, four in a 2v2), this
-// one among them, each other one's endpoint through the room's links, and where each machine's pad goes in the battle.
+// What the room grants once every member's battle has loaded: how many humans play each side (one machine per input
+// slot: two machines in a 1v1, four in a 2v2), this machine among them, each other one's endpoint through the room's
+// links, and where each machine's pad goes in the battle.
 struct SessionPlan {
+	game::SidePlayers sidePlayers = game::SidePlayers::One;
 	int localPlayer = 0;                       // this machine's GGPO player (0: P1)
-	int players = netplay::kMinMachines;       // the playing machines, as many as the battle has input slots
 	DirectorSlots slots = DirectorSlots::Identity();
 	int inputDelay = 2;
 	std::uint16_t localPort = 0;
 	std::array<netplay::RollbackSession::Endpoint, netplay::kMaxMachines> remotes{}; // by GGPO player; the local one unused
+	// The playing machines: one per input slot.
+	int Players() const { return game::SlotsOf(sidePlayers); }
 	// This machine's director slot: where its pad goes.
 	int LocalSlot() const { return slots.slotOf[static_cast<std::size_t>(localPlayer)]; }
 };
@@ -97,7 +101,7 @@ constexpr std::uint16_t kPadDirections = 0x000F;
 class PadSource {
 public:
 	virtual ~PadSource() = default;
-	virtual void BeginBattle(int slots) = 0;
+	virtual void BeginBattle(game::SidePlayers sides) = 0;
 	virtual std::uint16_t PadFor(int slot, int frame) = 0;
 };
 

@@ -21,8 +21,20 @@ struct DirectorSlots {
 
 	// GGPO player p is director slot p: the 1v1 room (P1 side 0, P2 side 1) and the lab's battles.
 	static constexpr DirectorSlots Identity() { return {}; }
+	// Every one of the first `machines` players has a slot of its own among the first `machines` slots.
+	constexpr bool OnePerMachine(int machines) const {
+		if (machines < netplay::kMinMachines || machines > netplay::kMaxMachines) return false;
+		unsigned taken = 0;
+		for (int p = 0; p < machines; ++p) {
+			const unsigned slot = slotOf[static_cast<std::size_t>(p)];
+			if (slot >= static_cast<unsigned>(machines) || (taken & (1u << slot))) return false;
+			taken |= 1u << slot;
+		}
+		return true;
+	}
 	bool operator==(const DirectorSlots&) const = default;
 };
+static_assert(DirectorSlots::Identity().OnePerMachine(2) && DirectorSlots::Identity().OnePerMachine(4));
 
 // Each machine's pad in the slot the map gives it; slots no machine plays read 0.
 constexpr std::array<std::uint16_t, netplay::kMaxMachines> SlotPadsOf(const netplay::FrameInputs& inputs, const DirectorSlots& slots) {

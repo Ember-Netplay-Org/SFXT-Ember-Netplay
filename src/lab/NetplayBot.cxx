@@ -17,8 +17,8 @@ namespace {
 class BotPads final : public battle::PadSource {
 public:
 	BotPads(BotProfile profile, std::uint32_t seed) : profile_(profile), seed_(seed), bot_(profile, seed) {}
-	void BeginBattle(int slots) override {
-		bot_ = LabBot(profile_, seed_ + battles_++ * LabBot::kBattleSeedStep, slots);
+	void BeginBattle(game::SidePlayers sides) override {
+		bot_ = LabBot(profile_, seed_ + battles_++ * LabBot::kBattleSeedStep, sides);
 		pads_ = {};
 		asked_ = -1;
 	}

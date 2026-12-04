@@ -33,11 +33,11 @@ std::optional<MeshPlan> ReadPlan() {
 	const int read = std::sscanf(mesh, "%d,%d,%u,%d", &plan.me, &plan.machines, &plan.basePort, &plan.matches);
 	if (const char* delay = std::getenv("SFXT_DEV_DELAY")) plan.delay = std::atoi(delay);
 	if (const char* seed = std::getenv("SFXT_LAB_SEED")) plan.seed = static_cast<std::uint32_t>(std::strtoul(seed, nullptr, 16));
-	const bool usable = read >= 3 && plan.machines >= sfxt::netplay::kMinMachines && plan.machines <= sfxt::netplay::kMaxMachines &&
+	const bool usable = read >= 3 && (plan.machines == 2 || plan.machines == 4) &&
 		plan.me >= 0 && plan.me < plan.machines && plan.basePort > 0 && plan.basePort + plan.machines <= 65535 && plan.matches >= 1 &&
 		plan.delay >= 0 && plan.delay <= sf4e::InputDelayWireCeiling;
 	if (!usable) {
-		sfxt::Log("dev mesh: SFXT_DEV_MESH=%s is not <me>,<machines 2..4>,<base port>[,<matches>] (or SFXT_DEV_DELAY is out of range): off", mesh);
+		sfxt::Log("dev mesh: SFXT_DEV_MESH=%s is not <me>,<machines 2 or 4>,<base port>[,<matches>] (or SFXT_DEV_DELAY is out of range): off", mesh);
 		return std::nullopt;
 	}
 	sfxt::Log("dev mesh: GGPO player %d of %d at 127.0.0.1:%u, delay %d, %d match(es), battle seed %08x", plan.me + 1, plan.machines,
@@ -48,7 +48,7 @@ std::optional<MeshPlan> ReadPlan() {
 sfxt::battle::SessionPlan SessionPlanOf(const MeshPlan& mesh) {
 	sfxt::battle::SessionPlan plan;
 	plan.localPlayer = mesh.me;
-	plan.players = mesh.machines;
+	plan.sidePlayers = mesh.machines == 4 ? sfxt::game::SidePlayers::Two : sfxt::game::SidePlayers::One;
 	plan.inputDelay = mesh.delay;
 	plan.localPort = static_cast<std::uint16_t>(mesh.basePort + static_cast<unsigned>(mesh.me));
 	for (int p = 0; p < mesh.machines; ++p)

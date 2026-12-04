@@ -149,12 +149,10 @@ void APlanWithNoRealSideIsRefused() {
 	CHECK(!m.netplay.StartSession(plan, &why));
 	CHECK(why.find("outside the playing machines") != std::string::npos);
 	plan.localPlayer = 0;
-	plan.players = 4;
+	plan.sidePlayers = sfxt::game::SidePlayers::Two;
 	plan.slots.slotOf = {0, 2, 2, 3};
 	CHECK(!m.netplay.StartSession(plan, &why));
 	CHECK(why.find("one per machine") != std::string::npos);
-	plan.players = 5;
-	CHECK(!m.netplay.StartSession(plan, &why));
 	CHECK(m.netplay.Phase() == BattlePhase::Loaded);
 	m.netplay.Leave(LeaveReason::Aborted);
 	m.Gone();

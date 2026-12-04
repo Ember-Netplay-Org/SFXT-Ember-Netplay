@@ -153,7 +153,8 @@ prompt}) exactly as in 1v1; the room's input size (`GgpoInputBytes`) does not ch
   rifts: in a full mesh every machine averaging towards the others is a consensus that converges on one clock, while
   pacing on the worst remote makes two machines chase each other's worst. With one remote the mean is the rift, so 1v1
   is unchanged.
-- **The link**: a warning while any remote is interrupted; the countdown the shortest; ping the largest round trip.
+- **The link**: a warning while any remote is interrupted; the countdown from the first interruption (every link has
+  the same tolerance, so it is the shortest); ping the largest round trip.
 - **Disconnects**: GGPO drops a quiet remote and plays on with its input erased; the session treats any dropped
   remote as `PeerLeft` (section 2.4: the game ends for all four).
 - **GGPO's own synctest backend** keeps every player's input in one `GameInput` (18 bytes): `Mode::GgpoSyncTest`

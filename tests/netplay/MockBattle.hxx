@@ -101,6 +101,9 @@ public:
 	int InputViolations() const { return inputViolations_; }
 	// The live state's hash, as a save of it would hash.
 	std::uint64_t LiveHash(HashScope scope) const;
+	// The inputs each battle frame was last played with (a replay replaces the first play's): what the machines must
+	// agree on frame for frame once it is confirmed.
+	const std::vector<FrameInputs>& PlayedInputs() const { return played_; }
 
 private:
 	struct Fighter {
@@ -146,6 +149,7 @@ private:
 	std::unique_ptr<int> heapMarker_;
 	std::vector<Image> slots_;
 	std::map<int, Image> kept_;
+	std::vector<FrameInputs> played_;
 	Calls calls_;
 	int inputViolations_ = 0;
 	int desyncFrom_ = -1, refuseSaveOf_ = -1, failLoadAfter_ = -1;

@@ -18,6 +18,7 @@
 #include "HookSet.hxx"
 #include "RequestFill.hxx"
 #include "Setting.hxx"
+#include "SidePlayers.hxx"
 
 #include <array>
 
@@ -34,11 +35,6 @@ namespace sfxt::game {
 // The battle's music: the stage's own (the stage BGM table, no random). The only rule SFxT Ember has.
 enum class BgmRule { StageTheme };
 
-// How many humans play each side (docs/design/EMBER_2V2.md section 1): one, who plays the team's point and partner and
-// tags between them (every 1v1), or two, each playing one fighter of the team (the Versus team mode's "two players on
-// each side": four player records, player record k playing chara k).
-enum class SidePlayers { One, Two };
-
 // What a launch hands create-request in place of this machine's inputs (EMBER_VERSUS_RE Q1, C 0x9A4A80), and what it
 // makes of them: the device of each of the four select slots (side 1's two, side 2's two: two different devices on one
 // side make two players there), the Versus team mode option's index (+0x40 of the options: index 1 is two players on
@@ -50,7 +46,7 @@ struct LaunchShape {
 	int twoHumansPerSide;
 };
 constexpr LaunchShape ShapeOf(SidePlayers players) {
-	return players == SidePlayers::Two ? LaunchShape{{0, 1, 2, 3}, 1, 4, 1} : LaunchShape{{0, 0, 1, 1}, 0, 2, 0};
+	return players == SidePlayers::Two ? LaunchShape{{0, 1, 2, 3}, 1, SlotsOf(players), 1} : LaunchShape{{0, 0, 1, 1}, 0, SlotsOf(players), 0};
 }
 
 struct BattleLaunch {

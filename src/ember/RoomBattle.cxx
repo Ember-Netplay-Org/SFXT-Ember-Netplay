@@ -153,7 +153,6 @@ void RoomBattle::OnSessionSynced() {
 	if (!facade::BindRuntimeInput(static_cast<int>(slot))) return leave("this copy's pad could not be bound to its side");
 	sfxt::battle::SessionPlan plan;
 	plan.localPlayer = static_cast<int>(slot);
-	plan.players = 2;
 	plan.inputDelay = delay;
 	plan.localPort = endpoints_.localPort;
 	sfxt::netplay::RollbackSession::Endpoint& remote = plan.remotes[1 - slot];

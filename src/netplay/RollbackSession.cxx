@@ -374,6 +374,13 @@ int RollbackSession::LastConfirmedFrame() const
 	return session_ && ggpo_get_last_confirmed_frame(session_, &frame) == GGPO_OK ? frame : -1;
 }
 
+int RollbackSession::PlayerOf(GGPOPlayerHandle handle) const
+{
+	for (int p = 0; p < config_.players; ++p)
+		if (run_.handles[static_cast<std::size_t>(p)] == handle) return p;
+	return -1;
+}
+
 std::optional<RollbackSession::Rift> RollbackSession::ReadRift() const
 {
 	if (!session_) return std::nullopt;

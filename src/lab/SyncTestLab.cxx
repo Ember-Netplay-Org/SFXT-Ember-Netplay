@@ -142,7 +142,8 @@ void SyncTestLab::Begin(void* system) {
 	winner_.reset();
 	// A bot per input slot: one a side, or two a side when the developer launch has two humans a side (SFXT_FORCE_PAIRS).
 	const game::BattleLaunch* launch = game::LaunchedBattle();
-	bot_.emplace(options_.bot, BotSeed(), game::ShapeOf(launch ? launch->sidePlayers : game::SidePlayers::One).players);
+	sides_ = launch ? launch->sidePlayers : game::SidePlayers::One;
+	bot_.emplace(options_.bot, BotSeed(), sides_, options_.botSlots);
 	control_[0] = control_[1] = 0xFFFFFFFFu;
 	WatchControl();
 	if (record_) {
@@ -219,11 +220,10 @@ int SyncTestLab::Frame() {
 	}
 	const auto start = std::chrono::steady_clock::now();
 	const std::int32_t clockBefore = View().SpawnClock();
-	const std::array<std::uint16_t, LabBot::kMaxSlots> pads = bot_->Next(TeamWatch::SlotForwards(View(), game_->Hud(), bot_->Slots()));
+	const std::array<std::uint16_t, LabBot::kMaxSlots> pads = bot_->Next(TeamWatch::SlotForwards(View(), game_->Hud(), sides_));
 	netplay::FrameInputs inputs{};
 	inputs.machines = bot_->Slots(); // the lab's battle: slot k is machine k (DirectorSlots::Identity)
-	for (std::size_t slot = 0; slot < pads.size(); ++slot)
-		inputs.machine[slot].pad[0] = options_.botSlots & (1u << slot) ? pads[slot] : std::uint16_t{0};
+	for (std::size_t slot = 0; slot < pads.size(); ++slot) inputs.machine[slot].pad[0] = pads[slot];
 	const bool fight = !probe_->InputsIgnored();
 	if (!tester_->Step(inputs)) {
 		const int result = game_->LastUpdateResult();

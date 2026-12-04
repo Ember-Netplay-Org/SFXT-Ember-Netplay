@@ -53,6 +53,7 @@
 #include <ggponet.h>
 
 #include <array>
+#include <bitset>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -220,8 +221,8 @@ private:
 	void CloseNow();
 	// Whether player index `p` is another playing machine (a peer session's remote).
 	bool Remote(int p) const { return config_.mode == Config::Mode::Peer && p != config_.localPlayer && p < config_.players; }
-	// A GGPO player handle as a bit of Run::interrupted (handles are 1-based and small).
-	static std::uint32_t HandleBit(GGPOPlayerHandle handle) { return handle > 0 && handle < 32 ? 1u << handle : 0u; }
+	// The player index GGPO's handle names, or -1 for none of this session's.
+	int PlayerOf(GGPOPlayerHandle handle) const;
 
 	// The 15 s "net:" line: what changed since the window started.
 	struct Window {
@@ -252,7 +253,7 @@ private:
 		std::string failureReason;
 		int appliedDelay = -1;
 		int disconnectTimeoutMs = 0; // the open interruption's, 0 when none
-		std::uint32_t interrupted = 0; // HandleBit of each other machine GGPO reports interrupted
+		std::bitset<kMaxMachines> interrupted; // by player: the other machines GGPO reports interrupted
 	};
 	Run run_;
 };

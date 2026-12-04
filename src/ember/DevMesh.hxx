@@ -5,7 +5,7 @@
 // <me> of <machines>, every copy on this PC at 127.0.0.1:<base port + its player number>, through the rollback core's own
 // NetplayBattle exactly as a room's match would (only the room's links and its facts are not there). A lab build's only:
 //
-//   SFXT_DEV_MESH=<me>,<machines>,<base port>[,<matches>]    me 0..machines-1, machines 2..4; matches default 1
+//   SFXT_DEV_MESH=<me>,<machines>,<base port>[,<matches>]    me 0..machines-1, machines 2 (a 1v1) or 4 (a 2v2); matches default 1
 //   SFXT_DEV_DELAY=<frames>                                   the input delay (default 2)
 //
 // At the main menu, with the developer launch armed, the battle is armed for it on the developer seed (SFXT_LAB_SEED or

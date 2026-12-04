@@ -41,32 +41,34 @@ std::optional<BotProfile> ParseBotProfile(std::string_view name) {
 	return std::nullopt;
 }
 
-LabBot::LabBot(BotProfile profile, std::uint32_t seed, int slots) : profile_(profile), slots_(slots == kMaxSlots ? kMaxSlots : 2) {
+LabBot::LabBot(BotProfile profile, std::uint32_t seed, game::SidePlayers sides, std::uint8_t played)
+	: profile_(profile), sides_(sides), played_(played) {
 	for (std::size_t i = 0; i < bots_.size(); ++i) {
 		bots_[i].index = i;
-		bots_[i].side = SideOf(static_cast<int>(i));
+		bots_[i].side = game::SideOfSlot(sides_, static_cast<int>(i));
 		bots_[i].rng = Mixed(seed ^ static_cast<std::uint32_t>((i + 1) * 0x9E3779B9u));
 	}
 }
 
 std::array<std::uint16_t, LabBot::kMaxSlots> LabBot::Next(std::array<Forward, kMaxSlots> forward) {
 	std::array<std::uint16_t, kMaxSlots> pads{};
-	for (int i = 0; i < slots_; ++i) {
+	for (int i = 0; i < Slots(); ++i) {
 		bots_[static_cast<std::size_t>(i)].forward = forward[static_cast<std::size_t>(i)];
 		pads[static_cast<std::size_t>(i)] = Step(bots_[static_cast<std::size_t>(i)]);
 	}
-	if (profile_ == BotProfile::Mirror) { // each slot of side 1 plays its side 0 counterpart's pad, left and right swapped
-		const int perSide = slots_ / 2;
-		for (int i = 0; i < perSide; ++i) {
-			const std::uint16_t from = pads[static_cast<std::size_t>(i)], sides = kLeft | kRight, turned = from & sides;
-			pads[static_cast<std::size_t>(i + perSide)] =
+	if (profile_ == BotProfile::Mirror) { // each slot of side 1 plays the pad of the slot across, left and right swapped
+		for (int i = 0; i < Slots(); ++i) {
+			if (game::SideOfSlot(sides_, i) != 1) continue;
+			const std::uint16_t from = pads[static_cast<std::size_t>(game::AcrossSlot(sides_, i))], sides = kLeft | kRight, turned = from & sides;
+			pads[static_cast<std::size_t>(i)] =
 				static_cast<std::uint16_t>((from & ~sides) | (turned == kLeft ? kRight : turned == kRight ? kLeft : turned));
 		}
 	}
+	for (std::size_t i = 0; i < pads.size(); ++i)
+		if (!(played_ & (1u << i))) pads[i] = 0;
 	++frame_;
 	return pads;
 }
-
 std::uint32_t LabBot::Draw(Slot& slot) {
 	slot.rng ^= slot.rng << 13;
 	slot.rng ^= slot.rng >> 17;

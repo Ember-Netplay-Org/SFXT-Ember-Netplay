@@ -199,8 +199,8 @@ void RollbackSession::Event(const GGPOEvent& info)
 	// With more than one other machine the link is interrupted while any of them is: the gate hears the first
 	// interruption and the last resumption.
 	case GGPO_EVENTCODE_CONNECTION_INTERRUPTED: {
-		const bool first = run_.interrupted == 0;
-		run_.interrupted |= HandleBit(info.u.connection_interrupted.player);
+		const bool first = run_.interrupted.none();
+		if (const int p = PlayerOf(info.u.connection_interrupted.player); p >= 0) run_.interrupted.set(static_cast<std::size_t>(p));
 		if (first && run_.gate.OnConnectionInterrupted(static_cast<std::uint32_t>(NowMs()))) {
 			run_.disconnectTimeoutMs = info.u.connection_interrupted.disconnect_timeout;
 			Logf(config_.log, "session: connection interrupted with player handle %d (dropped in %d ms without a reply)",
@@ -209,8 +209,8 @@ void RollbackSession::Event(const GGPOEvent& info)
 		break;
 	}
 	case GGPO_EVENTCODE_CONNECTION_RESUMED:
-		run_.interrupted &= ~HandleBit(info.u.connection_resumed.player);
-		if (run_.interrupted == 0 && run_.gate.OnConnectionResumed()) {
+		if (const int p = PlayerOf(info.u.connection_resumed.player); p >= 0) run_.interrupted.reset(static_cast<std::size_t>(p));
+		if (run_.interrupted.none() && run_.gate.OnConnectionResumed()) {
 			run_.disconnectTimeoutMs = 0;
 			Logf(config_.log, "session: connection resumed");
 		}

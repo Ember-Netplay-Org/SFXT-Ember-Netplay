@@ -20,17 +20,10 @@ double MsSince(std::chrono::steady_clock::time_point start) {
 	return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 }
 
-// What is wrong with a plan, or null: two to four machines, this one among them, and every playing machine on a slot of
-// its own among the battle's first `players` slots.
+// What is wrong with a plan, or null: this machine among the playing machines, and every one of them on a slot of its own.
 const char* PlanRefusal(const SessionPlan& plan) {
-	if (plan.players < netplay::kMinMachines || plan.players > netplay::kMaxMachines) return "a machine count other than 2 to 4";
-	if (plan.localPlayer < 0 || plan.localPlayer >= plan.players) return "this machine outside the playing machines";
-	unsigned taken = 0;
-	for (int p = 0; p < plan.players; ++p) {
-		const unsigned slot = plan.slots.slotOf[static_cast<std::size_t>(p)];
-		if (slot >= static_cast<unsigned>(plan.players) || (taken & (1u << slot))) return "director slots that are not one per machine";
-		taken |= 1u << slot;
-	}
+	if (plan.localPlayer < 0 || plan.localPlayer >= plan.Players()) return "this machine outside the playing machines";
+	if (!plan.slots.OnePerMachine(plan.Players())) return "director slots that are not one per machine";
 	return nullptr;
 }
 
@@ -114,7 +107,7 @@ bool NetplayBattle::StartSession(const SessionPlan& plan, std::string* why) {
 	}
 	RollbackSession::Config config;
 	config.localPlayer = plan.localPlayer;
-	config.players = plan.players;
+	config.players = plan.Players();
 	config.localPort = plan.localPort;
 	config.remotes = plan.remotes;
 	config.inputDelay = plan.inputDelay;
@@ -129,7 +122,7 @@ bool NetplayBattle::StartSession(const SessionPlan& plan, std::string* why) {
 	times_.Begin(); // after the session's start, which starts the diagnostics' counts over (ResetForMatch)
 	game_.SetDirectorSlots(plan.slots);
 	localSlot_ = plan.LocalSlot();
-	if (padSource_) padSource_->BeginBattle(plan.players);
+	if (padSource_) padSource_->BeginBattle(plan.sidePlayers);
 	pacer_.Reset();
 	phase_ = BattlePhase::Synchronizing;
 	return true;

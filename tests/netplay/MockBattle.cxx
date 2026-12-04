@@ -144,6 +144,8 @@ void MockBattle::Advance(const FrameInputs& inputs, FramePass pass)
 	++calls_.advances;
 	if (pass != FramePass::Live) ++calls_.resimulated;
 	++callsSinceStart_;
+	if (played_.size() <= static_cast<std::size_t>(world_.frame)) played_.resize(static_cast<std::size_t>(world_.frame) + 1);
+	played_[static_cast<std::size_t>(world_.frame)] = inputs;
 	for (const SfxtInput& machine : inputs.machine) {
 		const bool padsGiven = machine.pad[0] != 0 || machine.pad[1] != 0;
 		if (machine.prompt != 0 || (InputsIgnored() && padsGiven)) ++inputViolations_;

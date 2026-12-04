@@ -48,12 +48,12 @@ public:
 	// The battle's counts as coverage keys ("tag side 0" 12, "assault entry" 2, "gauge bars max team 0" 3).
 	std::map<std::string, int> Counts() const;
 
-	// Each input slot's forward, for a battle of `slots` slots: a fighter's facing (+0x1A90, set by S 0x8D54A0: 1 turns the
+	// Each input slot's forward, for a battle of `sides`' slots (game::SlotsOf): a fighter's facing (+0x1A90, set by S 0x8D54A0: 1 turns the
 	// model round, facing left; 0 facing right). With one human a side (2 slots) slot s is side s, whose point fighter is
 	// index 2 * s + the cockpit's point index of the side (fighters 0 and 1 are side 0's: the two Cross Assault starters at
 	// round start are 0 and 2), or the side's first before any tag. With two a side (4 slots) slot k plays fighter k
-	// (docs/design/EMBER_2V2.md). The slots past `slots` read Unknown.
-	static std::array<Forward, LabBot::kMaxSlots> SlotForwards(const game::BattleSystem& s, const game::HudResync& hud, int slots);
+	// (docs/design/EMBER_2V2.md). The slots past the battle's read Unknown.
+	static std::array<Forward, LabBot::kMaxSlots> SlotForwards(const game::BattleSystem& s, const game::HudResync& hud, game::SidePlayers sides);
 
 	// SFXT_LAB_GAUGE=full: every team's gauge to three bars, or its cap when that is lower.
 	static void FillGauges(const game::BattleSystem& s);

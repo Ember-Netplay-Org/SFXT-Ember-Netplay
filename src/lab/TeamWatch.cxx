@@ -78,7 +78,7 @@ std::map<std::string, int> TeamWatch::Counts() const {
 	return counts;
 }
 
-std::array<Forward, LabBot::kMaxSlots> TeamWatch::SlotForwards(const game::BattleSystem& s, const game::HudResync& hud, int slots) {
+std::array<Forward, LabBot::kMaxSlots> TeamWatch::SlotForwards(const game::BattleSystem& s, const game::HudResync& hud, game::SidePlayers sides) {
 	std::array<Forward, kFighters> facing{};
 	s.ForEachActor([&](void* actor) {
 		if (!s.Is(actor, s.Addresses().objects.charaActor)) return;
@@ -86,7 +86,7 @@ std::array<Forward, LabBot::kMaxSlots> TeamWatch::SlotForwards(const game::Battl
 		if (index < kFighters) facing[index] = Read<std::uint32_t>(actor, kFacing) ? Forward::Left : Forward::Right;
 	});
 	static_assert(kFighters == LabBot::kMaxSlots, "with two humans a side, slot k plays fighter k");
-	if (slots == LabBot::kMaxSlots) return facing;
+	if (sides == game::SidePlayers::Two) return facing;
 	const std::optional<game::HudResync::Points> points = hud.PointIndices();
 	std::array<Forward, LabBot::kMaxSlots> forward{};
 	for (std::size_t side = 0; side < static_cast<std::size_t>(kTeams); ++side)

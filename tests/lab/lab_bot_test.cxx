@@ -23,8 +23,9 @@ namespace {
 
 constexpr int kFrames = 36000; // ten minutes of a battle
 
-std::vector<std::array<std::uint16_t, LabBot::kMaxSlots>> Play(BotProfile profile, std::uint32_t seed, int frames = kFrames, int slots = 2) {
-	LabBot bot(profile, seed, slots);
+std::vector<std::array<std::uint16_t, LabBot::kMaxSlots>> Play(BotProfile profile, std::uint32_t seed, int frames = kFrames,
+	sfxt::game::SidePlayers sides = sfxt::game::SidePlayers::One) {
+	LabBot bot(profile, seed, sides);
 	std::vector<std::array<std::uint16_t, LabBot::kMaxSlots>> pads;
 	pads.reserve(static_cast<std::size_t>(frames));
 	for (int f = 0; f < frames; ++f) pads.push_back(bot.Next());
@@ -97,9 +98,11 @@ void MirrorPlaysTheTurnedPad() {
 
 // Two humans a side (EMBER_2V2.md): four slots, side 0's point and partner, then side 1's. A 1v1 bot's two slots play
 // what they always did (the four-slot bot's first two slots are those same streams), and leaves slots 2 and 3 at 0.
+constexpr sfxt::game::SidePlayers kPairs = sfxt::game::SidePlayers::Two;
+
 void FourSlotsPlayTwoASide() {
 	const auto two = Play(BotProfile::Standard, 9, 6000);
-	const auto four = Play(BotProfile::Standard, 9, 6000, 4);
+	const auto four = Play(BotProfile::Standard, 9, 6000, kPairs);
 	for (const auto& p : two) CHECK(p[2] == 0 && p[3] == 0);
 	int busy[LabBot::kMaxSlots] = {};
 	for (std::size_t f = 0; f < four.size(); ++f) {
@@ -107,19 +110,23 @@ void FourSlotsPlayTwoASide() {
 		for (std::size_t s = 0; s < four[f].size(); ++s) busy[s] += four[f][s] ? 1 : 0;
 	}
 	for (const int frames : busy) CHECK(frames > 1000);
-	const LabBot pairs(BotProfile::Standard, 1, 4), singles(BotProfile::Standard, 1);
+	const LabBot pairs(BotProfile::Standard, 1, kPairs), singles(BotProfile::Standard, 1);
 	CHECK(pairs.Slots() == 4 && singles.Slots() == 2);
-	CHECK(pairs.SideOf(0) == 0 && pairs.SideOf(1) == 0 && pairs.SideOf(2) == 1 && pairs.SideOf(3) == 1);
-	CHECK(singles.SideOf(0) == 0 && singles.SideOf(1) == 1);
+	// The played mask: the other slots read 0, and a played slot's stream is the same as with every slot played.
+	LabBot only(BotProfile::Standard, 9, kPairs, 0x2);
+	for (int f = 0; f < 6000; ++f) {
+		const auto p = only.Next();
+		CHECK(p[0] == 0 && p[2] == 0 && p[3] == 0 && p[1] == four[static_cast<std::size_t>(f)][1]);
+	}
 	// Mirror: side 1's point mirrors side 0's point, its partner side 0's partner. Corner: both of side 1 hold back.
-	for (const auto& p : Play(BotProfile::Mirror, 5, 6000, 4)) {
+	for (const auto& p : Play(BotProfile::Mirror, 5, 6000, kPairs)) {
 		for (std::size_t s = 0; s < 2; ++s) {
 			const std::uint16_t a = p[s], b = p[s + 2];
 			CHECK((a & ~(pad::kLeft | pad::kRight)) == (b & ~(pad::kLeft | pad::kRight)));
 			CHECK(((a & pad::kLeft) != 0) == ((b & pad::kRight) != 0));
 		}
 	}
-	const auto corner = Play(BotProfile::Corner, 4, 6000, 4);
+	const auto corner = Play(BotProfile::Corner, 4, 6000, kPairs);
 	CHECK(Holding(corner, 2, pad::kRight) == 6000 && Holding(corner, 3, pad::kRight) == 6000);
 }
 
@@ -280,7 +287,7 @@ void CrossArtsFaceTheSidesForward() {
 // by n - 1 steps, and a frame asked again gets the same pad.
 void TheNetplayBotStartsEachBattleOnItsOwnSeed() {
 	const auto bot = sfxt::lab::MakeNetplayBot({BotProfile::Standard, 5});
-	bot->BeginBattle(2);
+	bot->BeginBattle(sfxt::game::SidePlayers::One);
 	LabBot first(BotProfile::Standard, 5);
 	std::vector<std::uint16_t> firstPads;
 	for (int f = 0; f < 200; ++f) {
@@ -288,7 +295,7 @@ void TheNetplayBotStartsEachBattleOnItsOwnSeed() {
 		CHECK_EQ(firstPads.back(), first.Next()[1]);
 		CHECK_EQ(bot->PadFor(1, f), firstPads.back()); // a stalled step asks again
 	}
-	bot->BeginBattle(2);
+	bot->BeginBattle(sfxt::game::SidePlayers::One);
 	LabBot second(BotProfile::Standard, 5 + LabBot::kBattleSeedStep);
 	bool differs = false;
 	for (int f = 0; f < 200; ++f) {

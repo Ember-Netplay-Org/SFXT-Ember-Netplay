@@ -203,6 +203,19 @@ void PlaysInStep(int delay, int machines = kMachines, const Mesh::Shape& shape =
 				at < mine.size() ? static_cast<unsigned long long>(mine[at].hash) : 0ull, at < reference.size() ? reference[at].frame : -1,
 				at < reference.size() ? static_cast<unsigned long long>(reference[at].hash) : 0ull);
 		}
+		if (mine != reference) {
+			// Did GGPO hand the machines different inputs, or did equal inputs play differently?
+			const auto& a = mesh.games[0].PlayedInputs();
+			const auto& b = mesh.games[static_cast<std::size_t>(p)].PlayedInputs();
+			std::size_t f = 0;
+			while (f < a.size() && f < b.size() && a[f] == b[f]) ++f;
+			if (f < a.size() && f < b.size())
+				std::fprintf(stderr, "P%d played other inputs than P1 first at frame %zu: P1 %04x %04x %04x %04x, P%d %04x %04x %04x %04x\n", p + 1, f,
+					a[f].machine[0].pad[0], a[f].machine[1].pad[0], a[f].machine[2].pad[0], a[f].machine[3].pad[0], p + 1,
+					b[f].machine[0].pad[0], b[f].machine[1].pad[0], b[f].machine[2].pad[0], b[f].machine[3].pad[0]);
+			else
+				std::fprintf(stderr, "P%d played the same inputs as P1 on every frame\n", p + 1);
+		}
 		CHECK(mine == reference);
 		CHECK_EQ(mesh.games[static_cast<std::size_t>(p)].LiveHash(HashScope::Peers), mesh.games[0].LiveHash(HashScope::Peers));
 		CHECK(!session.Failed());

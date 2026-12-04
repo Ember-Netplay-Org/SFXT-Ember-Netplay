@@ -32,13 +32,15 @@
 // Assault; without it they take a random direction, as every other macro does), 0x10 / 0x20 / 0x400 light, medium, heavy punch, 0x40 / 0x80 / 0x800 light,
 // medium, heavy kick.
 //
-// Includes: the standard library only (no game access: unit-tested on its own).
+// Includes: the standard library and game/SidePlayers.hxx (a header of constants; no game access: unit-tested on its own).
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string_view>
+
+#include "game/SidePlayers.hxx"
 
 namespace sfxt::lab {
 
@@ -72,9 +74,7 @@ public:
 	// Every slot's pads for the next frame (the slots past Slots() read 0): one call per battle frame, whether or not the
 	// battle reads them. `forward`: each slot's fighter's forward now, for the moves planned in this call.
 	std::array<std::uint16_t, kMaxSlots> Next(std::array<Forward, kMaxSlots> forward = {});
-	int Slots() const { return slots_; }
-	// The side a slot plays.
-	int SideOf(int slot) const { return slots_ == 2 ? slot : slot / 2; }
+	int Slots() const { return game::SlotsOf(sides_); }
 
 	BotProfile Profile() const { return profile_; }
 	std::uint64_t Frame() const { return frame_; }
@@ -107,7 +107,8 @@ private:
 
 	BotProfile profile_;
 	std::uint64_t frame_ = 0;
-	int slots_ = 2;
+	game::SidePlayers sides_;
+	std::uint8_t played_;
 	std::array<Slot, kMaxSlots> bots_{};
 };
 

@@ -503,8 +503,8 @@ void RouteThroughDevProxy(sfxt::battle::SessionPlan& plan) {
 	wchar_t file[MAX_PATH] = {};
 	const DWORD length = GetEnvironmentVariableW(L"SFXT_DEV_GGPO_PROXY", file, MAX_PATH);
 	if (!length || length >= MAX_PATH) return;
-	if (plan.players != 2) { // the proxy (udp_impair.py) carries one link
-		sfxt::Log("dev room: SFXT_DEV_GGPO_PROXY carries a 1v1's one link; this match of %d machines goes direct", plan.players);
+	if (plan.sidePlayers != sfxt::game::SidePlayers::One) { // the proxy (udp_impair.py) carries one link
+		sfxt::Log("dev room: SFXT_DEV_GGPO_PROXY carries a 1v1's one link; this match of %d machines goes direct", plan.Players());
 		return;
 	}
 	sfxt::netplay::RollbackSession::Endpoint& remote = plan.remotes[static_cast<std::size_t>(1 - plan.localPlayer)];
