@@ -689,7 +689,7 @@ holds them. Also drawn: a fight's netplay notice line (stall, unstable link, cou
 | Mute | a muted member's room lines are not shown; unmute shows the next ones | c1-chat (`c1-b-15-menu-muted.png` "Unmute member", `c1-b-14-after-line.png`, `c1-b-17-unmuted.png`) |
 | Silencing, warnings, rate notices | not exercised | they need the bridge's moderation; a burst of Enters is queued one message at a time |
 | Frame time | no cost | 900-frame windows p50 16.7, p99 17.7 ms with the box open; the overlay part 0.1-1.2 ms |
-| Pad chord | wired, not run | no pad in the rig |
+| Pad chord (View + direction) | sends its quick lines | a virtual Xbox 360 pad through uinput (`pad-drive.py`, connected before the match): View+Up "GG", View+Right "One more?" in the other copy's feed mid-fight (c4-chord, `c4-b-03-chord-up.png`, `c4-b-04-chord-right.png`); the same pad drives the shell (Down, A, B; pad glyphs in the hint bar). The chord's hold on the fight's directions is not shown: the virtual pad is not the game's player-1 device on the rig (A's input record stays 0000), so nothing could leak or be held |
 
 Every chat pair's checkpoints equal (c1 139/139, s1600 139/139, s1080 151/151, c2 166/166).
 
@@ -746,5 +746,5 @@ library `sfxt/lib` c7e5e321c. Last build 03f87125 + lib c7e5e321c (94 tests, hel
 3. The final pass: one build with the library tip, the thermo-nuclear review of `git diff 80862fa8..HEAD`, the reduced
    cross-machine pass (EMBER_DETERMINISM.md section 8, on the det tree and rigs), two-copy delay 0 and 2 on All floors,
    Windows v Proton once, the shell at three sizes (`shell-room.sh`, `shell-drive.py`).
-4. Not run: the pad chord (no pad on the rig), silencing and warnings (need the bridge's moderation), the match strip
+4. Not run: the chord's hold on the fight's directions (the virtual pad is not the game's player-1 device), silencing and warnings (need the bridge's moderation), the match strip
    (needs SFxT's HUD measured, a design choice).
