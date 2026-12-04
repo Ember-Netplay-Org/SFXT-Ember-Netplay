@@ -388,8 +388,7 @@ MGM" and stopped on a FileError.)
 ### 2026-12-04 (fifth engineer), 8d35e24e..: the effect leak, the camera, the group records, the stage's effects
 
 Desktop runs unless said, Community exe, seed 5eed0000, Ryu/Guile v Ken/Dhalsim, bot supers 3, logs
-`D:\sfxt-test\lab
-uns\<name>.log`. Instances 1 and 2 of the desktop rig were unusable after an interrupted start (no log,
+`D:\sfxt-test\lab\runs\<name>.log`. Instances 1 and 2 of the desktop rig were unusable after an interrupted start (no log,
 or a crash in a half-hooked lab): runs used INSTANCE=3 and 4, whose data folders hold a copied save. At most two of ours at
 once next to the determinism lane's two copies: with five copies starting together the game data fingerprint took 27-56 s
 and the menu walk missed the Versus ("hung").
@@ -441,6 +440,52 @@ and the menu walk missed the Versus ("hung").
 - **Lab additions (9f82dfbb):** ReplayAudit's camera compare and a save ring of two windows (with four it compared nothing at
   depth 8: review finding); EffectTrace; a periodic `effects:` line (live, peak, orphans, held, spawns/creations asked and
   refused, kills, destroyed); after a battle's System is gone, how many effects stay live for the next battle.
+
+### 2026-12-04 (sixth engineer), fc7547e4..: the 1048 stop, the stage's slots and seeds, profiles, coverage
+
+Desktop runs (native Windows, Community exe, INSTANCE=3/4, seed 5eed0000, Ryu/Guile v Ken/Dhalsim), logs
+`D:\sfxt-test\lab\runs\<name>.log`; each run's sidecar MD5 is in the notes below. The run script now takes MATCHES=n on the
+product line (the shell takes the next Versus by `command.txt`, not by a press).
+
+- **The 1048 stop (fc7547e4).** Not Proton-only: p1-msr and p1-uwz (desktop, 77062e65's build) stopped at 1048 too, on
+  `Chara::Detail::Actor vectors #2`. The fighter's vector at +0x1C94 holds 0x54-byte boxes, the projectile's +0x174
+  element: a 24-byte payload of floats or the game's own heap words (+0x3C, +0x44, +0x48), +0x44 read 0 in the first play and
+  a heap word in the replay. One constant for both vectors now, the payload masked per element with the reason.
+- **The stage's slots and seeds (735006cf).** A live-only scope turns the pools' free regions over: the stage allocates the
+  entries free longest and gives them back at the bottom; a restore puts the stage's frees there too. The Vfx effects of a
+  frame take the same slots in its first play (the stage ran) and its replay (it did not). BeginBattle draws every live
+  effect's own seed (Ecb +0x84) from a stage stream seeded by the battle, and every live-only scope draws from that stream:
+  the stage no longer draws the Vfx stream as this machine's prediction left it, nor keeps seeds from each process's
+  history (the two-copy picture difference after the seed change: 42 of 1,276 confirmed frames; not yet rerun). One restore
+  path. SavedDigest covers the Vfx effects only, in parts.
+- **Lab (997bdbf4):** the orphan audit counts the stage as an owner kind and runs after the replay; ReplayAudit compares the
+  Vfx counts and names the differing digest part; the clock's window line gives each step's median/p99/max.
+- **Bot profiles and coverage (85c0d3b4, a405704e):** LabBot.hxx: `standard` (default: no Cross Art, no Pandora, no Cross
+  Assault), fireballs, supers, crossarts, pandora, assault, tags, throws, corner, idle; no profile but pandora and crossarts
+  presses MP+MK with two downs in the 14 frames before it. lab/Coverage logs `coverage: battle N:` (scene requests by name,
+  the stage's signals and messages, the Match director's tallies) and the run's totals; GameBattle::SetSignalWatch is the
+  one seam for the synctest and room battles.
+- **Save cost (desktop, quiet, MSR N = 1, r1-msr):** the save's effects step median 0.045-0.058 ms, p99 0.07-0.12, max
+  0.12-0.30; the whole save median 0.08-0.12, p99 0.15-0.19. Flat. The integrator's 4.6-4.9 ms was two pairs on one laptop.
+
+| Run (sidecar MD5) | Stage, bot, N | Frames checked | Mismatches | Effects (peak / mean; no-load baseline) | Orphans after replays | Stage in the way | Vfx counts differ after a replay | Left live after the System |
+|---|---|---|---|---|---|---|---|---|
+| p1-msr, p1-uwz (77062e65 build 3df8a06e) | MSR/0, UWZ/0, supers 3, 1 | 160 each | 1 (1048, vectors #2) | - | - | 0 | - | - |
+| q1-msr (395af235: fc7547e4) | MSR/0, supers 3, 1 | 8,146 (match 1 of 2) | 0 | 49 / 12.1 (49 / 10.7) | 18 (stage not yet an owner) | 16 | 858 | 0 |
+| r1-msr (49325805: 735006cf without the seeds) | MSR/0, supers 3, 1, two matches | 16,292 | 0 | 49 / 12.1 | 12 (audit then after restores) | 0 | 0 | 0 |
+| r1-uwz (f123cf42: 997bdbf4) | UWZ/0, supers 3, 1, two matches | 16,292 | 0 | 64 / 15.6 | 0 | 0 | 0 | 3 (see below) |
+| g1-msr-corner (9f3d2247: a405704e) | MSR/0, corner 3, 1 | 8,555 | 0 | 32 / 6.8 | 0 | 0 | 0 | - |
+| g1-uwz-std (9f3d2247) | UWZ/0, standard 3, 1 (3 rounds) | 6,524 | 0 | 66 / 14.2 | 0 | 0 | 0 | - |
+
+Notes. The pool digest still differs after a replay with equal counts and slots (3,442 replays a match on MSR and UWZ with
+supers; 642 corner; 1,232 standard): the Ecb bytes alone differ, words +0xA0..+0xAC (three floats; the world matrix at
++0x30 is equal), from the first effect born near a fighter: likeliest a position the effect takes from a fighter's bone,
+whose pose a replay reproduces only to float noise (ReplayAudit: poses differ by up to 0.0016). Unproven. UWZ leaves 3 effects
+live after the System is gone (MSR 0): not yet compared with a no-core run. Coverage of g1: no FloorChangeDemo on MSR/0
+with the corner profile (2-0 by KOs in the corner): what triggers a floor change is still to find (other stages: JUR, HFP; or
+the forced floor). Match director tallies: word [13] counts rounds won (2 and 1 in the 2-1 battle), words [8]/[9]
+(AssaultStart/PandoraStart by the handler's order) 0 with standard and corner; the stage signals carry no std::string
+where the first build looked (fixed to read +0: rerun owed).
 
 **Where it stands and the exact next step (fifth engineer, 2026-12-04 ~04:30 UTC).** The effect leak (links), the camera
 (E12, hashed in Local), the group records and the stage's effects are fixed and committed; the first three are proven in the

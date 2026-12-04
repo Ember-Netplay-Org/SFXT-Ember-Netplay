@@ -16,6 +16,7 @@
 // restore has killed the objects born after the frame (design 8.f's order). Effects are presentation: nothing here can
 // fail a save or a load. Game thread only. Includes: Windows and Detours through HookSet.
 
+#include <string>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -50,10 +51,14 @@ struct EffectsReport {
 	EffectStateStats pools;        // zero without pools
 	std::size_t held = 0;          // deaths the reclaim still holds
 	std::uint32_t reclaimOverflows = 0;
+	std::uint32_t passesUnheld = 0; // reclaims whose lists did not walk: run with nothing held (VfxReclaimPass)
 	OwedKillCounts owedKills;         // reclaims a restore undid, by what the replay did with each (VfxReclaim)
 	VfxBookkeepingRestore books;      // the containers' bookkeeping the restores put back, and left as it was (VfxBookkeeping)
 	VfxEffectLinksRestore links;      // the Vfx objects' effect links the restores put back (VfxEffectLinks)
 	std::uint32_t stageEffects = 0; // stage effects made or freed inside frames (their entries are the stage's)
+
+	// The battle's "effects:" end line.
+	std::string Line() const;
 };
 
 class BattleEffects {
@@ -183,6 +188,7 @@ private:
 	mutable std::mutex lock_;
 	Trace* trace_ = nullptr;
 	SignalWatch* signalWatch_ = nullptr;
+	std::uint32_t passesUnheld_ = 0; // under lock_
 
 	// The originals: the two slots' entries and the six detours' trampolines (each starts as the function's address).
 	void* reclaim_original_ = nullptr;

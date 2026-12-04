@@ -50,12 +50,15 @@ public:
 
 	struct Frame {
 		bool pictureMode = false;       // the editor's quiet presentation (CustomizeEditor::SetPictureMode)
-		std::optional<LookKey> capture; // take this picture from the frame the game is drawing
+		std::optional<LookKey> capture; // take this picture, from the frame the game is drawing on (Captured once taken)
 	};
 	// One frame. `mayRun`: the pass may hold the game now.
 	Frame Step(bool mayRun, const Seen& seen, Ask& ask);
 	// The picture asked for was taken (or could not be).
 	void Captured(bool ok);
+	// The picture asked for was not taken and is wanted again: the look is shown and settles before it is asked for anew
+	// (the frames it was being taken from were left to the player's visit).
+	void Retake();
 
 	// The pass has the game in the Customize mode (the shell must say the main menu is in front, and a match must wait).
 	bool HoldsGame() const { return holds_; }

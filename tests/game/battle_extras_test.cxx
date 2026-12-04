@@ -266,7 +266,11 @@ void TheCameraComesBack() {
 	camera.Set<std::uint32_t>(0x6C, 0xC0);
 	em[1].Set<float>(0x90, 2.5f); // the position
 	em[2].Set<std::uint32_t>(0, 0x1234);
+	camera.Set<std::uint32_t>(0x88, 0x11); // words the constructors never write: heap leftovers, left live
+	em[0].Set<std::uint32_t>(0x8, 0x22);
 	CHECK(extras.Save(0, s) == ExtrasSave::Saved);
+	camera.Set<std::uint32_t>(0x88, 0x33);
+	em[0].Set<std::uint32_t>(0x8, 0x44);
 	camera.Set<float>(0x78, 0.5f);
 	camera.Set<std::uint32_t>(0x6C, 0xD0);
 	em[1].Set<float>(0x90, 3.0f);
@@ -276,9 +280,11 @@ void TheCameraComesBack() {
 	CHECK_EQ(em[1].Get<float>(0x90), 2.5f);
 	CHECK_EQ(camera.Get<std::uint32_t>(0x6C), 0xD0u);
 	CHECK_EQ(em[2].Get<std::uint32_t>(0), 0x5678u);
+	CHECK_EQ(camera.Get<std::uint32_t>(0x88), 0x33u);
+	CHECK_EQ(em[0].Get<std::uint32_t>(0x8), 0x44u);
 	const auto saved = extras.Saved(0);
 	const auto isCamera = [](const ExtraRegion& r) { return r.kind == RegionKind::Camera || r.kind == RegionKind::CameraLens; };
-	CHECK_EQ(std::count_if(saved.begin(), saved.end(), [](const ExtraRegion& r) { return r.kind == RegionKind::Camera; }), 1);
+	CHECK_EQ(std::count_if(saved.begin(), saved.end(), [](const ExtraRegion& r) { return r.kind == RegionKind::Camera; }), 3);
 	CHECK_EQ(std::count_if(saved.begin(), saved.end(), [](const ExtraRegion& r) { return r.kind == RegionKind::CameraLens; }), 3);
 	CHECK(std::all_of(saved.begin(), saved.end(), [&](const ExtraRegion& r) { return isCamera(r) == (r.part == ExtraPart::Camera); }));
 }

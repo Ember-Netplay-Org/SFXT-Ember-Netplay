@@ -12,7 +12,7 @@
 //     director's handler S 0x81A930 reads the same kind of event by name: Reversal, ThrowThru, QuickStanding,
 //     CancelChange, FrontRise, Counter, AssaultStart, PandoraStart, CommandGemStart, Gem, Attack, Change, ...): counted by
 //     name where the posted object carries one (a std::string at one of a few offsets, checked printable), else by its
-//     class (vftable);
+//     first bytes;
 //   - the Match director's own per-fighter tallies at the battle's end (S 0x81A930 counts into +0xD8 + 0x38 * fighter,
 //     14 words each, and a bitset at +0xD4): logged raw beside the counts until each word is named by a targeted run.
 // A battle's line and the run's running totals are logged at the battle's end. Game thread only.
@@ -33,6 +33,11 @@ public:
 	explicit Coverage(netplay::LogSink log) : log_(std::move(log)) {}
 
 	void Begin();
+	// A room match's frame clock (lab/NetplayCoverage): from the first call on, each event logs one line with the frame
+	// it came after ("coverage: frame F: <key>"; a key's first kTracedPerKey of a battle), so a two-copy set can find the
+	// frames of a floor change, a tag or a Cross Assault in its streams.
+	void At(int frame) { frame_ = frame; }
+	static constexpr int kTracedPerKey = 40;
 	// The scene machine's request now (its 0x1C bytes): counted when it changes.
 	void Request(const std::uint8_t* request);
 	void Posted(game::BattleEffects::StagePost kind, const void* what) override;
@@ -50,6 +55,7 @@ private:
 	std::string request_;
 	unsigned battles_ = 0;
 	bool ended_ = false;
+	int frame_ = -1; // the newest frame played, when a room match tells it (At)
 };
 
 } // namespace sfxt::lab

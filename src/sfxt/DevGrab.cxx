@@ -5,6 +5,7 @@
 #include "Instance.hxx"
 #include "PolledFile.hxx"
 #include "Sfxt.hxx"
+#include "preview/Com.hxx"
 #include "preview/PreviewCapture.hxx"
 
 #include <windows.h>
@@ -26,9 +27,6 @@ namespace {
 
 constexpr int kStreamWidth = 640;
 constexpr std::size_t kStreamQueueBytes = 96u << 20; // about four seconds of 640x360 frames waiting for the disk
-
-Tagger s_tagger = nullptr;
-bool s_grabs = false;
 
 // Letters, digits, '-' and '_': the file's name, never a path.
 bool PlainName(const std::string& name)
@@ -54,21 +52,24 @@ void WritePng(IDirect3DDevice9* device, const std::string& name)
 		Log("grab: %s: %s", name.c_str(), why.c_str());
 		return;
 	}
-	const std::vector<std::uint8_t> png = preview::EncodePng(*frame);
+	const std::vector<std::uint8_t> png = preview::EncodePng(*frame, preview::PngChannels::Rgb);
 	std::ofstream out(GrabFolder() / (name + ".png"), std::ios::binary);
 	out.write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
 	Log("grab: %s %dx%d%s", name.c_str(), frame->width, frame->height, out.good() ? "" : " NOT WRITTEN");
 }
-
-struct Release {
-	void operator()(IUnknown* object) const { object->Release(); }
-};
 
 // A stream of presented frames into one file. The back buffer is copied into a system-memory surface kept for the stream
 // (it survives a device reset; a new back buffer size makes a new one), then shrunk by a box filter into the record.
 class Stream {
 public:
 	Stream(std::string name, int frames, int width) : name_(std::move(name)), left_(frames), width_(width) {}
+	Stream(const Stream&) = delete;
+	Stream& operator=(const Stream&) = delete;
+	// A stream not closed (the process going down with it open): its file is closed after what is queued, unlogged.
+	~Stream()
+	{
+		if (writer_) writer_->Close();
+	}
 
 	bool Open()
 	{
@@ -95,6 +96,7 @@ public:
 		writer_->Close();
 		Log("grab: stream %s: %d frames written, %zu dropped (the disk fell behind), %d not read", name_.c_str(), written_, writer_->Dropped(),
 		    failures_);
+		writer_.reset();
 	}
 
 private:
@@ -102,11 +104,11 @@ private:
 	{
 		IDirect3DSurface9* raw = nullptr;
 		if (FAILED(device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &raw))) return "GetBackBuffer failed";
-		std::unique_ptr<IDirect3DSurface9, Release> back(raw);
+		preview::Com<IDirect3DSurface9> back(raw);
 		D3DSURFACE_DESC desc;
 		back->GetDesc(&desc);
 		if (desc.Format != D3DFMT_X8R8G8B8 && desc.Format != D3DFMT_A8R8G8B8) return "the back buffer is not 32-bit RGB";
-		std::unique_ptr<IDirect3DSurface9, Release> resolved;
+		preview::Com<IDirect3DSurface9> resolved;
 		IDirect3DSurface9* source = back.get();
 		if (desc.MultiSampleType != D3DMULTISAMPLE_NONE) {
 			if (FAILED(device->CreateRenderTarget(desc.Width, desc.Height, desc.Format, D3DMULTISAMPLE_NONE, 0, FALSE, &raw, nullptr)))
@@ -154,7 +156,7 @@ private:
 	int left_, width_;
 	std::shared_ptr<AsyncWriter> writer_;
 	LARGE_INTEGER frequency_{};
-	std::unique_ptr<IDirect3DSurface9, Release> copy_;
+	preview::Com<IDirect3DSurface9> copy_;
 	UINT copyWidth_ = 0, copyHeight_ = 0;
 	std::string record_;
 	int written_ = 0, failures_ = 0;
@@ -184,11 +186,19 @@ void StartStream(const std::string& request)
 	Log("grab: stream %s: %d frames, %d wide", name.c_str(), frames, width);
 }
 
-void Frame(IDirect3DDevice9* device)
+} // namespace
+
+bool On()
 {
-	static std::uint32_t presents = 0;
-	const FrameTag tag = s_tagger ? s_tagger() : FrameTag{++presents, -1, -1};
-	if (!s_grabs) return;
+	static const bool on = [] {
+		const char* value = std::getenv("SFXT_GRAB");
+		return value && std::atoi(value) != 0;
+	}();
+	return on;
+}
+
+void Frame(IDirect3DDevice9* device, const FrameTag& tag)
+{
 	static PolledFile requests(L"grab.txt");
 	if (const std::optional<std::string> text = requests.Take()) {
 		const std::string request = text->substr(0, text->find_first_of("\r\n"));
@@ -200,16 +210,6 @@ void Frame(IDirect3DDevice9* device)
 		s_stream->Close();
 		s_stream.reset();
 	}
-}
-
-} // namespace
-
-FrameDrawn Hook(Tagger tagger)
-{
-	const char* on = std::getenv("SFXT_GRAB");
-	s_grabs = on && std::atoi(on);
-	s_tagger = tagger;
-	return s_grabs || tagger ? &Frame : nullptr;
 }
 
 } // namespace sfxt::devgrab

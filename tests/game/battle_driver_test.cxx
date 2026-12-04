@@ -2,6 +2,7 @@
 // at stub functions, so the detours, the trampoline and the registration are all real while the game is not.
 
 #include "game/BattleDriver.hxx"
+#include "game/FramePart.hxx"
 
 #include "FakeImage.hxx"
 #include "test_support.hxx"
@@ -41,7 +42,7 @@ struct Recorder : BattleDriver {
 	void* lastSystem = nullptr;
 	void* gone = nullptr;
 	int Update(BattleUpdate& update) override {
-		CHECK(Beat().inside);
+		CHECK(Frames().part == FramePart::BattleUpdate);
 		++updates;
 		lastSystem = update.System();
 		return 100 + update.RunOriginal() + update.RunOriginal(); // a resim runs the game's update as often as it likes
@@ -56,10 +57,10 @@ void WithoutADriverTheGamesUpdateRuns() {
 	InstallBattleDriver(hooks, TestTable(), image.At(0));
 	CHECK(hooks.Commit());
 	int system = 0;
-	const long before = Beat().begun;
+	const long before = Frames().updates;
 	CHECK_EQ(CallUpdate(image, &system), 7);
-	CHECK_EQ(Beat().begun - before, 1L); // the heartbeat counts the game's own updates too
-	CHECK(!Beat().inside && Beat().thread == GetCurrentThreadId());
+	CHECK_EQ(Frames().updates - before, 1L); // the heartbeat counts the game's own updates too
+	CHECK(Frames().part == FramePart::Game && Frames().thread == GetCurrentThreadId());
 	CHECK(CallDestructor(image, &system) == &system);
 }
 

@@ -22,13 +22,15 @@
 //   - the Eva effect pool every 15 s and per battle ("present: effects"): live now, peak, mean, saves at 250+ of 256 (a
 //     full pool refuses new sparks), the rollbacks of the window.
 //
-// Frame() hands the developer's frame stream (src/sfxt/DevGrab) the present's number and the frame shown, so grabbed
-// frames line up with these lines. Game thread only.
+// Presented() hands the composition root the present's number and the frame shown for the developer's frame stream
+// (src/sfxt/DevGrab), so grabbed frames line up with these lines. The probe keeps the timeline; the looks and their
+// corrections are lab/PresentLook, the pool windows lab/EffectPoolWindows, the camera dump lab/ViewDump. Game thread only.
 
 #include <filesystem>
 #include <string>
 
 #include "netplay/NetplayLog.hxx"
+#include "sfxt/DevGrab.hxx"
 
 namespace sfxt::battle {
 class GameBattle;
@@ -37,13 +39,6 @@ class SaveWatch;
 
 namespace sfxt::lab {
 
-// What a presented frame showed.
-struct PresentTag {
-	unsigned long present = 0; // presented frames counted since the process started
-	int shown = -1;            // the battle frame shown, -1 outside a netplay battle
-	int spawnClock = -1;       // the state's own clock at the present, -1 outside one
-};
-
 // `inner` (the lab's frame record, or null) wrapped in the probe when SFXT_PRESENT_PROBE is 1 or 2; else `inner`
 // unchanged. With 2 each present also appends the view director (the camera) to <dataDir>/view-<session>.bin, records
 // {shown frame, present, memento bytes m, object bytes o; the memento as the shown frame's save recorded it, the object's
@@ -51,7 +46,11 @@ struct PresentTag {
 battle::SaveWatch* PresentProbeFromSwitch(battle::GameBattle& game, battle::SaveWatch* inner, std::filesystem::path dataDir,
                                           netplay::LogSink log);
 
-// One presented frame (every one, from the Present hook): the checks above. Nothing without the probe.
-PresentTag Presented();
+// SFXT_PRESENT_PROBE is 1 or 2 (read once).
+bool PresentProbeRequested();
+
+// One presented frame (every one, from the Present hook): the checks above, and what the frame showed for the grab's
+// stream (src/sfxt/DevGrab). Without the probe, the present's number alone.
+devgrab::FrameTag Presented();
 
 } // namespace sfxt::lab

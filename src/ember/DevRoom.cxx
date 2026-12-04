@@ -13,6 +13,7 @@
 
 #include <windows.h>
 
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -35,18 +36,24 @@ using sf4e::netplay::RoomState;
 enum class Side { Host, Guest };
 enum class Stage { Setup, Join, Opening, Seat, Play, Done, Stopped };
 
-constexpr int kAutoDelay = -1;
+// SFXT_DEV_LEAVE: this copy leaves the room `seconds` after its seat, or that long into its first match.
+struct Leave {
+	enum class From { Seat, FirstMatch } from = From::FirstMatch;
+	int seconds = 0;
+};
 
 // What the switches ask, read once.
 struct Plan {
 	Side side = Side::Host;
 	int matches = 1;
 	std::wstring inviteFile;
-	int delay = 2; // kAutoDelay: the library's Auto (the delay from the measured ping)
+	std::optional<int> fixedDelay = 2; // empty: the library's Auto (the delay from the measured ping)
 	int rounds = 1, roundSeconds = 30;
 	sf4e::room::RoomType type = sf4e::room::RoomType::Classic;
-	int leaveAfterSeconds = 0; // > 0: this copy leaves the room that long into its first match, or after its seat
-	bool leaveFromSeat = false;
+	std::optional<Leave> leave;
+	// SFXT_DEV_RECOLOUR=<point>,<partner>: after the first match, the pick's two colours (looks::Colour) become these, so
+	// the next Ready carries another seat payload (a rematch must launch with it, never go on with the last one's).
+	std::optional<std::array<int, 2>> recolour;
 };
 
 std::optional<Plan> ReadPlan() {
@@ -73,16 +80,22 @@ std::optional<Plan> ReadPlan() {
 		return std::nullopt;
 	}
 	plan.inviteFile = file;
-	if (const char* delay = std::getenv("SFXT_DEV_DELAY")) plan.delay = std::strcmp(delay, "auto") == 0 ? kAutoDelay : std::atoi(delay);
+	if (const char* delay = std::getenv("SFXT_DEV_DELAY"))
+		plan.fixedDelay = std::strcmp(delay, "auto") == 0 ? std::nullopt : std::optional<int>(std::atoi(delay));
 	if (const char* rules = std::getenv("SFXT_DEV_RULES")) std::sscanf(rules, "%d/%d", &plan.rounds, &plan.roundSeconds);
 	if (const char* type = std::getenv("SFXT_DEV_ROOM_TYPE")) {
 		if (!std::strcmp(type, "arcade")) plan.type = sf4e::room::RoomType::Arcade;
 		else if (!std::strcmp(type, "king")) plan.type = sf4e::room::RoomType::King;
 		else if (std::strcmp(type, "classic")) sfxt::Log("dev room: SFXT_DEV_ROOM_TYPE=%s is not classic|arcade|king: Classic", type);
 	}
-	if (const char* leave = std::getenv("SFXT_DEV_LEAVE")) {
-		plan.leaveFromSeat = std::strncmp(leave, "seat:", 5) == 0;
-		plan.leaveAfterSeconds = std::atoi(plan.leaveFromSeat ? leave + 5 : leave);
+	if (const char* leave = std::getenv("SFXT_DEV_LEAVE"); leave && *leave) {
+		const bool fromSeat = std::strncmp(leave, "seat:", 5) == 0;
+		plan.leave = Leave{fromSeat ? Leave::From::Seat : Leave::From::FirstMatch, std::atoi(fromSeat ? leave + 5 : leave)};
+	}
+	if (const char* recolour = std::getenv("SFXT_DEV_RECOLOUR"); recolour && *recolour) {
+		std::array<int, 2> colours{};
+		if (std::sscanf(recolour, "%d,%d", &colours[0], &colours[1]) == 2) plan.recolour = colours;
+		else sfxt::Log("dev room: SFXT_DEV_RECOLOUR=%s is not <point colour>,<partner colour>: no change", recolour);
 	}
 	return plan;
 }
@@ -115,8 +128,8 @@ class DevRoom {
 public:
 	explicit DevRoom(Plan plan) : plan_(std::move(plan)) {
 		sfxt::Log("dev room: %s for %d match(es), delay %d, %d round(s) of %d s, room type %d%s", plan_.side == Side::Host ? "host" : "guest",
-		          plan_.matches, plan_.delay, plan_.rounds, plan_.roundSeconds, static_cast<int>(plan_.type),
-		          plan_.leaveAfterSeconds <= 0 ? "" : plan_.leaveFromSeat ? ", leaving after its seat" : ", leaving during its first match");
+		          plan_.matches, plan_.fixedDelay.value_or(-1), plan_.rounds, plan_.roundSeconds, static_cast<int>(plan_.type),
+		          !plan_.leave ? "" : plan_.leave->from == Leave::From::Seat ? ", leaving after its seat" : ", leaving during its first match");
 		if (plan_.side == Side::Host) DeleteFileW(plan_.inviteFile.c_str()); // a stale invitation from an earlier run
 		Enter(Stage::Setup);
 	}
@@ -158,8 +171,8 @@ private:
 
 	sf4e::netplay::PlayerPreferences Preferences(const Snapshot& now) const {
 		sf4e::netplay::PlayerPreferences preferences = now.preferences;
-		preferences.autoInputDelay = plan_.delay == kAutoDelay;
-		if (plan_.delay != kAutoDelay) preferences.inputDelay = plan_.delay;
+		preferences.autoInputDelay = !plan_.fixedDelay;
+		if (plan_.fixedDelay) preferences.inputDelay = *plan_.fixedDelay;
 		preferences.tableRules.roundCount = static_cast<std::uint8_t>(plan_.rounds);
 		preferences.tableRules.roundTime = static_cast<std::uint16_t>(plan_.roundSeconds);
 		preferences.lobby.roundCount = plan_.rounds;
@@ -198,8 +211,7 @@ private:
 			if (Late(300)) Stop("join", "no invitation arrived");
 			return;
 		}
-		if (now.preferences.autoInputDelay != (plan_.delay == kAutoDelay) ||
-		    (plan_.delay != kAutoDelay && now.preferences.inputDelay != plan_.delay)) {
+		if (now.preferences.autoInputDelay != !plan_.fixedDelay || (plan_.fixedDelay && now.preferences.inputDelay != *plan_.fixedDelay)) {
 			if (Late(30)) Stop("join", "this copy's settings were not taken");
 			return;
 		}
@@ -231,7 +243,7 @@ private:
 	void Seat(const Snapshot& now) {
 		if (now.localSlot == SeatIndex()) {
 			sfxt::Log("dev room: seated as P%d", SeatIndex() + 1);
-			seatedMs_ = GetTickCount64();
+			if (plan_.leave && plan_.leave->from == Leave::From::Seat) leaveClockMs_ = GetTickCount64();
 			Enter(Stage::Play);
 			return;
 		}
@@ -257,16 +269,14 @@ private:
 		const MatchState match = now.session.match;
 		if (match == MatchState::Playing && lastMatch_ != MatchState::Playing) {
 			++played_;
-			liveSinceMs_ = GetTickCount64();
+			if (plan_.leave && plan_.leave->from == Leave::From::FirstMatch && played_ == 1) leaveClockMs_ = GetTickCount64();
 			sfxt::Log("dev room: match %d of %d live", played_, plan_.matches);
 		}
 		lastMatch_ = match;
-		const bool leaveDue = plan_.leaveFromSeat ? GetTickCount64() - seatedMs_ > static_cast<ULONGLONG>(plan_.leaveAfterSeconds) * 1000
-		                                          : match == MatchState::Playing &&
-		                                                GetTickCount64() - liveSinceMs_ > static_cast<ULONGLONG>(plan_.leaveAfterSeconds) * 1000;
-		if (plan_.leaveAfterSeconds > 0 && leaveDue) {
+		if (LeaveDue()) {
 			facade::SubmitRuntimeCommand(commands::LeaveRoom{now.session.generation});
-			sfxt::Log("dev room: leaving the room %d s %s (SFXT_DEV_LEAVE)", plan_.leaveAfterSeconds, plan_.leaveFromSeat ? "after its seat" : "into its first match");
+			sfxt::Log("dev room: done: left the room %d s %s (SFXT_DEV_LEAVE)", plan_.leave->seconds,
+			          plan_.leave->from == Leave::From::Seat ? "after its seat" : "into its first match");
 			Enter(Stage::Done);
 			return;
 		}
@@ -279,6 +289,7 @@ private:
 			Enter(Stage::Done);
 			return;
 		}
+		if (played_ >= 1 && plan_.recolour) Recolour(*std::exchange(plan_.recolour, std::nullopt));
 		const auto& table = now.Room().tables[0];
 		if (!table.p1 || !table.p2 || now.session.readyPending) return;
 		if (Every(5)) {
@@ -290,9 +301,24 @@ private:
 		if (Late(180)) Stop("ready", now.readyFailure.empty() ? "no game started" : now.readyFailure);
 	}
 
+	// SFXT_DEV_RECOLOUR, once the first match is over: the pick the next Ready carries, in other colours.
+	static void Recolour(const std::array<int, 2>& colours) {
+		PlayerPick pick = CurrentPick();
+		pick.team.point.colour = colours[0];
+		pick.team.partner.colour = colours[1];
+		const PlayerPick& stored = SetPick(pick);
+		sfxt::Log("dev room: the pick's colours for the next match: point %d, partner %d (asked %d, %d; SFXT_DEV_RECOLOUR)",
+		          stored.team.point.colour, stored.team.partner.colour, colours[0], colours[1]);
+	}
+
 	Plan plan_;
 	Stage stage_ = Stage::Setup;
-	ULONGLONG enteredMs_ = 0, lastSentMs_ = 0, liveSinceMs_ = 0, seatedMs_ = 0;
+	// SFXT_DEV_LEAVE's clock: from the seat or the first match going live (0: not started).
+	bool LeaveDue() const {
+		return plan_.leave && leaveClockMs_ && GetTickCount64() - leaveClockMs_ > static_cast<ULONGLONG>(plan_.leave->seconds) * 1000;
+	}
+
+	ULONGLONG enteredMs_ = 0, lastSentMs_ = 0, leaveClockMs_ = 0;
 	bool sentOnce_ = false;
 	int played_ = 0;
 	int openings_ = 0; // room openings (host) or joins (guest) asked for beyond the first

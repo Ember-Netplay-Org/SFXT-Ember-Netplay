@@ -229,7 +229,7 @@ the payload's custom ids were not exercised beyond defaults.
   cadence. Adopted as the default (`0cde192a`). The largest rift (2.6-5.7 frames) is at the battle's start (the held
   first frames until both copies run).
 
-### Handover: state and next steps, in order
+### Handover: state and next steps, in order (superseded by part 7)
 
 State: branch `ember/integration` at the commit that adds this section; last merged tips `ember/game` 3f166764,
 `ember/costume-previews` efef0323, library `sfxt/lib` 2a7852bd3. **`0cde192a` (which contains `511b96df`) is built and its
@@ -282,3 +282,165 @@ Next, in order:
     20 s, both copies slowedMs > 0 and spedUpMs > 0, rollback split within 40:60, limiter skips 0 (the `frames:` line).
 11. The picture checks against Kate's observations (fireball trail and hit effect, hitstop, no teleport, camera) on the
     rolling copy, with the grab of step 3.
+
+## 2026-12-03/04 night, Part 7: what the player sees across a rollback; the camera and effect fixes proven; R4, R5, display, robustness
+
+Third integration engineer. Merges: `8227c47d` (`ember/game` 923eacf7, ReplayAudit), `ab997c96` (`ember/determinism-2`:
+determinism-check's display axis), `fe40318a` (`ember/game` 9f82dfbb: the camera's state saved and restored with every
+frame, E12, 49598767; the Vfx objects' links to their Eva effects, VfxEffectLinks, 8d35e24e; the lab's camera audit and
+effect trace. Conflicts: `src/lab/SyncTestLab.cxx`, where the lab composes over BattleStack here, so the effect trace's hooks
+commit in a transaction of their own after the stack's; `src/lab/LabOptions.cxx`, ReadFrameRecordSwitches kept and
+SFXT_LAB_TRACE added). Every build green: 91 tests on c330f519 (90 passed, 1 skipped by design), 92 on fe40318a. Single
+timeouts under load were each rerun alone and passed (`SfxtGameHashMasks`, `SfxtBattleFrameTimes`). `check_addresses.py`
+on fe40318a: Steam 184 of 184 (11 absent), Community 194 of 194.
+
+New tools (lab builds, docs/guides/DEV_SWITCHES.md):
+- `SFXT_PRESENT_PROBE=1|2` (`src/lab/PresentProbe`): a save watch around the session's saves plus a look at every presented
+  frame. It checks that the shown frame never goes back, that nothing is presented mid-replay, and that the state's clock
+  matches the shown frame. It writes one `rollback:` line per rollback (shown before, loaded, replayed to, shown after; the
+  correction of the frame shown next: fighters, poses, camera, timer, live Eva effects, orphans), `present: effects` every
+  15 s and per battle, and a battle summary. With 2 it also dumps the view director per present (`tools/view-diff.py`).
+- `SFXT_GRAB` `stream <name> <frames> [width]` (`src/sfxt/DevGrab`): every presented frame, read through the game's own
+  device into one file, each tagged with its present number and the battle frame shown. `tools/frame-stream.py` finds
+  pictures that jump back and lines them up with the probe's and the hitch lines. `tools/frame-pair.py` lines two copies'
+  streams up by battle frame and measures how alike their pictures are.
+- `frames: long frame N ms: game / battle / poll / limiter / present / ember / overlay` (game/FramePart, game/FrameLimiter):
+  where a long frame's time went, from one limiter exit to the next.
+- Dev room: `SFXT_DEV_DELAY=auto`, `SFXT_DEV_ROOM_TYPE=classic|arcade|king`, `SFXT_DEV_LEAVE=<s>|seat:<s>`.
+- Scripts on the laptop (`~/sf4/scratch/sfxt/int`): `int-grabs.sh` (the copies' own grabs at log moments, and the
+  stream), `run-display.sh` (each copy's own game settings), `run-r4.sh` (copy A's GGPO behind `udp_impair.py`),
+  `crash-test.sh` (SFXT_DEV_FAULT kinds), `menu-sit.sh`, `proof.sh`. Copies of the new ones are in
+  `D:\sf4-build\sfxt-int-scripts`.
+
+### Kate's "very sudden restore of a few frames": the battle camera
+
+Not a frame shown from an older state. Over every probed battle the shown frame never went back, nothing was presented
+mid-replay, the state's clock always matched, and the frame streams had no picture jumping back on a rollback frame.
+The flagged jumps were the game's own flashes, flagged on both copies at the same frames. At delay 0, GGPO rolls back
+inside the call that has just played and saved frame F+1, so the player sees F (predicted) and then the corrected F+1;
+the predicted F+1 is never shown.
+
+It was the camera. Two copies' pictures of the same battle frame were identical at delay 2 (p3-d2: p50 0.00, p99 1.1 grey
+levels). At delay 0 they drifted apart (p2/p4: p50 3.6-8.7, p99 47-50, max 51-58), as a sawtooth: a jump every few
+frames, then a decay over about 5 frames. Frames 2912-2939 grew smoothly to 57.7, one copy's camera zoomed in and lower
+than the other's with the fighters in the same poses (`notes\sfxt\netplay-shots\restores-camera-before-after-f2929.png`,
+top row). The probe's corrections showed the view director's memento changing in 207-310 rollbacks per battle (up to
+0.395) while fighters did not move. The view-dump diff put the camera memento's +0x10..+0x50 apart between copies
+(largest 0.94). The lab found the cause: Camera::Detail::Actor had no memento and its easing stepped again in every
+replayed update. Fixed in `ember/game` 49598767, merged in fe40318a.
+
+The effects also leaked: 12 % of rollbacks left one or more extra live Eva effects after the replay, and orphans grew
+across battles in one process (45, 83, 120 by battle 3). Fixed in 8d35e24e (VfxEffectLinks).
+
+**Proof on fe40318a** (both copies 1280x720, A Rolento Custom 1 & Guile Swap, B Ryu Swap & Ken Alternate Second,
+Jurassic, 1 round of 30 s, 3 matches per process, streams of match 1 on both copies; 2-3 other SFTK.exe on the laptop):
+
+| Run | Pacing | Checkpoints | Picture A v B p50 / p99 / max | Rollbacks A / B per battle (deepest) | Camera changed in a correction | Extra effects after a replay | Orphans per battle |
+|---|---|---|---|---|---|---|---|
+| p3-d2 (old build, delay 2) | default | 140/140 | 0.00 / 1.1 / 12.9 | 8 / 11 | - | 1-2 | 1-2 |
+| p2, p4 (old build, delay 0) | default | 286/286, 140/140 | 3.6-8.7 / 47-50 / 51-58 | 272-411 (1-6) | 207-310, up to 0.395 | 32-52 | growing |
+| pr-new (delay 0) | 0.25, 1/60 | 420/420 | 0.11 / 1.49 / 2.29 | 294, 288, 396 / 364, 387, 384 (1-4) | 0 (one 0.002) | 0 | 0, 0, 0 |
+| pr-old (delay 0) | SF4's 0.75, 1/120 | 429/429 | 0.05 / 0.81 / 1.73 | 128, 0, 0 / 236, 416, 408 (1) | 0 | 0 | 0, 0, 0 |
+
+Effect pool per battle: peak 18-37, mean 1.9-3.8. Fighter poses still change by 0.09-0.58 per correction (1.8 at most);
+that is the misprediction itself, drawn on the next frame.
+
+**w4-full-proj** (fe40318a, delay 0, Ryu & Ken v Guile & Sagat, Urban War Zone, 3 rounds of 99 s, 3 full matches in one
+process): **1037/1037 checkpoints**, Setting diff 0 value differences in all 3, results 1-2, 2-0, 2-1. Rollbacks
+1283/1577, 810/792, 1768/1673 (deepest 4-5). Battle work p50 1.7-2.0, p99 3.6-4.8, max 13.9-23.0 ms. **Still open:** the
+two copies' pictures differ in 362 of 1787 streamed frames by more than 3 grey levels (p50 1.39, p99 9.65, max 15.76).
+The camera agrees; the differences are effect particles: smoke, lightning and a hit burst drawn on one copy and not, or
+elsewhere, on the other (`ana/w4-pair`, `ana/w4-seq.png` on the laptop). Corrections show FEWER live effects after a
+replay in 6-31 rollbacks per battle, never more. Orphans per battle 20-24, flat; on this stage they are probably the
+stage's own Lua effects, which the audit cannot see. The control **w5-proj-d2** (same setup at delay 2: 18 and 110 rollbacks, 383/383) differs just as much (268 of 1527 confirmed frames, p50 1.04, p99 9.35, max 12.7). `frame-pair.py --logs` leaves out every frame a copy showed predicted (from the probe's rollback lines), so what remains is confirmed frames. The fighters, the HUD and the camera are equal; smoke, sparks and slash shapes are laid out differently (`ana/w5-proj-d2-pairc/pair-f2163-d12.7.png` on the laptop). So it is not the rollbacks: the effect particles took per-process randomness. Reported to the lab. `ember/game` 77062e65 seeds the Eva manager from the battle seed and makes the stage's own effects presentation; its proof is below (w4b/w5b).
+
+### R4: impaired link (`run-r4.sh`, copy A's GGPO behind `udp_impair.py`; old build f58c476 unless marked)
+
+| Run | Link | Delay | Checkpoints | Rollbacks A / B (deepest) | Depths (copy B) | Battle work p50 / p99 / max (ms) | Notes |
+|---|---|---|---|---|---|---|---|
+| r4-deep | 50 ms +-8 each way | 0 (forced) | 148/148 | 301 / 373 (5) | 3:119 4:237 5-6:9 7-8:1 9-12:3 | 1.3 / 8.3-11.6 / 26.7-34.3 | no hitch line names a replay of 5+ updates: deep bursts stay under the 12 ms budget |
+| r4-p1 | 90 +-15, 1 % loss, seed 11 | Auto | 286/286 | game 1: 325 / 390 (7); game 2: 304 / 417 (6) | 5-6:278 7-8:17 (game 1) | 1.4 / 6.0-6.9 / 19.7 | Auto chose 1 for game 1, 3 for game 2 (see below); ping 182-184 ms |
+| r4-p2 | 80 +-20, seed 7 | Auto (1) | 146/146 | 311 / 364 (7) | 4:147 5-6:138 7-8:9 9-12:14 | 1.5 / 5.6 / 24.2 | ping 163-165 ms |
+| r4-harsh | 200 ms, 5 % loss, 2 s outage | Auto (1) | 140/140 | 487 / 515 (7) | 7-8:475 | 1.3 / 6.9 / 17.7 | "connection interrupted ... resumed"; 2,590 frames held at the prediction barrier; ping 415 ms; finished, no stuck session |
+| r4-pic (fe40318) | 90 +-15, 1 % loss | 1 (forced) | 140/140 | 331 / 386 (7) | 5-6:242 7-8:52 | - | depth 6-7 picture check: corrections move fighters up to 0.52 and the camera at most 0.08 with them (no easing lag, no sawtooth); live effects differ in 7 / 16 corrections (both ways: what the corrected inputs did); orphans 0; sound not measured |
+
+**Delay choice.** Auto's connection check runs over the room route; the proxy impairs only GGPO's socket, so the check saw 1 ms and recommended 1 for the first game. After it, Auto "follows this game's ping" (184 ms gives 3). A rig artifact, not the port's choice. The rule: SFxT's bands {100 ms, 33 ms/frame} (`SfxtGame.cxx`), SF4's {80, 70}, Balanced Auto 1..3. RTT 100: SFxT 1, SF4 2. RTT 120: 2 and 2. RTT 150: 3 and 2. RTT 184: 3 and 3. SFxT chooses lower than SF4 only between 81 and 100 ms.
+
+### R5: pacing with a skewed clock (`SFXT_LIMITER_SKEW_PPM`, delay 2, 20 ms each way)
+
+| Run | Skew | Checkpoints | Rollbacks A / B | Rift at the end (largest) | Slowed / sped up (ms) A; B | Cadence (fight windows) |
+|---|---|---|---|---|---|---|
+| r5-skew-a | A +5000 ppm (slow) | 415/415 | 0 / 2 | +0.03 / +0.36 (1.7 / 2.4) | 27 / 59; 872 / 21 | A p50 16.8 (its slow clock), B p50 16.7 p99 17.8 |
+| r5-skew-b | B -5000 ppm (fast) | 446/446 | 7 / 0 | -0.22 / +0.31 (1.7 / 2.2) | 46 / 152; 932 / 33 | both 16.7, limiter skips 0 |
+
+The rift stays bounded (under 0.5 frame at the battle's end), both copies slow and speed up, no limiter skips, no visible slow-down. The rollback split is not judged at delay 2: there are nearly no rollbacks.
+
+### Display settings (Kate: "test at differing resolutions")
+
+| Run | A | B | Delay | Checkpoints | Setting diff |
+|---|---|---|---|---|---|
+| r3b-d0-probe | 1600x900 | 1280x720 | 0 | 426/426 | 0 value differences |
+| x1-quality | 1280x720, VSync ON, BgDetail LOW, shadows OFF, motion blur OFF | 1920x1080, VSync OFF, HIGH, ON, ON, MSAA "4X" (the game took none: multisample 0) | 0 | 140/140 | 0 |
+| x2-aspect | 1024x768 4:3 | 1280x720 16:9 | 0 | 140/140 | 0 |
+| x3-aspect1610 | 1280x800 16:10 | 1600x900 AUTO | 2 | 140/140 | 0 |
+| x2b-aspect (da7217c0+) | 1024x768 4:3 | 1280x720 16:9 | 2 | 140/140 | 0 (the screen adjust left out) |
+
+The graphics-quality voice handle fix (eb6628c6) holds: x1 differs in every quality setting and stays equal. **The screen adjust** (Setting +0xC0/+0xC4, ScreenSettings +4/+8 less/more 100 on a window that is not wide) is now each machine's own (da7217c0). Its one reader in the Steam corpus is the HUD cockpit's bar placement (S 0x84B800: the "_y" of two root clips and a 1280x106 rect at +0xC4 + 570). No simulation reader was found. Forcing 0/0 had put a 4:3 copy's HUD inside the 16:9 band. Same frame 2100, 4:3 v 16:9: `notes\sfxt\netplay-shots\resolutions\x2b-4x3-v-16x9-f2100.png`. The 4:3 view frames wider with its HUD at the window's edges; the fighters' poses are identical. Shell shots at each size (room table, VS, fight, result) are in `notes\sfxt\netplay-shots\resolutions`. **Not done:** fullscreen (it needs the display lock and a display mode change), a resolution change in the game's options while Ember is up (device reset: no way to reach the options without input), Home, picker, notice pages and fight chat at each size (the input-free rig reaches only the room), and the editor visit at a non-720p size.
+
+### Robustness
+
+- **Crash record** (2b3b1998, review rework 19d4294d): every kind leaves a `crash:` line and `sfxt-crash.log` (header, registers, code bytes, callers), and a fault with a context leaves a local dump (none are sent). Proven with `SFXT_DEV_FAULT` on rig2: av, thread, heap (0xC0000374), stack (0xC00000FD; the dump is now written by the record's own thread), abort, terminate, purecall, parameter. Hang: "hang: game thread stuck for 5 s at ntdll.dll+d410 in the overlay's present (costumes, the sidecar's frame work); updates 0, frame ends 866" plus the callers. The purecall caller after the rework read "?+ffffffff" (fixed in the next commit; re-proof below). Follow-up: the handler chain is SFV's almost line for line; a library recorder both products configure belongs in the library.
+- **Leave mid-round** (r7-leave30, B `SFXT_DEV_LEAVE=30`, about 10 s into the fight): B back at the main menu with the shell; A "This table's game was cancelled", back in the room; no crash. **Opponent killed mid-fight** (r7-kill, B's wineserver killed 12 s into the fight, delay 0): A "Connection unstable. Playing on prediction", then after the 8 s tolerance "Opponent disconnected. The match is over.", back to the shell; 66 checkpoints, no crash. HudResync: the unit test now proves a freed cockpit is never touched by the next battle's loads (500468ff); no field test tagged after a teardown.
+- **Kick while in the colour editor** (r7-editor: A `SFXT_DEV_LEAVE=seat:25`, B `SFXT_DEV_EDIT=point,3`): NOT exercised.
+  The dev room readied at once and the match began before B's editor visit could start (B never entered the editor);
+  the match was cancelled cleanly when A left (B: "This table's game was cancelled", back in the room). Needs
+  `SFXT_DEV_EDIT` before the Ready (a dev-room hold) to test properly.
+- **Rematch in place with a changed payload:** not tested.
+- **Menu doubled frame (s3):** found and it is ours. The costume pass takes its pictures inside the present: `frames: long frame 78-98 ms: ... present 76-95` every 2-3 s while it runs (menu-sit A at 1024x768, 91 pictures in 4 minutes). With the pass done the menu is flat (B at 1920x1080: p99 16.7). The readback and the two PNG encodes (the source and the framed picture, `SfxtCostumes.cxx` TakePicture, `SfxtLookCache.cxx` WriteLook) run on the game thread. Fix owed: keep the readback on the game thread, and do the encode and write on a worker that reports back to the pass. The pass runs once per game data (155 pictures).
+- **Arcade units board unattended** (`SFXT_DEV_ROOM_TYPE=arcade`): 2 matches, 286/286. The room shows the units board ("INSERT COIN" units, the team faces): `notes\sfxt\netplay-shots\arcade-units`.
+
+### Review (thermo-nuclear, by a subagent over this line's commits) and what was fixed (19d4294d)
+
+The crash record now writes its file before any lock or heap and its dump on its own thread. One stack scan serves both modules. FramePart owns the heartbeat; the watchdog reads atomics only, with RoomBattle publishing its phase. Probe and grab use one tag type, composed in the sidecar; the view dump is kept in memory. DevRoom's delay is an optional and the leave a typed plan (the leave clock started at every match before). VersusLaunch has one compared-ranges table. The fault injection moved to the lab. The non-compiling commit was squashed with its fix. **Still open from the review:** a library crash recorder shared with SFV; DevGrab's stream has no destructor; PresentProbe still holds four concerns in one class.
+
+### Late additions (merges 335562ce, 8ece1cef; builds green: 92 and 93 tests, single load timeouts pass alone; addresses Steam 184/184, Community 194/194)
+
+- **`ember/game` 510b59df + 77062e65** (the Vfx group records, the stage's effects as presentation, the Eva seed from the
+  battle seed). Proof on UWZ, Ryu & Ken v Guile & Sagat, 1 x 99 s:
+
+  | Run | Delay | Copies | Checkpoints | Fewer / more effects after a replay | Confirmed frames over 3 grey levels | Battle work p50 / p99 / max | Hitches per battle |
+  |---|---|---|---|---|---|---|---|
+  | w4 / w5 (before) | 0 / 2 | 1280 both | 1037/1037, 383/383 | 6-31 fewer per battle | 361/1777, 268/1527 | 1.7-2.0 / 3.6-4.8 / 14-23 | 1-2 |
+  | w4b / w5b (both pairs at once: load) | 0 / 2 | 1280 both | 500/500, 349/349 | 0 (one depth-7/8 battle: 2 fewer, 1 more) | w5b 42/1276 (p50 0.03, p99 5.76) | 3.0-5.3 / 10-18 / 26-59 | 28-253 |
+  | w4c-alone (8ece1cef) | 0 | 1280 v 1600 | 381/381 | 0 | 260/1447 (different sizes: not comparable) | 1.9-2.0 / 4.8-6.4 / 13.7-25.9 | 2-5 |
+
+  The w4b/w5b step cost was the load of two pairs at once, not the fix: alone it is back to normal. The pictures of
+  confirmed frames at equal size dropped from 268 of 1527 differing to 42 of 1276; not zero (w5b frame 2100, right half,
+  not inspected). The w4b stream was not written (a harness slip).
+- **The native-Windows "hang in the frame limiter"** (costume lane, `D:\sfxt-test\costumes\runs\win1r`, `win1r2`) was
+  Ember's first start: HelperProcess::Start -> CreateProcessW of sf4-net.exe on the game thread, inside the overlay's
+  present, which runs inside the game's frame end. Symbolised with the costume build's PDB: frames under
+  `EmberHost.cxx:102` StartHelper and `HelperProcess.cxx:37`; the shim engine (apphelp) on the second start's stack. One
+  start stalled about 5 s and went on; the other never returned. Fixed in 0b9ace6c: the process is made by a worker, the
+  game thread polls (`HostState::StartingHelper`) and logs the time ("started sf4-net.exe (pid N) in 106-115 ms" on
+  Proton). The frame limiter's arithmetic is not involved. Not reproduced on Windows: the desktop was short of memory.
+- **`ember/costume-previews` 762d637b** (cut-out figures): merged. On the laptop the pass (cache format 3, 155 to take)
+  stepped aside for the room battle after one picture. Not done: a look at the team page in the live game at 1280x720
+  and 1600x900 (it needs input).
+
+### State and next steps, in order (part 7's handover)
+
+State: `ember/integration` at the commit that adds this section. Merged: `ember/game` c6c74f3c (77062e65 and 510b59df included), `ember/determinism-2` 4534cea5, library `sfxt/lib` 2a7852bd3 (unchanged). Laptop rigs: `~/sf4/scratch/sfxt/int/rig` and `rig2`, both staged with the last build. Kept runs: `runs/`, frame streams and grabs `keep/` (several GB: prune once read), analyses `ana/`.
+
+1. Read the proof of 77062e65 (w4b/w5b, below). If it holds, Kate's three picture complaints (camera, effects coming back, effects
+   missing or different) are closed for the product; if not, revert that merge's 77062e65 part as the coordinator asked.
+2. Move the costume pass's PNG encode and write off the game thread (the menu's 76-95 ms frames every 2-3 s while it
+   runs); keep the readback on the game thread.
+3. The kick-in-the-editor test with a dev-room hold before the Ready; the rematch in place with a changed payload; a
+   HudResync field test (a tag after a teardown in the next battle).
+4. R4 with the proxy on the room route as well (so Auto's first game sees the impaired ping), and a 90 ms RTT point to
+   settle SFxT's band (1 frame) against SF4's (2) there.
+5. Fullscreen, a resolution change while Ember is up (device reset), the shell's pages at each size and the editor at a
+   non-720p size: these need input and the display lock.
+6. Review leftovers: a library crash recorder both SFV and SFxT configure; DevGrab's stream closed on exit; PresentProbe
+   split by concern.

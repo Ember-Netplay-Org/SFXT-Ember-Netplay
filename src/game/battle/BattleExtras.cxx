@@ -34,10 +34,13 @@ constexpr Range kUpdateControl = {0x10, 0x40};
 constexpr Range kFreezeLatch = {0x1E4, 0x1E8};
 constexpr Range kVoiceState = {0x170, 0x178};
 // E12: the camera actor's state past its EmCamera pointers and current-camera shared_ptr (constructor S 0x8A2070 writes
-// up to +0x124), and each EmCamera past its vftable (0xE0 bytes, constructor S 0xAF85B0).
-constexpr Range kCameraState = {0x74, 0x128};
+// up to +0x124) without the two runs it never writes (+0x84..+0x90, +0xA4..+0xB0), and each EmCamera from its first
+// matrix (0xE0 bytes, constructor S 0xAF85B0; +0x4..+0x10 is padding before the 16-aligned matrix it never writes). The
+// unwritten words are each process's heap leftovers (the determinism lane, 12-04: desktop and Proton differ there on
+// every frame): neither saved, restored nor hashed.
+constexpr Range kCameraState[] = {{0x74, 0x84}, {0x90, 0xA4}, {0xB0, 0x128}};
 constexpr std::size_t kEmCameras[] = {0x54, 0x5C, 0x64};
-constexpr Range kEmCamera = {0x4, 0xE0};
+constexpr Range kEmCamera = {0x10, 0xE0};
 // E11: Battle::ReplayIO's four slots ({+0x10 + 0x94 i}, state +0x8C: 0 idle, 1 record, 2 play).
 constexpr std::size_t kReplaySlots = 0x10, kReplaySlotSize = 0x94, kReplaySlotCount = 4, kReplayState = 0x8C;
 
@@ -157,7 +160,7 @@ ExtrasBind BattleExtras::FindOwners(const BattleSystem& s) {
 		}
 	});
 	if (void* camera = s.Find(a.objects.cameraActor)) {
-		AddFixed(ExtraPart::Camera, RegionKind::Camera, camera, Bytes(camera) + kCameraState.begin, kCameraState.end - kCameraState.begin);
+		for (const Range part : kCameraState) AddFixed(ExtraPart::Camera, RegionKind::Camera, camera, Bytes(camera) + part.begin, part.end - part.begin);
 		for (const std::size_t at : kEmCameras) {
 			std::uint8_t* em;
 			std::memcpy(&em, Bytes(camera) + at, sizeof em);

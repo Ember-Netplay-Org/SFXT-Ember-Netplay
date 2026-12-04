@@ -29,6 +29,7 @@
 #include "sf4e/sf4e__GameAdapter.hxx"
 #include "sf4e/sf4e__RuntimeEvents.hxx"
 
+#include <atomic>
 #include <memory>
 #include <optional>
 
@@ -43,6 +44,8 @@ public:
 	void Poll();
 	// The netplay battle, for the desync check; null before Install.
 	const sfxt::battle::NetplayBattle* Netplay() const { return netplay_ ? &*netplay_ : nullptr; }
+	// The battle's phase as the last Poll saw it, for another thread (the hang watchdog's line).
+	sfxt::battle::BattlePhase PublishedPhase() const { return publishedPhase_; }
 	// No room match is entered, armed or playing (anything that holds the game between matches may run).
 	bool Idle() const { return !entered_ && (!netplay_ || netplay_->Phase() == sfxt::battle::BattlePhase::Idle); }
 
@@ -86,6 +89,7 @@ private:
 	std::optional<sfxt::battle::NetplayBattle> netplay_;
 
 	bool entered_ = false;                         // a match was entered and has not been closed
+	std::atomic<sfxt::battle::BattlePhase> publishedPhase_{sfxt::battle::BattlePhase::Idle}; // Poll's, for other threads
 	bool loadedTold_ = false;                      // the runtime heard the battle has loaded
 	bool linkWarned_ = false, peerLossTold_ = false;
 	std::optional<sfxt::battle::Ending> ended_;    // the match ended; closed once the main menu is back

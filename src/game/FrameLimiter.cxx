@@ -66,15 +66,6 @@ void NoteInterval(double ms, std::uint32_t skips) {
 	c.longLines = 0;
 }
 
-double TickMs() {
-	static const double ms = [] {
-		LARGE_INTEGER frequency;
-		QueryPerformanceFrequency(&frequency);
-		return 1000.0 / static_cast<double>(frequency.QuadPart);
-	}();
-	return ms;
-}
-
 std::int64_t Now() {
 	LARGE_INTEGER now;
 	QueryPerformanceCounter(&now);

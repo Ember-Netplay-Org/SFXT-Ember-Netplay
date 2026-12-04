@@ -76,4 +76,10 @@ void CostumePass::Captured(bool ok)
 	if (captureAsked_ && !todo_.empty()) Next(ok);
 }
 
+void CostumePass::Retake()
+{
+	captureAsked_ = false;
+	settled_ = 0;
+}
+
 } // namespace sfxte::costumes
