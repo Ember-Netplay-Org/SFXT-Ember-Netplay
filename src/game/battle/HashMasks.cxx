@@ -177,10 +177,30 @@ constexpr MaskGroup kBlackOut[] = {{MaskScope::Both, MaskWhen::Always, kBlackOut
 // Whole classes (his blanked classes, R66, and the input director he never reached).
 // The camera: hashed in one process, where a replay must reproduce it exactly (its own state is E12, BattleExtras.hxx).
 // Until 2026-12-04 it was masked whole as "render state a resimulation leaves a few ULP off": it was the camera actor
-// stepped again by every replay, up to 0.395 off. Between peers it waits for the determinism lane (each machine's display
-// aspect feeds the projection).
-constexpr MaskGroup kCamera[] = {{MaskScope::PeersOnly, MaskWhen::Always, kWhole,
-                                  "the camera: each machine's display aspect feeds its projection; unproven between peers"}};
+// stepped again by every replay, up to 0.395 off. Between peers only the words the display decides are masked
+// (EMBER_DETERMINISM.md section 7: two processes at 4:3 and 16:9, two 16:9 sizes, Windows and Proton, low and high
+// quality): the aspect ratio, the field of view the camera derives from it and the projection's two scale terms. The
+// position, target, distance and easing are hashed.
+constexpr const char* kDisplayTerms = "each machine's display aspect: the projection's scale terms (EMBER_DETERMINISM.md 7)";
+// View::Director's memento: the projection's two scale terms, copied from the third EmCamera.
+constexpr ByteRange kViewProjection[] = {{0x50, 0x54}, {0x64, 0x68}};
+constexpr MaskGroup kCamera[] = {{MaskScope::PeersOnly, MaskWhen::Always, kViewProjection, kDisplayTerms}};
+// E12, each EmCamera (saved from its +0x10, past the padding its constructor S 0xAF85B0 never writes): +0x50 and +0x64
+// the projection's scale terms, +0xD4 the aspect ratio and +0xD8 the field of view from it. The camera actor's own state
+// (three regions without its unwritten padding) has no display word: hashed whole.
+constexpr std::uint32_t kLensBegin = 0x10;
+constexpr ByteRange kLensDisplayTerms[] = {
+	{0x50 - kLensBegin, 0x54 - kLensBegin}, {0x64 - kLensBegin, 0x68 - kLensBegin}, {0xD4 - kLensBegin, 0xDC - kLensBegin}};
+// And +0xCC, +0xD0: the frustum's side-plane terms (the cosine and sine of half the field of view) that S 0xB5ECA0
+// builds with the C runtime's tan and sqrt; Windows' and Wine's runtimes put them 1 ULP apart. Read by the Eva renderer's
+// culling only (EMBER_DETERMINISM.md section 7).
+constexpr ByteRange kLensRuntimeTerms[] = {{0xCC - kLensBegin, 0xD4 - kLensBegin}};
+constexpr MaskGroup kCameraLens[] = {
+	{MaskScope::PeersOnly, MaskWhen::Always, kLensDisplayTerms,
+	 "each machine's display: the aspect ratio, its field of view and the projection's scale terms (EMBER_DETERMINISM.md 7)"},
+	{MaskScope::PeersOnly, MaskWhen::Always, kLensRuntimeTerms,
+	 "sin/cos of half the field of view from each machine's C runtime: 1 ULP apart between Windows and Wine; feeds only "
+	 "the projection"}};
 constexpr ByteRange kAiOwnBuffer[] = {{0x1A4, 0x1A8}};
 constexpr MaskGroup kAi[] = {{MaskScope::Both, MaskWhen::Always, kAiOwnBuffer, kOwnBuffer},
                              {MaskScope::PeersOnly, MaskWhen::Always, kWhole,
@@ -260,7 +280,7 @@ constexpr MaskGroup kMotionGroups[] = {
 	{MaskScope::PeersOnly, MaskWhen::Always, kMotionPointers, "the motion records' heap pointers (constructor 0x8E74D0)"},
 	{MaskScope::PeersOnly, MaskWhen::Always, kMotionUnwritten, "bytes the constructor never writes: heap leftovers"}};
 constexpr RegionMask kRegions[] = {{RegionKind::FighterTail, kTailGroups}, {RegionKind::Motion, kMotionGroups},
-                                   {RegionKind::Camera, kCamera}};
+                                   {RegionKind::CameraLens, kCameraLens}};
 
 } // namespace
 

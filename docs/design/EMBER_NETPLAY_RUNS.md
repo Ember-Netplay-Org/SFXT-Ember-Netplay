@@ -587,6 +587,15 @@ Delay 1 is not clearly fine: SFxT now uses SF4's bands (38d59c8e; the reason is 
 | w5b frame 2100's particles | a counter hit's burst, drawn as red debris and purple lightning on one copy and a white-yellow flash on the other (`netplay-shots\w5b-f2100-counter-burst-before-reseed.png`): the hit spark's particles took each process's own random numbers. Superseded: u1-d2 (same setup on the build with 735006cf) has no frame over 0.00 |
 | The purecall record re-run | works | `crash: kind=purecall ... message=pure virtual call`, callers SfxtSidecar.run.dll+d961 and +8da1 (no more "?+ffffffff"); two stack words that point outside any module print as "?+1005e8" |
 
+### A whole first start on native Windows (pw4, 0489c599, empty picture cache)
+
+155 looks in 392 s, none given up; the backdrop made from 39 grabs once, every picture framed again by the writer; the menu's
+900-frame windows p50 16.7 and p99 16.7 throughout (one 19.6), the longest frames the game's own (Customize's model loads,
+32-79 ms, 3-6 per window), and 16.7-16.8 at most once the pass and the framing are over. `ember/training` ce50f7f5 (a
+backdrop that cannot be made tried again every frame, 300 ms each) patches the old FrameLooks and does not apply here: the
+framing is one writer job asked once per process, so its retry cannot happen on this line; when training merges, take this
+side of SfxtLookCache.cxx.
+
 ### Review (two thermo-nuclear passes by subagents over this part's commits)
 
 Fixed: a LookGrab called again on a finished grab while the writer was full (it reset the two-backdrop grab); a late
