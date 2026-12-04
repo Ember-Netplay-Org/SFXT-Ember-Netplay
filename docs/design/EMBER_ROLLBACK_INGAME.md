@@ -298,12 +298,22 @@ A power cut at about 18:20 stopped one round of runs; everything below was rerun
   (a single 15 s timeout under Wine at -j4 moves between tests from run to run; each passes alone).
 - **Performance unchanged** (g1-elv): frame median 1.06 ms, save 0.068 (p99 0.110), load 0.133 (p99 0.238).
 
+- **g3-elv (x1 plus a stack check after each load, b-commit after c74e68a8): the container stop's root is a slot given
+  back twice.** From the restore of 1120 on, `Vfx::Impl::Container #1` (capacity 128) comes out of Container::vf7 with
+  **next free -1** and both lists empty (`x1: restore 1120: ... stack is not plausible`, every restore after it):
+  more slots were given back than taken, so VfxBookkeeping leaves it ("laid out", 3 per run) and every later spawn and
+  give-back of that container is off by one entry; at 1484 the replay's object in slot 0 shows one more tick of its
+  life counter (arena +2, objects 0x18 apart: 01 first, 00 replayed). The likeliest double give-back: an owed kill
+  (BattleEffects::ReclaimShim) is keyed by the object's address, and pooled objects keep their address from spawn to
+  spawn: when the replay spawns a new object into the slot of an owed one and the new one is dead but still listed
+  (held), the owed kill passes its "dead" test, kills it and gives the slot back, and the reclaim gives it back again
+  when the hold lets it go.
+
 **Where it stands and the exact next step.** The synctest at N = 1 now stops only on Vfx container state. Next, in order:
-(1) find the reclaim that unlinks a listed object without the hold (g2-elv frame 1483, `Container #1`): log, per restore,
-which saved listed object is no longer listed (VfxCensus can list the objects) and the reclaim that unlinked it
-(VfxReclaim's notes, the trace's callers); then either hold that death too or relist it at the restore from the saved
-list order (VfxBookkeeping would save the two lists' object order beside the free stack: the containers' lists are in no
-memento either); (2) the items set's swapped words at 1176 (probably the same class); (3) complete the orphan audit's owners
+(1) make an owed kill name one incarnation, not an address: VfxReclaim records the object's spawn id (Vfx::Impl::Actor
+slot 13) with each reclaim, and ReclaimShim kills and gives back only when the object still carries that spawn id and is on
+no live list; unit-test it in vfx_reclaim_tests (a reused address); rerun g-elv/uwz/items with x1 and check that no
+`stack is not plausible` line and no "laid out" restore remains; (2) the items set's swapped words at 1176 (probably the same class); (3) complete the orphan audit's owners
 (the Lua effect registry's map at S 0x11CC838 for stage effects; find the other Vfx owner kinds: compare an orphan Ecb
 against every component of every Vfx object); (4) N = 1 through a KO, the match end (proves E6 and the stage's flow handler),
 then the R2 ladder and the picture checks, none run yet. The coverage audit's items 3 to 5 (input director past its

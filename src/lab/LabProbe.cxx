@@ -6,6 +6,7 @@
 
 #include "game/battle/EvaOwners.hxx"
 #include "game/battle/VfxCensus.hxx"
+#include "game/battle/VfxContainer.hxx"
 
 namespace sfxt::lab {
 namespace {
@@ -134,6 +135,15 @@ bool LabProbe::Load(int slot) {
 	if (!loaded || !x1_) return loaded;
 	const game::FrameKey key = game_.SavedKey(slot);
 	const game::VfxCensus after = game::CountVfx(View(), static_cast<std::int32_t>(key.hi));
+	int index = 0;
+	View().ForEachObject([&](void* object) {
+		if (!View().Is(object, addresses_->objects.vfxContainer)) return;
+		const game::VfxContainerView c(object);
+		if (!c.StackPlausible())
+			netplay::Logf(log_, "x1: restore %u: Vfx container #%d's stack is not plausible: next free %d of capacity %d, lists %u + %u",
+			              key.lo, index, static_cast<std::int16_t>(c.NextFree()), c.Capacity(), c.ListSize(0), c.ListSize(1));
+		++index;
+	});
 	netplay::Logf(log_, "x1: restore %u killed %d kept %d dangling %d", key.lo, before - after.listed, after.listed, after.above);
 	if (after.above > 0 && danglingLogged_++ < kDanglingLinesAtMost)
 		netplay::Logf(log_, "x1: DANGLING: %d live Vfx objects born after the restored frame %u (hi %d)", after.above, key.lo,
