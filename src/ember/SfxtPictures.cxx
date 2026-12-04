@@ -106,15 +106,22 @@ sf4e::ui::SelectionImage PictureStore::RandomStage()
 	return Image(Kind::RandomStage, 0, kFrameBudget);
 }
 
-sf4e::ui::SelectionImage PictureStore::Look(int fighter, int costume, const std::optional<std::filesystem::path>& file)
+sf4e::ui::SelectionImage PictureStore::Look(int fighter, int costume, const std::optional<std::filesystem::path>& file,
+	std::uint32_t revision)
 {
 	const std::pair<Kind, int> key{Kind::Look, fighter * roster::kMaxCostumes + costume};
 	auto known = pictures_.find(key);
+	if (known != pictures_.end() && known->second.revision != revision) {
+		if (known->second.texture && uploader_) uploader_->Release(known->second.texture);
+		pictures_.erase(known);
+		known = pictures_.end();
+	}
 	if (known == pictures_.end()) {
 		if (!file || !uploader_ || (spent_ > 0 && spent_ + kLookCost > kFrameBudget)) return {};
 		spent_ += kLookCost;
 		const Clock::time_point start = Clock::now();
 		Picture picture = LoadLook(*file);
+		picture.revision = revision;
 		Note(Clock::now() - start);
 		ForgetOldestLook();
 		known = pictures_.emplace(key, picture).first;

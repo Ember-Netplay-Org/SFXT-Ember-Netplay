@@ -6,7 +6,7 @@
 # (SfxtLookCache) and reads the save's colours for the payload and the chips (SfxtSaveColours).
 target_sources(sfxt_game PRIVATE "${SFXT_GAME_DIR}/MemoryReader.cxx" "${SFXT_GAME_DIR}/CustomizeData.cxx" "${SFXT_GAME_DIR}/CustomizeEditor.cxx")
 
-add_library(sfxt_preview_image STATIC "${SFXT_ROOT}/src/preview/PreviewImage.cxx")
+add_library(sfxt_preview_image STATIC "${SFXT_ROOT}/src/preview/PreviewImage.cxx" "${SFXT_ROOT}/src/preview/LookFit.cxx")
 target_include_directories(sfxt_preview_image PUBLIC "${SFXT_ROOT}/src")
 target_compile_features(sfxt_preview_image PUBLIC cxx_std_20)
 target_compile_options(sfxt_preview_image PRIVATE /W4 /WX /permissive- "/d1trimfile:${SFXT_SOURCE_ROOT}")

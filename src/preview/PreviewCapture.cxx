@@ -1,6 +1,8 @@
 // A costume's picture from the drawn frame (PreviewCapture.hxx).
 #include "preview/PreviewCapture.hxx"
 
+#include "preview/LookFit.hxx"
+
 #include <windows.h>
 #include <d3d9.h>
 
@@ -64,16 +66,16 @@ std::optional<Bgra> ReadFrame(IDirect3DDevice9* device, std::string* why)
 	return ReadBackBuffer(device, why);
 }
 
-std::optional<Bgra> TakeLookPicture(IDirect3DDevice9* device, std::string* why)
+std::optional<Bgra> TakeLookSource(IDirect3DDevice9* device, std::string* why)
 {
 	const std::optional<Bgra> frame = ReadBackBuffer(device, why);
 	if (!frame) return std::nullopt;
-	const std::optional<Rect> box = PlaceBox(kDefaultBox, frame->width, frame->height);
+	const std::optional<Rect> box = PlaceBox(kSourceBox, frame->width, frame->height);
 	if (!box) {
 		*why = "the model's box is outside the " + std::to_string(frame->width) + "x" + std::to_string(frame->height) + " frame";
 		return std::nullopt;
 	}
-	return Shrink(Crop(*frame, *box), kPictureHeight);
+	return Shrink(Crop(*frame, *box), kSourceHeight);
 }
 
 } // namespace sfxt::preview

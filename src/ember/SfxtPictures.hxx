@@ -28,6 +28,7 @@
 #include "ui/SelectionArt.hxx"
 
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <future>
@@ -74,7 +75,8 @@ public:
 	// A costume's full-body picture, from the file the costume pass wrote (SfxtCostumes::PictureFile; none: not taken
 	// yet, which shows as loading, never as missing). Decoded on the frame it is first asked for, within the frame's
 	// budget; at most kLooksKept stay decoded (the team page shows two fighters' costumes), the least recently drawn go.
-	sf4e::ui::SelectionImage Look(int fighter, int costume, const std::optional<std::filesystem::path>& file);
+	// `revision`: the pictures' (SfxtLookCache PicturesRevision); a decoded one of another revision is decoded again.
+	sf4e::ui::SelectionImage Look(int fighter, int costume, const std::optional<std::filesystem::path>& file, std::uint32_t revision);
 	// Decodes, within kPrefetchBudget, the next pictures the picker shows that are not decoded yet: every face, then
 	// every Versus stage and Random's. Once all are, the archive kept for them goes, and the time they took is logged.
 	void Prefetch();
@@ -92,7 +94,8 @@ private:
 		ImTextureID texture = 0;
 		int width = 0, height = 0;
 		bool missing = false;
-		int drawn = 0; // the frame it was last asked for (a look's eviction)
+		int drawn = 0;              // the frame it was last asked for (a look's eviction)
+		std::uint32_t revision = 0; // a look's file revision
 	};
 	// The picture, decoded now if the frame's spending stays within `budget`.
 	sf4e::ui::SelectionImage Image(Kind kind, int id, int budget);

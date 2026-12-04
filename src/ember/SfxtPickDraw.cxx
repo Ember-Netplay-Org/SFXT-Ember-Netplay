@@ -51,7 +51,7 @@ constexpr float kLockedShade = .45f;
 // narrowest and widest it goes.
 constexpr sf4e::ui::CardShape kStageCardShape{9.f / 16, 96, 300};
 constexpr float kCaption = 26;
-// A costume's picture: 4:5, as the costume pass stores it (preview::kPictureHeight).
+// A costume's picture: 4:5, as the framing rule makes it (preview::FitRule).
 constexpr float kLookAspect = 5.f / 4;
 
 float S()
@@ -285,8 +285,8 @@ namespace {
 void DrawLookPicture(ImDrawList* draw, v2::Box box, const picks::SfxtFighter& member)
 {
 	v2::CardGround(draw, box, false, false, false);
-	const sf4e::ui::SelectionImage image =
-		overlay::Pictures().Look(member.id, member.costume, costumes::PictureFile(member.id, member.costume));
+	const sf4e::ui::SelectionImage image = overlay::Pictures().Look(member.id, member.costume,
+		costumes::PictureFile(member.id, member.costume), costumes::PicturesRevision());
 	if (!image.texture || image.width <= 0 || image.height <= 0) return;
 	const float inset = 3 * S();
 	const float factor = (std::min)((box.W() - 2 * inset) / static_cast<float>(image.width), (box.H() - 2 * inset) / static_cast<float>(image.height));

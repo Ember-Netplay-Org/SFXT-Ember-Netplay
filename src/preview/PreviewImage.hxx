@@ -45,10 +45,5 @@ std::vector<std::uint8_t> EncodePng(const Bgra& picture);
 // A PNG as EncodePng writes it (8-bit RGB, filters None and Sub), opaque; none for anything else.
 std::optional<Bgra> DecodePng(std::span<const std::uint8_t> file);
 
-// The Customize editor's model, 4:5, head to feet with the widest costumes' capes and claws inside, measured on its
-// frames at 1600x900, 1280x720 and 1280x1024 (Ryu, Ken, Chun-Li; EMBER_COSTUME_PREVIEWS.md section 6).
-inline constexpr ViewerBox kDefaultBox{0.50, 0.22, 0.608, 0.76};
-// A stored picture's height (its width 4:5): at 1080p a look is drawn at most about this tall, so it stays sharp.
-inline constexpr int kPictureHeight = 320;
 
 } // namespace sfxt::preview
