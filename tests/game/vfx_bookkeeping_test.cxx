@@ -199,7 +199,7 @@ void AGroupNamingAStrangerIsLeftAlone() {
 	books.Save(50, 0, b->System());
 	b->Group(0, 0xA, Battle::Object(1));
 	b->View().GroupAt(0)->ring[1] = VfxShared{0xDEAD000, 0}; // not one of the container's
-	CHECK_EQ(books.Restore(50).groups, 1);
+	CHECK_EQ(books.Restore(50).groupsStranger, 1);
 	CHECK_EQ(b->View().GroupCount(), 1);
 }
 

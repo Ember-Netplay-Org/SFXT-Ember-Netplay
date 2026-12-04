@@ -4,17 +4,17 @@
 #include <array>
 #include <cstring>
 
+#include "game/battle/ActorComponents.hxx"
 #include "game/battle/VfxContainer.hxx"
+#include "game/battle/VfxEffectLinks.hxx"
 
 namespace sfxt::game {
 namespace {
 
 constexpr std::size_t kLiveList = 0x58, kEcbLink = 4;
-constexpr std::size_t kActorComponents = 0x38;
-constexpr std::size_t kParticleVisualEcb = 0x108, kStageParticleEcb = 0x14;
+constexpr std::size_t kParticleVisualEcb = particle_visual::kEcb, kStageParticleEcb = 0x14;
 constexpr std::size_t kNodeNext = 0, kNodeObject = 8; // a Vfx container's list node (VfxContainer.hxx)
 constexpr std::size_t kMostEffects = 256;              // the effect pool's capacity
-constexpr std::size_t kMostComponents = 64;
 
 template <class T> T At(std::uintptr_t base, std::size_t offset) {
 	T value;
@@ -56,18 +56,12 @@ void Own(std::uintptr_t ecb, Live& live, EvaOwnership& audit) {
 // The effects an actor's components of class `component` hold at `ecbOffset`.
 void OwnByComponents(std::uintptr_t actor, std::uintptr_t component, std::size_t ecbOffset, Live& live, EvaOwnership& audit,
                      bool stage) {
-	const auto first = At<std::uintptr_t>(actor, kActorComponents), last = At<std::uintptr_t>(actor, kActorComponents + 4);
-	if (last < first || (last - first) / 8 > kMostComponents) {
-		audit.readable = false;
-		return;
-	}
-	for (std::uintptr_t entry = first; entry < last; entry += 8) {
-		const auto c = At<std::uintptr_t>(entry, 0);
-		if (!c || At<std::uintptr_t>(c, 0) != component) continue;
+	const bool readable = actor_components::ForEachOfClass(actor, component, [&](std::uintptr_t c) {
 		const auto ecb = At<std::uintptr_t>(c, ecbOffset);
 		if (ecb && stage) ++audit.stageOwners;
 		Own(ecb, live, audit);
-	}
+	});
+	if (!readable) audit.readable = false;
 }
 
 } // namespace
