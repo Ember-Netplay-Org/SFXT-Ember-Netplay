@@ -94,6 +94,10 @@ bool NetplayBattle::StartSession(const SessionPlan& plan, std::string* why) {
 		*why = std::string("no battle waits for its session (") + Name(phase_) + ")";
 		return false;
 	}
+	if (plan.localSide != 0 && plan.localSide != 1) { // the remote's side is the other one: index it only for a real side
+		*why = "a session plan with local side " + std::to_string(plan.localSide) + " (0 or 1)";
+		return false;
+	}
 	RollbackSession::Config config;
 	config.localPlayer = plan.localSide;
 	config.localPort = plan.localPort;
