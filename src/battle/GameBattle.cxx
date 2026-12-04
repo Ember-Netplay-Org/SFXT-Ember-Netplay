@@ -91,7 +91,7 @@ private:
 
 GameBattle::GameBattle(const BattleAddresses& a, GameModules modules, netplay::LogSink log, const void* image)
 	: addresses_(&a), modules_(modules), log_(std::move(log)), image_(image), extras_(modules.engine), flow_(modules.engine),
-	  sim_(a, modules.pads, modules.sound, modules.hud, modules.effects, image), hash_(a), images_(hash_) {}
+	  sim_(a, modules.pads, modules.sound, modules.hud, modules.effects, image), hash_(a), images_(hash_, image) {}
 
 GameBattle::~GameBattle() {
 	Unbind();

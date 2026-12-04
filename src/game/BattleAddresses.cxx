@@ -25,12 +25,14 @@ template <std::size_t N> constexpr std::array<short, N / 3> Sig(const char (&tex
 #define DATA(group, field, steam, community)
 #define OFFSET(group, field, steam, community)
 #define RING(group, field, key)
+#define SEED(group, field, steamCtor, communityCtor, at)
 #include "BattleAddresses.inc"
 #undef CODE
 #undef VTABLE
 #undef DATA
 #undef OFFSET
 #undef RING
+#undef SEED
 
 constexpr MementoEntry kSteamMementos[] = {
 #include "MementoTable.inc"
@@ -51,12 +53,14 @@ constexpr BattleAddresses Make(ExeBuild build) {
 #define DATA(group, field, s, c) a.group.field = Global{Pick(steam, s, c)};
 #define OFFSET(group, field, s, c) a.group.field = Pick(steam, s, c);
 #define RING(group, field, key) a.rings.Add(a.group.field, key);
+#define SEED(group, field, steamCtor, communityCtor, at) a.seeds.Add(a.group.field, at);
 #include "BattleAddresses.inc"
 #undef CODE
 #undef VTABLE
 #undef DATA
 #undef OFFSET
 #undef RING
+#undef SEED
 	a.objects.mementos = steam ? kSteamMementos : kCommunityMementos;
 	a.objects.mementoCount = steam ? std::size(kSteamMementos) : std::size(kCommunityMementos);
 	return a;

@@ -9,6 +9,9 @@
 //                                                             disassembly; no exe can check it (0: not verified there)
 //   RING(group, field, key offset)                            the memento ring of VTABLE row group.field's class (one
 //                                                             offset for both builds; see the RING rows)
+//   SEED(group, field, steam ctor, community ctor, offset)    VTABLE row group.field's class embeds an EmRandom at that
+//                                                             offset, written by the constructor at the VAs (see the
+//                                                             SEED rows)
 //
 // VAs are at the preferred base 0x400000. 0 = absent in that build. Sources are cited per group; where the design
 // document and the exe disagree the exe wins and the group says so.
@@ -119,6 +122,18 @@ DATA(rng, emRandomSingleton, 0x1331994, 0x132B76C)
 DATA(rng, emEffectSeed, 0x11D01F8, 0x11C9FF8)
 VTABLE(rng, emRandom, 0xE34F84, 0xE2FF54, ".?AVEmRandom@Eva@XG@@")
 
+// E9's classes (BattleExtras, the embedded seeds): every memento class whose objects embed an XG::Eva::EmRandom (its
+// vftable word, then the 32-bit seed), at the EmRandom's offset in the object. tools/check_addresses.py reads each row's
+// constructor in each exe: up to its first `ret` before int3 padding it must write the class's vftable at [reg] and
+// rng.emRandom's at [reg + offset]. The list is complete for the memento table: an exe-wide search of rng.emRandom's
+// immediate (2026-12-03, both exes) finds it written at [reg + disp] by these two classes' constructors and destructors
+// (S 0x8DD170, 0x8579E0) and otherwise only in classes no memento table lists (Decor::RemixComponent +0x28,
+// Decor::ReactionComponent +0xC8, a Field::Detail::Resource part +0x100, Eva's effect objects +0x9C, +0x80, +0x130),
+// in mementos themselves (S 0x47DD40: the fighter's memento +0x1B78, +0x1BD8) and in the global singletons. The lab's
+// seed audit (lab/SeedAudit) scans live objects and reports any class or offset this table misses.
+SEED(objects, charaActor, 0x8DD8F0, 0x8D8700, 0x1C28)
+SEED(objects, aiActor, 0x857E90, 0x852CB0, 0x210)
+
 // The job scheduler singleton (XG::SFTK::JobScheduler, made by S 0x7A53F0; [IDA] S, Community by the bytes of
 // JobManager_RunList's call, `mov edi, offset scheduler; call JobList_RunWithWorkers`, one match). Its +0x40 says whether
 // job lists go to the worker threads (SimFrame runs simulated updates with it cleared).
@@ -177,6 +192,12 @@ CODE(patches, saveRequest, 0x8029E0, 0x7FD7E0, "55 8B EC 83 E4 F8 6A FF 68 ?? ??
 CODE(patches, suspendStateUpdate, 0x886F90, 0x881DC0, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 30 53")
 // MatchStart's fighter seeding (stdcall director): kBuilds matchSeed (the 41st address column of src/sfxt/System.cxx).
 CODE(patches, matchSeed, 0x8B8270, 0x8B3090, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 18 53 56 57 A1")
+// Action::AttackHolder's constructor (stdcall holder, returns it; the fighters' and projectiles' ActionComponent +0x90):
+// it zeroes +0x18..+0x98 and never writes +0x98, the attack flags word the holder's per-frame reset (vf3, S 0x88CC50 /
+// C 0x887A70: `mov [ecx+98h], 0C000h`) and its full reset (vf1) set and vf8 ORs an attack's bits 14..17 into. The
+// fighter's memento copies +0x18..+0x9C (EMBER_DETERMINISM.md cause C5). [IDA] S, Community by names-community.tsv
+// (method hash); the signature runs to the holder's vftable store.
+CODE(patches, attackHolderCtor, 0x478900, 0x478D00, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 53 56 57 A1 ?? ?? ?? ?? 33 C5 50 8D 45 F4 64 A3 00 00 00 00 8B 7D 08 8D 4F 04 33 F6 C7 07")
 
 // Effects under rollback (EMBER_EFFECTS_ROLLBACK.md 6.2, 8.c, 8.d, 8.g, 9.4), moved here from the effects module's own
 // EffectBuild table (package C5): the XG::Eva::EmEffect manager object and its vftable; the functions the Vfx container's
