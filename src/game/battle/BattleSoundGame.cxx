@@ -2,7 +2,10 @@
 
 #include <windows.h>
 
+#include <intrin.h>
+
 #include <algorithm>
+#include <cstring>
 #include <optional>
 #include <utility>
 
@@ -144,7 +147,21 @@ bool GameSound::IsPlaying(void* actor, std::uint32_t handle) const {
 	return PlayerPlays(SoundPlayer(actor, handle));
 }
 
-GameSound::GameSound(HookSet& hooks, BattleSound& sound, const BattleAddresses& a, const void* image) : sound_(sound) {
+namespace {
+
+// The size of the loaded exe (its PE header's SizeOfImage), the span a caller's address must fall in.
+std::uint32_t ImageSize(const void* image) {
+	const auto* bytes = static_cast<const std::uint8_t*>(image);
+	std::uint32_t pe = 0, size = 0;
+	std::memcpy(&pe, bytes + 0x3C, sizeof pe);
+	std::memcpy(&size, bytes + pe + 0x50, sizeof size);
+	return size;
+}
+
+} // namespace
+
+GameSound::GameSound(HookSet& hooks, BattleSound& sound, const BattleAddresses& a, const void* image)
+	: sound_(sound), image_(image), imageSize_(ImageSize(image)) {
 	s_owner = this;
 	auto at = [image](const Code& code) { return reinterpret_cast<std::uintptr_t>(Resolve(code.va, image)); };
 	play_ = Resolve(a.sound.play.va, image);
@@ -320,11 +337,32 @@ ChainStep GameSound::RunVoiceChain(std::uint32_t voiceObject) {
 
 // The detours ---------------------------------------------------------------------------------------------------------
 
+// Where a play or a stop came from in the exe: the return addresses on the stack above the detour that point just past a
+// call instruction in the exe (a scan, since the game's frames carry no frame pointers), innermost first, as
+// preferred-base VAs. Only when the sound lines are logged.
+BattleSound::CallerPath GameSound::Callers(const void* stack) const {
+	BattleSound::CallerPath path;
+	if (!sound_.Detailed()) return path;
+	const auto base = reinterpret_cast<std::uintptr_t>(image_);
+	const auto* word = static_cast<const std::uintptr_t*>(stack);
+	for (std::size_t i = 0; i < kStackWords && path.count < path.va.size(); ++i) {
+		const std::uintptr_t at = word[i];
+		if (at < base + 0x1000 + 6 || at >= base + imageSize_) continue;
+		const auto* code = reinterpret_cast<const std::uint8_t*>(at);
+		const bool call = code[-5] == 0xE8 || (code[-2] == 0xFF && (code[-1] & 0x38) == 0x10) ||
+		                  (code[-3] == 0xFF && (code[-2] & 0x38) == 0x10) || (code[-6] == 0xFF && (code[-5] & 0x38) == 0x10);
+		if (call) path.va[path.count++] = static_cast<std::uint32_t>(at - base + kPreferredBase);
+	}
+	return path;
+}
+
 std::uint32_t __fastcall GameSound::PlayDetour(void* actor, void*, int category, int a, int b, int cue, int e) {
+	s_owner->sound_.NoteCaller("play", s_owner->Callers(_AddressOfReturnAddress()));
 	return s_owner->sound_.OnPlay({actor, category, a, b, cue, e});
 }
 
 int __fastcall GameSound::StopDetour(void* actor, void*, std::uint32_t handle) {
+	s_owner->sound_.NoteCaller("stop", s_owner->Callers(_AddressOfReturnAddress()));
 	if (s_owner->sound_.OnStop(actor, handle)) return 0;
 	return s_owner->StopReal(actor, handle);
 }

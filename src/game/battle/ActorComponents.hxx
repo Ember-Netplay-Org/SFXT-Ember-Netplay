@@ -19,16 +19,21 @@ template <class T> T Word(std::uintptr_t base, std::size_t offset) {
 	return value;
 }
 
+// visit(component) for every component of `actor`. False when the words at +0x38 are not such a vector (nothing visited).
+template <class F> bool ForEachComponent(std::uintptr_t actor, F&& visit) {
+	const auto first = Word<std::uintptr_t>(actor, kVector), last = Word<std::uintptr_t>(actor, kVector + 4);
+	if (last < first || (last - first) % kEntry || (last - first) / kEntry > kMostComponents) return false;
+	for (std::uintptr_t entry = first; entry < last; entry += kEntry)
+		if (const auto component = Word<std::uintptr_t>(entry, 0)) visit(component);
+	return true;
+}
+
 // visit(component) for every component of `actor` whose vftable is `vtable`. False when the words at +0x38 are not
 // such a vector (nothing visited).
 template <class F> bool ForEachOfClass(std::uintptr_t actor, std::uintptr_t vtable, F&& visit) {
-	const auto first = Word<std::uintptr_t>(actor, kVector), last = Word<std::uintptr_t>(actor, kVector + 4);
-	if (last < first || (last - first) % kEntry || (last - first) / kEntry > kMostComponents) return false;
-	for (std::uintptr_t entry = first; entry < last; entry += kEntry) {
-		const auto component = Word<std::uintptr_t>(entry, 0);
-		if (component && Word<std::uintptr_t>(component, 0) == vtable) visit(component);
-	}
-	return true;
+	return ForEachComponent(actor, [&](std::uintptr_t component) {
+		if (Word<std::uintptr_t>(component, 0) == vtable) visit(component);
+	});
 }
 
 // The first component of `actor` whose vftable is `vtable`; 0 without one.
