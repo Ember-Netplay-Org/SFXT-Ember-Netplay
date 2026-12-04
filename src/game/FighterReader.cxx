@@ -88,6 +88,12 @@ const char* Describe(FighterState state) {
 	return kNames[static_cast<std::size_t>(state)];
 }
 
+std::optional<std::uint8_t> SideOfCharaIndex(std::uint32_t index) {
+	constexpr std::uint32_t kCharaIndices = 4; // two sides of two fighters
+	if (index >= kCharaIndices) return std::nullopt;
+	return static_cast<std::uint8_t>(index / 2);
+}
+
 std::optional<ActionScript> ReadActionScript(const std::uint8_t* script, std::size_t size) {
 	if (!script || size < 0x20) return std::nullopt;
 	ActionScript read;
@@ -203,25 +209,26 @@ FighterFrames FighterReader::Read(void* system) {
 	battle.ForEachActor([&](void* actor) {
 		if (battle.Is(actor, addresses_->objects.projectileActor)) {
 			const ActionFrame projectile = MoveOf(actor);
-			if (projectile.valid && projectile.action >= 0) {
-				frames.projectiles.push_back({actor, projectile.action, projectile.frame});
-				// Whose it is is not read: the viewer draws a projectile's boxes as side 1's.
-				PlaceBoxes(actor, projectile, kProjectilePoint, kProjectilePoint, 0, frames.boxes);
-			}
+			if (!projectile.valid || projectile.action < 0) return;
+			const std::uint32_t owner = At<std::uint32_t>(actor, kProjectileOwner);
+			frames.projectiles.push_back({actor, projectile.action, projectile.frame, owner});
+			// Its boxes are its owner's side's; a projectile with no owner (not handed out) draws none.
+			if (const std::optional<std::uint8_t> side = SideOfCharaIndex(owner))
+				PlaceBoxes(actor, projectile, kProjectilePoint, kProjectilePoint, *side, frames.boxes);
 			return;
 		}
 		if (!battle.Is(actor, addresses_->objects.charaActor) || !At<std::uint32_t>(actor, kOnPoint)) return;
-		const std::uint32_t side = At<std::uint32_t>(actor, kCharaIndex) / 2;
+		const std::optional<std::uint8_t> side = SideOfCharaIndex(At<std::uint32_t>(actor, kCharaIndex));
 		const std::optional<FighterState> state = StateOf(actor);
-		if (side > 1 || !state) return;
-		FighterFrame& frame = frames.sides[side];
+		if (!side || !state) return;
+		FighterFrame& frame = frames.sides[*side];
 		frame.valid = true;
 		frame.state = *state;
 		frame.frozen = At<std::uint32_t>(actor, net::kActorExpired) == 0;
 		frame.facingLeft = At<std::uint32_t>(actor, kFacing) == 1;
 		frame.actor = actor;
 		frame.move = MoveOf(actor);
-		PlaceBoxes(actor, frame.move, kPointA, kPointB, static_cast<std::uint8_t>(side), frames.boxes);
+		PlaceBoxes(actor, frame.move, kPointA, kPointB, *side, frames.boxes);
 	});
 	battle.ForEachDirector([&](void* director) {
 		if (!battle.Is(director, addresses_->objects.viewDirector)) return;

@@ -28,19 +28,19 @@ namespace training = sf4e::training;
 // script read in a battle with its attack boxes.
 class MeterLog {
 public:
-	void Note(const training::MeterView& view, const sfxt::game::FighterFrames& fighters, bool projectileOut);
+	void Note(const training::MeterView& view, const sfxt::game::FighterFrames& fighters, const ProjectilesOut& out);
 
 private:
 	std::array<bool, 2> moving_{};
 	std::array<int, 2> moveScript_{{-1, -1}};
 	std::array<bool, 2> scriptSeen_{};
 	bool measured_ = false, invalid_ = false;
-	// The projectiles that came out, the first few of each battle logged.
+	// The projectiles that came out, the first few of each side in each battle logged.
 	static constexpr int kLoggedProjectiles = 5;
-	int projectilesOut_ = 0;
+	std::array<int, 2> projectilesOut_{};
 };
 
-void MeterLog::Note(const training::MeterView& view, const sfxt::game::FighterFrames& fighters, bool projectileOut) {
+void MeterLog::Note(const training::MeterView& view, const sfxt::game::FighterFrames& fighters, const ProjectilesOut& out) {
 	for (int side = 0; side < 2; ++side) {
 		const auto& move = view.moves[side];
 		const sfxt::game::ActionFrame& script = fighters.sides[side].move;
@@ -58,8 +58,15 @@ void MeterLog::Note(const training::MeterView& view, const sfxt::game::FighterFr
 				boxes.empty() ? " none" : boxes.c_str());
 		}
 	}
-	if (projectileOut && ++projectilesOut_ <= kLoggedProjectiles)
-		sfxt::Log("frame meter: a projectile came out (%zu with a script)", fighters.projectiles.size());
+	for (int side = 0; side < 2; ++side) {
+		if (!out[side] || ++projectilesOut_[side] > kLoggedProjectiles) continue;
+		std::string owners;
+		for (const sfxt::game::ProjectileFrame& projectile : fighters.projectiles) owners += " " + std::to_string(static_cast<int>(projectile.owner));
+		const sfxt::game::FighterFrame& other = fighters.sides[1 - side];
+		sfxt::Log("frame meter: P%d's projectile came out; P%d in %s, script %d frame %.0f; owners of the %zu with a script:%s", side + 1,
+			2 - side, other.valid ? sfxt::game::Describe(other.state) : "not read", other.move.action, other.move.frame,
+			fighters.projectiles.size(), owners.c_str());
+	}
 	const auto& reading = view.advantage;
 	if (reading.valid && !measured_)
 		sfxt::Log("frame meter: P%d's %s: P1 %+d, P2 %+d%s", reading.attacker + 1, reading.blocked ? "block" : "hit", reading.frames[0],
@@ -115,7 +122,7 @@ void AfterUpdate(void* system) {
 	const std::array<unsigned, 2> inputs = TrainingLabInputs();
 	for (int side = 0; side < 2; ++side) samples[side].input = inputs[side] & training::FightButtons;
 	followed.meter.Observe(++followed.tick, samples);
-	followed.log.Note(followed.meter.View(), fighters, followed.feed.ProjectileCameOut());
+	followed.log.Note(followed.meter.View(), fighters, followed.feed.ProjectilesCameOut());
 	// The hitbox viewer reads the same frame's boxes, while it is on.
 	if (options.hitboxes) ReadHitboxes(fighters);
 	else ForgetHitboxes();

@@ -39,11 +39,12 @@ FighterFrame Playing(FighterState state, int action, float frame, std::vector<sf
 // A projectile actor of the pool (the address of a local stands in for one).
 const int kPooled = 0;
 
-// Both fighters; `projectileFrame` >= 0: the pooled projectile plays its script at that frame.
-sfxt::game::FighterFrames Both(FighterFrame p1, FighterFrame p2, float projectileFrame = -1) {
+// Both fighters; `projectileFrame` >= 0: the pooled projectile of the fighter with chara index `owner` (side * 2 +
+// member) plays its script at that frame.
+sfxt::game::FighterFrames Both(FighterFrame p1, FighterFrame p2, float projectileFrame = -1, std::uint32_t owner = 0) {
 	sfxt::game::FighterFrames frames;
 	frames.sides = {p1, p2};
-	if (projectileFrame >= 0) frames.projectiles.push_back({&kPooled, 0, projectileFrame});
+	if (projectileFrame >= 0) frames.projectiles.push_back({&kPooled, 0, projectileFrame, owner});
 	return frames;
 }
 
@@ -136,13 +137,35 @@ TEST_CASE("a fireball's script: startup until the projectile comes out, that fra
 		const float lingering = throwNumber == 0 ? -1.f : 40.f;
 		CHECK(feed.Feed(Both(Playing(FighterState::Skill, 70, 5, {}), stand, lingering))[0].hits == Phase::Before);
 		CHECK(feed.Feed(Both(Playing(FighterState::Skill, 70, 6, {}), stand, 0))[0].hits == Phase::Out);
-		CHECK(feed.ProjectileCameOut());
+		CHECK(feed.ProjectilesCameOut() == ProjectilesOut{true, false});
 		CHECK(feed.Feed(Both(Playing(FighterState::Skill, 70, 7, {}), stand, 1))[0].hits == Phase::Done);
-		CHECK(!feed.ProjectileCameOut());
+		CHECK(feed.ProjectilesCameOut() == ProjectilesOut{false, false});
 		feed.Feed(Both(stand, stand, 30));
 	}
 	// A script that could not be read: no phase, the library's Attack cell.
 	FighterFrame unread = In(FighterState::Skill);
 	CHECK(feed.Feed(Both(unread, stand))[0].hits == Phase::Untimed);
 	CHECK(training::ClassifyMeter(feed.Feed(Both(unread, stand))[0]) == training::MeterKind::Attack);
+}
+
+TEST_CASE("a projectile is its owner's alone: the other fighter's boxless move stays in its startup")
+{
+	MeterFeed feed;
+	// Both throw fireballs (boxless scripts); P2's partner's chara index is 3, side 2.
+	const FighterFrame p1 = Playing(FighterState::Skill, 70, 5, {});
+	const FighterFrame p2 = Playing(FighterState::Skill, 71, 5, {});
+	feed.Feed(Both(p1, p2));
+	for (const std::uint32_t owner : {2u, 3u}) {
+		const MeterPair out = feed.Feed(Both(p1, p2, 0, owner));
+		CHECK(feed.ProjectilesCameOut() == ProjectilesOut{false, true});
+		CHECK(out[0].hits == Phase::Before);
+		CHECK(out[1].hits == Phase::Out);
+		feed.Feed(Both(Playing(FighterState::Stand, 0, 0, {}), Playing(FighterState::Stand, 0, 0, {}), 30, owner));
+		feed.Feed(Both(p1, p2, 30, owner));
+	}
+	// A projectile no fighter owns (never handed out: -1) is nobody's.
+	const MeterPair none = feed.Feed(Both(p1, p2, 0, ~0u));
+	CHECK(feed.ProjectilesCameOut() == ProjectilesOut{false, false});
+	CHECK(none[0].hits == Phase::Before);
+	CHECK(none[1].hits == Phase::Before);
 }
