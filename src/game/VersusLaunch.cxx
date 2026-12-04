@@ -32,8 +32,8 @@
 //   +0x94 charas +0x50..+0x59 gems the game's select: local gem set                five 0xFFFF words            gems off
 //   +0x94 charas +0x5A, +0x68      chara info ctor leaves them (stack bytes)       0                            stack bytes differ per machine
 //   +0xB8, +0xBC screen            ScreenSettings +0x18, +0x1C                     1, 1                         a default save's
-//   +0xC0, +0xC4 screen            ScreenSettings +0x04, +0x08 less/more 100 when  0, 0                         a default save's on a wide window
-//                                  the window is not wide (window aspect)
+//   +0xC0, +0xC4 screen            ScreenSettings +0x04, +0x08 less/more 100 when  NOT FORCED: this machine's   presentation only (the HUD's
+//                                  the window is not wide (window aspect)          own (setting::kOwnScreen)    bars; no simulation reader)
 //   +0x104..+0x183                 the game's table; [16] = 1 by ScreenSettings    the table (settingDefaults)  a local option
 //                                  +0x0C
 // The fighters (+0x94: code, costume + 1, colour + 1, partner flag), the stage and floor (+0xA4) and the stage's BGM
@@ -113,8 +113,6 @@ void ForceSetting(std::uint8_t* data, const BattleLaunch& launch, std::span<cons
 	At<std::uint32_t>(data, 0x70) = launch.seed;
 	At<int>(data, 0xB8) = 1;
 	At<int>(data, 0xBC) = 1;
-	At<int>(data, 0xC0) = 0;
-	At<int>(data, 0xC4) = 0;
 	std::memcpy(data + kScreenDefaults, defaults.data(), defaults.size());
 	Each(data, kTeams, kTeamRecord, [](std::uint8_t* side, int) {
 		ClearEmptyName(side);
@@ -153,8 +151,10 @@ std::vector<std::string> DescribeSetting(const std::uint8_t* data) {
 		for (std::size_t i = 0; i < n; ++i) line += (std::snprintf(b, sizeof b, "%02x", p[i]), b);
 		return line;
 	};
-	std::vector<std::string> lines = {hex("+0x00", data, 0x74), hex("+0xa4", data + 0xA4, 0x14), hex("+0xb8", data + 0xB8, 0x1C),
-		hex("+0x104", data + 0x104, 0x80)};
+	// The screen group without this machine's own screen adjust (setting::kOwnScreen).
+	constexpr std::size_t kOwnEnd = setting::kOwnScreen + setting::kOwnScreenSize;
+	std::vector<std::string> lines = {hex("+0x00", data, 0x74), hex("+0xa4", data + 0xA4, 0x14),
+		hex("+0xb8", data + 0xB8, setting::kOwnScreen - 0xB8), hex("+0xc8", data + kOwnEnd, 0xD4 - kOwnEnd), hex("+0x104", data + 0x104, 0x80)};
 	for (const std::size_t v : {setting::kTeams, setting::kPlayers, setting::kCharas}) {
 		const std::uint8_t* begin = *reinterpret_cast<const std::uint8_t* const*>(data + v);
 		const std::uint8_t* end = *reinterpret_cast<const std::uint8_t* const*>(data + v + 4);

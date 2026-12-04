@@ -189,11 +189,13 @@ bool PointerWord(std::size_t offset) {
 }
 
 void ExpectSame(const FakeSetting& a, const FakeSetting& b) {
-	for (std::size_t i = 0; i < setting::kSize; ++i)
-		if (!PointerWord(i) && a.data[i] != b.data[i]) {
+	for (std::size_t i = 0; i < setting::kSize; ++i) {
+		const bool own = i >= setting::kOwnScreen && i < setting::kOwnScreen + setting::kOwnScreenSize; // each machine's
+		if (!PointerWord(i) && !own && a.data[i] != b.data[i]) {
 			std::fprintf(stderr, "Setting +0x%zx differs: %02x vs %02x\n", i, a.data[i], b.data[i]);
 			CHECK(false);
 		}
+	}
 	CHECK(a.teams == b.teams);
 	CHECK(a.players == b.players);
 	CHECK(a.charas == b.charas);
@@ -242,8 +244,8 @@ void WritesEveryForcedField() {
 	CHECK_EQ(Get<std::uint32_t>(d, 0x70), 0x1234ABCDu);
 	CHECK_EQ(Get<int>(d, 0xB8), 1);
 	CHECK_EQ(Get<int>(d, 0xBC), 1);
-	CHECK_EQ(Get<int>(d, 0xC0), 0);
-	CHECK_EQ(Get<int>(d, 0xC4), 0);
+	CHECK_EQ(Get<int>(d, 0xC0), kOdd.screen4 - 100); // this machine's own (a window that is not wide): not forced
+	CHECK_EQ(Get<int>(d, 0xC4), kOdd.screen8 + 100);
 	CHECK(!std::memcmp(d + setting::kScreenDefaults, defaults.data(), defaults.size()));
 	for (std::size_t side = 0; side < 2; ++side) {
 		const std::uint8_t* record = s.teams.data() + side * setting::kTeamRecord;
@@ -292,7 +294,7 @@ void TwoMachinesBuildTheSameSetting() {
 	ExpectSame(again, odd);
 	// And the dumps two machines' logs compare are equal but for the pointer words.
 	const std::vector<std::string> a = DescribeSetting(odd.data.data()), b = DescribeSetting(clean.data.data());
-	CHECK_EQ(a.size(), std::size_t{7});
+	CHECK_EQ(a.size(), std::size_t{8});
 	CHECK_EQ(a.size(), b.size());
 	for (std::size_t i = 0; i < a.size(); ++i) CHECK_EQ(a[i], b[i]); // the plain ranges, then the vectors' elements
 }
