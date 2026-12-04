@@ -49,7 +49,7 @@ struct EffectsReport {
 	EffectStateStats pools;        // zero without pools
 	std::size_t held = 0;          // deaths the reclaim still holds
 	std::uint32_t reclaimOverflows = 0;
-	std::uint32_t killsRepeated = 0;  // reclaims a restore undid whose kill the replay made again (VfxReclaim)
+	OwedKillCounts owedKills;         // reclaims a restore undid, by what the replay did with each (VfxReclaim)
 	VfxBookkeepingRestore books;      // the containers' bookkeeping the restores put back, and left as it was (VfxBookkeeping)
 	std::uint32_t stageEffects = 0; // stage effects made or freed inside frames: each forgot the pools' saved frames
 };
@@ -117,6 +117,7 @@ private:
 	static BattleEffects* s_owner;
 	static int __fastcall ReclaimShim(void* container, void* edx);
 	static int __fastcall AliveShim(void* actor, void* edx);
+	OwedKill RepeatKill(VfxContainer container, VfxIncarnation owed);
 	static int __fastcall ActorUpdateShim(void* actor, void* edx, float dt);
 	static int __fastcall FieldUpdateShim(void* field, void* edx);
 	static int __fastcall FieldSignalShim(void* field, void* edx, void* signal);

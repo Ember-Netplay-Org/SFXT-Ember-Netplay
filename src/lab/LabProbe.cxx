@@ -82,6 +82,7 @@ void LabProbe::Begin(void* system, const game::BattleAddresses& addresses) {
 	liveKeys_ = {};
 	danglingLogged_ = 0;
 	unreadableLogged_ = false;
+	unbalanced_ = {};
 	owners_ = {};
 }
 
@@ -122,6 +123,7 @@ bool LabProbe::Save(int slot, int frame) {
 		const game::VfxCensus c = game::CountVfx(View(), static_cast<std::int32_t>(key.hi));
 		netplay::Logf(log_, "x1: save %d key {%u,%d} vfx %d stamped-after %d pending %d%s", frame, key.lo,
 		              static_cast<std::int32_t>(key.hi), c.listed, c.above, c.pending, c.readable ? "" : " (a list did not walk)");
+		CheckStacks("save", frame);
 	}
 	return true;
 }
@@ -135,15 +137,7 @@ bool LabProbe::Load(int slot) {
 	if (!loaded || !x1_) return loaded;
 	const game::FrameKey key = game_.SavedKey(slot);
 	const game::VfxCensus after = game::CountVfx(View(), static_cast<std::int32_t>(key.hi));
-	int index = 0;
-	View().ForEachObject([&](void* object) {
-		if (!View().Is(object, addresses_->objects.vfxContainer)) return;
-		const game::VfxContainerView c(object);
-		if (!c.StackPlausible())
-			netplay::Logf(log_, "x1: restore %u: Vfx container #%d's stack is not plausible: next free %d of capacity %d, lists %u + %u",
-			              key.lo, index, static_cast<std::int16_t>(c.NextFree()), c.Capacity(), c.ListSize(0), c.ListSize(1));
-		++index;
-	});
+	CheckStacks("restore", static_cast<int>(key.lo));
 	netplay::Logf(log_, "x1: restore %u killed %d kept %d dangling %d", key.lo, before - after.listed, after.listed, after.above);
 	if (after.above > 0 && danglingLogged_++ < kDanglingLinesAtMost)
 		netplay::Logf(log_, "x1: DANGLING: %d live Vfx objects born after the restored frame %u (hi %d)", after.above, key.lo,
@@ -153,6 +147,23 @@ bool LabProbe::Load(int slot) {
 		netplay::Logf(log_, "x1: a Vfx container's live list did not walk as a std::list: the census is partial");
 	}
 	return true;
+}
+
+// Every container's slots after a save or a load (game::AccountStack): each one free once, listed or pending. A container
+// is logged when it first goes out of balance and when it comes back, so the first line names the update that gave a
+// slot back twice (or lost one).
+void LabProbe::CheckStacks(const char* when, int frame) {
+	std::size_t index = 0;
+	View().ForEachObject([&](void* object) {
+		if (!View().Is(object, addresses_->objects.vfxContainer) || index >= unbalanced_.size()) return;
+		const game::VfxStackAccount a = game::AccountStack(game::VfxContainerView(object));
+		const bool unbalanced = !a.Balanced();
+		if (unbalanced != unbalanced_[index])
+			netplay::Logf(log_, "x1: %s %d: Vfx container #%zu %s: next free %d of %d, free %d (twice %d, listed %d), listed %d, pending %d%s",
+			              when, frame, index, unbalanced ? "OUT OF BALANCE" : "balanced again", a.nextFree, a.capacity, a.free,
+			              a.duplicateFree, a.listedFree, a.listed, a.pending, a.readable ? "" : " (not readable)");
+		unbalanced_[index++] = unbalanced;
+	});
 }
 
 void LabProbe::Advance(const netplay::FrameInputs& inputs, netplay::FramePass pass) {

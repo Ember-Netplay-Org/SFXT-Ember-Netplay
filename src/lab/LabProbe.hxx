@@ -6,7 +6,8 @@
 //   - the whole save and the whole load, timed (LabClock), beside GameBattle's per-step times;
 //   - with X1 on, the frame key's lines (the state-graft engineer's list): per save `x1: save F key {lo,hi} vfx N
 //     stamped-after K` (K: live Vfx objects with a spawn id above hi), per load `x1: restore F killed K kept M dangling D`
-//     (D: live Vfx objects with a spawn id above the restored key's hi, which must stay 0), from game::CountVfx;
+//     (D: live Vfx objects with a spawn id above the restored key's hi, which must stay 0), from game::CountVfx, and
+//     after both, a line when a container's slots go out of balance or come back (game::AccountStack);
 //   - after every load, the orphan audit (game::AuditEvaOwners: every live Eva effect has exactly one owner): an `eva:`
 //     line for each of the first unclean restores, and the battle's count in its summary (OwnersLine).
 // Reads the game, never writes it. Game thread only.
@@ -105,6 +106,8 @@ private:
 	VfxTraceLog::Counts traceLogged_{};
 	std::uint32_t reclaimsLogged_ = 0;
 	bool unreadableLogged_ = false;
+	void CheckStacks(const char* when, int frame);
+	std::array<bool, 32> unbalanced_{}; // per container, in the System's order: out of balance at the last check
 	struct Owners {
 		unsigned audits = 0, unclean = 0, logged = 0;
 		int orphans = 0, shared = 0, dangling = 0, live = 0; // the worst of each

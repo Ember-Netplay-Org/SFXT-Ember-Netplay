@@ -25,6 +25,23 @@ bool RingOwned(const VfxContainerView& view, const VfxGroup& group) {
 	return true;
 }
 
+// The container's own shared_ptr of `object` (its owner array's entry), or an empty one when it is not the container's.
+VfxShared OwnedShared(const VfxContainerView& view, std::uint32_t object) {
+	for (std::size_t i = 0; i < view.Capacity(); ++i)
+		if (view.Owner(i).object == object) return view.Owner(i);
+	return {};
+}
+
+// A stack entry written as the game writes one (a shared_ptr assignment): the new object's count up, the replaced
+// entry's down. Every object is also held by the owner array, so no count reaches zero.
+void SetStackEntry(VfxContainerView& view, std::size_t index, VfxShared entry) {
+	const VfxShared old = view.FreeEntry(index);
+	if (old == entry) return;
+	if (entry.control) AddUses(entry.control, 1);
+	if (old.control) AddUses(old.control, -1);
+	view.SetFreeEntry(index, entry);
+}
+
 } // namespace
 
 VfxBookkeeping::VfxBookkeeping() : ring_(kRollbackWindowFrames) {}
@@ -78,23 +95,18 @@ VfxBookkeepingRestore VfxBookkeeping::Restore(std::uint32_t frame) {
 	return result;
 }
 
-// The saved free region, in its order, from the live entries (each live entry used once); the rest below it.
+// The saved free region, in its order, each entry the container's own shared_ptr of its object. The entries below it
+// are the stack's history (a spawn copies its entry out and leaves it; a give-back overwrites whatever entry is next):
+// nothing reads them, so they stay as they are. (Before 2026-12-04 the region was rebuilt by permuting the live
+// entries, which assumed every object kept an entry somewhere: a give-back had overwritten some, and two restores of
+// 492 left the stack as it was.)
 bool VfxBookkeeping::RestoreFreeStack(VfxContainerView& view, const Container& saved) {
-	std::array<VfxShared, kMaxCapacity> live{}, put{};
-	std::array<bool, kMaxCapacity> taken{};
-	for (std::size_t i = 0; i < saved.capacity; ++i) live[i] = view.FreeEntry(i);
+	std::array<VfxShared, kMaxCapacity> put{};
 	for (std::size_t i = saved.nextFree; i < saved.capacity; ++i) {
-		std::size_t j = 0;
-		while (j < saved.capacity && (taken[j] || live[j].object != saved.free[i])) ++j;
-		if (j == saved.capacity) return false;
-		taken[j] = true;
-		put[i] = live[j];
+		put[i] = OwnedShared(view, saved.free[i]);
+		if (!put[i].object) return false;
 	}
-	std::size_t below = 0;
-	for (std::size_t i = 0; i < saved.capacity; ++i) {
-		if (!taken[i]) put[below++] = live[i];
-	}
-	for (std::size_t i = 0; i < saved.capacity; ++i) view.SetFreeEntry(i, put[i]);
+	for (std::size_t i = saved.nextFree; i < saved.capacity; ++i) SetStackEntry(view, i, put[i]);
 	view.SetNextFree(saved.nextFree);
 	return true;
 }
@@ -129,19 +141,21 @@ bool VfxBookkeeping::RestoreGroups(VfxContainerView& view, const Container& save
 	return true;
 }
 
-void VfxBookkeeping::GiveBack(std::uintptr_t container, std::uintptr_t object) {
+// As the game's reclaim gives a slot back: entry[--next free] = the object. An object already in the free region is
+// not given back again (the entries below next free are history and say nothing about which slots are taken).
+bool VfxBookkeeping::GiveBack(std::uintptr_t container, std::uintptr_t object) {
 	VfxContainerView view(reinterpret_cast<void*>(container));
 	const std::uint16_t nextFree = view.NextFree();
-	if (!view.StackPlausible() || nextFree == 0) return;
-	for (std::size_t j = 0; j < nextFree; ++j) {
-		const VfxShared entry = view.FreeEntry(j);
-		if (entry.object != object) continue;
-		const std::uint16_t top = static_cast<std::uint16_t>(nextFree - 1);
-		view.SetFreeEntry(j, view.FreeEntry(top));
-		view.SetFreeEntry(top, entry);
-		view.SetNextFree(top);
-		return;
+	if (!view.StackPlausible() || nextFree == 0) return false;
+	for (std::size_t j = nextFree; j < view.Capacity(); ++j) {
+		if (view.FreeEntry(j).object == object) return false;
 	}
+	const VfxShared owned = OwnedShared(view, static_cast<std::uint32_t>(object));
+	if (!owned.object) return false;
+	const std::uint16_t top = static_cast<std::uint16_t>(nextFree - 1);
+	SetStackEntry(view, top, owned);
+	view.SetNextFree(top);
+	return true;
 }
 
 } // namespace sfxt::game

@@ -33,6 +33,7 @@ constexpr std::size_t kKind = 0x58, kObjects = 0x64, kFreeStack = 0x464, kNextFr
                       kCapacity = 0x868, kListToggle = 0x86A, kPending = 0x86C, kLists = 0x87C, kListStride = 12,
                       kGroups = 0x8B0, kArena = 0x8D8, kArenaSize = 0x8DC;
 constexpr std::size_t kMaxCapacity = 128; // the constructor's 128, halved or quartered per kind
+constexpr std::uint32_t kMaxListed = 1024; // a list longer than this is not a list (a container holds at most 128)
 constexpr std::size_t kLiveLists = 2;
 constexpr std::size_t kGroupSize = 48, kGroupRing = 4;
 } // namespace vfx_container
@@ -82,6 +83,23 @@ public:
 		return reinterpret_cast<const std::uint8_t*>(Get<std::uintptr_t>(vfx_container::kLists + list * vfx_container::kListStride));
 	}
 	std::uint32_t ListSize(std::size_t list) const { return Get<std::uint32_t>(vfx_container::kLists + list * vfx_container::kListStride + 4); }
+	// visit(object) for every object on the two live lists, list 0 first, each in list order. False when a list does not
+	// walk as an MSVC std::list of its size (the walk stops there).
+	template <class F> bool ForEachListed(F&& visit) const {
+		for (std::size_t list = 0; list < vfx_container::kLiveLists; ++list) {
+			const std::uint8_t* head = ListHead(list);
+			const std::uint32_t size = ListSize(list);
+			if (!head || size > vfx_container::kMaxListed) return false;
+			std::uint32_t walked = 0;
+			for (const std::uint8_t* node = NodeNext(head); node != head; node = NodeNext(node)) {
+				if (!node || walked >= size || NodePrev(NodeNext(node)) != node) return false;
+				if (void* object = NodeWord<void*>(node, kNodeObject)) visit(object);
+				++walked;
+			}
+			if (walked != size) return false;
+		}
+		return true;
+	}
 	// The pending vector's element count, or -1 when its words are not a vector of shared_ptrs.
 	int PendingCount() const {
 		const auto first = Get<std::uint32_t>(vfx_container::kPending), last = Get<std::uint32_t>(vfx_container::kPending + 4);
@@ -110,6 +128,15 @@ private:
 		return value;
 	}
 	template <class T> void Set(std::size_t offset, const T& value) { std::memcpy(base_ + offset, &value, sizeof value); }
+	// A list node {next, prev, shared_ptr {object, control}}.
+	static constexpr std::size_t kNodeNext = 0, kNodePrev = 4, kNodeObject = 8;
+	template <class T> static T NodeWord(const std::uint8_t* node, std::size_t offset) {
+		T value;
+		std::memcpy(&value, node + offset, sizeof value);
+		return value;
+	}
+	static const std::uint8_t* NodeNext(const std::uint8_t* node) { return NodeWord<const std::uint8_t*>(node, kNodeNext); }
+	static const std::uint8_t* NodePrev(const std::uint8_t* node) { return NodeWord<const std::uint8_t*>(node, kNodePrev); }
 	int VectorCount(std::size_t at, std::size_t element) const {
 		const auto first = Get<std::uint32_t>(at), last = Get<std::uint32_t>(at + 4), end = Get<std::uint32_t>(at + 8);
 		if (last < first || end < last || (last - first) % element) return -1;
