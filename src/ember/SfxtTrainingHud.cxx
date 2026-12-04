@@ -5,11 +5,12 @@
 #include "ember/SfxtFrameMeter.hxx"
 #include "ember/SfxtTraining.hxx"
 
-#include "common/GameCatalog.hxx"
 #include "common/Localization.hxx"
 #include "common/PadKind.hxx"
 #include "common/ProductIdentity.hxx"
+#include "session/RoomQueries.hxx"
 #include "ui/GameMenu.hxx"
+#include "ui/Lineup.hxx"
 #include "ui/MenuGlyphs.hxx"
 #include "ui/Theme.hxx"
 #include "ui/TrainingInRoom.hxx"
@@ -71,9 +72,9 @@ void DrawRoomLine(const sf4e::ui::TrainingRoomStatus& status)
 }
 
 // The call back from Training: the words across the middle of the screen on a band of ink closed by the theme's
-// hairlines, in the accent and still rather than flashing; under them, smaller, who sat down and their point fighter,
-// and go now's prompt.
-void DrawChallengerBand(const sf4e::ui::ChallengerCall& call)
+// hairlines, in the accent and still rather than flashing; under them, smaller, who sat down and their team as the room
+// names it (`team`: the lineup's name, "Ryu & Ken"; empty while they have shared no pick), and go now's prompt.
+void DrawChallengerBand(const sf4e::ui::ChallengerCall& call, const std::string& team)
 {
 	const ImGuiViewport* vp = ImGui::GetMainViewport();
 	ImDrawList* draw = ImGui::GetForegroundDrawList();
@@ -90,7 +91,7 @@ void DrawChallengerBand(const sf4e::ui::ChallengerCall& call)
 		call.goNowGlyph ? sf4e::ui::PromptLabel(call.goNowGlyph, sf4e::loc::T("training.go_now"), sf4e::ui::MenuPromptBrand()) : std::string();
 	const float goWidth = call.goNowGlyph ? glyph + small * .35f + font->CalcTextSizeA(small, FLT_MAX, 0, goLabel.c_str()).x : 0;
 	std::string who = call.opponent;
-	if (!who.empty() && ember::ValidFighter(call.fighter)) who += "  \xC2\xB7  " + std::string(ember::Catalog().fighterName(call.fighter));
+	if (!who.empty() && !team.empty()) who += "  \xC2\xB7  " + team;
 	// Only the name gives way, so go now is never pushed off the screen.
 	const float whoRoom = vp->Size.x * .9f - goWidth - (call.goNowGlyph ? gap : 0);
 	if (!who.empty() && font->CalcTextSizeA(small, FLT_MAX, 0, who.c_str()).x > whoRoom) {
@@ -137,13 +138,19 @@ void DrawTrainingHud(const sf4e::NetplayFacade::RuntimeSnapshot& snapshot, bool 
 		return;
 	}
 	sf4e::ui::ChallengerCall challenger;
-	if (inRoom) challenger = sf4e::ui::DescribeChallenger(snapshot.Room(), call);
+	std::string team;
+	if (inRoom) {
+		challenger = sf4e::ui::DescribeChallenger(snapshot.Room(), call);
+		// The opponent's team as the room's seats name it (the library's lineup: both fighters of an SFxT pick).
+		if (const sf4e::room::Member* opponent = sf4e::room::FindMember(snapshot.Room(), call.opponent))
+			if (const sf4e::ui::SeatLook look = sf4e::ui::SharedLook(*opponent); look.picked) team = sf4e::ui::LineupName(look.lineup);
+	}
 	challenger.called = true;
 	// Behind another window only the pad's View can go now (SfxtShell takes it), so the band offers that one there;
 	// Enter needs the focus.
 	const bool padBehind = !focused && snapshot.inputDevice.connected && snapshot.inputDevice.type == sf4e::input::PadXInput;
 	if (focused || padBehind) challenger.goNowGlyph = sf4e::ui::GoNowGlyph(focused ? sf4e::ui::MenuPromptDevice() : sf4e::input::PadXInput);
-	DrawChallengerBand(challenger);
+	DrawChallengerBand(challenger, team);
 }
 
 } // namespace sfxte
