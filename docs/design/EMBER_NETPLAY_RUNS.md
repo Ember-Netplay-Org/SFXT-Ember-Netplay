@@ -918,14 +918,35 @@ rebuild. On 5e6b4068 (library c9033c8ab): 107/107, addresses Community 317/317 a
 - y6-d0 (laptop pair, delay 0, 2 matches): 256/256 equal. y7-d2 (laptop pair, delay 2, the same picks): 128 + 134 =
   262/262 equal, rollbacks up to 7 deep (98 and 123 rollbacks, 284 and 462 frames replayed).
 
+**The player path from the package alone (laptop, two new players).** Two copies unzipped from the package into
+folders of their own, each on its own game copy and Proton prefix, with no developer switch but SFXT_REPORTS=0 (each
+copy's data in its prefix's own %APPDATA%\sfxt, as a player's), driven by keys and mouse under the display lock
+(`shell-drive.py`; `pp.sh` sets the rig up). The first try (3b0b7a62) found a defect: both new players were "Player",
+and the second to join was refused ("That player name is already in the room. Change it in Settings."; its pasted
+invitation cleared). f7a4eeb6 and 5bebf433 give a player with no saved name "Player-" and four random digits at the
+first start, saved once as their displayName (written at once through the store's merge; queuing it started the
+settings writer's thread from the first ask, and a process that never stops the writer, the sidecar instance test in
+a player build, then hung at exit). On the 5bebf433 package: A Player-7944, B Player-4181. A: the welcome (speech, then
+language), Home, Online play, Create room (1 round of 30 s), Invite, Copy invitation (the clipboard held all 237 bytes,
+`sf4e3:...`). B: the welcome, Join room, Paste invitation, Join. Both took a team in the picker (Kazuya & Nina;
+Guile & Chun-Li), sat at table 1 and pressed Ready; one match (a time-out draw, 0-0), both back in the room offered
+the rematch; B left (A's chat: "Player-4181 left the room"), then A. Checkpoints 114/114 equal, no crash or hang line.
+A started again kept Player-7944. Shots and both logs: `notes\sfxt\netplay-shots\package\player-path`.
+- "Copy invitation" is not empty: the copy put the whole invitation on the clipboard every time. The empty clipboard
+  first seen was the laptop's own: `~/.local/bin/clip-bridge.sh`, a RustDesk helper that bridges the Wayland and X
+  clipboards with `wl-copy` and `xclip` (Xwayland already bridges them), blanked every value, a plain `xclip` one
+  included. It was paused for the run and started again as Hyprland's exec-once starts it.
+- Online play lists Public rooms and Create room offers a Public visibility; the library has no switch for a game to
+  leave them out, so BETA_NOTES and the README say plainly that public rooms are not open yet for SFxT.
+- A copy's fullscreen mode is rebuilt each time its window is shown (a few seconds of a squeezed picture under
+  Proton); a drive waits for it before a click.
+
 ### State and next steps, in order
 
-State: `ember/integration` at the commit that adds this text: 5e6b4068 with the lab's docs (933bd16e) merged, built and
-staged on both laptop rigs and the desktop int rig. The final package (0.1.0-beta.1) is built from this commit;
-`notes\sfxt\PUBLISH.md` names its commit, library and hash.
+State: `ember/integration` at the commit that adds this text: the package (0.1.0-beta.1) is built from 5bebf433, the
+commit before it (this one adds only this text); `notes\sfxt\PUBLISH.md` names its commit, library and hash.
 
-1. Kate's: one private-room match between two PCs from the package alone. A player build has no hands-free room (the
-   dev room is a lab build's), and nothing drives input on the desktop.
+1. The beta group's first session: a Windows run with a second person (the player path ran on the laptop).
 2. Not run: the chord's hold on the fight's directions on a real pad, a held pause menu during a call (read in the code
    above), silencing and warnings (the bridge's moderation), the match strip (a design choice), public rooms and ranks
    (the bridge deploy, Kate's).
