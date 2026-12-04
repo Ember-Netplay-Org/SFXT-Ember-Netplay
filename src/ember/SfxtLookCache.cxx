@@ -44,11 +44,13 @@ constexpr std::size_t kBackdropGrabs = 48;
 // this share of the grab's height, centred where the editor puts the model (the stage's x 0.50 in kSourceBox).
 constexpr double kModelFeet = 0.93, kModelCentre = (0.50 - (sfxt::preview::kSourceBox.centreX - sfxt::preview::kSourceBox.width / 2)) /
 	sfxt::preview::kSourceBox.width;
-// The framing after the pass: one writer job, asked once.
+// The framing after the pass: one writer job, asked once. The folder's opening likewise.
 enum class Framing { NotAsked, Running, Done };
+enum class Opened { NotAsked, Reading, Open };
 
 // The game thread's index of the folder.
 struct Cache {
+	Opened opened = Opened::NotAsked;
 	std::set<std::string> looks;   // the keys' file stems whose source is in the folder
 	std::set<std::string> cutOuts; // those whose cut-out is too
 	bool ruleChanged = false;      // the pictures were framed by another rule: framed again after the pass
@@ -76,8 +78,42 @@ std::string ReadText(const fs::path& file)
 }
 
 // The writer's side: everything below up to the writer itself runs on its thread only, and only it touches the
-// folder's PNGs and the decoded backdrop.
+// folder's files and the decoded backdrop.
 namespace writer {
+
+// What the folder holds, for the game thread's index.
+struct Listing {
+	std::set<std::string> looks, cutOuts;
+	bool ruleChanged = false;
+};
+
+// The folder opened for `stamp` (OpenLooks).
+Listing OpenFolder(const CacheStamp& stamp)
+{
+	std::error_code error;
+	const fs::path folder = Folder();
+	if (ReadStamp(ReadText(folder / L"stamp.txt")) != stamp) {
+		fs::remove_all(folder, error);
+		fs::create_directories(folder, error);
+		std::ofstream(folder / L"stamp.txt", std::ios::binary) << WriteStamp(stamp);
+		sfxt::Log("costumes: the pictures' folder is new for this game data (grab format %d)", stamp.format);
+	}
+	Listing listing;
+	const std::string rule = std::to_string(kRule.version);
+	if (ReadText(folder / L"crop.txt") != rule) {
+		std::ofstream(folder / L"crop.txt", std::ios::binary) << rule;
+		listing.ruleChanged = true;
+		sfxt::Log("costumes: the pictures are framed again by rule %d", kRule.version);
+	}
+	for (const auto& entry : fs::directory_iterator(folder, error)) {
+		const std::string name = entry.path().filename().string();
+		if (entry.path().extension() == L".part") fs::remove(entry.path(), error); // a write the game's exit cut short
+		for (auto [ending, stems] : {std::pair{std::string_view(".src.png"), &listing.looks}, std::pair{std::string_view(".cut.png"), &listing.cutOuts}})
+			if (name.size() > ending.size() && name.compare(name.size() - ending.size(), ending.size(), ending) == 0)
+				stems->insert(name.substr(0, name.size() - ending.size()));
+	}
+	return listing;
+}
 
 std::optional<Bgra> s_backdrop;
 bool s_backdropRead = false;
@@ -330,34 +366,28 @@ std::optional<CacheStamp> GameStamp()
 	return CacheStamp{*data + "|" + roster::Fingerprint(), GrabFormat(kLookStyle)};
 }
 
-bool OpenLooks(const CacheStamp& stamp)
+Opening OpenLooks(const CacheStamp& stamp)
 {
-	std::error_code error;
-	const fs::path folder = Folder();
-	if (ReadStamp(ReadText(folder / L"stamp.txt")) != stamp) {
-		fs::remove_all(folder, error);
-		fs::create_directories(folder, error);
-		std::ofstream(folder / L"stamp.txt", std::ios::binary) << WriteStamp(stamp);
-		sfxt::Log("costumes: the pictures' folder is new for this game data (grab format %d)", stamp.format);
+	if (s_cache.opened == Opened::NotAsked) {
+		if (!s_writer.Start()) {
+			sfxt::Log("costumes: the pictures' writer could not start: no costume pictures are taken in this run");
+			return Opening::Unavailable;
+		}
+		s_cache.opened = Opened::Reading;
+		const auto started = std::chrono::steady_clock::now();
+		s_writer.Submit([stamp, started] {
+			writer::Listing listing = writer::OpenFolder(stamp);
+			return [listing = std::move(listing), started] {
+				s_cache.looks = listing.looks;
+				s_cache.cutOuts = listing.cutOuts;
+				s_cache.ruleChanged = listing.ruleChanged;
+				s_cache.opened = Opened::Open;
+				sfxt::Log("costumes: the pictures' folder opened by the writer in %lld ms: %zu looks", MsSince(started), listing.looks.size());
+			};
+		});
 	}
-	const std::string rule = std::to_string(kRule.version);
-	if (ReadText(folder / L"crop.txt") != rule) {
-		std::ofstream(folder / L"crop.txt", std::ios::binary) << rule;
-		s_cache.ruleChanged = true;
-		sfxt::Log("costumes: the pictures are framed again by rule %d", kRule.version);
-	}
-	s_cache.looks.clear();
-	s_cache.cutOuts.clear();
-	for (const auto& entry : fs::directory_iterator(folder, error)) {
-		const std::string name = entry.path().filename().string();
-		if (entry.path().extension() == L".part") fs::remove(entry.path(), error); // a write the game's exit cut short
-		for (auto [ending, stems] : {std::pair{std::string_view(".src.png"), &s_cache.looks}, std::pair{std::string_view(".cut.png"), &s_cache.cutOuts}})
-			if (name.size() > ending.size() && name.compare(name.size() - ending.size(), ending.size(), ending) == 0)
-				stems->insert(name.substr(0, name.size() - ending.size()));
-	}
-	if (s_writer.Start()) return true;
-	sfxt::Log("costumes: the pictures' writer could not start: no costume pictures are taken in this run");
-	return false;
+	s_writer.Pump();
+	return s_cache.opened == Opened::Open ? Opening::Open : Opening::Reading;
 }
 
 bool HasLook(const LookKey& key)

@@ -14,9 +14,10 @@
 //                             shows its walled source: the wall is the fallback, look by look
 //   stamp.txt, crop.txt       the game data and grab format (another empties the folder), and the framing rule's
 //                             version (another recrops every picture from its source: seconds, not a pass)
-// Bounded (kFolderLimit). The functions below are the game thread's: they keep the index of what the folder holds. Every
-// PNG is read, encoded and written by the folder's writer, a thread of its own, so no picture costs a frame: the game
-// thread hands it work (at most a few jobs at once) and takes back what each finished job did.
+// Bounded (kFolderLimit). The functions below are the game thread's: they keep the index of what the folder holds. The
+// folder is opened (stamped, swept, listed), and every PNG read, encoded and written, by the folder's writer, a thread
+// of its own, so no file costs a frame however slow the disk: the game thread hands it work (at most a few jobs at
+// once) and takes back what each finished job did.
 
 #include "ember/SfxtCostumePass.hxx"
 #include "preview/PreviewCapture.hxx"
@@ -44,11 +45,13 @@ constexpr std::uintmax_t kFolderLimit = 128ull << 20;
 
 // The stamp of this game's data and the grab format; none until the game data's fingerprint has been read.
 std::optional<CacheStamp> GameStamp();
-// Opens the folder for `stamp` (emptied and stamped again when it holds another's; files a write left unfinished are
-// swept), notes the looks taken, marks every picture for recropping when it was framed by another rule, and starts the
-// writer. False, logged, when the writer's thread cannot start: then no picture is taken (none is ever encoded on the
-// game thread).
-bool OpenLooks(const CacheStamp& stamp);
+// The folder for `stamp`, opened by the writer: emptied and stamped again when it holds another's, files a write left
+// unfinished swept, the looks taken listed, every picture marked for recropping when it was framed by another rule. The
+// first call starts the writer and hands it the opening; each call after says whether the index is there yet.
+// Unavailable, logged, when the writer's thread cannot start: then no picture is taken (none is ever encoded, and no
+// file touched, on the game thread).
+enum class Opening { Reading, Open, Unavailable };
+Opening OpenLooks(const CacheStamp& stamp);
 // A look whose source grab is in the folder.
 bool HasLook(const LookKey& key);
 // A look's picture: its file, and whether it is the figure cut out (else the walled picture, an opaque rectangle).

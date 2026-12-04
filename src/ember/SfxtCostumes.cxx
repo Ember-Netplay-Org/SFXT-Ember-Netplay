@@ -264,9 +264,10 @@ void RunPass(IDirect3DDevice9* device, const Seen& seen)
 	if (!s.pass) {
 		const std::optional<CacheStamp> stamp = GameStamp();
 		if (s.passUnavailable || !stamp || !EmberRuntimeRunning()) return;
-		if (!OpenLooks(*stamp)) {
-			s.passUnavailable = true;
-			return;
+		switch (OpenLooks(*stamp)) {
+		case Opening::Reading: return;
+		case Opening::Unavailable: s.passUnavailable = true; return;
+		case Opening::Open: break;
 		}
 		s.pass.emplace(Todo());
 		s.passTotal = LookCount() + s.pass->Left();
