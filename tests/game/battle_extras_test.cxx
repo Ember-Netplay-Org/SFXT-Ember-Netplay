@@ -411,6 +411,25 @@ void LoopingSoundHandlesComeBack() {
 	CHECK_EQ(std::count_if(saved.begin(), saved.end(), [](const ExtraRegion& r) { return r.part == ExtraPart::SoundHolder; }), 3);
 }
 
+// A projectile's SoundControlComponent (Projectile::Detail::Actor::vf3 makes one): found again at each save, like the
+// projectile itself.
+void AProjectilesVoiceSlotsComeBack() {
+	auto b = std::make_unique<Battle>();
+	FakeRttiComponent slots(".?AVSoundControlComponent@Action@Battle@SFTK@XG@@");
+	std::array<std::uint32_t, 2> components = {static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(slots.object.Ptr())), 0};
+	Object& projectile = *b->projectiles[0];
+	projectile.Set<std::uint32_t>(0x38, static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(components.data())));
+	projectile.Set<std::uint32_t>(0x3C, static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(components.data() + 2)));
+	BattleExtras extras(b->engine);
+	BattleSystem s = b->View();
+	CHECK(extras.Bind(s, 1) == ExtrasBind::Bound);
+	slots.object.Set<std::uint32_t>(0xA8, 0x0012FF07);
+	CHECK(extras.Save(0, s) == ExtrasSave::Saved);
+	slots.object.Set<std::uint32_t>(0xA8, 0x0013FF07);
+	CHECK(extras.Restore(0, s).saved);
+	CHECK_EQ(slots.object.Get<std::uint32_t>(0xA8), 0x0012FF07u);
+}
+
 } // namespace
 
 int main() {
@@ -424,5 +443,6 @@ int main() {
 	BindRefusesWhatItCannotSave();
 	NoVoiceComponentIsNoRegion();
 	LoopingSoundHandlesComeBack();
+	AProjectilesVoiceSlotsComeBack();
 	return 0;
 }

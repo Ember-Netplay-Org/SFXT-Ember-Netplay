@@ -508,6 +508,89 @@ stage: they show only in its tallies, whose words are not all named yet ([13] = 
 and PandoraStart by the handler's order, unconfirmed: the pandora run stopped before any fighter was low enough). No floor
 change yet: MSR/0 and JUR/0 with the corner profile ended rounds by corner KOs without a FloorChangeDemo request.
 
+### 2026-12-04 (seventh engineer), e2f24dc3..: the depth 2+ stop, sound handles, the R2 ladder
+
+Desktop runs (native Windows, Community exe, INSTANCE=3/4, seed 5eed0000, Ryu/Guile v Ken/Dhalsim unless said), logs
+`D:\sfxt-test\lab\runs\<name>.log`; Proton runs on the laptop rig (`~/sf4/scratch/sfxt/lab/runs`). Every run below is a
+whole match (or three) to its final result unless it says otherwise.
+
+- **The depth 2+ stop had two causes, both state no memento held (e2f24dc3).** New lab tools found them: ArenaWatch
+  (with SFXT_LAB_TRACE: every Vfx arena word a traced update or restore changes, by slot, with the object's visual and
+  link, and the Eva pools after a traced restore against the first play's start) and EffectTrace's deaths (Actor slot
+  14) and cancel requests (Container slot 22).
+  1. *Sword trails.* MSR N=2 1122: the slot's object was a Vfx::Impl::TraceVisualComponent's (no particle visual: Ecb 0),
+     alive with its age one tick behind because the replay of 1120 killed it one update early. Its trail lives in a second
+     effect engine, XG::Eva::EmTraceEngine (S 0x11CFFA0 / C 0x11C9DA0), which nothing saved: a restore left every trace
+     as the last update left it and each replayed update ticked it again, so after a load d frames back a trace had d ticks
+     too many and ran out early. At depth 1 the one extra tick never reached a trace's end before its age did. New
+     game/battle/TraceState (the engine's words +0x4..+0x184, its four pools' run records and their live entries, a byte
+     copy as EffectState does for Eva); VfxEffectLinks also keeps a trace visual's link (same three words), each kind put
+     back only with its own engine. Trails per match: 9,682 saves, every restore restored (missed 0), peak 28 live runs,
+     86 KiB.
+  2. *Cancel requests.* MSR N=2 4879: a Vfx object died one update early through the "VfxCancel" task (Vfx::Impl::Manager
+     vf12 -> Container::vf13, S 0x87C880) because its visual's cancel request (+0xB8 of the visual at the object's +0x60;
+     Container::vf22 sets it for a cancelled move's objects) made in the first play's update of F+1 survived the restore
+     to F. Saved and put back with every frame (VfxEffectLinks).
+- **Sound handles held by the game's components (e3c7db3d, e933625e): the restarted and missing sounds.** The sound lines
+  now name each play's and stop's callers (a stack scan; the game keeps no frame pointers), and a depth-1 synctest with
+  SFXT_LAB_SOUND=1 shows directly whether the replay repeats every stub play and stop of the first play
+  (`scratchpad sound_asym.py`; frames the synctest replayed only: the KO and round-change frames are never replayed).
+  UWZ pandora: 26 plays and 23 stops of the first play were not repeated. Causes: words that hold stub handles, in no
+  memento (the coverage audit's MISSING rows): a fighter's UniqueControlComponent's looping sound (+0x6C; ALS a second at
+  +0x70; cue -2, Pandora's and a character's own; S 0x8A49E0) and the voice slots of every Action::SoundControlComponent
+  (+0xA4..+0xE0: a new play of a slot stops its last sound, a state change stops slot 1; S 0xBAB7B0, S 0x8AAFC0), which
+  fighters and projectiles (Projectile::Detail::Actor::vf3, S 0xB54CE0) both own. A restore left the first play's
+  handles there: the replay did not play the loop again (its real sound started and was let go every other frame: the
+  integrator's missing cue -2) or stopped the wrong voice and the older one played on (the "restarted" lines). New gap
+  region E13 (BattleExtras), the holders told by RTTI name; after it 0 and 0 (UWZ pandora, a whole match) and 0 and 0
+  with fireballs (MSR, 678 plays, 388 stops).
+- **Sounds of mispredicted frames: the rule is SF4 Ember's, unchanged.** SF4 Ember (sf4-nightly
+  `fSoundPlayerManager::SyncState`, src/sf4e/sf4e__Game__Battle.cxx, called before every live step): a real sound starts
+  at once for every live stub, and a real sound no stub claims any more (its frame was rolled back away and not replayed)
+  is stopped at the next sync; a queued stop matches its instance by arguments and start frame. BattleSound::Sync with
+  kAllConfirmed (GameBattle::AfterFrame) does the same after every outer frame ("let go"), and its stops match the
+  instance the same way. So a sound of a mispredicted frame is heard for the frames until the rollback, as in SF4.
+- **Scene changes are refused, not restored.** SFXT_SYNCTEST=N,...,everyframe also goes back to frames that ignore the
+  inputs (BattleGame::Loadable): any Fight-scene frame. A load of a frame saved outside the Fight scene (the intro,
+  RoundResultDemo, FloorChangeDemo) is refused with its typed reason (`game: the battle's state cannot follow GGPO: a
+  load of a frame saved outside the Fight scene`): y1-msr-everyframe-n2 stopped on it at frame 0, as designed. GGPO never
+  loads there (inputs ignored).
+- **Coverage (8771e013).** The Match director's tallies are read at every scene change while the director lives (a room's
+  session closes after it is gone) and named by what counts each word (S 0x81A930): `attack 0x20/0x40/0x80/0x100/0x2`
+  (an "Attack" event by the attacker's move flags), `gem command hit`, `gem other`, `gem`, `AssaultStart`,
+  `PandoraStart`, `Reversal`, `recoveries` (ThrowThru, QuickStanding, CancelChange, FrontRise), `Counter`, `rounds won`.
+  Seen so far: PandoraStart (pandora profile: 3 fighters), Reversal, recoveries, Counter, attack 0x20/0x40/0x2. Never
+  seen: AssaultStart (the assault profile did not trigger one), attack 0x80/0x100 (supers and crossarts profiles: none:
+  likely no meter or the inputs miss), gems. Tags: no source yet (HudResync's change hook never fired in a lab battle; the
+  Team actor's words do not change on a tag).
+
+| Run | Where | Stage, bot, N | Fight frames | Checks | Frames compared | Mismatches | Frame ms median / p99 / max |
+|---|---|---|---|---|---|---|---|
+| t10-msr-n2 | desktop | MSR/0 standard 3, 2 | 6,524 | 3,263 | 9,787 | 0 | - |
+| u1-uwz-pandora-n2 | desktop | UWZ/0 pandora 5, 2 | 12,219 | 6,111 | 18,331 | 0 | 1.64 / 4.89 / 10.52 |
+| u1-jur-corner-n4 | desktop | JUR/0 corner 7, 4 | 7,993 | 1,998 | 9,989 | 0 | 1.28 / 5.79 / 10.83 |
+| v1-msr-n8 | desktop | MSR/0 supers 3, 8 | 7,151 | 895 | 8,049 | 0 | 1.39 / 9.64 / 11.59 |
+| w1-uwz-tags-r8 | desktop | UWZ/0 tags 4, random 1..8 (seed 77) | 7,478 | 1,639 | 8,871 | 0 | 1.44 / 9.32 / 12.59 |
+| x1-msr-tags-mis | desktop | MSR/0 tags 4, random 1..4, mispredict | 7,478 | 2,926 | 10,236 | 0 | 1.43 / 8.59 / 10.59 |
+| z3/z4-uwz-pandora-sound | desktop | UWZ/0 pandora 11, 1 | 9,504 | 9,504 | 19,008 | 0 | - |
+| z5-uwz-pandora-sound-n2 | desktop | UWZ/0 pandora 11, 2 | 9,504 | 4,753 | 14,258 | 0 | - |
+| z6-msr-fireballs-sound | desktop | MSR/0 fireballs 2, 1 | 3,835 | 3,835 | 7,670 | 0 | - |
+| t11-uwz-tags-n2 | desktop | UWZ/0 tags 4, 2 | 7,478 | - | - | 0 | - |
+| p1-msr-n2 | Proton | MSR/0 standard 3, 2 | 6,524 | 3,263 | 9,787 | 0 | 2.73 / 10.19 / 13.94 |
+| p2-uwz-n8-supers | Proton | UWZ/0 supers 3, 8 | 7,151 | 895 | 8,049 | 0 | 2.04 / 11.85 / 19.08 |
+| p3-jur-r8-mis-pandora | Proton | JUR/0 pandora 5, random 1..8, mispredict | 12,219 | 2,707 | 14,880 | 0 | 2.04 / 16.35 / 25.61 |
+| p4-msr-n4-assault (match 1) | Proton | MSR/0 assault 6, 4 | 4,691 | 1,174 | - | 0 | 2.12 / 12.23 / 34.97 |
+| L1-msr-n2-3m (three matches) | desktop | MSR/0 supers 9, 2 | 3 x 4,831 | 7,246 | 21,738 | 0 | 1.47-1.54 / 4.48-4.68 / 10.83 |
+| p5-msr-n8-3m (three matches) | Proton | MSR/0 throws 8, 8 | 3 x 8,298 | 3 x 1,040 | 3 x 9,348 | 0 | 2.28 / 15.7 / 21.0 |
+
+A rematch in one process replays the same seed, so the three matches of a set are the same battle (they prove the
+rebind and the replays repeat, not variety: give each run its own SFXT_LAB_SEED or bot seed). The Proton battle equals the desktop's frame for frame (p1 and t10: the same 9,041 frames, 6,524 fight frames and 3,263
+checks; p2 and v1 the same 9,744). Proton timings are with the integration, determinism and training lanes' copies on the
+same laptop (load 9-16). **Depth 8 on the desktop:** the slowest frames are 12.3-12.6 ms (2 of 8,962 in w1), and their
+parts say why: update 6.8-6.9 ms (nine game updates), hash 0.83-0.89 ms (nine Local hashes: the lab's alone; netplay
+hashes every 30th frame in Peers), effects 0.61-0.78 ms, mementos 0.32-0.37 ms. Without the lab's hashes the same frames
+are 11.4-11.7 ms: inside 12 ms in the product's configuration, not with margin.
+
 ### Coverage table (R2's coverage rule: a depth set is green only when every row reached its count)
 
 | Situation | Source in the coverage line | Reached so far (N = 1 sets) |
@@ -516,17 +599,47 @@ change yet: MSR/0 and JUR/0 with the corner profile ended rounds by corner KOs w
 | Time over | flow (TimeOver announcer, not yet seen) | no (idle profile not run) |
 | Double KO, draw, perfect | flow RoundDoubleKODemo, MatchDrawDemo | no |
 | Stage transition (floor change) | flow FloorChangeDemo | no (MSR/0, JUR/0 corner: none) |
-| Pandora | tallies [9]? | no (standard never; pandora profile stopped early) |
-| Cross Assault | tallies [8]? | no (assault profile not run) |
-| Tags (raw, Cross Rush, cancel) | tallies (word not named) | not measured |
-| Cross Arts, Super Arts, EX | not yet a source (Match director events) | not measured |
-| Throws and techs | tallies (ThrowThru group) | not measured |
+| Pandora | tallies `PandoraStart` (word 9, S 0x81A930) | yes: pandora profile, 3 fighters a match (N = 1, 2, random 1..8 mispredict) |
+| Cross Assault | tallies `AssaultStart` (word 8) | no: the assault profile ran (p4, N = 4) and triggered none |
+| Tags (raw, Cross Rush, cancel) | no source yet (not in the Match tallies; HUD hook silent in the lab; Team actor words static) | tags bot ran clean at N = 2 and random 1..8; count not measured |
+| Cross Arts, Super Arts, EX | tallies `attack 0x40/0x80/0x100` (the attacker's move flags; which is which unconfirmed) | 0x40 every match; 0x80 and 0x100 never (supers/crossarts profiles: none) |
+| Throws and techs | tallies `recoveries` (ThrowThru, QuickStanding, CancelChange, FrontRise), `attack 0x2` | yes: every match |
 | Bounces | signal BOUND_S | yes (MSR std: 1) |
 | Combos / juggles | signal COMBO | yes (UWZ: 54) |
 | Projectiles | not yet a source | fireballs in every supers/standard match |
 | Guests, items | picks | no (items set not rerun since the profiles) |
 
-**Where it stands and the exact next step (sixth engineer, 2026-12-04 ~07:00 UTC).** N = 1 is clean through whole
+**Where it stands and the exact next step (seventh engineer, 2026-12-04 ~09:30 UTC).** The depth 2+ stop is fixed
+(trails and cancel requests) and so are the sound restarts and losses (E13). Every depth set ran whole matches with 0
+mismatches on the desktop and under Proton: N = 1, 2, 4, 8, random 1..8, mispredict, and the two machines play the same
+battle frame for frame. Checked frames so far (frames compared, whole matches only, 0 mismatches each): N = 1 about
+102,700 (desktop, six matches, five of them UWZ pandora: little variety); N = 2 about 52,000 + L1 (three matches, MSR
+supers); N = 4 about 10,000 + p4's match; N = 8 about 16,000 + p5 (three matches, MSR throws, Proton: 28,044); random
+1..8 with and without mispredict about 34,000. Not yet 100,000 per set, and the coverage rows below still have zeros.
+Next, in order:
+(1) Fill the depth sets toward 100,000 checked frames each, unattended: desktop `sfxt-lab-run.ps1 run <name> 3600
+INSTANCE=3 MATCHES=3 ...` (one copy while the determinism lane runs two; three when it does not), laptop `nohup setsid
+~/sf4/bin/sfxt-lab-run.sh run <name> 3600 MATCHES=3 ...` (the Linux script now takes the shell's next Versus by
+command.txt, as the Windows one does). Rotate stages (MSR, UWZ, JUR, ELV, a fourth such as HFP), profiles (standard,
+fireballs, throws, corner, pandora, tags) and the items and guest teams (`PICKS=CDY,BLR,PCM,MGM`, quoted), Tekken side
+(`PICKS=KAZ,...`) and mirrors; long rounds for time-over (`idle`).
+(2) Coverage zeros: Cross Assault (the assault profile triggered none: check its input and meter), Super/Cross Arts
+(which `attack 0x..` word is a super is unconfirmed; the supers/crossarts profiles showed no 0x80/0x100), tags (no
+source: the point fighter is not in Team::Detail::Actor's first 0x70 bytes and HudResync's change hook never fired in a
+lab battle; next candidates: the Analysis director's "Change" handling, S 0x82EDF0, or the time state's team record),
+time-over, double KO, floor changes (merge `ember/integration` 38d59c8e or later for "All floors"; the everyframe mode
+proves a restore across a scene change is refused by type, and in-Fight inputs-ignored frames can be restored with it).
+(3) Depth 8 time: 12.3-12.6 ms frames on the desktop are 11.4-11.7 ms without the lab's per-frame hashes; the effects
+step (0.6-0.8 ms per depth-8 frame) is the next to cut: VfxEffectLinks walks every container's owner array and every
+object's components at each save, and TraceState copies the 100 KiB of run records each save.
+(4) The K.O. banner phase differs between two copies (integrator t1): HUD::Notice::Detail::Actor has no memento and
+updates in every replayed update; its handler (vf0_o72, S 0x83EB40) may not restart a showing banner, so replays that
+begin after the KO advance it again. Confirm with a grab pair, then save its state (a gap region) or make it follow the
+confirmed frame.
+(5) The Ecb +0xA0..+0xAC pool-digest difference, the desktop missing-spark question and Kate's picture pairs, the owed
+review findings, pre-touching the first save: not started this session.
+
+**(Superseded) the sixth engineer's next step, 2026-12-04 ~07:00 UTC.** N = 1 is clean through whole
 matches on MSR/0 and UWZ/0 (two matches in one process each: 32,584 checked frames, 0 mismatches; 15,079 more with the corner
 and standard profiles), with 0 orphans after replays, 0 stage conflicts, Vfx counts equal after every replay and the pool
 peak at the no-load level. Depth 2 and deeper stop on one class (above). Next, in order: (1) the depth-2 stop: run h2-msr-std-n2
