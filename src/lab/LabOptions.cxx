@@ -116,6 +116,7 @@ std::optional<LabOptions> ReadLabOptions(const Environment& env, std::string* wh
 	if (const char* discover = env("SFXT_LAB_DISCOVER"); discover && !ReadDiscover(discover, o, why)) return std::nullopt;
 	if (const char* shots = env("SFXT_LAB_SHOTS"); shots && !ReadRanges("SFXT_LAB_SHOTS", shots, o.shots, why)) return std::nullopt;
 	if (!ReadFrameRecordSwitches(env, o.frameRecord, o.frameDumps, why)) return std::nullopt;
+	if (const char* trace = env("SFXT_LAB_TRACE"); trace && !ReadRanges("SFXT_LAB_TRACE", trace, o.trace, why)) return std::nullopt;
 	if (const char* hitch = env("SFXT_LAB_HITCH_MS")) {
 		int ms = 0;
 		if (!Number(std::string_view(hitch), ms) || ms <= 0) {

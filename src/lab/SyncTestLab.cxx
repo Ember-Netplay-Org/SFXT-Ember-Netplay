@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -82,7 +83,12 @@ SyncTestLab::SyncTestLab(const LabOptions& options, netplay::LogSink log, TakeLa
 	if (options_.soundLines) stack_->Sound().SetLog(&SoundLine, true);
 	game_->SetStepClock(&clock_);
 	game_->KeepImageBytes(options_.keepBytes);
+	// The effect trace's hooks: a transaction of their own, after the stack's.
+	effectTrace_.emplace(log_, options_.trace).InstallInto(traceHooks_, *addresses_);
+	if (const game::HookResult traced = traceHooks_.Commit(); !traced)
+		netplay::Logf(log_, "lab: the effect trace is not hooked (status %d at %s): its counts stay 0", static_cast<int>(traced.status), traced.hook.c_str());
 	probe_.emplace(*game_, effects_, clock_, log_, options_.x1);
+	probe_->SetEffectTrace(&*effectTrace_);
 	if (options_.frameRecord) {
 		record_.emplace(*game_, dataDir_, options_.frameRecord, options_.frameDumps, log_);
 		probe_->SetRecord(&*record_);
@@ -103,7 +109,14 @@ int SyncTestLab::Update(game::BattleUpdate& update) {
 }
 
 void SyncTestLab::BattleGone(void* system) {
-	if (system == system_) End("its System is gone");
+	if (system != system_) return;
+	End("its System is gone");
+	// Every Vfx object and stage actor died with the System: an effect still on the manager's live list (EffectState.hxx) is
+	// one no battle owns any more, which the next battle inherits.
+	const auto* manager = static_cast<const std::uint8_t*>(game::Resolve(addresses_->effects.manager.va, game::MainImage()));
+	std::uint32_t live = 0;
+	std::memcpy(&live, manager + game::eva::kLiveList + offsetof(game::eva::ListHeader, count), sizeof live);
+	netplay::Logf(log_, "effects: after battle %u's System is gone, %u effects are live (the next battle inherits them)", battles_, live);
 }
 
 void SyncTestLab::Begin(void* system) {
@@ -218,7 +231,10 @@ void SyncTestLab::AfterFrame(std::int32_t clockBefore, double ms) {
 	}
 	if (ms > options_.hitchMs && hitches_++ < kHitchLinesAtMost)
 		netplay::Logf(log_, "hitch: frame %d %.2f ms (%s)", frame_ - 1, ms, clock_.Parts().c_str());
-	if (clock_.Frame(ms)) netplay::Logf(log_, "%s at frame %d", clock_.WindowLine().c_str(), frame_);
+	if (clock_.Frame(ms)) {
+		netplay::Logf(log_, "%s at frame %d", clock_.WindowLine().c_str(), frame_);
+		netplay::Logf(log_, "%s", probe_->EffectsLine(frame_).c_str());
+	}
 }
 
 // X1: the clock moves by one on a running update, stands still on a paused one, and goes back to 0 only at a round

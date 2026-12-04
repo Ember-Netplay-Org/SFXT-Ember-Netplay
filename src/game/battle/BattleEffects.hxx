@@ -2,9 +2,9 @@
 
 // The battle's effects under rollback, wired (docs/design/EMBER_EFFECTS_ROLLBACK.md section 9, EMBER_ROLLBACK_CORE.md
 // section 4.8): one owner for the Eva pool snapshot (EffectState), the deferred Vfx reclaim (VfxReclaim), the containers'
-// bookkeeping (VfxBookkeeping), the live-only presentation actors (PresentationActors: the decor and the stage's own
-// script, the source of the stage effects) and the guard against stage effects made or freed mid-battle, with the eight
-// hooks that connect them to the game. Package C5.
+// bookkeeping (VfxBookkeeping), the Vfx objects' links to their effects (VfxEffectLinks), the live-only presentation
+// actors (PresentationActors: the decor and the stage's own script, the source of the stage effects) and the guard
+// against stage effects made or freed mid-battle, with the eight hooks that connect them to the game. Package C5.
 //
 // The pools live for the process and are opened at the first netplay battle (a failed open is tried again at the next:
 // the battle then runs with the game's own effect tick, visible as fast effects, never a desync). Inside a simulated
@@ -28,6 +28,7 @@
 #include "game/battle/EffectState.hxx"
 #include "game/battle/VfxReclaim.hxx"
 #include "game/battle/VfxBookkeeping.hxx"
+#include "game/battle/VfxEffectLinks.hxx"
 
 namespace sfxt::game {
 
@@ -51,6 +52,7 @@ struct EffectsReport {
 	std::uint32_t reclaimOverflows = 0;
 	OwedKillCounts owedKills;         // reclaims a restore undid, by what the replay did with each (VfxReclaim)
 	VfxBookkeepingRestore books;      // the containers' bookkeeping the restores put back, and left as it was (VfxBookkeeping)
+	VfxEffectLinksRestore links;      // the Vfx objects' effect links the restores put back (VfxEffectLinks)
 	std::uint32_t stageEffects = 0; // stage effects made or freed inside frames: each forgot the pools' saved frames
 };
 
@@ -86,9 +88,10 @@ public:
 		BattleEffects& effects_;
 	};
 
-	// The frame's pools (under the manager's locks) and the containers' bookkeeping (VfxBookkeeping); the frame's pools and
-	// bookkeeping back, and the reclaim forgetting the deaths the restore undid (that runs with or without pools: the
-	// containers' own restore revived the objects).
+	// The frame's pools (under the manager's locks), the containers' bookkeeping (VfxBookkeeping) and the objects' links to
+	// their effects (VfxEffectLinks); the frame's pools and bookkeeping back, the links back when the pools came back, and the
+	// reclaim forgetting the deaths the restore undid (that runs with or without pools: the containers' own restore revived
+	// the objects).
 	SaveResult Save(FrameKey key, const BattleSystem& s);
 	// The first step of a load, before the mementos' restore: the saved frame's Vfx objects stamped with the next
 	// update's clock are kept by the containers' restore (VfxBookkeeping::KeepLateStamped). How many (also LateKept).
@@ -139,6 +142,8 @@ private:
 	VfxReclaim reclaim_;
 	VfxBookkeeping books_;
 	VfxBookkeepingRestore booksTotal_;
+	VfxEffectLinks links_;
+	VfxEffectLinksRestore linksTotal_;
 	int lateKept_ = 0;
 	// The simulated update in progress (UpdateScope): set on the game thread before the update hands any job to a worker,
 	// fixed while it runs, so the workers read it without the lock.

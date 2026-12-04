@@ -48,10 +48,12 @@ struct VfxBookkeepingRestore {
 	int containers = 0;  // put back
 	int laidOut = 0;     // a saved container's capacity or stack no longer as saved: left as it was
 	int freeMissing = 0; // a saved free object not one of the container's own: the stack left as it was
-	int groups = 0;      // group records that do not fit or name an object not the container's: left as they were
+	// Group records left as they were, by why: more records saved than a save keeps (kMaxGroups), more than the live
+	// vector has room for, or a ring naming an object that is not the container's own.
+	int groupsMany = 0, groupsRoom = 0, groupsStranger = 0;
 	int lateKept = 0;    // objects stamped with the next update's clock the containers' restore kept (KeepLateStamped)
 	int lateLost = 0;    // more of them in a container than a save names: the restore kills those
-	int Unknown() const { return laidOut + freeMissing + groups + lateLost; }
+	int Unknown() const { return laidOut + freeMissing + groupsMany + groupsRoom + groupsStranger + lateLost; }
 };
 
 class VfxBookkeeping {
@@ -96,7 +98,8 @@ private:
 	};
 
 	static bool RestoreFreeStack(VfxContainerView& view, const Container& saved);
-	static bool RestoreGroups(VfxContainerView& view, const Container& saved);
+	enum class GroupsRestore { Restored, TooMany, NoRoom, Stranger };
+	static GroupsRestore RestoreGroups(VfxContainerView& view, const Container& saved);
 
 	std::vector<Frame> ring_;
 };

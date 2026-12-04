@@ -24,6 +24,8 @@
 //                                            part, its inputs and RNG stream to <data dir>rames-<battle>.txt, for
 //                                            tools/refdiff.py; 2 adds every entry's own hash
 //   SFXT_LAB_FRAME_DUMPS=<a>-<b>[,...]       with the record: both scopes' hashed bytes of these frames as state dumps
+//   SFXT_LAB_TRACE=<a>-<b>[,...]             every Vfx spawn and kill and Eva creation and destruction in the updates of
+//                                            these battle frames, both plays, with callers (lab/EffectTrace.hxx)
 //
 // Includes: the standard library only (tested on its own).
 
@@ -55,6 +57,7 @@ struct LabOptions {
 	int crashAt = -1;                               // SFXT_LAB_CRASH: a deliberate crash before this frame
 	int frameRecord = 0;                            // SFXT_LAB_FRAMES: 0 off, 1 sums, 2 sums and entries
 	std::vector<std::pair<int, int>> frameDumps;    // battle frame ranges, inclusive
+	std::vector<std::pair<int, int>> trace;         // SFXT_LAB_TRACE: battle frame ranges, inclusive
 
 	bool Shoots(int frame) const;
 };

@@ -48,6 +48,9 @@ VTABLE(objects, soundActor, 0xE39DCC, 0xE34D9C, ".?AVActor@Detail@Sound@Battle@S
 VTABLE(objects, decorActor, 0xE38C64, 0xE33C34, ".?AVActor@Detail@Decor@Battle@SFTK@XG@@")
 VTABLE(objects, decorFxActor, 0xE3BCBC, 0xE36C8C, ".?AVActor@Detail@DecorFx@Battle@SFTK@XG@@")
 VTABLE(objects, fieldActor, 0xE377C4, 0xE32794, ".?AVActor@Detail@Field@Battle@SFTK@XG@@")
+// The battle camera (no memento; its state is the gap list's E12, BattleExtras.hxx). Its update (S 0x8A2D70 / C 0x89DB90,
+// slot 1) overrides the shared XG::SFTK::Actor::vf1.
+VTABLE(objects, cameraActor, 0xE3755C, 0xE3252C, ".?AVActor@Detail@Camera@Battle@SFTK@XG@@")
 // The two components that own an Eva effect (the orphan audit, EvaOwners.hxx): a Vfx object's particle visual (+0x108)
 // and a stage effect actor's particle component (+0x14).
 VTABLE(objects, vfxParticleVisual, 0xE3A8DC, 0xE358AC, ".?AVParticleVisualComponent@Impl@Vfx@Battle@SFTK@XG@@")

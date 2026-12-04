@@ -134,6 +134,8 @@ std::optional<EffectsOff> BattleEffects::BeginBattle(GameMemory memory) {
 	}
 	books_.Clear();
 	booksTotal_ = {};
+	links_.Clear();
+	linksTotal_ = {};
 	if (!build_) return EffectsOff::NotInstalled;
 	memory_ = memory;
 	if (pools_) {
@@ -155,6 +157,7 @@ EffectsReport BattleEffects::EndBattle() {
 	report.owedKills = reclaim_.OwedKills();
 	report.stageEffects = stageEffectCount_;
 	report.books = booksTotal_;
+	report.links = linksTotal_;
 	reclaim_.Clear();
 	return report;
 }
@@ -173,6 +176,7 @@ BattleEffects::UpdateScope::~UpdateScope() {
 SaveResult BattleEffects::Save(FrameKey key, const BattleSystem& s) {
 	books_.Save(key.lo, static_cast<std::int32_t>(key.hi), s);
 	if (!pools_) return SaveResult::Disabled;
+	links_.Save(key.lo, s);
 	const EvaLockGuard lock(memory_, build_->evaManager);
 	return pools_->Save(key.lo);
 }
@@ -193,10 +197,14 @@ RestoreResult BattleEffects::Restore(std::uint32_t frame) {
 	booksTotal_.containers += books.containers;
 	booksTotal_.laidOut += books.laidOut;
 	booksTotal_.freeMissing += books.freeMissing;
-	booksTotal_.groups += books.groups;
+	booksTotal_.groupsMany += books.groupsMany;
+	booksTotal_.groupsRoom += books.groupsRoom;
+	booksTotal_.groupsStranger += books.groupsStranger;
 	if (!pools_) return RestoreResult::Disabled;
 	const EvaLockGuard lock(memory_, build_->evaManager);
-	return pools_->Restore(frame);
+	const RestoreResult pools = pools_->Restore(frame);
+	if (pools == RestoreResult::Restored) linksTotal_ += links_.Restore(frame);
+	return pools;
 }
 
 std::optional<StageEffect> BattleEffects::TakeStageEffect() {

@@ -76,6 +76,8 @@ private:
 	LabClock clock_;
 	std::optional<LabProbe> probe_;
 	std::optional<FrameRecord> record_; // SFXT_LAB_FRAMES
+	game::HookSet traceHooks_;               // the effect trace's, committed after the stack's
+	std::optional<EffectTrace> effectTrace_; // SFXT_LAB_TRACE's lines and the effects line's counts
 
 	// The battle the lab plays now (null: none).
 	void* system_ = nullptr;
