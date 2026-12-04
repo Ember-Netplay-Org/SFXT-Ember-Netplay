@@ -87,6 +87,10 @@ bool WriteLine(const std::wstring& path, const std::string& line) {
 	return MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
 }
 
+// An opening or a join that has not even begun after this long is asked for again, at most kOpenings times in all.
+constexpr unsigned kOpeningRetrySeconds = 20;
+constexpr int kOpenings = 3;
+
 class DevRoom {
 public:
 	explicit DevRoom(Plan plan) : plan_(std::move(plan)) {
@@ -192,6 +196,10 @@ private:
 			Enter(Stage::Seat);
 		} else if (!now.session.error.empty()) {
 			Stop("room", now.session.error);
+		} else if (now.session.room == RoomState::Idle && Late(kOpeningRetrySeconds) && ++openings_ < kOpenings) {
+			// The command was dropped (a press the runtime was not ready for) or the opening failed quietly: again.
+			sfxt::Log("dev room: still no room after %u s: asking again (%d of %d)", kOpeningRetrySeconds, openings_ + 1, kOpenings);
+			Enter(host ? Stage::Setup : Stage::Join);
 		} else if (Late(90)) {
 			Stop("room", "never joined");
 		}
@@ -253,6 +261,7 @@ private:
 	ULONGLONG enteredMs_ = 0, lastSentMs_ = 0;
 	bool sentOnce_ = false;
 	int played_ = 0;
+	int openings_ = 0; // room openings (host) or joins (guest) asked for beyond the first
 	MatchState lastMatch_ = MatchState::None;
 };
 
