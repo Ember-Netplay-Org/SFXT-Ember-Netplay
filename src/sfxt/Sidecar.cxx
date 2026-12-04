@@ -42,6 +42,7 @@
 #endif
 
 #include "ConsoleColours.hxx"
+#include "CostumeLicences.hxx"
 #include "CrashRecord.hxx"
 #include "Documents.hxx"
 #include "GameData.hxx"
@@ -295,6 +296,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {
 	instance::DisableRenderingThread();
 	instance::Apply(port.instance);
 	colours::Apply(port.colours);             // before the exe's entry point builds the palette and the DLC colour map
+	costumes::Apply(port.costumes);           // before the DLC manager fills the costume flags: every costume offered
 	guests::Apply(guests::SitesFor(*exe));    // after the overlay's hooks (the gate files), before the title reads const.lua
 	const BattleOwner owner = ChooseBattleOwner();
 	// The port base's hooks, verified and committed together (game::HookSet: a game function must start with its row's

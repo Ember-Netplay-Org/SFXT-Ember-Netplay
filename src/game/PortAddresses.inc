@@ -83,3 +83,11 @@ CODE(liveBattle, cases, 0xB38758, 0xB33C0C, "?? ?? ?? ??")
 CODE(liveBattle, nativeCase, 0xB383F9, 0xB339AB, "8B 83 98 01 00 00 8B 48 0C 8B 50 10 6A FF 6A FF")
 CODE(liveBattle, exit, 0xB38731, 0xB33BEC, "8B")
 OFFSET(liveBattle, busyOffset, 0x1F0, 0x1DC)
+
+// The costume flags' fill (CostumeLicences.hxx, EMBER_COSTUMES.md section 2): DLC::CharaCostumeAuthorizedFlags's words
+// set anew from const.lua's charas (strings "code", "unlock", "default", "costume_num"; stdcall, the flags object, ret 4
+// at C 0x7E004A). Community by the corpus (D:\sfxt-re\corpus, 2026-12-04: Hex-Rays of C sub_7DFAD0, callers C 0x7E0050,
+// the flags' constructor, 0x7E0B40, 0xAEB380, 0xAEC5C0), Steam its callgraph match S sub_7E4710 (the same strings and
+// writes: `[node+28h] = 1`, `|= 101h` for 'default', `|= 7` for costume_num 3); both read from the exes (13d70093, the
+// unpacked Steam exe): the same 29 bytes but the SEH handler's and the cookie's addresses.
+CODE(costumes, authorizedFill, 0x7E4710, 0x7DFAD0, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 81 EC 90 00 00 00 A1 ?? ?? ?? ?? 33 C5")
