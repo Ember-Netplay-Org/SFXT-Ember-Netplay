@@ -169,26 +169,44 @@ void TheCameraMasksOnlyTheDisplaysWords() {
 	CHECK(Runs(Masked(lens, HashScope::Local, false, 0, 0xE0 - 0x10)).empty());
 }
 
-// The 0x54-byte attack entries (the fighter's vector at +0x1C94, the projectile's at +0x174): only the embedded
-// RectangleCollision's four heap words are masked per element; the entry's hit count (+0x4C) and pending-hit flag
-// (+0x50) are hashed.
-void TheAttackEntriesHashTheirHitCounts() {
+// The Action holders' entries (HashMasks.cxx "the holders"), in the fighter's memento and the projectile's alike: the
+// attack, hit and body vectors at the same distances, and in each entry only the embedded RectangleCollision's four
+// words (its world rectangle) are masked; every other word, the attack entry's hit count (+0x4C) and pending-hit flag
+// (+0x50) among them, is hashed. No other vector has element masks.
+void TheActionHoldersMaskOnlyTheirRectangles() {
+	struct Holder {
+		std::uint32_t fromAttack, elementSize;
+		ByteRange rectangle;
+	};
+	constexpr Holder kHolders[] = {{0, 0x54, {0x3C, 0x4C}}, {0x20C, 0x50, {0x38, 0x48}}, {0x364, 0x34, {0x24, 0x34}}};
+	const struct {
+		const char* row;
+		std::uint32_t attack;
+	} kClasses[] = {{"Chara::Detail::Actor", 0x1C94}, {"Projectile::Detail::Actor", 0x174}};
 	const auto& rows = ClassMasks(*BattleAddressesFor(ExeBuild::Steam));
-	int seen = 0;
+	std::size_t masked = 0;
 	for (const ClassMask& row : rows) {
-		for (const HashedVector& v : row.vectors) {
-			if (v.elementSize != 0x54) continue;
-			CHECK(v.offset == 0x1C94 || v.offset == 0x174);
-			CHECK_EQ(v.elementMasks.size(), std::size_t{1});
-			CHECK(v.elementMasks[0].begin == 0x3C && v.elementMasks[0].end == 0x4C);
-			++seen;
+		for (const HashedVector& v : row.vectors) masked += v.elementMasks.empty() ? 0 : 1;
+	}
+	CHECK_EQ(masked, std::size(kClasses) * std::size(kHolders));
+	for (const auto& c : kClasses) {
+		const auto row = std::find_if(rows.begin(), rows.end(), [&](const ClassMask& r) { return std::strcmp(r.name, c.row) == 0; });
+		CHECK(row != rows.end());
+		if (row == rows.end()) continue;
+		for (const Holder& h : kHolders) {
+			const auto v = std::find_if(row->vectors.begin(), row->vectors.end(),
+			                            [&](const HashedVector& x) { return x.offset == c.attack + h.fromAttack; });
+			CHECK(v != row->vectors.end());
+			if (v == row->vectors.end()) continue;
+			CHECK_EQ(v->elementSize, h.elementSize);
+			CHECK_EQ(v->elementMasks.size(), std::size_t{1});
+			CHECK(v->elementMasks[0].begin == h.rectangle.begin && v->elementMasks[0].end == h.rectangle.end);
 		}
 	}
-	CHECK_EQ(seen, 2);
 }
 
 int main() {
-	TheAttackEntriesHashTheirHitCounts();
+	TheActionHoldersMaskOnlyTheirRectangles();
 	TheScopesDifferExactlyByThePeersOnlyGroups();
 	TheCameraMasksOnlyTheDisplaysWords();
 	EveryGroupSaysWhyAndCoversWords();

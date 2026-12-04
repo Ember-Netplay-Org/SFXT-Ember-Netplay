@@ -68,39 +68,48 @@ constexpr std::array<ByteRange, 1> Range(std::uint32_t begin, std::uint32_t end)
 	return {{{begin, end}}};
 }
 
-// The 0x54-byte attack entry, an element of the fighter's vector at +0x1C94 and the projectile's at +0x174 (the
-// AttackHolder's vector, its holder at +4: S 0x4968C0): a box's four floats, flags and indices, an embedded
-// Collision::RectangleCollision at +0x38 (its vftable, then four words to +0x4C: the element copies, S 0x4976A0 and
-// S 0x497740, copy them as plain words and set the vftable), then the entry's hit count at +0x4C and its pending-hit flag
-// at +0x50 (AttackHolder vf5 S 0x88CBB0 reads the count against the limit; vf2 S 0x88CBE0 counts the pending hit and
-// clears the flag). The collision's words are the game's own heap words for that box, so a replay may hold another one,
-// or a word a first play left zero (desktop synctest, ELV/0 and MSR/0, frame 3681: projectile element 2's +0x44,
-// 0x1C7CA89A first, 0x1C7CA91A replayed; Proton synctest, MSR/0, frame 1048: fighter #2's element 0 +0x44, 0 first,
-// 0x1492B290 replayed, beside the heap words at +0x3C and +0x48): they are masked in every element, the count and the
-// flag are hashed.
-constexpr ByteRange kBoxCollision[] = {{0x3C, 0x4C}};
-constexpr std::uint32_t kBoxSize = 0x54;
+// The Action component's three holders, each a std::vector of entries that embed a Collision::RectangleCollision
+// (vftable, then {x, y, w, h}: its slots 2 and 3, S 0x4389E0 and S 0x579F30, return &x and &w). The fighter's memento
+// and the projectile's copy the three vectors at the same distances from the first (Action::Component's memento,
+// vf3_o28 S 0x88C040): the AttackHolder's 0x54-byte entries, the HitHolder's 0x50-byte ones 0x20C on, the BodyHolder's
+// 0x34-byte ones 0x364 on.
+// The rectangle is the entry's box in the world. S 0x88CD60 (attack) and S 0x88B810 (hit) write all four words for every
+// entry the holder's category lists name (holder +0x98..+0x158: filled by vf8, S 0x88BA10, emptied by vf1, S 0x88B990),
+// from the entry's box floats (+0x0..+0x10) and the actor's position and scale (each update: fighter S 0x8DC030,
+// projectile S 0xB54360), and the collision code reads a rectangle only through those lists (S 0x8CDAF0, S 0x8CD760,
+// S 0x8CEA70). A new entry is built on the stack with its rectangle left unwritten (S 0x496740 attack, S 0x496A10 hit:
+// vftable set, the four words not), so an entry no list names carries whatever that stack held, and a replay's stack
+// held other bytes. No code reads a body entry's rectangle in place (no call through an entry's +0x20 in the corpus).
+// So the rectangle is either made from hashed words or never read: masked in every entry, the rest of the entry
+// (the attack entry's hit count +0x4C and pending-hit flag +0x50, AttackHolder vf5 S 0x88CBB0 and vf2 S 0x88CBE0)
+// hashed. Seen differing between a first play and its replay, all stack bytes in unlisted entries: desktop synctest,
+// ELV/0 and MSR/0, frame 3681, projectile attack entry 2 +0x44, 0x1C7CA89A first, 0x1C7CA91A replayed; Proton, MSR/0,
+// frame 1048, fighter #2's attack entry 0 +0x44, 0 first, 0x1492B290 replayed; desktop, 2026-12-03, frames 898 and 1125,
+// fighter hit entries ({-1.48, 0, 0, 1.0} first, two heap words and the floats moved on by 8 replayed) and frame 1205,
+// a fighter body entry's +0x24; Proton, HFP/0, Rolento/Poison v Law/Bryan, frame 3129 (1v1): a projectile's new hit
+// entry {2, 0x639755FF, 0x168076D0, 0} first and 0x63975577 in the second word replayed, and its new attack entry
+// {0x12129E80, 2, 0x639755FF, 0x168076D0}, the same stack words one word along (the 2v2 battle at 2280 alike).
+constexpr std::uint32_t kRectangleWords = 0x10;
+constexpr ByteRange RectangleOf(std::uint32_t collisionAt) {
+	return {collisionAt + 4, collisionAt + 4 + kRectangleWords};
+}
+constexpr ByteRange kAttackRectangle[] = {RectangleOf(0x38)};
+constexpr ByteRange kHitRectangle[] = {RectangleOf(0x34)};
+constexpr ByteRange kBodyRectangle[] = {RectangleOf(0x20)};
+constexpr std::uint32_t kAttackEntrySize = 0x54, kHitEntrySize = 0x50, kBodyEntrySize = 0x34;
+constexpr std::array<HashedVector, 3> ActionHolders(std::uint32_t attackVector) {
+	return {{{attackVector, kAttackEntrySize, kAttackRectangle},
+	         {attackVector + 0x20C, kHitEntrySize, kHitRectangle},
+	         {attackVector + 0x364, kBodyEntrySize, kBodyRectangle}}};
+}
 
 // Chara::Detail::Actor, the fighter (his "Chara@Battle@SFTK@XG@@" rows; the coordinator was excluded from them).
 constexpr ByteRange kFighterPose[] = {HisRange(0x12C, 0x1A2C)};
 // The component table's six words (src/sfxt/Sfxt.hxx kFighterComponentTable) and two more own-buffer words (X6).
 constexpr ByteRange kFighterOwnBuffer[] = {{0x1BF8, 0x1C10}, {0x21C4, 0x21CC}};
-// The vector at +0x1EA0: 0x50-byte elements (a box's four floats, then flags and indices, a kind word at +0x30, a word
-// equal everywhere at +0x34, then a 16-byte payload). The payload's meaning follows the kind: for kind 0 four more
-// floats, for kind 1 either floats or two heap words and the floats moved on by 8, varying between a frame's first play
-// and its replay (the desktop synctest, 2026-12-03: frames 898 and 927, +0x3C/+0x40 heap words that differ; frame 1125,
-// kind-1 elements with {-1.48, 0, 0, 1.0} first and {heap, heap, -1.48, 0} replayed). The payload is masked in every
-// element: a known gap for kind 0's second box, which only a typed reading by kind would hash.
-constexpr ByteRange kFighterBoxPointers[] = {{0x38, 0x48}};
-constexpr std::array<HashedVector, 1> kFighterBoxes = {{{0x1EA0, 0x50, kFighterBoxPointers}}};
-// The vector at +0x1FF8: 0x34-byte elements, a box's four floats and its flags, then five heap words from +0x20 (the
-// desktop synctest after the merge, 2026-12-03, frame 1205: +0x24 differed between a frame's first play and its replay,
-// 0x018FF590 and 0x018FF510): masked per element.
-constexpr ByteRange kFighterBoxRefs[] = {{0x20, 0x34}};
-constexpr std::array<HashedVector, 1> kFighterBoxRef = {{{0x1FF8, 0x34, kFighterBoxRefs}}};
-constexpr std::array<HashedVector, 1> kFighterBox54 = {{{0x1C94, kBoxSize, kBoxCollision}}};
-constexpr auto kFighterVectors = Join(kFighterBox54, VectorsAt<6>(0x1D2C), kFighterBoxes, VectorsAt<12>(0x1F34),
-                                      kFighterBoxRef, VectorsAt<1>(0x2008), VectorsAt<3>(0x204C), VectorsAt<1>(0x2564));
+// The Action holders' vectors at +0x1C94, +0x1EA0 and +0x1FF8 (ActionHolders).
+constexpr auto kFighterVectors = Join(ActionHolders(0x1C94), VectorsAt<6>(0x1D2C), VectorsAt<12>(0x1F34), VectorsAt<1>(0x2008),
+                                      VectorsAt<3>(0x204C), VectorsAt<1>(0x2564));
 // A vector of pointers each entry allocates anew (a record clones what they point at: the desktop synctest, 2026-12-03,
 // the first restore of frame 888: four words 0x50 apart in the heap, other ones after the restore's record, in every
 // fighter). Its elements are entry-owned like the triple; what they point at (a component sub-memento's own clones) is
@@ -131,10 +140,9 @@ constexpr ByteRange kProjectilePerMachine[] = {
 	HisWord(0x204), HisWord(0x378), HisWord(0x4D0), HisWord(0x51C), HisWord(0x520), HisWord(0x56C),
 };
 constexpr ByteRange kProjectileOwnBuffer[] = {{0xE4, 0xEC}, {0x510, 0x514}};
-// The vector at +0x174: 0x54-byte attack entries (kBoxCollision).
-constexpr std::array<HashedVector, 1> kProjectileBoxes = {{{0x174, kBoxSize, kBoxCollision}}};
+// The Action holders' vectors at +0x174, +0x380 and +0x4D8 (ActionHolders).
 constexpr auto kProjectileVectors =
-	Join(kProjectileBoxes, VectorsAt<7>(0x1FC), VectorsAt<1>(0x380), VectorsAt<12>(0x414), VectorsAt<2>(0x4D8));
+	Join(ActionHolders(0x174), VectorsAt<7>(0x1FC), VectorsAt<12>(0x414), VectorsAt<1>(0x4E8));
 constexpr auto kProjectileEntryOwned = Whole(kProjectileVectors);
 constexpr MaskGroup kProjectile[] = {
 	{MaskScope::Both, MaskWhen::Always, kProjectileOwnBuffer, kOwnBuffer},

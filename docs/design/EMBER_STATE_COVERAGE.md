@@ -58,7 +58,8 @@ Steam function is in `D:\sfxt-re\corpus\names-community.tsv`.
   +0x14 rows left "no effect under rollback" (58 such words remain). The same check found a hash blind spot, closed in
   the code: the 0x54-byte attack entries (fighter memento +0x1C94, projectile +0x174) carry their own hit count (+0x4C)
   and pending-hit flag (+0x50), which the per-element mask hid with the embedded collision's heap words; the mask now
-  covers only the collision's four words (+0x3C..+0x4C, HashMasks.cxx `kBoxCollision`).
+  covers only the collision's four words (+0x3C..+0x4C; since 2026-12-04 one rule for all three Action holders' entries,
+  HashMasks.cxx `ActionHolders`: the world rectangle, made from hashed words where read, stack bytes elsewhere).
 
 ## 2. Findings, most important first
 
