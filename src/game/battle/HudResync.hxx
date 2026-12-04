@@ -20,6 +20,7 @@
 
 #include "game/BattleAddresses.hxx"
 #include "game/HookSet.hxx"
+#include "game/battle/RollbackWindow.hxx"
 
 namespace sfxt::game {
 
@@ -38,7 +39,7 @@ enum class HudChange {
 
 class HudResync {
 public:
-	static constexpr int kSlots = 16; // the save slots, the rollback core uses 10
+	static constexpr int kSlots = static_cast<int>(kRollbackWindowFrames); // the save slots (the core uses 10)
 
 	HudResync(); // over the game's own cockpit
 	explicit HudResync(HudEngine& engine);
