@@ -403,6 +403,31 @@ The graphics-quality voice handle fix (eb6628c6) holds: x1 differs in every qual
 
 The crash record now writes its file before any lock or heap and its dump on its own thread. One stack scan serves both modules. FramePart owns the heartbeat; the watchdog reads atomics only, with RoomBattle publishing its phase. Probe and grab use one tag type, composed in the sidecar; the view dump is kept in memory. DevRoom's delay is an optional and the leave a typed plan (the leave clock started at every match before). VersusLaunch has one compared-ranges table. The fault injection moved to the lab. The non-compiling commit was squashed with its fix. **Still open from the review:** a library crash recorder shared with SFV; DevGrab's stream has no destructor; PresentProbe still holds four concerns in one class.
 
+### Late additions (merges 335562ce, 8ece1cef; builds green: 92 and 93 tests, single load timeouts pass alone; addresses Steam 184/184, Community 194/194)
+
+- **`ember/game` 510b59df + 77062e65** (the Vfx group records, the stage's effects as presentation, the Eva seed from the
+  battle seed). Proof on UWZ, Ryu & Ken v Guile & Sagat, 1 x 99 s:
+
+  | Run | Delay | Copies | Checkpoints | Fewer / more effects after a replay | Confirmed frames over 3 grey levels | Battle work p50 / p99 / max | Hitches per battle |
+  |---|---|---|---|---|---|---|---|
+  | w4 / w5 (before) | 0 / 2 | 1280 both | 1037/1037, 383/383 | 6-31 fewer per battle | 361/1777, 268/1527 | 1.7-2.0 / 3.6-4.8 / 14-23 | 1-2 |
+  | w4b / w5b (both pairs at once: load) | 0 / 2 | 1280 both | 500/500, 349/349 | 0 (one depth-7/8 battle: 2 fewer, 1 more) | w5b 42/1276 (p50 0.03, p99 5.76) | 3.0-5.3 / 10-18 / 26-59 | 28-253 |
+  | w4c-alone (8ece1cef) | 0 | 1280 v 1600 | 381/381 | 0 | 260/1447 (different sizes: not comparable) | 1.9-2.0 / 4.8-6.4 / 13.7-25.9 | 2-5 |
+
+  The w4b/w5b step cost was the load of two pairs at once, not the fix: alone it is back to normal. The pictures of
+  confirmed frames at equal size dropped from 268 of 1527 differing to 42 of 1276; not zero (w5b frame 2100, right half,
+  not inspected). The w4b stream was not written (a harness slip).
+- **The native-Windows "hang in the frame limiter"** (costume lane, `D:\sfxt-test\costumesuns\win1r`, `win1r2`) was
+  Ember's first start: HelperProcess::Start -> CreateProcessW of sf4-net.exe on the game thread, inside the overlay's
+  present, which runs inside the game's frame end. Symbolised with the costume build's PDB: frames under
+  `EmberHost.cxx:102` StartHelper and `HelperProcess.cxx:37`; the shim engine (apphelp) on the second start's stack. One
+  start stalled about 5 s and went on; the other never returned. Fixed in 0b9ace6c: the process is made by a worker, the
+  game thread polls (`HostState::StartingHelper`) and logs the time ("started sf4-net.exe (pid N) in 106-115 ms" on
+  Proton). The frame limiter's arithmetic is not involved. Not reproduced on Windows: the desktop was short of memory.
+- **`ember/costume-previews` 762d637b** (cut-out figures): merged. On the laptop the pass (cache format 3, 155 to take)
+  stepped aside for the room battle after one picture. Not done: a look at the team page in the live game at 1280x720
+  and 1600x900 (it needs input).
+
 ### State and next steps, in order (part 7's handover)
 
 State: `ember/integration` at the commit that adds this section. Merged: `ember/game` c6c74f3c (77062e65 and 510b59df included), `ember/determinism-2` 4534cea5, library `sfxt/lib` 2a7852bd3 (unchanged). Laptop rigs: `~/sf4/scratch/sfxt/int/rig` and `rig2`, both staged with the last build. Kept runs: `runs/`, frame streams and grabs `keep/` (several GB: prune once read), analyses `ana/`.
