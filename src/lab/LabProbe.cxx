@@ -83,6 +83,8 @@ void LabProbe::Begin(void* system, const game::BattleAddresses& addresses) {
 	danglingLogged_ = 0;
 	unreadableLogged_ = false;
 	unbalanced_ = {};
+	pools_ = {};
+	poolDiffers_ = 0;
 	owners_ = {};
 }
 
@@ -104,9 +106,10 @@ void LabProbe::AuditOwners(const char* when, int frame) {
 
 std::string LabProbe::OwnersLine() {
 	if (system_) AuditOwners("battle end", -1);
-	char line[256];
-	std::snprintf(line, sizeof line, "eva: orphans %d shared %d dangling %d (the worst of %u audits after restores and at the end; %u unclean), live peak %d",
-	              owners_.orphans, owners_.shared, owners_.dangling, owners_.audits, owners_.unclean, owners_.live);
+	char line[320];
+	std::snprintf(line, sizeof line, "eva: orphans %d shared %d dangling %d (the worst of %u audits after restores and at the end; %u unclean), live peak %d; "
+	              "pools differed between a first play and its replay %u times (x1)",
+	              owners_.orphans, owners_.shared, owners_.dangling, owners_.audits, owners_.unclean, owners_.live, poolDiffers_);
 	return line;
 }
 
@@ -124,6 +127,7 @@ bool LabProbe::Save(int slot, int frame) {
 		netplay::Logf(log_, "x1: save %d key {%u,%d} vfx %d stamped-after %d pending %d%s", frame, key.lo,
 		              static_cast<std::int32_t>(key.hi), c.listed, c.above, c.pending, c.readable ? "" : " (a list did not walk)");
 		if (!afterLoad_) CheckStacks("save", frame);
+		CheckPools(frame);
 		for (const VectorFinding& v : vectors_.NewFindings(View(), key))
 			netplay::Logf(log_, "x1: vector at save %d: %s %08X +0x%X {%08X, %08X, %08X}: %s (%zu bytes readable)", frame, v.className,
 			              static_cast<unsigned>(v.object), v.offset, v.first, v.last, v.end, Describe(v.fault), v.readable);
@@ -171,6 +175,16 @@ void LabProbe::CheckStacks(const char* when, int frame) {
 			              a.duplicateFree, a.listedFree, a.listed, a.pending, a.readable ? "" : " (not readable)");
 		unbalanced_[index++] = unbalanced;
 	});
+}
+
+// The Eva pools saved for a frame by its first play and by its replay (the synctest saves every frame twice): the
+// effects' own state, which the hash does not cover. The first difference of a battle is logged, and how many follow.
+void LabProbe::CheckPools(int frame) {
+	const std::optional<std::uint64_t> digest = effects_.PoolDigest(static_cast<std::uint32_t>(frame));
+	PoolSave& last = pools_[static_cast<std::size_t>(frame) % pools_.size()];
+	if (digest && last.frame == frame && last.digest && *last.digest != *digest && poolDiffers_++ == 0)
+		netplay::Logf(log_, "x1: eva pools of frame %d differ between its first play and its replay", frame);
+	last = {frame, digest};
 }
 
 void LabProbe::Advance(const netplay::FrameInputs& inputs, netplay::FramePass pass) {

@@ -4,6 +4,15 @@
 #include <chrono>
 #include <utility>
 
+#include <ggponet.h>
+
+#include "game/battle/RollbackWindow.hxx"
+#include "netplay/SyncTester.hxx"
+
+// The game side's window agrees with the session's: GGPO's prediction limit and the synctest's deepest check.
+static_assert(sfxt::game::kMaxRollbackFrames == GGPO_MAX_PREDICTION_FRAMES);
+static_assert(sfxt::game::kMaxRollbackFrames == sfxt::netplay::SyncTester::kMaxDistance);
+
 namespace sfxt::battle {
 namespace {
 
@@ -118,7 +127,7 @@ bool GameBattle::Bind(void* system, std::uint32_t seed, std::string* why) {
 	system_ = system;
 	slots_ = {};
 	held_ = 0;
-	lastRestorable_ = -kRollbackReach - 1;
+	lastRestorable_ = -game::kRollbackReach - 1;
 	fought_ = ringsChecked_ = false;
 	failure_.reset();
 	counts_ = {};
@@ -279,7 +288,7 @@ void GameBattle::Advance(const netplay::FrameInputs& inputs, netplay::FramePass 
 	const bool readsInputs = !InputsIgnored();
 	fought_ = fought_ || readsInputs;
 	if (readsInputs) lastRestorable_ = held_;
-	const bool rewindable = held_ - lastRestorable_ <= kRollbackReach;
+	const bool rewindable = held_ - lastRestorable_ <= game::kRollbackReach;
 	const SimStep step{extras_.InputDetail(), held_, fought_, PadsFor(inputs), PassOf(pass), rewindable};
 	game::BattleUpdate update(system_); // the game's own update, inside the detour's call or from GGPO's poll alike
 	lastUpdate_ = Step(BattleStep::Update, [&] { return sim_.Run(update, step); });

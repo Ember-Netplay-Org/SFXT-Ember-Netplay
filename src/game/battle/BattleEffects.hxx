@@ -94,6 +94,8 @@ public:
 	// update's clock are kept by the containers' restore (VfxBookkeeping::KeepLateStamped). How many (also LateKept).
 	int BeforeRestore(std::uint32_t frame);
 	int LateKept() const { return lateKept_; } // the last load's
+	// The lab: a digest of the pools saved for `frame` (EffectState::SavedDigest), empty without pools.
+	std::optional<std::uint64_t> PoolDigest(std::uint32_t frame) const { return pools_ ? pools_->SavedDigest(frame) : std::nullopt; }
 	RestoreResult Restore(std::uint32_t frame);
 
 	// The stage effects made or freed inside frames since the last call, oldest first, one per call (the first
