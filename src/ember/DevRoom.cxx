@@ -1,10 +1,13 @@
 // A developer's private room with no hands on the copy (DevRoom.hxx).
 #include "ember/DevRoom.hxx"
 
+#include "ember/DevTraining.hxx"
+
 #include "ember/SfxtCostumes.hxx"
 #include "ember/SfxtLook.hxx"
 #include "ember/SfxtPickStore.hxx"
 #include "ember/SfxtShell.hxx"
+#include "ember/SfxtTraining.hxx"
 #include "game/MenuFlow.hxx"
 #include "sfxt/Sfxt.hxx"
 
@@ -54,6 +57,12 @@ struct Plan {
 	int rounds = 1, roundSeconds = 30;
 	sf4e::room::RoomType type = sf4e::room::RoomType::Classic;
 	std::optional<Leave> leave;
+	// SFXT_DEV_TRAINING=room: seated and alone at the table, this copy waits in Training (the room's Wait in Training)
+	// until its opponent sits down and the call brings it back. SFXT_DEV_SIT_WHEN=training: this copy takes its seat only
+	// once another member is in Training (with `,<seconds>`, that long after it first saw them there).
+	bool waitInTraining = false;
+	bool sitWhenOtherTrains = false;
+	int sitAfterSeconds = 0;
 	// SFXT_DEV_RECOLOUR=<point>,<partner>: after the first match, the pick's two colours (looks::Colour) become these, so
 	// the next Ready carries another seat payload (a rematch must launch with it, never go on with the last one's).
 	std::optional<std::array<int, 2>> recolour;
@@ -111,6 +120,12 @@ std::optional<Plan> ReadPlan() {
 		else if (!std::strcmp(type, "king")) plan.type = sf4e::room::RoomType::King;
 		else if (std::strcmp(type, "classic")) sfxt::Log("dev room: SFXT_DEV_ROOM_TYPE=%s is not classic|arcade|king: Classic", type);
 	}
+	const char* training = std::getenv("SFXT_DEV_TRAINING");
+	plan.waitInTraining = training && std::strcmp(training, "room") == 0;
+	if (const char* when = std::getenv("SFXT_DEV_SIT_WHEN"); when && std::strncmp(when, "training", 8) == 0) {
+		plan.sitWhenOtherTrains = true;
+		if (when[8] == ',') plan.sitAfterSeconds = std::atoi(when + 9);
+	}
 	if (const char* leave = std::getenv("SFXT_DEV_LEAVE"); leave && *leave) {
 		plan.leave = ReadLeave(leave, plan.side);
 		if (!plan.leave) sfxt::Log("dev room: SFXT_DEV_LEAVE=%s is not <s>, seat:<s>, or (the host) kick:<s> or close:<s>: the copy stays", leave);
@@ -152,9 +167,10 @@ constexpr int kOpenings = 3;
 class DevRoom {
 public:
 	explicit DevRoom(Plan plan) : plan_(std::move(plan)) {
-		sfxt::Log("dev room: %s for %d match(es), delay %d, %d round(s) of %d s, room type %d%s", plan_.side == Side::Host ? "host" : "guest",
+		sfxt::Log("dev room: %s for %d match(es), delay %d, %d round(s) of %d s, room type %d%s%s%s", plan_.side == Side::Host ? "host" : "guest",
 		          plan_.matches, plan_.fixedDelay.value_or(-1), plan_.rounds, plan_.roundSeconds, static_cast<int>(plan_.type),
-		          !plan_.leave ? "" : plan_.leave->from == Leave::From::Seat ? ", leaving after its seat" : ", leaving during its first match");
+		          !plan_.leave ? "" : plan_.leave->from == Leave::From::Seat ? ", leaving after its seat" : ", leaving during its first match",
+		          plan_.waitInTraining ? ", waiting in Training until called" : "", plan_.sitWhenOtherTrains ? ", sitting once the other trains" : "");
 		if (plan_.side == Side::Host) DeleteFileW(plan_.inviteFile.c_str()); // a stale invitation from an earlier run
 		Enter(Stage::Setup);
 	}
@@ -266,7 +282,26 @@ private:
 		}
 	}
 
+	// Another member is in Training (the room's flag, SayTraining).
+	static bool OtherTrains(const Snapshot& now) {
+		const auto& room = now.Room();
+		for (const auto& member : room.members)
+			if (member.id != room.localMember && member.training) return true;
+		return false;
+	}
+
+	// Another member has been in Training for the plan's seconds.
+	bool OtherSeenTraining(const Snapshot& now) {
+		if (!OtherTrains(now)) return false;
+		if (!otherTrainingMs_) otherTrainingMs_ = GetTickCount64();
+		return GetTickCount64() - otherTrainingMs_ >= static_cast<ULONGLONG>(plan_.sitAfterSeconds) * 1000;
+	}
+
 	void Seat(const Snapshot& now) {
+		if (plan_.sitWhenOtherTrains && now.localSlot != SeatIndex() && !OtherSeenTraining(now)) {
+			if (Late(240)) Stop("seat", "no other member went into Training");
+			return;
+		}
 		if (now.localSlot == SeatIndex()) {
 			sfxt::Log("dev room: seated as P%d", SeatIndex() + 1);
 			if (plan_.leave && plan_.leave->from == Leave::From::Seat) leaveClockMs_ = GetTickCount64();
@@ -315,6 +350,7 @@ private:
 		}
 		if (played_ >= 1 && plan_.recolour) Recolour(*std::exchange(plan_.recolour, std::nullopt));
 		const auto& table = now.Room().tables[0];
+		if (plan_.waitInTraining && !trained_ && !(SeatIndex() == 0 ? table.p2 : table.p1)) return WaitInTraining(now);
 		if (!table.p1 || !table.p2 || now.session.readyPending) return;
 		if (GetTickCount64() < readyNotBeforeMs_) return; // SFXT_DEV_HOLD
 		if (Every(5)) {
@@ -367,14 +403,26 @@ private:
 		          stored.team.point.colour, stored.team.partner.colour, colours[0], colours[1]);
 	}
 
+	// Alone at the table: the room's Wait in Training, asked again until a Training battle runs.
+	void WaitInTraining(const Snapshot& now) {
+		if (ReadTrainingView().available) {
+			trained_ = true;
+			sfxt::Log("dev room: waiting in Training for an opponent");
+			return;
+		}
+		if (Every(5)) facade::SubmitRuntimeCommand(commands::Training{now.session.generation, sf4e::TrainingEntry::Room});
+		if (Late(120)) Stop("training", "no Training battle started");
+	}
+
 	Plan plan_;
 	Stage stage_ = Stage::Setup;
+	bool trained_ = false;
 	// SFXT_DEV_LEAVE's clock: from the seat or the first match going live (0: not started).
 	bool LeaveDue() const {
 		return plan_.leave && leaveClockMs_ && GetTickCount64() - leaveClockMs_ > static_cast<ULONGLONG>(plan_.leave->seconds) * 1000;
 	}
 
-	ULONGLONG enteredMs_ = 0, lastSentMs_ = 0, leaveClockMs_ = 0, readyNotBeforeMs_ = 0;
+	ULONGLONG enteredMs_ = 0, lastSentMs_ = 0, leaveClockMs_ = 0, readyNotBeforeMs_ = 0, otherTrainingMs_ = 0;
 	bool sentOnce_ = false;
 	int played_ = 0;
 	int openings_ = 0; // room openings (host) or joins (guest) asked for beyond the first
@@ -430,6 +478,7 @@ static void TickDevEdit() {
 
 void TickDevRoom() {
 	TickDevEdit();
+	TickDevTrainingSwitches(); // DevTraining.hxx
 	if (std::optional<DevRoom>& room = TheDevRoom()) room->Tick();
 }
 

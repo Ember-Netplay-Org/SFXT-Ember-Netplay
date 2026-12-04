@@ -9,6 +9,7 @@
 #include "ember/SfxtPads.hxx"
 #include "ember/SfxtRoster.hxx"
 #include "ember/SfxtShell.hxx"
+#include "ember/SfxtTraining.hxx"
 #include "game/MenuFlow.hxx"
 #include "game/VersusLaunch.hxx"
 #include "sfxt/GameData.hxx"
@@ -216,11 +217,18 @@ public:
 };
 
 // Of Settings' game rows, only Help's "F10 or Start" hint: SFxT Ember has none of Ember's input and display fixes, pad
-// layer, keyboard device, challenger call or pictures yet.
+// layer, keyboard device, challenger call or pictures yet. Training from Home and a room's Wait in Training are on
+// (SfxtTraining, docs/design/EMBER_TRAINING.md), with the lab SFV Ember's has: the input history and the classic meter's
+// input lanes (the lab's words: SfxtTrainingLab), and the guard pose before a hit drawn apart from blockstun
+// (SfxtMeterSample: the guard pose states against the Guard state).
 Capabilities SfxtCapabilities()
 {
 	Capabilities caps;
 	caps.settingsFeatures.shortcutHint = true;
+	caps.training = true;
+	caps.trainingFeatures.inputHistory = true;
+	caps.trainingFeatures.classicInputs = true;
+	caps.trainingFeatures.proximityGuard = true;
 	return caps;
 }
 
@@ -234,12 +242,11 @@ SfxtGameState s_state;
 SfxtInput s_input;
 SfxtPreferences s_preferences;
 SfxtServices s_services;
-NoTraining s_training;
 NoReplays s_replays;
 NoThemes s_themes;
 NoMusic s_music;
-const Adapter s_game = {SfxtCapabilities(), kSfxtDelayBands, s_state, RoomBattles(), s_input, s_preferences, s_services, s_training,
-	s_replays, s_themes, s_music};
+const Adapter s_game = {SfxtCapabilities(), kSfxtDelayBands, s_state, RoomBattles(), s_input, s_preferences, s_services,
+	SfxtTrainingService(), s_replays, s_themes, s_music};
 
 } // namespace
 

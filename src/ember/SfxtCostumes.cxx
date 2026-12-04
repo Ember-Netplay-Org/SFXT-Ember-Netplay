@@ -13,6 +13,7 @@
 #include "game/CustomizeData.hxx"
 #include "game/CustomizeEditor.hxx"
 #include "game/MenuFlow.hxx"
+#include "game/TrainingMode.hxx"
 #include "game/VersusLaunch.hxx"
 #include "preview/PreviewCapture.hxx"
 #include "sfxt/Sfxt.hxx"
@@ -281,9 +282,11 @@ void RunPass(IDirect3DDevice9* device, const Seen& seen)
 		FrameLooks(all, s.pass->GivenUp().empty()); // the backdrop once every look is taken, then the framing rule
 		return;
 	}
-	// A battle armed for the next Versus (a room's, or the developer's) is a match on its way too, and a room match that
-	// is entered and not yet closed (its battle, its outro, the way back) holds the game whatever the seat says.
-	const bool mayRun = ShellShown() && SeatNow() == SeatState::Free && !sfxt::game::LaunchArmed() && RoomBattles().Idle();
+	// A battle armed for the next Versus (a room's, or the developer's) is a match on its way too, as is a Training launch
+	// armed for the main menu, and a room match that is entered and not yet closed (its battle, its outro, the way back)
+	// holds the game whatever the seat says.
+	const bool mayRun = ShellShown() && SeatNow() == SeatState::Free && !sfxt::game::LaunchArmed() && !sfxt::game::TrainingLaunchArmed() &&
+		RoomBattles().Idle();
 	Ask ask;
 	const CostumePass::Frame frame = s.pass->Step(mayRun, seen, ask);
 	Carry(ask);

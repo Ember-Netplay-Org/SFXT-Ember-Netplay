@@ -32,6 +32,8 @@
 #include "game/CustomizeData.hxx"
 #include "game/CustomizeEditor.hxx"
 #include "game/MenuPadHold.hxx"
+#include "game/TrainingMode.hxx"
+#include "game/TrainingPads.hxx"
 #include "game/VersusLaunch.hxx"
 
 namespace sfxt {
@@ -308,10 +310,12 @@ void InstallGameMenuHooks() {
 	const game::BattleAddresses& addresses = *game::BattleAddressesFor(*exe);
 	game::InstallMenuFlow(hooks, addresses, &MainMenuTakesInput);
 	game::InstallVersusLaunch(hooks, addresses);
+	game::InstallTrainingMode(hooks, addresses); // the game's Training without menus (docs/design/EMBER_TRAINING.md)
+	game::InstallTrainingPads(hooks, addresses); // the Training battle's pads for Ember's lab
 	game::InstallFrameLimiter(hooks, addresses); // the frame end's one owner, for every battle owner (Sidecar.cxx)
 	game::InstallCustomizeData(hooks, addresses);   // the custom colours in the save (docs/design/EMBER_COSTUMES.md)
 	game::InstallCustomizeEditor(hooks, addresses); // the Customize editor Ember drives
-	if (g_fastBoot) game::AddFlowRedirect(&FastBootRow);
+	if (g_fastBoot) game::AddFlowRedirect({&FastBootRow});
 	const game::HookResult committed = hooks.Commit();
 	if (!committed) {
 		Log("menu: the game menu hooks did not go in (%d at %s, %ld): no main menu, no Versus launch, no frame end", static_cast<int>(committed.status),
