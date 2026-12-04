@@ -253,8 +253,8 @@ projectiles on Windows (the C6 leftovers past the object), none under Proton.
   memento equal and frame 5,796 equal again. Six more pairs of the same battle with every entry's hash and dumps of
   5,785..5,805 did not reproduce it. Next: keep `SFXT_LAB_FRAMES=2` and dumps around 5,795 in projectiles pairs until it
   shows again, then name the tail word.
-- **The camera between processes** (49598767 made View::Director and E12 Peers-only): the measured split of display
-  terms against simulation terms is below (section 7) when the camera pairs are in.
+- **The camera's Peers mask** can shrink to the words of section 7 (display terms and the constructor's padding); to
+  apply in HashMasks.cxx (the lab engineer's) and prove with cross pairs at different aspects.
 - **Setting +0xC0 / +0xC4** (the screen settings group) differ by display aspect: VersusLaunch should write them from the
   room's data (section 4, the display axis).
 - **For the lab:** the Eva pool audit runs only at battle end; a periodic line (live effects, orphans, owed kills) is
@@ -266,3 +266,26 @@ projectiles on Windows (the C6 leftovers past the object), none under Proton.
   per-match battle index from the flow's MatchRestart), or the presses timed by frame, not by the clock.
 - **Merge:** C5's fix (664e80be) stands alone for the integrator; E9's table, the seed audit and the tools follow with
   the branch.
+
+## 7. The camera between processes (build a0e0d2ed: `ember/game` 49598767, the camera saved as E12)
+
+`ember/game` 49598767 saves the battle camera (Camera::Detail::Actor +0x74..+0x128 and its three EmCameras +0x4..+0xE0)
+as gap region E12 and hashes it and View::Director's memento in the Local scope only, masked between peers "because each
+machine's display aspect feeds the projection". Measured between processes with `tools/camera-diff.py` (every frame's
+Local entry hash, `SFXT_LAB_FRAMES=2`, and the words of 29 dumped frames from 0 to 9004), projectiles set:
+
+| Case | Pair | Frames | Camera words that differ |
+|---|---|---|---|
+| (1) one machine, one setting | same (desktop) | 10,912 | View::Director and the three EmCameras equal on every frame; the camera actor's +0x84..+0x90 and +0xA4..+0xB0, constant all battle |
+| (2) desktop against Proton, one size and aspect | camcross (1920x1080 windowed / fullscreen) | 10,920 | View::Director and the EmCameras bit-equal on every frame (0 ULP); the actor's +0xA4 |
+| (3) two sizes, one aspect | camres (1920x1080 / 2560x1440) | 10,872 | none, on every frame |
+| (4) two aspects | camaspect (Proton fullscreen 1024x768 4:3 / 1920x1080 16:9) | 10,926 | each EmCamera's +0xD4 (aspect ratio: 1.33333 / 1.77778) and +0xD8 (a field of view from it: 0.9036 / 0.6981); the third EmCamera's +0x50 and +0x64 and View::Director's memento +0x50 and +0x64 (the projection's two scale terms: 2.0606 / 1.5455, 2.0607 / 2.7474); the actor's padding |
+| (5) graphics quality | quality (low / high) | 10,644 | the actor's +0x84..+0x8C |
+
+So the camera's position, target, distance and easing are the same whatever the display; the display reaches only the
+aspect, the field of view derived from it and the projection's scale terms, and the camera actor holds six words its
+constructor (S 0x8A2070: +0x78..+0x80, +0x90 (qword), +0xA0, +0xB0 (qword)) never writes, padding before two 16-aligned
+vectors with each process's heap leftovers. The Peers mask can be those words only: View::Director memento +0x50..+0x54,
++0x64..+0x68; each EmCamera +0x50..+0x54, +0x64..+0x68, +0xD4..+0xDC; the actor +0x84..+0x90, +0xA4..+0xB0. Every pair
+of these was Peers-equal under the current whole mask; the narrowed mask is to be proven with cross pairs at different
+aspects once applied.
