@@ -885,22 +885,37 @@ path for Versus and Training, a PickScreen per whose-pick, input layers; build 1
 Ember's scheme), `scripts/package.ps1` run from a player build, a package-only boot on the laptop (first-start welcome
 over the main menu, the helper in 74 ms). `notes\sfxt\PUBLISH.md` is the hand-off.
 
+**ember/launcher merged, then the lab's holder rule (ad52c1d4).** The launcher (with ranks and training-2): build
+39e1643d 107/107, addresses Community 317/317 and Steam 238/238. The lab's merge (3ff3cf29) failed two script tests:
+HashMasks.cxx's new `ActionHolders(attackVector)` (the attack, hit and body vectors at +0, +0x20C, +0x364) was unknown
+to the coverage reader; `tools/coverage/declared.py` now evaluates it from the function's own body (a test pins the
+offsets) and the table's vector lists were rebuilt (order only; the masks and section 4's tables unchanged). On 3fb54851
+(library c9033c8ab): 107/107, addresses Community 317/317 and Steam 238/238 (80 absent).
+- w6-holders (Windows v Proton: the desktop int rig v the laptop's rig2, delay 0, 2 matches of 3/99 on JUR All floors,
+  Guile & Ryu v Ken & Ibuki for the projectiles): 316 + 549 = 865/865 equal; seed bases alike (45aa0964, 953de65b);
+  the second battle's 1,946 rollbacks left live effects differing in 0. (Its first try stopped at "other_build": the
+  desktop rig's install had not run, Git Bash having turned its `/home/...` argument into a Windows path; that old
+  build's start also dropped the rig's saved answer to the launcher's save question, set back to "fresh".)
+- y5-d0 (laptop pair, delay 0, 2 matches): 256/256 equal. trw4 (wait in Training): the call's count, the battle told to
+  leave, the match; Setting diff 0 values.
+- The pause menu during a call: the library's `CallFollower` holds the count's last frame until the battle steps, so a
+  held pause menu holds the call; the room's Ready timeout is the room authority's own (90 s, `RoomModelTimers.cxx`) and
+  unqueues the member whatever the client shows. Read in the code, not run (a virtual pad's Start reaches every Proton
+  copy on the laptop, and other lanes' copies were running).
+- The package from 3fb54851 as a new player (no save, no settings, the game's defaults: fullscreen): fast boot answered
+  the game's first-start notices, the main menu took input after 31 s, the helper started in 83-98 ms, Ember's welcome
+  (step 1 of 2) in front (`notes\sfxt\netplay-shots\package\pkg-fresh-welcome.png`). The rig's window shot is black
+  for a fullscreen copy: `pkg-boot.sh` now also shoots each output.
+
 ### State and next steps, in order
 
-State: `ember/integration` at the commit that adds this text: ember/ranks (ddf50699) and ember/training-2 (fb250085)
-are merged and not built yet; f2771133 (library d4f81ac1a) is the last lab build (106 tests), staged on both laptop
-rigs and the desktop int rig; the beta package (0.1.0-beta.1, 5e714296, library c9033c8ab) is in
-`D:\sfxt-release\0.1.0-beta.1` and `notes\sfxt\PUBLISH.md` is its hand-off. hp1-hfp-tags (Rolento & Poison v Law &
-Bryan, Half Pipe, tags bot, delay 0): 692/692 equal; the 2v2 engineer's synctest defect (projectile vectors after a
-depth-5 load) is in the Local hash only and needs a deeper rollback than a laptop pair makes: the lab has it.
+State: `ember/integration` at the commit that adds this text (3fb54851 plus this text), built and staged on both laptop
+rigs and the desktop int rig; the interim package (0.1.0-beta.1 from 3fb54851, library c9033c8ab, SHA-256 58a41691...)
+is in `D:\sfxt-release\0.1.0-beta.1` and `notes\sfxt\PUBLISH.md` is its hand-off.
 
-1. When `ember/launcher` lands: merge it (with ranks and training-2 already in), one build, tests, addresses, the
-   wait-in-Training pair (the pause menu held open during the call holds the call: the room's Ready timeout still
-   applies), a delay-0 pair.
-2. The lab's fix for the projectile vectors (`ember/game`): merge, build, a synctest set of the repro (random<=8, tags,
-   HFP, RLN,PSN,LAW,BRY, seeds 722/f2000722).
-3. Then the package again (`pkg-build.sh` on the laptop: player build, helper, `scripts/package.ps1`), a package-only
-   boot and a private room and match between the desktop and the laptop from the package alone; PUBLISH.md's commit,
-   library and hash rows filled again.
-4. Not run: the chord's hold on the fight's directions on a real pad, silencing and warnings (the bridge's moderation),
-   the match strip (a design choice), public rooms and ranks (the bridge deploy, Kate's).
+1. The lab's last determinism commit (`ember/game`): merge, one build, tests, addresses, a delay-0 pair.
+2. Then the final package (`pkg-build.sh` on the laptop), a package-only boot, and a private room and match between
+   the desktop and the laptop from the package alone; PUBLISH.md's commit, library and hash rows filled again.
+3. Not run: the chord's hold on the fight's directions on a real pad, a held pause menu during a call (read in the code
+   above), silencing and warnings (the bridge's moderation), the match strip (a design choice), public rooms and ranks
+   (the bridge deploy, Kate's).
