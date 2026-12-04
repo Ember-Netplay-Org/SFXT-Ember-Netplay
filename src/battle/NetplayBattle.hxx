@@ -82,12 +82,14 @@ struct MatchFlow {
 // A pad word's directions (up 1, down 2, left 4, right 8, as lab/LabBot.hxx names them); its buttons are above them.
 constexpr std::uint16_t kPadDirections = 0x000F;
 
-// Where this machine's pad comes from instead of its controller: a developer's bot (lab builds). One call per stepped
-// frame, with the side this machine plays.
+// Where this machine's pad comes from instead of its controller: a developer's bot (lab builds). Asked at every step with
+// the side this machine plays and the session frame the pad is for: a step that does not advance (synchronizing, a
+// prediction stall) asks again for the same frame and must get the same pad, so two copies' bots stay frame for frame
+// together whatever each copy's stalls (a mirrored pair stays a mirror). A frame below the last asked is a new battle.
 class PadSource {
 public:
 	virtual ~PadSource() = default;
-	virtual std::uint16_t Next(int side) = 0;
+	virtual std::uint16_t PadFor(int side, int frame) = 0;
 };
 
 class NetplayBattle final : public game::BattleDriver, public game::FrameEndClient {

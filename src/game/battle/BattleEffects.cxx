@@ -185,9 +185,9 @@ std::string EffectsReport::VisualsLine() const {
 		              traces.restores, traces.missed, traces.corrupt, traces.peakLive, traces.peakPayload / 1024);
 	char line[500];
 	std::snprintf(line, sizeof line,
-	              "effects: links put back %d (control blocks released %d, components gone %d, frames not kept whole %d), cancel requests "
-	              "put back %d; %s",
-	              links.written, links.released, links.gone, links.unkept, links.cancels, trails);
+	              "effects: links put back %d (control blocks released %d, components gone %d, frames not kept whole %d), visuals' "
+	              "unsaved words put back %d; %s",
+	              links.written, links.released, links.gone, links.unkept, links.visualWords, trails);
 	return line;
 }
 EffectsReport BattleEffects::EndBattle() {

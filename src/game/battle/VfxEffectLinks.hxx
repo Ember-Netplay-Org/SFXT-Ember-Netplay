@@ -22,13 +22,22 @@
 // three words (+0x108 the trace's control block; spawn slot 5 S 0x86ECF0 sets them through the same no-op-deleter
 // shared_ptr, kill slot 17 S 0x86E740 destroys the trace and clears them), and needs its link back for the same reasons.
 //
-// Every visual (whatever its class: the object's +0x60 is a weak_ptr to it, S 0x49CAA0) also keeps a cancel request at
-// +0xB8 that no memento holds: Container::vf22 (S 0x87C1B0) sets it on the objects a fighter's cancelled move owns, and the
-// "VfxCancel" task (Vfx::Impl::Manager::vf12 -> Container::vf13, S 0x87C880) stops each requested object in the next update
-// (S 0x876A60: dead at once, or fading). A request made in the first play's update of F + 1 survived a restore to F, so the
-// replay of F stopped the object one update early (desktop synctest, MSR/0, N = 2, frame 4879: Container #10's slot dead a
-// frame early; at depth 1 the update that makes the request is the one replayed). The request is put back with every
-// restore.
+// Every visual (whatever its class: the object's +0x60 is a weak_ptr to it, S 0x49CAA0; Vfx::Impl::SettingComponent's
+// layout, made by S 0x874DB0) also keeps three words of its own that no memento holds (its other state is in the
+// container's arena, which the memento copies), put back with every restore:
+//   +0xB8 the cancel request: Container::vf22 (S 0x87C1B0) sets it on the objects a fighter's cancelled move owns, and the
+//         "VfxCancel" task (Vfx::Impl::Manager::vf12 -> Container::vf13, S 0x87C880) stops each requested object in the
+//         next update (S 0x876A60: dead at once, or fading). A request made in the first play's update of F + 1 survived
+//         a restore to F, so the replay of F stopped the object one update early (desktop synctest, MSR/0, N = 2, frame
+//         4879: Container #10's slot dead a frame early).
+//   +0xBC the events gate: S 0x875E00 works it out in each object's own update from its owner's state; the cancel
+//         (S 0x876A60 -> S 0x875AC0 with mask 1) fires the resource's "on cancel" events (the follow-up effects, e.g. the
+//         12 aura objects of a super freeze: resources 27 and 28 on six bones, through Coordinator::vf12 -> S 0x873B90)
+//         only while it is set. The first play's next update cleared it (the cancel had set the object's arena flag
+//         0x40000000), a restore left it cleared, and the replay's cancel fired nothing (E14: Container #1 differs in
+//         every super freeze; c1/d2 UWZ assault N = 2 frame 2797, a8 JUR random + mispredict, p19 Proton N = 1).
+//   +0x9C the time scale (16.16, 1.0 at the spawn), worked out each update by S 0x8761C0: read with the gate by the
+//         event step (S 0x875AC0).
 //
 // Each visual's link is put back only when its engine's pools were (RestoreResult::Restored): the saved effect is then
 // live again, exactly as saved. A link that changes is written as {resource, Ecb} with no control block: only the spawn
@@ -51,9 +60,10 @@ namespace particle_visual {
 constexpr std::size_t kResource = 0x104, kEcb = 0x108, kControl = 0x10C;
 } // namespace particle_visual
 
-// A Vfx object's visual, any class: the object's weak_ptr to it, and the visual's cancel request.
+// A Vfx object's visual, any class: the object's weak_ptr to it, and the visual's words no memento holds.
 namespace vfx_visual {
-constexpr std::size_t kVisual = 0x60, kCancel = 0xB8;
+constexpr std::size_t kVisual = 0x60, kTimeScale = 0x9C, kCancel = 0xB8, kEventsGate = 0xBC;
+constexpr std::array<std::size_t, 3> kUnsavedWords = {kTimeScale, kCancel, kEventsGate};
 } // namespace vfx_visual
 
 struct VfxEffectLink {
@@ -66,10 +76,10 @@ struct VfxEffectLinksRestore {
 	int written = 0;  // links put back (an object killed after the frame, or one whose link changed)
 	int released = 0; // of them, control blocks of a link made after the frame, released
 	int gone = 0;     // saved components no longer visuals of their kind: left as they are
-	int cancels = 0;  // cancel requests put back (made or carried out after the frame)
+	int visualWords = 0; // visuals whose unsaved words (cancel request, events gate, time scale) were put back
 	int unkept = 0;   // restores of a frame that held more objects than a save keeps (kMaxLinks, kMaxObjects)
 	VfxEffectLinksRestore& operator+=(const VfxEffectLinksRestore& o) {
-		written += o.written, released += o.released, gone += o.gone, cancels += o.cancels, unkept += o.unkept;
+		written += o.written, released += o.released, gone += o.gone, visualWords += o.visualWords, unkept += o.unkept;
 		return *this;
 	}
 };
@@ -99,17 +109,17 @@ private:
 		Kind kind = Kind::Particle;
 		VfxEffectLink link;
 	};
-	struct Cancel {
+	struct VisualWords {
 		std::uint32_t visual = 0;
-		std::uint32_t requested = 0;
+		std::array<std::uint32_t, vfx_visual::kUnsavedWords.size()> words{};
 	};
 	struct Frame {
 		std::uint32_t frame = 0;
 		bool saved = false;
 		bool overflowed = false; // more objects or links than kept
-		std::size_t count = 0, cancelCount = 0;
+		std::size_t count = 0, visualCount = 0;
 		std::vector<Entry> entries;
-		std::vector<Cancel> cancels;
+		std::vector<VisualWords> visuals;
 	};
 
 	std::vector<Frame> ring_;

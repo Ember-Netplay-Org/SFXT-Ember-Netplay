@@ -39,7 +39,7 @@ void ReleaseControl(std::uint32_t control) {
 VfxEffectLinks::VfxEffectLinks() : ring_(kRollbackWindowFrames) {
 	for (Frame& f : ring_) {
 		f.entries.resize(kMaxLinks);
-		f.cancels.resize(kMaxObjects);
+		f.visuals.resize(kMaxObjects);
 	}
 }
 
@@ -55,7 +55,7 @@ VfxEffectLink VfxEffectLinks::Read(std::uintptr_t visual) {
 void VfxEffectLinks::Save(std::uint32_t frame, const BattleSystem& s) {
 	Frame& f = ring_[frame % ring_.size()];
 	f.frame = frame;
-	f.count = f.cancelCount = 0;
+	f.count = f.visualCount = 0;
 	f.overflowed = false;
 	f.saved = true;
 	vtables_ = {s.Resolved(s.Addresses().objects.vfxParticleVisual), s.Resolved(s.Addresses().objects.vfxTraceVisual)};
@@ -67,8 +67,13 @@ void VfxEffectLinks::Save(std::uint32_t frame, const BattleSystem& s) {
 			const std::uint32_t actor = view.Owner(i).object;
 			if (!actor) continue;
 			if (const auto visual = Get<std::uint32_t>(actor, vfx_visual::kVisual)) {
-				if (f.cancelCount == kMaxObjects) f.overflowed = true;
-				else f.cancels[f.cancelCount++] = {visual, Get<std::uint32_t>(visual, vfx_visual::kCancel)};
+				if (f.visualCount == kMaxObjects) {
+					f.overflowed = true;
+				} else {
+					VisualWords& saved = f.visuals[f.visualCount++];
+					saved.visual = visual;
+					for (std::size_t w = 0; w < saved.words.size(); ++w) saved.words[w] = Get<std::uint32_t>(visual, vfx_visual::kUnsavedWords[w]);
+				}
 			}
 			for (std::size_t kind = 0; kind < kKinds; ++kind) {
 				if (!vtables_[kind]) continue;
@@ -86,11 +91,15 @@ VfxEffectLinksRestore VfxEffectLinks::Restore(std::uint32_t frame, Engines resto
 	const Frame& f = ring_[frame % ring_.size()];
 	if (!f.saved || f.frame != frame) return result;
 	result.unkept += f.overflowed ? 1 : 0;
-	for (std::size_t i = 0; i < f.cancelCount; ++i) {
-		const Cancel& saved = f.cancels[i];
-		if (Get<std::uint32_t>(saved.visual, vfx_visual::kCancel) == saved.requested) continue;
-		Put(saved.visual, vfx_visual::kCancel, saved.requested);
-		++result.cancels;
+	for (std::size_t i = 0; i < f.visualCount; ++i) {
+		const VisualWords& saved = f.visuals[i];
+		bool changed = false;
+		for (std::size_t w = 0; w < saved.words.size(); ++w) {
+			if (Get<std::uint32_t>(saved.visual, vfx_visual::kUnsavedWords[w]) == saved.words[w]) continue;
+			Put(saved.visual, vfx_visual::kUnsavedWords[w], saved.words[w]);
+			changed = true;
+		}
+		result.visualWords += changed ? 1 : 0;
 	}
 	for (std::size_t i = 0; i < f.count; ++i) {
 		const Entry& saved = f.entries[i];

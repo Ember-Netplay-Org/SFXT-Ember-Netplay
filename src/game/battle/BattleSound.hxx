@@ -21,6 +21,7 @@
 
 #include "../BattleAddresses.hxx"
 #include "../HookSet.hxx"
+#include "CallerScan.hxx"
 #include "SoundLog.hxx"
 #include "SoundStubs.hxx"
 
@@ -147,10 +148,6 @@ public:
 	std::uint32_t OnPlay(const net::SoundArgs& args);
 	// Where the next call came from in the exe (preferred-base VAs, innermost first): a `sound: ... from` line with the
 	// detail lines.
-	struct CallerPath {
-		std::array<std::uint32_t, 8> va{};
-		std::size_t count = 0;
-	};
 	bool Detailed() const { return log_.Detailed(); }
 	void NoteCaller(const char* call, const CallerPath& path) const;
 	bool OnStop(void* actor, std::uint32_t handle);                       // true: a stub's, answered

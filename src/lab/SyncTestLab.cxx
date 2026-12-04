@@ -162,11 +162,11 @@ std::uint8_t* SyncTestLab::TimeState() const {
 // Each battle of a run is its own (a rematch in one process would otherwise replay the first battle frame for frame):
 // battle n plays the run's seeds moved on by n - 1 steps, so battle 1 is the run's switches as given.
 std::uint32_t SyncTestLab::BattleSeed() const {
-	return options_.battleSeed + (battles_ - 1) * kSeedStep;
+	return options_.battleSeed + (battles_ - 1) * LabBot::kBattleSeedStep;
 }
 
 std::uint32_t SyncTestLab::BotSeed() const {
-	return options_.botSeed + (battles_ - 1) * kSeedStep;
+	return options_.botSeed + (battles_ - 1) * LabBot::kBattleSeedStep;
 }
 
 void SyncTestLab::End(const char* why) {

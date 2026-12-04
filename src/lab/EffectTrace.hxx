@@ -15,6 +15,7 @@
 
 #include "game/BattleAddresses.hxx"
 #include "game/HookSet.hxx"
+#include "game/battle/CallerScan.hxx"
 #include "netplay/NetplayLog.hxx"
 
 namespace sfxt::lab {
@@ -41,7 +42,7 @@ public:
 private:
 	bool Tracing() const;
 	void Line(const char* event, std::uintptr_t a, std::uintptr_t b, void* returnAddress) const;
-	void Callers() const;
+	void Callers(const void* stack) const;
 	static int** __fastcall SpawnShim(void* container, void* edx, int** out, int a3, int a4, int a5, void* a6);
 	static void* __fastcall KillShim(void* actor, void* edx, int how);
 	static void* __fastcall CreateShim(void* manager, void* edx, int resource, int b, int c);
