@@ -2,7 +2,7 @@
 // case is one CTest test (tests/netplay/netplay.cmake), named by its argument:
 //
 //   config         a session takes two to four machines; GGPO's synctest backend at most two (its one GameInput).
-//   delay0, delay2 2,000 frames through a full mesh of bad links (25 ms each way, 10 ms jitter, 1 datagram in 17 lost),
+//   delay0, delay2 2,100 frames through a full mesh of bad links (25 ms each way, 10 ms jitter, 1 datagram in 17 lost),
 //                  every machine at that delay: every confirmed checkpoint equal on all four, rollbacks on every
 //                  machine, none deeper than GGPO's window, no failure, no input handed to a frame that ignores it, and
 //                  the pacer's rift (the mean over the three others) read on each.
@@ -181,7 +181,7 @@ void TakesTwoToFourMachines()
 // Four machines agree on every confirmed checkpoint through a mesh of bad links.
 void PlaysInStep(int delay)
 {
-	constexpr int kFrames = 2000;
+	constexpr int kFrames = 2100; // a checkpoint every 30 frames, the last at 2,100
 	const auto started = Clock::now();
 	SessionMesh mesh(kBadLinks, delay);
 	mesh.Synchronize();
