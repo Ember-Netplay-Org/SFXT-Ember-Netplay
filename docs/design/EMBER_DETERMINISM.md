@@ -248,14 +248,22 @@ projectiles on Windows (the C6 leftovers past the object), none under Proton.
 
 ## 6. What remains
 
-- **Projectiles, frame 5,795, one frame of E2.** One desktop same-machine pair of 36 (check4 projectiles same2) differed
-  in E2 fighter tail's Peers hash on frame 5,795 only (during a super's blackout), with inputs, stream, clock and every
-  memento equal and frame 5,796 equal again. Six more pairs of the same battle with every entry's hash and dumps of
-  5,785..5,805 did not reproduce it. Next: keep `SFXT_LAB_FRAMES=2` and dumps around 5,795 in projectiles pairs until it
-  shows again, then name the tail word.
+- **OPEN: projectiles, frame 5,795, one frame of E2.** One desktop same-machine pair of 36 (check4 projectiles same2)
+  differed in E2 fighter tail's Peers hash on frame 5,795 only (during a super's blackout), with inputs, stream, clock
+  and every memento equal and frame 5,796 equal again. Six more pairs of the same battle with every entry's hash and
+  dumps of 5,785..5,805 did not reproduce it. What settles it: projectiles pairs run with `SFXT_LAB_FRAMES=2` and dumps
+  of 5,785..5,805 until it shows again; then `refdiff.py --dumps-a --dumps-b` names the tail word, and the fighter
+  constructor and the tail's writers (FighterTail.hxx) say whether it is a word written in that update from stack or
+  heap leftovers (a mask with the reason, or a write at its owner).
 - **The camera's Peers mask** is proven (section 7: 24 pairs, every frame, floor transitions, supers, Cross Assault,
-  tags, a time-over, 4:3 against 16:9, Windows against Proton). Open there: why the ELV desktop-against-Proton pair of
-  2026-12-03 had the frustum sin/cos bit-equal (both start their battles with the same x87 and MXCSR words, 99e1bd1b).
+  tags, a time-over, 4:3 against 16:9, Windows against Proton). **OPEN:** why the ELV desktop-against-Proton pair of
+  2026-12-03 (check11 camcross, build a0e0d2ed, the lab build without the product line) had the EmCameras' frustum
+  sin/cos bit-equal while every product-line pair has them 1 ULP apart (both start their battles with the same x87 and
+  MXCSR words, 99e1bd1b). What settles it: log the x87 control word and MXCSR on the thread that constructs the
+  EmCameras (S 0xAF85B0, battle load) and the msvcr100 the game loads (native or Wine's builtin) in both builds; a
+  difference there names the owner (the product sidecar or a library it loads changing the loader thread's state, or
+  the prefix's DLL override), which matters beyond the camera only if simulation ever calls the runtime's
+  transcendental math (it does not, section 7).
 - **Setting +0xC0 / +0xC4** (the screen settings group) differ by display aspect: VersusLaunch should write them from the
   room's data (section 4, the display axis).
 - **For the lab:** Kate's missing sparks (a desktop copy, 2026-12-03): the laptop copy of the same pair drew them and
