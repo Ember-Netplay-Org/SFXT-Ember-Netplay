@@ -26,7 +26,8 @@
 //                                            tools/refdiff.py; 2 adds every entry's own hash
 //   SFXT_LAB_FRAME_DUMPS=<a>-<b>[,...]       with the record: both scopes' hashed bytes of these frames as state dumps
 //   SFXT_LAB_TRACE=<a>-<b>[,...]             every Vfx spawn and kill and Eva creation and destruction in the updates of
-//                                            these battle frames, both plays, with callers (lab/EffectTrace.hxx)
+//                                            these battle frames, both plays, with callers (lab/EffectTrace.hxx), and
+//                                            the Vfx arena words those updates and their restores change (ArenaWatch)
 //
 // Includes: the standard library only (tested on its own).
 

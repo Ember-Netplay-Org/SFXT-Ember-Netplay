@@ -157,9 +157,11 @@ bool LabProbe::Save(int slot, int frame) {
 bool LabProbe::Load(int slot) {
 	const int before = x1_ ? game::CountVfx(View(), 0).listed : 0;
 	if (effectTrace_) effectTrace_->Update(static_cast<int>(game_.SavedKey(slot).lo), false);
+	if (arenaWatch_) arenaWatch_->Before(View(), static_cast<int>(game_.SavedKey(slot).lo), "restore");
 	const auto start = std::chrono::steady_clock::now();
 	const bool loaded = game_.Load(slot);
 	clock_.Load(MsSince(start));
+	if (arenaWatch_) arenaWatch_->After(View());
 	afterLoad_ = loaded;
 	rolledBack_ |= loaded;
 	if (!loaded || !x1_) return loaded;
@@ -204,7 +206,9 @@ void LabProbe::Advance(const netplay::FrameInputs& inputs, netplay::FramePass pa
 	const std::uint32_t reclaimsBefore = effects_.Reclaims();
 	if (record_) record_->Fed(inputs);
 	if (effectTrace_) effectTrace_->Update(lastSaved_, liveFrame_);
+	if (arenaWatch_) arenaWatch_->Before(View(), lastSaved_, liveFrame_ ? "play" : "replay");
 	game_.Advance(inputs, pass);
+	if (arenaWatch_) arenaWatch_->After(View());
 	// The orphan audit after the live update that ends a rollback: the state the player sees. (Audited right after the
 	// restore, MSR/0 12-04, one audit in eight found effects no owner held, up to 12, and
 	// the periodic lines between rollbacks found none.)

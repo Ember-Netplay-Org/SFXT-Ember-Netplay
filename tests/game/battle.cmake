@@ -7,3 +7,4 @@ sfxt_add_unit_test(NAME SfxtLabSeedAudit LABELS unit SOURCES seed_audit_test.cxx
 sfxt_add_unit_test(NAME SfxtGameFlowState LABELS unit SOURCES flow_state_test.cxx LIBS sfxt_game STD 20 TIMEOUT 15)
 sfxt_add_unit_test(NAME SfxtGameVfxBookkeeping LABELS unit SOURCES vfx_bookkeeping_test.cxx LIBS sfxt_game STD 20 TIMEOUT 15)
 sfxt_add_unit_test(NAME SfxtGameVfxEffectLinks LABELS unit SOURCES vfx_effect_links_test.cxx LIBS sfxt_game STD 20 TIMEOUT 15)
+sfxt_add_unit_test(NAME SfxtGameTraceState LABELS unit SOURCES trace_state_test.cxx LIBS sfxt_game STD 20 TIMEOUT 15)

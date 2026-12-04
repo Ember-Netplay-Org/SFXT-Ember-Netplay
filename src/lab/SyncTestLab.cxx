@@ -10,6 +10,7 @@
 #include <thread>
 #include <utility>
 
+#include "game/battle/EngineCalls.hxx"
 #include "game/battle/VfxCensus.hxx"
 #include "lab/CoverageAudit.hxx"
 #include "lab/StateDump.hxx"
@@ -89,6 +90,7 @@ SyncTestLab::SyncTestLab(const LabOptions& options, netplay::LogSink log, TakeLa
 		netplay::Logf(log_, "lab: the effect trace is not hooked (status %d at %s): its counts stay 0", static_cast<int>(traced.status), traced.hook.c_str());
 	probe_.emplace(*game_, effects_, clock_, log_, options_.x1);
 	probe_->SetEffectTrace(&*effectTrace_);
+	if (!options_.trace.empty()) probe_->SetArenaWatch(&arenaWatch_);
 	game_->SetSignalWatch(&coverage_);
 	if (options_.frameRecord) {
 		record_.emplace(*game_, dataDir_, options_.frameRecord, options_.frameDumps, log_);
@@ -149,9 +151,20 @@ void SyncTestLab::Begin(void* system) {
 	netplay::Logf(log_, "lab: battle %u bound (System %p): %s", battles_, system, options_.distance ? "synctest" : "reference run");
 }
 
+// The time state (its stage group is {stage +0xA4, floor +0xA8, 0, floor-change gate +0xB0}).
+std::uint8_t* SyncTestLab::TimeState() const {
+	void* time = View().Find(addresses_->objects.timeDirector);
+	return time ? game::GameEngineCalls(*addresses_).TimeState(time) : nullptr;
+}
+
 void SyncTestLab::End(const char* why) {
 	if (!system_) return;
 	netplay::Logf(log_, "lab: battle %u ends (%s)", battles_, why);
+	if (const std::uint8_t* time = TimeState()) {
+		std::uint32_t floor = 0;
+		std::memcpy(&floor, time + kFloor, sizeof floor);
+		netplay::Logf(log_, "lab: battle %u ends on floor %u", battles_, floor);
+	}
 	Summary();
 	tester_.reset();
 	bot_.reset();

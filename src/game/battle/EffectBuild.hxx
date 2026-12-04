@@ -16,14 +16,15 @@ struct EffectBuild {
 	GameAddress decorActorVftable; // XG::SFTK::Battle::Decor::Detail::Actor (PresentationActors)
 	GameAddress fieldActorVftable; // XG::SFTK::Battle::Field::Detail::Actor (PresentationActors)
 	GameAddress decorFxActorVftable; // XG::SFTK::Battle::DecorFx::Detail::Actor (PresentationActors)
+	GameAddress traceEngine;         // the XG::Eva::EmTraceEngine object (TraceState)
+	GameAddress traceEngineVftable;  // its vftable, checked by TraceState::Open
 };
 
 // The table's five addresses in the image loaded at `image`.
 inline EffectBuild EffectBuildFor(const BattleAddresses& a, const void* image) {
 	const auto at = [image](std::uintptr_t va) { return static_cast<GameAddress>(reinterpret_cast<std::uintptr_t>(Resolve(va, image))); };
 	return {at(a.effects.manager.va), at(a.effects.managerVtable.va), at(a.objects.decorActor.va), at(a.objects.fieldActor.va),
-	        at(a.objects.decorFxActor.va)};
+	        at(a.objects.decorFxActor.va), at(a.effects.traceEngine.va), at(a.effects.traceEngineVtable.va)};
 }
-
 
 } // namespace sfxt::game

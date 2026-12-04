@@ -155,6 +155,7 @@ void GameBattle::Unbind() {
 	              patches.cameraPatched ? "on" : "off", patches.itemsZeroed, patches.saveHeld ? "held" : "not held",
 	              patches.seedWritten ? "written" : "not written");
 	netplay::Logf(log_, "%s", effects.Line().c_str());
+	netplay::Logf(log_, "%s", effects.VisualsLine().c_str());
 	extras_.Unbind();
 	flow_.Unbind();
 	system_ = nullptr;

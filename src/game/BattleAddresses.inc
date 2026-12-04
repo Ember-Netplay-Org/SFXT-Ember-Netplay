@@ -55,6 +55,9 @@ VTABLE(objects, cameraActor, 0xE3755C, 0xE3252C, ".?AVActor@Detail@Camera@Battle
 // and a stage effect actor's particle component (+0x14).
 VTABLE(objects, vfxParticleVisual, 0xE3A8DC, 0xE358AC, ".?AVParticleVisualComponent@Impl@Vfx@Battle@SFTK@XG@@")
 VTABLE(objects, decorFxParticle, 0xE3BD44, 0xE36D14, ".?AVParticleComponent@DecorFx@Battle@SFTK@XG@@")
+// A Vfx object's other visual: a sword trail (XG::Eva::EmTraceEngine's trace, the same link words as the particle visual's:
+// +0x104 resource, +0x108 the trace's control block, +0x10C a shared_ptr with a no-op deleter; kill vf17 S 0x86E740).
+VTABLE(objects, vfxTraceVisual, 0xE3A9BC, 0xE3598C, ".?AVTraceVisualComponent@Impl@Vfx@Battle@SFTK@XG@@")
 
 // The recording classes the RING rows below need (package B3): the memento tables' vftables of every class whose slot 6
 // records into a ring of its own, named here so a RING row can name its class.
@@ -219,6 +222,9 @@ CODE(patches, attackHolderCtor, 0x478900, 0x478D00, "55 8B EC 6A FF 68 ?? ?? ?? 
 // only paths that make or free a stage effect, which the DecorFx guard watches.
 DATA(effects, manager, 0x11D0158, 0x11C9F58)
 VTABLE(effects, managerVtable, 0xE4CA24, 0xE47884, ".?AVEmEffect@Eva@XG@@")
+// The sword trails' engine (EmTraceEngine_GlobalCtor S 0x77E8A0): four pools a battle's traces live in (TraceState.hxx).
+DATA(effects, traceEngine, 0x11CFFA0, 0x11C9DA0)
+VTABLE(effects, traceEngineVtable, 0xE4CAF4, 0xE47954, ".?AVEmTraceEngine@Eva@XG@@")
 CODE(effects, containerReclaim, 0x87B720, 0x876550, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 20 53")
 CODE(effects, actorAlive, 0x49BE40, 0x49C650, "8B 41 5C 8B 00 C3")
 CODE(effects, actorUpdate, 0x4779C0, 0x478150, "55 8B EC 53 56 57 8B D9 8B 7B 3C 2B 7B 38 33 F6 C1 FF 03 85 FF 74 1D 8B")
