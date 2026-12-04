@@ -33,9 +33,20 @@ std::vector<std::string> Names(int count, std::string (*nameOf)(int))
 	return names;
 }
 
-std::string Number(int value)
+// The Floor row's values: All floors first (the game's own default), then the stage's floors.
+int FloorRow(roster::Floors floors)
 {
-	return std::to_string(value + 1);
+	return floors.kind == roster::Floors::Kind::All ? 0 : floors.fixed + 1;
+}
+
+roster::Floors FloorsOfRow(int row)
+{
+	return row == 0 ? roster::Floors::AllFloors() : roster::Floors::Fixed(row - 1);
+}
+
+std::string FloorName(int row)
+{
+	return row == 0 ? std::string(words::kAllFloors) : std::to_string(row);
 }
 
 // A value row Left and Right step, whose Select lists every value; it reads `nameOf(value)` of `count`.
@@ -160,8 +171,8 @@ Outcome AnswerStage(const std::string& id, MenuNavigation& nav, const PickerStat
 	const std::optional<int> stage = sf4e::ui::RowKey<int>(id, kStageCard);
 	if (!rights.editable || !rights.stageMine || (!stage && id != kRandomStageCard)) return {};
 	PlayerPick chosen = pick;
-	// A stage keeps its floor when it is the one already chosen; another starts on its first.
-	chosen.stage = !stage ? catalog::kRandomStage : StageOf(pick.stage) == *stage ? pick.stage : roster::StageChoice(*stage, 0);
+	// A stage keeps its floor choice when it is the one already chosen; another starts with all its floors.
+	chosen.stage = !stage ? catalog::kRandomStage : StageOf(pick.stage) == *stage ? pick.stage : roster::StageChoice(*stage, roster::Floors::AllFloors());
 	const bool close = state.closesOnChoice && state.startPage == kStagePage;
 	if (!close) nav.Return();
 	return {chosen, close};
@@ -179,7 +190,8 @@ std::optional<PlayerPick> Stepped(const MenuAction& action, PlayerPick pick)
 	}
 	const std::optional<roster::StageFloor> place = roster::VersusStageOf(pick.stage);
 	if (action.id != kFloor || !place) return std::nullopt;
-	pick.stage = roster::StageChoice(place->stage, Clamp(place->floor + action.delta, roster::StageAt(place->stage)->floors));
+	const int rows = roster::StageAt(place->stage)->floors + 1;
+	pick.stage = roster::StageChoice(place->stage, FloorsOfRow(Clamp(FloorRow(place->floors) + action.delta, rows)));
 	return pick;
 }
 
@@ -340,8 +352,8 @@ std::vector<MenuEntry> TeamRows(const PlayerPick& pick, const Rights& rights)
 	rows.push_back(OpensRow(kStage, loc::T("selection.stage"), stageName,
 		rights.stageMine ? words::kOpensStages : loc::T("selection.only_p1_stage"), words::kMatch));
 	if (stage >= 0 && roster::StageAt(stage)->floors > 1) {
-		rows.push_back(ValueRow(kFloor, words::kFloor, roster::VersusStageOf(pick.stage)->floor, roster::StageAt(stage)->floors,
-			&Number, words::kMatch, rights));
+		rows.push_back(ValueRow(kFloor, words::kFloor, FloorRow(roster::VersusStageOf(pick.stage)->floors), roster::StageAt(stage)->floors + 1,
+			&FloorName, words::kMatch, rights));
 	}
 	rows.push_back(sf4e::ui::Row(kDone, loc::T("keyboard.done"), loc::T("selection.status_editable")));
 	return rows;
@@ -368,7 +380,7 @@ std::vector<MenuEntry> StageCards(const std::vector<int>& order, const Rights& r
 		!rights.stageMine ? loc::T("selection.only_p1_stage") : loc::T("selection.status_editable");
 	std::vector<MenuEntry> cards{sf4e::ui::Row(kRandomStageCard, loc::T("selection.random"), detail, choosable)};
 	for (const int stage : order) {
-		MenuEntry card = sf4e::ui::Row(StageCardOf(roster::StageChoice(stage, 0)), roster::StageAt(stage)->name, detail, choosable);
+		MenuEntry card = sf4e::ui::Row(StageCardOf(roster::StageChoice(stage, roster::Floors::AllFloors())), roster::StageAt(stage)->name, detail, choosable);
 		card.key = static_cast<std::uint64_t>(stage);
 		cards.push_back(std::move(card));
 	}

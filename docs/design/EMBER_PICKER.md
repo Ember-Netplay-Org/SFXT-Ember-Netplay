@@ -215,7 +215,10 @@ Back: STAGE -> TEAM -> BOARD -> room
   (`OfferSteps`): the game has no picture of a costume or a colour (section 4.4), so a grid of identical faces would be
   noise. Gems is a disabled row ("Off", detail "Gems are off in Ember for now"). Stage opens the stage page; for P2 its
   detail is "Only P1 chooses". Floor shows only for a stage with more than one (Jurassic Era Research Facility and The
-  Half Pipe 2, Mishima Estate 3). Done closes.
+  Half Pipe 2, Mishima Estate 3): "All floors" first, the default (the game's own stage select with no floor chosen: the
+  battle starts on floor 1 and breaks through to the next floor after each round won by KO that does not end the match),
+  then each floor (that floor only, as the game's select offers a chosen floor). A new stage starts on All floors. Done
+  closes.
 - The title is the team, "RYU & KEN" (`upperTitles` themes capitalise it).
 - The pane is the team pane at the same width, its slots 96·s tall here, then the stored stage's card at the pane's
   width with its name under it.
@@ -441,8 +444,8 @@ board as the game's layout places the faces), `fighter-face.png`, `fighter-seat-
 
 1. **Random partner before L3.** Recommended: Random picks the point only, the partner is always chosen. Alternative: a
    Random partner rolled once when chosen and shown at once (not hidden, not per game, unlike both games' Random).
-2. **Floors.** Recommended: a Floor row for the three stages that have more than one, floor 1 by default. Alternative:
-   always floor 1, no row.
+2. **Floors.** Decided 2026-12-04 (coordinator, after the original game's rule; reversible): a Floor row for the three
+   stages that have more than one, All floors by default (floor changes on), then each fixed floor.
 3. **Names on board tiles.** Recommended: none, as SFV's board, so faces stay 64 px at 720p; names in the pane and in
    Describe. Alternative: SF4's name strip, faces about 45 px.
 
@@ -493,7 +496,7 @@ device, the warming, on game folders the test builds), `SfxtDdsTests.cxx`.
 - **A Random point is no fighter on the board**: the last roll stands for no card, so it is no taken tile, and the
   partner may be that fighter. The point slot reads Random over the roll.
 - **Random stage.** The catalog's `randomStage` is the library's 255; P1's Ready resolves it by the roll to a Versus
-  stage, each as likely, then a floor (`SfxtCatalog` `ResolveStage`). Stored as `"stage": "random"`.
+  stage, each as likely, on all its floors (`SfxtCatalog` `ResolveStage`). Stored as `"stage": "random"`.
 - **Gems sit under a Match heading with the stage and floor** on the team page; colours are numbered "Color N" (the
   shared catalog's word), without chips (2.6 needs the game's swatches from the shell).
 - **Missing art.** A board tile names its fighter; elsewhere (a slot, a stage card, the pane) the ground alone, since the

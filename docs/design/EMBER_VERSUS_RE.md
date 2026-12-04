@@ -165,7 +165,7 @@ The Setting is `RequestData` (Request +4). Offsets are into it. "Today" means `F
 | +0x84 players: type, device | create-request | device list | yes | `StartedHook` (all human, device = index) | keep |
 | +0x94 chara info (0xB0 each) | `FillRequest` | the room's picks | no | deterministic; +0x5A/+0x68 zeroed by `StartedHook` | keep (gems: Q2) |
 | +0x94 chara +0x18 voice | game's select only (per-character `SoundSettings` vector) | local options | yes on the game's own path | `FillRequest` leaves 0 | keep 0 |
-| +0xA4 stage (16 B) | `FillRequest` | room stage + floor | no | deterministic | keep |
+| +0xA4 stage (16 B) | `FillRequest` | room stage + floor | no | deterministic | keep; see below: +0xB0 is the floor-change gate |
 | +0xB4 BGM | `FillRequest` | stage BGM table lookup (S 0x450320: plain search, no random) | no | deterministic | keep |
 | +0xB8, +0xBC | create-request group 7 | `ScreenSettings` +0x18, +0x1C (bytes) | yes | as the save | force constants |
 | +0xC0, +0xC4 | create-request group 7 | `ScreenSettings` +0x04 (-100) and +0x08 (+100) unless the display is wide (S 0x7D6FB0: display mode 2/3 or window aspect >= 1.5556) | yes (save **and** window aspect) | as the save and window | **each machine its own** (2026-12-04): its one reader is the HUD cockpit's bar placement (S 0x84B800, "_y" of two root clips and a 1280x106 rect at +0xC4 + 570); no simulation reader in the Steam corpus; left out of the Setting comparison (`setting::kOwnScreen`) |
@@ -632,4 +632,18 @@ laptop's Community IDA database (`~/sf4/re/sfxt/community/SFTK.exe.i64`, on a co
 
 Still not established: whether group 7 and +0x104 are read by the battle (forced either way); best of 3; which input
 the pause request reads (the mask makes it moot); the Terminal state's own code (its effect is seen).
+
+## The stage group and floor changes (2026-12-04)
+
+The Setting's stage group (+0xA4, four words) is {stage descriptor, floor, 0, gate}. The game's own Versus stage select
+builds it in S 0x9A8A70 (beside create-request S 0x9A9330): {descriptor from S 0x4258B0, 0, 0, 1}, then the select's floor
+choice (+28 of its stage record): -1 (no floor chosen) keeps floor 0 and the gate 1; a chosen floor n writes n and clears
+the gate. The battle reads the same words in the object S 0x47B8E0 returns (+0xA8 floor, +0xB0 gate). At a round's end
+Flow::Main::RoundOver (S 0x835CA0) asks S 0xBB4FC0: the round-end kind (+0x4D8) is a KO (not 0, not 2 a double KO, not
+10 a time over), the gate is set and floor + 1 < the stage's floor count (S 0x4FC420); then the scene request is
+FloorChangeDemo instead of RoundResultDemo, and the next round is on the next floor. Only a round that does not end the
+match can change floor. A replay loader (S 0xB0E7A0) copies floor and gate from a record. FRaccie's FillRequest and our
+VersusLaunch until 12206e57 zero-filled the group's last word: no Ember battle ever changed floor. Now
+`game::StageGroup(descriptor, launch)` writes {descriptor, starting floor, 0, floorChanges} from the room's stage choice
+(All floors: floor 0 and the gate; a fixed floor: that floor, no gate).
 

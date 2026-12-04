@@ -8,7 +8,8 @@ a A b B), started at ..." the first time a real handle H appears. A start is key
 (F, C, A, B): both copies play both sides' sounds from the same confirmed inputs, so the confirmed keys must be the same
 on both. Reported per battle and copy:
   starts        real starts
-  twice         keys started more than once (a sound started again, e.g. by a replay)
+  twice         keys started more often on this copy than on the other (a sound started again, e.g. by a replay;
+                a sound the game itself plays twice in one frame is twice on both and not counted)
   refollowed    a playing real sound moved to another stub by a rollback (not a restart: the same handle)
   only here     keys the other copy never started: a sound of a predicted frame the replay took back (its real sound is
                 stopped: the tally's "taken back"), or one the other copy missed
@@ -56,7 +57,7 @@ def read(path):
                 continue
             m = TALLY.match(line)
             if m:
-                cur.tally = line
+                (battles[-1] if battles and not cur.starts else cur).tally = line  # logged as the battle closes
             if BATTLE_END.match(line):
                 battles.append(cur)
                 cur = Battle()
@@ -85,11 +86,12 @@ def main(argv):
         for name, me, other in (("A", x, y), ("B", y, x)):
             only = [k for k in me.starts if k not in other.starts]
             only_near = [k for k in only if near(k[0], me.rollbacks)]
-            twice = [k for k, n in me.starts.items() if n > 1]
+            twice = [k for k, n in me.starts.items() if n > other.starts.get(k, 0)]  # more starts here than there
             print(f"  {name}: starts {sum(me.starts.values())} ({len(me.starts)} keys), twice {len(twice)}, refollowed {me.refollowed}, "
                   f"only here {len(only)} (near a rollback {len(only_near)}), rollback depths {depths(me.rollbacks)}")
             for k in sorted(twice)[:8]:
-                print(f"    twice: frame {k[0]} cat {k[1]} a {k[2]} b {k[3]} x{me.starts[k]}")
+                print(f"    started more often here: frame {k[0]} cat {k[1]} a {k[2]} b {k[3]} x{me.starts[k]} (there x{other.starts.get(k, 0)}),"
+                      f" {'within' if near(k[0], me.rollbacks) else 'outside'} a rollback of this copy")
             for k in sorted(set(only) - set(only_near))[:8]:
                 print(f"    only here, no rollback near: frame {k[0]} cat {k[1]} a {k[2]} b {k[3]}")
             if me.tally:

@@ -95,27 +95,38 @@ TEST_CASE("stages are found by id and code; Versus offers all but the Training s
 	CHECK(roster::StageAt(roster::StageCount()) == nullptr);
 }
 
-TEST_CASE("a stage choice names a stage and one of its floors, and Versus refuses the rest")
+TEST_CASE("a stage choice names a stage and its floors, all of them or a fixed one, and Versus refuses the rest")
 {
+	using roster::Floors;
 	const int elevator = roster::StageIdOf("ELV"), mishima = roster::StageIdOf("MSR"), training = roster::StageIdOf("TRN");
-	CHECK(roster::StageChoice(elevator, 0) == elevator * roster::kFloorSlots);
-	CHECK(roster::StageChoice(elevator, 1) == -1);
-	CHECK(roster::StageChoice(mishima, 2) == mishima * roster::kFloorSlots + 2);
-	CHECK(roster::StageChoice(-1, 0) == -1);
-	CHECK(roster::StageChoice(roster::StageCount(), 0) == -1);
-	const auto found = roster::VersusStageOf(roster::StageChoice(mishima, 2));
-	REQUIRE(found);
-	CHECK(found->stage == mishima);
-	CHECK(found->floor == 2);
-	CHECK_FALSE(roster::VersusStageOf(roster::StageChoice(mishima, 0) + 3)); // floor 3 of 3
-	CHECK_FALSE(roster::VersusStageOf(roster::StageChoice(training, 0)));
+	// All floors is the last slot; a fixed floor's slot is the floor; a one-floor stage has no fixed floor.
+	CHECK(roster::StageChoice(elevator, Floors::AllFloors()) == elevator * roster::kFloorSlots + roster::kAllFloorsSlot);
+	CHECK(roster::StageChoice(elevator, Floors::Fixed(0)) == -1);
+	CHECK(roster::StageChoice(mishima, Floors::Fixed(2)) == mishima * roster::kFloorSlots + 2);
+	CHECK(roster::StageChoice(mishima, Floors::Fixed(3)) == -1);
+	CHECK(roster::StageChoice(mishima, Floors::Fixed(-1)) == -1);
+	CHECK(roster::StageChoice(-1, Floors::AllFloors()) == -1);
+	CHECK(roster::StageChoice(roster::StageCount(), Floors::AllFloors()) == -1);
+	const auto fixed = roster::VersusStageOf(roster::StageChoice(mishima, Floors::Fixed(2)));
+	REQUIRE(fixed);
+	CHECK(fixed->stage == mishima);
+	CHECK(fixed->floors == Floors::Fixed(2));
+	CHECK(fixed->floors.StartingFloor() == 2);
+	CHECK_FALSE(fixed->floors.Change());
+	const auto all = roster::VersusStageOf(roster::StageChoice(mishima, Floors::AllFloors()));
+	REQUIRE(all);
+	CHECK(all->floors == Floors::AllFloors());
+	CHECK(all->floors.StartingFloor() == 0);
+	CHECK(all->floors.Change());
+	CHECK_FALSE(roster::VersusStageOf(elevator * roster::kFloorSlots)); // a fixed floor 0 of a one-floor stage
+	CHECK_FALSE(roster::VersusStageOf(roster::StageChoice(training, Floors::AllFloors())));
 	CHECK_FALSE(roster::VersusStageOf(-1));
 	CHECK_FALSE(roster::VersusStageOf(std::int64_t(roster::StageCount()) * roster::kFloorSlots));
 	CHECK_FALSE(roster::VersusStageOf(std::int64_t(1) << 40));
 	int offered = 0;
 	for (std::int64_t choice = 0; choice < std::int64_t(roster::StageCount()) * roster::kFloorSlots; ++choice)
 		offered += roster::VersusStageOf(choice).has_value();
-	CHECK(offered == 14); // eight normal stages with 1+2+1+1+2+1+1+3 floors, and two bosses of 1
+	CHECK(offered == 17); // ten Versus stages on all floors, and the fixed floors of JUR (2), HFP (2) and MSR (3)
 }
 
 TEST_CASE("the default team is valid and maps to the default pick")

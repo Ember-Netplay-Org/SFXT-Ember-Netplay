@@ -73,6 +73,7 @@ constexpr const char* kGems = "Gems";
 constexpr const char* kMatch = "Match";
 constexpr const char* kGemsDetail = "Gems are off in Ember for now.";
 constexpr const char* kFloor = "Floor";
+constexpr const char* kAllFloors = "All floors";
 constexpr const char* kFloors = "floors";
 constexpr const char* kRandomStage = "A stage and floor drawn for each game.";
 constexpr const char* kOpensBoard = "Select chooses another fighter on the board.";
