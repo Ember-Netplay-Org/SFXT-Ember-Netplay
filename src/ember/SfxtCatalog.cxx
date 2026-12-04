@@ -111,6 +111,13 @@ ember::Lineup ShownTeam(const Pick& pick)
 	return {{{team.point.id, team.point.costume, team.point.colour}, {named ? team.partner.id : -1, team.partner.costume, team.partner.colour}}, 2};
 }
 
+// A side of a table of pairs (two players a side, each one fighter: docs/design/EMBER_2V2.md 2.2) fields two different
+// fighters, as the game's own select never offers one fighter twice on a team. Each player's fighter is their pick's point.
+bool DifferentPoints(const Pick& lead, const Pick& partner)
+{
+	return lead.fighter != partner.fighter;
+}
+
 ember::GameCatalog MakeCatalog()
 {
 	return {roster::FighterCount(), roster::kMaxCostumes, looks::kColourChoices,
@@ -119,7 +126,7 @@ ember::GameCatalog MakeCatalog()
 		{roster::FighterIdOf("RYU"), roster::FighterIdOf("KAZ"), roster::FighterIdOf("CNL"), roster::FighterIdOf("NIN")},
 		static_cast<int>(kRandomStage), &FighterLocked, &AvailablePick, &NormalizePick, &ResolveStage, &FighterName, &CostumeCount, RosterOrder().data(),
 		kRoundCounts, static_cast<int>(std::size(kRoundCounts)), kRoundTimes, static_cast<int>(std::size(kRoundTimes)),
-		false, false, false, &ShownTeam, static_cast<int>(picks::kPayloadBytes), &picks::ValidSeat};
+		false, false, false, &ShownTeam, static_cast<int>(picks::kPayloadBytes), &picks::ValidSeat, &DifferentPoints};
 }
 
 } // namespace

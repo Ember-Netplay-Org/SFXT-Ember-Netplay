@@ -11,6 +11,7 @@
 #include <array>
 #include <cstdint>
 
+#include "game/SidePlayers.hxx"
 #include "netplay/SfxtInput.hxx"
 
 namespace sfxt::battle {
@@ -21,6 +22,11 @@ struct DirectorSlots {
 
 	// GGPO player p is director slot p: the 1v1 room (P1 side 0, P2 side 1) and the lab's battles.
 	static constexpr DirectorSlots Identity() { return {}; }
+	// A room's match: GGPO player p is the table's seat p (the library's TableSeats: the two leads, then each side's
+	// partner), and a lead plays its side's point, a partner its side's partner. One human a side: Identity.
+	static constexpr DirectorSlots RoomSeats(game::SidePlayers players) {
+		return players == game::SidePlayers::Two ? DirectorSlots{{0, 2, 1, 3}} : Identity();
+	}
 	// Every one of the first `machines` players has a slot of its own among the first `machines` slots.
 	constexpr bool OnePerMachine(int machines) const {
 		if (machines < netplay::kMinMachines || machines > netplay::kMaxMachines) return false;
@@ -35,6 +41,7 @@ struct DirectorSlots {
 	bool operator==(const DirectorSlots&) const = default;
 };
 static_assert(DirectorSlots::Identity().OnePerMachine(2) && DirectorSlots::Identity().OnePerMachine(4));
+static_assert(DirectorSlots::RoomSeats(game::SidePlayers::Two).OnePerMachine(4));
 
 // Each machine's pad in the slot the map gives it; slots no machine plays read 0.
 constexpr std::array<std::uint16_t, netplay::kMaxMachines> SlotPadsOf(const netplay::FrameInputs& inputs, const DirectorSlots& slots) {

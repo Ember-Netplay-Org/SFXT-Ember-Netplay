@@ -179,13 +179,13 @@ TEST_CASE("what a pick may hold: the player's board has Random and the stage whe
 		return std::none_of(entries.begin(), entries.end(), [](const MenuEntry& e) { return e.id == kRandomCard; });
 	};
 	const PlayerPick pick = Team("RYU", "KEN");
-	CHECK(noCard(BoardEntries(BoardFor(Whose::Dummy, game), pick, Slot::Point, RightsOf(Whose::Dummy, true, true))));
-	CHECK(!noCard(BoardEntries(BoardFor(Whose::Player, game), pick, Slot::Point, RightsOf(Whose::Player, true, true))));
+	CHECK(noCard(BoardEntries(BoardFor(Whose::Dummy, game), pick, Slot::Point, RightsOf(Whose::Dummy, true, true, false))));
+	CHECK(!noCard(BoardEntries(BoardFor(Whose::Player, game), pick, Slot::Point, RightsOf(Whose::Player, true, true, false))));
 	// The stage: the player's where the room lets them; never the dummy's.
-	CHECK(RightsOf(Whose::Player, true, true).stageMine);
-	CHECK(!RightsOf(Whose::Player, true, false).stageMine);
-	CHECK(!RightsOf(Whose::Dummy, true, true).stageMine);
-	CHECK(!RightsOf(Whose::Dummy, false, true).editable);
+	CHECK(RightsOf(Whose::Player, true, true, false).stageMine);
+	CHECK(!RightsOf(Whose::Player, true, false, false).stageMine);
+	CHECK(!RightsOf(Whose::Dummy, true, true, false).stageMine);
+	CHECK(!RightsOf(Whose::Dummy, false, true, false).editable);
 	CHECK(RulesOf(Whose::Player).random);
 	CHECK(!RulesOf(Whose::Dummy).random);
 }
@@ -257,6 +257,30 @@ TEST_CASE("saving the point marks the partner on its card; saving the partner op
 	CHECK(nav.Screen() == kTeam);
 }
 
+TEST_CASE("at a table of pairs the player picks one fighter: the point alone, saved as the whole pick")
+{
+	const PlayerPick pick = Team("RYU", "KEN");
+	Rights rights = RightsOf(Whose::Player, true, true, true);
+	const std::vector<MenuEntry> board = BoardEntries(BoardFor(Whose::Player, art::Board{}), pick, Slot::Point, rights);
+	const auto slot = [&](const char* id) { return std::count_if(board.begin(), board.end(), [&](const MenuEntry& e) { return e.id == id; }); };
+	CHECK(slot(kSlots[0].card) == 1);
+	CHECK(slot(kSlots[1].card) == 0);
+	// The partner's fighter is not taken: the player's own fighter may be anyone.
+	CHECK(std::string(BadgeOf(Card("RYU"), pick, true)) == "YOU");
+	CHECK(BadgeOf(Card("KEN"), pick, true) == nullptr);
+	// Saving the point is the whole pick: the team page follows, as a partner's save does.
+	sf4e::ui::MenuNavigation nav;
+	PickerState state;
+	Open(SelectionStart::Board, pick, nav, state);
+	const Outcome outcome = Answer(Activate(Card("GUL")), kBoard, nav, state, pick, rights, {});
+	REQUIRE(outcome.store);
+	CHECK(outcome.store->team.point.id == Id("GUL"));
+	CHECK(state.marked == Slot::Point);
+	CHECK(nav.Screen() == kTeam);
+	// The team page lists that fighter's rows alone.
+	for (const MenuEntry& row : TeamRows(*outcome.store, rights)) CHECK(SlotOfRow(row.id) != std::optional<Slot>(Slot::Partner));
+}
+
 TEST_CASE("the other slot's fighter is a taken tile: Select swaps the two, each in their own look")
 {
 	PlayerPick pick = Team("RYU", "KEN");
@@ -266,9 +290,9 @@ TEST_CASE("the other slot's fighter is a taken tile: Select swaps the two, each 
 	CHECK(EntryOf(entries, Card("KEN"))->hint == words::kSwap);
 	CHECK(EntryOf(entries, Card("KEN"))->detail == words::kSwaps);
 	CHECK(EntryOf(entries, Card("RYU"))->detail == words::kKeeps);
-	CHECK(std::string(BadgeOf(Card("RYU"), pick)) == "POINT");
-	CHECK(std::string(BadgeOf(Card("KEN"), pick)) == "PARTNER");
-	CHECK(BadgeOf(Card("GUL"), pick) == nullptr);
+	CHECK(std::string(BadgeOf(Card("RYU"), pick, false)) == "POINT");
+	CHECK(std::string(BadgeOf(Card("KEN"), pick, false)) == "PARTNER");
+	CHECK(BadgeOf(Card("GUL"), pick, false) == nullptr);
 	const PlayerPick swapped = WithFighter(pick, Slot::Point, Id("KEN"), {});
 	CHECK(swapped.team.point == picks::SfxtFighter{Id("KEN"), 0, 3});
 	CHECK(swapped.team.partner == picks::SfxtFighter{Id("RYU"), 1, 0});
@@ -291,8 +315,8 @@ TEST_CASE("Random fills the point only, and a fighter chosen for the point ends 
 	CHECK(state.marked == Slot::Partner);
 	pick = *outcome.store;
 	CHECK(CardOf(pick, Slot::Point) == kRandomCard);
-	CHECK(std::string(BadgeOf(kRandomCard, pick)) == "POINT");
-	CHECK(BadgeOf(Card("RYU"), pick) == nullptr);
+	CHECK(std::string(BadgeOf(kRandomCard, pick, false)) == "POINT");
+	CHECK(BadgeOf(Card("RYU"), pick, false) == nullptr);
 	// With the partner marked, Random cannot be chosen, and says why.
 	const std::vector<sf4e::ui::MenuEntry> partnerBoard = BoardEntries(board, pick, Slot::Partner, {});
 	const sf4e::ui::MenuEntry* random = EntryOf(partnerBoard, kRandomCard);

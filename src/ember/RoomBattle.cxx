@@ -35,6 +35,11 @@ using sfxt::game::LeaveReason;
 
 static_assert(sizeof(sfxt::netplay::SfxtInput) == sf4e::session::GgpoInputBytes, "one machine's input is the room's GGPO input");
 
+// How many humans play each side of the room's match: two at a table of pairs (its match has four fighters).
+sfxt::game::SidePlayers SidePlayersOf(const sf4e::SessionProtocol::MatchData& match) {
+	return match.Fighters() == 4 ? sfxt::game::SidePlayers::Two : sfxt::game::SidePlayers::One;
+}
+
 // The room's current match as the session client holds it, null without one.
 std::optional<RoomMatch> RoomMatchNow() {
 	const auto& netplay = ember::RuntimeSession::netplay;
@@ -42,9 +47,11 @@ std::optional<RoomMatch> RoomMatchNow() {
 	const auto& lobby = netplay->client._lobbyData;
 	const auto& match = netplay->client._matchData;
 	RoomMatch room;
-	room.picks[0] = sf4e::selection::FromNative(match.chara[0]);
-	room.picks[1] = sf4e::selection::FromNative(match.chara[1]);
-	room.payloads = match.seatPayload;
+	room.sidePlayers = SidePlayersOf(match);
+	for (std::size_t slot = 0; slot < match.Fighters(); ++slot) {
+		room.picks[slot] = sf4e::selection::FromNative(match.CharaOf(slot));
+		room.payloads[slot] = match.PayloadOf(slot);
+	}
 	room.stage = match.stageID;
 	room.rounds = lobby.roundCount;
 	room.roundSeconds = lobby.roundTime.integral;
@@ -140,24 +147,33 @@ void RoomBattle::OnSessionSynced() {
 		netplay_->Leave(LeaveReason::Aborted);
 	};
 	if (!facade::GetRuntimeMatchEndpoints(endpoints_)) return leave("the runtime has no endpoints for it");
-	const std::size_t slot = endpoints_.localSlot;
-	if (endpoints_.participantCount != 2 || slot > 1 || !endpoints_.remotePorts[1 - slot]) {
-		sfxt::Log("netplay: slot %zu of %zu, the other fighter's port %u", slot, endpoints_.participantCount,
-		          slot <= 1 ? endpoints_.remotePorts[1 - slot] : 0);
-		return leave("not a match of two fighters this copy plays in");
-	}
 	const auto& netplay = ember::RuntimeSession::netplay;
 	if (!netplay) return leave("no session client");
-	const int delay = netplay->client._matchData.inputDelay[slot];
+	const auto& match = netplay->client._matchData;
+	// Every participant is a fighter (SFxT Ember has no spectators): 2, or 4 at a table of pairs.
+	const std::size_t fighters = match.Fighters();
+	const std::size_t slot = endpoints_.localSlot;
+	bool ports = true;
+	for (std::size_t p = 0; p < fighters; ++p) ports = ports && (p == slot || endpoints_.remotePorts[p]);
+	if (endpoints_.participantCount != fighters || slot >= fighters || !ports) {
+		sfxt::Log("netplay: slot %zu of %zu participants, a match of %zu fighters, every other fighter's port %s", slot,
+		          endpoints_.participantCount, fighters, ports ? "known" : "NOT known");
+		return leave("not a match this copy fights in");
+	}
+	const int delay = match.DelayOf(slot);
 	if (delay > sf4e::InputDelayWireCeiling) return leave("the room granted a delay past the wire's ceiling");
 	if (!facade::BindRuntimeInput(static_cast<int>(slot))) return leave("this copy's pad could not be bound to its side");
 	sfxt::battle::SessionPlan plan;
+	plan.sidePlayers = SidePlayersOf(match);
+	plan.slots = sfxt::battle::DirectorSlots::RoomSeats(plan.sidePlayers);
 	plan.localPlayer = static_cast<int>(slot);
 	plan.inputDelay = delay;
 	plan.localPort = endpoints_.localPort;
-	sfxt::netplay::RollbackSession::Endpoint& remote = plan.remotes[1 - slot];
-	remote = {"127.0.0.1", endpoints_.remotePorts[1 - slot]}; // the room's match session carries the datagrams
-	facade::ReportGgpoTransport(remote.host.c_str(), remote.port);
+	// The room's match session carries the datagrams: each other fighter is its helper's port on this machine.
+	for (std::size_t p = 0; p < fighters; ++p)
+		if (p != slot) plan.remotes[p] = {"127.0.0.1", endpoints_.remotePorts[p]};
+	const sfxt::netplay::RollbackSession::Endpoint& across = plan.remotes[slot ^ 1];
+	facade::ReportGgpoTransport(across.host.c_str(), across.port);
 	// The room's match session holds the local port until GGPO takes it.
 	facade::ReleaseRuntimePortToGgpo();
 	if (routeSession_) routeSession_(plan);
@@ -170,8 +186,8 @@ void RoomBattle::OnSessionSynced() {
 	}
 	facade::NoteRuntimeMatchStart(endpoints_);
 	telemetry_.AppliedDelay(delay, true);
-	sfxt::Log("netplay: room match as P%zu, local port %u, the other fighter's port %u, delay %d", slot + 1, plan.localPort,
-	          plan.remotes[1 - slot].port, delay);
+	sfxt::Log("netplay: room match as fighter %zu of %zu (side %zu), local port %u, the fighter across's port %u, delay %d", slot + 1,
+	          fighters, slot % 2 + 1, plan.localPort, across.port, delay);
 }
 
 void RoomBattle::Poll() {
