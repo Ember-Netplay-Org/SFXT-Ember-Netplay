@@ -105,7 +105,7 @@ bool RoomBattle::Install(sfxt::game::BattlePatches::MatchStarted matchStarted, c
 	sfxt::game::SetBattleDriver(&*netplay_);
 	sfxt::game::SetFrameEndClient(&*netplay_);
 	sfxt::Log("netplay: the rollback core plays room matches%s%s%s", development.pads ? " (this machine's side: a bot)" : "",
-	          watch ? " (saves watched: SFXT_LAB_FRAMES or SFXT_PRESENT_PROBE)" : "", development.soundDetail ? " (every sound logged: SFXT_LAB_SOUND)" : "");
+	          watch ? " (saves watched: the lab's coverage line, SFXT_LAB_FRAMES, SFXT_PRESENT_PROBE)" : "", development.soundDetail ? " (every sound logged: SFXT_LAB_SOUND)" : "");
 	return true;
 }
 
