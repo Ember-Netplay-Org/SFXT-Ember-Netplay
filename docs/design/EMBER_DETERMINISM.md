@@ -371,3 +371,36 @@ and Heihachi are in the items and tekken sets above.
 | guests | camcross (desktop, Proton) | 8,587 | **EQUAL** every frame | result at 8159, side 1, 1-2 |
 | tekken2 | same | 12,211 | **EQUAL** every frame | result at 11790, side 0, 2-1 |
 | tekken2 | camcross (desktop, Proton) | 12,067 | **EQUAL** every frame | result at 11790, side 0, 2-1 |
+
+**The reduced pass on `ember/game` e3c7db3d (2026-12-04, merged as b95b721b: sword trails' EmTraceEngine and visual
+cancel requests per frame, E13 the fighters' sound holders).** check_addresses: Steam 187, Community 197, no failures;
+43 unit tests. The camera in Peers as section 7 leaves it. E8 and E13 were equal on every frame of every pair; in the
+pandora pairs E13's Peers sum took 19 different runs of values held 545 to 752 frames each (Pandora's looping sound),
+equal between Windows and Proton and between 4:3 and 16:9: the handles are values the battle gives out the same way
+in every process. The laptop rows are two Proton copies at once, one of them unfocused (`--repeat 3`).
+
+| Profile | Set | Pair | Frames | Peers | How the match ended |
+|---|---|---|---|---|---|
+| corner | msr | same | 11,845 | **EQUAL** every frame | result at 11388, side 0, 2-0; floor changes 1 |
+| corner | msr | camaspect | 11,767 | **EQUAL** every frame | result at 11388, side 0, 2-0; floor changes 1 |
+| corner | msr | camcross | 11,797 | **EQUAL** every frame | result at 11388, side 0, 2-0; floor changes 1 |
+| pandora | msr | camaspect | 12,289 | **EQUAL** every frame | result at 11982, side 0, 2-1; floor changes 1 |
+| pandora | msr | camcross | 12,466 | **EQUAL** every frame | result at 11982, side 0, 2-1; floor changes 1 |
+| supers | msr | same | 7,568 | **EQUAL** every frame | result at 7131, side 1, 0-2; floor changes 1 |
+| supers | msr | camcross | 7,435 | **EQUAL** every frame | result at 7131, side 1, 0-2; floor changes 1 |
+| supers | projectiles | camcross | 10,207 | **EQUAL** every frame | result at 9744, side 0, 2-1; floor changes 0 |
+| supers | projectiles | camaspect | 10,136 | **EQUAL** every frame | result at 9744, side 0, 2-1; floor changes 0 |
+| supers | msr | camaspect | 7,586 | **EQUAL** every frame | result at 7131, side 1, 0-2; floor changes 1 |
+| supers | projectiles | same | 10,248 | **EQUAL** every frame | result at 9744, side 0, 2-1; floor changes 0 |
+| tags | msr | same | 16,352 | **EQUAL** every frame | result at 16042, side 1, 1-2; floor changes 2 |
+| tags | msr | camcross | 16,451 | **EQUAL** every frame | result at 16042, side 1, 1-2; floor changes 2 |
+| tags | msr | camaspect | 16,376 | **EQUAL** every frame | result at 16042, side 1, 1-2; floor changes 2 |
+| supers | items | laptop | 7,947 | **EQUAL** every frame | result at 7558, side 0, 2-1; floor changes 0 |
+| supers | tekken | laptop | 5,115 | **EQUAL** every frame | result at 4735, side 0, 2-0; floor changes 0 |
+| supers | floors | laptop | 10,213 | **EQUAL** every frame | result at 9744, side 0, 2-1; floor changes 0 |
+| supers | items | laptop | 7,985 | **EQUAL** every frame | result at 7558, side 0, 2-1; floor changes 0 |
+| supers | floors | laptop | 10,033 | **EQUAL** every frame | result at 9744, side 0, 2-1; floor changes 0 |
+| supers | floors | laptop | 10,091 | **EQUAL** every frame | result at 9744, side 0, 2-1; floor changes 0 |
+| supers | tekken | laptop | 5,050 | **EQUAL** every frame | result at 4735, side 0, 2-0; floor changes 0 |
+| supers | items | laptop | 7,954 | **EQUAL** every frame | result at 7558, side 0, 2-1; floor changes 0 |
+| supers | tekken | laptop | 5,124 | **EQUAL** every frame | result at 4735, side 0, 2-0; floor changes 0 |
