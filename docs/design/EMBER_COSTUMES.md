@@ -129,6 +129,11 @@ what they ask.
   `<settings>\looks\<CODE>-<costume>.png`. The player's decided colours are never touched (the commit saves only
   those), and leaving picture mode puts every preview back. A grab left unfinished (the pass steps aside, or the
   player's visit takes the mode) is asked for again once the look has settled anew (`CostumePass::Retake`).
+- Only the grab is the game thread's (it reads the frames the game draws). The sources then go to the folder's writer
+  (`SfxtLookCache`, one owner: a thread of its own, at most two jobs at once), which encodes and writes the cut-out, the
+  source and the picture, makes the backdrop and recrops after a new framing rule; the game thread keeps the index and is
+  told when each look is written (`TakeWrittenLook`; the pass's `Captured` waits for it). Files are written whole (a
+  temporary file renamed). Before 2026-12-04 the encodes ran in the present: 76-95 ms menu frames every 2-3 s.
 - The order: the stored team's fighters and the remembered ones first, then the roster. A look the editor does not show
   in `kLookTimeoutFrames` is given up (logged; the next start tries again).
 - The cache: `looks\stamp.txt` holds the game data fingerprint with the roster's and the picture format; another stamp
