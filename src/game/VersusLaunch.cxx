@@ -322,6 +322,14 @@ std::span<const std::uint8_t, setting::kScreenDefaultsSize> Defaults() {
 	return std::span<const std::uint8_t, setting::kScreenDefaultsSize>(s_launcher.settingDefaults, setting::kScreenDefaultsSize);
 }
 
+} // namespace
+
+std::array<std::uint32_t, 4> StageGroup(std::uint32_t descriptor, const BattleLaunch& launch) {
+	return {descriptor, static_cast<std::uint32_t>(launch.floor), 0, launch.floorChanges ? 1u : 0u};
+}
+
+namespace {
+
 // What the select screens' Finished handlers would have written: the Request from create-request, the four fighters,
 // the stage and its BGM, then every machine-local field forced.
 void Fill(std::uint8_t* mode, const BattleLaunch& launch) {
@@ -345,10 +353,10 @@ void Fill(std::uint8_t* mode, const BattleLaunch& launch) {
 	Commit(kCharas, request);
 	const GameString stageCode = CodeOf(launch.stage);
 	DWORD stage[4] = {};
-	reinterpret_cast<StageLookupFn>(s_launcher.stageLookup)(stage, &stageCode);
-	stage[1] = static_cast<DWORD>(launch.floor);
+	reinterpret_cast<StageLookupFn>(s_launcher.stageLookup)(stage, &stageCode); // writes the descriptor only
+	const std::array<std::uint32_t, 4> group = StageGroup(stage[0], launch);
 	Begin(kStageGroup, request);
-	std::memcpy(data + setting::kStage, stage, sizeof stage);
+	std::memcpy(data + setting::kStage, group.data(), sizeof group);
 	Commit(kStageGroup, request);
 	DWORD bgm = 0;
 	reinterpret_cast<CodeFn>(s_launcher.stageBgm)(&bgm, stageCode);
@@ -360,10 +368,10 @@ void Fill(std::uint8_t* mode, const BattleLaunch& launch) {
 	Commit(kRules, request);
 	Commit(kScreen, request); // create-request leaves the screen group open
 	SetVersusCharas(mode, info, launch);
-	GameLog("match: request filled from the launch (%s/%s vs %s/%s on %s floor %d, %d round(s) of %d s, seed %08x, %d player records)",
+	GameLog("match: request filled from the launch (%s/%s vs %s/%s on %s floor %d%s, %d round(s) of %d s, seed %08x, %d player records)",
 		launch.teams[0].point.code.data(), launch.teams[0].partner.code.data(), launch.teams[1].point.code.data(),
-		launch.teams[1].partner.code.data(), launch.stage.data(), launch.floor, launch.rounds, launch.roundSeconds, launch.seed,
-		PlayerRecords(data));
+		launch.teams[1].partner.code.data(), launch.stage.data(), launch.floor, launch.floorChanges ? " (floors change)" : "",
+		launch.rounds, launch.roundSeconds, launch.seed, PlayerRecords(data));
 }
 
 // ---- the detours ----

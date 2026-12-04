@@ -298,11 +298,31 @@ void TwoMachinesBuildTheSameSetting() {
 	for (std::size_t i = 0; i < a.size(); ++i) CHECK_EQ(a[i], b[i]); // the plain ranges, then the vectors' elements
 }
 
+// The stage group as the game's own Versus stage select builds it (S 0x9A8A70): all floors is floor 0 with the
+// floor-change gate set, a fixed floor that floor with the gate clear; +0xAC is always 0.
+void TheStageGroupCarriesTheFloorAndTheGate() {
+	BattleLaunch launch = Launch();
+	launch.floor = 0;
+	launch.floorChanges = true;
+	std::array<std::uint32_t, 4> group = StageGroup(0x00AB1234, launch);
+	CHECK_EQ(group[0], 0x00AB1234u);
+	CHECK_EQ(group[1], 0u);
+	CHECK_EQ(group[2], 0u);
+	CHECK_EQ(group[3], 1u);
+	launch.floor = 2;
+	launch.floorChanges = false;
+	group = StageGroup(0x00AB1234, launch);
+	CHECK_EQ(group[1], 2u);
+	CHECK_EQ(group[2], 0u);
+	CHECK_EQ(group[3], 0u);
+}
+
 } // namespace
 
 int main() {
 	RefusesWhatTheGameDoesNotTake();
 	WritesEveryForcedField();
+	TheStageGroupCarriesTheFloorAndTheGate();
 	TwoMachinesBuildTheSameSetting();
 	std::puts("versus_launch_test: ok");
 	return 0;

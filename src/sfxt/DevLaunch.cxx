@@ -66,8 +66,15 @@ bool Configure() {
 		}
 		(slot & 1 ? team.partner : team.point) = *fighter;
 	}
+	// SFXT_FORCE_STAGE: CODE (all floors, the game's own default: floor 0, floors change after KO rounds) or CODE/<floor>
+	// (that floor, fixed).
 	char stage[8] = "UWZ";
-	if (const char* text = getenv("SFXT_FORCE_STAGE")) sscanf_s(text, "%7[^/]/%d", stage, static_cast<unsigned>(sizeof stage), &launch.floor);
+	launch.floorChanges = true;
+	if (const char* text = getenv("SFXT_FORCE_STAGE")) {
+		int floor = -1;
+		sscanf_s(text, "%7[^/]/%d", stage, static_cast<unsigned>(sizeof stage), &floor);
+		if (floor >= 0) launch.floor = floor, launch.floorChanges = false;
+	}
 	launch.stage = Code(stage);
 	if (const char* rules = getenv("SFXT_FORCE_RULES")) sscanf_s(rules, "%d/%d", &launch.rounds, &launch.roundSeconds);
 	const char* seed = getenv("SFXT_FORCE_SEED");
@@ -77,8 +84,8 @@ bool Configure() {
 		return false;
 	}
 	s_launch = launch;
-	Log("match: developer launch %s on %s/%d, %d round(s) of %d s, seed %08x", picks, stage, launch.floor, launch.rounds,
-		launch.roundSeconds, launch.seed);
+	Log("match: developer launch %s on %s/%d%s, %d round(s) of %d s, seed %08x", picks, stage, launch.floor,
+		launch.floorChanges ? " (all floors)" : " (fixed)", launch.rounds, launch.roundSeconds, launch.seed);
 	return true;
 }
 

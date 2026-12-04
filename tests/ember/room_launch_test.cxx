@@ -35,7 +35,7 @@ RoomMatch Match() {
 	RoomMatch match;
 	match.picks = {picks::ToPick(p1.team), picks::ToPick(p2.team)};
 	match.payloads = {picks::ToPayload(p1), picks::ToPayload(p2)};
-	match.stage = roster::StageChoice(roster::StageIdOf("MSR"), 2);
+	match.stage = roster::StageChoice(roster::StageIdOf("MSR"), roster::Floors::Fixed(2));
 	match.rounds = 1;
 	match.roundSeconds = 30;
 	match.seed = 0xC0FFEE;
@@ -72,6 +72,7 @@ void TheRoomsMatchIsTheLaunch() {
 	CHECK(launch.teams[1].partner.palette == kBlueJin);
 	CHECK_EQ(Text(launch.stage), std::string("MSR"));
 	CHECK_EQ(launch.floor, 2);
+	CHECK(!launch.floorChanges); // a fixed floor, as the game's own select leaves the gate
 	CHECK_EQ(launch.rounds, 1);
 	CHECK_EQ(launch.roundSeconds, 30);
 	CHECK_EQ(launch.seed, 0xC0FFEEu);
@@ -85,7 +86,7 @@ bool SameLaunch(const sfxt::game::BattleLaunch& a, const sfxt::game::BattleLaunc
 	for (std::size_t side = 0; side < 2; ++side)
 		if (!SameFighter(a.teams[side].point, b.teams[side].point) || !SameFighter(a.teams[side].partner, b.teams[side].partner))
 			return false;
-	return a.stage == b.stage && a.floor == b.floor && a.rounds == b.rounds && a.roundSeconds == b.roundSeconds && a.seed == b.seed &&
+	return a.stage == b.stage && a.floor == b.floor && a.floorChanges == b.floorChanges && a.rounds == b.rounds && a.roundSeconds == b.roundSeconds && a.seed == b.seed &&
 		a.bgm == b.bgm;
 }
 
@@ -117,7 +118,7 @@ void WhatTheGameCannotPlayIsRefused() {
 	match.picks[1].ultra = match.picks[1].fighter; // one fighter twice on a team
 	CHECK(Refusal(match) == ember::game::EntryRefusal::UnsupportedMatch);
 	match = Match();
-	match.stage = roster::StageChoice(roster::StageIdOf("TRN"), 0); // Versus does not offer the Training stage
+	match.stage = roster::StageChoice(roster::StageIdOf("TRN"), roster::Floors::AllFloors()); // Versus does not offer the Training stage
 	CHECK(Refusal(match) == ember::game::EntryRefusal::UnsupportedStage);
 	match = Match();
 	match.stage = -1; // P1 sent no stage
@@ -193,12 +194,31 @@ void ALookTheRosterLacksIsRefused() {
 	CHECK(Refusal(match) == ember::game::EntryRefusal::UnsupportedMatch);
 }
 
+// All floors (the game's own default): the battle starts on floor 0 and the floor-change gate is set; a fixed floor starts
+// there with the gate clear. A one-floor stage is all floors.
+void AllFloorsStartsOnTheFirstAndChanges() {
+	RoomMatch match = Match();
+	match.stage = roster::StageChoice(roster::StageIdOf("MSR"), roster::Floors::AllFloors());
+	sfxt::game::BattleLaunch launch = LaunchOf(BattleLaunchFromRoom(match));
+	CHECK_EQ(launch.floor, 0);
+	CHECK(launch.floorChanges);
+	match.stage = roster::StageChoice(roster::StageIdOf("MSR"), roster::Floors::Fixed(1));
+	launch = LaunchOf(BattleLaunchFromRoom(match));
+	CHECK_EQ(launch.floor, 1);
+	CHECK(!launch.floorChanges);
+	match.stage = roster::StageChoice(roster::StageIdOf("UWZ"), roster::Floors::AllFloors());
+	launch = LaunchOf(BattleLaunchFromRoom(match));
+	CHECK_EQ(launch.floor, 0);
+	CHECK(launch.floorChanges);
+}
+
 } // namespace
 
 int main() {
 	EveryOfferedLookIsOneTheGameDraws();
 	ALookTheRosterLacksIsRefused();
 	TheRoomsMatchIsTheLaunch();
+	AllFloorsStartsOnTheFirstAndChanges();
 	TheSameRoomDataIsTheSameLaunchOnEveryMachine();
 	WhatTheGameCannotPlayIsRefused();
 	APayloadTheTeamCannotCarryIsRefused();

@@ -14,6 +14,11 @@ namespace {
 static_assert(std::size(kFighters) <= 255, "a fighter id travels in one byte");
 static_assert(kDataColours == looks::kColourChoices, "the data and the look model agree on the colour choices");
 static_assert(std::size(kCostumeNames) == kMaxCostumes, "a name for every costume number");
+static_assert([] {
+	for (const Stage& stage : kStages)
+		if (stage.floors < 1 || stage.floors > kAllFloorsSlot) return false;
+	return true;
+}(), "every stage's floors fit below the All floors slot of a stage choice");
 
 template<class Entry, std::size_t N> const Entry* At(const Entry (&table)[N], int id)
 {
@@ -65,21 +70,31 @@ int StageIdOf(const char* code)
 	return IdOf(kStages, code);
 }
 
-std::int64_t StageChoice(int stage, int floor)
+namespace {
+
+bool Offers(const Stage& stage, Floors floors)
+{
+	return floors.kind == Floors::Kind::All || (stage.floors > 1 && floors.fixed >= 0 && floors.fixed < stage.floors);
+}
+
+} // namespace
+
+std::int64_t StageChoice(int stage, Floors floors)
 {
 	const Stage* entry = StageAt(stage);
-	if (!entry || floor < 0 || floor >= entry->floors) return -1;
-	return static_cast<std::int64_t>(stage) * kFloorSlots + floor;
+	if (!entry || !Offers(*entry, floors)) return -1;
+	return static_cast<std::int64_t>(stage) * kFloorSlots + (floors.kind == Floors::Kind::All ? kAllFloorsSlot : floors.fixed);
 }
 
 std::optional<StageFloor> VersusStageOf(std::int64_t choice)
 {
 	if (choice < 0) return std::nullopt;
 	const int stage = static_cast<int>(choice / kFloorSlots);
-	const int floor = static_cast<int>(choice % kFloorSlots);
+	const int slot = static_cast<int>(choice % kFloorSlots);
 	const Stage* entry = choice / kFloorSlots < StageCount() ? StageAt(stage) : nullptr;
-	if (!entry || !entry->versus || floor >= entry->floors) return std::nullopt;
-	return StageFloor{stage, floor};
+	const Floors floors = slot == kAllFloorsSlot ? Floors::AllFloors() : Floors::Fixed(slot);
+	if (!entry || !entry->versus || !Offers(*entry, floors)) return std::nullopt;
+	return StageFloor{stage, floors};
 }
 
 const char* SourceSha256()
