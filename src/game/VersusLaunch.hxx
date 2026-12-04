@@ -68,11 +68,6 @@ constexpr fill::DeviceSlots kLaunchDeviceSlots = {0, 0, 1, 1};
 constexpr int kLaunchTeamModeIndex = 0;
 constexpr int kLaunchPlayers = 2;
 
-// The Setting's stage group (+0xA4, four words) for the stage descriptor the game's lookup gave: {descriptor, the
-// starting floor, 0, the floor-change gate}, as the game's own Versus stage select builds it (S 0x9A8A70: {stage, 0, 0, 1},
-// then a chosen floor writes the floor and clears the gate).
-std::array<std::uint32_t, 4> StageGroup(std::uint32_t descriptor, const BattleLaunch& launch);
-
 // Writes every field of a Setting the launch forces (the table in VersusLaunch.cxx) into `data`, a Setting with its
 // three vectors as the game's create-request built it: rules, seed, the screen group, the +0x104 block (`defaults`:
 // the game's own table), the per-machine heap words of the side records and chara infos, gems off, voice 0, and every

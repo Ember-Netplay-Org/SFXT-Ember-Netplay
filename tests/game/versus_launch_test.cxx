@@ -301,15 +301,12 @@ void TwoMachinesBuildTheSameSetting() {
 // The stage group as the game's own Versus stage select builds it (S 0x9A8A70): all floors is floor 0 with the
 // floor-change gate set, a fixed floor that floor with the gate clear; +0xAC is always 0.
 void TheStageGroupCarriesTheFloorAndTheGate() {
-	BattleLaunch launch = Launch();
-	launch.floors = Floors::All();
-	std::array<std::uint32_t, 4> group = StageGroup(0x00AB1234, launch);
+	std::array<std::uint32_t, 4> group = fill::StageGroup(0x00AB1234, Floors::All());
 	CHECK_EQ(group[0], 0x00AB1234u);
 	CHECK_EQ(group[1], 0u);
 	CHECK_EQ(group[2], 0u);
 	CHECK_EQ(group[3], 1u);
-	launch.floors = Floors::Fixed(2);
-	group = StageGroup(0x00AB1234, launch);
+	group = fill::StageGroup(0x00AB1234, Floors::Fixed(2));
 	CHECK_EQ(group[1], 2u);
 	CHECK_EQ(group[2], 0u);
 	CHECK_EQ(group[3], 0u);

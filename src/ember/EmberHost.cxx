@@ -45,9 +45,10 @@ namespace {
 
 namespace facade = sf4e::NetplayFacade;
 
-enum class HostState { WaitingForMenu, WaitingForGameData, StartingHelper, Running, Refused, Stopped };
+// Off: Ember is not installed (SFXT_OVERLAY=0, or before DllMain's InstallEmber).
+enum class HostState { Off, WaitingForMenu, WaitingForGameData, StartingHelper, Running, Refused, Stopped };
 
-std::atomic<HostState> s_state{HostState::WaitingForMenu};
+std::atomic<HostState> s_state{HostState::Off};
 SidecarLayer s_layer;
 // Kept for the process's life: its job ends the helper with the game. Made on a thread of its own from the sidecar's
 // start (StartEmberHelper), as SF4 Ember's launcher starts it beside the game: the process is made while the game boots,
@@ -276,6 +277,7 @@ bool EmberStarting()
 // thread reads the result once `done` is set.
 void StartEmberHelper()
 {
+	if (s_state == HostState::Off) return;
 	s_helper = new sf4e::platform::HelperProcess();
 	s_helperStart.askedMs = GetTickCount64();
 	const HANDLE thread = CreateThread(nullptr, 0, [](void*) -> DWORD {
@@ -285,8 +287,10 @@ void StartEmberHelper()
 		s_helperStart.done = true;
 		return 0;
 	}, nullptr, 0, nullptr);
-	if (thread) CloseHandle(thread);
-	else s_helperStart.done = true; // no thread: the runtime starts without its helper (started stays false)
+	if (thread) return void(CloseHandle(thread));
+	// No thread: the runtime starts without its helper (started stays false).
+	sfxt::Log("ember: no thread to start sf4-net.exe on (error %lu)", GetLastError());
+	s_helperStart.done = true;
 }
 
 void InstallEmber(sfxt::game::HookSet& hooks, const SidecarLayer& layer, bool hookD3D9, bool presentHook)
@@ -294,6 +298,7 @@ void InstallEmber(sfxt::game::HookSet& hooks, const SidecarLayer& layer, bool ho
 	UseTestName(layer.testName); // before xlive asks for the name, in the game's first GFWL call
 	UseRigPickFile(layer.rigPickFile);
 	if (!hookD3D9) return;
+	s_state = HostState::WaitingForMenu;
 	s_layer = layer;
 	sfxt::game::SetMenuPadOwner(&HoldsMenuPads);
 	// The game's LIVE Battle item leads into its own online menus, which Ember's offline xlive leaves searching forever:

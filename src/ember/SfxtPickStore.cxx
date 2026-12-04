@@ -96,11 +96,6 @@ void FollowDummy(Store& store)
 	store.dummy = {store.stored.dummy.value_or(store.stored.pick.team), store.stored.pick.stage, false};
 }
 
-bool Same(const StoredPicks& a, const StoredPicks& b)
-{
-	return a.pick == b.pick && a.looks == b.looks && a.dummy == b.dummy && a.dummyLooks == b.dummyLooks;
-}
-
 json LooksJson(const Looks& looks)
 {
 	json value = json::object();
@@ -133,14 +128,14 @@ Store Load()
 		sfxt::Log("picks: the rig's pick file is taken into the settings");
 		return store;
 	}
-	json overlay;
 	std::string error;
-	if (!settings::Store().LoadOverlay(overlay, error)) {
+	const std::optional<json> overlay = settings::ReadSaved(settings::Store(), settings::View::Overlay, error);
+	if (!overlay) {
 		sfxt::Log("picks: the saved picks could not be read (%s); this run starts without them and does not write them", error.c_str());
 		store.writable = false;
 		return store;
 	}
-	if (const auto saved = overlay.find(kSection); saved != overlay.end()) store.stored = PickFromJson(*saved);
+	if (const auto saved = overlay->find(kSection); saved != overlay->end()) store.stored = PickFromJson(*saved);
 	return store;
 }
 
@@ -181,7 +176,7 @@ const PlayerPick& SetPick(const PlayerPick& pick, Whose whose)
 	else next.dummy = fitted.team;
 	Looks& looks = whose == Whose::Player ? next.looks : next.dummyLooks;
 	for (const picks::SfxtFighter& member : {fitted.team.point, fitted.team.partner}) looks[member.id] = member;
-	if (!Same(next, store.stored)) {
+	if (next != store.stored) {
 		store.stored = std::move(next);
 		FollowDummy(store);
 		if (store.writable) settings::QueueOverlay({{kSection, PickJson(store.stored)}});

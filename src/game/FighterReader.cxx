@@ -141,8 +141,8 @@ std::optional<FighterState> FighterReader::StateOf(const void* actor) const {
 	return std::nullopt;
 }
 
-// Once per fighter per battle. The getter adds a reference to the component; the fighter holds its own for the battle,
-// so the one added is given back at once.
+// Once per fighter per battle, once it has one (a fighter read before its component exists is asked again). The getter
+// adds a reference to the component; the fighter holds its own for the battle, so the one added is given back at once.
 const std::uint8_t* FighterReader::ActionComponentOf(const void* actor) {
 	for (const auto& [known, component] : actions_)
 		if (known == actor) return component;
@@ -153,7 +153,7 @@ const std::uint8_t* FighterReader::ActionComponentOf(const void* actor) {
 		reinterpret_cast<ComponentGetter>(Resolve(getter.va, image_))(got, const_cast<void*>(actor)); // the getter writes nothing of it
 		component = Borrowed(got);
 	}
-	actions_.emplace_back(actor, component);
+	if (component) actions_.emplace_back(actor, component);
 	return component;
 }
 

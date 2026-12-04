@@ -1,4 +1,4 @@
-# SC1: the sidecar's instance (data dir, boot patches), the OnlineBuild address table, the console colour customs
+# SC1: the sidecar's instance (data dir, boot patches), the console colour customs
 # (COLOURS) and the PS3/Vita guest characters (GUESTS) (BUILD_PLAN §3 SC1). DataDir.hxx (the header-only I11 data-dir
 # rule) and OneGame.hxx are xlive's, shared; the sidecar only includes them, it never links xlive (D24).
 target_sources(SfxtSidecar PRIVATE

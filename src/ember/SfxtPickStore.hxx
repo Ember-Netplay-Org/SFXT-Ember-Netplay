@@ -60,6 +60,7 @@ struct StoredPicks {
 	Looks looks;
 	std::optional<picks::SfxtTeam> dummy; // none until first chosen: the player's team stands in
 	Looks dummyLooks;
+	bool operator==(const StoredPicks&) const = default;
 };
 nlohmann::json PickJson(const StoredPicks& stored);
 StoredPicks PickFromJson(const nlohmann::json& value);

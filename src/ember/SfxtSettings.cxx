@@ -6,6 +6,8 @@
 #include "netplay/SettingsStore.hxx"
 #include "netplay/SettingsWriter.hxx"
 
+#include <windows.h>
+
 #include <memory>
 
 namespace sfxte::settings {
@@ -27,6 +29,18 @@ sf4e::netplay::SettingsWriter* Writer()
 sf4e::netplay::SettingsStore Store()
 {
 	return sf4e::netplay::SettingsStore(sf4e::netplay::SettingsStore::DefaultDirectory());
+}
+
+std::optional<nlohmann::json> ReadSaved(const sf4e::netplay::SettingsStore& store, View view, std::string& error)
+{
+	for (int tries = 1;; ++tries) {
+		nlohmann::json value;
+		sf4e::netplay::ReadFailure why = sf4e::netplay::ReadFailure::None;
+		const bool read = view == View::Launcher ? store.LoadLauncher(value, error, &why) : store.LoadOverlay(value, error, &why);
+		if (read) return value;
+		if (why != sf4e::netplay::ReadFailure::Busy || tries == kBusyTries) return std::nullopt;
+		Sleep(kBusyWaitMs);
+	}
 }
 
 std::uint64_t QueueLauncher(nlohmann::json snapshot)

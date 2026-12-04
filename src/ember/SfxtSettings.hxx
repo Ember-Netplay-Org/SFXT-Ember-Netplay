@@ -7,6 +7,7 @@
 // snapshot replaces one still pending, so a pick stepped through quickly is one write.
 
 #include <cstdint>
+#include <optional>
 #include <string>
 
 #include <nlohmann/json.hpp>
@@ -19,6 +20,14 @@ namespace sfxte::settings {
 
 // The settings to read (each read is a file read: once, at a first use).
 sf4e::netplay::SettingsStore Store();
+
+// One view of `store`'s settings, read now on the calling thread: the launcher view (the preferences, the name) or the
+// overlay (the picker's pick). The lock another copy or this copy's writer holds for a moment (ReadFailure::Busy) is
+// waited out, kBusyTries tries kBusyWaitMs apart; anything else, or a lock held past them, is none, `error` saying why.
+enum class View { Launcher, Overlay };
+constexpr int kBusyTries = 10;
+constexpr unsigned kBusyWaitMs = 20;
+std::optional<nlohmann::json> ReadSaved(const sf4e::netplay::SettingsStore& store, View view, std::string& error);
 
 // A launcher-section or overlay-section snapshot queued for writing; its revision, 0 when it was refused (the writer
 // stopped at the game's exit, or the snapshot is not an object).

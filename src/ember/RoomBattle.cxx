@@ -185,7 +185,9 @@ void RoomBattle::Poll() {
 	// armed launch: a battle held for its session would wait forever, so it hears from here that the match is gone (the
 	// runtime's own match session no longer live, as SFV Ember's RoomBattle asks before its session starts).
 	if (!facade::IsRuntimeMatchLive()) battle.MatchGone();
-	if (!loadedTold_ && battle.Phase() >= BattlePhase::Loaded) {
+	// Told once the battle is bound to the match and has not left it (a battle that left at once, Alone, is no load).
+	const BattlePhase phase = battle.Phase();
+	if (!loadedTold_ && phase != BattlePhase::Idle && phase != BattlePhase::Armed && phase != BattlePhase::Alone) {
 		loadedTold_ = true;
 		facade::NotifyRuntimeBattleLoaded();
 		sfxt::Log("netplay: the room's battle has loaded; waiting for every member's");

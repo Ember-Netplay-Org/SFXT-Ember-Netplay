@@ -54,7 +54,7 @@ struct SidecarLayer {
 // `presentHook` false (SFXT_PRESENT_HOOK=0) draws at the frame's end (game::D3D9Frames).
 void InstallEmber(sfxt::game::HookSet& hooks, const SidecarLayer& layer, bool hookD3D9, bool presentHook);
 // DllMain, once, after the hooks InstallEmber attached went in: the helper's process is asked for, on a thread of its
-// own that runs once DllMain returns, while the game boots.
+// own that runs once DllMain returns, while the game boots. Nothing when InstallEmber installed nothing.
 void StartEmberHelper();
 
 // The runtime has started. Any thread.

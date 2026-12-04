@@ -175,7 +175,7 @@ CODE(sound, stopCategories, 0x49B690, 0x49BE30, "55 8B EC 6A FF 68 ?? ?? ?? ?? 6
 CODE(sound, actorDtor, 0x49B0C0, 0x49B7D0, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 51 56 A1 ?? ?? ?? ??")
 DATA(sound, cueSheets, 0x11D1058, 0x11CAE58)
 
-// The stub callbacks and the voice chain: OnlineBuild's sound and voice columns (src/sfxt/OnlineBuild.cxx, BETA13, the
+// The stub callbacks and the voice chain: OnlineBuild's sound and voice columns (the former src/sfxt/OnlineBuild.cxx, BETA13, the
 // Community Fix v1.1 database), moved here from the sound module's own table (package B4). Community only: Steam has
 // none of them, which keeps its voices out of the simulation (BattleSound::Voices). The callbacks: the member binder's
 // invoke (what a SetCallback functor carries), the voice chain callback and the voice's own Pan/PDR_EFX tail it is cut

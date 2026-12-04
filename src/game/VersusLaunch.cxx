@@ -200,10 +200,6 @@ std::span<const std::uint8_t, setting::kScreenDefaultsSize> Defaults() {
 
 } // namespace
 
-std::array<std::uint32_t, 4> StageGroup(std::uint32_t descriptor, const BattleLaunch& launch) {
-	return fill::StageGroup(descriptor, launch.floors);
-}
-
 namespace {
 
 // What the select screens' Finished handlers would have written: the Request from create-request, the four fighters,

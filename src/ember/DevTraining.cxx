@@ -44,7 +44,7 @@ void TickDevTraining() {
 	const ULONGLONG now = GetTickCount64();
 	switch (step) {
 	case Step::Ask:
-		if (!snapshot->atMainMenu || snapshot->session.room != RoomState::Idle) return;
+		if (!snapshot || !snapshot->atMainMenu || snapshot->session.room != RoomState::Idle) return;
 		facade::SubmitRuntimeCommand(commands::Training{snapshot->session.generation, sf4e::TrainingEntry::Home});
 		sfxt::Log("dev training: Home's Training row");
 		step = selectOnly ? Step::Done : Step::Start;

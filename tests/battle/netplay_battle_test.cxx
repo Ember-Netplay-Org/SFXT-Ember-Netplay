@@ -190,7 +190,8 @@ void ABattleHeldForAMatchThatIsGoneLeaves() {
 	m.Gone();
 	const std::optional<Ending> ending = m.netplay.TakeEnding();
 	CHECK(ending && ending->kind == Ending::Kind::Left && !ending->sessionStarted);
-	// Gone while the session synchronises with a peer that never answers.
+	// Gone while the session synchronises with a peer that never answers: the session is live, so the room's teardown
+	// aborts it (here as the runtime's Retire does: Leave), not MatchGone.
 	CHECK(m.netplay.Arm(kSeed));
 	m.Launch();
 	ImpairedLink nobody({0, 0, 0});
@@ -203,6 +204,10 @@ void ABattleHeldForAMatchThatIsGoneLeaves() {
 	CHECK(m.netplay.Phase() == BattlePhase::Synchronizing);
 	Flow::leaves.clear();
 	m.netplay.MatchGone();
+	CHECK(Flow::leaves.empty());
+	CHECK(m.netplay.Phase() == BattlePhase::Synchronizing);
+	CHECK(m.netplay.Session().Live());
+	m.netplay.Leave(LeaveReason::Aborted);
 	CHECK(Flow::leaves == std::vector<LeaveReason>{LeaveReason::Aborted});
 	CHECK(!m.netplay.Session().Live());
 	m.Update();

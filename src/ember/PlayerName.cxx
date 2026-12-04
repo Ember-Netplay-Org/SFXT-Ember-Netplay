@@ -1,12 +1,15 @@
 // The name this copy plays under (PlayerName.hxx).
 #include "ember/PlayerName.hxx"
 
+#include "ember/SfxtSettings.hxx"
+
 #include "netplay/SettingsStore.hxx"
 
 #include <nlohmann/json.hpp>
 
 #include <cstring>
 #include <mutex>
+#include <optional>
 #include <utility>
 
 namespace sfxte {
@@ -24,11 +27,11 @@ void UseTestName(std::string name)
 
 std::string SavedDisplayName(const sf4e::netplay::SettingsStore& store)
 {
-	nlohmann::json saved;
 	std::string error;
-	if (!store.LoadLauncher(saved, error)) return {};
-	const auto name = saved.find("displayName");
-	return name != saved.end() && name->is_string() ? name->get<std::string>() : std::string();
+	const std::optional<nlohmann::json> saved = settings::ReadSaved(store, settings::View::Launcher, error);
+	if (!saved) return {};
+	const auto name = saved->find("displayName");
+	return name != saved->end() && name->is_string() ? name->get<std::string>() : std::string();
 }
 
 bool TestCopy()

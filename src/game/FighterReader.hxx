@@ -1,7 +1,8 @@
 #pragma once
 
 // A fighter of the battle as Ember's frame meter reads it (docs/design/EMBER_TRAINING.md, "The frame meter"): typed reads
-// of game memory after an update, nothing written. Read in the game, 2026-12-04 (Community, the first Training runs):
+// of game memory after an update; the one write is the reference a component getter adds, given back at once (Borrowed).
+// Read in the game, 2026-12-04 (Community, the first Training runs):
 //   - each side's fighter on point: a Chara::Detail::Actor whose +0x1BCC is set (Actor vf29; the partner's is 0), its side
 //     from its chara index (+0x1C30, vf15: side * 2 + member), its facing at +0x1A90 (vf17, 1 facing left: S 0x8D54A0, which
 //     the turn states call; the first meter read this word as the side, which swapped the sides when they crossed);

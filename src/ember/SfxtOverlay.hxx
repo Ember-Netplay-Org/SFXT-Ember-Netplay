@@ -41,7 +41,8 @@ struct OverlayUi {
 	std::function<bool()> developer;
 	// The window's thread, for each key message ImGui has seen: true keeps it from the game.
 	std::function<bool(unsigned message, unsigned key)> takesKey;
-	// The window's thread, for every message before Ember's menus see it: true when it was taken (fight chat's keys).
+	// The window's thread, for every message before Ember's menus see it: true when it was taken (go now's Enter, fight
+	// chat's keys).
 	// `free`: the window has the focus and nothing of Ember's holds its keys.
 	std::function<bool(UINT message, WPARAM w, LPARAM l, bool free)> takesMessage;
 	// Any time: something of the interface besides its menus holds the keys now (fight chat's message box).

@@ -209,12 +209,15 @@ overlay::OverlayUi::Shown Draw()
 	}
 	const Snapshot& snapshot = *shell.frame->runtime;
 	auto& presentation = shell.presentation;
-	// F10 in the game's editor (the shell away) is Ember's way back: the editor is left as the game's Back leaves it. In
-	// a room's Training it is the lab's way back to the room (its hotkeys: SfxtTrainingHost).
+	// Who F10 is for: Ember's menu where it is available, else in a room's Training the lab's way back to the room (its
+	// hotkeys: SfxtTrainingHost), else the game. In the game's editor (the shell away) it is Ember's way back: the editor
+	// is left as the game's Back leaves it.
 	const bool roomTraining = ReadTrainingView().available && snapshot.session.room == sf4e::netplay::RoomState::Joined;
+	const sf4e::ui::F10Owner f10 = presentation.Available() ? sf4e::ui::F10Owner::Menu :
+		roomTraining ? sf4e::ui::F10Owner::RoomTraining : sf4e::ui::F10Owner::Game;
 	if (ImGui::IsKeyPressed(ImGuiKey_F10, false)) {
 		if (costumes::PlayerInEditor()) costumes::LeaveEditor();
-		else if (!(roomTraining && !presentation.Available())) presentation.Toggle("F10");
+		else if (f10 != sf4e::ui::F10Owner::RoomTraining) presentation.Toggle("F10");
 	}
 	sf4e::ui::SetMenuInput({shell.navigation.Buttons(), ImGui::GetTime()});
 	// The runtime fills the sample only while the pad can drive the menu; a frame it did not fill leaves the prompts.
@@ -241,8 +244,7 @@ overlay::OverlayUi::Shown Draw()
 			input::RoomStateName(snapshot.session.room), input::MatchStateName(snapshot.session.match));
 	}
 	// The lab's controls take the mouse and the keys as Ember's menu does.
-	return {presentation.Visible() || TrainingControlsOpen(), presentation.Available() ? sf4e::ui::F10Owner::Menu :
-		roomTraining ? sf4e::ui::F10Owner::RoomTraining : sf4e::ui::F10Owner::Game};
+	return {presentation.Visible() || TrainingControlsOpen(), f10};
 }
 
 } // namespace
@@ -290,18 +292,30 @@ bool TakeMainMenuItem(int item)
 
 namespace {
 
-// Go now's Enter on Training's call while the window has the focus and neither Ember's menu nor the game's pause menu
-// has the keys; and a key press at a main menu a room locks is kept from the game, as its pads are (a release still
-// reaches it).
-bool TakesKey(unsigned message, unsigned key)
+// Every window message before Ember's menus see it (`free`: the window has the focus and nothing of Ember's holds its
+// keys): go now's Enter on Training's call unless the game's pause menu is up (the library's GoNowKey: a fresh press the
+// call takes is the call's, and so are its repeats and its character; its release goes on), then fight chat's keys. As
+// SF4 Ember's overlay decides them, in that order.
+bool TakesMessage(UINT message, WPARAM w, LPARAM l, bool free)
 {
-	if (!EmberRuntimeRunning()) return false;
-	const bool free = overlay::GameWindowFocused() && !s_menuPads.Holds() && !ReadTrainingView().paused;
-	if (s_goNowKey.Take(message, key, 0, input::TrainingGoNow(), free)) {
-		if (message == WM_KEYDOWN) sfxt::Log("shell: go now on the Training call (Enter)");
+	if (EmberRuntimeRunning() && s_goNowKey.Take(message, w, l, input::TrainingGoNow(), free && !ReadTrainingView().paused)) {
+		if (message == WM_KEYDOWN && !(l & (1L << 30))) sfxt::Log("shell: go now on the Training call (Enter)");
 		return true;
 	}
-	if (message != WM_KEYDOWN) return false;
+	return fightchat::TakeMessage(message, w, l, free);
+}
+
+// The window lost the focus or the display is reset: fight chat lets its keys go, and the next Enter is a fresh one.
+void Released()
+{
+	fightchat::Release();
+	s_goNowKey.Reset();
+}
+
+// A key press at a main menu a room locks is kept from the game, as its pads are (a release still reaches it).
+bool TakesKey(unsigned message, unsigned)
+{
+	if (!EmberRuntimeRunning() || message != WM_KEYDOWN) return false;
 	const auto snapshot = facade::GetRuntimeSnapshotShared();
 	return snapshot && NativeMenuLocked(*snapshot);
 }
@@ -336,9 +350,9 @@ overlay::OverlayUi ShellUi()
 	ui.beginFrame = BeginFrame;
 	ui.draw = Draw;
 	ui.takesKey = TakesKey;
-	ui.takesMessage = fightchat::TakeMessage;
+	ui.takesMessage = TakesMessage;
 	ui.holdsKeys = fightchat::HoldsKeys;
-	ui.released = fightchat::Release;
+	ui.released = Released;
 	ui.interfaceScale = InterfaceScale;
 	return ui;
 }
