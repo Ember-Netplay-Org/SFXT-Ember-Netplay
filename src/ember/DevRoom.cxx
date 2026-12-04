@@ -2,6 +2,7 @@
 #include "ember/DevRoom.hxx"
 
 #include "battle/NetplayBattle.hxx"
+#include "ember/DevMesh.hxx"
 #include "ember/DevTraining.hxx"
 
 #include "ember/SfxtCostumes.hxx"
@@ -493,6 +494,7 @@ static void TickDevEdit() {
 
 void TickDevRoom() {
 	TickDevEdit();
+	TickDevMesh();  // DevMesh.hxx
 	TickDevTrainingSwitches(); // DevTraining.hxx
 	if (std::optional<DevRoom>& room = TheDevRoom()) room->Tick();
 }

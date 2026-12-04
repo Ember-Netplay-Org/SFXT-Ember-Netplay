@@ -42,8 +42,9 @@ public:
 	bool Install(sfxt::game::BattlePatches::MatchStarted matchStarted, const NetplayDevelopment& development);
 	// Every outer tick (EmberHost's GameTick::PollBattle).
 	void Poll();
-	// The netplay battle, for the desync check; null before Install.
+	// The netplay battle, for the desync check and a lab build's developer mesh (DevMesh); null before Install.
 	const sfxt::battle::NetplayBattle* Netplay() const { return netplay_ ? &*netplay_ : nullptr; }
+	sfxt::battle::NetplayBattle* Netplay() { return netplay_ ? &*netplay_ : nullptr; }
 	// The battle's phase as the last Poll saw it, for another thread (the hang watchdog's line).
 	sfxt::battle::BattlePhase PublishedPhase() const { return publishedPhase_; }
 	// No room match is entered, armed or playing (anything that holds the game between matches may run).
