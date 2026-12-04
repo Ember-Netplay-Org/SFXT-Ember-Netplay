@@ -257,10 +257,54 @@ Desktop runs unless said; Community exe; ELV/0; Ryu/Guile v Ken/Dhalsim; bot sup
   `Vfx::Impl::Container #0` two words swapped (the free-slot/group order class of 977/1383). Both container findings
   are the bookkeeping of step (1) below.
 
-**Where it stands and the exact next step.** The synctest at N = 1 on ELV/0 passes 300 to 500 fight frames and stops on
-Vfx container bookkeeping or memento vectors' per-record words, one class of finding per run. Next, in order: (0) the E8 voice finding above (n1-elv-h, frame 1384); (1) read
-the Vfx container's group records (+0x8B0, 48 bytes: a ring of four {object, control} and a count the reclaim prunes by
-the getter) and the list toggle (+0x86A) and save them as VfxSlots does the free stack (they decide the per-object
-index bytes that differ at 1383/1006); (2) rerun N = 1 to the first KO and through the match (proves E6's slow motion);
-(3) N = 2, 4, 8, the random schedule, mispredict; (4) the R2 matrix and the picture checks (none run yet). The stage
-effects' trigger (made by a replay one frame before the live frame makes it again) is open.
+### 2026-12-03 evening (third engineer), e74113bb..c74e68a8: the E8 voice finding closed, E6 widened, two branches merged
+
+Desktop runs, Community exe, N = 1, three copies at once (INSTANCE 1..3), seed 5eed0000. Logs `D:\sfxt-test\lab\runs\<name>.log`.
+A power cut at about 18:20 stopped one round of runs; everything below was rerun after it.
+
+- **E8 voice (frame 1384; the two-copy netplay's only Peers difference at confirmed frame 1920): closed (e74113bb).** Not the
+  voice chain. The voice handle is a sound stub's (category | 0xFF00 | serial << 16) and the stub serial is shared by every
+  sound of a frame. With `SFXT_LAB_SOUND=1` (v1-sound) the stage's own sound (cat 3 a 31 b 2) played in the replay of 1376
+  and again in the live 1377; the reference run (v0-sound) plays it once, at 1377. A stack scan of that play (v1-callers,
+  a temporary diagnostic, not committed) named the path: a battle job -> Field::Detail::Actor's script update (S 0x89C2D0:
+  "OnReceiveSignal" per queued signal, then "OnUpdate") -> Lua -> Sound::ControlComponent. Gameplay posts stage signals
+  (Field vf23) into a queue the next update hands to the script and empties; the queue is in no memento, so a replay ran
+  the signals the first play had queued after the stage's turn (one frame early) and posted them again for the next live
+  frame. Same cause as the stage effects made twice (replay 1280, live 1281). Rule now: the stage is presentation like
+  the decor: its components update on live frames only (RoleOf, row objects.fieldActor), its script update, signal post
+  and message handler are skipped in replayed updates (rows effects.fieldUpdate/fieldSignal/fieldMessage, BattleEffects),
+  and a sound a live-only actor plays is real at once and takes no stub serial (PresentationScope). **g1-elv: past 1384 to
+  595 fight frames; stage effects 4, each once and live (8, in pairs, before).** A stage reaction to an event of a
+  mispredicted frame is not undone (as decor, design 4.5); the stage's Lua flow handler (vf0_o72: RoundStart, Finish, ...)
+  and vf19..vf22 still run in replays: to watch in the first run across a KO.
+- **E6 (c444a64e)**, from the coverage audit: the update control's words [4] (restart request), [7] (DirectorMediator
+  slot 21/25) and [12] (draw skip) were outside E6; E6 is now the one region +0x10..+0x40 with each word's reason in
+  BattleExtras. Not yet proven across a KO.
+- **Vfx container (e74113bb, d84854b5):** the layout is one typed view (`VfxContainer.hxx`, closes the review finding of
+  the layout in three files); `VfxSlots` became `VfxBookkeeping`: it also saves and puts back the list toggle (+0x86A),
+  the high-water index (+0x866) and the group records (+0x8B0, rings with their control blocks' counts moved right). In
+  g2: put back 9506 / 2688 / 3317 container states, left 3 / 0 / 1 (all "laid out otherwise"). **The container stops did
+  not move**: g2-elv 1484 `Container #1` +0x12 01/00 (595 fight frames), g2-uwz 1056 `Container #3` +0x3C 01/00 (167),
+  g2-items 1176 `Container #0` two words swapped (+0x7C/+0x9C, 287). The byte is an object's alive flag (arena slot +2):
+  alive in the first play, dead in the replay. x1 at 1483 (g2-elv): the save of 1483 lists 8 objects, the live update
+  makes it 17, the restore "killed 10 kept 7": one object listed at the save is gone after the restore, although
+  Container::vf7 (S 0x87BAE0) only unlinks objects born after the key: it was unlinked in the live update by a reclaim
+  the hold did not hold, and no restore relists an object (the memento copies the arena only).
+- **Orphan audit (c74e68a8):** built (`game/battle/EvaOwners`, lab `eva:` lines) but its owner kinds are incomplete: no stage
+  effect actor is in the System's maps (Lua's registry, S global 0x11CC838) and ELV met up to 54 of 65 live effects no
+  listed Vfx object holds. An upper bound only; it gates nothing yet.
+- **Merged:** `ember/determinism-2` (f459be7d: the attack holder's flags word, E9's seed table, one SaveImage, the seed
+  audit; 26 hooks verified) and `ember/coverage` (aa13fbab). check_addresses.py passes on both exes; unit tests 33/33
+  (a single 15 s timeout under Wine at -j4 moves between tests from run to run; each passes alone).
+- **Performance unchanged** (g1-elv): frame median 1.06 ms, save 0.068 (p99 0.110), load 0.133 (p99 0.238).
+
+**Where it stands and the exact next step.** The synctest at N = 1 now stops only on Vfx container state. Next, in order:
+(1) find the reclaim that unlinks a listed object without the hold (g2-elv frame 1483, `Container #1`): log, per restore,
+which saved listed object is no longer listed (VfxCensus can list the objects) and the reclaim that unlinked it
+(VfxReclaim's notes, the trace's callers); then either hold that death too or relist it at the restore from the saved
+list order (VfxBookkeeping would save the two lists' object order beside the free stack: the containers' lists are in no
+memento either); (2) the items set's swapped words at 1176 (probably the same class); (3) complete the orphan audit's owners
+(the Lua effect registry's map at S 0x11CC838 for stage effects; find the other Vfx owner kinds: compare an orphan Ecb
+against every component of every Vfx object); (4) N = 1 through a KO, the match end (proves E6 and the stage's flow handler),
+then the R2 ladder and the picture checks, none run yet. The coverage audit's items 3 to 5 (input director past its
+rings, component fields, constructor leftovers) are not yet checked in the lab.
