@@ -2,16 +2,16 @@
 # game in place of the game folder's own (src/sfxt/XliveRedirect.cxx), with its icon.
 set(SFXT_XLIVE_DLL_DIR "${SFXT_ROOT}/src/xlive/dll")
 
-# The .def: src/xlive/dll/xlive.def (the EmberNet exports) plus one row per Ordinals.inc line, each exported from
-# Exports.cxx's Ember_<Name>. No row is forwarded: Ember's xlive.dll answers all 114 itself (BUILD_PLAN D23, COMPAT).
+# The .def: src/xlive/dll/xlive.def (its header) plus one row per Ordinals.inc line, each exported from Exports.cxx's
+# Ember_<Name>. No row is forwarded: Ember's xlive.dll answers all 114 itself (BUILD_PLAN D23, COMPAT).
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${SFXT_XLIVE_DLL_DIR}/Ordinals.inc" "${SFXT_XLIVE_DLL_DIR}/xlive.def")
 file(READ "${SFXT_XLIVE_DLL_DIR}/xlive.def" SFXT_XLIVE_DEF)
 file(STRINGS "${SFXT_XLIVE_DLL_DIR}/Ordinals.inc" SFXT_XLIVE_ROWS REGEX "^XLIVE_ORDINAL")
 set(SFXT_XLIVE_ROW_COUNT 0)
 foreach(row IN LISTS SFXT_XLIVE_ROWS)
-    if(NOT row MATCHES "^XLIVE_ORDINAL\\(([0-9]+), ([A-Za-z0-9_]+), ([0-9]+), ([IS])\\)$")
-        message(FATAL_ERROR "Ordinals.inc: not a row of the form XLIVE_ORDINAL(ord, Name, argBytes, I|S): ${row}")
+    if(NOT row MATCHES "^XLIVE_ORDINAL\\(([0-9]+), ([A-Za-z0-9_]+), ([0-9]+), ([ISN])\\)$")
+        message(FATAL_ERROR "Ordinals.inc: not a row of the form XLIVE_ORDINAL(ord, Name, argBytes, I|S|N): ${row}")
     endif()
     string(APPEND SFXT_XLIVE_DEF "    ${CMAKE_MATCH_2} = Ember_${CMAKE_MATCH_2} @${CMAKE_MATCH_1}\n")
     math(EXPR SFXT_XLIVE_ROW_COUNT "${SFXT_XLIVE_ROW_COUNT} + 1")
@@ -25,14 +25,13 @@ configure_file("${CMAKE_CURRENT_BINARY_DIR}/xlive.def.new" "${CMAKE_CURRENT_BINA
 
 add_library(xlive SHARED
     "${SFXT_XLIVE_DLL_DIR}/Exports.cxx"
-    "${SFXT_XLIVE_DLL_DIR}/EmberNet.cxx"
     "${SFXT_XLIVE_DLL_DIR}/DllMain.cxx")
 # The linker takes the .def itself (link.exe and lld-link both do; the lib.exe step that turned it into an export object
 # first was for the forwarders link.exe refused, which are gone, and llvm-lib makes no such object). Every internal name
-# is __cdecl (Ember_<Name> and EmberNet_*), so the linker finds them by their plain names.
+# is __cdecl (Ember_<Name>), so the linker finds them by their plain names.
 target_link_options(xlive PRIVATE "/DEF:${CMAKE_CURRENT_BINARY_DIR}/xlive.def")
 set_property(TARGET xlive APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/xlive.def")
-target_link_libraries(xlive PRIVATE sfxt_xlive_core ws2_32 winmm)
+target_link_libraries(xlive PRIVATE sfxt_xlive_core ws2_32)
 set_target_properties(xlive PROPERTIES OUTPUT_NAME xlive CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 # As the sidecar and the launcher: the debug file by name, __FILE__ from the checkout.
 target_link_options(xlive PRIVATE "/PDBALTPATH:%_PDB%")

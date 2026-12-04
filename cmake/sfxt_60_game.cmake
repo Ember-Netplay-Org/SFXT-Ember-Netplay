@@ -10,7 +10,7 @@ add_library(sfxt_game STATIC
     "${SFXT_GAME_DIR}/BattleAddresses.cxx"
     "${SFXT_GAME_DIR}/CodePatch.cxx"
     "${SFXT_GAME_DIR}/HookSet.cxx"
-    "${SFXT_GAME_DIR}/BattleDriver.cxx")
+    "${SFXT_GAME_DIR}/BattleDriver.cxx" "${SFXT_GAME_DIR}/FramePart.cxx")
 target_include_directories(sfxt_game INTERFACE "${SFXT_ROOT}/src" PRIVATE "${DETOURS_INCLUDE_DIR}")
 target_compile_features(sfxt_game PUBLIC cxx_std_20)
 # The library's own bar for its code: a warning fails the build.

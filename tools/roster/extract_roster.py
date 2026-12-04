@@ -29,11 +29,18 @@ REPO = Path(__file__).resolve().parent.parent.parent
 JSON_OUT = REPO / "data" / "pick-space.json"
 INC_OUT = REPO / "src" / "ember" / "SfxtRosterData.inc"
 
-# Colour ids the game's picks can name, 1-based as the game numbers them: the
-# three free colours (1-3) and the DLC colour table's ids 4-59 (the 40 rows of
-# the exe plus the 16 that ConsoleColours.cxx adds). Not read from const.lua;
-# docs/design/EMBER_PICKS.md lists what is not verified.
-COLOUR_COUNT = 59
+# The colour choices a pick offers, as the game's own select offers them: 0 the
+# costume's own colours (colour file 1), 1 its second colours (file 2), 2 to 4 the
+# player's custom slots 1 to 3 (file 1 painted with the slot's ten palette ids,
+# which travel in the seat's payload). The game loads <CODE>_<costume>_<file>.obj.emm
+# for the request's colour file; check_colour_files checks the data has files 1
+# and 2 for every costume. Not read from const.lua; docs/design/EMBER_COSTUMES.md
+# has the evidence.
+COLOUR_COUNT = 5
+# The game's names of costumes 1 to 3 (ID_CHM_0200, 0204, 0203 in the exe's
+# costume name table): a fighter with costume_num 1 has the first alone.
+COSTUME_NAMES = ["Original", "Swap", "Alternate"]
+COLOUR_FILES = (1, 2)
 
 # The fighters the PC exe hides and the Complete PC Fix's data carries
 # (src/sfxt/Guests.hxx): their picks have one costume.
@@ -251,9 +258,21 @@ def pick_space(lua_bytes):
         "source": {"file": CONST_LUA.as_posix(), "sha256": digest},
         "fingerprint": f"sfxt-picks/{digest[:16]}",
         "colours": COLOUR_COUNT,
+        "costumeNames": COSTUME_NAMES,
         "fighters": fighters_of(global_table(text, "charas")),
         "stages": stages_of(global_table(text, "fields")),
     }
+
+
+def check_colour_files(game_folder, fighters):
+    """Every costume of every fighter has the colour files a pick can name."""
+    chara = Path(game_folder) / "resource/CMN/battle/chara"
+    for f in fighters:
+        for costume in range(1, f["costumes"] + 1):
+            for colour in COLOUR_FILES:
+                name = f"{f['code']}_{costume:02d}_{colour:02d}.obj.emm"
+                if not (chara / f["code"] / name).is_file():
+                    raise LuaError(f"{chara / f['code'] / name} is missing: colour {colour} of {f['code']} costume {costume}")
 
 
 def to_json(space):
@@ -271,6 +290,7 @@ def to_inc(space):
         f"constexpr const char kFingerprint[] = {c_string(space['fingerprint'])};",
         f"constexpr const char kSourceSha256[] = {c_string(space['source']['sha256'])};",
         f"constexpr int kDataColours = {space['colours']};",
+        "constexpr const char* kCostumeNames[] = {" + ", ".join(c_string(n) for n in space["costumeNames"]) + "};",
         "",
         "constexpr Fighter kFighters[] = {",
     ]
@@ -302,6 +322,7 @@ def main(argv):
         raise SystemExit(f"{path} not found")
     try:
         space = pick_space(path.read_bytes())
+        check_colour_files(args[0], space["fighters"])
         check = "--check" in argv
         write_or_check(JSON_OUT, to_json(space), check)
         write_or_check(INC_OUT, to_inc(space), check)

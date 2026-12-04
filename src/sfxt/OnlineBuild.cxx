@@ -18,45 +18,11 @@ namespace {
 // .text, 32-48 bytes): titlePressWait, dialogOpen, the countdown window, and padDevices (C 0x7C9A40, the getter whose
 // `mov eax, 11CB7FCh` returns the list; S 0x7CE650, `mov eax, 11D1A24h`) and padAssign (C 0x7A5420 / S 0x7A5C90,
 // called by PadPressed C 0x7A5B10 / S 0x7A6380 at C 0x7A5C1A).
-// The replay recorder columns (REPLAY, 2026-11-09), Hex-Rays in copies of steam.i64 (RTTI names) and fix11.i64. The
-// ReplayIO getter (S 0x80ECD0 / C 0x809AD0) returns the shared_ptr in the global (S 0x11CD638 / C 0x11C7430), made by
-// S 0x80EC40 / C 0x809A40, whose ctor (S 0x80EB40 / C 0x809940) writes the ReplayIO vftable (S 0xE4047C by RTTI /
-// C 0xE3B44C, `??_7ReplayIO@Battle@SFTK@XG@@6B@`) and builds 4 slots x 5 round streams (S 0x572640 / C 0x571EC0), each
-// with a 32-byte codec (S 0xE4AB44 / C 0xE4599C: vf1 reset, vf2 flush, vf3 append, vf4 read; same code in both). The
-// Replay::Director vftable is the MementoTable's (S 0xE3F32C / C 0xE3A2FC, its ctor S 0x822BF0 / C 0x81D9F0). The
-// Community row was run in the lab (Community Fix v1.1, D:\sfxt-re\tmp\e2e-runs\20261109-0650-replay-lab); the Steam
-// row is from static analysis only.
 // The notice columns (UNLOCK, 2026-11-09, NOTICES.md): Steam by Hex-Rays in steam.i64 (RTTI names), Community in
 // fix11.i64, the two compared byte for byte with relocations masked. mainMenuReady C 0x9F2A30 / S 0x9F7190
 // (`mov ecx, 2; push esi; cmp [eax+48h], ecx`): the main menu's notice chain (C 0x9F2A80 / S 0x9F71E0, the GAM_0100,
 // TU1_DLG and UNL dialogs) ends in it, and the main menu's enter (C 0x9F3380 / S 0x9F7AE0) calls it at once when there
 // is no notice.
-// sharedRelease (HOOKS, 2026-11-10, Community only, static): 0x412D90, the release App_InviteAccepted (0xB36320) runs
-// on its Launch's out (eax = &out); the voice chain's parts (0x8AB680) release what they took with the same code.
-// Steam: 0.
-// The sound columns (BETA13, 2026-11-19), Community only, static: Hex-Rays (sfxt-re, D:\sfxt-re\tmp\ida-audio2\fixq.exe.i64)
-// and objdump disassembly of the same fixq.exe (D:\sfxt-re\tmp\ida-sndcb). The Actor's vftable 0xE34D9C (RTTI) slots
-// +0x44/+0x48 hold 0x87B050, 0x87AFE0 (read from the file); each starts `push ebp; mov ebp, esp`, 0x87AFE0 ends `ret 8`
-// and 0x87B050 `ret 18h` (it copies the functor to the player's +0x18 with 0x4AD180, then calls the argument's +4 on its
-// +0xC). 0x49BE30 (`ret 8`) is what 0x87D9D0's MatchStart/RoundStart/MatchRestart branch calls four times, at
-// 0x87DBB8-0x87DBE7 each `push -1/-1/9/0Dh; push ebx; mov ecx, 1/2/5/9; call 49BE30h`: it sets each player's +0x38 to -1. 0x489460
-// builds the functor {0xE318C0, release 0x4D4270, clone 0x52DCA0, storage, invoke 0x4987B0} (0x498750: storage
-// {fn, adjust, object, adjust}; 0x4987B0 calls fn with ecx = adjust + object). 0x8AB800 (`mov ecx, 8AA010h` /
-// `mov ecx, 8AB680h`, `mov edx, esi`) passes the voice callbacks, 0xBA6B90 / 0xBA6E90 the effect ones (0xBA6B50 /
-// 0xBA6B30). Steam: 0.
-// The voice columns (BETA13, 2026-11-19, fix11.exe.i64 Hex-Rays): 0x8AAFE0 ends `retn 0Ch` (stdcall component, event,
-// flag), called by 0x8AB680 (the chain, event = component +0x174) and by Chara::Detail::Coordinator's message handler
-// 0x8B9340 (its second vftable, 0xE2F05C) for Match::FirstAttackMessage (event 0). Steam: 0.
-// The stub-end columns (BETA13, 2026-11-19, fix11.exe.i64): 0x79DD80 (the player's start) looks the sheet up as
-// 0x79EE50(&0x11CAE58, a) -> 0x79E760 (EnterCriticalSection(registry + 40), entry a of the vector at registry +8, 8 bytes
-// each), then sheet->[0]->+28 is the CriAtomExAcbHn, whose +0xC object's +276 is the CueTable reader (0x5EE789 ->
-// 0x5FEA2D -> 0x6089DB: rows at table +4, row size +16, column count +20 (u16), u16 column offsets at +32, row count
-// reader +40; column 6 is Length, big-endian ms, as in the ACB files' CueTable). 0x8AB680's chain part (0x8AB6DC-0x8AB774)
-// calls 0x8A9FF0, 0x47CEB0 and 0x4FC680 (`retn 8`) in that order. Steam: 0.
-// voiceHumanTest (BETA13, 2026-11-19, fix11.exe.i64 + the exe's bytes): 0x8AA650 (`cdecl(owner shared_ptr*)`, called
-// only by 0x8AAFE0 and 0x8AAA00) reads the owner's Request player (0x485FE0: +0x84 vector, 96 B each) +0x1C, the player
-// type (0 local human, 1 remote human, 2/3 CPU; BATTLE_INPUT.md), and at 0x8AA6B1 `85 C0 / ... / 0F 94 C3` answers
-// type == 0. The other readers of that type (0x8B3650, 0x8BBF00-0x8BCFD0, 0x8D3AD0, 0x8D56C0, 0x8DF1F0) test 2 or 3 only.
 // The console colour columns (COLOURS, 2026-11-21), Community only: Hex-Rays and disassembly in a fix11.exe copy
 // (F:\sfxt-re\tmp\colours\colours-fix11.i64, dumps in out\sftk\), every byte also read from both 13d70093 and fc1d9604
 // (identical at each site). 0x620B0B (`push ebp; mov ebp, esp; mov eax, [ebp+8]`) stores its five arguments and adds
@@ -159,20 +125,14 @@ constexpr guests::Sites kCommunityGuests = {
 constexpr OnlineBuild kOnlineBuilds[] = {
 	{"Steam", 0x56CB04, 0x56CB09, 0x7FE4F9,
 	 0x9FBFD0, 0x9FC83F, 0x9E4C60, 0x7CE650, 0x7A5C90,
-	 0x11CD638, 0xE4047C, 0xE4AB44, 0xE3F32C,
 	 0x9F7190,
 	 0,
-	 0, 0, 0, 0, 0, 0, 0, 0,
-	 0, 0, 0, 0, 0, 0, 0, 0,
 	 0, 0, 0, 0, 0, 0, 0,
 	 nullptr},
 	{"Community Fix v1.1", 0x56C654, 0x56C659, 0x7F92F9,
 	 0x9F7870, 0x9F80DF, 0x9E03A0, 0x7C9A40, 0x7A5420,
-	 0x11C7430, 0xE3B44C, 0xE4599C, 0xE3A2FC,
 	 0x9F2A30,
-	 0x412D90,
-	 0x87B050, 0x87AFE0, 0x49BE30, 0x4987B0, 0x8AB680, 0x8AA010, 0xBA6B30, 0xBA6B50,
-	 0x8AAFE0, 0x11CAE58, 0x8A9FF0, 0x47CEB0, 0x4FC680, 0x48, 0x8AA6B1, 0x82309D,
+	 0x82309D,
 	 0x620B0B, 0xF3EA58, 0x622D5F, 0x622DC9, 0x622D7B, 0x622DA8, 0x622DB4,
 	 &kCommunityGuests},
 };

@@ -1,0 +1,41 @@
+#pragma once
+
+// Ember's runtime hosted in SFxT (as SFV Ember's EmberHost hosts it in SFV, EMBER_LIBRARY.md sections 3, 10 and 12), and
+// the composition of SFxT Ember's shell side: the overlay on the game's Direct3D 9 device (game/D3D9Hooks, SfxtOverlay),
+// the shell over it (SfxtShell), the game's menu pads' owner (game/MenuPadHold) and the sidecar's developer windows.
+//
+// Every presented frame, on the game thread (the sidecar turns the render thread off), in this order:
+//   1. the costumes' work on the frame as the game drew it (SfxtCostumes: the Customize mode driven, a costume's
+//      picture taken), then the sidecar's own frame work (its developer pair's network pump);
+//   2. from the first frame the game's main menu takes input: once the game data's fingerprint has been read (the build
+//      id needs it), the helper (sf4-net.exe, beside the sidecar) is started in a kill-on-close job and handed to the
+//      runtime, and the runtime starts, with this copy's name and the game ready; from then on Ember's outer tick
+//      (ember::Tick: the runtime, the room client and hosted server, the published frame);
+//   3. the overlay draws the frame the tick published: the shell, then the developer windows.
+// When the game's window closes, the room is left as Leave room leaves it (the tick runs until the room has heard it, at
+// most two seconds), then the helper stops and the settings still queued are written.
+//
+// The runtime logs through spdlog; its lines go to sfxt.log, marked "ember".
+
+struct IDirect3DDevice9;
+
+namespace sfxte {
+
+// What the sidecar adds: its frame work before Ember's tick, its developer windows inside the overlay's frame (true
+// while one takes the keys and the mouse), and a look at each frame once everything is drawn on it, Ember's shell
+// included, before it is presented (the developer's grab, SFXT_GRAB). Any may be null.
+struct SidecarLayer {
+	void (*framePump)() = nullptr;
+	bool (*developer)() = nullptr;
+	void (*frameDrawn)(IDirect3DDevice9* device) = nullptr;
+};
+
+// Inside DllMain's Detours transaction, once. `hookD3D9` false (SFXT_OVERLAY=0) installs nothing of Ember (the game keeps
+// its menu pads and its LIVE Battle item); `presentHook` false (SFXT_PRESENT_HOOK=0) draws at the frame's end
+// (game::D3D9Frames). False when Direct3D 9 could not be hooked.
+bool InstallEmber(const SidecarLayer& layer, bool hookD3D9, bool presentHook);
+
+// The runtime has started. Any thread.
+bool EmberRuntimeRunning();
+
+} // namespace sfxte

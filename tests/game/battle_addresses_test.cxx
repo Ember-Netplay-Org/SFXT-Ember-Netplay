@@ -17,7 +17,7 @@ namespace {
 constexpr DWORD kSteamLinkTime = 0x515E967B;
 constexpr DWORD kCommunityLinkTime = 0x515E88D7;
 
-// The exe's System::Update as System.cxx's DetectBuild always found it.
+// The exe's System::Update as the sidecar's DetectBuild (src/sfxt/Build.cxx) finds it.
 void PutUpdatePrologue(FakeImage& image, ExeBuild build) {
 	const Code& update = BattleAddressesFor(build)->system.update;
 	for (std::size_t i = 0; i < update.prologue.size(); ++i) {

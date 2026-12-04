@@ -17,10 +17,9 @@ not yet verified. Code: `src/ember/SfxtPick.*` (the only codec),
 | `edition` | always 14 (the library default; SFxT has none) |
 | `size` | always 0 |
 
-Costumes and colours count from 0 in the pick. The game numbers both from 1
-(`Match.cxx` FillRequest: `field[1] = p.costume ? p.costume : 1`, same for the
-colour, and 0 means "keep the menu's"), so the code that fills the game's
-request adds 1. The library catalog wants costumes numbered from 0
+Costumes and colours count from 0 in the pick. The game numbers costumes and colour
+files from 1 (`Match.cxx` FillRequest, and 0 means "keep the menu's"), so the code that
+fills the game's request adds 1; a colour is a file and a paint (section "Colours"). The library catalog wants costumes numbered from 0
 (`GameCatalog::costumeCount`) and a default pick of all zeros, which is why the
 pick is zero-based.
 
@@ -51,6 +50,32 @@ or colour the first, a partner equal to the point the next fighter).
 - Gems and voice are filled by the game's own fallback in forced matches
   (`Match.cxx` FillRequest: "no gems, voice 0").
 
+## Colours: the game's own five choices (settled 2026-12-03; docs/design/EMBER_COSTUMES.md section 2)
+
+The request's chara info (0xB0 bytes) has the colour file at +8 and, at +0x28, a customisation block of **ten 32-bit
+palette ids, one per colour cluster of the costume** (`<CODE>_<costume>.color_cluster.lua`; the block is always ten).
+Per cluster, id 0 draws colour file 1's colour of that cluster, id 1 file 2's, ids 2 to 63 the Customize palette's entry
+id - 2 (the applier loads files 01 and 02 of every costume whatever the request's file). A pick's colour is one of the
+five choices the game's own select offers, sent as that select sends it:
+
+| Pick colour | Shown as | Colour file | Block |
+|---|---|---|---|
+| 0 | Own colours | 1 | ten 0 |
+| 1 | Second colours | 2 | ten 0 |
+| 2, 3, 4 | Custom 1, 2, 3 | 1 | the owner's save slot's ten ids, in the seat's payload |
+
+Seen on the laptop (EMBER_COSTUMES.md 9, and the integrator's runs, commit 5759422e): file 1 honours the block (file 1
+with ten 4 or ten 5 is the same one-colour look as file 2 with them); file 1 with ten 1 is exactly file 2 with ten 0
+(the costume's second colours: Ryu's navy gi and yellow headband), so file 2 is not needed to draw any look, but the
+game's select sends it for its colour 2 and Ember sends the same. What the earlier model got wrong: it read file 2's
+look under an empty block as "an id of 0 made 1 (teal)" and took the 58 palette entries for whole-fighter colours to
+paint through file 2; colours 3 to 6 drew white because they are not colour choices at all (the game's select never
+sends them). The custom slot's ten ids (20 bytes for a team) ride in the seat's payload (`SfxtPick` `SeatTeam`,
+`ToPayload`, `ValidSeat`).
+
+Costumes 1 to 3 are Original, Swap and Alternate (the exe's names); the menus offer Swap and Alternate only under a
+DLC licence (Swap is granted by the community pack's licences, Alternate is not), the battle loads all three.
+
 ## Rule: no fighter twice on one team
 
 Source: `docs/design/online/BUILD_PLAN.md` I12 ("a 2v2 side never has one
@@ -61,12 +86,8 @@ mirror each other (not restricted here).
 
 ## Not verified
 
-1. **Colours.** const.lua holds no colour data. `kColours = 59` is the highest
-   colour id in the DLC colour table (40 exe rows plus the 16 `ConsoleColours.cxx`
-   adds, ids 4 to 59, `ADDRESSES.md` "COLOURS") plus the three free colours
-   1 to 3, for every fighter and costume alike. Whether each costume, and each
-   guest, offers all 59 is not verified; the pick space is one constant to
-   correct.
+1. **Colour files 3 to 6** (`<CODE>_<costume>_03..06.obj.emm`) are in the data but no menu sends them; Ember does not
+   either. Palette ids above 63 are refused (the save's own bound).
 2. **Gems.** The game's gem model (`GemControlComponent`, the Request's gem
    fields) is not mapped; the codec accepts only 0. Raising it means defining the
    gem set's size and a codec rule, then `ValidTeam`.

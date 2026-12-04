@@ -1,0 +1,29 @@
+#pragma once
+
+// The rollback core's one entry for the sidecar, its composition root (src/sfxt/Sidecar.cxx): kept apart from
+// RoomBattle.hxx so the sidecar sees none of the core's headers (it has its own copies of some of them, under the same
+// names), as lab/LabInstall.hxx is for the lab.
+
+namespace sfxt::battle {
+class GameBattle;
+class PadSource;
+class SaveWatch;
+} // namespace sfxt::battle
+
+namespace sfxte {
+
+// What a lab build lends a room's match (lab/NetplayBot, lab/NetplayRecord); a player build lends nothing.
+struct NetplayDevelopment {
+	sfxt::battle::PadSource* pads = nullptr;                                       // null: this machine's controller
+	sfxt::battle::SaveWatch* (*watchSaves)(sfxt::battle::GameBattle& game) = nullptr; // null, or null back: no watch
+};
+
+// RoomBattle::Install on the process's RoomBattle: room matches play under the rollback core from now on.
+// `matchStarted` is told every match's start (the port base's guests' caches).
+bool InstallRoomBattles(void (*matchStarted)(), const NetplayDevelopment& development);
+
+// The room match's battle phase ("running", "finished"...), or null with none: the hang watchdog's line (any thread; a
+// name only).
+const char* RoomBattlePhaseName();
+
+} // namespace sfxte

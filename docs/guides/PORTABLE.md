@@ -115,7 +115,5 @@ the code at that address, not the image header, and tells the process start by t
 
 ## Testing
 
-`scripts\portable\Invoke-DropInBoot.ps1 -Zip dist\sfxt-ember-<version>.zip` (from DEV) puts a junction copy of the test
-PC's game and the zip in this layout under `E:\GAMES\sfxt-bin\dropin`, installs the drop-in, starts `SFTK.exe` from a
-scheduled task in the console session and passes when `xlive.log` says the sidecar loaded and `sfxt.log` reaches the
-main menu (`-DryRun` prints the remote scripts).
+The drop-in start's boot to the main menu is checked by hand after `scripts/portable/Install-DropIn.ps1`; the
+two-PC automation that used to do it is gone.

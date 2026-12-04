@@ -234,3 +234,54 @@ CODE(effects, fieldMessage, 0x89C7A0, 0x8975C0, "55 8B EC 83 E4 F8 6A FF 68 ?? ?
 // Battle::ReplayIO singleton global and its vftable (idle assertion only): OnlineBuild (BATTLE_INPUT.md).
 DATA(replay, io, 0x11CD638, 0x11C7430)
 VTABLE(replay, ioVtable, 0xE4047C, 0xE3B44C, ".?AVReplayIO@Battle@SFTK@XG@@")
+
+// Versus without menus (VersusLaunch, docs/design/EMBER_VERSUS_RE.md Q1; docs/design/EMBER_MATCH_FLOW.md). The Request
+// builders, the VS screen's character list and the two VersusMode handlers are kBuilds (FRaccie's forced Versus, both
+// exes). deviceSlots (the device-per-slot list getter, root vf41) and saveDataManager are EMBER_VERSUS_RE 0.1 (sig 384 /
+// OnlineBuild), both read again in the Community IDA database (2026-12-03: create-request C 0x9A4A80 reads the list and
+// the options at save manager +0x08). settingDefaults is the Setting's +0x104 block (EMBER_VERSUS_RE 0.1, data 128 B).
+CODE(versus, requestCreate, 0x9A9330, 0x9A4A80, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 81 EC 40 04 00 00 A1")
+CODE(versus, charaInit, 0x4252F0, 0x424F30, "33 C0 56 8B F1 89 06 89 46 04 89 46 08 89 46 10 89 46 14 89 46 18 B9 01")
+CODE(versus, charaCode, 0x425380, 0x424FD0, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 4C A1 ?? ?? ??")
+CODE(versus, setChara, 0x817A10, 0x812810, "55 8B EC 53 8B 5D 08 56 8B F0 8B 43 04 8B 88 98 00 00 00 2B 88 94 00 00")
+CODE(versus, begin, 0x817440, 0x812240, "55 8B EC 51 53 56 8B F0 8B 45 08 6B F6 2C 8B 4C 06 34 2B 4C 06 30 8D 74")
+CODE(versus, commit, 0x8174D0, 0x8122D0, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 10 53 56 57 A1")
+CODE(versus, stageLookup, 0x4258B0, 0x425540, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 50 A1 ?? ?? ??")
+CODE(versus, stageBgm, 0x450320, 0x450710, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 4C A1 ?? ?? ??")
+CODE(versus, created, 0x9A7EE0, 0x9A3630, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 10 56")
+CODE(versus, started, 0x9A9D00, 0x9A5450, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 81 EC A0 00")
+CODE(versus, malloc, 0x624EFB, 0x6249FB, "8B FF 55 8B EC 53 8B 5D 08 83 FB E0 77 6F 56 57 83 3D ?? ?? ?? ?? 00 75")
+CODE(versus, charaListInit, 0x425CA0, 0x425950, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 30 53 56 57 A1")
+CODE(versus, sharedReset, 0x426BD0, 0x426BE0, "55 8B EC 83 EC 10 53 8B 5D 08 56 57 8B F0 8D 7D F4 E8 ?? ?? ?? ?? 8B 08")
+CODE(versus, charaListAdd, 0x9B9C50, 0x9B5390, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 81 EC B0 00 00 00 A1")
+CODE(versus, slotNode, 0x53D7A0, 0x456080, "55 8B EC 83 EC 10 6A 28 E8 ?? ?? ?? ?? 33 D2 83 C4 04 3B C2 74 3D 53 8A")
+CODE(versus, slotInsert, 0x537730, 0x53D5E0, "55 8B EC 83 EC 08 8B 45 08 8B 55 0C 53 57 8B 78 04 8B 47 04 80 78 15 00")
+CODE(versus, deviceSlots, 0x447890, 0x447770, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 0C 56")
+CODE(versus, saveDataManager, 0x408940, 0x4089B0, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 0C 56")
+DATA(versus, settingDefaults, 0xF8A718, 0xF84718)
+
+// The main menu and leaving a battle (MenuFlow, EMBER_VERSUS_RE Q3-Q6). flowRow and the SceneMgr's ctor and deleting
+// dtor are kBuilds; mainMenuReady is OnlineBuild (NOTICES.md). sceneMgrOnMenu, battleUpdateTask and the pause menu's
+// vftable are EMBER_VERSUS_RE 0.1, the Community side read again in IDA (2026-12-03: OnMenu C 0x9F3710 writes +8 and calls
+// the listener at +0x4C; the UPDATE task C 0x9A76B0 reads the pause menu at +0xB0 through vf14 = +0x44 and the battle at
+// +0x98, vf9 and vf19).
+CODE(menu, flowRow, 0xBD7500, 0xBD2900, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 81 EC 9C 00 00 00 A1")
+CODE(menu, sceneMgrCtor, 0x9F6DC0, 0x9F2660, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 0C 53 56 57 A1")
+CODE(menu, sceneMgrDtor, 0x446560, 0x4464B0, "55 8B EC 56 8B F1 E8 ?? ?? ?? ?? F6 45 08 01 74 09 56 E8 ?? ?? ?? ?? 83")
+CODE(menu, sceneMgrOnMenu, 0x9F7E70, 0x9F3710, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 40 A1")
+CODE(menu, mainMenuReady, 0x9F7190, 0x9F2A30, "B9 02 00 00 00 56 39 48 48 74 3A 89 48 48 8B 40 28 8D 51 FF E8 ?? ?? ?? ??")
+CODE(menu, battleUpdateTask, 0x9ABF60, 0x9A76B0, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 81 EC 90 00")
+VTABLE(menu, pauseMenu, 0xE25F14, 0xE20EDC, ".?AVMenu@PauseMenu@VersusMode@SFTK@XG@@")
+
+// The Customize mode and the custom colours (docs/design/EMBER_COSTUMES.md "Addresses"; CustomizeData, CustomizeEditor).
+// Read in Hex-Rays on Steam with names and the decompile corpus, ported to Community by masked signature (2026-12-03).
+// commit: stdcall(editor context), the editor's nine working blocks of one fighter into CharaCustomizeData (Set's only
+// caller), called as the player leaves the editor; editorFrame: the editor manager's per-frame state (thiscall), whose
+// `this` is the manager; editorCostume: manager vtbl[0], thiscall(manager, costume, slot), loads that costume and shows the
+// slot; selectedCode: usercall (eax the select's model, esi the std::string out), the select's cursor fighter as the
+// Customize mode's CharaSelect::Finished handler reads it; paletteRgba: the Customize palette's float[64][4], built at boot.
+CODE(costume, commit, 0xB5AF10, 0xB562F0, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 28 53 56 57 A1")
+CODE(costume, editorFrame, 0xBC71E0, 0xBC25C0, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 68 A1")
+CODE(costume, editorCostume, 0xBC8750, 0xBC3B30, "55 8B EC 83 E4 F8 51 8B 45 0C 53 56 57 8B F1 8B 4D 08 8B 56 18 50 51 8B")
+CODE(costume, selectedCode, 0x9C0E50, 0x9BC590, "8B 48 14 8B 50 1C 8B 40 10 8D 0C 89 8D 04 48 83 F8 63 77 23 85 C0 78 1F")
+DATA(costume, paletteRgba, 0xFC6C20, 0xFC0A20)

@@ -1,0 +1,324 @@
+// The library's Battle for SFxT (RoomBattle.hxx).
+#include "ember/RoomBattle.hxx"
+#include "ember/RoomBattleInstall.hxx"
+
+#include "ember/DevRoom.hxx"
+
+#include "ember/RoomLaunch.hxx"
+#include "game/MenuFlow.hxx"
+#include "game/VersusLaunch.hxx"
+#include "netplay/SfxtInput.hxx"
+#include "sfxt/Sfxt.hxx"
+
+#include "common/InputDelay.hxx"
+#include "common/Localization.hxx"
+#include "session/MatchAuthority.hxx"
+#include "sf4e/sf4e__NetplayFacade.hxx"
+#include "sf4e/sf4e__RuntimeSession.hxx"
+
+#include <ggponet.h>
+#include <windows.h>
+
+#include <cstdio>
+#include <cstdlib>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <variant>
+
+namespace sfxte {
+
+namespace {
+
+namespace facade = sf4e::NetplayFacade;
+using sfxt::battle::BattlePhase;
+using sfxt::battle::Ending;
+using sfxt::game::LeaveReason;
+
+static_assert(sizeof(sfxt::netplay::SfxtInput) == sf4e::session::GgpoInputBytes, "one machine's input is the room's GGPO input");
+
+// The room's current match as the session client holds it, null without one.
+std::optional<RoomMatch> RoomMatchNow() {
+	const auto& netplay = ember::RuntimeSession::netplay;
+	if (!netplay) return std::nullopt;
+	const auto& lobby = netplay->client._lobbyData;
+	const auto& match = netplay->client._matchData;
+	RoomMatch room;
+	room.picks[0] = sf4e::selection::FromNative(match.chara[0]);
+	room.picks[1] = sf4e::selection::FromNative(match.chara[1]);
+	room.payloads = match.seatPayload;
+	room.stage = match.stageID;
+	room.rounds = lobby.roundCount;
+	room.roundSeconds = lobby.roundTime.integral;
+	room.seed = match.rngSeed;
+	return room;
+}
+
+sf4e::room::MatchResult RoomResultOf(const sfxt::battle::BattleResult& result) {
+	if (result.winnerSide < 0) return sf4e::room::MatchResult::Draw;
+	return result.winnerSide == 0 ? sf4e::room::MatchResult::P1Win : sf4e::room::MatchResult::P2Win;
+}
+
+// The netplay layer's lines go to sfxt.log as they are.
+void NetplayLine(std::string_view line) {
+	sfxt::Log("%.*s", static_cast<int>(line.size()), line.data());
+}
+
+// SFXT_PACE=<dead zone frames>,<gain>,<smoothing> (developer, rung R5): the pacer's knobs; unset, PaceTuning's.
+std::optional<sfxt::netplay::PaceTuning> PaceTuningFromSwitch() {
+	const char* value = std::getenv("SFXT_PACE");
+	if (!value || !*value) return std::nullopt;
+	sfxt::netplay::PaceTuning tuning;
+	if (std::sscanf(value, "%lf,%lf,%lf", &tuning.deadZoneFrames, &tuning.gain, &tuning.smoothing) != 3) {
+		sfxt::Log("netplay: SFXT_PACE=%s is not <dead zone>,<gain>,<smoothing>: the default pacing", value);
+		return std::nullopt;
+	}
+	return tuning;
+}
+
+const sfxt::battle::MatchFlow kGameFlow = {&sfxt::game::TakeLaunchedBattle, &sfxt::game::RequestLeaveBattle};
+
+} // namespace
+
+bool RoomBattle::Install(sfxt::game::BattlePatches::MatchStarted matchStarted, const NetplayDevelopment& development) {
+	std::string why;
+	stack_ = sfxt::battle::BattleStack::Install(&NetplayLine, matchStarted, &why);
+	if (!stack_) {
+		sfxt::Log("netplay: the rollback core is not installed (%s): room matches are refused", why.c_str());
+		return false;
+	}
+	netplay_.emplace(stack_->Game(), kGameFlow, &NetplayLine);
+	netplay_->SetPadSource(development.pads);
+	sfxt::battle::SaveWatch* watch = development.watchSaves ? development.watchSaves(stack_->Game()) : nullptr;
+	netplay_->SetSaveWatch(watch);
+	if (const std::optional<sfxt::netplay::PaceTuning> tuning = PaceTuningFromSwitch()) {
+		netplay_->TunePacing(*tuning);
+		sfxt::Log("netplay: pacing tuned: dead zone %.2f frames, gain %.4f, smoothing %.4f", tuning->deadZoneFrames, tuning->gain,
+		          tuning->smoothing);
+	}
+	sfxt::game::SetBattleDriver(&*netplay_);
+	sfxt::game::SetFrameEndClient(&*netplay_);
+	sfxt::Log("netplay: the rollback core plays room matches%s%s", development.pads ? " (this machine's side: a bot)" : "",
+	          watch ? " (saves watched: SFXT_LAB_FRAMES or SFXT_PRESENT_PROBE)" : "");
+	return true;
+}
+
+ember::game::Battle::Entry RoomBattle::Enter() {
+	using ember::game::EntryRefusal;
+	if (!netplay_) {
+		sfxt::Log("ember: the room's match cannot start: the rollback core is not installed");
+		return Entry::Rejected(EntryRefusal::UnsupportedMatch);
+	}
+	const std::optional<RoomMatch> room = RoomMatchNow();
+	if (!room) return Entry::Deferred();
+	const RoomLaunch launch = BattleLaunchFromRoom(*room);
+	if (const auto* refused = std::get_if<LaunchRefused>(&launch)) {
+		sfxt::Log("ember: the room's match is not one this copy can launch: %s", refused->why.c_str());
+		return Entry::Rejected(refused->reason);
+	}
+	if (!sfxt::game::MainMenuInFront() || netplay_->Phase() != BattlePhase::Idle) return Entry::Deferred();
+	sfxt::game::DisarmLaunch(); // a launch an earlier entry left armed is stale
+	if (const std::optional<sfxt::game::LaunchRefusal> refusal = sfxt::game::ArmLaunch(std::get<sfxt::game::BattleLaunch>(launch))) {
+		sfxt::Log("ember: the room's match cannot be armed: %s", sfxt::game::Describe(*refusal));
+		return Entry::Rejected(EntryRefusal::UnsupportedMatch);
+	}
+	if (const std::optional<sfxt::game::EnterRefusal> refusal = sfxt::game::EnterVersus()) {
+		sfxt::game::DisarmLaunch();
+		sfxt::Log("ember: the room's match cannot start: %s", sfxt::game::Describe(*refusal));
+		return Entry::Rejected(EntryRefusal::UnsupportedMatch);
+	}
+	netplay_->Arm(room->seed);
+	// A new game starts clean, as SFV's RoomBattle::Bind does.
+	facade::ClearBattleState();
+	facade::CancelDeferredGgpoClose();
+	facade::ResetGgpoBattleWatch();
+	facade::ClearMatchNotice();
+	entered_ = true;
+	loadedTold_ = linkWarned_ = peerLossTold_ = false;
+	ended_.reset();
+	endpoints_ = {};
+	gameResult_ = sf4e::room::MatchResult::Abort;
+	telemetry_.Reset();
+	phase_ = sf4e::GgpoSyncPhase::Starting; // as SFV's: the runtime hears Synchronizing first
+	return Entry::Entered();
+}
+
+void RoomBattle::OnSessionSynced() {
+	if (!netplay_ || !entered_) return;
+	const auto leave = [this](const char* why) {
+		sfxt::Log("netplay: the room's match leaves before its session: %s", why);
+		netplay_->Leave(LeaveReason::Aborted);
+	};
+	if (!facade::GetRuntimeMatchEndpoints(endpoints_)) return leave("the runtime has no endpoints for it");
+	const std::size_t slot = endpoints_.localSlot;
+	if (endpoints_.participantCount != 2 || slot > 1 || !endpoints_.remotePorts[1 - slot]) {
+		sfxt::Log("netplay: slot %zu of %zu, the other fighter's port %u", slot, endpoints_.participantCount,
+		          slot <= 1 ? endpoints_.remotePorts[1 - slot] : 0);
+		return leave("not a match of two fighters this copy plays in");
+	}
+	const auto& netplay = ember::RuntimeSession::netplay;
+	if (!netplay) return leave("no session client");
+	const int delay = netplay->client._matchData.inputDelay[slot];
+	if (delay > sf4e::InputDelayWireCeiling) return leave("the room granted a delay past the wire's ceiling");
+	if (!facade::BindRuntimeInput(static_cast<int>(slot))) return leave("this copy's pad could not be bound to its side");
+	sfxt::battle::SessionPlan plan;
+	plan.localSide = static_cast<int>(slot);
+	plan.inputDelay = delay;
+	plan.localPort = endpoints_.localPort;
+	plan.remote = {"127.0.0.1", endpoints_.remotePorts[1 - slot]}; // the room's match session carries the datagrams
+	facade::ReportGgpoTransport(plan.remote.host.c_str(), plan.remote.port);
+	// The room's match session holds the local port until GGPO takes it.
+	facade::ReleaseRuntimePortToGgpo();
+	RouteThroughDevProxy(plan);
+	std::string why;
+	if (!netplay_->StartSession(plan, &why)) {
+		facade::PushAlert(sf4e::loc::T("runtime.authorized_connection_unavailable"));
+		sfxt::Log("netplay: the session did not start: %s", why.c_str());
+		netplay_->Leave(LeaveReason::Aborted);
+		return;
+	}
+	facade::NoteRuntimeMatchStart(endpoints_);
+	telemetry_.AppliedDelay(delay, true);
+	sfxt::Log("netplay: room match as P%zu, local port %u, the other fighter's port %u, delay %d", slot + 1, plan.localPort,
+	          plan.remote.port, delay);
+}
+
+void RoomBattle::Poll() {
+	if (!netplay_ || !entered_) return;
+	sfxt::battle::NetplayBattle& battle = *netplay_;
+	if (battle.Phase() == BattlePhase::Armed && sfxt::game::TakeEnterFailed()) {
+		sfxt::Log("netplay: Versus did not start");
+		battle.Disarm();
+	}
+	if (!loadedTold_ && battle.Phase() >= BattlePhase::Loaded) {
+		loadedTold_ = true;
+		facade::NotifyRuntimeBattleLoaded();
+		sfxt::Log("netplay: the room's battle has loaded; waiting for every member's");
+	}
+	if (battle.Phase() == BattlePhase::Synchronizing || battle.Phase() == BattlePhase::Running)
+		NoteSyncPhase(battle.Session().Running() ? sf4e::GgpoSyncPhase::Running : sf4e::GgpoSyncPhase::Synchronizing);
+	NoteLink();
+	if (const std::optional<sfxt::battle::BattleResult> result = battle.TakeResult()) {
+		gameResult_ = RoomResultOf(*result);
+		facade::NotifyRuntimeMatchResult(gameResult_, static_cast<std::uint64_t>(result->stateFrame),
+		                                 static_cast<std::uint64_t>(result->confirmedInput), 0, false);
+	}
+	if (const std::optional<Ending> ending = battle.TakeEnding()) ended_ = ending;
+	// The room hears the end once the main menu is back (the shell opens over it then), or at once for a match whose
+	// Versus never started.
+	if (ended_ && (sfxt::game::CurrentScreen() == sfxt::game::Screen::MainMenu || !loadedTold_)) Close(*ended_);
+}
+
+void RoomBattle::NoteSyncPhase(sf4e::GgpoSyncPhase phase) {
+	if (phase == phase_) return;
+	phase_ = phase;
+	facade::NotifyGgpoSyncPhase(phase);
+}
+
+void RoomBattle::NoteLink() {
+	const sfxt::netplay::RollbackSession& session = netplay_->Session();
+	const bool finished = gameResult_ != sf4e::room::MatchResult::Abort; // a link lost after the result is no news
+	const bool warned = LiveSession() && session.LinkState().warning && !finished;
+	if (warned != linkWarned_) {
+		linkWarned_ = warned;
+		if (warned) facade::PushAlert(sf4e::loc::T("runtime.connection_unstable_prediction"), sf4e::NoticeSeverity::Warning);
+		else if (LiveSession()) facade::PushAlert(sf4e::loc::T("runtime.connection_restored"), sf4e::NoticeSeverity::Info);
+	}
+	const bool peerLost = session.GetFailure() == sfxt::netplay::RollbackSession::Failure::PeerLeft;
+	if (peerLost && !peerLossTold_) {
+		peerLossTold_ = true;
+		if (!finished) facade::PushAlert(sf4e::loc::T("runtime.opponent_disconnected"), sf4e::NoticeSeverity::Error);
+	}
+}
+
+void RoomBattle::Close(const Ending& ending) {
+	sfxt::game::DisarmLaunch();
+	if (ending.sessionStarted) facade::NotifyMatchEnded();
+	else facade::NotifyRuntimeBattleClosedWithoutSession();
+	NoteSyncPhase(sf4e::GgpoSyncPhase::None);
+	sfxt::Log("netplay: the room's match closed (%s): %s", sfxt::battle::Name(ending.kind),
+	          ending.sessionStarted ? "the room hears the match's end" : "without a session");
+	entered_ = false;
+	ended_.reset();
+}
+
+void RoomBattle::DropNextBattle() {
+	if (!netplay_ || netplay_->Phase() != BattlePhase::Armed) return;
+	sfxt::game::DisarmLaunch();
+	netplay_->Leave(LeaveReason::Aborted);
+}
+
+const sfxt::netplay::RollbackSession* RoomBattle::LiveSession() const {
+	return netplay_ && netplay_->Session().Live() ? &netplay_->Session() : nullptr;
+}
+
+bool RoomBattle::Live() const {
+	return LiveSession() != nullptr;
+}
+
+void RoomBattle::Retire(const char* label) {
+	sfxt::Log("netplay: the runtime retires the match (%s)", label ? label : "");
+	if (netplay_) netplay_->Leave(LeaveReason::Aborted);
+}
+
+void RoomBattle::Abort(const char* reason, sf4e::NoticeSeverity severity, bool left) {
+	if (reason && *reason) facade::PushAlert(reason, severity);
+	if (netplay_) netplay_->Leave(left ? LeaveReason::Aborted : LeaveReason::PeerLost);
+}
+
+void RoomBattle::Fail() {
+	if (netplay_) netplay_->Leave(LeaveReason::Aborted);
+}
+
+ember::game::LinkSample RoomBattle::Sample() const {
+	ember::game::LinkSample sample;
+	const sfxt::netplay::RollbackSession* session = LiveSession();
+	if (!session) return sample;
+	const sfxt::netplay::RollbackSession::Link link = session->LinkState();
+	sample.connectionWarning = link.warning;
+	sample.predictionStalled = link.stalled;
+	sample.disconnectCountdownMs = DisconnectCountdownMs();
+	sample.pingMs = telemetry_.Ping(GetTickCount64());
+	sample.appliedDelay = link.appliedDelay;
+	sample.localFighter = true;
+	return sample;
+}
+
+int RoomBattle::DisconnectCountdownMs() const {
+	const sfxt::netplay::RollbackSession* session = LiveSession();
+	return session && session->LinkState().warning ? session->LinkState().disconnectCountdownMs : -1;
+}
+
+unsigned RoomBattle::RecentRollbackFrames() const {
+	const sfxt::netplay::RollbackSession* session = LiveSession();
+	return session ? session->RecentRollbackFrames() : 0;
+}
+
+sf4e::RollbackHud::Totals RoomBattle::RollbackTotals() const {
+	return netplay_ ? netplay_->Session().RollbackTotals() : sf4e::RollbackHud::Totals{};
+}
+
+void RoomBattle::PollTelemetry() {
+	const sfxt::netplay::RollbackSession* session = LiveSession();
+	if (!session) return;
+	const std::uint64_t now = GetTickCount64();
+	if (!telemetry_.PollDue(now)) return;
+	const std::optional<sfxt::netplay::RollbackSession::Rift> rift = session->LinkState().warning ? std::nullopt : session->ReadRift();
+	telemetry_.Sample(now, rift ? rift->pingMs : -1);
+}
+
+RoomBattle& RoomBattles() {
+	static RoomBattle battle;
+	return battle;
+}
+
+const char* RoomBattlePhaseName() {
+	const sfxt::battle::NetplayBattle* netplay = RoomBattles().Netplay();
+	return netplay && netplay->Phase() != BattlePhase::Idle ? sfxt::battle::Name(netplay->Phase()) : nullptr;
+}
+
+bool InstallRoomBattles(void (*matchStarted)(), const NetplayDevelopment& development) {
+	return RoomBattles().Install(matchStarted, development);
+}
+
+} // namespace sfxte

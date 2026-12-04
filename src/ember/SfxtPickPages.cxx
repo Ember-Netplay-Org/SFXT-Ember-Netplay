@@ -1,0 +1,446 @@
+// What SFxT's picker shows and does (SfxtPickPages.hxx).
+#include "ember/SfxtPickPages.hxx"
+
+#include "ember/SfxtCatalog.hxx"
+#include "ember/SfxtLook.hxx"
+#include "ember/SfxtRoster.hxx"
+
+#include "common/Localization.hxx"
+#include "ui/MenuRows.hxx"
+#include "ui/RowId.hxx"
+
+#include <algorithm>
+#include <cmath>
+#include <tuple>
+
+namespace sfxte::pickpages {
+
+namespace {
+
+namespace loc = sf4e::loc;
+using sf4e::ui::SelectionStart;
+
+// `value` within the `count` values from 0.
+int Clamp(int value, int count)
+{
+	return std::clamp(value, 0, std::max(1, count) - 1);
+}
+
+std::vector<std::string> Names(int count, std::string (*nameOf)(int))
+{
+	std::vector<std::string> names;
+	for (int n = 0; n < count; ++n) names.push_back(nameOf(n));
+	return names;
+}
+
+std::string Number(int value)
+{
+	return std::to_string(value + 1);
+}
+
+// A value row Left and Right step, whose Select lists every value; it reads `nameOf(value)` of `count`.
+MenuEntry ValueRow(const char* id, std::string label, int value, int count, std::string (*nameOf)(int), const char* group,
+	const Rights& rights)
+{
+	const bool enabled = Changes(id, rights);
+	MenuEntry row = sf4e::ui::Value(id, std::move(label), nameOf(value),
+		loc::T(enabled ? "selection.adjust_saves" : "selection.locked_detail"), enabled && count > 1);
+	sf4e::ui::OfferSteps(row, Names(count, nameOf));
+	row.group = group;
+	return row;
+}
+
+// A row that shows a value and opens a page.
+MenuEntry OpensRow(const char* id, std::string label, std::string value, std::string detail, const char* group)
+{
+	MenuEntry row = sf4e::ui::Value(id, std::move(label), std::move(value), std::move(detail));
+	row.adjustable = false;
+	row.group = group;
+	return row;
+}
+
+picks::SfxtFighter& Member(PlayerPick& pick, Slot slot)
+{
+	return pick.team.*RowsOf(slot).member;
+}
+
+const picks::SfxtFighter& Member(const PlayerPick& pick, Slot slot)
+{
+	return pick.team.*RowsOf(slot).member;
+}
+
+Slot Other(Slot slot)
+{
+	return slot == Slot::Point ? Slot::Partner : Slot::Point;
+}
+
+// The board's card for one of its fighters, as Select on it with `marked` would treat it.
+MenuEntry FighterCard(int fighter, const PlayerPick& pick, Slot marked, bool editable)
+{
+	MenuEntry card = sf4e::ui::Row(CardOf(fighter), roster::FighterAt(fighter)->name, std::string(), editable);
+	card.key = static_cast<std::uint64_t>(fighter);
+	const bool mine = BoardIdOf(pick, marked) == fighter;
+	const bool taken = BoardIdOf(pick, Other(marked)) == fighter;
+	card.hint = taken ? words::kSwap : marked == Slot::Point ? words::kSavePoint : words::kSavePartner;
+	card.detail = !editable ? loc::T("selection.locked_detail") :
+		taken ? words::kSwaps :
+		mine ? words::kKeeps :
+		marked == Slot::Point ? words::kSavesPoint : words::kSavesPartner;
+	return card;
+}
+
+// The team page, on the point's costume.
+void OpenTeamPage(MenuNavigation& nav)
+{
+	nav.Push(kTeam);
+	nav.Prefer(kSlots[0].costume);
+}
+
+// After a slot is saved on the board: the point marks the partner, on its card; the partner opens the team page, or
+// closes a picker opened for it.
+Outcome AfterSaved(Slot slot, const PlayerPick& saved, MenuNavigation& nav, PickerState& state)
+{
+	Outcome outcome{saved, false};
+	if (slot == Slot::Point) {
+		state.marked = Slot::Partner;
+		nav.Prefer(CardOf(saved, Slot::Partner));
+	} else if (state.closesOnChoice) {
+		outcome.close = true;
+	} else {
+		state.marked = Slot::Point;
+		OpenTeamPage(nav);
+	}
+	return outcome;
+}
+
+Outcome AnswerBoard(const std::string& id, MenuNavigation& nav, PickerState& state, const PlayerPick& pick, const Rights& rights,
+	const Looks& looks)
+{
+	for (const SlotRows& slot : kSlots) {
+		if (id != slot.card) continue;
+		state.marked = slot.slot;
+		nav.Prefer(CardOf(pick, slot.slot));
+		return {};
+	}
+	if (id == kTeamButton) {
+		OpenTeamPage(nav);
+		return {};
+	}
+	if (!rights.editable) return {};
+	if (id == kRandomCard && state.marked == Slot::Point) {
+		PlayerPick random = pick;
+		random.random = true;
+		return AfterSaved(Slot::Point, random, nav, state);
+	}
+	const std::optional<int> fighter = sf4e::ui::RowKey<int>(id, kFighterCard);
+	if (!fighter || !roster::FighterAt(*fighter)) return {};
+	return AfterSaved(state.marked, WithFighter(pick, state.marked, *fighter, looks), nav, state);
+}
+
+Outcome AnswerTeam(const std::string& id, MenuNavigation& nav, PickerState& state, const PlayerPick& pick, const Rights& rights)
+{
+	for (const SlotRows& slot : kSlots)
+		if (id == slot.customize) return rights.editable ? Outcome{std::nullopt, false, slot.slot} : Outcome{};
+	for (const SlotRows& slot : kSlots) {
+		if (id != slot.fighter) continue;
+		nav.Home();
+		state.marked = slot.slot;
+		nav.Prefer(CardOf(pick, slot.slot));
+		return {};
+	}
+	if (id == kStage) {
+		nav.Push(kStagePage);
+		nav.Prefer(StageCardOf(pick.stage));
+	}
+	return {std::nullopt, id == kDone};
+}
+
+Outcome AnswerStage(const std::string& id, MenuNavigation& nav, const PickerState& state, const PlayerPick& pick, const Rights& rights)
+{
+	const std::optional<int> stage = sf4e::ui::RowKey<int>(id, kStageCard);
+	if (!rights.editable || !rights.stageMine || (!stage && id != kRandomStageCard)) return {};
+	PlayerPick chosen = pick;
+	// A stage keeps its floor when it is the one already chosen; another starts on its first.
+	chosen.stage = !stage ? catalog::kRandomStage : StageOf(pick.stage) == *stage ? pick.stage : roster::StageChoice(*stage, 0);
+	const bool close = state.closesOnChoice && state.startPage == kStagePage;
+	if (!close) nav.Return();
+	return {chosen, close};
+}
+
+// Left and Right on the team page's value rows; none for another row.
+std::optional<PlayerPick> Stepped(const MenuAction& action, PlayerPick pick)
+{
+	for (const SlotRows& slot : kSlots) {
+		picks::SfxtFighter& member = pick.team.*slot.member;
+		if (action.id == slot.costume) member.costume = Clamp(member.costume + action.delta, roster::FighterAt(member.id)->costumes);
+		else if (action.id == slot.colour) member.colour = Clamp(member.colour + action.delta, looks::kColourChoices);
+		else continue;
+		return pick;
+	}
+	const std::optional<roster::StageFloor> place = roster::VersusStageOf(pick.stage);
+	if (action.id != kFloor || !place) return std::nullopt;
+	pick.stage = roster::StageChoice(place->stage, Clamp(place->floor + action.delta, roster::StageAt(place->stage)->floors));
+	return pick;
+}
+
+} // namespace
+
+const SlotRows& RowsOf(Slot slot)
+{
+	return kSlots[slot == Slot::Point ? 0 : 1];
+}
+
+std::optional<Slot> SlotOfRow(std::string_view id)
+{
+	for (const SlotRows& slot : kSlots)
+		if (id == slot.fighter || id == slot.costume || id == slot.colour || id == slot.customize) return slot.slot;
+	return std::nullopt;
+}
+
+std::string CostumeName(int costume)
+{
+	return roster::CostumeName(costume);
+}
+
+std::string ColourName(int colour)
+{
+	return looks::ColourName(colour);
+}
+
+std::string LookName(const picks::SfxtFighter& member)
+{
+	return CostumeName(member.costume) + " · " + ColourName(member.colour);
+}
+
+int EditSlotOf(const picks::SfxtFighter& member)
+{
+	return looks::CustomSlotOf(member.colour).value_or(0);
+}
+
+PlayerPick WithEditedColours(PlayerPick pick, int fighter, int costume, int slot)
+{
+	for (const SlotRows& rows : kSlots) {
+		picks::SfxtFighter& member = pick.team.*rows.member;
+		if (member.id != fighter || costume < 0 || costume >= roster::FighterAt(fighter)->costumes || slot < 0 ||
+			slot >= looks::kCustomSlots)
+			continue;
+		member.costume = costume;
+		member.colour = looks::CustomColour(slot);
+	}
+	return pick;
+}
+
+art::Board WithRandom(art::Board board)
+{
+	const bool placed = std::any_of(board.cells.begin(), board.cells.end(), [](const art::BoardCell& c) { return c.id == art::kRandomCell; });
+	if (placed) return board;
+	const int columns = std::max(1, board.columns);
+	int next = 0;
+	for (const art::BoardCell& cell : board.cells) next = std::max(next, cell.row * columns + cell.column + 1);
+	board.cells.push_back({next / columns, next % columns, art::kRandomCell});
+	board.columns = columns;
+	board.rows = std::max(board.rows, next / columns + 1);
+	return board;
+}
+
+std::string CardOf(int boardId)
+{
+	return boardId == art::kRandomCell ? std::string(kRandomCard) : kFighterCard + std::to_string(boardId);
+}
+
+int BoardIdOf(const PlayerPick& pick, Slot slot)
+{
+	return slot == Slot::Point && pick.random ? art::kRandomCell : Member(pick, slot).id;
+}
+
+std::string CardOf(const PlayerPick& pick, Slot slot)
+{
+	return CardOf(BoardIdOf(pick, slot));
+}
+
+std::string NameOf(const PlayerPick& pick, Slot slot)
+{
+	const char* name = roster::FighterAt(Member(pick, slot).id)->name;
+	return BoardIdOf(pick, slot) == art::kRandomCell ? loc::Tf("selection.random_fighter", name) : std::string(name);
+}
+
+std::vector<MenuEntry> BoardEntries(const art::Board& board, const PlayerPick& pick, Slot marked, const Rights& rights)
+{
+	std::vector<MenuEntry> entries;
+	for (const art::BoardCell& cell : board.cells) {
+		if (cell.id != art::kRandomCell) {
+			entries.push_back(FighterCard(cell.id, pick, marked, rights.editable));
+			continue;
+		}
+		const bool point = marked == Slot::Point;
+		MenuEntry random = sf4e::ui::Row(kRandomCard, loc::T("selection.random"),
+			!rights.editable ? loc::T("selection.locked_detail") : point ? words::kRandomPoint : words::kRandomPointOnly,
+			rights.editable && point);
+		random.hint = words::kSavePoint;
+		entries.push_back(std::move(random));
+	}
+	for (const SlotRows& slot : kSlots) {
+		MenuEntry card = sf4e::ui::Row(slot.card, slot.name, words::kMarksSlot);
+		card.value = NameOf(pick, slot.slot);
+		entries.push_back(std::move(card));
+	}
+	entries.push_back(sf4e::ui::Row(kTeamButton, words::kTeamAndStage, words::kTeamAndStageDetail));
+	return entries;
+}
+
+sf4e::ui::MenuRect BoardGeometry::Tile(const art::BoardCell& cell) const
+{
+	const float x = left + static_cast<float>(cell.column) * pitch, y = top + static_cast<float>(cell.row) * pitch;
+	return {x, y, x + tile, y + tile};
+}
+
+BoardGeometry FitBoard(const art::Board& board, float x, float y, float width, float height, float gap)
+{
+	const float columns = static_cast<float>(std::max(1, board.columns)), rows = static_cast<float>(std::max(1, board.rows));
+	BoardGeometry geometry;
+	geometry.pitch = std::floor(std::min((width + gap) / columns, (height + gap) / rows));
+	geometry.tile = geometry.pitch - gap;
+	geometry.left = std::floor(x + (width - (columns * geometry.pitch - gap)) * .5f);
+	geometry.top = std::floor(y + (height - (rows * geometry.pitch - gap)) * .5f);
+	return geometry;
+}
+
+const char* BadgeOf(const std::string& card, const PlayerPick& pick)
+{
+	for (const SlotRows& slot : kSlots)
+		if (card == CardOf(pick, slot.slot)) return slot.badge;
+	return nullptr;
+}
+
+bool Changes(std::string_view id, const Rights& rights)
+{
+	return rights.editable && (id != kFloor || rights.stageMine);
+}
+
+std::vector<MenuEntry> TeamRows(const PlayerPick& pick, const Rights& rights)
+{
+	std::vector<MenuEntry> rows;
+	for (const SlotRows& slot : kSlots) {
+		const picks::SfxtFighter& member = Member(pick, slot.slot);
+		const roster::Fighter& fighter = *roster::FighterAt(member.id);
+		rows.push_back(OpensRow(slot.fighter, loc::T("selection.fighter"), NameOf(pick, slot.slot), words::kOpensBoard, slot.name));
+		rows.push_back(ValueRow(slot.costume, words::kCostume, member.costume, fighter.costumes, &CostumeName, slot.name, rights));
+		rows.push_back(ValueRow(slot.colour, words::kColour, member.colour, looks::kColourChoices, &ColourName, slot.name, rights));
+		MenuEntry customize = sf4e::ui::Row(slot.customize, words::kCustomize,
+			rights.editable ? words::kCustomizeDetail : words::kCustomizeLocked, rights.editable);
+		customize.group = slot.name;
+		rows.push_back(std::move(customize));
+	}
+	// SFxT's gems are not read yet (EMBER_PICKS.md, not verified 2): every team plays without them, and the row says so.
+	MenuEntry gems = sf4e::ui::ReadOnlyValue(kGems, words::kGems, loc::T("common.off"), words::kGemsDetail);
+	gems.group = words::kMatch;
+	rows.push_back(std::move(gems));
+	const int stage = StageOf(pick.stage);
+	const char* stageName = stage < 0 ? loc::T("selection.random") : roster::StageAt(stage)->name;
+	rows.push_back(OpensRow(kStage, loc::T("selection.stage"), stageName,
+		rights.stageMine ? words::kOpensStages : loc::T("selection.only_p1_stage"), words::kMatch));
+	if (stage >= 0 && roster::StageAt(stage)->floors > 1) {
+		rows.push_back(ValueRow(kFloor, words::kFloor, roster::VersusStageOf(pick.stage)->floor, roster::StageAt(stage)->floors,
+			&Number, words::kMatch, rights));
+	}
+	rows.push_back(sf4e::ui::Row(kDone, loc::T("keyboard.done"), loc::T("selection.status_editable")));
+	return rows;
+}
+
+std::vector<int> StageOrder(const art::Board& stageBoard)
+{
+	std::vector<art::BoardCell> cells = stageBoard.cells;
+	std::stable_sort(cells.begin(), cells.end(),
+		[](const art::BoardCell& a, const art::BoardCell& b) { return std::tie(a.row, a.column) < std::tie(b.row, b.column); });
+	const std::vector<int>& versus = catalog::VersusStages();
+	std::vector<int> order;
+	for (const art::BoardCell& cell : cells)
+		if (std::find(versus.begin(), versus.end(), cell.id) != versus.end()) order.push_back(cell.id);
+	for (const int stage : versus)
+		if (std::find(order.begin(), order.end(), stage) == order.end()) order.push_back(stage);
+	return order;
+}
+
+std::vector<MenuEntry> StageCards(const std::vector<int>& order, const Rights& rights)
+{
+	const bool choosable = rights.editable && rights.stageMine;
+	const std::string detail = !rights.editable ? loc::T("selection.locked_detail") :
+		!rights.stageMine ? loc::T("selection.only_p1_stage") : loc::T("selection.status_editable");
+	std::vector<MenuEntry> cards{sf4e::ui::Row(kRandomStageCard, loc::T("selection.random"), detail, choosable)};
+	for (const int stage : order) {
+		MenuEntry card = sf4e::ui::Row(StageCardOf(roster::StageChoice(stage, 0)), roster::StageAt(stage)->name, detail, choosable);
+		card.key = static_cast<std::uint64_t>(stage);
+		cards.push_back(std::move(card));
+	}
+	return cards;
+}
+
+std::string StageCardOf(std::int64_t choice)
+{
+	const int stage = StageOf(choice);
+	return stage < 0 ? std::string(kRandomStageCard) : kStageCard + std::to_string(stage);
+}
+
+int StageOf(std::int64_t choice)
+{
+	const std::optional<roster::StageFloor> place = roster::VersusStageOf(choice);
+	return place ? place->stage : -1;
+}
+
+PlayerPick WithFighter(PlayerPick pick, Slot slot, int fighter, const Looks& looks)
+{
+	picks::SfxtFighter& mine = Member(pick, slot);
+	picks::SfxtFighter& other = Member(pick, Other(slot));
+	if (other.id == fighter) std::swap(mine, other);
+	else if (mine.id != fighter) mine = LookIn(looks, fighter);
+	if (slot == Slot::Point) pick.random = false;
+	return pick;
+}
+
+Outcome Answer(const MenuAction& action, const std::string& screen, MenuNavigation& nav, PickerState& state,
+	const PlayerPick& pick, const Rights& rights, const Looks& looks)
+{
+	// Opened for one change, Back from the page it opened on goes back to where it came from; from the board, the root,
+	// the menu itself hands Close.
+	if (action.kind == MenuAction::Close || (action.kind == MenuAction::Returned && screen == state.startPage)) return {std::nullopt, true};
+	if (action.kind == MenuAction::Adjust && screen == kTeam && Changes(action.id, rights)) return {Stepped(action, pick), false};
+	if (action.kind != MenuAction::Activate) return {};
+	if (screen == kBoard) return AnswerBoard(action.id, nav, state, pick, rights, looks);
+	if (screen == kTeam) return AnswerTeam(action.id, nav, state, pick, rights);
+	if (screen == kStagePage) return AnswerStage(action.id, nav, state, pick, rights);
+	return {};
+}
+
+void Open(SelectionStart start, const PlayerPick& pick, MenuNavigation& nav, PickerState& state)
+{
+	nav.Home();
+	state = {};
+	switch (start) {
+	case SelectionStart::Board:
+	case SelectionStart::Roster:
+		state.closesOnChoice = start == SelectionStart::Roster;
+		nav.Prefer(CardOf(pick, Slot::Point));
+		return;
+	case SelectionStart::LookUltra:
+	case SelectionStart::Ultras:
+		state.marked = Slot::Partner;
+		state.closesOnChoice = true;
+		nav.Prefer(CardOf(pick, Slot::Partner));
+		return;
+	case SelectionStart::Costumes:
+	case SelectionStart::Options:
+		OpenTeamPage(nav);
+		state.startPage = kTeam;
+		return;
+	case SelectionStart::Stage:
+		nav.Push(kTeam);
+		nav.Prefer(kStage);
+		nav.Push(kStagePage);
+		nav.Prefer(StageCardOf(pick.stage));
+		state.startPage = kStagePage;
+		state.closesOnChoice = true;
+		return;
+	}
+}
+
+} // namespace sfxte::pickpages

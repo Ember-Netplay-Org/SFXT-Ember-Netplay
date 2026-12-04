@@ -1,0 +1,40 @@
+#pragma once
+
+// A developer's private room with no hands on the copy (docs/guides/DEV_SWITCHES.md, SFXT_DEV_ROOM): two copies on one
+// machine meet in a private room and play a set of matches through Ember's shell exactly as the room's controls would
+// send them, but every press is a runtime command sent from here, and the invitation travels by FILE instead of the
+// clipboard. A two-copy netplay run then needs no global input (no pad, keys, mouse, focus or clipboard) and can run in
+// sets, unattended, beside other people's runs. The recipe is the library's room self-test's (sf4e__SelfTest__Room.cxx):
+//
+//   host   opens a private room with this copy's settings (the delay fixed at SFXT_DEV_DELAY, one round of 30 s unless
+//          SFXT_DEV_RULES says otherwise), writes the invitation to the file SFXT_DEV_INVITE names, takes Player 1's seat
+//   guest  saves the same settings, waits for that file, joins with it, takes Player 2's seat
+//   both   Ready with the picker's pick (the shell's own AddPick: the team and stage the copy's picker holds), again after
+//          each match, until SFXT_DEV_ROOM's count of matches has been played; then "dev room: done"
+//
+// SFXT_DEV_ROOM_TYPE=classic|arcade|king: the host opens a room of that type (the units board of a team game is Arcade's
+// and King's). SFXT_DEV_LEAVE=<seconds>|seat:<seconds>: this copy leaves the room that long into its first match (a player who
+// walks out mid-round; the other copy sees its opponent go), or that long after taking its seat (the room closes on a
+// guest who may be inside the colour editor: SFXT_DEV_EDIT).
+//
+// Every step logs one "dev room:" line; a step that does not happen in time logs why and the copy stays where it is.
+// Off unless SFXT_DEV_ROOM is set. Game thread (Ember's tick).
+//
+// SFXT_DEV_GGPO_PROXY=<file> moves a room match's GGPO socket beside the room's ports, so a user-space proxy
+// (tools/udp_impair.py) can sit between this copy's GGPO and its helper, which carries the datagrams to the other copy:
+// GGPO binds the room's port + 2000 and sends to the room's port + 2001, and the file gets one line
+//   <room port> <helper port> <GGPO port> <GGPO's remote>
+// for `udp_impair.py --b-listen <room port> --a-target 127.0.0.1:<helper port> --b-target 127.0.0.1:<GGPO port>
+// --a-listen <GGPO's remote>`: the helper still hears this copy on the room's port and GGPO the other on its remote.
+
+#include "battle/NetplayBattle.hxx"
+
+namespace sfxte {
+
+// Every Ember tick once the runtime runs (EmberHost).
+void TickDevRoom();
+
+// The session's plan, moved for SFXT_DEV_GGPO_PROXY when it is set (RoomBattle, before the session starts).
+void RouteThroughDevProxy(sfxt::battle::SessionPlan& plan);
+
+} // namespace sfxte

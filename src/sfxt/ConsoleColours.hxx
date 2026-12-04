@@ -10,7 +10,8 @@
 // fills those 16 with the console's colours and adds the four packs to the DLC colour table, so the menu offers them
 // like the other 40 (the packs' items are licensed like every other: Ember's xlive grants every licence).
 // The palette and the table are built once at boot and only drawn: no battle state, nothing a room sends (a room's
-// pick carries the preset colour 0-9, never a custom colour id), so nothing for rollback or the fingerprint.
+// pick carries a colour index, which the launch turns into the palette id it paints: EMBER_PICKS.md "Colours"), so
+// nothing for rollback or the fingerprint.
 // The rules are plain functions on arrays, so the unit tests run them; Apply patches the running game.
 namespace sfxt::colours {
 

@@ -69,5 +69,8 @@ using Environment = std::function<const char*(const char* name)>;
 bool SyncTestRequested(const Environment& env);
 // The options, or the reason a switch was not understood.
 std::optional<LabOptions> ReadLabOptions(const Environment& env, std::string* why);
+// SFXT_LAB_FRAMES and SFXT_LAB_FRAME_DUMPS (the frame record's), for the lab and for a room's match
+// (lab/NetplayRecord). False: the reason in *why.
+bool ReadFrameRecordSwitches(const Environment& env, int& detail, std::vector<std::pair<int, int>>& dumps, std::string* why);
 
 } // namespace sfxt::lab

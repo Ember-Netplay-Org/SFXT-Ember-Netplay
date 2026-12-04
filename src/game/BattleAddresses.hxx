@@ -119,6 +119,19 @@ struct BattleAddresses {
 		Code containerReclaim, actorAlive, actorUpdate, luaEffectCreate, decorFxDeleter, fieldUpdate, fieldSignal, fieldMessage;
 	} effects;
 	struct { Global io; Vtable ioVtable; } replay;                 // the idle assertion only
+	struct {                                                       // VersusLaunch: a Versus Request without menus
+		Code requestCreate, charaInit, charaCode, setChara, begin, commit, stageLookup, stageBgm, created, started;
+		Code malloc, charaListInit, sharedReset, charaListAdd, slotNode, slotInsert, deviceSlots, saveDataManager;
+		Global settingDefaults;
+	} versus;
+	struct {                                                       // MenuFlow: the main menu, entering and leaving Versus
+		Code flowRow, sceneMgrCtor, sceneMgrDtor, sceneMgrOnMenu, mainMenuReady, battleUpdateTask;
+		Vtable pauseMenu;
+	} menu;
+	struct {                                                       // CustomizeData, CustomizeEditor: the custom colours
+		Code commit, editorFrame, editorCostume, selectedCode;
+		Global paletteRgba;
+	} costume;
 };
 
 const BattleAddresses* BattleAddressesFor(ExeBuild build);

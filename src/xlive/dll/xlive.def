@@ -1,15 +1,4 @@
 ; Ember's xlive.dll. cmake/sfxt_30_xlive_dll.cmake appends one row per Ordinals.inc line to this file:
 ;   <Name> = Ember_<Name> @<ordinal>   (Exports.cxx; no forwarders, BUILD_PLAN D23)
-; EmberNet (BUILD_PLAN I6) is found by name. Its ordinals sit above every GFWL ordinal, so nothing that asks
-; xlive for a GFWL ordinal can land on one.
 LIBRARY xlive
 EXPORTS
-    EmberNet_Version        @6001
-    EmberNet_Self           @6002
-    EmberNet_Members        @6003
-    EmberNet_SendLine       @6004
-    EmberNet_PollLine       @6005
-    EmberNet_PortBase       @6006
-    EmberNet_SessionStarts  @6007
-    EmberNet_AcceptRoomInvite @6008
-    EmberNet_SetName        @6009

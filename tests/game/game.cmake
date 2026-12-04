@@ -5,3 +5,6 @@ sfxt_add_unit_test(NAME SfxtGameCodePatch LABELS unit SOURCES code_patch_test.cx
 sfxt_add_unit_test(NAME SfxtGameHookSet LABELS unit SOURCES hook_set_test.cxx LIBS sfxt_game STD 20 TIMEOUT 30)
 sfxt_add_unit_test(NAME SfxtGameBattleAddresses LABELS unit SOURCES battle_addresses_test.cxx LIBS sfxt_game STD 20 TIMEOUT 15)
 sfxt_add_unit_test(NAME SfxtGameBattleDriver LABELS unit SOURCES battle_driver_test.cxx LIBS sfxt_game STD 20 TIMEOUT 30)
+# The frame end's owner (FrameLimiter): the client's period for one frame, restored after it; a display change wins; a
+# lost device reports nothing applied.
+sfxt_add_unit_test(NAME SfxtGameFrameLimiter LABELS unit SOURCES frame_limiter_test.cxx LIBS sfxt_game STD 20 TIMEOUT 30)
