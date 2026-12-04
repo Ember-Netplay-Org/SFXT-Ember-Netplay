@@ -91,7 +91,7 @@ private:
 
 GameBattle::GameBattle(const BattleAddresses& a, GameModules modules, netplay::LogSink log, const void* image)
 	: addresses_(&a), modules_(modules), log_(std::move(log)), image_(image), extras_(modules.engine), flow_(modules.engine),
-	  sim_(a, modules.pads, modules.sound, modules.hud, modules.effects, image), hash_(a), images_(hash_) {}
+	  sim_(a, modules.pads, modules.sound, modules.hud, modules.effects, image), hash_(a), images_(hash_, image) {}
 
 GameBattle::~GameBattle() {
 	Unbind();
@@ -145,11 +145,14 @@ void GameBattle::Unbind() {
 	              patches.cameraPatched ? "on" : "off", patches.itemsZeroed, patches.saveHeld ? "held" : "not held",
 	              patches.seedWritten ? "written" : "not written");
 	netplay::Logf(log_,
-	              "effects: saves %u restores %u over-budget %u corrupt %u peak %zu KiB held %zu reclaim-overflow %u kills repeated %u "
-	              "stage effects %u slots unknown %u",
+	              "effects: saves %u restores %u over-budget %u corrupt %u peak %zu KiB held %zu reclaim-overflow %u "
+	              "owed kills %u (slot free %u, relisted %u, replaced %u) "
+	              "stage effects %u bookkeeping put back %d, left (laid out %d, free object missing %d, groups %d)",
 	              effects.pools.saves, effects.pools.restores, effects.pools.overBudget, effects.pools.corrupt,
-	              effects.pools.peakPayload / 1024, effects.held, effects.reclaimOverflows, effects.killsRepeated,
-	              effects.stageEffects, effects.slotsUnknown);
+	              effects.pools.peakPayload / 1024, effects.held, effects.reclaimOverflows, effects.owedKills.killed,
+	              effects.owedKills.killedSlotFree, effects.owedKills.relisted, effects.owedKills.replaced,
+	              effects.stageEffects, effects.books.containers, effects.books.laidOut, effects.books.freeMissing,
+	              effects.books.groups);
 	extras_.Unbind();
 	flow_.Unbind();
 	system_ = nullptr;

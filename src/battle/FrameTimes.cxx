@@ -9,6 +9,7 @@ namespace sfxt::battle {
 namespace {
 
 constexpr double kPartShownMs = 0.1;
+constexpr std::size_t kFramesReserved = 1u << 15; // a 99 s round of three is about 25,000 frames
 
 std::size_t Index(BattleStep step) {
 	return static_cast<std::size_t>(step);
@@ -24,11 +25,26 @@ double SaveMs(const std::array<double, FrameTimes::kSteps>& ms) {
 
 } // namespace
 
+FrameTimes::FrameTimes(netplay::LogSink log) : log_(std::move(log)) {
+	sf4e::diag::SetEnabled(true);
+}
+
+FrameTimes::Ggpo FrameTimes::ReadGgpo() {
+	namespace diag = sf4e::diag;
+	const auto total = [](diag::TimedOp op) { return diag::G().ops[op].totalMs; };
+	return {total(diag::OP_GGPO_IDLE_PRE_SIM) + total(diag::OP_GGPO_IDLE), total(diag::OP_ADD_LOCAL_INPUT),
+	        total(diag::OP_SYNC_INPUT), total(diag::OP_ADVANCE_FRAME_API), total(diag::OP_SAVE_TOTAL),
+	        total(diag::OP_LOAD_TOTAL), total(diag::OP_ROLLBACK_CALLBACK)};
+}
+
 void FrameTimes::Begin() {
 	parts_ = {};
 	stepMs_ = pollMs_ = 0;
 	frames_ = hitches_ = outsideHitches_ = 0;
-	worstWorkMs_ = worstBattleMs_ = 0;
+	worstWorkMs_ = 0;
+	battleMs_.clear();
+	battleMs_.reserve(kFramesReserved);
+	ggpoAtStart_ = ReadGgpo();
 }
 
 void FrameTimes::Timed(BattleStep step, double ms) {
@@ -41,7 +57,7 @@ void FrameTimes::FrameWorked(int frame, double periodMs, double workMs) {
 	++frames_;
 	const double battleMs = stepMs_ + pollMs_;
 	worstWorkMs_ = (std::max)(worstWorkMs_, workMs);
-	worstBattleMs_ = (std::max)(worstBattleMs_, battleMs);
+	battleMs_.push_back(static_cast<float>(battleMs));
 	const bool battleHitch = battleMs > kBudgetMs;
 	const bool late = workMs > periodMs + kOverPeriodMs;
 	if (battleHitch || late) {
@@ -63,20 +79,34 @@ void FrameTimes::FrameWorked(int frame, double periodMs, double workMs) {
 				std::snprintf(part, sizeof part, "%s%s %.1f", named.empty() ? "" : ", ", Name(static_cast<BattleStep>(i)), ms[i]);
 				named += part;
 			}
+			const Ggpo now = ReadGgpo(), &was = ggpoAtStart_;
 			netplay::Logf(log_,
 			              "hitch: frame %d: work %.1f ms (step %.1f, poll %.1f, outside the battle %.1f); update %ux %.1f, save %ux %.1f, "
-			              "load %ux %.1f, hash %ux %.1f; %s",
+			              "load %ux %.1f, hash %ux %.1f; %s; ggpo: idle %.1f, add %.1f, sync %.1f, advance %.1f (save %.1f, load %.1f, "
+			              "replay %.1f)",
 			              frame, workMs, stepMs_, pollMs_, (std::max)(0.0, workMs - battleMs), update.count, update.ms, save.count,
-			              SaveMs(ms), load.count, loadMs, hash.count, hash.ms, named.c_str());
+			              SaveMs(ms), load.count, loadMs, hash.count, hash.ms, named.c_str(), now.idle - was.idle, now.add - was.add,
+			              now.sync - was.sync, now.advance - was.advance, now.save - was.save, now.load - was.load,
+			              now.replay - was.replay);
 		}
 	}
+	ggpoAtStart_ = ReadGgpo();
 	parts_ = {};
 	stepMs_ = pollMs_ = 0;
 }
 
-void FrameTimes::LogBattle() const {
-	netplay::Logf(log_, "times: battle: %u frames, %u hitches (%u outside the battle's work), worst work %.1f ms, worst battle work %.1f ms",
-	              frames_, hitches_, outsideHitches_, worstWorkMs_, worstBattleMs_);
+void FrameTimes::LogBattle() {
+	const auto at = [&](double share) -> double {
+		if (battleMs_.empty()) return 0;
+		const auto nth = battleMs_.begin() + static_cast<std::ptrdiff_t>(share * static_cast<double>(battleMs_.size() - 1));
+		std::nth_element(battleMs_.begin(), nth, battleMs_.end());
+		return *nth;
+	};
+	const double p50 = at(0.5), p99 = at(0.99), max = at(1.0);
+	netplay::Logf(log_,
+	              "times: battle: %u frames, %u hitches (%u outside the battle's work), battle work p50 %.1f, p99 %.1f, max %.1f ms; "
+	              "worst work %.1f ms",
+	              frames_, hitches_, outsideHitches_, p50, p99, max, worstWorkMs_);
 }
 
 } // namespace sfxt::battle

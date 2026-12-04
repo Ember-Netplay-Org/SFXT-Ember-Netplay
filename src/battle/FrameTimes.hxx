@@ -8,13 +8,23 @@
 // passes the period by kOverPeriodMs, is a hitch: one line names its parts,
 //
 //   hitch: frame F: work W ms (step S, poll P, outside the battle O); update Nx U, save Nx V, load Nx L, hash Nx H;
-//          <every step of 0.1 ms or more>
+//          <every step of 0.1 ms or more>; ggpo: idle I, add A, sync Y, advance V (save, load, replay R)
 //
 // where "outside the battle" is the rest of the frame (the game's render, Ember's tick and overlay, the frame end's
-// fallback draw). At most kHitchLines lines per battle; the battle's end line counts them all. Game thread only.
+// fallback draw) and the ggpo part is the session's GGPO calls as the library's rollback diagnostics time them (the
+// advance includes its save, any rollback's load and replayed updates, and GGPO's own network poll). At most
+// kHitchLines lines per battle. The battle's end line counts them all and gives the battle work's (step and poll)
+// median, 99th percentile and maximum over every frame:
+//
+//   times: battle: N frames, H hitches (O outside the battle's work), battle work p50 A, p99 B, max C ms; worst work W ms
+//
+// Game thread only.
 
 #include <array>
 #include <cstddef>
+#include <vector>
+
+#include "sf4e__RollbackDiagnostics.hxx"
 
 #include "battle/GameBattle.hxx"
 #include "netplay/NetplayLog.hxx"
@@ -28,7 +38,8 @@ public:
 	static constexpr unsigned kHitchLines = 120;
 	static constexpr std::size_t kSteps = static_cast<std::size_t>(BattleStep::AfterFrame) + 1;
 
-	explicit FrameTimes(netplay::LogSink log) : log_(std::move(log)) {}
+	// The library's rollback diagnostics are turned on for the GGPO calls' times.
+	explicit FrameTimes(netplay::LogSink log);
 
 	// A battle starts: the counts start over.
 	void Begin();
@@ -41,7 +52,7 @@ public:
 	// starts the next frame's sums. `frame` is the session's frame.
 	void FrameWorked(int frame, double periodMs, double workMs);
 	// The battle's end line.
-	void LogBattle() const;
+	void LogBattle();
 
 private:
 	struct Part {
@@ -49,11 +60,19 @@ private:
 		unsigned count = 0;
 	};
 
+	// The diagnostics' GGPO call totals when this frame began.
+	struct Ggpo {
+		double idle = 0, add = 0, sync = 0, advance = 0, save = 0, load = 0, replay = 0;
+	};
+	static Ggpo ReadGgpo();
+
 	netplay::LogSink log_;
+	Ggpo ggpoAtStart_;
 	std::array<Part, kSteps> parts_{};
 	double stepMs_ = 0, pollMs_ = 0;
 	unsigned frames_ = 0, hitches_ = 0, outsideHitches_ = 0;
-	double worstWorkMs_ = 0, worstBattleMs_ = 0;
+	double worstWorkMs_ = 0;
+	std::vector<float> battleMs_; // every frame's battle work, for the percentiles (reserved at Begin)
 };
 
 } // namespace sfxt::battle

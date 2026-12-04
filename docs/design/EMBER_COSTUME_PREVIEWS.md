@@ -1,5 +1,10 @@
 # Costume previews for SFxT Ember: feasibility study
 
+> Superseded by `EMBER_COSTUMES.md` (as built). Corrections the runs made: request colour 1 honours the block and
+> colour 2 is not needed to draw any look (file 1 with ten 1 ids is file 2 with ten 0); there is no "teal": that is
+> file 2's second colours; the pictures are taken by the automatic pass only (no capture on save), full body, in each
+> costume's own colours; a visit turns the editor's own pages (the manager's call leaves its windows behind).
+
 Status 2026-12-03, branch `ember/costume-previews` (from `ember/integration` 58497334). A study and one proof of concept,
 not the feature. The maintainer's choice: **option 2 with the automatic pass**. From Ember's picker the player opens the
 game's own Customize screen for a fighter, edits there, and when they save Ember keeps a small picture of the game's own

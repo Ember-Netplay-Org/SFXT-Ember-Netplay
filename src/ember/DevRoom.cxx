@@ -218,8 +218,9 @@ private:
 		if (Late(60)) Stop("seat", now.helperError.empty() ? "never taken" : now.helperError);
 	}
 
-	// Ready with the picker's pick once both seats are filled and no game is on, again after each game, until the set
-	// is played. A match counts once its game is Playing.
+	// Ready with the picker's pick once both seats are filled and no game is on, again after each game (over its
+	// post-match or a cancelled game, as the room's Ready for rematch does), until the set is played. A match counts once
+	// its game is Playing.
 	void Play(const Snapshot& now) {
 		const MatchState match = now.session.match;
 		if (match == MatchState::Playing && lastMatch_ != MatchState::Playing) {
@@ -227,7 +228,7 @@ private:
 			sfxt::Log("dev room: match %d of %d live", played_, plan_.matches);
 		}
 		lastMatch_ = match;
-		if (match != MatchState::None) {
+		if (sf4e::netplay::Fighting(match)) {
 			Enter(Stage::Play); // the Ready's clock starts again once the game is over
 			return;
 		}
@@ -264,10 +265,26 @@ std::optional<DevRoom>& TheDevRoom() {
 	return room;
 }
 
+// GGPO's ports beside the room's (DevRoom.hxx).
+constexpr std::uint16_t kProxyBind = 2000, kProxyRemote = 2001;
+
 } // namespace
 
 void TickDevRoom() {
 	if (std::optional<DevRoom>& room = TheDevRoom()) room->Tick();
+}
+
+void RouteThroughDevProxy(sfxt::battle::SessionPlan& plan) {
+	wchar_t file[MAX_PATH] = {};
+	const DWORD length = GetEnvironmentVariableW(L"SFXT_DEV_GGPO_PROXY", file, MAX_PATH);
+	if (!length || length >= MAX_PATH) return;
+	const std::uint16_t room = plan.localPort, helper = plan.remote.port;
+	plan.localPort = static_cast<std::uint16_t>(room + kProxyBind);
+	plan.remote.port = static_cast<std::uint16_t>(room + kProxyRemote);
+	char line[64];
+	std::snprintf(line, sizeof line, "%u %u %u %u", room, helper, plan.localPort, plan.remote.port);
+	const bool written = WriteLine(file, line);
+	sfxt::Log("dev room: GGPO through a proxy: %s%s", line, written ? "" : " (the file could not be written)");
 }
 
 } // namespace sfxte

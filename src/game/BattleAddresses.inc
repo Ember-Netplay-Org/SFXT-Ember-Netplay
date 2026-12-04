@@ -9,6 +9,9 @@
 //                                                             disassembly; no exe can check it (0: not verified there)
 //   RING(group, field, key offset)                            the memento ring of VTABLE row group.field's class (one
 //                                                             offset for both builds; see the RING rows)
+//   SEED(group, field, steam ctor, community ctor, offset)    VTABLE row group.field's class embeds an EmRandom at that
+//                                                             offset, written by the constructor at the VAs (see the
+//                                                             SEED rows)
 //
 // VAs are at the preferred base 0x400000. 0 = absent in that build. Sources are cited per group; where the design
 // document and the exe disagree the exe wins and the group says so.
@@ -44,6 +47,11 @@ VTABLE(objects, projectileActor, 0xE3915C, 0xE3412C, ".?AVActor@Detail@Projectil
 VTABLE(objects, soundActor, 0xE39DCC, 0xE34D9C, ".?AVActor@Detail@Sound@Battle@SFTK@XG@@")
 VTABLE(objects, decorActor, 0xE38C64, 0xE33C34, ".?AVActor@Detail@Decor@Battle@SFTK@XG@@")
 VTABLE(objects, decorFxActor, 0xE3BCBC, 0xE36C8C, ".?AVActor@Detail@DecorFx@Battle@SFTK@XG@@")
+VTABLE(objects, fieldActor, 0xE377C4, 0xE32794, ".?AVActor@Detail@Field@Battle@SFTK@XG@@")
+// The two components that own an Eva effect (the orphan audit, EvaOwners.hxx): a Vfx object's particle visual (+0x108)
+// and a stage effect actor's particle component (+0x14).
+VTABLE(objects, vfxParticleVisual, 0xE3A8DC, 0xE358AC, ".?AVParticleVisualComponent@Impl@Vfx@Battle@SFTK@XG@@")
+VTABLE(objects, decorFxParticle, 0xE3BD44, 0xE36D14, ".?AVParticleComponent@DecorFx@Battle@SFTK@XG@@")
 
 // The recording classes the RING rows below need (package B3): the memento tables' vftables of every class whose slot 6
 // records into a ring of its own, named here so a RING row can name its class.
@@ -108,7 +116,11 @@ CODE(flow, sceneEnter, 0x832390, 0x82D1A0, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 
 // object locator in both databases (package B2).
 VTABLE(flow, fightScene, 0xE3E4AC, 0xE3947C, ".?AVFight@Main@Flow@Battle@SFTK@XG@@")
 
-// Components: the fighter ActionComponent getter is in kBuilds. The voice component getter (a thunk) is OnlineBuild
+// Components: the fighter ActionComponent getter is in kBuilds. Community 0x481290, not 0x47EE50 (which the decompile
+// corpus's call-graph match pairs with S 0x47E910): the two getters differ only by their type key, and the fighter's
+// memento save (S 0x8D3A40 / C 0x8CE850) calls C 0x481290 where Steam calls 0x47E910 (the first component, its
+// IMementoable at +0x1C, memento +0x1C10) and C 0x47EE50 where Steam calls 0x47EA90 (the second, slot 140); C 0x481290's
+// callers are S 0x47E910's (the projectile states S 0x886910.. = C 0x881740..). The voice component getter (a thunk) is OnlineBuild
 // (Community only): its bytes match six places in the Steam file, so Steam stays absent (0).
 CODE(components, actionComponent, 0x47E910, 0x481290, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 08 56 57 A1 ??")
 CODE(components, voiceComponent, 0x0, 0x4FC680, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 10 56 57 A1 ??")
@@ -118,6 +130,18 @@ CODE(components, voiceComponent, 0x0, 0x4FC680, "55 8B EC 6A FF 68 ?? ?? ?? ?? 6
 DATA(rng, emRandomSingleton, 0x1331994, 0x132B76C)
 DATA(rng, emEffectSeed, 0x11D01F8, 0x11C9FF8)
 VTABLE(rng, emRandom, 0xE34F84, 0xE2FF54, ".?AVEmRandom@Eva@XG@@")
+
+// E9's classes (BattleExtras, the embedded seeds): every memento class whose objects embed an XG::Eva::EmRandom (its
+// vftable word, then the 32-bit seed), at the EmRandom's offset in the object. tools/check_addresses.py reads each row's
+// constructor in each exe: up to its first `ret` before int3 padding it must write the class's vftable at [reg] and
+// rng.emRandom's at [reg + offset]. The list is complete for the memento table: an exe-wide search of rng.emRandom's
+// immediate (2026-12-03, both exes) finds it written at [reg + disp] by these two classes' constructors and destructors
+// (S 0x8DD170, 0x8579E0) and otherwise only in classes no memento table lists (Decor::RemixComponent +0x28,
+// Decor::ReactionComponent +0xC8, a Field::Detail::Resource part +0x100, Eva's effect objects +0x9C, +0x80, +0x130),
+// in mementos themselves (S 0x47DD40: the fighter's memento +0x1B78, +0x1BD8) and in the global singletons. The lab's
+// seed audit (lab/SeedAudit) scans live objects and reports any class or offset this table misses.
+SEED(objects, charaActor, 0x8DD8F0, 0x8D8700, 0x1C28)
+SEED(objects, aiActor, 0x857E90, 0x852CB0, 0x210)
 
 // The job scheduler singleton (XG::SFTK::JobScheduler, made by S 0x7A53F0; [IDA] S, Community by the bytes of
 // JobManager_RunList's call, `mov edi, offset scheduler; call JobList_RunWithWorkers`, one match). Its +0x40 says whether
@@ -177,6 +201,12 @@ CODE(patches, saveRequest, 0x8029E0, 0x7FD7E0, "55 8B EC 83 E4 F8 6A FF 68 ?? ??
 CODE(patches, suspendStateUpdate, 0x886F90, 0x881DC0, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 30 53")
 // MatchStart's fighter seeding (stdcall director): kBuilds matchSeed (the 41st address column of src/sfxt/System.cxx).
 CODE(patches, matchSeed, 0x8B8270, 0x8B3090, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 18 53 56 57 A1")
+// Action::AttackHolder's constructor (stdcall holder, returns it; the fighters' and projectiles' ActionComponent +0x90):
+// it zeroes +0x18..+0x98 and never writes +0x98, the attack flags word the holder's per-frame reset (vf3, S 0x88CC50 /
+// C 0x887A70: `mov [ecx+98h], 0C000h`) and its full reset (vf1) set and vf8 ORs an attack's bits 14..17 into. The
+// fighter's memento copies +0x18..+0x9C (EMBER_DETERMINISM.md cause C5). [IDA] S, Community by names-community.tsv
+// (method hash); the signature runs to the holder's vftable store.
+CODE(patches, attackHolderCtor, 0x478900, 0x478D00, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 53 56 57 A1 ?? ?? ?? ?? 33 C5 50 8D 45 F4 64 A3 00 00 00 00 8B 7D 08 8D 4F 04 33 F6 C7 07")
 
 // Effects under rollback (EMBER_EFFECTS_ROLLBACK.md 6.2, 8.c, 8.d, 8.g, 9.4), moved here from the effects module's own
 // EffectBuild table (package C5): the XG::Eva::EmEffect manager object and its vftable; the functions the Vfx container's
@@ -191,6 +221,12 @@ CODE(effects, actorAlive, 0x49BE40, 0x49C650, "8B 41 5C 8B 00 C3")
 CODE(effects, actorUpdate, 0x4779C0, 0x478150, "55 8B EC 53 56 57 8B D9 8B 7B 3C 2B 7B 38 33 F6 C1 FF 03 85 FF 74 1D 8B")
 CODE(effects, luaEffectCreate, 0xB562D0, 0xB51720, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 70 A1")
 CODE(effects, decorFxDeleter, 0xB55C70, 0xB510C0, "55 8B EC B8 01 00 00 00 84 05 ?? ?? ?? ?? 75 18 09 05 ?? ?? ?? ?? E8 ??")
+// The stage's own script (Field::Detail::Actor, presentation: PresentationActors.hxx): its update (time, the queued
+// signals' "OnReceiveSignal", "OnUpdate"; S 0x89C2D0), its signal post (vf23: queued for the next update, and handed to
+// the decor) and its message handler (vf24: "OnReceiveMessage" at once).
+CODE(effects, fieldUpdate, 0x89C2D0, 0x8970F0, "55 8B EC 83 E4 F0 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 81 EC 88 00 00 00 A1")
+CODE(effects, fieldSignal, 0x899C30, 0x894A50, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 1C 53 56 A1")
+CODE(effects, fieldMessage, 0x89C7A0, 0x8975C0, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 30 A1")
 
 // Battle::ReplayIO singleton global and its vftable (idle assertion only): OnlineBuild (BATTLE_INPUT.md).
 DATA(replay, io, 0x11CD638, 0x11C7430)

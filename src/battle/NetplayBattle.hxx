@@ -110,6 +110,8 @@ public:
 
 	// Null: this machine's controller (the director's slot 0 as the game reads it).
 	void SetPadSource(PadSource* source) { padSource_ = source; }
+	// The pacer's knobs (SF4's defaults until tuned).
+	void TunePacing(const netplay::PaceTuning& tuning) { pacer_.Tune(tuning); }
 	// A developer's view of the session's saves (lab builds; null: none).
 	void SetSaveWatch(SaveWatch* watch) { stepped_.SetWatch(watch); } // before any session starts
 

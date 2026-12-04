@@ -5,6 +5,7 @@
 
 #include "BattleSoundAudit.hxx"
 #include "BattleSoundGame.hxx"
+#include "PresentationActors.hxx"
 
 namespace sfxt::game {
 namespace {
@@ -121,6 +122,14 @@ void BattleSound::AuditOffline() {
 // The hooks ---------------------------------------------------------------------------------------------------------
 
 std::uint32_t BattleSound::OnPlay(const net::SoundArgs& args) {
+	// A live-only presentation actor's sound (the stage's: PresentationActors.hxx) is this machine's: real at once, never
+	// a stub a restore would take back with no replay to play it again, and no serial taken from the sim's stubs.
+	if (PresentationScope::Inside()) {
+		const std::uint32_t handle = game_->PlayReal(args);
+		LogPlay("presentation", args, handle);
+		if (handle) game_->SetStartMs(args.actor, handle, 0);
+		return handle;
+	}
 	if (!stubs_.Stubbing()) {
 		if (replaying_) {
 			LogPlay("dropped", args, 0);

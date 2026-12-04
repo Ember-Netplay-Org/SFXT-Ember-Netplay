@@ -11,6 +11,10 @@ namespace {
 // R22: the item constructor's last field is at 0x1BC; the smallest item object is 0x1D0.
 constexpr std::size_t kItemZeroed = 0x1C0;
 
+// C5: the attack holder's flags word and what its resets (vf1, vf3) write there (BattleAddresses.inc attackHolderCtor).
+constexpr std::size_t kAttackFlags = 0x98;
+constexpr std::uint32_t kAttackFlagsReset = 0xC000;
+
 // R25: in Projectile::Detail::SuspendState's update, `test eax, eax; jz skip` after the view struct is fetched, then the
 // view's x (+0xA0) against twice a screen constant. `jz` (0x74) becomes `jmp` (0xEB). The absolute addresses are
 // wildcards. Found inside the function (at +0x10A in both exes), never elsewhere.
@@ -25,6 +29,7 @@ constexpr std::size_t kCameraJumpAt = 2, kCameraWindow = 0x200;
 constexpr std::size_t kSeedHolder = 0x4C, kSeedBase = 0x70;
 
 using ItemCtorFn = void*(__stdcall*)(void* item);
+using AttackHolderCtorFn = void*(__stdcall*)(void* holder);
 using SaveRequestFn = int(__fastcall*)(void* impl, void* edx, char flag);
 using MatchSeedFn = void(__stdcall*)(std::uint8_t* director);
 using HolderSlot0 = void(__thiscall*)(std::uint8_t* holder, std::uint8_t** out);
@@ -45,10 +50,12 @@ bool BattlePatches::InstallInto(HookSet& hooks, const BattleAddresses& a, const 
 	s_owner = this;
 	const auto& p = a.patches;
 	itemActorCtor_ = Resolve(p.itemActorCtor.va, image);
+	attackHolderCtor_ = Resolve(p.attackHolderCtor.va, image);
 	saveRequest_ = Resolve(p.saveRequest.va, image);
 	matchSeed_ = Resolve(p.matchSeed.va, image);
 	auto detour = [](auto fn) { return reinterpret_cast<void*>(fn); };
 	hooks.Attach(&itemActorCtor_, detour(&ItemActorCtorDetour), "patches.itemActorCtor", p.itemActorCtor.prologue);
+	hooks.Attach(&attackHolderCtor_, detour(&AttackHolderCtorDetour), "patches.attackHolderCtor", p.attackHolderCtor.prologue);
 	hooks.Attach(&saveRequest_, detour(&SaveRequestDetour), "patches.saveRequest", p.saveRequest.prologue);
 	hooks.Attach(&matchSeed_, detour(&MatchSeedDetour), "patches.matchSeed", p.matchSeed.prologue);
 	camera_.emplace("patches.projectileCamera", kCameraPattern, kCameraJumpAt, kCameraJump);
@@ -84,6 +91,12 @@ void* __stdcall BattlePatches::ItemActorCtorDetour(void* item) {
 	std::memset(item, 0, kItemZeroed);
 	if (self.netplay_) ++self.report_.itemsZeroed;
 	return reinterpret_cast<ItemCtorFn>(self.itemActorCtor_)(item);
+}
+
+void* __stdcall BattlePatches::AttackHolderCtorDetour(void* holder) {
+	void* made = reinterpret_cast<AttackHolderCtorFn>(s_owner->attackHolderCtor_)(holder);
+	std::memcpy(static_cast<std::uint8_t*>(holder) + kAttackFlags, &kAttackFlagsReset, sizeof kAttackFlagsReset);
+	return made;
 }
 
 // The game's SaveDataControllerImplWin32 slot 6 (thiscall impl, flag): held while the result is open. Only the last

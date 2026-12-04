@@ -17,7 +17,7 @@ namespace {
 constexpr DWORD kSteamLinkTime = 0x515E967B;
 constexpr DWORD kCommunityLinkTime = 0x515E88D7;
 
-// The exe's System::Update as System.cxx's DetectBuild always found it.
+// The exe's System::Update as the sidecar's DetectBuild (src/sfxt/Build.cxx) finds it.
 void PutUpdatePrologue(FakeImage& image, ExeBuild build) {
 	const Code& update = BattleAddressesFor(build)->system.update;
 	for (std::size_t i = 0; i < update.prologue.size(); ++i) {
@@ -94,6 +94,18 @@ void TheVftablesAgreeWithTheMementoTable() {
 	}
 }
 
+// E9's SEED rows: the two memento classes whose constructors embed an EmRandom, in both builds at the same offsets.
+void TheSeedRowsAreMementoClasses() {
+	for (ExeBuild build : {ExeBuild::Steam, ExeBuild::Community}) {
+		const BattleAddresses& a = *BattleAddressesFor(build);
+		const auto seeds = a.seeds.All();
+		CHECK_EQ(seeds.size(), std::size_t(2));
+		CHECK(seeds[0].vtable.va == a.objects.charaActor.va && seeds[0].at == 0x1C28u && seeds[0].Seed() == 0x1C2Cu);
+		CHECK(seeds[1].vtable.va == a.objects.aiActor.va && seeds[1].at == 0x210u);
+		for (const EmbeddedRandom& row : seeds) CHECK(InMementoTable(a, row.vtable));
+	}
+}
+
 void TheRowsHoldWhatTheDocumentsSay() {
 	const BattleAddresses& steam = *BattleAddressesFor(ExeBuild::Steam);
 	const BattleAddresses& community = *BattleAddressesFor(ExeBuild::Community);
@@ -116,6 +128,7 @@ int main() {
 	AnImageTooSmallForTheCodeIsPacked();
 	AnotherBuildOrNoImageIsRefusedByName();
 	TheVftablesAgreeWithTheMementoTable();
+	TheSeedRowsAreMementoClasses();
 	TheRowsHoldWhatTheDocumentsSay();
 	std::puts("battle_addresses_test: ok");
 	return 0;

@@ -205,14 +205,10 @@ void Withdraw(const char* why);
 // Withdraw's rule on its parts (the tests): nothing when the guests are off already; else every feature back, the state
 // off, nothing playable. True when it withdrew.
 bool Withdraw(std::vector<Feature>& features, State& state, uint8_t& playable);
-// A match starts, in every mode (MatchStart, Sidecar.cxx MatchSeedHook): forgets the poses, the readable regions and
-// the verdicts of the match before, whose objects may be gone. Offline battles have no other reset.
+// A match starts, in every mode (MatchStart: game/battle/BattlePatches' match-start listener, which the rollback core's
+// stack is given): logs the match before's bone cost (`sidecar: guests: bones: <n> queries, <x> us`, the VirtualQuery
+// calls of Pac-Man's bone checks and the time in them, nothing when there were none) and forgets the poses, the
+// readable regions and the verdicts of that match, whose objects may be gone.
 void ResetCaches();
-// A stepped battle starts (netplay, the lab: the sidecar's reset of its per-battle state): ResetCaches, and logs the
-// battle before's bone cost if nothing did.
-void BattleReset();
-// Once per battle, at its result: `sidecar: guests: bones: <n> queries, <x> us`, the VirtualQuery calls of Pac-Man's
-// bone checks and the time in them since the last line (nothing when there were none).
-void LogBoneCost();
 
 } // namespace sfxt::guests

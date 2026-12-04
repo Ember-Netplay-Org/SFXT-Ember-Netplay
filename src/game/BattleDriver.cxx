@@ -1,5 +1,7 @@
 #include "BattleDriver.hxx"
 
+#include <windows.h>
+
 namespace sfxt::game {
 
 namespace {
@@ -7,6 +9,7 @@ namespace {
 // The two hooks' only state: where the driver is, and the functions the trampolines run. Each target starts as the
 // function's address and becomes its trampoline when HookSet commits.
 BattleDriver* s_driver;
+UpdateBeat s_beat;
 void* s_updateTarget;
 void* s_destructorTarget;
 
@@ -27,7 +30,21 @@ int BattleUpdate::RunOriginal() {
 
 namespace {
 
+// The game thread inside one update, for the heartbeat.
+class Inside {
+public:
+	Inside() {
+		s_beat.thread = GetCurrentThreadId();
+		++s_beat.begun;
+		s_beat.inside = true;
+	}
+	~Inside() { s_beat.inside = false; }
+	Inside(const Inside&) = delete;
+	Inside& operator=(const Inside&) = delete;
+};
+
 int __fastcall UpdateDetour(void* system, void*) {
+	const Inside inside;
 	if (!s_driver) return reinterpret_cast<UpdateFn>(s_updateTarget)(system);
 	BattleUpdate update(system);
 	return s_driver->Update(update);
@@ -37,6 +54,10 @@ int __fastcall UpdateDetour(void* system, void*) {
 
 void SetBattleDriver(BattleDriver* driver) {
 	s_driver = driver;
+}
+
+const UpdateBeat& Beat() {
+	return s_beat;
 }
 
 void InstallBattleDriver(HookSet& hooks, const BattleAddresses& addresses, const void* image) {

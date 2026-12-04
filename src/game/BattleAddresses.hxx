@@ -57,25 +57,38 @@ struct MementoRing {
 	std::uint32_t key = 0;
 };
 
+// A class whose objects embed an XG::Eva::EmRandom (a SEED row of BattleAddresses.inc): its primary vftable and the
+// offset of the EmRandom in the object, its vftable word; the 32-bit seed (E9 of the gap list) is the word after it.
+struct EmbeddedRandom {
+	Vtable vtable;
+	std::uint32_t at = 0;
+	constexpr std::uint32_t Seed() const { return at + 4; }
+};
+
+// The rows of one row kind of BattleAddresses.inc that name a class and one offset in it (RING, SEED), in the file's order.
+template <class Row, std::size_t N> struct RowList {
+	static constexpr std::size_t kCapacity = N;
+	std::array<Row, N> items{};
+	std::size_t count = 0;
+	constexpr void Add(Vtable vtable, std::uint32_t offset) { items[count++] = Row{vtable, offset}; }
+	std::span<const Row> All() const { return {items.data(), count}; }
+};
+
 struct BattleAddresses {
 	struct { Code update, destructor; Vtable vtable; } system;     // destructor: the deleting one, vtable slot 20
 	struct { Code readPads; Vtable director, detailDirector; } input;
 	struct {
 		Vtable timeDirector, matchDirector, replayDirector, rankDirector, trainingDirector, viewDirector, blackOutDirector;
-		Vtable charaActor, projectileActor, soundActor, decorActor, decorFxActor;
+		Vtable charaActor, projectileActor, soundActor, decorActor, decorFxActor, fieldActor, vfxParticleVisual, decorFxParticle;
 		Vtable charaCoordinator, projectileCoordinator, projectileManager, vfxActor, vfxContainer, postEffectActor, teamActor,
 			aiActor, itemActor, itemBlrMask, itemBlrClaw, itemCdyKnife;
 		const MementoEntry* mementos = nullptr;
 		std::size_t mementoCount = 0;
 	} objects;
 	struct { Code findById, initialize, inputRecord; } mementoKey; // checks and audit only, never called by netplay
-	struct MementoRings {                                          // the RING rows, in the file's order
-		static constexpr std::size_t kCapacity = 24;
-		std::array<MementoRing, kCapacity> items{};
-		std::size_t count = 0;
-		constexpr void Add(Vtable vtable, std::uint32_t key) { items[count++] = MementoRing{vtable, key}; }
-		std::span<const MementoRing> All() const { return {items.data(), count}; }
-	} rings;
+	using MementoRings = RowList<MementoRing, 24>;
+	MementoRings rings;                                            // the RING rows
+	RowList<EmbeddedRandom, 4> seeds;                              // the SEED rows: E9's classes
 	struct { Code sceneExit, sceneEnter; Vtable fightScene; } flow;
 	struct { Code actionComponent, voiceComponent; } components;
 	struct { Global emRandomSingleton, emEffectSeed; Vtable emRandom; } rng;
@@ -95,14 +108,14 @@ struct BattleAddresses {
 	} voiceChain;
 	struct { std::size_t startMs = 0; } criPlayer;                // an offset in the CRI player, 0: not verified
 	struct { Code change, refresh, cancelSwaps, cancelEvents; } hud;
-	struct { Code itemActorCtor, saveRequest, suspendStateUpdate, matchSeed; } patches;
+	struct { Code itemActorCtor, saveRequest, suspendStateUpdate, matchSeed, attackHolderCtor; } patches;
 	// The Eva effect manager, the Vfx container's reclaim and a Vfx object's alive getter (slots 14 and 15 of
-	// objects.vfxContainer and objects.vfxActor), the update every actor shares, and the two calls that make or free a
-	// stage effect.
+	// objects.vfxContainer and objects.vfxActor), the update every actor shares, the two calls that make or free a stage
+	// effect, and the stage script's update, signal post and message handler.
 	struct {
 		Global manager;
 		Vtable managerVtable;
-		Code containerReclaim, actorAlive, actorUpdate, luaEffectCreate, decorFxDeleter;
+		Code containerReclaim, actorAlive, actorUpdate, luaEffectCreate, decorFxDeleter, fieldUpdate, fieldSignal, fieldMessage;
 	} effects;
 	struct { Global io; Vtable ioVtable; } replay;                 // the idle assertion only
 	struct {                                                       // VersusLaunch: a Versus Request without menus

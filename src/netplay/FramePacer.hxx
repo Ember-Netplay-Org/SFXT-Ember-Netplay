@@ -36,9 +36,19 @@ struct PaceSample {
 	RollbackSession::Rift rift{};
 };
 
+// The controller's continuous-mode knobs (sf4e::pacing::PacingController): SF4's defaults unless tuned.
+struct PaceTuning {
+	double deadZoneFrames = 0.75;
+	double gain = 1.0 / 120.0;     // fraction of the excess rift repaid per sample, per side
+	double smoothing = 1.0 / 15.0; // the rift EMA's weight per sample
+};
+
 class FramePacer {
 public:
 	FramePacer();
+
+	// The knobs from now on (kept across Reset).
+	void Tune(const PaceTuning& tuning);
 
 	// A session starts or closes: the debt, the rift average and any shift in
 	// flight are dropped.

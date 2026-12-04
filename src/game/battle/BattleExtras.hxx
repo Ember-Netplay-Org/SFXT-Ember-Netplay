@@ -9,11 +9,13 @@
 //   E3  every fighter's motion controller (ActionComponent +0x5C0..+0xEB0), the Action shared_ptr +0x8B4 left live
 //   E4  the actor timers +0x60..+0xA4 of every fighter and of every projectile alive at the save (ActorTimers.hxx)
 //   E5  the time state's round record (+0x1F4, +0x200, +0x208..+0x3CC, +0x4C8..+0x504) and each team's +0x40..+0x80
-//   E6  the update control's battle state (System +0x54): the pause mask and release +0x14..+0x1C, and the slow motion's
-//       counter, divider and flags (words [13]..[15], +0x34..+0x40: the substep runs once every divider + 1 updates)
+//   E6  the update control's battle state (System +0x54, words [4]..[15], +0x10..+0x40): the restart request, the pause
+//       mask and release, the slow motion's counter, divider and flags (the substep runs once every divider + 1
+//       updates), and the words between
 //   E7  the Match director's freeze latch +0x1E4
 //   E8  every fighter's voice component +0x170..+0x178 (Community; Steam has no getter for it)
-//   E9  every EmRandom seed embedded in a memento object, a seed only while the EmRandom vftable precedes it (RngSeeds.hxx)
+//   E9  every EmRandom seed embedded in an object of a SEED row's class (BattleAddresses.inc), a seed only while the
+//       EmRandom vftable precedes it (RngSeeds.hxx)
 //
 // The owners of E1-E3 and E5-E8 live for the whole battle and are found once, at Bind. Projectiles and seed-holding
 // objects come and go, so their regions are found again at each Save, inside the slot's preallocated capacity (a
@@ -24,7 +26,6 @@
 // Re-implemented from FRaccie's src/sfxt/Sidecar.cxx (ForEachExtra, RecordExtra, RestoreExtra, the pad window) and
 // System.cxx (SnapshotRng, RestoreRng); MIT, see LICENSE.
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -53,7 +54,7 @@ enum class RegionKind : std::uint8_t {
 };
 
 // Which row of the gap list a region is (the table above), for names in dumps and synctest reports.
-enum class ExtraPart : std::uint8_t { InputWindow, FighterTail, Motion, ActorTimers, TimeState, PauseMasks, SlowMotion, FreezeLatch, Voice, Seed };
+enum class ExtraPart : std::uint8_t { InputWindow, FighterTail, Motion, ActorTimers, TimeState, UpdateControl, FreezeLatch, Voice, Seed };
 const char* Describe(ExtraPart part);
 
 struct ExtraRegion {
@@ -97,9 +98,8 @@ struct ExtrasRestore {
 
 class BattleExtras {
 public:
-	// Room per slot for the regions found again at each save (projectile timers and seeds; a 1v1 has a handful of each),
-	// and seed offsets per memento class.
-	static constexpr std::size_t kMaxFoundRegions = 512, kSeedsPerClass = 8;
+	// Room per slot for the regions found again at each save (projectile timers and seeds; a 1v1 has a handful of each).
+	static constexpr std::size_t kMaxFoundRegions = 512;
 
 	explicit BattleExtras(EngineCalls& engine);
 
@@ -127,23 +127,15 @@ private:
 		std::vector<std::uint8_t> bytes;
 		bool complete = false;
 	};
-	struct SeedClass {
-		bool scanned = false;
-		std::uint8_t count = 0;
-		std::array<std::uint16_t, kSeedsPerClass> offsets{};
-	};
-
 	ExtrasBind FindOwners(const BattleSystem& s);
 	void AddFixed(ExtraPart part, RegionKind kind, void* owner, std::uint8_t* at, std::size_t size);
 	bool Append(Slot& slot, ExtraPart part, RegionKind kind, void* owner, std::uint8_t* at, std::size_t size);
 	bool AppendSeeds(Slot& slot, const BattleSystem& s, void* object);
-	const SeedClass& SeedsOf(const BattleSystem& s, void* object, const MementoClass& memento);
 
 	EngineCalls* engine_;
 	std::vector<ExtraRegion> fixed_; // offsets from 0, in save order
 	std::size_t fixedBytes_ = 0;
 	std::vector<Slot> slots_;
-	std::vector<SeedClass> seedClasses_; // per row of the memento table
 	std::uint8_t* inputDetail_ = nullptr;
 	const std::uint8_t* timeState_ = nullptr;
 };

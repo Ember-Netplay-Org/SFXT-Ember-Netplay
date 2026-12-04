@@ -80,3 +80,45 @@ a game at table 1"); `Ready for rematch` started the next match from the room on
 - The desync check works: at the first differing checkpoint both copies logged `desync: checkpoint 30 ...`, showed the
   notice and left (the runs above used an uncommitted diagnostic patch that logs the desync and plays on, to measure
   everything after it).
+
+## 2026-12-03, Part 4: the second integration engineer's merges, the input-free rig, the first equal checkpoints
+
+Merges: `75915991` (`ember/game` at `a92cb53d`: the determinism fixes, serial job lists in simulated updates, the
+match-start listener, the frame record and `refdiff.py`; one conflict in `src/sfxt/Sidecar.cxx`, the lab's install
+call: both sides kept, the launched battle and `guests::ResetCaches`), `ffd4b2e2` (`ember/team-seat` at `d9b2aa04`: one
+conflict in `docs/design/EMBER_SHELL.md`, the seam table: the team lineup row from team-seat, the Battle and BuildId rows
+from integration; the stale "verifier with nothing to compare" row now names `SfxtVerification.cxx`). Library
+`sfxt/lib` at `96729ee0c`.
+
+- **One composition of the core's hooks** (`85102f88`): `BattleStack::Install(log, matchStarted, why)` passes the
+  port base's match-start listener to `BattlePatches`, so a room match resets the guests' caches (until now only the
+  sidecar's old `MatchSeedHook` did, and it is not attached when the core owns battles); `lab/SyncTestLab` builds on
+  `BattleStack` instead of its own copy of the composition.
+- **Build** (`b086fdfe`): 96 tests, 95 passed, 1 skipped (`SfxtXliveCompatDiff`, by design off Windows). The first build
+  failed `SfxtPatchCore` under Proton only (passes on Windows and in a fresh prefix): Wine hands out small process ids
+  again and the test's `sfxt-patch-test-<pid>` folders were left by an earlier run; the test now empties them.
+- **Addresses** (`check_addresses.py`): Steam 169 checked, 169 passed, 11 absent; Community 179 checked, 179 passed.
+- **The input-free two-copy rig** (`74ef9a95`, `SFXT_DEV_ROOM`, docs/guides/DEV_SWITCHES.md): the copies open, join,
+  sit and Ready by themselves through the runtime's commands (the library room self-test's recipe), the invitation
+  travels in a file. `~/sf4/scratch/sfxt/int/int-pair.sh run <name> <delay> <matches> [VAR=...]` on the rig
+  `~/sf4/scratch/sfxt/int/rig` (own game copies: the m3 rig's were removed by someone on 12-03 ~17:40). No display
+  lock, no pad, no clipboard: runs go beside other engineers' runs.
+- **The hitch line names its parts** (`FrameTimes`): GameBattle's steps, the session's Step and poll, the frame's whole
+  work, and the GGPO calls from the library's rollback diagnostics.
+
+### R3 run r3b-d2-s1 (delay 2, build `74ef9a95`, `SFXT_LAB_FRAMES=1`)
+
+Picks from each copy's picker (A Rolento & Guile, B Ryu & Ken), Jurassic, 1 round of 30 s, LabBot mix 11/22.
+
+- **Checkpoints: 64 compared, 63 equal**, from frame 30 to 1890 (the first equal confirmed checkpoints between two
+  copies). First mismatch: confirmed frame 1920; both copies showed the desync notice and left.
+- Attribution (refdiff.py over both copies' frame records): every Peers part equal at 1904-1921 except **`E8_voice`**,
+  from state frame 1909 (A `4/0/d4dc3b3079448b95`, B `4/0/89ced6efdb7f3d3b`; equal at 1908); stream, clock, ignored
+  flag and fed pads equal. The match's only rollbacks were around 1724-1743 (A 11, deepest 2; B 7). This is the lab's
+  open E8 voice finding (EMBER_ROLLBACK_INGAME.md, n1-elv-h: the voice component differs after a replay), seen in real
+  netplay: handed to the lab. Also still: a frame-0 Peers difference in `Chara::Detail::Actor` (equal by frame 30).
+- Pacing at delay 2: A sped up 66.5 ms and slowed 10.3 ms, B slowed 40.1 ms and sped up 3.2 ms; rift EMA +0.00 at
+  the end on both; ping through the helpers 15-38 ms.
+- Hitches at delay 2 (A 22, B 31 in 1,950 frames): the parts the core times (update 1.5-5 ms, save 0.2, hash 0.2-3)
+  are small; the step's and the poll's rest (GGPO's calls) and "outside the battle" (render, shell) are 3-30 ms: see
+  the slow-step section.

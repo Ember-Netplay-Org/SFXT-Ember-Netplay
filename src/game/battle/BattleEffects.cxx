@@ -11,6 +11,7 @@
 
 #include "game/battle/EvaLocks.hxx"
 #include "game/battle/PresentationActors.hxx"
+#include "game/battle/VfxCensus.hxx"
 
 namespace sfxt::game {
 namespace {
@@ -22,13 +23,15 @@ constexpr std::size_t kReclaimSlot = 14, kAliveSlot = 15, kKillSlot = 11;
 using ReclaimFn = int(__thiscall*)(void* container);
 using AliveFn = int(__thiscall*)(void* actor);
 using ActorUpdateFn = int(__thiscall*)(void* actor, float dt);
+using FieldUpdateFn = int(__thiscall*)(void* field);
+using FieldPostFn = int(__thiscall*)(void* field, void* what);
 
-// The container whose reclaim this thread runs inside a simulated frame (0: none). Each job worker reclaims its own
-// container, so this is per thread, not a member.
-thread_local VfxContainer t_reclaiming = 0;
+// The reclaim this thread runs inside a simulated frame (VfxReclaimPass). Each job worker reclaims its own container, so
+// this is per thread, not a member.
+thread_local VfxReclaimPass t_reclaim;
 
-// An owed kill per listed object at most: a container lists 128 at most.
-constexpr std::size_t kOwedKillsAtMost = 128;
+// An owed kill per object of a container at most.
+constexpr std::size_t kOwedKillsAtMost = vfx_container::kMaxCapacity;
 
 // The two guarded calls' trampolines. Their conventions are not needed: the shims below save every register, note the
 // call and jump on, so they need a place an indirect jump can name (a detour has no context argument).
@@ -115,6 +118,12 @@ void BattleEffects::InstallInto(HookSet& hooks, const BattleAddresses& a, const 
 	hooks.Attach(&s_luaEffectCreate, detour(&LuaEffectCreateShim), "effects.luaEffectCreate", e.luaEffectCreate.prologue);
 	s_decorFxDeleter = Resolve(e.decorFxDeleter.va, image);
 	hooks.Attach(&s_decorFxDeleter, detour(&DecorFxDeleterShim), "effects.decorFxDeleter", e.decorFxDeleter.prologue);
+	fieldUpdate_ = Resolve(e.fieldUpdate.va, image);
+	hooks.Attach(&fieldUpdate_, detour(&FieldUpdateShim), "effects.fieldUpdate", e.fieldUpdate.prologue);
+	fieldSignal_ = Resolve(e.fieldSignal.va, image);
+	hooks.Attach(&fieldSignal_, detour(&FieldSignalShim), "effects.fieldSignal", e.fieldSignal.prologue);
+	fieldMessage_ = Resolve(e.fieldMessage.va, image);
+	hooks.Attach(&fieldMessage_, detour(&FieldMessageShim), "effects.fieldMessage", e.fieldMessage.prologue);
 }
 
 std::optional<EffectsOff> BattleEffects::BeginBattle(GameMemory memory) {
@@ -123,8 +132,8 @@ std::optional<EffectsOff> BattleEffects::BeginBattle(GameMemory memory) {
 		reclaim_.Clear();
 		stageEffectCount_ = stageEffectsTaken_ = 0;
 	}
-	slots_.Clear();
-	slotsUnknown_ = 0;
+	books_.Clear();
+	booksTotal_ = {};
 	if (!build_) return EffectsOff::NotInstalled;
 	memory_ = memory;
 	if (pools_) {
@@ -143,9 +152,9 @@ EffectsReport BattleEffects::EndBattle() {
 	if (pools_) report.pools = pools_->Stats();
 	report.held = reclaim_.Held();
 	report.reclaimOverflows = reclaim_.Overflows();
-	report.killsRepeated = reclaim_.KillsRepeated();
+	report.owedKills = reclaim_.OwedKills();
 	report.stageEffects = stageEffectCount_;
-	report.slotsUnknown = slotsUnknown_;
+	report.books = booksTotal_;
 	reclaim_.Clear();
 	return report;
 }
@@ -162,7 +171,7 @@ BattleEffects::UpdateScope::~UpdateScope() {
 }
 
 SaveResult BattleEffects::Save(std::uint32_t frame, const BattleSystem& s) {
-	slots_.Save(frame, s);
+	books_.Save(frame, s);
 	if (!pools_) return SaveResult::Disabled;
 	const EvaLockGuard lock(memory_, build_->evaManager);
 	return pools_->Save(frame);
@@ -173,7 +182,11 @@ RestoreResult BattleEffects::Restore(std::uint32_t frame) {
 		const std::lock_guard<std::mutex> held(lock_);
 		reclaim_.Restored(frame);
 	}
-	slotsUnknown_ += static_cast<std::uint32_t>(slots_.Restore(frame).unknown);
+	const VfxBookkeepingRestore books = books_.Restore(frame);
+	booksTotal_.containers += books.containers;
+	booksTotal_.laidOut += books.laidOut;
+	booksTotal_.freeMissing += books.freeMissing;
+	booksTotal_.groups += books.groups;
 	if (!pools_) return RestoreResult::Disabled;
 	const EvaLockGuard lock(memory_, build_->evaManager);
 	return pools_->Restore(frame);
@@ -227,31 +240,42 @@ int __fastcall BattleEffects::ReclaimShim(void* container, void*) {
 	if (self.trace_ && !(update && gameThread)) self.trace_->Reclaim(update.has_value(), gameThread);
 	if (!update) return reinterpret_cast<ReclaimFn>(self.reclaim_original_)(container);
 	const VfxContainer at = reinterpret_cast<VfxContainer>(container);
-	std::array<VfxObject, kOwedKillsAtMost> owed;
+	t_reclaim.Begin(at);
+	VfxContainerView(container).ForEachListed([](void* object) { t_reclaim.Add(reinterpret_cast<VfxObject>(object)); });
+	std::array<VfxIncarnation, kOwedKillsAtMost> owed;
 	std::size_t owedCount = 0;
 	{
 		const std::lock_guard<std::mutex> held(self.lock_);
-		self.reclaim_.TakeOwedKills(at, [&](VfxObject object) {
+		self.reclaim_.TakeOwedKills(at, [&](VfxIncarnation object) {
 			if (owedCount < owed.size()) owed[owedCount++] = object;
 		});
 	}
-	// An owed kill applies only to the dead object the first play killed: its slot may hold a new, live spawn by now.
 	for (std::size_t i = 0; i < owedCount; ++i) {
-		if (reinterpret_cast<AliveFn>(self.alive_original_)(reinterpret_cast<void*>(owed[i]))) continue;
-		KillVfxObject(owed[i]);
+		const OwedKill outcome = self.RepeatKill(at, owed[i]);
 		const std::lock_guard<std::mutex> held(self.lock_);
-		self.slots_.GiveBack(at, owed[i]); // as the first play's reclaim gave its slot back
+		self.reclaim_.CountOwedKill(outcome);
 	}
-	t_reclaiming = at;
 	const int result = reinterpret_cast<ReclaimFn>(self.reclaim_original_)(container);
-	t_reclaiming = 0;
+	t_reclaim.End();
 	return result;
+}
+
+// An owed kill applies only to the incarnation the first play killed, dead and off the lists: the restore may have put
+// it back on a list (born after the frame, spawned again by the replay, whose own reclaim handles it), or its slot may
+// hold another life by now.
+OwedKill BattleEffects::RepeatKill(VfxContainer container, VfxIncarnation owed) {
+	void* object = reinterpret_cast<void*>(owed.object);
+	if (t_reclaim.Has(owed.object)) return OwedKill::Relisted;
+	if (VfxSpawnId(object) != owed.spawnId || reinterpret_cast<AliveFn>(alive_original_)(object)) return OwedKill::Replaced;
+	KillVfxObject(owed.object);
+	const std::lock_guard<std::mutex> held(lock_);
+	return books_.GiveBack(container, owed.object) ? OwedKill::Killed : OwedKill::KilledSlotFree;
 }
 
 int __fastcall BattleEffects::AliveShim(void* actor, void*) {
 	BattleEffects& self = *s_owner;
 	const int alive = reinterpret_cast<AliveFn>(self.alive_original_)(actor);
-	if (!t_reclaiming) {
+	if (!t_reclaim.Container()) {
 		if (!alive && self.trace_) {
 			const std::optional<UpdateFrame> update = self.update_;
 			self.trace_->DeadOutsideReclaim(reinterpret_cast<std::uintptr_t>(_ReturnAddress()), update.has_value(),
@@ -259,19 +283,51 @@ int __fastcall BattleEffects::AliveShim(void* actor, void*) {
 		}
 		return alive;
 	}
+	const VfxObject object = reinterpret_cast<VfxObject>(actor);
+	if (!t_reclaim.Has(object)) return alive; // the group pass, about an object off the lists: the truth, noted nowhere
+	const VfxIncarnation incarnation{object, VfxSpawnId(actor)};
 	const std::lock_guard<std::mutex> held(self.lock_);
-	return self.reclaim_.KeepAlive(t_reclaiming, reinterpret_cast<VfxObject>(actor), alive != 0) ? 1 : 0;
+	return self.reclaim_.Answer(t_reclaim, incarnation, alive != 0) ? 1 : 0;
 }
 
 // A replayed frame skips the pure decor models (PresentationActors); every other actor updates as the game has it.
+bool BattleEffects::Replaying() const {
+	return update_ && update_->replaying;
+}
+
+// The stage's script (PresentationActors.hxx): on live frames only, as presentation. A replayed update neither runs it
+// nor posts it a signal: the signals the first play posted after the script's turn are still queued for the next live
+// frame (the queue is in no memento), and the replay would post them a second time.
+int __fastcall BattleEffects::FieldUpdateShim(void* field, void*) {
+	BattleEffects& self = *s_owner;
+	if (self.Replaying()) return 0;
+	const PresentationScope presentation;
+	return reinterpret_cast<FieldUpdateFn>(self.fieldUpdate_)(field);
+}
+
+int __fastcall BattleEffects::FieldSignalShim(void* field, void*, void* signal) {
+	BattleEffects& self = *s_owner;
+	if (self.Replaying()) return 0;
+	return reinterpret_cast<FieldPostFn>(self.fieldSignal_)(field, signal);
+}
+
+int __fastcall BattleEffects::FieldMessageShim(void* field, void*, void* message) {
+	BattleEffects& self = *s_owner;
+	if (self.Replaying()) return 0;
+	const PresentationScope presentation;
+	return reinterpret_cast<FieldPostFn>(self.fieldMessage_)(field, message);
+}
+
 int __fastcall BattleEffects::ActorUpdateShim(void* actor, void*, float dt) {
 	BattleEffects& self = *s_owner;
-	if (self.update_ && self.update_->replaying) {
-		GameAddress vftable;
-		std::memcpy(&vftable, actor, sizeof vftable);
-		if (RoleOf(vftable, *self.build_) == ResimRole::LiveFramesOnly) return 0;
-	}
-	return reinterpret_cast<ActorUpdateFn>(self.actorUpdate_)(actor, dt);
+	const auto update = reinterpret_cast<ActorUpdateFn>(self.actorUpdate_);
+	if (!self.update_) return update(actor, dt);
+	GameAddress vftable;
+	std::memcpy(&vftable, actor, sizeof vftable);
+	if (RoleOf(vftable, *self.build_) == ResimRole::Simulate) return update(actor, dt);
+	if (self.Replaying()) return 0;
+	const PresentationScope presentation;
+	return update(actor, dt);
 }
 
 } // namespace sfxt::game

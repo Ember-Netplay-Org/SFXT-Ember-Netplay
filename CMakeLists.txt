@@ -89,11 +89,11 @@ add_executable(SfxtPatch "${SFXT_SRC}/patch/PatchTool.cxx" "${SFXT_SRC}/patch/Pa
 target_link_libraries(SfxtPatch PRIVATE nlohmann_json::nlohmann_json bcrypt)
 target_link_options(SfxtPatch PRIVATE "/MANIFESTUAC:level='asInvoker' uiAccess='false'")
 
-# The sidecar (SfxtSidecar.dll, src/sfxt/Sidecar.cxx), which the launcher injects into SFTK.exe: Ember's shell over the
-# game (sfxt_ember, cmake/sfxt_70_ember_shell.cmake), the battle's rollback on GGPO, the forced Versus match, fast boot
-# and the developer windows. sfxt_ember comes first: its library's Win32 backend for Dear ImGui must be the one linked
+# The sidecar (SfxtSidecar.dll, src/sfxt/Sidecar.cxx), which the launcher injects into SFTK.exe: the port base, Ember's
+# shell over the game (sfxt_ember, cmake/sfxt_70_ember_shell.cmake) and the rollback core's room matches, the forced
+# Versus match and fast boot. sfxt_ember comes first: its library's Win32 backend for Dear ImGui must be the one linked
 # (Dear ImGui itself comes with it). The modules below add the sidecar's other sources.
-add_library(SfxtSidecar SHARED "${SFXT_SRC}/Sidecar.cxx" "${SFXT_SRC}/Log.cxx" "${SFXT_SRC}/System.cxx" "${SFXT_SRC}/Match.cxx"
+add_library(SfxtSidecar SHARED "${SFXT_SRC}/Sidecar.cxx" "${SFXT_SRC}/Log.cxx" "${SFXT_SRC}/Build.cxx" "${SFXT_SRC}/Match.cxx"
     "${SFXT_SRC}/GameData.cxx" "${SFXT_SRC}/patch/Patch.cxx" "${SFXT_SRC}/patch/Redirect.cxx")
 target_include_directories(SfxtSidecar PRIVATE "${DETOURS_INCLUDE_DIR}" "${SFXT_GENERATED}")
 target_link_libraries(SfxtSidecar PRIVATE sfxt_ember sfxt_ember_headers ${LIB_DETOURS} ggpo::GGPO nlohmann_json::nlohmann_json

@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <cstdint>
+#include <cstdlib>
 
 #include "D3D9Hooks.hxx"
 
@@ -13,6 +14,7 @@ namespace {
 // The hook's only state: its client, and the function the trampoline runs.
 FrameEndClient* s_client;
 void* s_frameEndTarget;
+double s_skew = 1.0; // SFXT_LIMITER_SKEW_PPM, as a factor on the game's period
 
 using FrameEndFn = int(__thiscall*)(void* self, float a);
 
@@ -47,7 +49,7 @@ int __fastcall FrameEndDetour(void* self, void*, float a) {
 	const std::int64_t exitBefore = *lastExit;
 	// Before the limiter's first frame there is nothing to measure from, and a period of 0 is no limiter.
 	if (own <= 0 || !exitBefore) return original(self, a);
-	const double ownMs = own * 1000.0;
+	const double ownMs = own * 1000.0 * s_skew;
 	const float paced = static_cast<float>(client->LimiterPeriodMs(ownMs, (Now() - exitBefore) * TickMs()) / 1000.0);
 	*period = paced;
 	const int result = original(self, a);
@@ -63,6 +65,7 @@ void SetFrameEndClient(FrameEndClient* client) {
 }
 
 void InstallFrameLimiter(HookSet& hooks, const BattleAddresses& addresses, const void* image) {
+	if (const char* ppm = std::getenv("SFXT_LIMITER_SKEW_PPM")) s_skew = 1.0 + std::atof(ppm) / 1e6;
 	const Code& frameEnd = addresses.limiter.frameEnd;
 	s_frameEndTarget = Resolve(frameEnd.va, image);
 	hooks.Attach(&s_frameEndTarget, reinterpret_cast<void*>(&FrameEndDetour), "limiter.frameEnd", frameEnd.prologue);
