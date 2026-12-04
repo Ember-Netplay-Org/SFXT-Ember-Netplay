@@ -3,7 +3,6 @@
 #include <cstdio>
 #include <cstring>
 
-#include "game/BattleAddresses.hxx"
 #include "lab/Readable.hxx"
 
 namespace sfxt::lab {
@@ -32,10 +31,11 @@ std::string NameAt(const std::uint8_t* at) {
 	return name;
 }
 
-// The posted object's name: a std::string at one of the offsets event objects keep it (the Match director's handler
-// reads +0xC), directly or behind a pointer (a shared_ptr's object). Empty when none reads as one.
+// The posted object's name: a std::string at one of the offsets event objects keep it (the object may be the string
+// itself; the Match director's handler reads +0xC), directly or behind a pointer (a shared_ptr's object). Empty when none
+// reads as one.
 std::string PostedName(const void* what) {
-	constexpr std::size_t kOffsets[] = {0xC, 0x8, 0x4, 0x10};
+	constexpr std::size_t kOffsets[] = {0x0, 0xC, 0x8, 0x4, 0x10};
 	for (int indirect = 0; indirect < 2 && what; ++indirect) {
 		const auto* object = static_cast<const std::uint8_t*>(what);
 		for (const std::size_t offset : kOffsets) {
@@ -49,15 +49,18 @@ std::string PostedName(const void* what) {
 	return {};
 }
 
-// The vftable of the posted object (or of the object it points at), as a preferred-base address: the class of an event
-// that carries no readable name.
-std::string ClassOf(const void* what) {
-	std::uint32_t words[2] = {};
-	if (Readable(what, sizeof words) < sizeof words) return "unreadable";
-	std::memcpy(words, what, sizeof words);
-	const auto image = reinterpret_cast<std::uintptr_t>(game::MainImage());
-	char text[32];
-	std::snprintf(text, sizeof text, "class %08X", static_cast<unsigned>(words[0] - image + game::kPreferredBase));
+// A posted object that carries no readable name: its first eight bytes, in hex and as text.
+std::string BytesOf(const void* what) {
+	std::uint8_t bytes[8] = {};
+	if (Readable(what, sizeof bytes) < sizeof bytes) return "unreadable";
+	std::memcpy(bytes, what, sizeof bytes);
+	char text[48];
+	int at = std::snprintf(text, sizeof text, "bytes ");
+	for (const std::uint8_t b : bytes) at += std::snprintf(text + at, sizeof text - static_cast<std::size_t>(at), "%02x", b);
+	at += std::snprintf(text + at, sizeof text - static_cast<std::size_t>(at), " '");
+	for (const std::uint8_t b : bytes) text[at++] = b >= 0x20 && b < 0x7F ? static_cast<char>(b) : '.';
+	text[at++] = 0x27; // the closing quote
+	text[at] = 0;
 	return text;
 }
 
@@ -88,7 +91,7 @@ void Coverage::Request(const std::uint8_t* request) {
 void Coverage::Posted(game::BattleEffects::StagePost kind, const void* what) {
 	const char* prefix = kind == game::BattleEffects::StagePost::Signal ? "signal " : "message ";
 	std::string name = PostedName(what);
-	Count(prefix + (name.empty() ? ClassOf(what) : name));
+	Count(prefix + (name.empty() ? BytesOf(what) : name));
 }
 
 std::string Coverage::Line(const Counts& counts) {

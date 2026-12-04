@@ -190,7 +190,7 @@ std::optional<EffectState::Digest> EffectState::SavedDigest(std::uint32_t frame)
 		}
 	};
 	std::array<Fnv, Digest::kParts> parts;
-	Digest digest{0, {}, saved.used, {}, 0, saved.seed};
+	Digest digest{0, {}, {}, saved.used, {}, 0, saved.seed};
 	std::array<std::uint8_t, eva::kPoolSpecs[2].capacity> isFree{};
 	std::array<const std::byte*, eva::kPoolSpecs[0].capacity> effectBytes{};
 	const std::byte* cursor = saved.payload.data();
@@ -216,6 +216,12 @@ std::optional<EffectState::Digest> EffectState::SavedDigest(std::uint32_t frame)
 			}
 			bytes.Mix(entry, kEcbLinks.begin);
 			bytes.Mix(entry + kEcbLinks.end, spec.entrySize - kEcbLinks.end);
+			for (std::size_t w = 0; w < digest.ecbWords.size(); ++w) {
+				if (4 * w >= kEcbLinks.begin && 4 * w < kEcbLinks.end) continue;
+				std::uint32_t word;
+				std::memcpy(&word, entry + 4 * w, sizeof word);
+				digest.ecbWords[w] = (digest.ecbWords[w] ^ word) * 0x9E3779B1u + slot;
+			}
 		}
 	}
 	const GameAddress sentinel = manager_ + eva::kLiveList;

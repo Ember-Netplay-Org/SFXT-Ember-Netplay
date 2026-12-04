@@ -73,6 +73,12 @@ void ReplayAudit::Saved(int frame, game::FrameKey key, const game::BattleSystem&
 			std::string differ;
 			for (std::size_t p = 0; p < game::EffectState::Digest::kParts; ++p)
 				if (a.parts[p] != b.parts[p]) differ += std::string(differ.empty() ? "" : ", ") + kPartNames[p];
+			for (std::size_t w = 0; w < a.ecbWords.size(); ++w) {
+				if (a.ecbWords[w] == b.ecbWords[w]) continue;
+				char word[16];
+				std::snprintf(word, sizeof word, " +0x%zX", 4 * w);
+				differ += word;
+			}
 			netplay::Logf(log_, "replay: eva pools of frame %d differ between its two saves (%s): Vfx entries %u/%u/%u vs %u/%u/%u, live %u vs %u, seed %08x vs %08x",
 			              frame, differ.c_str(), a.vfxUsed[0], a.vfxUsed[1], a.vfxUsed[2], b.vfxUsed[0], b.vfxUsed[1], b.vfxUsed[2], a.vfxLive,
 			              b.vfxLive, a.seed, b.seed);
