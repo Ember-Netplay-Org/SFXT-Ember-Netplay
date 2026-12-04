@@ -28,6 +28,7 @@
 #include "lab/LabInstall.hxx"
 #include "lab/NetplayBot.hxx"
 #include "lab/NetplayRecord.hxx"
+#include "lab/PresentProbe.hxx"
 #include "game/VersusLaunch.hxx"
 #endif
 
@@ -245,13 +246,24 @@ void StartRollbackLab() {
 }
 
 // What a lab build lends a room's match: SFXT_NETPLAY_BOT, this machine's side played by a bot; SFXT_LAB_FRAMES, the
-// session's saves recorded.
+// session's saves recorded; SFXT_PRESENT_PROBE, what each presented frame shows across a rollback (lab/PresentProbe).
 battle::SaveWatch* NetplayRecord(battle::GameBattle& game) {
 	std::string why;
 	const auto log = [](std::string_view line) { Log("%.*s", static_cast<int>(line.size()), line.data()); };
 	battle::SaveWatch* watch = lab::NetplayRecordFromSwitches(game, instance::DataDir(), log, &why);
 	if (!why.empty()) Log("netplay: no frame record (%s)", why.c_str());
-	return watch;
+	return lab::PresentProbeFromSwitch(game, watch, log);
+}
+
+// SFXT_PRESENT_PROBE: every presented frame goes past the probe, which tags the developer's grabs.
+devgrab::FrameTag PresentedTag() {
+	const lab::PresentTag tag = lab::Presented();
+	return {static_cast<std::uint32_t>(tag.present), tag.shown, tag.spawnClock};
+}
+
+devgrab::Tagger FrameTagger() {
+	const char* on = getenv("SFXT_PRESENT_PROBE");
+	return on && atoi(on) ? &PresentedTag : nullptr;
 }
 
 sfxte::NetplayDevelopment NetplayDevelopment() {
@@ -267,6 +279,9 @@ BattleOwner ChooseBattleOwner() {
 void StartRollbackLab() {}
 sfxte::NetplayDevelopment NetplayDevelopment() {
 	return {};
+}
+devgrab::Tagger FrameTagger() {
+	return nullptr;
 }
 #endif
 
@@ -347,7 +362,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved) {
 	const char* overlayEnv = getenv("SFXT_OVERLAY");
 	const char* presentEnv = getenv("SFXT_PRESENT_HOOK");
 	const bool overlay = !overlayEnv || atoi(overlayEnv);
-	const bool hooked = sfxte::InstallEmber({&SidecarFrame, nullptr, devgrab::Hook()}, overlay, !presentEnv || atoi(presentEnv));
+	const bool hooked = sfxte::InstallEmber({&SidecarFrame, nullptr, devgrab::Hook(FrameTagger())}, overlay, !presentEnv || atoi(presentEnv));
 	LONG error = DetourTransactionCommit();
 	InstallGameMenuHooks(); // game/MenuFlow, game/VersusLaunch and game/FrameLimiter: a transaction of their own, after the sidecar's
 	// The guests' Mega Man and Pac-Man load through IntegrityHook: without the hooks, no guest (I10), before the

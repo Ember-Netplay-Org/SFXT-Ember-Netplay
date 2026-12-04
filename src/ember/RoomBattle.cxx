@@ -106,7 +106,7 @@ bool RoomBattle::Install(sfxt::game::BattlePatches::MatchStarted matchStarted, c
 	sfxt::game::SetFrameEndClient(&*netplay_);
 	ggpo_set_assert_handler(&OnGgpoAssertion);
 	sfxt::Log("netplay: the rollback core plays room matches%s%s", development.pads ? " (this machine's side: a bot)" : "",
-	          watch ? " (saves recorded: SFXT_LAB_FRAMES)" : "");
+	          watch ? " (saves watched: SFXT_LAB_FRAMES or SFXT_PRESENT_PROBE)" : "");
 	return true;
 }
 
