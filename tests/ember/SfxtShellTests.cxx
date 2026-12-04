@@ -294,12 +294,52 @@ std::filesystem::path FreshSettingsFolder(const char* name)
 TEST_CASE("the player's name is the profile's display name in Ember's settings, as the library saves it")
 {
 	const sf4e::netplay::SettingsStore store(FreshSettingsFolder("sfxt-shell-player-name").wstring());
-	CHECK(SavedDisplayName(store).empty()); // a first start: no name, "Player" stands
+	CHECK(SavedDisplayName(store).empty()); // a first start: no name yet
 	std::string error;
 	REQUIRE(store.SaveLauncher({{"displayName", "player1"}, {"inputDelay", 2}}, error));
 	CHECK(SavedDisplayName(store) == "player1");
 	const sf4e::netplay::SettingsStore unreadable(L"");
 	CHECK(SavedDisplayName(unreadable).empty());
+}
+
+TEST_CASE("a fresh player gets a name of their own, saved at the first start and kept after")
+{
+	// "Player-" and four digits from the random number, nothing else: nothing of the machine's.
+	CHECK(FreshPlayerName(7) == "Player-0007");
+	CHECK(FreshPlayerName(1234567) == "Player-4567");
+	const auto shaped = [](const std::string& name) {
+		return name.size() == 11 && name.rfind("Player-", 0) == 0 &&
+		       std::all_of(name.begin() + 7, name.end(), [](char c) { return c >= '0' && c <= '9'; });
+	};
+	// Two players' fresh settings folders: each first start makes a name and saves it as the displayName (the existing
+	// launcher view, merged), and each later start reads that same name back, making no other. The first folder has no
+	// settings file at all; the second has the launcher's own settings already.
+	struct Fresh { const char* folder; bool launcherSettings; };
+	for (const Fresh fresh : {Fresh{"sfxt-shell-fresh-name-1", false}, Fresh{"sfxt-shell-fresh-name-2", true}}) {
+		const sf4e::netplay::SettingsStore store(FreshSettingsFolder(fresh.folder).wstring());
+		std::string error;
+		if (fresh.launcherSettings) REQUIRE(store.SaveLauncher({{"inputDelay", 1}}, error));
+		int saves = 0;
+		const auto save = [&](const nlohmann::json& snapshot) { ++saves; REQUIRE(store.SaveLauncher(snapshot, error)); };
+		const std::string first = SettledName(store, save);
+		CHECK(shaped(first));
+		CHECK(saves == 1);
+		CHECK(SavedDisplayName(store) == first);
+		CHECK(SettledName(store, save) == first); // the next start
+		CHECK(SettledName(store, save) == first);
+		CHECK(saves == 1);
+		nlohmann::json launcher;
+		REQUIRE(store.LoadLauncher(launcher, error));
+		CHECK(launcher.value("inputDelay", 0) == (fresh.launcherSettings ? 1 : 0)); // the merge kept what was there
+	}
+	// A renamed player keeps their own name.
+	const sf4e::netplay::SettingsStore renamed(FreshSettingsFolder("sfxt-shell-fresh-name-3").wstring());
+	std::string error;
+	REQUIRE(renamed.SaveLauncher({{"displayName", "player1"}}, error));
+	CHECK(SettledName(renamed, [](const nlohmann::json&) { FAIL("nothing to save"); }) == "player1");
+	// Settings that cannot be read: a name for this start, nothing written over them.
+	const sf4e::netplay::SettingsStore unreadable(L"");
+	CHECK(shaped(SettledName(unreadable, [](const nlohmann::json&) { FAIL("nothing to save"); })));
 }
 
 TEST_CASE("xlive.dll reads the player's name as the sidecar's export copies it, cut to its buffer")

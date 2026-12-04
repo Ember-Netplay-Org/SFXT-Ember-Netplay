@@ -54,8 +54,8 @@ Your team: Ember's picker (the team page) holds your point and partner, their co
 the console colours and your Customize colours, shown on the fighter as it looks), and the stage. A stage with more
 than one floor plays on All floors (the game's rule: the next floor after a round won by KO) unless you choose one.
 
-Under "Online play": create a private room and send its invitation (a code or link), or join one you were sent; this
-beta has no public rooms. In a room you sit at a table (Classic tables, or an Arcade or King of the hill floor) and
+Under "Online play": create a private room and send its invitation (a code or link), or join one you were sent. Public
+rooms are not open yet for SFxT: the Public rooms row and a Public room do not work in this beta. In a room you sit at a table (Classic tables, or an Arcade or King of the hill floor) and
 press Ready; the match starts the game's Versus with both teams
 and the stage, under Ember's rollback netcode. Your input delay is in Settings (Auto, or a fixed delay); a change
 applies at the next Ready. In a match you can chat: the chat box opens over the fight, and F1-F4 send quick lines

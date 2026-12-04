@@ -24,7 +24,10 @@ What we would like you to try
 
 Known limits
 - The game: the Community "Complete PC Fix" v1.2 only (see README.txt, INSTALL).
-- Rooms are private, joined by invitation: no public rooms in this beta.
+- Public rooms are not open yet for SFxT. Online play still lists Public rooms, and Create room offers a Public
+  visibility, but neither works in this beta: open a private room and send its invitation.
+- Your name: the first start gives you one, "Player-" and four digits, so two new players can share a room. Change it
+  in Settings (Player).
 - No ranks yet: the Battle Class needs the server side, which is not live for SFxT.
 - No spectating, replays or rematch in place yet; every game goes back to the main menu.
 - Windows only in this package.
