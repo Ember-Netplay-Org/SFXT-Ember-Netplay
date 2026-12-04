@@ -31,7 +31,7 @@ void SendSteps(MenuFlowMachine& m) {
 // The steps go out, the main menu goes, and the launched battle starts and ticks.
 MenuFlowMachine InBattle() {
 	MenuFlowMachine m = AtMainMenu();
-	CHECK(!m.RequestEnterVersus(true));
+	CHECK(!m.RequestEnter(MenuEntry::Versus, true));
 	SendSteps(m);
 	m.MainMenuGone();
 	m.LaunchedBattleStarting();
@@ -56,22 +56,22 @@ void TheMainMenuIsInFrontOnceItsNoticesAreDone() {
 
 void EnteringIsRefusedWithAReason() {
 	MenuFlowMachine m;
-	CHECK(m.RequestEnterVersus(true) == EnterRefusal::NotAtMainMenu);
+	CHECK(m.RequestEnter(MenuEntry::Versus, true) == EnterRefusal::NotAtMainMenu);
 	m.MainMenuBuilt();
-	CHECK(m.RequestEnterVersus(true) == EnterRefusal::NotAtMainMenu); // its notices are still up
+	CHECK(m.RequestEnter(MenuEntry::Versus, true) == EnterRefusal::NotAtMainMenu); // its notices are still up
 	m.MainMenuTakesInput();
-	CHECK(m.RequestEnterVersus(false) == EnterRefusal::NoMenuListener);
+	CHECK(m.RequestEnter(MenuEntry::Versus, false) == EnterRefusal::NoMenuListener);
 	CHECK(m.Now() == Screen::MainMenu);
-	CHECK(!m.RequestEnterVersus(true));
+	CHECK(!m.RequestEnter(MenuEntry::Versus, true));
 	CHECK(m.Now() == Screen::EnteringVersus);
-	CHECK(m.RequestEnterVersus(true) == EnterRefusal::AlreadyEntering);
+	CHECK(m.RequestEnter(MenuEntry::Versus, true) == EnterRefusal::AlreadyEntering);
 	CHECK(!m.EmberBattle());
 }
 
 void TheCallsGoOutOnTheFirstPadUpdate() {
 	MenuFlowMachine m = AtMainMenu();
 	CHECK(!m.PadFrame()); // nothing asked
-	CHECK(!m.RequestEnterVersus(true));
+	CHECK(!m.RequestEnter(MenuEntry::Versus, true));
 	int frame = 0, steps = 0;
 	for (; frame < 200; ++frame)
 		if (m.PadFrame()) {
@@ -80,8 +80,8 @@ void TheCallsGoOutOnTheFirstPadUpdate() {
 		}
 	CHECK_EQ(steps, 1);
 	// The Versus window's confirm: kind 8 (close), then kind 3, window 14, transit 2 ("Versus").
-	CHECK_EQ(MenuFlowMachine::kEnterCalls.front().kind, 8);
-	const MenuCall& last = MenuFlowMachine::kEnterCalls.back();
+	CHECK_EQ(MenuFlowMachine::kVersusCalls.front().kind, 8);
+	const MenuCall& last = MenuFlowMachine::kVersusCalls.back();
 	CHECK_EQ(last.kind, 3);
 	CHECK_EQ(last.value, 14);
 	CHECK_EQ(last.transit, 2);
@@ -89,13 +89,13 @@ void TheCallsGoOutOnTheFirstPadUpdate() {
 
 void AnEntryTheMainMenuNeverLeavesFails() {
 	MenuFlowMachine m = AtMainMenu();
-	CHECK(!m.RequestEnterVersus(true));
+	CHECK(!m.RequestEnter(MenuEntry::Versus, true));
 	for (int frame = 0; frame < MenuFlowMachine::kEnterTimeoutFrames + 2; ++frame) m.PadFrame();
 	CHECK(m.Now() == Screen::MainMenu);
 	CHECK(m.TakeEnterFailed());
 	CHECK(!m.TakeEnterFailed());
 	// Once the main menu has gone, the VS screen and the loading take as long as they take.
-	CHECK(!m.RequestEnterVersus(true));
+	CHECK(!m.RequestEnter(MenuEntry::Versus, true));
 	SendSteps(m);
 	m.MainMenuGone();
 	for (int frame = 0; frame < 3 * MenuFlowMachine::kEnterTimeoutFrames; ++frame) m.PadFrame();
@@ -133,7 +133,7 @@ void LeaveRequestedTwiceKeepsTheFirstReason() {
 void LeaveDuringLoadingWaitsForTheFirstTick() {
 	MenuFlowMachine m = AtMainMenu();
 	CHECK(m.RequestLeave(LeaveReason::Aborted) == LeaveAnswer::NoBattle);
-	CHECK(!m.RequestEnterVersus(true));
+	CHECK(!m.RequestEnter(MenuEntry::Versus, true));
 	CHECK(m.RequestLeave(LeaveReason::Aborted) == LeaveAnswer::Pending); // while the main menu goes to Versus
 	SendSteps(m);
 	m.MainMenuGone();
@@ -155,7 +155,7 @@ void AMainMenuEndsWhateverWasUnderWay() {
 	CHECK(m.RequestLeave(LeaveReason::Developer) == LeaveAnswer::Pending);
 	m.MainMenuBuilt(); // the battle went another way: its pending leave goes with it
 	m.MainMenuTakesInput();
-	CHECK(!m.RequestEnterVersus(true));
+	CHECK(!m.RequestEnter(MenuEntry::Versus, true));
 	SendSteps(m);
 	m.MainMenuGone();
 	m.LaunchedBattleStarting();
@@ -185,7 +185,39 @@ void NothingMovesWithoutTheHooks() {
 
 } // namespace
 
+// The Customize entry: the Customize window's confirm (transit 10), the mode up once the main menu goes, no battle, no
+// leave; the next main menu ends it; a Versus entry is refused meanwhile.
+void TheCustomizeModeIsEnteredAndLeftByTheMainMenu() {
+	MenuFlowMachine m = AtMainMenu();
+	CHECK(!m.RequestEnter(MenuEntry::Customize, true));
+	CHECK(m.Now() == Screen::EnteringCustomize);
+	CHECK(m.RequestEnter(MenuEntry::Versus, true) == EnterRefusal::AlreadyEntering);
+	const EnterCalls* calls = m.PadFrame();
+	CHECK(calls == &MenuFlowMachine::kCustomizeCalls);
+	CHECK_EQ(calls->front().kind, 8);
+	CHECK_EQ(calls->back().kind, 3);
+	CHECK_EQ(calls->back().value, 14);
+	CHECK_EQ(calls->back().transit, 10);
+	CHECK(!m.PadFrame());
+	m.MainMenuGone();
+	CHECK(m.Now() == Screen::Customizing);
+	CHECK(!m.EmberBattle());
+	CHECK(m.RequestLeave(LeaveReason::Developer) == LeaveAnswer::NoBattle);
+	CHECK(m.RequestEnter(MenuEntry::Versus, true) == EnterRefusal::NotAtMainMenu);
+	for (int frame = 0; frame < 2 * MenuFlowMachine::kEnterTimeoutFrames; ++frame) CHECK(!m.PadFrame());
+	CHECK(!m.TakeEnterFailed());
+	m.MainMenuBuilt();
+	CHECK(m.Now() == Screen::MainMenuLoading);
+	CHECK(m.MainMenuTakesInput());
+	// A Customize entry the main menu never leaves fails as a Versus one does.
+	CHECK(!m.RequestEnter(MenuEntry::Customize, true));
+	for (int frame = 0; frame < MenuFlowMachine::kEnterTimeoutFrames + 2; ++frame) m.PadFrame();
+	CHECK(m.Now() == Screen::MainMenu);
+	CHECK(m.TakeEnterFailed());
+}
+
 int main() {
+	TheCustomizeModeIsEnteredAndLeftByTheMainMenu();
 	TheMainMenuIsInFrontOnceItsNoticesAreDone();
 	EnteringIsRefusedWithAReason();
 	TheCallsGoOutOnTheFirstPadUpdate();

@@ -114,6 +114,10 @@ struct BattleAddresses {
 		Code flowRow, sceneMgrCtor, sceneMgrDtor, sceneMgrOnMenu, mainMenuReady, battleUpdateTask;
 		Vtable pauseMenu;
 	} menu;
+	struct {                                                       // CustomizeData, CustomizeEditor: the custom colours
+		Code commit, editorFrame, editorCostume, selectedCode;
+		Global paletteRgba;
+	} costume;
 };
 
 const BattleAddresses* BattleAddressesFor(ExeBuild build);

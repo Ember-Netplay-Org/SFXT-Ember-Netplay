@@ -6,6 +6,7 @@
 #include <cstring>
 #include <mutex>
 #include <string>
+#include <utility>
 
 #include "GameLog.hxx"
 #include "GameString.hxx"
@@ -18,6 +19,8 @@ const char* Describe(Screen screen) {
 	case Screen::MainMenuLoading: return "main menu (loading)";
 	case Screen::MainMenu: return "main menu";
 	case Screen::EnteringVersus: return "entering Versus";
+	case Screen::EnteringCustomize: return "entering Customize";
+	case Screen::Customizing: return "customizing";
 	case Screen::BattleLoading: return "battle loading";
 	case Screen::BattleRunning: return "battle running";
 	case Screen::BattleFinished: return "battle finished";
@@ -34,6 +37,10 @@ const char* Describe(EnterRefusal refusal) {
 	case EnterRefusal::NoMenuListener: return "the main menu has no mode listener yet";
 	}
 	return "?";
+}
+
+const char* Describe(MenuEntry entry) {
+	return entry == MenuEntry::Versus ? "Versus" : "Customize";
 }
 
 const char* Describe(LeaveReason reason) {
@@ -71,9 +78,11 @@ void MenuFlowMachine::MainMenuBuilt() {
 	pendingLeave_.reset();
 }
 
-// The main menu's SceneMgr goes: an entry's way out of the main menu, or the player's own.
+// The main menu's SceneMgr goes: an entry's way out of the main menu, or the player's own. Customize has no battle to
+// move it on: the mode is up once the main menu is gone, until the next main menu is built.
 void MenuFlowMachine::MainMenuGone() {
 	if (screen_ == Screen::EnteringVersus) menuLeft_ = true;
+	if (screen_ == Screen::EnteringCustomize) screen_ = Screen::Customizing;
 	if (screen_ == Screen::MainMenu || screen_ == Screen::MainMenuLoading) screen_ = Screen::Elsewhere;
 }
 
@@ -83,20 +92,21 @@ bool MenuFlowMachine::MainMenuTakesInput() {
 	return true;
 }
 
-std::optional<EnterRefusal> MenuFlowMachine::RequestEnterVersus(bool listener) {
-	if (screen_ == Screen::EnteringVersus) return EnterRefusal::AlreadyEntering;
+std::optional<EnterRefusal> MenuFlowMachine::RequestEnter(MenuEntry entry, bool listener) {
+	if (screen_ == Screen::EnteringVersus || screen_ == Screen::EnteringCustomize) return EnterRefusal::AlreadyEntering;
 	if (screen_ != Screen::MainMenu) return EnterRefusal::NotAtMainMenu;
 	if (!listener) return EnterRefusal::NoMenuListener;
-	screen_ = Screen::EnteringVersus;
+	screen_ = entry == MenuEntry::Versus ? Screen::EnteringVersus : Screen::EnteringCustomize;
+	entry_ = entry;
 	enterFrame_ = 0;
 	menuLeft_ = false;
 	return std::nullopt;
 }
 
 const EnterCalls* MenuFlowMachine::PadFrame() {
-	if (screen_ != Screen::EnteringVersus) return nullptr;
+	if (screen_ != Screen::EnteringVersus && screen_ != Screen::EnteringCustomize) return nullptr;
 	const int frame = enterFrame_++;
-	if (frame == 0) return &kEnterCalls;
+	if (frame == 0) return entry_ == MenuEntry::Versus ? &kVersusCalls : &kCustomizeCalls;
 	// The calls are out; the main menu's SceneMgr goes once Versus starts (MainMenuGone leaves this state as it is: the
 	// battle's own start moves it on). Still at the main menu this long after: the entry failed.
 	if (!menuLeft_ && frame > kEnterTimeoutFrames) {
@@ -173,6 +183,7 @@ struct Flow {
 	std::array<FlowRedirect, kMaxFlowRedirects> redirects{};
 	std::size_t redirectCount = 0;
 	std::string lastFlow;
+	std::uint32_t press = 0; // PressMenuButton's, for the next pad update
 	// The image's functions (each target becomes its trampoline when HookSet commits).
 	void* sceneMgrCtor = nullptr;
 	void* sceneMgrDtor = nullptr;
@@ -384,14 +395,33 @@ bool EmberBattleOn() {
 	return f.machine.EmberBattle();
 }
 
-std::optional<EnterRefusal> EnterVersus() {
+namespace {
+
+std::optional<EnterRefusal> Enter(MenuEntry entry) {
 	Flow& f = F();
 	if (!Committed(f)) return EnterRefusal::NotInstalled;
 	std::lock_guard<std::mutex> hold(f.lock);
 	const bool listener = f.sceneMgr && Word(f.sceneMgr, kSceneMgrListener);
-	const std::optional<EnterRefusal> refusal = f.machine.RequestEnterVersus(listener);
-	GameLog(refusal ? "menu: Versus refused: %s" : "menu: entering Versus from the main menu%s", refusal ? Describe(*refusal) : "");
+	const std::optional<EnterRefusal> refusal = f.machine.RequestEnter(entry, listener);
+	if (refusal) GameLog("menu: %s refused: %s", Describe(entry), Describe(*refusal));
+	else GameLog("menu: entering %s from the main menu", Describe(entry));
 	return refusal;
+}
+
+} // namespace
+
+std::optional<EnterRefusal> EnterVersus() {
+	return Enter(MenuEntry::Versus);
+}
+
+std::optional<EnterRefusal> EnterCustomize() {
+	return Enter(MenuEntry::Customize);
+}
+
+void PressMenuButton(std::uint32_t buttons) {
+	Flow& f = F();
+	std::lock_guard<std::mutex> hold(f.lock);
+	f.press |= buttons;
 }
 
 bool TakeEnterFailed() {
@@ -431,11 +461,17 @@ void MenuPadsUpdated(std::uint32_t* entries) {
 	Flow& f = F();
 	if (!Committed(f)) return;
 	std::unique_lock<std::mutex> hold(f.lock);
-	const bool entering = f.machine.Now() == Screen::EnteringVersus;
+	const bool entering = f.machine.Now() == Screen::EnteringVersus || f.machine.Now() == Screen::EnteringCustomize;
 	const EnterCalls* calls = f.machine.PadFrame();
 	const bool listener = f.sceneMgr && Word(f.sceneMgr, kSceneMgrListener);
 	const bool ember = f.machine.EmberBattle();
-	if (entering && f.machine.Now() == Screen::MainMenu) GameLog("menu: Versus did not start: the main menu is still up");
+	const std::uint32_t press = std::exchange(f.press, 0u);
+	if (entering && f.machine.Now() == Screen::MainMenu) GameLog("menu: the entry did not start: the main menu is still up");
+	// On every pad with a device: the menus read the one the boot's Start made the controller.
+	if (press)
+		for (int pad = 0; pad < 4; ++pad)
+			if (static_cast<std::int32_t>(entries[pad * kPadWords]) >= 0)
+				for (const std::size_t word : {1u, 2u, 4u}) entries[pad * kPadWords + word] |= press;
 	// OnMenu may end the main menu's SceneMgr on the spot (its detour takes the lock): called without it.
 	hold.unlock();
 	if (calls && listener)
