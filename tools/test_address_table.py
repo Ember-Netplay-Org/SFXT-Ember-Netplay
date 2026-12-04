@@ -9,6 +9,7 @@ sys.path.insert(0, HERE)
 import address_table as at  # noqa: E402
 
 BATTLE = os.path.join(HERE, "..", "src", "game", "BattleAddresses.inc")
+TABLES = [BATTLE, os.path.join(HERE, "..", "src", "game", "PortAddresses.inc"), os.path.join(HERE, "..", "src", "sfxt", "GuestSites.inc")]
 
 
 class RowTests(unittest.TestCase):
@@ -23,6 +24,10 @@ class RowTests(unittest.TestCase):
         ring = at.parse_row("RING(objects, timeDirector, 0x58)", 1)
         self.assertEqual((ring.values, ring.args), ((), {"key": 0x58}))
         self.assertEqual(at.parse_row("SEED(a, b, 0x1, 0x2, 0x30)", 1).args, {"offset": 0x30})
+        site = at.parse_row('SITE(select, whc1, 0, 0x9BE42C, "WHC", "05", "00")', 1)
+        self.assertEqual((site.values, site.args), ((0, 0x9BE42C), {"guest": "WHC", "orig": "05", "patched": "00"}))
+        self.assertEqual(at.parse_row('SITE(one, hook, 0, 0x1, "ANY", "E8 00", "")', 1).args["patched"], "")
+        self.assertEqual(at.parse_row('TEXT(guests, empty, 0, 0x2, "")', 1).args, {"text": ""})
 
     def test_comments_and_blank_lines_are_no_row(self):
         self.assertIsNone(at.parse_row("// CODE(a, b, 0x1, 0x2, \"x\")\n", 1))
@@ -49,6 +54,10 @@ class RowTests(unittest.TestCase):
             self.assertEqual(table.get("VTABLE", row.group, row.field).kind, "VTABLE")
         with self.assertRaises(at.TableError):
             table.get("VTABLE", "no", "suchRow")
+
+    def test_every_table_check_addresses_checks_reads(self):
+        for path in TABLES:
+            self.assertTrue(at.read(path).rows, path)
 
 
 if __name__ == "__main__":

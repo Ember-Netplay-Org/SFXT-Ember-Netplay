@@ -8,8 +8,10 @@ tables are built from),
 read by tools/address_table.py, plus src/game/MementoTable.inc or MementoTable.Community.inc. Each row says what to
 verify:
 
-  CODE    the function sits in an executable section and starts with the row's signature
+  CODE    the function (or the patch site in one) sits in an executable section and starts with the row's signature
           (?? = a byte that differs between the builds or is relocated)
+  SITE    a guest feature's site (src/sfxt/GuestSites.inc): as CODE, its original bytes
+  TEXT    a string the code reads: in read-only data, the row's text and its NUL
   VTABLE  the vftable sits in read-only initialized data, its RTTI type descriptor (through the complete object
           locator at vftable - 4) has the row's name, and its first two slots point into code
   DATA    the global lies in a writable section
@@ -39,8 +41,10 @@ SLOTS_IN_CODE = 2
 SRC_GAME = Path(__file__).resolve().parent.parent / "src" / "game"
 # The address tables checked, each in address_table.py's row form; their RING and SEED rows name VTABLE rows (and
 # rng.emRandom) of the same table.
-TABLES = [SRC_GAME / "BattleAddresses.inc", SRC_GAME / "PortAddresses.inc"]
-VERIFIED_BY = {"CODE": "signature", "VTABLE": "rtti"}  # the row argument a CODE or VTABLE row is checked by
+TABLES = [SRC_GAME / "BattleAddresses.inc", SRC_GAME / "PortAddresses.inc", SRC_GAME.parent / "sfxt" / "GuestSites.inc"]
+# The row argument a row is checked by: a CODE row's signature and a SITE row's original bytes (both code bytes at the VA),
+# a VTABLE row's RTTI name, a TEXT row's string.
+VERIFIED_BY = {"CODE": "signature", "SITE": "orig", "VTABLE": "rtti", "TEXT": "text"}
 MEMENTO_TABLES = {"steam": "MementoTable.inc", "community": "MementoTable.Community.inc"}
 MEMENTO = re.compile(r'^\s*\{(0x[0-9A-Fa-f]+), 0x[0-9A-Fa-f]+\},\s*// (.+)$')
 RECORD_SLOT, RECORD_KEY_AT, RECORD_SPAN = 6, 0x32, 0x160
@@ -116,6 +120,15 @@ def check_vtable(image, va, name):
         if target is None or not image.in_code(target):
             return f"slot {slot} ({target and hex(target)}) does not point into code"
     return None
+
+
+def check_text(image, va, text):
+    section = image.section(va)
+    if section is None or section[5] & (EXEC | WRITE):
+        return "not in read-only data"
+    wanted = text.encode("latin1") + b"\0"
+    found = image.read(va, len(wanted))
+    return None if found == wanted else f"holds {found!r}, wanted {wanted!r}"
 
 
 def check_data(image, va):
@@ -268,8 +281,10 @@ def main(argv):
             layout += 1
             continue
         checked += 1
-        if kind == "CODE":
+        if kind in ("CODE", "SITE"):
             problem = check_code(image, va, verify)
+        elif kind == "TEXT":
+            problem = check_text(image, va, verify)
         elif kind == "DATA":
             problem = check_data(image, va)
         elif kind == "RING":

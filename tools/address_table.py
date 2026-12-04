@@ -1,4 +1,5 @@
-"""Reads an X-macro address table: src/game/BattleAddresses.inc and every table written in its row form. Each line is a
+"""Reads an X-macro address table: src/game/BattleAddresses.inc and every table written in its row form (PortAddresses.inc,
+src/sfxt/GuestSites.inc). Each line is a
 row, a // comment or blank. A row is KIND(group, field, ...), its arguments after group and field set by its kind in
 KINDS: one number per build (BUILDS order), then the kind's named arguments, a quoted text or a number. A line that is
 none of these, or a row whose arguments do not fit its kind, is an error: the C++ side (the X macros) would not build
@@ -24,6 +25,8 @@ KINDS = {
     "OFFSET": (PER_BUILD,),
     "RING": (("key", int),),
     "SEED": (PER_BUILD, ("offset", int)),
+    "SITE": (PER_BUILD, ("guest", str), ("orig", str), ("patched", str)),
+    "TEXT": (PER_BUILD, ("text", str)),
 }
 
 _ROW = re.compile(r"^(\w+)\((.*)\)$")
