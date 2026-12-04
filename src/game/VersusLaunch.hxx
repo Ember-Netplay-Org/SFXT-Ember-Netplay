@@ -34,11 +34,16 @@ namespace sfxt::game {
 // (<CODE>_<costume>_<colour>.obj.emm) from 0: the material the fighter is drawn with. `palette` is the request's
 // customisation block (chara info +0x28): one palette id per colour cluster of the costume (skin, hair, cloth, ...), as
 // the game's own select copies a save slot's ten ids into it (PaletteIds.hxx).
+// A fighter's five gem slots (chara info +0x50): gem ids of the game's gem table (boost 1..~344, assist 500..562;
+// S 0xF3B500), 0xFFFF for an empty slot. Rooms launch with none; the lab's developer launch may equip some.
+using Gems = std::array<std::uint16_t, 5>;
+constexpr Gems kNoGems{0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF};
 struct LaunchFighter {
 	std::array<char, 4> code{}; // "RYU" and its end
 	int costume = 0;
 	int colour = 0;
 	Palette palette{};
+	Gems gems = kNoGems;
 };
 struct LaunchTeam {
 	LaunchFighter point, partner;
