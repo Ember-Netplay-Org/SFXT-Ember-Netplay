@@ -89,7 +89,10 @@ SyncTestLab* SyncTestLab::Install(const LabOptions& options, netplay::LogSink lo
 	netplay::Logf(log, "lab: %s exe", game::Name(std::get<game::ExeBuild>(build)));
 	NoErrorDialogs();
 	std::unique_ptr<SyncTestLab> lab(new SyncTestLab(options, std::move(log), takeLabBattle, std::move(dataDir), *addresses));
-	if (!lab->Hook(matchStarted, why)) return nullptr;
+	if (!lab->Hook(matchStarted, why)) {
+		netplay::Logf(lab->log_, "lab: not hooked: %s", why->c_str());
+		return nullptr;
+	}
 	return lab.release();
 }
 
