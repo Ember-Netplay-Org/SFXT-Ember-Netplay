@@ -2,9 +2,9 @@
 
 #include <intrin.h>
 
+#include <algorithm>
 #include <cstring>
 
-#include "game/battle/ActorComponents.hxx"
 #include "game/battle/VfxContainer.hxx"
 
 namespace sfxt::game {
@@ -66,22 +66,19 @@ void VfxEffectLinks::Save(std::uint32_t frame, const BattleSystem& s) {
 		for (std::size_t i = 0; i < view.Capacity(); ++i) {
 			const std::uint32_t actor = view.Owner(i).object;
 			if (!actor) continue;
-			if (const auto visual = Get<std::uint32_t>(actor, vfx_visual::kVisual)) {
-				if (f.visualCount == kMaxObjects) {
-					f.overflowed = true;
-				} else {
-					VisualWords& saved = f.visuals[f.visualCount++];
-					saved.visual = visual;
-					for (std::size_t w = 0; w < saved.words.size(); ++w) saved.words[w] = Get<std::uint32_t>(visual, vfx_visual::kUnsavedWords[w]);
-				}
+			const auto visual = Get<std::uint32_t>(actor, vfx_visual::kVisual);
+			if (!visual) continue;
+			if (f.visualCount == kMaxObjects) {
+				f.overflowed = true;
+				continue;
 			}
-			for (std::size_t kind = 0; kind < kKinds; ++kind) {
-				if (!vtables_[kind]) continue;
-				const std::uintptr_t visual = actor_components::FirstOfClass(actor, vtables_[kind]);
-				if (!visual) continue;
-				if (f.count == kMaxLinks) f.overflowed = true;
-				else f.entries[f.count++] = {static_cast<std::uint32_t>(visual), static_cast<Kind>(kind), Read(visual)};
-			}
+			VisualWords& saved = f.visuals[f.visualCount++];
+			saved.visual = visual;
+			for (std::size_t w = 0; w < saved.words.size(); ++w) saved.words[w] = Get<std::uint32_t>(visual, vfx_visual::kUnsavedWords[w]);
+			// The object's one visual is its particle or trace visual, or neither (a model's): the link is the visual's own.
+			const auto kind = std::find(vtables_.begin(), vtables_.end(), Get<std::uintptr_t>(visual, 0));
+			if (kind == vtables_.end() || !*kind) continue;
+			f.entries[f.count++] = {visual, static_cast<Kind>(kind - vtables_.begin()), Read(visual)};
 		}
 	});
 }

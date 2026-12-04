@@ -87,7 +87,7 @@ struct VfxEffectLinksRestore {
 class VfxEffectLinks {
 public:
 	static constexpr std::size_t kMaxObjects = 32 * 128;      // 32 containers of at most 128 objects
-	static constexpr std::size_t kMaxLinks = kMaxObjects * 2; // two visuals each at most
+	static constexpr std::size_t kMaxLinks = kMaxObjects;     // one visual each (the object's +0x60), particle or trace
 
 	// The two kinds of visual, each with its own engine.
 	enum class Kind : std::uint8_t { Particle, Trace };
@@ -96,6 +96,8 @@ public:
 
 	VfxEffectLinks();
 	// The links of every object of every Vfx container of `s` (each container's owner array: listed or not), for `frame`.
+	// An object's one visual is the one its +0x60 names (a particle or trace visual has the link; a model's has none): no
+	// component search (it was most of a save's effects step: 0.20-0.25 of 0.26-0.31 ms under Proton).
 	void Save(std::uint32_t frame, const BattleSystem& s);
 	// The links saved for `frame` back, of the kinds whose engine restored that frame.
 	VfxEffectLinksRestore Restore(std::uint32_t frame, Engines restored);
