@@ -40,7 +40,7 @@ RoomLaunch BattleLaunchFromRoom(const RoomMatch& match) {
 	const std::optional<roster::StageFloor> stage = roster::VersusStageOf(match.stage);
 	if (!stage) return LaunchRefused{EntryRefusal::UnsupportedStage, "stage choice " + std::to_string(match.stage)};
 	launch.stage = Code(roster::StageAt(stage->stage)->code);
-	launch.floor = stage->floor;
+	launch.floors = stage->floors;
 	launch.rounds = match.rounds;
 	launch.roundSeconds = match.roundSeconds;
 	launch.seed = match.seed;

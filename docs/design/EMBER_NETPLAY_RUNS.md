@@ -428,7 +428,7 @@ The crash record now writes its file before any lock or heap and its dump on its
   stepped aside for the room battle after one picture. Not done: a look at the team page in the live game at 1280x720
   and 1600x900 (it needs input).
 
-### State and next steps, in order (part 7's handover)
+### State and next steps, in order (part 7's handover; superseded by part 8)
 
 State: `ember/integration` at the commit that adds this section. Merged: `ember/game` c6c74f3c (77062e65 and 510b59df included), `ember/determinism-2` 4534cea5, library `sfxt/lib` 2a7852bd3 (unchanged). Laptop rigs: `~/sf4/scratch/sfxt/int/rig` and `rig2`, both staged with the last build. Kept runs: `runs/`, frame streams and grabs `keep/` (several GB: prune once read), analyses `ana/`.
 
@@ -444,3 +444,196 @@ State: `ember/integration` at the commit that adds this section. Merged: `ember/
    non-720p size: these need input and the display lock.
 6. Review leftovers: a library crash recorder both SFV and SFxT configure; DevGrab's stream closed on exit; PresentProbe
    split by concern.
+
+## 2026-12-04 night, Part 8: native Windows, Windows v Proton, floor changes, the pictures' writer, sound, Auto's bands
+
+Fourth integration engineer. Merges: `0d94f8fb` (`ember/game` 85c0d3b4: bot profiles, the coverage line, the Eva stage
+slots and seeds), `8d582782` (a405704e: `GameBattle::SetSignalWatch`), `9b7292c8` (d889dd65: named stage signals, the
+camera's E12 padding), `0489c599` (e2f24dc3: sword trails and visual cancel requests restored with the frame). Every build
+green on the laptop (93 tests; `SfxtOnlineBuildRows` timed out twice under load and passed alone in 0.8 s; one build
+made no receipt because a tool wrote into the tree while it built: run tools from copies, not from the build tree).
+`check_addresses.py`: Steam 184 of 184 (11 absent) and Community 194 of 194 through 9b7292c8; after 0489c599 Steam 187 of
+187 (11 absent), Community 197 of 197. Builds run in games: 8ece1cef (the inherited tip), 7ecd1d2d, 31e1e985, 38d59c8e,
+addf7870, f6bfab96, 44c07083, bb95ea9e.
+
+New tools and switches: `lab/NetplayCoverage` (the coverage line in room matches, with `coverage: frame F: <key>` per
+event), `SFXT_LAB_SOUND` in room matches (every play, real start and stop), `SFXT_DEV_RECOLOUR`, `tools/sound-pair.py`,
+`tools/event-pair.py`; desktop `laptop-setup\windows\sfxt-int-run.ps1` (starts, runs, streams, picks), `sfxt-wvp.sh`
+(Windows v Proton through the real room and helpers), `sfxt-pass-win.sh`; laptop `~/sf4/scratch/sfxt/int/cov2.sh`
+(a set with the probe, sound log and streams of match 1), `wvp.sh`, `pass-proof.sh`, `sheet.py`, `pairat.py`,
+`queue-*.sh`. `int-grabs.sh` grabs the room 1 s after the seat (5 s caught the match's black load), and a set moves
+the last run's log away before the grabber starts (it read the old log's lines).
+
+### Item by item
+
+| Item | Verdict | Evidence |
+|---|---|---|
+| 1. Rebuild, tests, addresses, delay-0 regression | done | 8ece1cef already built (93 pass); q1-d0-reg 3 matches 431/431, every rollback depth 1, shown frame never went back (1-round 30 s matches: all three ended by time over) |
+| 2a. Native Windows starts | **20 of 20** to the shell at the main menu | `started sf4-net.exe` in 281 ms once, then 15-31 ms; main menu 10.9-13.9 s, shell 16.2-21.4 s after the launcher; no 5 s line, no hang, no crash (`D:\sfxt-test\int\runs\starts*.out`) |
+| 2b. Windows v Proton netplay | **works, checkpoints equal** | w1-d2 563/563, w2-d0 732/732, w3-floors-d0 362/362 with two floor changes; results agree, both back in the room; pictures of confirmed fight frames: w2 9,766 at p50 0.19 / p99 1.73, w3 p50 0.27 (16 fight frames over 3; the rest of the 733 over 3 are the outro after the result, which the two copies play at different times) |
+| 2c. Sparks and auras on Windows | **drawn**, as on Proton | the same frames side by side (Windows below): `netplay-shots\wvp\w2-effects-proton-top-windows-bottom.png`; 3 frames of 9,766 differ by more than 3 grey levels: a burst laid out differently (frame 4642) |
+| 3. The costume pass's stutter | **fixed** (ffc2c99a, d57799a9, addf7870, bb95ea9e) | native Windows pw1/pw2: grab 15-20 ms in the game's frames, encode and write 53-59 ms on the writer's thread; menu windows p50 16.7, p99 16.7-17.0, max 29-46 ms, 3-6 frames over 20 ms per 900 (each: the game changing the editor's model 22-26 ms plus the grab's readback 10 ms in the present); none of the 76-95 ms frames. Steps aside for the room match (pw1, pw2) and resumes after it (pw2 on addf7870: 27 pictures after the match; pw1 before the fix: none, the seat counted post-match as a match on its way). pw3 on 0489c599 (the pass moves on once the frames are taken): 31 pictures in 150 s, windows p50/p99 16.7, the longest frames the game's own (entering Customize 53-77 ms, "game" part) |
+| 4. Unverified list | see "The unverified list" | |
+| 5. Sound under rollback | **one defect** (core, to main) | see "Sound" |
+| 6. Auto at 81-100 ms | **SF4's bands** (38d59c8e) | see "Auto delay" |
+| 7. Review items | done | DevGrab's stream destructor, PresentProbe split by concern (31e1e985); a library crash recorder: described for main, not done. Two thermo-nuclear reviews of this part's commits (subagents); findings fixed in d57799a9 and bb95ea9e (see "Review") |
+
+### Floor changes ("wall breaks"): found, fixed, proven
+
+No Ember battle could change floor. The Setting's stage group is {descriptor, floor, 0, gate}; the game's own Versus stage
+select (S 0x9A8A70) builds {stage, 0, 0, 1} and clears the gate when a floor is chosen; Flow::Main::RoundOver asks
+S 0xBB4FC0, which needs a KO, the gate and a next floor. VersusLaunch wrote 0 into the gate (FRaccie's FillRequest did too).
+12206e57 adds the typed floor choice (All floors, the default, or a fixed floor, as the original), the gate in
+`BattleLaunch`, `game::StageGroup` and the picker's Floor row (All floors first). Decided by the coordinator, reversible.
+
+| Set | Build | Stage | Profiles A v B | Delay | Rules | Result (rounds) | How rounds ended | Floor changes | Checkpoints | Confirmed pictures |
+|---|---|---|---|---|---|---|---|---|---|---|
+| f1-floors-bo3 | 38d59c8e | MSR all floors | standard v idle | 0 | 3 x 99 | 2-0 (2) | KO, KO | 1 (frame 4094, both copies) | 281/281 | 6,354 frames p50 0.12; the change's 121 frames 0.00 |
+| f2-floors-bo5 | 38d59c8e | MSR all floors | standard v idle | 0 | 5 x 99 | 3-0 (3) | KO x 3 | 2 (3931, 6911): floor 1 -> 2 -> 3 | 381/381 | 9,313 frames p50 0.08; both changes' windows at most 1.14 |
+| f3-floors-jur | 38d59c8e | JUR all floors | corner v tags | 0 | 3 x 99 | 1-2 (3) | KO, KO, KO | 1 (JUR has two floors; round 2's KO ends on RoundResultDemo) | 388/388 | |
+| k4 (new build) | 38d59c8e | MSR all floors | throws v fireballs | 0 | 3 x 30 | 2-1 (3) | time over (Finish to RoundResultDemo 123 frames, no floor change), KO (floor change), KO | 1 | 299/299 | |
+| k5 (new build) | 38d59c8e | HFP all floors | pandora v standard | 0 | 3 x 99 | 1-2 (3) | KO (floor change), KO (last floor), round 3 ran 93 s | 1 | 479/479 | |
+| z2-final-floors (the last build, 0489c599) | 0489c599 | MSR all floors | standard v tags | 0 | 3 x 99 | 1-2 (3) | KO, KO, KO | 2 (3015, 6441) | 375/375 | rollbacks 1175 / 1249, up to 7 deep; sound keys 1016 on both |
+| w3-floors-d0 (Windows v Proton) | 38d59c8e | MSR all floors | corner (laptop) v pandora (Windows) | 0 | 3 x 99 | 1-2 (3) | KO, KO, KO | 2 (3472, 6502) on both | 362/362 | three floors equal on both: `netplay-shots\wvp\w3-floors-proton-top-windows-bottom.png` |
+
+Pictures of the three floors on both copies: `netplay-shots\floors-f2-bo5-three-floors.png`. **A rollback across the
+change cannot happen**: from the KO to the next round's Fight every frame ignores the players (`InputsIgnored`), and the
+session tells GGPO (`ggpo_set_inputs_ignored`), so nothing is predicted there. The nearest: rollbacks in the 60 frames
+before each KO (B: 5, 6, 1), every checkpoint equal after.
+
+### The coverage sets
+
+Profiles from ember/game 85c0d3b4. Sets on 7ecd1d2d logged the coverage flows but not the signals' names; the floor
+change was impossible on every build before 12206e57 (the gate).
+
+| Set | Build | Stage | Profiles A v B | Delay | Rules | Matches: result (rounds) | Checkpoints | Rollbacks per battle (deepest) |
+|---|---|---|---|---|---|---|---|---|
+| c1-d0-msr | 8ece1cef | MSR/0 fixed | mix v tags (old) | 0 | 3 x 99 | 2-0, 1-2 | 709/709 | 1083-1698 (1-7) |
+| u1-d2 | 7ecd1d2d | UWZ | standard v supers | 2 | 3 x 99 | 2-0, 2-1 | 562/562 | 0-2 |
+| u1-d0 | 7ecd1d2d | UWZ | standard v supers | 0 | 3 x 99 | 2 matches, 1-2 last | 589/589 | 762-1895 (1) |
+| k1-corner-msr | 7ecd1d2d | MSR/0 fixed | corner v corner | 0 | 3 x 99 | 2-0, 2-0 | 854/854 | 412-1274 (7) |
+| k2-assault-tags-hfp | 7ecd1d2d | HFP/0 fixed | assault v tags | 0 | 3 x 99 | 1-2, 2-1 | 788/788 | 1086-1935 (7) |
+| k3-supers-crossarts-jur | 7ecd1d2d | JUR/1 fixed | supers v crossarts | 0 | 3 x 99 | 0-2, 2-0 | 566/566 | 1492-1676 (7) |
+| k4-throws-fireballs-timeover | 7ecd1d2d | MSR/1 fixed | throws v fireballs | 0 | 3 x 30 | 0-2, 1-2 | 496/496 | 796-1840 (5) |
+| k5-pandora-standard | 7ecd1d2d | MSR/2 fixed | pandora v standard | 0 | 3 x 99 | 2-0, 2-0 | 549/549 | 589-1139 (4) |
+| k6-recolour | 7ecd1d2d | UWZ | standard v standard | 2 | 1 x 30 | 1-0, 0-1 | 285/285 | - |
+| w1-d2 (Win v Proton) | 7ecd1d2d | JUR/0 fixed | corner v pandora | 2 | 3 x 99 | 0-2, 2-0 | 563/563 | 0 / 4 (2) |
+| w2-d0 (Win v Proton) | 7ecd1d2d | JUR/0 fixed | corner v pandora | 0 | 3 x 99 | 1-2, 1-2 | 732/732 | 1430-1562 / 792-800 (1-3) |
+| r6-rtt90-d1 | 7ecd1d2d | HFP/1 fixed | standard v tags | 1 | 3 x 99 | 2-1 | 489/489 | 2167 / 2222 (5) |
+| r6-rtt90-d2 | 7ecd1d2d | HFP/1 fixed | standard v tags | 2 | 3 x 99 | 1-2 | 457/457 | 1767 / 1794 (7) |
+
+How rounds ended: no "MatchDrawDemo" or "RoundDoubleKODemo" in any coverage line, so no draw and no double KO was reached;
+q1's 1-round 30 s matches ended by time over (frame 3028 = first fight frame + 30 s). A KO plays about 360 frames from
+Finish to the next request, a time over about 120 (k4 round 1). The coverage line names only the stage's own signals
+(TORNADO, BLOW, COMBO, KO, BOUND_S/L, FLOOR_START, *_FALLING/_LANDING) and the flow; tags, Cross Assault, Pandora, supers
+and gems never appear in room matches, and the Match director's tallies are not logged (sent to main). Tags, supers and
+Cross Assault were therefore seen in pictures only (k2, k3 sheets), not counted.
+
+### Pictures of the same confirmed frames, two copies at equal size
+
+| Run | Delay | Frames | p50 / p99 / max (grey levels) | Over 3 | What differs |
+|---|---|---|---|---|---|
+| u1-d2 (UWZ, after 77062e65/735006cf) | 2 | 1,488 | 0.00 / 0.00 / 0.00 | 0 | nothing (was 42 of 1,276 on w5b) |
+| u1-d0 (UWZ) | 0 | 1,484 | 0.10 / 1.47 / 1.86 | 0 | motion blur on a fighter on one copy only, the frame after a depth-1 rollback (frame 1925: copy A blurs Ryu, B does not): presentation, the blur's previous pose after a replay; not reported as a desync |
+| w2-d0 (Windows v Proton, JUR) | 0 | 9,766 | 0.19 / 1.73 / 3.25 | 3 | an effect burst laid out differently (frames 2975, 4642, 9028) |
+| f1, f2 (MSR all floors) | 0 | 6,354, 9,313 | 0.12, 0.08 / 2.93, 2.74 / 3.95, 5.28 | 66 in f2 | the KO screens' slow motion at the round's end (frames 9444-9446, left half) |
+| t1-trails-d1 (0489c599: e2f24dc3's trails; Yoshimitsu & Vega v Rolento & Ibuki, UWZ, delay 1, A's GGPO 50 ms each way: depths 2:721 3:936 4:54 5-8:8 on A) | 1 | 3,083 | 0.00 / 7.29 / 14.96 | 68 | only around the two KOs (frames 2976-3047, 7125-7154): the K.O. banner's animation is at another point on each copy (`netplay-shots	1-ko-banner-f3005.png`); the sword trails and every other effect match; 289/289 checkpoints, 2-0 |
+| r6-rtt90 (HFP, 100 ms RTT) | 1, 2 | 5,452, 7,921 | 2.79, 2.49 / 8.79, 5.74 / 17 | 2,409, 3,163 | The Half Pipe's crowd: the stage's people are live-only presentation since E8 and drift apart between copies when rollbacks are many; the fighters' half (left) stays at 0.1-0.2 |
+
+### Sound under rollback (SFXT_LAB_SOUND, tools/sound-pair.py)
+
+Real starts per battle keyed by (stub frame, category, sheet, cue); "only here": a key the other copy never started
+(a predicted frame's sound, all of them inside a rollback of that copy); "restarted": a key started more often on one copy.
+
+| Run | Delay, RTT | Real starts A / B per battle | Keys on both | Only on one copy | Restarted on one copy | Rollback depths |
+|---|---|---|---|---|---|---|
+| u1-d0 | 0, LAN | 691/691, 913/911 | 690, 909 | 0 | 3 (A), 1 (B) in battle 2 | 1 only |
+| k1, k2 | 0, LAN | 819-1197 each, equal | all | 0 | 0 | up to 7 |
+| k3 | 0, LAN | 1327/1329, 820/821 | 1326, 820 | 2, 1 (B) | 0 | up to 7 |
+| w1-d2, w2-d0 (Win v Proton) | 2 and 0 | 791/791, 619/619 (w1) | all | 0 | 0 | up to 3 |
+| r6-rtt90-d1 | 1, 100 ms | 1621/1617 | 1605 | 12 / 10 | 2 / 0 | up to 5 |
+| r6-rtt90-d2 | 2, 100 ms | 1502/1501 | 1498 | 2 / 3 | 2 / 0 | up to 7 |
+
+No confirmed sound is missing on either copy. Sounds of predicted frames are heard on the rolling copy only (0-2 per
+battle on a LAN, 10-12 at delay 1 and 100 ms). **Defect (core, sent to main):** a sound with no cue length (cat 5, sheet 2
+cue 2: its stub never ends) that the game stops in a frame's first play is started AGAIN after a depth-1 rollback that
+replays that frame: the replay does not repeat the stop, Sync finds the stub alive and starts a new real sound (u1-d0 A,
+frames 7361-7368: "real 02df0005 follows stub 0102ff05 of frame 7361 ... started at frame 7368"). Deep rollbacks (6-7 in
+k2, r6-d2) started nothing twice beyond that.
+
+### Auto delay between 81 and 100 ms
+
+Two copies on The Half Pipe, A's GGPO behind `udp_impair.py --delay 45 --jitter 5` (ping 100 ms median, 113-115 p95),
+forced delays (the proxy is on GGPO's socket only, so Auto's room-route check would see the LAN):
+
+| Delay | Rollbacks A / B | Depths (A) | Mean depth | Corrections a player sees (fighter moved > 0.1) | Fighters moved in |
+|---|---|---|---|---|---|
+| 1 | 2167 / 2222 | 1:276 2:1252 3:577 4:59 5-6:3 | 2.2 | 31 / 23 | 151 / 127 |
+| 2 | 1767 / 1794 | 1:1239 2:450 3:44 4:7 5-6:20 7-8:7 | 1.4 | 5 / 3 | 42 / 43 |
+
+Delay 1 is not clearly fine: SFxT now uses SF4's bands (38d59c8e; the reason is in `SfxtGame.cxx`).
+
+### The unverified list
+
+| Check | Verdict | Evidence |
+|---|---|---|
+| Rematch with a changed seat payload | launches with the new payload on both copies | k6: B's Ken Custom 1 (save ids 24...) in match 1, `SFXT_DEV_RECOLOUR=0,0` before match 2: the Setting's chara info for slot 2 has ids 24.0... in battle 1 and 0... in battle 2 on BOTH copies; Setting diff 0 values in both; 285/285. SFxT has no rematch in place: every game leaves for the main menu and launches again from the room |
+| The six room/VS/result screenshots with an edited colour | taken | `netplay-shots\k6-edited-colour\` (the room 5 s after the seat was the match's black load: the grabber now waits 1 s; the room after the set, the VS screen with the purple Ken on both copies, fight, result) |
+| The host leaves, kicks or closes while the guest is in the colour editor | no crash, no stuck state; the visit stays the player's | `SFXT_DEV_HOLD`, `SFXT_DEV_LEAVE=seat:/kick:/close:` (f6bfab96, 44c07083, bb95ea9e). Leave: the guest becomes the room's leader (term 2), stays in the editor and in the room. Kick: "You were removed from the room", the helper closes the room, the guest stays in the editor (grabs `keep/r8-editor-kick` on the laptop). Close (0489c599): "The room was closed.", the helper closes the room, the guest stays in the editor. Leaving the editor after it (the way back to the shell) needs presses: not run |
+| Fullscreen, a resolution change while Ember is up | NOT DONE | needs input and the display lock |
+| The shell's pages at 1280x720, 1600x900, 1920x1080 | NOT DONE | needs input |
+| The editor at a non-720p size | NOT DONE | needs input |
+| UWZ same-size delay-0 stream | done | u1-d0 above |
+| w5b frame 2100's particles | a counter hit's burst, drawn as red debris and purple lightning on one copy and a white-yellow flash on the other (`netplay-shots\w5b-f2100-counter-burst-before-reseed.png`): the hit spark's particles took each process's own random numbers. Superseded: u1-d2 (same setup on the build with 735006cf) has no frame over 0.00 |
+| The purecall record re-run | works | `crash: kind=purecall ... message=pure virtual call`, callers SfxtSidecar.run.dll+d961 and +8da1 (no more "?+ffffffff"); two stack words that point outside any module print as "?+1005e8" |
+
+### A whole first start on native Windows (pw4, 0489c599, empty picture cache)
+
+155 looks in 392 s, none given up; the backdrop made from 39 grabs once, every picture framed again by the writer; the menu's
+900-frame windows p50 16.7 and p99 16.7 throughout (one 19.6), the longest frames the game's own (Customize's model loads,
+32-79 ms, 3-6 per window), and 16.7-16.8 at most once the pass and the framing are over. `ember/training` ce50f7f5 (a
+backdrop that cannot be made tried again every frame, 300 ms each) patches the old FrameLooks and does not apply here: the
+framing is one writer job asked once per process, so its retry cannot happen on this line; when training merges, take this
+side of SfxtLookCache.cxx.
+
+### Review (two thermo-nuclear passes by subagents over this part's commits)
+
+Fixed: a LookGrab called again on a finished grab while the writer was full (it reset the two-backdrop grab); a late
+report completing the next grab of the same look; the backdrop's six-state enum and the recrop queue (now one writer job);
+no PNG encoded on the game thread even when the writer's thread cannot start (then no pass); `.part` files swept; the frame
+stream's destructor drains without waiting; one floor-choice type for both layers (`game::Floors`, private parts) carried
+by `BattleLaunch`, one list of a stage's choices (`roster::FloorChoices`); a Floor step on a one-floor stage; the dev room's
+leave grammar, a departure that resends until it takes, the hold as a deadline; stale words. Left, described for their
+owners: the coverage watch's request offset is copied from SyncTestLab (`Coverage::WatchFlow` would own it, the lab's);
+`SoundLine` is a third logging trampoline because `SoundLog::Sink` is a raw function pointer (core); the Python tools parse
+the probe's lines with three regexes (one `tools/sfxtlog.py` would serve all); the pass's lifecycle is five fields in
+`SfxtCostumes` (a variant would hold it); the pick file has no version, so an old file's `floor: 0` on a multi-floor
+stage reads as fixed floor 1 (what it meant: the old builds never changed floor).
+
+### State and next steps, in order
+
+State: `ember/integration` at the commit that adds this part; merged `ember/game` e2f24dc3, library `sfxt/lib` 2a7852bd3
+(unchanged). Last build 0489c599 (94 tests). Laptop rigs `rig` (0489c599) and `rig2` staged; rig configs at 1280x720 on
+both copies; rig2 copy B's save holds the costume lane's edited Ken (Custom 1 = 24). Desktop rig `D:\sfxt-test\int`
+(game copy, `ember\` with 0489c599, `documents-base`). Kept: laptop `runs/`, `ana/` (pair PNGs and TSVs), the grabs; the
+streams are deleted.
+
+1. The core's sound defects (sent to main): a no-length stub stopped in a frame's first play restarts after a replay of that
+   frame (cat 5 sheet 2 cue 2, cat 7 sheet 13 cue 11); a cue -2 sound played in a frame a restore puts back never plays
+   (k5: cat 6/8 sheet 1 cue 95). Re-run `tools/sound-pair.py` on a delay-0 set once fixed: "restarted" and "only here,
+   no rollback near" must be 0.
+2. The coverage line in room matches names only the stage's signals and logs no director tallies (sent to main); until it
+   does, tags, Cross Assault, Pandora and supers are seen in pictures only.
+3. Presentation that differs between copies under rollback (not desyncs; each its owner's call): the K.O. banner's
+   animation phase (t1), motion blur the frame after a depth-1 rollback (u1-d0 f1925), The Half Pipe's crowd when rollbacks
+   are many (r6).
+4. Needs input (laptop, display lock): fullscreen; a resolution change in the game's options while Ember is up; the shell's
+   Home, room, units board, picker, team page with cut-outs, notice pages and fight chat at 1280x720, 1600x900,
+   1920x1080; the editor at a non-720p size; leaving the colour editor after a kick or close (presses: `SFXT_PRESS` with
+   Back, 0x80) to see the removal notice.
+5. Floors: Kate's confirmation of All floors as the default (the coordinator decided it, reversible); the training
+   branch's launch should default to All floors (`SFXT_FORCE_STAGE=CODE`).
+6. A Windows-v-Proton set with a Pandora activation located by frame (the coverage line cannot name it yet) to close the
+   aura question beyond the pictures (w2/w3 show the auras and sparks drawn alike).
+7. The pass's long frames left: the grab's readback and cut-out solve take 10 ms in the present on 3-6 frames per 900;
+   moving the solve to the writer would leave only the readback.

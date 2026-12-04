@@ -46,7 +46,9 @@ or colour the first, a partner equal to the point the next fighter).
   Pandora's Box; 11 entries). The game names a stage by code and floor
   (`SFXT_FORCE_STAGE="ELV/0"`, `Match.cxx` header and `StageLookupHook`;
   `fields` has `floor_count` 1 to 3). A stage choice in a room is
-  `stage * 4 + floor` (`StageChoice`), floors from 0 as in `ELV/0`.
+  `stage * 4 + slot` (`roster::StageChoice(stage, Floors)`): slot 0..2 a fixed floor (from 0, as in `ELV/0`; only on a
+  stage with more than one floor), slot 3 All floors (start on floor 0, the floor-change gate set). The launch writes the
+  Setting's stage group as the game's own Versus stage select does (S 0x9A8A70): {descriptor, floor, 0, gate}.
 - Gems and voice are filled by the game's own fallback in forced matches
   (`Match.cxx` FillRequest: "no gems, voice 0").
 
@@ -95,7 +97,8 @@ mirror each other (not restricted here).
    the two boss stages (ANT, PDB) are offered in Versus is not verified.
 4. **Stage floors** are taken as 0-based from `ELV/0` only; the number of
    selectable floors per stage is `floor_count`, which is not verified against
-   the stage-select screen.
+   the stage-select screen. The select's rule for the gate is read from its code (S 0x9A8A70): no floor chosen gives
+   {stage, 0, 0, 1}, a chosen floor n gives {stage, n, 0, 0}.
 5. **Roster order** on the game's select screen is not read; id order is
    const.lua order, not the screen's.
 6. English names are Ember's own table in the tool (the game's `name` fields are

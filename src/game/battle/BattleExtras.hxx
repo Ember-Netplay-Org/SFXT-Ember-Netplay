@@ -58,7 +58,8 @@ enum class RegionKind : std::uint8_t {
 	FighterTail,  // copied back except its live words
 	Motion,       // copied back except the current Action shared_ptr
 	EmbeddedSeed, // written back only where an EmRandom still holds it
-	Camera,       // copied back as it was saved; presentation, so hashed in one process only (HashMasks)
+	Camera,       // the camera actor's state: copied back as it was saved
+	CameraLens,   // one of its EmCameras: the same, with masks of its own layout (HashMasks)
 };
 
 // Which row of the gap list a region is (the table above), for names in dumps and synctest reports.

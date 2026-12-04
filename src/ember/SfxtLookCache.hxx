@@ -44,9 +44,11 @@ constexpr std::uintmax_t kFolderLimit = 128ull << 20;
 
 // The stamp of this game's data and the grab format; none until the game data's fingerprint has been read.
 std::optional<CacheStamp> GameStamp();
-// Opens the folder for `stamp` (emptied and stamped again when it holds another's), notes the looks taken, and marks
-// every picture for recropping when it was framed by another rule.
-void OpenLooks(const CacheStamp& stamp);
+// Opens the folder for `stamp` (emptied and stamped again when it holds another's; files a write left unfinished are
+// swept), notes the looks taken, marks every picture for recropping when it was framed by another rule, and starts the
+// writer. False, logged, when the writer's thread cannot start: then no picture is taken (none is ever encoded on the
+// game thread).
+bool OpenLooks(const CacheStamp& stamp);
 // A look whose source grab is in the folder.
 bool HasLook(const LookKey& key);
 // A look's picture: its file, and whether it is the figure cut out (else the walled picture, an opaque rectangle).
@@ -58,14 +60,14 @@ struct LookPicture {
 std::optional<LookPicture> PictureFile(int fighter, int costume);
 // Grows each time pictures are written again (a recrop): the picker lets its decoded ones go.
 std::uint32_t PicturesRevision();
-// The writer can take a look now (WriteLook); else the caller keeps its sources and asks again next frame.
-bool WriterHasRoom();
 // Hands `sources` to the writer as `key`'s: its cut-out, source and picture are encoded and written there, and the look
-// joins the index once they are (TakeWrittenLook). Only when WriterHasRoom.
-void WriteLook(const LookKey& key, sfxt::preview::LookSources sources);
+// joins the index once they are (TakeWrittenLook). `note` rides along to the report (what the grab held). The pass hands
+// over one look per settle of the editor (CostumePass::kSettleFrames), far slower than the writer takes them.
+void WriteLook(const LookKey& key, sfxt::preview::LookSources sources, std::string note);
 // A look the writer has finished with: written (its picture is in the folder), or why not.
 struct LookWritten {
 	LookKey key;
+	std::string note;
 	std::string failure; // empty: written
 	long long writeMs = 0; // the writer's time on it
 };
@@ -74,8 +76,9 @@ std::optional<LookWritten> TakeWrittenLook();
 // How many looks the folder holds.
 std::size_t LookCount();
 
-// Once every look of `all` is taken: the backdrop from their grabs (when the folder has none) and every picture framed
-// by the rule, by the writer. Call each frame the pass is done; true while there is work left.
-bool FrameLooks(const std::vector<LookKey>& all);
+// After the pass, once: one writer job reads the backdrop, or makes it from every look's grab (`everyLookTaken`: none was
+// given up), and frames every picture again when the rule changed or the backdrop was just made. Call each frame the
+// pass is done.
+void FrameLooks(const std::vector<LookKey>& all, bool everyLookTaken);
 
 } // namespace sfxte::costumes

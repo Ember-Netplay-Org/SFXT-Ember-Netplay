@@ -3,7 +3,7 @@
 // A room's match as the game's Versus launch (docs/design/EMBER_MATCH_FLOW.md): the one place a room's match data
 // becomes a game::BattleLaunch, for whichever battle plays it (the developer's local battle now, NetplayBattle later).
 // Both teams decode through the pick codec (SfxtPick) from each seat's pick and payload (the custom colours' palette
-// ids), the stage choice through the roster (stage * 4 + floor), and the rules and seed are the room's. Every copy in the
+// ids), the stage choice through the roster (its stage and floors: roster::VersusStageOf), and the rules and seed are the room's. Every copy in the
 // room builds the same launch from the same data: nothing here reads this machine's save. Pure: the adapter
 // (RoomBattle) reads the room's match from the session client.
 

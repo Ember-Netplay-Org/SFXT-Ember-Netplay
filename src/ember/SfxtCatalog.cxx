@@ -66,16 +66,15 @@ bool NormalizePick(Pick& pick, bool, const sf4e::selection::Availability*, const
 	return picks::FitPick(pick);
 }
 
-// Random is a Versus stage drawn by `roll`, each as likely, then one of its floors; a valid choice stays, any other is
-// the first Versus stage. Every copy has every stage, so nothing is left out (`unavailable` is always empty).
+// Random is a Versus stage drawn by `roll`, each as likely, on all its floors (the game's own default); a valid choice
+// stays, any other is the first Versus stage. Every copy has every stage, so nothing is left out (`unavailable` is always empty).
 int ResolveStage(int choice, std::uint32_t roll, const sf4e::selection::RandomPool&, const sf4e::selection::InstalledContent*,
 	const std::vector<std::int64_t>&)
 {
 	if (choice == kRandomStage) {
 		const std::vector<int>& stages = VersusStages();
 		const auto count = static_cast<std::uint32_t>(stages.size());
-		const int stage = stages[roll % count];
-		return static_cast<int>(roster::StageChoice(stage, static_cast<int>(roll / count % roster::StageAt(stage)->floors)));
+		return static_cast<int>(roster::StageChoice(stages[roll % count], roster::Floors::All()));
 	}
 	return static_cast<int>(ValidStage(choice) ? choice : VersusStageChoices().front());
 }
@@ -129,8 +128,9 @@ const std::vector<std::int64_t>& VersusStageChoices()
 {
 	static const std::vector<std::int64_t> choices = [] {
 		std::vector<std::int64_t> all;
-		for (const int stage : VersusStages())
-			for (int floor = 0; floor < roster::StageAt(stage)->floors; ++floor) all.push_back(roster::StageChoice(stage, floor));
+		for (const int stage : VersusStages()) {
+			for (const roster::Floors floors : roster::FloorChoices(stage)) all.push_back(roster::StageChoice(stage, floors));
+		}
 		return all;
 	}();
 	return choices;
@@ -141,8 +141,8 @@ std::string StageName(std::int64_t choice)
 	const std::optional<roster::StageFloor> place = roster::VersusStageOf(choice);
 	if (!place) return {};
 	const roster::Stage* stage = roster::StageAt(place->stage);
-	if (stage->floors == 1) return stage->name;
-	return std::string(stage->name) + ", floor " + std::to_string(place->floor + 1);
+	if (place->floors.AllFloors()) return stage->name;
+	return std::string(stage->name) + ", floor " + std::to_string(place->floors.StartingFloor() + 1);
 }
 
 } // namespace sfxte::catalog

@@ -20,10 +20,10 @@ inline constexpr std::int64_t kRandomStage = 255;
 
 // The stages Versus offers, by id, in const.lua's order.
 const std::vector<int>& VersusStages();
-// Every Versus stage and floor as a stage choice (roster::StageChoice), in const.lua's order: what the stage row steps
-// through. The first is the default.
+// Every Versus stage choice (roster::StageChoice), in const.lua's order, each stage's All floors first and then its
+// fixed floors (a stage with more than one): what the stage row steps through. The first is the default.
 const std::vector<std::int64_t>& VersusStageChoices();
-// "Mishima Estate", or "Mishima Estate, floor 2" for a stage with more than one; empty for a choice Versus lacks
+// "Mishima Estate" (all floors), or "Mishima Estate, floor 2" for a fixed floor; empty for a choice Versus lacks
 // (Random's name is the shared catalog's word, ui::StageLabel).
 std::string StageName(std::int64_t choice);
 

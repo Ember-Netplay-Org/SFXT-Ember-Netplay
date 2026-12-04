@@ -18,6 +18,9 @@
 
 #include <cstdint>
 #include <optional>
+#include <vector>
+
+#include "game/Floors.hxx"
 
 namespace sfxte::roster {
 
@@ -40,8 +43,13 @@ struct Stage {
 
 // The most costumes any fighter has (const.lua's costume_num is at most 3).
 constexpr int kMaxCostumes = 3;
-// A stage choice is `stage * kFloorSlots + floor`; floors are counted from 0.
+// A stage's floors as a choice (game/Floors.hxx: all of them, the game's own default, or one fixed floor).
+using Floors = sfxt::game::Floors;
+// A stage choice is `stage * kFloorSlots + slot`: a fixed floor's slot is the floor, All floors the last slot (no stage
+// has that many floors: SfxtRoster.cxx checks the data). A one-floor stage is only ever All floors (the game's select
+// offers no floor there).
 constexpr int kFloorSlots = 4;
+constexpr int kAllFloorsSlot = kFloorSlots - 1;
 
 // The game's name of costume `costume` (0..2): "Original", "Swap", "Alternate"; "?" for another number.
 const char* CostumeName(int costume);
@@ -58,11 +66,14 @@ int StageIdOf(const char* code);
 
 struct StageFloor {
 	int stage;
-	int floor;
+	Floors floors;
 };
-// The stage choice for a stage and floor of it, or -1.
-std::int64_t StageChoice(int stage, int floor);
-// The stage and floor a choice names, if Versus offers it.
+// A stage's floor choices, as its select offers them: All floors first, then each fixed floor of a stage with more than
+// one (a one-floor stage offers no floor). Empty for a stage the game does not have.
+std::vector<Floors> FloorChoices(int stage);
+// The stage choice for a stage and one of its floor choices, or -1.
+std::int64_t StageChoice(int stage, Floors floors);
+// The stage and floor choice a choice names, if Versus offers it.
 std::optional<StageFloor> VersusStageOf(std::int64_t choice);
 
 // The sha256 of the const.lua the roster was generated from, and the fingerprint

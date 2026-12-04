@@ -97,11 +97,10 @@ void SfxtPicker::FollowRandom(const Snapshot& snapshot)
 	NoteRandom(CurrentPick(), RememberedLooks());
 }
 
-// The shell fills its view each frame it is shown: the picker follows the runtime's Random then, and warms its pictures
-// a few a frame, so it opens with every one of them decoded.
-void SfxtPicker::FillView(const Snapshot& snapshot, sf4e::ui::ShellView& view)
+// The shell fills its view each frame it is shown: the picker warms its pictures a few a frame then, so it opens with
+// every one of them decoded.
+void SfxtPicker::FillView(const Snapshot&, sf4e::ui::ShellView& view)
 {
-	FollowRandom(snapshot);
 	overlay::Pictures().Prefetch();
 	const PlayerPick& pick = CurrentPick();
 	const char* partner = roster::FighterAt(pick.team.partner.id)->name;

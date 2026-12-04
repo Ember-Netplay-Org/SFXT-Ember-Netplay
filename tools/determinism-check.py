@@ -35,6 +35,7 @@ import shlex
 import subprocess
 import sys
 import threading
+import time
 
 HERE = pathlib.Path(__file__).resolve().parent
 SETS = {
@@ -42,6 +43,15 @@ SETS = {
     "items": ("CDY,VEG,PCM,CMG", "ELV/0"),
     "tekken": ("KAZ,HEI,MGM,RAV", "ELV/0"),
     "floors": ("RYU,GUL,KEN,DSM", "MSR/0"),
+    # Stages with background life: Jurassic Era Research Facility (two floors, its animals) and the Half Pipe (two
+    # floors, its crowd).
+    "jurassic": ("RYU,GUL,KEN,DSM", "JUR/0"),
+    "halfpipe": ("RYU,GUL,KEN,DSM", "HFP/0"),
+    # All floors (a stage code without a floor: floor 0 and the floor-change gate, the original's default): a round won by
+    # a KO that does not end the match moves the battle to the next floor (FloorChangeDemo).
+    "msr": ("RYU,GUL,KEN,DSM", "MSR"),
+    "jur": ("RYU,GUL,KEN,DSM", "JUR"),
+    "hfp": ("RYU,GUL,KEN,DSM", "HFP"),
 }
 # The other menu history: down to the row the walk takes, into its submenu, back out, up again; the walk then goes down
 # and confirms into Versus as always (a deeper detour, down twice into the third row, ends on the benchmark screen).
@@ -72,6 +82,15 @@ PAIRS = {  # kind: (machine of run a, machine of run b, extra switches of run a,
     "msaa": ("desktop", "desktop", ["INI=GRAPHICS/MSAA=NONE"], ["INI=GRAPHICS/MSAA=8x"]),
     "fullscreen": ("desktop", "laptop", ["INI=DISPLAY/Resolution=1280x720"],
                    ["INI=DISPLAY/FullScreen=ON,DISPLAY/Resolution=1920x1080"]),
+    # The camera's display terms: one size and aspect on both machines (the laptop's windowed size is tiled by its
+    # compositor, so fullscreen there), and two 16:9 sizes on the desktop (its monitor lists 1920x1080 and 2560x1440).
+    "camcross": ("desktop", "laptop", ["INI=DISPLAY/Resolution=1920x1080"],
+                 ["INI=DISPLAY/FullScreen=ON,DISPLAY/Resolution=1920x1080"]),
+    # 4:3 against 16:9: fullscreen 4:3 on the laptop (two fullscreen copies there at once lost one), a 16:9 window on the
+    # desktop.
+    "camaspect": ("laptop", "desktop", ["INI=DISPLAY/FullScreen=ON,DISPLAY/Resolution=1024x768,DISPLAY/Aspect=4:3"],
+                  ["INI=DISPLAY/Resolution=1920x1080,DISPLAY/Aspect=16:9"]),
+    "camres": ("desktop", "desktop", ["INI=DISPLAY/Resolution=1920x1080"], ["INI=DISPLAY/Resolution=2560x1440"]),
     "mixed": ("desktop", "laptop", [f"INI=DISPLAY/Resolution=1920x1080,DISPLAY/VSync=ON,{HIGH}"],
               [f"INI=DISPLAY/FullScreen=ON,DISPLAY/Resolution=1280x720,DISPLAY/Aspect=16:9,{LOW}"]),
 }
@@ -81,6 +100,7 @@ DESKTOP_RUNS = os.environ.get("DET_DESKTOP_RUNS", r"D:\sfxt-test\det\runs")
 LAPTOP_HOST = os.environ.get("DET_LAPTOP_HOST", "laptop")
 LAPTOP_RUN = os.environ.get("DET_LAPTOP_RUN", "~/sf4/bin/sfxt-det-run.sh")
 LAPTOP_RUNS = os.environ.get("DET_LAPTOP_RUNS", "sf4/scratch/sfxt/det/runs")
+STAGGER_S = 20
 
 
 class Slots:
@@ -119,16 +139,27 @@ def run(machine, name, seconds, switches, out):
     done = next((line for line in text.splitlines() if line.startswith("DET RUN DONE")), f"DET RUN DONE {name} (no result line)")
     shown = next((line[len("display: "):] for line in text.splitlines() if line.startswith("display: ")), "-")
     log_text = log.read_text(encoding="utf-8", errors="replace").replace("\r", "") if log.exists() else ""
+    result = re.search(r"^game: result final at frame (\d+) .*winner side (\d), rounds (\d+)-(\d+)", log_text, re.M)
+    if result:
+        shown += f", result at {result.group(1)}: side {result.group(2)}, rounds {result.group(3)}-{result.group(4)}"
+    coverage = re.search(r"^coverage: battle 1: (.*)$", log_text, re.M)
+    if coverage:  # lab/Coverage: the scene requests that say how the rounds went
+        flows = dict(re.findall(r"flow (\w+) (\d+)", coverage.group(1)))
+        shown += ", " + " ".join(f"{k} {flows.get(k, '0')}" for k in ("FloorChangeDemo", "RoundDoubleKODemo", "MatchDrawDemo"))
     return done, folder, log_text, shown
 
 
 def forced_problems(log_text, picks, stage):
     """Why a run's battles may not be the forced match (empty: they are)."""
     problems = []
+    # The sidecar's forced match ("forcing picks ..., stage ...") or the product line's developer launch ("developer
+    # launch ... on ..., 3 round(s) ..."), and the request it filled.
     forced = re.findall(r"^match: forcing picks (\S+), stage (\S+?)(?:, all human)?$", log_text, re.M)
+    for launched, at, floors in re.findall(r"^match: developer launch (\S+) on (\S+?)(?: \((all floors|fixed)\))?,", log_text, re.M):
+        forced.append((launched, at.split("/")[0] if floors == "all floors" else at))
     if (picks, stage) not in forced:
         problems.append(f"the log forces {forced or 'nothing'}, not {picks} on {stage}")
-    if not re.search(r"^match: request filled without the select screens", log_text, re.M):
+    if not re.search(r"^match: request filled (without the select screens|from the launch)", log_text, re.M):
         problems.append("no battle took the forced request (the select screens' picks were played)")
     if not re.search(r"^game: result final", log_text, re.M):
         problems.append("no result")
@@ -154,7 +185,11 @@ def pair(kind, set_name, rep, args, slots, out, stamp, rows, lock):
         threads = [threading.Thread(target=lambda i=i, m=m, n=n, s=s: results.__setitem__(i, run(m, n, args.seconds, s, out)))
                    for i, (m, n, s) in enumerate(zip(machines, names, [base + extra_a + [f"INSTANCE={instances[0]}"],
                                                                          base + extra_b + [f"INSTANCE={instances[1]}"]]))]
-        for t in threads:
+        for i, t in enumerate(threads):
+            # Two launchers of one rig must not copy the sidecar to its run copy at the same moment (the game whose
+            # copy is being rewritten fails to load it: 0xC0000043): the second starts a little later.
+            if i and machines[0] == machines[1]:
+                time.sleep(STAGGER_S)
             t.start()
         for t in threads:
             t.join()
