@@ -64,7 +64,7 @@ public:
 		view.canReady = view.canReady && snapshot.atMainMenu;
 		view.build = *ReadBuildId();
 		picker_.FillView(snapshot, view);
-		view.dummySummary = dummyPicker_.Summary();
+		view.dummySummary = dummyScreen_.Summary();
 	}
 	bool StepSelection(const sf4e::ui::SelectionStep& step, const RuntimeSnapshot& snapshot) override
 	{
@@ -74,13 +74,17 @@ public:
 	// against the dummy's, on the player's stage.
 	void StartTraining(const RuntimeSnapshot&) override { StartTrainingFromSelect(); }
 	void AddPick(sf4e::commands::Ready& ready) override { picker_.AddPick(ready); }
-	void DrawSelection(bool dummy, const RuntimeSnapshot& snapshot) override { (dummy ? dummyPicker_ : picker_).Draw(snapshot); }
+	void DrawSelection(bool dummy, const RuntimeSnapshot& snapshot) override
+	{
+		if (dummy) dummyScreen_.Draw(snapshot);
+		else picker_.Draw(snapshot);
+	}
 	// Every overlay frame: the runtime's Random roll into the pick (SfxtPicker::FollowRandom).
 	void FollowRandom(const RuntimeSnapshot& snapshot) { picker_.FollowRandom(snapshot); }
 
 private:
 	SfxtPicker picker_;
-	SfxtPicker dummyPicker_{Whose::Dummy};
+	PickScreen dummyScreen_{pickpages::kDummyPicks};
 };
 
 // Go now on Training's call: Enter taken where the key arrives (the window procedure), as SF4 and SFV Ember take it, and

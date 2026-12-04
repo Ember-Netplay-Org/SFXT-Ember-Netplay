@@ -40,16 +40,16 @@ using Looks = std::map<int, picks::SfxtFighter>;
 // A lab build's (EmberHost, from the sidecar's layer, in DllMain): the first use takes `file` when it is there.
 void UseRigPickFile(std::filesystem::path file);
 
-// Whose pick: the player's (rooms, Training's fighter) or Training's dummy.
+// Whose pick: the player's (rooms, Training's fighter) or Training's dummy. Every read and write names it.
 enum class Whose { Player, Dummy };
 
 // The pick, always valid. The dummy's is never Random and has the player's stage.
-const PlayerPick& CurrentPick(Whose whose = Whose::Player);
+const PlayerPick& CurrentPick(Whose whose);
 // Stores the pick, fitted to the rules, and both fighters' looks; queues them for the settings when that changed
 // anything. Returns the pick stored.
-const PlayerPick& SetPick(const PlayerPick& pick, Whose whose = Whose::Player);
+const PlayerPick& SetPick(const PlayerPick& pick, Whose whose);
 // Every remembered look.
-const Looks& RememberedLooks(Whose whose = Whose::Player);
+const Looks& RememberedLooks(Whose whose);
 // `fighter` in the look `looks` remembers for them, or in their first costume and colour.
 picks::SfxtFighter LookIn(const Looks& looks, int fighter);
 

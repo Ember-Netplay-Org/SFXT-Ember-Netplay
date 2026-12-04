@@ -43,13 +43,12 @@ std::string TeamName(const PlayerPick& pick)
 	return pickpages::NameOf(pick, Slot::Point) + " & " + pickpages::NameOf(pick, Slot::Partner);
 }
 
-// The board: the game's, once read; until then the roster eight across; Random last unless the pick may not be Random
-// (the dummy's).
-art::Board BoardNow(Whose whose)
+// The board a policy's pick is chosen on: the game's, once read; until then the roster eight across.
+art::Board BoardNow(const pickpages::PickPolicy& policy)
 {
 	const GameArt* art = overlay::Pictures().Art();
 	art::Board board = art ? art->fighters : art::PlaceOnBoard({}, roster::FighterCount(), [](std::string_view) { return -1; }, {});
-	return whose == Whose::Player ? pickpages::WithRandom(std::move(board)) : board;
+	return pickpages::BoardFor(policy, std::move(board));
 }
 
 std::vector<int> StageOrderNow()
@@ -103,30 +102,30 @@ void NoteRandom(const PlayerPick& pick, const Looks& looks)
 
 } // namespace
 
-std::string SfxtPicker::Summary() const
+std::string PickScreen::Summary() const
 {
-	const PlayerPick& pick = CurrentPick(whose_);
+	const PlayerPick& pick = CurrentPick(policy_.whose);
 	return TeamName(pick) + " / " + pickpages::LookName(pick.team.point);
 }
 
-void SfxtPicker::FollowRandom(const Snapshot& snapshot)
+void SfxtPicker::FollowRandom(const PickSnapshot& snapshot)
 {
-	const PlayerPick& stored = CurrentPick();
+	const PlayerPick& stored = CurrentPick(Whose::Player);
 	if (stored.random && snapshot.randomRoll != rollTaken_ && roster::FighterAt(snapshot.randomFighter)) {
 		rollTaken_ = snapshot.randomRoll;
-		PlayerPick rolled = pickpages::WithFighter(stored, Slot::Point, snapshot.randomFighter, RememberedLooks());
+		PlayerPick rolled = pickpages::WithFighter(stored, Slot::Point, snapshot.randomFighter, RememberedLooks(Whose::Player));
 		rolled.random = true;
-		SetPick(rolled);
+		SetPick(rolled, Whose::Player);
 	}
-	NoteRandom(CurrentPick(), RememberedLooks());
+	NoteRandom(CurrentPick(Whose::Player), RememberedLooks(Whose::Player));
 }
 
 // The shell fills its view each frame it is shown: the picker warms its pictures then (decoded off the frame, made
 // textures a few milliseconds a frame), so it opens with every one of them ready.
-void SfxtPicker::FillView(const Snapshot&, sf4e::ui::ShellView& view)
+void SfxtPicker::FillView(const PickSnapshot&, sf4e::ui::ShellView& view)
 {
 	overlay::Pictures().Prefetch();
-	const PlayerPick& pick = CurrentPick();
+	const PlayerPick& pick = CurrentPick(Whose::Player);
 	const char* partner = roster::FighterAt(pick.team.partner.id)->name;
 	view.selectedPick = picks::ToPick(pick.team);
 	view.selectedRandom = pick.random;
@@ -141,45 +140,45 @@ void SfxtPicker::FillView(const Snapshot&, sf4e::ui::ShellView& view)
 	view.fighterOptions = false;
 }
 
-bool SfxtPicker::Step(const sf4e::ui::SelectionStep& step, const Snapshot& snapshot) const
+bool SfxtPicker::Step(const sf4e::ui::SelectionStep& step, const PickSnapshot& snapshot) const
 {
 	const bool partner = step.field == sf4e::ui::SelectionStep::Field::Ultra;
 	if (!(partner ? snapshot.canChangeUltra : snapshot.canEditSelection)) return false;
-	SetPick(partner ? pickpages::WithPartnerStep(CurrentPick(), step.delta, RememberedLooks())
-	                : pickpages::WithColourStep(CurrentPick(), Slot::Point, step.delta));
+	const PlayerPick& pick = CurrentPick(Whose::Player);
+	SetPick(partner ? pickpages::WithPartnerStep(pick, step.delta, RememberedLooks(Whose::Player))
+	                : pickpages::WithColourStep(pick, Slot::Point, step.delta), Whose::Player);
 	return true;
 }
 
 void SfxtPicker::AddPick(sf4e::commands::Ready& ready) const
 {
-	const PlayerPick& pick = CurrentPick();
+	const PlayerPick& pick = CurrentPick(Whose::Player);
 	ready.pick = picks::ToPick(pick.team);
 	ready.stage = static_cast<int>(pick.stage);
 }
 
-void SfxtPicker::Draw(const Snapshot& snapshot)
+void PickScreen::Draw(const PickSnapshot& snapshot)
 {
 	auto& nav = menu_.navigation;
-	// The stage is this player's out of a room, or as P1 in one; never the dummy's.
-	const bool player = whose_ == Whose::Player;
-	const pickpages::Rights rights{snapshot.canEditSelection,
-		player && (snapshot.session.room == sf4e::netplay::RoomState::Idle || snapshot.localSlot == 0)};
+	// The room lets this player choose the stage out of a room, or as P1 in one.
+	const bool roomStage = snapshot.session.room == sf4e::netplay::RoomState::Idle || snapshot.localSlot == 0;
+	const pickpages::Rights rights = pickpages::RightsOf(policy_, snapshot.canEditSelection, roomStage);
 	const sf4e::ui::EmbeddedReturn& embedded = sf4e::ui::EmbeddedReturnContext();
-	if (sf4e::ui::TakeEmbeddedFresh()) pickpages::Open(embedded.openOn, CurrentPick(whose_), nav, state_);
+	if (sf4e::ui::TakeEmbeddedFresh()) pickpages::Open(embedded.openOn, CurrentPick(policy_.whose), nav, state_);
 	menu_.rootName = loc::T("screen.selection");
 	menu_.exitName = embedded.exitName;
 	menu_.shortcutHints = embedded.shortcutHints;
 	menu_.customDetail = false;
 	menu_.paneWidth = 0;
 	TakeEditedColours();
-	const PlayerPick pick = CurrentPick(whose_);
-	const Looks& looks = RememberedLooks(whose_);
+	const PlayerPick pick = CurrentPick(policy_.whose);
+	const Looks& looks = RememberedLooks(policy_.whose);
 	const std::string screen = nav.Screen();
 	std::string title = menu_.rootName, status;
 	std::vector<MenuEntry> entries;
 	sf4e::ui::GameMenu::Detail detail;
 	sf4e::ui::GameMenu::Body body;
-	const art::Board board = BoardNow(whose_);
+	const art::Board board = BoardNow(policy_);
 	const pickdraw::BoardView boardView{board, pick, state_.marked, looks, rights.editable};
 	if (screen == pickpages::kTeam) {
 		entries = pickpages::TeamRows(pick, rights);
@@ -207,28 +206,28 @@ void SfxtPicker::Draw(const Snapshot& snapshot)
 	const MenuAction action = menu_.Draw(title.c_str(), entries, status.c_str(), detail, 1, {}, body);
 	if (action.kind == MenuAction::Shortcut) sf4e::ui::ForwardMenuAction(action);
 	const pickpages::Outcome outcome = pickpages::Answer(action, screen, nav, state_, pick, rights, looks);
-	if (outcome.store) SetPick(*outcome.store, whose_);
+	if (outcome.store) SetPick(*outcome.store, policy_.whose);
 	if (outcome.customize) OpenEditor(pick.team.*pickpages::RowsOf(*outcome.customize).member);
 	if (outcome.close) sf4e::ui::ForwardMenuAction({MenuAction::Close});
 }
 
-void SfxtPicker::OpenEditor(const picks::SfxtFighter& member)
+void PickScreen::OpenEditor(const picks::SfxtFighter& member)
 {
 	const std::optional<costumes::EditRefusal> refusal = costumes::Edit(member.id, member.costume, pickpages::EditSlotOf(member));
 	if (refusal) Notice(costumes::Describe(*refusal));
 }
 
 // A visit to the editor that saved: the fighter wears what the editor showed last (its costume, in that custom colour).
-void SfxtPicker::TakeEditedColours()
+void PickScreen::TakeEditedColours()
 {
 	const std::optional<costumes::EditResult> result = costumes::TakeEditResult();
 	if (!result || !result->saved) return;
 	const int fighter = roster::FighterIdOf(result->asked.fighter.c_str());
-	SetPick(pickpages::WithEditedColours(CurrentPick(whose_), fighter, result->editedCostume, result->editedSlot), whose_);
+	SetPick(pickpages::WithEditedColours(CurrentPick(policy_.whose), fighter, result->editedCostume, result->editedSlot), policy_.whose);
 	Notice("Colours saved: " + pickpages::CostumeName(result->editedCostume) + ", Custom " + std::to_string(result->editedSlot + 1));
 }
 
-void SfxtPicker::Notice(std::string text)
+void PickScreen::Notice(std::string text)
 {
 	notice_ = std::move(text);
 	noticeUntil_ = ImGui::GetTime() + kNoticeSeconds;
