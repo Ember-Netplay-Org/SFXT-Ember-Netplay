@@ -1,18 +1,11 @@
 """The generated part of docs/design/EMBER_STATE_COVERAGE.md: tables (a)-(f) and the cross-check, from a built
-coverage table (coverage_table.build_all). Python stdlib only."""
+coverage (coverage_table.build) and the cross-check (crosscheck.run). Python stdlib only."""
 from collections import Counter, defaultdict
 
-from coverage_table import hexr, short
-
-ORDER = ("MISSING", "unknown (no reader found)", "presentation", "lifecycle (written only by constructors/destructors)",
-         "image pointer (vftable or static: lifecycle)", "actor header",
-         "excluded (E11: the replay recorder, idle offline, asserted at Bind)",
-         "flow scene (FlowState: loads target Fight frames, exit/enter, R34)", "resource (loaded data: lifecycle)",
-         "outside the class (context mixing)", "memento object (the save's own storage)", "live (kept by design)", "registry", "covered")
-
+from coverage_table import GlobalVerdict, Verdict, hexr, short
 
 # The verdicts listed row by row in (a); the others are counted per class (every row is in state_coverage.json).
-SHOWN = ("MISSING", "unknown (no reader found)", "live (kept by design)")
+SHOWN = (Verdict.MISSING, Verdict.UNKNOWN, Verdict.LIVE)
 
 
 def _cell(xs, n=2):
@@ -27,22 +20,22 @@ def per_class(rng):
     out = ["### (a) Per class", "",
            "One block per owner the update writes (a class by its RTTI name, or `Class->+0xNN`, the object a pointer field "
            "of that class points at, when the alias table names it). Covered ranges are counted, not listed; every "
-           "MISSING, unknown and live range is a row (the rest are counted; state_coverage.json has every row). Columns: offset range | written by | in memento (yes = record and restore, record / restore = "
+           "MISSING, unknown and live range is a row (the rest are counted; state_coverage.json has every row). "
+           "Columns: offset range | written by | in memento (yes = record and restore, record / restore = "
            "only that side seen) | in an extra | hashed (L+P both scopes, L only, no, owner entry = inside the owner's "
            "ring entry, - not saved) | verdict | gameplay readers in the update.", ""]
     pointees = Counter()
     for owner in sorted(by, key=lambda o: (o.count("->"), short(o))):
         rows = by[owner]
-        if "->" in owner and all(r["verdict"].startswith("pointee") for r in rows) or all(
-                r["verdict"].startswith(("resource", "outside")) for r in rows):
+        if all(r["verdict"] in Verdict.COUNTED_ONLY for r in rows):
             pointees[owner.split("->")[0]] += sum(r["end"] - r["begin"] for r in rows) // 4
             continue
-        cov = [r for r in rows if r["verdict"] == "covered"]
+        cov = [r for r in rows if r["verdict"] == Verdict.COVERED]
         rest = [r for r in rows if r["verdict"] in SHOWN]
         words = Counter()
         for r in rows:
             words[r["verdict"]] += (r["end"] - r["begin"]) // 4
-        out.append("**%s**: %s" % (short(owner), ", ".join("%s %d" % (v, words[v]) for v in ORDER if words[v])))
+        out.append("**%s**: %s" % (short(owner), ", ".join("%s %d" % (v, words[v]) for v in Verdict.ORDER if words[v])))
         if cov:
             out.append("covered words: %d in %d ranges (%s)" % (
                 sum((r["end"] - r["begin"]) // 4 for r in cov), len(cov),
@@ -66,23 +59,16 @@ def per_class(rng):
     return out
 
 
-def globals_section(glob, total_free):
+def globals_section(glob):
+    counts = Counter(g["verdict"].split(":")[0] for g in glob)
     out = ["### (b) Globals the update writes", "",
            "Every write the update makes to an address in .data/.bss (directly, or through a callee that was handed "
-           "the address). %d words. Verdicts: covered elsewhere (a module owns it), init-once guard (only `|= bit`), "
-           "write-only in the update, read and written in the same functions only, read by another function." %
-           len(glob), ""]
-    c = Counter(g["verdict"].split(":")[0] for g in glob)
-    out.append("Counts: " + ", ".join("%s %d" % kv for kv in c.most_common()) + ".")
-    out.append("")
-    out.append("| global | written by | read by (others) | verdict |")
-    out.append("|---|---|---|---|")
-    out.insert(-3, "Rows: the globals read by another function; the rest are counted (all are in state_coverage.json).")
-    out.insert(-3, "")
+           "the address): %d words. Counts: %s. Rows: the globals read by another function (all are in "
+           "state_coverage.json)." % (len(glob), ", ".join("%s %d" % kv for kv in counts.most_common())), "",
+           "| global | written by | read by (others) |", "|---|---|---|"]
     for g in glob:
-        if g["verdict"] != "read by another function":
-            continue
-        out.append("| 0x%X | %s | %s | %s |" % (g["ea"], _cell(g["writers"]), _cell(g["readers"]), g["verdict"]))
+        if g["verdict"] == GlobalVerdict.SHARED:
+            out.append("| 0x%X | %s | %s |" % (g["ea"], _cell(g["writers"]), _cell(g["readers"])))
     out.append("")
     return out
 
@@ -144,12 +130,12 @@ def known_section(known):
     return out
 
 
-def markdown(t, rng, glob, known, missing, facts):
+def markdown(cov, known):
     lines = ["<!-- generated by tools/coverage/coverage_table.py --md; do not edit by hand -->", ""]
-    lines += per_class(rng)
-    lines += globals_section(glob, len(facts["update"]["free_writes"]))
-    lines += missing_section(missing)
-    lines += leftovers_section(t.left)
-    lines += pointers_section(t.pointer_words())
+    lines += per_class(cov.ranges)
+    lines += globals_section(cov.globals)
+    lines += missing_section(cov.missing)
+    lines += leftovers_section(cov.leftovers)
+    lines += pointers_section(cov.pointer_words())
     lines += known_section(known)
     return "\n".join(lines) + "\n"

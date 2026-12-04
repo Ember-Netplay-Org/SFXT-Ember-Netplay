@@ -17,9 +17,9 @@ Steam function is in `D:\sfxt-re\corpus\names-community.tsv`.
 - **Reach.** 4,748 functions from one `System::Update` (FRaccie's count: 4,686), 2,347 of them entered as virtual
   targets with a known class, 23,658 call sites, 141 functions not entered on purpose (81 library, 50 data, the native
   rollback's mode-2 paths, the excluded namespaces). 2 of the 4,748 do not decompile.
-- **Attribution.** 65,404 write facts: 4,435 land on a class field directly, 15,261 through one of its pointer fields,
-  365 at a run-time index; 2,224 on globals; 7,207 through a pointer a call returned and 35,912 through locals, loop
-  variables or other pointers of unknown origin (13,388 of these are plain stack writes). 372 owners: 306 classes, 66
+- **Attribution.** 65,307 write facts: 4,432 land on a class field directly, 15,200 through one of its pointer fields,
+  365 at a run-time index; 2,228 on globals; 7,207 through a pointer a call returned and 35,875 through locals, loop
+  variables or other pointers of unknown origin (13,390 of these are direct writes, mostly to the stack). 372 owners: 306 classes, 66
   pointees named by path.
 - **Verdicts (4-byte words written by the update, class owners and named pointees).** covered 1,365; presentation 975;
   lifecycle (constructors, destructors, vftable words) 540; flow scene 251; actor header 80; registry (memento ring
@@ -143,9 +143,10 @@ is a candidate for the Peers mask the determinism runs have not hit yet.
    masks, which are in memento offsets).
 6. **Constructors**: every function that stores a battle vftable at `this`, its tree's writes, and the sizes its
    callers allocate.
-7. **The table** (`tools/coverage/coverage_table.py`, stdlib only): the gap list, FlowState and the masks read from the
-   source (`declared.py`), every word classified, the cross-check against the lab and determinism logs, the JSON and
-   the generated sections below (`report.py`).
+7. **The table** (`tools/coverage/coverage_table.py`, stdlib only): what the code saves and hashes read from the source
+   (`declared.py`: the gap list, FlowState, every mask of `ClassMasks`, the ring keys and the address table's DATA
+   rows; an unreadable mask is an error), every word classified by an ordered rule list, the JSON, the generated
+   sections below (`report.py`) and the cross-check against the lab and determinism logs (`crosscheck.py`).
 
 ## 4. The tables
 
@@ -881,7 +882,7 @@ covered words: 21 in 15 ranges (E E7, memento)
 covered words: 34 in 27 ranges (memento)
 
 **Projectile::Detail::Actor**: MISSING 1, lifecycle (written only by constructors/destructors) 4, image pointer (vftable or static: lifecycle) 2, actor header 4, registry 5, covered 30
-covered words: 30 in 11 ranges (E E4, memento)
+covered words: 30 in 12 ranges (E E4, memento)
 
 | offset | written by | memento | extra | hashed | verdict | readers |
 |---|---|---|---|---|---|---|
@@ -1153,12 +1154,12 @@ covered words: 2 in 2 ranges (memento)
 
 **Chara::Detail::GemControlComponent::Memento->+0x13C**: memento object (the save's own storage) 2
 
-**ColorFadeComponent->+0x18**: covered 1
+**ColorFadeComponent->+0x18**: pointee (class unknown) 1, covered 1
 covered words: 1 in 1 ranges (memento)
 
 **ColorFadeComponent::Memento->+0x4**: memento object (the save's own storage) 2
 
-**Detail::System->+0x24**: covered 4
+**Detail::System->+0x24**: pointee (class unknown) 6, covered 4
 covered words: 4 in 4 ranges (E E10)
 
 **Detail::System->+0x54**: MISSING 10, covered 2
@@ -1284,206 +1285,202 @@ Pointees of unknown class (words written through a pointer field the alias table
 
 ### (b) Globals the update writes
 
-Every write the update makes to an address in .data/.bss (directly, or through a callee that was handed the address). 1098 words. Verdicts: covered elsewhere (a module owns it), init-once guard (only `|= bit`), write-only in the update, read and written in the same functions only, read by another function.
+Every write the update makes to an address in .data/.bss (directly, or through a callee that was handed the address): 1098 words. Counts: write-only in the update 716, read by another function 192, read and written in the same functions only 122, init-once guard (|= bit, never cleared in the update) 60, covered elsewhere 8. Rows: the globals read by another function (all are in state_coverage.json).
 
-Counts: write-only in the update 716, read by another function 192, read and written in the same functions only 122, init-once guard (|= bit, never cleared in the update) 60, covered elsewhere 8.
-Rows: the globals read by another function; the rest are counted (all are in state_coverage.json).
-
-
-| global | written by | read by (others) | verdict |
-|---|---|---|---|
-| 0xF3B418 | sub_6189A9 | sub_61996F | read by another function |
-| 0xF828D4 | sub_7929A0 | GameMementoKey::ClearKey, sub_40CE90 +3 | read by another function |
-| 0xF829BC | sub_7929A0 | GameMementoKey::ClearKey, sub_40CE90 +3 | read by another function |
-| 0xFBB794 | sub_5EEC18, sub_5EED80 | sub_5EEC0B, sub_5EED00 | read by another function |
-| 0xFBB7CC | sub_5F0F76 | sub_5F1730, sub_5F18E8 +1 | read by another function |
-| 0xFC456C | sub_61996F, sub_619A40 | sub_6189C4, sub_6189F5 | read by another function |
-| 0x11C7834 | sub_7929A0 | GameMementoKey::ClearKey, sub_4011A0 +3 | read by another function |
-| 0x11CC1E4 | sub_471F60 | sub_BC0900 | read by another function |
-| 0x11CF064 | sub_540B80 | sub_57E6B0 | read by another function |
-| 0x11CF094 | sub_5484C0 | sub_504030, sub_7A05C0 +4 | read by another function |
-| 0x11CFFA0 | EmTraceEngine_GlobalCtor | Vfx::Impl::TraceVisualComponent::vf15, Vfx::Impl::TraceVisualComponent::vf16 +3 | read by another function |
-| 0x11D03D8 | sub_783DD0 | sub_784200 | read by another function |
-| 0x11D044C | sub_783DD0 | sub_770C90 | read by another function |
-| 0x11D06F8 | sub_56C750, sub_57AC80 +1 | Camera::Detail::Actor::vf1 | read by another function |
-| 0x11D0DE0 | sub_56C6C0 | sub_56C750, sub_8A22D0 | read by another function |
-| 0x11D1060 | sub_7A53F0 | sub_BD8EE0 | read by another function |
-| 0x11D1080 | sub_7A53F0 | sub_7A4EF0, sub_BD8B10 | read by another function |
-| 0x11D1090 | sub_7A53F0 | sub_7A4EF0 | read by another function |
-| 0x11D10A0 | sub_7A53F0 | sub_7A4EF0 | read by another function |
-| 0x11D10AC | sub_7A53F0 | sub_BD8B10 | read by another function |
-| 0x11D10BC | sub_7A5F10 | sub_B93600, sub_B93670 | read by another function |
-| 0x12F1AB4 | sub_5896F0 | sub_76A900, sub_76AE30 +2 | read by another function |
-| 0x12F1AE0 | sub_76BBB0, sub_AF76F0 | sub_76D7A0 | read by another function |
-| 0x1305AE4 | sub_76BBB0, sub_AF76F0 | sub_588D50 | read by another function |
-| 0x1305AEC | sub_76BBB0, sub_AF76F0 | sub_76BFB0, sub_76CAF0 | read by another function |
-| 0x1305B18 | sub_76BCE0, sub_AF76F0 | sub_76D7A0 | read by another function |
-| 0x1311B1C | sub_76BCE0, sub_AF76F0 | sub_588B60 | read by another function |
-| 0x1311B24 | sub_76BCE0, sub_AF76F0 | sub_76C020, sub_76CC40 | read by another function |
-| 0x1323B94 | sub_585680 | sub_781FF0 | read by another function |
-| 0x1324AA0 | sub_585680 | sub_585940 | read by another function |
-| 0x1331A88 | sub_7929A0 | GameMementoKey::ClearKey, sub_4011A0 +3 | read by another function |
-| 0x1331AA8 | sub_7929A0 | sub_792720, sub_792810 +1 | read by another function |
-| 0x1331AAC | sub_7929A0 | sub_7926A0, sub_792720 +1 | read by another function |
-| 0x1331AB0 | sub_7929A0 | sub_792720, sub_792810 +1 | read by another function |
-| 0x1331AB4 | sub_7929A0 | sub_792720, sub_792810 | read by another function |
-| 0x1331AB8 | sub_7929A0 | sub_792810 | read by another function |
-| 0x1331ABC | sub_7929A0 | sub_792810 | read by another function |
-| 0x1331AD0 | sub_792570, sub_7926A0 +1 | sub_792720, sub_AF76F0 | read by another function |
-| 0x1331AD8 | sub_7929A0 | sub_792720, sub_AF76F0 | read by another function |
-| 0x13322F8 | sub_589000 | sub_76C080 | read by another function |
-| 0x1332330 | sub_588EC0 | sub_76C100 | read by another function |
-| 0x1334500 | sub_78C2D0 | sub_78B4A0, sub_78C930 +1 | read by another function |
-| 0x1334504 | sub_78C2D0 | sub_78B3C0, sub_78B4A0 +2 | read by another function |
-| 0x133450C | sub_78C2D0 | sub_78BED0 | read by another function |
-| 0x13347CC | Field::Detail::Resource::vf0, sub_897B50 | sub_452F00 | read by another function |
-| 0x1334AB0 | sub_795910 | sub_404080 | read by another function |
-| 0x1334AC4 | sub_795910 | sub_404080 | read by another function |
-| 0x1334B20 | sub_795910 | sub_404080 | read by another function |
-| 0x1334B34 | sub_795910 | sub_404080 | read by another function |
-| 0x1334B90 | sub_795910 | sub_404080 | read by another function |
-| 0x1334BA4 | sub_795910 | sub_404080 | read by another function |
-| 0x1334D8C | sub_403C30 | Chara::Detail::YOS::UniqueControlComponent::vf1_0 | read by another function |
-| 0x1334D94 | sub_403C30 | Chara::Detail::RLN::UniqueControlComponent::vf1_0 | read by another function |
-| 0x1334D9C | sub_403C30 | Chara::Detail::RAV::UniqueControlComponent::vf1_0 | read by another function |
-| 0x1334DA4 | sub_403C30 | Chara::Detail::PSN::UniqueControlComponent::vf1_0 | read by another function |
-| 0x1334DAC | sub_403C30 | Chara::Detail::OGR::UniqueControlComponent::vf1_0 | read by another function |
-| 0x1334DB4 | sub_403C30 | Chara::Detail::JRI::UniqueControlComponent::vf1_0 | read by another function |
-| 0x1334DBC | sub_403C30 | Chara::Detail::HEI::UniqueControlComponent::vf1_0 | read by another function |
-| 0x1334DC4 | sub_403C30 | Chara::Detail::GUL::UniqueControlComponent::vf1_0 | read by another function |
-| 0x1334DCC | sub_403C30 | Chara::Detail::CDY::UniqueControlComponent::vf1_0 | read by another function |
-| 0x1334DD4 | sub_403C30 | Chara::Detail::BLR::UniqueControlComponent::vf1_0 | read by another function |
-| 0x1334DDC | sub_403C30 | Chara::Detail::ALS::UniqueControlComponent::vf1_0 | read by another function |
-| 0x1334FB0 | sub_770110, sub_770620 +1 | sub_7949E0 | read by another function |
-| 0x1334FD0 | Vfx::Impl::ObjectLocationComponent::vf4, sub_4F3FE0 +1 | Chara::Detail::Actor::vf2, Chara::Detail::Coordinator::vf2 +4 | read by another function |
-| 0x1334FD4 | sub_485890, sub_49A630 +4 | sub_4998D0 | read by another function |
-| 0x1334FD8 | Chara::Detail::CommandSequencer::vf1, sub_49A740 | sub_485890 | read by another function |
-| 0x1334FE0 | Chara::Detail::CommandSequencer::vf1, sub_446930 +1 | Chara::Detail::Actor::vf2, Chara::Detail::Coordinator::vf2 +4 | read by another function |
-| 0x1334FE4 | Chara::Detail::CommandSequencer::vf1, sub_4EDDC0 | ReplayIO::vf1 | read by another function |
-| 0x1334FE8 | Chara::Detail::CommandSequencer::vf1, sub_446930 | Action::HitHolder::vf4 | read by another function |
-| 0x1334FFC | sub_4FCEB0 | sub_45D9B0 | read by another function |
-| 0x1335020 | sub_44C120, sub_82BDE0 | sub_452F00, sub_78A500 +2 | read by another function |
-| 0x1335030 | sub_44C120 | sub_44C170, sub_89B3E0 | read by another function |
-| 0x1335040 | sub_44C120 | sub_44C170, sub_89B3E0 | read by another function |
-| 0x1335050 | sub_44C120 | sub_44C170, sub_89B3E0 | read by another function |
-| 0x1335060 | Chara::Detail::SkillState::vf15, sub_446930 +2 | sub_44C170, sub_89B3E0 | read by another function |
-| 0x1335070 | sub_446930 | sub_44C170, sub_89B3E0 | read by another function |
-| 0x1335080 | sub_446930 | sub_44C170, sub_89B3E0 | read by another function |
-| 0x1335088 | sub_446930, sub_791970 | sub_584910 | read by another function |
-| 0x1335090 | sub_446930 | sub_44C170, sub_89B3E0 | read by another function |
-| 0x1335098 | sub_446930, sub_791970 | sub_584910 | read by another function |
-| 0x13350A0 | sub_446930, sub_584480 | sub_78FA60 | read by another function |
-| 0x13350E0 | sub_791970 | sub_8868E0 | read by another function |
-| 0x1335160 | sub_791970 | sub_82BDE0 | read by another function |
-| 0x13351A0 | sub_791970 | sub_82BDE0 | read by another function |
-| 0x1335260 | sub_44C120, sub_49A630 +1 | sub_770110, sub_B172B0 +2 | read by another function |
-| 0x13352A0 | Chara::Detail::Coordinator::vf2, Projectile::Detail::Coordinator::vf2 +2 | sub_5842F0 | read by another function |
-| 0x13352B0 | Chara::Detail::Coordinator::vf2, Projectile::Detail::Coordinator::vf2 +2 | sub_5842F0 | read by another function |
-| 0x13352C0 | Chara::Detail::Coordinator::vf2, Projectile::Detail::Coordinator::vf2 +2 | sub_5842F0 | read by another function |
-| 0x13352D0 | sub_44C120 | sub_584030 | read by another function |
-| 0x13352E0 | sub_44C120 | sub_5841D0 | read by another function |
-| 0x13352F0 | sub_44C120 | sub_5842F0 | read by another function |
-| 0x1335330 | sub_791970 | sub_85EDF0 | read by another function |
-| 0x1335334 | sub_791970 | sub_85EDF0 | read by another function |
-| 0x1335340 | sub_44C120, sub_49A630 | sub_85EDF0 | read by another function |
-| 0x1335600 | Chara::Detail::Coordinator::vf2, sub_791970 | sub_5724E0 | read by another function |
-| 0x1335630 | Chara::Detail::VisualComponent::vf4, Projectile::Detail::VisualComponent::vf4 +3 | sub_791560 | read by another function |
-| 0x1335640 | sub_76E1B0, sub_791970 +2 | sub_789BB0 | read by another function |
-| 0x133564C | Chara::Detail::VisualComponent::vf4, Projectile::Detail::VisualComponent::vf4 +3 | sub_791560 | read by another function |
-| 0x1335650 | sub_791970 | sub_78A500 | read by another function |
-| 0x1335654 | Chara::Detail::Actor::vf2, Chara::Detail::Coordinator::vf2 +3 | sub_78A0D0, sub_78A500 | read by another function |
-| 0x1335660 | Projectile::Detail::Coordinator::vf2, sub_44C120 +1 | sub_5724E0 | read by another function |
-| 0x1335670 | sub_791970, sub_89B3E0 | sub_790740 | read by another function |
-| 0x1335674 | sub_791970, sub_89B3E0 | sub_790740 | read by another function |
-| 0x1335678 | sub_584480 | sub_78FEE0 | read by another function |
-| 0x133567C | sub_584480 | sub_78FEE0 | read by another function |
-| 0x1335680 | sub_794830 | Chara::Detail::Coordinator::vf2, sub_583F20 +3 | read by another function |
-| 0x1335684 | sub_794830 | sub_583F20 | read by another function |
-| 0x13356E0 | sub_791970 | sub_583F20 | read by another function |
-| 0x13356F0 | sub_791970 | sub_583F20 | read by another function |
-| 0x1335700 | sub_791970 | sub_583F20 | read by another function |
-| 0x13357A0 | Chara::Detail::Coordinator::vf2, Projectile::Detail::Coordinator::vf2 +4 | ItemCoordinator::vf2, Light::Actor::vf2 +4 | read by another function |
-| 0x13357A4 | Chara::Detail::Coordinator::vf2, Projectile::Detail::Coordinator::vf2 +4 | sub_78A500 | read by another function |
-| 0x13357B0 | Chara::Detail::Coordinator::vf2, ItemCoordinator::vf2 +1 | sub_78A500 | read by another function |
-| 0x13357B4 | Chara::Detail::Coordinator::vf2, ItemCoordinator::vf2 +1 | sub_78A500 | read by another function |
-| 0x13357C0 | Chara::Detail::Coordinator::vf2, ItemCoordinator::vf2 +1 | sub_78A500 | read by another function |
-| 0x13357C4 | Chara::Detail::Coordinator::vf2, ItemCoordinator::vf2 +1 | sub_78A500 | read by another function |
-| 0x13357D0 | Projectile::Detail::Coordinator::vf2, sub_792C50 | sub_78A500 | read by another function |
-| 0x13357D4 | sub_792C50 | sub_78A500 | read by another function |
-| 0x13357E0 | sub_78A0D0, sub_792C50 | sub_78A500 | read by another function |
-| 0x13357E4 | sub_78A0D0, sub_792C50 | sub_78A500 | read by another function |
-| 0x13357F0 | sub_792C50 | sub_78A500 | read by another function |
-| 0x13357F4 | sub_792C50 | sub_78A500 | read by another function |
-| 0x1335820 | sub_792C50 | sub_78A500 | read by another function |
-| 0x1335824 | Chara::Detail::Coordinator::vf2, Light::Actor::vf2 +9 | sub_78A500, sub_792C00 +3 | read by another function |
-| 0x1335828 | Chara::Detail::Coordinator::vf2, ItemCoordinator::vf2 +10 | sub_792C00, sub_793CE0 +2 | read by another function |
-| 0x133582C | Chara::Detail::Coordinator::vf2, Light::Actor::vf2 +9 | sub_789E70, sub_792C00 +3 | read by another function |
-| 0x1335830 | Chara::Detail::Coordinator::vf2, Light::Actor::vf2 +9 | sub_789E70, sub_78A500 +4 | read by another function |
-| 0x1335834 | sub_794620 | sub_78A500 | read by another function |
-| 0x1335844 | sub_794620 | Chara::Detail::Coordinator::vf2, Projectile::Detail::Coordinator::vf2 +2 | read by another function |
-| 0x13358CC | sub_794620 | sub_789E70 | read by another function |
-| 0x13358D0 | sub_794620 | sub_789E70 | read by another function |
-| 0x13358D4 | sub_794620 | sub_789E70 | read by another function |
-| 0x13358D8 | sub_794620 | sub_789E70 | read by another function |
-| 0x13358DC | sub_794620 | sub_789E70 | read by another function |
-| 0x13358E4 | sub_794620 | sub_793360 | read by another function |
-| 0x13358E8 | sub_794620 | sub_793360 | read by another function |
-| 0x13358EC | sub_794420 | sub_583CC0 | read by another function |
-| 0x13358F0 | sub_794420 | sub_583CC0 | read by another function |
-| 0x13358F4 | sub_794420 | sub_583CC0 | read by another function |
-| 0x13358F8 | sub_794420 | sub_583CC0 | read by another function |
-| 0x13358FC | sub_794420 | sub_583CC0 | read by another function |
-| 0x1335900 | sub_794420 | sub_583CC0 | read by another function |
-| 0x133591C | sub_794420 | sub_583CC0 | read by another function |
-| 0x1335920 | sub_794420 | sub_583CC0 | read by another function |
-| 0x1335924 | sub_794420 | sub_583CC0 | read by another function |
-| 0x1335928 | sub_794420 | sub_583CC0 | read by another function |
-| 0x133592C | sub_794420 | sub_583CC0 | read by another function |
-| 0x1335930 | sub_794420 | sub_583CC0 | read by another function |
-| 0x133594C | sub_794420 | sub_583CC0 | read by another function |
-| 0x1335950 | sub_794420 | sub_583CC0 | read by another function |
-| 0x1335954 | sub_794420 | sub_583CC0 | read by another function |
-| 0x1335958 | sub_794420 | sub_583CC0 | read by another function |
-| 0x133595C | sub_794420 | sub_583CC0 | read by another function |
-| 0x1335960 | sub_794420 | sub_583CC0 | read by another function |
-| 0x133597C | sub_794420 | sub_583CC0 | read by another function |
-| 0x1335980 | sub_794420 | sub_583CC0 | read by another function |
-| 0x1335984 | sub_794420 | sub_583CC0 | read by another function |
-| 0x1335988 | sub_794420 | sub_583CC0 | read by another function |
-| 0x133598C | sub_794420 | sub_583CC0 | read by another function |
-| 0x1335990 | sub_794420 | sub_583CC0 | read by another function |
-| 0x13359AC | sub_794420 | sub_583CC0 | read by another function |
-| 0x13359B0 | sub_794420 | sub_583CC0 | read by another function |
-| 0x13359B4 | sub_794420 | sub_583CC0 | read by another function |
-| 0x13359B8 | sub_794420 | sub_583CC0 | read by another function |
-| 0x13359BC | sub_794420 | sub_583CC0 | read by another function |
-| 0x13359C0 | sub_794420 | sub_583CC0 | read by another function |
-| 0x13359F0 | sub_794620 | sub_78A500 | read by another function |
-| 0x13359F8 | sub_794620 | Chara::Detail::Coordinator::vf2 | read by another function |
-| 0x13359FC | sub_794620 | Chara::Detail::Coordinator::vf2, Projectile::Detail::Coordinator::vf2 +4 | read by another function |
-| 0x1335A00 | sub_794620 | Chara::Detail::Coordinator::vf2, ItemCoordinator::vf2 +4 | read by another function |
-| 0x1335A10 | Chara::Detail::Coordinator::vf2, Chara::Detail::VisualComponent::vf4 +5 | sub_76D7A0, sub_76E1B0 +1 | read by another function |
-| 0x1335A14 | Chara::Detail::VisualComponent::vf4, Projectile::Detail::VisualComponent::vf4 +2 | sub_76D7A0, sub_78A500 | read by another function |
-| 0x1335A18 | Chara::Detail::VisualComponent::vf4, Projectile::Detail::VisualComponent::vf4 +2 | sub_76D7A0 | read by another function |
-| 0x1335A1C | sub_794830 | sub_588670 | read by another function |
-| 0x1335A20 | sub_794830 | sub_588670 | read by another function |
-| 0x1335A24 | sub_89B3E0, sub_B5ECA0 | sub_585350 | read by another function |
-| 0x1335A2C | sub_B5ECA0 | sub_585350 | read by another function |
-| 0x1335A34 | sub_89B3E0, sub_B5ECA0 | sub_585350 | read by another function |
-| 0x1335A3C | sub_B5ECA0 | sub_585350 | read by another function |
-| 0x1335A44 | sub_89B3E0, sub_B5ECA0 | sub_585350 | read by another function |
-| 0x1335A50 | sub_446930, sub_89B3E0 | sub_585350 | read by another function |
-| 0x1335A90 | sub_794830, sub_B172B0 | sub_76D7A0, sub_78A500 | read by another function |
-| 0x1335A94 | sub_76D7A0, sub_794830 | sub_78A500 | read by another function |
-| 0x1336AC8 | sub_8D3240 | Chara::Detail::StandState::vf15 | read by another function |
-| 0x1336B24 | Chara::Detail::DownState::vf15 | Chara::Detail::StandState::vf15 | read by another function |
-| 0x1336B30 | Chara::Detail::DownState::vf15 | sub_8DD620 | read by another function |
-| 0x1338680 | sub_885200 | sub_8DD620 | read by another function |
-| 0x1338684 | sub_885200 | sub_8DD620 | read by another function |
-| 0x13386A8 | Chara::Detail::StandState::vf15 | sub_8C1B00 | read by another function |
-| 0x1346C70 | Field::Detail::Resource::vf0 | sub_403E20 | read by another function |
-| 0x1346C80 | Field::Detail::Resource::vf0, sub_404080 | sub_48DA30 | read by another function |
-| 0x1346C84 | Field::Detail::Resource::vf0 | sub_403E20 | read by another function |
+| global | written by | read by (others) |
+|---|---|---|
+| 0xF3B418 | sub_6189A9 | sub_61996F |
+| 0xF828D4 | sub_7929A0 | GameMementoKey::ClearKey, sub_40CE90 +3 |
+| 0xF829BC | sub_7929A0 | GameMementoKey::ClearKey, sub_40CE90 +3 |
+| 0xFBB794 | sub_5EEC18, sub_5EED80 | sub_5EEC0B, sub_5EED00 |
+| 0xFBB7CC | sub_5F0F76 | sub_5F1730, sub_5F18E8 +1 |
+| 0xFC456C | sub_61996F, sub_619A40 | sub_6189C4, sub_6189F5 |
+| 0x11C7834 | sub_7929A0 | GameMementoKey::ClearKey, sub_4011A0 +3 |
+| 0x11CC1E4 | sub_471F60 | sub_BC0900 |
+| 0x11CF064 | sub_540B80 | sub_57E6B0 |
+| 0x11CF094 | sub_5484C0 | sub_504030, sub_7A05C0 +4 |
+| 0x11CFFA0 | EmTraceEngine_GlobalCtor | Vfx::Impl::TraceVisualComponent::vf15, Vfx::Impl::TraceVisualComponent::vf16 +3 |
+| 0x11D03D8 | sub_783DD0 | sub_784200 |
+| 0x11D044C | sub_783DD0 | sub_770C90 |
+| 0x11D06F8 | sub_56C750, sub_57AC80 +1 | Camera::Detail::Actor::vf1 |
+| 0x11D0DE0 | sub_56C6C0 | sub_56C750, sub_8A22D0 |
+| 0x11D1060 | sub_7A53F0 | sub_BD8EE0 |
+| 0x11D1080 | sub_7A53F0 | sub_7A4EF0, sub_BD8B10 |
+| 0x11D1090 | sub_7A53F0 | sub_7A4EF0 |
+| 0x11D10A0 | sub_7A53F0 | sub_7A4EF0 |
+| 0x11D10AC | sub_7A53F0 | sub_BD8B10 |
+| 0x11D10BC | sub_7A5F10 | sub_B93600, sub_B93670 |
+| 0x12F1AB4 | sub_5896F0 | sub_76A900, sub_76AE30 +2 |
+| 0x12F1AE0 | sub_76BBB0, sub_AF76F0 | sub_76D7A0 |
+| 0x1305AE4 | sub_76BBB0, sub_AF76F0 | sub_588D50 |
+| 0x1305AEC | sub_76BBB0, sub_AF76F0 | sub_76BFB0, sub_76CAF0 |
+| 0x1305B18 | sub_76BCE0, sub_AF76F0 | sub_76D7A0 |
+| 0x1311B1C | sub_76BCE0, sub_AF76F0 | sub_588B60 |
+| 0x1311B24 | sub_76BCE0, sub_AF76F0 | sub_76C020, sub_76CC40 |
+| 0x1323B94 | sub_585680 | sub_781FF0 |
+| 0x1324AA0 | sub_585680 | sub_585940 |
+| 0x1331A88 | sub_7929A0 | GameMementoKey::ClearKey, sub_4011A0 +3 |
+| 0x1331AA8 | sub_7929A0 | sub_792720, sub_792810 +1 |
+| 0x1331AAC | sub_7929A0 | sub_7926A0, sub_792720 +1 |
+| 0x1331AB0 | sub_7929A0 | sub_792720, sub_792810 +1 |
+| 0x1331AB4 | sub_7929A0 | sub_792720, sub_792810 |
+| 0x1331AB8 | sub_7929A0 | sub_792810 |
+| 0x1331ABC | sub_7929A0 | sub_792810 |
+| 0x1331AD0 | sub_792570, sub_7926A0 +1 | sub_792720, sub_AF76F0 |
+| 0x1331AD8 | sub_7929A0 | sub_792720, sub_AF76F0 |
+| 0x13322F8 | sub_589000 | sub_76C080 |
+| 0x1332330 | sub_588EC0 | sub_76C100 |
+| 0x1334500 | sub_78C2D0 | sub_78B4A0, sub_78C930 +1 |
+| 0x1334504 | sub_78C2D0 | sub_78B3C0, sub_78B4A0 +2 |
+| 0x133450C | sub_78C2D0 | sub_78BED0 |
+| 0x13347CC | Field::Detail::Resource::vf0, sub_897B50 | sub_452F00 |
+| 0x1334AB0 | sub_795910 | sub_404080 |
+| 0x1334AC4 | sub_795910 | sub_404080 |
+| 0x1334B20 | sub_795910 | sub_404080 |
+| 0x1334B34 | sub_795910 | sub_404080 |
+| 0x1334B90 | sub_795910 | sub_404080 |
+| 0x1334BA4 | sub_795910 | sub_404080 |
+| 0x1334D8C | sub_403C30 | Chara::Detail::YOS::UniqueControlComponent::vf1_0 |
+| 0x1334D94 | sub_403C30 | Chara::Detail::RLN::UniqueControlComponent::vf1_0 |
+| 0x1334D9C | sub_403C30 | Chara::Detail::RAV::UniqueControlComponent::vf1_0 |
+| 0x1334DA4 | sub_403C30 | Chara::Detail::PSN::UniqueControlComponent::vf1_0 |
+| 0x1334DAC | sub_403C30 | Chara::Detail::OGR::UniqueControlComponent::vf1_0 |
+| 0x1334DB4 | sub_403C30 | Chara::Detail::JRI::UniqueControlComponent::vf1_0 |
+| 0x1334DBC | sub_403C30 | Chara::Detail::HEI::UniqueControlComponent::vf1_0 |
+| 0x1334DC4 | sub_403C30 | Chara::Detail::GUL::UniqueControlComponent::vf1_0 |
+| 0x1334DCC | sub_403C30 | Chara::Detail::CDY::UniqueControlComponent::vf1_0 |
+| 0x1334DD4 | sub_403C30 | Chara::Detail::BLR::UniqueControlComponent::vf1_0 |
+| 0x1334DDC | sub_403C30 | Chara::Detail::ALS::UniqueControlComponent::vf1_0 |
+| 0x1334FB0 | sub_770110, sub_770620 +1 | sub_7949E0 |
+| 0x1334FD0 | Vfx::Impl::ObjectLocationComponent::vf4, sub_4F3FE0 +1 | Chara::Detail::Actor::vf2, Chara::Detail::Coordinator::vf2 +4 |
+| 0x1334FD4 | sub_485890, sub_49A630 +4 | sub_4998D0 |
+| 0x1334FD8 | Chara::Detail::CommandSequencer::vf1, sub_49A740 | sub_485890 |
+| 0x1334FE0 | Chara::Detail::CommandSequencer::vf1, sub_446930 +1 | Chara::Detail::Actor::vf2, Chara::Detail::Coordinator::vf2 +4 |
+| 0x1334FE4 | Chara::Detail::CommandSequencer::vf1, sub_4EDDC0 | ReplayIO::vf1 |
+| 0x1334FE8 | Chara::Detail::CommandSequencer::vf1, sub_446930 | Action::HitHolder::vf4 |
+| 0x1334FFC | sub_4FCEB0 | sub_45D9B0 |
+| 0x1335020 | sub_44C120, sub_82BDE0 | sub_452F00, sub_78A500 +2 |
+| 0x1335030 | sub_44C120 | sub_44C170, sub_89B3E0 |
+| 0x1335040 | sub_44C120 | sub_44C170, sub_89B3E0 |
+| 0x1335050 | sub_44C120 | sub_44C170, sub_89B3E0 |
+| 0x1335060 | Chara::Detail::SkillState::vf15, sub_446930 +2 | sub_44C170, sub_89B3E0 |
+| 0x1335070 | sub_446930 | sub_44C170, sub_89B3E0 |
+| 0x1335080 | sub_446930 | sub_44C170, sub_89B3E0 |
+| 0x1335088 | sub_446930, sub_791970 | sub_584910 |
+| 0x1335090 | sub_446930 | sub_44C170, sub_89B3E0 |
+| 0x1335098 | sub_446930, sub_791970 | sub_584910 |
+| 0x13350A0 | sub_446930, sub_584480 | sub_78FA60 |
+| 0x13350E0 | sub_791970 | sub_8868E0 |
+| 0x1335160 | sub_791970 | sub_82BDE0 |
+| 0x13351A0 | sub_791970 | sub_82BDE0 |
+| 0x1335260 | sub_44C120, sub_49A630 +1 | sub_770110, sub_B172B0 +2 |
+| 0x13352A0 | Chara::Detail::Coordinator::vf2, Projectile::Detail::Coordinator::vf2 +2 | sub_5842F0 |
+| 0x13352B0 | Chara::Detail::Coordinator::vf2, Projectile::Detail::Coordinator::vf2 +2 | sub_5842F0 |
+| 0x13352C0 | Chara::Detail::Coordinator::vf2, Projectile::Detail::Coordinator::vf2 +2 | sub_5842F0 |
+| 0x13352D0 | sub_44C120 | sub_584030 |
+| 0x13352E0 | sub_44C120 | sub_5841D0 |
+| 0x13352F0 | sub_44C120 | sub_5842F0 |
+| 0x1335330 | sub_791970 | sub_85EDF0 |
+| 0x1335334 | sub_791970 | sub_85EDF0 |
+| 0x1335340 | sub_44C120, sub_49A630 | sub_85EDF0 |
+| 0x1335600 | Chara::Detail::Coordinator::vf2, sub_791970 | sub_5724E0 |
+| 0x1335630 | Chara::Detail::VisualComponent::vf4, Projectile::Detail::VisualComponent::vf4 +3 | sub_791560 |
+| 0x1335640 | sub_76E1B0, sub_791970 +2 | sub_789BB0 |
+| 0x133564C | Chara::Detail::VisualComponent::vf4, Projectile::Detail::VisualComponent::vf4 +3 | sub_791560 |
+| 0x1335650 | sub_791970 | sub_78A500 |
+| 0x1335654 | Chara::Detail::Actor::vf2, Chara::Detail::Coordinator::vf2 +3 | sub_78A0D0, sub_78A500 |
+| 0x1335660 | Projectile::Detail::Coordinator::vf2, sub_44C120 +1 | sub_5724E0 |
+| 0x1335670 | sub_791970, sub_89B3E0 | sub_790740 |
+| 0x1335674 | sub_791970, sub_89B3E0 | sub_790740 |
+| 0x1335678 | sub_584480 | sub_78FEE0 |
+| 0x133567C | sub_584480 | sub_78FEE0 |
+| 0x1335680 | sub_794830 | Chara::Detail::Coordinator::vf2, sub_583F20 +3 |
+| 0x1335684 | sub_794830 | sub_583F20 |
+| 0x13356E0 | sub_791970 | sub_583F20 |
+| 0x13356F0 | sub_791970 | sub_583F20 |
+| 0x1335700 | sub_791970 | sub_583F20 |
+| 0x13357A0 | Chara::Detail::Coordinator::vf2, Projectile::Detail::Coordinator::vf2 +4 | ItemCoordinator::vf2, Light::Actor::vf2 +4 |
+| 0x13357A4 | Chara::Detail::Coordinator::vf2, Projectile::Detail::Coordinator::vf2 +4 | sub_78A500 |
+| 0x13357B0 | Chara::Detail::Coordinator::vf2, ItemCoordinator::vf2 +1 | sub_78A500 |
+| 0x13357B4 | Chara::Detail::Coordinator::vf2, ItemCoordinator::vf2 +1 | sub_78A500 |
+| 0x13357C0 | Chara::Detail::Coordinator::vf2, ItemCoordinator::vf2 +1 | sub_78A500 |
+| 0x13357C4 | Chara::Detail::Coordinator::vf2, ItemCoordinator::vf2 +1 | sub_78A500 |
+| 0x13357D0 | Projectile::Detail::Coordinator::vf2, sub_792C50 | sub_78A500 |
+| 0x13357D4 | sub_792C50 | sub_78A500 |
+| 0x13357E0 | sub_78A0D0, sub_792C50 | sub_78A500 |
+| 0x13357E4 | sub_78A0D0, sub_792C50 | sub_78A500 |
+| 0x13357F0 | sub_792C50 | sub_78A500 |
+| 0x13357F4 | sub_792C50 | sub_78A500 |
+| 0x1335820 | sub_792C50 | sub_78A500 |
+| 0x1335824 | Chara::Detail::Coordinator::vf2, Light::Actor::vf2 +9 | sub_78A500, sub_792C00 +3 |
+| 0x1335828 | Chara::Detail::Coordinator::vf2, ItemCoordinator::vf2 +10 | sub_792C00, sub_793CE0 +2 |
+| 0x133582C | Chara::Detail::Coordinator::vf2, Light::Actor::vf2 +9 | sub_789E70, sub_792C00 +3 |
+| 0x1335830 | Chara::Detail::Coordinator::vf2, Light::Actor::vf2 +9 | sub_789E70, sub_78A500 +4 |
+| 0x1335834 | sub_794620 | sub_78A500 |
+| 0x1335844 | sub_794620 | Chara::Detail::Coordinator::vf2, Projectile::Detail::Coordinator::vf2 +2 |
+| 0x13358CC | sub_794620 | sub_789E70 |
+| 0x13358D0 | sub_794620 | sub_789E70 |
+| 0x13358D4 | sub_794620 | sub_789E70 |
+| 0x13358D8 | sub_794620 | sub_789E70 |
+| 0x13358DC | sub_794620 | sub_789E70 |
+| 0x13358E4 | sub_794620 | sub_793360 |
+| 0x13358E8 | sub_794620 | sub_793360 |
+| 0x13358EC | sub_794420 | sub_583CC0 |
+| 0x13358F0 | sub_794420 | sub_583CC0 |
+| 0x13358F4 | sub_794420 | sub_583CC0 |
+| 0x13358F8 | sub_794420 | sub_583CC0 |
+| 0x13358FC | sub_794420 | sub_583CC0 |
+| 0x1335900 | sub_794420 | sub_583CC0 |
+| 0x133591C | sub_794420 | sub_583CC0 |
+| 0x1335920 | sub_794420 | sub_583CC0 |
+| 0x1335924 | sub_794420 | sub_583CC0 |
+| 0x1335928 | sub_794420 | sub_583CC0 |
+| 0x133592C | sub_794420 | sub_583CC0 |
+| 0x1335930 | sub_794420 | sub_583CC0 |
+| 0x133594C | sub_794420 | sub_583CC0 |
+| 0x1335950 | sub_794420 | sub_583CC0 |
+| 0x1335954 | sub_794420 | sub_583CC0 |
+| 0x1335958 | sub_794420 | sub_583CC0 |
+| 0x133595C | sub_794420 | sub_583CC0 |
+| 0x1335960 | sub_794420 | sub_583CC0 |
+| 0x133597C | sub_794420 | sub_583CC0 |
+| 0x1335980 | sub_794420 | sub_583CC0 |
+| 0x1335984 | sub_794420 | sub_583CC0 |
+| 0x1335988 | sub_794420 | sub_583CC0 |
+| 0x133598C | sub_794420 | sub_583CC0 |
+| 0x1335990 | sub_794420 | sub_583CC0 |
+| 0x13359AC | sub_794420 | sub_583CC0 |
+| 0x13359B0 | sub_794420 | sub_583CC0 |
+| 0x13359B4 | sub_794420 | sub_583CC0 |
+| 0x13359B8 | sub_794420 | sub_583CC0 |
+| 0x13359BC | sub_794420 | sub_583CC0 |
+| 0x13359C0 | sub_794420 | sub_583CC0 |
+| 0x13359F0 | sub_794620 | sub_78A500 |
+| 0x13359F8 | sub_794620 | Chara::Detail::Coordinator::vf2 |
+| 0x13359FC | sub_794620 | Chara::Detail::Coordinator::vf2, Projectile::Detail::Coordinator::vf2 +4 |
+| 0x1335A00 | sub_794620 | Chara::Detail::Coordinator::vf2, ItemCoordinator::vf2 +4 |
+| 0x1335A10 | Chara::Detail::Coordinator::vf2, Chara::Detail::VisualComponent::vf4 +5 | sub_76D7A0, sub_76E1B0 +1 |
+| 0x1335A14 | Chara::Detail::VisualComponent::vf4, Projectile::Detail::VisualComponent::vf4 +2 | sub_76D7A0, sub_78A500 |
+| 0x1335A18 | Chara::Detail::VisualComponent::vf4, Projectile::Detail::VisualComponent::vf4 +2 | sub_76D7A0 |
+| 0x1335A1C | sub_794830 | sub_588670 |
+| 0x1335A20 | sub_794830 | sub_588670 |
+| 0x1335A24 | sub_89B3E0, sub_B5ECA0 | sub_585350 |
+| 0x1335A2C | sub_B5ECA0 | sub_585350 |
+| 0x1335A34 | sub_89B3E0, sub_B5ECA0 | sub_585350 |
+| 0x1335A3C | sub_B5ECA0 | sub_585350 |
+| 0x1335A44 | sub_89B3E0, sub_B5ECA0 | sub_585350 |
+| 0x1335A50 | sub_446930, sub_89B3E0 | sub_585350 |
+| 0x1335A90 | sub_794830, sub_B172B0 | sub_76D7A0, sub_78A500 |
+| 0x1335A94 | sub_76D7A0, sub_794830 | sub_78A500 |
+| 0x1336AC8 | sub_8D3240 | Chara::Detail::StandState::vf15 |
+| 0x1336B24 | Chara::Detail::DownState::vf15 | Chara::Detail::StandState::vf15 |
+| 0x1336B30 | Chara::Detail::DownState::vf15 | sub_8DD620 |
+| 0x1338680 | sub_885200 | sub_8DD620 |
+| 0x1338684 | sub_885200 | sub_8DD620 |
+| 0x13386A8 | Chara::Detail::StandState::vf15 | sub_8C1B00 |
+| 0x1346C70 | Field::Detail::Resource::vf0 | sub_403E20 |
+| 0x1346C80 | Field::Detail::Resource::vf0, sub_404080 | sub_48DA30 |
+| 0x1346C84 | Field::Detail::Resource::vf0 | sub_403E20 |
 
 ### (c) MISSING, ranked
 
@@ -1721,7 +1718,7 @@ Words the update writes with a pointer value (heap: an object or buffer address;
 | Projectile::Detail::Actor | +0x60..+0x70 | heap | yes | E4 | L+P | sub_88D180 |
 | Projectile::Detail::Actor | +0x70 | heap | yes | E4 | L+P | sub_88CF90 |
 | Projectile::Detail::Actor | +0x78..+0x80 | heap | yes | E4 | L+P | sub_88CF90 |
-| Projectile::Detail::Actor | +0xC0..+0xE0 | heap | record |  | L+P | sub_44C150, sub_B54480 |
+| Projectile::Detail::Actor | +0xC0..+0xE0 | heap | record |  | no | sub_44C150, sub_B54480 |
 | Projectile::Detail::Actor | +0x118 | heap | record |  | L+P | Projectile::Detail::Actor::vf18 |
 | Projectile::Detail::Actor | +0x12C | heap | record |  | L+P | Projectile::Detail::Actor::vf25 |
 | Projectile::Detail::Coordinator | +0x68 | heap | yes |  | unmapped | sub_4980A0, sub_4993D0 |
@@ -1748,27 +1745,27 @@ Words the update writes with a pointer value (heap: an object or buffer address;
 
 | id | source | claim | status | evidence |
 |---|---|---|---|---|
-| lab-control-34 | EMBER_ROLLBACK_INGAME Results | update control [13] the slow-motion counter (System +0x54 -> +0x34) is written and in no save | reproduced | written by Battle::Detail::System::Update, XG::SFTK::Battle::Detail::System::vf1, verdict MISSING |
-| lab-control-38 | EMBER_ROLLBACK_INGAME Results | update control [14] the divider (System +0x54 -> +0x38) is written and in no save | reproduced | written by XG::SFTK::Battle::Detail::DirectorMediator::vf36, verdict MISSING |
-| lab-control-3C | EMBER_ROLLBACK_INGAME Results | update control [15] the flag bits (System +0x54 -> +0x3C) is written and in no save | reproduced | written by XG::SFTK::Battle::Detail::DirectorMediator::vf38, verdict MISSING |
+| lab-control-34 | EMBER_ROLLBACK_INGAME Results | update control [13] (System +0x54 -> +0x34) is written and in no save | reproduced | written by Battle::Detail::System::Update, XG::SFTK::Battle::Detail::System::vf1, verdict MISSING |
+| lab-control-38 | EMBER_ROLLBACK_INGAME Results | update control [14] (+0x38) is written and in no save | reproduced | written by XG::SFTK::Battle::Detail::DirectorMediator::vf36, verdict MISSING |
+| lab-control-3C | EMBER_ROLLBACK_INGAME Results | update control [15] (+0x3C) is written and in no save | reproduced | written by XG::SFTK::Battle::Detail::DirectorMediator::vf38, verdict MISSING |
 | lab-vfx-unlink | EMBER_ROLLBACK_INGAME Results (OPEN) | a Vfx object leaves its container's live list (+0x87C {head, size}) outside the reclaim (slot 14) | partly | writers of Container +0x87C..+0x884: sub_49CC50 |
 | lab-decorfx | EMBER_ROLLBACK_INGAME Results | DecorFx actors (stage effects) are in no memento | reproduced | 58 DecorFx::Detail::Actor words written, 0 in a memento |
-| det-C1a | EMBER_DETERMINISM C1 | fighter +0x1C48 is never written by the constructor (heap leftover in the E2 tail) | reproduced | listed as a leftover |
-| det-C1b | EMBER_DETERMINISM C1 | fighter +0x36A4 is never written by the constructor (heap leftover in the E2 tail) | reproduced | listed as a leftover |
-| det-C1c | EMBER_DETERMINISM C1 | fighter +0x371C is never written by the constructor (heap leftover in the E2 tail) | reproduced | listed as a leftover |
+| det-C1a | EMBER_DETERMINISM C1 | fighter +0x1C48 is never written by the constructor (a heap leftover in the E2 tail) | reproduced | listed as a leftover |
+| det-C1b | EMBER_DETERMINISM C1 | fighter +0x36A4 is never written by the constructor (a heap leftover in the E2 tail) | reproduced | listed as a leftover |
+| det-C1c | EMBER_DETERMINISM C1 | fighter +0x371C is never written by the constructor (a heap leftover in the E2 tail) | reproduced | listed as a leftover |
 | det-C3-unwritten | EMBER_DETERMINISM C3 | motion block +0x8D4 (ActionComponent +0xE94) is never written by the constructor | reproduced | listed as a leftover |
 | det-C5 | EMBER_DETERMINISM C5 | fighter memento +0x1D24..+0x1D2C holds garbage at frame 0 and is written by the first update | missed | the record's object -> memento map has no entry for memento +0x1D24 |
 | det-C2C3-pointers | EMBER_DETERMINISM C2/C3 | motion block pointer words (+0x820.., the Action shared_ptr +0x8B4) are written by the update | partly | pointer words found: +0x820, +0x8AC |
-| det-C6 | EMBER_DETERMINISM C6 | the EmRandom seeds embedded in battle objects are the fighters' +0x1C2C (constructor writes the vftable at +0x1C28), AI::Detail::Actor +0x214, Decor::RemixComponent +0x2C; none in projectiles | partly | constructors storing the EmRandom vftable: AI::Detail::Actor +0x214, Chara::Actor +0x1C2C, Chara::Detail::Actor +0x1C2C, Chara::Detail::Actor::Memento +0x1BDC, Decor::ReactionComponent +0xCC, Decor::RemixComponent +0x2C |
+| det-C6 | EMBER_DETERMINISM C6 | the EmRandom seeds embedded in battle objects are the fighters' +0x1C2C, AI::Detail::Actor +0x214, Decor::RemixComponent +0x2C; none in projectiles | partly | constructors storing the EmRandom vftable: AI::Detail::Actor +0x214, Chara::Actor +0x1C2C, Chara::Detail::Actor +0x1C2C, Chara::Detail::Actor::Memento +0x1BDC, Decor::ReactionComponent +0xCC, Decor::RemixComponent +0x2C |
 | fr-E1 | BattleExtras E1 | E1 regions are written by the update and not in a memento | reproduced | 27 words written in the region, 0 of them also in a memento |
 | fr-E2 | BattleExtras E2 | E2 regions are written by the update and not in a memento | reproduced | 72 words written in the region, 0 of them also in a memento |
 | fr-E3 | BattleExtras E3 | E3 regions are written by the update and not in a memento | reproduced | 12 words written in the region, 0 of them also in a memento |
 | fr-E4 | BattleExtras E4 | E4 regions are written by the update and not in a memento | missed | 20 words written in the region, 20 of them also in a memento |
-| fr-E5 | BattleExtras E5 | E5 regions are written by the update and not in a memento | missed | 0 words written in the region, 0 of them also in a memento |
+| fr-E5 | BattleExtras E5 | E5 regions are written by the update and not in a memento | missed | 0 words written in the region, 0 of them also in a memento (owner not attributable) |
 | fr-E6 | BattleExtras E6 | E6 regions are written by the update and not in a memento | reproduced | 2 words written in the region, 0 of them also in a memento |
 | fr-E7 | BattleExtras E7 | E7 regions are written by the update and not in a memento | reproduced | 1 words written in the region, 0 of them also in a memento |
-| fr-E8 | BattleExtras E8 | E8 regions are written by the update and not in a memento | missed | 0 words written in the region, 0 of them also in a memento |
-| fr-E9 | BattleExtras E9 | embedded seeds: written, not in a memento | partly | found by constructor scan above (the update's EmRandom draws go through EmRandom's own methods: an object's seed word is written by XG::Eva::EmRandom code) |
+| fr-E8 | BattleExtras E8 | E8 regions are written by the update and not in a memento | missed | 0 words written in the region, 0 of them also in a memento (owner not attributable) |
+| fr-E9 | BattleExtras E9 | embedded seeds: written, not in a memento | partly | found by the constructor scan (det-C6); the update's draws write a seed through XG::Eva::EmRandom's own methods |
 
 ## (f) The limits of the method
 
@@ -1846,10 +1843,11 @@ after the code changes; `check_coverage.py` exits 2 until it is.
   "call analysis failed". 182 MB of text per side, 25 MB as tar.gz. Name carry-over 6.9 s: hash pass 20,164, callgraph
   passes 12,891 (5 rounds). Copied to `D:\sfxt-re\corpus`.
 - **2026-12-03, audit.** Laptop, `~/sf4/re/sfxt/corpus/audit` (private Steam database copy `db/s.i64`), seven runs while
-  the method was built; the last one (the facts used here, `D:\sfxt-re\coverage\facts.json`, 23 MB) took 426 s: RTTI
-  3,299 vftables / 2,716 classes; reach 4,749 functions before typing, 4,748 after two type passes (4,917 and 4,915
-  prototypes applied; argument drops at call sites 12,906 -> 0); effects: 164,450 write and 219,667 read entries over
-  4,748 functions, 923 stack maps, 15,168 write chains broken at an argument the caller cannot name; 53 memento
+  the method was built and an eighth after the review's refactor (the facts used here,
+  `D:\sfxt-re\coverage\facts.json`, 23 MB, the same verdicts as the seventh) took 357 s: RTTI 3,299 vftables / 2,716
+  classes; reach 4,749 functions before typing, 4,748 after two type passes (4,917 and 4,915 prototypes applied;
+  argument drops at call sites 12,987 -> 0); effects: 162,961 write and 218,911 read entries over 4,748 functions, 923
+  stack maps, 15,067 write chains broken at an argument the caller cannot name; 53 memento
   classes (52 table rows, one nested); 267 constructed classes, 17 with an allocation size. Changes between runs, for
   a successor: arity filter on fallback targets and no memento records in the update (run 2: the input director's
   0x20020-byte record had been counted as an update write of 107 classes); typing every fallback candidate before the
@@ -1857,6 +1855,18 @@ after the code changes; `check_coverage.py` exits 2 until it is.
   `__stdcall` virtual targets whose unused `this` Hex-Rays dropped (run 6: the Chara state handlers had been read as
   writing their state objects); `this` bound for constructor and memento entries whatever their convention (run 7:
   the fighter constructor's 3,512 words).
+- **2026-12-03 ~18:20, power cut on the desktop.** The laptop's eighth run was in tmux and finished; the corpus had
+  finished before it (both sides complete on the laptop and in `D:\sfxt-re\corpus`: 37,796 and 38,057 files, as many
+  as the indexes). The export is now resumable: a worker skips what its index part holds, `FRESH=1` starts over.
+- **Review.** The thermo-nuclear review of the first commit (Opus, in the background) found the mask reader dropping
+  an unreadable mask (the projectile camera rows, built from `net::` constants) and the checker ignoring `when`: both
+  fixed (an unreadable mask is now an error; the checker compares the whole `declared` block, ring keys and DATA rows
+  included, and exits 3 on a table without one); verdicts were free text matched by substring (now `Verdict`
+  constants and one ordered rule list); the table was a class assembled by side effects (now one frozen `Coverage`
+  result), the cross-check is its own module, and the extraction scripts share one definition of the address
+  arithmetic. Left as it is: `reach.py`'s `main` is one 600-line function of closures over shared state (stages as
+  module functions would be the restructuring), and `facts.json` is positional lists that only `coverage_table.Effect`
+  names.
 - **Next steps** (in order of value): follow component getters (map each getter's type-id global to its component
   class: it turns most of the fighter's "pointer of unknown origin" writes into attributed ones and confirms or clears
   F4); resolve the component sub-memento calls in the fighter's record the same way (C5); learn pointer-field pointee

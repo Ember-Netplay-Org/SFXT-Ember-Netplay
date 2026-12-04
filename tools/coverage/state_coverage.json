@@ -151,9 +151,10 @@
 }
 ],
 "masks": {
-"Chara::Detail::Actor": [
+"XG::SFTK::Battle::Chara::Detail::Actor": [
 {
 "scope": "Both",
+"when": "Always",
 "ranges": [
 [
 304,
@@ -163,6 +164,7 @@
 },
 {
 "scope": "Both",
+"when": "Always",
 "ranges": [
 [
 7160,
@@ -176,6 +178,7 @@
 },
 {
 "scope": "Both",
+"when": "Always",
 "ranges": [
 [
 7316,
@@ -301,6 +304,7 @@
 },
 {
 "scope": "PeersOnly",
+"when": "Always",
 "ranges": [
 [
 300,
@@ -433,9 +437,10 @@
 ]
 }
 ],
-"Projectile::Detail::Actor": [
+"XG::SFTK::Battle::Projectile::Detail::Actor": [
 {
 "scope": "Both",
+"when": "Always",
 "ranges": [
 [
 228,
@@ -449,6 +454,7 @@
 },
 {
 "scope": "Both",
+"when": "Always",
 "ranges": [
 [
 372,
@@ -546,10 +552,17 @@
 },
 {
 "scope": "Both",
-"ranges": null
+"when": "FacesCamera",
+"ranges": [
+[
+112,
+160
+]
+]
 },
 {
 "scope": "PeersOnly",
+"when": "Always",
 "ranges": [
 [
 192,
@@ -602,9 +615,10 @@
 ]
 }
 ],
-"Team::Detail::Actor": [
+"XG::SFTK::Battle::Team::Detail::Actor": [
 {
 "scope": "Both",
+"when": "Always",
 "ranges": [
 [
 12,
@@ -614,6 +628,7 @@
 },
 {
 "scope": "Both",
+"when": "Always",
 "ranges": [
 [
 100,
@@ -623,6 +638,7 @@
 },
 {
 "scope": "PeersOnly",
+"when": "Always",
 "ranges": [
 [
 16,
@@ -631,9 +647,10 @@
 ]
 }
 ],
-"Vfx::PostEffectActor": [
+"XG::SFTK::Battle::Vfx::PostEffectActor": [
 {
 "scope": "Both",
+"when": "Always",
 "ranges": [
 [
 4,
@@ -643,6 +660,7 @@
 },
 {
 "scope": "Both",
+"when": "Always",
 "ranges": [
 [
 20,
@@ -652,6 +670,7 @@
 },
 {
 "scope": "PeersOnly",
+"when": "Always",
 "ranges": [
 [
 16,
@@ -660,9 +679,10 @@
 ]
 }
 ],
-"View::Director": [
+"XG::SFTK::Battle::View::Director": [
 {
 "scope": "Both",
+"when": "Always",
 "ranges": [
 [
 0,
@@ -671,9 +691,10 @@
 ]
 }
 ],
-"AI::Detail::Actor": [
+"XG::SFTK::Battle::AI::Detail::Actor": [
 {
 "scope": "Both",
+"when": "Always",
 "ranges": [
 [
 420,
@@ -683,6 +704,7 @@
 },
 {
 "scope": "PeersOnly",
+"when": "Always",
 "ranges": [
 [
 0,
@@ -691,9 +713,10 @@
 ]
 }
 ],
-"Training::Director": [
+"XG::SFTK::Battle::Training::Director": [
 {
 "scope": "Both",
+"when": "Always",
 "ranges": [
 [
 4,
@@ -719,6 +742,7 @@
 },
 {
 "scope": "PeersOnly",
+"when": "Always",
 "ranges": [
 [
 0,
@@ -727,9 +751,10 @@
 ]
 }
 ],
-"Projectile::Detail::Manager": [
+"XG::SFTK::Battle::Projectile::Detail::Manager": [
 {
 "scope": "Both",
+"when": "Always",
 "ranges": [
 [
 40,
@@ -739,6 +764,7 @@
 },
 {
 "scope": "PeersOnly",
+"when": "Always",
 "ranges": [
 [
 0,
@@ -747,9 +773,10 @@
 ]
 }
 ],
-"Vfx::Impl::Container": [
+"XG::SFTK::Battle::Vfx::Impl::Container": [
 {
 "scope": "Both",
+"when": "Always",
 "ranges": [
 [
 4,
@@ -759,6 +786,7 @@
 },
 {
 "scope": "Both",
+"when": "Always",
 "ranges": [
 [
 8,
@@ -768,6 +796,7 @@
 },
 {
 "scope": "PeersOnly",
+"when": "Always",
 "ranges": [
 [
 0,
@@ -776,9 +805,10 @@
 ]
 }
 ],
-"Input::Detail::Director": [
+"XG::SFTK::Battle::Input::Detail::Director": [
 {
 "scope": "PeersOnly",
+"when": "Always",
 "ranges": [
 [
 0,
@@ -787,9 +817,10 @@
 ]
 }
 ],
-"Chara::Detail::Coordinator": [
+"XG::SFTK::Battle::Chara::Detail::Coordinator": [
 {
 "scope": "Both",
+"when": "Always",
 "ranges": [
 [
 4,
@@ -802,9 +833,10 @@
 ]
 }
 ],
-"Projectile::Detail::Coordinator": [
+"XG::SFTK::Battle::Projectile::Detail::Coordinator": [
 {
 "scope": "Both",
+"when": "Always",
 "ranges": [
 [
 4,
@@ -813,9 +845,10 @@
 ]
 }
 ],
-"BlackOut::Director": [
+"XG::SFTK::Battle::BlackOut::Director": [
 {
 "scope": "Both",
+"when": "Always",
 "ranges": [
 [
 16,
@@ -824,15 +857,46 @@
 ]
 }
 ],
-"Vfx::Impl::Actor": [],
-"ItemActor": [],
-"ItemActor_BLR_Mask": [],
-"ItemActor_BLR_Claw": [],
-"ItemActor_CDY_Knife": [],
-"Time::Director": [],
-"Match::Director": [],
-"Rank::Director": [],
-"Replay::Director": []
+"XG::SFTK::Battle::Vfx::Impl::Actor": [],
+"XG::SFTK::Battle::ItemActor": [],
+"XG::SFTK::Battle::ItemActor_BLR_Mask": [],
+"XG::SFTK::Battle::ItemActor_BLR_Claw": [],
+"XG::SFTK::Battle::ItemActor_CDY_Knife": [],
+"XG::SFTK::Battle::Time::Director": [],
+"XG::SFTK::Battle::Match::Director": [],
+"XG::SFTK::Battle::Rank::Director": [],
+"XG::SFTK::Battle::Replay::Director": []
+},
+"ring_keys": {
+"XG::SFTK::Battle::Time::Director": 88,
+"XG::SFTK::Battle::Match::Director": 460,
+"XG::SFTK::Battle::Rank::Director": 280,
+"XG::SFTK::Battle::Replay::Director": 104,
+"XG::SFTK::Battle::Training::Director": 476,
+"XG::SFTK::Battle::View::Director": 284,
+"XG::SFTK::Battle::BlackOut::Director": 128,
+"XG::SFTK::Battle::Chara::Detail::Actor": 14084,
+"XG::SFTK::Battle::Chara::Detail::Coordinator": 192,
+"XG::SFTK::Battle::Projectile::Detail::Actor": 304,
+"XG::SFTK::Battle::Projectile::Detail::Coordinator": 120,
+"XG::SFTK::Battle::Projectile::Detail::Manager": 180,
+"XG::SFTK::Battle::Vfx::Impl::Actor": 112,
+"XG::SFTK::Battle::Vfx::Impl::Container": 2240,
+"XG::SFTK::Battle::Vfx::PostEffectActor": 88,
+"XG::SFTK::Battle::Team::Detail::Actor": 100,
+"XG::SFTK::Battle::AI::Detail::Actor": 540,
+"XG::SFTK::Battle::ItemActor": 424,
+"XG::SFTK::Battle::ItemActor_BLR_Mask": 424,
+"XG::SFTK::Battle::ItemActor_BLR_Claw": 424,
+"XG::SFTK::Battle::ItemActor_CDY_Knife": 424,
+"XG::SFTK::Battle::Input::Detail::Director": 131372
+},
+"data_globals": {
+"0x1331994": "rng.emRandomSingleton",
+"0x11D01F8": "rng.emEffectSeed",
+"0x11D1058": "sound.cueSheets",
+"0x11D0158": "effects.manager",
+"0x11CD638": "replay.io"
 }
 },
 "ranges": [
@@ -7363,7 +7427,7 @@
 "offset": 14072,
 "size": 4,
 "writers": [
-"sub_8E4180"
+"sub_8DC030"
 ],
 "memento": "no",
 "extra": "E2",
@@ -11599,7 +11663,7 @@
 "extra": "",
 "hashed": "-",
 "coverage": "presentation",
-"pointer": "heap",
+"pointer": "image",
 "readers": []
 },
 {
@@ -12749,7 +12813,7 @@
 "extra": "",
 "hashed": "-",
 "coverage": "presentation",
-"pointer": "heap",
+"pointer": "image",
 "readers": []
 },
 {
@@ -22853,7 +22917,7 @@
 ],
 "memento": "record",
 "extra": "",
-"hashed": "L+P",
+"hashed": "no",
 "coverage": "covered",
 "pointer": "heap",
 "readers": [
@@ -22864,7 +22928,24 @@
 {
 "owner": "XG::SFTK::Battle::Projectile::Detail::Actor",
 "offset": 224,
-"size": 32,
+"size": 16,
+"writers": [
+"sub_B54480"
+],
+"memento": "record",
+"extra": "",
+"hashed": "no",
+"coverage": "covered",
+"pointer": false,
+"readers": [
+"sub_885C20",
+"sub_B54480"
+]
+},
+{
+"owner": "XG::SFTK::Battle::Projectile::Detail::Actor",
+"offset": 240,
+"size": 16,
 "writers": [
 "sub_B54480"
 ],
@@ -28277,7 +28358,8 @@
 "pointer": "heap",
 "readers": [
 "XG::SFTK::Battle::Team::Detail::StatusComponent::vf21",
-"XG::SFTK::Battle::Team::Detail::StatusComponent::vf27"
+"XG::SFTK::Battle::Team::Detail::StatusComponent::vf27",
+"sub_860B00"
 ]
 },
 {
@@ -31613,9 +31695,9 @@
 }
 ],
 "counted_only": {
-"pointee": 1741269,
-"resource": 163885,
-"outside": 351
+"pointee (class unknown)": 1741269,
+"resource (loaded data: lifecycle)": 163885,
+"outside the class (context mixing)": 351
 },
 "globals": [
 {
@@ -32117,7 +32199,7 @@
 "sub_80EC40",
 "sub_80ECD0"
 ],
-"coverage": "covered elsewhere: Battle::ReplayIO: asserted idle at Bind (E11)"
+"coverage": "covered elsewhere: the address table's DATA row replay.io"
 },
 {
 "ea": 18667068,
@@ -32127,7 +32209,7 @@
 "readers": [
 "sub_80ECD0"
 ],
-"coverage": "covered elsewhere: Battle::ReplayIO: asserted idle at Bind (E11)"
+"coverage": "covered elsewhere: the address table's DATA row replay.io"
 },
 {
 "ea": 18673724,
@@ -33820,7 +33902,7 @@
 "XG::SFTK::Battle::Vfx::Impl::ParticleVisualComponent::vf15",
 "XG::SFTK::Battle::Vfx::Impl::ParticleVisualComponent::vf16"
 ],
-"coverage": "covered elsewhere: the Eva effect manager: the effects module (EffectState)"
+"coverage": "covered elsewhere: the address table's DATA row effects.manager"
 },
 {
 "ea": 18678108,
@@ -33828,7 +33910,7 @@
 "EmEffect_GlobalCtor"
 ],
 "readers": [],
-"coverage": "covered elsewhere: the Eva effect manager: the effects module (EffectState)"
+"coverage": "covered elsewhere: the address table's DATA row effects.manager"
 },
 {
 "ea": 18678116,
@@ -34036,7 +34118,7 @@
 "EmEffect_GlobalCtor"
 ],
 "readers": [],
-"coverage": "covered elsewhere: EmEffect's seed: the effects module (EffectState)"
+"coverage": "covered elsewhere: the address table's DATA row rng.emEffectSeed"
 },
 {
 "ea": 18678344,
@@ -35092,7 +35174,7 @@
 "sub_79FB90",
 "sub_BD7440"
 ],
-"coverage": "covered elsewhere: the CRI cue sheet registry: BattleSound"
+"coverage": "covered elsewhere: the address table's DATA row sound.cueSheets"
 },
 {
 "ea": 18681948,
@@ -35102,7 +35184,7 @@
 "sub_BBA770"
 ],
 "readers": [],
-"coverage": "covered elsewhere: the CRI cue sheet registry: BattleSound"
+"coverage": "covered elsewhere: the address table's DATA row sound.cueSheets"
 },
 {
 "ea": 18681952,
@@ -35686,7 +35768,7 @@
 "UiEmRandom_Get"
 ],
 "readers": [],
-"coverage": "covered elsewhere: the EmRandom singleton seed: SimFrame swaps the sim stream in and out (section 4.5)"
+"coverage": "covered elsewhere: the address table's DATA row rng.emRandomSingleton"
 },
 {
 "ea": 20126128,
@@ -43109,21 +43191,21 @@ true
 {
 "id": "lab-control-34",
 "source": "EMBER_ROLLBACK_INGAME Results",
-"claim": "update control [13] the slow-motion counter (System +0x54 -> +0x34) is written and in no save",
+"claim": "update control [13] (System +0x54 -> +0x34) is written and in no save",
 "status": "reproduced",
 "evidence": "written by Battle::Detail::System::Update, XG::SFTK::Battle::Detail::System::vf1, verdict MISSING"
 },
 {
 "id": "lab-control-38",
 "source": "EMBER_ROLLBACK_INGAME Results",
-"claim": "update control [14] the divider (System +0x54 -> +0x38) is written and in no save",
+"claim": "update control [14] (+0x38) is written and in no save",
 "status": "reproduced",
 "evidence": "written by XG::SFTK::Battle::Detail::DirectorMediator::vf36, verdict MISSING"
 },
 {
 "id": "lab-control-3C",
 "source": "EMBER_ROLLBACK_INGAME Results",
-"claim": "update control [15] the flag bits (System +0x54 -> +0x3C) is written and in no save",
+"claim": "update control [15] (+0x3C) is written and in no save",
 "status": "reproduced",
 "evidence": "written by XG::SFTK::Battle::Detail::DirectorMediator::vf38, verdict MISSING"
 },
@@ -43144,21 +43226,21 @@ true
 {
 "id": "det-C1a",
 "source": "EMBER_DETERMINISM C1",
-"claim": "fighter +0x1C48 is never written by the constructor (heap leftover in the E2 tail)",
+"claim": "fighter +0x1C48 is never written by the constructor (a heap leftover in the E2 tail)",
 "status": "reproduced",
 "evidence": "listed as a leftover"
 },
 {
 "id": "det-C1b",
 "source": "EMBER_DETERMINISM C1",
-"claim": "fighter +0x36A4 is never written by the constructor (heap leftover in the E2 tail)",
+"claim": "fighter +0x36A4 is never written by the constructor (a heap leftover in the E2 tail)",
 "status": "reproduced",
 "evidence": "listed as a leftover"
 },
 {
 "id": "det-C1c",
 "source": "EMBER_DETERMINISM C1",
-"claim": "fighter +0x371C is never written by the constructor (heap leftover in the E2 tail)",
+"claim": "fighter +0x371C is never written by the constructor (a heap leftover in the E2 tail)",
 "status": "reproduced",
 "evidence": "listed as a leftover"
 },
@@ -43186,7 +43268,7 @@ true
 {
 "id": "det-C6",
 "source": "EMBER_DETERMINISM C6",
-"claim": "the EmRandom seeds embedded in battle objects are the fighters' +0x1C2C (constructor writes the vftable at +0x1C28), AI::Detail::Actor +0x214, Decor::RemixComponent +0x2C; none in projectiles",
+"claim": "the EmRandom seeds embedded in battle objects are the fighters' +0x1C2C, AI::Detail::Actor +0x214, Decor::RemixComponent +0x2C; none in projectiles",
 "status": "partly",
 "evidence": "constructors storing the EmRandom vftable: AI::Detail::Actor +0x214, Chara::Actor +0x1C2C, Chara::Detail::Actor +0x1C2C, Chara::Detail::Actor::Memento +0x1BDC, Decor::ReactionComponent +0xCC, Decor::RemixComponent +0x2C"
 },
@@ -43223,7 +43305,7 @@ true
 "source": "BattleExtras E5",
 "claim": "E5 regions are written by the update and not in a memento",
 "status": "missed",
-"evidence": "0 words written in the region, 0 of them also in a memento"
+"evidence": "0 words written in the region, 0 of them also in a memento (owner not attributable)"
 },
 {
 "id": "fr-E6",
@@ -43244,14 +43326,14 @@ true
 "source": "BattleExtras E8",
 "claim": "E8 regions are written by the update and not in a memento",
 "status": "missed",
-"evidence": "0 words written in the region, 0 of them also in a memento"
+"evidence": "0 words written in the region, 0 of them also in a memento (owner not attributable)"
 },
 {
 "id": "fr-E9",
 "source": "BattleExtras E9",
 "claim": "embedded seeds: written, not in a memento",
 "status": "partly",
-"evidence": "found by constructor scan above (the update's EmRandom draws go through EmRandom's own methods: an object's seed word is written by XG::Eva::EmRandom code)"
+"evidence": "found by the constructor scan (det-C6); the update's draws write a seed through XG::Eva::EmRandom's own methods"
 }
 ]
 }

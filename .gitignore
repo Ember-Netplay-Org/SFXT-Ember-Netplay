@@ -11,3 +11,6 @@ rust/sfxt-bridge/target/
 testResults.xml
 
 server/sfxt-rooms/target/
+
+# Python bytecode (tools/coverage)
+__pycache__/
