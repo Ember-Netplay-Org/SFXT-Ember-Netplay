@@ -193,7 +193,16 @@ void PlaysInStep(int delay)
 	for (int p = 0; p < kMachines; ++p) {
 		RollbackSession& session = mesh.Session(p);
 		const RollbackSession::Stats& s = session.GetStats();
-		CHECK(mesh.checkpoints[static_cast<std::size_t>(p)] == reference);
+		const std::vector<Checkpoint>& mine = mesh.checkpoints[static_cast<std::size_t>(p)];
+		if (mine != reference) {
+			std::size_t at = 0;
+			while (at < mine.size() && at < reference.size() && mine[at] == reference[at]) ++at;
+			std::fprintf(stderr, "P%d: %zu checkpoints against P1's %zu; first differing entry %zu: P%d frame %d %016llx, P1 frame %d %016llx\n",
+				p + 1, mine.size(), reference.size(), at, p + 1, at < mine.size() ? mine[at].frame : -1,
+				at < mine.size() ? static_cast<unsigned long long>(mine[at].hash) : 0ull, at < reference.size() ? reference[at].frame : -1,
+				at < reference.size() ? static_cast<unsigned long long>(reference[at].hash) : 0ull);
+		}
+		CHECK(mine == reference);
 		CHECK_EQ(mesh.games[static_cast<std::size_t>(p)].LiveHash(HashScope::Peers), mesh.games[0].LiveHash(HashScope::Peers));
 		CHECK(!session.Failed());
 		CHECK_EQ(session.Frame(), kFrames);
