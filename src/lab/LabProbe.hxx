@@ -7,7 +7,8 @@
 //   - with X1 on, the frame key's lines (the state-graft engineer's list): per save `x1: save F key {lo,hi} vfx N
 //     stamped-after K` (K: live Vfx objects with a spawn id above hi), per load `x1: restore F killed K kept M dangling D`
 //     (D: live Vfx objects with a spawn id above the restored key's hi, which must stay 0), from game::CountVfx, and
-//     after both, a line when a container's slots go out of balance or come back (game::AccountStack);
+//     after a save that follows an update, a line when a container's slots go out of balance or come back
+//     (game::AccountStack), and each hashed std::vector triple of the saved entries that is not one (VectorAudit);
 //   - after every load, the orphan audit (game::AuditEvaOwners: every live Eva effect has exactly one owner): an `eva:`
 //     line for each of the first unclean restores, and the battle's count in its summary (OwnersLine).
 // Reads the game, never writes it. Game thread only.
@@ -21,6 +22,7 @@
 #include "battle/GameBattle.hxx"
 #include "lab/FrameRecord.hxx"
 #include "lab/LabClock.hxx"
+#include "lab/VectorAudit.hxx"
 #include "netplay/BattleGame.hxx"
 #include "netplay/NetplayLog.hxx"
 
@@ -100,6 +102,8 @@ private:
 	void* system_ = nullptr;
 	const game::BattleAddresses* addresses_ = nullptr;
 	bool liveFrame_ = false;                   // the last frame played was a live one (its save is the live save)
+	bool afterLoad_ = false;                   // nothing advanced since the last load
+	VectorAudit vectors_; // the hashed vectors' triples after each save (x1)
 	std::array<game::FrameKey, 2> liveKeys_{}; // the last two live saves' keys, newest last
 	unsigned danglingLogged_ = 0;
 	VfxTraceLog trace_;

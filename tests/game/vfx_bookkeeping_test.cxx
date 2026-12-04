@@ -117,7 +117,7 @@ void ARestorePutsTheFreeOrderBack() {
 	auto b = std::make_unique<Battle>();
 	VfxBookkeeping books;
 	b->Spawn();
-	books.Save(10, b->System());
+	books.Save(10, 0, b->System());
 	const std::uint32_t first = b->Spawn(), second = b->Spawn();
 	b->Give(first); // the container's restore, in list order
 	b->Give(second);
@@ -137,7 +137,7 @@ void AnOwedReclaimLeavesTheFreeRegionUntilGivenBack() {
 	auto b = std::make_unique<Battle>();
 	VfxBookkeeping books;
 	const std::uint32_t held = b->Spawn();
-	books.Save(20, b->System());
+	books.Save(20, 0, b->System());
 	b->Give(held); // the first play's reclaim in the update of 21
 	CHECK_EQ(books.Restore(20).containers, 1);
 	CHECK_EQ(b->View().NextFree(), 1); // as saved: the held object's slot is not free
@@ -158,7 +158,7 @@ void TheListToggleAndHighWaterComeBack() {
 	VfxBookkeeping books;
 	b->View().SetListToggle(1);
 	b->View().SetHighWater(3);
-	books.Save(30, b->System());
+	books.Save(30, 0, b->System());
 	b->View().SetListToggle(0);
 	b->View().SetHighWater(5);
 	CHECK_EQ(books.Restore(30).Unknown(), 0);
@@ -173,7 +173,7 @@ void TheGroupRecordsComeBackWithTheirCounts() {
 	VfxBookkeeping books;
 	b->Group(0, 0xA, Battle::Object(1));
 	b->Group(1, 0xB, Battle::Object(2));
-	books.Save(40, b->System());
+	books.Save(40, 0, b->System());
 	b->Group(0, 0xA, Battle::Object(3)); // after the frame: the ring takes another
 	b->Erase(1);                          // and the other record empties
 	b->Group(1, 0xC, Battle::Object(4)); // a new group in its place
@@ -196,7 +196,7 @@ void TheGroupRecordsComeBackWithTheirCounts() {
 void AGroupNamingAStrangerIsLeftAlone() {
 	auto b = std::make_unique<Battle>();
 	VfxBookkeeping books;
-	books.Save(50, b->System());
+	books.Save(50, 0, b->System());
 	b->Group(0, 0xA, Battle::Object(1));
 	b->View().GroupAt(0)->ring[1] = VfxShared{0xDEAD000, 0}; // not one of the container's
 	CHECK_EQ(books.Restore(50).groups, 1);
@@ -212,7 +212,7 @@ void TheStackHistoryNeedNotNameTheTakenSlots() {
 	const std::uint32_t a = b->Spawn(), c = b->Spawn(), d = b->Spawn(); // entries 0..2
 	b->Give(a); // entry 2 := a: d (taken) is no longer named below next free, a is named twice
 	CHECK_EQ(b->View().NextFree(), 2);
-	books.Save(60, b->System()); // free: a, then 3..7
+	books.Save(60, 0, b->System()); // free: a, then 3..7
 	b->Give(d); // the first play's reclaim of d in the update of 60: entry 1 := d, c (taken) unnamed
 	b->Give(c); // and of c: entry 0 := c
 	const VfxBookkeepingRestore r = books.Restore(60);

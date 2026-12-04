@@ -2,17 +2,9 @@
 
 #include <algorithm>
 
+#include "game/battle/VfxActorSlots.hxx"
+
 namespace sfxt::game {
-namespace {
-
-constexpr int kSpawnIdSlot = 13; // Vfx::Impl::Actor slot 13: the spawn id
-
-} // namespace
-
-std::int32_t VfxSpawnId(void* object) {
-	using Getter = std::int32_t(__thiscall*)(void*);
-	return reinterpret_cast<Getter>((*static_cast<void***>(object))[kSpawnIdSlot])(object);
-}
 
 VfxCensus CountVfx(const BattleSystem& s, std::int32_t hi) {
 	VfxCensus c;
@@ -25,7 +17,7 @@ VfxCensus CountVfx(const BattleSystem& s, std::int32_t hi) {
 			const std::uintptr_t vtable = BattleSystem::VtableOf(listed);
 			const auto end = c.classes.begin() + static_cast<std::ptrdiff_t>(c.classCount);
 			if (std::find(c.classes.begin(), end, vtable) == end && c.classCount < c.classes.size()) c.classes[c.classCount++] = vtable;
-			c.above += VfxSpawnId(listed) > hi ? 1 : 0;
+			c.above += vfx_actor::SpawnId(listed) > hi ? 1 : 0;
 		}) && c.readable;
 		c.pending += std::max(container.PendingCount(), 0);
 	});
