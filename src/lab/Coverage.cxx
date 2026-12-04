@@ -4,7 +4,9 @@
 #include <cstdio>
 #include <cstring>
 #include <iterator>
+#include <vector>
 
+#include "game/battle/EngineCalls.hxx"
 #include "lab/Readable.hxx"
 
 namespace sfxt::lab {
@@ -71,6 +73,7 @@ std::string BytesOf(const void* what) {
 // 0x2000 while the fighter's command-gem bit is set, which it clears), "Gem" events (two kinds), "AssaultStart",
 // "PandoraStart", "Reversal", the recovery group, "Counter", and the round-won message (dword_11CC454).
 constexpr std::size_t kTallyBits = 0xD4, kTallies = 0xD8;
+constexpr std::size_t kRoundEndKind = 0x4D8; // the time state's
 constexpr const char* kTallyNames[] = {"attack 0x20", "attack 0x40", "attack 0x80", "attack 0x100", "attack 0x2", "gem command hit",
                                        "gem other", "gem", "AssaultStart", "PandoraStart", "Reversal", "recoveries", "Counter",
                                        "rounds won"};
@@ -95,9 +98,19 @@ void Coverage::Count(std::string key) {
 void Coverage::Request(const std::uint8_t* request, const game::BattleSystem& s) {
 	std::string name = NameAt(request);
 	if (name.empty() || name == request_) return;
+	const bool afterFinish = request_ == "Finish";
 	request_ = name;
 	Count("flow " + name);
 	ReadTallies(s);
+	// How the round ended (the time state's round-end kind, +0x4D8: what Flow::Main::RoundOver reads to choose a floor
+	// change; KO, time over, double KO and draw each their own value), once per round, at the request after its Finish.
+	if (afterFinish)
+		if (void* time = s.Find(s.Addresses().objects.timeDirector))
+			if (const std::uint8_t* state = game::GameEngineCalls(s.Addresses()).TimeState(time)) {
+				std::uint32_t kind = 0;
+				std::memcpy(&kind, state + kRoundEndKind, sizeof kind);
+				Count("round end kind " + std::to_string(kind));
+			}
 }
 
 void Coverage::ReadTallies(const game::BattleSystem& s) {
@@ -135,10 +148,17 @@ void Coverage::Posted(game::BattleEffects::StagePost kind, const void* what) {
 	Count(prefix + (name.empty() ? BytesOf(what) : name));
 }
 
-std::string Coverage::Line(const Counts& counts) {
-	std::string line;
-	for (const auto& [key, n] : counts) line += (line.empty() ? "" : ", ") + key + " " + std::to_string(n);
-	return line.empty() ? "nothing" : line;
+// The counts as lines short enough for the log's line buffer (NetplayLog: 512 bytes), each "key n, key n, ...".
+std::vector<std::string> Coverage::Lines(const Counts& counts) {
+	constexpr std::size_t kLongest = 400;
+	std::vector<std::string> lines(1);
+	for (const auto& [key, n] : counts) {
+		std::string item = key + " " + std::to_string(n);
+		if (!lines.back().empty() && lines.back().size() + 2 + item.size() > kLongest) lines.emplace_back();
+		lines.back() += (lines.back().empty() ? "" : ", ") + item;
+	}
+	if (lines.back().empty()) lines.back() = "nothing";
+	return lines;
 }
 
 void Coverage::End(unsigned battle, const game::BattleSystem& s) {
@@ -150,10 +170,10 @@ void Coverage::End(unsigned battle, const game::BattleSystem& s) {
 	}
 	ended_ = true;
 	++battles_;
-	netplay::Logf(log_, "coverage: battle %u: %s", battle, Line(battle_).c_str());
+	for (const std::string& line : Lines(battle_)) netplay::Logf(log_, "coverage: battle %u: %s", battle, line.c_str());
 	ReadTallies(s);
 	LogTallies(battle);
-	netplay::Logf(log_, "coverage: the run's %u battles: %s", battles_, Line(run_).c_str());
+	for (const std::string& line : Lines(run_)) netplay::Logf(log_, "coverage: the run's %u battles: %s", battles_, line.c_str());
 }
 
 } // namespace sfxt::lab

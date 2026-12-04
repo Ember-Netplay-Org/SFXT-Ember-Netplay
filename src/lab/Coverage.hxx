@@ -28,6 +28,7 @@
 #include <map>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "game/battle/BattleEffects.hxx"
 #include "game/battle/BattleObjects.hxx"
@@ -64,7 +65,7 @@ private:
 		std::uint32_t bits = 0;
 		std::array<std::array<std::uint32_t, kTallyWords>, kTalliedFighters> words{};
 	};
-	static std::string Line(const Counts& counts);
+	static std::vector<std::string> Lines(const Counts& counts);
 	void Count(std::string key);
 	void ReadTallies(const game::BattleSystem& s);
 	void LogTallies(unsigned battle);
