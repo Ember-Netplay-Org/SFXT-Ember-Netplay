@@ -20,6 +20,7 @@
 #include <string>
 
 #include "battle/GameBattle.hxx"
+#include "lab/EffectTrace.hxx"
 #include "lab/FrameRecord.hxx"
 #include "lab/LabClock.hxx"
 #include "lab/ReplayAudit.hxx"
@@ -75,8 +76,13 @@ public:
 	// The orphan audit's battle line (R2's `eva: orphans 0`): restores audited, the unclean ones and the worst counts. At
 	// the battle's end the live state is audited once more.
 	std::string OwnersLine();
+	// The periodic effects line: the live effects and orphans now (one orphan audit), the battle's peak, the deaths held,
+	// and since the last such line the Vfx spawns and Eva creations asked and refused, the kills and the effects destroyed.
+	std::string EffectsLine(int frame);
 	// SFXT_LAB_FRAMES: every frame's first save and the inputs fed before it go to the record too (null: none).
 	void SetRecord(FrameRecord* record) { record_ = record; }
+	// SFXT_LAB_TRACE: told which frame each update and load starts from (null: none).
+	void SetEffectTrace(EffectTrace* trace) { effectTrace_ = trace; }
 
 	// netplay::BattleGame
 	std::string_view BuildId() const override { return game_.BuildId(); }
@@ -100,6 +106,8 @@ private:
 	netplay::LogSink log_;
 	bool x1_;
 	FrameRecord* record_ = nullptr;
+	EffectTrace* effectTrace_ = nullptr;
+	int lastSaved_ = -1; // the frame of the newest save: the next update starts from it
 	void* system_ = nullptr;
 	const game::BattleAddresses* addresses_ = nullptr;
 	bool liveFrame_ = false;                   // the last frame played was a live one (its save is the live save)

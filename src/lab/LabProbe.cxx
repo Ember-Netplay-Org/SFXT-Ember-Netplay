@@ -85,6 +85,7 @@ void LabProbe::Begin(void* system, const game::BattleAddresses& addresses) {
 	unbalanced_ = {};
 	replay_.Begin();
 	owners_ = {};
+	if (effectTrace_) effectTrace_->Reset();
 }
 
 void LabProbe::AuditOwners(const char* when, int frame) {
@@ -103,6 +104,24 @@ void LabProbe::AuditOwners(const char* when, int frame) {
 		              audit.readable ? "" : " (a list did not walk: partial)");
 }
 
+std::string LabProbe::EffectsLine(int frame) {
+	const game::EvaOwnership now = game::AuditEvaOwners(
+		View(), reinterpret_cast<std::uintptr_t>(game::Resolve(addresses_->effects.manager.va, game::MainImage())));
+	owners_.live = std::max(owners_.live, now.live);
+	EffectTrace::Counts c;
+	if (effectTrace_) {
+		c = effectTrace_->Read();
+		effectTrace_->Reset();
+	}
+	char line[320];
+	std::snprintf(line, sizeof line,
+	              "effects: frame %d live %d (peak %d) orphans %d held %zu; since the last line: spawns %u (refused %u), "
+	              "creations %u (refused %u), kills %u, destroyed %u",
+	              frame, now.live, owners_.live, now.orphans, effects_.Held(), c.spawns, c.spawnsRefused, c.creations,
+	              c.creationsRefused, c.kills, c.destroyed);
+	return line;
+}
+
 std::string LabProbe::OwnersLine() {
 	if (system_) AuditOwners("battle end", -1);
 	char line[256];
@@ -116,6 +135,7 @@ bool LabProbe::Save(int slot, int frame) {
 	const bool saved = game_.Save(slot, frame);
 	clock_.Save(MsSince(start));
 	if (!saved) return false;
+	lastSaved_ = frame;
 	if (record_) record_->Saved(slot, frame);
 	const game::FrameKey key = game_.SavedKey(slot);
 	if (liveFrame_) liveKeys_ = {liveKeys_[1], key};
@@ -135,6 +155,7 @@ bool LabProbe::Save(int slot, int frame) {
 
 bool LabProbe::Load(int slot) {
 	const int before = x1_ ? game::CountVfx(View(), 0).listed : 0;
+	if (effectTrace_) effectTrace_->Update(static_cast<int>(game_.SavedKey(slot).lo), false);
 	const auto start = std::chrono::steady_clock::now();
 	const bool loaded = game_.Load(slot);
 	clock_.Load(MsSince(start));
@@ -181,6 +202,7 @@ void LabProbe::Advance(const netplay::FrameInputs& inputs, netplay::FramePass pa
 	const VfxTraceLog::Counts before = trace_.Read();
 	const std::uint32_t reclaimsBefore = effects_.Reclaims();
 	if (record_) record_->Fed(inputs);
+	if (effectTrace_) effectTrace_->Update(lastSaved_, liveFrame_);
 	game_.Advance(inputs, pass);
 	const VfxTraceLog::Counts after = trace_.Read();
 	const std::uint32_t reclaimsAfter = effects_.Reclaims();
