@@ -69,9 +69,12 @@ bool RollbackSession::Start(const Config& config, std::string* error)
 		return false;
 	};
 	if (session_) return refuse("a session is already running");
-	if (config.players != kMaxMachines) return refuse("this slice plays exactly two machines");
+	if (config.players < kMinMachines || config.players > kMaxMachines) return refuse("a session plays two to four machines");
 	if (config.localPlayer < 0 || config.localPlayer >= config.players) return refuse("local player out of range");
 	const bool peer = config.mode == Config::Mode::Peer;
+	if (!peer && static_cast<std::size_t>(config.players) * sizeof(SfxtInput) > kGgpoGameInputBytes) {
+		return refuse("GGPO's synctest backend holds every machine's input in one GameInput: two machines at most");
+	}
 	if (peer && (config.inputDelay < 0 || config.inputDelay > sf4e::InputDelayWireCeiling)) {
 		return refuse("input delay out of range");
 	}
@@ -100,11 +103,15 @@ bool RollbackSession::Start(const Config& config, std::string* error)
 	}
 	run_.gate.OnSessionStarted();
 	if (peer) {
-		const int remote = 1 - config.localPlayer;
-		Logf(config_.log, "session: started as P%d, port %u -> %s:%u, delay %d (%s), tolerance %d/%d ms",
-			config.localPlayer + 1, config.localPort, config.remotes[remote].host.c_str(), config.remotes[remote].port,
-			config.inputDelay, run_.appliedDelay < 0 ? "refused" : "taken", sf4e::GgpoDisconnectTolerance::TimeoutMs,
-			sf4e::GgpoDisconnectTolerance::NotifyMs);
+		std::string remotes;
+		for (int p = 0; p < config.players; ++p) {
+			if (!Remote(p)) continue;
+			remotes += (remotes.empty() ? "" : ", ") + std::string("P") + std::to_string(p + 1) + " " + config.remotes[p].host + ":" +
+				std::to_string(config.remotes[p].port);
+		}
+		Logf(config_.log, "session: started as P%d of %d, port %u -> %s, delay %d (%s), tolerance %d/%d ms", config.localPlayer + 1,
+			config.players, config.localPort, remotes.c_str(), config.inputDelay, run_.appliedDelay < 0 ? "refused" : "taken",
+			sf4e::GgpoDisconnectTolerance::TimeoutMs, sf4e::GgpoDisconnectTolerance::NotifyMs);
 	} else {
 		Logf(config_.log, "session: GGPO synctest, %d frame(s) back", config.syncTestDistance);
 	}
@@ -190,10 +197,9 @@ RollbackSession::StepResult RollbackSession::StepBody(const SfxtInput& local)
 	run_.gate.OnFrameAccepted();
 
 	FrameInputs synced;
-	int disconnectFlags = 0;
 	{
 		diag::ScopedTimer timer(diag::OP_SYNC_INPUT);
-		result = ggpo_synchronize_input(session_, synced.machine.data(), static_cast<int>(sizeof(synced.machine)), &disconnectFlags);
+		result = Synchronize(synced);
 	}
 	if (const std::optional<StepResult> refused = Refusal(result, "synchronize_input", diag::CALL_SYNC_INPUT)) return *refused;
 	PlayFrame(synced, FramePass::Live);
@@ -205,6 +211,14 @@ RollbackSession::StepResult RollbackSession::StepBody(const SfxtInput& local)
 	++run_.stats.advanced;
 	if (diag::Enabled()) diag::G().OnFrameAdvanced(diag::NowMs());
 	return StepResult::Advanced;
+}
+
+GGPOErrorCode RollbackSession::Synchronize(FrameInputs& synced)
+{
+	synced = FrameInputs{};
+	synced.machines = config_.players;
+	int disconnectFlags = 0; // a dropped machine ends the session (OnEvent), so its erased input is never played on
+	return ggpo_synchronize_input(session_, synced.machine.data(), config_.players * static_cast<int>(sizeof(SfxtInput)), &disconnectFlags);
 }
 
 void RollbackSession::PlayFrame(const FrameInputs& synced, FramePass pass)
@@ -360,18 +374,23 @@ int RollbackSession::LastConfirmedFrame() const
 	return session_ && ggpo_get_last_confirmed_frame(session_, &frame) == GGPO_OK ? frame : -1;
 }
 
-int RollbackSession::RemoteHandle() const
-{
-	return config_.mode == Config::Mode::Peer ? run_.handles[1 - config_.localPlayer] : GGPO_INVALID_HANDLE;
-}
-
 std::optional<RollbackSession::Rift> RollbackSession::ReadRift() const
 {
-	if (!session_ || RemoteHandle() == GGPO_INVALID_HANDLE) return std::nullopt;
-	GGPONetworkStats stats{};
-	if (ggpo_get_network_stats(session_, RemoteHandle(), &stats) != GGPO_OK) return std::nullopt;
-	return Rift{static_cast<double>(stats.timesync.local_frames_behind),
-		static_cast<double>(stats.timesync.remote_frames_behind), stats.network.ping};
+	if (!session_) return std::nullopt;
+	Rift mean{0.0, 0.0, -1};
+	int read = 0;
+	for (int p = 0; p < config_.players; ++p) {
+		GGPONetworkStats stats{};
+		if (!Remote(p) || ggpo_get_network_stats(session_, run_.handles[p], &stats) != GGPO_OK) continue;
+		mean.localFramesBehind += stats.timesync.local_frames_behind;
+		mean.remoteFramesBehind += stats.timesync.remote_frames_behind;
+		mean.pingMs = (std::max)(mean.pingMs, stats.network.ping);
+		++read;
+	}
+	if (!read) return std::nullopt;
+	mean.localFramesBehind /= read;
+	mean.remoteFramesBehind /= read;
+	return mean;
 }
 
 RollbackSession::Link RollbackSession::LinkState() const

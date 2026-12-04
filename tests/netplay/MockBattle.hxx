@@ -1,8 +1,10 @@
 #pragma once
 
-// A small deterministic two-fighter battle that implements BattleGame, so the
-// rollback session, the synctest and the checkpoints are tested without SFxT
-// (ported from SFV Ember's testbed/MockFighter).
+// A small deterministic battle that implements BattleGame, so the rollback
+// session, the synctest and the checkpoints are tested without SFxT (ported from
+// SFV Ember's testbed/MockFighter). Machine p plays fighter p, on side p % 2,
+// against fighter p ^ 1: a 1v1 plays fighters 0 and 1 (2 and 3 stand idle), a
+// 2v2 of four machines both duels; a side's rounds are won on its fighters' health.
 //
 // Its state is three regions, as the game's is many: "world" (the fight,
 // hashed), "flow" (the round flow's KO latch, hashed) and "presentation" (an
@@ -58,6 +60,7 @@ class MockBattle final : public BattleGame {
 public:
 	static constexpr int kIntroFrames = 45;      // a round's frames before its fight reads inputs
 	static constexpr int kKoBreakFrames = 90;    // from a KO to the next round's intro
+	static constexpr int kFighters = kMaxMachines, kSides = 2;
 	static constexpr const char* kSaveRefused = "the mock refused a save";
 	static constexpr const char* kLoadFailed = "the mock could not restore a save";
 
@@ -92,7 +95,7 @@ public:
 	const Calls& CallCount() const { return calls_; }
 	int Frame() const { return world_.frame; }
 	int Health(int player) const { return world_.fighters[player].health; }
-	int RoundsWon(int player) const { return world_.roundsWon[player]; }
+	int RoundsWon(int side) const { return world_.roundsWon[side]; }
 	// Frames that were handed pads while their inputs are ignored, or prompt
 	// bits at all: what GameInputs exists to prevent.
 	int InputViolations() const { return inputViolations_; }
@@ -110,15 +113,15 @@ private:
 	struct World {
 		std::int32_t frame;
 		std::uint32_t rng;
-		Fighter fighters[kMaxMachines];
+		Fighter fighters[kFighters];
 		std::uint64_t owner;        // a heap address: differs between processes
 		std::int32_t roundTimer;
 		std::int32_t koAt;          // the battle frame of this round's KO, -1 before
 		std::int32_t clock;         // read once, at construction: differs between two copies
 		std::int32_t fightFrom;     // the first frame of this round that reads inputs
-		std::int32_t roundsWon[kMaxMachines];
+		std::int32_t roundsWon[kSides];
 	};
-	static_assert(sizeof(World) == 104, "no padding in the world: every byte is hashed");
+	static_assert(sizeof(World) == 168, "no padding in the world: every byte is hashed");
 	struct Presentation {
 		float animationClock; // advances with frames; restored, never hashed
 	};

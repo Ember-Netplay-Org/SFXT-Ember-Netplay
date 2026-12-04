@@ -157,9 +157,7 @@ void RollbackSession::AdvanceFromRollback()
 	if (diag::Enabled()) diag::G().OnRollbackCallback(diag::NowMs());
 	if (!Failed()) {
 		FrameInputs synced;
-		int disconnectFlags = 0;
-		const GGPOErrorCode result =
-			ggpo_synchronize_input(session_, synced.machine.data(), static_cast<int>(sizeof(synced.machine)), &disconnectFlags);
+		const GGPOErrorCode result = Synchronize(synced);
 		if (GGPO_SUCCEEDED(result)) {
 			PlayFrame(synced, FramePass::Resim);
 			++run_.stats.resimulated;
@@ -188,22 +186,31 @@ void RollbackSession::Event(const GGPOEvent& info)
 		run_.disconnectTimeoutMs = 0;
 		// GGPO's send-errors patch: a send that failed for good disconnects the
 		// endpoint that sent, so the other machine may never have left.
+		// Any machine dropped ends the session (a 2v2 plays on for nobody: EMBER_2V2.md section 2.4).
+		const std::string who = "player handle " + std::to_string(info.u.disconnected.player);
 		int sendError = 0;
 		if (ggpo_get_send_error(session_, info.u.disconnected.player, &sendError) == GGPO_OK && sendError) {
-			Fail(Failure::CannotSend, "this machine could not send to the other (Winsock error " + std::to_string(sendError) + ")");
+			Fail(Failure::CannotSend, "this machine could not send to " + who + " (Winsock error " + std::to_string(sendError) + ")");
 		} else {
-			Fail(Failure::PeerLeft, "the other machine stopped answering");
+			Fail(Failure::PeerLeft, "the other machine (" + who + ") stopped answering");
 		}
 		break;
 	}
-	case GGPO_EVENTCODE_CONNECTION_INTERRUPTED:
-		if (run_.gate.OnConnectionInterrupted(static_cast<std::uint32_t>(NowMs()))) {
+	// With more than one other machine the link is interrupted while any of them is: the gate hears the first
+	// interruption and the last resumption.
+	case GGPO_EVENTCODE_CONNECTION_INTERRUPTED: {
+		const bool first = run_.interrupted == 0;
+		run_.interrupted |= HandleBit(info.u.connection_interrupted.player);
+		if (first && run_.gate.OnConnectionInterrupted(static_cast<std::uint32_t>(NowMs()))) {
 			run_.disconnectTimeoutMs = info.u.connection_interrupted.disconnect_timeout;
-			Logf(config_.log, "session: connection interrupted (dropped in %d ms without a reply)", run_.disconnectTimeoutMs);
+			Logf(config_.log, "session: connection interrupted with player handle %d (dropped in %d ms without a reply)",
+				info.u.connection_interrupted.player, run_.disconnectTimeoutMs);
 		}
 		break;
+	}
 	case GGPO_EVENTCODE_CONNECTION_RESUMED:
-		if (run_.gate.OnConnectionResumed()) {
+		run_.interrupted &= ~HandleBit(info.u.connection_resumed.player);
+		if (run_.interrupted == 0 && run_.gate.OnConnectionResumed()) {
 			run_.disconnectTimeoutMs = 0;
 			Logf(config_.log, "session: connection resumed");
 		}

@@ -53,6 +53,7 @@
 #include <ggponet.h>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -67,16 +68,17 @@ public:
 		std::uint16_t port = 0;
 	};
 	struct Config {
-		int localPlayer = 0; // GGPO player index of this machine (0 = P1)
-		int players = kMaxMachines;
+		int localPlayer = 0;         // GGPO player index of this machine (0 = P1)
+		int players = kMinMachines;  // the playing machines, kMinMachines .. kMaxMachines
 		std::uint16_t localPort = 0;
-		std::array<Endpoint, kMaxMachines> remotes{}; // by player index; the local one unused
+		std::array<Endpoint, kMaxMachines> remotes{}; // by player index; the local one and those past `players` unused
 		int inputDelay = 2;                           // frames, 0 .. sf4e::InputDelayWireCeiling
 		// GgpoSyncTest: GGPO's own synctest backend replays syncTestDistance
 		// frames every frame and compares the saves' Local hashes; a smoke of
 		// the real callback path (SyncTester is the synctest proper). All
 		// players are local, and the remotes, the delay and the tolerance do
-		// not apply.
+		// not apply. Two machines at most: the backend keeps every player's
+		// input in one GameInput of kGgpoGameInputBytes.
 		enum class Mode { Peer, GgpoSyncTest } mode = Mode::Peer;
 		int syncTestDistance = 0;
 		LogSink log; // "session:" lines, the 15 s "net:" window
@@ -99,19 +101,26 @@ public:
 		StateLost,   // the game could not save or restore faithfully, or the saves ran out
 		Aborted,     // the host aborted (Abort)
 	};
-	// GGPO's time-sync view of the other machine: how many frames each side
-	// sees itself behind the other (FramePacer's rift), and the round trip.
+	// The pinned GGPO's GameInput: GAMEINPUT_MAX_BYTES x GAMEINPUT_MAX_PLAYERS. One
+	// holds every player's input in the synctest backend and in a spectator's
+	// stream, so neither takes more than two 8-byte machines.
+	static constexpr std::size_t kGgpoGameInputBytes = 9 * 2;
+	// GGPO's time-sync view of the other machines: how many frames each side
+	// sees itself behind the other (FramePacer's rift), and the round trip. With
+	// more than one other machine, the mean of their views (a full mesh paced
+	// towards its mean converges on one clock; EMBER_2V2.md section 3.1) and the
+	// longest round trip.
 	struct Rift {
 		double localFramesBehind = 0, remoteFramesBehind = 0;
 		int pingMs = -1;
 	};
 	// The link as the library's HUD reads it (LinkSample).
 	struct Link {
-		bool warning = false;           // GGPO reported the peer interrupted, not yet resumed
+		bool warning = false;           // GGPO reported a peer interrupted, not every one resumed yet
 		bool stalled = false;           // the last step hit GGPO's prediction barrier
-		int disconnectCountdownMs = -1; // while warned: time until GGPO drops the peer
+		int disconnectCountdownMs = -1; // while warned: time until GGPO drops the peer first interrupted
 		int appliedDelay = -1;          // the input delay GGPO took, -1 when it refused it
-		int pingMs = -1;
+		int pingMs = -1;                // the longest round trip to another machine
 	};
 	struct Stats {
 		std::uint64_t advanced = 0;    // frames Step played
@@ -192,6 +201,8 @@ private:
 	const char* StartPeer(GGPOSessionCallbacks& callbacks);
 	const char* StartSyncTest(GGPOSessionCallbacks& callbacks);
 	StepResult StepBody(const SfxtInput& local);
+	// ggpo_synchronize_input into `synced`: the playing machines' inputs, the rest zero.
+	GGPOErrorCode Synchronize(FrameInputs& synced);
 	// One frame on GGPO's synchronised inputs, live or replayed.
 	void PlayFrame(const FrameInputs& synced, FramePass pass);
 	// ggpo_idle(0); false when a failure latched inside it closed the session.
@@ -207,7 +218,10 @@ private:
 	bool FailedByGame();
 	bool DrainPendingAbort();
 	void CloseNow();
-	int RemoteHandle() const;
+	// Whether player index `p` is another playing machine (a peer session's remote).
+	bool Remote(int p) const { return config_.mode == Config::Mode::Peer && p != config_.localPlayer && p < config_.players; }
+	// A GGPO player handle as a bit of Run::interrupted (handles are 1-based and small).
+	static std::uint32_t HandleBit(GGPOPlayerHandle handle) { return handle > 0 && handle < 32 ? 1u << handle : 0u; }
 
 	// The 15 s "net:" line: what changed since the window started.
 	struct Window {
@@ -238,6 +252,7 @@ private:
 		std::string failureReason;
 		int appliedDelay = -1;
 		int disconnectTimeoutMs = 0; // the open interruption's, 0 when none
+		std::uint32_t interrupted = 0; // HandleBit of each other machine GGPO reports interrupted
 	};
 	Run run_;
 };

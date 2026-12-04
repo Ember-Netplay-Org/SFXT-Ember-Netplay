@@ -25,3 +25,17 @@ foreach(row IN ITEMS "Delay0;delay0;60" "Delay2;delay2;60" "Desync;desync;40" "C
     sfxt_test_locks(SfxtNetplayRollbackSession${name} loopback_udp_ports)
     sfxt_test_labels(SfxtNetplayRollbackSession${name} ggpo)
 endforeach()
+
+# Four sessions in one process through a full mesh of impaired loopback links: a 2v2 of four humans
+# (docs/design/EMBER_2V2.md stage 2; mesh_session_test.cxx says what each case checks).
+sfxt_add_unit_test(NAME SfxtNetplayMeshSession LABELS ggpo SOURCES mesh_session_test.cxx
+    LIBS sfxt_netplay_mock ws2_32 winmm STD 20 TIMEOUT 30 LOCKS loopback_udp_ports)
+foreach(row IN ITEMS "Config;config;20" "Delay0;delay0;90" "Delay2;delay2;90" "Disconnect;disconnect;40")
+    list(GET row 0 name)
+    list(GET row 1 case)
+    list(GET row 2 timeout)
+    add_test(NAME SfxtNetplayMeshSession${name} COMMAND SfxtNetplayMeshSessionTest ${case})
+    set_tests_properties(SfxtNetplayMeshSession${name} PROPERTIES TIMEOUT ${timeout})
+    sfxt_test_locks(SfxtNetplayMeshSession${name} loopback_udp_ports)
+    sfxt_test_labels(SfxtNetplayMeshSession${name} ggpo)
+endforeach()

@@ -1,0 +1,264 @@
+// RollbackSession between four machines in one process: a 2v2 of four humans (docs/design/EMBER_2V2.md stage 2). Each
+// case is one CTest test (tests/netplay/netplay.cmake), named by its argument:
+//
+//   config         a session takes two to four machines; GGPO's synctest backend at most two (its one GameInput).
+//   delay0, delay2 2,000 frames through a full mesh of bad links (25 ms each way, 10 ms jitter, 1 datagram in 17 lost),
+//                  every machine at that delay: every confirmed checkpoint equal on all four, rollbacks on every
+//                  machine, none deeper than GGPO's window, no failure, no input handed to a frame that ignores it, and
+//                  the pacer's rift (the mean over the three others) read on each.
+//   disconnect     one machine cut off at frame 400: the other three warn, then fail as PeerLeft within 8.5 s.
+
+#include "MeshLink.hxx"
+#include "MockBattle.hxx"
+#include "SessionPair.hxx"
+
+#include <array>
+#include <cstdlib>
+#include <cstring>
+#include <limits>
+#include <memory>
+#include <windows.h>
+#include <mmsystem.h>
+
+using namespace sfxt::netplay;
+using namespace sfxt::netplay::testbed;
+using Clock = std::chrono::steady_clock;
+using Failure = RollbackSession::Failure;
+
+namespace {
+
+constexpr int kMachines = 4;
+using Mesh = MeshLink<kMachines>;
+const Mesh::Shape kBadLinks = {25, 10, 17};
+
+double SecondsSince(Clock::time_point start)
+{
+	return std::chrono::duration<double>(Clock::now() - start).count();
+}
+
+void __cdecl OnGgpoAssertion(const char* message)
+{
+	std::fprintf(stderr, "GGPO assertion: %s\n", message ? message : "");
+	std::exit(1);
+}
+
+// Four sessions, each over its own MockBattle (machine p plays fighter p), through the mesh.
+struct SessionMesh {
+	std::array<MockBattle, kMachines> games;
+	std::array<std::unique_ptr<RollbackSession>, kMachines> sessions;
+	Mesh link;
+	std::array<std::vector<Checkpoint>, kMachines> checkpoints;
+	int ticks = 0;
+
+	SessionMesh(const Mesh::Shape& shape, int delay) : link(shape)
+	{
+		static const char* const kNames[] = {"P1", "P2", "P3", "P4"};
+		for (int p = 0; p < kMachines; ++p) {
+			sessions[static_cast<std::size_t>(p)] = std::make_unique<RollbackSession>(games[static_cast<std::size_t>(p)]);
+			RollbackSession::Config config;
+			config.localPlayer = p;
+			config.players = kMachines;
+			config.localPort = link.PeerPort(p);
+			for (int q = 0; q < kMachines; ++q)
+				if (q != p) config.remotes[static_cast<std::size_t>(q)] = {"127.0.0.1", link.RelayPort(p, q)};
+			config.inputDelay = delay;
+			config.log = StderrLog(kNames[p]);
+			std::string error;
+			if (!Session(p).Start(config, &error)) {
+				std::fprintf(stderr, "P%d did not start: %s\n", p + 1, error.c_str());
+				CHECK(false);
+			}
+		}
+	}
+
+	RollbackSession& Session(int p) { return *sessions[static_cast<std::size_t>(p)]; }
+
+	bool AllRunning()
+	{
+		for (int p = 0; p < kMachines; ++p)
+			if (!Session(p).Running()) return false;
+		return true;
+	}
+
+	void Synchronize()
+	{
+		const auto deadline = Clock::now() + std::chrono::seconds(15);
+		while (!AllRunning()) {
+			CHECK(Clock::now() < deadline);
+			Poll();
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+		link.Arm();
+	}
+
+	void Poll()
+	{
+		link.Pump();
+		for (int p = 0; p < kMachines; ++p) {
+			Session(p).Poll();
+			while (const std::optional<Checkpoint> taken = Session(p).TakeConfirmedCheckpoint())
+				checkpoints[static_cast<std::size_t>(p)].push_back(*taken);
+		}
+	}
+
+	// Each machine below `frames` steps on its scripted input, in an order that rotates; then all poll.
+	void Tick(int frames)
+	{
+		++ticks;
+		link.Pump();
+		for (int i = 0; i < kMachines; ++i) {
+			const int p = (i + ticks) % kMachines;
+			RollbackSession& session = Session(p);
+			if (session.Frame() < frames) session.Step(ScriptedInput(p, session.Frame()));
+			else session.Poll();
+		}
+		Poll();
+	}
+
+	bool RunTo(int frames, std::chrono::seconds limit)
+	{
+		const auto deadline = Clock::now() + limit;
+		auto next = Clock::now();
+		for (;;) {
+			bool done = true;
+			for (int p = 0; p < kMachines; ++p) {
+				if (Session(p).Failed() || Clock::now() > deadline) return false;
+				done = done && Session(p).Frame() >= frames;
+			}
+			if (done) return true;
+			while (Clock::now() < next) {
+				link.Pump();
+				std::this_thread::sleep_for(std::chrono::milliseconds(1));
+			}
+			next += kTickMs;
+			Tick(frames);
+		}
+	}
+
+	bool Settle(int frames)
+	{
+		const auto deadline = Clock::now() + std::chrono::seconds(10);
+		for (;;) {
+			bool settled = true;
+			for (int p = 0; p < kMachines; ++p) settled = settled && Session(p).LastConfirmedFrame() >= frames - 1;
+			if (settled) break;
+			if (Clock::now() > deadline) return false;
+			Poll();
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+		Poll();
+		return true;
+	}
+};
+
+void TakesTwoToFourMachines()
+{
+	MockBattle game;
+	RollbackSession session(game);
+	RollbackSession::Config config;
+	std::string why;
+	config.players = 5;
+	CHECK(!session.Start(config, &why));
+	CHECK(why.find("two to four") != std::string::npos);
+	config.players = 1;
+	CHECK(!session.Start(config, &why));
+	config.players = 3;
+	config.localPlayer = 0;
+	config.remotes[1] = {"127.0.0.1", 7001};
+	CHECK(!session.Start(config, &why)); // player 3 has no address
+	CHECK(why.find("player 3") != std::string::npos);
+	config.mode = RollbackSession::Config::Mode::GgpoSyncTest;
+	config.syncTestDistance = 2;
+	config.players = 4;
+	CHECK(!session.Start(config, &why));
+	CHECK(why.find("two machines at most") != std::string::npos);
+	config.players = 2;
+	CHECK(session.Start(config, &why));
+	session.Close();
+	std::printf("config: two to four machines, GGPO's synctest two\n");
+}
+
+// Four machines agree on every confirmed checkpoint through a mesh of bad links.
+void PlaysInStep(int delay)
+{
+	constexpr int kFrames = 2000;
+	const auto started = Clock::now();
+	SessionMesh mesh(kBadLinks, delay);
+	mesh.Synchronize();
+	CHECK(mesh.RunTo(kFrames, std::chrono::seconds(60)));
+	CHECK(mesh.Settle(kFrames));
+	const std::vector<Checkpoint>& reference = mesh.checkpoints[0];
+	CHECK_EQ(reference.size(), static_cast<std::size_t>(kFrames / sf4e::statehash::CheckpointInterval));
+	CHECK_EQ(reference.back().frame, kFrames);
+	for (int p = 0; p < kMachines; ++p) {
+		RollbackSession& session = mesh.Session(p);
+		const RollbackSession::Stats& s = session.GetStats();
+		CHECK(mesh.checkpoints[static_cast<std::size_t>(p)] == reference);
+		CHECK_EQ(mesh.games[static_cast<std::size_t>(p)].LiveHash(HashScope::Peers), mesh.games[0].LiveHash(HashScope::Peers));
+		CHECK(!session.Failed());
+		CHECK_EQ(session.Frame(), kFrames);
+		CHECK(s.rollbacks > 0);
+		CHECK(s.deepest <= GGPO_MAX_PREDICTION_FRAMES);
+		CHECK_EQ(mesh.games[static_cast<std::size_t>(p)].InputViolations(), 0);
+		CHECK_EQ(session.LastInputs().machines, kMachines);
+		CHECK(session.ReadRift().has_value());
+		std::printf("delay %d P%d: %llu frames, %llu rollbacks, deepest %d, %llu replayed, %llu held, ping %d ms, rounds %d:%d\n",
+			delay, p + 1, static_cast<unsigned long long>(s.advanced), static_cast<unsigned long long>(s.rollbacks), s.deepest,
+			static_cast<unsigned long long>(s.resimulated), static_cast<unsigned long long>(s.stalls), session.ReadRift()->pingMs,
+			mesh.games[static_cast<std::size_t>(p)].RoundsWon(0), mesh.games[static_cast<std::size_t>(p)].RoundsWon(1));
+	}
+	std::printf("delay %d: %zu checkpoints equal on all four, link passed %llu dropped %llu, %.1f s\n", delay, reference.size(),
+		static_cast<unsigned long long>(mesh.link.Passed()), static_cast<unsigned long long>(mesh.link.Dropped()),
+		SecondsSince(started));
+}
+
+// One machine cut off: every other one warns, then fails as PeerLeft (a 2v2 ends for all four: EMBER_2V2.md 2.4).
+void LosesAPeer()
+{
+	SessionMesh mesh(kBadLinks, 0);
+	mesh.Synchronize();
+	CHECK(mesh.RunTo(400, std::chrono::seconds(30)));
+	mesh.link.CutOff(3);
+	const auto cut = Clock::now();
+	std::array<double, kMachines> failedAfter{-1, -1, -1, -1};
+	bool warned = false;
+	while (SecondsSince(cut) < 9.0) {
+		mesh.Tick(std::numeric_limits<int>::max());
+		warned = warned || mesh.Session(0).LinkState().warning;
+		bool allFailed = true;
+		for (int p = 0; p < 3; ++p) {
+			if (failedAfter[static_cast<std::size_t>(p)] < 0 && mesh.Session(p).Failed()) failedAfter[static_cast<std::size_t>(p)] = SecondsSince(cut);
+			allFailed = allFailed && failedAfter[static_cast<std::size_t>(p)] >= 0;
+		}
+		if (allFailed) break;
+		std::this_thread::sleep_for(kTickMs);
+	}
+	CHECK(warned);
+	for (int p = 0; p < 3; ++p) {
+		CHECK(failedAfter[static_cast<std::size_t>(p)] > 0 && failedAfter[static_cast<std::size_t>(p)] <= 8.5);
+		CHECK_EQ(mesh.Session(p).GetFailure(), Failure::PeerLeft);
+		std::printf("disconnect: P%d failed %.2f s after P4 was cut off (%.*s)\n", p + 1, failedAfter[static_cast<std::size_t>(p)],
+			static_cast<int>(mesh.Session(p).FailureReason().size()), mesh.Session(p).FailureReason().data());
+	}
+}
+
+} // namespace
+
+int main(int argc, char** argv)
+{
+	CHECK(argc <= 2);
+	WSADATA winsock{};
+	CHECK(WSAStartup(MAKEWORD(2, 2), &winsock) == 0);
+	timeBeginPeriod(1);
+	ggpo_set_assert_handler(OnGgpoAssertion);
+	const char* which = argc == 2 ? argv[1] : "config";
+	if (!std::strcmp(which, "config")) TakesTwoToFourMachines();
+	else if (!std::strcmp(which, "delay0")) PlaysInStep(0);
+	else if (!std::strcmp(which, "delay2")) PlaysInStep(2);
+	else if (!std::strcmp(which, "disconnect")) LosesAPeer();
+	else CHECK(!"unknown case");
+	timeEndPeriod(1);
+	WSACleanup();
+	std::printf("mesh session %s: passed\n", which);
+	return 0;
+}

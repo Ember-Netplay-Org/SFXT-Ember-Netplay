@@ -52,12 +52,12 @@ void MockBattle::StartRound()
 	world_.roundTimer = 99 * 60;
 	world_.koAt = -1;
 	world_.fightFrom = world_.frame + kIntroFrames;
-	for (int p = 0; p < kMaxMachines; ++p) {
+	for (int p = 0; p < kFighters; ++p) {
 		Fighter& f = world_.fighters[p];
 		f = {};
-		f.x = p == 0 ? -8000 : 8000;
+		f.x = p % 2 == 0 ? -8000 : 8000;
 		f.health = kHealth;
-		f.facing = p == 0 ? 1 : -1;
+		f.facing = p % 2 == 0 ? 1 : -1;
 	}
 	flowKoFrame_ = -1;
 }
@@ -153,9 +153,9 @@ void MockBattle::Advance(const FrameInputs& inputs, FramePass pass)
 
 void MockBattle::Simulate(const FrameInputs& inputs)
 {
-	for (int p = 0; p < kMaxMachines; ++p) {
+	for (int p = 0; p < kFighters; ++p) {
 		Fighter& f = world_.fighters[p];
-		const std::uint16_t in = inputs.machine[p].pad[0];
+		const std::uint16_t in = p < inputs.machines ? inputs.machine[p].pad[0] : 0;
 		if (f.hitstun > 0) {
 			--f.hitstun;
 			f.vx = 0;
@@ -176,20 +176,22 @@ void MockBattle::Simulate(const FrameInputs& inputs)
 		}
 	}
 
-	// Grounded fighters cannot walk through each other.
-	Fighter& f0 = world_.fighters[0];
-	Fighter& f1 = world_.fighters[1];
-	const std::int32_t gap = f1.x - f0.x;
-	if (f0.y == kGround && f1.y == kGround && gap < kPushbox && gap > -kPushbox) {
-		const std::int32_t center = f0.x + gap / 2;
-		const std::int32_t half = gap >= 0 ? kPushbox / 2 : -kPushbox / 2;
-		f0.x = center - half;
-		f1.x = center + half;
+	// Grounded fighters cannot walk through their opponent.
+	for (int duel = 0; duel < kFighters; duel += 2) {
+		Fighter& f0 = world_.fighters[duel];
+		Fighter& f1 = world_.fighters[duel + 1];
+		const std::int32_t gap = f1.x - f0.x;
+		if (f0.y == kGround && f1.y == kGround && gap < kPushbox && gap > -kPushbox) {
+			const std::int32_t center = f0.x + gap / 2;
+			const std::int32_t half = gap >= 0 ? kPushbox / 2 : -kPushbox / 2;
+			f0.x = center - half;
+			f1.x = center + half;
+		}
 	}
 
-	for (int p = 0; p < kMaxMachines; ++p) {
+	for (int p = 0; p < kFighters; ++p) {
 		Fighter& attacker = world_.fighters[p];
-		Fighter& defender = world_.fighters[1 - p];
+		Fighter& defender = world_.fighters[p ^ 1];
 		attacker.facing = defender.x >= attacker.x ? 1 : -1;
 		if (attacker.attackFrames == 0) continue;
 		--attacker.attackFrames;
@@ -208,9 +210,15 @@ void MockBattle::Simulate(const FrameInputs& inputs)
 	++world_.frame;
 	presentation_.animationClock += 1.0f / 60.0f;
 
-	if (world_.koAt < 0 && (f0.health == 0 || f1.health == 0 || world_.roundTimer == 0)) {
+	std::int32_t sideHealth[kSides] = {};
+	bool knockedOut = false;
+	for (int p = 0; p < kFighters; ++p) {
+		sideHealth[p % kSides] += world_.fighters[p].health;
+		knockedOut = knockedOut || world_.fighters[p].health == 0;
+	}
+	if (world_.koAt < 0 && (knockedOut || world_.roundTimer == 0)) {
 		world_.koAt = world_.frame;
-		++world_.roundsWon[f0.health >= f1.health ? 0 : 1];
+		++world_.roundsWon[sideHealth[0] >= sideHealth[1] ? 0 : 1];
 	}
 	// The round flow reacts to the battle's KO a little later, as SFxT's does.
 	if (flowKoFrame_ < 0 && world_.koAt >= 0 && world_.frame - world_.koAt >= 2) flowKoFrame_ = world_.koAt;
