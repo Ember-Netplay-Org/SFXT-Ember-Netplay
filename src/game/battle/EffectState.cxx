@@ -151,7 +151,7 @@ SaveResult EffectState::Capture(Frame& saved) {
 	return SaveResult::Saved;
 }
 
-std::optional<std::uint64_t> EffectState::SavedDigest(std::uint32_t frame) const {
+std::optional<EffectState::Digest> EffectState::SavedDigest(std::uint32_t frame) const {
 	const Frame& saved = ring_[frame % kRollbackWindowFrames];
 	if (saved.kind != Kind::Saved || saved.frame != frame) return std::nullopt;
 	std::uint64_t h = 0xCBF29CE484222325ull;
@@ -168,7 +168,7 @@ std::optional<std::uint64_t> EffectState::SavedDigest(std::uint32_t frame) const
 	mix(&saved.liveList, sizeof saved.liveList);
 	mix(&saved.seed, sizeof saved.seed);
 	mix(saved.payload.data(), payload);
-	return h;
+	return Digest{h, saved.used, saved.liveList.count, saved.seed};
 }
 
 RestoreResult EffectState::Restore(std::uint32_t frame) {

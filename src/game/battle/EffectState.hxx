@@ -118,7 +118,13 @@ public:
 	void ForgetSavedFrames();
 	// A digest of the state saved for `frame` (its pools' counts, free regions, live list, seed and live slots), for the
 	// lab's comparison of a frame's first play with its replay; empty when the frame is not saved whole.
-	std::optional<std::uint64_t> SavedDigest(std::uint32_t frame) const;
+	struct Digest {
+		std::uint64_t value = 0;
+		std::array<std::uint32_t, eva::kPoolCount> used{}; // live entries per pool
+		std::uint32_t live = 0;                             // effects on the live list
+		std::uint32_t seed = 0;
+	};
+	std::optional<Digest> SavedDigest(std::uint32_t frame) const;
 	// A new battle: forgets every saved frame and the counts.
 	void Reset();
 	const EffectStateStats& Stats() const { return stats_; }
