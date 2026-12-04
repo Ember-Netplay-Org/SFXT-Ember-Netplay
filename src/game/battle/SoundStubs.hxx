@@ -85,7 +85,7 @@ struct SoundPosition {
 
 struct Sound {
 	SoundArgs args;
-	int frame = 0;        // the frame that played it (for the log; a held sound waits for it to be confirmed)
+	int frame = 0;        // the frame that played it (for the log, and how late a sound first synced after it starts)
 	uint32_t handle = 0;  // a stub's: what the sim got; a real one's: the Actor's
 	uint32_t stub = 0;    // a real one's: the handle of the stub it follows (or followed, once released)
 	SoundCallback callback;
@@ -292,10 +292,10 @@ public:
 		return stubbing_ && stub != state_.playing.end() ? stub->args.cue : -1;
 	}
 
-	// After a netplay frame and any rollback before it: make the real sounds follow the stubs. confirmed: the last frame
-	// no rollback can reach any more, when sounds are held for it: a stub of a later frame gets no real sound yet (a
-	// rollback may still take it back), and starts late into its cue once its frame is confirmed.
-	void Sync(int confirmed = (std::numeric_limits<int>::max)()) {
+	// After a netplay frame and any rollback before it: make the real sounds follow the stubs. A stub met for the first
+	// time after later frames ran (its frame replayed) starts that far into its cue (SF4 Ember's rule: every live stub is
+	// heard at once).
+	void Sync() {
 		// A stop the sim made is for one instance: the real sound started for that stub (its handle). One already
 		// stopped (before a rollback replayed the same stop) matches nothing, rather than cutting a newer copy.
 		for (const Sound& stopped : stopped_) {
@@ -396,7 +396,7 @@ public:
 				++counts_.retaken;
 				continue;
 			}
-			if (stub.frame <= confirmed) start_.push_back(&stub);
+			start_.push_back(&stub);
 		}
 		// A real sound no stub claims any more is parked: it plays on, unfollowed, for kParkedSyncs more Syncs, and is
 		// stopped then unless a rollback brings its stub back first (above). A sound the sim stops is stopped at once.

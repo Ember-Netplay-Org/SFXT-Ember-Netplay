@@ -332,7 +332,7 @@ std::uint64_t GameBattle::HashSlotParts(int slotIndex, netplay::HashScope scope,
 void GameBattle::AfterFrame() {
 	if (!system_ || failure_) return;
 	Step(BattleStep::AfterFrame, [&] {
-		modules_.sound.Sync(BattleSound::kAllConfirmed);
+		modules_.sound.Sync();
 		modules_.hud.AfterFrame();
 	});
 	while (const std::optional<game::StageEffect> stage = modules_.effects.TakeStageEffect())

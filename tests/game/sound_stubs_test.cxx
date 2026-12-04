@@ -108,9 +108,9 @@ void ASoundFoundLateStartsThatFarIn() {
 	CHECK_EQ(sounds.Tally().startedLate, 2u);
 }
 
-// Held sounds: a stub starts only once its frame is confirmed, that far into its cue; one stopped before that is
-// never started.
-void AHeldSoundWaitsForItsFrame() {
+// A stub first synced after later frames ran (its frame replayed in a rollback) starts that far into its cue; one the
+// sim stopped before any Sync never starts.
+void ASoundFoundLateStartsLateAndAStoppedOneNever() {
 	FakeActor actor;
 	SoundStubs sounds(actor);
 	uint32_t stopped = 0;
@@ -124,17 +124,14 @@ void AHeldSoundWaitsForItsFrame() {
 		if (stop) sounds.Stop(kActor, stopped);
 	};
 	frame(10, &kVoice, false);
-	sounds.Sync(9);
-	CHECK(actor.plays.empty()); // frame 10 can still be taken back
 	frame(11, &kHit, false);
-	sounds.Sync(9);
-	frame(12, nullptr, true); // the sim stops the hit before its frame is confirmed
-	sounds.Sync(10);
+	frame(12, nullptr, true); // the sim stops the hit before any Sync
+	sounds.Sync();
 	CHECK_EQ(actor.plays.size(), size_t{1}); // the voice, two frames in
 	CHECK(actor.plays[0] == kVoice);
 	CHECK_EQ(actor.late.size(), size_t{1});
 	CHECK_EQ(actor.late[0], 2u);
-	sounds.Sync(12);
+	sounds.Sync();
 	CHECK_EQ(actor.plays.size(), size_t{1}); // the stopped hit never starts
 	CHECK(actor.stops.empty());
 }
@@ -944,7 +941,7 @@ int main() {
 	OutsideAFrameEveryPlayIsReal();
 	StubsOnlyWhileAFrameIsOpen();
 	ASoundFoundLateStartsThatFarIn();
-	AHeldSoundWaitsForItsFrame();
+	ASoundFoundLateStartsLateAndAStoppedOneNever();
 	ANestedFrameKeepsTheOuterOneOn();
 	AReplayOutsideAFrameDropsThePlay();
 	ARollbackThatReplaysASoundKeepsIt();
