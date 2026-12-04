@@ -48,7 +48,10 @@ LRESULT CALLBACK OverlayWndProc(HWND window, UINT message, WPARAM w, LPARAM l)
 {
 	if (message == WM_ACTIVATEAPP) {
 		s_focused = w != 0;
-		if (!w) s_inputBridge.RequestClear(); // nothing stays held while away
+		if (!w) {
+			s_inputBridge.RequestClear(); // nothing stays held while away
+			sf4e::overlay::FightChat().Box().Offer(0); // the message box goes with the focus
+		}
 	}
 	if (message == WM_CLOSE && s_ui.closing) {
 		static bool closed;
@@ -176,6 +179,7 @@ void Frame(IDirect3DDevice9* device)
 void BeforeReset(IDirect3DDevice9* device)
 {
 	if (device == s_device) ImGui_ImplDX9_InvalidateDeviceObjects();
+	sf4e::overlay::FightChat().Box().Offer(0); // the message box goes with a display reset, as the menus' input does
 }
 
 void AfterReset(IDirect3DDevice9*, HRESULT result)

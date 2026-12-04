@@ -23,8 +23,11 @@ class SfxtPicker {
 public:
 	using Snapshot = ember::ShellGame::RuntimeSnapshot;
 	// The pick's part of the shell's view (the team's names and look, the partner as the table page's Ultra row, the
-	// stage). It also tells the runtime whether the point is Random, and takes the runtime's new roll into the team.
+	// stage).
 	void FillView(const Snapshot& snapshot, sf4e::ui::ShellView& view);
+	// Every overlay frame, shown or not: a new roll of the runtime's for a Random point becomes the team's point (once per
+	// roll, in its remembered look), and the runtime hears whether the point is Random and the team each roll would make.
+	void FollowRandom(const Snapshot& snapshot);
 	// The table page's Ultra (the partner) and Appearance (the point's colour) steps; false when the pick cannot change.
 	bool Step(const sf4e::ui::SelectionStep& step, const Snapshot& snapshot) const;
 	// The team and stage a Ready carries.
@@ -33,9 +36,6 @@ public:
 	void Draw(bool dummy, const Snapshot& snapshot);
 
 private:
-	// A new roll of the runtime's for a Random point becomes the team's point (once per roll, in its remembered look), and
-	// the runtime hears whether the point is Random and the team each roll would make.
-	void FollowRandom(const Snapshot& snapshot);
 	// "Customize colours": a visit to the game's editor for a member of the team, or the reason it cannot go.
 	void OpenEditor(const picks::SfxtFighter& member);
 	// What the last visit saved, into the team.
