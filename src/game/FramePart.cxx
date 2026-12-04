@@ -5,19 +5,25 @@
 namespace sfxt::game {
 
 namespace {
+
+struct PartNames {
+	const char* name;
+	const char* shortName;
+};
+constexpr std::array<PartNames, kFrameParts> kNames{{
+	{"the game's own code", "game"},
+	{"a battle update", "battle"},
+	{"the frame end's netplay poll", "poll"},
+	{"the frame limiter", "limiter"},
+	{"the overlay's present (costumes, the sidecar's frame work)", "present"},
+	{"Ember's tick (runtime, room, helper I/O)", "ember"},
+	{"the overlay's draw", "overlay"},
+}};
+
 FrameBeat s_frames;
-// Game thread only: the time of the part running since `since`, the current frame's sums and the last frame's.
+// Game thread only: the running part's start, the current frame's sums and the last frame's.
 std::int64_t s_since;
 std::array<double, kFrameParts> s_frame{}, s_last{};
-
-double TickMs() {
-	static const double ms = [] {
-		LARGE_INTEGER frequency;
-		QueryPerformanceFrequency(&frequency);
-		return 1000.0 / static_cast<double>(frequency.QuadPart);
-	}();
-	return ms;
-}
 
 // The running part's time up to now goes to its sum; the next starts now.
 void Switch(FramePart from) {
@@ -26,24 +32,15 @@ void Switch(FramePart from) {
 	if (s_since) s_frame[static_cast<std::size_t>(from)] += static_cast<double>(now.QuadPart - s_since) * TickMs();
 	s_since = now.QuadPart;
 }
+
 } // namespace
 
 const char* Name(FramePart part) {
-	switch (part) {
-	case FramePart::Game: return "the game's own code";
-	case FramePart::BattleUpdate: return "a battle update";
-	case FramePart::NetplayPoll: return "the frame end's netplay poll";
-	case FramePart::LimiterWait: return "the frame limiter";
-	case FramePart::Present: return "the overlay's present (costumes, the sidecar's frame work)";
-	case FramePart::EmberTick: return "Ember's tick (runtime, room, helper I/O)";
-	case FramePart::OverlayDraw: return "the overlay's draw";
-	}
-	return "?";
+	return part < FramePart::Count ? kNames[static_cast<std::size_t>(part)].name : "?";
 }
 
 const char* ShortName(FramePart part) {
-	static const char* const names[kFrameParts] = {"game", "battle", "poll", "limiter", "present", "ember", "overlay"};
-	return names[static_cast<std::size_t>(part)];
+	return part < FramePart::Count ? kNames[static_cast<std::size_t>(part)].shortName : "?";
 }
 
 const FrameBeat& Frames() {
@@ -58,6 +55,11 @@ InPart::~InPart() {
 	Switch(s_frames.part.exchange(before_));
 }
 
+void UpdateBegun() {
+	s_frames.thread = GetCurrentThreadId();
+	++s_frames.updates;
+}
+
 void FrameEndReached() {
 	s_frames.thread = GetCurrentThreadId();
 	++s_frames.frameEnds;
@@ -68,6 +70,15 @@ void FrameEndReached() {
 
 const std::array<double, kFrameParts>& LastFrameParts() {
 	return s_last;
+}
+
+double TickMs() {
+	static const double ms = [] {
+		LARGE_INTEGER frequency;
+		QueryPerformanceFrequency(&frequency);
+		return 1000.0 / static_cast<double>(frequency.QuadPart);
+	}();
+	return ms;
 }
 
 } // namespace sfxt::game

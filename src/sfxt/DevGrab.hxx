@@ -20,13 +20,13 @@ struct IDirect3DDevice9;
 
 namespace sfxt::devgrab {
 
-// What the frame being presented showed: from the present probe in lab builds, else the present's number alone.
+// What the frame being presented showed: from the present probe (src/lab/PresentProbe) in lab builds, else the
+// present's number alone (the composition root, src/sfxt/Sidecar.cxx, counts).
 struct FrameTag {
 	std::uint32_t present = 0;
 	std::int32_t shown = -1;      // the battle frame shown, -1 outside a netplay battle
 	std::int32_t spawnClock = -1; // the battle state's own clock, -1 outside one
 };
-using Tagger = FrameTag (*)();
 
 // One streamed frame's header in the .frames file (little-endian, packed as declared).
 struct FrameRecord {
@@ -39,8 +39,10 @@ struct FrameRecord {
 };
 static_assert(sizeof(FrameRecord) == 32);
 
-// What EmberHost calls once a frame is drawn (SidecarLayer::frameDrawn); null when SFXT_GRAB is not set.
-using FrameDrawn = void (*)(IDirect3DDevice9* device);
-FrameDrawn Hook(Tagger tagger);
+// SFXT_GRAB is set (read once).
+bool On();
+// One finished frame, before it is presented (EmberHost's SidecarLayer::frameDrawn, through the composition root): the
+// grab or the stream asked for in grab.txt. Only with On().
+void Frame(IDirect3DDevice9* device, const FrameTag& tag);
 
 } // namespace sfxt::devgrab

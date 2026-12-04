@@ -190,8 +190,7 @@ bool PointerWord(std::size_t offset) {
 
 void ExpectSame(const FakeSetting& a, const FakeSetting& b) {
 	for (std::size_t i = 0; i < setting::kSize; ++i) {
-		const bool own = i >= setting::kOwnScreen && i < setting::kOwnScreen + setting::kOwnScreenSize; // each machine's
-		if (!PointerWord(i) && !own && a.data[i] != b.data[i]) {
+		if (!PointerWord(i) && !setting::IsOwnScreen(i) && a.data[i] != b.data[i]) {
 			std::fprintf(stderr, "Setting +0x%zx differs: %02x vs %02x\n", i, a.data[i], b.data[i]);
 			CHECK(false);
 		}

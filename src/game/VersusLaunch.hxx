@@ -89,6 +89,15 @@ constexpr std::size_t kStage = 0xA4, kBgm = 0xB4, kScreenDefaults = 0x104, kScre
 // the simulation reads it (2026-12-04, the Steam corpus), so each machine keeps its own window's and no comparison of
 // two machines' Settings includes it.
 constexpr std::size_t kOwnScreen = 0xC0, kOwnScreenSize = 8;
+constexpr bool IsOwnScreen(std::size_t offset) { return offset >= kOwnScreen && offset < kOwnScreen + kOwnScreenSize; }
+// The plain ranges two machines' Settings must hold alike (DescribeSetting's lines, one per range, named by offset):
+// everything up to the vectors, the stage group, the screen group around the own screen adjust, the +0x104 table.
+struct Range {
+	std::size_t offset, size;
+};
+constexpr Range kComparedRanges[] = {
+	{0x00, 0x74}, {kStage, 0x14}, {0xB8, kOwnScreen - 0xB8}, {kOwnScreen + kOwnScreenSize, 0xD4 - (kOwnScreen + kOwnScreenSize)},
+	{kScreenDefaults, kScreenDefaultsSize}};
 } // namespace setting
 
 // Writes every field of a Setting the launch forces (the table in VersusLaunch.cxx) into `data`, a Setting with its

@@ -27,9 +27,6 @@ namespace {
 constexpr int kStreamWidth = 640;
 constexpr std::size_t kStreamQueueBytes = 96u << 20; // about four seconds of 640x360 frames waiting for the disk
 
-Tagger s_tagger = nullptr;
-bool s_grabs = false;
-
 // Letters, digits, '-' and '_': the file's name, never a path.
 bool PlainName(const std::string& name)
 {
@@ -184,11 +181,19 @@ void StartStream(const std::string& request)
 	Log("grab: stream %s: %d frames, %d wide", name.c_str(), frames, width);
 }
 
-void Frame(IDirect3DDevice9* device)
+} // namespace
+
+bool On()
 {
-	static std::uint32_t presents = 0;
-	const FrameTag tag = s_tagger ? s_tagger() : FrameTag{++presents, -1, -1};
-	if (!s_grabs) return;
+	static const bool on = [] {
+		const char* value = std::getenv("SFXT_GRAB");
+		return value && std::atoi(value) != 0;
+	}();
+	return on;
+}
+
+void Frame(IDirect3DDevice9* device, const FrameTag& tag)
+{
 	static PolledFile requests(L"grab.txt");
 	if (const std::optional<std::string> text = requests.Take()) {
 		const std::string request = text->substr(0, text->find_first_of("\r\n"));
@@ -200,16 +205,6 @@ void Frame(IDirect3DDevice9* device)
 		s_stream->Close();
 		s_stream.reset();
 	}
-}
-
-} // namespace
-
-FrameDrawn Hook(Tagger tagger)
-{
-	const char* on = std::getenv("SFXT_GRAB");
-	s_grabs = on && std::atoi(on);
-	s_tagger = tagger;
-	return s_grabs || tagger ? &Frame : nullptr;
 }
 
 } // namespace sfxt::devgrab

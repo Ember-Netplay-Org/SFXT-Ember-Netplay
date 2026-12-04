@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <optional>
 #include <span>
 #include <string>
@@ -115,11 +116,10 @@ public:
 		counts_ = {};
 		windowEffects_ = battleEffects_ = {};
 		active_ = true;
-		if (!viewDumps_.empty()) {
-			const std::filesystem::path path = viewDumps_ / ("view-" + std::to_string(battle) + ".bin");
-			viewDump_ = _wfopen(path.c_str(), L"wb");
-		}
-		netplay::Logf(log_, "present: probe on for session %u, this copy P%d%s", battle, localSide + 1, viewDump_ ? "; the view director dumped each present" : "");
+		viewDump_.clear();
+		battle_ = battle;
+		netplay::Logf(log_, "present: probe on for session %u, this copy P%d%s", battle, localSide + 1,
+		              viewDumps_.empty() ? "" : "; the view director dumped each present");
 	}
 
 	void Fed(const netplay::FrameInputs& inputs) override {
@@ -131,7 +131,7 @@ public:
 		if (!active_ || !game_.Bound()) return;
 		const game::BattleSystem s = game_.View();
 		Read(s, game_.SavedKey(slot), frame, scratch_);
-		if (viewDump_) heldCamera_ = scratch_.parts[kCamera].memento;
+		if (!viewDumps_.empty()) heldCamera_ = scratch_.parts[kCamera].memento;
 		held_ = frame;
 		heldClock_ = scratch_.clock;
 		if (frame > newestLive_) {
@@ -153,6 +153,8 @@ public:
 		if (frame == newestLive_) {
 			pending_.correction = Correction(frame, scratch_);
 			replaying_ = false;
+			// What a later rollback to the same frame corrects is this replay's picture, not the first play's.
+			std::swap(ring_[static_cast<std::size_t>(frame) % kRing], scratch_);
 		}
 	}
 
@@ -160,7 +162,7 @@ public:
 		if (inner_) inner_->End();
 		if (!active_) return;
 		active_ = false;
-		if (viewDump_) std::fclose(viewDump_), viewDump_ = nullptr;
+		WriteViewDump();
 		const Counts& c = counts_;
 		netplay::Logf(log_,
 		              "present: battle: %u presents, %u rollbacks (depths 1:%u 2:%u 3:%u 4:%u 5-6:%u 7-8:%u 9+:%u), shown frame went back %u, "
@@ -175,23 +177,23 @@ public:
 		LogEffects("battle", battleEffects_);
 	}
 
-	PresentTag Present(unsigned long present) {
+	devgrab::FrameTag Present(std::uint32_t present) {
 		if (!active_ || held_ < 0 || !game_.Bound()) return {present, -1, -1};
 		Counts& c = counts_;
 		++c.presents;
 		const int shown = held_;
 		const int clock = game_.View().SpawnClock();
 		if (replaying_ && c.midReplay++ < kViolationLines)
-			netplay::Logf(log_, "present: shown mid-replay: present %lu shows frame %d, the replay is to reach %d", present, shown, newestLive_);
+			netplay::Logf(log_, "present: shown mid-replay: present %u shows frame %d, the replay is to reach %d", present, shown, newestLive_);
 		if (shown < lastShown_ && c.wentBack++ < kViolationLines)
-			netplay::Logf(log_, "present: the shown frame went back: present %lu shows frame %d after frame %d", present, shown, lastShown_);
+			netplay::Logf(log_, "present: the shown frame went back: present %u shows frame %d after frame %d", present, shown, lastShown_);
 		if (clock >= 0 && clock != heldClock_ && c.clockOff++ < kViolationLines)
-			netplay::Logf(log_, "present: the state's clock at present %lu is %d, frame %d saved it at %d", present, clock, shown, heldClock_);
+			netplay::Logf(log_, "present: the state's clock at present %u is %d, frame %d saved it at %d", present, clock, shown, heldClock_);
 		if (lastShown_ >= 0 && shown == lastShown_ && c.repeats++ < kViolationLines)
-			netplay::Logf(log_, "present: frame %d shown again at present %lu", shown, present);
+			netplay::Logf(log_, "present: frame %d shown again at present %u", shown, present);
 		if (lastShown_ >= 0 && shown > lastShown_ + 1) ++c.skips;
 		if (pending_.open && !replaying_) LogRollback(present, shown);
-		if (viewDump_) DumpView(present, shown);
+		if (!viewDumps_.empty()) DumpView(present, shown);
 		lastShown_ = shown;
 		return {present, shown, clock};
 	}
@@ -242,7 +244,7 @@ private:
 	void Read(const game::BattleSystem& s, game::FrameKey key, int frame, Look& look) const {
 		look.frame = frame;
 		look.clock = s.SpawnClock();
-		look.evaLive = evaManager_ ? *reinterpret_cast<const std::uint32_t*>(static_cast<std::uintptr_t>(evaManager_ + game::eva::kLiveList + 8)) : 0;
+		look.evaLive = LiveEffects();
 		for (PartLook& part : look.parts) part.seen = false;
 		std::size_t fighter = kFighter0;
 		const game::BattleAddresses& a = s.Addresses();
@@ -303,20 +305,35 @@ private:
 		return out;
 	}
 
-	// One record per present: the shown frame, the present, the byte counts of the director's memento (as the shown
-	// frame's save recorded it) and of its object, then those bytes.
-	void DumpView(unsigned long present, int shown) {
+	// One record per present, kept in memory until the battle ends (no disk write on the present path): the shown frame,
+	// the present, the byte counts of the director's memento (as the shown frame's save recorded it) and of its object,
+	// then those bytes.
+	void DumpView(std::uint32_t present, int shown) {
 		const game::BattleSystem s = game_.View();
 		const void* view = s.Find(s.Addresses().objects.viewDirector);
 		const std::uint32_t size = view ? static_cast<std::uint32_t>(Readable(view, kViewBytes)) : 0;
-		const std::uint32_t header[4] = {static_cast<std::uint32_t>(shown), static_cast<std::uint32_t>(present),
-		                                 static_cast<std::uint32_t>(heldCamera_.size()), size};
-		std::fwrite(header, sizeof header, 1, viewDump_);
-		std::fwrite(heldCamera_.data(), 1, heldCamera_.size(), viewDump_);
-		if (size) std::fwrite(view, 1, size, viewDump_);
+		const std::uint32_t header[4] = {static_cast<std::uint32_t>(shown), present, static_cast<std::uint32_t>(heldCamera_.size()), size};
+		const auto* bytes = reinterpret_cast<const std::uint8_t*>(header);
+		viewDump_.insert(viewDump_.end(), bytes, bytes + sizeof header);
+		viewDump_.insert(viewDump_.end(), heldCamera_.begin(), heldCamera_.end());
+		if (size) viewDump_.insert(viewDump_.end(), static_cast<const std::uint8_t*>(view), static_cast<const std::uint8_t*>(view) + size);
 	}
 
-	void LogRollback(unsigned long present, int shownAfter) {
+	void WriteViewDump() {
+		if (viewDumps_.empty() || viewDump_.empty()) return;
+		std::ofstream out(viewDumps_ / ("view-" + std::to_string(battle_) + ".bin"), std::ios::binary);
+		out.write(reinterpret_cast<const char*>(viewDump_.data()), static_cast<std::streamsize>(viewDump_.size()));
+		viewDump_.clear();
+	}
+
+	// The Eva manager's live-effect count (its live list's sentinel count).
+	std::uint32_t LiveEffects() const {
+		if (!evaManager_) return 0;
+		const auto* list = reinterpret_cast<const game::eva::ListHeader*>(static_cast<std::uintptr_t>(evaManager_ + game::eva::kLiveList));
+		return list->count;
+	}
+
+	void LogRollback(std::uint32_t present, int shownAfter) {
 		Counts& c = counts_;
 		++c.rollbacks;
 		const int depth = pending_.target - pending_.loaded;
@@ -329,7 +346,7 @@ private:
 			c.orphansMost = std::max(c.orphansMost, orphans);
 		}
 		if (c.rollbacks <= kRollbackLines)
-			netplay::Logf(log_, "rollback: present %lu: shown %d -> loaded %d, replayed %d to %d%s, shown after %d; correction at frame %d (%s):%s; now live %d, orphans %d",
+			netplay::Logf(log_, "rollback: present %u: shown %d -> loaded %d, replayed %d to %d%s, shown after %d; correction at frame %d (%s):%s; now live %d, orphans %d",
 			              present, pending_.shownBefore, pending_.loaded, pending_.replayed, pending_.target, pending_.loads > 1 ? " (several loads)" : "",
 			              shownAfter, pending_.target, pending_.target <= pending_.shownBefore ? "it was shown" : "never shown",
 			              pending_.correction.empty() ? " none compared" : pending_.correction.c_str(), live, orphans);
@@ -340,7 +357,8 @@ private:
 	battle::SaveWatch* inner_;
 	netplay::LogSink log_;
 	std::filesystem::path viewDumps_; // empty: no view dump
-	std::FILE* viewDump_ = nullptr;
+	std::vector<std::uint8_t> viewDump_; // this battle's view records (SFXT_PRESENT_PROBE=2)
+	unsigned battle_ = 0;
 	std::vector<std::uint8_t> heldCamera_; // the view director's memento of the newest save (the frame held)
 	game::GameAddress evaManager_ = 0;
 	bool active_ = false;
@@ -355,23 +373,30 @@ private:
 };
 
 PresentProbe* s_probe = nullptr;
-unsigned long s_presents = 0;
+std::uint32_t s_presents = 0;
 
 } // namespace
 
 battle::SaveWatch* PresentProbeFromSwitch(battle::GameBattle& game, battle::SaveWatch* inner, std::filesystem::path dataDir,
                                           netplay::LogSink log) {
-	const char* on = std::getenv("SFXT_PRESENT_PROBE");
-	const int level = on ? std::atoi(on) : 0;
-	if (!level) return inner;
+	if (!PresentProbeRequested()) return inner;
+	const int level = std::atoi(std::getenv("SFXT_PRESENT_PROBE"));
 	static PresentProbe probe(game, inner, std::move(log), level >= 2 ? std::move(dataDir) : std::filesystem::path());
 	s_probe = &probe;
 	return &probe;
 }
 
-PresentTag Presented() {
+bool PresentProbeRequested() {
+	static const bool on = [] {
+		const char* value = std::getenv("SFXT_PRESENT_PROBE");
+		return value && std::atoi(value) > 0;
+	}();
+	return on;
+}
+
+devgrab::FrameTag Presented() {
 	++s_presents;
-	return s_probe ? s_probe->Present(s_presents) : PresentTag{s_presents, -1, -1};
+	return s_probe ? s_probe->Present(s_presents) : devgrab::FrameTag{s_presents, -1, -1};
 }
 
 } // namespace sfxt::lab

@@ -184,6 +184,7 @@ void RoomBattle::OnSessionSynced() {
 }
 
 void RoomBattle::Poll() {
+	if (netplay_) publishedPhase_ = netplay_->Phase();
 	if (!netplay_ || !entered_) return;
 	sfxt::battle::NetplayBattle& battle = *netplay_;
 	if (battle.Phase() == BattlePhase::Armed && sfxt::game::TakeEnterFailed()) {
@@ -313,8 +314,8 @@ RoomBattle& RoomBattles() {
 }
 
 const char* RoomBattlePhaseName() {
-	const sfxt::battle::NetplayBattle* netplay = RoomBattles().Netplay();
-	return netplay && netplay->Phase() != BattlePhase::Idle ? sfxt::battle::Name(netplay->Phase()) : nullptr;
+	const BattlePhase phase = RoomBattles().PublishedPhase();
+	return phase != BattlePhase::Idle ? sfxt::battle::Name(phase) : nullptr;
 }
 
 bool InstallRoomBattles(void (*matchStarted)(), const NetplayDevelopment& development) {

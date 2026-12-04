@@ -151,10 +151,12 @@ std::vector<std::string> DescribeSetting(const std::uint8_t* data) {
 		for (std::size_t i = 0; i < n; ++i) line += (std::snprintf(b, sizeof b, "%02x", p[i]), b);
 		return line;
 	};
-	// The screen group without this machine's own screen adjust (setting::kOwnScreen).
-	constexpr std::size_t kOwnEnd = setting::kOwnScreen + setting::kOwnScreenSize;
-	std::vector<std::string> lines = {hex("+0x00", data, 0x74), hex("+0xa4", data + 0xA4, 0x14),
-		hex("+0xb8", data + 0xB8, setting::kOwnScreen - 0xB8), hex("+0xc8", data + kOwnEnd, 0xD4 - kOwnEnd), hex("+0x104", data + 0x104, 0x80)};
+	std::vector<std::string> lines;
+	for (const setting::Range& range : setting::kComparedRanges) {
+		char what[12];
+		std::snprintf(what, sizeof what, "+0x%02zx", range.offset);
+		lines.push_back(hex(what, data + range.offset, range.size));
+	}
 	for (const std::size_t v : {setting::kTeams, setting::kPlayers, setting::kCharas}) {
 		const std::uint8_t* begin = *reinterpret_cast<const std::uint8_t* const*>(data + v);
 		const std::uint8_t* end = *reinterpret_cast<const std::uint8_t* const*>(data + v + 4);
