@@ -6,11 +6,13 @@
 #include "ember/SfxtPickStore.hxx"
 #include "ember/SfxtShell.hxx"
 #include "ember/SfxtTraining.hxx"
+#include "ember/SfxtTrainingLab.hxx"
 #include "game/MenuFlow.hxx"
 #include "sfxt/Sfxt.hxx"
 
 #include "session/RoomQueries.hxx"
 #include "sf4e/sf4e__NetplayFacade.hxx"
+#include "ui/TrainingPanel.hxx"
 
 #include <windows.h>
 
@@ -524,8 +526,34 @@ static void ReadDevTrainingDummy() {
 	else sfxt::Log("dev training: SFXT_DEV_TRAINING_DUMMY=%s is not stand|crouch|jump|cpu|record|playback: the game's own", name);
 }
 
+// SFXT_DEV_LAB=<recording>[,<seconds>]: in each Training battle, that long after it runs (5 s), Ember's lab loads the named
+// recording (the lab's recordings folder) into its selected slot and plays it, looping, on the dummy, as the lab's
+// Load and Play would. Its frames show in the log (training lab, frame meter).
+static void TickDevLab() {
+	static const char* setting = std::getenv("SFXT_DEV_LAB");
+	if (!setting || !*setting) return;
+	static const std::string name(setting, std::strcspn(setting, ","));
+	static const int seconds = std::strchr(setting, ',') ? std::atoi(std::strchr(setting, ',') + 1) : 5;
+	static std::uint64_t done = 0, seen = 0;
+	static ULONGLONG since = 0;
+	const sf4e::training::View view = ReadTrainingLab();
+	if (!view.available || !view.ready || view.generation == done) return;
+	const ULONGLONG now = GetTickCount64();
+	if (view.generation != seen) {
+		seen = view.generation;
+		since = now;
+	}
+	if (now - since < static_cast<ULONGLONG>(seconds) * 1000) return;
+	done = view.generation;
+	const auto submit = [](sf4e::training::Command command) { return SubmitTrainingLab(command); };
+	const bool loaded = sf4e::ui::LoadTrainingRecording(view, submit, name);
+	if (loaded) sf4e::ui::TrainingPlayPress(view, submit);
+	sfxt::Log("dev lab: recording %s %s", name.c_str(), loaded ? "loaded and played" : "not loaded");
+}
+
 void TickDevRoom() {
 	ReadDevTrainingDummy();
+	TickDevLab();
 	TickDevEdit();
 	TickDevTraining();
 	if (std::optional<DevRoom>& room = TheDevRoom()) room->Tick();

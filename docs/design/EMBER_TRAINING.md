@@ -3,22 +3,27 @@
 SFxT's own Training mode, entered and left by Ember with no game menu, from Ember's Home or from a room's "Wait in
 Training", with SFV Ember 0.2.0's Training features as the bar (`notes\sfxt\TRAINING_PARITY.md` in the workspace lists
 them one by one, with their state). The game's Training battle is played unchanged: its pause menu, dummy settings,
-gauges, record and playback, key display, attack data and Reset are the game's. Ember adds the way in and out, the
-room's call, the HUD over the battle (room line, call band) and the frame meter.
+gauges, its own one-slot record and playback, key display, attack data and Reset are the game's. Ember adds the way in
+and out, the room's call (the library's follower and HUD), the frame meter from each move's hitbox timeline, and Ember's
+lab (eight recording slots, the dummy's reply, the input history, the meter's options), as SFV Ember adds them to SFV's.
 
 ## Owners
 
 | Module | Owns | Thread |
 |---|---|---|
-| `src/game/TrainingMode` | the typed `TrainingLaunch` (player team, dummy team, stage, floors, device); `TrainingArm` (armed, entered when the main menu is free, given up); the mode noted at its constructor; the first step's fill and redirect; `TrainingFollow` over the Training battle's pause task (which battle runs, whether it steps, Ember's leave, the pause menu's Character Select turned into the leave) | game |
+| `src/game/TrainingMode` | the typed `TrainingLaunch` (player team, dummy team, stage, floors, device, `DummyAction`); `TrainingArm`, one state (waiting for the main menu and its entry, bound to the mode the entry made, handed over, given up); the first step's redirect (a pure lookup) and its fill (MenuFlow's taken event); `TrainingFollow` over the Training battle's pause task (which battle runs, whether it steps, Ember's leave, the pause menu's Character Select turned into the leave) | game |
+| `src/game/Setting` | the Setting's layout, its one owner: Versus's fields, the stage group, the player records' control, Training's options | pure |
+| `src/game/TrainingPads` | the director's pad words each frame after the game's last writer (`training.padsPlayback`), for the lab; the live Setting (System +0x0C), the sides' pad slots, a player record's control | game |
 | `src/game/RequestFill` | the game's Request writers both launches use (chara info, code, `setChara`, group begin/commit, stage lookup and the stage group with its floors, stage BGM, the VS screen's character list) and the device-per-slot getter's detour (`ForcedDevices`) | game |
 | `src/game/MenuFlow` | `MenuEntry::Training` (`OnMenu(8,-1,-1)`, `OnMenu(3,14,4)`): `Screen::EnteringTraining`, then `Screen::Training` until a main menu is built; `MenuDevice` (menu pad entry 0's device) | game |
-| `src/game/FighterReader` | each side's point fighter after an update: its state class, its hitstop | game |
+| `src/game/FighterReader` | each side's point fighter after an update: its side (chara index), facing, state class, hitstop and its move's hitbox timeline (`ActionFrame`, `ReadActionScript`); the projectiles alive | game |
 | `src/game/BattleDriver` | `SetUpdateWatch`: one reader told after every update detour call | game |
-| `src/ember/SfxtTraining` | `ember::game::Training` for the runtime (`Request`, `ControlsAvailable`, `ReadPlace`, `SetCall`); the launch from the stored picks; the call's `training::LeaveCountdown`; Back to room | game |
+| `src/ember/SfxtTraining` | `ember::game::Training` for the runtime (`Request`, `ControlsAvailable`, `ReadPlace`, `SetCall`); the launch from the stored picks and the dummy's action setting; the battle followed for the call by the library's `training::CallFollower`; Back to room | game |
 | `src/ember/RoomLaunch` | `TrainingLaunchFrom`: the picks as a launch, through the same team and stage conversions as a room's match | pure |
-| `src/ember/SfxtTrainingHud` | the room line and the call band (the opponent's team named through the library's lineup) | game (overlay) |
-| `src/ember/SfxtFrameMeter`, `SfxtMeterSample` | the meter: samples from the reader, an attack's phases told by contact (`MeterFeed`), the library's `FrameMeter` and meter window | game |
+| `src/ember/SfxtTrainingHud` | one overlay frame over the battle: the lab (`SfxtTrainingHost`), then the library's room line and call band (`ui::TrainingCallHud`) | game (overlay) |
+| `src/ember/SfxtFrameMeter`, `SfxtMeterSample` | the meter: samples from the reader, an attack's phases from its hitbox timeline (`MeterFeed`), the library's `FrameMeter`; hands each update to the lab | game |
+| `src/ember/SfxtTrainingLab` | the lab on the game's side, as SFV Ember's `SfvTrainingLab`: the library's session, dummy control, reply and channel over `TrainingPads` | game |
+| `src/ember/SfxtTrainingHost` | the lab on the overlay's side, as `SfvTrainingHost`: F5 (HUD), F6 (controls), F7 Record, F8 Play, the pad's chord, the library's pages and HUD | game (overlay) |
 | `src/ember/SfxtPickStore`, `SfxtSelectionScreen` | the dummy's team (`Whose::Dummy`, its own looks, never Random, no stage) and its picker | game |
 
 Everything runs on the game thread: the sidecar turns the game's render thread off, the overlay draws in the game's
@@ -45,18 +50,20 @@ Present.
 
 ## Wait in Training (room)
 
-The library owns the call (`TrainingCall`, `CallOwner`), the room flag (`SetTraining`), the table page's Ready window and
-the forfeit. SFxT's part:
+The library owns the call (`TrainingCall`, `CallOwner`), the room flag (`SetTraining`), the table page's Ready window, the
+forfeit, and, for a game whose Training is its own mode, the follower (`training::CallFollower`), the room line and band
+(`ui::TrainingCallHud`) and go now's View (`input::GoNowPad`). SFxT's part:
 
 ```
 Request(room)     arm at once (the room's pick, the dummy, the pick's stage)
 ControlsAvailable a Training battle's pause task ticked within the last 3 frame ends and it is not leaving
-LeaveCountdown    Idle --Follow(the call for this battle)--> Counting (120 frames)
-                  Counting --Tick(stepped) reaches 0--> Leave
-                  Leave: game::LeaveTraining -> Menu +0x30 = 2 at the next pause task tick -> Terminal -> main menu
-                         -> the shell opens on the table (the library's trainingCallSequence)
-Go now            the pad's View or Enter sets hurry: the count drops to 1 frame
-F10 (in a room)   LeaveNow: the same leave; the shell opens on the room
+CallFollower      each frame (TrainingFrame): the battle {running, generation, stepped} and the call: Counting
+                  (120 frames, its last waiting for a step) -> game::LeaveTraining -> Menu +0x30 = 2 at the next pause
+                  task tick -> Terminal -> main menu -> the shell opens on the table (the library's trainingCallSequence)
+Go now            the pad's View (GoNowPad: the pads are held until View is released, so the game, whose Training resets
+                  the position with View, never sees it) or Enter (GoNowKey) sets hurry: the count drops to 1 frame
+F10 (in a room)   ReturnToRoom: the same leave; the shell opens on the room
+HUD               the room line at 23 % of the height (under the life bars, timer and partner portraits), the band at 40 %
 ```
 
 Nothing from Training reaches the match: a room match's Setting is written by `VersusLaunch` from the room alone, every
@@ -69,20 +76,64 @@ checkpoint of the match was equal (122/122 and 157/157).
 
 After each update of the Training battle, `FighterReader` reads both points:
 
-- point: a `Chara::Detail::Actor` whose +0x1BCC is set (vf29), side +0x1A90 (vf17);
+- point: a `Chara::Detail::Actor` whose +0x1BCC is set (vf29); its side from its chara index +0x1C30 (vf15: the Setting's
+  chara record, side * 2 + member); its facing +0x1A90 (vf17: 1 faces left; S 0x8D54A0 writes it as the turn states
+  turn the fighter). The first meter read +0x1A90 as the side, which swapped the sides once they crossed;
 - state: the current state of its `Chara::Detail::StateMachine` (+0x3690, current at +8) by vftable, 29 classes (group
   `fighterStates`): free, walks, dashes, turns, jump, the guard pose (GuardS/GuardC: proximity), blockstun (Guard), Skill,
   Hit, Blow, Bound, Down, three rises, Sequence (throws), Cross Assault, tag in and out;
-- hitstop: the actor's first timer runs (+0x78 expired is 0; a hit sets +0x74 to its hitstop on both fighters).
+- hitstop: the actor's first timer runs (+0x78 expired is 0; a hit sets +0x74 to its hitstop on both fighters);
+- its move's hitbox timeline: its ActionComponent (the component getter, once per fighter per battle) +0x580 is the
+  action engine (Action::Component vf85, S 0x4794B0), whose state is at engine +4 (Action::Component vf5, S 0x80B570):
+  the script +0x18, its number +0x2C, its frame +0x30 (16.16), the header's phases +0x3C/+0x40/+0x44 and flags +0x4C
+  (S 0x809210). The script (S 0x809710, the interpreter; S 0x4784B0): an int16 header {h0, h1, interrupt, total}, the
+  command groups' count +0x18 and offset +0x1C; a group of 12 bytes {int8 type, int16 count, offset to its frame ranges,
+  offset to its records}; a command runs on start <= frame < end. Type 7 is the attack box (48-byte records, S 0x808FD0),
+  type 8 the hurtbox, 9 the push box. A record of kind 4 (+0x1C) is no attack: the hit count skips it (AttackHolder vf2)
+  and so does the game's own "this move attacks" scan (S 0x8EB410);
+- the projectiles alive (`Projectile::Detail::Actor`).
 
-SFxT exposes no per-frame "attack box out" signal that could be found: the attack holder's flags word (ActionComponent
-+0x90 +0x98) is reset to 0xC000 by the holder's vf3 before any read after the update, and its vf2/vf4/vf8 are hit
-registration, not box activity; the box vectors the hash names (+0x1C94, +0x1EA0, +0x1FF8) are memento offsets, not
-live actor ones (read live they hold small integers). So `MeterFeed` tells an attack's phases by contact: startup until
-the first hit or block, the contact frame active, the rest recovery, a combo's next hit active again; a move that ends
-without contact is the library's Attack cell. A move's frames are held until it is decided, so no cell is repainted.
-Owed: the move's hitbox timeline from its action script (the current action and frame), which would give whiffs and the
-true active length.
+`MeterFeed` gives each fighter's sample the script number, its frame, total and interrupt frame, and, in an attack
+state, its phase from the attack boxes: before the first startup, inside one active, between two (or after the move
+attacked) recovery, after the last recovery, whether the move touches anything or not. A follow-up script with no box of
+its own keeps the move (a landing); a script with boxes after one that attacked starts the next (a cancel). A script with
+no box (a fireball's throw) is startup until a projectile comes out, that frame active (the projectile's own boxes travel
+and are not the fighter's), recovery after. Throws: the throw's grab box is one of the attack boxes (which kind is a
+throw is not known), and the thrown fighter's Sequence state is the library's throw. A script that cannot be read gives
+no phase (the library's Attack cell): the documented fallback. Contact is no longer used.
+
+The log is the meter's evidence: each side's first script in a battle ("frame meter: P1's script read: number, frame,
+interrupt, total, attack boxes [s,e)"), each move once over ("P1's script N: startup, active, recovery"), each exchange's
+advantage, and the cause of an invalid sample.
+
+## The lab
+
+As SFV Ember's (`docs/design/beta10/training.md` there): the library's session (`training/TrainingSession.hxx`), reply
+(`DummyReply.hxx`), channel (`LabCore.hxx`) and pages (`ui/TrainingPanel`), on SFxT's battle.
+
+- Input layer. `TrainingPads` detours `training.padsPlayback` (S 0x822F00 / C 0x81DD00), thiscall on the input
+  director's four pad words (+0x2C, one per player record) with the replay director: the game's lock (Start alone) and its
+  own recorder's playback write the words there, and Input::Director vf9 then queues them for the frame (S 0x827E10;
+  the fighters act on them the update after, the director's own lag). The lab reads and writes them after the original:
+  the frame is the battle's own. Words: up 1, down 2, left 4, right 8 (the screen's), LP 0x10, MP 0x20, HP 0x200, LK
+  0x40, MK 0x80, HK 0x800, Start 0x4000, Select 0x8000; the tag is MP + MK, Cross Assault and Pandora are motions and
+  buttons (S 0x7D4C70). The lab's word is SFxT's with HP at 0x400 (training::FightButtons), as SFV's.
+- Slots. The words of the player and the dummy are their chara records' player records (+0xA8) in the battle's live
+  Setting (System +0x0C: the copy S 0x818110 makes of the Request's Setting at the battle's start, which readPads, the AI
+  and the Training director re-read each frame; the Request's own is never read again). The dummy's point and partner
+  play one word: the tag is recorded and played like any button.
+- The dummy's control. A player record's kind (+0x1C) and device (+0x20): 0 plays its pad word, 2 is the CPU, 3
+  Training's standing dummy (stance and guard from Training's options, S 0x8DA8B0). While the lab supplies the dummy's
+  input (standby, recording, a playback or a reply on Player 2) both dummy records are {0, -1}: readPads leaves their
+  word 0 for the lab's; after the last frame it supplied and one more (the lag), they get back what they had
+  (`training::DummyControl`). The Training director puts the records back and applies the pause menu's action at each
+  round's start and reset (S 0x825910): a reset under the lab's playback is followed by the lab setting them again; an
+  action changed in the pause menu stands and the lab stops. A dummy the lab plays does not block by itself (no auto
+  guard outside kind 3): a recording blocks by holding back.
+- What stays the game's: its pause menu's dummy action, guard and recovery options, CPU level, gauges, Reset, its own
+  one-slot record and playback (as SFV Ember leaves SFV's), the key display and attack data.
+- Not offered (TrainingFeatures off): position save and reset (the game's Reset does it), dummy settings rows (the pause
+  menu's), typed replies, Combo check, the remote, the Data panel, hitbox parts.
 
 ## Addresses (src/game/BattleAddresses.inc)
 
@@ -93,6 +144,7 @@ true active length.
 | training.pauseTask | 0x9B8A60 | 0x9B41B0 | the battle's pause task: pause menu at BattleEvent +0xA0, decided +0x30 |
 | training.pauseMenu | 0xE25014 | 0xE1FFDC | `.?AVMenu@PauseMenu@TrainingMode@SFTK@XG@@` |
 | training.modeEvent | 0xE24A74 | 0xE1FA3C | `.?AVModeEvent@TrainingMode@SFTK@XG@@` |
+| training.padsPlayback | 0x822F00 | 0x81DD00 | the director's pad words' last writer (the lab's input layer) |
 | fighterStates.* | 0xE36AF4.. | 0xE31AC4.. | the 29 state classes' vftables |
 
 `python -I tools/check_addresses.py` passes on both exes.
