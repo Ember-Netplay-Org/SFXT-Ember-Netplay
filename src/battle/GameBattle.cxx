@@ -2,6 +2,7 @@
 
 #include <cassert>
 #include <chrono>
+#include <iterator>
 #include <utility>
 
 #include <ggponet.h>
@@ -55,10 +56,12 @@ SimPass PassOf(netplay::FramePass pass) {
 
 const char* Name(BattleStep step) {
 	static constexpr const char* kNames[] = {
-		"mementos", "rings", "extras", "flow", "stream", "sound", "hud", "effects", "hold", "flow before", "effects before",
+		"mementos", "rings", "extras", "flow", "stream", "sound", "hud", "effects", "effects books", "effects links",
+		"effects traces", "effects pools", "hold", "flow before", "effects before",
 		"restore mementos",
 		"restore extras", "restore flow", "restore stream", "restore sound", "restore hud", "restore effects", "update", "hash",
 		"after frame"};
+	static_assert(std::size(kNames) == static_cast<std::size_t>(BattleStep::AfterFrame) + 1);
 	return kNames[static_cast<std::size_t>(step)];
 }
 
@@ -235,7 +238,14 @@ bool GameBattle::Save(int slotIndex, int frame) {
 	slot->stream = Step(S::Stream, [&] { return sim_.Stream(); });
 	Step(S::Sound, [&] { modules_.sound.Save(slotIndex); });
 	Step(S::Hud, [&] { modules_.hud.Save(slotIndex); });
-	NoteEffects(Step(S::Effects, [&] { return modules_.effects.Save(slot->key, s); }));
+	game::BattleEffects::SaveTimes parts;
+	NoteEffects(Step(S::Effects, [&] { return modules_.effects.Save(slot->key, s, clock_ ? &parts : nullptr); }));
+	if (clock_) {
+		clock_->Timed(S::EffectsBooks, parts.books);
+		clock_->Timed(S::EffectsLinks, parts.links);
+		clock_->Timed(S::EffectsTraces, parts.traces);
+		clock_->Timed(S::EffectsPools, parts.pools);
+	}
 	slot->frame = held_ = frame;
 	slot->saved = true;
 	result_.Saved(frame, ReadTeamResults(extras_.TimeState()));

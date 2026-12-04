@@ -5,6 +5,7 @@
 #include <intrin.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cassert>
 #include <cstring>
@@ -218,17 +219,30 @@ BattleEffects::UpdateScope::~UpdateScope() {
 	effects_.update_.reset();
 }
 
-SaveResult BattleEffects::Save(FrameKey key, const BattleSystem& s) {
+SaveResult BattleEffects::Save(FrameKey key, const BattleSystem& s, SaveTimes* times) {
+	using Clock = std::chrono::steady_clock;
+	Clock::time_point mark = times ? Clock::now() : Clock::time_point{};
+	const auto lap = [&](double SaveTimes::*part) {
+		if (!times) return;
+		const Clock::time_point now = Clock::now();
+		times->*part = std::chrono::duration<double, std::milli>(now - mark).count();
+		mark = now;
+	};
 	books_.Save(key.lo, static_cast<std::int32_t>(key.hi), s);
+	lap(&SaveTimes::books);
 	if (!pools_) return SaveResult::Disabled;
 	links_.Save(key.lo, s);
+	lap(&SaveTimes::links);
 	if (!traces_) OpenTraces();
 	if (traces_) {
 		const TraceLockGuard lock(memory_, build_->traceEngine);
 		traces_->Save(key.lo);
 	}
+	lap(&SaveTimes::traces);
 	const EvaLockGuard lock(memory_, build_->evaManager);
-	return pools_->Save(key.lo);
+	const SaveResult pools = pools_->Save(key.lo);
+	lap(&SaveTimes::pools);
+	return pools;
 }
 
 int BattleEffects::BeforeRestore(std::uint32_t frame) {

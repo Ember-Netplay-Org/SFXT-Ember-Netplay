@@ -110,8 +110,11 @@ public:
 	// (VfxBookkeeping) and the objects' links to their effects (VfxEffectLinks); the frame's pools, trails and bookkeeping
 	// back, each visual's links back when its engine came back, and the
 	// reclaim forgetting the deaths the restore undid (that runs with or without pools: the containers' own restore revived
-	// the objects).
-	SaveResult Save(FrameKey key, const BattleSystem& s);
+	// the objects). `times`, when given, takes each part's milliseconds (the depth-8 budget's breakdown).
+	struct SaveTimes {
+		double books = 0, links = 0, traces = 0, pools = 0;
+	};
+	SaveResult Save(FrameKey key, const BattleSystem& s, SaveTimes* times = nullptr);
 	// The first step of a load, before the mementos' restore: the saved frame's Vfx objects stamped with the next
 	// update's clock are kept by the containers' restore (VfxBookkeeping::KeepLateStamped). How many (also LateKept).
 	int BeforeRestore(std::uint32_t frame);

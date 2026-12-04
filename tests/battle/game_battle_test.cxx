@@ -63,7 +63,8 @@ void SaveAndLoadRunEveryStepInTheFixedOrder() {
 	Bind(b);
 	CHECK(game.Save(0, 0));
 	using S = BattleStep;
-	CHECK(clock.Take() == std::vector<S>({S::Mementos, S::Rings, S::Extras, S::Flow, S::Stream, S::Sound, S::Hud, S::Effects}));
+	CHECK(clock.Take() == std::vector<S>({S::Mementos, S::Rings, S::Extras, S::Flow, S::Stream, S::Sound, S::Hud, S::Effects,
+	                                      S::EffectsBooks, S::EffectsLinks, S::EffectsTraces, S::EffectsPools}));
 	const std::int32_t clockAt0 = b.Clock();
 	int healthAt55 = 0;
 	for (int frame = 0; frame < 60; ++frame) {
@@ -75,7 +76,8 @@ void SaveAndLoadRunEveryStepInTheFixedOrder() {
 	CHECK(std::count(clock.steps.begin(), clock.steps.end(), S::Rings) == 0); // the rings are checked once per battle
 	clock.Take();
 	CHECK(game.Save(1, 61)); // over frame 51
-	CHECK(clock.Take() == std::vector<S>({S::Mementos, S::Extras, S::Flow, S::Stream, S::Sound, S::Hud, S::Effects}));
+	CHECK(clock.Take() == std::vector<S>({S::Mementos, S::Extras, S::Flow, S::Stream, S::Sound, S::Hud, S::Effects, S::EffectsBooks,
+	                                      S::EffectsLinks, S::EffectsTraces, S::EffectsPools}));
 	CHECK(b.Clock() == clockAt0 + 60);
 	CHECK(game.Load(5)); // frame 55
 	CHECK(clock.Take() == std::vector<S>({S::Hold, S::FlowBefore, S::EffectsBefore, S::RestoreMementos, S::RestoreExtras, S::RestoreFlow,
