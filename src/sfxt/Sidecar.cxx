@@ -196,8 +196,8 @@ sfxte::NetplayDevelopment NetplayDevelopment() {
 
 // What the sidecar lends Ember's host (EmberHost.hxx SidecarLayer), with the developer's switches of a lab build
 // (docs/guides/DEV_SWITCHES.md): the dev room after each tick (SFXT_DEV_*), the picker's test folder (SFXT_ART_ROOT), a
-// test copy's name (SFXT_NAME), the rigs' pick file (sfxt-pick.json beside the settings), the bridge's classes and points
-// stood in for (SFXT_DEV_CLASSES, SFXT_DEV_POINTS).
+// test copy's name (SFXT_NAME), the rigs' pick file (sfxt-pick.json beside the settings), the bridge's classes stood in
+// for (SFXT_DEV_CLASSES).
 sfxte::SidecarLayer Layer() {
 	sfxte::SidecarLayer layer{&SidecarFrame, nullptr, WatchesFrames() ? &FrameDrawn : nullptr, &sfxte::TickDevRoom};
 	wchar_t root[MAX_PATH];

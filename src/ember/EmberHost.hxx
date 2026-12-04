@@ -51,8 +51,8 @@ struct SidecarLayer {
 	std::string testName;
 	// A test rig's pick file, taken at the pick's first use (SfxtPickStore UseRigPickFile); empty: none.
 	std::filesystem::path rigPickFile;
-	// After the game's part of each frame's shell view: what the bridge would send, stood in for (SFXT_DEV_CLASSES,
-	// SFXT_DEV_POINTS; src/ember/DevBridge). Null: the view as the runtime and the game made it.
+	// After the game's part of each frame's shell view: what the bridge would send, stood in for (SFXT_DEV_CLASSES;
+	// src/ember/DevBridge). Null: the view as the runtime and the game made it.
 	void (*standInView)(sf4e::ui::ShellView& view) = nullptr;
 };
 

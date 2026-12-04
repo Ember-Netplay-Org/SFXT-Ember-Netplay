@@ -7,7 +7,6 @@
 #include "ui/ShellView.hxx"
 
 #include <cstdint>
-#include <cstdio>
 #include <cstdlib>
 #include <map>
 #include <optional>
@@ -21,8 +20,7 @@ namespace {
 // What the switches ask, read once.
 struct StandIn {
 	std::map<std::string, sf4e::SkillBadge> classes; // by player name
-	std::optional<sf4e::SkillBadge> own;             // this copy's (SFXT_NAME) class
-	std::optional<std::pair<std::uint64_t, std::uint64_t>> points; // fighter, account
+	std::optional<sf4e::SkillBadge> own;             // this copy's (the test name's) class
 };
 
 // "<band>": a settled class 1 to 10, or 0 for placing.
@@ -56,13 +54,8 @@ bool UseDevBridge(const std::string& ownName)
 		}
 		sfxt::Log("dev bridge: classes for %zu player(s)%s", standIn.classes.size(), standIn.own ? ", this copy's own included" : "");
 	}
-	if (const char* points = std::getenv("SFXT_DEV_POINTS"); points && *points) {
-		unsigned long long fighter = 0, account = 0;
-		if (std::sscanf(points, "%llu,%llu", &fighter, &account) == 2) standIn.points.emplace(fighter, account);
-		else sfxt::Log("dev bridge: SFXT_DEV_POINTS=%s is not <fighter points>,<account points>: none", points);
-	}
 	s_standIn = std::move(standIn);
-	return !s_standIn.classes.empty() || s_standIn.points;
+	return !s_standIn.classes.empty();
 }
 
 void FillDevBridge(sf4e::ui::ShellView& view)
@@ -76,13 +69,6 @@ void FillDevBridge(sf4e::ui::ShellView& view)
 		standing.value.kind = sf4e::netplay::rankings::Standing::Kind::Ranked;
 		standing.value.classesShown = true;
 		standing.value.badge = *standIn.own;
-	}
-	if (standIn.points) {
-		auto& levels = view.levels;
-		levels.loaded = true;
-		levels.value.kind = sf4e::netplay::levels::Own::Kind::Counted;
-		levels.value.account.points = standIn.points->second;
-		for (auto& fighter : levels.value.fighters) fighter.points = standIn.points->first;
 	}
 }
 

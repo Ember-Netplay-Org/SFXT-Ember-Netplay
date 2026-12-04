@@ -53,7 +53,7 @@ class follows Ember's rating.
 **Proof.** Unit tests: the table, band to class and name, emblem names (`SfxtShell`); the archive entry
 (`SfxtPickerArt`: `ArtIndex::ClassEmblem`, `CroppedToInk`); the store's emblem (`SfxtPicker`); AP in every language
 (`SfxtShell`). The real file: `SfxtArtProbe <game folder> <out>` decodes all ten. Shots: `notes\sfxt\ranks\`.
-A lab build stands in for the bridge with `SFXT_DEV_CLASSES` and `SFXT_DEV_POINTS` (`docs/guides/DEV_SWITCHES.md`).
+A lab build stands in for the bridge's classes with `SFXT_DEV_CLASSES` (`docs/guides/DEV_SWITCHES.md`).
 
 ## 2. For Kate to deploy (nothing of this is deployed)
 
