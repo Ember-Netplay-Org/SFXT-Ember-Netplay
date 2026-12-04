@@ -131,6 +131,37 @@ what they ask.
 - The cache: `looks\stamp.txt` holds the game data fingerprint with the roster's and the picture format; another stamp
   empties the folder. At most 64 MB.
 
+### 6.1 The framing rule (after Kate's "some of the costumes need different crops")
+
+One fixed crop rectangle did not fit the roster: wide or crouched figures were cut at the sides (Hugo, Kuma, Jack-X,
+Rufus, Zangief's Swap and Alternate, Marduk, Blanka, Yoshimitsu's sword, Vega's claw) and small ones were lost in an
+empty frame (Kuro, Toro, Pac-Man, Mega Man). The pictures are now framed by one rule (`src/preview/LookFit`, owned by
+the picture cache `SfxtLookCache`), not by a table of offsets:
+
+1. **The grab** is the editor's whole model side of its 16:9 stage (`kSourceBox`: from its panels' edge to the stage's
+   right, top to foot), at most 540 rows, kept as `<CODE>-<n>.src.png`.
+2. **The backdrop** is static and drawn pixel for pixel the same in every grab (checked: 0 difference outside the figure
+   between Ryu's and Ken's pictures). Once every look is taken it is the per-pixel mode of up to 48 grabs spread over the
+   roster (`backdrop.png`; a pixel no value repeats in, such as the letters of the name tag, is unknown and counts as
+   nothing).
+3. **The figure's box** is what differs from the backdrop by more than 24 in a channel above the editor's floor (97 % of
+   the grab; below it are only the floor's specks), weapons, hair, tails and held props included, the backdrop evenly
+   darkened (a shadow) left out; the pixels are joined across gaps of up to 6 and the part with the most of them is the
+   figure (the name tag's letters and specks stand apart).
+4. **The fit** into 256x320: one standing scale (a standing figure is 62 % of the grab's height and fills the room
+   between a 6 % head margin and a 5 % foot margin), the feet on one baseline, centred across on the box (not on the
+   model's origin); a figure wider than the room inside 3 % side margins or taller than the room is scaled down to fit
+   whole; one shorter than 60 % of the room is scaled up to 60 %, at most 1.6 times the standing scale. The window stays
+   inside the grab across where the grab is wide enough (shifted off the box's centre rather than repeating the grab's
+   edge: Ogre's wings).
+5. **Doubt**: a box at the grab's left, right or foot edge is logged and fitted as found (the grab already spans the
+   editor's whole model side, so there is no wider grab to retry with); no box, or one under 2 % or nearly the whole
+   grab, is logged and framed as the standing figure at the model's place.
+6. **Cache**: `stamp.txt` holds the game data and the grab format (another takes the looks again); `crop.txt` the rule's
+   version (another recrops every picture from its source, two a frame, seconds). Before the backdrop is known a picture
+   is framed as a standing figure at the model's place; the picker decodes a recropped picture again
+   (`PicturesRevision`).
+
 ## 7. The picker (package F)
 
 See section 1. Costume pictures come through the picker's store (`SfxtPictures::Look`: decoded within the frame's
@@ -234,4 +265,27 @@ colours ("Original / Own colours"); the room's seat caption names the costume al
    (the maintainer's decision: pictures are the default colours only). Default: as built.
 4. **The help pages.** Ember marks the first-visit help as seen before it enters the mode (in memory; the save keeps it
    only when the game writes the save). Default: as built.
+
+### E. The framing rule (2026-12-04 01:30-02:10, rule versions 1 to 3)
+
+From an empty cache: 155 looks in 380 s, the backdrop from 39 grabs (7,146 of 214,920 pixels unknown, the name tag's
+letters), 64 MB with the sources. Rule 1 (rows with two pixels, no floor line) took the name tag and the floor's specks
+into the box: every box ran from the tag to the grab's foot (15 logged at the edge), the figures shrank. Rule 2 (the
+floor line, joined parts) and rule 3 (the window inside the grab) were recropped from the kept sources on a restart:
+**155 pictures in 6.4 s**, nothing logged at an edge, no box doubted. Sheets: `9-pass-contact-sheet-155-fitted.png`
+(sheet 2's order and labels), `10-worst-dozen-before-after.png`, `12-team-page-hugo-toro-1280x720.png`. Looked at every
+picture: standing figures fill the room between the head and foot margins with their feet on one line; Hugo, Kuma's
+teddy, Jack-X, Rufus, Zangief, Blanka and Ogre whole; Kuro, Toro, Pac-Man and Mega Man larger but still small. The name
+tag shows behind small figures (it is the editor's own background).
+
+### The cut-out question (for the maintainer; not built)
+
+`11-cutout-samples.png`: Ryu, Hugo and Poison, the walled picture, the grab, the mask with its holes filled, and the
+cut-out on a flat ground. The difference mask alone has holes wherever the figure's colour is within 24 of the wall
+(browns, greys, shaded cloth) and where shading darkens evenly (the shadow test), so a cut-out needs the silhouette
+filled (done for the sample: a close of 7 pixels and a flood from the border). With that: clean silhouettes for opaque
+hair, weapons and props (Poison's whip); a dark fringe of 1 to 3 pixels of wall around the edge; the floor contact of
+crouched feet partly lost (Hugo); floor shadows gone; the name tag's letters must be dropped (the joined-parts rule
+does it). Not tested: glowing or transparent effects (Yoshimitsu's sword, Jack's lights), which add to the wall and would
+cut out with a wall-coloured glow.
 

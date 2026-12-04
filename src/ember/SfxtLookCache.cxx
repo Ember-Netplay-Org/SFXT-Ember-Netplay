@@ -106,7 +106,7 @@ Rect FigureOf(const std::string& stem, const Bgra& grab)
 
 bool WritePicture(const std::string& stem, const Bgra& grab, std::string* why)
 {
-	const sfxt::preview::Fit fit = sfxt::preview::FitFigure(FigureOf(stem, grab), grab.height, kRule);
+	const sfxt::preview::Fit fit = sfxt::preview::FitFigure(FigureOf(stem, grab), grab.width, grab.height, kRule);
 	if (!WriteBytes(Folder() / (stem + ".png"), sfxt::preview::EncodePng(sfxt::preview::Resample(grab, fit, kRule.width, kRule.height)))) {
 		*why = "the picture could not be written";
 		return false;

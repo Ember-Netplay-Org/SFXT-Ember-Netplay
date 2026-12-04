@@ -75,6 +75,8 @@ void AFiguresBoxLeavesOutSpecksAndShadows()
 	Bgra grab = wall;
 	Paint(grab, {40, 30, 30, 110}, 20, 220, 20);   // the figure
 	Paint(grab, {5, 5, 1, 1}, 255, 255, 255);       // a speck
+	Paint(grab, {80, 2, 30, 8}, 30, 30, 30);         // the name tag's letters, apart from the figure
+	Paint(grab, {50, 156, 20, 4}, 250, 250, 250);   // a speck on the floor, under the floor line
 	for (int y = 141; y < 150; ++y)                 // its shadow on the floor: the wall at 60 %
 		for (int x = 20; x < 100; ++x) {
 			std::uint8_t* p = grab.pixels.data() + (y * kW + x) * 4;
@@ -88,6 +90,11 @@ void AFiguresBoxLeavesOutSpecksAndShadows()
 	CHECK_EQ(found->box.height, 110);
 	CHECK(found->doubt == BoxDoubt::None);
 	CHECK(!FigureBox(wall, wall));
+	// Two parts of one figure a few pixels apart (a held sword): one box.
+	Bgra sword = wall;
+	Paint(sword, {40, 30, 30, 110}, 20, 220, 20);
+	Paint(sword, {74, 40, 20, 4}, 200, 200, 210);
+	CHECK_EQ(FigureBox(sword, wall)->box.width, 54);
 	// A sword through the grab's right edge.
 	Bgra edge = wall;
 	Paint(edge, {40, 30, 80, 110}, 20, 220, 20);
@@ -119,7 +126,7 @@ void FiguresAreFittedByOneRule()
 	const double baseline = rule.height * (1 - rule.footMargin);
 	// A standing figure: the standing scale, its head at the head margin, its feet on the baseline, centred.
 	const Rect ryu{200, 80, 120, static_cast<int>(rule.standingHeight * grabHeight)};
-	const Fit a = FitFigure(ryu, grabHeight, rule);
+	const Fit a = FitFigure(ryu, 4000, grabHeight, rule);
 	CHECK(Near(a.scale, standing, 1e-9));
 	const Placed pa = Place(ryu, a);
 	CHECK(Near(pa.bottom, baseline, 1e-6));
@@ -127,12 +134,12 @@ void FiguresAreFittedByOneRule()
 	CHECK(Near((pa.left + pa.right) / 2, rule.width / 2.0, 1e-6));
 	// A shorter standing figure: the same scale (it reads shorter), feet on the same baseline.
 	const Rect short_{220, 150, 100, 270};
-	const Fit b = FitFigure(short_, grabHeight, rule);
+	const Fit b = FitFigure(short_, 4000, grabHeight, rule);
 	CHECK(Near(b.scale, standing, 1e-9));
 	CHECK(Near(Place(short_, b).bottom, baseline, 1e-6));
 	// A wide, crouched one (Hugo): scaled down until its whole width is inside the side margins.
 	const Rect wide{10, 120, 380, 300};
-	const Fit c = FitFigure(wide, grabHeight, rule);
+	const Fit c = FitFigure(wide, 4000, grabHeight, rule);
 	const Placed pc = Place(wide, c);
 	CHECK(c.scale < standing);
 	CHECK(Near(pc.right - pc.left, rule.width * (1 - 2 * rule.sideMargin), 1e-6));
@@ -140,23 +147,28 @@ void FiguresAreFittedByOneRule()
 	CHECK(pc.left >= 0 && pc.right <= rule.width);
 	// A taller one than the room: scaled down until its head is at the head margin.
 	const Rect tall{150, 10, 150, 500};
-	const Placed pd = Place(tall, FitFigure(tall, grabHeight, rule));
+	const Placed pd = Place(tall, FitFigure(tall, 4000, grabHeight, rule));
 	CHECK(Near(pd.top, rule.height * rule.headMargin, 1e-6));
 	CHECK(Near(pd.bottom, baseline, 1e-6));
 	// A tiny one (Toro): scaled up, but no more than the cap; still small, on the baseline.
 	const Rect tiny{250, 420, 60, 80};
-	const Fit e = FitFigure(tiny, grabHeight, rule);
+	const Fit e = FitFigure(tiny, 4000, grabHeight, rule);
 	CHECK(Near(e.scale, standing * rule.maxUpscale, 1e-9));
 	const Placed pe = Place(tiny, e);
 	CHECK(pe.bottom - pe.top < rule.smallFigure * room);
 	CHECK(Near(pe.bottom, baseline, 1e-6));
 	// A small one the cap does not hold back: up to the small figure's share of the room.
 	const Rect smallish{250, 380, 60, 150};
-	const Placed pf = Place(smallish, FitFigure(smallish, grabHeight, rule));
+	const Placed pf = Place(smallish, FitFigure(smallish, 4000, grabHeight, rule));
 	CHECK(Near(pf.bottom - pf.top, rule.smallFigure * room, 1e-6));
 	// The same box, the same fit.
-	const Fit again = FitFigure(wide, grabHeight, rule);
+	const Fit again = FitFigure(wide, 4000, grabHeight, rule);
 	CHECK(again.scale == c.scale && again.left == c.left && again.top == c.top);
+	// A figure at the grab's side: the window shifts to stay inside the grab instead of repeating its edge.
+	const Rect atSide{5, 80, 120, 334};
+	const Fit g = FitFigure(atSide, 400, grabHeight, rule);
+	CHECK(Near(g.left, 0, 1e-9));
+	CHECK(Near(Place(atSide, g).bottom, baseline, 1e-6));
 }
 
 void TheResampleTakesTheFittedPixels()

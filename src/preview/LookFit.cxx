@@ -86,37 +86,68 @@ std::optional<Bgra> Backdrop(std::span<const Bgra* const> grabs)
 std::optional<FigureFound> FigureBox(const Bgra& grab, const Bgra& backdrop)
 {
 	if (grab.width != backdrop.width || grab.height != backdrop.height || grab.width == 0) return std::nullopt;
-	std::vector<int> rows(static_cast<std::size_t>(grab.height)), columns(static_cast<std::size_t>(grab.width));
-	for (int y = 0; y < grab.height; ++y)
-		for (int x = 0; x < grab.width; ++x) {
-			const std::size_t at = (static_cast<std::size_t>(y) * grab.width + x) * 4;
-			if (backdrop.pixels[at + 3] == 0) continue; // the backdrop is not known there
+	const int w = grab.width, h = grab.height, floor = static_cast<int>(h * kFloorLine);
+	// The figure's pixels, above the floor.
+	std::vector<std::uint8_t> mask(static_cast<std::size_t>(w) * h);
+	for (int y = 0; y < floor; ++y)
+		for (int x = 0; x < w; ++x) {
+			const std::size_t at = static_cast<std::size_t>(y) * w + x;
+			if (backdrop.pixels[at * 4 + 3] == 0) continue; // the backdrop is not known there
 			const std::uint32_t seen = Pixel(grab, x, y), behind = Pixel(backdrop, x, y);
-			if (ChannelDifference(seen, behind) <= kFigureThreshold || Shadow(seen, behind)) continue;
-			++rows[static_cast<std::size_t>(y)];
-			++columns[static_cast<std::size_t>(x)];
+			mask[at] = ChannelDifference(seen, behind) > kFigureThreshold && !Shadow(seen, behind);
 		}
-	const auto span = [](const std::vector<int>& counts) -> std::optional<std::pair<int, int>> {
-		int first = -1, last = -1;
-		for (int i = 0; i < static_cast<int>(counts.size()); ++i)
-			if (counts[static_cast<std::size_t>(i)] >= 2) {
-				if (first < 0) first = i;
-				last = i;
-			}
-		if (first < 0) return std::nullopt;
-		return std::pair{first, last};
-	};
-	const auto across = span(columns), down = span(rows);
-	if (!across || !down) return std::nullopt;
-	FigureFound found{{across->first, down->first, across->second - across->first + 1, down->second - down->first + 1}};
-	if (found.box.width < grab.width / 50 || found.box.height < grab.height / 50) found.doubt = BoxDoubt::TooSmall;
-	else if (found.box.width > grab.width * 98 / 100 && found.box.height > grab.height * 98 / 100) found.doubt = BoxDoubt::TooLarge;
-	else if (found.box.x == 0 || found.box.x + found.box.width >= grab.width || found.box.y + found.box.height >= grab.height)
-		found.doubt = BoxDoubt::TouchesEdge;
+	// Joined across gaps of up to 2 * kJoin pixels, then the part with the most pixels: the figure; specks and what
+	// stands apart (the name tag's letters) are left out.
+	std::vector<std::uint8_t> joined(mask.size());
+	for (int y = 0; y < h; ++y)
+		for (int x = 0; x < w; ++x) {
+			if (!mask[static_cast<std::size_t>(y) * w + x]) continue;
+			for (int dy = std::max(0, y - kJoin); dy <= std::min(h - 1, y + kJoin); ++dy)
+				for (int dx = std::max(0, x - kJoin); dx <= std::min(w - 1, x + kJoin); ++dx) joined[static_cast<std::size_t>(dy) * w + dx] = 1;
+		}
+	std::vector<int> label(mask.size(), 0);
+	std::vector<std::size_t> stack;
+	int best = 0;
+	std::size_t bestCount = 0;
+	for (std::size_t start = 0, next = 1; start < mask.size(); ++start) {
+		if (!joined[start] || label[start]) continue;
+		const int id = static_cast<int>(next++);
+		std::size_t count = 0;
+		stack.assign(1, start);
+		label[start] = id;
+		while (!stack.empty()) {
+			const std::size_t at = stack.back();
+			stack.pop_back();
+			count += mask[at];
+			const int x = static_cast<int>(at % w), y = static_cast<int>(at / w);
+			const std::size_t around[4] = {x > 0 ? at - 1 : at, x + 1 < w ? at + 1 : at, y > 0 ? at - w : at, y + 1 < h ? at + w : at};
+			for (const std::size_t n : around)
+				if (joined[n] && !label[n]) {
+					label[n] = id;
+					stack.push_back(n);
+				}
+		}
+		if (count > bestCount) {
+			bestCount = count;
+			best = id;
+		}
+	}
+	if (!best) return std::nullopt;
+	int left = w, top = h, right = -1, bottom = -1;
+	for (int y = 0; y < h; ++y)
+		for (int x = 0; x < w; ++x) {
+			const std::size_t at = static_cast<std::size_t>(y) * w + x;
+			if (!mask[at] || label[at] != best) continue;
+			left = std::min(left, x), right = std::max(right, x), top = std::min(top, y), bottom = std::max(bottom, y);
+		}
+	FigureFound found{{left, top, right - left + 1, bottom - top + 1}};
+	if (found.box.width < w / 50 || found.box.height < h / 50) found.doubt = BoxDoubt::TooSmall;
+	else if (found.box.width > w * 98 / 100 && found.box.height > floor * 98 / 100) found.doubt = BoxDoubt::TooLarge;
+	else if (found.box.x == 0 || found.box.x + found.box.width >= w) found.doubt = BoxDoubt::TouchesEdge;
 	return found;
 }
 
-Fit FitFigure(const Rect& box, int grabHeight, const FitRule& rule)
+Fit FitFigure(const Rect& box, int grabWidth, int grabHeight, const FitRule& rule)
 {
 	const double roomHeight = rule.height * (1 - rule.headMargin - rule.footMargin);
 	const double roomWidth = rule.width * (1 - 2 * rule.sideMargin);
@@ -128,6 +159,8 @@ Fit FitFigure(const Rect& box, int grabHeight, const FitRule& rule)
 	Fit fit;
 	fit.scale = scale;
 	fit.left = (box.x + w / 2) - (rule.width / 2.0) / scale;
+	const double window = rule.width / scale;
+	if (window <= grabWidth) fit.left = std::clamp(fit.left, 0.0, grabWidth - window);
 	fit.top = (box.y + h) - (rule.height * (1 - rule.footMargin)) / scale;
 	return fit;
 }

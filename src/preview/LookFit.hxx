@@ -33,9 +33,15 @@ std::optional<Bgra> Backdrop(std::span<const Bgra* const> grabs);
 // backdrop evenly darkened (a shadow: every channel's share of the backdrop's within this spread).
 inline constexpr int kFigureThreshold = 24;
 inline constexpr double kShadowSpread = 0.08;
+// The editor's floor, of the grab's height: every model stands on it; below it are only the floor's shadows (measured:
+// Ryu's and Poison's feet end at 0.96, the floor's specks reach the grab's foot).
+inline constexpr double kFloorLine = 0.97;
+// Figure pixels this close (in both directions) belong to one part: a figure's gaps are bridged, the name tag above it
+// stays apart.
+inline constexpr int kJoin = 3;
 enum class BoxDoubt {
 	None,
-	TouchesEdge, // the figure reaches the grab's left, right or bottom edge: part of it may be outside
+	TouchesEdge, // the figure reaches the grab's left or right edge: part of it may be outside
 	TooSmall,    // under 2 % of the grab's height or width: not a figure
 	TooLarge,    // nearly the whole grab
 };
@@ -43,8 +49,8 @@ struct FigureFound {
 	Rect box;
 	BoxDoubt doubt = BoxDoubt::None;
 };
-// The box of the pixels that differ from the backdrop, rows and columns with fewer than two such pixels left out (specks);
-// none when nothing differs.
+// The box of the figure: the pixels above the floor that differ from the backdrop, joined into parts, the part with the
+// most of them (specks and the name tag's letters stand apart); none when nothing differs.
 std::optional<FigureFound> FigureBox(const Bgra& grab, const Bgra& backdrop);
 
 struct FitRule {
@@ -55,13 +61,15 @@ struct FitRule {
 	double standingHeight = 0.62;       // a standing figure's height, of the source grab's height
 	double smallFigure = 0.6;           // a figure under this share of the standing room is scaled up
 	double maxUpscale = 1.6;            // at most this times the standing scale
-	int version = 1;                    // the rule's version, in the pictures' cache stamp
+	int version = 3;                    // the rule's version, in the pictures' cache stamp (crop.txt)
 };
 // Where the picture takes its pixels: picture pixel (x, y) shows grab pixel (left + x / scale, top + y / scale).
 struct Fit {
 	double scale = 1, left = 0, top = 0;
 };
-Fit FitFigure(const Rect& box, int grabHeight, const FitRule& rule);
+// The picture's window stays inside the grab across where the grab is wide enough (shifted off the box's centre rather
+// than repeating the grab's edge).
+Fit FitFigure(const Rect& box, int grabWidth, int grabHeight, const FitRule& rule);
 // The picture of `grab` under `fit`, `width` x `height`: an area average where it shrinks, bilinear where it grows,
 // the grab's edge repeated outside it.
 Bgra Resample(const Bgra& grab, const Fit& fit, int width, int height);
