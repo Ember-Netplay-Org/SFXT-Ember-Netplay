@@ -10,13 +10,17 @@
 //     its replay ("present: shown mid-replay"), and the state's own clock (the spawn clock, which a load puts back) must be
 //     the one the shown frame saved ("present: the state's clock ...");
 //   - one line per rollback, at the first presented frame after it:
-//       rollback: present P: shown S -> loaded L, replayed R [in K loads], shown after A; correction at frame S: <parts>
-//     the correction comparing the frame S the player saw (its first play, predicted) with the same frame after the
-//     replay (corrected): each fighter's position (actor +0x60) and its memento outside the pose (largest float change
+//       rollback: present P: shown S -> loaded L, replayed R to T, shown after A; correction at frame T (shown or not): <parts>
+//     T is the newest frame played when the rollback came: GGPO rolls back inside the call that has just played and saved
+//     the next frame, so T's predicted first play is usually NEVER shown (T = S + 1) and the player sees S (predicted)
+//     followed by the corrected T. The correction compares T's first play (what the eye expected next) with T after the
+//     replay (what is shown): each fighter's position (actor +0x60) and its memento outside the pose (largest float change
 //     and where), the pose's largest change, the view director's memento (the camera), the time director's (the
 //     timer), the live Eva effects (sparks, trails: the one presentation state a load can put back that the replay does
 //     not reproduce, lab ReplayAudit) and the orphaned ones now;
-//   - the battle's line: presents, rollbacks and their depths, every violation counted, the corrections by kind.
+//   - the battle's line: presents, rollbacks and their depths (T - L), every violation counted, the corrections by kind;
+//   - the Eva effect pool every 15 s and per battle ("present: effects"): live now, peak, mean, saves at 250+ of 256 (a
+//     full pool refuses new sparks), the rollbacks of the window.
 //
 // Frame() hands the developer's frame stream (src/sfxt/DevGrab) the present's number and the frame shown, so grabbed
 // frames line up with these lines. Game thread only.

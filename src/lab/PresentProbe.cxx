@@ -101,6 +101,7 @@ public:
 		replaying_ = false;
 		pending_ = {};
 		counts_ = {};
+		windowEffects_ = battleEffects_ = {};
 		active_ = true;
 		netplay::Logf(log_, "present: probe on for session %u, this copy P%d", battle, localSide + 1);
 	}
@@ -119,18 +120,23 @@ public:
 		if (frame > newestLive_) {
 			replaying_ = false;
 			newestLive_ = frame;
+			NoteEffects(scratch_.evaLive);
 			std::swap(ring_[static_cast<std::size_t>(frame) % kRing], scratch_);
 			return;
 		}
 		if (!replaying_) {
 			replaying_ = true;
-			if (!pending_.open) pending_ = {true, lastShown_, frame - 1, 0, 0, std::string()};
+			if (!pending_.open) pending_ = {true, lastShown_, newestLive_, frame - 1, 0, 0, std::string()};
 			pending_.loaded = std::min(pending_.loaded, frame - 1);
 			++pending_.loads;
 		}
 		++pending_.replayed;
-		if (frame == pending_.shownBefore && pending_.correction.empty()) pending_.correction = Correction(frame, scratch_);
-		if (frame >= newestLive_) replaying_ = false;
+		// The replay reaches the newest frame played: its first play (predicted; shown only when the rollback came after
+		// its present) against the frame the player is shown next.
+		if (frame == newestLive_) {
+			pending_.correction = Correction(frame, scratch_);
+			replaying_ = false;
+		}
 	}
 
 	void End() override {
@@ -148,6 +154,7 @@ public:
 		              "in %u (largest %.3f), timer in %u; live effects differ in %u (more after the replay %u, fewer %u), orphans at most %d",
 		              c.compared, c.fighterMoved, c.fighterLargest, c.poseChanged, c.poseLargest, c.cameraChanged, c.cameraLargest, c.timerChanged,
 		              c.evaDiffers, c.evaMore, c.evaFewer, c.orphansMost);
+		LogEffects("battle", battleEffects_);
 	}
 
 	PresentTag Present(unsigned long present) {
@@ -160,9 +167,10 @@ public:
 			netplay::Logf(log_, "present: shown mid-replay: present %lu shows frame %d, the replay is to reach %d", present, shown, newestLive_);
 		if (shown < lastShown_ && c.wentBack++ < kViolationLines)
 			netplay::Logf(log_, "present: the shown frame went back: present %lu shows frame %d after frame %d", present, shown, lastShown_);
-		if (clock != heldClock_ && c.clockOff++ < kViolationLines)
+		if (clock >= 0 && clock != heldClock_ && c.clockOff++ < kViolationLines)
 			netplay::Logf(log_, "present: the state's clock at present %lu is %d, frame %d saved it at %d", present, clock, shown, heldClock_);
-		if (lastShown_ >= 0 && shown == lastShown_) ++c.repeats;
+		if (lastShown_ >= 0 && shown == lastShown_ && c.repeats++ < kViolationLines)
+			netplay::Logf(log_, "present: frame %d shown again at present %lu", shown, present);
 		if (lastShown_ >= 0 && shown > lastShown_ + 1) ++c.skips;
 		if (pending_.open && !replaying_) LogRollback(present, shown);
 		lastShown_ = shown;
@@ -172,7 +180,7 @@ public:
 private:
 	struct Pending {
 		bool open = false;
-		int shownBefore = -1, loaded = -1, replayed = 0, loads = 0;
+		int shownBefore = -1, target = -1, loaded = -1, replayed = 0, loads = 0;
 		std::string correction;
 	};
 	struct Counts {
@@ -183,6 +191,33 @@ private:
 		float fighterLargest = 0, poseLargest = 0, cameraLargest = 0;
 		int orphansMost = 0;
 	};
+	// The live Eva effects at each first play's save (the pool holds 256; a full pool refuses new sparks).
+	struct EffectWindow {
+		unsigned saves = 0, nearFull = 0, peak = 0, rollbacksAtStart = 0;
+		double sum = 0;
+	};
+	static constexpr unsigned kEffectWindowFrames = 900;
+	static constexpr unsigned kNearFull = 250;
+
+	void NoteEffects(std::uint32_t live) {
+		lastLive_ = live;
+		for (EffectWindow* w : {&windowEffects_, &battleEffects_}) {
+			++w->saves;
+			w->sum += live;
+			w->peak = std::max(w->peak, static_cast<unsigned>(live));
+			w->nearFull += live >= kNearFull;
+		}
+		if (windowEffects_.saves >= kEffectWindowFrames) {
+			LogEffects("15 s", windowEffects_);
+			windowEffects_ = {};
+			windowEffects_.rollbacksAtStart = counts_.rollbacks;
+		}
+	}
+	void LogEffects(const char* when, const EffectWindow& w) const {
+		netplay::Logf(log_, "present: effects %s: live now %u, peak %u, mean %.1f, saves at %u+ %u of %u; rollbacks %u", when,
+		              static_cast<unsigned>(lastLive_), w.peak, w.saves ? w.sum / w.saves : 0.0, kNearFull, w.nearFull, w.saves,
+		              counts_.rollbacks - w.rollbacksAtStart);
+	}
 
 	// The look of the state just saved under `key`.
 	void Read(const game::BattleSystem& s, game::FrameKey key, int frame, Look& look) const {
@@ -252,7 +287,7 @@ private:
 	void LogRollback(unsigned long present, int shownAfter) {
 		Counts& c = counts_;
 		++c.rollbacks;
-		const int depth = pending_.shownBefore - pending_.loaded;
+		const int depth = pending_.target - pending_.loaded;
 		const std::size_t bucket = depth <= 4 ? static_cast<std::size_t>(std::max(depth, 1) - 1) : depth <= 6 ? 4 : depth <= 8 ? 5 : 6;
 		++c.depths[bucket];
 		int orphans = -1, live = -1;
@@ -262,9 +297,10 @@ private:
 			c.orphansMost = std::max(c.orphansMost, orphans);
 		}
 		if (c.rollbacks <= kRollbackLines)
-			netplay::Logf(log_, "rollback: present %lu: shown %d -> loaded %d, replayed %d%s, shown after %d; correction at frame %d:%s; now live %d, orphans %d",
-			              present, pending_.shownBefore, pending_.loaded, pending_.replayed, pending_.loads > 1 ? " (several loads)" : "", shownAfter,
-			              pending_.shownBefore, pending_.correction.empty() ? " none compared" : pending_.correction.c_str(), live, orphans);
+			netplay::Logf(log_, "rollback: present %lu: shown %d -> loaded %d, replayed %d to %d%s, shown after %d; correction at frame %d (%s):%s; now live %d, orphans %d",
+			              present, pending_.shownBefore, pending_.loaded, pending_.replayed, pending_.target, pending_.loads > 1 ? " (several loads)" : "",
+			              shownAfter, pending_.target, pending_.target <= pending_.shownBefore ? "it was shown" : "never shown",
+			              pending_.correction.empty() ? " none compared" : pending_.correction.c_str(), live, orphans);
 		pending_ = {};
 	}
 
@@ -279,6 +315,8 @@ private:
 	bool replaying_ = false;
 	Pending pending_;
 	Counts counts_;
+	EffectWindow windowEffects_, battleEffects_;
+	std::uint32_t lastLive_ = 0;
 };
 
 PresentProbe* s_probe = nullptr;
