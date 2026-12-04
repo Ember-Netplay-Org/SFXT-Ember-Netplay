@@ -14,7 +14,9 @@
 //                             shows its walled source: the wall is the fallback, look by look
 //   stamp.txt, crop.txt       the game data and grab format (another empties the folder), and the framing rule's
 //                             version (another recrops every picture from its source: seconds, not a pass)
-// Bounded (kFolderLimit). Game thread.
+// Bounded (kFolderLimit). The functions below are the game thread's: they keep the index of what the folder holds. Every
+// PNG is read, encoded and written by the folder's writer, a thread of its own, so no picture costs a frame: the game
+// thread hands it work (at most a few jobs at once) and takes back what each finished job did.
 
 #include "ember/SfxtCostumePass.hxx"
 #include "preview/PreviewCapture.hxx"
@@ -56,13 +58,24 @@ struct LookPicture {
 std::optional<LookPicture> PictureFile(int fighter, int costume);
 // Grows each time pictures are written again (a recrop): the picker lets its decoded ones go.
 std::uint32_t PicturesRevision();
-// Keeps `sources` as `key`'s and writes its picture; false with the reason in *why.
-bool WriteLook(const LookKey& key, const sfxt::preview::LookSources& sources, std::string* why);
+// The writer can take a look now (WriteLook); else the caller keeps its sources and asks again next frame.
+bool WriterHasRoom();
+// Hands `sources` to the writer as `key`'s: its cut-out, source and picture are encoded and written there, and the look
+// joins the index once they are (TakeWrittenLook). Only when WriterHasRoom.
+void WriteLook(const LookKey& key, sfxt::preview::LookSources sources);
+// A look the writer has finished with: written (its picture is in the folder), or why not.
+struct LookWritten {
+	LookKey key;
+	std::string failure; // empty: written
+	long long writeMs = 0; // the writer's time on it
+};
+// The next look the writer has finished with, once each.
+std::optional<LookWritten> TakeWrittenLook();
 // How many looks the folder holds.
 std::size_t LookCount();
 
 // Once every look of `all` is taken: the backdrop from their grabs (when the folder has none) and every picture framed
-// by the rule, `perCall` of them each call. Call each frame the pass is done; true while there is work left.
-bool FrameLooks(const std::vector<LookKey>& all, int perCall);
+// by the rule, by the writer. Call each frame the pass is done; true while there is work left.
+bool FrameLooks(const std::vector<LookKey>& all);
 
 } // namespace sfxte::costumes
