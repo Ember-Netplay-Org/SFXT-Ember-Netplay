@@ -1,4 +1,4 @@
-// VfxEffectLinks (src/game/battle/VfxEffectLinks): every Vfx object's link to its Eva effect (its particle visual's
+// VfxEffectLinks (src/game/battle/VfxEffectLinks): every Vfx object's link to its effect (its particle or trace visual's
 // resource index, Ecb and control block) saved with a frame and put back after the pools. The game's kill clears the
 // link and frees the control block; a restore must bring the link back with the effect, or the replay's kill destroys
 // nothing (the effect leaks) and the object is dead at once (no link: the age step answers "dead").
@@ -16,6 +16,7 @@ namespace visual = sfxt::game::particle_visual;
 namespace {
 
 constexpr std::uint16_t kCapacity = 3;
+constexpr VfxEffectLinks::Engines kBoth{true, true};
 
 std::uint32_t Address(const void* p) {
 	return static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(p));
@@ -46,6 +47,7 @@ struct Battle {
 	Battle() {
 		a.objects.vfxContainer = image.Add({nullptr});
 		a.objects.vfxParticleVisual = image.Add({nullptr});
+		a.objects.vfxTraceVisual = image.Add({nullptr});
 		const Vtable other = image.Add({nullptr});
 		container.SetVtable(a.objects.vfxContainer, image);
 		system.actors.Set({container.Ptr()});
@@ -58,6 +60,7 @@ struct Battle {
 			actors[i].Set<std::uint32_t>(0x38, Address(components[i].data()));
 			actors[i].Set<std::uint32_t>(0x3C, Address(components[i].data() + 2));
 			actors[i].Set<std::uint32_t>(0x40, Address(components[i].data() + 2));
+			actors[i].Set<std::uint32_t>(sfxt::game::vfx_visual::kVisual, Address(visuals[i].Ptr())); // its visual (weak_ptr)
 			Unlink(i);
 		}
 	}
@@ -86,7 +89,7 @@ void ALinkAKillClearedComesBack() {
 	VfxEffectLinks links;
 	links.Save(10, b.System());
 	b.Unlink(0); // the first play's reclaim killed object 0 in the update of 10
-	const VfxEffectLinksRestore r = links.Restore(10);
+	const VfxEffectLinksRestore r = links.Restore(10, kBoth);
 	CHECK(r.written == 1);
 	CHECK(r.released == 0);
 	const VfxEffectLink back = b.LinkOf(0);
@@ -103,7 +106,7 @@ void ASpawnTheRestoreKilledKeepsNoLink() {
 	FakeControl control;
 	b.Link(1, 5, 0xBBB0, control); // spawned in the update of 10
 	b.Unlink(1);                   // the containers' restore killed it (born after the frame)
-	const VfxEffectLinksRestore r = links.Restore(10);
+	const VfxEffectLinksRestore r = links.Restore(10, kBoth);
 	CHECK(r.written == 0);
 	CHECK(b.LinkOf(1).ecb == 0);
 }
@@ -114,7 +117,7 @@ void ALinkMadeAfterTheFrameIsReleased() {
 	links.Save(10, b.System());
 	FakeControl control;
 	b.Link(2, 7, 0xCCC0, control);
-	const VfxEffectLinksRestore r = links.Restore(10);
+	const VfxEffectLinksRestore r = links.Restore(10, kBoth);
 	CHECK(r.written == 1);
 	CHECK(r.released == 1);
 	CHECK(control.uses == 0);
@@ -131,7 +134,7 @@ void AShareControlBlockIsOnlyCountedDown() {
 	FakeControl control;
 	control.uses = 2;
 	b.Link(2, 7, 0xCCC0, control);
-	links.Restore(10);
+	links.Restore(10, kBoth);
 	CHECK(control.uses == 1);
 	CHECK(control.destroyed == 0);
 	CHECK(control.deleted == 0);
@@ -143,18 +146,55 @@ void UnchangedUnsavedAndGoneAreLeftAlone() {
 	b.Link(0, 3, 0xAAA0, control);
 	VfxEffectLinks links;
 	links.Save(10, b.System());
-	CHECK(links.Restore(10).written == 0);
+	CHECK(links.Restore(10, kBoth).written == 0);
 	CHECK(b.LinkOf(0).control == Address(&control)); // the same life: its own block stays
-	CHECK(links.Restore(11).written == 0);
+	CHECK(links.Restore(11, kBoth).written == 0);
 	b.Unlink(0);
 	b.visuals[0].Set<std::uint32_t>(0, 0); // no longer the class saved
-	const VfxEffectLinksRestore r = links.Restore(10);
+	const VfxEffectLinksRestore r = links.Restore(10, kBoth);
 	CHECK_EQ(r.gone, 1); // only object 0's component changed class
 	CHECK(r.written == 0);
 	CHECK(b.LinkOf(0).ecb == 0);
 	links.Clear();
 	b.visuals[0].SetVtable(b.a.objects.vfxParticleVisual, b.image);
-	CHECK(links.Restore(10).written == 0);
+	CHECK(links.Restore(10, kBoth).written == 0);
+}
+
+// A trace visual (a sword trail) keeps its link in the same words; each kind's links come back only with its own engine.
+void EachVisualComesBackWithItsEngine() {
+	Battle b;
+	b.visuals[1].SetVtable(b.a.objects.vfxTraceVisual, b.image);
+	FakeControl particle, trace;
+	b.Link(0, 3, 0xAAA0, particle);
+	b.Link(1, 4, 0xDDD0, trace);
+	VfxEffectLinks links;
+	links.Save(10, b.System());
+	b.Unlink(0);
+	b.Unlink(1);
+	CHECK(links.Restore(10, {false, true}).written == 1); // the trails came back, the Eva pools did not
+	CHECK(b.LinkOf(0).ecb == 0);
+	CHECK(b.LinkOf(1).ecb == 0xDDD0);
+	CHECK(b.LinkOf(1).resource == 4);
+	CHECK(links.Restore(10, {true, false}).written == 1);
+	CHECK(b.LinkOf(0).ecb == 0xAAA0);
+}
+
+// A visual's cancel request (+0xB8, set by Container::vf22, carried out by the next update's VfxCancel task) is the frame's:
+// one made after the frame is withdrawn, one carried out after it is made again, whatever the engines did.
+void CancelRequestsAreTheFrames() {
+	namespace visual_words = sfxt::game::vfx_visual;
+	Battle b;
+	b.visuals[2].Set<std::uint32_t>(visual_words::kCancel, 1); // requested before the frame
+	VfxEffectLinks links;
+	links.Save(10, b.System());
+	b.visuals[0].Set<std::uint32_t>(visual_words::kCancel, 1); // a cancelled move asks for object 0 after the frame
+	b.visuals[2].Set<std::uint32_t>(visual_words::kCancel, 0); // the task stopped object 2 and cleared its request
+	const VfxEffectLinksRestore r = links.Restore(10, {false, false});
+	CHECK_EQ(r.cancels, 2);
+	CHECK_EQ(b.visuals[0].Get<std::uint32_t>(visual_words::kCancel), 0u);
+	CHECK_EQ(b.visuals[2].Get<std::uint32_t>(visual_words::kCancel), 1u);
+	CHECK_EQ(b.visuals[1].Get<std::uint32_t>(visual_words::kCancel), 0u);
+	CHECK_EQ(links.Restore(10, {false, false}).cancels, 0);
 }
 
 int main() {
@@ -163,5 +203,7 @@ int main() {
 	ALinkMadeAfterTheFrameIsReleased();
 	AShareControlBlockIsOnlyCountedDown();
 	UnchangedUnsavedAndGoneAreLeftAlone();
+	EachVisualComesBackWithItsEngine();
+	CancelRequestsAreTheFrames();
 	return 0;
 }

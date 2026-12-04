@@ -1,7 +1,8 @@
 #pragma once
 
 // The battle's effects under rollback, wired (docs/design/EMBER_EFFECTS_ROLLBACK.md section 9, EMBER_ROLLBACK_CORE.md
-// section 4.8): one owner for the Eva pool snapshot (EffectState), the deferred Vfx reclaim (VfxReclaim), the containers'
+// section 4.8): one owner for the Eva pool snapshot (EffectState) and the sword trails' (TraceState), the deferred Vfx
+// reclaim (VfxReclaim), the containers'
 // bookkeeping (VfxBookkeeping), the Vfx objects' links to their effects (VfxEffectLinks), the live-only presentation
 // actors (PresentationActors: the decor and the stage's own script, the source of the stage effects) and the guard
 // against stage effects made or freed mid-battle, with the eight hooks that connect them to the game. Package C5.
@@ -27,6 +28,7 @@
 #include "game/BattleAddresses.hxx"
 #include "game/HookSet.hxx"
 #include "game/battle/EffectState.hxx"
+#include "game/battle/TraceState.hxx"
 #include "game/battle/VfxReclaim.hxx"
 #include "game/battle/VfxBookkeeping.hxx"
 #include "game/battle/VfxEffectLinks.hxx"
@@ -49,6 +51,8 @@ struct StageEffect {
 // What a battle's effects did, for its end line.
 struct EffectsReport {
 	EffectStateStats pools;        // zero without pools
+	TraceStateStats traces;        // the sword trails' engine (TraceState); zero without it
+	bool tracesOpen = false;       // the trails' engine opened for the battle
 	std::size_t held = 0;          // deaths the reclaim still holds
 	std::uint32_t reclaimOverflows = 0;
 	std::uint32_t passesUnheld = 0; // reclaims whose lists did not walk: run with nothing held (VfxReclaimPass)
@@ -57,8 +61,10 @@ struct EffectsReport {
 	VfxEffectLinksRestore links;      // the Vfx objects' effect links the restores put back (VfxEffectLinks)
 	std::uint32_t stageEffects = 0; // stage effects made or freed inside frames (their entries are the stage's)
 
-	// The battle's "effects:" end line.
+	// The battle's "effects:" end lines: the Eva pools and the Vfx containers, then the visuals' links and requests and the
+	// trails.
 	std::string Line() const;
+	std::string VisualsLine() const;
 };
 
 class BattleEffects {
@@ -100,8 +106,9 @@ public:
 		BattleEffects& effects_;
 	};
 
-	// The frame's pools (under the manager's locks), the containers' bookkeeping (VfxBookkeeping) and the objects' links to
-	// their effects (VfxEffectLinks); the frame's pools and bookkeeping back, the links back when the pools came back, and the
+	// The frame's pools (under the manager's locks), the trails' engine (under its lock), the containers' bookkeeping
+	// (VfxBookkeeping) and the objects' links to their effects (VfxEffectLinks); the frame's pools, trails and bookkeeping
+	// back, each visual's links back when its engine came back, and the
 	// reclaim forgetting the deaths the restore undid (that runs with or without pools: the containers' own restore revived
 	// the objects).
 	SaveResult Save(FrameKey key, const BattleSystem& s);
@@ -152,6 +159,7 @@ private:
 	static int __fastcall ReclaimShim(void* container, void* edx);
 	static int __fastcall AliveShim(void* actor, void* edx);
 	OwedKill RepeatKill(VfxContainer container, VfxIncarnation owed);
+	void OpenTraces();
 	static int __fastcall ActorUpdateShim(void* actor, void* edx, float dt);
 	static int __fastcall FieldUpdateShim(void* field, void* edx);
 	static int __fastcall FieldSignalShim(void* field, void* edx, void* signal);
@@ -165,6 +173,7 @@ private:
 	std::optional<EffectBuild> build_;     // set by InstallInto
 	GameMemory memory_;                    // the address space the pools were opened in
 	std::optional<EffectState> pools_;
+	std::optional<TraceState> traces_;     // the sword trails' engine, opened with the pools
 	VfxReclaim reclaim_;
 	VfxBookkeeping books_;
 	VfxBookkeepingRestore booksTotal_;

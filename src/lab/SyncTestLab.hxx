@@ -64,6 +64,8 @@ private:
 	void WatchRequest();
 	void Discover();
 	void WaitForShot();
+	std::uint8_t* TimeState() const;
+	static constexpr std::size_t kFloor = 0xA8; // the time state's floor
 	game::BattleSystem View() const { return game::BattleSystem(system_, *addresses_); }
 
 	LabOptions options_;
@@ -80,6 +82,7 @@ private:
 	std::optional<FrameRecord> record_; // SFXT_LAB_FRAMES
 	game::HookSet traceHooks_;               // the effect trace's, committed after the stack's
 	std::optional<EffectTrace> effectTrace_; // SFXT_LAB_TRACE's lines and the effects line's counts
+	ArenaWatch arenaWatch_{log_, options_.trace}; // SFXT_LAB_TRACE's watch: lines
 
 	// The battle the lab plays now (null: none).
 	void* system_ = nullptr;

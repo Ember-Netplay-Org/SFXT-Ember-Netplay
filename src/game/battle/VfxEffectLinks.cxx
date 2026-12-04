@@ -37,7 +37,10 @@ void ReleaseControl(std::uint32_t control) {
 } // namespace
 
 VfxEffectLinks::VfxEffectLinks() : ring_(kRollbackWindowFrames) {
-	for (Frame& f : ring_) f.entries.resize(kMaxLinks);
+	for (Frame& f : ring_) {
+		f.entries.resize(kMaxLinks);
+		f.cancels.resize(kMaxObjects);
+	}
 }
 
 void VfxEffectLinks::Clear() {
@@ -52,30 +55,48 @@ VfxEffectLink VfxEffectLinks::Read(std::uintptr_t visual) {
 void VfxEffectLinks::Save(std::uint32_t frame, const BattleSystem& s) {
 	Frame& f = ring_[frame % ring_.size()];
 	f.frame = frame;
-	f.count = 0;
+	f.count = f.cancelCount = 0;
+	f.overflowed = false;
 	f.saved = true;
-	visualVtable_ = s.Resolved(s.Addresses().objects.vfxParticleVisual);
-	if (!visualVtable_) return;
+	vtables_ = {s.Resolved(s.Addresses().objects.vfxParticleVisual), s.Resolved(s.Addresses().objects.vfxTraceVisual)};
 	s.ForEachObject([&](void* object) {
 		if (!s.Is(object, s.Addresses().objects.vfxContainer)) return;
 		const VfxContainerView view(object);
 		if (!view.StackPlausible()) return;
-		for (std::size_t i = 0; i < view.Capacity() && f.count < kMaxLinks; ++i) {
+		for (std::size_t i = 0; i < view.Capacity(); ++i) {
 			const std::uint32_t actor = view.Owner(i).object;
 			if (!actor) continue;
-			const std::uintptr_t visual = actor_components::FirstOfClass(actor, visualVtable_);
-			if (visual) f.entries[f.count++] = {static_cast<std::uint32_t>(visual), Read(visual)};
+			if (const auto visual = Get<std::uint32_t>(actor, vfx_visual::kVisual)) {
+				if (f.cancelCount == kMaxObjects) f.overflowed = true;
+				else f.cancels[f.cancelCount++] = {visual, Get<std::uint32_t>(visual, vfx_visual::kCancel)};
+			}
+			for (std::size_t kind = 0; kind < kKinds; ++kind) {
+				if (!vtables_[kind]) continue;
+				const std::uintptr_t visual = actor_components::FirstOfClass(actor, vtables_[kind]);
+				if (!visual) continue;
+				if (f.count == kMaxLinks) f.overflowed = true;
+				else f.entries[f.count++] = {static_cast<std::uint32_t>(visual), static_cast<Kind>(kind), Read(visual)};
+			}
 		}
 	});
 }
 
-VfxEffectLinksRestore VfxEffectLinks::Restore(std::uint32_t frame) {
+VfxEffectLinksRestore VfxEffectLinks::Restore(std::uint32_t frame, Engines restored) {
 	VfxEffectLinksRestore result;
 	const Frame& f = ring_[frame % ring_.size()];
 	if (!f.saved || f.frame != frame) return result;
+	result.unkept += f.overflowed ? 1 : 0;
+	for (std::size_t i = 0; i < f.cancelCount; ++i) {
+		const Cancel& saved = f.cancels[i];
+		if (Get<std::uint32_t>(saved.visual, vfx_visual::kCancel) == saved.requested) continue;
+		Put(saved.visual, vfx_visual::kCancel, saved.requested);
+		++result.cancels;
+	}
 	for (std::size_t i = 0; i < f.count; ++i) {
 		const Entry& saved = f.entries[i];
-		if (Get<std::uintptr_t>(saved.visual, 0) != visualVtable_) {
+		const auto kind = static_cast<std::size_t>(saved.kind);
+		if (!restored[kind]) continue;
+		if (Get<std::uintptr_t>(saved.visual, 0) != vtables_[kind]) {
 			++result.gone;
 			continue;
 		}

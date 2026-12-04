@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include "EffectState.hxx"
+#include "TraceState.hxx"
 
 // Holds the Eva manager's three critical sections for a Save or Restore, in the game's own order: the effect pool and
 // live list (+0xD8), then the node pool (+0x6C), then the element pool (+0x84). EmEffect::vf5 takes +0xD8 and then the
@@ -27,6 +28,22 @@ private:
 		return reinterpret_cast<CRITICAL_SECTION*>(memory.At(manager + offset));
 	}
 	std::array<CRITICAL_SECTION*, 3> locks_;
+};
+
+// Holds the sword trails' engine's one critical section (+0x184; its create, slot 2, and destroy, slot 3, take it) for a
+// TraceState Save or Restore.
+class TraceLockGuard {
+public:
+	TraceLockGuard(GameMemory memory, GameAddress engine)
+	    : lock_(reinterpret_cast<CRITICAL_SECTION*>(memory.At(engine + trace_engine::kLock))) {
+		EnterCriticalSection(lock_);
+	}
+	~TraceLockGuard() { LeaveCriticalSection(lock_); }
+	TraceLockGuard(const TraceLockGuard&) = delete;
+	TraceLockGuard& operator=(const TraceLockGuard&) = delete;
+
+private:
+	CRITICAL_SECTION* lock_;
 };
 
 } // namespace sfxt::game
