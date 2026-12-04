@@ -92,6 +92,21 @@ bool ReplayRecording(const std::uint8_t* io) {
 	return false;
 }
 
+// E13: an actor's components (+0x38) that keep sound handles, as at(begin, size): a fighter's UniqueControlComponent's
+// looping sounds, a fighter's or a projectile's SoundControlComponent's voice slots (Projectile::Detail::Actor::vf3, S
+// 0xB54CE0, makes one too).
+template <class F> void ForEachSoundHolder(void* actor, F&& at) {
+	actor_components::ForEachComponent(reinterpret_cast<std::uintptr_t>(actor), [&](std::uintptr_t component) {
+		const std::string_view name = RttiName(reinterpret_cast<const void*>(component));
+		auto* bytes = reinterpret_cast<std::uint8_t*>(component);
+		const auto add = [&](Range r) { at(bytes + r.begin, r.end - r.begin); };
+		if (name == kSoundControlAction || name == kSoundControlChara) add(kSlotSounds);
+		if (name.find(kUniqueControlName) == std::string_view::npos || !name.ends_with(kBattleCharaDetail)) return;
+		add(kUniqueSound);
+		if (name == kUniqueControlAls) add(kUniqueSoundAls);
+	});
+}
+
 } // namespace
 
 const char* Describe(ExtraPart part) {
@@ -193,7 +208,9 @@ ExtrasBind BattleExtras::FindOwners(const BattleSystem& s) {
 		if (std::uint8_t* voice = engine_->VoiceComponent(fighter)) {
 			AddFixed(ExtraPart::Voice, RegionKind::Plain, fighter, voice + kVoiceState.begin, kVoiceState.end - kVoiceState.begin);
 		}
-		AddSoundHolders(fighter);
+		ForEachSoundHolder(fighter, [&](std::uint8_t* at, std::size_t size) {
+			AddFixed(ExtraPart::SoundHolder, RegionKind::Plain, fighter, at, size);
+		});
 	});
 	if (void* camera = s.Find(a.objects.cameraActor)) {
 		for (const Range part : kCameraState) AddFixed(ExtraPart::Camera, RegionKind::Camera, camera, Bytes(camera) + part.begin, part.end - part.begin);
@@ -205,20 +222,6 @@ ExtrasBind BattleExtras::FindOwners(const BattleSystem& s) {
 	}
 	if (fighters == 0) return ExtrasBind::NoFighters;
 	return everyMotion ? ExtrasBind::Bound : ExtrasBind::NoActionComponent;
-}
-
-// E13: the fighter's components (+0x38) that keep sound handles: its UniqueControlComponent's looping sounds and its
-// SoundControlComponent's voice slots.
-void BattleExtras::AddSoundHolders(void* fighter) {
-	actor_components::ForEachComponent(reinterpret_cast<std::uintptr_t>(fighter), [&](std::uintptr_t component) {
-		const std::string_view name = RttiName(reinterpret_cast<const void*>(component));
-		auto* bytes = reinterpret_cast<std::uint8_t*>(component);
-		const auto add = [&](Range r) { AddFixed(ExtraPart::SoundHolder, RegionKind::Plain, fighter, bytes + r.begin, r.end - r.begin); };
-		if (name == kSoundControlAction || name == kSoundControlChara) add(kSlotSounds);
-		if (name.find(kUniqueControlName) == std::string_view::npos || !name.ends_with(kBattleCharaDetail)) return;
-		add(kUniqueSound);
-		if (name == kUniqueControlAls) add(kUniqueSoundAls);
-	});
 }
 
 void BattleExtras::AddFixed(ExtraPart part, RegionKind kind, void* owner, std::uint8_t* at, std::size_t size) {
@@ -248,6 +251,11 @@ ExtrasSave BattleExtras::Save(int slotIndex, const BattleSystem& s) {
 		if (fits && s.Is(object, projectile)) {
 			fits = Append(slot, ExtraPart::ActorTimers, RegionKind::Plain, object, Bytes(object) + net::kActorTimersBegin,
 			              net::kActorTimersEnd - net::kActorTimersBegin);
+		}
+		if (fits && s.Is(object, projectile)) {
+			ForEachSoundHolder(object, [&](std::uint8_t* at, std::size_t size) {
+				fits = fits && Append(slot, ExtraPart::SoundHolder, RegionKind::Plain, object, at, size);
+			});
 		}
 		if (fits) fits = AppendSeeds(slot, s, object);
 	});

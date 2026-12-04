@@ -138,7 +138,6 @@ private:
 		bool complete = false;
 	};
 	ExtrasBind FindOwners(const BattleSystem& s);
-	void AddSoundHolders(void* fighter);
 	void AddFixed(ExtraPart part, RegionKind kind, void* owner, std::uint8_t* at, std::size_t size);
 	bool Append(Slot& slot, ExtraPart part, RegionKind kind, void* owner, std::uint8_t* at, std::size_t size);
 	bool AppendSeeds(Slot& slot, const BattleSystem& s, void* object);
