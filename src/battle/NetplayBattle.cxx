@@ -178,9 +178,9 @@ void NetplayBattle::Begin(void* system) {
 }
 
 int NetplayBattle::Step() {
-	netplay::SfxtInput local;
-	local.pad[0] = padSource_ ? padSource_->Next(localSide_) : game_.ReadLocalPad(kLocalPadSlot);
 	const int frame = session_.Frame();
+	netplay::SfxtInput local;
+	local.pad[0] = padSource_ ? padSource_->PadFor(localSide_, frame) : game_.ReadLocalPad(kLocalPadSlot);
 	const bool fightFrame = !game_.InputsIgnored();
 	const auto started = std::chrono::steady_clock::now();
 	const StepResult step = session_.Step(local);

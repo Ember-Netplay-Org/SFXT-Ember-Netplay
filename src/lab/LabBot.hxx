@@ -52,6 +52,7 @@ constexpr std::uint16_t kTag = kMP | kMK;
 class LabBot {
 public:
 	static constexpr int kSlots = 2;
+	static constexpr std::uint32_t kBattleSeedStep = 0x9E3779B9u; // battle n of a run: the seeds moved on by n - 1 steps
 	static constexpr int kNeutralBeforePair = 14; // the window that may hold one press of down before MP+MK
 
 	LabBot(BotProfile profile, std::uint32_t seed);
