@@ -41,22 +41,27 @@ std::optional<BotProfile> ParseBotProfile(std::string_view name) {
 	return std::nullopt;
 }
 
-LabBot::LabBot(BotProfile profile, std::uint32_t seed) : profile_(profile) {
-	for (std::size_t i = 0; i < slots_.size(); ++i) {
-		slots_[i].index = i;
-		slots_[i].rng = Mixed(seed ^ static_cast<std::uint32_t>((i + 1) * 0x9E3779B9u));
+LabBot::LabBot(BotProfile profile, std::uint32_t seed, int slots) : profile_(profile), slots_(slots == kMaxSlots ? kMaxSlots : 2) {
+	for (std::size_t i = 0; i < bots_.size(); ++i) {
+		bots_[i].index = i;
+		bots_[i].side = SideOf(static_cast<int>(i));
+		bots_[i].rng = Mixed(seed ^ static_cast<std::uint32_t>((i + 1) * 0x9E3779B9u));
 	}
 }
 
-std::array<std::uint16_t, LabBot::kSlots> LabBot::Next(std::array<Forward, kSlots> forward) {
-	std::array<std::uint16_t, kSlots> pads{};
-	for (std::size_t i = 0; i < slots_.size(); ++i) {
-		slots_[i].forward = forward[i];
-		pads[i] = Step(slots_[i]);
+std::array<std::uint16_t, LabBot::kMaxSlots> LabBot::Next(std::array<Forward, kMaxSlots> forward) {
+	std::array<std::uint16_t, kMaxSlots> pads{};
+	for (int i = 0; i < slots_; ++i) {
+		bots_[static_cast<std::size_t>(i)].forward = forward[static_cast<std::size_t>(i)];
+		pads[static_cast<std::size_t>(i)] = Step(bots_[static_cast<std::size_t>(i)]);
 	}
-	if (profile_ == BotProfile::Mirror) { // side 1 plays side 0's pad, left and right swapped
-		const std::uint16_t sides = kLeft | kRight, turned = pads[0] & sides;
-		pads[1] = static_cast<std::uint16_t>((pads[0] & ~sides) | (turned == kLeft ? kRight : turned == kRight ? kLeft : turned));
+	if (profile_ == BotProfile::Mirror) { // each slot of side 1 plays its side 0 counterpart's pad, left and right swapped
+		const int perSide = slots_ / 2;
+		for (int i = 0; i < perSide; ++i) {
+			const std::uint16_t from = pads[static_cast<std::size_t>(i)], sides = kLeft | kRight, turned = from & sides;
+			pads[static_cast<std::size_t>(i + perSide)] =
+				static_cast<std::uint16_t>((from & ~sides) | (turned == kLeft ? kRight : turned == kRight ? kLeft : turned));
+		}
 	}
 	++frame_;
 	return pads;
@@ -145,7 +150,7 @@ void LabBot::Plan(Slot& slot) {
 	}
 	if (profile_ == BotProfile::Corner) {
 		// Side 0 presses forward (right, from the left) and attacks; side 1 holds back (right too) and blocks.
-		if (slot.index == 1) return Push(slot, static_cast<std::uint16_t>(kRight | (Draw(slot) % 3 ? 0 : kDown)), 8);
+		if (slot.side == 1) return Push(slot, static_cast<std::uint16_t>(kRight | (Draw(slot) % 3 ? 0 : kDown)), 8);
 		Push(slot, kRight, 6 + static_cast<int>(Draw(slot) % 10));
 		return Macro(slot, macro);
 	}

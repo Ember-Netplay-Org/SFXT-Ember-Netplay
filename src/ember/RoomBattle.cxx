@@ -152,11 +152,13 @@ void RoomBattle::OnSessionSynced() {
 	if (delay > sf4e::InputDelayWireCeiling) return leave("the room granted a delay past the wire's ceiling");
 	if (!facade::BindRuntimeInput(static_cast<int>(slot))) return leave("this copy's pad could not be bound to its side");
 	sfxt::battle::SessionPlan plan;
-	plan.localSide = static_cast<int>(slot);
+	plan.localPlayer = static_cast<int>(slot);
+	plan.players = 2;
 	plan.inputDelay = delay;
 	plan.localPort = endpoints_.localPort;
-	plan.remote = {"127.0.0.1", endpoints_.remotePorts[1 - slot]}; // the room's match session carries the datagrams
-	facade::ReportGgpoTransport(plan.remote.host.c_str(), plan.remote.port);
+	sfxt::netplay::RollbackSession::Endpoint& remote = plan.remotes[1 - slot];
+	remote = {"127.0.0.1", endpoints_.remotePorts[1 - slot]}; // the room's match session carries the datagrams
+	facade::ReportGgpoTransport(remote.host.c_str(), remote.port);
 	// The room's match session holds the local port until GGPO takes it.
 	facade::ReleaseRuntimePortToGgpo();
 	if (routeSession_) routeSession_(plan);
@@ -170,7 +172,7 @@ void RoomBattle::OnSessionSynced() {
 	facade::NoteRuntimeMatchStart(endpoints_);
 	telemetry_.AppliedDelay(delay, true);
 	sfxt::Log("netplay: room match as P%zu, local port %u, the other fighter's port %u, delay %d", slot + 1, plan.localPort,
-	          plan.remote.port, delay);
+	          plan.remotes[1 - slot].port, delay);
 }
 
 void RoomBattle::Poll() {

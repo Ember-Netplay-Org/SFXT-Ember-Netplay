@@ -89,6 +89,9 @@ bool Configure() {
 		for (game::LaunchTeam& team : launch.teams) team.point.gems = team.partner.gems = gems;
 	}
 	if (const char* rules = getenv("SFXT_FORCE_RULES")) sscanf_s(rules, "%d/%d", &launch.rounds, &launch.roundSeconds);
+	// SFXT_FORCE_PAIRS=1: two humans a side, each playing one fighter (docs/design/EMBER_2V2.md): four player records.
+	const char* pairs = getenv("SFXT_FORCE_PAIRS");
+	launch.sidePlayers = pairs && *pairs == '1' ? game::SidePlayers::Two : game::SidePlayers::One;
 	const char* seed = getenv("SFXT_FORCE_SEED");
 	launch.seed = seed ? static_cast<uint32_t>(strtoul(seed, nullptr, 16)) : 0x5EED0000u;
 	if (const std::optional<game::LaunchRefusal> refusal = game::CheckLaunch(launch)) {
@@ -96,8 +99,9 @@ bool Configure() {
 		return false;
 	}
 	s_launch = launch;
-	Log("match: developer launch %s on %s/%d%s, %d round(s) of %d s, seed %08x", picks, stage, launch.floors.StartingFloor(),
-		launch.floors.Change() ? " (all floors)" : " (fixed)", launch.rounds, launch.roundSeconds, launch.seed);
+	Log("match: developer launch %s on %s/%d%s, %d round(s) of %d s, seed %08x, %s a side", picks, stage, launch.floors.StartingFloor(),
+		launch.floors.Change() ? " (all floors)" : " (fixed)", launch.rounds, launch.roundSeconds, launch.seed,
+		launch.sidePlayers == game::SidePlayers::Two ? "two humans" : "one human");
 	return true;
 }
 

@@ -27,9 +27,10 @@
 // frame over the budget gets a "hitch:" line naming its parts.
 //
 // This machine's pad is the director's slot 0 as the game reads it: the launch gives slot 0 the first device on every
-// machine (VersusLaunch kLaunchDeviceSlots), and GGPO then hands it to the side this machine plays (GameBattle::PadsFor:
-// GGPO player p is director slot p).
+// machine (VersusLaunch ShapeOf), and GGPO then hands it to the slot this machine plays (GameBattle::PadsFor, through the
+// plan's DirectorSlots).
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -49,12 +50,17 @@
 
 namespace sfxt::battle {
 
-// What the room grants once every member's battle has loaded.
+// What the room grants once every member's battle has loaded: the playing machines (two in a 1v1, four in a 2v2), this
+// one among them, each other one's endpoint through the room's links, and where each machine's pad goes in the battle.
 struct SessionPlan {
-	int localSide = 0;                         // 0: P1. This machine's GGPO player
+	int localPlayer = 0;                       // this machine's GGPO player (0: P1)
+	int players = netplay::kMinMachines;       // the playing machines, as many as the battle has input slots
+	DirectorSlots slots = DirectorSlots::Identity();
 	int inputDelay = 2;
 	std::uint16_t localPort = 0;
-	netplay::RollbackSession::Endpoint remote; // the other fighter, through the room's link
+	std::array<netplay::RollbackSession::Endpoint, netplay::kMaxMachines> remotes{}; // by GGPO player; the local one unused
+	// This machine's director slot: where its pad goes.
+	int LocalSlot() const { return slots.slotOf[static_cast<std::size_t>(localPlayer)]; }
 };
 
 enum class BattlePhase { Idle, Armed, Loaded, Synchronizing, Running, Finished, Alone };
@@ -83,15 +89,16 @@ struct MatchFlow {
 constexpr std::uint16_t kPadDirections = 0x000F;
 
 // Where this machine's pad comes from instead of its controller: a developer's bot (lab builds). Asked at every step with
-// the side this machine plays and the session frame the pad is for: a step that does not advance (synchronizing, a
-// prediction stall) asks again for the same frame and must get the same pad, so two copies' bots stay frame for frame
-// together whatever each copy's stalls (a mirrored pair stays a mirror). The battle that owns it says when a battle
-// begins (BeginBattle, before the battle's first PadFor); within one the frames asked never go back.
+// the director slot this machine plays and the session frame the pad is for: a step that does not advance
+// (synchronizing, a prediction stall) asks again for the same frame and must get the same pad, so the copies' bots stay
+// frame for frame together whatever each copy's stalls (a mirrored pair stays a mirror). The battle that owns it says
+// when a battle's session begins and how many input slots it has (BeginBattle, before the first PadFor); within one the
+// frames asked never go back.
 class PadSource {
 public:
 	virtual ~PadSource() = default;
-	virtual void BeginBattle() = 0;
-	virtual std::uint16_t PadFor(int side, int frame) = 0;
+	virtual void BeginBattle(int slots) = 0;
+	virtual std::uint16_t PadFor(int slot, int frame) = 0;
 };
 
 class NetplayBattle final : public game::BattleDriver, public game::FrameEndClient {
@@ -175,7 +182,7 @@ private:
 	std::optional<game::LeaveReason> leave_; // Alone and leaving early
 	std::optional<Ending::Kind> endKind_;    // decided as it happened (result, failure, leave)
 	bool sessionStarted_ = false;
-	int localSide_ = 0;
+	int localSlot_ = 0;                      // the director slot this machine's pad drives
 	bool fought_ = false;                    // a frame that reads the players' inputs has been played (X4's line)
 	int stalledAfterResult_ = 0;             // updates in a row GGPO held after the result
 	std::optional<BattleResult> result_;     // taken, not yet handed over

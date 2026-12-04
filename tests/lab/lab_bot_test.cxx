@@ -23,16 +23,16 @@ namespace {
 
 constexpr int kFrames = 36000; // ten minutes of a battle
 
-std::vector<std::array<std::uint16_t, 2>> Play(BotProfile profile, std::uint32_t seed, int frames = kFrames) {
-	LabBot bot(profile, seed);
-	std::vector<std::array<std::uint16_t, 2>> pads;
+std::vector<std::array<std::uint16_t, LabBot::kMaxSlots>> Play(BotProfile profile, std::uint32_t seed, int frames = kFrames, int slots = 2) {
+	LabBot bot(profile, seed, slots);
+	std::vector<std::array<std::uint16_t, LabBot::kMaxSlots>> pads;
 	pads.reserve(static_cast<std::size_t>(frames));
 	for (int f = 0; f < frames; ++f) pads.push_back(bot.Next());
 	return pads;
 }
 
 // Frames on which slot `slot` holds every bit of `bits`.
-int Holding(const std::vector<std::array<std::uint16_t, 2>>& pads, int slot, std::uint16_t bits) {
+int Holding(const std::vector<std::array<std::uint16_t, LabBot::kMaxSlots>>& pads, int slot, std::uint16_t bits) {
 	int n = 0;
 	for (const auto& p : pads) n += (p[static_cast<std::size_t>(slot)] & bits) == bits ? 1 : 0;
 	return n;
@@ -52,7 +52,7 @@ void TheSameSeedPlaysTheSameBattle() {
 
 // Frames on which a slot presses MP+MK with two presses of down in the `window` frames before (Pandora's command: down,
 // down + MP+MK).
-int PairSoonAfterDown(const std::vector<std::array<std::uint16_t, 2>>& pads, int slot, int window) {
+int PairSoonAfterDown(const std::vector<std::array<std::uint16_t, LabBot::kMaxSlots>>& pads, int slot, int window) {
 	int n = 0, sincePress = 1 << 20, sincePressBefore = 1 << 20;
 	bool holding = false;
 	for (const auto& p : pads) {
@@ -95,6 +95,34 @@ void MirrorPlaysTheTurnedPad() {
 	CHECK(sfxt::lab::ParseBotProfile("mirror") == BotProfile::Mirror);
 }
 
+// Two humans a side (EMBER_2V2.md): four slots, side 0's point and partner, then side 1's. A 1v1 bot's two slots play
+// what they always did (the four-slot bot's first two slots are those same streams), and leaves slots 2 and 3 at 0.
+void FourSlotsPlayTwoASide() {
+	const auto two = Play(BotProfile::Standard, 9, 6000);
+	const auto four = Play(BotProfile::Standard, 9, 6000, 4);
+	for (const auto& p : two) CHECK(p[2] == 0 && p[3] == 0);
+	int busy[LabBot::kMaxSlots] = {};
+	for (std::size_t f = 0; f < four.size(); ++f) {
+		CHECK(four[f][0] == two[f][0] && four[f][1] == two[f][1]);
+		for (std::size_t s = 0; s < four[f].size(); ++s) busy[s] += four[f][s] ? 1 : 0;
+	}
+	for (const int frames : busy) CHECK(frames > 1000);
+	const LabBot pairs(BotProfile::Standard, 1, 4), singles(BotProfile::Standard, 1);
+	CHECK(pairs.Slots() == 4 && singles.Slots() == 2);
+	CHECK(pairs.SideOf(0) == 0 && pairs.SideOf(1) == 0 && pairs.SideOf(2) == 1 && pairs.SideOf(3) == 1);
+	CHECK(singles.SideOf(0) == 0 && singles.SideOf(1) == 1);
+	// Mirror: side 1's point mirrors side 0's point, its partner side 0's partner. Corner: both of side 1 hold back.
+	for (const auto& p : Play(BotProfile::Mirror, 5, 6000, 4)) {
+		for (std::size_t s = 0; s < 2; ++s) {
+			const std::uint16_t a = p[s], b = p[s + 2];
+			CHECK((a & ~(pad::kLeft | pad::kRight)) == (b & ~(pad::kLeft | pad::kRight)));
+			CHECK(((a & pad::kLeft) != 0) == ((b & pad::kRight) != 0));
+		}
+	}
+	const auto corner = Play(BotProfile::Corner, 4, 6000, 4);
+	CHECK(Holding(corner, 2, pad::kRight) == 6000 && Holding(corner, 3, pad::kRight) == 6000);
+}
+
 void IdlePlaysNothing() {
 	for (const auto& p : Play(BotProfile::Idle, 5)) CHECK(p[0] == 0 && p[1] == 0);
 }
@@ -109,7 +137,7 @@ void EveryPadIsAButtonWord() {
 
 void EachProfilePlaysWhatItIsFor() {
 	// Fireballs: the motion's last step (forward with a punch, after down-forward) far more often than in the mix.
-	auto fireballSteps = [](const std::vector<std::array<std::uint16_t, 2>>& pads) {
+	auto fireballSteps = [](const std::vector<std::array<std::uint16_t, LabBot::kMaxSlots>>& pads) {
 		int n = 0;
 		for (std::size_t f = 2; f < pads.size(); ++f) {
 			const std::uint16_t before = pads[f - 2][0], now = pads[f][0];
@@ -249,7 +277,7 @@ void CrossArtsFaceTheSidesForward() {
 // by n - 1 steps, and a frame asked again gets the same pad.
 void TheNetplayBotStartsEachBattleOnItsOwnSeed() {
 	const auto bot = sfxt::lab::MakeNetplayBot({BotProfile::Standard, 5});
-	bot->BeginBattle();
+	bot->BeginBattle(2);
 	LabBot first(BotProfile::Standard, 5);
 	std::vector<std::uint16_t> firstPads;
 	for (int f = 0; f < 200; ++f) {
@@ -257,7 +285,7 @@ void TheNetplayBotStartsEachBattleOnItsOwnSeed() {
 		CHECK_EQ(firstPads.back(), first.Next()[1]);
 		CHECK_EQ(bot->PadFor(1, f), firstPads.back()); // a stalled step asks again
 	}
-	bot->BeginBattle();
+	bot->BeginBattle(2);
 	LabBot second(BotProfile::Standard, 5 + LabBot::kBattleSeedStep);
 	bool differs = false;
 	for (int f = 0; f < 200; ++f) {
@@ -275,6 +303,7 @@ int main() {
 	TheTwoSlotsPlayDifferently();
 	IdlePlaysNothing();
 	MirrorPlaysTheTurnedPad();
+	FourSlotsPlayTwoASide();
 	EveryPadIsAButtonWord();
 	EachProfilePlaysWhatItIsFor();
 	OnlyPandoraAndCrossArtsPressThePairAfterADown();

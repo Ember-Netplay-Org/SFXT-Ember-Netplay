@@ -239,7 +239,15 @@ tests plus UiRender shots compared with the base.
 5. Each member picks one fighter; the lead plays point.
 6. Pacing in a four-machine match follows the mean of the rifts.
 
-## 7. Open, to be measured in stage 1
+## 7. Later (accepted limits of the first version)
+
+- **Spectators at a pair table** (section 2.5): needs a 4-byte 2v2 input or a GGPO change.
+- **A leave mid-match ends the game for all four** (section 2.4): a CPU or an idle slot for the dropped player would need
+  their inputs agreed by the other three for every later frame.
+- **Pair tables in Arcade and King rooms**, and rotation for teams: needs a team line.
+- **Public pair tables**: the room host rebuilt with SFxT's host catalog (Kate's deploy).
+
+## 8. Open, to be measured in stage 1
 
 - The control map with two humans per side (which slot an off-screen partner's input reaches, and what it can do).
 - Whether the game's HUD or results read the player records' names or devices (they are empty and 0..3).

@@ -501,11 +501,16 @@ void RouteThroughDevProxy(sfxt::battle::SessionPlan& plan) {
 	wchar_t file[MAX_PATH] = {};
 	const DWORD length = GetEnvironmentVariableW(L"SFXT_DEV_GGPO_PROXY", file, MAX_PATH);
 	if (!length || length >= MAX_PATH) return;
-	const std::uint16_t room = plan.localPort, helper = plan.remote.port;
+	if (plan.players != 2) { // the proxy (udp_impair.py) carries one link
+		sfxt::Log("dev room: SFXT_DEV_GGPO_PROXY carries a 1v1's one link; this match of %d machines goes direct", plan.players);
+		return;
+	}
+	sfxt::netplay::RollbackSession::Endpoint& remote = plan.remotes[static_cast<std::size_t>(1 - plan.localPlayer)];
+	const std::uint16_t room = plan.localPort, helper = remote.port;
 	plan.localPort = static_cast<std::uint16_t>(room + kProxyBind);
-	plan.remote.port = static_cast<std::uint16_t>(room + kProxyRemote);
+	remote.port = static_cast<std::uint16_t>(room + kProxyRemote);
 	char line[64];
-	std::snprintf(line, sizeof line, "%u %u %u %u", room, helper, plan.localPort, plan.remote.port);
+	std::snprintf(line, sizeof line, "%u %u %u %u", room, helper, plan.localPort, remote.port);
 	const bool written = WriteLine(file, line);
 	sfxt::Log("dev room: GGPO through a proxy: %s%s", line, written ? "" : " (the file could not be written)");
 }

@@ -137,16 +137,24 @@ void AMatchDroppedBeforeItsBattleIsNotPlayed() {
 	CHECK_EQ(m.battle.updates, 1);
 }
 
-// A plan whose local side is not 0 or 1 is refused before anything indexes the remotes by it; the battle still waits.
+// A plan whose machine is not among its playing machines, or whose director slots are not one per machine, is refused
+// before anything indexes the remotes or the pads by it; the battle still waits.
 void APlanWithNoRealSideIsRefused() {
 	Machine m;
 	CHECK(m.netplay.Arm(kSeed));
 	m.Launch();
 	SessionPlan plan;
-	plan.localSide = 2;
+	plan.localPlayer = 2;
 	std::string why;
 	CHECK(!m.netplay.StartSession(plan, &why));
-	CHECK(why.find("local side 2") != std::string::npos);
+	CHECK(why.find("outside the playing machines") != std::string::npos);
+	plan.localPlayer = 0;
+	plan.players = 4;
+	plan.slots.slotOf = {0, 2, 2, 3};
+	CHECK(!m.netplay.StartSession(plan, &why));
+	CHECK(why.find("one per machine") != std::string::npos);
+	plan.players = 5;
+	CHECK(!m.netplay.StartSession(plan, &why));
 	CHECK(m.netplay.Phase() == BattlePhase::Loaded);
 	m.netplay.Leave(LeaveReason::Aborted);
 	m.Gone();
@@ -158,9 +166,9 @@ void APeerThatNeverSynchronisesHoldsTheBattleUntilItIsLeft() {
 	m.Launch();
 	ImpairedLink nobody({0, 0, 0}); // its relay answers nothing: no peer behind it
 	SessionPlan plan;
-	plan.localSide = 1;
+	plan.localPlayer = 1;
 	plan.localPort = nobody.PeerPort(1);
-	plan.remote = {"127.0.0.1", nobody.PeerPort(0)};
+	plan.remotes[0] = {"127.0.0.1", nobody.PeerPort(0)};
 	std::string why;
 	CHECK(m.netplay.StartSession(plan, &why));
 	CHECK(m.netplay.Phase() == BattlePhase::Synchronizing);
@@ -211,9 +219,9 @@ void ABattleHeldForAMatchThatIsGoneLeaves() {
 	m.Launch();
 	ImpairedLink nobody({0, 0, 0});
 	SessionPlan plan;
-	plan.localSide = 0;
+	plan.localPlayer = 0;
 	plan.localPort = nobody.PeerPort(0);
-	plan.remote = {"127.0.0.1", nobody.PeerPort(1)};
+	plan.remotes[1] = {"127.0.0.1", nobody.PeerPort(1)};
 	std::string why;
 	CHECK(m.netplay.StartSession(plan, &why));
 	CHECK(m.netplay.Phase() == BattlePhase::Synchronizing);
@@ -244,10 +252,10 @@ struct Pair {
 			CHECK(m.netplay.Arm(kSeed));
 			m.Launch();
 			SessionPlan plan;
-			plan.localSide = side;
+			plan.localPlayer = side;
 			plan.inputDelay = delay;
 			plan.localPort = link.PeerPort(side);
-			plan.remote = {"127.0.0.1", link.RelayPort()};
+			plan.remotes[static_cast<std::size_t>(1 - side)] = {"127.0.0.1", link.RelayPort()};
 			std::string why;
 			CHECK(m.netplay.StartSession(plan, &why));
 		}
