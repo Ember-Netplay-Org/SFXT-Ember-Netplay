@@ -36,6 +36,10 @@
 //                                            each tagged with the battle frame it shows, for tools/frame-pair.py (a
 //                                            synctest run against its reference run: the same battle frame must look the
 //                                            same)
+//   SFXT_LAB_SLOTS=<mask>                    the input slots the bot plays (decimal mask, 1 to 15: 1 slot 0, 2 slot 1, 4
+//                                            slot 2, 8 slot 3); the others read 0. With two humans a side
+//                                            (SFXT_FORCE_PAIRS=1) slot k plays fighter k: which fighter each slot drives,
+//                                            and what an off-screen partner's input does (docs/design/EMBER_2V2.md section 1)
 //   SFXT_LAB_TRACE=<a>-<b>[,...]             every Vfx spawn and kill and Eva creation and destruction in the updates of
 //                                            these battle frames, both plays, with callers (lab/EffectTrace.hxx), and
 //                                            the Vfx arena words those updates and their restores change (ArenaWatch)
@@ -91,6 +95,7 @@ struct LabOptions {
 	DevSwitches dev;                                // the frame record and the sound lines among them
 	std::vector<std::pair<int, int>> trace;         // SFXT_LAB_TRACE: battle frame ranges, inclusive
 	bool gaugeFull = false;                         // SFXT_LAB_GAUGE=full
+	std::uint8_t botSlots = 0x0F;                   // SFXT_LAB_SLOTS: the input slots the bot plays; the others read 0
 	struct Stream {
 		int frame = 0, count = 0;
 	};

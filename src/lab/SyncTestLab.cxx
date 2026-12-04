@@ -222,7 +222,8 @@ int SyncTestLab::Frame() {
 	const std::array<std::uint16_t, LabBot::kMaxSlots> pads = bot_->Next(TeamWatch::SlotForwards(View(), game_->Hud(), bot_->Slots()));
 	netplay::FrameInputs inputs{};
 	inputs.machines = bot_->Slots(); // the lab's battle: slot k is machine k (DirectorSlots::Identity)
-	for (std::size_t slot = 0; slot < pads.size(); ++slot) inputs.machine[slot].pad[0] = pads[slot];
+	for (std::size_t slot = 0; slot < pads.size(); ++slot)
+		inputs.machine[slot].pad[0] = options_.botSlots & (1u << slot) ? pads[slot] : std::uint16_t{0};
 	const bool fight = !probe_->InputsIgnored();
 	if (!tester_->Step(inputs)) {
 		const int result = game_->LastUpdateResult();
