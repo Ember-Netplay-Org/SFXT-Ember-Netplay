@@ -122,7 +122,11 @@ if (!$IsWindows) {
 	New-Item -ItemType Directory -Path (Join-Path $cargoHome 'bin') -Force | Out-Null
 	$cargo = (Get-Command cargo -CommandType Application).Source
 	if (!(Test-Path (Join-Path $cargoHome 'bin/cargo.exe'))) { New-Item -ItemType SymbolicLink -Path (Join-Path $cargoHome 'bin/cargo.exe') -Target $cargo | Out-Null }
-	if (!(Test-Path (Join-Path $cargoHome 'registry'))) { New-Item -ItemType SymbolicLink -Path (Join-Path $cargoHome 'registry') -Target (Join-Path $HOME '.cargo/registry') | Out-Null }
+	# The registry the helper was built from: the cargo home in use (CARGO_HOME), else the default one.
+	$registry = Join-Path $(if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME '.cargo' }) 'registry'
+	$link = Join-Path $cargoHome 'registry'
+	Remove-Item -LiteralPath $link -Force -ErrorAction SilentlyContinue # made again each time (a dangling link reads as absent)
+	New-Item -ItemType SymbolicLink -Path $link -Target $registry | Out-Null
 }
 $env:CARGO_HOME = $cargoHome
 & $python -I (Join-Path $emberRoot 'scripts/collect-notices.py') --build-dir $BuildDir --output (Join-Path $destination 'notices/THIRD_PARTY_LICENSES.txt') `
