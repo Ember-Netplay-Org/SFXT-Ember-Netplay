@@ -35,6 +35,7 @@ import shlex
 import subprocess
 import sys
 import threading
+import time
 
 HERE = pathlib.Path(__file__).resolve().parent
 SETS = {
@@ -92,6 +93,7 @@ DESKTOP_RUNS = os.environ.get("DET_DESKTOP_RUNS", r"D:\sfxt-test\det\runs")
 LAPTOP_HOST = os.environ.get("DET_LAPTOP_HOST", "laptop")
 LAPTOP_RUN = os.environ.get("DET_LAPTOP_RUN", "~/sf4/bin/sfxt-det-run.sh")
 LAPTOP_RUNS = os.environ.get("DET_LAPTOP_RUNS", "sf4/scratch/sfxt/det/runs")
+STAGGER_S = 20
 
 
 class Slots:
@@ -130,16 +132,22 @@ def run(machine, name, seconds, switches, out):
     done = next((line for line in text.splitlines() if line.startswith("DET RUN DONE")), f"DET RUN DONE {name} (no result line)")
     shown = next((line[len("display: "):] for line in text.splitlines() if line.startswith("display: ")), "-")
     log_text = log.read_text(encoding="utf-8", errors="replace").replace("\r", "") if log.exists() else ""
+    result = re.search(r"^game: result final at frame (\d+) .*winner side (\d), rounds (\d+)-(\d+)", log_text, re.M)
+    if result:
+        shown += f", result at {result.group(1)}: side {result.group(2)}, rounds {result.group(3)}-{result.group(4)}"
     return done, folder, log_text, shown
 
 
 def forced_problems(log_text, picks, stage):
     """Why a run's battles may not be the forced match (empty: they are)."""
     problems = []
+    # The sidecar's forced match ("forcing picks ..., stage ...") or the product line's developer launch ("developer
+    # launch ... on ..., 3 round(s) ..."), and the request it filled.
     forced = re.findall(r"^match: forcing picks (\S+), stage (\S+?)(?:, all human)?$", log_text, re.M)
+    forced += re.findall(r"^match: developer launch (\S+) on (\S+?),", log_text, re.M)
     if (picks, stage) not in forced:
         problems.append(f"the log forces {forced or 'nothing'}, not {picks} on {stage}")
-    if not re.search(r"^match: request filled without the select screens", log_text, re.M):
+    if not re.search(r"^match: request filled (without the select screens|from the launch)", log_text, re.M):
         problems.append("no battle took the forced request (the select screens' picks were played)")
     if not re.search(r"^game: result final", log_text, re.M):
         problems.append("no result")
@@ -165,7 +173,11 @@ def pair(kind, set_name, rep, args, slots, out, stamp, rows, lock):
         threads = [threading.Thread(target=lambda i=i, m=m, n=n, s=s: results.__setitem__(i, run(m, n, args.seconds, s, out)))
                    for i, (m, n, s) in enumerate(zip(machines, names, [base + extra_a + [f"INSTANCE={instances[0]}"],
                                                                          base + extra_b + [f"INSTANCE={instances[1]}"]]))]
-        for t in threads:
+        for i, t in enumerate(threads):
+            # Two launchers of one rig must not copy the sidecar to its run copy at the same moment (the game whose
+            # copy is being rewritten fails to load it: 0xC0000043): the second starts a little later.
+            if i and machines[0] == machines[1]:
+                time.sleep(STAGGER_S)
             t.start()
         for t in threads:
             t.join()
