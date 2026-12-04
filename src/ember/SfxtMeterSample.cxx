@@ -119,8 +119,14 @@ training::FighterSample MeterFeed::Sample(const sfxt::game::FighterFrame& frame,
 
 MeterPair MeterFeed::Feed(const sfxt::game::FighterFrames& fighters) {
 	// A projectile came out: the move of a fighter whose script has no attack box of its own threw it.
-	const bool out = fighters.projectiles > projectiles_;
+	bool out = false;
+	for (const sfxt::game::ProjectileFrame& now : fighters.projectiles) {
+		const auto before = std::find_if(projectiles_.begin(), projectiles_.end(),
+			[&](const sfxt::game::ProjectileFrame& was) { return was.actor == now.actor; });
+		out = out || before == projectiles_.end() || now.action != before->action || now.frame < before->frame;
+	}
 	projectiles_ = fighters.projectiles;
+	projectileOut_ = out;
 	MeterPair samples;
 	for (int side = 0; side < 2; ++side) {
 		const sfxt::game::FighterFrame& own = fighters.sides[side];

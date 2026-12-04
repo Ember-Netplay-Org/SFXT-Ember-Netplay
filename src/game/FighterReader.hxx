@@ -99,12 +99,18 @@ struct CameraFrame {
 	std::array<float, 16> view{}, projection{};
 };
 
-// Both points and the projectiles out after an update: a projectile actor (the battle keeps them pooled) is out while its
-// action engine plays a script. The boxes of every fighter on point and every projectile out, and the camera.
+// A projectile actor with a script: the battle keeps them pooled, and one keeps its script once it has gone, so a new
+// projectile is one whose script starts again (or one not seen before).
+struct ProjectileFrame {
+	const void* actor = nullptr;
+	int action = -1;
+	float frame = 0;
+};
+// Both points and the projectiles after an update, the boxes of every fighter on point and every projectile, and the
+// camera.
 struct FighterFrames {
 	std::array<FighterFrame, 2> sides{};
-	int projectiles = 0;
-	std::vector<int> projectileScripts; // each one out: its script's number
+	std::vector<ProjectileFrame> projectiles;
 	std::vector<WorldBox> boxes;
 	CameraFrame camera;
 };

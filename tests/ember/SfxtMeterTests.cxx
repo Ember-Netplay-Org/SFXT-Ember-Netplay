@@ -36,10 +36,14 @@ FighterFrame Playing(FighterState state, int action, float frame, std::vector<sf
 	return f;
 }
 
-sfxt::game::FighterFrames Both(FighterFrame p1, FighterFrame p2, int projectiles = 0) {
+// A projectile actor of the pool (the address of a local stands in for one).
+const int kPooled = 0;
+
+// Both fighters; `projectileFrame` >= 0: the pooled projectile plays its script at that frame.
+sfxt::game::FighterFrames Both(FighterFrame p1, FighterFrame p2, float projectileFrame = -1) {
 	sfxt::game::FighterFrames frames;
 	frames.sides = {p1, p2};
-	frames.projectiles = projectiles;
+	if (projectileFrame >= 0) frames.projectiles.push_back({&kPooled, 0, projectileFrame});
 	return frames;
 }
 
@@ -123,15 +127,22 @@ TEST_CASE("a follow-up script with no box keeps the move; a cancel into a new at
 	CHECK(again[0].commandMove != cancel[0].commandMove);
 }
 
-TEST_CASE("a fireball's script: startup until the projectile comes out, that frame active, recovery after")
+TEST_CASE("a fireball's script: startup until the projectile comes out, that frame active, recovery after; a pooled projectile thrown again is seen again")
 {
 	MeterFeed feed;
 	const FighterFrame stand = Playing(FighterState::Stand, 0, 0, {});
-	CHECK(feed.Feed(Both(Playing(FighterState::Skill, 70, 5, {}), stand))[0].hits == Phase::Before);
-	CHECK(feed.Feed(Both(Playing(FighterState::Skill, 70, 6, {}), stand, 1))[0].hits == Phase::Out);
-	CHECK(feed.Feed(Both(Playing(FighterState::Skill, 70, 7, {}), stand, 1))[0].hits == Phase::Done);
+	for (int throwNumber = 0; throwNumber < 3; ++throwNumber) {
+		// The pool keeps the last projectile's script running at a late frame until the next one starts it again.
+		const float lingering = throwNumber == 0 ? -1.f : 40.f;
+		CHECK(feed.Feed(Both(Playing(FighterState::Skill, 70, 5, {}), stand, lingering))[0].hits == Phase::Before);
+		CHECK(feed.Feed(Both(Playing(FighterState::Skill, 70, 6, {}), stand, 0))[0].hits == Phase::Out);
+		CHECK(feed.ProjectileCameOut());
+		CHECK(feed.Feed(Both(Playing(FighterState::Skill, 70, 7, {}), stand, 1))[0].hits == Phase::Done);
+		CHECK(!feed.ProjectileCameOut());
+		feed.Feed(Both(stand, stand, 30));
+	}
 	// A script that could not be read: no phase, the library's Attack cell.
 	FighterFrame unread = In(FighterState::Skill);
-	CHECK(feed.Feed(Both(unread, stand, 1))[0].hits == Phase::Untimed);
-	CHECK(training::ClassifyMeter(feed.Feed(Both(unread, stand, 1))[0]) == training::MeterKind::Attack);
+	CHECK(feed.Feed(Both(unread, stand))[0].hits == Phase::Untimed);
+	CHECK(training::ClassifyMeter(feed.Feed(Both(unread, stand))[0]) == training::MeterKind::Attack);
 }

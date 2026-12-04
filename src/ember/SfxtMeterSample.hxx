@@ -35,15 +35,18 @@ struct MeterMove {
 
 class MeterFeed {
 public:
-	// One update's two fighters as the meter samples them; a projectile more than the update before is one that came out.
+	// One update's two fighters as the meter samples them, and whether a projectile came out in it (one not seen before,
+	// or one whose script started again).
 	MeterPair Feed(const sfxt::game::FighterFrames& fighters);
+	bool ProjectileCameOut() const { return projectileOut_; }
 
 private:
 	sf4e::training::FighterSample Sample(const sfxt::game::FighterFrame& frame, MeterMove& move, bool projectileOut);
 
 	std::array<MeterMove, 2> moves_{};
 	std::uintptr_t serials_ = 0;
-	int projectiles_ = 0;
+	std::vector<sfxt::game::ProjectileFrame> projectiles_; // as the update before left them
+	bool projectileOut_ = false;
 };
 
 // The library's sample of a fighter as the reader saw it, its attack phase not set.

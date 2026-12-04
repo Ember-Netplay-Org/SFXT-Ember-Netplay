@@ -190,8 +190,7 @@ FighterFrames FighterReader::Read(void* system) {
 		if (battle.Is(actor, addresses_->objects.projectileActor)) {
 			const ActionFrame projectile = MoveOf(actor);
 			if (projectile.valid && projectile.action >= 0) {
-				++frames.projectiles;
-				frames.projectileScripts.push_back(projectile.action);
+				frames.projectiles.push_back({actor, projectile.action, projectile.frame});
 				// Whose it is is not read: the viewer draws a projectile's boxes as side 1's.
 				PlaceBoxes(actor, projectile, kProjectilePoint, kProjectilePoint, 0, frames.boxes);
 			}
