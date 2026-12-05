@@ -42,10 +42,12 @@ triplet, and builds for x86 only. Windows needs Visual Studio 2022+ (C++ workloa
 cross-compiles with clang-cl and runs the tests through Wine
 ([docs/guides/LAPTOP_BUILD.md](docs/guides/LAPTOP_BUILD.md)).
 
-The library branch is `sfxt/lib` of the Ember library; Beta 2 is built against library commit `bff2daa63`. The library
-branch is not public yet; until it is, the source here does not build on its own.
+The library is branch `sfxt/lib` of [Confetti3/SF4-Ember-Netplay](https://github.com/Confetti3/SF4-Ember-Netplay);
+Beta 2 is built against library commit `bff2daa63` (tag `sfxt-lib-0.1.0-beta.2`):
 
 ```powershell
+git clone -b sfxt/lib https://github.com/Confetti3/SF4-Ember-Netplay ember-library
+git -C ember-library checkout sfxt-lib-0.1.0-beta.2
 scripts\build.ps1 -EmberRoot C:\path\to\ember-library -Vcpkg C:\path\to\vcpkg   # out\sfxt\SfxtLauncher.exe, SfxtSidecar.dll, SfxtPatch.exe, xlive.dll; then ctest
 ```
 
