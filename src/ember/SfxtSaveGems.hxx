@@ -35,7 +35,7 @@ picks::SfxtTeam RoomTeam(const picks::SfxtTeam& team);
 // The units the team's choices give (UnitFor; an empty unit where it gives none).
 gems::TeamUnits UnitsOf(const picks::SfxtTeam& team);
 
-// A set a fighter's Gems row offers, by name: "No gems", "Standard 2", "Capcom set 1", "My set 3 · Rushdown".
+// A set a fighter's Gems row offers, by name: "No gems", "Pandora", "Capcom set 1", "My set 3 · Rushdown".
 struct Option {
 	gems::Choice choice;
 	std::string name;

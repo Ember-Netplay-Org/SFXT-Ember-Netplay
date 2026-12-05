@@ -8,8 +8,9 @@
 //
 //   choice       what the fighter carries                                   where the ids come from
 //   None         no gems                                                    -
-//   Standard 1-5 one of the community's standard sets, the same for every   kStandardSets (this file's data)
-//                fighter: what tournaments play
+//   Standard 1-5 one of the five tournament sets (v2013's default units:     kStandardSets (this file's data)
+//                Attack, Defense, Cross Gauge, Pandora, Balance), the same
+//                for every fighter: what tournaments play
 //   Preset 1     Capcom's first preset unit for that fighter ("Sample 1")   the exe's preset table (kSampleUnits)
 //   Preset 2     its second ("Sample 2")                                    the exe's preset table
 //   Own 1-5      one of the five sets the player built for that fighter     Ember's pick store (SfxtPickStore.hxx);
@@ -17,8 +18,8 @@
 //
 // The choice rides in the pick (SfxtPick.hxx) and the ids in the seat's payload, so every machine launches the same ids
 // and a room can check them without the player's save. A room's table carries the gem rule (`Rule`): Standard (the
-// default: the standard sets and Capcom's presets, nothing a player built), Casual (any set, the player's own too), or
-// Off.
+// default: the tournament sets alone, as Evo 2013 played), Casual (any set: Capcom's presets and the player's own too),
+// or Off.
 //
 // The data is the exe's (tools/gems/extract_gems.py writes SfxtGemData.inc from the community SFTK.exe): numbers and
 // the keys of the game's own text, which the game folder supplies at run time (SfxtGemText.hxx). No game text is copied.
@@ -126,8 +127,7 @@ constexpr Choice StandardChoice(int set) { return static_cast<Choice>(static_cas
 constexpr Choice PresetChoice(int preset) { return static_cast<Choice>(static_cast<int>(Choice::Preset1) + preset); }
 constexpr Choice OwnChoice(int set) { return static_cast<Choice>(static_cast<int>(Choice::Own1) + set); }
 
-// The standard sets there are (at most kStandardSlots), each the same for every fighter. A Standard choice past them
-// names nothing, and no rule allows it.
+// The tournament sets (kStandardSlots of them), each the same for every fighter.
 std::span<const Unit> StandardSets();
 // The fighter's preset `preset` (0 or 1) as a unit; none for a fighter the game has no presets for (the console guests).
 std::optional<Unit> PresetUnit(const char* code, int preset);

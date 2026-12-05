@@ -12,12 +12,12 @@ builds their own, how the ids reach the other machine and the game, and the one 
   | Choice | What the fighter carries | Where the ids come from |
   |---|---|---|
   | No gems | nothing | - |
-  | Standard 1-5 | the community's standard sets, the same for every fighter | `kStandardSets` (owed: the numbers from the community) |
+  | Attack, Defense, Cross Gauge, Pandora, Balance (Standard 1-5) | the five tournament sets: v2013's default units, which a new save gets and Evo 2013 allowed; the same for every fighter | `kStandardSets` |
   | Capcom set 1, 2 | Capcom's two preset units for that fighter | the exe's preset table (`kSampleUnits`) |
   | My set 1-5 | the player's own sets for that fighter | Ember's pick store (`GemSetsOf`) |
 
-- **Table rule** (room host's option, `room::Rules::gameRule`): **Standard** (default: standard sets and Capcom's
-  presets), **Casual** (any set, the player's own too) or **Off**. A pick the rule does not allow is sent as No gems
+- **Table rule** (room host's option, `room::Rules::gameRule`): **Standard** (default: the tournament sets alone, as
+  Evo 2013 played), **Casual** (any set: Capcom's presets and the player's own too) or **Off**. A pick the rule does not allow is sent as No gems
   (`savegems::FittedToRule`), so a seat never fails the table's check.
 
 ## 2. The editor (`SfxtGemPages`, `SfxtGemDraw`)
@@ -71,5 +71,9 @@ comparison of the room options screen.
 - Lab checks in the game: a save's units read back correctly; effects as the game shows them; the unit slot budget
   (`kMaxUnitCost` is the structural five, not yet measured) and three gems per unit.
 - A two-copy room match with gems on both sides, presets and own sets, on an impaired link.
-- The standard sets' numbers (from the community).
+- The tournament sets come from the published list (EventHubs, 2013-02-04: list numbers Attack 001 019 038, Defense
+  046 050 056, Cross Gauge 207 205 214, Pandora 024 245 139, Balance 001 048 205), mapped to ids by the table's list
+  numbers; every name and level matches the table except the list's "024 Immense Power Lv. 3", which the table has as
+  Lv. 1 (the only Immense Power gem set off by Pandora, as the set's other two are). Owed: the exe's new-save units
+  (built in code, not a data table) or a new save read back in the lab, to confirm them.
 - Icons on the rows themselves would need an icon field on the library's `MenuEntry`; today they show in the panes.

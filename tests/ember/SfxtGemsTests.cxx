@@ -69,9 +69,14 @@ TEST_CASE("Capcom's presets are the fighter's two sample units, and the console 
 	CHECK_FALSE(gems::PresetUnit("RYU", 2));
 	CHECK(gems::FixedUnit(gems::Choice::Preset2, "RYU") == Unit({10, 204}));
 	CHECK_FALSE(gems::FixedUnit(gems::Choice::Own1, "RYU"));
-	// No standard sets are in yet: a Standard choice names nothing.
-	CHECK(gems::StandardSets().empty());
-	CHECK_FALSE(gems::FixedUnit(gems::Choice::Standard1, "RYU"));
+	// The five tournament sets, the same for every fighter, each a unit the game's rules allow.
+	REQUIRE(gems::StandardSets().size() == 5u);
+	for (const Unit& set : gems::StandardSets()) CHECK(gems::Check(set) == gems::UnitProblem::None);
+	CHECK(gems::FixedUnit(gems::Choice::Standard4, "RYU") == Unit({19, 242, 138}));
+	CHECK(gems::FixedUnit(gems::Choice::Standard4, "MGM") == Unit({19, 242, 138}));
+	// Gems the list shows as 001 019 038: the Attack set.
+	CHECK(gems::Find(12)->number == 19);
+	CHECK(gems::Find(33)->number == 38);
 }
 
 TEST_CASE("a unit is checked by the game's own rules")
@@ -98,7 +103,7 @@ TEST_CASE("the table's rule says which choices a fighter may carry")
 	using gems::Choice;
 	using gems::Rule;
 	CHECK(gems::Allows(Rule::Standard, Choice::None));
-	CHECK(gems::Allows(Rule::Standard, Choice::Preset1));
+	CHECK_FALSE(gems::Allows(Rule::Standard, Choice::Preset1)); // Evo 2013: the tournament sets alone
 	CHECK(gems::Allows(Rule::Standard, Choice::Standard3));
 	CHECK_FALSE(gems::Allows(Rule::Standard, Choice::Own1));
 	CHECK(gems::Allows(Rule::Casual, Choice::Own5));
@@ -130,8 +135,12 @@ TEST_CASE("a seat's units must be what its choices give, under the table's rule"
 {
 	using gems::Choice;
 	using gems::Rule;
+	const picks::SeatTeam tournament = Seat(Choice::Standard2, Unit({64, 47, 46}), Choice::Standard5, Unit({1, 66, 218}));
+	CHECK(Seated(tournament, Rule::Standard));
+	CHECK(Seated(tournament, Rule::Casual));
+	CHECK_FALSE(Seated(tournament, Rule::Off));
 	const picks::SeatTeam presets = Seat(Choice::Preset1, Unit({1, 19}), Choice::None, gems::kEmptyUnit);
-	CHECK(Seated(presets, Rule::Standard));
+	CHECK_FALSE(Seated(presets, Rule::Standard));
 	CHECK(Seated(presets, Rule::Casual));
 	CHECK_FALSE(Seated(presets, Rule::Off));
 	// A preset choice with other ids is refused anywhere.

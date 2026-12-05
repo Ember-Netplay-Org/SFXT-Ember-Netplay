@@ -12,6 +12,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <array>
 #include <string>
 
 namespace sfxte::savegems {
@@ -34,9 +35,13 @@ std::string Utf8(const std::u16string& text)
 	return out;
 }
 
+// The tournament sets' names, as the community calls them.
+constexpr std::array<const char*, gems::kStandardSlots> kStandardNames = {"Attack", "Defense", "Cross Gauge", "Pandora",
+	"Balance"};
+
 std::string NameOf(gems::Choice choice, int fighter)
 {
-	if (const std::optional<int> set = gems::StandardOf(choice)) return "Standard " + std::to_string(*set + 1);
+	if (const std::optional<int> set = gems::StandardOf(choice)) return kStandardNames[static_cast<std::size_t>(*set)];
 	if (const std::optional<int> preset = gems::PresetOf(choice)) return "Capcom set " + std::to_string(*preset + 1);
 	if (const std::optional<int> own = gems::OwnOf(choice)) return OwnSetName(fighter, *own);
 	return "No gems";
@@ -116,7 +121,7 @@ std::string OwnSetName(int fighter, int set)
 const char* RuleLine(gems::Rule rule)
 {
 	switch (rule) {
-	case gems::Rule::Standard: return "This table plays standard sets and Capcom's presets. Select edits your own sets.";
+	case gems::Rule::Standard: return "This table plays the tournament sets. Select edits your own sets.";
 	case gems::Rule::Casual: return "Any set, your own too. Select edits your own sets.";
 	case gems::Rule::Off: return "This table plays without gems. Select edits your own sets.";
 	}

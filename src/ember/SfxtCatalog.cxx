@@ -118,7 +118,7 @@ static_assert(std::size(kGemRuleChoices) == gems::kRules, "a name for every gem 
 static_assert(static_cast<int>(gems::Rule::Standard) == 0 && static_cast<int>(gems::Rule::Casual) == 1 &&
 	static_cast<int>(gems::Rule::Off) == 2, "the names follow the rule's numbers");
 constexpr ember::GameRule kGemRule = {"Gems",
-	"Standard: each fighter carries one of the standard gem sets or Capcom's two presets for it, chosen as a whole set. "
+	"Standard: each fighter carries one of the five tournament sets (Attack, Defense, Cross Gauge, Pandora, Balance). "
 	"Casual: any set, the ones players built themselves too. Off: no gems.",
 	kGemRuleChoices, gems::kRules};
 

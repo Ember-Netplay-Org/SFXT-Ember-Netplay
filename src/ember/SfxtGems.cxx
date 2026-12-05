@@ -9,10 +9,17 @@ namespace {
 
 #include "ember/SfxtGemData.inc"
 
-// The community's standard sets, the same for every fighter (docs/design/EMBER_GEMS.md "Standard sets"). Empty until
-// the community's numbers are in: then the Standard rule offers Capcom's presets alone.
-constexpr std::array<Unit, 0> kStandardSets{};
-static_assert(kStandardSets.size() <= kStandardSlots, "the standard sets fit their choices");
+// The tournament sets: v2013's five default gem units, the ones a new save gets and the ones Evo 2013 allowed, the same
+// for every fighter (docs/design/EMBER_GEMS.md "Standard sets"). In the game's list numbers: Attack 001 019 038, Defense
+// 046 050 056, Cross Gauge 207 205 214, Pandora 024 245 139, Balance 001 048 205; below, those gems' ids.
+constexpr std::array<Unit, 5> kStandardSets{{
+	{1, 12, 33, kNoGem, kNoGem},    // Attack: Immense Power Lv. 1, Lv. 1, Lv. 2
+	{64, 47, 46, kNoGem, kNoGem},   // Defense: Iron Wall Lv. 1, Lv. 1, Lv. 1
+	{202, 218, 206, kNoGem, kNoGem}, // Cross Gauge: Onslaught Lv. 1, Lv. 1, Lv. 2
+	{19, 242, 138, kNoGem, kNoGem}, // Pandora: Immense Power, Proficiency, Divine Speed, each on Pandora
+	{1, 66, 218, kNoGem, kNoGem},   // Balance: Immense Power Lv. 1, Iron Wall Lv. 2, Onslaught Lv. 1
+}};
+static_assert(kStandardSets.size() == kStandardSlots, "a tournament set for every Standard choice");
 
 constexpr bool IdsAscend()
 {
@@ -138,7 +145,7 @@ std::span<const Unit> StandardSets()
 std::optional<Unit> FixedUnit(Choice choice, const char* code)
 {
 	if (const std::optional<int> set = StandardOf(choice))
-		return *set < static_cast<int>(kStandardSets.size()) ? std::optional<Unit>(Packed(kStandardSets[static_cast<std::size_t>(*set)])) : std::nullopt;
+		return Packed(kStandardSets[static_cast<std::size_t>(*set)]);
 	if (const std::optional<int> preset = PresetOf(choice)) return PresetUnit(code, *preset);
 	return std::nullopt;
 }
@@ -154,7 +161,7 @@ bool Fits(Choice choice, const Unit& unit, const char* code)
 bool Allows(Rule rule, Choice choice)
 {
 	switch (rule) {
-	case Rule::Standard: return choice == Choice::None || StandardOf(choice).has_value() || PresetOf(choice).has_value();
+	case Rule::Standard: return choice == Choice::None || StandardOf(choice).has_value();
 	case Rule::Casual: return ValidChoice(static_cast<int>(choice));
 	case Rule::Off: return choice == Choice::None;
 	}
