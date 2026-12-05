@@ -809,8 +809,8 @@ product's); runs on the laptop rigs (Proton) and the desktop lab rig.
   under Proton) and these vectors of heap pointers: fighter +0x1D2C, +0x1D3C, +0x1D4C, +0x1D6C, +0x1F34, +0x1F44, +0x1F54,
   +0x2008, +0x205C, +0x206C, the first word of +0x2564's 12-byte records; projectile +0x20C, +0x21C, +0x24C, +0x414,
   +0x424, +0x4E8; the coordinators' +0x4 (and the fighter coordinator's +0x14). Those count only their length between
-  peers. Vectors never seen holding anything are `Unseen` in the table, hashed by value: a Peers difference names one
-  when it first fills. The vectors part a dump keeps is now what the hash read (a Peers dump leaves the pointers out).
+  peers. Since 2026-12-04 every Action holder category list counts only its length too, as its constructor lays it out (an
+  `Unseen` list split real matches: EMBER_DETERMINISM.md section 10). A dump keeps what the hash read (Peers: no pointers).
   Proof: EMBER_DETERMINISM.md section 9.
 
 ### Coverage table (R2's coverage rule: a depth set is green only when every row reached its count)

@@ -504,8 +504,9 @@ Found (all heap or image pointers, each equal across a replay in one process): t
 vftable (masked Both with the rectangle, see HashMasks.cxx "the holders"); vectors of heap pointers, `Pointers` in the
 table: fighter +0x1D2C, +0x1D3C, +0x1D4C, +0x1D6C, +0x1F34, +0x1F44, +0x1F54, +0x2008, +0x205C, +0x206C (567 frames of a
 supers battle on its own), +0x2564's 12-byte records' first word; projectile +0x20C, +0x21C, +0x24C, +0x414, +0x424,
-+0x4E8; Chara coordinator +0x4, +0x14; Projectile coordinator +0x4. Vectors never seen holding anything are `Unseen`,
-hashed by value: the first pair that fills one with pointers shows it as a `<class>_vectors` difference.
++0x4E8; Chara coordinator +0x4, +0x14; Projectile coordinator +0x4. Vectors never seen holding anything were `Unseen`,
+hashed by value until a pair showed them; section 10 is what that cost in real matches, and why the holders' lists are
+now typed from their constructors instead.
 
 Proof on 82fca635's build (8bb864ff), every pair the whole match, `RESULT EQUAL` (peers, stream, clock, ignored):
 
@@ -517,3 +518,59 @@ Proof on 82fca635's build (8bb864ff), every pair the whole match, `RESULT EQUAL`
 | tags | msr | same / camcross / camaspect | 15,412 / 15,432 / 15,351 | **EQUAL** every frame (a floor change) |
 | supers, corner, tags | msr | two laptop copies (lab2, lab3) | 9,835 / 11,876 / 15,595 | **EQUAL** every frame |
 | tags 722 | HFP, Rolento/Poison v Law/Bryan, seed f2000722 | two laptop copies | 12,781 | **EQUAL** every frame |
+
+## 10. The field desyncs of 2026-12-04: an `Unseen` holder list (fix/desync-jin)
+
+Five real matches of 0.1.0-beta.1 (`ember/integration` 271036e1, library c9033c8ab) ended "desync" on UWZ, all floors:
+JIN/STE v DDL/KAZ twice (checkpoints 12510 and 3240), GUL/STE v DDL/PAU twice (4140, 7650), KIN/BOB v RYU/KAZ once
+(7860); RYU/KEN v DDL/KAZ was clean. Logs: `notes/sfxt/field/2026-12-04-desync` (both players'). Each split came right
+after an equal checkpoint, mid-fight.
+
+**Cause.** Not the game and not the rollback core: the checkpoint itself. Section 9 typed each memento vector by what
+the runs had seen it hold, and the Action holders' category lists that no run had seen filled were `Unseen`, hashed by
+value between peers. They are std::vectors of pointers to the holder's own entries (heap addresses, different on every
+machine). Steve's moves fill the HitHolder's ninth list (fighter memento +0x1FB4) and Bob's the AttackHolder's sixth
+(+0x1D7C); the moment one did, the two machines' checkpoints differed although their games were the same. Ryu, Ken and
+the lab's usual teams never fill those lists, which is why section 9's pairs stayed equal.
+
+Evidence, unfixed build, two laptop copies of one battle (`sfxt-det-run.sh`, `SFXT_LAB_FRAMES=2`, then `refdiff.py` and
+`vector-contents.py diff` on the dumped frames):
+
+| Pair | Setup | First Peers difference | What differed |
+|---|---|---|---|
+| d1/d2 | GUL,STE v DDL,PAU, seed bf15c795, standard 11 | frame 2875, 94 frames | Chara::Detail::Actor #1 (Steve) and its vectors only: +0x1FB4's element, 0x1696ED60 v 0x1E3EF140 |
+| d3/d4 | KIN,BOB v RYU,KAZ, seed 05e23e04, standard 13 | frame 5722, 38 frames | #1 (Bob): +0x1D7C's element, 0x11E2E188 v 0x1E49F4F8 |
+
+Inputs, stream, clock, the ignored flag and the result were equal in both. The synctest (one process, Local scope) was
+green on the same teams at N = 1 and 8/mispredict: the save and restore are whole, only the cross-machine hash was wrong.
+
+**Fix** (4568af21, ddbea614). `Unseen` is gone. HashMasks.cxx builds each holder from its constructor's layout
+(`HolderLayout`: AttackHolder C 0x478D00, 0x54-byte entries, 6 lists from +0x9C; HitHolder C 0x478F00, 0x50-byte
+entries, 12 lists from +0x98; BodyHolder C 0x479110, 0x34-byte entries, 1 list from +0x14): the entries vector is hashed
+by value with the entry masks, every list is `Pointers` (its length between peers, its elements in one process). The
+projectile's memento +0x1FC..+0x20C was never a vector: it is the attack holder's +0x8C..+0x9C (counters the constructor
+zeroes and the attack flags word), now hashed as the fighter's +0x1D1C..+0x1D2C are. `hash_masks_test`
+(`EveryHolderListCountsBetweenPeers`) pins all 19 lists of both classes; the coverage reader evaluates the new form.
+
+Proof, the whole match each (pairs and synctests on 4568af21, the room pair and R2 on ddbea614: the same vectors in the
+same order, as `hash_masks_test` pins):
+
+| Check | Setup | Result |
+|---|---|---|
+| reference pairs (two copies) | d5 GUL,STE v DDL,PAU bf15c795; d6 KIN,BOB v RYU,KAZ 05e23e04; d7 JIN,STE v DDL,KAZ 9d0f5e60 (tags); d8 STE,GUL v DDL,PAU 0462acd6 (throws) | **EQUAL**: 11,411 / 7,034 / 6,664 / 9,720 frames |
+| synctest N = 1 | the five field teams and BOB,KIN v STE,GUL, UWZ all floors, 6 runs of 3 battles | 18 battles, 159,604 frames (123,889 fight), 0 mismatches |
+| synctest 8, mispredict | the same 18 battles | 159,604 frames, 0 mismatches |
+| synctest every frame (a restore before every frame, floor changes included) | the first 6 battles | 54,507 frames, 0 mismatches |
+| two-copy room pair (int rig, delay 1) | JIN,STE v DDL,KAZ, UWZ all floors, tags v throws bots, 3 of 99 s | 3 matches and part of a 4th: 1,337 checkpoints, all equal |
+| R2, projectiles (their +0x1FC..+0x20C now hashed) | RYU,GUL v KEN,DSM at 8/mispredict, GUL,DSM v RYU,KEN at N = 1, fireballs bots, UWZ, 2 battles each | 14,356 / 14,240 frames, 0 mismatches |
+
+**A second report, not this cause.** A third tester's game 6 (RYU/SGT v GKI/KAZ, DET, seed d6d8c7b1, the process's
+sixth battle) split at checkpoint 360, in the intro, with no rollback; his five earlier matches with the same opponent
+were clean. No Actor vector holds anything at frames 330, 345 or 360 of that battle, so no list could have split it.
+Checked on the fixed build: the same battle in two fresh copies, and battles 1 to 3 of one process (seeds d6d8c7b1,
+7510416a, 1347bb23) each against a fresh copy of the same seed, are Peers-equal from frame 0 (dumps byte-equal at
+330..360): 6,542 / 6,542 / 13,397 / 12,047 frames. His game data is Complete PC Fix v1.1 (`content=b69bceafc7852572`,
+the launcher's "update it to v1.2"); the room gate that closes online play to v1.1 (aa23d833) left with the sidecar's
+room (72098a8b) and was not carried to the shell's, so 0.1.0-beta.1 lets v1.1 copies play each other (the bridge
+matches build ids, which carry `content=`, so his opponent was on v1.1 too). Still open: the opponent's log and both
+players' diagnostics exports are needed to name what differed.
