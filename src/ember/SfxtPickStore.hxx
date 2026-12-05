@@ -83,6 +83,8 @@ using GemSets = std::map<int, FighterGemSets>;
 
 // Fighter `fighter`'s five sets (empty ones where none were built).
 const FighterGemSets& GemSetsOf(int fighter);
+// Set `index`'s label, as the picker and the editor call it: "My set 3" (index 2).
+std::string OwnSetLabel(int index);
 // Stores set `index` (0..4) of `fighter`, its name cut to kGemSetNameBytes (never inside a UTF-8 sequence) and its
 // unit packed; queued for the settings when it changed anything. False, storing nothing, for an index out of range,
 // an unknown fighter, or a unit the game's rules refuse (gems::Check).

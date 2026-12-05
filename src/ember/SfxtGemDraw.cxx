@@ -4,7 +4,7 @@
 #include "ember/SfxtOverlay.hxx"
 #include "ember/SfxtPictures.hxx"
 #include "ember/SfxtPortraits.hxx"
-#include "ember/SfxtSaveGems.hxx"
+#include "ember/SfxtPickStore.hxx"
 
 #include "ui/Theme.hxx"
 
@@ -132,7 +132,7 @@ void DrawSetPane(const gempages::Editing& editing, const GemSet& set)
 	const auto& colours = v2::Colors();
 	ImDrawList* draw = ImGui::GetWindowDrawList();
 	v2::Box room = PaneRoom();
-	v2::SectionHeading(draw, room.min, v2::Capitals(savegems::OwnSetLabel(editing.set)));
+	v2::SectionHeading(draw, room.min, v2::Capitals(OwnSetLabel(editing.set)));
 	v2::CutTop(room, kHeadingRoom * s);
 	if (!set.name.empty()) v2::CutTop(room, v2::Heading(draw, room.min, room.W(), set.name, 20 * s, colours.text), 6 * s);
 	DrawUnit(draw, room, set.unit, gemtext::GameWords());

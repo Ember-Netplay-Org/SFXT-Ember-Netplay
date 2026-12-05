@@ -105,11 +105,6 @@ std::vector<Option> OptionsFor(int fighter, gems::Rule rule)
 	return options;
 }
 
-std::string OwnSetLabel(int set)
-{
-	return "My set " + std::to_string(set + 1);
-}
-
 std::string OwnSetName(int fighter, int set)
 {
 	const std::string label = OwnSetLabel(set);

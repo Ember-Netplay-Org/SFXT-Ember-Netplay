@@ -302,6 +302,11 @@ const FighterGemSets& GemSetsOf(int fighter)
 	return empty;
 }
 
+std::string OwnSetLabel(int index)
+{
+	return "My set " + std::to_string(index + 1);
+}
+
 bool SetGemSet(int fighter, int index, const GemSet& set)
 {
 	if (index < 0 || index >= gems::kOwnSets || !roster::FighterAt(fighter)) return false;

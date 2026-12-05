@@ -119,7 +119,7 @@ Outcome AnswerSets(const MenuAction& action, MenuNavigation& nav, Editing& editi
 		return {};
 	}
 	if (action.id == kCopyRow) return {std::nullopt, true};
-	if (action.id == kClearRow) return {GemSet{}, false, savegems::OwnSetLabel(editing.set) + lines::kCleared};
+	if (action.id == kClearRow) return {GemSet{}, false, OwnSetLabel(editing.set) + lines::kCleared};
 	return {};
 }
 
@@ -167,9 +167,9 @@ std::optional<std::string> Refusal(const GemSet& set, int place, std::uint16_t i
 std::vector<MenuEntry> SetRows(const Editing& editing, const GemSet& set, const gemtext::Words& words, bool editable)
 {
 	std::vector<MenuEntry> rows;
-	MenuEntry which = sf4e::ui::Value(kSetRow, lines::kSet, savegems::OwnSetLabel(editing.set), lines::kSetDetail);
+	MenuEntry which = sf4e::ui::Value(kSetRow, lines::kSet, OwnSetLabel(editing.set), lines::kSetDetail);
 	std::vector<std::string> labels;
-	for (int n = 0; n < gems::kOwnSets; ++n) labels.push_back(savegems::OwnSetLabel(n));
+	for (int n = 0; n < gems::kOwnSets; ++n) labels.push_back(OwnSetLabel(n));
 	sf4e::ui::OfferSteps(which, labels);
 	which.group = lines::kSetGroup;
 	rows.push_back(std::move(which));

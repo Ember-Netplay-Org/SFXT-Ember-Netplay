@@ -121,7 +121,7 @@ std::string GemTitle(const gempages::Editing& editing, bool setsPage)
 	const roster::Fighter* fighter = roster::FighterAt(editing.fighter);
 	const std::string name = std::string(fighter ? fighter->name : "") + gemtext::kSeparator;
 	if (setsPage) return name + "gem sets";
-	return name + savegems::OwnSetLabel(editing.set) + gemtext::kSeparator + "Gem " + std::to_string(editing.place + 1);
+	return name + OwnSetLabel(editing.set) + gemtext::kSeparator + "Gem " + std::to_string(editing.place + 1);
 }
 
 } // namespace
