@@ -362,6 +362,12 @@ void AStateFailureLatchesAndTheBattleLeaves() {
 	for (Machine& m : pair.machines) m.Gone();
 	const std::optional<Ending> ending = pair.machines[0].netplay.TakeEnding();
 	CHECK(ending && ending->kind == Ending::Kind::Failed && ending->sessionStarted);
+	// The failure stays readable after the match (why it ended), and the next match armed reads none of it: the room's
+	// link notes poll the session from the arming on, before its own session starts.
+	CHECK(pair.machines[0].netplay.Session().Failed());
+	CHECK(pair.machines[0].netplay.Arm(kSeed));
+	CHECK(pair.machines[0].netplay.Session().GetFailure() == sfxt::netplay::RollbackSession::Failure::None);
+	CHECK(pair.machines[0].netplay.Session().FailureReason().empty());
 }
 
 } // namespace
