@@ -249,6 +249,7 @@ void PickScreen::Draw(const PickSnapshot& snapshot)
 	menu_.customDetail = false;
 	menu_.paneWidth = 0;
 	menu_.tabs.clear();
+	menu_.tabPictures.clear();
 	menu_.tab = -1;
 	TakeEditedColours();
 	const std::string screen = nav.Screen();
@@ -340,6 +341,7 @@ void PickScreen::DrawGems(const std::string& screen, bool editable)
 		if (setsPage) detail = [this, &edited](const std::string&) { gemdraw::DrawSetPane(gems_.editing, edited); };
 		else {
 			menu_.tabs = gempages::ListTabs(words);
+			menu_.tabPictures = gemdraw::TabPictures();
 			menu_.tab = gempages::TabOf(gems_.editing);
 			detail = [this, &edited](const std::string& focus) { gemdraw::DrawListPane(gems_.editing, edited, focus); };
 		}

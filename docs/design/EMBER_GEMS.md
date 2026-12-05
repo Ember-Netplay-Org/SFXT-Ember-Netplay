@@ -42,7 +42,7 @@ editor is always on one own set of one fighter, opened from the Gems page.
   this set" (a confirmation). The pane shows the set's pips and every gem in the game's words. Each change is stored at
   once (`SetGemSet`).
 - **List page**: Empty first, then the gems under tabs of the game's categories (All, Attack, Defense, Speed, Vitality,
-  Cross Gauge, Assist; LB and RB). Each row is the gem's name and what sets it off; where two gems share both, the row adds
+  Cross Gauge, Assist; LB and RB), each category tab led by its icon (`GameMenu::tabPictures`). Each row is the gem's name and what sets it off; where two gems share both, the row adds
   what it does, for how long and its cost until the two read apart. A gem the set cannot take is disabled with why
   ("Needs 3 slots; 1 free.", "This set has it twice already."). The pane shows the focused gem in full and the set with it.
   A gem chosen goes in and the set page comes back on the next empty place (the same place for Empty or a full set).
@@ -55,7 +55,9 @@ editor is always on one own set of one fighter, opened from the Gems page.
   game's rules allow, with its name, copied into the same-numbered set where that set is empty. Never replaces a set the
   player built.
 - Pictures are the game's own: `CMN/ui/common/gem_icon/gem_icon.emz` (category icons, slot, clock, up and down arrows,
-  32x32) and the HUD's pips in `CMN/ui/battle/hud/cockpit_bottom.emz` (`gem_cmn.dds`, 17x13 each).
+  32x32, drawn at 32 beside a gem's name and on the cards, 22 beside a line) and the HUD's pips in
+  `CMN/ui/battle/hud/cockpit_bottom.emz` (`gem_cmn.dds`, 17x13 each, drawn half again as large). A seat's gem icons on
+  the room's table card are up to 22 px, smaller only where the fighter's picture is too small for them.
 - Words are the game's own, read from the player's game folder (`SfxtGameText`, `SfxtGemText`: `gem.m4s`,
   `gem_info.m4s`, `gem_menu.m4s`). No game text is copied into Ember; a gem whose words are missing shows its number.
 
@@ -98,5 +100,5 @@ comparison of the room options screen.
   numbers; every name and level matches the table except the list's "024 Immense Power Lv. 3", which the table has as
   Lv. 1 (the only Immense Power gem set off by Pandora, as the set's other two are). Owed: the exe's new-save units
   (built in code, not a data table) or a new save read back in the lab, to confirm them.
-- Icons on the editor's rows would need an icon field on the library's `MenuEntry`; today they show in the panes and on the
-  Gems page's cards.
+- Icons on the editor's rows would need an icon field on the library's `MenuEntry`; today they show in the panes, on the
+  Gems page's cards and on the list's tabs.
