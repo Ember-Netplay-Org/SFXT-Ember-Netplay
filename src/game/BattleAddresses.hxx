@@ -144,6 +144,9 @@ struct BattleAddresses {
 		Code commit, editorFrame, modeStart;
 		Global paletteRgba;
 	} costume;
+	struct {                                                       // GemUnits: the player's saved gem units
+		Code fighterPlace;
+	} gems;
 };
 
 const BattleAddresses* BattleAddressesFor(ExeBuild build);

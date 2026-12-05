@@ -1,14 +1,19 @@
-# SFxT's adapter for the Ember library (src/ember): the roster and the pick codec, and the codec's round trips. Pure
-# code; the adapter links the library's neutral set (the top-level CMakeLists.txt).
-sfxt_add_unit_test(NAME SfxtPick LABELS unit SOURCES SfxtPickTests.cxx doctest_main.cxx
+# SFxT's adapter for the Ember library (src/ember): the roster, the gems and the pick codec, and the codec's round
+# trips. Pure code; the adapter links the library's neutral set (the top-level CMakeLists.txt).
+sfxt_add_unit_test(NAME SfxtPick LABELS unit SOURCES SfxtPickTests.cxx SfxtGemsTests.cxx doctest_main.cxx
     LIBS sfxt_ember_adapter doctest::doctest STD 20 TIMEOUT 30)
-# SFxT Ember's shell side (src/ember): the catalog, the identity, the pick store's format and the player's name. It links
-# the shell's library (the runtime's own seams with it) and the sidecar's log stand-in (log_stub.cxx), but runs no game.
-sfxt_add_unit_test(NAME SfxtShell LABELS unit SOURCES SfxtShellTests.cxx doctest_main.cxx "${SFXT_TESTS_DIR}/sidecar/log_stub.cxx"
+# SFxT Ember's shell side (src/ember): the catalog, the identity, the pick store's format, the player's name, the gem text
+# and the game's M4S text tables. It links the shell's library (the runtime's own seams with it) and the sidecar's log
+# stand-in (log_stub.cxx), but runs no game.
+sfxt_add_unit_test(NAME SfxtShell LABELS unit
+    SOURCES SfxtShellTests.cxx SfxtGemTextTests.cxx SfxtGameTextTests.cxx doctest_main.cxx
+        "${SFXT_TESTS_DIR}/sidecar/log_stub.cxx"
     LIBS sfxt_ember doctest::doctest STD 20 TIMEOUT 30)
 # SFxT's picker walked without a frame (src/ember/SfxtPickPages, SfxtPickStore): the game's board shape under the pad,
-# the slots, the swap rule, Random, the team and stage pages, the openings and the pick file; and its picture store on
-# a game folder the test builds, with a fake uploader (SfxtPictures).
-sfxt_add_unit_test(NAME SfxtPicker LABELS unit SOURCES SfxtPickerTests.cxx SfxtPicturesTests.cxx doctest_main.cxx
+# the slots, the swap rule, Random, the team and stage pages, the openings and the pick file with its gem sets; the gem
+# editor's pages (SfxtGemPages); and its picture store on a game folder the test builds, with a fake uploader
+# (SfxtPictures).
+sfxt_add_unit_test(NAME SfxtPicker LABELS unit
+    SOURCES SfxtPickerTests.cxx SfxtGemPagesTests.cxx SfxtPicturesTests.cxx doctest_main.cxx
         "${SFXT_TESTS_DIR}/sidecar/log_stub.cxx"
     LIBS sfxt_ember doctest::doctest STD 20 TIMEOUT 60)

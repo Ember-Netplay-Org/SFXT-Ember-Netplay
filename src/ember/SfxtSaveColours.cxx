@@ -3,6 +3,7 @@
 
 #include "ember/SfxtPick.hxx"
 #include "ember/SfxtRoster.hxx"
+#include "ember/SfxtSaveGems.hxx"
 #include "sfxt/Sfxt.hxx"
 
 #include <map>
@@ -42,6 +43,7 @@ const sfxt::game::SaveRead& SavedRecord(const char* code)
 sf4e::selection::SeatPayload PayloadFor(const sf4e::selection::Pick& pick)
 {
 	picks::SeatTeam seat{picks::FromPick(pick), {}};
+	seat.units = savegems::UnitsOf(seat.team);
 	const picks::SfxtFighter* members[2] = {&seat.team.point, &seat.team.partner};
 	for (std::size_t i = 0; i < 2; ++i) {
 		const picks::SfxtFighter& fighter = *members[i];

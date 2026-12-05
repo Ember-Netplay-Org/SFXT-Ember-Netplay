@@ -1,0 +1,157 @@
+#pragma once
+
+// SFxT's gems as Ember carries them: the game's gem table, Capcom's two preset units per fighter, the game's own rules
+// for a unit, the room's gem rule, and the codec that puts two units into a seat's payload (docs/design/EMBER_GEMS.md).
+//
+// The game's battle takes five gem slots per fighter (chara info +0x50, game/RequestFill.hxx `Gems`): gem ids, 0xFFFF
+// for an empty slot. A player chooses one unit per fighter of the team (`Choice`):
+//
+//   choice       what the fighter carries                                   where the ids come from
+//   None         no gems                                                    -
+//   Standard 1-5 one of the community's standard sets, the same for every   kStandardSets (this file's data)
+//                fighter: what tournaments play
+//   Preset 1     Capcom's first preset unit for that fighter ("Sample 1")   the exe's preset table (kSampleUnits)
+//   Preset 2     its second ("Sample 2")                                    the exe's preset table
+//   Saved 1-5    one of the five units the player built for that fighter    the player's save (the game's own Gem
+//                in the game's Gem Customize screen                         Customize screen writes them)
+//
+// The choice rides in the pick (SfxtPick.hxx) and the ids in the seat's payload, so every machine launches the same ids
+// and a room can check them without the player's save. A room's table carries the gem rule (`Rule`): Standard (the
+// default: the standard sets and Capcom's presets, nothing a player built), Casual (any set, the player's own too), or
+// Off.
+//
+// The data is the exe's (tools/gems/extract_gems.py writes SfxtGemData.inc from the community SFTK.exe): numbers and
+// the keys of the game's own text, which the game folder supplies at run time (SfxtGemText.hxx). No game text is copied.
+//
+// Only the C++ standard library: the room host builds it on Linux with g++ alone. No state.
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+
+namespace sfxte::gems {
+
+enum class GemKind : std::uint8_t { Assist = 0, Boost = 1 };
+constexpr std::uint16_t kNoGem = 0xFFFF;
+
+// One effect of a gem: the game's effect type and magnitude (tenths of a percent for a boost's rates), and the key of
+// its line of text with how the game shows the number. Type -1: no effect.
+struct GemEffect {
+	std::int16_t type;
+	std::int16_t magnitude;
+	const char* textKey;
+	int display;
+};
+// What sets a gem off: the game's condition kind, how many times (or seconds, or percent), and the key of its text.
+struct GemCondition {
+	int kind;
+	int count;
+	const char* textKey;
+};
+// An assist gem's cost while equipped (a lower rate, or Cross Gauge used when it acts) and its text.
+struct GemPenalty {
+	int kind;
+	int amount;
+	const char* textKey;
+	int display;
+};
+// One gem of the game's table (the exe's parameter record joined with its text record).
+struct GemRecord {
+	std::uint16_t id;
+	GemKind kind;
+	int category; // boost: 0 attack, 1 defense, 2 speed, 3 vitality, 4 Cross Gauge; assist: the game's assist families
+	int slots;    // slot cost in a unit
+	int durationFrames;
+	std::array<GemEffect, 3> effects;
+	GemCondition condition;
+	GemPenalty penalty;
+	const char* nameKey; // empty for the 2013 gems the game names by family and level
+	int flag;
+	int level;
+	int number; // the number the game's lists show
+};
+// A fighter's two preset units (three slots each; kNoGem empty), by the game's three-letter code.
+struct SampleUnits {
+	const char* code;
+	std::array<std::array<std::uint16_t, 3>, 2> units;
+};
+
+// Every gem the game has, in id order; null for an id it does not have.
+std::span<const GemRecord> All();
+const GemRecord* Find(std::uint16_t id);
+// The sha256 of the SFTK.exe the data came from.
+const char* SourceSha256();
+
+// A unit: the five slots, gems first and empty slots last.
+constexpr int kUnitSlots = 5;
+using Unit = std::array<std::uint16_t, kUnitSlots>;
+constexpr Unit kEmptyUnit{kNoGem, kNoGem, kNoGem, kNoGem, kNoGem};
+// A team's units: [0] the point's, [1] the partner's.
+using TeamUnits = std::array<Unit, 2>;
+constexpr TeamUnits kNoUnits{kEmptyUnit, kEmptyUnit};
+
+// The most slots a unit's gems may cost together. The game's own limit is a title-storage setting it no longer
+// downloads; this is the structural bound of five slots, and docs/design/EMBER_GEMS.md has what is verified.
+constexpr int kMaxUnitCost = kUnitSlots;
+// The game's own rules for a unit (its editor's refusals, message box ID_DLG_GAM_1206/1207/1209).
+enum class UnitProblem { None, NotPacked, UnknownGem, OverCost, SameGemThrice, AssistFamilyThrice };
+UnitProblem Check(const Unit& unit);
+// The unit's gems first, in their order, then the empty slots.
+Unit Packed(const Unit& unit);
+
+// A fighter's unit choice, as the pick carries it (four bits per fighter).
+enum class Choice : std::uint8_t {
+	None = 0,
+	Standard1, Standard2, Standard3, Standard4, Standard5,
+	Preset1, Preset2,
+	Saved1, Saved2, Saved3, Saved4, Saved5,
+};
+constexpr int kChoices = 13;
+constexpr int kStandardSlots = 5;
+constexpr int kPresets = 2;
+constexpr int kSavedUnits = 5;
+static_assert(kChoices == 1 + kStandardSlots + kPresets + kSavedUnits && kChoices <= 16, "a choice fits four bits");
+constexpr bool ValidChoice(int choice) { return choice >= 0 && choice < kChoices; }
+// The standard set (0..4), preset (0, 1) or save unit (0..4) a choice names.
+std::optional<int> StandardOf(Choice choice);
+std::optional<int> PresetOf(Choice choice);
+std::optional<int> SavedOf(Choice choice);
+constexpr Choice StandardChoice(int set) { return static_cast<Choice>(static_cast<int>(Choice::Standard1) + set); }
+constexpr Choice PresetChoice(int preset) { return static_cast<Choice>(static_cast<int>(Choice::Preset1) + preset); }
+constexpr Choice SavedChoice(int unit) { return static_cast<Choice>(static_cast<int>(Choice::Saved1) + unit); }
+
+// The standard sets there are (at most kStandardSlots), each the same for every fighter. A Standard choice past them
+// names nothing, and no rule allows it.
+std::span<const Unit> StandardSets();
+// The fighter's preset `preset` (0 or 1) as a unit; none for a fighter the game has no presets for (the console guests).
+std::optional<Unit> PresetUnit(const char* code, int preset);
+// The unit a standard set or preset choice gives the fighter `code`; none for any other choice, or one that names
+// nothing for that fighter.
+std::optional<Unit> FixedUnit(Choice choice, const char* code);
+
+// The ids a choice gives a fighter, and the unit it is given: None, no gems; a standard set or a preset, exactly that
+// unit (FixedUnit); a save unit, any unit the game's rules allow (Check).
+bool Fits(Choice choice, const Unit& unit, const char* code);
+
+// A table's gem rule (room::Rules::gameRule for SFxT). Standard is the default: its number is 0.
+enum class Rule : std::uint8_t { Standard = 0, Casual = 1, Off = 2 };
+constexpr int kRules = 3;
+constexpr bool ValidRule(int rule) { return rule >= 0 && rule < kRules; }
+// Whether the table's rule lets a fighter carry what the choice names.
+bool Allows(Rule rule, Choice choice);
+// The choice a table's rule turns `choice` into: itself where allowed, else None.
+Choice Allowed(Rule rule, Choice choice);
+
+// The two units as a seat's payload carries them: ten slots of nine bits each (0 for an empty slot, else the gem's place
+// in All() + 1, so bytes of zeros carry no gems), least significant bit first, the point's five slots then the
+// partner's.
+constexpr std::size_t kPackedBytes = 12;
+using PackedUnits = std::array<std::uint8_t, kPackedBytes>;
+PackedUnits Pack(const TeamUnits& units);
+// The units packed bytes hold; none for bytes Pack could not have written (a place past the table, bits past the
+// tenth slot set).
+std::optional<TeamUnits> Unpack(std::span<const std::uint8_t> bytes);
+
+} // namespace sfxte::gems

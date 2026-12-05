@@ -347,3 +347,9 @@ CODE(costume, commit, 0xB5AF10, 0xB562F0, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 0
 CODE(costume, editorFrame, 0xBC71E0, 0xBC25C0, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 68 A1")
 CODE(costume, modeStart, 0xB85C00, 0xB80FD0, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 81 EC A0 00")
 DATA(costume, paletteRgba, 0xFC6C20, 0xFC0A20)
+
+// The player's gem units (docs/design/EMBER_GEMS.md "The save"; GemUnits). fighterPlace: cdecl(const std::string* code),
+// a fighter's place in the game's own order, which indexes the gem customize data's per-fighter records; the Versus
+// select's unit reader (S 0x94F050, C 0x94A790) calls it, then reads save manager +0x48 -> +0x34 -> [place * 8] (the same
+// offsets in both builds). Read in Hex-Rays on Steam, ported to Community by that reader's bytes, 2026-12-05.
+CODE(gems, fighterPlace, 0x94ABB0, 0x9462F0, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 60 A1")

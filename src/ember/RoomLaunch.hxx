@@ -34,6 +34,8 @@ struct RoomMatch {
 	int rounds = 3;
 	int roundSeconds = 99;
 	std::uint32_t seed = 0;
+	// The table's gem rule (room::Rules::gameRule, gems::Rule).
+	std::uint8_t gameRule = 0;
 };
 
 // A match the game cannot play, with the runtime's reason and the log's.

@@ -97,6 +97,28 @@ MenuEntry FighterCard(int fighter, const PlayerPick& pick, Slot marked, bool edi
 	return card;
 }
 
+// A slot's Gems row: Left and Right step the sets the row offers, Select opens the fighter's own sets (the gem pages);
+// the detail is the table's rule.
+MenuEntry GemsRow(const SlotRows& slot, const GemRow& row, gems::Choice choice, const Rights& rights)
+{
+	const bool enabled = Changes(slot.gems, rights);
+	MenuEntry entry = sf4e::ui::Value(slot.gems, words::kGems, ShownSet(row, choice).name,
+		enabled ? row.rule : std::string(loc::T("selection.locked_detail")), enabled);
+	entry.opens = true;
+	entry.hint = words::kEditSets;
+	entry.group = slot.name;
+	return entry;
+}
+
+// The member's set `delta` options on along the row, held at the ends.
+gems::Choice SteppedSet(const GemRow& row, gems::Choice choice, int delta)
+{
+	if (row.options.empty()) return gems::Choice::None;
+	const auto at = std::find_if(row.options.begin(), row.options.end(), [&](const savegems::Option& o) { return o.choice == choice; });
+	const int index = at == row.options.end() ? 0 : static_cast<int>(at - row.options.begin());
+	return row.options[static_cast<std::size_t>(Clamp(index + delta, static_cast<int>(row.options.size())))].choice;
+}
+
 // The team page, on the point's costume.
 void OpenTeamPage(MenuNavigation& nav)
 {
@@ -147,8 +169,11 @@ Outcome AnswerBoard(const std::string& id, MenuNavigation& nav, PickerState& sta
 
 Outcome AnswerTeam(const std::string& id, MenuNavigation& nav, PickerState& state, const PlayerPick& pick, const Rights& rights)
 {
-	for (const SlotRows& slot : kSlots)
-		if (id == slot.customize) return rights.editable ? Outcome{std::nullopt, false, slot.slot} : Outcome{};
+	for (const SlotRows& slot : kSlots) {
+		if (!rights.editable) break;
+		if (id == slot.customize) return {std::nullopt, false, slot.slot};
+		if (id == slot.gems) return {std::nullopt, false, std::nullopt, slot.slot};
+	}
 	for (const SlotRows& slot : kSlots) {
 		if (id != slot.fighter) continue;
 		nav.Home();
@@ -176,12 +201,13 @@ Outcome AnswerStage(const std::string& id, MenuNavigation& nav, const PickerStat
 }
 
 // Left and Right on the team page's value rows; none for another row.
-std::optional<PlayerPick> Stepped(const MenuAction& action, PlayerPick pick)
+std::optional<PlayerPick> Stepped(const MenuAction& action, PlayerPick pick, const GemRows& gemRows)
 {
 	for (const SlotRows& slot : kSlots) {
 		picks::SfxtFighter& member = pick.team.*slot.member;
 		if (action.id == slot.costume) member.costume = Clamp(member.costume + action.delta, roster::FighterAt(member.id)->costumes);
 		else if (action.id == slot.colour) return WithColourStep(pick, slot.slot, action.delta);
+		else if (action.id == slot.gems) member.gems = SteppedSet(gemRows[slot.slot == Slot::Point ? 0 : 1], member.gems, action.delta);
 		else continue;
 		return pick;
 	}
@@ -204,8 +230,20 @@ const SlotRows& RowsOf(Slot slot)
 std::optional<Slot> SlotOfRow(std::string_view id)
 {
 	for (const SlotRows& slot : kSlots)
-		if (id == slot.fighter || id == slot.costume || id == slot.colour || id == slot.customize) return slot.slot;
+		if (id == slot.fighter || id == slot.costume || id == slot.colour || id == slot.customize || id == slot.gems) return slot.slot;
 	return std::nullopt;
+}
+
+bool IsGemsRow(std::string_view id)
+{
+	return std::any_of(std::begin(kSlots), std::end(kSlots), [id](const SlotRows& slot) { return id == slot.gems; });
+}
+
+const savegems::Option& ShownSet(const GemRow& row, gems::Choice choice)
+{
+	static const savegems::Option none{gems::Choice::None, "No gems"};
+	const auto at = std::find_if(row.options.begin(), row.options.end(), [&](const savegems::Option& o) { return o.choice == choice; });
+	return at != row.options.end() ? *at : row.options.empty() ? none : row.options.front();
 }
 
 std::string CostumeName(int costume)
@@ -341,7 +379,7 @@ bool Changes(std::string_view id, const Rights& rights)
 	return rights.editable && (id != kFloor || rights.stageMine);
 }
 
-std::vector<MenuEntry> TeamRows(const PlayerPick& pick, const Rights& rights)
+std::vector<MenuEntry> TeamRows(const PlayerPick& pick, const Rights& rights, const GemRows& gemRows)
 {
 	std::vector<MenuEntry> rows;
 	for (const SlotRows& slot : kSlots) {
@@ -354,11 +392,8 @@ std::vector<MenuEntry> TeamRows(const PlayerPick& pick, const Rights& rights)
 			rights.editable ? words::kCustomizeDetail : words::kCustomizeLocked, rights.editable);
 		customize.group = slot.name;
 		rows.push_back(std::move(customize));
+		rows.push_back(GemsRow(slot, gemRows[slot.slot == Slot::Point ? 0 : 1], member.gems, rights));
 	}
-	// SFxT's gems are not read yet (EMBER_PICKS.md, not verified 2): every team plays without them, and the row says so.
-	MenuEntry gems = sf4e::ui::ReadOnlyValue(kGems, words::kGems, loc::T("common.off"), words::kGemsDetail);
-	gems.group = words::kMatch;
-	rows.push_back(std::move(gems));
 	const int stage = StageOf(pick.stage);
 	const char* stageName = stage < 0 ? loc::T("selection.random") : roster::StageAt(stage)->name;
 	rows.push_back(OpensRow(kStage, loc::T("selection.stage"), stageName,
@@ -367,6 +402,7 @@ std::vector<MenuEntry> TeamRows(const PlayerPick& pick, const Rights& rights)
 		rows.push_back(ValueRow(kFloor, words::kFloor, FloorRow(stage, roster::VersusStageOf(pick.stage)->floors), static_cast<int>(floors),
 			&FloorName, words::kMatch, rights));
 	}
+
 	rows.push_back(sf4e::ui::Row(kDone, loc::T("keyboard.done"), loc::T("selection.status_editable")));
 	return rows;
 }
@@ -439,12 +475,12 @@ PlayerPick WithPartnerStep(const PlayerPick& pick, int delta, const Looks& looks
 }
 
 Outcome Answer(const MenuAction& action, const std::string& screen, MenuNavigation& nav, PickerState& state,
-	const PlayerPick& pick, const Rights& rights, const Looks& looks)
+	const PlayerPick& pick, const Rights& rights, const Looks& looks, const GemRows& gemRows)
 {
 	// Opened for one change, Back from the page it opened on goes back to where it came from; from the board, the root,
 	// the menu itself hands Close.
 	if (action.kind == MenuAction::Close || (action.kind == MenuAction::Returned && screen == state.startPage)) return {std::nullopt, true};
-	if (action.kind == MenuAction::Adjust && screen == kTeam && Changes(action.id, rights)) return {Stepped(action, pick), false};
+	if (action.kind == MenuAction::Adjust && screen == kTeam && Changes(action.id, rights)) return {Stepped(action, pick, gemRows), false};
 	if (action.kind != MenuAction::Activate) return {};
 	if (screen == kBoard) return AnswerBoard(action.id, nav, state, pick, rights, looks);
 	if (screen == kTeam) return AnswerTeam(action.id, nav, state, pick, rights);

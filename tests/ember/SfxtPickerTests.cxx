@@ -15,8 +15,11 @@
 #include "common/Localization.hxx"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstring>
+#include <cstdint>
 #include <functional>
+#include <initializer_list>
 #include <span>
 #include <string>
 #include <variant>
@@ -506,4 +509,167 @@ TEST_CASE("the shared screens' steps: the point's colour held at its ends, the p
 	CHECK(stepped.team.point == beside.team.point);
 	CHECK(WithPartnerStep(stepped, -1, looks).team.partner.id == beside.team.partner.id);
 	for (int delta : {1, 7, 30, -5}) CHECK(WithPartnerStep(beside, delta, looks).team.partner.id != beside.team.point.id);
+}
+
+namespace {
+
+// A unit of the gems `ids`, the rest of its slots empty.
+gems::Unit UnitOf(std::initializer_list<std::uint16_t> ids)
+{
+	gems::Unit unit = gems::kEmptyUnit;
+	std::copy(ids.begin(), ids.end(), unit.begin());
+	return unit;
+}
+
+// A file whose "gemSets" holds `entries` (JSON text) for Ryu.
+StoredPicks FileWithRyuSets(const char* entries)
+{
+	nlohmann::json file = nlohmann::json::object();
+	file["gemSets"]["RYU"] = nlohmann::json::parse(entries);
+	return PickFromJson(file);
+}
+
+// Ryu's five sets as a file reads them; five empty ones where it keeps none.
+FighterGemSets RyuSetsRead(const char* entries)
+{
+	const StoredPicks stored = FileWithRyuSets(entries);
+	const auto found = stored.gemSets.find(Id("RYU"));
+	return found == stored.gemSets.end() ? FighterGemSets{} : found->second;
+}
+
+} // namespace
+
+TEST_CASE("the pick file keeps several fighters' gem sets, names and gems, beside the pick")
+{
+	StoredPicks stored;
+	stored.pick = Team("RYU", "KEN");
+	stored.pick.team.point.gems = gems::SavedChoice(2);
+	stored.gemSets[Id("RYU")][1] = {"Rushdown", UnitOf({1, 131})};
+	stored.gemSets[Id("RYU")][4] = {"", UnitOf({19, 1, 2, 56, 58})}; // five gems, unnamed
+	stored.gemSets[Id("KEN")][0] = {"Only a name", gems::kEmptyUnit};
+	stored.gemSets[Id("GUL")][3] = {"Assists", UnitOf({514, 1, 2})};
+	const nlohmann::json text = PickJson(stored);
+
+	const nlohmann::json& ryu = text["gemSets"]["RYU"];
+	REQUIRE(ryu.is_array());
+	CHECK(ryu.size() == 5u);
+	CHECK(ryu[1]["name"] == "Rushdown");
+	CHECK(ryu[1]["gems"] == nlohmann::json::array({1, 131}));
+	CHECK_FALSE(ryu[4].contains("name"));
+	CHECK(ryu[4]["gems"] == nlohmann::json::array({19, 1, 2, 56, 58}));
+	CHECK_FALSE(text["gemSets"]["KEN"][std::size_t{0}].contains("gems"));
+
+	const StoredPicks back = PickFromJson(text);
+	CHECK(back.gemSets == stored.gemSets);
+	// The pick beside them still round trips, a fighter's gem choice with it.
+	CHECK(back.pick.team == stored.pick.team);
+	CHECK(back.pick.team.point.gems == gems::SavedChoice(2));
+}
+
+TEST_CASE("an empty set is {} in the file, and a fighter with no set at all is not written")
+{
+	StoredPicks stored;
+	stored.gemSets[Id("RYU")][2] = {"Mine", UnitOf({1})};
+	const nlohmann::json ryu = PickJson(stored)["gemSets"]["RYU"];
+	for (const int empty : {0, 1, 3, 4}) {
+		CHECK(ryu[empty].is_object());
+		CHECK(ryu[empty].empty());
+	}
+	const FighterGemSets& back = PickFromJson(PickJson(stored)).gemSets.at(Id("RYU"));
+	for (const int empty : {0, 1, 3, 4}) CHECK(back[empty] == GemSet{});
+
+	StoredPicks none;
+	none.gemSets[Id("KEN")] = FighterGemSets{};
+	CHECK_FALSE(PickJson(none).contains("gemSets"));
+	CHECK_FALSE(PickJson(StoredPicks{}).contains("gemSets"));
+}
+
+TEST_CASE("a file from before gem sets loads with none, and its pick intact")
+{
+	const StoredPicks old = PickFromJson(nlohmann::json::parse(R"({
+		"point": {"fighter": "KAZ", "costume": 1, "colour": 2},
+		"partner": {"fighter": "NIN", "costume": 0, "colour": 0},
+		"random": false,
+		"looks": {"KAZ": {"costume": 1, "colour": 2}}
+	})"));
+	CHECK(old.gemSets.empty());
+	CHECK(old.pick.team.point.id == Id("KAZ"));
+	CHECK(old.pick.team.point.costume == 1);
+	CHECK(old.pick.team.point.colour == 2);
+	CHECK(old.pick.team.partner.id == Id("NIN"));
+	CHECK(old.looks.size() == 1u);
+	CHECK(old.pick.team.point.gems == gems::Choice::None);
+}
+
+TEST_CASE("a set's name is cut at 24 bytes, never inside a UTF-8 sequence")
+{
+	const auto nameRead = [](const std::string& name) {
+		nlohmann::json entry = nlohmann::json::object();
+		entry["name"] = name;
+		const std::string entries = nlohmann::json::array({entry}).dump();
+		return FileWithRyuSets(entries.c_str()).gemSets.at(Id("RYU"))[0].name;
+	};
+	const std::string e = "\xc3\xa9";         // two bytes
+	const std::string kana = "\xe3\x81\x82";  // three bytes
+	const std::string emoji = "\xf0\x9f\x98\x80"; // four bytes
+	CHECK(nameRead(std::string(30, 'x')) == std::string(24, 'x'));
+	CHECK(nameRead(std::string(24, 'x')) == std::string(24, 'x'));
+	CHECK(nameRead(std::string(23, 'x') + e) == std::string(23, 'x'));      // the 2-byte character would end at 25
+	CHECK(nameRead(std::string(22, 'x') + e + "tail") == std::string(22, 'x') + e); // ends exactly at 24: kept
+	CHECK(nameRead(std::string(22, 'x') + kana) == std::string(22, 'x'));   // the 3-byte one would end at 25
+	CHECK(nameRead(std::string(21, 'x') + kana + "tail") == std::string(21, 'x') + kana);
+	CHECK(nameRead(std::string(21, 'x') + emoji) == std::string(21, 'x'));  // the 4-byte one would end at 25
+	CHECK(nameRead(std::string(10, 'x') + e + e + e + e + e + e + e + e) == std::string(10, 'x') + e + e + e + e + e + e + e);
+	CHECK(nameRead(emoji + emoji + emoji + emoji + emoji + emoji + emoji) == emoji + emoji + emoji + emoji + emoji + emoji);
+}
+
+TEST_CASE("SetGemSet refuses what the game's rules refuse, a bad index and a bad fighter")
+{
+	const int ryu = Id("RYU");
+	const GemSet twoAssists{"Too dear", UnitOf({514, 518})}; // three slots each: six of five
+	CHECK_FALSE(SetGemSet(ryu, 0, twoAssists));
+	CHECK_FALSE(SetGemSet(ryu, 0, {"Ghost", UnitOf({9999})}));        // no such gem
+	CHECK_FALSE(SetGemSet(ryu, 0, {"Thrice", UnitOf({1, 1, 1})}));    // one gem three times
+	const GemSet fine{"Fine", UnitOf({1, 2, 3})};
+	CHECK_FALSE(SetGemSet(ryu, -1, fine));
+	CHECK_FALSE(SetGemSet(ryu, gems::kSavedUnits, fine));
+	CHECK_FALSE(SetGemSet(-1, 0, fine));
+	CHECK_FALSE(SetGemSet(roster::FighterCount(), 0, fine));
+}
+
+TEST_CASE("each malformed gem set in the file reads as the empty set or a part of it, and none throws")
+{
+	// Not a set: a number, a string, null, an array, a name only of the wrong type.
+	for (const char* entries : {"[7]", "[\"x\"]", "[null]", "[[1, 2]]", "[true]", "[{}]"}) CHECK(RyuSetsRead(entries) == FighterGemSets{});
+	// A name that is no string is no name; the gems beside it stand.
+	CHECK(RyuSetsRead(R"([{"name": 5, "gems": [1]}])")[0] == GemSet{"", UnitOf({1})});
+	CHECK(RyuSetsRead(R"([{"name": null}])") == FighterGemSets{});
+	// Gems that are no unit are none, the name kept.
+	for (const char* gemsValue : {"4", "\"1\"", "null", "{\"0\": 1}", "[1, \"x\"]", "[1, null]", "[1.5]", "[-1]", "[65535]", "[9999]",
+	                              "[70000]", "[1, 2, 3, 19, 56, 58]", "[1, 1, 1]", "[514, 518]"}) {
+		const std::string entries = std::string(R"([{"name": "Keep", "gems": )") + gemsValue + "}]";
+		CHECK(RyuSetsRead(entries.c_str())[0] == GemSet{"Keep", gems::kEmptyUnit});
+	}
+	// Entries past the fifth are dropped; fewer than five leave the rest empty; ids out of order are packed.
+	const FighterGemSets many = RyuSetsRead(R"([{}, {}, {}, {}, {"name": "Fifth"}, {"name": "Sixth"}])");
+	CHECK(many[4].name == "Fifth");
+	CHECK(RyuSetsRead(R"([{"name": "First"}])")[0].name == "First");
+	// A fighter whose entries are all empty, one the roster lacks, entries that are no array and "gemSets" itself not an
+	// object are no sets at all.
+	CHECK(FileWithRyuSets("[{}, {}, 3]").gemSets.empty());
+	CHECK(FileWithRyuSets("{\"name\": \"x\"}").gemSets.empty());
+	CHECK(FileWithRyuSets("\"x\"").gemSets.empty());
+	nlohmann::json ghost = nlohmann::json::object();
+	ghost["gemSets"]["ZZZ"] = nlohmann::json::parse(R"([{"name": "Ghost", "gems": [1]}])");
+	CHECK(PickFromJson(ghost).gemSets.empty());
+	for (const char* notObject : {"5", "null", "[]", "\"x\""}) {
+		nlohmann::json file = nlohmann::json::object();
+		file["gemSets"] = nlohmann::json::parse(notObject);
+		CHECK(PickFromJson(file).gemSets.empty());
+	}
+	// The rest of the file reads whatever the sets hold.
+	nlohmann::json mixed = nlohmann::json::object();
+	mixed["random"] = true;
+	mixed["gemSets"] = 5;
+	CHECK(PickFromJson(mixed).pick.random);
 }

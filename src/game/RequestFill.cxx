@@ -40,6 +40,9 @@ namespace {
 constexpr std::size_t kModeRequest = 0xD0, kModeCharaList = 0xD8;
 // Chara info: the costume customisation block the VS screen's list takes (+0x28).
 constexpr std::size_t kCharaCustom = 0x28;
+// Chara info: the five gem slots (EMBER_VERSUS_RE.md Q2), which the game's select fills from the chosen unit after the
+// ctor sets them empty; Versus's Setting keeps them (VersusLaunch ForceSetting), Training's takes them from here.
+constexpr std::size_t kCharaGems = 0x50;
 
 // What the device-per-slot getter returns: a std::vector<int>'s first, last and end.
 struct DeviceList {
@@ -193,6 +196,7 @@ void WriteFighters(void* request, const LaunchTeams& teams, CharaInfos& info) {
 		field[1] = fighter.costume + 1; // the game counts costumes and colours from 1
 		field[2] = fighter.colour + 1;
 		for (std::size_t cluster = 0; cluster < kPaletteClusters; ++cluster) field[kCharaCustom / sizeof(int) + cluster] = fighter.palette[cluster];
+		std::memcpy(data + kCharaGems, fighter.gems.data(), sizeof fighter.gems);
 		field[3] = 1;
 		reinterpret_cast<CodeFn>(s_writers.charaCode)(data, CodeOf(fighter.code));
 		field[7] = slot & 1; // the partner

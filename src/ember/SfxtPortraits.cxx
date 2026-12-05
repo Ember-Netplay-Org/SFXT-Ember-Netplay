@@ -9,6 +9,29 @@ namespace {
 constexpr std::string_view kSeatEntries[] = {"ch_face_1p.dds", "ch_face_2p.dds"};
 constexpr std::string_view kRandomStageEntry = "stage_icon_RND_fg.dds";
 
+// Where each GemArt is: an icon of gem_icon.emz whole, or a pip of the HUD's gem_cmn.dds (512x128), whose bottom row
+// holds them 32 pixels apart from x 7, y 57, 17x13 each, in the icons' category order then grey (empty) and black.
+struct GemSource {
+	std::string_view file;
+	std::string_view entry;
+	UvRect area;
+};
+constexpr UvRect Pip(int place)
+{
+	const float x = 7.f + 32.f * static_cast<float>(place);
+	return {x / 512.f, 57 / 128.f, (x + 17.f) / 512.f, 70 / 128.f};
+}
+constexpr std::string_view kGemPips = "gem_cmn.dds";
+constexpr GemSource kGemSources[kGemArts] = {
+	{files::kGemIcons, "gemicon_atk.dds", {}}, {files::kGemIcons, "gemicon_def.dds", {}}, {files::kGemIcons, "gemicon_spe.dds", {}},
+	{files::kGemIcons, "gemicon_vit.dds", {}}, {files::kGemIcons, "gemicon_sp.dds", {}}, {files::kGemIcons, "gemicon_ass.dds", {}},
+	{files::kGemIcons, "gemicon_slot.dds", {}}, {files::kGemIcons, "gemicon_time.dds", {}}, {files::kGemIcons, "gemicon_up.dds", {}},
+	{files::kGemIcons, "gemicon_down.dds", {}},
+	{files::kGemHud, kGemPips, Pip(0)}, {files::kGemHud, kGemPips, Pip(1)}, {files::kGemHud, kGemPips, Pip(2)},
+	{files::kGemHud, kGemPips, Pip(3)}, {files::kGemHud, kGemPips, Pip(4)}, {files::kGemHud, kGemPips, Pip(5)},
+	{files::kGemHud, kGemPips, Pip(6)},
+};
+
 // The names of the face archive's entries, and its file; no file when the game has none or it cannot be read.
 struct FaceArchive {
 	std::optional<GameFile> file;
@@ -112,6 +135,13 @@ ArtIndex ArtIndex::Read(const std::filesystem::path& gameRoot, const std::vector
 	}
 	index.randomStage_ = Whole(gameRoot, files::kStageIcons, kRandomStageEntry);
 	for (const std::string& entry : emblemEntries) index.classEmblems_.push_back(Whole(gameRoot, files::kClassEmblems, entry));
+	for (std::size_t art = 0; art < index.gems_.size(); ++art) {
+		const GemSource& source = kGemSources[art];
+		if (auto picture = Whole(gameRoot, source.file, source.entry)) {
+			picture->area = source.area;
+			index.gems_[art] = std::move(*picture);
+		}
+	}
 	return index;
 }
 
@@ -136,6 +166,12 @@ const ArtRef* ArtIndex::Stage(int stage) const
 const ArtRef* ArtIndex::RandomStage() const
 {
 	return PictureOf(randomStage_);
+}
+
+const ArtRef* ArtIndex::Gem(GemArt art) const
+{
+	const auto at = static_cast<std::size_t>(art);
+	return at < gems_.size() ? PictureOf(gems_[at]) : nullptr;
 }
 
 const ArtRef* ArtIndex::ClassEmblem(int index) const

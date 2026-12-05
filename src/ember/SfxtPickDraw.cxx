@@ -1,6 +1,8 @@
 // SFxT's picker drawn (SfxtPickDraw.hxx).
 #include "ember/SfxtPickDraw.hxx"
 
+#include "ember/SfxtGemDraw.hxx"
+#include "ember/SfxtGemText.hxx"
 #include "ember/SfxtLookCache.hxx"
 #include "ember/SfxtSaveColours.hxx"
 #include "ember/SfxtOverlay.hxx"
@@ -233,8 +235,10 @@ void DrawBoardPane(const std::vector<MenuEntry>& entries, MenuNavigation& nav, M
 		const bool hovered = sf4e::ui::PressEntry(nav, entries, e, button, action).hovered;
 		v2::Button(draw, button, e.label, v2::ButtonKind::Secondary, focused, hovered);
 	}
-	v2::Text(draw, gems.min, gems.W(), words::kGems, note, colours.muted);
-	v2::TextEnd(draw, gems.min, gems.W(), loc::T("common.off"), note, colours.muted);
+	const std::string sets = pickpages::ShownSet(view.gems[0], view.pick.team.point.gems).name + " / " +
+		pickpages::ShownSet(view.gems[1], view.pick.team.partner.gems).name;
+	const float label = v2::Text(draw, gems.min, gems.W(), words::kGems, note, colours.muted) + 12 * s;
+	v2::TextEnd(draw, ImVec2(gems.min.x + label, gems.min.y), gems.W() - label, sets, note, colours.muted);
 }
 
 // --- The board -----------------------------------------------------------------------------------------------------
@@ -340,16 +344,33 @@ void DrawLookPane(ImDrawList* draw, v2::Box room, const PlayerPick& pick, Slot s
 	if (const auto chips = costumes::SlotChips(member.id, member.costume, *custom)) DrawChips(draw, ImVec2(room.min.x, y + 4 * s), room.W(), *chips);
 }
 
+// The set of the slot whose Gems row has the focus: its name and the table's rule, then the unit (gemdraw).
+void DrawGemPane(ImDrawList* draw, v2::Box room, const PlayerPick& pick, Slot slot, const pickpages::GemRow& row)
+{
+	const float s = S();
+	const auto& colours = v2::Colors();
+	const pickpages::SlotRows& rows = pickpages::RowsOf(slot);
+	const picks::SfxtFighter& member = pick.team.*rows.member;
+	v2::SectionHeading(draw, room.min, v2::Capitals(std::string(rows.name) + " " + words::kGems));
+	v2::CutTop(room, kHeadingRoom * s);
+	const savegems::Option& set = pickpages::ShownSet(row, member.gems);
+	v2::CutTop(room, v2::Heading(draw, room.min, room.W(), set.name, 20 * s, colours.text), 4 * s);
+	v2::CutTop(room, v2::Heading(draw, room.min, room.W(), row.rule, 13 * s, colours.muted, ImGui::GetFont()), 14 * s);
+	if (const std::optional<gems::Unit> unit = savegems::UnitFor(set.choice, member.id))
+		gemdraw::DrawUnit(draw, room, *unit, gemtext::GameWords());
+}
+
 } // namespace
 
-void DrawTeamPane(const PlayerPick& pick, const std::string& focus)
+void DrawTeamPane(const PlayerPick& pick, const std::string& focus, const pickpages::GemRows& gemRows)
 {
 	const float s = S();
 	ImDrawList* draw = ImGui::GetWindowDrawList();
 	const ImVec2 at = ImGui::GetCursorScreenPos(), size = ImGui::GetContentRegionAvail();
 	v2::Box room{at, ImVec2(at.x + size.x, at.y + size.y)};
 	if (const std::optional<Slot> slot = pickpages::SlotOfRow(focus)) {
-		DrawLookPane(draw, room, pick, *slot);
+		if (pickpages::IsGemsRow(focus)) DrawGemPane(draw, room, pick, *slot, gemRows[*slot == Slot::Point ? 0 : 1]);
+		else DrawLookPane(draw, room, pick, *slot);
 		return;
 	}
 	v2::SectionHeading(draw, room.min, v2::Capitals(words::kTeam));

@@ -49,6 +49,7 @@ std::optional<RoomMatch> RoomMatchNow() {
 	room.rounds = lobby.roundCount;
 	room.roundSeconds = lobby.roundTime.integral;
 	room.seed = match.rngSeed;
+	room.gameRule = lobby.gameRule;
 	return room;
 }
 

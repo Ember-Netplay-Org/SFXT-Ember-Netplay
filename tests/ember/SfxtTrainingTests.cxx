@@ -68,11 +68,11 @@ TEST_CASE("a stage or team the game cannot play is refused with a reason")
 TEST_CASE("the dummy's team and looks round trip in the stored picks, apart from the player's")
 {
 	StoredPicks stored;
-	stored.pick.team = {{roster::FighterIdOf("RYU"), 0, 0}, {roster::FighterIdOf("KEN"), 0, 0}, picks::kGemsOff};
+	stored.pick.team = {{roster::FighterIdOf("RYU"), 0, 0, gems::Choice::Preset1}, {roster::FighterIdOf("KEN"), 0, 0}};
 	stored.pick.random = true;
 	stored.pick.stage = catalog::VersusStageChoices().back();
 	stored.looks[roster::FighterIdOf("RYU")] = {roster::FighterIdOf("RYU"), 2, 3};
-	stored.dummy = picks::SfxtTeam{{roster::FighterIdOf("KAZ"), 1, 4}, {roster::FighterIdOf("JIN"), 0, 2}, picks::kGemsOff};
+	stored.dummy = picks::SfxtTeam{{roster::FighterIdOf("KAZ"), 1, 4}, {roster::FighterIdOf("JIN"), 0, 2, gems::SavedChoice(3)}};
 	stored.dummyLooks[roster::FighterIdOf("KAZ")] = {roster::FighterIdOf("KAZ"), 1, 4};
 	const StoredPicks back = PickFromJson(PickJson(stored));
 	CHECK(back.pick == stored.pick);

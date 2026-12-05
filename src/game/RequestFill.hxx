@@ -29,7 +29,8 @@ namespace sfxt::game {
 // customisation block (chara info +0x28): one palette id per colour cluster of the costume (skin, hair, cloth, ...), as
 // the game's own select copies a save slot's ten ids into it (PaletteIds.hxx).
 // A fighter's five gem slots (chara info +0x50): gem ids of the game's gem table (boost 1..~344, assist 500..562;
-// S 0xF3B500), 0xFFFF for an empty slot. Rooms launch with none; the lab's developer launch may equip some.
+// S 0xF3B500), 0xFFFF for an empty slot. Rooms launch the seat's units (ember/SfxtGems.hxx); the lab's developer
+// launch may equip some.
 using Gems = std::array<std::uint16_t, 5>;
 constexpr Gems kNoGems{0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF};
 struct LaunchFighter {

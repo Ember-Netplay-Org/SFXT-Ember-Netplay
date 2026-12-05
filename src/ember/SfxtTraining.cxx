@@ -50,7 +50,7 @@ std::int64_t PlayedStage(std::int64_t choice)
 	return ember::Catalog().resolveStage(static_cast<int>(choice), ember::game::Game().state.Random(), kNoPool, nullptr, {});
 }
 
-// A team with its custom colours from this player's save, as a seat would carry it to a match.
+// A team with its custom colours and gem units from this player's save, as a seat would carry it to a match.
 picks::SeatTeam SeatOf(const picks::SfxtTeam& team)
 {
 	const sf4e::selection::Pick pick = picks::ToPick(team);

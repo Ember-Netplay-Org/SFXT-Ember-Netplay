@@ -143,6 +143,11 @@ sf4e::ui::SelectionImage PictureStore::RandomStage()
 	return Image(Kind::RandomStage, 0);
 }
 
+sf4e::ui::SelectionImage PictureStore::Gem(art::GemArt art)
+{
+	return Image(Kind::Gem, static_cast<int>(art));
+}
+
 sf4e::ui::SelectionImage PictureStore::Emblem(int classIndex)
 {
 	return Image(Kind::Emblem, classIndex);
@@ -224,6 +229,10 @@ sf4e::ui::SelectionImage PictureStore::Image(Kind kind, int id)
 	case Kind::Emblem:
 		ref = art->pictures.ClassEmblem(id);
 		treatment = {art::kClassEmblemSide, true, true};
+		break;
+	case Kind::Gem:
+		ref = art->pictures.Gem(static_cast<art::GemArt>(id));
+		treatment.maxSide = art::kGemArtSide;
 		break;
 	case Kind::Look: break; // Look's own path (a costume picture Ember wrote)
 	}

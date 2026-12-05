@@ -80,6 +80,8 @@ public:
 	// The emblem of the Battle Class `classIndex` (0 to 9, SfxtRanks.hxx), cut to its painted shape; missing at once for
 	// another index.
 	sf4e::ui::SelectionImage Emblem(int classIndex);
+	// A gem picture (art::GemArt): 32x32 icons and 17x13 pips, never prefetched (the gem pages ask for theirs).
+	sf4e::ui::SelectionImage Gem(art::GemArt art);
 	// A costume's full-body picture, from the file the costume pass wrote (SfxtCostumes::PictureFile; none: not taken
 	// yet, which shows as loading, never as missing). Asked of the decoder the first time it is drawn; at most kLooksKept
 	// stay as textures (the team page shows two fighters' costumes), the least recently drawn go. `revision`: the
@@ -96,7 +98,7 @@ public:
 	static constexpr std::size_t kLooksKept = 12;
 
 private:
-	enum class Kind { Face, Stage, RandomStage, Look, Emblem };
+	enum class Kind { Face, Stage, RandomStage, Look, Emblem, Gem };
 	using Key = std::pair<Kind, int>;
 	struct Picture {
 		ImTextureID texture = 0;

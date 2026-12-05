@@ -3,12 +3,14 @@
 
 #include "ember/SfxtCatalog.hxx"
 #include "ember/SfxtCostumes.hxx"
+#include "ember/SfxtGemDraw.hxx"
 #include "ember/SfxtPickDraw.hxx"
 #include "ember/SfxtPickStore.hxx"
 #include "ember/SfxtOverlay.hxx"
 #include "ember/SfxtPictures.hxx"
 #include "ember/SfxtLook.hxx"
 #include "ember/SfxtRoster.hxx"
+#include "ember/SfxtSaveGems.hxx"
 
 #include "common/Localization.hxx"
 #include "common/MatchWireTypes.hxx"
@@ -88,16 +90,38 @@ void NoteRandom(const PlayerPick& pick, const Looks& looks)
 {
 	RandomNote note;
 	note.random = pick.random;
-	sf4e::selection::ToNative(picks::ToPick(pick.team), note.lobby);
+	const gems::Rule rule = savegems::TableRule();
+	sf4e::selection::ToNative(picks::ToPick(savegems::FittedToRule(pick.team, rule)), note.lobby);
 	for (int fighter = 0; fighter < roster::FighterCount(); ++fighter) {
 		picks::SfxtTeam team = pick.team;
 		team.point = LookIn(looks, fighter);
-		sf4e::selection::ToNative(picks::ToPick(picks::Fitted(team)), note.remembered[static_cast<std::size_t>(fighter)]);
+		sf4e::selection::ToNative(picks::ToPick(savegems::FittedToRule(picks::Fitted(team), rule)), note.remembered[static_cast<std::size_t>(fighter)]);
 	}
 	static std::optional<RandomNote> told;
 	if (told && *told == note) return;
 	told = note;
 	sf4e::NetplayFacade::NoteRandomFighter(note.random, note.lobby, note.remembered);
+}
+
+// Each slot's Gems row this frame: the sets its fighter may carry under the table's rule. The dummy's team (Training) is
+// out of any room, so Casual.
+pickpages::GemRows GemRowsOf(const PlayerPick& pick)
+{
+	const gems::Rule rule = savegems::TableRule();
+	pickpages::GemRows rows;
+	for (const pickpages::SlotRows& slot : pickpages::kSlots)
+		rows[slot.slot == pickpages::Slot::Point ? 0 : 1] = {savegems::OptionsFor((pick.team.*slot.member).id, rule),
+			savegems::RuleLine(rule)};
+	return rows;
+}
+
+// The gem pages' title: "Ryu · gem sets", "Ryu · My set 2 · Gem 3".
+std::string GemTitle(const gempages::Editing& editing, bool setsPage)
+{
+	const roster::Fighter* fighter = roster::FighterAt(editing.fighter);
+	const std::string name = std::string(fighter ? fighter->name : "") + " \xC2\xB7 ";
+	if (setsPage) return name + "gem sets";
+	return name + "My set " + std::to_string(editing.set + 1) + " \xC2\xB7 Gem " + std::to_string(editing.place + 1);
 }
 
 } // namespace
@@ -127,7 +151,7 @@ void SfxtPicker::FillView(const PickSnapshot&, sf4e::ui::ShellView& view)
 	overlay::Pictures().Prefetch();
 	const PlayerPick& pick = CurrentPick(Whose::Player);
 	const char* partner = roster::FighterAt(pick.team.partner.id)->name;
-	view.selectedPick = picks::ToPick(pick.team);
+	view.selectedPick = picks::ToPick(savegems::FittedToRule(pick.team, savegems::TableRule()));
 	view.selectedRandom = pick.random;
 	view.fighterName = TeamName(pick);
 	view.appearanceName = pickpages::LookName(pick.team.point);
@@ -179,15 +203,26 @@ void PickScreen::Draw(const PickSnapshot& snapshot)
 	sf4e::ui::GameMenu::Detail detail;
 	sf4e::ui::GameMenu::Body body;
 	const art::Board board = BoardNow(whose_);
-	const pickdraw::BoardView boardView{board, pick, state_.marked, looks, rights.editable};
-	if (screen == pickpages::kTeam) {
-		entries = pickpages::TeamRows(pick, rights);
+	const pickpages::GemRows gemRows = GemRowsOf(pick);
+	const pickdraw::BoardView boardView{board, pick, state_.marked, looks, rights.editable, gemRows};
+	const GemSet gemSet = GemSetsOf(gems_.fighter)[static_cast<std::size_t>(gems_.set)];
+	if (const bool setsPage = screen == gempages::kSetsPage; setsPage || screen == gempages::kListPage) {
+		const gemtext::Words& words = gemtext::GameWords();
+		entries = setsPage ? gempages::SetRows(gems_, gemSet, words, rights.editable) : gempages::ListRows(gems_, gemSet, words, rights.editable);
+		title = GemTitle(gems_, setsPage);
+		status = DetailOf(entries, nav.Focus());
+		menu_.customDetail = true;
+		menu_.paneWidth = pickdraw::kPaneWidth;
+		if (setsPage) detail = [this, &gemSet](const std::string&) { gemdraw::DrawSetPane(gems_, gemSet); };
+		else detail = [this, &gemSet](const std::string& focus) { gemdraw::DrawListPane(gems_, gemSet, focus); };
+	} else if (screen == pickpages::kTeam) {
+		entries = pickpages::TeamRows(pick, rights, gemRows);
 		title = TeamName(pick);
 		status = loc::T(rights.editable ? "selection.status_adjust" : "selection.locked_detail");
 		// The team and the stage's card beside the rows, as wide as the board's pane.
 		menu_.customDetail = true;
 		menu_.paneWidth = pickdraw::kPaneWidth;
-		detail = [&pick](const std::string& focus) { pickdraw::DrawTeamPane(pick, focus); };
+		detail = [&pick, &gemRows](const std::string& focus) { pickdraw::DrawTeamPane(pick, focus, gemRows); };
 	} else if (screen == pickpages::kStagePage) {
 		entries = pickpages::StageCards(StageOrderNow(), rights);
 		title = loc::T("selection.stage_title");
@@ -205,9 +240,14 @@ void PickScreen::Draw(const PickSnapshot& snapshot)
 	if (!notice_.empty() && ImGui::GetTime() < noticeUntil_) status = notice_;
 	const MenuAction action = menu_.Draw(title.c_str(), entries, status.c_str(), detail, 1, {}, body);
 	if (action.kind == MenuAction::Shortcut) sf4e::ui::ForwardMenuAction(action);
-	const pickpages::Outcome outcome = pickpages::Answer(action, screen, nav, state_, pick, rights, looks);
+	const pickpages::Outcome outcome = pickpages::Answer(action, screen, nav, state_, pick, rights, looks, gemRows);
 	if (outcome.store) SetPick(*outcome.store, whose_);
 	if (outcome.customize) OpenEditor(pick.team.*pickpages::RowsOf(*outcome.customize).member);
+	if (outcome.gemSets) {
+		const picks::SfxtFighter& member = pick.team.*pickpages::RowsOf(*outcome.gemSets).member;
+		gempages::Open(nav, gems_, member.id, member.gems);
+	}
+	AnswerGems(action, screen, gemSet, rights.editable);
 	if (outcome.close) sf4e::ui::ForwardMenuAction({MenuAction::Close});
 }
 
@@ -225,6 +265,14 @@ void PickScreen::TakeEditedColours()
 	const int fighter = roster::FighterIdOf(result->asked.fighter.c_str());
 	SetPick(pickpages::WithEditedColours(CurrentPick(whose_), fighter, result->editedCostume, result->editedSlot), whose_);
 	Notice("Colours saved: " + pickpages::CostumeName(result->editedCostume) + ", Custom " + std::to_string(result->editedSlot + 1));
+}
+
+void PickScreen::AnswerGems(const MenuAction& action, const std::string& screen, const GemSet& set, bool editable)
+{
+	const gempages::Outcome outcome = gempages::Answer(action, screen, menu_.navigation, gems_, set, editable);
+	if (outcome.store && !SetGemSet(gems_.fighter, gems_.set, *outcome.store)) Notice("This set could not be saved.");
+	if (outcome.copyFromSave) Notice(gempages::CopiedLine(savegems::CopyFromGameSave()));
+	if (!outcome.notice.empty()) Notice(outcome.notice);
 }
 
 void PickScreen::Notice(std::string text)

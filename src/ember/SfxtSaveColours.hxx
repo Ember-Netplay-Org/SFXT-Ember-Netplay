@@ -22,7 +22,8 @@ namespace sfxte::costumes {
 const sfxt::game::SaveRead& SavedRecord(const char* code);
 
 // The seat's payload for the pick the runtime sends (GameState::SeatPayloadFor): each custom colour's ten ids from the
-// save as it holds them now; a fighter whose record cannot be read goes in its own colours (logged).
+// save as it holds them now, a fighter whose record cannot be read going in its own colours (logged); and the gem units
+// the pick's choices give (SfxtSaveGems UnitsOf).
 sf4e::selection::SeatPayload PayloadFor(const sf4e::selection::Pick& pick);
 
 // An 8-bit colour of the Customize palette, or a cluster in the costume's own colours (ids 0 and 1: files 1 and 2).

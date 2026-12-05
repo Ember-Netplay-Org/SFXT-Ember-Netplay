@@ -29,8 +29,8 @@
 //          +0x18, +0x5C            last word, the record's last word               (two copies' dumps, 2026-12-03:
 //                                  (create-request's stack record)                  +0x5C 0x0F on one, 0 on the other)
 //   +0x94 charas +0x18 voice       the game's select: local sound option           0                            local option
-//   +0x94 charas +0x50..+0x59 gems the game's select: local gem set                the launch's (kNoGems:       gems off in rooms
-//                                                                                  five 0xFFFF words)
+//   +0x94 charas +0x50..+0x59 gems the game's select: local gem set                the launch's (the seat's     the same ids on both
+//                                                                                  unit, gems::Unit)            machines
 //   +0x94 charas +0x5A, +0x68      chara info ctor leaves them (stack bytes)       0                            stack bytes differ per machine
 //   +0xB8, +0xBC screen            ScreenSettings +0x18, +0x1C                     1, 1                         a default save's
 //   +0xC0, +0xC4 screen            ScreenSettings +0x04, +0x08 less/more 100 when  NOT FORCED: this machine's   presentation only (the HUD's

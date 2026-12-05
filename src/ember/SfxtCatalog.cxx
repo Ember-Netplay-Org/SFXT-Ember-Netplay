@@ -2,6 +2,7 @@
 // this file only hands them to Ember's shared code in its shape.
 #include "ember/SfxtCatalog.hxx"
 
+#include "ember/SfxtGems.hxx"
 #include "ember/SfxtLook.hxx"
 #include "ember/SfxtPick.hxx"
 #include "ember/SfxtRoster.hxx"
@@ -111,6 +112,16 @@ ember::Lineup ShownTeam(const Pick& pick)
 	return {{{team.point.id, team.point.costume, team.point.colour}, {named ? team.partner.id : -1, team.partner.costume, team.partner.colour}}, 2};
 }
 
+// The table's gem rule (gems::Rule), its choices in the rule's numbers.
+constexpr const char* kGemRuleChoices[] = {"Standard", "Casual", "Off"};
+static_assert(std::size(kGemRuleChoices) == gems::kRules, "a name for every gem rule");
+static_assert(static_cast<int>(gems::Rule::Standard) == 0 && static_cast<int>(gems::Rule::Casual) == 1 &&
+	static_cast<int>(gems::Rule::Off) == 2, "the names follow the rule's numbers");
+constexpr ember::GameRule kGemRule = {"Gems",
+	"Standard: each fighter carries one of the standard gem sets or Capcom's two presets for it, chosen as a whole set. "
+	"Casual: any set, the ones players built in the game's Gem Customize screen too. Off: no gems.",
+	kGemRuleChoices, gems::kRules};
+
 ember::GameCatalog MakeCatalog()
 {
 	return {roster::FighterCount(), roster::kMaxCostumes, looks::kColourChoices,
@@ -119,7 +130,7 @@ ember::GameCatalog MakeCatalog()
 		{roster::FighterIdOf("RYU"), roster::FighterIdOf("KAZ"), roster::FighterIdOf("CNL"), roster::FighterIdOf("NIN")},
 		static_cast<int>(kRandomStage), &FighterLocked, &AvailablePick, &NormalizePick, &ResolveStage, &FighterName, &CostumeCount, RosterOrder().data(),
 		kRoundCounts, static_cast<int>(std::size(kRoundCounts)), kRoundTimes, static_cast<int>(std::size(kRoundTimes)),
-		false, false, false, &ShownTeam, static_cast<int>(picks::kPayloadBytes), &picks::ValidSeat};
+		false, false, false, &ShownTeam, static_cast<int>(picks::kPayloadBytes), &picks::ValidSeat, &kGemRule};
 }
 
 } // namespace
