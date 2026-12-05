@@ -10,6 +10,7 @@
 #include <map>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 namespace sfxte::gempages {
 
@@ -205,11 +206,12 @@ std::vector<MenuEntry> SetRows(const GemSet& set, const gemtext::Words& words, b
 
 std::vector<ListedGem> Listed(const gemtext::Words& words)
 {
-	// Each gem with what may tell it from another of the same name and condition, in the order its row adds them: what
-	// it does and for how long, its cost, its number.
+	// Each gem with what may tell it from another of the same name and condition: first what it does that they do not all
+	// do (an effect, how long, a penalty), then, while two still read alike, its cost, then its number.
 	struct Telling {
 		ListedGem gem;
-		std::array<std::string, 3> more;
+		std::vector<std::string> does;
+		std::array<std::string, 2> more;
 	};
 	std::vector<Telling> tellings;
 	for (int category = 0; category < gemtext::kCategories; ++category) {
@@ -217,19 +219,29 @@ std::vector<ListedGem> Listed(const gemtext::Words& words)
 		for (const gems::GemRecord& gem : gems::All()) {
 			if (gemtext::CategoryOf(gem) != category) continue;
 			gemtext::GemSheet sheet = gemtext::SheetOf(gem, words);
-			std::string does;
-			for (const gemtext::GemLine& effect : sheet.effects) does += (does.empty() ? "" : gemtext::kSeparator) + effect.text;
-			if (!sheet.duration.empty()) does += (does.empty() ? "" : gemtext::kSeparator) + sheet.duration;
-			tellings.push_back({{gem.id, category, std::move(sheet.name), std::move(sheet.condition), group},
-				{std::move(does), std::move(sheet.slots), lines::kNumber + std::to_string(gem.number)}});
+			std::vector<std::string> does;
+			for (gemtext::GemLine& effect : sheet.effects) does.push_back(std::move(effect.text));
+			for (std::string* part : {&sheet.duration, &sheet.penalty})
+				if (!part->empty()) does.push_back(std::move(*part));
+			tellings.push_back({{gem.id, category, std::move(sheet.name), std::move(sheet.condition), group}, std::move(does),
+				{std::move(sheet.slots), lines::kNumber + std::to_string(gem.number)}});
 		}
+	}
+	const auto add = [](std::string& tells, const std::string& part) { tells += (tells.empty() ? "" : gemtext::kSeparator) + part; };
+	std::map<std::pair<std::string, std::string>, std::vector<Telling*>> alike;
+	for (Telling& t : tellings) alike[{t.gem.name, t.gem.tells}].push_back(&t);
+	for (const auto& [read, group] : alike) {
+		if (group.size() < 2) continue;
+		for (Telling* t : group)
+			for (const std::string& part : t->does)
+				if (!std::ranges::all_of(group, [&](const Telling* other) { return std::ranges::find(other->does, part) != other->does.end(); }))
+					add(t->gem.tells, part);
 	}
 	for (std::size_t part = 0; part < std::tuple_size_v<decltype(Telling::more)>; ++part) {
 		std::map<std::pair<std::string, std::string>, int> seen;
 		for (const Telling& t : tellings) ++seen[{t.gem.name, t.gem.tells}];
 		for (Telling& t : tellings)
-			if (seen[{t.gem.name, t.gem.tells}] > 1 && !t.more[part].empty())
-				t.gem.tells += (t.gem.tells.empty() ? "" : gemtext::kSeparator) + t.more[part];
+			if (seen[{t.gem.name, t.gem.tells}] > 1 && !t.more[part].empty()) add(t.gem.tells, t.more[part]);
 	}
 	std::vector<ListedGem> listed;
 	listed.reserve(tellings.size());
