@@ -1,13 +1,14 @@
 #pragma once
 
 // The costume pictures on disk (docs/design/EMBER_COSTUMES.md, "The pass" and "The framing rule"), all under
-// `<settings>\looks\`:
-//   <CODE>-<costume>.src.png  the source grab the pass took (preview::kSourceBox: the editor's whole model side)
-//   <CODE>-<costume>.cut.png  in LookStyle::CutOut, the figure cut out of the same box (preview::SolveCutOut), RGBA,
+// `<settings>\looks\`, each look's files named by its key's stem (SfxtLookStamp FileName: "RYU-1" a costume's own
+// colours, "RYU-1-c2-<ids>" a custom slot's, taken as the player left the editor):
+//   <stem>.src.png            the source grab (preview::kSourceBox: the editor's whole model side)
+//   <stem>.cut.png            in LookStyle::CutOut, the figure cut out of the same box (preview::SolveCutOut), RGBA,
 //                             premultiplied (light without coverage, a glow, keeps its colour at alpha 0)
 //   backdrop.png              the editor's backdrop, the per-pixel mode of the grabs (preview::Backdrop), once the pass
 //                             has taken every look
-//   <CODE>-<costume>.png      the picture the picker shows: the figure fitted by the framing rule (preview::FitFigure);
+//   <stem>.png                the picture the picker shows: the figure fitted by the framing rule (preview::FitFigure);
 //                             a cut-out's box is its coverage (RGBA, straight alpha for the picker's blend), a walled
 //                             one's is what differs from the backdrop (RGB) or, before the backdrop is known, the
 //                             standing frame at the model's place. A look whose cut-out could not be made (logged)
@@ -57,18 +58,20 @@ enum class Opening { Reading, Open, Unavailable };
 Opening OpenLooks(const CacheStamp& stamp);
 // A look whose picture is in the folder.
 bool HasLook(const LookKey& key);
-// A look's picture: its file, and whether it is the figure cut out (else the walled picture, an opaque rectangle).
+// A look's picture: its file, whether it is the figure cut out (else the walled picture, an opaque rectangle), and the
+// custom slot whose colours it shows (none: the costume's own).
 struct LookPicture {
 	std::filesystem::path file;
 	bool cutOut = false;
+	std::optional<int> customSlot;
 };
-// The picture of `fighter` (a roster id) in `costume`, once its look is taken.
-std::optional<LookPicture> PictureFile(int fighter, int costume);
+// The picture of `key`, once its look is taken.
+std::optional<LookPicture> PictureFile(const LookKey& key);
 // Grows each time a picture is written again: the picker lets its decoded ones go.
 std::uint32_t PicturesRevision();
 // Hands `sources` to the writer as `key`'s: its cut-out, source and picture are encoded and written there, and the look
-// joins the index once they are (TakeWrittenLook). `note` rides along to the report (what the grab held). The pass hands
-// over one look per settle of the editor (CostumePass::kSettleFrames), far slower than the writer takes them.
+// joins the index once they are (TakeWrittenLook); a custom slot's other picture (other ids) goes then, the slot keeps
+// one. `note` rides along to the report (what the grab held). A visit hands over one look as the player leaves.
 void WriteLook(const LookKey& key, sfxt::preview::LookSources sources, std::string note);
 // A look the writer has finished with: written (its picture is in the folder), or why not.
 struct LookWritten {

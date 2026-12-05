@@ -80,11 +80,13 @@ public:
 	// The emblem of the Battle Class `classIndex` (0 to 9, SfxtRanks.hxx), cut to its painted shape; missing at once for
 	// another index.
 	sf4e::ui::SelectionImage Emblem(int classIndex);
-	// A costume's full-body picture, from the file the costume pass wrote (SfxtCostumes::PictureFile; none: not taken
-	// yet, which shows as loading, never as missing). Asked of the decoder the first time it is drawn; at most kLooksKept
-	// stay as textures (the team page shows two fighters' costumes), the least recently drawn go. `revision`: the
-	// pictures' (SfxtLookCache PicturesRevision); a picture of another revision is decoded again.
-	sf4e::ui::SelectionImage Look(int fighter, int costume, const std::optional<std::filesystem::path>& file, std::uint32_t revision);
+	// A costume's full-body picture in its own colours or custom slot `customSlot`'s, from its file in the pictures'
+	// folder (SfxtCostumes PictureFor; none: not taken yet, which shows as loading, never as missing). Asked of the
+	// decoder the first time it is drawn; at most kLooksKept stay as textures (the team page shows two fighters'
+	// costumes), the least recently drawn go. `revision`: the pictures' (SfxtLookCache PicturesRevision); a picture of
+	// another revision, or from another file (a custom slot's other colours), is decoded again.
+	sf4e::ui::SelectionImage Look(int fighter, int costume, std::optional<int> customSlot, const std::optional<std::filesystem::path>& file,
+		std::uint32_t revision);
 	// Asks the decoder for every picture the picker shows that is not ready: every face, then every Versus stage and
 	// Random's. Once all are, the archive the decoder kept for them goes, and the time they took is logged.
 	void Prefetch();
@@ -97,6 +99,12 @@ public:
 
 private:
 	enum class Kind { Face, Stage, RandomStage, Look, Emblem };
+	// Which picture a look's texture was made from: the folder's revision and the file.
+	struct LookVersion {
+		std::uint32_t revision = 0;
+		std::filesystem::path file;
+		bool operator==(const LookVersion&) const = default;
+	};
 	using Key = std::pair<Kind, int>;
 	struct Picture {
 		ImTextureID texture = 0;
@@ -104,7 +112,7 @@ private:
 		bool missing = false;
 		bool loading = false;       // with the decoder (no texture yet; kept through a device change)
 		int drawn = 0;              // the frame it was last asked for (a look's eviction)
-		std::uint32_t revision = 0; // a look's file revision
+		LookVersion version;        // a look's
 	};
 	// A picture the decoder is done with: its pixels (BGRA), or why there are none.
 	struct Decoded {
@@ -118,9 +126,9 @@ private:
 
 	// The game's picture of a kind as it stands (not a Look); asked of the decoder the first time.
 	sf4e::ui::SelectionImage Image(Kind kind, int id);
-	// Hands the decoder a picture to read (`revision`: a look's); its texture is made by the frame that takes it.
-	void Ask(Key key, std::uint32_t revision, std::function<Decoded()> decode);
-	void Made(Key key, std::uint32_t revision, const Decoded& decoded, std::chrono::steady_clock::duration took);
+	// Hands the decoder a picture to read (`version`: a look's); its texture is made by the frame that takes it.
+	void Ask(Key key, LookVersion version, std::function<Decoded()> decode);
+	void Made(Key key, const LookVersion& version, const Decoded& decoded, std::chrono::steady_clock::duration took);
 	void ForgetOldestLook();
 	void ReleaseAll();
 
