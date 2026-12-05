@@ -43,6 +43,11 @@ std::string Card(const char* code)
 	return CardOf(Id(code));
 }
 
+// Each slot's Gems row as a Casual table offers it to a fighter with Capcom's presets and no sets of their own.
+const GemRow kGemRow{{{gems::Choice::None, "No gems"}, {gems::Choice::Preset1, "Capcom set 1"}, {gems::Choice::Preset2, "Capcom set 2"}},
+	"Any set, your own too."};
+const GemRows kGemRows{kGemRow, kGemRow};
+
 // The game's select board as its layout file has it (chara_select/selector_layout.emz: blank cells round an 8 by 8
 // box, its corners empty, Random left of Guile), every code a roster fighter.
 constexpr char kFighterLayout[] =
@@ -234,7 +239,7 @@ TEST_CASE("saving the point marks the partner on its card; saving the partner op
 	Open(SelectionStart::Board, pick, nav, state);
 	CHECK(state.marked == Slot::Point);
 	CHECK(nav.Focus() == Card("RYU"));
-	Outcome outcome = Answer(Activate(Card("GUL")), kBoard, nav, state, pick, {}, looks);
+	Outcome outcome = Answer(Activate(Card("GUL")), kBoard, nav, state, pick, {}, looks, kGemRows);
 	REQUIRE(outcome.store);
 	CHECK_FALSE(outcome.close);
 	// Guile in the look he last wore; Ken stays the partner, and the board now fills the partner, on Ken.
@@ -244,7 +249,7 @@ TEST_CASE("saving the point marks the partner on its card; saving the partner op
 	CHECK(nav.Screen() == kBoard);
 	CHECK(nav.Focus() == Card("KEN"));
 	pick = *outcome.store;
-	outcome = Answer(Activate(Card("CNL")), kBoard, nav, state, pick, {}, looks);
+	outcome = Answer(Activate(Card("CNL")), kBoard, nav, state, pick, {}, looks, kGemRows);
 	REQUIRE(outcome.store);
 	CHECK(outcome.store->team.partner.id == Id("CNL"));
 	CHECK(nav.Screen() == kTeam);
@@ -254,7 +259,7 @@ TEST_CASE("saving the point marks the partner on its card; saving the partner op
 	PlayerPick kept = Team("RYU", "KEN");
 	state.marked = Slot::Partner;
 	nav.Home();
-	outcome = Answer(Activate(Card("KEN")), kBoard, nav, state, kept, {}, {});
+	outcome = Answer(Activate(Card("KEN")), kBoard, nav, state, kept, {}, {}, kGemRows);
 	REQUIRE(outcome.store);
 	CHECK(*outcome.store == kept);
 	CHECK(nav.Screen() == kTeam);
@@ -287,7 +292,7 @@ TEST_CASE("Random fills the point only, and a fighter chosen for the point ends 
 	const art::Board board = GameBoard();
 	const std::vector<sf4e::ui::MenuEntry> pointBoard = BoardEntries(board, pick, Slot::Point, {});
 	CHECK(EntryOf(pointBoard, kRandomCard)->enabled);
-	const Outcome outcome = Answer(Activate(kRandomCard), kBoard, nav, state, pick, {}, {});
+	const Outcome outcome = Answer(Activate(kRandomCard), kBoard, nav, state, pick, {}, {}, kGemRows);
 	REQUIRE(outcome.store);
 	CHECK(outcome.store->random);
 	CHECK(outcome.store->team == pick.team);
@@ -301,7 +306,7 @@ TEST_CASE("Random fills the point only, and a fighter chosen for the point ends 
 	const sf4e::ui::MenuEntry* random = EntryOf(partnerBoard, kRandomCard);
 	CHECK_FALSE(random->enabled);
 	CHECK(random->detail == words::kRandomPointOnly);
-	CHECK_FALSE(Answer(Activate(kRandomCard), kBoard, nav, state, pick, {}, {}).store);
+	CHECK_FALSE(Answer(Activate(kRandomCard), kBoard, nav, state, pick, {}, {}, kGemRows).store);
 	CHECK_FALSE(WithFighter(pick, Slot::Point, Id("GUL"), {}).random);
 	CHECK(WithFighter(pick, Slot::Partner, Id("GUL"), {}).random);
 	// The last roll stands for no card: it is no taken tile, and the partner may be that fighter.
@@ -312,57 +317,73 @@ TEST_CASE("Random fills the point only, and a fighter chosen for the point ends 
 	CHECK(picks::ValidTeam(rolledPartner.team));
 }
 
-TEST_CASE("the team page: both fighters' costume and colour rows, Gems off, and Floor only for a stage with floors")
+TEST_CASE("the team page: both fighters' costume, colour and Gems rows, and Floor only for a stage with floors")
 {
 	using roster::Floors;
 	PlayerPick pick = Team("RYU", "PCM");
 	pick.stage = roster::StageChoice(roster::StageIdOf("UWZ"), Floors::All());
-	std::vector<sf4e::ui::MenuEntry> rows = TeamRows(pick, {});
+	std::vector<sf4e::ui::MenuEntry> rows = TeamRows(pick, {}, kGemRows);
 	for (const SlotRows& slot : kSlots)
 		for (const char* id : {slot.fighter, slot.costume, slot.colour}) CHECK_MESSAGE(EntryOf(rows, id), id);
 	CHECK(EntryOf(rows, kSlots[0].costume)->enabled);
 	CHECK_FALSE(EntryOf(rows, kSlots[1].costume)->enabled); // Pac-Man has one costume
 	CHECK(EntryOf(rows, kSlots[1].colour)->choices.size() == static_cast<std::size_t>(looks::kColourChoices));
-	CHECK_FALSE(EntryOf(rows, kGems)->enabled);
+	// Each Gems row steps the sets its row offers and opens the editor (Select), showing the member's set.
+	for (const SlotRows& slot : kSlots) {
+		const sf4e::ui::MenuEntry* gemsRow = EntryOf(rows, slot.gems);
+		REQUIRE_MESSAGE(gemsRow, slot.gems);
+		CHECK(gemsRow->adjustable);
+		CHECK(gemsRow->opens);
+		CHECK(gemsRow->value == "No gems");
+	}
 	CHECK_FALSE(EntryOf(rows, kFloor));
 	for (const char* code : {"JUR", "HFP", "MSR"}) {
 		// All floors first (the game's own default), then each floor.
 		pick.stage = roster::StageChoice(roster::StageIdOf(code), Floors::All());
-		const std::vector<sf4e::ui::MenuEntry> withFloors = TeamRows(pick, {});
+		const std::vector<sf4e::ui::MenuEntry> withFloors = TeamRows(pick, {}, kGemRows);
 		const sf4e::ui::MenuEntry* floor = EntryOf(withFloors, kFloor);
 		REQUIRE_MESSAGE(floor, code);
 		CHECK(floor->value == words::kAllFloors);
 		CHECK(floor->choices.size() == static_cast<std::size_t>(roster::StageAt(roster::StageIdOf(code))->floors + 1));
 		pick.stage = roster::StageChoice(roster::StageIdOf(code), Floors::Fixed(0));
-		CHECK(EntryOf(TeamRows(pick, {}), kFloor)->value == "1");
+		CHECK(EntryOf(TeamRows(pick, {}, kGemRows), kFloor)->value == "1");
 	}
 	pick.stage = catalog::kRandomStage;
-	const std::vector<sf4e::ui::MenuEntry> random = TeamRows(pick, {});
+	const std::vector<sf4e::ui::MenuEntry> random = TeamRows(pick, {}, kGemRows);
 	CHECK_FALSE(EntryOf(random, kFloor));
 	// Left and Right step in range and are stored; the floor only where the stage is this player's.
 	sf4e::ui::MenuNavigation nav;
 	PickerState state;
 	pick.stage = roster::StageChoice(roster::StageIdOf("MSR"), Floors::All());
-	Outcome outcome = Answer(Adjust(kFloor, 1), kTeam, nav, state, pick, {}, {});
+	Outcome outcome = Answer(Adjust(kFloor, 1), kTeam, nav, state, pick, {}, {}, kGemRows);
 	REQUIRE(outcome.store);
 	CHECK(roster::VersusStageOf(outcome.store->stage)->floors == Floors::Fixed(0));
 	pick.stage = roster::StageChoice(roster::StageIdOf("MSR"), Floors::Fixed(0));
-	outcome = Answer(Adjust(kFloor, -1), kTeam, nav, state, pick, {}, {});
+	outcome = Answer(Adjust(kFloor, -1), kTeam, nav, state, pick, {}, {}, kGemRows);
 	CHECK(roster::VersusStageOf(outcome.store->stage)->floors == Floors::All());
-	CHECK_FALSE(Answer(Adjust(kFloor, 1), kTeam, nav, state, pick, {true, false}, {}).store);
+	CHECK_FALSE(Answer(Adjust(kFloor, 1), kTeam, nav, state, pick, {true, false}, {}, kGemRows).store);
 	pick.team.point.costume = 2;
-	outcome = Answer(Adjust(kSlots[0].costume, 1), kTeam, nav, state, pick, {}, {});
+	outcome = Answer(Adjust(kSlots[0].costume, 1), kTeam, nav, state, pick, {}, {}, kGemRows);
 	CHECK(outcome.store->team.point.costume == 2);
-	outcome = Answer(Adjust(kSlots[1].colour, -1), kTeam, nav, state, pick, {}, {});
+	outcome = Answer(Adjust(kSlots[1].colour, -1), kTeam, nav, state, pick, {}, {}, kGemRows);
 	CHECK(outcome.store->team.partner.colour == 0);
-	CHECK_FALSE(Answer(Adjust(kSlots[0].colour, 1), kTeam, nav, state, pick, {false, true}, {}).store);
+	CHECK_FALSE(Answer(Adjust(kSlots[0].colour, 1), kTeam, nav, state, pick, {false, true}, {}, kGemRows).store);
+	// Left and Right step a member's set along the row, held at the ends; Select opens that member's own sets, but not
+	// while the pick is locked.
+	outcome = Answer(Adjust(kSlots[1].gems, 1), kTeam, nav, state, pick, {}, {}, kGemRows);
+	REQUIRE(outcome.store);
+	CHECK(outcome.store->team.partner.gems == gems::Choice::Preset1);
+	pick.team.partner.gems = gems::Choice::Preset2;
+	CHECK(Answer(Adjust(kSlots[1].gems, 1), kTeam, nav, state, pick, {}, {}, kGemRows).store->team.partner.gems == gems::Choice::Preset2);
+	CHECK(Answer(Activate(kSlots[1].gems), kTeam, nav, state, pick, {}, {}, kGemRows).gemSets == Slot::Partner);
+	CHECK_FALSE(Answer(Activate(kSlots[0].gems), kTeam, nav, state, pick, {false, true}, {}, kGemRows).gemSets);
 	// Point and Partner open the board with that slot marked; Done closes.
 	nav.Push(kTeam);
-	CHECK_FALSE(Answer(Activate(kSlots[1].fighter), kTeam, nav, state, pick, {}, {}).close);
+	CHECK_FALSE(Answer(Activate(kSlots[1].fighter), kTeam, nav, state, pick, {}, {}, kGemRows).close);
 	CHECK(nav.Screen() == kBoard);
 	CHECK(state.marked == Slot::Partner);
 	CHECK(nav.Focus() == Card("PCM"));
-	CHECK(Answer(Activate(kDone), kTeam, nav, state, pick, {}, {}).close);
+	CHECK(Answer(Activate(kDone), kTeam, nav, state, pick, {}, {}, kGemRows).close);
 }
 
 TEST_CASE("the stage page: Random first, then the game's own order, and only the seat that owns the stage chooses")
@@ -386,20 +407,20 @@ TEST_CASE("the stage page: Random first, then the game's own order, and only the
 	sf4e::ui::MenuNavigation nav;
 	PickerState state;
 	nav.Push(kTeam);
-	CHECK_FALSE(Answer(Activate(kStage), kTeam, nav, state, pick, {true, false}, {}).store);
+	CHECK_FALSE(Answer(Activate(kStage), kTeam, nav, state, pick, {true, false}, {}, kGemRows).store);
 	CHECK(nav.Screen() == kStagePage); // P2 sees the cards
 	CHECK(nav.Focus() == StageCardOf(pick.stage));
 	CHECK_FALSE(Answer(Activate(StageCardOf(roster::StageChoice(roster::StageIdOf("UWZ"), roster::Floors::All()))), kStagePage, nav, state, pick,
-		{true, false}, {}).store);
+		{true, false}, {}, kGemRows).store);
 	// P1: the same stage keeps its floor choice, another starts with all its floors; the page goes back to the team.
-	Outcome outcome = Answer(Activate(StageCardOf(pick.stage)), kStagePage, nav, state, pick, {}, {});
+	Outcome outcome = Answer(Activate(StageCardOf(pick.stage)), kStagePage, nav, state, pick, {}, {}, kGemRows);
 	CHECK(outcome.store->stage == pick.stage);
 	CHECK(nav.Screen() == kTeam);
 	nav.Push(kStagePage);
-	outcome = Answer(Activate(StageCardOf(roster::StageChoice(roster::StageIdOf("JUR"), roster::Floors::Fixed(1)))), kStagePage, nav, state, pick, {}, {});
+	outcome = Answer(Activate(StageCardOf(roster::StageChoice(roster::StageIdOf("JUR"), roster::Floors::Fixed(1)))), kStagePage, nav, state, pick, {}, {}, kGemRows);
 	CHECK(outcome.store->stage == roster::StageChoice(roster::StageIdOf("JUR"), roster::Floors::All()));
 	nav.Push(kStagePage);
-	outcome = Answer(Activate(kRandomStageCard), kStagePage, nav, state, pick, {}, {});
+	outcome = Answer(Activate(kRandomStageCard), kStagePage, nav, state, pick, {}, {}, kGemRows);
 	CHECK(outcome.store->stage == catalog::kRandomStage);
 	CHECK_FALSE(outcome.close);
 }
@@ -431,31 +452,31 @@ TEST_CASE("each way the shell opens the picker starts on its page, and the chang
 	// The room's Fighter: point, then partner, then back to the room.
 	Open(SelectionStart::Roster, pick, nav, state);
 	CHECK(nav.Screen() == kBoard);
-	pick = *Answer(Activate(Card("GUL")), kBoard, nav, state, pick, {}, {}).store;
-	CHECK(Answer(Activate(Card("ABL")), kBoard, nav, state, pick, {}, {}).close);
+	pick = *Answer(Activate(Card("GUL")), kBoard, nav, state, pick, {}, {}, kGemRows).store;
+	CHECK(Answer(Activate(Card("ABL")), kBoard, nav, state, pick, {}, {}, kGemRows).close);
 	// The table's Partner: the board on the partner.
 	Open(SelectionStart::Ultras, pick, nav, state);
 	CHECK(state.marked == Slot::Partner);
 	CHECK(nav.Focus() == Card("KEN"));
-	CHECK(Answer(Activate(Card("CNL")), kBoard, nav, state, pick, {}, {}).close);
+	CHECK(Answer(Activate(Card("CNL")), kBoard, nav, state, pick, {}, {}, kGemRows).close);
 	// The table's Stage: the stage page over the team page; a stage closes it, and so does Back from it.
 	Open(SelectionStart::Stage, pick, nav, state);
 	CHECK(nav.Screen() == kStagePage);
 	CHECK(nav.Focus() == StageCardOf(pick.stage));
-	CHECK(Answer(Activate(kRandomStageCard), kStagePage, nav, state, pick, {}, {}).close);
+	CHECK(Answer(Activate(kRandomStageCard), kStagePage, nav, state, pick, {}, {}, kGemRows).close);
 	sf4e::ui::MenuAction back;
 	back.kind = sf4e::ui::MenuAction::Returned;
-	CHECK(Answer(back, kStagePage, nav, state, pick, {}, {}).close);
+	CHECK(Answer(back, kStagePage, nav, state, pick, {}, {}, kGemRows).close);
 	// The table's costume: the team page on the point's costume; Back from it closes, a step does not.
 	Open(SelectionStart::Costumes, pick, nav, state);
 	CHECK(nav.Screen() == kTeam);
 	CHECK(nav.Focus() == kSlots[0].costume);
-	CHECK_FALSE(Answer(Adjust(kSlots[0].costume, 1), kTeam, nav, state, pick, {}, {}).close);
-	CHECK(Answer(back, kTeam, nav, state, pick, {}, {}).close);
+	CHECK_FALSE(Answer(Adjust(kSlots[0].costume, 1), kTeam, nav, state, pick, {}, {}, kGemRows).close);
+	CHECK(Answer(back, kTeam, nav, state, pick, {}, {}, kGemRows).close);
 	// From the board (Home's Fighter select), Back from the team page goes back to the board.
 	Open(SelectionStart::Board, pick, nav, state);
 	nav.Push(kTeam);
-	CHECK_FALSE(Answer(back, kTeam, nav, state, pick, {}, {}).close);
+	CHECK_FALSE(Answer(back, kTeam, nav, state, pick, {}, {}, kGemRows).close);
 }
 
 TEST_CASE("the pick file keeps the team, Random, the stage and every fighter's last look")

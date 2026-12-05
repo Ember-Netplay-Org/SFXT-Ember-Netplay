@@ -193,7 +193,7 @@ TEST_CASE("hostile M4S bytes are refused")
 		{"wrong magic", wrongMagic, ArchiveError::NotAnArchive},
 		{"nothing", {}, ArchiveError::NotAnArchive},
 		{"shorter than its header", Bytes(good.begin(), good.begin() + 8), ArchiveError::Corrupt},
-		{"a count over kMaxEntries", withWord(16, static_cast<std::uint32_t>(kMaxEntries + 1)), ArchiveError::Corrupt},
+		{"a count over kMaxEntries", withWord(16, static_cast<std::uint32_t>(sfxte::text::kMaxEntries + 1)), ArchiveError::Corrupt},
 		{"a count of rows the buffer does not have", withWord(16, 2), ArchiveError::Corrupt},
 		{"a table past the end", withWord(20, static_cast<std::uint32_t>(good.size() + 1)), ArchiveError::Corrupt},
 		{"a table inside the header", withWord(20, 20), ArchiveError::Corrupt},
