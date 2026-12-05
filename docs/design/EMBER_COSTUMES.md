@@ -468,3 +468,19 @@ Asked: clean cut-outs with no model, by drawing the same pose over black and ove
 - **Windows, again** (the final build, the kept looks recropped by rule 5 in 42 s): the same pictures. One of two starts
   logged the game thread stuck in the frame limiter at the main menu for minutes before the pass could start (`hang:`
   lines; the other start had one 5 s stall and went on): before any costume code runs, left with the integration line.
+
+### G. The picture of the player's colours (2026-12-05, laptop under Proton, lab build, one copy)
+
+`sfxt-costume-run.sh`: SFXT_DEV_EDIT opens the editor on the pick's point (Ryu, Original, Custom 1); in-process presses
+open Skin's palette, move a row down and choose, then the editor's Back.
+
+- **c1** (the editor's Back given the select's way into the editor): `CustomizeCharaMenu Transit CharaSelect`, then
+  `CustomizeChara Transit Back`: the mode ended, no picture. The second entry replaced it.
+- **c2**: the presses landed on Normal 1 (the colours saved 0.0.0.0.0.0.0.0.0.0, the costume's own): no picture asked,
+  as it should be.
+- **c3**: the editor saved 4.0.0.0.0.0.0.0.0.0; the main menu took input 1.2 s after the Back, Ember entered the mode
+  again (`MainMenuBackToCustomize Transit CustomizeChara`, straight into the editor on Ryu), the editor left with no
+  change, and `RYU-1-c1-04000000000000000000.png` was taken (cut out, 28 ms in the game's frames, 78 ms written):
+  4.6 s from the player's Back to the main menu again, the shell shown after. The picture is the red-skinned Ryu
+  (the workspace's `notes\sfxt\costumes\custom-picture-2026-12-05`). A stray Back of the script's at the second entry's
+  start did not stop it.
