@@ -45,6 +45,23 @@ constexpr ember::ShellTheme kTheme = {
 // already.
 constexpr ember::PictureShapes kPictures = {128.f, 128.f, true, ember::ScreenTreatment::Clean};
 
+// SFxT's battle HUD (the cockpit), measured in a room's fight at 1920x1080 (2026-12-04) and read in a 1280x720 frame,
+// scaled evenly to fit and centred. The plates are the game's "PLAYER1" and "PLAYER2" labels over the life bars (x
+// 121-209 and 1066-1157, y 63-74; the bars start at y 85), which the split layout covers with the room's names, as SF4
+// Ember covers USF4's. Across the top the HUD ends with the round marks under the bars (y 149-175), at y 176; in the
+// bottom corners it starts with the cross gauges (y 606), and between them (to x 427, from 853) the bottom is clear to
+// the foot. SFxT's own screen adjust moves the cockpit (game/Setting.hxx), which Ember does not read: the measure is at
+// the default.
+constexpr ember::BattleHud kBattleHud = {
+	1280.f, 720.f,
+	{{117.f, 60.f, 213.f, 77.f}, {1063.f, 60.f, 1161.f, 77.f}},
+	false,
+	{{117.f, 60.f, 213.f, 77.f}, {1063.f, 60.f, 1161.f, 77.f}},
+	176.f,
+	604.f,
+	false,
+};
+
 constexpr ember::ProductIdentity kSfxtEmber = {
 	{
 		"SFxT Ember",
@@ -57,8 +74,7 @@ constexpr ember::ProductIdentity kSfxtEmber = {
 		// is a surface of its own, the game's menu never shows through it.
 		L"brand/sfxt-ember-menu-background.png",
 		&kTheme,
-		// SFxT's battle HUD is measured with the match strip (M4); until then USF4's.
-		nullptr,
+		&kBattleHud,
 		// A seat shows a fighter only where its player shared a pick: SFxT Ember has no profile main yet.
 		true,
 		false,
