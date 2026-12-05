@@ -4,11 +4,10 @@
 cmake_minimum_required(VERSION 3.25)
 project(sfxt_ember LANGUAGES CXX RC)
 
-set(SFXT_VERSION "0.1.0")
-# SFxT Ember on the Ember library starts its own line, as SFV Ember did: 0.1.0-beta.<n> (tag v0.1.0-beta.<n>), one up for
-# each beta package (shown as "Beta <n>"); empty for a release. It sorts below FRaccie's 1.0.0-beta.15 on purpose: a new
-# line, published as a pre-release.
-set(SFXT_PRERELEASE "beta.2")
+set(SFXT_VERSION "1.0.0")
+# SFxT Ember on the Ember library carries on FRaccie's numbering: 1.0.0-beta.<n> (tag v1.0.0-beta.<n>, shown as
+# "Beta <n>"), one up for each beta package after his Beta 15; empty for a release. Published as a pre-release.
+set(SFXT_PRERELEASE "beta.16")
 
 # The version, for the log, the version resources and the package names. A nightly build appends a suffix
 # (scripts/build.ps1 -VersionSuffix -nightly.<date>.<commit>); version.txt holds the whole of it for the scripts.
