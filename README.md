@@ -1,8 +1,8 @@
 # SFxT Ember Netplay
 
 Rollback netplay for **Street Fighter X Tekken** (PC, 32-bit) on the Ember library, the library SF4 Ember and SFV Ember
-use. Current version: 0.1.0 Beta 2. This line's numbers start at 0.1.0 and replace the 1.0.0-beta builds before it;
-their rooms and this one's do not meet. A match is the game's own offline Versus started by the injected sidecar from
+use. Current version: Beta 16 (1.0.0-beta.16). It carries on the numbering of the 1.0.0-beta builds before it (Beta 15
+and older) and replaces them; their rooms and this one's do not meet. A match is the game's own offline Versus started by the injected sidecar from
 the room's picks, with Ember's own GGPO rollback over the game's mementos; the game's native online mode is not used.
 Players use Ember's screens over the game (F10, or Start on a pad at the main menu): Online play, private rooms joined
 by invitation with tables, Arcade and King of the hill floors, Ember's picker with a picture of every costume, room
@@ -42,11 +42,11 @@ triplet, and builds for x86 only. Windows needs Visual Studio 2022+ (C++ workloa
 cross-compiles with clang-cl and runs the tests through Wine
 ([docs/guides/LAPTOP_BUILD.md](docs/guides/LAPTOP_BUILD.md)).
 
-The library is branch `sfxt/lib` of [Confetti3/SF4-Ember-Netplay](https://github.com/Confetti3/SF4-Ember-Netplay);
-Beta 2 is built against library commit `bff2daa63` (tag `sfxt-lib-0.1.0-beta.2`):
+The library is branch `sfxt/lib` of [Ember-Netplay-Org/SF4-Ember-Netplay](https://github.com/Ember-Netplay-Org/SF4-Ember-Netplay);
+Beta 16 is built against library commit `bff2daa63` (tag `sfxt-lib-0.1.0-beta.2`):
 
 ```powershell
-git clone -b sfxt/lib https://github.com/Confetti3/SF4-Ember-Netplay ember-library
+git clone -b sfxt/lib https://github.com/Ember-Netplay-Org/SF4-Ember-Netplay ember-library
 git -C ember-library checkout sfxt-lib-0.1.0-beta.2
 scripts\build.ps1 -EmberRoot C:\path\to\ember-library -Vcpkg C:\path\to\vcpkg   # out\sfxt\SfxtLauncher.exe, SfxtSidecar.dll, SfxtPatch.exe, xlive.dll; then ctest
 ```
