@@ -139,24 +139,23 @@ struct HolderLayout {
 	std::uint32_t entrySize;
 	std::span<const MaskGroup> entryGroups;
 	std::uint32_t listsAt; // the first category list, from the holder
+	std::size_t lists;
 };
 constexpr std::uint32_t kHolderEntries = 4; // every holder's entries vector, after its vftable
-constexpr HolderLayout kAttackHolder{0x54, kAttackEntry, 0x9C}; // C 0x478D00: 6 lists
-constexpr HolderLayout kHitHolder{0x50, kHitEntry, 0x98};       // C 0x478F00: 3 groups of 4 lists
-constexpr HolderLayout kBodyHolder{0x34, kBodyEntry, 0x14};     // C 0x479110: 1 list
-template <std::size_t Lists>
-constexpr std::array<HashedVector, 1 + Lists> Holder(std::uint32_t holder, const HolderLayout& h) {
-	std::array<HashedVector, 1 + Lists> r{};
-	r[0] = {holder + kHolderEntries, h.entrySize, h.entryGroups};
-	for (std::size_t i = 0; i < Lists; ++i)
-		r[1 + i] = Vector(holder + h.listsAt + kVectorSize * static_cast<std::uint32_t>(i), Pointers);
+constexpr HolderLayout kAttackHolder{0x54, kAttackEntry, 0x9C, 6}; // C 0x478D00
+constexpr HolderLayout kHitHolder{0x50, kHitEntry, 0x98, 12};      // C 0x478F00: 3 groups of 4 lists
+constexpr HolderLayout kBodyHolder{0x34, kBodyEntry, 0x14, 1};     // C 0x479110
+template <const HolderLayout& H> constexpr std::array<HashedVector, 1 + H.lists> Holder(std::uint32_t holder) {
+	std::array<HashedVector, 1 + H.lists> r{};
+	r[0] = {holder + kHolderEntries, H.entrySize, H.entryGroups};
+	for (std::size_t i = 0; i < H.lists; ++i)
+		r[1 + i] = Vector(holder + H.listsAt + kVectorSize * static_cast<std::uint32_t>(i), Pointers);
 	return r;
 }
 // The three holders, from the attack holder's entries vector: the hit holder 0x20C after it, the body holder 0x364.
 constexpr auto ActionHolders(std::uint32_t attackVector) {
 	const std::uint32_t attack = attackVector - kHolderEntries;
-	return Join(Holder<6>(attack, kAttackHolder), Holder<12>(attack + 0x20C, kHitHolder),
-	            Holder<1>(attack + 0x364, kBodyHolder));
+	return Join(Holder<kAttackHolder>(attack), Holder<kHitHolder>(attack + 0x20C), Holder<kBodyHolder>(attack + 0x364));
 }
 
 // Chara::Detail::Actor, the fighter (his "Chara@Battle@SFTK@XG@@" rows; the coordinator was excluded from them).
