@@ -38,26 +38,23 @@ void HudUndo::InstallInto(HookSet& hooks, const BattleAddresses& a, const void* 
 }
 
 void HudUndo::BeginBattle() {
-	active_ = true;
-	rewind_.reset();
+	count_ = 0;
 }
 
 void HudUndo::EndBattle() {
-	active_ = false;
-	rewind_.reset();
+	count_.reset();
 }
 
 HudUndo::Rewind::Rewind(HudUndo& hud, int records) : hud_(hud) {
-	if (hud_.active_) hud_.rewind_ = records;
+	if (hud_.count_) hud_.count_ = records;
 }
 
 HudUndo::Rewind::~Rewind() {
-	hud_.rewind_.reset();
+	if (hud_.count_) hud_.count_ = 0;
 }
 
 int HudUndo::UndoCount(int engineCount) const {
-	if (!active_) return engineCount;
-	return rewind_.value_or(0);
+	return count_.value_or(engineCount);
 }
 
 } // namespace sfxt::game

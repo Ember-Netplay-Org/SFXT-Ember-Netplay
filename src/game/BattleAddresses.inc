@@ -74,7 +74,7 @@ VTABLE(objects, itemActor, 0xE3C0A4, 0xE37074, ".?AVItemActor@Battle@SFTK@XG@@")
 VTABLE(objects, itemBlrMask, 0xE3BDB4, 0xE36D84, ".?AVItemActor_BLR_Mask@Battle@SFTK@XG@@")
 VTABLE(objects, itemBlrClaw, 0xE3BE74, 0xE36E44, ".?AVItemActor_BLR_Claw@Battle@SFTK@XG@@")
 VTABLE(objects, itemCdyKnife, 0xE3BFCC, 0xE36F9C, ".?AVItemActor_CDY_Knife@Battle@SFTK@XG@@")
-// The HUD cockpit (HudUndo.hxx): +0x54 its data, whose +0x44 holds the point indices' cache at +8 (both exes).
+// The HUD cockpit, found by the lab's tag reader (lab/TeamWatch.cxx, which holds its offsets; both exes).
 VTABLE(objects, hudCockpit, 0xE3C744, 0xE37714, ".?AVActor@Detail@Cockpit@HUD@Battle@SFTK@XG@@")
 
 // GameMementoKey: EMBER_ROLLBACK_CORE.md section 10 ([IDA], signatures of 24 and 16 bytes). Checks and audit only.

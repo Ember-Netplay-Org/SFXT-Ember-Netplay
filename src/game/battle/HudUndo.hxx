@@ -50,8 +50,7 @@ public:
 	int UndoCount(int engineCount) const;
 
 private:
-	bool active_ = false;
-	std::optional<int> rewind_; // inside a Rewind: the records to undo
+	std::optional<int> count_; // none outside a netplay battle (the engine counts); inside one a Rewind's records, else 0
 };
 
 } // namespace sfxt::game
