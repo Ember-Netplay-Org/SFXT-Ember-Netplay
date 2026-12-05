@@ -115,6 +115,13 @@ pickpages::GemRows GemRowsOf(const PlayerPick& pick)
 	return rows;
 }
 
+// Every gem as the list shows it, in the game's words: built at the list's first visit (the words never change).
+const std::vector<gempages::ListedGem>& ListedGems()
+{
+	static const std::vector<gempages::ListedGem> listed = gempages::Listed(gemtext::GameWords());
+	return listed;
+}
+
 // The gem pages' title: "Ryu · gem sets", "Ryu · My set 2 · Gem 3".
 std::string GemTitle(const gempages::Editing& editing, bool setsPage)
 {
@@ -208,9 +215,8 @@ void PickScreen::Draw(const PickSnapshot& snapshot)
 	const GemSet gemSet = GemSetsOf(gems_.fighter)[static_cast<std::size_t>(gems_.set)];
 	const bool setsPage = screen == gempages::kSetsPage, gemPage = setsPage || screen == gempages::kListPage;
 	if (gemPage) {
-		if (!setsPage && listedGems_.empty()) listedGems_ = gempages::Listed(gemtext::GameWords());
 		entries = setsPage ? gempages::SetRows(gems_, gemSet, gemtext::GameWords(), rights.editable)
-						   : gempages::ListRows(gems_, gemSet, listedGems_, rights.editable);
+						   : gempages::ListRows(gems_, gemSet, ListedGems(), rights.editable);
 		title = GemTitle(gems_, setsPage);
 		status = DetailOf(entries, nav.Focus());
 		menu_.customDetail = true;

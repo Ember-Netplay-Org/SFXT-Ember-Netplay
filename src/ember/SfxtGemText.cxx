@@ -30,7 +30,6 @@ constexpr const char* kDuration = "ID_GMC_NAM_1203";
 // 1480 ("Movement speed"), which nothing else names.
 constexpr std::string_view kMissingSpeedLabel = "ID_GMC_NAM_1473";
 constexpr std::string_view kSpeedLabel = "ID_GMC_NAM_1480";
-// Between a boost gem's type and its category: "Boost Gem", U+00B7, "Attack".
 // How a line shows its number (GemEffect::display, GemPenalty::display).
 constexpr int kShownAsRate = 2;
 constexpr int kFramesPerSecond = 60;
