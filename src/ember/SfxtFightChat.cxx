@@ -18,9 +18,10 @@ std::atomic<bool> s_chordHeld{false};
 
 } // namespace
 
-sf4e::ui::FightChatSeat Seat(const sf4e::NetplayFacade::RuntimeSnapshot& snapshot, bool shellShown)
+sf4e::ui::FightChatSeat Seat(const sf4e::NetplayFacade::RuntimeSnapshot& snapshot, bool shellShown, sf4e::ui::MatchStripBox strip)
 {
 	sf4e::ui::FightChatSeat seat;
+	seat.strip = strip;
 	seat.fighting = seat.fighter = sf4e::netplay::Fighting(snapshot.session.match);
 	seat.clear = !shellShown;
 	seat.focused = overlay::GameWindowFocused();
