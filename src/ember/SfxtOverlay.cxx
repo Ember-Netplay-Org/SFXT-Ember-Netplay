@@ -1,12 +1,14 @@
 // Ember's interface over SFxT's Direct3D 9 frames (SfxtOverlay.hxx).
 #include "ember/SfxtOverlay.hxx"
 
+#include "ember/SfxtBackdrop.hxx"
 #include "ember/SfxtPictures.hxx"
 #include "game/D3D9Hooks.hxx"
 #include "game/ModulePlace.hxx"
 #include "sfxt/Sfxt.hxx"
 
 #include "ui/GameMenu.hxx"
+#include "ui/MenuBackdrop.hxx"
 #include "ui/OverlayLifecycle.hxx"
 #include "ui/SelectionArt.hxx"
 #include "ui/SelectionArtD3D9.hxx"
@@ -105,12 +107,15 @@ void TakeDevice(IDirect3DDevice9* device)
 {
 	const sf4e::ui::OverlayLifecycle::Change change(s_lifecycle);
 	sf4e::ui::SetMenuArt(nullptr);
+	sf4e::menu_backdrop::ArtGone(); // its pictures are the old art's textures
 	s_art.reset();
 	if (s_device) ImGui_ImplDX9_Shutdown();
 	ImGui_ImplDX9_Init(device);
 	s_art = std::make_unique<sf4e::ui::SelectionArt>(sf4e::ui::D3D9TextureUploader(device), sfxt::game::GameFolder(),
 		sfxt::game::SidecarFolder() + L"\\assets\\selection", [](const std::string& line) { sfxt::Log("art: %s", line.c_str()); });
 	sf4e::ui::SetMenuArt(s_art.get());
+	// The game's own pictures behind the shell's pages (SfxtBackdrop.hxx), loaded through the art above; once a session.
+	sf4e::menu_backdrop::Install(backdrop::Catalog());
 	s_device = device;
 	++s_deviceGeneration;
 }

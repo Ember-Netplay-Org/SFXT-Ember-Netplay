@@ -14,6 +14,7 @@
 #include "sfxt/Sfxt.hxx"
 
 #include "common/Localization.hxx"
+#include "common/MenuBackdropRules.hxx"
 #include "common/MenuInputCapture.hxx"
 #include "common/NativeMenuLock.hxx"
 #include "common/PadKind.hxx"
@@ -22,6 +23,7 @@
 #include "sf4e/sf4e__ShellHost.hxx"
 #include "ui/ControllerNavigation.hxx"
 #include "ui/GameMenu.hxx"
+#include "ui/MenuBackdrop.hxx"
 #include "ui/OverlayPresentation.hxx"
 #include "ui/PassiveHint.hxx"
 #include "ui/Theme.hxx"
@@ -201,6 +203,19 @@ sf4e::ui::MatchStripBox DrawMatchHud(const facade::PresentationSnapshot& frame, 
 	return preferences.showMatchHud ? sf4e::ui::MatchStripGeometry(strip).panel : sf4e::ui::MatchStripBox{};
 }
 
+// The game's own pictures behind the shell's pages (ui/MenuBackdrop.hxx, SfxtBackdrop.hxx), as SF4 Ember's overlay places
+// them: only with the shell over the game's main menu and nothing played, watched or replayed. Before the shell draws.
+void FollowBackdrop(Shell& shell, const Snapshot& snapshot)
+{
+	sf4e::backdrop::Surface surface;
+	surface.shellShown = shell.presentation.Visible();
+	surface.mainMenu = snapshot.menuContext == input::MenuContext::MainMenu;
+	surface.fighting = sf4e::netplay::Fighting(snapshot.session.match) || shell.frame->ggpoSessionActive;
+	surface.watching = snapshot.watchedGame.Active();
+	surface.replaying = snapshot.replays.playback.playback;
+	sf4e::menu_backdrop::Frame(surface, snapshot.preferences.menuArtwork, shell.host.Shell().Navigation().Screen(), sf4e::ui::MenuArt());
+}
+
 // Inside ImGui's frame: the shell shown, or its hidden work. Before the runtime runs, the main menu says Ember is starting
 // (the game data's fingerprint or the helper's process is still on its way: a busy PC can take most of a minute).
 overlay::OverlayUi::Shown Draw()
@@ -227,6 +242,7 @@ overlay::OverlayUi::Shown Draw()
 		sf4e::ui::SetMenuGlyphs(snapshot.menuController.deviceType, snapshot.menuController.menu, snapshot.promptBrand);
 	if (presentation.Reopened()) shell.host.Shell().ShowPlay();
 	shell.game.FollowRandom(snapshot);
+	FollowBackdrop(shell, snapshot);
 	const sf4e::ui::MatchStripBox strip = DrawMatchHud(*shell.frame, presentation.Visible());
 	const sf4e::ui::FightChatSeat seat = fightchat::Seat(snapshot, presentation.Visible(), strip);
 	// A quick line is for its moment: one asked while the shell is shown is dropped, not sent once it hides.
