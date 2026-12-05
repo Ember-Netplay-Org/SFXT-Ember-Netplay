@@ -42,7 +42,7 @@ target_include_directories(sfxt_ember PRIVATE "${SFXT_GENERATED}")
 # whose definitions must be the ones linked, ahead of the package's own imgui_impl_win32. ember_d3d9_art is the library's
 # Direct3D 9 picture uploader for SelectionArt.
 target_link_libraries(sfxt_ember PUBLIC ember_runtime ember_neutral ember_d3d9_art sfxt_ember_adapter sfxt_ember_product sfxt_picker_art sfxt_game sfxt_ember_headers
-    imgui::imgui nlohmann_json::nlohmann_json spdlog::spdlog d3d9 xinput9_1_0 bcrypt)
+    imgui::imgui nlohmann_json::nlohmann_json spdlog::spdlog d3d9 bcrypt)
 target_compile_options(sfxt_ember PRIVATE /W4 /WX /permissive- "/d1trimfile:${SFXT_SOURCE_ROOT}")
 # clang-cl's warnings that the library's own headers raise under /W4, which the library turns off on its targets
 # (cmake/ember-library), turned off here too.

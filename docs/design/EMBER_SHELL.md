@@ -124,9 +124,25 @@ Room on screen: ImGui lays out in the game's backbuffer pixels (`ImGui_ImplWin32
   window is open. `HandleOverlayMessage` swallows them, but key releases still reach the game. At a locked main menu,
   key presses never reach the game.
 - **F10** belongs to Ember wherever the shell can show. Start on the pad opens the shell at the main menu.
-- **Pads Ember reads.** The menu's device is the first connected XInput pad, else the keyboard. Its directions (D-pad or
-  left stick) and its A, B, Start and View go through the runtime's menu sample (`Input::ReadController`).
-  DirectInput sticks drive only the game's own menus for now.
+- **Pads Ember reads.** Ember's menus read the four XInput slots as the game last read them (`pads/PadRecord`), so
+  they see what the game sees. The menu's device is the slot pressed last, else the first connected slot, else the
+  keyboard. Its directions (D-pad or left stick) and its A, B, Start and View go through the runtime's menu sample
+  (`Input::ReadController`).
+- **The controller layer (src/pads).** SFV Ember's model: SDL3 runs on a thread of its own (`pads/LayerThread`) and
+  reads every pad the game does not read through XInput itself (a PlayStation or Switch pad, a stick in its PlayStation
+  or DirectInput mode). The library's `Slots` places each in an XInput slot no real XInput pad holds.
+  - The sidecar patches SFTK.exe's imports in `DllMain`, before the game's input driver starts: `XINPUT1_3.dll` #2, #3
+    and #4 (GetState, SetState, GetCapabilities) answer a layer slot from `pads/PadSlots`, and every read is recorded
+    for Ember's menus. A layer slot reads as a wired gamepad (never an arcade stick, whose right stick and triggers the
+    game reads differently).
+  - `DINPUT8.dll!DirectInput8Create` waits for the layer to place the pads (at most 3 s), then hands the game the
+    library's `DirectInputFilter`, which hides the DirectInput copy of every pad the layer serves. The game enumerates
+    its DirectInput devices once, at the input driver's start, so a copy hidden there never becomes a game device.
+  - The title's fast boot pick (`Match.cxx`, `fastboot::PadsPlaced`) waits until the layer has settled and the game
+    has read every slot once more, then gives player 1 the slot pressed last.
+  - `controllerLayer` in Ember's settings (on by default) turns the layer off; the game then reads its pads as before.
+  - Not served: a stick SDL cannot map stays a DirectInput device, which the game plays with and Ember's menus cannot
+    read. The Controllers page's button layouts are SF4's alone (`SettingsFeatures::padLayer` stays off, as in SFV).
 
 ## What M3 and later must connect
 

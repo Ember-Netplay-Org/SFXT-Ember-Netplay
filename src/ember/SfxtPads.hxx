@@ -1,11 +1,9 @@
 #pragma once
 
-// The pads Ember's shell reads in SFxT: XInput's four slots, read through XInputGetState as the game reads its own (its
-// PadDevice is an XInput slot), in the library's layouts (common/PadKind.hxx). The keyboard reaches Ember's menu
-// through the window's messages (the overlay), so it needs no reading here. DirectInput sticks are not read: the game's
-// own menus take them, Ember's do not yet. Any thread.
-
-#include <cstdint>
+// The pads Ember's shell reads in SFxT: XInput's four slots as the game last read them (pads/PadRecord), in the library's
+// layouts (common/PadKind.hxx). The controller layer (pads/PadSlots) answers a slot no real XInput pad holds with a
+// PlayStation or Switch pad, or a DirectInput stick, so every pad the game plays with reads here too. The keyboard
+// reaches Ember's menu through the window's messages (the overlay), so it needs no reading here. Any thread.
 
 namespace sfxte::pads {
 

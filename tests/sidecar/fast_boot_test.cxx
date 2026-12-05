@@ -1,8 +1,10 @@
 // Fast boot's rules (FastBoot.hxx, docs/design/online/FAST_BOOT.md): SFXT_FAST_BOOT, the AutoSave row swap, the end
-// of the boot, the title press and its re-arms, the pad it goes on, the countdown patch on a read-execute page (the
-// game's .text) and the launcher's sfxt.env setting.
+// of the boot, the title press and its re-arms, the pad it goes on and when it may pick it, the countdown patch on a
+// read-execute page (the game's .text) and the launcher's sfxt.env setting.
 #include <windows.h>
 
+#include <array>
+#include <cstdint>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -149,6 +151,26 @@ void Devices() {
 	const bool none[8] = {};
 	CHECK_EQ(PickDevice(devices(none)), -1);
 	CHECK_EQ(PickDevice({}), -1);
+	// The XInput slot the player pressed last wins over an earlier connected pad, unless it has gone.
+	const bool padsOneThree[8] = {false, true, false, true, false, true, true, true};
+	std::vector<Device> pressedThree = devices(padsOneThree);
+	pressedThree[3].pressedLast = true;
+	CHECK_EQ(PickDevice(pressedThree), 3);
+	pressedThree[3].connected = false;
+	CHECK_EQ(PickDevice(pressedThree), 1);
+}
+
+// The pick waits for the controller layer to settle, then, when it placed the pads, for every slot to be read again.
+void Placed() {
+	using Reads = std::array<uint64_t, 4>;
+	PadsPlaced off;
+	CHECK(!off.Update(false, false, Reads{}));          // still starting
+	CHECK(off.Update(true, false, Reads{}));            // off or failed: nothing to wait for
+	PadsPlaced placed;
+	CHECK(!placed.Update(false, true, Reads{1, 1, 1, 1}));
+	CHECK(!placed.Update(true, true, Reads{4, 1, 1, 1})); // the reads when it settled
+	CHECK(!placed.Update(true, true, Reads{9, 2, 2, 1})); // slot 3 not read since
+	CHECK(placed.Update(true, true, Reads{9, 2, 2, 2}));
 }
 
 // titleWait's countdown as Community 0x9F80DB.. has it, with the jmp to the epilogue after it.
@@ -222,6 +244,7 @@ int main() {
 	DoneDisarms();
 	Pads();
 	Devices();
+	Placed();
 	Notices();
 	Countdowns();
 	EnvFile();

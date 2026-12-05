@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -53,15 +54,31 @@ private:
 int PickPad(const int (&devices)[4]);
 
 // At the first title no menu pad has a device: the game gives one to the pad that a device's Start reaches first.
-// Fast boot gives menu pad 0 a device itself, the one the player most likely holds: the first connected one that is
-// not a keyboard or a mouse (by RTTI class name), else the first connected one. connected is the device's own
-// status (vf7 == 0; FAST_BOOT_CHECK.md): the four XInput slots are always listed, and an empty slot 0 got the
-// title's Start and with it the active controller (FAST_BOOT.md §7 risk 1). -1 when none is connected.
+// Fast boot gives menu pad 0 a device itself, the one the player most likely holds: the connected one the player
+// pressed last, else the first connected one that is not a keyboard or a mouse (by RTTI class name), else the first
+// connected one. connected is the device's own status (vf7 == 0; FAST_BOOT_CHECK.md): the four XInput slots are always
+// listed, and an empty slot 0 got the title's Start and with it the active controller (FAST_BOOT.md §7 risk 1).
+// pressedLast: the XInput slot the player pressed last (pads/PadRecord), the only device whose presses the sidecar
+// sees before the title. -1 when none is connected.
 struct Device {
 	std::string className;
 	bool connected;
+	bool pressedLast = false;
 };
 int PickDevice(const std::vector<Device>& devices);
+
+// The pick waits for the pads to be where they will stay: for the controller layer to place them (pads/PadSlots
+// Settled), then, when it placed any, for the game to read every XInput slot once more, so a slot the layer answers
+// reads connected (the game reads an empty slot on every fourth pad update, pads/PadRecord Reads). Called on each
+// armed title frame; true from the frame the pick may happen.
+class PadsPlaced {
+public:
+	bool Update(bool layerSettled, bool layerPlaced, const std::array<uint64_t, 4>& reads);
+
+private:
+	bool settled_ = false;
+	std::array<uint64_t, 4> since_{};
+};
 
 // The game's own notices on the way to Ember (NOTICES.md 3-4; Kate, 2026-12-04: after the start a player never handles
 // the game's menus): the save question a new player meets after Start at the title (Ember's own Documents start empty,

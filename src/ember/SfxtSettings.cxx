@@ -3,11 +3,14 @@
 
 #include "sfxt/Sfxt.hxx"
 
+#include "netplay/BoolPreferenceJson.hxx"
+#include "netplay/PlayerPreferences.hxx"
 #include "netplay/SettingsStore.hxx"
 #include "netplay/SettingsWriter.hxx"
 
 #include <windows.h>
 
+#include <exception>
 #include <memory>
 
 namespace sfxte::settings {
@@ -78,6 +81,25 @@ bool Pending()
 std::string Error()
 {
 	return s_writer ? s_writer->GetStatus().error : std::string();
+}
+
+bool SavedControllerLayer()
+{
+	const bool fallback = sf4e::netplay::PlayerPreferences{}.controllerLayer;
+	std::string error;
+	const std::optional<nlohmann::json> saved = ReadSaved(Store(), View::Launcher, error);
+	if (!saved) {
+		sfxt::Log("pads: Ember's settings could not be read (%s); the controller layer is taken as %s", error.c_str(), fallback ? "on" : "off");
+		return fallback;
+	}
+	sf4e::netplay::PlayerPreferences preferences;
+	try {
+		sf4e::netplay::ReadBoolPreferences(*saved, preferences);
+	} catch (const std::exception&) {
+		sfxt::Log("pads: the saved settings hold a value that is not on or off; the controller layer is taken as %s", fallback ? "on" : "off");
+		return fallback;
+	}
+	return preferences.controllerLayer;
 }
 
 void Stop()
