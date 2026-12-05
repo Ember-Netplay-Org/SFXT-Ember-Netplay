@@ -53,7 +53,7 @@ jobs:
         run: |
           if (-not $env:GH_TOKEN) { throw 'secret PUBLIC_RELEASES_TOKEN is not set: the release has nowhere to go' }
           ./scripts/github-release.ps1 -Draft -Repo FRaccie/SFXT-Ember
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: symbols-${{ github.ref_name }}
           path: dist/sfxt-ember-*-symbols.zip

@@ -98,7 +98,7 @@ jobs:
             gh release create nightly @files --repo $env:PUBLIC_REPO --prerelease --title "Nightly $version" --notes $notes
             if ($LASTEXITCODE) { throw "publishing the nightly to $env:PUBLIC_REPO failed" }
           }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: steps.check.outputs.skip != 'true'
         with:
           name: symbols-nightly-${{ github.sha }}
