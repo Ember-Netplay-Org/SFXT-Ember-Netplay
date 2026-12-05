@@ -1,48 +1,57 @@
 # SFxT Ember Netplay
 
-Rollback netplay for **Street Fighter X Tekken** (PC, 32-bit), being ported onto the Ember library. A match is an
-offline Versus battle that the injected sidecar starts from the match's data, with GGPO rollback on the pads over the
-game's own mementos; the game's native online mode is not used. Today two copies play such a match paired directly
-from the sidecar's F9 developer window; Ember's rooms, shell and rollback session come next
-([docs/design/EMBER_PORT_STATUS.md](docs/design/EMBER_PORT_STATUS.md)). Test builds only.
+Rollback netplay for **Street Fighter X Tekken** (PC, 32-bit) on the Ember library, the library SF4 Ember and SFV Ember
+use. Current version: 0.1.0 Beta 2. This line's numbers start at 0.1.0 and replace the 1.0.0-beta builds before it;
+their rooms and this one's do not meet. A match is the game's own offline Versus started by the injected sidecar from
+the room's picks, with Ember's own GGPO rollback over the game's mementos; the game's native online mode is not used.
+Players use Ember's screens over the game (F10, or Start on a pad at the main menu): Online play, private rooms joined
+by invitation with tables, Arcade and King of the hill floors, Ember's picker with a picture of every costume, room
+and fight chat, Training with Ember's lab.
 
-- **Builds**: the Steam `SFTK.exe` and the community Fix v1.1 build, each with its own address table (`Sfxt.hxx`). Both
-  peers must run the same one.
-- **Crashes** are logged to `sfxt.log` (access violations, pure virtual calls, a stuck game thread); nothing is uploaded.
+- **Supported game**: the community "Complete PC Fix" v1.2 only (not the Steam copy). Both peers run the same build.
+- **Crashes** are logged to `%APPDATA%\sfxt\sfxt.log` (access violations, pure virtual calls, a stuck game thread);
+  nothing is uploaded.
 - **Developer switches**: [docs/guides/DEV_SWITCHES.md](docs/guides/DEV_SWITCHES.md).
 
-Downloads for players: [FRaccie/SFXT-Ember](https://github.com/FRaccie/SFXT-Ember) (releases only, no code).
-Player instructions: [docs/PLAYER_README.txt](docs/PLAYER_README.txt).
+Beta builds come from this repository's Releases: extract the zip into its own folder and start
+`sfxt-ember-launcher.exe`. Player notes:
+[docs/PLAYER_README.txt](docs/PLAYER_README.txt) and [docs/BETA_NOTES.txt](docs/BETA_NOTES.txt). The older 1.0.0-beta
+builds are at [FRaccie/SFXT-Ember](https://github.com/FRaccie/SFXT-Ember).
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `src/sfxt/` | Launcher and sidecar: GGPO rollback on the game's mementos, the forced Versus match, fast boot, the F9 developer pair and the lab |
-| `src/xlive/` | Ember's `xlive.dll`: all 114 GFWL ordinals answered offline (no network, no LIVE session) |
-| `docs/design/SFXT_ONLINE.md` | The native online design, kept as the reverse-engineering record (plan: `docs/design/online/`) |
-| `docs/design/online/ROOM_CONNECT_UX.md` | The native online player journey (history) |
-| `src/ember/` | SFxT's adapter for the Ember library: the roster and the pick codec (`SfxtRoster`, `SfxtPick`) |
-| `cmake/`, `tests/` | The build's modules (`sfxt_<NN>_<name>.cmake`) and SFxT's tests, one `.cmake` per area; the one area the build PC cannot run is parked in `CMakeLists.txt` |
-| `installer/` | Inno Setup script |
-| `scripts/` | Build, the drop-in installer, the Linux installer, the patch tools |
+| `src/sfxt/` | Launcher and sidecar: fast boot, the game's data and patch, crash and hang records, the match start |
+| `src/ember/` | SFxT's adapter for the Ember library: shell, rooms, picker, costumes and pictures, training, settings, player name |
+| `src/netplay/`, `src/battle/`, `src/game/` | The rollback core over the game's mementos, the battle seam, the room battle |
+| `src/lab/` | The in-game lab and rollback self-test |
+| `src/xlive/` | Ember's `xlive.dll`: all GFWL ordinals answered offline |
+| `assets/` | Brand marks and the costume cut-out pictures (`assets/looks`) |
+| `docs/design/` | Design documents (`EMBER_*.md` for the Ember port; `SFXT_ONLINE.md` and `docs/design/online/` are kept as the record of the earlier native-online design) |
+| `cmake/`, `tests/` | Build modules and tests |
+| `scripts/` | `build.ps1`, `package.ps1`, the drop-in installer, the Linux installer, the patch tools |
+| `tools/` | Rollback and determinism test tools (see `tools/README.md`) |
+| `installer/` | Inno Setup script (not compiled for this beta) |
 
 ## Build
 
-A project of its own on the Ember library (the maintainer's checkout, branch `sfxt/lib`; `cmake/ember-library`), as SFV Ember
-is. `scripts/build.ps1` names it with `-EmberRoot` (or `SFXT_EMBER_ROOT`), takes the packages from the manifest
-`vcpkg.json` with the library's overlay ports and its x86 triplet, and builds for x86 only. Windows needs Visual Studio
-2022+ (C++ workload) and vcpkg; the Linux build PC cross-compiles with clang-cl and runs the tests through Wine
+A project of its own on the Ember library, as SFV Ember is. `scripts/build.ps1` takes the library checkout with
+`-EmberRoot` (or `SFXT_EMBER_ROOT`), uses the manifest `vcpkg.json` with the library's overlay ports and its x86
+triplet, and builds for x86 only. Windows needs Visual Studio 2022+ (C++ workload) and vcpkg; the Linux build PC
+cross-compiles with clang-cl and runs the tests through Wine
 ([docs/guides/LAPTOP_BUILD.md](docs/guides/LAPTOP_BUILD.md)).
+
+The library branch is `sfxt/lib` of the Ember library; Beta 2 is built against library commit `bff2daa63`. The library
+branch is not public yet; until it is, the source here does not build on its own.
 
 ```powershell
 scripts\build.ps1 -EmberRoot C:\path\to\ember-library -Vcpkg C:\path\to\vcpkg   # out\sfxt\SfxtLauncher.exe, SfxtSidecar.dll, SfxtPatch.exe, xlive.dll; then ctest
 ```
 
-What builds: `SfxtSidecar.dll` (it needs `GGPO.dll` beside it), `xlive.dll` (and its core), `SfxtLauncher.exe`,
-`SfxtPatch.exe`, the SFxT adapter and the tests; the Linux install test is parked (it needs WSL). There is no Rust bridge
-in the build, and no packaging script or CI workflow: packaging will be rebuilt on the Ember library's launcher and updater.
-The version is `SFXT_VERSION` in `CMakeLists.txt`; Ember's service for this product is `https://sfxt-bridge.embernetplay.link` (not deployed yet).
+`scripts/package.ps1` makes the player zip from a player build; it refuses a lab build, failed tests or changed source,
+and writes a build receipt (`build-provenance.json`, `BUILD_INFO.txt`, `MANIFEST.txt`). The version is `SFXT_VERSION`
+in `CMakeLists.txt`.
 
 ## Portable / drop-in
 
@@ -54,7 +63,8 @@ release and the patch data, then sets it up or removes it. Guide: [docs/guides/P
 
 ## Credits
 
-Builds on SF4 Ember Netplay's Ember library (MIT). Third-party components in `THIRD_PARTY_NOTICES.md`.
+Started from FRaccie's SFxT Ember Netplay (the address work, the patch and the reverse-engineering record); builds on
+the Ember library from SF4 Ember Netplay (MIT). Third-party components in `THIRD_PARTY_NOTICES.md`.
 
 ## License
 
