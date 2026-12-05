@@ -1,6 +1,7 @@
 // SFxT's picker drawn (SfxtPickDraw.hxx).
 #include "ember/SfxtPickDraw.hxx"
 
+#include "ember/SfxtCostumes.hxx"
 #include "ember/SfxtGemDraw.hxx"
 #include "ember/SfxtGemText.hxx"
 #include "ember/SfxtLookCache.hxx"
