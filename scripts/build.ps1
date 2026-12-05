@@ -17,8 +17,8 @@
 # name them), vcpkg's packages with that toolchain chainloaded into the library's triplet (release packages only, Detours
 # from the library's cmake/cross/vcpkg-ports), and the tests through Wine (-TestEmulator or SFXT_TEST_EMULATOR). -BuildDir
 # and -VcpkgCache are named there, outside the home folder: the compiled paths would carry its name. Compiles go through
-# sccache, which takes SCCACHE_DIR and SCCACHE_SERVER_PORT of this tree's own (a hit from another checkout's tree
-# replays that compile's /showIncludes, so ninja would miss this one's changes).
+# sccache, which takes SCCACHE_DIR and SCCACHE_SERVER_PORT of this tree's own. A hit from another tree's compile
+# replays its /showIncludes; scripts/HeaderDeps.ps1 compiles such objects again before each build.
 param(
     [string]$EmberRoot = $env:SFXT_EMBER_ROOT,
     [string]$Vcpkg = $env:VCPKG_ROOT,
@@ -183,6 +183,13 @@ if ($IsWindows) {
 }
 & $cmake @configureArgs @compilerCacheOptions
 if ($LASTEXITCODE) { throw "configure failed ($LASTEXITCODE)" }
+
+# Objects whose recorded headers a compiler cache hit took from another checkout or build tree are compiled again first
+# (scripts/HeaderDeps.ps1). Headers come from the two checkouts, the build tree and the toolchain.
+. (Join-Path $PSScriptRoot 'HeaderDeps.ps1')
+$headerRoots = @($root, $EmberRoot, $BuildDir) + $(if ($IsWindows) { $env:INCLUDE -split ';' | Where-Object { $_ } }
+    else { $env:SF4E_XWIN, (Split-Path $env:SF4E_LLVM_BIN -Parent) })
+Repair-HeaderDeps $ninja $BuildDir $headerRoots
 
 Write-Host "== build $(if ($Target) { $Target -join ' ' } else { '(all targets)' })"
 & $cmake --build $BuildDir $(if ($Target) { '--target'; $Target }) $(if ($KeepGoing) { '--'; '-k'; '0' })
