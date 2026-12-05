@@ -1,5 +1,7 @@
 #include "HudUndo.hxx"
 
+#include <cassert>
+
 namespace sfxt::game {
 namespace {
 
@@ -39,14 +41,30 @@ void HudUndo::InstallInto(HookSet& hooks, const BattleAddresses& a, const void* 
 
 void HudUndo::BeginBattle() {
 	count_ = 0;
+	oldest_ = kept_ = 0;
 }
 
 void HudUndo::EndBattle() {
 	count_.reset();
 }
 
-HudUndo::Rewind::Rewind(HudUndo& hud, int records) : hud_(hud) {
-	if (hud_.count_) hud_.count_ = records;
+void HudUndo::Saved(int frame) {
+	if (!count_) return;
+	if (kept_ == kKept) {
+		oldest_ = (oldest_ + 1) % kKept;
+		--kept_;
+	}
+	FrameAt(kept_++) = frame;
+}
+
+HudUndo::Rewind::Rewind(HudUndo& hud, int frame) : hud_(hud) {
+	if (!hud_.count_) return;
+	int at = hud_.kept_ - 1;
+	while (at >= 0 && hud_.FrameAt(at) != frame) --at;
+	assert(at >= 0 && "HudUndo: a load of a frame the timeline does not hold");
+	if (at < 0) return;
+	hud_.count_ = hud_.kept_ - 1 - at;
+	hud_.kept_ = at + 1;
 }
 
 HudUndo::Rewind::~Rewind() {

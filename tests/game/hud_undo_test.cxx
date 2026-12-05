@@ -1,5 +1,6 @@
 // HudUndo (src/game/battle/HudUndo.hxx): the count each of the HUD's undos is given (the engine's own outside a netplay
-// battle; inside one a load's records during its rewind, else none), then the two hooks over a fake exe image.
+// battle; inside one, during a load's rewind, the entries recorded after the newest save of the loaded frame, else
+// none), then the two hooks over a fake exe image.
 
 #include "game/battle/HudUndo.hxx"
 
@@ -14,34 +15,80 @@ using sfxt_test::FakeImage;
 
 namespace {
 
+void SaveFrames(HudUndo& hud, int first, int last) {
+	for (int frame = first; frame <= last; ++frame) hud.Saved(frame);
+}
+
 void OutsideANetplayBattleTheEngineCounts() {
 	HudUndo hud;
 	CHECK_EQ(hud.UndoCount(7), 7);
+	SaveFrames(hud, 1, 4);
 	{
-		const HudUndo::Rewind rewind(hud, 3); // no battle: a rewind changes nothing
+		const HudUndo::Rewind rewind(hud, 1); // no battle: a rewind changes nothing
 		CHECK_EQ(hud.UndoCount(7), 7);
 	}
 	CHECK_EQ(hud.UndoCount(7), 7);
 }
 
-void InsideOneOnlyALoadsRewindUndoesAndByItsRecords() {
+void InsideOneOnlyALoadsRewindUndoesAndByTheEntriesAfterItsSave() {
 	HudUndo hud;
 	hud.BeginBattle();
 	CHECK_EQ(hud.UndoCount(7), 0); // the engine's count is never taken (R52)
+	SaveFrames(hud, 10, 14);
 	{
-		const HudUndo::Rewind rewind(hud, 4);
-		CHECK_EQ(hud.UndoCount(1), 4); // the 4 records after the restored one, for the cockpit's history and the bars'
+		const HudUndo::Rewind rewind(hud, 10);
+		CHECK_EQ(hud.UndoCount(1), 4); // the 4 saves after frame 10's, for the cockpit's history and the bars'
 		CHECK_EQ(hud.UndoCount(1), 4);
 	}
 	CHECK_EQ(hud.UndoCount(7), 0);
+	hud.Saved(11);
 	{
-		const HudUndo::Rewind rewind(hud, 0); // a load of the newest record: nothing after it
+		const HudUndo::Rewind rewind(hud, 11); // a load of the newest save: nothing after it
 		CHECK_EQ(hud.UndoCount(7), 0);
 	}
 	hud.EndBattle();
 	CHECK_EQ(hud.UndoCount(5), 5);
+	hud.BeginBattle(); // a new battle holds no save of the last one
+	hud.Saved(3);
+	{
+		const HudUndo::Rewind rewind(hud, 3);
+		CHECK_EQ(hud.UndoCount(5), 0);
+	}
+	hud.EndBattle();
+}
+
+// The sync test's sequence that lost a Cross Assault start (2026-12-05, seed 12): frame 1856 saved, a load of 1848 drops
+// it, the replay saves 1848 again and 1856 anew, and a later load takes 1856 from the dropped save's slot. Its state is
+// the newest save's, so only the entries after that save are undone: one more would undo the start recorded with it,
+// which no replay plays again.
+void AnOlderSaveOfTheLoadedFrameUndoesOnlyWhatFollowsTheNewest() {
+	HudUndo hud;
 	hud.BeginBattle();
-	CHECK_EQ(hud.UndoCount(5), 0);
+	SaveFrames(hud, 1848, 1856);
+	{
+		const HudUndo::Rewind rewind(hud, 1848);
+		CHECK_EQ(hud.UndoCount(0), 8);
+	}
+	SaveFrames(hud, 1848, 1864); // the loaded frame saved again, then the replay and the frames after it
+	{
+		const HudUndo::Rewind rewind(hud, 1856);
+		CHECK_EQ(hud.UndoCount(0), 8); // 1857 to 1864
+	}
+	{
+		const HudUndo::Rewind rewind(hud, 1848);
+		CHECK_EQ(hud.UndoCount(0), 8); // after the newest of its two saves: 1849 to 1856
+	}
+	hud.EndBattle();
+}
+
+void ALongTimelineKeepsItsNewestSaves() {
+	HudUndo hud;
+	hud.BeginBattle();
+	SaveFrames(hud, 0, 99);
+	{
+		const HudUndo::Rewind rewind(hud, 70);
+		CHECK_EQ(hud.UndoCount(0), 29);
+	}
 	hud.EndBattle();
 }
 
@@ -84,8 +131,9 @@ void TheHooksHandTheGameTheCount() {
 	hud.BeginBattle();
 	CHECK_EQ(CallCancelSwaps(image, 5), 0u);
 	CHECK_EQ(CallCancelEvents(image, 6), 0u);
+	SaveFrames(hud, 1, 4);
 	{
-		const HudUndo::Rewind rewind(hud, 3);
+		const HudUndo::Rewind rewind(hud, 1);
 		CHECK_EQ(CallCancelSwaps(image, 9), 3u);
 		CHECK_EQ(CallCancelEvents(image, 9), 3u);
 	}
@@ -111,7 +159,9 @@ void AWrongBuildIsRefusedBeforeAnythingIsHooked() {
 
 int main() {
 	OutsideANetplayBattleTheEngineCounts();
-	InsideOneOnlyALoadsRewindUndoesAndByItsRecords();
+	InsideOneOnlyALoadsRewindUndoesAndByTheEntriesAfterItsSave();
+	AnOlderSaveOfTheLoadedFrameUndoesOnlyWhatFollowsTheNewest();
+	ALongTimelineKeepsItsNewestSaves();
 	TheHooksHandTheGameTheCount();
 	AWrongBuildIsRefusedBeforeAnythingIsHooked();
 	std::puts("hud_undo_test: ok");

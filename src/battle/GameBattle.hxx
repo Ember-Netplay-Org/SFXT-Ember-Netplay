@@ -5,11 +5,11 @@
 // list, the flow), the simulation step, and the presentation modules that follow a rollback (sounds, HUD, effects).
 //
 // THE ORDER (the state-graft engineer's, design 2.3 and 4.8), each step timed for a StepClock:
-//   Save(slot, frame)  Mementos (the key and the record's number kept in the slot), Rings (once per battle), Extras,
-//                      Flow, Stream, Sound, Effects (last)
+//   Save(slot, frame)  Mementos (the key kept in the slot; HudUndo notes the frame's record), Rings (once per battle),
+//                      Extras, Flow, Stream, Sound, Effects (last)
 //   Load(slot)         Hold (every director's ring still has the key), FlowBefore (back into Fight across a KO),
-//                      EffectsBefore (the frame's late-stamped Vfx objects kept), RestoreMementos (inside a HudUndo::Rewind of
-//                      the records made since the slot's), RestoreExtras, RestoreFlow, RestoreStream, RestoreSound,
+//                      EffectsBefore (the frame's late-stamped Vfx objects kept), RestoreMementos (inside a HudUndo::Rewind to
+//                      the slot's frame), RestoreExtras, RestoreFlow, RestoreStream, RestoreSound,
 //                      RestoreEffects (last: after the containers' restore killed what was born after the frame)
 //   Advance            Update: SimFrame::Run, one call of the game's update
 //   AfterFrame         AfterFrame: once per outer frame, the sounds catch up
@@ -156,7 +156,6 @@ private:
 		game::FrameKey key{};
 		int frame = -1;
 		std::uint32_t stream = 0;
-		std::uint32_t record = 0; // the record's number along the timeline (records_ after it)
 		bool saved = false;
 	};
 	class Timed;
@@ -183,7 +182,6 @@ private:
 	std::array<Slot, kMaxSlots> slots_{};
 	int slotCount_ = 0;
 	int held_ = 0;                 // the GGPO frame whose state the battle holds
-	std::uint32_t records_ = 0;    // the mementos recorded along the current timeline: a load takes it back to its slot's
 	int lastRestorable_ = 0;       // the newest frame played that reads the players' inputs (a load may target it)
 	bool fought_ = false;          // a frame with the players' inputs has run (the sounds' frame numbering)
 	bool ringsChecked_ = false;

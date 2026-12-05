@@ -267,7 +267,7 @@ save_game_state(frame) -> GameBattle::Save(slot, frame)
   2. for every object in the System's two maps: slot 6 (key)
   3. BattleExtras::Save(slot)                             the gap list, typed regions, raw copies into the slot
   4. FlowState::Save(slot)                                scene machine words, in-Fight flag
-  5. slot.simRng = SimFrame stream; BattleSound::Save(slot); slot.record = ++records (the HUD's undo count, 4.8)
+  5. slot.simRng = SimFrame stream; BattleSound::Save(slot); HudUndo::Saved(frame) (the HUD's undo count, 4.8)
   6. EffectState::Save(frame)                             ember/effects' module, its own 16-frame ring
   7. if CheckpointLog wants this frame: hash (section 4.9)
 
@@ -275,10 +275,10 @@ load_game_state(slot) -> GameBattle::Load(slot)
   1. MementoStore::Holds(slot.key) over every key, else StateFailure("memento ring lost frame") -> abort
   2. FlowState::BeforeRestore(slot)                       the slot is a Fight frame (asserted); if the live scene is
                                                           not Fight, exit it, put the Fight request back, enter it
-  3. for every object: slot 7 (slot.key), except the sound Actor   MementoStore, inside HudUndo::Rewind(records - slot.record)
+  3. for every object: slot 7 (slot.key), except the sound Actor   MementoStore, inside HudUndo::Rewind(slot.frame)
   4. BattleExtras::Restore(slot)                          live words kept per region kind
   5. FlowState::Restore(slot)
-  6. SimFrame stream = slot.simRng; BattleSound::Restore(slot, frame); records = slot.record
+  6. SimFrame stream = slot.simRng; BattleSound::Restore(slot, frame)
   7. EffectState::Restore(frame); VfxReclaim::AfterRestore()   (effects module; its failure degrades effects, never sync)
 
 advance_frame() -> RollbackSession: ggpo_synchronize_input, ggpo_set_inputs_ignored(game.InputsIgnored()),
@@ -402,8 +402,8 @@ Verdicts:
 | R48 | Chained second voice line missing | chain ran on real audio timing | chain runs in the sim (`RunVoiceChain`) | KEEP |
 | R49 | Sound found late by a rollback starts from its beginning (214b0a13) | | CRI start time +0x48 | KEEP |
 | R50 | Sound of a taken-back frame heard (f8e9774a) | real sound starts on prediction | `SFXT_SOUND_HOLD` trial, off | DROP the switch; one later listening test decides (not a core requirement) |
-| R51 | Life bars stuck after a rolled-back tag | cockpit cache in no memento | `HudChangeHook`, `HudResync`, cache ring | REPLACED 12-05 by `HudUndo`: the game's own history undone by the load's record count (4.8) |
-| R52 | Each swap undone a frame later | cockpit rewinds its own newest n events | cancel hooks pass n = 0 | KEEP: 0 outside a load; 12-05: a load passes its record count (4.8) |
+| R51 | Life bars stuck after a rolled-back tag | cockpit cache in no memento | `HudChangeHook`, `HudResync`, cache ring | REPLACED 12-05 by `HudUndo`: the game's own history undone by the entries after the loaded frame's newest save (4.8) |
+| R52 | Each swap undone a frame later | cockpit rewinds its own newest n events | cancel hooks pass n = 0 | KEEP: 0 outside a load; 12-05: a load passes the entries after its frame's newest save (4.8) |
 | R53 | Freed cockpit read in the next offline battle (B162, SFXT-15) | cockpit adopted in an unstepped battle outlived it | `HudFollow` | ABSORB: `HudUndo` holds no game pointer; it is active per netplay battle only |
 
 ### 3.5 Session, GGPO, tools
@@ -646,8 +646,11 @@ event that moves the bars (Change, PandoraStart/End, CombinationStart/End, the g
 committed by the cockpit's slot 6 (S 0x849D30 -> 0xBB88F0 / 0xBB6B50, 30 deep) and undone n entries at a time by its
 slot 7 (S 0x84C710 -> 0xBB9940 / 0xBB8110). The engine's n comes from the input clock, which stands still on frozen
 frames while Ember records every GGPO frame; so inside a netplay battle the two undo hooks take Ember's own count, the
-records since the restored one (`GameBattle` numbers its records; `HudUndo::Rewind` around `RestoreMementos`), and 0
-at any other time (R52). The cache ring followed Change only: a Cross Assault replayed by a rollback put the partner's
+entries recorded after the restored state's save along the current timeline (`HudUndo` keeps the saves' frames,
+`HudUndo::Rewind` around `RestoreMementos` drops the later ones), and 0 at any other time (R52). The count follows the
+frame, not the slot: the sync test loads a frame from a slot saved on a timeline an earlier load dropped (same state,
+not the same entries after it), and counting by the slot's record undid the entry recorded with that save, a Cross
+Assault start no replay plays again (lab seed 12, 2026-12-05). The cache ring followed Change only: a Cross Assault replayed by a rollback put the partner's
 bar in front of the other fighter's damage (Discord 12-05). Nothing runs after the outer frame for the HUD any more.
 
 ### 4.9 Hashes and verification
@@ -1054,7 +1057,8 @@ class HudUndo {
 public:
     void InstallInto(HookSet& hooks, const BattleAddresses& a);   // the two undo hooks
     void BeginBattle();  void EndBattle();
-    class Rewind { public: Rewind(HudUndo& hud, int records); ~Rewind(); };   // around a load's RestoreMementos
+    void Saved(int frame);                                        // after each memento record
+    class Rewind { public: Rewind(HudUndo& hud, int frame); ~Rewind(); };     // around a load's RestoreMementos
     int UndoCount(int engineCount) const;
 };
 ```
