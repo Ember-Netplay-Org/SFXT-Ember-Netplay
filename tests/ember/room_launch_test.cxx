@@ -4,6 +4,7 @@
 
 #include "ember/RoomLaunch.hxx"
 
+#include "ember/SfxtGems.hxx"
 #include "ember/SfxtLook.hxx"
 #include "ember/SfxtPick.hxx"
 #include "ember/SfxtRoster.hxx"
@@ -132,6 +133,83 @@ void WhatTheGameCannotPlayIsRefused() {
 	CHECK(Refusal(match) == ember::game::EntryRefusal::UnsupportedMatch);
 }
 
+// Standard is the default rule: a seat on Standard4 (Pandora) launches that tournament set, the same on every fighter and
+// for any fighter's code; a Capcom preset is refused there (presets are a Casual table's).
+void AStandardPickLaunchesTheTournamentSet() {
+	picks::SeatTeam p1;
+	p1.team.point = {roster::FighterIdOf("RYU"), 0, 0, gems::Choice::Standard4};
+	p1.team.partner = {roster::FighterIdOf("KEN"), 0, 0, gems::Choice::Standard4};
+	p1.units = {*gems::FixedUnit(gems::Choice::Standard4, "RYU"), *gems::FixedUnit(gems::Choice::Standard4, "KEN")};
+	RoomMatch match = Match();
+	match.gameRule = static_cast<std::uint8_t>(gems::Rule::Standard);
+	match.picks[0] = picks::ToPick(p1.team);
+	match.payloads[0] = picks::ToPayload(p1);
+	const sfxt::game::BattleLaunch launch = LaunchOf(BattleLaunchFromRoom(match));
+	CHECK(launch.teams[0].point.gems == *gems::FixedUnit(gems::Choice::Standard4, "RYU"));
+	CHECK(launch.teams[0].partner.gems == launch.teams[0].point.gems);
+	CHECK(launch.teams[0].point.gems != sfxt::game::kNoGems);
+	CHECK(launch.teams[1].point.gems == sfxt::game::kNoGems); // the other seat chose none
+	picks::SeatTeam preset = p1;
+	preset.team.point.gems = gems::Choice::Preset1;
+	preset.units[0] = *gems::PresetUnit("RYU", 0);
+	match.picks[0] = picks::ToPick(preset.team);
+	match.payloads[0] = picks::ToPayload(preset);
+	CHECK(Refusal(match) == ember::game::EntryRefusal::UnsupportedMatch);
+}
+
+// A seat whose pick carries a preset (a Casual table) launches that fighter's Capcom preset in the chara info's five slots: set 1 or set 2
+// of the game's own table, three gems a set and the rest empty. A fighter whose choice is None launches no gems. The two
+// machines build the same slots, and a unit that is not the choice's own is refused (a seat cannot carry other gems).
+void APresetPickLaunchesTheCapcomPreset() {
+	const auto casual = static_cast<std::uint8_t>(gems::Rule::Casual); // Capcom's presets are a Casual table's
+	picks::SeatTeam p1;
+	p1.team.point = {roster::FighterIdOf("RYU"), 0, 0, gems::Choice::Preset1};
+	p1.team.partner = {roster::FighterIdOf("KEN"), 0, 0, gems::Choice::Preset2};
+	p1.units = {*gems::PresetUnit("RYU", 0), *gems::PresetUnit("KEN", 1)};
+	picks::SeatTeam p2;
+	p2.team.point = {roster::FighterIdOf("GUL"), 0, 0, gems::Choice::Preset2};
+	p2.team.partner = {roster::FighterIdOf("DSM"), 0, 0, gems::Choice::None};
+	p2.units = {*gems::PresetUnit("GUL", 1), gems::kEmptyUnit};
+	RoomMatch match = Match();
+	match.gameRule = casual;
+	match.picks = {picks::ToPick(p1.team), picks::ToPick(p2.team)};
+	match.payloads = {picks::ToPayload(p1), picks::ToPayload(p2)};
+	const sfxt::game::BattleLaunch launch = LaunchOf(BattleLaunchFromRoom(match));
+	// The game's table: Ryu's samples {1, 19, -} and {10, 204, -}, Ken's {6, 28, -} and {131, 206, -}, Guile's {117, 138, -}
+	// and {10, 204, -}.
+	constexpr sfxt::game::Gems kRyuSet1{1, 19, 0xFFFF, 0xFFFF, 0xFFFF}, kKenSet2{131, 206, 0xFFFF, 0xFFFF, 0xFFFF},
+		kGuileSet2{10, 204, 0xFFFF, 0xFFFF, 0xFFFF};
+	CHECK(launch.teams[0].point.gems == kRyuSet1);
+	CHECK(launch.teams[0].partner.gems == kKenSet2);
+	CHECK(launch.teams[1].point.gems == kGuileSet2);
+	CHECK(launch.teams[1].partner.gems == sfxt::game::kNoGems);
+	CHECK(launch.teams[0].point.gems == *gems::PresetUnit("RYU", 0));
+	CHECK(launch.teams[0].partner.gems == *gems::PresetUnit("KEN", 1));
+	CHECK(launch.teams[1].point.gems == *gems::PresetUnit("GUL", 1));
+	// Another machine holding the same room data launches the same slots.
+	const sfxt::game::BattleLaunch again = LaunchOf(BattleLaunchFromRoom(match));
+	for (std::size_t side = 0; side < 2; ++side) {
+		CHECK(again.teams[side].point.gems == launch.teams[side].point.gems);
+		CHECK(again.teams[side].partner.gems == launch.teams[side].partner.gems);
+	}
+	// A seat with no choice launches no gems, whatever the other seat holds.
+	picks::SeatTeam none = p1;
+	none.team.point.gems = none.team.partner.gems = gems::Choice::None;
+	none.units = gems::kNoUnits;
+	match.picks[0] = picks::ToPick(none.team);
+	match.payloads[0] = picks::ToPayload(none);
+	const sfxt::game::BattleLaunch bare = LaunchOf(BattleLaunchFromRoom(match));
+	CHECK(bare.teams[0].point.gems == sfxt::game::kNoGems);
+	CHECK(bare.teams[0].partner.gems == sfxt::game::kNoGems);
+	CHECK(bare.teams[1].point.gems == kGuileSet2);
+	// Gems the choice does not name are not the preset: the seat is refused.
+	picks::SeatTeam other = p1;
+	other.units[0] = *gems::PresetUnit("RYU", 1); // Preset1 is chosen
+	match.picks[0] = picks::ToPick(other.team);
+	match.payloads[0] = picks::ToPayload(other);
+	CHECK(Refusal(match) == ember::game::EntryRefusal::UnsupportedMatch);
+}
+
 // A seat's payload that is not the team's palettes is refused with its pick: the wrong size, an id the save cannot
 // hold, or ids beside a colour that takes none.
 void APayloadTheTeamCannotCarryIsRefused() {
@@ -226,6 +304,8 @@ int main() {
 	TheSameRoomDataIsTheSameLaunchOnEveryMachine();
 	WhatTheGameCannotPlayIsRefused();
 	APayloadTheTeamCannotCarryIsRefused();
+	AStandardPickLaunchesTheTournamentSet();
+	APresetPickLaunchesTheCapcomPreset();
 	std::puts("room_launch_test: ok");
 	return 0;
 }

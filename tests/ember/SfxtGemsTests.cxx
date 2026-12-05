@@ -71,7 +71,7 @@ TEST_CASE("Capcom's presets are the fighter's two sample units, and the console 
 	CHECK_FALSE(gems::FixedUnit(gems::Choice::Own1, "RYU"));
 	// The five tournament sets, the same for every fighter, each a unit the game's rules allow.
 	REQUIRE(gems::StandardSets().size() == 5u);
-	for (const Unit& set : gems::StandardSets()) CHECK(gems::Check(set) == gems::UnitProblem::None);
+	for (const gems::Unit& set : gems::StandardSets()) CHECK(gems::Check(set) == gems::UnitProblem::None);
 	CHECK(gems::FixedUnit(gems::Choice::Standard4, "RYU") == Unit({19, 242, 138}));
 	CHECK(gems::FixedUnit(gems::Choice::Standard4, "MGM") == Unit({19, 242, 138}));
 	// Gems the list shows as 001 019 038: the Attack set.
