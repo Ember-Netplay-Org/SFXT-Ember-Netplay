@@ -79,9 +79,9 @@ New for SFxT:
 
 ## Testing
 
-Unit tests: `tests/ember/SfxtRoomHostTests.cxx` (the `SfxtRoomHost` test: the family and ids, the host serves its own
-version and refuses another game or version, its faces are Picks), and the library's tests for `build_for`, the private
-games, and the bridge's refusal of another game's report.
+Unit tests: `tests/ember/SfxtRoomHostTests.cxx` (the `SfxtRoomHost` test: the family and ids, the host serving its own
+version and refusing another game or version, its listing showing each member's pick), and the library's tests for
+`build_for`, private-room points, and the bridge's refusal of another game's report.
 
 End to end, on one Linux machine with two lab copies (the laptop rig, `~/sf4/scratch/sfxt/int/int-pair.sh`):
 

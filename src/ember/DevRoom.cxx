@@ -267,8 +267,8 @@ private:
 		}
 	}
 
-	// The own service's steps (DevPublicRoom) until the room's: false while they go on. A public room's end in its join,
-	// which goes to Opening; a private room's in the trust alone, and Setup goes on.
+	// The own service's steps (DevPublicRoom) before the room's: false while they go on. A public room's steps end in its
+	// join, which goes to Opening; a private room's in the trust alone, after which Setup goes on.
 	bool ThroughService(const Snapshot& now) {
 		if (!service_) {
 			const auto goal = plan_.door == Door::Private ? DevPublicRoom::Goal::Trust
