@@ -17,9 +17,9 @@
 
 namespace sfxte::fightchat {
 
-// Where fight chat finds a room's fight this frame: every room match is fought by this PC, and SFxT draws no match strip
-// for chat to keep off. `shellShown`: Ember's menu is over the game.
-sf4e::ui::FightChatSeat Seat(const sf4e::NetplayFacade::RuntimeSnapshot& snapshot, bool shellShown);
+// Where fight chat finds a room's fight this frame: every room match is fought by this PC, and chat keeps off the match
+// HUD's panel (`strip`, not valid when none is drawn). `shellShown`: Ember's menu is over the game.
+sf4e::ui::FightChatSeat Seat(const sf4e::NetplayFacade::RuntimeSnapshot& snapshot, bool shellShown, sf4e::ui::MatchStripBox strip);
 
 // A window message, before Ember's menus see it: true when fight chat took it (the message key opening the box, a quick
 // line's key, what the opening press still sends). `free`: the window has the focus and nothing of Ember's holds its keys.

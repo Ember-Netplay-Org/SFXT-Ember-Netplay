@@ -17,6 +17,7 @@
 #include "common/MenuInputCapture.hxx"
 #include "common/NativeMenuLock.hxx"
 #include "common/PadKind.hxx"
+#include "sf4e/sf4e__MatchStrip.hxx"
 #include "sf4e/sf4e__NetplayFacade.hxx"
 #include "sf4e/sf4e__ShellHost.hxx"
 #include "ui/ControllerNavigation.hxx"
@@ -185,22 +186,19 @@ void DrawOpenHint(const Snapshot& snapshot, const sf4e::ui::OverlayPresentation&
 	sf4e::ui::DrawShortcutHint(sf4e::ui::ShortcutHintAlpha(hint.Left(due, GetTickCount64() / 1000.0)));
 }
 
-// The line a fight's netplay has for its player (a notice, a stalled or failing link), over the fight, as the match HUD's
-// state line (ui/MatchHud): SFxT draws no strip of its own, so the line stands alone; with the shell open, only what
-// explains a stalled or ending fight. The same rule as SFV Ember's DrawSfvMatchHud without its strip (SF4's
-// overlay::MatchStripOf is in SF4's own target, not the library's shared one).
-void DrawFightNotice(const sf4e::NetplayStatus& status, bool shellShown)
+// Ember's match HUD over a room's fight, as SF4 Ember draws it (the library's MatchStripOf and DrawMatchLayer): the
+// players' names and marks, the score and the link while Ember's menu is hidden and the player shows the HUD, laid out
+// around SFxT's battle HUD (SfxtProduct's ember::BattleHud: the split layout's plates cover the game's PLAYER1 and PLAYER2
+// labels); with the menu open, only what explains a stalled or ending fight. Returns where the strip's panel is whenever the player shows the HUD
+// (not valid otherwise), which fight chat keeps off, as SF4's overlay seats it.
+sf4e::ui::MatchStripBox DrawMatchHud(const facade::PresentationSnapshot& frame, bool shellShown)
 {
-	sf4e::ui::MatchStripView line;
-	line.notice = status.lastError;
-	line.noticeSeverity = static_cast<int>(status.lastErrorSeverity);
-	line.connectionWarning = status.connectionWarning;
-	line.predictionStalled = status.predictionStalled;
-	line.disconnectCountdownMs = status.disconnectCountdownMs;
-	const bool severe = line.noticeSeverity >= 2 && !line.notice.empty();
-	if (shellShown && !severe && !line.predictionStalled && !(line.connectionWarning && line.disconnectCountdownMs >= 0)) return;
-	const int severity = severe ? 2 : (line.connectionWarning || line.predictionStalled) ? 1 : line.noticeSeverity;
-	sf4e::ui::DrawMatchNotice(sf4e::ui::MatchStripStateLine(line), severity);
+	if (!frame.ggpoSessionActive) return {};
+	const auto& preferences = frame.runtime->preferences;
+	const sf4e::ui::MatchStripView strip = sf4e::MatchStripOf(frame.netplay, preferences);
+	const bool passive = !shellShown;
+	sf4e::ui::DrawMatchLayer(strip, passive, preferences.showMatchHud);
+	return preferences.showMatchHud ? sf4e::ui::MatchStripGeometry(strip).panel : sf4e::ui::MatchStripBox{};
 }
 
 // Inside ImGui's frame: the shell shown, or its hidden work. Before the runtime runs, the main menu says Ember is starting
@@ -229,8 +227,8 @@ overlay::OverlayUi::Shown Draw()
 		sf4e::ui::SetMenuGlyphs(snapshot.menuController.deviceType, snapshot.menuController.menu, snapshot.promptBrand);
 	if (presentation.Reopened()) shell.host.Shell().ShowPlay();
 	shell.game.FollowRandom(snapshot);
-	if (shell.frame->ggpoSessionActive) DrawFightNotice(shell.frame->netplay, presentation.Visible());
-	const sf4e::ui::FightChatSeat seat = fightchat::Seat(snapshot, presentation.Visible());
+	const sf4e::ui::MatchStripBox strip = DrawMatchHud(*shell.frame, presentation.Visible());
+	const sf4e::ui::FightChatSeat seat = fightchat::Seat(snapshot, presentation.Visible(), strip);
 	// A quick line is for its moment: one asked while the shell is shown is dropped, not sent once it hides.
 	const unsigned quickLines = fightchat::TakeQuickLines();
 	if (presentation.Visible()) {
