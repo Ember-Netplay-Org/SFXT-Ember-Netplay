@@ -109,12 +109,10 @@ public:
 	bool Active() const { return stage_ != Stage::Idle; }
 
 private:
-	// Where the way into the mode stands: Ember's entry from the main menu and its load, the mode running, or the game
-	// gone elsewhere (or back to a main menu's load).
-	enum class Way { OnTheWay, InMode, Lost };
-	// Where the editor's own pages have brought it: still turning (or loading), on the costume and slot asked for, on
-	// that slot of the costume it shows (its pages do not reach the one asked for), or on another fighter.
-	enum class Paged { Paging, There, OtherCostume, OtherFighter };
+	// How far the way to an editor target has come: still on it (Ember's entry from the main menu, the mode's load, the
+	// editor's own pages), on the costume and slot asked for, on that slot of the costume the editor shows (its pages
+	// do not reach the one asked for), or lost (the game elsewhere or back to a main menu's load, another fighter).
+	enum class Reached { OnTheWay, There, OtherCostume, Lost };
 	// The picture under way (Picturing): the costume and slot the editor was left on.
 	struct PictureVisit {
 		EditorTarget at;
@@ -122,8 +120,7 @@ private:
 		bool grabAsked = false;
 	};
 
-	Way IntoMode(const Seen& seen, Ask& ask);
-	Paged PageTo(const EditorTarget& to, const Seen& seen, Ask& ask);
+	Reached Reach(const EditorTarget& to, const Seen& seen, Ask& ask);
 	void Open(const Seen& seen, Ask& ask);
 	void StartPicture();
 	void Picture(const Seen& seen, Ask& ask);
@@ -140,7 +137,7 @@ private:
 	std::optional<PictureVisit> picture_;
 	int frames_ = 0;         // Opening, Picturing: frames so far; Editing: frames the editor has not run
 	int wait_ = 0;           // frames before the next press or entry
-	int costumePresses_ = 0; // next-costume pages turned towards the current PageTo target
+	int costumePresses_ = 0; // next-costume pages turned towards the current Reach target
 };
 
 } // namespace sfxte::costumes

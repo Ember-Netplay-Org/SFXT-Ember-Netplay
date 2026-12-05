@@ -153,6 +153,10 @@ itself, as the player leaves, the only time the game is in the editor on the pla
   shown. A slot that already has its picture leaves the editor at once.
 - The pane (`SfxtCostumes PictureFor`) shows the slot's picture while the save holds its ids, else the costume's own.
   The opponent still sees no colour outside the battle.
+- Open, from the journey's review (2026-12-05), both older than the picture: Returning presses Back with no limit
+  while the game stays in the mode (a mode that ignores Back keeps the shell hidden), and Editing takes 20 frames
+  without an editor frame as the editor left (a load or dialog longer than that inside the editor would be backed
+  out of). Neither was seen in a run.
 
 ## 6. The automatic pass (package E)
 
