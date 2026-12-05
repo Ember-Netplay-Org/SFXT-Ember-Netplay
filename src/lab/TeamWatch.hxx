@@ -4,9 +4,10 @@
 // from the fighters and the teams themselves, and the lab's gauge setting.
 //
 // Read (corpus, Steam addresses; checked against the coverage lines of a tags run, see the doc):
-//   - the cockpit's point index per side (HudResync::PointIndices: the cache the game's tag updates through the HUD's
-//     change call, saved and restored with every frame; the fighter's own index, 0/1 on side 0 and 2/3 on side 1): a tag
-//     is a side's index changing on a live frame of the Fight scene. It agrees with the fighters' tag-out flag +0x1ACC
+//   - the cockpit's point index per side (HudResync::PointIndices: the cache a tag, a Cross Assault's start and a
+//     Pandora move and the HUD's own undo takes back, read once the battle's first rewind met the cockpit; the
+//     fighter's own index, 0/1 on side 0 and 2/3 on side 1): a tag is a side's index changing on a live frame of the
+//     Fight scene. It agrees with the fighters' tag-out flag +0x1ACC
 //     going 0 to 1 (f1-uwz-n1-tags, 12-04: 23 and 23); the HUD's index also names the point fighter (PointForwards).
 //   - each fighter (Chara::Detail::Actor) +0x1C30 its index (vf15),
 //     +0x1AD0 its Cross Assault role (2 the one who started it, 1 the partner; S 0x8DEBB0), +0x94 the flags of the move

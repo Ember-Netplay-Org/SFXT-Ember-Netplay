@@ -5,13 +5,14 @@
 // list, the flow), the simulation step, and the presentation modules that follow a rollback (sounds, HUD, effects).
 //
 // THE ORDER (the state-graft engineer's, design 2.3 and 4.8), each step timed for a StepClock:
-//   Save(slot, frame)  Mementos (the key kept in the slot), Rings (once per battle), Extras, Flow, Stream, Sound, Hud,
-//                      Effects (last)
+//   Save(slot, frame)  Mementos (the key and the record's number kept in the slot), Rings (once per battle), Extras,
+//                      Flow, Stream, Sound, Effects (last)
 //   Load(slot)         Hold (every director's ring still has the key), FlowBefore (back into Fight across a KO),
-//                      EffectsBefore (the frame's late-stamped Vfx objects kept), RestoreMementos, RestoreExtras, RestoreFlow, RestoreStream, RestoreSound, RestoreHud,
+//                      EffectsBefore (the frame's late-stamped Vfx objects kept), RestoreMementos (inside a HudResync::Rewind of
+//                      the records made since the slot's), RestoreExtras, RestoreFlow, RestoreStream, RestoreSound,
 //                      RestoreEffects (last: after the containers' restore killed what was born after the frame)
 //   Advance            Update: SimFrame::Run, one call of the game's update
-//   AfterFrame         AfterFrame: once per outer frame, the sounds and the HUD catch up
+//   AfterFrame         AfterFrame: once per outer frame, the sounds catch up
 // A load never reads the spawn clock again: the extras put it back (E1). Any failing step latches a typed failure; from
 // then on no call reaches the game (Save and Load answer false, Advance does nothing) and the session aborts. Effects,
 // sounds and the HUD never fail a step: they are presentation, their results are counted and logged.
@@ -50,9 +51,9 @@
 namespace sfxt::battle {
 
 enum class BattleStep : std::uint8_t {
-	Mementos, Rings, Extras, Flow, Stream, Sound, Hud, Effects,
+	Mementos, Rings, Extras, Flow, Stream, Sound, Effects,
 	EffectsBooks, EffectsLinks, EffectsTraces, EffectsPools, // Effects' parts (within it, not added to a save's sum)
-	Hold, FlowBefore, EffectsBefore, RestoreMementos, RestoreExtras, RestoreFlow, RestoreStream, RestoreSound, RestoreHud, RestoreEffects,
+	Hold, FlowBefore, EffectsBefore, RestoreMementos, RestoreExtras, RestoreFlow, RestoreStream, RestoreSound, RestoreEffects,
 	Update, Hash, AfterFrame,
 };
 const char* Name(BattleStep step);
@@ -84,8 +85,8 @@ struct GameModules {
 
 class GameBattle final : public netplay::BattleGame {
 public:
-	// The save slots any session may ask for (GGPO's 10, the synctest's distance + 2): HudResync's fixed count.
-	static constexpr int kMaxSlots = game::HudResync::kSlots;
+	// The save slots any session may ask for (GGPO's 10, the synctest's distance + 2).
+	static constexpr int kMaxSlots = static_cast<int>(game::kRollbackWindowFrames);
 
 	GameBattle(const game::BattleAddresses& addresses, GameModules modules, netplay::LogSink log, const void* image = game::MainImage());
 	~GameBattle() override;
@@ -155,6 +156,7 @@ private:
 		game::FrameKey key{};
 		int frame = -1;
 		std::uint32_t stream = 0;
+		std::uint64_t record = 0; // the record's number along the timeline (records_ after it)
 		bool saved = false;
 	};
 	class Timed;
@@ -181,6 +183,7 @@ private:
 	std::array<Slot, kMaxSlots> slots_{};
 	int slotCount_ = 0;
 	int held_ = 0;                 // the GGPO frame whose state the battle holds
+	std::uint64_t records_ = 0;    // the mementos recorded along the current timeline: a load takes it back to its slot's
 	int lastRestorable_ = 0;       // the newest frame played that reads the players' inputs (a load may target it)
 	bool fought_ = false;          // a frame with the players' inputs has run (the sounds' frame numbering)
 	bool ringsChecked_ = false;

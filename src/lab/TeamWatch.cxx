@@ -42,11 +42,10 @@ void TeamWatch::Begin() {
 }
 
 void TeamWatch::Live(const game::BattleSystem& s, const game::HudResync& hud, bool fight) {
-	if (const std::optional<game::HudResync::Points> points = hud.PointIndices()) {
-		const std::array<std::uint32_t, 2> before = points_ ? *points_ : points->start;
-		for (std::size_t side = 0; side < 2; ++side)
-			if (fight && points->now[side] != before[side]) ++counts_["tag side " + std::to_string(side)];
-		points_ = points->now;
+	if (const std::optional<std::array<std::uint32_t, 2>> points = hud.PointIndices()) {
+		for (std::size_t side = 0; side < 2 && points_; ++side)
+			if (fight && (*points)[side] != (*points_)[side]) ++counts_["tag side " + std::to_string(side)];
+		points_ = points;
 	}
 	s.ForEachActor([&](void* actor) {
 		if (!s.Is(actor, s.Addresses().objects.charaActor)) return;
@@ -79,14 +78,14 @@ std::map<std::string, int> TeamWatch::Counts() const {
 }
 
 std::array<Forward, 2> TeamWatch::PointForwards(const game::BattleSystem& s, const game::HudResync& hud) {
-	const std::optional<game::HudResync::Points> points = hud.PointIndices();
+	const std::optional<std::array<std::uint32_t, 2>> points = hud.PointIndices();
 	std::array<Forward, 2> forward{};
 	s.ForEachActor([&](void* actor) {
 		if (!s.Is(actor, s.Addresses().objects.charaActor)) return;
 		const auto index = Read<std::uint32_t>(actor, kIndex);
 		if (index >= kFighters) return;
 		const std::size_t side = index / 2;
-		const std::uint32_t point = points ? points->now[side] & 1u : 0u;
+		const std::uint32_t point = points ? (*points)[side] & 1u : 0u;
 		if (index != 2 * side + point) return;
 		forward[side] = Read<std::uint32_t>(actor, kFacing) ? Forward::Left : Forward::Right;
 	});
