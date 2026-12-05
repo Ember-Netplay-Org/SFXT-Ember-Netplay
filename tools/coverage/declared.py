@@ -195,19 +195,22 @@ class _Vector:
 
 
 def _action_holders(text):
-    """HashMasks.cxx's ActionHolders(attackVector) as a function of the attack vector's offset: the action holder
-    vectors it builds, at their offsets from that one, in order. None when the source has no such function."""
+    """HashMasks.cxx's ActionHolders(attackVector) as a function of the attack vector's offset: each Holder<N>(entries,
+    size, groups, listsAfter) it joins, as the holder's entries vector and its N category lists 16 bytes apart from
+    entries + listsAfter, in order. None when the source has no such function."""
     body = re.search(r"ActionHolders\(std::uint32_t attackVector\)\s*\{(.*?)\n\}", text, re.S)
     if not body:
         return None
-    adds = [int(add, 0) if add else 0
-            for add in re.findall(r"\{\s*attackVector(?:\s*\+\s*%s)?\s*," % NUMBER, body.group(1))]
-    return lambda first: [_Vector(first + add) for add in adds]
+    holders = [(int(lists), int(add, 0) if add else 0, int(after, 0)) for lists, add, after in re.findall(
+        r"Holder<(\d+)>\(\s*attackVector(?:\s*\+\s*%s)?\s*,[^,]+,[^,]+,\s*%s\s*\)" % (NUMBER, NUMBER), body.group(1))]
+    return lambda first: [_Vector(first + add + offset)
+                          for lists, add, after in holders
+                          for offset in [0] + [after + VECTOR_SIZE * i for i in range(lists)]]
 
 
 def _ranges_expr(expr, defs):
     """Evaluate a mask ranges expression of HashMasks.cxx into [(begin, end)] (memento offsets), or into [_Vector] for
-    an expression of vectors (Run, UnseenRun, a HashedVector, a Join of them). What a vector holds (Holds) decides how
+    an expression of vectors (Run, a HashedVector, a Join of them). What a vector holds (Holds) decides how
     its heap elements hash, not which memento words it is, so the reader keeps only each vector's offset."""
     def his_word(x):
         return [(x + 4, x + 8)]
@@ -221,23 +224,19 @@ def _ranges_expr(expr, defs):
     def run(first, holds):
         return [_Vector(first + VECTOR_SIZE * i) for i in range(len(holds))]
 
-    def unseen_run(n, first):
-        return run(first, [None] * n)
-
     def whole(vectors):
         return [(v.offset, v.offset + VECTOR_SIZE) for v in vectors]
 
     def join(*parts):
         return [r for p in parts for r in p]
 
-    e = re.sub(r"UnseenRun<(\d+)>\(", r"UnseenRun(\1, ", expr)
-    e = re.sub(r"HashedVector\{\s*%s\s*\}" % NUMBER, r"Vector(\1)", e)
+    e = re.sub(r"HashedVector\{\s*%s\s*\}" % NUMBER, r"Vector(\1)", expr)
     e = re.sub(r"std::array\{(\s*[A-Za-z]\w*(?:\s*,\s*[A-Za-z]\w*)*\s*)\}", r"(\1,)", e)  # a Holds list, not a range
     e = e.replace("std::array", "").replace("{", "[").replace("}", "]")
     e = re.sub(r"\[([^\[\](),]+),\s*([^\[\](),]+)\]", r"Range(\1, \2)", e)  # a ByteRange {begin, end}
-    env = {"HisWord": his_word, "HisRange": his_range, "Range": one, "Run": run, "UnseenRun": unseen_run,
+    env = {"HisWord": his_word, "HisRange": his_range, "Range": one, "Run": run,
            "Vector": _Vector, "Whole": whole, "Join": join, "kWholeEntry": [(0, 0xFFFFFFFF)],
-           **{holds: holds for holds in ("Values", "Pointers", "PointerRecords", "Unseen")}}
+           **{holds: holds for holds in ("Values", "Pointers", "PointerRecords")}}
     env.update(defs)
     val = eval(e, {"__builtins__": {}}, env)  # noqa: S307 - our own source, a closed vocabulary
 
@@ -266,7 +265,7 @@ def masks(repo):
             defs[name] = _ranges_expr("[" + body + "]", defs)
         except (NameError, SyntaxError, TypeError) as e:
             unresolved[name] = str(e)  # the region masks built from casts: an error only if a class row uses one
-    for name, body in re.findall(r"constexpr auto (k\w+)\s*=\s*((?:Join|Run|UnseenRun|Whole|Range|ActionHolders|std::array\{HashedVector)[^;]*);", text, re.S):
+    for name, body in re.findall(r"constexpr auto (k\w+)\s*=\s*((?:Join|Run|Whole|Range|ActionHolders|std::array\{HashedVector)[^;]*);", text, re.S):
         defs[name] = _ranges_expr(body, defs)
     groups = {}
     for name, body in re.findall(r"constexpr MaskGroup (k\w+)\[\]\s*=\s*\{(.*?)\};", text, re.S):
