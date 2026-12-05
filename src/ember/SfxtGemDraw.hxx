@@ -31,6 +31,9 @@ void DrawUnit(ImDrawList* draw, v2::Box& room, const gems::Unit& unit, const gem
 // A unit as the room's table card marks it on the player's own seat (ShellView::ownSeatMarks): each gem's category
 // icon, in the unit's order. None for an empty unit.
 std::vector<sf4e::ui::SelectionImage> UnitMarks(const gems::Unit& unit);
+// The gem list's tab pictures (GameMenu::tabPictures), by gempages::ListTabs's order: none for All, then each
+// category's icon.
+std::vector<sf4e::ui::SelectionImage> TabPictures();
 // The Gems page: the point's cards over the partner's, each row under its slot and fighter and showing as many cards as
 // fit (the page of them that holds the focus, else the marked set), Copy sets from game save under them, and the
 // focused set beside them in the game's words. `entries` are gemchoice::Entries of `cards`.

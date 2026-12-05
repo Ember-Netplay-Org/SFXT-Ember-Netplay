@@ -25,13 +25,13 @@ namespace {
 
 using art::GemArt;
 
-// The game's pictures at their own sizes (unscaled): an icon 32 square, drawn 24 beside a gem's name and 18 beside a line;
-// a pip 17x13.
-constexpr float kIcon = 24;
-constexpr float kLineIcon = 18;
-constexpr float kPipWidth = 17;
-constexpr float kPipHeight = 13;
-constexpr float kPipGap = 5;
+// The game's pictures (unscaled): an icon 32 square, drawn at that size beside a gem's name and on a card, 22 beside a
+// line; a pip 17x13, drawn half again as large.
+constexpr float kIcon = 32;
+constexpr float kLineIcon = 22;
+constexpr float kPipWidth = 26;
+constexpr float kPipHeight = 20;
+constexpr float kPipGap = 6;
 constexpr float kHeadingRoom = 30;
 constexpr const char* kSlotsUsed = "Slots used ";
 constexpr const char* kWithIt = "This set with it";
@@ -39,7 +39,7 @@ constexpr const char* kNoGemHere = "Empty: this place carries no gem.";
 // The Gems page's cards (unscaled): a card, the gap between two, a row's heading, the copy button; a refused card under
 // ink at this alpha.
 constexpr float kCardWidth = 150;
-constexpr float kCardHeight = 84;
+constexpr float kCardHeight = 100;
 constexpr float kCardGap = 8;
 constexpr float kRowArrow = 20; // the strip each side of a row that has more cards than fit, for its < and >
 constexpr float kButtonHeight = 48;
@@ -100,8 +100,9 @@ void DrawPips(ImDrawList* draw, v2::Box& room, const gems::Unit& unit)
 		x += width + kPipGap * s;
 	}
 	const auto& colours = v2::Colors();
-	v2::Text(draw, ImVec2(x + 6 * s, room.min.y), room.max.x - x - 6 * s, kSlotsUsed + std::to_string(gems::CostOf(unit)), 13 * s, colours.muted);
-	v2::CutTop(room, 18 * s, 8 * s);
+	v2::Text(draw, ImVec2(x + 6 * s, room.min.y + 3 * s), room.max.x - x - 6 * s, kSlotsUsed + std::to_string(gems::CostOf(unit)), 14 * s,
+		colours.muted);
+	v2::CutTop(room, height + 4 * s, 8 * s);
 }
 
 // One gem as the game's Gem Customize screen tells it: its icon and name, its type and cost, what sets it off, what it
@@ -222,6 +223,13 @@ std::vector<sf4e::ui::SelectionImage> UnitMarks(const gems::Unit& unit)
 	for (const std::uint16_t id : unit)
 		if (const gems::GemRecord* gem = gems::Find(id)) marks.push_back(overlay::Pictures().Gem(IconOf(*gem)));
 	return marks;
+}
+
+std::vector<sf4e::ui::SelectionImage> TabPictures()
+{
+	std::vector<sf4e::ui::SelectionImage> pictures(1); // All: none
+	for (const GemArt icon : kIcons) pictures.push_back(overlay::Pictures().Gem(icon));
+	return pictures;
 }
 
 void DrawChoiceCards(const std::vector<sf4e::ui::MenuEntry>& entries, sf4e::ui::MenuNavigation& nav, sf4e::ui::MenuAction& action,
