@@ -109,7 +109,11 @@ class DeclaredTest(unittest.TestCase):
     def test_action_holders_read_from_the_source(self):
         with open(os.path.join(self.REPO, "src", "game", "battle", "HashMasks.cxx"), encoding="utf-8") as f:
             holders = declared._action_holders(f.read())
-        self.assertEqual([v.offset for v in holders(0x174)], [0x174, 0x174 + 0x20C, 0x174 + 0x364])
+        # Each holder's entries, then its category lists 16 bytes apart: 6 attack lists, 12 hit lists, 1 body list.
+        attack = [0x174] + [0x174 + 0x98 + 0x10 * i for i in range(6)]
+        hit = [0x174 + 0x20C] + [0x174 + 0x20C + 0x94 + 0x10 * i for i in range(12)]
+        body = [0x174 + 0x364, 0x174 + 0x364 + 0x10]
+        self.assertEqual([v.offset for v in holders(0x174)], attack + hit + body)
 
 
 class ConstantsTest(unittest.TestCase):

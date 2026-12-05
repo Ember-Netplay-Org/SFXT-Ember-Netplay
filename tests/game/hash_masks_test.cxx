@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstring>
 #include <set>
+#include <utility>
 #include <vector>
 
 #include "game/battle/HashMasks.hxx"
@@ -210,6 +211,33 @@ void TheActionHoldersMaskOnlyTheirCollisions() {
 	}
 }
 
+// Every category list of the three holders (HashMasks.cxx Holder: 6 attack lists, 12 hit lists, 1 body list, each a
+// std::vector of pointers to its holder's entries) is read in one process and counted between peers, whatever a
+// fighter's moves put in it: read by value, one heap address in a list Steve's moves fill ended matches between two
+// healthy machines (2026-12-04).
+void EveryHolderListCountsBetweenPeers() {
+	struct Lists {
+		std::uint32_t fromAttack, count;
+	};
+	constexpr Lists kLists[] = {{0x98, 6}, {0x20C + 0x94, 12}, {0x364 + 0x10, 1}};
+	const auto& rows = ClassMasks(*BattleAddressesFor(ExeBuild::Steam));
+	for (const auto& [name, attack] : {std::pair{"Chara::Detail::Actor", 0x1C94u}, std::pair{"Projectile::Detail::Actor", 0x174u}}) {
+		const auto row = std::find_if(rows.begin(), rows.end(), [&](const ClassMask& r) { return std::strcmp(r.name, name) == 0; });
+		CHECK(row != rows.end());
+		if (row == rows.end()) continue;
+		for (const Lists& l : kLists) {
+			for (std::uint32_t i = 0; i < l.count; ++i) {
+				const std::uint32_t at = attack + l.fromAttack + 0x10 * i;
+				const auto v = std::find_if(row->vectors.begin(), row->vectors.end(), [&](const HashedVector& x) { return x.offset == at; });
+				CHECK(v != row->vectors.end());
+				if (v == row->vectors.end()) continue;
+				CHECK_EQ(v->elementSize, 4u);
+				CHECK(Same(Runs(Masked(v->elementGroups, HashScope::Peers, false, 0, 4)), {{0, 4}}));
+			}
+		}
+	}
+}
+
 // Every vector's element groups: each says why and covers whole words inside one element, the scopes differ exactly by
 // the PeersOnly groups, and a vector of heap pointers masks its elements between peers only.
 void EveryVectorsElementGroupsHold() {
@@ -234,6 +262,7 @@ void EveryVectorsElementGroupsHold() {
 int main() {
 	TheActionHoldersMaskOnlyTheirCollisions();
 	EveryVectorsElementGroupsHold();
+	EveryHolderListCountsBetweenPeers();
 	TheScopesDifferExactlyByThePeersOnlyGroups();
 	TheCameraMasksOnlyTheDisplaysWords();
 	EveryGroupSaysWhyAndCoversWords();
