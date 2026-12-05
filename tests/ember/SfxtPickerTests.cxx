@@ -566,7 +566,7 @@ TEST_CASE("the pick file keeps several fighters' gem sets, names and gems, besid
 	stored.pick = Team("RYU", "KEN");
 	stored.pick.team.point.gems = gems::OwnChoice(2);
 	stored.gemSets[Id("RYU")][1] = {"Rushdown", UnitOf({1, 131})};
-	stored.gemSets[Id("RYU")][4] = {"", UnitOf({19, 1, 2, 56, 58})}; // five gems, unnamed
+	stored.gemSets[Id("RYU")][4] = {"", UnitOf({19, 1, 2})}; // three gems, unnamed
 	stored.gemSets[Id("KEN")][0] = {"Only a name", gems::kEmptyUnit};
 	stored.gemSets[Id("GUL")][3] = {"Assists", UnitOf({514, 1, 2})};
 	const nlohmann::json text = PickJson(stored);
@@ -577,7 +577,7 @@ TEST_CASE("the pick file keeps several fighters' gem sets, names and gems, besid
 	CHECK(ryu[1]["name"] == "Rushdown");
 	CHECK(ryu[1]["gems"] == nlohmann::json::array({1, 131}));
 	CHECK_FALSE(ryu[4].contains("name"));
-	CHECK(ryu[4]["gems"] == nlohmann::json::array({19, 1, 2, 56, 58}));
+	CHECK(ryu[4]["gems"] == nlohmann::json::array({19, 1, 2}));
 	CHECK_FALSE(text["gemSets"]["KEN"][std::size_t{0}].contains("gems"));
 
 	const StoredPicks back = PickFromJson(text);
@@ -667,7 +667,7 @@ TEST_CASE("each malformed gem set in the file reads as the empty set or a part o
 	CHECK(RyuSetsRead(R"([{"name": null}])") == FighterGemSets{});
 	// Gems that are no unit are none, the name kept.
 	for (const char* gemsValue : {"4", "\"1\"", "null", "{\"0\": 1}", "[1, \"x\"]", "[1, null]", "[1.5]", "[-1]", "[65535]", "[9999]",
-	                              "[70000]", "[1, 2, 3, 19, 56, 58]", "[1, 1, 1]", "[514, 518]"}) {
+	                              "[70000]", "[1, 2, 3, 19, 56, 58]", "[1, 2, 3, 19]", "[1, 1, 1]", "[514, 518]"}) {
 		const std::string entries = std::string(R"([{"name": "Keep", "gems": )") + gemsValue + "}]";
 		CHECK(RyuSetsRead(entries.c_str())[0] == GemSet{"Keep", gems::kEmptyUnit});
 	}

@@ -10,6 +10,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <source_location>
 #include <string>
 #include <variant>
 
@@ -105,8 +106,9 @@ void TheSameRoomDataIsTheSameLaunchOnEveryMachine() {
 	CHECK(!SameLaunch(a, LaunchOf(BattleLaunchFromRoom(other))));
 }
 
-ember::game::EntryRefusal Refusal(const RoomMatch& match) {
+ember::game::EntryRefusal Refusal(const RoomMatch& match, std::source_location at = std::source_location::current()) {
 	const RoomLaunch result = BattleLaunchFromRoom(match);
+	if (!std::holds_alternative<LaunchRefused>(result)) std::printf("launched, not refused: the case at line %u\n", at.line());
 	CHECK(std::holds_alternative<LaunchRefused>(result));
 	const auto* refused = std::get_if<LaunchRefused>(&result);
 	return refused ? refused->reason : ember::game::EntryRefusal::StageNotInstalled;
