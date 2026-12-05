@@ -163,7 +163,8 @@ const lab::DevSwitches& Dev() {
 
 // What a lab build lends a room's match (lab/NetplayLab): SFXT_NETPLAY_BOT, this machine's side played by a bot;
 // SFXT_LAB_FRAMES, the session's saves recorded; SFXT_PRESENT_PROBE, what each presented frame shows across a rollback;
-// always, each battle's coverage line. The process's one, from the switches.
+// always, each battle's coverage line. The process's one, from the switches. (SFXT_DEV_DESYNC goes to the desync check
+// directly: NetplayDevelopment below.)
 lab::NetplayLab& ProcessNetplayLab() {
 	static lab::NetplayLab netplayLab(Dev(), instance::DataDir(),
 	                                  [](std::string_view line) { Log("%.*s", static_cast<int>(line.size()), line.data()); });
@@ -192,7 +193,8 @@ bool WatchesFrames() {
 }
 
 sfxte::NetplayDevelopment NetplayDevelopment() {
-	return {ProcessNetplayLab().Bot(), &WatchNetplaySaves, Dev().soundLines, &sfxte::TunePacingFromSwitch, &sfxte::RouteThroughDevProxy};
+	return {ProcessNetplayLab().Bot(), &WatchNetplaySaves, Dev().soundLines, &sfxte::TunePacingFromSwitch, &sfxte::RouteThroughDevProxy,
+	        Dev().desyncFrom};
 }
 
 // What the sidecar lends Ember's host (EmberHost.hxx SidecarLayer), with the developer's switches of a lab build

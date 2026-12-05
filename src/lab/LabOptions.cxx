@@ -204,6 +204,12 @@ DevSwitches ReadDevSwitches(const Environment& env, std::string* why) {
 			d.fault = plan;
 		}
 	}
+	if (const char* desync = env("SFXT_DEV_DESYNC"); desync && *desync) {
+		if (!Number(std::string_view(desync), d.desyncFrom) || d.desyncFrom < 0) {
+			d.desyncFrom = -1;
+			note("SFXT_DEV_DESYNC: a GGPO frame, from 0");
+		}
+	}
 	if (why) *why = problems;
 	return d;
 }

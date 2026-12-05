@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <cstdint>
+#include <string>
 
 namespace sfxt::game {
 class HookSet;
@@ -27,6 +28,8 @@ void FlushLog(bool wait = true);
 // Opens the log (Log.cxx): the last run's moves to sfxt.prev.log. DllMain calls it once, before any other thread of
 // the sidecar runs; without a data dir the lines go nowhere.
 void OpenLog();
+// sfxt.log's path, for a reader of its tail (a desync's report); empty without a data dir.
+std::wstring LogPath();
 
 // The sidecar's menu-side hooks (Match.cxx): fast boot (SFXT_FAST_BOOT, docs/design/online/FAST_BOOT.md), the menu
 // pads' update, the dialog log, at the running build's sites, into the port base's hooks (DllMain commits them).

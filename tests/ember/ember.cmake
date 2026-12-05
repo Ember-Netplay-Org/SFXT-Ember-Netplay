@@ -2,11 +2,11 @@
 # trips. Pure code; the adapter links the library's neutral set (the top-level CMakeLists.txt).
 sfxt_add_unit_test(NAME SfxtPick LABELS unit SOURCES SfxtPickTests.cxx SfxtGemsTests.cxx doctest_main.cxx
     LIBS sfxt_ember_adapter doctest::doctest STD 20 TIMEOUT 30)
-# SFxT Ember's shell side (src/ember): the catalog, the identity, the pick store's format, the player's name, the gem text
-# and the game's M4S text tables. It links the shell's library (the runtime's own seams with it) and the sidecar's log
-# stand-in (log_stub.cxx), but runs no game.
+# SFxT Ember's shell side (src/ember): the catalog, the identity, the pick store's format, the player's name, the gem text,
+# the game's M4S text tables and the desync report's text (SfxtDesyncReport). It links the shell's library (the runtime's
+# own seams with it) and the sidecar's log stand-in (log_stub.cxx), but runs no game.
 sfxt_add_unit_test(NAME SfxtShell LABELS unit
-    SOURCES SfxtShellTests.cxx SfxtGemTextTests.cxx SfxtGameTextTests.cxx doctest_main.cxx
+    SOURCES SfxtShellTests.cxx SfxtGemTextTests.cxx SfxtGameTextTests.cxx SfxtDesyncReportTests.cxx doctest_main.cxx
         "${SFXT_TESTS_DIR}/sidecar/log_stub.cxx"
     LIBS sfxt_ember doctest::doctest STD 20 TIMEOUT 30)
 # SFxT's picker walked without a frame (src/ember/SfxtPickPages, SfxtPickStore): the game's board shape under the pad,
