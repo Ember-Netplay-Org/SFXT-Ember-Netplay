@@ -139,8 +139,11 @@ void APayloadTheTeamCannotCarryIsRefused() {
 	match.payloads[1] = {};
 	CHECK(Refusal(match) == ember::game::EntryRefusal::UnsupportedMatch);
 	match = Match();
-	const std::uint8_t longer[picks::kPayloadBytes + 1] = {};
-	match.payloads[0].Assign(longer, sizeof longer);
+	// The palettes alone, as a client without gems sends them: a payload is the whole record (it fills the library's
+	// most, so none is longer).
+	static_assert(picks::kPayloadBytes == sf4e::selection::MaxSeatPayloadBytes);
+	const auto whole = match.payloads[0];
+	CHECK(match.payloads[0].Assign(whole.data(), picks::kPaletteBytes));
 	CHECK(Refusal(match) == ember::game::EntryRefusal::UnsupportedMatch);
 	match = Match();
 	picks::SeatTeam p1 = picks::FromSeat(match.picks[0], match.payloads[0]);
