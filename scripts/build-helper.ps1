@@ -3,7 +3,7 @@
 # talks to it over its named pipe. The library builds it only inside SF4 Ember's own build (its cmake/sf4e_helper.cmake
 # names that tree's source folder), so a game outside the library builds it as SFV Ember's scripts/build-helper.ps1 does;
 # this is that script's build, without its provenance record.
-#   scripts\build-helper.ps1 -EmberRoot <library checkout> -BuildDir <folder> [-Jobs 4]
+#   scripts\build-helper.ps1 [-EmberRoot <library checkout>] -BuildDir <folder> [-Jobs 4]
 # Output: <BuildDir>\sf4-net.exe, which the package puts beside SfxtSidecar.dll.
 #
 # Windows: Visual Studio's x64 tools (vcvars64) for the build script's rc.exe and the C compiles. Linux build PC
@@ -17,8 +17,9 @@ param(
     [int]$Jobs = 4
 )
 $ErrorActionPreference = 'Stop'
+if (!$EmberRoot) { $EmberRoot = Join-Path (Split-Path $PSScriptRoot -Parent) 'ember' }   # the submodule
 $manifest = Join-Path $EmberRoot 'rust/sf4-net/Cargo.toml'
-if (!(Test-Path -LiteralPath $manifest)) { throw "no sf4-net crate at $manifest (name the library with -EmberRoot)" }
+if (!(Test-Path -LiteralPath $manifest)) { throw "no sf4-net crate at $manifest (run git submodule update --init, or name the library with -EmberRoot)" }
 $EmberRoot = (Resolve-Path -LiteralPath $EmberRoot).Path
 $BuildDir = [IO.Path]::GetFullPath($BuildDir)
 New-Item -ItemType Directory -Force $BuildDir | Out-Null

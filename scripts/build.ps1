@@ -1,10 +1,11 @@
 # Configures, builds and tests SFxT Ember (x86): the launcher, the sidecar, the command-line patch tool, Ember's xlive.dll
 # and the tests, on the Ember library.
-#   scripts\build.ps1 -EmberRoot <library checkout> [-Vcpkg <vcpkg root>] [-BuildDir <folder>] [-Config RelWithDebInfo|Debug|Release]
+#   scripts\build.ps1 [-EmberRoot <library checkout>] [-Vcpkg <vcpkg root>] [-BuildDir <folder>] [-Config RelWithDebInfo|Debug|Release]
 #       [-Target <cmake target>...] [-VersionSuffix -nightly.<date>.<commit>] [-Clean] [-SkipTests] [-KeepGoing] [-NoCompilerCache]
 #       [-Lab]
 #
-# -EmberRoot (or SFXT_EMBER_ROOT) names the Ember library checkout (the maintainer's, branch sfxt/lib): the project adds its
+# The Ember library is the submodule ember/ (Ember-Netplay-Org/SF4-Ember-Netplay, branch sfxt/lib) unless -EmberRoot (or
+# SFXT_EMBER_ROOT) names another checkout: the project adds its
 # cmake/ember-library, and its vcpkg-overlays give the packages the GGPO patched for Ember and the triplet with the
 # wide file names the library's log sinks open.
 #
@@ -48,8 +49,9 @@ function Assert-OutsideHome([string]$path, [string]$what) {
     }
 }
 
-if (!$EmberRoot -or !(Test-Path (Join-Path $EmberRoot 'cmake/ember-library/CMakeLists.txt'))) {
-    throw "Name the Ember library checkout with -EmberRoot or SFXT_EMBER_ROOT (got '$EmberRoot')"
+if (!$EmberRoot) { $EmberRoot = Join-Path $root 'ember' }   # the submodule
+if (!(Test-Path (Join-Path $EmberRoot 'cmake/ember-library/CMakeLists.txt'))) {
+    throw "No Ember library at '$EmberRoot': run git submodule update --init, or name another checkout with -EmberRoot or SFXT_EMBER_ROOT"
 }
 $EmberRoot = (Resolve-Path -LiteralPath $EmberRoot).Path
 if (!$Vcpkg) {
