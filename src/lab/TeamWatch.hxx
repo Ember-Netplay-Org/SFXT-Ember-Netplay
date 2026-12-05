@@ -4,10 +4,10 @@
 // from the fighters and the teams themselves, and the lab's gauge setting.
 //
 // Read (corpus, Steam addresses; checked against the coverage lines of a tags run, see the doc):
-//   - the cockpit's point index per side (HudResync::PointIndices: the cache a tag, a Cross Assault's start and a
-//     Pandora move and the HUD's own undo takes back, read once the battle's first rewind met the cockpit; the
-//     fighter's own index, 0/1 on side 0 and 2/3 on side 1): a tag is a side's index changing on a live frame of the
-//     Fight scene. It agrees with the fighters' tag-out flag +0x1ACC
+//   - the HUD cockpit's point index per side (objects.hudCockpit: +0x54 its data, the cache at +0x44 + 8, current and
+//     previous of side 0, then side 1; the fighter's own index, 0/1 on side 0 and 2/3 on side 1). The game moves it on a
+//     tag, a Cross Assault's start and a Pandora, and its HUD undo takes it back with a rollback (HudUndo.hxx). A change
+//     on a live frame of the Fight scene is counted as "tag side N". It agrees with the fighters' tag-out flag +0x1ACC
 //     going 0 to 1 (f1-uwz-n1-tags, 12-04: 23 and 23); the HUD's index also names the point fighter (PointForwards).
 //   - each fighter (Chara::Detail::Actor) +0x1C30 its index (vf15),
 //     +0x1AD0 its Cross Assault role (2 the one who started it, 1 the partner; S 0x8DEBB0), +0x94 the flags of the move
@@ -31,7 +31,6 @@
 #include <string>
 
 #include "game/battle/BattleObjects.hxx"
-#include "game/battle/HudResync.hxx"
 #include "lab/LabBot.hxx"
 
 namespace sfxt::lab {
@@ -45,14 +44,14 @@ public:
 	void Begin();
 	// After a live frame: tags and Cross Assault entries since the last call (counted only when `fight`), and the highest
 	// gauge so far.
-	void Live(const game::BattleSystem& s, const game::HudResync& hud, bool fight);
+	void Live(const game::BattleSystem& s, bool fight);
 	// The battle's counts as coverage keys ("tag side 0" 12, "assault entry" 2, "gauge bars max team 0" 3).
 	std::map<std::string, int> Counts() const;
 
 	// Each side's forward: its point fighter's facing (+0x1A90, set by S 0x8D54A0: 1 turns the model round, facing left;
 	// 0 facing right). The point fighter is index 2 * side + the cockpit's point index of the side (fighters 0 and 1 are
 	// side 0's: the two Cross Assault starters at round start are 0 and 2), or the side's first before any tag.
-	static std::array<Forward, 2> PointForwards(const game::BattleSystem& s, const game::HudResync& hud);
+	static std::array<Forward, 2> PointForwards(const game::BattleSystem& s);
 
 	// SFXT_LAB_GAUGE=full: every team's gauge to three bars, or its cap when that is lower.
 	static void FillGauges(const game::BattleSystem& s);

@@ -279,8 +279,10 @@ bool GameBattle::Load(int slotIndex) {
 	if (const FlowRestore before = Step(S::FlowBefore, [&] { return flow_.BeforeRestore(slotIndex); }); before != FlowRestore::Restored)
 		return Fail(FailureOf(before));
 	Step(S::EffectsBefore, [&] { return modules_.effects.BeforeRestore(static_cast<std::uint32_t>(slot->frame)); });
+	// A slot's record is on the current timeline (a load drops the later ones, and GGPO saves again before it loads them).
+	assert(slot->record <= records_ && records_ - slot->record <= static_cast<std::uint32_t>(kMaxSlots));
 	const MementoRestore mementos = Step(S::RestoreMementos, [&] {
-		const game::HudResync::Rewind rewind(modules_.hud, static_cast<int>(records_ - slot->record));
+		const game::HudUndo::Rewind rewind(modules_.hud, static_cast<int>(records_ - slot->record));
 		return RestoreMementos(s, slot->key);
 	});
 	records_ = slot->record;

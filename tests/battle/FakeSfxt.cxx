@@ -133,7 +133,7 @@ int __fastcall FakeSfxt::Cockpit::Record(Cockpit* self, void*, MementoId*) {
 	return 0;
 }
 int __fastcall FakeSfxt::Cockpit::Restore(Cockpit* self, void*, MementoId*) {
-	const int undo = self->owner->hud_.UndoCount(self->bytes.data() + 0x44, kEngineUndo);
+	const int undo = self->owner->hud_.UndoCount(kEngineUndo);
 	if (undo > self->history) ++self->owner->hudOverUndo;
 	self->history -= std::min(self->history, undo);
 	return 0;

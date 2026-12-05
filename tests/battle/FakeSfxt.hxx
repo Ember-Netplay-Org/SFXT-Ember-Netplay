@@ -36,7 +36,7 @@
 #include "battle/GameBattle.hxx"
 #include "game/battle/BattleSound.hxx"
 #include "game/battle/EngineCalls.hxx"
-#include "game/battle/HudResync.hxx"
+#include "game/battle/HudUndo.hxx"
 
 namespace sfxt_test {
 
@@ -230,7 +230,7 @@ private:
 		static int __fastcall Restore(SoundActor* self, void*, MementoId*);
 		FakeSfxt* owner = nullptr;
 	} soundActor_;
-	// The HUD cockpit's history as the engine keeps it (HudResync.hxx): each record commits one entry (30 at most), each
+	// The HUD cockpit's history as the engine keeps it (HudUndo.hxx): each record commits one entry (30 at most), each
 	// restore undoes as many as the undo hook decides, asked with an engine count no test trusts (kEngineUndo).
 	struct Cockpit : FakeObject<0x100> {
 		static constexpr int kHistory = 30, kEngineUndo = 1000;
@@ -243,7 +243,7 @@ private:
 	FakeEngine engine_;
 	SilentSound sound_;
 	BattleSound battleSound_{sound_};
-	HudResync hud_;
+	HudUndo hud_;
 	BattleEffects effects_;
 	BattlePatches patches_;
 	std::unique_ptr<sfxt::battle::GameBattle> game_;
