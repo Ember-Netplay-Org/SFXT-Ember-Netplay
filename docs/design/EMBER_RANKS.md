@@ -65,8 +65,8 @@ Everything below is server work; the client is correct without it (no bridge: no
    `"sfxt"` (`server/ember-rooms/src/config.rs`), and the rating pool is per game (`skill/mod.rs`, migration 058), so no
    bridge code changes: SFxT's public games are rated apart from USF4's and SFV's, in the shared bands and floors
    (`BAND_FLOORS`). Recalibrate the floors for SFxT only after real games (as USF4's were on 2026-11-28).
-   Needs: a port beside 47820 (USF4), 47821 (staging), 47822 (SFV), for example 47823; the vhost
-   `sfxt-bridge.embernetplay.link`; public rooms for SFxT (policy question 4 in `POLICY_DECISIONS.md` is still open).
+   Built 2026-12-05 as a staged VPS kit: port 47823 beside 47820 (USF4), 47821 (staging) and 47822 (SFV), the vhost
+   `sfxt-bridge.embernetplay.link`, and public rooms for SFxT (decided by Kate on 2026-12-05; `PUBLIC_ROOMS.md`).
 2. **The site's board.** In `server/ember-short/deploy/nginx/ember-short-locations.conf`, a `location =
    /rankings-sfxt.json` as `/rankings-sfv.json`'s, proxying `http://127.0.0.1:<sfxt port>/v1/ranking/board/public?game=sfxt`
    with `Host sfxt-bridge.embernetplay.link` and cache key `rankings-sfxt`; `setup.sh`'s list of proxies names it.
