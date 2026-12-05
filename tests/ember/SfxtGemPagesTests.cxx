@@ -8,9 +8,12 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <cstdint>
+#include <map>
 #include <set>
 #include <string>
 #include <utility>
+#include <vector>
 
 using namespace sfxte;
 using gempages::MenuAction;
@@ -117,6 +120,31 @@ TEST_CASE("the list is Empty, then every gem once, in the game's categories")
 	CHECK(refused.detail == "Needs 3 slots; 1 free.");
 	CHECK(Entry(rows, gempages::CardOf(kBoostB)).enabled);
 	CHECK_FALSE(gempages::ListRows(editing, set, gempages::Listed(KeyWords()), false)[0].enabled); // a locked pick lists, changes nothing
+}
+
+TEST_CASE("a row adds only what tells a gem from its look-alikes, never what they all do")
+{
+	std::map<std::pair<std::string, std::string>, std::vector<const gems::GemRecord*>> alike;
+	for (const gems::GemRecord& gem : gems::All()) {
+		const gemtext::GemSheet sheet = gemtext::SheetOf(gem, KeyWords());
+		alike[{sheet.name, sheet.condition}].push_back(&gem);
+	}
+	std::map<std::uint16_t, std::string> tells;
+	for (const gempages::ListedGem& gem : gempages::Listed(KeyWords())) tells[gem.id] = gem.tells;
+	const auto does = [](const gems::GemRecord& gem, const std::string& text) {
+		return std::ranges::any_of(gemtext::SheetOf(gem, KeyWords()).effects, [&](const gemtext::GemLine& effect) { return effect.text == text; });
+	};
+	int shared = 0;
+	for (const auto& [read, group] : alike) {
+		if (group.size() < 2) continue;
+		for (const gemtext::GemLine& effect : gemtext::SheetOf(*group.front(), KeyWords()).effects) {
+			if (!std::ranges::all_of(group, [&](const gems::GemRecord* gem) { return does(*gem, effect.text); })) continue;
+			++shared;
+			for (const gems::GemRecord* gem : group)
+				CHECK_MESSAGE(tells[gem->id].find(std::string(gemtext::kSeparator) + effect.text) == std::string::npos, tells[gem->id]);
+		}
+	}
+	CHECK(shared > 0);
 }
 
 TEST_CASE("the list's tabs: All, then each category; a tab lists its own gems and keeps the focus where it can")

@@ -41,6 +41,7 @@ constexpr const char* kNoGemHere = "Empty: this place carries no gem.";
 constexpr float kCardWidth = 150;
 constexpr float kCardHeight = 84;
 constexpr float kCardGap = 8;
+constexpr float kRowArrow = 20; // the strip each side of a row that has more cards than fit, for its < and >
 constexpr float kButtonHeight = 48;
 constexpr float kButtonWidth = 320;
 constexpr float kRefusedShade = .5f;
@@ -125,8 +126,8 @@ void DrawGem(ImDrawList* draw, v2::Box& room, const gems::GemRecord& gem, const 
 	v2::CutTop(room, 10 * s);
 }
 
-// A Gems page card: its gems' category icons along the top (an empty place's outline where it has none), its name under
-// them; the set in use marked; a set the table refuses dimmed.
+// A Gems page card: its gems' category icons along the top (an empty place's outline where it has none), its name at the
+// foot; the set in use marked between them; a set the table refuses dimmed.
 void DrawCard(ImDrawList* draw, const gemchoice::Card& card, v2::Box b, bool focused, bool hovered)
 {
 	const auto& colours = v2::Colors();
@@ -142,13 +143,13 @@ void DrawCard(ImDrawList* draw, const gemchoice::Card& card, v2::Box b, bool foc
 	std::string elided;
 	sf4e::ui::DrawCardText(elided, ImVec2(b.min.x + pad, b.max.y - pad - font), b.W() - 2 * pad, card.name, font,
 		card.equipped ? colours.accent : colours.text);
-	if (card.equipped) sf4e::ui::DrawCardBadge(ImVec2(b.max.x - 4 * s, b.min.y + 4 * s), b.W() * .5f, kInUse, "gem-in-use", true);
+	if (card.equipped) sf4e::ui::DrawCardBadge(ImVec2(b.max.x - pad, b.min.y + pad + icon + 4 * s), b.W() - 2 * pad, kInUse, "gem-in-use", true);
 	if (card.refusal) draw->AddRectFilled(b.min, b.max, v2::color::Alpha(colours.ink, kRefusedShade));
 	if (focused) v2::Focus(draw, b.min, b.max, false);
 }
 
 // One fighter's row of cards in `room` (`cardHeight` tall under its heading): as many as fit, from the page of them that
-// holds the focus, else the set in use.
+// holds the focus, else the set in use; a row with more than fit says which of them show, with a < or > where more are.
 void DrawCardRow(ImDrawList* draw, v2::Box room, float cardHeight, pickpages::Slot slot, const std::vector<sf4e::ui::MenuEntry>& entries,
 	sf4e::ui::MenuNavigation& nav, sf4e::ui::MenuAction& action, const std::vector<gemchoice::Card>& cards)
 {
@@ -163,18 +164,24 @@ void DrawCardRow(ImDrawList* draw, v2::Box room, float cardHeight, pickpages::Sl
 	}
 	if (row.empty()) return;
 	const std::size_t anchor = focusedAt.value_or(equippedAt.value_or(0));
-	const std::size_t fit = std::max<std::size_t>(1, static_cast<std::size_t>((room.W() + gap) / (width + gap)));
+	const auto fitting = [&](float across) { return std::max<std::size_t>(1, static_cast<std::size_t>((across + gap) / (width + gap))); };
+	const bool paged = fitting(room.W()) < row.size();
+	const float arrow = paged ? kRowArrow * s : 0;
+	const std::size_t fit = fitting(room.W() - 2 * arrow);
 	const std::size_t first = anchor / fit * fit, last = (std::min)(row.size(), first + fit);
 	const gemchoice::Card& any = cards[row.front()];
 	v2::SectionHeading(draw, room.min, v2::Capitals(std::string(pickpages::RowsOf(slot).name) + gemtext::kSeparator +
 		roster::FighterAt(any.fighter)->name));
-	if (fit < row.size())
+	if (paged)
 		v2::TextEnd(draw, room.min, room.W(), std::to_string(first + 1) + "-" + std::to_string(last) + kOf + std::to_string(row.size()), 13 * s,
 			v2::Colors().muted);
 	v2::CutTop(room, kHeadingRoom * s);
+	const float arrowY = room.min.y + (cardHeight - 18 * s) * .5f;
+	if (first > 0) v2::Text(draw, ImVec2(room.min.x, arrowY), arrow, "<", 18 * s, v2::Colors().accent, nullptr, true);
+	if (last < row.size()) v2::Text(draw, ImVec2(room.max.x - arrow, arrowY), arrow, ">", 18 * s, v2::Colors().accent, nullptr, true);
 	for (std::size_t at = first; at < last; ++at) {
 		const std::size_t n = row[at];
-		const float x = room.min.x + static_cast<float>(at - first) * (width + gap);
+		const float x = room.min.x + arrow + static_cast<float>(at - first) * (width + gap);
 		const v2::Box b{ImVec2(x, room.min.y), ImVec2(x + width, room.min.y + cardHeight)};
 		const bool hovered = sf4e::ui::PressEntry(nav, entries, entries[n], b, action).hovered;
 		DrawCard(draw, cards[n], b, entries[n].id == nav.Focus(), hovered);
