@@ -1,0 +1,4 @@
+[submodule "ember"]
+	path = ember
+	url = https://github.com/Ember-Netplay-Org/SF4-Ember-Netplay.git
+	branch = sfxt/lib

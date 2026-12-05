@@ -1,5 +1,5 @@
 # SFxT Ember Netplay: Street Fighter X Tekken (32-bit). A project of its own on the Ember library
-# (the maintainer's checkout, SFXT_EMBER_ROOT; its cmake/ember-library is added below), as SFV Ember is. scripts/build.ps1
+# (the submodule ember/, or SFXT_EMBER_ROOT; its cmake/ember-library is added below), as SFV Ember is. scripts/build.ps1
 # configures it: it names the library, the vcpkg triplet and overlays, and the compiler.
 cmake_minimum_required(VERSION 3.25)
 project(sfxt_ember LANGUAGES CXX RC)
@@ -52,9 +52,10 @@ find_library(LIB_DETOURS detours REQUIRED)
 # The Ember library (its checkout is named by scripts/build.ps1 -EmberRoot): the game-neutral code, the runtime and the
 # launcher's pieces, compiled as a game outside the library compiles its own. The library takes the product's version and
 # the origin of its bridge before it is added.
-set(SFXT_EMBER_ROOT "" CACHE PATH "The Ember library checkout")
+# The submodule ember/ unless another checkout is named.
+set(SFXT_EMBER_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/ember" CACHE PATH "The Ember library checkout")
 if(NOT EXISTS "${SFXT_EMBER_ROOT}/cmake/ember-library/CMakeLists.txt")
-    message(FATAL_ERROR "SFXT_EMBER_ROOT must name the Ember library checkout (scripts/build.ps1 -EmberRoot); got '${SFXT_EMBER_ROOT}'")
+    message(FATAL_ERROR "No Ember library at SFXT_EMBER_ROOT '${SFXT_EMBER_ROOT}': run git submodule update --init, or name another checkout (scripts/build.ps1 -EmberRoot)")
 endif()
 set(EMBER_APP_VERSION "${SFXT_EMBER_VERSION}")
 # SFxT's own bridge, for linked accounts, public rooms and rankings. Not deployed yet: the maintainer's domain is named

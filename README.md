@@ -15,8 +15,8 @@ and fight chat, Training with Ember's lab.
 
 Beta builds come from this repository's Releases: extract the zip into its own folder and start
 `sfxt-ember-launcher.exe`. Player notes:
-[docs/PLAYER_README.txt](docs/PLAYER_README.txt) and [docs/BETA_NOTES.txt](docs/BETA_NOTES.txt). The older 1.0.0-beta
-builds are at [FRaccie/SFXT-Ember](https://github.com/FRaccie/SFXT-Ember).
+[docs/PLAYER_README.txt](docs/PLAYER_README.txt) and [docs/BETA_NOTES.txt](docs/BETA_NOTES.txt). Betas 1 to 15
+are at [FRaccie/SFXT-Ember](https://github.com/FRaccie/SFXT-Ember).
 
 ## Layout
 
@@ -36,20 +36,23 @@ builds are at [FRaccie/SFXT-Ember](https://github.com/FRaccie/SFXT-Ember).
 
 ## Build
 
-A project of its own on the Ember library, as SFV Ember is. `scripts/build.ps1` takes the library checkout with
-`-EmberRoot` (or `SFXT_EMBER_ROOT`), uses the manifest `vcpkg.json` with the library's overlay ports and its x86
+A project of its own on the Ember library, as SFV Ember is. The library is the submodule `ember/`; `scripts/build.ps1`
+uses it unless `-EmberRoot` (or `SFXT_EMBER_ROOT`) names another checkout, uses the manifest `vcpkg.json` with the library's overlay ports and its x86
 triplet, and builds for x86 only. Windows needs Visual Studio 2022+ (C++ workload) and vcpkg; the Linux build PC
 cross-compiles with clang-cl and runs the tests through Wine
 ([docs/guides/LAPTOP_BUILD.md](docs/guides/LAPTOP_BUILD.md)).
 
-The library is branch `sfxt/lib` of [Ember-Netplay-Org/SF4-Ember-Netplay](https://github.com/Ember-Netplay-Org/SF4-Ember-Netplay);
-Beta 16 is built against library commit `bff2daa63` (tag `sfxt-lib-0.1.0-beta.2`):
+The submodule is branch `sfxt/lib` of [Ember-Netplay-Org/SF4-Ember-Netplay](https://github.com/Ember-Netplay-Org/SF4-Ember-Netplay),
+pinned for Beta 16 at library commit `bff2daa63` (tag `sfxt-lib-0.1.0-beta.2`):
 
 ```powershell
-git clone -b sfxt/lib https://github.com/Ember-Netplay-Org/SF4-Ember-Netplay ember-library
-git -C ember-library checkout sfxt-lib-0.1.0-beta.2
-scripts\build.ps1 -EmberRoot C:\path\to\ember-library -Vcpkg C:\path\to\vcpkg   # out\sfxt\SfxtLauncher.exe, SfxtSidecar.dll, SfxtPatch.exe, xlive.dll; then ctest
+git clone --recurse-submodules https://github.com/Ember-Netplay-Org/SFXT-Ember-Netplay
+cd SFXT-Ember-Netplay
+scripts\build.ps1 -Vcpkg C:\path\to\vcpkg   # out\sfxt\SfxtLauncher.exe, SfxtSidecar.dll, SfxtPatch.exe, xlive.dll; then ctest
 ```
+
+In a clone made without `--recurse-submodules`, run `git submodule update --init` first. To move the library on, check
+out the new commit in `ember/` and commit the submodule.
 
 `scripts/package.ps1` makes the player zip from a player build; it refuses a lab build, failed tests or changed source,
 and writes a build receipt (`build-provenance.json`, `BUILD_INFO.txt`, `MANIFEST.txt`). The version is `SFXT_VERSION`

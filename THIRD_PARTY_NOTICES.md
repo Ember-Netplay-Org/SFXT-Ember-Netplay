@@ -4,7 +4,7 @@ SFxT Ember Netplay includes or links the following. Each keeps its own license.
 
 | Component | Use | License |
 |---|---|---|
-| SF4 Ember Netplay (UI library, build, GGPO patches) | the Ember library (`SFXT_EMBER_ROOT`) | MIT |
+| SF4 Ember Netplay (UI library, build, GGPO patches) | the Ember library (submodule `ember/`) | MIT |
 | sf4e by Anthony Danducci and contributors (codeberg.org/adanducci/sf4e) | the origin of SF4 Ember's netcode, which this project builds on through the Ember library | MIT |
 | GGPO (with SF4 Ember's patches) | rollback sessions (`GGPO.dll`) | MIT |
 | Microsoft Detours | function hooks, the launcher's injection | MIT |

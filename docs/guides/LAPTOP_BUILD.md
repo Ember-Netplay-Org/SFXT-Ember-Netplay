@@ -13,7 +13,7 @@ Wine. The result is a clang build: valid for compiling and for the unit tests, n
 | `SF4E_XWIN` | the xwin splat (x86 and x86_64) |
 | `SF4E_LLVM_BIN` | LLVM's bin folder (clang-cl, lld-link, llvm-lib, llvm-rc, llvm-mt) |
 | `VCPKG_ROOT` | vcpkg (or `-Vcpkg`) |
-| `SFXT_EMBER_ROOT` | the Ember library checkout (or `-EmberRoot`) |
+| `SFXT_EMBER_ROOT` | another Ember library checkout than the submodule `ember/` (or `-EmberRoot`); optional |
 | `SFXT_TEST_EMULATOR` | runs a Windows program (Wine) |
 | `SCCACHE_DIR`, `SCCACHE_SERVER_PORT` | this tree's own compiler cache and server (or `-NoCompilerCache`) |
 | `SFXT_VCPKG_CACHE` | vcpkg's cache, buildtrees and downloads (or `-VcpkgCache`) |
