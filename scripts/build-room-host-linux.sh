@@ -6,9 +6,11 @@
 #
 #   build-room-host-linux.sh <Ember library root> [<output file>]
 #
-# <output file> defaults to ./sfxte-room-host. The version is CMakeLists.txt's (SFXT_VERSION and SFXT_PRERELEASE), with
-# VERSION_SUFFIX appended when set, as scripts/build.ps1 -VersionSuffix does for a nightly: the host serves only the
-# rooms of game builds with the same version. Needs what build-linux.sh needs, with a g++ that has C++20.
+# <output file> defaults to ./sfxte-room-host; <output file>.family gets the build family it serves, "sfxt/<version>/",
+# which the library's server/sfxt-bridge/stage.sh stages it under. The version is CMakeLists.txt's (SFXT_VERSION and
+# SFXT_PRERELEASE), with VERSION_SUFFIX appended when set, as scripts/build.ps1 -VersionSuffix does for a nightly: the
+# host serves only the rooms of game builds with the same version. Needs what build-linux.sh needs, with a g++ that has
+# C++20.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -41,3 +43,4 @@ done
 CATALOG_SOURCES="${SOURCES# }" \
 CXXFLAGS="-std=c++20 -I$GEN -I$SFXT/src -I$EMBER/src -I$EMBER/src/common -I$EMBER/server/roomhost ${CXXFLAGS:-}" \
     bash "$EMBER/server/roomhost/build-linux.sh" "$EMBER" "$OUT"
+printf 'sfxt/%s/\n' "$VERSION" > "$OUT.family"

@@ -18,27 +18,21 @@ namespace sfxte::room {
 inline constexpr std::size_t kDataDigits = 16;
 
 // "sfxt/<version>/", one text in the binary (the VPS kit's stage.sh finds it there).
-inline constexpr const char* kBuildFamily = "sfxt/" SFXT_EMBER_VERSION "/";
-
-inline std::string BuildFamily()
-{
-	return kBuildFamily;
-}
+inline constexpr std::string_view kBuildFamily = "sfxt/" SFXT_EMBER_VERSION "/";
 
 // This version's id for game data hashed to `data`.
 inline std::string BuildId(std::uint64_t data)
 {
 	char digits[kDataDigits + 1];
 	std::snprintf(digits, sizeof digits, "%016llx", static_cast<unsigned long long>(data));
-	return BuildFamily() + digits;
+	return std::string(kBuildFamily) + digits;
 }
 
 // Whether `id` is a build id of this version: the family, then 16 lowercase hex digits and nothing more.
 inline bool InBuildFamily(std::string_view id)
 {
-	const std::string family = BuildFamily();
-	if (id.size() != family.size() + kDataDigits || id.substr(0, family.size()) != family) return false;
-	for (const char digit : id.substr(family.size()))
+	if (id.size() != kBuildFamily.size() + kDataDigits || !id.starts_with(kBuildFamily)) return false;
+	for (const char digit : id.substr(kBuildFamily.size()))
 		if (!((digit >= '0' && digit <= '9') || (digit >= 'a' && digit <= 'f'))) return false;
 	return true;
 }

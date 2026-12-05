@@ -36,7 +36,7 @@ std::string Refusal(const Config& config)
 
 TEST_CASE("a build id is this version's family and the game data's 16 hex digits")
 {
-	const std::string family = room::BuildFamily();
+	const std::string family(room::kBuildFamily);
 	CHECK(family == std::string("sfxt/") + SFXT_EMBER_VERSION + "/");
 	CHECK(room::BuildId(0x0123456789abcdefull) == family + "0123456789abcdef");
 	CHECK(room::BuildId(0x2a) == family + "000000000000002a");
@@ -62,7 +62,7 @@ TEST_CASE("the host refuses another game's room and another version's")
 	CHECK(Refusal(Room("usf4", room::BuildId(1))) == "other_game");
 	CHECK(Refusal(Room("sfv", room::BuildId(1))) == "other_game");
 	CHECK(Refusal(Room("sfxt", "sfxt/0.0.0/0123456789abcdef")) == "other_build");
-	CHECK(Refusal(Room("sfxt", room::BuildFamily())) == "other_build");
+	CHECK(Refusal(Room("sfxt", std::string(room::kBuildFamily))) == "other_build");
 	CHECK(Refusal(Room("sfxt", "")) == "other_build");
 }
 

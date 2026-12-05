@@ -57,8 +57,8 @@ if(NOT EXISTS "${SFXT_EMBER_ROOT}/cmake/ember-library/CMakeLists.txt")
     message(FATAL_ERROR "SFXT_EMBER_ROOT must name the Ember library checkout (scripts/build.ps1 -EmberRoot); got '${SFXT_EMBER_ROOT}'")
 endif()
 set(EMBER_APP_VERSION "${SFXT_EMBER_VERSION}")
-# SFxT's own bridge, for linked accounts, public rooms and rankings. Not deployed yet: the maintainer's domain is named
-# here so the library compiles; until the service exists those pages find no server.
+# SFxT's own bridge, for linked accounts, public rooms and rankings (docs/design/PUBLIC_ROOMS.md: the VPS kit that runs
+# it). A lab build may name a local one, -DEMBER_SERVICE=http://127.0.0.1:<port> (that document's "Testing").
 set(EMBER_SERVICE "https://sfxt-bridge.embernetplay.link" CACHE STRING "Origin of SFxT Ember's bridge")
 # EXCLUDE_FROM_ALL: what SFxT links is built with it; the library's runtime, launcher and updater are not SFxT's yet.
 add_subdirectory("${SFXT_EMBER_ROOT}/cmake/ember-library" "${CMAKE_BINARY_DIR}/ember" EXCLUDE_FROM_ALL)
