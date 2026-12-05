@@ -19,6 +19,7 @@
 #include <fstream>
 #include <iterator>
 #include <set>
+#include <string_view>
 #include <system_error>
 #include <utility>
 
@@ -38,16 +39,11 @@ constexpr sfxt::preview::FitRule kRule{};
 // this share of the grab's height, centred where the editor puts the model (the stage's x 0.50 in kSourceBox).
 constexpr double kModelFeet = 0.93, kModelCentre = (0.50 - (sfxt::preview::kSourceBox.centreX - sfxt::preview::kSourceBox.width / 2)) /
 	sfxt::preview::kSourceBox.width;
-// The pictures framed again after a change of rule: one writer job, asked once.
-enum class Framing { NotAsked, Running, Done };
-
 // The game thread's index of the folder.
 struct Cache {
 	std::optional<Opening> opened; // none: not asked yet
 	std::set<std::string> looks;   // the keys' file stems whose picture is in the folder
 	std::set<std::string> cutOuts; // those whose cut-out is too
-	bool ruleChanged = false;      // the pictures were framed by another rule: framed again once the folder is open
-	Framing framing = Framing::NotAsked;
 	std::uint32_t revision = 0;
 	std::deque<LookWritten> written; // looks the writer is done with, for TakeWrittenLook
 };
@@ -74,106 +70,42 @@ std::string ReadText(const fs::path& file)
 // folder's files and the decoded backdrop.
 namespace writer {
 
-// What the folder holds, for the game thread's index.
-struct Listing {
-	std::set<std::string> looks, cutOuts;
-	bool ruleChanged = false;
-	std::size_t seeded = 0; // looks the package brought
-};
-
-std::uintmax_t FolderBytes();
-
-// Whole or not at all, as WriteBytes: a copy the game's exit cuts short leaves a .part the next opening sweeps.
-bool CopyWhole(const fs::path& from, const fs::path& to)
-{
-	std::error_code error;
-	fs::path temporary = to;
-	temporary += L".part";
-	return fs::copy_file(from, temporary, fs::copy_options::overwrite_existing, error) &&
-		MoveFileExW(temporary.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
-}
-
-// The looks the package brings (assets\looks beside the sidecar: each costume's picture and cut-out, taken by the pass
-// from this game data and framed by this rule) fill in those the folder lacks; the folder's own stay. A set for other
-// game data or another rule is left alone (logged). How many looks it brought.
-std::size_t SeedFromPackage(const fs::path& folder, const CacheStamp& stamp)
-{
-	const fs::path bundled = fs::path(sfxt::game::SidecarFolder()) / L"assets" / L"looks";
-	std::error_code error;
-	if (!fs::is_directory(bundled, error)) return 0;
-	if (ReadStamp(ReadText(bundled / L"stamp.txt")) != stamp || ReadText(bundled / L"crop.txt") != std::to_string(kRule.version)) {
-		sfxt::Log("costumes: the package's pictures are for other game data or another framing: not used");
-		return 0;
-	}
-	std::uintmax_t bytes = FolderBytes();
-	std::size_t seeded = 0;
-	for (const auto& entry : fs::directory_iterator(bundled, error)) {
-		const fs::path& picture = entry.path();
-		const std::wstring stem = picture.stem().wstring();
-		if (picture.extension() != L".png" || stem.find(L'.') != std::wstring::npos || fs::exists(folder / picture.filename(), error)) continue;
-		const fs::path cutOut = bundled / (stem + L".cut.png");
-		const std::uintmax_t size = entry.file_size(error) + fs::file_size(cutOut, error);
-		if (error || bytes + size > kFolderLimit) continue;
-		// The cut-out first: a picture in the folder is a look, and its cut-out says how the picker draws it.
-		if (!CopyWhole(cutOut, folder / cutOut.filename()) || !CopyWhole(picture, folder / picture.filename())) continue;
-		bytes += size;
-		++seeded;
-	}
-	return seeded;
-}
-
-// The folder opened for `stamp` (OpenLooks).
-Listing OpenFolder(const CacheStamp& stamp)
-{
-	std::error_code error;
-	const fs::path folder = Folder();
-	const bool fresh = ReadStamp(ReadText(folder / L"stamp.txt")) != stamp;
-	if (fresh) {
-		fs::remove_all(folder, error);
-		fs::create_directories(folder, error);
-		std::ofstream(folder / L"stamp.txt", std::ios::binary) << WriteStamp(stamp);
-		sfxt::Log("costumes: the pictures' folder is new for this game data (grab format %d)", stamp.format);
-	}
-	Listing listing;
-	const std::string rule = std::to_string(kRule.version);
-	if (ReadText(folder / L"crop.txt") != rule) {
-		std::ofstream(folder / L"crop.txt", std::ios::binary) << rule;
-		listing.ruleChanged = !fresh; // an empty folder has nothing framed by another rule
-		if (listing.ruleChanged) sfxt::Log("costumes: the pictures are framed again by rule %d", kRule.version);
-	}
-	for (const auto& entry : fs::directory_iterator(folder, error))
-		if (entry.path().extension() == L".part") fs::remove(entry.path(), error); // a write the game's exit cut short
-	listing.seeded = SeedFromPackage(folder, stamp);
-	// <CODE>-<costume>.png is a look's picture, <CODE>-<costume>.cut.png its cut-out (the stems of .src.png, .cut.png
-	// and backdrop.png are not a key's).
-	for (const auto& entry : fs::directory_iterator(folder, error)) {
-		if (entry.path().extension() != L".png") continue;
-		const std::string stem = entry.path().stem().string();
-		constexpr std::string_view kCut = ".cut";
-		if (stem.size() > kCut.size() && stem.compare(stem.size() - kCut.size(), kCut.size(), kCut) == 0)
-			listing.cutOuts.insert(stem.substr(0, stem.size() - kCut.size()));
-		else if (stem.find('.') == std::string::npos && stem != "backdrop")
-			listing.looks.insert(stem);
-	}
-	return listing;
-}
-
 std::optional<Bgra> s_backdrop;
 bool s_backdropRead = false;
 
-// Whole or not at all: the bytes go to a temporary file that then takes the name (a game closed mid-write leaves no
-// half picture behind).
-bool WriteBytes(const fs::path& file, const std::vector<std::uint8_t>& bytes)
+// Whole or not at all: a file is made as <name>.part, which then takes the name (a game closed mid-write leaves no half
+// file behind, only a .part the next opening sweeps). `make` fills the temporary file.
+template <class Make>
+bool Whole(const fs::path& file, Make make)
 {
-	if (bytes.empty()) return false;
 	fs::path temporary = file;
 	temporary += L".part";
-	{
+	std::error_code error;
+	if (make(temporary) && MoveFileExW(temporary.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING) != 0) return true;
+	fs::remove(temporary, error);
+	return false;
+}
+
+bool WriteBytes(const fs::path& file, const std::vector<std::uint8_t>& bytes)
+{
+	return !bytes.empty() && Whole(file, [&](const fs::path& temporary) {
 		std::ofstream out(temporary, std::ios::binary);
 		out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-		if (!out.good()) return false;
-	}
-	return MoveFileExW(temporary.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+		return out.good();
+	});
+}
+
+bool WriteText(const fs::path& file, const std::string& text)
+{
+	return WriteBytes(file, std::vector<std::uint8_t>(text.begin(), text.end()));
+}
+
+bool CopyWhole(const fs::path& from, const fs::path& to)
+{
+	return Whole(to, [&](const fs::path& temporary) {
+		std::error_code error;
+		return fs::copy_file(from, temporary, fs::copy_options::overwrite_existing, error);
+	});
 }
 
 std::optional<Bgra> ReadPng(const fs::path& file)
@@ -229,7 +161,7 @@ std::vector<std::uint8_t> Picture(const std::string& stem, const Bgra* walled, c
 			const Bgra fitted = sfxt::preview::Resample(*cutOut, fit, kRule.width, kRule.height, sfxt::preview::Outside::Clear);
 			return sfxt::preview::EncodePng(sfxt::preview::Straighten(fitted), PngChannels::Rgba);
 		}
-		sfxt::Log("costumes: %s: the cut-out covers nothing: the walled picture instead", stem.c_str());
+		sfxt::Log("costumes: %s: the cut-out covers nothing%s", stem.c_str(), walled ? ": the walled picture instead" : ", and there is no source");
 	}
 	if (!walled) return {};
 	const sfxt::preview::Fit fit = sfxt::preview::FitFigure(WalledFigure(stem, *walled), walled->width, walled->height, kRule);
@@ -280,12 +212,117 @@ std::string Reframe(const std::string& stem)
 	return WritePicture(stem, grab ? &*grab : nullptr, cutOut);
 }
 
-// Every picture of `stems` framed again by this rule.
-void FrameAll(const std::vector<std::string>& stems)
+// What the folder holds, for the game thread's index.
+struct Listing {
+	std::set<std::string> looks, cutOuts;
+	std::size_t seeded = 0; // looks the package brought
+};
+
+// A look's file: <CODE>-<costume>.png its picture, <CODE>-<costume>.cut.png its cut-out, named in ASCII; none for any
+// other file (a source, the backdrop, the stamps, a name no key has).
+struct LookFile {
+	std::string stem; // "RYU-1"
+	bool cutOut = false;
+};
+std::optional<LookFile> LookFileOf(const fs::path& file)
 {
-	ReadBackdrop();
-	for (const std::string& stem : stems)
-		if (const std::string failure = Reframe(stem); !failure.empty()) sfxt::Log("costumes: %s not framed: %s", stem.c_str(), failure.c_str());
+	if (file.extension() != L".png") return std::nullopt;
+	std::wstring stem = file.stem().wstring();
+	LookFile look;
+	constexpr std::wstring_view kCut = L".cut";
+	if (stem.size() > kCut.size() && stem.compare(stem.size() - kCut.size(), kCut.size(), kCut) == 0) {
+		look.cutOut = true;
+		stem.resize(stem.size() - kCut.size());
+	}
+	const std::size_t dash = stem.find(L'-');
+	if (dash == std::wstring::npos || dash == 0 || dash + 1 == stem.size()) return std::nullopt;
+	for (std::size_t i = 0; i < stem.size(); ++i) {
+		const wchar_t c = stem[i];
+		const bool digit = c >= L'0' && c <= L'9';
+		if (i == dash ? false : i < dash ? !(digit || (c >= L'A' && c <= L'Z')) : !digit) return std::nullopt;
+	}
+	look.stem.assign(stem.begin(), stem.end()); // ASCII, checked above
+	return look;
+}
+
+// The looks in `folder`; files a write left unfinished swept.
+Listing ListFolder(const fs::path& folder)
+{
+	Listing listing;
+	std::error_code error;
+	for (const auto& entry : fs::directory_iterator(folder, error)) {
+		if (entry.path().extension() == L".part") fs::remove(entry.path(), error); // a write the game's exit cut short
+		else if (const std::optional<LookFile> look = LookFileOf(entry.path()))
+			(look->cutOut ? listing.cutOuts : listing.looks).insert(look->stem);
+	}
+	return listing;
+}
+
+// The looks the package brings (assets\looks beside the sidecar: each costume's picture and cut-out from a pass over
+// this game data, framed by this rule) fill in those `listing` lacks; the folder's own stay. A set for other game data or
+// another rule is left alone (logged). How many looks it brought.
+std::size_t SeedFromPackage(const fs::path& folder, const CacheStamp& stamp, Listing& listing)
+{
+	const fs::path bundled = fs::path(sfxt::game::SidecarFolder()) / L"assets" / L"looks";
+	std::error_code error;
+	if (!fs::is_directory(bundled, error)) {
+		sfxt::Log("costumes: the package brings no pictures (%ls missing)", bundled.c_str());
+		return 0;
+	}
+	if (ReadStamp(ReadText(bundled / L"stamp.txt")) != stamp || ReadText(bundled / L"crop.txt") != std::to_string(kRule.version)) {
+		sfxt::Log("costumes: the package's pictures are for other game data or another framing: not used");
+		return 0;
+	}
+	std::uintmax_t bytes = FolderBytes();
+	std::size_t seeded = 0;
+	for (const auto& entry : fs::directory_iterator(bundled, error)) {
+		const std::optional<LookFile> look = LookFileOf(entry.path());
+		if (!look || look->cutOut || listing.looks.count(look->stem)) continue;
+		const fs::path picture = entry.path(), cutOut = bundled / (look->stem + ".cut.png");
+		const std::uintmax_t pictureBytes = fs::file_size(picture, error);
+		if (error) continue;
+		const std::uintmax_t cutOutBytes = fs::file_size(cutOut, error);
+		if (error || pictureBytes + cutOutBytes > kFolderLimit - std::min(bytes, kFolderLimit)) continue;
+		// The cut-out first: a picture in the folder is a look, and its cut-out says how the picker draws it.
+		if (!CopyWhole(cutOut, folder / cutOut.filename())) continue;
+		if (!CopyWhole(picture, folder / picture.filename())) {
+			fs::remove(folder / cutOut.filename(), error);
+			continue;
+		}
+		bytes += pictureBytes + cutOutBytes;
+		listing.looks.insert(look->stem);
+		listing.cutOuts.insert(look->stem);
+		++seeded;
+	}
+	return seeded;
+}
+
+// The folder opened for `stamp` (OpenLooks): emptied for other game data; the pictures another rule framed framed again
+// (crop.txt names the rule once they are, so an opening the game's exit cut short frames them again); then the package's
+// looks fill in what it lacks.
+Listing OpenFolder(const CacheStamp& stamp)
+{
+	std::error_code error;
+	const fs::path folder = Folder();
+	const std::string rule = std::to_string(kRule.version);
+	if (ReadStamp(ReadText(folder / L"stamp.txt")) != stamp) {
+		fs::remove_all(folder, error);
+		fs::create_directories(folder, error);
+		// An empty folder holds nothing another rule framed.
+		if (!WriteText(folder / L"stamp.txt", WriteStamp(stamp)) || !WriteText(folder / L"crop.txt", rule))
+			sfxt::Log("costumes: the pictures' folder %ls cannot be written", folder.c_str());
+		sfxt::Log("costumes: the pictures' folder is new for this game data (grab format %d)", stamp.format);
+	}
+	Listing listing = ListFolder(folder);
+	if (ReadText(folder / L"crop.txt") != rule) {
+		sfxt::Log("costumes: %zu pictures framed again by rule %d", listing.looks.size(), kRule.version);
+		ReadBackdrop();
+		for (const std::string& stem : listing.looks)
+			if (const std::string failure = Reframe(stem); !failure.empty()) sfxt::Log("costumes: %s not framed: %s", stem.c_str(), failure.c_str());
+		WriteText(folder / L"crop.txt", rule);
+	}
+	listing.seeded = SeedFromPackage(folder, stamp, listing);
+	return listing;
 }
 
 } // namespace writer
@@ -302,7 +339,7 @@ long long MsSince(std::chrono::steady_clock::time_point start)
 
 std::optional<CacheStamp> GameStamp()
 {
-	const std::string* data = sfxt::ReadDataFingerprint();
+	const std::string* data = sfxt::ReadDrawnDataFingerprint();
 	if (!data) return std::nullopt;
 	return CacheStamp{*data + "|" + roster::Fingerprint(), GrabFormat(kLookStyle)};
 }
@@ -325,7 +362,6 @@ Opening OpenLooks(const CacheStamp& stamp)
 					listing.looks.size(), listing.seeded);
 				s_cache.looks = std::move(listing.looks);
 				s_cache.cutOuts = std::move(listing.cutOuts);
-				s_cache.ruleChanged = listing.ruleChanged;
 				s_cache.opened = Opening::Open;
 			};
 		});
@@ -362,6 +398,7 @@ void WriteLook(const LookKey& key, sfxt::preview::LookSources sources, std::stri
 			if (failure.empty()) {
 				s_cache.looks.insert(stem);
 				if (cutOut) s_cache.cutOuts.insert(stem);
+				++s_cache.revision; // a picture written again is decoded again
 			}
 			s_cache.written.push_back({key, note, failure, ms});
 		};
@@ -380,22 +417,6 @@ std::optional<LookWritten> TakeWrittenLook()
 std::size_t LookCount()
 {
 	return s_cache.looks.size();
-}
-
-void FrameLooks()
-{
-	s_writer.Pump();
-	if (s_cache.opened != Opening::Open || s_cache.framing != Framing::NotAsked || !s_cache.ruleChanged) return;
-	s_cache.framing = Framing::Running;
-	s_writer.Submit([stems = std::vector<std::string>(s_cache.looks.begin(), s_cache.looks.end())] {
-		writer::FrameAll(stems);
-		return [] {
-			s_cache.framing = Framing::Done;
-			s_cache.ruleChanged = false;
-			++s_cache.revision;
-			sfxt::Log("costumes: every picture framed by rule %d", kRule.version);
-		};
-	});
 }
 
 } // namespace sfxte::costumes

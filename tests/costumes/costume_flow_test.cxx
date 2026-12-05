@@ -223,24 +223,25 @@ void AVisitEndsWhereverTheGameGoes() {
 	}
 }
 
-// Backs out of the mode are spaced (an editor sub-window closes on one; the next goes to the editor), and a visit whose
-// mode fell back to the main menu, or that finds the game elsewhere, asks nothing while it gives up.
-void BacksAreSpacedAndNothingIsAskedWhereAVisitGivesUp() {
-	{
-		EditorJourney journey;
-		CHECK(!journey.Start({"RYU", 0, 0}, Place::MainMenu, SeatState::Free, 0));
-		journey.Leave();
-		Seen select;
-		select.place = Place::Customizing;
-		int backs = 0;
-		for (int frame = 0; frame < EditorJourney::kPressEvery * 3; ++frame) {
-			Ask ask;
-			CHECK(!journey.Step(select, 0, ask));
-			backs += ask.press == EditorJourney::kBack;
-			CHECK(!ask.enter);
-		}
-		CHECK_EQ(backs, 3);
+// Backs out of the mode are spaced (an editor sub-window closes on one; the next goes to the editor): one every
+// kPressEvery frames, the first at once.
+void BacksOutOfTheModeAreSpaced() {
+	EditorJourney journey;
+	CHECK(!journey.Start({"RYU", 0, 0}, Place::MainMenu, SeatState::Free, 0));
+	journey.Leave();
+	Seen select;
+	select.place = Place::Customizing;
+	for (int frame = 0; frame < EditorJourney::kPressEvery * 3; ++frame) {
+		Ask ask;
+		CHECK(!journey.Step(select, 0, ask));
+		CHECK_EQ(ask.press, frame % EditorJourney::kPressEvery == 0 ? EditorJourney::kBack : 0u);
+		CHECK(!ask.enter);
 	}
+}
+
+// A visit whose mode fell back to the main menu's loading, or that finds the game elsewhere, gives up asking nothing:
+// elsewhere at once, the loading once the main menu takes input.
+void AVisitThatLosesItsModeGivesUpAskingNothing() {
 	for (const Place place : {Place::MenuLoading, Place::Elsewhere}) {
 		EditorJourney journey;
 		CHECK(!journey.Start({"RYU", 0, 0}, Place::MainMenu, SeatState::Free, 0));
@@ -252,8 +253,14 @@ void BacksAreSpacedAndNothingIsAskedWhereAVisitGivesUp() {
 			result = journey.Step(seen, 0, ask);
 			CHECK(!ask.press && !ask.enter);
 		}
-		if (place == Place::Elsewhere) CHECK(result.has_value() && !journey.Active());
-		else CHECK(journey.Now() == EditorJourney::Stage::Returning); // waits for the main menu to take input
+		if (place == Place::MenuLoading) {
+			CHECK(!result && journey.Now() == EditorJourney::Stage::Returning);
+			seen.place = Place::MainMenu;
+			Ask ask;
+			result = journey.Step(seen, 0, ask);
+			CHECK(!ask.press && !ask.enter);
+		}
+		CHECK(result.has_value() && !result->saved && !journey.Active());
 	}
 }
 
@@ -266,7 +273,8 @@ int main() {
 	AVisitToACostumeTheEditorDoesNotOfferStaysOnItsOwn();
 	AVisitThatCannotReachTheEditorGivesUp();
 	AVisitEndsWhereverTheGameGoes();
-	BacksAreSpacedAndNothingIsAskedWhereAVisitGivesUp();
+	BacksOutOfTheModeAreSpaced();
+	AVisitThatLosesItsModeGivesUpAskingNothing();
 	std::puts("costume_flow_test: ok");
 	return 0;
 }

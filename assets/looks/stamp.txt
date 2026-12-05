@@ -1,2 +1,2 @@
-patch=ember-sfxt-patch-E2;gameplay=d6fc72ac7b9d00da;content=40d7b35f8a023e16;voice=other;guests=on|sfxt-picks/9afa2c715e02f61d
+patch=ember-sfxt-patch-E2;gameplay=d6fc72ac7b9d00da;content=40d7b35f8a023e16|sfxt-picks/9afa2c715e02f61d
 3

@@ -126,8 +126,11 @@ visit starts, cleared when it ends however it ends, so the game's own Customize 
 ## 6. The automatic pass (package E)
 
 **Removed 2026-12-04.** The pass drove the game into Customize under the shell (its presses played the menus' sounds
-behind Ember, and the game did not answer the player). Nothing takes pictures now; the picker shows the card ground. The
-cache, the grab and picture mode stay for a picture taken as the player leaves the editor (not built). As it was:
+behind Ember, and the game did not answer the player). Nothing takes pictures now: the pictures the pass took ship in
+the package instead (`assets\looks`, each of the 155 looks' fitted picture and cut-out, 6.9 MB, with the stamp of the
+game data they were taken from), and SfxtLookCache fills the player's folder from them as it opens. The folder's stamp is
+the drawn game data (`sfxt::ReadDrawnDataFingerprint`: not the voice language or the guests, which change nothing drawn).
+The cache, the grab and picture mode stay for a picture taken as the player leaves the editor (not built). As it was:
 
 `src/ember/SfxtCostumePass.*` (pure scheduler) and `SfxtCostumes.cxx`:
 

@@ -13,5 +13,8 @@ void LogGameData();
 
 // The fingerprint LogGameData read, or null until it has (it runs on a thread of its own at start). Any thread.
 const std::string* ReadDataFingerprint();
+// Its data part alone, without the voice language and the guests: what the game draws (the costume pictures' stamp,
+// SfxtLookCache). Null until read. Any thread.
+const std::string* ReadDrawnDataFingerprint();
 
 } // namespace sfxt

@@ -154,21 +154,25 @@ void EditorRowTaken(const FlowRowName& asked) {
 	if (!IsModeStart(asked)) return;
 	EditorState& e = s_editor;
 	std::array<char, 4> fighter;
+	std::uint32_t capacity = 0, size = 0;
+	bool written = false;
 	{
 		std::lock_guard<std::mutex> hold(e.lock);
 		if (!e.mode || std::exchange(e.fighterWritten, true)) return;
 		std::uint8_t* code = e.mode + kModeFighter;
-		const std::uint32_t capacity = At<std::uint32_t>(code, msvc::kStringCapacity);
+		capacity = At<std::uint32_t>(code, msvc::kStringCapacity);
+		size = At<std::uint32_t>(code, msvc::kStringSize);
 		char* text = capacity >= msvc::kStringSso ? At<char*>(code, 0) : reinterpret_cast<char*>(code);
-		if (capacity < msvc::kStringSso - 1 || !text) { // not a std::string as the exe lays one out
-			GameLog("costumes: the Customize mode's fighter is not a string (capacity %u): the editor opens as the game left it", capacity);
-			return;
+		// A std::string as the exe lays one out: at least its own buffer's room, its size within it, its text somewhere.
+		written = capacity >= msvc::kStringSso - 1 && size <= capacity && text;
+		if (written) {
+			std::memcpy(text, e.fighter.data(), 4); // three letters and the end
+			At<std::uint32_t>(code, msvc::kStringSize) = 3;
 		}
-		std::memcpy(text, e.fighter.data(), 4); // three letters and the end
-		At<std::uint32_t>(code, msvc::kStringSize) = 3;
 		fighter = e.fighter;
 	}
-	GameLog("costumes: Customize opens the editor on %s, no select", fighter.data());
+	if (written) GameLog("costumes: Customize opens the editor on %s, no select", fighter.data());
+	else GameLog("costumes: the Customize mode's fighter is not a string (size %u, capacity %u): the editor opens as the game left it", size, capacity);
 }
 
 } // namespace

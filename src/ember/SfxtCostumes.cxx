@@ -115,15 +115,11 @@ void PointAtTheEdit(EditResult& result, const std::optional<sfxt::game::FighterP
 }
 
 // The pictures' folder the picker draws from, opened once the game data's fingerprint is known (the package's pictures
-// fill in what it lacks), then framed again if its pictures were framed by another rule.
+// fill in what it lacks).
 void OpenPictures(State& s)
 {
-	if (s.pictures == Opening::Reading) {
-		const std::optional<CacheStamp> stamp = GameStamp();
-		if (!stamp) return;
-		s.pictures = OpenLooks(*stamp);
-	}
-	if (s.pictures == Opening::Open) FrameLooks();
+	if (s.pictures != Opening::Reading) return;
+	if (const std::optional<CacheStamp> stamp = GameStamp()) s.pictures = OpenLooks(*stamp);
 }
 
 } // namespace

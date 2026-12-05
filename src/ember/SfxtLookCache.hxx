@@ -12,8 +12,9 @@
 //                             one's is what differs from the backdrop (RGB) or, before the backdrop is known, the
 //                             standing frame at the model's place. A look whose cut-out could not be made (logged)
 //                             shows its walled source: the wall is the fallback, look by look
-//   stamp.txt, crop.txt       the game data and grab format (another empties the folder), and the framing rule's
-//                             version (another recrops every picture from its cut-out or source: seconds, not a pass)
+//   stamp.txt, crop.txt       the drawn game data (sfxt::ReadDrawnDataFingerprint: not the voices or the guests) and
+//                             grab format (another empties the folder), and the framing rule's version (another frames
+//                             every picture again from its cut-out or source as the folder opens: seconds, not a pass)
 // The package brings every costume's picture and cut-out (assets\looks beside the sidecar, from a pass over the same
 // game data, with its stamp.txt and crop.txt): opening the folder fills in the looks it lacks from there.
 // Bounded (kFolderLimit). The functions below are the game thread's: they keep the index of what the folder holds. The
@@ -48,8 +49,8 @@ constexpr std::uintmax_t kFolderLimit = 128ull << 20;
 // The stamp of this game's data and the grab format; none until the game data's fingerprint has been read.
 std::optional<CacheStamp> GameStamp();
 // The folder for `stamp`, opened by the writer: emptied and stamped again when it holds another's, files a write left
-// unfinished swept, the looks taken listed, every picture marked for recropping when it was framed by another rule. The
-// first call starts the writer and hands it the opening; each call after says whether the index is there yet.
+// unfinished swept, every picture framed again when another rule framed it, the package's looks filled in, the looks
+// listed. The first call starts the writer and hands it the opening; each call after says whether the index is there yet.
 // Unavailable, logged, when the writer's thread cannot start: then no picture is taken (none is ever encoded, and no
 // file touched, on the game thread).
 enum class Opening { Reading, Open, Unavailable };
@@ -63,7 +64,7 @@ struct LookPicture {
 };
 // The picture of `fighter` (a roster id) in `costume`, once its look is taken.
 std::optional<LookPicture> PictureFile(int fighter, int costume);
-// Grows each time pictures are written again (a recrop): the picker lets its decoded ones go.
+// Grows each time a picture is written again: the picker lets its decoded ones go.
 std::uint32_t PicturesRevision();
 // Hands `sources` to the writer as `key`'s: its cut-out, source and picture are encoded and written there, and the look
 // joins the index once they are (TakeWrittenLook). `note` rides along to the report (what the grab held). The pass hands
@@ -80,9 +81,5 @@ struct LookWritten {
 std::optional<LookWritten> TakeWrittenLook();
 // How many looks the folder holds.
 std::size_t LookCount();
-
-// Once the folder is open: every picture framed again, by one writer job, when the folder's were framed by another rule.
-// Call each frame (it also takes back what the writer finished).
-void FrameLooks();
 
 } // namespace sfxte::costumes

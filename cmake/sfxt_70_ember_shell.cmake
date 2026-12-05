@@ -58,6 +58,7 @@ endif()
 # scripts/build-helper.ps1.
 add_custom_target(SfxtShellAssets ALL
     COMMAND "${CMAKE_COMMAND}" -E copy_directory "${SFXT_EMBER_ROOT}/assets/input" "${CMAKE_BINARY_DIR}/sfxt/assets/input"
+    COMMAND "${CMAKE_COMMAND}" -E rm -rf "${CMAKE_BINARY_DIR}/sfxt/assets/looks" # a look taken out of the set leaves the package
     COMMAND "${CMAKE_COMMAND}" -E copy_directory "${SFXT_ROOT}/assets/looks" "${CMAKE_BINARY_DIR}/sfxt/assets/looks"
     COMMAND "${CMAKE_COMMAND}" -E copy_directory "${SFXT_EMBER_ROOT}/assets/flags" "${CMAKE_BINARY_DIR}/sfxt/assets/flags"
     COMMAND "${CMAKE_COMMAND}" -E copy "${SFXT_ROOT}/assets/brand/sfxt-ember-menu-background.png"
