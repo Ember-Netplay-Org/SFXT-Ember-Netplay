@@ -5,5 +5,6 @@
 # SfxtGemPages, SfxtGemDraw). The gem table, the presets and the seat's codec are the adapter's (SfxtGems, the top-level
 # CMakeLists.txt), so the room host checks a seat with no game.
 target_sources(sfxt_game PRIVATE "${SFXT_GAME_DIR}/GemUnits.cxx")
-target_sources(sfxt_ember PRIVATE "${SFXT_EMBER_DIR}/SfxtSaveGems.cxx" "${SFXT_EMBER_DIR}/SfxtGameText.cxx" "${SFXT_EMBER_DIR}/SfxtGemText.cxx"
+target_sources(sfxt_ember PRIVATE "${SFXT_EMBER_DIR}/SfxtSaveGems.cxx" "${SFXT_EMBER_DIR}/SfxtSaveGemsLive.cxx"
+	"${SFXT_EMBER_DIR}/SfxtGameText.cxx" "${SFXT_EMBER_DIR}/SfxtGemText.cxx"
 	"${SFXT_EMBER_DIR}/SfxtGemChoice.cxx" "${SFXT_EMBER_DIR}/SfxtGemPages.cxx" "${SFXT_EMBER_DIR}/SfxtGemDraw.cxx")
