@@ -9,6 +9,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 
 using namespace sfxte;
@@ -161,4 +162,11 @@ TEST_CASE("a seat's units must be what its choices give, under the table's rule"
 	sf4e::selection::SeatPayload palettes;
 	REQUIRE(palettes.Assign(whole.data(), picks::kPaletteBytes));
 	CHECK_FALSE(picks::UnitsIn(palettes));
+	// A whole payload whose gem bytes do not read as units (an index past the table, stray bits) carries none either.
+	std::array<std::uint8_t, picks::kPayloadBytes> bytes{};
+	std::copy(whole.data(), whole.data() + picks::kPayloadBytes, bytes.begin());
+	std::fill(bytes.begin() + picks::kPaletteBytes, bytes.end(), std::uint8_t{0xFF});
+	sf4e::selection::SeatPayload garbled;
+	REQUIRE(garbled.Assign(bytes.data(), bytes.size()));
+	CHECK_FALSE(picks::UnitsIn(garbled));
 }
