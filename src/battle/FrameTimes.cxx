@@ -18,7 +18,7 @@ std::size_t Index(BattleStep step) {
 double SaveMs(const std::array<double, FrameTimes::kSteps>& ms) {
 	double sum = 0;
 	for (BattleStep s : {BattleStep::Mementos, BattleStep::Rings, BattleStep::Extras, BattleStep::Flow, BattleStep::Stream,
-	                     BattleStep::Sound, BattleStep::Hud, BattleStep::Effects})
+	                     BattleStep::Sound, BattleStep::Effects})
 		sum += ms[Index(s)];
 	return sum;
 }

@@ -8,16 +8,16 @@
 //   Save(slot, frame)  Mementos (the key and the record's number kept in the slot), Rings (once per battle), Extras,
 //                      Flow, Stream, Sound, Effects (last)
 //   Load(slot)         Hold (every director's ring still has the key), FlowBefore (back into Fight across a KO),
-//                      EffectsBefore (the frame's late-stamped Vfx objects kept), RestoreMementos (inside a HudResync::Rewind of
+//                      EffectsBefore (the frame's late-stamped Vfx objects kept), RestoreMementos (inside a HudUndo::Rewind of
 //                      the records made since the slot's), RestoreExtras, RestoreFlow, RestoreStream, RestoreSound,
 //                      RestoreEffects (last: after the containers' restore killed what was born after the frame)
 //   Advance            Update: SimFrame::Run, one call of the game's update
 //   AfterFrame         AfterFrame: once per outer frame, the sounds catch up
 // A load never reads the spawn clock again: the extras put it back (E1). Any failing step latches a typed failure; from
-// then on no call reaches the game (Save and Load answer false, Advance does nothing) and the session aborts. Effects,
-// sounds and the HUD never fail a step: they are presentation, their results are counted and logged.
+// then on no call reaches the game (Save and Load answer false, Advance does nothing) and the session aborts. Effects and
+// sounds never fail a step: they are presentation, their results are counted and logged.
 //
-// Ownership: the modules that hold hooks (PadIo, BattleSound, HudResync, BattleEffects, BattlePatches) and the engine
+// Ownership: the modules that hold hooks (PadIo, BattleSound, HudUndo, BattleEffects, BattlePatches) and the engine
 // calls live for the process and are lent here; the graft (BattleExtras, FlowState), the step (SimFrame), the hash and
 // the slot records are this object's, sized at Bind and kept across battles. No allocation per frame. Game thread only
 // (asserted in debug builds).
@@ -41,9 +41,10 @@
 #include "game/battle/EngineCalls.hxx"
 #include "game/battle/FlowState.hxx"
 #include "game/battle/GameplayHash.hxx"
-#include "game/battle/HudResync.hxx"
+#include "game/battle/HudUndo.hxx"
 #include "game/battle/MementoStore.hxx"
 #include "game/battle/PadIo.hxx"
+#include "game/battle/RollbackWindow.hxx"
 #include "game/battle/SimFrame.hxx"
 #include "netplay/BattleGame.hxx"
 #include "netplay/NetplayLog.hxx"
@@ -78,7 +79,7 @@ struct GameModules {
 	game::EngineCalls& engine;
 	game::PadIo& pads;
 	game::BattleSound& sound;
-	game::HudResync& hud;
+	game::HudUndo& hud;
 	game::BattleEffects& effects;
 	game::BattlePatches& patches;
 };
@@ -132,7 +133,6 @@ public:
 	game::BattleSystem View() const { return game::BattleSystem(system_, *addresses_, image_); }
 	// The effects module, for the lab's audits (read only).
 	const game::BattleEffects& Effects() const { return modules_.effects; }
-	const game::HudResync& Hud() const { return modules_.hud; }
 	// The lab's coverage of a battle, a synctest's or a room's: the signals and messages the battle posts to the stage on
 	// live frames (null: none watched).
 	void SetSignalWatch(game::BattleEffects::SignalWatch* watch) { modules_.effects.SetSignalWatch(watch); }
@@ -156,7 +156,7 @@ private:
 		game::FrameKey key{};
 		int frame = -1;
 		std::uint32_t stream = 0;
-		std::uint64_t record = 0; // the record's number along the timeline (records_ after it)
+		std::uint32_t record = 0; // the record's number along the timeline (records_ after it)
 		bool saved = false;
 	};
 	class Timed;
@@ -183,7 +183,7 @@ private:
 	std::array<Slot, kMaxSlots> slots_{};
 	int slotCount_ = 0;
 	int held_ = 0;                 // the GGPO frame whose state the battle holds
-	std::uint64_t records_ = 0;    // the mementos recorded along the current timeline: a load takes it back to its slot's
+	std::uint32_t records_ = 0;    // the mementos recorded along the current timeline: a load takes it back to its slot's
 	int lastRestorable_ = 0;       // the newest frame played that reads the players' inputs (a load may target it)
 	bool fought_ = false;          // a frame with the players' inputs has run (the sounds' frame numbering)
 	bool ringsChecked_ = false;

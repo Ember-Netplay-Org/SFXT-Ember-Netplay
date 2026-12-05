@@ -215,7 +215,7 @@ int SyncTestLab::Frame() {
 	}
 	const auto start = std::chrono::steady_clock::now();
 	const std::int32_t clockBefore = View().SpawnClock();
-	const std::array<std::uint16_t, LabBot::kSlots> pads = bot_->Next(TeamWatch::PointForwards(View(), game_->Hud()));
+	const std::array<std::uint16_t, LabBot::kSlots> pads = bot_->Next(TeamWatch::PointForwards(View()));
 	netplay::FrameInputs inputs{};
 	for (std::size_t slot = 0; slot < pads.size(); ++slot) inputs.machine[slot].pad[0] = pads[slot];
 	const bool fight = !probe_->InputsIgnored();
@@ -229,7 +229,7 @@ int SyncTestLab::Frame() {
 	if (options_.stream && frame_ - 1 == options_.stream->frame) RequestStream();
 	fightFrames_ += fight ? 1 : 0;
 	probe_->AfterFrame();
-	coverage_.Live(View(), game_->Hud(), fight);
+	coverage_.Live(View(), fight);
 	if (!winner_)
 		if (const std::optional<battle::BattleResult> result = game_->TakeConfirmedResult(frame_ - 1)) {
 			winner_ = result->winnerSide;

@@ -37,7 +37,7 @@ public:
 			newest_ = frame;
 			coverage_.At(frame);
 			if (const std::uint8_t* machine = game_.View().FlowMachine()) coverage_.Request(machine + kRequest, game_.View());
-			coverage_.Live(game_.View(), game_.Hud(), !game_.InputsIgnored());
+			coverage_.Live(game_.View(), !game_.InputsIgnored());
 		}
 		if (inner_) inner_->Saved(slot, frame);
 	}

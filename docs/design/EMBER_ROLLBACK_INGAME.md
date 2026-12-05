@@ -15,7 +15,7 @@ const game::BattleAddresses& a = *game::BattleAddressesFor(build);       // buil
 game::InstallBattleDriver(hooks, a);
 pads.InstallInto(hooks, a);              // game::PadIo
 sound.InstallInto(hooks, a);             // game::BattleSound; sound.SetLog(sink, true) for the sound: lines
-hud.InstallInto(hooks, a);               // game::HudResync (default-constructed: the game's cockpit)
+hud.InstallInto(hooks, a);               // game::HudUndo (the HUD's two undos, ROLLBACK_CORE 4.8)
 effects.InstallInto(hooks, a);           // game::BattleEffects
 const bool camera = patches.InstallInto(hooks, a);   // game::BattlePatches; false: log "R25 site not found"
 const game::HookResult hooked = hooks.Commit();      // log hooked.status and hooked.hook on failure
@@ -676,7 +676,7 @@ re-queued) and `0352b6ce` (6d6a22dd: the desktop queue from 13:13 UTC).
   seed moved on by n - 1 steps). `SFXT_NETPLAY_BOT=mirror,<seed>` on both copies with one team on both sides and one
   fixed delay gives double KOs (DEV_SWITCHES.md); in the synctest the mirror profile already ends every round so.
 - **Coverage readers (cb5fc198).** Tags: a side's point index changing in the cockpit's cache
-  (HudResync::PointIndices: battle state, the fighter's own index, 0/1 side 0, 2/3 side 1); it agrees with the
+  (since 12-05 TeamWatch reads it from the cockpit found by `objects.hudCockpit`: 0/1 side 0, 2/3 side 1); it agrees with the
   fighters' tag-out flag +0x1ACC going 0 to 1 (tags profile, f1: 23 and 23): the old "2 tags in a mirror battle" was
   the bot's few successful tags, not a wrong reader. Cross Art: LabBot::Next takes each side's forward (the point
   fighter's +0x1A90: 1 facing left), the meter moves use it; with it the crossarts profile's p19 battle gave AssaultStart
@@ -823,7 +823,7 @@ product's); runs on the laptop rigs (Proton) and the desktop lab rig.
 | Stage transition (floor change) | flow FloorChangeDemo | every set (4-12) |
 | Pandora | tallies `PandoraStart` | every set |
 | Cross Assault | tallies `AssaultStart`, `assault entry` | every set (9-43) |
-| Tags | `tag side N` (the cockpit's point index, HudResync) | every set (25-88 a side) |
+| Tags | `tag side N` (the cockpit's point index, TeamWatch) | every set (25-88 a side) |
 | Super Arts / Cross Arts | tallies `attack 0x40` (Super Art: supers profile) / `attack 0x100` (Cross Art: crossarts profile, facing-aimed) | every set |
 | Gems | tallies `gem`, `gem other` | N = 1 (39); the gems runs of the other sets are re-queued |
 | Throws and techs | tallies `recoveries`, `attack 0x2` | every set |

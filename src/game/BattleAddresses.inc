@@ -74,6 +74,8 @@ VTABLE(objects, itemActor, 0xE3C0A4, 0xE37074, ".?AVItemActor@Battle@SFTK@XG@@")
 VTABLE(objects, itemBlrMask, 0xE3BDB4, 0xE36D84, ".?AVItemActor_BLR_Mask@Battle@SFTK@XG@@")
 VTABLE(objects, itemBlrClaw, 0xE3BE74, 0xE36E44, ".?AVItemActor_BLR_Claw@Battle@SFTK@XG@@")
 VTABLE(objects, itemCdyKnife, 0xE3BFCC, 0xE36F9C, ".?AVItemActor_CDY_Knife@Battle@SFTK@XG@@")
+// The HUD cockpit (HudUndo.hxx): +0x54 its data, whose +0x44 holds the point indices' cache at +8 (both exes).
+VTABLE(objects, hudCockpit, 0xE3C744, 0xE37714, ".?AVActor@Detail@Cockpit@HUD@Battle@SFTK@XG@@")
 
 // GameMementoKey: EMBER_ROLLBACK_CORE.md section 10 ([IDA], signatures of 24 and 16 bytes). Checks and audit only.
 CODE(mementoKey, findById, 0x47E2E0, 0x47E900, "55 8B EC 51 53 57 8B 7E 08 B9 01 00 00 00 3B F9 72 3C 8B 45 08 8B 50 04")
@@ -194,7 +196,7 @@ CODE(voiceChain, sharedRelease, 0x0, 0x412D90, "56 8B 70 04 85 F6 74 2B 8D 4E 04
 // Complete PC Fix v1.2; Steam not ported, so a start time is never written there).
 OFFSET(criPlayer, startMs, 0x0, 0x48)
 
-// HUD cockpit (kBuilds): the undo of the newest n history entries, the cockpit's and the bars' (HudResync.hxx).
+// HUD cockpit (kBuilds): the undo of the newest n history entries, the cockpit's and the bars' (HudUndo.hxx).
 CODE(hud, cancelSwaps, 0xBB9940, 0xBB4D20, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 81 EC 84 00 00 00 A1")
 CODE(hud, cancelEvents, 0xBB8110, 0xBB34F0, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 81 EC E0 00")
 
