@@ -119,7 +119,7 @@ static_assert(static_cast<int>(gems::Rule::Standard) == 0 && static_cast<int>(ge
 	static_cast<int>(gems::Rule::Off) == 2, "the names follow the rule's numbers");
 constexpr ember::GameRule kGemRule = {"Gems",
 	"Standard: each fighter carries one of the standard gem sets or Capcom's two presets for it, chosen as a whole set. "
-	"Casual: any set, the ones players built in the game's Gem Customize screen too. Off: no gems.",
+	"Casual: any set, the ones players built themselves too. Off: no gems.",
 	kGemRuleChoices, gems::kRules};
 
 ember::GameCatalog MakeCatalog()

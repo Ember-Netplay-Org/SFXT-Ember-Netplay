@@ -62,6 +62,7 @@ enum class GemArt {
 	PipAttack, PipDefense, PipSpeed, PipVitality, PipCrossGauge, PipAssist, PipEmpty,
 };
 constexpr int kGemArts = 17;
+static_assert(static_cast<int>(GemArt::PipEmpty) + 1 == kGemArts, "a slot for every gem picture");
 
 // A part of a picture in fractions of its width and height, as Ember's SelectionImage takes it (uvMin, uvMax), so it
 // holds at any size the picture is decoded to.

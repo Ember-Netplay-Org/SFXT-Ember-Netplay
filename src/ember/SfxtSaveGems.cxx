@@ -1,6 +1,7 @@
 // The gem units a player's choices give their team (SfxtSaveGems.hxx).
 #include "ember/SfxtSaveGems.hxx"
 
+#include "ember/SfxtGemText.hxx"
 #include "ember/SfxtPickStore.hxx"
 #include "ember/SfxtRoster.hxx"
 #include "game/GemUnits.hxx"
@@ -37,7 +38,7 @@ std::string NameOf(gems::Choice choice, int fighter)
 {
 	if (const std::optional<int> set = gems::StandardOf(choice)) return "Standard " + std::to_string(*set + 1);
 	if (const std::optional<int> preset = gems::PresetOf(choice)) return "Capcom set " + std::to_string(*preset + 1);
-	if (const std::optional<int> own = gems::SavedOf(choice)) return OwnSetName(fighter, *own);
+	if (const std::optional<int> own = gems::OwnOf(choice)) return OwnSetName(fighter, *own);
 	return "No gems";
 }
 
@@ -56,7 +57,7 @@ std::optional<GemSet> SetFromSave(const sfxt::game::SavedGemUnit& saved)
 std::optional<gems::Unit> UnitFor(gems::Choice choice, int fighter)
 {
 	if (choice == gems::Choice::None) return std::nullopt;
-	if (const std::optional<int> own = gems::SavedOf(choice)) {
+	if (const std::optional<int> own = gems::OwnOf(choice)) {
 		const gems::Unit& unit = GemSetsOf(fighter)[static_cast<std::size_t>(*own)].unit;
 		return unit == gems::kEmptyUnit ? std::nullopt : std::optional<gems::Unit>(unit);
 	}
@@ -81,6 +82,11 @@ picks::SfxtTeam FittedToRule(const picks::SfxtTeam& team, gems::Rule rule)
 	return fitted;
 }
 
+picks::SfxtTeam RoomTeam(const picks::SfxtTeam& team)
+{
+	return FittedToRule(team, TableRule());
+}
+
 gems::TeamUnits UnitsOf(const picks::SfxtTeam& team)
 {
 	gems::TeamUnits units = gems::kNoUnits;
@@ -99,12 +105,17 @@ std::vector<Option> OptionsFor(int fighter, gems::Rule rule)
 	return options;
 }
 
+std::string OwnSetLabel(int set)
+{
+	return "My set " + std::to_string(set + 1);
+}
+
 std::string OwnSetName(int fighter, int set)
 {
-	const std::string label = "My set " + std::to_string(set + 1);
-	if (set < 0 || set >= gems::kSavedUnits) return label;
+	const std::string label = OwnSetLabel(set);
+	if (set < 0 || set >= gems::kOwnSets) return label;
 	const std::string& name = GemSetsOf(fighter)[static_cast<std::size_t>(set)].name;
-	return name.empty() ? label : label + " \xC2\xB7 " + name;
+	return name.empty() ? label : label + gemtext::kSeparator + name;
 }
 
 const char* RuleLine(gems::Rule rule)
@@ -129,7 +140,7 @@ Copied CopyFromGameSave()
 			continue;
 		}
 		copied.saveRead = true;
-		for (int set = 0; set < gems::kSavedUnits; ++set) {
+		for (int set = 0; set < gems::kOwnSets; ++set) {
 			const std::optional<GemSet> fromSave = SetFromSave((*read.units)[static_cast<std::size_t>(set)]);
 			const GemSet& mine = GemSetsOf(fighter)[static_cast<std::size_t>(set)];
 			if (!fromSave || mine.unit != gems::kEmptyUnit || !mine.name.empty()) continue;

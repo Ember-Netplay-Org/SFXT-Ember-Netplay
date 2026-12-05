@@ -29,6 +29,8 @@ gems::Rule TableRule();
 // (UnitFor), else None. What the room is sent, so a member's pick never fails the table's check for a choice it cannot
 // play.
 picks::SfxtTeam FittedToRule(const picks::SfxtTeam& team, gems::Rule rule);
+// The team as this player's room match takes it: fitted to the table's rule now (TableRule).
+picks::SfxtTeam RoomTeam(const picks::SfxtTeam& team);
 
 // The units the team's choices give (UnitFor; an empty unit where it gives none).
 gems::TeamUnits UnitsOf(const picks::SfxtTeam& team);
@@ -41,6 +43,8 @@ struct Option {
 // The sets fighter `fighter` may carry under `rule`, in the choices' order: No gems, then each choice the rule allows that
 // gives the fighter a set (UnitFor).
 std::vector<Option> OptionsFor(int fighter, gems::Rule rule);
+// An own set's label: "My set 3" (set 2).
+std::string OwnSetLabel(int set);
 // An own set's name as the editor and the rows show it: "My set 3 · Rushdown", "My set 3".
 std::string OwnSetName(int fighter, int set);
 // What `rule` lets a fighter carry, in a sentence for the Gems row.

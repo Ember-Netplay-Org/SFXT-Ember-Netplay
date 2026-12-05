@@ -12,8 +12,8 @@
 //                fighter: what tournaments play
 //   Preset 1     Capcom's first preset unit for that fighter ("Sample 1")   the exe's preset table (kSampleUnits)
 //   Preset 2     its second ("Sample 2")                                    the exe's preset table
-//   Saved 1-5    one of the five units the player built for that fighter    the player's save (the game's own Gem
-//                in the game's Gem Customize screen                         Customize screen writes them)
+//   Own 1-5      one of the five sets the player built for that fighter     Ember's pick store (SfxtPickStore.hxx);
+//                in Ember's gem editor                                      "Copy sets from game save" fills empty ones
 //
 // The choice rides in the pick (SfxtPick.hxx) and the ids in the seat's payload, so every machine launches the same ids
 // and a room can check them without the player's save. A room's table carries the gem rule (`Rule`): Standard (the
@@ -84,8 +84,10 @@ const GemRecord* Find(std::uint16_t id);
 // The sha256 of the SFTK.exe the data came from.
 const char* SourceSha256();
 
-// A unit: the five slots, gems first and empty slots last.
+// A unit: the five slots, gems first and empty slots last. The battle reads five; the game's units hold three gems (its
+// Gem Customize screen's three places, the presets' three ids), so a unit's last two slots are always empty (Check).
 constexpr int kUnitSlots = 5;
+constexpr int kUnitGems = 3;
 using Unit = std::array<std::uint16_t, kUnitSlots>;
 constexpr Unit kEmptyUnit{kNoGem, kNoGem, kNoGem, kNoGem, kNoGem};
 // A team's units: [0] the point's, [1] the partner's.
@@ -95,8 +97,10 @@ constexpr TeamUnits kNoUnits{kEmptyUnit, kEmptyUnit};
 // The most slots a unit's gems may cost together. The game's own limit is a title-storage setting it no longer
 // downloads; this is the structural bound of five slots, and docs/design/EMBER_GEMS.md has what is verified.
 constexpr int kMaxUnitCost = kUnitSlots;
-// The game's own rules for a unit (its editor's refusals, message box ID_DLG_GAM_1206/1207/1209).
-enum class UnitProblem { None, NotPacked, UnknownGem, OverCost, SameGemThrice, AssistFamilyThrice };
+// The slots the unit's gems cost together (an id the table lacks costs none).
+int CostOf(const Unit& unit);
+// The game's own rules for a unit (its editor's refusals, message box ID_DLG_GAM_1206/1207/1209, and its three places).
+enum class UnitProblem { None, NotPacked, TooManyGems, UnknownGem, OverCost, SameGemThrice, AssistFamilyThrice };
 UnitProblem Check(const Unit& unit);
 // The unit's gems first, in their order, then the empty slots.
 Unit Packed(const Unit& unit);
@@ -106,21 +110,21 @@ enum class Choice : std::uint8_t {
 	None = 0,
 	Standard1, Standard2, Standard3, Standard4, Standard5,
 	Preset1, Preset2,
-	Saved1, Saved2, Saved3, Saved4, Saved5,
+	Own1, Own2, Own3, Own4, Own5,
 };
 constexpr int kChoices = 13;
 constexpr int kStandardSlots = 5;
 constexpr int kPresets = 2;
-constexpr int kSavedUnits = 5;
-static_assert(kChoices == 1 + kStandardSlots + kPresets + kSavedUnits && kChoices <= 16, "a choice fits four bits");
+constexpr int kOwnSets = 5;
+static_assert(kChoices == 1 + kStandardSlots + kPresets + kOwnSets && kChoices <= 16, "a choice fits four bits");
 constexpr bool ValidChoice(int choice) { return choice >= 0 && choice < kChoices; }
-// The standard set (0..4), preset (0, 1) or save unit (0..4) a choice names.
+// The standard set (0..4), preset (0, 1) or own set (0..4) a choice names.
 std::optional<int> StandardOf(Choice choice);
 std::optional<int> PresetOf(Choice choice);
-std::optional<int> SavedOf(Choice choice);
+std::optional<int> OwnOf(Choice choice);
 constexpr Choice StandardChoice(int set) { return static_cast<Choice>(static_cast<int>(Choice::Standard1) + set); }
 constexpr Choice PresetChoice(int preset) { return static_cast<Choice>(static_cast<int>(Choice::Preset1) + preset); }
-constexpr Choice SavedChoice(int unit) { return static_cast<Choice>(static_cast<int>(Choice::Saved1) + unit); }
+constexpr Choice OwnChoice(int set) { return static_cast<Choice>(static_cast<int>(Choice::Own1) + set); }
 
 // The standard sets there are (at most kStandardSlots), each the same for every fighter. A Standard choice past them
 // names nothing, and no rule allows it.
@@ -132,7 +136,7 @@ std::optional<Unit> PresetUnit(const char* code, int preset);
 std::optional<Unit> FixedUnit(Choice choice, const char* code);
 
 // The ids a choice gives a fighter, and the unit it is given: None, no gems; a standard set or a preset, exactly that
-// unit (FixedUnit); a save unit, any unit the game's rules allow (Check).
+// unit (FixedUnit); an own set, any unit the game's rules allow (Check).
 bool Fits(Choice choice, const Unit& unit, const char* code);
 
 // A table's gem rule (room::Rules::gameRule for SFxT). Standard is the default: its number is 0.

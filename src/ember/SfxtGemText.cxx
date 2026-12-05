@@ -31,7 +31,6 @@ constexpr const char* kDuration = "ID_GMC_NAM_1203";
 constexpr std::string_view kMissingSpeedLabel = "ID_GMC_NAM_1473";
 constexpr std::string_view kSpeedLabel = "ID_GMC_NAM_1480";
 // Between a boost gem's type and its category: "Boost Gem", U+00B7, "Attack".
-constexpr const char* kKindSeparator = " \xC2\xB7 ";
 // How a line shows its number (GemEffect::display, GemPenalty::display).
 constexpr int kShownAsRate = 2;
 constexpr int kFramesPerSecond = 60;
@@ -100,7 +99,7 @@ GemSheet SheetOf(const gems::GemRecord& gem, const Words& words)
 	sheet.name = NameOf(gem, words);
 	const int category = CategoryOf(gem);
 	sheet.kind = category == kAssistCategory ? CategoryName(category, words) :
-		Joined(Word(words, kBoostGem), kKindSeparator, CategoryName(category, words));
+		Joined(Word(words, kBoostGem), kSeparator, CategoryName(category, words));
 	sheet.slots = Joined(Word(words, kSlotsUsed), " ", std::to_string(gem.slots));
 	sheet.condition = Replaced(Word(words, gem.condition.textKey), "[NUMBER]", std::to_string(gem.condition.count));
 	for (const gems::GemEffect& effect : gem.effects) {

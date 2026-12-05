@@ -49,8 +49,7 @@ constexpr const char* kEmptyCard = "gem-empty";
 constexpr const char* kGemCard = "gem-"; // and the gem's id
 
 // The places a set offers: the game's own units hold three gems (Capcom's presets two).
-constexpr int kPlaces = 3;
-static_assert(kPlaces <= gems::kUnitSlots, "a set's places fit a unit");
+constexpr int kPlaces = gems::kUnitGems;
 
 // What the editor is on: whose sets (a roster id), which one, and the place the list is for.
 struct Editing {
@@ -69,7 +68,16 @@ GemSet WithGem(GemSet set, int place, std::uint16_t id);
 std::optional<std::string> Refusal(const GemSet& set, int place, std::uint16_t id);
 
 std::vector<MenuEntry> SetRows(const Editing& editing, const GemSet& set, const gemtext::Words& words, bool editable);
-std::vector<MenuEntry> ListRows(const Editing& editing, const GemSet& set, const gemtext::Words& words, bool editable);
+// A gem as the list shows it, in the list's order (by category, then id): its words do not change while the game runs,
+// so the screen builds the list once (Listed) and each frame only asks which gems the set refuses (ListRows).
+struct ListedGem {
+	std::uint16_t id = gems::kNoGem;
+	std::string name;
+	std::string condition;
+	std::string group; // the category's name
+};
+std::vector<ListedGem> Listed(const gemtext::Words& words);
+std::vector<MenuEntry> ListRows(const Editing& editing, const GemSet& set, const std::vector<ListedGem>& listed, bool editable);
 // The sets page's row of a place, and the place of a row (none for any other row).
 std::string PlaceRowOf(int place);
 std::optional<int> PlaceOfRow(std::string_view id);

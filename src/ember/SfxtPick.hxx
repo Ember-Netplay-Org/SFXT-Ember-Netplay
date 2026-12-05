@@ -64,7 +64,7 @@ struct SfxtTeam {
 
 // A team as a seat carries it to the battle: the pick's team, each fighter's palette ([0] the point's, [1] the
 // partner's: the custom colour's ten ids from its owner's save, ten 0 ids for Own and Second) and each fighter's gem
-// unit (the ids its choice gives it: a preset's from the game's table, a save unit's from its owner's save).
+// unit (the ids its choice gives it: a preset's from the game's table, an own set's from its owner's pick store).
 struct SeatTeam {
 	SfxtTeam team;
 	std::array<looks::Palette, 2> palettes{};

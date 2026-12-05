@@ -148,7 +148,7 @@ TEST_CASE("the pick fields carry the team as the mapping table says")
 {
 	SfxtTeam team;
 	team.point = {7, 2, 4};
-	team.partner = {30, 1, 3, gems::Choice::Saved2};
+	team.partner = {30, 1, 3, gems::Choice::Own2};
 	team.point.gems = gems::Choice::Preset1;
 	const Pick pick = ToPick(team);
 	CHECK(pick.fighter == 7);
@@ -157,7 +157,7 @@ TEST_CASE("the pick fields carry the team as the mapping table says")
 	CHECK(pick.ultra == 30);
 	CHECK(pick.personalAction == 1);
 	CHECK(pick.winQuote == 3);
-	CHECK(pick.handicap == (static_cast<int>(gems::Choice::Preset1) | static_cast<int>(gems::Choice::Saved2) << 4));
+	CHECK(pick.handicap == (static_cast<int>(gems::Choice::Preset1) | static_cast<int>(gems::Choice::Own2) << 4));
 	CHECK(FromPick(pick) == team);
 }
 

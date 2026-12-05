@@ -369,7 +369,7 @@ void DrawTeamPane(const PlayerPick& pick, const std::string& focus, const pickpa
 	const ImVec2 at = ImGui::GetCursorScreenPos(), size = ImGui::GetContentRegionAvail();
 	v2::Box room{at, ImVec2(at.x + size.x, at.y + size.y)};
 	if (const std::optional<Slot> slot = pickpages::SlotOfRow(focus)) {
-		if (pickpages::IsGemsRow(focus)) DrawGemPane(draw, room, pick, *slot, gemRows[*slot == Slot::Point ? 0 : 1]);
+		if (pickpages::IsGemsRow(focus)) DrawGemPane(draw, room, pick, *slot, gemRows[pickpages::SlotIndex(*slot)]);
 		else DrawLookPane(draw, room, pick, *slot);
 		return;
 	}

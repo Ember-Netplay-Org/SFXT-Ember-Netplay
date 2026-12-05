@@ -68,7 +68,7 @@ TEST_CASE("Capcom's presets are the fighter's two sample units, and the console 
 	CHECK_FALSE(gems::PresetUnit("MGM", 0));
 	CHECK_FALSE(gems::PresetUnit("RYU", 2));
 	CHECK(gems::FixedUnit(gems::Choice::Preset2, "RYU") == Unit({10, 204}));
-	CHECK_FALSE(gems::FixedUnit(gems::Choice::Saved1, "RYU"));
+	CHECK_FALSE(gems::FixedUnit(gems::Choice::Own1, "RYU"));
 	// No standard sets are in yet: a Standard choice names nothing.
 	CHECK(gems::StandardSets().empty());
 	CHECK_FALSE(gems::FixedUnit(gems::Choice::Standard1, "RYU"));
@@ -81,8 +81,11 @@ TEST_CASE("a unit is checked by the game's own rules")
 	CHECK(gems::Check({gems::kNoGem, 1, gems::kNoGem, gems::kNoGem, gems::kNoGem}) == gems::UnitProblem::NotPacked);
 	CHECK(gems::Check(Unit({1, 9999})) == gems::UnitProblem::UnknownGem);
 	CHECK(gems::Check(Unit({1, 1, 1})) == gems::UnitProblem::SameGemThrice);
+	CHECK(gems::Check(Unit({1, 2, 3, 19})) == gems::UnitProblem::TooManyGems); // the game's units hold three
 	CHECK(gems::Packed({gems::kNoGem, 1, gems::kNoGem, 19, gems::kNoGem}) == Unit({1, 19}));
-	// Slots past five: three gems of three slots each.
+	CHECK(gems::CostOf(Unit({1, 2, 3})) == 3);
+	CHECK(gems::CostOf(Unit({1, 9999})) == 1); // an id the table lacks costs none
+	// Slots past five: two gems of three slots each.
 	std::vector<std::uint16_t> heavy;
 	for (const gems::GemRecord& gem : gems::All())
 		if (gem.slots == 3 && heavy.size() < 2) heavy.push_back(gem.id);
@@ -97,8 +100,8 @@ TEST_CASE("the table's rule says which choices a fighter may carry")
 	CHECK(gems::Allows(Rule::Standard, Choice::None));
 	CHECK(gems::Allows(Rule::Standard, Choice::Preset1));
 	CHECK(gems::Allows(Rule::Standard, Choice::Standard3));
-	CHECK_FALSE(gems::Allows(Rule::Standard, Choice::Saved1));
-	CHECK(gems::Allows(Rule::Casual, Choice::Saved5));
+	CHECK_FALSE(gems::Allows(Rule::Standard, Choice::Own1));
+	CHECK(gems::Allows(Rule::Casual, Choice::Own5));
 	CHECK(gems::Allows(Rule::Off, Choice::None));
 	CHECK_FALSE(gems::Allows(Rule::Off, Choice::Preset1));
 	CHECK(gems::Allowed(Rule::Off, Choice::Preset2) == Choice::None);
@@ -134,10 +137,10 @@ TEST_CASE("a seat's units must be what its choices give, under the table's rule"
 	// A preset choice with other ids is refused anywhere.
 	CHECK_FALSE(Seated(Seat(Choice::Preset1, Unit({1}), Choice::None, gems::kEmptyUnit), Rule::Casual));
 	// A saved unit: any unit the game's rules allow, at a Casual table only.
-	const picks::SeatTeam saved = Seat(Choice::None, gems::kEmptyUnit, Choice::Saved3, Unit({1, 10}));
+	const picks::SeatTeam saved = Seat(Choice::None, gems::kEmptyUnit, Choice::Own3, Unit({1, 10}));
 	CHECK(Seated(saved, Rule::Casual));
 	CHECK_FALSE(Seated(saved, Rule::Standard));
-	CHECK_FALSE(Seated(Seat(Choice::None, gems::kEmptyUnit, Choice::Saved3, Unit({1, 1, 1})), Rule::Casual));
+	CHECK_FALSE(Seated(Seat(Choice::None, gems::kEmptyUnit, Choice::Own3, Unit({1, 1, 1})), Rule::Casual));
 	// No gems carries an empty unit; a rule the game lacks is no rule.
 	CHECK_FALSE(Seated(Seat(Choice::None, Unit({1}), Choice::None, gems::kEmptyUnit), Rule::Casual));
 	CHECK_FALSE(picks::ValidSeat(picks::ToPick(presets.team), picks::ToPayload(presets), gems::kRules));

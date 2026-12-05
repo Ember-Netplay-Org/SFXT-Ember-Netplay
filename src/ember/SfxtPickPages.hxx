@@ -28,6 +28,7 @@
 #include "ui/GameMenu.hxx"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -90,6 +91,8 @@ constexpr const char* kColour = "Colours";
 } // namespace words
 
 enum class Slot { Point, Partner };
+// A slot's place in what is kept per slot ([0] the point's, [1] the partner's: kSlots, GemRows).
+constexpr std::size_t SlotIndex(Slot slot) { return slot == Slot::Point ? 0 : 1; }
 // A slot of the team: its pane card on the board, its rows on the team page, its words and its badge on the board.
 struct SlotRows {
 	Slot slot;

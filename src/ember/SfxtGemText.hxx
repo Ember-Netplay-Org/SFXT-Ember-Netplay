@@ -49,6 +49,9 @@ struct GemSheet {
 
 GemSheet SheetOf(const gems::GemRecord& gem, const Words& words);
 
+// What the gem pages and lines put between two parts of a label: " · ".
+constexpr const char* kSeparator = " \xC2\xB7 ";
+
 // A gem's category as the game's icons and lists group gems: a boost gem's own (0 Attack .. 4 Cross Gauge), 5 for every
 // assist gem.
 constexpr int kAssistCategory = 5;

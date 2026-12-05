@@ -35,14 +35,10 @@ constexpr const char* kCleared = " cleared.";
 constexpr const char* kUnknownGem = "Not a gem this game has.";
 constexpr const char* kTwiceAlready = "This set has it twice already.";
 constexpr const char* kKindTwice = "This set has two of its kind already.";
+constexpr const char* kThreeGems = "A set holds three gems.";
 constexpr const char* kNotRead = "The game's save could not be read.";
 constexpr const char* kNothingCopied = "Nothing to copy: your sets are already built, or the save has none.";
 } // namespace lines
-
-std::string SetLabel(int set)
-{
-	return "My set " + std::to_string(set + 1);
-}
 
 // The gems the set's places hold, counted from the first (a set is packed).
 int Filled(const GemSet& set)
@@ -52,25 +48,11 @@ int Filled(const GemSet& set)
 	return filled;
 }
 
-int CostOf(std::uint16_t id)
-{
-	const gems::GemRecord* gem = gems::Find(id);
-	return gem ? gem->slots : 0;
-}
-
-// The slots the set's gems cost, apart from the one in place `place`.
-int CostBeside(const GemSet& set, int place)
-{
-	int cost = 0;
-	for (int other = 0; other < gems::kUnitSlots; ++other)
-		if (other != place) cost += CostOf(set.unit[static_cast<std::size_t>(other)]);
-	return cost;
-}
-
 std::string OverCost(const GemSet& set, int place, std::uint16_t id)
 {
-	const int free = std::max(0, gems::kMaxUnitCost - CostBeside(set, place));
-	return "Needs " + std::to_string(CostOf(id)) + (CostOf(id) == 1 ? " slot; " : " slots; ") + std::to_string(free) + " free.";
+	const int needs = gems::CostOf({id, gems::kNoGem, gems::kNoGem, gems::kNoGem, gems::kNoGem});
+	const int free = std::max(0, gems::kMaxUnitCost - gems::CostOf(WithGem(set, place, gems::kNoGem).unit));
+	return "Needs " + std::to_string(needs) + (needs == 1 ? " slot; " : " slots; ") + std::to_string(free) + " free.";
 }
 
 // The name as typed, without spaces at its ends (the store cuts it to kGemSetNameBytes, SetGemSet).
@@ -104,15 +86,13 @@ MenuEntry PlaceRow(int place, const GemSet& set, const gemtext::Words& words, bo
 	return row;
 }
 
-MenuEntry GemCard(const gems::GemRecord& gem, const Editing& editing, const GemSet& set, const gemtext::Words& words,
-	bool editable)
+MenuEntry GemCard(const ListedGem& gem, const Editing& editing, const GemSet& set, bool editable)
 {
-	const gemtext::GemSheet sheet = gemtext::SheetOf(gem, words);
 	const std::optional<std::string> refusal = Refusal(set, editing.place, gem.id);
-	const std::string detail = !editable ? std::string(loc::T("selection.locked_detail")) : refusal ? *refusal : sheet.condition;
-	MenuEntry card = ShownValue(CardOf(gem.id), sheet.name, refusal ? *refusal : sheet.condition, detail, editable && !refusal,
-		nullptr);
-	card.group = gemtext::CategoryName(gemtext::CategoryOf(gem), words);
+	const std::string& said = refusal ? *refusal : gem.condition;
+	const std::string detail = editable ? said : std::string(loc::T("selection.locked_detail"));
+	MenuEntry card = ShownValue(CardOf(gem.id), gem.name, said, detail, editable && !refusal, nullptr);
+	card.group = gem.group;
 	card.key = gem.id;
 	card.quiet = refusal.has_value();
 	return card;
@@ -121,7 +101,7 @@ MenuEntry GemCard(const gems::GemRecord& gem, const Editing& editing, const GemS
 Outcome AnswerSets(const MenuAction& action, MenuNavigation& nav, Editing& editing, const GemSet& set, bool editable)
 {
 	if (action.kind == MenuAction::Adjust && action.id == kSetRow) {
-		editing.set = std::clamp(editing.set + action.delta, 0, gems::kSavedUnits - 1);
+		editing.set = std::clamp(editing.set + action.delta, 0, gems::kOwnSets - 1);
 		editing.place = 0;
 		return {};
 	}
@@ -139,7 +119,7 @@ Outcome AnswerSets(const MenuAction& action, MenuNavigation& nav, Editing& editi
 		return {};
 	}
 	if (action.id == kCopyRow) return {std::nullopt, true};
-	if (action.id == kClearRow) return {GemSet{}, false, SetLabel(editing.set) + lines::kCleared};
+	if (action.id == kClearRow) return {GemSet{}, false, savegems::OwnSetLabel(editing.set) + lines::kCleared};
 	return {};
 }
 
@@ -177,6 +157,7 @@ std::optional<std::string> Refusal(const GemSet& set, int place, std::uint16_t i
 	case gems::UnitProblem::OverCost: return OverCost(set, place, id);
 	case gems::UnitProblem::SameGemThrice: return std::string(lines::kTwiceAlready);
 	case gems::UnitProblem::AssistFamilyThrice: return std::string(lines::kKindTwice);
+	case gems::UnitProblem::TooManyGems: return std::string(lines::kThreeGems);
 	case gems::UnitProblem::UnknownGem:
 	case gems::UnitProblem::NotPacked: return std::string(lines::kUnknownGem);
 	}
@@ -186,9 +167,9 @@ std::optional<std::string> Refusal(const GemSet& set, int place, std::uint16_t i
 std::vector<MenuEntry> SetRows(const Editing& editing, const GemSet& set, const gemtext::Words& words, bool editable)
 {
 	std::vector<MenuEntry> rows;
-	MenuEntry which = sf4e::ui::Value(kSetRow, lines::kSet, SetLabel(editing.set), lines::kSetDetail);
+	MenuEntry which = sf4e::ui::Value(kSetRow, lines::kSet, savegems::OwnSetLabel(editing.set), lines::kSetDetail);
 	std::vector<std::string> labels;
-	for (int n = 0; n < gems::kSavedUnits; ++n) labels.push_back(SetLabel(n));
+	for (int n = 0; n < gems::kOwnSets; ++n) labels.push_back(savegems::OwnSetLabel(n));
 	sf4e::ui::OfferSteps(which, labels);
 	which.group = lines::kSetGroup;
 	rows.push_back(std::move(which));
@@ -207,13 +188,26 @@ std::vector<MenuEntry> SetRows(const Editing& editing, const GemSet& set, const 
 	return rows;
 }
 
-std::vector<MenuEntry> ListRows(const Editing& editing, const GemSet& set, const gemtext::Words& words, bool editable)
+std::vector<ListedGem> Listed(const gemtext::Words& words)
+{
+	std::vector<ListedGem> listed;
+	for (int category = 0; category < gemtext::kCategories; ++category) {
+		const std::string group = gemtext::CategoryName(category, words);
+		for (const gems::GemRecord& gem : gems::All()) {
+			if (gemtext::CategoryOf(gem) != category) continue;
+			gemtext::GemSheet sheet = gemtext::SheetOf(gem, words);
+			listed.push_back({gem.id, std::move(sheet.name), std::move(sheet.condition), group});
+		}
+	}
+	return listed;
+}
+
+std::vector<MenuEntry> ListRows(const Editing& editing, const GemSet& set, const std::vector<ListedGem>& listed, bool editable)
 {
 	std::vector<MenuEntry> rows{ShownValue(kEmptyCard, lines::kEmpty, std::string(),
 		editable ? lines::kEmptyDetail : loc::T("selection.locked_detail"), editable, nullptr)};
-	for (int category = 0; category < gemtext::kCategories; ++category)
-		for (const gems::GemRecord& gem : gems::All())
-			if (gemtext::CategoryOf(gem) == category) rows.push_back(GemCard(gem, editing, set, words, editable));
+	rows.reserve(listed.size() + 1);
+	for (const ListedGem& gem : listed) rows.push_back(GemCard(gem, editing, set, editable));
 	return rows;
 }
 
@@ -241,7 +235,7 @@ std::optional<std::uint16_t> GemOfCard(std::string_view card)
 
 void Open(MenuNavigation& nav, Editing& editing, int fighter, gems::Choice choice)
 {
-	editing = {fighter, gems::SavedOf(choice).value_or(0), 0};
+	editing = {fighter, gems::OwnOf(choice).value_or(0), 0};
 	nav.Push(kSetsPage);
 	nav.Prefer(PlaceRowOf(0));
 }

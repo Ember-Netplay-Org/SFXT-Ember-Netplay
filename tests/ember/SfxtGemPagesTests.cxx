@@ -98,7 +98,7 @@ TEST_CASE("the list is Empty, then every gem once, in the game's categories")
 {
 	const gempages::Editing editing{Ryu(), 0, 2};
 	const GemSet set = SetOf({kAssistThree, kBoostA});
-	const std::vector<MenuEntry> rows = gempages::ListRows(editing, set, KeyWords(), true);
+	const std::vector<MenuEntry> rows = gempages::ListRows(editing, set, gempages::Listed(KeyWords()), true);
 	REQUIRE(rows.size() == gems::All().size() + 1);
 	CHECK(rows.front().id == gempages::kEmptyCard);
 	int category = 0;
@@ -111,7 +111,7 @@ TEST_CASE("the list is Empty, then every gem once, in the game's categories")
 	CHECK_FALSE(refused.enabled);
 	CHECK(refused.detail == "Needs 3 slots; 1 free.");
 	CHECK(Entry(rows, gempages::CardOf(kBoostB)).enabled);
-	CHECK_FALSE(gempages::ListRows(editing, set, KeyWords(), false)[0].enabled); // a locked pick lists, changes nothing
+	CHECK_FALSE(gempages::ListRows(editing, set, gempages::Listed(KeyWords()), false)[0].enabled); // a locked pick lists, changes nothing
 }
 
 TEST_CASE("a place past the first empty one waits for it")
@@ -128,7 +128,7 @@ TEST_CASE("from a fighter's sets to a gem and back")
 {
 	MenuNavigation nav("team");
 	gempages::Editing editing;
-	gempages::Open(nav, editing, Ryu(), gems::SavedChoice(2));
+	gempages::Open(nav, editing, Ryu(), gems::OwnChoice(2));
 	CHECK(editing == gempages::Editing{Ryu(), 2, 0});
 	CHECK(nav.Screen() == gempages::kSetsPage);
 	CHECK(nav.Focus() == gempages::PlaceRowOf(0));
@@ -165,7 +165,7 @@ TEST_CASE("Left and Right choose the set; a locked pick still looks, never chang
 	gempages::Answer(Act(MenuAction::Adjust, gempages::kSetRow, -1), nav.Screen(), nav, editing, GemSet{}, false);
 	CHECK(editing.set == 0); // held at the first
 	gempages::Answer(Act(MenuAction::Adjust, gempages::kSetRow, 9), nav.Screen(), nav, editing, GemSet{}, false);
-	CHECK(editing.set == gems::kSavedUnits - 1);
+	CHECK(editing.set == gems::kOwnSets - 1);
 	const gempages::Outcome locked = gempages::Answer(Act(MenuAction::Activate, gempages::kClearRow), nav.Screen(), nav, editing,
 		SetOf({kBoostA}), false);
 	CHECK_FALSE(locked.store);
@@ -176,7 +176,7 @@ TEST_CASE("a set's name, clearing and copying")
 {
 	MenuNavigation nav("team");
 	gempages::Editing editing;
-	gempages::Open(nav, editing, Ryu(), gems::SavedChoice(1));
+	gempages::Open(nav, editing, Ryu(), gems::OwnChoice(1));
 	const GemSet set = SetOf({kBoostA}, "Old");
 
 	gempages::Outcome outcome = gempages::Answer(Act(MenuAction::TextAccepted, gempages::kNameRow, 0, "  Rushdown  "), nav.Screen(), nav,

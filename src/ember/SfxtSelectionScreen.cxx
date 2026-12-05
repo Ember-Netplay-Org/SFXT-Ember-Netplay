@@ -110,7 +110,7 @@ pickpages::GemRows GemRowsOf(const PlayerPick& pick)
 	const gems::Rule rule = savegems::TableRule();
 	pickpages::GemRows rows;
 	for (const pickpages::SlotRows& slot : pickpages::kSlots)
-		rows[slot.slot == pickpages::Slot::Point ? 0 : 1] = {savegems::OptionsFor((pick.team.*slot.member).id, rule),
+		rows[pickpages::SlotIndex(slot.slot)] = {savegems::OptionsFor((pick.team.*slot.member).id, rule),
 			savegems::RuleLine(rule)};
 	return rows;
 }
@@ -119,9 +119,9 @@ pickpages::GemRows GemRowsOf(const PlayerPick& pick)
 std::string GemTitle(const gempages::Editing& editing, bool setsPage)
 {
 	const roster::Fighter* fighter = roster::FighterAt(editing.fighter);
-	const std::string name = std::string(fighter ? fighter->name : "") + " \xC2\xB7 ";
+	const std::string name = std::string(fighter ? fighter->name : "") + gemtext::kSeparator;
 	if (setsPage) return name + "gem sets";
-	return name + "My set " + std::to_string(editing.set + 1) + " \xC2\xB7 Gem " + std::to_string(editing.place + 1);
+	return name + savegems::OwnSetLabel(editing.set) + gemtext::kSeparator + "Gem " + std::to_string(editing.place + 1);
 }
 
 } // namespace
@@ -151,7 +151,7 @@ void SfxtPicker::FillView(const PickSnapshot&, sf4e::ui::ShellView& view)
 	overlay::Pictures().Prefetch();
 	const PlayerPick& pick = CurrentPick(Whose::Player);
 	const char* partner = roster::FighterAt(pick.team.partner.id)->name;
-	view.selectedPick = picks::ToPick(savegems::FittedToRule(pick.team, savegems::TableRule()));
+	view.selectedPick = picks::ToPick(savegems::RoomTeam(pick.team));
 	view.selectedRandom = pick.random;
 	view.fighterName = TeamName(pick);
 	view.appearanceName = pickpages::LookName(pick.team.point);
@@ -177,7 +177,7 @@ bool SfxtPicker::Step(const sf4e::ui::SelectionStep& step, const PickSnapshot& s
 void SfxtPicker::AddPick(sf4e::commands::Ready& ready) const
 {
 	const PlayerPick& pick = CurrentPick(Whose::Player);
-	ready.pick = picks::ToPick(pick.team);
+	ready.pick = picks::ToPick(savegems::RoomTeam(pick.team));
 	ready.stage = static_cast<int>(pick.stage);
 }
 
@@ -206,9 +206,11 @@ void PickScreen::Draw(const PickSnapshot& snapshot)
 	const pickpages::GemRows gemRows = GemRowsOf(pick);
 	const pickdraw::BoardView boardView{board, pick, state_.marked, looks, rights.editable, gemRows};
 	const GemSet gemSet = GemSetsOf(gems_.fighter)[static_cast<std::size_t>(gems_.set)];
-	if (const bool setsPage = screen == gempages::kSetsPage; setsPage || screen == gempages::kListPage) {
-		const gemtext::Words& words = gemtext::GameWords();
-		entries = setsPage ? gempages::SetRows(gems_, gemSet, words, rights.editable) : gempages::ListRows(gems_, gemSet, words, rights.editable);
+	const bool setsPage = screen == gempages::kSetsPage, gemPage = setsPage || screen == gempages::kListPage;
+	if (gemPage) {
+		if (!setsPage && listedGems_.empty()) listedGems_ = gempages::Listed(gemtext::GameWords());
+		entries = setsPage ? gempages::SetRows(gems_, gemSet, gemtext::GameWords(), rights.editable)
+						   : gempages::ListRows(gems_, gemSet, listedGems_, rights.editable);
 		title = GemTitle(gems_, setsPage);
 		status = DetailOf(entries, nav.Focus());
 		menu_.customDetail = true;
@@ -240,6 +242,7 @@ void PickScreen::Draw(const PickSnapshot& snapshot)
 	if (!notice_.empty() && ImGui::GetTime() < noticeUntil_) status = notice_;
 	const MenuAction action = menu_.Draw(title.c_str(), entries, status.c_str(), detail, 1, {}, body);
 	if (action.kind == MenuAction::Shortcut) sf4e::ui::ForwardMenuAction(action);
+	if (gemPage) return AnswerGems(action, screen, gemSet, rights.editable);
 	const pickpages::Outcome outcome = pickpages::Answer(action, screen, nav, state_, pick, rights, looks, gemRows);
 	if (outcome.store) SetPick(*outcome.store, whose_);
 	if (outcome.customize) OpenEditor(pick.team.*pickpages::RowsOf(*outcome.customize).member);
@@ -247,7 +250,6 @@ void PickScreen::Draw(const PickSnapshot& snapshot)
 		const picks::SfxtFighter& member = pick.team.*pickpages::RowsOf(*outcome.gemSets).member;
 		gempages::Open(nav, gems_, member.id, member.gems);
 	}
-	AnswerGems(action, screen, gemSet, rights.editable);
 	if (outcome.close) sf4e::ui::ForwardMenuAction({MenuAction::Close});
 }
 
@@ -269,6 +271,7 @@ void PickScreen::TakeEditedColours()
 
 void PickScreen::AnswerGems(const MenuAction& action, const std::string& screen, const GemSet& set, bool editable)
 {
+	if (action.kind == MenuAction::Close) return sf4e::ui::ForwardMenuAction({MenuAction::Close});
 	const gempages::Outcome outcome = gempages::Answer(action, screen, menu_.navigation, gems_, set, editable);
 	if (outcome.store && !SetGemSet(gems_.fighter, gems_.set, *outcome.store)) Notice("This set could not be saved.");
 	if (outcome.copyFromSave) Notice(gempages::CopiedLine(savegems::CopyFromGameSave()));

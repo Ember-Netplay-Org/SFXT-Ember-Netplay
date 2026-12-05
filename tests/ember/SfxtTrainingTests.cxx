@@ -72,7 +72,7 @@ TEST_CASE("the dummy's team and looks round trip in the stored picks, apart from
 	stored.pick.random = true;
 	stored.pick.stage = catalog::VersusStageChoices().back();
 	stored.looks[roster::FighterIdOf("RYU")] = {roster::FighterIdOf("RYU"), 2, 3};
-	stored.dummy = picks::SfxtTeam{{roster::FighterIdOf("KAZ"), 1, 4}, {roster::FighterIdOf("JIN"), 0, 2, gems::SavedChoice(3)}};
+	stored.dummy = picks::SfxtTeam{{roster::FighterIdOf("KAZ"), 1, 4}, {roster::FighterIdOf("JIN"), 0, 2, gems::OwnChoice(3)}};
 	stored.dummyLooks[roster::FighterIdOf("KAZ")] = {roster::FighterIdOf("KAZ"), 1, 4};
 	const StoredPicks back = PickFromJson(PickJson(stored));
 	CHECK(back.pick == stored.pick);

@@ -62,14 +62,21 @@ const char* SourceSha256()
 	return kGemDataSha256;
 }
 
+int CostOf(const Unit& unit)
+{
+	int cost = 0;
+	for (const std::uint16_t id : unit)
+		if (const GemRecord* gem = Find(id)) cost += gem->slots;
+	return cost;
+}
+
 UnitProblem Check(const Unit& unit)
 {
 	if (Packed(unit) != unit) return UnitProblem::NotPacked;
-	int cost = 0;
+	if (unit[kUnitGems] != kNoGem) return UnitProblem::TooManyGems;
 	for (std::size_t i = 0; i < unit.size() && unit[i] != kNoGem; ++i) {
 		const GemRecord* gem = Find(unit[i]);
 		if (!gem) return UnitProblem::UnknownGem;
-		cost += gem->slots;
 		int same = 0;
 		int family = 0;
 		for (std::size_t j = 0; j <= i; ++j) {
@@ -80,7 +87,7 @@ UnitProblem Check(const Unit& unit)
 		if (same > 2) return UnitProblem::SameGemThrice;
 		if (family > 2) return UnitProblem::AssistFamilyThrice;
 	}
-	return cost > kMaxUnitCost ? UnitProblem::OverCost : UnitProblem::None;
+	return CostOf(unit) > kMaxUnitCost ? UnitProblem::OverCost : UnitProblem::None;
 }
 
 Unit Packed(const Unit& unit)
@@ -106,10 +113,10 @@ std::optional<int> PresetOf(Choice choice)
 	return std::nullopt;
 }
 
-std::optional<int> SavedOf(Choice choice)
+std::optional<int> OwnOf(Choice choice)
 {
-	const int at = static_cast<int>(choice) - static_cast<int>(Choice::Saved1);
-	if (at >= 0 && at < kSavedUnits) return at;
+	const int at = static_cast<int>(choice) - static_cast<int>(Choice::Own1);
+	if (at >= 0 && at < kOwnSets) return at;
 	return std::nullopt;
 }
 
@@ -139,7 +146,7 @@ std::optional<Unit> FixedUnit(Choice choice, const char* code)
 bool Fits(Choice choice, const Unit& unit, const char* code)
 {
 	if (choice == Choice::None) return unit == kEmptyUnit;
-	if (SavedOf(choice)) return Check(unit) == UnitProblem::None;
+	if (OwnOf(choice)) return Check(unit) == UnitProblem::None;
 	const std::optional<Unit> fixed = FixedUnit(choice, code);
 	return fixed && *fixed == unit;
 }

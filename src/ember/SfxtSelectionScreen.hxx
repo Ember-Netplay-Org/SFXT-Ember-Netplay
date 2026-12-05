@@ -49,6 +49,7 @@ private:
 	sf4e::ui::GameMenu menu_;
 	pickpages::PickerState state_;
 	gempages::Editing gems_;
+	std::vector<gempages::ListedGem> listedGems_; // built at the list's first visit (gempages::Listed)
 	std::string notice_;
 	double noticeUntil_ = 0;
 };

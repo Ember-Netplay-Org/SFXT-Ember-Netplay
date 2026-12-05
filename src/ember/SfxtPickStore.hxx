@@ -77,7 +77,7 @@ struct GemSet {
 };
 // The longest name, in UTF-8 bytes.
 constexpr std::size_t kGemSetNameBytes = 24;
-using FighterGemSets = std::array<GemSet, gems::kSavedUnits>;
+using FighterGemSets = std::array<GemSet, gems::kOwnSets>;
 // Every fighter's sets, by fighter id; a fighter with none is absent.
 using GemSets = std::map<int, FighterGemSets>;
 

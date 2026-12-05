@@ -4,12 +4,14 @@
 #include "ember/SfxtOverlay.hxx"
 #include "ember/SfxtPictures.hxx"
 #include "ember/SfxtPortraits.hxx"
+#include "ember/SfxtSaveGems.hxx"
 
 #include "ui/Theme.hxx"
 
 #include <imgui.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <optional>
 
@@ -36,14 +38,20 @@ float S()
 	return sf4e::ui::Scale();
 }
 
+// A category's icon and slot pip (gemtext::CategoryOf: the boost categories, then Assist).
+constexpr std::array<GemArt, gemtext::kCategories> kIcons = {
+	GemArt::Attack, GemArt::Defense, GemArt::Speed, GemArt::Vitality, GemArt::CrossGauge, GemArt::Assist};
+constexpr std::array<GemArt, gemtext::kCategories> kPips = {
+	GemArt::PipAttack, GemArt::PipDefense, GemArt::PipSpeed, GemArt::PipVitality, GemArt::PipCrossGauge, GemArt::PipAssist};
+
 GemArt IconOf(const gems::GemRecord& gem)
 {
-	return static_cast<GemArt>(static_cast<int>(GemArt::Attack) + gemtext::CategoryOf(gem));
+	return kIcons[static_cast<std::size_t>(gemtext::CategoryOf(gem))];
 }
 
 GemArt PipOf(const gems::GemRecord& gem)
 {
-	return static_cast<GemArt>(static_cast<int>(GemArt::PipAttack) + gemtext::CategoryOf(gem));
+	return kPips[static_cast<std::size_t>(gemtext::CategoryOf(gem))];
 }
 
 void Picture(ImDrawList* draw, GemArt art, ImVec2 at, ImVec2 size)
@@ -67,14 +75,6 @@ void Line(ImDrawList* draw, v2::Box& room, const std::string& text, float size, 
 	v2::CutTop(room, height, 3 * s);
 }
 
-int CostOf(const gems::Unit& unit)
-{
-	int cost = 0;
-	for (const std::uint16_t id : unit)
-		if (const gems::GemRecord* gem = gems::Find(id)) cost += gem->slots;
-	return cost;
-}
-
 void DrawPips(ImDrawList* draw, v2::Box& room, const gems::Unit& unit)
 {
 	const float s = S(), width = kPipWidth * s, height = kPipHeight * s;
@@ -85,7 +85,7 @@ void DrawPips(ImDrawList* draw, v2::Box& room, const gems::Unit& unit)
 		x += width + kPipGap * s;
 	}
 	const auto& colours = v2::Colors();
-	v2::Text(draw, ImVec2(x + 6 * s, room.min.y), room.max.x - x - 6 * s, kSlotsUsed + std::to_string(CostOf(unit)), 13 * s, colours.muted);
+	v2::Text(draw, ImVec2(x + 6 * s, room.min.y), room.max.x - x - 6 * s, kSlotsUsed + std::to_string(gems::CostOf(unit)), 13 * s, colours.muted);
 	v2::CutTop(room, 18 * s, 8 * s);
 }
 
@@ -101,7 +101,7 @@ void DrawGem(ImDrawList* draw, v2::Box& room, const gems::GemRecord& gem, const 
 	Picture(draw, IconOf(gem), room.min, ImVec2(icon, icon));
 	const ImVec2 beside(room.min.x + icon + 8 * s, room.min.y);
 	const float nameHeight = v2::Heading(draw, beside, room.W() - icon - 8 * s, sheet.name, 15 * s, colours.text, sf4e::ui::HeadingFont());
-	v2::Text(draw, ImVec2(beside.x, beside.y + nameHeight), room.W() - icon - 8 * s, sheet.kind + " \xC2\xB7 " + sheet.slots, 12 * s,
+	v2::Text(draw, ImVec2(beside.x, beside.y + nameHeight), room.W() - icon - 8 * s, sheet.kind + gemtext::kSeparator + sheet.slots, 12 * s,
 		colours.muted);
 	v2::CutTop(room, (std::max)(icon, nameHeight + 16 * s), 6 * s);
 	Line(draw, room, sheet.condition, 14 * s, colours.text);
@@ -132,7 +132,7 @@ void DrawSetPane(const gempages::Editing& editing, const GemSet& set)
 	const auto& colours = v2::Colors();
 	ImDrawList* draw = ImGui::GetWindowDrawList();
 	v2::Box room = PaneRoom();
-	v2::SectionHeading(draw, room.min, v2::Capitals("My set " + std::to_string(editing.set + 1)));
+	v2::SectionHeading(draw, room.min, v2::Capitals(savegems::OwnSetLabel(editing.set)));
 	v2::CutTop(room, kHeadingRoom * s);
 	if (!set.name.empty()) v2::CutTop(room, v2::Heading(draw, room.min, room.W(), set.name, 20 * s, colours.text), 6 * s);
 	DrawUnit(draw, room, set.unit, gemtext::GameWords());

@@ -304,7 +304,7 @@ const FighterGemSets& GemSetsOf(int fighter)
 
 bool SetGemSet(int fighter, int index, const GemSet& set)
 {
-	if (index < 0 || index >= gems::kSavedUnits || !roster::FighterAt(fighter)) return false;
+	if (index < 0 || index >= gems::kOwnSets || !roster::FighterAt(fighter)) return false;
 	const gems::Unit unit = gems::Packed(set.unit);
 	if (gems::Check(unit) != gems::UnitProblem::None) return false;
 	Store& store = Stored();

@@ -564,7 +564,7 @@ TEST_CASE("the pick file keeps several fighters' gem sets, names and gems, besid
 {
 	StoredPicks stored;
 	stored.pick = Team("RYU", "KEN");
-	stored.pick.team.point.gems = gems::SavedChoice(2);
+	stored.pick.team.point.gems = gems::OwnChoice(2);
 	stored.gemSets[Id("RYU")][1] = {"Rushdown", UnitOf({1, 131})};
 	stored.gemSets[Id("RYU")][4] = {"", UnitOf({19, 1, 2, 56, 58})}; // five gems, unnamed
 	stored.gemSets[Id("KEN")][0] = {"Only a name", gems::kEmptyUnit};
@@ -584,7 +584,7 @@ TEST_CASE("the pick file keeps several fighters' gem sets, names and gems, besid
 	CHECK(back.gemSets == stored.gemSets);
 	// The pick beside them still round trips, a fighter's gem choice with it.
 	CHECK(back.pick.team == stored.pick.team);
-	CHECK(back.pick.team.point.gems == gems::SavedChoice(2));
+	CHECK(back.pick.team.point.gems == gems::OwnChoice(2));
 }
 
 TEST_CASE("an empty set is {} in the file, and a fighter with no set at all is not written")
@@ -653,7 +653,7 @@ TEST_CASE("SetGemSet refuses what the game's rules refuse, a bad index and a bad
 	CHECK_FALSE(SetGemSet(ryu, 0, {"Thrice", UnitOf({1, 1, 1})}));    // one gem three times
 	const GemSet fine{"Fine", UnitOf({1, 2, 3})};
 	CHECK_FALSE(SetGemSet(ryu, -1, fine));
-	CHECK_FALSE(SetGemSet(ryu, gems::kSavedUnits, fine));
+	CHECK_FALSE(SetGemSet(ryu, gems::kOwnSets, fine));
 	CHECK_FALSE(SetGemSet(-1, 0, fine));
 	CHECK_FALSE(SetGemSet(roster::FighterCount(), 0, fine));
 }

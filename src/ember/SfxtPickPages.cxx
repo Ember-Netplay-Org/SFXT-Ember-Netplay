@@ -207,7 +207,7 @@ std::optional<PlayerPick> Stepped(const MenuAction& action, PlayerPick pick, con
 		picks::SfxtFighter& member = pick.team.*slot.member;
 		if (action.id == slot.costume) member.costume = Clamp(member.costume + action.delta, roster::FighterAt(member.id)->costumes);
 		else if (action.id == slot.colour) return WithColourStep(pick, slot.slot, action.delta);
-		else if (action.id == slot.gems) member.gems = SteppedSet(gemRows[slot.slot == Slot::Point ? 0 : 1], member.gems, action.delta);
+		else if (action.id == slot.gems) member.gems = SteppedSet(gemRows[SlotIndex(slot.slot)], member.gems, action.delta);
 		else continue;
 		return pick;
 	}
@@ -224,7 +224,7 @@ std::optional<PlayerPick> Stepped(const MenuAction& action, PlayerPick pick, con
 
 const SlotRows& RowsOf(Slot slot)
 {
-	return kSlots[slot == Slot::Point ? 0 : 1];
+	return kSlots[SlotIndex(slot)];
 }
 
 std::optional<Slot> SlotOfRow(std::string_view id)
@@ -392,7 +392,7 @@ std::vector<MenuEntry> TeamRows(const PlayerPick& pick, const Rights& rights, co
 			rights.editable ? words::kCustomizeDetail : words::kCustomizeLocked, rights.editable);
 		customize.group = slot.name;
 		rows.push_back(std::move(customize));
-		rows.push_back(GemsRow(slot, gemRows[slot.slot == Slot::Point ? 0 : 1], member.gems, rights));
+		rows.push_back(GemsRow(slot, gemRows[SlotIndex(slot.slot)], member.gems, rights));
 	}
 	const int stage = StageOf(pick.stage);
 	const char* stageName = stage < 0 ? loc::T("selection.random") : roster::StageAt(stage)->name;
