@@ -41,6 +41,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
 
 namespace sfxte::picks {
 
@@ -86,6 +87,9 @@ sf4e::selection::SeatPayload ToPayload(const SeatTeam& seat);
 // What a seat carries: its pick's team with the palettes of its payload. A
 // payload that is not kPayloadBytes long gives ten 0 ids; ValidSeat refuses it.
 SeatTeam FromSeat(const sf4e::selection::Pick& pick, const sf4e::selection::SeatPayload& payload);
+// The gem units a seat's payload carries (point, partner); none for a payload that is not kPayloadBytes long or whose
+// units do not unpack. What another member's board shows of the seat (room::Member::seatPayload).
+std::optional<gems::TeamUnits> UnitsIn(const sf4e::selection::SeatPayload& payload);
 
 bool ValidFighter(const SfxtFighter& fighter);
 bool ValidTeam(const SfxtTeam& team);

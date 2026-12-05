@@ -155,4 +155,10 @@ TEST_CASE("a seat's units must be what its choices give, under the table's rule"
 	CHECK_FALSE(picks::ValidSeat(picks::ToPick(presets.team), picks::ToPayload(presets), gems::kRules));
 	// The units come back from the seat as sent.
 	CHECK(picks::FromSeat(picks::ToPick(saved.team), picks::ToPayload(saved)) == saved);
+	// Another member's board reads the units alone from the payload the room keeps for them; a short one carries none.
+	CHECK(picks::UnitsIn(picks::ToPayload(tournament)) == tournament.units);
+	const sf4e::selection::SeatPayload whole = picks::ToPayload(saved);
+	sf4e::selection::SeatPayload palettes;
+	REQUIRE(palettes.Assign(whole.data(), picks::kPaletteBytes));
+	CHECK_FALSE(picks::UnitsIn(palettes));
 }

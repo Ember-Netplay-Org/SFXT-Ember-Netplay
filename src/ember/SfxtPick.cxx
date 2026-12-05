@@ -95,9 +95,14 @@ SeatTeam FromSeat(const Pick& pick, const SeatPayload& payload)
 	if (payload.size() != kPayloadBytes) return seat;
 	std::copy(payload.begin(), payload.begin() + looks::kClusters, seat.palettes[0].begin());
 	std::copy(payload.begin() + looks::kClusters, payload.begin() + kPaletteBytes, seat.palettes[1].begin());
-	if (const std::optional<gems::TeamUnits> units = gems::Unpack(std::span(payload.begin() + kPaletteBytes, payload.end())))
-		seat.units = *units;
+	seat.units = UnitsIn(payload).value_or(gems::kNoUnits);
 	return seat;
+}
+
+std::optional<gems::TeamUnits> UnitsIn(const SeatPayload& payload)
+{
+	if (payload.size() != kPayloadBytes) return std::nullopt;
+	return gems::Unpack(std::span(payload.begin() + kPaletteBytes, payload.end()));
 }
 
 bool ValidFighter(const SfxtFighter& fighter)

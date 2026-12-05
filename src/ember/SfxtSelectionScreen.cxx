@@ -131,13 +131,25 @@ std::string GemTitle(const gempages::Editing& editing, bool setsPage)
 	return name + OwnSetLabel(editing.set) + gemtext::kSeparator + "Gem " + std::to_string(editing.place + 1);
 }
 
-// The room's view of the team's gems: the bar's Gems button with the sets the room match takes ("Attack & Pandora"),
-// and each fighter's gem icons on the player's own seat. Nothing at a table that plays without gems.
+// Each fighter's gem icons, point first.
+sf4e::ui::SeatMarks MarksOf(const gems::TeamUnits& units)
+{
+	sf4e::ui::SeatMarks marks;
+	for (const gems::Unit& unit : units) marks.push_back(gemdraw::UnitMarks(unit));
+	return marks;
+}
+
+// The room's view of the gems: every other seat's icons as its member shared them with their pick (the room checked
+// them against their table's rule); then, at a table that plays gems, the bar's Gems button with the sets the room
+// match takes ("Attack & Pandora") and this player's own seat's icons.
 void FillGems(const PlayerPick& pick, sf4e::ui::ShellView& view)
 {
 	view.fighterOptionsButton.clear();
 	view.fighterOptionsName.clear();
-	view.ownSeatMarks.clear();
+	view.seatMarks.clear();
+	for (const sf4e::room::Member& member : view.room.members)
+		if (member.id != view.room.localMember)
+			if (const std::optional<gems::TeamUnits> units = picks::UnitsIn(member.seatPayload)) view.seatMarks[member.id] = MarksOf(*units);
 	if (savegems::TableRule() == gems::Rule::Off) return;
 	const picks::SfxtTeam team = savegems::RoomTeam(pick.team);
 	const pickpages::GemRows rows = GemRowsOf(pick);
@@ -148,7 +160,7 @@ void FillGems(const PlayerPick& pick, sf4e::ui::ShellView& view)
 	}
 	view.fighterOptionsButton = pickpages::words::kGems;
 	view.fighterOptionsName = names;
-	for (const gems::Unit& unit : savegems::UnitsOf(team)) view.ownSeatMarks.push_back(gemdraw::UnitMarks(unit));
+	view.seatMarks[view.room.localMember] = MarksOf(savegems::UnitsOf(team));
 }
 
 } // namespace
