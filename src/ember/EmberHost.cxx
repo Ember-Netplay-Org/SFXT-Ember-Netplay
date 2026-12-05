@@ -242,7 +242,7 @@ void Frame(IDirect3DDevice9* device)
 	const sfxt::game::InPart presenting(sfxt::game::FramePart::Present);
 	{
 		const sfxt::game::InPart visiting(sfxt::game::FramePart::Costumes);
-		costumes::Frame();
+		costumes::Frame(device);
 	}
 	if (s_layer.framePump) s_layer.framePump();
 	{

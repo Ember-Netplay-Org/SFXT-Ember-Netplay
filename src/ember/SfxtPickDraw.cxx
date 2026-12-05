@@ -277,14 +277,14 @@ void DrawBoard(const std::vector<MenuEntry>& entries, MenuNavigation& nav, MenuA
 
 namespace {
 
-// A costume's full-body picture in `box`, standing on its foot and centred across: a cut-out figure on the pane itself,
-// as SFV Ember's pick page shows its fighter; a walled picture on the card ground, which stands alone until the costume
-// pass has taken the look.
+// A look's full-body picture in `box`, standing on its foot and centred across: a cut-out figure on the pane itself,
+// as SFV Ember's pick page shows its fighter; a walled picture on the card ground. A custom colour shows its own
+// picture once the player has left the editor on it, the costume's until then.
 void DrawLookPicture(ImDrawList* draw, v2::Box box, const picks::SfxtFighter& member)
 {
-	const std::optional<costumes::LookPicture> picture = costumes::PictureFile(member.id, member.costume);
+	const std::optional<costumes::LookPicture> picture = costumes::PictureFor(member.id, member.costume, looks::CustomSlotOf(member.colour));
 	if (!picture || !picture->cutOut) v2::CardGround(draw, box, false, false, false);
-	const sf4e::ui::SelectionImage image = overlay::Pictures().Look(member.id, member.costume,
+	const sf4e::ui::SelectionImage image = overlay::Pictures().Look(member.id, member.costume, picture ? picture->customSlot : std::nullopt,
 		picture ? std::optional(picture->file) : std::nullopt, costumes::PicturesRevision());
 	if (!image.texture || image.width <= 0 || image.height <= 0) return;
 	const float inset = 3 * S();
