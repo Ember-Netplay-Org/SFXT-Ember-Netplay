@@ -2,8 +2,8 @@
 
 // Who has the game's Customize mode (docs/design/EMBER_COSTUMES.md): only the player, on a visit to the editor for a
 // fighter of their team (EditorJourney: the shell away, the game has the input, the editor saves as it is left and,
-// while the colours it is left on have no picture, opens again for a moment to take it; the shell back on the picker
-// with the look updated). Nothing else ever moves the game into the mode. The save's colours are SfxtSaveColours'.
+// while the colours it is left on have no picture, the mode is entered again for a moment to take it; the shell back on
+// the picker with the look updated). Nothing else ever moves the game into the mode. The save's colours are SfxtSaveColours'.
 // Game thread.
 
 #include "ember/SfxtCustomizeFlow.hxx"

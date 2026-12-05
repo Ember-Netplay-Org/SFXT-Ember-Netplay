@@ -50,8 +50,6 @@ struct EditorState {
 	const HookSet* hooks = nullptr; // the hooks' transaction
 	bool installed = false;         // the flow redirect is in
 	bool pictureMode = false;
-	bool reopen = false;            // ReopenOnBack
-	bool reopenCounted = false;     // the reopen this ReopenOnBack asked for is in EditorView::reopens
 };
 EditorState s_editor;
 
@@ -149,34 +147,22 @@ bool IsEditorBack(const FlowRowName& asked) {
 }
 
 // A mode started while a fighter is chosen has no select: its first step is the select's way into the editor, and the
-// editor's Back is the select's way out of the mode, or its way into the editor again while ReopenOnBack is on. A lookup:
-// the game may ask again for the same step.
+// editor's Back is the select's way out of the mode. A lookup: the game may ask again for the same step. (The select's
+// way into the editor taken from the editor itself ends the mode instead: CustomizeChara Transit Back, 2026-12-05.)
 std::optional<FlowRowName> EditorRow(const FlowRowName& asked) {
 	EditorState& e = s_editor;
 	std::lock_guard<std::mutex> hold(e.lock);
 	if (!e.mode) return std::nullopt;
 	if (IsModeStart(asked)) return FlowRowName{"Menu", "CustomizeCharaSelect", "Transit"};
-	if (IsEditorBack(asked)) return FlowRowName{e.reopen ? "Menu" : "Terminal", "CustomizeCharaSelect", "Transit"};
+	if (IsEditorBack(asked)) return FlowRowName{"Terminal", "CustomizeCharaSelect", "Transit"};
 	return std::nullopt;
 }
 
 // The way into the editor taken: the mode's fighter is the chosen one, as the select's confirm would have left it (the
 // mode's std::string, three letters fit its own buffer or the one it holds).
 void EditorRowTaken(const FlowRowName& asked) {
-	EditorState& e = s_editor;
-	if (IsEditorBack(asked)) {
-		bool reopened;
-		{
-			std::lock_guard<std::mutex> hold(e.lock);
-			// EditorRow gave the way into the editor (it stays on until Ember turns it off): counted once however often
-			// the game is given the row.
-			reopened = e.mode && e.reopen && !std::exchange(e.reopenCounted, true);
-			if (reopened) ++e.view.reopens;
-		}
-		if (reopened) GameLog("costumes: the editor's Back opens the editor again (its picture)");
-		return;
-	}
 	if (!IsModeStart(asked)) return;
+	EditorState& e = s_editor;
 	std::array<char, 4> fighter;
 	std::uint32_t capacity = 0, size = 0;
 	bool written = false;
@@ -234,12 +220,6 @@ void ClearFighter() {
 EditorView Editor() {
 	std::lock_guard<std::mutex> hold(s_editor.lock);
 	return s_editor.view;
-}
-
-void ReopenOnBack(bool on) {
-	std::lock_guard<std::mutex> hold(s_editor.lock);
-	s_editor.reopen = on;
-	if (!on) s_editor.reopenCounted = false;
 }
 
 void SetPictureMode(bool on) {

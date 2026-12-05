@@ -25,7 +25,6 @@ std::optional<EditRefusal> EditorJourney::Start(EditorTarget target, Place place
 	result_ = EditResult{target};
 	target_ = std::move(target);
 	commits_ = commits;
-	reopens_.reset();
 	pictureDue_ = false;
 	pictureWanted_ = false;
 	picture_.reset();
@@ -54,9 +53,6 @@ void EditorJourney::Press(Ask& ask, std::uint32_t buttons, int every)
 std::optional<EditResult> EditorJourney::Step(const Seen& seen, std::uint32_t commits, Ask& ask)
 {
 	if (wait_ > 0) --wait_;
-	// The editor's Back opened the editor again (Ask::reopen was on): the picture's turn.
-	const bool reopened = reopens_ && seen.reopens != *reopens_;
-	reopens_ = seen.reopens;
 	if (seen.editorOpen) {
 		pictureWanted_ = seen.pictureWanted;
 		if (!picture_) {
@@ -64,8 +60,6 @@ std::optional<EditResult> EditorJourney::Step(const Seen& seen, std::uint32_t co
 			result_.editedSlot = seen.slot;
 		}
 	}
-	const auto leaving = [this] { return stage_ == Stage::Editing || stage_ == Stage::Returning; };
-	if (reopened && pictureDue_ && leaving()) StartPicture();
 	switch (stage_) {
 	case Stage::Idle: break;
 	case Stage::Opening: Open(seen, ask); break;
@@ -77,14 +71,34 @@ std::optional<EditResult> EditorJourney::Step(const Seen& seen, std::uint32_t co
 	case Stage::Picturing: Picture(seen, ask); break;
 	case Stage::Returning:
 		if (!Returned(seen, ask)) break;
+		// Back at the main menu: the picture of the colours the editor was left on, when it has none yet.
+		if (pictureDue_ && pictureWanted_ && seen.place == Place::MainMenu) {
+			StartPicture();
+			Picture(seen, ask);
+			break;
+		}
 		stage_ = Stage::Idle;
 		result_.saved = commits != commits_;
 		return result_;
 	}
-	// The Back that leaves the editor (the player's, or F10's) opens it again while its colours have no picture: asked
-	// on every frame of the way out, the ones the editor skips included.
-	ask.reopen = pictureDue_ && pictureWanted_ && leaving();
 	return std::nullopt;
+}
+
+EditorJourney::Way EditorJourney::IntoMode(const Seen& seen, Ask& ask)
+{
+	switch (seen.place) {
+	case Place::Elsewhere:
+	case Place::MenuLoading: return Way::Lost; // the mode fell back, or the game went elsewhere
+	case Place::Entering: return Way::OnTheWay;
+	case Place::MainMenu:
+		if (wait_ == 0) {
+			ask.enter = true;
+			wait_ = kEnterEvery;
+		}
+		return Way::OnTheWay;
+	case Place::Customizing: break;
+	}
+	return Way::InMode;
 }
 
 EditorJourney::Paged EditorJourney::PageTo(const EditorTarget& to, const Seen& seen, Ask& ask)
@@ -111,17 +125,10 @@ EditorJourney::Paged EditorJourney::PageTo(const EditorTarget& to, const Seen& s
 void EditorJourney::Open(const Seen& seen, Ask& ask)
 {
 	if (++frames_ > kOpenTimeoutFrames) return Leave();
-	switch (seen.place) {
-	case Place::Elsewhere:
-	case Place::MenuLoading: return Leave(); // the mode fell back, or the game went elsewhere
-	case Place::Entering: return;
-	case Place::MainMenu:
-		if (wait_ == 0) {
-			ask.enter = true;
-			wait_ = kEnterEvery;
-		}
-		return;
-	case Place::Customizing: break;
+	switch (IntoMode(seen, ask)) {
+	case Way::Lost: return Leave();
+	case Way::OnTheWay: return;
+	case Way::InMode: break;
 	}
 	switch (PageTo(target_, seen, ask)) {
 	case Paged::Paging: return;
@@ -144,16 +151,21 @@ void EditorJourney::StartPicture()
 	costumePresses_ = 0;
 }
 
-// The reopened editor brought to the costume and slot it was left on, quiet, settled, pictured; anything else (the mode
-// gone, another fighter, a costume its pages do not reach, no picture in time) gives the picture up.
+// The mode entered again, its editor brought to the costume and slot it was left on, quiet, settled, pictured; anything
+// else (the game elsewhere, another fighter, a costume its pages do not reach, no picture in time) gives the picture up.
 void EditorJourney::Picture(const Seen& seen, Ask& ask)
 {
 	ask.pictureMode = true;
-	if (++frames_ > kOpenTimeoutFrames || seen.place != Place::Customizing) return EndPicture();
+	if (++frames_ > kOpenTimeoutFrames) return EndPicture();
 	PictureVisit& picture = *picture_;
 	if (picture.grabAsked) {
-		if (seen.grabbed) EndPicture();
+		if (seen.grabbed || seen.place != Place::Customizing) EndPicture();
 		return;
+	}
+	switch (IntoMode(seen, ask)) {
+	case Way::Lost: return EndPicture();
+	case Way::OnTheWay: return;
+	case Way::InMode: break;
 	}
 	switch (PageTo(picture.at, seen, ask)) {
 	case Paged::Paging: picture.settle = 0; return;
