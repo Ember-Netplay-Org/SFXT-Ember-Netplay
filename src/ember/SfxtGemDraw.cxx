@@ -126,6 +126,14 @@ void DrawUnit(ImDrawList* draw, v2::Box& room, const gems::Unit& unit, const gem
 		if (const gems::GemRecord* gem = gems::Find(id)) DrawGem(draw, room, *gem, words);
 }
 
+std::vector<sf4e::ui::SelectionImage> UnitMarks(const gems::Unit& unit)
+{
+	std::vector<sf4e::ui::SelectionImage> marks;
+	for (const std::uint16_t id : unit)
+		if (const gems::GemRecord* gem = gems::Find(id)) marks.push_back(overlay::Pictures().Gem(IconOf(*gem)));
+	return marks;
+}
+
 void DrawSetPane(const gempages::Editing& editing, const GemSet& set)
 {
 	const float s = S();

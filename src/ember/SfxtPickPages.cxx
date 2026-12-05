@@ -505,8 +505,12 @@ void Open(SelectionStart start, const PlayerPick& pick, MenuNavigation& nav, Pic
 		nav.Prefer(CardOf(pick, Slot::Partner));
 		return;
 	case SelectionStart::Costumes:
-	case SelectionStart::Options:
 		OpenTeamPage(nav);
+		state.startPage = kTeam;
+		return;
+	case SelectionStart::Options: // the room bar's Gems button: the point's Gems row, where Left and Right step its set
+		OpenTeamPage(nav);
+		nav.Prefer(kSlots[0].gems);
 		state.startPage = kTeam;
 		return;
 	case SelectionStart::Stage:

@@ -14,7 +14,10 @@
 
 #include "ui/V2.hxx"
 
+#include "ui/SelectionArt.hxx"
+
 #include <string>
+#include <vector>
 
 namespace sfxte::gemdraw {
 
@@ -24,6 +27,9 @@ namespace v2 = sf4e::ui::v2;
 // sheet, from the top of `room`, cutting what it draws off it.
 void DrawUnit(ImDrawList* draw, v2::Box& room, const gems::Unit& unit, const gemtext::Words& words);
 
+// A unit as the room's table card marks it on the player's own seat (ShellView::ownSeatMarks): each gem's category
+// icon, in the unit's order. None for an empty unit.
+std::vector<sf4e::ui::SelectionImage> UnitMarks(const gems::Unit& unit);
 // The gem sets page's pane: the set's number and name, then the unit.
 void DrawSetPane(const gempages::Editing& editing, const GemSet& set);
 // The gem list's pane: the focused gem's sheet in full (`focus`, a list row), then the set as it would be with it.

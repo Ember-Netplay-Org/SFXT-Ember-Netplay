@@ -473,6 +473,11 @@ TEST_CASE("each way the shell opens the picker starts on its page, and the chang
 	CHECK(nav.Focus() == kSlots[0].costume);
 	CHECK_FALSE(Answer(Adjust(kSlots[0].costume, 1), kTeam, nav, state, pick, {}, {}, kGemRows).close);
 	CHECK(Answer(back, kTeam, nav, state, pick, {}, {}, kGemRows).close);
+	// The room bar's Gems: the team page on the point's Gems row; Back from it closes.
+	Open(SelectionStart::Options, pick, nav, state);
+	CHECK(nav.Screen() == kTeam);
+	CHECK(nav.Focus() == kSlots[0].gems);
+	CHECK(Answer(back, kTeam, nav, state, pick, {}, {}, kGemRows).close);
 	// From the board (Home's Fighter select), Back from the team page goes back to the board.
 	Open(SelectionStart::Board, pick, nav, state);
 	nav.Push(kTeam);

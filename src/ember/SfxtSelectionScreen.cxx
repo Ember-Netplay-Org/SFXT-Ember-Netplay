@@ -131,6 +131,26 @@ std::string GemTitle(const gempages::Editing& editing, bool setsPage)
 	return name + OwnSetLabel(editing.set) + gemtext::kSeparator + "Gem " + std::to_string(editing.place + 1);
 }
 
+// The room's view of the team's gems: the bar's Gems button with the sets the room match takes ("Attack & Pandora"),
+// and each fighter's gem icons on the player's own seat. Nothing at a table that plays without gems.
+void FillGems(const PlayerPick& pick, sf4e::ui::ShellView& view)
+{
+	view.fighterOptionsButton.clear();
+	view.fighterOptionsName.clear();
+	view.ownSeatMarks.clear();
+	if (savegems::TableRule() == gems::Rule::Off) return;
+	const picks::SfxtTeam team = savegems::RoomTeam(pick.team);
+	const pickpages::GemRows rows = GemRowsOf(pick);
+	std::string names;
+	for (const pickpages::SlotRows& slot : pickpages::kSlots) {
+		const std::size_t at = pickpages::SlotIndex(slot.slot);
+		names += (at ? " & " : "") + pickpages::ShownSet(rows[at], (team.*slot.member).gems).name;
+	}
+	view.fighterOptionsButton = pickpages::words::kGems;
+	view.fighterOptionsName = names;
+	for (const gems::Unit& unit : savegems::UnitsOf(team)) view.ownSeatMarks.push_back(gemdraw::UnitMarks(unit));
+}
+
 } // namespace
 
 std::string PickScreen::Summary() const
@@ -165,10 +185,12 @@ void SfxtPicker::FillView(const PickSnapshot&, sf4e::ui::ShellView& view)
 	view.selectionSummary = view.fighterName + " / " + view.appearanceName;
 	view.stageName = sf4e::ui::StageLabel(static_cast<int>(pick.stage), nullptr);
 	view.colorSteps = true;
-	// The table page's Ultra row is the partner (SfxtLocale.inc calls it Partner); SFxT's fighters have no options.
+	// The table page's Ultra row is the partner (SfxtLocale.inc calls it Partner). The fighters' options are their gem
+	// sets: a button of the room's bar (FillGems), not a row of the table options.
 	view.ultraName = partner;
 	view.ultraSteps = true;
 	view.fighterOptions = false;
+	FillGems(pick, view);
 }
 
 bool SfxtPicker::Step(const sf4e::ui::SelectionStep& step, const PickSnapshot& snapshot) const
