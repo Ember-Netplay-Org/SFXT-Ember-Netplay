@@ -195,17 +195,21 @@ class _Vector:
 
 
 def _action_holders(text):
-    """HashMasks.cxx's ActionHolders(attackVector) as a function of the attack vector's offset: each Holder<N>(entries,
-    size, groups, listsAfter) it joins, as the holder's entries vector and its N category lists 16 bytes apart from
-    entries + listsAfter, in order. None when the source has no such function."""
+    """HashMasks.cxx's ActionHolders(attackVector) as a function of the attack vector's offset: each Holder<N>(holder,
+    layout) it joins, as the holder's entries vector (kHolderEntries on) and its N category lists 16 bytes apart from the
+    layout's listsAt, in order. None when the source has no such function."""
     body = re.search(r"ActionHolders\(std::uint32_t attackVector\)\s*\{(.*?)\n\}", text, re.S)
-    if not body:
+    entries = re.search(r"constexpr std::uint32_t kHolderEntries = %s;" % NUMBER, text)
+    if not body or not entries:
         return None
-    holders = [(int(lists), int(add, 0) if add else 0, int(after, 0)) for lists, add, after in re.findall(
-        r"Holder<(\d+)>\(\s*attackVector(?:\s*\+\s*%s)?\s*,[^,]+,[^,]+,\s*%s\s*\)" % (NUMBER, NUMBER), body.group(1))]
-    return lambda first: [_Vector(first + add + offset)
-                          for lists, add, after in holders
-                          for offset in [0] + [after + VECTOR_SIZE * i for i in range(lists)]]
+    entries = int(entries.group(1), 0)
+    lists_at = {name: int(at, 0) for name, at in re.findall(
+        r"constexpr HolderLayout (k\w+)\{[^,]+,[^,]+,\s*%s\s*\}" % NUMBER, text)}
+    holders = [(int(lists), int(add, 0) if add else 0, lists_at[layout]) for lists, add, layout in re.findall(
+        r"Holder<(\d+)>\(\s*attack(?:\s*\+\s*%s)?\s*,\s*(k\w+)\s*\)" % NUMBER, body.group(1))]
+    return lambda first: [_Vector(first - entries + add + offset)
+                          for lists, add, at in holders
+                          for offset in [entries] + [at + VECTOR_SIZE * i for i in range(lists)]]
 
 
 def _ranges_expr(expr, defs):

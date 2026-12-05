@@ -99,7 +99,6 @@ constexpr ByteRange kBodyCollision[] = {CollisionAt(0x20)};
 constexpr MaskGroup kAttackEntry[] = {{MaskScope::Both, MaskWhen::Always, kAttackCollision, kHolderCollision}};
 constexpr MaskGroup kHitEntry[] = {{MaskScope::Both, MaskWhen::Always, kHitCollision, kHolderCollision}};
 constexpr MaskGroup kBodyEntry[] = {{MaskScope::Both, MaskWhen::Always, kBodyCollision, kHolderCollision}};
-constexpr std::uint32_t kAttackEntrySize = 0x54, kHitEntrySize = 0x50, kBodyEntrySize = 0x34;
 
 // What a vector's elements hold. Values: small integers, equal between two machines, hashed in both scopes. Pointers:
 // every element a heap address of the battle's objects (16-aligned or an object's member), another on every machine and
@@ -128,41 +127,45 @@ constexpr std::array<HashedVector, N> Run(std::uint32_t first, const std::array<
 	return r;
 }
 
-// Each holder is {vftable, its entries' vector at +4, ..., its category lists}: std::vectors of pointers to its own
-// entries, which the holder's slots fill from an attack's categories and empty (the HitHolder's vf8 S 0x88BA10 and vf1
-// S 0x88B990), and through which the collision code reads the entries (above). The constructors (Community exe) lay them out, each list
-// 16 bytes made by C 0x5466F0: the AttackHolder (C 0x478D00) 6 lists at +0x9C, the HitHolder (C 0x478F00) 3 groups of 4
-// at +0x98, the BodyHolder (C 0x479110) one at +0x14. So every list holds Pointers, whichever categories a fighter's
-// moves use: the hit lists' elements are 0x50 apart, the hit entry's size (the field desync of 2026-12-04: Steve's moves
-// filled the HitHolder's ninth list, memento +0x1FB4, with one entry's address for 94 frames; read by value, it ended
-// matches between two healthy machines; notes\sfxt\field\2026-12-04-desync).
+// A holder as its constructor lays it out (Community exe): {vftable, its entries' vector at +4, ..., its category
+// lists}, each list 16 bytes made by C 0x5466F0: a std::vector of pointers to the holder's own entries, which the
+// holder's slots fill from an attack's categories and empty (the HitHolder's vf8 S 0x88BA10 and vf1 S 0x88B990) and
+// through which the collision code reads the entries (above). So every list holds Pointers, whichever categories a
+// fighter's moves use. The field desync of 2026-12-04 (notes/sfxt/field/2026-12-04-desync): the lists were typed by
+// what runs had seen in them, and the ones never seen filled were hashed by value; Steve's moves fill the HitHolder's
+// ninth list (fighter memento +0x1FB4) and Bob's the AttackHolder's sixth (+0x1D7C) with one entry's address (the hit
+// lists' elements are 0x50 apart, the hit entry's size), which ended matches between two healthy machines.
+struct HolderLayout {
+	std::uint32_t entrySize;
+	std::span<const MaskGroup> entryGroups;
+	std::uint32_t listsAt; // the first category list, from the holder
+};
+constexpr std::uint32_t kHolderEntries = 4; // every holder's entries vector, after its vftable
+constexpr HolderLayout kAttackHolder{0x54, kAttackEntry, 0x9C}; // C 0x478D00: 6 lists
+constexpr HolderLayout kHitHolder{0x50, kHitEntry, 0x98};       // C 0x478F00: 3 groups of 4 lists
+constexpr HolderLayout kBodyHolder{0x34, kBodyEntry, 0x14};     // C 0x479110: 1 list
 template <std::size_t Lists>
-constexpr std::array<HashedVector, 1 + Lists> Holder(std::uint32_t entries, std::uint32_t entrySize,
-                                                     std::span<const MaskGroup> entryGroups, std::uint32_t listsAfter) {
+constexpr std::array<HashedVector, 1 + Lists> Holder(std::uint32_t holder, const HolderLayout& h) {
 	std::array<HashedVector, 1 + Lists> r{};
-	r[0] = {entries, entrySize, entryGroups};
+	r[0] = {holder + kHolderEntries, h.entrySize, h.entryGroups};
 	for (std::size_t i = 0; i < Lists; ++i)
-		r[1 + i] = Vector(entries + listsAfter + kVectorSize * static_cast<std::uint32_t>(i), Pointers);
+		r[1 + i] = Vector(holder + h.listsAt + kVectorSize * static_cast<std::uint32_t>(i), Pointers);
 	return r;
 }
-// The three holders from the attack holder's entries vector (its +4): lists at holder +0x9C, +0x98, +0x14 are these
-// distances from each holder's entries.
+// The three holders, from the attack holder's entries vector: the hit holder 0x20C after it, the body holder 0x364.
 constexpr auto ActionHolders(std::uint32_t attackVector) {
-	return Join(Holder<6>(attackVector, kAttackEntrySize, kAttackEntry, 0x98),
-	            Holder<12>(attackVector + 0x20C, kHitEntrySize, kHitEntry, 0x94),
-	            Holder<1>(attackVector + 0x364, kBodyEntrySize, kBodyEntry, 0x10));
+	const std::uint32_t attack = attackVector - kHolderEntries;
+	return Join(Holder<6>(attack, kAttackHolder), Holder<12>(attack + 0x20C, kHitHolder),
+	            Holder<1>(attack + 0x364, kBodyHolder));
 }
-
-// The other vectors, by what their elements were seen to hold (local dumps of every lab and determinism run kept on
-// 2026-12-04, about 2,000 saves over every profile; and the camcross pair of 2026-12-04, projectiles set, supers, the
-// same battle on the desktop and under Proton, nine frames dumped; two laptop copies of the supers MSR battle dumped at
-// frames where the Peers builds saw them differ: the fighter's +0x206C (567 frames of 9,836) was a difference).
 
 // Chara::Detail::Actor, the fighter (his "Chara@Battle@SFTK@XG@@" rows; the coordinator was excluded from them).
 constexpr ByteRange kFighterPose[] = {HisRange(0x12C, 0x1A2C)};
 // The component table's six words (src/sfxt/Sfxt.hxx kFighterComponentTable) and two more own-buffer words (X6).
 constexpr ByteRange kFighterOwnBuffer[] = {{0x1BF8, 0x1C10}, {0x21C4, 0x21CC}};
-// The Action holders' entries at +0x1C94, +0x1EA0 and +0x1FF8 and their lists (ActionHolders), then the others.
+// The Action holders' entries at +0x1C94, +0x1EA0 and +0x1FF8 and their lists (ActionHolders), then two runs typed by
+// what their elements were seen to hold (local dumps of every lab and determinism run kept on 2026-12-04, about 2,000
+// saves over every profile, and the camcross pair of 2026-12-04: the fighter's +0x206C was a Peers difference).
 constexpr auto kFighterVectors = Join(ActionHolders(0x1C94), Run(0x204C, std::array{Values, Pointers, Pointers}),
                                       Run(0x2564, std::array{PointerRecords}));
 // A vector of pointers each entry allocates anew (a record clones what they point at: the desktop synctest, 2026-12-03,
