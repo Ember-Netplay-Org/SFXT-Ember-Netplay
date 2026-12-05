@@ -127,7 +127,8 @@ Listing OpenFolder(const CacheStamp& stamp)
 {
 	std::error_code error;
 	const fs::path folder = Folder();
-	if (ReadStamp(ReadText(folder / L"stamp.txt")) != stamp) {
+	const bool fresh = ReadStamp(ReadText(folder / L"stamp.txt")) != stamp;
+	if (fresh) {
 		fs::remove_all(folder, error);
 		fs::create_directories(folder, error);
 		std::ofstream(folder / L"stamp.txt", std::ios::binary) << WriteStamp(stamp);
@@ -137,8 +138,8 @@ Listing OpenFolder(const CacheStamp& stamp)
 	const std::string rule = std::to_string(kRule.version);
 	if (ReadText(folder / L"crop.txt") != rule) {
 		std::ofstream(folder / L"crop.txt", std::ios::binary) << rule;
-		listing.ruleChanged = true;
-		sfxt::Log("costumes: the pictures are framed again by rule %d", kRule.version);
+		listing.ruleChanged = !fresh; // an empty folder has nothing framed by another rule
+		if (listing.ruleChanged) sfxt::Log("costumes: the pictures are framed again by rule %d", kRule.version);
 	}
 	for (const auto& entry : fs::directory_iterator(folder, error))
 		if (entry.path().extension() == L".part") fs::remove(entry.path(), error); // a write the game's exit cut short
