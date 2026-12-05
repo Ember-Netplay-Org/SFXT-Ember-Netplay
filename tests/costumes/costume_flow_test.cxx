@@ -197,7 +197,8 @@ void AVisitThatCannotReachTheEditorGivesUp() {
 	CHECK(frame > EditorJourney::kOpenTimeoutFrames);
 }
 
-// The game goes elsewhere mid-visit (or opened another fighter's editor): the visit ends there, nothing pressed.
+// The game goes elsewhere mid-visit: the visit ends there, nothing pressed. An editor on another fighter is not the
+// visit's: Ember backs out of it and the mode.
 void AVisitEndsWhereverTheGameGoes() {
 	{
 		FakeGame game;
@@ -222,6 +223,40 @@ void AVisitEndsWhereverTheGameGoes() {
 	}
 }
 
+// Backs out of the mode are spaced (an editor sub-window closes on one; the next goes to the editor), and a visit whose
+// mode fell back to the main menu, or that finds the game elsewhere, asks nothing while it gives up.
+void BacksAreSpacedAndNothingIsAskedWhereAVisitGivesUp() {
+	{
+		EditorJourney journey;
+		CHECK(!journey.Start({"RYU", 0, 0}, Place::MainMenu, SeatState::Free, 0));
+		journey.Leave();
+		Seen select;
+		select.place = Place::Customizing;
+		int backs = 0;
+		for (int frame = 0; frame < EditorJourney::kPressEvery * 3; ++frame) {
+			Ask ask;
+			CHECK(!journey.Step(select, 0, ask));
+			backs += ask.press == EditorJourney::kBack;
+			CHECK(!ask.enter);
+		}
+		CHECK_EQ(backs, 3);
+	}
+	for (const Place place : {Place::MenuLoading, Place::Elsewhere}) {
+		EditorJourney journey;
+		CHECK(!journey.Start({"RYU", 0, 0}, Place::MainMenu, SeatState::Free, 0));
+		Seen seen;
+		seen.place = place;
+		std::optional<EditResult> result;
+		for (int frame = 0; frame < 3 && !result; ++frame) {
+			Ask ask;
+			result = journey.Step(seen, 0, ask);
+			CHECK(!ask.press && !ask.enter);
+		}
+		if (place == Place::Elsewhere) CHECK(result.has_value() && !journey.Active());
+		else CHECK(journey.Now() == EditorJourney::Stage::Returning); // waits for the main menu to take input
+	}
+}
+
 } // namespace
 
 int main() {
@@ -231,6 +266,7 @@ int main() {
 	AVisitToACostumeTheEditorDoesNotOfferStaysOnItsOwn();
 	AVisitThatCannotReachTheEditorGivesUp();
 	AVisitEndsWhereverTheGameGoes();
+	BacksAreSpacedAndNothingIsAskedWhereAVisitGivesUp();
 	std::puts("costume_flow_test: ok");
 	return 0;
 }

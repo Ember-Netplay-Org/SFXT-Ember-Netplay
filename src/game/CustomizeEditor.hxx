@@ -32,7 +32,7 @@ struct EditorView {
 
 void InstallCustomizeEditor(HookSet& hooks, const BattleAddresses& addresses, const void* image = MainImage());
 
-// Whether the flow redirect went in (a mode with no select): without it Ember starts no visit.
+// Whether the hooks and the flow redirect are in (a mode with no select): without them Ember starts no visit.
 bool EditorVisitsAvailable();
 // A Customize mode started from now on opens the editor on `code` (three letters), with no select, until ClearFighter.
 void ChooseFighter(std::string_view code);

@@ -50,6 +50,7 @@ struct EditorState {
 	std::array<char, 4> fighter{};  // ChooseFighter's
 	std::uint8_t* mode = nullptr;   // the Customize mode started while a fighter was chosen, until ClearFighter
 	bool fighterWritten = false;    // the mode's fighter is the chosen one
+	const HookSet* hooks = nullptr; // the hooks' transaction
 	bool installed = false;         // the flow redirect is in
 	bool pictureMode = false;
 	bool restore = false;           // SetPictureMode(false): put the previews back on the next frame
@@ -159,6 +160,10 @@ void EditorRowTaken(const FlowRowName& asked) {
 		std::uint8_t* code = e.mode + kModeFighter;
 		const std::uint32_t capacity = At<std::uint32_t>(code, msvc::kStringCapacity);
 		char* text = capacity >= msvc::kStringSso ? At<char*>(code, 0) : reinterpret_cast<char*>(code);
+		if (capacity < msvc::kStringSso - 1 || !text) { // not a std::string as the exe lays one out
+			GameLog("costumes: the Customize mode's fighter is not a string (capacity %u): the editor opens as the game left it", capacity);
+			return;
+		}
 		std::memcpy(text, e.fighter.data(), 4); // three letters and the end
 		At<std::uint32_t>(code, msvc::kStringSize) = 3;
 		fighter = e.fighter;
@@ -174,19 +179,23 @@ void InstallCustomizeEditor(HookSet& hooks, const BattleAddresses& a, const void
 	e.modeStart = Resolve(a.costume.modeStart.va, image);
 	hooks.Attach(&e.frame, reinterpret_cast<void*>(&EditorFrameDetour), "costume.editorFrame", a.costume.editorFrame.prologue);
 	hooks.Attach(&e.modeStart, reinterpret_cast<void*>(&ModeStartDetour), "costume.modeStart", a.costume.modeStart.prologue);
-	e.installed = AddFlowRedirect({&EditorRow, &EditorRowTaken});
-	if (!e.installed) GameLog("costumes: the flow redirect is not in: no visits to the editor");
+	const bool installed = AddFlowRedirect({&EditorRow, &EditorRowTaken});
+	if (!installed) GameLog("costumes: the flow redirect is not in: no visits to the editor");
+	std::lock_guard<std::mutex> hold(e.lock);
+	e.hooks = &hooks;
+	e.installed = installed;
 }
 
 bool EditorVisitsAvailable() {
 	std::lock_guard<std::mutex> hold(s_editor.lock);
-	return s_editor.installed;
+	return s_editor.installed && s_editor.hooks && s_editor.hooks->Committed();
 }
 
 void ChooseFighter(std::string_view code) {
 	std::lock_guard<std::mutex> hold(s_editor.lock);
 	s_editor.fighter = {};
 	s_editor.mode = nullptr;
+	s_editor.fighterWritten = false;
 	if (code.size() == 3) std::memcpy(s_editor.fighter.data(), code.data(), 3);
 }
 
