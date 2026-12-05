@@ -8,6 +8,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -155,8 +156,9 @@ void Answers()
 	CHECK_EQ(capabilities.SubType, XINPUT_DEVSUBTYPE_GAMEPAD); // never an arcade stick's reading
 	CHECK_EQ(capabilities.Vibration.wLeftMotorSpeed, 65535);
 
-	CHECK(PadInSlot(1));
-	CHECK_EQ(PadInSlot(1)->identity.name, std::string("DualSense"));
+	const std::optional<gamepads::Pad> inSlot = PadInSlot(1);
+	CHECK(inSlot);
+	CHECK_EQ(inSlot->identity.name, std::string("DualSense"));
 	CHECK(!PadInSlot(2));
 
 	CHECK(SetMotors(1, XINPUT_VIBRATION{100, 200}));
