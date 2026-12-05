@@ -1,5 +1,12 @@
-SFxT Ember Netplay 0.1.0 Beta 1 - notes for the beta group
+SFxT Ember Netplay 0.1.0 Beta 2 - notes for the beta group
 ==========================================================
+
+New in Beta 2
+- Fixed: matches with Steve or Bob could end as a desync while both games were still in step. The check between the
+  two PCs compared something that is never the same on two machines; it no longer does.
+- Both players' names in the fight: Ember's bar at the bottom (score, ping, rollback, delay) or, in the split layout,
+  over the game's PLAYER1 / PLAYER2 labels, as in SF4 Ember.
+- Beta 2 and Beta 1 do not meet in rooms: everyone moves to Beta 2.
 
 This is a new line of SFxT Ember: the same netplay family as SF4 Ember and SFV Ember (the Ember library), with its
 own rollback netcode for Street Fighter X Tekken. It starts its own version numbers at 0.1.0, so it sorts below the
@@ -18,8 +25,7 @@ What is in it
 
 What we would like you to try
 - Matches between two PCs, near and far; long sets; both teams' tags, Cross Assault, Pandora, supers and throws.
-- The picker, the costume pictures (taken the first time, at the main menu; they take a few minutes), the room
-  screens at your resolution, and pads of every kind.
+- The picker, the costume pictures, the room screens at your resolution, and pads of every kind.
 - Training while you wait for an opponent.
 
 Known limits
