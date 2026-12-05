@@ -80,6 +80,9 @@ bool NetplayBattle::Arm(std::uint32_t seed) {
 	result_.reset();
 	sessionStarted_ = false;
 	stalledAfterResult_ = 0;
+	// The last match's session is closed (Idle), but its run stays readable: its failure would read as this match's
+	// (a peer lost there told again here, over the whole next match).
+	session_.Forget();
 	netplay::Logf(log_, "netplay: armed for the next launched battle, seed %08x", seed);
 	return true;
 }

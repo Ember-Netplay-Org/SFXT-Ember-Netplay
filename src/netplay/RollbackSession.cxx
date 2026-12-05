@@ -305,6 +305,11 @@ void RollbackSession::Close()
 	CloseNow();
 }
 
+void RollbackSession::Forget()
+{
+	if (!session_) run_ = Run{};
+}
+
 void RollbackSession::Fail(Failure kind, std::string_view reason)
 {
 	if (run_.failure == Failure::None) {
