@@ -51,12 +51,14 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
         -Wno-reorder-ctor -Wno-missing-braces -Wno-logical-op-parentheses -Wno-unused-function)
 endif()
 
-# Ember's own pictures the shell draws (its input prompts and the country flags) and SFxT Ember's menu backdrop
-# (ProductIdentity's menuBackdrop), beside the sidecar as the package lays them out: the overlay's SelectionArt reads
-# <sidecar folder>\assets\input, assets\flags and assets\brand. The helper (sf4-net.exe) is built apart, by
+# Ember's own pictures the shell draws (its input prompts and the country flags), SFxT Ember's menu backdrop
+# (ProductIdentity's menuBackdrop) and every costume's picture for the picker, beside the sidecar as the package lays
+# them out: the overlay's SelectionArt reads <sidecar folder>\assets\input, assets\flags and assets\brand, and
+# SfxtLookCache fills the player's pictures' folder from assets\looks. The helper (sf4-net.exe) is built apart, by
 # scripts/build-helper.ps1.
 add_custom_target(SfxtShellAssets ALL
     COMMAND "${CMAKE_COMMAND}" -E copy_directory "${SFXT_EMBER_ROOT}/assets/input" "${CMAKE_BINARY_DIR}/sfxt/assets/input"
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory "${SFXT_ROOT}/assets/looks" "${CMAKE_BINARY_DIR}/sfxt/assets/looks"
     COMMAND "${CMAKE_COMMAND}" -E copy_directory "${SFXT_EMBER_ROOT}/assets/flags" "${CMAKE_BINARY_DIR}/sfxt/assets/flags"
     COMMAND "${CMAKE_COMMAND}" -E copy "${SFXT_ROOT}/assets/brand/sfxt-ember-menu-background.png"
         "${CMAKE_BINARY_DIR}/sfxt/assets/brand/sfxt-ember-menu-background.png"

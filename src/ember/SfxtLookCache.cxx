@@ -3,6 +3,7 @@
 
 #include "ember/JobThread.hxx"
 #include "ember/SfxtRoster.hxx"
+#include "game/ModulePlace.hxx"
 #include "preview/CutOut.hxx"
 #include "preview/LookFit.hxx"
 #include "sfxt/GameData.hxx"
@@ -33,22 +34,19 @@ using sfxt::preview::Rect;
 constexpr std::uint8_t kUnknown[3] = {0xFF, 0x00, 0xFF}; // B, G, R: magenta
 
 constexpr sfxt::preview::FitRule kRule{};
-// The most grabs the backdrop is taken from (evenly spread over the roster): enough for every backdrop pixel to show in
-// several, few enough to hold in memory at once.
-constexpr std::size_t kBackdropGrabs = 48;
 // Where the model stands in a source grab before the backdrop is known: the reference standing figure, its feet at
 // this share of the grab's height, centred where the editor puts the model (the stage's x 0.50 in kSourceBox).
 constexpr double kModelFeet = 0.93, kModelCentre = (0.50 - (sfxt::preview::kSourceBox.centreX - sfxt::preview::kSourceBox.width / 2)) /
 	sfxt::preview::kSourceBox.width;
-// The framing after the pass: one writer job, asked once.
+// The pictures framed again after a change of rule: one writer job, asked once.
 enum class Framing { NotAsked, Running, Done };
 
 // The game thread's index of the folder.
 struct Cache {
 	std::optional<Opening> opened; // none: not asked yet
-	std::set<std::string> looks;   // the keys' file stems whose source is in the folder
+	std::set<std::string> looks;   // the keys' file stems whose picture is in the folder
 	std::set<std::string> cutOuts; // those whose cut-out is too
-	bool ruleChanged = false;      // the pictures were framed by another rule: framed again after the pass
+	bool ruleChanged = false;      // the pictures were framed by another rule: framed again once the folder is open
 	Framing framing = Framing::NotAsked;
 	std::uint32_t revision = 0;
 	std::deque<LookWritten> written; // looks the writer is done with, for TakeWrittenLook
@@ -80,7 +78,49 @@ namespace writer {
 struct Listing {
 	std::set<std::string> looks, cutOuts;
 	bool ruleChanged = false;
+	std::size_t seeded = 0; // looks the package brought
 };
+
+std::uintmax_t FolderBytes();
+
+// Whole or not at all, as WriteBytes: a copy the game's exit cuts short leaves a .part the next opening sweeps.
+bool CopyWhole(const fs::path& from, const fs::path& to)
+{
+	std::error_code error;
+	fs::path temporary = to;
+	temporary += L".part";
+	return fs::copy_file(from, temporary, fs::copy_options::overwrite_existing, error) &&
+		MoveFileExW(temporary.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+}
+
+// The looks the package brings (assets\looks beside the sidecar: each costume's picture and cut-out, taken by the pass
+// from this game data and framed by this rule) fill in those the folder lacks; the folder's own stay. A set for other
+// game data or another rule is left alone (logged). How many looks it brought.
+std::size_t SeedFromPackage(const fs::path& folder, const CacheStamp& stamp)
+{
+	const fs::path bundled = fs::path(sfxt::game::SidecarFolder()) / L"assets" / L"looks";
+	std::error_code error;
+	if (!fs::is_directory(bundled, error)) return 0;
+	if (ReadStamp(ReadText(bundled / L"stamp.txt")) != stamp || ReadText(bundled / L"crop.txt") != std::to_string(kRule.version)) {
+		sfxt::Log("costumes: the package's pictures are for other game data or another framing: not used");
+		return 0;
+	}
+	std::uintmax_t bytes = FolderBytes();
+	std::size_t seeded = 0;
+	for (const auto& entry : fs::directory_iterator(bundled, error)) {
+		const fs::path& picture = entry.path();
+		const std::wstring stem = picture.stem().wstring();
+		if (picture.extension() != L".png" || stem.find(L'.') != std::wstring::npos || fs::exists(folder / picture.filename(), error)) continue;
+		const fs::path cutOut = bundled / (stem + L".cut.png");
+		const std::uintmax_t size = entry.file_size(error) + fs::file_size(cutOut, error);
+		if (error || bytes + size > kFolderLimit) continue;
+		// The cut-out first: a picture in the folder is a look, and its cut-out says how the picker draws it.
+		if (!CopyWhole(cutOut, folder / cutOut.filename()) || !CopyWhole(picture, folder / picture.filename())) continue;
+		bytes += size;
+		++seeded;
+	}
+	return seeded;
+}
 
 // The folder opened for `stamp` (OpenLooks).
 Listing OpenFolder(const CacheStamp& stamp)
@@ -100,12 +140,19 @@ Listing OpenFolder(const CacheStamp& stamp)
 		listing.ruleChanged = true;
 		sfxt::Log("costumes: the pictures are framed again by rule %d", kRule.version);
 	}
-	for (const auto& entry : fs::directory_iterator(folder, error)) {
-		const std::string name = entry.path().filename().string();
+	for (const auto& entry : fs::directory_iterator(folder, error))
 		if (entry.path().extension() == L".part") fs::remove(entry.path(), error); // a write the game's exit cut short
-		for (auto [ending, stems] : {std::pair{std::string_view(".src.png"), &listing.looks}, std::pair{std::string_view(".cut.png"), &listing.cutOuts}})
-			if (name.size() > ending.size() && name.compare(name.size() - ending.size(), ending.size(), ending) == 0)
-				stems->insert(name.substr(0, name.size() - ending.size()));
+	listing.seeded = SeedFromPackage(folder, stamp);
+	// <CODE>-<costume>.png is a look's picture, <CODE>-<costume>.cut.png its cut-out (the stems of .src.png, .cut.png
+	// and backdrop.png are not a key's).
+	for (const auto& entry : fs::directory_iterator(folder, error)) {
+		if (entry.path().extension() != L".png") continue;
+		const std::string stem = entry.path().stem().string();
+		constexpr std::string_view kCut = ".cut";
+		if (stem.size() > kCut.size() && stem.compare(stem.size() - kCut.size(), kCut.size(), kCut) == 0)
+			listing.cutOuts.insert(stem.substr(0, stem.size() - kCut.size()));
+		else if (stem.find('.') == std::string::npos && stem != "backdrop")
+			listing.looks.insert(stem);
 	}
 	return listing;
 }
@@ -169,8 +216,9 @@ Rect WalledFigure(const std::string& stem, const Bgra& grab)
 	return found->box;
 }
 
-// The picture the picker shows: the cut-out fitted by its coverage when there is one, else the walled source.
-std::vector<std::uint8_t> Picture(const std::string& stem, const Bgra& walled, const std::optional<Bgra>& cutOut)
+// The picture the picker shows: the cut-out fitted by its coverage when there is one, else the walled source (none: no
+// picture).
+std::vector<std::uint8_t> Picture(const std::string& stem, const Bgra* walled, const std::optional<Bgra>& cutOut)
 {
 	using sfxt::preview::PngChannels;
 	if (cutOut) {
@@ -182,13 +230,14 @@ std::vector<std::uint8_t> Picture(const std::string& stem, const Bgra& walled, c
 		}
 		sfxt::Log("costumes: %s: the cut-out covers nothing: the walled picture instead", stem.c_str());
 	}
-	const sfxt::preview::Fit fit = sfxt::preview::FitFigure(WalledFigure(stem, walled), walled.width, walled.height, kRule);
-	const Bgra fitted = sfxt::preview::Resample(walled, fit, kRule.width, kRule.height, sfxt::preview::Outside::RepeatEdge);
+	if (!walled) return {};
+	const sfxt::preview::Fit fit = sfxt::preview::FitFigure(WalledFigure(stem, *walled), walled->width, walled->height, kRule);
+	const Bgra fitted = sfxt::preview::Resample(*walled, fit, kRule.width, kRule.height, sfxt::preview::Outside::RepeatEdge);
 	return sfxt::preview::EncodePng(fitted, PngChannels::Rgb);
 }
 
 // Empty when written, else why not.
-std::string WritePicture(const std::string& stem, const Bgra& walled, const std::optional<Bgra>& cutOut)
+std::string WritePicture(const std::string& stem, const Bgra* walled, const std::optional<Bgra>& cutOut)
 {
 	return WriteBytes(Folder() / (stem + ".png"), Picture(stem, walled, cutOut)) ? "" : "the picture could not be written";
 }
@@ -207,34 +256,6 @@ bool ReadBackdrop()
 	return true;
 }
 
-// The backdrop from up to kBackdropGrabs of the sources (`stems`, evenly spread over the roster). Pixels no value
-// repeats in stay unknown: backdrop.png keeps them as kUnknown. Whether there is one now.
-bool MakeBackdrop(const std::vector<std::string>& stems)
-{
-	std::vector<Bgra> grabs;
-	const std::size_t step = std::max<std::size_t>(1, (stems.size() + kBackdropGrabs - 1) / kBackdropGrabs);
-	for (std::size_t i = 0; i < stems.size(); i += step)
-		if (std::optional<Bgra> grab = ReadPng(Folder() / (stems[i] + ".src.png"))) grabs.push_back(std::move(*grab));
-	std::vector<const Bgra*> pointers;
-	for (const Bgra& grab : grabs) pointers.push_back(&grab);
-	s_backdropRead = true;
-	s_backdrop = sfxt::preview::Backdrop(pointers);
-	if (!s_backdrop) {
-		sfxt::Log("costumes: no backdrop from %zu grabs (sizes differ)", grabs.size());
-		return false;
-	}
-	std::size_t unknown = 0;
-	Bgra file = *s_backdrop;
-	for (std::size_t i = 0; i < file.pixels.size(); i += 4)
-		if (file.pixels[i + 3] == 0) {
-			std::copy(kUnknown, kUnknown + 3, file.pixels.begin() + static_cast<std::ptrdiff_t>(i));
-			++unknown;
-		}
-	WriteBytes(Folder() / L"backdrop.png", sfxt::preview::EncodePng(file, sfxt::preview::PngChannels::Rgb));
-	sfxt::Log("costumes: the editor's backdrop from %zu grabs, %zu of %zu pixels unknown", grabs.size(), unknown, s_backdrop->pixels.size() / 4);
-	return true;
-}
-
 // A look's files: empty when all are written, else why not.
 std::string WriteLookFiles(const std::string& stem, const sfxt::preview::LookSources& sources)
 {
@@ -245,27 +266,25 @@ std::string WriteLookFiles(const std::string& stem, const sfxt::preview::LookSou
 		return "the cut-out could not be written";
 	if (!WriteBytes(Folder() / (stem + ".src.png"), sfxt::preview::EncodePng(sources.walled, PngChannels::Rgb)))
 		return "the source could not be written";
-	return WritePicture(stem, sources.walled, sources.cutOut);
+	return WritePicture(stem, &sources.walled, sources.cutOut);
 }
 
-// A picture framed again from its sources: empty when written, else why not.
+// A picture framed again from its cut-out or its source (a look the package brought has no source): empty when written,
+// else why not.
 std::string Reframe(const std::string& stem)
 {
 	const std::optional<Bgra> grab = ReadPng(Folder() / (stem + ".src.png"));
-	return grab ? WritePicture(stem, *grab, ReadPng(Folder() / (stem + ".cut.png"))) : "no source";
+	const std::optional<Bgra> cutOut = ReadPng(Folder() / (stem + ".cut.png"));
+	if (!grab && !cutOut) return "no source";
+	return WritePicture(stem, grab ? &*grab : nullptr, cutOut);
 }
 
-// After the pass: the backdrop read, or made from every look's grab (`stems`, when every look is taken); then every
-// picture framed again when the rule changed or the backdrop was just made (a picture framed before the backdrop was
-// known used the reference standing figure). Whether the pictures were framed again.
-bool FrameAll(const std::vector<std::string>& stems, bool everyLookTaken, bool ruleChanged)
+// Every picture of `stems` framed again by this rule.
+void FrameAll(const std::vector<std::string>& stems)
 {
-	const bool made = !ReadBackdrop() && everyLookTaken && MakeBackdrop(stems);
-	if (!made && !ruleChanged) return false;
-	for (const std::string& stem : stems) {
+	ReadBackdrop();
+	for (const std::string& stem : stems)
 		if (const std::string failure = Reframe(stem); !failure.empty()) sfxt::Log("costumes: %s not framed: %s", stem.c_str(), failure.c_str());
-	}
-	return true;
 }
 
 } // namespace writer
@@ -289,9 +308,11 @@ std::optional<CacheStamp> GameStamp()
 
 Opening OpenLooks(const CacheStamp& stamp)
 {
+	if (s_cache.opened == Opening::Unavailable) return Opening::Unavailable;
 	if (!s_cache.opened) {
 		if (!s_writer.Start()) {
-			sfxt::Log("costumes: the pictures' writer could not start: no costume pictures are taken in this run");
+			sfxt::Log("costumes: the pictures' writer could not start: the picker shows no costume pictures in this run");
+			s_cache.opened = Opening::Unavailable;
 			return Opening::Unavailable;
 		}
 		s_cache.opened = Opening::Reading;
@@ -299,7 +320,8 @@ Opening OpenLooks(const CacheStamp& stamp)
 		s_writer.Submit([stamp, started] {
 			writer::Listing listing = writer::OpenFolder(stamp);
 			return [listing = std::move(listing), started]() mutable {
-				sfxt::Log("costumes: the pictures' folder opened by the writer in %lld ms: %zu looks", MsSince(started), listing.looks.size());
+				sfxt::Log("costumes: the pictures' folder opened by the writer in %lld ms: %zu looks (%zu from the package)", MsSince(started),
+					listing.looks.size(), listing.seeded);
 				s_cache.looks = std::move(listing.looks);
 				s_cache.cutOuts = std::move(listing.cutOuts);
 				s_cache.ruleChanged = listing.ruleChanged;
@@ -359,20 +381,16 @@ std::size_t LookCount()
 	return s_cache.looks.size();
 }
 
-void FrameLooks(const std::vector<LookKey>& all, bool everyLookTaken)
+void FrameLooks()
 {
 	s_writer.Pump();
-	if (s_cache.framing != Framing::NotAsked || !s_writer.Idle()) return; // the pass's last looks into the index first
+	if (s_cache.opened != Opening::Open || s_cache.framing != Framing::NotAsked || !s_cache.ruleChanged) return;
 	s_cache.framing = Framing::Running;
-	std::vector<std::string> stems;
-	for (const LookKey& key : all)
-		if (HasLook(key)) stems.push_back(Stem(key));
-	s_writer.Submit([stems = std::move(stems), everyLookTaken, ruleChanged = s_cache.ruleChanged] {
-		const bool framed = writer::FrameAll(stems, everyLookTaken, ruleChanged);
-		return [framed] {
+	s_writer.Submit([stems = std::vector<std::string>(s_cache.looks.begin(), s_cache.looks.end())] {
+		writer::FrameAll(stems);
+		return [] {
 			s_cache.framing = Framing::Done;
 			s_cache.ruleChanged = false;
-			if (!framed) return;
 			++s_cache.revision;
 			sfxt::Log("costumes: every picture framed by rule %d", kRule.version);
 		};

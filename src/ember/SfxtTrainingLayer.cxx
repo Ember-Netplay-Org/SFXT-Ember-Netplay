@@ -51,6 +51,11 @@ bool PadUpdate(const Snapshot& snapshot, std::optional<unsigned> xinput, bool me
 	return s_goNowPad.Holds() || TrainingControlsOpen();
 }
 
+bool ControlsOpen()
+{
+	return TrainingControlsOpen();
+}
+
 bool TakeMessage(UINT message, WPARAM w, LPARAM l, bool free)
 {
 	if (!s_goNowKey.Take(message, w, l, input::TrainingGoNow(), free && !ReadTrainingView().paused)) return false;

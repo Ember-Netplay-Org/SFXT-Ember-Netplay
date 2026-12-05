@@ -30,6 +30,9 @@ bool OwnsF10(const Snapshot& snapshot);
 // released, the lab's controls open, or the lab's chord (whose Start must not open the game's pause menu).
 bool PadUpdate(const Snapshot& snapshot, std::optional<unsigned> xinput, bool menuHolds, bool focused);
 
+// The lab's controls are open: the menu pad drives them as it drives Ember's menu.
+bool ControlsOpen();
+
 // A window message before Ember's menus see it: true when go now's Enter took it (a fresh press the call takes is the
 // call's, and so are its repeats and its character; its release goes on). `free`: the window has the focus and nothing
 // of Ember's holds its keys.

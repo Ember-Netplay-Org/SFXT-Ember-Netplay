@@ -11,7 +11,7 @@
 
 namespace sfxte::costumes {
 
-// Each presented frame, before Ember draws (EmberHost).
+// Each presented frame, before Ember draws (EmberHost): the pictures' folder opened, and the player's visit stepped.
 void Frame();
 
 // A visit to the editor for `fighter` (a roster id) in `costume`, editing custom slot `slot`; refused with the reason the

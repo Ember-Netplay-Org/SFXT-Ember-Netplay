@@ -13,7 +13,9 @@
 //                             standing frame at the model's place. A look whose cut-out could not be made (logged)
 //                             shows its walled source: the wall is the fallback, look by look
 //   stamp.txt, crop.txt       the game data and grab format (another empties the folder), and the framing rule's
-//                             version (another recrops every picture from its source: seconds, not a pass)
+//                             version (another recrops every picture from its cut-out or source: seconds, not a pass)
+// The package brings every costume's picture and cut-out (assets\looks beside the sidecar, from a pass over the same
+// game data, with its stamp.txt and crop.txt): opening the folder fills in the looks it lacks from there.
 // Bounded (kFolderLimit). The functions below are the game thread's: they keep the index of what the folder holds. The
 // folder is opened (stamped, swept, listed), and every PNG read, encoded and written, by the folder's writer, a thread
 // of its own, so no file costs a frame however slow the disk: the game thread hands it work (at most a few jobs at
@@ -52,7 +54,7 @@ std::optional<CacheStamp> GameStamp();
 // file touched, on the game thread).
 enum class Opening { Reading, Open, Unavailable };
 Opening OpenLooks(const CacheStamp& stamp);
-// A look whose source grab is in the folder.
+// A look whose picture is in the folder.
 bool HasLook(const LookKey& key);
 // A look's picture: its file, and whether it is the figure cut out (else the walled picture, an opaque rectangle).
 struct LookPicture {
@@ -79,9 +81,8 @@ std::optional<LookWritten> TakeWrittenLook();
 // How many looks the folder holds.
 std::size_t LookCount();
 
-// After the pass, once: one writer job reads the backdrop, or makes it from every look's grab (`everyLookTaken`: none was
-// given up), and frames every picture again when the rule changed or the backdrop was just made. Call each frame the
-// pass is done.
-void FrameLooks(const std::vector<LookKey>& all, bool everyLookTaken);
+// Once the folder is open: every picture framed again, by one writer job, when the folder's were framed by another rule.
+// Call each frame (it also takes back what the writer finished).
+void FrameLooks();
 
 } // namespace sfxte::costumes

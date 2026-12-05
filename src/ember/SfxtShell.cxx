@@ -169,10 +169,11 @@ void BeginFrame()
 	case sf4e::ui::MenuPads::Kind::None:
 	case sf4e::ui::MenuPads::Kind::Training: break;
 	}
-	// The shell navigates by its own rows, not ImGui's spatial navigation.
+	// The shell navigates by its own rows, not ImGui's spatial navigation; the pad drives the lab's controls as it drives
+	// the shell (as SF4 Ember's overlay hands them its buttons).
 	ImGui::GetIO().ConfigFlags &= ~(ImGuiConfigFlags_NavEnableGamepad | ImGuiConfigFlags_NavEnableKeyboard);
-	shell.navigation.Update(snapshot.menuController, input::ControllerMenuAvailable(snapshot.menuContext), presentation.Visible(),
-		snapshot.inputCapture == input::Capture::Idle);
+	shell.navigation.Update(snapshot.menuController, input::ControllerMenuAvailable(snapshot.menuContext),
+		presentation.Visible() || traininglayer::ControlsOpen(), snapshot.inputCapture == input::Capture::Idle);
 }
 
 // "SFxT Ember / F10 or Start" over the game's main menu for its first seconds each time it is the game's alone again,

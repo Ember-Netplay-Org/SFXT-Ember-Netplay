@@ -3,6 +3,7 @@
 #include "ember/SfxtCostumes.hxx"
 
 #include "ember/EmberHost.hxx"
+#include "ember/SfxtLookCache.hxx"
 #include "ember/SfxtRoster.hxx"
 #include "ember/SfxtSaveColours.hxx"
 #include "game/CustomizeData.hxx"
@@ -27,6 +28,7 @@ struct State {
 	std::optional<sfxt::game::FighterPalettes> before; // the visited fighter's record as the visit started
 	std::optional<EditResult> result;
 	std::uint32_t editorFrames = 0; // the editor's frame count on the last frame of a visit (a change: it ran)
+	Opening pictures = Opening::Reading; // the pictures' folder: Reading until it is open (or cannot be)
 };
 State s_state;
 
@@ -112,11 +114,24 @@ void PointAtTheEdit(EditResult& result, const std::optional<sfxt::game::FighterP
 			}
 }
 
+// The pictures' folder the picker draws from, opened once the game data's fingerprint is known (the package's pictures
+// fill in what it lacks), then framed again if its pictures were framed by another rule.
+void OpenPictures(State& s)
+{
+	if (s.pictures == Opening::Reading) {
+		const std::optional<CacheStamp> stamp = GameStamp();
+		if (!stamp) return;
+		s.pictures = OpenLooks(*stamp);
+	}
+	if (s.pictures == Opening::Open) FrameLooks();
+}
+
 } // namespace
 
 void Frame()
 {
 	State& s = s_state;
+	OpenPictures(s);
 	if (!s.journey.Active()) return;
 	const Seen seen = Observe();
 	const EditorJourney::Stage stage = s.journey.Now();
