@@ -2,9 +2,8 @@
 // request the way the game's Customize mode does with Ember's flow redirect (CustomizeEditor.hxx): an entry takes two
 // frames to leave the main menu, the mode opens straight into the editor on the visit's fighter some frames later, on
 // costume 1, slot 1, and the editor's Back (the player's or Ember's) leaves the mode, the main menu taking input some
-// frames after, or opens the editor again in the mode while Ember asks it to (for the picture of the colours it was left
-// on). The way in and out, the player's own Back, F10 right after a page, the picture, the game going elsewhere, the
-// refusals.
+// frames after. The way in and out, the player's own Back, F10 right after a page, the picture of the colours the editor
+// was left on (the mode entered again), the game going elsewhere, the refusals.
 
 #include "ember/SfxtCustomizeFlow.hxx"
 
@@ -30,7 +29,6 @@ public:
 	int entries = 0, backs = 0, pages = 0;
 	int offeredCostumes = 2; // the editor's own costume page offers Original and Swap (Alternate is the DLC menu gate's)
 	bool pictureMissing = false; // the slot the editor shows has no picture of its colours yet
-	std::uint32_t reopens = 0;
 	int grabs = 0;
 	int grabCostume = -1, grabSlot = -1; // what the editor showed when the picture was asked for
 	bool pictureMode = false;
@@ -45,13 +43,11 @@ public:
 		seen.costume = editor ? costume : -1;
 		seen.slot = editor ? slot : -1;
 		seen.pictureWanted = editor && pictureMissing;
-		seen.reopens = reopens;
 		seen.grabbed = grabbed_;
 		return seen;
 	}
 	// The game's answer to what Ember asked, by the next frame.
 	void Answer(const Ask& ask) {
-		reopen_ = ask.reopen;
 		pictureMode = ask.pictureMode;
 		grabbed_ = false;
 		if (ask.grab) {
@@ -89,20 +85,14 @@ public:
 			if (editor) Back();
 		}
 	}
-	// The editor's Back: the game saves, the editor closes and the mode ends, or the editor loads again in the mode.
+	// The editor's Back: the game saves, the editor closes and the mode ends.
 	void Back() {
 		editor = false;
-		if (reopen_) {
-			++reopens;
-			loading_ = kEditorLoad;
-			return;
-		}
 		place = Place::MainMenu;
 		menuLoading_ = kMenuLoad;
 	}
 
 private:
-	bool reopen_ = false;  // Ember's last Ask::reopen
 	bool grabbed_ = false;
 	int menuLoading_ = 0; // the main menu built and not yet taking input
 	int entering_ = 0;
@@ -157,13 +147,13 @@ void AVisitOpensTheEditorLeavesTheGameToThePlayerAndComesBack() {
 	CHECK(result->editedCostume == 0 && result->editedSlot == 1);
 	CHECK(game.place == Place::MainMenu);
 	CHECK_EQ(game.backs, 0);
-	CHECK_EQ(game.reopens, 0u); // the slot had its picture: the Back left the mode
+	CHECK_EQ(game.entries, 1); // the slot had its picture: the mode is not entered again
 	CHECK(!journey.Active());
 }
 
-// The slot the player leaves the editor on has no picture of its colours: their Back opens the editor again, Ember
-// brings it back to that costume and slot, quiet, lets it settle and takes the picture once, then leaves with its own
-// Back. The result names the edit as before.
+// The slot the player leaves the editor on has no picture of its colours: once the main menu takes input, Ember enters
+// the mode again (straight into the editor on the same fighter), brings it to that costume and slot, quiet, lets it
+// settle and takes the picture once, then leaves with its own Back. The result names the edit as before.
 void ThePlayersBackTakesThePictureOfTheColoursTheyLeftOn() {
 	FakeGame game;
 	game.fighter = "CNL";
@@ -176,11 +166,10 @@ void ThePlayersBackTakesThePictureOfTheColoursTheyLeftOn() {
 	{
 		Ask ask;
 		CHECK(!journey.Step(game.See(), 7, ask));
-		CHECK(ask.reopen && !ask.pictureMode && !ask.grab);
+		CHECK(!ask.pictureMode && !ask.grab);
 		game.Answer(ask);
 	}
 	game.Back();
-	CHECK_EQ(game.reopens, 1u);
 	int settledFor = 0, pictureFrames = 0;
 	std::optional<EditResult> result;
 	for (int frame = 0; !result && frame < 4000; ++frame) {
@@ -188,41 +177,45 @@ void ThePlayersBackTakesThePictureOfTheColoursTheyLeftOn() {
 		result = journey.Step(game.See(), 8, ask);
 		if (journey.Now() == EditorJourney::Stage::Picturing) {
 			++pictureFrames;
-			CHECK(ask.pictureMode && !ask.reopen);
+			CHECK(ask.pictureMode);
 			settledFor = game.editor && game.costume == 1 && game.slot == 1 ? settledFor + 1 : 0;
 		}
 		if (ask.grab) CHECK(settledFor >= EditorJourney::kSettleFrames);
 		game.Answer(ask);
 	}
 	CHECK(result && result->saved && result->editedCostume == 1 && result->editedSlot == 1);
+	CHECK_EQ(game.entries, 2); // the visit's, then the picture's
 	CHECK_EQ(game.grabs, 1);
 	CHECK(game.grabCostume == 1 && game.grabSlot == 1);
 	CHECK(pictureFrames > EditorJourney::kSettleFrames);
 	CHECK(!game.pictureMode);
-	CHECK_EQ(game.backs, 1); // Ember's, after the picture: the mode is left this time
-	CHECK_EQ(game.reopens, 1u);
+	CHECK_EQ(game.backs, 1); // Ember's, after the picture
 	CHECK(game.place == Place::MainMenu && !journey.Active());
 }
 
-// F10 leaves as the player's Back does: the editor opens again for the picture, then the mode is left.
+// F10 leaves as the player's Back does: the picture is taken on the way out too.
 void F10TakesThePictureToo() {
 	FakeGame game;
 	EditorJourney journey;
 	CHECK(!journey.Start({"RYU", 0, 2}, Place::MainMenu, SeatState::Free, 0));
 	Open(journey, game);
 	game.pictureMissing = true;
+	{
+		Ask ask;
+		CHECK(!journey.Step(game.See(), 0, ask));
+		game.Answer(ask);
+	}
 	journey.Leave();
 	const std::optional<EditResult> result = Finish(journey, game, 0, 4000);
 	CHECK(result && !result->saved);
-	CHECK_EQ(game.reopens, 1u);
+	CHECK_EQ(game.entries, 2);
 	CHECK_EQ(game.grabs, 1);
 	CHECK(game.grabCostume == 0 && game.grabSlot == 2);
 	CHECK_EQ(game.backs, 2);
 }
 
-// The editor skips the frames right before the player's Back (a dialog, a load): the reopen asked while it ran stays
-// asked, and the Back still opens it again for the picture.
-void TheReopenOutlastsFramesTheEditorSkips() {
+// The editor skips frames right before the player's Back (a dialog, a load): what its last frame said stands.
+void ThePictureOutlastsFramesTheEditorSkips() {
 	FakeGame game;
 	EditorJourney journey;
 	CHECK(!journey.Start({"RYU", 0, 1}, Place::MainMenu, SeatState::Free, 0));
@@ -232,12 +225,10 @@ void TheReopenOutlastsFramesTheEditorSkips() {
 		game.skipping = frame >= 2;
 		Ask ask;
 		CHECK(!journey.Step(game.See(), 0, ask));
-		CHECK(ask.reopen);
 		game.Answer(ask);
 	}
 	game.skipping = false;
 	game.Back();
-	CHECK_EQ(game.reopens, 1u);
 	const std::optional<EditResult> result = Finish(journey, game, 1, 4000);
 	CHECK(result && result->saved);
 	CHECK_EQ(game.grabs, 1);
@@ -245,7 +236,7 @@ void TheReopenOutlastsFramesTheEditorSkips() {
 }
 
 // F10, or the player's own Back, while the picture is under way: the picture is given up and the visit ends at the main
-// menu, the editor opened only once.
+// menu.
 void LeavingDuringThePictureGivesItUp() {
 	for (const bool f10 : {true, false}) {
 		FakeGame game;
@@ -259,30 +250,22 @@ void LeavingDuringThePictureGivesItUp() {
 			game.Answer(ask);
 		}
 		game.Back();
-		for (int frame = 0; frame < kEditorLoad + 20; ++frame) {
+		for (int frame = 0; frame < 2000 && !(journey.Now() == EditorJourney::Stage::Picturing && game.editor); ++frame) {
 			Ask ask;
 			CHECK(!journey.Step(game.See(), 1, ask));
 			game.Answer(ask);
 		}
 		CHECK(journey.Now() == EditorJourney::Stage::Picturing && game.editor);
-		if (f10) {
-			journey.Leave();
-		} else {
-			Ask ask;
-			CHECK(!journey.Step(game.See(), 1, ask));
-			CHECK(!ask.reopen);
-			game.Answer(ask);
-			game.Back();
-		}
+		if (f10) journey.Leave();
+		else game.Back();
 		const std::optional<EditResult> result = Finish(journey, game, 1);
 		CHECK(result && result->saved);
 		CHECK_EQ(game.grabs, 0);
-		CHECK_EQ(game.reopens, 1u);
 		CHECK(game.place == Place::MainMenu && !game.pictureMode);
 	}
 }
 
-// A picture the capture never reports is given up: the visit still ends at the main menu, the editor opened once.
+// A picture the capture never reports is given up: the visit still ends at the main menu.
 void APictureThatNeverComesIsGivenUp() {
 	FakeGame game;
 	game.answerGrabs = false;
@@ -299,7 +282,6 @@ void APictureThatNeverComesIsGivenUp() {
 	const std::optional<EditResult> result = Finish(journey, game, 1, 6000);
 	CHECK(result && result->saved);
 	CHECK_EQ(game.grabs, 1);
-	CHECK_EQ(game.reopens, 1u);
 	CHECK(game.place == Place::MainMenu && !game.pictureMode);
 }
 
@@ -392,7 +374,7 @@ void AVisitEndsWhereverTheGameGoes() {
 		CHECK(result && game.place == Place::MainMenu);
 		CHECK_EQ(game.pages, 0);
 		CHECK_EQ(game.backs, 1); // out of that editor and the mode
-		CHECK_EQ(game.reopens, 0u);
+		CHECK_EQ(game.grabs, 0);
 	}
 }
 
@@ -444,7 +426,7 @@ int main() {
 	ThePlayersBackTakesThePictureOfTheColoursTheyLeftOn();
 	F10TakesThePictureToo();
 	APictureThatNeverComesIsGivenUp();
-	TheReopenOutlastsFramesTheEditorSkips();
+	ThePictureOutlastsFramesTheEditorSkips();
 	LeavingDuringThePictureGivesItUp();
 	F10LeavesAtOnceAndEndsAtAMainMenuThatTakesInput();
 	AVisitIsRefusedWhileReadyOrAMatchStartsOrAwayFromTheMainMenu();

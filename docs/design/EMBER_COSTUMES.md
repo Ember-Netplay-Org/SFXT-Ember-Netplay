@@ -12,8 +12,8 @@ to the maintainer's decisions of 2026-12-03:
    SFV Ember's look pictures, one per fighter per costume in the costume's own colours, taken by the automatic pass.
 5. (2026-12-04) The pictures are cut out: the figure on the pane, with no editor wall behind it (section 6.2), for the
    default colours only; a custom colour stays as its chips beside the picture. The walled picture is the fallback.
-6. (2026-12-05) A custom colour has its own picture once the player has left the editor on it (section 5.1): the
-   editor opens again for a moment as they leave, and the picture of those colours is taken there. The pane shows it
+6. (2026-12-05) A custom colour has its own picture once the player has left the editor on it (section 5.1): as they
+   leave, Ember enters the editor again for a moment and takes the picture of those colours there. The pane shows it
    while the save holds the colours it shows; a slot without one shows the costume's own picture, as before. The chips
    stay under it either way.
 
@@ -133,21 +133,21 @@ Kate: "costume preview save function for custom outfits and colors". A custom sl
 itself, as the player leaves, the only time the game is in the editor on the player's own word:
 
 - While the editor shows a custom slot whose colours have no picture yet (the folder lacks its key: fighter, costume,
-  slot and the ten ids the editor holds as decided; ten 0 ids are the costume's own colours and its own picture), Ember
-  asks `CustomizeEditor` to have the editor's Back open the editor again (`ReopenOnBack`): the flow redirect gives the
-  select's way into the editor, `CustomizeCharaSelect Transit Menu`, in place of its way out of the mode. The Back
-  saves as always; the mode keeps the fighter the visit wrote. The ask holds from the last frame the editor ran (a frame
-  it skips does not drop it) until Ember sees the reopen, which counts once however often the game is given the row.
-  The picture is of the slot the editor shows as it is left: a slot edited before the player turned to another keeps
-  its chips until a visit leaves on it.
-- The journey (`EditorJourney`, stage Picturing) turns the reopened editor's pages to the costume and slot it was left
-  on, in picture mode (no cluster pulses, the button guide hidden after every editor frame, the shown slot's preview its
-  decided colours), waits
-  `kSettleFrames` (100, as the pass did) on them, and asks for the picture: `preview::LookGrab` over three presented
-  frames (the cut-out, section 6.2), handed to the folder's writer as `<CODE>-<costume>-c<slot>-<ids>`. Then Ember's
-  Back leaves the mode as before. Once a visit; F10's Back does the same. A step that goes wrong (the mode gone, another
-  fighter, a costume its pages do not reach, no picture in `kOpenTimeoutFrames`), F10 or the player's own Back while
-  it is under way gives the picture up and leaves.
+  slot and the ten ids the editor holds as decided; ten 0 ids are the costume's own colours and its own picture), the
+  journey notes that the visit owes a picture. The note is kept from the last frame the editor ran, so a frame it skips
+  before the Back does not drop it. The picture is of the slot the editor shows as it is left: a slot edited before the
+  player turned to another keeps its chips until a visit leaves on it.
+- The player's Back saves and leaves the mode as always. Once the main menu takes input, the journey (`EditorJourney`,
+  stage Picturing) enters the mode again the way the visit did (the fighter still written, straight into the editor),
+  turns the editor's pages to the costume and slot it was left on, in picture mode (no cluster pulses, the button guide
+  hidden after every editor frame, the shown slot's preview its decided colours), waits `kSettleFrames` (100, as the pass
+  did) on them, and asks for the picture: `preview::LookGrab` over three presented frames (the cut-out, section 6.2),
+  handed to the folder's writer as `<CODE>-<costume>-c<slot>-<ids>`. Then Ember's Back leaves the mode. Once a visit;
+  F10 does the same. A step that goes wrong (the game elsewhere, another fighter, a costume its pages do not reach, no
+  picture in `kOpenTimeoutFrames`), F10 or the player's own Back while it is under way gives the picture up and leaves.
+- Not the editor's Back turned round: the first build had the flow redirect give the editor's Back the select's way into
+  the editor (`CustomizeCharaSelect Transit Menu`). The game run (2026-12-05) showed that taken from the editor itself it
+  ends the mode instead (`CustomizeChara Transit Back`), so the picture needs the second entry.
 - The slot keeps one picture: writing it removes the slot's older ones (other ids). Colours edited in the game's own
   Customize have no picture until the next visit leaves on them: the name carries the ids, so a stale picture is never
   shown. A slot that already has its picture leaves the editor at once.

@@ -76,7 +76,6 @@ Seen Observe()
 	seen.slot = editor.slot;
 	const std::optional<LookKey> shown = ShownLook(editor);
 	seen.pictureWanted = s_state.pictures == Opening::Open && shown && !HasLook(*shown);
-	seen.reopens = editor.reopens;
 	seen.grabbed = std::exchange(s_state.grabbed, false);
 	return seen;
 }
@@ -88,7 +87,6 @@ void Carry(const Ask& ask)
 		sfxt::game::EnterCustomize();
 	}
 	if (ask.press) sfxt::game::PressMenuButton(ask.press);
-	sfxt::game::ReopenOnBack(ask.reopen);
 	sfxt::game::SetPictureMode(ask.pictureMode);
 	if (!ask.pictureMode) s_state.grabbing.reset(); // the journey gave the picture up: the frames to come may not show it
 	if (!ask.grab) return;
