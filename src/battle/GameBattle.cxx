@@ -142,7 +142,6 @@ bool GameBattle::Bind(void* system, std::uint32_t seed, std::string* why) {
 	system_ = system;
 	slots_ = {};
 	held_ = 0;
-	records_ = 0;
 	lastRestorable_ = -game::kRollbackReach - 1;
 	fought_ = ringsChecked_ = false;
 	failure_.reset();
@@ -240,7 +239,7 @@ bool GameBattle::Save(int slotIndex, int frame) {
 	slot->saved = false;
 	const BattleSystem s = View();
 	slot->key = Step(S::Mementos, [&] { return RecordMementos(s, static_cast<std::uint32_t>(frame)); });
-	slot->record = ++records_;
+	modules_.hud.Saved(frame);
 	if (!ringsChecked_) {
 		const RingCheck rings = Step(S::Rings, [&] { return CheckMementoRings(s); });
 		if (rings.status != RingStatus::Ok) return Fail(FailureOf(rings.status));
@@ -279,13 +278,10 @@ bool GameBattle::Load(int slotIndex) {
 	if (const FlowRestore before = Step(S::FlowBefore, [&] { return flow_.BeforeRestore(slotIndex); }); before != FlowRestore::Restored)
 		return Fail(FailureOf(before));
 	Step(S::EffectsBefore, [&] { return modules_.effects.BeforeRestore(static_cast<std::uint32_t>(slot->frame)); });
-	// A slot's record is on the current timeline (a load drops the later ones, and GGPO saves again before it loads them).
-	assert(slot->record <= records_ && records_ - slot->record <= static_cast<std::uint32_t>(kMaxSlots));
 	const MementoRestore mementos = Step(S::RestoreMementos, [&] {
-		const game::HudUndo::Rewind rewind(modules_.hud, static_cast<int>(records_ - slot->record));
+		const game::HudUndo::Rewind rewind(modules_.hud, slot->frame);
 		return RestoreMementos(s, slot->key);
 	});
-	records_ = slot->record;
 	if (!mementos.soundActorSkipped && counts_.noSoundActor++ == 0)
 		netplay::Logf(log_, "game: a restore met no sound Actor (one is expected in every battle)");
 	const ExtrasRestore restored = Step(S::RestoreExtras, [&] { return extras_.Restore(slotIndex, s); });
