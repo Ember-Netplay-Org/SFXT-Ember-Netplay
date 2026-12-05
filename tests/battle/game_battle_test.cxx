@@ -63,7 +63,7 @@ void SaveAndLoadRunEveryStepInTheFixedOrder() {
 	Bind(b);
 	CHECK(game.Save(0, 0));
 	using S = BattleStep;
-	CHECK(clock.Take() == std::vector<S>({S::Mementos, S::Rings, S::Extras, S::Flow, S::Stream, S::Sound, S::Hud, S::Effects,
+	CHECK(clock.Take() == std::vector<S>({S::Mementos, S::Rings, S::Extras, S::Flow, S::Stream, S::Sound, S::Effects,
 	                                      S::EffectsBooks, S::EffectsLinks, S::EffectsTraces, S::EffectsPools}));
 	const std::int32_t clockAt0 = b.Clock();
 	int healthAt55 = 0;
@@ -76,14 +76,24 @@ void SaveAndLoadRunEveryStepInTheFixedOrder() {
 	CHECK(std::count(clock.steps.begin(), clock.steps.end(), S::Rings) == 0); // the rings are checked once per battle
 	clock.Take();
 	CHECK(game.Save(1, 61)); // over frame 51
-	CHECK(clock.Take() == std::vector<S>({S::Mementos, S::Extras, S::Flow, S::Stream, S::Sound, S::Hud, S::Effects, S::EffectsBooks,
+	CHECK(clock.Take() == std::vector<S>({S::Mementos, S::Extras, S::Flow, S::Stream, S::Sound, S::Effects, S::EffectsBooks,
 	                                      S::EffectsLinks, S::EffectsTraces, S::EffectsPools}));
 	CHECK(b.Clock() == clockAt0 + 60);
 	CHECK(game.Load(5)); // frame 55
 	CHECK(clock.Take() == std::vector<S>({S::Hold, S::FlowBefore, S::EffectsBefore, S::RestoreMementos, S::RestoreExtras, S::RestoreFlow,
-	                                       S::RestoreStream, S::RestoreSound, S::RestoreHud, S::RestoreEffects}));
+	                                       S::RestoreStream, S::RestoreSound, S::RestoreEffects}));
 	CHECK_EQ(b.Clock(), clockAt0 + 55); // the extras put the spawn clock back
 	CHECK_EQ(b.Health(0) + b.Health(1), healthAt55);
+	// The HUD's history: 62 records, 30 kept; the load of frame 55 (record 56) undid the 6 recorded after it.
+	CHECK_EQ(b.HudHistory(), 24);
+	for (int frame = 55; frame < 58; ++frame) {
+		Play(game, frame);
+		CHECK(game.Save((frame + 1) % 10, frame + 1));
+	}
+	CHECK_EQ(b.HudHistory(), 27);
+	CHECK(game.Load(6)); // frame 56, saved again along this timeline: the 2 records after it
+	CHECK_EQ(b.HudHistory(), 25);
+	clock.Take();
 	game.AfterFrame();
 	CHECK(clock.Take() == std::vector<S>({S::AfterFrame}));
 	CHECK(!b.soundRestored); // the sound Actor is never restored (R12)
@@ -217,6 +227,7 @@ void TheSyncTestFindsNothingAtEveryDistance() {
 		CHECK(RunSyncTest(b, config, 10000).verdict == SyncTester::Verdict::Clean);
 		CHECK(b.MatchesPlayed(0) >= 3); // rounds, KOs, restarts and match ends, crossed again and again
 		CHECK(!b.soundRestored);
+		CHECK_EQ(b.hudOverUndo, 0); // no load ever undid more than the timeline recorded
 	}
 	FakeSfxt b;
 	SyncTester::Config config;

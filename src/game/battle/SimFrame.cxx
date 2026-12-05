@@ -67,9 +67,8 @@ private:
 
 } // namespace
 
-SimFrame::SimFrame(const BattleAddresses& a, PadIo& pads, BattleSound& sound, HudResync& hud, BattleEffects& effects,
-                   const void* image)
-	: pads_(pads), sound_(sound), hud_(hud), effects_(effects),
+SimFrame::SimFrame(const BattleAddresses& a, PadIo& pads, BattleSound& sound, BattleEffects& effects, const void* image)
+	: pads_(pads), sound_(sound), effects_(effects),
 	  seed_(reinterpret_cast<std::uint32_t*>(Resolve(a.rng.emRandomSingleton.va, image))),
 	  workers_(*reinterpret_cast<std::uint32_t*>(static_cast<std::uint8_t*>(Resolve(a.jobs.scheduler.va, image)) + kSchedulerWorkers)) {
 	assert(a.jobs.scheduler.va && "SimFrame: the build table names the job scheduler (BattleStack refuses one without)");
@@ -87,7 +86,6 @@ void SimFrame::Rewound() {
 void SimFrame::SetReplaying(bool replaying) {
 	replaying_ = replaying;
 	sound_.SetReplaying(replaying);
-	hud_.SetReplaying(replaying);
 }
 
 int SimFrame::Run(BattleUpdate& update, const SimStep& step) {

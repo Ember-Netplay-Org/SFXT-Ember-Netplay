@@ -402,8 +402,8 @@ Verdicts:
 | R48 | Chained second voice line missing | chain ran on real audio timing | chain runs in the sim (`RunVoiceChain`) | KEEP |
 | R49 | Sound found late by a rollback starts from its beginning (214b0a13) | | CRI start time +0x48 | KEEP |
 | R50 | Sound of a taken-back frame heard (f8e9774a) | real sound starts on prediction | `SFXT_SOUND_HOLD` trial, off | DROP the switch; one later listening test decides (not a core requirement) |
-| R51 | Life bars stuck after a rolled-back tag | cockpit cache in no memento | `HudChangeHook`, `HudResync`, cache ring | KEEP as `HudResync`, cache in the save slot |
-| R52 | Each swap undone a frame later | cockpit rewinds its own newest n events | cancel hooks pass n = 0 | KEEP |
+| R51 | Life bars stuck after a rolled-back tag | cockpit cache in no memento | `HudChangeHook`, `HudResync`, cache ring | KEEP as `HudResync`; 12-05: the game's own history undone by the load's record count (4.8) |
+| R52 | Each swap undone a frame later | cockpit rewinds its own newest n events | cancel hooks pass n = 0 | KEEP: 0 outside a load; 12-05: a load passes its record count (4.8) |
 | R53 | Freed cockpit read in the next offline battle (B162, SFXT-15) | cockpit adopted in an unstepped battle outlived it | `HudFollow` | ABSORB: `HudResync` is bound per netplay battle and unbound at teardown |
 
 ### 3.5 Session, GGPO, tools
@@ -632,16 +632,23 @@ Exactly SF4's (`sf4e__Game__Battle__System__GgpoPacing.cxx`, `sf4e__Platform.cxx
 
 ### 4.8 Effects, sound and HUD in the save order
 
-Save: mementos, extras, flow, stream, sound stubs, HUD cache, **then** `EffectState::Save(frame)`. Load: flow first, then
+Save: mementos, extras, flow, stream, sound stubs, **then** `EffectState::Save(frame)`. Load: flow first, then
 mementos (whose `Vfx::Impl::Container::vf7` kills the Vfx objects born after the frame and releases their Ecbs),
-extras, flow words, stream, sound, HUD, **then** `EffectState::Restore(frame)` and `VfxReclaim::AfterRestore()`; the
+extras, flow words, stream, sound, **then** `EffectState::Restore(frame)` and `VfxReclaim::AfterRestore()`; the
 pools must be written after the containers have released what they release (effects doc 4.2). The effects module keys by
 GGPO frame in its own 16-deep ring; our 10 save slots are always inside it. Its `RestoreResult` other than `Restored` is
 logged and counted, never fatal: effects are presentation.
 
 Sound: `BattleSound` saves the stub set per slot, restores it on load and calls `SoundsRestored(frame)` (the announcer
 dedupe, R37); `Sync` runs once after each outer frame (`GameBattle::AfterFrame`), never per resimulated frame (SF4 rule).
-HUD: the cockpit cache (4 words) per slot; `AfterFrame` swaps the bars if a rollback changed the cache (R51).
+HUD (as built 2026-12-05, replacing the cache ring of R51): the game's HUD keeps its own per-record history of every
+event that moves the bars (Change, PandoraStart/End, CombinationStart/End, the gauge and gem events; Steam S 0x84C360),
+committed by the cockpit's slot 6 (S 0x849D30 -> 0xBB88F0 / 0xBB6B50, 30 deep) and undone n entries at a time by its
+slot 7 (S 0x84C710 -> 0xBB9940 / 0xBB8110). The engine's n comes from the input clock, which stands still on frozen
+frames while Ember records every GGPO frame; so inside a netplay battle the two undo hooks take Ember's own count, the
+records since the restored one (`GameBattle` numbers its records; `HudResync::Rewind` around `RestoreMementos`), and 0
+at any other time (R52). The cache ring followed Change only: a Cross Assault replayed by a rollback put the partner's
+bar in front of the other fighter's damage (Discord 12-05). Nothing runs after the outer frame for the HUD any more.
 
 ### 4.9 Hashes and verification
 
@@ -701,7 +708,7 @@ struct BattleAddresses {
     struct { Global emRandomSingleton; Vtable emRandom; } rng;
     struct { Code frameEnd; } limiter;
     struct { Code play, stop, playing, cue, setCallback, setPosition, stopCategories, actorDtor; Global cueSheets; } sound;
-    struct { Code change, refresh, cancelSwaps, cancelEvents; } hud;
+    struct { Code cancelSwaps, cancelEvents; } hud;  // 12-05: change and refresh gone with the cache ring (4.8)
     struct { Code itemActorCtor, saveRequest; } patches;
     struct { Global io; Vtable io_vtable; } replay;                  // the idle assertion only
 };
@@ -1049,6 +1056,8 @@ public:
     void BeginBattle();  void EndBattle();
     void Save(int slot);  void Restore(int slot);  void AfterFrame();
 };
+// As built 2026-12-05 (4.8): InstallInto (the two undo hooks), BeginBattle, EndBattle, Rewind(hud, records) around a
+// load's RestoreMementos, UndoCount, PointIndices (the lab).
 ```
 
 **As built (B2), `game/battle/`.** Departures from the block above, each for a reason:
@@ -1199,8 +1208,8 @@ and keeps driving the battle (neutral input) until `BattleGone`.
   `game::BattleUpdate` has a public constructor and `GameBattle::Advance` runs `BattleUpdate(system).RunOriginal()` itself;
   `LastUpdateResult()` is what the detour returns.
 - **`GameBattle(addresses, GameModules{engine, pads, sound, hud, effects, patches}, LogSink, image)`**: the hook-holding
-  modules live for the process and are lent. `Bind(system, seed, why)` binds extras and flow at `kMaxSlots` (16, HudResync's
-  count) because the session prepares its slots after the bind; `PrepareSlots(n)` then only checks `n` and sizes the
+  modules live for the process and are lent. `Bind(system, seed, why)` binds extras and flow at `kMaxSlots` (the rollback
+  window's count) because the session prepares its slots after the bind; `PrepareSlots(n)` then only checks `n` and sizes the
   sound slots and the images. Bind begins the modules' battles and `BattlePatches::BeginNetplayBattle(seed)`; Unbind ends
   them with one `game:` and one `effects:` end line. `ReadLocalPad(slot)` is `PadIo::ReadLocal`; `PadsFor` maps GGPO player
   p to director slot p. The result is `TakeConfirmedResult(lastConfirmedInput)` (`battle/BattleResult.hxx`, `ResultWatch`):
@@ -1208,7 +1217,7 @@ and keeps driving the battle (neutral input) until `BattleGone`.
   `IsConfirmedCheckpoint` holds, undone by a load to before it; taking it releases the held save (R39). The winner is the
   side with more rounds won since the battle began (+0x50; the "wins" word +0x48 is not used: unverified).
 - **One replaying state, owned by `SimFrame`** and handed to the modules (no static probe): `BattleSound::SetReplaying`
-  and `HudResync::SetReplaying` from a load until the next live frame, `BattleEffects::UpdateScope(frame, replaying)` per
+  from a load until the next live frame, `BattleEffects::UpdateScope(frame, replaying)` per
   frame. `SimPass` is game/'s own (`game/` may not include netplay/). `SimStep` carries the input director, the frame,
   whether the battle has fought (the sounds' numbering), the pads and the pass.
 - **`PadIo`** binds nothing: `ReadLocal(director, slot)` reads through the trampoline and puts the whole E1 window back

@@ -194,9 +194,7 @@ CODE(voiceChain, sharedRelease, 0x0, 0x412D90, "56 8B 70 04 85 F6 74 2B 8D 4E 04
 // Complete PC Fix v1.2; Steam not ported, so a start time is never written there).
 OFFSET(criPlayer, startMs, 0x0, 0x48)
 
-// HUD cockpit: kBuilds.
-CODE(hud, change, 0xBB9440, 0xBB4820, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 30 53 56 57 A1")
-CODE(hud, refresh, 0xBB7230, 0xBB2610, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 30 53 56 57 A1")
+// HUD cockpit (kBuilds): the undo of the newest n history entries, the cockpit's and the bars' (HudResync.hxx).
 CODE(hud, cancelSwaps, 0xBB9940, 0xBB4D20, "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 81 EC 84 00 00 00 A1")
 CODE(hud, cancelEvents, 0xBB8110, 0xBB34F0, "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 81 EC E0 00")
 
