@@ -26,7 +26,7 @@ struct State {
 	EditorJourney journey;
 	std::optional<sfxt::game::FighterPalettes> before; // the visited fighter's record as the visit started
 	std::optional<EditResult> result;
-	std::uint32_t editorFrames = 0;
+	std::uint32_t editorFrames = 0; // the editor's frame count on the last frame of a visit (a change: it ran)
 };
 State s_state;
 
@@ -56,7 +56,6 @@ Seen Observe()
 
 void Carry(const Ask& ask)
 {
-	if (ask.fighter) ask.fighter->empty() ? sfxt::game::ClearFighter() : sfxt::game::ChooseFighter(*ask.fighter);
 	if (ask.enter) {
 		sfxt::game::MarkHelpSeen(); // Ember lands in the editor itself: the help explains a select the player never walks
 		sfxt::game::EnterCustomize();
@@ -118,32 +117,37 @@ void PointAtTheEdit(EditResult& result, const std::optional<sfxt::game::FighterP
 void Frame()
 {
 	State& s = s_state;
-	const Seen seen = Observe();
 	if (!s.journey.Active()) return;
+	const Seen seen = Observe();
+	const EditorJourney::Stage stage = s.journey.Now();
 	Ask ask;
 	std::optional<EditResult> result = s.journey.Step(seen, sfxt::game::CommitsSeen(), ask);
 	// The player has the editor from here: what it shows (a costume the editor does not offer would leave it on its own).
-	if (ask.editorHandedOver)
+	if (stage == EditorJourney::Stage::Opening && s.journey.Now() == EditorJourney::Stage::Editing)
 		sfxt::Log("costumes: the editor is the player's on %s costume %d custom %d", seen.fighter.c_str(), seen.costume + 1, seen.slot + 1);
-	if (result) {
-		PointAtTheEdit(*result, s.before);
-		sfxt::Log("costumes: back from the editor (%s, costume %d custom %d)%s", result->asked.fighter.c_str(), result->editedCostume + 1,
-			result->editedSlot + 1, result->saved ? ", saved" : "");
-		s.result = std::move(result);
-	}
 	Carry(ask);
+	if (!result) return;
+	sfxt::game::ClearFighter(); // the game's own Customize has its select again
+	if (result->saved) PointAtTheEdit(*result, s.before);
+	sfxt::Log("costumes: back from the editor (%s, costume %d custom %d)%s", result->asked.fighter.c_str(), result->editedCostume + 1,
+		result->editedSlot + 1, result->saved ? ", saved" : "");
+	s.before.reset();
+	s.result = std::move(result);
 }
 
 std::optional<EditRefusal> Edit(int fighter, int costume, int slot)
 {
 	State& s = s_state;
 	const roster::Fighter* entry = roster::FighterAt(fighter);
-	if (!entry) return EditRefusal::NotAtMainMenu;
-	const std::optional<EditRefusal> refusal = s.journey.Start({entry->code, costume, slot}, PlaceNow(), SeatNow(), sfxt::game::CommitsSeen());
-	if (!refusal) s.before = SavedRecord(entry->code).palettes;
-	sfxt::Log("costumes: the editor for %s costume %d custom %d: %s", entry->code, costume + 1, slot + 1,
-		refusal ? Describe(*refusal) : "opening");
-	return refusal;
+	const std::optional<EditRefusal> refusal = !entry || !sfxt::game::EditorVisitsAvailable() ? EditRefusal::Unavailable
+		: s.journey.Start({entry->code, costume, slot}, PlaceNow(), SeatNow(), sfxt::game::CommitsSeen());
+	const char* code = entry ? entry->code : "?";
+	sfxt::Log("costumes: the editor for %s costume %d custom %d: %s", code, costume + 1, slot + 1, refusal ? Describe(*refusal) : "opening");
+	if (refusal) return refusal;
+	s.before = SavedRecord(entry->code).palettes;
+	s.editorFrames = sfxt::game::Editor().frames;
+	sfxt::game::ChooseFighter(entry->code);
+	return std::nullopt;
 }
 
 void LeaveEditor()

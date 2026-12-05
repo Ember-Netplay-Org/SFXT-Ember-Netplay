@@ -7,6 +7,7 @@
 #include <mutex>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "GameLog.hxx"
 #include "GameString.hxx"
@@ -200,8 +201,7 @@ struct Flow {
 	void* sceneMgr = nullptr;
 	std::optional<BattleOutcome> outcome;
 	void (*onMainMenu)() = nullptr;
-	std::array<FlowRedirect, kMaxFlowRedirects> redirects{};
-	std::size_t redirectCount = 0;
+	std::vector<FlowRedirect> redirects; // added before the hooks commit, read only after
 	std::string lastFlow;
 	std::uint32_t press = 0; // PressMenuButton's, for the next pad update
 	int menuDevice = -1;     // menu pad entry 0's device at the last pad update
@@ -328,8 +328,7 @@ const void* __fastcall FlowRowDetour(const std::uint8_t* message, void* map, con
 	const auto lookup = reinterpret_cast<FlowRowFn>(f.flowRow);
 	const FlowRowName asked{ViewOf(message), ViewOf(state), ViewOf(kind)};
 	LogFlow(f, asked);
-	for (std::size_t i = 0; i < f.redirectCount; ++i) {
-		const FlowRedirect& redirect = f.redirects[i];
+	for (const FlowRedirect& redirect : f.redirects) {
 		const std::optional<FlowRowName> row = redirect.row(asked);
 		if (!row) continue;
 		const GameString taken[3] = {GameString(row->message), GameString(row->state), GameString(row->kind)};
@@ -399,8 +398,8 @@ void InstallMenuFlow(HookSet& hooks, const BattleAddresses& a, void (*onMainMenu
 
 bool AddFlowRedirect(FlowRedirect redirect) {
 	Flow& f = F();
-	if (f.redirectCount == f.redirects.size()) return false;
-	f.redirects[f.redirectCount++] = redirect;
+	if (!redirect.row || Committed(f)) return false;
+	f.redirects.push_back(redirect);
 	return true;
 }
 

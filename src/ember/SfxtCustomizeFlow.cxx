@@ -1,69 +1,8 @@
 #include "ember/SfxtCustomizeFlow.hxx"
 
+#include <utility>
+
 namespace sfxte::costumes {
-
-void CustomizeDriver::Want(EditorTarget target)
-{
-	if (target_ != target) costumePresses_ = 0;
-	target_ = std::move(target);
-}
-
-void CustomizeDriver::WantMainMenu()
-{
-	target_.reset();
-}
-
-Progress CustomizeDriver::Step(const Seen& seen, Ask& ask)
-{
-	if (wait_ > 0) --wait_;
-	const bool due = wait_ == 0;
-	const auto press = [&](std::uint32_t buttons, int every) {
-		if (!due) return;
-		ask.press = buttons;
-		wait_ = every;
-	};
-	switch (seen.place) {
-	case Place::Elsewhere: wait_ = 0; return Progress::Blocked;
-	// Back out of the mode, the main menu is built before it takes input: still on the way there. Into the mode, it is
-	// not one to enter from.
-	case Place::MenuLoading:
-		wait_ = 0;
-		return target_ ? Progress::Blocked : Progress::Working;
-	case Place::Entering: return Progress::Working;
-	case Place::MainMenu:
-		if (!target_) {
-			ask.fighter = std::string();
-			return Progress::Reached;
-		}
-		ask.fighter = target_->fighter;
-		if (due) {
-			ask.enter = true;
-			wait_ = kEnterEvery;
-		}
-		return Progress::Working;
-	case Place::Customizing: break;
-	}
-	if (!target_) {
-		press(kBack, kPressEvery); // out of the editor, which leaves the mode
-		return Progress::Working;
-	}
-	if (!seen.editorOpen) { // the mode opens straight into the editor: its load, then a page once it takes input
-		wait_ = kPressEvery;
-		return Progress::Working;
-	}
-	if (seen.fighter != target_->fighter) return Progress::Blocked; // not the editor Ember opened
-	if (seen.costume != target_->costume && costumePresses_ < kCostumePresses) {
-		if (due) ++costumePresses_;
-		press(kNextCostume, kShowEvery);
-		return Progress::Working;
-	}
-	if (seen.slot != target_->slot) {
-		press(kNextSlot, kShowEvery);
-		return Progress::Working;
-	}
-	wait_ = 0;
-	return Progress::Reached;
-}
 
 const char* Describe(EditRefusal refusal)
 {
@@ -72,6 +11,7 @@ const char* Describe(EditRefusal refusal)
 	case EditRefusal::Ready: return "you are Ready: take it back to change your colours";
 	case EditRefusal::MatchStarting: return "the match is starting";
 	case EditRefusal::Busy: return "the editor is already open";
+	case EditRefusal::Unavailable: return "the game's editor cannot be reached";
 	}
 	return "?";
 }
@@ -83,56 +23,96 @@ std::optional<EditRefusal> EditorJourney::Start(EditorTarget target, Place place
 	if (seat == SeatState::MatchStarting) return EditRefusal::MatchStarting;
 	if (place != Place::MainMenu) return EditRefusal::NotAtMainMenu;
 	result_ = EditResult{target};
-	driver_.Want(std::move(target));
+	target_ = std::move(target);
 	commits_ = commits;
 	frames_ = 0;
+	wait_ = 0;
+	costumePresses_ = 0;
 	stage_ = Stage::Opening;
 	return std::nullopt;
 }
 
 void EditorJourney::Leave()
 {
-	if (stage_ == Stage::Opening || stage_ == Stage::Editing) {
-		stage_ = Stage::Returning;
-		driver_.WantMainMenu();
-	}
+	if (stage_ != Stage::Opening && stage_ != Stage::Editing) return;
+	stage_ = Stage::Returning;
+	wait_ = 0;
+}
+
+void EditorJourney::Press(Ask& ask, std::uint32_t buttons, int every)
+{
+	if (wait_ > 0) return;
+	ask.press = buttons;
+	wait_ = every;
 }
 
 std::optional<EditResult> EditorJourney::Step(const Seen& seen, std::uint32_t commits, Ask& ask)
 {
-	if (stage_ == Stage::Idle) return std::nullopt;
+	if (wait_ > 0) --wait_;
 	if (seen.editorOpen) {
 		result_.editedCostume = seen.costume;
 		result_.editedSlot = seen.slot;
 	}
-	// While the player edits, the game is theirs: the driver asks nothing (it would put back a costume they changed).
-	Ask unused;
-	const Progress progress = driver_.Step(seen, stage_ == Stage::Editing ? unused : ask);
 	switch (stage_) {
 	case Stage::Idle: break;
-	case Stage::Opening:
-		if (progress == Progress::Reached) {
-			stage_ = Stage::Editing;
-			frames_ = 0;
-			ask.editorHandedOver = true;
-		} else if (++frames_ > kOpenTimeoutFrames || progress == Progress::Blocked) {
-			Leave();
-		}
-		break;
+	case Stage::Opening: Open(seen, ask); break;
 	case Stage::Editing:
-		// The player left the editor (the game saved as it was left), or the mode: back to the main menu.
+		// The player left the editor (the game saved as it was left, and its Back left the mode), or the mode.
 		frames_ = seen.editorOpen ? 0 : frames_ + 1;
 		if (frames_ > kClosedFrames || seen.place != Place::Customizing) Leave();
 		break;
 	case Stage::Returning:
-		if (progress == Progress::Reached || progress == Progress::Blocked) {
-			stage_ = Stage::Idle;
-			result_.saved = commits != commits_;
-			return result_;
-		}
-		break;
+		if (!Returned(seen, ask)) break;
+		stage_ = Stage::Idle;
+		result_.saved = commits != commits_;
+		return result_;
 	}
 	return std::nullopt;
+}
+
+// Into the mode, straight into the editor, then its pages to the player's costume and slot; the editor is theirs once
+// it shows them (or a costume its pages do not offer has had its round).
+void EditorJourney::Open(const Seen& seen, Ask& ask)
+{
+	if (++frames_ > kOpenTimeoutFrames) return Leave();
+	switch (seen.place) {
+	case Place::Elsewhere:
+	case Place::MenuLoading: return Leave(); // the mode fell back, or the game went elsewhere
+	case Place::Entering: return;
+	case Place::MainMenu:
+		if (wait_ == 0) {
+			ask.enter = true;
+			wait_ = kEnterEvery;
+		}
+		return;
+	case Place::Customizing: break;
+	}
+	if (!seen.editorOpen) { // the editor's load, then a page once it takes input
+		wait_ = kPressEvery;
+		return;
+	}
+	if (seen.fighter != target_.fighter) return Leave(); // not the editor this visit opened
+	if (seen.costume != target_.costume && costumePresses_ < kCostumePresses) {
+		if (wait_ == 0) ++costumePresses_;
+		return Press(ask, kNextCostume, kShowEvery);
+	}
+	if (seen.slot != target_.slot) return Press(ask, kNextSlot, kShowEvery);
+	stage_ = Stage::Editing;
+	frames_ = 0;
+}
+
+// Out of the mode with the game's Back, until the main menu takes input (or the game is elsewhere: nothing to do there).
+bool EditorJourney::Returned(const Seen& seen, Ask& ask)
+{
+	switch (seen.place) {
+	case Place::MainMenu:
+	case Place::Elsewhere: return true;
+	case Place::MenuLoading:
+	case Place::Entering: return false;
+	case Place::Customizing: break;
+	}
+	Press(ask, kBack, kPressEvery);
+	return false;
 }
 
 } // namespace sfxte::costumes

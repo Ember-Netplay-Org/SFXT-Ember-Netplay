@@ -91,9 +91,10 @@ floats (S 0xFC6C20 / C 0xFC0A20, built at boot) give the chips.
 
 ## 5. The editor journey (package D)
 
-`src/ember/SfxtCustomizeFlow.*` (pure): `CustomizeDriver` gets the game to the editor on a fighter, costume and slot, or
-to the main menu; `EditorJourney` is the player's visit. `src/game/CustomizeEditor.*` (hooks) and `MenuFlow` carry out
-what they ask.
+`src/ember/SfxtCustomizeFlow.*` (pure): `EditorJourney` is the player's visit (Opening, Editing, Returning).
+`src/ember/SfxtCostumes.cxx` feeds it and carries out what it asks, and owns the chosen fighter's lifetime: chosen when a
+visit starts, cleared when it ends however it ends, so the game's own Customize keeps its select.
+`src/game/CustomizeEditor.*` (hooks) and `MenuFlow` carry it out in the game.
 
 1. The main menu enters the mode as the Customize window's row 2 does: `OnMenu(8, -1, -1); OnMenu(3, 14, 10)`
    (`MenuEntry::Customize`, screens `EnteringCustomize`, `Customizing`). The first-visit help pages are marked seen in

@@ -1,19 +1,17 @@
 #pragma once
 
-// Driving the game's Customize mode from Ember (docs/design/EMBER_COSTUMES.md, "The editor journey"), as pure state
-// machines over what the game shows; SfxtCostumes.cxx feeds them each frame and carries out what they ask.
+// The player's visit to the game's Customize editor (docs/design/EMBER_COSTUMES.md, "The editor journey"), as a pure
+// state machine over what the game shows; SfxtCostumes.cxx feeds it each frame and carries out what it asks.
 //
-//   CustomizeDriver  gets the game to one place: the editor on a fighter, costume and edit slot, or the main menu. From
-//                    the main menu it enters the mode on the fighter (MenuFlow's entry; the mode opens straight into
-//                    the editor on it, CustomizeEditor.hxx), brings the editor to the costume and slot with the editor's
-//                    own costume and slot pages (the costumes the game offers there, its windows in step with what it
-//                    shows); and back out with the game's own Back, one press at a time, until the main menu takes
-//                    input.
-//   EditorJourney    the player's visit: the driver opens the editor on their fighter, the player edits (the game has
-//                    every input), and once the editor is left (the game saves as it is left) the driver goes back to the
-//                    main menu, where the shell takes over again. Leave() is Ember's way out (F10).
+//   Opening    from the main menu, the mode is entered (MenuFlow's entry; with the visit's fighter chosen the mode opens
+//              straight into the editor on them, CustomizeEditor.hxx), then the editor's own costume and slot pages
+//              bring it to the player's costume and slot (the costumes the game offers there, its windows in step with
+//              what it shows).
+//   Editing    the player edits: the game has every input and Ember asks nothing.
+//   Returning  once the editor is left (the game saves as it is left; its Back leaves the mode too) or Ember's Leave()
+//              (F10), the game's own Back, one press at a time, until the main menu takes input.
 //
-// No game code, no library: the tests drive them with made-up frames.
+// No game code, no library: the tests drive it with made-up frames.
 
 #include <cstdint>
 #include <optional>
@@ -21,12 +19,12 @@
 
 namespace sfxte::costumes {
 
-// What the game shows on one frame, as far as the driver needs it.
+// What the game shows on one frame, as far as a visit needs it.
 enum class Place {
 	MainMenu,    // the main menu takes input
 	MenuLoading, // a main menu is built and takes no input yet: on the way back to it, not elsewhere
 	Entering,    // Ember asked the main menu for the Customize mode; it is still up
-	Customizing, // the mode runs: its select (the editor closed) or its editor
+	Customizing, // the mode runs: its editor, or its select (the game's own visit)
 	Elsewhere,   // anything else: the boot, a battle, another of the game's modes
 };
 struct Seen {
@@ -36,14 +34,10 @@ struct Seen {
 	int costume = -1, slot = -1;      // the editor's costume and edit slot, when open
 };
 
-// What the driver asks of the game on one frame.
+// What a visit asks of the game on one frame.
 struct Ask {
-	bool enter = false;                 // enter the Customize mode from the main menu
-	std::optional<std::string> fighter; // the fighter the mode opens the editor on from now on ("": none, the game's own)
-	std::uint32_t press = 0;            // one press of these menu buttons
-	// Not a request: this step gave the player the editor (EditorJourney: the driver reached the asked costume and slot),
-	// so the caller can say what it shows.
-	bool editorHandedOver = false;
+	bool enter = false;       // enter the Customize mode from the main menu
+	std::uint32_t press = 0;  // one press of these menu buttons
 };
 
 // The editor on a fighter (three letters), a costume (0..2) and an edit slot (0..2).
@@ -54,38 +48,13 @@ struct EditorTarget {
 	bool operator==(const EditorTarget&) const = default;
 };
 
-enum class Progress {
-	Working, // on its way
-	Reached, // the game shows what was wanted
-	Blocked, // the game is elsewhere (a battle, its own mode, an editor not on the fighter): nothing to do from here
-};
-
-class CustomizeDriver {
-public:
-	static constexpr std::uint32_t kBack = 0x80; // the menu pads' bit
-	static constexpr std::uint32_t kNextCostume = 0x200, kNextSlot = 0x800; // the editor's own (its window's next page)
-	// A costume the editor does not reach in this many pages is not one it offers: the editor stays on its own.
-	static constexpr int kCostumePresses = 3;
-	// Frames between two Backs (an editor sub-window closes on one), between two pages (a costume loads in under 15
-	// frames), between two entries.
-	static constexpr int kPressEvery = 45, kShowEvery = 90, kEnterEvery = 240;
-
-	void Want(EditorTarget target);
-	void WantMainMenu();
-	Progress Step(const Seen& seen, Ask& ask);
-
-private:
-	std::optional<EditorTarget> target_; // none: the main menu
-	int wait_ = 0;                       // frames before the next press or entry
-	int costumePresses_ = 0;             // next-costume pages turned for this target
-};
-
 // Why a visit to the editor did not start.
 enum class EditRefusal {
 	NotAtMainMenu, // the game is not at its main menu (a battle, a mode of its own)
 	Ready,         // the player is Ready in a room: the look is fixed until they take it back
 	MatchStarting, // the room is starting a match
 	Busy,          // a visit is under way
+	Unavailable,   // the game's editor cannot be reached (its hooks are not in, or no such fighter)
 };
 const char* Describe(EditRefusal refusal);
 
@@ -104,18 +73,24 @@ enum class SeatState { Free, Ready, MatchStarting };
 class EditorJourney {
 public:
 	enum class Stage { Idle, Opening, Editing, Returning };
-	// A visit that cannot reach the editor in this many frames is given up (the driver goes back to the main menu).
+	static constexpr std::uint32_t kBack = 0x80; // the menu pads' bit
+	static constexpr std::uint32_t kNextCostume = 0x200, kNextSlot = 0x800; // the editor's own (its window's next page)
+	// A costume the editor does not reach in this many pages is not one it offers: the editor stays on its own.
+	static constexpr int kCostumePresses = 3;
+	// Frames between two Backs (an editor sub-window closes on one), between two pages (a costume loads in under 15
+	// frames), between two entries.
+	static constexpr int kPressEvery = 45, kShowEvery = 90, kEnterEvery = 240;
+	// A visit that cannot reach the editor in this many frames is given up (back to the main menu).
 	static constexpr int kOpenTimeoutFrames = 1200;
 	// The editor counts as left once it has not run for this many frames (a costume's load or the game's own dialog
 	// skips a frame or two of it).
 	static constexpr int kClosedFrames = 20;
 
-	// Start a visit from the main menu: `commits` is the save's commit count now
-	// (CustomizeData::CommitsSeen).
+	// Start a visit from the main menu: `commits` is the save's commit count now (CustomizeData::CommitsSeen).
 	std::optional<EditRefusal> Start(EditorTarget target, Place place, SeatState seat, std::uint32_t commits);
 	// Ember's way out (F10): the editor is left as the game's Back leaves it (it saves).
 	void Leave();
-	// One frame. The result once, when the visit is back at the main menu.
+	// One frame. The result once, when the visit is over: back at the main menu, or the game went elsewhere.
 	std::optional<EditResult> Step(const Seen& seen, std::uint32_t commits, Ask& ask);
 
 	Stage Now() const { return stage_; }
@@ -123,11 +98,17 @@ public:
 	bool Active() const { return stage_ != Stage::Idle; }
 
 private:
+	void Open(const Seen& seen, Ask& ask);
+	bool Returned(const Seen& seen, Ask& ask);
+	void Press(Ask& ask, std::uint32_t buttons, int every);
+
 	Stage stage_ = Stage::Idle;
-	CustomizeDriver driver_;
+	EditorTarget target_;
 	EditResult result_;
 	std::uint32_t commits_ = 0;
-	int frames_ = 0; // Opening: frames so far; Editing: frames the editor has not run
+	int frames_ = 0;         // Opening: frames so far; Editing: frames the editor has not run
+	int wait_ = 0;           // frames before the next press or entry
+	int costumePresses_ = 0; // next-costume pages turned this visit
 };
 
 } // namespace sfxte::costumes

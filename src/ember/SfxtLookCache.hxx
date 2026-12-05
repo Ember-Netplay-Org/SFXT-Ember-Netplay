@@ -19,7 +19,7 @@
 // of its own, so no file costs a frame however slow the disk: the game thread hands it work (at most a few jobs at
 // once) and takes back what each finished job did.
 
-#include "ember/SfxtCostumePass.hxx"
+#include "ember/SfxtLookStamp.hxx"
 #include "preview/PreviewCapture.hxx"
 #include "preview/PreviewImage.hxx"
 

@@ -166,12 +166,11 @@ struct FlowRedirect {
 	std::optional<FlowRowName> (*row)(const FlowRowName& asked) = nullptr;
 	void (*taken)(const FlowRowName& asked) = nullptr;
 };
-constexpr std::size_t kMaxFlowRedirects = 4;
 
 // The hooks, into `hooks`, for the exe loaded at `image`, and `onMainMenu`, called on the game thread each time a main
 // menu first takes input (the sidecar's log line). MenuFlow acts once `hooks` has committed. Once per process.
 void InstallMenuFlow(HookSet& hooks, const BattleAddresses& addresses, void (*onMainMenu)(), const void* image = MainImage());
-// Before the hooks are committed. False when the list is full.
+// Before the hooks are committed. False after it, or without a `row`.
 bool AddFlowRedirect(FlowRedirect redirect);
 
 Screen CurrentScreen();

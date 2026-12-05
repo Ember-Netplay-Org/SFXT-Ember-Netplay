@@ -1,4 +1,4 @@
-#include "ember/SfxtCostumePass.hxx"
+#include "ember/SfxtLookStamp.hxx"
 
 #include <charconv>
 

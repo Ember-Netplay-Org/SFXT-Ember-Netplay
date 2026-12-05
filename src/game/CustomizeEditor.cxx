@@ -48,7 +48,9 @@ struct EditorState {
 	void* modeStart = nullptr;
 	EditorView view;
 	std::array<char, 4> fighter{};  // ChooseFighter's
-	std::uint8_t* mode = nullptr;   // the Customize mode last started, until its first step takes it
+	std::uint8_t* mode = nullptr;   // the Customize mode started while a fighter was chosen, until ClearFighter
+	bool fighterWritten = false;    // the mode's fighter is the chosen one
+	bool installed = false;         // the flow redirect is in
 	bool pictureMode = false;
 	bool restore = false;           // SetPictureMode(false): put the previews back on the next frame
 	int guideFrames = 0;            // frames left to hide the button guide on
@@ -116,12 +118,13 @@ int __fastcall EditorFrameDetour(void* manager, void*, int arg) {
 	return result;
 }
 
-// The mode's start: noted, for its first step (EditorRow).
+// The mode's start: noted while a fighter is chosen, for its first step (EditorRow).
 void* __fastcall ModeStartDetour(void* modeEvent, void*) {
 	EditorState& e = s_editor;
 	{
 		std::lock_guard<std::mutex> hold(e.lock);
-		e.mode = static_cast<std::uint8_t*>(modeEvent) - kModeEventBase;
+		e.mode = e.fighter[0] ? static_cast<std::uint8_t*>(modeEvent) - kModeEventBase : nullptr;
+		e.fighterWritten = false;
 	}
 	return reinterpret_cast<ModeStartFn>(e.modeStart)(modeEvent);
 }
@@ -133,30 +136,34 @@ bool IsEditorBack(const FlowRowName& asked) {
 	return asked.state == "CustomizeCharaMenu" && asked.message == "CharaSelect";
 }
 
-// While a fighter is chosen the mode has no select: its first step is the select's way into the editor, and the
-// editor's Back is the select's way out of the mode.
+// A mode started while a fighter is chosen has no select: its first step is the select's way into the editor, and the
+// editor's Back is the select's way out of the mode. A lookup: the game may ask again for the same step.
 std::optional<FlowRowName> EditorRow(const FlowRowName& asked) {
 	EditorState& e = s_editor;
 	std::lock_guard<std::mutex> hold(e.lock);
-	if (!e.fighter[0]) return std::nullopt;
-	if (IsModeStart(asked) && e.mode) return FlowRowName{"Menu", "CustomizeCharaSelect", "Transit"};
+	if (!e.mode) return std::nullopt;
+	if (IsModeStart(asked)) return FlowRowName{"Menu", "CustomizeCharaSelect", "Transit"};
 	if (IsEditorBack(asked)) return FlowRowName{"Terminal", "CustomizeCharaSelect", "Transit"};
 	return std::nullopt;
 }
 
-// The way into the editor taken: the mode's fighter is the chosen one, as the select's confirm would have left it.
+// The way into the editor taken: the mode's fighter is the chosen one, as the select's confirm would have left it (the
+// mode's std::string, three letters fit its own buffer or the one it holds).
 void EditorRowTaken(const FlowRowName& asked) {
 	if (!IsModeStart(asked)) return;
 	EditorState& e = s_editor;
-	std::lock_guard<std::mutex> hold(e.lock);
-	std::uint8_t* mode = std::exchange(e.mode, nullptr);
-	if (!mode || !e.fighter[0]) return;
-	std::uint8_t* code = mode + kModeFighter;
-	const std::uint32_t capacity = At<std::uint32_t>(code, msvc::kStringCapacity);
-	char* text = capacity >= msvc::kStringSso ? At<char*>(code, 0) : reinterpret_cast<char*>(code);
-	std::memcpy(text, e.fighter.data(), 4); // three letters and the end
-	At<std::uint32_t>(code, msvc::kStringSize) = 3;
-	GameLog("costumes: Customize opens the editor on %s, no select", e.fighter.data());
+	std::array<char, 4> fighter;
+	{
+		std::lock_guard<std::mutex> hold(e.lock);
+		if (!e.mode || std::exchange(e.fighterWritten, true)) return;
+		std::uint8_t* code = e.mode + kModeFighter;
+		const std::uint32_t capacity = At<std::uint32_t>(code, msvc::kStringCapacity);
+		char* text = capacity >= msvc::kStringSso ? At<char*>(code, 0) : reinterpret_cast<char*>(code);
+		std::memcpy(text, e.fighter.data(), 4); // three letters and the end
+		At<std::uint32_t>(code, msvc::kStringSize) = 3;
+		fighter = e.fighter;
+	}
+	GameLog("costumes: Customize opens the editor on %s, no select", fighter.data());
 }
 
 } // namespace
@@ -167,12 +174,19 @@ void InstallCustomizeEditor(HookSet& hooks, const BattleAddresses& a, const void
 	e.modeStart = Resolve(a.costume.modeStart.va, image);
 	hooks.Attach(&e.frame, reinterpret_cast<void*>(&EditorFrameDetour), "costume.editorFrame", a.costume.editorFrame.prologue);
 	hooks.Attach(&e.modeStart, reinterpret_cast<void*>(&ModeStartDetour), "costume.modeStart", a.costume.modeStart.prologue);
-	if (!AddFlowRedirect({&EditorRow, &EditorRowTaken})) GameLog("costumes: no flow redirect left: Customize keeps its select");
+	e.installed = AddFlowRedirect({&EditorRow, &EditorRowTaken});
+	if (!e.installed) GameLog("costumes: the flow redirect is not in: no visits to the editor");
+}
+
+bool EditorVisitsAvailable() {
+	std::lock_guard<std::mutex> hold(s_editor.lock);
+	return s_editor.installed;
 }
 
 void ChooseFighter(std::string_view code) {
 	std::lock_guard<std::mutex> hold(s_editor.lock);
 	s_editor.fighter = {};
+	s_editor.mode = nullptr;
 	if (code.size() == 3) std::memcpy(s_editor.fighter.data(), code.data(), 3);
 }
 

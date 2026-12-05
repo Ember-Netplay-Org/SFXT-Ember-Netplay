@@ -4,10 +4,9 @@
 // into the editor on the fighter Ember names and leaves from it straight for the main menu, and for a picture of a
 // costume's own colours the editor shows them with no part highlighted and no button guide, without touching what the
 // player saved. Two hooks and a flow redirect:
-//   - the mode's start (CharaCustomize::ModeEvent slot 1) notes the mode;
-//   - while a fighter is chosen (ChooseFighter), the mode's first step is its select's way into the editor, with the
-//     mode's fighter set as the select's confirm would set it, and the editor's Back is the select's way out of the mode:
-//     the select is never built;
+//   - the mode's start (CharaCustomize::ModeEvent slot 1) notes the mode while a fighter is chosen (ChooseFighter);
+//   - that mode's first step is its select's way into the editor, with the mode's fighter set as the select's confirm
+//     would set it, and the editor's Back is the select's way out of the mode: the select is never built;
 //   - the editor manager's per-frame state: the manager is noted (fighter, costume, slot) and, in picture mode, the
 //     selected cluster's pulse and the button guide are turned off and the shown slot's preview colours are the
 //     costume's own.
@@ -33,7 +32,9 @@ struct EditorView {
 
 void InstallCustomizeEditor(HookSet& hooks, const BattleAddresses& addresses, const void* image = MainImage());
 
-// The Customize mode opens the editor on `code` (three letters), with no select, until ClearFighter.
+// Whether the flow redirect went in (a mode with no select): without it Ember starts no visit.
+bool EditorVisitsAvailable();
+// A Customize mode started from now on opens the editor on `code` (three letters), with no select, until ClearFighter.
 void ChooseFighter(std::string_view code);
 void ClearFighter();
 

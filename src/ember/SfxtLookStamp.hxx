@@ -1,8 +1,7 @@
 #pragma once
 
 // The costume pictures' names (docs/design/EMBER_COSTUMES.md): one full-body picture per fighter and costume, in the
-// costume's own colours, and the stamp of what the pictures' folder was taken from (SfxtLookCache). Nothing takes them
-// automatically any more: the game is moved into Customize only by the player's own visit (SfxtCostumes).
+// costume's own colours, and the stamp of what the pictures' folder was taken from (SfxtLookCache).
 //
 // No game code, no library.
 
