@@ -57,5 +57,8 @@ using Taken = std::variant<Waiting, Grabbed, std::string>;
 Taken Take();
 // The grab armed is not wanted any more: nothing more is changed, Ember's targets are let go.
 void Cancel();
+// The device is about to be reset: Ember's targets are let go, as the reset needs every default-pool surface gone, and a
+// grab under way fails (its frame can no longer be drawn whole), which the next Take reports.
+void DeviceResetting();
 
 } // namespace sfxt::preview::twobackdrops

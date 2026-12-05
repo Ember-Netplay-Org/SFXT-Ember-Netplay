@@ -193,10 +193,19 @@ void FrameEnded()
 
 bool DrawOnBackBuffer(IDirect3DDevice9* device, void (*draw)(void* context), void* context)
 {
+	// The game's state is kept first: a render target switch resets the viewport, which the block must hold as the game
+	// had it. Without a block nothing is changed, as nothing could be put back.
+	IDirect3DStateBlock9* kept = nullptr;
+	if (const HRESULT hr = device->CreateStateBlock(D3DSBT_ALL, &kept); FAILED(hr)) {
+		static bool told;
+		if (!told) told = true, Note("overlay: CreateStateBlock failed (0x%08lx): nothing of the overlay is drawn", hr);
+		return false;
+	}
 	IDirect3DSurface9* backBuffer = nullptr;
 	if (const HRESULT hr = device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &backBuffer); FAILED(hr)) {
 		static bool told;
 		if (!told) told = true, Note("overlay: GetBackBuffer failed (0x%08lx): nothing of the overlay is drawn", hr);
+		kept->Release();
 		return false;
 	}
 	IDirect3DSurface9 *target = nullptr, *depth = nullptr;
@@ -209,8 +218,6 @@ bool DrawOnBackBuffer(IDirect3DDevice9* device, void (*draw)(void* context), voi
 		device->SetDepthStencilSurface(nullptr);
 		device->SetRenderTarget(0, backBuffer);
 	}
-	IDirect3DStateBlock9* kept = nullptr;
-	device->CreateStateBlock(D3DSBT_ALL, &kept);
 	device->SetRenderState(D3DRS_COLORWRITEENABLE, 0xF);
 	device->SetRenderState(D3DRS_CLIPPLANEENABLE, 0);
 	device->SetRenderState(D3DRS_VERTEXBLEND, D3DVBF_DISABLE);
@@ -229,14 +236,13 @@ bool DrawOnBackBuffer(IDirect3DDevice9* device, void (*draw)(void* context), voi
 		static bool told;
 		if (!told) told = true, Note("overlay: BeginScene failed (0x%08lx): nothing of the overlay is drawn", began);
 	}
-	if (kept) {
-		kept->Apply();
-		kept->Release();
-	}
+	// The game's targets first, then its state: setting a target resets the viewport, which the block then puts back.
 	if (retarget) {
 		device->SetRenderTarget(0, target);
 		device->SetDepthStencilSurface(depth);
 	}
+	kept->Apply();
+	kept->Release();
 	if (depth) depth->Release();
 	if (target) target->Release();
 	backBuffer->Release();

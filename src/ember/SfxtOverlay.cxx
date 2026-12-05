@@ -4,6 +4,7 @@
 #include "ember/SfxtPictures.hxx"
 #include "game/D3D9Hooks.hxx"
 #include "game/ModulePlace.hxx"
+#include "preview/TwoBackdrops.hxx"
 #include "sfxt/Sfxt.hxx"
 
 #include "ui/GameMenu.hxx"
@@ -194,6 +195,7 @@ void Frame(IDirect3DDevice9* device)
 void BeforeReset(IDirect3DDevice9* device)
 {
 	if (device == s_device) ImGui_ImplDX9_InvalidateDeviceObjects();
+	sfxt::preview::twobackdrops::DeviceResetting(); // a costume picture's grab holds render targets of its own
 	Released();
 }
 
