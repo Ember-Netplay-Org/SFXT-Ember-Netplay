@@ -62,6 +62,8 @@ private:
 	// The saves kept, oldest dropped first: more than the 30 entries of history an undo can reach.
 	static constexpr int kKept = 64;
 
+	int& FrameAt(int at) { return frames_[static_cast<std::size_t>((oldest_ + at) % kKept)]; } // the timeline's `at`th save
+
 	std::optional<int> count_; // none outside a netplay battle (the engine counts); inside one a Rewind's entries, else 0
 	std::array<int, kKept> frames_{}; // the saves' frames along the current timeline, a ring from oldest_, kept_ of them
 	int oldest_ = 0;

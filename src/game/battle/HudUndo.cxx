@@ -54,14 +54,13 @@ void HudUndo::Saved(int frame) {
 		oldest_ = (oldest_ + 1) % kKept;
 		--kept_;
 	}
-	frames_[static_cast<std::size_t>((oldest_ + kept_) % kKept)] = frame;
-	++kept_;
+	FrameAt(kept_++) = frame;
 }
 
 HudUndo::Rewind::Rewind(HudUndo& hud, int frame) : hud_(hud) {
 	if (!hud_.count_) return;
 	int at = hud_.kept_ - 1;
-	while (at >= 0 && hud_.frames_[static_cast<std::size_t>((hud_.oldest_ + at) % kKept)] != frame) --at;
+	while (at >= 0 && hud_.FrameAt(at) != frame) --at;
 	assert(at >= 0 && "HudUndo: a load of a frame the timeline does not hold");
 	if (at < 0) return;
 	hud_.count_ = hud_.kept_ - 1 - at;
