@@ -58,6 +58,13 @@ void Released()
 
 LRESULT CALLBACK OverlayWndProc(HWND window, UINT message, WPARAM w, LPARAM l)
 {
+	if (message == WM_ACTIVATEAPP && s_focused != (w != 0))
+		sfxt::Log("overlay: the game window %s the focus", w ? "has" : "lost");
+	if (static bool minimized; message == WM_SIZE && minimized != (w == SIZE_MINIMIZED)) {
+		minimized = w == SIZE_MINIMIZED;
+		sfxt::Log("overlay: the game window is %s (%ux%u)", minimized ? "minimized" : "back from minimized",
+			static_cast<unsigned>(LOWORD(l)), static_cast<unsigned>(HIWORD(l)));
+	}
 	if (message == WM_ACTIVATEAPP) {
 		s_focused = w != 0;
 		if (!w) {

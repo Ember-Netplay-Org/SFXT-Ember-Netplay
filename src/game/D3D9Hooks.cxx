@@ -60,11 +60,26 @@ void NoVSync(D3DPRESENT_PARAMETERS* params)
 	params->PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
 }
 
+// A Present's result when it differs from the last one's: a lost device and its return, for a black screen's log.
+HRESULT Presented(HRESULT result)
+{
+	static HRESULT last = D3D_OK;
+	if (result == last) return result;
+	last = result;
+	const char* what = result == D3D_OK               ? "the frames show again"
+		: result == D3DERR_DEVICELOST                ? "the device is lost: the game must reset it"
+		: result == D3DERR_DEVICEREMOVED             ? "the device is gone"
+		: result == D3DERR_DRIVERINTERNALERROR       ? "the driver failed"
+		                                             : "not shown";
+	Note("overlay: Present returned 0x%08lx: %s", static_cast<unsigned long>(result), what);
+	return result;
+}
+
 HRESULT STDMETHODCALLTYPE PresentHook(IDirect3DDevice9* device, const RECT* src, const RECT* dst, HWND window, const RGNDATA* dirty)
 {
 	++s_presents;
 	Present(device);
-	return s_present(device, src, dst, window, dirty);
+	return Presented(s_present(device, src, dst, window, dirty));
 }
 
 // A frame shown through the swap chain's own Present never passes the device's: the overlay draws here instead, only
@@ -82,7 +97,7 @@ HRESULT STDMETHODCALLTYPE ChainPresentHook(IDirect3DSwapChain9* chain, const REC
 		}
 	}
 	seen = s_presents;
-	return s_chainPresent(chain, src, dst, window, dirty, flags);
+	return Presented(s_chainPresent(chain, src, dst, window, dirty, flags));
 }
 
 HRESULT STDMETHODCALLTYPE ResetHook(IDirect3DDevice9* device, D3DPRESENT_PARAMETERS* params)
