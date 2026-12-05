@@ -6,6 +6,10 @@
 #include "ui/RowId.hxx"
 
 #include <algorithm>
+#include <array>
+#include <map>
+#include <tuple>
+#include <utility>
 
 namespace sfxte::gempages {
 
@@ -18,17 +22,15 @@ namespace lines {
 constexpr const char* kSetGroup = "Set";
 constexpr const char* kGemsGroup = "Gems";
 constexpr const char* kMoreGroup = "More";
-constexpr const char* kSet = "Set";
-constexpr const char* kSetDetail = "Left and Right choose which of your five sets to edit.";
 constexpr const char* kName = "Name";
 constexpr const char* kGem = "Gem ";
 constexpr const char* kEmpty = "Empty";
-constexpr const char* kEmptyDetail = "No gem in this place.";
+constexpr const char* kEmptyDetail = "Takes the gem out. The gems after it move up.";
 constexpr const char* kChooseDetail = "Select chooses a gem for this place.";
+constexpr const char* kMovesUp = " Emptying it moves the gems after it up.";
 constexpr const char* kFillFirst = "Fill the place before it first.";
-constexpr const char* kCopy = "Copy sets from game save";
-constexpr const char* kCopyDetail =
-	"Copies the units you built in the game's Gem Customize into your empty sets, for every fighter. Never replaces a set you built.";
+constexpr const char* kAll = "All";
+constexpr const char* kNumber = "No. ";
 constexpr const char* kClear = "Clear this set";
 constexpr const char* kClearDetail = "Empties this set and its name.";
 constexpr const char* kCleared = " cleared.";
@@ -36,17 +38,7 @@ constexpr const char* kUnknownGem = "Not a gem this game has.";
 constexpr const char* kTwiceAlready = "This set has it twice already.";
 constexpr const char* kKindTwice = "This set has two of its kind already.";
 constexpr const char* kThreeGems = "A set holds three gems.";
-constexpr const char* kNotRead = "The game's save could not be read.";
-constexpr const char* kNothingCopied = "Nothing to copy: your sets are already built, or the save has none.";
 } // namespace lines
-
-// The gems the set's places hold, counted from the first (a set is packed).
-int Filled(const GemSet& set)
-{
-	int filled = 0;
-	while (filled < kPlaces && GemAt(set, filled) != gems::kNoGem) ++filled;
-	return filled;
-}
 
 std::string OverCost(const GemSet& set, int place, std::uint16_t id)
 {
@@ -76,10 +68,12 @@ MenuEntry PlaceRow(int place, const GemSet& set, const gemtext::Words& words, bo
 {
 	const gems::GemRecord* gem = gems::Find(GemAt(set, place));
 	const std::optional<gemtext::GemSheet> sheet = gem ? std::optional(gemtext::SheetOf(*gem, words)) : std::nullopt;
-	const bool reachable = place <= Filled(set);
+	const int filled = Filled(set);
+	const bool reachable = place <= filled;
 	const std::string detail = !editable ? std::string(loc::T("selection.locked_detail")) :
 		!reachable ? std::string(lines::kFillFirst) :
-		sheet ? sheet->condition : std::string(lines::kChooseDetail);
+		!sheet ? std::string(lines::kChooseDetail) :
+		place + 1 < filled ? sheet->condition + lines::kMovesUp : sheet->condition;
 	MenuEntry row = ShownValue(PlaceRowOf(place), lines::kGem + std::to_string(place + 1),
 		sheet ? sheet->name : std::string(lines::kEmpty), detail, editable && reachable, lines::kGemsGroup);
 	row.key = static_cast<std::uint64_t>(place);
@@ -89,7 +83,7 @@ MenuEntry PlaceRow(int place, const GemSet& set, const gemtext::Words& words, bo
 MenuEntry GemCard(const ListedGem& gem, const Editing& editing, const GemSet& set, bool editable)
 {
 	const std::optional<std::string> refusal = Refusal(set, editing.place, gem.id);
-	const std::string& said = refusal ? *refusal : gem.condition;
+	const std::string& said = refusal ? *refusal : gem.tells;
 	const std::string detail = editable ? said : std::string(loc::T("selection.locked_detail"));
 	MenuEntry card = ShownValue(CardOf(gem.id), gem.name, said, detail, editable && !refusal, nullptr);
 	card.group = gem.group;
@@ -100,11 +94,6 @@ MenuEntry GemCard(const ListedGem& gem, const Editing& editing, const GemSet& se
 
 Outcome AnswerSets(const MenuAction& action, MenuNavigation& nav, Editing& editing, const GemSet& set, bool editable)
 {
-	if (action.kind == MenuAction::Adjust && action.id == kSetRow) {
-		editing.set = std::clamp(editing.set + action.delta, 0, gems::kOwnSets - 1);
-		editing.place = 0;
-		return {};
-	}
 	if (!editable) return {};
 	if (action.kind == MenuAction::TextAccepted && action.id == kNameRow) {
 		GemSet named = set;
@@ -114,27 +103,63 @@ Outcome AnswerSets(const MenuAction& action, MenuNavigation& nav, Editing& editi
 	if (action.kind != MenuAction::Activate) return {};
 	if (const std::optional<int> place = PlaceOfRow(action.id)) {
 		editing.place = *place;
+		editing.category.reset();
 		nav.Push(kListPage);
 		nav.Prefer(CardOf(GemAt(set, *place)));
 		return {};
 	}
-	if (action.id == kCopyRow) return {std::nullopt, true};
-	if (action.id == kClearRow) return {GemSet{}, false, OwnSetLabel(editing.set) + lines::kCleared};
+	if (action.id == kClearRow) return {GemSet{}, OwnSetLabel(editing.set) + lines::kCleared};
 	return {};
 }
 
-Outcome AnswerList(const MenuAction& action, MenuNavigation& nav, const Editing& editing, const GemSet& set, bool editable)
+// A tab of the list: All (no category) or one category.
+struct Tab {
+	std::optional<int> category;
+};
+
+// The tab an id names; none for an id that is no tab.
+std::optional<Tab> TabNamed(std::string_view id)
 {
+	if (id == kAllTab) return Tab{};
+	const std::optional<int> category = sf4e::ui::RowKey<int>(id, kCategoryTab);
+	if (!category || *category >= gemtext::kCategories) return std::nullopt;
+	return Tab{category};
+}
+
+// The list moved to the tab `category`: the focus stays on a gem the tab shows, else goes to Empty.
+void ShowTab(MenuNavigation& nav, Editing& editing, std::optional<int> category)
+{
+	editing.category = category;
+	const std::optional<std::uint16_t> focused = GemOfCard(nav.Focus());
+	if (category && (!focused || gemtext::CategoryOf(*gems::Find(*focused)) != *category)) nav.Prefer(kEmptyCard);
+}
+
+Outcome AnswerList(const MenuAction& action, MenuNavigation& nav, Editing& editing, const GemSet& set, bool editable)
+{
+	if (action.kind == MenuAction::Shortcut) {
+		if (const std::optional<Tab> tab = TabNamed(action.id)) ShowTab(nav, editing, tab->category);
+		return {};
+	}
 	if (!editable || action.kind != MenuAction::Activate) return {};
 	const std::optional<std::uint16_t> id = action.id == kEmptyCard ? std::optional<std::uint16_t>(gems::kNoGem) : GemOfCard(action.id);
 	if (!id) return {};
-	if (const std::optional<std::string> refusal = Refusal(set, editing.place, *id)) return {std::nullopt, false, *refusal};
+	if (const std::optional<std::string> refusal = Refusal(set, editing.place, *id)) return {std::nullopt, *refusal};
+	const GemSet filled = WithGem(set, editing.place, *id);
+	// A gem put in goes on to the next empty place; Empty, and a full set, stay on the place.
+	const int next = Filled(filled);
 	nav.Return();
-	nav.Prefer(PlaceRowOf(editing.place));
-	return {WithGem(set, editing.place, *id)};
+	nav.Prefer(PlaceRowOf(*id != gems::kNoGem && next < kPlaces ? next : editing.place));
+	return {filled};
 }
 
 } // namespace
+
+int Filled(const GemSet& set)
+{
+	int filled = 0;
+	while (filled < kPlaces && GemAt(set, filled) != gems::kNoGem) ++filled;
+	return filled;
+}
 
 std::uint16_t GemAt(const GemSet& set, int place)
 {
@@ -164,25 +189,15 @@ std::optional<std::string> Refusal(const GemSet& set, int place, std::uint16_t i
 	return std::string(lines::kUnknownGem);
 }
 
-std::vector<MenuEntry> SetRows(const Editing& editing, const GemSet& set, const gemtext::Words& words, bool editable)
+std::vector<MenuEntry> SetRows(const GemSet& set, const gemtext::Words& words, bool editable)
 {
 	std::vector<MenuEntry> rows;
-	MenuEntry which = sf4e::ui::Value(kSetRow, lines::kSet, OwnSetLabel(editing.set), lines::kSetDetail);
-	std::vector<std::string> labels;
-	for (int n = 0; n < gems::kOwnSets; ++n) labels.push_back(OwnSetLabel(n));
-	sf4e::ui::OfferSteps(which, labels);
-	which.group = lines::kSetGroup;
-	rows.push_back(std::move(which));
 	MenuEntry name = sf4e::ui::TextRow(kNameRow, lines::kName, set.name, kGemSetNameBytes, editable);
 	name.userText = true;
 	name.group = lines::kSetGroup;
 	rows.push_back(std::move(name));
 	for (int place = 0; place < kPlaces; ++place) rows.push_back(PlaceRow(place, set, words, editable));
-	MenuEntry copy = sf4e::ui::Row(kCopyRow, lines::kCopy, editable ? lines::kCopyDetail : loc::T("selection.locked_detail"), editable);
-	copy.group = lines::kMoreGroup;
-	rows.push_back(std::move(copy));
-	const bool empty = set == GemSet{};
-	MenuEntry clear = sf4e::ui::ConfirmRow(kClearRow, lines::kClear, lines::kClearDetail, editable && !empty);
+	MenuEntry clear = sf4e::ui::ConfirmRow(kClearRow, lines::kClear, lines::kClearDetail, editable && set != GemSet{});
 	clear.group = lines::kMoreGroup;
 	rows.push_back(std::move(clear));
 	return rows;
@@ -191,12 +206,27 @@ std::vector<MenuEntry> SetRows(const Editing& editing, const GemSet& set, const 
 std::vector<ListedGem> Listed(const gemtext::Words& words)
 {
 	std::vector<ListedGem> listed;
+	// What may tell a gem from another of the same name and condition, in the order the row adds them.
+	std::vector<std::array<std::string, 3>> more;
 	for (int category = 0; category < gemtext::kCategories; ++category) {
 		const std::string group = gemtext::CategoryName(category, words);
 		for (const gems::GemRecord& gem : gems::All()) {
 			if (gemtext::CategoryOf(gem) != category) continue;
 			gemtext::GemSheet sheet = gemtext::SheetOf(gem, words);
-			listed.push_back({gem.id, std::move(sheet.name), std::move(sheet.condition), group});
+			std::string does;
+			for (const gemtext::GemLine& effect : sheet.effects) does += (does.empty() ? "" : gemtext::kSeparator) + effect.text;
+			if (!sheet.duration.empty()) does += (does.empty() ? "" : gemtext::kSeparator) + sheet.duration;
+			more.push_back({std::move(does), std::move(sheet.slots), lines::kNumber + std::to_string(gem.number)});
+			listed.push_back({gem.id, category, std::move(sheet.name), std::move(sheet.condition), group});
+		}
+	}
+	for (std::size_t part = 0; part < std::tuple_size_v<std::array<std::string, 3>>; ++part) {
+		std::map<std::pair<std::string, std::string>, int> seen;
+		for (const ListedGem& gem : listed) ++seen[{gem.name, gem.tells}];
+		for (std::size_t n = 0; n < listed.size(); ++n) {
+			ListedGem& gem = listed[n];
+			if (seen[{gem.name, gem.tells}] < 2 || more[n][part].empty()) continue;
+			gem.tells += (gem.tells.empty() ? "" : gemtext::kSeparator) + more[n][part];
 		}
 	}
 	return listed;
@@ -207,8 +237,22 @@ std::vector<MenuEntry> ListRows(const Editing& editing, const GemSet& set, const
 	std::vector<MenuEntry> rows{ShownValue(kEmptyCard, lines::kEmpty, std::string(),
 		editable ? lines::kEmptyDetail : loc::T("selection.locked_detail"), editable, nullptr)};
 	rows.reserve(listed.size() + 1);
-	for (const ListedGem& gem : listed) rows.push_back(GemCard(gem, editing, set, editable));
+	for (const ListedGem& gem : listed)
+		if (!editing.category || gem.category == *editing.category) rows.push_back(GemCard(gem, editing, set, editable));
 	return rows;
+}
+
+std::vector<std::pair<std::string, std::string>> ListTabs(const gemtext::Words& words)
+{
+	std::vector<std::pair<std::string, std::string>> tabs{{kAllTab, lines::kAll}};
+	for (int category = 0; category < gemtext::kCategories; ++category)
+		tabs.emplace_back(kCategoryTab + std::to_string(category), gemtext::CategoryName(category, words));
+	return tabs;
+}
+
+int TabOf(const Editing& editing)
+{
+	return editing.category ? *editing.category + 1 : 0;
 }
 
 std::string PlaceRowOf(int place)
@@ -233,9 +277,9 @@ std::optional<std::uint16_t> GemOfCard(std::string_view card)
 	return id && gems::Find(*id) ? id : std::nullopt;
 }
 
-void Open(MenuNavigation& nav, Editing& editing, int fighter, gems::Choice choice)
+void Open(MenuNavigation& nav, Editing& editing, int fighter, int set)
 {
-	editing = {fighter, gems::OwnOf(choice).value_or(0), 0};
+	editing = {fighter, set, 0, std::nullopt};
 	nav.Push(kSetsPage);
 	nav.Prefer(PlaceRowOf(0));
 }
@@ -246,13 +290,6 @@ Outcome Answer(const MenuAction& action, const std::string& screen, MenuNavigati
 	if (screen == kSetsPage) return AnswerSets(action, nav, editing, set, editable);
 	if (screen == kListPage) return AnswerList(action, nav, editing, set, editable);
 	return {};
-}
-
-std::string CopiedLine(const savegems::Copied& copied)
-{
-	if (!copied.saveRead) return lines::kNotRead;
-	if (copied.sets == 0) return lines::kNothingCopied;
-	return "Copied " + std::to_string(copied.sets) + (copied.sets == 1 ? " set" : " sets") + " from the game's save.";
 }
 
 } // namespace sfxte::gempages

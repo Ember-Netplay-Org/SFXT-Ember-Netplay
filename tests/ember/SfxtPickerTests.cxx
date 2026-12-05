@@ -5,6 +5,7 @@
 #include <doctest/doctest.h>
 
 #include "ember/SfxtCatalog.hxx"
+#include "ember/SfxtGemChoice.hxx"
 #include "ember/SfxtPickPages.hxx"
 #include "ember/SfxtPickStore.hxx"
 #include "ember/SfxtLook.hxx"
@@ -368,15 +369,22 @@ TEST_CASE("the team page: both fighters' costume, colour and Gems rows, and Floo
 	outcome = Answer(Adjust(kSlots[1].colour, -1), kTeam, nav, state, pick, {}, {}, kGemRows);
 	CHECK(outcome.store->team.partner.colour == 0);
 	CHECK_FALSE(Answer(Adjust(kSlots[0].colour, 1), kTeam, nav, state, pick, {false, true}, {}, kGemRows).store);
-	// Left and Right step a member's set along the row, held at the ends; Select opens that member's own sets, but not
-	// while the pick is locked.
+	// Left and Right step a member's set along the row, held at the ends.
 	outcome = Answer(Adjust(kSlots[1].gems, 1), kTeam, nav, state, pick, {}, {}, kGemRows);
 	REQUIRE(outcome.store);
 	CHECK(outcome.store->team.partner.gems == gems::Choice::Preset1);
 	pick.team.partner.gems = gems::Choice::Preset2;
 	CHECK(Answer(Adjust(kSlots[1].gems, 1), kTeam, nav, state, pick, {}, {}, kGemRows).store->team.partner.gems == gems::Choice::Preset2);
-	CHECK(Answer(Activate(kSlots[1].gems), kTeam, nav, state, pick, {}, {}, kGemRows).gemSets == Slot::Partner);
-	CHECK_FALSE(Answer(Activate(kSlots[0].gems), kTeam, nav, state, pick, {false, true}, {}, kGemRows).gemSets);
+	// Select opens the Gems page on that fighter's row, a locked pick's too (it shows, and changes nothing).
+	for (const Rights rights : {Rights{}, Rights{false, true}}) {
+		nav.Home();
+		nav.Push(kTeam);
+		CHECK_FALSE(Answer(Activate(kSlots[1].gems), kTeam, nav, state, pick, rights, {}, kGemRows).store);
+		CHECK(nav.Screen() == gemchoice::kPage);
+		CHECK(nav.Focus() == gemchoice::CardIdOf(Slot::Partner, pick.team.partner.gems));
+	}
+	CHECK(EntryOf(TeamRows(pick, {}, kGemRows), kSlots[0].gems)->hint == "Choose");
+	CHECK_FALSE(EntryOf(TeamRows(pick, {false, true}, kGemRows), kSlots[0].gems)->adjustable);
 	// Point and Partner open the board with that slot marked; Done closes.
 	nav.Push(kTeam);
 	CHECK_FALSE(Answer(Activate(kSlots[1].fighter), kTeam, nav, state, pick, {}, {}, kGemRows).close);
@@ -473,11 +481,14 @@ TEST_CASE("each way the shell opens the picker starts on its page, and the chang
 	CHECK(nav.Focus() == kSlots[0].costume);
 	CHECK_FALSE(Answer(Adjust(kSlots[0].costume, 1), kTeam, nav, state, pick, {}, {}, kGemRows).close);
 	CHECK(Answer(back, kTeam, nav, state, pick, {}, {}, kGemRows).close);
-	// The room bar's Gems: the team page on the point's Gems row; Back from it closes.
+	// The room bar's Gems: the Gems page on the point's row, over the team page; Back from it closes (SfxtGemChoiceTests).
 	Open(SelectionStart::Options, pick, nav, state);
+	CHECK(nav.Screen() == gemchoice::kPage);
+	CHECK(nav.Focus() == gemchoice::CardIdOf(Slot::Point, pick.team.point.gems));
+	CHECK(state.startPage == gemchoice::kPage);
+	nav.Return();
 	CHECK(nav.Screen() == kTeam);
 	CHECK(nav.Focus() == kSlots[0].gems);
-	CHECK(Answer(back, kTeam, nav, state, pick, {}, {}, kGemRows).close);
 	// From the board (Home's Fighter select), Back from the team page goes back to the board.
 	Open(SelectionStart::Board, pick, nav, state);
 	nav.Push(kTeam);

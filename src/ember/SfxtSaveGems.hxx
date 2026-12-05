@@ -9,6 +9,7 @@
 
 #include "ember/SfxtGems.hxx"
 #include "ember/SfxtPick.hxx"
+#include "ember/SfxtPickStore.hxx"
 
 #include <optional>
 #include <string>
@@ -20,6 +21,8 @@ namespace sfxte::savegems {
 // player's own sets as they built it. None for Choice::None, and for a choice that gives the fighter nothing (a preset
 // the console guests lack, an own set that is empty).
 std::optional<gems::Unit> UnitFor(gems::Choice choice, int fighter);
+// UnitFor with the fighter's own sets given (`own`), for the pages that build from the sets they are handed.
+std::optional<gems::Unit> UnitIn(gems::Choice choice, int fighter, const FighterGemSets& own);
 
 // The table's gem rule for the room match this player is in now: the session's table rule; Casual outside a room
 // (Training, the lab), where nobody else's rule applies.
@@ -29,6 +32,8 @@ gems::Rule TableRule();
 // (UnitFor), else None. What the room is sent, so a member's pick never fails the table's check for a choice it cannot
 // play.
 picks::SfxtTeam FittedToRule(const picks::SfxtTeam& team, gems::Rule rule);
+// One fighter's choice so fitted, the fighter's own sets given (`own`).
+gems::Choice FittedIn(gems::Choice choice, int fighter, const FighterGemSets& own, gems::Rule rule);
 // The team as this player's room match takes it: fitted to the table's rule now (TableRule).
 picks::SfxtTeam RoomTeam(const picks::SfxtTeam& team);
 
@@ -43,9 +48,10 @@ struct Option {
 // The sets fighter `fighter` may carry under `rule`, in the choices' order: No gems, then each choice the rule allows that
 // gives the fighter a set (UnitFor).
 std::vector<Option> OptionsFor(int fighter, gems::Rule rule);
-// An own set's name as the editor and the rows show it: "My set 3 · Rushdown", "My set 3".
-std::string OwnSetName(int fighter, int set);
-// What `rule` lets a fighter carry, in a sentence for the Gems row.
+// A choice by name, the fighter's own sets given (`own`): "No gems", "Pandora", "Capcom set 1", "My set 3 · Rushdown",
+// "My set 3".
+std::string NameIn(gems::Choice choice, const FighterGemSets& own);
+// What `rule` lets a fighter carry, in a sentence: "This table plays the tournament sets."
 const char* RuleLine(gems::Rule rule);
 
 // The player's "Copy sets from game save": each unit the loaded save holds for any fighter that the game's rules allow

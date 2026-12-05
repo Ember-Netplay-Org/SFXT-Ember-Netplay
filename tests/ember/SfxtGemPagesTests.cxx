@@ -1,6 +1,6 @@
 // SFxT's gem editor pages walked without a frame (src/ember/SfxtGemPages): a set kept packed, the game's rules as a row's
-// refusal, the list in the game's categories, the journey from a fighter's sets to a gem and back, a set's name, and the
-// line a copy from the game's save leaves. The game's words are stood in for by their keys.
+// refusal, the list in the game's categories and under their tabs, no two rows alike, the journey from a set to a gem and
+// on to the next empty place, a set's name and clearing it. The game's words are stood in for by their keys.
 
 #include "ember/SfxtGemPages.hxx"
 #include "ember/SfxtRoster.hxx"
@@ -8,7 +8,9 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <set>
 #include <string>
+#include <utility>
 
 using namespace sfxte;
 using gempages::MenuAction;
@@ -99,6 +101,9 @@ TEST_CASE("the list is Empty, then every gem once, in the game's categories")
 	const gempages::Editing editing{Ryu(), 0, 2};
 	const GemSet set = SetOf({kAssistThree, kBoostA});
 	const std::vector<MenuEntry> rows = gempages::ListRows(editing, set, gempages::Listed(KeyWords()), true);
+	// No two rows read alike: where two gems share a name and a condition, the row says what tells them apart.
+	std::set<std::pair<std::string, std::string>> read;
+	for (const gempages::ListedGem& gem : gempages::Listed(KeyWords())) CHECK_MESSAGE(read.insert({gem.name, gem.tells}).second, gem.name);
 	REQUIRE(rows.size() == gems::All().size() + 1);
 	CHECK(rows.front().id == gempages::kEmptyCard);
 	int category = 0;
@@ -114,21 +119,57 @@ TEST_CASE("the list is Empty, then every gem once, in the game's categories")
 	CHECK_FALSE(gempages::ListRows(editing, set, gempages::Listed(KeyWords()), false)[0].enabled); // a locked pick lists, changes nothing
 }
 
-TEST_CASE("a place past the first empty one waits for it")
+TEST_CASE("the list's tabs: All, then each category; a tab lists its own gems and keeps the focus where it can")
 {
-	const std::vector<MenuEntry> rows = gempages::SetRows({Ryu(), 0, 0}, SetOf({kBoostA}), KeyWords(), true);
-	CHECK(Entry(rows, gempages::PlaceRowOf(0)).enabled);
-	CHECK(Entry(rows, gempages::PlaceRowOf(1)).enabled);
-	CHECK_FALSE(Entry(rows, gempages::PlaceRowOf(2)).enabled);
-	CHECK(Entry(rows, gempages::kClearRow).enabled); // a set with a gem can be cleared
-	CHECK_FALSE(Entry(gempages::SetRows({Ryu(), 0, 0}, GemSet{}, KeyWords(), true), gempages::kClearRow).enabled);
+	const std::vector<gempages::ListedGem> listed = gempages::Listed(KeyWords());
+	const auto tabs = gempages::ListTabs(KeyWords());
+	REQUIRE(tabs.size() == static_cast<std::size_t>(gemtext::kCategories + 1));
+	CHECK(tabs.front() == std::pair<std::string, std::string>(gempages::kAllTab, "All"));
+	MenuNavigation nav("team");
+	gempages::Editing editing;
+	gempages::Open(nav, editing, Ryu(), 0);
+	nav.Push(gempages::kListPage);
+	nav.Prefer(gempages::CardOf(kBoostA));
+	const int boost = gemtext::CategoryOf(*gems::Find(kBoostA));
+	// The boost's own tab keeps it focused; the Assist tab has no place for it, so Empty takes the focus.
+	gempages::Answer(Act(MenuAction::Shortcut, tabs[static_cast<std::size_t>(boost + 1)].first), nav.Screen(), nav, editing, GemSet{}, false);
+	CHECK(editing.category == boost);
+	CHECK(gempages::TabOf(editing) == boost + 1);
+	CHECK(nav.Focus() == gempages::CardOf(kBoostA));
+	std::vector<MenuEntry> rows = gempages::ListRows(editing, GemSet{}, listed, true);
+	CHECK(rows.front().id == gempages::kEmptyCard);
+	for (std::size_t n = 1; n < rows.size(); ++n) CHECK(gemtext::CategoryOf(*gems::Find(static_cast<std::uint16_t>(rows[n].key))) == boost);
+	gempages::Answer(Act(MenuAction::Shortcut, tabs.back().first), nav.Screen(), nav, editing, GemSet{}, false);
+	CHECK(editing.category == gemtext::kAssistCategory);
+	CHECK(nav.Focus() == gempages::kEmptyCard);
+	gempages::Answer(Act(MenuAction::Shortcut, gempages::kAllTab), nav.Screen(), nav, editing, GemSet{}, false);
+	CHECK_FALSE(editing.category);
+	CHECK(gempages::ListRows(editing, GemSet{}, listed, true).size() == listed.size() + 1);
+	// Opening the list for a place starts on All.
+	editing.category = boost;
+	nav.Return();
+	gempages::Answer(Act(MenuAction::Activate, gempages::PlaceRowOf(0)), nav.Screen(), nav, editing, GemSet{}, true);
+	CHECK_FALSE(editing.category);
 }
 
-TEST_CASE("from a fighter's sets to a gem and back")
+TEST_CASE("a place past the first empty one waits for it; a filled one says emptying it moves the rest up")
+{
+	const std::vector<MenuEntry> rows = gempages::SetRows(SetOf({kBoostA, kBoostB}), KeyWords(), true);
+	CHECK(Entry(rows, gempages::PlaceRowOf(0)).enabled);
+	CHECK(Entry(rows, gempages::PlaceRowOf(2)).enabled);
+	CHECK(Entry(rows, gempages::PlaceRowOf(0)).detail.find("moves the gems after it up") != std::string::npos);
+	CHECK(Entry(rows, gempages::PlaceRowOf(1)).detail.find("moves the gems after it up") == std::string::npos); // the last
+	CHECK_FALSE(Entry(gempages::SetRows(SetOf({kBoostA}), KeyWords(), true), gempages::PlaceRowOf(2)).enabled);
+	CHECK(Entry(rows, gempages::kClearRow).enabled); // a set with a gem can be cleared
+	CHECK_FALSE(Entry(gempages::SetRows(GemSet{}, KeyWords(), true), gempages::kClearRow).enabled);
+	CHECK(rows.size() == static_cast<std::size_t>(gempages::kPlaces + 2)); // Name, the places, Clear: no set to step
+}
+
+TEST_CASE("from a set to a gem, and on to the next empty place")
 {
 	MenuNavigation nav("team");
 	gempages::Editing editing;
-	gempages::Open(nav, editing, Ryu(), gems::OwnChoice(2));
+	gempages::Open(nav, editing, Ryu(), 2);
 	CHECK(editing == gempages::Editing{Ryu(), 2, 0});
 	CHECK(nav.Screen() == gempages::kSetsPage);
 	CHECK(nav.Focus() == gempages::PlaceRowOf(0));
@@ -144,8 +185,22 @@ TEST_CASE("from a fighter's sets to a gem and back")
 	REQUIRE(outcome.store);
 	CHECK(outcome.store->unit == SetOf({kBoostA, kAssistThree}).unit);
 	CHECK(nav.Screen() == gempages::kSetsPage);
-	CHECK(nav.Focus() == gempages::PlaceRowOf(1));
+	CHECK(nav.Focus() == gempages::PlaceRowOf(2)); // the next empty place
 	set = *outcome.store;
+
+	// Emptying a place stays on it; a full set stays on the place filled.
+	nav.Push(gempages::kListPage);
+	editing.place = 0;
+	outcome = gempages::Answer(Act(MenuAction::Activate, gempages::kEmptyCard), nav.Screen(), nav, editing, set, true);
+	REQUIRE(outcome.store);
+	CHECK(outcome.store->unit == SetOf({kAssistThree}).unit);
+	CHECK(nav.Focus() == gempages::PlaceRowOf(0));
+	nav.Push(gempages::kListPage);
+	editing.place = 1;
+	outcome = gempages::Answer(Act(MenuAction::Activate, gempages::CardOf(kBoostC)), nav.Screen(), nav, editing, SetOf({kBoostA, kBoostB, kBoostC}),
+		true);
+	REQUIRE(outcome.store);
+	CHECK(nav.Focus() == gempages::PlaceRowOf(1));
 
 	// A gem the set has no room for stays out, and the list stays open with why.
 	nav.Push(gempages::kListPage);
@@ -156,27 +211,22 @@ TEST_CASE("from a fighter's sets to a gem and back")
 	CHECK(nav.Screen() == gempages::kListPage);
 }
 
-TEST_CASE("Left and Right choose the set; a locked pick still looks, never changes")
+TEST_CASE("a locked pick still looks, never changes")
 {
 	MenuNavigation nav("team");
 	gempages::Editing editing;
-	gempages::Open(nav, editing, Ryu(), gems::Choice::None);
-	CHECK(editing.set == 0);
-	gempages::Answer(Act(MenuAction::Adjust, gempages::kSetRow, -1), nav.Screen(), nav, editing, GemSet{}, false);
-	CHECK(editing.set == 0); // held at the first
-	gempages::Answer(Act(MenuAction::Adjust, gempages::kSetRow, 9), nav.Screen(), nav, editing, GemSet{}, false);
-	CHECK(editing.set == gems::kOwnSets - 1);
-	const gempages::Outcome locked = gempages::Answer(Act(MenuAction::Activate, gempages::kClearRow), nav.Screen(), nav, editing,
-		SetOf({kBoostA}), false);
-	CHECK_FALSE(locked.store);
-	CHECK_FALSE(gempages::Answer(Act(MenuAction::Activate, gempages::kCopyRow), nav.Screen(), nav, editing, GemSet{}, false).copyFromSave);
+	gempages::Open(nav, editing, Ryu(), 0);
+	CHECK_FALSE(gempages::Answer(Act(MenuAction::Activate, gempages::kClearRow), nav.Screen(), nav, editing, SetOf({kBoostA}), false).store);
+	CHECK_FALSE(gempages::Answer(Act(MenuAction::TextAccepted, gempages::kNameRow, 0, "x"), nav.Screen(), nav, editing, GemSet{}, false).store);
+	gempages::Answer(Act(MenuAction::Activate, gempages::PlaceRowOf(0)), nav.Screen(), nav, editing, GemSet{}, false);
+	CHECK(nav.Screen() == gempages::kSetsPage);
 }
 
-TEST_CASE("a set's name, clearing and copying")
+TEST_CASE("a set's name and clearing")
 {
 	MenuNavigation nav("team");
 	gempages::Editing editing;
-	gempages::Open(nav, editing, Ryu(), gems::OwnChoice(1));
+	gempages::Open(nav, editing, Ryu(), 1);
 	const GemSet set = SetOf({kBoostA}, "Old");
 
 	gempages::Outcome outcome = gempages::Answer(Act(MenuAction::TextAccepted, gempages::kNameRow, 0, "  Rushdown  "), nav.Screen(), nav,
@@ -189,10 +239,4 @@ TEST_CASE("a set's name, clearing and copying")
 	REQUIRE(outcome.store);
 	CHECK(*outcome.store == GemSet{});
 	CHECK(outcome.notice == "My set 2 cleared.");
-
-	CHECK(gempages::Answer(Act(MenuAction::Activate, gempages::kCopyRow), nav.Screen(), nav, editing, set, true).copyFromSave);
-	CHECK(gempages::CopiedLine({3, true}) == "Copied 3 sets from the game's save.");
-	CHECK(gempages::CopiedLine({1, true}) == "Copied 1 set from the game's save.");
-	CHECK(gempages::CopiedLine({0, false}) == "The game's save could not be read.");
-	CHECK_FALSE(gempages::CopiedLine({0, true}).empty());
 }

@@ -13,9 +13,9 @@
 //   team            value rows: each fighter (Select: the board, that slot marked), their costume (Original, Swap,
 //                   Alternate) and colour (Own, Second, Custom 1-3) (Left and Right), "Customize colours" (Select:
 //                   the game's own colour editor for that fighter, docs/design/EMBER_COSTUMES.md), and their gem set
-//                   (Left and Right over the sets the table's rule allows; Select: the gem editor's pages for that
-//                   fighter's own sets, SfxtGemPages, docs/design/EMBER_GEMS.md); the stage (Select: the stage page),
-//                   its floor where it has more than one, Done.
+//                   (Left and Right over the sets the table's rule allows; Select: the Gems page on that fighter's
+//                   row, SfxtGemChoice, docs/design/EMBER_GEMS.md); the stage (Select: the stage page), its floor where
+//                   it has more than one, Done.
 //   stage           Random first, then the game's stages in its own stage-select order; Select stores one and goes
 //                   back. Only the seat that owns the stage chooses (out of a room, or P1 in one); the other sees why.
 //
@@ -84,7 +84,8 @@ constexpr const char* kOpensStages = "Select shows every stage.";
 constexpr const char* kCustomize = "Customize colours";
 constexpr const char* kCustomizeDetail = "Edit this costume's custom colours in the game's own editor. Leave it to come back.";
 constexpr const char* kCustomizeLocked = "Take back your Ready to change your colours.";
-constexpr const char* kEditSets = "Edit sets";
+constexpr const char* kChooseSet = "Choose";
+constexpr const char* kShowsSets = " Select shows every set.";
 
 constexpr const char* kCostume = "Costume";
 constexpr const char* kColour = "Colours";
@@ -209,14 +210,12 @@ PlayerPick WithColourStep(PlayerPick pick, Slot slot, int delta);
 // Ultra row (a room's table calls it Partner).
 PlayerPick WithPartnerStep(const PlayerPick& pick, int delta, const Looks& looks);
 
-// What a frame's action did: the pick to store, whether the picker closes, the slot whose fighter's colours the player
-// wants to edit in the game's editor, and the slot whose fighter's own gem sets they opened (the screen opens the gem
-// pages, SfxtGemPages).
+// What a frame's action did: the pick to store, whether the picker closes, and the slot whose fighter's colours the
+// player wants to edit in the game's editor.
 struct Outcome {
 	std::optional<PlayerPick> store;
 	bool close = false;
 	std::optional<Slot> customize;
-	std::optional<Slot> gemSets;
 };
 // The edit slot (0..2) a visit to the editor opens for a member: their custom colour's, else Custom 1.
 int EditSlotOf(const picks::SfxtFighter& member);

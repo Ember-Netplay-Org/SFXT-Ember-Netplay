@@ -2,8 +2,8 @@
 
 // SFxT's picker for Ember's shell (docs/design/EMBER_PICKER.md). Its pages are SF4 and SFV Ember's, for a team of two:
 // the game's own select board with the team pane beside it, the team page's value rows, and the stage cards. What each
-// page lists and does is SfxtPickPages, its drawing SfxtPickDraw, its pictures SfxtPictures; the gem editor's pages, opened from a
-// fighter's Gems row, are SfxtGemPages and SfxtGemDraw.
+// page lists and does is SfxtPickPages, its drawing SfxtPickDraw, its pictures SfxtPictures; the Gems page and the gem editor's
+// pages, opened from a fighter's Gems row or the room bar's Gems, are SfxtGemChoice, SfxtGemPages and SfxtGemDraw.
 //   - PickScreen: the pages over one stored pick (SfxtPickStore), the player's or Training's dummy's, each with its own
 //     looks and what it may hold (RulesOf: the player's Random on the board and the stage where the room lets them choose
 //     it, the dummy's neither). Every read and write of the store names its pick.
@@ -12,7 +12,7 @@
 //
 // Game thread (the overlay draws there), inside the shell's frame.
 
-#include "ember/SfxtGemPages.hxx"
+#include "ember/SfxtGemChoice.hxx"
 #include "ember/SfxtPickPages.hxx"
 #include "ember/SfxtPickStore.hxx"
 
@@ -40,15 +40,16 @@ private:
 	void OpenEditor(const picks::SfxtFighter& member);
 	// What the last visit saved, into the team.
 	void TakeEditedColours();
-	// An action on the gem pages: the set it changed stored, the game save's sets copied in when asked.
-	void AnswerGems(const sf4e::ui::MenuAction& action, const std::string& screen, const GemSet& set, bool editable);
+	// The gem pages (the Gems page, the editor and its list), one frame: drawn, and what the player did stored (the pick,
+	// a set, the game save's sets copied in).
+	void DrawGems(const std::string& screen, bool editable);
 	// A line on the status line for a few seconds.
 	void Notice(std::string text);
 
 	Whose whose_;
 	sf4e::ui::GameMenu menu_;
 	pickpages::PickerState state_;
-	gempages::Editing gems_;
+	gemchoice::Session gems_;
 	std::string notice_;
 	double noticeUntil_ = 0;
 };

@@ -2,6 +2,7 @@
 #include "ember/SfxtPickPages.hxx"
 
 #include "ember/SfxtCatalog.hxx"
+#include "ember/SfxtGemChoice.hxx"
 #include "ember/SfxtLook.hxx"
 #include "ember/SfxtRoster.hxx"
 
@@ -97,15 +98,15 @@ MenuEntry FighterCard(int fighter, const PlayerPick& pick, Slot marked, bool edi
 	return card;
 }
 
-// A slot's Gems row: Left and Right step the sets the row offers, Select opens the fighter's own sets (the gem pages);
-// the detail is the table's rule.
+// A slot's Gems row: Left and Right step the sets the row offers, Select shows every set (the Gems page); the detail
+// is the table's rule. A locked pick still shows them.
 MenuEntry GemsRow(const SlotRows& slot, const GemRow& row, gems::Choice choice, const Rights& rights)
 {
-	const bool enabled = Changes(slot.gems, rights);
 	MenuEntry entry = sf4e::ui::Value(slot.gems, words::kGems, ShownSet(row, choice).name,
-		enabled ? row.rule : std::string(loc::T("selection.locked_detail")), enabled);
+		Changes(slot.gems, rights) ? row.rule + words::kShowsSets : std::string(loc::T("selection.locked_detail")));
+	entry.adjustable = Changes(slot.gems, rights);
 	entry.opens = true;
-	entry.hint = words::kEditSets;
+	entry.hint = words::kChooseSet;
 	entry.group = slot.name;
 	return entry;
 }
@@ -170,9 +171,10 @@ Outcome AnswerBoard(const std::string& id, MenuNavigation& nav, PickerState& sta
 Outcome AnswerTeam(const std::string& id, MenuNavigation& nav, PickerState& state, const PlayerPick& pick, const Rights& rights)
 {
 	for (const SlotRows& slot : kSlots) {
-		if (!rights.editable) break;
-		if (id == slot.customize) return {std::nullopt, false, slot.slot};
-		if (id == slot.gems) return {std::nullopt, false, std::nullopt, slot.slot};
+		if (id == slot.customize && rights.editable) return {std::nullopt, false, slot.slot};
+		if (id != slot.gems) continue;
+		gemchoice::Open(nav, slot.slot, pick);
+		return {};
 	}
 	for (const SlotRows& slot : kSlots) {
 		if (id != slot.fighter) continue;
@@ -508,10 +510,11 @@ void Open(SelectionStart start, const PlayerPick& pick, MenuNavigation& nav, Pic
 		OpenTeamPage(nav);
 		state.startPage = kTeam;
 		return;
-	case SelectionStart::Options: // the room bar's Gems button: the point's Gems row, where Left and Right step its set
+	case SelectionStart::Options: // the room bar's Gems button: the Gems page over the team page, on the point's row
 		OpenTeamPage(nav);
 		nav.Prefer(kSlots[0].gems);
-		state.startPage = kTeam;
+		gemchoice::Open(nav, Slot::Point, pick);
+		state.startPage = gemchoice::kPage;
 		return;
 	case SelectionStart::Stage:
 		nav.Push(kTeam);

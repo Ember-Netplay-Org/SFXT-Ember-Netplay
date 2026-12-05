@@ -27,6 +27,17 @@ using sf4e::ui::MenuNavigation;
 // at most 0.4 of the body.
 constexpr float kPaneWidth = 380;
 
+// A body's area from the cursor, `height` tall, and the pane cut from its right (kPaneWidth, at most 0.4 of the body),
+// for each page that draws its own cards (the board, the stage cards, the Gems page).
+struct BodyArea {
+	ImVec2 origin;
+	float width = 0;
+	sf4e::ui::v2::Box main, pane;
+};
+BodyArea LayOutBody(float height);
+// Leaves the cursor where the body started, as a body that placed everything itself must.
+void EndBody(const BodyArea& area);
+
 // What the board page shows besides its entries.
 struct BoardView {
 	const art::Board& board; // with Random's cell (pickpages::WithRandom)

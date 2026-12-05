@@ -66,29 +66,6 @@ ImU32 White(float alpha)
 	return IM_COL32(255, 255, 255, static_cast<int>(alpha * 255 + .5f));
 }
 
-// The body's area from the cursor, `height` tall, and the pane cut from its right.
-struct BodyArea {
-	ImVec2 origin;
-	float width = 0;
-	v2::Box main, pane;
-};
-BodyArea LayOutBody(float height)
-{
-	BodyArea area;
-	area.origin = ImGui::GetCursorScreenPos();
-	area.width = ImGui::GetContentRegionAvail().x;
-	area.main = {area.origin, ImVec2(area.origin.x + area.width, area.origin.y + height)};
-	area.pane = v2::CutRight(area.main, std::floor((std::min)(kPaneWidth * S(), area.width * .4f)), kPaneGap * S());
-	return area;
-}
-
-// Leaves the cursor where the body started, as a body that placed everything itself must.
-void EndBody(const BodyArea& area)
-{
-	ImGui::SetCursorScreenPos(area.origin);
-	ImGui::Dummy(ImVec2(area.width, 0));
-}
-
 // `image` over all of `box`; false when it has no texture (still loading, or missing).
 bool DrawImage(ImDrawList* draw, const sf4e::ui::SelectionImage& image, v2::Box box)
 {
@@ -262,6 +239,22 @@ void DrawTile(ImDrawList* draw, const MenuEntry& e, v2::Box b, bool focused, boo
 }
 
 } // namespace
+
+BodyArea LayOutBody(float height)
+{
+	BodyArea area;
+	area.origin = ImGui::GetCursorScreenPos();
+	area.width = ImGui::GetContentRegionAvail().x;
+	area.main = {area.origin, ImVec2(area.origin.x + area.width, area.origin.y + height)};
+	area.pane = v2::CutRight(area.main, std::floor((std::min)(kPaneWidth * S(), area.width * .4f)), kPaneGap * S());
+	return area;
+}
+
+void EndBody(const BodyArea& area)
+{
+	ImGui::SetCursorScreenPos(area.origin);
+	ImGui::Dummy(ImVec2(area.width, 0));
+}
 
 void DrawBoard(const std::vector<MenuEntry>& entries, MenuNavigation& nav, MenuAction& action, float height, const BoardView& view)
 {

@@ -5,8 +5,21 @@ builds their own, how the ids reach the other machine and the game, and the one 
 
 ## 1. What a player sees
 
-- **Gems row**, one per fighter on the team page. Left and Right step the sets the table's rule allows; Select opens the
-  editor for that fighter's own sets. The detail says the table's rule in a sentence (`savegems::RuleLine`).
+- **Gems row**, one per fighter on the team page. Left and Right step the sets the table's rule allows; Select ("Choose")
+  opens the Gems page on that fighter's row. The detail says the table's rule in a sentence (`savegems::RuleLine`).
+- **Gems page** (`SfxtGemChoice`, screen `gem-choice`), opened by the Gems row and straight from the room bar's Gems button
+  (`SelectionStart::Options`). Two rows of cards, the point's over the partner's (Up and Down between them, Left and Right
+  along one): No gems, the five tournament sets, Capcom set 1 and 2 where the fighter has them, each own set that is not
+  empty ("My set 2 · Rushdown"), then "+ New set" while an own set is free. Each card shows its gems' category icons and
+  its name; the set the room match takes is marked "In use". A row shows as many cards as fit, the page of them that holds
+  the focus. The pane shows the focused set's gems in the game's words.
+  - Select on a card the table takes equips it (`SetPick`) and goes back: to the room when the page was opened from the
+    room bar, to the team page otherwise. A card the rule does not take stays, dimmed, with why ("Casual tables only:
+    this table plays the tournament sets."); Select on it says so and equips nothing.
+  - Y (hint "Edit" or "Copy to my sets"): an own set opens in the editor; a tournament or Capcom set is copied, with its
+    name, into the first free own set, which opens; "+ New set" (Select or Y) opens the first free set.
+  - **Copy sets from game save**, under the rows, asks first (a confirmation): one stray press must not copy hundreds of
+    sets.
 - **Choices** (`gems::Choice`, four bits per fighter in the pick):
 
   | Choice | What the fighter carries | Where the ids come from |
@@ -22,16 +35,25 @@ builds their own, how the ids reach the other machine and the game, and the one 
 
 ## 2. The editor (`SfxtGemPages`, `SfxtGemDraw`)
 
-Ember's own pages, not the game's Gem Customize: the game's menus are not needed, and the sets live with the pick.
+Ember's own pages, not the game's Gem Customize: the game's menus are not needed, and the sets live with the pick. The
+editor is always on one own set of one fighter, opened from the Gems page.
 
-- **Sets page**: Set (Left/Right: My set 1-5), Name (keyboard), Gem 1-3 (Select: the list for that place), "Copy sets from
-  game save", "Clear this set". The pane shows the set's pips and every gem in the game's words.
-- **List page**: Empty, then all 265 gems grouped by the game's categories (Attack, Defense, Speed, Vitality, Cross
-  Gauge, Assist), each row the gem's name and what sets it off. A gem the set cannot take is disabled with why ("Needs 3
-  slots; 1 free.", "This set has it twice already."). The pane shows the focused gem in full and the set with it.
-- A set is kept packed, as the game keeps a unit: emptying a place moves the later gems up.
-- **Copy sets from game save** (`savegems::CopyFromGameSave`): each unit the loaded save holds that the game's rules
-  allow, with its name, copied into the same-numbered set where that set is empty. Never replaces a set the player built.
+- **Set page**, titled "Ryu · My set 2 · Rushdown": Name (keyboard), Gem 1-3 (Select: the list for that place), "Clear
+  this set" (a confirmation). The pane shows the set's pips and every gem in the game's words. Each change is stored at
+  once (`SetGemSet`).
+- **List page**: Empty first, then the gems under tabs of the game's categories (All, Attack, Defense, Speed, Vitality,
+  Cross Gauge, Assist; LB and RB). Each row is the gem's name and what sets it off; where two gems share both, the row adds
+  what it does, for how long and its cost until the two read apart. A gem the set cannot take is disabled with why
+  ("Needs 3 slots; 1 free.", "This set has it twice already."). The pane shows the focused gem in full and the set with it.
+  A gem chosen goes in and the set page comes back on the next empty place (the same place for Empty or a full set).
+- A set is kept packed, as the game keeps a unit: emptying a place moves the later gems up, and a filled place's detail
+  says so.
+- **Back from the editor** equips the set on its fighter where the table takes it ("Ryu carries My set 2 · Rushdown.");
+  where it does not, the line says it was saved and that only Casual tables play own sets. A set left empty is carried by
+  nobody.
+- **Copy sets from game save** (`savegems::CopyFromGameSave`, on the Gems page): each unit the loaded save holds that the
+  game's rules allow, with its name, copied into the same-numbered set where that set is empty. Never replaces a set the
+  player built.
 - Pictures are the game's own: `CMN/ui/common/gem_icon/gem_icon.emz` (category icons, slot, clock, up and down arrows,
   32x32) and the HUD's pips in `CMN/ui/battle/hud/cockpit_bottom.emz` (`gem_cmn.dds`, 17x13 each).
 - Words are the game's own, read from the player's game folder (`SfxtGameText`, `SfxtGemText`: `gem.m4s`,
@@ -76,4 +98,5 @@ comparison of the room options screen.
   numbers; every name and level matches the table except the list's "024 Immense Power Lv. 3", which the table has as
   Lv. 1 (the only Immense Power gem set off by Pandora, as the set's other two are). Owed: the exe's new-save units
   (built in code, not a data table) or a new save read back in the lab, to confirm them.
-- Icons on the rows themselves would need an icon field on the library's `MenuEntry`; today they show in the panes.
+- Icons on the editor's rows would need an icon field on the library's `MenuEntry`; today they show in the panes and on the
+  Gems page's cards.

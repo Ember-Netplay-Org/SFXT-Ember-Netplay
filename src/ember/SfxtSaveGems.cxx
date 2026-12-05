@@ -39,14 +39,6 @@ std::string Utf8(const std::u16string& text)
 constexpr std::array<const char*, gems::kStandardSlots> kStandardNames = {"Attack", "Defense", "Cross Gauge", "Pandora",
 	"Balance"};
 
-std::string NameOf(gems::Choice choice, int fighter)
-{
-	if (const std::optional<int> set = gems::StandardOf(choice)) return kStandardNames[static_cast<std::size_t>(*set)];
-	if (const std::optional<int> preset = gems::PresetOf(choice)) return "Capcom set " + std::to_string(*preset + 1);
-	if (const std::optional<int> own = gems::OwnOf(choice)) return OwnSetName(fighter, *own);
-	return "No gems";
-}
-
 // A unit the save holds, as one of Ember's sets: packed, and only one the game's rules allow.
 std::optional<GemSet> SetFromSave(const sfxt::game::SavedGemUnit& saved)
 {
@@ -61,9 +53,14 @@ std::optional<GemSet> SetFromSave(const sfxt::game::SavedGemUnit& saved)
 
 std::optional<gems::Unit> UnitFor(gems::Choice choice, int fighter)
 {
+	return UnitIn(choice, fighter, GemSetsOf(fighter));
+}
+
+std::optional<gems::Unit> UnitIn(gems::Choice choice, int fighter, const FighterGemSets& own)
+{
 	if (choice == gems::Choice::None) return std::nullopt;
-	if (const std::optional<int> own = gems::OwnOf(choice)) {
-		const gems::Unit& unit = GemSetsOf(fighter)[static_cast<std::size_t>(*own)].unit;
+	if (const std::optional<int> set = gems::OwnOf(choice)) {
+		const gems::Unit& unit = own[static_cast<std::size_t>(*set)].unit;
 		return unit == gems::kEmptyUnit ? std::nullopt : std::optional<gems::Unit>(unit);
 	}
 	const char* code = CodeOf(fighter);
@@ -83,8 +80,13 @@ picks::SfxtTeam FittedToRule(const picks::SfxtTeam& team, gems::Rule rule)
 {
 	picks::SfxtTeam fitted = team;
 	for (picks::SfxtFighter* fighter : {&fitted.point, &fitted.partner})
-		if (!gems::Allows(rule, fighter->gems) || !UnitFor(fighter->gems, fighter->id)) fighter->gems = gems::Choice::None;
+		fighter->gems = FittedIn(fighter->gems, fighter->id, GemSetsOf(fighter->id), rule);
 	return fitted;
+}
+
+gems::Choice FittedIn(gems::Choice choice, int fighter, const FighterGemSets& own, gems::Rule rule)
+{
+	return gems::Allows(rule, choice) && UnitIn(choice, fighter, own) ? choice : gems::Choice::None;
 }
 
 picks::SfxtTeam RoomTeam(const picks::SfxtTeam& team)
@@ -102,28 +104,32 @@ gems::TeamUnits UnitsOf(const picks::SfxtTeam& team)
 
 std::vector<Option> OptionsFor(int fighter, gems::Rule rule)
 {
-	std::vector<Option> options{{gems::Choice::None, NameOf(gems::Choice::None, fighter)}};
+	const FighterGemSets& own = GemSetsOf(fighter);
+	std::vector<Option> options{{gems::Choice::None, NameIn(gems::Choice::None, own)}};
 	for (int n = 1; n < gems::kChoices; ++n) {
 		const auto choice = static_cast<gems::Choice>(n);
-		if (gems::Allows(rule, choice) && UnitFor(choice, fighter)) options.push_back({choice, NameOf(choice, fighter)});
+		if (gems::Allows(rule, choice) && UnitIn(choice, fighter, own)) options.push_back({choice, NameIn(choice, own)});
 	}
 	return options;
 }
 
-std::string OwnSetName(int fighter, int set)
+std::string NameIn(gems::Choice choice, const FighterGemSets& own)
 {
-	const std::string label = OwnSetLabel(set);
-	if (set < 0 || set >= gems::kOwnSets) return label;
-	const std::string& name = GemSetsOf(fighter)[static_cast<std::size_t>(set)].name;
-	return name.empty() ? label : label + gemtext::kSeparator + name;
+	if (const std::optional<int> set = gems::StandardOf(choice)) return kStandardNames[static_cast<std::size_t>(*set)];
+	if (const std::optional<int> preset = gems::PresetOf(choice)) return "Capcom set " + std::to_string(*preset + 1);
+	if (const std::optional<int> set = gems::OwnOf(choice)) {
+		const std::string& name = own[static_cast<std::size_t>(*set)].name;
+		return name.empty() ? OwnSetLabel(*set) : OwnSetLabel(*set) + gemtext::kSeparator + name;
+	}
+	return "No gems";
 }
 
 const char* RuleLine(gems::Rule rule)
 {
 	switch (rule) {
-	case gems::Rule::Standard: return "This table plays the tournament sets. Select edits your own sets.";
-	case gems::Rule::Casual: return "Any set, your own too. Select edits your own sets.";
-	case gems::Rule::Off: return "This table plays without gems. Select edits your own sets.";
+	case gems::Rule::Standard: return "This table plays the tournament sets.";
+	case gems::Rule::Casual: return "Any set, your own too.";
+	case gems::Rule::Off: return "This table plays without gems.";
 	}
 	return "";
 }

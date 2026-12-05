@@ -3,6 +3,7 @@
 
 #include "ember/SfxtCatalog.hxx"
 #include "ember/SfxtCostumes.hxx"
+#include "ember/SfxtGemChoice.hxx"
 #include "ember/SfxtGemDraw.hxx"
 #include "ember/SfxtPickDraw.hxx"
 #include "ember/SfxtPickStore.hxx"
@@ -122,13 +123,25 @@ const std::vector<gempages::ListedGem>& ListedGems()
 	return listed;
 }
 
-// The gem pages' title: "Ryu · gem sets", "Ryu · My set 2 · Gem 3".
-std::string GemTitle(const gempages::Editing& editing, bool setsPage)
+bool IsGemPage(const std::string& screen)
 {
-	const roster::Fighter* fighter = roster::FighterAt(editing.fighter);
-	const std::string name = std::string(fighter ? fighter->name : "") + gemtext::kSeparator;
-	if (setsPage) return name + "gem sets";
-	return name + OwnSetLabel(editing.set) + gemtext::kSeparator + "Gem " + std::to_string(editing.place + 1);
+	return screen == gemchoice::kPage || screen == gempages::kSetsPage || screen == gempages::kListPage;
+}
+
+// The editor's titles: "Ryu · My set 2 · Rushdown" over its rows, "Ryu · My set 2 · Gem 3" over the list.
+std::string EditorTitle(const gemchoice::Session& session, const gemchoice::TeamSets& own, bool setsPage)
+{
+	const gempages::Editing& editing = session.editing;
+	const std::string fighter = std::string(roster::FighterAt(editing.fighter)->name) + gemtext::kSeparator;
+	if (setsPage) return fighter + savegems::NameIn(gems::OwnChoice(editing.set), own[pickpages::SlotIndex(session.slot)]);
+	return fighter + OwnSetLabel(editing.set) + gemtext::kSeparator + "Gem " + std::to_string(editing.place + 1);
+}
+
+// The parent's shortcut hints without its Options (Y): on the gem pages Y is the page's own.
+std::vector<sf4e::ui::LegendHint> WithoutOptions(std::vector<sf4e::ui::LegendHint> hints)
+{
+	std::erase_if(hints, [](const sf4e::ui::LegendHint& hint) { return hint.press == sf4e::ui::MenuInput::Options; });
+	return hints;
 }
 
 // Each fighter's gem icons, point first.
@@ -235,10 +248,13 @@ void PickScreen::Draw(const PickSnapshot& snapshot)
 	menu_.shortcutHints = embedded.shortcutHints;
 	menu_.customDetail = false;
 	menu_.paneWidth = 0;
+	menu_.tabs.clear();
+	menu_.tab = -1;
 	TakeEditedColours();
+	const std::string screen = nav.Screen();
+	if (IsGemPage(screen)) return DrawGems(screen, rights.editable);
 	const PlayerPick pick = CurrentPick(whose_);
 	const Looks& looks = RememberedLooks(whose_);
-	const std::string screen = nav.Screen();
 	std::string title = menu_.rootName, status;
 	std::vector<MenuEntry> entries;
 	sf4e::ui::GameMenu::Detail detail;
@@ -246,18 +262,7 @@ void PickScreen::Draw(const PickSnapshot& snapshot)
 	const art::Board board = BoardNow(whose_);
 	const pickpages::GemRows gemRows = GemRowsOf(pick);
 	const pickdraw::BoardView boardView{board, pick, state_.marked, looks, rights.editable, gemRows};
-	const GemSet gemSet = GemSetsOf(gems_.fighter)[static_cast<std::size_t>(gems_.set)];
-	const bool setsPage = screen == gempages::kSetsPage, gemPage = setsPage || screen == gempages::kListPage;
-	if (gemPage) {
-		entries = setsPage ? gempages::SetRows(gems_, gemSet, gemtext::GameWords(), rights.editable)
-						   : gempages::ListRows(gems_, gemSet, ListedGems(), rights.editable);
-		title = GemTitle(gems_, setsPage);
-		status = DetailOf(entries, nav.Focus());
-		menu_.customDetail = true;
-		menu_.paneWidth = pickdraw::kPaneWidth;
-		if (setsPage) detail = [this, &gemSet](const std::string&) { gemdraw::DrawSetPane(gems_, gemSet); };
-		else detail = [this, &gemSet](const std::string& focus) { gemdraw::DrawListPane(gems_, gemSet, focus); };
-	} else if (screen == pickpages::kTeam) {
+	if (screen == pickpages::kTeam) {
 		entries = pickpages::TeamRows(pick, rights, gemRows);
 		title = TeamName(pick);
 		status = loc::T(rights.editable ? "selection.status_adjust" : "selection.locked_detail");
@@ -282,14 +287,9 @@ void PickScreen::Draw(const PickSnapshot& snapshot)
 	if (!notice_.empty() && ImGui::GetTime() < noticeUntil_) status = notice_;
 	const MenuAction action = menu_.Draw(title.c_str(), entries, status.c_str(), detail, 1, {}, body);
 	if (action.kind == MenuAction::Shortcut) sf4e::ui::ForwardMenuAction(action);
-	if (gemPage) return AnswerGems(action, screen, gemSet, rights.editable);
 	const pickpages::Outcome outcome = pickpages::Answer(action, screen, nav, state_, pick, rights, looks, gemRows);
 	if (outcome.store) SetPick(*outcome.store, whose_);
 	if (outcome.customize) OpenEditor(pick.team.*pickpages::RowsOf(*outcome.customize).member);
-	if (outcome.gemSets) {
-		const picks::SfxtFighter& member = pick.team.*pickpages::RowsOf(*outcome.gemSets).member;
-		gempages::Open(nav, gems_, member.id, member.gems);
-	}
 	if (outcome.close) sf4e::ui::ForwardMenuAction({MenuAction::Close});
 }
 
@@ -309,13 +309,54 @@ void PickScreen::TakeEditedColours()
 	Notice("Colours saved: " + pickpages::CostumeName(result->editedCostume) + ", Custom " + std::to_string(result->editedSlot + 1));
 }
 
-void PickScreen::AnswerGems(const MenuAction& action, const std::string& screen, const GemSet& set, bool editable)
+void PickScreen::DrawGems(const std::string& screen, bool editable)
 {
-	if (action.kind == MenuAction::Close) return sf4e::ui::ForwardMenuAction({MenuAction::Close});
-	const gempages::Outcome outcome = gempages::Answer(action, screen, menu_.navigation, gems_, set, editable);
-	if (outcome.store && !SetGemSet(gems_.fighter, gems_.set, *outcome.store)) Notice("This set could not be saved.");
-	if (outcome.copyFromSave) Notice(gempages::CopiedLine(savegems::CopyFromGameSave()));
+	auto& nav = menu_.navigation;
+	const PlayerPick pick = CurrentPick(whose_);
+	const gems::Rule rule = savegems::TableRule();
+	const gemchoice::TeamSets own{GemSetsOf(pick.team.point.id), GemSetsOf(pick.team.partner.id)};
+	const std::vector<gemchoice::Card> cards = gemchoice::Cards(pick, own, rule);
+	const gemtext::Words& words = gemtext::GameWords();
+	const GemSet& edited = gemchoice::EditedSet(gems_, own);
+	menu_.shortcutHints = WithoutOptions(sf4e::ui::EmbeddedReturnContext().shortcutHints);
+	std::vector<MenuEntry> entries;
+	std::string title;
+	sf4e::ui::GameMenu::Detail detail;
+	sf4e::ui::GameMenu::Body body;
+	if (screen == gemchoice::kPage) {
+		entries = gemchoice::Entries(cards, words, editable);
+		title = pickpages::words::kGems;
+		const gemchoice::Card* focused = gemchoice::CardWithId(cards, nav.Focus());
+		if (const char* hint = focused && editable ? gemchoice::EditHint(*focused) : nullptr)
+			if (std::optional<sf4e::ui::LegendHint> edit = sf4e::ui::ShortcutHint(sf4e::ui::MenuInput::Options, hint))
+				menu_.shortcutHints.insert(menu_.shortcutHints.begin(), std::move(*edit));
+		body = [&cards](const std::vector<MenuEntry>& shown, sf4e::ui::MenuNavigation& navigation, MenuAction& action, float height,
+				   const sf4e::ui::MenuVisualFeedback&) { gemdraw::DrawChoiceCards(shown, navigation, action, height, cards); };
+	} else {
+		const bool setsPage = screen == gempages::kSetsPage;
+		entries = setsPage ? gempages::SetRows(edited, words, editable) : gempages::ListRows(gems_.editing, edited, ListedGems(), editable);
+		title = EditorTitle(gems_, own, setsPage);
+		menu_.customDetail = true;
+		menu_.paneWidth = pickdraw::kPaneWidth;
+		if (setsPage) detail = [this, &edited](const std::string&) { gemdraw::DrawSetPane(gems_.editing, edited); };
+		else {
+			menu_.tabs = gempages::ListTabs(words);
+			menu_.tab = gempages::TabOf(gems_.editing);
+			detail = [this, &edited](const std::string& focus) { gemdraw::DrawListPane(gems_.editing, edited, focus); };
+		}
+	}
+	std::string status = DetailOf(entries, nav.Focus());
+	if (!notice_.empty() && ImGui::GetTime() < noticeUntil_) status = notice_;
+	const MenuAction action = menu_.Draw(title.c_str(), entries, status.c_str(), detail, 1, {}, body);
+	// The parent's shortcuts go on to it, all but Y (the page's own) and a tab of the list.
+	if (action.kind == MenuAction::Shortcut && action.id.empty() && action.delta != sf4e::ui::MenuInput::Options)
+		sf4e::ui::ForwardMenuAction(action);
+	const gemchoice::Outcome outcome = gemchoice::Answer(action, screen, nav, gems_, state_, {pick, own, rule, editable, cards});
+	if (outcome.set && !SetGemSet(gems_.editing.fighter, gems_.editing.set, *outcome.set)) Notice("This set could not be saved.");
+	if (outcome.pick) SetPick(*outcome.pick, whose_);
+	if (outcome.copyFromSave) Notice(gemchoice::CopiedLine(savegems::CopyFromGameSave()));
 	if (!outcome.notice.empty()) Notice(outcome.notice);
+	if (outcome.close) sf4e::ui::ForwardMenuAction({MenuAction::Close});
 }
 
 void PickScreen::Notice(std::string text)

@@ -2,10 +2,14 @@
 #include "ember/SfxtGemDraw.hxx"
 
 #include "ember/SfxtOverlay.hxx"
+#include "ember/SfxtPickDraw.hxx"
 #include "ember/SfxtPictures.hxx"
 #include "ember/SfxtPortraits.hxx"
 #include "ember/SfxtPickStore.hxx"
+#include "ember/SfxtRoster.hxx"
 
+#include "ui/GameMenu.hxx"
+#include "ui/RoomCards.hxx"
 #include "ui/Theme.hxx"
 
 #include <imgui.h>
@@ -32,6 +36,16 @@ constexpr float kHeadingRoom = 30;
 constexpr const char* kSlotsUsed = "Slots used ";
 constexpr const char* kWithIt = "This set with it";
 constexpr const char* kNoGemHere = "Empty: this place carries no gem.";
+// The Gems page's cards (unscaled): a card, the gap between two, a row's heading, the copy button; a refused card under
+// ink at this alpha.
+constexpr float kCardWidth = 150;
+constexpr float kCardHeight = 84;
+constexpr float kCardGap = 8;
+constexpr float kButtonHeight = 48;
+constexpr float kButtonWidth = 320;
+constexpr float kRefusedShade = .5f;
+constexpr const char* kInUse = "In use";
+constexpr const char* kOf = " of ";
 
 float S()
 {
@@ -111,6 +125,75 @@ void DrawGem(ImDrawList* draw, v2::Box& room, const gems::GemRecord& gem, const 
 	v2::CutTop(room, 10 * s);
 }
 
+// A Gems page card: its gems' category icons along the top (an empty place's outline where it has none), its name under
+// them; the set in use marked; a set the table refuses dimmed.
+void DrawCard(ImDrawList* draw, const gemchoice::Card& card, v2::Box b, bool focused, bool hovered)
+{
+	const auto& colours = v2::Colors();
+	const float s = S(), pad = 8 * s, icon = kIcon * s, font = (std::min)(ImGui::GetFontSize(), 15 * s);
+	v2::CardGround(draw, b, focused, hovered, card.equipped);
+	if (card.kind == gemchoice::CardKind::Set && card.choice != gems::Choice::None) {
+		for (int place = 0; place < gempages::kPlaces; ++place) {
+			const ImVec2 at(b.min.x + pad + static_cast<float>(place) * (icon + 4 * s), b.min.y + pad);
+			if (const gems::GemRecord* gem = gems::Find(card.unit[static_cast<std::size_t>(place)])) Picture(draw, IconOf(*gem), at, ImVec2(icon, icon));
+			else draw->AddRect(at, ImVec2(at.x + icon, at.y + icon), colours.border, 0, 0, std::max(1.f, s));
+		}
+	}
+	std::string elided;
+	sf4e::ui::DrawCardText(elided, ImVec2(b.min.x + pad, b.max.y - pad - font), b.W() - 2 * pad, card.name, font,
+		card.equipped ? colours.accent : colours.text);
+	if (card.equipped) sf4e::ui::DrawCardBadge(ImVec2(b.max.x - 4 * s, b.min.y + 4 * s), b.W() * .5f, kInUse, "gem-in-use", true);
+	if (card.refusal) draw->AddRectFilled(b.min, b.max, v2::color::Alpha(colours.ink, kRefusedShade));
+	if (focused) v2::Focus(draw, b.min, b.max, false);
+}
+
+// One fighter's row of cards in `room` (`cardHeight` tall under its heading): as many as fit, from the page of them that
+// holds the focus, else the set in use.
+void DrawCardRow(ImDrawList* draw, v2::Box room, float cardHeight, pickpages::Slot slot, const std::vector<sf4e::ui::MenuEntry>& entries,
+	sf4e::ui::MenuNavigation& nav, sf4e::ui::MenuAction& action, const std::vector<gemchoice::Card>& cards)
+{
+	const float s = S(), width = kCardWidth * s, gap = kCardGap * s;
+	std::vector<std::size_t> row;
+	std::optional<std::size_t> focusedAt, equippedAt;
+	for (std::size_t n = 0; n < cards.size(); ++n) {
+		if (cards[n].slot != slot) continue;
+		if (cards[n].id == nav.Focus()) focusedAt = row.size();
+		if (cards[n].equipped) equippedAt = row.size();
+		row.push_back(n);
+	}
+	if (row.empty()) return;
+	const std::size_t anchor = focusedAt.value_or(equippedAt.value_or(0));
+	const std::size_t fit = std::max<std::size_t>(1, static_cast<std::size_t>((room.W() + gap) / (width + gap)));
+	const std::size_t first = anchor / fit * fit, last = (std::min)(row.size(), first + fit);
+	const gemchoice::Card& any = cards[row.front()];
+	v2::SectionHeading(draw, room.min, v2::Capitals(std::string(pickpages::RowsOf(slot).name) + gemtext::kSeparator +
+		roster::FighterAt(any.fighter)->name));
+	if (fit < row.size())
+		v2::TextEnd(draw, room.min, room.W(), std::to_string(first + 1) + "-" + std::to_string(last) + kOf + std::to_string(row.size()), 13 * s,
+			v2::Colors().muted);
+	v2::CutTop(room, kHeadingRoom * s);
+	for (std::size_t at = first; at < last; ++at) {
+		const std::size_t n = row[at];
+		const float x = room.min.x + static_cast<float>(at - first) * (width + gap);
+		const v2::Box b{ImVec2(x, room.min.y), ImVec2(x + width, room.min.y + cardHeight)};
+		const bool hovered = sf4e::ui::PressEntry(nav, entries, entries[n], b, action).hovered;
+		DrawCard(draw, cards[n], b, entries[n].id == nav.Focus(), hovered);
+	}
+}
+
+// The Gems page's pane: the focused card's set, its name, why the table refuses it or what it does, and its gems.
+void DrawChoicePane(ImDrawList* draw, v2::Box room, const sf4e::ui::MenuEntry& focused, const gemchoice::Card* card)
+{
+	const float s = S();
+	const auto& colours = v2::Colors();
+	v2::SectionHeading(draw, room.min, v2::Capitals(card ? pickpages::RowsOf(card->slot).name : focused.label));
+	v2::CutTop(room, kHeadingRoom * s);
+	if (card) v2::CutTop(room, v2::Heading(draw, room.min, room.W(), card->name, 20 * s, colours.text), 4 * s);
+	if (!card || card->refusal || card->unit == gems::kEmptyUnit)
+		v2::CutTop(room, v2::Heading(draw, room.min, room.W(), focused.detail, 13 * s, colours.muted, ImGui::GetFont()), 14 * s);
+	if (card && card->unit != gems::kEmptyUnit) DrawUnit(draw, room, card->unit, gemtext::GameWords());
+}
+
 v2::Box PaneRoom()
 {
 	const ImVec2 at = ImGui::GetCursorScreenPos(), size = ImGui::GetContentRegionAvail();
@@ -132,6 +215,26 @@ std::vector<sf4e::ui::SelectionImage> UnitMarks(const gems::Unit& unit)
 	for (const std::uint16_t id : unit)
 		if (const gems::GemRecord* gem = gems::Find(id)) marks.push_back(overlay::Pictures().Gem(IconOf(*gem)));
 	return marks;
+}
+
+void DrawChoiceCards(const std::vector<sf4e::ui::MenuEntry>& entries, sf4e::ui::MenuNavigation& nav, sf4e::ui::MenuAction& action,
+	float height, const std::vector<gemchoice::Card>& cards)
+{
+	const float s = S();
+	ImDrawList* draw = ImGui::GetWindowDrawList();
+	const pickdraw::BodyArea area = pickdraw::LayOutBody(height);
+	v2::Box room = area.main;
+	const v2::Box button = v2::CutBottom(room, kButtonHeight * s, 16 * s);
+	const float rowHeight = std::floor(room.H() * .5f), cardHeight = (std::min)(kCardHeight * s, rowHeight - (kHeadingRoom + 16) * s);
+	for (const pickpages::SlotRows& slot : pickpages::kSlots)
+		DrawCardRow(draw, v2::CutTop(room, kHeadingRoom * s + cardHeight, 16 * s), cardHeight, slot.slot, entries, nav, action, cards);
+	const sf4e::ui::MenuEntry& copy = entries.back();
+	const v2::Box copyBox{button.min, ImVec2((std::min)(button.max.x, button.min.x + kButtonWidth * s), button.max.y)};
+	const bool hovered = sf4e::ui::PressEntry(nav, entries, copy, copyBox, action).hovered;
+	v2::Button(draw, copyBox, copy.label, v2::ButtonKind::Secondary, copy.id == nav.Focus(), hovered, copy.enabled);
+	const auto focused = std::find_if(entries.begin(), entries.end(), [&](const sf4e::ui::MenuEntry& e) { return e.id == nav.Focus(); });
+	if (focused != entries.end() && area.pane.W() > 0) DrawChoicePane(draw, area.pane, *focused, gemchoice::CardWithId(cards, focused->id));
+	pickdraw::EndBody(area);
 }
 
 void DrawSetPane(const gempages::Editing& editing, const GemSet& set)
